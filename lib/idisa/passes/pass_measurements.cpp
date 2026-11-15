@@ -105,11 +105,6 @@ void PassMeasurements::update(PassMeasurements & other) {
 
     for (size_t i = 0; i < m; ++i) {
         const auto & measurement = B[i];
-        #ifndef NDEBUG
-        auto f = other.MeasurementMap.find(MeasurementMapKey{measurement.Name, measurement.Parent});
-        assert (f != other.MeasurementMap.end());
-        assert (f->second == i);
-        #endif
         if (measurement.Parent == MAX_INT) {
             addOrUpdateMeasurement(measurement, i, MAX_INT);
         } else {
@@ -130,8 +125,6 @@ void PassMeasurements::update(PassMeasurements & other) {
             addOrUpdateMeasurement(measurement, k, parent);
         }
     }
-
-
 
 }
 

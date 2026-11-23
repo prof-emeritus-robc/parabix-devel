@@ -101,7 +101,6 @@ void PipelineCompiler::addZeroInputStructProperties(KernelBuilder & b) const {
 
 }
 
-
 /** ------------------------------------------------------------------------------------------------------------- *
  * @brief zeroInputAfterFinalItemCount
  ** ------------------------------------------------------------------------------------------------------------- */
@@ -453,7 +452,7 @@ void PipelineCompiler::zeroInputAfterFinalItemCount(KernelBuilder & b,
         assert (ic.denominator() == 1);
         assert (ic.numerator() > 0);
         const auto minimumSize = round_up_to<size_t>(ic.numerator(), blockWidth);
-        ConstantInt * const itemsPerSegment = b.getSize(minimumSize);
+        Value * const itemsPerSegment = b.getSize(minimumSize);
 
         args[1] = itemsPerSegment;
         Value * processedItems = nullptr;
@@ -464,11 +463,10 @@ void PipelineCompiler::zeroInputAfterFinalItemCount(KernelBuilder & b,
         }
         // A LookBehind input reads items before the processed position: copy from the
         // block holding the first of them, so that they are in the masked buffer too.
-        Value * copyStart = processedItems;
         if (LLVM_UNLIKELY(port.LookBehind > 0)) {
-            copyStart = b.CreateUnsignedSaturatingSub(processedItems, b.getSize(port.LookBehind));
+            processedItems = b.CreateUnsignedSaturatingSub(processedItems, b.getSize(port.LookBehind));
         }
-        args[2] = copyStart;
+        args[2] = processedItems;
         Value * const maxItems = b.CreateAdd(mCurrentProcessedItemCountPhi[inputPort], accessibleItems[inputPort.Number]);
         args[3] = maxItems;
         assert (port.RequiredOverflowSpace >= 0);
@@ -482,8 +480,6 @@ void PipelineCompiler::zeroInputAfterFinalItemCount(KernelBuilder & b,
 
         Value * const maskVal = b.CreateCall(maskInput->getFunctionType(), maskInput, args);
 
-
-
         Value * maskedAddress = maskVal;
         Value * maskedCapacity = nullptr;
         if (LLVM_UNLIKELY(mCheckStreamSets)) {
@@ -492,7 +488,7 @@ void PipelineCompiler::zeroInputAfterFinalItemCount(KernelBuilder & b,
             const auto & DL = m->getDataLayout();
             const auto ts = b.getTypeSize(DL, buffer->getType(b));
             maskedCapacity = b.CreateMulRational(maskedBytes, Rational{b.getBitBlockWidth(), ts});
-            maskedCapacity = b.CreateAdd(copyStart, maskedCapacity);
+            maskedCapacity = b.CreateAdd(processedItems, maskedCapacity);
         }
         assert (maskedAddress->getType()->isPointerTy());
 

@@ -193,6 +193,8 @@ no_static_max:
     }
 
     if (mIsPartitionRoot) {
+        if (numOfNonCountableStrides) b.CallPrintInt("numOfNonCountableStrides", numOfNonCountableStrides);
+        if (numOfNonConstantCountableStrides) b.CallPrintInt("numOfNonConstantCountableStrides", numOfNonConstantCountableStrides);
         allocateThreadLocalMemoryForMaximumNumOfStrides(b, numOfNonConstantCountableStrides, numOfNonCountableStrides);
     }
     if (mHasZeroExtendedInput) {
@@ -333,7 +335,9 @@ Value * PipelineCompiler::calculateTransferableItemCounts(KernelBuilder & b,
                     } else {
                         pos = readConsumedItemCount(b, streamSet);
                     }
-                    max = b.CreateAdd(pos, bn.Buffer->getInternalCapacity(b));
+                    Value * cap = bn.Buffer->getInternalCapacity(b);
+                    b.CallPrintInt("cap" + std::to_string(port.Port.Number), cap);
+                    max = b.CreateAdd(pos, cap);
                 }
                 inputBufferCapacity[port.Port.Number] = max;
             }

@@ -174,7 +174,9 @@ void S2PKernel::generateMultiBlockLogic(KernelBuilder & b, Value * const numOfSt
         b.SetInsertPoint(s2pBody);
    }
     for (unsigned i = 0; i < 8; i++) {
+        b.CallPrintInt("x" + std::to_string(i), blockOffsetPhi);
         bytepack[i] = b.loadInputStreamPack("byteStream", sz_ZERO, b.getInt32(i), blockOffsetPhi);
+        b.CallPrintRegister("b" + std::to_string(i), bytepack[i]);
     }
     if (S2P_Mode == Ideal) {
         s2p_ideal(b, bytepack, basisbits);
@@ -186,9 +188,15 @@ void S2PKernel::generateMultiBlockLogic(KernelBuilder & b, Value * const numOfSt
         b.SetInsertPoint(s2pStore);
     }
     for (unsigned i = 0; i < fieldWidth; ++i) {
+        b.CallPrintRegister("t" + std::to_string(i), basisbits[i]);
         if (mZeroMask) {
             basisbits[i] = b.simd_and(basisbits[i], zeroMask);
         }
+        b.CallPrintInt("y" + std::to_string(i), blockOffsetPhi);
+
+        Value * ptr = b.getOutputStreamPackPtr("basisBits", b.getInt32(i), blockOffsetPhi);
+        b.CallPrintInt("ptr" + std::to_string(i), ptr);
+
         b.storeOutputStreamBlock("basisBits", b.getInt32(i), blockOffsetPhi, basisbits[i]);
     }
     Value * nextBlk = b.CreateAdd(blockOffsetPhi, b.getSize(1));

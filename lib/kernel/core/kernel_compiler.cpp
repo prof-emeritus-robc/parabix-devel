@@ -116,8 +116,21 @@ void KernelCompiler::constructStreamSetBuffers(KernelBuilder & b) {
 
         StreamSetBuffer * buffer = nullptr;
         if (LLVM_UNLIKELY(Kernel::isManagedBuffer(output))) {
-            const auto isReturnedBuffer = output.hasAttribute(AttrId::ReturnedBuffer);
-            buffer = new ManagedDynamicBuffer(i + numOfInputStreams, b, output.getType(), isReturnedBuffer, 0);
+            bool isLinear = false;
+            bool hasUnderflow = false;
+            for (const auto & attr : output.getAttributes()) {
+                switch (attr.getKind()) {
+                    case AttrId::ReturnedBuffer:
+                    case AttrId::Linear:
+                        isLinear = true;
+                        break;
+                    case AttrId::LookBehind:
+                        hasUnderflow = true; break;
+                    default:
+                        break;
+                }
+            }
+            buffer = new ManagedDynamicBuffer(i + numOfInputStreams, b, output.getType(), isLinear, 0, hasUnderflow);
         } else {
             buffer = new ExternalBuffer(i + numOfInputStreams, b, output.getType(), 0);
         }

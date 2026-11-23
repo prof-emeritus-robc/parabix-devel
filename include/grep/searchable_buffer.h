@@ -10,11 +10,11 @@ class SearchableBuffer  {
 
     enum : unsigned {
         MAX_SIMD_WIDTH_SUPPORTED   = 512U
-        , DEFAULT_INITIAL_CAPACITY = 4096U
+        , DEFAULT_INITIAL_CAPACITY = (128UL * 1024UL * 1024UL)
     };
 
     template <typename T>
-    using BufferAllocator = AlignedAllocator<T, (MAX_SIMD_WIDTH_SUPPORTED / (sizeof(T) * 8))>;
+    using BufferAllocator = AlignedAllocator<T, (MAX_SIMD_WIDTH_SUPPORTED / 8)>;
 
     template <typename T>
     using BufferType = std::vector<T, BufferAllocator<T>>;
@@ -26,6 +26,14 @@ public:
         mInternalBuffer.insert(mInternalBuffer.end(), candidate.begin(), candidate.end());
         mInternalBuffer.push_back(0);
         mEntries++;
+    }
+
+    void zeroToVectorEnd() {
+        const auto s = mInternalBuffer.size();
+        const auto p = s % MAX_SIMD_WIDTH_SUPPORTED;
+        const auto r = MAX_SIMD_WIDTH_SUPPORTED - p;
+        mInternalBuffer.insert(mInternalBuffer.end(), r, 0);
+        assert ((mInternalBuffer.size() % MAX_SIMD_WIDTH_SUPPORTED) == 0);
     }
 
     void reset() {

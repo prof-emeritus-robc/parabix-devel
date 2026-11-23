@@ -308,6 +308,8 @@ private:
     std::vector<size_t> & mSelected;
 };
 
+
+
 // A directory found while recursing: its entries (full paths, directories
 // ending with "/"), read before any of them is selected, and those selected.
 struct DirectoryEntries {
@@ -321,6 +323,46 @@ struct DirectoryEntries {
     std::vector<std::string> names;
     std::vector<size_t> selected;
 };
+
+#if 1
+class DirSelectionAccumulator : public grep::MatchAccumulator {
+public:
+
+    using DirEntryVector = const std::vector<DirectoryEntries *>;
+    using DirEntryIterator = DirEntryVector::const_iterator;
+
+    DirSelectionAccumulator(DirEntryVector & dirs)
+    : Dirs(dirs)
+    , First(0)
+    , DirIterator(dirs.begin()) {
+
+    }
+
+    void accumulate_match(const size_t startPosition, char * s, char * e) override {
+        StringRef match(s, e - s);
+        errs() << " --- matching [";
+        errs().write_hex((uintptr_t)s);
+        errs() << "] " << match << "\n";
+
+        assert (DirIterator != Dirs.end());
+        while (startPosition >= (First + (*DirIterator)->names.size())) {
+            First += (*DirIterator)->names.size();
+            ++DirIterator;
+            assert (DirIterator != Dirs.end());
+        }
+        assert (First <= startPosition);
+        (*DirIterator)->selected.push_back(startPosition - First);
+
+    }
+private:
+
+    DirEntryVector & Dirs;
+    size_t First = 0;
+    DirEntryIterator DirIterator;
+
+};
+
+#endif
 
 // The state of a recursive file selection.
 struct RecursiveSelection {
@@ -401,26 +443,60 @@ static void readDirectory(DirectoryEntries & d, RecursiveSelection & r) {
 // the search engine, in one search.
 static void selectEntries(const std::vector<DirectoryEntries *> & dirs, RecursiveSelection & r) {
     grep::SearchableBuffer candidates;
-    for (DirectoryEntries * d : dirs) {
+    errs() << "CANDIDATES:\n\n";
+    for (const DirectoryEntries * d : dirs) {
         for (const auto & name : d->names) {
             candidates.append(name);
+            errs() << "  " << name << "\n";
         }
     }
-    if (candidates.getCandidateCount() == 0) return;
-    std::vector<size_t> selected;
-    EntrySelectAccumulator accum(selected);
-    r.engine.doGrep(candidates.data(), candidates.size(), accum);
-    // Distribute the selected entries (in increasing order) to their directories.
-    size_t first = 0;
-    auto d = dirs.begin();
-    for (const auto i : selected) {
-        while (i >= first + (*d)->names.size()) {
-            first += (*d)->names.size();
-            ++d;
-            assert (d != dirs.end());
-        }
-        (*d)->selected.push_back(i - first);
-    }
+    const auto count = candidates.getCandidateCount();
+    if (count == 0) return;
+    const auto length = candidates.size();
+//    candidates.zeroToVectorEnd();
+
+    errs() << "CANDIDATE COUNT = " << count << "\n";
+
+    DirSelectionAccumulator accum(dirs);
+    r.engine.doGrep(candidates.data(), length, accum);
+
+//    std::vector<size_t> selected;
+//    selected.reserve(count);
+//    EntrySelectAccumulator accum(selected);
+//    r.engine.doGrep(candidates.data(), length, accum);
+//    // Distribute the selected entries (in increasing order) to their directories.
+//    size_t first = 0;
+//    auto d = dirs.begin();
+
+//    for (const auto i : selected) {
+
+//        errs() << "   i=" << i << "\n";
+
+//        assert (i < length);
+//        for (;;) {
+//            assert (d != dirs.end());
+//            auto & D = **d;
+//            const auto l = D.names.size();
+//            const auto n = first + l;
+//            if (i < n) {
+//                assert (first <= i);
+
+//                errs() << "     --- j=" << (i - first) << " @ " << std::distance(dirs.begin(), d) << "\n";
+
+//                D.selected.push_back(i - first);
+//                break;
+//            }
+//            first = n;
+//            ++d;
+//        }
+////        while (i >= (first + (*d)->names.size())) {
+////            first += (*d)->names.size();
+////            ++d;
+////            assert (d != dirs.end());
+////        }
+////        assert (first <= i);
+////        (*d)->selected.push_back(i - first);
+//    }
 }
 
 // Selects the files in and below the given directories (the selected

@@ -597,6 +597,9 @@ void KernelBuilder::reserveCapacity(const StringRef name, Value * capacity) {
                 CreateUnlikelyCondBr(CreateICmpUGT(requiredChunks, newCapacityChunks), expandInternalBuffer, exit);
 
                 SetInsertPoint(expandInternalBuffer);
+                CallPrintInt("produced", produced);
+                CallPrintInt("consumed", consumed);
+                CallPrintInt("required", required);
                 buffer->reserveCapacity(*this, produced, consumed, required, reportExpansionCallback, pipelineHandle, portNum);
                 CreateBr(exit);
 
@@ -835,6 +838,7 @@ Value * KernelBuilder::CreateUDivRational(Value * const number, const Rational d
     if (divisor.numerator() == 1 && divisor.denominator() == 1) {
         return number;
     }
+    assert (divisor.numerator() > 0);
     Constant * const n = ConstantInt::get(number->getType(), divisor.numerator());
     if (LLVM_LIKELY(divisor.denominator() == 1)) {
         return CreateUDiv(number, n, Name);
@@ -851,6 +855,7 @@ Value * KernelBuilder::CreateCeilUDivRational(Value * number, const Rational div
     if (LLVM_UNLIKELY(divisor.numerator() == 1 && divisor.denominator() == 1)) {
         return number;
     }
+    assert (divisor.numerator() > 0);
     Constant * const n = ConstantInt::get(number->getType(), divisor.numerator());
     if (LLVM_UNLIKELY(divisor.denominator() != 1)) {
         Constant * const d = ConstantInt::get(number->getType(), divisor.denominator());
@@ -870,6 +875,7 @@ Value * KernelBuilder::CreateMulRational(Value * const number, const Rational fa
     if (LLVM_LIKELY(factor.denominator() == 1)) {
         return CreateMul(number, n, Name);
     } else {
+        assert (factor.denominator() > 0);
         Constant * const d = ConstantInt::get(number->getType(), factor.denominator());
         return CreateUDiv(CreateMul(number, n), d, Name);
     }
@@ -891,6 +897,7 @@ Value * KernelBuilder::CreateCeilUMulRational(Value * const number, const Ration
  * @brief CreateURemRational
  ** ------------------------------------------------------------------------------------------------------------- */
 Value * KernelBuilder::CreateURemRational(Value * const number, const Rational factor, const Twine & Name) {
+    assert (factor.numerator() > 0);
     Constant * const n = ConstantInt::get(number->getType(), factor.numerator());
     if (LLVM_LIKELY(factor.denominator() == 1)) {
         return CreateURem(number, n, Name);
@@ -902,6 +909,7 @@ Value * KernelBuilder::CreateURemRational(Value * const number, const Rational f
  * @brief CreateRoundDownRational
  ** ------------------------------------------------------------------------------------------------------------- */
 Value * KernelBuilder::CreateRoundDownRational(Value * const number, const Rational divisor, const Twine & Name) {
+    assert (divisor.numerator() > 0);
     Constant * const n = ConstantInt::get(number->getType(), divisor.numerator());
     if (divisor.denominator() == 1) {
         if (LLVM_UNLIKELY(divisor.numerator() == 1)) return number;
@@ -915,6 +923,7 @@ Value * KernelBuilder::CreateRoundDownRational(Value * const number, const Ratio
  * @brief CreateRoundUpRational
  ** ------------------------------------------------------------------------------------------------------------- */
 Value * KernelBuilder::CreateRoundUpRational(Value * const number, const Rational divisor, const Twine & Name) {
+    assert (divisor.numerator() > 0);
     Constant * const n = ConstantInt::get(number->getType(), divisor.numerator());
     if (divisor.denominator() == 1) {
         if (LLVM_UNLIKELY(divisor.numerator() == 1)) return number;

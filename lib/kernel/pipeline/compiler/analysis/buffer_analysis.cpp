@@ -957,7 +957,7 @@ void PipelineAnalysis::addStreamSetsToBufferGraph(KernelBuilder & b) {
                     assert (bn.IsLinear || !bn.isReturned());
                     assert (src == streamSet);
                     bn.Type |= traceDynamicBufferFlag;
-                    outputBuffer = new ManagedDynamicBuffer(streamSet, b, output.getType(), bn.IsLinear, 0U);
+                    outputBuffer = new ManagedDynamicBuffer(streamSet, b, output.getType(), bn.IsLinear, 0U, bn.RequiresUnderflow);
                 }
             }
             assert ("missing buffer?" && outputBuffer);

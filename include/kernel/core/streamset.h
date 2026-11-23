@@ -227,8 +227,9 @@ public:
 protected:
 
     InternalBuffer(const unsigned id, const BufferKind k, kernel::KernelBuilder & b, llvm::Type * baseType,
-                   const bool linear, const unsigned AddressSpace);
+                   const bool linear, const unsigned AddressSpace, const bool hasUnderflow);
 
+    const bool HasUnderflow;
 
 };
 
@@ -247,7 +248,7 @@ public:
         return b->getBufferKind() == BufferKind::ManagedDynamicBuffer;
     }
 
-    ManagedDynamicBuffer(const unsigned id, kernel::KernelBuilder & b, llvm::Type * const type, const bool linear, const unsigned AddressSpace);
+    ManagedDynamicBuffer(const unsigned id, kernel::KernelBuilder & b, llvm::Type * const type, const bool linear, const unsigned AddressSpace, const bool hasUnderflow);
 
     llvm::StructType * getHandleType(kernel::KernelBuilder & b) const override;
 

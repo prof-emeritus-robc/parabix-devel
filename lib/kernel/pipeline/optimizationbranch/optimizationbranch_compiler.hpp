@@ -347,7 +347,7 @@ void OptimizationBranchCompiler::constructStreamSetBuffers(KernelBuilder & b) {
         const Binding & output = mOutputStreamSets[i];
         StreamSetBuffer * buffer = nullptr;
         if (Kernel::isLocalBuffer(output).any()) {
-            buffer = new ManagedDynamicBuffer(i + numOfInputStreams, b, output.getType(), true, 0);
+            buffer = new ManagedDynamicBuffer(i + numOfInputStreams, b, output.getType(), true, 0, false);
         } else {
             buffer = new ExternalBuffer(i + numOfInputStreams, b, output.getType(), 0);
         }

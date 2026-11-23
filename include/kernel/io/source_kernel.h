@@ -99,11 +99,6 @@ protected:
     void generateInitializeMethod(KernelBuilder & b) override;
     void generateDoSegmentMethod(KernelBuilder & b) override;
     llvm::Value * generateExpectedOutputSizeMethod(KernelBuilder &) override;
-private:
-    const unsigned mCodeUnitWidth;
-    const unsigned mNumElements;
-    const bool mBlockCapacity;
-    const bool mInPlace;
 };
 
 }

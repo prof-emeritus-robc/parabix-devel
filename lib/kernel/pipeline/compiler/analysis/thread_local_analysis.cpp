@@ -490,7 +490,7 @@ void PipelineAnalysis::determineInitialThreadLocalBufferLayout(KernelBuilder & b
     using ThreadLocalDataGraph = adjacency_list<vecS, vecS, bidirectionalS, TLVertData>;
 
     // This process serves two purposes: (1) generate the initial memory layout for our thread-local
-    // streamsets. (2) determine how many the number of pages to assign each streamset based on the
+    // streamsets. (2) determine the number of pages to assign each streamset based on the
     // number of strides executed by the parition root.
 
     const auto n = PartitionCount + LastStreamSet - FirstStreamSet + 1U;
@@ -1251,14 +1251,11 @@ void PipelineAnalysis::updateInterPartitionThreadLocalBuffers() {
         // held back from prior segments (see getHeldBackDeferredOutputItems), which needs space beyond
         // the segment that a thread-local buffer does not provide.
         if (LLVM_UNLIKELY(mBufferGraph[in_edge(streamSet, mBufferGraph)].getRate().isBounded())) {
-            bool heldBack = false;
             for (const auto input : make_iterator_range(in_edges(producer, mBufferGraph))) {
                 const BufferPort & ip = mBufferGraph[input];
-                heldBack |= (ip.isDeferred() && ip.getRate().isFixed());
-            }
-            if (heldBack) {
-                bn.Locality = BufferLocality::GloballyShared;
-                continue;
+                if (ip.isDeferred()) {
+                    goto globally_shared;
+                }
             }
         }
         for (const auto input : make_iterator_range(out_edges(streamSet, mBufferGraph))) {
@@ -1266,10 +1263,12 @@ void PipelineAnalysis::updateInterPartitionThreadLocalBuffers() {
             // A consumer with a LookBehind reads items of the prior segment, which another
             // thread may have produced; a thread-local buffer would not hold them.
             if (partId != KernelPartitionId[consumer] || mBufferGraph[input].LookBehind != 0) {
-                bn.Locality = BufferLocality::GloballyShared;
-                break;
+                goto globally_shared;
             }
         }
+        continue;
+ globally_shared:
+        bn.Locality = BufferLocality::GloballyShared;
     }
 
     if (num_edges(InOutStreamSetReplacement) > 0) {

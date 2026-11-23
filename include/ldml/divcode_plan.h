@@ -60,10 +60,11 @@ struct DivCodeOptions {
     // At most this many stages of string rules with one-way overlaps (see
     // DivRule::stage).
     unsigned maxStages = 8;
-    // The rounds of matching the before contexts that ICU matches against the
-    // converted text (see DivRule::converted); 0: matched against the text
-    // itself, as with tconv --converted-context-rounds=0.
-    unsigned convertedRounds = 8;
+    // Whether the before contexts that ICU matches against the converted text
+    // (see DivRule::converted) are matched against it, resolved by the
+    // Converted kernel's While loop (doc/ldml-divcode-plan.md §10); if not,
+    // against the text itself, as with xlit --converted-context-rounds=0.
+    bool convertedContexts = true;
     // Whether a before context (as given for the regular expression engine)
     // may match differently in the text as converted by the group, against
     // which ICU matches it (or is not known not to).  If not given, no before
@@ -74,11 +75,15 @@ struct DivCodeOptions {
 // A context item: holds at a position whose character is in set, or, if
 // negated, whose character is not in set (and at the text boundary).
 struct DivContextItem {
-    enum class Kind {None, Explicit, External};
+    // Stream: a whole after context that is not a fixed sequence of sets,
+    // computed by the regular expression engine (DivCodePlan::afterStreams,
+    // index external; doc/ldml-divcode-plan.md §12 step 3): holds at the
+    // anchors (of a single-character rule) after which it matches.
+    enum class Kind {None, Explicit, External, Stream};
     Kind kind = Kind::None;
     UCD::UnicodeSet set;
     bool negated = false;
-    size_t external = 0;            // index in DivCodePlan::externalSets
+    size_t external = 0;            // index in DivCodePlan::externalSets (Stream: in afterStreams)
     // An after item whose set includes the characters of code 0 (given by its
     // complement) without the boundary (as [^X$]).  (The translation kernel
     // tests every after item within the text.)
@@ -87,8 +92,36 @@ struct DivContextItem {
     // marksFilterRunEnd): the item also holds at the positions outside the
     // filter's mask.
     bool runEnd = false;
+    // An after item whose set has its characters outside the global filter
+    // only (see marksFilterRunOutside, the mark removed from set): the item
+    // holds at the positions outside the filter's mask only (none without a
+    // mask).
+    bool outside = false;
+    // A before item of a context matched against the converted text, S T*
+    // (doc/ldml-divcode-plan.md §12 step 2): the characters of through (T,
+    // possessively repeated) next to the text are passed over, and the item
+    // tests the converted character before them.  Allowed where no conversion
+    // of the group moves a character into or out of T, so that the positions
+    // of T's characters in the converted text are those of the text's.  The
+    // set of through is tested as an item of throughKind (Explicit or External,
+    // throughExternal).
+    UCD::UnicodeSet through;
+    Kind throughKind = Kind::None;
+    size_t throughExternal = 0;
+    bool hasThrough() const {return throughKind != Kind::None;}
     bool present() const {return kind != Kind::None;}
 };
+
+// The character of a result (not empty) that a before item sees after it: its
+// last, or with a repeated set (DivContextItem::through), its last not in that
+// set (the result's last if all are: a result of characters of the set, passed
+// over as a whole).
+inline char32_t lastSeen(const DivContextItem & item, const std::u32string & result) {
+    if (item.hasThrough()) {
+        for (auto i = result.rbegin(); i != result.rend(); ++i) if (!item.through.contains(*i)) return *i;
+    }
+    return result.back();
+}
 
 // A context: a fixed sequence of items (sets), from the one next to the text
 // outward.  Only the outermost item may hold at the text boundary (negated):
@@ -124,22 +157,66 @@ struct DivRule {
     // unless it begins strictly within an applied match of an earlier stage.
     unsigned stage = 0;
     // A rule whose before context ICU matches against the converted text (it
-    // may match differently there: see convertedContextMatters in tconv):
-    // matched against the text itself first, then again in rounds against the
-    // converted text that the matches of the round before give.  (Phase 1: a
-    // single-character rule, with a before context of one item, that no rule
-    // yields to.)
+    // may match differently there: see convertedContextMatters in xlit):
+    // resolved against the converted text by the Converted kernel's While loop
+    // (doc/ldml-divcode-plan.md §10).  (Phase 1: a single-character rule, with
+    // a before context of one item, that no rule yields to.)
     bool converted = false;
+    // A rule of a covering family (DivCodePlan::convertedFamilies, phase 2): its
+    // index, or -1.  The family's match is certain; which of its rules applies
+    // (by its before context, matched against the converted text) is resolved
+    // as for the converted rules.
+    int family = -1;
     size_t length() const {return text.size();}
     size_t expansion() const {return result.size() > text.size() ? result.size() - text.size() : 0;}
     size_t deletions() const {return text.size() > result.size() ? text.size() - result.size() : 0;}
 };
+
+// A family of string rules (doc/ldml-divcode-plan.md §11): the string rules of
+// a group with the same text (the same sets at each position), some of whose
+// before contexts are matched against the converted text.  It covers its text
+// if, wherever the text matches with an after context of its rules, some rule
+// of the family applies whatever the converted text before it is: for each
+// region of the characters after the text (and the end of the text) that the
+// after contexts of its rules distinguish, the before contexts of the rules
+// whose after contexts hold there (or which have none) hold for every
+// character before it and at the text boundary, or no rule's after context
+// holds there.  Then the match is certain, and only its result depends on the
+// converted text.
+//
+// A covering family is applied (DivRule::family) if its rules yield to the same
+// rules outside it, and every rule yielding to one of them yields to all.  Its
+// outcomes, as for the characters of the converted rules: the family
+// propagates if its results differ in what a later before context sees
+// (deleted, or the sets of DivCodePlan::convertedItems their last characters
+// are in); otherwise its results are all deleted (deleted) or their last
+// characters are in the set of item i or not (in[i]).
+struct DivConvertedFamily {
+    std::vector<int> stringRules;           // indices in TransformStep::stringRules, in rule order
+    bool covering = false;
+    std::string reason;                     // why it does not cover its text, or is not applied
+    // The synthetic rules completing it (§11, fallback 2): for the converted
+    // characters its before contexts miss, the result the group's rules give.
+    size_t completed = 0;
+    bool propagating = false;
+    bool deleted = false;
+    std::vector<bool> in;
+};
+
+// Whether covering families are planned (phase 2; xlit --divcode-families):
+// otherwise their groups keep the problem, as before phase 2.
+extern bool DivCodeFamilies;
 
 struct DivCodePlan {
     unsigned shift = 5;
     std::vector<UCD::codepoint_t> blocks;   // ascending; the code of blocks[i] is i + 1
     unsigned codeBits = 0;
     std::vector<UCD::UnicodeSet> externalSets;
+    // The after contexts computed by the regular expression engine (the
+    // engine's forms, see DivContextItem::Kind::Stream), and their rules as
+    // written (for the plan's hash).
+    std::vector<re::RE *> afterStreams;
+    std::vector<std::string> afterStreamKeys;
     std::vector<DivRule> rules;             // by leaf (anchor code), in rule order within a leaf
     std::vector<std::vector<size_t>> leaves;    // leaves[code - 1]: the rules anchored there
     // The context items (before, after) of each subgroup of the step, for the
@@ -157,11 +234,26 @@ struct DivCodePlan {
     // one outcome: deleted (consumerDeleted), or a last character in the set of
     // item i (consumerIn[i]) or not.
     std::vector<DivContextItem> convertedItems;
+    // The families of the string rules with before contexts matched against
+    // the converted text (phase 2: see DivConvertedFamily).
+    std::vector<DivConvertedFamily> convertedFamilies;
     UCD::UnicodeSet propagating;
     UCD::UnicodeSet consumerDeleted;
     std::vector<UCD::UnicodeSet> consumerIn;
     size_t convertedRules = 0;              // the rules with DivRule::converted
-    std::string contentHash;                // of the whole plan
+    size_t familyRules = 0;                 // the rules with DivRule::family
+    // Whether some rule's before context is matched against the converted text
+    // (the Converted kernel: doc/ldml-divcode-plan.md §10, §11).
+    bool dependent() const {return convertedRules > 0 || familyRules > 0;}
+    // Whether some outcome depends on the converted character before it: the
+    // characters of propagating, or the matches of a family whose results
+    // differ (the Converted kernel's loop evaluates them in order).
+    bool propagates() const {
+        if (!propagating.empty()) return true;
+        for (const DivConvertedFamily & f : convertedFamilies) if (f.propagating) return true;
+        return false;
+    }
+    std::string contentHash;               // of the whole plan
     std::vector<std::string> problems;
     bool eligible() const {return problems.empty();}
     // The code of a codepoint (0 if not in a block of the alphabet).

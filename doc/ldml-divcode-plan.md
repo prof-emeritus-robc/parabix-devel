@@ -1,9 +1,9 @@
-# DivCode kernels for the conversion groups of tconv: implementation plan
+# DivCode kernels for the conversion groups of xlit: implementation plan
 
 Status: plan, 2026-11-15. Nothing below is implemented. The analysis numbers come
-from `tconv --string-rule-chars` (an uncommitted, hidden report option in
-`tools/ldml/tconv.cpp`) over the 212 conversion groups with string rules in the
-151 CLDR transforms tconv implements.
+from `xlit --string-rule-chars` (an uncommitted, hidden report option in
+`tools/ldml/xlit.cpp`) over the 212 conversion groups with string rules in the
+151 CLDR transforms xlit implements.
 
 ## 1. Idea
 
@@ -77,7 +77,7 @@ New files `include/ldml/divcode_plan.h` and `lib/ldml/divcode_plan.cpp` (module
   - `leaves`: the anchor classes, with the rules in each.
   - `contentHash`: a hash of s, `blocks`, `externalSets` and the printed rules.
     It is used in kernel names.
-- `ldml::TransformStep` gains nothing. The plan is computed by tconv from the step,
+- `ldml::TransformStep` gains nothing. The plan is computed by xlit from the step,
   like the shape groups.
 
 `--string-rule-chars` becomes `--divcode-report`. Per group it reports eligibility
@@ -86,7 +86,7 @@ sizes, expanding rules, and the XOR bit counts.
 
 ## 4. Kernels and pipeline
 
-The Div32Code / Div64Code kernel is `kernel::DivCodeKernel` (`include/kernel/unicode/divcode.h`, module `kernel.unicode`); it depends only on the shift, the blocks and the basis. The kernels specific to the plans of conversion groups are in `tools/ldml/tconv.cpp`.
+The Div32Code / Div64Code kernel is `kernel::DivCodeKernel` (`include/kernel/unicode/divcode.h`, module `kernel.unicode`); it depends only on the shift, the blocks and the basis. The kernels specific to the plans of conversion groups are in `tools/ldml/xlit.cpp`.
 `RulePipelineBuilder::conversionGroup` calls `divCodeGroup(step, U21)` for an
 eligible group when `--divcode-groups` is on (off by default until measured). It
 uses `--divcode-shift=5|6` (default 5).
@@ -211,7 +211,7 @@ belongs to an expanding match that writes it.
 
 ## 5. Testing
 
-- `QA/tconv_divcode_test.py`: rules files (`--rules-file`) for each case, each run
+- `QA/xlit_divcode_test.py`: rules files (`--rules-file`) for each case, each run
   with `--divcode-groups` on and off and with ICU (`--use-ICU`), on generated and
   random strings:
   - literal strings
@@ -224,7 +224,7 @@ belongs to an expanding match that writes it.
   - expansions, deletions, and both in one group
   - filters
   - s = 5 and s = 6
-- CLDR: `tconv_coverage.py --test-data` with the option on and off; results must
+- CLDR: `xlit_coverage.py --test-data` with the option on and off; results must
   be identical for every eligible transform.
 - With `-EnableAsserts`, the translation kernel checks that the positions written
   after its expanding matches are exactly the gaps.
@@ -348,8 +348,8 @@ step 5 (each configuration alone, `-thread-num=4` for the cycles):
 
 ## 7. Results of step 1
 
-`tconv --divcode-report <transform>` (one JSON object per conversion group with
-string rules) over the 212 groups of the CLDR transforms tconv implements:
+`xlit --divcode-report <transform>` (one JSON object per conversion group with
+string rules) over the 212 groups of the CLDR transforms xlit implements:
 
 - **45 groups in 40 transforms are eligible** under both div32 and div64. They
   have 4,223 rules (string rules and mappings), or 4,445 after splitting (div32)
@@ -380,10 +380,10 @@ string rules) over the 212 groups of the CLDR transforms tconv implements:
 1. `divcode_plan` (eligibility, alphabet, splitting, rules, hash) and
    `--divcode-report`; check the eligible groups and the reasons for the rest.
 2. Div32Code/Div64Code kernel and external classes; a test that dumps the code
-   bixnum (done: `tconv --divcode-codes`, `QA/tconv_divcode_test.py`).
+   bixnum (done: `xlit --divcode-codes`, `QA/xlit_divcode_test.py`).
 3. Translation kernel without expansions (groups where m ≤ n everywhere), with
-   deletion; QA tests; the CLDR comparison. (Done: `tconv --divcode-groups`,
-   `DivCodeTranslate` in `tools/ldml/tconv.cpp`. The output is identical to the
+   deletion; QA tests; the CLDR comparison. (Done: `xlit --divcode-groups`,
+   `DivCodeTranslate` in `tools/ldml/xlit.cpp`. The output is identical to the
    regular plan's for the 16 eligible CLDR groups without expansions, on random
    text and their CLDR test data, under div32 and div64, and to the regular
    plan's and ICU's for 13 rules files of the cases. The kernels of these groups
@@ -402,7 +402,7 @@ string rules) over the 212 groups of the CLDR transforms tconv implements:
    - A single-character rule's coverage is applied at its anchor, before its
      changes are advanced to their offsets, which inserted positions may have.)
 5. Measurement (§6); choose the default s and whether `--divcode-groups` is on by
-   default. (Done: on by default, div32. With the default on, the other tconv
+   default. (Done: on by default, div32. With the default on, the other xlit
    suites showed that the end of a run of a global filter (`FilterRunEndMark`
    in a context set) also holds outside the filter's mask; the plan and the
    kernel now do so, and a text position with the mark is not eligible.)
@@ -506,7 +506,7 @@ of stages (initially 8) stay ineligible.
 2. **Kernels:** the stage loop in `DivCodeTranslate` (both modes, Count and
    Translate), with `Cover_s` between passes; groups without overlaps keep a
    single pass and the same code as now.
-3. **Tests** (`QA/tconv_divcode_test.py`):
+3. **Tests** (`QA/xlit_divcode_test.py`):
    - rules files:
      - a chain of 3 stages (`abcd > 1 ; bcd > 2 ; cd > 3 ;`)
      - the kana shape `kya > キャ ; ya > ヤ ;` with single-character rules
@@ -552,12 +552,12 @@ of stages (initially 8) stay ineligible.
     problem of 30)
   - two-way and self overlaps (61, the only problem of 20)
   - contexts with repetitions or alternatives (30)
-- **Tests** (`QA/tconv_divcode_test.py`): the 31 CLDR groups with stages or
+- **Tests** (`QA/xlit_divcode_test.py`): the 31 CLDR groups with stages or
   multi-item contexts, and 16 rules files of these cases, in both encodings,
   give the regular plan's output (and ICU's, for the rules files). None of the
-  other tconv suites has an eligible group with one-way overlaps. Four have
+  other xlit suites has an eligible group with one-way overlaps. Four have
   such groups, each blocked by another limit; Bopo-Latn in
-  `tconv_shape_groups_test` is now eligible.
+  `xlit_shape_groups_test` is now eligible.
 
 ### Measurements (step 4)
 
@@ -601,7 +601,7 @@ b9113b35f, described under "First implementation: rounds").
 
 ICU matches a before context against the text to the left of its cursor,
 which it has already converted (§3.1 of
-[ldml-tconv-coverage.md](ldml-tconv-coverage.md)). It looks through deleted
+[ldml-xlit-coverage.md](ldml-xlit-coverage.md)). It looks through deleted
 characters, sees the last character of a longer replacement, and sees the
 results of earlier rules of the same kind, so chains propagate (`a { b → a ;
 a { c → C` turns `abbbc` into `aaaaC`). `convertedContextMatters` flags a
@@ -611,7 +611,7 @@ changes the length of the text. The regular plan applies such rules in a
 correction kernel, in a fixed number of rounds (`--converted-context-rounds`,
 default 8), and so differs from ICU on longer chains.
 
-`tconv --divcode-report` describes these groups (field `converted`):
+`xlit --divcode-report` describes these groups (field `converted`):
 
 - 65 groups have such contexts; for 30 of them (4,013 rules) it is their only
   problem.
@@ -863,7 +863,7 @@ gets wrong.
 
 ### Which characters propagate
 
-The analysis (patch saved with the experiment; `tconv --divcode-report` with
+The analysis (patch saved with the experiment; `xlit --divcode-report` with
 `DIVCODE_PROPAGATION=1`) works per character c of the converted subgroups:
 
 - **States:** the cells of the partition of the characters by the item sets
@@ -920,7 +920,7 @@ the converted-context rules in rounds:
   and the translation kernels.
 - The output uses the last round's matches.
 
-The 21 CLDR groups and 6 rules files of `QA/tconv_divcode_test.py` match the
+The 21 CLDR groups and 6 rules files of `QA/xlit_divcode_test.py` match the
 regular plan, and the rules files also match ICU, in both modes. 97 of the 212
 string-rule groups are eligible, against 76 before. Chains longer than 8
 differ from ICU, as in the regular plan.
@@ -989,7 +989,7 @@ derived from the positive streams after spreading.
   - In the kernel: two rules with the same match and change gave `Or(v, x)`
     twice in a leaf, which the builder built once, dropping what was assigned
     in between. Each Var is now assigned once per leaf.
-- **Tests** (`QA/tconv_divcode_test.py`): results of different lengths at
+- **Tests** (`QA/xlit_divcode_test.py`): results of different lengths at
   dependent positions (`conv-reserve*`), chains up to 3000 long compared with
   ICU (`conv-long-*`), a dependent position at the start of a block before any
   other (`conv-sparse`, which fails without the sinking fix), and every
@@ -1015,8 +1015,459 @@ an extra pass over its few dependent positions.
 
 1. Done: after contexts of one item tested directly (commit 9ea25c9a3); the
    classification, the kernels and the tests above.
-2. **Next:** the static and dynamic skipping of the gap terms (see "Kernels:
-   less spreading"), if measurements show the remaining OR terms matter; the
-   cost of the Converted kernel for groups with few dependent positions
-   (ko-ko_Latn/BGN).
-3. **Phase 2:** converted-context string rules.
+2. **Measured, not worthwhile** (2026-11-16, after Count and Translate became
+   LocalCarries and the after items of one item were tested once, commit
+   2bef051f7):
+   - The static and dynamic skipping of the gap terms (see "Kernels: less
+     spreading"). An upper bound, from a build without any gap terms (the after
+     items of earlier rules past gaps of 1..E positions, `next()`'s steps over
+     gaps): no change in Translate (within ±4%) for the four transforms above,
+     and only in InterIndic-Latin's Converted kernel in Unicode mode (229K →
+     180K cycles, 1.5% of the transform's 3.28M); no change in wall time. Most
+     matches use the exact term of their own gap, and with the after items
+     tested once, a gap term is a lookahead and an Advance.
+   - The cost of the Converted kernel for groups with few dependent positions
+     (ko-ko_Latn/BGN): 94K of 1.06M cycles (9%) in UTF-8 mode, 30K of 1.26M
+     (2.4%) in Unicode mode, an upper bound on any saving; the only stateful
+     DivCode kernel, but too small a share to limit 4 threads.
+3. **Phase 2:** converted-context string rules (see §11).
+
+## 11. Plan: phase 2, string rules with before contexts matched against the converted text
+
+### Scope
+
+`xlit --divcode-report` over the 453 CLDR transforms (2026-11-16):
+
+- 36 groups have string rules whose before contexts are matched against the
+  converted text ("string rules with before contexts matched against the
+  converted text").
+- For 9 of them it is the only problem: cs_FONIPA-ko #1 (3 rules), es_FONIPA-zh
+  #2 (6), hy_AREVMDA-hy_AREVMDA_FONIPA #1 (2), ja_Latn-ko #2 (60), ja_Latn-ru
+  #3 (1), pl-pl_FONIPA #1 (3), pl_FONIPA-ja #3 (2), ro_FONIPA-ja #3 (1),
+  sk_FONIPA-ja #4 (1).
+- The other 27 have other problems too, mostly two-way or self overlaps and
+  contexts that are not fixed sequences of sets. They are out of scope, as are
+  the 8 groups with "before contexts of two or more items matched against the
+  converted text".
+
+### Families
+
+The rules come in families: order disambiguation splits a rule into variants
+with the same text whose before contexts are complementary, on the same items:
+
+- cs_FONIPA-ko: `" " { ks } [^" "$] → j`, `[$] { ks } [^" "$] → j`,
+  `[^" "$] { ks } [^" "$] → gs`;
+- pl-pl_FONIPA: `$voiceless { rz → ʂ`, `[^$voiceless] { rz } $voiceless → ʂ`,
+  `[^$voiceless] { rz } [^$voiceless] → ʐ`;
+- ja_Latn-ko: `[^$consonant] { u~a → 와`, `[^[^$consonant$]$] { u~a → ᅪ`.
+
+A family is the rules with the same text (the same sets at each position).
+It **covers** its text if, for every after context its rules have, the before
+contexts of the rules with that after context (or none) hold for every
+converted character before it and at the text boundary.
+
+- **Covering family:** where its text matches (with an after context), some
+  rule of the family applies, whatever the converted text is. The match and the
+  positions it covers are certain; only which result is written depends on the
+  converted character before the anchor. Then:
+  - the covers of the string rules, the stage passes and the priorities (rules
+    yielding to the family) are as for a rule without a converted context;
+  - the single-character rules within its matches never apply there;
+  - the results differ only in their characters, their lengths, and the last
+    character the next positions see.
+  This is phase 1's case, generalized from one position to a match of N units.
+- **Non-covering family:** some converted text leaves the text to other rules
+  (shorter strings, single characters), so the covers, later stages and
+  yielding rules depend on the resolution. ja_Latn-ko's `[^$consonant] { wa →
+  와` may be one, if no rule covers `wa` after a consonant. These would move
+  whole regions into the Converted kernel. They are out of scope unless the
+  analysis (step 1) shows they keep most of the 9 groups out.
+
+### Design (covering families)
+
+The positions of a family's match are written in the spread text: units
+`a .. a + N - 1` of the text, then the gap reserved after them.
+
+1. **Planning.** `planDivCodeGroup` groups the converted string rules into
+   families and checks that each covers its text, with the same item sets
+   (`convertedItems`) as phase 1. A non-covering family keeps the problem
+   ("string rules with before contexts matched against the converted text, not
+   covering").
+2. **Propagation.** `classifyConverted` classifies a family as a unit, as a
+   character is now: its outcomes are deletion (an empty result) or the
+   membership of its results' last characters in each item set. A family whose
+   outcomes all agree is a consumer; one whose outcomes differ propagates.
+3. **Count** (before spreading) reserves at the family's match the largest
+   expansion among its results, at its last unit (offset N - 1), as `atLeast`
+   does for the dependent single-character positions now. A family's
+   expansions are known, so this needs no `K1`/`K0`.
+4. **Translate** (spread) treats the family as one string rule without its
+   before context, for its match (text, after context, cover, stage, the rules
+   yielding to it). It writes no changes there: it leaves the text and its
+   reserved positions, and marks the anchor in `Dep`. For a consumer family it
+   adds the known outcome to `Ends` (In/Out at the last position of the
+   reserved span, the positions within it deleted for propagation, so `K1`/`K0`
+   after the match are the same for every outcome).
+5. **Converted** (spread) evaluates the family's rules at their anchors with
+   `K1`/`K0` before the anchor, as for single-character rules: in the loop for
+   propagating families, in the final pass for all. A rule's changes cover the
+   N units and the reserved positions: unit j of its result at a + j (XOR
+   against the text, as Translate does for string rules, including set
+   positions), the surplus up to N + reserve deleted. The loop's frontier and
+   `Done` are at anchors; the outcome is marked at the end of the span.
+6. **Stages.** A family in a later stage is evaluated only at the anchors
+   Translate marked (outside the covers of earlier stages). Its own cover of
+   later stages is certain, so Translate computes it.
+
+The Converted kernel's leaves today skip the earlier/cover/gap checks. They
+need the string rules' offsets and set positions, which the leaf code already
+handles for Translate.
+
+### Steps
+
+1. **Analysis.** In `divcode_plan`, form the families of the 36 groups and
+   report (`--divcode-report`, field `converted_families`) whether each covers
+   its text, and its outcomes. Decide from the counts whether covering
+   families alone bring in most of the 9 groups; if not, revisit the
+   non-covering case before step 2.
+2. **Planning and propagation** for covering families (eligibility, families
+   in `DivRule`, `classifyConverted` over families, the content hash).
+3. **Count and Translate:** the reserve at a family's match; the family as one
+   match for covers, stages and priorities; `Dep` and `Ends` at families.
+4. **Converted:** the families' rules in the loop and the final pass, with
+   multi-unit changes and the surplus deleted.
+5. **Tests** (QA/xlit_divcode_test.py): rules files of families with
+   results of different lengths, empty results (deletions seen through),
+   chains through families' results, a family in a later stage, set positions
+   in the text, UTF-8, sparse dependent positions, one thread and four threads
+   with segments of one stride; the 9 groups in `TRANSLATE` (extended). One
+   case in the default selection, within the time limits.
+6. **Measure** the 9 groups against the regular plan (4 threads, kernel
+   cycles), as in §10.
+
+### Status (2026-11-16)
+
+- **Step 1:** covering families alone bring in 4 of the 9 groups:
+  cs_FONIPA-ko #1, hy_AREVMDA-hy_AREVMDA_FONIPA #1, pl-pl_FONIPA #1 and
+  pl_FONIPA-ja #3. The other 5 have a non-covering family: es_FONIPA-zh #2
+  (`ao`, before `[^jw]` only), ja_Latn-ko #2 (`tji~`, `tzu~`, `tz`: before `" "`
+  and the text boundary only), ja_Latn-ru #3 (﷠), ro_FONIPA-ja #3 and
+  sk_FONIPA-ja #4 (`^ { ia }`). Decision: implement covering families (steps
+  2–6), then analyse completing the non-covering ones with a fallback.
+- **Steps 2–4** (e2eb574e0): the 4 groups match the regular plan on random
+  text and the CLDR test data (div32 and div64, UTF-8 and Unicode). The
+  Converted kernel's loop must run when only families propagate
+  (`DivCodePlan::propagates`): without it, a family match after another
+  (cs_FONIPA-ko `ksks`) was not evaluated.
+- **Step 5:** the `conv-family*` and `conv-sparse-family` rules files (results
+  propagating, known and deleted; lengths, deletions, chains, a later stage,
+  set positions, after contexts, converted single-character rules, UTF-8,
+  sparse positions), compared with the regular plan and ICU, one thread and
+  four threads with segments of one stride; the 4 groups in `TRANSLATE`.
+  `conv-family` is in the default selection (2.8 s cold, 0.94 s warm); with
+  the loop condition reverted it fails.
+- **Step 6** (measurements below): all 4 are faster, by 9–89% in execution
+  cycles, almost all of it phase 2's own.
+- **A pipeline hang found on the way:** with the loop missing, an invalid UTF-8
+  input made the pipeline spin, even with one thread, on the pre-invocation
+  lock of `NFC_Initial_Insertion8x1+wkmsk+CMCompressed` (a state-free kernel
+  through LocalCarries; not with `-LocalCarries=0`): its lock for segment 1
+  was never released. The wrong output only exposed it; the pipeline bug is
+  open.
+
+### Measurements (step 6)
+
+Text in the source script, as in the step 4 measurements: Armenian and Latin (8–14 MB of
+Twain), and IPA from `cs-cs_FONIPA` and `pl-pl_FONIPA` of the Latin text (10
+MB; the Czech has 12150 `ks`, 232 of them in `ksks`). Execution cycles of the
+whole transform (CYCLES × EXEC%) at `-thread-num=4`, each configuration
+alone. "Without families" is DivCode with `--divcode-families=0`: the family
+groups on the regular plan, the others DivCode, as before phase 2. All
+configurations give the same output.
+
+| transform | group kernels, regular / DivCode | DivCode Unicode / UTF-8 vs regular | phase 2 alone (vs without families), Unicode / UTF-8 | 1 thread, s: regular / Unicode / UTF-8 | cold start, s: regular / DivCode |
+|---|--:|--:|--:|--:|--:|
+| pl_FONIPA-ja | 48 / 42 | −88.6% / −88.6% | −88.6% / −88.6% | 0.742 / 0.137 / 0.137 | 13.6 / 1.05 |
+| pl-pl_FONIPA | 39 / 20 (UTF-8 23) | −34.1% / −68.8% | −32.0% / −67.8% | 0.239 / 0.178 / 0.116 | 5.5 / 3.8–4.0 |
+| hy_AREVMDA-hy_AREVMDA_FONIPA | 37 / 30 | −32.9% / −32.5% | (the only DivCode group) | 0.263 / 0.196 / 0.197 | 3.35 / 1.5 |
+| cs_FONIPA-ko | 31 / 17 | −8.9% / −8.7% | (the only DivCode group) | 1.052 / 0.980 / 0.989 | 7.7 / 7.4–7.6 |
+
+pl_FONIPA-ja's group 3 on the regular plan dominates the transform (its
+converted contexts take the regular plan's rounds): DivCode removes almost all
+of it, and the cold start drops from 13.6 s to 1 s. pl-pl_FONIPA can run in
+UTF-8 mode only once its family group is DivCode. cs_FONIPA-ko's time is
+mostly outside the conversion group (the Latin-to-Hangul steps and NFC).
+
+### Fallback analysis: the non-covering families (2026-11-17)
+
+The 5 groups left out have 6 non-covering families. Why each before context
+is matched against the converted text (`convertedContextMatters`), and what
+applies to the family's text where its before context does not hold:
+
+| group | family | why converted | where the before context fails |
+|---|---|---|---|
+| ro_FONIPA-ja #3, sk_FONIPA-ja #4 | `^ { ia → ヤ` | string rules with results shorter than their texts: their inner units are modelled as deleted, and any deletion makes every before context converted | `i` → イ (before `a`), `a` → ア |
+| es_FONIPA-zh #2 | `[^jw] { ao } [^n]`, `… } n $vowel` → `au̯` | `j` → `i` (before `an`), `jau̯` → `iau̯`, `wa…` → `ua…` | nothing: `a` and `o` have no rules |
+| ja_Latn-ko #2 | `" "`/`^ { tji~ \| tzu~ \| tz }` (4 rules each, by after context) | deletions: `' - ^ ̂` always, `t`/`d` before `ji`/`zu`, `w` after a consonant | `t` by its single-character rules with the complementary before context `[^" "$]` (→ ᄐ), then the rules of the other units (single-character rules and covering families: `i~`, `zu`) |
+| ja_Latn-ru #3 | `﷠ { [̂̄] ~e → е` | `﷠` is written by the group (`i` before a mark, a mark after `﷠`) | the mark deleted, `~` kept, then `e` by `e [^$lengthMarker] → э` or the string rule `e $lengthMarker → эй`, which starts at the family's last unit and extends past it |
+
+Three fallbacks, in order of cost:
+
+1. **Boundary items and partial deletions** (ro_FONIPA-ja, sk_FONIPA-ja). A
+   before context whose item is only the text boundary (`^`, `[$]`) changes
+   only where all the converted text before it can be deleted: by a conversion
+   whose whole result is empty. The inner units of a string rule with a
+   non-empty result never empty the text before. Refining
+   `convertedContextMatters` so (for boundary-only items, only whole
+   deletions count) makes `^ { ia` an ordinary before context: both groups are
+   then eligible without the Converted kernel (no other problems). This also
+   changes the regular plan's classification (fewer rounds), which must stay
+   exact: the CLDR corpus check and the DivCode tests cover it.
+2. **Completion by the rules that apply** (es_FONIPA-zh, ja_Latn-ko). Where a
+   family's before contexts miss some converted characters, give it synthetic
+   members for the missing regions: for each after context of the family and
+   each region (the converted characters, or the boundary, not covered), the
+   result of the rules that apply at its units in order. The completion holds
+   if, for each such region, the rules applied are determined: the first
+   unit's rule by the region (its before context implied by the region), the
+   later units' rules by the family's text and its after context (no rule's
+   after context reaching beyond them, no string rule starting within the text
+   and extending past it), and the results of covering families met within
+   the text by the converted characters before them, which the evaluation
+   gives. The family then covers its text, and phase 2 applies as it is. For
+   es_FONIPA-zh the synthetic member is the identity (`[jw] { ao } … → ao`);
+   for ja_Latn-ko, `[^" "$] { tz } [^ju] → ᄐ` followed by `z`'s result, and so
+   on. The evaluation is a small interpreter over the plan's own rules
+   (`DivRule`: text, contexts, priority), run while planning.
+3. **Matches whose extent depends on the converted text** (ja_Latn-ru). Where
+   the family fails, a string rule starts at its last unit and extends past
+   it (`e $lengthMarker`), so the positions covered depend on the outcome.
+   Completion would need the family split by the character after its text,
+   with members of different lengths (not a family of one text). Not worth it
+   for one group of one rule.
+
+Recommendation: fallback 1 (small; 2 groups), then fallback 2 (3 families of
+ja_Latn-ko and 1 of es_FONIPA-zh; 2 groups). That brings in 8 of the 9 groups;
+ja_Latn-ru #3 stays on the regular plan.
+
+### Status of the fallbacks (2026-11-17)
+
+- **Fallback 1** (7291400d9): an adjacent before item that is only the text
+  boundary is affected only by whole deletions (`ConversionOutcome::partial`).
+  ro_FONIPA-ja #3 and sk_FONIPA-ja #4 are eligible and applied. The contexts of
+  5 other transforms are no longer matched against the converted text; all 7
+  match ICU on their test data and random text.
+- **Fallback 2**: `planDivCodeGroup` completes a non-covering family with
+  synthetic rules (`DivConvertedFamily::completed`). For each after region it
+  takes the converted characters (and boundary) the before contexts miss, and
+  evaluates the group's own rules on the family's literal text as ICU applies
+  them: the rule matching at each position (text, after context on the text
+  and the region's items, before context on what is written so far or on the
+  missing characters), less those yielding to another matching there; none,
+  the character kept. A test that differs within a region (an after item, or
+  the missing characters) splits it (at most 32 cases); a match beyond the
+  text, or a context beyond the region's items that does not always hold,
+  leaves the family as it is. The synthetic rules' before contexts are
+  disjoint from the family's; they yield as its rules do to the rules outside
+  it, and take its stage.
+  - es_FONIPA-zh #2 (`ao`, 2 synthetic rules: the text kept) is eligible and
+    applied; it matches ICU on random text around `ao`, `jao`, `wao`, `aon`.
+  - ja_Latn-ko #2 (`tji~` 4, `tzu~` 3, `tz` 4, propagating) is eligible, but
+    not applied: it follows prefix runs that delete, after which
+    `RulePipelineBuilder::conversionGroup` keeps the regular plan (as for
+    ro_FONIPA-ja #2). With the regular plan it matches ICU on its test data.
+  - es_FONIPA-zh #1 has 4 families completed (`ei̯`, `eu̯`, `ou̯`, `ui`) but
+    other problems (two-way and self overlaps); its `jo` is not completed (a
+    match beyond the text).
+  - Tests: `conv-family-complete` (the text kept) and
+    `conv-family-complete-split` (regions split), and the 3 groups in
+    `TRANSLATE`.
+
+Of the 9 groups of §11's scope, 7 are applied by DivCode; ja_Latn-ko #2 is
+eligible but after deleting prefix runs, and ja_Latn-ru #3 stays out.
+
+## 12. Plan: groups without string rules whose before contexts are matched against the converted text
+
+### Scope
+
+On the regular plan, a group whose before contexts are matched against the
+converted text is implemented with rounds (`ConvertedContextRounds`, 8). DivCode
+replaces the rounds by the Converted kernel (§10: its While loop for the
+propagating characters), but only for groups with string rules: the planner
+raises "no string rules", and `RulePipelineBuilder::conversionGroup` tries
+DivCode only when `step.stringRules` is not empty.
+
+24 groups have no string rules and before contexts matched against the
+converted text (survey of 2026-11-17, `--plan` and a temporary
+`--divcode-report` of all groups). By what keeps them from DivCode:
+
+| | groups | contexts |
+|---|---|---|
+| A. only "no string rules" (10) | hy-hy_Latn/BGN (5 converted rules, 2 propagating), Han-Latin/Names (2, 1), Kana-Hira (5, 1), InterIndic-Gurmukhi (3, 0), ru-ru_Latn/BGN (13, 8), es-es_FONIPA (3, 0), Ethi-Latn/{Aethiopi, Beta_Metsehaf, IES_JES_1964, Lambdin} (14, 0 each) | fixed sequences of sets |
+| B. a repeated set in a before context (5) | az-Title, tr-Title (`[:cased:] [:caseignorable:]* {`), el-Upper (`[:greek:] [marks]* {`), lt-Upper (`[:softdotted:] [marks]* {`), Spacedhan-Han (`[:letter:] [:mark:]* {`) | before: `S T*` |
+| C. B and an after context that is not a fixed sequence (4) | el-Title (`} [:caseignorable:]* [:cased:]`), lt-Title (`} [^…]* [:ccc=Above:]`), pl_FONIPA-ja #2 (`t ͡* {`, `} (?!(ʂa \| … \| ʂ))`), blt-blt_FONIPA (`$C { } $V123`, a set with strings) | after: repetitions, negative lookahead |
+| D. before contexts of two items (4) | es-ar, es-fa, es_419-ar, es_419-fa (`$Boundary [^Vowel] { } [^$Vowel]* $Vowel`) | before: 2 items; after: `T* S` |
+| E. out of scope (1) | ConjoiningJamo-Latin (`[^$latinMedialEnd] k {`, insertion rules, 170 converted contexts) | |
+
+### Steps
+
+1. **Groups without string rules (A, 10 groups).** Drop the planner's "no
+   string rules" problem and the `stringRules` condition in
+   `conversionGroup`, for groups with converted rules (`plan.dependent()`):
+   a group of single-character rules without them stays on its present path.
+   Report such groups in `--divcode-report`. Their single-character rules
+   are phase 1's: Translate leaves the dependent positions, Converted
+   resolves them, with the While loop for the 4 groups with propagating
+   characters (ru-ru_Latn/BGN has 8). Check what the empty set of string
+   rules leaves in the kernels (stages, covers, the Count kernel without
+   expansions of string rules), the groups after deleting prefix runs (not
+   applied, as ja_Latn-ko #2), and the transforms whose mode changes
+   (`utf8DivCodePlan`: a group now eligible in UTF-8 mode may move the
+   transform to UTF-8 mode). Verify: the 10 transforms against ICU on their
+   test data and on random text of their converted characters; measure
+   against the regular plan (rounds) as in §11 step 6. If DivCode does not
+   gain on these, stop here.
+2. **A repeated set in a before context (B, and the before contexts of C).**
+   A before item `S T*` (`FusedItem::star`, from `ContextExpansion`) holds
+   where the last converted character not in T is in S. In the Converted
+   kernel this is the look-through that deletions already have: `K1`/`K0`
+   (the items known in and out) are carried by `MatchStar` through the
+   deleted positions and, for such an item, through the positions whose
+   converted character is in T. Exact if no conversion of the group changes
+   whether a character is in T (as `convertedContextMatters` checks for the
+   sets of the items): then the positions in T are those of the text's
+   characters in T (the case-ignorable characters and the marks are not
+   converted by the Title and Upper transforms; to be checked per group).
+   Otherwise the item's T is an item of the outcomes (`convertedItems`),
+   known at the dependent positions only after their evaluation (the loop).
+   In Translate (contexts matched against the text itself), `S T*` is a
+   `MatchStar` of S's positions through T's. Brings in the 5 groups of B.
+3. **After contexts that are not fixed sequences (C, and the after contexts
+   of D).** ICU matches after contexts against the text as it is, so any
+   after context can be computed beforehand by the regular expression
+   engine, as the regular plan computes them (`matchPositions`): a stream
+   marking the positions where it holds after the anchor, an external of
+   the DivCode kernels (`DivContextItem::Kind::Stream`, tested at the
+   anchor). Covers repetitions, sets with strings and negative lookaheads.
+   One engine kernel per distinct context. Brings in the 4 groups of C
+   (with step 2).
+4. **Before contexts of two items (D).** The item at distance 2 sees the
+   converted character before the one the item at distance 1 sees: the
+   outcomes of the converted characters are then pairs (the last two
+   characters written, through deletions), so `K1`/`K0` per item and per
+   distance, the distance-2 ones carried from the end of the character
+   before. Only for the 4 es-* groups (variants of one rule); do after
+   measuring 1–3, if they gain.
+
+ConjoiningJamo-Latin (E) has insertion rules and 170 converted contexts, of
+two items; it stays on the regular plan.
+
+Tests for each step: rules files of the shapes (QA/xlit_divcode_test.py,
+one default case within the time limits), and the groups brought in, in
+`TRANSLATE` (extended). Checks for each step: only the transforms whose
+groups the step brings in, against ICU on their test data and random text
+of their characters.
+
+### Status (2026-11-17)
+
+**Step 1 done.** `planDivCodeGroup` raises "no string rules" only for a group
+without converted rules (`DivCodePlan::dependent`); `conversionGroup` tries
+DivCode for every group; `--divcode-report` lists the groups without string
+rules that have converted rules. The 10 groups of A are eligible and applied;
+the 10 transforms match ICU (the regular plan, DivCode in Unicode and in the
+default mode) on their test data (5 of them) and on random text of their
+characters. Test: `conv-no-strings` (a chain, a deletion looked through), and
+the 10 groups in `TRANSLATE`.
+
+Execution cycles of the whole transform at 4 threads against the regular plan
+(rounds), as in §11 step 6; outputs identical:
+
+| transform | corpus | DivCode Unicode / UTF-8 | 1 thread, s: regular / Unicode / UTF-8 |
+|---|---|--:|--:|
+| InterIndic-Gurmukhi | InterIndic | −21.8% / −53.2% | 0.147 / 0.126 / 0.093 |
+| Ethi-Latn/Beta_Metsehaf | Ethiopic | −31.9% / −31.9% | 0.260 / 0.222 / 0.223 |
+| Ethi-Latn/Lambdin | Ethiopic | −30.5% / −30.6% | 0.258 / 0.220 / 0.220 |
+| Ethi-Latn/IES_JES_1964 | Ethiopic | −29.4% / −29.5% | 0.261 / 0.226 / 0.227 |
+| Ethi-Latn/Aethiopi | Ethiopic | −27.1% / −29.2% | 0.264 / 0.228 / 0.227 |
+| Kana-Hira | Katakana | −6.8% / −24.2% | 0.402 / 0.380 / 0.332 |
+| es-es_FONIPA | Latin | −7.3% / −7.0% | 0.295 / 0.283 / 0.285 |
+| ru-ru_Latn/BGN | Cyrillic | −5.1% / −5.2% | 0.301 / 0.299 / 0.302 |
+| hy-hy_Latn/BGN (with its group 3, also DivCode) | Armenian | −15.0% / −14.8% | 0.377 / 0.341 / 0.341 |
+
+(Han-Latin/Names: no corpus.) All gain; step 2 can proceed.
+
+The rounds are replaced by the Converted kernel; its While loop is built only
+where outcomes propagate (`DivCodePlan::propagates`): ru-ru_Latn/BGN,
+hy-hy_Latn/BGN, Kana-Hira and Han-Latin/Names. In the other 6 groups every
+outcome is known, and one pass resolves them.
+
+**Step 2 done.** A before item `S T*` of a context matched against the
+converted text has `DivContextItem::through` (T), with T's set tested as an
+explicit or external set. The planner accepts it when no conversion of the
+group moves a character into or out of T: a text of T's characters gives T's
+characters or nothing; another text, nothing or some character not in T
+(the item then tests the result's last character not in T, `lastSeen`). The
+Converted kernel passes over T's characters (with the positions their
+results fill) as over the deleted positions, and ignores the ends of
+characters just after them. Not yet in UTF-8 mode (the group is then in
+Unicode mode).
+
+- el-Upper and lt-Upper are eligible and applied (the While loop: 9 and 1
+  propagating characters). They match ICU on 20,000 characters of random
+  Greek and Latin text with accents (also with four threads and segments of
+  one stride); no CLDR test data. On 6.5 MB of such text: −2.7% and −3.3% in
+  execution cycles (4 threads); the groups are small within their transforms
+  (NFC, Any-Upper).
+- az-Title and tr-Title are not: U+0345 COMBINING GREEK YPOGEGRAMMENI is
+  case-ignorable (in T) and cased; the rule that lowercases after a cased
+  character keeps it, the one that titlecases at a word start makes it Ι. So
+  whether it is in T in the converted text depends on the converted context
+  itself, and T's positions are not those of the text.
+- Spacedhan-Han needs two items (step 4).
+- Test: `conv-through` (a deletion within the run, a multibyte character of
+  T), and the 2 groups in `TRANSLATE`.
+
+**Step 3 done.** A subgroup's after context that is not a fixed sequence of
+sets (repetitions, sets with strings, lookaheads) is computed by the regular
+expression engine: `matchPositions(nullptr, after, {all}, U21)` marks the
+anchors after which it matches, appended to the DivCode kernels' externals
+(`DivContextItem::Kind::Stream`, `DivCodePlan::afterStreams`), and tested at
+the anchor. Single-character rules only (a string rule's still a problem);
+not yet in UTF-8 mode. `--divcode-report` gives `after_streams`.
+
+Of the 24 groups with such after contexts, 5 become eligible and are
+applied; all match ICU on their test data (4 of them) and random text of
+their characters, in every configuration:
+
+- pl_FONIPA-ja #2 and blt-blt_FONIPA #5 (the targets of C);
+- ru-ru_Latn/BGN #2, und_FONIPA-chr #1 and vec-vec_FONIPA #2: groups with
+  string rules whose only problem was such a context.
+
+el-Title and lt-Title stay out (U+0345, step 2); the others have other
+problems. Test: `conv-after-engine` (a repetition, a set with a string, both
+at the end of the text), and pl_FONIPA-ja #2 and blt-blt_FONIPA #5 in
+`TRANSLATE`, with the 3 others.
+
+**Step 4 not done: measured not worthwhile** (2026-11-17). Its 5 groups:
+
+- es-ar, es-fa, es_419-ar, es_419-fa: one rule each,
+  `$Boundary [^Velow] { e } [^$Vowel]* $Vowel → ə`. Its conversion of `e`
+  changes what `[^Velow]` sees, so the context depends on the converted text,
+  but a chain needs punctuation between the characters (` ,e,e`). The
+  transforms' work is in `es-es_FONIPA`, which they invoke.
+- Spacedhan-Han: one subgroup with `[:letter:] [:mark:]* [mark set] {` (S T*
+  U), which would need the two-item outcomes and step 2's passing over
+  together.
+
+Two items would make each converted character's outcome a pair (the last two
+characters written, through deletions): `K1`/`K0` per item and distance, in
+the planner's signatures, Translate's ends, and the Converted kernel and its
+loop. The most complex step, for 5 groups of one rule each, in transforms
+whose time is elsewhere. They stay on the regular plan.
+
+**Outcome of §12.** 14 of the 24 groups are applied by DivCode instead of
+rounds (step 1: 10, step 2: 2, step 3: 2). Step 3 also brought in 3 groups
+with string rules outside the scope: ru-ru_Latn/BGN #2 (rounds before),
+und_FONIPA-chr #1 and vec-vec_FONIPA #2 (no converted contexts). The other 10
+stay on the regular plan: az-Title, tr-Title, el-Title and lt-Title (U+0345,
+step 2), the 5 groups of step 4, and ConjoiningJamo-Latin.

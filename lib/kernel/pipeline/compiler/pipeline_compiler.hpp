@@ -320,6 +320,7 @@ public:
     void normalCompletionCheck(KernelBuilder & b);
 
     void writeInsufficientIOExit(KernelBuilder & b);
+    void releasePreInvocationLockAtInsufficientIO(KernelBuilder & b);
     void writeJumpToNextPartition(KernelBuilder & b);
 
     void computeFullyProcessedItemCounts(KernelBuilder & b, Value * const terminated);
@@ -376,6 +377,7 @@ public:
     Value * hasKernelTerminated(KernelBuilder & b, const size_t kernel, const bool normally = false);
     Value * isClosed(KernelBuilder & b, const StreamSetPort inputPort, const bool normally = false);
     Value * isClosed(KernelBuilder & b, const unsigned streamSet, const bool normally = false);
+    Value * partitionExternalInputsClosed(KernelBuilder & b);
     unsigned getTerminationSignalIndex(const unsigned consumer) const;
     bool kernelCanTerminateAbnormally(const unsigned kernel) const;
     void checkIfKernelIsAlreadyTerminated(KernelBuilder & b);
@@ -525,6 +527,7 @@ public:
     void updateThreadLocalMemoryLoopExitPhiNodes(KernelBuilder & b);
     void updateThreadLocalMemoryAtInsufficentIOPhiNodes(KernelBuilder & b);
     void updateThreadLocalMemoryAfterTerminationPhiNodes(KernelBuilder & b);
+    void copyThreadLocalOffsetsToInOutReplacements(const size_t streamSet);
     void allocateThreadLocalMemoryForMaximumNumOfStrides(KernelBuilder & b, Value * const maximumNumOfStrides, Value * const nonCountableNumOfStrides);
     void remapThreadLocalBufferMemory(KernelBuilder & b);
     void identifyAllThreadLocalStreamSetsInCurrentPartition();
@@ -841,6 +844,7 @@ protected:
     PHINode *                                   mStrideStepSizeAtLoopEntryPhi = nullptr;
     Value *                                     mStrideStepSize = nullptr;
     Value *                                     mAnyClosed = nullptr;
+    Value *                                     mPartitionExternalInputsClosed = nullptr;
     Value *                                     mHasExhaustedClosedInput = nullptr;
     Rational                                    mFixedRateLCM;
     Value *                                     mTerminatedExplicitly = nullptr;

@@ -597,9 +597,6 @@ void KernelBuilder::reserveCapacity(const StringRef name, Value * capacity) {
                 CreateUnlikelyCondBr(CreateICmpUGT(requiredChunks, newCapacityChunks), expandInternalBuffer, exit);
 
                 SetInsertPoint(expandInternalBuffer);
-                CallPrintInt("produced", produced);
-                CallPrintInt("consumed", consumed);
-                CallPrintInt("required", required);
                 buffer->reserveCapacity(*this, produced, consumed, required, reportExpansionCallback, pipelineHandle, portNum);
                 CreateBr(exit);
 

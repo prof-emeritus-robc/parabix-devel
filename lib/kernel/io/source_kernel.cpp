@@ -391,7 +391,6 @@ void MemorySourceKernel::generateDoSegmentMethod(KernelBuilder & b) {
     b.CreateUnlikelyCondBr(lastPage, createTemporary, exit);
 
     b.SetInsertPoint(createTemporary);
-    b.CallPrintInt("fileItems", fileItems);
     b.setProducedItemCount("sourceBuffer", fileItems);
     b.reserveCapacity("sourceBuffer", segmentItems);
     b.setTerminationSignal();

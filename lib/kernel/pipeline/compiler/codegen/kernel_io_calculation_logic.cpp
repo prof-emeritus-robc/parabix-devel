@@ -169,10 +169,7 @@ no_static_max:
     if (LLVM_UNLIKELY(mIsOptimizationBranch)) {
         maxNumOfStrides = checkOptimizationBranchSpanLength(b, maxNumOfStrides);
     }
-
     mNumOfLinearStrides = calculateTransferableItemCounts(b, maxNumOfStrides, numOfNonConstantCountableStrides, numOfNonCountableStrides);
-
-    //bool isFirstLock = true;
 
     for (const auto e : make_iterator_range(out_edges(mKernelId, mBufferGraph))) {
         const BufferPort & port = mBufferGraph[e];
@@ -197,8 +194,6 @@ no_static_max:
     }
 
     if (mIsPartitionRoot) {
-        if (numOfNonCountableStrides) b.CallPrintInt("numOfNonCountableStrides", numOfNonCountableStrides);
-        if (numOfNonConstantCountableStrides) b.CallPrintInt("numOfNonConstantCountableStrides", numOfNonConstantCountableStrides);
         allocateThreadLocalMemoryForMaximumNumOfStrides(b, numOfNonConstantCountableStrides, numOfNonCountableStrides);
     }
     if (mHasZeroExtendedInput) {
@@ -340,7 +335,6 @@ Value * PipelineCompiler::calculateTransferableItemCounts(KernelBuilder & b,
                         pos = readConsumedItemCount(b, streamSet);
                     }
                     Value * cap = bn.Buffer->getInternalCapacity(b);
-                    b.CallPrintInt("cap" + std::to_string(port.Port.Number), cap);
                     max = b.CreateAdd(pos, cap);
                 }
                 inputBufferCapacity[port.Port.Number] = max;
@@ -1553,7 +1547,6 @@ void PipelineCompiler::ensureSufficientOutputSpace(KernelBuilder & b, const Buff
                                                    const bool postLockSyncNeeded) {
 
     const BufferNode & bn = mBufferGraph[streamSet];
-
     if (bn.isThreadLocal() || bn.isUnowned() || bn.isInOutRedirect() || bn.isTruncated() || bn.hasZeroElementsOrWidth()) {
         return;
     }

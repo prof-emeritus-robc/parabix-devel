@@ -297,19 +297,6 @@ re::PatternVector coalesceREs(const re::PatternVector sourceREs, unsigned groupi
 // The (device, inode) identity of a directory, to detect directory loops.
 using DirectoryId = std::pair<dev_t, ino_t>;
 
-// Records the indices of the selected entries of a search buffer.
-class EntrySelectAccumulator : public grep::MatchAccumulator {
-public:
-    EntrySelectAccumulator(std::vector<size_t> & selected) : mSelected(selected) {}
-    void accumulate_match(const size_t entryIdx, char *, char *) override {
-        mSelected.push_back(entryIdx);
-    }
-private:
-    std::vector<size_t> & mSelected;
-};
-
-
-
 // A directory found while recursing: its entries (full paths, directories
 // ending with "/"), read before any of them is selected, and those selected.
 struct DirectoryEntries {
@@ -324,7 +311,6 @@ struct DirectoryEntries {
     std::vector<size_t> selected;
 };
 
-#if 1
 class DirSelectionAccumulator : public grep::MatchAccumulator {
 public:
 
@@ -340,10 +326,6 @@ public:
 
     void accumulate_match(const size_t startPosition, char * s, char * e) override {
         StringRef match(s, e - s);
-        errs() << " --- matching [";
-        errs().write_hex((uintptr_t)s);
-        errs() << "] " << match << "\n";
-
         assert (DirIterator != Dirs.end());
         while (startPosition >= (First + (*DirIterator)->names.size())) {
             First += (*DirIterator)->names.size();
@@ -361,8 +343,6 @@ private:
     DirEntryIterator DirIterator;
 
 };
-
-#endif
 
 // The state of a recursive file selection.
 struct RecursiveSelection {
@@ -443,19 +423,15 @@ static void readDirectory(DirectoryEntries & d, RecursiveSelection & r) {
 // the search engine, in one search.
 static void selectEntries(const std::vector<DirectoryEntries *> & dirs, RecursiveSelection & r) {
     grep::SearchableBuffer candidates;
-    errs() << "CANDIDATES:\n\n";
     for (const DirectoryEntries * d : dirs) {
         for (const auto & name : d->names) {
             candidates.append(name);
-            errs() << "  " << name << "\n";
         }
     }
     const auto count = candidates.getCandidateCount();
     if (count == 0) return;
     const auto length = candidates.size();
 //    candidates.zeroToVectorEnd();
-
-    errs() << "CANDIDATE COUNT = " << count << "\n";
 
     DirSelectionAccumulator accum(dirs);
     r.engine.doGrep(candidates.data(), length, accum);

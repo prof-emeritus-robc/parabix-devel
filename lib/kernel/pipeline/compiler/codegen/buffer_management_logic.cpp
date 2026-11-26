@@ -321,11 +321,16 @@ void PipelineCompiler::releaseOwnedBuffers(KernelBuilder & b) {
     loadInternalStreamSetHandles(b, true);
     for (auto streamSet = FirstStreamSet; streamSet <= LastStreamSet; ++streamSet) {
         const BufferNode & bn = mBufferGraph[streamSet];
-        if (bn.isDeallocatable() && !bn.isReturned()) {
+        if (bn.isDeallocatable()) {
             StreamSetBuffer * const buffer = bn.Buffer;
             if (buffer->isDynamic()) {
+                assert (bn.isOwned());
                 assert (isFromCurrentFunction(b, buffer->getHandle(), false));
-                buffer->releaseBuffer(b);
+                if (!bn.isReturned()) {
+                    buffer->releaseBuffer(b);
+                } else {
+                    buffer->freePendingDeletions(b, ConstantInt::getAllOnesValue(b.getSizeTy()));
+                }
             }
         }
     }

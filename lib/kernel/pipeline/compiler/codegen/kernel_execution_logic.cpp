@@ -824,7 +824,6 @@ void PipelineCompiler::updateProcessedAndProducedItemCounts(KernelBuilder & b, V
             if (LLVM_UNLIKELY(mCheckStreamSets && !rt.isShared())) {
                 Value * const ptr = mReturnedProducedCapacityPtr[outputPort];  assert (ptr);
                 Value * const capacity = b.CreateAlignedLoad(b.getSizeTy(), ptr, SizeTyABIAlignment);
-                b.CallPrintInt("xcap", capacity);
                 buffer->setCapacity(b, capacity);
             }
         }

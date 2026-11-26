@@ -39,6 +39,9 @@
 #ifdef __APPLE__
 #include <mach/mach.h>
 #endif
+#ifdef HAS_ADDRESS_SANITIZER
+#include <sanitizer/asan_interface.h>
+#endif
 
 #include <llvm/Support/raw_os_ostream.h>
 
@@ -83,71 +86,15 @@ return fd;
 #define BEGIN_SCOPED_REGION {
 #define END_SCOPED_REGION }
 
+#define TRACK_ALL_MMAP_REGIONS
+
 // On macOS create_memfd() is a temp file in /tmp (mkstemp + unlink + ftruncate), ~100-250us
 // per buffer, and the buffer's pages are then file-backed. Instead reserve the m copies as
 // anonymous memory and map the pages of copy 0 over each of the others.
 
-inline uint8_t * internal_make_circular_buffer(const size_t size, const size_t hasUnderflow) {
+inline uint8_t * internal_make_circular_buffer(const size_t size, const size_t hasUnderflow);
 
-    assert (size > 0);
-    assert ((size % CBuilder::PageSize) == 0);
-    assert (hasUnderflow == 0 || hasUnderflow == 1);
-
-    const auto m = hasUnderflow + 2;
-
-    #ifdef __APPLE__
-    if (codegen::CircularBufferImpl == codegen::CircularBufferImplOptions::Default) {
-        const mach_port_t task = mach_task_self();
-        vm_address_t base = 0;
-        if (vm_allocate(task, &base, m * size, VM_FLAGS_ANYWHERE) != KERN_SUCCESS) {
-            goto failed_vm_alloc;
-        }
-        for (size_t i = 1; i < m; ++i) {
-            vm_address_t target = base + i * size;
-            vm_prot_t cur, max;
-            const auto r = vm_remap(task, &target, size, 0, VM_FLAGS_FIXED | VM_FLAGS_OVERWRITE,
-                                    task, base, FALSE, &cur, &max, VM_INHERIT_DEFAULT);
-            if (r != KERN_SUCCESS || target != (base + i * size)) {
-                goto failed_vm_mapping;
-            }
-        }
-        // as with MAP_SHARED, a forked child keeps one set of pages behind every copy
-        if (vm_inherit(task, base, m * size, VM_INHERIT_SHARE) != KERN_SUCCESS) {
-            goto failed_vm_mapping;
-        }
-        return reinterpret_cast<uint8_t *>(base) + (hasUnderflow * size);
-failed_vm_mapping:
-        vm_deallocate(task, base, m * size);
-    }
-failed_vm_alloc:
-    #endif
-
-    const auto memfd = create_memfd();
-    if (memfd == -1) {
-        SmallVector<char, 256> tmp;
-        raw_svector_ostream msg(tmp);
-        msg << "failed to create memfd (" << (size_t)errno << ')';
-        report_fatal_error(msg.str());
-    }
-
-    if (ftruncate(memfd, size) == -1) {
-        report_fatal_error(Twine{"failed to size mmap buffer to ", std::to_string(size)});
-    }
-
-    uint8_t * const base = (uint8_t*)mmap(NULL, m * size, PROT_NONE, MAP_ANONYMOUS | MAP_PRIVATE, -1, 0);
-    if (base == MAP_FAILED) {
-        report_fatal_error("failed to allocate virtual address space");
-    }
-
-    for (size_t i = 0; i < m; ++i) {
-        void * p = mmap(base + (i * size), size, PROT_READ | PROT_WRITE, MAP_FIXED | MAP_SHARED, memfd, 0);
-        if (p == MAP_FAILED) {
-            report_fatal_error("failed to map virtual address space");
-        }
-    }
-    close(memfd);
-    return base + (hasUnderflow * size);
-}
+inline void internal_release_circular_buffer(uint8_t * addr, const size_t size, const size_t hasUnderflow);
 
 // Circular buffers released by one pipeline run, kept for the next (--CircularBufferPool):
 // every run allocates its internal buffers again, at the same sizes, and a reused buffer
@@ -161,10 +108,13 @@ struct CircularBufferPool {
     void release(uint8_t * buffer, const uintptr_t size, const uintptr_t hasUnderflow);
 
     ~CircularBufferPool();
-private:
+
     std::mutex Lock;
     uint64_t UnusedBytes = 0;
     std::array<std::multimap<size_t, uint8_t *>, 2> Buffers;
+    #ifdef TRACK_ALL_MMAP_REGIONS
+    std::multimap<uint8_t *, uint8_t *> AllocatedRegions;
+    #endif
 };
 
 static CircularBufferPool STREAMSET_BUFFER_POOL;
@@ -191,35 +141,41 @@ inline uint8_t * CircularBufferPool::acquire(uintptr_t * size, const uintptr_t t
             *size = bufferSize;
             const auto addr = ss->second;
             B.erase(ss);
-            // TODO: this will fail unless we correctly track the actual buffer size given
-            // and pass that back to the release function instead of using the streamset's
-            // requested capacity.
             assert (UnusedBytes >= bufferSize);
             UnusedBytes -= bufferSize;
             guard.unlock();
-            std::memset(addr, 0, bufferSize);
+            #ifdef HAS_ADDRESS_SANITIZER
+            ASAN_UNPOISON_MEMORY_REGION(reinterpret_cast<uint8_t *>(addr), (hasUnderflow + 2) * bufferSize);
+            #endif
+            // TODO: add poison check here
             return addr + (hasUnderflow * bufferSize);
         }
         ++ss;
     }
-    const auto addr = internal_make_circular_buffer(reqiredSize, hasUnderflow);
-    return addr + (hasUnderflow * reqiredSize);
+    guard.unlock();
+    return internal_make_circular_buffer(reqiredSize, hasUnderflow);
 }
 
 inline void CircularBufferPool::release(uint8_t * buffer, const uintptr_t size, const uintptr_t hasUnderflow) {
     assert (hasUnderflow == 0 || hasUnderflow == 1);
     assert (size > 0);
     assert ((size % CBuilder::PageSize) == 0);
+    assert (((uintptr_t)buffer % CBuilder::PageSize) == 0);
     buffer -= (hasUnderflow * size);
+    assert (((uintptr_t)buffer % CBuilder::PageSize) == 0);
     const uintptr_t limit = uintptr_t{codegen::CircularBufferPoolMiB} << 20ULL;
     std::lock_guard<std::mutex> guard(Lock);
-    if ((UnusedBytes + size) <= limit) {
+    const auto nextUnusedBytes = (UnusedBytes + size);
+    if (nextUnusedBytes <= limit) {
         auto & B = Buffers[hasUnderflow];
-        UnusedBytes += size;
+        UnusedBytes = nextUnusedBytes;
         B.insert(std::make_pair(size, buffer));
+        #ifdef HAS_ADDRESS_SANITIZER
+        ASAN_POISON_MEMORY_REGION(buffer - (hasUnderflow * size), size * (hasUnderflow + 2));
+        #endif
     } else {
         // TODO: should we release the smallest cached buffers instead?
-        munmap(buffer - (hasUnderflow * size), size * (hasUnderflow + 2));
+        internal_release_circular_buffer(buffer, size, hasUnderflow);
     }
 }
 
@@ -234,13 +190,129 @@ CircularBufferPool::~CircularBufferPool() {
             #ifndef NDEBUG
             total += size;
             #endif
-            munmap(entry.second - (i * size), size * (i + 2U));
+            internal_release_circular_buffer(entry.second, size, i);
         }
         Buffers[i].clear();
     }
     assert (total == UnusedBytes);
     UnusedBytes = 0;
 }
+
+// On macOS create_memfd() is a temp file in /tmp (mkstemp + unlink + ftruncate), ~100-250us
+// per buffer, and the buffer's pages are then file-backed. Instead reserve the m copies as
+// anonymous memory and map the pages of copy 0 over each of the others.
+
+// For closed (inclusive) ranges: [start1, end1] and [start2, end2]
+template<typename T>
+bool rangesOverlap(T start1, T end1, T start2, T end2) {
+    return start1 < end2 && start2 < end1;
+}
+
+
+inline uint8_t * internal_make_circular_buffer(const size_t size, const size_t hasUnderflow) {
+
+    assert (size > 0);
+    assert ((size % CBuilder::PageSize) == 0);
+    assert (hasUnderflow == 0 || hasUnderflow == 1);
+
+    const auto m = hasUnderflow + 2;
+
+    uint8_t * base = nullptr;
+
+//    #ifdef __APPLE__
+//    if (codegen::CircularBufferImpl == codegen::CircularBufferImplOptions::Default) {
+//        const mach_port_t task = mach_task_self();
+//        vm_address_t baseAddr = 0;
+//        if (vm_allocate(task, &baseAddr, m * size, VM_FLAGS_ANYWHERE) != KERN_SUCCESS) {
+//            goto failed_vm_alloc;
+//        }
+//        for (size_t i = 1; i < m; ++i) {
+//            vm_address_t target = baseAddr + i * size;
+//            vm_prot_t cur, max;
+//            const auto r = vm_remap(task, &target, size, 0, VM_FLAGS_FIXED | VM_FLAGS_OVERWRITE,
+//                                    task, baseAddr, FALSE, &cur, &max, VM_INHERIT_DEFAULT);
+//            if (r != KERN_SUCCESS || target != (baseAddr + i * size)) {
+//                goto failed_vm_mapping;
+//            }
+//        }
+//        // as with MAP_SHARED, a forked child keeps one set of pages behind every copy
+//        if (vm_inherit(task, baseAddr, m * size, VM_INHERIT_SHARE) != KERN_SUCCESS) {
+//            goto failed_vm_mapping;
+//        }
+//        base = reinterpret_cast<uint8_t *>(baseAddr) + (hasUnderflow * size);
+//        goto created_buffer;
+//failed_vm_mapping:
+//        vm_deallocate(task, baseAddr, m * size);
+//    }
+//failed_vm_alloc:
+//    #endif
+
+    BEGIN_SCOPED_REGION
+    const auto memfd = create_memfd();
+    if (memfd == -1) {
+        SmallVector<char, 256> tmp;
+        raw_svector_ostream msg(tmp);
+        msg << "failed to create memfd (" << (size_t)errno << ')';
+        report_fatal_error(msg.str());
+    }
+
+    if (ftruncate(memfd, size) == -1) {
+        report_fatal_error(Twine{"failed to size mmap buffer to ", std::to_string(size)});
+    }
+
+    base = (uint8_t*)mmap(NULL, m * size, PROT_NONE, MAP_ANONYMOUS | MAP_PRIVATE, -1, 0);
+    if (base == MAP_FAILED) {
+        report_fatal_error("failed to allocate virtual address space");
+    }
+    for (size_t i = 0; i < m; ++i) {
+        void * p = mmap(base + (i * size), size, PROT_READ | PROT_WRITE, MAP_FIXED | MAP_SHARED, memfd, 0);
+        if (p == MAP_FAILED) {
+            report_fatal_error("failed to map virtual address space");
+        }
+    }
+    close(memfd);
+    END_SCOPED_REGION
+created_buffer:
+    #ifdef TRACK_ALL_MMAP_REGIONS
+    auto & R = STREAMSET_BUFFER_POOL.AllocatedRegions;
+    auto f = R.lower_bound(base);
+    if (f != R.end() && rangesOverlap(base, base + (size * m), f->first, f->second)) {
+        fprintf(stderr, "entry already exists for insertion [0x%zx, 0x%zx) at [0x%zx, 0x%zx)\n",
+                (uintptr_t)(base), (uintptr_t)(base + (size * m)), (uintptr_t)f->first, (uintptr_t)f->second);
+        assert (false);
+    }
+    R.insert(std::make_pair(base, base + (size * m)));
+    #endif
+    #ifdef HAS_ADDRESS_SANITIZER
+    ASAN_UNPOISON_MEMORY_REGION(base, m * size);
+    #endif
+    return base + (hasUnderflow * size);
+}
+
+inline void internal_release_circular_buffer(uint8_t * addr, const size_t size, const size_t hasUnderflow) {
+    const auto start = addr - (hasUnderflow * size);
+    const auto length = size * (2 + hasUnderflow);
+    #ifdef TRACK_ALL_MMAP_REGIONS
+    auto & R = STREAMSET_BUFFER_POOL.AllocatedRegions;
+    auto f = R.find(start);
+    if (f == R.end() || f->first != addr) {
+        fprintf(stderr, "no entry for [0x%zx, 0x%zx) exists\n",
+                (uintptr_t)(start), (uintptr_t)(start + length));
+        assert (false);
+    } else if (f->second != (start + length)) {
+        fprintf(stderr, "expected entry for [0x%zx, 0x%zx) but found [0x%zx, 0x%zx)\n",
+                (uintptr_t)(start), (uintptr_t)(start + length), (uintptr_t)f->first, (uintptr_t)f->second);
+        assert (false);
+    } else {
+        R.erase(f);
+    }
+    #endif
+    munmap(start, length);
+    #ifdef HAS_ADDRESS_SANITIZER
+    ASAN_POISON_MEMORY_REGION(addr - (hasUnderflow * size), size * (2 + hasUnderflow));
+    #endif
+}
+
 
 extern "C"
 uint8_t * make_circular_buffer(uintptr_t * size, const uintptr_t typeSize, const uintptr_t hasUnderflow) {
@@ -249,14 +321,11 @@ uint8_t * make_circular_buffer(uintptr_t * size, const uintptr_t typeSize, const
     assert (*size > 0);
     assert ((*size % typeSize) == 0);
     if (LLVM_LIKELY(codegen::CircularBufferPoolMiB != 0)) {
-        #ifndef NDEBUG
-        const auto orig = *size;
-        #endif
-        const auto ptr = STREAMSET_BUFFER_POOL.acquire(size, typeSize, hasUnderflow);
-        assert (*size >= orig);
-        assert ((*size % typeSize) == 0);
-        return ptr;
+        return STREAMSET_BUFFER_POOL.acquire(size, typeSize, hasUnderflow);
     } else {
+        #ifdef TRACK_ALL_MMAP_REGIONS
+        std::lock_guard<std::mutex> guard(STREAMSET_BUFFER_POOL.Lock);
+        #endif
         return internal_make_circular_buffer(*size, hasUnderflow);
     }
 }
@@ -271,7 +340,10 @@ void release_circular_buffer(uint8_t * const addr, const uintptr_t size, const u
     if (LLVM_LIKELY(codegen::CircularBufferPoolMiB != 0)) {
         STREAMSET_BUFFER_POOL.release(addr, size, hasUnderflow);
     } else {
-        munmap(addr - (hasUnderflow * size), size * (2 + hasUnderflow));
+        #ifdef TRACK_ALL_MMAP_REGIONS
+        std::lock_guard<std::mutex> guard(STREAMSET_BUFFER_POOL.Lock);
+        #endif
+        internal_release_circular_buffer(addr, size, hasUnderflow);
     }
 }
 
@@ -867,7 +939,6 @@ void ManagedDynamicBuffer::allocateBuffer(KernelBuilder & b, Value * const capac
 
         Value * const baseAddressField = b.CreateInBoundsGEP(handleTy, handle, indices2);
         Value * currentAddr = b.CreateAlignedLoad(addrPtrTy, baseAddressField, voidPtrTyAlign);
-
         // If the user has filled in a base address in the init function, assume they're handling all
         // memory management.
         b.CreateCondBr(b.CreateICmpEQ(currentAddr, nullVoidPtr), allocBuffer, exit);
@@ -900,10 +971,10 @@ void ManagedDynamicBuffer::allocateBuffer(KernelBuilder & b, Value * const capac
             capacity = b.CreateExactUDiv(capacityBytes, typeSize);
         }
 
-        indices2[1] = b.getInt32(LinearMallocedAddress);
+        indices2[1] = b.getInt32(MDB_Field::LinearMallocedAddress);
         Value * mallocAddrField = b.CreateInBoundsGEP(handleTy, handle, indices2);
         b.CreateAlignedStore(baseAddress, mallocAddrField, voidPtrTyAlign);
-        indices2[1] = b.getInt32(LinearInternalCapacity);
+        indices2[1] = b.getInt32(MDB_Field::LinearInternalCapacity);
         Value * capacityField = b.CreateInBoundsGEP(handleTy, handle, indices2);
         b.CreateAlignedStore(capacity, capacityField, intPtrTyAlign);
 
@@ -963,6 +1034,8 @@ void ManagedDynamicBuffer::allocateBuffer(KernelBuilder & b, Value * const capac
     // We want to solve (C * T) mod P = 0, where T and P are constants but C isn't
     // known until after JIT-compilation.
 
+
+
     Rational stridesPerPage{CBuilder::PageSize, typeSize};
     Value * capacity = b.CreateRoundUpRational(capacityMultiplier, stridesPerPage.numerator());
     SmallVector<Value *, 6> args(traceDynamicBuffer ? 7 : 4);
@@ -998,7 +1071,7 @@ void ManagedDynamicBuffer::releaseBuffer(KernelBuilder & b) const {
     indices[0] = b.getInt32(0);
 
     if (mLinear) {
-        indices[1] = b.getInt32(LinearMallocedAddress);
+        indices[1] = b.getInt32(MDB_Field::LinearMallocedAddress);
         Value * const addrField = b.CreateInBoundsGEP(handleTy, handle, indices);
         Value * const addr = b.CreateAlignedLoad(addrPtrTy, addrField, voidPtrTyAlign);
         b.CreateFree(addr);
@@ -1007,10 +1080,10 @@ void ManagedDynamicBuffer::releaseBuffer(KernelBuilder & b) const {
 
         const auto intPtrTyAlign = DL.getABITypeAlign(intPtrTy).value();
 
-        indices[1] = b.getInt32(LinearMallocedAddress);
+        indices[1] = b.getInt32(MDB_Field::LinearMallocedAddress);
         Value * const addrField = b.CreateInBoundsGEP(handleTy, handle, indices);
         Value * const addr = b.CreateAlignedLoad(addrPtrTy, addrField, voidPtrTyAlign);
-        indices[1] = b.getInt32(LinearInternalCapacity);
+        indices[1] = b.getInt32(MDB_Field::LinearInternalCapacity);
         Value * const capacityField = b.CreateInBoundsGEP(handleTy, handle, indices);
         Value * const capacity = b.CreateAlignedLoad(intPtrTy, capacityField, intPtrTyAlign);
 
@@ -1018,7 +1091,6 @@ void ManagedDynamicBuffer::releaseBuffer(KernelBuilder & b) const {
         args[0] = addr;
         args[1] = b.CreateMul(b.getTypeSize(getType(b)), capacity);
         args[2] = b.getSize(HasUnderflow);
-
         Function * const fRelease = m->getFunction(__RELEASE_CIRCULAR_BUFFER); assert (fRelease);
         b.CreateCall(fRelease, args);
 
@@ -1036,7 +1108,7 @@ Value * ManagedDynamicBuffer::getBaseAddress(KernelBuilder & b) const {
     FixedArray<Value *, 2> indices;
     indices[0] = b.getInt32(0);
     Value * field = nullptr;
-    indices[1] = b.getInt32(LinearBaseAddress);
+    indices[1] = b.getInt32(MDB_Field::LinearBaseAddress);
     field = b.CreateInBoundsGEP(getHandleType(b), getHandle(), indices);
     return b.CreateAlignedLoad(addrPtrTy, field, voidPtrTyAlign, true);
 }
@@ -1061,7 +1133,7 @@ Value * ManagedDynamicBuffer::getCapacity(KernelBuilder & b) const {
     FixedArray<Value *, 2> indices;
     indices[0] = b.getInt32(0);
     Value * field = nullptr;
-    indices[1] = b.getInt32(LinearInternalCapacity);
+    indices[1] = b.getInt32(MDB_Field::LinearInternalCapacity);
     field = b.CreateInBoundsGEP(getHandleType(b), getHandle(), indices);
     Value * cap = b.CreateAlignedLoad(intPtrTy, field, intPtrTyAlign, true);
     ConstantInt * const BLOCK_WIDTH = b.getSize(b.getBitBlockWidth());
@@ -1075,7 +1147,7 @@ Value * ManagedDynamicBuffer::getInternalCapacity(KernelBuilder & b) const {
     const auto intPtrTyAlign = DL.getABITypeAlign(intPtrTy).value();
     FixedArray<Value *, 2> indices;
     indices[0] = b.getInt32(0);
-    indices[1] = b.getInt32(LinearInternalCapacity);
+    indices[1] = b.getInt32(MDB_Field::LinearInternalCapacity);
     Value * field = b.CreateInBoundsGEP(getHandleType(b), getHandle(), indices);
     Value * cap = b.CreateAlignedLoad(intPtrTy, field, intPtrTyAlign, true);
     ConstantInt * const BLOCK_WIDTH = b.getSize(b.getBitBlockWidth());
@@ -1089,7 +1161,7 @@ void ManagedDynamicBuffer::setBaseAddress(KernelBuilder & b, Value * const addr)
     const auto voidPtrTyAlign = DL.getABITypeAlign(addrPtrTy).value();
     FixedArray<Value *, 2> indices;
     indices[0] = b.getInt32(0);
-    indices[1] = b.getInt32(LinearBaseAddress);
+    indices[1] = b.getInt32(MDB_Field::LinearBaseAddress);
     Value * ptr = b.CreateInBoundsGEP(getHandleType(b), getHandle(), indices);
     b.CreateAlignedStore(addr, ptr, voidPtrTyAlign);
 }
@@ -1101,7 +1173,7 @@ void ManagedDynamicBuffer::setCapacity(KernelBuilder & b, Value * const capacity
     const auto intPtrTyAlign = DL.getABITypeAlign(intPtrTy).value();
     FixedArray<Value *, 2> indices;
     indices[0] = b.getInt32(0);
-    indices[1] = b.getInt32(LinearInternalCapacity);
+    indices[1] = b.getInt32(MDB_Field::LinearInternalCapacity);
     Value * ptr = b.CreateInBoundsGEP(getHandleType(b), getHandle(), indices);
     ConstantInt * const BLOCK_WIDTH = b.getSize(b.getBitBlockWidth());
     // NOTE: using CeilUDiv is *very* dangerous here. If this actually produced a value
@@ -1122,18 +1194,20 @@ Value * ManagedDynamicBuffer::modByCapacity(KernelBuilder & b, Value * const off
         const auto intPtrTyAlign = DL.getABITypeAlign(intPtrTy).value();
         FixedArray<Value *, 2> indices;
         indices[0] = b.getInt32(0);
-        indices[1] = b.getInt32(LinearInternalCapacity);
+        indices[1] = b.getInt32(MDB_Field::LinearInternalCapacity);
         Value * field = b.CreateInBoundsGEP(getHandleType(b), getHandle(), indices);
         Value * cap = b.CreateAlignedLoad(intPtrTy, field, intPtrTyAlign, true);
-        Value * isZero = b.CreateICmpEQ(cap, ConstantInt::getNullValue(intPtrTy));
-        cap = b.CreateSelect(isZero, ConstantInt::getAllOnesValue(intPtrTy), cap);
+//        Value * nonZero = b.CreateICmpNE(cap, ConstantInt::getNullValue(intPtrTy));
+//        b.CreateAssert(nonZero, "%" PRIu64 " non linear capacity should not be 0", b.getSize(mId));
+//        Value * isZero = b.CreateICmpEQ(cap, ConstantInt::getNullValue(intPtrTy));
+//        cap = b.CreateSelect(isZero, ConstantInt::getAllOnesValue(intPtrTy), cap);
         return b.CreateURem(offset, cap);
     }
 }
 
 // Released entries go to free (useFree: linear buffers), to the circular buffer pool (circular)
 // or to munmap (fd-backed buffers).
-static void removeFromPendingDeletions(KernelBuilder & b, Value * const pendingStruct, Value * const consumed, const bool useFree, const bool circular, const unsigned addrSpace, const bool hasUnderflow) {
+static void removeFromPendingDeletions(KernelBuilder & b, Value * const pendingStruct, Value * consumed, const bool useFree, const bool circular, const unsigned addrSpace, const bool hasUnderflow) {
 
     Module * const m = b.getModule();
     auto & DL = m->getDataLayout();
@@ -1153,18 +1227,17 @@ static void removeFromPendingDeletions(KernelBuilder & b, Value * const pendingS
     }
 
     Function * f = m->getFunction(name.str());
+    auto & C = m->getContext();
+    IntegerType * const intPtrTy = DL.getIntPtrType(C);
 
     if (f == nullptr) {
 
         const auto ip = b.saveIP();
 
-        auto & C = m->getContext();
-
         StructType * const handleTy = makePendingDeletionStructTy(b);
         PointerType * const handlePtrTy = PointerType::get(b.getContext(), addrSpace);
 
         PointerType * const voidPtrTy = b.getVoidPtrTy();
-        IntegerType * const intPtrTy = DL.getIntPtrType(C);
 
         const auto voidPtrTyAlign = DL.getABITypeAlign(voidPtrTy).value();
         const auto intPtrTyAlign = DL.getABITypeAlign(intPtrTy).value();
@@ -1502,9 +1575,10 @@ static void removeFromPendingDeletions(KernelBuilder & b, Value * const pendingS
 
         b.restoreIP(ip);
     }
+
     SmallVector<Value *, 3> args(circular ? 3 : 2);
     args[0] = pendingStruct;
-    args[1] = consumed;
+    args[1] = consumed ? consumed : ConstantInt::getAllOnesValue(intPtrTy);
     if (circular) {
         args[2] = b.getSize((size_t)hasUnderflow);
     }
@@ -1521,24 +1595,22 @@ void ManagedDynamicBuffer::freePendingDeletions(KernelBuilder & b, llvm::Value *
 
 static void addToPendingDeletions(KernelBuilder & b, Value * const pendingStruct,
                                   Value * const addressToDelete, Value * capacity, Value * bytesPerChunk, Value * const safeToDeleteAt,
-                                  const size_t addrSpace) {
+                                  const size_t addrSpace, Value * const hasUnderflow) {
 
     Module * const m = b.getModule();
 
     Function * f = m->getFunction("__addPendingStreamSetDeletion");
 
+    auto & C = b.getContext();
+    auto & DL = m->getDataLayout();
+    IntegerType * const intPtrTy = DL.getIntPtrType(C);
+    PointerType * const voidPtrTy = b.getVoidPtrTy();
+
     if (f == nullptr) {
 
         const auto ip = b.saveIP();
 
-        auto & C = b.getContext();
-
-        auto & DL = m->getDataLayout();
-
-        PointerType * const voidPtrTy = b.getVoidPtrTy();
         const auto voidPtrTyAlign = DL.getABITypeAlign(voidPtrTy).value();
-
-        IntegerType * const intPtrTy = DL.getIntPtrType(C);
         const auto intPtrTyAlign = DL.getABITypeAlign(intPtrTy).value();
 
         StructType * const handleTy = makePendingDeletionStructTy(b);
@@ -1841,17 +1913,12 @@ Value * ManagedDynamicBuffer::reserveCapacity(KernelBuilder & b, Value * produce
 
         FixedArray<Value *, 2> indices;
         indices[0] = i32_ZERO;
-        indices[1] = b.getInt32(LinearMallocedAddress);
+        indices[1] = b.getInt32(MDB_Field::LinearMallocedAddress);
         Value * const addrField = b.CreateInBoundsGEP(handleTy, handle, indices);
         Value * const initialAddr = b.CreateAlignedLoad(i8PtrTy, addrField, voidPtrTyAlign);
-
-        b.CallPrintInt("initialAddr", initialAddr);
-
-        indices[1] = b.getInt32(LinearInternalCapacity);
+        indices[1] = b.getInt32(MDB_Field::LinearInternalCapacity);
         Value * const capacityField = b.CreateInBoundsGEP(handleTy, handle, indices);
         Value * const initialCapacity = b.CreateAlignedLoad(intPtrTy, capacityField, intPtrTyAlign);
-
-        b.CallPrintInt("initialCapacity" + std::to_string(mLinear), initialCapacity);
 
         assert (blockWidth > 8);
 
@@ -1868,7 +1935,6 @@ Value * ManagedDynamicBuffer::reserveCapacity(KernelBuilder & b, Value * produce
             reuseExistingBuffer = BasicBlock::Create(C, "reuseExistingBuffer", f, copyEntry);
             indices[1] = b.getInt32(LinearBaseAddress);
             virtualBaseAddrField = b.CreateInBoundsGEP(handleTy, handle, indices);
-            b.CallPrintInt("virtualBaseAddrField", virtualBaseAddrField);
             Value * virtualBase = b.CreateAlignedLoad(i8PtrTy, virtualBaseAddrField, voidPtrTyAlign);
             startOfUnreadBuffer = b.CreateInBoundsGEP(i8Ty, virtualBase, b.CreateMul(consumedChunks, typeSize));
             Value * intStartOfUnreadBuffer = b.CreatePtrToInt(startOfUnreadBuffer, intPtrTy);
@@ -1882,7 +1948,6 @@ Value * ManagedDynamicBuffer::reserveCapacity(KernelBuilder & b, Value * produce
             b.SetInsertPoint(expandInternalBuffer);
             Value * zeroCapacity = b.CreateICmpEQ(initialCapacity, sz_ZERO);
             initExpansionCapacity = b.CreateSelect(zeroCapacity, sz_ONE, initialCapacity);
-            b.CallPrintInt("initExpansionCapacity", initExpansionCapacity);
         }
 
         // allocate a buffer with at least twice the capacity and copy the unconsumed data back into it
@@ -2050,8 +2115,7 @@ Value * ManagedDynamicBuffer::reserveCapacity(KernelBuilder & b, Value * produce
         indices2[1] = b.getInt32(PendingDeletionStruct);
         Value * const pendingField = b.CreateGEP(handleTy, handle, indices2);
         Value * const safeToDeleteAt = b.CreateAdd(produced, BLOCK_WIDTH);
-
-        addToPendingDeletions(b, pendingField, initialAddr, initialCapacity, b.CreateShl(typeSize, 1), safeToDeleteAt, mShape.AddressSpace);
+        addToPendingDeletions(b, pendingField, initialAddr, initialCapacity, typeSize, safeToDeleteAt, mShape.AddressSpace, hasUnderflow);
 
         b.CreateBr(exit);
 
@@ -2535,7 +2599,7 @@ Value * FdBackedDynamicBuffer::reserveCapacity(KernelBuilder & b, Value * produc
         indices2[1] = b.getInt32(PendingDeletionStruct);
         Value * const pendingField = b.CreateGEP(handleTy, handle, indices2);
         Value * const safeToDeleteAt = b.CreateAdd(produced, BLOCK_WIDTH);
-        addToPendingDeletions(b, pendingField, initialAddr, initialCapacity, bytesPerChunk, safeToDeleteAt, mShape.AddressSpace);
+        addToPendingDeletions(b, pendingField, initialAddr, initialCapacity, bytesPerChunk, safeToDeleteAt, mShape.AddressSpace, b.getSize(0));
 
         b.CreateBr(exit);
 

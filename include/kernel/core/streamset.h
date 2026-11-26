@@ -133,7 +133,7 @@ public:
 
     virtual llvm::Value * getVirtualBasePtr(kernel::KernelBuilder & b, llvm::Value * baseAddress, llvm::Value * const transferredItems) const = 0;
 
-    virtual void freePendingDeletions(kernel::KernelBuilder & b, llvm::Value * consumed) const;
+    virtual void freePendingDeletions(kernel::KernelBuilder & b, llvm::Value * consumed = nullptr) const;
 
     virtual llvm::Value * reserveCapacity(kernel::KernelBuilder & b, llvm::Value * produced, llvm::Value * consumed, llvm::Value * required, llvm::Value * reportCallback, llvm::Value * pipelineHandle, llvm::Value * portNum) const = 0;
 
@@ -272,7 +272,7 @@ public:
 
     void setBaseAddress(kernel::KernelBuilder & b, llvm::Value * addr) const override;
 
-    void freePendingDeletions(kernel::KernelBuilder & b, llvm::Value * consumed) const override;
+    void freePendingDeletions(kernel::KernelBuilder & b, llvm::Value * consumed = nullptr) const override;
 
     llvm::Value * reserveCapacity(kernel::KernelBuilder & b, llvm::Value * produced, llvm::Value * consumed, llvm::Value * required, llvm::Value * reportCallback, llvm::Value * pipelineHandle, llvm::Value * portNum) const override;
 
@@ -318,7 +318,7 @@ public:
 
     void setBaseAddress(kernel::KernelBuilder & b, llvm::Value * addr) const override;
 
-    void freePendingDeletions(kernel::KernelBuilder & b, llvm::Value * consumed) const override;
+    void freePendingDeletions(kernel::KernelBuilder & b, llvm::Value * consumed = nullptr) const override;
 
     llvm::Value * reserveCapacity(kernel::KernelBuilder & b, llvm::Value * produced, llvm::Value * consumed, llvm::Value * required, llvm::Value * reportCallback, llvm::Value * pipelineHandle, llvm::Value * portNum) const override;
 

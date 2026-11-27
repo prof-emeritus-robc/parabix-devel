@@ -69,6 +69,7 @@
 #include <algorithm>
 #include <string>
 #include <vector>
+#include <llvm/ADT/StringExtras.h>
 #include <llvm/Support/CommandLine.h>
 #include <llvm/Support/raw_ostream.h>
 #include <pablo/pablo.h>
@@ -82,6 +83,7 @@
 #include <kernel/bitwise/bixnum_kernel.h>
 #include <kernel/io/source_kernel.h>
 #include <kernel/io/stdout_kernel.h>
+#include <kernel/scan/scan.h>
 #include <kernel/streamutils/deletion.h>
 #include <kernel/streamutils/pdep_kernel.h>
 #include <kernel/streamutils/position_map.h>
@@ -115,7 +117,9 @@
 #include <ldml/transform_plan.h>
 #include <ldml/shape_groups.h>
 #include <ldml/divcode_plan.h>
+#include <ldml/entity_plan.h>
 #include <kernel/unicode/divcode.h>
+#include <kernel/unicode/string_set.h>
 #include <ldml/transform_rules_parser.h>
 #include <ldml/transform_rules_printer.h>
 #include <fstream>
@@ -157,10 +161,10 @@ static cl::opt<std::string> RulesFile("rules-file", cl::desc("File of LDML trans
                                       cl::init(""), cl::cat(XlitOptions));
 static cl::opt<bool> ListTransforms("list-transforms", cl::desc("List the known transform names and exit"),
                                     cl::init(false), cl::cat(XlitOptions));
-static cl::opt<unsigned> ConvertedContextRounds("converted-context-rounds",
-    cl::desc("Before contexts that the conversions of a group may change: matched against the converted text (resolved by "
-             "the correction kernel's While loop, exact at any chain length) if nonzero, against the text itself if 0"),
-    cl::init(8), cl::cat(XlitOptions));
+static cl::opt<bool> CorrectionKernels("correction-kernels",
+    cl::desc("Match the before contexts that the conversions of a group may change against the converted text, in "
+             "correction kernels (their While loops, exact at any chain length) (default on; 0: against the text itself)"),
+    cl::init(true), cl::cat(XlitOptions));
 static cl::opt<bool> NormalizationPeephole("normalization-peephole",
     cl::desc("Omit a normalization step (NFD or NFC) whose result the next step normalizes again (NFD, NFC, NFKD or NFKC, "
              "over the same characters or more, a set closed under canonical equivalence), across the transforms invoked: "
@@ -266,10 +270,16 @@ static cl::opt<bool> Lines("lines", cl::desc("Transform each line of the input a
                                              "data), in one run over the whole input, each line a region of a mask (region "
                                              "scope: see --plan --lines); the steps ICU applies, line by line"),
                            cl::init(false), cl::cat(XlitOptions));
+//  Latin-Greek's breathing marks restated without revisits (see
+//  ldml::RewriteBreathingMarks).
+static cl::opt<bool> BreathingMarks("breathing-marks", cl::desc("Restate the rough and smooth breathing rules of a group (Latin-Greek) "
+                                    "without revisits, in groups of their own before the rest"),
+                                    cl::init(true), cl::cat(XlitOptions));
+
 static cl::opt<bool> MixedModes("mixed-modes",
     cl::desc("In UTF-8 mode (--utf8-mode), apply the steps that need Unicode mode in segments of it, switching to it at the "
-             "first such step and back to UTF-8 after the last of a run of them (doc/masked-transforms-plan.md step 13; "
-             "default on; off: a transform with any such step wholly in Unicode mode)"),
+             "first such step and back to UTF-8 only where all the rest of the work is in UTF-8 mode (doc/masked-transforms-plan.md "
+             "step 13; default on; off: a transform with any such step wholly in Unicode mode)"),
     cl::init(true), cl::cat(XlitOptions));
 static cl::opt<bool> HybridGroups("hybrid-groups",
     cl::desc("In UTF-8 mode, apply the conversion groups of string rules that need Unicode mode in the hybrid of "
@@ -325,9 +335,83 @@ static cl::opt<bool, true> DivCodeFamilies("divcode-families",
 static cl::opt<unsigned> DivCodeShift("divcode-shift", cl::desc("The block size of DivCode alphabets: 5 (div32, the default) "
                                       "or 6 (div64)"),
                                       cl::init(5), cl::cat(XlitOptions));
+static cl::opt<bool> EntityGroups("entity-groups",
+    cl::desc("Apply the conversion groups that the entity plan accepts by its kernels (doc/ldml-entity-groups-plan.md), "
+             "before DivCode, the hybrid and the regular plan (default on; --entity-groups=0 for the others only)"),
+    cl::init(true), cl::cat(XlitOptions));
+static cl::opt<bool> EntityGroupsTrace("entity-groups-trace",
+    cl::desc("With --entity-groups: report, for each conversion group applied, whether its entity plan applies it, or "
+             "why not, to stderr"),
+    cl::init(false), cl::cat(XlitOptions));
+static cl::opt<bool> EntityRuleIfs("entity-rule-ifs",
+    cl::desc("With --entity-groups: match the rules of a group with the class layer's Div32 code in an If for each "
+             "Div32 block of their first characters, as the fused kernels' leaves (doc/ldml-entity-groups-plan.md §20; "
+             "default on, --entity-rule-ifs=0 for every rule in every block)"),
+    cl::init(true), cl::cat(XlitOptions));
+static cl::opt<bool> EntityReport("entity-report",
+    cl::desc("Report the entity plan of each conversion group of the transform's own rules (see "
+             "doc/ldml-entity-groups-plan.md): its entities, rules, classes, overlaps and before-context states "
+             "(one JSON object per group) and exit"),
+    cl::init(false), cl::cat(XlitOptions));
 static cl::opt<bool> DivCodeReport("divcode-report",
     cl::desc("Report the DivCode plan of each conversion group of the transform's own rules with string rules (see "
              "doc/ldml-divcode-plan.md): eligibility, alphabet, rules, leaves (one JSON object per group) and exit"),
+    cl::init(false), cl::cat(XlitOptions));
+//  For each FusedRules kernel generated (compiled, not loaded from the object
+//  cache): its Pablo statements, before Pablo's optimization, by part (before
+//  the correction kernel's While loop, in it, after it) and by what emits them
+//  (each string rule, subgroup and cover test, the state), to stderr.  (doc/
+//  ldml-divcode-plan.md §13.5, step 0.)
+//  In a correction kernel's While loop, each string rule decided there in an If
+//  on its candidates (doc/ldml-divcode-plan.md §13.5, step 1).
+static cl::opt<bool> FusedRuleIfs("fused-rule-ifs",
+    cl::desc("Decide each string rule in a correction kernel's While loop within an If on its candidates "
+             "(default on; 0 for the loop without them)"),
+    cl::init(true), cl::cat(XlitOptions));
+//  In a correction kernel, the string rules whose decisions the While loop does
+//  not need (consumers) decided after it (doc/ldml-divcode-plan.md §13.5, step 2).
+static cl::opt<bool> FusedLoopConsumers("fused-loop-consumers",
+    cl::desc("Decide the string rules of a correction kernel whose decisions its While loop does not need after the loop "
+             "(default on; 0 to decide them in it)"),
+    cl::init(true), cl::cat(XlitOptions));
+//  A correction kernel with consumers split in two kernels: the While loop, and
+//  the decisions after it (doc/ldml-divcode-plan.md §13.5, step 3).
+static cl::opt<bool> FusedLoopSplit("fused-loop-split",
+    cl::desc("Split a correction kernel whose While loop has consumers into a loop kernel and a post kernel "
+             "(default on; 0 for one kernel)"),
+    cl::init(true), cl::cat(XlitOptions));
+//  For each FusedRules kernel constructed: what the class layer would be (doc/
+//  ldml-divcode-plan.md §13.5, step 4a), one JSON object per line on stderr.
+//  With --kernel-counts, nothing is compiled.
+//  In UTF-8 mode, the classes of a fused kernel that meets the criterion
+//  (classLayerCriterion) as the Div32 code of DivCode's class layer, and its
+//  rules decided in Ifs by the blocks of their first characters (doc/
+//  ldml-divcode-plan.md §13.5, step 4).
+static cl::opt<bool> ClassLayer("class-layer",
+    cl::desc("In UTF-8 mode, give a fused kernel with many rules over many Div32 blocks its classes as Div32 codes and "
+             "decide its rules in Ifs by the blocks of their first characters (default on)"),
+    cl::init(true), cl::cat(XlitOptions));
+//  (Debugging: for each kernel given the class layer's Div32 code, the classes
+//  also computed as the multiplexed code, and every class compared at every
+//  position of the text: the differences reported on stderr; see
+//  ClassLayerCheck.)
+static cl::opt<bool> ClassLayerCheckOption("class-layer-check",
+    cl::desc("Compute the classes of each kernel with the class layer both as its Div32 code and as the multiplexed "
+             "code, and report the positions where a class differs (debugging), to stderr"),
+    cl::init(false), cl::cat(XlitOptions));
+//  With the class layer, a second level of Ifs within a leaf: on each first
+//  character of its string rules (doc/ldml-divcode-plan.md §13.5, step 4f).
+static cl::opt<bool> ClassLayerCharIfs("class-layer-char-ifs",
+    cl::desc("With the class layer, decide the string rules of a leaf with many in Ifs on their first characters "
+             "(default on)"),
+    cl::init(true), cl::cat(XlitOptions));
+static cl::opt<bool> ClassLayerReport("class-layer-report",
+    cl::desc("Report, for each FusedRules kernel constructed, its classes as a DivCode class layer would have them "
+             "(explicit and external sets, Div32 blocks, code bits, level-1 leaves), to stderr"),
+    cl::init(false), cl::cat(XlitOptions));
+static cl::opt<bool> FusedStatementReport("fused-statement-report",
+    cl::desc("Report the Pablo statements of each FusedRules kernel generated, by part and by the rule, subgroup or "
+             "step emitting them (kernels loaded from the object cache are not generated)"),
     cl::init(false), cl::cat(XlitOptions));
 static cl::opt<bool> KernelCounts("kernel-counts", cl::desc("Report the conversion groups of the transform (with their rules and "
                                   "kernels) and the kernels of its pipeline, built without compiling it, and exit"),
@@ -579,6 +663,13 @@ struct TransformAnalysis {
     ldml::TransformPlan plan;
     std::vector<std::string> problems;
     std::vector<std::string> revisitReport;     // with --revisit-report
+    //  With --entity-groups: the entity plans of the conversion groups of the
+    //  rules as given (doc/ldml-entity-groups-plan.md), and for each step of
+    //  plan, the entity plan of its group (an index in entityGroups), or -1:
+    //  only where the steps correspond to the groups one to one, between the
+    //  same transform rules (see alignEntityGroups).
+    std::vector<ldml::EntityGroupPlan> entityGroups;
+    std::vector<int> entityGroupOfStep;
 };
 
 class TransformAnalyzer {
@@ -1199,12 +1290,58 @@ static void setNFD_Before(ldml::TransformPlan & plan, const std::vector<ldml::Ru
     }
 }
 
+//  The entity plans of the groups of the rules as given (extracted: the forward
+//  rules), and the step of the plan corresponding to each: the transform rules
+//  delimit the same segments in both, and a segment's group corresponds to the
+//  segment's step if it has exactly one conversion step (a group the planning
+//  split, or rules it moved, correspond to none).
+static void alignEntityGroups(const std::vector<ldml::Rule *> & extracted, TransformAnalysis & a) {
+    a.entityGroups = ldml::planEntityGroups(extracted);
+    a.entityGroupOfStep.assign(a.plan.steps.size(), -1);
+    //  The group of each source segment (-1: none).
+    std::vector<int> sourceSegments{-1};
+    int group = -1;
+    bool inGroup = false;
+    for (const ldml::Rule * r : extracted) {
+        if (llvm::isa<ldml::ConversionRule>(r)) {
+            if (!inGroup) {
+                inGroup = true;
+                group++;
+                if (sourceSegments.back() >= 0) return;      // (two groups in a segment: a filter rule between)
+                sourceSegments.back() = group;
+            }
+        } else if (llvm::isa<ldml::TransformRule>(r)) {
+            inGroup = false;
+            sourceSegments.push_back(-1);
+        } else if (llvm::isa<ldml::FilterRule>(r)) {
+            inGroup = false;
+        }
+    }
+    std::vector<std::vector<size_t>> planSegments(1);
+    for (size_t i = 0; i < a.plan.steps.size(); i++) {
+        if (a.plan.steps[i].kind == ldml::TransformStep::Kind::Transform) {
+            planSegments.emplace_back();
+        } else {
+            planSegments.back().push_back(i);
+        }
+    }
+    if (planSegments.size() != sourceSegments.size()) return;
+    for (size_t k = 0; k < planSegments.size(); k++) {
+        if (sourceSegments[k] >= 0 && planSegments[k].size() == 1) {
+            a.entityGroupOfStep[planSegments[k].front()] = sourceSegments[k];
+        }
+    }
+}
+
 TransformAnalysis TransformAnalyzer::analyzeRules(const std::vector<ldml::Rule *> & parsed, ldml::TransformDirection direction) {
     TransformAnalysis a;
     try {
         std::vector<ldml::Rule *> rules = direction == ldml::TransformDirection::Forward
                                           ? ldml::ExtractForwardRules(parsed) : ldml::ExtractReverseBackwardRules(parsed);
         const std::vector<ldml::Rule *> extracted = rules;
+        //  (First: the breathing marks are recognised by the form of the rules as
+        //  given; see ldml::RewriteBreathingMarks.)
+        if (BreathingMarks) rules = ldml::RewriteBreathingMarks(rules);
         //  (On the rules as given: the later passes restate rules with contexts
         //  of large sets, e.g. DisambiguateOrder's negated after contexts, which
         //  would join the components.)
@@ -1343,6 +1480,7 @@ TransformAnalysis TransformAnalyzer::analyzeRules(const std::vector<ldml::Rule *
         }
         blockingMarkProblems(a.plan, mRegistry, a.plan.problems);
         a.problems = a.plan.problems;
+        if (EntityGroups) alignEntityGroups(extracted, a);
         //  The bit changes of the subgroups of a group are combined, assuming that
         //  no two rules of a group may apply at the same position.
         if (dstats.overlapsAfter > 0) {
@@ -3651,7 +3789,7 @@ static bool divCodeApplies(const ldml::DivCodePlan & plan) {
 //  against the text itself), are not known to be covering: the single-character
 //  rules then apply only outside the applied matches of the string rules.
 static bool hasConvertedSubgroup(const ldml::TransformStep & step, const std::vector<ConversionOutcome> & outcomes) {
-    if (ConvertedContextRounds == 0 || step.stringRules.empty()) return false;
+    if (!CorrectionKernels || step.stringRules.empty()) return false;
     for (const ldml::CharMapSubgroup & s : step.subgroups) {
         FusedContexts before, after;
         if (s.engineBefore && fusedContexts(s.engineAfter, false, after) && fusedContexts(s.engineBefore, true, before, true)
@@ -3792,9 +3930,9 @@ static void insertionContextProblems(const ldml::TransformStep & step, std::vect
     if (step.insertions.empty() || insertionsOnly(step)) return;
     for (const ldml::InsertionRule & ins : step.insertions) {
         FusedContexts before;
-        if (ConvertedContextRounds == 0) {
+        if (!CorrectionKernels) {
             problems.push_back(ldml::printRule(ins.rule) + "  (an insertion rule, but before contexts are not matched "
-                               "against the converted text: --converted-context-rounds=0)");
+                               "against the converted text: --correction-kernels=0)");
         } else if (!fusedContexts(ins.engineBefore, true, before, true)) {
             problems.push_back(ldml::printRule(ins.rule) + "  (an insertion rule, but its before context is not a sequence "
                                "of sets and repeated sets)");
@@ -4265,7 +4403,7 @@ static void translateCaptureContexts(ldml::TransformPlan & plan) {
 //  pipeline then warns (see RulePipelineBuilder::conversionGroup), with this
 //  reason, the first such rule and why the group cannot be in one kernel.
 static std::string wholeGroupProblem(const ldml::TransformStep & step) {
-    if (ConvertedContextRounds == 0 || step.stringRules.empty()) return "";
+    if (!CorrectionKernels || step.stringRules.empty()) return "";
     const std::vector<ConversionOutcome> outcomes = conversionOutcomes(step);
     bool changing = false;
     for (const ldml::CharMapSubgroup & subgroup : step.subgroups) {
@@ -4458,7 +4596,10 @@ static void printBeforeContextNotes(const ldml::TransformStep & step) {
     bool wholeGroup = false;
     auto convertedString = [&](const ldml::StringRule & sr) {
         FusedContexts before, after;
-        return sr.engineBefore && fusedContexts(sr.engineBefore, true, before, true) && fusedContexts(sr.engineAfter, false, after)
+        //  (An after context the fused kernels cannot match, matched by the engine:
+        //  see FusedStringRule::afterMatch.)
+        const bool afterOk = fusedContexts(sr.engineAfter, false, after) || (AfterStreams && sr.engineAfter);
+        return sr.engineBefore && fusedContexts(sr.engineBefore, true, before, true) && afterOk
                && convertedContextMatters(before, outcomes);
     };
     const size_t convertedRules = std::count_if(step.stringRules.begin(), step.stringRules.end(), convertedString);
@@ -4731,19 +4872,19 @@ struct FusedRulesConfig {
     //  Also the spans and first positions of the matches of the string rules
     //  (Spans and Starts), for the coverage of the single-character rules.
     bool coverage = false;
-    //  A correction kernel (rounds > 0): its rules have before contexts that the
-    //  conversions of the group may make match differently in the converted
-    //  text, against which ICU matches them.  Given the results of the other
-    //  rules of the group (in the state), it matches their before contexts
-    //  against the converted text, in this many rounds (see FusedRules).
+    //  A correction kernel: its rules have before contexts that the conversions
+    //  of the group may make match differently in the converted text, against
+    //  which ICU matches them.  Given the results of the other rules of the
+    //  group (in the state), it matches their before contexts against the
+    //  converted text (see resolve, and FusedRules).
     //  replacementChars: the characters of all the replacements of the group.
-    unsigned rounds = 0;
+    bool correction = false;
     UCD::UnicodeSet replacementChars;
     //  In a correction kernel for a whole group: the string rules, in the order to
     //  apply them, with their selection (see SelectStringMatches; empty if their
     //  matches do not overlap), and whether the single-character rules apply only
     //  where not covered by the matches of the string rules that apply (and within
-    //  Allowed, or the mask).  These are then computed in each round.
+    //  Allowed, or the mask).  These are then computed in the correction kernel.
     struct Selection {
         unsigned length;
         std::vector<size_t> predecessors;
@@ -4757,11 +4898,11 @@ struct FusedRulesConfig {
     //  A correction kernel whose rules matched against the converted text have
     //  before contexts of fixed items, possibly with a repeated set, as do its
     //  insertion rules (see resolvableByWhile): their before contexts are
-    //  resolved by a While loop, exactly, instead of in rounds, with the
-    //  selection of the string matches that depends on them (see
-    //  loopStringRules and FusedRules::generatePabloMethod).  The rounds remain
-    //  for the selection of the other string matches, which does not depend on
-    //  the converted text.
+    //  resolved by a While loop, exactly, with the selection of the string
+    //  matches that depends on them (see loopStringRules and
+    //  FusedRules::generatePabloMethod); the selection of the other string
+    //  matches does not depend on the converted text.  (Every correction kernel:
+    //  one that the loop cannot resolve is not built, see applyFused.)
     bool resolve = false;
     //  With resolve, a whole group whose string matches are selected sequentially
     //  (see TransformStep::sequentialSelection): every string rule is decided in
@@ -4823,6 +4964,24 @@ struct FusedRulesConfig {
     //  cc::MultiplexedAlphabet), and classCodes the codes of each class, by
     //  which the kernel compiles it from the bits.
     std::vector<UCD::UnicodeSet> classCodes;
+    //  With classCodes: if not empty, the code is DivCode's class layer (doc/
+    //  ldml-divcode-plan.md §13.5, step 4; see div32Classes): the Div32
+    //  pseudo-codepoint of each character, (code << 5) | (cp & 31), the code of
+    //  the block classBlocks[i] being i + 1, 0 for every other character.  A
+    //  kernel that meets the criterion (classLayerCriterion) then decides its
+    //  rules in Ifs by the blocks of their first characters (level 1).
+    std::vector<UCD::codepoint_t> classBlocks;
+    //  With classBlocks: for each class, -1, or the index of its stream after
+    //  the bits of the code (an external set, see div32Classes).
+    std::vector<int> classExternal;
+    //  A correction kernel split in two (doc/ldml-divcode-plan.md §13.5, step 3;
+    //  see --fused-loop-split): 0, the whole kernel; 1, the loop kernel (the
+    //  setup, the While loop and the results of the rules decided in it other
+    //  than the consumers, see loopConsumers), writing the loop's state
+    //  (FusedState::loopState, see LoopStateLayout); 2, the post kernel (the
+    //  consumers' decisions, the subgroups' final decisions and their results),
+    //  reading it.
+    unsigned loopPart = 0;
 };
 
 //  The text of a replacement of a fused kernel: with absolute results, the
@@ -4854,6 +5013,9 @@ struct FusedState {
     StreamSet * starts = nullptr;
     //  The positions marked for each case mapping (see CaseMapSplit).
     std::map<unsigned, StreamSet *> marks;
+    //  The state of a correction kernel's While loop, from its loop kernel to its
+    //  post kernel (see FusedRulesConfig::loopPart).
+    StreamSet * loopState = nullptr;
 };
 
 //  Case mappings applied at marked positions.  A subgroup of a fused kernel
@@ -5242,7 +5404,7 @@ struct FusedSubgroupPlan {
 //  Selection) is decided in the loop, or their first character may be at a
 //  later position of the text of one (where ICU, having applied it, applies no
 //  rule; the overlap order has only the rules matching within the text, and
-//  the rounds drop such matches, see appliedWithin).  The positions of their
+//  the correction kernel drops such matches, see appliedWithin).  The positions of their
 //  matches do not depend on the converted text; which apply does, and the
 //  loop decides each match at its first position: from its before context, if
 //  converted, as it decides a subgroup's, and from the matches decided in the
@@ -5311,7 +5473,7 @@ static bool loopStringResolvable(const FusedRulesConfig & c, size_t r, std::stri
 }
 
 static bool resolvableByWhile(const FusedRulesConfig & c, std::string * why = nullptr) {
-    if (c.rounds == 0 || c.matchOnly) return false;
+    if (!c.correction || c.matchOnly) return false;
     auto no = [&](const std::string & reason) {
         if (why) *why = reason;
         return false;
@@ -5412,6 +5574,340 @@ static std::vector<ResolvedItem> resolvedItems(const FusedRulesConfig & c) {
     }
     return items;
 }
+
+//  The covers of the entries decided in a correction kernel's While loop (the
+//  string rules decided in it, see loopStringRules, then the static classes,
+//  S + c): each position of their texts, by offset, and the run following the
+//  text of a rule (offset: the length of its text), in the order the kernel
+//  builds them (see FusedRules::generatePabloMethod).
+struct LoopCover {
+    size_t entry;
+    unsigned offset;
+    bool run;
+};
+
+static const std::vector<UCD::UnicodeSet> & entryTextSets(const FusedRulesConfig & c, size_t e) {
+    const size_t S = c.strings.size();
+    return e < S ? c.strings[e].text : c.staticClasses[e - S].sets;
+}
+
+//  Whether a match of entry r may begin at the position of cover sc (see
+//  mayBeginWithin; a static class by the sets of its texts).
+static bool loopCoverMayBegin(const FusedRulesConfig & c, size_t r, const LoopCover & sc) {
+    const size_t S = c.strings.size();
+    const UCD::UnicodeSet & first = entryTextSets(c, r).front();
+    if (sc.run) return first.intersects(c.strings[sc.entry].run);
+    if (r < S && sc.entry < S) return mayBeginWithin(c, r, sc.entry, sc.offset);
+    const std::vector<UCD::UnicodeSet> & sets = entryTextSets(c, sc.entry);
+    return sc.offset > 0 && sc.offset < sets.size() && first.intersects(sets[sc.offset]);
+}
+
+//  The consumers of a correction kernel's While loop (doc/ldml-divcode-plan.md
+//  §13.5, step 2): the string rules decided in the loop whose decisions the loop
+//  does not need, decided after it.  A rule is one if (A) at every offset of its
+//  text, for every resolved item, the value of the position (as the next
+//  position's item sees it) is the same constant whether or not it applies: its
+//  own result there, and every alternative, the outcomes of the subgroups'
+//  mappings of the characters there (and the character unchanged, unless a
+//  subgroup without contexts or yields maps it), and every string rule's offset
+//  that may hold the position; a deleted position takes the value of the
+//  position before it (unknown before the match); and (B) no rule that stays in
+//  the loop may begin within it.  Then the loop's state is the same without the
+//  consumers' covers (where one applies, the outcome it replaces has its value),
+//  and no decision in the loop reads theirs.  Conservative: kept characters, run
+//  items, items at distance 2 or more, insertion rules, case mappings, sets of
+//  more than 512 characters fail.  (The rules a static match may cover are not
+//  candidates where it applies: such a match covers their first positions, since
+//  none may begin within a rule of the loop.)  With --fused-loop-consumers=0,
+//  none (the analysis is still reported).
+//  coverSets: the distinct sets of the covers of the other entries that the
+//  consumers' cover tests read (non-empty, in the order of the consumers), and
+//  coverSetOf, the index of each consumer's (-1: none), which a loop kernel
+//  passes to its post kernel as their unions of known-applied positions and
+//  intersections of known-clear ones (see LoopStateLayout).
+struct LoopConsumers {
+    std::vector<size_t> entries;                    // decided in the loop, in order
+    std::vector<LoopCover> covers;
+    std::vector<std::vector<size_t>> coversOf;      // by entry
+    std::vector<bool> consumer;                     // by entry
+    std::vector<std::vector<size_t>> coverSets;
+    std::vector<int> coverSetOf;                    // by entry
+    size_t loopRules = 0, passA = 0, analysed = 0;
+    std::map<std::string, size_t> reasons;
+    bool any() const {return std::find(consumer.begin(), consumer.end(), true) != consumer.end();}
+};
+
+static LoopConsumers loopConsumers(const FusedRulesConfig & c) {
+    LoopConsumers lc;
+    const size_t S = c.strings.size();
+    const size_t numEntries = S + c.staticClasses.size();
+    lc.coversOf.resize(numEntries);
+    lc.consumer.assign(numEntries, false);
+    lc.coverSetOf.assign(numEntries, -1);
+    if (!c.resolve || !c.correction || c.matchOnly) return lc;
+    const std::vector<bool> loopRule = loopStringRules(c);
+    for (size_t r = 0; r < S; r++) {
+        if (!loopRule[r]) continue;
+        lc.entries.push_back(r);
+        for (unsigned o = 0; o < c.strings[r].text.size(); o++) {
+            lc.coversOf[r].push_back(lc.covers.size());
+            lc.covers.push_back(LoopCover{r, o, false});
+        }
+        if (!c.strings[r].run.empty()) {
+            lc.coversOf[r].push_back(lc.covers.size());
+            lc.covers.push_back(LoopCover{r, static_cast<unsigned>(c.strings[r].text.size()), true});
+        }
+    }
+    for (size_t k = 0; k < c.staticClasses.size(); k++) {
+        const size_t e = S + k;
+        lc.entries.push_back(e);
+        for (unsigned o = 0; o < c.staticClasses[k].length; o++) {
+            lc.coversOf[e].push_back(lc.covers.size());
+            lc.covers.push_back(LoopCover{e, o, false});
+        }
+    }
+    const std::vector<ResolvedItem> items = resolvedItems(c);
+    enum : int {No = 0, Yes = 1, Unknown = 2};
+    auto offsetResult = [&](size_t q, unsigned o, bool & deleted) -> std::u32string {
+        const FusedStringRule & rule = c.strings[q];
+        const unsigned n = static_cast<unsigned>(rule.text.size()), m = static_cast<unsigned>(rule.replacement.size());
+        std::u32string w;
+        if (o < m) w = o + 1 < n ? rule.replacement.substr(o, 1) : rule.replacement.substr(o);
+        if (!w.empty() && w[0] == static_cast<char32_t>(ldml::StringRuleDeleted)) w.erase(0, 1);
+        w = selectedText(c, w);
+        deleted = w.empty();
+        return w;
+    };
+    //  The value for item x of an outcome w (non-empty; with absolute results,
+    //  the text of its selectors).
+    auto valueOf = [&](const std::u32string & w, size_t x) -> int {
+        const char32_t ch = w.back();
+        if (ch == ldml::StringRuleKept) return Unknown;
+        return items[x].chars.contains(static_cast<UCD::codepoint_t>(ch)) ? Yes : No;
+    };
+    //  The value of string rule q at offset o, for item x, if q applies; before:
+    //  the value of the position before its match.
+    std::function<int (size_t, unsigned, size_t, int)> ruleValue = [&](size_t q, unsigned o, size_t x, int before) -> int {
+        bool deleted;
+        const std::u32string w = offsetResult(q, o, deleted);
+        if (deleted) return o == 0 ? before : ruleValue(q, o - 1, x, before);
+        return valueOf(w, x);
+    };
+    //  By character: the outcomes of the subgroups' mappings of it (empty:
+    //  deleted), whether it always has one of them (a subgroup without contexts
+    //  or yields maps it), and the string rules' offsets that may hold it.
+    struct Alternatives {
+        std::vector<std::u32string> mapped;
+        bool always = false;
+        std::vector<std::pair<size_t, unsigned>> offsets;
+    };
+    std::map<UCD::codepoint_t, Alternatives> alternatives;
+    auto alternativesOf = [&](UCD::codepoint_t ch) -> const Alternatives & {
+        const auto f = alternatives.find(ch);
+        if (f != alternatives.end()) return f->second;
+        Alternatives & a = alternatives[ch];
+        for (const FusedSubgroup & g : c.subgroups) {
+            bool has = false;
+            for (const ldml::CharMapping & mp : g.mappings) {
+                if (!mp.chars.contains(ch)) continue;
+                has = true;
+                a.mapped.push_back(selectedText(c, mp.replacement));
+            }
+            const bool free = g.match < 0 && g.afterMatch < 0 && !g.converted && g.yields.empty()
+                              && g.before.size() == 1 && g.before[0].empty() && g.after.size() == 1 && g.after[0].empty();
+            if (free && has) a.always = true;
+        }
+        for (size_t q = 0; q < S; q++) {
+            const FusedStringRule & other = c.strings[q];
+            for (unsigned o2 = 0; o2 < other.text.size(); o2++) {
+                if (other.text[o2].contains(ch)) a.offsets.emplace_back(q, o2);
+            }
+        }
+        return a;
+    };
+    bool itemsOk = c.insertions.empty();
+    for (const ResolvedItem & item : items) itemsOk &= !item.run && item.depth == 1;
+    for (const FusedSubgroup & g : c.subgroups) itemsOk &= !g.caseMaps;
+    std::set<size_t> consumers;
+    for (size_t r : lc.entries) {
+        if (r >= S) continue;
+        lc.loopRules++;
+        const FusedStringRule & rule = c.strings[r];
+        std::string why;
+        if (!itemsOk) why = "items, insertions or case mappings outside the analysis";
+        for (unsigned o = 0; why.empty() && o < rule.text.size(); o++) {
+            const UCD::UnicodeSet & set = rule.text[o];
+            if (set.size() > 512) { why = "a set of more than 512 characters"; break; }
+            for (size_t x = 0; why.empty() && x < items.size(); x++) {
+                //  (The value of the position before, within the match: as the
+                //  rule's own value there, which the check at o - 1 makes that of
+                //  every alternative.)
+                const int before = o == 0 ? static_cast<int>(Unknown) : ruleValue(r, o - 1, x, Unknown);
+                const int e = ruleValue(r, o, x, Unknown);
+                if (e == Unknown) { why = o == 0 ? "its first position deleted or kept" : "a kept character"; break; }
+                for (const auto & range : set) {
+                    for (UCD::codepoint_t ch = range.first; why.empty() && ch <= range.second; ch++) {
+                        const Alternatives & a = alternativesOf(ch);
+                        for (const std::u32string & mw : a.mapped) {
+                            const int v = mw.empty() ? before : valueOf(mw, x);
+                            if (v == e) continue;
+                            why = mw.empty() ? (o == 0 ? "a character deleted at its first position" : "a deletion whose value differs")
+                                             : "a mapping with a different value";
+                            break;
+                        }
+                        if (why.empty() && !a.always) {
+                            const int v = items[x].chars.contains(ch) ? Yes : No;
+                            if (v != e) why = "the character unchanged, with a different value";
+                        }
+                        for (const auto & qo : a.offsets) {
+                            if (!why.empty()) break;
+                            if (ruleValue(qo.first, qo.second, x, before) != e) why = "a string rule holding the position with a different value";
+                        }
+                    }
+                    if (!why.empty()) break;
+                }
+            }
+        }
+        if (why.empty()) consumers.insert(r); else lc.reasons[why]++;
+    }
+    lc.passA = consumers.size();
+    //  (B): no rule staying in the loop may begin within a consumer.
+    for (bool changed = true; changed; ) {
+        changed = false;
+        for (size_t r : std::vector<size_t>(consumers.begin(), consumers.end())) {
+            bool blocked = false;
+            for (size_t q : lc.entries) {
+                if (consumers.count(q)) continue;
+                for (size_t k : lc.coversOf[r]) {
+                    if (lc.covers[k].offset > 0 && loopCoverMayBegin(c, q, lc.covers[k])) { blocked = true; break; }
+                }
+                if (blocked) break;
+            }
+            if (blocked) { consumers.erase(r); changed = true; }
+        }
+    }
+    lc.analysed = consumers.size();
+    if (!FusedLoopConsumers) return lc;
+    for (size_t r : consumers) lc.consumer[r] = true;
+    std::map<std::vector<size_t>, int> setIndex;
+    for (size_t r : lc.entries) {
+        if (!lc.consumer[r]) continue;
+        std::vector<size_t> v;
+        for (size_t p : lc.entries) {
+            if (lc.consumer[p]) continue;
+            for (size_t k : lc.coversOf[p]) {
+                if (loopCoverMayBegin(c, r, lc.covers[k])) v.push_back(k);
+            }
+        }
+        if (v.empty()) continue;
+        const auto f = setIndex.emplace(v, static_cast<int>(lc.coverSets.size()));
+        if (f.second) lc.coverSets.push_back(v);
+        lc.coverSetOf[r] = f.first->second;
+    }
+    return lc;
+}
+
+//  The order in which the consumers are decided after the loop.  A consumer's
+//  decisions depend on those of the consumers whose matches may cover its first
+//  position: in an order where these come first (once), each is decided once,
+//  from final values.  Those in a cycle (a rule overlapping itself: a run of its
+//  matches takes an iteration for each), or after one (iterated), are decided
+//  in a While loop of their own, in the order of their selection.  readBy: the
+//  consumers whose covers another reads.
+struct ConsumerOrder {
+    std::vector<size_t> once, iterated;
+    std::vector<bool> readBy;
+};
+
+static ConsumerOrder consumerOrder(const FusedRulesConfig & c, const LoopConsumers & lc) {
+    ConsumerOrder co;
+    co.readBy.assign(lc.consumer.size(), false);
+    std::vector<size_t> consumers;
+    for (size_t r : lc.entries) if (lc.consumer[r]) consumers.push_back(r);
+    std::map<size_t, std::vector<size_t>> dependsOn;
+    for (size_t r : consumers) {
+        for (size_t p : consumers) {
+            for (size_t k : lc.coversOf[p]) {
+                if (!loopCoverMayBegin(c, r, lc.covers[k])) continue;
+                dependsOn[r].push_back(p);
+                co.readBy[p] = true;
+                break;
+            }
+        }
+    }
+    std::set<size_t> placed;
+    for (bool added = true; added; ) {
+        added = false;
+        for (size_t r : consumers) {
+            if (placed.count(r)) continue;
+            bool ready = true;
+            for (size_t p : dependsOn[r]) ready &= placed.count(p) > 0;
+            if (!ready) continue;
+            co.once.push_back(r);
+            placed.insert(r);
+            added = true;
+        }
+    }
+    for (size_t r : consumers) if (!placed.count(r)) co.iterated.push_back(r);
+    return co;
+}
+
+//  Why a fused kernel cannot have LocalCarries (empty if it can), and its
+//  extent: the most positions a carry reaches back (a before context and a
+//  text's length; 0: none, and no LocalCarries attribute is needed).  Other
+//  than a correction kernel, a kernel matches fixed sequences of sets (Advances
+//  only), unless a string rule deletes the run following its text (a
+//  MatchStar; not in a matching kernel).  A correction kernel: only a post kernel (see
+//  FusedRulesConfig::loopPart), with no While loop of its consumers and no
+//  selection of a rule overlapping itself (MatchStar).
+static std::string localCarriesBlocker(const FusedRulesConfig & c, unsigned & extent) {
+    extent = 0;
+    if (c.correction) {
+        if (c.loopPart != 2) return "correction loop";
+        for (const FusedRulesConfig::Selection & sel : c.selection) if (sel.selfOverlapping) return "self-overlap selection";
+        if (!consumerOrder(c, loopConsumers(c)).iterated.empty()) return "consumer loop";
+    }
+    auto beforeLength = [](const FusedContexts & before) {
+        unsigned B = 0;
+        for (const FusedContext & alt : before) B = std::max(B, static_cast<unsigned>(alt.size()));
+        return B;
+    };
+    auto yieldExtent = [&](const std::vector<FusedYield> & yields) {
+        for (const FusedYield & y : yields) extent = std::max(extent, beforeLength(y.before) + static_cast<unsigned>(y.text.size()) - 1);
+    };
+    for (const FusedStringRule & r : c.strings) {
+        //  (A matching kernel only finds the first positions: it does not
+        //  delete the runs.)
+        if (!r.run.empty() && !c.matchOnly) return "run";
+        extent = std::max(extent, beforeLength(r.before) + static_cast<unsigned>(r.text.size()) - 1);
+        yieldExtent(r.yields);
+    }
+    for (const FusedSubgroup & g : c.subgroups) {
+        extent = std::max(extent, beforeLength(g.before));
+        yieldExtent(g.yields);
+    }
+    return "";
+}
+
+//  The streams of a loop kernel's state, for its post kernel (see
+//  FusedRulesConfig::loopPart): K, known in and known out, by item, polarity
+//  (out, in) and distance; the union of known-applied positions and the
+//  intersection of known-clear ones of each of the consumers' cover sets (see
+//  LoopConsumers); and the positions within the applied matches of the entries
+//  decided in the loop (other than the consumers), after their first positions.
+struct LoopStateLayout {
+    unsigned kCount = 0;
+    unsigned sets = 0;
+    LoopStateLayout(const FusedRulesConfig & c, const LoopConsumers & lc) {
+        for (const ResolvedItem & item : resolvedItems(c)) kCount += 2 * item.depth;
+        sets = static_cast<unsigned>(lc.coverSets.size());
+    }
+    unsigned k(unsigned i) const {return i;}
+    unsigned covered(unsigned set) const {return kCount + 2 * set;}
+    unsigned clear(unsigned set) const {return kCount + 2 * set + 1;}
+    unsigned within() const {return kCount + 2 * sets;}
+    unsigned width() const {return within() + 1;}
+};
 
 //  Of the characters of the mappings of a subgroup: those whose replacements
 //  have a length (0: deleted), and of these, those whose replacements have a
@@ -5582,7 +6078,7 @@ static std::vector<UCD::UnicodeSet> fusedClassSets(const FusedRulesConfig & c) {
         for (const auto & k : plan.byInsertion) add(k.second);
         if (plan.caseMap >= 0) add(plan.literalAll);
     }
-    if (c.rounds > 0 && !c.marks.empty()) {
+    if (c.correction && !c.marks.empty()) {
         //  The outcomes of the positions marked for case mappings (their lengths,
         //  and whether their characters are in the sets of the items).
         const std::vector<UCD::UnicodeSet> itemSets = convertedItemSets(c);
@@ -5642,6 +6138,174 @@ static std::pair<std::vector<UCD::UnicodeSet>, std::vector<UCD::UnicodeSet>> mul
     for (const re::CC * bit : mpx->getMultiplexedCCs()) result.first.push_back(*bit);
     for (const re::CC * c : ccs) result.second.push_back(*mpx->transformCC(c));
     return result;
+}
+
+//  DivCode's class layer (doc/ldml-divcode-plan.md §13.5, step 4): the Div32
+//  blocks of a set as the layer has it, of the set or, if that spans more than
+//  ClassLayerMaxSetBlocks blocks, of its complement; false if both do (the set
+//  would be external).
+static constexpr unsigned ClassLayerShift = 5;
+static constexpr unsigned ClassLayerMaxSetBlocks = 16;
+static constexpr unsigned ClassLayerMaxCodeBits = 10;
+
+static std::set<UCD::codepoint_t> setBlocks(const UCD::UnicodeSet & set, size_t limit) {
+    std::set<UCD::codepoint_t> b;
+    for (const auto & r : set) {
+        for (UCD::codepoint_t k = r.first >> ClassLayerShift; k <= (r.second >> ClassLayerShift); k++) {
+            b.insert(k);
+            if (b.size() > limit) return b;
+        }
+    }
+    return b;
+}
+
+static bool layerBlocks(const UCD::UnicodeSet & set, std::set<UCD::codepoint_t> & b, bool * complemented = nullptr) {
+    b = setBlocks(set, ClassLayerMaxSetBlocks);
+    if (complemented) *complemented = false;
+    if (b.size() <= ClassLayerMaxSetBlocks) return true;
+    b = setBlocks(~set, ClassLayerMaxSetBlocks);
+    if (complemented) *complemented = true;
+    return b.size() <= ClassLayerMaxSetBlocks;
+}
+
+//  The pseudo-codepoints of a set, given the blocks of the layer (ascending):
+//  a set within its blocks, those of its characters; a set given by its
+//  complement, all codes but those of the complement's characters (including
+//  code 0, that of every character outside the blocks).
+static UCD::UnicodeSet pseudoCodes(const UCD::UnicodeSet & set, const std::vector<UCD::codepoint_t> & blocks) {
+    auto codesOf = [&](const UCD::UnicodeSet & s) {
+        UCD::UnicodeSet codes;
+        for (const auto & r : s) {
+            for (UCD::codepoint_t lo = r.first; lo <= r.second; ) {
+                const UCD::codepoint_t block = lo >> ClassLayerShift;
+                const UCD::codepoint_t hi = std::min(r.second, ((block + 1) << ClassLayerShift) - 1);
+                const auto f = std::lower_bound(blocks.begin(), blocks.end(), block);
+                if (f == blocks.end() || *f != block) return std::make_pair(false, codes);
+                const UCD::codepoint_t base = static_cast<UCD::codepoint_t>((f - blocks.begin()) + 1) << ClassLayerShift;
+                codes.insert_range(base | (lo & 31), base | (hi & 31));
+                lo = hi + 1;
+            }
+        }
+        return std::make_pair(true, codes);
+    };
+    const auto own = codesOf(set);
+    if (own.first) return own.second;
+    const auto other = codesOf(~set);
+    if (LLVM_UNLIKELY(!other.first)) llvm::report_fatal_error("pseudoCodes: a set outside the class layer");
+    UCD::UnicodeSet all;
+    all.insert_range(0, ((static_cast<UCD::codepoint_t>(blocks.size()) + 1) << ClassLayerShift) - 1);
+    return all - other.second;
+}
+
+//  The class layer of a kernel's classes, if the codes of its explicit sets
+//  (see layerBlocks) fit in ClassLayerMaxCodeBits: the blocks, the classes of
+//  the bits of the pseudo-codepoint (the low 5 bits: the characters of the
+//  blocks with the bit; above: those of the blocks whose code has the bit),
+//  and the pseudo-codepoints of each set.  A set that is not explicit (a
+//  property, a very large set) is external: given as a class stream of its own,
+//  after the bits of the code (external: by set, its index among these, or
+//  -1), as DivCode's external sets.
+struct ClassLayerCoding {
+    std::vector<UCD::codepoint_t> blocks;
+    std::vector<UCD::UnicodeSet> bits;
+    std::vector<UCD::UnicodeSet> codes;
+    std::vector<int> external;
+    std::vector<UCD::UnicodeSet> externalSets;
+};
+
+//  The number of bits of the class layer's code with these blocks.
+static unsigned classLayerCodeBits(size_t blocks) {
+    unsigned codeBits = 0;
+    while ((1u << codeBits) <= blocks) codeBits++;
+    return ClassLayerShift + codeBits;
+}
+
+static bool div32Classes(const std::vector<UCD::UnicodeSet> & sets, ClassLayerCoding & coding) {
+    std::set<UCD::codepoint_t> all;
+    coding.external.assign(sets.size(), -1);
+    coding.externalSets.clear();
+    for (size_t i = 0; i < sets.size(); i++) {
+        std::set<UCD::codepoint_t> b;
+        if (!layerBlocks(sets[i], b)) {
+            coding.external[i] = static_cast<int>(coding.externalSets.size());
+            coding.externalSets.push_back(sets[i]);
+            continue;
+        }
+        all.insert(b.begin(), b.end());
+    }
+    if (all.empty() || all.size() >= (1u << ClassLayerMaxCodeBits)) return false;
+    coding.blocks.assign(all.begin(), all.end());
+    unsigned codeBits = 0;
+    while ((1u << codeBits) <= coding.blocks.size()) codeBits++;
+    coding.bits.assign(ClassLayerShift + codeBits, UCD::UnicodeSet());
+    for (size_t i = 0; i < coding.blocks.size(); i++) {
+        const UCD::codepoint_t base = coding.blocks[i] << ClassLayerShift;
+        for (unsigned j = 0; j < ClassLayerShift; j++) {
+            for (UCD::codepoint_t c = 0; c < (1u << ClassLayerShift); c++) {
+                if ((c >> j) & 1) coding.bits[j].insert(base | c);
+            }
+        }
+        for (unsigned j = 0; j < codeBits; j++) {
+            if (((i + 1) >> j) & 1) coding.bits[ClassLayerShift + j].insert_range(base, base + (1u << ClassLayerShift) - 1);
+        }
+    }
+    coding.codes.clear();
+    for (size_t i = 0; i < sets.size(); i++) {
+        coding.codes.push_back(coding.external[i] < 0 ? pseudoCodes(sets[i], coding.blocks) : UCD::UnicodeSet());
+    }
+    return true;
+}
+
+//  The level-1 leaves of a fused kernel's rules: by the Div32 block of the
+//  first characters of its string rules matched in the kernel and of the
+//  characters of its subgroups (a rule whose first set is not within
+//  ClassLayerMaxSetBlocks blocks, or that is given by a stream, at the top).
+struct ClassLayerLeaves {
+    std::map<UCD::codepoint_t, size_t> rulesIn;     // by block
+    size_t top = 0, rules = 0;
+    size_t maxLeaf() const {
+        size_t m = 0;
+        for (const auto & l : rulesIn) m = std::max(m, l.second);
+        return m;
+    }
+};
+
+static UCD::UnicodeSet subgroupChars(const FusedSubgroup & g) {
+    UCD::UnicodeSet all;
+    for (const ldml::CharMapping & m : g.mappings) all = all + m.chars;
+    return all;
+}
+
+static ClassLayerLeaves classLayerLeaves(const FusedRulesConfig & c) {
+    ClassLayerLeaves l;
+    auto addFirst = [&](const UCD::UnicodeSet & first) {
+        l.rules++;
+        const std::set<UCD::codepoint_t> b = setBlocks(first, ClassLayerMaxSetBlocks);
+        if (b.size() > ClassLayerMaxSetBlocks) { l.top++; return; }
+        for (UCD::codepoint_t k : b) l.rulesIn[k]++;
+    };
+    for (const FusedStringRule & r : c.strings) {
+        if (r.match >= 0 || r.text.empty()) { l.top++; l.rules++; continue; }
+        addFirst(r.text.front());
+    }
+    for (const FusedSubgroup & g : c.subgroups) {
+        const UCD::UnicodeSet all = subgroupChars(g);
+        if (g.match >= 0 || g.afterMatch >= 0 || all.empty()) { l.top++; l.rules++; continue; }
+        addFirst(all);
+    }
+    return l;
+}
+
+//  Whether a fused kernel has its rules decided in Ifs by blocks (structural,
+//  doc/ldml-divcode-plan.md §13.13): 20 or more rules in 4 or more leaves, none
+//  with more than half of them; with no insertion rules or marked case
+//  mappings.  (A correction kernel: its static matching in the leaves, see
+//  FusedRules::generatePabloMethod; doc/ldml-divcode-plan.md §13.16, step 4e.)
+static bool classLayerCriterion(const FusedRulesConfig & c) {
+    if (!c.insertions.empty() || !c.marks.empty()) return false;
+    for (const FusedSubgroup & g : c.subgroups) if (g.caseMaps) return false;
+    const ClassLayerLeaves l = classLayerLeaves(c);
+    return l.rules >= 20 && l.rulesIn.size() >= 4 && 2 * l.maxLeaf() <= l.rules;
 }
 
 //  The Unicode properties of a conversion group's rules, each computed by a
@@ -5826,6 +6490,8 @@ public:
     llvm::StringRef getSignature() const override { return mSignature; }
 protected:
     void generatePabloMethod() override;
+    void reportStatements(const void * attribution) const;
+    void reportClassLayer() const;
 private:
     FusedRules(LLVMTypeSystemInterface & ts, FusedRulesConfig && config, FusedLayout && layout, StreamSet * U21, StreamSet * Classes,
                StreamSet * InText, StreamSet * Mask, StreamSet * Allowed, const FusedState & in, const FusedState & out,
@@ -5861,28 +6527,9 @@ private:
           return v;
       }()),
       mSignature(std::move(sig)) {
-        //  Other than a correction kernel, a kernel matches fixed sequences of sets (Advances
-        //  only), unless a string rule deletes the run following its text.
-        if (mConfig.rounds > 0) return;
-        auto beforeLength = [](const FusedContexts & before) {
-            unsigned B = 0;
-            for (const FusedContext & alt : before) B = std::max(B, static_cast<unsigned>(alt.size()));
-            return B;
-        };
         unsigned extent = 0;
-        auto yieldExtent = [&](const std::vector<FusedYield> & yields) {
-            for (const FusedYield & y : yields) extent = std::max(extent, beforeLength(y.before) + static_cast<unsigned>(y.text.size()) - 1);
-        };
-        for (const FusedStringRule & r : mConfig.strings) {
-            if (!r.run.empty()) return;
-            extent = std::max(extent, beforeLength(r.before) + static_cast<unsigned>(r.text.size()) - 1);
-            yieldExtent(r.yields);
-        }
-        for (const FusedSubgroup & g : mConfig.subgroups) {
-            extent = std::max(extent, beforeLength(g.before));
-            yieldExtent(g.yields);
-        }
-        if (extent > 0) addAttribute(kernel::LocalCarries(extent));
+        if (localCarriesBlocker(mConfig, extent).empty() && extent > 0) addAttribute(kernel::LocalCarries(extent));
+        if (LLVM_UNLIKELY(ClassLayerReport)) reportClassLayer();
     }
     static Bindings inputs(const FusedRulesConfig & c, const FusedLayout & l, StreamSet * U21, StreamSet * Classes,
                            StreamSet * InText, StreamSet * Mask, StreamSet * Allowed, const FusedState & in) {
@@ -5917,6 +6564,7 @@ private:
                 b.emplace_back("SpansIn", in.spans);
                 b.emplace_back("StartsIn", in.starts);
             }
+            if (c.loopPart == 2) b.emplace_back("LoopState", in.loopState);
         }
         return b;
     }
@@ -5933,7 +6581,8 @@ private:
             b.emplace_back("Spans", out.spans);
             b.emplace_back("Starts", out.starts);
         }
-        if (!c.staticClasses.empty()) b.emplace_back("StaticSelected", Firsts);
+        if (!c.staticClasses.empty() && c.loopPart != 2) b.emplace_back("StaticSelected", Firsts);
+        if (c.loopPart == 1) b.emplace_back("LoopState", out.loopState);
         return b;
     }
     static void appendSet(std::string & s, const UCD::UnicodeSet & set) {
@@ -5975,8 +6624,11 @@ private:
                 for (char32_t ch : w) s += std::to_string(ch) + ",";
             }
         }
-        if (c.rounds) {
-            s += "R" + std::to_string(c.rounds);
+        if (c.correction) {
+            s += "C";
+            if (!FusedRuleIfs) s += "nI";
+            if (!FusedLoopConsumers) s += "nC";
+            if (c.loopPart) s += "P" + std::to_string(c.loopPart);
             appendSet(s, c.replacementChars);
             if (c.groupCoverage) s += "G";
             if (c.resolve) s += "W2";
@@ -5995,6 +6647,14 @@ private:
         }
         if (c.coverage) s += "V";
         if (c.region) s += "Rg";
+        //  (The class layer's codes, in either mode: see FusedRulesConfig::classBlocks.)
+        if (!c.classBlocks.empty()) {
+            s += "D";
+            for (UCD::codepoint_t b : c.classBlocks) s += std::to_string(b) + ",";
+            if (!c.absolute) for (const UCD::UnicodeSet & codes : c.classCodes) s += setKey(codes) + ";";
+            for (int e : c.classExternal) s += "e" + std::to_string(e);
+            if (!ClassLayerCharIfs) s += "nK";
+        }
         if (c.absolute) {
             s += "Ab" + std::to_string(c.deletionSelector);
             if (!c.classCodes.empty()) {
@@ -6090,8 +6750,189 @@ private:
     const std::string mSignature;
 };
 
+//  --fused-statement-report: the statements emitted between marks, attributed to
+//  the label of the earlier mark (a kind, and the rule or subgroup if any), by
+//  part: the entry block before the While, the While body, the entry block after.
+namespace {
+struct StatementAttribution {
+    bool on = false;
+    const pablo::PabloBlock * entry = nullptr;
+    const pablo::PabloBlock * loop = nullptr;
+    bool afterLoop = false;
+    size_t lastEntry = 0, lastLoop = 0;
+    std::string kind = "setup";
+    long item = -1;
+    //  (part, kind) -> statements; (kind, item) -> statements
+    std::map<std::pair<std::string, std::string>, size_t> byKind;
+    std::map<std::pair<std::string, long>, size_t> byItem;
+    static size_t count(const pablo::PabloBlock * b) {
+        size_t n = 0;
+        for (const pablo::Statement * s : *b) {
+            n++;
+            if (const pablo::Branch * br = llvm::dyn_cast<pablo::Branch>(s)) n += count(br->getBody());
+        }
+        return n;
+    }
+    void take() {
+        const size_t e = count(entry);
+        size_t l = 0;
+        if (loop && !afterLoop) l = count(loop);
+        //  (The While statement, and its body once attached, are not counted again.)
+        size_t de = e >= lastEntry ? e - lastEntry : 0;
+        const size_t dl = l >= lastLoop ? l - lastLoop : 0;
+        if (de) {
+            byKind[{afterLoop ? "after" : "before", kind}] += de;
+            byItem[{kind, item}] += de;
+        }
+        if (dl) {
+            byKind[{"loop", kind}] += dl;
+            byItem[{kind, item}] += dl;
+        }
+        lastEntry = e;
+        lastLoop = l;
+    }
+    void mark(const char * k, long i = -1) {
+        if (!on) return;
+        take();
+        kind = k;
+        item = i;
+    }
+    void startLoop(const pablo::PabloBlock * body) {
+        if (!on) return;
+        take();
+        loop = body;
+        lastLoop = count(body);
+    }
+    //  (Before the While statement is created: the body's statements so far.)
+    void endLoop() {
+        if (!on) return;
+        take();
+        afterLoop = true;
+    }
+    //  (After it: the While, with its body, is now in the entry block.)
+    void whileCreated() {
+        if (!on) return;
+        lastEntry = count(entry);
+        lastLoop = 0;
+    }
+};
+}
+
+static std::string utf8Of(char32_t c) {
+    std::string out;
+    if (c < 0x80) out += static_cast<char>(c);
+    else if (c < 0x800) { out += static_cast<char>(0xC0 | (c >> 6)); out += static_cast<char>(0x80 | (c & 0x3F)); }
+    else if (c < 0x10000) { out += static_cast<char>(0xE0 | (c >> 12)); out += static_cast<char>(0x80 | ((c >> 6) & 0x3F));
+                            out += static_cast<char>(0x80 | (c & 0x3F)); }
+    else { out += static_cast<char>(0xF0 | (c >> 18)); out += static_cast<char>(0x80 | ((c >> 12) & 0x3F));
+           out += static_cast<char>(0x80 | ((c >> 6) & 0x3F)); out += static_cast<char>(0x80 | (c & 0x3F)); }
+    return out;
+}
+
+//  A short form of the sets of a text: a single character as itself, a set as
+//  its first characters.
+static std::string shortText(const std::vector<UCD::UnicodeSet> & text) {
+    std::string out;
+    for (const UCD::UnicodeSet & set : text) {
+        if (set.size() == 1) { out += utf8Of(set.front().first); continue; }
+        out += "[";
+        unsigned shown = 0;
+        for (const auto & range : set) {
+            for (UCD::codepoint_t c = range.first; c <= range.second && shown < 4; c++, shown++) out += utf8Of(c);
+            if (shown >= 4) break;
+        }
+        if (set.size() > 4) out += "…";
+        out += "]";
+    }
+    return out;
+}
+
+//  --class-layer-check: the classes of a kernel's sets compiled from the
+//  multiplexed code (Mux, with the codes muxCodes) and from the class layer's
+//  Div32 code (Div: the code's bits, then the external sets' streams; codes
+//  divCodes, external), compared within the text.  Diff: the positions where any
+//  class differs; Info, at these: (check << 9) | (the first class differing + 1),
+//  16 bits.
+class ClassLayerCheck final : public pablo::PabloKernel {
+public:
+    ClassLayerCheck(LLVMTypeSystemInterface & ts, unsigned check, std::vector<UCD::UnicodeSet> muxCodes,
+                    std::vector<UCD::UnicodeSet> divCodes, std::vector<int> external, unsigned divCodeBits,
+                    StreamSet * Mux, StreamSet * Div, StreamSet * InText, StreamSet * Diff, StreamSet * Info)
+    : PabloKernel(ts, "ClassLayerCheck_" + std::to_string(check) + "_" + getStringHash(signature(muxCodes, divCodes, external, divCodeBits)),
+                  {Binding{"Mux", Mux}, Binding{"Div", Div}, Binding{"InText", InText}},
+                  {Binding{"Diff", Diff}, Binding{"Info", Info}}),
+      mCheck(check), mMuxCodes(std::move(muxCodes)), mDivCodes(std::move(divCodes)), mExternal(std::move(external)),
+      mDivCodeBits(divCodeBits) {}
+protected:
+    void generatePabloMethod() override {
+        pablo::PabloBuilder pb(getEntryScope());
+        std::vector<pablo::PabloAST *> mux = getInputStreamSet("Mux");
+        std::vector<pablo::PabloAST *> divAll = getInputStreamSet("Div");
+        pablo::PabloAST * const inText = getInputStreamSet("InText")[0];
+        std::vector<pablo::PabloAST *> div(divAll.begin(), divAll.begin() + mDivCodeBits);
+        pablo::PabloAST * const zeroes = pb.createZeroes();
+        mux.resize(std::max<size_t>(mux.size(), 21), zeroes);
+        div.resize(std::max<size_t>(div.size(), 21), zeroes);
+        cc::Parabix_CC_Compiler_Builder muxCompiler(mux), divCompiler(div);
+        auto compile = [&](cc::Parabix_CC_Compiler_Builder & c, const UCD::UnicodeSet & codes) -> pablo::PabloAST * {
+            if (codes.empty()) return zeroes;
+            return c.compileCC(re::makeCC(codes, &cc::Unicode), pb);
+        };
+        pablo::PabloAST * seen = zeroes;
+        std::vector<pablo::PabloAST *> info(16, zeroes);
+        for (size_t i = 0; i < mMuxCodes.size(); i++) {
+            pablo::PabloAST * const m = compile(muxCompiler, mMuxCodes[i]);
+            pablo::PabloAST * const d = mExternal[i] >= 0 ? divAll[mDivCodeBits + static_cast<unsigned>(mExternal[i])]
+                                                          : compile(divCompiler, mDivCodes[i]);
+            pablo::PabloAST * const diff = pb.createAnd(inText, pb.createXor(m, d));
+            pablo::PabloAST * const first = pb.createAnd(diff, pb.createNot(seen));
+            seen = pb.createOr(seen, diff);
+            const unsigned value = (mCheck << 9) | static_cast<unsigned>(i + 1);
+            for (unsigned b = 0; b < 16; b++) {
+                if ((value >> b) & 1) info[b] = pb.createOr(info[b], first);
+            }
+        }
+        for (unsigned b = 0; b < 16; b++) {
+            if ((mCheck << 9) >> b & 1) info[b] = pb.createOr(info[b], seen);
+        }
+        writeOutputStreamSet("Diff", std::vector<pablo::PabloAST *>{seen});
+        writeOutputStreamSet("Info", info);
+    }
+private:
+    static std::string signature(const std::vector<UCD::UnicodeSet> & m, const std::vector<UCD::UnicodeSet> & d,
+                                 const std::vector<int> & e, unsigned bits) {
+        std::string s = std::to_string(bits);
+        for (size_t i = 0; i < m.size(); i++) s += "|" + setKey(m[i]) + "/" + setKey(d[i]) + "/" + std::to_string(e[i]);
+        return s;
+    }
+    const unsigned mCheck;
+    const std::vector<UCD::UnicodeSet> mMuxCodes, mDivCodes;
+    const std::vector<int> mExternal;
+    const unsigned mDivCodeBits;
+};
+
+//  The kernels checked by --class-layer-check: the sets of each, by its number.
+static std::vector<std::vector<UCD::UnicodeSet>> ClassLayerChecks;
+static size_t ClassLayerCheckDiffs = 0;
+
+extern "C" void xlit_class_layer_diff(const uint16_t * info, uint64_t position) {
+    const unsigned check = *info >> 9, cls = *info & 0x1FF;
+    ClassLayerCheckDiffs++;
+    if (ClassLayerCheckDiffs > 50) return;
+    std::string set = "?";
+    if (check < ClassLayerChecks.size() && cls >= 1 && cls <= ClassLayerChecks[check].size()) {
+        const UCD::UnicodeSet & u = ClassLayerChecks[check][cls - 1];
+        set = std::to_string(u.size()) + " characters, from U+" + llvm::utohexstr(u.front().first);
+    }
+    llvm::errs() << "class layer check " << check << ": position " << position << ": class " << (cls ? cls - 1 : 0)
+                 << " differs (" << set << ")\n";
+}
+
 void FusedRules::generatePabloMethod() {
     PabloBuilder pb(getEntryScope());
+    StatementAttribution attr;
+    attr.on = FusedStatementReport;
+    attr.entry = getEntryScope();
     //  (With absolute results, no basis: the paths that read it are refused.)
     std::vector<PabloAST *> basis;
     if (!mConfig.absolute) basis = getInputStreamSet("U21");
@@ -6102,32 +6943,63 @@ void FusedRules::generatePabloMethod() {
     PabloAST * const ones = pb.createOnes();
     PabloAST * const zeroes = pb.createZeroes();
 
+    //  The current builder: the entry scope's, or, with the class layer's Ifs
+    //  (see classLayerCriterion), that of the If of a leaf (leafScope > 0) while
+    //  its rules are built.  What is built in a leaf's scope is memoized for it
+    //  only; what is built in the entry scope, for all.  (Carries: an Advance
+    //  in an If must depend on its condition, so the before contexts, the text
+    //  and region boundaries are built in the entry scope.)
+    PabloBuilder * cb = &pb;
+    unsigned leafScope = 0;
     //  The class of a set (in Classes, within the text) at an offset after the
     //  position.
-    //  (With classCodes: compiled from the code bits, looked ahead by the offset,
-    //  once for each class and offset.)
-    std::map<unsigned, std::unique_ptr<cc::Parabix_CC_Compiler_Builder>> codeCompilers;
-    std::map<std::pair<unsigned, unsigned>, PabloAST *> codeClasses;
-    auto classAt = [&](unsigned offset, const UCD::UnicodeSet & set) -> PabloAST * {
+    //  (With classCodes: compiled from the code bits, looked ahead by the offset
+    //  in the entry scope, once for each class, offset and scope.  With the class
+    //  layer, also a set not among the classes: its pseudo-codepoints.)
+    std::map<unsigned, std::vector<PabloAST *>> codeBits;
+    std::map<std::pair<unsigned, unsigned>, std::unique_ptr<cc::Parabix_CC_Compiler_Builder>> codeCompilers;
+    std::map<std::tuple<unsigned, unsigned, std::string>, PabloAST *> codeClasses;
+    auto codeClassIn = [&](PabloBuilder & b, unsigned scope, unsigned offset, const UCD::UnicodeSet & codes) -> PabloAST * {
+        if (codes.empty()) return zeroes;
+        const std::string key = setKey(codes);
+        if (scope) {
+            const auto f = codeClasses.find(std::make_tuple(0u, offset, key));
+            if (f != codeClasses.end()) return f->second;
+        }
+        PabloAST *& c = codeClasses[std::make_tuple(scope, offset, key)];
+        if (c) return c;
+        std::vector<PabloAST *> & bits = codeBits[offset];
+        if (bits.empty()) {
+            //  (With the class layer, only the bits of the code: its external sets
+            //  follow them.)
+            std::vector<PabloAST *> classes = getInputStreamSet("Classes");
+            if (!mConfig.classBlocks.empty()) classes.resize(classLayerCodeBits(mConfig.classBlocks.size()));
+            for (PabloAST * v : classes) bits.push_back(offset ? pb.createLookahead(v, offset) : v);
+            bits.resize(std::max<size_t>(bits.size(), 21), zeroes);
+        }
+        auto & compiler = codeCompilers[{scope, offset}];
+        if (!compiler) compiler = std::make_unique<cc::Parabix_CC_Compiler_Builder>(bits);
+        return c = compiler->compileCC(re::makeCC(codes, &cc::Unicode), b);
+    };
+    auto classIn = [&](PabloBuilder & b, unsigned scope, unsigned offset, const UCD::UnicodeSet & set) -> PabloAST * {
         if (set.empty()) return zeroes;
         const auto f = mClassIndex.find(setKey(set));
-        if (LLVM_UNLIKELY(f == mClassIndex.end())) llvm::report_fatal_error("FusedRules: a class not in fusedClassSets");
         if (!mConfig.classCodes.empty()) {
-            PabloAST *& c = codeClasses[{offset, f->second}];
-            if (c) return c;
-            const UCD::UnicodeSet & codes = mConfig.classCodes[f->second];
-            if (codes.empty()) return c = zeroes;
-            auto & compiler = codeCompilers[offset];
-            if (!compiler) {
-                std::vector<PabloAST *> bits;
-                for (PabloAST * b : getInputStreamSet("Classes")) bits.push_back(offset ? pb.createLookahead(b, offset) : b);
-                bits.resize(std::max<size_t>(bits.size(), 21), zeroes);
-                compiler = std::make_unique<cc::Parabix_CC_Compiler_Builder>(bits);
+            //  (An external set of the class layer: its stream, after the bits.)
+            if (f != mClassIndex.end() && !mConfig.classExternal.empty() && mConfig.classExternal[f->second] >= 0) {
+                const unsigned i = classLayerCodeBits(mConfig.classBlocks.size()) + static_cast<unsigned>(mConfig.classExternal[f->second]);
+                PabloAST * const c = getInputStreamSet("Classes")[i];
+                return offset ? pb.createLookahead(c, offset) : c;
             }
-            return c = compiler->compileCC(re::makeCC(codes, &cc::Unicode), pb);
+            if (f != mClassIndex.end()) return codeClassIn(b, scope, offset, mConfig.classCodes[f->second]);
+            if (!mConfig.classBlocks.empty()) return codeClassIn(b, scope, offset, pseudoCodes(set, mConfig.classBlocks));
         }
+        if (LLVM_UNLIKELY(f == mClassIndex.end())) llvm::report_fatal_error("FusedRules: a class not in fusedClassSets");
         PabloAST * const c = getInputStreamSet("Classes")[f->second];
         return offset ? pb.createLookahead(c, offset) : c;
+    };
+    auto classAt = [&](unsigned offset, const UCD::UnicodeSet & set) -> PabloAST * {
+        return classIn(*cb, leafScope, offset, set);
     };
     //  With regions (see FusedRulesConfig::region): the positions whose region
     //  extends to the positions at each offset after (or before) them.
@@ -6167,6 +7039,8 @@ void FusedRules::generatePabloMethod() {
     //  The positions at which a before context matches the B items of one of
     //  its alternatives before them, and an after context those of one of its
     //  alternatives from an offset after them.
+    //  (The before contexts in the entry scope: their Advances do not depend
+    //  on a leaf's condition.  The after contexts in the current scope.)
     auto contexts = [&](const FusedContexts & before, const FusedContexts & after, unsigned afterOffset) {
         PabloAST * beforeMatch = zeroes;
         for (const FusedContext & alt : before) {
@@ -6174,7 +7048,7 @@ void FusedRules::generatePabloMethod() {
             const unsigned B = alt.size();
             for (unsigned k = 0; k < B; k++) {
                 const unsigned d = B - k;
-                PabloAST * item = pb.createAdvance(classAt(0, alt[k].chars), d);
+                PabloAST * item = pb.createAdvance(classIn(pb, 0, 0, alt[k].chars), d);
                 if (mConfig.region) item = pb.createAnd(item, withinBehind(d));
                 if (alt[k].boundary) item = pb.createOr(item, beforeStart(d));
                 m = pb.createAnd(m, item);
@@ -6187,13 +7061,13 @@ void FusedRules::generatePabloMethod() {
             for (unsigned k = 0; k < alt.size(); k++) {
                 const unsigned o = afterOffset + k;
                 PabloAST * item = classAt(o, alt[k].chars);
-                if (mConfig.region) item = pb.createAnd(item, withinAhead(o));
-                if (alt[k].boundary) item = pb.createOr(item, pastEnd(o));
-                m = pb.createAnd(m, item);
+                if (mConfig.region) item = cb->createAnd(item, withinAhead(o));
+                if (alt[k].boundary) item = cb->createOr(item, pastEnd(o));
+                m = cb->createAnd(m, item);
             }
-            afterMatch = pb.createOr(afterMatch, m);
+            afterMatch = cb->createOr(afterMatch, m);
         }
-        return pb.createAnd(beforeMatch, afterMatch);
+        return cb->createAnd(beforeMatch, afterMatch);
     };
     auto source = [&](int match) -> PabloAST * {
         const FusedMatchSource & src = mConfig.sources[match];
@@ -6209,15 +7083,16 @@ void FusedRules::generatePabloMethod() {
     //  their prefixes, or their whole texts with different contexts: the
     //  syllables of Latin-Bopomofo.)
     std::map<std::string, PabloAST *> textPrefixes;
+    //  (In the current scope, memoized for it: see leafScope.)
     auto textAt = [&](const std::vector<UCD::UnicodeSet> & text, bool masked) -> PabloAST * {
         PabloAST * m = ones;
-        std::string key = masked ? "M" : "U";
+        std::string key = std::to_string(leafScope) + (masked ? "M" : "U");
         for (unsigned j = 0; j < text.size(); j++) {
             key += "|" + setKey(text[j]);
             PabloAST *& p = textPrefixes[key];
             if (p == nullptr) {
-                p = pb.createAnd(m, classAt(j, text[j]));
-                if (masked) p = pb.createAnd(p, j ? pb.createLookahead(mask, j) : mask);
+                p = cb->createAnd(m, classAt(j, text[j]));
+                if (masked) p = cb->createAnd(p, j ? pb.createLookahead(mask, j) : mask);
             }
             m = p;
         }
@@ -6230,39 +7105,47 @@ void FusedRules::generatePabloMethod() {
         PabloAST * earlier = zeroes;
         for (const FusedYield & y : yields) {
             const unsigned n = y.text.size();
-            PabloAST * const m = pb.createAnd(textAt(y.text, mask && y.masked), contexts(y.before, y.after, n));
-            earlier = pb.createOr(earlier, m);
+            PabloAST * const m = cb->createAnd(textAt(y.text, mask && y.masked), contexts(y.before, y.after, n));
+            earlier = cb->createOr(earlier, m);
         }
-        return pb.createNot(earlier);
+        return cb->createNot(earlier);
     };
 
     //  The matches of the string rules, at their first positions, and the
     //  positions where the rules of the subgroups apply.  In a correction kernel,
     //  without their before contexts (matched against the converted text below).
-    const bool correction = mConfig.rounds > 0;
+    const bool correction = mConfig.correction;
     //  The first positions of the static matches that apply (see
     //  FusedRulesConfig::staticClasses).
     PabloAST * staticSelected = zeroes;
-    std::vector<PabloAST *> starts;
-    for (const FusedStringRule & r : mConfig.strings) {
-        if (r.match >= 0) {
-            starts.push_back(source(r.match));
-            continue;
-        }
+    //  (In the current scope.  first: the first set of its text, or a part of it,
+    //  in a leaf of the class layer.)
+    auto stringStart = [&](const FusedStringRule & r, const UCD::UnicodeSet & first) -> PabloAST * {
+        if (r.match >= 0) return source(r.match);
         const unsigned n = r.text.size();
-        PabloAST * m = pb.createAnd(textAt(r.text, mask != nullptr),
-                                    contexts((correction && r.converted) ? FusedContexts{FusedContext()} : r.before, r.after, n));
+        std::vector<UCD::UnicodeSet> text = r.text;
+        text[0] = first;
+        PabloAST * m = cb->createAnd(textAt(text, mask != nullptr),
+                                     contexts((correction && r.converted) ? FusedContexts{FusedContext()} : r.before, r.after, n));
         if (r.afterMatch >= 0) {
             PabloAST * const a = source(r.afterMatch);
-            m = pb.createAnd(m, n > 1 ? pb.createLookahead(a, n - 1) : a);
+            m = cb->createAnd(m, n > 1 ? pb.createLookahead(a, n - 1) : a);
         }
-        if (PabloAST * const free = notYielded(r.yields)) m = pb.createAnd(m, free);
-        starts.push_back(m);
+        if (PabloAST * const free = notYielded(r.yields)) m = cb->createAnd(m, free);
+        return m;
+    };
+    //  (The class layer, see classLayerCriterion: the leaves.)
+    const bool layered = !mConfig.classBlocks.empty() && classLayerCriterion(mConfig);
+    std::vector<PabloAST *> starts;
+    for (const FusedStringRule & r : mConfig.strings) {
+        if (layered) break;
+        attr.mark("string matches", static_cast<long>(starts.size()));
+        starts.push_back(stringStart(r, r.text.empty() ? UCD::UnicodeSet() : r.text.front()));
     }
     if (mConfig.selected >= 0) {
         for (PabloAST *& m : starts) m = pb.createAnd(m, source(mConfig.selected));
     }
-    if (mConfig.matchOnly) {
+    if (mConfig.matchOnly && !layered) {
         Var * const firsts = getOutputStreamVar("Firsts");
         if (!mConfig.startsByLength.empty()) {
             for (size_t k = 0; k < mConfig.startsByLength.size(); k++) {
@@ -6279,23 +7162,176 @@ void FusedRules::generatePabloMethod() {
         }
         return;
     }
-    std::vector<PabloAST *> ats;
-    for (const FusedSubgroup & g : mConfig.subgroups) {
-        const FusedSubgroupPlan plan(g, mConfig.absolute);
+    //  (In the current scope.  chars: the characters of the subgroup, or a part
+    //  of them, in a leaf of the class layer.)
+    auto subgroupAt = [&](const FusedSubgroup & g, const UCD::UnicodeSet & chars) -> PabloAST * {
         const FusedContexts & before = (correction && g.converted) ? FusedContexts{FusedContext()} : g.before;
         PabloAST * at = g.match >= 0 ? source(g.match)
-                        : g.afterMatch >= 0 ? pb.createAnd(source(g.afterMatch), contexts(before, FusedContexts{FusedContext()}, 1))
-                        : pb.createAnd(classAt(0, plan.all), contexts(before, g.after, 1));
+                        : g.afterMatch >= 0 ? cb->createAnd(source(g.afterMatch), contexts(before, FusedContexts{FusedContext()}, 1))
+                        : cb->createAnd(classAt(0, chars), contexts(before, g.after, 1));
         if (g.match < 0) {
-            if (PabloAST * const free = notYielded(g.yields)) at = pb.createAnd(at, free);
+            if (PabloAST * const free = notYielded(g.yields)) at = cb->createAnd(at, free);
         }
-        if (allowed && !mConfig.groupCoverage) at = pb.createAnd(at, allowed);
-        ats.push_back(at);
+        if (allowed && !mConfig.groupCoverage) at = cb->createAnd(at, allowed);
+        return at;
+    };
+    //  The leaves of the class layer (see classLayerCriterion): by the Div32
+    //  block of the first characters, each rule's first set (each subgroup's
+    //  characters) split by blocks; the rules whose first sets span more than
+    //  ClassLayerMaxSetBlocks blocks, or given by streams, at the top (in the
+    //  entry scope).  forLeaves builds the body for each, a leaf's in an If on
+    //  the characters of its block.
+    //  With --class-layer-char-ifs (step 4f), a leaf of ClassLayerCharIfRules or
+    //  more string rules beginning with two or more characters has a second
+    //  level: the string rules whose first sets in the block have at most
+    //  ClassLayerCharIfChars characters, split by these characters (chars), each
+    //  character's in an If on it within the leaf's; the others, and the
+    //  subgroups, in the leaf's body.
+    static constexpr size_t ClassLayerCharIfRules = 8, ClassLayerCharIfChars = 4;
+    using LeafRules = std::vector<std::pair<size_t, UCD::UnicodeSet>>;
+    struct ClassLeaf {
+        UCD::codepoint_t block = 0;
+        LeafRules strings, subgroups;
+        std::map<UCD::codepoint_t, LeafRules> chars;
+    };
+    std::map<UCD::codepoint_t, ClassLeaf> classLeaves;
+    ClassLeaf topLeaf;
+    if (layered) {
+        auto place = [&](bool string, size_t i, const UCD::UnicodeSet & first, bool top) {
+            const std::set<UCD::codepoint_t> b = setBlocks(first, ClassLayerMaxSetBlocks);
+            if (top || b.size() > ClassLayerMaxSetBlocks) {
+                (string ? topLeaf.strings : topLeaf.subgroups).emplace_back(i, first);
+                return;
+            }
+            for (UCD::codepoint_t k : b) {
+                UCD::UnicodeSet block;
+                block.insert_range(k << ClassLayerShift, ((k + 1) << ClassLayerShift) - 1);
+                ClassLeaf & l = classLeaves[k];
+                l.block = k;
+                (string ? l.strings : l.subgroups).emplace_back(i, first & block);
+            }
+        };
+        for (size_t r = 0; r < mConfig.strings.size(); r++) {
+            const FusedStringRule & rule = mConfig.strings[r];
+            place(true, r, rule.text.empty() ? UCD::UnicodeSet() : rule.text.front(), rule.match >= 0 || rule.text.empty());
+        }
+        for (size_t g = 0; g < mConfig.subgroups.size(); g++) {
+            const FusedSubgroup & sg = mConfig.subgroups[g];
+            place(false, g, FusedSubgroupPlan(sg, mConfig.absolute).all, sg.match >= 0 || sg.afterMatch >= 0);
+        }
+        for (auto & e : classLeaves) {
+            ClassLeaf & l = e.second;
+            if (!ClassLayerCharIfs || l.strings.size() < ClassLayerCharIfRules) continue;
+            std::map<UCD::codepoint_t, LeafRules> chars;
+            LeafRules stay;
+            for (const auto & r : l.strings) {
+                if (r.second.size() > ClassLayerCharIfChars) {
+                    stay.push_back(r);
+                    continue;
+                }
+                for (const auto & range : r.second) {
+                    for (UCD::codepoint_t c = range.first; c <= range.second; c++) chars[c].emplace_back(r.first, UCD::UnicodeSet(c));
+                }
+            }
+            if (chars.size() < 2) continue;
+            l.strings = std::move(stay);
+            l.chars = std::move(chars);
+        }
+    }
+    unsigned scopes = 0;
+    auto forLeaves = [&](const std::function<void (const ClassLeaf &)> & body) {
+        if (!topLeaf.strings.empty() || !topLeaf.subgroups.empty()) body(topLeaf);
+        for (const auto & e : classLeaves) {
+            const ClassLeaf & l = e.second;
+            UCD::UnicodeSet block;
+            block.insert_range(l.block << ClassLayerShift, ((l.block + 1) << ClassLayerShift) - 1);
+            PabloAST * const condition = classIn(pb, 0, 0, block);
+            PabloBuilder ib = pb.createScope();
+            cb = &ib;
+            leafScope = ++scopes;
+            body(l);
+            //  (The second level: an If on each first character, in the leaf's.)
+            const unsigned scope = leafScope;
+            for (const auto & c : l.chars) {
+                PabloAST * const charCondition = classIn(ib, scope, 0, UCD::UnicodeSet(c.first));
+                PabloBuilder iib = ib.createScope();
+                cb = &iib;
+                leafScope = ++scopes;
+                ClassLeaf charLeaf;
+                charLeaf.block = l.block;
+                charLeaf.strings = c.second;
+                body(charLeaf);
+                cb = &ib;
+                leafScope = scope;
+                ib.createIf(charCondition, iib);
+            }
+            cb = &pb;
+            leafScope = 0;
+            pb.createIf(condition, ib);
+        }
+    };
+    if (mConfig.matchOnly && layered) {
+        //  The first positions, by rule (or by length), accumulated in Vars over
+        //  the leaves.
+        Var * const firsts = getOutputStreamVar("Firsts");
+        const size_t n = mConfig.startsByLength.empty() ? mConfig.strings.size() : mConfig.startsByLength.size();
+        std::vector<Var *> acc(n);
+        for (size_t k = 0; k < n; k++) acc[k] = pb.createVar("F" + std::to_string(k), zeroes);
+        forLeaves([&](const ClassLeaf & l) {
+            std::vector<PabloAST *> u(n, zeroes);
+            for (const auto & e : l.strings) {
+                PabloAST * m = stringStart(mConfig.strings[e.first], e.second);
+                if (mConfig.selected >= 0) m = cb->createAnd(m, source(mConfig.selected));
+                if (mConfig.startsByLength.empty()) {
+                    u[e.first] = cb->createOr(u[e.first], m);
+                    continue;
+                }
+                for (size_t k = 0; k < n; k++) {
+                    if (mConfig.startsByLength[k].includes(mConfig.strings[e.first])) u[k] = cb->createOr(u[k], m);
+                }
+            }
+            for (size_t k = 0; k < n; k++) {
+                if (u[k] != zeroes) cb->createAssign(acc[k], cb->createOr(acc[k], u[k]));
+            }
+        });
+        for (size_t k = 0; k < n; k++) pb.createAssign(pb.createExtract(firsts, pb.getInteger(k)), pb.createInFile(acc[k]));
+        return;
+    }
+    std::vector<PabloAST *> ats;
+    for (const FusedSubgroup & g : mConfig.subgroups) {
+        if (layered) break;
+        attr.mark("subgroup matches", static_cast<long>(ats.size()));
+        ats.push_back(subgroupAt(g, FusedSubgroupPlan(g, mConfig.absolute).all));
+    }
+    if (layered && correction) {
+        //  A correction kernel with the class layer: the first positions of the
+        //  string matches and the positions of the subgroups (without the before
+        //  contexts matched against the converted text), accumulated in Vars over
+        //  the leaves, each leaf's in its If; the kernel then reads them as
+        //  before.
+        attr.mark("string matches");
+        std::vector<Var *> startVars(mConfig.strings.size()), atVars(mConfig.subgroups.size());
+        for (size_t r = 0; r < startVars.size(); r++) startVars[r] = pb.createVar("Start" + std::to_string(r), zeroes);
+        for (size_t g = 0; g < atVars.size(); g++) atVars[g] = pb.createVar("At" + std::to_string(g), zeroes);
+        forLeaves([&](const ClassLeaf & l) {
+            for (const auto & e : l.strings) {
+                PabloAST * m = stringStart(mConfig.strings[e.first], e.second);
+                if (mConfig.selected >= 0) m = cb->createAnd(m, source(mConfig.selected));
+                cb->createAssign(startVars[e.first], cb->createOr(startVars[e.first], m));
+            }
+            for (const auto & e : l.subgroups) {
+                PabloAST * const at = subgroupAt(mConfig.subgroups[e.first], e.second);
+                cb->createAssign(atVars[e.first], cb->createOr(atVars[e.first], at));
+            }
+        });
+        starts.assign(startVars.begin(), startVars.end());
+        ats.assign(atVars.begin(), atVars.end());
     }
 
     //  The insertion rules: where their after contexts match (from the next
-    //  position) and they are eligible, and where they apply (given by the rounds
-    //  below).
+    //  position) and they are eligible, and where they apply (given by the
+    //  correction kernel below).
+    attr.mark("insertion rules");
     std::vector<PabloAST *> insAfter, insAt(mConfig.insertions.size(), zeroes);
     for (const FusedInsertion & ins : mConfig.insertions) {
         PabloAST * a = ins.match >= 0 ? source(ins.match) : contexts(FusedContexts{FusedContext()}, ins.after, 1);
@@ -6332,9 +7368,9 @@ void FusedRules::generatePabloMethod() {
     //  The run following the text of a rule (within the mask), given the last
     //  positions of its applied matches.
     auto runTail = [&](const FusedStringRule & rule, PabloAST * last) -> PabloAST * {
-        PabloAST * runChars = rule.runStrings.empty() ? classAt(0, rule.run) : runPositions(pb, rule.runSingles, rule.runStrings, classAt);
-        if (mask) runChars = pb.createAnd(runChars, mask);
-        return pb.createAnd(pb.createMatchStar(pb.createAdvance(last, 1), runChars), runChars);
+        PabloAST * runChars = rule.runStrings.empty() ? classAt(0, rule.run) : runPositions(*cb, rule.runSingles, rule.runStrings, classAt);
+        if (mask) runChars = cb->createAnd(runChars, mask);
+        return cb->createAnd(cb->createMatchStar(cb->createAdvance(last, 1), runChars), runChars);
     };
     auto addResults = [&](Results & res, const std::vector<PabloAST *> & firstOf, const std::vector<PabloAST *> & atOf) {
         //  At the positions of At: changing the character there to the target
@@ -6343,30 +7379,31 @@ void FusedRules::generatePabloMethod() {
         auto changeChar = [&](PabloAST * at, UCD::codepoint_t target, const UCD::UnicodeSet * known) {
             if (mConfig.absolute) {
                 for (unsigned b = 0; b < 21; b++) {
-                    if ((target >> b) & 1) res.changes[0][b] = pb.createOr(res.changes[0][b], at);
+                    if ((target >> b) & 1) res.changes[0][b] = cb->createOr(res.changes[0][b], at);
                 }
             } else if (known && known->count() == 1) {
                 const UCD::codepoint_t diff = known->front().first ^ target;
                 for (unsigned b = 0; b < 21; b++) {
-                    if ((diff >> b) & 1) res.changes[0][b] = pb.createOr(res.changes[0][b], at);
+                    if ((diff >> b) & 1) res.changes[0][b] = cb->createOr(res.changes[0][b], at);
                 }
             } else {
                 for (unsigned b = 0; b < 21; b++) {
-                    PabloAST * const bit = ((target >> b) & 1) ? pb.createNot(basis[b]) : basis[b];
-                    res.changes[0][b] = pb.createOr(res.changes[0][b], pb.createAnd(at, bit));
+                    PabloAST * const bit = ((target >> b) & 1) ? cb->createNot(basis[b]) : basis[b];
+                    res.changes[0][b] = cb->createOr(res.changes[0][b], cb->createAnd(at, bit));
                 }
             }
         };
         auto changeMark = [&](unsigned i, PabloAST * at, UCD::codepoint_t target) {
             const UCD::codepoint_t diff = (mConfig.absolute ? 0 : DeletionMark) ^ target;
             for (unsigned b = 0; b < 21; b++) {
-                if ((diff >> b) & 1) res.changes[i][b] = pb.createOr(res.changes[i][b], at);
+                if ((diff >> b) & 1) res.changes[i][b] = cb->createOr(res.changes[i][b], at);
             }
         };
         for (size_t r = 0; r < mConfig.strings.size(); r++) {
             const FusedStringRule & rule = mConfig.strings[r];
             const unsigned n = rule.text.size(), m = rule.replacement.size();
             PabloAST * const first = firstOf[r];
+            if (first == zeroes) continue;
             if (rule.keep >= 0) {
                 needsBasis("a character kept within a replacement");
                 //  The character kept at index keep of the result, and the
@@ -6377,15 +7414,15 @@ void FusedRules::generatePabloMethod() {
                     if (j == k) {
                         if (j == 0) continue;
                         for (unsigned b = 0; b < 21; b++) {
-                            PabloAST * const bit = ((DeletionMark >> b) & 1) ? pb.createNot(basis[b]) : basis[b];
-                            res.changes[j][b] = pb.createOr(res.changes[j][b], pb.createAnd(first, bit));
+                            PabloAST * const bit = ((DeletionMark >> b) & 1) ? cb->createNot(basis[b]) : basis[b];
+                            res.changes[j][b] = cb->createOr(res.changes[j][b], cb->createAnd(first, bit));
                         }
                         continue;
                     }
                     const UCD::codepoint_t target = static_cast<UCD::codepoint_t>(rule.replacement[j < k ? j : j - 1]);
                     if (j == 0) changeChar(first, target, nullptr); else changeMark(j, first, target);
                 }
-                if (total > 1) res.insert[total - 1] = pb.createOr(res.insert[total - 1], first);
+                if (total > 1) res.insert[total - 1] = cb->createOr(res.insert[total - 1], first);
                 continue;
             }
             //  The characters of the text change to those of the replacement (or
@@ -6393,8 +7430,8 @@ void FusedRules::generatePabloMethod() {
             //  are written at the positions inserted after the last.
             PabloAST * last = first;
             for (unsigned j = 0; j < n; j++) {
-                PabloAST * const at = j ? pb.createAdvance(first, j) : first;
-                if (mConfig.coverage) res.spans = pb.createOr(res.spans, at);
+                PabloAST * const at = j ? cb->createAdvance(first, j) : first;
+                if (mConfig.coverage) res.spans = cb->createOr(res.spans, at);
                 //  (A character kept: no change; see ldml::StringRule::kept.)
                 if (j >= m || rule.replacement[j] != ldml::StringRuleKept) {
                     changeChar(at, j < m ? static_cast<UCD::codepoint_t>(rule.replacement[j]) : DeletionMark, &rule.text[j]);
@@ -6402,23 +7439,24 @@ void FusedRules::generatePabloMethod() {
                 last = at;
             }
             for (unsigned j = n; j < m; j++) changeMark(j - n + 1, last, static_cast<UCD::codepoint_t>(rule.replacement[j]));
-            if (m > n) res.insert[m - n] = pb.createOr(res.insert[m - n], last);
+            if (m > n) res.insert[m - n] = cb->createOr(res.insert[m - n], last);
             if (!rule.run.empty()) {
                 //  The run following the text (within the mask) is deleted.
                 PabloAST * const tail = runTail(rule, last);
                 changeChar(tail, mConfig.absolute ? mConfig.deletionSelector : DeletionMark, nullptr);
-                if (mConfig.coverage) res.spans = pb.createOr(res.spans, tail);
+                if (mConfig.coverage) res.spans = cb->createOr(res.spans, tail);
             }
-            if (mConfig.coverage) res.firsts = pb.createOr(res.firsts, first);
+            if (mConfig.coverage) res.firsts = cb->createOr(res.firsts, first);
         }
         for (size_t g = 0; g < mConfig.subgroups.size(); g++) {
+            if (atOf[g] == zeroes) continue;
             const FusedSubgroupPlan plan(mConfig.subgroups[g], mConfig.absolute);
             PabloAST * const at = atOf[g];
             if (plan.caseMap >= 0) {
                 //  The positions of the characters of the case mapping, marked.
                 PabloAST *& m = res.marks[static_cast<unsigned>(plan.caseMap)];
                 if (m == nullptr) m = zeroes;
-                m = pb.createOr(m, plan.literalAll.empty() ? at : pb.createAnd(at, pb.createNot(classAt(0, plan.literalAll))));
+                m = cb->createOr(m, plan.literalAll.empty() ? at : cb->createAnd(at, cb->createNot(classAt(0, plan.literalAll))));
             }
             if (plan.multiplexed) {
                 //  (Absolute: the targets at position 0 as they are; the other
@@ -6431,32 +7469,32 @@ void FusedRules::generatePabloMethod() {
                 cc::Parabix_CC_Compiler_Builder indexCompiler(index);
                 auto indexSet = [&](const UCD::UnicodeSet & set) -> PabloAST * {
                     if (set.empty()) return zeroes;
-                    return indexCompiler.compileCC(re::makeCC(set, &cc::Unicode), pb);
+                    return indexCompiler.compileCC(re::makeCC(set, &cc::Unicode), *cb);
                 };
                 for (size_t i = 0; i < plan.indexBits.size(); i++) {
                     for (unsigned c = 0; c < 21; c++) {
                         PabloAST * bit = indexSet(plan.indexBits[i][c]);
-                        if (i == 0 && !mConfig.absolute) bit = pb.createXor(bit, basis[c]);
-                        if (bit != zeroes) res.changes[i][c] = pb.createOr(res.changes[i][c], pb.createAnd(at, bit));
+                        if (i == 0 && !mConfig.absolute) bit = cb->createXor(bit, basis[c]);
+                        if (bit != zeroes) res.changes[i][c] = cb->createOr(res.changes[i][c], cb->createAnd(at, bit));
                     }
                 }
                 for (const auto & k : plan.insertIndices) {
-                    res.insert[k.first] = pb.createOr(res.insert[k.first], pb.createAnd(at, indexSet(k.second)));
+                    res.insert[k.first] = cb->createOr(res.insert[k.first], cb->createAnd(at, indexSet(k.second)));
                 }
                 continue;
             }
             for (size_t i = 0; i < plan.bitSets.size(); i++) {
                 for (unsigned b = 0; b < 21; b++) {
                     const UCD::UnicodeSet & set = plan.bitSets[i][b];
-                    if (!set.empty()) res.changes[i][b] = pb.createOr(res.changes[i][b], pb.createAnd(at, classAt(0, set)));
+                    if (!set.empty()) res.changes[i][b] = cb->createOr(res.changes[i][b], cb->createAnd(at, classAt(0, set)));
                 }
             }
             for (const FusedSubgroupPlan::Large & l : plan.large) {
-                PabloAST * const charsAt = pb.createAnd(at, classAt(0, l.chars));
+                PabloAST * const charsAt = cb->createAnd(at, classAt(0, l.chars));
                 if (l.position == 0) changeChar(charsAt, l.target, nullptr); else changeMark(l.position, charsAt, l.target);
             }
             for (const auto & k : plan.byInsertion) {
-                res.insert[k.first] = pb.createOr(res.insert[k.first], pb.createAnd(at, classAt(0, k.second)));
+                res.insert[k.first] = cb->createOr(res.insert[k.first], cb->createAnd(at, classAt(0, k.second)));
             }
         }
     };
@@ -6512,6 +7550,53 @@ void FusedRules::generatePabloMethod() {
         }
     };
 
+    //  The class layer (see classLayerCriterion): the results of the rules
+    //  accumulated in Vars over the leaves, each leaf's in its If (every value
+    //  added there is at or moved from the first positions of its rules, within
+    //  its condition).
+    std::unique_ptr<Results> layeredResults;
+    if (layered && !correction) {
+        Results acc = stateIn();
+        unsigned v = 0;
+        auto toVar = [&](PabloAST *& x) {
+            if (x) x = pb.createVar("R" + std::to_string(v++), x);
+        };
+        for (std::vector<PabloAST *> & position : acc.changes) for (PabloAST *& x : position) toVar(x);
+        for (auto & k : acc.insert) toVar(k.second);
+        for (auto & k : acc.marks) toVar(k.second);
+        toVar(acc.spans);
+        toVar(acc.firsts);
+        forLeaves([&](const ClassLeaf & l) {
+            std::vector<PabloAST *> fo(mConfig.strings.size(), zeroes), ao(mConfig.subgroups.size(), zeroes);
+            for (const auto & e : l.strings) {
+                PabloAST * m = stringStart(mConfig.strings[e.first], e.second);
+                if (mConfig.selected >= 0) m = cb->createAnd(m, source(mConfig.selected));
+                fo[e.first] = m;
+            }
+            for (const auto & e : l.subgroups) ao[e.first] = subgroupAt(mConfig.subgroups[e.first], e.second);
+            Results added = acc;
+            addResults(added, fo, ao);
+            auto update = [&](PabloAST * var, PabloAST * value) {
+                if (value != var) cb->createAssign(llvm::cast<Var>(var), value);
+            };
+            for (size_t i = 0; i < acc.changes.size(); i++) {
+                for (size_t b = 0; b < acc.changes[i].size(); b++) update(acc.changes[i][b], added.changes[i][b]);
+            }
+            for (const auto & k : added.insert) {
+                if (LLVM_UNLIKELY(acc.insert.count(k.first) == 0)) llvm::report_fatal_error("FusedRules: an insertion count not in the state");
+                update(acc.insert[k.first], k.second);
+            }
+            for (const auto & k : added.marks) {
+                if (LLVM_UNLIKELY(acc.marks.count(k.first) == 0)) llvm::report_fatal_error("FusedRules: a case mapping not in the state");
+                update(acc.marks[k.first], k.second);
+            }
+            update(acc.spans, added.spans);
+            update(acc.firsts, added.firsts);
+        });
+        layeredResults = std::make_unique<Results>(acc);
+    }
+
+    attr.mark("selection");
     std::vector<PabloAST *> firstOf = starts, atOf = ats;
     //  In a correction kernel for a whole group, given the matches of the string
     //  rules and the positions where the rules of the subgroups match: the matches
@@ -6687,7 +7772,7 @@ void FusedRules::generatePabloMethod() {
             //  §10), exact at any chain length.
             //
             //  The string matches that apply, and the positions of the subgroups not
-            //  covered by them, as after the rounds: they do not depend on the
+            //  covered by them, as settled statically: they do not depend on the
             //  converted text, except for the string rules decided in the loop (see
             //  loopStringRules), which are not selected by each other, and neither
             //  cover positions nor drop matches here.  The candidates of a converted
@@ -6702,6 +7787,7 @@ void FusedRules::generatePabloMethod() {
             //  firstOf only shrinks, a match dropped drops no other one (the
             //  positions within applied matches only shrink as well), and the
             //  selection of matches already selected keeps them.
+            attr.mark("static selection");
             const size_t numGroups = mConfig.subgroups.size();
             resolvingStrings = true;
             for (unsigned pass = 0; pass < 2; pass++) {
@@ -6729,6 +7815,16 @@ void FusedRules::generatePabloMethod() {
             //  (Entries S + c: the static classes, see FusedRulesConfig::staticClasses.)
             const size_t S = mConfig.strings.size();
             const size_t numEntries = S + mConfig.staticClasses.size();
+            //  The consumers (see loopConsumers), decided after the loop.  In a
+            //  post kernel (see FusedRulesConfig::loopPart), the others were decided
+            //  by the loop kernel: their candidates here are none, and what the
+            //  consumers read of their decisions is in LoopState.
+            const LoopConsumers lc = loopConsumers(mConfig);
+            const std::vector<bool> & consumer = lc.consumer;
+            const unsigned part = mConfig.loopPart;
+            std::vector<PabloAST *> loopState;
+            if (part == 2) loopState = getInputStreamSet("LoopState");
+            const LoopStateLayout loopLayout(mConfig, lc);
             std::vector<size_t> convStrings;
             std::vector<PabloAST *> candS(numEntries, nullptr);
             std::vector<Var *> DT(numEntries, nullptr), DF(numEntries, nullptr);
@@ -6759,15 +7855,45 @@ void FusedRules::generatePabloMethod() {
                 bool last = false;
             };
             std::vector<StringCover> covers;
+            //  The candidates at the offsets of an entry's covers (ks, offset > 0,
+            //  not runs) and their complements: with --fused-rule-ifs, in an If on
+            //  the entry's candidates (doc/ldml-divcode-plan.md §13.16, step 4e),
+            //  as Vars (none, and all, where the If is skipped: no candidate in the
+            //  block and no pending carry, where the Advances give none); then
+            //  where a converted rule may apply (dep).
+            auto coverCandidates = [&](size_t e, const std::vector<size_t> & ks) {
+                if (!FusedRuleIfs || candS[e] == zeroes || ks.empty()) {
+                    for (size_t k : ks) {
+                        covers[k].cand = pb.createAdvance(candS[e], covers[k].offset);
+                        covers[k].notCand = pb.createNot(covers[k].cand);
+                    }
+                } else {
+                    PabloBuilder ib = pb.createScope();
+                    for (size_t k : ks) {
+                        const std::string suffix = std::to_string(e) + "_" + std::to_string(covers[k].offset);
+                        Var * const c = pb.createVar("SC" + suffix, zeroes);
+                        Var * const nc = pb.createVar("SN" + suffix, ones);
+                        PabloAST * const a = ib.createAdvance(candS[e], covers[k].offset);
+                        ib.createAssign(c, a);
+                        ib.createAssign(nc, ib.createNot(a));
+                        covers[k].cand = c;
+                        covers[k].notCand = nc;
+                    }
+                    pb.createIf(candS[e], ib);
+                }
+                for (size_t k : ks) dep = pb.createOr(dep, covers[k].cand);
+            };
             for (size_t r = 0; r < mConfig.strings.size(); r++) {
                 const FusedStringRule & rule = mConfig.strings[r];
                 if (!loopRule[r]) continue;
+                attr.mark("cover setup", static_cast<long>(r));
                 convStrings.push_back(r);
-                candS[r] = firstOf[r];
+                candS[r] = (part == 2 && !consumer[r]) ? zeroes : firstOf[r];
                 firstOf[r] = zeroes;
                 DT[r] = pb.createVar("DT" + std::to_string(r), zeroes);
                 DF[r] = pb.createVar("DF" + std::to_string(r), zeroes);
                 const unsigned n = static_cast<unsigned>(rule.text.size()), m = static_cast<unsigned>(rule.replacement.size());
+                std::vector<size_t> shifted;
                 for (unsigned o = 0; o < n; o++) {
                     StringCover sc;
                     sc.rule = r;
@@ -6777,17 +7903,20 @@ void FusedRules::generatePabloMethod() {
                     //  the rest of the replacement after it at the last position.)
                     if (!sc.result.empty() && sc.result[0] == static_cast<char32_t>(ldml::StringRuleDeleted)) sc.result.erase(0, 1);
                     sc.result = selectedText(mConfig, sc.result);
-                    sc.cand = o ? pb.createAdvance(candS[r], o) : candS[r];
-                    sc.notCand = pb.createNot(sc.cand);
-                    if (o) {
+                    if (o == 0) {
+                        sc.cand = candS[r];
+                        sc.notCand = pb.createNot(sc.cand);
+                        dep = pb.createOr(dep, sc.cand);
+                    } else {
                         const std::string suffix = std::to_string(r) + "_" + std::to_string(o);
                         sc.T = pb.createVar("ST" + suffix, zeroes);
                         sc.F = pb.createVar("SF" + suffix, zeroes);
+                        shifted.push_back(covers.size());
                     }
-                    dep = pb.createOr(dep, sc.cand);
                     coversOf[r].push_back(covers.size());
                     covers.push_back(std::move(sc));
                 }
+                coverCandidates(r, shifted);
                 if (!rule.run.empty()) {
                     StringCover sc;
                     sc.rule = r;
@@ -6811,38 +7940,37 @@ void FusedRules::generatePabloMethod() {
                 const FusedRulesConfig::StaticClass & k = mConfig.staticClasses[c];
                 const size_t e = S + c;
                 convStrings.push_back(e);
-                candS[e] = source(k.starts);
+                candS[e] = part == 2 ? zeroes : source(k.starts);
                 DT[e] = pb.createVar("DT" + std::to_string(e), zeroes);
                 DF[e] = pb.createVar("DF" + std::to_string(e), zeroes);
+                std::vector<size_t> shifted;
                 for (unsigned o = 0; o < k.length; o++) {
                     StringCover sc;
                     sc.rule = e;
                     sc.offset = o;
                     sc.stat = true;
                     sc.last = o + 1 == k.length;
-                    sc.cand = o ? pb.createAdvance(candS[e], o) : candS[e];
-                    sc.notCand = pb.createNot(sc.cand);
-                    if (o) {
+                    if (o == 0) {
+                        sc.cand = candS[e];
+                        sc.notCand = pb.createNot(sc.cand);
+                        dep = pb.createOr(dep, sc.cand);
+                    } else {
                         const std::string suffix = std::to_string(e) + "_" + std::to_string(o);
                         sc.T = pb.createVar("ST" + suffix, zeroes);
                         sc.F = pb.createVar("SF" + suffix, zeroes);
+                        shifted.push_back(covers.size());
                     }
-                    dep = pb.createOr(dep, sc.cand);
                     coversOf[e].push_back(covers.size());
                     covers.push_back(std::move(sc));
                 }
+                coverCandidates(e, shifted);
             }
+            //  (The covers as loopConsumers has them.)
+            if (LLVM_UNLIKELY(covers.size() != lc.covers.size())) llvm::report_fatal_error("FusedRules: the covers of loopConsumers differ");
             //  Whether a match of entry r may begin at the position of cover sc of
-            //  entry p (see mayBeginWithin; a static class by the sets of its texts).
-            auto textSets = [&](size_t e) -> const std::vector<UCD::UnicodeSet> & {
-                return e < S ? mConfig.strings[e].text : mConfig.staticClasses[e - S].sets;
-            };
+            //  entry p (see loopCoverMayBegin).
             auto mayBegin = [&](size_t r, size_t p, const StringCover & sc) -> bool {
-                const UCD::UnicodeSet & first = textSets(r).front();
-                if (sc.run) return first.intersects(mConfig.strings[p].run);
-                if (r < S && p < S) return mayBeginWithin(mConfig, r, p, sc.offset);
-                const std::vector<UCD::UnicodeSet> & sets = textSets(p);
-                return sc.offset > 0 && sc.offset < sets.size() && first.intersects(sets[sc.offset]);
+                return loopCoverMayBegin(mConfig, r, LoopCover{p, sc.offset, sc.run});
             };
             //  (And where an insertion rule may apply.)
             const size_t numIns = mConfig.insertions.size();
@@ -6854,6 +7982,7 @@ void FusedRules::generatePabloMethod() {
             //  The base outcome of each position: where no converted subgroup
             //  applies (the state given, the string rules and the other subgroups),
             //  its length and its characters.
+            attr.mark("base results");
             Results base = stateIn();
             addResults(base, firstOf, atBase);
             if (numIns) needsBasis("insertion rules in the While loop");
@@ -7066,7 +8195,18 @@ void FusedRules::generatePabloMethod() {
             };
             std::vector<ItemVars> vars(items.size());
             unsigned varCount = 0;
-            for (size_t x = 0; x < items.size(); x++) {
+            //  (A post kernel: K as the loop kernel ended it, in LoopState; no loop.)
+            for (size_t x = 0; part == 2 && x < items.size(); x++) {
+                for (int in = 0; in <= 1; in++) {
+                    for (unsigned j = 1; j <= items[x].depth; j++) {
+                        const std::string suffix = std::to_string(varCount);
+                        vars[x].K[in].push_back(pb.createVar("K" + suffix, loopState[loopLayout.k(varCount++)]));
+                        vars[x].Y[in].push_back(pb.createVar("Y" + suffix, zeroes));
+                        vars[x].C[in].push_back(vars[x].Y[in].back());
+                    }
+                }
+            }
+            for (size_t x = 0; part != 2 && x < items.size(); x++) {
                 const ResolvedItem & item = items[x];
                 PabloAST * over1 = del0;
                 if (item.run) {
@@ -7156,8 +8296,203 @@ void FusedRules::generatePabloMethod() {
                 }
             }
             const size_t numClasses = classes.size();
+            //  (--fused-statement-report: the analysis of loopConsumers.)
+            if (LLVM_UNLIKELY(attr.on) && part != 2) {
+                std::string out;
+                raw_string_ostream os(out);
+                os << getName() << ": step 2: of " << lc.loopRules << " string rules decided in the loop, " << lc.passA
+                   << " have the same value at every position whether or not they apply (A); " << lc.analysed
+                   << " of them also have no rule staying in the loop that may begin within them (B)"
+                   << (FusedLoopConsumers ? ", decided after the loop" : "") << "\n";
+                for (const auto & e : lc.reasons) os << "  not (A): " << e.first << ": " << e.second << "\n";
+                os << "  consumers:";
+                unsigned shown = 0;
+                for (size_t r : lc.entries) {
+                    if (!consumer[r]) continue;
+                    if (shown++ == 20) { os << " ..."; break; }
+                    os << " " << shortText(mConfig.strings[r].text);
+                }
+                os << "\n";
+                errs() << os.str();
+            }
+            //  (The loop's string decisions: CF of each cover, notCand or F, and
+            //  whether a decision was added in the iteration.)
+            std::vector<Var *> coverF(covers.size());
+            for (size_t k = 0; k < covers.size(); k++) {
+                coverF[k] = pb.createVar("CF" + std::to_string(k), covers[k].notCand);
+            }
+            Var * const decided = pb.createVar("Decided", zeroes);
+            //  The key of a before context, for the memos of the contexts known.
+            auto contextKey = [&](const FusedContexts & before) {
+                std::string key;
+                for (const FusedContext & alt : before) {
+                    const unsigned B = static_cast<unsigned>(alt.size());
+                    for (unsigned k = 0; k < B; k++) {
+                        ResolvedItem at;
+                        if (!resolvedItemAt(alt, k, at)) continue;
+                        key += std::to_string(itemIndex.at(at.key())) + "@" + std::to_string(B - k - 1) + ",";
+                    }
+                    key += "|";
+                }
+                return key;
+            };
+            //  The decision of string rule r, in ib (see the loop): from the covers
+            //  as read (covT, covF) and the before contexts known (contextKnown).
+            //  With progress, Decided is updated; with updateCovers, the covers of
+            //  its matches (other than its run); with fresh, covT and covF are set
+            //  to the expressions just built.
+            auto decideRule = [&](PabloBuilder & ib, size_t r, bool fresh, bool progress, bool updateCovers,
+                                  std::vector<PabloAST *> & covT, std::vector<PabloAST *> & covF,
+                                  const std::function<PabloAST *(const FusedContexts &, bool)> & contextKnown) {
+                PabloAST * applies = candS[r];
+                PabloAST * rejected = zeroes;
+                if (r < S && mConfig.strings[r].converted) {
+                    const FusedContexts & before = mConfig.strings[r].before;
+                    applies = ib.createAnd(candS[r], contextKnown(before, true));
+                    rejected = ib.createAnd(candS[r], contextKnown(before, false));
+                }
+                //  The matches that may cover its first position.  (In a post
+                //  kernel, those decided by the loop kernel as LoopState gives them.)
+                PabloAST * within = zeroes;
+                PabloAST * notWithin = ones;
+                if (part == 2 && lc.coverSetOf[r] >= 0) {
+                    within = loopState[loopLayout.covered(static_cast<unsigned>(lc.coverSetOf[r]))];
+                    notWithin = loopState[loopLayout.clear(static_cast<unsigned>(lc.coverSetOf[r]))];
+                }
+                for (size_t p : convStrings) {
+                    if (part == 2 && !consumer[p]) continue;
+                    for (size_t k : coversOf[p]) {
+                        const StringCover & sc = covers[k];
+                        if (!mayBegin(r, p, sc)) continue;
+                        within = ib.createOr(within, covT[k]);
+                        notWithin = ib.createAnd(notWithin, covF[k]);
+                    }
+                }
+                applies = ib.createAnd(applies, notWithin);
+                rejected = ib.createOr(rejected, within);
+                rejected = ib.createAnd(candS[r], rejected);
+                PabloAST * const t = ib.createOr(DT[r], applies);
+                PabloAST * const f = ib.createOr(DF[r], rejected);
+                if (progress) {
+                    ib.createAssign(decided, ib.createOr(decided, ib.createOr(ib.createAnd(t, ib.createNot(DT[r])),
+                                                                              ib.createAnd(f, ib.createNot(DF[r])))));
+                }
+                ib.createAssign(DT[r], t);
+                ib.createAssign(DF[r], f);
+                if (!updateCovers) return;
+                for (size_t k : coversOf[r]) {
+                    const StringCover & sc = covers[k];
+                    if (sc.run) continue;
+                    if (sc.offset == 0) {
+                        PabloAST * const cf = ib.createOr(sc.notCand, f);
+                        ib.createAssign(coverF[k], cf);
+                        if (fresh) {
+                            covT[k] = t;
+                            covF[k] = cf;
+                        }
+                        continue;
+                    }
+                    PabloAST * const st = ib.createOr(sc.T, ib.createAdvance(t, sc.offset));
+                    PabloAST * const sf = ib.createOr(sc.F, ib.createAdvance(f, sc.offset));
+                    ib.createAssign(sc.T, st);
+                    ib.createAssign(sc.F, sf);
+                    PabloAST * const cf = ib.createOr(sc.notCand, sf);
+                    ib.createAssign(coverF[k], cf);
+                    if (fresh) {
+                        covT[k] = st;
+                        covF[k] = cf;
+                    }
+                }
+            };
+            //  The covers of the run of rule r, from its decisions, in b (outside
+            //  its If: they read static streams, passStatic).
+            //  Covered: the run after the text of a match known to apply.  Known
+            //  clear: a position of the run after one not the end of a candidate
+            //  that may apply, and either not of the run or itself known clear.
+            //  Both are carried from the positions already known (T, F) as well as
+            //  from their seeds: the carries of the previous block reach the first
+            //  iteration only, so a run continued from the previous block is
+            //  continued from what the earlier iterations found.
+            auto updateRun = [&](PabloBuilder & b, size_t r, std::vector<PabloAST *> & covT, std::vector<PabloAST *> & covF) {
+                for (size_t k : coversOf[r]) {
+                    const StringCover & sc = covers[k];
+                    if (!sc.run) continue;
+                    PabloAST * const t = DT[r];
+                    PabloAST * const f = DF[r];
+                    const unsigned n = sc.offset;
+                    PabloAST * const ends = n > 1 ? b.createAdvance(t, n - 1) : t;
+                    PabloAST * const tail = b.createMatchStar(b.createOr(b.createAdvance(ends, 1), sc.T), sc.runChars);
+                    PabloAST * const rt = b.createOr(sc.T, b.createAnd(tail, sc.runChars));
+                    //  (The positions known clear pass: at the first position of a
+                    //  block, the Advance gives the previous block's only in the
+                    //  first iteration.)
+                    PabloAST * const pass = b.createOr(b.createOr(sc.passStatic, sc.F),
+                                                       b.createAnd(sc.runChars, b.createAdvance(f, n)));
+                    PabloAST * const seeds = b.createOr(b.createAnd(pass, sc.notRunBefore), sc.F);
+                    PabloAST * const clear = b.createAnd(b.createMatchStar(seeds, pass), pass);
+                    PabloAST * const rf = b.createOr(sc.F, clear);
+                    b.createAssign(sc.T, rt);
+                    b.createAssign(sc.F, rf);
+                    PabloAST * const cf = b.createOr(sc.notCand, rf);
+                    b.createAssign(coverF[k], cf);
+                    covT[k] = rt;
+                    covF[k] = cf;
+                }
+            };
+            //  The rules decided in b, in the order of their selection, each with
+            //  --fused-rule-ifs in an If on its candidates (doc/ldml-divcode-plan.md
+            //  §13.5, step 1): every value assigned there is within them (applies,
+            //  rejected) or moved from them (the cover updates, Advances of t and
+            //  f), so where the If is skipped (no candidate in the block, no
+            //  pending carry) it would not change.  (Without the If, the covers of
+            //  the rule are given as the expressions just built, as before step 1:
+            //  an expression over the Vars built again after their assignment
+            //  would be the one built before it.  In an If, the Vars are read
+            //  after it: the cover tests are each in their rule's If, so none is
+            //  reused.)  The before contexts, known to hold or known not to, are
+            //  built once for each context in b (they read only K, which the
+            //  decisions do not change), outside the rules' Ifs.
+            //  covT and covF, set here: the cover's T (the decisions DT at offset 0)
+            //  and CF (notCand or F), as Vars, or as just built (see decideRule).
+            //  With progress, Decided is set to the decisions added; the covers are
+            //  updated for the rules for which updateCovers holds.
+            auto decideRules = [&](PabloBuilder & b, const std::vector<size_t> & rules, bool progress,
+                                   const std::function<bool (size_t)> & updateCovers,
+                                   std::vector<PabloAST *> & covT, std::vector<PabloAST *> & covF) {
+                covT.assign(covers.size(), nullptr);
+                covF.assign(covers.size(), nullptr);
+                for (size_t k = 0; k < covers.size(); k++) {
+                    covT[k] = covers[k].offset == 0 ? static_cast<PabloAST *>(DT[covers[k].rule]) : covers[k].T;
+                    covF[k] = coverF[k];
+                }
+                if (progress) b.createAssign(decided, zeroes);
+                std::map<std::pair<std::string, bool>, PabloAST *> contextMemo;
+                auto contextKnown = [&](const FusedContexts & before, bool in) -> PabloAST * {
+                    PabloAST *& m = contextMemo[{contextKey(before), in}];
+                    if (!m) m = knownBefore(b, before, ones, in);
+                    return m;
+                };
+                for (size_t r : rules) {
+                    attr.mark("string rules", static_cast<long>(r));
+                    if (candS[r] != zeroes) {
+                        if (FusedRuleIfs) {
+                            PabloBuilder ib = b.createScope();
+                            decideRule(ib, r, false, progress, updateCovers(r), covT, covF, contextKnown);
+                            b.createIf(candS[r], ib);
+                        } else {
+                            decideRule(b, r, true, progress, updateCovers(r), covT, covF, contextKnown);
+                        }
+                    }
+                    if (updateCovers(r)) updateRun(b, r, covT, covF);
+                }
+            };
+            //  (Not in a post kernel: the loop kernel's.)
             PabloBuilder wb = pb.createScope();
-            {
+            if (part != 2) {
+                attr.startLoop(wb.getPabloBlock());
+                attr.mark("subgroup decisions");
+            }
+            if (part != 2) {
                 //  Where a subgroup of each class is known to apply (TC), and where
                 //  every one is known not to or is not a candidate (RC).
                 std::vector<PabloAST *> TC(numClasses), RC(numClasses);
@@ -7181,96 +8516,64 @@ void FusedRules::generatePabloMethod() {
                 //  match is known to apply (covT) or none is (covF).  (The decisions
                 //  and those shifted to the offsets are accumulated: the carries of
                 //  the previous block reach the first iteration only.)
-                std::vector<PabloAST *> covT(covers.size()), covF(covers.size());
-                PabloAST * decisionProgress = zeroes;
-                for (size_t r : convStrings) {
-                    PabloAST * applies = candS[r];
-                    PabloAST * rejected = zeroes;
-                    if (r < S && mConfig.strings[r].converted) {
-                        const FusedContexts & before = mConfig.strings[r].before;
-                        applies = knownBefore(wb, before, candS[r], true);
-                        rejected = knownBefore(wb, before, candS[r], false);
-                    }
-                    //  The matches that may cover its first position: of the rules
-                    //  decided before it in this iteration, as just decided; of the
-                    //  others (itself among them), as in the previous iteration.
-                    PabloAST * within = zeroes;
-                    PabloAST * notWithin = ones;
-                    for (size_t p : convStrings) {
-                        for (size_t k : coversOf[p]) {
-                            const StringCover & sc = covers[k];
-                            if (!mayBegin(r, p, sc)) continue;
-                            if (p < r) {
-                                within = wb.createOr(within, covT[k]);
-                                notWithin = wb.createAnd(notWithin, covF[k]);
-                            } else {
-                                within = wb.createOr(within, sc.T);
-                                notWithin = wb.createAnd(notWithin, wb.createOr(sc.notCand, sc.F));
-                            }
-                        }
-                    }
-                    applies = wb.createAnd(applies, notWithin);
-                    rejected = wb.createOr(rejected, within);
-                    rejected = wb.createAnd(candS[r], rejected);
-                    PabloAST * const t = wb.createOr(DT[r], applies);
-                    PabloAST * const f = wb.createOr(DF[r], rejected);
-                    decisionProgress = wb.createOr(decisionProgress, wb.createOr(wb.createAnd(t, wb.createNot(DT[r])),
-                                                                                 wb.createAnd(f, wb.createNot(DF[r]))));
-                    wb.createAssign(DT[r], t);
-                    wb.createAssign(DF[r], f);
-                    for (size_t k : coversOf[r]) {
-                        const StringCover & sc = covers[k];
-                        if (sc.offset == 0) {
-                            covT[k] = t;
-                            covF[k] = wb.createOr(sc.notCand, f);
-                            continue;
-                        }
-                        if (sc.run) {
-                            //  Covered: the run after the text of a match known to apply.
-                            //  Known clear: a position of the run after one not the end
-                            //  of a candidate that may apply, and either not of the run
-                            //  or itself known clear.  Both are carried from the positions
-                            //  already known (T, F) as well as from their seeds: the
-                            //  carries of the previous block reach the first iteration
-                            //  only, so a run continued from the previous block is
-                            //  continued from what the earlier iterations found.
-                            const unsigned n = sc.offset;
-                            PabloAST * const ends = n > 1 ? wb.createAdvance(t, n - 1) : t;
-                            PabloAST * const tail = wb.createMatchStar(wb.createOr(wb.createAdvance(ends, 1), sc.T), sc.runChars);
-                            PabloAST * const rt = wb.createOr(sc.T, wb.createAnd(tail, sc.runChars));
-                            //  (The positions known clear pass: at the first position of a
-                            //  block, the Advance gives the previous block's only in the
-                            //  first iteration.)
-                            PabloAST * const pass = wb.createOr(wb.createOr(sc.passStatic, sc.F),
-                                                                wb.createAnd(sc.runChars, wb.createAdvance(f, n)));
-                            PabloAST * const seeds = wb.createOr(wb.createAnd(pass, sc.notRunBefore), sc.F);
-                            PabloAST * const clear = wb.createAnd(wb.createMatchStar(seeds, pass), pass);
-                            PabloAST * const rf = wb.createOr(sc.F, clear);
-                            wb.createAssign(sc.T, rt);
-                            wb.createAssign(sc.F, rf);
-                            covT[k] = rt;
-                            covF[k] = wb.createOr(sc.notCand, rf);
-                            continue;
-                        }
-                        PabloAST * const st = wb.createOr(sc.T, wb.createAdvance(t, sc.offset));
-                        PabloAST * const sf = wb.createOr(sc.F, wb.createAdvance(f, sc.offset));
-                        wb.createAssign(sc.T, st);
-                        wb.createAssign(sc.F, sf);
-                        covT[k] = st;
-                        covF[k] = wb.createOr(sc.notCand, sf);
-                    }
-                }
+                //  covT and covF are Vars, assigned where its rule is decided (see
+                //  decideRules).  A rule decided before this one in the iteration has
+                //  them as just decided, one after it (or itself) as in the previous
+                //  iteration.  (Reading the Vars, rather than building expressions
+                //  over them again, keeps the builder from reusing an expression built
+                //  before an assignment.)
+                //  (Not the consumers: see consumer.)
+                std::vector<size_t> loopDecided;
+                for (size_t r : convStrings) if (!consumer[r]) loopDecided.push_back(r);
+                std::vector<PabloAST *> covT, covF;
+                decideRules(wb, loopDecided, true, [](size_t) {return true;}, covT, covF);
+                PabloAST * const decisionProgress = decided;
                 //  The positions known to have a value: where a string match covering
                 //  them is known to apply, with the value of its result there (given by
                 //  valueOf), or with their own value (own) where every match that may
                 //  cover them is known not to apply or has the same value.
+                attr.mark("values and outcomes (deletions)");
+                //  The covers are grouped by their value (in the order of first
+                //  appearance), and each group's union of covT (positions covered by a
+                //  match known to apply) and intersection of covF (known not to be) is
+                //  built once in the iteration and shared by every call with the same
+                //  group (doc/ldml-divcode-plan.md §13.6, step 1a): the item values and
+                //  the deletions mostly group the covers alike, with few values each.
+                std::vector<size_t> distinctCoverValues;    // (--fused-statement-report)
+                std::map<std::vector<size_t>, PabloAST *> coveredUnion, clearIntersection;
                 auto withStrings = [&](PabloAST * own, const std::function<PabloAST *(size_t)> & valueOf) {
+                    std::vector<std::pair<PabloAST *, std::vector<size_t>>> groups;
+                    std::map<PabloAST *, size_t> groupOf;
+                    for (size_t k = 0; k < covers.size(); k++) {
+                        //  (Not the consumers' covers: where one applies, the outcome
+                        //  it replaces has its value, see consumer.)
+                        if (consumer[covers[k].rule]) continue;
+                        PabloAST * const v = valueOf(k);
+                        const auto f = groupOf.emplace(v, groups.size());
+                        if (f.second) groups.emplace_back(v, std::vector<size_t>{});
+                        groups[f.first->second].second.push_back(k);
+                    }
+                    if (LLVM_UNLIKELY(attr.on)) distinctCoverValues.push_back(groups.size());
                     PabloAST * any = zeroes;
                     PabloAST * all = own;
-                    for (size_t k = 0; k < covers.size(); k++) {
-                        PabloAST * const v = valueOf(k);
-                        any = wb.createOr(any, wb.createAnd(covT[k], v));
-                        all = wb.createAnd(all, wb.createOr(covF[k], v));
+                    for (const auto & g : groups) {
+                        PabloAST * const v = g.first;
+                        if (v != zeroes) {
+                            PabloAST *& u = coveredUnion[g.second];
+                            if (!u) {
+                                u = zeroes;
+                                for (size_t k : g.second) u = wb.createOr(u, covT[k]);
+                            }
+                            any = wb.createOr(any, wb.createAnd(u, v));
+                        }
+                        if (v != ones) {
+                            PabloAST *& c = clearIntersection[g.second];
+                            if (!c) {
+                                c = ones;
+                                for (size_t k : g.second) c = wb.createAnd(c, covF[k]);
+                            }
+                            all = wb.createAnd(all, wb.createOr(c, v));
+                        }
                     }
                     return wb.createOr(any, all);
                 };
@@ -7391,8 +8694,17 @@ void FusedRules::generatePabloMethod() {
                     }
                     return v;
                 };
+                attr.mark("state update");
                 std::vector<std::pair<Var *, PabloAST *>> newY;
+                if (LLVM_UNLIKELY(attr.on)) {
+                    unsigned values = 0;
+                    for (const ResolvedItem & item : items) values += 2 * item.depth;
+                    errs() << getName() << ": " << items.size() << " resolved items, " << values << " item values (item, "
+                           << "known in or out, distance), " << covers.size() << " string covers, " << numClasses
+                           << " subgroup classes\n";
+                }
                 for (size_t x = 0; x < items.size(); x++) {
+                    attr.mark("state update: item values", static_cast<long>(-2 - static_cast<long>(x)));
                     for (int in = 0; in <= 1; in++) {
                         const std::vector<Var *> & K = vars[x].K[in];
                         const std::vector<PabloAST *> k(K.begin(), K.end());
@@ -7417,6 +8729,12 @@ void FusedRules::generatePabloMethod() {
                         }
                     }
                 }
+                if (LLVM_UNLIKELY(attr.on)) {
+                    errs() << getName() << ": distinct values of the " << covers.size() << " covers, by item value:";
+                    for (size_t n : distinctCoverValues) errs() << " " << n;
+                    errs() << "\n";
+                }
+                attr.mark("state update: deletions and K");
                 PabloAST * del = delChar;
                 if (numIns) {
                     //  The insertion rules, decided on the characters' outcomes; then
@@ -7526,7 +8844,36 @@ void FusedRules::generatePabloMethod() {
                 //  overlapping itself may be decided without changing any item.)
                 wb.createAssign(Progress, wb.createOr(progress, decisionProgress));
             }
-            pb.createWhile(Progress, wb);
+            if (part != 2) {
+                attr.endLoop();
+                pb.createWhile(Progress, wb);
+                attr.whileCreated();
+            }
+            //  The consumers, decided after the loop from its final state (see
+            //  consumerOrder).  (In a loop kernel, the post kernel's.)
+            if (lc.any() && part != 1) {
+                attr.mark("consumers");
+                const ConsumerOrder co = consumerOrder(mConfig, lc);
+                const std::vector<size_t> & once = co.once, & iterated = co.iterated;
+                const std::vector<bool> & readByConsumer = co.readBy;
+                std::vector<PabloAST *> covT, covF;
+                decideRules(pb, once, false, [&](size_t r) {return readByConsumer[r];}, covT, covF);
+                if (!iterated.empty()) {
+                    PabloAST * any = zeroes;
+                    for (size_t r : iterated) any = pb.createOr(any, candS[r]);
+                    Var * const pending = pb.createVar("ConsumerProgress", any);
+                    PabloBuilder cb = pb.createScope();
+                    decideRules(cb, iterated, true, [](size_t) {return true;}, covT, covF);
+                    cb.createAssign(pending, decided);
+                    pb.createWhile(pending, cb);
+                }
+                if (LLVM_UNLIKELY(attr.on)) {
+                    errs() << getName() << ": " << once.size() + iterated.size() << " consumers decided after the loop, " << iterated.size()
+                           << " of them in a While loop; " << std::count(readByConsumer.begin(), readByConsumer.end(), true)
+                           << " read by others\n";
+                }
+            }
+            attr.mark("final decisions");
             //  The converted subgroups apply where their before contexts hold, and
             //  each insertion rule where its contexts hold and no earlier one's do.
             for (size_t g = 0; g < numGroups; g++) {
@@ -7535,8 +8882,14 @@ void FusedRules::generatePabloMethod() {
             //  The string rules decided in the loop apply where known to; the
             //  subgroups not within their matches applied (other than at their first
             //  positions), as settle has them.
-            PabloAST * stringsWithin = zeroes;
+            //  (A post kernel: the matches decided by the loop kernel as it gives
+            //  them, their results in the state given.)
+            PabloAST * stringsWithin = part == 2 ? loopState[loopLayout.within()] : zeroes;
             for (size_t r : convStrings) {
+                if (part == 2 && !consumer[r]) {
+                    if (r < S) firstOf[r] = zeroes;
+                    continue;
+                }
                 if (r >= S) {
                     staticSelected = pb.createOr(staticSelected, DT[r]);
                     for (unsigned o = 1; o < mConfig.staticClasses[r - S].length; o++) {
@@ -7547,7 +8900,35 @@ void FusedRules::generatePabloMethod() {
                 firstOf[r] = DT[r];
                 stringsWithin = pb.createOr(stringsWithin, withinMatches(r, firstOf[r]));
             }
-            if (mConfig.groupCoverage && stringsWithin != zeroes) {
+            if (part == 1) {
+                //  A loop kernel: its state for the post kernel (see LoopStateLayout),
+                //  and only the results of the rules decided in the loop (the
+                //  subgroups and the other string rules are the post kernel's).
+                std::vector<PabloAST *> out(loopLayout.width(), zeroes);
+                unsigned i = 0;
+                for (size_t x = 0; x < items.size(); x++) {
+                    for (int in = 0; in <= 1; in++) {
+                        for (Var * K : vars[x].K[in]) out[loopLayout.k(i++)] = K;
+                    }
+                }
+                for (unsigned set = 0; set < lc.coverSets.size(); set++) {
+                    PabloAST * covered = zeroes;
+                    PabloAST * clear = ones;
+                    for (size_t k : lc.coverSets[set]) {
+                        covered = pb.createOr(covered, covers[k].offset == 0 ? static_cast<PabloAST *>(DT[covers[k].rule]) : covers[k].T);
+                        clear = pb.createAnd(clear, coverF[k]);
+                    }
+                    out[loopLayout.covered(set)] = covered;
+                    out[loopLayout.clear(set)] = clear;
+                }
+                out[loopLayout.within()] = stringsWithin;
+                writeOutputStreamSet("LoopState", out);
+                std::vector<bool> decidedHere(S, false);
+                for (size_t r : convStrings) if (r < S) decidedHere[r] = true;
+                for (size_t r = 0; r < S; r++) if (!decidedHere[r]) firstOf[r] = zeroes;
+                for (size_t g = 0; g < numGroups; g++) atOf[g] = zeroes;
+            }
+            if (mConfig.groupCoverage && stringsWithin != zeroes && part != 1) {
                 PabloAST * const uncovered = pb.createNot(stringsWithin);
                 for (size_t g = 0; g < numGroups; g++) atOf[g] = pb.createAnd(atOf[g], uncovered);
             }
@@ -7563,9 +8944,12 @@ void FusedRules::generatePabloMethod() {
         }
     }
 
-    if (!mConfig.staticClasses.empty()) writeOutputStreamSet("StaticSelected", std::vector<PabloAST *>{staticSelected});
-    Results res = stateIn();
-    addResults(res, firstOf, atOf);
+    attr.mark("results");
+    if (!mConfig.staticClasses.empty() && mConfig.loopPart != 2) {
+        writeOutputStreamSet("StaticSelected", std::vector<PabloAST *>{staticSelected});
+    }
+    Results res = layeredResults ? *layeredResults : stateIn();
+    if (!layeredResults) addResults(res, firstOf, atOf);
     addInsertions(res, insAt);
     for (unsigned i = 0; i < mLayout.changePositions; i++) writeOutputStreamSet("Changes" + std::to_string(i), res.changes[i]);
     for (unsigned k : mLayout.insertCounts) writeOutputStreamSet("Insert" + std::to_string(k), std::vector<PabloAST *>{res.insert[k]});
@@ -7577,6 +8961,150 @@ void FusedRules::generatePabloMethod() {
         writeOutputStreamSet("Spans", std::vector<PabloAST *>{res.spans});
         writeOutputStreamSet("Starts", std::vector<PabloAST *>{res.firsts});
     }
+    if (LLVM_UNLIKELY(attr.on)) {
+        attr.mark("end");
+        reportStatements(&attr);
+    }
+}
+
+//  --class-layer-report (doc/ldml-divcode-plan.md §13.5, step 4a): the kernel's
+//  classes (fusedClassSets) as DivCode's class layer would have them: a set is
+//  explicit if it, or its complement, spans at most 16 Div32 blocks (as
+//  ldml::DivCodeOptions::maxSetBlocks), else external; the blocks of the
+//  explicit sets (as they or their complements), the code bits for them; and
+//  the level-1 leaves, the blocks of the first characters of the string rules
+//  and of the subgroups' characters (explicit first sets), with the most rules
+//  (string rules and subgroups) in a leaf, and the rules whose first sets are
+//  external (at the top of the hierarchy).
+void FusedRules::reportClassLayer() const {
+    unsigned extent = 0;
+    const std::string blocker = localCarriesBlocker(mConfig, extent);
+    const unsigned shift = 5, maxSetBlocks = 16;
+    auto blocksOf = [&](const UCD::UnicodeSet & set) {
+        std::set<UCD::codepoint_t> b;
+        for (const auto & r : set) {
+            for (UCD::codepoint_t k = r.first >> shift; k <= (r.second >> shift); k++) {
+                b.insert(k);
+                if (b.size() > maxSetBlocks) return b;
+            }
+        }
+        return b;
+    };
+    //  The blocks of a set as the class layer has it (of the set or of its
+    //  complement), and whether it is explicit.
+    auto layerBlocks = [&](const UCD::UnicodeSet & set, std::set<UCD::codepoint_t> & b) {
+        b = blocksOf(set);
+        if (b.size() <= maxSetBlocks) return true;
+        b = blocksOf(~set);
+        return b.size() <= maxSetBlocks;
+    };
+    const std::vector<UCD::UnicodeSet> sets = fusedClassSets(mConfig);
+    std::set<UCD::codepoint_t> blocks;
+    size_t external = 0, explicitChars = 0;
+    for (const UCD::UnicodeSet & set : sets) {
+        std::set<UCD::codepoint_t> b;
+        if (!layerBlocks(set, b)) { external++; continue; }
+        blocks.insert(b.begin(), b.end());
+        explicitChars += set.size() <= (maxSetBlocks << shift) ? set.size() : 0;
+    }
+    unsigned codeBits = 0;
+    while ((1u << codeBits) <= blocks.size()) codeBits++;
+    std::map<UCD::codepoint_t, size_t> leaves;
+    size_t top = 0, rules = 0;
+    auto addFirst = [&](const UCD::UnicodeSet & first) {
+        rules++;
+        std::set<UCD::codepoint_t> b = blocksOf(first);
+        if (b.size() > maxSetBlocks) { top++; return; }
+        for (UCD::codepoint_t k : b) leaves[k]++;
+    };
+    for (const FusedStringRule & r : mConfig.strings) {
+        if (r.match >= 0 || r.text.empty()) { top++; rules++; continue; }
+        addFirst(r.text.front());
+    }
+    for (const FusedSubgroup & g : mConfig.subgroups) {
+        UCD::UnicodeSet all;
+        for (const ldml::CharMapping & m : g.mappings) all = all + m.chars;
+        if (g.match >= 0 || all.empty()) { top++; rules++; continue; }
+        addFirst(all);
+    }
+    size_t maxLeaf = 0;
+    for (const auto & l : leaves) maxLeaf = std::max(maxLeaf, l.second);
+    const char * kind = mConfig.matchOnly ? "match" : !mConfig.correction ? "regular"
+                        : mConfig.loopPart == 1 ? "loop" : mConfig.loopPart == 2 ? "post" : "correction";
+    errs() << "{\"kernel\": \"" << getName() << "\", \"kind\": \"" << kind << "\", \"absolute\": "
+           << (mConfig.absolute ? "true" : "false") << ", \"coded\": " << (mConfig.classCodes.empty() ? "false" : "true")
+           << ", \"layered\": " << (!mConfig.classBlocks.empty() && classLayerCriterion(mConfig) ? "true" : "false")
+           << ", \"string_rules\": " << mConfig.strings.size() << ", \"subgroups\": " << mConfig.subgroups.size()
+           << ", \"classes\": " << sets.size() << ", \"external\": " << external << ", \"blocks\": " << blocks.size()
+           << ", \"code_bits\": " << codeBits << ", \"leaves\": " << leaves.size() << ", \"max_leaf\": " << maxLeaf
+           << ", \"top\": " << top << ", \"rules\": " << rules << ", \"local_carries\": "
+           << (hasAttribute(kernel::Attribute::KindId::LocalCarries) ? "true" : "false") << ", \"carry_extent\": " << extent
+           << ", \"blocker\": \"" << blocker << "\"}\n";
+}
+
+void FusedRules::reportStatements(const void * attribution) const {
+    const StatementAttribution & attr = *static_cast<const StatementAttribution *>(attribution);
+    std::map<std::string, size_t> parts;
+    size_t total = 0;
+    for (const auto & e : attr.byKind) {
+        parts[e.first.first] += e.second;
+        total += e.second;
+    }
+    std::string out;
+    raw_string_ostream os(out);
+    os << getName() << ": " << total << " Pablo statements before optimization (" << mConfig.strings.size()
+       << " string rules, " << mConfig.subgroups.size() << " subgroups" << (mConfig.correction ? ", correction kernel" : "") << ")";
+    for (const char * part : {"before", "loop", "after"}) {
+        if (parts.count(part)) os << "; " << part << " " << parts[part];
+    }
+    os << "\n";
+    //  By part and kind, largest first, with the number of rules or subgroups and the largest.
+    std::vector<std::pair<size_t, std::pair<std::string, std::string>>> kinds;
+    for (const auto & e : attr.byKind) kinds.push_back({e.second, e.first});
+    std::sort(kinds.rbegin(), kinds.rend());
+    auto describe = [&](const std::string & kind, long item) -> std::string {
+        if (item <= -2) return "item " + std::to_string(-2 - item);
+        if (item < 0) return "";
+        if (kind.compare(0, 8, "subgroup") == 0) {
+            const FusedSubgroup & g = mConfig.subgroups[static_cast<size_t>(item)];
+            return "subgroup " + std::to_string(item) + " (" + std::to_string(g.mappings.size()) + " mappings"
+                   + (g.converted ? ", converted" : "") + ")";
+        }
+        if (static_cast<size_t>(item) < mConfig.strings.size()) {
+            const FusedStringRule & r = mConfig.strings[static_cast<size_t>(item)];
+            return "rule " + std::to_string(item) + " " + shortText(r.text) + (r.converted ? " (converted)" : "");
+        }
+        return "entry " + std::to_string(item);
+    };
+    for (const auto & k : kinds) {
+        const std::string & kind = k.second.second;
+        size_t items = 0, maxN = 0;
+        long maxItem = -1;
+        for (const auto & e : attr.byItem) {
+            if (e.first.first != kind || e.first.second == -1) continue;
+            items++;
+            if (e.second > maxN) { maxN = e.second; maxItem = e.first.second; }
+        }
+        os << "  " << k.second.first << " / " << kind << ": " << k.first;
+        if (items) os << " (" << items << " items; largest " << maxN << ", " << describe(kind, maxItem) << ")";
+        os << "\n";
+    }
+    //  The rules and subgroups with the most statements, over all kinds.
+    std::map<std::pair<bool, long>, size_t> perItem;
+    for (const auto & e : attr.byItem) {
+        if (e.first.second < 0) continue;
+        perItem[{e.first.first.compare(0, 8, "subgroup") == 0, e.first.second}] += e.second;
+    }
+    std::vector<std::pair<size_t, std::pair<bool, long>>> top;
+    for (const auto & e : perItem) top.push_back({e.second, e.first});
+    std::sort(top.rbegin(), top.rend());
+    os << "  largest rules and subgroups:";
+    for (size_t i = 0; i < top.size() && i < 12; i++) {
+        os << (i ? "; " : " ") << top[i].first << " "
+           << describe(top[i].second.first ? "subgroup" : "string", top[i].second.second);
+    }
+    os << "\n";
+    errs() << os.str();
 }
 
 //  The chunks of the string rules of a conversion group for fused kernels:
@@ -9499,6 +11027,12 @@ struct NormalizationFrames {
     }
 };
 
+//  (See the entity group kernels.)
+static std::string entityStep2Problem(const ldml::EntityGroupPlan & p);
+static std::string entityLoopProblem(const ldml::EntityGroupPlan & p);
+struct EntityCoding;
+struct EntityInputs;
+
 class RulePipelineBuilder {
 public:
     RulePipelineBuilder(PipelineBuilder & P, const ldml::TransformRegistry & registry, TransformAnalyzer & analyzer,
@@ -9565,6 +11099,13 @@ public:
         StreamSet * index = nullptr;    // the last byte of each character
         std::pair<StreamSet *, StreamSet *> regions{nullptr, nullptr};    // the starts and follows of the regions (bytes)
     };
+    //  A group by its entity plan in the hybrid (see entitySelectorGroup).
+    //  (The masks given, one position per character, are returned unchanged:
+    //  the selectors are applied to the bytes, which keeps their masks in step.)
+    //  (bounded: the group's contexts are bounded by the regions.)
+    StreamSet * entitySelectorGroup(const std::string & label, const ldml::EntityGroupPlan & plan, StreamSet * Ones,
+                                    std::vector<TransformMask> & masks, const ByteSource & bytes,
+                                    std::vector<std::u32string> & strings, bool bounded = false);
     StreamSet * selectorGroup(const std::string & label, const ldml::TransformStep & step, StreamSet * Ones,
                               std::vector<TransformMask> & masks, const ByteSource & bytes, std::vector<std::u32string> & strings) {
         mMasks.restore(std::move(masks));
@@ -9659,6 +11200,11 @@ private:
     NormalizationInput mNFC_Input = NormalizationInput::Any;
     Staged conversionGroup(const ldml::TransformStep & step, StreamSet * U21);
     Staged divCodeGroup(const ldml::DivCodePlan & plan, StreamSet * U21);
+    //  A conversion group by its entity plan (doc/ldml-entity-groups-plan.md).
+    //  (regions: with bounded regions, those bounding a group whose contexts are
+    //  not line-bound, or nullptr.)
+    Staged entityGroup(const ldml::EntityGroupPlan & plan, StreamSet * U21, StreamSet * regions = nullptr);
+    EntityInputs entityInputs(const ldml::EntityGroupPlan & plan, const EntityCoding & coding, StreamSet * U21);
     Staged insertionGroup(const ldml::TransformStep & step, StreamSet * U21);
     Staged deferredRules(const ldml::TransformStep & step, StreamSet * U21);
     Staged prefixRunsGroup(const ldml::TransformStep & step, StreamSet * U21);
@@ -9717,6 +11263,51 @@ private:
         }
         return result;
     }
+    //  A fused kernel, from the state in to the state out; a correction kernel
+    //  whose While loop has consumers (see loopConsumers) as two, with
+    //  --fused-loop-split (doc/ldml-divcode-plan.md §13.5, step 3): the loop
+    //  kernel, to an intermediate state with the results of the rules decided in
+    //  the loop and the loop's state (FusedState::loopState), and the post kernel
+    //  from it (see FusedRulesConfig::loopPart).
+    void createFusedRules(FusedRulesConfig && config, StreamSet * U21, StreamSet * classes, StreamSet * inText,
+                          StreamSet * mask, StreamSet * allowed, const FusedState & in, const FusedState & out,
+                          StreamSet * firsts) {
+        PipelineBuilder & P = mP;
+        if (!FusedLoopSplit || !config.resolve || config.matchOnly || config.loopPart != 0) {
+            P.CreateKernelCall<FusedRules>(std::move(config), U21, classes, inText, mask, allowed, in, out, firsts);
+            return;
+        }
+        const LoopConsumers lc = loopConsumers(config);
+        if (!lc.any()) {
+            P.CreateKernelCall<FusedRules>(std::move(config), U21, classes, inText, mask, allowed, in, out, firsts);
+            return;
+        }
+        FusedState mid;
+        for (StreamSet * s : out.changes) mid.changes.push_back(s ? P.CreateStreamSet(21) : nullptr);
+        for (const auto & k : out.insertions) mid.insertions[k.first] = P.CreateStreamSet(1);
+        for (const auto & k : out.marks) mid.marks[k.first] = P.CreateStreamSet(1);
+        if (config.coverage) {
+            mid.spans = P.CreateStreamSet(1);
+            mid.starts = P.CreateStreamSet(1);
+        } else {
+            mid.spans = in.spans;
+            mid.starts = in.starts;
+        }
+        mid.loopState = P.CreateStreamSet(LoopStateLayout(config, lc).width());
+        FusedRulesConfig post = config;
+        config.loopPart = 1;
+        post.loopPart = 2;
+        P.CreateKernelCall<FusedRules>(std::move(config), U21, classes, inText, mask, allowed, in, mid, firsts);
+        P.CreateKernelCall<FusedRules>(std::move(post), U21, classes, inText, mask, allowed, mid, out, firsts);
+    }
+    //  Whether the classes stream of a fused kernel (of streamConfig, with the
+    //  sets given) is DivCode's class layer (--class-layer; in UTF-8 mode in
+    //  place of the multiplexed code of the classes, in Unicode mode of a stream
+    //  for each), and its coding.  (The same for the kernel's codes, in
+    //  absolutely, and for the stream, in fusedClasses.)
+    bool classLayerCoding(const FusedRulesConfig & streamConfig, const std::vector<UCD::UnicodeSet> & sets, ClassLayerCoding & coding) {
+        return ClassLayer && classLayerCriterion(streamConfig) && div32Classes(sets, coding);
+    }
     //  (classesOf: the config of the classes stream the kernel reads, if it is
     //  not the kernel's own, as the matching kernel of a sequential selection,
     //  whose classes are a part of those of the stream.)
@@ -9728,22 +11319,29 @@ private:
             }
         }
         //  (A correction kernel reads the strings of the selectors.)
-        if (c.absolute && c.rounds > 0) c.selectorStrings = mSelectorStrings;
+        if (c.absolute && c.correction) c.selectorStrings = mSelectorStrings;
         //  (The classes as codes, see FusedRulesConfig::classCodes and classCodes.)
         //  The codes are those of the multiplexed code of the stream's classes
         //  (see fusedClasses in RulePipelineBuilder::conversionGroup), for each of
         //  the kernel's classes.
-        if (c.absolute) {
+        //  (In Unicode mode, only the class layer's: the other kernels read a
+        //  stream for each class.)
+        {
             const std::vector<UCD::UnicodeSet> sets = fusedClassSets(c);
             const std::vector<UCD::UnicodeSet> streamSets = classesOf ? fusedClassSets(absolutely(*classesOf)) : sets;
-            if (codedClasses(streamSets)) {
-                const std::vector<UCD::UnicodeSet> codes = multiplexedClasses(streamSets).second;
+            //  (Or the class layer's Div32 codes, see classLayerCoding.)
+            ClassLayerCoding layer;
+            const bool layered = codedClasses(streamSets) && classLayerCoding(classesOf ? *classesOf : c, streamSets, layer);
+            if (codedClasses(streamSets) && (c.absolute || layered)) {
+                if (layered) c.classBlocks = layer.blocks;
+                const std::vector<UCD::UnicodeSet> codes = layered ? layer.codes : multiplexedClasses(streamSets).second;
                 std::map<std::string, size_t> at;
                 for (size_t i = 0; i < streamSets.size(); i++) at.emplace(setKey(streamSets[i]), i);
                 for (const UCD::UnicodeSet & set : sets) {
                     const auto f = at.find(setKey(set));
                     if (LLVM_UNLIKELY(f == at.end())) llvm::report_fatal_error("absolutely: a class not in the classes stream");
                     c.classCodes.push_back(codes[f->second]);
+                    if (layered) c.classExternal.push_back(layer.external[f->second]);
                 }
             }
         }
@@ -11133,7 +12731,7 @@ Staged RulePipelineBuilder::conversionGroup(const ldml::TransformStep & step, St
         ldml::DivCodeOptions options;
         options.shift = DivCodeShift;
         options.convertedBefore = convertedBeforeContext;
-        options.convertedContexts = ConvertedContextRounds > 0;
+        options.convertedContexts = CorrectionKernels;
         const ldml::DivCodePlan & plan = cachedDivCodePlan(step, options);
         if (divCodeApplies(plan)) return divCodeGroup(plan, U21);
     }
@@ -11259,23 +12857,33 @@ Staged RulePipelineBuilder::conversionGroup(const ldml::TransformStep & step, St
     };
     //  The rules whose before contexts the conversions of the group may make match
     //  differently in the converted text: matched against it by a correction
-    //  kernel (FusedRules with rounds), after the other rules; or, if such string
+    //  kernel (FusedRulesConfig::correction), after the other rules; or, if such string
     //  rules must be selected or other rules need their coverage, together with
     //  all the rules of the group (see wholeGroup below).
     const std::vector<ConversionOutcome> outcomes = conversionOutcomes(step);
     const bool needCoverage = (step.coverStringRules || hasConvertedSubgroup(step, outcomes)) &&
         std::any_of(maps.begin(), maps.end(), [](const std::vector<ldml::CharMapping> & m) {return !m.empty();});
-    const bool correct = ConvertedContextRounds > 0;
+    const bool correct = CorrectionKernels;
     //  The string rules whose before contexts (possibly with repetitions) are
-    //  matched against the converted text, and their contexts.
+    //  matched against the converted text, and their contexts.  (Also those whose
+    //  after contexts the engine matches, see afterStreamed: otherwise their before
+    //  contexts were matched against the text itself, without a warning.)
     std::vector<bool> convertible(numStringRules, false);
     std::vector<FusedContexts> convertedBefores(numStringRules);
     for (size_t r = 0; r < numStringRules; r++) {
         const ldml::StringRule & rule = step.stringRules[r];
         FusedContexts after;
-        convertible[r] = correct && !texts[r].empty() && fusedContexts(rule.engineAfter, false, after)
+        //  (A before context with a repetition is a fused context only matched
+        //  against the converted text: its after context then streamed too.)
+        const bool fusedAfter = fusedContexts(rule.engineAfter, false, after);
+        const bool streamable = AfterStreams && rule.engineAfter != nullptr;
+        convertible[r] = correct && !texts[r].empty() && (fusedAfter || afterStreamed[r] || streamable)
                          && fusedContexts(rule.engineBefore, true, convertedBefores[r], true)
                          && convertedContextMatters(convertedBefores[r], outcomes);
+        if (convertible[r] && !fusedAfter && !afterStreamed[r]) {
+            afterStreamed[r] = true;
+            afters[r] = {FusedContext()};
+        }
     }
     //  The string rules applied only where earlier ones do not match at their
     //  first positions (see ldml::TransformStep::stringPriority), with their
@@ -11441,11 +13049,50 @@ Staged RulePipelineBuilder::conversionGroup(const ldml::TransformStep & step, St
         //  The hybrid (see selectorGroup): the bits of a multiplexed code of the
         //  classes, from which the kernel compiles them (FusedRulesConfig::
         //  classCodes), computed on the bytes and compressed.
-        if (mBytes && codedClasses(sets)) {
+        //  (Or the class layer's Div32 code, in either mode: see classLayerCoding.)
+        ClassLayerCoding layer;
+        const bool layered = codedClasses(sets) && classLayerCoding(config, sets, layer);
+        if ((mBytes && codedClasses(sets)) || layered) {
             std::vector<re::CC *> bits;
-            for (const UCD::UnicodeSet & b : multiplexedClasses(sets).first) bits.push_back(re::makeCC(b, &cc::Unicode));
+            const std::vector<UCD::UnicodeSet> bitSets = layered ? layer.bits : multiplexedClasses(sets).first;
+            for (const UCD::UnicodeSet & b : bitSets) bits.push_back(re::makeCC(b, &cc::Unicode));
+            //  (The class layer's external sets, after the bits of its code.)
+            if (layered) for (const UCD::UnicodeSet & e : layer.externalSets) bits.push_back(re::makeCC(e, &cc::Unicode));
             StreamSet * const codes = P.CreateStreamSet(bits.size());
             classKernel(bits, U21, codes);
+            if (layered && ClassLayerCheckOption) {
+                //  (--class-layer-check: the multiplexed code too, both compared.)
+                const auto mpx = multiplexedClasses(sets);
+                std::vector<re::CC *> muxBits;
+                for (const UCD::UnicodeSet & b : mpx.first) muxBits.push_back(re::makeCC(b, &cc::Unicode));
+                StreamSet * const mux = P.CreateStreamSet(muxBits.size());
+                classKernel(muxBits, U21, mux);
+                const unsigned check = static_cast<unsigned>(ClassLayerChecks.size());
+                ClassLayerChecks.push_back(sets);
+                StreamSet * const diff = P.CreateStreamSet(1);
+                StreamSet * const info = P.CreateStreamSet(16);
+                P.CreateKernelCall<ClassLayerCheck>(check, mpx.second, layer.codes, layer.external,
+                                                    classLayerCodeBits(layer.blocks.size()), mux, codes, inText, diff, info);
+                StreamSet * const infoValues = P.CreateStreamSet(1, 16);
+                P.CreateKernelCall<P2S16Kernel>(info, infoValues);
+                StreamSet * const indices = P.CreateStreamSet(1, 64);
+                P.CreateKernelCall<ScanIndexGenerator>(diff, indices);
+                Kernel * const reader = P.CreateKernelCall<ScanReader>(infoValues, indices, std::string("xlit_class_layer_diff"),
+                                                                       std::initializer_list<StreamSet *>{indices});
+                P.LinkFunction(reader, "xlit_class_layer_diff", xlit_class_layer_diff);
+                errs() << "class layer check " << check << ": " << sets.size() << " classes, " << layer.blocks.size()
+                       << " blocks, " << layer.externalSets.size() << " external; blocks:";
+                for (UCD::codepoint_t b : layer.blocks) errs() << " " << llvm::utohexstr(b << ClassLayerShift);
+                errs() << "\n";
+                for (const UCD::UnicodeSet & e : layer.externalSets) {
+                    errs() << "class layer check " << check << ": external:";
+                    for (const auto & r : e) {
+                        errs() << " " << llvm::utohexstr(r.first);
+                        if (r.second != r.first) errs() << "-" << llvm::utohexstr(r.second);
+                    }
+                    errs() << "\n";
+                }
+            }
             return codes;
         }
         //  The classes of the multiplexed mapping numbers in kernels of their own
@@ -11640,10 +13287,10 @@ Staged RulePipelineBuilder::conversionGroup(const ldml::TransformStep & step, St
         //  doc/round-replacement.md step 7 removed the rounds.)
         std::string why;
         config.resolve = resolvableByWhile(config, &why);
-        if (config.rounds > 0 && !config.matchOnly && !config.resolve) {
+        if (config.correction && !config.matchOnly && !config.resolve) {
             llvm::report_fatal_error(llvm::StringRef("xlit: before contexts matched against the converted text that the "
                                                      "correction kernel's While loop cannot resolve (" + why + "); "
-                                                     "--converted-context-rounds=0 matches them against the text itself"));
+                                                     "--correction-kernels=0 matches them against the text itself"));
         }
         const FusedLayout layout(config, state);
         config.marks = layout.marks;
@@ -11660,7 +13307,7 @@ Staged RulePipelineBuilder::conversionGroup(const ldml::TransformStep & step, St
         }
         StreamSet * const classes = fusedClasses(config);
         config.region = regions != nullptr;
-        P.CreateKernelCall<FusedRules>(absolutely(std::move(config)), U21, classes, inText, mask, allowedAt, state, out, nullptr);
+        createFusedRules(absolutely(std::move(config)), U21, classes, inText, mask, allowedAt, state, out, nullptr);
         state = out;
     };
     //  The matches of the MultipleCaptureMultipleReplacement rules (see below),
@@ -12281,7 +13928,7 @@ Staged RulePipelineBuilder::conversionGroup(const ldml::TransformStep & step, St
             }
             config.subgroups.push_back(std::move(fg));
         }
-        config.rounds = ConvertedContextRounds;
+        config.correction = CorrectionKernels;
         for (const ConversionOutcome & o : outcomes) {
             config.replacementChars = config.replacementChars + o.resultChars();
         }
@@ -12306,7 +13953,7 @@ Staged RulePipelineBuilder::conversionGroup(const ldml::TransformStep & step, St
         };
         auto cannotSelect = [&](const std::string & why) {
             llvm::report_fatal_error(llvm::StringRef("xlit: string matches selected sequentially that the correction kernel's "
-                                                     "While loop cannot decide (" + why + "); --converted-context-rounds=0 "
+                                                     "While loop cannot decide (" + why + "); --correction-kernels=0 "
                                                      "matches their before contexts against the text itself"));
         };
         //  (The whole group in the loop where it fits --whole-group-rules and the loop
@@ -12486,8 +14133,7 @@ Staged RulePipelineBuilder::conversionGroup(const ldml::TransformStep & step, St
             for (unsigned k : layout.marks) out.marks[k] = P.CreateStreamSet(1);
             StreamSet * const selected = P.CreateStreamSet(1);
             loop.region = regions != nullptr;
-            P.CreateKernelCall<FusedRules>(absolutely(std::move(loop), &core), U21, coreClasses, inText, mask, nullptr,
-                                           none, out, selected);
+            createFusedRules(absolutely(std::move(loop), &core), U21, coreClasses, inText, mask, nullptr, none, out, selected);
             state = mergeResults(out, replayStatic(selected));
             mStaticLoopGroups.push_back(mGroupLabel + (mBytes ? " (UTF-8)" : ""));
         } else {
@@ -12977,7 +14623,7 @@ Staged RulePipelineBuilder::conversionGroup(const ldml::TransformStep & step, St
             }
         }
         if (!correction.strings.empty() || !correction.subgroups.empty() || !correction.insertions.empty()) {
-            correction.rounds = ConvertedContextRounds;
+            correction.correction = CorrectionKernels;
             for (const ConversionOutcome & o : outcomes) {
                 correction.replacementChars = correction.replacementChars + o.resultChars();
             }
@@ -13433,7 +15079,7 @@ static ldml::DivCodePlan utf8DivCodePlan(const ldml::TransformStep & step) {
     ldml::DivCodeOptions options;
     options.shift = DivCodeShift;
     options.convertedBefore = convertedBeforeContext;
-    options.convertedContexts = ConvertedContextRounds > 0;
+    options.convertedContexts = CorrectionKernels;
     options.utf8 = true;
     return cachedDivCodePlan(step, options);
 }
@@ -13563,16 +15209,6 @@ public:
     //  by the lines: those groups in Unicode segments (see unicodeSegment).
     void boundRegions() {mBounded = true;}
 private:
-    //  Mixed modes (--mixed-modes, step 13).  Whether a step is applied in UTF-8
-    //  mode: a conversion group by a UTF-8 character map or DivCode on the bytes
-    //  (and line-bound, with bounded regions); a built-in of UTF-8 mode; another
-    //  transform (in mixed modes itself, unless applied by its shape groups).
-    bool utf8Step(const ldml::TransformStep & step);
-    //  The end of the Unicode segment from step i: the steps that need Unicode
-    //  mode, with those that read the state the segment's steps leave (the step
-    //  after prefix runs, past :: Null ;, reads the runs they deleted; the
-    //  front-letter revisits end in a later step).
-    size_t segmentEnd(const TransformAnalysis & a, size_t i);
     //  Steps [i, j) of an analysis (or a whole transform) in Unicode mode: the
     //  text decoded, the masks mapped to one position per character (each
     //  character's bit at its final byte) and back (spread over its bytes), as
@@ -13671,6 +15307,7 @@ private:
     std::string mGroupLabel;
     StreamSet * conversionGroup(const ldml::TransformStep & step, StreamSet * Basis, bool count);
     StreamSet * hybridGroup(const ldml::TransformStep & step, StreamSet * Basis);
+    StreamSet * entityHybridGroup(const ldml::EntityGroupPlan & plan, StreamSet * Basis, bool bounded = false);
     PipelineBuilder & mP;
     const ldml::TransformRegistry & mRegistry;
     TransformAnalyzer & mAnalyzer;
@@ -13727,8 +15364,16 @@ static std::string hybridProblem(const ldml::TransformStep & step) {
 //  applied in UTF-8 mode (a transform it invokes is, in mixed modes itself,
 //  unless it is a built-in of Unicode mode, applied by its shape groups, or not
 //  by the regular plan).  With bounded, the groups that are not line-bound too.
+static std::string entityStepProblem(const TransformAnalysis & a, size_t i, bool bounded);
 static std::string utf8StepProblem(const ldml::TransformRegistry & registry, TransformAnalyzer & analyzer,
-                                   const ldml::TransformStep & step, bool bounded) {
+                                   const ldml::TransformStep & step, bool bounded,
+                                   const TransformAnalysis * a = nullptr, bool entities = false) {
+    //  (A group the entity plan applies, in the hybrid: with entities, the step
+    //  is one of a's, see entityStepProblem.)
+    if (entities && a && step.kind == ldml::TransformStep::Kind::Conversion) {
+        const size_t i = static_cast<size_t>(&step - a->plan.steps.data());
+        if (i < a->plan.steps.size() && entityStepProblem(*a, i, bounded && !groupLineBound(step)).empty()) return "";
+    }
     if (step.kind == ldml::TransformStep::Kind::Transform) {
         const ldml::TransformEntry * const used = registry.lookup(step.transform.getText());
         if (used == nullptr) return "an unknown transform " + step.transform.getText();
@@ -13770,40 +15415,108 @@ StreamSet * UTF8PipelineBuilder::transform(const ldml::TransformEntry * entry, S
     return applyAnalysis(entry->canonicalName, mAnalyzer.analyze(entry), Basis);
 }
 
-bool UTF8PipelineBuilder::utf8Step(const ldml::TransformStep & step) {
-    return utf8StepProblem(mRegistry, mAnalyzer, step, mBounded).empty();
+//  Mixed modes: whether a step is applied wholly in UTF-8 mode, the transform
+//  it invokes too (every step of it, at every depth).
+static bool allUTF8Transform(const ldml::TransformRegistry & registry, TransformAnalyzer & analyzer,
+                             const ldml::TransformEntry * entry, bool bounded);
+static bool allUTF8Step(const ldml::TransformRegistry & registry, TransformAnalyzer & analyzer,
+                        const ldml::TransformStep & step, bool bounded,
+                        const TransformAnalysis * a = nullptr, bool entities = false) {
+    if (!utf8StepProblem(registry, analyzer, step, bounded, a, entities).empty()) return false;
+    if (step.kind != ldml::TransformStep::Kind::Transform) return true;
+    const ldml::TransformEntry * const used = registry.lookup(step.transform.getText());
+    return used->isBuiltIn() || allUTF8Transform(registry, analyzer, used, bounded);
+}
+static bool allUTF8Transform(const ldml::TransformRegistry & registry, TransformAnalyzer & analyzer,
+                             const ldml::TransformEntry * entry, bool bounded) {
+    static std::map<std::pair<const ldml::TransformEntry *, bool>, bool> known;
+    const auto key = std::make_pair(entry, bounded);
+    const auto f = known.find(key);
+    if (f != known.end()) return f->second;
+    //  (A transform not by the regular plan, or by its shape groups, is applied
+    //  in Unicode mode as a whole, see UTF8PipelineBuilder::transform.)
+    bool all = analyzer.analyze(entry).implementable && !(ApplyShapeGroups && shapeChoice(registry, analyzer, entry).any());
+    for (const ldml::TransformStep & step : analyzer.analyze(entry).plan.steps) {
+        if (!all) break;
+        if (!allUTF8Step(registry, analyzer, step, bounded)) all = false;
+    }
+    known.emplace(key, all);
+    return all;
 }
 
-size_t UTF8PipelineBuilder::segmentEnd(const TransformAnalysis & a, size_t i) {
+//  Mixed modes: the segments of the steps of an analysis, in UTF-8 or Unicode
+//  mode.  Once the text is in Unicode mode, it goes back to UTF-8 mode only
+//  where all the rest of the work is in UTF-8 mode: a Unicode segment starts at
+//  a step not wholly in UTF-8 mode and ends where every later step is (or at
+//  the end).  A step invoking a transform in mixed modes itself, with only steps
+//  wholly in UTF-8 mode after it, stays in UTF-8 mode: the transform's own
+//  segments follow the same rule.  (A transform in mixed modes is invoked only
+//  with the rest of the work in UTF-8 mode after it, so the rest of the work of
+//  a transform is its own later steps.)  A Unicode segment also takes the steps
+//  that read the state its steps leave (the step after prefix runs, past
+//  :: Null ;, reads the runs they deleted; the front-letter revisits end in a
+//  later step).
+struct MixedSegment {
+    size_t begin;
+    size_t end;
+    bool unicode;
+    std::string why;    // of a Unicode segment: why its first step needs it
+};
+static std::vector<MixedSegment> mixedSegments(const ldml::TransformRegistry & registry, TransformAnalyzer & analyzer,
+                                               const TransformAnalysis & a, bool bounded, bool entities = false) {
     const std::vector<ldml::TransformStep> & steps = a.plan.steps;
-    size_t j = i + 1;
-    while (j < steps.size() && !utf8Step(steps[j])) j++;
+    const size_t n = steps.size();
+    //  restUTF8[k]: steps [k, n) wholly in UTF-8 mode.
+    std::vector<bool> restUTF8(n + 1, true);
+    for (size_t k = n; k-- > 0; ) restUTF8[k] = restUTF8[k + 1] && allUTF8Step(registry, analyzer, steps[k], bounded, &a, entities);
     auto isNull = [&](const ldml::TransformStep & s) {
         if (s.kind != ldml::TransformStep::Kind::Transform || s.filter) return false;
-        const ldml::TransformEntry * const e = mRegistry.lookup(s.transform.getText());
+        const ldml::TransformEntry * const e = registry.lookup(s.transform.getText());
         return e && e->canonicalName == "Any-Null";
     };
-    for (bool changed = true; changed; ) {
-        changed = false;
-        for (size_t k = i; k < j; k++) {
-            size_t need = j;
-            if (!steps[k].prefixRuns.empty()) {
-                size_t m = k + 1;
-                while (m < steps.size() && isNull(steps[m])) m++;
-                if (m < steps.size()) need = std::max(need, m + 1);
-            }
-            if (steps[k].hasFrontLetters) {
-                size_t m = k;
-                while (m < steps.size() && !steps[m].frontLettersEnd) m++;
-                need = std::max(need, std::min(m + 1, steps.size()));
-            }
-            if (need > j) {
-                j = need;
-                changed = true;
+    std::vector<MixedSegment> segments;
+    for (size_t i = 0; i < n; ) {
+        const std::string problem = utf8StepProblem(registry, analyzer, steps[i], bounded, &a, entities);
+        if (problem.empty() && restUTF8[i + 1]) {
+            //  (Wholly in UTF-8 mode, or a transform in mixed modes itself.)
+            if (!segments.empty() && !segments.back().unicode) segments.back().end = i + 1;
+            else segments.push_back({i, i + 1, false, ""});
+            i++;
+            continue;
+        }
+        if (problem.empty() && allUTF8Step(registry, analyzer, steps[i], bounded, &a, entities)) {
+            if (!segments.empty() && !segments.back().unicode) segments.back().end = i + 1;
+            else segments.push_back({i, i + 1, false, ""});
+            i++;
+            continue;
+        }
+        size_t j = i + 1;
+        while (!restUTF8[j]) j++;
+        for (bool changed = true; changed; ) {
+            changed = false;
+            for (size_t k = i; k < j; k++) {
+                size_t need = j;
+                if (!steps[k].prefixRuns.empty()) {
+                    size_t m = k + 1;
+                    while (m < n && isNull(steps[m])) m++;
+                    if (m < n) need = std::max(need, m + 1);
+                }
+                if (steps[k].hasFrontLetters) {
+                    size_t m = k;
+                    while (m < n && !steps[m].frontLettersEnd) m++;
+                    need = std::max(need, std::min(m + 1, n));
+                }
+                if (need > j) {
+                    j = need;
+                    changed = true;
+                }
             }
         }
+        segments.push_back({i, j, true, problem.empty()
+            ? steps[i].transform.getText() + " in mixed modes, with steps in Unicode mode after it" : problem});
+        i = j;
     }
-    return j;
+    return segments;
 }
 
 std::vector<TransformMask> UTF8PipelineBuilder::unicodeMasks(StreamSet * Basis) {
@@ -13853,6 +15566,10 @@ StreamSet * UTF8PipelineBuilder::unicodeSegment(const std::string & label, const
     StreamSet * U21 = U21_Of(mP, Basis);
     TransformAnalysis part = a;
     part.plan.steps.assign(a.plan.steps.begin() + static_cast<std::ptrdiff_t>(i), a.plan.steps.begin() + static_cast<std::ptrdiff_t>(j));
+    if (a.entityGroupOfStep.size() == a.plan.steps.size()) {
+        part.entityGroupOfStep.assign(a.entityGroupOfStep.begin() + static_cast<std::ptrdiff_t>(i),
+                                      a.entityGroupOfStep.begin() + static_cast<std::ptrdiff_t>(j));
+    }
     part.plan.filter = nullptr;
     part.problems.clear();
     part.plan.problems.clear();
@@ -13889,10 +15606,17 @@ StreamSet * UTF8PipelineBuilder::applyAnalysis(const std::string & name, const T
     }
     size_t group = 0;
     mFrames->enter(a);
+    //  (Mixed modes: the Unicode segments, see mixedSegments.)
+    std::vector<size_t> unicodeEnd(a.plan.steps.size(), 0);
+    if (MixedModes) {
+        for (const MixedSegment & m : mixedSegments(mRegistry, mAnalyzer, a, mBounded, EntityGroups)) {
+            if (m.unicode) unicodeEnd[m.begin] = m.end;
+        }
+    }
     for (size_t i = 0; i < a.plan.steps.size(); ) {
         const ldml::TransformStep & step = a.plan.steps[i];
-        if (MixedModes && !utf8Step(step)) {
-            const size_t j = segmentEnd(a, i);
+        if (unicodeEnd[i]) {
+            const size_t j = unicodeEnd[i];
             mFrames->begin(i, j, mRegistry);
             Basis = unicodeSegment(name + "U" + std::to_string(++mSegments), a, i, j, Basis);
             mFrames->end();
@@ -13909,7 +15633,21 @@ StreamSet * UTF8PipelineBuilder::applyAnalysis(const std::string & name, const T
             if (step.filter) popFilter();
         } else {
             mGroupLabel = name + "G" + std::to_string(++group);
-            Basis = conversionGroup(step, Basis, outermost);
+            //  (With --entity-groups: a group its entity plan applies, in the
+            //  hybrid, before the other paths; doc/ldml-entity-groups-plan.md.)
+            const std::string notByEntities = !EntityGroups ? std::string("off")
+                : entityStepProblem(a, i, mBounded && !groupLineBound(step));
+            if (EntityGroups && EntityGroupsTrace) {
+                llvm::errs() << "entity groups: " << mGroupLabel << ": "
+                             << (notByEntities.empty() ? "applied" : "not applied: " + notByEntities) << " (UTF-8 mode)\n";
+            }
+            if (EntityGroups && notByEntities.empty()) {
+                const size_t kernels = mP.getNumOfKernelCalls();
+                Basis = entityHybridGroup(a.entityGroups[a.entityGroupOfStep[i]], Basis, mBounded && !groupLineBound(step));
+                if (outermost && mGroupCounts && groupRules(step) > 0) mGroupCounts->push_back({groupRules(step), mP.getNumOfKernelCalls() - kernels});
+            } else {
+                Basis = conversionGroup(step, Basis, outermost);
+            }
         }
         mFrames->end();
         checkMasks(name + ": after step " + std::to_string(i + 1), Basis);
@@ -13919,6 +15657,48 @@ StreamSet * UTF8PipelineBuilder::applyAnalysis(const std::string & name, const T
     if (a.plan.filter) popFilter();
     mDepth--;
     return Basis;
+}
+
+//  Why a step of an analysis is not applied by its entity plan (outside a
+//  filter), or "": its group's plan, no regions bounding a group whose contexts
+//  are not line-bound, and no parts of other kinds.
+static std::string entityStepProblem(const TransformAnalysis & a, size_t i, bool bounded) {
+    if (!EntityGroups) return "off";
+    const int e = i < a.entityGroupOfStep.size() ? a.entityGroupOfStep[i] : -1;
+    if (e < 0) return "no source group corresponds to the step";
+    const ldml::TransformStep & step = a.plan.steps[i];
+    (void) bounded;     // (bounded regions: given to EntityMatch, see entityGroup)
+    if (step.hasFrontLetters || step.frontLettersEnd || !step.chainRevisitRules.empty() || !step.markRunEditRules.empty()
+        || !step.prefixRuns.empty() || !step.deferred.empty() || !step.copyCaptures.empty()
+        || !step.captureReplacements.empty() || !step.insertions.empty()) return "parts the plan does not cover";
+    return entityStep2Problem(a.entityGroups[e]);
+}
+
+//  A group by its entity plan in the hybrid (see
+//  RulePipelineBuilder::entitySelectorGroup): its selectors spread back to the
+//  last bytes of the characters and applied to the bytes, which keeps the masks
+//  in step (within filters, the masks compressed to the characters for the
+//  group, as hybridGroup's).
+StreamSet * UTF8PipelineBuilder::entityHybridGroup(const ldml::EntityGroupPlan & plan, StreamSet * Basis, bool bounded) {
+    RulePipelineBuilder::ByteSource bytes;
+    bytes.basis = Basis;
+    StreamSet * const index = mP.CreateStreamSet(1, 1);
+    mP.CreateKernelCall<UTF8_index>(Basis, index);
+    bytes.index = index;
+    StreamSet * const ones = mP.CreateStreamSet(1);
+    FilterByMask(mP, index, index, ones);
+    //  (The masks of the bytes kept; a copy compressed for the group.)
+    std::vector<TransformMask> byteMasks = mMasks.release();
+    mMasks.restore(std::vector<TransformMask>(byteMasks));
+    std::vector<TransformMask> masks = unicodeMasks(Basis);
+    std::vector<std::u32string> strings;
+    StreamSet * const selectors = unicode().entitySelectorGroup(mGroupLabel, plan, ones, masks, bytes, strings, bounded);
+    mMasks.restore(std::move(byteMasks));
+    StreamSet * const atBytes = mP.CreateStreamSet(selectors->getNumElements());
+    SpreadByMask(mP, index, selectors, atBytes);
+    PositionMap positions;
+    Basis = UTF8_SelectorPipeline(mP, strings, Basis, atBytes, &positions);
+    return inStep(Staged(Basis, std::move(positions)));
 }
 
 //  A group by the hybrid (see RulePipelineBuilder::selectorGroup): matched one
@@ -15102,7 +16882,28 @@ StreamSet * RulePipelineBuilder::applyAnalysis(const TransformAnalysis & a, Stre
             if (!step.chainRevisitRules.empty()) U21 = chainRevisitsGroup(step, U21);
             if (!step.markRunEditRules.empty()) U21 = inStep(markRunEditsGroup(step, U21));
             if (!step.prefixRuns.empty()) U21 = inStep(prefixRunsGroup(step, U21));
-            if (!step.subgroups.empty() || !step.stringRules.empty() || !step.captureReplacements.empty() || !step.insertions.empty()) {
+            //  (With --entity-groups: a group whose entity plan applies, before
+            //  DivCode and the regular plan; doc/ldml-entity-groups-plan.md §3.1.)
+            const int entity = i < a.entityGroupOfStep.size() ? a.entityGroupOfStep[i] : -1;
+            //  (Why not, if not: see --entity-groups-trace.)
+            std::string notByEntities;
+            if (EntityGroups) {
+                if (entity < 0) notByEntities = "no source group corresponds to the step";
+                else if (mBytes) notByEntities = "UTF-8 mode (the hybrid)";
+                else if (mDeletedRunEnds || mDeletedRunAfter) notByEntities = "after deleted runs";
+                else if (step.hasFrontLetters || !step.chainRevisitRules.empty() || !step.markRunEditRules.empty()
+                         || !step.prefixRuns.empty() || !step.deferred.empty() || !step.captureReplacements.empty()
+                         || !step.insertions.empty()) notByEntities = "parts the plan does not cover";
+                else notByEntities = entityStep2Problem(a.entityGroups[entity]);
+            }
+            const bool byEntities = EntityGroups && notByEntities.empty();
+            if (EntityGroupsTrace && EntityGroups) {
+                llvm::errs() << "entity groups: " << mGroupLabel << ": "
+                             << (byEntities ? "applied" : "not applied: " + notByEntities) << "\n";
+            }
+            if (byEntities) {
+                U21 = inStep(entityGroup(a.entityGroups[entity], U21, groupLineBound(step) ? nullptr : boundedRegions()));
+            } else if (!step.subgroups.empty() || !step.stringRules.empty() || !step.captureReplacements.empty() || !step.insertions.empty()) {
                 U21 = inStep(conversionGroup(step, U21));
             }
             if (!step.deferred.empty()) U21 = inStep(deferredRules(step, U21));
@@ -15216,6 +17017,1511 @@ static std::string divCodeShiftReport(const ldml::DivCodePlan & plan) {
     return r;
 }
 
+//  The class layer's rule for an entity group (doc/ldml-entity-groups-plan.md
+//  §3.1): classLayerCriterion's thresholds on the leaves of the rules' first
+//  sets, and the Div32 code of the group's coded sets.
+static bool entityClassLayer(const ldml::EntityGroupPlan & p, ClassLayerCoding & coding, ClassLayerLeaves * leaves = nullptr) {
+    if (!ClassLayer) return false;
+    ClassLayerLeaves local;
+    ClassLayerLeaves & l = leaves ? *leaves : local;
+    for (const UCD::UnicodeSet & first : p.firstSets) {
+        l.rules++;
+        const std::set<UCD::codepoint_t> b = setBlocks(first, ClassLayerMaxSetBlocks);
+        if (first.empty() || b.size() > ClassLayerMaxSetBlocks) { l.top++; continue; }
+        for (UCD::codepoint_t k : b) l.rulesIn[k]++;
+    }
+    if (!(l.rules >= 20 && l.rulesIn.size() >= 4 && 2 * l.maxLeaf() <= l.rules)) return false;
+    return div32Classes(p.codedSets, coding);
+}
+
+//  The kernels of a conversion group applied by its entity plan
+//  (doc/ldml-entity-groups-plan.md §5, §6; step 2: groups without before
+//  contexts or overlaps, Unicode mode).
+
+//  Why a group is not applied by its entity plan in step 2 (empty: it is).
+static std::string entityStep2Problem(const ldml::EntityGroupPlan & p) {
+    if (!p.eligible()) return p.problems.front();
+    return entityLoopProblem(p);
+}
+
+//  The classes of an entity group: the class layer's Div32 code (with its
+//  external sets), a stream for each of its stream sets (Unicode mode), or the
+//  multiplexed code of its coded sets (UTF-8 mode, the hybrid's, where the
+//  class layer does not apply; see absolutely).
+struct EntityCoding {
+    bool layered = false;
+    bool muxed = false;
+    ClassLayerCoding layer;
+    //  (muxed: the classes of the code's bits, and the partition of the
+    //  codepoints, by its ranges, each with its code.)
+    std::vector<UCD::UnicodeSet> muxBits;
+    std::vector<std::pair<UCD::codepoint_t, unsigned>> partition;
+    std::vector<UCD::UnicodeSet> codedSets;     // (layered: the sets of layer.codes and layer.external)
+    std::vector<UCD::UnicodeSet> streamSets;    // (otherwise)
+    bool coding() const {return layered || muxed;}
+    //  The index of a set among the coded or stream sets, or -1.
+    int indexOf(const UCD::UnicodeSet & s) const {
+        const std::vector<UCD::UnicodeSet> & sets = coding() ? codedSets : streamSets;
+        for (size_t i = 0; i < sets.size(); i++) if (sets[i] == s) return static_cast<int>(i);
+        return -1;
+    }
+    //  The codes of a set (exact, or false: a set the code does not express).
+    bool codesOf(const UCD::UnicodeSet & s, UCD::UnicodeSet & codes) const {
+        if (layered) {
+            if (!coded(s)) return false;
+            codes = pseudoCodes(s, layer.blocks);
+            return true;
+        }
+        if (!muxed) return false;
+        codes = UCD::UnicodeSet();
+        UCD::UnicodeSet covered;
+        for (size_t i = 0; i < partition.size(); i++) {
+            const UCD::codepoint_t lo = partition[i].first;
+            const UCD::codepoint_t hi = i + 1 < partition.size() ? partition[i + 1].first - 1 : UCD::UNICODE_MAX;
+            const UCD::UnicodeSet range(lo, hi);
+            if ((range & s).empty()) continue;
+            codes.insert(partition[i].second);
+            covered = covered + range;
+        }
+        //  (Exact if every part met lies within the set: the codes are then those
+        //  of exactly its characters, as each code's parts are met together.)
+        UCD::UnicodeSet all;
+        for (size_t i = 0; i < partition.size(); i++) {
+            if (!codes.contains(partition[i].second)) continue;
+            const UCD::codepoint_t lo = partition[i].first;
+            const UCD::codepoint_t hi = i + 1 < partition.size() ? partition[i + 1].first - 1 : UCD::UNICODE_MAX;
+            all = all + UCD::UnicodeSet(lo, hi);
+        }
+        return all == s;
+    }
+    //  Whether a set (any set within the blocks, such as part of a string
+    //  set) has codes of the layer: not external, and within its blocks.
+    bool coded(const UCD::UnicodeSet & s) const {
+        if (muxed) {
+            UCD::UnicodeSet codes;
+            return codesOf(s, codes);
+        }
+        if (!layered) return false;
+        const int i = indexOf(s);
+        if (i >= 0) return layer.external[i] < 0;
+        for (UCD::codepoint_t b : setBlocks(s, ClassLayerMaxSetBlocks + 1)) {
+            if (!std::binary_search(layer.blocks.begin(), layer.blocks.end(), b)) return false;
+        }
+        return true;
+    }
+    //  The classes of the code's bits (layered or muxed).
+    const std::vector<UCD::UnicodeSet> & bits() const {return layered ? layer.bits : muxBits;}
+    std::string signature() const {
+        std::string sig = layered ? "L" : muxed ? "M" : "S";
+        if (layered) {
+            for (UCD::codepoint_t b : layer.blocks) sig += std::to_string(b) + ",";
+            sig += "|";
+            for (const UCD::UnicodeSet & e : layer.externalSets) sig += setKey(e) + ";";
+        } else if (muxed) {
+            for (const auto & [cp, code] : partition) sig += std::to_string(cp) + ":" + std::to_string(code) + ",";
+        } else {
+            for (const UCD::UnicodeSet & s : streamSets) sig += setKey(s) + ";";
+        }
+        return sig;
+    }
+};
+
+//  The coding of an entity group's classes: in UTF-8 mode (the hybrid) a code,
+//  the class layer's or the multiplexed one.
+static EntityCoding entityCoding(const ldml::EntityGroupPlan & p, bool utf8 = false) {
+    EntityCoding c;
+    c.layered = entityClassLayer(p, c.layer);
+    if (c.layered) c.codedSets = p.codedSets;
+    //  (The hybrid reads no 21-bit basis: every string set must have codes.)
+    if (c.layered && utf8) {
+        for (const ldml::Entity & x : p.entities) {
+            if (x.kind != ldml::Entity::Kind::StringSet) continue;
+            bool coded = c.coded(x.chars);
+            for (const std::u32string & str : x.strings) {
+                for (char32_t ch : str) coded = coded && c.coded(UCD::UnicodeSet(static_cast<UCD::codepoint_t>(ch)));
+            }
+            if (!coded) c.layered = false;
+        }
+        if (!c.layered) c.codedSets.clear();
+    }
+    if (c.layered) {
+    } else if (utf8) {
+        c.muxed = true;
+        c.codedSets = p.codedSets;
+        cc::CC_Set ccs;
+        for (const UCD::UnicodeSet & s : p.codedSets) ccs.push_back(re::makeCC(UCD::UnicodeSet(s), &cc::Unicode));
+        if (ccs.empty()) ccs.push_back(re::makeCC(UCD::UnicodeSet(0), &cc::Unicode));
+        std::unique_ptr<cc::MultiplexedAlphabet> mpx(cc::makeMultiplexedAlphabet("entity_classes", ccs));
+        for (const re::CC * bit : mpx->getMultiplexedCCs()) c.muxBits.push_back(*bit);
+        c.partition = mpx->getPartition();
+    } else {
+        c.streamSets = p.streamSets;
+    }
+    return c;
+}
+
+static bool entityUsed(const ldml::Entity & e) {
+    return e.inText || e.inAfter || e.inBefore;
+}
+
+//  The StringSet entities used (inputs of EntityMatch, in order), and the
+//  Property entities.
+static std::vector<size_t> entitiesOfKind(const ldml::EntityGroupPlan & p, ldml::Entity::Kind k) {
+    std::vector<size_t> r;
+    for (size_t i = 0; i < p.entities.size(); i++) {
+        if (p.entities[i].kind == k && entityUsed(p.entities[i])) r.push_back(i);
+    }
+    return r;
+}
+
+static std::string entityKey(const ldml::EntityGroupPlan & p, size_t e) {
+    const ldml::Entity & x = p.entities[e];
+    std::string k = std::string(ldml::kindName(x.kind)) + ":" + setKey(x.chars);
+    for (const std::u32string & s : x.strings) {
+        k += "{";
+        for (char32_t c : s) k += std::to_string(static_cast<unsigned>(c)) + " ";
+        k += "}";
+    }
+    if (x.boundary) k += "$";
+    if (x.kind == ldml::Entity::Kind::Property || x.kind == ldml::Entity::Kind::PropertySet) k += x.text;
+    for (size_t o : x.operands) k += "(" + entityKey(p, o) + ")";
+    return k;
+}
+
+static std::string entityItemsKey(const ldml::EntityGroupPlan & p, const std::vector<ldml::EntityItem> & items) {
+    std::string k;
+    for (const ldml::EntityItem & item : items) {
+        switch (item.kind) {
+            case ldml::EntityItem::Kind::Literal: k += "c" + std::to_string(static_cast<unsigned>(item.literal)); break;
+            case ldml::EntityItem::Kind::Entity: k += "e[" + entityKey(p, item.entity) + "]"; break;
+            case ldml::EntityItem::Kind::Boundary: k += "$"; break;
+        }
+        k += item.optional ? "?," : ",";
+    }
+    return k;
+}
+
+static unsigned bitsFor(size_t n) {
+    unsigned b = 0;
+    while ((size_t{1} << b) <= n) b++;
+    return std::max(b, 1u);
+}
+
+static unsigned itemsMaxLength(const ldml::EntityGroupPlan & p, const std::vector<ldml::EntityItem> & items) {
+    unsigned n = 0;
+    for (const ldml::EntityItem & item : items) {
+        if (item.kind == ldml::EntityItem::Kind::Literal) n += 1;
+        else if (item.kind == ldml::EntityItem::Kind::Entity) n += p.entities[item.entity].lengths.back();
+    }
+    return n;
+}
+
+//  A group label in a kernel name (which names a file of the object cache):
+//  its characters other than letters and digits as '_' (as the transforms'
+//  names have '/', e.g. uk-uk_Latn/BGN).
+static std::string entityKernelLabel(const std::string & label) {
+    std::string l;
+    for (char c : label) l += std::isalnum(static_cast<unsigned char>(c)) ? c : '_';
+    return l;
+}
+
+//  The states of the before contexts matched against the converted text, where
+//  the closed form (§5.3) does not give them: the correction loop of an entity
+//  group (doc/ldml-entity-groups-plan.md §19).  The items of the before contexts
+//  are sets (a set, a literal character, or [$]: no characters, the text
+//  boundary); a character's class is the vector of the sets that contain it,
+//  and the text's start has the vector of the sets with the boundary.  The state
+//  at a position is the classes of the last k characters of the converted text
+//  before it (k: the most items of a before context), the start's class beyond
+//  the start.
+static constexpr size_t EntityMaxStates = 64;
+struct EntityStates {
+    std::vector<UCD::UnicodeSet> sets;
+    std::vector<bool> setBoundary;
+    //  (Each set's origin, for its stream: an entity, a literal character, or
+    //  neither, the text boundary alone.)
+    std::vector<int> setEntity;
+    std::vector<int> setLiteral;
+    unsigned k = 0;
+    std::vector<uint64_t> vectors;                  // by class
+    std::vector<UCD::UnicodeSet> classChars;        // by class (the start's may have none)
+    unsigned startClass = 0;
+    std::vector<std::vector<unsigned>> ruleItems;   // by rule, its before items' sets
+    std::vector<std::vector<unsigned>> resultClasses;   // by rule, its result's characters' classes
+    size_t states() const {
+        size_t n = 1;
+        for (unsigned i = 0; i < k; i++) n *= vectors.size();
+        return n;
+    }
+    //  A state's class at depth d (1: the last character), and the state after
+    //  appending a class.
+    unsigned classAt(size_t state, unsigned d) const {
+        for (unsigned i = 1; i < d; i++) state /= vectors.size();
+        return static_cast<unsigned>(state % vectors.size());
+    }
+    size_t shift(size_t state, unsigned c) const {
+        size_t n = 1;
+        for (unsigned i = 1; i < k; i++) n *= vectors.size();
+        return (state % n) * vectors.size() + c;
+    }
+    unsigned classOf(UCD::codepoint_t c) const {
+        uint64_t v = 0;
+        for (size_t j = 0; j < sets.size(); j++) if (sets[j].contains(c)) v |= uint64_t{1} << j;
+        return static_cast<unsigned>(std::find(vectors.begin(), vectors.end(), v) - vectors.begin());
+    }
+    //  Whether a rule's before context holds in a state.
+    bool holds(size_t rule, size_t state) const {
+        const std::vector<unsigned> & items = ruleItems[rule];
+        const unsigned n = static_cast<unsigned>(items.size());
+        for (unsigned i = 0; i < n; i++) {
+            const unsigned d = n - i;
+            if (!((vectors[classAt(state, d)] >> items[i]) & 1)) return false;
+        }
+        return true;
+    }
+};
+
+//  The states of an entity group's before contexts, or the reason they cannot
+//  be given.
+static std::string entityStates(const ldml::EntityGroupPlan & p, EntityStates & st) {
+    std::map<std::string, unsigned> setIndex;
+    auto setOf = [&](const UCD::UnicodeSet & chars, bool boundary, int entity, int literal) {
+        const std::string key = setKey(chars) + (boundary ? "$" : "");
+        auto f = setIndex.find(key);
+        if (f != setIndex.end()) return f->second;
+        st.sets.push_back(chars);
+        st.setBoundary.push_back(boundary);
+        st.setEntity.push_back(entity);
+        st.setLiteral.push_back(literal);
+        return setIndex[key] = static_cast<unsigned>(st.sets.size() - 1);
+    };
+    for (const ldml::EntityRule & r : p.rules) {
+        st.ruleItems.emplace_back();
+        for (const ldml::EntityItem & item : r.before) {
+            if (item.optional) return "an optional item in a before context";
+            switch (item.kind) {
+                case ldml::EntityItem::Kind::Literal:
+                    st.ruleItems.back().push_back(setOf(UCD::UnicodeSet(item.literal), false, -1, static_cast<int>(item.literal))); break;
+                case ldml::EntityItem::Kind::Boundary:
+                    st.ruleItems.back().push_back(setOf(UCD::UnicodeSet(), true, -1, -1)); break;
+                case ldml::EntityItem::Kind::Entity: {
+                    const ldml::Entity & x = p.entities[item.entity];
+                    if (!x.strings.empty()) return "a set with strings in a before context";
+                    st.ruleItems.back().push_back(setOf(x.chars, x.boundary, static_cast<int>(item.entity), -1));
+                    break;
+                }
+            }
+        }
+        st.k = std::max<unsigned>(st.k, static_cast<unsigned>(r.before.size()));
+    }
+    if (st.sets.size() > 60) return "more than 60 sets in before contexts";
+    //  The classes: the vectors of the parts of the codepoints, and the start's.
+    std::vector<UCD::UnicodeSet> parts{UCD::UnicodeSet(0, UCD::UNICODE_MAX)};
+    for (const UCD::UnicodeSet & set : st.sets) {
+        std::vector<UCD::UnicodeSet> next;
+        for (const UCD::UnicodeSet & part : parts) {
+            const UCD::UnicodeSet in = part & set, out = part - set;
+            if (!in.empty()) next.push_back(in);
+            if (!out.empty()) next.push_back(out);
+        }
+        parts = std::move(next);
+    }
+    for (const UCD::UnicodeSet & part : parts) {
+        uint64_t v = 0;
+        const UCD::codepoint_t c = part.begin()->first;
+        for (size_t j = 0; j < st.sets.size(); j++) if (st.sets[j].contains(c)) v |= uint64_t{1} << j;
+        const size_t i = std::find(st.vectors.begin(), st.vectors.end(), v) - st.vectors.begin();
+        if (i == st.vectors.size()) {
+            st.vectors.push_back(v);
+            st.classChars.push_back(part);
+        } else {
+            st.classChars[i] = st.classChars[i] + part;
+        }
+    }
+    uint64_t start = 0;
+    for (size_t j = 0; j < st.sets.size(); j++) if (st.setBoundary[j]) start |= uint64_t{1} << j;
+    const size_t i = std::find(st.vectors.begin(), st.vectors.end(), start) - st.vectors.begin();
+    if (i == st.vectors.size()) {
+        st.vectors.push_back(start);
+        st.classChars.emplace_back();
+    }
+    st.startClass = static_cast<unsigned>(i);
+    if (st.k == 0) st.k = 1;
+    if (st.states() > EntityMaxStates) return "more than " + std::to_string(EntityMaxStates) + " states of the before contexts";
+    for (const ldml::EntityRule & r : p.rules) {
+        st.resultClasses.emplace_back();
+        for (char32_t c : r.result) st.resultClasses.back().push_back(st.classOf(static_cast<UCD::codepoint_t>(c)));
+    }
+    return std::string();
+}
+
+//  Whether an entity group's before contexts are given by the correction loop
+//  (some rule has one, and the closed form does not apply).
+static bool entityLoop(const ldml::EntityGroupPlan & p);
+
+//  Whether some rule of an entity group has a before context (given by the
+//  closed form, see entityStep2Problem), and the stages and cycles of its
+//  selection: by the graph pruned of such rules where they cannot win within a
+//  match (the closed form), by the graph itself otherwise.
+static bool entityHasBefore(const ldml::EntityGroupPlan & p) {
+    for (const ldml::EntityRule & r : p.rules) if (!r.before.empty()) return true;
+    return false;
+}
+static bool entityLoop(const ldml::EntityGroupPlan & p) {
+    return entityHasBefore(p) && !p.closedForm;
+}
+//  Why the correction loop cannot give an entity group's before contexts, or "".
+static std::string entityLoopProblem(const ldml::EntityGroupPlan & p) {
+    if (!entityLoop(p)) return std::string();
+    EntityStates st;
+    return entityStates(p, st);
+}
+static const std::vector<unsigned> & entityStages(const ldml::EntityGroupPlan & p) {
+    return entityHasBefore(p) ? p.stagePruned : p.stage;
+}
+static const std::vector<size_t> & entityCycleRules(const ldml::EntityGroupPlan & p) {
+    return entityHasBefore(p) ? p.cycleRules : p.stageCycleRules;
+}
+
+//  The leaves of an entity group's rule Ifs (doc/ldml-entity-groups-plan.md
+//  §20): with the class layer's Div32 code, the rules by the Div32 blocks of
+//  their first sets (a rule whose first set has more than
+//  ClassLayerMaxSetBlocks blocks, none, or that may match the empty text or
+//  begin with the text boundary, at the top: outside the Ifs).  At a position,
+//  only the rules of the leaf of its character's block, and those at the top,
+//  may match.  Not with before contexts (their states are computed on all
+//  the rules' matches).
+struct EntityRuleLeaves {
+    std::map<UCD::codepoint_t, std::vector<size_t>> leaves;    // by block, the rules in order
+    std::vector<size_t> top;
+    bool apply = false;
+};
+static EntityRuleLeaves entityRuleLeaves(const ldml::EntityGroupPlan & p, const EntityCoding & c) {
+    EntityRuleLeaves l;
+    if (!EntityRuleIfs || !c.layered || entityHasBefore(p)) return l;
+    for (size_t i = 0; i < p.rules.size(); i++) {
+        const ldml::EntityRule & r = p.rules[i];
+        bool top = r.minLength == 0 || i >= p.firstSets.size() || p.firstSets[i].empty();
+        for (const ldml::EntityItem & item : r.items) {
+            if (item.kind == ldml::EntityItem::Kind::Boundary) top = true;
+            if (item.kind == ldml::EntityItem::Kind::Entity && p.entities[item.entity].boundary) top = true;
+            if (!item.optional) break;
+        }
+        const std::set<UCD::codepoint_t> b = top ? std::set<UCD::codepoint_t>() : setBlocks(p.firstSets[i], ClassLayerMaxSetBlocks);
+        if (top || b.empty() || b.size() > ClassLayerMaxSetBlocks) {
+            l.top.push_back(i);
+            continue;
+        }
+        for (UCD::codepoint_t k : b) l.leaves[k].push_back(i);
+    }
+    l.apply = !l.leaves.empty();
+    return l;
+}
+
+//  The matches of the rules of an entity group at each position (§5.1, §5.2):
+//  of the rule that applies there (the first in order that matches), W (its
+//  index + 1, 0: none); the positions deleted (the rest of the matches' texts,
+//  and the texts of the rules with empty results), Deleted; and the positions
+//  to insert after each match (its result's length - 1), Ins.
+class EntityMatch final : public PabloKernel {
+public:
+    EntityMatch(LLVMTypeSystemInterface & ts, const ldml::EntityGroupPlan & plan, const EntityCoding & coding,
+                const std::string & label, StreamSet * Classes, StreamSet * Externals, StreamSet * InText,
+                const std::vector<StreamSet *> & Props, const std::vector<StreamSet *> & StringSets,
+                StreamSet * W, StreamSet * Deleted, StreamSet * Ins,
+                const std::vector<unsigned> & selectors = {}, unsigned deletionSelector = 0, StreamSet * Sel = nullptr,
+                StreamSet * Mask = nullptr, StreamSet * Region = nullptr)
+    : PabloKernel(ts, "EntityMatch_" + entityKernelLabel(label) + "_"
+                      + getStringHash(signatureOf(plan, coding, selectors, deletionSelector, Mask != nullptr, Region != nullptr)),
+                  {}, outputs(W, Deleted, Ins, Sel))
+    , mPlan(plan), mCoding(coding), mSelectors(selectors), mDeletionSelector(deletionSelector)
+    , mSignature(signatureOf(plan, coding, selectors, deletionSelector, Mask != nullptr, Region != nullptr)) {
+        const unsigned la = lookahead(plan);
+        auto in = [&](const std::string & name, StreamSet * s) {
+            if (la > 0) mInputStreamSets.push_back(Binding{name, s, FixedRate(), LookAhead(la)});
+            else mInputStreamSets.push_back(Binding{name, s});
+        };
+        in("classes", Classes);
+        if (Externals) in("externals", Externals);
+        in("inText", InText);
+        for (size_t i = 0; i < Props.size(); i++) in("prop" + std::to_string(i), Props[i]);
+        for (size_t i = 0; i < StringSets.size(); i++) in("ss" + std::to_string(i), StringSets[i]);
+        if (Mask) in("mask", Mask);
+        if (Region) in("region", Region);
+        mHasMask = Mask != nullptr;
+        mHasRegion = Region != nullptr;
+        mHasExternals = Externals != nullptr;
+        mHasIns = Ins != nullptr;
+    }
+    static unsigned lookahead(const ldml::EntityGroupPlan & p) {
+        unsigned la = 0;
+        for (const ldml::EntityRule & r : p.rules) la = std::max(la, r.maxLength + itemsMaxLength(p, r.after));
+        return la;
+    }
+    static unsigned maxInsertion(const ldml::EntityGroupPlan & p) {
+        size_t m = 0;
+        for (const ldml::EntityRule & r : p.rules) if (r.result.size() > 1) m = std::max(m, r.result.size() - 1);
+        return static_cast<unsigned>(m);
+    }
+    static bool deletes(const ldml::EntityGroupPlan & p) {
+        for (const ldml::EntityRule & r : p.rules) if (r.result.empty() || r.maxLength > 1) return true;
+        return false;
+    }
+    static std::string signatureOf(const ldml::EntityGroupPlan & p, const EntityCoding & c,
+                                   const std::vector<unsigned> & selectors, unsigned deletionSelector, bool masked,
+                                   bool region) {
+        std::string sig = c.signature() + (masked ? "#masked" : "#") + (region ? "#region#" : "#");
+        if (!selectors.empty()) {
+            sig += "sel:";
+            for (unsigned x : selectors) sig += std::to_string(x) + ",";
+            sig += "del:" + std::to_string(deletionSelector) + "#";
+        }
+        for (const ldml::EntityRule & r : p.rules) {
+            sig += entityItemsKey(p, r.items) + "/" + entityItemsKey(p, r.after) + "→";
+            for (char32_t ch : r.result) sig += std::to_string(static_cast<unsigned>(ch)) + " ";
+            sig += ";";
+        }
+        sig += "stages:";
+        for (unsigned d : entityStages(p)) sig += std::to_string(d) + ",";
+        sig += "cycles:";
+        for (size_t c : entityCycleRules(p)) sig += std::to_string(c) + ",";
+        if (entityLoop(p)) sig += "loop";
+        else if (entityHasBefore(p)) sig += "state:" + entityKey(p, p.stateEntity);
+        if (entityRuleLeaves(p, c).apply) sig += "#ifs";
+        for (const ldml::EntityRule & r : p.rules) sig += "<" + entityItemsKey(p, r.before) + ">";
+        return sig;
+    }
+protected:
+    bool hasSignature() const override {return true;}
+    llvm::StringRef getSignature() const override {return mSignature;}
+    void generatePabloMethod() override;
+private:
+    static Bindings outputs(StreamSet * W, StreamSet * Deleted, StreamSet * Ins, StreamSet * Sel) {
+        if (Sel) return Bindings{Binding{"Sel", Sel}};
+        Bindings b{Binding{"W", W}, Binding{"Deleted", Deleted}};
+        if (Ins) b.emplace_back("Ins", Ins);
+        return b;
+    }
+    const ldml::EntityGroupPlan mPlan;
+    const EntityCoding mCoding;
+    //  (The hybrid: the selector of each rule's result, and of the deletion.)
+    const std::vector<unsigned> mSelectors;
+    const unsigned mDeletionSelector;
+    const std::string mSignature;
+    bool mHasExternals = false;
+    bool mHasIns = false;
+    //  Within a filter: the characters of the rules' texts must all be in the
+    //  mask (a match lies within a run of it); contexts see the whole text.
+    bool mHasMask = false;
+    //  With bounded regions (a group whose contexts are not line-bound, see
+    //  boundRegions): the contexts see the region of the match only, as a text
+    //  of its own (its start and end as the text's).
+    bool mHasRegion = false;
+};
+
+void EntityMatch::generatePabloMethod() {
+    PabloBuilder pb(getEntryScope());
+    const ldml::EntityGroupPlan & p = mPlan;
+    const std::vector<PabloAST *> classes = getInputStreamSet("classes");
+    const std::vector<PabloAST *> externals = mHasExternals ? getInputStreamSet("externals") : std::vector<PabloAST *>{};
+    PabloAST * const inText = getInputStreamSet("inText")[0];
+    PabloAST * const mask = mHasMask ? getInputStreamSet("mask")[0] : nullptr;
+    PabloAST * const region = mHasRegion ? getInputStreamSet("region")[0] : nullptr;
+    PabloAST * const zeroes = pb.createZeroes();
+    //  The builder of the scope being built (the entry scope, or a rule If's,
+    //  see entityRuleLeaves), whose number is in the memos' keys: an
+    //  expression of one If's body is not used in another's.
+    PabloBuilder * cb = &pb;
+    unsigned scope = 0;
+    const std::vector<size_t> propEntities = entitiesOfKind(p, ldml::Entity::Kind::Property);
+    const std::vector<size_t> ssEntities = entitiesOfKind(p, ldml::Entity::Kind::StringSet);
+    std::map<size_t, PabloAST *> props;
+    for (size_t i = 0; i < propEntities.size(); i++) props[propEntities[i]] = getInputStreamSet("prop" + std::to_string(i))[0];
+    std::map<size_t, std::vector<PabloAST *>> ss;
+    for (size_t i = 0; i < ssEntities.size(); i++) ss[ssEntities[i]] = getInputStreamSet("ss" + std::to_string(i));
+    //  An input stream looked ahead.
+    std::map<std::tuple<unsigned, PabloAST *, unsigned>, PabloAST *> ahead;
+    auto at = [&](PabloAST * s, unsigned o) -> PabloAST * {
+        if (o == 0) return s;
+        auto & a = ahead[{scope, s, o}];
+        if (a == nullptr) a = cb->createLookahead(s, o);
+        return a;
+    };
+    //  The code bits looked ahead (layered).
+    std::map<std::pair<unsigned, unsigned>, std::unique_ptr<cc::Parabix_CC_Compiler_Builder>> compilers;
+    std::map<std::tuple<std::string, unsigned, unsigned>, PabloAST *> classMemo;
+    auto classAt = [&](const UCD::UnicodeSet & set, unsigned o) -> PabloAST * {
+        if (set.empty()) return zeroes;
+        const std::string key = setKey(set);
+        auto f = classMemo.find({key, o, scope});
+        if (f != classMemo.end()) return f->second;
+        PabloAST * r;
+        const int i = mCoding.indexOf(set);
+        if (!mCoding.coding()) {
+            if (LLVM_UNLIKELY(i < 0)) llvm::report_fatal_error("EntityMatch: a set without a class stream");
+            r = at(classes[i], o);
+        } else if (mCoding.layered && i >= 0 && mCoding.layer.external[i] >= 0) {
+            r = at(externals[mCoding.layer.external[i]], o);
+        } else {
+            auto & c = compilers[{scope, o}];
+            if (!c) {
+                std::vector<PabloAST *> bits;
+                for (PabloAST * b : classes) bits.push_back(at(b, o));
+                bits.resize(std::max<size_t>(bits.size(), 21), zeroes);
+                c = std::make_unique<cc::Parabix_CC_Compiler_Builder>(bits);
+            }
+            UCD::UnicodeSet codes;
+            if (LLVM_UNLIKELY(!mCoding.codesOf(set, codes))) llvm::report_fatal_error("EntityMatch: a set the code does not express");
+            r = cb->createAnd(c->compileCC(re::makeCC(UCD::UnicodeSet(codes), &cc::Unicode), *cb), at(inText, o));
+        }
+        classMemo.emplace(std::make_tuple(key, o, scope), r);
+        return r;
+    };
+    //  A property set's expression.
+    std::function<PabloAST * (const re::RE *, unsigned)> evalSet = [&](const re::RE * re, unsigned o) -> PabloAST * {
+        if (const re::PropertyExpression * pe = dyn_cast<re::PropertyExpression>(re)) {
+            const std::string text = ldml::printUnicodeSet(pe);
+            for (size_t e : propEntities) {
+                if (p.entities[e].text == text) return at(props[e], o);
+            }
+            llvm::report_fatal_error("EntityMatch: a property without a stream");
+        } else if (const re::Name * n = dyn_cast<re::Name>(re)) {
+            return evalSet(n->getDefinition(), o);
+        } else if (const re::Alt * alt = dyn_cast<re::Alt>(re)) {
+            PabloAST * r = zeroes;
+            for (const re::RE * a : *alt) {
+                if (ldml::isBoundary(a)) continue;
+                r = cb->createOr(r, evalSet(a, o));
+            }
+            return r;
+        } else if (const re::Diff * d = dyn_cast<re::Diff>(re)) {
+            return cb->createAnd(evalSet(d->getLH(), o), cb->createNot(evalSet(d->getRH(), o)));
+        } else if (const re::Intersect * x = dyn_cast<re::Intersect>(re)) {
+            return cb->createAnd(evalSet(x->getLH(), o), evalSet(x->getRH(), o));
+        } else if (isa<re::Any>(re)) {
+            return at(inText, o);
+        } else if (const re::CC * cc = dyn_cast<re::CC>(re)) {
+            return classAt(*cc, o);
+        }
+        llvm::report_fatal_error("EntityMatch: an unsupported property set");
+    };
+    //  The longest match of an entity at offset o has length k; within a filter,
+    //  a match of length k (any: the string sets' streams are then of all their
+    //  matches, see entityInputs), of which the longest within the run is
+    //  chosen by longestAt.
+    std::map<std::tuple<size_t, unsigned, unsigned, unsigned>, PabloAST *> lenMemo;
+    std::function<PabloAST * (size_t, unsigned, unsigned)> len = [&](size_t e, unsigned k, unsigned o) -> PabloAST * {
+        auto f = lenMemo.find({e, k, o, scope});
+        if (f != lenMemo.end()) return f->second;
+        const ldml::Entity & x = p.entities[e];
+        PabloAST * r = zeroes;
+        switch (x.kind) {
+            case ldml::Entity::Kind::PureSet:
+                if (k == 1) r = classAt(x.chars, o);
+                break;
+            case ldml::Entity::Kind::Property:
+                if (k == 1) r = cb->createAnd(at(props[e], o), at(inText, o));
+                break;
+            case ldml::Entity::Kind::PropertySet:
+                if (k == 1) r = cb->createAnd(evalSet(x.re, o), at(inText, o));
+                break;
+            case ldml::Entity::Kind::StringSet: {
+                const auto it = std::lower_bound(x.lengths.begin(), x.lengths.end(), k);
+                if (it != x.lengths.end() && *it == k) r = at(ss[e][it - x.lengths.begin()], o);
+                break;
+            }
+            case ldml::Entity::Kind::Union: {
+                for (size_t op : x.operands) r = cb->createOr(r, len(op, k, o));
+                if (mask) break;
+                for (unsigned longer : x.lengths) {
+                    if (longer > k) r = cb->createAnd(r, cb->createNot(len(e, longer, o)));
+                }
+                break;
+            }
+        }
+        lenMemo.emplace(std::make_tuple(e, k, o, scope), r);
+        return r;
+    };
+    //  Within a filter, the positions o to o + k - 1 all in the mask: within the
+    //  run of the text's first position (ICU applies the rules to each run of
+    //  the filter's characters as if the text ended there; contexts see the
+    //  whole text).
+    //  (Likewise, with bounded regions, the positions of an after context all in
+    //  the region: inRunOf(region, ...).  The positions before o are in the run,
+    //  as those of the items before.)
+    std::map<std::tuple<PabloAST *, unsigned, unsigned, unsigned>, PabloAST *> maskMemo;
+    auto inRunOf = [&](PabloAST * run, unsigned o, unsigned k) -> PabloAST * {
+        auto & m = maskMemo[{run, o, k, scope}];
+        if (m == nullptr) {
+            m = at(run, o);
+            for (unsigned j = 1; j < k; j++) m = cb->createAnd(m, at(run, o + j));
+        }
+        return m;
+    };
+    auto inRun = [&](unsigned o, unsigned k) {return inRunOf(mask, o, k);};
+    //  The longest match of an entity at offset o has length k: in a text within
+    //  a filter (run), the longest that fits within the run.
+    //  (The run: the mask for a text; for a context, the region with bounded
+    //  regions, none otherwise.)
+    std::map<std::tuple<size_t, unsigned, unsigned, bool, unsigned>, PabloAST *> longestMemo;
+    auto longestAt = [&](size_t e, unsigned k, unsigned o, bool text) -> PabloAST * {
+        if (!mask) return len(e, k, o);
+        auto & r = longestMemo[{e, k, o, text, scope}];
+        if (r) return r;
+        PabloAST * const run = text ? mask : region;
+        auto fits = [&](unsigned l) {return run ? cb->createAnd(len(e, l, o), inRunOf(run, o, l)) : len(e, l, o);};
+        r = fits(k);
+        for (unsigned longer : p.entities[e].lengths) {
+            if (longer > k) r = cb->createAnd(r, cb->createNot(fits(longer)));
+        }
+        return r;
+    };
+    auto start = [&](size_t e, unsigned o, bool run) {
+        PabloAST * r = zeroes;
+        for (unsigned k : p.entities[e].lengths) r = cb->createOr(r, longestAt(e, k, o, run));
+        return r;
+    };
+    //  The end of the text (or, with bounded regions, of the region) at offset o
+    //  of an after context (the positions before o are within it).
+    auto pastEnd = [&](unsigned o) -> PabloAST * {
+        return cb->createNot(at(region ? region : inText, o));
+    };
+    //  The end of the run of a text at offset o: a set of the text with the
+    //  text boundary ([$], [^c]) matches nothing there, as at the end of the
+    //  text (each run of a filter is transformed as a text of its own; the
+    //  after contexts see beyond it).
+    auto runEnd = [&](unsigned o) -> PabloAST * {
+        return cb->createNot(at(mask ? mask : (region ? region : inText), o));
+    };
+    //  The paths of a sequence of items: (condition, offset after them).
+    using Paths = std::vector<std::pair<PabloAST *, unsigned>>;
+    auto extend = [&](const Paths & in, const std::vector<ldml::EntityItem> & items, bool context) {
+        Paths paths = in;
+        for (const ldml::EntityItem & item : items) {
+            Paths next;
+            for (const auto & [cond, o] : paths) {
+                if (item.kind == ldml::EntityItem::Kind::Boundary) {
+                    next.emplace_back(cb->createAnd(cond, context ? pastEnd(o) : runEnd(o)), o);
+                } else if (item.kind == ldml::EntityItem::Kind::Literal) {
+                    PabloAST * c = classAt(UCD::UnicodeSet(item.literal), o);
+                    if (mask && !context) c = cb->createAnd(c, inRun(o, 1));
+                    if (region && context) c = cb->createAnd(c, at(region, o));
+                    next.emplace_back(cb->createAnd(cond, c), o + 1);
+                    if (item.optional) next.emplace_back(cb->createAnd(cond, cb->createNot(c)), o);
+                } else {
+                    const ldml::Entity & x = p.entities[item.entity];
+                    for (unsigned k : x.lengths) next.emplace_back(cb->createAnd(cond, longestAt(item.entity, k, o, !context)), o + k);
+                    if (x.boundary) next.emplace_back(cb->createAnd(cond, context ? pastEnd(o) : runEnd(o)), o);
+                    if (item.optional) next.emplace_back(cb->createAnd(cond, cb->createNot(start(item.entity, o, !context))), o);
+                }
+            }
+            paths = std::move(next);
+        }
+        return paths;
+    };
+    const unsigned maxLength = [&] {unsigned m = 1; for (const ldml::EntityRule & r : p.rules) m = std::max(m, r.maxLength); return m;}();
+    //  Each rule's matches by length (its text and after context), in the
+    //  scope being built.  (With rule Ifs, those of the rules at the top only,
+    //  the others' in their leaves.)
+    auto ruleMatches = [&](size_t i) {
+        const ldml::EntityRule & r = p.rules[i];
+        std::map<unsigned, PabloAST *> byLength;
+        for (const auto & [cond, l] : extend({{inText, 0}}, r.items, false)) {
+            PabloAST * m = zeroes;
+            for (const auto & a : extend({{cond, l}}, r.after, true)) m = cb->createOr(m, a.first);
+            auto & b = byLength[l];
+            b = b ? cb->createOr(b, m) : m;
+        }
+        return byLength;
+    };
+    const EntityRuleLeaves leaves = entityRuleLeaves(p, mCoding);
+    std::vector<std::map<unsigned, PabloAST *>> matchesByLength(p.rules.size());
+    if (leaves.apply) {
+        for (size_t i : leaves.top) matchesByLength[i] = ruleMatches(i);
+    } else {
+        for (size_t i = 0; i < p.rules.size(); i++) matchesByLength[i] = ruleMatches(i);
+    }
+    //  The rule that wins at each position (the first that matches there), with
+    //  its matches by length, given the state of the before contexts: whether
+    //  the converted text before the position ends with a character of the
+    //  state's set (or is empty, if the set has the text boundary); a rule with
+    //  a before context matches only in state 1 (§5.3).
+    const bool hasBefore = entityHasBefore(p);
+    auto winnersIf = [&](const std::function<bool (size_t)> & holds, std::vector<PabloAST *> & wins,
+                         std::vector<std::map<unsigned, PabloAST *>> & byLength) {
+        PabloAST * prior = zeroes;
+        for (size_t i = 0; i < p.rules.size(); i++) {
+            wins.push_back(zeroes);
+            byLength.emplace_back();
+            if (!holds(i)) continue;
+            PabloAST * match = zeroes;
+            for (const auto & [l, m] : matchesByLength[i]) match = pb.createOr(match, m);
+            wins.back() = pb.createAnd(match, pb.createNot(prior));
+            prior = pb.createOr(prior, match);
+            for (const auto & [l, m] : matchesByLength[i]) byLength.back()[l] = pb.createAnd(wins.back(), m);
+        }
+    };
+    auto winners = [&](bool state, std::vector<PabloAST *> & wins, std::vector<std::map<unsigned, PabloAST *>> & byLength) {
+        winnersIf([&](size_t i) {return p.rules[i].before.empty() || state;}, wins, byLength);
+    };
+    std::vector<PabloAST *> wins;
+    std::vector<std::map<unsigned, PabloAST *>> winsByLength;
+    const bool loop = entityLoop(p);
+    const std::vector<unsigned> & stage = entityStages(p);
+    const std::vector<size_t> & cycle = entityCycleRules(p);
+    //  The values accumulated over the rule Ifs, by name (Vars, created at
+    //  their first use: the entry scope then precedes the If being built), and
+    //  those of the scope being built (assigned to them by flush, within the
+    //  scope's condition).
+    std::map<std::string, Var *> accVars;
+    std::map<std::string, PabloAST *> accLocal;
+    auto acc = [&](const std::string & name, PabloAST * x) {
+        const auto f = accLocal.find(name);
+        accLocal[name] = f == accLocal.end() ? x : cb->createOr(f->second, x);
+    };
+    auto flush = [&](PabloAST * cond) {
+        for (const auto & [name, x] : accLocal) {
+            Var *& v = accVars[name];
+            if (v == nullptr) v = pb.createVar("acc_" + name, zeroes);
+            cb->createAssign(v, cb->createOr(v, cb->createAnd(x, cond)));
+        }
+        accLocal.clear();
+    };
+    auto accVar = [&](const std::string & name) -> PabloAST * {
+        const auto f = accVars.find(name);
+        return f == accVars.end() ? zeroes : f->second;
+    };
+    if (loop) {
+        //  The correction loop (§19): the cursors and their states, from the
+        //  positions where they are known (the starts, and after k characters
+        //  that no rule converts), along the transitions of the winners in each
+        //  state, in a While loop whose Vars accumulate.
+        EntityStates st;
+        if (LLVM_UNLIKELY(!entityStates(p, st).empty())) llvm::report_fatal_error("EntityMatch: before contexts without states");
+        const size_t S = st.states();
+        const unsigned N = static_cast<unsigned>(st.vectors.size());
+        PabloAST * const within = region ? region : inText;
+        //  The sets' streams, and the classes' (the characters of each class).
+        std::vector<PabloAST *> setStream;
+        for (size_t j = 0; j < st.sets.size(); j++) {
+            if (st.setEntity[j] >= 0) setStream.push_back(len(static_cast<size_t>(st.setEntity[j]), 1, 0));
+            else if (st.setLiteral[j] >= 0) setStream.push_back(classAt(UCD::UnicodeSet(static_cast<UCD::codepoint_t>(st.setLiteral[j])), 0));
+            else setStream.push_back(zeroes);
+        }
+        std::vector<PabloAST *> classStream(N, zeroes);
+        for (unsigned c = 0; c < N; c++) {
+            if (st.classChars[c].empty()) continue;
+            PabloAST * x = inText;
+            for (size_t j = 0; j < st.sets.size(); j++) {
+                x = pb.createAnd(x, ((st.vectors[c] >> j) & 1) ? setStream[j] : pb.createNot(setStream[j]));
+            }
+            classStream[c] = x;
+        }
+        //  The positions that no rule's text may cover (whatever the before
+        //  contexts): never converted, and never within a match.
+        PabloAST * spans = zeroes;
+        for (const auto & byLength : matchesByLength) {
+            for (const auto & [l, m] : byLength) {
+                for (unsigned j = 0; j < l; j++) spans = pb.createOr(spans, j ? pb.createAdvance(m, j) : m);
+            }
+        }
+        PabloAST * const barrier = pb.createAnd(within, pb.createNot(spans));
+        //  The positions known: a state's classes, each that of a barrier at its
+        //  depth, or the start's beyond the start (of the text or region).
+        std::vector<PabloAST *> inside(st.k + 1, nullptr);
+        for (unsigned i = 1; i <= st.k; i++) {
+            PabloAST * const back = pb.createAdvance(within, i);
+            inside[i] = i == 1 ? back : pb.createAnd(inside[i - 1], back);
+        }
+        std::vector<PabloAST *> known(S, zeroes);
+        for (size_t sigma = 0; sigma < S; sigma++) {
+            PabloAST * x = within;
+            for (unsigned d = 1; d <= st.k; d++) {
+                const unsigned c = st.classAt(sigma, d);
+                PabloAST * comp = pb.createAnd(inside[d], pb.createAdvance(pb.createAnd(barrier, classStream[c]), d));
+                if (c == st.startClass) comp = pb.createOr(comp, pb.createNot(inside[d]));
+                x = pb.createAnd(x, comp);
+            }
+            known[sigma] = x;
+        }
+        //  The winners in each state, and the transitions: by (state after,
+        //  length), the positions in each state from which they go there.
+        std::vector<std::vector<PabloAST *>> winsIn(S);
+        std::vector<std::vector<std::map<unsigned, PabloAST *>>> byLengthIn(S);
+        std::map<std::pair<size_t, unsigned>, std::vector<PabloAST *>> go;     // (to, length) -> by state from
+        auto addGo = [&](size_t from, size_t to, unsigned l, PabloAST * cond) {
+            auto & g = go[{to, l}];
+            if (g.empty()) g.assign(S, zeroes);
+            g[from] = pb.createOr(g[from], cond);
+        };
+        for (size_t sigma = 0; sigma < S; sigma++) {
+            winnersIf([&](size_t i) {return st.holds(i, sigma);}, winsIn[sigma], byLengthIn[sigma]);
+            PabloAST * any = zeroes;
+            for (size_t i = 0; i < p.rules.size(); i++) {
+                size_t to = sigma;
+                for (unsigned c : st.resultClasses[i]) to = st.shift(to, c);
+                for (const auto & [l, m] : byLengthIn[sigma][i]) addGo(sigma, to, l, m);
+                any = pb.createOr(any, winsIn[sigma][i]);
+            }
+            PabloAST * const none = pb.createAnd(inText, pb.createNot(any));
+            for (unsigned c = 0; c < N; c++) {
+                if (st.classChars[c].empty()) continue;
+                addGo(sigma, st.shift(sigma, c), 1, pb.createAnd(none, classStream[c]));
+            }
+        }
+        //  (A transition lands within the text or region of its start.)
+        PabloAST * const landing = pb.createAnd(inText, pb.createAdvance(within, 1));
+        std::vector<Var *> reach;
+        PabloAST * initial = zeroes;
+        for (size_t sigma = 0; sigma < S; sigma++) {
+            reach.push_back(pb.createVar("reach" + std::to_string(sigma), known[sigma]));
+            initial = pb.createOr(initial, known[sigma]);
+        }
+        Var * const done = pb.createVar("cursorsDone", zeroes);
+        Var * const pending = pb.createVar("cursorsPending", initial);
+        PabloBuilder wb = pb.createScope();
+        {
+            std::vector<PabloAST *> frontier(S);
+            PabloAST * all = zeroes;
+            for (size_t sigma = 0; sigma < S; sigma++) {
+                frontier[sigma] = wb.createAnd(reach[sigma], wb.createNot(done));
+                all = wb.createOr(all, frontier[sigma]);
+            }
+            PabloAST * const nowDone = wb.createOr(done, all);
+            std::vector<PabloAST *> next(S, zeroes);
+            for (const auto & [key, from] : go) {
+                PabloAST * x = zeroes;
+                for (size_t sigma = 0; sigma < S; sigma++) x = wb.createOr(x, wb.createAnd(frontier[sigma], from[sigma]));
+                next[key.first] = wb.createOr(next[key.first], wb.createAdvance(x, key.second));
+            }
+            PabloAST * reached = zeroes;
+            for (size_t sigma = 0; sigma < S; sigma++) {
+                PabloAST * const r = wb.createOr(reach[sigma], wb.createAnd(next[sigma], landing));
+                wb.createAssign(reach[sigma], r);
+                reached = wb.createOr(reached, r);
+            }
+            wb.createAssign(done, nowDone);
+            wb.createAssign(pending, wb.createAnd(reached, wb.createNot(nowDone)));
+        }
+        pb.createWhile(pending, wb);
+        //  The matches applied: where they win, at a cursor, in its state.
+        for (size_t i = 0; i < p.rules.size(); i++) {
+            wins.push_back(zeroes);
+            winsByLength.emplace_back();
+            for (const auto & [l, m] : matchesByLength[i]) winsByLength.back()[l] = zeroes;
+            for (size_t sigma = 0; sigma < S; sigma++) {
+                wins.back() = pb.createOr(wins.back(), pb.createAnd(reach[sigma], winsIn[sigma][i]));
+                for (const auto & [l, m] : byLengthIn[sigma][i]) {
+                    winsByLength.back()[l] = pb.createOr(winsByLength.back()[l], pb.createAnd(reach[sigma], m));
+                }
+            }
+        }
+    } else if (!hasBefore && leaves.apply) {
+        //  The rule Ifs (§20): in each leaf (an If on the block of its
+        //  character), the winners among its rules and those at the top (the
+        //  only ones that may match there), in order; at the positions of no
+        //  leaf, among those at the top.  A rule that applies where it wins
+        //  (stage 0, on no cycle) adds its results to the accumulated values;
+        //  the others' wins are accumulated for the selection by stages.
+        auto isFinal = [&](size_t i) {
+            return (stage.empty() ? 0 : stage[i]) == 0 && std::find(cycle.begin(), cycle.end(), i) == cycle.end();
+        };
+        const unsigned outBits = getOutputStreamSet(0)->getNumElements();
+        const unsigned insBits = mSelectors.empty() && mHasIns ? getOutputStreamSet(2)->getNumElements() : 0;
+        std::vector<std::set<unsigned>> ruleLengths(p.rules.size());
+        auto applyWin = [&](size_t i, PabloAST * win, const std::map<unsigned, PabloAST *> & byLength) {
+            if (!isFinal(i)) {
+                acc("win_" + std::to_string(i), win);
+                for (const auto & [l, m] : byLength) {
+                    acc("winlen_" + std::to_string(i) + "_" + std::to_string(l), m);
+                    ruleLengths[i].insert(l);
+                }
+                return;
+            }
+            for (const auto & [l, m] : byLength) acc("len_" + std::to_string(l), m);
+            if (!mSelectors.empty()) {
+                for (unsigned b = 0; b < outBits; b++) if ((mSelectors[i] >> b) & 1) acc("sel_" + std::to_string(b), win);
+                return;
+            }
+            for (unsigned b = 0; b < outBits; b++) if (((i + 1) >> b) & 1) acc("w_" + std::to_string(b), win);
+            const size_t m = p.rules[i].result.size();
+            if (m == 0) acc("del", win);
+            for (unsigned b = 0; b < insBits; b++) if (m > 1 && (((m - 1) >> b) & 1)) acc("ins_" + std::to_string(b), win);
+        };
+        const std::set<size_t> atTop(leaves.top.begin(), leaves.top.end());
+        auto winnersOf = [&](const std::vector<size_t> & rules) {
+            PabloAST * prior = zeroes;
+            for (size_t i : rules) {
+                const std::map<unsigned, PabloAST *> byLength = atTop.count(i) ? matchesByLength[i] : ruleMatches(i);
+                PabloAST * match = zeroes;
+                for (const auto & [l, m] : byLength) match = cb->createOr(match, m);
+                PabloAST * const win = cb->createAnd(match, cb->createNot(prior));
+                prior = cb->createOr(prior, match);
+                std::map<unsigned, PabloAST *> winByLength;
+                for (const auto & [l, m] : byLength) winByLength[l] = byLength.size() == 1 ? win : cb->createAnd(win, m);
+                applyWin(i, win, winByLength);
+            }
+        };
+        PabloAST * anyLeaf = zeroes;
+        unsigned scopes = 0;
+        for (const auto & [block, rules] : leaves.leaves) {
+            UCD::UnicodeSet chars;
+            chars.insert_range(block << ClassLayerShift, ((block + 1) << ClassLayerShift) - 1);
+            PabloAST * const cond = classAt(chars, 0);
+            if (!leaves.top.empty()) anyLeaf = pb.createOr(anyLeaf, cond);
+            std::vector<size_t> merged;
+            std::merge(rules.begin(), rules.end(), leaves.top.begin(), leaves.top.end(), std::back_inserter(merged));
+            PabloBuilder ib = pb.createScope();
+            cb = &ib;
+            scope = ++scopes;
+            winnersOf(merged);
+            flush(cond);
+            cb = &pb;
+            scope = 0;
+            pb.createIf(cond, ib);
+        }
+        if (!leaves.top.empty()) {
+            winnersOf(leaves.top);
+            flush(pb.createAnd(inText, pb.createNot(anyLeaf)));
+        }
+        for (size_t i = 0; i < p.rules.size(); i++) {
+            wins.push_back(nullptr);
+            winsByLength.emplace_back();
+            if (isFinal(i)) continue;
+            wins.back() = accVar("win_" + std::to_string(i));
+            for (unsigned l : ruleLengths[i]) {
+                winsByLength.back()[l] = accVar("winlen_" + std::to_string(i) + "_" + std::to_string(l));
+            }
+        }
+    } else if (!hasBefore) {
+        winners(true, wins, winsByLength);
+    } else {
+        std::vector<PabloAST *> wins0, wins1;
+        std::vector<std::map<unsigned, PabloAST *>> byLength0, byLength1;
+        winners(false, wins0, byLength0);
+        winners(true, wins1, byLength1);
+        //  The closed form (§5.3): the state is 1 after a character of the set
+        //  (which no rule converts), and at the start of the text if the set has
+        //  the boundary, and through the deletions of one position decided in
+        //  state 1 (no other rule changes it: its results end with characters
+        //  not in the set, and the deletions in state 1 are of one position).
+        //  (With bounded regions, the start of each region as the start of the
+        //  text, and a character of the set only within the region.)
+        const size_t C = p.stateEntity;
+        PabloAST * const within = region ? region : inText;
+        PabloAST * start = pb.createAdvance(len(C, 1, 0), 1);
+        if (region) start = pb.createAnd(start, pb.createAdvance(region, 1));
+        if (p.entities[C].boundary) start = pb.createOr(start, pb.createAnd(within, pb.createNot(pb.createAdvance(within, 1))));
+        PabloAST * deleted1 = zeroes;
+        for (size_t i = 0; i < p.rules.size(); i++) {
+            const auto f = byLength1[i].find(1);
+            if (p.rules[i].result.empty() && f != byLength1[i].end()) deleted1 = pb.createOr(deleted1, f->second);
+        }
+        PabloAST * const state = pb.createAnd(pb.createMatchStar(start, deleted1), inText, "state");
+        PabloAST * const notState = pb.createNot(state);
+        for (size_t i = 0; i < p.rules.size(); i++) {
+            wins.push_back(pb.createOr(pb.createAnd(state, wins1[i]), pb.createAnd(notState, wins0[i])));
+            winsByLength.emplace_back();
+            for (const auto & [l, m] : matchesByLength[i]) {
+                PabloAST * const w1 = byLength1[i].count(l) ? byLength1[i][l] : zeroes;
+                PabloAST * const w0 = byLength0[i].count(l) ? byLength0[i][l] : zeroes;
+                winsByLength.back()[l] = pb.createOr(pb.createAnd(state, w1), pb.createAnd(notState, w0));
+            }
+        }
+    }
+    //  The selection (§5.4): a match applies unless it begins within a match
+    //  that applies.  A rule of stage 0 (that may begin within no rule's
+    //  match) applies where it wins; a rule of stage d, where it wins outside
+    //  the matches applied of the rules of the stages before (the only ones
+    //  within whose matches it may begin, other than those of its own cycle).
+    //  The rules of a cycle (that may begin within matches of each other or
+    //  themselves, as $AVowel ː? ʔ $AVowel ː?) are then selected from the left
+    //  among themselves, in a While loop.
+    const unsigned stages = stage.empty() ? 1 : *std::max_element(stage.begin(), stage.end()) + 1;
+    //  The positions after the first of the matches applied, of lengths by
+    //  their starts (startLen).
+    //  (With rule Ifs, from the rules that apply where they win.)
+    std::vector<PabloAST *> startLen(maxLength + 1, zeroes);
+    for (unsigned l = 1; l <= maxLength; l++) startLen[l] = accVar("len_" + std::to_string(l));
+    //  The positions after the first of matches given by their starts by length.
+    auto interiorOf = [&](PabloBuilder & b, const std::vector<PabloAST *> & byLength) {
+        PabloAST * r = zeroes;
+        for (unsigned j = 1; j < maxLength; j++) {
+            PabloAST * longer = zeroes;
+            for (unsigned l = j + 1; l <= maxLength; l++) longer = b.createOr(longer, byLength[l]);
+            r = b.createOr(r, b.createAdvance(longer, j));
+        }
+        return r;
+    };
+    if (loop) {
+        //  (The loop decides the cursors: a match applies where it begins at one.)
+        for (size_t i = 0; i < wins.size(); i++) {
+            for (const auto & [l, m] : winsByLength[i]) startLen[l] = pb.createOr(startLen[l], m);
+        }
+    }
+    for (unsigned d = 0; d < (loop ? 0 : stages); d++) {
+        PabloAST * const covered = d == 0 ? zeroes : interiorOf(pb, startLen);
+        std::vector<size_t> inCycle;
+        for (size_t i = 0; i < wins.size(); i++) {
+            if (wins[i] == nullptr || (stage.empty() ? 0 : stage[i]) != d) continue;
+            if (d > 0) {
+                wins[i] = pb.createAnd(wins[i], pb.createNot(covered));
+                for (auto & [l, m] : winsByLength[i]) m = pb.createAnd(m, pb.createNot(covered));
+            }
+            if (std::find(cycle.begin(), cycle.end(), i) != cycle.end()) {
+                inCycle.push_back(i);
+                continue;
+            }
+            for (const auto & [l, m] : winsByLength[i]) startLen[l] = pb.createOr(startLen[l], m);
+        }
+        if (inCycle.empty()) continue;
+        //  The candidates of the cycle's rules, by length.
+        std::vector<PabloAST *> cand(maxLength + 1, zeroes);
+        PabloAST * all = zeroes;
+        for (size_t i : inCycle) {
+            for (const auto & [l, m] : winsByLength[i]) {
+                cand[l] = pb.createOr(cand[l], m);
+                all = pb.createOr(all, m);
+            }
+        }
+        //  From the left: a candidate within no live candidate (not rejected)
+        //  is accepted; the candidates within the accepted ones are rejected.
+        //  Accepted and rejected accumulate (a While's carries: the carry-in of
+        //  an Advance is read in its first iteration only, and the carry-outs of
+        //  the iterations are ORed).  The test of the live candidates covering
+        //  a candidate advances a value that is not accumulated: in the first
+        //  iteration after a block boundary it may still see the candidates of
+        //  the previous block that were rejected, which only delays an
+        //  acceptance to the next iteration (the ones accepted there have
+        //  rejected theirs in the first iteration, by the carry of the
+        //  accepted).
+        Var * const accepted = pb.createVar("cycleAccepted", zeroes);
+        Var * const rejected = pb.createVar("cycleRejected", zeroes);
+        Var * const pending = pb.createVar("cyclePending", all);
+        PabloBuilder wb = pb.createScope();
+        {
+            std::vector<PabloAST *> live(maxLength + 1, zeroes);
+            for (unsigned l = 1; l <= maxLength; l++) live[l] = wb.createAnd(cand[l], wb.createNot(rejected));
+            PabloAST * const coveredByLive = interiorOf(wb, live);
+            PabloAST * const undecided = wb.createAnd(all, wb.createNot(wb.createOr(accepted, rejected)));
+            PabloAST * const newAccepted = wb.createAnd(undecided, wb.createNot(coveredByLive));
+            PabloAST * const acc = wb.createOr(accepted, newAccepted);
+            std::vector<PabloAST *> fresh(maxLength + 1, zeroes);
+            for (unsigned l = 1; l <= maxLength; l++) fresh[l] = wb.createAnd(cand[l], newAccepted);
+            PabloAST * const newRejected = wb.createAnd(wb.createAnd(all, wb.createNot(acc)), interiorOf(wb, fresh));
+            PabloAST * const rej = wb.createOr(rejected, newRejected);
+            wb.createAssign(accepted, acc);
+            wb.createAssign(rejected, rej);
+            wb.createAssign(pending, wb.createAnd(all, wb.createNot(wb.createOr(acc, rej))));
+        }
+        pb.createWhile(pending, wb);
+        for (size_t i : inCycle) {
+            wins[i] = pb.createAnd(wins[i], accepted);
+            for (auto & [l, m] : winsByLength[i]) {
+                m = pb.createAnd(m, accepted);
+                startLen[l] = pb.createOr(startLen[l], m);
+            }
+        }
+    }
+    //  The hybrid: the selector of the result of the rule applied at the first
+    //  position of each match, and of the deletion at the others.
+    if (!mSelectors.empty()) {
+        const unsigned selBits = getOutputStreamSet(0)->getNumElements();
+        std::vector<PabloAST *> sel(selBits, zeroes);
+        PabloAST * const rest = interiorOf(pb, startLen);
+        for (unsigned b = 0; b < selBits; b++) {
+            sel[b] = accVar("sel_" + std::to_string(b));
+            for (size_t i = 0; i < wins.size(); i++) if (wins[i] && ((mSelectors[i] >> b) & 1)) sel[b] = pb.createOr(sel[b], wins[i]);
+            if ((mDeletionSelector >> b) & 1) sel[b] = pb.createOr(sel[b], rest);
+            sel[b] = pb.createInFile(sel[b]);
+        }
+        writeOutputStreamSet("Sel", sel);
+        return;
+    }
+    //  W: the rule's index + 1.
+    const unsigned wBits = getOutputStreamSet(0)->getNumElements();
+    std::vector<PabloAST *> w(wBits, zeroes);
+    std::vector<PabloAST *> ins(mHasIns ? getOutputStreamSet(2)->getNumElements() : 0, zeroes);
+    for (unsigned b = 0; b < wBits; b++) w[b] = accVar("w_" + std::to_string(b));
+    for (unsigned b = 0; b < ins.size(); b++) ins[b] = accVar("ins_" + std::to_string(b));
+    PabloAST * deleted = accVar("del");
+    for (size_t i = 0; i < wins.size(); i++) {
+        if (wins[i] == nullptr) continue;
+        for (unsigned b = 0; b < wBits; b++) if (((i + 1) >> b) & 1) w[b] = pb.createOr(w[b], wins[i]);
+        const size_t m = p.rules[i].result.size();
+        if (m == 0) deleted = pb.createOr(deleted, wins[i]);
+        for (unsigned b = 0; b < ins.size(); b++) if (m > 1 && (((m - 1) >> b) & 1)) ins[b] = pb.createOr(ins[b], wins[i]);
+    }
+    //  The rest of each match's text.
+    deleted = pb.createOr(deleted, interiorOf(pb, startLen));
+    writeOutputStreamSet("W", w);
+    writeOutputStreamSet("Deleted", std::vector<PabloAST *>{pb.createInFile(deleted)});
+    if (mHasIns) writeOutputStreamSet("Ins", ins);
+}
+
+//  The results of an entity group's rules written at the positions of their
+//  matches (§5.5): at the first position of a match (W, the rule's index + 1),
+//  the first character of its result; at the positions inserted after it, the
+//  rest.  (The rest of its text, and the texts of empty results, are deleted
+//  after it.)
+class EntityApply final : public PabloKernel {
+public:
+    EntityApply(LLVMTypeSystemInterface & ts, const ldml::EntityGroupPlan & plan, const std::string & label,
+                StreamSet * U21, StreamSet * W, StreamSet * Out)
+    : PabloKernel(ts, "EntityApply_" + entityKernelLabel(label) + "_" + getStringHash(resultsOf(plan) + ":" + std::to_string(W->getNumElements())),
+                  {Binding{"U21", U21}, Binding{"W", W}}, {Binding{"Out", Out}}) {
+        for (const ldml::EntityRule & r : plan.rules) mResults.push_back(r.result);
+    }
+    static std::string resultsOf(const ldml::EntityGroupPlan & p) {
+        std::string s;
+        for (const ldml::EntityRule & r : p.rules) {
+            for (char32_t c : r.result) s += std::to_string(static_cast<unsigned>(c)) + " ";
+            s += ";";
+        }
+        return s;
+    }
+protected:
+    void generatePabloMethod() override {
+        PabloBuilder pb(getEntryScope());
+        const std::vector<PabloAST *> U21 = getInputStreamSet("U21");
+        const std::vector<PabloAST *> W = getInputStreamSet("W");
+        PabloAST * const zeroes = pb.createZeroes();
+        size_t maxM = 0;
+        for (const std::u32string & r : mResults) maxM = std::max(maxM, r.size());
+        PabloAST * changed = zeroes;
+        std::vector<PabloAST *> newBits(21, zeroes);
+        for (unsigned j = 0; j < maxM; j++) {
+            std::vector<PabloAST *> wj;
+            for (PabloAST * b : W) wj.push_back(j == 0 ? b : pb.createAdvance(b, j));
+            wj.resize(std::max<size_t>(wj.size(), 21), zeroes);
+            cc::Parabix_CC_Compiler_Builder ccc(wj);
+            UCD::UnicodeSet sel;
+            std::vector<UCD::UnicodeSet> bits(21);
+            for (size_t i = 0; i < mResults.size(); i++) {
+                if (mResults[i].size() <= j) continue;
+                const UCD::codepoint_t code = static_cast<UCD::codepoint_t>(i + 1);
+                sel.insert(code);
+                for (unsigned b = 0; b < 21; b++) if ((mResults[i][j] >> b) & 1) bits[b].insert(code);
+            }
+            if (sel.empty()) continue;
+            changed = pb.createOr(changed, ccc.compileCC(re::makeCC(UCD::UnicodeSet(sel), &cc::Unicode), pb));
+            for (unsigned b = 0; b < 21; b++) {
+                if (!bits[b].empty()) newBits[b] = pb.createOr(newBits[b], ccc.compileCC(re::makeCC(UCD::UnicodeSet(bits[b]), &cc::Unicode), pb));
+            }
+        }
+        std::vector<PabloAST *> out;
+        for (unsigned b = 0; b < 21; b++) out.push_back(pb.createOr(pb.createAnd(U21[b], pb.createNot(changed)), newBits[b]));
+        writeOutputStreamSet("Out", out);
+    }
+private:
+    std::vector<std::u32string> mResults;
+};
+
+//  The inputs of an entity group's EntityMatch (see entityGroup): its classes
+//  (a stream each, or the bits of a code and the external sets), the positions
+//  of the text, its properties and its string sets.  In the hybrid (mBytes),
+//  computed on the bytes and compressed to one position per character by the
+//  index (classKernel), U21 being the positions of the characters.
+struct EntityInputs {
+    StreamSet * classes = nullptr;
+    StreamSet * externals = nullptr;
+    StreamSet * inText = nullptr;
+    std::vector<StreamSet *> props;
+    std::vector<StreamSet *> stringSets;
+};
+
+EntityInputs RulePipelineBuilder::entityInputs(const ldml::EntityGroupPlan & plan, const EntityCoding & coding, StreamSet * U21) {
+    PipelineBuilder & P = mP;
+    EntityInputs in;
+    if (EntityGroupsTrace) {
+        llvm::errs() << "entity groups: " << mGroupLabel << ": code "
+                     << (coding.layered ? "div32 (" + std::to_string(coding.layer.bits.size()) + " bits, "
+                                          + std::to_string(coding.layer.externalSets.size()) + " external sets)"
+                         : coding.muxed ? "multiplexed (" + std::to_string(coding.muxBits.size()) + " bits)"
+                                        : "streams (" + std::to_string(coding.streamSets.size()) + ")")
+                     << (mBytes ? ", on the bytes" : "");
+        const EntityRuleLeaves leaves = entityRuleLeaves(plan, coding);
+        if (leaves.apply) {
+            llvm::errs() << ", rule Ifs (" << leaves.leaves.size() << " leaves, " << leaves.top.size() << " rules at the top)";
+        }
+        llvm::errs() << "\n";
+    }
+    //  The classes: the bits of the code (and the class layer's external sets),
+    //  or a stream for each stream set.
+    std::vector<re::CC *> ccs;
+    if (coding.coding()) {
+        for (const UCD::UnicodeSet & b : coding.bits()) ccs.push_back(re::makeCC(UCD::UnicodeSet(b), &cc::Unicode));
+    } else {
+        for (const UCD::UnicodeSet & s : coding.streamSets) ccs.push_back(re::makeCC(UCD::UnicodeSet(s), &cc::Unicode));
+    }
+    if (ccs.empty()) ccs.push_back(re::makeCC(&cc::Unicode));
+    in.classes = P.CreateStreamSet(ccs.size());
+    classKernel(ccs, U21, in.classes);
+    SHOW_STREAM(in.classes);
+    if (coding.layered && !coding.layer.externalSets.empty()) {
+        std::vector<re::CC *> ext;
+        for (const UCD::UnicodeSet & e : coding.layer.externalSets) ext.push_back(re::makeCC(UCD::UnicodeSet(e), &cc::Unicode));
+        in.externals = P.CreateStreamSet(ext.size());
+        classKernel(ext, U21, in.externals);
+    }
+    in.inText = P.CreateStreamSet(1);
+    P.CreateKernelCall<TextPositions>(U21, in.inText);
+    //  The properties, each by a kernel of its own (shared across groups).
+    for (size_t e : entitiesOfKind(plan, ldml::Entity::Kind::Property)) {
+        const re::PropertyExpression * pe = cast<re::PropertyExpression>(plan.entities[e].re);
+        re::PropertyExpression * const copy = re::makePropertyExpression(pe->getKind(), pe->getPropertyIdentifier(),
+                                                                         pe->getOperator(), pe->getValueString());
+        UCD::linkProperties(copy);
+        UCD::resolveProperties(UCD::standardizeProperties(copy));
+        StreamSet * const stream = P.CreateStreamSet(1);
+        if (mBytes) {
+            StreamSet * const atBytes = P.CreateStreamSet(1);
+            P.CreateKernelCall<UnicodePropertyKernelBuilder>(copy, mBytes->basis, atBytes);
+            FilterByMask(P, mBytes->index, atBytes, stream);
+        } else {
+            P.CreateKernelCall<UnicodePropertyKernelBuilder>(copy, U21, stream);
+        }
+        in.props.push_back(stream);
+    }
+    //  The string sets, over the code's bits where their sets have codes, or the
+    //  21-bit basis.
+    for (size_t e : entitiesOfKind(plan, ldml::Entity::Kind::StringSet)) {
+        const ldml::Entity & x = plan.entities[e];
+        bool coded = coding.coding() && coding.coded(x.chars);
+        for (const std::u32string & str : x.strings) {
+            for (char32_t c : str) coded = coded && coding.coded(UCD::UnicodeSet(static_cast<UCD::codepoint_t>(c)));
+        }
+        if (LLVM_UNLIKELY(mBytes && !coded)) llvm::report_fatal_error("xlit: a string set the hybrid's code does not express");
+        std::function<UCD::UnicodeSet (const UCD::UnicodeSet &)> code;
+        if (coded) code = [&](const UCD::UnicodeSet & s) {
+            UCD::UnicodeSet codes;
+            if (LLVM_UNLIKELY(!coding.codesOf(s, codes))) llvm::report_fatal_error("xlit: a set of a string set without codes");
+            return codes;
+        };
+        kernel::StringSetSpec spec = kernel::makeStringSetSpec(x.chars, x.strings, false, code);
+        //  (Within a filter, all the matches, by length, without the guards that
+        //  keep the longest: EntityMatch chooses the longest within the run.)
+        if (activeMask()) {
+            for (kernel::StringSetSpec::Term & t : spec.terms) t.guards.clear();
+        }
+        StreamSet * const lengths = P.CreateStreamSet(spec.lengths.size());
+        P.CreateKernelCall<kernel::StringSetKernel>(spec, coded ? in.classes : U21, lengths);
+        SHOW_STREAM(lengths);
+        in.stringSets.push_back(lengths);
+    }
+    return in;
+}
+
+Staged RulePipelineBuilder::entityGroup(const ldml::EntityGroupPlan & plan, StreamSet * U21, StreamSet * regions) {
+    PipelineBuilder & P = mP;
+    const EntityCoding coding = entityCoding(plan);
+    const EntityInputs in = entityInputs(plan, coding, U21);
+    StreamSet * const Classes = in.classes;
+    StreamSet * const Externals = in.externals;
+    StreamSet * const InText = in.inText;
+    const std::vector<StreamSet *> & props = in.props;
+    const std::vector<StreamSet *> & stringSets = in.stringSets;
+    const unsigned wBits = bitsFor(plan.rules.size());
+    StreamSet * W = P.CreateStreamSet(wBits);
+    StreamSet * Deleted = P.CreateStreamSet(1);
+    const unsigned maxIns = EntityMatch::maxInsertion(plan);
+    StreamSet * const Ins = maxIns > 0 ? P.CreateStreamSet(bitsFor(maxIns)) : nullptr;
+    P.CreateKernelCall<EntityMatch>(plan, coding, mGroupLabel, Classes, Externals, InText, props, stringSets, W, Deleted, Ins,
+                                    std::vector<unsigned>{}, 0, nullptr, activeMask(), regions);
+    SHOW_BIXNUM(W);
+    SHOW_STREAM(Deleted);
+    PositionMap positions;
+    StreamSet * Text = U21;
+    if (Ins) {
+        SHOW_BIXNUM(Ins);
+        StreamSet * const SpreadMask = P.CreateStreamSet(1);
+        InsertionSpreadMask(P, Ins, SpreadMask, kernel::InsertPosition::After);
+        auto spread = [&](StreamSet * s) {
+            StreamSet * const out = P.CreateStreamSet(s->getNumElements());
+            SpreadByMask(P, SpreadMask, s, out);
+            return out;
+        };
+        Text = spread(Text);
+        W = spread(W);
+        Deleted = spread(Deleted);
+        positions.insert(SpreadMask);
+    }
+    StreamSet * const Out = P.CreateStreamSet(21);
+    P.CreateKernelCall<EntityApply>(plan, mGroupLabel, Text, W, Out);
+    SHOW_BIXNUM(Out);
+    if (!EntityMatch::deletes(plan)) return Staged(Out, std::move(positions));
+    StreamSet * const keep = P.CreateStreamSet(1);
+    Invert(P, Deleted, keep);
+    StreamSet * const filtered = P.CreateStreamSet(21);
+    FilterByMask(P, keep, Out, filtered);
+    positions.remove(keep);
+    return Staged(filtered, std::move(positions));
+}
+
+//  A group by its entity plan in the hybrid (UTF-8 mode, see selectorGroup):
+//  matched one position per character (Ones) on classes of the bytes
+//  compressed by the index, its results as selectors (the result's string at
+//  the first position of each match, deletions at the others).  Returns the
+//  selectors, with their strings.
+StreamSet * RulePipelineBuilder::entitySelectorGroup(const std::string & label, const ldml::EntityGroupPlan & plan,
+                                                    StreamSet * Ones, std::vector<TransformMask> & masks,
+                                                    const ByteSource & bytes, std::vector<std::u32string> & strings,
+                                                    bool bounded) {
+    mMasks.restore(std::move(masks));
+    const std::string saved = mTransformLabel;
+    const std::string savedGroup = mGroupLabel;
+    mGroupLabel = label;
+    mBytes = &bytes;
+    mSelectorStrings.clear();
+    mSelectorIds.clear();
+    std::vector<unsigned> selectors;
+    for (const ldml::EntityRule & r : plan.rules) selectors.push_back(static_cast<unsigned>(selectorFor(r.result)));
+    const unsigned deletion = static_cast<unsigned>(selectorFor(U""));
+    PipelineBuilder & P = mP;
+    const EntityCoding coding = entityCoding(plan, true);
+    const EntityInputs in = entityInputs(plan, coding, Ones);
+    StreamSet * const Sel = mP.CreateStreamSet(bitsFor(mSelectorStrings.size()));
+    mP.CreateKernelCall<EntityMatch>(plan, coding, label, in.classes, in.externals, in.inText, in.props, in.stringSets,
+                                     nullptr, nullptr, nullptr, selectors, deletion, Sel, activeMask(),
+                                     bounded ? boundedRegions() : nullptr);
+    SHOW_BIXNUM(Sel);
+    strings = mSelectorStrings;
+    mBytes = nullptr;
+    mGroupLabel = savedGroup;
+    mTransformLabel = saved;
+    masks = mMasks.release();
+    return Sel;
+}
+
+//  --entity-report: the entity plan of each conversion group (see
+//  ldml/entity_plan.h, doc/ldml-entity-groups-plan.md), one JSON object per
+//  line.
+static std::string entityChars(const UCD::UnicodeSet & s, size_t limit = 40) {
+    std::u32string text;
+    size_t n = 0;
+    for (const auto & range : s) {
+        for (UCD::codepoint_t c = range.first; c <= range.second; c++) {
+            if (n++ == limit) return jsonEscape(ldml::entityUTF8(text)) + "…";
+            text.push_back(static_cast<char32_t>(c));
+        }
+    }
+    return jsonEscape(ldml::entityUTF8(text));
+}
+
+static int printEntityReportOf(const std::string & name, const std::vector<ldml::Rule *> & forward) {
+    const std::vector<ldml::EntityGroupPlan> plans = ldml::planEntityGroups(forward);
+    auto list = [](const std::vector<std::string> & v, bool quoted = true) {
+        std::string r;
+        for (const std::string & x : v) r += (r.empty() ? "" : ", ") + (quoted ? "\"" + jsonEscape(x) + "\"" : x);
+        return "[" + r + "]";
+    };
+    for (const ldml::EntityGroupPlan & p : plans) {
+        auto itemText = [&](const ldml::EntityItem & item) {
+            std::string t;
+            switch (item.kind) {
+                case ldml::EntityItem::Kind::Literal: t = ldml::entityUTF8(std::u32string(1, item.literal)); break;
+                case ldml::EntityItem::Kind::Entity: t = "<" + p.entities[item.entity].name + ">"; break;
+                case ldml::EntityItem::Kind::Boundary: t = "[$]"; break;
+            }
+            return item.optional ? t + "?" : t;
+        };
+        auto itemsText = [&](const std::vector<ldml::EntityItem> & items) {
+            std::string t;
+            for (const ldml::EntityItem & item : items) t += (t.empty() ? "" : " ") + itemText(item);
+            return t;
+        };
+        std::vector<std::string> entities;
+        unsigned counts[5] = {0, 0, 0, 0, 0};
+        for (const ldml::Entity & e : p.entities) {
+            counts[static_cast<unsigned>(e.kind)]++;
+            std::string j = "{\"name\": \"" + jsonEscape(e.name) + "\", \"kind\": \"" + ldml::kindName(e.kind) + "\"";
+            std::vector<std::string> uses;
+            if (e.inText) uses.push_back("text");
+            if (e.inBefore) uses.push_back("before");
+            if (e.inAfter) uses.push_back("after");
+            j += ", \"uses\": " + list(uses);
+            j += ", \"chars\": " + std::to_string(e.chars.count());
+            if (e.kind != ldml::Entity::Kind::Property && e.kind != ldml::Entity::Kind::PropertySet) {
+                j += ", \"members\": \"" + entityChars(e.chars) + "\"";
+            }
+            if (!e.strings.empty()) {
+                std::vector<std::string> strings;
+                for (const std::u32string & s : e.strings) strings.push_back(ldml::entityUTF8(s));
+                j += ", \"strings\": " + list(strings);
+            }
+            if (e.boundary) j += ", \"boundary\": true";
+            std::vector<std::string> lengths;
+            for (unsigned l : e.lengths) lengths.push_back(std::to_string(l));
+            j += ", \"lengths\": " + list(lengths, false);
+            if (!e.operands.empty()) {
+                std::vector<std::string> ops;
+                for (size_t o : e.operands) ops.push_back(p.entities[o].name);
+                j += ", \"operands\": " + list(ops);
+            }
+            entities.push_back(j + "}");
+        }
+        std::vector<std::string> rules;
+        for (size_t i = 0; i < p.rules.size(); i++) {
+            const ldml::EntityRule & r = p.rules[i];
+            std::string j = "{\"rule\": " + std::to_string(i + 1) + ", \"source\": \"" + jsonEscape(r.text) + "\"";
+            if (!r.before.empty()) j += ", \"before\": \"" + jsonEscape(itemsText(r.before)) + "\"";
+            j += ", \"text\": \"" + jsonEscape(itemsText(r.items)) + "\"";
+            if (!r.after.empty()) j += ", \"after\": \"" + jsonEscape(itemsText(r.after)) + "\"";
+            j += ", \"length\": [" + std::to_string(r.minLength) + ", " + std::to_string(r.maxLength) + "]";
+            std::vector<std::string> within;
+            for (size_t w : p.mayBeginWithinPruned[i]) within.push_back(std::to_string(w + 1));
+            if (!within.empty()) j += ", \"rules_beginning_within\": " + list(within, false);
+            if (!r.problems.empty()) j += ", \"problems\": " + list(r.problems);
+            rules.push_back(j + "}");
+        }
+        size_t edges = 0, pruned = 0;
+        for (const auto & v : p.mayBeginWithin) edges += v.size();
+        for (const auto & v : p.mayBeginWithinPruned) pruned += v.size();
+        std::vector<std::string> cycle;
+        for (size_t c : p.cycleRules) cycle.push_back(std::to_string(c + 1));
+        std::vector<std::string> states;
+        for (const ldml::EntityGroupPlan::BeforeState & s : p.beforeStates) {
+            std::vector<std::string> sr;
+            for (size_t r : s.rules) sr.push_back(std::to_string(r + 1));
+            states.push_back("{\"context\": \"" + jsonEscape(s.entity < p.entities.size() ? p.entities[s.entity].name : "[$]") +
+                             "\", \"rules\": " + list(sr, false) +
+                             ", \"a_text_disjoint\": " + (s.textDisjoint ? "true" : "false") +
+                             ", \"b_results_outside\": " + (s.resultsOutside ? "true" : "false") +
+                             ", \"c_single_deletions\": " + (s.singleDeletions ? "true" : "false") +
+                             ", \"notes\": " + list(s.notes) + "}");
+        }
+        toolio::out() << "{\"transform\": \"" << jsonEscape(name) << "\", \"group\": " << p.number
+                      << ", \"rules\": " << p.rules.size()
+                      << ", \"eligible\": " << (p.eligible() ? "true" : "false")
+                      << ", \"problems\": " << list(p.problems)
+                      << ", \"entity_counts\": {\"property\": " << counts[0] << ", \"property_set\": " << counts[1]
+                      << ", \"pure_set\": " << counts[2] << ", \"string_set\": " << counts[3] << ", \"union\": " << counts[4] << "}"
+                      << ", \"classes\": " << [&]() {
+                          ClassLayerCoding coding;
+                          ClassLayerLeaves leaves;
+                          const bool layered = entityClassLayer(p, coding, &leaves);
+                          std::string r = "{\"stream\": " + std::to_string(p.streamSets.size()) + ", \"coded\": "
+                                          + std::to_string(p.codedSets.size()) + ", \"code\": \"" + (layered ? "div32" : "streams") + "\"";
+                          if (layered) {
+                              r += ", \"code_bits\": " + std::to_string(coding.bits.size()) + ", \"blocks\": "
+                                   + std::to_string(coding.blocks.size()) + ", \"external\": " + std::to_string(coding.externalSets.size());
+                          }
+                          r += ", \"leaves\": " + std::to_string(leaves.rulesIn.size()) + ", \"max_leaf\": "
+                               + std::to_string(leaves.maxLeaf()) + ", \"top\": " + std::to_string(leaves.top);
+                          return r + "}";
+                      }()
+                      << ", \"overlaps\": {\"edges\": " << edges << ", \"pruned_edges\": " << pruned
+                      << ", \"cycle_rules\": " << list(cycle, false) << ", \"depth\": " << p.depth
+                      << ", \"stages\": " << (p.stage.empty() ? 1 : *std::max_element(p.stage.begin(), p.stage.end()) + 1)
+                      << ", \"stage_cycle_rules\": " << p.stageCycleRules.size() << "}"
+                      << ", \"context_loop\": " << (p.contextLoop ? "true" : "false")
+                      << ", \"before_states\": " << list(states, false)
+                      << ", \"entities\": " << list(entities, false)
+                      << ", \"rule_items\": " << list(rules, false) << "}\n";
+    }
+    return 0;
+}
+
 static int printDivCodeReportOf(const std::string & name, const TransformAnalysis & a);
 
 static int printDivCodeReport(const ldml::TransformRegistry & registry, const ldml::TransformEntry * entry) {
@@ -15230,7 +18536,7 @@ static int printDivCodeReportOf(const std::string & name, const TransformAnalysi
         group++;
         ldml::DivCodeOptions options;
         options.convertedBefore = convertedBeforeContext;
-        options.convertedContexts = ConvertedContextRounds > 0;
+        options.convertedContexts = CorrectionKernels;
         options.shift = 5;
         const ldml::DivCodePlan p32 = ldml::planDivCodeGroup(step, options);
         //  (A group without string rules: only with rules whose before contexts
@@ -15369,7 +18675,10 @@ static int printKernelCounts(const ldml::TransformRegistry & registry, const ldm
             toolio::out() << "group " << (i + 1) << ": " << counts[i].first << " rules, " << counts[i].second << " kernels\n";
             groupKernels += counts[i].second;
         }
-        toolio::out() << (analyzer.mode(entry).utf8 ? "mode: UTF-8\n" : "mode: mixed\n");
+        //  (Mixed modes: UTF-8 where no step needs Unicode mode, see printMode.)
+        const bool shapes = ApplyShapeGroups && a.implementable && shapeChoice(registry, analyzer, entry).any();
+        const bool utf8 = MixedModes ? allUTF8Transform(registry, analyzer, entry, false) : analyzer.mode(entry).utf8;
+        toolio::out() << (MixedModes && shapes ? "mode: Unicode (by its shape groups)\n" : utf8 ? "mode: UTF-8\n" : "mode: mixed\n");
         toolio::out() << "total: " << groups << " groups, " << rules << " rules, " << groupKernels << " group kernels, "
                      << (P.getNumOfKernelCalls() - from) << " kernels\n";
         for (const std::string & g : staticLoop) toolio::out() << "static loop: " << g << "\n";
@@ -15444,7 +18753,7 @@ static TransformFunctionType generateRulePipelineFromAnalysis(CPUDriver & driver
 //  4): its contexts are then bounded by the regions (bounded, see
 //  RulePipelineBuilder::boundRegions), in the fused kernels (see
 //  FusedRulesConfig::region; also the before contexts matched against the
-//  converted text, in rounds or by the While loop) and by the engine (region
+//  converted text, by the correction kernel's While loop) and by the engine (region
 //  starts and follows), and it is not applied by DivCode, shape groups or in
 //  UTF-8 mode.  So is a group with MultipleCaptureMultipleReplacement rules,
 //  which the engine matches, bounded likewise (before, each line was a run of
@@ -15908,29 +19217,65 @@ static int run(int argc, char *argv[]);
 //  groups of UTF-8 mode do not support, see utf8StepProblem.)
 static void printMode(TransformAnalyzer & analyzer, const ldml::TransformEntry * entry, bool bounded) {
     const TransformAnalyzer::Mode & m = analyzer.mode(entry);
-    bool unicodeSteps = !m.utf8;
-    if (bounded && !entry->isBuiltIn() && analyzer.analyze(entry).implementable) {
-        for (const ldml::TransformStep & step : analyzer.analyze(entry).plan.steps) {
-            if (!utf8StepProblem(analyzer.registry(), analyzer, step, true).empty()) unicodeSteps = true;
-        }
+    //  Mixed modes (step 13): "mixed" where some step, of the transform or of
+    //  one it invokes, needs Unicode mode: the steps of the transform's own
+    //  plan in UTF-8 mode, and the segments in Unicode mode with the reason of
+    //  their first step.  Otherwise UTF-8 mode: the text stays in UTF-8, also
+    //  where the hybrid applies a group (which TransformAnalyzer::mode, the
+    //  mode without mixed modes, does not count as UTF-8 mode).
+    bool utf8 = m.utf8;
+    //  (A transform applied by its shape groups is in Unicode mode as a whole,
+    //  see UTF8PipelineBuilder::transform.)
+    if (UTF8Mode && MixedModes && !entry->isBuiltIn() && analyzer.analyze(entry).implementable
+        && ApplyShapeGroups && shapeChoice(analyzer.registry(), analyzer, entry).any()) {
+        toolio::out() << "  mode: Unicode: applied by its shape groups\n";
+        return;
     }
-    //  Mixed modes (step 13): the steps of the transform's own plan in UTF-8
-    //  mode, and the segments in Unicode mode with the reason of their first step.
-    if (UTF8Mode && MixedModes && unicodeSteps && !entry->isBuiltIn() && analyzer.analyze(entry).implementable) {
+    if (UTF8Mode && MixedModes && !entry->isBuiltIn() && analyzer.analyze(entry).implementable
+        && allUTF8Transform(analyzer.registry(), analyzer, entry, bounded)) {
+        utf8 = true;
+    } else if (UTF8Mode && MixedModes && !entry->isBuiltIn() && analyzer.analyze(entry).implementable) {
+        //  (Within the segments of UTF-8 mode, a step invoking a transform in
+        //  mixed modes itself, whose own segments are in its plan: "mixed".)
         const std::vector<ldml::TransformStep> & steps = analyzer.analyze(entry).plan.steps;
+        auto range = [&](size_t i, size_t j) {
+            return std::string(j > i + 1 ? " steps " : " step ") + std::to_string(i + 1) + (j > i + 1 ? "-" + std::to_string(j) : "");
+        };
         toolio::out() << "  mode: mixed:";
-        for (size_t i = 0; i < steps.size(); ) {
-            const std::string problem = utf8StepProblem(analyzer.registry(), analyzer, steps[i], bounded);
-            size_t j = i + 1;
-            while (j < steps.size() && utf8StepProblem(analyzer.registry(), analyzer, steps[j], bounded).empty() == problem.empty()) j++;
-            toolio::out() << (i ? ";" : "") << (j > i + 1 ? " steps " : " step ") << (i + 1) << (j > i + 1 ? "-" + std::to_string(j) : "")
-                         << (problem.empty() ? " UTF-8" : " Unicode (" + problem + ")");
-            i = j;
+        const char * sep = "";
+        const TransformAnalysis & analysis = analyzer.analyze(entry);
+        const bool entities = EntityGroups;
+        for (const MixedSegment & m : mixedSegments(analyzer.registry(), analyzer, analysis, bounded, entities)) {
+            if (m.unicode) {
+                toolio::out() << sep << range(m.begin, m.end) << " Unicode (" << m.why << ")";
+                sep = ";";
+                continue;
+            }
+            for (size_t i = m.begin; i < m.end; ) {
+                if (!allUTF8Step(analyzer.registry(), analyzer, steps[i], bounded, &analysis, entities)) {
+                    toolio::out() << sep << range(i, i + 1) << " mixed (" << steps[i].transform.getText() << ")";
+                    sep = ";";
+                    i++;
+                    continue;
+                }
+                size_t j = i + 1;
+                while (j < m.end && allUTF8Step(analyzer.registry(), analyzer, steps[j], bounded, &analysis, entities)) j++;
+                toolio::out() << sep << range(i, j) << " UTF-8";
+                sep = ";";
+                i = j;
+            }
         }
         toolio::out() << "\n";
         return;
     }
-    if (m.utf8) {
+    //  (A built-in: UTF-8 where xlit applies it to the code units, see
+    //  utf8BuiltIn; the built-ins applied by ICU, to the code points.)
+    if (entry->isBuiltIn()) {
+        if (m.utf8) toolio::out() << "  mode: UTF-8" << (UTF8Mode ? "" : " (not used: --utf8-mode=0)") << "\n";
+        else toolio::out() << "  mode: Unicode: " << m.reason << (isICUBuiltIn(entry->canonicalName) ? " (applied by ICU)" : "") << "\n";
+        return;
+    }
+    if (utf8) {
         toolio::out() << "  mode: UTF-8" << (UTF8Mode ? "" : " (not used: --utf8-mode=0)") << "\n";
         //  (The single-character rules with contexts of its own groups, and
         //  how the engine matches them, see RE_Plan.)
@@ -17582,7 +20927,7 @@ static int divCodeCodes(const ldml::TransformRegistry & registry, const ldml::Tr
     ldml::DivCodeOptions options;
     options.shift = DivCodeShift;
     options.convertedBefore = convertedBeforeContext;
-    options.convertedContexts = ConvertedContextRounds > 0;
+    options.convertedContexts = CorrectionKernels;
     const ldml::DivCodePlan plan = ldml::planDivCodeGroup(*step, options);
     if (plan.blocks.empty() || plan.codeBits > 10 || plan.externalSets.size() > 6) {
         llvm::errs() << "Error: the alphabet of group " << DivCodeCodes << " has " << plan.blocks.size() << " blocks and "
@@ -17710,6 +21055,7 @@ static int run(int argc, char *argv[]) {
         TransformAnalyzer analyzer(registry);
         const TransformAnalysis a = analyzer.analyzeRulesFile(parsed);
         if (DivCodeReport) return printDivCodeReportOf(RulesFile, a);
+        if (EntityReport) return printEntityReportOf(RulesFile, ldml::ExtractForwardRules(parsed));
         if (ShowPlan) {
             printPlan("rules file " + RulesFile, a);
             if (Lines) printRegionScope(regionScope(registry, analyzer, a));
@@ -17819,6 +21165,12 @@ static int run(int argc, char *argv[]) {
         if (entry->isBuiltIn()) return 0;
         return printDivCodeReport(registry, entry);
     }
+    if (EntityReport) {
+        if (entry->isBuiltIn()) return 0;
+        const std::vector<ldml::Rule *> parsed = ldml::parseTransformRules(ldml::extractTRules(readFile(entry->file)));
+        return printEntityReportOf(entry->canonicalName, entry->direction == ldml::TransformDirection::Forward
+                                   ? ldml::ExtractForwardRules(parsed) : ldml::ExtractReverseBackwardRules(parsed));
+    }
     if (RevisitReport) {
         TransformAnalyzer analyzer(registry);
         const TransformAnalysis & a = analyzer.analyze(entry);
@@ -17886,7 +21238,7 @@ static int run(int argc, char *argv[]) {
             return 2;
         }
         printPlan(label, a);
-        if (a.implementable && !entry->isBuiltIn()) printMode(analyzer, entry, Lines && regionScope(registry, analyzer, entry).bounded);
+        if (a.implementable) printMode(analyzer, entry, Lines && regionScope(registry, analyzer, entry).bounded);
         if (Lines) printRegionScope(regionScope(registry, analyzer, entry));
         return a.implementable ? 0 : 2;
     }

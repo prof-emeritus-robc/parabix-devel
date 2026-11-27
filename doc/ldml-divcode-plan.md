@@ -1471,3 +1471,830 @@ with string rules outside the scope: ru-ru_Latn/BGN #2 (rounds before),
 und_FONIPA-chr #1 and vec-vec_FONIPA #2 (no converted contexts). The other 10
 stay on the regular plan: az-Title, tr-Title, el-Title and lt-Title (U+0345,
 step 2), the 5 groups of step 4, and ConjoiningJamo-Latin.
+
+## 13. Plan: the DivCode technique in every conversion-group kernel
+
+Status: plan, 2026-11-25. Nothing below is implemented.
+
+### 13.1 Two layers
+
+DivCode as built in §§1–12 has two layers, and only the second has the
+eligibility limits that `--divcode-report` lists:
+
+1. **The class layer.** The Div32 (Div64) code of the characters the rules
+   mention, the k + s-bit pseudo-basis over which every set is an ordinary CC,
+   the external streams for property and very large sets, and an If-hierarchy
+   keyed on the code bits, so that the logic for characters absent from a block
+   is not executed. Nothing in this layer depends on how the rules are selected.
+2. **DivCode's translation logic.** The Count, Translate and Converted kernels:
+   one-way overlap stages (§9), converted before contexts resolved by the
+   Converted kernel (§§10–12), covering families and their completion (§11).
+   The "problems" of `--divcode-report` (two-way and self overlaps, non-covering
+   families, a converted rule beginning within another string rule's text) are
+   limits of this layer: cases its selection logic was not extended to.
+
+Everything the regular plan does in Pablo kernels (the fused kernels, the
+correction kernel and its While loop, the subgroups, the yields, the classes
+they read) works on character classes and on the decisions of rules, so the
+class layer and the If-hierarchy apply to all of it. This section plans that:
+the class layer and rule-level Ifs everywhere, the While loop reduced to what
+propagates, and one implementation of the selection semantics instead of two.
+
+### 13.2 The driver: und_FONIPA-ar group 3
+
+`und_FONIPA-ar` (UTF-8 mode) on `tools/ldml/xlit-coverage/perf/corpora/pool-und_FONIPA.txt`
+(20 MB, 14.0M characters). Group 3 is the main pass, the rules between the two
+`::NULL;` (line 44 to 140 of the file).
+
+**Cost.** `-EnableCycleCounter`, default threads:
+
+- The group's correction kernel, `FusedRules_3092fc37…` (kernel #289), has 70.1%
+  of all cycles and 94% of all execution cycles (EXEC). 53% of its own cycles are
+  SYNC: the other threads wait to enter it.
+- Two `RunMerge` kernels and a `streamExpand` (21.5%, 2.0% and 4.2% of all
+  cycles) are almost all SYNC and PIPE, held back by #289.
+- By category: FusedRules 70.6% of cycles (95.5% of EXEC); focus filter/merge
+  23.6% (0.4% of EXEC); all compress/expand kernels 5.0% (2.0% of EXEC); all
+  character-class kernels (`cc_`, `UCD:`) 0.3%; normalization logic 0.2%.
+
+**Iterations** (`-pablo-count-while-iterations=FusedRules_3092`, committed in
+0d8edbdff; provisional strides counted once): 108,664 blocks, 255,385
+iterations, 2.35 per block; 70,607 blocks take 2 iterations and 38,057 take 3,
+none fewer or more. The loop is not deep: the cost is its body.
+
+**Size** (`-ShowOptimizedPablo`): 55,111 Pablo statements, no If anywhere.
+
+| part | statements | main operations |
+|---|--:|---|
+| before the loop | 7,359 | And 1,486, Or 1,869, Advance 772, Not 288, Lookahead 49 |
+| the While body | 43,655 | And 19,568, Or 12,206, Not 7,887, Advance 1,576, MatchStar 8 |
+| after the loop | 4,097 | Or 2,933, Advance 820, And 315 |
+
+Its inputs are 7 class streams (`Classes`), `InText` and the matches of the 57
+static string rules (`Source0`); its output is the 21 change bits. So the
+classes are already compact and cheap (the class kernels are 0.3% of cycles):
+about 2.35 × 43,655 + 11,456 ≈ 114,000 statements are executed per
+128-position block, almost all of them rule decisions.
+
+**Rules.** 440 string rules (383 with before contexts matched against the
+converted text, 57 static) and 100 single-character subgroups (79 converted),
+from about 70 source rules. The converted string rules form 149 families
+(§11): 54 covering (125 rules) and 95 not covering (258 rules). 3 families
+propagate (`ʔɵ̞`, `ʔɵ`, `ɵ̞`). String overlaps: 960 pairs, 939 one-way, 15
+two-way, 6 self, all 21 two-way and self pairs from the one source rule
+`$AVowel ː? ʔ $AVowel ː? → اءا`, to which order disambiguation adds a
+not-at-a-boundary before context: its text begins and ends with `$AVowel`, so
+`aʔaʔa` chains.
+
+**The before contexts.** All converted before contexts are one item, one of:
+`$Boundary` (`[^[:L:][:M:][:N:]]`) or the text start; not `$Boundary`; or not
+`$Boundary` less some vowels (added by order disambiguation). Every non-empty
+result of the group is Arabic letters and marks (general categories Lo and Mn
+only), none of them in `$Boundary` or in the vowel sets, so a converted
+character before a position settles every item the same way (a character no
+rule converts keeps its own class); what changes the contexts is deletion (`ʔ → ;`,
+`$SchwaVowel → ;`, and the inner units of shortening string rules), through
+which the item before is carried.
+
+**The non-covering families** come from two source shapes (the
+`--divcode-report` reasons: the before contexts miss characters or the text
+boundary, 81 families; an after context of several items whose before
+contexts miss characters, 14; 58 of the 95 also "not completed: a match beyond
+the text"):
+
+- word-initial rules, `$Boundary {ʔ? V ː} → …`, `$Boundary {ʔ? V} → …` (V each
+  vowel class). Where the boundary fails, the text goes to the single-character
+  rule of its first unit (`ʔ → ;`) and the rules starting at the next unit (the
+  generic `V ː? → …`, or `{V ː? ʔ} …`);
+- vowel-and-glottal-stop rules, `{V ʔ} $Boundary`, `{V ː ʔ} $Boundary`,
+  `{V ː ʔ} [$Vowel]`, `V ː? ʔ V ː?`, given not-`$Boundary` before contexts by
+  disambiguation (the word-initial rules take the boundary case). Where those
+  fail, the word-initial rules apply, then the rest.
+
+Completion (§11 fallback 2) fails for 58 of them because a match extends
+beyond the family's text.
+
+**Characters and texts in the corpus** (per 128-character block of the corpus
+as given; group 3 sees it after groups 1 and 2 and the focus filter, so these are
+approximations of its blocks):
+
+- The first characters of the rules are common: `a` in 100% of blocks, `ː`
+  99%, `ɪ` 94%, `i` 93%, `ɛ` 93%, `o` 91%, `ə` 90%, `ɑ` 83%, `ʔ` 35%. The Div32
+  blocks of the vowels (0x60, 0x240–0x2DF) are in 100% of blocks. An
+  If-hierarchy on the first character's code alone skips almost nothing here.
+- The rule texts are rare: 142 of the 149 families never match in the corpus,
+  and on average 3.1 families (9.0 of the 383 converted string rules) have any
+  match in a block. The loop decides all 383 in every iteration.
+
+**Across the CLDR transforms** (`--divcode-report` on all 453, 2026-11-25): 245
+groups with string rules in 168 transforms; 122 are eligible for DivCode, 123
+are not. The problems of those 123 (a group may have several): two-way or self
+overlaps 61; a converted rule that may begin within another string rule's text
+27; string rules keeping characters of their texts 25; contexts that are not
+fixed sequences of sets 24; runs 23; captures 22; string rules with converted
+before contexts 18; self-overlapping string rules 17; conversions changing the
+repeated set of a before context 10; before contexts of two or more converted
+items 9; context sets with strings 4; others 8. These are the groups the class
+layer reaches only through the regular plan's kernels (13.4).
+
+### 13.3 What follows
+
+1. **Rule-level Ifs.** The If-hierarchy of the class layer, extended one level:
+   by the code of the first character (as DivCode's leaves), then by the
+   static matches of the rule's text (the candidates, computed once before the
+   loop). Inside the loop, a rule's decision is `candidates ∧ …`, so an If on
+   its candidates (or on the union of a family's) satisfies the If invariant:
+   every statement depends on the condition, and the Vars only gain bits that
+   are within it. For und_FONIPA-ar, about 97% of the converted string rules'
+   loop logic would be skipped per block. The subgroups' first characters are
+   common, so their logic is not skipped; how much of the 43,655 statements
+   they and the cover tests (`mayBeginWithin`, pairwise over 960 overlaps)
+   take is step 0's question.
+2. **The loop holds what propagates.** A rule or subgroup whose outcomes all
+   settle the items the same way (a consumer, §10) is decided after the loop,
+   once, from the final known state. Here every non-empty result settles every
+   item the same way, so the loop needs only the deletions and the rules that
+   decide them (the 3 propagating families, `ʔ → ;`, `$SchwaVowel → ;`, and the
+   string rules that cover a `ʔ` or a schwa).
+3. **Separate kernels.** The decisions after the loop read only the final state
+   (K1/K0 per item, deletions) and the static matches: they become a kernel of
+   their own, with no loop carries, which can run on concurrent segments
+   (LocalCarries where its CarryExtent allows) while the loop kernel, which
+   cannot, stays small. The loop kernel outputs its state as streams.
+4. **The class layer is already cheap here.** The gain is in skipping and moving
+   rule logic, not in computing classes. Elsewhere (many classes, scripts in
+   separate Div32 blocks, as the §12 measurements show) the class layer itself
+   gains; both apply.
+
+### 13.4 Design
+
+**One selection implementation.** Today the regular plan (FusedRules, the
+correction kernel's loop, `stringPriority`, yields, coverage, sequential
+selection, static classes) and DivCode's Translate and Converted kernels each
+implement ICU's matching. The class layer and the rule-level Ifs are added to
+the regular plan's kernels; DivCode's kernels are then the regular plan's with
+a pseudo-basis and an If-hierarchy. The two paths converge, and the
+eligibility problems disappear as each case is covered by the one
+implementation. `--divcode-groups` becomes the switch of the class layer.
+
+**The class layer as the input of every fused kernel.**
+
+- One code kernel per group (or per partial group): the Div32Code bixnum, named
+  by a hash of its classes and code assignment (as `Div32Code_h…` now). Groups
+  with the same classes share it.
+- Sets that are properties (`[:L:]`, `$Boundary`) or span more than a limit of
+  blocks stay external streams, as DivCode's external sets now.
+- A criterion, structural, for using the layer: the number of explicit classes,
+  their blocks, the code bits and the external sets (not a single-config
+  timing; `doc` §6 measurements are reported, not used as gates). A group of
+  one or two small classes reads its classes as now.
+- Code numbering: classes that occur together (one script; the first
+  characters of the same rules) share high code bits, so subtrees are skipped
+  together.
+
+**The If-hierarchy in the fused kernels.**
+
+- Level 1, the first character's code (DivCode's leaves). Level 2, a rule or
+  family's static candidates. A rule whose first set spans leaves goes in each
+  (restricted) or at their common ancestor; a negated or property first set at
+  the top.
+- Context streams that do not depend on a leaf's condition (an Advance of a
+  property class) are computed outside the hierarchy and ANDed in.
+- In the loop: the same hierarchy, with the decisions accumulated into Vars
+  declared outside it. The order of the sequential selection is kept: an If
+  does not reorder decisions, it skips those without candidates.
+- The cover tests (`within`/`notWithin` over the rules that may begin within a
+  rule) go inside the If of the covered rule's candidates.
+
+**The loop's contents** (extending §10's `propagates` to the regular plan):
+
+- Classify each rule and subgroup outcome (as `classifyConverted` does) by how
+  it settles each resolved item; a rule all of whose outcomes agree for every
+  item is a consumer.
+- The loop holds the decisions of propagating rules and those they depend on
+  (a rule whose candidates may cover a propagating one's). Everything else is
+  decided after the loop from the final K1/K0 and the deletions.
+- A family whose fallback is "the first unit's single-character rule, then the
+  rules from the next unit" (the two shapes of 13.2) needs no completion: its
+  decision at the anchor, given K, is either the family's rule or that
+  fallback, both static.
+
+**Self-overlap chains** (`V ː? ʔ V ː?`). The loop takes an iteration per
+candidate of a run of a rule overlapping itself. A chain of candidates each
+beginning within the previous one is resolved leftmost-first by alternation
+along the chain: the first applies, the next does not, and so on, which a
+carry-propagating form computes without iterating where the chain's links have
+fixed structure. Measured first: whether any block's third iteration comes
+from such chains.
+
+**UTF-8 mode.** und_FONIPA-ar runs in UTF-8 mode, as do most mixed-mode
+transforms. The class layer works at code units as in DivCode phase 2 (§6,
+"UTF-8 mode"): the code at the first byte, the low bits at the last; a set
+position whose characters have different UTF-8 lengths expands the rule by
+lengths or keeps the set external. The hybrid groups (selectors applied on
+bytes, `FusedRulesConfig::absolute`) keep their output form; only how classes
+and decisions are computed changes.
+
+**Kernel names.** Every new or changed kernel is named by a hash of its
+content (classes, code assignment, rule plan, If structure), so each
+configuration has its own object-cache entries.
+
+### 13.5 Steps
+
+0. **Attribution.** An option reporting, for each fused kernel, the Pablo
+   statements by part (before, loop, after) and by rule, family, subgroup and
+   cover test, from the generator. Run on und_FONIPA-ar #3 and the survey's
+   largest correction kernels. For attribution: what each later step removes,
+   and how much of the loop is subgroup logic and pairwise cover tests, which
+   neither step 1 nor step 2 addresses.
+
+Steps 1 and 2 are independent: a rule's If is emitted the same way whether its
+decision is in the loop or after it, so Ifs added first move with the code in
+step 2, and the end state is the same in either order. Each step's measured gain
+depends on whether the other is in (step 1 saves less in the loop once the
+consumers have left it; step 2 saves less once their logic is skipped by Ifs),
+which affects the reporting only. Step 1 comes first for convenience: it is a
+local change to how a decision is emitted, while step 2 restructures the loop,
+its state and the kernel boundary, and then starts from a smaller kernel.
+
+1. **Rule-level Ifs in the correction kernel** (level 2 only, on the static
+   candidates), inside and outside the loop. Check: identical output and ICU
+   agreement on the perf corpora and the loop tests; the iteration counts
+   unchanged; statement counts and cycles reported.
+2. **Consumers out of the loop**, decided after it in the same kernel; then
+   (step 3) in a kernel of their own.
+3. **The post-loop kernel**, separate, with the loop kernel's state as streams;
+   LocalCarries where its CarryExtent allows. Measured at 4 threads (SYNC and
+   PIPE of the loop kernel and its neighbours).
+4. **The class layer in the regular plan's fused kernels** (code kernel,
+   pseudo-basis CCs, level-1 Ifs), by the criterion; Unicode mode first, then
+   UTF-8 mode.
+5. **Convergence.** DivCode's Translate and Converted kernels replaced by the
+   regular plan's kernels with the class layer, group by group, each checked
+   against the other path (outputs identical) before the old one is removed.
+6. **Self-overlap chains without iterations**, if step 0 or the iteration counts
+   show they matter.
+
+Checks at every step: the loop tests (`QA/xlit_converted_*while_test.py`,
+`xlit_sequential_while_test.py`, `xlit_static_loop_test.py`,
+`xlit_static_apply_test.py`), the DivCode tests, all xlit and ldml tests, ICU
+agreement on the perf corpora of the transforms changed, and every timing
+comparison with its outputs compared. Compile time and kernel counts are
+reported against the test time limits. Multithreaded timings at 4 threads.
+
+### 13.6 Status of step 0 (2026-11-25)
+
+`xlit --fused-statement-report` reports, for each FusedRules kernel generated
+(compiled, not loaded from the object cache: use it with
+`-enable-object-cache=0` or a salt), its Pablo statements before Pablo's
+optimization, by part (before the While, in it, after it) and by what emits
+them: each string rule's matches, cover setup, before contexts, cover tests,
+decisions and cover updates; each subgroup; the item values and the
+deletions of the state update; the static selection; the results. It also
+gives the number of resolved items, item values (item, known in or out,
+distance) and string covers (a rule's text offsets) of a correction kernel, and
+the number of distinct values the covers have for each item value.
+
+**und_FONIPA-ar #3** (`FusedRules_3092…`): 64,390 statements before
+optimization (55,111 after); before the loop 8,497, in it 51,820, after it
+4,073. 4 resolved items, 8 item values, 1,260 string covers, 17 subgroup
+classes.
+
+| part / emitted by | statements | |
+|---|--:|---|
+| loop / state update: item values | 29,717 | 57% of the loop: 8 item values × 1,260 covers |
+| loop / string cover updates | 8,644 | 440 rules, at most 57 each |
+| loop / string decisions | 5,382 | 440 rules, at most 13 each |
+| loop / string cover tests | 5,181 | 66 rules; rule 0 (`ʔe̞ː`) alone 1,155 |
+| loop / deletions (values and outcomes) | 1,296 | |
+| loop / string before contexts | 766 | 383 rules, at most 2 each |
+| loop / subgroup decisions | 763 | 17 classes |
+| loop / deletions and K | 71 | |
+| before / cover setup | 5,708 | 440 rules |
+| before / string matches | 1,452 | |
+| before / subgroup matches | 584 | |
+| before / base results, static selection | 733 | |
+| after / results, final decisions | 4,073 | |
+
+What this shows:
+
+- **The item values dominate.** `withStrings` computes, for each item value, an
+  OR and an AND over all 1,260 covers (`covT[k] ∧ v`, `covF[k] ∨ v`), every
+  iteration. The value `v` of a cover for an item comes from its rule's result,
+  and the covers have only 2 distinct values for each of the 8 item values and
+  for the deletions (the report gives them: "distinct values of the 1260 covers,
+  by item value: 2 2 2 2 2 2 2 2 2"), as 13.2 leads one to expect. Two
+  remedies, independent of each other:
+  - **Shared cover unions.** Group the covers by their value for an item; OR
+    (AND) each group's `covT` (`covF`) once, and share the unions among the
+    items whose groupings agree. Here each item value needs 2 unions, shared
+    where the groupings agree, instead of 1,260 terms.
+  - **Rule-level Ifs (step 1)** apply only if the item values are accumulated
+    per rule, under the rule's If (`any_x |= covT ∧ v` inside the If of the
+    rule's candidates), not per item over all covers.
+- **Cover updates and decisions** (27% of the loop) are per rule and small for
+  each: step 1's Ifs cover them directly.
+- **Cover tests** are pairwise: a rule's test ORs over every cover of every rule
+  that may begin within it. They are concentrated (66 rules; rule 0 has 1,155
+  statements). Under step 1 they go in the covered rule's If; grouping the
+  covering rules (as for the item values) shortens them as well.
+- **Subgroups are small** (1,347 statements in all): the concern of 13.3 that
+  their common first characters keep them from being skipped matters little.
+
+So step 1 is preceded by a step **1a, shared cover unions**: a change to
+`withStrings` (and the cover tests), exact, with no If; it shrinks the loop by
+up to about half by itself, and makes step 1's per-rule Ifs smaller.
+
+### 13.7 Status of step 1a (2026-11-25)
+
+`withStrings` (the item values and the deletions of the correction kernel's
+state update) groups the covers by their value, in the order of first
+appearance, and builds each group's union of `covT` and intersection of `covF`
+once per iteration, shared by every call with the same group; a group whose
+value is 0 needs no union, one whose value is 1 no intersection. Exact: the
+same terms, reassociated.
+
+und_FONIPA-ar #3, statements before optimization (`--fused-statement-report`):
+
+| | before 1a | after 1a |
+|---|--:|--:|
+| item values | 29,717 | 2,348 |
+| deletions (values and outcomes) | 1,296 | 1,955 (the shared unions are built here, first) |
+| the loop | 51,820 | 25,110 |
+| the kernel | 64,390 | 37,680 |
+
+The output on `pool-und_FONIPA.txt` is identical; the iterations are unchanged
+(108,664 blocks, 255,385 iterations: 2 in 70,607 blocks, 3 in 38,057).
+
+Found on the way: the pipeline's signature (its cache key) took a kernel's
+signature, where it has one, without its name, so annotations of the name (a
+Pablo kernel's carry mode, `-LocalCarries`, `+WhileCounts`) did not reach it:
+a pipeline cached by a run without `-pablo-count-while-iterations` was reused
+by a run with it, and called kernels by names that run did not build ("JIT
+session error: Symbols not found"). `PipelineBuilder` now adds the name before
+the signature.
+
+Remaining loop statements after 1a: string cover updates 8,644, string
+decisions 5,382, string cover tests 5,181, item values and deletions 4,303,
+subgroup decisions 763, before contexts 766. The per-rule parts (19,207) are
+step 1's.
+
+### 13.8 Status of step 1 (2026-11-25, in progress)
+
+In the correction kernel's While loop, each string rule decided there is
+decided in an If on its candidates (`--fused-rule-ifs`, default on; in the
+kernel's signature when off). In the If: the rule's before context (known in,
+known out), its cover tests, its decision, and the updates of its covers that
+are not runs. Where the If is skipped (no candidate in the block, no pending
+carry), nothing it assigns would change: applies and rejected are within the
+candidates, the decisions DT and DF are, and the cover updates are Advances of
+them. The covers of runs are updated after the If, from the Vars (they read
+static streams, `passStatic`).
+
+- The covers' values cross the Ifs as Vars: a cover's T (DT at offset 0) and
+  CF (`notCand ∨ F`). A cover test reads the Var: as decided in this iteration
+  for a rule before it, in the previous one otherwise, as before.
+- Without the If (`--fused-rule-ifs=0`), the covers are given as the
+  expressions just built, as before step 1: reading the Vars there let the
+  builder's CSE reuse a cover test's chain built before a cover's assignment
+  for a rule after it (a stale value). In the
+  Ifs, each chain is in its own rule's If, so none is reused.
+- The before contexts are computed once per context and iteration, outside
+  the Ifs (they read only K, which the decisions do not change).
+- The decision progress is a Var, `Decided`.
+
+und_FONIPA-ar #3, statements before optimization:
+
+| | step 1a | step 1, `--fused-rule-ifs=0` | step 1 |
+|---|--:|--:|--:|
+| the loop | 25,110 | 24,744 | 62,701 |
+| of which the string rules | 19,207 | 19,606 | 58,829 (in 440 Ifs) |
+| the kernel | 37,680 | 38,575 | 76,532 |
+
+The static count grows: without the Ifs, the builder shared parts of the
+cover-test chains among rules (the same covers, before any of them was
+decided); in separate Ifs each rule builds its own. Per iteration, what runs
+is the 3,872 statements outside the Ifs, 440 If tests, and the bodies of the
+rules with candidates in the block (9 of 383 converted rules on average,
+13.2), about 134 statements each: roughly 5,500 statements instead of about
+24,700. The output on `pool-und_FONIPA.txt` is identical with and without the
+Ifs; the iterations are unchanged.
+
+Open:
+- The static size (compile time) of the rule bodies: the cover tests could
+  share chains among the rules that test the same covers, decided in the same
+  order, or test them by groups (as step 1a groups the covers).
+- Timing at 4 threads, with the outputs compared.
+
+### 13.9 Status of step 2a (2026-11-25): which loop rules could be decided after it
+
+`--fused-statement-report` now also reports, for a correction kernel, which
+string rules decided in its loop could be decided after it, a static analysis
+(no change to the kernels). A rule qualifies if:
+
+- **(A)** at every offset of its text, for every resolved item, the value of
+  the position (the state the next position's item sees) is the same constant
+  whether or not it applies: its own result there; every alternative, namely
+  the outcomes of the subgroups' mappings of the characters there (and the
+  character unchanged, unless a subgroup without contexts maps it),
+  and every string rule's offset that may hold the position. A deleted position
+  takes the value of the position before it, which is unknown before the match.
+  With absolute results, the texts of the selectors.
+- **(B)** no rule that stays in the loop may begin within it (repeated until no
+  rule changes).
+
+Conservative: kept characters, run items, items at distance 2 or more,
+insertion rules and sets of more than 512 characters fail.
+
+und_FONIPA-ar #3: of the 440 string rules decided in the loop, 347 satisfy
+(A). The other 93: 92 because a character at their first position may be
+deleted (`ʔ → ;`, `$SchwaVowel → ;`), so that the value after it is that of the
+text before the match; 1 because its own first position is deleted or kept.
+This is 13.2's finding: only deletions carry an item forward. Of the 347, 142
+also satisfy (B): the 93 rules that stay (mostly `ʔ`-initial) may begin within
+the other 205 (the vowel-and-`ʔ` rules), which their cover tests read.
+
+So moving rules out of the loop (step 2b) would take 142 of the 440. With
+step 1's Ifs, a rule in the loop already costs only in the blocks where it has
+candidates; moving it saves its body in the iterations after the first. To
+take the 205, (B) would have to be relaxed: the loop rules' cover tests need a
+consumer's decision only where one of their candidates lies within one of its
+candidates, so a consumer could be decided in the loop only there.
+
+### 13.10 Status of step 2b (2026-11-25): the consumers decided after the loop
+
+The rules that satisfy 13.9's (A) and (B), the consumers, are decided after
+the correction kernel's While loop (`--fused-loop-consumers`, default on; in
+the kernel's signature when off). The analysis of 13.9 now runs for every
+correction kernel, and is more conservative than in 2a: it checks the
+mappings of every subgroup, not only those up to the first without contexts
+(no assumption about the order of the subgroups), takes the character
+unchanged as an alternative unless a subgroup with no contexts, no match
+stream and no yields maps it, and fails all rules of a kernel with case
+mappings. und_FONIPA-ar #3 still has 142 consumers.
+
+- **In the loop**, the consumers are not decided, and their covers are left
+  out of the state update (`withStrings`): where a consumer applies, the
+  outcome it replaces has the same value (A), so the state is the same; no
+  decision in the loop reads their covers (B).
+- **After the loop**, a consumer is decided as in the loop (in an If on its
+  candidates, from its before context, now final, and its cover tests), once.
+  Its cover tests read the final decisions of the loop's rules and those of
+  the consumers whose matches may cover its first position. These are decided
+  first (a topological order), with their covers updated; the others' covers
+  are not. Consumers in a cycle (a rule overlapping itself), or after one,
+  would be decided in a While loop of their own; und_FONIPA-ar has none: one
+  consumer (`[gkɠɡ][ǀǁǂǃ…]`) depends on 8 others (nasal + `k`/`g`).
+- The loop's iterations are unchanged (255,385 on `pool-und_FONIPA.txt`), and
+  the output is identical to step 1's.
+
+und_FONIPA-ar #3, statements before optimization:
+
+| | step 1 | step 2b |
+|---|--:|--:|
+| the loop | 62,701 | 55,388 |
+| of which the string rules | 58,829 (440 Ifs) | 52,144 (298 Ifs) |
+| outside the rules' Ifs (each iteration) | 3,872 | 3,244 |
+| after the loop | 4,073 | 7,760 |
+| of which the consumers (once) | — | 3,687 (142 Ifs) |
+| the kernel | 76,532 | 72,906 |
+
+Per iteration, the loop now runs 628 fewer statements outside the Ifs and 142
+fewer If tests, and the consumers' bodies run once per block instead of in
+each iteration (2.35 on average). Not yet measured: timing at 4 threads.
+
+
+### 13.11 Step 3: design of the boundary (2026-11-25)
+
+What the correction kernel does after its loop (und_FONIPA-ar #3, statements
+before optimization, step 2b): the final decisions of the subgroups (1,819:
+`known` from K, then not within an applied string match), the consumers
+(3,687, in 142 Ifs) and the results (2,254). Before the loop: 9,758, of which
+5,708 set up the 1,260 covers. Per block, roughly (estimated from 13.8's
+figures): before 9,800, the loop 2.35 × ~4,300 ≈ 10,100, after ~4,600 (the
+final decisions and results in full, the consumers' If tests and the bodies of
+the few with candidates). So about a fifth of the kernel's work per block is
+after the loop.
+
+What the post-loop part reads from the loop:
+
+- K, known in and known out, by item and distance: 8 streams.
+- For the consumers' cover tests, the loop rules' covers: 139 covers, in 12
+  distinct sets, so at most 24 streams (each set's union of covT and
+  intersection of covF).
+- For the results and the subgroups' coverage, the decisions DT of the 298
+  loop rules: too many to pass. Instead the loop kernel applies the loop
+  rules' results itself (adds them to the group's state, `FusedState`, as
+  every fused kernel does) and passes the interiors of their applied matches
+  (1 stream).
+
+Proposed split:
+
+- **Loop kernel**: the setup, the loop, the loop rules' results. Outputs: the
+  state with those results, K (8), the cover-set summaries (≤ 24), the loop
+  matches' interiors (1).
+- **Post kernel**: the subgroups' candidates and the consumers' candidates
+  (matched again, statically: subgroup matches 584, static selection 343, and
+  the consumers' share of the string matches), the subgroups' final decisions
+  and the consumers' (from K and the summaries), and their results added to
+  the state. No While loop, no state across blocks other than Advances of
+  bounded distance, so LocalCarries applies.
+
+Open questions before implementing:
+
+- The first positions: where a consumer and a subgroup are both candidates at
+  a consumer's first position, which takes it (the subgroup coverage removes
+  only the interiors), and the same for a loop rule and a consumer beginning
+  at the same position.
+- Whether the post kernel recomputes the candidates (a duplicate of part of
+  the setup) or receives them per subgroup class (17 streams) and per
+  consumer (142, too many).
+- The kernel and its If structure are generated by the same generator, by a
+  part flag in `FusedRulesConfig` (in the signature).
+
+The expected gain is pipeline balance at 4 threads (the loop kernel is the
+group's largest), not fewer statements: the post kernel adds the recomputed
+candidates and the streams between the kernels.
+
+### 13.12 Status of step 3 (2026-11-25): the loop kernel and the post kernel
+
+A correction kernel whose loop has consumers is created as two kernels
+(`--fused-loop-split`, default on; `RulePipelineBuilder::createFusedRules`, at
+both places a correction kernel is created), both FusedRules, by
+`FusedRulesConfig::loopPart` (1, 2; in the signature):
+
+- The consumers are now found by a static function of the config
+  (`loopConsumers`, with the covers as `LoopCover`s and `loopCoverMayBegin`),
+  which the pipeline uses to decide the split and both kernels use to build
+  their parts; their order after the loop also (`consumerOrder`).
+- **The loop kernel** builds the setup and the loop as before, adds only the
+  results of the rules decided in the loop to the state, and writes
+  `LoopState` (`LoopStateLayout`): K, the cover-set summaries, and the
+  interiors of its applied matches (the static classes' included). It also
+  writes `StaticSelected`.
+- **The post kernel** reads the state from the loop kernel and `LoopState`.
+  It builds the same setup with the candidates of the rules decided by the
+  loop kernel as none (Pablo's dead-code elimination removes what it does not
+  use), takes K from `LoopState`, emits no loop, decides the consumers (their
+  cover tests read the summaries for the loop kernel's covers) and the
+  subgroups' final decisions (coverage: the interiors from `LoopState` and
+  those of the consumers), and adds their results and those of the static
+  string rules. No masking is needed: every result is ORed into the state, as
+  in the whole kernel.
+- The post kernel has `LocalCarries` (its extent from its contexts and texts,
+  as for the other fused kernels) unless its consumers need a While loop, a
+  rule has a run, or a selected rule overlaps itself. The extent is checked
+  when it is compiled (CarryExtent).
+
+und_FONIPA-ar #3 (statements before optimization): the loop kernel 69,093
+(before 9,758, loop 55,388, after 3,947); the post kernel 10,040, most of it
+setup that is dead there. `LoopState` has 8 + 24 + 1 = 33 streams. The output
+on `pool-und_FONIPA.txt` is identical to step 1's.
+
+Checks: all 52 xlit and ldml tests. The loop tests split kernels (with
+consumers decided once, in a While loop of their own, and with a cover set).
+Kernels split with static classes occurred in no test: a group made for it
+(`xlit_static_loop_test`'s first, with `[a] { st → U ;`, `--staged-chunk-rules=0
+--whole-group-rules=3` and `4`, 400 random lines) gives the same output split,
+unsplit, and with the default options, and is now a group of
+`xlit_static_loop_test` (12 cases, ICU's results, in UTF-8 and Unicode mode).
+
+Not yet: timing at 4 threads (whole against split, with the outputs compared),
+and the compile time of the post kernel's dead setup.
+
+
+### 13.13 Step 4a (2026-11-25): what the class layer would be in the regular plan's kernels
+
+`--class-layer-report` (with `--kernel-counts`, nothing is compiled) prints,
+for each FusedRules kernel constructed, its classes as DivCode's class layer
+would have them: explicit sets (the set or its complement within 16 Div32
+blocks, as `maxSetBlocks`) and external ones, the blocks and code bits, and the
+level-1 leaves (the Div32 blocks of the rules' first characters; a subgroup
+counts as one rule), with the most rules in a leaf and the rules whose first
+sets are external.
+
+Run on the 88 implementable transforms with groups that DivCode cannot take
+(the 123 groups of 13.2), default options (UTF-8 mode where it applies): 961
+kernels, 872 distinct.
+
+- Most are small: the regular kernels have a median of 4 rules and 1 leaf,
+  the matching kernels 17–22 rules and 1 leaf.
+- In UTF-8 mode most already compile their classes in the kernel from the
+  bits of a multiplexed code of the classes (`classCodes`, the hybrid): 280 of
+  504 regular kernels, 228 of 307 matching kernels, all the loop and post
+  kernels. The class streams are cheap where they are not.
+- Kernels where level-1 Ifs could skip much (20 or more rules, 4 or more
+  leaves, no leaf with more than half of them): 50, in 9 transforms, all of
+  them coded (UTF-8 mode): Hant-Hans (16 kernels, 2,205 rules, up to 129
+  leaves), am_Ethi-am_Ethi/Geminate (12, 2,388 rules, up to 11 leaves),
+  Hans-Hant (7, 1,107 rules, up to 128 leaves), und_FONIPA-ar and -fa (5 each:
+  the matching kernels and the loop and post kernels, up to 13 leaves),
+  nv-nv_FONIPA (2), Latin-InterIndic, am_FONIPA-am and und_FONIPA-chr (1
+  each). In und_FONIPA-ar the leaves are structurally many but the vowels'
+  blocks occur in every block of text (13.2), so this criterion, which is
+  structural, overstates it there.
+
+What this changes in step 4:
+
+- The candidates run in UTF-8 mode, where the classes are already a code
+  computed apart and compiled in the kernel; "Unicode mode first" would build
+  the layer where it is not used by default. The If-hierarchy needs a code
+  whose high bits are the Div32 block of the first character (the multiplexed
+  class code is not ordered by blocks), so in UTF-8 mode the multiplexed code
+  would be replaced by (or ordered as) the Div32 code at code units, as
+  DivCode phase 2 computes it.
+- The gain is the level-1 Ifs in about 50 kernels, mostly the CJK
+  conversions (Hant-Hans, Hans-Hant: rare blocks, many leaves) and Ethiopic
+  gemination; the pseudo-basis CCs alone change little where classes are
+  already coded.
+
+### 13.14 Status of step 4 (2026-11-25): the class layer and level-1 Ifs in the regular kernels
+
+`--class-layer` (default on): a fused kernel that meets the
+criterion of 13.13 (`classLayerCriterion`: not a correction kernel, no
+insertion rules or marked case mappings; 20 or more rules in 4 or more Div32
+leaves, none with more than half) reads its classes as DivCode's class layer,
+and decides its rules in Ifs by the blocks of their first characters.
+
+- **The code** (`div32Classes`): the Div32 pseudo-codepoint of each character,
+  `(code << 5) | (cp & 31)`, code i + 1 for the i-th block of the classes (a
+  set, or its complement, within 16 blocks; otherwise the kernel keeps the
+  multiplexed code), 0 for every other character. In UTF-8 mode it replaces
+  the multiplexed class code of the hybrid (`classCodes`): the classes stream
+  holds its bits (computed on the bytes and compressed, as before), and each
+  class's codes are its pseudo-codepoints (`pseudoCodes`), compiled in the
+  kernel as before. In Unicode mode it replaces the stream of each class: the
+  classes stream holds the bits (a CharClassesKernel on the 21-bit basis), and
+  the kernel compiles its classes from them by `classCodes`, as the hybrid's.
+  `FusedRulesConfig::classBlocks` (in the signature, with the codes in Unicode
+  mode) holds the blocks. The
+  decision is the same for the stream (`fusedClasses`) and the kernel
+  (`absolutely`): `RulePipelineBuilder::classLayerCoding`.
+- **The leaves** (`generatePabloMethod`, `forLeaves`): each string rule's
+  first set and each subgroup's characters are split by blocks; a leaf holds
+  the parts in its block, and is built in an If on the block's codes (the
+  high bits of the pseudo-codepoint). Rules whose first sets span more than
+  16 blocks, or given by streams, are built in the entry scope. The first
+  positions (a match kernel) or the results (an apply kernel) are ORed into
+  Vars, each leaf's in its If.
+- **What is built where**: a current builder (`cb`), the entry's or a leaf's,
+  and memos by scope (a leaf reuses what the entry scope built, never what a
+  sibling built). The before contexts, the text and region boundaries are
+  built in the entry scope (an Advance in an If must depend on its condition);
+  the after contexts, the texts (Lookaheads of the code bits, looked ahead in
+  the entry scope), the yields and the results in the leaf's.
+- A class not among the kernel's classes (a first set restricted to a block)
+  is compiled from its pseudo-codepoints.
+
+Of 13.13's 872 kernels, 43 are layered, in the same 9 transforms (Hant-Hans
+14, am_Ethi-am_Ethi/Geminate 12, Hans-Hant 6, und_FONIPA-ar and -fa 3 each,
+nv-nv_FONIPA 2, Latin-InterIndic, am_FONIPA-am and und_FONIPA-chr 1 each);
+the other 7 of the 50 are correction kernels (the loop and post kernels of
+und_FONIPA-ar and -fa, and one of Hans-Hant), which the criterion leaves out.
+
+Checks: the outputs of Hant-Hans and Hans-Hant on `nat-zh.txt` and of
+am_Ethi-am_Ethi/Geminate on `pool-am.txt` are identical with the layer and
+without it (`--class-layer=0`), in UTF-8 mode and in Unicode mode (the same
+kernels layered: 14, 6 and 12); und_FONIPA-ar's (whose matching kernels are
+layered) is identical to step 1's. `xlit_class_layer_test.py` (new): rules
+files of string rules over five scripts, with before and after contexts, a
+negated set, a rule a string rule yields to, deletions, expansions and a
+filter, kernels of up to 40 string rules or 20 subgroups layered, on random
+text with long lines and sparse matches; the output that of the regular plan
+and ICU's, with the default threads and with four threads and segments of one
+stride, in UTF-8 mode and in Unicode mode (`--utf8-mode=0`).
+
+Found on the way (not changed): with a rules file, `--use-ICU` ignores the
+global filter (`:: [x] ;` converts characters outside it), so the filtered
+case is compared with the regular plan only.
+
+Not yet: timing (the drivers at 4 threads, with the outputs compared), the
+compile time of the leaves, a nested If-hierarchy on the code's high bits (the
+leaves are flat: one If per block).
+
+### 13.15 LocalCarries in the fused kernels (2026-11-25): survey
+
+A kernel with `LocalCarries` can run on concurrent segments (it rebuilds its
+carries from the strides before a segment); its carries must come from Advances
+of bounded distance only (the CarryExtent check, at compile time). Step 6 does
+not lead there: its carry-propagating form of self-overlap chains is itself
+unbounded (as `settle`'s MatchStar alternation is).
+
+`--class-layer-report` now also gives each FusedRules kernel's status
+(`local_carries`, `carry_extent`) and what prevents it (`blocker`, from
+`localCarriesBlocker`, which the constructor uses). On all 453 transforms
+(default options, nothing compiled): 962 distinct kernels in 297 transforms
+(Thai-Latn fails: `Any-BreakInternal` is not implemented).
+
+| status | kernels | rules | transforms |
+|---|--:|--:|--:|
+| LocalCarries | 605 | 36,914 | 177 |
+| no carries (extent 0) | 244 | 933 | 240 |
+| correction loop | 62 | 3,584 | 153 |
+| run (deleted after a string rule's text) | 46 | 367 | 87 |
+| consumer loop (post kernel) | 4 | 336 | 25 |
+| self-overlap selection (post kernel) | 1 | 16 | 5 |
+
+- **Correction loops** (51 whole correction kernels, 11 loop kernels): the
+  blocker that matters. Shared kernels reach many transforms: und_FONIPA-ar's
+  loop kernel is in 22 `*-ar` transforms, und_FONIPA-fa's in 22 `*-fa`. Their
+  dependencies are unbounded by the semantics (item values through runs of
+  deleted characters, chains of converted contexts, self-overlap chains), not
+  by any one operation; LocalCarries would need a static bound on the chains
+  of a group, or speculative local execution with a serial fallback (new
+  pipeline machinery).
+- **Runs**: small kernels (1–6 string rules), shared. Half were matching
+  kernels, which only find first positions and do not delete the runs: no
+  longer blocked (the fix with this survey; they now have LocalCarries, extent
+  1, checked on ro-ro_FONIPA, es_FONIPA-ja and ug-Latin, the same output with 4
+  threads and segments of one stride). The other 22 (applying) need the run's
+  deletion in a kernel of its own.
+- **Consumer loops and self-overlap selection** (5 post kernels): likewise, a
+  kernel of their own for the unbounded part.
+
+### 13.16 Step 4d (2026-11-25): external sets in the class layer
+
+The class layer is not tied to DivCode's translation logic (13.1): a kernel
+DivCode cannot take (such as und_FONIPA-ar's correction kernel, #289) can still
+have the layer. Steps 4d–4f extend it to the correction kernels:
+
+- **4d** (this step): external sets. A set that neither it nor its complement
+  fits in 16 Div32 blocks (a property, such as `$Boundary`,
+  `[^[:L:][:M:][:N:]]`) no longer keeps a kernel out of the layer: it is
+  external, a class stream of its own after the bits of the code (as DivCode's
+  external sets), computed by the same class kernel (`div32Classes`:
+  `external`, `externalSets`; `FusedRulesConfig::classExternal`, in the
+  signature). The code's blocks are those of the explicit sets; `classAt`
+  reads an external set's stream (looked ahead in the entry scope), and the
+  code's compiler only the code's bits. A rule whose first set is external is
+  at the top of the leaves, as before.
+- **4e**: the correction kernels in the layer (the criterion admitting them),
+  with leaf Ifs on their static matching and each rule's cover setup in an If
+  on its candidates.
+- **4f**: a second level of Ifs, on the first character within a block.
+
+On all 453 transforms: 46 kernels layered, 2 of them with external sets (both
+Hant-Hans subgroup kernels, with 1 and 2). und_FONIPA-ar's #289 (4 external
+sets) can now be coded, once 4e admits correction kernels.
+
+Checks: `xlit_class_layer_test.py` has rules with external sets (a before
+context `[^[:L:]]`, an after context `[:N:]`) in a layered kernel, in both
+modes, against the regular plan and ICU; Hant-Hans on `nat-zh.txt` is the same
+with the layer and without it, in both modes.
+
+### 13.17 Step 4e (2026-11-26): correction kernels in the class layer
+
+- **The criterion** (`classLayerCriterion`) no longer excludes correction
+  kernels. A correction kernel with the layer computes the first positions of
+  its string matches and the positions of its subgroups (without the before
+  contexts matched against the converted text) in the leaves' Ifs, accumulated
+  in Vars, which the kernel then reads as before. und_FONIPA-ar's #289 (the loop
+  kernel) and its post kernel are now layered (16 blocks, 13 leaves, 4 external
+  sets).
+- **The cover setup in Ifs** (with `--fused-rule-ifs`): the candidates of each
+  cover at an offset above 0 (an Advance of the rule's candidates) and their
+  complement are Vars assigned in an If on the rule's candidates (none, and
+  all, where it is skipped); offset 0 and the runs' covers are as before.
+  (5,708 statements of #289's setup ran in every block.)
+- **A bug found on the way, in the UTF-8 class compiler** (fixed in its own
+  commit): with the Div32 code, und_FONIPA-ar's output changed at one
+  character of 20 MB. `--class-layer-check` (debugging: each layered kernel's
+  classes also computed from the multiplexed code, compared at every position,
+  differences reported) showed one class wrong at one position: three bits of
+  the code lost for U+032A (read as U+0280). The class kernel (Advance mode)
+  nested an If on lead bytes CC–CD, tested at the lead byte, whose body worked
+  at the second byte with an Advance built outside it: a character whose second
+  byte began a block lost its classes (the case of 5bece0cc2 in another
+  branch). Each If whose body works at later code units now tests its test
+  moved to every one of them (`coverSequence`). `tests/utf8_classes_test.py`
+  has #289's 14 classes in one kernel (it fails without the fix).
+
+Checks: und_FONIPA-ar on `pool-und_FONIPA.txt` identical to step 1's, with no
+class difference reported by `--class-layer-check`; `xlit_class_layer_test.py`
+with correction kernels layered (contexts matched against the converted text,
+external sets, in both modes); all 53 xlit and ldml tests, `greptest` and
+`utf8_classes_test`.
+
+Not yet: timing (#289 with and without the layer, at 4 threads, with the
+outputs compared), and step 4f (Ifs on the first character within a block).
+
+### 13.18 Step 4f (2026-11-26): Ifs on the first character within a leaf
+
+`--class-layer-char-ifs` (default on; `nK` in the kernel signature when off):
+a leaf of the class layer with 8 or more string rules
+(`ClassLayerCharIfRules`) beginning with two or more characters has a second
+level of Ifs. The string rules whose first sets in the leaf's block have at
+most 4 characters (`ClassLayerCharIfChars`) are split by these characters,
+each character's in an If on it (its class from the code, in the leaf's
+scope) within the leaf's If; the other string rules and the subgroups stay in
+the leaf's body (not duplicated). A block holding both common and rare first
+characters (und_FONIPA-ar's vowels and `ʔ`, the rare vowels with diacritics)
+then skips the rare characters' rules where they are absent.
+
+Checks: Hant-Hans and Hans-Hant on `nat-zh.txt`, am_Ethi-am_Ethi/Geminate on
+`pool-am.txt` the same with the second level and without it;
+`xlit_class_layer_test.py` (its kernels with 40 more Ifs with the second level:
+584 against 544); und_FONIPA-ar identical to step 1's; the xlit and ldml tests.
+
+Not yet: timing, and whether the thresholds (8 rules, 4 characters) suit
+the kernels of 13.13 (structural choices, as the criterion's).

@@ -741,7 +741,8 @@ segment sizes 1 to 3, 1 to 3 threads, and `-EnableAsserts -VerifyIR`.
 
 **Regression of the converted-text contexts.** On the same 1,975 runs:
 
-- with `--converted-context-rounds=0` (the correction off), the output is
+- with the correction off (`--correction-kernels=0`, then
+  `--converted-context-rounds=0`), the output is
   identical to the xlit before fusion, other than ja_Hrkt-ja_Latn/BGN;
 - with the correction, 117 outputs change, in 25 transforms, and every one of
   them is identical to ICU 78.3.
@@ -859,14 +860,15 @@ doc/ldml-divcode-plan.md §10):
 A `While` loop can be used because the state only accumulates: an `Advance`
 inside the loop takes the previous block's carry only in the first iteration,
 so the values carried across blocks are kept in Vars that the iterations only
-add to. `--converted-context-rounds=0` turns the correction off (the before
+add to. `--correction-kernels=0` turns the correction off (the before
 contexts are matched against the text itself). A group that the loop cannot
 resolve (a repeated set in a before context that is not of the form `X T*`;
 string rules decided in the loop with runs, kept captures, matches found by the
 regular expression engine, or insertion rules beside them) is reported as an
 error. Until 2026-11, these rules were applied
-in fixed rounds instead (`--converted-context-rounds`, default 8), exact only
-for chains of up to that many rules (doc/round-replacement.md step 7).
+in fixed rounds instead (`--converted-context-rounds`, default 8, now the switch
+`--correction-kernels`), exact only for chains of up to that many rules
+(doc/round-replacement.md step 7).
 
 **Cost.** It is small:
 
@@ -883,8 +885,8 @@ Where the matches must be selected sequentially (two-way or cyclic overlaps),
 they are selected in the loop if it can decide every string rule of the group;
 otherwise (string rules with runs: InterIndic-Arabic, Latin-ASCII,
 ro-ro_FONIPA, xh-xh_FONIPA) in staged rounds, each a matching kernel,
-`LeftmostMatches` and an applying kernel (§4.2), exact for chains of up to
-`--converted-context-rounds` (default 8). (Groups of more than 256 string rules or subgroups keep their
+`LeftmostMatches` and an applying kernel (§4.2), exact for chains of up to 8
+(until 2026-11-24, see doc/round-replacement.md). (Groups of more than 256 string rules or subgroups keep their
 before contexts matched against the text.) For example, pl-pl_FONIPA's
 `$voiceless { rz → ʂ` sees `W` converted to the voiceless `f` (`Wrz` gives `fʂ`).
 A before context matched against the converted text may also let a string rule
@@ -1754,6 +1756,119 @@ a cluster of the rough rules, which come first). What implementing it needs:
 The risks are in 2 (reaching through overlapping rules) and in the smooth
 rule's interplay with the rough marks already written. The size of the work is
 about that of the front-letter revisits.
+
+**Latn-Grek: a rule-level rewrite works (2026-11-24).** The family need not be
+a new mechanism: restated as rules that the planner already implements, in
+groups of their own before the main group, it gives ICU's results
+(`tools/ldml/prototypes/Latn-Grek-breathing.txt`, Latn-Grek's backward rules as
+`ldml_trules --backward` extracts them, rewritten; implementable as a rules
+file):
+- The iota subscript rules (chain revisits) in a group first, their vowel set
+  extended by `j J v w V W` (revisited to vowels: `w̄i → ῡͅ`).
+- The rough rules, in a group of their own, without revisits:
+  `h (cluster) → \uE000 $1 ̔` (U+E000 and U+E001, for `H`, are markers where
+  the trigger was), and identity rules for the digraphs that take an `h` before
+  ICU reaches it (`ph → ph`, `th`, `rh`, `ch` and their case forms), so that
+  the group's selection reaches the `h` where ICU's does.
+- The smooth rules, in a group of their own, as rules on the cluster's last
+  character (`$nlm [\uE000\uE001]? [$evowel jJ] $macron? { ($evowel2) }
+  [^$macron$smooth$rough] → $1 $smooth`, and the forms ending in a macron, a
+  single vowel, `r`, and `v`/`w` before a non-vowel or a macron): before
+  contexts on the text, looking through a marker (ICU sees the character before
+  the deleted `h`: `hë → ἐ̈̔` at the start of a word, `ahë → ἀε̈̔`).
+- In the main group, the markers deleted first, and added to the sets of after
+  contexts that contain the trigger (`$beforeLetter`) and to the global filter.
+Checks: the rewrite equals ICU4C's Latn-Grek on 5,030 lines (random words and
+the first 2,000 lines of Twain), on 5,030 and 50,000 lines of random text dense
+in `h`/`H`, vowels, macrons, diaereses, `j v w`, the digraphs, apostrophes and
+punctuation, also with four threads and one-stride segments, but for one line.
+That line, `hhs̱̄`, is an older difference, present without the family as
+well: `s̱` followed by a mark (`̄`, `́`) after `h`s (which become marks) gives
+`σ` where ICU gives `ς`: the before context `$afterLetter` (`[:l:]
+[[:m:]']*`) of `$afterLetter { s $underbar → σ` is matched as if the `h`s were
+still letters. *Fixed (2026-11-24):* the pieces of that rule (and of `s
+$underbar → ς`) that order disambiguation restates for an `s̱` followed by a
+mark have an after context with a repetition (`[[:m:]']* […]`), which the fused
+kernels cannot match, and a before context with one, which they match only
+against the converted text. Such a string rule was not taken as matched
+against the converted text (that required a fused after context), and its
+before context was matched against the text itself, without a warning. Its
+after context is now matched by the engine (`FusedStringRule::afterMatch`,
+`--after-streams`) and its before context against the converted text.
+Of the 92 transforms named in doc/round-replacement.md, the plans of four
+change (Latn-Grek, Latn-Grek/UNGEGN, Latn-Cyrl, Zawgyi-my); on 3,000 random
+words each the output of the other three is unchanged (Latn-Cyrl equals
+ICU4C, Zawgyi-my differs from it on the same 13 lines as before), and
+Latn-Grek/UNGEGN and Zawgyi-my now warn for one group each whose rules cannot
+all be in one correction kernel (silently matched against the text itself
+before).
+
+**Latn-Grek implementable (2026-11-24): `ldml::RewriteBreathingMarks`.** The
+planner now derives the rewrite from the family's form, on the rules of a
+direction as extracted, before any other pass (`--breathing-marks`, default
+on): a run of rules `t v? (C) → | V? $1 m` (rough) followed by a run of rules
+`B { (C) } A → | $1 n` (smooth), C a sequence of sets and optional sets. It
+checks what the rewrite relies on, and leaves the group as it is otherwise
+(Latin-Greek is the only CLDR transform with the form):
+- the rules before the family are chain revisits marking clusters (moved to a
+  group first, their clusters' first sets extended by the characters the
+  group revisits to them, `c → | d`, with the after contexts of the rules
+  before them for `c`, `v } $vowel → | b`, where they do not apply), or rules
+  at other characters (left with the rest);
+- the rules that take a trigger after its first character are digraphs `X t`
+  that always apply (X never at a later position of a text, every earlier
+  rule for X different at the second position): identity rules in the rough
+  rules' group, so that its selection reaches a trigger where ICU's does;
+- the smooth rules' before context B, which ICU matches against the converted
+  text, is matched on the text before the rest of the group: a character in B
+  (through a marker), with the texts of the rules that turn a character not in
+  B into one in B (`\: $under → \:`) as further alternatives, and those that
+  turn one in B into one not in B (`N\' → Ν`) excluded (`'` only after a
+  character other than `N`); deletions may not be followed by a cluster; the
+  smooth rules' clusters do not overlap;
+- in the smooth rules' after contexts, a marker is seen as its trigger (`rHe
+  → ρἙ`, no smooth breathing on the `r`).
+The rewritten rules have patterns of their own (`freshRE`), as the parser
+builds them. A first version reused the unchanged parts of the rules it
+rewrote, so that the after contexts of `s } $beforeLetter → σ` and `s
+$underbar } $beforeLetter → ς`, rewritten with markers, shared the object of
+`$beforeLetter`'s repetition `[[:m:]']*` (with each other and with the
+variable's definition). `DisambiguateOrder` then left two pairs of rules order
+dependent, where the same rules with patterns of their own (structurally
+equal) are resolved: found by replacing the rules one by one with their
+parsed copies (only `s } … → σ` mattered), then with copies of their own
+objects (enough), and by comparing the rules after each pass (the first to
+differ is `DisambiguateOrder`). *Traced (2026-11-24):* not a cache by RE
+object, nor the RE library's memoization (disabling `RE_MemoizingTransformer`
+and the inspectors' skipping of objects seen changes nothing). With the
+objects shared, `DisambiguateOrder` builds the negated after context of the
+restated `[:l:] [[:m:]']* { s } [^…] → ς` from a union of its sets without a
+duplicate `[:m:]` (it collects the sets of the earlier rules' edges once per
+object), and on that path a code point is inserted with
+`UCD::UnicodeSet::insert(cp)` into a set whose quads are still shared (static
+UCD data or a copy). That path was wrong: it allocated one quad too few,
+copied one quad too few (the quad before the changed one was left as the new
+allocation held it) and wrote past the end of the copy; it also added a run
+instead of retyping a shared 1-length run. The set was left with a Mixed quad
+with no bits, breaking the invariant that every Mixed quad has both a 1 and
+a 0 bit. `intersects` relies on it (a Full quad against a Mixed one
+intersects), so `RuleOverlapAnalysis::mayOverlap` found the letters and
+markers of `s } [L+markers] → σ` meeting that set, while their `&` was empty,
+and the pair stayed order dependent. `insert(cp)` now keeps the
+representation canonical (2026-11-24); no `UnicodeSet` operation left a
+non-canonical quad in `--plan` of 92 transforms and a few icgrep property
+patterns. The copies
+are kept: the rewritten rules as the parser would build them.
+
+Checks: Latn-Grek equals ICU4C (and ICU4J where run) on the 5,030 lines of
+random words and Twain, on the cases above, and on two sets of 50,000 lines of
+random text dense in the family's cases (with `:̱`, `?̱`, `N'`, `rH` in the
+second), also with four threads and one-stride segments (since the
+`$afterLetter` fix above, without exception). `QA/xlit_breathing_marks_test.py`
+(63 cases, ICU4C's and ICU4J's results; with `--breathing-marks=0` Latn-Grek is
+not implementable). The prototype (`tools/ldml/prototypes/Latn-Grek-breathing.txt`)
+stays as the hand-written reference. The coverage table above has not been
+regenerated (Latn-Grek is still shown as blocked there).
 
 **Run moves** (`53121b04a`, `ldml::MarkRunMoves`). fa-fa_FONIPA's `([َ ِ ُ])ّ → ّ |
 $1` (NFD puts the vowel before the shadda) writes the shadda and revisits the

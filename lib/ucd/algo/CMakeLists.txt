@@ -5,6 +5,7 @@ NAME
     unicode.algo
 SRC
     normalization.cpp
+    name_algorithms.cpp
 DEPS
     unicode.core
     unicode.data

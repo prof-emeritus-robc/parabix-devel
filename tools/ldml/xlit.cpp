@@ -335,10 +335,19 @@ static cl::opt<bool, true> DivCodeFamilies("divcode-families",
 static cl::opt<unsigned> DivCodeShift("divcode-shift", cl::desc("The block size of DivCode alphabets: 5 (div32, the default) "
                                       "or 6 (div64)"),
                                       cl::init(5), cl::cat(XlitOptions));
-static cl::opt<bool> EntityGroups("entity-groups",
-    cl::desc("Apply the conversion groups that the entity plan accepts by its kernels (doc/ldml-entity-groups-plan.md), "
-             "before DivCode, the hybrid and the regular plan (default on; --entity-groups=0 for the others only)"),
-    cl::init(true), cl::cat(XlitOptions));
+//  Unset (the default): the groups the entity plan accepts and the selection
+//  rule picks (see entitySelectionProblem); 1: every group the plan accepts;
+//  0: none.
+static cl::opt<cl::boolOrDefault> EntityGroups("entity-groups",
+    cl::desc("Apply conversion groups by their entity plans (doc/ldml-entity-groups-plan.md), before DivCode, the hybrid "
+             "and the regular plan: by default, the groups the plan accepts that the selection rule picks (many FusedRules "
+             "kernels in the regular plan, or rules multiplied by planning); 1, every group the plan accepts; 0, none"),
+    cl::cat(XlitOptions));
+//  (Nonzero while a group's regular plan is built to count its kernels: the
+//  entity plan is then off.)
+static unsigned EntityGroupsSuspended = 0;
+//  Whether a group may be applied by its entity plan.
+static bool entityGroupsOn() {return EntityGroups != cl::BOU_FALSE && EntityGroupsSuspended == 0;}
 static cl::opt<unsigned> OnlyGroup("only-group",
     cl::desc("Apply only the rules of conversion group N (1-based, the conversion groups of --plan in order) of the "
              "transform given, without its filter, its transform rules (the transforms it invokes) or its other "
@@ -1538,7 +1547,7 @@ TransformAnalysis TransformAnalyzer::analyzeRules(const std::vector<ldml::Rule *
         }
         blockingMarkProblems(a.plan, mRegistry, a.plan.problems);
         a.problems = a.plan.problems;
-        if (EntityGroups) alignEntityGroups(extracted, a);
+        if (EntityGroups != cl::BOU_FALSE) alignEntityGroups(extracted, a);
         //  The bit changes of the subgroups of a group are combined, assuming that
         //  no two rules of a group may apply at the same position.
         if (dstats.overlapsAfter > 0) {
@@ -6548,6 +6557,8 @@ private:
 //  The fused kernel of a chunk of the rules of a conversion group (see above),
 //  given the classes of fusedClassSets in Classes.  Out holds the stream sets
 //  for its outputs, as given by FusedLayout.
+//  The FusedRules kernels constructed (see regularFusedKernels).
+static size_t FusedRulesConstructed = 0;
 class FusedRules final : public pablo::PabloKernel {
 public:
     FusedRules(LLVMTypeSystemInterface & ts, FusedRulesConfig config, StreamSet * U21, StreamSet * Classes, StreamSet * InText,
@@ -6594,6 +6605,7 @@ private:
           return v;
       }()),
       mSignature(std::move(sig)) {
+        FusedRulesConstructed++;
         unsigned extent = 0;
         if (localCarriesBlocker(mConfig, extent).empty() && extent > 0) addAttribute(kernel::LocalCarries(extent));
         if (LLVM_UNLIKELY(ClassLayerReport)) reportClassLayer();
@@ -15437,6 +15449,7 @@ static std::string hybridProblem(const ldml::TransformStep & step) {
 //  unless it is a built-in of Unicode mode, applied by its shape groups, or not
 //  by the regular plan).  With bounded, the groups that are not line-bound too.
 static std::string entityStepProblem(const TransformAnalysis & a, size_t i, bool bounded);
+static std::string selectionFigures(const TransformAnalysis & a, size_t i, bool utf8);
 static std::string utf8StepProblem(const ldml::TransformRegistry & registry, TransformAnalyzer & analyzer,
                                    const ldml::TransformStep & step, bool bounded,
                                    const TransformAnalysis * a = nullptr, bool entities = false) {
@@ -15686,7 +15699,7 @@ StreamSet * UTF8PipelineBuilder::applyAnalysis(const std::string & name, const T
     //  (Mixed modes: the Unicode segments, see mixedSegments.)
     std::vector<size_t> unicodeEnd(a.plan.steps.size(), 0);
     if (MixedModes) {
-        for (const MixedSegment & m : mixedSegments(mRegistry, mAnalyzer, a, mBounded, EntityGroups)) {
+        for (const MixedSegment & m : mixedSegments(mRegistry, mAnalyzer, a, mBounded, entityGroupsOn())) {
             if (m.unicode) unicodeEnd[m.begin] = m.end;
         }
     }
@@ -15726,13 +15739,15 @@ StreamSet * UTF8PipelineBuilder::applyAnalysis(const std::string & name, const T
             mGroupLabel = name + "G" + std::to_string(++group);
             //  (With --entity-groups: a group its entity plan applies, in the
             //  hybrid, before the other paths; doc/ldml-entity-groups-plan.md.)
-            const std::string notByEntities = !EntityGroups ? std::string("off")
+            const std::string notByEntities = !entityGroupsOn() ? std::string("off")
                 : entityStepProblem(a, i, mBounded && !groupLineBound(step));
-            if (EntityGroups && EntityGroupsTrace) {
+            if (entityGroupsOn() && EntityGroupsTrace) {
                 llvm::errs() << "entity groups: " << mGroupLabel << ": "
-                             << (notByEntities.empty() ? "applied" : "not applied: " + notByEntities) << " (UTF-8 mode)\n";
+                             << (notByEntities.empty() ? "applied" : "not applied: " + notByEntities) << " (UTF-8 mode)"
+                             << (notByEntities.empty() && EntityGroups == cl::BOU_UNSET ? " (selected: " + selectionFigures(a, i, true) + ")" : "")
+                             << "\n";
             }
-            if (EntityGroups && notByEntities.empty()) {
+            if (entityGroupsOn() && notByEntities.empty()) {
                 const size_t kernels = mP.getNumOfKernelCalls();
                 Basis = entityHybridGroup(a.entityGroups[a.entityGroupOfStep[i]], Basis, mBounded && !groupLineBound(step));
                 if (outermost && mGroupCounts && groupRules(step) > 0) mGroupCounts->push_back({groupRules(step), mP.getNumOfKernelCalls() - kernels});
@@ -15750,11 +15765,73 @@ StreamSet * UTF8PipelineBuilder::applyAnalysis(const std::string & name, const T
     return Basis;
 }
 
+//  The transforms (for the pipelines of regularFusedKernels; set by run).
+static const ldml::TransformRegistry * SelectionRegistry = nullptr;
+
+//  The FusedRules kernels of step i of a by the regular plan: the step built
+//  alone, as by --entity-groups=0, in a pipeline that is not compiled (as
+//  shapeChoice counts), in UTF-8 mode (utf8: the hybrid) or Unicode mode.  By
+//  the group's first source rule, which the copies of an analysis share.
+static size_t regularFusedKernels(const TransformAnalysis & a, size_t i, bool utf8) {
+    const ldml::EntityGroupPlan & g = a.entityGroups[a.entityGroupOfStep[i]];
+    static std::map<std::pair<const void *, bool>, size_t> counts;
+    const std::pair<const void *, bool> key{g.rules.empty() ? static_cast<const void *>(&a.plan.steps[i]) : g.rules.front().rule, utf8};
+    auto f = counts.find(key);
+    if (f != counts.end()) return f->second;
+    static std::unique_ptr<CPUDriver> counting;
+    if (!counting) counting = std::make_unique<CPUDriver>("xlit-counting");
+    auto P = CreatePipeline(*counting, Input<uint32_t>("useMMap"), Input<uint32_t>("inputFileDescriptor"), Input<uint32_t>("outputFD"));
+    StreamSet * const ByteStream = P.CreateStreamSet(1, 8);
+    P.CreateKernelCall<FDSourceKernel>(P.getInputScalar("useMMap"), P.getInputScalar("inputFileDescriptor"), ByteStream);
+    TransformAnalyzer analyzer(*SelectionRegistry);
+    TransformAnalysis segment;
+    segment.implementable = true;
+    segment.plan.steps.push_back(a.plan.steps[i]);
+    struct Suspend {
+        Suspend() {EntityGroupsSuspended++;}
+        ~Suspend() {EntityGroupsSuspended--;}
+    } suspend;
+    const size_t before = FusedRulesConstructed;
+    if (utf8) {
+        UTF8PipelineBuilder builder(P, *SelectionRegistry, analyzer);
+        builder.applyAnalysis("Count", segment, BasisOf(P, ByteStream));
+    } else {
+        RulePipelineBuilder builder(P, *SelectionRegistry, analyzer);
+        builder.omitICUBuiltIns();
+        builder.applyAnalysis(segment, U21_Of(P, BasisOf(P, ByteStream)));
+    }
+    return counts.emplace(key, FusedRulesConstructed - before).first->second;
+}
+
+//  Why a group the entity plan accepts (step i of a) is left to the other
+//  paths by default, or "": the selection rule, from the run times of 242
+//  groups at 1 and 4 threads (with --only-group), picks a group whose regular
+//  plan has at least 8 FusedRules kernels (nF) for at most 1000 rules (P,
+//  those of the plan), or whose rules planning multiplied by at least 1.25
+//  (P against the group's source rules, S) for at least 100 rules.  With
+//  --entity-groups=1, every group the plan accepts.
+static std::string selectionFigures(const TransformAnalysis & a, size_t i, bool utf8) {
+    return std::to_string(regularFusedKernels(a, i, utf8)) + " FusedRules kernels in the regular plan, "
+           + std::to_string(groupRules(a.plan.steps[i])) + " rules from "
+           + std::to_string(a.entityGroups[a.entityGroupOfStep[i]].rules.size());
+}
+static std::string entitySelectionProblem(const TransformAnalysis & a, size_t i, bool utf8) {
+    if (EntityGroups == cl::BOU_TRUE) return "";
+    const size_t P = groupRules(a.plan.steps[i]);
+    const size_t S = a.entityGroups[a.entityGroupOfStep[i]].rules.size();
+    //  (The kernels are counted only if the rules leave the choice open: building
+    //  a group's regular plan to count them costs as much as building it.)
+    const bool select = (S > 0 && 4 * P >= 5 * S && P >= 100) || (P <= 1000 && regularFusedKernels(a, i, utf8) >= 8);
+    if (select) return "";
+    return "not selected: " + (P > 1000 ? std::to_string(P) + " rules from " + std::to_string(S) : selectionFigures(a, i, utf8))
+           + " (--entity-groups=1 to apply)";
+}
+
 //  Why a step of an analysis is not applied by its entity plan (outside a
 //  filter), or "": its group's plan, no regions bounding a group whose contexts
 //  are not line-bound, and no parts of other kinds.
 static std::string entityStepProblem(const TransformAnalysis & a, size_t i, bool bounded) {
-    if (!EntityGroups) return "off";
+    if (!entityGroupsOn()) return "off";
     const int e = i < a.entityGroupOfStep.size() ? a.entityGroupOfStep[i] : -1;
     if (e < 0) return "no source group corresponds to the step";
     const ldml::TransformStep & step = a.plan.steps[i];
@@ -15762,7 +15839,8 @@ static std::string entityStepProblem(const TransformAnalysis & a, size_t i, bool
     if (step.hasFrontLetters || step.frontLettersEnd || !step.chainRevisitRules.empty() || !step.markRunEditRules.empty()
         || !step.prefixRuns.empty() || !step.deferred.empty() || !step.copyCaptures.empty()
         || !step.captureReplacements.empty() || !step.insertions.empty()) return "parts the plan does not cover";
-    return entityStep2Problem(a.entityGroups[e]);
+    const std::string problem = entityStep2Problem(a.entityGroups[e]);
+    return problem.empty() ? entitySelectionProblem(a, i, true) : problem;
 }
 
 //  A group by its entity plan in the hybrid (see
@@ -16990,7 +17068,7 @@ StreamSet * RulePipelineBuilder::applyAnalysis(const TransformAnalysis & a, Stre
             const int entity = i < a.entityGroupOfStep.size() ? a.entityGroupOfStep[i] : -1;
             //  (Why not, if not: see --entity-groups-trace.)
             std::string notByEntities;
-            if (EntityGroups) {
+            if (entityGroupsOn()) {
                 if (entity < 0) notByEntities = "no source group corresponds to the step";
                 else if (mBytes) notByEntities = "UTF-8 mode (the hybrid)";
                 else if (mDeletedRunEnds || mDeletedRunAfter) notByEntities = "after deleted runs";
@@ -16998,11 +17076,14 @@ StreamSet * RulePipelineBuilder::applyAnalysis(const TransformAnalysis & a, Stre
                          || !step.prefixRuns.empty() || !step.deferred.empty() || !step.captureReplacements.empty()
                          || !step.insertions.empty()) notByEntities = "parts the plan does not cover";
                 else notByEntities = entityStep2Problem(a.entityGroups[entity]);
+                if (notByEntities.empty()) notByEntities = entitySelectionProblem(a, i, false);
             }
-            const bool byEntities = EntityGroups && notByEntities.empty();
-            if (EntityGroupsTrace && EntityGroups) {
+            const bool byEntities = entityGroupsOn() && notByEntities.empty();
+            if (EntityGroupsTrace && entityGroupsOn()) {
                 llvm::errs() << "entity groups: " << mGroupLabel << ": "
-                             << (byEntities ? "applied" : "not applied: " + notByEntities) << "\n";
+                             << (byEntities ? "applied" : "not applied: " + notByEntities)
+                             << (byEntities && EntityGroups == cl::BOU_UNSET ? " (selected: " + selectionFigures(a, i, false) + ")" : "")
+                             << "\n";
             }
             if (byEntities) {
                 U21 = inStep(entityGroup(a.entityGroups[entity], U21, groupLineBound(step) ? nullptr : boundedRegions()));
@@ -19348,7 +19429,7 @@ static void printMode(TransformAnalyzer & analyzer, const ldml::TransformEntry *
         toolio::out() << "  mode: mixed:";
         const char * sep = "";
         const TransformAnalysis & analysis = analyzer.analyze(entry);
-        const bool entities = EntityGroups;
+        const bool entities = entityGroupsOn();
         for (const MixedSegment & m : mixedSegments(analyzer.registry(), analyzer, analysis, bounded, entities)) {
             if (m.unicode) {
                 toolio::out() << sep << range(m.begin, m.end) << " Unicode (" << m.why << ")";
@@ -21119,6 +21200,7 @@ static int run(int argc, char *argv[]) {
     codegen::ParseCommandLineOptions(argc, argv, {&XlitOptions, &toolio::InputOutputOptions, &FocusedTransformOptions(), &codegen::JIT_InfoOptions, &codegen::InstrumentationOptions});
 
     ldml::TransformRegistry registry;
+    SelectionRegistry = &registry;
     const std::string dir = TransformsDir.empty() ? ldml::defaultTransformDirectory() : TransformsDir;
     std::vector<std::string> warnings;
     // Without the default directory (no CLDR checkout), the built-in transforms

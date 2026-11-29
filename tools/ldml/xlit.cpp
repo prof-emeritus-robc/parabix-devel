@@ -339,6 +339,13 @@ static cl::opt<bool> EntityGroups("entity-groups",
     cl::desc("Apply the conversion groups that the entity plan accepts by its kernels (doc/ldml-entity-groups-plan.md), "
              "before DivCode, the hybrid and the regular plan (default on; --entity-groups=0 for the others only)"),
     cl::init(true), cl::cat(XlitOptions));
+static cl::opt<unsigned> OnlyGroup("only-group",
+    cl::desc("Apply only the rules of conversion group N (1-based, the conversion groups of --plan in order) of the "
+             "transform given, without its filter, its transform rules (the transforms it invokes) or its other "
+             "groups, and not by shape groups: to time a group on its own (0, the default: the whole transform)"),
+    cl::init(0), cl::cat(XlitOptions));
+//  The canonical name of the transform --only-group applies to (the one given).
+static std::string OnlyGroupTransform;
 static cl::opt<bool> EntityGroupsTrace("entity-groups-trace",
     cl::desc("With --entity-groups: report, for each conversion group applied, whether its entity plan applies it, or "
              "why not, to stderr"),
@@ -670,6 +677,19 @@ struct TransformAnalysis {
     //  same transform rules (see alignEntityGroups).
     std::vector<ldml::EntityGroupPlan> entityGroups;
     std::vector<int> entityGroupOfStep;
+    //  With --only-group (the transform given): the step of plan applied (an
+    //  index in plan.steps), the others and the plan's filter left out;
+    //  otherwise -1.  The plan is kept whole, so that the mode, the segments
+    //  and the labels of the groups, and thus the names of their kernels, are
+    //  those of the whole transform (its kernels found in the object cache).
+    int onlyStep = -1;
+    //  With --only-group, for a step within a span of front letters (see
+    //  attachFrontLetters): the step beginning the span, if another (its
+    //  front-letter revisits applied before the step, for the placeholders and
+    //  their mask), or -1; and whether the span ends after the step (the
+    //  letters then placed after it).
+    int onlyFrontBegin = -1;
+    bool onlyFrontEnd = false;
 };
 
 class TransformAnalyzer {
@@ -819,6 +839,43 @@ static std::string printCodepoints(const std::u32string & s) {
     return out.empty() ? "(empty)" : out;
 }
 
+//  With --only-group=n: the analysis applying only the n-th conversion step of
+//  its plan (see TransformAnalysis::onlyStep).  The problems of the transforms
+//  invoked are dropped, as they are not applied; the problems of the rules
+//  (not tied to a step) are kept.  A group within a span of front letters
+//  begun or ended by other steps (see attachFrontLetters) is applied with the
+//  kernels of the span's beginning before it (the placeholders and their mask,
+//  see RulePipelineBuilder::frontLettersBegin) and of its end after it (the
+//  letters placed): see TransformAnalysis::onlyFrontBegin and onlyFrontEnd.
+static void restrictToGroup(TransformAnalysis & a, unsigned n) {
+    size_t groups = 0;
+    int begin = -1;         // the step beginning the span of front letters the step is in, if any
+    for (size_t i = 0; i < a.plan.steps.size(); i++) {
+        const ldml::TransformStep & step = a.plan.steps[i];
+        if (step.hasFrontLetters) begin = static_cast<int>(i);
+        if (step.kind != ldml::TransformStep::Kind::Conversion || ++groups != n) {
+            if (step.frontLettersEnd) begin = -1;
+            continue;
+        }
+        if (begin >= 0) {
+            if (begin != static_cast<int>(i)) a.onlyFrontBegin = begin;
+            a.onlyFrontEnd = !step.frontLettersEnd;
+        }
+        a.onlyStep = static_cast<int>(i);
+        std::vector<std::string> problems;
+        for (std::string & p : a.problems) {
+            if (p.compare(0, 18, "unknown transform ") == 0 || p.compare(0, 24, "unimplemented transform ") == 0) continue;
+            problems.push_back(std::move(p));
+        }
+        a.problems = std::move(problems);
+        a.implementable = a.problems.empty();
+        return;
+    }
+    a.problems.push_back("--only-group=" + std::to_string(n) + ": the transform has " + std::to_string(groups)
+                         + " conversion group" + (groups == 1 ? "" : "s"));
+    a.implementable = false;
+}
+
 const TransformAnalysis & TransformAnalyzer::analyze(const ldml::TransformEntry * entry) {
     const std::string & name = entry->canonicalName;
     auto f = mResults.find(name);
@@ -837,6 +894,7 @@ const TransformAnalysis & TransformAnalyzer::analyze(const ldml::TransformEntry 
     try {
         const std::vector<ldml::Rule *> parsed = ldml::parseTransformRules(ldml::extractTRules(readFile(entry->file)));
         a = analyzeRules(parsed, entry->direction);
+        if (OnlyGroup > 0 && name == OnlyGroupTransform) restrictToGroup(a, OnlyGroup);
     } catch (const std::exception & e) {
         a.problems.push_back(std::string("rules not loaded: ") + e.what());
         a.implementable = false;
@@ -1536,6 +1594,15 @@ static void printPlan(const std::string & label, const TransformAnalysis & a,
                       const TransformAnalyzer::ShapeChoice * choice = nullptr,
                       const std::function<std::string (const ldml::TransformStep &)> & transformNote = nullptr) {
     toolio::out() << label << ": " << (a.implementable ? "implementable" : "not implementable") << "\n";
+    if (a.onlyStep >= 0) {
+        toolio::out() << "  --only-group=" << OnlyGroup << ": only step " << (a.onlyStep + 1)
+                      << " applied (the filter and the other steps left out)\n";
+        if (a.onlyFrontBegin >= 0) {
+            toolio::out() << "  --only-group: with the front-letter revisits of step " << (a.onlyFrontBegin + 1)
+                          << " before it (the placeholders and their mask)\n";
+        }
+        if (a.onlyFrontEnd) toolio::out() << "  --only-group: with the front letters placed after it\n";
+    }
     for (const std::string & p : a.problems) {
         std::string shown = p;
         if (p.size() > 160) {
@@ -14858,6 +14925,11 @@ static const TransformAnalyzer::ShapeChoice & shapeChoice(const ldml::TransformR
     if (f != analyzer.mShapeChoices.end()) return f->second;
     TransformAnalyzer::ShapeChoice choice;
     const TransformAnalysis & a = analyzer.analyze(entry);
+    //  (--only-group: the group by the regular plan, its shape groups being
+    //  those of the whole transform.)
+    if (OnlyGroup > 0 && entry->canonicalName == OnlyGroupTransform) {
+        return analyzer.mShapeChoices.emplace(entry->canonicalName, std::move(choice)).first->second;
+    }
     //  The segments of each plan, by their transform rules.
     std::vector<std::string> regularTransforms, shapeTransforms;
     std::vector<std::vector<const ldml::TransformStep *>> regularSegments(1);
@@ -15571,6 +15643,9 @@ StreamSet * UTF8PipelineBuilder::unicodeSegment(const std::string & label, const
                                       a.entityGroupOfStep.begin() + static_cast<std::ptrdiff_t>(j));
     }
     part.plan.filter = nullptr;
+    //  (--only-group: the step within the segment.)
+    if (a.onlyStep >= 0) part.onlyStep = a.onlyStep - static_cast<int>(i);
+    if (a.onlyFrontBegin >= 0) part.onlyFrontBegin = a.onlyFrontBegin - static_cast<int>(i);
     part.problems.clear();
     part.plan.problems.clear();
     part.implementable = true;
@@ -15593,7 +15668,9 @@ StreamSet * UTF8PipelineBuilder::applyAnalysis(const std::string & name, const T
     const bool outermost = mDepth++ == 0;
     const bool invokedWithFilter = mInvokedWithFilter;
     mInvokedWithFilter = false;
-    if (a.plan.filter) {
+    //  (--only-group: without the filter, see TransformAnalysis::onlyStep.)
+    const bool filter = a.plan.filter && a.onlyStep < 0;
+    if (filter) {
         pushFilter(a.plan.filterSet, Basis);
         checkMasks(name + ": its filter", Basis);
     }
@@ -15601,7 +15678,7 @@ StreamSet * UTF8PipelineBuilder::applyAnalysis(const std::string & name, const T
     //  or the one it is invoked with (see TransformMask::insertBefore; its
     //  insertion rules are applied in a Unicode segment).
     if (a.plan.steps.size() == 1 && a.plan.steps[0].kind == ldml::TransformStep::Kind::Conversion
-        && (a.plan.filter || invokedWithFilter) && !mMasks.empty()) {
+        && (filter || invokedWithFilter) && !mMasks.empty()) {
         mMasks.insertAnywhere();
     }
     size_t group = 0;
@@ -15615,6 +15692,20 @@ StreamSet * UTF8PipelineBuilder::applyAnalysis(const std::string & name, const T
     }
     for (size_t i = 0; i < a.plan.steps.size(); ) {
         const ldml::TransformStep & step = a.plan.steps[i];
+        //  (--only-group: the other steps and segments left out, counted as
+        //  without it, so that the group keeps its label.)
+        const bool only = a.onlyStep >= 0;
+        const size_t o = static_cast<size_t>(a.onlyStep);
+        if (only && unicodeEnd[i] && !(i <= o && o < unicodeEnd[i])) {
+            ++mSegments;
+            i = unicodeEnd[i];
+            continue;
+        }
+        if (only && !unicodeEnd[i] && i != o) {
+            if (step.kind == ldml::TransformStep::Kind::Conversion) ++group;
+            i++;
+            continue;
+        }
         if (unicodeEnd[i]) {
             const size_t j = unicodeEnd[i];
             mFrames->begin(i, j, mRegistry);
@@ -15654,7 +15745,7 @@ StreamSet * UTF8PipelineBuilder::applyAnalysis(const std::string & name, const T
         i++;
     }
     mFrames->exit();
-    if (a.plan.filter) popFilter();
+    if (filter) popFilter();
     mDepth--;
     return Basis;
 }
@@ -16825,11 +16916,13 @@ StreamSet * RulePipelineBuilder::applyAnalysis(const TransformAnalysis & a, Stre
     StreamSet * const nextDeletedRunAfter = mNextDeletedRunAfter;
     mNextDeletedRunEnds = nullptr;
     mNextDeletedRunAfter = nullptr;
-    if (a.plan.filter) pushFilter(a.plan.filterSet, U21);
+    //  (--only-group: without the filter, see TransformAnalysis::onlyStep.)
+    const bool filter = a.plan.filter && a.onlyStep < 0;
+    if (filter) pushFilter(a.plan.filterSet, U21);
     //  A transform of one conversion group inserts anywhere within its own filter,
     //  or the one it is invoked with (see TransformMask::insertBefore).
     if (a.plan.steps.size() == 1 && a.plan.steps[0].kind == ldml::TransformStep::Kind::Conversion
-        && (a.plan.filter || invokedWithFilter)) {
+        && (filter || invokedWithFilter)) {
         mMasks.insertAnywhere();
     }
     //  The segments applied by their shape groups (see TransformAnalyzer::
@@ -16842,6 +16935,12 @@ StreamSet * RulePipelineBuilder::applyAnalysis(const TransformAnalysis & a, Stre
     mFrames->enter(a);
     for (const ldml::TransformStep & step : a.plan.steps) {
         const size_t i = static_cast<size_t>(&step - a.plan.steps.data());
+        //  (--only-group: the other steps left out, counted as without it, so
+        //  that the group keeps its label.)
+        if (a.onlyStep >= 0 && i != static_cast<size_t>(a.onlyStep)) {
+            if (step.kind == ldml::TransformStep::Kind::Transform) segment++; else group++;
+            continue;
+        }
         mFrames->begin(i, i + 1, mRegistry);
         if (step.kind == ldml::TransformStep::Kind::Transform) {
             segment++;
@@ -16871,8 +16970,12 @@ StreamSet * RulePipelineBuilder::applyAnalysis(const TransformAnalysis & a, Stre
         } else {
             mGroupLabel = mTransformLabel + "G" + std::to_string(++group);
             const size_t kernels = mP.getNumOfKernelCalls();
-            if (step.hasFrontLetters) {
-                U21 = inStep(frontLettersBegin(step, U21));
+            //  (--only-group: within a span of front letters begun by another
+            //  step, that step's beginning, see TransformAnalysis::onlyFrontBegin.)
+            const bool frontBegin = a.onlyStep >= 0 && a.onlyFrontBegin >= 0;
+            if (step.hasFrontLetters || frontBegin) {
+                const ldml::TransformStep & beginning = frontBegin ? a.plan.steps[static_cast<size_t>(a.onlyFrontBegin)] : step;
+                U21 = inStep(frontLettersBegin(beginning, U21));
                 //  (The placeholders kept out of the steps: out of every mask, and
                 //  without one, by a mask of the other positions.)
                 mMasks.pushTracked(mFrontLetterMask);
@@ -16907,13 +17010,13 @@ StreamSet * RulePipelineBuilder::applyAnalysis(const TransformAnalysis & a, Stre
                 U21 = inStep(conversionGroup(step, U21));
             }
             if (!step.deferred.empty()) U21 = inStep(deferredRules(step, U21));
-            if (step.frontLettersEnd) U21 = frontLettersEnd(step, U21);
+            if (step.frontLettersEnd || (a.onlyStep >= 0 && a.onlyFrontEnd)) U21 = frontLettersEnd(step, U21);
             if (outermost && groupRules(step) > 0) mGroupCounts.push_back({groupRules(step), mP.getNumOfKernelCalls() - kernels});
         }
         mFrames->end();
     }
     mFrames->exit();
-    if (a.plan.filter) popFilter();
+    if (filter) popFilter();
     mShapeChoice = choice;
     mDeletedRunEnds = deletedRunEnds;
     mNextDeletedRunEnds = nextDeletedRunEnds;
@@ -18627,9 +18730,10 @@ static int printKernelCounts(const ldml::TransformRegistry & registry, const ldm
     //  regular plan does not implement it; otherwise its segments by the plan
     //  with fewer kernels, see shapeChoice.  The groups and rules are then
     //  those built.)
-    const bool byShapeGroups = ApplyShapeGroups && !entry->isBuiltIn() && !a.implementable
+    const bool byShapeGroups = ApplyShapeGroups && OnlyGroup == 0 && !entry->isBuiltIn() && !a.implementable
                                && analyzer.shapeGroupsOf(entry).applicable;
     for (const ldml::TransformStep & step : a.plan.steps) {
+        if (a.onlyStep >= 0 && &step - a.plan.steps.data() != a.onlyStep) continue;
         if (step.kind == ldml::TransformStep::Kind::Conversion && groupRules(step) > 0) {
             groups++;
             rules += groupRules(step);
@@ -21032,6 +21136,10 @@ static int run(int argc, char *argv[]) {
     }
 
     if (!RulesFile.empty()) {
+        if (OnlyGroup > 0) {
+            llvm::errs() << "Error: --only-group applies to a transform given by name, not to --rules-file\n";
+            return 1;
+        }
         //  Only one positional argument is expected (the input file); if it was
         //  parsed as TransformName (the first positional), it is the input file.
         std::string inputFile = InputFile;
@@ -21153,6 +21261,22 @@ static int run(int argc, char *argv[]) {
         }
         return 1;
     }
+    if (OnlyGroup > 0) {
+        if (entry->isBuiltIn()) {
+            llvm::errs() << "Error: --only-group: " << entry->canonicalName << " is a built-in transform\n";
+            return 1;
+        }
+        OnlyGroupTransform = entry->canonicalName;
+        //  (Never ICU in its place: a group that cannot be applied on its own
+        //  is an error.)
+        TransformAnalyzer probe(registry);
+        const TransformAnalysis & a = probe.analyze(entry);
+        if (a.onlyStep < 0 || !a.implementable) {
+            llvm::errs() << "Error: --only-group=" << OnlyGroup << " of " << entry->canonicalName << ": "
+                         << (a.problems.empty() ? std::string("not implementable") : a.problems.back()) << "\n";
+            return 2;
+        }
+    }
     if (KernelCounts) return printKernelCounts(registry, entry);
     if (DivCodeCodes) {
         if (entry->isBuiltIn()) {
@@ -21195,7 +21319,7 @@ static int run(int argc, char *argv[]) {
         //  With --apply-shape-groups, the plan applied (see RulePipelineBuilder::
         //  transform): by the shape groups, for a transform the regular plan
         //  does not implement; otherwise, segment by segment.
-        if (ApplyShapeGroups && !entry->isBuiltIn()) {
+        if (ApplyShapeGroups && OnlyGroup == 0 && !entry->isBuiltIn()) {
             const TransformAnalyzer::ShapeGroups & groups = analyzer.shapeGroupsOf(entry);
             if (!a.implementable && groups.applicable) {
                 toolio::out() << label << ": implementable by shape groups (the regular plan is not)\n";
@@ -21269,7 +21393,7 @@ static int run(int argc, char *argv[]) {
     //  (With --apply-shape-groups, a transform the regular plan does not
     //  implement may be applied by its shape groups; one it does is applied
     //  with its segments chosen by kernels, see shapeChoice.)
-    const bool byShapeGroups = ApplyShapeGroups && !entry->isBuiltIn() && !analyzer.analyze(entry).implementable
+    const bool byShapeGroups = ApplyShapeGroups && OnlyGroup == 0 && !entry->isBuiltIn() && !analyzer.analyze(entry).implementable
                                && analyzer.shapeGroupsOf(entry).applicable;
     const bool implemented = impl != implementedTransforms.end() || analyzer.analyze(entry).implementable || byShapeGroups;
     bool wholeICU = !byShapeGroups && (icu->selected(entry, TransformName) || (entry->isBuiltIn() && isICUBuiltIn(entry->canonicalName)));
@@ -21285,7 +21409,9 @@ static int run(int argc, char *argv[]) {
     };
     bool staged = false;
     if (!wholeICU && !entry->isBuiltIn() && !byShapeGroups) {
-        for (const ldml::TransformStep & step : analyzer.analyze(entry).plan.steps) {
+        const TransformAnalysis & a = analyzer.analyze(entry);
+        for (const ldml::TransformStep & step : a.plan.steps) {
+            if (a.onlyStep >= 0 && &step - a.plan.steps.data() != a.onlyStep) continue;
             staged |= step.kind == ldml::TransformStep::Kind::Transform && byICU(step);
         }
         if (!staged && !implemented) return notImplemented("");

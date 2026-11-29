@@ -8,6 +8,7 @@ NAME
     kernel.streamutils
 SRC
     collapse.cpp
+    cumulative_sum.cpp
     deletion.cpp
     focused_transform.cpp
     pdep_kernel.cpp

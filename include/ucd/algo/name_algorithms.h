@@ -14,7 +14,8 @@ namespace UnicodeNames {
 // names or code point labels associated with particular codepoints.
 
 // The different kinds of names that can be algorithmically determined.
-enum NameKind {Hangul, CJK_Unified, CJK_Compat, Hieroglyph, Tangut, Khitan, Nushu, 
+enum NameKind {Hangul, CJK_Unified, CJK_Compat, Hieroglyph, Tangut, Khitan, 
+               Jurchen, Nushu, SmallSeal,
                Control, Noncharacter, PrivateUse, Surrogate, Reserved};
 
 // The name prefix that applies to all codepoints of a given NameKind.

@@ -10,6 +10,7 @@ SRC
     collapse.cpp
     cumulative_sum.cpp
     deletion.cpp
+    extend_length.cpp
     focused_transform.cpp
     pdep_kernel.cpp
     position_map.cpp

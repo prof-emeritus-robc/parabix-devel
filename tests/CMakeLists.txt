@@ -44,6 +44,7 @@ parabix_add_kernel_test(test_emptystreamset kernel.basis kernel.streamutils)
 parabix_add_kernel_test(test_truncatedstreamset kernel.io)
 parabix_add_kernel_test(test_sorting kernel.streamutils)
 parabix_add_kernel_test(test_cumulative_sum kernel.streamutils)
+parabix_add_kernel_test(test_hangul_names kernel.unicode kernel.basis kernel.streamutils unicode.algo)
 parabix_add_kernel_test(test_hex_decode kernel.util)
 # A family call whose output is unread (its kernel is removed from the pipeline).
 parabix_add_kernel_test(unread_family_call kernel.streamutils)

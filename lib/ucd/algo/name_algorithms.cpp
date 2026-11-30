@@ -18,6 +18,7 @@ namespace UnicodeNames {
 
 const std::vector<std::string> AlgorithmicNamePrefix = {
     "HANGUL SYLLABLE ",
+    "LATIN SMALL LETTER ",
     "CJK UNIFIED IDEOGRAPH-",
     "CJK COMPATIBILITY IDEOGRAPH-",
     "EGYPTIAN HIEROGLYPH-",
@@ -65,6 +66,8 @@ const std::string & Hangul_T_suffix(unsigned Tindex) {
 static std::vector<std::vector<UCD::interval_t>> AlgorithmicNameData = {
     // Hangul
     {{0xAC00, 0xD7A3}},
+    // ASCII_Small_Letter - hand-added, not from UCD data: ASCII lower case letters a-z
+    {{0x0061, 0x007A}},
     // CJK_Unified
     {{0x3400, 0x4DBF}, {0x4E00, 0x9FFF}, {0x20000, 0x2A6DF}, {0x2A700, 0x2B81E},
      {0x2B820, 0x2CEAD}, {0x2CEB0, 0x2EBE0}, {0x2EBF0, 0x2EE5D}, {0x30000, 0x3134A},
@@ -115,7 +118,12 @@ UCD::UnicodeSet & AlgorithmicCodepointSet(NameKind k) {
 
 std::string AlgorithmicName(UCD::codepoint_t cp) {
     std::ostringstream oss;
-    for (unsigned k = static_cast<unsigned>(Hangul) + 1; k <= static_cast<unsigned>(Reserved); k++) {
+    if (AlgorithmicCodepointSet(ASCII_Small_Letter).contains(cp)) {
+        // The upper case letter: bitwise AND of the codepoint (= the ASCII byte) with 0x5F.
+        oss << AlgorithmicNamePrefix[ASCII_Small_Letter] << static_cast<char>(cp & 0x5F);
+        return oss.str();
+    }
+    for (unsigned k = static_cast<unsigned>(ASCII_Small_Letter) + 1; k <= static_cast<unsigned>(Reserved); k++) {
         if (AlgorithmicCodepointSet(static_cast<NameKind>(k)).contains(cp)) {
             oss << AlgorithmicNamePrefix[k] << std::uppercase << std::hex << std::setw(4) << std::setfill('0') << cp;
             if (AlgorithmicNamePrefix[k][0] == '<') {

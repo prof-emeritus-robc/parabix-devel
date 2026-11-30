@@ -93,6 +93,26 @@ private:
     llvm::Value * mTLength = nullptr;
 };
 
+/*  AsciiSmallLetterNameWriter: names of the ASCII lower case letters (U+0061..U+007A,
+    NameKind ASCII_Small_Letter), "\N{", then NamePrefix(ASCII_Small_Letter) ("LATIN
+    SMALL LETTER "), then the upper-case letter, then "}".  The upper-case letter is
+    the codepoint (equivalently, for a UTF-8 basis, the source byte) with bit 0x20
+    cleared by a bitwise AND with 0x5F.  Scan should mark only ASCII lower case
+    letters (AlgorithmicCodepointSet(ASCII_Small_Letter)).  */
+class AsciiSmallLetterNameWriter final : public NameWriterKernel {
+public:
+    AsciiSmallLetterNameWriter(LLVMTypeSystemInterface & ts,
+                     StreamSet * Scan, StreamSet * Basis, StreamSet * OutputEnd,
+                     StreamSet * BytesIn, StreamSet * BytesOut,
+                     pablo::BitMovementMode mode = pablo::BitMovementMode::LookAhead,
+                     unsigned scanIndex = 0);
+protected:
+    void initializeNameConstants(KernelBuilder & b) override;
+    void writeName(KernelBuilder & b, llvm::Value * cp, llvm::Value * end) override;
+private:
+    llvm::Value * mPrefix = nullptr;          // "\N{LATIN SMALL LETTER "
+};
+
 /*  CodepointNameWriter: names (or code point labels) made of a prefix and the
     codepoint in hexadecimal, for one of the NameKinds other than Hangul: "\N{", then
     NamePrefix(kind), then 4 hexadecimal digits (uppercase) for codepoints below

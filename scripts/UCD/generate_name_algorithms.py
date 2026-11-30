@@ -48,6 +48,13 @@ SBase, LBase, VBase, TBase = 0xAC00, 0x1100, 0x1161, 0x11A7
 LCount, VCount, TCount = 19, 21, 28
 SCount = LCount * VCount * TCount
 
+# ASCII_Small_Letter: a hand-added kind, not derived from the UCD (UnicodeData.txt
+# gives the ASCII lower case letters individual names).  It lets the xlit Any-Name
+# kernel name a-z with a two-level scan (AlgorithmicCodepointSet / AlgorithmicName)
+# instead of a Name property lookup, converting to the upper case letter by ANDing
+# the codepoint (equivalently, the UTF-8 byte) with 0x5F.
+AsciiSmallLetterKind = ("ASCII_Small_Letter", "LATIN SMALL LETTER ", [(0x61, 0x7A)])
+
 LabelKinds = [
     # (enum name, label prefix, comment)
     ("Control", "<control-", "General_Category Cc"),
@@ -286,7 +293,12 @@ UCD::UnicodeSet & AlgorithmicCodepointSet(NameKind k) {
 
 std::string AlgorithmicName(UCD::codepoint_t cp) {
     std::ostringstream oss;
-    for (unsigned k = static_cast<unsigned>(Hangul) + 1; k <= static_cast<unsigned>(Reserved); k++) {
+    if (AlgorithmicCodepointSet(ASCII_Small_Letter).contains(cp)) {
+        // The upper case letter: bitwise AND of the codepoint (= the ASCII byte) with 0x5F.
+        oss << AlgorithmicNamePrefix[ASCII_Small_Letter] << static_cast<char>(cp & 0x5F);
+        return oss.str();
+    }
+    for (unsigned k = static_cast<unsigned>(ASCII_Small_Letter) + 1; k <= static_cast<unsigned>(Reserved); k++) {
         if (AlgorithmicCodepointSet(static_cast<NameKind>(k)).contains(cp)) {
             oss << AlgorithmicNamePrefix[k] << std::uppercase << std::hex << std::setw(4) << std::setfill('0') << cp;
             if (AlgorithmicNamePrefix[k][0] == '<') {
@@ -329,7 +341,9 @@ def main():
     label_ranges = {"Control": gc["Cc"], "Noncharacter": noncharacter_ranges(args.ucd_dir),
                     "PrivateUse": gc["Co"], "Surrogate": gc["Cs"], "Reserved": []}
 
-    all_kinds = [("Hangul", HangulPrefix, [(SBase, SBase + SCount - 1)], "")]
+    all_kinds = [("Hangul", HangulPrefix, [(SBase, SBase + SCount - 1)], ""),
+                 (AsciiSmallLetterKind[0], AsciiSmallLetterKind[1], AsciiSmallLetterKind[2],
+                  "hand-added, not from UCD data: ASCII lower case letters a-z")]
     all_kinds += [(name, prefix, ranges, "") for name, prefix, ranges in pattern_kinds]
     all_kinds += [(name, prefix, label_ranges[name], comment) for name, prefix, comment in LabelKinds]
     check_disjoint([(name, prefix, ranges) for name, prefix, ranges, _ in all_kinds])

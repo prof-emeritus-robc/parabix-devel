@@ -159,6 +159,8 @@ static StreamSet * writeNames(kernel::ProgramBuilder & P, int kind, BasisMode mo
         P.CreateKernelCall<NameLookupWriter>(scan, basis, outEnd, zeroes, named, movement);
     } else if (kind == Hangul) {
         P.CreateKernelCall<HangulNameWriter>(scan, basis, outEnd, zeroes, named, movement);
+    } else if (kind == ASCII_Small_Letter) {
+        P.CreateKernelCall<AsciiSmallLetterNameWriter>(scan, basis, outEnd, zeroes, named, movement);
     } else {
         P.CreateKernelCall<CodepointNameWriter>(static_cast<NameKind>(kind), scan, basis, outEnd, zeroes, named, movement);
     }
@@ -182,6 +184,9 @@ NAME_CASE(hangul_u8_lookahead, Hangul, BasisMode::U8LookAhead, 7, 0, 0)
 NAME_CASE(hangul_u8_advance, Hangul, BasisMode::U8Advance, 11, 0, 0)
 NAME_CASE(hangul_u21, Hangul, BasisMode::U21, 7, 0, 0)
 NAME_CASE(hangul_large_gaps, Hangul, BasisMode::U8LookAhead, 13, 500, 100000)
+NAME_CASE(ascii_small_letter_u8_lookahead, ASCII_Small_Letter, BasisMode::U8LookAhead, 73, 0, 0)
+NAME_CASE(ascii_small_letter_u8_advance, ASCII_Small_Letter, BasisMode::U8Advance, 79, 0, 0)
+NAME_CASE(ascii_small_letter_u21, ASCII_Small_Letter, BasisMode::U21, 83, 0, 0)
 NAME_CASE(cjk_u8_lookahead, CJK_Unified, BasisMode::U8LookAhead, 17, 0, 0)
 NAME_CASE(cjk_compat_u8_advance, CJK_Compat, BasisMode::U8Advance, 19, 0, 0)
 NAME_CASE(control_u8_advance, Control, BasisMode::U8Advance, 23, 0, 0)
@@ -266,6 +271,9 @@ RUN_TESTS(
     CASE(hangul_u8_advance),
     CASE(hangul_u21),
     CASE(hangul_large_gaps),
+    CASE(ascii_small_letter_u8_lookahead),
+    CASE(ascii_small_letter_u8_advance),
+    CASE(ascii_small_letter_u21),
     CASE(cjk_u8_lookahead),
     CASE(cjk_compat_u8_advance),
     CASE(control_u8_advance),

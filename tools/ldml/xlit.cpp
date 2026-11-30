@@ -37,6 +37,11 @@
 //                          each code unit as \u and 4 hex digits
 //      Any-Hex             == Any-Hex/Java
 //      Any-Hex/C           \uXXXX for codepoints < 0x10000, otherwise \UXXXXXXXX
+//      Any-Name            each character as \N{name}: the algorithmic names
+//                          and the code point labels of ucd/algo/name_algorithms
+//                          (<control-0009>, <reserved-0378>, <private-use-E000>;
+//                          ICU writes <unassigned-...> and <private use area-...>),
+//                          and the Name property otherwise (UnicodeNamePipeline)
 //      Transforms defined by rules (see TransformAnalyzer), with global
 //      filters (:: [set] ;) and filtered transform rules (:: [set] ID ;):
 //      the filter is computed once, as a mask of the positions of the text
@@ -93,6 +98,7 @@
 #include <kernel/streamutils/stream_select.h>
 #include <kernel/unicode/char_replacement.h>
 #include <kernel/unicode/charclasses.h>
+#include <kernel/unicode/naming.h>
 #include <kernel/unicode/normalization/normalization.h>
 #include <kernel/unicode/utf8gen.h>
 #include <kernel/unicode/utf8_charmap.h>
@@ -439,7 +445,7 @@ static cl::opt<bool> ShowWarnings("show-transform-warnings", cl::desc("Report pr
 #define SHOW_BIXNUM(name) if (codegen::EnableIllustrator) P.captureBixNum(#name, name)
 #define SHOW_BYTES(name) if (codegen::EnableIllustrator) P.captureByteData(#name, name)
 
-enum class Transform {NFD, NFKD, NFC, NFKC, FCD, FCC, Lower, Upper, Title, CaseFold, HexJava, HexUnicode, HexC, HexXML, HexXML10, HexPerl, HexDecode, Remove};
+enum class Transform {NFD, NFKD, NFC, NFKC, FCD, FCC, Lower, Upper, Title, CaseFold, HexJava, HexUnicode, HexC, HexXML, HexXML10, HexPerl, HexDecode, Remove, Name};
 
 static const std::vector<std::pair<std::string, Transform>> implementedTransforms = {
     {"Any-NFD", Transform::NFD}, {"Any-NFKD", Transform::NFKD},
@@ -452,6 +458,7 @@ static const std::vector<std::pair<std::string, Transform>> implementedTransform
     {"Hex-Any/Perl", Transform::HexDecode}, {"Hex-Any/Unicode", Transform::HexDecode},
     {"Hex-Any/XML", Transform::HexDecode}, {"Hex-Any/XML10", Transform::HexDecode},
     {"Any-Remove", Transform::Remove},
+    {"Any-Name", Transform::Name},
 };
 
 //  The forms of escapes decoded by each Hex-Any transform (see kernel::HexEncoding).
@@ -635,7 +642,8 @@ static StreamSet * directPipeline(PipelineBuilder & P, Transform t, StreamSet * 
         case Transform::HexPerl:
         case Transform::HexDecode:
         case Transform::Remove:
-            llvm::report_fatal_error("xlit: Any-FCD, Any-FCC, Any-Title, Any-Hex and Hex-Any (/Java, /Unicode, /C, /XML, /XML10, /Perl) and Any-Remove are implemented by the rule pipeline");
+        case Transform::Name:
+            llvm::report_fatal_error("xlit: Any-FCD, Any-FCC, Any-Title, Any-Hex and Hex-Any (/Java, /Unicode, /C, /XML, /XML10, /Perl), Any-Remove and Any-Name are implemented by the rule pipeline");
     }
     return OutputBytes;
 }
@@ -834,7 +842,7 @@ static bool isImplementedBuiltIn(const std::string & canonicalName) {
 //  for (by name, or as stages of the transforms whose rules invoke them), if
 //  xlit is built with ICU (unless --use-ICU=0): planned as implementable.
 static bool isICUBuiltIn(const std::string & canonicalName) {
-    return (canonicalName == "Any-BreakInternal" || canonicalName == "Any-Name" || canonicalName == "Name-Any")
+    return (canonicalName == "Any-BreakInternal" || canonicalName == "Name-Any")
            && UseICU != "0" && xlit::ICUTransform::available();
 }
 
@@ -11296,6 +11304,7 @@ private:
     Staged hexJava(StreamSet * U21);
     Staged hexEscapes(const HexEncoding & form, StreamSet * U21);
     Staged hexXML10(StreamSet * U21);
+    Staged anyName(StreamSet * U21);
     Staged hexDecode(unsigned forms, StreamSet * U21);
     Staged remove(StreamSet * U21);
     StreamSet * wordBoundaries(StreamSet * U21);
@@ -11622,6 +11631,7 @@ StreamSet * RulePipelineBuilder::builtIn(const std::string & name, StreamSet * U
     if (name == "Any-Hex/Java") return inStep(hexJava(U21));
     if (const HexEncoding * form = hexEncoding(name)) return inStep(hexEscapes(*form, U21));
     if (name == "Any-Hex/XML10") return inStep(hexXML10(U21));
+    if (name == "Any-Name") return inStep(anyName(U21));
     if (const unsigned forms = hexDecodeForms(name)) return inStep(hexDecode(forms, U21));
     if (name == "Any-Remove") return inStep(remove(U21));
     llvm::report_fatal_error(llvm::StringRef("xlit: built-in transform " + name + " is not implemented"));
@@ -11942,6 +11952,25 @@ Staged RulePipelineBuilder::hexXML10(StreamSet * U21) {
         XMLDecimalPipeline(P, Selected, Dec);
         SHOW_BIXNUM(Dec);
         return Dec;
+    });
+}
+
+//  Any-Name: each character replaced by its name, \N{...} (UnicodeNamePipeline:
+//  the names written into a buffer of the output length by the name writers), the
+//  ASCII bytes of the names zero-extended to codepoints -- a context-free,
+//  single-character mapping, so within a mask only the masked characters need be
+//  converted (localCharacterMapping, with the characters by name length).
+Staged RulePipelineBuilder::anyName(StreamSet * U21) {
+    return localCharacterMapping(U21, UnicodeNameLengthSets(), [&](StreamSet * Selected) {
+        PipelineBuilder & P = mP;
+        StreamSet * const NameBytes = P.CreateStreamSet(1, 8);
+        UnicodeNamePipeline(P, Selected, NameBytes);
+        SHOW_BYTES(NameBytes);
+        StreamSet * const NameBasis = BasisOf(P, NameBytes);
+        StreamSet * const Names = P.CreateStreamSet(21, 1);
+        P.CreateKernelCall<ZeroExtendASCII_to_U21>(NameBasis, Names);
+        SHOW_BIXNUM(Names);
+        return Names;
     });
 }
 
@@ -21530,7 +21559,7 @@ static int run(int argc, char *argv[]) {
                         && impl->second != Transform::HexUnicode
                         && impl->second != Transform::HexC && impl->second != Transform::HexXML && impl->second != Transform::HexXML10
                         && impl->second != Transform::HexPerl && impl->second != Transform::HexDecode
-                        && impl->second != Transform::Remove;
+                        && impl->second != Transform::Remove && impl->second != Transform::Name;
     //  (With --lines, the lines as regions where every component supports it,
     //  by the rule pipeline.)
     const RegionScope scope = regionScope(registry, analyzer, entry);

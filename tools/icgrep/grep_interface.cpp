@@ -212,7 +212,7 @@ static toolio::RegisterOutputOptions InputOutputOutputOptions;
 
 void InitializeCommandLineInterface(int argc, char *argv[]) {
     llvm::install_fatal_error_handler(&icgrep_error_handler);
-    codegen::ParseCommandLineOptions(argc, argv, {&re::RE_Options, &Input_Options, &argv::File_Select_Options, &toolio::InputOutputOptions, &Output_Options, &codegen::JIT_InfoOptions, &codegen::InstrumentationOptions});
+    codegen::ParseCommandLineOptions(argc, argv, {&re::RE_Options, &Input_Options, &argv::File_Select_Options, &toolio::InputOutputOptions, &Output_Options, &codegen::JIT_InfoOptions, &codegen::InstrumentationOptions}, "", UsageErrorCode);
     
     // As in GNU grep, -a is --binary-files=text and -I is --binary-files=without-match,
     // and the last of these options given decides the mode.  (LLVM gives an option

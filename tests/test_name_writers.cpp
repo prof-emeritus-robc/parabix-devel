@@ -8,7 +8,7 @@
 //  The text is pseudo-random UTF-8: ASCII letters, 2- and 3-byte filler characters,
 //  and characters of one NameKind, drawn from AlgorithmicCodepointSet(kind), or
 //  individually named characters (Lookup), drawn from NameLookupWriter::IndividuallyNamed()
-//  restricted to nonempty names (an interval at random, then a codepoint in it).  Each character of the kind has the
+//  (an interval at random, then a codepoint in it).  Each character of the kind has the
 //  output length of its name; every other byte has output length 1.  The test
 //  computes, in C++, the scan stream (marking the first or last byte of each character
 //  of the kind) and the cumulative output lengths (output ends); ExtendLength makes a
@@ -67,27 +67,8 @@ static void appendUTF8(std::vector<uint8_t> & s, uint32_t cp) {
 // The characters named by lookup in the Name property, as a pseudo NameKind.
 static const int Lookup = -1;
 
-// The individually named characters with a nonempty Name property.  (Some characters of
-// no AlgorithmicCodepointSet have an empty Name, as AlgorithmicCodepointSet does not yet
-// cover all the algorithmically named ranges of the UCD, e.g. CJK Ext J, Jurchen, Seal.)
-static const UCD::UnicodeSet & lookupSet() {
-    static const UCD::UnicodeSet named = [] {
-        auto names = llvm::cast<UCD::StringPropertyObject>(UCD::getPropertyObject(UCD::na));
-        UCD::UnicodeSet s;
-        for (const auto & range : NameLookupWriter::IndividuallyNamed()) {
-            for (auto cp = range.first; cp <= range.second; ++cp) {
-                if (!names->GetStringValue(cp).empty()) {
-                    s.insert(cp);
-                }
-            }
-        }
-        return s;
-    }();
-    return named;
-}
-
 static const UCD::UnicodeSet & namedSet(int kind) {
-    return (kind == Lookup) ? lookupSet() : AlgorithmicCodepointSet(static_cast<NameKind>(kind));
+    return (kind == Lookup) ? NameLookupWriter::IndividuallyNamed() : AlgorithmicCodepointSet(static_cast<NameKind>(kind));
 }
 
 static std::string nameOf(int kind, UCD::codepoint_t cp) {
@@ -207,6 +188,8 @@ NAME_CASE(private_use_u21, PrivateUse, BasisMode::U21, 31, 0, 0)
 NAME_CASE(noncharacter_u8_advance, Noncharacter, BasisMode::U8Advance, 37, 0, 0)
 NAME_CASE(reserved_u8_lookahead, Reserved, BasisMode::U8LookAhead, 41, 0, 0)
 NAME_CASE(tangut_u21, Tangut, BasisMode::U21, 43, 0, 0)
+NAME_CASE(jurchen_u8_advance, Jurchen, BasisMode::U8Advance, 67, 0, 0)
+NAME_CASE(small_seal_u8_lookahead, SmallSeal, BasisMode::U8LookAhead, 71, 0, 0)
 NAME_CASE(lookup_u8_lookahead, Lookup, BasisMode::U8LookAhead, 47, 0, 0)
 NAME_CASE(lookup_u8_advance, Lookup, BasisMode::U8Advance, 53, 0, 0)
 NAME_CASE(lookup_u21, Lookup, BasisMode::U21, 59, 0, 0)
@@ -225,6 +208,8 @@ RUN_TESTS(
     CASE(noncharacter_u8_advance),
     CASE(reserved_u8_lookahead),
     CASE(tangut_u21),
+    CASE(jurchen_u8_advance),
+    CASE(small_seal_u8_lookahead),
     CASE(lookup_u8_lookahead),
     CASE(lookup_u8_advance),
     CASE(lookup_u21),

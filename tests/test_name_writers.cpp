@@ -3,17 +3,18 @@
  *  SPDX-License-Identifier: OSL-3.0
  */
 
-//  Tests of HangulNameWriter and CodepointNameWriter with ExtendLength.
+//  Tests of HangulNameWriter, CodepointNameWriter and NameLookupWriter with ExtendLength.
 //
 //  The text is pseudo-random UTF-8: ASCII letters, 2- and 3-byte filler characters,
-//  and characters of one NameKind, drawn from AlgorithmicCodepointSet(kind) (an
-//  interval at random, then a codepoint in it).  Each character of the kind has the
+//  and characters of one NameKind, drawn from AlgorithmicCodepointSet(kind), or
+//  individually named characters (Lookup), drawn from NameLookupWriter::IndividuallyNamed()
+//  restricted to nonempty names (an interval at random, then a codepoint in it).  Each character of the kind has the
 //  output length of its name; every other byte has output length 1.  The test
 //  computes, in C++, the scan stream (marking the first or last byte of each character
 //  of the kind) and the cumulative output lengths (output ends); ExtendLength makes a
 //  zero-filled byte stream of that length, and the name writer fills in the names.  The
 //  expected output is 0 except for the names, "\N{" + AlgorithmicName(cp) + "}" from
-//  ucd/algo/name_algorithms.
+//  ucd/algo/name_algorithms, or "\N{" + the Name property of cp + "}" for Lookup.
 //
 //  Cases: the three basis modes (UTF-8 with the first byte marked, LookAhead, or the
 //  last, Advance; and a 21-bit basis, UTF8_Decoder output at the first byte of each
@@ -29,6 +30,9 @@
 #include <kernel/streamutils/stream_select.h>
 #include <kernel/pipeline/program_builder.h>
 #include <ucd/algo/name_algorithms.h>
+#include <ucd/data/PropertyAliases.h>
+#include <ucd/data/PropertyObjects.h>
+#include <ucd/data/PropertyObjectTable.h>
 
 using namespace kernel;
 using namespace testing;
@@ -60,12 +64,46 @@ static void appendUTF8(std::vector<uint8_t> & s, uint32_t cp) {
     }
 }
 
+// The characters named by lookup in the Name property, as a pseudo NameKind.
+static const int Lookup = -1;
+
+// The individually named characters with a nonempty Name property.  (Some characters of
+// no AlgorithmicCodepointSet have an empty Name, as AlgorithmicCodepointSet does not yet
+// cover all the algorithmically named ranges of the UCD, e.g. CJK Ext J, Jurchen, Seal.)
+static const UCD::UnicodeSet & lookupSet() {
+    static const UCD::UnicodeSet named = [] {
+        auto names = llvm::cast<UCD::StringPropertyObject>(UCD::getPropertyObject(UCD::na));
+        UCD::UnicodeSet s;
+        for (const auto & range : NameLookupWriter::IndividuallyNamed()) {
+            for (auto cp = range.first; cp <= range.second; ++cp) {
+                if (!names->GetStringValue(cp).empty()) {
+                    s.insert(cp);
+                }
+            }
+        }
+        return s;
+    }();
+    return named;
+}
+
+static const UCD::UnicodeSet & namedSet(int kind) {
+    return (kind == Lookup) ? lookupSet() : AlgorithmicCodepointSet(static_cast<NameKind>(kind));
+}
+
+static std::string nameOf(int kind, UCD::codepoint_t cp) {
+    if (kind == Lookup) {
+        auto names = llvm::cast<UCD::StringPropertyObject>(UCD::getPropertyObject(UCD::na));
+        return "\\N{" + names->GetStringValue(cp) + "}";
+    }
+    return "\\N{" + AlgorithmicName(cp) + "}";
+}
+
 // gapEvery > 0: every gapEvery-th character, if not of the kind, has an output of
 // gapLength zero bytes, so that one item extends the output far past a segment.
-static NameData makeData(NameKind kind, size_t chars, uint64_t seed, bool markLast,
+static NameData makeData(int kind, size_t chars, uint64_t seed, bool markLast,
                          size_t gapEvery = 0, size_t gapLength = 0) {
     std::vector<UCD::interval_t> intervals;
-    for (const auto & range : AlgorithmicCodepointSet(kind)) {
+    for (const auto & range : namedSet(kind)) {
         intervals.push_back(range);
     }
     NameData d;
@@ -90,7 +128,7 @@ static NameData makeData(NameKind kind, size_t chars, uint64_t seed, bool markLa
         }
         std::vector<uint8_t> u8;
         appendUTF8(u8, cp);
-        const std::string name = named ? "\\N{" + AlgorithmicName(cp) + "}" : "";
+        const std::string name = named ? nameOf(kind, cp) : "";
         for (size_t j = 0; j < u8.size(); ++j) {
             d.text.push_back(u8[j]);
             const bool marked = named && (markLast ? j + 1 == u8.size() : j == 0);
@@ -119,7 +157,7 @@ enum class BasisMode { U8LookAhead, U8Advance, U21 };
 
 // The names of the characters of the kind, in a zero-filled byte stream of the output
 // length.
-static StreamSet * writeNames(kernel::ProgramBuilder & P, NameKind kind, BasisMode mode,
+static StreamSet * writeNames(kernel::ProgramBuilder & P, int kind, BasisMode mode,
                               StreamSet * text, StreamSet * scanBytes, StreamSet * outEnd) {
     StreamSet * basis = P.CreateStreamSet(8, 1);
     P.CreateKernelCall<S2PKernel>(text, basis);
@@ -134,10 +172,12 @@ static StreamSet * writeNames(kernel::ProgramBuilder & P, NameKind kind, BasisMo
     P.CreateKernelCall<ExtendLength>(outEnd, zeroes);
     StreamSet * const named = P.CreateStreamSet(1, 8);
     StreamSet * const scan = scanStream(P, scanBytes);
-    if (kind == Hangul) {
+    if (kind == Lookup) {
+        P.CreateKernelCall<NameLookupWriter>(scan, basis, outEnd, zeroes, named, movement);
+    } else if (kind == Hangul) {
         P.CreateKernelCall<HangulNameWriter>(scan, basis, outEnd, zeroes, named, movement);
     } else {
-        P.CreateKernelCall<CodepointNameWriter>(kind, scan, basis, outEnd, zeroes, named, movement);
+        P.CreateKernelCall<CodepointNameWriter>(static_cast<NameKind>(kind), scan, basis, outEnd, zeroes, named, movement);
     }
     return named;
 }
@@ -167,6 +207,10 @@ NAME_CASE(private_use_u21, PrivateUse, BasisMode::U21, 31, 0, 0)
 NAME_CASE(noncharacter_u8_advance, Noncharacter, BasisMode::U8Advance, 37, 0, 0)
 NAME_CASE(reserved_u8_lookahead, Reserved, BasisMode::U8LookAhead, 41, 0, 0)
 NAME_CASE(tangut_u21, Tangut, BasisMode::U21, 43, 0, 0)
+NAME_CASE(lookup_u8_lookahead, Lookup, BasisMode::U8LookAhead, 47, 0, 0)
+NAME_CASE(lookup_u8_advance, Lookup, BasisMode::U8Advance, 53, 0, 0)
+NAME_CASE(lookup_u21, Lookup, BasisMode::U21, 59, 0, 0)
+NAME_CASE(lookup_large_gaps, Lookup, BasisMode::U8Advance, 61, 500, 100000)
 
 RUN_TESTS(
     CASE(hangul_u8_lookahead),
@@ -181,4 +225,8 @@ RUN_TESTS(
     CASE(noncharacter_u8_advance),
     CASE(reserved_u8_lookahead),
     CASE(tangut_u21),
+    CASE(lookup_u8_lookahead),
+    CASE(lookup_u8_advance),
+    CASE(lookup_u21),
+    CASE(lookup_large_gaps),
 )

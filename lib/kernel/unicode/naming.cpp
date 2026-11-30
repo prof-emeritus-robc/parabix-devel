@@ -408,4 +408,113 @@ void CodepointNameWriter::writeName(KernelBuilder & b, Value * codepoint, Value 
     b.CreateMemCpy(b.getRawOutputPointer("bytes", start), mPrefix, b.getSize(mPrefixBytes.size()), 1);
 }
 
+// ---------------------------------------------------------------------------------------
+// NameLookupWriter
+
+namespace {
+
+const unsigned PageBits = 8;
+const unsigned PageSize = 1U << PageBits;
+const unsigned NumOfPages = (UCD::UNICODE_MAX + 1) >> PageBits;
+const unsigned LengthFieldBits = 7;     // names are at most 127 bytes (the longest is 88)
+
+// The index of the names: entries for each 256-codepoint page that has a named
+// codepoint (page 0 of the entries is all 0, for the pages with none), each the offset
+// of the name in the name bytes << 7 | the length of the name.
+struct NameTables {
+    std::vector<uint32_t> pageIndex;
+    std::vector<uint32_t> entries;
+    std::string nameBytes;
+};
+
+const NameTables & LookupTables() {
+    static const NameTables t = [] {
+        NameTables t;
+        t.pageIndex.assign(NumOfPages, 0);
+        t.entries.assign(PageSize, 0);
+        auto names = cast<UCD::StringPropertyObject>(UCD::getPropertyObject(UCD::na));
+        for (const UCD::interval_t range : NameLookupWriter::IndividuallyNamed()) {
+            for (UCD::codepoint_t cp = range.first; cp <= range.second; ++cp) {
+                const std::string name = names->GetStringValue(cp);
+                if (name.empty()) continue;
+                if (LLVM_UNLIKELY(name.size() >= (1U << LengthFieldBits))) {
+                    report_fatal_error("NameLookupWriter: name too long");
+                }
+                const unsigned page = cp >> PageBits;
+                if (t.pageIndex[page] == 0) {
+                    t.pageIndex[page] = t.entries.size();
+                    t.entries.resize(t.entries.size() + PageSize, 0);
+                }
+                t.entries[t.pageIndex[page] + (cp & (PageSize - 1))] =
+                    (static_cast<uint32_t>(t.nameBytes.size()) << LengthFieldBits) | name.size();
+                t.nameBytes += name;
+            }
+        }
+        return t;
+    }();
+    return t;
+}
+
+Value * constantWords(KernelBuilder & b, StringRef name, const std::vector<uint32_t> & words) {
+    Module * const m = b.getModule();
+    if (GlobalVariable * const g = m->getNamedGlobal(name)) {
+        return g;
+    }
+    Constant * const init = ConstantDataArray::get(b.getContext(), ArrayRef<uint32_t>(words));
+    return new GlobalVariable(*m, init->getType(), true, GlobalValue::PrivateLinkage, init, name);
+}
+
+} // anonymous namespace
+
+const UCD::UnicodeSet & NameLookupWriter::IndividuallyNamed() {
+    static const UCD::UnicodeSet named = [] {
+        UCD::UnicodeSet algorithmic;
+        for (unsigned i = 0; i <= static_cast<unsigned>(UnicodeNames::Reserved); i++) {
+            algorithmic = algorithmic + UnicodeNames::AlgorithmicCodepointSet(static_cast<UnicodeNames::NameKind>(i));
+        }
+        return ~algorithmic;
+    }();
+    return named;
+}
+
+NameLookupWriter::NameLookupWriter(LLVMTypeSystemInterface & ts,
+                                   StreamSet * Scan, StreamSet * Basis, StreamSet * OutputEnd,
+                                   StreamSet * BytesIn, StreamSet * BytesOut,
+                                   pablo::BitMovementMode mode)
+: NameWriterKernel(ts, "NameLookupWriter_" + basisName(Basis, mode), Scan, Basis, OutputEnd, BytesIn, BytesOut, mode) {
+}
+
+void NameLookupWriter::initializeNameConstants(KernelBuilder & b) {
+    // The tables are built only when the kernel is compiled (not when it is cached).
+    const NameTables & t = LookupTables();
+    mPageIndex = constantWords(b, "NamePageIndex", t.pageIndex);
+    mEntries = constantWords(b, "NameEntries", t.entries);
+    mNameBytes = constantBytes(b, "NameBytes", t.nameBytes);
+    mOpen = constantBytes(b, "NameOpen", "\\N{");
+}
+
+void NameLookupWriter::writeName(KernelBuilder & b, Value * codepoint, Value * end) {
+    IntegerType * const sizeTy = b.getSizeTy();
+    Type * const i8Ty = b.getInt8Ty();
+    Type * const i32Ty = b.getInt32Ty();
+    Value * const cp = b.CreateZExt(codepoint, sizeTy);
+    Value * const page = b.CreateLShr(cp, PageBits);
+    Value * const pageStart = b.CreateZExt(b.CreateLoad(i32Ty, b.CreateGEP(i32Ty, mPageIndex, page)), sizeTy);
+    Value * const entryNo = b.CreateAdd(pageStart, b.CreateAnd(cp, b.getSize(PageSize - 1)));
+    Value * const entry = b.CreateZExt(b.CreateLoad(i32Ty, b.CreateGEP(i32Ty, mEntries, entryNo)), sizeTy);
+    Value * const length = b.CreateAnd(entry, b.getSize((1U << LengthFieldBits) - 1));
+    Value * const offset = b.CreateLShr(entry, LengthFieldBits);
+    if (LLVM_UNLIKELY(codegen::DebugOptionIsSet(codegen::EnableAsserts))) {
+        b.CreateAssert(b.CreateICmpNE(length, b.getSize(0)),
+                       "NameLookupWriter: marked character has no individual name");
+    }
+    // "\N{" + name + "}"
+    Value * const start = b.CreateSub(end, b.CreateAdd(length, b.getSize(4)));
+    assertNameRange(b, start, end);
+    b.CreateMemCpy(b.getRawOutputPointer("bytes", start), mOpen, b.getSize(3), 1);
+    b.CreateMemCpy(b.getRawOutputPointer("bytes", b.CreateAdd(start, b.getSize(3))),
+                   b.CreateGEP(i8Ty, mNameBytes, offset), length, 1);
+    b.CreateStore(b.getInt8('}'), b.getRawOutputPointer("bytes", b.CreateSub(end, b.getSize(1))));
+}
+
 }

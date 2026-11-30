@@ -111,4 +111,28 @@ private:
     llvm::Value * mTerminatorBytes = nullptr;
 };
 
+/*  NameLookupWriter: names of individually named characters (those not in any
+    AlgorithmicCodepointSet), from the Name property of the UCD (UCD::na): "\N{", the
+    name, then "}".  The names are in built-in tables, made when the kernel is
+    compiled: a two-level index (by 256-codepoint page, then by codepoint) of the
+    offset and length of each name in an array of the name bytes.  Scan should mark
+    only individually named characters: other characters get the empty name, \N{}.  */
+class NameLookupWriter final : public NameWriterKernel {
+public:
+    NameLookupWriter(LLVMTypeSystemInterface & ts,
+                     StreamSet * Scan, StreamSet * Basis, StreamSet * OutputEnd,
+                     StreamSet * BytesIn, StreamSet * BytesOut,
+                     pablo::BitMovementMode mode = pablo::BitMovementMode::LookAhead);
+    // The codepoints whose names are looked up: those of no AlgorithmicCodepointSet.
+    static const UCD::UnicodeSet & IndividuallyNamed();
+protected:
+    void initializeNameConstants(KernelBuilder & b) override;
+    void writeName(KernelBuilder & b, llvm::Value * cp, llvm::Value * end) override;
+private:
+    llvm::Value * mPageIndex = nullptr;       // i32 per page: the first entry of its page
+    llvm::Value * mEntries = nullptr;         // i32 per codepoint of a named page: offset << 7 | length
+    llvm::Value * mNameBytes = nullptr;       // the names, concatenated
+    llvm::Value * mOpen = nullptr;            // "\N{"
+};
+
 }

@@ -205,7 +205,10 @@ extern float DynamicMultithreadingRemoveThreshold;
 extern size_t DynamicMultithreadingPeriod;
 extern bool UseProcessThreadForIO;
 
-void ParseCommandLineOptions(int argc, const char *const *argv, std::initializer_list<const llvm::cl::OptionCategory *> hiding = {}, llvm::StringRef overview = "");
+// Parses the command line (LLVM's cl::ParseCommandLineOptions, with the Parabix
+// additions).  On a command line error (unknown option, bad value, missing
+// argument), the errors are reported and the program exits with errorExitCode.
+void ParseCommandLineOptions(int argc, const char *const *argv, std::initializer_list<const llvm::cl::OptionCategory *> hiding = {}, llvm::StringRef overview = "", int errorExitCode = 1);
 
 void AddParabixVersionPrinter();
 

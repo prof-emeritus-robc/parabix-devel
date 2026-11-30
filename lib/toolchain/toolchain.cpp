@@ -608,7 +608,7 @@ static void reportRepeatedOptions(const std::vector<std::string> & testFlagArgs)
     exit(1);
 }
 
-void ParseCommandLineOptions(int argc, const char * const *argv, std::initializer_list<const cl::OptionCategory *> hiding, StringRef overview) {
+void ParseCommandLineOptions(int argc, const char * const *argv, std::initializer_list<const cl::OptionCategory *> hiding, StringRef overview, int errorExitCode) {
     AddParabixVersionPrinter();
 
     codegen::ProgramName = argv[0];
@@ -638,7 +638,10 @@ void ParseCommandLineOptions(int argc, const char * const *argv, std::initialize
         }
     }
 
-    cl::ParseCommandLineOptions((int)expandedArgv.size(), expandedArgv.data(), overview);
+    // With an error stream, LLVM reports the errors and returns false, rather than exiting with 1.
+    if (!cl::ParseCommandLineOptions((int)expandedArgv.size(), expandedArgv.data(), overview, &errs())) {
+        exit(errorExitCode);
+    }
     reportRepeatedOptions(extraArgStorage);
     if(BlockSize == 0) {
         BlockSize = DefaultBlockSizeForFeatures(MapFeatureNames(GetFeatureNames()));

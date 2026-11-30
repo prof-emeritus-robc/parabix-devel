@@ -9,6 +9,11 @@
 #include <kernel/core/streamset.h>
 #include <ucd/algo/name_algorithms.h>
 #include <ucd/algo/normalization.h>
+#include <ucd/core/unicode_set.h>
+#include <ucd/data/PropertyAliases.h>
+#include <ucd/data/PropertyObjects.h>
+#include <ucd/data/PropertyObjectTable.h>
+#include <re/adt/re_cc.h>
 #include <toolchain/toolchain.h>
 #include <llvm/IR/Module.h>
 #include <llvm/Support/ErrorHandling.h>
@@ -20,6 +25,80 @@ using boost::intrusive::detail::floor_log2;
 namespace kernel {
 
 namespace {
+
+const unsigned NameLengthBits = 7;  // Allows up to 127 as length, actual max 92
+
+void updateLengthBixNum(std::vector<UCD::UnicodeSet> & LengthBixNum, UCD::UnicodeSet & charsByLen, unsigned len) {
+    for (unsigned bit = 0; bit < NameLengthBits; bit++) {
+        if (((len >> bit) & 1) == 1) {
+            LengthBixNum[bit] = LengthBixNum[bit] + charsByLen;
+        }
+    }
+};
+
+std::vector<UCD::UnicodeSet> UnicodeNameLengthBixNum() {
+    // Some names use a hex encoding of codepoint of 4-6 digits.
+    UCD::UnicodeSet BMP(0x00000, 0xFFFF);         // 4 digits
+    UCD::UnicodeSet Plane0_15(0x10000, 0xFFFFF);  // 5 digits
+    UCD::UnicodeSet Plane16(0x100000, 0x10FFFF);  // 6 digits
+
+    std::vector<UCD::UnicodeSet> LengthBixNum(NameLengthBits);
+    UCD::UnicodeSet AllAlgorithmic;
+
+    for (unsigned i = 0; i <= static_cast<unsigned>(UnicodeNames::Reserved); i++) {
+        UnicodeNames::NameKind k = static_cast<UnicodeNames::NameKind>(i);
+        const std::string & pfx = UnicodeNames::NamePrefix(k);
+        UCD::UnicodeSet & NameCodepoints = UnicodeNames::AlgorithmicCodepointSet(k);
+        AllAlgorithmic = AllAlgorithmic + NameCodepoints;
+        unsigned prefix_len = pfx.size();
+        unsigned base_len = prefix_len + 4;  // for \N{} characters.
+        if (pfx[0] == '<') {
+            base_len += 1; // for closing '>'
+        }
+        if (k == UnicodeNames::Hangul) {
+            UCD::UnicodeSet HangulBySuffixLen[8];
+            UCD::codepoint_t LBase = Hangul::SBase;
+            for (unsigned Lindex = 0; Lindex < Hangul::LCount; Lindex++) {
+                unsigned L_len = UnicodeNames::Hangul_L_suffix(Lindex).size();
+                UCD::codepoint_t LVBase = LBase;
+                for (unsigned Vindex = 0; Vindex < Hangul::VCount; Vindex++) {
+                    unsigned LV_len = L_len + UnicodeNames::Hangul_V_suffix(Vindex).size();
+                    for (unsigned Tindex = 0; Tindex < Hangul::TCount; Tindex++) {
+                        unsigned LVT_len = LV_len + UnicodeNames::Hangul_T_suffix(Tindex).size();
+                        HangulBySuffixLen[LVT_len].insert(LVBase + Tindex);
+                    }
+                    LVBase += Hangul::VCount;
+                }
+                LBase += Hangul::NCount;
+            }
+            for (unsigned i = 1; i < 8; i++) {
+                updateLengthBixNum(LengthBixNum, HangulBySuffixLen[i], base_len + i);
+            }
+        } else {
+            // NameKinds which append a 4-6 hex digit codepoint value
+            UCD::UnicodeSet BMP_Subset = NameCodepoints & BMP;
+            updateLengthBixNum(LengthBixNum, BMP_Subset, base_len + 4);  // for 4 hex digit codepoint
+
+            UCD::UnicodeSet Plane0_15_Subset = NameCodepoints & Plane0_15;
+            updateLengthBixNum(LengthBixNum, Plane0_15_Subset, base_len + 5);  // for 5 hex digit codepoint
+
+            UCD::UnicodeSet Plane16_Subset = NameCodepoints & Plane16;
+            updateLengthBixNum(LengthBixNum, Plane16_Subset, base_len + 6);  // for 6 hex digit codepoint
+        }
+    }
+
+    UCD::UnicodeSet IndividuallyNamed = ~AllAlgorithmic;
+    auto prop_obj = cast<UCD::StringPropertyObject>(UCD::getPropertyObject(UCD::na));
+    for (const UCD::interval_t i : IndividuallyNamed) {
+        for (UCD::codepoint_t cp = re::lo_codepoint(i); cp <= re::hi_codepoint(i); cp++) {
+            UCD::UnicodeSet cp_set(cp);
+            const std::string name = prop_obj->GetStringValue(cp);
+            updateLengthBixNum(LengthBixNum, cp_set, name.size() + 4);
+        }
+    }
+
+    return LengthBixNum;
+}
 
 // Each suffix is right-aligned in a 4-byte entry (padded with 0 bytes on the left),
 // so that it can be written with one 4-byte copy ending at the end of the suffix.

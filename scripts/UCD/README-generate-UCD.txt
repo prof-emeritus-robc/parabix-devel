@@ -14,3 +14,10 @@ Generating UCD data files.
 
 6. python3 generate_UCD_tests.py > proptest.xml
    copy proptest.xml to the QA directory
+
+7. python3 generate_name_algorithms.py
+   Updates include/ucd/algo/name_algorithms.h and lib/ucd/algo/name_algorithms.cpp
+   (the algorithmic name kinds and their codepoints) from extracted/DerivedName.txt,
+   Jamo.txt, UnicodeData.txt and PropList.txt.  With --check, it only reports whether
+   the files are up to date.  A new name pattern prefix gets a derived NameKind name
+   (with a warning); add it to KnownKindNames in the script to choose the name.

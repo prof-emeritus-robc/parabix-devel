@@ -115,7 +115,7 @@ static cl::opt<GrepModeType, true> GrepModeOption(cl::desc("Abbreviated output m
         clEnumValN(FilesWithMatch, "files-with-match", "Alias for -l"),
         clEnumValN(FilesWithoutMatch, "files-without-match", "Alias for -L"),
         clEnumValN(QuietMode, "quiet", "Alias for -q"),
-        clEnumValN(QuietMode, "silent", "Alias for -q")), cl::cat(Output_Options), cl::location(Mode), cl::init(NormalMode));
+        clEnumValN(QuietMode, "silent", "Alias for -q")), cl::cat(Output_Options), cl::location(Mode), cl::init(NormalMode), cl::Grouping);
 
 bool WithFilenameFlag;
 static cl::opt<bool, true> WithFilenameOption("H", cl::location(WithFilenameFlag), cl::desc("Show the file name with each matching line."), cl::cat(Output_Options), cl::Grouping);
@@ -177,7 +177,7 @@ static cl::alias ContextAlias("context", cl::desc("Alias for -C"), cl::aliasopt(
 int MaxCountFlag;
 static cl::opt<int, true> MaxCountOption("m", cl::location(MaxCountFlag),
                                          cl::desc("Process only the first <num> matches per file."),
-                                         cl::cat(Output_Options), cl::Grouping);
+                                         cl::cat(Output_Options), cl::Prefix);
 static cl::alias MaxCountAlias("max-count", cl::desc("Alias for -m"), cl::aliasopt(MaxCountOption));
 
 ColoringType ColorFlag;
@@ -214,16 +214,18 @@ void InitializeCommandLineInterface(int argc, char *argv[]) {
     llvm::install_fatal_error_handler(&icgrep_error_handler);
     codegen::ParseCommandLineOptions(argc, argv, {&re::RE_Options, &Input_Options, &argv::File_Select_Options, &toolio::InputOutputOptions, &Output_Options, &codegen::JIT_InfoOptions, &codegen::InstrumentationOptions});
     
-    if (TextFlag) {
-        if (BinaryNonMatchingFlag || (BinaryFilesFlag == WithoutMatch)) {
-            llvm::report_fatal_error("Conflicting options for binary files.\n");
-        }
+    // As in GNU grep, -a is --binary-files=text and -I is --binary-files=without-match,
+    // and the last of these options given decides the mode.  (LLVM gives an option
+    // within a group other than the last one position 0, so in "-I -an", -I wins.)
+    auto position = [](const cl::Option & opt) {
+        return opt.getNumOccurrences() ? static_cast<int>(opt.getPosition()) : -1;
+    };
+    int binaryModePosition = position(BinaryFilesOption);
+    if (TextFlag && (position(TextOption) >= binaryModePosition)) {
         BinaryFilesFlag = Text;
+        binaryModePosition = position(TextOption);
     }
-    if (BinaryNonMatchingFlag) {
-        if (BinaryFilesFlag == Binary) {
-            llvm::report_fatal_error("Conflicting options for binary files.\n");
-        }
+    if (BinaryNonMatchingFlag && (position(BinaryNonMatchingOption) >= binaryModePosition)) {
         BinaryFilesFlag = WithoutMatch;
     }
     if (BinaryFlag) {

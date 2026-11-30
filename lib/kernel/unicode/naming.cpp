@@ -14,6 +14,13 @@
 #include <ucd/data/PropertyObjects.h>
 #include <ucd/data/PropertyObjectTable.h>
 #include <re/adt/re_cc.h>
+#include <kernel/pipeline/pipeline_builder.h>
+#include <kernel/unicode/charclasses.h>
+#include <kernel/basis/p2s_kernel.h>
+#include <kernel/streamutils/cumulative_sum.h>
+#include <kernel/streamutils/extend_length.h>
+#include <map>
+#include <algorithm>
 #include <toolchain/toolchain.h>
 #include <llvm/IR/Module.h>
 #include <llvm/Support/ErrorHandling.h>
@@ -26,79 +33,7 @@ namespace kernel {
 
 namespace {
 
-const unsigned NameLengthBits = 7;  // Allows up to 127 as length, actual max 92
-
-void updateLengthBixNum(std::vector<UCD::UnicodeSet> & LengthBixNum, UCD::UnicodeSet & charsByLen, unsigned len) {
-    for (unsigned bit = 0; bit < NameLengthBits; bit++) {
-        if (((len >> bit) & 1) == 1) {
-            LengthBixNum[bit] = LengthBixNum[bit] + charsByLen;
-        }
-    }
-};
-
-std::vector<UCD::UnicodeSet> UnicodeNameLengthBixNum() {
-    // Some names use a hex encoding of codepoint of 4-6 digits.
-    UCD::UnicodeSet BMP(0x00000, 0xFFFF);         // 4 digits
-    UCD::UnicodeSet Plane0_15(0x10000, 0xFFFFF);  // 5 digits
-    UCD::UnicodeSet Plane16(0x100000, 0x10FFFF);  // 6 digits
-
-    std::vector<UCD::UnicodeSet> LengthBixNum(NameLengthBits);
-    UCD::UnicodeSet AllAlgorithmic;
-
-    for (unsigned i = 0; i <= static_cast<unsigned>(UnicodeNames::Reserved); i++) {
-        UnicodeNames::NameKind k = static_cast<UnicodeNames::NameKind>(i);
-        const std::string & pfx = UnicodeNames::NamePrefix(k);
-        UCD::UnicodeSet & NameCodepoints = UnicodeNames::AlgorithmicCodepointSet(k);
-        AllAlgorithmic = AllAlgorithmic + NameCodepoints;
-        unsigned prefix_len = pfx.size();
-        unsigned base_len = prefix_len + 4;  // for \N{} characters.
-        if (pfx[0] == '<') {
-            base_len += 1; // for closing '>'
-        }
-        if (k == UnicodeNames::Hangul) {
-            UCD::UnicodeSet HangulBySuffixLen[8];
-            UCD::codepoint_t LBase = Hangul::SBase;
-            for (unsigned Lindex = 0; Lindex < Hangul::LCount; Lindex++) {
-                unsigned L_len = UnicodeNames::Hangul_L_suffix(Lindex).size();
-                UCD::codepoint_t LVBase = LBase;
-                for (unsigned Vindex = 0; Vindex < Hangul::VCount; Vindex++) {
-                    unsigned LV_len = L_len + UnicodeNames::Hangul_V_suffix(Vindex).size();
-                    for (unsigned Tindex = 0; Tindex < Hangul::TCount; Tindex++) {
-                        unsigned LVT_len = LV_len + UnicodeNames::Hangul_T_suffix(Tindex).size();
-                        HangulBySuffixLen[LVT_len].insert(LVBase + Tindex);
-                    }
-                    LVBase += Hangul::VCount;
-                }
-                LBase += Hangul::NCount;
-            }
-            for (unsigned i = 1; i < 8; i++) {
-                updateLengthBixNum(LengthBixNum, HangulBySuffixLen[i], base_len + i);
-            }
-        } else {
-            // NameKinds which append a 4-6 hex digit codepoint value
-            UCD::UnicodeSet BMP_Subset = NameCodepoints & BMP;
-            updateLengthBixNum(LengthBixNum, BMP_Subset, base_len + 4);  // for 4 hex digit codepoint
-
-            UCD::UnicodeSet Plane0_15_Subset = NameCodepoints & Plane0_15;
-            updateLengthBixNum(LengthBixNum, Plane0_15_Subset, base_len + 5);  // for 5 hex digit codepoint
-
-            UCD::UnicodeSet Plane16_Subset = NameCodepoints & Plane16;
-            updateLengthBixNum(LengthBixNum, Plane16_Subset, base_len + 6);  // for 6 hex digit codepoint
-        }
-    }
-
-    UCD::UnicodeSet IndividuallyNamed = ~AllAlgorithmic;
-    auto prop_obj = cast<UCD::StringPropertyObject>(UCD::getPropertyObject(UCD::na));
-    for (const UCD::interval_t i : IndividuallyNamed) {
-        for (UCD::codepoint_t cp = re::lo_codepoint(i); cp <= re::hi_codepoint(i); cp++) {
-            UCD::UnicodeSet cp_set(cp);
-            const std::string name = prop_obj->GetStringValue(cp);
-            updateLengthBixNum(LengthBixNum, cp_set, name.size() + 4);
-        }
-    }
-
-    return LengthBixNum;
-}
+const unsigned NameLengthBits = 7;  // name lengths up to 127 (the longest is 92)
 
 // Each suffix is right-aligned in a 4-byte entry (padded with 0 bytes on the left),
 // so that it can be written with one 4-byte copy ending at the end of the suffix.
@@ -149,12 +84,13 @@ const std::string & NamePrefixBytes() {
 NameWriterKernel::NameWriterKernel(LLVMTypeSystemInterface & ts, std::string && name,
                                    StreamSet * Scan, StreamSet * Basis, StreamSet * OutputEnd,
                                    StreamSet * BytesIn, StreamSet * BytesOut,
-                                   pablo::BitMovementMode mode)
-: TwoLevelScanKernel(ts, std::move(name), ScanWordWidth, "scan", {})
+                                   pablo::BitMovementMode mode, unsigned scanIndex)
+: TwoLevelScanKernel(ts, std::move(name), ScanWordWidth, "scan", {},
+                     Scan->getNumElements() == 1 ? -1 : static_cast<int>(scanIndex))
 , mUnicodeBasis(Basis->getNumElements() == 21)
 , mMode(mode) {
-    if (LLVM_UNLIKELY(Scan->getNumElements() != 1 || Scan->getFieldWidth() != 1)) {
-        report_fatal_error("NameWriter: the scan stream must be a single bit stream");
+    if (LLVM_UNLIKELY(Scan->getFieldWidth() != 1 || scanIndex >= Scan->getNumElements())) {
+        report_fatal_error("NameWriter: the scan stream must be a bit stream of the scan stream set");
     }
     if (LLVM_UNLIKELY(Basis->getFieldWidth() != 1 || (Basis->getNumElements() != 8 && Basis->getNumElements() != 21))) {
         report_fatal_error("NameWriter: the basis must be 8 (UTF-8) or 21 (Unicode) bit streams");
@@ -295,8 +231,8 @@ Value * NameWriterKernel::codepointAt(KernelBuilder & b, Value * pos) {
 HangulNameWriter::HangulNameWriter(LLVMTypeSystemInterface & ts,
                                    StreamSet * Scan, StreamSet * Basis, StreamSet * OutputEnd,
                                    StreamSet * BytesIn, StreamSet * BytesOut,
-                                   pablo::BitMovementMode mode)
-: NameWriterKernel(ts, "HangulNameWriter_" + basisName(Basis, mode), Scan, Basis, OutputEnd, BytesIn, BytesOut, mode) {
+                                   pablo::BitMovementMode mode, unsigned scanIndex)
+: NameWriterKernel(ts, "HangulNameWriter_" + basisName(Basis, mode), Scan, Basis, OutputEnd, BytesIn, BytesOut, mode, scanIndex) {
 }
 
 void HangulNameWriter::initializeNameConstants(KernelBuilder & b) {
@@ -361,9 +297,9 @@ static const unsigned HexBytes = 8;
 CodepointNameWriter::CodepointNameWriter(LLVMTypeSystemInterface & ts, UnicodeNames::NameKind kind,
                                          StreamSet * Scan, StreamSet * Basis, StreamSet * OutputEnd,
                                          StreamSet * BytesIn, StreamSet * BytesOut,
-                                         pablo::BitMovementMode mode)
+                                         pablo::BitMovementMode mode, unsigned scanIndex)
 : NameWriterKernel(ts, "CodepointNameWriter" + std::to_string(static_cast<unsigned>(kind)) + "_" + basisName(Basis, mode),
-                   Scan, Basis, OutputEnd, BytesIn, BytesOut, mode)
+                   Scan, Basis, OutputEnd, BytesIn, BytesOut, mode, scanIndex)
 , mKind(kind)
 , mPrefixBytes("\\N{" + UnicodeNames::NamePrefix(kind))
 , mTerminator(UnicodeNames::NamePrefix(kind)[0] == '<' ? ">}" : "}") {
@@ -480,8 +416,8 @@ const UCD::UnicodeSet & NameLookupWriter::IndividuallyNamed() {
 NameLookupWriter::NameLookupWriter(LLVMTypeSystemInterface & ts,
                                    StreamSet * Scan, StreamSet * Basis, StreamSet * OutputEnd,
                                    StreamSet * BytesIn, StreamSet * BytesOut,
-                                   pablo::BitMovementMode mode)
-: NameWriterKernel(ts, "NameLookupWriter_" + basisName(Basis, mode), Scan, Basis, OutputEnd, BytesIn, BytesOut, mode) {
+                                   pablo::BitMovementMode mode, unsigned scanIndex)
+: NameWriterKernel(ts, "NameLookupWriter_" + basisName(Basis, mode), Scan, Basis, OutputEnd, BytesIn, BytesOut, mode, scanIndex) {
 }
 
 void NameLookupWriter::initializeNameConstants(KernelBuilder & b) {
@@ -515,6 +451,135 @@ void NameLookupWriter::writeName(KernelBuilder & b, Value * codepoint, Value * e
     b.CreateMemCpy(b.getRawOutputPointer("bytes", b.CreateAdd(start, b.getSize(3))),
                    b.CreateGEP(i8Ty, mNameBytes, offset), length, 1);
     b.CreateStore(b.getInt8('}'), b.getRawOutputPointer("bytes", b.CreateSub(end, b.getSize(1))));
+}
+
+// ---------------------------------------------------------------------------------------
+// Name lengths and the name pipeline
+
+std::vector<std::pair<unsigned, UCD::UnicodeSet>> UnicodeNameLengthSets() {
+    static const std::vector<std::pair<unsigned, UCD::UnicodeSet>> result = [] {
+        std::map<unsigned, UCD::UnicodeSet> byLength;
+        //  Codepoints listed one by one, by length.
+        std::map<unsigned, std::vector<UCD::interval_t>> listed;
+        auto list = [&](unsigned length, UCD::codepoint_t cp) {
+            auto & v = listed[length];
+            if (!v.empty() && v.back().second + 1 == cp) {
+                v.back().second = cp;
+            } else {
+                v.emplace_back(cp, cp);
+            }
+        };
+        //  Some names end with the codepoint in 4 to 6 hexadecimal digits.
+        const UCD::UnicodeSet BMP(0x00000, 0xFFFF);           // 4 digits
+        const UCD::UnicodeSet Plane1_15(0x10000, 0xFFFFF);    // 5 digits
+        const UCD::UnicodeSet Plane16(0x100000, 0x10FFFF);    // 6 digits
+        for (unsigned i = 0; i <= static_cast<unsigned>(UnicodeNames::Reserved); i++) {
+            const UnicodeNames::NameKind k = static_cast<UnicodeNames::NameKind>(i);
+            const std::string & prefix = UnicodeNames::NamePrefix(k);
+            const UCD::UnicodeSet & codepoints = UnicodeNames::AlgorithmicCodepointSet(k);
+            //  "\N{" + prefix + ... + "}", and ">" for a code point label
+            const unsigned base = prefix.size() + 4 + (prefix[0] == '<' ? 1 : 0);
+            if (k == UnicodeNames::Hangul) {
+                for (unsigned s = 0; s < Hangul::SCount; s++) {
+                    const unsigned suffix = UnicodeNames::Hangul_L_suffix(s / Hangul::NCount).size()
+                                          + UnicodeNames::Hangul_V_suffix((s % Hangul::NCount) / Hangul::TCount).size()
+                                          + UnicodeNames::Hangul_T_suffix(s % Hangul::TCount).size();
+                    list(base + suffix, Hangul::SBase + s);
+                }
+            } else {
+                byLength[base + 4] = byLength[base + 4] + (codepoints & BMP);
+                byLength[base + 5] = byLength[base + 5] + (codepoints & Plane1_15);
+                byLength[base + 6] = byLength[base + 6] + (codepoints & Plane16);
+            }
+        }
+        auto names = cast<UCD::StringPropertyObject>(UCD::getPropertyObject(UCD::na));
+        for (const UCD::interval_t range : NameLookupWriter::IndividuallyNamed()) {
+            for (UCD::codepoint_t cp = range.first; cp <= range.second; cp++) {
+                list(names->GetStringValue(cp).size() + 4, cp);    // "\N{" + name + "}"
+            }
+        }
+        //  (The Hangul syllables are listed before the individually named characters:
+        //  sort the intervals, as the UnicodeSet constructor requires.)
+        for (auto & l : listed) {
+            std::vector<UCD::interval_t> & v = l.second;
+            std::sort(v.begin(), v.end());
+            std::vector<UCD::interval_t> merged;
+            for (const auto & r : v) {
+                if (!merged.empty() && merged.back().second + 1 == r.first) {
+                    merged.back().second = r.second;
+                } else {
+                    merged.push_back(r);
+                }
+            }
+            byLength[l.first] = byLength[l.first] + UCD::UnicodeSet(merged.begin(), merged.end());
+        }
+        std::vector<std::pair<unsigned, UCD::UnicodeSet>> result;
+        for (auto & l : byLength) {
+            if (!l.second.empty()) {
+                if (LLVM_UNLIKELY(l.first >= (1U << NameLengthBits))) {
+                    report_fatal_error("UnicodeNameLengthSets: name length exceeds the bixnum");
+                }
+                result.emplace_back(l.first, l.second);
+            }
+        }
+        return result;
+    }();
+    return result;
+}
+
+std::vector<UCD::UnicodeSet> UnicodeNameLengthBixNum() {
+    std::vector<UCD::UnicodeSet> bixnum(NameLengthBits);
+    for (const auto & l : UnicodeNameLengthSets()) {
+        for (unsigned bit = 0; bit < NameLengthBits; bit++) {
+            if ((l.first >> bit) & 1) {
+                bixnum[bit] = bixnum[bit] + l.second;
+            }
+        }
+    }
+    return bixnum;
+}
+
+void UnicodeNamePipeline(PipelineBuilder & P, StreamSet * U21, StreamSet * NameBytes) {
+    //  The length of each name, and the position in the output where it ends.
+    std::vector<re::CC *> lengthCCs;
+    for (const UCD::UnicodeSet & bit : UnicodeNameLengthBixNum()) {
+        lengthCCs.push_back(re::makeCC(bit));
+    }
+    StreamSet * const LengthBixNum = P.CreateStreamSet(lengthCCs.size());
+    P.CreateKernelCall<CharClassesKernel>(lengthCCs, U21, LengthBixNum);
+    StreamSet * const Lengths = P.CreateStreamSet(1, 8);
+    P.CreateKernelCall<P2SKernel>(LengthBixNum, Lengths);
+    StreamSet * const OutputEnd = P.CreateStreamSet(1, 64);
+    P.CreateKernelCall<CumulativeSumKernel>(Lengths, OutputEnd, /* inclusive = */ true);
+    //  The output buffer, filled in by the name writers.
+    StreamSet * Bytes = P.CreateStreamSet(1, 8);
+    P.CreateKernelCall<ExtendLength>(OutputEnd, Bytes);
+    //  The characters of each writer: Hangul, the other NameKinds, then the
+    //  individually named characters.
+    std::vector<re::CC *> kindCCs;
+    std::vector<UnicodeNames::NameKind> kinds;
+    for (unsigned i = 0; i <= static_cast<unsigned>(UnicodeNames::Reserved); i++) {
+        const UnicodeNames::NameKind k = static_cast<UnicodeNames::NameKind>(i);
+        if (UnicodeNames::AlgorithmicCodepointSet(k).empty()) continue;
+        kindCCs.push_back(re::makeCC(UnicodeNames::AlgorithmicCodepointSet(k)));
+        kinds.push_back(k);
+    }
+    kindCCs.push_back(re::makeCC(NameLookupWriter::IndividuallyNamed()));
+    StreamSet * const KindMarks = P.CreateStreamSet(kindCCs.size());
+    P.CreateKernelCall<CharClassesKernel>(kindCCs, U21, KindMarks);
+    //  The writers, each filling in the names of its characters (InOut).
+    const auto mode = pablo::BitMovementMode::LookAhead;    // (not used with a 21-bit basis)
+    for (unsigned i = 0; i <= kinds.size(); i++) {
+        StreamSet * const Filled = (i == kinds.size()) ? NameBytes : P.CreateStreamSet(1, 8);
+        if (i == kinds.size()) {
+            P.CreateKernelCall<NameLookupWriter>(KindMarks, U21, OutputEnd, Bytes, Filled, mode, i);
+        } else if (kinds[i] == UnicodeNames::Hangul) {
+            P.CreateKernelCall<HangulNameWriter>(KindMarks, U21, OutputEnd, Bytes, Filled, mode, i);
+        } else {
+            P.CreateKernelCall<CodepointNameWriter>(kinds[i], KindMarks, U21, OutputEnd, Bytes, Filled, mode, i);
+        }
+        Bytes = Filled;
+    }
 }
 
 }

@@ -28,6 +28,8 @@
 #include <kernel/streamutils/extend_length.h>
 #include <kernel/basis/s2p_kernel.h>
 #include <kernel/streamutils/stream_select.h>
+#include <kernel/streamutils/deletion.h>
+#include <kernel/unicode/utf8_support.h>
 #include <kernel/pipeline/program_builder.h>
 #include <ucd/algo/name_algorithms.h>
 #include <ucd/data/PropertyAliases.h>
@@ -195,6 +197,70 @@ NAME_CASE(lookup_u8_advance, Lookup, BasisMode::U8Advance, 53, 0, 0)
 NAME_CASE(lookup_u21, Lookup, BasisMode::U21, 59, 0, 0)
 NAME_CASE(lookup_large_gaps, Lookup, BasisMode::U8Advance, 61, 500, 100000)
 
+// UnicodeNamePipeline: the name of every character of a text, through the 21-bit basis
+// of one position per character (as in xlit's Unicode mode).
+static std::string fullName(UCD::codepoint_t cp) {
+    std::string name = AlgorithmicName(cp);
+    if (name.empty()) {
+        name = llvm::cast<UCD::StringPropertyObject>(UCD::getPropertyObject(UCD::na))->GetStringValue(cp);
+    }
+    return "\\N{" + name + "}";
+}
+
+static std::vector<uint8_t> namesOf(const std::vector<uint32_t> & cps) {
+    std::vector<uint8_t> out;
+    for (auto cp : cps) {
+        const std::string n = fullName(cp);
+        out.insert(out.end(), n.begin(), n.end());
+    }
+    return out;
+}
+
+static std::vector<uint8_t> utf8Of(const std::vector<uint32_t> & cps) {
+    std::vector<uint8_t> out;
+    for (auto cp : cps) appendUTF8(out, cp);
+    return out;
+}
+
+static std::vector<uint32_t> pipelineASCII(1000, 'a');
+static std::vector<uint32_t> pipelineMixed = [] {
+    std::vector<uint32_t> cps;
+    uint64_t x = 97;
+    for (unsigned i = 0; i < 20000; i++) {
+        x = x * 6364136223846793005ULL + 1442695040888963407ULL;
+        uint32_t cp = (x >> 24) % 0x110000;
+        if (cp >= 0xD800 && cp <= 0xDFFF) cp = 'z';
+        cps.push_back(((x >> 60) & 1) ? cp : 'a' + (x >> 40) % 26);
+    }
+    return cps;
+}();
+
+static StreamSet * namePipeline(kernel::ProgramBuilder & P, StreamSet * text) {
+    StreamSet * const basis = P.CreateStreamSet(8, 1);
+    P.CreateKernelCall<S2PKernel>(text, basis);
+    StreamSet * const u21indexed = P.CreateStreamSet(21, 1);
+    P.CreateKernelCall<UTF8_Decoder>(basis, u21indexed);
+    StreamSet * const u8index = P.CreateStreamSet(1, 1);
+    P.CreateKernelCall<UTF8_index>(basis, u8index);
+    StreamSet * const u21 = P.CreateStreamSet(21, 1);
+    FilterByMask(P, u8index, u21indexed, u21);
+    StreamSet * const names = P.CreateStreamSet(1, 8);
+    UnicodeNamePipeline(P, u21, names);
+    return names;
+}
+
+auto pipeline_ascii_text = IntStream<uint8_t>(utf8Of(pipelineASCII));
+auto pipeline_ascii_expected = IntStream<uint8_t>(namesOf(pipelineASCII));
+TEST_CASE(pipeline_ascii, pipeline_ascii_text, pipeline_ascii_expected) {
+    AssertEQ(P, namePipeline(P, Input<0>(T)), Input<1>(T));
+}
+
+auto pipeline_mixed_text = IntStream<uint8_t>(utf8Of(pipelineMixed));
+auto pipeline_mixed_expected = IntStream<uint8_t>(namesOf(pipelineMixed));
+TEST_CASE(pipeline_mixed, pipeline_mixed_text, pipeline_mixed_expected) {
+    AssertEQ(P, namePipeline(P, Input<0>(T)), Input<1>(T));
+}
+
 RUN_TESTS(
     CASE(hangul_u8_lookahead),
     CASE(hangul_u8_advance),
@@ -214,4 +280,6 @@ RUN_TESTS(
     CASE(lookup_u8_advance),
     CASE(lookup_u21),
     CASE(lookup_large_gaps),
+    CASE(pipeline_ascii),
+    CASE(pipeline_mixed),
 )

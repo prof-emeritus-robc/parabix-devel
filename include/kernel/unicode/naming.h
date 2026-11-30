@@ -9,6 +9,8 @@
 #include <pablo/toolchain/pablo_toolchain.h>
 #include <ucd/algo/name_algorithms.h>
 
+namespace kernel { class PipelineBuilder; }
+
 namespace kernel {
 
 /*  Name writers write \N{...} names of the characters at marked positions into a byte
@@ -28,6 +30,9 @@ namespace kernel {
       last item (e.g. a zero-filled stream made by ExtendLength from OutputEnd).  The
       name of the character at position i fills the bytes [OutputEnd[i] - len,
       OutputEnd[i]), where len is the length of the name.
+
+    Scan may have several streams: scanIndex selects the one scanned (so that the
+    writers of different kinds can share one stream set of masks).
 */
 class NameWriterKernel : public TwoLevelScanKernel {
 public:
@@ -36,7 +41,7 @@ protected:
     NameWriterKernel(LLVMTypeSystemInterface & ts, std::string && name,
                      StreamSet * Scan, StreamSet * Basis, StreamSet * OutputEnd,
                      StreamSet * BytesIn, StreamSet * BytesOut,
-                     pablo::BitMovementMode mode);
+                     pablo::BitMovementMode mode, unsigned scanIndex);
     // "U21", or "U8_" and the mode: part of the kernel name.
     static std::string basisName(StreamSet * Basis, pablo::BitMovementMode mode);
     // Set up the constants of the name (e.g. as global byte arrays).
@@ -73,7 +78,8 @@ public:
     HangulNameWriter(LLVMTypeSystemInterface & ts,
                      StreamSet * Scan, StreamSet * Basis, StreamSet * OutputEnd,
                      StreamSet * BytesIn, StreamSet * BytesOut,
-                     pablo::BitMovementMode mode = pablo::BitMovementMode::LookAhead);
+                     pablo::BitMovementMode mode = pablo::BitMovementMode::LookAhead,
+                     unsigned scanIndex = 0);
 protected:
     void initializeNameConstants(KernelBuilder & b) override;
     void writeName(KernelBuilder & b, llvm::Value * cp, llvm::Value * end) override;
@@ -99,7 +105,8 @@ public:
     CodepointNameWriter(LLVMTypeSystemInterface & ts, UnicodeNames::NameKind kind,
                         StreamSet * Scan, StreamSet * Basis, StreamSet * OutputEnd,
                         StreamSet * BytesIn, StreamSet * BytesOut,
-                        pablo::BitMovementMode mode = pablo::BitMovementMode::LookAhead);
+                        pablo::BitMovementMode mode = pablo::BitMovementMode::LookAhead,
+                        unsigned scanIndex = 0);
 protected:
     void initializeNameConstants(KernelBuilder & b) override;
     void writeName(KernelBuilder & b, llvm::Value * cp, llvm::Value * end) override;
@@ -122,7 +129,8 @@ public:
     NameLookupWriter(LLVMTypeSystemInterface & ts,
                      StreamSet * Scan, StreamSet * Basis, StreamSet * OutputEnd,
                      StreamSet * BytesIn, StreamSet * BytesOut,
-                     pablo::BitMovementMode mode = pablo::BitMovementMode::LookAhead);
+                     pablo::BitMovementMode mode = pablo::BitMovementMode::LookAhead,
+                     unsigned scanIndex = 0);
     // The codepoints whose names are looked up: those of no AlgorithmicCodepointSet.
     static const UCD::UnicodeSet & IndividuallyNamed();
 protected:
@@ -134,5 +142,21 @@ private:
     llvm::Value * mNameBytes = nullptr;       // the names, concatenated
     llvm::Value * mOpen = nullptr;            // "\N{"
 };
+
+/*  The lengths of the names written by the name writers ("\N{...}"), by codepoint:
+    for each length, the codepoints whose names have it.  */
+std::vector<std::pair<unsigned, UCD::UnicodeSet>> UnicodeNameLengthSets();
+
+/*  The same lengths as a 7-bit bixnum: for each bit, the codepoints whose name
+    length has the bit set.  */
+std::vector<UCD::UnicodeSet> UnicodeNameLengthBixNum();
+
+/*  The names ("\N{...}") of the characters of a 21-bit codepoint basis (one position
+    per character), as ASCII bytes (NameBytes: 1 x i8).  The name lengths give the
+    output end positions (an inclusive cumulative sum); ExtendLength makes the
+    output buffer, and the name writers fill it in: Hangul, one per other NameKind
+    (with code point labels such as <control-0009> and <reserved-0378>), and the
+    individually named characters.  */
+void UnicodeNamePipeline(PipelineBuilder & P, StreamSet * U21, StreamSet * NameBytes);
 
 }

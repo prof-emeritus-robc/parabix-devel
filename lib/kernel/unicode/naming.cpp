@@ -62,7 +62,53 @@ const std::string & NamePrefixBytes() {
     return p;
 }
 
-Value * constantBytes(KernelBuilder & b, StringRef name, const std::string & bytes) {
+} // anonymous namespace
+
+// ---------------------------------------------------------------------------------------
+// NameWriterKernel
+
+NameWriterKernel::NameWriterKernel(LLVMTypeSystemInterface & ts, std::string && name,
+                                   StreamSet * Scan, StreamSet * Basis, StreamSet * OutputEnd,
+                                   StreamSet * BytesIn, StreamSet * BytesOut,
+                                   pablo::BitMovementMode mode)
+: TwoLevelScanKernel(ts, std::move(name), ScanWordWidth, "scan", {})
+, mUnicodeBasis(Basis->getNumElements() == 21)
+, mMode(mode) {
+    if (LLVM_UNLIKELY(Scan->getNumElements() != 1 || Scan->getFieldWidth() != 1)) {
+        report_fatal_error("NameWriter: the scan stream must be a single bit stream");
+    }
+    if (LLVM_UNLIKELY(Basis->getFieldWidth() != 1 || (Basis->getNumElements() != 8 && Basis->getNumElements() != 21))) {
+        report_fatal_error("NameWriter: the basis must be 8 (UTF-8) or 21 (Unicode) bit streams");
+    }
+    if (LLVM_UNLIKELY(OutputEnd->getNumElements() != 1 || OutputEnd->getFieldWidth() != 64)) {
+        report_fatal_error("NameWriter: the output position stream must be a single i64 stream");
+    }
+    if (LLVM_UNLIKELY(BytesIn->getNumElements() != 1 || BytesIn->getFieldWidth() != 8 ||
+                      BytesOut->getNumElements() != 1 || BytesOut->getFieldWidth() != 8)) {
+        report_fatal_error("NameWriter: the output bytes must be a single i8 stream");
+    }
+    mInputStreamSets.push_back(Binding{"scan", Scan, FixedRate(1), Principal()});
+    // A UTF-8 sequence has up to 3 bytes after its first (LookAhead) or before its last (Advance).
+    if (mUnicodeBasis) {
+        mInputStreamSets.push_back(Binding{"basis", Basis, FixedRate(1)});
+    } else if (mode == pablo::BitMovementMode::LookAhead) {
+        mInputStreamSets.push_back(Binding{"basis", Basis, FixedRate(1), LookAhead(3)});
+    } else {
+        mInputStreamSets.push_back(Binding{"basis", Basis, FixedRate(1), LookBehind(3)});
+    }
+    mInputStreamSets.push_back(Binding{"outputEnd", OutputEnd, FixedRate(1)});
+    mInputStreamSets.push_back(Binding{"bytesIn", BytesIn, PartialSum("outputEnd")});
+    mOutputStreamSets.push_back(Binding{"bytes", BytesOut, PartialSum("outputEnd"), InOut("bytesIn")});
+}
+
+std::string NameWriterKernel::basisName(StreamSet * Basis, pablo::BitMovementMode mode) {
+    if (Basis->getNumElements() == 21) {
+        return "U21";
+    }
+    return "U8_" + pablo::BitMovementMode_string(mode);
+}
+
+Value * NameWriterKernel::constantBytes(KernelBuilder & b, StringRef name, const std::string & bytes) {
     Module * const m = b.getModule();
     if (GlobalVariable * const g = m->getNamedGlobal(name)) {
         return g;
@@ -71,64 +117,34 @@ Value * constantBytes(KernelBuilder & b, StringRef name, const std::string & byt
     return new GlobalVariable(*m, init->getType(), true, GlobalValue::PrivateLinkage, init, name);
 }
 
-std::string writerName(StreamSet * Basis, pablo::BitMovementMode mode) {
-    if (Basis->getNumElements() == 21) {
-        return "HangulNameWriter_U21";
-    }
-    return "HangulNameWriter_U8_" + pablo::BitMovementMode_string(mode);
-}
-
-} // anonymous namespace
-
-HangulNameWriter::HangulNameWriter(LLVMTypeSystemInterface & ts,
-                                   StreamSet * Scan, StreamSet * Basis, StreamSet * OutputEnd,
-                                   StreamSet * BytesIn, StreamSet * BytesOut,
-                                   pablo::BitMovementMode mode)
-: TwoLevelScanKernel(ts, writerName(Basis, mode), ScanWordWidth, "scan", {})
-, mUnicodeBasis(Basis->getNumElements() == 21)
-, mMode(mode) {
-    if (LLVM_UNLIKELY(Scan->getNumElements() != 1 || Scan->getFieldWidth() != 1)) {
-        report_fatal_error("HangulNameWriter: the scan stream must be a single bit stream");
-    }
-    if (LLVM_UNLIKELY(Basis->getFieldWidth() != 1 || (Basis->getNumElements() != 8 && Basis->getNumElements() != 21))) {
-        report_fatal_error("HangulNameWriter: the basis must be 8 (UTF-8) or 21 (Unicode) bit streams");
-    }
-    if (LLVM_UNLIKELY(OutputEnd->getNumElements() != 1 || OutputEnd->getFieldWidth() != 64)) {
-        report_fatal_error("HangulNameWriter: the output position stream must be a single i64 stream");
-    }
-    if (LLVM_UNLIKELY(BytesIn->getNumElements() != 1 || BytesIn->getFieldWidth() != 8 ||
-                      BytesOut->getNumElements() != 1 || BytesOut->getFieldWidth() != 8)) {
-        report_fatal_error("HangulNameWriter: the output bytes must be a single i8 stream");
-    }
-    mInputStreamSets.push_back(Binding{"scan", Scan, FixedRate(1), Principal()});
-    if (mUnicodeBasis) {
-        mInputStreamSets.push_back(Binding{"basis", Basis, FixedRate(1)});
-    } else if (mode == pablo::BitMovementMode::LookAhead) {
-        mInputStreamSets.push_back(Binding{"basis", Basis, FixedRate(1), LookAhead(2)});
-    } else {
-        mInputStreamSets.push_back(Binding{"basis", Basis, FixedRate(1), LookBehind(2)});
-    }
-    mInputStreamSets.push_back(Binding{"outputEnd", OutputEnd, FixedRate(1)});
-    mInputStreamSets.push_back(Binding{"bytesIn", BytesIn, PartialSum("outputEnd")});
-    mOutputStreamSets.push_back(Binding{"bytes", BytesOut, PartialSum("outputEnd"), InOut("bytesIn")});
-}
-
-void HangulNameWriter::initialize(KernelBuilder & b) {
-    mPrefix = constantBytes(b, "HangulNamePrefix", NamePrefixBytes());
-    mLTable = constantBytes(b, "HangulLSuffix", LTable().entries);
-    mVTable = constantBytes(b, "HangulVSuffix", VTable().entries);
-    mTTable = constantBytes(b, "HangulTSuffix", TTable().entries);
-    mLLength = constantBytes(b, "HangulLLength", LTable().lengths);
-    mVLength = constantBytes(b, "HangulVLength", VTable().lengths);
-    mTLength = constantBytes(b, "HangulTLength", TTable().lengths);
+void NameWriterKernel::initialize(KernelBuilder & b) {
     mBasisBaseBlock = b.CreateLShr(b.getProcessedItemCount("basis"), floor_log2(b.getBitBlockWidth()));
+    initializeNameConstants(b);
     mLoopVarInitialValues = {};
 }
 
-void HangulNameWriter::wordPrologueLogic(KernelBuilder &, Value *, std::vector<Value *>, std::vector<Value *> &) {
+void NameWriterKernel::wordPrologueLogic(KernelBuilder &, Value *, std::vector<Value *>, std::vector<Value *> &) {
 }
 
-Value * HangulNameWriter::readBit(KernelBuilder & b, unsigned k, Value * pos) {
+void NameWriterKernel::finalize(KernelBuilder &, std::vector<Value *> &) {
+}
+
+void NameWriterKernel::generateProcessingLogic(KernelBuilder & b, Value * pos, std::vector<Value *> &) {
+    Value * const cp = codepointAt(b, pos);
+    Value * const end = b.CreateZExtOrTrunc(b.CreateLoad(b.getInt64Ty(), b.getRawInputPointer("outputEnd", pos)), b.getSizeTy());
+    writeName(b, cp, end);
+}
+
+void NameWriterKernel::assertNameRange(KernelBuilder & b, Value * start, Value * end) {
+    if (LLVM_UNLIKELY(codegen::DebugOptionIsSet(codegen::EnableAsserts))) {
+        b.CreateAssert(b.CreateICmpUGE(start, b.getProducedItemCount("bytes")),
+                       "NameWriter: name starts before the bytes of this call");
+        b.CreateAssert(b.CreateICmpULE(end, b.getAvailableItemCount("bytesIn")),
+                       "NameWriter: name ends past the available bytes");
+    }
+}
+
+Value * NameWriterKernel::readBit(KernelBuilder & b, unsigned k, Value * pos) {
     const unsigned BW = b.getBitBlockWidth();
     const unsigned log2BW = floor_log2(BW);
     Type * const i8Ty = b.getInt8Ty();
@@ -142,40 +158,85 @@ Value * HangulNameWriter::readBit(KernelBuilder & b, unsigned k, Value * pos) {
     return b.CreateZExt(b.CreateAnd(b.CreateLShr(byte, shift), b.getInt8(1)), b.getInt32Ty());
 }
 
-Value * HangulNameWriter::codepointAt(KernelBuilder & b, Value * pos) {
-    Type * const i32Ty = b.getInt32Ty();
+Value * NameWriterKernel::byteAt(KernelBuilder & b, Value * pos) {
+    Value * v = b.getInt32(0);
+    for (unsigned k = 0; k < 8; ++k) {
+        v = b.CreateOr(v, b.CreateShl(readBit(b, k, pos), k));
+    }
+    return v;
+}
+
+Value * NameWriterKernel::codepointAt(KernelBuilder & b, Value * pos) {
     if (mUnicodeBasis) {
-        Value * cp = ConstantInt::get(i32Ty, 0);
+        Value * cp = b.getInt32(0);
         for (unsigned k = 0; k < 21; ++k) {
             cp = b.CreateOr(cp, b.CreateShl(readBit(b, k, pos), k));
         }
         return cp;
     }
-    auto byteAt = [&](Value * p) {
-        Value * v = ConstantInt::get(i32Ty, 0);
-        for (unsigned k = 0; k < 8; ++k) {
-            v = b.CreateOr(v, b.CreateShl(readBit(b, k, p), k));
-        }
-        return v;
+    auto bits = [&](Value * byte, unsigned mask, unsigned shift) {
+        return b.CreateShl(b.CreateAnd(byte, mask), shift);
     };
-    // the first byte of the 3-byte sequence
-    Value * const first = (mMode == pablo::BitMovementMode::LookAhead) ? pos : b.CreateSub(pos, b.getSize(2));
-    Value * const b0 = byteAt(first);
-    Value * const b1 = byteAt(b.CreateAdd(first, b.getSize(1)));
-    Value * const b2 = byteAt(b.CreateAdd(first, b.getSize(2)));
-    Value * cp = b.CreateShl(b.CreateAnd(b0, 0x0F), 12);
-    cp = b.CreateOr(cp, b.CreateShl(b.CreateAnd(b1, 0x3F), 6));
-    return b.CreateOr(cp, b.CreateAnd(b2, 0x3F));
+    auto lt = [&](Value * byte, unsigned bound) {
+        return b.CreateICmpULT(byte, b.getInt32(bound));
+    };
+    if (mMode == pablo::BitMovementMode::LookAhead) {
+        // pos is the first byte of the sequence; the length follows from it.
+        Value * const b0 = byteAt(b, pos);
+        Value * const b1 = byteAt(b, b.CreateAdd(pos, b.getSize(1)));
+        Value * const b2 = byteAt(b, b.CreateAdd(pos, b.getSize(2)));
+        Value * const b3 = byteAt(b, b.CreateAdd(pos, b.getSize(3)));
+        Value * const cp2 = b.CreateOr(bits(b0, 0x1F, 6), bits(b1, 0x3F, 0));
+        Value * const cp3 = b.CreateOr(b.CreateOr(bits(b0, 0x0F, 12), bits(b1, 0x3F, 6)), bits(b2, 0x3F, 0));
+        Value * const cp4 = b.CreateOr(b.CreateOr(bits(b0, 0x07, 18), bits(b1, 0x3F, 12)),
+                                       b.CreateOr(bits(b2, 0x3F, 6), bits(b3, 0x3F, 0)));
+        return b.CreateSelect(lt(b0, 0x80), b0,
+               b.CreateSelect(lt(b0, 0xE0), cp2,
+               b.CreateSelect(lt(b0, 0xF0), cp3, cp4)));
+    }
+    // pos is the last byte of the sequence: its first is the nearest prior byte that is
+    // not a continuation byte.  (Positions before the stream start are clamped to 0; their
+    // bytes are not used for well-formed UTF-8.)
+    Value * const c3 = byteAt(b, pos);
+    Value * const c2 = byteAt(b, b.CreateUnsignedSaturatingSub(pos, b.getSize(1)));
+    Value * const c1 = byteAt(b, b.CreateUnsignedSaturatingSub(pos, b.getSize(2)));
+    Value * const c0 = byteAt(b, b.CreateUnsignedSaturatingSub(pos, b.getSize(3)));
+    Value * const cp2 = b.CreateOr(bits(c2, 0x1F, 6), bits(c3, 0x3F, 0));
+    Value * const cp3 = b.CreateOr(b.CreateOr(bits(c1, 0x0F, 12), bits(c2, 0x3F, 6)), bits(c3, 0x3F, 0));
+    Value * const cp4 = b.CreateOr(b.CreateOr(bits(c0, 0x07, 18), bits(c1, 0x3F, 12)),
+                                   b.CreateOr(bits(c2, 0x3F, 6), bits(c3, 0x3F, 0)));
+    return b.CreateSelect(lt(c3, 0x80), c3,
+           b.CreateSelect(b.CreateNot(lt(c2, 0xC0)), cp2,
+           b.CreateSelect(b.CreateNot(lt(c1, 0xC0)), cp3, cp4)));
 }
 
-void HangulNameWriter::generateProcessingLogic(KernelBuilder & b, Value * pos, std::vector<Value *> &) {
+// ---------------------------------------------------------------------------------------
+// HangulNameWriter
+
+HangulNameWriter::HangulNameWriter(LLVMTypeSystemInterface & ts,
+                                   StreamSet * Scan, StreamSet * Basis, StreamSet * OutputEnd,
+                                   StreamSet * BytesIn, StreamSet * BytesOut,
+                                   pablo::BitMovementMode mode)
+: NameWriterKernel(ts, "HangulNameWriter_" + basisName(Basis, mode), Scan, Basis, OutputEnd, BytesIn, BytesOut, mode) {
+}
+
+void HangulNameWriter::initializeNameConstants(KernelBuilder & b) {
+    mPrefix = constantBytes(b, "HangulNamePrefix", NamePrefixBytes());
+    mLTable = constantBytes(b, "HangulLSuffix", LTable().entries);
+    mVTable = constantBytes(b, "HangulVSuffix", VTable().entries);
+    mTTable = constantBytes(b, "HangulTSuffix", TTable().entries);
+    mLLength = constantBytes(b, "HangulLLength", LTable().lengths);
+    mVLength = constantBytes(b, "HangulVLength", VTable().lengths);
+    mTLength = constantBytes(b, "HangulTLength", TTable().lengths);
+}
+
+void HangulNameWriter::writeName(KernelBuilder & b, Value * codepoint, Value * end) {
     IntegerType * const sizeTy = b.getSizeTy();
     Type * const i8Ty = b.getInt8Ty();
-    Type * const i64Ty = b.getInt64Ty();
     Constant * const ENTRY_BYTES = b.getSize(EntryBytes);
     const auto prefixLength = NamePrefixBytes().size();
 
-    Value * const cp = b.CreateZExt(codepointAt(b, pos), sizeTy);
+    Value * const cp = b.CreateZExt(codepoint, sizeTy);
     if (LLVM_UNLIKELY(codegen::DebugOptionIsSet(codegen::EnableAsserts))) {
         Value * const inRange = b.CreateAnd(b.CreateICmpUGE(cp, b.getSize(Hangul::SBase)),
                                             b.CreateICmpULE(cp, b.getSize(Hangul::MaxPrecomposed)));
@@ -192,14 +253,8 @@ void HangulNameWriter::generateProcessingLogic(KernelBuilder & b, Value * pos, s
     Value * const VLen = lengthOf(mVLength, VIndex);
     Value * const TLen = lengthOf(mTLength, TIndex);
     Value * const nameLength = b.CreateAdd(b.getSize(prefixLength), b.CreateAdd(LLen, b.CreateAdd(VLen, TLen)));
-    Value * const end = b.CreateZExtOrTrunc(b.CreateLoad(i64Ty, b.getRawInputPointer("outputEnd", pos)), sizeTy);
     Value * const start = b.CreateSub(end, nameLength);
-    if (LLVM_UNLIKELY(codegen::DebugOptionIsSet(codegen::EnableAsserts))) {
-        b.CreateAssert(b.CreateICmpUGE(start, b.getProducedItemCount("bytes")),
-                       "HangulNameWriter: name starts before the bytes of this call");
-        b.CreateAssert(b.CreateICmpULE(end, b.getAvailableItemCount("bytesIn")),
-                       "HangulNameWriter: name ends past the available bytes");
-    }
+    assertNameRange(b, start, end);
     // Write the T, V and L suffixes from the end, each as a 4-byte copy of its
     // right-aligned table entry; the padding bytes of each entry fall on bytes written
     // afterwards (the L entry's on the prefix, written last), so that no byte outside
@@ -215,9 +270,6 @@ void HangulNameWriter::generateProcessingLogic(KernelBuilder & b, Value * pos, s
     copyEntry(mVTable, VIndex, VEnd);
     copyEntry(mLTable, LIndex, LEnd);
     b.CreateMemCpy(b.getRawOutputPointer("bytes", start), mPrefix, b.getSize(prefixLength), 1);
-}
-
-void HangulNameWriter::finalize(KernelBuilder &, std::vector<Value *> &) {
 }
 
 }

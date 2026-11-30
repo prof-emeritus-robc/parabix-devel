@@ -7,18 +7,17 @@
 #include <kernel/core/kernel.h>
 #include <kernel/scan/base.h>
 #include <pablo/toolchain/pablo_toolchain.h>
+#include <ucd/algo/name_algorithms.h>
 
 namespace kernel {
 
-/*  HangulNameWriter writes the names of precomposed Hangul syllables into a byte stream
-    in the form \N{HANGUL SYLLABLE GAG}.
+/*  Name writers write \N{...} names of the characters at marked positions into a byte
+    stream.  They are two-level scan kernels with these streams:
 
-    Streams:
-    - Scan (1 x i1): marks the positions of precomposed Hangul syllables
-      (U+AC00..U+D7A3).
+    - Scan (1 x i1): marks the positions of the characters to name.
     - Basis: either the 21 bit streams of a Unicode basis, with one position per
       character, or the 8 bit streams of a UTF-8 basis.  With a UTF-8 basis, the mode
-      says which byte of the 3-byte sequence Scan marks: LookAhead, the first;
+      says which byte of each UTF-8 sequence Scan marks: LookAhead, the first;
       Advance, the last.
     - OutputEnd (1 x i64): for each position, the position in the output byte stream
       where the output of that item ends (a cumulative length).  It is indexed 1-to-1
@@ -27,36 +26,58 @@ namespace kernel {
       Both are bound with the rate PartialSum("outputEnd"), so that for the items of
       each call, the pipeline provides exactly the bytes up to the output end of the
       last item (e.g. a zero-filled stream made by ExtendLength from OutputEnd).  The
-      name of the Hangul syllable at position i fills the bytes
-      [OutputEnd[i] - len, OutputEnd[i]), where len is the length of the name.
-
-    The name is "\N{", then NamePrefix(Hangul) ("HANGUL SYLLABLE "), then the L, V
-    and T suffixes of the syllable (Hangul_L/V/T_suffix of ucd/algo/name_algorithms),
-    and then "}".  The kernel has built-in tables of the suffixes; "}" is appended to
-    each T suffix.
+      name of the character at position i fills the bytes [OutputEnd[i] - len,
+      OutputEnd[i]), where len is the length of the name.
 */
-class HangulNameWriter final : public TwoLevelScanKernel {
+class NameWriterKernel : public TwoLevelScanKernel {
+public:
+    static const unsigned ScanWordWidth = 64;
+protected:
+    NameWriterKernel(LLVMTypeSystemInterface & ts, std::string && name,
+                     StreamSet * Scan, StreamSet * Basis, StreamSet * OutputEnd,
+                     StreamSet * BytesIn, StreamSet * BytesOut,
+                     pablo::BitMovementMode mode);
+    // "U21", or "U8_" and the mode: part of the kernel name.
+    static std::string basisName(StreamSet * Basis, pablo::BitMovementMode mode);
+    // Set up the constants of the name (e.g. as global byte arrays).
+    virtual void initializeNameConstants(KernelBuilder & b) = 0;
+    // Write the name of codepoint cp (an i32) ending at output position end.
+    virtual void writeName(KernelBuilder & b, llvm::Value * cp, llvm::Value * end) = 0;
+    // With EnableAsserts, check that [start, end) lies within the bytes of this call.
+    void assertNameRange(KernelBuilder & b, llvm::Value * start, llvm::Value * end);
+    // A constant byte array in the module (created once per name).
+    llvm::Value * constantBytes(KernelBuilder & b, llvm::StringRef name, const std::string & bytes);
+private:
+    void initialize(KernelBuilder & b) final;
+    void wordPrologueLogic(KernelBuilder & b, llvm::Value * absWordPos,
+                           std::vector<llvm::Value *> indexWord,
+                           std::vector<llvm::Value *> & loopVars) final;
+    void generateProcessingLogic(KernelBuilder & b, llvm::Value * absItemPos,
+                                 std::vector<llvm::Value *> & loopVars) final;
+    void finalize(KernelBuilder & b, std::vector<llvm::Value *> & loopVarFinalValues) final;
+    llvm::Value * readBit(KernelBuilder & b, unsigned k, llvm::Value * pos);
+    llvm::Value * byteAt(KernelBuilder & b, llvm::Value * pos);
+    llvm::Value * codepointAt(KernelBuilder & b, llvm::Value * pos);
+    const bool mUnicodeBasis;
+    const pablo::BitMovementMode mMode;
+    llvm::Value * mBasisBaseBlock = nullptr;  // the block of the processed position of the basis
+};
+
+/*  HangulNameWriter: Scan marks precomposed Hangul syllables (U+AC00..U+D7A3).  The
+    name is "\N{", then NamePrefix(Hangul) ("HANGUL SYLLABLE "), then the L, V and T
+    suffixes of the syllable (Hangul_L/V/T_suffix of ucd/algo/name_algorithms), and
+    then "}".  The kernel has built-in tables of the suffixes; "}" is appended to each
+    T suffix.  */
+class HangulNameWriter final : public NameWriterKernel {
 public:
     HangulNameWriter(LLVMTypeSystemInterface & ts,
                      StreamSet * Scan, StreamSet * Basis, StreamSet * OutputEnd,
                      StreamSet * BytesIn, StreamSet * BytesOut,
                      pablo::BitMovementMode mode = pablo::BitMovementMode::LookAhead);
-    static const unsigned ScanWordWidth = 64;
 protected:
-    void initialize(KernelBuilder & b) override;
-    void wordPrologueLogic(KernelBuilder & b, llvm::Value * absWordPos,
-                           std::vector<llvm::Value *> indexWord,
-                           std::vector<llvm::Value *> & loopVars) override;
-    void generateProcessingLogic(KernelBuilder & b, llvm::Value * absItemPos,
-                                 std::vector<llvm::Value *> & loopVars) override;
-    void finalize(KernelBuilder & b, std::vector<llvm::Value *> & loopVarFinalValues) override;
+    void initializeNameConstants(KernelBuilder & b) override;
+    void writeName(KernelBuilder & b, llvm::Value * cp, llvm::Value * end) override;
 private:
-    llvm::Value * readBit(KernelBuilder & b, unsigned k, llvm::Value * pos);
-    llvm::Value * codepointAt(KernelBuilder & b, llvm::Value * pos);
-    const bool mUnicodeBasis;
-    const pablo::BitMovementMode mMode;
-    // per-call values, set by initialize
-    llvm::Value * mBasisBaseBlock = nullptr;  // the block of the processed position of the basis
     llvm::Value * mPrefix = nullptr;          // "\N{HANGUL SYLLABLE "
     llvm::Value * mLTable = nullptr;          // suffixes, right-aligned in 4-byte entries
     llvm::Value * mVTable = nullptr;

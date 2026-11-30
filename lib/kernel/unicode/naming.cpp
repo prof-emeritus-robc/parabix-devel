@@ -288,42 +288,54 @@ void HangulNameWriter::writeName(KernelBuilder & b, Value * codepoint, Value * e
 }
 
 // ---------------------------------------------------------------------------------------
-// AsciiSmallLetterNameWriter
+// AsciiCharNameWriter
 
 namespace {
 
-const std::string & AsciiSmallLetterPrefixBytes() {
-    static const std::string p = "\\N{" + UnicodeNames::NamePrefix(UnicodeNames::ASCII_Small_Letter);
-    return p;
+std::string AsciiCharPrefixBytes(UnicodeNames::NameKind kind) {
+    return "\\N{" + UnicodeNames::NamePrefix(kind);
 }
 
 } // anonymous namespace
 
-AsciiSmallLetterNameWriter::AsciiSmallLetterNameWriter(LLVMTypeSystemInterface & ts,
+AsciiCharNameWriter::AsciiCharNameWriter(LLVMTypeSystemInterface & ts, UnicodeNames::NameKind kind,
                                    StreamSet * Scan, StreamSet * Basis, StreamSet * OutputEnd,
                                    StreamSet * BytesIn, StreamSet * BytesOut,
                                    pablo::BitMovementMode mode, unsigned scanIndex)
-: NameWriterKernel(ts, "AsciiSmallLetterNameWriter_" + basisName(Basis, mode), Scan, Basis, OutputEnd, BytesIn, BytesOut, mode, scanIndex) {
+: NameWriterKernel(ts, "AsciiCharNameWriter" + std::to_string(static_cast<unsigned>(kind)) + "_" + basisName(Basis, mode),
+                   Scan, Basis, OutputEnd, BytesIn, BytesOut, mode, scanIndex)
+, mKind(kind) {
+    if (LLVM_UNLIKELY(kind != UnicodeNames::ASCII_Small_Letter && kind != UnicodeNames::ASCII_Capital_Letter
+                      && kind != UnicodeNames::ASCII_Digit)) {
+        report_fatal_error("AsciiCharNameWriter: kind must be ASCII_Small_Letter, ASCII_Capital_Letter or ASCII_Digit");
+    }
 }
 
-void AsciiSmallLetterNameWriter::initializeNameConstants(KernelBuilder & b) {
-    mPrefix = constantBytes(b, "AsciiSmallLetterNamePrefix", AsciiSmallLetterPrefixBytes());
+void AsciiCharNameWriter::initializeNameConstants(KernelBuilder & b) {
+    const auto k = std::to_string(static_cast<unsigned>(mKind));
+    mPrefix = constantBytes(b, "AsciiCharNamePrefix" + k, AsciiCharPrefixBytes(mKind));
 }
 
-void AsciiSmallLetterNameWriter::writeName(KernelBuilder & b, Value * codepoint, Value * end) {
-    const auto prefixLength = AsciiSmallLetterPrefixBytes().size();
-    // "\N{" + prefix + 1 upper-case letter + "}"
+void AsciiCharNameWriter::writeName(KernelBuilder & b, Value * codepoint, Value * end) {
+    const auto prefixLength = AsciiCharPrefixBytes(mKind).size();
+    // "\N{" + prefix + 1 final character + "}"
     Constant * const nameLength = b.getSize(prefixLength + 2);
     Value * const start = b.CreateSub(end, nameLength);
     assertNameRange(b, start, end);
     if (LLVM_UNLIKELY(codegen::DebugOptionIsSet(codegen::EnableAsserts))) {
+        char lo = '0', hi = '9';
+        if (mKind == UnicodeNames::ASCII_Small_Letter) { lo = 'a'; hi = 'z'; }
+        else if (mKind == UnicodeNames::ASCII_Capital_Letter) { lo = 'A'; hi = 'Z'; }
         Value * const cp = b.CreateZExt(codepoint, b.getSizeTy());
-        Value * const inRange = b.CreateAnd(b.CreateICmpUGE(cp, b.getSize('a')), b.CreateICmpULE(cp, b.getSize('z')));
-        b.CreateAssert(inRange, "AsciiSmallLetterNameWriter: marked position is not an ASCII lower case letter");
+        Value * const inRange = b.CreateAnd(b.CreateICmpUGE(cp, b.getSize(lo)), b.CreateICmpULE(cp, b.getSize(hi)));
+        b.CreateAssert(inRange, "AsciiCharNameWriter: marked position is not of the expected kind");
     }
-    // The upper-case letter: bitwise AND of the codepoint (= the ASCII byte) with 0x5F.
-    Value * const upper = b.CreateTrunc(b.CreateAnd(codepoint, b.getInt32(0x5F)), b.getInt8Ty());
-    b.CreateStore(upper, b.getRawOutputPointer("bytes", b.CreateSub(end, b.getSize(2))));
+    // The final character: the codepoint (equivalently, for a UTF-8 basis, the source
+    // byte) itself, except for ASCII_Small_Letter, whose upper-case letter is the
+    // codepoint with bit 0x20 cleared by a bitwise AND with 0x5F.
+    Value * const byte = b.CreateTrunc(codepoint, b.getInt8Ty());
+    Value * const ch = (mKind == UnicodeNames::ASCII_Small_Letter) ? b.CreateAnd(byte, b.getInt8(0x5F)) : byte;
+    b.CreateStore(ch, b.getRawOutputPointer("bytes", b.CreateSub(end, b.getSize(2))));
     b.CreateStore(b.getInt8('}'), b.getRawOutputPointer("bytes", b.CreateSub(end, b.getSize(1))));
     b.CreateMemCpy(b.getRawOutputPointer("bytes", start), mPrefix, b.getSize(prefixLength), 1);
 }
@@ -347,8 +359,9 @@ CodepointNameWriter::CodepointNameWriter(LLVMTypeSystemInterface & ts, UnicodeNa
     if (LLVM_UNLIKELY(kind == UnicodeNames::Hangul)) {
         report_fatal_error("CodepointNameWriter: Hangul names are written by HangulNameWriter");
     }
-    if (LLVM_UNLIKELY(kind == UnicodeNames::ASCII_Small_Letter)) {
-        report_fatal_error("CodepointNameWriter: ASCII_Small_Letter names are written by AsciiSmallLetterNameWriter");
+    if (LLVM_UNLIKELY(kind == UnicodeNames::ASCII_Small_Letter || kind == UnicodeNames::ASCII_Capital_Letter
+                      || kind == UnicodeNames::ASCII_Digit)) {
+        report_fatal_error("CodepointNameWriter: ASCII_Small_Letter, ASCII_Capital_Letter and ASCII_Digit names are written by AsciiCharNameWriter");
     }
     if (LLVM_UNLIKELY(mPrefixBytes.size() + 4 < HexBytes)) {
         report_fatal_error("CodepointNameWriter: name prefix too short");
@@ -530,8 +543,9 @@ std::vector<std::pair<unsigned, UCD::UnicodeSet>> UnicodeNameLengthSets() {
                                           + UnicodeNames::Hangul_T_suffix(s % Hangul::TCount).size();
                     list(base + suffix, Hangul::SBase + s);
                 }
-            } else if (k == UnicodeNames::ASCII_Small_Letter) {
-                //  "\N{" + prefix + 1 upper-case letter + "}"
+            } else if (k == UnicodeNames::ASCII_Small_Letter || k == UnicodeNames::ASCII_Capital_Letter
+                      || k == UnicodeNames::ASCII_Digit) {
+                //  "\N{" + prefix + 1 final character + "}"
                 byLength[base + 1] = byLength[base + 1] + codepoints;
             } else {
                 byLength[base + 4] = byLength[base + 4] + (codepoints & BMP);
@@ -622,8 +636,9 @@ void UnicodeNamePipeline(PipelineBuilder & P, StreamSet * U21, StreamSet * NameB
             P.CreateKernelCall<NameLookupWriter>(KindMarks, U21, OutputEnd, Bytes, Filled, mode, i);
         } else if (kinds[i] == UnicodeNames::Hangul) {
             P.CreateKernelCall<HangulNameWriter>(KindMarks, U21, OutputEnd, Bytes, Filled, mode, i);
-        } else if (kinds[i] == UnicodeNames::ASCII_Small_Letter) {
-            P.CreateKernelCall<AsciiSmallLetterNameWriter>(KindMarks, U21, OutputEnd, Bytes, Filled, mode, i);
+        } else if (kinds[i] == UnicodeNames::ASCII_Small_Letter || kinds[i] == UnicodeNames::ASCII_Capital_Letter
+                  || kinds[i] == UnicodeNames::ASCII_Digit) {
+            P.CreateKernelCall<AsciiCharNameWriter>(kinds[i], KindMarks, U21, OutputEnd, Bytes, Filled, mode, i);
         } else {
             P.CreateKernelCall<CodepointNameWriter>(kinds[i], KindMarks, U21, OutputEnd, Bytes, Filled, mode, i);
         }

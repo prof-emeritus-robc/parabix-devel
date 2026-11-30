@@ -48,12 +48,15 @@ SBase, LBase, VBase, TBase = 0xAC00, 0x1100, 0x1161, 0x11A7
 LCount, VCount, TCount = 19, 21, 28
 SCount = LCount * VCount * TCount
 
-# ASCII_Small_Letter: a hand-added kind, not derived from the UCD (UnicodeData.txt
-# gives the ASCII lower case letters individual names).  It lets the xlit Any-Name
-# kernel name a-z with a two-level scan (AlgorithmicCodepointSet / AlgorithmicName)
-# instead of a Name property lookup, converting to the upper case letter by ANDing
-# the codepoint (equivalently, the UTF-8 byte) with 0x5F.
+# Hand-added kinds, not derived from the UCD (UnicodeData.txt gives these codepoints
+# individual names).  They let the xlit Any-Name kernel name common ASCII characters
+# with a two-level scan (AlgorithmicCodepointSet / AlgorithmicName) instead of a Name
+# property lookup.  The final byte of each name is the source byte (equivalently, the
+# codepoint) itself, except for ASCII_Small_Letter, whose upper case letter is the
+# source byte ANDed with 0x5F.
 AsciiSmallLetterKind = ("ASCII_Small_Letter", "LATIN SMALL LETTER ", [(0x61, 0x7A)])
+AsciiCapitalLetterKind = ("ASCII_Capital_Letter", "LATIN CAPITAL LETTER ", [(0x41, 0x5A)])
+AsciiDigitKind = ("ASCII_Digit", "DIGIT ", [(0x30, 0x39)])
 
 LabelKinds = [
     # (enum name, label prefix, comment)
@@ -298,7 +301,15 @@ std::string AlgorithmicName(UCD::codepoint_t cp) {
         oss << AlgorithmicNamePrefix[ASCII_Small_Letter] << static_cast<char>(cp & 0x5F);
         return oss.str();
     }
-    for (unsigned k = static_cast<unsigned>(ASCII_Small_Letter) + 1; k <= static_cast<unsigned>(Reserved); k++) {
+    if (AlgorithmicCodepointSet(ASCII_Capital_Letter).contains(cp)) {
+        oss << AlgorithmicNamePrefix[ASCII_Capital_Letter] << static_cast<char>(cp);
+        return oss.str();
+    }
+    if (AlgorithmicCodepointSet(ASCII_Digit).contains(cp)) {
+        oss << AlgorithmicNamePrefix[ASCII_Digit] << static_cast<char>(cp);
+        return oss.str();
+    }
+    for (unsigned k = static_cast<unsigned>(ASCII_Digit) + 1; k <= static_cast<unsigned>(Reserved); k++) {
         if (AlgorithmicCodepointSet(static_cast<NameKind>(k)).contains(cp)) {
             oss << AlgorithmicNamePrefix[k] << std::uppercase << std::hex << std::setw(4) << std::setfill('0') << cp;
             if (AlgorithmicNamePrefix[k][0] == '<') {
@@ -343,7 +354,11 @@ def main():
 
     all_kinds = [("Hangul", HangulPrefix, [(SBase, SBase + SCount - 1)], ""),
                  (AsciiSmallLetterKind[0], AsciiSmallLetterKind[1], AsciiSmallLetterKind[2],
-                  "hand-added, not from UCD data: ASCII lower case letters a-z")]
+                  "hand-added, not from UCD data: ASCII lower case letters a-z"),
+                 (AsciiCapitalLetterKind[0], AsciiCapitalLetterKind[1], AsciiCapitalLetterKind[2],
+                  "hand-added, not from UCD data: ASCII upper case letters A-Z"),
+                 (AsciiDigitKind[0], AsciiDigitKind[1], AsciiDigitKind[2],
+                  "hand-added, not from UCD data: ASCII digits 0-9")]
     all_kinds += [(name, prefix, ranges, "") for name, prefix, ranges in pattern_kinds]
     all_kinds += [(name, prefix, label_ranges[name], comment) for name, prefix, comment in LabelKinds]
     check_disjoint([(name, prefix, ranges) for name, prefix, ranges, _ in all_kinds])

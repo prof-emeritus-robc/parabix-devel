@@ -93,15 +93,17 @@ private:
     llvm::Value * mTLength = nullptr;
 };
 
-/*  AsciiSmallLetterNameWriter: names of the ASCII lower case letters (U+0061..U+007A,
-    NameKind ASCII_Small_Letter), "\N{", then NamePrefix(ASCII_Small_Letter) ("LATIN
-    SMALL LETTER "), then the upper-case letter, then "}".  The upper-case letter is
-    the codepoint (equivalently, for a UTF-8 basis, the source byte) with bit 0x20
-    cleared by a bitwise AND with 0x5F.  Scan should mark only ASCII lower case
-    letters (AlgorithmicCodepointSet(ASCII_Small_Letter)).  */
-class AsciiSmallLetterNameWriter final : public NameWriterKernel {
+/*  AsciiCharNameWriter: names of single ASCII characters of one of the NameKinds
+    ASCII_Small_Letter (U+0061..U+007A, "LATIN SMALL LETTER "), ASCII_Capital_Letter
+    (U+0041..U+005A, "LATIN CAPITAL LETTER ") or ASCII_Digit (U+0030..U+0039, "DIGIT
+    "): "\N{", then NamePrefix(kind), then the final character, then "}".  The final
+    character is the codepoint (equivalently, for a UTF-8 basis, the source byte)
+    itself, except for ASCII_Small_Letter, whose upper-case letter is the codepoint
+    with bit 0x20 cleared by a bitwise AND with 0x5F.  Scan should mark only
+    characters of the kind (AlgorithmicCodepointSet(kind)).  */
+class AsciiCharNameWriter final : public NameWriterKernel {
 public:
-    AsciiSmallLetterNameWriter(LLVMTypeSystemInterface & ts,
+    AsciiCharNameWriter(LLVMTypeSystemInterface & ts, UnicodeNames::NameKind kind,
                      StreamSet * Scan, StreamSet * Basis, StreamSet * OutputEnd,
                      StreamSet * BytesIn, StreamSet * BytesOut,
                      pablo::BitMovementMode mode = pablo::BitMovementMode::LookAhead,
@@ -110,7 +112,8 @@ protected:
     void initializeNameConstants(KernelBuilder & b) override;
     void writeName(KernelBuilder & b, llvm::Value * cp, llvm::Value * end) override;
 private:
-    llvm::Value * mPrefix = nullptr;          // "\N{LATIN SMALL LETTER "
+    const UnicodeNames::NameKind mKind;
+    llvm::Value * mPrefix = nullptr;          // "\N{" + NamePrefix(kind)
 };
 
 /*  CodepointNameWriter: names (or code point labels) made of a prefix and the

@@ -16,15 +16,21 @@ namespace kernel {
 
        output[j][i] = input[j][0] + input[j][1] + ... + input[j][i-1]
 
-   so output[j][0] == 0.  Sums are computed modulo 2^S.  The running totals are
-   carried across strides and segments in kernel state.
+   so output[j][0] == 0.  With inclusive, the sum includes the value at the position
+   itself (output[j][i] = input[j][0] + ... + input[j][i]): e.g. for item lengths,
+   the end position of each item's output, as a PartialSum rate reads them.  Sums are
+   computed modulo 2^S.  The running totals are carried across strides and segments
+   in kernel state.
 */
 
 class CumulativeSumKernel final : public MultiBlockKernel {
 public:
-    CumulativeSumKernel(LLVMTypeSystemInterface & ts, StreamSet * const input, StreamSet * const output);
+    CumulativeSumKernel(LLVMTypeSystemInterface & ts, StreamSet * const input, StreamSet * const output,
+                        bool inclusive = false);
 protected:
     void generateMultiBlockLogic(KernelBuilder & b, llvm::Value * const numOfStrides) override;
+private:
+    const bool mInclusive;
 };
 
 }

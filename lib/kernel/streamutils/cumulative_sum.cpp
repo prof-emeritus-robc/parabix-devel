@@ -17,15 +17,17 @@ static bool isPowerOf2(const unsigned n) {
     return n && ((n & (n - 1)) == 0);
 }
 
-static std::string makeName(LLVMTypeSystemInterface & ts, StreamSet * const input, StreamSet * const output) {
+static std::string makeName(LLVMTypeSystemInterface & ts, StreamSet * const input, StreamSet * const output, bool inclusive) {
     return "CumulativeSum" + std::to_string(input->getNumElements())
         + "x" + std::to_string(input->getFieldWidth())
         + "_" + std::to_string(output->getFieldWidth())
-        + "_bw" + std::to_string(ts.getBitBlockWidth());
+        + "_bw" + std::to_string(ts.getBitBlockWidth())
+        + (inclusive ? "_incl" : "");
 }
 
-CumulativeSumKernel::CumulativeSumKernel(LLVMTypeSystemInterface & ts, StreamSet * const input, StreamSet * const output)
-: MultiBlockKernel(ts, makeName(ts, input, output),
+CumulativeSumKernel::CumulativeSumKernel(LLVMTypeSystemInterface & ts, StreamSet * const input, StreamSet * const output,
+                                         bool inclusive)
+: MultiBlockKernel(ts, makeName(ts, input, output, inclusive),
 // inputs
 {Binding{"input", input}},
 // outputs
@@ -35,7 +37,8 @@ CumulativeSumKernel::CumulativeSumKernel(LLVMTypeSystemInterface & ts, StreamSet
 // output scalars
 {},
 // kernel state: one running total per stream
-{InternalScalar{ArrayType::get(ts.getSizeTy(), input->getNumElements()), "runningTotals"}}) {
+{InternalScalar{ArrayType::get(ts.getSizeTy(), input->getNumElements()), "runningTotals"}})
+, mInclusive(inclusive) {
     const unsigned W = input->getFieldWidth();
     const unsigned S = ts.getSizeTy()->getBitWidth();
     if (LLVM_UNLIKELY(W < 8 || W > 64 || !isPowerOf2(W) || W > S)) {
@@ -58,8 +61,8 @@ CumulativeSumKernel::CumulativeSumKernel(LLVMTypeSystemInterface & ts, StreamSet
 
    For each output pack: extract its BW/S input fields and zero-extend them to S
    bits, form the in-pack inclusive prefix sum with log2(BW/S) shift-and-add
-   steps, subtract the values themselves to make the sum exclusive, and add the
-   running total (broadcast).  The new running total is the old one plus the last
+   steps, subtract the values themselves to make the sum exclusive (unless
+   inclusive), and add the running total (broadcast).  The new running total is the old one plus the last
    field of the inclusive sum.
 */
 void CumulativeSumKernel::generateMultiBlockLogic(KernelBuilder & b, Value * const numOfStrides) {
@@ -132,9 +135,9 @@ void CumulativeSumKernel::generateMultiBlockLogic(KernelBuilder & b, Value * con
             Value * const shifted = b.CreateShuffleVector(incl, ZEROES, ConstantVector::get(shiftMask));
             incl = b.CreateAdd(incl, shifted);
         }
-        Value * excl = b.CreateSub(incl, vals);
-        excl = b.CreateAdd(excl, b.CreateVectorSplat(outFieldsPerPack, total));
-        b.storeOutputStreamPack("output", streamNo, b.getSize(p), strideNo, b.CreateBitCast(excl, bitBlockTy));
+        Value * sums = mInclusive ? incl : b.CreateSub(incl, vals);
+        sums = b.CreateAdd(sums, b.CreateVectorSplat(outFieldsPerPack, total));
+        b.storeOutputStreamPack("output", streamNo, b.getSize(p), strideNo, b.CreateBitCast(sums, bitBlockTy));
         total = b.CreateAdd(total, b.CreateExtractElement(incl, b.getInt32(lastField)));
     }
     b.CreateStore(total, totalPtr);

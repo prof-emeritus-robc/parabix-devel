@@ -65,6 +65,14 @@ private:
     bool mLowerHex;
 };
 
+//  ASCII basis bits (8 x i1) zero-extended to a 21-bit codepoint basis.
+class ZeroExtendASCII_to_U21 final : public pablo::PabloKernel {
+public:
+    ZeroExtendASCII_to_U21(LLVMTypeSystemInterface & ts, StreamSet * AsciiData, StreamSet * U21);
+protected:
+    void generatePabloMethod() override;
+};
+
 //
 //  The Any-Hex pipelines: each character of the input replaced by its escape.
 //  By default, the input and output are 21-bit codepoint basis streams (one

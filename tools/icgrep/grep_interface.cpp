@@ -89,9 +89,9 @@ static cl::opt<bool, true> UnicodeLinesOption("Unicode-lines", cl::location(Unic
 
 BinaryFilesMode BinaryFilesFlag;
 static cl::opt<BinaryFilesMode, true> BinaryFilesOption("binary-files", cl::desc("Processing mode for binary files:"),
-                                                     cl::values(clEnumValN(Binary, "binary", "Report match/non-match without printing matches."),
+                                                     cl::values(clEnumValN(Binary, "binary", "Report a match by a message, without printing matched lines (default)."),
                                                                 clEnumValN(WithoutMatch, "without-match", "Always report as non-matching."),
-                                                                clEnumValN(Text, "text", "Treat binary files as text.")), cl::cat(Input_Options), cl::location(BinaryFilesFlag), cl::init(WithoutMatch));
+                                                                clEnumValN(Text, "text", "Treat binary files as text.")), cl::cat(Input_Options), cl::location(BinaryFilesFlag), cl::init(Binary));
 
 
     

@@ -272,4 +272,61 @@ void HangulNameWriter::writeName(KernelBuilder & b, Value * codepoint, Value * e
     b.CreateMemCpy(b.getRawOutputPointer("bytes", start), mPrefix, b.getSize(prefixLength), 1);
 }
 
+// ---------------------------------------------------------------------------------------
+// CodepointNameWriter
+
+// The 8 bytes written for the hexadecimal digits end at the end of the digits; those
+// before the (at least 4) digits fall on the prefix, written afterwards.
+static const unsigned HexBytes = 8;
+
+CodepointNameWriter::CodepointNameWriter(LLVMTypeSystemInterface & ts, UnicodeNames::NameKind kind,
+                                         StreamSet * Scan, StreamSet * Basis, StreamSet * OutputEnd,
+                                         StreamSet * BytesIn, StreamSet * BytesOut,
+                                         pablo::BitMovementMode mode)
+: NameWriterKernel(ts, "CodepointNameWriter" + std::to_string(static_cast<unsigned>(kind)) + "_" + basisName(Basis, mode),
+                   Scan, Basis, OutputEnd, BytesIn, BytesOut, mode)
+, mKind(kind)
+, mPrefixBytes("\\N{" + UnicodeNames::NamePrefix(kind))
+, mTerminator(UnicodeNames::NamePrefix(kind)[0] == '<' ? ">}" : "}") {
+    if (LLVM_UNLIKELY(kind == UnicodeNames::Hangul)) {
+        report_fatal_error("CodepointNameWriter: Hangul names are written by HangulNameWriter");
+    }
+    if (LLVM_UNLIKELY(mPrefixBytes.size() + 4 < HexBytes)) {
+        report_fatal_error("CodepointNameWriter: name prefix too short");
+    }
+}
+
+void CodepointNameWriter::initializeNameConstants(KernelBuilder & b) {
+    const auto k = std::to_string(static_cast<unsigned>(mKind));
+    mPrefix = constantBytes(b, "CodepointNamePrefix" + k, mPrefixBytes);
+    mTerminatorBytes = constantBytes(b, "CodepointNameTerminator" + k, mTerminator);
+}
+
+void CodepointNameWriter::writeName(KernelBuilder & b, Value * codepoint, Value * end) {
+    IntegerType * const sizeTy = b.getSizeTy();
+    Type * const i8Ty = b.getInt8Ty();
+    Value * const cp = b.CreateZExt(codepoint, sizeTy);
+    // 4 digits below 0x10000, 5 to 0xFFFFF, 6 otherwise
+    Value * const digits = b.CreateSelect(b.CreateICmpULT(cp, b.getSize(0x10000)), b.getSize(4),
+                           b.CreateSelect(b.CreateICmpULT(cp, b.getSize(0x100000)), b.getSize(5), b.getSize(6)));
+    Value * const nameLength = b.CreateAdd(b.getSize(mPrefixBytes.size() + mTerminator.size()), digits);
+    Value * const start = b.CreateSub(end, nameLength);
+    Value * const digitsEnd = b.CreateSub(end, b.getSize(mTerminator.size()));
+    assertNameRange(b, start, end);
+    // The last 8 hexadecimal digits (uppercase), most significant first.
+    FixedVectorType * const hexTy = FixedVectorType::get(i8Ty, HexBytes);
+    Value * hex = UndefValue::get(hexTy);
+    for (unsigned k = 0; k < HexBytes; ++k) {
+        Value * const nibble = b.CreateTrunc(b.CreateAnd(b.CreateLShr(cp, 4 * k), b.getSize(0xF)), i8Ty);
+        Value * const ch = b.CreateSelect(b.CreateICmpULT(nibble, b.getInt8(10)),
+                                          b.CreateAdd(nibble, b.getInt8('0')),
+                                          b.CreateAdd(nibble, b.getInt8('A' - 10)));
+        hex = b.CreateInsertElement(hex, ch, b.getInt32(HexBytes - 1 - k));
+    }
+    // Digits, then the terminator, then the prefix (over the extra digit bytes).
+    b.CreateAlignedStore(hex, b.getRawOutputPointer("bytes", b.CreateSub(digitsEnd, b.getSize(HexBytes))), 1);
+    b.CreateMemCpy(b.getRawOutputPointer("bytes", digitsEnd), mTerminatorBytes, b.getSize(mTerminator.size()), 1);
+    b.CreateMemCpy(b.getRawOutputPointer("bytes", start), mPrefix, b.getSize(mPrefixBytes.size()), 1);
+}
+
 }

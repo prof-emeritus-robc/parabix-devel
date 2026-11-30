@@ -87,4 +87,28 @@ private:
     llvm::Value * mTLength = nullptr;
 };
 
+/*  CodepointNameWriter: names (or code point labels) made of a prefix and the
+    codepoint in hexadecimal, for one of the NameKinds other than Hangul: "\N{", then
+    NamePrefix(kind), then 4 hexadecimal digits (uppercase) for codepoints below
+    0x10000, 5 for 0x10000..0xFFFFF and 6 otherwise, then ">}" if the prefix begins
+    with '<' (a code point label such as <control-0009>), or "}" otherwise.  The kind
+    is not checked against the codepoint: Scan should mark only characters of the
+    kind (AlgorithmicCodepointSet(kind)).  */
+class CodepointNameWriter final : public NameWriterKernel {
+public:
+    CodepointNameWriter(LLVMTypeSystemInterface & ts, UnicodeNames::NameKind kind,
+                        StreamSet * Scan, StreamSet * Basis, StreamSet * OutputEnd,
+                        StreamSet * BytesIn, StreamSet * BytesOut,
+                        pablo::BitMovementMode mode = pablo::BitMovementMode::LookAhead);
+protected:
+    void initializeNameConstants(KernelBuilder & b) override;
+    void writeName(KernelBuilder & b, llvm::Value * cp, llvm::Value * end) override;
+private:
+    const UnicodeNames::NameKind mKind;
+    const std::string mPrefixBytes;           // "\N{" + NamePrefix(kind)
+    const std::string mTerminator;            // ">}" or "}"
+    llvm::Value * mPrefix = nullptr;
+    llvm::Value * mTerminatorBytes = nullptr;
+};
+
 }

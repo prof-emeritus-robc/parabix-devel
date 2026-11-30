@@ -3,7 +3,7 @@
  *  SPDX-License-Identifier: OSL-3.0
  */
 
-//  Tests of HangulNameWriter with ExtendLength.
+//  Tests of HangulNameWriter and CodepointNameWriter with ExtendLength.
 //
 //  The text is pseudo-random UTF-8: ASCII letters, 2- and 3-byte filler characters,
 //  and characters of one NameKind, drawn from AlgorithmicCodepointSet(kind) (an
@@ -17,7 +17,9 @@
 //
 //  Cases: the three basis modes (UTF-8 with the first byte marked, LookAhead, or the
 //  last, Advance; and a 21-bit basis, UTF8_Decoder output at the first byte of each
-//  character), and items with 100000-byte outputs (buffer expansion).
+//  character), several kinds (1- to 4-byte characters; 4, 5 and 6 hexadecimal
+//  digits; names and <...> labels), and items with 100000-byte outputs (buffer
+//  expansion).  Surrogates are not tested: they cannot be encoded in UTF-8.
 
 #include <testing/testing.h>
 #include <kernel/unicode/naming.h>
@@ -132,15 +134,19 @@ static StreamSet * writeNames(kernel::ProgramBuilder & P, NameKind kind, BasisMo
     P.CreateKernelCall<ExtendLength>(outEnd, zeroes);
     StreamSet * const named = P.CreateStreamSet(1, 8);
     StreamSet * const scan = scanStream(P, scanBytes);
-    assert (kind == Hangul);
-    P.CreateKernelCall<HangulNameWriter>(scan, basis, outEnd, zeroes, named, movement);
+    if (kind == Hangul) {
+        P.CreateKernelCall<HangulNameWriter>(scan, basis, outEnd, zeroes, named, movement);
+    } else {
+        P.CreateKernelCall<CodepointNameWriter>(kind, scan, basis, outEnd, zeroes, named, movement);
+    }
     return named;
 }
 
 static const size_t Chars = 6007;
 
-#define NAME_CASE(NAME, KIND, MODE, SEED, ...)                                                       \
-static NameData NAME##_data = makeData(KIND, Chars, SEED, MODE == BasisMode::U8Advance, ##__VA_ARGS__); \
+// GAP_EVERY, GAP_LENGTH: as for makeData (0, 0: no gaps).
+#define NAME_CASE(NAME, KIND, MODE, SEED, GAP_EVERY, GAP_LENGTH)                                                       \
+static NameData NAME##_data = makeData(KIND, Chars, SEED, MODE == BasisMode::U8Advance, GAP_EVERY, GAP_LENGTH); \
 auto NAME##_text = IntStream<uint8_t>(std::vector<uint8_t>(NAME##_data.text));                       \
 auto NAME##_scan = IntStream<uint8_t>(std::vector<uint8_t>(NAME##_data.scan));                       \
 auto NAME##_end = IntStream<uint64_t>(std::vector<uint64_t>(NAME##_data.outEnd));                    \
@@ -149,14 +155,30 @@ TEST_CASE(NAME, NAME##_text, NAME##_scan, NAME##_end, NAME##_expected) {        
     AssertEQ(P, writeNames(P, KIND, MODE, Input<0>(T), Input<1>(T), Input<2>(T)), Input<3>(T));      \
 }
 
-NAME_CASE(hangul_u8_lookahead, Hangul, BasisMode::U8LookAhead, 7)
-NAME_CASE(hangul_u8_advance, Hangul, BasisMode::U8Advance, 11)
-NAME_CASE(hangul_u21, Hangul, BasisMode::U21, 7)
+NAME_CASE(hangul_u8_lookahead, Hangul, BasisMode::U8LookAhead, 7, 0, 0)
+NAME_CASE(hangul_u8_advance, Hangul, BasisMode::U8Advance, 11, 0, 0)
+NAME_CASE(hangul_u21, Hangul, BasisMode::U21, 7, 0, 0)
 NAME_CASE(hangul_large_gaps, Hangul, BasisMode::U8LookAhead, 13, 500, 100000)
+NAME_CASE(cjk_u8_lookahead, CJK_Unified, BasisMode::U8LookAhead, 17, 0, 0)
+NAME_CASE(cjk_compat_u8_advance, CJK_Compat, BasisMode::U8Advance, 19, 0, 0)
+NAME_CASE(control_u8_advance, Control, BasisMode::U8Advance, 23, 0, 0)
+NAME_CASE(control_u8_lookahead, Control, BasisMode::U8LookAhead, 29, 0, 0)
+NAME_CASE(private_use_u21, PrivateUse, BasisMode::U21, 31, 0, 0)
+NAME_CASE(noncharacter_u8_advance, Noncharacter, BasisMode::U8Advance, 37, 0, 0)
+NAME_CASE(reserved_u8_lookahead, Reserved, BasisMode::U8LookAhead, 41, 0, 0)
+NAME_CASE(tangut_u21, Tangut, BasisMode::U21, 43, 0, 0)
 
 RUN_TESTS(
     CASE(hangul_u8_lookahead),
     CASE(hangul_u8_advance),
     CASE(hangul_u21),
     CASE(hangul_large_gaps),
+    CASE(cjk_u8_lookahead),
+    CASE(cjk_compat_u8_advance),
+    CASE(control_u8_advance),
+    CASE(control_u8_lookahead),
+    CASE(private_use_u21),
+    CASE(noncharacter_u8_advance),
+    CASE(reserved_u8_lookahead),
+    CASE(tangut_u21),
 )

@@ -2046,6 +2046,26 @@ void PipelineCompiler::calculateFinalItemCounts(KernelBuilder & b,
             const ProcessingRate & rate = output.getRate();
             const auto factor = rate.getRate() / mFixedRateLCM;
             writable = b.CreateCeilUMulRational(minFixedRateFactor, factor);
+        } else if (output.getRate().isPartialSum()) {
+            // The final stride may be partial: the item count is the partial sum at the
+            // last accessible item of the reference (0 if it has none in this stride), not
+            // at the end of a whole stride, which is past the reference's items.
+            const auto ref = getReference(outputPort);
+            Value * const refItems = accessibleItems[ref.Number];
+            Value * const prior = mCurrentProducedItemCountPhi[outputPort];
+            BasicBlock * const entry = b.GetInsertBlock();
+            BasicBlock * const readSum = b.CreateBasicBlock("finalPartialSum", mKernelCheckOutputSpace);
+            BasicBlock * const sumDone = b.CreateBasicBlock("finalPartialSumDone", mKernelCheckOutputSpace);
+            b.CreateCondBr(b.CreateICmpNE(refItems, b.getSize(0)), readSum, sumDone);
+            b.SetInsertPoint(readSum);
+            Value * const count = getPartialSumItemCount(b, port, prior, refItems, "calculateFinal", true);
+            BasicBlock * const readExit = b.GetInsertBlock();
+            b.CreateBr(sumDone);
+            b.SetInsertPoint(sumDone);
+            PHINode * const finalCount = b.CreatePHI(b.getSizeTy(), 2);
+            finalCount->addIncoming(b.getSize(0), entry);
+            finalCount->addIncoming(count, readExit);
+            writable = finalCount;
         } else {
             writable = calculateNumOfLinearItems(b, port, sz_ONE, "calculateFinal");
         }
@@ -2135,7 +2155,7 @@ unsigned PipelineCompiler::getPopCountStepSize(const StreamSetPort inputRefPort)
 /** ------------------------------------------------------------------------------------------------------------- *
  * @brief getPartialSumItemCount
  ** ------------------------------------------------------------------------------------------------------------- */
-Value * PipelineCompiler::getPartialSumItemCount(KernelBuilder & b, const BufferPort & partialSumPort, Value * const previouslyTransferred, Value * offset, StringRef location) const {
+Value * PipelineCompiler::getPartialSumItemCount(KernelBuilder & b, const BufferPort & partialSumPort, Value * const previouslyTransferred, Value * offset, StringRef location, const bool offsetInItems) const {
     const auto port = partialSumPort.Port;
     const StreamSetPort ref = getReference(mKernelId, port);
     assert (ref.Type == PortType::Input);
@@ -2155,7 +2175,7 @@ Value * PipelineCompiler::getPartialSumItemCount(KernelBuilder & b, const Buffer
 
         ConstantInt * const sz_ONE = b.getSize(1);
 
-        const auto step = getPopCountStepSize(ref);
+        const auto step = offsetInItems ? 1U : getPopCountStepSize(ref);
 
         if (step > 1) {
             ConstantInt * const sz_STEP = b.getSize(step);
@@ -2184,10 +2204,10 @@ Value * PipelineCompiler::getPartialSumItemCount(KernelBuilder & b, const Buffer
 
             b.CreateAssert(b.CreateICmpULT(position, total),
                             "%s.%s: attempting to read a partial sum reference position that "
-                            "exceeds its available items (%" PRIu64 " vs. %" PRIu64 " with offset %" PRIu64 ")",
+                            "exceeds its available items (%" PRIu64 " vs. %" PRIu64 " with offset %" PRIu64 ") @ %s",
                             mCurrentKernelName,
                             bindingName,
-                            position, total, offset);
+                            position, total, offset, b.GetString(location));
 
 
 

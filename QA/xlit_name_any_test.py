@@ -18,9 +18,10 @@
 #     property (WHITE SMILING-FACE is U+263A, not U+FACE);
 #   - the code point labels <private-use-...> and <reserved-...>;
 #   - whitespace (a line break) within a name, but for --lines, where an
-#     escape does not span lines.
-#  Name aliases (LINE FEED, BYTE ORDER MARK) are not accepted (as ICU), nor
-#  escapes longer than kernel::NameLookupLimit (256 bytes).
+#     escape does not span lines;
+#   - the name aliases (Name_Alias, all of them: LINE FEED, LF, BYTE ORDER
+#     MARK, the corrections of names, ...).
+#  Escapes longer than kernel::NameLookupLimit (256 bytes) are left unchanged.
 #
 #  xlit_name_any_test.py <xlit binary>
 
@@ -59,8 +60,6 @@ CASES = [
     ("\\N{CJK UNIFIED IDEOGRAPH-D800}", "\\N{CJK UNIFIED IDEOGRAPH-D800}"),
     ("\\N{<surrogate-D800>}", "\\N{<surrogate-D800>}"),
     ("\\N{FOO-110000}", "\\N{FOO-110000}"),
-    ("\\N{LINE FEED}", "\\N{LINE FEED}"),
-    ("\\N{BYTE ORDER MARK}", "\\N{BYTE ORDER MARK}"),
     ("\\N{" + " " * 256 + "SPACE}", "\\N{" + " " * 256 + "SPACE}"),
     # The documented differences (ICU: unchanged).
     ("\\N{LATIN_SMALL_LETTER_A}", "a"),
@@ -74,6 +73,12 @@ CASES = [
     ("\\N{<private-use-E000>}", "\ue000"),
     ("\\N{<reserved-0378>}", "\u0378"),
     ("\\N{< control - 0009 >}", "\t"),
+    ("\\N{BYTE ORDER MARK}", "\ufeff"),
+    ("\\N{BOM}\\N{zwnbsp}", "\ufeff\ufeff"),
+    ("\\N{CHARACTER TABULATION}\\N{HT}\\N{TAB}", "\t\t\t"),
+    ("\\N{TIBETAN MARK BKA- SHOG GI MGO RGYAN}", "\u0fd0"),
+    ("\\N{LINE FEED}", "\n"),
+    ("\\N{end of line}", "\n"),
 ]
 
 # Filtered (rules file text, input, expected): an escape is decoded only

@@ -202,8 +202,7 @@ const std::vector<unsigned> & HexFastPathKinds() {
     static const std::vector<unsigned> kinds = [] {
         std::vector<unsigned> result;
         //  The loose keys of the individually named characters (by the Name
-        //  property; the Name_Alias values add no matches to the prefixes of
-        //  UCD 18).
+        //  property), and of the name aliases.
         auto * const names = llvm::cast<UCD::StringPropertyObject>(UCD::getPropertyObject(UCD::na));
         std::vector<std::string> keys;
         for (const UCD::interval_t range : NameLookupWriter::IndividuallyNamed()) {
@@ -211,6 +210,10 @@ const std::vector<unsigned> & HexFastPathKinds() {
                 const std::string name = names->GetStringValue(cp);
                 if (!name.empty()) keys.push_back(LooseNameKey(name));
             }
+        }
+        auto * const aliases = llvm::cast<UCD::StringPropertyObject>(UCD::getPropertyObject(UCD::Name_Alias));
+        for (unsigned i = 0; i < aliases->GetExplicitCps().size(); i++) {
+            keys.push_back(LooseNameKey(aliases->GetExplicitValue(i)));
         }
         for (unsigned k = 0; k <= static_cast<unsigned>(UnicodeNames::Reserved); k++) {
             const std::string & prefix = UnicodeNames::NamePrefix(static_cast<UnicodeNames::NameKind>(k));
@@ -630,7 +633,9 @@ int64_t hexValue(const std::string & s) {
 }
 
 //  The loose keys of the Name property (and of the ASCII letters, named
-//  algorithmically by UnicodeNames).
+//  algorithmically by UnicodeNames), and of the name aliases (all of each
+//  codepoint's: NULL and NUL, LINE FEED, LF, NEW LINE, END OF LINE and EOL,
+//  ...; names and aliases share one namespace, UAX #44).
 const std::unordered_map<std::string, uint32_t> & looseNameTable() {
     static const std::unordered_map<std::string, uint32_t> table = [] {
         std::unordered_map<std::string, uint32_t> t;
@@ -640,6 +645,10 @@ const std::unordered_map<std::string, uint32_t> & looseNameTable() {
                 const std::string name = names->GetStringValue(cp);
                 if (!name.empty()) t.emplace(LooseNameKey(name), cp);
             }
+        }
+        auto * const aliases = llvm::cast<UCD::StringPropertyObject>(UCD::getPropertyObject(UCD::Name_Alias));
+        for (unsigned i = 0; i < aliases->GetExplicitCps().size(); i++) {
+            t.emplace(LooseNameKey(aliases->GetExplicitValue(i)), aliases->GetExplicitCps()[i]);
         }
         for (const auto k : {UnicodeNames::ASCII_Small_Letter, UnicodeNames::ASCII_Capital_Letter}) {
             for (const UCD::interval_t range : UnicodeNames::AlgorithmicCodepointSet(k)) {

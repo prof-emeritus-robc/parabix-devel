@@ -128,8 +128,9 @@ protected:
 };
 
 //  The character named in an escape (the text between its braces), or -1:
-//   - the Name property, and the ASCII letters, matched loosely (by
-//     LooseNameKey);
+//   - the Name property, the name aliases (Name_Alias: all of each
+//     codepoint's, e.g. LINE FEED, LF, NEW LINE, END OF LINE, EOL), and the
+//     ASCII letters, matched loosely (by LooseNameKey);
 //   - the algorithmic names (an algorithmic name prefix with 4 to 6
 //     hexadecimal digits, HANGUL SYLLABLE with Jamo short names), matched
 //     loosely;

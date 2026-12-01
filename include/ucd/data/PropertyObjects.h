@@ -276,9 +276,19 @@ public:
     const UnicodeSet GetNullSet() const override;
     const UnicodeSet GetReflexiveSet() const override;
     const std::u32string GetU32StringValue(UCD::codepoint_t cp) const override;
+    //  The value of a codepoint: of a multi-valued property (Name_Alias), its
+    //  first value (see GetExplicitCps).
     const std::string GetStringValue(UCD::codepoint_t cp) const override;
     const UnicodeSet GetPropertyIntersection(PropertyObject * p) override;
+    //  The codepoints of the explicit values, in order, one per value: those
+    //  of a multi-valued property (Name_Alias: NULL and NUL for U+0000) with a
+    //  codepoint repeated for each of its values.  GetCodepointSet and
+    //  GetCodepointSetMatchingPattern match every value.
     const std::vector<UCD::codepoint_t> & GetExplicitCps() {return mExplicitCps;}
+    //  The explicit value i (of the codepoint GetExplicitCps()[i]).
+    const std::string GetExplicitValue(unsigned i) const {
+        return std::string(&mStringBuffer[mStringOffsets[i]], mStringOffsets[i + 1] - mStringOffsets[i] - 1);
+    }
 
 private:
     const UnicodeSet mNullCodepointSet;  // codepoints for which the property value is the null string.
@@ -287,7 +297,7 @@ private:
     const char * mStringBuffer;  // buffer holding all string values for explicit codepoints, in sorted order.
     const std::vector<unsigned> mStringOffsets;        // the offsets of each string within the buffer.
     //unsigned mBufSize;                               // mStringOffsets has one extra element for buffer size.
-    const std::vector<UCD::codepoint_t> mExplicitCps;  // the codepoints having explicit strings
+    const std::vector<UCD::codepoint_t> mExplicitCps;  // the codepoints having explicit strings (repeated, see GetExplicitCps)
 };
 
 class StringOverridePropertyObject final : public PropertyObject {

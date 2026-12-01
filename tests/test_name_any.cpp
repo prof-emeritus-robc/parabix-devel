@@ -85,6 +85,13 @@ Case shortCase() {
     c.decoded("\\N{LATIN CAPITAL LETTER Q            }", 'Q');       // beyond the fast paths' trailing space
     c.decoded("\\N{DIGIT ZERO}", '0');
     c.decoded("\\N{SPACE}", ' ');
+    c.decoded("\\N{LINE FEED}", '\n');                              // name aliases: all of a codepoint's
+    c.decoded("\\N{LF}", '\n');
+    c.decoded("\\N{end of line}", '\n');
+    c.decoded("\\N{BYTE ORDER MARK}", 0xFEFF);
+    c.decoded("\\N{BOM}", 0xFEFF);
+    c.decoded("\\N{zwnbsp}", 0xFEFF);
+    c.decoded("\\N{TIBETAN MARK BKA- SHOG GI MGO RGYAN}", 0x0FD0);   // a correction
     c.decoded("\\N{<CONTROL-007f>}", 0x7F);                       // (TextStream ends at a NUL)
     c.unchanged("\\N{NO SUCH NAME}");
     c.unchanged("\\N{FOO-D800}");                                    // a surrogate

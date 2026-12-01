@@ -40,18 +40,28 @@ re::RE * NameEscapePattern() {
     return re::RE_Parser::parse("\\\\N[\\t-\\r ]*\\{[-_A-Za-z0-9<>\\t-\\r ]+\\}");
 }
 
-//  The starts of the matches of a pattern on the bytes (fatal if the engine
-//  would need Unicode indexing: the patterns have the unique prefix '\', and
-//  ASCII classes only).
-static void startsOnBytes(PipelineBuilder & P, re::RE * pattern, StreamSet * Basis, StreamSet * starts,
-                          StreamSet * regionStarts, StreamSet * regionFollows) {
+//  Whether a basis is of codepoints (21 bits) rather than UTF-8 code units (8).
+static bool isU21(StreamSet * Basis) {
+    if (Basis->getNumElements() != 8 && Basis->getNumElements() != 21) {
+        llvm::report_fatal_error("Name-Any: the basis must have 8 (UTF-8) or 21 (codepoints) streams");
+    }
+    return Basis->getNumElements() == 21;
+}
+
+//  The starts of the matches of a pattern: on UTF-8 code units, in byte mode
+//  (fatal if the engine would need Unicode indexing: the patterns have the
+//  unique prefix '\', and ASCII classes only), or on codepoints.
+static void startsOf(PipelineBuilder & P, re::RE * pattern, StreamSet * Basis, StreamSet * starts,
+                     StreamSet * regionStarts, StreamSet * regionFollows) {
     RE_ModeOptions opts;
     opts.goal = re::RE_Goal::MatchStarts;
     const PreparedRE prepared = prepareRE(pattern, opts);
-    RE_PipelineBuilder engine(P, regionStarts ? RE_context{&cc::UTF8, Basis, regionStarts, regionFollows}
-                                              : RE_context{&cc::UTF8, Basis});
+    const cc::Alphabet * const alphabet = isU21(Basis) ? static_cast<const cc::Alphabet *>(&cc::Unicode)
+                                                       : static_cast<const cc::Alphabet *>(&cc::UTF8);
+    RE_PipelineBuilder engine(P, regionStarts ? RE_context{alphabet, Basis, regionStarts, regionFollows}
+                                              : RE_context{alphabet, Basis});
     engine.matchStartsPipeline(prepared, starts);
-    if (engine.usesUnicodeIndexing()) {
+    if (!isU21(Basis) && engine.usesUnicodeIndexing()) {
         llvm::report_fatal_error("Name-Any: the escapes are not found on the bytes");
     }
 }
@@ -59,20 +69,20 @@ static void startsOnBytes(PipelineBuilder & P, re::RE * pattern, StreamSet * Bas
 void NameEscapeCandidates(PipelineBuilder & P, StreamSet * Basis,
                           StreamSet * starts, StreamSet * ends, StreamSet * spans,
                           StreamSet * regionStarts, StreamSet * regionFollows) {
-    startsOnBytes(P, NameEscapePattern(), Basis, starts, regionStarts, regionFollows);
+    startsOf(P, NameEscapePattern(), Basis, starts, regionStarts, regionFollows);
     P.CreateKernelCall<NameEscapeSpans>(Basis, starts, ends, spans);
 }
 
 NameEscapeSpans::NameEscapeSpans(LLVMTypeSystemInterface & ts, StreamSet * Basis, StreamSet * starts,
                                  StreamSet * ends, StreamSet * spans)
-: PabloKernel(ts, "NameEscapeSpans",
+: PabloKernel(ts, "NameEscapeSpans" + std::to_string(Basis->getNumElements()),
               {Binding{"basis", Basis}, Binding{"starts", starts}},
               {Binding{"ends", ends}, Binding{"spans", spans}}) {}
 
 void NameEscapeSpans::generatePabloMethod() {
     PabloBuilder pb(getEntryScope());
     cc::Parabix_CC_Compiler_Builder ccc(getInputStreamSet("basis"));
-    PabloAST * const close = ccc.compileCC(re::makeByte('}'), pb);
+    PabloAST * const close = ccc.compileCC(re::makeCC('}'), pb);
     PabloAST * const starts = getInputStreamSet("starts")[0];
     PabloAST * const ends = pb.createAdvanceThenScanTo(starts, close);
     PabloAST * const spans = pb.createIntrinsicCall(Intrinsic::InclusiveSpan, {starts, ends});
@@ -350,9 +360,15 @@ UTF8Units encodeUTF8(PabloBuilder & pb, const std::vector<PabloAST *> & cp) {
     return u;
 }
 
+//  The characters at anchor (codepoints cp) written: in UTF-8 code units from
+//  the anchor on, or (on a basis of codepoints) at the anchor; and the
+//  positions written.
+void writeWindows(PabloBuilder & pb, const std::vector<PabloAST *> & basis, PabloAST * anchor,
+                  const std::vector<PabloAST *> & cp, std::vector<PabloAST *> & out, PabloAST *& window);
+
 //  The basis with the code units of the characters at anchor written from
 //  there on, and the positions written.
-void writeWindows(PabloBuilder & pb, const std::vector<PabloAST *> & basis, PabloAST * anchor,
+void writeUTF8Windows(PabloBuilder & pb, const std::vector<PabloAST *> & basis, PabloAST * anchor,
                   const UTF8Units & units, std::vector<PabloAST *> & out, PabloAST *& window) {
     out = basis;
     window = pb.createZeroes();
@@ -368,7 +384,7 @@ void writeWindows(PabloBuilder & pb, const std::vector<PabloAST *> & basis, Pabl
 
 void writeOutputs(PabloKernel * k, PabloBuilder & pb, const std::vector<PabloAST *> & out, PabloAST * window) {
     Var * const basisOut = k->getOutputStreamVar("basisOut");
-    for (unsigned b = 0; b < 8; b++) pb.createAssign(pb.createExtract(basisOut, pb.getInteger(b)), out[b]);
+    for (unsigned b = 0; b < out.size(); b++) pb.createAssign(pb.createExtract(basisOut, pb.getInteger(b)), out[b]);
     pb.createAssign(pb.createExtract(k->getOutputStreamVar("windows"), pb.getInteger(0)), window);
 }
 
@@ -386,8 +402,21 @@ PabloAST * decoderSpans(PabloKernel * k, PabloBuilder & pb) {
     return spansOf(pb, k->getInputStreamSet("starts")[0], k->getInputStreamSet("ends")[0]);
 }
 
-std::string trailing() {
-    return "_t" + std::to_string(FastPathTrailingSpace);
+void writeWindows(PabloBuilder & pb, const std::vector<PabloAST *> & basis, PabloAST * anchor,
+                  const std::vector<PabloAST *> & cp, std::vector<PabloAST *> & out, PabloAST *& window) {
+    if (basis.size() == 8) {
+        writeUTF8Windows(pb, basis, anchor, encodeUTF8(pb, cp), out, window);
+        return;
+    }
+    out = basis;
+    for (unsigned b = 0; b < 21; b++) {
+        out[b] = pb.createOr(pb.createAnd(anchor, cp[b]), pb.createAnd(pb.createNot(anchor), basis[b]));
+    }
+    window = anchor;
+}
+
+std::string trailing(StreamSet * Basis) {
+    return "_t" + std::to_string(FastPathTrailingSpace) + "_b" + std::to_string(Basis->getNumElements());
 }
 
 constexpr unsigned LetterLookahead = FastPathTrailingSpace + 1;
@@ -400,7 +429,7 @@ constexpr unsigned HangulLookahead = 2 + 7 + FastPathTrailingSpace + 1;
 //  name), with bit 0x20 cleared or set.
 LetterNameDecoder::LetterNameDecoder(LLVMTypeSystemInterface & ts, bool capital, StreamSet * Basis, StreamSet * starts,
                                      StreamSet * ends, StreamSet * BasisOut, StreamSet * windows)
-: PabloKernel(ts, std::string("LetterNameDecoder") + (capital ? "C" : "S") + trailing(),
+: PabloKernel(ts, std::string("LetterNameDecoder") + (capital ? "C" : "S") + trailing(Basis),
               decoderInputs(Basis, starts, ends, LetterLookahead), decoderOutputs(BasisOut, windows))
 , mCapital(capital) {}
 
@@ -419,7 +448,7 @@ void LetterNameDecoder::generatePabloMethod() {
 //  the character written over them (4 to 6 digits, at most 4 code units).
 HexNameDecoder::HexNameDecoder(LLVMTypeSystemInterface & ts, StreamSet * Basis, StreamSet * starts,
                                StreamSet * ends, StreamSet * BasisOut, StreamSet * windows)
-: PabloKernel(ts, "HexNameDecoder" + trailing(),
+: PabloKernel(ts, "HexNameDecoder" + trailing(Basis),
               decoderInputs(Basis, starts, ends, HexLookahead), decoderOutputs(BasisOut, windows)) {}
 
 void HexNameDecoder::generatePabloMethod() {
@@ -460,7 +489,7 @@ void HexNameDecoder::generatePabloMethod() {
     }
     std::vector<PabloAST *> out;
     PabloAST * window;
-    writeWindows(pb, basis, anchor, encodeUTF8(pb, cp), out, window);
+    writeWindows(pb, basis, anchor, cp, out, window);
     writeOutputs(this, pb, out, window);
 }
 
@@ -472,7 +501,7 @@ void HexNameDecoder::generatePabloMethod() {
 //  consonants (T).
 HangulNameDecoder::HangulNameDecoder(LLVMTypeSystemInterface & ts, StreamSet * Basis, StreamSet * starts,
                                      StreamSet * ends, StreamSet * BasisOut, StreamSet * windows)
-: PabloKernel(ts, "HangulNameDecoder" + trailing(),
+: PabloKernel(ts, "HangulNameDecoder" + trailing(Basis),
               decoderInputs(Basis, starts, ends, HangulLookahead), decoderOutputs(BasisOut, windows)) {}
 
 void HangulNameDecoder::generatePabloMethod() {
@@ -532,7 +561,7 @@ void HangulNameDecoder::generatePabloMethod() {
     cp.resize(21, pb.createZeroes());
     std::vector<PabloAST *> out;
     PabloAST * window;
-    writeWindows(pb, basis, anchor, encodeUTF8(pb, cp), out, window);
+    writeWindows(pb, basis, anchor, cp, out, window);
     writeOutputs(this, pb, out, window);
 }
 
@@ -554,7 +583,7 @@ void NameAnyFastPaths(PipelineBuilder & P, StreamSet * Basis, StreamSet * ends,
                       StreamSet * regionStarts, StreamSet * regionFollows) {
     auto starts = [&](re::RE * pattern) {
         StreamSet * const s = P.CreateStreamSet(1);
-        startsOnBytes(P, pattern, Basis, s, regionStarts, regionFollows);
+        startsOf(P, pattern, Basis, s, regionStarts, regionFollows);
         return s;
     };
     StreamSet * const capital = starts(CapitalLetterNamePattern());
@@ -563,7 +592,7 @@ void NameAnyFastPaths(PipelineBuilder & P, StreamSet * Basis, StreamSet * ends,
     StreamSet * const hangul = starts(HangulNamePattern());
     std::vector<StreamSet *> allWindows;
     auto next = [&](bool last) {
-        return last ? BasisOut : P.CreateStreamSet(8, 1);
+        return last ? BasisOut : P.CreateStreamSet(Basis->getNumElements(), 1);
     };
     auto window = [&]() {
         allWindows.push_back(P.CreateStreamSet(1));
@@ -721,13 +750,14 @@ struct StreamWords {
         const uint64_t m = uint64_t(1) << (r % 64);
         *word(j, r) = v ? (*word(j, r) | m) : (*word(j, r) & ~m);
     }
-    uint8_t byte(uint64_t r) const {
-        uint8_t b = 0;
-        for (uint64_t j = 0; j < 8; j++) b |= static_cast<uint8_t>(bit(j, r)) << j;
-        return b;
+    //  The value at a position (a code unit or codepoint, of all the streams).
+    uint32_t value(uint64_t r) const {
+        uint32_t v = 0;
+        for (uint64_t j = 0; j < streams; j++) v |= static_cast<uint32_t>(bit(j, r)) << j;
+        return v;
     }
-    void putByte(uint64_t r, uint8_t b) const {
-        for (uint64_t j = 0; j < 8; j++) put(j, r, (b >> j) & 1);
+    void putValue(uint64_t r, uint32_t v) const {
+        for (uint64_t j = 0; j < streams; j++) put(j, r, (v >> j) & 1);
     }
 };
 
@@ -742,30 +772,32 @@ size_t encodeUTF8(uint32_t cp, uint8_t * u) {
 }
 
 //  The escapes of the items [0, items) of an invocation looked up: the basis
-//  copied to out, with the characters found written from the starts of
-//  their escapes, marked in windows, and their starts in decoded.  The code
-//  units of a window beyond the items are kept in pending (a count, then the
-//  code units) and written at the start of the next invocation's items.
-//  Positions [items, items + limit) of the basis are available beyond the
-//  items (none on the final invocation).
+//  (of streams streams: 8 for UTF-8 code units, 21 for codepoints) copied to
+//  out, with the characters found written from the starts of their escapes
+//  (in UTF-8, or as a codepoint at the start), marked in windows, and their
+//  starts in decoded.  The code units of a window beyond the items are kept
+//  in pending (a count, then the code units) and written at the start of the
+//  next invocation's items.  Positions [items, items + limit) of the basis
+//  are available beyond the items (none on the final invocation).
 extern "C" void parabix_name_any_lookup(uint64_t * basis, uint64_t * candidates, uint64_t * fastStarts,
                                         uint64_t * out, uint64_t * windows, uint64_t * decoded, uint64_t * pending,
-                                        uint64_t blockWidth, uint64_t items, uint64_t isFinal, uint64_t limit) {
+                                        uint64_t streams, uint64_t blockWidth, uint64_t items, uint64_t isFinal,
+                                        uint64_t limit) {
     const uint64_t wordsPerBlock = blockWidth / 64;
-    const StreamWords in{basis, 8, wordsPerBlock};
+    const StreamWords in{basis, streams, wordsPerBlock};
     const StreamWords cand{candidates, 1, wordsPerBlock};
     const StreamWords fast{fastStarts, 1, wordsPerBlock};
-    const StreamWords o{out, 8, wordsPerBlock};
+    const StreamWords o{out, streams, wordsPerBlock};
     const StreamWords win{windows, 1, wordsPerBlock};
     const StreamWords dec{decoded, 1, wordsPerBlock};
     const uint64_t blocks = (items + blockWidth - 1) / blockWidth;
-    std::memcpy(out, basis, blocks * 8 * (blockWidth / 8));
+    std::memcpy(out, basis, blocks * streams * (blockWidth / 8));
     std::memset(windows, 0, blocks * (blockWidth / 8));
     std::memset(decoded, 0, blocks * (blockWidth / 8));
     //  The code units carried over from the previous invocation.
     const uint64_t carried = pending[0];
     for (uint64_t i = 0; i < carried && i < items; i++) {
-        o.putByte(i, static_cast<uint8_t>(pending[1 + i]));
+        o.putValue(i, static_cast<uint32_t>(pending[1 + i]));
         win.put(0, i, true);
     }
     pending[0] = 0;
@@ -779,19 +811,25 @@ extern "C" void parabix_name_any_lookup(uint64_t * basis, uint64_t * candidates,
             if (s >= items) break;
             //  The name: from after the '{' to the '}'.
             uint64_t r = s + 2;
-            while (r < available && r - s < limit && in.byte(r) != '{') r++;
+            while (r < available && r - s < limit && in.value(r) != '{') r++;
             const uint64_t open = r;
-            while (r < available && r - s < limit && in.byte(r) != '}') r++;
-            if (r >= available || r - s >= limit || in.byte(r) != '}') continue;
+            while (r < available && r - s < limit && in.value(r) != '}') r++;
+            if (r >= available || r - s >= limit || in.value(r) != '}') continue;
             std::string name;
-            for (uint64_t i = open + 1; i < r; i++) name += static_cast<char>(in.byte(i));
+            for (uint64_t i = open + 1; i < r; i++) name += static_cast<char>(in.value(i));     // (ASCII)
             const int64_t cp = NameAnyLookup(name);
             if (cp < 0) continue;
+            if (streams == 21) {
+                o.putValue(s, static_cast<uint32_t>(cp));
+                win.put(0, s, true);
+                dec.put(0, s, true);
+                continue;
+            }
             uint8_t units[4];
             const size_t n = encodeUTF8(static_cast<uint32_t>(cp), units);
             for (size_t i = 0; i < n; i++) {
                 if (s + i < items) {
-                    o.putByte(s + i, units[i]);
+                    o.putValue(s + i, units[i]);
                     win.put(0, s + i, true);
                 } else {
                     pending[1 + pending[0]++] = units[i];
@@ -805,12 +843,13 @@ extern "C" void parabix_name_any_lookup(uint64_t * basis, uint64_t * candidates,
 NameLookupDecoder::NameLookupDecoder(LLVMTypeSystemInterface & ts, StreamSet * Basis, StreamSet * candidates,
                                      StreamSet * fastStarts, StreamSet * BasisOut, StreamSet * windows,
                                      StreamSet * decodedStarts)
-: MultiBlockKernel(ts, "NameLookupDecoder" + std::to_string(NameLookupLimit),
+: MultiBlockKernel(ts, "NameLookupDecoder" + std::to_string(NameLookupLimit) + "_b" + std::to_string(Basis->getNumElements()),
                    {Binding{"basis", Basis, FixedRate(1), LookAhead(NameLookupLimit)},
                     Binding{"candidates", candidates}, Binding{"fastStarts", fastStarts}},
                    {Binding{"basisOut", BasisOut}, Binding{"windows", windows}, Binding{"decodedStarts", decodedStarts}},
                    {}, {},
                    {InternalScalar{llvm::ArrayType::get(ts.getInt64Ty(), 5), "pending"}}) {
+    isU21(Basis);
     setStride(ts.getBitBlockWidth());
 }
 
@@ -834,6 +873,7 @@ void NameLookupDecoder::generateMultiBlockLogic(KernelBuilder & b, llvm::Value *
                   b.getOutputStreamBlockPtr("windows", b.getInt32(0)),
                   b.getOutputStreamBlockPtr("decodedStarts", b.getInt32(0)),
                   b.getScalarFieldPtr("pending").first,
+                  b.getInt64(getInputStreamSet(0)->getNumElements()),
                   b.getInt64(b.getBitBlockWidth()), items, toI64(isFinal), b.getInt64(NameLookupLimit)});
 }
 
@@ -843,7 +883,7 @@ void NameAnyPipeline(PipelineBuilder & P, StreamSet * Basis, StreamSet * Decoded
     StreamSet * const ends = P.CreateStreamSet(1);
     StreamSet * const spans = P.CreateStreamSet(1);
     NameEscapeCandidates(P, Basis, starts, ends, spans, regionStarts, regionFollows);
-    StreamSet * const fastBasis = P.CreateStreamSet(8, 1);
+    StreamSet * const fastBasis = P.CreateStreamSet(Basis->getNumElements(), 1);
     StreamSet * const fastStarts = P.CreateStreamSet(1);
     StreamSet * const fastWindows = P.CreateStreamSet(1);
     NameAnyFastPaths(P, Basis, ends, fastBasis, fastStarts, fastWindows, regionStarts, regionFollows);

@@ -15,7 +15,11 @@
 #include <testing/testing.h>
 #include <kernel/basis/p2s_kernel.h>
 #include <kernel/basis/s2p_kernel.h>
+#include <kernel/streamutils/deletion.h>
 #include <kernel/streamutils/run_replace.h>
+#include <kernel/unicode/utf8_decoder.h>
+#include <kernel/unicode/utf8_support.h>
+#include <kernel/unicode/utf8gen.h>
 #include <kernel/unicode/names/name_any.h>
 #include <kernel/unicode/naming.h>
 #include <ucd/algo/name_algorithms.h>
@@ -186,6 +190,29 @@ static StreamSet * nameAny(kernel::ProgramBuilder & P, StreamSet * text) {
     return out;
 }
 
+//  On codepoints: the text decoded (one position per character), the escapes
+//  decoded and deleted, and the text encoded in UTF-8 again.
+static StreamSet * nameAnyU21(kernel::ProgramBuilder & P, StreamSet * text) {
+    StreamSet * const basis = P.CreateStreamSet(8, 1);
+    P.CreateKernelCall<S2PKernel>(text, basis);
+    StreamSet * const u21indexed = P.CreateStreamSet(21, 1);
+    P.CreateKernelCall<UTF8_Decoder>(basis, u21indexed);
+    StreamSet * const index = P.CreateStreamSet(1, 1);
+    P.CreateKernelCall<UTF8_index>(basis, index);
+    StreamSet * const u21 = P.CreateStreamSet(21, 1);
+    FilterByMask(P, index, u21indexed, u21);
+    StreamSet * const decoded = P.CreateStreamSet(21, 1);
+    StreamSet * const keep = P.CreateStreamSet(1);
+    NameAnyPipeline(P, u21, decoded, keep);
+    StreamSet * const kept = P.CreateStreamSet(21, 1);
+    FilterByMask(P, keep, decoded, kept);
+    StreamSet * const u8 = P.CreateStreamSet(8, 1);
+    U21_to_UTF8(P, kept, u8);
+    StreamSet * const out = P.CreateStreamSet(1, 8);
+    P.CreateKernelCall<P2SKernel>(u8, out);
+    return out;
+}
+
 TEST_CASE(name_any_short, short_text, short_expected) {
     AssertEQ(P, nameAny(P, Input<0>(T)), Input<1>(T));
 }
@@ -194,7 +221,17 @@ TEST_CASE(name_any_long, long_text, long_expected) {
     AssertEQ(P, nameAny(P, Input<0>(T)), Input<1>(T));
 }
 
+TEST_CASE(name_any_u21_short, short_text, short_expected) {
+    AssertEQ(P, nameAnyU21(P, Input<0>(T)), Input<1>(T));
+}
+
+TEST_CASE(name_any_u21_long, long_text, long_expected) {
+    AssertEQ(P, nameAnyU21(P, Input<0>(T)), Input<1>(T));
+}
+
 RUN_TESTS(
     CASE(name_any_short),
     CASE(name_any_long),
+    CASE(name_any_u21_short),
+    CASE(name_any_u21_long),
 )

@@ -47,6 +47,7 @@ parabix_add_kernel_test(test_cumulative_sum kernel.streamutils)
 parabix_add_kernel_test(test_name_writers kernel.unicode kernel.basis kernel.streamutils unicode.algo)
 parabix_add_kernel_test(test_name_escapes kernel.unicode.names kernel.basis)
 parabix_add_kernel_test(test_name_any_fast kernel.unicode.names kernel.basis kernel.streamutils unicode.algo)
+parabix_add_kernel_test(test_name_any kernel.unicode.names kernel.basis kernel.streamutils unicode.algo unicode.data)
 parabix_add_kernel_test(test_hex_decode kernel.util)
 # A family call whose output is unread (its kernel is removed from the pipeline).
 parabix_add_kernel_test(unread_family_call kernel.streamutils)

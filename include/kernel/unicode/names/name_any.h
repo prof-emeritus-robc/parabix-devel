@@ -127,6 +127,44 @@ protected:
     void generatePabloMethod() override;
 };
 
+//  The character named in an escape (the text between its braces), or -1:
+//   - the Name property, and the ASCII letters, matched loosely (by
+//     LooseNameKey);
+//   - the algorithmic names (an algorithmic name prefix with 4 to 6
+//     hexadecimal digits, HANGUL SYLLABLE with Jamo short names), matched
+//     loosely;
+//   - the code point labels (<control-0009>, ...), in either case, with
+//     whitespace and '_' ignored;
+//   - failing these, any name ending with '-' then 4 to 6 hexadecimal digits
+//     (and possibly whitespace), as the value: a loose reading of names in
+//     algorithmic form.
+//  A value beyond 10FFFF, or a surrogate, names no character.
+int64_t NameAnyLookup(const std::string & name);
+
+//  The longest escape (from the '\' to the '}') looked up by NameAnyLookup;
+//  longer ones are left unchanged.
+constexpr unsigned NameLookupLimit = 256;
+
+//  The escapes of candidates other than those of fastStarts (decoded by the
+//  fast paths), looked up (NameAnyLookup) and the characters found written
+//  in their windows (the first positions of the escapes), as by the decoders
+//  of the fast paths; decodedStarts marks the starts of these escapes.
+class NameLookupDecoder final : public MultiBlockKernel {
+public:
+    NameLookupDecoder(LLVMTypeSystemInterface & ts, StreamSet * Basis, StreamSet * candidates, StreamSet * fastStarts,
+                      StreamSet * BasisOut, StreamSet * windows, StreamSet * decodedStarts);
+protected:
+    void linkExternalMethods(KernelBuilder & b) override;
+    void generateMultiBlockLogic(KernelBuilder & b, llvm::Value * const numOfStrides) override;
+};
+
+//  Name-Any on a UTF-8 text (Basis): Decoded, the text with the characters of
+//  the escapes decoded written in their windows, and keep, the positions to
+//  keep (the rest of those escapes deleted).  regionStarts and regionFollows:
+//  as for NameEscapeCandidates.
+void NameAnyPipeline(PipelineBuilder & P, StreamSet * Basis, StreamSet * Decoded, StreamSet * keep,
+                     StreamSet * regionStarts = nullptr, StreamSet * regionFollows = nullptr);
+
 //  The positions kept when the decoded escapes are deleted: all but those of
 //  the escapes decoded (from decodedStarts to their ends), except their
 //  windows.

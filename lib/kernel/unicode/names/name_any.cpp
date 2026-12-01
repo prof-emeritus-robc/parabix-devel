@@ -20,10 +20,13 @@
 #include <ucd/data/PropertyAliases.h>
 #include <ucd/data/PropertyObjects.h>
 #include <ucd/data/PropertyObjectTable.h>
+#include <llvm/IR/Module.h>
 #include <llvm/Support/Casting.h>
 #include <llvm/Support/ErrorHandling.h>
 #include <cctype>
+#include <cstring>
 #include <map>
+#include <unordered_map>
 #include <memory>
 
 using namespace pablo;
@@ -575,6 +578,283 @@ void NameAnyFastPaths(PipelineBuilder & P, StreamSet * Basis, StreamSet * ends,
     P.CreateKernelCall<HangulNameDecoder>(b3, hangul, ends, next(true), window());
     P.CreateKernelCall<StreamsMerge>(std::vector<StreamSet *>{capital, small, hex, hangul}, decodedStarts);
     P.CreateKernelCall<StreamsMerge>(allWindows, windows);
+}
+
+//  -----------------------------------------------------------------------
+//  The lookup.
+
+namespace {
+
+bool validCodepoint(int64_t cp) {
+    return (cp >= 0) && (cp <= 0x10FFFF) && !((cp >= 0xD800) && (cp <= 0xDFFF));
+}
+
+//  The value of 4 to 6 hexadecimal digits, or -1.
+int64_t hexValue(const std::string & s) {
+    if (s.size() < 4 || s.size() > 6) return -1;
+    int64_t v = 0;
+    for (char c : s) {
+        if (!std::isxdigit(static_cast<unsigned char>(c))) return -1;
+        v = v * 16 + (std::isdigit(static_cast<unsigned char>(c)) ? c - '0' : std::toupper(static_cast<unsigned char>(c)) - 'A' + 10);
+    }
+    return v;
+}
+
+//  The loose keys of the Name property (and of the ASCII letters, named
+//  algorithmically by UnicodeNames).
+const std::unordered_map<std::string, uint32_t> & looseNameTable() {
+    static const std::unordered_map<std::string, uint32_t> table = [] {
+        std::unordered_map<std::string, uint32_t> t;
+        auto * const names = llvm::cast<UCD::StringPropertyObject>(UCD::getPropertyObject(UCD::na));
+        for (const UCD::interval_t range : NameLookupWriter::IndividuallyNamed()) {
+            for (UCD::codepoint_t cp = range.first; cp <= range.second; cp++) {
+                const std::string name = names->GetStringValue(cp);
+                if (!name.empty()) t.emplace(LooseNameKey(name), cp);
+            }
+        }
+        for (const auto k : {UnicodeNames::ASCII_Small_Letter, UnicodeNames::ASCII_Capital_Letter}) {
+            for (const UCD::interval_t range : UnicodeNames::AlgorithmicCodepointSet(k)) {
+                for (UCD::codepoint_t cp = range.first; cp <= range.second; cp++) {
+                    t.emplace(LooseNameKey(UnicodeNames::AlgorithmicName(cp)), cp);
+                }
+            }
+        }
+        return t;
+    }();
+    return table;
+}
+
+//  The index of a Jamo short name (upper case) in its table, or -1.
+int jamoIndex(const std::string & s, const std::string & (*suffix)(unsigned), unsigned count) {
+    for (unsigned i = 0; i < count; i++) if (suffix(i) == s) return static_cast<int>(i);
+    return -1;
+}
+
+bool isJamoVowel(char c) {
+    return std::strchr("AEIOUWY", c) != nullptr;
+}
+
+//  An algorithmic name, by its loose key, or -1.
+int64_t algorithmicLookup(const std::string & key) {
+    const std::string hangul = LooseNameKey(UnicodeNames::NamePrefix(UnicodeNames::Hangul));
+    if (key.compare(0, hangul.size(), hangul) == 0) {
+        const std::string syllable = key.substr(hangul.size());
+        size_t v = 0;
+        while (v < syllable.size() && !isJamoVowel(syllable[v])) v++;
+        size_t t = v;
+        while (t < syllable.size() && isJamoVowel(syllable[t])) t++;
+        const int L = jamoIndex(syllable.substr(0, v), UnicodeNames::Hangul_L_suffix, LCount);
+        const int V = jamoIndex(syllable.substr(v, t - v), UnicodeNames::Hangul_V_suffix, VCount);
+        const int T = jamoIndex(syllable.substr(t), UnicodeNames::Hangul_T_suffix, TCount);
+        if (L < 0 || V < 0 || T < 0 || t == v) return -1;
+        return 0xAC00 + (L * VCount + V) * TCount + T;
+    }
+    for (unsigned k = 0; k <= static_cast<unsigned>(UnicodeNames::Reserved); k++) {
+        const std::string & prefix = UnicodeNames::NamePrefix(static_cast<UnicodeNames::NameKind>(k));
+        if (prefix.empty() || prefix.back() != '-' || prefix[0] == '<') continue;
+        const std::string p = LooseNameKey(prefix.substr(0, prefix.size() - 1));
+        if (key.compare(0, p.size(), p) != 0) continue;
+        const int64_t v = hexValue(key.substr(p.size()));
+        if (v >= 0) return v;
+    }
+    return -1;
+}
+
+//  A code point label, or -1.
+int64_t labelLookup(const std::string & name) {
+    std::string s;
+    for (char c : name) {
+        if (c == '_' || std::isspace(static_cast<unsigned char>(c))) continue;
+        s += static_cast<char>(std::tolower(static_cast<unsigned char>(c)));
+    }
+    if (s.size() < 2 || s.front() != '<' || s.back() != '>') return -1;
+    for (unsigned k = 0; k <= static_cast<unsigned>(UnicodeNames::Reserved); k++) {
+        const std::string & prefix = UnicodeNames::NamePrefix(static_cast<UnicodeNames::NameKind>(k));
+        if (prefix.empty() || prefix[0] != '<') continue;
+        if (s.compare(0, prefix.size(), prefix) != 0) continue;
+        return hexValue(s.substr(prefix.size(), s.size() - 1 - prefix.size()));
+    }
+    return -1;
+}
+
+//  A name in algorithmic form, with any prefix: the hexadecimal digits
+//  after its last '-', or -1.
+int64_t genericLookup(const std::string & name) {
+    size_t end = name.size();
+    while (end > 0 && (name[end - 1] == '_' || std::isspace(static_cast<unsigned char>(name[end - 1])))) end--;
+    const size_t dash = name.rfind('-', end);
+    if (dash == std::string::npos || dash == 0 || dash + 1 >= end) return -1;
+    return hexValue(name.substr(dash + 1, end - dash - 1));
+}
+
+}
+
+int64_t NameAnyLookup(const std::string & name) {
+    const std::string key = LooseNameKey(name);
+    int64_t cp = -1;
+    const auto & table = looseNameTable();
+    const auto f = table.find(key);
+    if (f != table.end()) {
+        cp = f->second;
+    } else if ((cp = algorithmicLookup(key)) < 0 && (cp = labelLookup(name)) < 0) {
+        cp = genericLookup(name);
+    }
+    return validCodepoint(cp) ? cp : -1;
+}
+
+namespace {
+
+//  The bits of a stream set of `streams` streams, from the block of position
+//  0 (blocks of BlockWidth positions of each stream in turn).
+struct StreamWords {
+    uint64_t * words;
+    uint64_t streams;
+    uint64_t wordsPerBlock;     // of one stream
+    uint64_t * word(uint64_t j, uint64_t r) const {
+        const uint64_t blockBits = wordsPerBlock * 64;
+        return words + (r / blockBits) * streams * wordsPerBlock + j * wordsPerBlock + (r % blockBits) / 64;
+    }
+    bool bit(uint64_t j, uint64_t r) const {
+        return (*word(j, r) >> (r % 64)) & 1;
+    }
+    void put(uint64_t j, uint64_t r, bool v) const {
+        const uint64_t m = uint64_t(1) << (r % 64);
+        *word(j, r) = v ? (*word(j, r) | m) : (*word(j, r) & ~m);
+    }
+    uint8_t byte(uint64_t r) const {
+        uint8_t b = 0;
+        for (uint64_t j = 0; j < 8; j++) b |= static_cast<uint8_t>(bit(j, r)) << j;
+        return b;
+    }
+    void putByte(uint64_t r, uint8_t b) const {
+        for (uint64_t j = 0; j < 8; j++) put(j, r, (b >> j) & 1);
+    }
+};
+
+size_t encodeUTF8(uint32_t cp, uint8_t * u) {
+    if (cp < 0x80) {u[0] = cp; return 1;}
+    if (cp < 0x800) {u[0] = 0xC0 | (cp >> 6); u[1] = 0x80 | (cp & 0x3F); return 2;}
+    if (cp < 0x10000) {u[0] = 0xE0 | (cp >> 12); u[1] = 0x80 | ((cp >> 6) & 0x3F); u[2] = 0x80 | (cp & 0x3F); return 3;}
+    u[0] = 0xF0 | (cp >> 18); u[1] = 0x80 | ((cp >> 12) & 0x3F); u[2] = 0x80 | ((cp >> 6) & 0x3F); u[3] = 0x80 | (cp & 0x3F);
+    return 4;
+}
+
+}
+
+//  The escapes of the items [0, items) of an invocation looked up: the basis
+//  copied to out, with the characters found written from the starts of
+//  their escapes, marked in windows, and their starts in decoded.  The code
+//  units of a window beyond the items are kept in pending (a count, then the
+//  code units) and written at the start of the next invocation's items.
+//  Positions [items, items + limit) of the basis are available beyond the
+//  items (none on the final invocation).
+extern "C" void parabix_name_any_lookup(uint64_t * basis, uint64_t * candidates, uint64_t * fastStarts,
+                                        uint64_t * out, uint64_t * windows, uint64_t * decoded, uint64_t * pending,
+                                        uint64_t blockWidth, uint64_t items, uint64_t isFinal, uint64_t limit) {
+    const uint64_t wordsPerBlock = blockWidth / 64;
+    const StreamWords in{basis, 8, wordsPerBlock};
+    const StreamWords cand{candidates, 1, wordsPerBlock};
+    const StreamWords fast{fastStarts, 1, wordsPerBlock};
+    const StreamWords o{out, 8, wordsPerBlock};
+    const StreamWords win{windows, 1, wordsPerBlock};
+    const StreamWords dec{decoded, 1, wordsPerBlock};
+    const uint64_t blocks = (items + blockWidth - 1) / blockWidth;
+    std::memcpy(out, basis, blocks * 8 * (blockWidth / 8));
+    std::memset(windows, 0, blocks * (blockWidth / 8));
+    std::memset(decoded, 0, blocks * (blockWidth / 8));
+    //  The code units carried over from the previous invocation.
+    const uint64_t carried = pending[0];
+    for (uint64_t i = 0; i < carried && i < items; i++) {
+        o.putByte(i, static_cast<uint8_t>(pending[1 + i]));
+        win.put(0, i, true);
+    }
+    pending[0] = 0;
+    const uint64_t available = isFinal ? items : items + limit;
+    for (uint64_t w = 0; w < blocks * wordsPerBlock; w++) {
+        const uint64_t blk = w / wordsPerBlock, k = w % wordsPerBlock;
+        uint64_t bits = cand.words[blk * wordsPerBlock + k] & ~fast.words[blk * wordsPerBlock + k];
+        while (bits) {
+            const uint64_t s = w * 64 + static_cast<uint64_t>(__builtin_ctzll(bits));
+            bits &= bits - 1;
+            if (s >= items) break;
+            //  The name: from after the '{' to the '}'.
+            uint64_t r = s + 2;
+            while (r < available && r - s < limit && in.byte(r) != '{') r++;
+            const uint64_t open = r;
+            while (r < available && r - s < limit && in.byte(r) != '}') r++;
+            if (r >= available || r - s >= limit || in.byte(r) != '}') continue;
+            std::string name;
+            for (uint64_t i = open + 1; i < r; i++) name += static_cast<char>(in.byte(i));
+            const int64_t cp = NameAnyLookup(name);
+            if (cp < 0) continue;
+            uint8_t units[4];
+            const size_t n = encodeUTF8(static_cast<uint32_t>(cp), units);
+            for (size_t i = 0; i < n; i++) {
+                if (s + i < items) {
+                    o.putByte(s + i, units[i]);
+                    win.put(0, s + i, true);
+                } else {
+                    pending[1 + pending[0]++] = units[i];
+                }
+            }
+            dec.put(0, s, true);
+        }
+    }
+}
+
+NameLookupDecoder::NameLookupDecoder(LLVMTypeSystemInterface & ts, StreamSet * Basis, StreamSet * candidates,
+                                     StreamSet * fastStarts, StreamSet * BasisOut, StreamSet * windows,
+                                     StreamSet * decodedStarts)
+: MultiBlockKernel(ts, "NameLookupDecoder" + std::to_string(NameLookupLimit),
+                   {Binding{"basis", Basis, FixedRate(1), LookAhead(NameLookupLimit)},
+                    Binding{"candidates", candidates}, Binding{"fastStarts", fastStarts}},
+                   {Binding{"basisOut", BasisOut}, Binding{"windows", windows}, Binding{"decodedStarts", decodedStarts}},
+                   {}, {},
+                   {InternalScalar{llvm::ArrayType::get(ts.getInt64Ty(), 5), "pending"}}) {
+    setStride(ts.getBitBlockWidth());
+}
+
+void NameLookupDecoder::linkExternalMethods(KernelBuilder & b) {
+    b.LinkFunction("parabix_name_any_lookup", parabix_name_any_lookup);
+}
+
+void NameLookupDecoder::generateMultiBlockLogic(KernelBuilder & b, llvm::Value * const numOfStrides) {
+    llvm::Type * const i64Ty = b.getInt64Ty();
+    auto toI64 = [&](llvm::Value * v) {return b.CreateZExtOrTrunc(v, i64Ty);};
+    llvm::Value * const strideItems = toI64(b.CreateMul(numOfStrides, b.getSize(getStride())));
+    llvm::Value * const accessible = toI64(b.getAccessibleItemCount("basis"));
+    llvm::Value * const isFinal = b.isFinal();
+    llvm::Value * const items = b.CreateSelect(isFinal, b.CreateUMin(accessible, strideItems), strideItems);
+    llvm::Function * const lookup = b.getModule()->getFunction("parabix_name_any_lookup");
+    b.CreateCall(lookup->getFunctionType(), lookup,
+                 {b.getInputStreamBlockPtr("basis", b.getInt32(0)),
+                  b.getInputStreamBlockPtr("candidates", b.getInt32(0)),
+                  b.getInputStreamBlockPtr("fastStarts", b.getInt32(0)),
+                  b.getOutputStreamBlockPtr("basisOut", b.getInt32(0)),
+                  b.getOutputStreamBlockPtr("windows", b.getInt32(0)),
+                  b.getOutputStreamBlockPtr("decodedStarts", b.getInt32(0)),
+                  b.getScalarFieldPtr("pending").first,
+                  b.getInt64(b.getBitBlockWidth()), items, toI64(isFinal), b.getInt64(NameLookupLimit)});
+}
+
+void NameAnyPipeline(PipelineBuilder & P, StreamSet * Basis, StreamSet * Decoded, StreamSet * keep,
+                     StreamSet * regionStarts, StreamSet * regionFollows) {
+    StreamSet * const starts = P.CreateStreamSet(1);
+    StreamSet * const ends = P.CreateStreamSet(1);
+    StreamSet * const spans = P.CreateStreamSet(1);
+    NameEscapeCandidates(P, Basis, starts, ends, spans, regionStarts, regionFollows);
+    StreamSet * const fastBasis = P.CreateStreamSet(8, 1);
+    StreamSet * const fastStarts = P.CreateStreamSet(1);
+    StreamSet * const fastWindows = P.CreateStreamSet(1);
+    NameAnyFastPaths(P, Basis, ends, fastBasis, fastStarts, fastWindows, regionStarts, regionFollows);
+    StreamSet * const lookupStarts = P.CreateStreamSet(1);
+    StreamSet * const lookupWindows = P.CreateStreamSet(1);
+    P.CreateKernelCall<NameLookupDecoder>(fastBasis, starts, fastStarts, Decoded, lookupWindows, lookupStarts);
+    StreamSet * const decodedStarts = P.CreateStreamSet(1);
+    P.CreateKernelCall<StreamsMerge>(std::vector<StreamSet *>{fastStarts, lookupStarts}, decodedStarts);
+    StreamSet * const windows = P.CreateStreamSet(1);
+    P.CreateKernelCall<StreamsMerge>(std::vector<StreamSet *>{fastWindows, lookupWindows}, windows);
+    P.CreateKernelCall<NameAnyKeep>(decodedStarts, ends, windows, keep);
 }
 
 }

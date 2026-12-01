@@ -19056,7 +19056,7 @@ static RegionScope regionScope(const ldml::TransformRegistry & registry, Transfo
     if (entry->isBuiltIn()) {
         static const std::vector<std::string> supported = {
             "Any-Null", "Any-Upper", "Any-Lower", "Any-Title", "Any-NFD", "Any-NFKD", "Any-NFC", "Any-NFKC",
-            "Any-FCD", "Any-FCC", "Any-Remove", "Any-Hex", "Any-Hex/Java", "Any-Hex/Unicode", "Any-Hex/C", "Any-Hex/XML", "Any-Hex/XML10",
+            "Any-FCD", "Any-FCC", "Any-Remove", "Any-Name", "Any-Hex", "Any-Hex/Java", "Any-Hex/Unicode", "Any-Hex/C", "Any-Hex/XML", "Any-Hex/XML10",
             "Any-Hex/Perl", "Any-CaseFold", "Hex-Any", "Hex-Any/Java", "Hex-Any/C", "Hex-Any/Perl", "Hex-Any/Unicode", "Hex-Any/XML",
             "Hex-Any/XML10"};
         if (std::find(supported.begin(), supported.end(), entry->canonicalName) != supported.end()) return RegionScope();

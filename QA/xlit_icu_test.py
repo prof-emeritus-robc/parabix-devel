@@ -3,16 +3,17 @@
 #  SPDX-License-Identifier: OSL-3.0
 #
 #  xlit --use-ICU (see tools/ldml/icu_transform.h): a transform xlit does
-#  not implement (the built-in Any-Name, a rules file with a run within its
+#  not implement (the built-in Name-Any, a rules file with a run within its
 #  text, in a group with a before context) is applied by ICU by default, and with --use-ICU=0 is an
 #  error (exit status 2); a transform xlit implements (Any-Upper) is applied
 #  by ICU where --use-ICU matches its name, with the same result.  A stage
 #  ICU applies within a global filter (Any-BreakInternal) sees the text around
 #  each run, as ICU does: no break after a mark that begins a run after a
 #  character outside the filter.  The built-ins ICU applies whenever they are
-#  called for (Any-Name, Name-Any, Any-BreakInternal) are planned as
-#  implementable, unless --use-ICU=0.  Skipped (passing) if xlit is built
-#  without ICU.
+#  called for (Name-Any, Any-BreakInternal) are planned as implementable,
+#  unless --use-ICU=0.  Any-Name is built in (UnicodeNamePipeline), with
+#  the same result as ICU's, digits named by words.  Skipped (passing) if
+#  xlit is built without ICU.
 #
 #  xlit_icu_test.py <xlit binary> [--extended-testing]
 
@@ -29,13 +30,15 @@ BREAKS = ":: [\u0e01-\u0e5b] ;\n:: Any-BreakInternal ;\n\u0e1e → p ;\n"
 # (arguments, input, expected output, or None for exit status 2)
 CASES = [
     (["Any-Name"], "a\u00df", "\\N{LATIN SMALL LETTER A}\\N{LATIN SMALL LETTER SHARP S}"),
-    (["--use-ICU=0", "Any-Name"], "a\u00df", None),
+    (["--use-ICU=0", "Any-Name"], "a\u00df09",
+     "\\N{LATIN SMALL LETTER A}\\N{LATIN SMALL LETTER SHARP S}\\N{DIGIT ZERO}\\N{DIGIT NINE}"),
+    (["--use-ICU=0", "Name-Any"], "\\N{LATIN SMALL LETTER SHARP S}", None),
     (["Any-Upper"], "a\u00df", "ASS"),
     (["--use-ICU=Any-Upp.*", "Any-Upper"], "a\u00df", "ASS"),
     (["--rules-file={rules}"], "abbc abd", "X aYd"),
     (["--use-ICU=0", "--rules-file={rules}"], "abbc abd", None),
-    (["--plan", "Any-Name"], "", "Any-Name (built-in, applied by ICU): implementable\n"
-     "  mode: Unicode: the built-in Any-Name (applied by ICU)\n"),
+    (["--plan", "Any-Name"], "", "Any-Name (built-in): implementable\n"
+     "  mode: Unicode: the built-in Any-Name\n"),
     (["--plan", "Name-Any"], "", "Name-Any (built-in, applied by ICU): implementable\n"
      "  mode: Unicode: the built-in Name-Any (applied by ICU)\n"),
     (["--use-ICU=0", "--plan", "Any-BreakInternal"], "", None),
@@ -57,7 +60,7 @@ def main():
         with open(breaks, "w", encoding="utf-8") as f:
             f.write(BREAKS)
         input = os.path.join(tmp, "input.txt")
-        probe = subprocess.run([xlit, "Any-Name", os.devnull], capture_output=True)
+        probe = subprocess.run([xlit, "Name-Any", os.devnull], capture_output=True)
         if b"built without ICU" in probe.stderr:
             print("SKIP: xlit is built without ICU")
             return 0

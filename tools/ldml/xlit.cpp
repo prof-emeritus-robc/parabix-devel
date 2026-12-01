@@ -361,7 +361,7 @@ static cl::opt<cl::boolOrDefault> EntityGroups("entity-groups",
 //  entity plan is then off.)
 static unsigned EntityGroupsSuspended = 0;
 //  Whether a group may be applied by its entity plan.
-static bool entityGroupsOn() {return EntityGroups != cl::BOU_FALSE && EntityGroupsSuspended == 0;}
+static bool entityGroupsOn() {return EntityGroups != cl::boolOrDefault::BOU_FALSE && EntityGroupsSuspended == 0;}
 static cl::opt<unsigned> OnlyGroup("only-group",
     cl::desc("Apply only the rules of conversion group N (1-based, the conversion groups of --plan in order) of the "
              "transform given, without its filter, its transform rules (the transforms it invokes) or its other "
@@ -1564,7 +1564,7 @@ TransformAnalysis TransformAnalyzer::analyzeRules(const std::vector<ldml::Rule *
         }
         blockingMarkProblems(a.plan, mRegistry, a.plan.problems);
         a.problems = a.plan.problems;
-        if (EntityGroups != cl::BOU_FALSE) alignEntityGroups(extracted, a);
+        if (EntityGroups != cl::boolOrDefault::BOU_FALSE) alignEntityGroups(extracted, a);
         //  The bit changes of the subgroups of a group are combined, assuming that
         //  no two rules of a group may apply at the same position.
         if (dstats.overlapsAfter > 0) {
@@ -9096,12 +9096,11 @@ void FusedRules::reportClassLayer() const {
     };
     const std::vector<UCD::UnicodeSet> sets = fusedClassSets(mConfig);
     std::set<UCD::codepoint_t> blocks;
-    size_t external = 0, explicitChars = 0;
+    size_t external = 0;
     for (const UCD::UnicodeSet & set : sets) {
         std::set<UCD::codepoint_t> b;
         if (!layerBlocks(set, b)) { external++; continue; }
         blocks.insert(b.begin(), b.end());
-        explicitChars += set.size() <= (maxSetBlocks << shift) ? set.size() : 0;
     }
     unsigned codeBits = 0;
     while ((1u << codeBits) <= blocks.size()) codeBits++;
@@ -15809,7 +15808,7 @@ StreamSet * UTF8PipelineBuilder::applyAnalysis(const std::string & name, const T
             if (entityGroupsOn() && EntityGroupsTrace) {
                 llvm::errs() << "entity groups: " << mGroupLabel << ": "
                              << (notByEntities.empty() ? "applied" : "not applied: " + notByEntities) << " (UTF-8 mode)"
-                             << (notByEntities.empty() && EntityGroups == cl::BOU_UNSET ? " (selected: " + selectionFigures(a, i, true) + ")" : "")
+                             << (notByEntities.empty() && EntityGroups == cl::boolOrDefault::BOU_UNSET ? " (selected: " + selectionFigures(a, i, true) + ")" : "")
                              << "\n";
             }
             if (entityGroupsOn() && notByEntities.empty()) {
@@ -15881,7 +15880,7 @@ static std::string selectionFigures(const TransformAnalysis & a, size_t i, bool 
            + std::to_string(a.entityGroups[a.entityGroupOfStep[i]].rules.size());
 }
 static std::string entitySelectionProblem(const TransformAnalysis & a, size_t i, bool utf8) {
-    if (EntityGroups == cl::BOU_TRUE) return "";
+    if (EntityGroups == cl::boolOrDefault::BOU_TRUE) return "";
     const size_t P = groupRules(a.plan.steps[i]);
     const size_t S = a.entityGroups[a.entityGroupOfStep[i]].rules.size();
     //  (The kernels are counted only if the rules leave the choice open: building
@@ -17236,7 +17235,7 @@ StreamSet * RulePipelineBuilder::applyAnalysis(const TransformAnalysis & a, Stre
             if (EntityGroupsTrace && entityGroupsOn()) {
                 llvm::errs() << "entity groups: " << mGroupLabel << ": "
                              << (byEntities ? "applied" : "not applied: " + notByEntities)
-                             << (byEntities && EntityGroups == cl::BOU_UNSET ? " (selected: " + selectionFigures(a, i, false) + ")" : "")
+                             << (byEntities && EntityGroups == cl::boolOrDefault::BOU_UNSET ? " (selected: " + selectionFigures(a, i, false) + ")" : "")
                              << "\n";
             }
             if (byEntities) {

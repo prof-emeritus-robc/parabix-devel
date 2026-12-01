@@ -16,6 +16,8 @@
 
 #include <kernel/core/kernel.h>
 #include <pablo/pablo.h>
+#include <string>
+#include <vector>
 
 namespace re { class RE; }
 
@@ -46,6 +48,92 @@ class NameEscapeSpans final : public pablo::PabloKernel {
 public:
     NameEscapeSpans(LLVMTypeSystemInterface & ts, StreamSet * Basis, StreamSet * starts,
                     StreamSet * ends, StreamSet * spans);
+protected:
+    void generatePabloMethod() override;
+};
+
+//  The loose matching key of a name (UAX #44 LM2): upper case, without
+//  whitespace, underscores and medial hyphens (a hyphen between two letters
+//  or digits), except the hyphen of HANGUL JUNGSEONG O-E.
+std::string LooseNameKey(const std::string & name);
+
+//  The fast paths of Name-Any: escapes whose names are decoded in place, on
+//  the UTF-8 code units, by a regular expression (whose matches are found by
+//  their starts) and a decoder kernel each.  An escape is decoded only when
+//  its decoding cannot depend on the Name lookup: the other escapes are left
+//  to it (the lookup's own loose matching then applies).  The names, in either
+//  case, with words separated by whitespace or '_', and at most
+//  FastPathTrailingSpace whitespace characters before the '}':
+//   - LATIN CAPITAL LETTER x, LATIN SMALL LETTER x (the letter, its case set);
+//   - an algorithmic name prefix (NamePrefix) followed by 4 to 6 hexadecimal
+//     digits, of the kinds whose names no individual name matches loosely
+//     (see HexFastPathKinds), and the code point labels (<control-0009>, ...):
+//     any value but a surrogate, up to 10FFFF, whatever the kind's range (a
+//     loose reading, unlike ICU's);
+//   - HANGUL SYLLABLE followed by the Jamo short names of a syllable.
+//  The decoded character is written in the first positions of a window
+//  within the escape (the letter; the hexadecimal digits; the 2 positions
+//  before the Hangul syllable letters, and the first of them).
+constexpr unsigned FastPathTrailingSpace = 8;
+
+//  The kinds of algorithmic names (with hexadecimal codepoints) decoded by
+//  the fast path: those for which no individually named character has a name
+//  whose loose key is the kind's prefix followed by hexadecimal digits (e.g.
+//  not the Egyptian hieroglyphs, with names such as EGYPTIAN HIEROGLYPH A001).
+const std::vector<unsigned> & HexFastPathKinds();
+
+//  The regular expressions of the fast paths.
+re::RE * CapitalLetterNamePattern();
+re::RE * SmallLetterNamePattern();
+re::RE * HexNamePattern();
+re::RE * HangulNamePattern();
+
+//  The fast paths applied to a UTF-8 text (Basis, with ends: the '}' of the
+//  candidate escapes, see NameEscapeCandidates): BasisOut, the text with the
+//  decoded characters written in their windows; decodedStarts, the starts of
+//  the escapes decoded; windows, the positions of the decoded characters.
+//  regionStarts and regionFollows: as for NameEscapeCandidates.
+void NameAnyFastPaths(PipelineBuilder & P, StreamSet * Basis, StreamSet * ends,
+                      StreamSet * BasisOut, StreamSet * decodedStarts, StreamSet * windows,
+                      StreamSet * regionStarts = nullptr, StreamSet * regionFollows = nullptr);
+
+//  The decoder kernels of the fast paths.  Each copies the basis, with the
+//  characters decoded written in the windows of the escapes that start at
+//  starts (the matches of its pattern) and end at ends; windows marks the
+//  positions written.
+class LetterNameDecoder final : public pablo::PabloKernel {
+public:
+    LetterNameDecoder(LLVMTypeSystemInterface & ts, bool capital, StreamSet * Basis, StreamSet * starts,
+                      StreamSet * ends, StreamSet * BasisOut, StreamSet * windows);
+protected:
+    void generatePabloMethod() override;
+private:
+    const bool mCapital;
+};
+
+class HexNameDecoder final : public pablo::PabloKernel {
+public:
+    HexNameDecoder(LLVMTypeSystemInterface & ts, StreamSet * Basis, StreamSet * starts,
+                   StreamSet * ends, StreamSet * BasisOut, StreamSet * windows);
+protected:
+    void generatePabloMethod() override;
+};
+
+class HangulNameDecoder final : public pablo::PabloKernel {
+public:
+    HangulNameDecoder(LLVMTypeSystemInterface & ts, StreamSet * Basis, StreamSet * starts,
+                      StreamSet * ends, StreamSet * BasisOut, StreamSet * windows);
+protected:
+    void generatePabloMethod() override;
+};
+
+//  The positions kept when the decoded escapes are deleted: all but those of
+//  the escapes decoded (from decodedStarts to their ends), except their
+//  windows.
+class NameAnyKeep final : public pablo::PabloKernel {
+public:
+    NameAnyKeep(LLVMTypeSystemInterface & ts, StreamSet * decodedStarts, StreamSet * ends,
+                StreamSet * windows, StreamSet * keep);
 protected:
     void generatePabloMethod() override;
 };

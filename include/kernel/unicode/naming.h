@@ -94,9 +94,9 @@ private:
 };
 
 /*  AsciiCharNameWriter: names of single ASCII characters of one of the NameKinds
-    ASCII_Small_Letter (U+0061..U+007A, "LATIN SMALL LETTER "), ASCII_Capital_Letter
-    (U+0041..U+005A, "LATIN CAPITAL LETTER ") or ASCII_Digit (U+0030..U+0039, "DIGIT
-    "): "\N{", then NamePrefix(kind), then the final character, then "}".  The final
+    ASCII_Small_Letter (U+0061..U+007A, "LATIN SMALL LETTER ") or ASCII_Capital_Letter
+    (U+0041..U+005A, "LATIN CAPITAL LETTER "): "\N{", then NamePrefix(kind), then the
+    final character, then "}".  The final
     character is the codepoint (equivalently, for a UTF-8 basis, the source byte)
     itself, except for ASCII_Small_Letter, whose upper-case letter is the codepoint
     with bit 0x20 cleared by a bitwise AND with 0x5F.  Scan should mark only

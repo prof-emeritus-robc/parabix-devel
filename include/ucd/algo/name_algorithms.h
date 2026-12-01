@@ -17,9 +17,9 @@ namespace UnicodeNames {
 // names or code point labels associated with particular codepoints.
 
 // The different kinds of names that can be algorithmically determined.
-enum NameKind {Hangul, ASCII_Small_Letter, ASCII_Capital_Letter, ASCII_Digit, CJK_Unified,
-               CJK_Compat, Hieroglyph, Tangut, Khitan, Jurchen, Nushu, SmallSeal, Control,
-               Noncharacter, PrivateUse, Surrogate, Reserved};
+enum NameKind {Hangul, ASCII_Small_Letter, ASCII_Capital_Letter, CJK_Unified,
+               CJK_Compat, Hieroglyph, Tangut, Khitan, Jurchen, Nushu, SmallSeal,
+               Control, Noncharacter, PrivateUse, Surrogate, Reserved};
 
 // The name prefix that applies to all codepoints of a given NameKind.
 const std::string & NamePrefix(NameKind k);

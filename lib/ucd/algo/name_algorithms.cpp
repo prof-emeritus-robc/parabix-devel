@@ -20,7 +20,6 @@ const std::vector<std::string> AlgorithmicNamePrefix = {
     "HANGUL SYLLABLE ",
     "LATIN SMALL LETTER ",
     "LATIN CAPITAL LETTER ",
-    "DIGIT ",
     "CJK UNIFIED IDEOGRAPH-",
     "CJK COMPATIBILITY IDEOGRAPH-",
     "EGYPTIAN HIEROGLYPH-",
@@ -72,8 +71,6 @@ static std::vector<std::vector<UCD::interval_t>> AlgorithmicNameData = {
     {{0x0061, 0x007A}},
     // ASCII_Capital_Letter - hand-added, not from UCD data: ASCII upper case letters A-Z
     {{0x0041, 0x005A}},
-    // ASCII_Digit - hand-added, not from UCD data: ASCII digits 0-9
-    {{0x0030, 0x0039}},
     // CJK_Unified
     {{0x3400, 0x4DBF}, {0x4E00, 0x9FFF}, {0x20000, 0x2A6DF}, {0x2A700, 0x2B81E},
      {0x2B820, 0x2CEAD}, {0x2CEB0, 0x2EBE0}, {0x2EBF0, 0x2EE5D}, {0x30000, 0x3134A},
@@ -133,11 +130,7 @@ std::string AlgorithmicName(UCD::codepoint_t cp) {
         oss << AlgorithmicNamePrefix[ASCII_Capital_Letter] << static_cast<char>(cp);
         return oss.str();
     }
-    if (AlgorithmicCodepointSet(ASCII_Digit).contains(cp)) {
-        oss << AlgorithmicNamePrefix[ASCII_Digit] << static_cast<char>(cp);
-        return oss.str();
-    }
-    for (unsigned k = static_cast<unsigned>(ASCII_Digit) + 1; k <= static_cast<unsigned>(Reserved); k++) {
+    for (unsigned k = static_cast<unsigned>(ASCII_Capital_Letter) + 1; k <= static_cast<unsigned>(Reserved); k++) {
         if (AlgorithmicCodepointSet(static_cast<NameKind>(k)).contains(cp)) {
             oss << AlgorithmicNamePrefix[k] << std::uppercase << std::hex << std::setw(4) << std::setfill('0') << cp;
             if (AlgorithmicNamePrefix[k][0] == '<') {

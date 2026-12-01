@@ -53,10 +53,11 @@ SCount = LCount * VCount * TCount
 # with a two-level scan (AlgorithmicCodepointSet / AlgorithmicName) instead of a Name
 # property lookup.  The final byte of each name is the source byte (equivalently, the
 # codepoint) itself, except for ASCII_Small_Letter, whose upper case letter is the
-# source byte ANDed with 0x5F.
+# source byte ANDed with 0x5F.  (The digits are not a kind: their names are words,
+# DIGIT ZERO to DIGIT NINE.)  check_ascii_kinds verifies the names of these kinds
+# against UnicodeData.txt.
 AsciiSmallLetterKind = ("ASCII_Small_Letter", "LATIN SMALL LETTER ", [(0x61, 0x7A)])
 AsciiCapitalLetterKind = ("ASCII_Capital_Letter", "LATIN CAPITAL LETTER ", [(0x41, 0x5A)])
-AsciiDigitKind = ("ASCII_Digit", "DIGIT ", [(0x30, 0x39)])
 
 LabelKinds = [
     # (enum name, label prefix, comment)
@@ -136,6 +137,22 @@ def check_hangul(hangul_names, L, V, T):
         name = HangulPrefix + L[s // (VCount * TCount)] + V[(s % (VCount * TCount)) // TCount] + T[s % TCount]
         if hangul_names.get(SBase + s) != name:
             sys.exit("Hangul name mismatch at U+%04X: %r vs %r" % (SBase + s, hangul_names.get(SBase + s), name))
+
+def ascii_kind_name(prefix, cp):
+    return prefix + chr(cp & 0x5F if cp >= 0x61 else cp)
+
+def check_ascii_kinds(ucd_dir, kinds):
+    names = {}
+    with open(os.path.join(ucd_dir, 'UnicodeData.txt'), encoding='utf-8') as f:
+        for line in f:
+            fields = line.split(';')
+            if len(fields) > 1:
+                names[int(fields[0], 16)] = fields[1]
+    for kind, prefix, ranges in kinds:
+        for lo, hi in ranges:
+            for cp in range(lo, hi + 1):
+                if names.get(cp) != ascii_kind_name(prefix, cp):
+                    sys.exit("%s name mismatch at U+%04X: %r vs %r" % (kind, cp, names.get(cp), ascii_kind_name(prefix, cp)))
 
 def general_category_ranges(ucd_dir, categories):
     """Ranges of the given General_Category values, from UnicodeData.txt (with First/Last ranges)."""
@@ -305,11 +322,7 @@ std::string AlgorithmicName(UCD::codepoint_t cp) {
         oss << AlgorithmicNamePrefix[ASCII_Capital_Letter] << static_cast<char>(cp);
         return oss.str();
     }
-    if (AlgorithmicCodepointSet(ASCII_Digit).contains(cp)) {
-        oss << AlgorithmicNamePrefix[ASCII_Digit] << static_cast<char>(cp);
-        return oss.str();
-    }
-    for (unsigned k = static_cast<unsigned>(ASCII_Digit) + 1; k <= static_cast<unsigned>(Reserved); k++) {
+    for (unsigned k = static_cast<unsigned>(ASCII_Capital_Letter) + 1; k <= static_cast<unsigned>(Reserved); k++) {
         if (AlgorithmicCodepointSet(static_cast<NameKind>(k)).contains(cp)) {
             oss << AlgorithmicNamePrefix[k] << std::uppercase << std::hex << std::setw(4) << std::setfill('0') << cp;
             if (AlgorithmicNamePrefix[k][0] == '<') {
@@ -348,6 +361,7 @@ def main():
     pattern_kinds, hangul_names = name_patterns(args.ucd_dir)
     L, V, T = jamo_short_names(args.ucd_dir)
     check_hangul(hangul_names, L, V, T)
+    check_ascii_kinds(args.ucd_dir, [AsciiSmallLetterKind, AsciiCapitalLetterKind])
     gc = general_category_ranges(args.ucd_dir, ["Cc", "Co", "Cs"])
     label_ranges = {"Control": gc["Cc"], "Noncharacter": noncharacter_ranges(args.ucd_dir),
                     "PrivateUse": gc["Co"], "Surrogate": gc["Cs"], "Reserved": []}
@@ -356,9 +370,7 @@ def main():
                  (AsciiSmallLetterKind[0], AsciiSmallLetterKind[1], AsciiSmallLetterKind[2],
                   "hand-added, not from UCD data: ASCII lower case letters a-z"),
                  (AsciiCapitalLetterKind[0], AsciiCapitalLetterKind[1], AsciiCapitalLetterKind[2],
-                  "hand-added, not from UCD data: ASCII upper case letters A-Z"),
-                 (AsciiDigitKind[0], AsciiDigitKind[1], AsciiDigitKind[2],
-                  "hand-added, not from UCD data: ASCII digits 0-9")]
+                  "hand-added, not from UCD data: ASCII upper case letters A-Z")]
     all_kinds += [(name, prefix, ranges, "") for name, prefix, ranges in pattern_kinds]
     all_kinds += [(name, prefix, label_ranges[name], comment) for name, prefix, comment in LabelKinds]
     check_disjoint([(name, prefix, ranges) for name, prefix, ranges, _ in all_kinds])

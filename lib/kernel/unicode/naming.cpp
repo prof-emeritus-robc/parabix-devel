@@ -305,9 +305,8 @@ AsciiCharNameWriter::AsciiCharNameWriter(LLVMTypeSystemInterface & ts, UnicodeNa
 : NameWriterKernel(ts, "AsciiCharNameWriter" + std::to_string(static_cast<unsigned>(kind)) + "_" + basisName(Basis, mode),
                    Scan, Basis, OutputEnd, BytesIn, BytesOut, mode, scanIndex)
 , mKind(kind) {
-    if (LLVM_UNLIKELY(kind != UnicodeNames::ASCII_Small_Letter && kind != UnicodeNames::ASCII_Capital_Letter
-                      && kind != UnicodeNames::ASCII_Digit)) {
-        report_fatal_error("AsciiCharNameWriter: kind must be ASCII_Small_Letter, ASCII_Capital_Letter or ASCII_Digit");
+    if (LLVM_UNLIKELY(kind != UnicodeNames::ASCII_Small_Letter && kind != UnicodeNames::ASCII_Capital_Letter)) {
+        report_fatal_error("AsciiCharNameWriter: kind must be ASCII_Small_Letter or ASCII_Capital_Letter");
     }
 }
 
@@ -323,9 +322,8 @@ void AsciiCharNameWriter::writeName(KernelBuilder & b, Value * codepoint, Value 
     Value * const start = b.CreateSub(end, nameLength);
     assertNameRange(b, start, end);
     if (LLVM_UNLIKELY(codegen::DebugOptionIsSet(codegen::EnableAsserts))) {
-        char lo = '0', hi = '9';
-        if (mKind == UnicodeNames::ASCII_Small_Letter) { lo = 'a'; hi = 'z'; }
-        else if (mKind == UnicodeNames::ASCII_Capital_Letter) { lo = 'A'; hi = 'Z'; }
+        const bool small = (mKind == UnicodeNames::ASCII_Small_Letter);
+        const char lo = small ? 'a' : 'A', hi = small ? 'z' : 'Z';
         Value * const cp = b.CreateZExt(codepoint, b.getSizeTy());
         Value * const inRange = b.CreateAnd(b.CreateICmpUGE(cp, b.getSize(lo)), b.CreateICmpULE(cp, b.getSize(hi)));
         b.CreateAssert(inRange, "AsciiCharNameWriter: marked position is not of the expected kind");
@@ -359,9 +357,8 @@ CodepointNameWriter::CodepointNameWriter(LLVMTypeSystemInterface & ts, UnicodeNa
     if (LLVM_UNLIKELY(kind == UnicodeNames::Hangul)) {
         report_fatal_error("CodepointNameWriter: Hangul names are written by HangulNameWriter");
     }
-    if (LLVM_UNLIKELY(kind == UnicodeNames::ASCII_Small_Letter || kind == UnicodeNames::ASCII_Capital_Letter
-                      || kind == UnicodeNames::ASCII_Digit)) {
-        report_fatal_error("CodepointNameWriter: ASCII_Small_Letter, ASCII_Capital_Letter and ASCII_Digit names are written by AsciiCharNameWriter");
+    if (LLVM_UNLIKELY(kind == UnicodeNames::ASCII_Small_Letter || kind == UnicodeNames::ASCII_Capital_Letter)) {
+        report_fatal_error("CodepointNameWriter: ASCII_Small_Letter and ASCII_Capital_Letter names are written by AsciiCharNameWriter");
     }
     if (LLVM_UNLIKELY(mPrefixBytes.size() + 4 < HexBytes)) {
         report_fatal_error("CodepointNameWriter: name prefix too short");
@@ -543,8 +540,7 @@ std::vector<std::pair<unsigned, UCD::UnicodeSet>> UnicodeNameLengthSets() {
                                           + UnicodeNames::Hangul_T_suffix(s % Hangul::TCount).size();
                     list(base + suffix, Hangul::SBase + s);
                 }
-            } else if (k == UnicodeNames::ASCII_Small_Letter || k == UnicodeNames::ASCII_Capital_Letter
-                      || k == UnicodeNames::ASCII_Digit) {
+            } else if (k == UnicodeNames::ASCII_Small_Letter || k == UnicodeNames::ASCII_Capital_Letter) {
                 //  "\N{" + prefix + 1 final character + "}"
                 byLength[base + 1] = byLength[base + 1] + codepoints;
             } else {
@@ -636,8 +632,7 @@ void UnicodeNamePipeline(PipelineBuilder & P, StreamSet * U21, StreamSet * NameB
             P.CreateKernelCall<NameLookupWriter>(KindMarks, U21, OutputEnd, Bytes, Filled, mode, i);
         } else if (kinds[i] == UnicodeNames::Hangul) {
             P.CreateKernelCall<HangulNameWriter>(KindMarks, U21, OutputEnd, Bytes, Filled, mode, i);
-        } else if (kinds[i] == UnicodeNames::ASCII_Small_Letter || kinds[i] == UnicodeNames::ASCII_Capital_Letter
-                  || kinds[i] == UnicodeNames::ASCII_Digit) {
+        } else if (kinds[i] == UnicodeNames::ASCII_Small_Letter || kinds[i] == UnicodeNames::ASCII_Capital_Letter) {
             P.CreateKernelCall<AsciiCharNameWriter>(kinds[i], KindMarks, U21, OutputEnd, Bytes, Filled, mode, i);
         } else {
             P.CreateKernelCall<CodepointNameWriter>(kinds[i], KindMarks, U21, OutputEnd, Bytes, Filled, mode, i);

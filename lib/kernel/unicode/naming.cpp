@@ -596,14 +596,22 @@ std::vector<UCD::UnicodeSet> UnicodeNameLengthBixNum() {
     return bixnum;
 }
 
-void UnicodeNamePipeline(PipelineBuilder & P, StreamSet * U21, StreamSet * NameBytes) {
+void UnicodeNamePipeline(PipelineBuilder & P, StreamSet * Basis, StreamSet * NameBytes) {
+    if (LLVM_UNLIKELY(Basis->getNumElements() != 8 && Basis->getNumElements() != 21)) {
+        report_fatal_error("UnicodeNamePipeline: the basis must be 8 (UTF-8) or 21 (Unicode) bit streams");
+    }
+    //  With a UTF-8 basis, the classes and the writers mark the first byte of each
+    //  character (LookAhead); the other bytes have names of length 0.  (The writers
+    //  do not use the mode with a 21-bit basis, and the classes keep their default.)
+    const auto mode = pablo::BitMovementMode::LookAhead;
+    const auto classMode = Basis->getNumElements() == 8 ? mode : pablo::BitMovementMode::Advance;
     //  The length of each name, and the position in the output where it ends.
     std::vector<re::CC *> lengthCCs;
     for (const UCD::UnicodeSet & bit : UnicodeNameLengthBixNum()) {
         lengthCCs.push_back(re::makeCC(bit));
     }
     StreamSet * const LengthBixNum = P.CreateStreamSet(lengthCCs.size());
-    P.CreateKernelCall<CharClassesKernel>(lengthCCs, U21, LengthBixNum);
+    P.CreateKernelCall<CharClassesKernel>(lengthCCs, Basis, LengthBixNum, classMode);
     StreamSet * const Lengths = P.CreateStreamSet(1, 8);
     P.CreateKernelCall<P2SKernel>(LengthBixNum, Lengths);
     StreamSet * const OutputEnd = P.CreateStreamSet(1, 64);
@@ -623,19 +631,18 @@ void UnicodeNamePipeline(PipelineBuilder & P, StreamSet * U21, StreamSet * NameB
     }
     kindCCs.push_back(re::makeCC(NameLookupWriter::IndividuallyNamed()));
     StreamSet * const KindMarks = P.CreateStreamSet(kindCCs.size());
-    P.CreateKernelCall<CharClassesKernel>(kindCCs, U21, KindMarks);
+    P.CreateKernelCall<CharClassesKernel>(kindCCs, Basis, KindMarks, classMode);
     //  The writers, each filling in the names of its characters (InOut).
-    const auto mode = pablo::BitMovementMode::LookAhead;    // (not used with a 21-bit basis)
     for (unsigned i = 0; i <= kinds.size(); i++) {
         StreamSet * const Filled = (i == kinds.size()) ? NameBytes : P.CreateStreamSet(1, 8);
         if (i == kinds.size()) {
-            P.CreateKernelCall<NameLookupWriter>(KindMarks, U21, OutputEnd, Bytes, Filled, mode, i);
+            P.CreateKernelCall<NameLookupWriter>(KindMarks, Basis, OutputEnd, Bytes, Filled, mode, i);
         } else if (kinds[i] == UnicodeNames::Hangul) {
-            P.CreateKernelCall<HangulNameWriter>(KindMarks, U21, OutputEnd, Bytes, Filled, mode, i);
+            P.CreateKernelCall<HangulNameWriter>(KindMarks, Basis, OutputEnd, Bytes, Filled, mode, i);
         } else if (kinds[i] == UnicodeNames::ASCII_Small_Letter || kinds[i] == UnicodeNames::ASCII_Capital_Letter) {
-            P.CreateKernelCall<AsciiCharNameWriter>(kinds[i], KindMarks, U21, OutputEnd, Bytes, Filled, mode, i);
+            P.CreateKernelCall<AsciiCharNameWriter>(kinds[i], KindMarks, Basis, OutputEnd, Bytes, Filled, mode, i);
         } else {
-            P.CreateKernelCall<CodepointNameWriter>(kinds[i], KindMarks, U21, OutputEnd, Bytes, Filled, mode, i);
+            P.CreateKernelCall<CodepointNameWriter>(kinds[i], KindMarks, Basis, OutputEnd, Bytes, Filled, mode, i);
         }
         Bytes = Filled;
     }

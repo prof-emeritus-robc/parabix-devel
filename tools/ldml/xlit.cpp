@@ -41,7 +41,9 @@
 //                          and the code point labels of ucd/algo/name_algorithms
 //                          (<control-0009>, <reserved-0378>, <private-use-E000>;
 //                          ICU writes <unassigned-...> and <private use area-...>),
-//                          and the Name property otherwise (UnicodeNamePipeline)
+//                          and the Name property otherwise (UnicodeNamePipeline,
+//                          on the UTF-8 code units, or the codepoints in Unicode
+//                          mode)
 //      Name-Any            each escape \N{name} replaced by the character named,
 //                          names matched loosely (UAX #44 LM2), an escape naming
 //                          no character unchanged (kernel::NameAnyPipeline, on
@@ -15400,6 +15402,7 @@ private:
     StreamSet * normalization(const std::string & name, StreamSet * Basis);
     Staged maskedNormalization(const std::string & name, StreamSet * Basis);
     Staged nameAny(StreamSet * Basis);
+    StreamSet * anyName(StreamSet * Basis);
     //  The input mode of the Any-NFC being applied (see NormalizationFrames::input).
     NormalizationInput mNFC_Input = NormalizationInput::Any;
     StreamSet * caseMapping(const std::string & name, StreamSet * Basis);
@@ -15992,7 +15995,8 @@ StreamSet * UTF8PipelineBuilder::conversionGroup(const ldml::TransformStep & ste
 //  The built-in transforms of UTF-8 mode (see utf8BuiltIn).
 static bool utf8BuiltIn(const std::string & name) {
     return name == "Any-Null" || name == "Any-NFD" || name == "Any-NFKD" || name == "Any-NFC" || name == "Any-NFKC" ||
-           name == "Any-Lower" || name == "Any-Upper" || name == "Name-Any" || hexEncoding(name) != nullptr;
+           name == "Any-Lower" || name == "Any-Upper" || name == "Any-Name" || name == "Name-Any" ||
+           hexEncoding(name) != nullptr;
 }
 
 StreamSet * UTF8PipelineBuilder::builtIn(const std::string & name, StreamSet * Basis) {
@@ -16006,6 +16010,7 @@ StreamSet * UTF8PipelineBuilder::builtIn(const std::string & name, StreamSet * B
     }
     if (name == "Any-Lower" || name == "Any-Upper") return caseMapping(name, Basis);
     if (const HexEncoding * form = hexEncoding(name)) return hexEscapes(*form, Basis);
+    if (name == "Any-Name") return anyName(Basis);
     if (name == "Name-Any") return inStep(nameAny(Basis));
     llvm::report_fatal_error(llvm::StringRef("xlit: built-in transform " + name + " not in UTF-8 mode"));
 }
@@ -16341,6 +16346,70 @@ StreamSet * UTF8PipelineBuilder::hexEscapes(const HexEncoding & form, StreamSet 
     P.CreateKernelCall<CharClassesKernel>(classes, Basis, Finals, pablo::BitMovementMode::Advance);
     unsigned bits = 0;
     while ((maxCount >> bits) != 0) bits++;
+    StreamSet * const InsertBixNum = P.CreateStreamSet(bits);
+    P.CreateKernelCall<UTF8_MaskedInsertionCounts>(counts, Finals, mask, InsertBixNum);
+    SHOW_BIXNUM(InsertBixNum);
+    StreamSet * const SpreadMask = P.CreateStreamSet(1);
+    InsertionSpreadMask(P, InsertBixNum, SpreadMask, kernel::InsertPosition::After);
+    PositionMap positions;
+    positions.insert(SpreadMask);
+    StreamSet * const placement = mMasks.mapped(mask, positions);
+    SHOW_STREAM(placement);
+    StreamSet * const Merged = P.CreateStreamSet(8);
+    MergeByMask(P, placement, Mapped, NonSelected, Merged);
+    SHOW_BIXNUM(Merged);
+    return inStep(Staged(Merged, std::move(positions)));
+}
+
+//  Any-Name on the UTF-8 code units: UnicodeNamePipeline writes the name of each
+//  character, \N{...}, for its first byte, so its output is the UTF-8 text of the
+//  names.  As with hexEscapes, within a mask only the masked characters are
+//  converted, and positions are inserted after the final byte of each (a name is
+//  longer than the UTF-8 sequence it replaces).
+StreamSet * UTF8PipelineBuilder::anyName(StreamSet * Basis) {
+    PipelineBuilder & P = mP;
+    auto convert = [&](StreamSet * Selected) {
+        StreamSet * const NameBytes = P.CreateStreamSet(1, 8);
+        UnicodeNamePipeline(P, Selected, NameBytes);
+        SHOW_BYTES(NameBytes);
+        return BasisOf(P, NameBytes);
+    };
+    StreamSet * const mask = mMasks.active();
+    if (!mask) return convert(Basis);
+    StreamSet * const Selected = P.CreateStreamSet(8);
+    FilterByMask(P, mask, Basis, Selected);
+    StreamSet * const NonSelected = P.CreateStreamSet(8);
+    FilterByMask(P, mMasks.complement(mask), Basis, NonSelected);
+    StreamSet * const Mapped = convert(Selected);
+    //  The number of positions inserted after each character: the length of
+    //  its name less that of its UTF-8 sequence, as a bixnum (classes by bit,
+    //  each with the count of its bit: there are too many distinct counts for
+    //  a class of each).
+    static const UCD::UnicodeSet byLength[4] = {UCD::UnicodeSet(0, 0x7F), UCD::UnicodeSet(0x80, 0x7FF),
+                                                UCD::UnicodeSet(0x800, 0xFFFF), UCD::UnicodeSet(0x10000, 0x10FFFF)};
+    std::vector<UCD::UnicodeSet> bitSets;
+    for (const auto & l : UnicodeNameLengthSets()) {
+        for (unsigned n = 1; n <= 4; n++) {
+            const UCD::UnicodeSet chars = l.second & byLength[n - 1];
+            if (chars.empty()) continue;
+            assert (l.first > n);
+            const unsigned count = l.first - n;
+            for (unsigned b = 0; (count >> b) != 0; b++) {
+                if (bitSets.size() <= b) bitSets.resize(b + 1);
+                if ((count >> b) & 1) bitSets[b] = bitSets[b] + chars;
+            }
+        }
+    }
+    const unsigned bits = bitSets.size();
+    std::vector<unsigned> counts;
+    std::vector<re::CC *> classes;
+    for (unsigned b = 0; b < bits; b++) {
+        counts.push_back(1u << b);
+        classes.push_back(re::makeCC(bitSets[b], &cc::Unicode));
+    }
+    //  (The classes marked at the final bytes: CharClassesKernel's Advance mode.)
+    StreamSet * const Finals = P.CreateStreamSet(classes.size());
+    P.CreateKernelCall<CharClassesKernel>(classes, Basis, Finals, pablo::BitMovementMode::Advance);
     StreamSet * const InsertBixNum = P.CreateStreamSet(bits);
     P.CreateKernelCall<UTF8_MaskedInsertionCounts>(counts, Finals, mask, InsertBixNum);
     SHOW_BIXNUM(InsertBixNum);

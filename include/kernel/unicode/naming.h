@@ -174,12 +174,15 @@ std::vector<std::pair<unsigned, UCD::UnicodeSet>> UnicodeNameLengthSets();
     length has the bit set.  */
 std::vector<UCD::UnicodeSet> UnicodeNameLengthBixNum();
 
-/*  The names ("\N{...}") of the characters of a 21-bit codepoint basis (one position
-    per character), as ASCII bytes (NameBytes: 1 x i8).  The name lengths give the
+/*  The names ("\N{...}") of the characters of a basis, as ASCII bytes (NameBytes:
+    1 x i8).  The basis is either 21-bit codepoints (one position per character) or
+    the 8 bit streams of well-formed UTF-8, whose names are written for the first
+    byte of each character (the other bytes have empty names), so that the output is
+    the UTF-8 text of the names.  The name lengths give the
     output end positions (an inclusive cumulative sum); ExtendLength makes the
     output buffer, and the name writers fill it in: Hangul, one per other NameKind
     (with code point labels such as <control-0009> and <reserved-0378>), and the
     individually named characters.  */
-void UnicodeNamePipeline(PipelineBuilder & P, StreamSet * U21, StreamSet * NameBytes);
+void UnicodeNamePipeline(PipelineBuilder & P, StreamSet * Basis, StreamSet * NameBytes);
 
 }

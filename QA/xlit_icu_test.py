@@ -41,7 +41,7 @@ CASES = [
     (["--rules-file={rules}"], "abbc abd", "X aYd"),
     (["--use-ICU=0", "--rules-file={rules}"], "abbc abd", None),
     (["--plan", "Any-Name"], "", "Any-Name (built-in): implementable\n"
-     "  mode: Unicode: the built-in Any-Name\n"),
+     "  mode: UTF-8\n"),
     (["--plan", "Name-Any"], "", "Name-Any (built-in): implementable\n"
      "  mode: UTF-8\n"),
     (["--use-ICU=0", "--plan", "Any-BreakInternal"], "", None),

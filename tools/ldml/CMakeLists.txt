@@ -33,6 +33,7 @@ DEPS
     kernel.streamutils
     kernel.unicode
     kernel.unicode.normalization
+    kernel.unicode.names
     kernel.util
     re.cc
     re.unicode

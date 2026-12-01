@@ -42,6 +42,11 @@
 //                          (<control-0009>, <reserved-0378>, <private-use-E000>;
 //                          ICU writes <unassigned-...> and <private use area-...>),
 //                          and the Name property otherwise (UnicodeNamePipeline)
+//      Name-Any            each escape \N{name} replaced by the character named,
+//                          names matched loosely (UAX #44 LM2), an escape naming
+//                          no character unchanged (kernel::NameAnyPipeline, on
+//                          the UTF-8 code units, or the codepoints in Unicode
+//                          mode; see include/kernel/unicode/names/name_any.h)
 //      Transforms defined by rules (see TransformAnalyzer), with global
 //      filters (:: [set] ;) and filtered transform rules (:: [set] ID ;):
 //      the filter is computed once, as a mask of the positions of the text
@@ -99,6 +104,7 @@
 #include <kernel/unicode/char_replacement.h>
 #include <kernel/unicode/charclasses.h>
 #include <kernel/unicode/naming.h>
+#include <kernel/unicode/names/name_any.h>
 #include <kernel/unicode/normalization/normalization.h>
 #include <kernel/unicode/utf8gen.h>
 #include <kernel/unicode/utf8_charmap.h>
@@ -445,7 +451,7 @@ static cl::opt<bool> ShowWarnings("show-transform-warnings", cl::desc("Report pr
 #define SHOW_BIXNUM(name) if (codegen::EnableIllustrator) P.captureBixNum(#name, name)
 #define SHOW_BYTES(name) if (codegen::EnableIllustrator) P.captureByteData(#name, name)
 
-enum class Transform {NFD, NFKD, NFC, NFKC, FCD, FCC, Lower, Upper, Title, CaseFold, HexJava, HexUnicode, HexC, HexXML, HexXML10, HexPerl, HexDecode, Remove, Name};
+enum class Transform {NFD, NFKD, NFC, NFKC, FCD, FCC, Lower, Upper, Title, CaseFold, HexJava, HexUnicode, HexC, HexXML, HexXML10, HexPerl, HexDecode, Remove, Name, NameDecode};
 
 static const std::vector<std::pair<std::string, Transform>> implementedTransforms = {
     {"Any-NFD", Transform::NFD}, {"Any-NFKD", Transform::NFKD},
@@ -459,6 +465,7 @@ static const std::vector<std::pair<std::string, Transform>> implementedTransform
     {"Hex-Any/XML", Transform::HexDecode}, {"Hex-Any/XML10", Transform::HexDecode},
     {"Any-Remove", Transform::Remove},
     {"Any-Name", Transform::Name},
+    {"Name-Any", Transform::NameDecode},
 };
 
 //  The forms of escapes decoded by each Hex-Any transform (see kernel::HexEncoding).
@@ -643,7 +650,8 @@ static StreamSet * directPipeline(PipelineBuilder & P, Transform t, StreamSet * 
         case Transform::HexDecode:
         case Transform::Remove:
         case Transform::Name:
-            llvm::report_fatal_error("xlit: Any-FCD, Any-FCC, Any-Title, Any-Hex and Hex-Any (/Java, /Unicode, /C, /XML, /XML10, /Perl), Any-Remove and Any-Name are implemented by the rule pipeline");
+        case Transform::NameDecode:
+            llvm::report_fatal_error("xlit: Any-FCD, Any-FCC, Any-Title, Any-Hex and Hex-Any (/Java, /Unicode, /C, /XML, /XML10, /Perl), Any-Remove, Any-Name and Name-Any are implemented by the rule pipeline");
     }
     return OutputBytes;
 }
@@ -842,8 +850,7 @@ static bool isImplementedBuiltIn(const std::string & canonicalName) {
 //  for (by name, or as stages of the transforms whose rules invoke them), if
 //  xlit is built with ICU (unless --use-ICU=0): planned as implementable.
 static bool isICUBuiltIn(const std::string & canonicalName) {
-    return (canonicalName == "Any-BreakInternal" || canonicalName == "Name-Any")
-           && UseICU != "0" && xlit::ICUTransform::available();
+    return canonicalName == "Any-BreakInternal" && UseICU != "0" && xlit::ICUTransform::available();
 }
 
 static std::string printCodepoints(const std::u32string & s) {
@@ -11307,6 +11314,7 @@ private:
     Staged anyName(StreamSet * U21);
     Staged hexDecode(unsigned forms, StreamSet * U21);
     Staged remove(StreamSet * U21);
+    Staged nameAny(StreamSet * U21);
     StreamSet * wordBoundaries(StreamSet * U21);
     Staged maskedStringOverrides(const std::vector<std::pair<UCD::property_t, StreamSet *>> & overrides, StreamSet * U21);
     StreamSet * matchPattern(re::RE * engineBefore, re::RE * engineAfter, const std::vector<re::RE *> & text,
@@ -11634,6 +11642,7 @@ StreamSet * RulePipelineBuilder::builtIn(const std::string & name, StreamSet * U
     if (name == "Any-Name") return inStep(anyName(U21));
     if (const unsigned forms = hexDecodeForms(name)) return inStep(hexDecode(forms, U21));
     if (name == "Any-Remove") return inStep(remove(U21));
+    if (name == "Name-Any") return inStep(nameAny(U21));
     llvm::report_fatal_error(llvm::StringRef("xlit: built-in transform " + name + " is not implemented"));
 }
 
@@ -11648,6 +11657,29 @@ Staged RulePipelineBuilder::hexDecode(unsigned forms, StreamSet * U21) {
     for (StreamSet * keep : keeps) positions.remove(keep);
     SHOW_BIXNUM(decoded);
     return Staged(decoded, std::move(positions));
+}
+
+//  Name-Any: the escapes \N{name} decoded (kernel::NameAnyPipeline, on the
+//  codepoints), each within a run of the filter's characters, if any (as ICU
+//  applies a filtered transform to each run); the rest of each escape decoded
+//  deleted.
+Staged RulePipelineBuilder::nameAny(StreamSet * U21) {
+    PipelineBuilder & P = mP;
+    StreamSet * regionStarts = nullptr, * regionFollows = nullptr;
+    if (StreamSet * const mask = activeMask()) {
+        regionStarts = P.CreateStreamSet(1);
+        regionFollows = P.CreateStreamSet(1);
+        P.CreateKernelCall<RegionEdges>(mask, regionStarts, regionFollows);
+    }
+    StreamSet * const decoded = P.CreateStreamSet(21, 1);
+    StreamSet * const keep = P.CreateStreamSet(1);
+    NameAnyPipeline(P, U21, decoded, keep, regionStarts, regionFollows);
+    StreamSet * const kept = P.CreateStreamSet(21, 1);
+    FilterByMask(P, keep, decoded, kept);
+    SHOW_BIXNUM(kept);
+    PositionMap positions;
+    positions.remove(keep);
+    return Staged(kept, std::move(positions));
 }
 
 //  Any-Remove: the characters within the filter deleted; without a filter,
@@ -15367,6 +15399,7 @@ private:
     StreamSet * builtIn(const std::string & name, StreamSet * Basis);
     StreamSet * normalization(const std::string & name, StreamSet * Basis);
     Staged maskedNormalization(const std::string & name, StreamSet * Basis);
+    Staged nameAny(StreamSet * Basis);
     //  The input mode of the Any-NFC being applied (see NormalizationFrames::input).
     NormalizationInput mNFC_Input = NormalizationInput::Any;
     StreamSet * caseMapping(const std::string & name, StreamSet * Basis);
@@ -15959,7 +15992,7 @@ StreamSet * UTF8PipelineBuilder::conversionGroup(const ldml::TransformStep & ste
 //  The built-in transforms of UTF-8 mode (see utf8BuiltIn).
 static bool utf8BuiltIn(const std::string & name) {
     return name == "Any-Null" || name == "Any-NFD" || name == "Any-NFKD" || name == "Any-NFC" || name == "Any-NFKC" ||
-           name == "Any-Lower" || name == "Any-Upper" || hexEncoding(name) != nullptr;
+           name == "Any-Lower" || name == "Any-Upper" || name == "Name-Any" || hexEncoding(name) != nullptr;
 }
 
 StreamSet * UTF8PipelineBuilder::builtIn(const std::string & name, StreamSet * Basis) {
@@ -15973,7 +16006,30 @@ StreamSet * UTF8PipelineBuilder::builtIn(const std::string & name, StreamSet * B
     }
     if (name == "Any-Lower" || name == "Any-Upper") return caseMapping(name, Basis);
     if (const HexEncoding * form = hexEncoding(name)) return hexEscapes(*form, Basis);
+    if (name == "Name-Any") return inStep(nameAny(Basis));
     llvm::report_fatal_error(llvm::StringRef("xlit: built-in transform " + name + " not in UTF-8 mode"));
+}
+
+//  Name-Any on the UTF-8 code units (see RulePipelineBuilder::nameAny): each
+//  decoded character written in UTF-8 over the first code units of its
+//  escape, and the rest of the escape deleted.
+Staged UTF8PipelineBuilder::nameAny(StreamSet * Basis) {
+    PipelineBuilder & P = mP;
+    StreamSet * regionStarts = nullptr, * regionFollows = nullptr;
+    if (StreamSet * const mask = mMasks.active()) {
+        regionStarts = P.CreateStreamSet(1);
+        regionFollows = P.CreateStreamSet(1);
+        P.CreateKernelCall<RegionEdges>(mask, regionStarts, regionFollows);
+    }
+    StreamSet * const decoded = P.CreateStreamSet(8, 1);
+    StreamSet * const keep = P.CreateStreamSet(1);
+    NameAnyPipeline(P, Basis, decoded, keep, regionStarts, regionFollows);
+    StreamSet * const kept = P.CreateStreamSet(8, 1);
+    FilterByMask(P, keep, decoded, kept);
+    SHOW_BIXNUM(kept);
+    PositionMap positions;
+    positions.remove(keep);
+    return Staged(kept, std::move(positions));
 }
 
 //  The normalization forms, focused (as in the nfd, nfkd and nfc tools), from
@@ -19058,7 +19114,7 @@ static RegionScope regionScope(const ldml::TransformRegistry & registry, Transfo
             "Any-Null", "Any-Upper", "Any-Lower", "Any-Title", "Any-NFD", "Any-NFKD", "Any-NFC", "Any-NFKC",
             "Any-FCD", "Any-FCC", "Any-Remove", "Any-Name", "Any-Hex", "Any-Hex/Java", "Any-Hex/Unicode", "Any-Hex/C", "Any-Hex/XML", "Any-Hex/XML10",
             "Any-Hex/Perl", "Any-CaseFold", "Hex-Any", "Hex-Any/Java", "Hex-Any/C", "Hex-Any/Perl", "Hex-Any/Unicode", "Hex-Any/XML",
-            "Hex-Any/XML10"};
+            "Hex-Any/XML10", "Name-Any"};
         if (std::find(supported.begin(), supported.end(), entry->canonicalName) != supported.end()) return RegionScope();
         //  (Applied by ICU: each line a text, in the process; see icuLinesRunner.)
         if (isICUBuiltIn(entry->canonicalName)) {
@@ -21559,7 +21615,8 @@ static int run(int argc, char *argv[]) {
                         && impl->second != Transform::HexUnicode
                         && impl->second != Transform::HexC && impl->second != Transform::HexXML && impl->second != Transform::HexXML10
                         && impl->second != Transform::HexPerl && impl->second != Transform::HexDecode
-                        && impl->second != Transform::Remove && impl->second != Transform::Name;
+                        && impl->second != Transform::Remove && impl->second != Transform::Name
+                        && impl->second != Transform::NameDecode;
     //  (With --lines, the lines as regions where every component supports it,
     //  by the rule pipeline.)
     const RegionScope scope = regionScope(registry, analyzer, entry);

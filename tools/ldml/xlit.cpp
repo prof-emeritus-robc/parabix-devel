@@ -534,18 +534,39 @@ static const HexEncoding * hexEncoding(const std::string & name) {
     return nullptr;
 }
 
+//  The two forms of the same text, by each other: the byte stream of basis bits
+//  made from it by BasisOf (or that BytesOf made of them), and the basis bits of
+//  a byte stream.  So a transform that writes bytes directly (e.g. Any-Name)
+//  needs no S2P and P2S pair to give its bytes as the output of a pipeline, and
+//  bytes made of basis bits need no S2P to give basis bits again.  (StreamSets
+//  are slab allocated and never freed, so their addresses are not reused.)
+static std::map<StreamSet *, StreamSet *> & otherForm() {
+    static std::map<StreamSet *, StreamSet *> forms;
+    return forms;
+}
+
 //  Basis bits of a byte stream.
 static StreamSet * BasisOf(PipelineBuilder & P, StreamSet * Bytes) {
+    auto & forms = otherForm();
+    const auto f = forms.find(Bytes);
+    if (f != forms.end()) return f->second;
     StreamSet * BasisBits = P.CreateStreamSet(8, 1);
     Selected_S2P(P, Bytes, BasisBits);
     SHOW_BIXNUM(BasisBits);
+    forms.emplace(Bytes, BasisBits);
+    forms.emplace(BasisBits, Bytes);
     return BasisBits;
 }
 
 static StreamSet * BytesOf(PipelineBuilder & P, StreamSet * BasisBits) {
+    auto & forms = otherForm();
+    const auto f = forms.find(BasisBits);
+    if (f != forms.end()) return f->second;
     StreamSet * Bytes = P.CreateStreamSet(1, 8);
     P.CreateKernelCall<P2SKernel>(BasisBits, Bytes);
     SHOW_BYTES(Bytes);
+    forms.emplace(BasisBits, Bytes);
+    forms.emplace(Bytes, BasisBits);
     return Bytes;
 }
 

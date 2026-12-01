@@ -26,6 +26,7 @@ TEXT = (
     "cabd cbabd xcaabbd abd cab@d ab@cd x@y\n"
     "abbc ab abc\n"
     "c q@r abc@d\n"
+    "{ab c} {x}{} {q{r} @{a b}\n"
 )
 
 # Groups of at most 8 patterns, each run as one pipeline: (Parabix, Python).
@@ -49,6 +50,18 @@ GROUPS = [
         ("[a-z]+@[a-z]+", "[a-z]+@[a-z]+"),
         ("abc|x+y", "abc|x+y"),
         ("(?:ab|c)d", "(?:ab|c)d"),
+    ],
+    [   # unique prefix of fixed length in code units (byte mode), including a
+        # 2-byte prefix and a lookbehind; with an alternative without a byte
+        # strategy, Unicode indexing
+        ("@[a-z]+", "@[a-z]+"),
+        ("é[a-z.]+", "é[a-z.]+"),
+        ("(?<=o)@[a-z]+", "(?<=o)@[a-z]+"),
+        ("@[a-z]*\\.[a-z]+", "@[a-z]*\\.[a-z]+"),
+        ("Ψ[α-ω]+", "Ψ[α-ω]+"),
+        ("\\{[a-z ]+\\}", "\\{[a-z ]+\\}"),
+        ("@[a-z]+|é[a-z]+", "@[a-z]+|é[a-z]+"),
+        ("@[a-z]+|q[a-z]*u", "@[a-z]+|q[a-z]*u"),
     ],
     [   # trailing lookaheads of variable length, Unicode, repetitions
         ("ab(?=c+d)", "ab(?=c+d)"),

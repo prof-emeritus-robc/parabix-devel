@@ -1103,6 +1103,10 @@ bool replacedUTF8Errors() {
 }
 }
 
+// Whether the starts of the matches of an RE (in UTF-8 code units) are found
+// by its unique prefix (see startsStrategy).
+static bool byteUniquePrefixStarts(RE * re);
+
 static RE_Mode determineREMode(RE * re, const RE_ModeOptions & opts) {
     RE_Mode mode;
     // Ill-formed UTF-8 input dropped (see codegen::UTF8Errors) leaves the
@@ -1141,9 +1145,11 @@ static RE_Mode determineREMode(RE * re, const RE_ModeOptions & opts) {
     }
     // The starts of the matches (and search and replace) are computed in code
     // units: in byte mode only for alternatives of fixed length or with length
-    // classes in UTF-8 code units (shifted back from their ends), which match
-    // at least one character (an empty match would be found at every byte),
-    // and otherwise with full Unicode indexing, never the UTF-8 indexed mode.
+    // classes in UTF-8 code units (shifted back from their ends), or (for the
+    // starts) with a unique prefix of fixed length in code units (the ends
+    // shifted back to it), which match at least one character (an empty match
+    // would be found at every byte), and otherwise with full Unicode
+    // indexing, never the UTF-8 indexed mode.
     const bool codeUnitGoal = (opts.goal == RE_Goal::MatchStarts) || (opts.goal == RE_Goal::SearchReplace);
     if (useFixedUTF8 && codeUnitGoal) {
         std::vector<RE *> alts;
@@ -1160,7 +1166,8 @@ static RE_Mode determineREMode(RE * re, const RE_ModeOptions & opts) {
             if (range.first == 0) {
                 useFixedUTF8 = false;
             } else if ((range.first != range.second) &&
-                    !lengthClasses(expandBoundedReps(toUTF8(a), &cc::UTF8), &cc::UTF8, LengthClassLimit, classes)) {
+                    !lengthClasses(expandBoundedReps(toUTF8(a), &cc::UTF8), &cc::UTF8, LengthClassLimit, classes) &&
+                    !((opts.goal == RE_Goal::MatchStarts) && byteUniquePrefixStarts(toUTF8(a)))) {
                 useFixedUTF8 = false;
             }
         }
@@ -2795,6 +2802,11 @@ static bool startsStrategy(RE * re, const cc::Alphabet * lengthAlphabet, const c
         return true;
     }
     return false;
+}
+
+static bool byteUniquePrefixStarts(RE * re) {
+    MatchStartsAlternative a;
+    return startsStrategy(re, &cc::UTF8, &cc::UTF8, a) && (a.strategy == StartsStrategy::UniquePrefix);
 }
 
 // The strategies of the alternatives of an RE as compiled, and the

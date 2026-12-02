@@ -328,13 +328,6 @@ void UnicodeEscapedHex::generatePabloMethod() {
     writeOutputStreamSet("filterMask", std::vector<PabloAST *>{filterMask});
 }
 
-class ZeroExtendASCII_to_U21 final : public pablo::PabloKernel {
-public:
-    ZeroExtendASCII_to_U21(LLVMTypeSystemInterface & ts, StreamSet * AsciiData, StreamSet * U21);
-protected:
-    void generatePabloMethod() override;
-};
-
 ZeroExtendASCII_to_U21::ZeroExtendASCII_to_U21(LLVMTypeSystemInterface & ts,
                                      StreamSet * AsciiData,
                                      StreamSet * U21)

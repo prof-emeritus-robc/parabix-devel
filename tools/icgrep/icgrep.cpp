@@ -38,7 +38,9 @@
 
 using namespace llvm;
 
-static cl::list<std::string> inputFiles(cl::Positional, cl::desc("<regex> <input file ...>"), cl::OneOrMore);
+// The regex (unless given by -e or -f) and the input files; with no input
+// files, the standard input is searched (toolio conventions).
+static cl::list<std::string> inputFiles(cl::Positional, cl::desc("<regex> <input file ...>"), cl::ZeroOrMore);
 
 static cl::opt<bool> ByteMode("enable-byte-mode", cl::desc("Process regular expressions in byte mode"));
 
@@ -63,6 +65,11 @@ re::RE * readRE() {
     // must be a regex, not an input file.
 
     if (argv::RegexpVector.size() == 0) {
+        if (inputFiles.empty()) {
+            llvm::errs() << "Usage: " << toolio::programName() << " [OPTION]... PATTERNS [FILE]...\n"
+                         << "Try '" << toolio::programName() << " --help' for more information.\n";
+            exit(argv::UsageErrorCode);
+        }
         argv::RegexpVector.push_back(inputFiles[0]);
         inputFiles.erase(inputFiles.begin());
     }

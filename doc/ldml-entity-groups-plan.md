@@ -1143,6 +1143,34 @@ plan no longer excludes `[$]` in a text.
 `xlit_class_layer_test`, which check the kernels of the other paths, run with
 `--entity-groups=0`, and so do the regular-plan runs of `xlit_entity_test`.
 
+**The selection rule (default).** By default a group the entity plan accepts
+is applied by it only where the selection rule picks it; `--entity-groups=1`
+applies every group the plan accepts (as `xlit_entity_test` does), and
+`--entity-groups=0` none. With P the rules of the group's plan, S its source
+rules (the rules of the direction as given, before any pass) and nF the
+FusedRules kernels of its regular plan (the group built alone, as by
+`--entity-groups=0`, in a pipeline that is not compiled, in the mode it is
+applied in), the rule picks a group with
+
+- nF ≥ 8 and P ≤ 1000, or
+- P/S ≥ 1.25 and P ≥ 100.
+
+nF is counted only where the second clause fails and P ≤ 1000, since counting
+costs as much as building the group's regular plan. The rule comes from the run
+times of 242 groups (`--only-group`, the 147 transforms with an eligible group,
+on the 20 MB survey corpora, at 1 and 4 threads): of the 179 groups the plan
+accepts, it chose the groups at least 1.5× faster by their entity plans with 7
+errors at 1 thread and 5 at 4. A regular plan with many FusedRules kernels (the
+groups with contexts, string sets or order dependences that DivCode and the
+character map do not apply), or rules multiplied by planning (function calls,
+disambiguation), is what the entity plan improves on; for a small group by
+DivCode or a character map, its fixed cost (about 0.015 s per 20 MB) loses.
+Against any gain (on/off < 1) the rule misses most wins (37 of 51 at 1
+thread), many of them near parity, and the outcome also depends on the text: on
+the Wikibooks dump (650 MB, mostly text the groups do not convert), four DivCode
+groups that won on their corpora at 1 thread lost by 2–8×.
+`--entity-groups-trace` gives the figures of each group selected or not.
+
 **Checks:**
 
 - **A rules file for the loop**, against ICU in both modes: `a {b}`,

@@ -22,6 +22,17 @@
 # failures; if it passes, it is reported so that the attribute can be removed.
 #
 # A grepcase with an extended="yes" attribute runs only with --extended-testing.
+#
+# A datafile with a nul="<char>" attribute is written with each occurrence of
+# that character replaced by a NUL byte, making it a binary file.  The cases on
+# such a file follow GNU grep's binary-file handling (--binary-files, -a, -I):
+#   - In the default binary mode, NUL bytes break lines as well as newlines, and
+#     greplines numbers the lines so broken.  The -c/-l/-L results are as for a
+#     text file, but no lines are printed: a match is reported on stderr by
+#     "<file>: binary file matches" (except with -c, -l, -L and -q).
+#   - With -I or --binary-files=without-match, the file has no matches.
+#   - With -a or --binary-files=text, the file is text (lines end at newlines).
+# The stderr output and the exit status of these cases are checked as well.
 
 
 import sys, subprocess, os, optparse, re, stat
@@ -43,12 +54,16 @@ def getFileContents(fileName):
             fileContents[fileName] = f.read()
     return fileContents[fileName]
 
+nulChar = None
+
 def start_element_open_file(name, attrs):
     global outf
     global outfpath
     global in_datafile
     global dataFileName
+    global nulChar
     if name == 'datafile':
+        nulChar = attrs.get('nul')
         idFound = False
         for a in attrs:
             if a == 'id':
@@ -65,11 +80,51 @@ def start_element_open_file(name, attrs):
 def char_data_write_contents(data):
     global in_datafile
     if in_datafile:
+        if nulChar: data = data.replace(nulChar, '\0')
         outf.write(data)
+
+# The binary-file mode of a grep command: the last of -a, -I and --binary-files.
+def binary_files_mode(flags):
+    mode = "binary"
+    for f in flags:
+        # A group of short options, such as -aI, applies them in order.
+        options = ["-" + c for c in f[1:]] if re.fullmatch('-[acILlnqvx]+', f) else [f]
+        for o in options:
+            if o in ("-a", "--text"): mode = "text"
+            elif o in ("-I", "--binary-non-matching"): mode = "without-match"
+            elif o == "--binary-files": mode = flags[f]
+    return mode
+
+# Whether a case searches a file as binary (a file with a NUL byte, without -a or -z).
+def is_binary_case(fileName, flags):
+    return '\0' in getFileContents(fileName) and binary_files_mode(flags) != "text" and not "-z" in flags
+
+def is_counting_case(flags):
+    return "-c" in flags or "-l" in flags or "-L" in flags or "-q" in flags
+
+# The expected stderr and exit status of a case on a binary file.
+def expected_binary_results(fileName, grepLines, flags):
+    if binary_files_mode(flags) == "without-match": grepLines = []
+    elif "-v" in flags:
+        lineCount = len(binary_lines(getFileContents(fileName)))
+        grepLines = [i for i in range(1, lineCount + 1) if not i in grepLines]
+    message = u""
+    if len(grepLines) > 0 and not is_counting_case(flags):
+        message = os.path.join(options.datafile_dir, fileName) + u": binary file matches"
+    return (message, 0 if len(grepLines) > 0 else 1)
+
+# The lines of a binary file: NUL bytes and newlines both end lines.
+def binary_lines(fileData):
+    if len(fileData) == 0: return []
+    if fileData[-1] == "\n": fileData = fileData[:-1]
+    return re.split('[\n\0]', fileData)
 
 def expected_grep_results(fileName, grepLines, flags):
     fileData = getFileContents(fileName)
-    if "-Unicode-lines" in flags and flags["-Unicode-lines"] != 0:
+    binary = is_binary_case(fileName, flags)
+    if binary:
+        allLines = [l + "\n" for l in binary_lines(fileData)]
+    elif "-Unicode-lines" in flags and flags["-Unicode-lines"] != 0:
         allLines = fileData.splitlines(True)
     else:
         if len(fileData) == 0: allLines = []
@@ -83,6 +138,7 @@ def expected_grep_results(fileName, grepLines, flags):
             if not i in grepLines:
                 invLines.append(i)
         grepLines = invLines
+    if binary and binary_files_mode(flags) == "without-match": grepLines = []
     if "-l" in flags:
         if len(grepLines) > 0:
             return os.path.join(options.datafile_dir, fileName)
@@ -97,6 +153,7 @@ def expected_grep_results(fileName, grepLines, flags):
             grepLines = grepLines[0:maxcount]
     if "-c" in flags:
         return u"%i" % len(grepLines)
+    if binary or "-q" in flags: return u""
     result = u""
     for matchedLine in grepLines:
         if "-n" in flags:
@@ -135,7 +192,7 @@ colorizationRE = re.compile("\\x1B\\x5B01;31m\\x1B\\x5BK|\\x1B\\x5Bm")
 def filter_colorization(grep_output):
     return colorizationRE.sub("", grep_output)
 
-def execute_grep_test(flags, regexp, datafile, expected_result, knownbug=None):
+def execute_grep_test(flags, regexp, datafile, expected_result, knownbug=None, expected_binary=None):
     global test_count
     global failure_count
     global known_failure_count
@@ -152,7 +209,8 @@ def execute_grep_test(flags, regexp, datafile, expected_result, knownbug=None):
     # For a known bug, an error message also marks the test as failing (with -L,
     # for example, a failed compile would otherwise produce the expected empty
     # output), and it is kept out of the test log.
-    errors = subprocess.PIPE if knownbug else None
+    # For a binary file, the message and the exit status are checked as well.
+    errors = subprocess.PIPE if (knownbug or expected_binary) else None
     error_output = b''
     try:
         completed = subprocess.run(grep_cmd.encode('utf-8'), cwd=options.exec_dir, shell=True,
@@ -169,6 +227,16 @@ def execute_grep_test(flags, regexp, datafile, expected_result, knownbug=None):
         return
     if len(grep_out) > 0 and grep_out[-1] == '\n': grep_out = grep_out[:-1]
     filtered_out = filter_colorization(grep_out)
+    if expected_binary and not knownbug:
+        (message, status) = expected_binary
+        error_lines = completed.stderr.decode(errors='replace').splitlines()
+        if message == u"": message_ok = (error_lines == [])
+        else: message_ok = (len(error_lines) == 1) and error_lines[0].endswith(": " + message)
+        if not message_ok or completed.returncode != status:
+            msg = u"Test failure: {%s} expecting message {%s} and status %i, got {%s} and status %i" % (grep_cmd, message, status, "\n".join(error_lines), completed.returncode)
+            print(msg, file=sys.stderr)
+            failure_count += 1
+            return
     if knownbug and (filtered_out != expected_result or error_output):
         known_failure_count += 1
         if options.verbose:
@@ -267,15 +335,18 @@ def start_element_do_test(name, attrs):
             if attrs['greplines'] != '':
                 lineFields = attrs['greplines'].split(' ')
                 lines = [int(f) for f in lineFields]
+            def binary_results(flags):
+                if not is_binary_case(attrs['datafile'], flags): return None
+                return expected_binary_results(attrs['datafile'], lines, flags)
             if len(grep_case_flags) > 0:
                 expected_result = expected_grep_results(attrs['datafile'], lines, grep_case_flags)
-                execute_grep_test(grep_case_flags, attrs['regexp'], attrs['datafile'], expected_result, knownbug)
+                execute_grep_test(grep_case_flags, attrs['regexp'], attrs['datafile'], expected_result, knownbug, binary_results(grep_case_flags))
             else:
                 for i in range(options.tests_per_grepcase):
                     flags = {}
                     add_random_flags(flags, fileLength)
                     expected_result = expected_grep_results(attrs['datafile'], lines, flags)
-                    execute_grep_test(flags, attrs['regexp'], attrs['datafile'], expected_result, knownbug)
+                    execute_grep_test(flags, attrs['regexp'], attrs['datafile'], expected_result, knownbug, binary_results(flags))
 
 def run_tests(greptest_xml):
     global test_count

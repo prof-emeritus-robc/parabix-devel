@@ -222,6 +222,14 @@ class StringPropertyObject(PropertyObject):
         self.cp_value_map = {}
         self.null_str_set = empty_uset()
         self.reflexive_set = empty_uset()
+        # A multi-valued property (Name_Alias) keeps every value of a codepoint,
+        # in the order of the data file: the first in cp_value_map, the others
+        # in cp_extra_values.  Otherwise a later value replaces an earlier one.
+        self.multi_valued = False
+        self.cp_extra_values = {}
+
+    def setMultiValued(self):
+        self.multi_valued = True
 
     def getPropertyKind(self):
         return "String"
@@ -239,6 +247,8 @@ class StringPropertyObject(PropertyObject):
                 if len(stringValue) == 1 and ord(stringValue[0]) == cp:
                     #print("Found reflexive entry for %s: %s" % (self.property_code, stringValue))
                     self.reflexive_set = uset_union(self.reflexive_set, singleton_uset(ord(stringValue[0])))
+                elif self.multi_valued and cp in self.cp_value_map:
+                    self.cp_extra_values.setdefault(cp, []).append(stringValue)
                 else:
                     self.cp_value_map[cp] = stringValue
 

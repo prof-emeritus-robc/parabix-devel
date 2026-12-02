@@ -243,7 +243,14 @@ void PipelineAnalysis::calculatePartialSumStepFactors(KernelBuilder & b) {
                 const auto refOuput = in_edge(streamSet, mBufferGraph);
                 const BufferPort & refOutputRate = mBufferGraph[refOuput];
                 const BufferPort & refInputRate = getInputPort(kernel, inputRefPort);
-                const auto ratio = refInputRate.Minimum / refOutputRate.Minimum;
+                //  The step: the number of partial sums of the reference per stride of the kernel.
+                //  An (implicit) popcount stream has one partial sum per stride of its PopCountKernel,
+                //  whose output rate counts the items of the stream it counts; any other reference
+                //  (e.g. a cumulative sum of item lengths) has one partial sum per item.
+                const auto refProducer = source(refOuput, mBufferGraph);
+                const Kernel * const refProducerObj = getKernel(refProducer);
+                const bool popCountRef = refProducerObj && refProducerObj->getTypeId() == Kernel::TypeId::PopCountKernel;
+                const auto ratio = popCountRef ? (refInputRate.Minimum / refOutputRate.Minimum) : refInputRate.Minimum;
                 assert (ratio.denominator() == 1 && ratio.numerator() > 0);
                 assert (!edge(streamSet, kernel, G).second);
                 add_edge(streamSet, kernel, ratio.numerator(), G);

@@ -37,6 +37,18 @@
 //                          each code unit as \u and 4 hex digits
 //      Any-Hex             == Any-Hex/Java
 //      Any-Hex/C           \uXXXX for codepoints < 0x10000, otherwise \UXXXXXXXX
+//      Any-Name            each character as \N{name}: the algorithmic names
+//                          and the code point labels of ucd/algo/name_algorithms
+//                          (<control-0009>, <reserved-0378>, <private-use-E000>;
+//                          ICU writes <unassigned-...> and <private use area-...>),
+//                          and the Name property otherwise (UnicodeNamePipeline,
+//                          on the UTF-8 code units, or the codepoints in Unicode
+//                          mode)
+//      Name-Any            each escape \N{name} replaced by the character named,
+//                          names matched loosely (UAX #44 LM2), an escape naming
+//                          no character unchanged (kernel::NameAnyPipeline, on
+//                          the UTF-8 code units, or the codepoints in Unicode
+//                          mode; see include/kernel/unicode/names/name_any.h)
 //      Transforms defined by rules (see TransformAnalyzer), with global
 //      filters (:: [set] ;) and filtered transform rules (:: [set] ID ;):
 //      the filter is computed once, as a mask of the positions of the text
@@ -93,6 +105,8 @@
 #include <kernel/streamutils/stream_select.h>
 #include <kernel/unicode/char_replacement.h>
 #include <kernel/unicode/charclasses.h>
+#include <kernel/unicode/naming.h>
+#include <kernel/unicode/names/name_any.h>
 #include <kernel/unicode/normalization/normalization.h>
 #include <kernel/unicode/utf8gen.h>
 #include <kernel/unicode/utf8_charmap.h>
@@ -335,10 +349,26 @@ static cl::opt<bool, true> DivCodeFamilies("divcode-families",
 static cl::opt<unsigned> DivCodeShift("divcode-shift", cl::desc("The block size of DivCode alphabets: 5 (div32, the default) "
                                       "or 6 (div64)"),
                                       cl::init(5), cl::cat(XlitOptions));
-static cl::opt<bool> EntityGroups("entity-groups",
-    cl::desc("Apply the conversion groups that the entity plan accepts by its kernels (doc/ldml-entity-groups-plan.md), "
-             "before DivCode, the hybrid and the regular plan (default on; --entity-groups=0 for the others only)"),
-    cl::init(true), cl::cat(XlitOptions));
+//  Unset (the default): the groups the entity plan accepts and the selection
+//  rule picks (see entitySelectionProblem); 1: every group the plan accepts;
+//  0: none.
+static cl::opt<cl::boolOrDefault> EntityGroups("entity-groups",
+    cl::desc("Apply conversion groups by their entity plans (doc/ldml-entity-groups-plan.md), before DivCode, the hybrid "
+             "and the regular plan: by default, the groups the plan accepts that the selection rule picks (many FusedRules "
+             "kernels in the regular plan, or rules multiplied by planning); 1, every group the plan accepts; 0, none"),
+    cl::cat(XlitOptions));
+//  (Nonzero while a group's regular plan is built to count its kernels: the
+//  entity plan is then off.)
+static unsigned EntityGroupsSuspended = 0;
+//  Whether a group may be applied by its entity plan.
+static bool entityGroupsOn() {return EntityGroups != cl::boolOrDefault::BOU_FALSE && EntityGroupsSuspended == 0;}
+static cl::opt<unsigned> OnlyGroup("only-group",
+    cl::desc("Apply only the rules of conversion group N (1-based, the conversion groups of --plan in order) of the "
+             "transform given, without its filter, its transform rules (the transforms it invokes) or its other "
+             "groups, and not by shape groups: to time a group on its own (0, the default: the whole transform)"),
+    cl::init(0), cl::cat(XlitOptions));
+//  The canonical name of the transform --only-group applies to (the one given).
+static std::string OnlyGroupTransform;
 static cl::opt<bool> EntityGroupsTrace("entity-groups-trace",
     cl::desc("With --entity-groups: report, for each conversion group applied, whether its entity plan applies it, or "
              "why not, to stderr"),
@@ -423,7 +453,7 @@ static cl::opt<bool> ShowWarnings("show-transform-warnings", cl::desc("Report pr
 #define SHOW_BIXNUM(name) if (codegen::EnableIllustrator) P.captureBixNum(#name, name)
 #define SHOW_BYTES(name) if (codegen::EnableIllustrator) P.captureByteData(#name, name)
 
-enum class Transform {NFD, NFKD, NFC, NFKC, FCD, FCC, Lower, Upper, Title, CaseFold, HexJava, HexUnicode, HexC, HexXML, HexXML10, HexPerl, HexDecode, Remove};
+enum class Transform {NFD, NFKD, NFC, NFKC, FCD, FCC, Lower, Upper, Title, CaseFold, HexJava, HexUnicode, HexC, HexXML, HexXML10, HexPerl, HexDecode, Remove, Name, NameDecode};
 
 static const std::vector<std::pair<std::string, Transform>> implementedTransforms = {
     {"Any-NFD", Transform::NFD}, {"Any-NFKD", Transform::NFKD},
@@ -436,6 +466,8 @@ static const std::vector<std::pair<std::string, Transform>> implementedTransform
     {"Hex-Any/Perl", Transform::HexDecode}, {"Hex-Any/Unicode", Transform::HexDecode},
     {"Hex-Any/XML", Transform::HexDecode}, {"Hex-Any/XML10", Transform::HexDecode},
     {"Any-Remove", Transform::Remove},
+    {"Any-Name", Transform::Name},
+    {"Name-Any", Transform::NameDecode},
 };
 
 //  The forms of escapes decoded by each Hex-Any transform (see kernel::HexEncoding).
@@ -502,18 +534,39 @@ static const HexEncoding * hexEncoding(const std::string & name) {
     return nullptr;
 }
 
+//  The two forms of the same text, by each other: the byte stream of basis bits
+//  made from it by BasisOf (or that BytesOf made of them), and the basis bits of
+//  a byte stream.  So a transform that writes bytes directly (e.g. Any-Name)
+//  needs no S2P and P2S pair to give its bytes as the output of a pipeline, and
+//  bytes made of basis bits need no S2P to give basis bits again.  (StreamSets
+//  are slab allocated and never freed, so their addresses are not reused.)
+static std::map<StreamSet *, StreamSet *> & otherForm() {
+    static std::map<StreamSet *, StreamSet *> forms;
+    return forms;
+}
+
 //  Basis bits of a byte stream.
 static StreamSet * BasisOf(PipelineBuilder & P, StreamSet * Bytes) {
+    auto & forms = otherForm();
+    const auto f = forms.find(Bytes);
+    if (f != forms.end()) return f->second;
     StreamSet * BasisBits = P.CreateStreamSet(8, 1);
     Selected_S2P(P, Bytes, BasisBits);
     SHOW_BIXNUM(BasisBits);
+    forms.emplace(Bytes, BasisBits);
+    forms.emplace(BasisBits, Bytes);
     return BasisBits;
 }
 
 static StreamSet * BytesOf(PipelineBuilder & P, StreamSet * BasisBits) {
+    auto & forms = otherForm();
+    const auto f = forms.find(BasisBits);
+    if (f != forms.end()) return f->second;
     StreamSet * Bytes = P.CreateStreamSet(1, 8);
     P.CreateKernelCall<P2SKernel>(BasisBits, Bytes);
     SHOW_BYTES(Bytes);
+    forms.emplace(BasisBits, Bytes);
+    forms.emplace(Bytes, BasisBits);
     return Bytes;
 }
 
@@ -619,7 +672,9 @@ static StreamSet * directPipeline(PipelineBuilder & P, Transform t, StreamSet * 
         case Transform::HexPerl:
         case Transform::HexDecode:
         case Transform::Remove:
-            llvm::report_fatal_error("xlit: Any-FCD, Any-FCC, Any-Title, Any-Hex and Hex-Any (/Java, /Unicode, /C, /XML, /XML10, /Perl) and Any-Remove are implemented by the rule pipeline");
+        case Transform::Name:
+        case Transform::NameDecode:
+            llvm::report_fatal_error("xlit: Any-FCD, Any-FCC, Any-Title, Any-Hex and Hex-Any (/Java, /Unicode, /C, /XML, /XML10, /Perl), Any-Remove, Any-Name and Name-Any are implemented by the rule pipeline");
     }
     return OutputBytes;
 }
@@ -670,6 +725,19 @@ struct TransformAnalysis {
     //  same transform rules (see alignEntityGroups).
     std::vector<ldml::EntityGroupPlan> entityGroups;
     std::vector<int> entityGroupOfStep;
+    //  With --only-group (the transform given): the step of plan applied (an
+    //  index in plan.steps), the others and the plan's filter left out;
+    //  otherwise -1.  The plan is kept whole, so that the mode, the segments
+    //  and the labels of the groups, and thus the names of their kernels, are
+    //  those of the whole transform (its kernels found in the object cache).
+    int onlyStep = -1;
+    //  With --only-group, for a step within a span of front letters (see
+    //  attachFrontLetters): the step beginning the span, if another (its
+    //  front-letter revisits applied before the step, for the placeholders and
+    //  their mask), or -1; and whether the span ends after the step (the
+    //  letters then placed after it).
+    int onlyFrontBegin = -1;
+    bool onlyFrontEnd = false;
 };
 
 class TransformAnalyzer {
@@ -805,8 +873,7 @@ static bool isImplementedBuiltIn(const std::string & canonicalName) {
 //  for (by name, or as stages of the transforms whose rules invoke them), if
 //  xlit is built with ICU (unless --use-ICU=0): planned as implementable.
 static bool isICUBuiltIn(const std::string & canonicalName) {
-    return (canonicalName == "Any-BreakInternal" || canonicalName == "Any-Name" || canonicalName == "Name-Any")
-           && UseICU != "0" && xlit::ICUTransform::available();
+    return canonicalName == "Any-BreakInternal" && UseICU != "0" && xlit::ICUTransform::available();
 }
 
 static std::string printCodepoints(const std::u32string & s) {
@@ -817,6 +884,43 @@ static std::string printCodepoints(const std::u32string & s) {
         out += buf;
     }
     return out.empty() ? "(empty)" : out;
+}
+
+//  With --only-group=n: the analysis applying only the n-th conversion step of
+//  its plan (see TransformAnalysis::onlyStep).  The problems of the transforms
+//  invoked are dropped, as they are not applied; the problems of the rules
+//  (not tied to a step) are kept.  A group within a span of front letters
+//  begun or ended by other steps (see attachFrontLetters) is applied with the
+//  kernels of the span's beginning before it (the placeholders and their mask,
+//  see RulePipelineBuilder::frontLettersBegin) and of its end after it (the
+//  letters placed): see TransformAnalysis::onlyFrontBegin and onlyFrontEnd.
+static void restrictToGroup(TransformAnalysis & a, unsigned n) {
+    size_t groups = 0;
+    int begin = -1;         // the step beginning the span of front letters the step is in, if any
+    for (size_t i = 0; i < a.plan.steps.size(); i++) {
+        const ldml::TransformStep & step = a.plan.steps[i];
+        if (step.hasFrontLetters) begin = static_cast<int>(i);
+        if (step.kind != ldml::TransformStep::Kind::Conversion || ++groups != n) {
+            if (step.frontLettersEnd) begin = -1;
+            continue;
+        }
+        if (begin >= 0) {
+            if (begin != static_cast<int>(i)) a.onlyFrontBegin = begin;
+            a.onlyFrontEnd = !step.frontLettersEnd;
+        }
+        a.onlyStep = static_cast<int>(i);
+        std::vector<std::string> problems;
+        for (std::string & p : a.problems) {
+            if (p.compare(0, 18, "unknown transform ") == 0 || p.compare(0, 24, "unimplemented transform ") == 0) continue;
+            problems.push_back(std::move(p));
+        }
+        a.problems = std::move(problems);
+        a.implementable = a.problems.empty();
+        return;
+    }
+    a.problems.push_back("--only-group=" + std::to_string(n) + ": the transform has " + std::to_string(groups)
+                         + " conversion group" + (groups == 1 ? "" : "s"));
+    a.implementable = false;
 }
 
 const TransformAnalysis & TransformAnalyzer::analyze(const ldml::TransformEntry * entry) {
@@ -837,6 +941,7 @@ const TransformAnalysis & TransformAnalyzer::analyze(const ldml::TransformEntry 
     try {
         const std::vector<ldml::Rule *> parsed = ldml::parseTransformRules(ldml::extractTRules(readFile(entry->file)));
         a = analyzeRules(parsed, entry->direction);
+        if (OnlyGroup > 0 && name == OnlyGroupTransform) restrictToGroup(a, OnlyGroup);
     } catch (const std::exception & e) {
         a.problems.push_back(std::string("rules not loaded: ") + e.what());
         a.implementable = false;
@@ -1480,7 +1585,7 @@ TransformAnalysis TransformAnalyzer::analyzeRules(const std::vector<ldml::Rule *
         }
         blockingMarkProblems(a.plan, mRegistry, a.plan.problems);
         a.problems = a.plan.problems;
-        if (EntityGroups) alignEntityGroups(extracted, a);
+        if (EntityGroups != cl::boolOrDefault::BOU_FALSE) alignEntityGroups(extracted, a);
         //  The bit changes of the subgroups of a group are combined, assuming that
         //  no two rules of a group may apply at the same position.
         if (dstats.overlapsAfter > 0) {
@@ -1536,6 +1641,15 @@ static void printPlan(const std::string & label, const TransformAnalysis & a,
                       const TransformAnalyzer::ShapeChoice * choice = nullptr,
                       const std::function<std::string (const ldml::TransformStep &)> & transformNote = nullptr) {
     toolio::out() << label << ": " << (a.implementable ? "implementable" : "not implementable") << "\n";
+    if (a.onlyStep >= 0) {
+        toolio::out() << "  --only-group=" << OnlyGroup << ": only step " << (a.onlyStep + 1)
+                      << " applied (the filter and the other steps left out)\n";
+        if (a.onlyFrontBegin >= 0) {
+            toolio::out() << "  --only-group: with the front-letter revisits of step " << (a.onlyFrontBegin + 1)
+                          << " before it (the placeholders and their mask)\n";
+        }
+        if (a.onlyFrontEnd) toolio::out() << "  --only-group: with the front letters placed after it\n";
+    }
     for (const std::string & p : a.problems) {
         std::string shown = p;
         if (p.size() > 160) {
@@ -6481,6 +6595,8 @@ private:
 //  The fused kernel of a chunk of the rules of a conversion group (see above),
 //  given the classes of fusedClassSets in Classes.  Out holds the stream sets
 //  for its outputs, as given by FusedLayout.
+//  The FusedRules kernels constructed (see regularFusedKernels).
+static size_t FusedRulesConstructed = 0;
 class FusedRules final : public pablo::PabloKernel {
 public:
     FusedRules(LLVMTypeSystemInterface & ts, FusedRulesConfig config, StreamSet * U21, StreamSet * Classes, StreamSet * InText,
@@ -6527,6 +6643,7 @@ private:
           return v;
       }()),
       mSignature(std::move(sig)) {
+        FusedRulesConstructed++;
         unsigned extent = 0;
         if (localCarriesBlocker(mConfig, extent).empty() && extent > 0) addAttribute(kernel::LocalCarries(extent));
         if (LLVM_UNLIKELY(ClassLayerReport)) reportClassLayer();
@@ -9000,12 +9117,11 @@ void FusedRules::reportClassLayer() const {
     };
     const std::vector<UCD::UnicodeSet> sets = fusedClassSets(mConfig);
     std::set<UCD::codepoint_t> blocks;
-    size_t external = 0, explicitChars = 0;
+    size_t external = 0;
     for (const UCD::UnicodeSet & set : sets) {
         std::set<UCD::codepoint_t> b;
         if (!layerBlocks(set, b)) { external++; continue; }
         blocks.insert(b.begin(), b.end());
-        explicitChars += set.size() <= (maxSetBlocks << shift) ? set.size() : 0;
     }
     unsigned codeBits = 0;
     while ((1u << codeBits) <= blocks.size()) codeBits++;
@@ -11217,8 +11333,10 @@ private:
     Staged hexJava(StreamSet * U21);
     Staged hexEscapes(const HexEncoding & form, StreamSet * U21);
     Staged hexXML10(StreamSet * U21);
+    Staged anyName(StreamSet * U21);
     Staged hexDecode(unsigned forms, StreamSet * U21);
     Staged remove(StreamSet * U21);
+    Staged nameAny(StreamSet * U21);
     StreamSet * wordBoundaries(StreamSet * U21);
     Staged maskedStringOverrides(const std::vector<std::pair<UCD::property_t, StreamSet *>> & overrides, StreamSet * U21);
     StreamSet * matchPattern(re::RE * engineBefore, re::RE * engineAfter, const std::vector<re::RE *> & text,
@@ -11543,8 +11661,10 @@ StreamSet * RulePipelineBuilder::builtIn(const std::string & name, StreamSet * U
     if (name == "Any-Hex/Java") return inStep(hexJava(U21));
     if (const HexEncoding * form = hexEncoding(name)) return inStep(hexEscapes(*form, U21));
     if (name == "Any-Hex/XML10") return inStep(hexXML10(U21));
+    if (name == "Any-Name") return inStep(anyName(U21));
     if (const unsigned forms = hexDecodeForms(name)) return inStep(hexDecode(forms, U21));
     if (name == "Any-Remove") return inStep(remove(U21));
+    if (name == "Name-Any") return inStep(nameAny(U21));
     llvm::report_fatal_error(llvm::StringRef("xlit: built-in transform " + name + " is not implemented"));
 }
 
@@ -11559,6 +11679,29 @@ Staged RulePipelineBuilder::hexDecode(unsigned forms, StreamSet * U21) {
     for (StreamSet * keep : keeps) positions.remove(keep);
     SHOW_BIXNUM(decoded);
     return Staged(decoded, std::move(positions));
+}
+
+//  Name-Any: the escapes \N{name} decoded (kernel::NameAnyPipeline, on the
+//  codepoints), each within a run of the filter's characters, if any (as ICU
+//  applies a filtered transform to each run); the rest of each escape decoded
+//  deleted.
+Staged RulePipelineBuilder::nameAny(StreamSet * U21) {
+    PipelineBuilder & P = mP;
+    StreamSet * regionStarts = nullptr, * regionFollows = nullptr;
+    if (StreamSet * const mask = activeMask()) {
+        regionStarts = P.CreateStreamSet(1);
+        regionFollows = P.CreateStreamSet(1);
+        P.CreateKernelCall<RegionEdges>(mask, regionStarts, regionFollows);
+    }
+    StreamSet * const decoded = P.CreateStreamSet(21, 1);
+    StreamSet * const keep = P.CreateStreamSet(1);
+    NameAnyPipeline(P, U21, decoded, keep, regionStarts, regionFollows);
+    StreamSet * const kept = P.CreateStreamSet(21, 1);
+    FilterByMask(P, keep, decoded, kept);
+    SHOW_BIXNUM(kept);
+    PositionMap positions;
+    positions.remove(keep);
+    return Staged(kept, std::move(positions));
 }
 
 //  Any-Remove: the characters within the filter deleted; without a filter,
@@ -11863,6 +12006,25 @@ Staged RulePipelineBuilder::hexXML10(StreamSet * U21) {
         XMLDecimalPipeline(P, Selected, Dec);
         SHOW_BIXNUM(Dec);
         return Dec;
+    });
+}
+
+//  Any-Name: each character replaced by its name, \N{...} (UnicodeNamePipeline:
+//  the names written into a buffer of the output length by the name writers), the
+//  ASCII bytes of the names zero-extended to codepoints -- a context-free,
+//  single-character mapping, so within a mask only the masked characters need be
+//  converted (localCharacterMapping, with the characters by name length).
+Staged RulePipelineBuilder::anyName(StreamSet * U21) {
+    return localCharacterMapping(U21, UnicodeNameLengthSets(), [&](StreamSet * Selected) {
+        PipelineBuilder & P = mP;
+        StreamSet * const NameBytes = P.CreateStreamSet(1, 8);
+        UnicodeNamePipeline(P, Selected, NameBytes);
+        SHOW_BYTES(NameBytes);
+        StreamSet * const NameBasis = BasisOf(P, NameBytes);
+        StreamSet * const Names = P.CreateStreamSet(21, 1);
+        P.CreateKernelCall<ZeroExtendASCII_to_U21>(NameBasis, Names);
+        SHOW_BIXNUM(Names);
+        return Names;
     });
 }
 
@@ -14858,6 +15020,11 @@ static const TransformAnalyzer::ShapeChoice & shapeChoice(const ldml::TransformR
     if (f != analyzer.mShapeChoices.end()) return f->second;
     TransformAnalyzer::ShapeChoice choice;
     const TransformAnalysis & a = analyzer.analyze(entry);
+    //  (--only-group: the group by the regular plan, its shape groups being
+    //  those of the whole transform.)
+    if (OnlyGroup > 0 && entry->canonicalName == OnlyGroupTransform) {
+        return analyzer.mShapeChoices.emplace(entry->canonicalName, std::move(choice)).first->second;
+    }
     //  The segments of each plan, by their transform rules.
     std::vector<std::string> regularTransforms, shapeTransforms;
     std::vector<std::vector<const ldml::TransformStep *>> regularSegments(1);
@@ -15254,6 +15421,8 @@ private:
     StreamSet * builtIn(const std::string & name, StreamSet * Basis);
     StreamSet * normalization(const std::string & name, StreamSet * Basis);
     Staged maskedNormalization(const std::string & name, StreamSet * Basis);
+    Staged nameAny(StreamSet * Basis);
+    StreamSet * anyName(StreamSet * Basis);
     //  The input mode of the Any-NFC being applied (see NormalizationFrames::input).
     NormalizationInput mNFC_Input = NormalizationInput::Any;
     StreamSet * caseMapping(const std::string & name, StreamSet * Basis);
@@ -15365,6 +15534,7 @@ static std::string hybridProblem(const ldml::TransformStep & step) {
 //  unless it is a built-in of Unicode mode, applied by its shape groups, or not
 //  by the regular plan).  With bounded, the groups that are not line-bound too.
 static std::string entityStepProblem(const TransformAnalysis & a, size_t i, bool bounded);
+static std::string selectionFigures(const TransformAnalysis & a, size_t i, bool utf8);
 static std::string utf8StepProblem(const ldml::TransformRegistry & registry, TransformAnalyzer & analyzer,
                                    const ldml::TransformStep & step, bool bounded,
                                    const TransformAnalysis * a = nullptr, bool entities = false) {
@@ -15571,6 +15741,9 @@ StreamSet * UTF8PipelineBuilder::unicodeSegment(const std::string & label, const
                                       a.entityGroupOfStep.begin() + static_cast<std::ptrdiff_t>(j));
     }
     part.plan.filter = nullptr;
+    //  (--only-group: the step within the segment.)
+    if (a.onlyStep >= 0) part.onlyStep = a.onlyStep - static_cast<int>(i);
+    if (a.onlyFrontBegin >= 0) part.onlyFrontBegin = a.onlyFrontBegin - static_cast<int>(i);
     part.problems.clear();
     part.plan.problems.clear();
     part.implementable = true;
@@ -15593,7 +15766,9 @@ StreamSet * UTF8PipelineBuilder::applyAnalysis(const std::string & name, const T
     const bool outermost = mDepth++ == 0;
     const bool invokedWithFilter = mInvokedWithFilter;
     mInvokedWithFilter = false;
-    if (a.plan.filter) {
+    //  (--only-group: without the filter, see TransformAnalysis::onlyStep.)
+    const bool filter = a.plan.filter && a.onlyStep < 0;
+    if (filter) {
         pushFilter(a.plan.filterSet, Basis);
         checkMasks(name + ": its filter", Basis);
     }
@@ -15601,7 +15776,7 @@ StreamSet * UTF8PipelineBuilder::applyAnalysis(const std::string & name, const T
     //  or the one it is invoked with (see TransformMask::insertBefore; its
     //  insertion rules are applied in a Unicode segment).
     if (a.plan.steps.size() == 1 && a.plan.steps[0].kind == ldml::TransformStep::Kind::Conversion
-        && (a.plan.filter || invokedWithFilter) && !mMasks.empty()) {
+        && (filter || invokedWithFilter) && !mMasks.empty()) {
         mMasks.insertAnywhere();
     }
     size_t group = 0;
@@ -15609,12 +15784,26 @@ StreamSet * UTF8PipelineBuilder::applyAnalysis(const std::string & name, const T
     //  (Mixed modes: the Unicode segments, see mixedSegments.)
     std::vector<size_t> unicodeEnd(a.plan.steps.size(), 0);
     if (MixedModes) {
-        for (const MixedSegment & m : mixedSegments(mRegistry, mAnalyzer, a, mBounded, EntityGroups)) {
+        for (const MixedSegment & m : mixedSegments(mRegistry, mAnalyzer, a, mBounded, entityGroupsOn())) {
             if (m.unicode) unicodeEnd[m.begin] = m.end;
         }
     }
     for (size_t i = 0; i < a.plan.steps.size(); ) {
         const ldml::TransformStep & step = a.plan.steps[i];
+        //  (--only-group: the other steps and segments left out, counted as
+        //  without it, so that the group keeps its label.)
+        const bool only = a.onlyStep >= 0;
+        const size_t o = static_cast<size_t>(a.onlyStep);
+        if (only && unicodeEnd[i] && !(i <= o && o < unicodeEnd[i])) {
+            ++mSegments;
+            i = unicodeEnd[i];
+            continue;
+        }
+        if (only && !unicodeEnd[i] && i != o) {
+            if (step.kind == ldml::TransformStep::Kind::Conversion) ++group;
+            i++;
+            continue;
+        }
         if (unicodeEnd[i]) {
             const size_t j = unicodeEnd[i];
             mFrames->begin(i, j, mRegistry);
@@ -15635,13 +15824,15 @@ StreamSet * UTF8PipelineBuilder::applyAnalysis(const std::string & name, const T
             mGroupLabel = name + "G" + std::to_string(++group);
             //  (With --entity-groups: a group its entity plan applies, in the
             //  hybrid, before the other paths; doc/ldml-entity-groups-plan.md.)
-            const std::string notByEntities = !EntityGroups ? std::string("off")
+            const std::string notByEntities = !entityGroupsOn() ? std::string("off")
                 : entityStepProblem(a, i, mBounded && !groupLineBound(step));
-            if (EntityGroups && EntityGroupsTrace) {
+            if (entityGroupsOn() && EntityGroupsTrace) {
                 llvm::errs() << "entity groups: " << mGroupLabel << ": "
-                             << (notByEntities.empty() ? "applied" : "not applied: " + notByEntities) << " (UTF-8 mode)\n";
+                             << (notByEntities.empty() ? "applied" : "not applied: " + notByEntities) << " (UTF-8 mode)"
+                             << (notByEntities.empty() && EntityGroups == cl::boolOrDefault::BOU_UNSET ? " (selected: " + selectionFigures(a, i, true) + ")" : "")
+                             << "\n";
             }
-            if (EntityGroups && notByEntities.empty()) {
+            if (entityGroupsOn() && notByEntities.empty()) {
                 const size_t kernels = mP.getNumOfKernelCalls();
                 Basis = entityHybridGroup(a.entityGroups[a.entityGroupOfStep[i]], Basis, mBounded && !groupLineBound(step));
                 if (outermost && mGroupCounts && groupRules(step) > 0) mGroupCounts->push_back({groupRules(step), mP.getNumOfKernelCalls() - kernels});
@@ -15654,16 +15845,78 @@ StreamSet * UTF8PipelineBuilder::applyAnalysis(const std::string & name, const T
         i++;
     }
     mFrames->exit();
-    if (a.plan.filter) popFilter();
+    if (filter) popFilter();
     mDepth--;
     return Basis;
+}
+
+//  The transforms (for the pipelines of regularFusedKernels; set by run).
+static const ldml::TransformRegistry * SelectionRegistry = nullptr;
+
+//  The FusedRules kernels of step i of a by the regular plan: the step built
+//  alone, as by --entity-groups=0, in a pipeline that is not compiled (as
+//  shapeChoice counts), in UTF-8 mode (utf8: the hybrid) or Unicode mode.  By
+//  the group's first source rule, which the copies of an analysis share.
+static size_t regularFusedKernels(const TransformAnalysis & a, size_t i, bool utf8) {
+    const ldml::EntityGroupPlan & g = a.entityGroups[a.entityGroupOfStep[i]];
+    static std::map<std::pair<const void *, bool>, size_t> counts;
+    const std::pair<const void *, bool> key{g.rules.empty() ? static_cast<const void *>(&a.plan.steps[i]) : g.rules.front().rule, utf8};
+    auto f = counts.find(key);
+    if (f != counts.end()) return f->second;
+    static std::unique_ptr<CPUDriver> counting;
+    if (!counting) counting = std::make_unique<CPUDriver>("xlit-counting");
+    auto P = CreatePipeline(*counting, Input<uint32_t>("useMMap"), Input<uint32_t>("inputFileDescriptor"), Input<uint32_t>("outputFD"));
+    StreamSet * const ByteStream = P.CreateStreamSet(1, 8);
+    P.CreateKernelCall<FDSourceKernel>(P.getInputScalar("useMMap"), P.getInputScalar("inputFileDescriptor"), ByteStream);
+    TransformAnalyzer analyzer(*SelectionRegistry);
+    TransformAnalysis segment;
+    segment.implementable = true;
+    segment.plan.steps.push_back(a.plan.steps[i]);
+    struct Suspend {
+        Suspend() {EntityGroupsSuspended++;}
+        ~Suspend() {EntityGroupsSuspended--;}
+    } suspend;
+    const size_t before = FusedRulesConstructed;
+    if (utf8) {
+        UTF8PipelineBuilder builder(P, *SelectionRegistry, analyzer);
+        builder.applyAnalysis("Count", segment, BasisOf(P, ByteStream));
+    } else {
+        RulePipelineBuilder builder(P, *SelectionRegistry, analyzer);
+        builder.omitICUBuiltIns();
+        builder.applyAnalysis(segment, U21_Of(P, BasisOf(P, ByteStream)));
+    }
+    return counts.emplace(key, FusedRulesConstructed - before).first->second;
+}
+
+//  Why a group the entity plan accepts (step i of a) is left to the other
+//  paths by default, or "": the selection rule, from the run times of 242
+//  groups at 1 and 4 threads (with --only-group), picks a group whose regular
+//  plan has at least 8 FusedRules kernels (nF) for at most 1000 rules (P,
+//  those of the plan), or whose rules planning multiplied by at least 1.25
+//  (P against the group's source rules, S) for at least 100 rules.  With
+//  --entity-groups=1, every group the plan accepts.
+static std::string selectionFigures(const TransformAnalysis & a, size_t i, bool utf8) {
+    return std::to_string(regularFusedKernels(a, i, utf8)) + " FusedRules kernels in the regular plan, "
+           + std::to_string(groupRules(a.plan.steps[i])) + " rules from "
+           + std::to_string(a.entityGroups[a.entityGroupOfStep[i]].rules.size());
+}
+static std::string entitySelectionProblem(const TransformAnalysis & a, size_t i, bool utf8) {
+    if (EntityGroups == cl::boolOrDefault::BOU_TRUE) return "";
+    const size_t P = groupRules(a.plan.steps[i]);
+    const size_t S = a.entityGroups[a.entityGroupOfStep[i]].rules.size();
+    //  (The kernels are counted only if the rules leave the choice open: building
+    //  a group's regular plan to count them costs as much as building it.)
+    const bool select = (S > 0 && 4 * P >= 5 * S && P >= 100) || (P <= 1000 && regularFusedKernels(a, i, utf8) >= 8);
+    if (select) return "";
+    return "not selected: " + (P > 1000 ? std::to_string(P) + " rules from " + std::to_string(S) : selectionFigures(a, i, utf8))
+           + " (--entity-groups=1 to apply)";
 }
 
 //  Why a step of an analysis is not applied by its entity plan (outside a
 //  filter), or "": its group's plan, no regions bounding a group whose contexts
 //  are not line-bound, and no parts of other kinds.
 static std::string entityStepProblem(const TransformAnalysis & a, size_t i, bool bounded) {
-    if (!EntityGroups) return "off";
+    if (!entityGroupsOn()) return "off";
     const int e = i < a.entityGroupOfStep.size() ? a.entityGroupOfStep[i] : -1;
     if (e < 0) return "no source group corresponds to the step";
     const ldml::TransformStep & step = a.plan.steps[i];
@@ -15671,7 +15924,8 @@ static std::string entityStepProblem(const TransformAnalysis & a, size_t i, bool
     if (step.hasFrontLetters || step.frontLettersEnd || !step.chainRevisitRules.empty() || !step.markRunEditRules.empty()
         || !step.prefixRuns.empty() || !step.deferred.empty() || !step.copyCaptures.empty()
         || !step.captureReplacements.empty() || !step.insertions.empty()) return "parts the plan does not cover";
-    return entityStep2Problem(a.entityGroups[e]);
+    const std::string problem = entityStep2Problem(a.entityGroups[e]);
+    return problem.empty() ? entitySelectionProblem(a, i, true) : problem;
 }
 
 //  A group by its entity plan in the hybrid (see
@@ -15761,7 +16015,8 @@ StreamSet * UTF8PipelineBuilder::conversionGroup(const ldml::TransformStep & ste
 //  The built-in transforms of UTF-8 mode (see utf8BuiltIn).
 static bool utf8BuiltIn(const std::string & name) {
     return name == "Any-Null" || name == "Any-NFD" || name == "Any-NFKD" || name == "Any-NFC" || name == "Any-NFKC" ||
-           name == "Any-Lower" || name == "Any-Upper" || hexEncoding(name) != nullptr;
+           name == "Any-Lower" || name == "Any-Upper" || name == "Any-Name" || name == "Name-Any" ||
+           hexEncoding(name) != nullptr;
 }
 
 StreamSet * UTF8PipelineBuilder::builtIn(const std::string & name, StreamSet * Basis) {
@@ -15775,7 +16030,31 @@ StreamSet * UTF8PipelineBuilder::builtIn(const std::string & name, StreamSet * B
     }
     if (name == "Any-Lower" || name == "Any-Upper") return caseMapping(name, Basis);
     if (const HexEncoding * form = hexEncoding(name)) return hexEscapes(*form, Basis);
+    if (name == "Any-Name") return anyName(Basis);
+    if (name == "Name-Any") return inStep(nameAny(Basis));
     llvm::report_fatal_error(llvm::StringRef("xlit: built-in transform " + name + " not in UTF-8 mode"));
+}
+
+//  Name-Any on the UTF-8 code units (see RulePipelineBuilder::nameAny): each
+//  decoded character written in UTF-8 over the first code units of its
+//  escape, and the rest of the escape deleted.
+Staged UTF8PipelineBuilder::nameAny(StreamSet * Basis) {
+    PipelineBuilder & P = mP;
+    StreamSet * regionStarts = nullptr, * regionFollows = nullptr;
+    if (StreamSet * const mask = mMasks.active()) {
+        regionStarts = P.CreateStreamSet(1);
+        regionFollows = P.CreateStreamSet(1);
+        P.CreateKernelCall<RegionEdges>(mask, regionStarts, regionFollows);
+    }
+    StreamSet * const decoded = P.CreateStreamSet(8, 1);
+    StreamSet * const keep = P.CreateStreamSet(1);
+    NameAnyPipeline(P, Basis, decoded, keep, regionStarts, regionFollows);
+    StreamSet * const kept = P.CreateStreamSet(8, 1);
+    FilterByMask(P, keep, decoded, kept);
+    SHOW_BIXNUM(kept);
+    PositionMap positions;
+    positions.remove(keep);
+    return Staged(kept, std::move(positions));
 }
 
 //  The normalization forms, focused (as in the nfd, nfkd and nfc tools), from
@@ -16087,6 +16366,70 @@ StreamSet * UTF8PipelineBuilder::hexEscapes(const HexEncoding & form, StreamSet 
     P.CreateKernelCall<CharClassesKernel>(classes, Basis, Finals, pablo::BitMovementMode::Advance);
     unsigned bits = 0;
     while ((maxCount >> bits) != 0) bits++;
+    StreamSet * const InsertBixNum = P.CreateStreamSet(bits);
+    P.CreateKernelCall<UTF8_MaskedInsertionCounts>(counts, Finals, mask, InsertBixNum);
+    SHOW_BIXNUM(InsertBixNum);
+    StreamSet * const SpreadMask = P.CreateStreamSet(1);
+    InsertionSpreadMask(P, InsertBixNum, SpreadMask, kernel::InsertPosition::After);
+    PositionMap positions;
+    positions.insert(SpreadMask);
+    StreamSet * const placement = mMasks.mapped(mask, positions);
+    SHOW_STREAM(placement);
+    StreamSet * const Merged = P.CreateStreamSet(8);
+    MergeByMask(P, placement, Mapped, NonSelected, Merged);
+    SHOW_BIXNUM(Merged);
+    return inStep(Staged(Merged, std::move(positions)));
+}
+
+//  Any-Name on the UTF-8 code units: UnicodeNamePipeline writes the name of each
+//  character, \N{...}, for its first byte, so its output is the UTF-8 text of the
+//  names.  As with hexEscapes, within a mask only the masked characters are
+//  converted, and positions are inserted after the final byte of each (a name is
+//  longer than the UTF-8 sequence it replaces).
+StreamSet * UTF8PipelineBuilder::anyName(StreamSet * Basis) {
+    PipelineBuilder & P = mP;
+    auto convert = [&](StreamSet * Selected) {
+        StreamSet * const NameBytes = P.CreateStreamSet(1, 8);
+        UnicodeNamePipeline(P, Selected, NameBytes);
+        SHOW_BYTES(NameBytes);
+        return BasisOf(P, NameBytes);
+    };
+    StreamSet * const mask = mMasks.active();
+    if (!mask) return convert(Basis);
+    StreamSet * const Selected = P.CreateStreamSet(8);
+    FilterByMask(P, mask, Basis, Selected);
+    StreamSet * const NonSelected = P.CreateStreamSet(8);
+    FilterByMask(P, mMasks.complement(mask), Basis, NonSelected);
+    StreamSet * const Mapped = convert(Selected);
+    //  The number of positions inserted after each character: the length of
+    //  its name less that of its UTF-8 sequence, as a bixnum (classes by bit,
+    //  each with the count of its bit: there are too many distinct counts for
+    //  a class of each).
+    static const UCD::UnicodeSet byLength[4] = {UCD::UnicodeSet(0, 0x7F), UCD::UnicodeSet(0x80, 0x7FF),
+                                                UCD::UnicodeSet(0x800, 0xFFFF), UCD::UnicodeSet(0x10000, 0x10FFFF)};
+    std::vector<UCD::UnicodeSet> bitSets;
+    for (const auto & l : UnicodeNameLengthSets()) {
+        for (unsigned n = 1; n <= 4; n++) {
+            const UCD::UnicodeSet chars = l.second & byLength[n - 1];
+            if (chars.empty()) continue;
+            assert (l.first > n);
+            const unsigned count = l.first - n;
+            for (unsigned b = 0; (count >> b) != 0; b++) {
+                if (bitSets.size() <= b) bitSets.resize(b + 1);
+                if ((count >> b) & 1) bitSets[b] = bitSets[b] + chars;
+            }
+        }
+    }
+    const unsigned bits = bitSets.size();
+    std::vector<unsigned> counts;
+    std::vector<re::CC *> classes;
+    for (unsigned b = 0; b < bits; b++) {
+        counts.push_back(1u << b);
+        classes.push_back(re::makeCC(bitSets[b], &cc::Unicode));
+    }
+    //  (The classes marked at the final bytes: CharClassesKernel's Advance mode.)
+    StreamSet * const Finals = P.CreateStreamSet(classes.size());
+    P.CreateKernelCall<CharClassesKernel>(classes, Basis, Finals, pablo::BitMovementMode::Advance);
     StreamSet * const InsertBixNum = P.CreateStreamSet(bits);
     P.CreateKernelCall<UTF8_MaskedInsertionCounts>(counts, Finals, mask, InsertBixNum);
     SHOW_BIXNUM(InsertBixNum);
@@ -16825,11 +17168,13 @@ StreamSet * RulePipelineBuilder::applyAnalysis(const TransformAnalysis & a, Stre
     StreamSet * const nextDeletedRunAfter = mNextDeletedRunAfter;
     mNextDeletedRunEnds = nullptr;
     mNextDeletedRunAfter = nullptr;
-    if (a.plan.filter) pushFilter(a.plan.filterSet, U21);
+    //  (--only-group: without the filter, see TransformAnalysis::onlyStep.)
+    const bool filter = a.plan.filter && a.onlyStep < 0;
+    if (filter) pushFilter(a.plan.filterSet, U21);
     //  A transform of one conversion group inserts anywhere within its own filter,
     //  or the one it is invoked with (see TransformMask::insertBefore).
     if (a.plan.steps.size() == 1 && a.plan.steps[0].kind == ldml::TransformStep::Kind::Conversion
-        && (a.plan.filter || invokedWithFilter)) {
+        && (filter || invokedWithFilter)) {
         mMasks.insertAnywhere();
     }
     //  The segments applied by their shape groups (see TransformAnalyzer::
@@ -16842,6 +17187,12 @@ StreamSet * RulePipelineBuilder::applyAnalysis(const TransformAnalysis & a, Stre
     mFrames->enter(a);
     for (const ldml::TransformStep & step : a.plan.steps) {
         const size_t i = static_cast<size_t>(&step - a.plan.steps.data());
+        //  (--only-group: the other steps left out, counted as without it, so
+        //  that the group keeps its label.)
+        if (a.onlyStep >= 0 && i != static_cast<size_t>(a.onlyStep)) {
+            if (step.kind == ldml::TransformStep::Kind::Transform) segment++; else group++;
+            continue;
+        }
         mFrames->begin(i, i + 1, mRegistry);
         if (step.kind == ldml::TransformStep::Kind::Transform) {
             segment++;
@@ -16871,8 +17222,12 @@ StreamSet * RulePipelineBuilder::applyAnalysis(const TransformAnalysis & a, Stre
         } else {
             mGroupLabel = mTransformLabel + "G" + std::to_string(++group);
             const size_t kernels = mP.getNumOfKernelCalls();
-            if (step.hasFrontLetters) {
-                U21 = inStep(frontLettersBegin(step, U21));
+            //  (--only-group: within a span of front letters begun by another
+            //  step, that step's beginning, see TransformAnalysis::onlyFrontBegin.)
+            const bool frontBegin = a.onlyStep >= 0 && a.onlyFrontBegin >= 0;
+            if (step.hasFrontLetters || frontBegin) {
+                const ldml::TransformStep & beginning = frontBegin ? a.plan.steps[static_cast<size_t>(a.onlyFrontBegin)] : step;
+                U21 = inStep(frontLettersBegin(beginning, U21));
                 //  (The placeholders kept out of the steps: out of every mask, and
                 //  without one, by a mask of the other positions.)
                 mMasks.pushTracked(mFrontLetterMask);
@@ -16887,7 +17242,7 @@ StreamSet * RulePipelineBuilder::applyAnalysis(const TransformAnalysis & a, Stre
             const int entity = i < a.entityGroupOfStep.size() ? a.entityGroupOfStep[i] : -1;
             //  (Why not, if not: see --entity-groups-trace.)
             std::string notByEntities;
-            if (EntityGroups) {
+            if (entityGroupsOn()) {
                 if (entity < 0) notByEntities = "no source group corresponds to the step";
                 else if (mBytes) notByEntities = "UTF-8 mode (the hybrid)";
                 else if (mDeletedRunEnds || mDeletedRunAfter) notByEntities = "after deleted runs";
@@ -16895,11 +17250,14 @@ StreamSet * RulePipelineBuilder::applyAnalysis(const TransformAnalysis & a, Stre
                          || !step.prefixRuns.empty() || !step.deferred.empty() || !step.captureReplacements.empty()
                          || !step.insertions.empty()) notByEntities = "parts the plan does not cover";
                 else notByEntities = entityStep2Problem(a.entityGroups[entity]);
+                if (notByEntities.empty()) notByEntities = entitySelectionProblem(a, i, false);
             }
-            const bool byEntities = EntityGroups && notByEntities.empty();
-            if (EntityGroupsTrace && EntityGroups) {
+            const bool byEntities = entityGroupsOn() && notByEntities.empty();
+            if (EntityGroupsTrace && entityGroupsOn()) {
                 llvm::errs() << "entity groups: " << mGroupLabel << ": "
-                             << (byEntities ? "applied" : "not applied: " + notByEntities) << "\n";
+                             << (byEntities ? "applied" : "not applied: " + notByEntities)
+                             << (byEntities && EntityGroups == cl::boolOrDefault::BOU_UNSET ? " (selected: " + selectionFigures(a, i, false) + ")" : "")
+                             << "\n";
             }
             if (byEntities) {
                 U21 = inStep(entityGroup(a.entityGroups[entity], U21, groupLineBound(step) ? nullptr : boundedRegions()));
@@ -16907,13 +17265,13 @@ StreamSet * RulePipelineBuilder::applyAnalysis(const TransformAnalysis & a, Stre
                 U21 = inStep(conversionGroup(step, U21));
             }
             if (!step.deferred.empty()) U21 = inStep(deferredRules(step, U21));
-            if (step.frontLettersEnd) U21 = frontLettersEnd(step, U21);
+            if (step.frontLettersEnd || (a.onlyStep >= 0 && a.onlyFrontEnd)) U21 = frontLettersEnd(step, U21);
             if (outermost && groupRules(step) > 0) mGroupCounts.push_back({groupRules(step), mP.getNumOfKernelCalls() - kernels});
         }
         mFrames->end();
     }
     mFrames->exit();
-    if (a.plan.filter) popFilter();
+    if (filter) popFilter();
     mShapeChoice = choice;
     mDeletedRunEnds = deletedRunEnds;
     mNextDeletedRunEnds = nextDeletedRunEnds;
@@ -18627,9 +18985,10 @@ static int printKernelCounts(const ldml::TransformRegistry & registry, const ldm
     //  regular plan does not implement it; otherwise its segments by the plan
     //  with fewer kernels, see shapeChoice.  The groups and rules are then
     //  those built.)
-    const bool byShapeGroups = ApplyShapeGroups && !entry->isBuiltIn() && !a.implementable
+    const bool byShapeGroups = ApplyShapeGroups && OnlyGroup == 0 && !entry->isBuiltIn() && !a.implementable
                                && analyzer.shapeGroupsOf(entry).applicable;
     for (const ldml::TransformStep & step : a.plan.steps) {
+        if (a.onlyStep >= 0 && &step - a.plan.steps.data() != a.onlyStep) continue;
         if (step.kind == ldml::TransformStep::Kind::Conversion && groupRules(step) > 0) {
             groups++;
             rules += groupRules(step);
@@ -18842,9 +19201,9 @@ static RegionScope regionScope(const ldml::TransformRegistry & registry, Transfo
     if (entry->isBuiltIn()) {
         static const std::vector<std::string> supported = {
             "Any-Null", "Any-Upper", "Any-Lower", "Any-Title", "Any-NFD", "Any-NFKD", "Any-NFC", "Any-NFKC",
-            "Any-FCD", "Any-FCC", "Any-Remove", "Any-Hex", "Any-Hex/Java", "Any-Hex/Unicode", "Any-Hex/C", "Any-Hex/XML", "Any-Hex/XML10",
+            "Any-FCD", "Any-FCC", "Any-Remove", "Any-Name", "Any-Hex", "Any-Hex/Java", "Any-Hex/Unicode", "Any-Hex/C", "Any-Hex/XML", "Any-Hex/XML10",
             "Any-Hex/Perl", "Any-CaseFold", "Hex-Any", "Hex-Any/Java", "Hex-Any/C", "Hex-Any/Perl", "Hex-Any/Unicode", "Hex-Any/XML",
-            "Hex-Any/XML10"};
+            "Hex-Any/XML10", "Name-Any"};
         if (std::find(supported.begin(), supported.end(), entry->canonicalName) != supported.end()) return RegionScope();
         //  (Applied by ICU: each line a text, in the process; see icuLinesRunner.)
         if (isICUBuiltIn(entry->canonicalName)) {
@@ -19244,7 +19603,7 @@ static void printMode(TransformAnalyzer & analyzer, const ldml::TransformEntry *
         toolio::out() << "  mode: mixed:";
         const char * sep = "";
         const TransformAnalysis & analysis = analyzer.analyze(entry);
-        const bool entities = EntityGroups;
+        const bool entities = entityGroupsOn();
         for (const MixedSegment & m : mixedSegments(analyzer.registry(), analyzer, analysis, bounded, entities)) {
             if (m.unicode) {
                 toolio::out() << sep << range(m.begin, m.end) << " Unicode (" << m.why << ")";
@@ -21015,6 +21374,7 @@ static int run(int argc, char *argv[]) {
     codegen::ParseCommandLineOptions(argc, argv, {&XlitOptions, &toolio::InputOutputOptions, &FocusedTransformOptions(), &codegen::JIT_InfoOptions, &codegen::InstrumentationOptions});
 
     ldml::TransformRegistry registry;
+    SelectionRegistry = &registry;
     const std::string dir = TransformsDir.empty() ? ldml::defaultTransformDirectory() : TransformsDir;
     std::vector<std::string> warnings;
     // Without the default directory (no CLDR checkout), the built-in transforms
@@ -21032,6 +21392,10 @@ static int run(int argc, char *argv[]) {
     }
 
     if (!RulesFile.empty()) {
+        if (OnlyGroup > 0) {
+            llvm::errs() << "Error: --only-group applies to a transform given by name, not to --rules-file\n";
+            return 1;
+        }
         //  Only one positional argument is expected (the input file); if it was
         //  parsed as TransformName (the first positional), it is the input file.
         std::string inputFile = InputFile;
@@ -21153,6 +21517,22 @@ static int run(int argc, char *argv[]) {
         }
         return 1;
     }
+    if (OnlyGroup > 0) {
+        if (entry->isBuiltIn()) {
+            llvm::errs() << "Error: --only-group: " << entry->canonicalName << " is a built-in transform\n";
+            return 1;
+        }
+        OnlyGroupTransform = entry->canonicalName;
+        //  (Never ICU in its place: a group that cannot be applied on its own
+        //  is an error.)
+        TransformAnalyzer probe(registry);
+        const TransformAnalysis & a = probe.analyze(entry);
+        if (a.onlyStep < 0 || !a.implementable) {
+            llvm::errs() << "Error: --only-group=" << OnlyGroup << " of " << entry->canonicalName << ": "
+                         << (a.problems.empty() ? std::string("not implementable") : a.problems.back()) << "\n";
+            return 2;
+        }
+    }
     if (KernelCounts) return printKernelCounts(registry, entry);
     if (DivCodeCodes) {
         if (entry->isBuiltIn()) {
@@ -21195,7 +21575,7 @@ static int run(int argc, char *argv[]) {
         //  With --apply-shape-groups, the plan applied (see RulePipelineBuilder::
         //  transform): by the shape groups, for a transform the regular plan
         //  does not implement; otherwise, segment by segment.
-        if (ApplyShapeGroups && !entry->isBuiltIn()) {
+        if (ApplyShapeGroups && OnlyGroup == 0 && !entry->isBuiltIn()) {
             const TransformAnalyzer::ShapeGroups & groups = analyzer.shapeGroupsOf(entry);
             if (!a.implementable && groups.applicable) {
                 toolio::out() << label << ": implementable by shape groups (the regular plan is not)\n";
@@ -21269,7 +21649,7 @@ static int run(int argc, char *argv[]) {
     //  (With --apply-shape-groups, a transform the regular plan does not
     //  implement may be applied by its shape groups; one it does is applied
     //  with its segments chosen by kernels, see shapeChoice.)
-    const bool byShapeGroups = ApplyShapeGroups && !entry->isBuiltIn() && !analyzer.analyze(entry).implementable
+    const bool byShapeGroups = ApplyShapeGroups && OnlyGroup == 0 && !entry->isBuiltIn() && !analyzer.analyze(entry).implementable
                                && analyzer.shapeGroupsOf(entry).applicable;
     const bool implemented = impl != implementedTransforms.end() || analyzer.analyze(entry).implementable || byShapeGroups;
     bool wholeICU = !byShapeGroups && (icu->selected(entry, TransformName) || (entry->isBuiltIn() && isICUBuiltIn(entry->canonicalName)));
@@ -21285,7 +21665,9 @@ static int run(int argc, char *argv[]) {
     };
     bool staged = false;
     if (!wholeICU && !entry->isBuiltIn() && !byShapeGroups) {
-        for (const ldml::TransformStep & step : analyzer.analyze(entry).plan.steps) {
+        const TransformAnalysis & a = analyzer.analyze(entry);
+        for (const ldml::TransformStep & step : a.plan.steps) {
+            if (a.onlyStep >= 0 && &step - a.plan.steps.data() != a.onlyStep) continue;
             staged |= step.kind == ldml::TransformStep::Kind::Transform && byICU(step);
         }
         if (!staged && !implemented) return notImplemented("");
@@ -21322,7 +21704,8 @@ static int run(int argc, char *argv[]) {
                         && impl->second != Transform::HexUnicode
                         && impl->second != Transform::HexC && impl->second != Transform::HexXML && impl->second != Transform::HexXML10
                         && impl->second != Transform::HexPerl && impl->second != Transform::HexDecode
-                        && impl->second != Transform::Remove;
+                        && impl->second != Transform::Remove && impl->second != Transform::Name
+                        && impl->second != Transform::NameDecode;
     //  (With --lines, the lines as regions where every component supports it,
     //  by the rule pipeline.)
     const RegionScope scope = regionScope(registry, analyzer, entry);

@@ -1456,4 +1456,43 @@ xéé
 <grepcase regexp="(?&lt;=😀(?=[é😀][é😀]))" datafile="lookahead_in_lookbehind_mixed_lengths" greplines="2 4"/>
 <grepcase regexp="(?&lt;=(?![b😀][é😀b])[中é😀])é" datafile="lookahead_in_lookbehind_mixed_lengths" greplines="2 5 6"/>
 <grepcase regexp="(?&lt;!(?=😀[é😀])[中é😀])é" datafile="lookahead_in_lookbehind_mixed_lengths" greplines="2 3 5 6"/>
+
+<!-- Binary files (GNU grep semantics); each @ is written as a NUL byte.
+     In binary mode, NUL bytes also end lines: abc, def, xyz, abc.
+     With -a, lines end only at newlines: abc@def, xyz, abc. -->
+<datafile id="binary_nul" nul="@">abc@def
+xyz
+abc
+</datafile>
+<grepcase regexp="abc" datafile="binary_nul" flags="-n" greplines="1 4"/>
+<grepcase regexp="abc" datafile="binary_nul" flags="-c" greplines="1 4"/>
+<grepcase regexp="abc" datafile="binary_nul" flags="-l" greplines="1 4"/>
+<grepcase regexp="abc" datafile="binary_nul" flags="-L" greplines="1 4"/>
+<grepcase regexp="abc" datafile="binary_nul" flags="-q" greplines="1 4"/>
+<grepcase regexp="qqq" datafile="binary_nul" flags="-n" greplines=""/>
+<grepcase regexp="qqq" datafile="binary_nul" flags="-L" greplines=""/>
+<grepcase regexp="xyz" datafile="binary_nul" flags="-v" greplines="3"/>
+<grepcase regexp="xyz" datafile="binary_nul" flags="-v -c" greplines="3"/>
+<grepcase regexp="def" datafile="binary_nul" flags="-x" greplines="2"/>
+<grepcase regexp="def" datafile="binary_nul" flags="-x -c" greplines="2"/>
+<grepcase regexp="c.d" datafile="binary_nul" flags="-c" greplines=""/>
+<grepcase regexp="abc" datafile="binary_nul" flags="--binary-files=binary -c" greplines="1 4"/>
+<grepcase regexp="abc" datafile="binary_nul" flags="-I" greplines="1 4"/>
+<grepcase regexp="abc" datafile="binary_nul" flags="-I -c" greplines="1 4"/>
+<grepcase regexp="abc" datafile="binary_nul" flags="-I -l" greplines="1 4"/>
+<grepcase regexp="abc" datafile="binary_nul" flags="-I -L" greplines="1 4"/>
+<grepcase regexp="abc" datafile="binary_nul" flags="-I -q" greplines="1 4"/>
+<grepcase regexp="xyz" datafile="binary_nul" flags="-I -v -c" greplines="2"/>
+<grepcase regexp="abc" datafile="binary_nul" flags="--binary-files=without-match -c" greplines="1 4"/>
+<grepcase regexp="abc" datafile="binary_nul" flags="-a" greplines="1 3"/>
+<grepcase regexp="abc" datafile="binary_nul" flags="-a -n" greplines="1 3"/>
+<grepcase regexp="abc" datafile="binary_nul" flags="--text -c" greplines="1 3"/>
+<grepcase regexp="xyz" datafile="binary_nul" flags="-a -v -c" greplines="2"/>
+<grepcase regexp="abc" datafile="binary_nul" flags="--binary-files=text" greplines="1 3"/>
+<grepcase regexp="abc" datafile="binary_nul" flags="-I -a" greplines="1 3"/>
+<grepcase regexp="abc" datafile="binary_nul" flags="-a -I -c" greplines="1 3"/>
+<grepcase regexp="abc" datafile="binary_nul" flags="--binary-files=without-match -a" greplines="1 3"/>
+<grepcase regexp="abc" datafile="binary_nul" flags="-a --binary-files=without-match -c" greplines="1 3"/>
+<grepcase regexp="abc" datafile="binary_nul" flags="-aI -c" greplines="1 3"/>
+<grepcase regexp="abc" datafile="binary_nul" flags="-Ia -n" greplines="1 3"/>
 </greptest>

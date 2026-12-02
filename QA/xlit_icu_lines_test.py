@@ -5,12 +5,14 @@
 #  xlit --lines with the transforms or steps that ICU applies
 #  (doc/masked-transforms-plan.md, step 11): in one run, without a pipeline
 #  run (or a pipe) for each line.  A transform that ICU applies as a whole
-#  (a rules file xlit does not implement), and the built-ins ICU
-#  applies (Any-Name, Name-Any, Any-BreakInternal), are applied by ICU to each
+#  (a rules file xlit does not implement), and the built-in ICU
+#  applies (Any-BreakInternal), are applied by ICU to each
 #  line as a text of its own, in the process (icuLinesRunner, as uconv -x
 #  does); a transform with ICU stages (Thai-Latn) has its xlit stages applied
 #  once to all the lines (as regions) and its ICU stages line by line.  The
 #  expected results are ICU's (each line a text); the plan must say one run.
+#  The built-ins Any-Name and Name-Any (see NATIVE) are xlit's own, each line
+#  a region.
 #  Skipped if xlit is built without ICU.
 #
 #  xlit_icu_lines_test.py <xlit binary> [--extended-testing]
@@ -21,6 +23,9 @@ import sys
 import tempfile
 
 from xlit_test_mode import EXTENDED
+
+# The cases xlit applies itself, not ICU line by line.
+NATIVE = {"Any-Name", "Name-Any"}
 
 # (transform name or rules file text, input, expected output)
 CASES = [
@@ -41,7 +46,7 @@ def main():
     xlit = sys.argv[1]
     failures = 0
     with tempfile.TemporaryDirectory() as tmp:
-        probe = subprocess.run([xlit, "Any-Name", os.devnull], capture_output=True)
+        probe = subprocess.run([xlit, "Any-BreakInternal", os.devnull], capture_output=True)
         if probe.returncode != 0:
             print("skipped: xlit is built without ICU")
             return 0
@@ -59,7 +64,8 @@ def main():
                 args.append(spec)
             plan = subprocess.run([xlit, "--plan", "--lines"] + args, capture_output=True).stdout.decode("utf-8", "replace")
             verdict = [l for l in plan.split("\n") if "region scope" in l]
-            if not verdict or "one run" not in verdict[0] or "ICU line by line" not in verdict[0]:
+            icu = spec not in NATIVE
+            if not verdict or "one run" not in verdict[0] or ("ICU line by line" in verdict[0]) != icu:
                 failures += 1
                 print("FAIL %r: %s" % (spec.split("\n")[0], verdict))
             run = subprocess.run([xlit, "--lines"] + args + [path], capture_output=True)

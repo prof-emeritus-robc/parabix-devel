@@ -698,6 +698,7 @@ add_subdirectory(lib/kernel/scan)
 add_subdirectory(lib/kernel/streamutils)
 add_subdirectory(lib/kernel/unicode)
 add_subdirectory(lib/kernel/unicode/normalization)
+add_subdirectory(lib/kernel/unicode/names)
 add_subdirectory(lib/kernel/util)
 add_subdirectory(lib/kernel/illustrator)
 
@@ -969,6 +970,11 @@ add_test(
   NAME xlit_icu_test
   WORKING_DIRECTORY ${QA_DIR}
   COMMAND python3 xlit_icu_test.py ${BIN_DIR}/xlit)
+
+add_test(
+  NAME xlit_name_any_test
+  WORKING_DIRECTORY ${QA_DIR}
+  COMMAND python3 xlit_name_any_test.py ${BIN_DIR}/xlit)
 
 add_test(
   NAME xlit_possessive_lookahead_test

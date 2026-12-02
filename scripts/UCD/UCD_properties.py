@@ -122,14 +122,19 @@ CodepointProperty_template = r"""    namespace ${prop_enum_up}_ns {
 def buffer_allocation_length(buffer_length):
     return (max(buffer_length,1) + 255) & -256
 
-def emit_string_property(f, property_code, null_set, reflexive_set, cp_value_map, template = StringProperty_template):
+#  The explicitly defined codepoints are in order; a codepoint with several
+#  values (cp_extra_values, of a multi-valued property) is repeated, once for
+#  each of its values, its first value first (GetStringValue's).
+def emit_string_property(f, property_code, null_set, reflexive_set, cp_value_map, template = StringProperty_template, cp_extra_values = {}):
     s = string.Template(template)
-    cps = sorted(cp_value_map.keys())
+    cps = []
     string_buffer = ""
     buffer_offsets = [0]
-    for cp in cps:
-        string_buffer += cp_value_map[cp] + "\n"
-        buffer_offsets.append(len(string_buffer.encode("utf-8")))
+    for cp in sorted(cp_value_map.keys()):
+        for value in [cp_value_map[cp]] + cp_extra_values.get(cp, []):
+            cps.append(cp)
+            string_buffer += value + "\n"
+            buffer_offsets.append(len(string_buffer.encode("utf-8")))
     buffer_length = buffer_offsets[-1]
     f.write(s.substitute(prop_enum = property_code,
                          prop_enum_up = property_code.upper(),
@@ -483,7 +488,8 @@ class UCD_generator():
         elif isinstance(property_object, CodePointPropertyObject):
             emit_codepoint_property(f, property_code, property_object.null_str_set, property_object.reflexive_set, property_object.cp_value_map)
         elif isinstance(property_object, StringPropertyObject):
-            emit_string_property(f, property_code, property_object.null_str_set, property_object.reflexive_set, property_object.cp_value_map)
+            emit_string_property(f, property_code, property_object.null_str_set, property_object.reflexive_set, property_object.cp_value_map,
+                                 cp_extra_values = property_object.cp_extra_values)
         elif isinstance(property_object, StringOverridePropertyObject):
             emit_string_override_property(f, property_code, property_object.overridden_code, property_object.overridden_set, property_object.maxLgth, property_object.cp_value_map)
         elif isinstance(property_object, NumericPropertyObject):
@@ -539,7 +545,9 @@ class UCD_generator():
         cformat.close_cpp_file(f)
         self.property_data_headers.append(basename)
 
-    def generate_multicolumn_properties_file(self, filename_root, prop_code_list):
+    def generate_multicolumn_properties_file(self, filename_root, prop_code_list, multi_valued = []):
+        for p in multi_valued:
+            self.property_object_map[p].setMultiValued()
         props = parse_multicolumn_property_data(filename_root + '.txt', self.property_object_map, self.property_lookup_map, prop_code_list)
         #(props, prop_map) = parse_UCD_codepoint_name_map(filename_root + '.txt', self.property_lookup_map)
         basename = os.path.basename(filename_root)
@@ -824,7 +832,8 @@ def UCD_main():
 
     ucd.generate_SpecialCasing()
 
-    ucd.generate_multicolumn_properties_file('NameAliases', ['Name_Alias', 'Alias_Kind'])
+    # Every alias of a codepoint (NULL and NUL, ...).
+    ucd.generate_multicolumn_properties_file('NameAliases', ['Name_Alias', 'Alias_Kind'], multi_valued = ['Name_Alias'])
 
     #
     # The Age property

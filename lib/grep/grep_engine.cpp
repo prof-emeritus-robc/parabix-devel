@@ -975,12 +975,12 @@ uint64_t GrepEngine::doGrep(const std::vector<std::string> & fileNames, std::ost
             buf.release();
         }
         if (handler.binaryFileSignalled()) {
-            msgs << "Binary file " << fileLabel(fileName) << "\n";
+            // --binary-files=without-match: the search stopped at a NUL byte, and
+            // a binary file has no matches.
+            grepResult = 0;
         }
-        else {
-            showResult(grepResult, fileName, strm);
-            resultTotal += grepResult;
-        }
+        showResult(grepResult, fileName, strm);
+        resultTotal += grepResult;
     }
     return resultTotal;
 }
@@ -1065,30 +1065,45 @@ uint64_t EmitMatchesEngine::doGrep(const std::vector<std::string> & fileNames, s
                 }
             }
         }
-        bool skip_binary_file = false;
-        if (detectsBinaryByNull()) {
-            auto null_byte_ptr = memchr(accum.mBatchBuffer, char (0), bytes_read);
-            if (null_byte_ptr != nullptr) { // Binary file;
-                skip_binary_file = true;
-                if (mBinaryFilesMode != argv::WithoutMatch) {
-                    msgs << "Binary file: " << fileLabel(fileNames[0]) << " skipped.\n";
-                }
-            }
+        // A file with a NUL byte is binary (as in GNU grep).  With --binary-files=without-match
+        // it has no matches.  With --binary-files=binary, its lines are not printed: the
+        // search runs to the first match with the output discarded, and a match is reported
+        // by a message.
+        const bool binary_file = detectsBinaryByNull() && (memchr(accum.mBatchBuffer, char (0), bytes_read) != nullptr);
+        if (binary_file && (mBinaryFilesMode == argv::WithoutMatch)) {
+            buf.release();
+            return 0;
         }
-        if (!skip_binary_file) {
-            const char terminator = (mGrepRecordBreak == GrepRecordBreakKind::Null) ? '\0' : '\n';
-            if (mReplacement && (accum.mBatchBuffer[bytes_read - 1] != terminator)) {
-                // The search and replace requires a text that ends with a line break.
-                char * const terminated = alloc.allocate(bytes_read + 1, 0);
-                memcpy(terminated, accum.mBatchBuffer, bytes_read);
-                terminated[bytes_read] = terminator;
-                f(terminated, bytes_read + 1, accum, mMaxCount);
-                alloc.deallocate(terminated, 0);
-            } else {
-                f(accum.mBatchBuffer, bytes_read, accum, mMaxCount);
-            }
+        std::ostringstream discarded;
+        EmitMatch probe(false, false, false, false, mGrepRecordBreak);
+        if (binary_file) {
+            probe.setStringStream(&discarded);
+            probe.mFileNames.push_back(accum.mFileNames[0]);
+            probe.mFileStartPositions.push_back(static_cast<size_t>(0));
+            probe.setFileLabel(probe.mFileNames[0]);
+            probe.mFileStartLineNumbers.push_back(~static_cast<size_t>(0));
+            probe.mBatchBuffer = accum.mBatchBuffer;
+        }
+        EmitMatch & target = binary_file ? probe : accum;
+        const size_t maxCount = binary_file ? 1 : mMaxCount;
+        const char terminator = (mGrepRecordBreak == GrepRecordBreakKind::Null) ? '\0' : '\n';
+        if (mReplacement && (accum.mBatchBuffer[bytes_read - 1] != terminator)) {
+            // The search and replace requires a text that ends with a line break.
+            char * const terminated = alloc.allocate(bytes_read + 1, 0);
+            memcpy(terminated, accum.mBatchBuffer, bytes_read);
+            terminated[bytes_read] = terminator;
+            f(terminated, bytes_read + 1, target, maxCount);
+            alloc.deallocate(terminated, 0);
+        } else {
+            f(accum.mBatchBuffer, bytes_read, target, maxCount);
         }
         buf.release();
+        if (binary_file) {
+            if (probe.mLineCount == 0) return 0;
+            msgs << "icgrep: " << fileLabel(fileNames[0]) << ": binary file matches\n";
+            grepMatchFound = true;
+            return 1;
+        }
         if (accum.mLineCount > 0) grepMatchFound = true;
         return accum.mLineCount;
     }
@@ -1103,6 +1118,7 @@ uint64_t EmitMatchesEngine::doGrep(const std::vector<std::string> & fileNames, s
         llvm::report_fatal_error(llvm::StringRef("Unable to allocate batch buffer of size: ") + std::to_string(mBatchSize));
     }
     char * current_base = accum.mBatchBuffer;
+    uint64_t binaryFileMatches = 0;
     for (unsigned i = 0; i < fileNames.size(); i++) {
         int32_t fd = openFile(fileNames[i], msgs);
         filesExamined++;
@@ -1132,9 +1148,10 @@ uint64_t EmitMatchesEngine::doGrep(const std::vector<std::string> & fileNames, s
         if (detectsBinaryByNull()) {
             auto null_byte_ptr = memchr(current_base, char (0), bytes_read);
             if (null_byte_ptr != nullptr) { // Binary file;
-                // Silently skip in the WithoutMatch mode
+                // Silently skip in the WithoutMatch mode; otherwise search it on
+                // its own, to report whether it matches.
                 if (mBinaryFilesMode != argv::WithoutMatch) {
-                    msgs << "Binary file: " << fileLabel(fileNames[i]) << " skipped.\n";
+                    binaryFileMatches += doGrep(std::vector<std::string>{fileNames[i]}, strm, msgs);
                 }
                 continue;
             }
@@ -1173,6 +1190,7 @@ uint64_t EmitMatchesEngine::doGrep(const std::vector<std::string> & fileNames, s
         }
         accum.mLineCount += doGrep(remainingFileNames, strm, msgs);
     }
+    accum.mLineCount += binaryFileMatches;
     if (accum.mLineCount > 0) grepMatchFound = true;
     return accum.mLineCount;
 }

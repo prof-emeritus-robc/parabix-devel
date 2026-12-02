@@ -368,7 +368,8 @@ public:
     Value * subtractLookahead(KernelBuilder & b, const BufferPort & inputPort, Value * const itemCount);
 
     unsigned getPopCountStepSize(const StreamSetPort inputRefPort) const;
-    Value * getPartialSumItemCount(KernelBuilder & b, const BufferPort &port, Value * const previouslyTransferred, Value * const offset, StringRef location) const;
+    // offsetInItems: the offset is a number of reference items, not of strides (of the step size).
+    Value * getPartialSumItemCount(KernelBuilder & b, const BufferPort &port, Value * const previouslyTransferred, Value * const offset, StringRef location, const bool offsetInItems = false) const;
     Value * getMaximumNumOfPartialSumStrides(KernelBuilder & b, const BufferPort &port, Value * const numOfLinearStrides);
     void splatMultiStepPartialSumValues(KernelBuilder & b);
 

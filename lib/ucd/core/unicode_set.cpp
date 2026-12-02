@@ -1462,8 +1462,8 @@ UnicodeSet::UnicodeSet(const UnicodeSet && other) noexcept
 , mQuads(other.mQuads)
 , mRunLength(other.mRunLength)
 , mQuadLength(other.mQuadLength)
-, mRunCapacity(other.mRunLength)
-, mQuadCapacity(other.mQuadLength) {
+, mRunCapacity(other.mRunCapacity)
+, mQuadCapacity(other.mQuadCapacity) {
     assert (verify(mRuns, other.mRunLength, mQuads, other.mQuadLength));
 }
 

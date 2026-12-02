@@ -19,16 +19,19 @@ SRC
     utf16gen.cpp
     utf8_charmap.cpp
     utf8_wellformed.cpp
+    naming.cpp
 DEPS
     kernel.bitwise
     kernel.pipeline
     kernel.streamutils
     re.unicode
+    unicode.algo
     pablo.compiler
     pablo.bixnum
 # kernel.bitwise and kernel.streamutils are linked only to build pipelines from their kernels.
 CODEGEN_DEPS
     re.unicode
+    unicode.algo
     pablo.compiler
     pablo.bixnum
 )

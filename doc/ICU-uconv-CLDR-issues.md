@@ -625,6 +625,64 @@ UTF-8 mode a surrogate encoded in the output is treated as an isolated or
 paired one wherever it comes from, as the text has been made well-formed
 before (none is in the input), so no distinction of its origin is needed.
 
+### Name-Any reads names loosely, and code point labels of any form
+
+xlit's Name-Any (`kernel::NameAnyPipeline`, `include/kernel/unicode/names/name_any.h`)
+follows the principle of reading its input loosely and writing only
+well-formed output: an escape `\N{...}` is replaced by the character it
+names whenever a reading of the name denotes one, and is otherwise left
+unchanged; the output is always well-formed UTF-8 (a surrogate, or a value
+beyond U+10FFFF, names no character). ICU's Name-Any is a point of
+comparison, not the specification. The design choices where xlit reads more
+than ICU, with the cases of `QA/xlit_name_any_test.py` (ICU as observed
+2026-12-02: ICU4C 78.3 through `uconv`, ICU4J 78.3, ICU4C 79.1 through
+`xlit --use-ICU`):
+
+- **Loose matching (UAX #44, LM2).** Case, whitespace, `_` and medial hyphens
+  are ignored: `\N{LATIN_SMALL_LETTER_A}`, `\N{LATINSMALLLETTERA}` and
+  `\N{latin-small letter-sharp s}` are `a`, `a` and `ß`, and
+  `\N{WHITE SMILING-FACE}` is U+263A. ICU 78.3 (ICU4C and ICU4J) ignores only
+  case; ICU 79.1 also missing spaces and medial hyphens (all but the first
+  example), but not `_`.
+- **Name aliases.** All of a character's `Name_Alias` values are names: the
+  corrections, control names and abbreviations (`\N{BYTE ORDER MARK}`,
+  `\N{BOM}`, `\N{LINE FEED}`, `\N{end of line}`, `\N{HT}`, ...). No ICU
+  reads them.
+- **Algorithmic names, loosely.** An algorithmic prefix with 4 to 6
+  hexadecimal digits is read as the code point, whatever the prefix's range
+  (`\N{CJK UNIFIED IDEOGRAPH-0041}` is `A`), with leading zeros allowed
+  (`\N{CJK UNIFIED IDEOGRAPH-04E00}`), and any prefix in algorithmic form is
+  read the same way (`\N{FOO-0041}` is `A`), after the names themselves (so
+  `\N{WHITE SMILING-FACE}` is not U+FACE). No ICU reads a value outside the
+  prefix's range or another prefix; ICU4J 78.3 and ICU4C 79.1 read the leading
+  zeros, ICU4C 78.3 does not.
+- **Code point labels of any form, decoded, never looked up.** A name
+  enclosed in `<` and `>` (whitespace and `_` ignored) is a code point label:
+  `<`, anything, `-`, 4 to 6 hexadecimal digits, `>` is the code point of the
+  digits, whatever kind the label claims, and any other `<...>` names no
+  character. This reads the Unicode Standard's labels (§4.8.2: `<control-0009>`,
+  `<noncharacter-FDD0>`, `<private-use-E000>`, `<reserved-0378>`), ICU's
+  (`<private use area-E000>`, `<unassigned-0378>`), and those written for
+  another Unicode version (ICU 78's `<unassigned-0558>` is U+0558, assigned
+  in Unicode 18.0). ICU reads only its own two forms, and ICU 79.1 its
+  `<unassigned-X>` only where X is unassigned in Unicode 18.0. Labels are
+  decoded by the fast path (`HexNamePattern`), or, written with whitespace
+  within them, by `NameAnyLookup` before any lookup of names.
+- **Whitespace, a line break too, within a name**, except with `--lines`,
+  where an escape does not span lines.
+
+Escapes longer than `kernel::NameLookupLimit` (256 bytes) are left unchanged.
+
+**Round trips.** Any-Name writes the Unicode Standard's labels, but Name-Any
+must invert the Any-Name of any implementation: `QA/xlit_roundtrip_test.py`
+escapes a sample text (private use on the BMP and planes 15 and 16,
+noncharacters, controls, unassigned code points, characters new in Unicode
+18.0, supplementary characters, ...) with the Any-Name of xlit, uconv and
+ICU4J, and checks that xlit's Name-Any gives the text back exactly; likewise
+each Any-Hex form with Hex-Any. ICU itself does not: its Name-Any leaves
+xlit's `<private-use-...>` and `<reserved-...>` unchanged, and ICU 78.3 cannot
+read the names of the characters new in Unicode 18.0.
+
 ## Flaws in documentation
 
 Read on 2026-11-22: UTS #35 Part 2, section Transforms (revision 79, CLDR 49,

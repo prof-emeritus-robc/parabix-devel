@@ -67,9 +67,12 @@ std::string LooseNameKey(const std::string & name);
 //   - LATIN CAPITAL LETTER x, LATIN SMALL LETTER x (the letter, its case set);
 //   - an algorithmic name prefix (NamePrefix) followed by 4 to 6 hexadecimal
 //     digits, of the kinds whose names no individual name matches loosely
-//     (see HexFastPathKinds), and the code point labels (<control-0009>, ...):
-//     any value but a surrogate, up to 10FFFF, whatever the kind's range (a
-//     loose reading, unlike ICU's);
+//     (see HexFastPathKinds): any value but a surrogate, up to 10FFFF,
+//     whatever the kind's range (a loose reading, unlike ICU's);
+//   - any code point label: '<', the characters of a name (but '<' and '>'),
+//     '-', the digits, '>' (<control-0009>, <private-use-E000>, ICU's
+//     <private use area-E000> and <unassigned-0378>, ...), whatever kind it
+//     claims, the value likewise;
 //   - HANGUL SYLLABLE followed by the Jamo short names of a syllable.
 //  The decoded character is written in the first positions of a window
 //  within the escape (the letter; the hexadecimal digits; the 2 positions
@@ -127,15 +130,19 @@ protected:
     void generatePabloMethod() override;
 };
 
-//  The character named in an escape (the text between its braces), or -1:
+//  The character named in an escape (the text between its braces), or -1.
+//  A code point label (a name enclosed in '<' and '>', whitespace and '_'
+//  ignored) is never looked up: '<', anything, '-', 4 to 6 hexadecimal digits,
+//  '>' is the code point of the digits, whatever kind the label claims (the
+//  Unicode Standard's <control-0009>, <private-use-E000>, <reserved-0378>, ICU's
+//  <private use area-E000> and <unassigned-0378>, ...), and any other label
+//  names no character.  Other names are, in this order:
 //   - the Name property, the name aliases (Name_Alias: all of each
 //     codepoint's, e.g. LINE FEED, LF, NEW LINE, END OF LINE, EOL), and the
 //     ASCII letters, matched loosely (by LooseNameKey);
 //   - the algorithmic names (an algorithmic name prefix with 4 to 6
 //     hexadecimal digits, HANGUL SYLLABLE with Jamo short names), matched
 //     loosely;
-//   - the code point labels (<control-0009>, ...), in either case, with
-//     whitespace and '_' ignored;
 //   - failing these, any name ending with '-' then 4 to 6 hexadecimal digits
 //     (and possibly whitespace), as the value: a loose reading of names in
 //     algorithmic form.

@@ -17,6 +17,9 @@
 #     zeros; any prefix in algorithmic form (FOO-0041), after the Name
 #     property (WHITE SMILING-FACE is U+263A, not U+FACE);
 #   - the code point labels <private-use-...> and <reserved-...>;
+#   - any other label <...-HHHH> (4 to 6 hexadecimal digits), as the code
+#     point (ICU reads its own <private use area-...> and <unassigned-...>,
+#     the latter only for code points unassigned in its Unicode version);
 #   - whitespace (a line break) within a name, but for --lines, where an
 #     escape does not span lines;
 #   - the name aliases (Name_Alias, all of them: LINE FEED, LF, BYTE ORDER
@@ -79,6 +82,20 @@ CASES = [
     ("\\N{TIBETAN MARK BKA- SHOG GI MGO RGYAN}", "\u0fd0"),
     ("\\N{LINE FEED}", "\n"),
     ("\\N{end of line}", "\n"),
+    # ICU's code point labels (as ICU 78 reads them too), and any other label
+    # '<', anything, '-', 4 to 6 hexadecimal digits, '>' (ICU: unchanged, below).
+    ("\\N{<private use area-E000>}", "\ue000"),
+    ("\\N{<private use area-F0000>}", "\U000f0000"),
+    ("\\N{<unassigned-0378>}", "\u0378"),
+    ("\\N{<private use area-D800>}", "\\N{<private use area-D800>}"),
+    ("\\N{<unassigned-110000>}", "\\N{<unassigned-110000>}"),
+    ("\\N{<private use area-41>}", "\\N{<private use area-41>}"),
+    ("\\N{<UNASSIGNED-0558>}", "\u0558"),
+    # (ICU 79: unchanged, U+0558 being assigned in Unicode 18)
+    ("\\N{<any_thing-0041>}", "A"),
+    # (ICU: unchanged)
+    ("\\N{< some label - 00e9 >}", "\u00e9"),
+    # (ICU: unchanged)
 ]
 
 # Filtered (rules file text, input, expected): an escape is decoded only

@@ -241,9 +241,15 @@ re::RE * HexNamePattern() {
     std::string alts;
     for (unsigned k : HexFastPathKinds()) {
         const std::string & prefix = UnicodeNames::NamePrefix(static_cast<UnicodeNames::NameKind>(k));
+        if (prefix[0] == '<') continue;     // (the labels: all of them below)
         if (!alts.empty()) alts += "|";
-        alts += phrasePattern(prefix) + hexValuePattern() + (prefix[0] == '<' ? ">" : "");
+        alts += phrasePattern(prefix) + hexValuePattern();
     }
+    //  Any code point label: '<', the characters of a name (but '<' and '>'), '-',
+    //  the digits, '>' -- the Unicode Standard's (<control-0009>, <private-use-E000>,
+    //  ...), ICU's (<private use area-E000>, <unassigned-0378>), anyone's: the
+    //  code point is decoded, whatever kind the label claims, never looked up.
+    alts += "|<[A-Za-z0-9\\t-\\r _-]*-" + hexValuePattern() + ">";
     return re::RE_Parser::parse(openPattern() + "(?:" + alts + ")" + closePattern());
 }
 
@@ -698,21 +704,33 @@ int64_t algorithmicLookup(const std::string & key) {
     return -1;
 }
 
-//  A code point label, or -1.
-int64_t labelLookup(const std::string & name) {
+//  The text of a name without whitespace and '_', in lower case: for a code
+//  point label, '<' ... '>'.
+std::string labelText(const std::string & name) {
     std::string s;
     for (char c : name) {
         if (c == '_' || std::isspace(static_cast<unsigned char>(c))) continue;
         s += static_cast<char>(std::tolower(static_cast<unsigned char>(c)));
     }
-    if (s.size() < 2 || s.front() != '<' || s.back() != '>') return -1;
-    for (unsigned k = 0; k <= static_cast<unsigned>(UnicodeNames::Reserved); k++) {
-        const std::string & prefix = UnicodeNames::NamePrefix(static_cast<UnicodeNames::NameKind>(k));
-        if (prefix.empty() || prefix[0] != '<') continue;
-        if (s.compare(0, prefix.size(), prefix) != 0) continue;
-        return hexValue(s.substr(prefix.size(), s.size() - 1 - prefix.size()));
-    }
-    return -1;
+    return s;
+}
+
+//  Whether a name is a code point label: enclosed in '<' and '>' (whitespace
+//  and '_' around them ignored).  A label is never looked up as a name.
+bool isLabel(const std::string & s) {
+    return s.size() >= 2 && s.front() == '<' && s.back() == '>';
+}
+
+//  The code point of a code point label (in the form of labelText): '<',
+//  anything, '-' and 4 to 6 hexadecimal digits, '>', decoded, whatever kind the
+//  label claims -- the Unicode Standard's (<control-0009>, <private-use-E000>,
+//  <reserved-0378>, ...), ICU's (<private use area-E000>, <unassigned-0378>),
+//  those of other implementations or Unicode versions (ICU 78's
+//  <unassigned-0558> is U+0558, assigned in 18.0) -- or -1.
+int64_t labelValue(const std::string & s) {
+    const size_t dash = s.rfind('-');
+    if (dash == std::string::npos || dash == 0) return -1;
+    return hexValue(s.substr(dash + 1, s.size() - 2 - dash));
 }
 
 //  A name in algorithmic form, with any prefix: the hexadecimal digits
@@ -728,13 +746,18 @@ int64_t genericLookup(const std::string & name) {
 }
 
 int64_t NameAnyLookup(const std::string & name) {
+    const std::string label = labelText(name);
+    if (isLabel(label)) {
+        const int64_t cp = labelValue(label);
+        return validCodepoint(cp) ? cp : -1;
+    }
     const std::string key = LooseNameKey(name);
     int64_t cp = -1;
     const auto & table = looseNameTable();
     const auto f = table.find(key);
     if (f != table.end()) {
         cp = f->second;
-    } else if ((cp = algorithmicLookup(key)) < 0 && (cp = labelLookup(name)) < 0) {
+    } else if ((cp = algorithmicLookup(key)) < 0) {
         cp = genericLookup(name);
     }
     return validCodepoint(cp) ? cp : -1;

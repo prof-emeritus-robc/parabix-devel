@@ -6,6 +6,7 @@
 
 #include <kernel/core/kernel.h>
 #include <pablo/pablo.h>
+#include <toolchain/toolchain.h>
 namespace kernel { class PipelineBuilder; }
 
 namespace kernel {
@@ -147,5 +148,60 @@ enum HexEscapeForm : unsigned {
 //
 void HexAnyPipeline(kernel::PipelineBuilder & p, unsigned forms, StreamSet * U21, StreamSet * mask, StreamSet * U21_out,
                     std::vector<StreamSet *> & keeps);
+
+//
+//  Hex-Any/C (and /Java) in UTF-8 mode: the escapes \uXXXX and \UXXXXXXXX
+//  (any 8 hexadecimal digits) decoded on the UTF-8 code units (basis: 8 streams).
+//  u4End and U8End mark the last positions of the matches of the regular
+//  expressions \\u[0-9A-Fa-f]{4} and \\U[0-9A-Fa-f]{8} (look-ahead of 5 and 9
+//  positions give their starts, from which the kernel works forward only).
+//  Without U8End (null), only \uXXXX escapes are decoded (Hex-Any/Java).
+//  With mask (not null), an escape counts only if all its positions are in it.
+//
+//  The last 4 positions of an escape receive the UTF-8 sequence of its value
+//  (the sequence of 1 to 4 bytes at the end of them, the earlier positions
+//  being deleted); the rest of the escape is deleted, as keep (1 for the
+//  positions to keep) says: the kernel produces decoded, equal to basis
+//  elsewhere, and keep, for FilterByMask.
+//
+//  An escape of a value beyond 10FFFF (a \U escape of which the first four
+//  digits are above 0010) is bad input: with UseReplacementChar, its last
+//  3 positions become the UTF-8 of U+FFFD; with DropBadInput, it is deleted.
+//  (Abort is not supported: the caller stops the text at the escape.)
+//  A value in D800..DFFF becomes the 3 bytes of its encoding (ED A0..BF xx), to
+//  be combined or replaced afterwards, as the encoded surrogates of well-formed
+//  text can come only from escapes.
+//
+class HexAnyUTF8Decode final : public pablo::PabloKernel {
+public:
+    HexAnyUTF8Decode(LLVMTypeSystemInterface & ts, StreamSet * basis, StreamSet * u4End, StreamSet * U8End,
+                     StreamSet * mask, StreamSet * decoded, StreamSet * keep, codegen::UTF8ErrorMode mode);
+protected:
+    void generatePabloMethod() override;
+private:
+    const bool mHasMask;
+    const bool mHasU8;
+    const bool mReplace;
+};
+
+//
+//  The surrogates of HexAnyUTF8Decode, in the text it has filtered (basis: 8
+//  streams): the 3 bytes of a surrogate (ED A0..BF xx) can be there only as
+//  decoded from an escape, as the text before was made well-formed.  A high
+//  surrogate (ED A0..AF xx) immediately followed by a low one (ED B0..BF xx)
+//  becomes the 4 bytes of their codepoint, in the last 4 of their 6 positions,
+//  the first 2 of which keep deletes.  An isolated surrogate is bad input: with
+//  UseReplacementChar, it becomes EF BF BD, and with DropBadInput, it is
+//  deleted.  (Abort is not supported.)  decoded is equal to basis elsewhere.
+//
+class HexAnyUTF8Surrogates final : public pablo::PabloKernel {
+public:
+    HexAnyUTF8Surrogates(LLVMTypeSystemInterface & ts, StreamSet * basis, StreamSet * decoded, StreamSet * keep,
+                         codegen::UTF8ErrorMode mode);
+protected:
+    void generatePabloMethod() override;
+private:
+    const bool mReplace;
+};
 
 }

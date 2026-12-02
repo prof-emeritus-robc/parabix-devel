@@ -1378,3 +1378,283 @@ void kernel::HexAnyPipeline(PipelineBuilder & P, unsigned forms, StreamSet * U21
     FilterByMask(P, keep2, combined, U21_out);
     keeps.push_back(keep2);
 }
+
+HexAnyUTF8Decode::HexAnyUTF8Decode(LLVMTypeSystemInterface & ts, StreamSet * basis, StreamSet * u4End, StreamSet * U8End,
+                                   StreamSet * mask, StreamSet * decoded, StreamSet * keep, codegen::UTF8ErrorMode mode)
+: PabloKernel(ts, std::string("HexAnyUTF8Decode") + (mask ? "m" : "") + (U8End ? "" : "j") +
+                  (mode == codegen::UTF8ErrorMode::UseReplacementChar ? "r" : "d"),
+              [&] {
+                  Bindings b{Binding{"basis", basis}, Binding{"u4End", u4End, FixedRate(), LookAhead(5)}};
+                  if (U8End) b.emplace_back("U8End", U8End, FixedRate(), LookAhead(9));
+                  if (mask) b.emplace_back("mask", mask, FixedRate(), LookAhead(mask && U8End ? 9 : 5));
+                  return b;
+              }(),
+              {Binding{"decoded", decoded}, Binding{"keep", keep}}),
+  mHasMask(mask != nullptr), mHasU8(U8End != nullptr), mReplace(mode == codegen::UTF8ErrorMode::UseReplacementChar) {
+    assert(basis->getNumElements() == 8 && decoded->getNumElements() == 8);
+    assert(mode != codegen::UTF8ErrorMode::Abort);
+}
+
+void HexAnyUTF8Decode::generatePabloMethod() {
+    pablo::PabloBuilder pb(getEntryScope());
+    const std::vector<PabloAST *> basis = getInputStreamSet("basis");
+    PabloAST * const u4End = getInputStreamSet("u4End")[0];
+    PabloAST * const mask = mHasMask ? getInputStreamSet("mask")[0] : nullptr;
+
+    std::vector<Var *> outVars(8);
+    for (unsigned i = 0; i < 8; i++) {
+        outVars[i] = pb.createVar("outVar" + std::to_string(i), basis[i]);
+    }
+    Var * const deletedVar = pb.createVar("deleted", pb.createZeroes());
+
+    //  The starts of the escapes (from their ends, by look-ahead): the first
+    //  position of an escape \uXXXX or \UXXXXXXXX, which has all its positions
+    //  in the mask, if any.  From these starts, the rest works forward.
+    PabloAST * const start4 = pb.createLookahead(u4End, 5);
+    PabloAST * const start8 = mHasU8 ? pb.createLookahead(getInputStreamSet("U8End")[0], 9) : pb.createZeroes();
+
+    auto nested = pb.createScope();
+    auto adv = [&](PabloAST * x, unsigned k) -> PabloAST * {return k == 0 ? x : nested.createAdvance(x, k);};
+    auto both = [&](PabloAST * a, PabloAST * b) {return nested.createAnd(a, b);};
+    auto either = [&](PabloAST * a, PabloAST * b) {return nested.createOr(a, b);};
+    auto without = [&](PabloAST * a, PabloAST * b) {return nested.createAnd(a, nested.createNot(b));};
+
+    PabloAST * s4 = start4;
+    PabloAST * s8 = start8;
+    if (mask) {
+        PabloAST * window = mask;
+        PabloAST * w4 = nullptr;
+        for (unsigned k = 1; k < (mHasU8 ? 10u : 6u); k++) {
+            window = nested.createAnd(window, nested.createLookahead(mask, k));
+            if (k == 5) w4 = window;
+        }
+        s4 = both(start4, w4);
+        if (mHasU8) s8 = both(start8, window);
+    }
+
+    //  The value of each hex digit (within an escape, where the digits are
+    //  known to be hex digits: a letter has bit 6 set), and tests of it.
+    BixNumCompiler bnc(nested);
+    BixNum low4 = bnc.Truncate(basis, 4);
+    BixNum v = bnc.Select(basis[6], bnc.AddModular(low4, 9), low4);
+    PabloAST * const nonzero = either(either(v[0], v[1]), either(v[2], v[3]));
+    PabloAST * const atLeast2 = either(either(v[1], v[2]), v[3]);
+    //  The value (bit j) of the digit k positions before.
+    auto w = [&](unsigned k, unsigned j) {return adv(v[j], k);};
+    auto nz = [&](unsigned k) {return adv(nonzero, k);};
+
+    //  The first 6 positions of a \U escape and the first 2 of a \u escape are
+    //  deleted.  The first 4 digits of a \U escape are in them: they are
+    //  tested at the 4th (the position 5 of the escape), without look-ahead.
+    PabloAST * deleted = either(s4, adv(s4, 1));
+    for (unsigned k = 0; k < 6; k++) deleted = either(deleted, adv(s8, k));
+    //  (A value beyond 10FFFF: the first four digits above 0010.)
+    PabloAST * const over5 = both(adv(s8, 5), either(either(nz(3), nz(2)), either(adv(atLeast2, 1), both(nz(1), nonzero))));
+
+    //  The last 4 positions of the escapes (i = 1..4), the \U ones apart, and
+    //  those of an escape beyond 10FFFF.
+    PabloAST * F[5], * U[5], * O[5];
+    for (unsigned i = 1; i <= 4; i++) {
+        O[i] = adv(over5, i);
+        U[i] = without(adv(s8, 5 + i), O[i]);
+        F[i] = either(adv(s4, 1 + i), U[i]);
+    }
+    //  The value of an escape is at least 0x10000 if one of the two digits (of
+    //  the \U escapes) before its 4 digits is not zero (the first two of these
+    //  digits are in the first 6 positions of the escape).
+    PabloAST * const big1 = both(either(nz(1), nz(2)), U[1]);
+    PabloAST * const big2 = both(either(nz(2), nz(3)), U[2]);
+    PabloAST * const big3 = both(either(nz(3), nz(4)), U[3]);
+    PabloAST * const big4 = both(either(nz(4), nz(5)), U[4]);
+    //  The classes of the positions: the 4th last position is the prefix F or
+    //  deleted; the 3rd last the prefix E, a suffix or deleted; the 2nd last the
+    //  prefix C or D, a suffix or deleted; the last an ASCII character or a suffix.
+    PabloAST * const prefixF = both(F[1], big1);
+    deleted = either(deleted, without(F[1], big1));
+    PabloAST * const ge800_2 = either(either(nz(1), v[3]), big2);
+    PabloAST * const suffix2 = both(F[2], big2);
+    PabloAST * const prefixE = without(both(F[2], ge800_2), big2);
+    deleted = either(deleted, without(F[2], ge800_2));
+    PabloAST * const ge800_3 = either(either(w(1, 3), nz(2)), big3);
+    PabloAST * const ge80_3 = either(either(ge800_3, nz(1)), v[3]);
+    PabloAST * const suffix3 = both(F[3], ge800_3);
+    PabloAST * const prefixCD = without(both(F[3], ge80_3), ge800_3);
+    deleted = either(deleted, without(F[3], ge80_3));
+    PabloAST * const ge80_4 = either(either(w(1, 3), either(nz(2), nz(3))), big4);
+    PabloAST * const suffix4 = both(F[4], ge80_4);
+    PabloAST * const ascii = without(F[4], ge80_4);
+
+    //  The bytes: bit b of the output at each class of position.
+    std::vector<PabloAST *> contribution(8, nested.createZeroes());
+    auto put = [&](unsigned b, PabloAST * where, PabloAST * what = nullptr) {
+        contribution[b] = either(contribution[b], what ? both(where, what) : where);
+    };
+    PabloAST * modified = either(either(prefixF, suffix2), either(prefixE, either(suffix3, prefixCD)));
+    modified = either(modified, either(ascii, suffix4));
+    //  last: 0xxxxxxx (ASCII: the low 7 bits) or 10xxxxxx
+    for (unsigned j = 0; j < 4; j++) put(j, F[4], v[j]);
+    put(4, F[4], w(1, 0));
+    put(5, F[4], w(1, 1));
+    put(6, ascii, w(1, 2));
+    put(7, suffix4);
+    //  3rd last: 110xxxxx (cp bits 10..6) or 10xxxxxx (bits 11..6)
+    PabloAST * const third = either(prefixCD, suffix3);
+    put(0, third, v[2]);
+    put(1, third, v[3]);
+    put(2, third, w(1, 0));
+    put(3, third, w(1, 1));
+    put(4, third, w(1, 2));
+    put(5, suffix3, w(1, 3));
+    put(6, prefixCD);
+    put(7, third);
+    //  2nd last: 1110xxxx (bits 15..12) or 10xxxxxx (bits 17..12)
+    PabloAST * const second = either(prefixE, suffix2);
+    for (unsigned j = 0; j < 4; j++) put(j, second, w(1, j));
+    put(4, suffix2, w(2, 0));
+    put(5, prefixE);
+    put(5, suffix2, w(2, 1));
+    put(6, prefixE);
+    put(7, second);
+    //  4th last: 11110xxx (bits 20..18)
+    put(0, prefixF, w(1, 2));
+    put(1, prefixF, w(1, 3));
+    put(2, prefixF, w(2, 0));
+    for (unsigned b = 4; b < 8; b++) put(b, prefixF);
+    //  An escape beyond 10FFFF: bad input.  Its 4th last position is deleted, and
+    //  its last 3 are U+FFFD (EF BF BD) or deleted.
+    deleted = either(deleted, O[1]);
+    if (mReplace) {
+        //  EF: 11101111, BF: 10111111, BD: 10111101
+        for (unsigned b = 0; b < 8; b++) {
+            PabloAST * where = nullptr;
+            const unsigned EF = 0xEF, BF = 0xBF, BD = 0xBD;
+            if ((EF >> b) & 1) where = O[2];
+            if ((BF >> b) & 1) where = where ? either(where, O[3]) : O[3];
+            if ((BD >> b) & 1) where = where ? either(where, O[4]) : O[4];
+            if (where) put(b, where);
+        }
+        modified = either(modified, either(O[2], either(O[3], O[4])));
+    } else {
+        deleted = either(deleted, either(O[2], either(O[3], O[4])));
+    }
+
+    for (unsigned b = 0; b < 8; b++) {
+        nested.createAssign(outVars[b], either(without(basis[b], modified), contribution[b]));
+    }
+    nested.createAssign(deletedVar, deleted);
+
+    pb.createIf(pb.createOr(start4, start8), nested);
+    for (unsigned b = 0; b < 8; b++) {
+        pb.createAssign(pb.createExtract(getOutputStreamVar("decoded"), pb.getInteger(b)), outVars[b]);
+    }
+    pb.createAssign(pb.createExtract(getOutputStreamVar("keep"), pb.getInteger(0)),
+                    pb.createInFile(pb.createNot(deletedVar)));
+}
+
+HexAnyUTF8Surrogates::HexAnyUTF8Surrogates(LLVMTypeSystemInterface & ts, StreamSet * basis, StreamSet * decoded, StreamSet * keep,
+                                           codegen::UTF8ErrorMode mode)
+: PabloKernel(ts, std::string("HexAnyUTF8Surrogates") + (mode == codegen::UTF8ErrorMode::UseReplacementChar ? "r" : "d"),
+              {Binding{"basis", basis, FixedRate(), LookAhead(4)}},
+              {Binding{"decoded", decoded}, Binding{"keep", keep}}),
+  mReplace(mode == codegen::UTF8ErrorMode::UseReplacementChar) {
+    assert(basis->getNumElements() == 8 && decoded->getNumElements() == 8);
+    assert(mode != codegen::UTF8ErrorMode::Abort);
+}
+
+void HexAnyUTF8Surrogates::generatePabloMethod() {
+    pablo::PabloBuilder pb(getEntryScope());
+    const std::vector<PabloAST *> basis = getInputStreamSet("basis");
+    std::vector<Var *> outVars(8);
+    for (unsigned i = 0; i < 8; i++) {
+        outVars[i] = pb.createVar("outVar" + std::to_string(i), basis[i]);
+    }
+    Var * const deletedVar = pb.createVar("deleted", pb.createZeroes());
+    //  ED: 11101101
+    auto isED = [&](PabloBuilder & b, unsigned k) -> PabloAST * {
+        PabloAST * r = nullptr;
+        for (unsigned i = 0; i < 8; i++) {
+            PabloAST * bit = k ? b.createLookahead(basis[i], k) : basis[i];
+            if (!((0xED >> i) & 1)) bit = b.createNot(bit);
+            r = r ? b.createAnd(r, bit) : bit;
+        }
+        return r;
+    };
+    PabloAST * const ed = isED(pb, 0);
+
+    auto nested = pb.createScope();
+    auto adv = [&](PabloAST * x, unsigned k) -> PabloAST * {return k == 0 ? x : nested.createAdvance(x, k);};
+    auto both = [&](PabloAST * a, PabloAST * b) {return nested.createAnd(a, b);};
+    auto either = [&](PabloAST * a, PabloAST * b) {return nested.createOr(a, b);};
+    auto without = [&](PabloAST * a, PabloAST * b) {return nested.createAnd(a, nested.createNot(b));};
+    //  The second byte, k positions ahead: A0..AF (high surrogate) or B0..BF (low): 101x xxxx, with bit 4 telling which.
+    auto second = [&](unsigned k, bool low) -> PabloAST * {
+        PabloAST * const b4 = nested.createLookahead(basis[4], k);
+        PabloAST * const b5 = nested.createLookahead(basis[5], k);
+        PabloAST * const b6 = nested.createLookahead(basis[6], k);
+        PabloAST * const b7 = nested.createLookahead(basis[7], k);
+        return both(both(b7, nested.createNot(b6)), both(b5, low ? b4 : nested.createNot(b4)));
+    };
+    PabloAST * const high = both(ed, second(1, false));
+    PabloAST * const low = both(ed, second(1, true));
+    //  A high surrogate followed 3 positions later by a low one.
+    PabloAST * const lowAt3 = both(isED(nested, 3), second(4, true));
+    PabloAST * const pairHigh = both(high, lowAt3);
+    PabloAST * const pairLow = adv(pairHigh, 3);
+    PabloAST * const lone = either(without(high, pairHigh), without(low, pairLow));
+    //  (The 6 positions of a pair: 0 and 1 deleted; 2, 3 and 4 become the bytes of the codepoint: 5 is the same.)
+    PabloAST * deleted = either(pairHigh, adv(pairHigh, 1));
+    PabloAST * const P2 = adv(pairHigh, 2);
+    PabloAST * const P3 = adv(pairHigh, 3);
+    PabloAST * const P4 = adv(pairHigh, 4);
+    //  The plane: (the top 4 bits of the high surrogate's 10) + 1: the 2nd byte of it (10 10 h9 h8 h7 h6), 1 position before the 3rd.
+    BixNumCompiler bnc(nested);
+    BixNum top(4);
+    for (unsigned j = 0; j < 4; j++) top[j] = adv(basis[j], 1);
+    BixNum plane = bnc.AddModular(bnc.ZeroExtend(top, 5), 1);
+    std::vector<PabloAST *> contribution(8, nested.createZeroes());
+    auto put = [&](unsigned b, PabloAST * where, PabloAST * what = nullptr) {
+        contribution[b] = either(contribution[b], what ? both(where, what) : where);
+    };
+    //  3rd: 11110 u4 u3 u2
+    put(0, P2, plane[2]);
+    put(1, P2, plane[3]);
+    put(2, P2, plane[4]);
+    for (unsigned b = 4; b < 8; b++) put(b, P2);
+    //  4th: 10 u1 u0 h5 h4 h3 h2 (h5..h2 the bits 5..2 of the position before)
+    for (unsigned j = 0; j < 4; j++) put(j, P3, adv(basis[2 + j], 1));
+    put(4, P3, adv(plane[0], 1));
+    put(5, P3, adv(plane[1], 1));
+    put(7, P3);
+    //  5th: 10 h1 h0 l9 l8 l7 l6 (h1, h0 from 2 positions before; l9..l6 as they are)
+    for (unsigned j = 0; j < 4; j++) put(j, P4, basis[j]);
+    put(4, P4, adv(basis[0], 2));
+    put(5, P4, adv(basis[1], 2));
+    put(7, P4);
+    PabloAST * modified = either(P2, either(P3, P4));
+    //  An isolated surrogate: EF BF BD, or deleted
+    PabloAST * const L1 = adv(lone, 1);
+    PabloAST * const L2 = adv(lone, 2);
+    if (mReplace) {
+        for (unsigned b = 0; b < 8; b++) {
+            PabloAST * where = nullptr;
+            if ((0xEF >> b) & 1) where = lone;
+            if ((0xBF >> b) & 1) where = where ? either(where, L1) : L1;
+            if ((0xBD >> b) & 1) where = where ? either(where, L2) : L2;
+            if (where) put(b, where);
+        }
+        modified = either(modified, either(lone, either(L1, L2)));
+    } else {
+        deleted = either(deleted, either(lone, either(L1, L2)));
+    }
+    for (unsigned b = 0; b < 8; b++) {
+        nested.createAssign(outVars[b], either(without(basis[b], modified), contribution[b]));
+    }
+    nested.createAssign(deletedVar, deleted);
+
+    pb.createIf(ed, nested);
+    for (unsigned b = 0; b < 8; b++) {
+        pb.createAssign(pb.createExtract(getOutputStreamVar("decoded"), pb.getInteger(b)), outVars[b]);
+    }
+    pb.createAssign(pb.createExtract(getOutputStreamVar("keep"), pb.getInteger(0)),
+                    pb.createInFile(pb.createNot(deletedVar)));
+}

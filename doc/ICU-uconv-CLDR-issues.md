@@ -500,6 +500,59 @@ its own.
   Latin→Greek file. xlit's planner now derives this restatement from the
   family's form (see doc/ldml-xlit-coverage.md).
 
+## Planned differences from ICU
+
+Places where xlit is to differ from ICU on purpose, for consistency and safe
+output, rather than because of a flaw in ICU. Status (2026-12-01): Hex-Any/C
+and Hex-Any/Java in UTF-8 mode (the default) implement the section
+(kernel::HexAnyUTF8Decode and HexAnyUTF8Surrogates; QA/xlit_hex_any_utf8_test.py,
+tests/test_hex_any_utf8.cpp); Unicode mode (`--utf8-mode=0`), the other forms
+of Hex-Any and `--utf8-errors=abort-on-error` (which applies the transform in
+Unicode mode) do not yet. The statements in doc/ldml-xlit-coverage.md that
+xlit is identical to ICU for the cases below are to be amended when they do.
+
+### Bad input follows `--utf8-errors`
+
+xlit applies `--utf8-errors` (`abort-on-error`, `drop-bad-characters`,
+`use-replacement-char`, the default; `codegen::UTF8Errors`) to its input
+before anything else: `kernel::WellFormedUTF8` in UTF-8 mode, and the
+decoding of UTF-8 in Unicode mode. The planned difference is that the
+Hex-Any transforms treat two kinds of results of decoding an escape as bad
+input too, and apply the same setting to them:
+
+- an escape of a value beyond U+10FFFF (`\UXXXXXXXX` with the first four
+  digits above 0010, `\x{...}`, `U+...`, `&#x...;`, `&#D...;`), and
+- an isolated surrogate: an escape of a value in U+D800..U+DFFF that does
+  not make a pair with the escape decoded just before or after it (a high
+  surrogate followed immediately by a low one makes one character, as in
+  ICU).
+
+| `--utf8-errors`        | bad escape or isolated surrogate               |
+|------------------------|------------------------------------------------|
+| `use-replacement-char` | the whole escape becomes one U+FFFD            |
+| `drop-bad-characters`       | the whole escape is deleted                    |
+| `abort-on-error`       | the text before the escape is kept, nothing after |
+
+ICU instead deletes an escape beyond U+10FFFF always, and leaves an isolated
+surrogate in its UTF-16 text, so that its output is whatever the converter
+to UTF-8 does with it: with the default `uconv` an error ("Illegal character
+found"), with a substitute callback U+FFFD (observed with `uconv -x
+Hex-Any/C` of ICU 74.2 on `x\uD83Dy` and `x\uDE00y`; `--to-callback
+escape-unicode` shows the surrogate, `{U+D83D}`, in the transliterator's
+output; `\uD83D\U00110000\uDE00` left the first surrogate alone and the
+`U00110000` escape deleted). xlit's output is
+therefore always well-formed UTF-8, never differing from the setting the user
+gave for ill-formed input, and an escape cannot slip a surrogate or an
+invalid value past it.
+
+The same applies in both modes: the Unicode-mode kernels
+(`HexEscapes`, `HexEscapesKept`, `CombineSurrogates`) are to follow the
+setting too, so that the two modes agree. The default setting changes xlit's
+output for an escape beyond U+10FFFF from deletion (as ICU) to U+FFFD. In
+UTF-8 mode a surrogate encoded in the output is treated as an isolated or
+paired one wherever it comes from, as the text has been made well-formed
+before (none is in the input), so no distinction of its origin is needed.
+
 ## Flaws in documentation
 
 Read on 2026-11-22: UTS #35 Part 2, section Transforms (revision 79, CLDR 49,

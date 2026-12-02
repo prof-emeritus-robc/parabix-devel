@@ -15422,6 +15422,7 @@ private:
     StreamSet * normalization(const std::string & name, StreamSet * Basis);
     Staged maskedNormalization(const std::string & name, StreamSet * Basis);
     Staged nameAny(StreamSet * Basis);
+    Staged hexDecode(unsigned forms, StreamSet * Basis);
     StreamSet * anyName(StreamSet * Basis);
     //  The input mode of the Any-NFC being applied (see NormalizationFrames::input).
     NormalizationInput mNFC_Input = NormalizationInput::Any;
@@ -16013,10 +16014,18 @@ StreamSet * UTF8PipelineBuilder::conversionGroup(const ldml::TransformStep & ste
 }
 
 //  The built-in transforms of UTF-8 mode (see utf8BuiltIn).
+//  Hex-Any/Java and Hex-Any/C in UTF-8 mode (see UTF8PipelineBuilder::hexDecode): the escapes
+//  decoded to the UTF-8 forms of their values, those beyond U+10FFFF and the isolated surrogates
+//  (bad input) following --utf8-errors, which can be Abort only in Unicode mode.
+static unsigned utf8HexDecodeForms(const std::string & name) {
+    if (codegen::UTF8Errors == codegen::UTF8ErrorMode::Abort) return 0;
+    return name == "Hex-Any/Java" || name == "Hex-Any/C" ? hexDecodeForms(name) : 0;
+}
+
 static bool utf8BuiltIn(const std::string & name) {
     return name == "Any-Null" || name == "Any-NFD" || name == "Any-NFKD" || name == "Any-NFC" || name == "Any-NFKC" ||
            name == "Any-Lower" || name == "Any-Upper" || name == "Any-Name" || name == "Name-Any" ||
-           hexEncoding(name) != nullptr;
+           hexEncoding(name) != nullptr || utf8HexDecodeForms(name) != 0;
 }
 
 StreamSet * UTF8PipelineBuilder::builtIn(const std::string & name, StreamSet * Basis) {
@@ -16032,6 +16041,7 @@ StreamSet * UTF8PipelineBuilder::builtIn(const std::string & name, StreamSet * B
     if (const HexEncoding * form = hexEncoding(name)) return hexEscapes(*form, Basis);
     if (name == "Any-Name") return anyName(Basis);
     if (name == "Name-Any") return inStep(nameAny(Basis));
+    if (const unsigned forms = utf8HexDecodeForms(name)) return inStep(hexDecode(forms, Basis));
     llvm::report_fatal_error(llvm::StringRef("xlit: built-in transform " + name + " not in UTF-8 mode"));
 }
 
@@ -16055,6 +16065,65 @@ Staged UTF8PipelineBuilder::nameAny(StreamSet * Basis) {
     PositionMap positions;
     positions.remove(keep);
     return Staged(kept, std::move(positions));
+}
+
+//  The ends of the matches of a fixed pattern of ASCII characters, as the engine places
+//  them, at the last code units of the matches.
+static StreamSet * utf8MatchEnds(PipelineBuilder & P, re::RE * pattern, StreamSet * Basis) {
+    const PreparedRE prepared = prepareRE(pattern, engineOptions());
+    StreamSet * matches = P.CreateStreamSet(1);
+    RE_PipelineBuilder engine(P, RE_context{&cc::UTF8, Basis});
+    engine.matchSearchPipeline(prepared, matches);
+    const RE_Plan plan = planRE(prepared, &cc::UTF8);
+    if (plan.modeName() == "UTF-8 indexed" && plan.matchOffset > 0) {
+        llvm::report_fatal_error("xlit: Hex-Any in UTF-8 mode: the matches of its escapes are of characters");
+    }
+    if (plan.matchOffset > 0) {
+        StreamSet * const shifted = P.CreateStreamSet(1);
+        P.CreateKernelCall<ShiftBack>(matches, shifted, plan.matchOffset);
+        matches = shifted;
+    }
+    if (engine.usesUnicodeIndexing()) {
+        StreamSet * const atBytes = P.CreateStreamSet(1);
+        SpreadByMask(P, engine.getU8Index(), matches, atBytes);
+        matches = atBytes;
+    }
+    return matches;
+}
+
+//  Hex-Any/Java and /C on the UTF-8 code units (kernel::HexAnyUTF8Decode): the escapes
+//  \uXXXX and \UXXXXXXXX (of the forms given) decoded to the bytes of their values at their
+//  last positions, the other positions of the escapes deleted.  A pair of surrogates decoded
+//  right after one another becomes a character, and the other surrogates and the escapes of
+//  values beyond U+10FFFF (bad input, as ill-formed UTF-8 is) are replaced or deleted as
+//  --utf8-errors says (kernel::HexAnyUTF8Surrogates).  Within a filter, the escapes all
+//  of whose characters are in it.
+Staged UTF8PipelineBuilder::hexDecode(unsigned forms, StreamSet * Basis) {
+    PipelineBuilder & P = mP;
+    auto hexDigit = [] {
+        return re::makeCC(re::makeCC(re::makeCC('0', '9'), re::makeCC('A', 'F')), re::makeCC('a', 'f'));
+    };
+    auto escape = [&](char letter, unsigned digits) {
+        return re::makeSeq({re::makeCC('\\'), re::makeCC(letter), re::makeRep(hexDigit(), digits, digits)});
+    };
+    StreamSet * const u4End = utf8MatchEnds(P, escape('u', 4), Basis);
+    StreamSet * const U8End = (forms & HexEscapeC) ? utf8MatchEnds(P, escape('U', 8), Basis) : nullptr;
+    const codegen::UTF8ErrorMode mode = codegen::UTF8Errors;
+    StreamSet * const decoded = P.CreateStreamSet(8, 1);
+    StreamSet * const keep = P.CreateStreamSet(1);
+    P.CreateKernelCall<HexAnyUTF8Decode>(Basis, u4End, U8End, mMasks.active(), decoded, keep, mode);
+    StreamSet * const kept = P.CreateStreamSet(8, 1);
+    FilterByMask(P, keep, decoded, kept);
+    StreamSet * const combined = P.CreateStreamSet(8, 1);
+    StreamSet * const keep2 = P.CreateStreamSet(1);
+    P.CreateKernelCall<HexAnyUTF8Surrogates>(kept, combined, keep2, mode);
+    StreamSet * const result = P.CreateStreamSet(8, 1);
+    FilterByMask(P, keep2, combined, result);
+    SHOW_BIXNUM(result);
+    PositionMap positions;
+    positions.remove(keep);
+    positions.remove(keep2);
+    return Staged(result, std::move(positions));
 }
 
 //  The normalization forms, focused (as in the nfd, nfkd and nfc tools), from

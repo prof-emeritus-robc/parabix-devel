@@ -11674,7 +11674,7 @@ Staged RulePipelineBuilder::hexDecode(unsigned forms, StreamSet * U21) {
     PipelineBuilder & P = mP;
     std::vector<StreamSet *> keeps;
     StreamSet * const decoded = P.CreateStreamSet(21, 1);
-    HexAnyPipeline(P, forms, U21, activeMask(), decoded, keeps);
+    HexAnyPipeline(P, forms, U21, activeMask(), decoded, keeps, codegen::UTF8Errors);
     PositionMap positions;
     for (StreamSet * keep : keeps) positions.remove(keep);
     SHOW_BIXNUM(decoded);
@@ -16016,13 +16016,12 @@ StreamSet * UTF8PipelineBuilder::conversionGroup(const ldml::TransformStep & ste
 //  The built-in transforms of UTF-8 mode (see utf8BuiltIn).
 //  Hex-Any and all its forms in UTF-8 mode (see UTF8PipelineBuilder::hexDecode): the escapes
 //  decoded to the UTF-8 forms of their values, those beyond U+10FFFF and the isolated surrogates
-//  (bad input) following --utf8-errors, which can be Abort only in Unicode mode.  By design,
+//  (bad input) following --utf8-errors (with abort-on-error, the text ends before the first).  By design,
 //  where ICU deletes the former and leaves the latter to the converter to UTF-8: xlit's output
 //  is well-formed UTF-8 as the user's --utf8-errors says (doc/ICU-uconv-CLDR-issues.md,
 //  "Planned differences from ICU").  Hex-Any/Java has only \uXXXX escapes (at most FFFF): its
 //  bad input is only the isolated surrogates.
 static unsigned utf8HexDecodeForms(const std::string & name) {
-    if (codegen::UTF8Errors == codegen::UTF8ErrorMode::Abort) return 0;
     return hexDecodeForms(name);
 }
 
@@ -16107,8 +16106,9 @@ static StreamSet * utf8MatchEnds(PipelineBuilder & P, re::RE * pattern, StreamSe
 //  are not searched for, and the decoding kernel has none of their logic.
 Staged UTF8PipelineBuilder::hexDecode(unsigned forms, StreamSet * Basis) {
     PipelineBuilder & P = mP;
-    if (forms != HexEscapeJava && forms != HexEscapeC) {
-        //  The other forms, and the bare Hex-Any: kernel::HexAnyUTF8Pipeline.
+    if ((forms != HexEscapeJava && forms != HexEscapeC) || codegen::UTF8Errors == codegen::UTF8ErrorMode::Abort) {
+        //  The other forms, the bare Hex-Any, and every form with abort-on-error:
+        //  kernel::HexAnyUTF8Pipeline.
         StreamSet * const result = P.CreateStreamSet(8, 1);
         std::vector<StreamSet *> keeps;
         HexAnyUTF8Pipeline(P, forms, Basis, mMasks.active(), result, keeps, codegen::UTF8Errors);

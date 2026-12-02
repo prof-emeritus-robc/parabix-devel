@@ -140,14 +140,17 @@ enum HexEscapeForm : unsigned {
 //
 //  Decode the escaped codepoints of the given forms in U21 (within mask, if
 //  not null: all the characters of an escape must be in it), as ICU 78:
-//  the hex digits may be in either case, the prefixes are case-sensitive, an
-//  escape of a value beyond 10FFFF is deleted, a high surrogate decoded right
-//  before a low surrogate makes one codepoint with it, and a lone surrogate
-//  becomes U+FFFD.  keeps receives the masks of the positions kept by each of
-//  the deletions made (in order), to keep other streams in step.
+//  the hex digits may be in either case, the prefixes are case-sensitive, and
+//  a high surrogate decoded right before a low surrogate makes one codepoint
+//  with it.  Bad input, an escape of a value beyond 10FFFF and a lone
+//  surrogate, follows mode, as ill-formed UTF-8 does (where ICU deletes the
+//  former and leaves the latter): U+FFFD (UseReplacementChar), deleted
+//  (DropBadInput), or the text ends before it (Abort: the pipeline stops
+//  there).  keeps receives the masks of the positions kept by each of the
+//  deletions made (in order), to keep other streams in step.
 //
 void HexAnyPipeline(kernel::PipelineBuilder & p, unsigned forms, StreamSet * U21, StreamSet * mask, StreamSet * U21_out,
-                    std::vector<StreamSet *> & keeps);
+                    std::vector<StreamSet *> & keeps, codegen::UTF8ErrorMode mode);
 
 //
 //  Hex-Any/C (and /Java) in UTF-8 mode: the escapes \uXXXX and \UXXXXXXXX
@@ -198,7 +201,10 @@ private:
 //  becomes the 4 bytes of their codepoint, in the last 4 of their 6 positions,
 //  the first 2 of which keep deletes.  An isolated surrogate is bad input: with
 //  UseReplacementChar, it becomes EF BF BD, and with DropBadInput, it is
-//  deleted.  (Abort is not supported.)  decoded is equal to basis elsewhere.
+//  deleted; with Abort (bad and errors given), it is marked at its first byte
+//  in errors, as the positions of bad are (the kept last positions of bad
+//  escapes, see HexAnyUTF8Pipeline), where the text ends.  decoded is equal to
+//  basis elsewhere.
 //  By design, as for values beyond 10FFFF: ICU leaves an isolated surrogate in
 //  its UTF-16 text, and its output then depends on the converter to UTF-8;
 //  xlit's output is well-formed UTF-8, as --utf8-errors says.  Used by both
@@ -207,11 +213,12 @@ private:
 class HexAnyUTF8Surrogates final : public pablo::PabloKernel {
 public:
     HexAnyUTF8Surrogates(LLVMTypeSystemInterface & ts, StreamSet * basis, StreamSet * decoded, StreamSet * keep,
-                         codegen::UTF8ErrorMode mode);
+                         codegen::UTF8ErrorMode mode, StreamSet * bad = nullptr, StreamSet * errors = nullptr);
 protected:
     void generatePabloMethod() override;
 private:
     const bool mReplace;
+    const bool mAbort;
 };
 
 
@@ -222,8 +229,9 @@ private:
 //  its value written over its last positions, the rest of it deleted; then a
 //  high surrogate decoded right before a low one makes one character
 //  (HexAnyUTF8Surrogates).  Escapes of values beyond 10FFFF and isolated
-//  surrogates are bad input: U+FFFD (UseReplacementChar) or deleted
-//  (DropBadInput); Abort is not supported.  keeps receives the masks of the
+//  surrogates are bad input: U+FFFD (UseReplacementChar), deleted
+//  (DropBadInput), or the text ends before the first (Abort: the pipeline
+//  stops there).  keeps receives the masks of the
 //  positions kept by each deletion (in order), as for HexAnyPipeline.
 //
 void HexAnyUTF8Pipeline(kernel::PipelineBuilder & P, unsigned forms, StreamSet * Basis, StreamSet * mask, StreamSet * Out,

@@ -356,6 +356,7 @@ struct FormText {
     std::vector<Token> list;
     std::string mask;
     unsigned seed;
+    bool allowBad = true;       // (false: no bad escapes nor isolated surrogates)
     FormText(unsigned forms, unsigned s) : seed(s) {
         for (unsigned f : {HexEscapeJava, HexEscapeC, HexEscapePerl, HexEscapeUnicode, HexEscapeXML, HexEscapeXML10}) {
             if (forms & f) formList.push_back(f);
@@ -438,15 +439,15 @@ struct FormText {
             case 2: return 0x800 + next(0xD800 - 0x800);
             case 3: return 0xE000 + next(0x2000);
             case 4: return 0x10000 + next(0x100000);
-            case 5: return 0xD800 + next(0x800);
-            case 6: return 0x110000 + next(0xEF0000);
+            case 5: return allowBad ? 0xD800 + next(0x800) : 0x20 + next(0x5F);
+            case 6: return allowBad ? 0x110000 + next(0xEF0000) : 0x20 + next(0x5F);
             default: return 0x20 + next(0x5F);
         }
     }
     void randomEscape(bool masked) {
         const unsigned f = form();
         unsigned v = value();
-        if (f == HexEscapeXML10 && v >= 0x110000) v = 0x110000 + next(9999999 - 0x110000);
+        if (f == HexEscapeXML10 && v >= 0x110000 && v <= 0xFFFFFF) v = 0x110000 + next(9999999 - 0x110000);
         bool variable;
         std::string s = write(f, v, variable);
         if (s.empty()) {
@@ -507,7 +508,7 @@ struct FormText {
         plain("-");
     }
     void generate(size_t size, bool masked) {
-        boundaries();
+        if (allowBad) boundaries();
         size_t length = 0;
         while (length < size) {
             if (next(2)) randomEscape(masked); else randomPlain();
@@ -517,11 +518,30 @@ struct FormText {
     }
 };
 
+//  Abort: the decoding of the tokens before the first bad input (a bad escape or
+//  an isolated surrogate), the text ending there.
+std::string decodeTokensAbort(const std::vector<Token> & list) {
+    std::string s;
+    for (size_t i = 0; i < list.size(); i++) {
+        if (list[i].bad) return s;
+        const unsigned cp = list[i].surrogate;
+        if (cp == 0) {
+            s += list[i].plain;
+        } else if (cp < 0xDC00 && i + 1 < list.size() && list[i + 1].surrogate >= 0xDC00) {
+            s += utf8(0x10000 + ((cp - 0xD800) << 10) + (list[i + 1].surrogate - 0xDC00));
+            i++;
+        } else {
+            return s;
+        }
+    }
+    return s;
+}
+
 //  The strings of a test of HexAnyUTF8Pipeline on the forms: the text, its
 //  decodings (bad input replaced or deleted), and a masked text, its mask and
 //  its decoding (replaced).
 struct FormStrings {
-    std::string text, replace, drop, maskedText, mask, maskedReplace;
+    std::string text, replace, drop, maskedText, mask, maskedReplace, abortText, abortExpected;
     FormStrings(unsigned forms, unsigned seed) {
         FormText t(forms, seed);
         t.generate(20000, false);
@@ -533,6 +553,26 @@ struct FormStrings {
         maskedText = m.text();
         mask = m.mask;
         maskedReplace = decodeTokens(m.list, true);
+        //  Abort: good text, one bad escape or isolated surrogate (of a form at
+        //  random), and more good text, which the output does not have.
+        FormText a(forms, seed + 2);
+        a.allowBad = false;
+        a.generate(8000, false);
+        bool variable;
+        const unsigned f = a.form();
+        if (seed % 2) {
+            const unsigned v = (f == HexEscapeXML10) ? 1114112 + a.next(1000) : (f == HexEscapeJava) ? 0xD800 : 0x110000 + a.next(0x1000);
+            a.escape(a.write(f, v, variable), v);
+        } else {
+            a.escape(a.write(f, 0xD83D, variable), 0xD83D);
+            a.plain("x");
+        }
+        FormText more(forms, seed + 3);
+        more.allowBad = false;
+        more.generate(2000, false);
+        a.list.insert(a.list.end(), more.list.begin(), more.list.end());
+        abortText = a.text();
+        abortExpected = decodeTokensAbort(a.list);
     }
 };
 
@@ -611,6 +651,16 @@ auto all_drop = TextStream(AllStrings.drop.c_str());
 auto all_masked_text = TextStream(AllStrings.maskedText.c_str());
 auto all_mask = TextStream(AllStrings.mask.c_str());
 auto all_masked_replace = TextStream(AllStrings.maskedReplace.c_str());
+auto perl_abort_text = TextStream(PerlStrings.abortText.c_str());
+auto perl_abort_expected = TextStream(PerlStrings.abortExpected.c_str());
+auto unicode_abort_text = TextStream(UnicodeStrings.abortText.c_str());
+auto unicode_abort_expected = TextStream(UnicodeStrings.abortExpected.c_str());
+auto xml_abort_text = TextStream(XMLStrings.abortText.c_str());
+auto xml_abort_expected = TextStream(XMLStrings.abortExpected.c_str());
+auto xml10_abort_text = TextStream(XML10Strings.abortText.c_str());
+auto xml10_abort_expected = TextStream(XML10Strings.abortExpected.c_str());
+auto all_abort_text = TextStream(AllStrings.abortText.c_str());
+auto all_abort_expected = TextStream(AllStrings.abortExpected.c_str());
 
 //  The ends of the matches of a pattern, as the regular expression engine places
 //  them on the code units of the text.
@@ -808,6 +858,22 @@ TEST_CASE(forms_all_masked_replace, all_masked_text, all_mask, all_masked_replac
     AssertEQ(P, hexAnyForms(P, HexEscapeAll, Input<0>(T), codegen::UTF8ErrorMode::UseReplacementChar, Input<1>(T)), Input<2>(T));
 }
 
+TEST_CASE(forms_perl_abort, perl_abort_text, perl_abort_expected) {
+    AssertEQ(P, hexAnyForms(P, HexEscapePerl, Input<0>(T), codegen::UTF8ErrorMode::Abort), Input<1>(T));
+}
+TEST_CASE(forms_unicode_abort, unicode_abort_text, unicode_abort_expected) {
+    AssertEQ(P, hexAnyForms(P, HexEscapeUnicode, Input<0>(T), codegen::UTF8ErrorMode::Abort), Input<1>(T));
+}
+TEST_CASE(forms_xml_abort, xml_abort_text, xml_abort_expected) {
+    AssertEQ(P, hexAnyForms(P, HexEscapeXML, Input<0>(T), codegen::UTF8ErrorMode::Abort), Input<1>(T));
+}
+TEST_CASE(forms_xml10_abort, xml10_abort_text, xml10_abort_expected) {
+    AssertEQ(P, hexAnyForms(P, HexEscapeXML10, Input<0>(T), codegen::UTF8ErrorMode::Abort), Input<1>(T));
+}
+TEST_CASE(forms_all_abort, all_abort_text, all_abort_expected) {
+    AssertEQ(P, hexAnyForms(P, HexEscapeAll, Input<0>(T), codegen::UTF8ErrorMode::Abort), Input<1>(T));
+}
+
 RUN_TESTS(
     CASE(surrogates_short_replace),
     CASE(surrogates_short_drop),
@@ -840,4 +906,9 @@ RUN_TESTS(
     CASE(forms_all_replace),
     CASE(forms_all_drop),
     CASE(forms_all_masked_replace),
+    CASE(forms_perl_abort),
+    CASE(forms_unicode_abort),
+    CASE(forms_xml_abort),
+    CASE(forms_xml10_abort),
+    CASE(forms_all_abort),
 )

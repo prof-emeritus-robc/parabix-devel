@@ -8,7 +8,8 @@
 #  form decoded (\uXXXX, \UXXXXXXXX, \x{...}, U+..., &#x...;, &#...;).
 #  The results are those of a model of the transform below, with text with the
 #  escapes of any value, in all the values of --utf8-errors the UTF-8 mode
-#  implements (abort-on-error is applied in Unicode mode, see below), within a
+#  implements, abort-on-error included (the text before the first bad input),
+#  Unicode mode following --utf8-errors likewise, within a
 #  filter, and with --lines; the escapes of the values that are not bad input
 #  also equal Unicode mode's (--utf8-mode=0) and ICU's.
 #
@@ -73,8 +74,9 @@ def escape_at(text, i, specs):
     return None
 
 
-def model(text, forms, replace):
-    """The text with the escapes of the forms decoded, as the transform says."""
+def model(text, forms, replace, abort=False):
+    """The text with the escapes of the forms decoded, as the transform says;
+    with abort, the text before the first bad input (abort-on-error)."""
     specs = FORM_SPECS[forms]
     items = []          # (kind, value): text, a surrogate (its value)
     i = start = 0
@@ -87,7 +89,9 @@ def model(text, forms, replace):
             items.append(("text", text[start:i]))
         end, value = e
         if value > 0x10FFFF:
-            if replace:
+            if abort:
+                items.append(("bad", None))
+            elif replace:
                 items.append(("text", chr(0xFFFD)))
         elif 0xD800 <= value <= 0xDFFF:
             items.append(("sur", value))
@@ -102,9 +106,11 @@ def model(text, forms, replace):
         kind, value = items[i]
         if kind == "text":
             out += value
-        elif value < 0xDC00 and i + 1 < len(items) and items[i + 1][0] == "sur" and items[i + 1][1] >= 0xDC00:
+        elif kind == "sur" and value < 0xDC00 and i + 1 < len(items) and items[i + 1][0] == "sur" and items[i + 1][1] >= 0xDC00:
             out += chr(0x10000 + ((value - 0xD800) << 10) + (items[i + 1][1] - 0xDC00))
             i += 1
+        elif abort:
+            return out
         elif replace:
             out += chr(0xFFFD)
         i += 1
@@ -294,6 +300,25 @@ def main():
             want = NL.join(model(l, forms, True) for l in lines) + NL
             check("forms good " + name, [name], text, want, tmp)
             check("forms good " + name, ["--utf8-mode=0", name], text, want, tmp)
+            # Unicode mode follows --utf8-errors as UTF-8 mode does.
+            for errors, replace in (("use-replacement-char", True), ("drop-bad-characters", False)):
+                lines = [random_form_line(rng, forms, True) for _ in range(300)]
+                text = NL.join(lines) + NL
+                want = NL.join(model(l, forms, replace) for l in lines) + NL
+                check("forms unicode-mode " + name + " " + errors, ["--utf8-mode=0", "--utf8-errors=" + errors, name], text, want, tmp)
+        # abort-on-error (both modes): the text before the first bad
+        # input, an escape beyond 10FFFF or an isolated surrogate, and nothing
+        # after it, as for ill-formed UTF-8.
+        for forms, name in (("All", "Hex-Any"),) + ((("C", "Hex-Any/C"), ("XML10", "Hex-Any/XML10")) if extended else ()):
+            good = [random_form_line(rng, forms, False) for _ in range(100)]
+            while True:
+                bad = random_form_line(rng, forms, True)
+                if model(bad, forms, True, abort=True) != model(bad, forms, True):
+                    break
+            text = NL.join(good + [bad] + good[:10]) + NL
+            want = model(text, forms, True, abort=True)
+            check("abort " + name, ["--utf8-errors=abort-on-error", name], text, want, tmp)
+            check("abort " + name, ["--utf8-mode=0", "--utf8-errors=abort-on-error", name], text, want, tmp)
         # A filter: an escape is decoded only if all of it is within the filter.
         for rules, text, want in [
             (":: [^x] Hex-Any/C ;\n", "\\u0041x\\u00x1\\U0001F600\\u0042", "Ax\\u00x1\U0001f600B"),
@@ -308,10 +333,6 @@ def main():
             with open(path, "w", encoding="utf-8") as f:
                 f.write(rules)
             for mode in ([], ["--utf8-mode=0"]):
-                # (Unicode mode does not follow --utf8-errors for bad input yet:
-                # step 5 of doc/hex-any-utf8-plan.md.)
-                if mode and ("\\U00110000" in text or "&#1114112;" in text):
-                    continue
                 check("filtered", mode + ["--rules-file=" + path], text, want, tmp)
     print("%d failures" % failures)
     return 1 if failures else 0

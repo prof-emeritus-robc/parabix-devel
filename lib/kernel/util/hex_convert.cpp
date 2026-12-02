@@ -8,6 +8,7 @@
 #include <kernel/pipeline/program_builder.h>
 #include <kernel/streamutils/deletion.h>
 #include <kernel/streamutils/pdep_kernel.h>
+#include <kernel/streamutils/until_n.h>
 #include <llvm/IR/Module.h>
 #include <llvm/Support/raw_ostream.h>
 #include <pablo/bixnum/bixnum.h>
@@ -1278,39 +1279,41 @@ HexEscapeStreams hexEscapeStreams(PabloBuilder & pb, const unsigned forms,
 
 }
 
-//  The escapes of the given forms (see HexEscapeForm): the spans of their hex
-//  and decimal digits, the positions to remove (the prefixes, the digits other
-//  than the last, the terminators, and the whole of an escape of a value beyond
-//  10FFFF, of which hex values are recognized here), and the last digits of
-//  the other escapes (Ends).  An escape is recognized at its first position,
-//  from the classes of the characters ahead (within the mask).
+//  The escapes of the given forms (see HexEscapeForm), on a basis of
+//  codepoints (21 streams) or of UTF-8 code units (8 streams), as
+//  hexEscapeStreams finds them: the spans of their hex and decimal digits, the
+//  positions to remove (the prefixes, the digits other than the last, the
+//  terminators), the last digits of all the escapes (ends), and of the hex
+//  escapes of a value beyond 10FFFF (overEnds; bad input, as the decimal values
+//  beyond 10FFFF that DecimalDecode or HexEscapeValues find).  An escape is
+//  recognized at its first position, from the classes of the characters ahead
+//  (with a mask, an escape counts only if all its positions are in it).
 class HexEscapes final : public pablo::PabloKernel {
 public:
-    HexEscapes(LLVMTypeSystemInterface & ts, unsigned forms, StreamSet * U21, StreamSet * mask,
-               StreamSet * hexSpans, StreamSet * decSpans, StreamSet * remove, StreamSet * ends)
-        : PabloKernel(ts, "HexEscapes" + std::to_string(forms) + (mask ? "m" : ""),
+    HexEscapes(LLVMTypeSystemInterface & ts, unsigned forms, StreamSet * basis, StreamSet * mask,
+               StreamSet * hexSpans, StreamSet * decSpans, StreamSet * remove, StreamSet * ends, StreamSet * overEnds)
+        : PabloKernel(ts, "HexEscapes" + std::to_string(basis->getNumElements()) + "_" + std::to_string(forms) + (mask ? "m" : ""),
                       [&] {
-                          Bindings b{Binding{"U21", U21, FixedRate(), LookAhead(Lookahead)}};
-                          if (mask) b.emplace_back("mask", mask, FixedRate(), LookAhead(Lookahead));
+                          Bindings b{Binding{"basis", basis, FixedRate(), LookAhead(HexEscapeLookahead)}};
+                          if (mask) b.emplace_back("mask", mask, FixedRate(), LookAhead(HexEscapeLookahead));
                           return b;
                       }(),
                       {Binding{"hexSpans", hexSpans}, Binding{"decSpans", decSpans}, Binding{"remove", remove},
-                       Binding{"ends", ends}}),
+                       Binding{"ends", ends}, Binding{"overEnds", overEnds}}),
           mForms(forms), mHasMask(mask != nullptr) {}
 protected:
     void generatePabloMethod() override;
 private:
-    static constexpr unsigned Lookahead = HexEscapeLookahead;
     const unsigned mForms;
     const bool mHasMask;
 };
 
 void HexEscapes::generatePabloMethod() {
     pablo::PabloBuilder pb(getEntryScope());
-    const std::vector<PabloAST *> basis = getInputStreamSet("U21");
+    const std::vector<PabloAST *> basis = getInputStreamSet("basis");
     PabloAST * const mask = mHasMask ? getInputStreamSet("mask")[0] : nullptr;
     //  The classes of the characters k positions ahead (within the mask).
-    std::vector<std::unique_ptr<cc::Parabix_CC_Compiler_Builder>> ahead(Lookahead + 1);
+    std::vector<std::unique_ptr<cc::Parabix_CC_Compiler_Builder>> ahead(HexEscapeLookahead + 1);
     std::map<std::pair<unsigned, std::string>, PabloAST *> memo;
     auto cls = [&](unsigned k, re::CC * cc) -> PabloAST * {
         auto & m = memo[{k, cc->canonicalName()}];
@@ -1325,62 +1328,92 @@ void HexEscapes::generatePabloMethod() {
         return m = c;
     };
     const HexEscapeStreams s = hexEscapeStreams(pb, mForms, cls);
-    //  An escape of a value beyond 10FFFF is removed whole.
-    pb.createAssign(pb.createExtract(getOutputStreamVar("hexSpans"), pb.getInteger(0)), s.hexSpans);
-    pb.createAssign(pb.createExtract(getOutputStreamVar("decSpans"), pb.getInteger(0)), s.decSpans);
-    pb.createAssign(pb.createExtract(getOutputStreamVar("remove"), pb.getInteger(0)), pb.createOr(s.remove, s.overEnds));
-    pb.createAssign(pb.createExtract(getOutputStreamVar("ends"), pb.getInteger(0)), s.ends);
+    auto out = [&](const char * name, PabloAST * v) {
+        pb.createAssign(pb.createExtract(getOutputStreamVar(name), pb.getInteger(0)), v);
+    };
+    out("hexSpans", s.hexSpans);
+    out("decSpans", s.decSpans);
+    out("remove", s.remove);
+    out("ends", pb.createOr(s.ends, s.overEnds));
+    out("overEnds", s.overEnds);
 }
 
-//  The positions kept (not removed, nor marked in overflow), and the ends of the
-//  escapes decoded (not in overflow).  Without overflow (null: no decimal escapes,
-//  of which only DecimalDecode finds values beyond 10FFFF), the positions not
-//  removed and the ends as they are.
+namespace {
+
+char modeLetter(codegen::UTF8ErrorMode mode) {
+    switch (mode) {
+        case codegen::UTF8ErrorMode::UseReplacementChar: return 'r';
+        case codegen::UTF8ErrorMode::DropBadInput: return 'd';
+        default: return 'a';
+    }
+}
+
+}
+
+//  Unicode mode: the positions kept and the ends of the escapes.  A bad escape
+//  (a hex value beyond 10FFFF, overEnds, or a decimal one, overflow, null
+//  without decimal escapes) is bad input, as --utf8-errors says: deleted
+//  (DropBadInput), or its last position kept and marked in badEnds, for U+FFFD
+//  (UseReplacementChar) or the end of the text (Abort) (see CombineSurrogates).
+//  decodedEnds: the last digits of the other escapes.
 class HexEscapesKept final : public pablo::PabloKernel {
 public:
-    HexEscapesKept(LLVMTypeSystemInterface & ts, StreamSet * remove, StreamSet * overflow, StreamSet * ends,
-                   StreamSet * keep, StreamSet * decodedEnds)
-        : PabloKernel(ts, overflow ? "HexEscapesKept" : "HexEscapesKeptNoOverflow",
+    HexEscapesKept(LLVMTypeSystemInterface & ts, StreamSet * remove, StreamSet * ends, StreamSet * overEnds,
+                   StreamSet * overflow, StreamSet * keep, StreamSet * decodedEnds, StreamSet * badEnds,
+                   codegen::UTF8ErrorMode mode)
+        : PabloKernel(ts, std::string("HexEscapesKept") + (overflow ? "" : "NoOverflow") + "_" + modeLetter(mode),
                       [&] {
-                          Bindings b{Binding{"remove", remove}};
+                          Bindings b{Binding{"remove", remove}, Binding{"ends", ends}, Binding{"overEnds", overEnds}};
                           if (overflow) b.emplace_back("overflow", overflow);
-                          b.emplace_back("ends", ends);
                           return b;
                       }(),
-                      {Binding{"keep", keep}, Binding{"decodedEnds", decodedEnds}}),
-          mHasOverflow(overflow != nullptr) {}
+                      {Binding{"keep", keep}, Binding{"decodedEnds", decodedEnds}, Binding{"badEnds", badEnds}}),
+          mHasOverflow(overflow != nullptr), mDrop(mode == codegen::UTF8ErrorMode::DropBadInput) {}
 protected:
     void generatePabloMethod() override {
         pablo::PabloBuilder pb(getEntryScope());
-        PabloAST * removed = getInputStreamSet("remove")[0];
-        PabloAST * ends = getInputStreamSet("ends")[0];
-        if (mHasOverflow) {
-            PabloAST * const overflow = getInputStreamSet("overflow")[0];
-            removed = pb.createOr(removed, overflow);
-            ends = pb.createAnd(ends, pb.createNot(overflow));
-        }
+        PabloAST * const remove = getInputStreamSet("remove")[0];
+        PabloAST * const ends = getInputStreamSet("ends")[0];
+        PabloAST * bad = getInputStreamSet("overEnds")[0];
+        if (mHasOverflow) bad = pb.createOr(bad, pb.createAnd(ends, getInputStreamSet("overflow")[0]));
+        PabloAST * const removed = mDrop ? pb.createOr(remove, bad) : remove;
         pb.createAssign(pb.createExtract(getOutputStreamVar("keep"), pb.getInteger(0)), pb.createInFile(pb.createNot(removed)));
-        pb.createAssign(pb.createExtract(getOutputStreamVar("decodedEnds"), pb.getInteger(0)), ends);
+        pb.createAssign(pb.createExtract(getOutputStreamVar("decodedEnds"), pb.getInteger(0)), pb.createAnd(ends, pb.createNot(bad)));
+        pb.createAssign(pb.createExtract(getOutputStreamVar("badEnds"), pb.getInteger(0)), mDrop ? pb.createZeroes() : bad);
     }
 private:
     const bool mHasOverflow;
+    const bool mDrop;
 };
 
-//  The surrogates decoded (at Ends): a high surrogate followed by a low one
-//  makes the codepoint of the pair (the low one is then not kept), and a lone
-//  surrogate becomes U+FFFD.
+//  Unicode mode, the escapes decoded and filtered: the surrogates decoded (at
+//  ends), a high one followed by a low one making the codepoint of the pair (the
+//  low one then not kept), and the bad input, the other (lone) surrogates and
+//  the bad escapes (at bad), as --utf8-errors says: U+FFFD
+//  (UseReplacementChar), deleted (DropBadInput: bad has none, HexEscapesKept
+//  deletes the escapes), or in errors, where the text ends (Abort).
 class CombineSurrogates final : public pablo::PabloKernel {
 public:
-    CombineSurrogates(LLVMTypeSystemInterface & ts, StreamSet * U21, StreamSet * ends, StreamSet * combined, StreamSet * keep)
-        : PabloKernel(ts, "CombineSurrogates",
-                      {Binding{"U21", U21, FixedRate(), LookAhead(1)}, Binding{"ends", ends, FixedRate(), LookAhead(1)}},
-                      {Binding{"combined", combined}, Binding{"keep", keep}}) {}
+    CombineSurrogates(LLVMTypeSystemInterface & ts, StreamSet * U21, StreamSet * ends, StreamSet * bad,
+                      StreamSet * combined, StreamSet * keep, StreamSet * errors, codegen::UTF8ErrorMode mode)
+        : PabloKernel(ts, std::string("CombineSurrogates_") + modeLetter(mode),
+                      {Binding{"U21", U21, FixedRate(), LookAhead(1)}, Binding{"ends", ends, FixedRate(), LookAhead(1)},
+                       Binding{"bad", bad}},
+                      [&] {
+                          Bindings b{Binding{"combined", combined}, Binding{"keep", keep}};
+                          if (errors) b.emplace_back("errors", errors);
+                          return b;
+                      }()),
+          mMode(mode) {
+        assert((errors != nullptr) == (mode == codegen::UTF8ErrorMode::Abort));
+    }
 protected:
     void generatePabloMethod() override {
         pablo::PabloBuilder pb(getEntryScope());
         BixNumCompiler bnc(pb);
         const std::vector<PabloAST *> basis = getInputStreamSet("U21");
         PabloAST * const ends = getInputStreamSet("ends")[0];
+        PabloAST * const bad = getInputStreamSet("bad")[0];
         std::vector<PabloAST *> next(basis.size());
         for (unsigned b = 0; b < basis.size(); b++) next[b] = pb.createLookahead(basis[b], 1);
         cc::Parabix_CC_Compiler_Builder here(basis);
@@ -1391,6 +1424,7 @@ protected:
         PabloAST * const pair = pb.createAnd(high, lowNext);
         PabloAST * const second = pb.createAdvance(pair, 1);
         PabloAST * const lone = pb.createAnd(surrogate, pb.createNot(pb.createOr(pair, second)));
+        PabloAST * const badInput = pb.createOr(lone, bad);
         //  0x10000 + (high - D800) * 0x400 + (low - DC00).
         BixNum pairValue(21);
         for (unsigned b = 0; b < 10; b++) {
@@ -1399,21 +1433,46 @@ protected:
         }
         pairValue[20] = pb.createZeroes();
         pairValue = bnc.AddModular(pairValue, 0x10000);
-        BixNum out = bnc.Select(pair, pairValue, bnc.Select(lone, bnc.ZeroExtend(bnc.Create(0xFFFD), 21), basis));
+        BixNum out = bnc.Select(pair, pairValue, basis);
+        PabloAST * removed = second;
+        if (mMode == codegen::UTF8ErrorMode::UseReplacementChar) {
+            out = bnc.Select(badInput, bnc.ZeroExtend(bnc.Create(0xFFFD), 21), out);
+        } else if (mMode == codegen::UTF8ErrorMode::DropBadInput) {
+            removed = pb.createOr(removed, lone);
+        } else {
+            pb.createAssign(pb.createExtract(getOutputStreamVar("errors"), pb.getInteger(0)), badInput);
+        }
         for (unsigned i = 0; i < 21; i++) {
             pb.createAssign(pb.createExtract(getOutputStreamVar("combined"), pb.getInteger(i)), out[i]);
         }
-        pb.createAssign(pb.createExtract(getOutputStreamVar("keep"), pb.getInteger(0)), pb.createInFile(pb.createNot(second)));
+        pb.createAssign(pb.createExtract(getOutputStreamVar("keep"), pb.getInteger(0)), pb.createInFile(pb.createNot(removed)));
+    }
+private:
+    const codegen::UTF8ErrorMode mMode;
+};
+
+//  The positions kept, but not the first error (Abort: the text then ends; first
+//  is truncated at it, so the pipeline stops there).
+class KeepBeforeError final : public pablo::PabloKernel {
+public:
+    KeepBeforeError(LLVMTypeSystemInterface & ts, StreamSet * keep, StreamSet * first, StreamSet * kept)
+        : PabloKernel(ts, "KeepBeforeError", {Binding{"keep", keep}, Binding{"first", first}}, {Binding{"kept", kept}}) {}
+protected:
+    void generatePabloMethod() override {
+        pablo::PabloBuilder pb(getEntryScope());
+        PabloAST * const k = pb.createAnd(getInputStreamSet("keep")[0], pb.createNot(getInputStreamSet("first")[0]));
+        pb.createAssign(pb.createExtract(getOutputStreamVar("kept"), pb.getInteger(0)), pb.createInFile(k));
     }
 };
 
 void kernel::HexAnyPipeline(PipelineBuilder & P, unsigned forms, StreamSet * U21, StreamSet * mask, StreamSet * U21_out,
-                            std::vector<StreamSet *> & keeps) {
+                            std::vector<StreamSet *> & keeps, codegen::UTF8ErrorMode mode) {
     StreamSet * const hexSpans = P.CreateStreamSet(1);
     StreamSet * const decSpans = P.CreateStreamSet(1);
     StreamSet * const remove = P.CreateStreamSet(1);
     StreamSet * const ends = P.CreateStreamSet(1);
-    P.CreateKernelCall<HexEscapes>(forms, U21, mask, hexSpans, decSpans, remove, ends);
+    StreamSet * const overEnds = P.CreateStreamSet(1);
+    P.CreateKernelCall<HexEscapes>(forms, U21, mask, hexSpans, decSpans, remove, ends, overEnds);
     StreamSet * decoded = U21;
     if (forms & ~HexEscapeXML10) {
         StreamSet * const hexDecoded = P.CreateStreamSet(21, 1);
@@ -1430,17 +1489,34 @@ void kernel::HexAnyPipeline(PipelineBuilder & P, unsigned forms, StreamSet * U21
     }
     StreamSet * const keep = P.CreateStreamSet(1);
     StreamSet * const decodedEnds = P.CreateStreamSet(1);
-    P.CreateKernelCall<HexEscapesKept>(remove, overflow, ends, keep, decodedEnds);
+    StreamSet * const badEnds = P.CreateStreamSet(1);
+    P.CreateKernelCall<HexEscapesKept>(remove, ends, overEnds, overflow, keep, decodedEnds, badEnds, mode);
     StreamSet * const kept = P.CreateStreamSet(21, 1);
     FilterByMask(P, keep, decoded, kept);
     StreamSet * const keptEnds = P.CreateStreamSet(1);
     FilterByMask(P, keep, decodedEnds, keptEnds);
+    StreamSet * const keptBad = P.CreateStreamSet(1);
+    FilterByMask(P, keep, badEnds, keptBad);
     keeps.push_back(keep);
     StreamSet * const combined = P.CreateStreamSet(21, 1);
     StreamSet * const keep2 = P.CreateStreamSet(1);
-    P.CreateKernelCall<CombineSurrogates>(kept, keptEnds, combined, keep2);
-    FilterByMask(P, keep2, combined, U21_out);
-    keeps.push_back(keep2);
+    if (mode != codegen::UTF8ErrorMode::Abort) {
+        P.CreateKernelCall<CombineSurrogates>(kept, keptEnds, keptBad, combined, keep2, nullptr, mode);
+        FilterByMask(P, keep2, combined, U21_out);
+        keeps.push_back(keep2);
+        return;
+    }
+    //  Abort: the text before the first bad input (the pipeline then stops), as
+    //  WellFormedUTF8 does for ill-formed UTF-8.
+    StreamSet * const errors = P.CreateStreamSet(1);
+    P.CreateKernelCall<CombineSurrogates>(kept, keptEnds, keptBad, combined, keep2, errors, mode);
+    StreamSet * const first = P.CreateTruncatedStreamSet(errors);
+    P.CreateKernelCall<UntilNkernel>(P.CreateConstant(P.getSize(1)), errors, first,
+                                     UntilNkernel::Mode::ReportAcceptedLengthAtAndBeforeN);
+    StreamSet * const keep3 = P.CreateStreamSet(1);
+    P.CreateKernelCall<KeepBeforeError>(keep2, first, keep3);
+    FilterByMask(P, keep3, combined, U21_out);
+    keeps.push_back(keep3);
 }
 
 HexAnyUTF8Decode::HexAnyUTF8Decode(LLVMTypeSystemInterface & ts, StreamSet * basis, StreamSet * u4End, StreamSet * U8End,
@@ -1634,13 +1710,22 @@ void HexAnyUTF8Decode::generatePabloMethod() {
 }
 
 HexAnyUTF8Surrogates::HexAnyUTF8Surrogates(LLVMTypeSystemInterface & ts, StreamSet * basis, StreamSet * decoded, StreamSet * keep,
-                                           codegen::UTF8ErrorMode mode)
-: PabloKernel(ts, std::string("HexAnyUTF8Surrogates") + (mode == codegen::UTF8ErrorMode::UseReplacementChar ? "r" : "d"),
-              {Binding{"basis", basis, FixedRate(), LookAhead(4)}},
-              {Binding{"decoded", decoded}, Binding{"keep", keep}}),
-  mReplace(mode == codegen::UTF8ErrorMode::UseReplacementChar) {
+                                           codegen::UTF8ErrorMode mode, StreamSet * bad, StreamSet * errors)
+: PabloKernel(ts, std::string("HexAnyUTF8Surrogates") + (mode == codegen::UTF8ErrorMode::UseReplacementChar ? "r" :
+                                                         mode == codegen::UTF8ErrorMode::DropBadInput ? "d" : "a"),
+              [&] {
+                  Bindings b{Binding{"basis", basis, FixedRate(), LookAhead(4)}};
+                  if (bad) b.emplace_back("bad", bad);
+                  return b;
+              }(),
+              [&] {
+                  Bindings b{Binding{"decoded", decoded}, Binding{"keep", keep}};
+                  if (errors) b.emplace_back("errors", errors);
+                  return b;
+              }()),
+  mReplace(mode == codegen::UTF8ErrorMode::UseReplacementChar), mAbort(mode == codegen::UTF8ErrorMode::Abort) {
     assert(basis->getNumElements() == 8 && decoded->getNumElements() == 8);
-    assert(mode != codegen::UTF8ErrorMode::Abort);
+    assert(mAbort == (bad != nullptr && errors != nullptr));
 }
 
 void HexAnyUTF8Surrogates::generatePabloMethod() {
@@ -1651,6 +1736,7 @@ void HexAnyUTF8Surrogates::generatePabloMethod() {
         outVars[i] = pb.createVar("outVar" + std::to_string(i), basis[i]);
     }
     Var * const deletedVar = pb.createVar("deleted", pb.createZeroes());
+    Var * const loneVar = pb.createVar("lone", pb.createZeroes());
     //  ED: 11101101
     auto isED = [&](PabloBuilder & b, unsigned k) -> PabloAST * {
         PabloAST * r = nullptr;
@@ -1729,6 +1815,9 @@ void HexAnyUTF8Surrogates::generatePabloMethod() {
             if (where) put(b, where);
         }
         modified = either(modified, either(lone, either(L1, L2)));
+    } else if (mAbort) {
+        //  (Abort: an error at its first byte, where the text ends.)
+        nested.createAssign(loneVar, lone);
     } else {
         deleted = either(deleted, either(lone, either(L1, L2)));
     }
@@ -1743,6 +1832,11 @@ void HexAnyUTF8Surrogates::generatePabloMethod() {
     }
     pb.createAssign(pb.createExtract(getOutputStreamVar("keep"), pb.getInteger(0)),
                     pb.createInFile(pb.createNot(deletedVar)));
+    if (mAbort) {
+        //  The errors: the lone surrogates and the bad escapes (bad, their kept last positions).
+        pb.createAssign(pb.createExtract(getOutputStreamVar("errors"), pb.getInteger(0)),
+                        pb.createOr(loneVar, getInputStreamSet("bad")[0]));
+    }
 }
 
 //  -----------------------------------------------------------------------
@@ -1753,62 +1847,6 @@ void HexAnyUTF8Surrogates::generatePabloMethod() {
 //  the others deleted.
 
 namespace {
-
-//  The escapes of the forms on the UTF-8 code units (basis: 8 streams), as
-//  hexEscapeStreams finds them: the spans of their digits, the positions to
-//  remove (the prefixes, the digits other than the last, the terminators), the
-//  last digits of all the escapes (ends) and of the hex escapes of a value
-//  beyond 10FFFF (overEnds).  With a mask, an escape counts only if all its
-//  positions are in it.
-class HexEscapesUTF8 final : public pablo::PabloKernel {
-public:
-    HexEscapesUTF8(LLVMTypeSystemInterface & ts, unsigned forms, StreamSet * basis, StreamSet * mask,
-                   StreamSet * hexSpans, StreamSet * decSpans, StreamSet * remove, StreamSet * ends, StreamSet * overEnds)
-    : PabloKernel(ts, "HexEscapesUTF8_" + std::to_string(forms) + (mask ? "m" : ""),
-                  [&] {
-                      Bindings b{Binding{"basis", basis, FixedRate(), LookAhead(HexEscapeLookahead)}};
-                      if (mask) b.emplace_back("mask", mask, FixedRate(), LookAhead(HexEscapeLookahead));
-                      return b;
-                  }(),
-                  {Binding{"hexSpans", hexSpans}, Binding{"decSpans", decSpans}, Binding{"remove", remove},
-                   Binding{"ends", ends}, Binding{"overEnds", overEnds}}),
-      mForms(forms), mHasMask(mask != nullptr) {
-        assert(basis->getNumElements() == 8);
-    }
-protected:
-    void generatePabloMethod() override {
-        pablo::PabloBuilder pb(getEntryScope());
-        const std::vector<PabloAST *> basis = getInputStreamSet("basis");
-        PabloAST * const mask = mHasMask ? getInputStreamSet("mask")[0] : nullptr;
-        //  The classes of the code units k positions ahead (within the mask).
-        std::vector<std::unique_ptr<cc::Parabix_CC_Compiler_Builder>> ahead(HexEscapeLookahead + 1);
-        std::map<std::pair<unsigned, std::string>, PabloAST *> memo;
-        auto cls = [&](unsigned k, re::CC * cc) -> PabloAST * {
-            auto & m = memo[{k, cc->canonicalName()}];
-            if (m) return m;
-            if (!ahead[k]) {
-                std::vector<PabloAST *> bits(basis.size());
-                for (unsigned b = 0; b < basis.size(); b++) bits[b] = k ? pb.createLookahead(basis[b], k) : basis[b];
-                ahead[k] = std::make_unique<cc::Parabix_CC_Compiler_Builder>(bits);
-            }
-            PabloAST * c = ahead[k]->compileCC(cc, pb);
-            if (mask) c = pb.createAnd(c, k ? pb.createLookahead(mask, k) : mask);
-            return m = c;
-        };
-        const HexEscapeStreams s = hexEscapeStreams(pb, mForms, cls);
-        auto out = [&](const char * name, PabloAST * v) {
-            pb.createAssign(pb.createExtract(getOutputStreamVar(name), pb.getInteger(0)), v);
-        };
-        out("hexSpans", s.hexSpans);
-        out("decSpans", s.decSpans);
-        out("remove", s.remove);
-        out("ends", pb.createOr(s.ends, s.overEnds));
-        out("overEnds", s.overEnds);
-    }
-private:
-    const unsigned mForms;
-    const bool mHasMask;
-};
 
 //  The values of the escapes (21 bits) at their last digits, from the spans of
 //  their hex digits (hex) and of their decimal digits (dec), and decOverflow,
@@ -1861,22 +1899,27 @@ private:
 //  written and those of no escape.  A surrogate is written as its 3 bytes
 //  (ED A0..BF xx), for HexAnyUTF8Surrogates.  A bad escape (a hex value beyond
 //  10FFFF, overEnds, or a decimal one, decOverflow) is U+FFFD (EF BF BD) in its
-//  last 3 positions (UseReplacementChar), or deleted (DropBadInput).  The last
+//  last 3 positions (UseReplacementChar), deleted (DropBadInput), or its last
+//  position kept as it is and marked in errors, where the text ends (Abort).  The last
 //  digits of two escapes are at least 4 positions apart (the shortest escape,
 //  &#9;, has 4), so each position is in the window of at most one.
 class HexEscapeUTF8Bytes final : public pablo::PabloKernel {
 public:
     HexEscapeUTF8Bytes(LLVMTypeSystemInterface & ts, StreamSet * basis, StreamSet * values, StreamSet * ends,
                        StreamSet * overEnds, StreamSet * decOverflow, StreamSet * remove,
-                       StreamSet * decoded, StreamSet * keep, codegen::UTF8ErrorMode mode)
-    : PabloKernel(ts, std::string("HexEscapeUTF8Bytes") + (mode == codegen::UTF8ErrorMode::UseReplacementChar ? "r" : "d"),
+                       StreamSet * decoded, StreamSet * keep, codegen::UTF8ErrorMode mode, StreamSet * errors = nullptr)
+    : PabloKernel(ts, std::string("HexEscapeUTF8Bytes") + modeLetter(mode),
                   {Binding{"basis", basis}, Binding{"values", values, FixedRate(), LookAhead(3)},
                    Binding{"ends", ends, FixedRate(), LookAhead(3)}, Binding{"overEnds", overEnds, FixedRate(), LookAhead(3)},
                    Binding{"decOverflow", decOverflow, FixedRate(), LookAhead(3)}, Binding{"remove", remove}},
-                  {Binding{"decoded", decoded}, Binding{"keep", keep}}),
-      mReplace(mode == codegen::UTF8ErrorMode::UseReplacementChar) {
+                  [&] {
+                      Bindings b{Binding{"decoded", decoded}, Binding{"keep", keep}};
+                      if (errors) b.emplace_back("errors", errors);
+                      return b;
+                  }()),
+      mReplace(mode == codegen::UTF8ErrorMode::UseReplacementChar), mAbort(mode == codegen::UTF8ErrorMode::Abort) {
         assert(basis->getNumElements() == 8 && values->getNumElements() == 21);
-        assert(mode != codegen::UTF8ErrorMode::Abort);
+        assert(mAbort == (errors != nullptr));
     }
 protected:
     void generatePabloMethod() override {
@@ -1890,6 +1933,7 @@ protected:
         std::vector<Var *> outVars(8);
         for (unsigned b = 0; b < 8; b++) outVars[b] = pb.createVar("outVar" + std::to_string(b), basis[b]);
         Var * const writtenVar = pb.createVar("written", pb.createZeroes());
+        Var * const markedVar = pb.createVar("marked", pb.createZeroes());
 
         auto nested = pb.createScope();
         auto la = [&](PabloAST * s, unsigned k) -> PabloAST * {return k ? nested.createLookahead(s, k) : s;};
@@ -1953,6 +1997,7 @@ protected:
             nested.createAssign(outVars[b], either(without(basis[b], written), contribution[b]));
         }
         nested.createAssign(writtenVar, written);
+        if (mAbort) nested.createAssign(markedVar, bad[0]);
 
         PabloAST * anyEnd = ends;
         for (unsigned k = 1; k < 4; k++) anyEnd = pb.createOr(anyEnd, pb.createLookahead(ends, k));
@@ -1963,11 +2008,16 @@ protected:
         //  Kept: the positions written, and those of no escape (neither removed
         //  nor a last digit).
         PabloAST * const inEscape = pb.createOr(remove, ends);
-        pb.createAssign(pb.createExtract(getOutputStreamVar("keep"), pb.getInteger(0)),
-                        pb.createInFile(pb.createOr(writtenVar, pb.createNot(inEscape))));
+        PabloAST * kept = pb.createOr(writtenVar, pb.createNot(inEscape));
+        if (mAbort) {
+            kept = pb.createOr(kept, markedVar);
+            pb.createAssign(pb.createExtract(getOutputStreamVar("errors"), pb.getInteger(0)), markedVar);
+        }
+        pb.createAssign(pb.createExtract(getOutputStreamVar("keep"), pb.getInteger(0)), pb.createInFile(kept));
     }
 private:
     const bool mReplace;
+    const bool mAbort;
 };
 
 }
@@ -1979,20 +2029,38 @@ void kernel::HexAnyUTF8Pipeline(PipelineBuilder & P, unsigned forms, StreamSet *
     StreamSet * const remove = P.CreateStreamSet(1);
     StreamSet * const ends = P.CreateStreamSet(1);
     StreamSet * const overEnds = P.CreateStreamSet(1);
-    P.CreateKernelCall<HexEscapesUTF8>(forms, Basis, mask, hexSpans, decSpans, remove, ends, overEnds);
+    P.CreateKernelCall<HexEscapes>(forms, Basis, mask, hexSpans, decSpans, remove, ends, overEnds);
     StreamSet * const values = P.CreateStreamSet(21, 1);
     StreamSet * const decOverflow = P.CreateStreamSet(1);
     P.CreateKernelCall<HexEscapeValues>(Basis, hexSpans, decSpans, values, decOverflow,
                                         (forms & ~HexEscapeXML10) != 0, (forms & HexEscapeXML10) != 0);
+    const bool abort = (mode == codegen::UTF8ErrorMode::Abort);
     StreamSet * const decoded = P.CreateStreamSet(8, 1);
     StreamSet * const keep = P.CreateStreamSet(1);
-    P.CreateKernelCall<HexEscapeUTF8Bytes>(Basis, values, ends, overEnds, decOverflow, remove, decoded, keep, mode);
+    StreamSet * const escapeErrors = abort ? P.CreateStreamSet(1) : nullptr;
+    P.CreateKernelCall<HexEscapeUTF8Bytes>(Basis, values, ends, overEnds, decOverflow, remove, decoded, keep, mode, escapeErrors);
     StreamSet * const kept = P.CreateStreamSet(8, 1);
     FilterByMask(P, keep, decoded, kept);
     keeps.push_back(keep);
     StreamSet * const combined = P.CreateStreamSet(8, 1);
     StreamSet * const keep2 = P.CreateStreamSet(1);
-    P.CreateKernelCall<HexAnyUTF8Surrogates>(kept, combined, keep2, mode);
-    FilterByMask(P, keep2, combined, Out);
-    keeps.push_back(keep2);
+    if (!abort) {
+        P.CreateKernelCall<HexAnyUTF8Surrogates>(kept, combined, keep2, mode);
+        FilterByMask(P, keep2, combined, Out);
+        keeps.push_back(keep2);
+        return;
+    }
+    //  Abort: the text before the first bad input (the pipeline then stops), as
+    //  WellFormedUTF8 does for ill-formed UTF-8.
+    StreamSet * const keptErrors = P.CreateStreamSet(1);
+    FilterByMask(P, keep, escapeErrors, keptErrors);
+    StreamSet * const errors = P.CreateStreamSet(1);
+    P.CreateKernelCall<HexAnyUTF8Surrogates>(kept, combined, keep2, mode, keptErrors, errors);
+    StreamSet * const first = P.CreateTruncatedStreamSet(errors);
+    P.CreateKernelCall<UntilNkernel>(P.CreateConstant(P.getSize(1)), errors, first,
+                                     UntilNkernel::Mode::ReportAcceptedLengthAtAndBeforeN);
+    StreamSet * const keep3 = P.CreateStreamSet(1);
+    P.CreateKernelCall<KeepBeforeError>(keep2, first, keep3);
+    FilterByMask(P, keep3, combined, Out);
+    keeps.push_back(keep3);
 }

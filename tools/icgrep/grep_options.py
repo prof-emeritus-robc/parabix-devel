@@ -46,7 +46,6 @@ GrepOptions = [[boolean, "i", "ignore-case", "Ignore case distinctions in the pa
                   [boolean, "n", "line-number", "Show the line number with each matching line.", "Output_Options"],
 
                   [boolean, "b", "byte-offset", "Show the byte offset within the file for each matching line.", "Output_Options"],
-                  [boolean, "u", "unix-byte-offsets", "If byte offsets are displayed, report offsets as if all lines are terminated with a single LF.", "Output_Options"],
                   [boolean, "T", "initial-tab", "Line up matched line content using an inital tab character.", "Output_Options"],
 
 

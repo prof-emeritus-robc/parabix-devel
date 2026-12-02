@@ -137,9 +137,6 @@ bool ByteOffsetFlag;
 static cl::opt<bool, true> ByteOffsetOption("b", cl::location(ByteOffsetFlag), cl::desc("Show the byte offset within the file for each matching line."), cl::cat(Output_Options), cl::Grouping);
 static cl::alias ByteOffsetAlias("byte-offset", cl::desc("Alias for -b"), cl::aliasopt(ByteOffsetOption));
 
-bool UnixByteOffsetsFlag;
-static cl::opt<bool, true> UnixByteOffsetsOption("u", cl::location(UnixByteOffsetsFlag), cl::desc("If byte offsets are displayed, report offsets as if all lines are terminated with a single LF."), cl::cat(Output_Options), cl::Grouping);
-static cl::alias UnixByteOffsetsAlias("unix-byte-offsets", cl::desc("Alias for -u"), cl::aliasopt(UnixByteOffsetsOption));
 
 bool InitialTabFlag;
 static cl::opt<bool, true> InitialTabOption("T", cl::location(InitialTabFlag), cl::desc("Line up matched line content using an inital tab character."), cl::cat(Output_Options), cl::Grouping);
@@ -230,9 +227,6 @@ void InitializeCommandLineInterface(int argc, char *argv[]) {
     }
     if (BinaryFlag) {
         llvm::report_fatal_error("Sorry, -U is not yet supported.\n");
-    }
-    if (UnixByteOffsetsFlag) {
-        llvm::report_fatal_error("Sorry, -u is not yet supported.\n");
     }
     if (OnlyMatchingFlag) {
         llvm::report_fatal_error("Sorry, -o is not yet supported.\n");

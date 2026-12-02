@@ -68,7 +68,6 @@ extern bool NoFilenameFlag; // -h
 extern bool NullFlag; // -Z
 extern bool LineNumberFlag; // -n
 extern bool ByteOffsetFlag; // -b
-extern bool UnixByteOffsetsFlag; // -u
 extern bool InitialTabFlag; // -T
 extern bool OnlyMatchingFlag; // -o
 extern std::string LabelFlag; // -label

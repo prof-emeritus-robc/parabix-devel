@@ -508,6 +508,37 @@ its own.
   *Fixed locally* (2026-11-21, `2cc3c72b9`): the two expected results in
   `third_party/cldr` no longer end with a space.
 
+- **Greek_Latin_UNGEGN's υ rules capture only the last combining mark**
+  ([issue #5](https://github.com/prof-emeritus-robc/parabix-devel/issues/5)).
+  Four rules put the repetition outside the segment:
+  `$fmaker { υ ( $shiftForwardVowels )* } $softener → $1 v $under ;`, the
+  same with `→ $1 f $under`, and their backward rules
+  `υ $1 ← ( $shiftForwardVowels )* v $under ;` and `… f $under`. A segment
+  within a repetition captures only its last repetition, so where `υ` after
+  `a`, `e` or `i` has two or more combining marks (NFD polytonic text), the
+  marks are all consumed but only the last is written. `uconv` (ICU 77.1,
+  its built-in, upstream rules) shows the loss in both directions
+  (2026-12-02):
+
+  ```
+  Greek-Latin/UNGEGN    input                upstream rules (uconv)   corrected rules (xlit, ICU through xlit)
+                        a υ U+0314 U+0342 α  a U+0342 v̱ a             a U+0314 U+0342 v̱ a
+                        a υ U+0314 U+0342 τ  a U+0342 f̱ t             a U+0314 U+0342 f̱ t
+                        e υ U+0313 U+0301 U+0342 δ   e U+0342 v̱ d     e U+0313 U+0301 U+0342 v̱ d
+  Latin-Greek/UNGEGN    a U+0314 U+0342 v̱ a  α ῦ α (U+1FE6)          α ὗ α (U+1F57)
+  ```
+
+  With one mark or none the two forms agree, and a diaeresis is not moved
+  (`$shiftForwardVowels` excludes it). `ldml_trules` rejects the four rules
+  ("references a segment within a repetition, which captures only its last
+  repetition"); they are the only rules of `common/transforms` with this
+  form. The fix moves the quantifier into the segment,
+  `( $shiftForwardVowels* )`. *Fixed locally* (2026-11-21, `b2a20edcc`): the
+  four rules in `third_party/cldr` so corrected; xlit and ICU through xlit
+  (same rules) give the corrected outputs above. `ldml_trules` keeps
+  rejecting the pattern rather than reproducing ICU's last-repetition
+  capture.
+
 - **Greek-Latin's breathing rules (Latin→Greek) revisit captures of
   variable length; a restatement without them (a possible submission,
   2026-11-24).** The backward direction (Latn-Grek) writes the rough breathing

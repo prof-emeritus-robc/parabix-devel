@@ -131,6 +131,7 @@ int main(int argc, char *argv[]) {
             if (argv::MaxCountFlag) grep->setMaxCount(argv::MaxCountFlag);
             if (argv::WithFilenameFlag) grep->showFileNames();
             if (argv::LineNumberFlag) grep->showLineNumbers();
+            if (argv::ByteOffsetFlag) grep->showByteOffsets();
             if (argv::InitialTabFlag) grep->setInitialTab();
             // (auto: when the output is a terminal)
             if (toolio::useColor(argv::ColorFlag == argv::alwaysColor ? toolio::ColorMode::Always

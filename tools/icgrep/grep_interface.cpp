@@ -231,9 +231,6 @@ void InitializeCommandLineInterface(int argc, char *argv[]) {
     if (BinaryFlag) {
         llvm::report_fatal_error("Sorry, -U is not yet supported.\n");
     }
-    if (ByteOffsetFlag) {
-        llvm::report_fatal_error("Sorry, -b is not yet supported.\n");
-    }
     if (UnixByteOffsetsFlag) {
         llvm::report_fatal_error("Sorry, -u is not yet supported.\n");
     }

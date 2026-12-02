@@ -86,6 +86,7 @@ public:
     void showFileNames(bool b = true) {mShowFileNames = b;}
     void setStdinLabel(std::string lbl) {mStdinLabel = lbl;}
     void showLineNumbers(bool b = true) {mShowLineNumbers = b;}
+    void showByteOffsets(bool b = true) {mShowByteOffsets = b;}
     void setContextLines(unsigned before, unsigned after) {mBeforeContext = before; mAfterContext = after;}
     void setInitialTab(bool b = true) {mInitialTab = b;}
 
@@ -146,6 +147,7 @@ protected:
     bool mShowFileNames;
     std::string mStdinLabel;
     bool mShowLineNumbers;
+    bool mShowByteOffsets = false;
     unsigned mBeforeContext;
     unsigned mAfterContext;
     bool mOutputPrinted = false;    // (printFileGroup: whether an output was printed)
@@ -209,6 +211,7 @@ public:
     void accumulate_match(const size_t lineNum, char * line_start, char * line_end) override;
     void finalize_match(char * buffer_end) override;
     void setContextLines(unsigned before, unsigned after) {mBeforeContext = before; mAfterContext = after;}
+    void showByteOffsets(bool show) {mShowByteOffsets = show;}     // -b
     void setFileLabel(std::string fileLabel);
     void setStringStream(std::ostringstream * s);
     size_t getFileCount() override;
@@ -218,6 +221,12 @@ protected:
     bool isTerminated(const char * line_start, const char * line_end) const;
     void terminateRecord();
     void emitLine(const size_t lineNum, char * line_start, char * line_end, const bool context);
+    size_t byteOffset(const size_t lineNum);
+    size_t nextRecordStart(size_t pos) const;
+    bool mShowByteOffsets = false;
+    size_t mBatchBytes = 0;     // (the length of the text in mBatchBuffer)
+    size_t mScanPos = 0;        // (byteOffset: the start of line mScanLine)
+    size_t mScanLine = 0;
     //  The context lines held until the next matched line (see accumulate_match).
     struct HeldLine {
         size_t lineNum;

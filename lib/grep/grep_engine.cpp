@@ -656,12 +656,57 @@ void EmitMatch::emitLine(const size_t lineNum, char * line_start, char * line_en
         if (mInitialTab) *mResultStr << "\t";
         *mResultStr << separator;
     }
+    if (mShowByteOffsets) {
+        *mResultStr << byteOffset(lineNum);
+        if (mInitialTab) *mResultStr << "\t";
+        *mResultStr << separator;
+    }
     const auto bytes = line_end - line_start + 1;
     mResultStr->write(line_start, bytes);
     mLineCount++;
     mLineNum = lineNum;
     mLastFile = mCurrentFile;
     mTerminated = isTerminated(line_start, line_end);
+}
+
+//  -b: the offset of a line from the start of its file, in bytes, by counting
+//  the record breaks of the batch buffer up to it (the lines come in order).
+//  (The lines given to accumulate_match are in the buffers of the pipeline,
+//  or of the colorized text, not in the batch buffer.)
+size_t EmitMatch::byteOffset(const size_t lineNum) {
+    const size_t fileStart = mFileStartPositions.empty() ? 0 : mFileStartPositions[mCurrentFile];
+    while (mScanLine < lineNum) {
+        mScanPos = nextRecordStart(mScanPos);
+        mScanLine++;
+    }
+    return mScanPos - fileStart;
+}
+
+//  The start of the record after the one containing pos, in the batch buffer:
+//  after a LF, a NUL (-z), or a Unicode line break (LF, VT, FF, CR but in
+//  CR LF, NEL, LS, PS) as the record breaks are.
+size_t EmitMatch::nextRecordStart(size_t pos) const {
+    const char * const text = mBatchBuffer;
+    if (mRecordBreak != GrepRecordBreakKind::Unicode) {
+        const char brk = (mRecordBreak == GrepRecordBreakKind::Null) ? '\0' : '\n';
+        const void * const p = memchr(text + pos, brk, mBatchBytes - pos);
+        return p ? static_cast<size_t>(static_cast<const char *>(p) - text) + 1 : mBatchBytes;
+    }
+    while (pos < mBatchBytes) {
+        const unsigned char c = static_cast<unsigned char>(text[pos]);
+        if ((c >= 0x0A) && (c <= 0x0C)) return pos + 1;
+        if (c == 0x0D) {
+            if ((pos + 1 < mBatchBytes) && (text[pos + 1] == '\n')) return pos + 2;
+            return pos + 1;
+        }
+        if ((c == 0xC2) && (pos + 1 < mBatchBytes) && (static_cast<unsigned char>(text[pos + 1]) == 0x85)) return pos + 2;
+        if ((c == 0xE2) && (pos + 2 < mBatchBytes) && (static_cast<unsigned char>(text[pos + 1]) == 0x80)) {
+            const unsigned char d = static_cast<unsigned char>(text[pos + 2]);
+            if ((d == 0xA8) || (d == 0xA9)) return pos + 3;
+        }
+        pos++;
+    }
+    return mBatchBytes;
 }
 
 void EmitMatch::finalize_match(char * buffer_end) {
@@ -1078,6 +1123,7 @@ uint64_t EmitMatchesEngine::doGrep(const std::vector<std::string> & fileNames, s
     }
     EmitMatch accum(mShowFileNames, mShowLineNumbers, ((mBeforeContext > 0) || (mAfterContext > 0)), mInitialTab, mGrepRecordBreak);
     accum.setContextLines(mBeforeContext, mAfterContext);
+    accum.showByteOffsets(mShowByteOffsets);
     accum.setStringStream(&strm);
     AlignedAllocator<char, batch_alignment> alloc;
     if (fileNames.size() == 1) {
@@ -1139,9 +1185,11 @@ uint64_t EmitMatchesEngine::doGrep(const std::vector<std::string> & fileNames, s
             char * const terminated = alloc.allocate(bytes_read + 1, 0);
             memcpy(terminated, accum.mBatchBuffer, bytes_read);
             terminated[bytes_read] = terminator;
+            accum.mBatchBytes = bytes_read;
             f(terminated, bytes_read + 1, target, maxCount);
             alloc.deallocate(terminated, 0);
         } else {
+            accum.mBatchBytes = bytes_read;
             f(accum.mBatchBuffer, bytes_read, target, maxCount);
         }
         buf.release();
@@ -1225,6 +1273,7 @@ uint64_t EmitMatchesEngine::doGrep(const std::vector<std::string> & fileNames, s
         for (unsigned i = 0; i < accum.mFileStartLineNumbers.size(); i++) {
             accum.mFileStartLineNumbers[i] = ~static_cast<size_t>(0);
         }
+        accum.mBatchBytes = cumulativeSize;
         f(accum.mBatchBuffer, cumulativeSize, accum, mMaxCount);
     }
     alloc.deallocate(accum.mBatchBuffer, 0);

@@ -539,6 +539,46 @@ its own.
   rejecting the pattern rather than reproducing ICU's last-repetition
   capture.
 
+- **ug-Latin's separator rule matches the empty text, and its `$space`
+  context is optional**
+  ([issue #6](https://github.com/prof-emeritus-robc/parabix-devel/issues/6)).
+  `[:Separator:]* → ' ' ;` has no context and matches the empty text, so it
+  inserts a space at every position, again and again. ICU stops it only by
+  its loop limit (16 times the length of the text) and then leaves the rest
+  of the text unconverted: on a five-line test text of 42 characters, ICU
+  through xlit (upstream rules) writes 673 spaces and converts nothing.
+  `uconv -x ug-Latin` does not use these rules (it gives `ỷạ` for `ئا`; ICU's
+  built-in data seem not to include this provisional transform), so it shows
+  neither problem. In the backward direction, `$space = [:Separator:]*` is
+  the before context of the hamza rules `ئا ← $space { [aA] ;` …, which so
+  match before every vowel not taken by a longer rule: ICU gives `bala →
+  بئالئا`, `bir alma → بئىر ئالمئا`. The rules after them for vowels after a
+  vowel, and the plain vowel rules, never apply to these vowels.
+
+  The intent is one space for a run of separators, and the hamza on a vowel
+  at the start of a word. `$space = [:Separator:]+` loses the hamza at the
+  start of the text (`alma bala → الما بالا`); `[$[:Separator:]]`, a
+  separator or the text boundary, keeps it:
+
+  ```
+  -[:Separator:]* → ' ';
+  -$space = [:Separator:]*;
+  +[:Separator:]+ → ' ';
+  +$space = [$[:Separator:]];
+  ```
+
+  `ldml_trules` rejects the upstream rule ("matches the empty text without
+  contexts, indefinitely"). *Fixed locally* (2026-11-21, `12cb62479`, with
+  `+` for both; 2026-12-02, `7b9a255b6`, `$space` as above): xlit and ICU
+  through xlit (same rules) give `alma bala → ئالما بالا`, `bir alma → بىر
+  ئالما`, `bala → بالا`, and in the forward direction `بىر  ئالما`
+  (two spaces) `→ bir …` with one space.
+
+  Once the transform runs, a further problem shows in the forward direction:
+  `ئ → ;` deletes the hamza in NFC, but the rules run after `:: NFD`, where
+  `ئ` (U+0626) is `ي` U+0654, so `ئالما → yٔalma` (xlit and ICU alike), not
+  `alma`. Not fixed locally.
+
 - **Greek-Latin's breathing rules (Latin→Greek) revisit captures of
   variable length; a restatement without them (a possible submission,
   2026-11-24).** The backward direction (Latn-Grek) writes the rough breathing

@@ -291,28 +291,58 @@ implementable).
   escape, in both modes:
 
   ```
-  input (Hex-Any/Java)                     ICU4C, ICU4J, uconv    xlit
-  😀bc                 😀bc              😀bc
-  a😀 b                     a😀 b             a😀 b
-  a𐀀bcd     a𐀀bcd             a𐀀bcd
-  😀xb                      😀xb                   😀xb
-  \U0001F600bc (Hex-Any/C)       😀bc                   😀bc
+  input (Hex-Any/Java)                         ICU4C, ICU4J, uconv      xlit
+  \uD83D\uDE00\u0062\u0063                     😀\u0062c                 😀bc
+  a\uD83D\uDE00\u0020b                         a😀\u0020b                a😀 b
+  \u0061\uD800\uDC00\u0062\u0063\u0064         a𐀀\u0062cd               a𐀀bcd
+  \uD83D\uDE00x\u0062                          😀xb                      😀xb
+  \U0001F600\u0062\u0063 (Hex-Any/C)           😀bc                      😀bc
   ```
 
-  Two pairs in a row, `a😀😀b`: ICU leaves the
-  second `\uD83D` as text and decodes `\uDE00` alone, an isolated surrogate.
-  Through `xlit --use-ICU` the output is `a😀\uD83D` U+FFFD `b`; `uconv` stops
-  at the U+DE00 ("Illegal character found"), after `a😀\uD83D`; ICU4JRun's
-  UTF-8 writer throws `MalformedInputException` there. xlit gives `a😀😀b`.
+  Two pairs in a row, `a\uD83D\uDE00\uD83D\uDE00\u0062`: ICU leaves the second
+  `\uD83D` as text and decodes `\uDE00` alone, an isolated surrogate.
+  Through `xlit --use-ICU` the output is `a😀\uD83D` U+FFFD `b`; `uconv`
+  stops at the U+DE00 ("Illegal character found"), after `a😀\uD83D`;
+  ICU4JRun's UTF-8 writer throws `MalformedInputException` there. xlit gives
+  `a😀😀b`.
 
   Any-Hex/Java writes every character as an escape and a supplementary
   character as a pair of them, so in ICU, Hex-Any/Java (or Hex-Any) after
   Any-Hex/Java does not give back the text wherever a supplementary character
   is followed by another character. On 1,500 lines of the mixed-script
   corpus escaped by Any-Hex/Java, the two places where xlit's Hex-Any/Java and
-  Hex-Any differ from ICU's are such escapes (` ` after 😀 and after 𐍈).
-  Observed 2026-12-02 with ICU4C 78.3 and ICU4J 78.3 (Hex-Any/Java by name);
+  Hex-Any differ from ICU's are such escapes (`\u0020` after 😀 and after 𐍈).
+  Observed 2026-12-02 with ICU4C 78.3 (`uconv`) and 79.1 (`xlit --use-ICU`, as
+  the build linking ICU 79 applies it), and ICU4J 78.3 (Hex-Any/Java by name);
   the cause has not been traced in ICU's sources.
+
+- **ICU writes two of the code point labels of Any-Name differently from the
+  Unicode Standard.** Any-Name writes a character without a name as the code
+  point label of the Unicode Standard (§4.8.2): `<control-0085>`,
+  `<noncharacter-FDD0>`, `<private-use-E000>`, `<reserved-0378>`. xlit does;
+  ICU (ICU4C 78.3 and 79.1, ICU4J 78.3) writes the labels of private-use and
+  unassigned code points as `<private use area-E000>` and `<unassigned-0378>`
+  (the control and noncharacter labels agree):
+
+  ```
+  character   xlit                              ICU
+  U+0085      \N{<control-0085>}               \N{<control-0085>}
+  U+FDD0      \N{<noncharacter-FDD0>}          \N{<noncharacter-FDD0>}
+  U+E000      \N{<private-use-E000>}           \N{<private use area-E000>}
+  U+F0000     \N{<private-use-F0000>}          \N{<private use area-F0000>}
+  U+0378      \N{<reserved-0378>}              \N{<unassigned-0378>}
+  U+E0080     \N{<reserved-E0080>}             \N{<unassigned-E0080>}
+  ```
+
+  The names also follow the Unicode version of each: xlit's tables are
+  Unicode 18.0, ICU 79.1's too, ICU 78.3's (and ICU4J 78.3's) 17.0, in which
+  the 762 characters new in 18.0 are unassigned: U+0558 is
+  `\N{MODIFIER LETTER ARMENIAN SMALL EH}` in xlit and ICU 79.1,
+  `\N{<unassigned-0558>}` in ICU 78.3. On the 20 MB mixed-script corpus of
+  the xlit/ICU survey (7,044 distinct characters, none new in 18.0), Any-Name
+  differs from ICU 78.3 on 67 lines, all for the labels of 7 private-use
+  characters (U+F02D, U+F04A, U+F076, U+F0D7, U+F0D8, U+F0EF, U+100084).
+  Name-Any, the inverse, is not covered here.
 
 ## uconv
 

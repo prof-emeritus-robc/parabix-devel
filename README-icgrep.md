@@ -19,6 +19,20 @@ To produce a count of matching lines only, use the flag `-c` such as below:
 To read the regular expression to be matched from file `regexpf` use the flag `-f` such as below:
 `icgrep -f regexpf f`
 
+##### Output of matched lines
+
+The output options follow GNU grep, with the differences noted here.
+
+- `-n` numbers the lines, `-b` gives the byte offset of each line within its file, and `-H` names the file.
+- `-A n`, `-B n` and `-C n` add n lines of context after, before or around each matching line. `--` separates groups of lines that are not adjacent, as in GNU grep.
+- `-o` writes only the matched text. Each maximal span covered by nonempty matches goes on its own output line, after the usual prefixes. With `-b`, the prefix gives the offset of the span, not of its line. `--colors` colors the same spans.
+  - Adjacent or overlapping matches form one span. For example, `icgrep -o foo` writes `foofoo` for the line `foofoo end`, where GNU grep writes `foo` twice.
+  - With `-v`, or for an expression that matches only the empty string, `-o` writes nothing. The exit status still reports whether any line was selected.
+  - With `-A`, `-B` or `-C`, no context lines are written, only the `--` separators.
+  - `-m n` writes all the matches of the first n matching lines of each file.
+  - `-o` cannot be combined with `--replace`.
+  - For some expressions, the engine has no exact way to find where matches start, such as `\w+a\b`. For those, `-o` stops with an error rather than writing wrong text.
+
 ### Build
 
 `icgrep` is one of the tools available on `Parabix`. Check the [README.md](README.md) file for more information.

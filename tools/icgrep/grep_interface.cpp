@@ -142,7 +142,7 @@ static cl::opt<bool, true> InitialTabOption("T", cl::location(InitialTabFlag), c
 static cl::alias InitialTabAlias("initial-tab", cl::desc("Alias for -T"), cl::aliasopt(InitialTabOption));
 
 bool OnlyMatchingFlag;
-static cl::opt<bool, true> OnlyMatchingOption("o", cl::location(OnlyMatchingFlag), cl::desc("Display only the exact strings that match the pattern, with possibly multiple matches per line."), cl::cat(Output_Options), cl::Grouping);
+static cl::opt<bool, true> OnlyMatchingOption("o", cl::location(OnlyMatchingFlag), cl::desc("Display only the matched text: each maximal span of nonempty matches, one per output line (with -b, its offset)."), cl::cat(Output_Options), cl::Grouping);
 static cl::alias OnlyMatchingAlias("only-matching", cl::desc("Alias for -o"), cl::aliasopt(OnlyMatchingOption));
 
 std::string ReplaceFlag;

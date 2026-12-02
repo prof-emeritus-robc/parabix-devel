@@ -49,7 +49,7 @@ GrepOptions = [[boolean, "i", "ignore-case", "Ignore case distinctions in the pa
                   [boolean, "T", "initial-tab", "Line up matched line content using an inital tab character.", "Output_Options"],
 
 
-                  [boolean, "o", "only-matching", "Display only the exact strings that match the pattern, with possibly multiple matches per line.", "Output_Options"],
+                  [boolean, "o", "only-matching", "Display only the matched text: each maximal span of nonempty matches, one per output line (with -b, its offset).", "Output_Options"],
 
                   [string, "", "label", "Set a label for input lines matched from stdin.", "Output_Options"],
                   [boolean, "", "line-buffered", "Buffer lines to output.", "Output_Options"],

@@ -1,0 +1,90 @@
+#
+#  Part of the Parabix Project, under the Open Software License 3.0.
+#  SPDX-License-Identifier: OSL-3.0
+#
+#  icgrep: the output of -o (only matching), -b (byte offsets) and context
+#  lines (-A, -B, -C), compared with outputs and exit statuses of GNU grep
+#  3.12 (-E, or -P for \p{Greek}).  Where icgrep differs by design, the case
+#  says so:
+#   - -o writes each maximal span covered by nonempty matches (the union of
+#     the matches, as --colors colors them): adjacent matches are written
+#     together (foofoo, where GNU grep writes foo twice).
+#
+#  grep_output_test.py <icgrep binary>
+
+import os
+import subprocess
+import sys
+import tempfile
+
+FILES = {
+ 'a.txt': 'foo bar foo\nnone\nx foo\nnone\nnone\nnone\nfoofoo end\nlast foo',
+ 'b.txt': 'b foo\n',
+ 'c.txt': 'alpha beta gamma\nnothing here\nβeta Ωmega ünïcode beta\nx\ny\nz\nw\nbeta at start and end beta\nplain\ngamma gamma\n',
+ 'z.txt': 'one\0beta two beta\0three\0gamma\0',
+}
+
+# (arguments, standard output, exit status)
+CASES = [
+    (['-o', 'foo', 'a.txt'], b'foo\nfoo\nfoo\nfoofoo\nfoo\n', 0),  # union: foofoo
+    (['-o', '-n', '-b', 'foo', 'a.txt'], b'1:0:foo\n1:8:foo\n3:19:foo\n7:38:foofoo\n8:54:foo\n', 0),  # union: foofoo
+    (['-o', '-C1', '-n', 'foo', 'a.txt'], b'1:foo\n1:foo\n3:foo\n--\n7:foofoo\n8:foo\n', 0),  # union: foofoo
+    (['-o', '-A1', 'foo', 'a.txt'], b'foo\nfoo\nfoo\n--\nfoofoo\nfoo\n', 0),  # union: foofoo
+    (['-o', '-B2', '-n', 'foo', 'a.txt'], b'1:foo\n1:foo\n3:foo\n--\n7:foofoo\n8:foo\n', 0),  # union: foofoo
+    (['-o', '-v', 'foo', 'a.txt'], b'', 0),
+    (['-o', '-c', 'foo', 'a.txt'], b'4\n', 0),
+    (['-o', '-m1', '-n', 'foo', 'a.txt'], b'1:foo\n1:foo\n', 0),
+    (['-o', '-m2', '-n', 'foo', 'a.txt', 'b.txt'], b'a.txt:1:foo\na.txt:1:foo\na.txt:3:foo\nb.txt:1:foo\n', 0),
+    (['-o', '-n', 'foo', 'a.txt', 'b.txt'], b'a.txt:1:foo\na.txt:1:foo\na.txt:3:foo\na.txt:7:foofoo\na.txt:8:foo\nb.txt:1:foo\n', 0),  # union: foofoo
+    (['-o', '-C1', 'foo', 'a.txt', 'b.txt'], b'a.txt:foo\na.txt:foo\na.txt:foo\n--\na.txt:foofoo\na.txt:foo\n--\nb.txt:foo\n', 0),  # union: foofoo
+    (['-o', '-b', 'foo', 'a.txt', 'b.txt'], b'a.txt:0:foo\na.txt:8:foo\na.txt:19:foo\na.txt:38:foofoo\na.txt:54:foo\nb.txt:2:foo\n', 0),  # union: foofoo
+    (['-o', '-l', 'foo', 'c.txt', 'a.txt'], b'a.txt\n', 0),
+    (['-o', '-n', '-b', 'beta', 'c.txt'], b'1:6:beta\n3:53:beta\n8:66:beta\n8:88:beta\n', 0),
+    (['-o', '-b', '[βΩü][a-z]+', 'c.txt'], b'30:\xce\xb2eta\n36:\xce\xa9mega\n43:\xc3\xbcn\n', 0),
+    (['-o', '-n', '[βΩü]\\w+|\\p{Greek}', 'c.txt'], b'3:\xce\xb2eta\n3:\xce\xa9mega\n3:\xc3\xbcn\xc3\xafcode\n', 0),
+    (['-o', '-i', 'BETA', 'c.txt'], b'beta\nbeta\nbeta\nbeta\n', 0),
+    (['-o', '-n', '-m2', 'beta', 'c.txt'], b'1:beta\n3:beta\n', 0),
+    (['-o', '-A1', '-n', 'gamma', 'c.txt'], b'1:gamma\n--\n10:gamma\n10:gamma\n', 0),
+    (['-o', '-n', '[a-z]{5,15}', 'c.txt'], b'1:alpha\n1:gamma\n2:nothing\n8:start\n9:plain\n10:gamma\n10:gamma\n', 0),
+    (['-o', '-n', 'e[a-z]*', 'c.txt'], b'1:eta\n2:ere\n3:eta\n3:ega\n3:e\n3:eta\n8:eta\n8:end\n8:eta\n', 0),
+    (['-o', '-n', '\\w+', 'c.txt'], b'1:alpha\n1:beta\n1:gamma\n2:nothing\n2:here\n3:\xce\xb2eta\n3:\xce\xa9mega\n3:\xc3\xbcn\xc3\xafcode\n3:beta\n4:x\n5:y\n6:z\n7:w\n8:beta\n8:at\n8:start\n8:and\n8:end\n8:beta\n9:plain\n10:gamma\n10:gamma\n', 0),
+    (['-o', '^', 'c.txt'], b'', 0),
+    (['-o', '-v', 'zzz', 'c.txt'], b'', 0),
+    (['-o', 'zzz', 'c.txt'], b'', 1),
+    (['-o', '-z', '-n', 'beta', 'z.txt'], b'2:beta\x002:beta\x00', 0),
+    (['-o', '-z', '-b', 'beta|gamma', 'z.txt'], b'4:beta\x0013:beta\x0024:gamma\x00', 0),
+    (['-o', '--colors=always', 'beta', 'c.txt'], b'\x1b[01;31m\x1b[Kbeta\x1b[m\x1b[K\n\x1b[01;31m\x1b[Kbeta\x1b[m\x1b[K\n\x1b[01;31m\x1b[Kbeta\x1b[m\x1b[K\n\x1b[01;31m\x1b[Kbeta\x1b[m\x1b[K\n', 0),
+    (['-b', 'foo', 'a.txt'], b'0:foo bar foo\n17:x foo\n38:foofoo end\n49:last foo\n', 0),  # union: foofoo
+    (['-b', '-n', 'beta', 'c.txt'], b'1:0:alpha beta gamma\n3:30:\xce\xb2eta \xce\xa9mega \xc3\xbcn\xc3\xafcode beta\n8:66:beta at start and end beta\n', 0),
+    (['-b', 'foo', 'a.txt', 'b.txt'], b'a.txt:0:foo bar foo\na.txt:17:x foo\na.txt:38:foofoo end\na.txt:49:last foo\nb.txt:0:b foo\n', 0),  # union: foofoo
+    (['-b', '-z', 'gamma', 'z.txt'], b'24:gamma\x00', 0),
+    (['-b', '-v', 'beta', 'c.txt'], b'17:nothing here\n58:x\n60:y\n62:z\n64:w\n93:plain\n99:gamma gamma\n', 0),
+    (['-C1', '-n', 'foo', 'a.txt'], b'1:foo bar foo\n2-none\n3:x foo\n4-none\n--\n6-none\n7:foofoo end\n8:last foo\n', 0),  # union: foofoo
+    (['-A1', '-B1', 'foo', 'a.txt', 'b.txt'], b'a.txt:foo bar foo\na.txt-none\na.txt:x foo\na.txt-none\n--\na.txt-none\na.txt:foofoo end\na.txt:last foo\n--\nb.txt:b foo\n', 0),  # union: foofoo
+    (['-m1', '-A2', '-n', 'beta', 'c.txt'], b'1:alpha beta gamma\n2-nothing here\n3-\xce\xb2eta \xce\xa9mega \xc3\xbcn\xc3\xafcode beta\n', 0),
+    (['-B3', '-n', 'plain', 'c.txt'], b'6-z\n7-w\n8-beta at start and end beta\n9:plain\n', 0),
+    (['-C1', '-n', '-b', 'gamma', 'c.txt'], b'1:0:alpha beta gamma\n2-17-nothing here\n--\n9-93-plain\n10:99:gamma gamma\n', 0),
+    (['-A1', '-z', 'beta', 'z.txt'], b'beta two beta\x00three\x00', 0),
+]
+
+
+def main():
+    icgrep = os.path.abspath(sys.argv[1])
+    failures = 0
+    with tempfile.TemporaryDirectory() as tmp:
+        for name, text in FILES.items():
+            with open(os.path.join(tmp, name), 'wb') as f:
+                f.write(text.encode('utf-8'))
+        for args, want, status in CASES:
+            run = subprocess.run([icgrep] + args, capture_output=True, cwd=tmp)
+            if (run.stdout, run.returncode) != (want, status):
+                failures += 1
+                print('FAIL icgrep %s:\n  want %r (exit %d)\n  got  %r (exit %d)\n%s'
+                      % (' '.join(args), want, status, run.stdout, run.returncode,
+                         run.stderr.decode('utf-8', 'replace')))
+    print('%d cases, %d failures' % (len(CASES), failures))
+    return 1 if failures else 0
+
+
+if __name__ == '__main__':
+    sys.exit(main())

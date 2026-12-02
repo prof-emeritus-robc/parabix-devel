@@ -279,6 +279,41 @@ implementable).
   `ออฟฟิศ.อ็อก` gives `…ṣ̄.x̆ xk` (ICU4C `…ṣ̄.x̆xk`). xlit does not implement
   Any-BreakInternal.
 
+- **After an escape that completes a surrogate pair, ICU skips the next
+  escape.** Hex-Any/Java, Hex-Any/C and Hex-Any decode `\uXXXX` to a UTF-16
+  code unit, and a high surrogate decoded right before a low one makes one
+  character with it. When the escape of the low surrogate is followed at once
+  by another escape, ICU leaves that escape as text and goes on decoding from
+  the one after it. ICU4C (`xlit --use-ICU`, and `uconv`) and ICU4J do the
+  same. A supplementary character decoded from a single escape (`\U0001F600`,
+  `\x{1F600}`, `U+1F600`, `&#x1F600;`, `&#128512;`) does not trigger it, nor
+  does a character other than an escape after the pair. xlit decodes every
+  escape, in both modes:
+
+  ```
+  input (Hex-Any/Java)                     ICU4C, ICU4J, uconv    xlit
+  😀bc                 😀bc              😀bc
+  a😀 b                     a😀 b             a😀 b
+  a𐀀bcd     a𐀀bcd             a𐀀bcd
+  😀xb                      😀xb                   😀xb
+  \U0001F600bc (Hex-Any/C)       😀bc                   😀bc
+  ```
+
+  Two pairs in a row, `a😀😀b`: ICU leaves the
+  second `\uD83D` as text and decodes `\uDE00` alone, an isolated surrogate.
+  Through `xlit --use-ICU` the output is `a😀\uD83D` U+FFFD `b`; `uconv` stops
+  at the U+DE00 ("Illegal character found"), after `a😀\uD83D`; ICU4JRun's
+  UTF-8 writer throws `MalformedInputException` there. xlit gives `a😀😀b`.
+
+  Any-Hex/Java writes every character as an escape and a supplementary
+  character as a pair of them, so in ICU, Hex-Any/Java (or Hex-Any) after
+  Any-Hex/Java does not give back the text wherever a supplementary character
+  is followed by another character. On 1,500 lines of the mixed-script
+  corpus escaped by Any-Hex/Java, the two places where xlit's Hex-Any/Java and
+  Hex-Any differ from ICU's are such escapes (` ` after 😀 and after 𐍈).
+  Observed 2026-12-02 with ICU4C 78.3 and ICU4J 78.3 (Hex-Any/Java by name);
+  the cause has not been traced in ICU's sources.
+
 ## uconv
 
 Observed with `uconv v2.1`, ICU 78.3.

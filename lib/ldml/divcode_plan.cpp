@@ -273,7 +273,9 @@ DivCodePlan planDivCodeGroup(const TransformStep & step, const DivCodeOptions & 
     std::vector<unsigned> stageOf(step.stringRules.size(), 1);
     std::vector<std::vector<size_t>> stagePredecessors(step.stringRules.size());
     plan.stages = step.stringRules.empty() ? 0 : 1;
-    if (step.stringRules.size() > 1) {
+    //  (A single rule too: it may overlap itself, e.g. ... → …, its matches
+    //  then selected sequentially, see TransformStep::sequentialSelection.)
+    if (!step.stringRules.empty()) {
         const StringRuleOverlaps o = analyzeStringRuleOverlaps(step);
         if (!o.pairs.empty()) {
             const std::string counts = " (" + std::to_string(o.oneWay) + " one-way, " + std::to_string(o.twoWay) + " two-way, "

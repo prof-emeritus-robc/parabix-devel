@@ -82,6 +82,12 @@ GROUPS = [
      + [("a" * k + "." * n, "a" * k + "\u2026" * (n // 3) + "." * (n % 3))
         for k in (0, 120, 125, 126, 127, 128) for n in (6, 12, 13, 14)]
      + [("." * 1000, "\u2026" * 333 + ".")]),
+    # A single rule overlapping itself (... of three characters, selected
+    # sequentially), not eligible for DivCode (which applied every candidate:
+    # a run of n dots made one match, of invalid UTF-8 with \u2026).
+    ("'...' \u2192 \u2026 ;\n",
+     [("." * n, "\u2026" * (n // 3) + "." * (n % 3)) for n in range(1, 13)]
+     + [("x....y", "x\u2026.y"), ("a" * 120 + "." * 12, "a" * 120 + "\u2026" * 4)]),
 ]
 
 CONFIGS = [[], ["-thread-num=4", "-segment-size=1"]] + ([["-thread-num=1"]] if EXTENDED else [])

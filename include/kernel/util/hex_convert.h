@@ -155,7 +155,10 @@ void HexAnyPipeline(kernel::PipelineBuilder & p, unsigned forms, StreamSet * U21
 //  u4End and U8End mark the last positions of the matches of the regular
 //  expressions \\u[0-9A-Fa-f]{4} and \\U[0-9A-Fa-f]{8} (look-ahead of 5 and 9
 //  positions give their starts, from which the kernel works forward only).
-//  Without U8End (null), only \uXXXX escapes are decoded (Hex-Any/Java).
+//  Without U8End (null), only \uXXXX escapes are decoded (Hex-Any/Java), and
+//  nothing of the \U escapes is generated: no deletion of their first 6
+//  positions, no 4-byte sequences, no test of values beyond 10FFFF (a \u escape
+//  is at most FFFF).  Its only bad input is then the isolated surrogates.
 //  With mask (not null), an escape counts only if all its positions are in it.
 //
 //  The last 4 positions of an escape receive the UTF-8 sequence of its value
@@ -167,6 +170,9 @@ void HexAnyPipeline(kernel::PipelineBuilder & p, unsigned forms, StreamSet * U21
 //  An escape of a value beyond 10FFFF (a \U escape of which the first four
 //  digits are above 0010) is bad input: with UseReplacementChar, its last
 //  3 positions become the UTF-8 of U+FFFD; with DropBadInput, it is deleted.
+//  This follows --utf8-errors as for ill-formed UTF-8 input, by design: ICU
+//  deletes such an escape always (doc/ICU-uconv-CLDR-issues.md, "Planned
+//  differences from ICU"), so xlit differs from ICU here on purpose.
 //  (Abort is not supported: the caller stops the text at the escape.)
 //  A value in D800..DFFF becomes the 3 bytes of its encoding (ED A0..BF xx), to
 //  be combined or replaced afterwards, as the encoded surrogates of well-formed
@@ -193,6 +199,10 @@ private:
 //  the first 2 of which keep deletes.  An isolated surrogate is bad input: with
 //  UseReplacementChar, it becomes EF BF BD, and with DropBadInput, it is
 //  deleted.  (Abort is not supported.)  decoded is equal to basis elsewhere.
+//  By design, as for values beyond 10FFFF: ICU leaves an isolated surrogate in
+//  its UTF-16 text, and its output then depends on the converter to UTF-8;
+//  xlit's output is well-formed UTF-8, as --utf8-errors says.  Used by both
+//  Hex-Any/Java and Hex-Any/C.
 //
 class HexAnyUTF8Surrogates final : public pablo::PabloKernel {
 public:

@@ -527,6 +527,13 @@ input too, and apply the same setting to them:
   surrogate followed immediately by a low one makes one character, as in
   ICU).
 
+Hex-Any/Java decodes only `\uXXXX`, as ICU's does, so it has no escape of a
+value beyond U+FFFF, let alone U+10FFFF: its only bad input is the isolated
+surrogates (`\uD83D` alone; `\uD83D\uDE00` is one character). A `\UXXXXXXXX`
+in its input is text, kept as it is. In UTF-8 mode xlit generates nothing of
+the `\U` decoding for it (`HexAnyUTF8Decode` without its `U8End` input).
+Hex-Any/C decodes both forms, and both kinds of bad input apply to it.
+
 | `--utf8-errors`        | bad escape or isolated surrogate               |
 |------------------------|------------------------------------------------|
 | `use-replacement-char` | the whole escape becomes one U+FFFD            |

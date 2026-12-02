@@ -142,6 +142,13 @@ def main():
         bad = "\\U00110000a\\uD83D b\\uDE00 c\\uD83D\\U00110000\\uDE00 d\\uDE00\\uD83D"
         for errors, replace in (("use-replacement-char", True), ("drop-bad-characters", False)):
             check("bad " + errors, ["--utf8-errors=" + errors, "Hex-Any/C"], bad, model(bad, "C", replace), tmp)
+        # Java: a \U escape is text, so the surrogates around one are isolated.
+        bad_java = "\\uD83D\\U0000DE00 a\\uDE00 b\\uD83D\\uDE00 c\\U00110000"
+        for errors, replace in (("use-replacement-char", True), ("drop-bad-characters", False)):
+            want = ("\ufffd" if replace else "") + "\\U0000DE00 a" + ("\ufffd" if replace else "") + \
+                " b\U0001f600 c\\U00110000"
+            assert want == model(bad_java, "J", replace)
+            check("bad java " + errors, ["--utf8-errors=" + errors, "Hex-Any/Java"], bad_java, want, tmp)
         # (In abort-on-error mode, the transform is applied in Unicode mode.)
         # Random lines, by the model, in each mode.
         for errors, replace in (("use-replacement-char", True), ("drop-bad-characters", False)):
@@ -164,6 +171,8 @@ def main():
         for rules, text, want in [
             (":: [^x] Hex-Any/C ;\n", "\\u0041x\\u00x1\\U0001F600\\u0042", "Ax\\u00x1\U0001f600B"),
             (":: [^g] Hex-Any/C ;\n", "\\u0041\\ug042\\uD83D\\uDE00\\U00110000", "A\\ug042\U0001f600\ufffd"),
+            (":: [^x] Hex-Any/Java ;\n", "\\u0041x\\u00x1\\U0001F600\\u0042\\uD83D\\uDE00",
+             "Ax\\u00x1\\U0001F600B\U0001f600"),
         ]:
             path = os.path.join(tmp, "rules.txt")
             with open(path, "w", encoding="utf-8") as f:

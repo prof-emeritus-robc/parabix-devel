@@ -16016,7 +16016,11 @@ StreamSet * UTF8PipelineBuilder::conversionGroup(const ldml::TransformStep & ste
 //  The built-in transforms of UTF-8 mode (see utf8BuiltIn).
 //  Hex-Any/Java and Hex-Any/C in UTF-8 mode (see UTF8PipelineBuilder::hexDecode): the escapes
 //  decoded to the UTF-8 forms of their values, those beyond U+10FFFF and the isolated surrogates
-//  (bad input) following --utf8-errors, which can be Abort only in Unicode mode.
+//  (bad input) following --utf8-errors, which can be Abort only in Unicode mode.  By design,
+//  where ICU deletes the former and leaves the latter to the converter to UTF-8: xlit's output
+//  is well-formed UTF-8 as the user's --utf8-errors says (doc/ICU-uconv-CLDR-issues.md,
+//  "Planned differences from ICU").  Hex-Any/Java has only \uXXXX escapes (at most FFFF): its
+//  bad input is only the isolated surrogates.
 static unsigned utf8HexDecodeForms(const std::string & name) {
     if (codegen::UTF8Errors == codegen::UTF8ErrorMode::Abort) return 0;
     return name == "Hex-Any/Java" || name == "Hex-Any/C" ? hexDecodeForms(name) : 0;
@@ -16097,7 +16101,8 @@ static StreamSet * utf8MatchEnds(PipelineBuilder & P, re::RE * pattern, StreamSe
 //  right after one another becomes a character, and the other surrogates and the escapes of
 //  values beyond U+10FFFF (bad input, as ill-formed UTF-8 is) are replaced or deleted as
 //  --utf8-errors says (kernel::HexAnyUTF8Surrogates).  Within a filter, the escapes all
-//  of whose characters are in it.
+//  of whose characters are in it.  For Hex-Any/Java (no HexEscapeC in forms), the \U escapes
+//  are not searched for, and the decoding kernel has none of their logic.
 Staged UTF8PipelineBuilder::hexDecode(unsigned forms, StreamSet * Basis) {
     PipelineBuilder & P = mP;
     auto hexDigit = [] {

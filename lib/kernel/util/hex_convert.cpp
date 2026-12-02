@@ -1410,14 +1410,23 @@ void HexAnyUTF8Decode::generatePabloMethod() {
     //  The starts of the escapes (from their ends, by look-ahead): the first
     //  position of an escape \uXXXX or \UXXXXXXXX, which has all its positions
     //  in the mask, if any.  From these starts, the rest works forward.
+    //  Without U8End (Hex-Any/Java), nothing of the \U escapes is generated:
+    //  the streams below that only they set (start8, s8, O, big) are null, and
+    //  the operations on them (orZ, andZ, withoutZ, put) take null as zero.  A
+    //  \u escape is at most FFFF: it has no value beyond 10FFFF, and its
+    //  bad input is only the isolated surrogates (HexAnyUTF8Surrogates).
     PabloAST * const start4 = pb.createLookahead(u4End, 5);
-    PabloAST * const start8 = mHasU8 ? pb.createLookahead(getInputStreamSet("U8End")[0], 9) : pb.createZeroes();
+    PabloAST * const start8 = mHasU8 ? pb.createLookahead(getInputStreamSet("U8End")[0], 9) : nullptr;
 
     auto nested = pb.createScope();
     auto adv = [&](PabloAST * x, unsigned k) -> PabloAST * {return k == 0 ? x : nested.createAdvance(x, k);};
     auto both = [&](PabloAST * a, PabloAST * b) {return nested.createAnd(a, b);};
     auto either = [&](PabloAST * a, PabloAST * b) {return nested.createOr(a, b);};
     auto without = [&](PabloAST * a, PabloAST * b) {return nested.createAnd(a, nested.createNot(b));};
+    //  (null: a stream of the \U escapes, without them)
+    auto orZ = [&](PabloAST * a, PabloAST * b) -> PabloAST * {return !a ? b : !b ? a : either(a, b);};
+    auto andZ = [&](PabloAST * a, PabloAST * b) -> PabloAST * {return a && b ? both(a, b) : nullptr;};
+    auto withoutZ = [&](PabloAST * a, PabloAST * b) -> PabloAST * {return b ? without(a, b) : a;};
 
     PabloAST * s4 = start4;
     PabloAST * s8 = start8;
@@ -1438,7 +1447,6 @@ void HexAnyUTF8Decode::generatePabloMethod() {
     BixNum low4 = bnc.Truncate(basis, 4);
     BixNum v = bnc.Select(basis[6], bnc.AddModular(low4, 9), low4);
     PabloAST * const nonzero = either(either(v[0], v[1]), either(v[2], v[3]));
-    PabloAST * const atLeast2 = either(either(v[1], v[2]), v[3]);
     //  The value (bit j) of the digit k positions before.
     auto w = [&](unsigned k, unsigned j) {return adv(v[j], k);};
     auto nz = [&](unsigned k) {return adv(nonzero, k);};
@@ -1447,49 +1455,55 @@ void HexAnyUTF8Decode::generatePabloMethod() {
     //  deleted.  The first 4 digits of a \U escape are in them: they are
     //  tested at the 4th (the position 5 of the escape), without look-ahead.
     PabloAST * deleted = either(s4, adv(s4, 1));
-    for (unsigned k = 0; k < 6; k++) deleted = either(deleted, adv(s8, k));
-    //  (A value beyond 10FFFF: the first four digits above 0010.)
-    PabloAST * const over5 = both(adv(s8, 5), either(either(nz(3), nz(2)), either(adv(atLeast2, 1), both(nz(1), nonzero))));
-
-    //  The last 4 positions of the escapes (i = 1..4), the \U ones apart, and
-    //  those of an escape beyond 10FFFF.
-    PabloAST * F[5], * U[5], * O[5];
-    for (unsigned i = 1; i <= 4; i++) {
-        O[i] = adv(over5, i);
-        U[i] = without(adv(s8, 5 + i), O[i]);
-        F[i] = either(adv(s4, 1 + i), U[i]);
+    //  The last 4 positions of the escapes (i = 1..4), with the \U ones (U)
+    //  apart, and those of a \U escape beyond 10FFFF (O).
+    PabloAST * F[5];
+    PabloAST * O[5] = {nullptr, nullptr, nullptr, nullptr, nullptr};
+    PabloAST * big[5] = {nullptr, nullptr, nullptr, nullptr, nullptr};
+    if (mHasU8) {
+        for (unsigned k = 0; k < 6; k++) deleted = either(deleted, adv(s8, k));
+        //  (A value beyond 10FFFF: the first four digits above 0010.)
+        PabloAST * const atLeast2 = either(either(v[1], v[2]), v[3]);
+        PabloAST * const over5 = both(adv(s8, 5), either(either(nz(3), nz(2)), either(adv(atLeast2, 1), both(nz(1), nonzero))));
+        PabloAST * U[5];
+        for (unsigned i = 1; i <= 4; i++) {
+            O[i] = adv(over5, i);
+            U[i] = without(adv(s8, 5 + i), O[i]);
+            F[i] = either(adv(s4, 1 + i), U[i]);
+        }
+        //  The value of an escape is at least 0x10000 if one of the two digits (of
+        //  the \U escapes) before its 4 digits is not zero (the first two of these
+        //  digits are in the first 6 positions of the escape).
+        for (unsigned i = 1; i <= 4; i++) big[i] = both(either(nz(i), nz(i + 1)), U[i]);
+    } else {
+        for (unsigned i = 1; i <= 4; i++) F[i] = adv(s4, 1 + i);
     }
-    //  The value of an escape is at least 0x10000 if one of the two digits (of
-    //  the \U escapes) before its 4 digits is not zero (the first two of these
-    //  digits are in the first 6 positions of the escape).
-    PabloAST * const big1 = both(either(nz(1), nz(2)), U[1]);
-    PabloAST * const big2 = both(either(nz(2), nz(3)), U[2]);
-    PabloAST * const big3 = both(either(nz(3), nz(4)), U[3]);
-    PabloAST * const big4 = both(either(nz(4), nz(5)), U[4]);
     //  The classes of the positions: the 4th last position is the prefix F or
     //  deleted; the 3rd last the prefix E, a suffix or deleted; the 2nd last the
     //  prefix C or D, a suffix or deleted; the last an ASCII character or a suffix.
-    PabloAST * const prefixF = both(F[1], big1);
-    deleted = either(deleted, without(F[1], big1));
-    PabloAST * const ge800_2 = either(either(nz(1), v[3]), big2);
-    PabloAST * const suffix2 = both(F[2], big2);
-    PabloAST * const prefixE = without(both(F[2], ge800_2), big2);
+    //  (Without \U escapes, values are at most FFFF: no prefix F, no suffix 2.)
+    PabloAST * const prefixF = andZ(F[1], big[1]);
+    deleted = either(deleted, withoutZ(F[1], big[1]));
+    PabloAST * const ge800_2 = orZ(either(nz(1), v[3]), big[2]);
+    PabloAST * const suffix2 = andZ(F[2], big[2]);
+    PabloAST * const prefixE = withoutZ(both(F[2], ge800_2), big[2]);
     deleted = either(deleted, without(F[2], ge800_2));
-    PabloAST * const ge800_3 = either(either(w(1, 3), nz(2)), big3);
+    PabloAST * const ge800_3 = orZ(either(w(1, 3), nz(2)), big[3]);
     PabloAST * const ge80_3 = either(either(ge800_3, nz(1)), v[3]);
     PabloAST * const suffix3 = both(F[3], ge800_3);
     PabloAST * const prefixCD = without(both(F[3], ge80_3), ge800_3);
     deleted = either(deleted, without(F[3], ge80_3));
-    PabloAST * const ge80_4 = either(either(w(1, 3), either(nz(2), nz(3))), big4);
+    PabloAST * const ge80_4 = orZ(either(w(1, 3), either(nz(2), nz(3))), big[4]);
     PabloAST * const suffix4 = both(F[4], ge80_4);
     PabloAST * const ascii = without(F[4], ge80_4);
 
     //  The bytes: bit b of the output at each class of position.
     std::vector<PabloAST *> contribution(8, nested.createZeroes());
     auto put = [&](unsigned b, PabloAST * where, PabloAST * what = nullptr) {
+        if (where == nullptr) return;
         contribution[b] = either(contribution[b], what ? both(where, what) : where);
     };
-    PabloAST * modified = either(either(prefixF, suffix2), either(prefixE, either(suffix3, prefixCD)));
+    PabloAST * modified = orZ(orZ(prefixF, suffix2), either(prefixE, either(suffix3, prefixCD)));
     modified = either(modified, either(ascii, suffix4));
     //  last: 0xxxxxxx (ASCII: the low 7 bits) or 10xxxxxx
     for (unsigned j = 0; j < 4; j++) put(j, F[4], v[j]);
@@ -1508,7 +1522,7 @@ void HexAnyUTF8Decode::generatePabloMethod() {
     put(6, prefixCD);
     put(7, third);
     //  2nd last: 1110xxxx (bits 15..12) or 10xxxxxx (bits 17..12)
-    PabloAST * const second = either(prefixE, suffix2);
+    PabloAST * const second = orZ(prefixE, suffix2);
     for (unsigned j = 0; j < 4; j++) put(j, second, w(1, j));
     put(4, suffix2, w(2, 0));
     put(5, prefixE);
@@ -1520,22 +1534,26 @@ void HexAnyUTF8Decode::generatePabloMethod() {
     put(1, prefixF, w(1, 3));
     put(2, prefixF, w(2, 0));
     for (unsigned b = 4; b < 8; b++) put(b, prefixF);
-    //  An escape beyond 10FFFF: bad input.  Its 4th last position is deleted, and
-    //  its last 3 are U+FFFD (EF BF BD) or deleted.
-    deleted = either(deleted, O[1]);
-    if (mReplace) {
-        //  EF: 11101111, BF: 10111111, BD: 10111101
-        for (unsigned b = 0; b < 8; b++) {
-            PabloAST * where = nullptr;
-            const unsigned EF = 0xEF, BF = 0xBF, BD = 0xBD;
-            if ((EF >> b) & 1) where = O[2];
-            if ((BF >> b) & 1) where = where ? either(where, O[3]) : O[3];
-            if ((BD >> b) & 1) where = where ? either(where, O[4]) : O[4];
-            if (where) put(b, where);
+    //  An escape beyond 10FFFF: bad input (as ill-formed UTF-8 is: xlit follows
+    //  --utf8-errors here, where ICU deletes it; doc/ICU-uconv-CLDR-issues.md,
+    //  "Planned differences from ICU").  Its 4th last position is deleted, and
+    //  its last 3 are U+FFFD (EF BF BD) or deleted.  (Only \U escapes.)
+    if (mHasU8) {
+        deleted = either(deleted, O[1]);
+        if (mReplace) {
+            //  EF: 11101111, BF: 10111111, BD: 10111101
+            for (unsigned b = 0; b < 8; b++) {
+                PabloAST * where = nullptr;
+                const unsigned EF = 0xEF, BF = 0xBF, BD = 0xBD;
+                if ((EF >> b) & 1) where = O[2];
+                if ((BF >> b) & 1) where = where ? either(where, O[3]) : O[3];
+                if ((BD >> b) & 1) where = where ? either(where, O[4]) : O[4];
+                if (where) put(b, where);
+            }
+            modified = either(modified, either(O[2], either(O[3], O[4])));
+        } else {
+            deleted = either(deleted, either(O[2], either(O[3], O[4])));
         }
-        modified = either(modified, either(O[2], either(O[3], O[4])));
-    } else {
-        deleted = either(deleted, either(O[2], either(O[3], O[4])));
     }
 
     for (unsigned b = 0; b < 8; b++) {
@@ -1543,7 +1561,7 @@ void HexAnyUTF8Decode::generatePabloMethod() {
     }
     nested.createAssign(deletedVar, deleted);
 
-    pb.createIf(pb.createOr(start4, start8), nested);
+    pb.createIf(mHasU8 ? pb.createOr(start4, start8) : start4, nested);
     for (unsigned b = 0; b < 8; b++) {
         pb.createAssign(pb.createExtract(getOutputStreamVar("decoded"), pb.getInteger(b)), outVars[b]);
     }
@@ -1631,7 +1649,11 @@ void HexAnyUTF8Surrogates::generatePabloMethod() {
     put(5, P4, adv(basis[1], 2));
     put(7, P4);
     PabloAST * modified = either(P2, either(P3, P4));
-    //  An isolated surrogate: EF BF BD, or deleted
+    //  An isolated surrogate: bad input, as in ill-formed UTF-8, so --utf8-errors
+    //  decides (EF BF BD, or deleted), where ICU leaves it in its UTF-16 text for
+    //  the converter to UTF-8 to fail on or replace: the output is well-formed
+    //  whatever the escapes (doc/ICU-uconv-CLDR-issues.md, "Planned differences
+    //  from ICU").  The same for Hex-Any/Java and /C.
     PabloAST * const L1 = adv(lone, 1);
     PabloAST * const L2 = adv(lone, 2);
     if (mReplace) {

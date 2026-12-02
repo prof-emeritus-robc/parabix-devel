@@ -567,23 +567,25 @@ its own.
 
 ## Planned differences from ICU
 
-Places where xlit is to differ from ICU on purpose, for consistency and safe
-output, rather than because of a flaw in ICU. Status (2026-12-01): Hex-Any/C
-and Hex-Any/Java in UTF-8 mode (the default) implement the section
-(kernel::HexAnyUTF8Decode and HexAnyUTF8Surrogates; QA/xlit_hex_any_utf8_test.py,
-tests/test_hex_any_utf8.cpp); Unicode mode (`--utf8-mode=0`), the other forms
-of Hex-Any and `--utf8-errors=abort-on-error` (which applies the transform in
-Unicode mode) do not yet. The statements in doc/ldml-xlit-coverage.md that
-xlit is identical to ICU for the cases below are to be amended when they do.
+Places where xlit differs from ICU on purpose, for consistency and safe
+output, rather than because of a flaw in ICU. Status (2026-12-02): every form
+of Hex-Any implements the section in both modes, `abort-on-error` included. In
+UTF-8 mode (the default), `kernel::HexAnyUTF8Decode` decodes Hex-Any/Java and
+/C, and `kernel::HexAnyUTF8Pipeline` the other forms, the bare Hex-Any, and
+every form with `abort-on-error`; `HexAnyUTF8Surrogates` handles the
+surrogates. In Unicode mode (`--utf8-mode=0`), `kernel::HexAnyPipeline` does
+(`HexEscapesKept` and `CombineSurrogates` following the setting). Tests:
+`tests/test_hex_any_utf8.cpp`, `QA/xlit_hex_any_utf8_test.py` (with
+`--extended-testing`, every form, both settings, both modes).
 
 ### Bad input follows `--utf8-errors`
 
 xlit applies `--utf8-errors` (`abort-on-error`, `drop-bad-characters`,
 `use-replacement-char`, the default; `codegen::UTF8Errors`) to its input
 before anything else: `kernel::WellFormedUTF8` in UTF-8 mode, and the
-decoding of UTF-8 in Unicode mode. The planned difference is that the
-Hex-Any transforms treat two kinds of results of decoding an escape as bad
-input too, and apply the same setting to them:
+decoding of UTF-8 in Unicode mode (with `abort-on-error`, `WellFormedUTF8`
+there too). The Hex-Any transforms treat two kinds of results of decoding an
+escape as bad input too, and apply the same setting to them:
 
 - an escape of a value beyond U+10FFFF (`\UXXXXXXXX` with the first four
   digits above 0010, `\x{...}`, `U+...`, `&#x...;`, `&#D...;`), and
@@ -603,7 +605,7 @@ Hex-Any/C decodes both forms, and both kinds of bad input apply to it.
 |------------------------|------------------------------------------------|
 | `use-replacement-char` | the whole escape becomes one U+FFFD            |
 | `drop-bad-characters`       | the whole escape is deleted                    |
-| `abort-on-error`       | the text before the escape is kept, nothing after |
+| `abort-on-error`       | the text before the escape is kept, nothing after (exit status 0, as for ill-formed UTF-8) |
 
 ICU instead deletes an escape beyond U+10FFFF always, and leaves an isolated
 surrogate in its UTF-16 text, so that its output is whatever the converter
@@ -617,10 +619,10 @@ therefore always well-formed UTF-8, never differing from the setting the user
 gave for ill-formed input, and an escape cannot slip a surrogate or an
 invalid value past it.
 
-The same applies in both modes: the Unicode-mode kernels
-(`HexEscapes`, `HexEscapesKept`, `CombineSurrogates`) are to follow the
-setting too, so that the two modes agree. The default setting changes xlit's
-output for an escape beyond U+10FFFF from deletion (as ICU) to U+FFFD. In
+The same applies in both modes: the Unicode-mode kernels (`HexEscapes`,
+`HexEscapesKept`, `CombineSurrogates`) follow the setting too, and the two
+modes agree. The default setting makes xlit's output for an escape beyond
+U+10FFFF U+FFFD, where ICU deletes it. In
 UTF-8 mode a surrogate encoded in the output is treated as an isolated or
 paired one wherever it comes from, as the text has been made well-formed
 before (none is in the input), so no distinction of its origin is needed.

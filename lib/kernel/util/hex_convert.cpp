@@ -1840,7 +1840,7 @@ void HexAnyUTF8Surrogates::generatePabloMethod() {
 }
 
 //  -----------------------------------------------------------------------
-//  Hex-Any in UTF-8 mode, every form of escape (doc/hex-any-utf8-plan.md):
+//  Hex-Any in UTF-8 mode, every form of escape:
 //  the escapes recognized on the UTF-8 code units as in Unicode mode
 //  (hexEscapeStreams), their values computed at their last digits, and the
 //  UTF-8 bytes of each value written over the last positions of its escape,
@@ -1895,7 +1895,10 @@ private:
 
 //  The UTF-8 bytes of the values of the escapes, written over the last 1 to 4
 //  positions of each escape, up to its last digit (an escape always has as
-//  many: doc/hex-any-utf8-plan.md), and keep, for FilterByMask: the positions
+//  many: a value of 2 UTF-8 bytes needs 2 hex digits or 3 decimal ones, of 3
+//  bytes 3 or 4, of 4 bytes 5, and every prefix has 2 or 3 characters; U+FFFD,
+//  for a bad escape, has 3, and such an escape at least 6 digits), and keep,
+//  for FilterByMask: the positions
 //  written and those of no escape.  A surrogate is written as its 3 bytes
 //  (ED A0..BF xx), for HexAnyUTF8Surrogates.  A bad escape (a hex value beyond
 //  10FFFF, overEnds, or a decimal one, decOverflow) is U+FFFD (EF BF BD) in its

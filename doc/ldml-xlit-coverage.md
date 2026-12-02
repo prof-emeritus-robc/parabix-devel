@@ -401,7 +401,7 @@ surface only after others are fixed.
 | Any-Hex/XML | `&#x`, 1–6 hex digits and `;` (`0686a09d7`) |
 | Any-Hex/Perl | `\x{`, 1–6 hex digits and `}` (`c2bd705f6`) |
 | Any-Hex/XML10 | `&#`, 1–7 decimal digits and `;` (`XMLDecimalPipeline`, `96fa4766f`) |
-| Hex-Any/Java, /C, /Perl, /Unicode, /XML, /XML10, Hex-Any | `HexAnyPipeline` (`41df85c9e`): decodes the escapes of the variant; Hex-Any decodes all of them |
+| Hex-Any/Java, /C, /Perl, /Unicode, /XML, /XML10, Hex-Any | decodes the escapes of the variant; Hex-Any decodes all of them. UTF-8 mode: `HexAnyUTF8Decode` (Java, C; `14d2c6a74`), `HexAnyUTF8Pipeline` (the others; `f7895e060`, `9497ec878`); Unicode mode: `HexAnyPipeline` (`41df85c9e`) |
 
 `Any-Hex/Unicode`, `Any-Hex/Java` and `Any-Hex` are byte-identical to ICU 78.3 on:
 
@@ -449,16 +449,26 @@ ICU treats as unassigned.
 **Hex-Any.** The escapes are those of ICU 78: `\uXXXX` (Java), also
 `\UXXXXXXXX` (C), `\x{X..}` with 1 to 6 digits (Perl), `U+XXXX` with 4 to 6
 (Unicode), `&#xX..;` with 1 to 6 (XML) and `&#D..;` with 1 to 7 decimal digits
-(XML10). `HexEscapes` recognizes them (within a filter, entirely in the mask),
-`HexDecode` and `DecimalDecode` compute their values, the rest of each escape
-(and escapes of values beyond U+10FFFF) is deleted, and `CombineSurrogates`
-makes a pair of surrogates decoded one after the other a single codepoint (a
-lone surrogate becomes U+FFFD). Identical to ICU 78.3 on random text with
-escapes of all the forms (8 × 2,000 lines for each variant, and within
-filters), also with segment sizes 1 and 2, 3 threads, and `-EnableAsserts
--VerifyIR`; Any-Hex/X followed by Hex-Any/X is the identity for Java, C, Perl,
-Unicode and XML. ICU's skipping of the character after a decoded pair or a
-deleted escape is not reproduced (§3.3).
+(XML10). One function, `hexEscapeStreams`, recognizes them in both modes
+(within a filter, entirely in the mask): on the codepoints in Unicode mode
+(`HexEscapes`, `HexDecode`, `DecimalDecode`, `CombineSurrogates`), on the
+UTF-8 code units in UTF-8 mode, where each value's UTF-8 bytes are written
+over the last positions of its escape (`HexAnyUTF8Pipeline`; Java and C by
+`HexAnyUTF8Decode`). The rest of each escape is deleted, and a pair of
+surrogates decoded one after the other makes a single codepoint, also from
+escapes of two forms. Bad input, an escape of a value beyond U+10FFFF and an
+isolated surrogate, follows `--utf8-errors` as ill-formed UTF-8 does (U+FFFD
+by default, deleted, or the text ends before it), where ICU deletes the former
+and leaves the latter to its converter: a deliberate difference, see "Planned
+differences from ICU" in doc/ICU-uconv-CLDR-issues.md. On good input xlit is
+identical to ICU 78.3 on random text with escapes of all the forms (8 × 2,000
+lines for each variant, and within filters), also with segment sizes 1 and 2,
+3 threads, and `-EnableAsserts -VerifyIR`, and the two modes and the installed
+xlit agree on the escapes of every form; Any-Hex/X followed by Hex-Any/X is
+the identity for every form, whoever wrote the Any-Hex output
+(`QA/xlit_roundtrip_test.py`: xlit, uconv, ICU4J). ICU's skipping of the
+escape after one that completes a surrogate pair is not reproduced (§3.3, and
+doc/ICU-uconv-CLDR-issues.md).
 
 **Any-FCD** (ICU's FCD normalizer). A violation is a character whose leading
 canonical combining class (lccc, the class of the first character of its NFD) is

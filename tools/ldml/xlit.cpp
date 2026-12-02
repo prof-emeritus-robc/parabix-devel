@@ -16107,7 +16107,7 @@ static StreamSet * utf8MatchEnds(PipelineBuilder & P, re::RE * pattern, StreamSe
 
 //  Hex-Any on the UTF-8 code units.  Hex-Any/Java and /C by kernel::HexAnyUTF8Decode (fixed
 //  lengths), the other forms and the bare Hex-Any by kernel::HexAnyUTF8Pipeline (the escapes
-//  recognized as in Unicode mode; doc/hex-any-utf8-plan.md), likewise.  Hex-Any/Java and /C: the escapes
+//  recognized as in Unicode mode, by kernel::hexEscapeStreams), likewise.  Hex-Any/Java and /C: the escapes
 //  \uXXXX and \UXXXXXXXX (of the forms given) decoded to the bytes of their values at their
 //  last positions, the other positions of the escapes deleted.  A pair of surrogates decoded
 //  right after one another becomes a character, and the other surrogates and the escapes of

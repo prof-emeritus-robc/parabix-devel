@@ -13,6 +13,9 @@
 //  random escapes among text, in the strides of every size (the escapes across
 //  the ends of strides), and with a mask (an escape is decoded only if all its
 //  positions are in it).
+//  HexAnyUTF8Pipeline: every form of escape, among other text, with the
+//  values at the limits, bad input, surrogate pairs (also of two forms), and
+//  near misses, with and without a mask.
 
 #include <testing/testing.h>
 #include <kernel/basis/p2s_kernel.h>
@@ -312,6 +315,233 @@ const Case LongMasked = [] {
     return g.c;
 }();
 
+//  HexAnyUTF8Pipeline: the escapes of the given forms (Perl, Unicode, XML,
+//  XML10, and the bare Hex-Any, all of them, Java and C included) among other
+//  text, as tokens: each an escape (decoded, a surrogate, or bad) or a plain
+//  text, in the mask, out of it, or partly (its last position out).
+const std::string BS(1, char(92));
+
+std::string decimal(unsigned v, unsigned digits) {
+    std::string s = std::to_string(v);
+    while (s.size() < digits) s = "0" + s;
+    return s;
+}
+
+//  The decoding of tokens: a high surrogate immediately followed by a low one
+//  is the codepoint of the pair; any other surrogate, and a bad escape, is
+//  U+FFFD (replace) or deleted, a deleted one leaving its neighbors adjacent.
+std::string decodeTokens(const std::vector<Token> & list, bool replace) {
+    std::vector<Token> seq;
+    for (const Token & t : list) {
+        if (!t.bad) seq.push_back(t);
+        else if (replace) seq.push_back({"", 0, false, utf8(0xFFFD)});
+    }
+    std::string s;
+    for (size_t i = 0; i < seq.size(); i++) {
+        const unsigned cp = seq[i].surrogate;
+        if (cp == 0) {
+            s += seq[i].plain;
+        } else if (cp < 0xDC00 && i + 1 < seq.size() && seq[i + 1].surrogate >= 0xDC00) {
+            s += utf8(0x10000 + ((cp - 0xD800) << 10) + (seq[i + 1].surrogate - 0xDC00));
+            i++;
+        } else if (replace) {
+            s += utf8(0xFFFD);
+        }
+    }
+    return s;
+}
+
+struct FormText {
+    std::vector<unsigned> formList;
+    std::vector<Token> list;
+    std::string mask;
+    unsigned seed;
+    FormText(unsigned forms, unsigned s) : seed(s) {
+        for (unsigned f : {HexEscapeJava, HexEscapeC, HexEscapePerl, HexEscapeUnicode, HexEscapeXML, HexEscapeXML10}) {
+            if (forms & f) formList.push_back(f);
+        }
+    }
+    unsigned next(unsigned n) {
+        seed = seed * 1103515245 + 12345;
+        return ((seed >> 8) & 0xFFFFFF) % n;
+    }
+    std::string text() const {
+        std::string s;
+        for (const Token & t : list) s += t.source;
+        return s;
+    }
+    void plain(const std::string & s) {
+        list.push_back({s, 0, false, s});
+        mask.append(s.size(), '1');
+    }
+    //  An escape of the value v: in the mask (1), out of it (0), or partly (2).
+    void escape(const std::string & source, unsigned v, unsigned inMask = 1) {
+        if (inMask == 1) {
+            if (v > 0x10FFFF) list.push_back({source, 0, true, ""});
+            else if (v >= 0xD800 && v <= 0xDFFF) list.push_back({source, v, false, ""});
+            else list.push_back({source, 0, false, utf8(v)});
+            mask.append(source.size(), '1');
+        } else {
+            list.push_back({source, 0, false, source});
+            if (inMask == 2) {
+                mask.append(source.size() - 1, '1');
+                mask += '0';
+            } else {
+                mask.append(source.size(), '0');
+            }
+        }
+    }
+    //  An escape of v in form f with a number of digits the form allows (at
+    //  random, leading zeros included), or "" if f cannot write v; variable:
+    //  whether cutting its last position leaves a shorter escape (the Unicode
+    //  form of 5 or 6 digits).
+    std::string write(unsigned f, unsigned v, bool & variable) {
+        variable = false;
+        unsigned m = 1;
+        while (m < 8 && (v >> (4 * m)) != 0) m++;
+        switch (f) {
+            case HexEscapeJava:
+                return v <= 0xFFFF ? BS + "u" + hex(v, 4, next(2)) : "";
+            case HexEscapeC:
+                if (v <= 0xFFFF && next(2)) return BS + "u" + hex(v, 4, next(2));
+                return BS + "U" + hex(v, 8, next(2));
+            case HexEscapePerl:
+                return m > 6 ? "" : BS + "x{" + hex(v, m + next(7 - m), next(2)) + "}";
+            case HexEscapeUnicode: {
+                m = std::max(m, 4u);
+                if (m > 6) return "";
+                const unsigned n = m + next(7 - m);
+                variable = n > 4;
+                return "U+" + hex(v, n, next(2));
+            }
+            case HexEscapeXML:
+                return m > 6 ? "" : "&#x" + hex(v, m + next(7 - m), next(2)) + ";";
+            case HexEscapeXML10: {
+                const unsigned d = std::to_string(v).size();
+                return d > 7 ? "" : "&#" + decimal(v, d + next(8 - d)) + ";";
+            }
+        }
+        return "";
+    }
+    unsigned form() {return formList[next(formList.size())];}
+    //  A supplementary character as a pair of surrogate escapes (of any forms).
+    void pair(unsigned v) {
+        bool variable;
+        const unsigned hi = 0xD800 + ((v - 0x10000) >> 10), lo = 0xDC00 + ((v - 0x10000) & 0x3FF);
+        escape(write(form(), hi, variable), hi);
+        escape(write(form(), lo, variable), lo);
+    }
+    unsigned value() {
+        switch (next(8)) {
+            case 0: return 1 + next(0x7F);
+            case 1: return 0x80 + next(0x780);
+            case 2: return 0x800 + next(0xD800 - 0x800);
+            case 3: return 0xE000 + next(0x2000);
+            case 4: return 0x10000 + next(0x100000);
+            case 5: return 0xD800 + next(0x800);
+            case 6: return 0x110000 + next(0xEF0000);
+            default: return 0x20 + next(0x5F);
+        }
+    }
+    void randomEscape(bool masked) {
+        const unsigned f = form();
+        unsigned v = value();
+        if (f == HexEscapeXML10 && v >= 0x110000) v = 0x110000 + next(9999999 - 0x110000);
+        bool variable;
+        std::string s = write(f, v, variable);
+        if (s.empty()) {
+            if (v >= 0x10000 && v <= 0x10FFFF) {
+                pair(v);
+                return;
+            }
+            v = 0x20 + next(0x5F);
+            s = write(f, v, variable);
+        }
+        unsigned m = 1;
+        if (masked) {
+            const unsigned r = next(12);
+            m = r == 0 ? 0 : (r == 1 && !variable) ? 2 : 1;
+        }
+        escape(s, v, m);
+    }
+    //  Plain texts: none begins with a hexadecimal digit (which would extend an
+    //  escape of the Unicode form before it), and none is an escape.
+    void randomPlain() {
+        switch (next(12)) {
+            case 0: plain("lorem ipsum "); break;
+            case 1: plain(" " + utf8(0xE9) + " " + utf8(0x20AC) + utf8(0x1F600) + " "); break;
+            case 2: plain("xyz "); break;
+            case 3: plain(BS); break;
+            case 4: plain("&"); break;
+            case 5: plain(BS + "u12 " + BS + "U1234567 " + BS + "x{} " + BS + "x{1234567} "); break;
+            case 6: plain("&#x; &#; &#x1234567; &#12345678; "); break;
+            case 7: plain("U+41 u+0041 U+ 0041 "); break;
+            case 8: plain(BS + "X{41} &#X41; " + BS + "x{41 &#x41 &#65 "); break;
+            default: plain("-"); break;
+        }
+    }
+    //  The values at the limits of the lengths of the UTF-8 forms, beyond
+    //  10FFFF, and surrogates, in every form.
+    void boundaries() {
+        for (const unsigned f : formList) {
+            for (const unsigned v : {0x1u, 0x41u, 0x7Fu, 0x80u, 0x7FFu, 0x800u, 0xD7FFu, 0xE000u, 0xFFFDu, 0xFFFFu,
+                                     0x10000u, 0x10FFFFu, 0x110000u, 0xFFFFFFu, 1114111u, 1114112u, 9999999u}) {
+                bool variable;
+                const std::string s = write(f, v, variable);
+                if (s.empty()) continue;
+                escape(s, v);
+                plain("-");
+            }
+            bool variable;
+            escape(write(f, 0xD83D, variable), 0xD83D);
+            escape(write(f, 0xDE00, variable), 0xDE00);
+            plain("-");
+            escape(write(f, 0xD83D, variable), 0xD83D);
+            plain("x");
+            escape(write(f, 0xDE00, variable), 0xDE00);
+            plain("-");
+        }
+        pair(0x1F600);
+        pair(0x10000);
+        pair(0x10FFFF);
+        plain("-");
+    }
+    void generate(size_t size, bool masked) {
+        boundaries();
+        size_t length = 0;
+        while (length < size) {
+            if (next(2)) randomEscape(masked); else randomPlain();
+            length += list.back().source.size();
+        }
+        plain(std::string(1, char(10)));
+    }
+};
+
+//  The strings of a test of HexAnyUTF8Pipeline on the forms: the text, its
+//  decodings (bad input replaced or deleted), and a masked text, its mask and
+//  its decoding (replaced).
+struct FormStrings {
+    std::string text, replace, drop, maskedText, mask, maskedReplace;
+    FormStrings(unsigned forms, unsigned seed) {
+        FormText t(forms, seed);
+        t.generate(20000, false);
+        text = t.text();
+        replace = decodeTokens(t.list, true);
+        drop = decodeTokens(t.list, false);
+        FormText m(forms, seed + 1);
+        m.generate(20000, true);
+        maskedText = m.text();
+        mask = m.mask;
+        maskedReplace = decodeTokens(m.list, true);
+    }
+};
+
+const FormStrings PerlStrings(HexEscapePerl, 11);
+const FormStrings UnicodeStrings(HexEscapeUnicode, 22);
+const FormStrings XMLStrings(HexEscapeXML, 33);
+const FormStrings XML10Strings(HexEscapeXML10, 44);
+const FormStrings AllStrings(HexEscapeAll, 55);
+
 }
 
 const std::string str_1 = SurrogatesShort.source();
@@ -351,6 +581,36 @@ auto masked_text = TextStream(LongMasked.text.c_str());
 auto masked_mask = TextStream(LongMasked.mask.c_str());
 auto masked_replace = TextStream(LongMasked.expectedReplace.c_str());
 auto masked_drop = TextStream(LongMasked.expectedDrop.c_str());
+auto perl_text = TextStream(PerlStrings.text.c_str());
+auto perl_replace = TextStream(PerlStrings.replace.c_str());
+auto perl_drop = TextStream(PerlStrings.drop.c_str());
+auto perl_masked_text = TextStream(PerlStrings.maskedText.c_str());
+auto perl_mask = TextStream(PerlStrings.mask.c_str());
+auto perl_masked_replace = TextStream(PerlStrings.maskedReplace.c_str());
+auto unicode_text = TextStream(UnicodeStrings.text.c_str());
+auto unicode_replace = TextStream(UnicodeStrings.replace.c_str());
+auto unicode_drop = TextStream(UnicodeStrings.drop.c_str());
+auto unicode_masked_text = TextStream(UnicodeStrings.maskedText.c_str());
+auto unicode_mask = TextStream(UnicodeStrings.mask.c_str());
+auto unicode_masked_replace = TextStream(UnicodeStrings.maskedReplace.c_str());
+auto xml_text = TextStream(XMLStrings.text.c_str());
+auto xml_replace = TextStream(XMLStrings.replace.c_str());
+auto xml_drop = TextStream(XMLStrings.drop.c_str());
+auto xml_masked_text = TextStream(XMLStrings.maskedText.c_str());
+auto xml_mask = TextStream(XMLStrings.mask.c_str());
+auto xml_masked_replace = TextStream(XMLStrings.maskedReplace.c_str());
+auto xml10_text = TextStream(XML10Strings.text.c_str());
+auto xml10_replace = TextStream(XML10Strings.replace.c_str());
+auto xml10_drop = TextStream(XML10Strings.drop.c_str());
+auto xml10_masked_text = TextStream(XML10Strings.maskedText.c_str());
+auto xml10_mask = TextStream(XML10Strings.mask.c_str());
+auto xml10_masked_replace = TextStream(XML10Strings.maskedReplace.c_str());
+auto all_text = TextStream(AllStrings.text.c_str());
+auto all_replace = TextStream(AllStrings.replace.c_str());
+auto all_drop = TextStream(AllStrings.drop.c_str());
+auto all_masked_text = TextStream(AllStrings.maskedText.c_str());
+auto all_mask = TextStream(AllStrings.mask.c_str());
+auto all_masked_replace = TextStream(AllStrings.maskedReplace.c_str());
 
 //  The ends of the matches of a pattern, as the regular expression engine places
 //  them on the code units of the text.
@@ -477,6 +737,77 @@ TEST_CASE(hex_any_utf8_masked_drop, masked_text, masked_mask, masked_drop) {
     AssertEQ(P, hexAny(P, Input<0>(T), codegen::UTF8ErrorMode::DropBadInput, Input<1>(T)), Input<2>(T));
 }
 
+
+//  HexAnyUTF8Pipeline on the forms (with a mask of '1's, if given).
+static StreamSet * hexAnyForms(kernel::ProgramBuilder & P, unsigned forms, StreamSet * text, codegen::UTF8ErrorMode mode,
+                               StreamSet * maskText = nullptr) {
+    StreamSet * const basis = P.CreateStreamSet(8, 1);
+    P.CreateKernelCall<S2PKernel>(text, basis);
+    StreamSet * mask = nullptr;
+    if (maskText) {
+        StreamSet * const maskBasis = P.CreateStreamSet(8, 1);
+        P.CreateKernelCall<S2PKernel>(maskText, maskBasis);
+        mask = P.CreateStreamSet(1);
+        P.CreateKernelCall<CharClassesKernel>(std::vector<re::CC *>{re::makeCC('1')}, maskBasis, mask);
+    }
+    StreamSet * const result = P.CreateStreamSet(8, 1);
+    std::vector<StreamSet *> keeps;
+    HexAnyUTF8Pipeline(P, forms, basis, mask, result, keeps, mode);
+    StreamSet * const out = P.CreateStreamSet(1, 8);
+    P.CreateKernelCall<P2SKernel>(result, out);
+    return out;
+}
+
+TEST_CASE(forms_perl_replace, perl_text, perl_replace) {
+    AssertEQ(P, hexAnyForms(P, HexEscapePerl, Input<0>(T), codegen::UTF8ErrorMode::UseReplacementChar), Input<1>(T));
+}
+TEST_CASE(forms_perl_drop, perl_text, perl_drop) {
+    AssertEQ(P, hexAnyForms(P, HexEscapePerl, Input<0>(T), codegen::UTF8ErrorMode::DropBadInput), Input<1>(T));
+}
+TEST_CASE(forms_perl_masked_replace, perl_masked_text, perl_mask, perl_masked_replace) {
+    AssertEQ(P, hexAnyForms(P, HexEscapePerl, Input<0>(T), codegen::UTF8ErrorMode::UseReplacementChar, Input<1>(T)), Input<2>(T));
+}
+
+TEST_CASE(forms_unicode_replace, unicode_text, unicode_replace) {
+    AssertEQ(P, hexAnyForms(P, HexEscapeUnicode, Input<0>(T), codegen::UTF8ErrorMode::UseReplacementChar), Input<1>(T));
+}
+TEST_CASE(forms_unicode_drop, unicode_text, unicode_drop) {
+    AssertEQ(P, hexAnyForms(P, HexEscapeUnicode, Input<0>(T), codegen::UTF8ErrorMode::DropBadInput), Input<1>(T));
+}
+TEST_CASE(forms_unicode_masked_replace, unicode_masked_text, unicode_mask, unicode_masked_replace) {
+    AssertEQ(P, hexAnyForms(P, HexEscapeUnicode, Input<0>(T), codegen::UTF8ErrorMode::UseReplacementChar, Input<1>(T)), Input<2>(T));
+}
+
+TEST_CASE(forms_xml_replace, xml_text, xml_replace) {
+    AssertEQ(P, hexAnyForms(P, HexEscapeXML, Input<0>(T), codegen::UTF8ErrorMode::UseReplacementChar), Input<1>(T));
+}
+TEST_CASE(forms_xml_drop, xml_text, xml_drop) {
+    AssertEQ(P, hexAnyForms(P, HexEscapeXML, Input<0>(T), codegen::UTF8ErrorMode::DropBadInput), Input<1>(T));
+}
+TEST_CASE(forms_xml_masked_replace, xml_masked_text, xml_mask, xml_masked_replace) {
+    AssertEQ(P, hexAnyForms(P, HexEscapeXML, Input<0>(T), codegen::UTF8ErrorMode::UseReplacementChar, Input<1>(T)), Input<2>(T));
+}
+
+TEST_CASE(forms_xml10_replace, xml10_text, xml10_replace) {
+    AssertEQ(P, hexAnyForms(P, HexEscapeXML10, Input<0>(T), codegen::UTF8ErrorMode::UseReplacementChar), Input<1>(T));
+}
+TEST_CASE(forms_xml10_drop, xml10_text, xml10_drop) {
+    AssertEQ(P, hexAnyForms(P, HexEscapeXML10, Input<0>(T), codegen::UTF8ErrorMode::DropBadInput), Input<1>(T));
+}
+TEST_CASE(forms_xml10_masked_replace, xml10_masked_text, xml10_mask, xml10_masked_replace) {
+    AssertEQ(P, hexAnyForms(P, HexEscapeXML10, Input<0>(T), codegen::UTF8ErrorMode::UseReplacementChar, Input<1>(T)), Input<2>(T));
+}
+
+TEST_CASE(forms_all_replace, all_text, all_replace) {
+    AssertEQ(P, hexAnyForms(P, HexEscapeAll, Input<0>(T), codegen::UTF8ErrorMode::UseReplacementChar), Input<1>(T));
+}
+TEST_CASE(forms_all_drop, all_text, all_drop) {
+    AssertEQ(P, hexAnyForms(P, HexEscapeAll, Input<0>(T), codegen::UTF8ErrorMode::DropBadInput), Input<1>(T));
+}
+TEST_CASE(forms_all_masked_replace, all_masked_text, all_mask, all_masked_replace) {
+    AssertEQ(P, hexAnyForms(P, HexEscapeAll, Input<0>(T), codegen::UTF8ErrorMode::UseReplacementChar, Input<1>(T)), Input<2>(T));
+}
+
 RUN_TESTS(
     CASE(surrogates_short_replace),
     CASE(surrogates_short_drop),
@@ -494,4 +825,19 @@ RUN_TESTS(
     CASE(hex_any_utf8_long_drop),
     CASE(hex_any_utf8_masked_replace),
     CASE(hex_any_utf8_masked_drop),
+    CASE(forms_perl_replace),
+    CASE(forms_perl_drop),
+    CASE(forms_perl_masked_replace),
+    CASE(forms_unicode_replace),
+    CASE(forms_unicode_drop),
+    CASE(forms_unicode_masked_replace),
+    CASE(forms_xml_replace),
+    CASE(forms_xml_drop),
+    CASE(forms_xml_masked_replace),
+    CASE(forms_xml10_replace),
+    CASE(forms_xml10_drop),
+    CASE(forms_xml10_masked_replace),
+    CASE(forms_all_replace),
+    CASE(forms_all_drop),
+    CASE(forms_all_masked_replace),
 )

@@ -214,4 +214,19 @@ private:
     const bool mReplace;
 };
 
+
+//
+//  Hex-Any in UTF-8 mode for any forms of escapes (HexEscapeForm): the escapes
+//  of the UTF-8 text (Basis: 8 streams) recognized as HexAnyPipeline does (all
+//  their positions within mask, if not null), each decoded to the UTF-8 form of
+//  its value written over its last positions, the rest of it deleted; then a
+//  high surrogate decoded right before a low one makes one character
+//  (HexAnyUTF8Surrogates).  Escapes of values beyond 10FFFF and isolated
+//  surrogates are bad input: U+FFFD (UseReplacementChar) or deleted
+//  (DropBadInput); Abort is not supported.  keeps receives the masks of the
+//  positions kept by each deletion (in order), as for HexAnyPipeline.
+//
+void HexAnyUTF8Pipeline(kernel::PipelineBuilder & P, unsigned forms, StreamSet * Basis, StreamSet * mask, StreamSet * Out,
+                        std::vector<StreamSet *> & keeps, codegen::UTF8ErrorMode mode);
+
 }

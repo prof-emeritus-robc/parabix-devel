@@ -1744,3 +1744,255 @@ void HexAnyUTF8Surrogates::generatePabloMethod() {
     pb.createAssign(pb.createExtract(getOutputStreamVar("keep"), pb.getInteger(0)),
                     pb.createInFile(pb.createNot(deletedVar)));
 }
+
+//  -----------------------------------------------------------------------
+//  Hex-Any in UTF-8 mode, every form of escape (doc/hex-any-utf8-plan.md):
+//  the escapes recognized on the UTF-8 code units as in Unicode mode
+//  (hexEscapeStreams), their values computed at their last digits, and the
+//  UTF-8 bytes of each value written over the last positions of its escape,
+//  the others deleted.
+
+namespace {
+
+//  The escapes of the forms on the UTF-8 code units (basis: 8 streams), as
+//  hexEscapeStreams finds them: the spans of their digits, the positions to
+//  remove (the prefixes, the digits other than the last, the terminators), the
+//  last digits of all the escapes (ends) and of the hex escapes of a value
+//  beyond 10FFFF (overEnds).  With a mask, an escape counts only if all its
+//  positions are in it.
+class HexEscapesUTF8 final : public pablo::PabloKernel {
+public:
+    HexEscapesUTF8(LLVMTypeSystemInterface & ts, unsigned forms, StreamSet * basis, StreamSet * mask,
+                   StreamSet * hexSpans, StreamSet * decSpans, StreamSet * remove, StreamSet * ends, StreamSet * overEnds)
+    : PabloKernel(ts, "HexEscapesUTF8_" + std::to_string(forms) + (mask ? "m" : ""),
+                  [&] {
+                      Bindings b{Binding{"basis", basis, FixedRate(), LookAhead(HexEscapeLookahead)}};
+                      if (mask) b.emplace_back("mask", mask, FixedRate(), LookAhead(HexEscapeLookahead));
+                      return b;
+                  }(),
+                  {Binding{"hexSpans", hexSpans}, Binding{"decSpans", decSpans}, Binding{"remove", remove},
+                   Binding{"ends", ends}, Binding{"overEnds", overEnds}}),
+      mForms(forms), mHasMask(mask != nullptr) {
+        assert(basis->getNumElements() == 8);
+    }
+protected:
+    void generatePabloMethod() override {
+        pablo::PabloBuilder pb(getEntryScope());
+        const std::vector<PabloAST *> basis = getInputStreamSet("basis");
+        PabloAST * const mask = mHasMask ? getInputStreamSet("mask")[0] : nullptr;
+        //  The classes of the code units k positions ahead (within the mask).
+        std::vector<std::unique_ptr<cc::Parabix_CC_Compiler_Builder>> ahead(HexEscapeLookahead + 1);
+        std::map<std::pair<unsigned, std::string>, PabloAST *> memo;
+        auto cls = [&](unsigned k, re::CC * cc) -> PabloAST * {
+            auto & m = memo[{k, cc->canonicalName()}];
+            if (m) return m;
+            if (!ahead[k]) {
+                std::vector<PabloAST *> bits(basis.size());
+                for (unsigned b = 0; b < basis.size(); b++) bits[b] = k ? pb.createLookahead(basis[b], k) : basis[b];
+                ahead[k] = std::make_unique<cc::Parabix_CC_Compiler_Builder>(bits);
+            }
+            PabloAST * c = ahead[k]->compileCC(cc, pb);
+            if (mask) c = pb.createAnd(c, k ? pb.createLookahead(mask, k) : mask);
+            return m = c;
+        };
+        const HexEscapeStreams s = hexEscapeStreams(pb, mForms, cls);
+        auto out = [&](const char * name, PabloAST * v) {
+            pb.createAssign(pb.createExtract(getOutputStreamVar(name), pb.getInteger(0)), v);
+        };
+        out("hexSpans", s.hexSpans);
+        out("decSpans", s.decSpans);
+        out("remove", s.remove);
+        out("ends", pb.createOr(s.ends, s.overEnds));
+        out("overEnds", s.overEnds);
+    }
+private:
+    const unsigned mForms;
+    const bool mHasMask;
+};
+
+//  The values of the escapes (21 bits) at their last digits, from the spans of
+//  their hex digits (hex) and of their decimal digits (dec), and decOverflow,
+//  marking a decimal value beyond 10FFFF (at its last digit).  Elsewhere the
+//  values are of no use.
+class HexEscapeValues final : public pablo::PabloKernel {
+public:
+    HexEscapeValues(LLVMTypeSystemInterface & ts, StreamSet * basis, StreamSet * hexSpans, StreamSet * decSpans,
+                    StreamSet * values, StreamSet * decOverflow, bool hex, bool dec)
+    : PabloKernel(ts, std::string("HexEscapeValues") + (hex ? "h" : "") + (dec ? "d" : ""),
+                  {Binding{"basis", basis}, Binding{"hexSpans", hexSpans}, Binding{"decSpans", decSpans}},
+                  {Binding{"values", values}, Binding{"decOverflow", decOverflow}}),
+      mHex(hex), mDec(dec) {
+        assert(basis->getNumElements() == 8 && values->getNumElements() == 21 && (hex || dec));
+    }
+protected:
+    void generatePabloMethod() override {
+        pablo::PabloBuilder pb(getEntryScope());
+        const std::vector<PabloAST *> basis = getInputStreamSet("basis");
+        PabloAST * const hexSpans = getInputStreamSet("hexSpans")[0];
+        PabloAST * const decSpans = getInputStreamSet("decSpans")[0];
+        std::vector<Var *> valueVars(21);
+        for (unsigned i = 0; i < 21; i++) valueVars[i] = pb.createVar("value" + std::to_string(i), pb.createZeroes());
+        Var * const overflowVar = pb.createVar("overflow", pb.createZeroes());
+        auto nested = pb.createScope();
+        BixNumCompiler bnc(nested);
+        BixNum value;
+        if (mHex) value = hexSpanValue(nested, basis, hexSpans);
+        if (mDec) {
+            const BixNum d = decimalSpanValue(nested, basis, decSpans);
+            nested.createAssign(overflowVar, nested.createAnd(decSpans, bnc.UGT(d, 0x10FFFF)));
+            const BixNum d21 = bnc.Truncate(d, 21);
+            value = mHex ? bnc.Select(hexSpans, value, d21) : d21;
+        }
+        for (unsigned i = 0; i < 21; i++) nested.createAssign(valueVars[i], value[i]);
+        pb.createIf(mHex && mDec ? pb.createOr(hexSpans, decSpans) : (mHex ? hexSpans : decSpans), nested);
+        for (unsigned i = 0; i < 21; i++) {
+            pb.createAssign(pb.createExtract(getOutputStreamVar("values"), pb.getInteger(i)), valueVars[i]);
+        }
+        pb.createAssign(pb.createExtract(getOutputStreamVar("decOverflow"), pb.getInteger(0)), overflowVar);
+    }
+private:
+    const bool mHex;
+    const bool mDec;
+};
+
+//  The UTF-8 bytes of the values of the escapes, written over the last 1 to 4
+//  positions of each escape, up to its last digit (an escape always has as
+//  many: doc/hex-any-utf8-plan.md), and keep, for FilterByMask: the positions
+//  written and those of no escape.  A surrogate is written as its 3 bytes
+//  (ED A0..BF xx), for HexAnyUTF8Surrogates.  A bad escape (a hex value beyond
+//  10FFFF, overEnds, or a decimal one, decOverflow) is U+FFFD (EF BF BD) in its
+//  last 3 positions (UseReplacementChar), or deleted (DropBadInput).  The last
+//  digits of two escapes are at least 4 positions apart (the shortest escape,
+//  &#9;, has 4), so each position is in the window of at most one.
+class HexEscapeUTF8Bytes final : public pablo::PabloKernel {
+public:
+    HexEscapeUTF8Bytes(LLVMTypeSystemInterface & ts, StreamSet * basis, StreamSet * values, StreamSet * ends,
+                       StreamSet * overEnds, StreamSet * decOverflow, StreamSet * remove,
+                       StreamSet * decoded, StreamSet * keep, codegen::UTF8ErrorMode mode)
+    : PabloKernel(ts, std::string("HexEscapeUTF8Bytes") + (mode == codegen::UTF8ErrorMode::UseReplacementChar ? "r" : "d"),
+                  {Binding{"basis", basis}, Binding{"values", values, FixedRate(), LookAhead(3)},
+                   Binding{"ends", ends, FixedRate(), LookAhead(3)}, Binding{"overEnds", overEnds, FixedRate(), LookAhead(3)},
+                   Binding{"decOverflow", decOverflow, FixedRate(), LookAhead(3)}, Binding{"remove", remove}},
+                  {Binding{"decoded", decoded}, Binding{"keep", keep}}),
+      mReplace(mode == codegen::UTF8ErrorMode::UseReplacementChar) {
+        assert(basis->getNumElements() == 8 && values->getNumElements() == 21);
+        assert(mode != codegen::UTF8ErrorMode::Abort);
+    }
+protected:
+    void generatePabloMethod() override {
+        pablo::PabloBuilder pb(getEntryScope());
+        const std::vector<PabloAST *> basis = getInputStreamSet("basis");
+        const std::vector<PabloAST *> values = getInputStreamSet("values");
+        PabloAST * const ends = getInputStreamSet("ends")[0];
+        PabloAST * const overEnds = getInputStreamSet("overEnds")[0];
+        PabloAST * const decOverflow = getInputStreamSet("decOverflow")[0];
+        PabloAST * const remove = getInputStreamSet("remove")[0];
+        std::vector<Var *> outVars(8);
+        for (unsigned b = 0; b < 8; b++) outVars[b] = pb.createVar("outVar" + std::to_string(b), basis[b]);
+        Var * const writtenVar = pb.createVar("written", pb.createZeroes());
+
+        auto nested = pb.createScope();
+        auto la = [&](PabloAST * s, unsigned k) -> PabloAST * {return k ? nested.createLookahead(s, k) : s;};
+        auto both = [&](PabloAST * a, PabloAST * b) {return nested.createAnd(a, b);};
+        auto either = [&](PabloAST * a, PabloAST * b) {return nested.createOr(a, b);};
+        auto without = [&](PabloAST * a, PabloAST * b) {return nested.createAnd(a, nested.createNot(b));};
+        //  For an escape ending k positions ahead: its value (bit j), whether it
+        //  is good or bad, and whether its UTF-8 form has 2, 3 or 4 bytes.
+        PabloAST * good[4], * bad[4], * ge2[4], * ge3[4], * ge4[4];
+        std::vector<std::vector<PabloAST *>> v(4, std::vector<PabloAST *>(21));
+        for (unsigned k = 0; k < 4; k++) {
+            PabloAST * const end = la(ends, k);
+            bad[k] = either(la(overEnds, k), both(la(decOverflow, k), end));
+            good[k] = without(end, bad[k]);
+            for (unsigned j = 0; j < 21; j++) v[k][j] = la(values[j], k);
+            auto any = [&](unsigned from) {
+                PabloAST * r = v[k][from];
+                for (unsigned j = from + 1; j < 21; j++) r = either(r, v[k][j]);
+                return r;
+            };
+            ge2[k] = any(7);
+            ge3[k] = any(11);
+            ge4[k] = any(16);
+        }
+        //  The kinds of positions, by the byte written there.
+        PabloAST * const ascii0 = without(good[0], ge2[0]);     // 0xxxxxxx: bits 6..0
+        PabloAST * const cont0 = both(good[0], ge2[0]);         // 10xxxxxx: bits 5..0
+        PabloAST * const lead2 = without(both(good[1], ge2[1]), ge3[1]);    // 110xxxxx: bits 10..6
+        PabloAST * const cont1 = both(good[1], ge3[1]);         // 10xxxxxx: bits 11..6
+        PabloAST * const lead3 = without(both(good[2], ge3[2]), ge4[2]);    // 1110xxxx: bits 15..12
+        PabloAST * const cont2 = both(good[2], ge4[2]);         // 10xxxxxx: bits 17..12
+        PabloAST * const lead4 = both(good[3], ge4[3]);         // 11110xxx: bits 20..18
+        std::vector<PabloAST *> contribution(8, nested.createZeroes());
+        auto put = [&](unsigned b, PabloAST * where, PabloAST * what = nullptr) {
+            contribution[b] = either(contribution[b], what ? both(where, what) : where);
+        };
+        for (unsigned b = 0; b < 7; b++) put(b, ascii0, v[0][b]);
+        for (unsigned b = 0; b < 6; b++) put(b, cont0, v[0][b]);
+        put(7, cont0);
+        for (unsigned b = 0; b < 5; b++) put(b, lead2, v[1][6 + b]);
+        put(6, lead2);
+        put(7, lead2);
+        for (unsigned b = 0; b < 6; b++) put(b, cont1, v[1][6 + b]);
+        put(7, cont1);
+        for (unsigned b = 0; b < 4; b++) put(b, lead3, v[2][12 + b]);
+        for (unsigned b = 5; b < 8; b++) put(b, lead3);
+        for (unsigned b = 0; b < 6; b++) put(b, cont2, v[2][12 + b]);
+        put(7, cont2);
+        for (unsigned b = 0; b < 3; b++) put(b, lead4, v[3][18 + b]);
+        for (unsigned b = 4; b < 8; b++) put(b, lead4);
+        PabloAST * written = either(either(either(ascii0, cont0), either(lead2, cont1)), either(either(lead3, cont2), lead4));
+        if (mReplace) {
+            //  U+FFFD: EF (11101111), BF (10111111), BD (10111101) at the last 3 positions.
+            const unsigned FFFD[3] = {0xBD, 0xBF, 0xEF};
+            for (unsigned k = 0; k < 3; k++) {
+                for (unsigned b = 0; b < 8; b++) if ((FFFD[k] >> b) & 1) put(b, bad[k]);
+                written = either(written, bad[k]);
+            }
+        }
+        for (unsigned b = 0; b < 8; b++) {
+            nested.createAssign(outVars[b], either(without(basis[b], written), contribution[b]));
+        }
+        nested.createAssign(writtenVar, written);
+
+        PabloAST * anyEnd = ends;
+        for (unsigned k = 1; k < 4; k++) anyEnd = pb.createOr(anyEnd, pb.createLookahead(ends, k));
+        pb.createIf(anyEnd, nested);
+        for (unsigned b = 0; b < 8; b++) {
+            pb.createAssign(pb.createExtract(getOutputStreamVar("decoded"), pb.getInteger(b)), outVars[b]);
+        }
+        //  Kept: the positions written, and those of no escape (neither removed
+        //  nor a last digit).
+        PabloAST * const inEscape = pb.createOr(remove, ends);
+        pb.createAssign(pb.createExtract(getOutputStreamVar("keep"), pb.getInteger(0)),
+                        pb.createInFile(pb.createOr(writtenVar, pb.createNot(inEscape))));
+    }
+private:
+    const bool mReplace;
+};
+
+}
+
+void kernel::HexAnyUTF8Pipeline(PipelineBuilder & P, unsigned forms, StreamSet * Basis, StreamSet * mask, StreamSet * Out,
+                                std::vector<StreamSet *> & keeps, codegen::UTF8ErrorMode mode) {
+    StreamSet * const hexSpans = P.CreateStreamSet(1);
+    StreamSet * const decSpans = P.CreateStreamSet(1);
+    StreamSet * const remove = P.CreateStreamSet(1);
+    StreamSet * const ends = P.CreateStreamSet(1);
+    StreamSet * const overEnds = P.CreateStreamSet(1);
+    P.CreateKernelCall<HexEscapesUTF8>(forms, Basis, mask, hexSpans, decSpans, remove, ends, overEnds);
+    StreamSet * const values = P.CreateStreamSet(21, 1);
+    StreamSet * const decOverflow = P.CreateStreamSet(1);
+    P.CreateKernelCall<HexEscapeValues>(Basis, hexSpans, decSpans, values, decOverflow,
+                                        (forms & ~HexEscapeXML10) != 0, (forms & HexEscapeXML10) != 0);
+    StreamSet * const decoded = P.CreateStreamSet(8, 1);
+    StreamSet * const keep = P.CreateStreamSet(1);
+    P.CreateKernelCall<HexEscapeUTF8Bytes>(Basis, values, ends, overEnds, decOverflow, remove, decoded, keep, mode);
+    StreamSet * const kept = P.CreateStreamSet(8, 1);
+    FilterByMask(P, keep, decoded, kept);
+    keeps.push_back(keep);
+    StreamSet * const combined = P.CreateStreamSet(8, 1);
+    StreamSet * const keep2 = P.CreateStreamSet(1);
+    P.CreateKernelCall<HexAnyUTF8Surrogates>(kept, combined, keep2, mode);
+    FilterByMask(P, keep2, combined, Out);
+    keeps.push_back(keep2);
+}

@@ -244,7 +244,9 @@ void GrepEngine::initFileResult(const std::vector<boost::filesystem::path> & pat
     mMessageStrs.resize(n);
     mFileStatus.resize(n, FileStatus::Pending);
     mInputPaths = paths;
-    mFileGroups = formFileGroups(paths, mBatchSize, !reportsEmptyFiles());
+    //  (With -m, each file in a group of its own: the count is per file, and a
+    //  batch of files is one text to the pipeline.)
+    mFileGroups = formFileGroups(paths, (mMaxCount > 0) ? 0 : mBatchSize, !reportsEmptyFiles());
     const unsigned numOfThreads = std::min(static_cast<unsigned>(codegen::TaskThreads),
                                            std::max(static_cast<unsigned>(mFileGroups.size()), 1u));
     codegen::setTaskThreads(numOfThreads);
@@ -799,8 +801,17 @@ void GrepEngine::applyColorization(PipelineBuilder & P,
         StreamSet * const ColorizedBytes  = E.CreateStreamSet(1, 8);
         E.CreateKernelCall<P2SKernel>(ColorizedBasis, ColorizedBytes);
 
+        //  The records of the colorized text, by the record breaks of the source
+        //  (the escapes inserted have none).
         StreamSet * ColorizedBreaks = E.CreateStreamSet(1);
-        E.CreateKernelCall<UnixLinesKernelBuilder>(ColorizedBasis, ColorizedBreaks, UnterminatedLineAtEOF::Add1);
+        if (mGrepRecordBreak == GrepRecordBreakKind::Null) {
+            E.CreateKernelCall<NullDelimiterKernel>(ColorizedBasis, ColorizedBreaks, UnterminatedLineAtEOF::Add1);
+        } else if (mGrepRecordBreak == GrepRecordBreakKind::Unicode) {
+            StreamSet * const ColorizedU8index = E.CreateStreamSet(1, 1);
+            UnicodeLinesLogic(E, ColorizedBasis, ColorizedBreaks, ColorizedU8index, UnterminatedLineAtEOF::Add1);
+        } else {
+            E.CreateKernelCall<UnixLinesKernelBuilder>(ColorizedBasis, ColorizedBreaks, UnterminatedLineAtEOF::Add1);
+        }
 
         StreamSet * const ColorizedCoords = E.CreateStreamSet(3, sizeof(size_t) * 8);
         E.CreateKernelCall<MatchCoordinatesKernel>(ColorizedBreaks, ColorizedBreaks, ColorizedCoords, 1);

@@ -280,10 +280,18 @@ void GrepEngine::initRE(re::RE * re) {
     // optimization once we're past that -- the same role UnicodeBasisMode
     // plays -- so it's folded in there rather than given its own concept in
     // the engine's API.
+    //  -o: the matched text is written, not the lines (colored with --colors);
+    //  with -v, nothing is.
+    if (mOnlyMatching) {
+        mColorOnlyMatching = mColoring;
+        mColoring = false;
+        mOnlyMatchingSilent = mInvertMatches;
+    }
     RE_ModeOptions opts;
     opts.forceUnicodeIndexing = (mGrepRecordBreak == GrepRecordBreakKind::Unicode);
     opts.unicodeIndexingOverride = UnicodeIndexing;
-    opts.unicodeBasisOverride = UnicodeBasisMode || mColoring;
+    //  (-o likewise: the spans of more REs are exact with a Unicode basis.)
+    opts.unicodeBasisOverride = UnicodeBasisMode || mColoring || (mOnlyMatching && !mOnlyMatchingSilent);
     opts.byteCClimit = ByteCClimit;
     // (Coloring accepts partial spans, where no span algorithm applies to the
     // RE: the shortest matches ending at each end are colored.)
@@ -309,6 +317,19 @@ void GrepEngine::initRE(re::RE * re) {
     // Don't attempt colorization with a zero-width RE.
     if (mPreparedRE.lengthRange().second == 0) {
         mColoring = false;
+        //  (-o: no nonempty match to write.)
+        mOnlyMatchingSilent = true;
+    }
+    //  -o writes the spans of the matches: they must be exact.
+    if (mOnlyMatching && !mOnlyMatchingSilent) {
+        PreparedRE spans = mPreparedRE;
+        spans.options.goal = re::RE_Goal::MatchSpans;
+        spans.options.partialSpans = false;
+        const auto failures = checkPreconditions(spans);
+        if (!failures.empty()) {
+            llvm::report_fatal_error(llvm::StringRef("-o: the matched text cannot be determined:\n") +
+                                     preconditionReport(failures));
+        }
     }
 }
 
@@ -621,6 +642,14 @@ void EmitMatch::accumulate_match (const size_t lineNumAndFlag, char * line_start
         mCurrentFile++;
         setFileLabel(mFileNames[mCurrentFile]);
     }
+    if (mOnlyMatching) {
+        if (mSilent) {
+            mLineCount++;
+        } else {
+            accumulate_span(lineNum, context, line_start, line_end);
+        }
+        return;
+    }
     if (!context) {
         for (const HeldLine & h : mHeld) {
             if ((h.file == mCurrentFile) && (lineNum - h.lineNum <= mBeforeContext)) {
@@ -637,6 +666,66 @@ void EmitMatch::accumulate_match (const size_t lineNumAndFlag, char * line_start
     } else if (mBeforeContext > 0) {
         mHeld.push_back(HeldLine{lineNum, mCurrentFile, line_start, line_end});
     }
+}
+
+//  -o: the first (unflagged) and the last (flagged) position of each span, in
+//  order, a span of one position marked once (flagged).  The span is written
+//  as GNU grep writes a match: the prefixes of its line (with -b, the offset
+//  of the span), then its text and a record terminator.  With context (-A,
+//  -B, -C), no context lines are written, but "--" separates the groups of
+//  lines whose context would not join.
+void EmitMatch::accumulate_span(const size_t lineNum, const bool last, char * line_start, char * line_end) {
+    const size_t column = line_end - line_start;
+    if (!last) {
+        mSpanOpen = true;
+        mSpanColumn = column;
+        return;
+    }
+    const size_t first = mSpanOpen ? mSpanColumn : column;
+    mSpanOpen = false;
+    const bool newLine = (mLineCount == 0) || (mCurrentFile != mLastFile) || (lineNum != mLineNum);
+    if (newLine) {
+        if (mMaxLines > 0) {
+            if ((mFileLines == 0) || (mCountedFile != mCurrentFile)) {
+                mCountedFile = mCurrentFile;
+                mFileLines = 0;
+            }
+            if (mFileLines == mMaxLines) return;
+            mFileLines++;
+        }
+        if (mContextGroups && (mLineCount > 0) &&
+            ((mCurrentFile != mLastFile) || (lineNum > mLineNum + mBeforeContext + mAfterContext + 1))) {
+            *mResultStr << "--\n";
+        }
+        mLineCount++;
+        mLineNum = lineNum;
+        mLastFile = mCurrentFile;
+    }
+    const size_t relLineNum = mCurrentFile > 0 ? lineNum - mFileStartLineNumbers[mCurrentFile] : lineNum;
+    if (mShowFileNames) {
+        *mResultStr << mFileLabel;
+        if (mInitialTab) *mResultStr << "\t";
+        *mResultStr << ':';
+    }
+    if (mShowLineNumbers) {
+        *mResultStr << relLineNum+1;
+        if (mInitialTab) *mResultStr << "\t";
+        *mResultStr << ':';
+    }
+    if (mShowByteOffsets) {
+        *mResultStr << byteOffset(lineNum) + first;
+        if (mInitialTab) *mResultStr << "\t";
+        *mResultStr << ':';
+    }
+    if (mColorMatches) *mResultStr << "\x1B[01;31m\x1B[K";
+    mResultStr->write(line_start + first, column - first + 1);
+    if (mColorMatches) *mResultStr << "\x1B[m\x1B[K";
+    if (mRecordBreak == GrepRecordBreakKind::Null) {
+        mResultStr->put('\0');
+    } else {
+        mResultStr->put('\n');
+    }
+    mTerminated = true;
 }
 
 //  A line of the current file, with its prefixes.
@@ -890,9 +979,11 @@ void EmitMatchesEngine::grepPipeline(kernel::PipelineBuilder & P, StreamSet * By
         RE_PB.setLineBreakStream(mLineBreakStream);
     }
 
+    //  -o: the spans of the matches, reported by the line scan (see below).
+    const bool onlyMatchingSpans = mOnlyMatching && !mOnlyMatchingSilent;
     StreamSet * Matches = P.CreateStreamSet(1);
     StreamSet * MatchSpans = nullptr;
-    if (mColoring) {
+    if (mColoring || onlyMatchingSpans) {
         MatchSpans = P.CreateStreamSet(1);
         RE_PB.matchSpanPipeline(mPreparedRE, Matches, MatchSpans);
         if (LLVM_UNLIKELY(codegen::EnableIllustrator)) {
@@ -911,7 +1002,8 @@ void EmitMatchesEngine::grepPipeline(kernel::PipelineBuilder & P, StreamSet * By
     StreamSet * lbs = RE_PB.getMatchFollows();
     StreamSet * MatchedLineEnds = matchedLines(P, Matches, lbs);
 
-    bool hasContext = (mAfterContext != 0) || (mBeforeContext != 0);
+    //  (-o writes no context lines: EmitMatch writes the "--" between groups.)
+    bool hasContext = !mOnlyMatching && ((mAfterContext != 0) || (mBeforeContext != 0));
     //  With context lines, -m counts the matched lines, before the context is
     //  added, and the text goes on to the context after the last (as GNU grep).
     if (hasContext) {
@@ -959,11 +1051,11 @@ void EmitMatchesEngine::grepPipeline(kernel::PipelineBuilder & P, StreamSet * By
         }
     }
 
-    if (!hasContext) {
+    if (!hasContext && !onlyMatchingSpans) {
         MatchedLineEnds = applyMatchLimit(P, MatchedLineEnds);
     }
 
-    if (mColoring && usesUnicodeIndexing) {
+    if ((mColoring || onlyMatchingSpans) && usesUnicodeIndexing) {
         StreamSet * spreadSpans = P.CreateStreamSet(1, 1);
         SpreadByMask(P, mU8index, MatchSpans, spreadSpans);
         StreamSet * ResultSpans = P.CreateStreamSet(1, 1);
@@ -974,7 +1066,25 @@ void EmitMatchesEngine::grepPipeline(kernel::PipelineBuilder & P, StreamSet * By
         }
     }
 
-    if (mColoring) {
+    if (onlyMatchingSpans) {
+        //  The first and the last positions of the spans, the last ones flagged
+        //  (as context lines are, kernel::ContextLineBit): EmitMatch pairs them.
+        //  (-m is applied by EmitMatch, to the lines of the spans.)
+        StreamSet * const SpanMarks = P.CreateStreamSet(1, 1);
+        StreamSet * const SpanLasts = P.CreateStreamSet(1, 1);
+        P.CreateKernelCall<SpanMarksKernel>(MatchSpans, SpanMarks, SpanLasts);
+        if (LLVM_UNLIKELY(codegen::EnableIllustrator)) {
+            P.captureBitstream("SpanMarks", SpanMarks);
+            P.captureBitstream("SpanLasts", SpanLasts);
+        }
+        Scalar * const callbackObject = P.getInputScalar("callbackObject");
+        Kernel * const scanBatchK = P.CreateKernelCall<ScanBatchKernel>(SpanMarks, mLineBreakStream, ByteStream, callbackObject, ScanMatchBlocks, SpanLasts);
+        P.LinkFunction(scanBatchK, "get_file_count_wrapper", get_file_count_wrapper);
+        P.LinkFunction(scanBatchK, "get_file_start_pos_wrapper", get_file_start_pos_wrapper);
+        P.LinkFunction(scanBatchK, "set_batch_line_number_wrapper", set_batch_line_number_wrapper);
+        P.LinkFunction(scanBatchK, "accumulate_match_wrapper", accumulate_match_wrapper);
+        P.LinkFunction(scanBatchK, "finalize_match_wrapper", finalize_match_wrapper);
+    } else if (mColoring) {
         StreamSet * SourceCoords = P.CreateStreamSet(1, sizeof(size_t) * 8);
         Scalar * const callbackObject = P.getInputScalar("callbackObject");
         Kernel * const batchK = P.CreateKernelCall<BatchCoordinatesKernel>(MatchedLineEnds, mLineBreakStream, SourceCoords, callbackObject, 1, ContextLines);
@@ -1135,6 +1245,7 @@ uint64_t EmitMatchesEngine::doGrep(const std::vector<std::string> & fileNames, s
     EmitMatch accum(mShowFileNames, mShowLineNumbers, ((mBeforeContext > 0) || (mAfterContext > 0)), mInitialTab, mGrepRecordBreak);
     accum.setContextLines(mBeforeContext, mAfterContext);
     accum.showByteOffsets(mShowByteOffsets);
+    if (mOnlyMatching) accum.setOnlyMatching(mOnlyMatchingSilent, mColorOnlyMatching, (mMaxCount > 0) ? mMaxCount : 0);
     accum.setStringStream(&strm);
     AlignedAllocator<char, batch_alignment> alloc;
     if (fileNames.size() == 1) {
@@ -1187,6 +1298,7 @@ uint64_t EmitMatchesEngine::doGrep(const std::vector<std::string> & fileNames, s
             probe.setFileLabel(probe.mFileNames[0]);
             probe.mFileStartLineNumbers.push_back(~static_cast<size_t>(0));
             probe.mBatchBuffer = accum.mBatchBuffer;
+            if (mOnlyMatching) probe.setOnlyMatching(mOnlyMatchingSilent, false, 1);
         }
         EmitMatch & target = binary_file ? probe : accum;
         const size_t maxCount = binary_file ? 1 : mMaxCount;

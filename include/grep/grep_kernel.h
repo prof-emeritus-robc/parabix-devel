@@ -37,6 +37,20 @@ protected:
     void generatePabloMethod() override;
 };
 
+//  For grep -o: the marks of the spans reported (each by the line containing
+//  it, see EmitMatch::accumulate_match), their first and last positions, and
+//  lasts, the last positions (a span of one position has one mark, a last).
+//       spans   .....1111.......1111111.........1....
+//       marks   .....1..1.......1.....1.........1....
+//       lasts   ........1.............1.........1....
+//
+class SpanMarksKernel : public pablo::PabloKernel {
+public:
+    SpanMarksKernel(LLVMTypeSystemInterface & ts, StreamSet * Spans, StreamSet * Marks, StreamSet * Lasts);
+protected:
+    void generatePabloMethod() override;
+};
+
 class PopcountKernel : public pablo::PabloKernel {
 public:
     PopcountKernel(LLVMTypeSystemInterface & ts, StreamSet * const toCount, Scalar * countResult);

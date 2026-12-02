@@ -227,9 +227,6 @@ void InitializeCommandLineInterface(int argc, char *argv[]) {
     if (BinaryFlag) {
         llvm::report_fatal_error("Sorry, -U is not yet supported.\n");
     }
-    if (OnlyMatchingFlag) {
-        llvm::report_fatal_error("Sorry, -o is not yet supported.\n");
-    }
     if (LineBufferedFlag) {
         llvm::report_fatal_error("Sorry, -line-buffered is not yet supported.\n");
     }
@@ -237,6 +234,9 @@ void InitializeCommandLineInterface(int argc, char *argv[]) {
     if (ReplaceFlagSet) {
         if (Mode != NormalMode) {
             llvm::report_fatal_error("--replace cannot be used with -c, -l, -L or -q.\n");
+        }
+        if (OnlyMatchingFlag) {
+            llvm::report_fatal_error("--replace cannot be used with -o.\n");
         }
         if (InvertMatchFlag) {
             llvm::report_fatal_error("--replace cannot be used with -v.\n");

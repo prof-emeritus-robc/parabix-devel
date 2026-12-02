@@ -96,6 +96,19 @@ void SpansToMarksKernel::generatePabloMethod() {
     pb.createAssign(pb.createExtract(matchEndsVar, 1), follows);
 }
 
+SpanMarksKernel::SpanMarksKernel(LLVMTypeSystemInterface & ts, StreamSet * Spans, StreamSet * Marks, StreamSet * Lasts)
+: PabloKernel(ts, "SpanMarksKernel",
+{Binding{"Spans", Spans, FixedRate(1), LookAhead(1)}}, {Binding{"Marks", Marks}, Binding{"Lasts", Lasts}}) {}
+
+void SpanMarksKernel::generatePabloMethod() {
+    PabloBuilder pb(getEntryScope());
+    PabloAST * spans = getInputStreamSet("Spans")[0];
+    PabloAST * starts = pb.createAnd(spans, pb.createNot(pb.createAdvance(spans, 1)), "starts");
+    PabloAST * lasts = pb.createAnd(spans, pb.createNot(pb.createLookahead(spans, 1)), "lasts");
+    pb.createAssign(pb.createExtract(getOutputStreamVar("Marks"), pb.getInteger(0)), pb.createOr(starts, lasts));
+    pb.createAssign(pb.createExtract(getOutputStreamVar("Lasts"), pb.getInteger(0)), lasts);
+}
+
 void PopcountKernel::generatePabloMethod() {
     auto pb = getEntryScope();
     const auto toCount = pb->createExtract(getInputStreamVar("toCount"), pb->getInteger(0));

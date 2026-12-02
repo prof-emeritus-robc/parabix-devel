@@ -92,6 +92,9 @@ public:
 
     void setMaxCount(int m) {mMaxCount = m;}
     void setInvertMatches(bool b = true) {mInvertMatches = b;}
+    //  -o: only the matched text, one line per maximal span covered by
+    //  nonempty matches (the union of the matches, as colored by --colors).
+    void setOnlyMatching(bool b = true) {mOnlyMatching = b;}
 
     void suppressFileMessages(bool b = true) {mSuppressFileMessages = b;}
     void setBinaryFilesOption(argv::BinaryFilesMode mode) {mBinaryFilesMode = mode;}
@@ -154,6 +157,12 @@ protected:
     bool mInitialTab;
     bool mInvertMatches;
     int mMaxCount;
+    bool mOnlyMatching = false;
+    //  -o with nothing to print (-v, or a zero-width RE): the lines are
+    //  searched (for the exit status), but nothing is written.
+    bool mOnlyMatchingSilent = false;
+    //  -o with --colors: the matched text colored (the lines are not colorized).
+    bool mColorOnlyMatching = false;
     NullCharMode mNullMode;
     BaseDriver & mGrepDriver;
     GrepFunctionType mMainMethod;
@@ -212,6 +221,11 @@ public:
     void finalize_match(char * buffer_end) override;
     void setContextLines(unsigned before, unsigned after) {mBeforeContext = before; mAfterContext = after;}
     void showByteOffsets(bool show) {mShowByteOffsets = show;}     // -b
+    //  -o: the marks given are those of the spans (see EmitMatchesEngine::
+    //  grepPipeline), or, silent, the matched lines are counted but not written.
+    void setOnlyMatching(bool silent, bool color, size_t maxLines) {
+        mOnlyMatching = true; mSilent = silent; mColorMatches = color; mMaxLines = maxLines;
+    }
     void setFileLabel(std::string fileLabel);
     void setStringStream(std::ostringstream * s);
     size_t getFileCount() override;
@@ -223,6 +237,15 @@ protected:
     void emitLine(const size_t lineNum, char * line_start, char * line_end, const bool context);
     size_t byteOffset(const size_t lineNum);
     size_t nextRecordStart(size_t pos) const;
+    void accumulate_span(const size_t lineNum, const bool last, char * line_start, char * line_end);
+    bool mOnlyMatching = false;
+    bool mSilent = false;
+    bool mColorMatches = false;
+    size_t mMaxLines = 0;           // -m with -o: the lines per file (0: no limit)
+    size_t mFileLines = 0;          // the lines written of file mCountedFile
+    unsigned mCountedFile = 0;
+    bool mSpanOpen = false;         // a span started, at column mSpanColumn of its line
+    size_t mSpanColumn = 0;
     bool mShowByteOffsets = false;
     size_t mBatchBytes = 0;     // (the length of the text in mBatchBuffer)
     size_t mScanPos = 0;        // (byteOffset: the start of line mScanLine)

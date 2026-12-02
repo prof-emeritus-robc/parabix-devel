@@ -11,6 +11,12 @@ namespace llvm { class Module; }
 
 namespace kernel {
 
+//  ScanBatchKernel, MatchCoordinatesKernel and BatchCoordinatesKernel may be
+//  given ContextLines, the line ends of the lines selected as context only
+//  (grep -A, -B, -C): the line number reported for such a line has
+//  ContextLineBit set, so that the output can mark it as context.
+constexpr size_t ContextLineBit = size_t(1) << (sizeof(size_t) * 8 - 1);
+
 
 class ScanMatchKernel : public MultiBlockKernel {
 public:
@@ -25,27 +31,30 @@ class ScanBatchKernel : public MultiBlockKernel {
 public:
     ScanBatchKernel(LLVMTypeSystemInterface & ts,
                     StreamSet * const Matches, StreamSet * const LineBreakStream, StreamSet * const ByteStream,
-                    Scalar * const callbackObject, unsigned strideBlocks = 1);
+                    Scalar * const callbackObject, unsigned strideBlocks = 1, StreamSet * const ContextLines = nullptr);
 private:
     void generateMultiBlockLogic(KernelBuilder & b, llvm::Value * const numOfStrides) override;
+    const bool mHasContext;
 };
 
 class MatchCoordinatesKernel : public MultiBlockKernel {
 public:
     MatchCoordinatesKernel(LLVMTypeSystemInterface & ts,
                            StreamSet * const Matches, StreamSet * const LineBreakStream,
-                           StreamSet * const Coordinates, unsigned strideBlocks = 1);
+                           StreamSet * const Coordinates, unsigned strideBlocks = 1, StreamSet * const ContextLines = nullptr);
 private:
     void generateMultiBlockLogic(KernelBuilder & b, llvm::Value * const numOfStrides) override;
+    const bool mHasContext;
 };
 
 class BatchCoordinatesKernel : public MultiBlockKernel {
 public:
     BatchCoordinatesKernel(LLVMTypeSystemInterface & ts,
                            StreamSet * const Matches, StreamSet * const LineBreakStream, StreamSet * const Coordinates,
-                           Scalar * const callbackObject, unsigned strideBlocks = 1);
+                           Scalar * const callbackObject, unsigned strideBlocks = 1, StreamSet * const ContextLines = nullptr);
 private:
     void generateMultiBlockLogic(KernelBuilder & b, llvm::Value * const numOfStrides) override;
+    const bool mHasContext;
 };
 
 class MatchReporter : public SegmentOrientedKernel {

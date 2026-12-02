@@ -226,35 +226,65 @@ AbortOnNull::AbortOnNull(LLVMTypeSystemInterface & ts, StreamSet * const InputSt
     addAttribute(MayFatallyTerminate());
 }
 
-ContextSpan::ContextSpan(LLVMTypeSystemInterface & ts, StreamSet * const markerStream, StreamSet * const contextStream, unsigned before, unsigned after)
-: PabloKernel(ts, "ContextSpan-" + std::to_string(before) + "+" + std::to_string(after),
+ContextRun::ContextRun(LLVMTypeSystemInterface & ts, StreamSet * const markerStream, StreamSet * const runStream, unsigned length)
+: PabloKernel(ts, "ContextRun" + std::to_string(length),
               // input
-{Binding{"markerStream", markerStream, FixedRate(1), LookAhead(before)}},
+{Binding{"markerStream", markerStream}},
               // output
-{Binding{"contextStream", contextStream}}),
-mBeforeContext(before), mAfterContext(after) {
+{Binding{"runStream", runStream}}),
+mLength(length) {
+    assert (length > 0);
 }
 
-void ContextSpan::generatePabloMethod() {
+void ContextRun::generatePabloMethod() {
     PabloBuilder pb(getEntryScope());
-    Var * markerStream = pb.createExtract(getInputStreamVar("markerStream"), pb.getInteger(0));
-    PabloAST * contextStart = pb.createLookahead(markerStream, pb.getInteger(mBeforeContext));
-    unsigned lgth = mBeforeContext + 1 + mAfterContext;
-    PabloAST * consecutive = contextStart;
+    PabloAST * const markerStream = pb.createExtract(getInputStreamVar("markerStream"), pb.getInteger(0));
+    //  The runs of mLength positions, by doubling.
+    PabloAST * consecutive = markerStream;
     unsigned consecutiveCount = 1;
-    for (unsigned i = 1; i <= lgth/2; i *= 2) {
+    for (unsigned i = 1; i <= mLength/2; i *= 2) {
         consecutiveCount += i;
         consecutive = pb.createOr(consecutive,
                                   pb.createAdvance(consecutive, i),
                                   "consecutive" + std::to_string(consecutiveCount));
     }
-    if (consecutiveCount < lgth) {
+    if (consecutiveCount < mLength) {
         consecutive = pb.createOr(consecutive,
-                                  pb.createAdvance(consecutive, lgth - consecutiveCount),
-                                  "consecutive" + std::to_string(lgth));
+                                  pb.createAdvance(consecutive, mLength - consecutiveCount),
+                                  "consecutive" + std::to_string(mLength));
     }
-    pb.createAssign(pb.createExtract(getOutputStreamVar("contextStream"), pb.getInteger(0)), pb.createInFile(consecutive));
+    pb.createAssign(pb.createExtract(getOutputStreamVar("runStream"), pb.getInteger(0)), pb.createInFile(consecutive));
 }
+
+LookaheadOr::LookaheadOr(LLVMTypeSystemInterface & ts, StreamSet * const in, StreamSet * const out, unsigned shift)
+: PabloKernel(ts, "LookaheadOr" + std::to_string(shift),
+              {Binding{"in", in, FixedRate(1), LookAhead(shift)}},
+              {Binding{"out", out}}),
+mShift(shift) {
+    assert (shift > 0);
+}
+
+void LookaheadOr::generatePabloMethod() {
+    PabloBuilder pb(getEntryScope());
+    PabloAST * const in = pb.createExtract(getInputStreamVar("in"), pb.getInteger(0));
+    PabloAST * const out = pb.createOr(in, pb.createLookahead(in, pb.getInteger(mShift)));
+    pb.createAssign(pb.createExtract(getOutputStreamVar("out"), pb.getInteger(0)), pb.createInFile(out));
+}
+
+void kernel::SelectContextLines(PipelineBuilder & P, StreamSet * markerStream, StreamSet * contextStream, unsigned before, unsigned after) {
+    //  selected: the lines [m - covered + 1, m] of each marked line m.
+    StreamSet * selected = markerStream;
+    unsigned covered = 1;
+    while (covered < before + 1) {
+        const unsigned shift = std::min(covered, before + 1 - covered);
+        StreamSet * const wider = P.CreateStreamSet(1, 1);
+        P.CreateKernelCall<LookaheadOr>(selected, wider, shift);
+        selected = wider;
+        covered += shift;
+    }
+    P.CreateKernelCall<ContextRun>(selected, contextStream, after + 1);
+}
+
 LongestMatchMarks::LongestMatchMarks(LLVMTypeSystemInterface & ts, StreamSet * start_ends, StreamSet * marks)
 : PabloKernel(ts, "LongestMatchMarks"  + std::to_string(marks->getNumElements()) + "x1",
               {Binding{"start_ends", start_ends, FixedRate(1), LookAhead(1)}},

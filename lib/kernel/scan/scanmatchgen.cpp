@@ -370,6 +370,7 @@ void ScanBatchKernel::generateMultiBlockLogic(KernelBuilder & b, Value * const n
     Value * strideBlockOffset = b.CreateMul(strideNo, sz_BLOCKS_PER_STRIDE);
     Value * matchWordBasePtr = b.getInputStreamBlockPtr("matchResult", sz_ZERO, strideBlockOffset);
     Value * breakWordBasePtr = b.getInputStreamBlockPtr("lineBreak", sz_ZERO, strideBlockOffset);
+    Value * const contextWordBasePtr = mHasContext ? b.getInputStreamBlockPtr("contextLines", sz_ZERO, strideBlockOffset) : nullptr;
     Value * nextStrideNo = b.CreateAdd(strideNo, sz_ONE);
     Value * batchFileNum = b.getScalarField("batchFileNum");
     Value * inFinalFile = b.CreateICmpEQ(batchFileNum, maxFileNum);
@@ -494,6 +495,12 @@ void ScanBatchKernel::generateMultiBlockLogic(KernelBuilder & b, Value * const n
         Value * extraBreaks = b.CreateXor(matchBreakWord, priorBreaksThisWord);
         lineCountInStride = b.CreateSub(lineCountInStride, b.CreatePopcount(extraBreaks));
         matchRecordNum = b.CreateAdd(pendingLineNum, lineCountInStride);
+        if (mHasContext) {
+            // A line selected as context only: ContextLineBit set in its number.
+            Value * contextWord = b.CreateZExtOrTrunc(b.CreateLoad(sw.Ty, b.CreateGEP(sw.Ty, contextWordBasePtr, matchWordIdx)), sizeTy);
+            Value * isContext = b.CreateAnd(b.CreateLShr(contextWord, matchEndPosInWord), sz_ONE);
+            matchRecordNum = b.CreateOr(matchRecordNum, b.CreateShl(isContext, b.getSize(SIZE_T_BITS - 1)));
+        }
     }
 
     // It is possible that the matchRecordEnd position is one past EOF.  Make sure not
@@ -644,12 +651,16 @@ void ScanBatchKernel::generateMultiBlockLogic(KernelBuilder & b, Value * const n
     b.SetInsertPoint(scanReturn);
 }
 
-ScanBatchKernel::ScanBatchKernel(LLVMTypeSystemInterface & ts, StreamSet * const Matches, StreamSet * const LineBreakStream, StreamSet * const ByteStream, Scalar * const callbackObject, unsigned strideBlocks)
-    : MultiBlockKernel(ts, "scanBatch" + std::to_string(strideBlocks),
+ScanBatchKernel::ScanBatchKernel(LLVMTypeSystemInterface & ts, StreamSet * const Matches, StreamSet * const LineBreakStream, StreamSet * const ByteStream, Scalar * const callbackObject, unsigned strideBlocks, StreamSet * const ContextLines)
+    : MultiBlockKernel(ts, "scanBatch" + std::to_string(strideBlocks) + (ContextLines ? "c" : ""),
 // inputs
-{Binding{"matchResult", Matches }
-,Binding{"lineBreak", LineBreakStream, FixedRate(), ZeroExtended() }
-,Binding{"InputStream", ByteStream, FixedRate(), { ZeroExtended(), Deferred() }}},
+[&] {
+    Bindings b{Binding{"matchResult", Matches }
+              ,Binding{"lineBreak", LineBreakStream, FixedRate(), ZeroExtended() }
+              ,Binding{"InputStream", ByteStream, FixedRate(), { ZeroExtended(), Deferred() }}};
+    if (ContextLines) b.emplace_back("contextLines", ContextLines, FixedRate(), ZeroExtended());
+    return b;
+}(),
 // outputs
 {},
 // input scalars
@@ -657,7 +668,8 @@ ScanBatchKernel::ScanBatchKernel(LLVMTypeSystemInterface & ts, StreamSet * const
 // output scalars
 {},
 // kernel state
-{InternalScalar{ts.getSizeTy(), "LineNum"}, InternalScalar{ts.getSizeTy(), "batchFileNum"}, InternalScalar{ts.getSizeTy(), "pendingFileLimit"}}) {
+{InternalScalar{ts.getSizeTy(), "LineNum"}, InternalScalar{ts.getSizeTy(), "batchFileNum"}, InternalScalar{ts.getSizeTy(), "pendingFileLimit"}}),
+    mHasContext(ContextLines != nullptr) {
     addAttribute(SideEffecting());
     setStride(std::min(ts.getBitBlockWidth() * strideBlocks, SIZE_T_BITS * SIZE_T_BITS));
 }
@@ -668,10 +680,14 @@ enum MatchCoordinatesEnum {LINE_STARTS = 0, LINE_ENDS = 1, LINE_NUMBERS = 2};
 
 MatchCoordinatesKernel::MatchCoordinatesKernel(LLVMTypeSystemInterface & ts,
                                                StreamSet * const Matches, StreamSet * const LineBreakStream,
-                                               StreamSet * const Coordinates, unsigned strideBlocks)
-: MultiBlockKernel(ts, "matchCoordinates" + std::to_string(strideBlocks),
+                                               StreamSet * const Coordinates, unsigned strideBlocks, StreamSet * const ContextLines)
+: MultiBlockKernel(ts, "matchCoordinates" + std::to_string(strideBlocks) + (ContextLines ? "c" : ""),
 // inputs
-{Binding{"matchResult", Matches}, Binding{"lineBreak", LineBreakStream, FixedRate(1), ZeroExtended()}},
+[&] {
+    Bindings b{Binding{"matchResult", Matches}, Binding{"lineBreak", LineBreakStream, FixedRate(1), ZeroExtended()}};
+    if (ContextLines) b.emplace_back("contextLines", ContextLines, FixedRate(1), ZeroExtended());
+    return b;
+}(),
 // outputs
 {Bind("Coordinates", Coordinates, PopcountOf("matchResult"), MaximumDistribution())},
 // input scalars
@@ -680,7 +696,8 @@ MatchCoordinatesKernel::MatchCoordinatesKernel(LLVMTypeSystemInterface & ts,
 {},
 // kernel state
 {InternalScalar{ts.getSizeTy(), "LineNum"},
- InternalScalar{ts.getSizeTy(), "LineStart"}}) {
+ InternalScalar{ts.getSizeTy(), "LineStart"}}),
+ mHasContext(ContextLines != nullptr) {
      // The stride size must be limited so that the scanword mask is a single size_t value.
      setStride(std::min(ts.getBitBlockWidth() * strideBlocks, SIZE_T_BITS * SIZE_T_BITS));
      assert (Matches->getNumElements() == 1);
@@ -788,6 +805,7 @@ void MatchCoordinatesKernel::generateMultiBlockLogic(KernelBuilder & b, Value * 
     // and line number, if needed.
     Value * matchWordBasePtr = b.getInputStreamBlockPtr("matchResult", sz_ZERO, strideBlockOffset);
     Value * breakWordBasePtr = b.getInputStreamBlockPtr("lineBreak", sz_ZERO, strideBlockOffset);
+    Value * const contextWordBasePtr = mHasContext ? b.getInputStreamBlockPtr("contextLines", sz_ZERO, strideBlockOffset) : nullptr;
 
     Value * finalBreakIdx = b.CreateSub(sz_MAXBIT, b.CreateCountReverseZeroes(breakMask), "finalBreakIdx");
     Value * finalBreakWord = b.CreateZExtOrTrunc(b.CreateLoad(sw.Ty, b.CreateGEP(sw.Ty, breakWordBasePtr, finalBreakIdx)), sizeTy);
@@ -857,6 +875,12 @@ void MatchCoordinatesKernel::generateMultiBlockLogic(KernelBuilder & b, Value * 
         Value * extraBreaks = b.CreateXor(matchBreakWord, priorBreaksThisWord);
         lineCountInStride = b.CreateSub(lineCountInStride, b.CreatePopcount(extraBreaks));
         Value * lineNum = b.CreateAdd(pendingLineNum, lineCountInStride);
+        if (mHasContext) {
+            // A line selected as context only: ContextLineBit set in its number.
+            Value * contextWord = b.CreateZExtOrTrunc(b.CreateLoad(sw.Ty, b.CreateGEP(sw.Ty, contextWordBasePtr, matchWordIdx)), sizeTy);
+            Value * isContext = b.CreateAnd(b.CreateLShr(contextWord, matchEndPosInWord), sz_ONE);
+            lineNum = b.CreateOr(lineNum, b.CreateShl(isContext, b.getSize(SIZE_T_BITS - 1)));
+        }
         b.CreateStore(lineNum, b.getRawOutputPointer("Coordinates", b.getInt32(LINE_NUMBERS), matchNumPhi));
     }
     //  We've dealt with the match, now prepare for the next one, if any.
@@ -966,6 +990,7 @@ void BatchCoordinatesKernel::generateMultiBlockLogic(KernelBuilder & b, Value * 
     Value * strideBlockOffset = b.CreateMul(strideNo, sz_BLOCKS_PER_STRIDE);
     Value * matchWordBasePtr = b.getInputStreamBlockPtr("matchResult", sz_ZERO, strideBlockOffset);
     Value * breakWordBasePtr = b.getInputStreamBlockPtr("lineBreak", sz_ZERO, strideBlockOffset);
+    Value * const contextWordBasePtr = mHasContext ? b.getInputStreamBlockPtr("contextLines", sz_ZERO, strideBlockOffset) : nullptr;
     Value * nextStrideNo = b.CreateAdd(strideNo, sz_ONE);
     Value * batchFileNum = b.getScalarField("batchFileNum");
     Value * inFinalFile = b.CreateICmpEQ(batchFileNum, maxFileNum);
@@ -1124,6 +1149,12 @@ void BatchCoordinatesKernel::generateMultiBlockLogic(KernelBuilder & b, Value * 
         Value * extraBreaks = b.CreateXor(matchBreakWord, priorBreaksThisWord);
         lineCountInStride = b.CreateSub(lineCountInStride, b.CreatePopcount(extraBreaks));
         Value * lineNum = b.CreateAdd(pendingLineNum, lineCountInStride);
+        if (mHasContext) {
+            // A line selected as context only: ContextLineBit set in its number.
+            Value * contextWord = b.CreateZExtOrTrunc(b.CreateLoad(sw.Ty, b.CreateGEP(sw.Ty, contextWordBasePtr, matchWordIdx)), sizeTy);
+            Value * isContext = b.CreateAnd(b.CreateLShr(contextWord, matchEndPosInWord), sz_ONE);
+            lineNum = b.CreateOr(lineNum, b.CreateShl(isContext, b.getSize(SIZE_T_BITS - 1)));
+        }
         b.CreateStore(lineNum, b.getRawOutputPointer("Coordinates", b.getInt32(BATCH_LINE_NUMBERS), matchNumPhi));
     }
 
@@ -1204,10 +1235,15 @@ void BatchCoordinatesKernel::generateMultiBlockLogic(KernelBuilder & b, Value * 
 
 BatchCoordinatesKernel::BatchCoordinatesKernel(LLVMTypeSystemInterface & ts,
                                                StreamSet * const Matches, StreamSet * const LineBreakStream,
-                                               StreamSet * const Coordinates, Scalar * const callbackObject, unsigned strideBlocks)
-: MultiBlockKernel(ts, "batchCoordinates" + std::to_string(strideBlocks),
+                                               StreamSet * const Coordinates, Scalar * const callbackObject, unsigned strideBlocks,
+                                               StreamSet * const ContextLines)
+: MultiBlockKernel(ts, "batchCoordinates" + std::to_string(strideBlocks) + (ContextLines ? "c" : ""),
 // inputs
-{Binding{"matchResult", Matches}, Binding{"lineBreak", LineBreakStream, FixedRate(1), ZeroExtended()}},
+[&] {
+    Bindings b{Binding{"matchResult", Matches}, Binding{"lineBreak", LineBreakStream, FixedRate(1), ZeroExtended()}};
+    if (ContextLines) b.emplace_back("contextLines", ContextLines, FixedRate(1), ZeroExtended());
+    return b;
+}(),
 // outputs
 {Binding{"Coordinates", Coordinates, PopcountOf("matchResult")}},
 // input scalars
@@ -1218,7 +1254,8 @@ BatchCoordinatesKernel::BatchCoordinatesKernel(LLVMTypeSystemInterface & ts,
 {InternalScalar{ts.getSizeTy(), "batchFileNum"},
     InternalScalar{ts.getSizeTy(), "pendingFileLimit"},
     //InternalScalar{b.getSizeTy(), "pendingFileStartLine"},
-    InternalScalar{ts.getSizeTy(), "pendingLineNum"}}) {
+    InternalScalar{ts.getSizeTy(), "pendingLineNum"}}),
+    mHasContext(ContextLines != nullptr) {
      // The stride size must be limited so that the scanword mask is a single size_t value.
      setStride(std::min(ts.getBitBlockWidth() * strideBlocks, SIZE_T_BITS * SIZE_T_BITS));
      assert (Matches->getNumElements() == 1);

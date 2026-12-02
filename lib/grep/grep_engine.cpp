@@ -399,21 +399,23 @@ StreamSet * GrepEngine::matchedLines(kernel::PipelineBuilder & P, StreamSet * in
     return MatchedLineEnds;
 }
 
-StreamSet * GrepEngine::applyMatchLimit(kernel::PipelineBuilder & P, StreamSet * MatchedLineEnds) {
+StreamSet * GrepEngine::applyMatchLimit(kernel::PipelineBuilder & P, StreamSet * MatchedLineEnds, bool zeroAfterN) {
     if (mMaxCount > 0) {
         StreamSet * MaxCountLines = nullptr;
         Scalar * const maxCount = P.getInputScalar("maxCount");
-        if (MaxLimitTerminationMode == UntilNMode::ReportAcceptedLengthAtAndBeforeN) {
+        //  (zeroAfterN: the matches after the limit zeroed, the text processed to its end.)
+        const UntilNMode mode = zeroAfterN ? UntilNMode::ZeroAfterN : (UntilNMode) MaxLimitTerminationMode;
+        if (mode == UntilNMode::ReportAcceptedLengthAtAndBeforeN) {
             MaxCountLines = P.CreateTruncatedStreamSet(MatchedLineEnds);
         } else {
             MaxCountLines = P.CreateStreamSet();
         }
-        P.CreateKernelCall<UntilNkernel>(maxCount, MatchedLineEnds, MaxCountLines, MaxLimitTerminationMode);
+        P.CreateKernelCall<UntilNkernel>(maxCount, MatchedLineEnds, MaxCountLines, mode);
         if (LLVM_UNLIKELY(codegen::EnableIllustrator)) {
             P.captureBitstream("MaxCountLines", MaxCountLines);
         }
         MatchedLineEnds = MaxCountLines;
-        if (MaxLimitTerminationMode != UntilNMode::ZeroAfterN) {
+        if (mode != UntilNMode::ZeroAfterN) {
             StreamSet * TruncatedLines = streamutils::Merge(P, {{MaxCountLines, {0}}, {mLineBreakStream, {0}}});
             if (LLVM_UNLIKELY(codegen::EnableIllustrator)) {
                 P.captureBitstream("TruncatedLines", TruncatedLines);
@@ -537,9 +539,7 @@ void GrepEngine::grepCodeGen() {
 //  input.  However, if the final line is not terminated, a new line is appended.
 //
 void EmitMatch::setFileLabel(std::string fileLabel) {
-    if (mShowFileNames) {
-        mLinePrefix = fileLabel + (mInitialTab ? "\t:" : ":");
-    } else mLinePrefix = "";
+    mFileLabel = mShowFileNames ? fileLabel : "";
 }
 
 void EmitMatch::setStringStream(std::ostringstream * s) {
@@ -603,33 +603,64 @@ void EmitMatch::terminateRecord() {
     mTerminated = true;
 }
 
-void EmitMatch::accumulate_match (const size_t lineNum, char * line_start, char * line_end) {
-    //llvm::errs() << "lineNum = " << lineNum << "\n";
+//  As in GNU grep: the file name and the line number of a matching line are
+//  followed by ':', those of a line selected as context only (-A, -B, -C, its
+//  number marked with kernel::ContextLineBit) by '-', and "--" separates the
+//  groups of lines (not before the first; between files too).  The context of
+//  a line does not cross into another file: in a batch of files (one text),
+//  the lines selected around a match may be in the files before or after it,
+//  so a context line is written only as the context after the last matched
+//  line of its file (within mAfterContext lines), or before the next one
+//  (within mBeforeContext lines: held until then).
+void EmitMatch::accumulate_match (const size_t lineNumAndFlag, char * line_start, char * line_end) {
+    const bool context = (lineNumAndFlag & kernel::ContextLineBit) != 0;
+    const size_t lineNum = lineNumAndFlag & ~kernel::ContextLineBit;
     while ((mCurrentFile + 1 < mFileStartPositions.size()) && (mFileStartLineNumbers[mCurrentFile + 1] <= lineNum)) {
         mCurrentFile++;
-        //llvm::errs() << "mCurrentFile = " << mCurrentFile << "\n";
         setFileLabel(mFileNames[mCurrentFile]);
     }
+    if (!context) {
+        for (const HeldLine & h : mHeld) {
+            if ((h.file == mCurrentFile) && (lineNum - h.lineNum <= mBeforeContext)) {
+                emitLine(h.lineNum, h.start, h.end, true);
+            }
+        }
+        mHeld.clear();
+        emitLine(lineNum, line_start, line_end, false);
+        mMatchSeen = true;
+        mLastMatchFile = mCurrentFile;
+        mLastMatchLine = lineNum;
+    } else if (mMatchSeen && (mLastMatchFile == mCurrentFile) && (lineNum - mLastMatchLine <= mAfterContext)) {
+        emitLine(lineNum, line_start, line_end, true);
+    } else if (mBeforeContext > 0) {
+        mHeld.push_back(HeldLine{lineNum, mCurrentFile, line_start, line_end});
+    }
+}
+
+//  A line of the current file, with its prefixes.
+void EmitMatch::emitLine(const size_t lineNum, char * line_start, char * line_end, const bool context) {
     size_t relLineNum = mCurrentFile > 0 ? lineNum - mFileStartLineNumbers[mCurrentFile] : lineNum;
-    if (mContextGroups && (lineNum > mLineNum + 1) && (relLineNum > 0)) {
+    if (mContextGroups && (mLineCount > 0) && ((mCurrentFile != mLastFile) || (lineNum > mLineNum + 1))) {
         *mResultStr << "--\n";
     }
-    *mResultStr << mLinePrefix;
+    const char separator = context ? '-' : ':';
+    if (mShowFileNames) {
+        *mResultStr << mFileLabel;
+        if (mInitialTab) *mResultStr << "\t";
+        *mResultStr << separator;
+    }
     if (mShowLineNumbers) {
         // Internally line numbers are counted from 0.  For display, adjust
         // the line number so that lines are numbered from 1.
-        if (mInitialTab) {
-            *mResultStr << relLineNum+1 << "\t:";
-        }
-        else {
-            *mResultStr << relLineNum+1 << ":";
-        }
+        *mResultStr << relLineNum+1;
+        if (mInitialTab) *mResultStr << "\t";
+        *mResultStr << separator;
     }
-
     const auto bytes = line_end - line_start + 1;
     mResultStr->write(line_start, bytes);
     mLineCount++;
     mLineNum = lineNum;
+    mLastFile = mCurrentFile;
     mTerminated = isTerminated(line_start, line_end);
 }
 
@@ -825,6 +856,11 @@ void EmitMatchesEngine::grepPipeline(kernel::PipelineBuilder & P, StreamSet * By
     StreamSet * MatchedLineEnds = matchedLines(P, Matches, lbs);
 
     bool hasContext = (mAfterContext != 0) || (mBeforeContext != 0);
+    //  With context lines, -m counts the matched lines, before the context is
+    //  added, and the text goes on to the context after the last (as GNU grep).
+    if (hasContext) {
+        MatchedLineEnds = applyMatchLimit(P, MatchedLineEnds, true);
+    }
     StreamSet * MatchesByLine = nullptr;
     if (mColoring | hasContext) {
         if (UseLayers) {
@@ -837,9 +873,17 @@ void EmitMatchesEngine::grepPipeline(kernel::PipelineBuilder & P, StreamSet * By
         }
     }
 
+    //  With context lines: the line ends of the lines selected as context only,
+    //  whose numbers the reporting kernels mark (kernel::ContextLineBit).
+    StreamSet * ContextLines = nullptr;
     if (hasContext) {
         StreamSet * ContextByLine = P.CreateStreamSet(1, 1);
-        P.CreateKernelCall<ContextSpan>(MatchesByLine, ContextByLine, mBeforeContext, mAfterContext);
+        SelectContextLines(P, MatchesByLine, ContextByLine, mBeforeContext, mAfterContext);
+        //  (The matched lines are among those selected.)
+        StreamSet * ContextOnlyByLine = P.CreateStreamSet(1, 1);
+        XorCombine(P, ContextByLine, MatchesByLine, ContextOnlyByLine);
+        ContextLines = P.CreateStreamSet(1, 1);
+        SpreadByMask(P, mLineBreakStream, ContextOnlyByLine, ContextLines);
         StreamSet * SelectedLines = P.CreateStreamSet(1, 1);
         // Note that the following spread will produce SelectedLines in u8 space.
         SpreadByMask(P, mLineBreakStream, ContextByLine, SelectedLines);
@@ -859,7 +903,9 @@ void EmitMatchesEngine::grepPipeline(kernel::PipelineBuilder & P, StreamSet * By
         }
     }
 
-    MatchedLineEnds = applyMatchLimit(P, MatchedLineEnds);
+    if (!hasContext) {
+        MatchedLineEnds = applyMatchLimit(P, MatchedLineEnds);
+    }
 
     if (mColoring && usesUnicodeIndexing) {
         StreamSet * spreadSpans = P.CreateStreamSet(1, 1);
@@ -875,7 +921,7 @@ void EmitMatchesEngine::grepPipeline(kernel::PipelineBuilder & P, StreamSet * By
     if (mColoring) {
         StreamSet * SourceCoords = P.CreateStreamSet(1, sizeof(size_t) * 8);
         Scalar * const callbackObject = P.getInputScalar("callbackObject");
-        Kernel * const batchK = P.CreateKernelCall<BatchCoordinatesKernel>(MatchedLineEnds, mLineBreakStream, SourceCoords, callbackObject);
+        Kernel * const batchK = P.CreateKernelCall<BatchCoordinatesKernel>(MatchedLineEnds, mLineBreakStream, SourceCoords, callbackObject, 1, ContextLines);
         P.LinkFunction(batchK, "get_file_count_wrapper", get_file_count_wrapper);
         P.LinkFunction(batchK, "get_file_start_pos_wrapper", get_file_start_pos_wrapper);
         P.LinkFunction(batchK, "set_batch_line_number_wrapper", set_batch_line_number_wrapper);
@@ -921,14 +967,14 @@ void EmitMatchesEngine::grepPipeline(kernel::PipelineBuilder & P, StreamSet * By
     } else { // Non colorized output
         if (MatchCoordinateBlocks > 0) {
             StreamSet * MatchCoords = P.CreateStreamSet(3, sizeof(size_t) * 8);
-            P.CreateKernelCall<MatchCoordinatesKernel>(MatchedLineEnds, mLineBreakStream, MatchCoords, MatchCoordinateBlocks);
+            P.CreateKernelCall<MatchCoordinatesKernel>(MatchedLineEnds, mLineBreakStream, MatchCoords, MatchCoordinateBlocks, ContextLines);
             Scalar * const callbackObject = P.getInputScalar("callbackObject");
             Kernel * const matchK = P.CreateKernelCall<MatchReporter>(ByteStream, MatchCoords, callbackObject);
             P.LinkFunction(matchK, "accumulate_match_wrapper", accumulate_match_wrapper);
             P.LinkFunction(matchK, "finalize_match_wrapper", finalize_match_wrapper);
         } else {
             Scalar * const callbackObject = P.getInputScalar("callbackObject");
-            Kernel * const scanBatchK = P.CreateKernelCall<ScanBatchKernel>(MatchedLineEnds, mLineBreakStream, ByteStream, callbackObject, ScanMatchBlocks);
+            Kernel * const scanBatchK = P.CreateKernelCall<ScanBatchKernel>(MatchedLineEnds, mLineBreakStream, ByteStream, callbackObject, ScanMatchBlocks, ContextLines);
             P.LinkFunction(scanBatchK, "get_file_count_wrapper", get_file_count_wrapper);
             P.LinkFunction(scanBatchK, "get_file_start_pos_wrapper", get_file_start_pos_wrapper);
             P.LinkFunction(scanBatchK, "set_batch_line_number_wrapper", set_batch_line_number_wrapper);
@@ -1031,6 +1077,7 @@ uint64_t EmitMatchesEngine::doGrep(const std::vector<std::string> & fileNames, s
         return lines;
     }
     EmitMatch accum(mShowFileNames, mShowLineNumbers, ((mBeforeContext > 0) || (mAfterContext > 0)), mInitialTab, mGrepRecordBreak);
+    accum.setContextLines(mBeforeContext, mAfterContext);
     accum.setStringStream(&strm);
     AlignedAllocator<char, batch_alignment> alloc;
     if (fileNames.size() == 1) {
@@ -1274,7 +1321,11 @@ void GrepEngine::printFileGroup(unsigned i) {
     }
     const auto output = mResultStrs[i].str();
     if (!output.empty()) {
+        //  "--" between the groups of lines of two file groups, as within one (EmitMatch).
+        const bool contextGroups = (mEngineKind == EngineKind::EmitMatches) && ((mBeforeContext != 0) || (mAfterContext != 0));
+        if (contextGroups && mOutputPrinted) toolio::out() << "--\n";
         toolio::out() << output;
+        mOutputPrinted = true;
     }
     mFileStatus[i] = FileStatus::PrintComplete;
 }

@@ -118,7 +118,7 @@ protected:
     void grepPrologue(kernel::PipelineBuilder & P, kernel::StreamSet * SourceStream);
     kernel::StreamSet * initialMatches(RE_PipelineBuilder & RE_PB, kernel::StreamSet * Source);
     kernel::StreamSet * matchedLines(kernel::PipelineBuilder & P, kernel::StreamSet * matches, kernel::StreamSet * linebreaks);
-    kernel::StreamSet * applyMatchLimit(kernel::PipelineBuilder & P, kernel::StreamSet * matched);
+    kernel::StreamSet * applyMatchLimit(kernel::PipelineBuilder & P, kernel::StreamSet * matched, bool zeroAfterN = false);
     kernel::StreamSet * grepPipeline(kernel::PipelineBuilder & P, kernel::StreamSet * Source);
     // Searches a group of files: the results go to strm, and the messages
     // (files that cannot be read, binary files) to msgs, for the standard
@@ -148,6 +148,7 @@ protected:
     bool mShowLineNumbers;
     unsigned mBeforeContext;
     unsigned mAfterContext;
+    bool mOutputPrinted = false;    // (printFileGroup: whether an output was printed)
     bool mInitialTab;
     bool mInvertMatches;
     int mMaxCount;
@@ -200,12 +201,14 @@ public:
         mInitialTab(initialTab),
         mRecordBreak(recordBreak),
         mCurrentFile(0),
+        mLastFile(0),
         mLineCount(0),
         mLineNum(0),
         mTerminated(true) {}
     void prepareBatch (const std::vector<std::string> & fileNames);
     void accumulate_match(const size_t lineNum, char * line_start, char * line_end) override;
     void finalize_match(char * buffer_end) override;
+    void setContextLines(unsigned before, unsigned after) {mBeforeContext = before; mAfterContext = after;}
     void setFileLabel(std::string fileLabel);
     void setStringStream(std::ostringstream * s);
     size_t getFileCount() override;
@@ -214,12 +217,27 @@ public:
 protected:
     bool isTerminated(const char * line_start, const char * line_end) const;
     void terminateRecord();
+    void emitLine(const size_t lineNum, char * line_start, char * line_end, const bool context);
+    //  The context lines held until the next matched line (see accumulate_match).
+    struct HeldLine {
+        size_t lineNum;
+        unsigned file;
+        char * start;
+        char * end;
+    };
+    std::vector<HeldLine> mHeld;
+    unsigned mBeforeContext = 0;
+    unsigned mAfterContext = 0;
+    bool mMatchSeen = false;
+    unsigned mLastMatchFile = 0;
+    size_t mLastMatchLine = 0;
     bool mShowFileNames;
     bool mShowLineNumbers;
     bool mContextGroups;
     bool mInitialTab;
     GrepRecordBreakKind mRecordBreak;
     unsigned mCurrentFile;
+    unsigned mLastFile;     // the file of the last line written
     size_t mLineCount;
     size_t mLineNum;
     bool mTerminated;
@@ -230,7 +248,7 @@ protected:
     std::vector<std::string> mFileNames;
     std::vector<size_t> mFileStartPositions;
     std::vector<size_t> mFileStartLineNumbers;
-    std::string mLinePrefix;
+    std::string mFileLabel;     // (empty without file names)
     std::ostringstream * mResultStr;
     char * mBatchBuffer;
 };

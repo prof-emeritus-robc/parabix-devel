@@ -59,15 +59,33 @@ private:
    a given marker stream.   Coalesced spans occur when markers are separated
    by A + B positions or fewer. */
 
-class ContextSpan final : public pablo::PabloKernel {
+//  Each marked position and the length - 1 positions after it (see SelectContextLines).
+class ContextRun final : public pablo::PabloKernel {
 public:
-    ContextSpan(LLVMTypeSystemInterface & ts, StreamSet * const markerStream, StreamSet * const contextStream, unsigned before, unsigned after);
+    ContextRun(LLVMTypeSystemInterface & ts, StreamSet * const markerStream, StreamSet * const runStream, unsigned length);
 protected:
     void generatePabloMethod() override;
 private:
-    const unsigned          mBeforeContext;
-    const unsigned          mAfterContext;
+    const unsigned          mLength;
 };
+
+//  Each marked position and the position shift positions before it: in | Lookahead(in, shift).
+class LookaheadOr final : public pablo::PabloKernel {
+public:
+    LookaheadOr(LLVMTypeSystemInterface & ts, StreamSet * const in, StreamSet * const out, unsigned shift);
+protected:
+    void generatePabloMethod() override;
+private:
+    const unsigned          mShift;
+};
+
+//  The lines selected around marked ones (grep -B, -A, -C; one position per
+//  line): each marked line, the before lines before it and the after lines
+//  after it, clipped at the start and the end of the text.  The lines before
+//  by look-ahead (LookaheadOr, doubling the lines covered at each step: a line
+//  near the start of the text has fewer), then the run forward through the
+//  after lines (ContextRun: a line near the end has fewer).
+void SelectContextLines(PipelineBuilder & P, StreamSet * markerStream, StreamSet * contextStream, unsigned before, unsigned after);
 
 void GraphemeClusterLogic(PipelineBuilder & P,
                           StreamSet * Source, StreamSet * U8index, StreamSet * GCBstream);

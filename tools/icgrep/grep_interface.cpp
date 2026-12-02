@@ -115,7 +115,7 @@ static cl::opt<GrepModeType, true> GrepModeOption(cl::desc("Abbreviated output m
         clEnumValN(FilesWithMatch, "files-with-match", "Alias for -l"),
         clEnumValN(FilesWithoutMatch, "files-without-match", "Alias for -L"),
         clEnumValN(QuietMode, "quiet", "Alias for -q"),
-        clEnumValN(QuietMode, "silent", "Alias for -q")), cl::cat(Output_Options), cl::location(Mode), cl::init(NormalMode), cl::Grouping);
+        clEnumValN(QuietMode, "silent", "Alias for -q")), cl::cat(Output_Options), cl::location(Mode), cl::init(NormalMode)); // , cl::Grouping
 
 bool WithFilenameFlag;
 static cl::opt<bool, true> WithFilenameOption("H", cl::location(WithFilenameFlag), cl::desc("Show the file name with each matching line."), cl::cat(Output_Options), cl::Grouping);

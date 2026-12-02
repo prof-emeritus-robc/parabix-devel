@@ -15,6 +15,7 @@
 #include <re/adt/re_re.h>
 #include <re/cc/cc_compiler_target.h>
 #include <re/cc/cc_compiler.h>
+#include <functional>
 #include <sstream>
 
 using namespace kernel;
@@ -1066,6 +1067,70 @@ void kernel::PerlHexPipeline(PipelineBuilder & P, StreamSet * Basis, StreamSet *
     }
 }
 
+namespace {
+
+//  The value of the hexadecimal digits of each span (a run of hexSpans) up to
+//  each position, in 21 bits: of its last 6 digits, the first contributing its
+//  low bit, so at the last digit of a span, its value (if the digits before
+//  the last 6 are leading zeros).  The digits are ASCII, on a basis of
+//  codepoints (HexDecode) or of UTF-8 code units.
+BixNum hexSpanValue(PabloBuilder & pb, const std::vector<PabloAST *> & basis, PabloAST * hexSpans) {
+    BixNumCompiler bnc(pb);
+    cc::Parabix_CC_Compiler_Builder ccc(basis);
+    // The value of a hex digit: its low 4 bits, plus 9 for the letters.
+    PabloAST * hex_letter = ccc.compileCC(re::makeCC(re::makeCC('A', 'F'), re::makeCC('a', 'f')), pb);
+    BixNum low4 = bnc.Truncate(basis, 4);
+    BixNum hexVal = bnc.Select(hex_letter, bnc.AddModular(low4, 9), low4);
+
+    // The value of the digits of the span up to each position, by doubling: of
+    // the last 2 (basis8), 4 (basis16) and 6 (basis21) digits, each part taken
+    // where the span covers the positions it comes from.
+    PabloAST * runOf2 = pb.createAnd(hexSpans, pb.createAdvance(hexSpans, 1));
+    BixNum basis8 = bnc.ZeroExtend(hexVal, 8);
+    for (unsigned i = 0; i < 4; i++) {
+        basis8[i+4] = pb.createAnd(runOf2, pb.createAdvance(hexVal[i], 1));
+    }
+
+    PabloAST * runOf3 = pb.createAnd(hexSpans, pb.createAdvance(runOf2, 1));
+    BixNum basis16 = bnc.ZeroExtend(basis8, 16);
+    for (unsigned i = 0; i < 8; i++) {
+        basis16[i+8] = pb.createAnd(runOf3, pb.createAdvance(basis8[i], 2));
+    }
+
+    PabloAST * runOf5 = pb.createAnd(runOf2, pb.createAdvance(runOf3, 2));
+    BixNum basis21 = bnc.ZeroExtend(basis16, 21);
+    for (unsigned i = 0; i < 5; i++) {
+        basis21[i+16] = pb.createAnd(runOf5, pb.createAdvance(basis8[i], 4));
+    }
+    return basis21;
+}
+
+//  The value of the decimal digits of each span (a run of decSpans) up to each
+//  position, in 27 bits: of its last 8 digits (DecimalDecode, and on UTF-8
+//  code units likewise).
+BixNum decimalSpanValue(PabloBuilder & pb, const std::vector<PabloAST *> & basis, PabloAST * decSpans) {
+    BixNumCompiler bnc(pb);
+    //  27 bits hold the values of 8 decimal digits.
+    constexpr unsigned W = 27;
+    auto advance = [&](BixNum v, unsigned n) {
+        for (PabloAST *& b : v) b = pb.createAdvance(b, n);
+        return v;
+    };
+    //  The value of the digits of the span up to each position, by doubling: of
+    //  the last 2, 4 and 8 digits, each part taken where the span covers the
+    //  positions it comes from (as for HexDecode).
+    BixNum digit = bnc.ZeroExtend(bnc.Truncate(basis, 4), W);
+    PabloAST * runOf2 = pb.createAnd(decSpans, pb.createAdvance(decSpans, 1));
+    BixNum value2 = bnc.AddModular(digit, bnc.MulModular(bnc.Select(runOf2, advance(digit, 1)), 10));
+    PabloAST * runOf3 = pb.createAnd(decSpans, pb.createAdvance(runOf2, 1));
+    BixNum value4 = bnc.AddModular(value2, bnc.MulModular(bnc.Select(runOf3, advance(value2, 2)), 100));
+    PabloAST * runOf5 = pb.createAnd(runOf2, pb.createAdvance(runOf3, 2));
+    BixNum value8 = bnc.AddModular(value4, bnc.MulModular(bnc.Select(runOf5, advance(value4, 4)), 10000));
+    return value8;
+}
+
+}
+
 HexDecode::HexDecode(LLVMTypeSystemInterface & ts,
                                      StreamSet * sourceBasis, StreamSet * hexSpans,
                                      StreamSet * decoded)
@@ -1085,40 +1150,12 @@ void HexDecode::generatePabloMethod() {
     for (unsigned i = 0; i < sourceBasis.size(); i++) {
         outputVars[i] = pb.createVar("outVar" + std::to_string(i), sourceBasis[i]);
     }
-    cc::Parabix_CC_Compiler_Builder ccc(sourceBasis);
-
     auto nested = pb.createScope();
 
     BixNumCompiler bnc(nested);
-    // The value of a hex digit: its low 4 bits, plus 9 for the letters.
-    PabloAST * hex_letter = ccc.compileCC(re::makeCC(re::makeCC('A', 'F'), re::makeCC('a', 'f')), nested);
-    BixNum low4 = bnc.Truncate(sourceBasis, 4);
-    BixNum hexVal = bnc.Select(hex_letter, bnc.AddModular(low4, 9), low4);
-
     // We accumulate the 21 basis bits at the last position of the hexspan
     PabloAST * spanEnd = nested.createAnd(hexSpans, nested.createNot(nested.createLookahead(hexSpans, 1)));
-
-    // The value of the digits of the span up to each position, by doubling: of
-    // the last 2 (basis8), 4 (basis16) and 6 (basis21) digits, each part taken
-    // where the span covers the positions it comes from.
-    PabloAST * runOf2 = nested.createAnd(hexSpans, nested.createAdvance(hexSpans, 1));
-    BixNum basis8 = bnc.ZeroExtend(hexVal, 8);
-    for (unsigned i = 0; i < 4; i++) {
-        basis8[i+4] = nested.createAnd(runOf2, nested.createAdvance(hexVal[i], 1));
-    }
-
-    PabloAST * runOf3 = nested.createAnd(hexSpans, nested.createAdvance(runOf2, 1));
-    BixNum basis16 = bnc.ZeroExtend(basis8, 16);
-    for (unsigned i = 0; i < 8; i++) {
-        basis16[i+8] = nested.createAnd(runOf3, nested.createAdvance(basis8[i], 2));
-    }
-
-    PabloAST * runOf5 = nested.createAnd(runOf2, nested.createAdvance(runOf3, 2));
-    BixNum basis21 = bnc.ZeroExtend(basis16, 21);
-    for (unsigned i = 0; i < 5; i++) {
-        basis21[i+16] = nested.createAnd(runOf5, nested.createAdvance(basis8[i], 4));
-    }
-    basis21 = bnc.Select(spanEnd, basis21, sourceBasis);
+    BixNum basis21 = bnc.Select(spanEnd, hexSpanValue(nested, sourceBasis, hexSpans), sourceBasis);
 
     for (unsigned i = 0; i < 21; i++) {
         nested.createAssign(outputVars[i], basis21[i]);
@@ -1143,23 +1180,8 @@ void DecimalDecode::generatePabloMethod() {
     std::vector<PabloAST *> sourceBasis = getInputStreamSet("sourceBasis");
     PabloAST * decSpans = getInputStreamSet("decSpans")[0];
     BixNumCompiler bnc(pb);
-    //  27 bits hold the values of 8 decimal digits.
-    constexpr unsigned W = 27;
-    auto advance = [&](BixNum v, unsigned n) {
-        for (PabloAST *& b : v) b = pb.createAdvance(b, n);
-        return v;
-    };
     PabloAST * spanEnd = pb.createAnd(decSpans, pb.createNot(pb.createLookahead(decSpans, 1)));
-    //  The value of the digits of the span up to each position, by doubling: of
-    //  the last 2, 4 and 8 digits, each part taken where the span covers the
-    //  positions it comes from (as for HexDecode).
-    BixNum digit = bnc.ZeroExtend(bnc.Truncate(sourceBasis, 4), W);
-    PabloAST * runOf2 = pb.createAnd(decSpans, pb.createAdvance(decSpans, 1));
-    BixNum value2 = bnc.AddModular(digit, bnc.MulModular(bnc.Select(runOf2, advance(digit, 1)), 10));
-    PabloAST * runOf3 = pb.createAnd(decSpans, pb.createAdvance(runOf2, 1));
-    BixNum value4 = bnc.AddModular(value2, bnc.MulModular(bnc.Select(runOf3, advance(value2, 2)), 100));
-    PabloAST * runOf5 = pb.createAnd(runOf2, pb.createAdvance(runOf3, 2));
-    BixNum value8 = bnc.AddModular(value4, bnc.MulModular(bnc.Select(runOf5, advance(value4, 4)), 10000));
+    const BixNum value8 = decimalSpanValue(pb, sourceBasis, decSpans);
     PabloAST * overflow = pb.createAnd(spanEnd, bnc.UGT(value8, 0x10FFFF));
     BixNum decoded = bnc.Select(pb.createAnd(spanEnd, pb.createNot(overflow)), bnc.Truncate(value8, 21), sourceBasis);
     for (unsigned i = 0; i < 21; i++) {
@@ -1168,52 +1190,27 @@ void DecimalDecode::generatePabloMethod() {
     pb.createAssign(pb.createExtract(getOutputStreamVar("overflow"), pb.getInteger(0)), overflow);
 }
 
-//  The escapes of the given forms (see HexEscapeForm): the spans of their hex
-//  and decimal digits, the positions to remove (the prefixes, the digits other
-//  than the last, the terminators, and the whole of an escape of a value beyond
-//  10FFFF, of which hex values are recognized here), and the last digits of
-//  the other escapes (Ends).  An escape is recognized at its first position,
-//  from the classes of the characters ahead (within the mask).
-class HexEscapes final : public pablo::PabloKernel {
-public:
-    HexEscapes(LLVMTypeSystemInterface & ts, unsigned forms, StreamSet * U21, StreamSet * mask,
-               StreamSet * hexSpans, StreamSet * decSpans, StreamSet * remove, StreamSet * ends)
-        : PabloKernel(ts, "HexEscapes" + std::to_string(forms) + (mask ? "m" : ""),
-                      [&] {
-                          Bindings b{Binding{"U21", U21, FixedRate(), LookAhead(Lookahead)}};
-                          if (mask) b.emplace_back("mask", mask, FixedRate(), LookAhead(Lookahead));
-                          return b;
-                      }(),
-                      {Binding{"hexSpans", hexSpans}, Binding{"decSpans", decSpans}, Binding{"remove", remove},
-                       Binding{"ends", ends}}),
-          mForms(forms), mHasMask(mask != nullptr) {}
-protected:
-    void generatePabloMethod() override;
-private:
-    static constexpr unsigned Lookahead = 10;      // the longest escape: 10 positions
-    const unsigned mForms;
-    const bool mHasMask;
+namespace {
+
+//  The longest escape of the Hex-Any forms: 10 positions (\UXXXXXXXX).
+constexpr unsigned HexEscapeLookahead = 10;
+
+//  The escapes of the Hex-Any forms found by hexEscapeStreams.
+struct HexEscapeStreams {
+    PabloAST * hexSpans;    // the hexadecimal digits of the escapes
+    PabloAST * decSpans;    // the decimal digits (XML10)
+    PabloAST * remove;      // the prefixes, the digits other than the last, the terminators
+    PabloAST * ends;        // the last digits of the escapes, but those of overEnds
+    PabloAST * overEnds;    // the last digits of the hexadecimal escapes of a value beyond 10FFFF
 };
 
-void HexEscapes::generatePabloMethod() {
-    pablo::PabloBuilder pb(getEntryScope());
-    const std::vector<PabloAST *> basis = getInputStreamSet("U21");
-    PabloAST * const mask = mHasMask ? getInputStreamSet("mask")[0] : nullptr;
-    //  The classes of the characters k positions ahead (within the mask).
-    std::vector<std::unique_ptr<cc::Parabix_CC_Compiler_Builder>> ahead(Lookahead + 1);
-    std::map<std::pair<unsigned, std::string>, PabloAST *> memo;
-    auto cls = [&](unsigned k, re::CC * cc) -> PabloAST * {
-        auto & m = memo[{k, cc->canonicalName()}];
-        if (m) return m;
-        if (!ahead[k]) {
-            std::vector<PabloAST *> bits(basis.size());
-            for (unsigned b = 0; b < basis.size(); b++) bits[b] = k ? pb.createLookahead(basis[b], k) : basis[b];
-            ahead[k] = std::make_unique<cc::Parabix_CC_Compiler_Builder>(bits);
-        }
-        PabloAST * c = ahead[k]->compileCC(cc, pb);
-        if (mask) c = pb.createAnd(c, k ? pb.createLookahead(mask, k) : mask);
-        return m = c;
-    };
+//  The escapes of the given forms (see HexEscapeForm), each recognized at its
+//  first position from cls(k, cc), the class cc of the characters k positions
+//  ahead (within the mask, if any).  The characters of an escape are ASCII, so
+//  the same recognition serves a basis of codepoints (HexEscapes) and one of
+//  UTF-8 code units: the two modes recognize the same escapes.
+HexEscapeStreams hexEscapeStreams(PabloBuilder & pb, const unsigned forms,
+                                  const std::function<PabloAST * (unsigned, re::CC *)> & cls) {
     re::CC * const hex = re::makeCC(re::makeCC(re::makeCC('0', '9'), re::makeCC('A', 'F')), re::makeCC('a', 'f'));
     re::CC * const dec = re::makeCC('0', '9');
     re::CC * const hexNonzero = re::makeCC(re::makeCC(re::makeCC('1', '9'), re::makeCC('A', 'F')), re::makeCC('a', 'f'));
@@ -1226,7 +1223,7 @@ void HexEscapes::generatePabloMethod() {
         unsigned minDigits, maxDigits;
         re::CC * terminator;            // or nullptr
     };
-    const std::vector<Form> forms = {
+    const std::vector<Form> table = {
         {HexEscapeJava | HexEscapeC, {re::makeCC('\\'), re::makeCC('u')}, false, 4, 4, nullptr},
         {HexEscapeC, {re::makeCC('\\'), re::makeCC('U')}, false, 8, 8, nullptr},
         {HexEscapePerl, {re::makeCC('\\'), re::makeCC('x'), re::makeCC('{')}, false, 1, 6, re::makeCC('}')},
@@ -1238,8 +1235,9 @@ void HexEscapes::generatePabloMethod() {
     PabloAST * decSpans = pb.createZeroes();
     PabloAST * remove = pb.createZeroes();
     PabloAST * ends = pb.createZeroes();
-    for (const Form & f : forms) {
-        if ((f.flag & mForms) == 0) continue;
+    PabloAST * overEnds = pb.createZeroes();
+    for (const Form & f : table) {
+        if ((f.flag & forms) == 0) continue;
         const unsigned a = f.prefix.size();
         re::CC * const digit = f.decimal ? dec : hex;
         PabloAST * prefix = pb.createOnes();
@@ -1270,15 +1268,68 @@ void HexEscapes::generatePabloMethod() {
                 if (f.decimal) decSpans = pb.createOr(decSpans, at); else hexSpans = pb.createOr(hexSpans, at);
                 if (k + 1 < n) remove = pb.createOr(remove, at);
             }
-            remove = pb.createOr(remove, pb.createAdvance(over, a + n - 1));
+            overEnds = pb.createOr(overEnds, pb.createAdvance(over, a + n - 1));
             if (f.terminator) remove = pb.createOr(remove, pb.createAdvance(start, a + n));
             ends = pb.createOr(ends, pb.createAdvance(pb.createAnd(start, pb.createNot(over)), a + n - 1));
         }
     }
-    pb.createAssign(pb.createExtract(getOutputStreamVar("hexSpans"), pb.getInteger(0)), hexSpans);
-    pb.createAssign(pb.createExtract(getOutputStreamVar("decSpans"), pb.getInteger(0)), decSpans);
-    pb.createAssign(pb.createExtract(getOutputStreamVar("remove"), pb.getInteger(0)), remove);
-    pb.createAssign(pb.createExtract(getOutputStreamVar("ends"), pb.getInteger(0)), ends);
+    return HexEscapeStreams{hexSpans, decSpans, remove, ends, overEnds};
+}
+
+}
+
+//  The escapes of the given forms (see HexEscapeForm): the spans of their hex
+//  and decimal digits, the positions to remove (the prefixes, the digits other
+//  than the last, the terminators, and the whole of an escape of a value beyond
+//  10FFFF, of which hex values are recognized here), and the last digits of
+//  the other escapes (Ends).  An escape is recognized at its first position,
+//  from the classes of the characters ahead (within the mask).
+class HexEscapes final : public pablo::PabloKernel {
+public:
+    HexEscapes(LLVMTypeSystemInterface & ts, unsigned forms, StreamSet * U21, StreamSet * mask,
+               StreamSet * hexSpans, StreamSet * decSpans, StreamSet * remove, StreamSet * ends)
+        : PabloKernel(ts, "HexEscapes" + std::to_string(forms) + (mask ? "m" : ""),
+                      [&] {
+                          Bindings b{Binding{"U21", U21, FixedRate(), LookAhead(Lookahead)}};
+                          if (mask) b.emplace_back("mask", mask, FixedRate(), LookAhead(Lookahead));
+                          return b;
+                      }(),
+                      {Binding{"hexSpans", hexSpans}, Binding{"decSpans", decSpans}, Binding{"remove", remove},
+                       Binding{"ends", ends}}),
+          mForms(forms), mHasMask(mask != nullptr) {}
+protected:
+    void generatePabloMethod() override;
+private:
+    static constexpr unsigned Lookahead = HexEscapeLookahead;
+    const unsigned mForms;
+    const bool mHasMask;
+};
+
+void HexEscapes::generatePabloMethod() {
+    pablo::PabloBuilder pb(getEntryScope());
+    const std::vector<PabloAST *> basis = getInputStreamSet("U21");
+    PabloAST * const mask = mHasMask ? getInputStreamSet("mask")[0] : nullptr;
+    //  The classes of the characters k positions ahead (within the mask).
+    std::vector<std::unique_ptr<cc::Parabix_CC_Compiler_Builder>> ahead(Lookahead + 1);
+    std::map<std::pair<unsigned, std::string>, PabloAST *> memo;
+    auto cls = [&](unsigned k, re::CC * cc) -> PabloAST * {
+        auto & m = memo[{k, cc->canonicalName()}];
+        if (m) return m;
+        if (!ahead[k]) {
+            std::vector<PabloAST *> bits(basis.size());
+            for (unsigned b = 0; b < basis.size(); b++) bits[b] = k ? pb.createLookahead(basis[b], k) : basis[b];
+            ahead[k] = std::make_unique<cc::Parabix_CC_Compiler_Builder>(bits);
+        }
+        PabloAST * c = ahead[k]->compileCC(cc, pb);
+        if (mask) c = pb.createAnd(c, k ? pb.createLookahead(mask, k) : mask);
+        return m = c;
+    };
+    const HexEscapeStreams s = hexEscapeStreams(pb, mForms, cls);
+    //  An escape of a value beyond 10FFFF is removed whole.
+    pb.createAssign(pb.createExtract(getOutputStreamVar("hexSpans"), pb.getInteger(0)), s.hexSpans);
+    pb.createAssign(pb.createExtract(getOutputStreamVar("decSpans"), pb.getInteger(0)), s.decSpans);
+    pb.createAssign(pb.createExtract(getOutputStreamVar("remove"), pb.getInteger(0)), pb.createOr(s.remove, s.overEnds));
+    pb.createAssign(pb.createExtract(getOutputStreamVar("ends"), pb.getInteger(0)), s.ends);
 }
 
 //  The positions kept (not removed, nor marked in overflow), and the ends of the

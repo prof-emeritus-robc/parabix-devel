@@ -69,6 +69,19 @@ GROUPS = [
       ("x" + "sst" * 700 + "st", "a" + "S" * 701),
       ("yt" + "st" * 11, "y" + "T" * 11)]
      + [("y" + "s" * n + "t", "y" + "s" * (n - 1) + "T") for n in (126, 127, 128, 129, 130, 255, 256, 257)]),
+    # A rule overlapping itself (...), decided after the loop (a consumer, see
+    # loopConsumers: no rule staying in the loop may begin within it), in the
+    # loop of its own: chains of its matches across block boundaries.  The
+    # candidates after a boundary are decided only from the covers carried
+    # from the previous block, which reach them after the rules have read them
+    # in the first iteration: those covers count as progress, or the loop ended
+    # there and the rest of the chain did not apply (Any-Publishing on long
+    # runs of dots or hyphens).
+    ("[^0-9] { 7\\/8 } [^0-9] \u2192 \u215e ;\n'...' \u2192 \u2026 ;\n",
+     [("x7/8y", "x\u215ey")]
+     + [("a" * k + "." * n, "a" * k + "\u2026" * (n // 3) + "." * (n % 3))
+        for k in (0, 120, 125, 126, 127, 128) for n in (6, 12, 13, 14)]
+     + [("." * 1000, "\u2026" * 333 + ".")]),
 ]
 
 CONFIGS = [[], ["-thread-num=4", "-segment-size=1"]] + ([["-thread-num=1"]] if EXTENDED else [])

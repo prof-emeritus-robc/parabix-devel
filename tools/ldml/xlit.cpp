@@ -8522,6 +8522,16 @@ void FusedRules::generatePabloMethod() {
                     }
                     PabloAST * const st = ib.createOr(sc.T, ib.createAdvance(t, sc.offset));
                     PabloAST * const sf = ib.createOr(sc.F, ib.createAdvance(f, sc.offset));
+                    //  (A cover that gains bits is progress, though no decision is
+                    //  added: in the first iteration of a block, the decisions of
+                    //  the previous block's end reach the covers only through the
+                    //  carries of these Advances, after the rules have read them.
+                    //  Without it, the loop could end there, before an iteration
+                    //  decides with them; see the run's covers too, updateRun.)
+                    if (progress) {
+                        ib.createAssign(decided, ib.createOr(decided, ib.createOr(ib.createAnd(st, ib.createNot(sc.T)),
+                                                                                  ib.createAnd(sf, ib.createNot(sc.F)))));
+                    }
                     ib.createAssign(sc.T, st);
                     ib.createAssign(sc.F, sf);
                     PabloAST * const cf = ib.createOr(sc.notCand, sf);
@@ -8541,7 +8551,9 @@ void FusedRules::generatePabloMethod() {
             //  from their seeds: the carries of the previous block reach the first
             //  iteration only, so a run continued from the previous block is
             //  continued from what the earlier iterations found.
-            auto updateRun = [&](PabloBuilder & b, size_t r, std::vector<PabloAST *> & covT, std::vector<PabloAST *> & covF) {
+            //  With progress, the bits the covers gain are added to Decided (see
+            //  decideRule).
+            auto updateRun = [&](PabloBuilder & b, size_t r, bool progress, std::vector<PabloAST *> & covT, std::vector<PabloAST *> & covF) {
                 for (size_t k : coversOf[r]) {
                     const StringCover & sc = covers[k];
                     if (!sc.run) continue;
@@ -8559,6 +8571,10 @@ void FusedRules::generatePabloMethod() {
                     PabloAST * const seeds = b.createOr(b.createAnd(pass, sc.notRunBefore), sc.F);
                     PabloAST * const clear = b.createAnd(b.createMatchStar(seeds, pass), pass);
                     PabloAST * const rf = b.createOr(sc.F, clear);
+                    if (progress) {
+                        b.createAssign(decided, b.createOr(decided, b.createOr(b.createAnd(rt, b.createNot(sc.T)),
+                                                                               b.createAnd(rf, b.createNot(sc.F)))));
+                    }
                     b.createAssign(sc.T, rt);
                     b.createAssign(sc.F, rf);
                     PabloAST * const cf = b.createOr(sc.notCand, rf);
@@ -8611,7 +8627,7 @@ void FusedRules::generatePabloMethod() {
                             decideRule(b, r, true, progress, updateCovers(r), covT, covF, contextKnown);
                         }
                     }
-                    if (updateCovers(r)) updateRun(b, r, covT, covF);
+                    if (updateCovers(r)) updateRun(b, r, progress, covT, covF);
                 }
             };
             //  (Not in a post kernel: the loop kernel's.)

@@ -3315,6 +3315,36 @@ RE * RE_PipelineBuilder::spanFactoring(RE * re) {
     return spanFactoringOf(re, mCtxt.mLengthAlphabet, mCtxt.mCodeUnitAlphabet);
 }
 
+// For spans, each alternative of the whole RE that is a repetition X{m,n}
+// (standard, m >= 1, or n >= 1 for m = 0) restated as X{m} (X{1} for m = 0):
+// the union of the extents of their (nonempty) matches is the same, as every
+// match of X{k}, m <= k <= n, is covered by matches of X{m} (its windows of m
+// consecutive matches of X), each a match of X{m,n}.  [a-z]{5,15} is then
+// spanned as [a-z]{5}, of fixed length (exactly; see partialSpanAlternatives).
+// (Not within a sequence, where the rest of the match depends on the length.)
+static RE * shortestRepetitions(RE * re) {
+    if (Alt * const a = dyn_cast<Alt>(re)) {
+        std::vector<RE *> alts;
+        bool changed = false;
+        for (RE * e : *a) {
+            RE * const r = shortestRepetitions(e);
+            changed |= (r != e);
+            alts.push_back(r);
+        }
+        return changed ? makeAlt(alts.begin(), alts.end()) : re;
+    }
+    if (Rep * const rep = dyn_cast<Rep>(re)) {
+        if (rep->getKind() != Rep::Kind::Standard) return re;
+        const int lb = rep->getLB();
+        const int ub = rep->getUB();
+        if (lb == ub) return re;
+        if ((lb == 0) && (ub == 0)) return re;
+        const int m = std::max(lb, 1);
+        return makeRep(rep->getRE(), m, m);
+    }
+    return re;
+}
+
 // The factoring of spanFactoring, after the names of the repetitions of string
 // classes are replaced by their definitions.
 static RE * spanFactoringOf(RE * re, const cc::Alphabet * lengthAlphabet, const cc::Alphabet * codeUnitAlphabet) {
@@ -3324,7 +3354,7 @@ static RE * spanFactoringOf(RE * re, const cc::Alphabet * lengthAlphabet, const 
     // are chains (see chainSpans), within a limit on their number.
     // (Promotion distributes the alternations directly within sequences; it
     // is repeated for those it exposes.)
-    RE * const nonempty = emptyMatchElimination(re);
+    RE * const nonempty = shortestRepetitions(emptyMatchElimination(re));
     const size_t limit = 32;
     auto alternatives = [](RE * r) -> size_t {
         if (const Alt * alt = dyn_cast<Alt>(r)) return alt->size();
@@ -3336,7 +3366,7 @@ static RE * spanFactoringOf(RE * re, const cc::Alphabet * lengthAlphabet, const 
         if ((next == promoted) || (alternatives(next) > limit)) break;
         promoted = next;
     }
-    promoted = emptyMatchElimination(promoted);
+    promoted = shortestRepetitions(emptyMatchElimination(promoted));
     if (alternatives(promoted) > limit) promoted = nonempty;
     re::FixedSpanNamer FLnamer(codeUnitAlphabet);
     RE * xfrmedRE = FLnamer.transformRE(promoted);

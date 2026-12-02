@@ -517,18 +517,35 @@ bool PipelineKernel::isCachable() const {
     if (codegen::DebugOptionIsSet(codegen::ForcePipelineRecompilation)) {
         return false;
     }
-    if (hasInternallyGeneratedStreamSets()) {
-        // addOrDeclareMainFunction()/writeInternallyGeneratedStreamSetScaleVector()
-        // regenerate the "rsl" (repeating streamset length) metadata against whichever
-        // module is current when the main function is actually built, using this
-        // pipeline's own live PipelineCompiler (mCompiler). A cache-hit kernel never
-        // goes through declareStateTypes() (loadCachedKernel() only restores its shared/
-        // thread-local state types from metadata, not mCompiler), so mCompiler would be
-        // null and that regeneration cannot happen. Keep such kernels uncachable rather
-        // than risk that null dereference.
-        return false;
-    }
+    // A pipeline with internally generated (dynamic repeating) streamsets is cachable:
+    // their pattern data is not in its object (the program's "main", compiled anew in
+    // each run, makes it), and the "rsl" metadata that main needs, which only a live
+    // PipelineCompiler can compute, is kept in the .kernel file and restored from there
+    // on a cache hit (loadCachedSubclassMetadata).
     return (getKernelFlags() & Kernel::KernelFlags::RequiresIllustratorObject) == 0;
+}
+
+/** ------------------------------------------------------------------------------------------------------------- *
+ * @brief loadCachedSubclassMetadata
+ *
+ * A pipeline loaded from the object cache: the "rsl" array of its internally generated streamsets,
+ * which generateMetaDataForRepeatingStreamSets wrote into its module when it was compiled.
+ ** ------------------------------------------------------------------------------------------------------------- */
+void PipelineKernel::loadCachedSubclassMetadata(const Module * m) {
+    mCachedRepeatingStreamSetScales.clear();
+    if (LLVM_LIKELY(!hasInternallyGeneratedStreamSets())) {
+        return;
+    }
+    const NamedMDNode * const md = m->getNamedMetadata(RSL_METADATA_PREFIX + getName());
+    if (LLVM_UNLIKELY(md == nullptr || md->getNumOperands() == 0 || md->getOperand(0)->getNumOperands() == 0)) {
+        return; // (reported by writeInternallyGeneratedStreamSetScaleVector)
+    }
+    const Constant * const ar = cast<ConstantAsMetadata>(md->getOperand(0)->getOperand(0))->getValue();
+    const auto n = cast<ArrayType>(ar->getType())->getNumElements();
+    mCachedRepeatingStreamSetScales.reserve(n);
+    for (unsigned i = 0; i < n; ++i) {
+        mCachedRepeatingStreamSetScales.push_back(cast<ConstantInt>(ar->getAggregateElement(i))->getZExtValue());
+    }
 }
 
 /** ------------------------------------------------------------------------------------------------------------- *
@@ -553,21 +570,32 @@ void PipelineKernel::writeInternallyGeneratedStreamSetScaleVector(KernelBuilder 
         // addPipelineKernelProperties() ran (during kernel property declaration). But
         // this function can also be reached from addOrDeclareMainFunction() against a
         // different, later module (e.g. materializeMain's "main" module) that never
-        // went through that pass, so regenerate it here if it's missing. Regeneration
-        // needs a live PipelineCompiler (COMPILER, bracketed to mCompiler by
-        // addOrDeclareMainFunction's CompilerScope for the outermost kernel, and by
-        // this kernel's own declareStateTypes()/generateKernel() bracket otherwise),
-        // which only exists for kernels that went through declareStateTypes -- i.e.
-        // never for a cache hit, so isCachable() keeps kernels with internally
-        // generated streamsets uncachable to guarantee that here.
-        if (LLVM_UNLIKELY(COMPILER == nullptr)) {
-            report_fatal_error(Twine("PipelineKernel::writeInternallyGeneratedStreamSetScaleVector: "
-                               "cannot regenerate \"") + mdName + "\" metadata without a live "
-                               "PipelineCompiler (is this kernel cached despite having "
-                               "internally generated streamsets?)");
+        // went through that pass, so write it here if it's missing: from the array
+        // recorded in the object cache, for a pipeline loaded from there (which never
+        // went through declareStateTypes, so has no PipelineCompiler), or else by
+        // regenerating it, which needs a live PipelineCompiler (COMPILER, bracketed to
+        // mCompiler by addOrDeclareMainFunction's CompilerScope for the outermost
+        // kernel, and by this kernel's own declareStateTypes()/generateKernel() bracket
+        // otherwise).
+        if (!mCachedRepeatingStreamSetScales.empty()) {
+            const auto n = mCachedRepeatingStreamSetScales.size();
+            std::vector<Constant *> values(n);
+            for (unsigned i = 0; i < n; ++i) {
+                values[i] = b.getSize(mCachedRepeatingStreamSetScales[i]);
+            }
+            Constant * const cached = ConstantArray::get(ArrayType::get(b.getSizeTy(), n), values);
+            msl = M->getOrInsertNamedMetadata(mdName);
+            msl->addOperand(MDNode::get(M->getContext(), {ConstantAsMetadata::get(cached)}));
+        } else {
+            if (LLVM_UNLIKELY(COMPILER == nullptr)) {
+                report_fatal_error(Twine("PipelineKernel::writeInternallyGeneratedStreamSetScaleVector: "
+                                   "cannot regenerate \"") + mdName + "\" metadata without a live "
+                                   "PipelineCompiler (a cached pipeline whose .kernel file lacks it? "
+                                   "rerun with -ForcePipelineRecompilation)");
+            }
+            COMPILER->generateMetaDataForRepeatingStreamSets(b);
+            msl = M->getNamedMetadata(mdName);
         }
-        COMPILER->generateMetaDataForRepeatingStreamSets(b);
-        msl = M->getNamedMetadata(mdName);
     }
     assert (msl);
     assert (msl->getNumOperands() > 0);
@@ -596,9 +624,9 @@ void PipelineKernel::writeInternallyGeneratedStreamSetScaleVector(KernelBuilder 
             // against the wrong mTarget and (re)writes this (outer) kernel's own data
             // under the nested kernel's name instead. Swap in the nested kernel's own
             // compiler for the duration of its call. hasInternallyGeneratedStreamSets()
-            // only returns true for PipelineKernel, and isCachable() keeps such kernels
-            // uncachable, so they always go through declareStateTypes and thus always
-            // have a live mCompiler by this point.
+            // only returns true for PipelineKernel. A nested pipeline loaded from the
+            // object cache has no compiler (null here), and uses the array recorded in
+            // its .kernel file instead (see the mdName lookup above).
             const auto * const nested = cast<PipelineKernel>(kernel);
             KernelCompiler * const savedCompiler = b.getCompiler();
             b.setCompiler(nested->mCompiler.get());

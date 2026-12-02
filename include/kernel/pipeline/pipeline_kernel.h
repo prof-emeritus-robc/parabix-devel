@@ -242,6 +242,8 @@ protected:
 
     void writeInternallyGeneratedStreamSetScaleVector(KernelBuilder & b, const Relationships & R, MetadataScaleVector & V, const size_t scale) const final;
 
+    void loadCachedSubclassMetadata(const llvm::Module * m) final;
+
     ParamMap::PairEntry createRepeatingStreamSet(KernelBuilder & b, const RepeatingStreamSet * streamSet, const size_t maxStrideLength) const;
 
     const IllustratorBindings & getIllustratorBindings() const {
@@ -270,6 +272,10 @@ protected:
     unsigned                            mNumOfKernelFamilyCalls;
     std::string                         mSignature;
     Relationships                       mInternallyGeneratedStreamSets;
+    //  For a pipeline loaded from the object cache: the "rsl" array (the scale of each
+    //  repeating streamset, see generateMetaDataForRepeatingStreamSets) recorded in its
+    //  .kernel file, as plain integers (the module it came from may be of another context).
+    std::vector<uint64_t>               mCachedRepeatingStreamSetScales;
     Kernels                             mKernels;
     CallBindings                        mCallBindings;
     LengthAssertions                    mLengthAssertions;

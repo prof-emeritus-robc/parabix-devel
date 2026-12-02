@@ -301,6 +301,11 @@ public:
 
     virtual bool isCachable() const { return true; }
 
+    //  Whether the kernel has internally generated (dynamic repeating) streamsets, whose
+    //  pattern data the program's "main" makes: its signature does not capture them, so
+    //  the driver never shares one such kernel object with another within a process.
+    bool generatesInternalStreamSets() const { return hasInternallyGeneratedStreamSets(); }
+
     // Called by the PipelineBuilder when the kernel is added to a pipeline, after construction
     // is complete but before the kernel is registered with the driver.  A kernel type may add
     // attributes it can determine automatically; any that change the generated code must also
@@ -617,6 +622,11 @@ protected:
 protected:
 
     virtual bool hasInternallyGeneratedStreamSets() const { return false; }
+
+    //  For a kernel loaded from the object cache (called at the end of loadCachedKernel):
+    //  restores what a subclass recorded in the named metadata of its compiled module,
+    //  which the object cache keeps in the .kernel file.
+    virtual void loadCachedSubclassMetadata(const llvm::Module * /* m */) { }
 
     virtual const Relationships & getInternallyGeneratedStreamSets() const {
         llvm_unreachable("not supported");

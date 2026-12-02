@@ -338,6 +338,7 @@ void Kernel::loadCachedKernel(const Module * m) {
         }
         mInternalScalars = std::move(restored);
     }
+    loadCachedSubclassMetadata(m);
 }
 
 /** ------------------------------------------------------------------------------------------------------------- *

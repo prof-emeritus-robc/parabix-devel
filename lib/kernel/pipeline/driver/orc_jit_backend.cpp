@@ -789,17 +789,20 @@ private:
         if (Target->hasSignature()) {
             nm << '\0' << Target->getSignature();
         }
-        if (LLVM_UNLIKELY(!Target->isCachable())) {
+        if (LLVM_UNLIKELY(!Target->isCachable() || Target->generatesInternalStreamSets())) {
             // Signature-based dedup assumes the signature captures everything that
-            // affects the compiled artifact. isCachable() being false means the
-            // opposite for kernels with internally generated (e.g. repeating)
-            // streamsets: their actual runtime pattern data isn't folded into the
-            // signature, so two structurally-identical-but-content-different
-            // instances hash the same. Mix in the Target's own address so this
-            // instance never gets deduped against an unrelated one -- deduping
-            // them shared the wrong pattern data (silent wrong output) and could
-            // leave this Target without a live PipelineCompiler when it later
-            // needed to regenerate metadata (fatal error).
+            // affects the compiled artifact. It does not for an uncachable kernel, nor
+            // for kernels with internally generated (e.g. repeating) streamsets: their
+            // actual runtime pattern data isn't folded into the signature, so two
+            // structurally-identical-but-content-different instances could hash the
+            // same (the pipeline builder's process-wide counter keeps their names apart,
+            // but nothing here relies on that). Mix in the Target's own address so this
+            // instance never gets deduped against an unrelated one -- deduping them
+            // shared the wrong pattern data (silent wrong output) and could leave this
+            // Target without a live PipelineCompiler or cached "rsl" array when it later
+            // needed the metadata (fatal error). (Such pipelines are cachable across
+            // processes: their object does not contain the pattern data, see
+            // PipelineKernel::isCachable.)
             nm << '\0' << Target;
         }
         const auto sig = nm.str();

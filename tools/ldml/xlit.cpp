@@ -570,6 +570,16 @@ static StreamSet * BytesOf(PipelineBuilder & P, StreamSet * BasisBits) {
     return Bytes;
 }
 
+//  The input of a pipeline in Unicode mode: its bytes, which with
+//  --utf8-errors=abort-on-error end before the first ill-formed UTF-8 (the
+//  pipeline then stops there, as kernel::WellFormedUTF8 does in UTF-8 mode).
+//  With the other settings the decoding repairs the input itself (UTF8_index
+//  and UTF8_Decoder: U+FFFD, or dropped), and the bytes are as they are.
+static StreamSet * unicodeModeInput(PipelineBuilder & P, StreamSet * Source) {
+    if (codegen::UTF8Errors != codegen::UTF8ErrorMode::Abort) return Source;
+    return BytesOf(P, kernel::WellFormedUTF8(P, BasisOf(P, Source)));
+}
+
 //  The 21-bit codepoint basis of UTF-8 basis bits, one position per character.
 static StreamSet * U21_Of(PipelineBuilder & P, StreamSet * BasisBits) {
     StreamSet * const U21_u8indexed = P.CreateStreamSet(21, 1);
@@ -683,8 +693,9 @@ static TransformFunctionType generatePipeline(CPUDriver & driver, Transform t) {
     auto P = CreatePipeline(driver, Input<uint32_t>("useMMap"), Input<uint32_t>("inputFileDescriptor"), Input<uint32_t>("outputFD"));
     Scalar * const fileDescriptor = P.getInputScalar("inputFileDescriptor");
 
-    StreamSet * const ByteStream = P.CreateStreamSet(1, 8);
-    P.CreateKernelCall<FDSourceKernel>(P.getInputScalar("useMMap"), fileDescriptor, ByteStream);
+    StreamSet * const Source = P.CreateStreamSet(1, 8);
+    P.CreateKernelCall<FDSourceKernel>(P.getInputScalar("useMMap"), fileDescriptor, Source);
+    StreamSet * const ByteStream = unicodeModeInput(P, Source);
     SHOW_BYTES(ByteStream);
 
     StreamSet * const OutputBytes = directPipeline(P, t, ByteStream);
@@ -17372,8 +17383,9 @@ static TransformFunctionType generateRulePipeline(CPUDriver & driver, const ldml
                                                   bool regions = false, bool bounded = false) {
     auto P = CreatePipeline(driver, Input<uint32_t>("useMMap"), Input<uint32_t>("inputFileDescriptor"), Input<uint32_t>("outputFD"));
     Scalar * const fileDescriptor = P.getInputScalar("inputFileDescriptor");
-    StreamSet * const ByteStream = P.CreateStreamSet(1, 8);
-    P.CreateKernelCall<FDSourceKernel>(P.getInputScalar("useMMap"), fileDescriptor, ByteStream);
+    StreamSet * const Source = P.CreateStreamSet(1, 8);
+    P.CreateKernelCall<FDSourceKernel>(P.getInputScalar("useMMap"), fileDescriptor, Source);
+    StreamSet * const ByteStream = unicodeModeInput(P, Source);
     StreamSet * const U21 = U21_Of(P, BasisOf(P, ByteStream));
     RulePipelineBuilder builder(P, registry, analyzer);
     StreamSet * const text = regions ? builder.pushRegions(U21) : U21;
@@ -19103,8 +19115,9 @@ static int printKernelCounts(const ldml::TransformRegistry & registry, const ldm
     CPUDriver driver("xlit");
     auto P = CreatePipeline(driver, Input<uint32_t>("useMMap"), Input<uint32_t>("inputFileDescriptor"), Input<uint32_t>("outputFD"));
     Scalar * const fileDescriptor = P.getInputScalar("inputFileDescriptor");
-    StreamSet * const ByteStream = P.CreateStreamSet(1, 8);
-    P.CreateKernelCall<FDSourceKernel>(P.getInputScalar("useMMap"), fileDescriptor, ByteStream);
+    StreamSet * const Source = P.CreateStreamSet(1, 8);
+    P.CreateKernelCall<FDSourceKernel>(P.getInputScalar("useMMap"), fileDescriptor, Source);
+    StreamSet * const ByteStream = unicodeModeInput(P, Source);
     StreamSet * const U21 = U21_Of(P, BasisOf(P, ByteStream));
     const size_t base = P.getNumOfKernelCalls();
     //  (In UTF-8 mode, the kernels from the UTF-8 basis bits: as the transform is
@@ -19164,8 +19177,9 @@ static TransformFunctionType generateRulePipelineFromAnalysis(CPUDriver & driver
                                                                bool regions = false, bool bounded = false) {
     auto P = CreatePipeline(driver, Input<uint32_t>("useMMap"), Input<uint32_t>("inputFileDescriptor"), Input<uint32_t>("outputFD"));
     Scalar * const fileDescriptor = P.getInputScalar("inputFileDescriptor");
-    StreamSet * const ByteStream = P.CreateStreamSet(1, 8);
-    P.CreateKernelCall<FDSourceKernel>(P.getInputScalar("useMMap"), fileDescriptor, ByteStream);
+    StreamSet * const Source = P.CreateStreamSet(1, 8);
+    P.CreateKernelCall<FDSourceKernel>(P.getInputScalar("useMMap"), fileDescriptor, Source);
+    StreamSet * const ByteStream = unicodeModeInput(P, Source);
     StreamSet * const U21 = U21_Of(P, BasisOf(P, ByteStream));
     RulePipelineBuilder builder(P, registry, analyzer);
     StreamSet * const text = regions ? builder.pushRegions(U21) : U21;
@@ -21437,8 +21451,9 @@ static int divCodeCodes(const ldml::TransformRegistry & registry, const ldml::Tr
     if (!openInputAndOutput(inputFile)) return 1;
     CPUDriver driver("xlit");
     auto P = CreatePipeline(driver, Input<uint32_t>("useMMap"), Input<uint32_t>("inputFileDescriptor"), Input<uint32_t>("outputFD"));
-    StreamSet * const ByteStream = P.CreateStreamSet(1, 8);
-    P.CreateKernelCall<FDSourceKernel>(P.getInputScalar("useMMap"), P.getInputScalar("inputFileDescriptor"), ByteStream);
+    StreamSet * const Source = P.CreateStreamSet(1, 8);
+    P.CreateKernelCall<FDSourceKernel>(P.getInputScalar("useMMap"), P.getInputScalar("inputFileDescriptor"), Source);
+    StreamSet * const ByteStream = unicodeModeInput(P, Source);
     StreamSet * const U21 = U21_Of(P, BasisOf(P, ByteStream));
     StreamSet * const Code = DivCodeOf(P, plan, U21);
     SHOW_BIXNUM(Code);

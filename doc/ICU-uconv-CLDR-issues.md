@@ -557,27 +557,67 @@ its own.
 
   The intent is one space for a run of separators, and the hamza on a vowel
   at the start of a word. `$space = [:Separator:]+` loses the hamza at the
-  start of the text (`alma bala → الما بالا`); `[$[:Separator:]]`, a
-  separator or the text boundary, keeps it:
+  start of the text (`alma bala → الما بالا`), and `[$[:Separator:]]`, a
+  separator or the text boundary, at the start of a line (LF is not a
+  separator). A non-letter or the text boundary keeps it in all these places,
+  and after punctuation (`(alma) → (ئالما)`):
 
   ```
   -[:Separator:]* → ' ';
   -$space = [:Separator:]*;
   +[:Separator:]+ → ' ';
-  +$space = [$[:Separator:]];
+  +$space = [$[^[:L:][:M:]]];
   ```
 
   `ldml_trules` rejects the upstream rule ("matches the empty text without
   contexts, indefinitely"). *Fixed locally* (2026-11-21, `12cb62479`, with
-  `+` for both; 2026-12-02, `7b9a255b6`, `$space` as above): xlit and ICU
-  through xlit (same rules) give `alma bala → ئالما بالا`, `bir alma → بىر
-  ئالما`, `bala → بالا`, and in the forward direction `بىر  ئالما`
-  (two spaces) `→ bir …` with one space.
+  `+` for both; 2026-12-02, `7b9a255b6` and `d87a6e740`, `$space` as above;
+  with the fixes of the next item): xlit and ICU through xlit (same rules)
+  give `alma bala → ئالما بالا`, `bir alma → بىر ئالما`, `bala → بالا`, and
+  in the forward direction `بىر  ئالما` (two spaces) `→ bir alma` with one
+  space.
 
-  Once the transform runs, a further problem shows in the forward direction:
-  `ئ → ;` deletes the hamza in NFC, but the rules run after `:: NFD`, where
-  `ئ` (U+0626) is `ي` U+0654, so `ئالما → yٔalma` (xlit and ICU alike), not
-  `alma`. Not fixed locally.
+- **ug-Latin's rules are written in NFC but run on NFD text, and its hamza
+  rules after a vowel never apply** (found with issue #6, 2026-12-02; ICU
+  through xlit, upstream rules apart from the fixes of the item above). Both
+  directions start with NFD: `:: NFD (NFC) ;` at the top in the forward
+  direction, `::NFC (NFD) ;` at the end in the backward direction. But the
+  rules write their text in NFC:
+
+  - Forward, `ئ → ;` never matches, since NFD makes `ئ` (U+0626) `ي` U+0654:
+    `ئالما → yٔalma`, not `alma`. It is the only forward rule so affected.
+  - Backward, the 22 rules with `ö ü é Ö Ü É` (and the `$lsuVowels`
+    context) never match: `ürümchi → ۇ̈رۇ̈مچى`, not `ئۈرۈمچى`, whether the
+    input has `ü` precomposed or not.
+
+  Separately, the backward hamza rules for a vowel after a vowel,
+  `ئە ← $lsuVowels { [eE] ;` …, never apply: the text is rewritten in place,
+  so a before context is matched against the converted text, where the
+  preceding vowel is already Uyghur (ICU and UTS #35 alike):
+  `saet → ساەت`, not `سائەت`.
+
+  NFC, not NFD, suits these rules: a rule written with `ئ` or `ü` then
+  matches the text in any canonically equivalent form, also with marks
+  between the letter and its mark (`ي` U+064E U+0654 is `ئ` U+064E in NFC,
+  but stays apart in NFD). No backward rule relies on decomposed marks (the
+  only mark, `$disambig` U+0331, follows a comma). The fix:
+
+  ```
+  -:: NFD (NFC) ;
+  -$lsuVowels = [aAeEoOuUöÖüÜéÉiI’'] ;
+  +:: NFC (NFC) ;
+  +$lsuVowels = [aAeEoOuUöÖüÜéÉiI’' اەوۇۆۈېى] ;
+   …
+  -::NFC (NFD) ;
+  +::NFC (NFC) ;
+  ```
+
+  *Fixed locally* (2026-12-02, `d87a6e740`): in both directions, on NFC and
+  NFD input, xlit and ICU through xlit (same rules) give the expected
+  output, in NFC (`ئالما → alma`, `ürümchi → ئۈرۈمچى`, `saet → سائەت`), and
+  Uyghur text round-trips. Not fixed: `’` in Latin input always becomes the
+  quotation mark `‹`, so the apostrophe that separates vowels gets no hamza
+  (`mu’ellim → مۇ‹ئەللىم`); `’` is ambiguous in the Latin alphabet.
 
 - **Greek-Latin's breathing rules (Latin→Greek) revisit captures of
   variable length; a restatement without them (a possible submission,

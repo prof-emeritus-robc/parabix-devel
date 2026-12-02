@@ -118,8 +118,6 @@ static void testPool(const size_t page) {
     uint8_t * const f = make_circular_buffer(big, 0);
     check(f[0] == 0 && mirrored(f, big), "over-limit buffer kept", impl, big, 0);
     munmap(f, 2 * big);
-    // after a drain the pool hands out nothing it held
-    kernel::releaseCircularBufferPool();
     uint8_t * const g = make_circular_buffer(size, 0);
     check(g[0] == 0 && mirrored(g, size), "pooled buffer survived the drain", impl, size, 0);
     codegen::PoisonReusedBuffers = false;

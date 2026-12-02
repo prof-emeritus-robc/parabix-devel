@@ -213,8 +213,7 @@ void PipelineCompiler::executeKernel(KernelBuilder & b) {
     }
     splatMultiStepPartialSumValues(b);
     clearUnwrittenOutputData(b);
-
-    if (LLVM_UNLIKELY(mAllowDataParallelExecution && !mKernelIsInternallySynchronized)) {
+    if (LLVM_UNLIKELY(mAllowDataParallelExecution)) { // && !mKernelIsInternallySynchronized
         writeInternalProcessedAndProducedItemCounts(b, true);
     }
     if (HasTerminationSignal.test(mKernelId)) {
@@ -790,12 +789,12 @@ void PipelineCompiler::updateKernelExitPhisAfterInitiallyTerminated(KernelBuilde
         const auto streamSet = target(e, mBufferGraph);
         const BufferPort & br = mBufferGraph[e];
         Value * produced = nullptr;
-        if (LLVM_UNLIKELY(br.isDeferred())) {
-            produced = mInitiallyProducedDeferredItemCount[streamSet];
-        } else {
-            produced = mInitiallyProducedItemCount[streamSet];
-        }
         const auto port = br.Port;
+        if (LLVM_UNLIKELY(br.isDeferred())) {
+            produced = mTerminatedProducedDeferredItemCount[port];
+        } else {
+            produced = mTerminatedProducedItemCount[port];
+        }
         assert (isFromCurrentFunction(b, produced, false));
         if (mProducedAtJumpPhi[port]) {
             mProducedAtJumpPhi[port]->addIncoming(produced, mKernelInitiallyTerminatedExit);

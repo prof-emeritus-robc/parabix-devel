@@ -83,10 +83,21 @@ return fd;
 #endif
 }
 
+#if defined(__GNUC__) || defined(__clang__)
+    #define ASSUME_ALIGNED(ptr, align)  static_cast<decltype(ptr)>(__builtin_assume_aligned((ptr), (align)))
+    #define ASSUME(cond) { if (!(cond)) __builtin_unreachable(); }
+#elif defined(_MSC_VER)
+    #define ASSUME_ALIGNED(ptr, align) (ptr)
+    #define ASSUME(cond) __assume(cond)
+#else
+    #define ASSUME_ALIGNED(ptr, align) (ptr)
+    #define ASSUME(cond) ((void)0)
+#endif
+
 #define BEGIN_SCOPED_REGION {
 #define END_SCOPED_REGION }
 
-#define TRACK_ALL_MMAP_REGIONS
+// #define TRACK_ALL_MMAP_REGIONS
 
 // On macOS create_memfd() is a temp file in /tmp (mkstemp + unlink + ftruncate), ~100-250us
 // per buffer, and the buffer's pages are then file-backed. Instead reserve the m copies as
@@ -98,20 +109,193 @@ inline void internal_release_circular_buffer(uint8_t * addr, const size_t size, 
 
 // Circular buffers released by one pipeline run, kept for the next (--CircularBufferPool):
 // every run allocates its internal buffers again, at the same sizes, and a reused buffer
-// costs no mapping calls and no page faults, only zeroing. Keyed by mapped length (both copies); holds
-// buffers made with hasUnderflow == 0 only. Never destroyed, so that a release during
-// static destruction finds it; the atexit drain unmaps what it holds and stops pooling.
+// costs no mapping calls and no page faults, only zeroing.
+
+struct PoolBucket {
+     size_t Length;
+     std::vector<uint8_t *> Addresses;
+
+     PoolBucket(size_t l)
+     : Length(l)
+     , Addresses() {
+
+     }
+
+     PoolBucket(size_t l, uint8_t * a)
+     : Length(l)
+     , Addresses() {
+        Addresses.push_back(a);
+     }
+
+     bool operator<(const PoolBucket & other) const {
+         return Length < other.Length;
+     }
+};
+
+struct PendingEntry {
+    size_t Length;
+    uint8_t * Address;
+
+    PendingEntry(size_t length, uint8_t * addr) : Length(length), Address(addr) {}
+
+    bool operator<(const PendingEntry& other) const {
+        return Length < other.Length;
+    }
+};
+
+struct BufferPool {
+
+    void insert(size_t length, uint8_t * address) {
+        Pending.emplace_back(length, address);
+    }
+
+    uint8_t * lower_bound(uintptr_t * length, const uintptr_t typeSize);
+
+    void releaseAll(const uintptr_t hasUnderflow) {
+        for (auto & P : Pending) {
+            #ifdef HAS_ADDRESS_SANITIZER
+            const auto start = P.Address - (hasUnderflow * P.Length);
+            const auto length = (hasUnderflow + 2) * P.Length;
+            assert (__asan_region_is_poisoned(start, length));
+            ASAN_UNPOISON_MEMORY_REGION(start, length);
+            #endif
+            internal_release_circular_buffer(P.Address, P.Length, hasUnderflow);
+        }
+        for (auto & B : Buckets) {
+            for (uint8_t * address : B.Addresses) {
+                #ifdef HAS_ADDRESS_SANITIZER
+                const auto start = address - (hasUnderflow * B.Length);
+                const auto length = (hasUnderflow + 2) * B.Length;
+                assert (__asan_region_is_poisoned(start, length));
+                ASAN_UNPOISON_MEMORY_REGION(start, length);
+                #endif
+                internal_release_circular_buffer(address, B.Length, hasUnderflow);
+            }
+        }
+        Pending.clear();
+        Buckets.clear();
+    }
+
+ private:
+
+    inline void flush_pending() {
+        if (Pending.empty()) return;
+        std::sort(Pending.begin(), Pending.end());
+        auto PItr = Pending.begin();
+        const auto PEnd = Pending.end();
+
+        if (!Buckets.empty()) {
+            auto BItr = Buckets.begin();
+            for (;;) {
+                auto & entry = *PItr;
+                for (;;) {
+                    if (BItr == Buckets.end()) {
+                        goto add_remaining_to_end;
+                    }
+                    if (BItr->Length >= entry.Length) {
+                        break;
+                    }
+                    BItr++;
+                }
+                if (BItr->Length != entry.Length) {
+                    BItr = Buckets.insert(BItr, PoolBucket{entry.Length});
+                }
+                auto & bucket = *BItr;
+                for (;;) {
+                    assert (PItr != PEnd);
+                    bucket.Addresses.push_back(PItr->Address);
+                    if (++PItr == PEnd) {
+                        goto finished;
+                    }
+                    if (PItr->Length != entry.Length) {
+                        break;
+                    }
+                }
+            }
+        }
+add_remaining_to_end:
+        for (size_t lastLength = 0; PItr != PEnd; ++PItr) {
+            const auto & entry = *PItr;
+            const auto l = entry.Length;
+            if (l == lastLength) {
+                auto & A = Buckets.back();
+                assert (A.Length == l);
+                A.Addresses.push_back(entry.Address);
+            } else {
+                Buckets.emplace_back(l, entry.Address);
+                lastLength = l;
+            }
+        }
+finished:
+        Pending.clear();
+    }
+private:
+    std::vector<PendingEntry> Pending;
+    std::vector<PoolBucket> Buckets;
+};
+
+inline uint8_t * BufferPool::lower_bound(uintptr_t * length, const uintptr_t typeSize) {
+    flush_pending();
+    if (Buckets.empty()) return nullptr;
+    const uintptr_t lenVal = *length;
+    auto f = std::lower_bound(
+        Buckets.begin(), Buckets.end(), lenVal,
+        [](const PoolBucket & b, const uintptr_t len) {
+            return b.Length < len;
+        }
+    );
+
+    if (f == Buckets.end()) return nullptr;
+
+    if (f->Length == lenVal) {
+        auto & A = f->Addresses;
+        if (!A.empty()) {
+            uint8_t * const addr = A.back();
+            A.pop_back();
+            return addr;
+        }
+        ++f;
+    }
+
+    constexpr auto MAX = std::numeric_limits<size_t>::max();
+    const auto maxVal = (lenVal > (MAX / 2)) ? MAX : (2 * lenVal);
+
+    for (;;) {
+        if (f == Buckets.end()) {
+            return nullptr;
+        }
+        const auto size = f->Length;
+        if (size >= maxVal) {
+            return nullptr;
+        }
+        if ((size % typeSize) == 0) {
+            auto & A = f->Addresses;
+            if (!A.empty()) {
+                uint8_t * const addr = A.back();
+                A.pop_back();
+                *length = size;
+                return addr;
+            }
+        }
+        ++f;
+    }
+
+}
 
 struct CircularBufferPool {
     uint8_t * acquire(uintptr_t * size, const uintptr_t typeSize, const uintptr_t hasUnderflow);
 
     void release(uint8_t * buffer, const uintptr_t size, const uintptr_t hasUnderflow);
 
-    ~CircularBufferPool();
+    void releaseAll();
+
+    inline ~CircularBufferPool() {
+        releaseAll();
+    }
 
     std::mutex Lock;
     uint64_t UnusedBytes = 0;
-    std::array<std::multimap<size_t, uint8_t *>, 2> Buffers;
+    std::array<BufferPool, 2> Buffers;
     #ifdef TRACK_ALL_MMAP_REGIONS
     std::multimap<uint8_t *, uint8_t *> AllocatedRegions;
     #endif
@@ -124,36 +308,26 @@ static CircularBufferPool STREAMSET_BUFFER_POOL;
 
 inline uint8_t * CircularBufferPool::acquire(uintptr_t * size, const uintptr_t typeSize, const uintptr_t hasUnderflow) {
     assert (hasUnderflow == 0 || hasUnderflow == 1);
-    const auto reqiredSize = *size;
-    assert (reqiredSize > 0 || typeSize > 0);
-    assert ((reqiredSize % typeSize) == 0);
-    assert ((reqiredSize % CBuilder::PageSize) == 0);
+    assert (*size > 0 || typeSize > 0);
+    assert ((*size % typeSize) == 0);
+    assert ((*size % CBuilder::PageSize) == 0);
     std::unique_lock<std::mutex> guard(Lock);
-    auto & B = Buffers[hasUnderflow];
-    auto ss = B.lower_bound(reqiredSize);
-    while (ss != B.end()) {
-        const auto bufferSize = ss->first;
-        assert (bufferSize >= reqiredSize);
-        if (bufferSize > (reqiredSize * 2)) {
-            break;
-        }
-        if ((bufferSize % typeSize) == 0) {
-            *size = bufferSize;
-            const auto addr = ss->second;
-            B.erase(ss);
-            assert (UnusedBytes >= bufferSize);
-            UnusedBytes -= bufferSize;
-            guard.unlock();
-            #ifdef HAS_ADDRESS_SANITIZER
-            ASAN_UNPOISON_MEMORY_REGION(reinterpret_cast<uint8_t *>(addr), (hasUnderflow + 2) * bufferSize);
-            #endif
-            // TODO: add poison check here
-            return addr + (hasUnderflow * bufferSize);
-        }
-        ++ss;
+    auto addr = Buffers[hasUnderflow].lower_bound(size, typeSize);
+    if (addr) {
+        #ifdef HAS_ADDRESS_SANITIZER
+        const uintptr_t m = *size;
+        auto p = reinterpret_cast<uint8_t *>(addr) - (hasUnderflow * m);
+        const auto length = (hasUnderflow + 2) * m;
+        assert (__asan_region_is_poisoned(p, length));
+        ASAN_UNPOISON_MEMORY_REGION(p, length);
+        #endif
+    } else {
+        #ifndef TRACK_ALL_MMAP_REGIONS
+        guard.unlock();
+        #endif
+        addr = internal_make_circular_buffer(*size, hasUnderflow);
     }
-    guard.unlock();
-    return internal_make_circular_buffer(reqiredSize, hasUnderflow);
+    return addr;
 }
 
 inline void CircularBufferPool::release(uint8_t * buffer, const uintptr_t size, const uintptr_t hasUnderflow) {
@@ -161,40 +335,32 @@ inline void CircularBufferPool::release(uint8_t * buffer, const uintptr_t size, 
     assert (size > 0);
     assert ((size % CBuilder::PageSize) == 0);
     assert (((uintptr_t)buffer % CBuilder::PageSize) == 0);
-    buffer -= (hasUnderflow * size);
-    assert (((uintptr_t)buffer % CBuilder::PageSize) == 0);
     const uintptr_t limit = uintptr_t{codegen::CircularBufferPoolMiB} << 20ULL;
-    std::lock_guard<std::mutex> guard(Lock);
+    std::unique_lock<std::mutex> guard(Lock);
     const auto nextUnusedBytes = (UnusedBytes + size);
     if (nextUnusedBytes <= limit) {
-        auto & B = Buffers[hasUnderflow];
         UnusedBytes = nextUnusedBytes;
-        B.insert(std::make_pair(size, buffer));
         #ifdef HAS_ADDRESS_SANITIZER
-        ASAN_POISON_MEMORY_REGION(buffer - (hasUnderflow * size), size * (hasUnderflow + 2));
+        const auto p = buffer - (hasUnderflow * size);
+        const auto length = size * (hasUnderflow + 2);
+        assert (!__asan_region_is_poisoned(p, length));
+        ASAN_POISON_MEMORY_REGION(p, length);
         #endif
+        Buffers[hasUnderflow].insert(size, buffer);
+        guard.unlock();
     } else {
         // TODO: should we release the smallest cached buffers instead?
+        #ifndef TRACK_ALL_MMAP_REGIONS
+        guard.unlock();
+        #endif
         internal_release_circular_buffer(buffer, size, hasUnderflow);
     }
 }
 
-CircularBufferPool::~CircularBufferPool() {
+void CircularBufferPool::releaseAll() {
     std::lock_guard<std::mutex> guard(Lock);
-    #ifndef NDEBUG
-    size_t total = 0;
-    #endif
-    for (size_t i = 0; i < 2; ++i) {
-        for (auto & entry : Buffers[i]) {
-            const auto size = entry.first;
-            #ifndef NDEBUG
-            total += size;
-            #endif
-            internal_release_circular_buffer(entry.second, size, i);
-        }
-        Buffers[i].clear();
-    }
-    assert (total == UnusedBytes);
+    Buffers[0].releaseAll(0);
+    Buffers[1].releaseAll(1);
     UnusedBytes = 0;
 }
 
@@ -202,14 +368,22 @@ CircularBufferPool::~CircularBufferPool() {
 // per buffer, and the buffer's pages are then file-backed. Instead reserve the m copies as
 // anonymous memory and map the pages of copy 0 over each of the others.
 
-// For closed (inclusive) ranges: [start1, end1] and [start2, end2]
+#ifdef TRACK_ALL_MMAP_REGIONS
 template<typename T>
-bool rangesOverlap(T start1, T end1, T start2, T end2) {
+bool rangesOverlap(const T start1, const T end1, const T start2, const T end2) {
     return start1 < end2 && start2 < end1;
 }
+#endif
 
+#ifdef __APPLE__
+#define SAFE_MIN_PAGE_SIZE (PAGE_MIN_SIZE)
+#else
+#define SAFE_MIN_PAGE_SIZE (4096)
+#endif
 
 inline uint8_t * internal_make_circular_buffer(const size_t size, const size_t hasUnderflow) {
+
+
 
     assert (size > 0);
     assert ((size % CBuilder::PageSize) == 0);
@@ -219,33 +393,33 @@ inline uint8_t * internal_make_circular_buffer(const size_t size, const size_t h
 
     uint8_t * base = nullptr;
 
-//    #ifdef __APPLE__
-//    if (codegen::CircularBufferImpl == codegen::CircularBufferImplOptions::Default) {
-//        const mach_port_t task = mach_task_self();
-//        vm_address_t baseAddr = 0;
-//        if (vm_allocate(task, &baseAddr, m * size, VM_FLAGS_ANYWHERE) != KERN_SUCCESS) {
-//            goto failed_vm_alloc;
-//        }
-//        for (size_t i = 1; i < m; ++i) {
-//            vm_address_t target = baseAddr + i * size;
-//            vm_prot_t cur, max;
-//            const auto r = vm_remap(task, &target, size, 0, VM_FLAGS_FIXED | VM_FLAGS_OVERWRITE,
-//                                    task, baseAddr, FALSE, &cur, &max, VM_INHERIT_DEFAULT);
-//            if (r != KERN_SUCCESS || target != (baseAddr + i * size)) {
-//                goto failed_vm_mapping;
-//            }
-//        }
-//        // as with MAP_SHARED, a forked child keeps one set of pages behind every copy
-//        if (vm_inherit(task, baseAddr, m * size, VM_INHERIT_SHARE) != KERN_SUCCESS) {
-//            goto failed_vm_mapping;
-//        }
-//        base = reinterpret_cast<uint8_t *>(baseAddr) + (hasUnderflow * size);
-//        goto created_buffer;
-//failed_vm_mapping:
-//        vm_deallocate(task, baseAddr, m * size);
-//    }
-//failed_vm_alloc:
-//    #endif
+    #ifdef __APPLE__
+    if (codegen::CircularBufferImpl == codegen::CircularBufferImplOptions::Default) {
+        const mach_port_t task = mach_task_self();
+        vm_address_t baseAddr = 0;
+        if (vm_allocate(task, &baseAddr, m * size, VM_FLAGS_ANYWHERE) != KERN_SUCCESS) {
+            goto failed_vm_alloc;
+        }
+        for (size_t i = 1; i < m; ++i) {
+            vm_address_t target = baseAddr + i * size;
+            vm_prot_t cur, max;
+            const auto r = vm_remap(task, &target, size, 0, VM_FLAGS_FIXED | VM_FLAGS_OVERWRITE,
+                                    task, baseAddr, FALSE, &cur, &max, VM_INHERIT_DEFAULT);
+            if (r != KERN_SUCCESS || target != (baseAddr + i * size)) {
+                goto failed_vm_mapping;
+            }
+        }
+        // as with MAP_SHARED, a forked child keeps one set of pages behind every copy
+        if (vm_inherit(task, baseAddr, m * size, VM_INHERIT_SHARE) != KERN_SUCCESS) {
+            goto failed_vm_mapping;
+        }
+        base = reinterpret_cast<uint8_t *>(baseAddr) + (hasUnderflow * size);
+        goto created_buffer;
+failed_vm_mapping:
+        vm_deallocate(task, baseAddr, m * size);
+    }
+failed_vm_alloc:
+    #endif
 
     BEGIN_SCOPED_REGION
     const auto memfd = create_memfd();
@@ -274,17 +448,21 @@ inline uint8_t * internal_make_circular_buffer(const size_t size, const size_t h
     END_SCOPED_REGION
 created_buffer:
     #ifdef TRACK_ALL_MMAP_REGIONS
+    // fprintf(stderr, " -- MMAP [0x%zx, 0x%zx) -- \n", (uintptr_t)(base), (uintptr_t)(base + (size * m)));
     auto & R = STREAMSET_BUFFER_POOL.AllocatedRegions;
-    auto f = R.lower_bound(base);
-    if (f != R.end() && rangesOverlap(base, base + (size * m), f->first, f->second)) {
-        fprintf(stderr, "entry already exists for insertion [0x%zx, 0x%zx) at [0x%zx, 0x%zx)\n",
-                (uintptr_t)(base), (uintptr_t)(base + (size * m)), (uintptr_t)f->first, (uintptr_t)f->second);
-        assert (false);
+    auto f = R.lower_bound(base - size);
+    const auto end = base + (size * m);
+    for (;;++f) {
+        if (f == R.end() || f->first > end) {
+            break;
+        }
+        if (rangesOverlap(base, end, f->first, f->second)) {
+            fprintf(stderr, "entry already exists for insertion [0x%zx, 0x%zx) at [0x%zx, 0x%zx)\n",
+                    (uintptr_t)(base), (uintptr_t)(base + (size * m)), (uintptr_t)f->first, (uintptr_t)f->second);
+            assert (false);
+        }
     }
-    R.insert(std::make_pair(base, base + (size * m)));
-    #endif
-    #ifdef HAS_ADDRESS_SANITIZER
-    ASAN_UNPOISON_MEMORY_REGION(base, m * size);
+    R.insert(std::make_pair(base, end));
     #endif
     return base + (hasUnderflow * size);
 }
@@ -293,24 +471,28 @@ inline void internal_release_circular_buffer(uint8_t * addr, const size_t size, 
     const auto start = addr - (hasUnderflow * size);
     const auto length = size * (2 + hasUnderflow);
     #ifdef TRACK_ALL_MMAP_REGIONS
+    // fprintf(stderr, " -- UNMMAP [0x%zx, 0x%zx) -- \n", (uintptr_t)(start), (uintptr_t)(start + length));
     auto & R = STREAMSET_BUFFER_POOL.AllocatedRegions;
-    auto f = R.find(start);
-    if (f == R.end() || f->first != addr) {
-        fprintf(stderr, "no entry for [0x%zx, 0x%zx) exists\n",
-                (uintptr_t)(start), (uintptr_t)(start + length));
-        assert (false);
-    } else if (f->second != (start + length)) {
-        fprintf(stderr, "expected entry for [0x%zx, 0x%zx) but found [0x%zx, 0x%zx)\n",
-                (uintptr_t)(start), (uintptr_t)(start + length), (uintptr_t)f->first, (uintptr_t)f->second);
-        assert (false);
-    } else {
-        R.erase(f);
+    auto f = R.lower_bound(start - size);
+    const auto end = start + length;
+    for (;;++f) {
+        if (f == R.end() || f->first > end) {
+            fprintf(stderr, "no entry for [0x%zx, 0x%zx) exists\n",
+                    (uintptr_t)(start), (uintptr_t)(start + length));
+            assert (false);
+        }
+        if (f->first == start && f->second == end) {
+            R.erase(f);
+            break;
+        }
+        if (rangesOverlap(start, end, f->first, f->second)) {
+            fprintf(stderr, "expected entry for [0x%zx, 0x%zx) but found [0x%zx, 0x%zx)\n",
+                    (uintptr_t)(start), (uintptr_t)(start + length), (uintptr_t)f->first, (uintptr_t)f->second);
+            assert (false);
+        }
     }
     #endif
     munmap(start, length);
-    #ifdef HAS_ADDRESS_SANITIZER
-    ASAN_POISON_MEMORY_REGION(addr - (hasUnderflow * size), size * (2 + hasUnderflow));
-    #endif
 }
 
 
@@ -320,14 +502,21 @@ uint8_t * make_circular_buffer(uintptr_t * size, const uintptr_t typeSize, const
     assert (typeSize > 0);
     assert (*size > 0);
     assert ((*size % typeSize) == 0);
+    uint8_t * addr = nullptr;
     if (LLVM_LIKELY(codegen::CircularBufferPoolMiB != 0)) {
-        return STREAMSET_BUFFER_POOL.acquire(size, typeSize, hasUnderflow);
+        addr = STREAMSET_BUFFER_POOL.acquire(size, typeSize, hasUnderflow);
     } else {
         #ifdef TRACK_ALL_MMAP_REGIONS
         std::lock_guard<std::mutex> guard(STREAMSET_BUFFER_POOL.Lock);
         #endif
-        return internal_make_circular_buffer(*size, hasUnderflow);
+        addr = internal_make_circular_buffer(*size, hasUnderflow);
     }
+    addr = ASSUME_ALIGNED(addr, SAFE_MIN_PAGE_SIZE);
+    ASSUME(reinterpret_cast<std::uintptr_t>(addr) % SAFE_MIN_PAGE_SIZE == 0);
+    const auto len = *size;
+    ASSUME(len % SAFE_MIN_PAGE_SIZE == 0);
+    std::memset(addr, LLVM_UNLIKELY(codegen::PoisonReusedBuffers) ? 0xA5 : 0x00, len);
+    return addr;
 }
 
 extern "C"

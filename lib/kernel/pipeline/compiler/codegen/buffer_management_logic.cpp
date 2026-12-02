@@ -694,12 +694,14 @@ Value * PipelineCompiler::readAvailableItemCount(KernelBuilder & b, const size_t
     return produced;
 }
 
-
-
 /** ------------------------------------------------------------------------------------------------------------- *
  * @brief readProcessedItemCounts
  ** ------------------------------------------------------------------------------------------------------------- */
 void PipelineCompiler::readProcessedItemCounts(KernelBuilder & b) {
+
+    const auto & suffix = (mAllowDataParallelExecution & !mKernelIsInternallySynchronized) ?
+        STATE_FREE_INTERNAL_ITEM_COUNT_SUFFIX : ITEM_COUNT_SUFFIX;
+
     for (const auto e : make_iterator_range(in_edges(mKernelId, mBufferGraph))) {
         const BufferPort & br = mBufferGraph[e];
         const auto inputPort = br.Port;
@@ -720,9 +722,6 @@ void PipelineCompiler::readProcessedItemCounts(KernelBuilder & b) {
 
         } else {
 
-            const auto & suffix = (mAllowDataParallelExecution & !mKernelIsInternallySynchronized) ?
-                STATE_FREE_INTERNAL_ITEM_COUNT_SUFFIX : ITEM_COUNT_SUFFIX;
-
             auto prodRef = b.getScalarFieldPtr(prefix + suffix);
             mProcessedItemCountPtr[inputPort] = prodRef.first;
             Value * itemCount = b.CreateAlignedLoad(prodRef.second, prodRef.first, SizeTyABIAlignment);
@@ -736,6 +735,9 @@ void PipelineCompiler::readProcessedItemCounts(KernelBuilder & b) {
             }
 
         }
+
+        mTerminatedProcessedItemCount[inputPort] = mInitiallyProcessedItemCount[inputPort];
+        mTerminatedProcessedDeferredItemCount[inputPort] = mInitiallyProcessedDeferredItemCount[inputPort];
     }
 }
 
@@ -834,9 +836,60 @@ void PipelineCompiler::readProducedItemCounts(KernelBuilder & b) {
 
         freePendingDeletions(b, streamSet, consumed);
 
-
+        mTerminatedProducedItemCount[outputPort] = mInitiallyProducedItemCount[streamSet];
+        mTerminatedProducedDeferredItemCount[outputPort] = mInitiallyProducedDeferredItemCount[streamSet];
     }
 }
+
+#if 0
+/** ------------------------------------------------------------------------------------------------------------- *
+ * @brief readInternallySynchronizedTerminatedItemCounts
+ ** ------------------------------------------------------------------------------------------------------------- */
+void PipelineCompiler::readInternallySynchronizedTerminatedItemCounts(KernelBuilder & b) {
+    for (const auto e : make_iterator_range(in_edges(mKernelId, mBufferGraph))) {
+        const BufferPort & br = mBufferGraph[e];
+
+        if (LLVM_UNLIKELY(isCountable(br.Binding))) {
+
+            const auto inputPort = br.Port;
+            Value * itemCountPtr = mProcessedItemCountPtr[inputPort];
+
+            Value * itemCount = b.CreateAlignedLoad(b.getSizeTy(), itemCountPtr, SizeTyABIAlignment);
+            mTerminatedProcessedItemCount[inputPort] = itemCount;
+            if (br.isDeferred()) {
+                assert (!mAllowDataParallelExecution || mKernelIsInternallySynchronized);
+                Value * itemCountPtr = mProcessedDeferredItemCountPtr[inputPort];
+                itemCount = b.CreateAlignedLoad(b.getSizeTy(), defRef.first, SizeTyABIAlignment);
+                mTerminatedProcessedDeferredItemCount[inputPort] = itemCount;
+            }
+
+        }
+
+    }
+
+    for (const auto e : make_iterator_range(out_edges(mKernelId, mBufferGraph))) {
+        const BufferPort & br = mBufferGraph[e];
+
+        if (LLVM_UNLIKELY(isCountable(br.Binding))) {
+            const auto outputPort = br.Port;
+            const auto streamSet = target(e, mBufferGraph);
+            Value * itemCountPtr = mProducedItemCountPtr[outputPort];
+            Value * itemCount = b.CreateAlignedLoad(b.getSizeTy(), itemCountPtr, SizeTyABIAlignment);
+            mTerminatedProducedItemCount[outputPort] = itemCount;
+            if (br.isDeferred()) {
+                assert (!mAllowDataParallelExecution || mKernelIsInternallySynchronized);
+                Value * itemCountPtr = mProducedDeferredItemCountPtr[outputPort];
+                Value * itemCount = b.CreateAlignedLoad(b.getSizeTy(), itemCountPtr, SizeTyABIAlignment);
+                mTerminatedProducedDeferredItemCount[outputPort] = itemCount;
+            }
+        }
+
+    }
+
+
+}
+
+#endif
 
 /** ------------------------------------------------------------------------------------------------------------- *
  * @brief writeUpdatedItemCounts

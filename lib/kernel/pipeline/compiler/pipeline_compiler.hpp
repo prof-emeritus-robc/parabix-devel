@@ -275,6 +275,7 @@ public:
     Value * readAvailableItemCount(KernelBuilder & b, const size_t streamSet);
     void readProcessedItemCounts(KernelBuilder & b);
     void readProducedItemCounts(KernelBuilder & b);
+    void readInternallySynchronizedTerminatedItemCounts(KernelBuilder & b);
 
     void initializeKernelLoopEntryPhis(KernelBuilder & b);
     void initializeKernelCheckOutputSpacePhis(KernelBuilder & b);
@@ -865,6 +866,10 @@ protected:
 
     InputPortVector<Value *>                    mInitiallyProcessedItemCount; // *before* entering the kernel
     InputPortVector<Value *>                    mInitiallyProcessedDeferredItemCount;
+
+    InputPortVector<Value *>                    mTerminatedProcessedItemCount;
+    InputPortVector<Value *>                    mTerminatedProcessedDeferredItemCount;
+
     InputPortVector<PHINode *>                  mAlreadyProcessedPhi; // entering the segment loop
     InputPortVector<PHINode *>                  mAlreadyProcessedDeferredPhi;
 
@@ -900,6 +905,10 @@ protected:
 
     FixedVector<Value *>                        mInitiallyProducedItemCount; // *before* entering the kernel
     FixedVector<Value *>                        mInitiallyProducedDeferredItemCount;
+
+    OutputPortVector<Value *>                   mTerminatedProducedItemCount;
+    OutputPortVector<Value *>                   mTerminatedProducedDeferredItemCount;
+
     OutputPortVector<PHINode *>                 mAlreadyProducedPhi; // entering the segment loop
     OutputPortVector<Value *>                   mAlreadyProducedDelayedPhi;
     OutputPortVector<PHINode *>                 mAlreadyProducedDeferredPhi;
@@ -1082,6 +1091,10 @@ inline PipelineCompiler::PipelineCompiler(PipelineKernel * const pipelineKernel,
 
 , mInitiallyProcessedItemCount(P.MaxNumOfInputPorts)
 , mInitiallyProcessedDeferredItemCount(P.MaxNumOfInputPorts)
+
+, mTerminatedProcessedItemCount(P.MaxNumOfInputPorts)
+, mTerminatedProcessedDeferredItemCount(P.MaxNumOfInputPorts)
+
 , mAlreadyProcessedPhi(P.MaxNumOfInputPorts)
 , mAlreadyProcessedDeferredPhi(P.MaxNumOfInputPorts)
 , mIsInputZeroExtended(P.MaxNumOfInputPorts)
@@ -1108,6 +1121,9 @@ inline PipelineCompiler::PipelineCompiler(PipelineKernel * const pipelineKernel,
 
 , mInitiallyProducedItemCount(FirstStreamSet, LastStreamSet)
 , mInitiallyProducedDeferredItemCount(FirstStreamSet, LastStreamSet)
+
+, mTerminatedProducedItemCount(P.MaxNumOfOutputPorts)
+, mTerminatedProducedDeferredItemCount(P.MaxNumOfOutputPorts)
 
 , mAlreadyProducedPhi(P.MaxNumOfOutputPorts)
 , mAlreadyProducedDelayedPhi(P.MaxNumOfOutputPorts)

@@ -290,6 +290,24 @@ void PipelineCompiler::writeConsumedItemCounts(KernelBuilder & b) {
     #endif
 }
 
+///** ------------------------------------------------------------------------------------------------------------- *
+// * @brief writeFinalConsumedItemCounts
+// ** ------------------------------------------------------------------------------------------------------------- */
+//void PipelineCompiler::updateTerminatedConsumedItemCounts(KernelBuilder & b) {
+//    #ifndef FORCE_PIPELINE_TO_PRESERVE_CONSUMED_DATA
+//    for (const auto e : make_iterator_range(in_edges(mKernelId, mConsumerGraph))) {
+//        const ConsumerEdge & c = mConsumerGraph[e];
+//        const auto streamSet = source(e, mConsumerGraph);
+//        // check to see if we've fully finished processing any stream
+//        if (c.Flags & ConsumerEdge::WriteConsumedCount) {
+//            const auto id = getTruncatedStreamSetSourceId(streamSet);
+//            Value * const consumed = nullptr;
+//            b.setScalarField(TRANSITORY_CONSUMED_ITEM_COUNT_PREFIX + std::to_string(id), consumed);
+//        }
+//    }
+//    #endif
+//}
+
 /** ------------------------------------------------------------------------------------------------------------- *
  * @brief setConsumedItemCount
  ** ------------------------------------------------------------------------------------------------------------- */

@@ -197,7 +197,7 @@ void PipelineCompiler::addInternalKernelProperties(KernelBuilder & b, const unsi
     #endif
 
     const auto isInternallySynchronized = mKernel->hasAttribute(AttrId::InternallySynchronized);
-    if (LLVM_UNLIKELY(isInternallySynchronized)) {
+    if (isInternallySynchronized) {
         mIsInternallySynchronized.set(kernelId);
     }
 

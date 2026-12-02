@@ -548,11 +548,10 @@ void PipelineCompiler::writeInitiallyTerminatedPartitionExit(KernelBuilder & b) 
     // NOTE: this branches to the next partition regardless of the jump target destination.
 
     const auto nextPartitionId = mCurrentPartitionId + 1U;
-    [[maybe_unused]] const auto oneAfterLastPartition = PartitionPhaseBoundaries[mCurrentPipelinePhase];
-    assert (nextPartitionId <= oneAfterLastPartition);
+    assert (nextPartitionId <= PartitionPhaseBoundaries[mCurrentPipelinePhase]);
     const auto jumpTargetId = PartitionJumpTargetId[mCurrentPartitionId];
     assert (nextPartitionId <= jumpTargetId);
-    assert (jumpTargetId <= oneAfterLastPartition);
+    assert (jumpTargetId <= PartitionPhaseBoundaries[mCurrentPipelinePhase]);
 
     if (LLVM_LIKELY((nextPartitionId != jumpTargetId) && mIsPartitionRoot)) {
 

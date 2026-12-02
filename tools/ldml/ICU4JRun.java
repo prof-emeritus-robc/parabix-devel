@@ -43,10 +43,11 @@ public class ICU4JRun {
     }
 
     //  Whether uconv -x ends a piece after c (doc/ICU-uconv-CLDR-issues.md, "uconv -x
-    //  transliterates the text in pieces"): the line ends, and the code points whose
-    //  bits match the mask uconv tests.
+    //  transliterates the text in pieces"): the line ends (LF, CR, NEL; not VT or FF,
+    //  observed with uconv of ICU 77, 78 and 79), and the code points whose bits match
+    //  the mask uconv tests.  A CR followed by an LF ends no piece (see applyPieces).
     static final int[] UCONV_CUTS = {
-        0x000A, 0x000D, 0x0085, 0x0085, 0x2028, 0x202F, 0x2038, 0x203F, 0x2068, 0x206F,
+        0x000A, 0x000A, 0x000D, 0x000D, 0x0085, 0x0085, 0x2028, 0x202F, 0x2038, 0x203F, 0x2068, 0x206F,
         0x3028, 0x302F, 0x3038, 0x303F, 0x3068, 0x306F, 0x3078, 0x307F,
         0x30A8, 0x30AF, 0x30B8, 0x30BF, 0x30E8, 0x30EF, 0x30F8, 0x30FF};
 
@@ -64,7 +65,8 @@ public class ICU4JRun {
             for (int i = 0; i < text.length(); ) {
                 int c = text.codePointAt(i);
                 i += Character.charCount(c);
-                if (uconvCut(c)) {
+                //  (CR LF is one line end: the piece ends after the LF.)
+                if (uconvCut(c) && !(c == 0x000D && i < text.length() && text.charAt(i) == 0x000A)) {
                     w.write(t.transliterate(text.substring(start, i)));
                     start = i;
                 }

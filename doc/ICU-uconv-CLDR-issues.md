@@ -353,7 +353,8 @@ Observed with `uconv v2.1`, ICU 78.3.
   one text. It cuts the text into pieces at what it takes to be line ends, and
   transliterates each piece separately, so no rule can match, and no context can
   see, across a cut. The test for a line end is too loose: besides the line
-  terminators U+0085, U+2028 and U+2029, the cut also follows any of
+  terminators LF, CR (a CR LF is one line end), U+0085, U+2028 and U+2029 (but
+  not VT or FF), the cut also follows any of
 
   - U+3028–302F, 3038–303F, 3068–306F, 3078–307F, 30A8–30AF, 30B8–30BF, 30E8–30EF
     and 30F8–30FF: the ideographic tone marks and many common hiragana and

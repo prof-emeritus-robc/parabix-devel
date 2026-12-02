@@ -1282,23 +1282,37 @@ void HexEscapes::generatePabloMethod() {
 }
 
 //  The positions kept (not removed, nor marked in overflow), and the ends of the
-//  escapes decoded (not in overflow).
+//  escapes decoded (not in overflow).  Without overflow (null: no decimal escapes,
+//  of which only DecimalDecode finds values beyond 10FFFF), the positions not
+//  removed and the ends as they are.
 class HexEscapesKept final : public pablo::PabloKernel {
 public:
     HexEscapesKept(LLVMTypeSystemInterface & ts, StreamSet * remove, StreamSet * overflow, StreamSet * ends,
                    StreamSet * keep, StreamSet * decodedEnds)
-        : PabloKernel(ts, "HexEscapesKept",
-                      {Binding{"remove", remove}, Binding{"overflow", overflow}, Binding{"ends", ends}},
-                      {Binding{"keep", keep}, Binding{"decodedEnds", decodedEnds}}) {}
+        : PabloKernel(ts, overflow ? "HexEscapesKept" : "HexEscapesKeptNoOverflow",
+                      [&] {
+                          Bindings b{Binding{"remove", remove}};
+                          if (overflow) b.emplace_back("overflow", overflow);
+                          b.emplace_back("ends", ends);
+                          return b;
+                      }(),
+                      {Binding{"keep", keep}, Binding{"decodedEnds", decodedEnds}}),
+          mHasOverflow(overflow != nullptr) {}
 protected:
     void generatePabloMethod() override {
         pablo::PabloBuilder pb(getEntryScope());
-        PabloAST * const overflow = getInputStreamSet("overflow")[0];
-        PabloAST * const removed = pb.createOr(getInputStreamSet("remove")[0], overflow);
+        PabloAST * removed = getInputStreamSet("remove")[0];
+        PabloAST * ends = getInputStreamSet("ends")[0];
+        if (mHasOverflow) {
+            PabloAST * const overflow = getInputStreamSet("overflow")[0];
+            removed = pb.createOr(removed, overflow);
+            ends = pb.createAnd(ends, pb.createNot(overflow));
+        }
         pb.createAssign(pb.createExtract(getOutputStreamVar("keep"), pb.getInteger(0)), pb.createInFile(pb.createNot(removed)));
-        pb.createAssign(pb.createExtract(getOutputStreamVar("decodedEnds"), pb.getInteger(0)),
-                        pb.createAnd(getInputStreamSet("ends")[0], pb.createNot(overflow)));
+        pb.createAssign(pb.createExtract(getOutputStreamVar("decodedEnds"), pb.getInteger(0)), ends);
     }
+private:
+    const bool mHasOverflow;
 };
 
 //  The surrogates decoded (at Ends): a high surrogate followed by a low one
@@ -1355,14 +1369,13 @@ void kernel::HexAnyPipeline(PipelineBuilder & P, unsigned forms, StreamSet * U21
         P.CreateKernelCall<HexDecode>(decoded, hexSpans, hexDecoded);
         decoded = hexDecoded;
     }
+    //  (Only decimal escapes have an overflow stream: without them, none.)
     StreamSet * overflow = nullptr;
     if (forms & HexEscapeXML10) {
         StreamSet * const decDecoded = P.CreateStreamSet(21, 1);
         overflow = P.CreateStreamSet(1);
         P.CreateKernelCall<DecimalDecode>(decoded, decSpans, decDecoded, overflow);
         decoded = decDecoded;
-    } else {
-        overflow = P.CreateRepeatingStreamSet(1, std::vector<uint64_t>{0});
     }
     StreamSet * const keep = P.CreateStreamSet(1);
     StreamSet * const decodedEnds = P.CreateStreamSet(1);

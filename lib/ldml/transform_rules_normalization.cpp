@@ -394,6 +394,7 @@ std::vector<NormalizationInteraction> NormalizationStepAnalyzer::Analyze(const s
         r.filteredTransforms = std::move(s.filteredTransforms);
         r.invoked = std::move(s.invoked);
         r.stoppedAt = std::move(s.stoppedAt);
+        r.endsAtNormalization = s.ending == Ending::Normalization;
         r.noConsumers = r.rules == 0 && r.filteredTransforms.empty() && r.stoppedAt.empty() && r.invoked.empty();
         const UnicodeSet & changed = r.form == "NFD" ? dc.nfdChanged : dc.nfcChanged;
         const UnicodeSet & never = r.form == "NFD" ? dc.nfdChanged : dc.nfcNever;
@@ -434,9 +435,14 @@ std::vector<NormalizationInteraction> NormalizationStepAnalyzer::Analyze(const s
             }
             r.D = d & changed;
         }
-        if (t->getForwardFilter()) {
-            r.D = r.D & mImpl->charSets.setOf(t->getForwardFilter(), true);
+        //  The scope: the characters the step normalizes and its consumers see
+        //  (the global filter, and the step's filter).
+        r.scope = AllCodepoints;
+        for (const Rule * f : forwardRules) {
+            if (const FilterRule * g = dyn_cast<FilterRule>(f)) r.scope = r.scope & mImpl->charSets.setOf(g->getFilterSet(), true);
         }
+        if (t->getForwardFilter()) r.scope = r.scope & mImpl->charSets.setOf(t->getForwardFilter(), true);
+        r.D = r.D & r.scope;
         results.push_back(std::move(r));
     }
     return results;

@@ -64,6 +64,17 @@
 //      none).  The transforms invoked are
 //      followed through the registry of the default transform directory.
 //      With --quiet, one line per step.  Then the totals.
+//  ldml_trules [--xml] [--quiet] --drop-nfd file ...
+//      For each :: NFD ; whose consumers end at a later normalization step
+//      (see AnalyzeNormalizationSteps; the directions the file defines, with
+//      --xml), what the rules after it would need if it were dropped: (b),
+//      with the canonical ordering of the marks of its scope kept, the
+//      decompositions E: D, and, if the order of marks matters, every
+//      character of the scope whose NFD has a mark (the mark is ordered
+//      among those after it); (a), without the ordering, also the rules
+//      ordering the marks, one per combining class of the scope after the
+//      lowest, if the order matters.  Compared with the decompositions of the
+//      scope.  With --quiet, only the totals.
 //  ldml_trules [--xml] [--quiet] --unreachable-rules file ...
 //      The conversion rules after each :: NFD ; and :: NFC ; that cannot match
 //      (see RemoveUnreachableRules), of the directions the file defines (with
@@ -97,6 +108,10 @@
 #include <re/transforms/re_transformer.h>
 #include <re/unicode/regex_passes.h>
 #include <re/printer/re_printer.h>
+#include <ucd/algo/normalization.h>
+#include <ucd/data/PropertyObjects.h>
+#include <ucd/data/PropertyObjectTable.h>
+#include <llvm/Support/Casting.h>
 #include <algorithm>
 #include <climits>
 #include <cstdio>
@@ -702,6 +717,72 @@ static void reportNormalizationSteps(const std::vector<std::string> & tRules, co
     }
 }
 
+struct DropCounts {
+    unsigned steps = 0, orderSensitive = 0, noneA = 0, noneB = 0, small = 0, medium = 0, large = 0, all = 0;
+    size_t decompositions = 0, scopeDecompositions = 0, withMarks = 0, orderingRules = 0;
+};
+
+//  (See --drop-nfd.)
+static void reportDropNFD(const std::vector<std::string> & tRules, const std::string & label, bool quiet,
+                          NormalizationStepAnalyzer & analyzer, DropCounts & total, std::pair<bool, bool> directions) {
+    static const auto * nfdQC = llvm::cast<UCD::EnumeratedPropertyObject>(UCD::getPropertyObject(UCD::NFD_QC));
+    static const auto * cccObj = llvm::cast<UCD::EnumeratedPropertyObject>(UCD::getPropertyObject(UCD::ccc));
+    static const UCD::UnicodeSet decomposable = nfdQC->GetCodepointSet(UCD::NFD_QC_ns::N);
+    //  The decomposables whose NFD has a mark, and the marks by combining class.
+    static std::vector<std::pair<unsigned, UCD::UnicodeSet>> classes;
+    static const UCD::UnicodeSet withMark = [] {
+        UCD::UnicodeSet marks;
+        for (unsigned v = 0; v < std::size(UCD::CCC_ns::enum_val); v++) {
+            if (UCD::CCC_ns::enum_val[v] == 0) continue;
+            const UCD::UnicodeSet s = cccObj->GetCodepointSet(v);
+            if (!s.empty()) classes.emplace_back(UCD::CCC_ns::enum_val[v], s);
+            marks = marks + s;
+        }
+        UCD::NFD_Engine engine(UCD::NFD);
+        UCD::UnicodeSet result;
+        for (const auto & range : decomposable) {
+            for (UCD::codepoint_t cp = range.first; cp <= range.second; cp++) {
+                std::u32string d;
+                engine.NFD_append1(d, cp);
+                for (char32_t c : d) if (marks.contains(c)) {result.insert(cp); break;}
+            }
+        }
+        return result;
+    }();
+    const std::vector<Rule *> parsed = parseTransformRules(tRules);
+    for (const Extract e : {Extract::Forward, Extract::Backward}) {
+        if (!(e == Extract::Forward ? directions.first : directions.second)) continue;
+        unsigned k = 0;
+        for (const NormalizationInteraction & r : analyzer.Analyze(extract(parsed, e))) {
+            k++;
+            if (r.form != "NFD" || r.noConsumers || !r.stoppedAt.empty() || !r.endsAtNormalization) continue;
+            const UCD::UnicodeSet scopeDec = decomposable & r.scope;
+            const UCD::UnicodeSet marksForOrder = r.markOrderSensitive ? (withMark & r.scope) - r.D : UCD::UnicodeSet();
+            const UCD::UnicodeSet E = r.D + marksForOrder;
+            unsigned classCount = 0;
+            for (const auto & c : classes) classCount += !(c.second & r.scope).empty();
+            const size_t ordering = r.markOrderSensitive && classCount > 1 ? classCount - 1 : 0;
+            total.steps++;
+            total.orderSensitive += r.markOrderSensitive;
+            total.noneB += E.empty();
+            total.noneA += E.empty() && ordering == 0;
+            total.decompositions += E.count();
+            total.scopeDecompositions += scopeDec.count();
+            total.withMarks += marksForOrder.count();
+            total.orderingRules += ordering;
+            if (!E.empty()) {
+                if (E.count() <= 10) total.small++; else if (E.count() <= 100) total.medium++; else total.large++;
+            }
+            total.all += !scopeDec.empty() && E == scopeDec;
+            if (quiet) continue;
+            toolio::stream() << label << (e == Extract::Forward ? " forward " : " backward ") << k << ": (b) "
+                             << E.count() << " of " << scopeDec.count() << " decompositions (D " << r.D.count() << ", "
+                             << marksForOrder.count() << " for the order of marks); (a) also " << ordering
+                             << " ordering rules (" << classCount << " classes of marks in the scope)\n";
+        }
+    }
+}
+
 static void reportUnreachableRules(const std::vector<std::string> & tRules, const std::string & label, bool quiet,
                                    std::pair<bool, bool> directions, unsigned & total, unsigned & directionsWith) {
     const std::vector<Rule *> parsed = parseTransformRules(tRules);
@@ -1019,6 +1100,9 @@ static const NormalizationTestCase normalizationTestCases[] = {
     // A filtered case mapping applies character by character: e and é both
     // in the filter, with U+0301, are not separated.
     {":: NFD ; :: [e é \\u0301] Lower ;", "filtered 1; D #174; unreachable 00E9; contexts 0/0; order 1"},
+    // The global filter bounds D: the characters outside it are neither
+    // normalized nor seen by the rules ([a-z] has no decompositions).
+    {":: [a-z] ; :: NFD ; . . → x ; :: NFC ;", "rules 1; D -; unreachable -; contexts 0/0; order 1"},
     // BreakInternal commutes with the normalization.
     {":: NFD ; :: Any-BreakInternal ; a → b ;", "rules 1; D #29; unreachable -; contexts 0/0; order 0"},
     // The consumers end at the next normalization step.
@@ -2344,6 +2428,8 @@ static int run(int argc, char * argv[]) {
     bool components = false;
     bool normalizationSteps = false;
     bool unreachableRules = false;
+    bool dropNFD = false;
+    DropCounts dropTotal;
     unsigned unreachableTotal = 0, unreachableDirections = 0;
     std::vector<std::string> files;
     for (int i = 1; i < argc; i++) {
@@ -2373,6 +2459,7 @@ static int run(int argc, char * argv[]) {
         else if (arg == "--components") components = true;
         else if (arg == "--normalization-steps") normalizationSteps = true;
         else if (arg == "--unreachable-rules") unreachableRules = true;
+        else if (arg == "--drop-nfd") dropNFD = true;
         else if (arg.compare(0, 9, "--output=") == 0) continue;   // (main)
         else files.push_back(arg);
     }
@@ -2388,6 +2475,7 @@ static int run(int argc, char * argv[]) {
                   << "       " << argv[0] << " [--xml] [--quiet] --classify-rules file ...\n"
                   << "       " << argv[0] << " [--xml] [--quiet] --nfd-preserving file ...\n"
                   << "       " << argv[0] << " [--xml] [--quiet] --normalization-steps file ...\n"
+                  << "       " << argv[0] << " [--xml] [--quiet] --drop-nfd file ...\n"
                   << "       " << argv[0] << " [--xml] [--quiet] --unreachable-rules file ...\n"
                   << "       " << argv[0] << " [--xml] [--quiet] --components file ...\n"
                   << "       " << argv[0] << " --nfd-status [transform ...]\n"
@@ -2411,7 +2499,7 @@ static int run(int argc, char * argv[]) {
         try {
             const std::string text = readFile(f);
             const std::vector<std::string> tRules = xml ? extractTRules(text) : std::vector<std::string>{text};
-            if (normalizationSteps) {
+            if (normalizationSteps || dropNFD) {
                 if (!registryLoaded) {
                     std::vector<std::string> warnings;
                     if (!registry.loadDirectory(defaultTransformDirectory(), warnings)) {
@@ -2419,8 +2507,13 @@ static int run(int argc, char * argv[]) {
                     }
                     registryLoaded = true;
                 }
-                reportNormalizationSteps(tRules, f, quiet, normalizationAnalyzer, normalizationTotal,
-                                         xml ? definedDirections(text) : std::make_pair(true, true));
+                if (dropNFD) {
+                    reportDropNFD(tRules, f, quiet, normalizationAnalyzer, dropTotal,
+                                  xml ? definedDirections(text) : std::make_pair(true, true));
+                } else {
+                    reportNormalizationSteps(tRules, f, quiet, normalizationAnalyzer, normalizationTotal,
+                                             xml ? definedDirections(text) : std::make_pair(true, true));
+                }
             } else if (unreachableRules) {
                 reportUnreachableRules(tRules, f, quiet, xml ? definedDirections(text) : std::make_pair(true, true),
                                        unreachableTotal, unreachableDirections);
@@ -2465,6 +2558,17 @@ static int run(int argc, char * argv[]) {
     }
     if (classifyRuleKinds) {
         reportRuleClasses(ruleClassCounts);
+    }
+    if (dropNFD) {
+        const DropCounts & t = dropTotal;
+        toolio::stream() << "Total: " << t.steps << " NFD steps before a normalization (" << t.orderSensitive
+                         << " sensitive to the order of marks)\n"
+                         << "  (b) no decomposition needed: " << t.noneB << " (and no ordering, (a): " << t.noneA << ")\n"
+                         << "  (b) decompositions needed, of those of the scope: " << t.decompositions << " of "
+                         << t.scopeDecompositions << " (" << t.withMarks << " for the order of marks); by step: "
+                         << t.small << " at most 10, " << t.medium << " 11 to 100, " << t.large << " more\n"
+                         << "  (b) all of the scope's decompositions needed: " << t.all << "\n"
+                         << "  (a) ordering rules: " << t.orderingRules << " in " << t.orderSensitive << " steps\n";
     }
     if (unreachableRules) {
         toolio::stream() << "Total: " << unreachableTotal << " unreachable rules in " << unreachableDirections << " directions\n";

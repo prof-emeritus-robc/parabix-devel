@@ -1364,7 +1364,9 @@ bool Is_NFD_Preserving(const std::vector<Rule *> & group, NFD_PreservationFailur
 //    decomposition pass.
 //  - N changes the characters NFD_QC=N (NFD) or NFC_QC=N or M (NFC); D is
 //    those of them that some set of the consumers makes matter, within the
-//    step's filter, if any: for NFD, each character affected by a set; for
+//    step's scope (the global filter and the step's filter, if any: the
+//    characters outside it are neither normalized nor seen by the rules):
+//    for NFD, each character affected by a set; for
 //    NFC, each character c that may take part in forming an affected
 //    character x: x itself, a character with the same NFD as x, or a
 //    character whose NFD shares a character of NFD(x) other than its first
@@ -1398,6 +1400,8 @@ struct NormalizationInteraction {
     bool noConsumers = false;
     UCD::UnicodeSet D;
     UCD::UnicodeSet unreachable;
+    UCD::UnicodeSet scope;              // the global filter and the step's filter (all characters if none)
+    bool endsAtNormalization = false;   // the consumers end at a normalization step (not at the end)
     bool markOrderSensitive = false;
     std::vector<NormalizationSetCheck> sets;    // the distinct sets of the consumers
 };

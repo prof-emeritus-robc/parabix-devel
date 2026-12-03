@@ -371,3 +371,55 @@ While iterations: in the Wikipedia sample (4.4 MB, 17,220 blocks of 256
 bytes), a block has on average 16.1 breaks (p50 16, p90 21, p99 24, at most
 29). A block's path, which is the number of While iterations, is no longer
 than its count of breaks.
+
+## 10. Status of step 3 (2026-12-03)
+
+Module `kernel.unicode.thai` (`include/kernel/unicode/thai/thai_break.h`,
+`lib/kernel/unicode/thai/thai_break.cpp`):
+
+- **`ThaiBreakClassCCs`**: the 12 classes (`enum ThaiClass`), computed by one
+  `CharClassesKernel` in LookAhead mode, which marks first bytes. They are
+  built from Parabix's UCD (version 18; ICU 78 uses 17, which differs only
+  in characters assigned since).
+- **`ThaiDictionaryKernel`**: the lookup kernel, a MultiBlockKernel calling
+  `parabix_thai_dictionary`. It reads the bytes with LookAhead(60) and walks
+  a trie of `thaidict.txt`, loaded once, at each Thai word character. Its
+  stream set has 21 streams: W, Ext2, and D_2..D_20 as streams 2..20.
+- **`ThaiGoodKernel`** (Pablo): Good, a separate kernel so that the segment
+  kernel can look ahead in it.
+- **`ThaiSegmentKernel`** (Pablo): the equations of §9, with the path as a
+  `While` loop over `pending`/`accum` Vars that only accumulate, as in the RE
+  compiler's star loop. Its inputs have LookAhead(60).
+- **`ThaiBreakPositions`, `ThaiBreakPipeline`**: the insertion of spaces by
+  `UnitInsertionSpreadMask`, `SpreadByMask` and a fill kernel (0x20).
+- The word list is found at `$PARABIX_ICU_DIR`, else the source tree's
+  `third_party/icu` (`PARABIX_SOURCE_ICU_DIR`).
+
+The test tool `thai_break` (`tools/ldml/thai_break.cpp`) writes its input
+with the spaces inserted. `QA/thai_break_check.py --native bin/thai_break
+[--no-icu]` compares it with the reference model. The equality with the model
+was tested end to end rather than with per-kernel tests in `tests/`, as the
+model and the equations (step 2) already pin down every intermediate
+stream.
+
+| test texts | lines | native vs model |
+|---|---|---|
+| edge cases + 3,000 random (seed 1) | 3,061 | 0 |
+| edge cases + 20,000 random (seed 7) + the 14,093 Wikipedia lines | 34,154 | 0 |
+| edge cases + 2 lines of 300 joined Wikipedia lines (248 kB, 12,220 and 6,775 insertions) | 63 | 0 |
+
+Every output was identical, as bytes, under -segment-size=1, 2, 3 and 16
+and -thread-num=1 and 4. The whole 4.4 MB Wikipedia sample also equals the
+model's output.
+
+Times, with -thread-num=4 on the 4.4 MB sample and its output checked:
+
+| run | time |
+|---|---|
+| cold, with a new cache salt, all kernels compiled | 0.71 s |
+| warm | 0.05 s |
+
+One bug was found on the way. The trie's child lookup returned
+`f == end ? -1 : f->second` (an int and a uint32_t), so a missing child came
+back as 4294967295 rather than -1, and the walk read past its arrays. Its
+results then varied between runs.

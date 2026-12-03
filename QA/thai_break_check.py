@@ -16,7 +16,12 @@
 #  information: uconv 77.1 omits the boundary after some CJK dictionary words
 #  (かなภาษา, かなabc) that ICU4C 78's break iterator and transliterator have.
 #
+#  With --native BIN, the bitstream implementation (thai_break, built from
+#  tools/ldml/thai_break.cpp) is compared with the model as well; --no-icu
+#  skips the ICU runs.
+#
 #  Usage: thai_break_check.py [--out DIR] [--random N] [--seed S] [--corpus FILE]...
+#             [--native BIN] [--no-icu]
 #             [--xlit XLIT] [--java JAVA --javac JAVAC --icu4j-jar JAR] [--no-icu4j]
 #  Prints the number of lines compared and each difference (the line number,
 #  the input, and the outputs, spaces shown as ·); the test files stay in DIR.
@@ -156,6 +161,8 @@ def main():
     ap.add_argument('--icu4j-jar', default=os.path.expanduser('~/icu4j/icu4j-78.3.jar'))
     ap.add_argument('--no-icu4j', action='store_true')
     ap.add_argument('--corpus', action='append', default=[], help='a file whose lines are added to the tests')
+    ap.add_argument('--native', help='thai_break, the bitstream implementation, to compare with the model')
+    ap.add_argument('--no-icu', action='store_true', help='skip the ICU runs')
     ap.add_argument('--xlit', default=os.path.join(ROOT, 'build', 'bin', 'xlit'), help='xlit built with ICU (default: %(default)s)')
     args = ap.parse_args()
     out = args.out or tempfile.mkdtemp(prefix='thai_break_')
@@ -175,9 +182,16 @@ def main():
     print('test files in', out)
 
     failures = 0
+    model4c = [breaker.transliterate(l) for l in inputs]
+    if args.native:
+        native_out = os.path.join(out, 'native.txt')
+        with open(native_out, 'wb') as f:
+            subprocess.run([args.native, '-object-cache-salt=thai-break-check', inp], stdout=f, check=True)
+        failures += compare('native (thai_break) vs model', inputs, read_lines(native_out), model4c)
+    if args.no_icu:
+        sys.exit(1 if failures else 0)
     run_icu4c(args.xlit, RULES, inp, os.path.join(out, 'icu4c.txt'), out)
     icu4c = read_lines(os.path.join(out, 'icu4c.txt'))
-    model4c = [breaker.transliterate(l) for l in inputs]
     failures += compare('ICU4C (xlit --use-ICU) vs model', inputs, icu4c, model4c)
     run_uconv(RULES, inp, os.path.join(out, 'uconv.txt'))
     uconv = read_lines(os.path.join(out, 'uconv.txt'))

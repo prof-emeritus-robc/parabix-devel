@@ -17,6 +17,19 @@ DEPS
 
 parabix_add_executable(
 NAME
+    thai_break
+SRC
+    thai_break.cpp
+DEPS
+    kernel.basis
+    kernel.io
+    kernel.pipeline
+    kernel.unicode.thai
+    toolchain
+)
+
+parabix_add_executable(
+NAME
     xlit
 SRC
     xlit.cpp

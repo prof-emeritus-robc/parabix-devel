@@ -579,6 +579,28 @@ its own.
   transform index (ICU `b674817ec61e`) with the `<transform>` attributes of
   `third_party/cldr` (CLDR `267bae66`).
 
+- **`Pinyin-NumericPinyin.xml` could be `visibility="internal"`.** Its rules
+  (`̄ ↔ 1; ́ ↔ 2; ̌ ↔ 3; ̀ ↔ 4; ← 5;`) only exchange combining tone marks and
+  digits in place, and are commented "Only intended for internal use":
+  `Latin-NumericPinyin.xml` calls them (`&Pinyin-NumericPinyin(…)`) after
+  placing the tone itself (and `Latin-Bopomofo.xml` uses them only through
+  `Latin-NumericPinyin`). Used
+  directly they leave NFC text unchanged and misplace tones
+  (`zhong1guo2 ni3hao3` → `zhonḡguó nǐhaǒ`). Yet the file declares no
+  visibility, so it is public, and ICU publishes it under two names each way
+  (`Pinyin-NumericPinyin`, `Tone-Digit`; `NumericPinyin-Pinyin`,
+  `Digit-Tone`). `visibility="internal"` would match its comment.
+  uconv (ICU 77.1), ICU4J 78.3, ICU4C and xlit agree on these outputs
+  (2026-12-03).
+
+- **`NumericPinyin-Latin` reads ü only as `ü`, not as `u:` or `v`.** Numeric
+  pinyin is usually typed in ASCII, with `u:` or `v` for ü (`lu:4`, `lv4` for
+  `lǜ`), but the rules of `Latin-NumericPinyin.xml` (backward direction) know
+  only `ü`: `lü4` → `lǜ`, while `lu:4` and `nu:3` are left unchanged and
+  `lv4` → `lv̀`, `nv3` → `nv̌` (a tone on the `v`). Accepting `u:` and `v`
+  as ü in the backward direction would make the transform useful for ASCII
+  input. uconv (ICU 77.1), ICU4C and xlit agree (2026-12-03).
+
 ## Planned differences from ICU
 
 Places where xlit differs from ICU on purpose, for consistency and safe

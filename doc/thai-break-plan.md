@@ -263,4 +263,45 @@ it was reproduced with 28 random words over `a`–`h`.
    later experiment.
 2. The path is a Pablo `While` closure (§3.1).
 3. `third_party/icu` is committed directly on the development branch.
-4. Open: a Thai text corpus to test with.
+4. Corpus: pythainlp/thai-wiki-dataset-v3 (Hugging Face, CC BY-SA 3.0, 196,533
+   Wikipedia articles).
+
+## 8. Status of step 1 (2026-12-03)
+
+`QA/thai_break_ref.py` is the reference model, a port of §2. It reads the
+UCD 16 files in `scripts/UCD/UCD-16.0.0` and `thaidict.txt`, and has an
+`--icu4j` mode. `QA/thai_break_check.py` applies `::[[:Thai:] ก-ฺเ-๛];
+::Any-BreakInternal;` with ICU4C 78 (xlit `--use-ICU`, the rules as the only
+transform of a CLDR directory of their own) and with ICU4J 78.3
+(`ICU4JRun RULES`), and compares the outputs with the model's.
+
+| test texts | lines | model vs ICU4C 78 | model `--icu4j` vs ICU4J | ICU4C vs ICU4J |
+|---|---|---|---|---|
+| edge cases + 3,000 random (seed 1) | 3,061 | 0 | 0 | 393 |
+| edge cases + 20,000 random (seed 7) | 20,061 | 0 | 0 | 2,453 |
+| edge cases + 14,093 Thai lines of 600 Wikipedia articles | 14,154 | 0 | 0 | 632 |
+
+The Wikipedia lines are from 600 articles at offsets 0, 30000, 70000,
+110000, 150000 and 190000 of the dataset (rows API). The run over them took
+17 s.
+
+Found on the way:
+
+- **ICU4C and ICU4J differ.**
+  - ICU4J's `BreakTransliterator` gives its break iterator only the filtered
+    run (`ReplaceableCharacterIterator(text, start, limit)`). So the start of
+    every run is a boundary, and a space follows any letter before Thai:
+    `abc·ภาษา`, where ICU4C gives `abcภาษา`.
+  - ICU4J's `ThaiBreakEngine` divides ranges of 4 code points
+    (`rangeEnd - rangeStart < THAI_MIN_WORD_SPAN`), where ICU4C needs 5:
+    `กกกก` → `กก·กก`.
+  - The native implementation follows ICU4C, as planned.
+- **uconv 77.1 differs from ICU4C 78.** uconv omits the boundary after some
+  CJK dictionary words: `かなภาษา`, `かなabc`, `ひ·ら·が·なภาษา`. ICU4C 78's
+  word break iterator and its transliterator both have it: `かな·ภาษา`, and
+  so does ICU4J's break iterator. It has not been determined whether this
+  comes from ICU 77 or from how uconv drives the transliterator. uconv is
+  therefore not the reference for this stage; ICU4C 78 is.
+- §2 holds as written. The model's ICU4C mode applies it without exception
+  (rule boundaries at run starts only, the leading-mark split, ranges of at
+  least 5, LP3 as a 2-character test).

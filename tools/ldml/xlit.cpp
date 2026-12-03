@@ -509,7 +509,7 @@ static unsigned hexDecodeForms(const std::string & name) {
     return 0;
 }
 
-//  Any-Hex/Unicode, /C, /XML and /Perl: the pipeline of the escapes (of
+//  The Any-Hex transforms: the pipeline of the escapes (of
 //  codepoints, or with UTF8, of the UTF-8 code units of the characters), and
 //  the lengths of the escapes by the characters escaped.  Each is a
 //  context-free, single-character mapping, so within a mask only the masked
@@ -521,6 +521,12 @@ struct HexEncoding {
 };
 
 static const HexEncoding * hexEncoding(const std::string & name) {
+    //  Any-Hex/Java (and the bare Any-Hex): each character as UTF-16 code
+    //  units, each unit as \u and 4 hexadecimal digits.
+    static const HexEncoding java{JavaHexPipeline, {
+        {6, UCD::UnicodeSet(0x0000, 0xFFFF)},       // \u and 4 digits
+        {12, UCD::UnicodeSet(0x10000, 0x10FFFF)},   // a surrogate pair: 2 \uXXXX
+    }};
     //  Any-Hex/Unicode: U+ and the codepoint in uppercase hexadecimal, of 4, 5
     //  or 6 digits by its magnitude.
     static const HexEncoding unicode{UnicodeHexPipeline, {
@@ -554,6 +560,19 @@ static const HexEncoding * hexEncoding(const std::string & name) {
         {9, UCD::UnicodeSet(0x10000, 0xFFFFF)},    // \x{ and 5 digits and }
         {10, UCD::UnicodeSet(0x100000, 0x10FFFF)}, // \x{ and 6 digits and }
     }};
+    //  Any-Hex/XML10: &#, the decimal digits without leading zeroes (at least
+    //  one) and ;
+    static const HexEncoding xml10{XMLDecimalPipeline, {
+        {4, UCD::UnicodeSet(0, 9)},                 // &# and 1 digit and ;
+        {5, UCD::UnicodeSet(10, 99)},               // &# and 2 digits and ;
+        {6, UCD::UnicodeSet(100, 999)},             // &# and 3 digits and ;
+        {7, UCD::UnicodeSet(1000, 9999)},           // &# and 4 digits and ;
+        {8, UCD::UnicodeSet(10000, 99999)},         // &# and 5 digits and ;
+        {9, UCD::UnicodeSet(100000, 999999)},       // &# and 6 digits and ;
+        {10, UCD::UnicodeSet(1000000, 0x10FFFF)},   // &# and 7 digits and ;
+    }};
+    if (name == "Any-Hex" || name == "Any-Hex/Java") return &java;
+    if (name == "Any-Hex/XML10") return &xml10;
     if (name == "Any-Hex/Unicode") return &unicode;
     if (name == "Any-Hex/C") return &c;
     if (name == "Any-Hex/XML") return &xml;
@@ -11547,9 +11566,7 @@ private:
     Staged markRunEditsGroup(const ldml::TransformStep & step, StreamSet * U21);
     StreamSet * insertionsEligible();
     StreamSet * titlecase(StreamSet * U21);
-    Staged hexJava(StreamSet * U21);
     Staged hexEscapes(const HexEncoding & form, StreamSet * U21);
-    Staged hexXML10(StreamSet * U21);
     Staged anyName(StreamSet * U21);
     Staged hexDecode(unsigned forms, StreamSet * U21);
     Staged remove(StreamSet * U21);
@@ -11906,10 +11923,7 @@ StreamSet * RulePipelineBuilder::builtIn(const std::string & name, StreamSet * U
         return U21_StringOverridePipeline(P, UCD::cf, U21);
     }
     if (name == "Any-Title") return titlecase(U21);
-    if (name == "Any-Hex") return inStep(hexJava(U21));
-    if (name == "Any-Hex/Java") return inStep(hexJava(U21));
     if (const HexEncoding * form = hexEncoding(name)) return inStep(hexEscapes(*form, U21));
-    if (name == "Any-Hex/XML10") return inStep(hexXML10(U21));
     if (name == "Any-Name") return inStep(anyName(U21));
     if (const unsigned forms = hexDecodeForms(name)) return inStep(hexDecode(forms, U21));
     if (name == "Any-Remove") return inStep(remove(U21));
@@ -12264,26 +12278,8 @@ StreamSet * RulePipelineBuilder::titlecase(StreamSet * U21) {
     return inStep(maskedStringOverrides({{UCD::tc, title}, {UCD::lc, lower}}, U21));
 }
 
-//  Any-Hex/Java: each character encoded as UTF-16 code units, then
-//  each unit expressed as \u followed by 4 hexadecimal digits (JavaHexPipeline) --
-//  a context-free, single-character mapping, so within a mask only the
-//  masked characters need be converted (localCharacterMapping).
-Staged RulePipelineBuilder::hexJava(StreamSet * U21) {
-    static const std::vector<std::pair<unsigned, UCD::UnicodeSet>> lengths = {
-        {6, UCD::UnicodeSet(0x0000, 0xFFFF)},       // \u and 4 digits
-        {12, UCD::UnicodeSet(0x10000, 0x10FFFF)},   // a surrogate pair: 2 \uXXXX
-    };
-    return localCharacterMapping(U21, lengths, [&](StreamSet * Selected) {
-        PipelineBuilder & P = mP;
-        StreamSet * const Hex = P.CreateStreamSet(21, 1);
-        JavaHexPipeline(P, Selected, Hex);
-        SHOW_BIXNUM(Hex);
-        return Hex;
-    });
-}
-
-//  Any-Hex/Unicode, /C, /XML and /Perl (see hexEncoding), within the mask
-//  by localCharacterMapping.
+//  The Any-Hex transforms (see hexEncoding), within the mask by
+//  localCharacterMapping.
 Staged RulePipelineBuilder::hexEscapes(const HexEncoding & form, StreamSet * U21) {
     return localCharacterMapping(U21, form.lengths, [&](StreamSet * Selected) {
         PipelineBuilder & P = mP;
@@ -12291,29 +12287,6 @@ Staged RulePipelineBuilder::hexEscapes(const HexEncoding & form, StreamSet * U21
         form.pipeline(P, Selected, Hex, false);
         SHOW_BIXNUM(Hex);
         return Hex;
-    });
-}
-
-//  Any-Hex/XML10: each character encoded as &#<digit>+; with the decimal value
-//  of its codepoint, without leading zeroes (XMLDecimalPipeline) -- a
-//  context-free, single-character mapping, so within a mask only the masked
-//  characters need be converted (localCharacterMapping).
-Staged RulePipelineBuilder::hexXML10(StreamSet * U21) {
-    static const std::vector<std::pair<unsigned, UCD::UnicodeSet>> lengths = {
-        {4, UCD::UnicodeSet(0, 9)},                 // &# and 1 digit and ;
-        {5, UCD::UnicodeSet(10, 99)},               // &# and 2 digits and ;
-        {6, UCD::UnicodeSet(100, 999)},             // &# and 3 digits and ;
-        {7, UCD::UnicodeSet(1000, 9999)},           // &# and 4 digits and ;
-        {8, UCD::UnicodeSet(10000, 99999)},         // &# and 5 digits and ;
-        {9, UCD::UnicodeSet(100000, 999999)},       // &# and 6 digits and ;
-        {10, UCD::UnicodeSet(1000000, 0x10FFFF)},   // &# and 7 digits and ;
-    };
-    return localCharacterMapping(U21, lengths, [&](StreamSet * Selected) {
-        PipelineBuilder & P = mP;
-        StreamSet * const Dec = P.CreateStreamSet(21, 1);
-        XMLDecimalPipeline(P, Selected, Dec);
-        SHOW_BIXNUM(Dec);
-        return Dec;
     });
 }
 
@@ -16819,12 +16792,12 @@ private:
     const unsigned mBits;
 };
 
-//  Any-Hex/Unicode, /C, /XML and /Perl (see hexEncoding) on the bytes.
+//  The Any-Hex transforms (see hexEncoding) on the bytes.
 //  Within a mask, as by RulePipelineBuilder::localCharacterMapping: the bytes
 //  of the masked characters converted by themselves and merged with the rest,
 //  each masked character given the positions of its escape by those inserted
 //  after its final byte (as many as its escape has more bytes than it, at
-//  least 1 as an escape has 5 bytes or more), which inherit its masks.
+//  least 1 as an escape is longer than the sequence), which inherit its masks.
 StreamSet * UTF8PipelineBuilder::hexEscapes(const HexEncoding & form, StreamSet * Basis) {
     PipelineBuilder & P = mP;
     auto convert = [&](StreamSet * Selected) {

@@ -275,11 +275,15 @@ static cl::opt<bool> UTF8Mode("utf8-mode",
 static cl::opt<unsigned> MuxClassKernels("mux-class-kernels",
     cl::desc("The number of kernels computing the classes of multiplexed mapping numbers (0: with the other classes)"),
     cl::init(3), cl::cat(XlitOptions), cl::Hidden);
-static cl::opt<std::string> UseICU("use-ICU", cl::desc("The transforms applied by ICU (if xlit is built with it): 0 for none, or "
-                                   "a regular expression matching the names of transforms (the transform given, and those its rules "
-                                   "invoke), or the path of a rules file; the transforms xlit does not implement are "
-                                   "applied by ICU, unless 0"),
-                                   cl::init(""), cl::cat(XlitOptions));
+//  (Only --use-ICU=0 or --use-ICU=<regex> matching a transform the run applies;
+//  anything else is an argument error, see checkUseICU.  ValueOptional, so that
+//  a bare --use-ICU is that error, rather than taking the next argument as its
+//  pattern, which would silently select nothing.)
+static cl::opt<std::string> UseICU("use-ICU", cl::desc("The transforms applied by ICU (if xlit is built with it): --use-ICU=0 for "
+                                   "none, or --use-ICU=<regex> matching the names of transforms (the transform given, and those "
+                                   "its rules invoke), or the path of a rules file; it must match at least one of them.  Without "
+                                   "the option, the transforms xlit does not implement are applied by ICU"),
+                                   cl::init(""), cl::ValueOptional, cl::cat(XlitOptions));
 static cl::opt<bool> Lines("lines", cl::desc("Transform each line of the input as a text of its own (as the cases of the CLDR test "
                                              "data), in one run over the whole input, each line a region of a mask (region "
                                              "scope: see --plan --lines); the steps ICU applies, line by line"),
@@ -19375,6 +19379,59 @@ struct ICUPolicy {
     }
 };
 
+//  The form of --use-ICU, checked before anything else: given, it is 0 or a
+//  regular expression (not empty, nor an option: --use-ICU <x> is an error), and
+//  a pattern needs xlit built with ICU.  Reports the error and returns false.
+static bool checkUseICUForm() {
+    if (UseICU.getNumOccurrences() == 0 || UseICU == "0") return true;
+    if (UseICU.empty() || UseICU[0] == '-') {
+        llvm::errs() << "Error: --use-ICU" << (UseICU.empty() ? "" : "=" + UseICU.getValue())
+                     << ": expected --use-ICU=0 (no ICU) or --use-ICU=<regex> (the transforms ICU applies, by name)\n";
+        return false;
+    }
+    try {
+        std::regex(UseICU.getValue(), std::regex::ECMAScript);
+    } catch (const std::regex_error & e) {
+        llvm::errs() << "Error: --use-ICU=" << UseICU << " is not a regular expression: " << e.what() << "\n";
+        return false;
+    }
+    if (!xlit::ICUTransform::available()) {
+        llvm::errs() << "Error: --use-ICU=" << UseICU << ", but xlit was built without ICU\n";
+        return false;
+    }
+    return true;
+}
+
+//  Whether the --use-ICU pattern matches a transform of the run: one of the
+//  transforms that the plan's steps invoke, or (through invoke) those that
+//  their rules invoke, by name or alias.
+static bool icuPatternMatchesInvoked(const ldml::TransformRegistry & registry, TransformAnalyzer & analyzer,
+                                     const ICUPolicy & icu, const TransformAnalysis & a,
+                                     std::set<const ldml::TransformEntry *> & seen) {
+    for (const ldml::TransformStep & step : a.plan.steps) {
+        if (step.kind != ldml::TransformStep::Kind::Transform) continue;
+        const std::string id = step.transform.getText();
+        const ldml::TransformEntry * used = registry.lookup(id);
+        if (icu.selected(used, id)) return true;
+        if (used == nullptr || used->isBuiltIn() || !seen.insert(used).second) continue;
+        if (icuPatternMatchesInvoked(registry, analyzer, icu, analyzer.analyze(used), seen)) return true;
+    }
+    return false;
+}
+
+//  A --use-ICU pattern that selects nothing is an argument error (a misspelt
+//  name would otherwise silently leave every transform to xlit).
+static bool checkUseICUMatches(const ldml::TransformRegistry & registry, TransformAnalyzer & analyzer,
+                               const std::string & label, bool matchedHere, const TransformAnalysis * a) {
+    if (UseICU.getNumOccurrences() == 0 || UseICU == "0" || matchedHere) return true;
+    const ICUPolicy icu;
+    std::set<const ldml::TransformEntry *> seen;
+    if (a != nullptr && icuPatternMatchesInvoked(registry, analyzer, icu, *a, seen)) return true;
+    llvm::errs() << "Error: --use-ICU=" << UseICU << " matches no transform of " << label
+                 << " (its name, or the transforms its rules invoke)\n";
+    return false;
+}
+
 //  The problems of a transform other than those of the transforms its rules
 //  invoke (which ICU may then apply).
 static std::vector<std::string> ownProblems(const TransformAnalysis & a) {
@@ -21489,6 +21546,7 @@ int main(int argc, char *argv[]) {
 
 static int run(int argc, char *argv[]) {
     codegen::ParseCommandLineOptions(argc, argv, {&XlitOptions, &toolio::InputOutputOptions, &FocusedTransformOptions(), &codegen::JIT_InfoOptions, &codegen::InstrumentationOptions});
+    if (!checkUseICUForm()) return 1;
 
     ldml::TransformRegistry registry;
     SelectionRegistry = &registry;
@@ -21535,6 +21593,10 @@ static int run(int argc, char *argv[]) {
         }
         TransformAnalyzer analyzer(registry);
         const TransformAnalysis a = analyzer.analyzeRulesFile(parsed);
+        {
+            const ICUPolicy icu;
+            if (!checkUseICUMatches(registry, analyzer, "rules file " + RulesFile, icu.selected(nullptr, RulesFile), &a)) return 1;
+        }
         if (DivCodeReport) return printDivCodeReportOf(RulesFile, a);
         if (EntityReport) return printEntityReportOf(RulesFile, ldml::ExtractForwardRules(parsed));
         if (ShowPlan) {
@@ -21633,6 +21695,12 @@ static int run(int argc, char *argv[]) {
             llvm::errs() << "(cannot read transform directory " << dir << "; only built-in transforms are known)\n";
         }
         return 1;
+    }
+    {
+        const ICUPolicy icu;
+        TransformAnalyzer probe(registry);
+        if (!checkUseICUMatches(registry, probe, "transform " + TransformName, icu.selected(entry, TransformName),
+                                entry->isBuiltIn() ? nullptr : &probe.analyze(entry))) return 1;
     }
     if (OnlyGroup > 0) {
         if (entry->isBuiltIn()) {

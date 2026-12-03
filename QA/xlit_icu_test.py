@@ -14,7 +14,12 @@
 #  --use-ICU=0.  Any-Name is built in (UnicodeNamePipeline), with the same
 #  result as ICU's, digits named by words; so is Name-Any (NameAnyPipeline),
 #  which matches names more loosely than ICU (see xlit_name_any_test.py), as
-#  --use-ICU=Name-Any shows.  Skipped (passing) if xlit is built without ICU.
+#  --use-ICU=Name-Any shows.  --use-ICU is only --use-ICU=0 or --use-ICU=<regex>
+#  matching a transform of the run (the transform given or a rules file, by name
+#  or path, or a transform its rules invoke): a bare --use-ICU (which once took
+#  the next argument as its pattern, selecting nothing), an empty or invalid
+#  pattern, or one that matches nothing is an argument error (exit status 1).
+#  Skipped (passing) if xlit is built without ICU.
 #
 #  xlit_icu_test.py <xlit binary> [--extended-testing]
 
@@ -28,7 +33,7 @@ from xlit_test_mode import EXTENDED
 RULES = "a b+ c → X ;\nq { b → Z ;\nb → Y ;\n"
 BREAKS = ":: [\u0e01-\u0e5b] ;\n:: Any-BreakInternal ;\n\u0e1e → p ;\n"
 
-# (arguments, input, expected output, or None for exit status 2)
+# (arguments, input, expected output, or None for exit status 2, or an int for that exit status)
 CASES = [
     (["Any-Name"], "a\u00df", "\\N{LATIN SMALL LETTER A}\\N{LATIN SMALL LETTER SHARP S}"),
     (["--use-ICU=0", "Any-Name"], "a\u00df09",
@@ -49,6 +54,14 @@ CASES = [
     (["--rules-file={breaks}"], "a\u0e35\u0e1e", "a\u0e35p"),
     (["--rules-file={breaks}"], "\u0e35\u0e1e", "\u0e35 p"),
     (["--rules-file={breaks}"], "1\u0e35\u0e1e \u0e35\u0e1e", "1\u0e35p \u0e35 p"),
+    (["--use-ICU", "Any-Upper"], "a", 1),
+    (["--use-ICU", "--plan", "Any-Upper"], "", 1),
+    (["--use-ICU=", "Any-Upper"], "a", 1),
+    (["--use-ICU=[", "Any-Upper"], "a", 1),
+    (["--use-ICU=Any-Lower", "Any-Upper"], "a", 1),
+    (["--use-ICU=Any-Lower", "--rules-file={rules}"], "abbc abd", 1),
+    (["--use-ICU=.*rules.txt", "--rules-file={rules}"], "abbc abd", "X aYd"),
+    (["--use-ICU=Any-BreakInternal", "--rules-file={breaks}"], "\u0e35\u0e1e", "\u0e35 p"),
 ]
 
 
@@ -73,7 +86,11 @@ def main():
             argv = [xlit] + [a.format(rules=rules, breaks=breaks) for a in args] + [input]
             run = subprocess.run(argv, capture_output=True)
             got = run.stdout.decode("utf-8", "replace")
-            if want is None:
+            if isinstance(want, int):
+                if run.returncode != want:
+                    failures += 1
+                    print("FAIL %s: want exit status %d, got %d (%r)" % (" ".join(args), want, run.returncode, got))
+            elif want is None:
                 if run.returncode != 2:
                     failures += 1
                     print("FAIL %s: want exit status 2, got %d (%r)" % (" ".join(args), run.returncode, got))

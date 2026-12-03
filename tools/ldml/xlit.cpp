@@ -185,6 +185,11 @@ static cl::opt<bool> NormalizationPeephole("normalization-peephole",
              "over the same characters or more, a set closed under canonical equivalence), across the transforms invoked: "
              "N2(N1(x)) = N2(x), as N1 keeps the text canonically equivalent (default on)"),
     cl::init(true), cl::cat(XlitOptions));
+static cl::opt<bool> UnobservedNormalization("unobserved-normalization",
+    cl::desc("With --normalization-peephole, also omit an NFD or NFC step whose output the rules after it cannot tell "
+             "from its input (ldml::AnalyzeNormalizationSteps: no character it changes matters to them, nor the order "
+             "of marks), when a later normalization step normalizes the same characters again (default on)"),
+    cl::init(true), cl::cat(XlitOptions));
 static cl::opt<bool> ShowNormalizationPeephole("show-normalization-peephole",
     cl::desc("Report each normalization step omitted by --normalization-peephole on the standard error"),
     cl::init(false), cl::Hidden, cl::cat(XlitOptions));
@@ -869,6 +874,8 @@ private:
     const ldml::TransformRegistry & mRegistry;
     //  The NFD status of the transforms invoked (see setNFD_Before).
     ldml::NFD_StatusAnalyzer mNFD_Status{mRegistry};
+    //  The consumers of the normalization steps (see setNormalizationUnobserved).
+    ldml::NormalizationStepAnalyzer mNormalizationSteps{&mRegistry};
     std::map<std::string, TransformAnalysis> mResults;
     std::set<std::string> mInProgress;
     std::map<std::string, ShapeGroups> mShapeGroups;
@@ -1434,6 +1441,29 @@ static void setNFD_Before(ldml::TransformPlan & plan, const std::vector<ldml::Ru
     }
 }
 
+//  Which normalization steps of a plan its rules cannot observe (see
+//  ldml::TransformStep::normalizationUnobserved), from the forward rules of
+//  the transform as extracted, the transform steps matched as in setNFD_Before.
+static void setNormalizationUnobserved(ldml::TransformPlan & plan, const std::vector<ldml::Rule *> & extracted,
+                                       ldml::NormalizationStepAnalyzer & analyzer) {
+    std::map<const ldml::TransformRule *, bool> unobserved;
+    for (const ldml::NormalizationInteraction & r : analyzer.Analyze(extracted)) {
+        //  (A step without consumers needs no analysis: the peephole finds the
+        //  next normalization directly.)
+        unobserved[r.step] = !r.noConsumers && r.D.empty() && !r.markOrderSensitive && r.stoppedAt.empty();
+    }
+    std::vector<const ldml::TransformRule *> rules;
+    for (const ldml::Rule * r : extracted) if (const auto * t = llvm::dyn_cast<ldml::TransformRule>(r)) rules.push_back(t);
+    size_t k = 0;
+    for (ldml::TransformStep & step : plan.steps) {
+        if (step.kind != ldml::TransformStep::Kind::Transform) continue;
+        if (k < rules.size() && rules[k]->getForwardID().getText() == step.transform.getText()) {
+            const auto u = unobserved.find(rules[k++]);
+            step.normalizationUnobserved = u != unobserved.end() && u->second;
+        }
+    }
+}
+
 //  The entity plans of the groups of the rules as given (extracted: the forward
 //  rules), and the step of the plan corresponding to each: the transform rules
 //  delimit the same segments in both, and a segment's group corresponds to the
@@ -1554,6 +1584,7 @@ TransformAnalysis TransformAnalyzer::analyzeRules(const std::vector<ldml::Rule *
         }
         attachFrontLetters(a.plan, frontLetters);
         setNFD_Before(a.plan, extracted, mNFD_Status);
+        setNormalizationUnobserved(a.plan, extracted, mNormalizationSteps);
         //  The pairs left to priority by DisambiguateOrder, as string rules of
         //  the same group (see ldml::TransformStep::stringPriority).
         for (const auto & pr : dstats.prioritized) {
@@ -11137,16 +11168,24 @@ struct NormalizationFrames {
     }
     //  A step applied to the characters of base: Found if it is a normalization
     //  that makes the one over s1 redundant, Transparent if it leaves the text
-    //  as it is (Null), Opaque otherwise.
+    //  as it is (Null), Opaque otherwise.  With unobserved (the normalization's
+    //  consumers cannot tell its output from its input: see
+    //  ldml::TransformStep::normalizationUnobserved), the consumers are
+    //  Transparent as well: the conversion groups and the built-ins other than
+    //  the normalizations (FCD and FCC, which end the consumers, are Opaque).
     static Probe probe(const ldml::TransformStep & step, const UCD::UnicodeSet & base, const UCD::UnicodeSet & s1,
-                       const ldml::TransformRegistry & registry, TransformAnalyzer & analyzer, std::set<std::string> & seen) {
-        if (step.kind != ldml::TransformStep::Kind::Transform) return Probe::Opaque;
+                       const ldml::TransformRegistry & registry, TransformAnalyzer & analyzer, std::set<std::string> & seen,
+                       bool unobserved = false) {
+        if (step.kind != ldml::TransformStep::Kind::Transform) return unobserved ? Probe::Transparent : Probe::Opaque;
         const ldml::TransformEntry * const e = registry.lookup(step.transform.getText());
         if (e == nullptr) return Probe::Opaque;
         const UCD::UnicodeSet scope = step.filter ? base & step.filterSet : base;
         if (e->isBuiltIn()) {
             if (e->canonicalName == "Any-Null") return Probe::Transparent;
-            if (!normalization(e->canonicalName)) return Probe::Opaque;
+            if (!normalization(e->canonicalName)) {
+                const bool fcdOrFCC = e->canonicalName == "Any-FCD" || e->canonicalName == "Any-FCC";
+                return unobserved && !fcdOrFCC ? Probe::Transparent : Probe::Opaque;
+            }
             return ((s1 - scope).empty() && canonicallyClosed(scope)) ? Probe::Found : Probe::Opaque;
         }
         if (!seen.insert(e->canonicalName).second) return Probe::Opaque;
@@ -11154,7 +11193,7 @@ struct NormalizationFrames {
         if (!a.implementable || (ApplyShapeGroups && shapeChoice(registry, analyzer, e).any())) return Probe::Opaque;
         const UCD::UnicodeSet inner = a.plan.filter ? scope & a.plan.filterSet : scope;
         for (const ldml::TransformStep & s : a.plan.steps) {
-            const Probe p = probe(s, inner, s1, registry, analyzer, seen);
+            const Probe p = probe(s, inner, s1, registry, analyzer, seen, unobserved);
             if (p != Probe::Transparent) return p;
         }
         return Probe::Transparent;
@@ -11167,13 +11206,21 @@ struct NormalizationFrames {
         if (top.builtIn == nullptr) return false;
         const ldml::TransformEntry * const e = registry.lookup(top.builtIn->transform.getText());
         if (e == nullptr || e->canonicalName != name) return false;
+        //  The consumers that the analysis of the step covers: the rest of its own
+        //  transform (and the transforms that invokes); those of the transforms
+        //  invoking it must leave the text as it is.
+        const bool unobserved = UnobservedNormalization && top.builtIn->normalizationUnobserved;
         std::set<std::string> seen;
         for (size_t k = frames.size(); k-- > 0; ) {
             const Frame & f = frames[k];
+            const bool own = unobserved && k + 1 == frames.size();
             for (size_t i = f.next; i < f.steps->size(); i++) {
-                switch (probe((*f.steps)[i], f.scope, top.stepScope, registry, analyzer, seen)) {
+                switch (probe((*f.steps)[i], f.scope, top.stepScope, registry, analyzer, seen, own)) {
                     case Probe::Found:
-                        if (ShowNormalizationPeephole) llvm::errs() << "xlit: " << name << " omitted (normalized again by a later step)\n";
+                        if (ShowNormalizationPeephole) {
+                            llvm::errs() << "xlit: " << name << " omitted (normalized again by a later step"
+                                         << (own ? ", its consumers unaffected" : "") << ")\n";
+                        }
                         if (name == "Any-NFD") omittedDecomposition = true;
                         return true;
                     case Probe::Opaque: return false;

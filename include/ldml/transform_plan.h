@@ -466,6 +466,13 @@ struct TransformStep {
     // set by the client after planning): Always if it is in NFD, Preserving if
     // it is when the input of the transform is.
     NFD_Status nfdBefore = NFD_Status::NotGuaranteed;
+    // For :: NFD ; or :: NFC ;, whether the rules after it, up to the next
+    // normalization step, cannot tell its output from its input: no character
+    // it changes matters to them and neither does the order of marks
+    // (AnalyzeNormalizationSteps: D empty, not markOrderSensitive, not stopped;
+    // set by the client after planning).  A later normalization over the same
+    // characters then makes the step redundant.
+    bool normalizationUnobserved = false;
 };
 
 struct TransformPlan {

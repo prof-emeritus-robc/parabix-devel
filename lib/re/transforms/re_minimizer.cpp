@@ -27,7 +27,7 @@ struct RE_Minimizer final : public RE_MemoizingTransformer {
             item = transform(item);
             if (LLVM_UNLIKELY(isa<Alt>(item))) {
                 const Alt & nestedAlt = *cast<Alt>(item);
-                set.reserve(set.capacity() + nestedAlt.size());
+                set.reserve(set.size() + nestedAlt.size());
                 for (RE * const nestedItem : nestedAlt) {
                     assert ("nested Alts should already be flattened!" && !isa<Alt>(nestedItem));
                     if (LLVM_LIKELY(!foundCCToInsertIntoPendingSet(item, pendingSet))) {

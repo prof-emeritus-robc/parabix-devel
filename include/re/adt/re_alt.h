@@ -80,7 +80,7 @@ RE * makeAlt(const iterator begin, const iterator end) {
             // elements to include within the new alt.   Note that recursive flattening
             // is not required, if the elements themselves were created with makeAlt.
             const Alt & nestedAlt = *llvm::cast<Alt>(*i);
-            newAlt.reserve(newAlt.capacity() + nestedAlt.size());
+            newAlt.reserve(newAlt.size() + nestedAlt.size());
             for (RE * a : nestedAlt) {
                 if (llvm::isa<CC>(a)) {
                     combineCC(llvm::cast<CC>(a));

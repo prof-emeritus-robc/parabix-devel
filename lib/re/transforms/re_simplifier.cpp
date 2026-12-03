@@ -27,7 +27,7 @@ RE * transformAlt(Alt * alt) override {
         item = transform(item);
         if (LLVM_UNLIKELY(isa<Alt>(item))) {
             const Alt & alt = *cast<Alt>(item);
-            set.reserve(set.capacity() + alt.size());
+            set.reserve(set.size() + alt.size());
             set.insert(alt.begin(), alt.end());
         }  else {
             set.insert(item);

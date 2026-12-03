@@ -57,7 +57,7 @@ inline RE * makeSeq(const iterator begin, const iterator end) {
             return item;
         } else if (LLVM_UNLIKELY(llvm::isa<Seq>(item))) {
             const Seq & nestedSeq = *llvm::cast<Seq>(item);
-            newSeq.reserve(newSeq.capacity() + nestedSeq.size());
+            newSeq.reserve(newSeq.size() + nestedSeq.size());
             newSeq.insert(newSeq.end(), nestedSeq.begin(), nestedSeq.end());
         } else {
             newSeq.push_back(item);

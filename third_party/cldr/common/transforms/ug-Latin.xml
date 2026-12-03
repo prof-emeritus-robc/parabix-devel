@@ -23,6 +23,11 @@ $space = [$[^[:L:][:M:]]];
 ؛ ↔ ';' ; # ARABIC SEMICOLON
 ؟ ↔ '?' ; # ARABIC QUESTION MARK
 › ↔ ‘ ;
+# apostrophe inside a word: a hamza after a consonant, or a break in a digraph
+$lsuLatinVowel = [aAeEoOuUöÖüÜéÉiI] ;
+ئ ← [:L:] { [’'] } $lsuLatinVowel ;
+ ← [سنڭ] { [’'] } [gGhH] ;
+[[:L:]-$lsuVowels] { ئ → '' ;
 ‹ ↔ ’ ;
 ئ → ;
 # Uyghur Hamza

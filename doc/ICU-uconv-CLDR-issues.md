@@ -557,23 +557,24 @@ its own.
 
   The intent is one space for a run of separators, and the hamza on a vowel
   at the start of a word. `$space = [:Separator:]+` loses the hamza at the
-  start of the text (`alma bala → الما بالا`), and `[$[:Separator:]]`, a
-  separator or the text boundary, at the start of a line (LF is not a
-  separator). A non-letter or the text boundary keeps it in all these places,
-  and after punctuation (`(alma) → (ئالما)`):
+  start of the text (`alma bala → الما بالا`), and a separator or the text
+  boundary, at the start of a line (LF is not a separator). A non-letter or
+  the text boundary keeps it in all these places, and after punctuation
+  (`(alma) → (ئالما)`). In a set, ICU accepts the text boundary `$` only as
+  the last character (`[$[:Separator:]]` is `U_MALFORMED_SET`):
 
   ```
   -[:Separator:]* → ' ';
   -$space = [:Separator:]*;
   +[:Separator:]+ → ' ';
-  +$space = [$[^[:L:][:M:]]];
+  +$space = [[^[:L:][:M:]]$];
   ```
 
   `ldml_trules` rejects the upstream rule ("matches the empty text without
   contexts, indefinitely"). *Fixed locally* (2026-11-21, `12cb62479`, with
-  `+` for both; 2026-12-02, `7b9a255b6` and `d87a6e740`, `$space` as above;
-  with the fixes of the next item): xlit and ICU through xlit (same rules)
-  give `alma bala → ئالما بالا`, `bir alma → بىر ئالما`, `bala → بالا`, and
+  `+` for both; 2026-12-02, `7b9a255b6` and `d87a6e740`, `$space` as
+  `[$[^[:L:][:M:]]]`, which ICU cannot build; `24d79ee77`, as above; with the
+  fixes of the next item): xlit and ICU (`--use-ICU=.*`, same rules) give `alma bala → ئالما بالا`, `bir alma → بىر ئالما`, `bala → بالا`, and
   in the forward direction `بىر  ئالما` (two spaces) `→ bir alma` with one
   space.
 
@@ -612,15 +613,16 @@ its own.
   +::NFC (NFC) ;
   ```
 
-  *Fixed locally* (2026-12-02, `d87a6e740`): in both directions, on NFC and
-  NFD input, xlit and ICU through xlit (same rules) give the expected
+  *Fixed locally* (2026-12-02, `d87a6e740`; for ICU, with `24d79ee77`): in
+  both directions, on NFC and NFD input, xlit and ICU (`--use-ICU=.*`, same
+  rules) give the expected
   output, in NFC (`ئالما → alma`, `ürümchi → ئۈرۈمچى`, `saet → سائەت`), and
   Uyghur text round-trips. Not fixed: the apostrophe inside a word (next
   item).
 
 - **ug-Latin reads every apostrophe as a quotation mark, and drops the hamza
-  after a consonant** (2026-12-02; xlit and ICU through xlit, local rules
-  with the fixes of the two items above). The Latin-script Uyghur alphabet
+  after a consonant** (2026-12-02; xlit and ICU, local rules with the fixes
+  of the two items above). The Latin-script Uyghur alphabet
   uses the apostrophe (`’` U+2019 or `'`) inside a word in two ways: for the
   hamza `ئ` after a consonant (`sen’et` is `سەنئەت`, `mes’ul` is `مەسئۇل`;
   between vowels and at the start of a word the hamza is not written), and
@@ -662,13 +664,16 @@ its own.
   digraph break.
 
   *Fixed locally* (2026-12-02, `f9c6ba132`): with these rules, in both directions, on
-  NFC and NFD input, xlit and ICU through xlit give the same, expected
+  NFC and NFD input, xlit and ICU (`--use-ICU=.*`, with `24d79ee77`) give the same, expected
   output on 31 cases, among them `mu’ellim`, `mu'ellim`, `muellim →
   مۇئەللىم`; `sen’et`, `sen'et → سەنئەت`; `MES’UL → مەسئۇل`; `an’ga`,
   `an'ga → ئانگا`; `as'hab → ئاسھاب`; `ming'hesse → مىڭھەسسە`; `‘söz’ →
   ›سۆز‹` and `’alma → ‹ئالما` (unchanged); and forward `سەنئەت → sen'et`,
   `جۈرئەت → jür'et`, `مۇئەللىم → muellim`. The Uyghur forms round-trip, and
-  the cases of the two items above (84 checks) are unchanged. One reading is
+  the cases of the two items above are unchanged (46 cases, 184 checks in
+  all). (The checks first made of this and the two items above compared
+  xlit with itself: a bare `--use-ICU` selected nothing, see the escapes
+  item below; ICU could not build the rules until `24d79ee77`.) One reading is
   lost: a closing quotation mark `’` between a letter and a vowel with no
   space between them is taken as a hamza. The eight digraph rules that never
   match are kept, as upstream has them.
@@ -683,23 +688,28 @@ its own.
   my-t-my-s0-zawgyi.xml:31     $vowelmedial = [\u102B-\u1030\u1032\1u36\u1037\u103A-\u103F];
   ```
 
-  Tools read these differently. ICU's transform rules take an octal escape
-  only after `\0` (`\0`, then up to three octal digits): `\0a3c` is U+0000
-  followed by `a3c`, while `\103A` is the text `103A` and `\1u36` the text
-  `1u36` (an escaped digit stands for itself). PCRE (`grep -P`) reads `\103`
-  as octal (`C`) when there are fewer than 103 capture groups and as a back
-  reference otherwise, and `[\103]` as `C`; `\1` is always a back reference.
-  icgrep, by design, accepts octal only after `\0` (or as `\o{...}`): `\103`
-  is an error (a back reference to no group) and `[\103]` the set of `1`, `0`
-  and `3`. Before this change, xlit read `\0` as an escaped `0`, unlike ICU.
-  A reading that depends on the tool, on the number of captures or on being
-  within a set is a latent security problem: the same rule text can match
-  different text in different implementations. The octal form is also
-  legacy, and hexadecimal escapes are supported everywhere.
+  Tools read these differently. ICU's transform rules read any backslash
+  followed by an octal digit as an octal escape of up to three digits,
+  counting the first: `\0a3c` is U+0000 followed by `a3c`, `\103A` is `C`
+  followed by `A`, and `\1u36` is U+0001 followed by `u36` (and `\0101` is
+  U+0008 followed by `1`). PCRE (`grep -P`) reads `\103` as octal (`C`) when
+  there are fewer than 103 capture groups and as a back reference otherwise,
+  and `[\103]` as `C`; `\1` is always a back reference. icgrep, by design,
+  accepts octal only after `\0` (`\0` and up to three more octal digits, or
+  `\o{...}`): `\103` is an error (a back reference to no group), `[\103]` the
+  set of `1`, `0` and `3`, and `\0101` is `A`. A reading that depends on the
+  tool, on the number of captures or on being within a set is a latent
+  security problem: the same rule text can match different text in different
+  implementations. The octal form is also legacy, and hexadecimal escapes are
+  supported everywhere.
+
+  xlit's rule parser (2026-12-02, `6443b79a9`) reads octal as icgrep does,
+  only after `\0`, and an escaped digit otherwise stands for itself (`\103` is
+  `103`). It so differs from ICU deliberately, for `\103` and for `\0` with
+  four digits; the CLDR rules no longer contain either form.
 
   *Changed locally* (2026-12-02, `c729f841a`): first, the three escapes were
-  replaced by hexadecimal escapes for exactly the characters ICU reads, so
-  that no tool can read them differently:
+  replaced by hexadecimal escapes, meant to be the characters ICU reads:
 
   ```
   Gurmukhi-InterIndic.xml:65   ਸ\u0000\u0061\u0033\u0063→\uE036; # FALLBACK
@@ -707,13 +717,12 @@ its own.
   my-t-my-s0-zawgyi.xml:31     $vowelmedial = [\u102B-\u1030\u1032\u0031\u0075\u0033\u0036\u1037\u103A-\u103F];
   ```
 
-  That left the transforms unchanged: ICU with the original rules, and ICU
-  through xlit and xlit with the new rules, give the same output on the CLDR
-  test data (und-Latn-t-und-guru, und-Deva-t-und-guru, my-Latn-t-my,
-  my-t-my-s0-zawgyi) and on texts that reach each escape (`ਸ` U+0000 `a3c`,
-  `ြက103A`, the visarga before `1`, `u`, `3`, `6` and U+0001). xlit's rule
-  parser now accepts the `\0` form as ICU does (`\0` and up to three octal
-  digits), and no other octal form.
+  Only the first is ICU's reading. The other two encode the literal reading
+  of xlit's parser, where ICU reads `ြကCA` and the set U+0001, `u`, `3`,
+  `6`; the check that the transforms were unchanged compared xlit with
+  itself (a bare `--use-ICU` took the next argument as its pattern and
+  selected nothing; an argument error since `f5262a0b2`). The change was
+  superseded the same day by the correction below.
 
   *Corrected locally* (2026-12-02, `5d0186324`): the escapes are typos for
   `\u0A3C` (the nukta), `\u103A` (the asat) and `\u1036` (the anusvara), and
@@ -737,17 +746,18 @@ its own.
     the 1,448 of und-Arab-t-und-guru and ur-t-und-guru; Gurmukhi to Latin
     gives `ś` either way. CLDR's test data expected the old output (they
     appear to have been generated with these rules), and the ten files are
-    updated in the same commit to the new output, which xlit and ICU through
-    xlit give alike.
-  - Myanmar-Latin: as written the rule matched `ြက` followed by the text
-    `103A`; real `ြက်` fell to other rules: `ကြက်` (chicken) gave `kyaat`,
+    updated in the same commit to the new output, which xlit and ICU
+    (`--use-ICU=.*`) give alike: all 13 Gurmukhi and Myanmar test files
+    pass with both.
+  - Myanmar-Latin: as ICU read it, the rule matched `ြကCA` (`ြကCA → yet`);
+    real `ြက်` fell to other rules: `ကြက်` (chicken) gave `kyaat`,
     now `kyet`, as `ကျက်` already did. No test case has `ြက်`.
-  - Zawgyi: as written the set held the ASCII `1`, `u`, `3` and `6` and not
+  - Zawgyi: as ICU read it, the set held U+0001, `u`, `3` and `6` and not
     U+1036, so `\u1038 ($vowelmedial) → $1 \u1038;` ("move visarga after other
-    signs") moved a visarga after ASCII text (`ကး1 → က1း`, `ကးu → ကuး`) and
-    left it before an anusvara (`ကးံ` unchanged). Now `ကး1` is kept and
-    `ကးံ → ကံး`. No test case changes (92 of my-t-my-s0-zawgyi's 93 cases
-    pass before and after).
+    signs") moved a visarga after them (`ကးu → ကuး`, `ကး3 → က3း`) and left it
+    before an anusvara (`ကးံ` unchanged). Now `ကးu` is kept and `ကးံ → ကံး`.
+    No test case changes (my-t-my-s0-zawgyi's 93 cases pass before and
+    after, each case as a text of its own).
 
 - **Greek-Latin's breathing rules (Latin→Greek) revisit captures of
   variable length; a restatement without them (a possible submission,

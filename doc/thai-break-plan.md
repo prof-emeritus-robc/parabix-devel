@@ -1,0 +1,266 @@
+# Any-BreakInternal for Thai by bitstreams: implementation plan
+
+Status: plan, 2026-12-03. Nothing below is implemented.
+
+## 1. Scope
+
+`Any-BreakInternal` is ICU's `BreakTransliterator`: it inserts a space at
+word boundaries. Among the CLDR transforms only `Thai-Latin.xml` uses it:
+
+```
+::[[:Thai:] ก-ฺเ-๛];  ::NFD;  ::Thai-ThaiSemi;  ::Any-BreakInternal;
+::Thai-ThaiLogical;  ::ThaiLogical-Latin;  ::NFC;
+```
+
+xlit now runs this stage by ICU (`isICUBuiltIn`, `tools/ldml/xlit.cpp`), so
+Thai-Latin runs in three stages and only with ICU (`--plan`: "steps 1-2
+UTF-8; steps 3-4 Unicode (the built-in Any-BreakInternal); steps 5-6 UTF-8").
+The goal is a native, bitstream-based stage that gives ICU's output exactly,
+within Thai-Latin's global filter. `Any-BreakInternal` used anywhere else (by
+name, or on non-Thai text) stays with ICU.
+
+The references are ICU4C `common/dictbe.cpp` (`ThaiBreakEngine`),
+`common/dictionarydata.cpp` (`BytesDictionaryMatcher::matches`),
+`common/rbbi_cache.cpp` (`DictionaryCache::populateDictionary`),
+`i18n/brktrans.cpp` and `data/brkitr/rules/word.txt`, and the word list
+`data/brkitr/dictionaries/thaidict.txt` (vendored in `third_party/icu`).
+The word list, `dictbe.cpp` and `word.txt` are identical in ICU 77.1 and
+ICU main `b674817ec61e`, so uconv 77.1, ICU4C 78.3 (xlit's `--use-ICU`) and
+ICU4J 78.3 are all valid references.
+
+## 2. What ICU does, exactly
+
+### 2.1 The transliterator
+
+`BreakTransliterator::handleTransliterate` runs a word `BreakIterator` over
+the **whole text** (not only the filtered run it is called for). It inserts
+U+0020 at each boundary b with `offsets.start ≤ b < offsets.limit`, b > 0,
+where the characters on both sides of b are letters or marks (gc L or M).
+
+Within Thai-Latin's filter, every Thai letter or mark is LineBreak=SA, and
+the other Thai characters (digits, ฿, ๏, ๚, ๛) are neither L nor M. So the
+spaces inserted are:
+
+- (a) the dictionary breaks within each range of Thai SA characters (§2.3);
+- (b) a rule boundary between a run's leading marks and its first letter,
+  where the marks do not join what precedes them (§2.2);
+- (c) a rule boundary at the start of a Thai SA run that begins with a letter
+  preceded by an L or M character it does not join with (`漢ภาษา`).
+
+A boundary at the end of a filtered run is never used (b < limit), and the
+characters that follow a Thai SA run in the filter are not L or M.
+
+### 2.2 Rule boundaries and dictionary ranges
+
+In ICU's `word.txt`, Thai SA letters are `$ALetterPlus` (ALetter less CJK,
+plus Complex_Context less Extend and Control). Thai marks are `$Extend`, and
+attach to what precedes them (WB4). So a Thai SA run has no rule boundary
+inside it except possibly one between leading marks and the first letter.
+
+A letter at position F (the first non-mark of the run) **joins** backward
+when the last character before F that is not Extend, Format or ZWJ is
+ALetterPlus, Hebrew_Letter, Numeric or ExtendNumLet (WB5, WB10, WB13b).
+Otherwise (start of text, space, punctuation, CJK, ...) there is a rule
+boundary at F.
+
+`populateDictionary` hands each maximal run of dictionary characters within
+a rule segment to the engine of its first character. The Thai engine's
+`findBreaks` extends it over `[[:Thai:]&[:LineBreak=SA:]]`. So a Thai
+dictionary **range** [S, E) is:
+
+- a maximal Thai SA run, if its first letter joins backward (S is the first
+  character, leading marks included);
+- otherwise the run from F on (the leading marks are a range of their own,
+  which never gets breaks).
+
+### 2.3 `divideUpDictionaryRange`
+
+The engine returns breaks only for ranges of **at least 5** code points
+(`utext_moveIndex32(THAI_MIN_WORD_SPAN = 4) >= rangeEnd` means none). Its
+loop depends only on the current position p, so it defines a successor
+function. The breaks are the path S → succ(S) → … up to E, and a final
+break at E is dropped.
+
+Notation, for positions in [S, E):
+
+- C(p): the lengths of the dictionary words that start at p and end at or
+  before E (`dict->matches`, limited to 20; the Thai list nests at most 5
+  words at a position).
+- W(q) = C(q) ≠ ∅; kmax(q) = max C(q).
+- Good(q) = W(q) ∧ (q + kmax(q) = E ∨ ∃ j ∈ C(q): W(q + j)).
+- LP3(q): ICU's `longestPrefix() ≥ THAI_PREFIX_COMBINE_THRESHOLD (3)`.
+  `matches` counts the character that fails to match, and stops at a word
+  with no extension (`USTRINGTRIE_FINAL_VALUE`) or at E. So LP3(q) holds
+  exactly when t[q..q+2) is a prefix of some word of length ≥ 3 and q + 2 < E:
+  a 2-character test, not a 3-character one.
+- Mark: `[[:Thai:]&[:LineBreak=SA:]&[:M:]]` (plus U+0020, which never occurs
+  in a range).
+- EndWord: Thai SA less U+0E31 and U+0E40..U+0E44. BeginWord: U+0E01..U+0E2E,
+  U+0E40..U+0E44.
+- Suffix: ฯ U+0E2F (PAIYANNOI), ๆ U+0E46 (MAIYAMOK).
+
+succ(p):
+
+1. **Selection.** Sel(p) = 0 if C(p) = ∅. Otherwise:
+   - kmax(p) if p + kmax(p) = E;
+   - else the longest k ∈ C(p) with Good(p + k);
+   - else the **shortest** k ∈ C(p) with W(p + k) (`markCurrent` is called on
+     each candidate, longest first, that a word follows);
+   - else kmax(p).
+
+   e1 = p + Sel(p).
+2. **Resync.** If e1 < E, Sel(p) < 3 (`THAI_ROOT_COMBINE_THRESHOLD`),
+   ¬W(e1), and (Sel(p) = 0 ∨ ¬LP3(e1)): e2 = the least x > e1 with x = E or
+   (EndWord(t[x−1]) ∧ BeginWord(t[x]) ∧ W(x)). Otherwise e2 = e1.
+3. **Marks.** e3 = e2 advanced over Mark characters, not past E.
+4. **Suffixes.** If e3 < E and ¬W(e3):
+   - if t[e3] = ฯ and t[e3−1] ∉ {ฯ, ๆ}: take the ฯ, then also a following ๆ;
+   - if t[e3] = ๆ and t[e3−1] ≠ ๆ: take the ๆ.
+
+   (After a ฯ that is not taken, a ๆ is not looked at.) e4 is the result,
+   and is a break.
+
+uconv confirms these cases: `กกกก` (4 characters) gets no break and `กกกกก`
+gives `กก·กกก`; `เด็กๆ·เล่น·กัน`; `ภาษา·ไทยๆ·ๆ`; `ภาษา·ไทยฯ·ฯ`; `ฯลฯ·ภาษา·ไทย`;
+`ก·ั่·งก·งการ` (marks after a space); `ั่·กงการ·กงจักร` (marks at the start
+of the text); `abcภาษา·ไทย` (Latin joins); `漢·ภาษา·ไทย` (CJK does not).
+
+## 3. Design
+
+The stage works in UTF-8 mode. It indexes each character at its first byte,
+and every Thai character is 3 bytes (E0 B8 xx, E0 B9 xx), so k characters
+within a range are 3k bytes: `Advance`/`Lookahead` by 3k. A 7-bit Thai code
+(the low bits of the code point less U+0E00) is read from the second and
+third bytes.
+
+### 3.1 Kernels
+
+1. **ThaiClasses** (Pablo): Thai SA, Mark, EndWord, BeginWord, ฯ, ๆ, the
+   7-bit code; the WB join classes (ALetterPlus, Hebrew_Letter, Numeric,
+   ExtendNumLet, Extend/Format/ZWJ, as in `word.txt`) and L/M for the
+   neighbours of a run. Output:
+   - the range starts S (with the leading-mark split of §2.2) and ends E (the
+     first byte after a range);
+   - the valid starts (ranges of ≥ 5 characters: S ∧ ¬Lookahead(E, 3j) for
+     j = 1..4);
+   - the rule breaks of §2.1 (b) and (c).
+2. **ThaiDictionary**: for each position, the streams D_k (k = 2..20: a word
+   of length k starts here and ends ≤ E) and Ext2 (t[q..q+2) is a prefix of a
+   word of length ≥ 3). The dictionary is the one part that is not bitwise:
+   see §3.2.
+3. **ThaiSegment** (Pablo): the equations of §2.3 as streams:
+   - W = ∨ D_k, kmax by priority (D_k ∧ ¬∨_{j>k} D_j), Good with
+     Lookahead(W, 3j) and Lookahead(E, 3k);
+   - mutually exclusive selection streams Sel_k (k = 0, 2..20);
+   - Resync(p), evaluated at p by looking ahead 3·Sel;
+   - Stop = (Advance(EndWord, 3) ∧ BeginWord ∧ W) ∨ E;
+   - the mark and suffix steps.
+
+   Lookahead reaches at most 40 characters (120 bytes) ahead.
+
+   The path is computed as the closure R = S ∪ succ(R), by a Pablo `While`
+   whose variable only accumulates. succ of a set of positions is the union
+   of the successors of its members, because each step distributes over
+   union:
+   - `Advance` of `R ∧ Sel_k` by 3k;
+   - `ScanTo(Advance(·, 3), Stop)` for the resync;
+   - `ScanThru` over the bytes of mark characters;
+   - the suffix steps, which are local.
+
+   (`ScanThru` by addition also gives the right result with several markers
+   in one run.) An accumulating loop variable is the form whose carries are
+   kept across blocks: a loop that recomputes its variable loses the carries
+   coming in from the previous block. The number
+   of iterations is the longest path in a block, about 256 / 4 positions.
+
+   Breaks = R ∧ ¬S ∧ ¬E.
+4. **Insertion**: a space before each position of Breaks ∪ RuleBreaks, with
+   xlit's existing UTF-8 insertion kernels (as in `UTF8PipelineBuilder`'s
+   insertions).
+
+### 3.2 The dictionary: why a lookup kernel
+
+The obvious bitstream form is a trie of `Advance(parent, 3) ∧ char` streams,
+or an alternation of the words compiled as a regular expression. Neither is
+practical:
+
+- The Thai trie has 72,022 nodes (depth 1: 46, 2: 1,012, 3: 7,275, 4: 15,029,
+  5: 16,153, …, 20: 4). That is at least 144k Pablo statements. Kernels in
+  the tens of thousands of statements have taken tens of seconds to compile
+  cold (doc/ldml-divcode-plan.md), against the 5 s cold limit for xlit tests.
+- Through the RE compiler, icgrep with the first 200 words as an alternation
+  takes 1.7 s cold (0.04 s warm), and with 2,000 words it does not finish in
+  110 s. (`icgrep -f` with 28 or more patterns fails outright; see §6.)
+
+So **ThaiDictionary** is a lookup kernel, like Name-Any's `NameLookupDecoder`.
+A bitstream prefilter marks the possible word starts: BeginWord or ฯ (two
+words begin with ฯ: `ฯพณฯ`, `ฯลฯ`), a valid 2-prefix, and at least 2
+characters before E. Ext2 is bitwise as well: 988 2-prefixes, grouped by
+first character. At each marked position, the kernel walks a compact trie
+(about 72k nodes, built from `thaidict.txt` at startup, or generated at build
+time) from the node of the 2-prefix, and sets the bits of D_k. Each position
+costs a few trie steps. The kernel name encodes a hash of the word list (the
+object cache keys on names).
+
+A pure-bitstream dictionary remains an experiment for later (§5, step 6).
+
+## 4. xlit integration
+
+- `RulePipelineBuilder::builtIn("Any-BreakInternal")`: native when the stage
+  is applied under a filter whose L/M characters are all Thai SA (Thai-Latin's
+  global filter). Otherwise it is ICU as now (`isICUBuiltIn` becomes
+  conditional on the scope).
+- Plan printing (`--plan`: "(native, Thai)"), `nfd_status.h`, `regionScope`
+  (`--lines`: Thai ranges never cross a line end), and single-character
+  evaluation (identity).
+- Thai-Latin then runs entirely in UTF-8 mode and without ICU
+  (`--use-ICU=0`).
+- The dictionary is found as the CLDR data is: `$PARABIX_ICU_DIR`, else
+  `third_party/icu` of the source tree.
+
+## 5. Steps
+
+0. **Data.** Commit `third_party/icu` (the dictionaries, LICENSE,
+   UPSTREAM.md). Whether it gets a pristine `icu-upstream` branch like
+   `cldr-upstream` is to be decided.
+1. **Reference model** (Python, `QA/`): a direct port of §2 (ranges, rule
+   boundaries, `divideUpDictionaryRange`, the transliterator's L/M test).
+   Check it against uconv (`-x Any-BreakInternal`, `-x Thai-Latin`), ICU4J
+   (`ICU4JRun NAME`) and ICU4C (`xlit --use-ICU`) on:
+   - the edge cases of §2.3, NFD reordering of marks, and Thai next to Latin,
+     CJK, Lao and digits;
+   - random concatenations of dictionary words, with injected typos and
+     unknown syllables (the resync paths);
+   - real Thai text (a corpus is needed).
+2. **Equation model**: the per-position equations of §2.3–3.1 (Sel, Good,
+   Resync, Stop, closure) in Python over whole strings, checked equal to the
+   port. This validates the bitstream formulation before any kernel is
+   written.
+3. **Kernels**: ThaiClasses, ThaiDictionary, ThaiSegment, insertion, each
+   with a kernel test against the equation model (`tests/`).
+4. **xlit**: §4, with self-test cases (≤ 5 s cold, ≤ 1 s warm), and a QA
+   comparison of Thai-Latin, native vs `--use-ICU`, on the corpora of step 1.
+5. **Documentation**: doc/ldml-xlit-coverage.md, and any ICU behaviour worth
+   noting in doc/ICU-uconv-CLDR-issues.md (the 2-character "prefix of 3"; a
+   suffix after ฯ read past the range end).
+6. **Later**: the pure-bitstream dictionary (split by 2-prefix, If-nested),
+   if compile time allows; a scalar path follower as an alternative to the
+   `While`; Lao, Khmer and Burmese, whose engines are the same algorithm with
+   other constants and sets (`LaoBreakEngine` is nearly identical).
+
+## 6. Found on the way
+
+`icgrep -f FILE` fails when FILE has 28 or more patterns, with "icgrep ERROR:
+SmallVector unable to grow. Requested capacity (4294967296) is larger than
+maximum value for size type (4294967295)". 27 patterns work, and the same
+40 words given as one alternation work. This happens with
+`/usr/local/bin/icgrep` and `build22/bin/icgrep`. It is not specific to Thai:
+it was reproduced with 28 random words over `a`–`h`.
+
+## 7. Decisions (2026-12-03)
+
+1. The dictionary is a lookup kernel (§3.2); a pure-bitstream trie is only a
+   later experiment.
+2. The path is a Pablo `While` closure (§3.1).
+3. `third_party/icu` is committed directly on the development branch.
+4. Open: a Thai text corpus to test with.

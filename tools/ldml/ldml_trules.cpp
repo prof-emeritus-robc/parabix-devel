@@ -56,11 +56,12 @@
 //      (unless --quiet), and the counts of each file and in total.
 //  ldml_trules [--xml] [--quiet] --normalization-steps file ...
 //      For each :: NFD ; and :: NFC ; of the forward and backward rules (as
-//      extracted forward rules), the characters it must normalize for the
-//      rules after it (see AnalyzeNormalizationSteps): its consumers, D, the
-//      unreachable characters of the rules, whether the order of marks
-//      matters, and each set of a context with the characters it separates
-//      (passing the membership check if none).  The transforms invoked are
+//      extracted forward rules; with --xml, of the directions the file
+//      defines), the characters it must normalize for the rules after it (see
+//      AnalyzeNormalizationSteps): its consumers, D, the unreachable
+//      characters of the rules, whether the order of marks matters, and each
+//      set of a context with the characters it affects (passing the check if
+//      none).  The transforms invoked are
 //      followed through the registry of the default transform directory.
 //      With --quiet, one line per step.  Then the totals.
 //  ldml_trules [--xml] [--quiet] --components file ...
@@ -96,6 +97,7 @@
 #include <cstdio>
 #include <cstring>
 #include <map>
+#include <regex>
 #include <fstream>
 #include <iostream>
 #include <sstream>
@@ -633,10 +635,27 @@ static std::string briefSet(const UCD::UnicodeSet & s, unsigned limit = 8) {
     return out;
 }
 
+//  The directions of the transform of a CLDR file (its <transform direction=...>,
+//  both by default): {forward, backward}.
+static std::pair<bool, bool> definedDirections(const std::string & xml) {
+    static const std::regex tag("<transform\\s[^>]*>");
+    static const std::regex direction("\\sdirection\\s*=\\s*[\"']([a-z]+)[\"']");
+    std::smatch t, d;
+    if (!std::regex_search(xml, t, tag)) return {true, true};
+    const std::string element = t.str();
+    if (!std::regex_search(element, d, direction)) return {true, true};
+    return {d[1] != "backward", d[1] != "forward"};
+}
+
+//  (directions: those the transform defines; with --xml, a file's direction
+//  attribute, so that the rules of an undefined direction, which may invoke
+//  transforms that do not exist, are not reported.)
 static void reportNormalizationSteps(const std::vector<std::string> & tRules, const std::string & label, bool quiet,
-                                     NormalizationStepAnalyzer & analyzer, NormalizationCounts & total) {
+                                     NormalizationStepAnalyzer & analyzer, NormalizationCounts & total,
+                                     std::pair<bool, bool> directions) {
     const std::vector<Rule *> parsed = parseTransformRules(tRules);
     for (const Extract e : {Extract::Forward, Extract::Backward}) {
+        if (!(e == Extract::Forward ? directions.first : directions.second)) continue;
         const std::vector<NormalizationInteraction> steps = analyzer.Analyze(extract(parsed, e));
         unsigned k = 0;
         for (const NormalizationInteraction & r : steps) {
@@ -645,7 +664,7 @@ static void reportNormalizationSteps(const std::vector<std::string> & tRules, co
             for (const NormalizationSetCheck & c : r.sets) {
                 if (!c.context) continue;
                 contextSets++;
-                contextPass += c.separated.empty();
+                contextPass += c.affected.empty();
             }
             total.steps[r.form]++;
             toolio::stream() << label << (e == Extract::Forward ? " forward " : " backward ") << k << ": " << printRule(r.step);
@@ -672,7 +691,7 @@ static void reportNormalizationSteps(const std::vector<std::string> & tRules, co
             for (const NormalizationSetCheck & c : r.sets) {
                 if (!c.context) continue;
                 toolio::stream() << "    context " << c.set << ": "
-                                 << (c.separated.empty() ? std::string("pass") : "separates " + briefSet(c.separated, 4)) << "\n";
+                                 << (c.affected.empty() ? std::string("pass") : "affects " + briefSet(c.affected, 4)) << "\n";
             }
         }
     }
@@ -957,6 +976,25 @@ static const NormalizationTestCase normalizationTestCases[] = {
     // [:L:] separates é (U+0301 is not a letter); . separates nothing.
     {":: NFD ; [:L:] { a → b ;", "rules 1; D #934; unreachable -; contexts 0/1; order 0"},
     {":: NFD ; . { a → b ;", "rules 1; D #29; unreachable -; contexts 1/1; order 0"},
+    // At several positions, . touches every decomposition: for aé, xlit gives
+    // x U+0301 (after NFD), but x with é left composed.  Which mark follows a
+    // depends on the order of marks.
+    {":: NFD ; a . → x ; :: NFC ;", "rules 1; D #13253; unreachable -; contexts 0/0; order 1"},
+    {":: NFD ; . . { a → b ;", "rules 1; D #13253; unreachable -; contexts 0/1; order 1"},
+    {":: NFD ; a } [:L:] [:L:] → b ;", "rules 1; D #13115; unreachable -; contexts 0/1; order 0"},
+    // A set of Hangul syllables touches only them (their jamo are not in it;
+    // unreachable characters are reported for sets of at most 64).
+    {":: NFD ; [가-힣] → x ;", "rules 1; D #11172; unreachable -; contexts 0/0; order 0"},
+    // Hex writes é and e U+0301 differently: filtered, it touches; unfiltered,
+    // it consumes every character.
+    {":: NFD ; :: [é] Any-Hex ;", "filtered 1; D 00E9; unreachable 00E9; contexts 0/0; order 0"},
+    {":: NFD ; :: [e] Any-Hex ;", "filtered 1; D #25; unreachable -; contexts 0/0; order 0"},
+    {":: NFD ; :: Any-Hex ;", "filtered 1; D #13253; unreachable -; contexts 0/0; order 1"},
+    // A filtered case mapping applies character by character: e and é both
+    // in the filter, with U+0301, are not separated.
+    {":: NFD ; :: [e é \\u0301] Lower ;", "filtered 1; D #174; unreachable 00E9; contexts 0/0; order 1"},
+    // BreakInternal commutes with the normalization.
+    {":: NFD ; :: Any-BreakInternal ; a → b ;", "rules 1; D #29; unreachable -; contexts 0/0; order 0"},
     // The consumers end at the next normalization step.
     {":: NFD ; a → b ; :: NFC ; c → d ;", "rules 1; D #29; unreachable -; contexts 0/0; order 0"},
     // A set with some marks but not all: the order of marks matters.
@@ -991,7 +1029,7 @@ static std::string normalizationSummary(const NormalizationInteraction & r) {
     for (const NormalizationSetCheck & c : r.sets) {
         if (!c.context) continue;
         contexts++;
-        pass += c.separated.empty();
+        pass += c.affected.empty();
     }
     std::string s = r.rules ? "rules " + std::to_string(r.rules) + "; " : "";
     if (!r.filteredTransforms.empty()) s += "filtered " + std::to_string(r.filteredTransforms.size()) + "; ";
@@ -2295,7 +2333,8 @@ static int run(int argc, char * argv[]) {
                     }
                     registryLoaded = true;
                 }
-                reportNormalizationSteps(tRules, f, quiet, normalizationAnalyzer, normalizationTotal);
+                reportNormalizationSteps(tRules, f, quiet, normalizationAnalyzer, normalizationTotal,
+                                         xml ? definedDirections(text) : std::make_pair(true, true));
             } else if (components) {
                 reportComponents(tRules, f, quiet);
             } else if (nfdPreserving) {
@@ -2344,7 +2383,7 @@ static int run(int argc, char * argv[]) {
             const unsigned analyzed = s.second - normalizationTotal.noConsumers[f];
             toolio::stream() << "Total " << f << ": " << s.second << " steps, " << normalizationTotal.noConsumers[f]
                              << " without consumers; of the other " << analyzed << ": " << normalizationTotal.stopped[f]
-                             << " stopping at another transform, " << normalizationTotal.emptyD[f] << " with D empty, "
+                             << " stopping at a transform not followed, " << normalizationTotal.emptyD[f] << " with D empty, "
                              << normalizationTotal.contextPass[f] << " with every context set passing, "
                              << normalizationTotal.unreachable[f] << " with unreachable rule characters, "
                              << normalizationTotal.orderSensitive[f] << " sensitive to the order of marks\n";

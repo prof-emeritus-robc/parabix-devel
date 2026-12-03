@@ -1329,10 +1329,12 @@ bool Is_NFD_Preserving(const std::vector<Rule *> & group, NFD_PreservationFailur
 //    conversion rules, whose source sides (contexts and texts to replace) are
 //    matched against N's output, and the filtered transform rules :: [F] X ;
 //    of the built-in transforms (Null, Remove, the case mappings, the Hex
-//    forms, Name), which apply to the characters of F.  Unfiltered,
-//    those transforms are taken to commute with N (Null, Remove of everything,
-//    the case mappings, which map canonically equivalent texts to canonically
-//    equivalent texts).  Given a registry, the rules of another transform
+//    forms, Name, BreakInternal), which apply to the characters of F.
+//    Unfiltered, those transforms are taken to commute with N (Null, Remove
+//    of everything, the case mappings, which map canonically equivalent texts
+//    to canonically equivalent texts, and BreakInternal, which inserts spaces
+//    between the words of scripts without decompositions), except the Hex
+//    forms and Name, which consume every character.  Given a registry, the rules of another transform
 //    invoked (:: X ;) are consumers in turn (invoked), up to a normalization
 //    step within them, which ends the consumers; its filter, if any, is
 //    ignored, which can only add to D.  Without a registry, or for a transform
@@ -1344,34 +1346,46 @@ bool Is_NFD_Preserving(const std::vector<Rule *> & group, NFD_PreservationFailur
 //    contributes its characters) and the filters F.  A set S *separates* a
 //    character x with a canonical decomposition if x and the characters of
 //    NFD(x) are not all in S or all outside it: at x, S matches the text
-//    differently depending on whether x is decomposed.  A set passes the
-//    membership check if it separates no character.  Few general sets pass:
-//    . does, but [:L:] does not (é is a letter, its U+0301 is not), nor [:M:]
-//    (à is not a mark, its U+0300 is), nor [^[:L:][:M:]] (΅ U+0385 is a
-//    symbol, its U+0301 is not).
+//    differently depending on whether x is decomposed.  S *touches* x if x or
+//    a character of NFD(x) is in S.  What matters depends on how S is used:
+//    - at one position (a context that is a single set, which sees only the
+//      character next to the text, or the filter of a built-in applied
+//      character by character), the characters it separates;
+//    - at several positions (any set of a text to replace or of another
+//      context, and the filters of Hex and Name, which write x and NFD(x)
+//      differently), the characters it touches: a set holding x and all of
+//      NFD(x) still matches one position or several.  (:: NFD ; a . → x ;
+//      :: NFC ; gives x U+0301 for aé, but x if é is left composed.)
+//    These are the characters the set *affects*; a set passes the check if it
+//    affects none.  Few general sets pass at one position: . does, but [:L:]
+//    does not (é is a letter, its U+0301 is not), nor [:M:] (à is not a mark,
+//    its U+0300 is), nor [^[:L:][:M:]] (΅ U+0385 is a symbol, its U+0301 is
+//    not); at several positions, only the sets without any character of a
+//    decomposition pass.
 //  - N changes the characters NFD_QC=N (NFD) or NFC_QC=N or M (NFC); D is
 //    those of them that some set of the consumers makes matter, within the
-//    step's filter, if any: for NFD, each character separated by a set; for
-//    NFC, each character c that may take part in forming a separated
+//    step's filter, if any: for NFD, each character affected by a set; for
+//    NFC, each character c that may take part in forming an affected
 //    character x: x itself, a character with the same NFD as x, or a
 //    character whose NFD shares a character of NFD(x) other than its first
 //    (U+0308 for ü).  N applied only around the characters of D (with the
 //    marks around them) is meant to give the consumers the same matches as N
 //    applied to the whole text, apart from the order of marks.
-//  - The order of marks matters if a set contains some marks (ccc > 0) but
-//    not all: runs of marks not in canonical order must then be normalized as
-//    well (markOrderSensitive).
+//  - The order of marks matters if a set used at one position contains some
+//    marks (ccc > 0) but not all, or a set used at several positions contains
+//    any (which marks it matches, in which order, depends on their order):
+//    runs of marks not in canonical order must then be normalized as well
+//    (markOrderSensitive).
 //  - The unreachable characters are those of the consumers' sets that N
 //    never leaves in its output (NFD_QC=N for NFD, NFC_QC=N for NFC): a rule
 //    whose text has one cannot match there.  They are reported for the sets of
 //    at most 64 characters (typically the literal characters of rules), not
 //    for property sets such as [:L:].
-//  The check is per character: it is exact for sets matched one character at
-//  a time, which is every set of a pattern.
 struct NormalizationSetCheck {
     std::string set;                    // the set expression, as printed
     bool context = false;               // in a before or after context
-    UCD::UnicodeSet separated;          // the characters it separates (empty: passes)
+    bool severalPositions = false;      // used at several positions (anywhere)
+    UCD::UnicodeSet affected;           // the characters it separates or touches (empty: passes)
 };
 struct NormalizationInteraction {
     const TransformRule * step = nullptr;

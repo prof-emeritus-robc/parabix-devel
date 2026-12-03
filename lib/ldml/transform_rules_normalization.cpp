@@ -44,9 +44,17 @@ std::string builtIn(const TransformID & id) {
     if (!source.empty() && source != "any") return "";
     const std::string target = lower(id.getTarget());
     static const char * const names[] = {"nfd", "nfc", "nfkd", "nfkc", "fcd", "fcc", "null", "remove",
-                                         "lower", "upper", "title", "casefold", "hex", "name"};
+                                         "lower", "upper", "title", "casefold", "hex", "name", "breakinternal"};
     for (const char * n : names) if (target == n) return target;
+    if (target.compare(0, 4, "hex/") == 0) return "hex";
     return "";
+}
+
+//  A built-in that writes each character of its filter as a text of its own
+//  (an escape or a name), so that a character and its NFD give texts that are
+//  not canonically equivalent.
+bool writesCharacters(const std::string & b) {
+    return b == "hex" || b == "name";
 }
 
 bool isNormalization(const std::string & b) {
@@ -123,6 +131,34 @@ UnicodeSet separated(const UnicodeSet & s, const Decompositions & dc) {
     return result;
 }
 
+//  The characters with a decomposition that a set touches: those in the set
+//  or with a character of their NFD in it (a superset of those it separates).
+//  At several positions of a pattern, a set that contains a character and
+//  every character of its NFD still matches differently: one position
+//  against several.
+UnicodeSet touched(const UnicodeSet & s, const Decompositions & dc) {
+    UnicodeSet result;
+    if (s.empty()) return result;
+    if (s.count() <= 1024) {
+        //  The decomposable characters of s and those whose NFD contains one
+        //  of its characters.
+        for (const auto & range : s) {
+            for (codepoint_t a = range.first; a <= range.second; a++) {
+                if (dc.nfd.count(a)) result.insert(a);
+                const auto in = dc.containing.find(a);
+                if (in != dc.containing.end()) for (codepoint_t x : in->second) result.insert(x);
+            }
+        }
+        return result;
+    }
+    for (const auto & e : dc.nfd) {
+        bool in = s.contains(e.first);
+        for (size_t i = 0; !in && i < e.second.size(); i++) in = s.contains(e.second[i]);
+        if (in) result.insert(e.first);
+    }
+    return result;
+}
+
 //  A set as an ordered key: its intervals (UnicodeSet's operator< is the
 //  subset order, not a total order).
 using Intervals = std::vector<std::pair<codepoint_t, codepoint_t>>;
@@ -138,6 +174,28 @@ using SetKey = std::pair<std::string, Intervals>;
 
 enum class Ending {Continues, Normalization, Stopped};
 
+//  How the consumers use a set: in a context, and at several positions (see
+//  NormalizationSetCheck::severalPositions).
+struct SetUse {
+    bool context = false;
+    bool severalPositions = false;
+    void add(const SetUse & u) {
+        context = context || u.context;
+        severalPositions = severalPositions || u.severalPositions;
+    }
+};
+
+//  A pattern that is a single set (through the variables naming it), matched
+//  at one position.
+bool isSingleSet(const RE * re) {
+    while (const Name * n = dyn_cast_or_null<Name>(re)) {
+        if (CharSetAnalysis::isSet(n)) return true;
+        if (isFunctionCall(n) || n->getDefinition() == nullptr) return false;
+        re = n->getDefinition();
+    }
+    return re != nullptr && CharSetAnalysis::isSet(re);
+}
+
 //  The consumers found in a list of rules (from a position), with the
 //  transforms they invoke.
 struct ConsumerSummary {
@@ -147,14 +205,14 @@ struct ConsumerSummary {
     std::vector<std::string> invoked;
     std::string stoppedAt;
     Ending ending = Ending::Continues;
-    std::map<SetKey, bool> sets;    // -> in a context
+    std::map<SetKey, SetUse> sets;
 
     void merge(const ConsumerSummary & s) {
         groups += s.groups;
         rules += s.rules;
         filteredTransforms.insert(filteredTransforms.end(), s.filteredTransforms.begin(), s.filteredTransforms.end());
         invoked.insert(invoked.end(), s.invoked.begin(), s.invoked.end());
-        for (const auto & e : s.sets) sets[e.first] = sets[e.first] || e.second;
+        for (const auto & e : s.sets) sets[e.first].add(e.second);
     }
 };
 
@@ -166,7 +224,7 @@ struct NormalizationStepAnalyzer::Impl {
     CharSetAnalysis charSets;
     std::map<const TransformEntry *, ConsumerSummary> invokedCache;
     std::set<const TransformEntry *> active;
-    std::map<Intervals, UnicodeSet> separatedCache;
+    std::map<Intervals, UnicodeSet> separatedCache, touchedCache;
 
     const UnicodeSet & separatedBy(const UnicodeSet & s) {
         Intervals key = intervals(s);
@@ -174,11 +232,29 @@ struct NormalizationStepAnalyzer::Impl {
         if (i == separatedCache.end()) i = separatedCache.emplace(std::move(key), separated(s, Decompositions::get())).first;
         return i->second;
     }
-
-    void addSet(ConsumerSummary & s, const RE * re, bool context) {
-        bool & c = s.sets[SetKey(printUnicodeSet(re), intervals(charSets.setOf(re, true)))];
-        c = c || context;
+    const UnicodeSet & touchedBy(const UnicodeSet & s) {
+        Intervals key = intervals(s);
+        auto i = touchedCache.find(key);
+        if (i == touchedCache.end()) i = touchedCache.emplace(std::move(key), touched(s, Decompositions::get())).first;
+        return i->second;
     }
+
+    void addSet(ConsumerSummary & s, const RE * re, bool context, bool severalPositions) {
+        addSet(s, printUnicodeSet(re), charSets.setOf(re, true), context, severalPositions);
+    }
+    void addSet(ConsumerSummary & s, const std::string & printed, const UnicodeSet & set, bool context, bool severalPositions) {
+        SetUse u;
+        u.context = context;
+        u.severalPositions = severalPositions;
+        s.sets[SetKey(printed, intervals(set))].add(u);
+    }
+    //  A context: a single set is matched at the one position next to the
+    //  text; the sets of any other context, at several.
+    void collectContext(ConsumerSummary & s, const RE * re) {
+        if (isSingleSet(re)) addSet(s, re, true, false);
+        else collect(s, re, true);
+    }
+    //  The sets of a pattern, matched at several positions.
     void collect(ConsumerSummary & s, const RE * re, bool context) {
         if (re == nullptr) return;
         if (isa<Start>(re) || isa<End>(re) || isTextBoundary(re)) return;
@@ -190,7 +266,7 @@ struct NormalizationStepAnalyzer::Impl {
             }
         }
         if (CharSetAnalysis::isSet(re)) {
-            addSet(s, re, context);
+            addSet(s, re, context, true);
             return;
         }
         if (const Seq * seq = dyn_cast<Seq>(re)) {
@@ -216,9 +292,9 @@ struct NormalizationStepAnalyzer::Impl {
                 inGroup = true;
                 s.rules++;
                 const RuleSide * const side = c->getSourceSide(Direction::Forward);
-                collect(s, side->getBeforeContext(), true);
+                collectContext(s, side->getBeforeContext());
                 collect(s, side->getText(), false);
-                collect(s, side->getAfterContext(), true);
+                collectContext(s, side->getAfterContext());
                 continue;
             }
             const TransformRule * const u = dyn_cast<TransformRule>(rule);
@@ -231,9 +307,19 @@ struct NormalizationStepAnalyzer::Impl {
                 return;
             }
             if (!ub.empty()) {
-                if (u->getForwardFilter()) {
+                //  A filtered built-in applies to the characters of its filter,
+                //  one at a time (the filter separates them), except that Hex
+                //  and Name write a character and its NFD differently (they
+                //  touch them), filtered or not.
+                const RE * const filter = u->getForwardFilter();
+                if (filter) {
                     s.filteredTransforms.push_back(printRule(u));
-                    collect(s, u->getForwardFilter(), false);
+                    addSet(s, filter, false, writesCharacters(ub));
+                } else if (writesCharacters(ub)) {
+                    s.filteredTransforms.push_back(printRule(u));
+                    UnicodeSet all;
+                    all.insert_range(0, 0x10FFFF);
+                    addSet(s, "[\\u0000-\\U0010FFFF]", all, false, true);
                 }
                 continue;
             }
@@ -310,25 +396,29 @@ std::vector<NormalizationInteraction> NormalizationStepAnalyzer::Analyze(const s
         r.noConsumers = r.rules == 0 && r.filteredTransforms.empty() && r.stoppedAt.empty() && r.invoked.empty();
         const UnicodeSet & changed = r.form == "NFD" ? dc.nfdChanged : dc.nfcChanged;
         const UnicodeSet & never = r.form == "NFD" ? dc.nfdChanged : dc.nfcNever;
-        UnicodeSet separatedAll;
+        UnicodeSet affectedAll;
         for (const auto & f : s.sets) {
             UnicodeSet set;
             for (const auto & range : f.first.second) set.insert_range(range.first, range.second);
             NormalizationSetCheck check;
             check.set = f.first.first;
-            check.context = f.second;
-            check.separated = mImpl->separatedBy(set);
-            separatedAll = separatedAll + check.separated;
+            check.context = f.second.context;
+            check.severalPositions = f.second.severalPositions;
+            check.affected = check.severalPositions ? mImpl->touchedBy(set) : mImpl->separatedBy(set);
+            affectedAll = affectedAll + check.affected;
             if (set.count() <= 64) r.unreachable = r.unreachable + (set & never);
+            //  Marks in a different order: a set at one position sees another
+            //  mark if it has some marks but not all; at several positions, the
+            //  marks it matches are in another order if it has any.
             const UnicodeSet m = set & dc.marks;
-            if (!m.empty() && !(m == dc.marks)) r.markOrderSensitive = true;
+            if (!m.empty() && (check.severalPositions || !(m == dc.marks))) r.markOrderSensitive = true;
             r.sets.push_back(std::move(check));
         }
         if (r.form == "NFD") {
-            r.D = separatedAll & changed;
+            r.D = affectedAll & changed;
         } else {
             UnicodeSet d;
-            for (const auto & range : separatedAll) {
+            for (const auto & range : affectedAll) {
                 for (codepoint_t x = range.first; x <= range.second; x++) {
                     d.insert(x);
                     const std::u32string & nx = dc.nfd.at(x);

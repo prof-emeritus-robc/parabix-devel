@@ -566,6 +566,19 @@ its own.
   Latin→Greek file. xlit's planner now derives this restatement from the
   family's form (see doc/ldml-xlit-coverage.md).
 
+- **`Lao-Latin.xml` declares the UNGEGN variant but BGN aliases.** Its
+  `<transform>` has `variant="UNGEGN"`, so its canonical ID is
+  `Laoo-Latn/UNGEGN`, but its aliases are `Lao-Latin/BGN` and
+  `und-Latn-t-und-laoo-m0-bgn`. Every other `*-Latin/BGN` alias in CLDR names
+  a BGN transform (the `*-Latin-BGN.xml` files, variant `BGN`). Either the
+  variant or the aliases are wrong; the other UNGEGN transforms (Khmer-Latin,
+  Sinhala-Latin) have UNGEGN aliases (`Khmer-Latin/UNGEGN`,
+  `und-Latn-t-und-khmr-m0-ungegn`). The file is `draft="provisional"`, so ICU
+  does not include it (it is absent from ICU's `translit/root.txt`) and the
+  inconsistency has no effect there. Found 2026-12-03 comparing ICU's
+  transform index (ICU `b674817ec61e`) with the `<transform>` attributes of
+  `third_party/cldr` (CLDR `267bae66`).
+
 ## Planned differences from ICU
 
 Places where xlit differs from ICU on purpose, for consistency and safe

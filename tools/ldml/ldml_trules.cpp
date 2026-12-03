@@ -221,9 +221,10 @@ static const TestCase testCases[] = {
     {"'←' → arrow' 'sign ;", "\\← → arrow\\u0020sign ;\n"},
     {"x → ks ; # change every x into ks", "x → ks ;\n"},
     {"\\u03C0 → p ; \\x{3C0} → p ;", "π → p ;\nπ → p ;\n"},
-    // Octal only with the 0 prefix (\0 and up to 3 octal digits); another
-    // digit after a backslash stands for itself.  (Parser tests only: octal
-    // escapes are not to be written elsewhere.)
+    // Octal only with the 0 prefix (\0 and up to 3 more octal digits), as
+    // icgrep; another digit after a backslash stands for itself.  ICU differs
+    // (\103 is C, \0101 is U+0008 and 1).  (Parser tests only: octal escapes
+    // are not to be written elsewhere.)
     {"\\0101 → x ;", "A → x ;\n"},
     {"\\01018 → x ;", "A8 → x ;\n"},
     {"\\0a3c → x ;", "\\u0000a3c → x ;\n"},

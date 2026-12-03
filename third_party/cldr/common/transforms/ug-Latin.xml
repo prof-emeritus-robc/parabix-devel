@@ -17,7 +17,7 @@ Originally prepared by Waris Abdukerim Janbaz <oyghan@gmail.com> of the Uyghur C
 $lsuVowels = [aAeEoOuUöÖüÜéÉiI’' اەوۇۆۈېى] ;
 $disambig =  ̱ ;
 [:Separator:]+ → ' ';
-$space = [$[^[:L:][:M:]]];
+$space = [[^[:L:][:M:]]$];
 ٫ ↔ ',' $disambig ; # ARABIC DECIMAL SEPARATOR
 ، ↔ ',' ; # ARABIC COMMA
 ؛ ↔ ';' ; # ARABIC SEMICOLON

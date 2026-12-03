@@ -643,7 +643,7 @@ its own.
   An apostrophe between a letter and a vowel, or between `n`, `s` or `ng`
   and a following `g` or `h`, is part of a word; elsewhere (`‘söz’`,
   `’alma`) it is a quotation mark. Before contexts on the converted text
-  tell the cases apart. Four lines, before `‹ ↔ ’ ;`:
+  tell the cases apart. Three rules and a variable, before `‹ ↔ ’ ;`:
 
   ```
    › ↔ ‘ ;
@@ -661,17 +661,17 @@ its own.
   a consonant becomes `'`, the apostrophe the rules already write for the
   digraph break.
 
-  *Tried, not applied* (2026-12-02): with these rules, in both directions, on
+  *Fixed locally* (2026-12-02, `f9c6ba132`): with these rules, in both directions, on
   NFC and NFD input, xlit and ICU through xlit give the same, expected
   output on 31 cases, among them `mu’ellim`, `mu'ellim`, `muellim →
   مۇئەللىم`; `sen’et`, `sen'et → سەنئەت`; `MES’UL → مەسئۇل`; `an’ga`,
   `an'ga → ئانگا`; `as'hab → ئاسھاب`; `ming'hesse → مىڭھەسسە`; `‘söz’ →
   ›سۆز‹` and `’alma → ‹ئالما` (unchanged); and forward `سەنئەت → sen'et`,
   `جۈرئەت → jür'et`, `مۇئەللىم → muellim`. The Uyghur forms round-trip, and
-  the cases of the two items above are unchanged. One reading is lost: a
-  closing quotation mark `’` between a letter and a vowel with no space
-  between them would be taken as a hamza. The eight digraph rules that
-  never match could then be removed.
+  the cases of the two items above (84 checks) are unchanged. One reading is
+  lost: a closing quotation mark `’` between a letter and a vowel with no
+  space between them is taken as a hamza. The eight digraph rules that never
+  match are kept, as upstream has them.
 
 - **Backslash-digit escapes replaced by hexadecimal escapes: a modernization
   of the rules, and a correction of three typos** (2026-12-02). Three rules write a backslash followed by a

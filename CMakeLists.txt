@@ -988,6 +988,11 @@ add_test(
   COMMAND python3 xlit_hex_any_utf8_test.py ${BIN_DIR}/xlit)
 
 add_test(
+  NAME xlit_any_hex_utf8_test
+  WORKING_DIRECTORY ${QA_DIR}
+  COMMAND python3 xlit_any_hex_utf8_test.py ${BIN_DIR}/xlit)
+
+add_test(
   NAME xlit_name_any_test
   WORKING_DIRECTORY ${QA_DIR}
   COMMAND python3 xlit_name_any_test.py ${BIN_DIR}/xlit)

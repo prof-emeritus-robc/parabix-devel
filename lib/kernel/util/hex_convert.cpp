@@ -388,67 +388,83 @@ void kernel::UnicodeHexPipeline(PipelineBuilder & P, StreamSet * Basis, StreamSe
     }
 }
 
-class BixDecodeSurrogates final : public pablo::PabloKernel {
+//
+//  Any-Hex/Java: the characters as UTF-16 code units, on the layout of 4
+//  positions of 8 bits per character (see UTF8_To_Bix4x8_Pipeline and
+//  Unicode_To_Bix4x8_Pipeline): the codepoint big-endian, 00, 000defgh (the
+//  plane), then bits 15..8 and 7..0.  A supplementary character becomes its
+//  surrogate pair in its 4 positions: the high surrogate
+//  110110 (plane - 1)[4 bits] bits[15..10] and the low surrogate
+//  110111 bits[9..0].  A character of the basic multilingual plane keeps its
+//  last 2 positions, as keep says (its first 2, zeroes, are to be deleted).
+//  The layout repeats every 4 positions from the start, so the positions
+//  within a character are those of a repeating pattern.
+//
+class Bix4x8ToUTF16 final : public pablo::PabloKernel {
 public:
-    BixDecodeSurrogates(LLVMTypeSystemInterface & ts, StreamSet * bix2x16Data, StreamSet * UTF16_pairs, StreamSet * UTF16_valid);
+    Bix4x8ToUTF16(LLVMTypeSystemInterface & ts, StreamSet * bix4x8, StreamSet * units, StreamSet * keep);
 protected:
     void generatePabloMethod() override;
 };
 
-BixDecodeSurrogates::BixDecodeSurrogates(LLVMTypeSystemInterface & ts,
-                                     StreamSet * bix2x16Data,
-                                     StreamSet * UTF16_pairs, StreamSet * UTF16_valid)
-        : PabloKernel(ts, "BixDecodeSurrogates",
-                      {Binding{"bix2x16Data", bix2x16Data, FixedRate(), LookAhead(1)}},
-                      {Binding{"UTF16_pairs", UTF16_pairs}, Binding{"UTF16_valid", UTF16_valid}}) {}
+Bix4x8ToUTF16::Bix4x8ToUTF16(LLVMTypeSystemInterface & ts, StreamSet * bix4x8, StreamSet * units, StreamSet * keep)
+        : PabloKernel(ts, "Bix4x8ToUTF16",
+                      {Binding{"bix4x8", bix4x8, FixedRate(), LookAhead(1)}},
+                      {Binding{"units", units}, Binding{"keep", keep}}) {}
 
-void BixDecodeSurrogates::generatePabloMethod() {
+void Bix4x8ToUTF16::generatePabloMethod() {
     pablo::PabloBuilder pb(getEntryScope());
     BixNumCompiler bnc(pb);
-    // Get the input stream sets.
-    std::vector<PabloAST *> bix2x16Data = getInputStreamSet("bix2x16Data");
-    PabloAST * firstUnits = pb.createRepeat(1, pb.getInteger(0x55, 8));
-    PabloAST * surrogate1 = pb.createAnd(firstUnits, bnc.NEQ(bix2x16Data, 0));
-    std::vector<Var *> U16_bit(16);
-    for (unsigned i = 0; i < 16; i++) {
-        U16_bit[i] = pb.createVar("U16_" + std::to_string(i), bix2x16Data[i]);
+    std::vector<PabloAST *> bytes = getInputStreamSet("bix4x8");
+    std::vector<PabloAST *> ahead(8);
+    for (unsigned i = 0; i < 8; i++) {
+        ahead[i] = pb.createLookahead(bytes[i], 1);
+    }
+    PabloAST * pos0 = pb.createRepeat(1, pb.getInteger(0x11, 8));
+    PabloAST * pos1 = pb.createRepeat(1, pb.getInteger(0x22, 8));
+    //  The supplementary characters (plane 1 to 16), at their first 3 positions.
+    BixNum plane = bnc.Truncate(bytes, 5);
+    BixNum planeAhead = bnc.Truncate(ahead, 5);
+    PabloAST * supp0 = pb.createAnd(pos0, bnc.NEQ(planeAhead, 0), "supp0");
+    PabloAST * supp1 = pb.createAnd(pos1, bnc.NEQ(plane, 0), "supp1");
+    PabloAST * supp2 = pb.createAdvance(supp1, 1, "supp2");
+    std::vector<Var *> units(8);
+    for (unsigned i = 0; i < 8; i++) {
+        units[i] = pb.createVar("unit" + std::to_string(i), bytes[i]);
     }
     auto nested = pb.createScope();
-    // nested scope calculations
     BixNumCompiler bnc1(nested);
-    PabloAST * surrogate2 = nested.createAdvance(surrogate1, 1);
-    PabloAST * anySurrogate = nested.createOr(surrogate1, surrogate2);
-    const unsigned movedSurrogateBits = 6;
-    // The high surrogate of a codepoint hi:lo (hi = 0x01 to 0x10) is
-    // 110110 (hi - 1)[4 bits] lo[15..10], at the position of hi; the low
-    // surrogate is 110111 lo[9..0], at the position of lo.  At a surrogate1
-    // position, the bits of hi are replaced, not combined.
-    BixNum top4 = bnc1.SubModular(bnc1.Truncate(bix2x16Data, 4), 1);
-    for (unsigned i = 0; i < 4; i++) {
-        unsigned dest = i + movedSurrogateBits;
-        PabloAST * bit_to_move = nested.createAnd(surrogate1, top4[i]);
-        nested.createAssign(U16_bit[dest], nested.createOr(bix2x16Data[dest], bit_to_move));
+    //  The plane less 1 (4 bits), at the first position (by the plane ahead)
+    //  and at the second.
+    BixNum q0 = bnc1.Truncate(bnc1.SubModular(planeAhead, 1), 4);
+    BixNum q1 = bnc1.Truncate(bnc1.SubModular(plane, 1), 4);
+    PabloAST * anySupp = nested.createOr3(supp0, supp1, supp2);
+    PabloAST * notSupp = nested.createNot(anySupp);
+    //  First position: 110110 (plane - 1)[3..2], i.e. 0xD8 | q >> 2.
+    //  Second position: (plane - 1)[1..0] and bits 15..10 (bits 7..2 of the next).
+    //  Third position: 110111 and bits 9..8, i.e. 0xDC | its own bits 1..0.
+    PabloAST * hi = nested.createOr(supp0, supp2);  // bits 7, 6, 4, 3 of D8 and DC
+    for (unsigned i = 0; i < 8; i++) {
+        PabloAST * bit = nested.createAnd(notSupp, bytes[i]);
+        if (i == 7 || i == 6 || i == 4 || i == 3) bit = nested.createOr(bit, hi);
+        if (i == 2) bit = nested.createOr(bit, supp2);
+        if (i < 2) {
+            bit = nested.createOr(bit, nested.createAnd(supp0, q0[i + 2]));
+            bit = nested.createOr(bit, nested.createAnd(supp2, bytes[i]));
+        }
+        if (i < 6) {
+            bit = nested.createOr(bit, nested.createAnd(supp1, ahead[i + 2]));
+        } else {
+            bit = nested.createOr(bit, nested.createAnd(supp1, q1[i - 6]));
+        }
+        nested.createAssign(units[i], bit);
     }
-    //  Move bits 10 to 15 of the second of the pair to bits 0 to 5 of the first.
-    PabloAST * notSurrogate1 = nested.createNot(surrogate1);
-    for (unsigned i = 0; i < movedSurrogateBits; i++) {
-        unsigned base = 16 - movedSurrogateBits;
-        PabloAST * bitAhead = nested.createLookahead(bix2x16Data[base + i], 1);
-        nested.createAssign(U16_bit[i], nested.createOr(nested.createAnd(notSurrogate1, bix2x16Data[i]),
-                                                        nested.createAnd(surrogate1, bitAhead)));
-    }
-    // Set the upper bits of surrogate units  0xD8xx/DCxx
-    nested.createAssign(U16_bit[15], nested.createOr(bix2x16Data[15], anySurrogate));
-    nested.createAssign(U16_bit[14], nested.createOr(bix2x16Data[14], anySurrogate));
-    nested.createAssign(U16_bit[13], nested.createAnd(bix2x16Data[13], nested.createNot(anySurrogate)));
-    nested.createAssign(U16_bit[12], nested.createOr(bix2x16Data[12], anySurrogate));
-    nested.createAssign(U16_bit[11], nested.createOr(bix2x16Data[11], anySurrogate));
-    // Bit 10 distinguishes the low surrogate (0xDC00) from the high one (0xD800).
-    nested.createAssign(U16_bit[10], nested.createOr(bix2x16Data[10], surrogate2));
-    pb.createIf(surrogate1, nested);
-    writeOutputStreamSet("UTF16_pairs", U16_bit);
-    PabloAST * valid = pb.createOr(surrogate1, pb.createInFile(pb.createNot(firstUnits)));
-    writeOutputStreamSet("UTF16_valid", std::vector<PabloAST *>{valid});
+    pb.createIf(pb.createOr3(supp0, supp1, supp2), nested);
+    writeOutputStreamSet("units", units);
+    //  The first 2 positions are kept only for the supplementary characters.
+    PabloAST * first2 = pb.createOr(pos0, pos1);
+    PabloAST * keep = pb.createInFile(pb.createOr3(pb.createNot(first2), supp0, supp1));
+    writeOutputStreamSet("keep", std::vector<PabloAST *>{keep});
 }
 
 class JavaEscapedHex final : public pablo::PabloKernel {
@@ -496,23 +512,24 @@ void JavaEscapedHex::generatePabloMethod() {
     writeOutputStreamSet("hexBasis", hexBasis);
 }
 
-void kernel::JavaHexPipeline(PipelineBuilder & P, StreamSet * U21_in, StreamSet * U21_out) {
-
-    StreamSet * Bix2x16 = P.CreateStreamSet(16);
-    P.CreateKernelCall<BixSplit>(U21_in, Bix2x16);
-
-    StreamSet * UTF16_pairs = P.CreateStreamSet(16);
-    StreamSet * UTF16_valid = P.CreateStreamSet(1);
-    P.CreateKernelCall<BixDecodeSurrogates>(Bix2x16, UTF16_pairs, UTF16_valid);
-
-    StreamSet * UTF16_basis = P.CreateStreamSet(16);
-    FilterByMask(P, UTF16_valid, UTF16_pairs, UTF16_basis);
+void kernel::JavaHexPipeline(PipelineBuilder & P, StreamSet * Basis, StreamSet * Out, bool UTF8) {
 
     StreamSet * Bix4x8 = P.CreateStreamSet(8);
-    P.CreateKernelCall<BixSplit>(UTF16_basis, Bix4x8);
+    if (UTF8) {
+        UTF8_To_Bix4x8_Pipeline(P, Basis, Bix4x8);
+    } else {
+        Unicode_To_Bix4x8_Pipeline(P, Basis, Bix4x8);
+    }
+
+    StreamSet * Units = P.CreateStreamSet(8);
+    StreamSet * keep = P.CreateStreamSet(1);
+    P.CreateKernelCall<Bix4x8ToUTF16>(Bix4x8, Units, keep);
+
+    StreamSet * UTF16_bytes = P.CreateStreamSet(8);
+    FilterByMask(P, keep, Units, UTF16_bytes);
 
     StreamSet * Bix8x4 = P.CreateStreamSet(4);
-    P.CreateKernelCall<BixSplit>(Bix4x8, Bix8x4);
+    P.CreateKernelCall<BixSplit>(UTF16_bytes, Bix8x4);
 
     //  Each group of 4 hex digits is preceded by 2 positions for the backslash and u.
     //  SpreadByMask ends its output with the data (the mask itself repeats indefinitely).
@@ -522,10 +539,12 @@ void kernel::JavaHexPipeline(PipelineBuilder & P, StreamSet * U21_in, StreamSet 
     StreamSet * ExpandedBix4 = P.CreateStreamSet(4);
     SpreadByMask(P, expand_mask, Bix8x4, ExpandedBix4);
 
-    StreamSet * Hex8 = P.CreateStreamSet(8);
+    StreamSet * Hex8 = UTF8 ? Out : P.CreateStreamSet(8);
     P.CreateKernelCall<JavaEscapedHex>(ExpandedBix4, expand_mask, Hex8);
 
-    P.CreateKernelCall<ZeroExtendASCII_to_U21>(Hex8, U21_out);
+    if (!UTF8) {
+        P.CreateKernelCall<ZeroExtendASCII_to_U21>(Hex8, Out);
+    }
 }
 
 class CHexInsertMarks final : public pablo::PabloKernel {
@@ -789,30 +808,41 @@ void kernel::XMLHexPipeline(PipelineBuilder & P, StreamSet * Basis, StreamSet * 
 
 //
 //  Any-Hex/XML10: each codepoint as &#, its value in decimal and ;  (1 to 7
-//  digits, without leading zeroes).  The codepoint is converted to 7 decimal
-//  digits of 4 bits (BCD) by BixNum division, which the XML pipeline then
-//  splits, spreads and converts to ASCII as it does hexadecimal digits.
+//  digits, without leading zeroes).  The codepoint, on the layout of 4
+//  positions of 8 bits per character (see Bix4x8ToUTF16), is converted to 8
+//  decimal digits of 4 bits (BCD, the first being 0) by BixNum division, 2
+//  digits to a position, the most significant first, which the XML pipeline
+//  then splits, spreads and converts to ASCII as it does hexadecimal digits.
+//  The value is assembled at the first position of each character from the
+//  3 positions after it, and its digits are moved to their positions.
 //
-class U21ToBCD final : public pablo::PabloKernel {
+class Bix4x8ToBCD final : public pablo::PabloKernel {
 public:
-    U21ToBCD(LLVMTypeSystemInterface & ts, StreamSet * U21, StreamSet * BCD);
+    Bix4x8ToBCD(LLVMTypeSystemInterface & ts, StreamSet * bix4x8, StreamSet * BCD);
 protected:
     void generatePabloMethod() override;
 };
 
-U21ToBCD::U21ToBCD(LLVMTypeSystemInterface & ts, StreamSet * U21, StreamSet * BCD)
-        : PabloKernel(ts, "U21ToBCD", {Binding{"U21", U21}}, {Binding{"BCD", BCD}}) {}
+Bix4x8ToBCD::Bix4x8ToBCD(LLVMTypeSystemInterface & ts, StreamSet * bix4x8, StreamSet * BCD)
+        : PabloKernel(ts, "Bix4x8ToBCD", {Binding{"bix4x8", bix4x8, FixedRate(), LookAhead(3)}}, {Binding{"BCD", BCD}}) {}
 
-void U21ToBCD::generatePabloMethod() {
+void Bix4x8ToBCD::generatePabloMethod() {
     pablo::PabloBuilder pb(getEntryScope());
     BixNumCompiler bnc(pb);
-    BixNum value = getInputStreamSet("U21");
+    std::vector<PabloAST *> bytes = getInputStreamSet("bix4x8");
+    //  The codepoint: bits 20..16, 15..8 and 7..0 at 1, 2 and 3 positions ahead.
+    BixNum value(21);
+    for (unsigned i = 0; i < 8; i++) {
+        value[i] = pb.createLookahead(bytes[i], 3);
+        value[8 + i] = pb.createLookahead(bytes[i], 2);
+        if (i < 5) value[16 + i] = pb.createLookahead(bytes[i], 1);
+    }
     // The widths of the successive quotients by 10 of a codepoint (at most
     // 1114111): 111411 < 2^17, 11141 < 2^14, 1114 < 2^11, 111 < 2^7, 11 < 2^4.
     // Division keeps the width of the dividend, so the quotients are
     // truncated to these.  The last quotient, at most 1, is the 7th digit.
     const unsigned quotientWidth[6] = {17, 14, 11, 7, 4, 1};
-    std::vector<PabloAST *> bcd(28, pb.createZeroes());
+    std::vector<PabloAST *> bcd(32, pb.createZeroes());
     for (unsigned d = 0; d < 6; d++) {
         BixNum quotient, remainder;
         bnc.Div(value, 10, quotient, remainder);
@@ -823,7 +853,18 @@ void U21ToBCD::generatePabloMethod() {
         value = bnc.Truncate(quotient, quotientWidth[d]);
     }
     bcd[24] = value[0];
-    writeOutputStreamSet("BCD", bcd);
+    //  Position k of a character (0 to 3) receives bits 8 * (3 - k) to
+    //  8 * (3 - k) + 7 of the BCD value, computed at position 0.
+    PabloAST * pos0 = pb.createRepeat(1, pb.getInteger(0x11, 8));
+    std::vector<PabloAST *> out(8);
+    for (unsigned i = 0; i < 8; i++) {
+        PabloAST * bit = pb.createAnd(pos0, bcd[24 + i]);
+        for (unsigned k = 1; k < 4; k++) {
+            bit = pb.createOr(bit, pb.createAdvance(pb.createAnd(pos0, bcd[8 * (3 - k) + i]), k));
+        }
+        out[i] = bit;
+    }
+    writeOutputStreamSet("BCD", out);
 }
 
 //  Two positions are inserted before each group of 8 x 4-bit digits, before its
@@ -908,19 +949,20 @@ void XMLEscapedDecimal::generatePabloMethod() {
     writeOutputStreamSet("filterMask", std::vector<PabloAST *>{filterMask});
 }
 
-void kernel::XMLDecimalPipeline(PipelineBuilder & P, StreamSet * U21_in, StreamSet * U21_out) {
-
-    StreamSet * BCD = P.CreateStreamSet(28);
-    P.CreateKernelCall<U21ToBCD>(U21_in, BCD);
-
-    StreamSet * Bix2x16 = P.CreateStreamSet(16);
-    P.CreateKernelCall<BixSplit>(BCD, Bix2x16);
+void kernel::XMLDecimalPipeline(PipelineBuilder & P, StreamSet * Basis, StreamSet * Out, bool UTF8) {
 
     StreamSet * Bix4x8 = P.CreateStreamSet(8);
-    P.CreateKernelCall<BixSplit>(Bix2x16, Bix4x8);
+    if (UTF8) {
+        UTF8_To_Bix4x8_Pipeline(P, Basis, Bix4x8);
+    } else {
+        Unicode_To_Bix4x8_Pipeline(P, Basis, Bix4x8);
+    }
+
+    StreamSet * BCD = P.CreateStreamSet(8);
+    P.CreateKernelCall<Bix4x8ToBCD>(Bix4x8, BCD);
 
     StreamSet * Bix8x4 = P.CreateStreamSet(4);
-    P.CreateKernelCall<BixSplit>(Bix4x8, Bix8x4);
+    P.CreateKernelCall<BixSplit>(BCD, Bix8x4);
 
     // Every codepoint takes 10 positions: &# and ; around 7 digits.
     StreamSet * insertMarks = P.CreateStreamSet(1);
@@ -936,10 +978,12 @@ void kernel::XMLDecimalPipeline(PipelineBuilder & P, StreamSet * U21_in, StreamS
     StreamSet * filterMask = P.CreateStreamSet(1);
     P.CreateKernelCall<XMLEscapedDecimal>(expandedBix4, spreadMask, Dec8, filterMask);
 
-    StreamSet * EncodedU8 = P.CreateStreamSet(8);
+    StreamSet * EncodedU8 = UTF8 ? Out : P.CreateStreamSet(8);
     FilterByMask(P, filterMask, Dec8, EncodedU8);
 
-    P.CreateKernelCall<ZeroExtendASCII_to_U21>(EncodedU8, U21_out);
+    if (!UTF8) {
+        P.CreateKernelCall<ZeroExtendASCII_to_U21>(EncodedU8, Out);
+    }
 }
 
 class PerlEscapedHex final : public pablo::PabloKernel {

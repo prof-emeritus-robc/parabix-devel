@@ -880,6 +880,18 @@ std::u32string RuleTextParser::parseEscape() {
         case 'u': return parseHex(4, 4);
         case 'U': return parseHex(8, 8);
         case 'x': return parseHex(2, 2);
+        case '0': {
+            //  The legacy octal form, accepted only with the 0 prefix (as ICU
+            //  and icgrep do): \0 and up to 3 more octal digits.  Another digit
+            //  after a backslash stands for itself (\103 is 103, not C as in
+            //  PCRE), so that no reading depends on context.
+            char32_t cp = 0;
+            for (unsigned digits = 0; digits < 3 && more() && cur() >= '0' && cur() <= '7'; digits++) {
+                cp = cp * 8 + (cur() - '0');
+                mPos++;
+            }
+            return cp;
+        }
         case 'N':
             ParseFailure("Named character escapes \\N{...} are not supported");
         case 'a': return 0x07;

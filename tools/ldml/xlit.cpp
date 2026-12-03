@@ -194,6 +194,10 @@ static cl::opt<bool> RemoveUnreachable("remove-unreachable-rules",
     cl::desc("Leave out the conversion rules that cannot match after a normalization step, which never leaves a "
              "character they need (see ldml::RemoveUnreachableRules) (default on)"),
     cl::init(true), cl::cat(XlitOptions));
+static cl::opt<bool> NFD_OrderingOnly("nfd-ordering-only",
+    cl::desc("Apply an NFD step whose characters (its filters and those it is applied within) have no canonical "
+             "decomposition as the canonical ordering of their marks alone, which is what it does (default on)"),
+    cl::init(true), cl::cat(XlitOptions));
 static cl::opt<bool> ShowNormalizationPeephole("show-normalization-peephole",
     cl::desc("Report each normalization step omitted by --normalization-peephole on the standard error"),
     cl::init(false), cl::Hidden, cl::cat(XlitOptions));
@@ -11081,6 +11085,44 @@ private:
 static const TransformAnalyzer::ShapeChoice & shapeChoice(const ldml::TransformRegistry & registry, TransformAnalyzer & analyzer,
                                                           const ldml::TransformEntry * entry);
 
+//  The characters with a canonical decomposition (the Hangul syllables included).
+static const UCD::UnicodeSet & canonicalDecomposables() {
+    static const UCD::UnicodeSet d = [] {
+        using namespace UCD;
+        auto * const dt = llvm::cast<EnumeratedPropertyObject>(getPropertyObject(property_t::dt));
+        return dt->GetCodepointSet(DT_ns::Can) + UnicodeSet(0xAC00, 0xD7A3);
+    }();
+    return d;
+}
+
+//  The canonical ordering of the marks of a scope (see NormalizationFrames::
+//  orderingScope): the classes of the marks (ccc > 0) of the scope, then the
+//  bits of their keys, the ranks of their combining classes among those of
+//  the scope (1 for the lowest).  The keys order the marks as their classes
+//  do, in fewer bits.  Empty if the scope has no marks.
+static std::vector<re::CC *> canonicalOrderClasses(const UCD::UnicodeSet & scope) {
+    auto * const ccc = llvm::cast<UCD::EnumeratedPropertyObject>(UCD::getPropertyObject(UCD::ccc));
+    std::vector<std::pair<unsigned, UCD::UnicodeSet>> classes;     // (combining class, its marks in the scope)
+    for (unsigned v = 0; v < std::size(UCD::CCC_ns::enum_val); v++) {
+        if (UCD::CCC_ns::enum_val[v] == 0) continue;
+        const UCD::UnicodeSet marks = scope & ccc->GetCodepointSet(v);
+        if (!marks.empty()) classes.emplace_back(UCD::CCC_ns::enum_val[v], marks);
+    }
+    if (classes.empty()) return {};
+    std::sort(classes.begin(), classes.end(), [](const auto & a, const auto & b) {return a.first < b.first;});
+    unsigned bits = 1;
+    while ((1u << bits) <= classes.size()) bits++;
+    UCD::UnicodeSet all;
+    std::vector<UCD::UnicodeSet> keyBits(bits);
+    for (size_t r = 0; r < classes.size(); r++) {
+        all = all + classes[r].second;
+        for (unsigned j = 0; j < bits; j++) if (((r + 1) >> j) & 1) keyBits[j] = keyBits[j] + classes[r].second;
+    }
+    std::vector<re::CC *> ccs{re::makeCC(all, &cc::Unicode)};
+    for (const UCD::UnicodeSet & k : keyBits) ccs.push_back(re::makeCC(k, &cc::Unicode));
+    return ccs;
+}
+
 //  Whether a set is closed under canonical equivalence: a character is in it
 //  if and only if all the characters of its canonical decomposition are.
 static bool canonicallyClosed(const UCD::UnicodeSet & set) {
@@ -11252,6 +11294,20 @@ struct NormalizationFrames {
         if (ShowNFC_InputNFD) llvm::errs() << "xlit: Any-NFC with InputIsNFD\n";
         return NormalizationInput::InputIsNFD;
     }
+    //  The characters of Any-NFD, about to be applied by the step being applied
+    //  directly, if none of them has a canonical decomposition (--nfd-ordering-
+    //  only): the NFD of the runs of them is then the canonical ordering of
+    //  their marks.  nullptr otherwise.
+    const UCD::UnicodeSet * orderingScope(const std::string & name, const ldml::TransformRegistry & registry) const {
+        if (!NFD_OrderingOnly || name != "Any-NFD" || frames.empty()) return nullptr;
+        const Frame & top = frames.back();
+        if (top.builtIn == nullptr) return nullptr;
+        const ldml::TransformEntry * const e = registry.lookup(top.builtIn->transform.getText());
+        if (e == nullptr || e->canonicalName != name) return nullptr;
+        if (!(top.stepScope & canonicalDecomposables()).empty()) return nullptr;
+        if (ShowNormalizationPeephole) llvm::errs() << "xlit: Any-NFD as canonical ordering (no decompositions in its scope)\n";
+        return &top.stepScope;
+    }
 };
 
 //  (See the entity group kernels.)
@@ -11419,6 +11475,7 @@ private:
     StreamSet * builtIn(const std::string & name, StreamSet * U21);
     StreamSet * normalization(const std::string & name, StreamSet * U21);
     Staged maskedNormalization(const std::string & name, StreamSet * U21, StreamSet * selection = nullptr);
+    StreamSet * canonicalOrder(const UCD::UnicodeSet & scope, StreamSet * U21);
     Staged barrierNormalization(const std::string & name, StreamSet * U21, StreamSet * mask);
     Staged fcc(StreamSet * U21, StreamSet * mask = nullptr);
     Staged fcd(StreamSet * U21);
@@ -11772,6 +11829,10 @@ StreamSet * RulePipelineBuilder::builtIn(const std::string & name, StreamSet * U
     if (name == "Any-BreakInternal" && mNativeThaiBreak) return inStep(thaiBreak(U21));
     if (name == "Any-Null" || (mOmitICUBuiltIns && isICUBuiltIn(name))) return U21;
     if (mFrames->omit(name, mRegistry, mAnalyzer)) return U21;
+    if (const UCD::UnicodeSet * scope = mFrames->orderingScope(name, mRegistry)) {
+        mFrames->input(name, mRegistry);    // (the step is applied: its output is in NFD)
+        return canonicalOrder(*scope, U21);
+    }
     if (name == "Any-NFD" || name == "Any-NFKD" || name == "Any-NFC" || name == "Any-NFKC" || name == "Any-FCC") {
         mNFC_Input = mFrames->input(name, mRegistry);
         StreamSet * const result = activeMask() ? inStep(maskedNormalization(name, U21)) : normalization(name, U21);
@@ -11874,6 +11935,29 @@ StreamSet * RulePipelineBuilder::normalization(const std::string & name, StreamS
     StreamSet * const basis = UTF8_Of(P, U21);
     StreamSet * const composed = NFC_FocusedTransform(NormalizationFocusOptions(), input).build(P, BytesOf(P, basis), basis);
     return U21_Of(P, BasisOf(P, composed));
+}
+
+//  Any-NFD over characters without canonical decompositions (scope; see
+//  NormalizationFrames::orderingScope): the runs of the marks of the scope
+//  (within the active mask) sorted stably by combining class.  No position
+//  changes.
+StreamSet * RulePipelineBuilder::canonicalOrder(const UCD::UnicodeSet & scope, StreamSet * U21) {
+    PipelineBuilder & P = mP;
+    std::vector<re::CC *> ccs = canonicalOrderClasses(scope);
+    if (ccs.empty()) return U21;
+    StreamSet * runs = P.CreateStreamSet(1);
+    P.CreateKernelCall<CharClassesKernel>(std::vector<re::CC *>{ccs[0]}, U21, runs);
+    if (StreamSet * const mask = activeMask()) {
+        StreamSet * const within = P.CreateStreamSet(1);
+        AndCombine(P, runs, mask, within);
+        runs = within;
+    }
+    StreamSet * const keys = P.CreateStreamSet(ccs.size() - 1);
+    P.CreateKernelCall<CharClassesKernel>(std::vector<re::CC *>(ccs.begin() + 1, ccs.end()), U21, keys);
+    StreamSet * const sorted = P.CreateStreamSet(21);
+    SortRuns(P, runs, keys, U21, sorted);
+    SHOW_BIXNUM(sorted);
+    return sorted;
 }
 
 //  A normalization within a filter.  As in ICU, each run of the characters of
@@ -15564,6 +15648,7 @@ private:
     StreamSet * builtIn(const std::string & name, StreamSet * Basis);
     StreamSet * normalization(const std::string & name, StreamSet * Basis);
     Staged maskedNormalization(const std::string & name, StreamSet * Basis);
+    StreamSet * canonicalOrder(const UCD::UnicodeSet & scope, StreamSet * Basis);
     Staged nameAny(StreamSet * Basis);
     Staged hexDecode(unsigned forms, StreamSet * Basis);
     StreamSet * anyName(StreamSet * Basis);
@@ -16182,6 +16267,10 @@ StreamSet * UTF8PipelineBuilder::builtIn(const std::string & name, StreamSet * B
     if (name == "Any-Null") return Basis;
     if (name == "Any-BreakInternal" && mNativeThaiBreak) return inStep(thaiBreak(Basis));
     if (mFrames->omit(name, mRegistry, mAnalyzer)) return Basis;
+    if (const UCD::UnicodeSet * scope = mFrames->orderingScope(name, mRegistry)) {
+        mFrames->input(name, mRegistry);    // (the step is applied: its output is in NFD)
+        return canonicalOrder(*scope, Basis);
+    }
     if (name == "Any-NFD" || name == "Any-NFKD" || name == "Any-NFC" || name == "Any-NFKC") {
         mNFC_Input = mFrames->input(name, mRegistry);
         StreamSet * const result = mMasks.empty() ? normalization(name, Basis) : inStep(maskedNormalization(name, Basis));
@@ -16352,6 +16441,63 @@ protected:
 private:
     const bool mOuter;
 };
+
+//  The canonical ordering of the marks in UTF-8 (see UTF8PipelineBuilder::
+//  canonicalOrder): from the classes of canonicalOrderClasses at the first
+//  bytes of the characters (Firsts: the marks, then the key bits), the runs to
+//  sort (every byte of the marks, within Mask if given) and the keys of every
+//  byte.  Sorted stably by the keys, the bytes of each mark stay together and
+//  in order, and the marks move as wholes.
+class UTF8_MarkKeys final : public pablo::PabloKernel {
+public:
+    UTF8_MarkKeys(LLVMTypeSystemInterface & ts, StreamSet * Basis, StreamSet * Firsts, StreamSet * Mask, StreamSet * Runs, StreamSet * Keys)
+    : PabloKernel(ts, "UTF8_MarkKeys" + std::to_string(Keys->getNumElements()) + (Mask ? "_m" : ""),
+                  [&] {
+                      Bindings in{Binding{"basis", Basis}, Binding{"firsts", Firsts}};
+                      if (Mask) in.emplace_back("mask", Mask);
+                      return in;
+                  }(),
+                  {Binding{"runs", Runs}, Binding{"keys", Keys}}),
+      mMask(Mask != nullptr) {}
+protected:
+    void generatePabloMethod() override {
+        PabloBuilder pb(getEntryScope());
+        const std::vector<PabloAST *> basis = getInputStreamSet("basis");
+        const std::vector<PabloAST *> firsts = getInputStreamSet("firsts");
+        PabloAST * const prefix = pb.createAnd(basis[7], basis[6]);
+        PabloAST * const prefix34 = pb.createAnd(prefix, basis[5]);
+        PabloAST * const prefix4 = pb.createAnd(prefix34, basis[4]);
+        auto spans = [&](PabloAST * f) {
+            PabloAST * s = pb.createOr(f, pb.createAdvance(pb.createAnd(f, prefix), 1));
+            return pb.createOr3(s, pb.createAdvance(pb.createAnd(f, prefix34), 2), pb.createAdvance(pb.createAnd(f, prefix4), 3));
+        };
+        PabloAST * runs = spans(firsts[0]);
+        if (mMask) runs = pb.createAnd(runs, getInputStreamSet("mask")[0]);
+        std::vector<PabloAST *> keys;
+        for (size_t j = 1; j < firsts.size(); j++) keys.push_back(spans(firsts[j]));
+        writeOutputStreamSet("runs", std::vector<PabloAST *>{runs});
+        writeOutputStreamSet("keys", keys);
+    }
+private:
+    const bool mMask;
+};
+
+//  Any-NFD over characters without canonical decompositions, in UTF-8 (as
+//  RulePipelineBuilder::canonicalOrder): the bytes of the runs of the marks of
+//  the scope sorted stably by their keys.  No position changes.
+StreamSet * UTF8PipelineBuilder::canonicalOrder(const UCD::UnicodeSet & scope, StreamSet * Basis) {
+    PipelineBuilder & P = mP;
+    std::vector<re::CC *> ccs = canonicalOrderClasses(scope);
+    if (ccs.empty()) return Basis;
+    StreamSet * const firsts = P.CreateStreamSet(ccs.size());
+    P.CreateKernelCall<CharClassesKernel>(std::move(ccs), Basis, firsts, pablo::BitMovementMode::LookAhead);
+    StreamSet * const runs = P.CreateStreamSet(1);
+    StreamSet * const keys = P.CreateStreamSet(firsts->getNumElements() - 1);
+    P.CreateKernelCall<UTF8_MarkKeys>(Basis, firsts, mMasks.empty() ? nullptr : mMasks.active(), runs, keys);
+    StreamSet * const sorted = P.CreateStreamSet(8);
+    SortRuns(P, runs, keys, Basis, sorted);
+    return sorted;
+}
 
 //  The barriers of normalization within a filter in UTF-8 mode (as BarrierMark
 //  in Unicode mode, see RulePipelineBuilder::barrierNormalization): for each

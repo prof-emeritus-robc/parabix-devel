@@ -1018,6 +1018,11 @@ add_test(
   COMMAND python3 xlit_unobserved_normalization_test.py ${BIN_DIR}/xlit)
 
 add_test(
+  NAME xlit_nfd_ordering_test
+  WORKING_DIRECTORY ${QA_DIR}
+  COMMAND python3 xlit_nfd_ordering_test.py ${BIN_DIR}/xlit)
+
+add_test(
   NAME xlit_filter_run_end_test
   WORKING_DIRECTORY ${QA_DIR}
   COMMAND python3 xlit_filter_run_end_test.py ${BIN_DIR}/xlit)

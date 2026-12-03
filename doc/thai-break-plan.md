@@ -305,3 +305,69 @@ Found on the way:
 - §2 holds as written. The model's ICU4C mode applies it without exception
   (rule boundaries at run starts only, the leading-mark split, ranges of at
   least 5, LP3 as a 2-character test).
+
+## 9. Status of step 2 (2026-12-03)
+
+`QA/thai_break_equations.py` states §2.3 and §3.1 as bitstream equations and
+executes them in Python:
+- **Representation:** a line is its UTF-8 bytes, and a stream is an integer
+  with one bit per byte, plus the position after the text, for range ends.
+  Characters are marked at their first bytes, and Thai characters are 3k
+  bytes for k characters.
+- **Operations:** only Advance, Lookahead, And/Or/Not, ScanThru, ScanTo,
+  MatchStar and the accumulating While closure are used.
+- **Not bitwise:** only the character classes (the CC compiler's part) and
+  the dictionary streams D_k and Ext2 (the lookup kernel's part).
+
+Its insertions equal the reference model's on every test set:
+
+| test texts | lines | differ |
+|---|---|---|
+| edge cases + 3,000 random (seed 1) | 3,061 | 0 |
+| edge cases + 20,000 random (seed 1) | 20,061 | 0 |
+| edge cases + 20,000 random (seed 7) + the 14,093 Wikipedia lines | 34,154 | 0 |
+
+Each of these deliberate errors in the equations is detected by the check
+(3,061 lines):
+
+| error | lines that differ |
+|---|---|
+| longest instead of shortest word followed by a word | 71 |
+| LP3 without its end-of-range test | 7 |
+| no ฯ/ๆ step | 169 |
+| ranges of 4 divided | 18 |
+| no mark step | 313 |
+| no rule boundaries (every run joined) | 2,373 |
+| resync stop without W | 768 |
+
+Formulations the kernels take from it:
+
+- **Joining.** Whether a run joins what precedes it is computed forward,
+  with no backward scan. `join_reach = MatchStar(next_char(JoinBase), ExFm)`,
+  together with the same from a MidLetter/MidNumLet/Single_Quote character
+  that follows an AHLetter. It marks every character from the one after a
+  joining base through the Extend/Format/ZWJ characters that follow it. So
+  it holds at a run's first character exactly when it holds at the run's
+  first letter.
+  - range start = (run start ∧ join_reach) ∨ (first letter ∧ ¬join_reach);
+  - rule break = first letter ∧ ¬join_reach;
+  - the leading marks of a run that does not join =
+    MatchStar(run start ∧ ¬join_reach, SA∧ExFm bytes) ∧ SA ∧ ¬first letter.
+- **Selection.** It is 19 length classes. kmax_k = D_k ∧ ¬∨_{j>k} D_j; the
+  "longest k with Good" and "shortest k with W" priorities are running Ors
+  over k. Resync(p) = Sel_0 ∨ (Sel_2 ∧ Lookahead(¬E ∧ ¬W ∧ ¬LP3, 6)), with
+  LP3 = Ext2 ∧ ¬Lookahead(E, 6).
+- **The step succ(R).**
+  1. Advance(R ∧ Sel_k ∧ ¬Resync, 3k) for each k;
+  2. ScanTo(Advance(resync positions, 3), Stop);
+  3. ScanThru over the mark bytes of the ranges;
+  4. the ฯ/ๆ step, with Advance by 3 and the previous character from
+     Advance(suffix, 3).
+- **Closure.** R = valid starts; repeat N = succ(R) ∧ ¬E, R ∨= N until N ⊆ R.
+  Breaks = R ∧ ¬valid starts. Insertions = (breaks ∨ rule breaks) ∧ L/M after
+  ∧ next_char(L/M).
+
+While iterations: in the Wikipedia sample (4.4 MB, 17,220 blocks of 256
+bytes), a block has on average 16.1 breaks (p50 16, p90 21, p99 24, at most
+29). A block's path, which is the number of While iterations, is no longer
+than its count of breaks.

@@ -615,9 +615,63 @@ its own.
   *Fixed locally* (2026-12-02, `d87a6e740`): in both directions, on NFC and
   NFD input, xlit and ICU through xlit (same rules) give the expected
   output, in NFC (`ئالما → alma`, `ürümchi → ئۈرۈمچى`, `saet → سائەت`), and
-  Uyghur text round-trips. Not fixed: `’` in Latin input always becomes the
-  quotation mark `‹`, so the apostrophe that separates vowels gets no hamza
-  (`mu’ellim → مۇ‹ئەللىم`); `’` is ambiguous in the Latin alphabet.
+  Uyghur text round-trips. Not fixed: the apostrophe inside a word (next
+  item).
+
+- **ug-Latin reads every apostrophe as a quotation mark, and drops the hamza
+  after a consonant** (2026-12-02; xlit and ICU through xlit, local rules
+  with the fixes of the two items above). The Latin-script Uyghur alphabet
+  uses the apostrophe (`’` U+2019 or `'`) inside a word in two ways: for the
+  hamza `ئ` after a consonant (`sen’et` is `سەنئەت`, `mes’ul` is `مەسئۇل`;
+  between vowels and at the start of a word the hamza is not written), and
+  to break a digraph (`an’ga` is `ئانگا`, not `ئاڭا`; also `s’h`, `n’gh`,
+  `ng’h`). The rules handle neither:
+
+  - Backward, `‹ ↔ ’ ;` makes every `’` the quotation mark `‹`, and an ASCII
+    `'` is kept: `mu’ellim → مۇ‹ئەللىم`, `sen’et → سەن‹ئەت`, `an’ga →
+    ئان‹گا`, `as'hab → ئاس'ھاب`. The hamza itself comes out right, since
+    `’` and `'` are in `$lsuVowels`.
+  - The eight backward digraph rules (`نگ ← n [’'] { g ;` …) never match:
+    their before context is Latin, but the text is rewritten in place, so
+    the `n` is already `ن` (as for the hamza rules after a vowel, above).
+    They are not needed either: the apostrophe already keeps `n` and `g`
+    apart; only the apostrophe itself must go.
+  - Forward, `ئ → ;` drops the hamza after a consonant too: `سەنئەت →
+    senet`, `مەسئۇل → mesul`, which read back as `سەنەت`, `مەسۇل`. (The
+    digraph break is written: `ئانگا → an'ga`.)
+
+  An apostrophe between a letter and a vowel, or between `n`, `s` or `ng`
+  and a following `g` or `h`, is part of a word; elsewhere (`‘söz’`,
+  `’alma`) it is a quotation mark. Before contexts on the converted text
+  tell the cases apart. Four lines, before `‹ ↔ ’ ;`:
+
+  ```
+   › ↔ ‘ ;
+  +# apostrophe inside a word: a hamza after a consonant, or a break in a digraph
+  +$lsuLatinVowel = [aAeEoOuUöÖüÜéÉiI] ;
+  +ئ ← [:L:] { [’'] } $lsuLatinVowel ;
+  + ← [سنڭ] { [’'] } [gGhH] ;
+  +[[:L:]-$lsuVowels] { ئ → '' ;
+   ‹ ↔ ’ ;
+   ئ → ;
+  ```
+
+  The apostrophe before a vowel becomes `ئ` itself, so the vowel after it
+  gets no second hamza (`ئ` is not in `$lsuVowels`). Forward, the hamza after
+  a consonant becomes `'`, the apostrophe the rules already write for the
+  digraph break.
+
+  *Tried, not applied* (2026-12-02): with these rules, in both directions, on
+  NFC and NFD input, xlit and ICU through xlit give the same, expected
+  output on 31 cases, among them `mu’ellim`, `mu'ellim`, `muellim →
+  مۇئەللىم`; `sen’et`, `sen'et → سەنئەت`; `MES’UL → مەسئۇل`; `an’ga`,
+  `an'ga → ئانگا`; `as'hab → ئاسھاب`; `ming'hesse → مىڭھەسسە`; `‘söz’ →
+  ›سۆز‹` and `’alma → ‹ئالما` (unchanged); and forward `سەنئەت → sen'et`,
+  `جۈرئەت → jür'et`, `مۇئەللىم → muellim`. The Uyghur forms round-trip, and
+  the cases of the two items above are unchanged. One reading is lost: a
+  closing quotation mark `’` between a letter and a vowel with no space
+  between them would be taken as a hamza. The eight digraph rules that
+  never match could then be removed.
 
 - **Backslash-digit escapes replaced by hexadecimal escapes: a modernization
   of the rules** (2026-12-02). Three rules write a backslash followed by a

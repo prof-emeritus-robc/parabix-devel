@@ -8,11 +8,13 @@
 #  (a rules file xlit does not implement), and the built-in ICU
 #  applies (Any-BreakInternal), are applied by ICU to each
 #  line as a text of its own, in the process (icuLinesRunner, as uconv -x
-#  does); a transform with ICU stages (Thai-Latn) has its xlit stages applied
-#  once to all the lines (as regions) and its ICU stages line by line.  The
-#  expected results are ICU's (each line a text); the plan must say one run.
-#  The built-ins Any-Name and Name-Any (see NATIVE) are xlit's own, each line
-#  a region.
+#  does); a transform with ICU stages has its xlit stages applied once to all
+#  the lines (as regions) and its ICU stages line by line.  The expected
+#  results are ICU's (each line a text); the plan must say one run.  The
+#  built-ins Any-Name and Name-Any, and Thai-Latn, whose Any-BreakInternal is
+#  applied by xlit's Thai kernels (doc/thai-break-plan.md), are xlit's own
+#  (see NATIVE), each line a region; with --native-thai-break=0, Thai-Latn
+#  has its Any-BreakInternal applied by ICU line by line (THAI_ICU).
 #  Skipped if xlit is built without ICU.
 #
 #  xlit_icu_lines_test.py <xlit binary> [--extended-testing]
@@ -25,7 +27,9 @@ import tempfile
 from xlit_test_mode import EXTENDED
 
 # The cases xlit applies itself, not ICU line by line.
-NATIVE = {"Any-Name", "Name-Any"}
+NATIVE = {"Any-Name", "Name-Any", "Thai-Latn"}
+# (Cases run again with these options, the ICU line by line verdict expected.)
+THAI_ICU = ["--native-thai-break=0"]
 
 # (transform name or rules file text, input, expected output)
 CASES = [
@@ -39,6 +43,7 @@ CASES = [
 if EXTENDED:
     CASES += [
         ("Thai-Latn", "\u0e01\u0e02\u0e04 \u0e07\u0e08\nab \u0e09\u0e0a\n\n", "kk\u0304hkh ngc\nab c\u0304hch\n\n"),
+        ("Thai-Latn", "\u0e01\u0e02\u0e04 \u0e07\u0e08\nab \u0e09\u0e0a\n\n", "kk\u0304hkh ngc\nab c\u0304hch\n\n", THAI_ICU),
     ]
 
 
@@ -50,7 +55,9 @@ def main():
         if probe.returncode != 0:
             print("skipped: xlit is built without ICU")
             return 0
-        for spec, text, want in CASES:
+        for case in CASES:
+            spec, text, want = case[:3]
+            options = case[3] if len(case) > 3 else []
             path = os.path.join(tmp, "input.txt")
             with open(path, "w", encoding="utf-8") as f:
                 f.write(text)
@@ -62,9 +69,10 @@ def main():
                 args.append("--rules-file=" + rules)
             else:
                 args.append(spec)
+            args = options + args
             plan = subprocess.run([xlit, "--plan", "--lines"] + args, capture_output=True).stdout.decode("utf-8", "replace")
             verdict = [l for l in plan.split("\n") if "region scope" in l]
-            icu = spec not in NATIVE
+            icu = spec not in NATIVE or options == THAI_ICU
             if not verdict or "one run" not in verdict[0] or ("ICU line by line" in verdict[0]) != icu:
                 failures += 1
                 print("FAIL %r: %s" % (spec.split("\n")[0], verdict))

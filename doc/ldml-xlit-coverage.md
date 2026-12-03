@@ -224,6 +224,16 @@ supports `--lines`. Jpan-Latn, implementable by its plan, fails to compile
 (LLVM runs out of virtual address space after about 4 minutes), and
 Thai-Latn's 20 MB runs, which include an ICU step, take more than 300 s.*
 
+*Update (December 3, 2026): Thai-Latn no longer has an ICU step. Its
+Any-BreakInternal, within Thai-Latn's filter, is applied by xlit's own Thai
+word-break kernels (kernel.unicode.thai, doc/thai-break-plan.md), with ICU4C's
+results. The rest of the transform is xlit's, as before, and Thai-Latn now
+runs without ICU (`--use-ICU=0`); `--native-thai-break=0` restores the ICU
+step. On 4,061 lines (765 kB) of test and Wikipedia text, the output equals
+that with the ICU step: 0.18 s against 27.6 s. Any-BreakInternal by name, or
+under other filters, is still applied by ICU. The table's Thai-Latn rows
+predate this.*
+
 *Update (November 22, 2026): the analyses that warm starts repeated are
 cached (`1d5a940fe`: Ethi-Latn/ALALOC_Geminate 27.3 → 15.6 s warm), and the
 pipeline compiler expects variable rates at 1.5 times their minimum rather

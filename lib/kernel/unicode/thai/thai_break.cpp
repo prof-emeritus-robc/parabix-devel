@@ -41,7 +41,7 @@ static UCD::UnicodeSet range(UCD::codepoint_t lo, UCD::codepoint_t hi) {
     return UCD::UnicodeSet(lo, hi);
 }
 
-std::vector<re::CC *> ThaiBreakClassCCs() {
+std::vector<UCD::UnicodeSet> ThaiBreakClassSets() {
     using UCD::UnicodeSet;
     const UnicodeSet han = propertySet(UCD::sc, "Han");
     const UnicodeSet wbExtend = propertySet(UCD::WB, "Extend") - han;           // word.txt: $Extend less $Han
@@ -75,9 +75,19 @@ std::vector<re::CC *> ThaiBreakClassCCs() {
     sets[BeginWord] = beginWord;
     sets[Paiyannoi] = UnicodeSet(0x0E2F);
     sets[Maiyamok] = UnicodeSet(0x0E46);
+    return sets;
+}
+
+std::vector<re::CC *> ThaiBreakClassCCs() {
     std::vector<re::CC *> ccs;
-    for (UnicodeSet & s : sets) ccs.push_back(re::makeCC(std::move(s)));
+    for (UCD::UnicodeSet & s : ThaiBreakClassSets()) ccs.push_back(re::makeCC(std::move(s)));
     return ccs;
+}
+
+bool ThaiBreakScope(const UCD::UnicodeSet & filter) {
+    static const std::vector<UCD::UnicodeSet> sets = ThaiBreakClassSets();
+    const UCD::UnicodeSet & word = sets[ThaiWord];
+    return word.subset(filter) && (filter & sets[LetterOrMark]).subset(word);
 }
 
 //  -----------------------------------------------------------------------
@@ -431,12 +441,12 @@ void ThaiSegmentKernel::generatePabloMethod() {
 namespace {
 
 //  The inserted positions (the 0 bits of spread) filled with a space (0x20:
-//  bit 5 only), the others kept.
+//  bit 5 only, in UTF-8 code units or codepoints), the others kept.
 class ThaiFillSpaces final : public PabloKernel {
 public:
     ThaiFillSpaces(LLVMTypeSystemInterface & ts, StreamSet * spread, StreamSet * spreadBasis, StreamSet * out)
-    : PabloKernel(ts, "ThaiFillSpaces", {Binding{"spread", spread}, Binding{"basis", spreadBasis}},
-                  {Binding{"out", out}}) {}
+    : PabloKernel(ts, "ThaiFillSpaces" + std::to_string(spreadBasis->getNumElements()),
+                  {Binding{"spread", spread}, Binding{"basis", spreadBasis}}, {Binding{"out", out}}) {}
 protected:
     void generatePabloMethod() override {
         PabloBuilder pb(getEntryScope());
@@ -444,7 +454,7 @@ protected:
         std::vector<PabloAST *> basis = getInputStreamSet("basis");
         PabloAST * const inserted = pb.createInFile(pb.createNot(spread));
         Var * const out = getOutputStreamVar("out");
-        for (unsigned j = 0; j < 8; j++) {
+        for (unsigned j = 0; j < basis.size(); j++) {
             PabloAST * const v = j == 5 ? pb.createOr(basis[j], inserted) : basis[j];
             pb.createAssign(pb.createExtract(out, pb.getInteger(j)), v);
         }
@@ -463,14 +473,40 @@ void ThaiBreakPositions(PipelineBuilder & P, StreamSet * ByteStream, StreamSet *
     P.CreateKernelCall<ThaiSegmentKernel>(Basis, classes, dict, good, insert);
 }
 
+void ThaiBreakInsertSpaces(PipelineBuilder & P, StreamSet * Basis, StreamSet * insert, StreamSet * BasisOut,
+                           StreamSet * spread) {
+    UnitInsertionSpreadMask(P, insert, spread, InsertPosition::Before);
+    StreamSet * const spreadBasis = P.CreateStreamSet(Basis->getNumElements());
+    SpreadByMask(P, spread, Basis, spreadBasis);
+    P.CreateKernelCall<ThaiFillSpaces>(spread, spreadBasis, BasisOut);
+}
+
 void ThaiBreakPipeline(PipelineBuilder & P, StreamSet * ByteStream, StreamSet * Basis, StreamSet * BasisOut) {
     StreamSet * const insert = P.CreateStreamSet(1);
     ThaiBreakPositions(P, ByteStream, Basis, insert);
     StreamSet * const spread = P.CreateStreamSet(1);
-    UnitInsertionSpreadMask(P, insert, spread, InsertPosition::Before);
-    StreamSet * const spreadBasis = P.CreateStreamSet(8);
-    SpreadByMask(P, spread, Basis, spreadBasis);
-    P.CreateKernelCall<ThaiFillSpaces>(spread, spreadBasis, BasisOut);
+    ThaiBreakInsertSpaces(P, Basis, insert, BasisOut, spread);
+}
+
+namespace {
+
+class UTF8FirstBytesKernel final : public PabloKernel {
+public:
+    UTF8FirstBytesKernel(LLVMTypeSystemInterface & ts, StreamSet * Basis, StreamSet * firsts)
+    : PabloKernel(ts, "UTF8FirstBytes", {Binding{"basis", Basis}}, {Binding{"firsts", firsts}}) {}
+protected:
+    void generatePabloMethod() override {
+        PabloBuilder pb(getEntryScope());
+        std::vector<PabloAST *> basis = getInputStreamSet("basis");
+        PabloAST * const cont = pb.createAnd(basis[7], pb.createNot(basis[6]));
+        pb.createAssign(pb.createExtract(getOutputStreamVar("firsts"), pb.getInteger(0)), pb.createInFile(pb.createNot(cont)));
+    }
+};
+
+}
+
+void UTF8FirstBytes(PipelineBuilder & P, StreamSet * Basis, StreamSet * firsts) {
+    P.CreateKernelCall<UTF8FirstBytesKernel>(Basis, firsts);
 }
 
 }

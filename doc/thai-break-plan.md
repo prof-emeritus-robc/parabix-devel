@@ -423,3 +423,68 @@ One bug was found on the way. The trie's child lookup returned
 `f == end ? -1 : f->second` (an int and a uint32_t), so a missing child came
 back as 4294967295 rather than -1, and the walk read past its arrays. Its
 results then varied between runs.
+
+## 11. Status of step 4 (2026-12-03)
+
+xlit (`tools/ldml/xlit.cpp`) applies Any-BreakInternal by the Thai kernels
+where a step invokes it within a filter of Thai's scope.
+
+- **The decision.** `nativeThaiBreak(registry, step, a)` holds when the
+  step's own filter, within the filter of the transform `a` whose step it is,
+  passes `kernel::ThaiBreakScope`: every Thai word character and no other
+  letter or mark. Option `--native-thai-break` (default on).
+- **Planning.** These use the predicate:
+  - `modeOf` and `utf8StepProblem`: the step is UTF-8 capable;
+  - `invokesICUBuiltIn`, now with the analysis whose step it is, and both
+    `byICU` sites: no ICU stage;
+  - `analyzeRules`: not "unimplemented" without ICU;
+  - `regionScope`: supported with `--lines`, in one run;
+  - `printPlan`: "(by xlit's Thai kernels)".
+- **Building.** `UTF8PipelineBuilder` and `RulePipelineBuilder` set
+  `mNativeThaiBreak` from the same predicate for the step they apply, and
+  `builtIn("Any-BreakInternal")` then applies `thaiBreak`.
+  - In UTF-8 mode, the text's bytes go through `ThaiBreakPositions` and
+    `ThaiBreakInsertSpaces`.
+  - In Unicode mode, the text is encoded in UTF-8; the positions found at
+    the first bytes (`UTF8FirstBytes`) are filtered to the codepoints, and
+    the spaces are inserted in the 21-bit text.
+  - The spaces are inserted outside the masks (`PositionMap::Inserted::Out`):
+    ICU applies the later steps to the runs of the filter, which a space ends.
+- Any-BreakInternal by name, or under other filters, is still applied by ICU.
+
+Thai-Latin's plan: "transform Any-BreakInternal (by xlit's Thai kernels)",
+"mode: mixed: steps 1-3 UTF-8; step 4 mixed (Thai-ThaiLogical); steps 5-6
+UTF-8" (formerly steps 3-4 a Unicode segment around the ICU step).
+
+Thai-Latin on 4,061 lines (the edge cases, 3,000 random lines, the first
+1,000 Wikipedia lines; 765 kB): the outputs were byte-identical in every run
+compared with the ICU step (`--native-thai-break=0`):
+
+| run | time |
+|---|---|
+| native, UTF-8 mode | 0.18 s |
+| with the ICU step | 27.6 s |
+| `--mixed-modes=0` (wholly Unicode mode) | identical |
+| `--utf8-errors=abort-on-error` | identical |
+| `--lines` | identical, also against the ICU step with `--lines` |
+| `--use-ICU=0` | identical |
+
+The ICU step is slow on long lines: ICU4C's BreakTransliterator runs its
+break iterator over the whole text for each filtered run. A run on the whole
+5.8 MB test file did not finish in 10 minutes.
+
+Tests:
+- **`QA/xlit_thai_break_test.py`** (ctest `xlit_thai_break_test`): the rules
+  `::[[:Thai:] ก-ฺเ-๛]; ::Any-BreakInternal;` applied by xlit without ICU, in
+  UTF-8 mode, Unicode mode and with `--lines`, and by `thai_break`, all
+  against the reference model, on the edge cases and 1,000 random lines
+  (20,000 with `--extended-testing`; `--corpus FILE` for more). It checks the
+  plan too. It takes 1.44 s cold (a new object cache directory) and 0.32 s
+  warm.
+- **`QA/xlit_icu_lines_test.py`**: Thai-Latn is now native; its ICU line by
+  line verdict is checked with `--native-thai-break=0`.
+
+Documents: doc/ICU-uconv-CLDR-issues.md (the ICU4C/ICU4J Thai entry: its
+cause, the uconv 77.1 difference, xlit's native step);
+doc/ldml-xlit-coverage.md (an update note; the table's Thai-Latn rows predate
+it).

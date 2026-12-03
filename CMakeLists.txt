@@ -963,6 +963,11 @@ add_test(
   COMMAND python3 xlit_icu_lines_test.py ${BIN_DIR}/xlit)
 
 add_test(
+  NAME xlit_thai_break_test
+  WORKING_DIRECTORY ${QA_DIR}
+  COMMAND python3 xlit_thai_break_test.py ${BIN_DIR}/xlit)
+
+add_test(
   NAME xlit_region_separators_test
   WORKING_DIRECTORY ${QA_DIR}
   COMMAND python3 xlit_region_separators_test.py ${BIN_DIR}/xlit)

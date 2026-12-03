@@ -17,6 +17,7 @@
 
 #include <kernel/core/kernel.h>
 #include <pablo/pablo.h>
+#include <ucd/core/unicode_set.h>
 #include <string>
 #include <vector>
 
@@ -52,7 +53,15 @@ enum ThaiClass : unsigned {
     Maiyamok,          // ๆ U+0E46
     ThaiClassCount
 };
+std::vector<UCD::UnicodeSet> ThaiBreakClassSets();
 std::vector<re::CC *> ThaiBreakClassCCs();
+
+//  Whether these kernels give ICU4C's Any-BreakInternal exactly under a filter
+//  (the set of characters it applies to): when the filter has every Thai word
+//  character (ThaiWord) and no other letter or mark, so that ICU's spaces are
+//  only those of the Thai runs and the rule boundaries at their starts.
+//  Thai-Latin's filter [[:Thai:] ก-ฺเ-๛] is such a filter.
+bool ThaiBreakScope(const UCD::UnicodeSet & filter);
 
 //  The dictionary streams of a UTF-8 text, given its bytes and classes
 //  (ThaiBreakClasses): stream 0, W, a word starts here; 1, Ext2, the two
@@ -93,7 +102,18 @@ protected:
 //  which Any-BreakInternal under Thai-Latin's filter inserts a space.
 void ThaiBreakPositions(PipelineBuilder & P, StreamSet * ByteStream, StreamSet * Basis, StreamSet * insert);
 
+//  A space inserted before each position of insert in a text of any basis
+//  (UTF-8 code units, 8 streams, or codepoints, 21 streams): BasisOut, and
+//  spread, the spread mask of the insertions (0 at the positions inserted,
+//  as kernel::PositionMap takes it).
+void ThaiBreakInsertSpaces(PipelineBuilder & P, StreamSet * Basis, StreamSet * insert, StreamSet * BasisOut,
+                           StreamSet * spread);
+
 //  The text with the spaces inserted (BasisOut: basis bits of the result).
 void ThaiBreakPipeline(PipelineBuilder & P, StreamSet * ByteStream, StreamSet * Basis, StreamSet * BasisOut);
+
+//  The first code units of the characters of a UTF-8 text (its basis bits):
+//  the bytes that are not continuation bytes.
+void UTF8FirstBytes(PipelineBuilder & P, StreamSet * Basis, StreamSet * firsts);
 
 }

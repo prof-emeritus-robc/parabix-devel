@@ -107,6 +107,7 @@
 #include <kernel/unicode/charclasses.h>
 #include <kernel/unicode/naming.h>
 #include <kernel/unicode/names/name_any.h>
+#include <kernel/unicode/thai/thai_break.h>
 #include <kernel/unicode/normalization/normalization.h>
 #include <kernel/unicode/utf8gen.h>
 #include <kernel/unicode/utf8_charmap.h>
@@ -280,6 +281,10 @@ static cl::opt<std::string> UseICU("use-ICU", cl::desc("The transforms applied b
                                    "invoke), or the path of a rules file; the transforms xlit does not implement are "
                                    "applied by ICU, unless 0"),
                                    cl::init(""), cl::cat(XlitOptions));
+static cl::opt<bool> NativeThaiBreak("native-thai-break",
+                                     cl::desc("Apply Any-BreakInternal within a filter of Thai's scope (Thai-Latin's) by xlit's "
+                                              "own kernels (kernel.unicode.thai, ICU4C's results), not by ICU (default on)"),
+                                     cl::init(true), cl::cat(XlitOptions));
 static cl::opt<bool> Lines("lines", cl::desc("Transform each line of the input as a text of its own (as the cases of the CLDR test "
                                              "data), in one run over the whole input, each line a region of a mask (region "
                                              "scope: see --plan --lines); the steps ICU applies, line by line"),
@@ -885,6 +890,25 @@ static bool isImplementedBuiltIn(const std::string & canonicalName) {
 //  xlit is built with ICU (unless --use-ICU=0): planned as implementable.
 static bool isICUBuiltIn(const std::string & canonicalName) {
     return canonicalName == "Any-BreakInternal" && UseICU != "0" && xlit::ICUTransform::available();
+}
+
+//  Whether a step invokes Any-BreakInternal within a filter of Thai's scope
+//  (kernel::ThaiBreakScope: its own filter within that of the transform a
+//  whose step it is), where xlit's kernels (kernel.unicode.thai) give ICU4C's
+//  result: then applied by them, in UTF-8 mode (or Unicode mode), rather than
+//  by ICU.  The builders decide by the same test, for the step they apply.
+//  (Without a registry, the step names the transform by its canonical name.)
+static bool nativeThaiBreak(const ldml::TransformRegistry * registry, const ldml::TransformStep & step,
+                            const TransformAnalysis * a) {
+    if (!NativeThaiBreak || step.kind != ldml::TransformStep::Kind::Transform) return false;
+    const ldml::TransformEntry * const used = registry ? registry->lookup(step.transform.getText()) : nullptr;
+    const std::string name = used ? used->canonicalName : step.transform.getText();
+    if (name != "Any-BreakInternal") return false;
+    const bool outer = a != nullptr && a->plan.filter;
+    if (!step.filter && !outer) return false;
+    UCD::UnicodeSet filter = step.filter ? step.filterSet : a->plan.filterSet;
+    if (step.filter && outer) filter = filter & a->plan.filterSet;
+    return kernel::ThaiBreakScope(filter);
 }
 
 static std::string printCodepoints(const std::u32string & s) {
@@ -1608,7 +1632,7 @@ TransformAnalysis TransformAnalyzer::analyzeRules(const std::vector<ldml::Rule *
             const ldml::TransformEntry * used = mRegistry.lookup(id);
             if (used == nullptr) {
                 a.problems.push_back("unknown transform " + id);
-            } else if (!analyze(used).implementable) {
+            } else if (!analyze(used).implementable && !nativeThaiBreak(&mRegistry, step, &a)) {
                 a.problems.push_back("unimplemented transform " + used->canonicalName);
             }
         }
@@ -1698,7 +1722,9 @@ static void printPlan(const std::string & label, const TransformAnalysis & a,
         if (choice && step.kind != ldml::TransformStep::Kind::Transform && choice->useShapes[segment]) continue;
         if (step.kind == ldml::TransformStep::Kind::Transform) {
             toolio::out() << "  transform " << (step.filter ? ldml::printUnicodeSet(step.filter) + " " : "")
-                         << step.transform.getText() << (isICUBuiltIn(step.transform.getText()) ? " (applied by ICU)" : "")
+                         << step.transform.getText()
+                         << (nativeThaiBreak(nullptr, step, &a) ? " (by xlit's Thai kernels)"
+                             : isICUBuiltIn(step.transform.getText()) ? " (applied by ICU)" : "")
                          << (transformNote ? transformNote(step) : "") << "\n";
             continue;
         }
@@ -11522,6 +11548,10 @@ private:
     std::vector<GroupCount> mGroupCounts;
     std::vector<std::string> mStaticLoopGroups;
     bool mOmitICUBuiltIns = false;
+    //  The step being applied invokes Any-BreakInternal within a filter of
+    //  Thai's scope: applied by xlit's Thai kernels (see nativeThaiBreak).
+    bool mNativeThaiBreak = false;
+    Staged thaiBreak(StreamSet * U21);
     //  The transform being applied, and its conversion group being applied
     //  (numbered from 1, as by --divcode-report), for the names of kernels.
     std::string mTransformLabel = "rules";
@@ -11656,8 +11686,32 @@ Staged RulePipelineBuilder::localCharacterMapping(StreamSet * U21, const std::ve
     return Staged(Merged, std::move(positions));
 }
 
+//  Any-BreakInternal within a filter of Thai's scope in Unicode mode (see
+//  UTF8PipelineBuilder::thaiBreak): the positions found on the text encoded
+//  in UTF-8, at the first bytes of the characters, then at the codepoints.
+Staged RulePipelineBuilder::thaiBreak(StreamSet * U21) {
+    PipelineBuilder & P = mP;
+    StreamSet * const Basis = UTF8_Of(P, U21);
+    StreamSet * const Bytes = P.CreateStreamSet(1, 8);
+    P.CreateKernelCall<P2SKernel>(Basis, Bytes);
+    StreamSet * const atBytes = P.CreateStreamSet(1);
+    ThaiBreakPositions(P, Bytes, Basis, atBytes);
+    StreamSet * const firsts = P.CreateStreamSet(1);
+    UTF8FirstBytes(P, Basis, firsts);
+    StreamSet * const insert = P.CreateStreamSet(1);
+    FilterByMask(P, firsts, atBytes, insert);
+    SHOW_STREAM(insert);
+    StreamSet * const out = P.CreateStreamSet(21);
+    StreamSet * const spread = P.CreateStreamSet(1);
+    ThaiBreakInsertSpaces(P, U21, insert, out, spread);
+    PositionMap positions;
+    positions.insert(spread, PositionMap::Inserted::Out);
+    return Staged(out, std::move(positions));
+}
+
 StreamSet * RulePipelineBuilder::builtIn(const std::string & name, StreamSet * U21) {
     PipelineBuilder & P = mP;
+    if (name == "Any-BreakInternal" && mNativeThaiBreak) return inStep(thaiBreak(U21));
     if (name == "Any-Null" || (mOmitICUBuiltIns && isICUBuiltIn(name))) return U21;
     if (mFrames->omit(name, mRegistry, mAnalyzer)) return U21;
     if (name == "Any-NFD" || name == "Any-NFKD" || name == "Any-NFC" || name == "Any-NFKC" || name == "Any-FCC") {
@@ -15321,6 +15375,7 @@ TransformAnalyzer::Mode TransformAnalyzer::modeOf(const TransformAnalysis & a) {
     for (const ldml::TransformStep & step : a.plan.steps) {
         if (!m.utf8) break;
         if (step.kind == ldml::TransformStep::Kind::Transform) {
+            if (nativeThaiBreak(&mRegistry, step, &a)) continue;        // (by xlit's Thai kernels, in UTF-8 mode)
             const ldml::TransformEntry * used = mRegistry.lookup(step.transform.getText());
             if (used == nullptr) {
                 unicode("an unknown transform " + step.transform.getText());
@@ -15444,6 +15499,9 @@ private:
     }
     std::map<StreamSet *, std::pair<StreamSet *, StreamSet *>> mRegionEdges;
     bool mInvokedWithFilter = false;
+    //  As in Unicode mode (see RulePipelineBuilder::mNativeThaiBreak).
+    bool mNativeThaiBreak = false;
+    Staged thaiBreak(StreamSet * Basis);
     unsigned mSegments = 0;
     StreamSet * builtIn(const std::string & name, StreamSet * Basis);
     StreamSet * normalization(const std::string & name, StreamSet * Basis);
@@ -15575,7 +15633,9 @@ static std::string utf8StepProblem(const ldml::TransformRegistry & registry, Tra
     if (step.kind == ldml::TransformStep::Kind::Transform) {
         const ldml::TransformEntry * const used = registry.lookup(step.transform.getText());
         if (used == nullptr) return "an unknown transform " + step.transform.getText();
-        if (used->isBuiltIn()) return utf8BuiltIn(used->canonicalName) ? "" : "the built-in " + used->canonicalName;
+        if (used->isBuiltIn()) {
+            return utf8BuiltIn(used->canonicalName) || nativeThaiBreak(&registry, step, a) ? "" : "the built-in " + used->canonicalName;
+        }
         if (!analyzer.analyze(used).implementable) return used->canonicalName + " not by the regular plan";
         if (ApplyShapeGroups && shapeChoice(registry, analyzer, used).any()) return used->canonicalName + " by its shape groups";
         return "";
@@ -15601,7 +15661,7 @@ static std::string utf8StepProblem(const ldml::TransformRegistry & registry, Tra
 
 StreamSet * UTF8PipelineBuilder::transform(const ldml::TransformEntry * entry, StreamSet * Basis) {
     if (entry->isBuiltIn()) {
-        if (MixedModes && !utf8BuiltIn(entry->canonicalName)) return unicodeTransform(entry, Basis);
+        if (MixedModes && !utf8BuiltIn(entry->canonicalName) && !mNativeThaiBreak) return unicodeTransform(entry, Basis);
         return builtIn(entry->canonicalName, Basis);
     }
     //  (A transform applied by its shape groups, or not by the regular plan, in
@@ -15845,7 +15905,9 @@ StreamSet * UTF8PipelineBuilder::applyAnalysis(const std::string & name, const T
         if (step.kind == ldml::TransformStep::Kind::Transform) {
             if (step.filter) pushFilter(step.filterSet, Basis);
             mInvokedWithFilter = step.filter != nullptr;
+            mNativeThaiBreak = nativeThaiBreak(&mRegistry, step, &a);
             Basis = transform(mRegistry.lookup(step.transform.getText()), Basis);
+            mNativeThaiBreak = false;
             mInvokedWithFilter = false;
             if (step.filter) popFilter();
         } else {
@@ -16060,6 +16122,7 @@ static bool utf8BuiltIn(const std::string & name) {
 
 StreamSet * UTF8PipelineBuilder::builtIn(const std::string & name, StreamSet * Basis) {
     if (name == "Any-Null") return Basis;
+    if (name == "Any-BreakInternal" && mNativeThaiBreak) return inStep(thaiBreak(Basis));
     if (mFrames->omit(name, mRegistry, mAnalyzer)) return Basis;
     if (name == "Any-NFD" || name == "Any-NFKD" || name == "Any-NFC" || name == "Any-NFKC") {
         mNFC_Input = mFrames->input(name, mRegistry);
@@ -16073,6 +16136,26 @@ StreamSet * UTF8PipelineBuilder::builtIn(const std::string & name, StreamSet * B
     if (name == "Name-Any") return inStep(nameAny(Basis));
     if (const unsigned forms = utf8HexDecodeForms(name)) return inStep(hexDecode(forms, Basis));
     llvm::report_fatal_error(llvm::StringRef("xlit: built-in transform " + name + " not in UTF-8 mode"));
+}
+
+//  Any-BreakInternal within a filter of Thai's scope, by xlit's Thai kernels
+//  (kernel::ThaiBreakPipeline): a space inserted at each Thai word break of
+//  the whole text, as ICU's break iterator sees it.  The spaces are outside
+//  the masks: under a filter, ICU applies the steps after this one to the
+//  runs of the filter, which a space ends.
+Staged UTF8PipelineBuilder::thaiBreak(StreamSet * Basis) {
+    PipelineBuilder & P = mP;
+    StreamSet * const Bytes = P.CreateStreamSet(1, 8);
+    P.CreateKernelCall<P2SKernel>(Basis, Bytes);
+    StreamSet * const insert = P.CreateStreamSet(1);
+    ThaiBreakPositions(P, Bytes, Basis, insert);
+    SHOW_STREAM(insert);
+    StreamSet * const out = P.CreateStreamSet(8);
+    StreamSet * const spread = P.CreateStreamSet(1);
+    ThaiBreakInsertSpaces(P, Basis, insert, out, spread);
+    PositionMap positions;
+    positions.insert(spread, PositionMap::Inserted::Out);
+    return Staged(out, std::move(positions));
 }
 
 //  Name-Any on the UTF-8 code units (see RulePipelineBuilder::nameAny): each
@@ -17329,7 +17412,9 @@ StreamSet * RulePipelineBuilder::applyAnalysis(const TransformAnalysis & a, Stre
         if (step.kind == ldml::TransformStep::Kind::Transform) {
             if (step.filter) pushFilter(step.filterSet, U21);
             mInvokedWithFilter = step.filter != nullptr;
+            mNativeThaiBreak = nativeThaiBreak(&mRegistry, step, &a);
             U21 = transform(mRegistry.lookup(step.transform.getText()), U21);
+            mNativeThaiBreak = false;
             mInvokedWithFilter = false;
             if (step.filter) popFilter();
         } else {
@@ -19266,6 +19351,7 @@ static RegionScope regionScope(const ldml::TransformRegistry & registry, Transfo
     };
     for (const ldml::TransformStep & step : a.plan.steps) {
         if (step.kind == ldml::TransformStep::Kind::Transform) {
+            if (nativeThaiBreak(&registry, step, &a)) continue;          // (Thai runs never cross a line end)
             const ldml::TransformEntry * const used = registry.lookup(step.transform.getText());
             if (used == nullptr) return fail("unknown transform " + step.transform.getText());
             const RegionScope inner = regionScope(registry, analyzer, used);
@@ -19669,15 +19755,19 @@ static bool stagedTransformRunner(CPUDriver & driver, const ldml::TransformRegis
 //  Whether a step invokes a built-in transform that ICU applies whenever it
 //  is called for (see isICUBuiltIn), or a transform whose rules invoke one
 //  (at any depth): applied by ICU, as xlit's pipelines do not include them.
+//  (a: the analysis whose step it is, for the filter of nativeThaiBreak.)
 static bool invokesICUBuiltIn(const ldml::TransformRegistry & registry, TransformAnalyzer & analyzer,
-                              const ldml::TransformStep & step, std::set<std::string> && seen = {}) {
+                              const ldml::TransformStep & step, const TransformAnalysis * a,
+                              std::set<std::string> && seen = {}) {
     if (step.kind != ldml::TransformStep::Kind::Transform) return false;
+    if (nativeThaiBreak(&registry, step, a)) return false;
     const ldml::TransformEntry * used = registry.lookup(step.transform.getText());
     if (used == nullptr) return false;
     if (used->isBuiltIn()) return isICUBuiltIn(used->canonicalName);
     if (!seen.insert(used->canonicalName).second) return false;
-    for (const ldml::TransformStep & s : analyzer.analyze(used).plan.steps) {
-        if (invokesICUBuiltIn(registry, analyzer, s, std::move(seen))) return true;
+    const TransformAnalysis & inner = analyzer.analyze(used);
+    for (const ldml::TransformStep & s : inner.plan.steps) {
+        if (invokesICUBuiltIn(registry, analyzer, s, &inner, std::move(seen))) return true;
     }
     return false;
 }
@@ -21579,7 +21669,7 @@ static int run(int argc, char *argv[]) {
         if (!openInputAndOutput(inputFile)) return 1;
         CPUDriver driver("xlit");
         //  The built-ins ICU applies, as stages (see stagedTransformRunner).
-        auto byICU = [&](const ldml::TransformStep & step) {return invokesICUBuiltIn(registry, analyzer, step);};
+        auto byICU = [&](const ldml::TransformStep & step) {return invokesICUBuiltIn(registry, analyzer, step, &a);};
         if (std::any_of(a.plan.steps.begin(), a.plan.steps.end(), byICU)) {
             Runner runner;
             std::string error;
@@ -21777,7 +21867,9 @@ static int run(int argc, char *argv[]) {
     auto byICU = [&](const ldml::TransformStep & step) {
         const std::string id = step.transform.getText();
         const ldml::TransformEntry * used = registry.lookup(id);
-        return icu->selected(used, id) || invokesICUBuiltIn(registry, analyzer, step)
+        const TransformAnalysis * const a = entry->isBuiltIn() ? nullptr : &analyzer.analyze(entry);
+        if (nativeThaiBreak(&registry, step, a)) return icu->selected(used, id);
+        return icu->selected(used, id) || invokesICUBuiltIn(registry, analyzer, step, a)
                || (!icu->off && (used == nullptr || !analyzer.analyze(used).implementable));
     };
     bool staged = false;

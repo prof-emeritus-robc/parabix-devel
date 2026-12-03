@@ -47,6 +47,7 @@ DEPS
     kernel.unicode
     kernel.unicode.normalization
     kernel.unicode.names
+    kernel.unicode.thai
     kernel.util
     re.cc
     re.unicode

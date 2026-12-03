@@ -276,8 +276,28 @@ implementable).
   dictionary-based break iterator. ICU4J's iterator finds more boundaries
   than ICU4C's within some words, so on 4 lines of the comparison ICU4J's
   output has an extra space: `ฟราย` gives `f rāy` (ICU4C `frāy`),
-  `ออฟฟิศ.อ็อก` gives `…ṣ̄.x̆ xk` (ICU4C `…ṣ̄.x̆xk`). xlit does not implement
-  Any-BreakInternal.
+  `ออฟฟิศ.อ็อก` gives `…ṣ̄.x̆ xk` (ICU4C `…ṣ̄.x̆xk`).
+
+  The cause (2026-12-03, from ICU's sources, confirmed by the reference
+  model `QA/thai_break_ref.py`, which reproduces each on 54,000 lines):
+  - ICU4J's `ThaiBreakEngine` divides a run of 4 Thai characters
+    (`rangeEnd - rangeStart < THAI_MIN_WORD_SPAN`), where ICU4C's needs 5
+    (it moves 4 characters and requires to be still before the end). `ฟราย`
+    and the `อ็อก` after the full stop are runs of 4.
+  - ICU4J's `BreakTransliterator` gives its break iterator only the filtered
+    run (`ReplaceableCharacterIterator(text, start, limit)`), so the start
+    of each run is a boundary. A space then follows any letter before Thai:
+    `abc·ภาษา`. ICU4C's sees the whole text, where a letter joins the Thai
+    after it: `abcภาษา`.
+
+  Also, uconv 77.1 omits the boundary after some CJK dictionary words
+  (`かなภาษา`, `かなabc`), which ICU4C 78's break iterator and transliterator
+  have (`かな·ภาษา`); whether ICU 77 or uconv's use of the transliterator
+  is the cause has not been determined.
+
+  xlit (2026-12-03) applies Any-BreakInternal within Thai-Latn's filter by
+  its own kernels (kernel.unicode.thai, doc/thai-break-plan.md), with
+  ICU4C's results.
 
 - **After an escape that completes a surrogate pair, ICU skips the next
   escape.** Hex-Any/Java, Hex-Any/C and Hex-Any decode `\uXXXX` to a UTF-16

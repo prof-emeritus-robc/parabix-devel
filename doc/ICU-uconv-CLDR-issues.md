@@ -528,6 +528,257 @@ its own.
   *Fixed locally* (2026-11-21, `2cc3c72b9`): the two expected results in
   `third_party/cldr` no longer end with a space.
 
+- **Greek_Latin_UNGEGN's υ rules capture only the last combining mark**
+  ([issue #5](https://github.com/prof-emeritus-robc/parabix-devel/issues/5)).
+  Four rules put the repetition outside the segment:
+  `$fmaker { υ ( $shiftForwardVowels )* } $softener → $1 v $under ;`, the
+  same with `→ $1 f $under`, and their backward rules
+  `υ $1 ← ( $shiftForwardVowels )* v $under ;` and `… f $under`. A segment
+  within a repetition captures only its last repetition, so where `υ` after
+  `a`, `e` or `i` has two or more combining marks (NFD polytonic text), the
+  marks are all consumed but only the last is written. `uconv` (ICU 77.1,
+  its built-in, upstream rules) shows the loss in both directions
+  (2026-12-02):
+
+  ```
+  Greek-Latin/UNGEGN    input                upstream rules (uconv)   corrected rules (xlit, ICU through xlit)
+                        a υ U+0314 U+0342 α  a U+0342 v̱ a             a U+0314 U+0342 v̱ a
+                        a υ U+0314 U+0342 τ  a U+0342 f̱ t             a U+0314 U+0342 f̱ t
+                        e υ U+0313 U+0301 U+0342 δ   e U+0342 v̱ d     e U+0313 U+0301 U+0342 v̱ d
+  Latin-Greek/UNGEGN    a U+0314 U+0342 v̱ a  α ῦ α (U+1FE6)          α ὗ α (U+1F57)
+  ```
+
+  With one mark or none the two forms agree, and a diaeresis is not moved
+  (`$shiftForwardVowels` excludes it). `ldml_trules` rejects the four rules
+  ("references a segment within a repetition, which captures only its last
+  repetition"); they are the only rules of `common/transforms` with this
+  form. The fix moves the quantifier into the segment,
+  `( $shiftForwardVowels* )`. *Fixed locally* (2026-11-21, `b2a20edcc`): the
+  four rules in `third_party/cldr` so corrected; xlit and ICU through xlit
+  (same rules) give the corrected outputs above. `ldml_trules` keeps
+  rejecting the pattern rather than reproducing ICU's last-repetition
+  capture.
+
+- **ug-Latin's separator rule matches the empty text, and its `$space`
+  context is optional**
+  ([issue #6](https://github.com/prof-emeritus-robc/parabix-devel/issues/6)).
+  `[:Separator:]* → ' ' ;` has no context and matches the empty text, so it
+  inserts a space at every position, again and again. ICU stops it only by
+  its loop limit (16 times the length of the text) and then leaves the rest
+  of the text unconverted: on a five-line test text of 42 characters, ICU
+  through xlit (upstream rules) writes 673 spaces and converts nothing.
+  `uconv -x ug-Latin` does not use these rules (it gives `ỷạ` for `ئا`; ICU's
+  built-in data seem not to include this provisional transform), so it shows
+  neither problem. In the backward direction, `$space = [:Separator:]*` is
+  the before context of the hamza rules `ئا ← $space { [aA] ;` …, which so
+  match before every vowel not taken by a longer rule: ICU gives `bala →
+  بئالئا`, `bir alma → بئىر ئالمئا`. The rules after them for vowels after a
+  vowel, and the plain vowel rules, never apply to these vowels.
+
+  The intent is one space for a run of separators, and the hamza on a vowel
+  at the start of a word. `$space = [:Separator:]+` loses the hamza at the
+  start of the text (`alma bala → الما بالا`), and a separator or the text
+  boundary, at the start of a line (LF is not a separator). A non-letter or
+  the text boundary keeps it in all these places, and after punctuation
+  (`(alma) → (ئالما)`). In a set, ICU accepts the text boundary `$` only as
+  the last character (`[$[:Separator:]]` is `U_MALFORMED_SET`):
+
+  ```
+  -[:Separator:]* → ' ';
+  -$space = [:Separator:]*;
+  +[:Separator:]+ → ' ';
+  +$space = [[^[:L:][:M:]]$];
+  ```
+
+  `ldml_trules` rejects the upstream rule ("matches the empty text without
+  contexts, indefinitely"). *Fixed locally* (2026-11-21, `12cb62479`, with
+  `+` for both; 2026-12-02, `7b9a255b6` and `d87a6e740`, `$space` as
+  `[$[^[:L:][:M:]]]`, which ICU cannot build; `24d79ee77`, as above; with the
+  fixes of the next item): xlit and ICU (`--use-ICU=.*`, same rules) give `alma bala → ئالما بالا`, `bir alma → بىر ئالما`, `bala → بالا`, and
+  in the forward direction `بىر  ئالما` (two spaces) `→ bir alma` with one
+  space.
+
+- **ug-Latin's rules are written in NFC but run on NFD text, and its hamza
+  rules after a vowel never apply** (found with issue #6, 2026-12-02; ICU
+  through xlit, upstream rules apart from the fixes of the item above). Both
+  directions start with NFD: `:: NFD (NFC) ;` at the top in the forward
+  direction, `::NFC (NFD) ;` at the end in the backward direction. But the
+  rules write their text in NFC:
+
+  - Forward, `ئ → ;` never matches, since NFD makes `ئ` (U+0626) `ي` U+0654:
+    `ئالما → yٔalma`, not `alma`. It is the only forward rule so affected.
+  - Backward, the 22 rules with `ö ü é Ö Ü É` (and the `$lsuVowels`
+    context) never match: `ürümchi → ۇ̈رۇ̈مچى`, not `ئۈرۈمچى`, whether the
+    input has `ü` precomposed or not.
+
+  Separately, the backward hamza rules for a vowel after a vowel,
+  `ئە ← $lsuVowels { [eE] ;` …, never apply: the text is rewritten in place,
+  so a before context is matched against the converted text, where the
+  preceding vowel is already Uyghur (ICU and UTS #35 alike):
+  `saet → ساەت`, not `سائەت`.
+
+  NFC, not NFD, suits these rules: a rule written with `ئ` or `ü` then
+  matches the text in any canonically equivalent form, also with marks
+  between the letter and its mark (`ي` U+064E U+0654 is `ئ` U+064E in NFC,
+  but stays apart in NFD). No backward rule relies on decomposed marks (the
+  only mark, `$disambig` U+0331, follows a comma). The fix:
+
+  ```
+  -:: NFD (NFC) ;
+  -$lsuVowels = [aAeEoOuUöÖüÜéÉiI’'] ;
+  +:: NFC (NFC) ;
+  +$lsuVowels = [aAeEoOuUöÖüÜéÉiI’' اەوۇۆۈېى] ;
+   …
+  -::NFC (NFD) ;
+  +::NFC (NFC) ;
+  ```
+
+  *Fixed locally* (2026-12-02, `d87a6e740`; for ICU, with `24d79ee77`): in
+  both directions, on NFC and NFD input, xlit and ICU (`--use-ICU=.*`, same
+  rules) give the expected
+  output, in NFC (`ئالما → alma`, `ürümchi → ئۈرۈمچى`, `saet → سائەت`), and
+  Uyghur text round-trips. Not fixed: the apostrophe inside a word (next
+  item).
+
+- **ug-Latin reads every apostrophe as a quotation mark, and drops the hamza
+  after a consonant** (2026-12-02; xlit and ICU, local rules with the fixes
+  of the two items above). The Latin-script Uyghur alphabet
+  uses the apostrophe (`’` U+2019 or `'`) inside a word in two ways: for the
+  hamza `ئ` after a consonant (`sen’et` is `سەنئەت`, `mes’ul` is `مەسئۇل`;
+  between vowels and at the start of a word the hamza is not written), and
+  to break a digraph (`an’ga` is `ئانگا`, not `ئاڭا`; also `s’h`, `n’gh`,
+  `ng’h`). The rules handle neither:
+
+  - Backward, `‹ ↔ ’ ;` makes every `’` the quotation mark `‹`, and an ASCII
+    `'` is kept: `mu’ellim → مۇ‹ئەللىم`, `sen’et → سەن‹ئەت`, `an’ga →
+    ئان‹گا`, `as'hab → ئاس'ھاب`. The hamza itself comes out right, since
+    `’` and `'` are in `$lsuVowels`.
+  - The eight backward digraph rules (`نگ ← n [’'] { g ;` …) never match:
+    their before context is Latin, but the text is rewritten in place, so
+    the `n` is already `ن` (as for the hamza rules after a vowel, above).
+    They are not needed either: the apostrophe already keeps `n` and `g`
+    apart; only the apostrophe itself must go.
+  - Forward, `ئ → ;` drops the hamza after a consonant too: `سەنئەت →
+    senet`, `مەسئۇل → mesul`, which read back as `سەنەت`, `مەسۇل`. (The
+    digraph break is written: `ئانگا → an'ga`.)
+
+  An apostrophe between a letter and a vowel, or between `n`, `s` or `ng`
+  and a following `g` or `h`, is part of a word; elsewhere (`‘söz’`,
+  `’alma`) it is a quotation mark. Before contexts on the converted text
+  tell the cases apart. Three rules and a variable, before `‹ ↔ ’ ;`:
+
+  ```
+   › ↔ ‘ ;
+  +# apostrophe inside a word: a hamza after a consonant, or a break in a digraph
+  +$lsuLatinVowel = [aAeEoOuUöÖüÜéÉiI] ;
+  +ئ ← [:L:] { [’'] } $lsuLatinVowel ;
+  + ← [سنڭ] { [’'] } [gGhH] ;
+  +[[:L:]-$lsuVowels] { ئ → '' ;
+   ‹ ↔ ’ ;
+   ئ → ;
+  ```
+
+  The apostrophe before a vowel becomes `ئ` itself, so the vowel after it
+  gets no second hamza (`ئ` is not in `$lsuVowels`). Forward, the hamza after
+  a consonant becomes `'`, the apostrophe the rules already write for the
+  digraph break.
+
+  *Fixed locally* (2026-12-02, `f9c6ba132`): with these rules, in both directions, on
+  NFC and NFD input, xlit and ICU (`--use-ICU=.*`, with `24d79ee77`) give the same, expected
+  output on 31 cases, among them `mu’ellim`, `mu'ellim`, `muellim →
+  مۇئەللىم`; `sen’et`, `sen'et → سەنئەت`; `MES’UL → مەسئۇل`; `an’ga`,
+  `an'ga → ئانگا`; `as'hab → ئاسھاب`; `ming'hesse → مىڭھەسسە`; `‘söz’ →
+  ›سۆز‹` and `’alma → ‹ئالما` (unchanged); and forward `سەنئەت → sen'et`,
+  `جۈرئەت → jür'et`, `مۇئەللىم → muellim`. The Uyghur forms round-trip, and
+  the cases of the two items above are unchanged (46 cases, 184 checks in
+  all). (The checks first made of this and the two items above compared
+  xlit with itself: a bare `--use-ICU` selected nothing, see the escapes
+  item below; ICU could not build the rules until `24d79ee77`.) One reading is
+  lost: a closing quotation mark `’` between a letter and a vowel with no
+  space between them is taken as a hamza. The eight digraph rules that never
+  match are kept, as upstream has them.
+
+- **Backslash-digit escapes replaced by hexadecimal escapes: a modernization
+  of the rules, and a correction of three typos** (2026-12-02). Three rules write a backslash followed by a
+  digit, the form of the legacy octal escapes:
+
+  ```
+  Gurmukhi-InterIndic.xml:65   ਸ\0a3c→\uE036; # FALLBACK
+  Myanmar-Latin.xml:198        \u103C\u1000\103A > yet;
+  my-t-my-s0-zawgyi.xml:31     $vowelmedial = [\u102B-\u1030\u1032\1u36\u1037\u103A-\u103F];
+  ```
+
+  Tools read these differently. ICU's transform rules read any backslash
+  followed by an octal digit as an octal escape of up to three digits,
+  counting the first: `\0a3c` is U+0000 followed by `a3c`, `\103A` is `C`
+  followed by `A`, and `\1u36` is U+0001 followed by `u36` (and `\0101` is
+  U+0008 followed by `1`). PCRE (`grep -P`) reads `\103` as octal (`C`) when
+  there are fewer than 103 capture groups and as a back reference otherwise,
+  and `[\103]` as `C`; `\1` is always a back reference. icgrep, by design,
+  accepts octal only after `\0` (`\0` and up to three more octal digits, or
+  `\o{...}`): `\103` is an error (a back reference to no group), `[\103]` the
+  set of `1`, `0` and `3`, and `\0101` is `A`. A reading that depends on the
+  tool, on the number of captures or on being within a set is a latent
+  security problem: the same rule text can match different text in different
+  implementations. The octal form is also legacy, and hexadecimal escapes are
+  supported everywhere.
+
+  xlit's rule parser (2026-12-02, `6443b79a9`) reads octal as icgrep does,
+  only after `\0`, and an escaped digit otherwise stands for itself (`\103` is
+  `103`). It so differs from ICU deliberately, for `\103` and for `\0` with
+  four digits; the CLDR rules no longer contain either form.
+
+  *Changed locally* (2026-12-02, `c729f841a`): first, the three escapes were
+  replaced by hexadecimal escapes, meant to be the characters ICU reads:
+
+  ```
+  Gurmukhi-InterIndic.xml:65   ਸ\u0000\u0061\u0033\u0063→\uE036; # FALLBACK
+  Myanmar-Latin.xml:198        \u103C\u1000\u0031\u0030\u0033\u0041 > yet;
+  my-t-my-s0-zawgyi.xml:31     $vowelmedial = [\u102B-\u1030\u1032\u0031\u0075\u0033\u0036\u1037\u103A-\u103F];
+  ```
+
+  Only the first is ICU's reading. The other two encode the literal reading
+  of xlit's parser, where ICU reads `ြကCA` and the set U+0001, `u`, `3`,
+  `6`; the check that the transforms were unchanged compared xlit with
+  itself (a bare `--use-ICU` took the next argument as its pattern and
+  selected nothing; an argument error since `f5262a0b2`). The change was
+  superseded the same day by the correction below.
+
+  *Corrected locally* (2026-12-02, `5d0186324`): the escapes are typos for
+  `\u0A3C` (the nukta), `\u103A` (the asat) and `\u1036` (the anusvara), and
+  the rules now say what they were meant to:
+
+  ```
+  Gurmukhi-InterIndic.xml:65   ਸ\u0A3C→\uE036; # FALLBACK
+  Myanmar-Latin.xml:198        \u103C\u1000\u103A > yet;
+  my-t-my-s0-zawgyi.xml:31     $vowelmedial = [\u102B-\u1030\u1032\u1036\u1037\u103A-\u103F];
+  ```
+
+  - Gurmukhi: Gurmukhi-X runs `::NFD` before Gurmukhi-InterIndic, so the
+    rule for the precomposed `ਸ਼` (U+0A36) never applies, and this fallback,
+    for `ਸ` and the nukta, is the one meant to. As written it matched
+    nothing, and `ਸ਼` became SA and NUKTA: sa with a nukta in Devanagari,
+    Bengali, Gujarati, Kannada and Oriya (`ਅਨਿਸ਼ਾ → अनिस़ा`), plain sa in
+    Malayalam, Telugu, Tamil, Arabic and Urdu (`അനിസാ`, `انيسا`), losing the
+    letter. Now it is sha (`अनिशा`, `അനിശാ`, `انيشا`). This changes 148 of
+    the 1,715 cases of each of the eight Indic test files
+    (und-{Deva,Beng,Gujr,Knda,Orya,Mlym,Telu,Taml}-t-und-guru), and 132 of
+    the 1,448 of und-Arab-t-und-guru and ur-t-und-guru; Gurmukhi to Latin
+    gives `ś` either way. CLDR's test data expected the old output (they
+    appear to have been generated with these rules), and the ten files are
+    updated in the same commit to the new output, which xlit and ICU
+    (`--use-ICU=.*`) give alike: all 13 Gurmukhi and Myanmar test files
+    pass with both.
+  - Myanmar-Latin: as ICU read it, the rule matched `ြကCA` (`ြကCA → yet`);
+    real `ြက်` fell to other rules: `ကြက်` (chicken) gave `kyaat`,
+    now `kyet`, as `ကျက်` already did. No test case has `ြက်`.
+  - Zawgyi: as ICU read it, the set held U+0001, `u`, `3` and `6` and not
+    U+1036, so `\u1038 ($vowelmedial) → $1 \u1038;` ("move visarga after other
+    signs") moved a visarga after them (`ကးu → ကuး`, `ကး3 → က3း`) and left it
+    before an anusvara (`ကးံ` unchanged). Now `ကးu` is kept and `ကးံ → ကံး`.
+    No test case changes (my-t-my-s0-zawgyi's 93 cases pass before and
+    after, each case as a text of its own).
+
 - **Greek-Latin's breathing rules (Latin→Greek) revisit captures of
   variable length; a restatement without them (a possible submission,
   2026-11-24).** The backward direction (Latn-Grek) writes the rough breathing

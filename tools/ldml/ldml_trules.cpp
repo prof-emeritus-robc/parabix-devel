@@ -54,6 +54,15 @@
 //      extracted forward rules) preserves NFD (see Is_NFD_Preserving): for
 //      each group that may not, the first rule that fails and the reason
 //      (unless --quiet), and the counts of each file and in total.
+//  ldml_trules [--xml] [--quiet] --normalization-steps file ...
+//      For each :: NFD ; and :: NFC ; of the forward and backward rules (as
+//      extracted forward rules), the characters it must normalize for the
+//      rules after it (see AnalyzeNormalizationSteps): its consumers, D, the
+//      unreachable characters of the rules, whether the order of marks
+//      matters, and each set of a context with the characters it separates
+//      (passing the membership check if none).  The transforms invoked are
+//      followed through the registry of the default transform directory.
+//      With --quiet, one line per step.  Then the totals.
 //  ldml_trules [--xml] [--quiet] --components file ...
 //      The independent components of each conversion group of the forward
 //      and backward rules (IndependentComponents): the number of its rules,
@@ -84,6 +93,7 @@
 #include <re/printer/re_printer.h>
 #include <algorithm>
 #include <climits>
+#include <cstdio>
 #include <cstring>
 #include <map>
 #include <fstream>
@@ -211,6 +221,16 @@ static const TestCase testCases[] = {
     {"'←' → arrow' 'sign ;", "\\← → arrow\\u0020sign ;\n"},
     {"x → ks ; # change every x into ks", "x → ks ;\n"},
     {"\\u03C0 → p ; \\x{3C0} → p ;", "π → p ;\nπ → p ;\n"},
+    // Octal only with the 0 prefix (\0 and up to 3 more octal digits), as
+    // icgrep; another digit after a backslash stands for itself.  ICU differs
+    // (\103 is C, \0101 is U+0008 and 1).  (Parser tests only: octal escapes
+    // are not to be written elsewhere.)
+    {"\\0101 → x ;", "A → x ;\n"},
+    {"\\01018 → x ;", "A8 → x ;\n"},
+    {"\\0a3c → x ;", "\\u0000a3c → x ;\n"},
+    {"[\\012] → x ;", "\\u000A → x ;\n"},
+    {"\\103 → x ;", "103 → x ;\n"},
+    {"[\\103] → x ;", "[013] → x ;\n"},
     {"$pi = \\u03C0 ; $pi → p ; $pi ← p ; $pi ↔ p ; {$pi} ↔ {p} ;",
      "$pi = π ;\n$pi → p ;\n$pi ← p ;\n$pi ↔ p ;\n$pi ↔ p ;\n"},
     {"$pi = \\u03C0 ; $pi < p ; $pi <> p ;", "$pi = π ;\n$pi ← p ;\n$pi ↔ p ;\n"},
@@ -577,6 +597,87 @@ static void reportNFD_Preservation(const std::vector<std::string> & tRules, cons
     }
 }
 
+struct NormalizationCounts {
+    std::map<std::string, unsigned> steps, noConsumers, stopped, emptyD, contextPass, unreachable, orderSensitive;
+};
+
+static std::string join(const std::vector<std::string> & v) {
+    std::string s;
+    for (const std::string & x : v) s += (s.empty() ? "" : ", ") + x;
+    return s;
+}
+
+static std::string utf8(UCD::codepoint_t cp) {
+    std::string s;
+    if (cp < 0x80) s += char(cp);
+    else if (cp < 0x800) { s += char(0xC0 | (cp >> 6)); s += char(0x80 | (cp & 0x3F)); }
+    else if (cp < 0x10000) { s += char(0xE0 | (cp >> 12)); s += char(0x80 | ((cp >> 6) & 0x3F)); s += char(0x80 | (cp & 0x3F)); }
+    else { s += char(0xF0 | (cp >> 18)); s += char(0x80 | ((cp >> 12) & 0x3F)); s += char(0x80 | ((cp >> 6) & 0x3F)); s += char(0x80 | (cp & 0x3F)); }
+    return s;
+}
+
+//  The number of characters of a set, and the first few, each as the
+//  character (dotted circle before a mark) and its code point.
+static std::string briefSet(const UCD::UnicodeSet & s, unsigned limit = 8) {
+    std::string out = std::to_string(s.count());
+    unsigned n = 0;
+    for (const auto & range : s) {
+        for (UCD::codepoint_t cp = range.first; cp <= range.second && n < limit; cp++, n++) {
+            char hex[16];
+            snprintf(hex, sizeof(hex), "U+%04X", cp);
+            out += (n == 0 ? " (" : ", ") + utf8(cp) + " " + hex;
+        }
+        if (n >= limit) break;
+    }
+    if (n > 0) out += s.count() > n ? ", ...)" : ")";
+    return out;
+}
+
+static void reportNormalizationSteps(const std::vector<std::string> & tRules, const std::string & label, bool quiet,
+                                     NormalizationStepAnalyzer & analyzer, NormalizationCounts & total) {
+    const std::vector<Rule *> parsed = parseTransformRules(tRules);
+    for (const Extract e : {Extract::Forward, Extract::Backward}) {
+        const std::vector<NormalizationInteraction> steps = analyzer.Analyze(extract(parsed, e));
+        unsigned k = 0;
+        for (const NormalizationInteraction & r : steps) {
+            k++;
+            unsigned contextSets = 0, contextPass = 0;
+            for (const NormalizationSetCheck & c : r.sets) {
+                if (!c.context) continue;
+                contextSets++;
+                contextPass += c.separated.empty();
+            }
+            total.steps[r.form]++;
+            toolio::stream() << label << (e == Extract::Forward ? " forward " : " backward ") << k << ": " << printRule(r.step);
+            if (r.noConsumers) {
+                total.noConsumers[r.form]++;
+                toolio::stream() << " no consumers (normalizes the output)\n";
+                continue;
+            }
+            total.stopped[r.form] += !r.stoppedAt.empty();
+            total.emptyD[r.form] += r.D.empty() && r.stoppedAt.empty();
+            total.contextPass[r.form] += contextPass == contextSets;
+            total.unreachable[r.form] += !r.unreachable.empty();
+            total.orderSensitive[r.form] += r.markOrderSensitive;
+            toolio::stream() << " " << r.groups << " groups, " << r.rules << " rules"
+                             << (r.filteredTransforms.empty() ? "" : ", " + std::to_string(r.filteredTransforms.size()) + " filtered transforms")
+                             << (r.invoked.empty() ? "" : " (with " + join(r.invoked) + ")")
+                             << "; D " << briefSet(r.D, quiet ? 4 : 8)
+                             << "; context sets " << contextPass << "/" << contextSets << " pass"
+                             << "; unreachable " << briefSet(r.unreachable, 4)
+                             << (r.markOrderSensitive ? "; mark order matters" : "")
+                             << (r.stoppedAt.empty() ? "" : "; stops at " + r.stoppedAt) << "\n";
+            if (quiet) continue;
+            for (const std::string & f : r.filteredTransforms) toolio::stream() << "    consumes " << f << "\n";
+            for (const NormalizationSetCheck & c : r.sets) {
+                if (!c.context) continue;
+                toolio::stream() << "    context " << c.set << ": "
+                                 << (c.separated.empty() ? std::string("pass") : "separates " + briefSet(c.separated, 4)) << "\n";
+            }
+        }
+    }
+}
+
 static void reportComponents(const std::vector<std::string> & tRules, const std::string & label, bool quiet) {
     const std::vector<Rule *> parsed = parseTransformRules(tRules);
     for (const Extract e : {Extract::Forward, Extract::Backward}) {
@@ -837,6 +938,67 @@ static const NFD_TestCase nfdTestCases[] = {
     {"x → 가 ;", false},                              // Hangul syllables decompose
     {"x → ᄀ ᅡ ;", true},
 };
+
+//  The analysis of the first normalization step of a list of rules, without a
+//  registry (see AnalyzeNormalizationSteps), as normalizationSummary gives it.
+struct NormalizationTestCase {
+    const char * rules;
+    const char * expected;
+};
+
+static const NormalizationTestCase normalizationTestCases[] = {
+    // ئ (U+0626) decomposes: the rule cannot match after NFD.
+    {":: NFD ; ئ → ;", "rules 1; D 0626; unreachable 0626; contexts 0/0; order 0"},
+    // After NFC, ي U+0654 composes to ئ: U+0654 (NFC_QC=M) must be normalized.
+    {":: NFC ; ئ → ;", "rules 1; D 0654; unreachable -; contexts 0/0; order 0"},
+    // e is separated from every character whose NFD contains it (the counts
+    // agree with Python's unicodedata, Unicode 16.0).
+    {":: NFD ; e → x ;", "rules 1; D #25; unreachable -; contexts 0/0; order 0"},
+    // [:L:] separates é (U+0301 is not a letter); . separates nothing.
+    {":: NFD ; [:L:] { a → b ;", "rules 1; D #934; unreachable -; contexts 0/1; order 0"},
+    {":: NFD ; . { a → b ;", "rules 1; D #29; unreachable -; contexts 1/1; order 0"},
+    // The consumers end at the next normalization step.
+    {":: NFD ; a → b ; :: NFC ; c → d ;", "rules 1; D #29; unreachable -; contexts 0/0; order 0"},
+    // A set with some marks but not all: the order of marks matters.
+    {":: NFD ; \\u0301 → ;", "rules 1; D #153; unreachable -; contexts 0/0; order 1"},
+    // A filtered built-in consumes its filter.
+    {":: NFD ; :: [é] Remove ;", "filtered 1; D 00E9; unreachable 00E9; contexts 0/0; order 0"},
+    {":: NFC ;", "no consumers"},
+    // Without a registry, another transform ends the consumers.
+    {":: NFD ; a → b ; :: Latin-Greek ;", "rules 1; stopped; D #29; unreachable -; contexts 0/0; order 0"},
+    // Hangul syllables decompose.
+    {":: NFD ; 가 → ga ;", "rules 1; D AC00; unreachable AC00; contexts 0/0; order 0"},
+    // Å U+212B is never in NFC (it is U+00C5 there); A U+030A composes to U+00C5.
+    {":: NFC ; \\u212B → x ;", "rules 1; D 030A 212B; unreachable 212B; contexts 0/0; order 0"},
+};
+
+static std::string normalizationSummary(const NormalizationInteraction & r) {
+    if (r.noConsumers) return "no consumers";
+    auto list = [](const UCD::UnicodeSet & s) {
+        if (s.empty()) return std::string("-");
+        if (s.count() > 6) return "#" + std::to_string(s.count());
+        std::string out;
+        for (const auto & range : s) {
+            for (UCD::codepoint_t cp = range.first; cp <= range.second; cp++) {
+                char hex[16];
+                snprintf(hex, sizeof(hex), "%04X", cp);
+                out += (out.empty() ? "" : " ") + std::string(hex);
+            }
+        }
+        return out;
+    };
+    unsigned contexts = 0, pass = 0;
+    for (const NormalizationSetCheck & c : r.sets) {
+        if (!c.context) continue;
+        contexts++;
+        pass += c.separated.empty();
+    }
+    std::string s = r.rules ? "rules " + std::to_string(r.rules) + "; " : "";
+    if (!r.filteredTransforms.empty()) s += "filtered " + std::to_string(r.filteredTransforms.size()) + "; ";
+    if (!r.stoppedAt.empty()) s += "stopped; ";
+    return s + "D " + list(r.D) + "; unreachable " + list(r.unreachable) + "; contexts " + std::to_string(pass) + "/" +
+           std::to_string(contexts) + "; order " + (r.markOrderSensitive ? "1" : "0");
+}
 
 //  The NFD status of the forward rules of a transform invoking built-ins.
 struct NFD_StatusTestCase {
@@ -1891,6 +2053,20 @@ static int runSelfTest() {
             std::cerr << "FAIL: " << t.rules << "\n  " << e.what() << "\n";
         }
     }
+    for (const NormalizationTestCase & t : normalizationTestCases) {
+        count++;
+        try {
+            const std::vector<NormalizationInteraction> steps = AnalyzeNormalizationSteps(ExtractForwardRules(parseTransformRules({t.rules})));
+            const std::string actual = steps.empty() ? std::string("no steps") : normalizationSummary(steps.front());
+            if (actual != t.expected) {
+                failures++;
+                std::cerr << "FAIL (normalization steps): " << t.rules << "\n  expected: " << t.expected << "\n  actual:   " << actual << "\n";
+            }
+        } catch (const TransformRuleParseError & e) {
+            failures++;
+            std::cerr << "FAIL: " << t.rules << "\n  " << e.what() << "\n";
+        }
+    }
     for (const EliminationTestCase & t : unreferencedTestCases) {
         count++;
         try {
@@ -2046,6 +2222,7 @@ static int run(int argc, char * argv[]) {
     bool classifyRuleKinds = false;
     bool nfdPreserving = false;
     bool components = false;
+    bool normalizationSteps = false;
     std::vector<std::string> files;
     for (int i = 1; i < argc; i++) {
         const std::string arg = argv[i];
@@ -2072,6 +2249,7 @@ static int run(int argc, char * argv[]) {
         else if (arg == "--classify-rules") classifyRuleKinds = true;
         else if (arg == "--nfd-preserving") nfdPreserving = true;
         else if (arg == "--components") components = true;
+        else if (arg == "--normalization-steps") normalizationSteps = true;
         else if (arg.compare(0, 9, "--output=") == 0) continue;   // (main)
         else files.push_back(arg);
     }
@@ -2086,6 +2264,7 @@ static int run(int argc, char * argv[]) {
                   << "       " << argv[0] << " [--xml] --classify-after-contexts file ...\n"
                   << "       " << argv[0] << " [--xml] [--quiet] --classify-rules file ...\n"
                   << "       " << argv[0] << " [--xml] [--quiet] --nfd-preserving file ...\n"
+                  << "       " << argv[0] << " [--xml] [--quiet] --normalization-steps file ...\n"
                   << "       " << argv[0] << " [--xml] [--quiet] --components file ...\n"
                   << "       " << argv[0] << " --nfd-status [transform ...]\n"
                   << "       " << argv[0] << " --self-test\n"
@@ -2100,11 +2279,24 @@ static int run(int argc, char * argv[]) {
     AfterContextCounts afterCounts;
     RuleClassCounts ruleClassCounts;
     NFD_Counts nfdTotal;
+    NormalizationCounts normalizationTotal;
+    TransformRegistry registry;
+    bool registryLoaded = false;
+    NormalizationStepAnalyzer normalizationAnalyzer(&registry);
     for (const std::string & f : files) {
         try {
             const std::string text = readFile(f);
             const std::vector<std::string> tRules = xml ? extractTRules(text) : std::vector<std::string>{text};
-            if (components) {
+            if (normalizationSteps) {
+                if (!registryLoaded) {
+                    std::vector<std::string> warnings;
+                    if (!registry.loadDirectory(defaultTransformDirectory(), warnings)) {
+                        std::cerr << "cannot read " << defaultTransformDirectory() << "; invoked transforms not followed\n";
+                    }
+                    registryLoaded = true;
+                }
+                reportNormalizationSteps(tRules, f, quiet, normalizationAnalyzer, normalizationTotal);
+            } else if (components) {
                 reportComponents(tRules, f, quiet);
             } else if (nfdPreserving) {
                 reportNFD_Preservation(tRules, f, quiet, nfdTotal);
@@ -2145,6 +2337,18 @@ static int run(int argc, char * argv[]) {
     }
     if (classifyRuleKinds) {
         reportRuleClasses(ruleClassCounts);
+    }
+    if (normalizationSteps) {
+        for (const auto & s : normalizationTotal.steps) {
+            const std::string & f = s.first;
+            const unsigned analyzed = s.second - normalizationTotal.noConsumers[f];
+            toolio::stream() << "Total " << f << ": " << s.second << " steps, " << normalizationTotal.noConsumers[f]
+                             << " without consumers; of the other " << analyzed << ": " << normalizationTotal.stopped[f]
+                             << " stopping at another transform, " << normalizationTotal.emptyD[f] << " with D empty, "
+                             << normalizationTotal.contextPass[f] << " with every context set passing, "
+                             << normalizationTotal.unreachable[f] << " with unreachable rule characters, "
+                             << normalizationTotal.orderSensitive[f] << " sensitive to the order of marks\n";
+        }
     }
     if (nfdPreserving) {
         toolio::stream() << "Total: " << nfdTotal.preserving << " of " << nfdTotal.groups << " groups NFD-preserving\n";

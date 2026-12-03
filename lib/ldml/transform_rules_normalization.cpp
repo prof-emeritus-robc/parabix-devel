@@ -1,0 +1,354 @@
+/*
+ *  Part of the Parabix Project, under the Open Software License 3.0.
+ *  SPDX-License-Identifier: OSL-3.0
+ *
+ *  Normalization interaction of the normalization steps of a transform (see
+ *  AnalyzeNormalizationSteps in include/ldml/transform_rules.h).
+ */
+
+#include <ldml/transform_rules.h>
+#include <ldml/transform_rules_printer.h>
+#include <ldml/transform_rules_parser.h>
+#include <ldml/transform_registry.h>
+#include "charset_analysis.h"
+#include <algorithm>
+#include <cctype>
+#include <fstream>
+#include <map>
+#include <set>
+#include <sstream>
+#include <llvm/Support/Casting.h>
+#include <re/adt/adt.h>
+#include <ucd/algo/normalization.h>
+#include <ucd/data/PropertyObjects.h>
+#include <ucd/data/PropertyObjectTable.h>
+
+using namespace llvm;
+using namespace re;
+using UCD::UnicodeSet;
+using UCD::codepoint_t;
+
+namespace ldml {
+
+namespace {
+
+std::string lower(std::string s) {
+    for (char & c : s) c = static_cast<char>(std::tolower(static_cast<unsigned char>(c)));
+    return s;
+}
+
+//  The built-in transform a transform rule applies ("nfd", "lower", ...), or
+//  "" if it is not one of the built-ins of interest here.
+std::string builtIn(const TransformID & id) {
+    const std::string source = lower(id.getSource());
+    if (!source.empty() && source != "any") return "";
+    const std::string target = lower(id.getTarget());
+    static const char * const names[] = {"nfd", "nfc", "nfkd", "nfkc", "fcd", "fcc", "null", "remove",
+                                         "lower", "upper", "title", "casefold", "hex", "name"};
+    for (const char * n : names) if (target == n) return target;
+    return "";
+}
+
+bool isNormalization(const std::string & b) {
+    return b == "nfd" || b == "nfc" || b == "nfkd" || b == "nfkc" || b == "fcd" || b == "fcc";
+}
+
+//  The canonical decompositions: for each character with one, the characters
+//  of its NFD; and for each character, the characters with a decomposition
+//  that contain it, other than as their first character.
+struct Decompositions {
+    std::map<codepoint_t, std::u32string> nfd;
+    std::map<codepoint_t, std::vector<codepoint_t>> containedIn;    // (not as the first character)
+    std::map<codepoint_t, std::vector<codepoint_t>> containing;     // (anywhere)
+    std::map<std::u32string, std::vector<codepoint_t>> byNFD;
+    UnicodeSet decomposable, nfdChanged, nfcChanged, nfcNever, marks;
+
+    Decompositions() {
+        auto * const nfdQC = cast<UCD::EnumeratedPropertyObject>(UCD::getPropertyObject(UCD::NFD_QC));
+        auto * const nfcQC = cast<UCD::EnumeratedPropertyObject>(UCD::getPropertyObject(UCD::NFC_QC));
+        auto * const ccc = cast<UCD::EnumeratedPropertyObject>(UCD::getPropertyObject(UCD::ccc));
+        nfdChanged = nfdQC->GetCodepointSet(UCD::NFD_QC_ns::N);
+        nfcNever = nfcQC->GetCodepointSet(UCD::NFC_QC_ns::N);
+        nfcChanged = nfcNever + nfcQC->GetCodepointSet(UCD::NFC_QC_ns::M);
+        for (unsigned v = 0; v < std::size(UCD::CCC_ns::enum_val); v++) {
+            if (UCD::CCC_ns::enum_val[v] != 0) marks = marks + ccc->GetCodepointSet(v);
+        }
+        decomposable = nfdChanged;
+        UCD::NFD_Engine engine(UCD::NFD);
+        for (const auto & range : decomposable) {
+            for (codepoint_t cp = range.first; cp <= range.second; cp++) {
+                std::u32string d;
+                engine.NFD_append1(d, cp);
+                if (d == std::u32string(1, cp)) continue;
+                for (size_t i = 0; i < d.size(); i++) {
+                    auto & all = containing[d[i]];
+                    if (all.empty() || all.back() != cp) all.push_back(cp);
+                    if (i == 0) continue;
+                    auto & v = containedIn[d[i]];
+                    if (v.empty() || v.back() != cp) v.push_back(cp);
+                }
+                byNFD[d].push_back(cp);
+                nfd.emplace(cp, std::move(d));
+            }
+        }
+    }
+    static const Decompositions & get() {
+        static const Decompositions d;
+        return d;
+    }
+};
+
+//  The characters a set separates.
+UnicodeSet separated(const UnicodeSet & s, const Decompositions & dc) {
+    UnicodeSet result;
+    if (s.empty()) return result;
+    if (s.count() == 1) {
+        //  {a} separates a itself (if decomposable) and the characters whose
+        //  NFD contains a.
+        const codepoint_t a = (*s.begin()).first;
+        if (dc.nfd.count(a)) result.insert(a);
+        const auto in = dc.containing.find(a);
+        if (in != dc.containing.end()) for (codepoint_t x : in->second) result.insert(x);
+        return result;
+    }
+    for (const auto & e : dc.nfd) {
+        const bool in = s.contains(e.first);
+        for (char32_t c : e.second) {
+            if (s.contains(c) != in) {
+                result.insert(e.first);
+                break;
+            }
+        }
+    }
+    return result;
+}
+
+//  A set as an ordered key: its intervals (UnicodeSet's operator< is the
+//  subset order, not a total order).
+using Intervals = std::vector<std::pair<codepoint_t, codepoint_t>>;
+Intervals intervals(const UnicodeSet & s) {
+    Intervals v;
+    for (const auto & range : s) v.emplace_back(range.first, range.second);
+    return v;
+}
+
+//  A set of the consumers: its printed form and its characters (sets printed
+//  alike may differ, as variables of different transforms).
+using SetKey = std::pair<std::string, Intervals>;
+
+enum class Ending {Continues, Normalization, Stopped};
+
+//  The consumers found in a list of rules (from a position), with the
+//  transforms they invoke.
+struct ConsumerSummary {
+    unsigned groups = 0;
+    unsigned rules = 0;
+    std::vector<std::string> filteredTransforms;
+    std::vector<std::string> invoked;
+    std::string stoppedAt;
+    Ending ending = Ending::Continues;
+    std::map<SetKey, bool> sets;    // -> in a context
+
+    void merge(const ConsumerSummary & s) {
+        groups += s.groups;
+        rules += s.rules;
+        filteredTransforms.insert(filteredTransforms.end(), s.filteredTransforms.begin(), s.filteredTransforms.end());
+        invoked.insert(invoked.end(), s.invoked.begin(), s.invoked.end());
+        for (const auto & e : s.sets) sets[e.first] = sets[e.first] || e.second;
+    }
+};
+
+}
+
+struct NormalizationStepAnalyzer::Impl {
+    explicit Impl(const TransformRegistry * registry) : registry(registry) {}
+    const TransformRegistry * const registry;
+    CharSetAnalysis charSets;
+    std::map<const TransformEntry *, ConsumerSummary> invokedCache;
+    std::set<const TransformEntry *> active;
+    std::map<Intervals, UnicodeSet> separatedCache;
+
+    const UnicodeSet & separatedBy(const UnicodeSet & s) {
+        Intervals key = intervals(s);
+        auto i = separatedCache.find(key);
+        if (i == separatedCache.end()) i = separatedCache.emplace(std::move(key), separated(s, Decompositions::get())).first;
+        return i->second;
+    }
+
+    void addSet(ConsumerSummary & s, const RE * re, bool context) {
+        bool & c = s.sets[SetKey(printUnicodeSet(re), intervals(charSets.setOf(re, true)))];
+        c = c || context;
+    }
+    void collect(ConsumerSummary & s, const RE * re, bool context) {
+        if (re == nullptr) return;
+        if (isa<Start>(re) || isa<End>(re) || isTextBoundary(re)) return;
+        if (const Name * n = dyn_cast<Name>(re)) {
+            if (isFunctionCall(n) || n->getDefinition() == nullptr) return;
+            if (!CharSetAnalysis::isSet(n)) {
+                collect(s, n->getDefinition(), context);
+                return;
+            }
+        }
+        if (CharSetAnalysis::isSet(re)) {
+            addSet(s, re, context);
+            return;
+        }
+        if (const Seq * seq = dyn_cast<Seq>(re)) {
+            for (const RE * item : *seq) collect(s, item, context);
+        } else if (const Alt * alt = dyn_cast<Alt>(re)) {
+            for (const RE * item : *alt) collect(s, item, context);
+        } else if (const Rep * rep = dyn_cast<Rep>(re)) {
+            collect(s, rep->getRE(), context);
+        } else if (const Capture * c = dyn_cast<Capture>(re)) {
+            collect(s, c->getCapturedRE(), context);
+        } else if (const Assertion * a = dyn_cast<Assertion>(re)) {
+            collect(s, a->getAsserted(), context);
+        }
+    }
+
+    //  The consumers among rules[from...].
+    void walk(const std::vector<Rule *> & rules, size_t from, ConsumerSummary & s) {
+        bool inGroup = false;
+        for (size_t j = from; j < rules.size(); j++) {
+            const Rule * const rule = rules[j];
+            if (const ConversionRule * c = dyn_cast<ConversionRule>(rule)) {
+                if (!inGroup) s.groups++;
+                inGroup = true;
+                s.rules++;
+                const RuleSide * const side = c->getSourceSide(Direction::Forward);
+                collect(s, side->getBeforeContext(), true);
+                collect(s, side->getText(), false);
+                collect(s, side->getAfterContext(), true);
+                continue;
+            }
+            const TransformRule * const u = dyn_cast<TransformRule>(rule);
+            if (u == nullptr) continue;     // (variable definitions, the filter rule)
+            inGroup = false;
+            if (!u->hasForward()) continue;
+            const std::string ub = builtIn(u->getForwardID());
+            if (isNormalization(ub)) {
+                s.ending = Ending::Normalization;
+                return;
+            }
+            if (!ub.empty()) {
+                if (u->getForwardFilter()) {
+                    s.filteredTransforms.push_back(printRule(u));
+                    collect(s, u->getForwardFilter(), false);
+                }
+                continue;
+            }
+            const TransformEntry * const entry = registry ? registry->lookup(u->getForwardID().getText()) : nullptr;
+            const ConsumerSummary * const inv = entry && !entry->isBuiltIn() ? invoked(entry) : nullptr;
+            if (inv == nullptr) {
+                s.stoppedAt = printRule(u);
+                s.ending = Ending::Stopped;
+                return;
+            }
+            s.invoked.push_back(entry->canonicalName);
+            s.merge(*inv);
+            if (inv->ending != Ending::Continues) {
+                s.stoppedAt = inv->stoppedAt;
+                s.ending = inv->ending;
+                return;
+            }
+        }
+    }
+
+    //  The consumers of an invoked transform (memoized); nullptr if its rules
+    //  cannot be read or it is being analyzed (invoked within itself).
+    const ConsumerSummary * invoked(const TransformEntry * entry) {
+        const auto c = invokedCache.find(entry);
+        if (c != invokedCache.end()) return &c->second;
+        if (active.count(entry)) return nullptr;
+        std::vector<Rule *> rules;
+        try {
+            std::ifstream in(entry->file, std::ios::binary);
+            std::ostringstream text;
+            text << in.rdbuf();
+            const std::vector<Rule *> parsed = parseTransformRules(extractTRules(text.str()));
+            rules = entry->direction == TransformDirection::Forward ? ExtractForwardRules(parsed)
+                                                                    : ExtractReverseBackwardRules(parsed);
+        } catch (const std::exception &) {
+            return nullptr;
+        }
+        active.insert(entry);
+        ConsumerSummary s;
+        walk(rules, 0, s);
+        active.erase(entry);
+        return &invokedCache.emplace(entry, std::move(s)).first->second;
+    }
+};
+
+NormalizationStepAnalyzer::NormalizationStepAnalyzer(const TransformRegistry * registry)
+: mImpl(std::make_unique<Impl>(registry)) {}
+
+NormalizationStepAnalyzer::~NormalizationStepAnalyzer() = default;
+
+std::vector<NormalizationInteraction> AnalyzeNormalizationSteps(const std::vector<Rule *> & forwardRules,
+                                                                const TransformRegistry * registry) {
+    return NormalizationStepAnalyzer(registry).Analyze(forwardRules);
+}
+
+std::vector<NormalizationInteraction> NormalizationStepAnalyzer::Analyze(const std::vector<Rule *> & forwardRules) {
+    const Decompositions & dc = Decompositions::get();
+    std::vector<NormalizationInteraction> results;
+    for (size_t k = 0; k < forwardRules.size(); k++) {
+        const TransformRule * const t = dyn_cast<TransformRule>(forwardRules[k]);
+        if (t == nullptr || !t->hasForward()) continue;
+        const std::string b = builtIn(t->getForwardID());
+        if (b != "nfd" && b != "nfc") continue;
+        NormalizationInteraction r;
+        r.step = t;
+        r.form = b == "nfd" ? "NFD" : "NFC";
+        ConsumerSummary s;
+        mImpl->walk(forwardRules, k + 1, s);
+        r.groups = s.groups;
+        r.rules = s.rules;
+        r.filteredTransforms = std::move(s.filteredTransforms);
+        r.invoked = std::move(s.invoked);
+        r.stoppedAt = std::move(s.stoppedAt);
+        r.noConsumers = r.rules == 0 && r.filteredTransforms.empty() && r.stoppedAt.empty() && r.invoked.empty();
+        const UnicodeSet & changed = r.form == "NFD" ? dc.nfdChanged : dc.nfcChanged;
+        const UnicodeSet & never = r.form == "NFD" ? dc.nfdChanged : dc.nfcNever;
+        UnicodeSet separatedAll;
+        for (const auto & f : s.sets) {
+            UnicodeSet set;
+            for (const auto & range : f.first.second) set.insert_range(range.first, range.second);
+            NormalizationSetCheck check;
+            check.set = f.first.first;
+            check.context = f.second;
+            check.separated = mImpl->separatedBy(set);
+            separatedAll = separatedAll + check.separated;
+            if (set.count() <= 64) r.unreachable = r.unreachable + (set & never);
+            const UnicodeSet m = set & dc.marks;
+            if (!m.empty() && !(m == dc.marks)) r.markOrderSensitive = true;
+            r.sets.push_back(std::move(check));
+        }
+        if (r.form == "NFD") {
+            r.D = separatedAll & changed;
+        } else {
+            UnicodeSet d;
+            for (const auto & range : separatedAll) {
+                for (codepoint_t x = range.first; x <= range.second; x++) {
+                    d.insert(x);
+                    const std::u32string & nx = dc.nfd.at(x);
+                    const auto same = dc.byNFD.find(nx);
+                    if (same != dc.byNFD.end()) for (codepoint_t y : same->second) d.insert(y);
+                    for (size_t i = 1; i < nx.size(); i++) {
+                        d.insert(nx[i]);    // (a mark composing into x)
+                        const auto in = dc.containedIn.find(nx[i]);
+                        if (in != dc.containedIn.end()) for (codepoint_t y : in->second) d.insert(y);
+                    }
+                }
+            }
+            r.D = d & changed;
+        }
+        if (t->getForwardFilter()) {
+            r.D = r.D & mImpl->charSets.setOf(t->getForwardFilter(), true);
+        }
+        results.push_back(std::move(r));
+    }
+    return results;
+}
+
+}

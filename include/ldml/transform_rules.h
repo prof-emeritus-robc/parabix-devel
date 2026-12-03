@@ -1318,6 +1318,90 @@ struct NFD_PreservationFailure {
 };
 bool Is_NFD_Preserving(const std::vector<Rule *> & group, NFD_PreservationFailure * failure = nullptr);
 
+//  Normalization interaction: which characters a normalization step must
+//  normalize for the rules after it to behave as after the whole
+//  normalization.  The steps are the transform rules :: NFD ; and :: NFC ;
+//  (also as Any-NFD, Any-NFC) of a list of forward rules (as
+//  ExtractForwardRules or ExtractReverseBackwardRules gives them).
+//
+//  - The consumers of a step N are the rules after it, up to the next
+//    normalization step (NFD, NFC, NFKD, NFKC, FCD, FCC) or the end: the
+//    conversion rules, whose source sides (contexts and texts to replace) are
+//    matched against N's output, and the filtered transform rules :: [F] X ;
+//    of the built-in transforms (Null, Remove, the case mappings, the Hex
+//    forms, Name), which apply to the characters of F.  Unfiltered,
+//    those transforms are taken to commute with N (Null, Remove of everything,
+//    the case mappings, which map canonically equivalent texts to canonically
+//    equivalent texts).  Given a registry, the rules of another transform
+//    invoked (:: X ;) are consumers in turn (invoked), up to a normalization
+//    step within them, which ends the consumers; its filter, if any, is
+//    ignored, which can only add to D.  Without a registry, or for a transform
+//    it does not have, the transform rule ends the consumers (stoppedAt), as
+//    does one invoked within itself.  A step without consumers only
+//    normalizes the output.
+//  - The sets of the consumers are the set expressions of their source sides
+//    (a literal character is the set of that character; a string within a set
+//    contributes its characters) and the filters F.  A set S *separates* a
+//    character x with a canonical decomposition if x and the characters of
+//    NFD(x) are not all in S or all outside it: at x, S matches the text
+//    differently depending on whether x is decomposed.  A set passes the
+//    membership check if it separates no character.  Few general sets pass:
+//    . does, but [:L:] does not (é is a letter, its U+0301 is not), nor [:M:]
+//    (à is not a mark, its U+0300 is), nor [^[:L:][:M:]] (΅ U+0385 is a
+//    symbol, its U+0301 is not).
+//  - N changes the characters NFD_QC=N (NFD) or NFC_QC=N or M (NFC); D is
+//    those of them that some set of the consumers makes matter, within the
+//    step's filter, if any: for NFD, each character separated by a set; for
+//    NFC, each character c that may take part in forming a separated
+//    character x: x itself, a character with the same NFD as x, or a
+//    character whose NFD shares a character of NFD(x) other than its first
+//    (U+0308 for ü).  N applied only around the characters of D (with the
+//    marks around them) is meant to give the consumers the same matches as N
+//    applied to the whole text, apart from the order of marks.
+//  - The order of marks matters if a set contains some marks (ccc > 0) but
+//    not all: runs of marks not in canonical order must then be normalized as
+//    well (markOrderSensitive).
+//  - The unreachable characters are those of the consumers' sets that N
+//    never leaves in its output (NFD_QC=N for NFD, NFC_QC=N for NFC): a rule
+//    whose text has one cannot match there.  They are reported for the sets of
+//    at most 64 characters (typically the literal characters of rules), not
+//    for property sets such as [:L:].
+//  The check is per character: it is exact for sets matched one character at
+//  a time, which is every set of a pattern.
+struct NormalizationSetCheck {
+    std::string set;                    // the set expression, as printed
+    bool context = false;               // in a before or after context
+    UCD::UnicodeSet separated;          // the characters it separates (empty: passes)
+};
+struct NormalizationInteraction {
+    const TransformRule * step = nullptr;
+    std::string form;                   // "NFD" or "NFC"
+    unsigned groups = 0;                // the conversion groups among the consumers
+    unsigned rules = 0;                 // their conversion rules
+    std::vector<std::string> filteredTransforms;    // the consuming :: [F] X ; rules
+    std::vector<std::string> invoked;   // the transforms whose rules are consumers
+    std::string stoppedAt;              // the transform rule ending the consumers, if any
+    bool noConsumers = false;
+    UCD::UnicodeSet D;
+    UCD::UnicodeSet unreachable;
+    bool markOrderSensitive = false;
+    std::vector<NormalizationSetCheck> sets;    // the distinct sets of the consumers
+};
+class TransformRegistry;
+std::vector<NormalizationInteraction> AnalyzeNormalizationSteps(const std::vector<Rule *> & forwardRules,
+                                                                const TransformRegistry * registry = nullptr);
+//  The same, for many lists of rules: the consumers of each invoked transform
+//  and the characters each set separates are computed once.
+class NormalizationStepAnalyzer {
+public:
+    explicit NormalizationStepAnalyzer(const TransformRegistry * registry = nullptr);
+    ~NormalizationStepAnalyzer();
+    std::vector<NormalizationInteraction> Analyze(const std::vector<Rule *> & forwardRules);
+private:
+    struct Impl;
+    std::unique_ptr<Impl> mImpl;
+};
+
 //  The conversion groups of a list of forward rules (separated by the transform
 //  rules), in order, each as the list of its conversion rules.
 std::vector<std::vector<Rule *>> ConversionGroups(const std::vector<Rule *> & rules);

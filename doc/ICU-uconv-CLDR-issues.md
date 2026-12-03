@@ -674,7 +674,7 @@ its own.
   never match could then be removed.
 
 - **Backslash-digit escapes replaced by hexadecimal escapes: a modernization
-  of the rules** (2026-12-02). Three rules write a backslash followed by a
+  of the rules, and a correction of three typos** (2026-12-02). Three rules write a backslash followed by a
   digit, the form of the legacy octal escapes:
 
   ```
@@ -697,9 +697,9 @@ its own.
   different text in different implementations. The octal form is also
   legacy, and hexadecimal escapes are supported everywhere.
 
-  *Changed locally*: the three escapes are replaced by hexadecimal escapes
-  for exactly the characters ICU reads, so that no tool can read them
-  differently:
+  *Changed locally* (2026-12-02, `c729f841a`): first, the three escapes were
+  replaced by hexadecimal escapes for exactly the characters ICU reads, so
+  that no tool can read them differently:
 
   ```
   Gurmukhi-InterIndic.xml:65   ਸ\u0000\u0061\u0033\u0063→\uE036; # FALLBACK
@@ -707,21 +707,47 @@ its own.
   my-t-my-s0-zawgyi.xml:31     $vowelmedial = [\u102B-\u1030\u1032\u0031\u0075\u0033\u0036\u1037\u103A-\u103F];
   ```
 
-  The transforms are unchanged: ICU with the original rules, and ICU through
-  xlit and xlit with the new rules, give the same output on the CLDR test
-  data (und-Latn-t-und-guru, und-Deva-t-und-guru, my-Latn-t-my,
+  That left the transforms unchanged: ICU with the original rules, and ICU
+  through xlit and xlit with the new rules, give the same output on the CLDR
+  test data (und-Latn-t-und-guru, und-Deva-t-und-guru, my-Latn-t-my,
   my-t-my-s0-zawgyi) and on texts that reach each escape (`ਸ` U+0000 `a3c`,
   `ြက103A`, the visarga before `1`, `u`, `3`, `6` and U+0001). xlit's rule
   parser now accepts the `\0` form as ICU does (`\0` and up to three octal
   digits), and no other octal form.
 
-  The escapes look like typos for `\u0A3C` (the nukta: `ਸ਼` written as `ਸ`
-  and the nukta), `\u103A` (the asat: `ြက်`, `yet`) and `\u1036`; as written,
-  the three rules match no real text, and the Zawgyi set lacks U+1036. They
-  are kept as ICU reads them: the correction would change the output, and
-  CLDR's test data expect the current output (Gurmukhi to Devanagari, 148 of
-  und-Deva-t-und-guru's 1,715 cases, gives `स़` for `ਸ਼` now and `श` with
-  `\u0A3C`; Gurmukhi to Latin gives `śa` either way).
+  *Corrected locally* (2026-12-02, `5d0186324`): the escapes are typos for
+  `\u0A3C` (the nukta), `\u103A` (the asat) and `\u1036` (the anusvara), and
+  the rules now say what they were meant to:
+
+  ```
+  Gurmukhi-InterIndic.xml:65   ਸ\u0A3C→\uE036; # FALLBACK
+  Myanmar-Latin.xml:198        \u103C\u1000\u103A > yet;
+  my-t-my-s0-zawgyi.xml:31     $vowelmedial = [\u102B-\u1030\u1032\u1036\u1037\u103A-\u103F];
+  ```
+
+  - Gurmukhi: Gurmukhi-X runs `::NFD` before Gurmukhi-InterIndic, so the
+    rule for the precomposed `ਸ਼` (U+0A36) never applies, and this fallback,
+    for `ਸ` and the nukta, is the one meant to. As written it matched
+    nothing, and `ਸ਼` became SA and NUKTA: sa with a nukta in Devanagari,
+    Bengali, Gujarati, Kannada and Oriya (`ਅਨਿਸ਼ਾ → अनिस़ा`), plain sa in
+    Malayalam, Telugu, Tamil, Arabic and Urdu (`അനിസാ`, `انيسا`), losing the
+    letter. Now it is sha (`अनिशा`, `അനിശാ`, `انيشا`). This changes 148 of
+    the 1,715 cases of each of the eight Indic test files
+    (und-{Deva,Beng,Gujr,Knda,Orya,Mlym,Telu,Taml}-t-und-guru), and 132 of
+    the 1,448 of und-Arab-t-und-guru and ur-t-und-guru; Gurmukhi to Latin
+    gives `ś` either way. CLDR's test data expected the old output (they
+    appear to have been generated with these rules), and the ten files are
+    updated in the same commit to the new output, which xlit and ICU through
+    xlit give alike.
+  - Myanmar-Latin: as written the rule matched `ြက` followed by the text
+    `103A`; real `ြက်` fell to other rules: `ကြက်` (chicken) gave `kyaat`,
+    now `kyet`, as `ကျက်` already did. No test case has `ြက်`.
+  - Zawgyi: as written the set held the ASCII `1`, `u`, `3` and `6` and not
+    U+1036, so `\u1038 ($vowelmedial) → $1 \u1038;` ("move visarga after other
+    signs") moved a visarga after ASCII text (`ကး1 → က1း`, `ကးu → ကuး`) and
+    left it before an anusvara (`ကးံ` unchanged). Now `ကး1` is kept and
+    `ကးံ → ကံး`. No test case changes (92 of my-t-my-s0-zawgyi's 93 cases
+    pass before and after).
 
 - **Greek-Latin's breathing rules (Latin→Greek) revisit captures of
   variable length; a restatement without them (a possible submission,

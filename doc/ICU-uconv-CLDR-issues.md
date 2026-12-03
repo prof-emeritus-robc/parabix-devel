@@ -619,6 +619,56 @@ its own.
   quotation mark `‹`, so the apostrophe that separates vowels gets no hamza
   (`mu’ellim → مۇ‹ئەللىم`); `’` is ambiguous in the Latin alphabet.
 
+- **Backslash-digit escapes replaced by hexadecimal escapes: a modernization
+  of the rules** (2026-12-02). Three rules write a backslash followed by a
+  digit, the form of the legacy octal escapes:
+
+  ```
+  Gurmukhi-InterIndic.xml:65   ਸ\0a3c→\uE036; # FALLBACK
+  Myanmar-Latin.xml:198        \u103C\u1000\103A > yet;
+  my-t-my-s0-zawgyi.xml:31     $vowelmedial = [\u102B-\u1030\u1032\1u36\u1037\u103A-\u103F];
+  ```
+
+  Tools read these differently. ICU's transform rules take an octal escape
+  only after `\0` (`\0`, then up to three octal digits): `\0a3c` is U+0000
+  followed by `a3c`, while `\103A` is the text `103A` and `\1u36` the text
+  `1u36` (an escaped digit stands for itself). PCRE (`grep -P`) reads `\103`
+  as octal (`C`) when there are fewer than 103 capture groups and as a back
+  reference otherwise, and `[\103]` as `C`; `\1` is always a back reference.
+  icgrep, by design, accepts octal only after `\0` (or as `\o{...}`): `\103`
+  is an error (a back reference to no group) and `[\103]` the set of `1`, `0`
+  and `3`. Before this change, xlit read `\0` as an escaped `0`, unlike ICU.
+  A reading that depends on the tool, on the number of captures or on being
+  within a set is a latent security problem: the same rule text can match
+  different text in different implementations. The octal form is also
+  legacy, and hexadecimal escapes are supported everywhere.
+
+  *Changed locally*: the three escapes are replaced by hexadecimal escapes
+  for exactly the characters ICU reads, so that no tool can read them
+  differently:
+
+  ```
+  Gurmukhi-InterIndic.xml:65   ਸ\u0000\u0061\u0033\u0063→\uE036; # FALLBACK
+  Myanmar-Latin.xml:198        \u103C\u1000\u0031\u0030\u0033\u0041 > yet;
+  my-t-my-s0-zawgyi.xml:31     $vowelmedial = [\u102B-\u1030\u1032\u0031\u0075\u0033\u0036\u1037\u103A-\u103F];
+  ```
+
+  The transforms are unchanged: ICU with the original rules, and ICU through
+  xlit and xlit with the new rules, give the same output on the CLDR test
+  data (und-Latn-t-und-guru, und-Deva-t-und-guru, my-Latn-t-my,
+  my-t-my-s0-zawgyi) and on texts that reach each escape (`ਸ` U+0000 `a3c`,
+  `ြက103A`, the visarga before `1`, `u`, `3`, `6` and U+0001). xlit's rule
+  parser now accepts the `\0` form as ICU does (`\0` and up to three octal
+  digits), and no other octal form.
+
+  The escapes look like typos for `\u0A3C` (the nukta: `ਸ਼` written as `ਸ`
+  and the nukta), `\u103A` (the asat: `ြက်`, `yet`) and `\u1036`; as written,
+  the three rules match no real text, and the Zawgyi set lacks U+1036. They
+  are kept as ICU reads them: the correction would change the output, and
+  CLDR's test data expect the current output (Gurmukhi to Devanagari, 148 of
+  und-Deva-t-und-guru's 1,715 cases, gives `स़` for `ਸ਼` now and `श` with
+  `\u0A3C`; Gurmukhi to Latin gives `śa` either way).
+
 - **Greek-Latin's breathing rules (Latin→Greek) revisit captures of
   variable length; a restatement without them (a possible submission,
   2026-11-24).** The backward direction (Latn-Grek) writes the rough breathing

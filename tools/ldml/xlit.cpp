@@ -190,6 +190,10 @@ static cl::opt<bool> UnobservedNormalization("unobserved-normalization",
              "from its input (ldml::AnalyzeNormalizationSteps: no character it changes matters to them, nor the order "
              "of marks), when a later normalization step normalizes the same characters again (default on)"),
     cl::init(true), cl::cat(XlitOptions));
+static cl::opt<bool> RemoveUnreachable("remove-unreachable-rules",
+    cl::desc("Leave out the conversion rules that cannot match after a normalization step, which never leaves a "
+             "character they need (see ldml::RemoveUnreachableRules) (default on)"),
+    cl::init(true), cl::cat(XlitOptions));
 static cl::opt<bool> ShowNormalizationPeephole("show-normalization-peephole",
     cl::desc("Report each normalization step omitted by --normalization-peephole on the standard error"),
     cl::init(false), cl::Hidden, cl::cat(XlitOptions));
@@ -1000,6 +1004,7 @@ std::vector<TransformAnalyzer::ShapeStep> TransformAnalyzer::shapeGroups(const l
     const std::vector<ldml::Rule *> parsed = ldml::parseTransformRules(ldml::extractTRules(readFile(entry->file)));
     std::vector<ldml::Rule *> rules = entry->direction == ldml::TransformDirection::Forward
                                       ? ldml::ExtractForwardRules(parsed) : ldml::ExtractReverseBackwardRules(parsed);
+    if (RemoveUnreachable) rules = ldml::RemoveUnreachableRules(rules);     // (as in analyzeRules)
     rules = ldml::RemoveUnreferencedCaptures(rules);
     rules = ldml::TrivialCaptureElimination(rules);
     rules = ldml::NullableCaptureElimination(rules);
@@ -1512,6 +1517,8 @@ TransformAnalysis TransformAnalyzer::analyzeRules(const std::vector<ldml::Rule *
     try {
         std::vector<ldml::Rule *> rules = direction == ldml::TransformDirection::Forward
                                           ? ldml::ExtractForwardRules(parsed) : ldml::ExtractReverseBackwardRules(parsed);
+        //  (First: rules that never apply are left out of every analysis.)
+        if (RemoveUnreachable) rules = ldml::RemoveUnreachableRules(rules);
         const std::vector<ldml::Rule *> extracted = rules;
         //  (First: the breathing marks are recognised by the form of the rules as
         //  given; see ldml::RewriteBreathingMarks.)

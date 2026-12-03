@@ -64,6 +64,11 @@
 //      none).  The transforms invoked are
 //      followed through the registry of the default transform directory.
 //      With --quiet, one line per step.  Then the totals.
+//  ldml_trules [--xml] [--quiet] --unreachable-rules file ...
+//      The conversion rules after each :: NFD ; and :: NFC ; that cannot match
+//      (see RemoveUnreachableRules), of the directions the file defines (with
+//      --xml): each rule with its step and the characters it needs; with
+//      --quiet, the counts of each direction.  Then the totals.
 //  ldml_trules [--xml] [--quiet] --components file ...
 //      The independent components of each conversion group of the forward
 //      and backward rules (IndependentComponents): the number of its rules,
@@ -697,6 +702,27 @@ static void reportNormalizationSteps(const std::vector<std::string> & tRules, co
     }
 }
 
+static void reportUnreachableRules(const std::vector<std::string> & tRules, const std::string & label, bool quiet,
+                                   std::pair<bool, bool> directions, unsigned & total, unsigned & directionsWith) {
+    const std::vector<Rule *> parsed = parseTransformRules(tRules);
+    for (const Extract e : {Extract::Forward, Extract::Backward}) {
+        if (!(e == Extract::Forward ? directions.first : directions.second)) continue;
+        std::vector<UnreachableRule> removed;
+        RemoveUnreachableRules(extract(parsed, e), &removed);
+        if (removed.empty()) continue;
+        total += removed.size();
+        directionsWith++;
+        const char * const d = e == Extract::Forward ? " forward" : " backward";
+        if (quiet) {
+            toolio::stream() << label << d << ": " << removed.size() << " unreachable rules\n";
+            continue;
+        }
+        for (const UnreachableRule & u : removed) {
+            toolio::stream() << label << d << ": after " << printRule(u.step) << " " << printRule(u.rule) << "\n";
+        }
+    }
+}
+
 static void reportComponents(const std::vector<std::string> & tRules, const std::string & label, bool quiet) {
     const std::vector<Rule *> parsed = parseTransformRules(tRules);
     for (const Extract e : {Extract::Forward, Extract::Backward}) {
@@ -1008,6 +1034,48 @@ static const NormalizationTestCase normalizationTestCases[] = {
     {":: NFD ; 가 → ga ;", "rules 1; D AC00; unreachable AC00; contexts 0/0; order 0"},
     // Å U+212B is never in NFC (it is U+00C5 there); A U+030A composes to U+00C5.
     {":: NFC ; \\u212B → x ;", "rules 1; D 030A 212B; unreachable 212B; contexts 0/0; order 0"},
+};
+
+//  The number of rules RemoveUnreachableRules removes (U+0451 ё has a canonical
+//  decomposition, NFD_QC=N).
+struct UnreachableTestCase {
+    const char * rules;
+    size_t removed;
+};
+
+static const UnreachableTestCase unreachableTestCases[] = {
+    // ё decomposes after NFD
+    {":: NFD ; \\u0451 → yo ; e → ye ;", 1},
+    // written by a rule of its group
+    {":: NFD ; x → \\u0451 ; \\u0451 → yo ;", 0},
+    // written by an earlier group
+    {":: NFD ; x → \\u0451 ; :: Null ; \\u0451 → yo ;", 0},
+    // written only by a later group
+    {":: NFD ; \\u0451 → yo ; :: Null ; x → \\u0451 ;", 1},
+    // another transform may write anything
+    {":: NFD ; :: Lower ; \\u0451 → yo ;", 0},
+    // a set with other characters
+    {":: NFD ; [\\u0451 e] → x ;", 0},
+    // an optional item
+    {":: NFD ; \\u0451? e → x ;", 0},
+    // a repetition of at least one
+    {":: NFD ; \\u0451+ → x ;", 1},
+    // a before context
+    {":: NFD ; \\u0451 { a → x ;", 1},
+    // an after context
+    {":: NFD ; a } \\u0451 → x ;", 1},
+    // a set with the text boundary may match nothing
+    {":: NFD ; a } [\\u0451 $] → x ;", 0},
+    // NFC: U+0344 never stays
+    {":: NFC ; \\u0344 → x ;", 1},
+    // NFC: e U+0301 may stay (NFC_QC=M)
+    {":: NFC ; e \\u0301 → x ;", 0},
+    // outside the step's filter
+    {":: [a-z] NFD ; \\u0451 → yo ;", 0},
+    // a function call may write anything
+    {":: NFD ; (x) → &Any-Lower($1) ; \\u0451 → yo ;", 0},
+    // before the step
+    {"\\u0451 → yo ; :: NFD ;", 0},
 };
 
 static std::string normalizationSummary(const NormalizationInteraction & r) {
@@ -2105,6 +2173,20 @@ static int runSelfTest() {
             std::cerr << "FAIL: " << t.rules << "\n  " << e.what() << "\n";
         }
     }
+    for (const UnreachableTestCase & t : unreachableTestCases) {
+        count++;
+        try {
+            std::vector<UnreachableRule> removed;
+            RemoveUnreachableRules(ExtractForwardRules(parseTransformRules({t.rules})), &removed);
+            if (removed.size() != t.removed) {
+                failures++;
+                std::cerr << "FAIL (unreachable rules): " << t.rules << "\n  expected: " << t.removed << " actual: " << removed.size() << "\n";
+            }
+        } catch (const TransformRuleParseError & e) {
+            failures++;
+            std::cerr << "FAIL: " << t.rules << "\n  " << e.what() << "\n";
+        }
+    }
     for (const EliminationTestCase & t : unreferencedTestCases) {
         count++;
         try {
@@ -2261,6 +2343,8 @@ static int run(int argc, char * argv[]) {
     bool nfdPreserving = false;
     bool components = false;
     bool normalizationSteps = false;
+    bool unreachableRules = false;
+    unsigned unreachableTotal = 0, unreachableDirections = 0;
     std::vector<std::string> files;
     for (int i = 1; i < argc; i++) {
         const std::string arg = argv[i];
@@ -2288,6 +2372,7 @@ static int run(int argc, char * argv[]) {
         else if (arg == "--nfd-preserving") nfdPreserving = true;
         else if (arg == "--components") components = true;
         else if (arg == "--normalization-steps") normalizationSteps = true;
+        else if (arg == "--unreachable-rules") unreachableRules = true;
         else if (arg.compare(0, 9, "--output=") == 0) continue;   // (main)
         else files.push_back(arg);
     }
@@ -2303,6 +2388,7 @@ static int run(int argc, char * argv[]) {
                   << "       " << argv[0] << " [--xml] [--quiet] --classify-rules file ...\n"
                   << "       " << argv[0] << " [--xml] [--quiet] --nfd-preserving file ...\n"
                   << "       " << argv[0] << " [--xml] [--quiet] --normalization-steps file ...\n"
+                  << "       " << argv[0] << " [--xml] [--quiet] --unreachable-rules file ...\n"
                   << "       " << argv[0] << " [--xml] [--quiet] --components file ...\n"
                   << "       " << argv[0] << " --nfd-status [transform ...]\n"
                   << "       " << argv[0] << " --self-test\n"
@@ -2335,6 +2421,9 @@ static int run(int argc, char * argv[]) {
                 }
                 reportNormalizationSteps(tRules, f, quiet, normalizationAnalyzer, normalizationTotal,
                                          xml ? definedDirections(text) : std::make_pair(true, true));
+            } else if (unreachableRules) {
+                reportUnreachableRules(tRules, f, quiet, xml ? definedDirections(text) : std::make_pair(true, true),
+                                       unreachableTotal, unreachableDirections);
             } else if (components) {
                 reportComponents(tRules, f, quiet);
             } else if (nfdPreserving) {
@@ -2376,6 +2465,9 @@ static int run(int argc, char * argv[]) {
     }
     if (classifyRuleKinds) {
         reportRuleClasses(ruleClassCounts);
+    }
+    if (unreachableRules) {
+        toolio::stream() << "Total: " << unreachableTotal << " unreachable rules in " << unreachableDirections << " directions\n";
     }
     if (normalizationSteps) {
         for (const auto & s : normalizationTotal.steps) {

@@ -698,6 +698,58 @@ its own.
   space between them is taken as a hamza. The eight digraph rules that never
   match are kept, as upstream has them.
 
+- **Rules written with precomposed letters after `:: NFD ;` never apply**
+  (2026-12-03; found by `ldml_trules --unreachable-rules`, see
+  `ldml::RemoveUnreachableRules`; ICU through xlit, `--use-ICU=.*`). After
+  `:: NFD ;`, a letter with a canonical decomposition (NFD_QC=N) is no longer
+  in the text, so a rule whose text or context needs it cannot match, unless
+  an earlier rule writes it. 89 rules of 11 transforms are so affected (the
+  upstream rules, with the local fixes of the items above):
+
+  ```
+  transform                rules  letters the rules need
+  Greek-Latin/BGN             36  137 Greek letters with breathings, diaereses, ypogegrammeni (ἀ ἁ ᾳ ϊ ΐ …)
+  Latin-Armenian              17  č ē ġ ō š ž ǰ ṙ (and capitals): čʻ → չ, ē → է, ž → ժ, …
+  Macedonian-Latin/BGN         8  Ѓ ѓ Ќ ќ
+  Uzbek-Latin/BGN              7  Ё ё Й й Ў ў
+  Kazakh-Latin/BGN             5  Ё ё Й й
+  Kirghiz-Latin/BGN            5  Ё ё Й й
+  Turkmen-Latin/BGN            5  Ё ё Й й
+  Azerbaijani-Latin/BGN        2  Й й
+  Bulgarian-Latin/BGN          2  Й й
+  Pashto-Latin/BGN             1  آ
+  fa-fa_FONIPA                 1  آ
+  ```
+
+  The letters are decomposed instead and their parts converted by the other
+  rules; a mark the rules do not convert stays as it is (outside a global
+  filter, also when the filter has the letter, as in Bulgarian-Latin/BGN):
+
+  ```
+  Bulgarian-Latin/BGN     Никой → Nikoĭ        (й → y: Nikoy)
+  Kazakh-Latin/BGN        ё → ë                (ё → yo)
+  Macedonian-Latin/BGN    луѓе → luǵe          (ѓ } [ЕИеи] → g: luge)
+  Uzbek-Latin/BGN         ўз → ū̆z              (ў → ŭ: ŭz)
+  Greek-Latin/BGN         ἀγάπη → a̓gápi        ([ἀἁᾀᾁᾳ] → α, then a: agápi)
+  Latin-Armenian          čʻ ē → ծ̌ʻ ե̄          (չ է)
+  Pashto-Latin/BGN        آب → ٓb              (آ → $alef ā: the alef is lost, U+0653 stays)
+  fa-fa_FONIPA            آزاد → ɒːzɒːd        (آ → ɒː; here the parts' rules give the same)
+  ```
+
+  The CLDR test data record ICU's results: every case of the test files
+  with these letters (468 lines: bg, kk, ky, mk, tk, uz BGN, el BGN,
+  fa-fonipa) expects what ICU gives, `Никой → Nikoĭ` included. Since no rule
+  can match there, xlit leaves these rules out (`--remove-unreachable-rules`,
+  default on; same output as with `=0` and as ICU on the test data and on
+  each letter, composed and decomposed). The fix would be the rules in NFD
+  (`и \u0306 → y`, …), or `:: NFC ;` before rules written in NFC, as for
+  ug-Latin above. *Not fixed* locally: the rule files are kept as they are.
+
+  Other unreachable characters are in transforms that a transform invokes
+  after its `:: NFD ;` (the Indic `X-InterIndic` rules for `ো ৌ`, nukta
+  letters, …): they cannot be left out of the invoked transform, which may
+  also be applied by itself or after other steps.
+
 - **Backslash-digit escapes replaced by hexadecimal escapes: a modernization
   of the rules, and a correction of three typos** (2026-12-02). Three rules write a backslash followed by a
   digit, the form of the legacy octal escapes:

@@ -10,6 +10,7 @@
 #include <ldml/transform_rules_printer.h>
 #include <ldml/transform_rules_parser.h>
 #include <ldml/transform_registry.h>
+#include <ldml/transform_plan.h>
 #include "charset_analysis.h"
 #include <algorithm>
 #include <cctype>
@@ -439,6 +440,125 @@ std::vector<NormalizationInteraction> NormalizationStepAnalyzer::Analyze(const s
         results.push_back(std::move(r));
     }
     return results;
+}
+
+namespace {
+
+//  Whether a set expression may match the text boundary.
+bool hasBoundary(const RE * re) {
+    if (re == nullptr) return false;
+    if (isBoundary(re)) return true;
+    if (const Alt * alt = dyn_cast<Alt>(re)) {
+        for (const RE * item : *alt) if (hasBoundary(item)) return true;
+        return false;
+    }
+    if (const Name * n = dyn_cast<Name>(re)) return !isFunctionCall(n) && hasBoundary(n->getDefinition());
+    if (const Diff * d = dyn_cast<Diff>(re)) return hasBoundary(d->getLH());
+    if (const Intersect * i = dyn_cast<Intersect>(re)) return hasBoundary(i->getLH()) && hasBoundary(i->getRH());
+    return false;
+}
+
+//  Whether a pattern may match without the characters of dead.
+bool canMatch(const RE * re, const UnicodeSet & dead, CharSetAnalysis & sets) {
+    if (re == nullptr || isBoundary(re)) return true;
+    if (CharSetAnalysis::isSet(re)) {
+        if (hasBoundary(re)) return true;
+        const UnicodeSet s = sets.setOf(re, true);
+        return s.empty() || !(s - dead).empty();    // (an empty set is not this analysis's to judge)
+    }
+    if (const Name * n = dyn_cast<Name>(re)) {
+        if (isFunctionCall(n) || n->getDefinition() == nullptr) return true;
+        return canMatch(n->getDefinition(), dead, sets);
+    }
+    if (const Seq * seq = dyn_cast<Seq>(re)) {
+        for (const RE * item : *seq) if (!canMatch(item, dead, sets)) return false;
+        return true;
+    }
+    if (const Alt * alt = dyn_cast<Alt>(re)) {
+        for (const RE * item : *alt) if (canMatch(item, dead, sets)) return true;
+        return alt->empty();
+    }
+    if (const Rep * rep = dyn_cast<Rep>(re)) return rep->getLB() == 0 || canMatch(rep->getRE(), dead, sets);
+    if (const Capture * c = dyn_cast<Capture>(re)) return canMatch(c->getCapturedRE(), dead, sets);
+    return true;    // (references, assertions)
+}
+
+bool hasFunctionCall(const RE * re) {
+    if (re == nullptr) return false;
+    if (const Name * n = dyn_cast<Name>(re)) return isFunctionCall(n) || hasFunctionCall(n->getDefinition());
+    if (const Seq * seq = dyn_cast<Seq>(re)) {
+        for (const RE * item : *seq) if (hasFunctionCall(item)) return true;
+        return false;
+    }
+    if (const Alt * alt = dyn_cast<Alt>(re)) {
+        for (const RE * item : *alt) if (hasFunctionCall(item)) return true;
+        return false;
+    }
+    if (const Rep * rep = dyn_cast<Rep>(re)) return hasFunctionCall(rep->getRE());
+    if (const Capture * c = dyn_cast<Capture>(re)) return hasFunctionCall(c->getCapturedRE());
+    return false;
+}
+
+//  The characters a conversion rule may write (not those it copies).
+UnicodeSet written(const ConversionRule * rule) {
+    const RuleSide * const result = rule->getResultSide(Direction::Forward);
+    RE * const out = result ? result->getText() : nullptr;
+    if (out == nullptr) return UnicodeSet();
+    if (hasFunctionCall(out)) return AllCodepoints;
+    return patternCharacters(out);
+}
+
+}
+
+std::vector<Rule *> RemoveUnreachableRules(const std::vector<Rule *> & forwardRules, std::vector<UnreachableRule> * removed) {
+    const Decompositions & dc = Decompositions::get();
+    CharSetAnalysis sets;
+    std::set<const Rule *> unreachable;
+    for (size_t k = 0; k < forwardRules.size(); k++) {
+        const TransformRule * const t = dyn_cast<TransformRule>(forwardRules[k]);
+        if (t == nullptr || !t->hasForward()) continue;
+        const std::string b = builtIn(t->getForwardID());
+        if (b != "nfd" && b != "nfc") continue;
+        UnicodeSet never = b == "nfd" ? dc.nfdChanged : dc.nfcNever;
+        if (t->getForwardFilter()) never = never & sets.setOf(t->getForwardFilter(), true);
+        //  The groups up to the next transform rule other than Null.
+        size_t j = k + 1;
+        while (j < forwardRules.size()) {
+            size_t end = j;
+            UnicodeSet writes;
+            for (; end < forwardRules.size(); end++) {
+                const Rule * const r = forwardRules[end];
+                if (isa<TransformRule>(r)) break;
+                if (const ConversionRule * c = dyn_cast<ConversionRule>(r)) {
+                    if (appliesInDirection(c, Direction::Forward)) writes = writes + written(c);
+                }
+            }
+            never = never - writes;
+            for (size_t i = j; i < end; i++) {
+                const ConversionRule * const c = dyn_cast<ConversionRule>(forwardRules[i]);
+                if (c == nullptr || !appliesInDirection(c, Direction::Forward) || unreachable.count(c)) continue;
+                const RuleSide * const side = c->getSourceSide(Direction::Forward);
+                if (canMatch(side->getText(), never, sets) && canMatch(side->getBeforeContext(), never, sets)
+                        && canMatch(side->getAfterContext(), never, sets)) continue;
+                unreachable.insert(c);
+                if (removed) {
+                    UnreachableRule u;
+                    u.rule = c;
+                    u.step = t;
+                    u.never = never;
+                    removed->push_back(u);
+                }
+            }
+            if (end == forwardRules.size()) break;
+            const TransformRule * const next = cast<TransformRule>(forwardRules[end]);
+            if (!next->hasForward() || builtIn(next->getForwardID()) != "null" || next->getForwardFilter()) break;
+            j = end + 1;
+        }
+    }
+    if (unreachable.empty()) return forwardRules;
+    std::vector<Rule *> result;
+    for (Rule * r : forwardRules) if (!unreachable.count(r)) result.push_back(r);
+    return result;
 }
 
 }

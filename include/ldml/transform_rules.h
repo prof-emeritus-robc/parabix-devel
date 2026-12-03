@@ -1416,6 +1416,29 @@ private:
     std::unique_ptr<Impl> mImpl;
 };
 
+//  Unreachable rules: the conversion rules after a normalization step N
+//  (:: NFD ; or :: NFC ;, of a list of forward rules) that cannot match,
+//  because they need a character that N never leaves in its output (NFD_QC=N
+//  or NFC_QC=N, within N's filter) and that no rule before them can write.
+//  The rules considered are those up to the next transform rule other than
+//  :: Null ; (any other transform may write any character): a rule of a
+//  conversion group may see what the rules of the earlier groups and of its
+//  own group write (a result's characters; a function call writes any; a
+//  reference copies characters of the text, which are there already).  A rule
+//  needs a character if its text or a context has an item it must match (not
+//  under a repetition that may be empty, nor an alternative of others that do
+//  not need it) whose characters are all such characters (a set with the text
+//  boundary may match nothing).  ICU never applies these rules; removing
+//  them changes nothing.  RemoveUnreachableRules gives the rules without
+//  them, and the removed rules with the step and the characters they need.
+struct UnreachableRule {
+    const ConversionRule * rule = nullptr;
+    const TransformRule * step = nullptr;
+    UCD::UnicodeSet never;      // the characters the step never leaves that no earlier rule writes
+};
+std::vector<Rule *> RemoveUnreachableRules(const std::vector<Rule *> & forwardRules,
+                                           std::vector<UnreachableRule> * removed = nullptr);
+
 //  The conversion groups of a list of forward rules (separated by the transform
 //  rules), in order, each as the list of its conversion rules.
 std::vector<std::vector<Rule *>> ConversionGroups(const std::vector<Rule *> & rules);

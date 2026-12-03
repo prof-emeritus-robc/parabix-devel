@@ -19,6 +19,10 @@
 //  "backward" or "both") says which of these exist.  The alias and
 //  backwardAlias attributes are space-separated lists of further names for
 //  the forward and backward transforms.
+//  A few further names come from ICU rather than CLDR: ICU's transform
+//  index has them for CLDR-defined transforms (Tone-Digit for
+//  Pinyin-NumericPinyin, Digit-Tone for its reverse), found by reading ICU
+//  source.  They are registered as aliases of those transforms.
 //
 //  Built-in transforms (Any-NFD, Any-Lower, Any-Hex/Java, ...) are defined
 //  algorithmically rather than by a file.

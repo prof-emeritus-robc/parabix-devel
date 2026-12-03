@@ -1595,7 +1595,7 @@ TransformAnalysis TransformAnalyzer::analyzeRules(const std::vector<ldml::Rule *
         }
         attachFrontLetters(a.plan, frontLetters);
         setNFD_Before(a.plan, extracted, mNFD_Status);
-        setNormalizationUnobserved(a.plan, extracted, mNormalizationSteps);
+        if (NormalizationPeephole && UnobservedNormalization) setNormalizationUnobserved(a.plan, extracted, mNormalizationSteps);
         //  The pairs left to priority by DisambiguateOrder, as string rules of
         //  the same group (see ldml::TransformStep::stringPriority).
         for (const auto & pr : dstats.prioritized) {

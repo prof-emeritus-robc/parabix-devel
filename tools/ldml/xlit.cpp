@@ -198,6 +198,11 @@ static cl::opt<bool> NFD_OrderingOnly("nfd-ordering-only",
     cl::desc("Apply an NFD step whose characters (its filters and those it is applied within) have no canonical "
              "decomposition as the canonical ordering of their marks alone, which is what it does (default on)"),
     cl::init(true), cl::cat(XlitOptions));
+static cl::opt<unsigned> SmallNFD("small-nfd",
+    cl::desc("Apply an NFD step whose characters (its filters and those it is applied within) include at most this "
+             "many with a canonical decomposition as those decompositions, by a character map, then the canonical "
+             "ordering of the marks (0: none) (default 64)"),
+    cl::init(64), cl::cat(XlitOptions));
 static cl::opt<bool> ShowNormalizationPeephole("show-normalization-peephole",
     cl::desc("Report each normalization step omitted by --normalization-peephole on the standard error"),
     cl::init(false), cl::Hidden, cl::cat(XlitOptions));
@@ -11123,6 +11128,23 @@ static std::vector<re::CC *> canonicalOrderClasses(const UCD::UnicodeSet & scope
     return ccs;
 }
 
+//  The canonical decompositions of the characters of a scope (see
+//  NormalizationFrames::orderingScope), and the marks of the scope and of the
+//  decompositions (those canonicalOrder then orders).
+static std::vector<std::pair<UCD::codepoint_t, std::u32string>> scopeDecompositions(const UCD::UnicodeSet & scope,
+                                                                                    UCD::UnicodeSet & ordered) {
+    std::vector<std::pair<UCD::codepoint_t, std::u32string>> d;
+    ordered = scope;
+    UCD::NFD_Engine engine(UCD::NFD);
+    for (const auto & range : scope & canonicalDecomposables()) {
+        for (UCD::codepoint_t cp = range.first; cp <= range.second; cp++) {
+            d.emplace_back(cp, engine.decompose(std::u32string(1, cp)));
+            for (char32_t c : d.back().second) ordered.insert(c);
+        }
+    }
+    return d;
+}
+
 //  Whether a set is closed under canonical equivalence: a character is in it
 //  if and only if all the characters of its canonical decomposition are.
 static bool canonicallyClosed(const UCD::UnicodeSet & set) {
@@ -11294,18 +11316,44 @@ struct NormalizationFrames {
         if (ShowNFC_InputNFD) llvm::errs() << "xlit: Any-NFC with InputIsNFD\n";
         return NormalizationInput::InputIsNFD;
     }
+    //  Whether the characters under the masks of the step being applied are all
+    //  within its scope: no step before it, in its transform or in those
+    //  invoking it, changes the text (only Any-Null), so that they are
+    //  characters of the input within every filter.  (A filter selects runs of
+    //  the text as it is; the steps within a run may then write any character,
+    //  e.g. Hiragana-Katakana's NFKC writes パ, outside Hiragana-Latin's filter,
+    //  for ぱ, within it, and Katakana-Latin's NFD must decompose it.)
+    bool textInScope(const ldml::TransformRegistry & registry) const {
+        for (const Frame & f : frames) {
+            if (f.segment) return false;
+            for (size_t i = 0; i < f.current && i < f.steps->size(); i++) {
+                const ldml::TransformStep & step = (*f.steps)[i];
+                if (step.kind != ldml::TransformStep::Kind::Transform) return false;
+                const ldml::TransformEntry * const e = registry.lookup(step.transform.getText());
+                if (e == nullptr || e->canonicalName != "Any-Null") return false;
+            }
+        }
+        return true;
+    }
     //  The characters of Any-NFD, about to be applied by the step being applied
-    //  directly, if none of them has a canonical decomposition (--nfd-ordering-
-    //  only): the NFD of the runs of them is then the canonical ordering of
-    //  their marks.  nullptr otherwise.
+    //  directly, if few of them have a canonical decomposition: none
+    //  (--nfd-ordering-only), the NFD of the runs of them being then the
+    //  canonical ordering of their marks, or at most --small-nfd, the NFD
+    //  being then their decompositions followed by the canonical ordering (see
+    //  smallNFD).  nullptr otherwise.
     const UCD::UnicodeSet * orderingScope(const std::string & name, const ldml::TransformRegistry & registry) const {
-        if (!NFD_OrderingOnly || name != "Any-NFD" || frames.empty()) return nullptr;
+        if (name != "Any-NFD" || frames.empty()) return nullptr;
         const Frame & top = frames.back();
         if (top.builtIn == nullptr) return nullptr;
         const ldml::TransformEntry * const e = registry.lookup(top.builtIn->transform.getText());
         if (e == nullptr || e->canonicalName != name) return nullptr;
-        if (!(top.stepScope & canonicalDecomposables()).empty()) return nullptr;
-        if (ShowNormalizationPeephole) llvm::errs() << "xlit: Any-NFD as canonical ordering (no decompositions in its scope)\n";
+        const size_t decompositions = (top.stepScope & canonicalDecomposables()).count();
+        if (decompositions == 0 ? !NFD_OrderingOnly : decompositions > SmallNFD) return nullptr;
+        if (!textInScope(registry)) return nullptr;
+        if (ShowNormalizationPeephole) {
+            if (decompositions == 0) llvm::errs() << "xlit: Any-NFD as canonical ordering (no decompositions in its scope)\n";
+            else llvm::errs() << "xlit: Any-NFD as " << decompositions << " decompositions and canonical ordering\n";
+        }
         return &top.stepScope;
     }
 };
@@ -11476,6 +11524,7 @@ private:
     StreamSet * normalization(const std::string & name, StreamSet * U21);
     Staged maskedNormalization(const std::string & name, StreamSet * U21, StreamSet * selection = nullptr);
     StreamSet * canonicalOrder(const UCD::UnicodeSet & scope, StreamSet * U21);
+    StreamSet * smallNFD(const UCD::UnicodeSet & scope, StreamSet * U21);
     Staged barrierNormalization(const std::string & name, StreamSet * U21, StreamSet * mask);
     Staged fcc(StreamSet * U21, StreamSet * mask = nullptr);
     Staged fcd(StreamSet * U21);
@@ -11831,7 +11880,7 @@ StreamSet * RulePipelineBuilder::builtIn(const std::string & name, StreamSet * U
     if (mFrames->omit(name, mRegistry, mAnalyzer)) return U21;
     if (const UCD::UnicodeSet * scope = mFrames->orderingScope(name, mRegistry)) {
         mFrames->input(name, mRegistry);    // (the step is applied: its output is in NFD)
-        return canonicalOrder(*scope, U21);
+        return smallNFD(*scope, U21);
     }
     if (name == "Any-NFD" || name == "Any-NFKD" || name == "Any-NFC" || name == "Any-NFKC" || name == "Any-FCC") {
         mNFC_Input = mFrames->input(name, mRegistry);
@@ -11958,6 +12007,42 @@ StreamSet * RulePipelineBuilder::canonicalOrder(const UCD::UnicodeSet & scope, S
     SortRuns(P, runs, keys, U21, sorted);
     SHOW_BIXNUM(sorted);
     return sorted;
+}
+
+//  Any-NFD over a scope with few decompositions (see NormalizationFrames::
+//  orderingScope): the characters of the scope with a canonical decomposition
+//  replaced by it (within the active mask; U21_CharToShortStringPipeline, the
+//  positions inserted belonging to the runs of the characters they follow),
+//  then the canonical ordering of the marks of the scope and of the
+//  decompositions.
+StreamSet * RulePipelineBuilder::smallNFD(const UCD::UnicodeSet & scope, StreamSet * U21) {
+    UCD::UnicodeSet ordered;
+    const auto decompositions = scopeDecompositions(scope, ordered);
+    if (!decompositions.empty()) {
+        size_t longest = 1;
+        for (const auto & d : decompositions) longest = std::max(longest, d.second.size());
+        unsigned lengthBits = 1;
+        while ((1u << lengthBits) <= longest - 1) lengthBits++;
+        unicode::BitTranslationSets insertLength(lengthBits);
+        std::vector<unicode::BitTranslationSets> bits(longest, unicode::BitTranslationSets(21));
+        for (const auto & d : decompositions) {
+            const UCD::codepoint_t c = d.first;
+            const size_t inserted = d.second.size() - 1;
+            for (unsigned j = 0; j < lengthBits; j++) if ((inserted >> j) & 1) insertLength[j].insert(c);
+            //  The first character: the bits that change; the others: their bits.
+            const UCD::codepoint_t changed = c ^ static_cast<UCD::codepoint_t>(d.second[0]);
+            for (unsigned j = 0; j < 21; j++) if ((changed >> j) & 1) bits[0][j].insert(c);
+            for (size_t i = 1; i < d.second.size(); i++) {
+                for (unsigned j = 0; j < 21; j++) if ((static_cast<UCD::codepoint_t>(d.second[i]) >> j) & 1) bits[i][j].insert(c);
+            }
+        }
+        StreamSet * spread = nullptr;
+        StreamSet * const decomposed = U21_CharToShortStringPipeline(mP, insertLength, bits, U21, activeMask(), &spread);
+        PositionMap positions;
+        if (spread) positions.insert(spread);
+        U21 = inStep(Staged(decomposed, std::move(positions)));
+    }
+    return canonicalOrder(ordered, U21);
 }
 
 //  A normalization within a filter.  As in ICU, each run of the characters of
@@ -15649,6 +15734,7 @@ private:
     StreamSet * normalization(const std::string & name, StreamSet * Basis);
     Staged maskedNormalization(const std::string & name, StreamSet * Basis);
     StreamSet * canonicalOrder(const UCD::UnicodeSet & scope, StreamSet * Basis);
+    StreamSet * smallNFD(const UCD::UnicodeSet & scope, StreamSet * Basis);
     Staged nameAny(StreamSet * Basis);
     Staged hexDecode(unsigned forms, StreamSet * Basis);
     StreamSet * anyName(StreamSet * Basis);
@@ -16269,7 +16355,7 @@ StreamSet * UTF8PipelineBuilder::builtIn(const std::string & name, StreamSet * B
     if (mFrames->omit(name, mRegistry, mAnalyzer)) return Basis;
     if (const UCD::UnicodeSet * scope = mFrames->orderingScope(name, mRegistry)) {
         mFrames->input(name, mRegistry);    // (the step is applied: its output is in NFD)
-        return canonicalOrder(*scope, Basis);
+        return smallNFD(*scope, Basis);
     }
     if (name == "Any-NFD" || name == "Any-NFKD" || name == "Any-NFC" || name == "Any-NFKC") {
         mNFC_Input = mFrames->input(name, mRegistry);
@@ -16497,6 +16583,20 @@ StreamSet * UTF8PipelineBuilder::canonicalOrder(const UCD::UnicodeSet & scope, S
     StreamSet * const sorted = P.CreateStreamSet(8);
     SortRuns(P, runs, keys, Basis, sorted);
     return sorted;
+}
+
+//  Any-NFD over a scope with few decompositions, in UTF-8 (as RulePipelineBuilder::
+//  smallNFD): the decompositions by a character map within the active mask,
+//  then the canonical ordering.
+StreamSet * UTF8PipelineBuilder::smallNFD(const UCD::UnicodeSet & scope, StreamSet * Basis) {
+    UCD::UnicodeSet ordered;
+    const auto decompositions = scopeDecompositions(scope, ordered);
+    if (!decompositions.empty()) {
+        kernel::UTF8_CharMap map;
+        for (const auto & d : decompositions) map.emplace_back(UCD::UnicodeSet(d.first), d.second);
+        Basis = charMap(map, Basis);
+    }
+    return canonicalOrder(ordered, Basis);
 }
 
 //  The barriers of normalization within a filter in UTF-8 mode (as BarrierMark

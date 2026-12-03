@@ -803,6 +803,31 @@ counts of CLDR files are of `third_party/cldr/common/transforms`.
   "Any-Remove". `Thai-Latin.xml` invokes `Any-BreakInternal`, which neither
   UTS #35 nor ICU's user guide defines. Its result depends on the word
   segmentation of the implementation, and ICU4J's and ICU4C's differ (above).
+
+  For Thai, ICU4C's result is defined only by its code. doc/thai-break-plan.md
+  §2 states it as xlit reproduces it: BreakTransliterator, the rules of
+  `word.txt` at the edges of Thai runs, ThaiBreakEngine and the word list
+  `thaidict.txt`, which is ICU's and not part of CLDR. Some of its details
+  are not what the names in the code suggest:
+  - **Only between letters or marks.** A space is inserted only at a
+    boundary with a letter or mark (gc L or M) on both sides.
+  - **Short runs.** A run of 4 Thai characters is never divided (5 are
+    needed; ICU4J's port divides 4).
+  - **The "prefix of 3" test is a 2-character test.** "Shares at least 3
+    characters of prefix with a dictionary word"
+    (`THAI_PREFIX_COMBINE_THRESHOLD`) holds when the first 2 characters
+    begin a longer word and a third character exists: the dictionary
+    matcher's prefix count includes the character that fails to match.
+  - **Shortest, not longest.** Among the candidate words at a position:
+    1. the longest, if it reaches the end of the range;
+    2. else the longest followed by a word that is itself followed by a word
+       or reaches the end;
+    3. failing that, the **shortest** followed by a word;
+    4. failing that, the longest.
+  - **ฯ and ๆ.** ฯ after a word is attached to it unless it follows ฯ or ๆ,
+    and ๆ unless it follows ๆ. After an attached ฯ, a ๆ is read even past
+    the end of the range, but that character is never ๆ: a ๆ would belong
+    to the range.
   Any-Hex appears only as an example ID ("Any-Hex/xml"); Any-Name, Any-FCD,
   Any-FCC and Any-CaseFold are not mentioned (ICU has the first three; ICU4J
   has Any-CaseFold and ICU4C does not).

@@ -488,3 +488,29 @@ Documents: doc/ICU-uconv-CLDR-issues.md (the ICU4C/ICU4J Thai entry: its
 cause, the uconv 77.1 difference, xlit's native step);
 doc/ldml-xlit-coverage.md (an update note; the table's Thai-Latn rows predate
 it).
+
+## 12. Status of step 5 (2026-12-03)
+
+- **doc/ICU-uconv-CLDR-issues.md**, "Built-in transforms that CLDR uses are
+  not defined": the details of ICU4C's Thai segmentation that an
+  implementation must reproduce, though the names in ICU's code suggest
+  otherwise:
+  - spaces only between letters or marks;
+  - no division of runs of 4 characters;
+  - the 2-character "prefix of 3" test;
+  - the shortest candidate followed by a word, in the fallback;
+  - ฯ and ๆ, including the read past the range end, which cannot change a
+    result.
+- **The same doc's ICU4C/ICU4J Thai entry**: the causes, the uconv 77.1
+  difference, and xlit's native step (step 4).
+- **doc/ldml-xlit-coverage.md**: the update note of step 4.
+
+Not done: the coverage table's Thai-Latn rows still show the ICU step and
+its times. Updating them means rerunning the coverage survey (xlit's
+performance runs), which is left for the next survey.
+
+Remaining: step 6 (later). The candidates are:
+- the pure-bitstream dictionary;
+- Lao, Khmer and Burmese, by the same engine with other constants and sets;
+- Any-BreakInternal under other filters or by name, which needs ICU's
+  rule-based word boundaries for all scripts.

@@ -364,6 +364,35 @@ implementable).
   characters (U+F02D, U+F04A, U+F076, U+F0D7, U+F0D8, U+F0EF, U+100084).
   Name-Any, the inverse, is not covered here.
 
+- **A literal result places the cursor differently on its first application.**
+  ICU's `StringReplacer` starts each rule as "complex" and builds the result
+  piece by piece, recording the cursor before the literal text accumulated
+  since the last reference to a capture. For a result with references (or
+  function calls), the cursor goes after the last reference before `|`, or at
+  the start of the result, and everything after it is revisited (`X → A | $1`
+  revisits `A $1`), on every application. For a literal result, this happens
+  only on the rule's first application in the life of the transliterator: with
+
+  ```
+  ca → PQR | X ;
+  RX → Z ;
+  ```
+
+  `ca ca ca` gives `PQZ PQRX PQRX` (ICU 78.3, `createFromRules`): the first
+  application revisits `PQRX`, so `RX → Z` applies, and the later ones revisit
+  only `X`. xlit always places the cursor at `|` (`PQRX PQRX PQRX`). When
+  comparing revisit rules with ICU, warm the transliterator up: apply it once
+  and compare the second result.
+
+- **An insertion rule that can match its own output inserts an arbitrary number
+  of times.** With `[^.$] { } X → Y ;`, the text inserted before `X` lets the
+  rule match again at the same position, and ICU 78.3 inserts repeatedly, but
+  not without bound and not a fixed number of times: `aX` gives 32 `Y`, `aaX`
+  47, `aXbX` 64 (32 before each `X`), `X` none. UTS #35 does not say what such
+  a rule means. xlit rejects it ("its text may let an insertion rule match
+  again", `--plan`), so the transform is applied by ICU when xlit is built with
+  it, and is not implementable with `--use-ICU=0`.
+
 ## uconv
 
 Observed with `uconv v2.1`, ICU 78.3.
@@ -447,6 +476,17 @@ Observed with `uconv v2.1`, ICU 78.3.
   **Consequence.** `uconv` cannot serve as the per-line reference for rules
   sensitive to the end of a text; xlit applies ICU to each line in its own
   process ([xlit.md](xlit.md) §4).
+
+- **`uconv -x Any-NFD` does not always put marks in canonical order.** On runs
+  of several combining marks, uconv 77.1 leaves some marks out of order: for
+  `a U+302E U+059A U+0316` it gives `0061 302E 0316 059A` (NFD is
+  `0061 0316 059A 302E`), and for `U+212B U+0323` `0041 030A 0323` (NFD is
+  `0041 0323 030A`); 73 lines of `QA/Normalization/NF-source` differ, also with
+  `-x Any-FCD`. ICU's normalization is correct through its API (`Normalizer2`,
+  and the transliterators of `Transliterator::createInstance`, as `xlit
+  --use-ICU=.* Any-NFD` uses them), which give exactly `QA/Normalization/NFD`
+  and `NFC`, as xlit and Python's `unicodedata` do. So the difference is in
+  uconv: compare normalization with ICU through its API.
 
 ## CLDR
 

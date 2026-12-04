@@ -40,11 +40,6 @@
 #  are then computed again for all.  --update refuses directories other than those of the
 #  previous results (unless --force).
 #
-#  --table-doc PATH writes the per-transform table document (coverage.md with a
-#  header); --report-doc PATH rewrites the generated blocks of the status report,
-#  between <!-- coverage:NAME --> and <!-- /coverage:NAME --> (see REPORT_BLOCKS),
-#  leaving the rest of it as it is.
-#
 #  Kernel counts (xlit --kernel-counts, which builds the pipeline of a transform
 #  without compiling it): the conversion groups of each transform's own rules,
 #  their rules, and their kernels, and the kernels of the whole transform,
@@ -75,26 +70,27 @@ import sys
 import threading
 
 #  Work items: the problem classes of xlit --plan, grouped by the kind of
-#  work needed in xlit / the Parabix framework (see doc/ldml-xlit-coverage.md).
-#  A string rule that may match within the text of another (W2b) is classed by
+#  work needed in xlit / the Parabix framework (doc/xlit.md describes how each
+#  kind is implemented).  A string rule that may match within the text of
+#  another (a string rule overlap) is classed by
 #  the overlaps of the string rules of its conversion group (see
 #  ldml::StringRuleOverlaps): all one-way, with an acyclic precedence graph
 #  (applicable sequentially in a single pass), or not (self-overlaps, longer
 #  cycles, two-way overlaps).
 WORK_ITEMS = collections.OrderedDict([
-    ('W1 filters', ['F-transform-in-filtered', 'F-filtered-transform-rule']),
-    ('W2b1 one-way string overlaps', ['S-W2b-single-pass']),
-    ('W2b2 cyclic/two-way string overlaps', ['S-W2b-self', 'S-W2b-cycle', 'S-W2b-two-way', 'S-match-within-string-rule']),
-    ('W2c expanded non-final', ['S-expanded-nonfinal']),
-    ('W3 variable-length text', ['T-repetition', 'T-setstrings', 'T-variable', 'T-boundary', 'T-capture-overlap',
+    ('filters', ['F-transform-in-filtered', 'F-filtered-transform-rule']),
+    ('one-way string overlaps', ['S-overlap-single-pass']),
+    ('cyclic/two-way string overlaps', ['S-overlap-self', 'S-overlap-cycle', 'S-overlap-two-way', 'S-match-within-string-rule']),
+    ('expanded non-final', ['S-expanded-nonfinal']),
+    ('variable-length text', ['T-repetition', 'T-setstrings', 'T-variable', 'T-boundary', 'T-capture-overlap',
                                  'T-capture-pattern']),
-    ('W4 insertion', ['T-insertion']),
-    ('W5 captures/functions', ['R-backref', 'R-funcall', 'R-other']),
-    ('W6 revisit', ['C-revisit']),
-    ('W7 parser semantics', ['P-parse/semantic']),
-    ('W8 built-ins', ['B-builtin']),
-    ('W10 engine lookaheads', ['E-engine-lookahead']),
-    ('W9 analysis scale', ['X-analysis-failed', 'X-unknown-transform', 'X-recursive',
+    ('insertion', ['T-insertion']),
+    ('captures/functions', ['R-backref', 'R-funcall', 'R-other']),
+    ('revisit', ['C-revisit']),
+    ('parser semantics', ['P-parse/semantic']),
+    ('built-ins', ['B-builtin']),
+    ('engine lookaheads', ['E-engine-lookahead']),
+    ('analysis scale', ['X-analysis-failed', 'X-unknown-transform', 'X-recursive',
                            'O-order-dependent', 'Z-other']),
 ])
 CLASS_TO_ITEM = {c: w for w, cs in WORK_ITEMS.items() for c in cs}
@@ -473,7 +469,7 @@ def classify(args, entries):
                     g['cycle'] = int(m.group(1)) if m else 0
                 groups.append(g)
         e['overlap_groups'] = groups
-        w2b = {'two-way': 'S-W2b-two-way', 'self': 'S-W2b-self', 'cycle': 'S-W2b-cycle', 'single-pass': 'S-W2b-single-pass'}
+        w2b = {'two-way': 'S-overlap-two-way', 'self': 'S-overlap-self', 'cycle': 'S-overlap-cycle', 'single-pass': 'S-overlap-single-pass'}
         verdicts = {g['verdict'] for g in groups}
         w2b_class = next((w2b[v] for v in ('two-way', 'self', 'cycle', 'single-pass') if v in verdicts),
                          'S-match-within-string-rule')
@@ -511,7 +507,7 @@ def classify(args, entries):
 
     for name, e in entries.items():
         e['classes'] = sorted(closure(name))
-        e['work'] = sorted({CLASS_TO_ITEM.get(c, 'W9 analysis scale') for c in e['classes']})
+        e['work'] = sorted({CLASS_TO_ITEM.get(c, 'analysis scale') for c in e['classes']})
         e['implementable'] = e['rc'] == 0
 
 
@@ -631,14 +627,14 @@ def summary(entries):
     md.append('| Class | work item | transforms with own problems | transforms needing (transitively) | problem rules |')
     md.append('|---|---|---:|---:|---:|')
     pop = pops[0][1]
-    classes = sorted({c for e in pop for c in e['classes']}, key=lambda c: (CLASS_TO_ITEM.get(c, 'W9'), c))
+    classes = sorted({c for e in pop for c in e['classes']}, key=lambda c: (list(WORK_ITEMS).index(CLASS_TO_ITEM.get(c, 'analysis scale')), c))
     for c in classes:
-        md.append('| %s | %s | %d | %d | %d |' % (c, CLASS_TO_ITEM.get(c, 'W9 analysis scale').split()[0],
+        md.append('| %s | %s | %d | %d | %d |' % (c, CLASS_TO_ITEM.get(c, 'analysis scale'),
                                                 sum(1 for e in pop if c in e['own']),
                                                 sum(1 for e in pop if c in e['classes']),
                                                 sum(e['own'].get(c, 0) for e in pop)))
     md.append('')
-    md.append('## String rule overlaps (W2b)\n')
+    md.append('## String rule overlaps\n')
     md.append('The conversion groups (of all CLDR-defined transforms, each group counted once per transform) '
               'whose string rules overlap, by verdict (see ldml::StringRuleOverlaps).\n')
     groups = [(e['name'], g) for e in pop for g in e.get('overlap_groups', [])]
@@ -671,7 +667,7 @@ def summary(entries):
     md.append('| Transform | file | status | own problem classes (rules) | uses | tests | groups | rules | group kernels | kernels | regular kernels |')
     md.append('|---|---|---|---|---|---|---:|---:|---:|---:|---:|')
     for e in sorted(entries.values(), key=lambda e: (e['builtin'], e['name'].lower())):
-        status = '**ok**' if e['implementable'] else ', '.join(w.split()[0] for w in e['work']) or '?'
+        status = '**ok**' if e['implementable'] else ', '.join(e['work']) or '?'
         own = ', '.join('%s (%d)' % (c, n) for c, n in sorted(e['own'].items()))
         tests = ', '.join(test_result(f, r) for f, r in e.get('test_results', {}).items()) \
             or ', '.join(e.get('tests', []))
@@ -705,7 +701,7 @@ def source_info(args):
             return None
         d = os.path.realpath(os.path.expanduser(d))
         return dict(path=d, git=git_info(d))
-    #  The documents and this script do not change xlit.
+    #  The documentation and this script do not change xlit.
     here = os.path.dirname(os.path.realpath(__file__))
     root = git_info(here) and subprocess.run(['git', '-C', here, 'rev-parse', '--show-toplevel'],
                                              capture_output=True, text=True).stdout.strip()
@@ -751,7 +747,7 @@ def totals(entries):
 
 
 def status_of(e):
-    return 'ok' if e['implementable'] else ', '.join(w.split()[0] for w in e['work']) or '?'
+    return 'ok' if e['implementable'] else ', '.join(e['work']) or '?'
 
 
 #  What changed from the previous results: transforms added and removed, status,
@@ -794,121 +790,9 @@ def changes(previous, entries, names, meta):
     md += ['| | before | after |', '|---|---:|---:|']
     before, after = totals(previous), totals(entries)
     for k in after:
-        if before.get(k) != after[k] or not k.startswith('W'):
+        if before.get(k) != after[k] or not k.endswith((': needed by', ': only blocker of')):
             md.append('| %s | %s | %s |' % (k, before.get(k, ''), after[k]))
     return '\n'.join(md) + '\n'
-
-
-#  The per-transform table document: coverage.md, headings one level down.
-def table_doc(entries, meta, note, cldr_note=None):
-    src = meta['source']
-    t = src['transforms_dir']
-    home = os.path.expanduser('~')
-    shown = '~' + t['path'][len(home):] if t and t['path'].startswith(home + os.sep) else t and t['path']
-    cldr = 'CLDR transforms in `%s`%s' % (shown, ' at ' + describe_commit(t['git']) if t and t['git'] else '') if t else 'CLDR transforms'
-    if cldr_note:
-        cldr += ', ' + cldr_note
-    branch = src['xlit']['branch'] if src['xlit'] else None
-    head = ('# xlit coverage: per-transform table\n\n'
-            'Generated by `tools/ldml/xlit_coverage.py` (xlit%s at %s%s; %s). '
-            'See [ldml-xlit-coverage.md](ldml-xlit-coverage.md) for the status report, '
-            'the work items and the problem classes.\n\n') % (
-        ' on branch ' + branch if branch else '', describe_commit(src['xlit']), ': ' + note if note else '', cldr)
-    return head + re.sub(r'(?m)^## ', '### ', summary(entries))
-
-
-def bar(n, total):
-    return '█' * round(40 * n / total)
-
-
-#  The generated blocks of the status report (doc/ldml-xlit-coverage.md), by
-#  name, each given the entries and the current text of the block.
-def block_summary(entries, old):
-    builtins = [e for e in entries.values() if e['builtin']]
-    pop, public = populations(entries)[0][1], populations(entries)[1][1]
-    files = len({e['file'] for e in pop})
-    pct = lambda n, d: '%d (%d%%)' % (n, round(100 * n / d))
-    return '\n'.join([
-        '| | names | implementable |', '|---|---:|---:|',
-        '| Built-in transforms (UTS #35 / ICU) | %d | %d |' % (len(builtins), sum(e['implementable'] for e in builtins)),
-        '| Transforms defined by CLDR files (%d files) | %d | %s |' % (files, len(pop), pct(sum(e['implementable'] for e in pop), len(pop))),
-        '| …of which public (not `visibility="internal"`) | %d | %s |' % (len(public), pct(sum(e['implementable'] for e in public), len(public)))])
-
-
-def block_chart(entries, old):
-    pop = populations(entries)[0][1]
-    now = sum(e['implementable'] for e in pop)
-    lines = ['```', 'cumulative implementable CLDR-defined transforms (of %d), greedy order' % len(pop),
-             '%-28s %3d  %s' % ('now', now, bar(now, len(pop)))]
-    prev = now
-    for w, cum in greedy_order(pop):
-        if cum > prev:
-            lines.append('%-28s %3d  %s' % ('+ ' + w, cum, bar(cum, len(pop))))
-            prev = cum
-    return '\n'.join(lines + ['```'])
-
-
-def block_builtins_missing(entries, old):
-    missing = ['`%s`' % e['name'] for e in entries.values() if e['builtin'] and not e['implementable']]
-    if not missing:
-        return 'Not implemented: none.'
-    return 'Not implemented: %s.' % (', '.join(missing[:-1]) + ' and ' + missing[-1] if len(missing) > 1 else missing[0])
-
-
-#  Table 1 of the report: the labels and efforts of its rows are kept (by the
-#  work item's number), the counts computed; work items needed by no transform
-#  and not in the table are left out.
-def block_work_items(entries, old):
-    pop = populations(entries)[0][1]
-    kept = collections.OrderedDict()
-    for line in old.splitlines():
-        cells = [c.strip() for c in line.strip().strip('|').split('|')]
-        if len(cells) == 4 and re.match(r'W\d', cells[0]):
-            kept[cells[0].split()[0]] = (cells[0], cells[3])
-    rows = []
-    for w in WORK_ITEMS:
-        wid = w.split()[0]
-        needed = sum(1 for e in pop if w in e['work'])
-        if wid in kept or needed:
-            label, effort = kept.get(wid, (w, '?'))
-            rows.append((wid in kept and list(kept).index(wid), label, needed,
-                         sum(1 for e in pop if e['work'] == [w]), effort))
-    rows.sort(key=lambda r: (r[0] is False, r[0] if r[0] is not False else 0))
-    return '\n'.join(['| work item | needed by | the only blocker of | effort |', '|---|---:|---:|---|'] +
-                     ['| %s | %d | %d | %s |' % r[1:] for r in rows])
-
-
-def block_failing_tests(entries, old):
-    rows = ['- %s (%s: %d of %d cases)' % (e['name'], f, r['failed'], r['total'])
-            for e in entries.values() for f, r in sorted(e.get('test_results', {}).items()) if r['failed']]
-    return '\n'.join(rows) if rows else 'No test file fails.'
-
-
-def block_discrepant_tests(entries, old):
-    rows = ['- %s (%s: %d of %d cases)' % (e['name'], f, r['discrepant'], r['total'])
-            for e in entries.values() for f, r in sorted(e.get('test_results', {}).items()) if r.get('discrepant')]
-    return '\n'.join(rows) if rows else 'No test file has discrepancies.'
-
-
-REPORT_BLOCKS = collections.OrderedDict([
-    ('summary', block_summary), ('chart', block_chart), ('builtins-missing', block_builtins_missing),
-    ('work-items', block_work_items), ('failing-tests', block_failing_tests),
-    ('discrepant-tests', block_discrepant_tests)])
-
-
-def update_report(path, entries):
-    with open(path, encoding='utf-8') as f:
-        text = f.read()
-    found = []
-    for name, fn in REPORT_BLOCKS.items():
-        pattern = re.compile(r'(<!-- coverage:%s -->\n)(.*?)(\n?<!-- /coverage:%s -->)' % (name, name), re.S)
-        m = pattern.search(text)
-        if m:
-            found.append(name)
-            text = text[:m.start()] + m.group(1) + fn(entries, m.group(2)) + '\n' + m.group(3).lstrip('\n') + text[m.end():]
-    with open(path, 'w', encoding='utf-8') as f:
-        f.write(text)
-    return found
 
 
 def main():
@@ -928,10 +812,6 @@ def main():
     ap.add_argument('--force', action='store_true', help='with --update: accept directories other than those of the previous results')
     ap.add_argument('--no-kernel-counts', action='store_true',
                     help='do not count kernels (keep the previous counts with --update)')
-    ap.add_argument('--table-doc', metavar='PATH', help='write the per-transform table document')
-    ap.add_argument('--note', help='for --table-doc: what the xlit version includes')
-    ap.add_argument('--cldr-note', help='for --table-doc: about the CLDR data (e.g. local fixes applied or not)')
-    ap.add_argument('--report-doc', metavar='PATH', help='rewrite the generated blocks of the status report')
     ap.add_argument('--no-resume', action='store_true',
                     help='do not resume an interrupted run from <out>/progress.jsonl (start it afresh)')
     args = ap.parse_args()
@@ -1003,13 +883,6 @@ def main():
     if previous is not None:
         with open(os.path.join(args.out, 'changes.md'), 'w', encoding='utf-8') as f:
             f.write(changes(previous, entries, names, meta))
-    if args.table_doc:
-        with open(args.table_doc, 'w', encoding='utf-8') as f:
-            f.write(table_doc(entries, meta, args.note, args.cldr_note))
-    if args.report_doc:
-        found = update_report(args.report_doc, entries)
-        print('xlit_coverage.py: %s: blocks rewritten: %s' % (args.report_doc, ', '.join(found) or 'none (no markers)'),
-              file=sys.stderr)
     args.progress.finish()
 
 

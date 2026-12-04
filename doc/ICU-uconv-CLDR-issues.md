@@ -180,9 +180,9 @@ implementable).
   has the elements `[set] nfkc;fullwidth-halfwidth` and `%Pass`, so
   fullwidth-halfwidth applies only to the characters of the set. U+3000 is not
   in it: `乏 U+3000 乬` and `a U+3000 b` keep U+3000 in ICU, while xlit, which
-  applies the filter to `nfkc` only, gives U+0020. (Also noted in
-  ldml-xlit-coverage.md, "A filtered first step": `::[x] Null ;
-  ::fullwidth-halfwidth ;` leaves `．` U+FF0E unchanged.)
+  applies the filter to `nfkc` only, gives U+0020. (The same with `::[x] Null ;
+  ::fullwidth-halfwidth ;`, which leaves `．` U+FF0E unchanged in ICU, while with
+  `[ax]` it converts it.)
 
   **Which rules** (minimal rules through `createFromRules`, `xlit --use-ICU`
   with `--rules-file`, ICU 78.3, 2026-11-22; on `a。，b`):
@@ -234,7 +234,7 @@ implementable).
   `Fullwidth-Halfwidth` alone converts them in ICU too (`uconv -x
   Fullwidth-Halfwidth`). Han-Spacedhan is invoked by Hani-Latn (Han-Latin),
   Hant-Latn, Han-Latin/Names and Jpan-Latn: on the first 2,000 lines of the
-  Japanese Wikibooks text of the survey (ldml-xlit-coverage.md, §4.5),
+  Japanese Wikibooks text of the performance survey ([xlit.md](xlit.md) §10),
   Jpan-Latn's output differs from ICU's on 405, all at fullwidth punctuation,
   digits or U+3000 (`，（）！：１`). Hira-Latn and Kana-Latn, its other steps,
   agree with ICU on them. No CLDR test file has such characters.
@@ -927,7 +927,7 @@ its own.
   forward direction keeps its groups, with markers that cannot occur in text
   (noncharacters), and checking against CLDR's test data, which has no
   Latin→Greek file. xlit's planner now derives this restatement from the
-  family's form (see doc/ldml-xlit-coverage.md).
+  family's form (`ldml::RewriteBreathingMarks`, [xlit-revisits.md](xlit-revisits.md)).
 
 - **`Lao-Latin.xml` declares the UNGEGN variant but BGN aliases.** Its
   `<transform>` has `variant="UNGEGN"`, so its canonical ID is

@@ -646,6 +646,51 @@ ICU step and takes 0.18 s against 27.6 s.
   for a new pass, check every mode; for anything with carries, four threads and
   one-stride segments.
 
+### Coverage
+
+At the last full coverage run, all 28 built-ins and 424 of the 425
+CLDR-defined transforms were implementable (392 of the 393 public ones). Of the
+284 CLDR test files, those of implementable transforms all give their expected
+results with the local CLDR fixes (`git diff cldr-upstream -- third_party/cldr`);
+without them, ka-ka_Latn/BGN (215 cases) and my-my_FONIPA (2) differ, where the
+test data disagrees with the rules and ICU. Each case is a text of its own
+(`--lines`): rules that see the start or end of a text (`[$]`) would see line
+breaks otherwise.
+
+Beyond the test data, every mechanism was checked against ICU's
+`createFromRules` on random rule sets (each on hundreds to thousands of random
+lines, including one-stride segments and several threads): about 280 sets of
+overlapping string rules, 350 with optional items, sets with strings and runs,
+200 of SingleCaptureDoubleReplacement rules, 500 with insertion rules, 200 with
+captures out of order, and the revisit compositions; and transforms without test
+data on random or natural text of their scripts (Latn-Deva, Latn-Hang, Hans-Hant,
+the Title transforms, Thai-ThaiLogical, Kana-Latn on 20,000 lines, …).
+Hani-Latn differs from ICU 78.3 on readings where the CLDR rules are newer than
+ICU's data.
+
+### Compile and run times
+
+`tools/ldml/xlit_perf_survey.py`, 2026-11-21 (`a15e2d140`), Apple M3, LLVM 22,
+each transform alone; cold is a one-line run into an empty object cache with
+`--compile-threads=3`, warm the same run cached, run the 20 MB input in the
+transform's source script at `-thread-num=4`:
+
+| | median | 90% | max |
+|---|---:|---:|---:|
+| cold, s | 8.6 | 22 | 91 (Zawgyi-my; Jpan-Latn 259 s since) |
+| warm, s | 0.09 | 1.2 | 29 |
+| 20 MB run, s | 0.08 | 0.63 | |
+
+About 0.04 s of cold start per kernel at the median. 259 transforms run at
+200 MB/s or more, and 12 below 20 MB/s (Latin-ug, cs-ko, fa-fa_FONIPA and the
+transforms through ICU; Thai-Latin's ICU step, now native, was the slowest).
+`--lines` costs about the same. Kernel counts (`--kernel-counts`): a median of
+about 230 per transform; the largest are Jpan-Latn and the `*-am` transforms
+through am_FONIPA-am (about 3,000). Most pipelines spend more kernels on
+normalization than on their own groups; canonical ordering sorts with
+`SortRuns`, whose default of 2 parallel steps (`--parallel-sort-steps`) cut
+Deva-Latn from 398 to 290 kernels.
+
 ## 11. Open work
 
 - **UTF-8 mode for the rest** (§3): captures moved or reversed, insertion rules,
@@ -673,5 +718,13 @@ ICU step and takes 0.18 s against 27.6 s.
   started; run ends in UTF-8 mode.
 - **Thai:** the other dictionary scripts (Lao, Khmer, Burmese) use the same
   algorithm with other constants; a bit-stream dictionary if compile times allow.
-- The revisit classes not yet implemented: [xlit-revisits.md](xlit-revisits.md).
+- **Pipeline size:** a single-kernel sort network, or normalizations shared
+  between steps (the swap stages of the network move data backward, which Pablo
+  allows only on a kernel's inputs).
+- **`xlit_coverage.py`:** record the exit status, carry warnings over to the
+  invoking transforms, and report "implementable but failing its tests"
+  separately.
+- **Reports upstream:** the ka-ka_Latn/BGN test data and the other local CLDR
+  fixes to CLDR, and ICU's backward step order to ICU
+  ([ICU-uconv-CLDR-issues.md](ICU-uconv-CLDR-issues.md)).
 - Known bugs: [known-bugs.md](known-bugs.md).

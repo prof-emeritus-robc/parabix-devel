@@ -59,7 +59,11 @@ An entry is removed when its bug is fixed; the fixing commit says so.
   these two cases.
 
 - **`--capture-strings=0` within a global filter adds a gemination mark in
-  am_FONIPA-am.** With the rules
+  am_FONIPA-am** (issue
+  [#49](https://github.com/prof-emeritus-robc/parabix-devel/issues/49)). The
+  regular expression pipeline of a capture rule (am-am_FONIPA.xml line 674,
+  backward: `$1 ፟ ← ($IPA_CONSONANT ː [w]? $IPA_VOWEL?);`) matches
+  across a character outside the filter. With the rules
 
   ```
   :: [ .acdefjmoíðȸȹɔɕəɨɸɽɾʂʈʊʐʑʒʣʦʨʷˌ̝̥̪̰̼̊͆βᵐ] ;

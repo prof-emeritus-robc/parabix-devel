@@ -701,7 +701,9 @@ public:
     // replacements insert (within the matches replaced: Inserted::In), and the
     // positions deleted.  A stream of the client's that is 1 throughout every
     // match replaced (as the mask of a filter the matches lie in) is 1 at the
-    // text inserted.
+    // text inserted.  For a source of UTF-8 with full Unicode indexing, the
+    // matches are replaced in the codepoints decoded from it and the result
+    // encoded to UTF-8; positions are not supported there (a fatal error).
     void searchReplaceCodeUnitsPipeline(const PreparedSearchReplace & sr, kernel::StreamSet * codeUnits,
                                         kernel::PositionMap * positions = nullptr);
 

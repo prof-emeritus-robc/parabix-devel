@@ -4916,6 +4916,17 @@ void RE_PipelineBuilder::searchReplacePipeline(const PreparedSearchReplace & sr,
 
 void RE_PipelineBuilder::searchReplaceCodeUnitsPipeline(const PreparedSearchReplace & sr, StreamSet * codeUnits,
                                                         kernel::PositionMap * positions) {
+    // A source of UTF-8 with full Unicode indexing: the matches are replaced
+    // in the codepoints decoded from it, and the result encoded to UTF-8.
+    if (mHaveSourceContext && (mSourceContext.encoding == &cc::UTF8) && (sr.search.mode.indexAlphabet == &cc::Unicode)) {
+        if (positions) {
+            llvm::report_fatal_error("searchReplaceCodeUnitsPipeline: the changes to the positions of a source of UTF-8 "
+                                     "with full Unicode indexing are not supported");
+        }
+        ReplacedText r = replaceMatches(sr, false, false, nullptr);
+        U21_to_UTF8(mPB, r.text, codeUnits);
+        return;
+    }
     replaceMatches(sr, false, false, codeUnits, positions);
 }
 

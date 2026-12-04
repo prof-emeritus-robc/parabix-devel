@@ -88,6 +88,16 @@ struct RE_context {
     //  match of the pattern in the text of the runs.  See textMaskFailures for
     //  what this does not support.
     kernel::StreamSet * textMask = nullptr;
+    //  The match follows have one position more than the source (made by a
+    //  binding of rate Add1, as with UnterminatedLineAtEOF::Add1): a region
+    //  that reaches the end of the text is followed by the position after it
+    //  (e.g. the regions of xlit --lines, whose last line may have no line
+    //  feed).  For a source of bit streams, the text is then extended by that
+    //  position, with the starts, the externals and the text mask, as the
+    //  engine extends a text without match regions (see RE_PipelineBuilder::
+    //  mTextExtended): otherwise the kernels made over the text (the index of
+    //  UTF-8 characters, the runs of a repetition, ...) do not reach it.
+    bool followsPastText = false;
 };
 
 struct RE_ModeOptions {
@@ -911,8 +921,11 @@ private:
     kernel::StreamSet * mFinalMatchFollows;
     kernel::StreamSet * mCodeUnitBasis = nullptr;
     // Was the text extended by one position, as one match region (see
-    // ensurePrepared)?  Its region follow (the only one) is that position.
+    // ensurePrepared), or past the last of the client's regions (see
+    // RE_context::followsPastText)?
     bool mTextExtended = false;
+    // The position the text is extended by, if it is.
+    kernel::StreamSet * mTextEnd = nullptr;
     // Extend the text without match regions in any case (see ensurePrepared).
     bool mExtendText = false;
     // The pipeline needs the codepoints of the text (the text of a

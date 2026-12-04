@@ -11590,6 +11590,12 @@ private:
     //  The engine's matches of a pattern on the bytes (see selectorGroup), at
     //  the characters' positions: the positions of their last characters.
     StreamSet * byteMatches(re::RE * pattern, StreamSet ** spans = nullptr);
+    //  The engine's context on the bytes, with the regions, if any (see RegionEdges).
+    RE_context bytesContext() const {
+        RE_context context{&cc::UTF8, mBytes->basis, mBytes->regions.first, mBytes->regions.second};
+        context.followsPastText = mBytes->regions.first != nullptr;
+        return context;
+    }
     //  The starts of the matches of a pattern by the engine on the bytes, at the
     //  characters' positions.
     void byteStarts(re::RE * pattern, StreamSet * starts);
@@ -12598,6 +12604,7 @@ RE_context RulePipelineBuilder::engineContext(StreamSet * U21, const re::RE * pa
         }
         context.matchStarts = edges.first;
         context.matchFollows = edges.second;
+        context.followsPastText = true;         // (see RegionEdges)
     }
     if (StreamSet * const ends = mMasks.runEnds(); ends && usesExternal(pattern, FilterRunEndName)) {
         context.externals.emplace_back(FilterRunEndName, ExternalStream{ExternalStreamKind::FixedLength, 0, {1, 1}, ends});
@@ -12899,7 +12906,7 @@ StreamSet * RulePipelineBuilder::byteMatches(re::RE * pattern, StreamSet ** span
     }
     const PreparedRE prepared = prepareRE(pattern, spans ? spanOptions() : engineOptions());
     StreamSet * matches = mP.CreateStreamSet(1);
-    RE_PipelineBuilder engine(mP, RE_context{&cc::UTF8, mBytes->basis, mBytes->regions.first, mBytes->regions.second});
+    RE_PipelineBuilder engine(mP, bytesContext());
     StreamSet * spanned = nullptr;
     if (spans) {
         spanned = mP.CreateStreamSet(1);
@@ -12954,7 +12961,7 @@ void RulePipelineBuilder::byteStarts(re::RE * pattern, StreamSet * starts) {
         llvm::report_fatal_error(llvm::StringRef("xlit: a hybrid group with starts the engine cannot find on the bytes: ")
                                  + Printer_RE::PrintRE(pattern));
     }
-    RE_PipelineBuilder engine(mP, RE_context{&cc::UTF8, mBytes->basis, mBytes->regions.first, mBytes->regions.second});
+    RE_PipelineBuilder engine(mP, bytesContext());
     StreamSet * marks = mP.CreateStreamSet(1);
     engine.matchStartsPipeline(prepared, marks);
     StreamSet * by = mBytes->index;
@@ -15487,7 +15494,9 @@ static StreamSet * utf8Applies(PipelineBuilder & P, const std::vector<const ldml
         const PreparedRE prepared = prepareRE(contextPattern(g->engineBefore, g->engineAfter, {re::makeCC(chars, &cc::Unicode)}),
                                               engineOptions());
         StreamSet * matches = P.CreateStreamSet(1);
-        RE_PipelineBuilder engine(P, RE_context{&cc::UTF8, Basis, regions.first, regions.second});
+        RE_context context{&cc::UTF8, Basis, regions.first, regions.second};
+        context.followsPastText = regions.first != nullptr;     // (see RegionEdges)
+        RE_PipelineBuilder engine(P, context);
         engine.matchSearchPipeline(prepared, matches);
         //  (The marks as the engine places them, see RE_Plan: matchOffset
         //  positions after the last unit, of code units or, with Unicode

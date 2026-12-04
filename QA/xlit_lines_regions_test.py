@@ -13,7 +13,8 @@
 #  Each case checks the plan's verdict (--plan --lines) and, either way, the
 #  equality of the two outputs, on inputs with contexts reaching for a
 #  neighbouring line at both edges, empty lines and a last line without a line
-#  feed.
+#  feed.  The cases of BOTH_MODES are run in Unicode and in UTF-8 mode
+#  (--utf8-mode=0 and 1).
 #
 #  xlit_lines_regions_test.py <xlit binary> [--extended-testing]
 
@@ -48,6 +49,16 @@ CASES = [
     # The end of the text on a last line without a line feed (the engine's
     # regions, in UTF-8 mode: the follow of a region at the end of the text)
     ("b } [$] \u2192 Z ;\nb \u2192 Y ;\n", "b\nab\nbd\nb", BOUNDED),
+    # ... after a repetition (the engine's runs of a class reach the position
+    # after the text, see RE_context::followsPastText), with and without a
+    # final line feed
+    ("a+ } [$] \u2192 X ;\n", "ba", BOUNDED),
+    ("a+ } [$] \u2192 X ;\n", "ba\nba", BOUNDED),
+    ("a+ } [$] \u2192 X ;\n", "ba\nba\n", BOUNDED),
+    ("(a+) } [$] \u2192 X $1 ;\n", "ba\naa\n\nba", BOUNDED),
+    ("(a+) } [$ ] \u2192 X $1 ;\n", "ba a\naa", BOUNDED),            # ([$ ] is [$]: a set ignores spaces)
+    ("cy-fonipa-t-cy", "neb\nthrais", BOUNDED),
+    ("cy-fonipa-t-cy", "thrais\n", BOUNDED),
     # Before contexts matched against the converted text, bounded (correction
     # kernels): items that would see the previous line's converted text
     ("x \u2192 a ;\n[^a] [^a] { b \u2192 N ;\n", CONVERTED, BOUNDED),
@@ -88,6 +99,13 @@ EXPECTED = [
     'Q\nd\nRd\nQ\ndx\nQ\nb\n',
     'b\nd\nbd\ndb\n\nax\ny\naxy\na\ne\nab\nxa\nbx\nT\n-T\n\n',
     'Z\naZ\nYd\nZ',
+    'bX',
+    'bX\nbX',
+    'bX\nbX\n',
+    'bXa\nXaa\n\nbXa',
+    'ba Xa\nXaa',
+    '\u02c8ne\u02d0b\n\u02c8\u03b8rais',
+    '\u02c8\u03b8rais\n',
     'ab\na\nN\nab\na\nN\naab\na\nab\nyN\ny\nNN\n\nN\nNa\nqN\nq\nN',
     'ab\na\nB\nab\na\nB\naab\na\nab\nxb\nx\nBb\n\nB\nBa\nqb\nq\nB',
     'aB\na\nB\naB\na\nB\naaB\na\naB\nyb\ny\nBb\n\nB\nBa\nqb\nq\nB',
@@ -106,6 +124,10 @@ EXPECTED = [
     'á\nḅ́\ṇ́\ṇ̈́',
     'á\ń\nệ\ṇ̂',
 ]
+
+# The cases run in both modes.
+BOTH_MODES = {"a+ } [$] \u2192 X ;\n", "(a+) } [$] \u2192 X $1 ;\n", "(a+) } [$ ] \u2192 X $1 ;\n",
+              "cy-fonipa-t-cy"}
 
 
 def main():
@@ -131,11 +153,13 @@ def main():
             if got != expected:
                 failures += 1
                 print("FAIL %r: region scope %r, expected %s" % (spec, verdict, expected))
-            run = subprocess.run([xlit, "--use-ICU=0", "--lines"] + transform + [path], capture_output=True)
             want = EXPECTED[CASES.index((spec, text, expected))]
-            if run.returncode != 0 or run.stdout.decode("utf-8", "replace") != want:
-                failures += 1
-                print("FAIL %r on %r:\n  want %r\n  got  %r" % (spec, text, want, run.stdout.decode("utf-8", "replace")))
+            for mode in (["--utf8-mode=0"], ["--utf8-mode=1"]) if spec in BOTH_MODES else ([],):
+                run = subprocess.run([xlit, "--use-ICU=0", "--lines"] + mode + transform + [path], capture_output=True)
+                if run.returncode != 0 or run.stdout.decode("utf-8", "replace") != want:
+                    failures += 1
+                    print("FAIL %r %s on %r:\n  want %r\n  got  %r" % (spec, " ".join(mode), text, want,
+                                                                     run.stdout.decode("utf-8", "replace")))
     print("%d failures" % failures)
     return 1 if failures else 0
 

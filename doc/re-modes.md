@@ -22,7 +22,12 @@ the overall flow.
 2. **Mode** (`determineREMode`): the length and index alphabets (§2).
 3. **Source preparation** (`ensurePrepared`): the basis for the mode (bytes, the
    UTF-8 index, or a basis per character, 21 bits or multiplexed codes), and one
-   match region for the whole text if the RE refers to its end.
+   match region for the whole text if the RE refers to its end. The text is then
+   extended by one position, the region's follow. A client's regions whose last
+   follow may be that position (`RE_context::followsPastText`, as xlit's
+   `RegionEdges` for `--lines`, like `UnterminatedLineAtEOF::Add1`) extend the
+   text the same way, so that the kernels made over it (the UTF-8 index, the
+   runs of a repetition) reach the follow of an unterminated last region.
 4. **Mode passes** (`applyModePasses`, one `ModeTransformation` shared with the
    precondition check): `expandPermutes`, the RE passes again for the length
    alphabet, externals for properties (`PropertyExternalizer`) and mixed-length

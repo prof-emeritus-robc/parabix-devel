@@ -1472,6 +1472,7 @@ void RE_PipelineBuilder::ensurePrepared(RE *& re) {
         matchFollows = mPB.CreateStreamSet(1, 1);
         mPB.CreateKernelCall<EndOfTextMark>(source, matchFollows);
         mTextExtended = true;
+        mTextEnd = matchFollows;
         matchStarts = mPB.CreateStreamSet(1, 1);
         mPB.CreateKernelCall<StartOfTextMark>(extended, matchStarts);
         source = extended;
@@ -1479,6 +1480,20 @@ void RE_PipelineBuilder::ensurePrepared(RE *& re) {
             mPB.captureBitstream("textStart", matchStarts);
             mPB.captureBitstream("textFollow", matchFollows);
         }
+    } else if (matchStarts && mSourceContext.followsPastText && (source->getFieldWidth() == 1) &&
+               (mExtendText || hasEndAnchorAnywhere(re))) {
+        // The client's regions, the last of which may be followed by the
+        // position after the text (see RE_context::followsPastText): the text
+        // and the starts extended by that position (the follows have it).
+        StreamSet * const extended = mPB.CreateStreamSet(source->getNumElements(), 1);
+        mPB.CreateKernelCall<ExtendByOne>(source, extended);
+        StreamSet * const starts = mPB.CreateStreamSet(1, 1);
+        mPB.CreateKernelCall<ExtendByOne>(matchStarts, starts);
+        mTextEnd = mPB.CreateStreamSet(1, 1);
+        mPB.CreateKernelCall<EndOfTextMark>(source, mTextEnd);
+        mTextExtended = true;
+        matchStarts = starts;
+        source = extended;
     }
 
     const auto * const sourceCodes = dyn_cast<cc::MultiplexedAlphabet>(mSourceContext.encoding);
@@ -4645,7 +4660,7 @@ RE_PipelineBuilder::SelectedMatches RE_PipelineBuilder::selectMatches(const Prep
     m.selected = mPB.CreateStreamSet(1);
     m.covered = mPB.CreateStreamSet(1);
     m.keep = mPB.CreateStreamSet(1);
-    StreamSet * const drop = mTextExtended ? mCtxt.mMatchFollows : nullptr;
+    StreamSet * const drop = mTextExtended ? mTextEnd : nullptr;
     mPB.CreateKernelCall<LeftmostMatchSelection>(starts, ends, drop, m.selected, m.covered, m.keep);
 
     if (LLVM_UNLIKELY(codegen::EnableIllustrator)) {

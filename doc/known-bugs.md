@@ -1,0 +1,59 @@
+# Known bugs
+
+Open bugs of Parabix and its tools, each with how to reproduce it and how it
+was last confirmed. Behaviour of ICU, uconv and CLDR goes in
+[ICU-uconv-CLDR-issues.md](ICU-uconv-CLDR-issues.md); limitations by design
+go in the open-work sections of the design documents.
+
+An entry is removed when its bug is fixed; the fixing commit says so.
+
+## Pipeline framework
+
+- **A constant scalar given to a pipeline call crashes the pipeline compiler.**
+  A scalar made by `CreateConstant` and passed as an argument of a call
+  (`PipelineBuilder::CreateCall`) crashes in
+  `PipelineCompiler::getFinalOutputScalars`
+  (`lib/kernel/pipeline/compiler/codegen/scalar_logic.cpp`) while the pipeline
+  is compiled. Found 2026-11 by the UTF-8 mask checks of xlit (masked
+  transforms, step 14), which now pass a callback per check instead.
+  *Last confirmed:* 2026-12-04, by the code only: `scalar_logic.cpp` is
+  unchanged since 2026-08 (`a40319baf`). There is no standalone reproduction
+  yet.
+
+- **Nested pipelines with variable-rate outputs** (issue
+  [#31](https://github.com/prof-emeritus-robc/parabix-devel/issues/31)). A
+  pipeline kernel whose outputs have `UnknownRate()` and `ManagedBuffer()`
+  needs `InternallySynchronized()`, or every run segfaults in
+  `PipelineCompiler::allocateOwnedBuffers`. The issue lists the remaining
+  problems, found with a prototype of `xlit --nested-transforms` (not
+  committed). *Last confirmed:* 2026-10-26 (the issue); not re-checked.
+
+## Pablo
+
+- **`While` loops cannot recompute their state** (issue
+  [#21](https://github.com/prof-emeritus-robc/parabix-devel/issues/21)). The
+  carries of an `Advance` inside a `While` loop take the previous block's
+  carry only in the first iteration, so a loop whose Vars are recomputed in
+  each iteration (a fixpoint that may lose bits) loses its carry-in. Loops
+  must accumulate (known-in / known-out Vars); every loop in the code base
+  does. *Last confirmed:* 2026-10-12 (the issue).
+
+## xlit
+
+- **it-ja and it-am match some before contexts against the source text**
+  (issue
+  [#35](https://github.com/prof-emeritus-robc/parabix-devel/issues/35)). When
+  a subgroup yields to a string rule (`wholeGroup &= !yields(g)` in
+  `tools/ldml/xlit.cpp`), the group gets no whole-group correction kernel,
+  and contexts such as `[:^Letter:] { sa → サ ;` and `ッ { cia → チャ ;` are
+  matched against the text before conversion. `--plan` still reports them as
+  matched against the converted text, without a warning. Reproduce:
+
+  ```
+  printf 'àsa\nfaccia\n' | xlit --use-ICU=0 it-ja      # アサ, ファッチア
+  printf 'àsa\nfaccia\n' | xlit '--use-ICU=.*' it-ja   # アザ, ファッチャ (ICU)
+  ```
+
+  *Last confirmed:* 2026-12-02 at `459433eb7`: on 5,000 random Italian-like
+  lines, it-ja differs from ICU on 169 lines and it-am on 140, all of them
+  these two cases.

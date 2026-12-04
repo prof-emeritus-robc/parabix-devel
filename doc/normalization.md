@@ -229,6 +229,21 @@ masked or not (`--u21-nfc`, default on). UTF-8 mode uses `NFC_Masked` and
 characters outside the filter replaced by barriers, then restored), and
 `--u21-nfc=0` the conversion through UTF-8.
 
+**NFD steps over small scopes (xlit).** An NFD step is often applied within a
+filter whose characters have few or no canonical decompositions (Thai-Latin, the
+Gujarati-X transforms). With `--nfd-ordering-only` (default on, `47659a807`), an NFD
+step over characters without decompositions is applied as what it is, the canonical
+ordering of their marks: the runs of the scope's marks, within the active mask,
+sorted stably by keys that are the ranks of their combining classes within the
+scope (1 to 3 bits). With `--small-nfd=N` (default 64, `0ff10b472`), a scope with
+at most N decompositions is decomposed by a character map, then ordered the same
+way. In UTF-8 mode the bytes themselves are sorted: `UTF8_MarkKeys` gives every
+byte of a mark its key, so the stable `SortRuns` keeps each mark's bytes together
+and in order and moves the marks as wholes (`UTF8PipelineBuilder::canonicalOrder`;
+`RulePipelineBuilder::canonicalOrder` in Unicode mode). Thai-Latin's pipeline goes
+from 362 to 251 kernels, Gujarati-Tamil's from 300 to 189.
+`QA/xlit_nfd_ordering_test.py` checks both modes against ICU.
+
 **Focused or in place.** Both are kept for every masked transform. Focus wins where
 the work is sparse and the transform expensive; in place wins where the work is
 dense or the transform cheap, and on the 21-bit basis it avoids the conversions.
@@ -370,20 +385,20 @@ every time up.
   previous segment needs a different lock protocol (a per-kernel record of skipped
   segments); it matters with more threads. Thread allocation per layer is the next
   phase of this work.
-- **Canonical ordering on the UTF-8 bytes again.** NFC sorted UTF-8 bytes by ccc
-  from `71986112d` (2025-07) until `3ec81e748` (2026-10-08), with a bitonic sort in
-  32-byte instances: a multibyte mark crossing an instance boundary was torn apart
-  (invalid UTF-8, e.g. `a` followed by 10 × U+08E4 and U+08E3), and the bitonic
-  network was wrong for runs whose length is not a power of 2. Since then the UTF-8
-  route decodes the composed work to 21-bit code points, sorts them with
-  `SortRuns`, and re-encodes. `SortRuns` now completes runs longer than its network
-  with the sequential `SeqRunSort`, which removes the instance-boundary problem, so
-  the bytes could be sorted directly, with the ccc spread over each character's
-  bytes (equal keys keep a character's bytes together and in order). Runs are 2–4
-  times longer in bytes, so the byte sort needs its own number of parallel steps
-  (`--parallel-sort-steps` is 2, for characters): choose 3 or 4 by the run lengths
-  after composition on mark-heavy text, and measure it against the decode, sort and
-  encode it would replace.
+- **Canonical ordering on the UTF-8 bytes in the library's NFC and NFD.** xlit's
+  restricted NFD steps already sort UTF-8 bytes (`UTF8_MarkKeys`, §5). The
+  library's UTF-8 routes still decode to 21-bit code points, sort with `SortRuns`
+  and re-encode. NFC sorted UTF-8 bytes once, from `71986112d` (2025-07) until
+  `3ec81e748` (2026-10-08), with a bitonic sort in 32-byte instances: a multibyte
+  mark crossing an instance boundary was torn apart (invalid UTF-8, e.g. `a`
+  followed by 10 × U+08E4 and U+08E3), and the bitonic network was wrong for runs
+  whose length is not a power of 2. `SortRuns` now completes runs longer than its
+  network with the sequential `SeqRunSort`, so the instance-boundary problem is
+  gone, and xlit's keys show the way: every byte of a character carries its key.
+  Runs are 2–4 times longer in bytes, so the byte sort needs its own number of
+  parallel steps (`--parallel-sort-steps` is 2, for characters): choose 3 or 4 by
+  the run lengths after composition on mark-heavy text, and measure it against the
+  decode, sort and encode it would replace.
 - **An auxiliary-stream facility** in `FocusedTransform` (streams filtered,
   transformed and reintegrated with the basis), to replace the masks that
   `NFC_Masked` and `NFD_Masked` carry themselves.

@@ -74,7 +74,9 @@ struct RE_context {
     //  of a multiplexed alphabet of it) only.
     std::vector<std::pair<std::string, ExternalStream>> externals = {};
     //  The positions the text of a match may cover (for a source of Unicode,
-    //  with full Unicode indexing): the characters a pattern matches, other
+    //  or of UTF-8 with full Unicode indexing, see RE_ModeOptions::
+    //  forceUnicodeIndexing, where the bit of a character is the same at each
+    //  of its code units): the characters a pattern matches, other
     //  than those of its positive lookarounds (its contexts, which match the
     //  whole source), must be at positions of textMask, as if the source were
     //  divided into the runs of textMask, with the rest of the source as their
@@ -703,7 +705,10 @@ public:
     // match replaced (as the mask of a filter the matches lie in) is 1 at the
     // text inserted.  For a source of UTF-8 with full Unicode indexing, the
     // matches are replaced in the codepoints decoded from it and the result
-    // encoded to UTF-8; positions are not supported there (a fatal error).
+    // encoded to UTF-8; positions are then those of the code units, given the
+    // same bit at every code unit of a character (the code units of a
+    // character are mapped to its final code unit, and the code units before
+    // the final one of a character of the result inserted with its bit).
     void searchReplaceCodeUnitsPipeline(const PreparedSearchReplace & sr, kernel::StreamSet * codeUnits,
                                         kernel::PositionMap * positions = nullptr);
 

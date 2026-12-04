@@ -1521,8 +1521,8 @@ void RE_PipelineBuilder::ensurePrepared(RE *& re) {
         mFinalMatchFollows = matchFollows;
         return;
     }
-    if (mSourceContext.textMask) {
-        llvm::report_fatal_error("RE_PipelineBuilder: a text mask requires a source of Unicode");
+    if (mSourceContext.textMask && (mSourceContext.encoding != &cc::UTF8)) {
+        llvm::report_fatal_error("RE_PipelineBuilder: a text mask requires a source of Unicode or UTF-8");
     }
     if (!mSourceContext.externals.empty()) {
         llvm::report_fatal_error("RE_PipelineBuilder: externals of the client are for a source of Unicode only");
@@ -1530,6 +1530,10 @@ void RE_PipelineBuilder::ensurePrepared(RE *& re) {
 
     RE_Mode mode = mHaveMode ? mMode : determineREMode(re, mModeOptions);
 
+    if ((mode.indexAlphabet == &cc::UTF8) && mSourceContext.textMask) {
+        llvm::report_fatal_error("RE_PipelineBuilder: a text mask on a source of UTF-8 requires full Unicode indexing "
+                                 "(RE_ModeOptions::forceUnicodeIndexing)");
+    }
     if (mode.indexAlphabet == &cc::UTF8) {
         if ((source->getNumElements() == 1) &&
             ((mode.lengthAlphabet == &cc::Unicode) || hasReference(re) || !byteTestsWithinLimit(re, mModeOptions.byteCClimit))) {
@@ -1649,6 +1653,20 @@ void RE_PipelineBuilder::ensurePrepared(RE *& re) {
         mCtxt.setCodeUnitContext(&cc::Unicode, u21);
     }
     mUsesUnicodeIndexing = true;
+
+    // The text mask of a source of UTF-8 (the same bit at every code unit of
+    // a character), at the final code units of the characters (extended as
+    // the text is).
+    if (StreamSet * mask = mSourceContext.textMask) {
+        if (mTextExtended) {
+            StreamSet * const extended = mPB.CreateStreamSet(1, 1);
+            mPB.CreateKernelCall<ExtendByOne>(mask, extended);
+            mask = extended;
+        }
+        StreamSet * const atCharacters = mPB.CreateStreamSet(1, 1);
+        FilterByMask(mPB, mU8Index, mask, atCharacters);
+        mCtxt.setTextMask(atCharacters);
+    }
 
     if (matchStarts) {
         // Recalculate the match regions in the new (Unicode-codeunit) index
@@ -4751,6 +4769,12 @@ RE_PipelineBuilder::ReplacedText RE_PipelineBuilder::replaceMatches(const Prepar
         Invert(mPB, end, notEnd);
         positions->insert(notEnd, kernel::PositionMap::Inserted::Out);
     }
+    // A source of UTF-8 with full Unicode indexing: from its code units to its
+    // characters, at their final code units (the changes that follow are to
+    // the characters, see searchReplaceCodeUnitsPipeline).
+    if (positions && (mSourceContext.encoding == &cc::UTF8) && mUsesUnicodeIndexing) {
+        positions->remove(mU8Index);
+    }
     // The captures moved back rotated into place, in each selected match
     // (within the match: its coverage and the positions kept outside the
     // matches are unchanged), with the marks of the captures after the
@@ -4917,14 +4941,20 @@ void RE_PipelineBuilder::searchReplacePipeline(const PreparedSearchReplace & sr,
 void RE_PipelineBuilder::searchReplaceCodeUnitsPipeline(const PreparedSearchReplace & sr, StreamSet * codeUnits,
                                                         kernel::PositionMap * positions) {
     // A source of UTF-8 with full Unicode indexing: the matches are replaced
-    // in the codepoints decoded from it, and the result encoded to UTF-8.
+    // in the codepoints decoded from it, and the result encoded to UTF-8.  The
+    // changes to the positions: the text extended (if it is), its code units
+    // to its characters (at their final code units, see replaceMatches), the
+    // changes to the characters, and the characters of the result to its code
+    // units (those before the final code unit of a character inserted before
+    // it, with its bit).
     if (mHaveSourceContext && (mSourceContext.encoding == &cc::UTF8) && (sr.search.mode.indexAlphabet == &cc::Unicode)) {
-        if (positions) {
-            llvm::report_fatal_error("searchReplaceCodeUnitsPipeline: the changes to the positions of a source of UTF-8 "
-                                     "with full Unicode indexing are not supported");
-        }
-        ReplacedText r = replaceMatches(sr, false, false, nullptr);
+        ReplacedText r = replaceMatches(sr, false, false, nullptr, positions);
         U21_to_UTF8(mPB, r.text, codeUnits);
+        if (positions) {
+            StreamSet * const finals = mPB.CreateStreamSet(1, 1);
+            mPB.CreateKernelCall<UTF8_index>(codeUnits, finals);
+            positions->insert(finals, kernel::PositionMap::Inserted::InheritNext, 3);
+        }
         return;
     }
     replaceMatches(sr, false, false, codeUnits, positions);

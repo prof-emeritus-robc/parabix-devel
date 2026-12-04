@@ -31,6 +31,8 @@
 //      Any-Lower, Any-Upper, Any-Title
 //                          full case mapping by the string override
 //                          properties lc, uc and tc, as in xch -prop=...
+//      Any-CaseFold        full case folding by the string override
+//                          property cf
 //      Any-Hex/Unicode     each character as U+ and its codepoint in
 //                          (uppercase) hexadecimal, of at least 4 digits
 //      Any-Hex/Java        each character first decoded to UTF-16 and then
@@ -16651,7 +16653,7 @@ static unsigned utf8HexDecodeForms(const std::string & name) {
 
 static bool utf8BuiltIn(const std::string & name) {
     return name == "Any-Null" || name == "Any-NFD" || name == "Any-NFKD" || name == "Any-NFC" || name == "Any-NFKC" ||
-           name == "Any-Lower" || name == "Any-Upper" || name == "Any-Name" || name == "Name-Any" ||
+           name == "Any-Lower" || name == "Any-Upper" || name == "Any-CaseFold" || name == "Any-Name" || name == "Name-Any" ||
            hexEncoding(name) != nullptr || utf8HexDecodeForms(name) != 0;
 }
 
@@ -16669,7 +16671,7 @@ StreamSet * UTF8PipelineBuilder::builtIn(const std::string & name, StreamSet * B
         mNFC_Input = NormalizationInput::Any;
         return result;
     }
-    if (name == "Any-Lower" || name == "Any-Upper") return caseMapping(name, Basis);
+    if (name == "Any-Lower" || name == "Any-Upper" || name == "Any-CaseFold") return caseMapping(name, Basis);
     if (const HexEncoding * form = hexEncoding(name)) return hexEscapes(*form, Basis);
     if (name == "Any-Name") return anyName(Basis);
     if (name == "Name-Any") return inStep(nameAny(Basis));
@@ -17050,16 +17052,16 @@ Staged UTF8PipelineBuilder::maskedNormalization(const std::string & name, Stream
     return Staged(result, std::move(positions));
 }
 
-//  The full case mapping of a string override property (lc or uc): each
-//  character that changes (Changes_When_Lowercased or _Uppercased) mapped to
-//  its value.
+//  The full case mapping of a string override property (lc, uc or cf): each
+//  character whose value is not itself (outside the property's reflexive set)
+//  mapped to its value.  (Not Changes_When_Lowercased and the like, which are
+//  defined on the NFD of a character.)
 static const kernel::UTF8_CharMap & fullCaseMap(UCD::property_t prop) {
     static std::map<UCD::property_t, kernel::UTF8_CharMap> maps;
     auto f = maps.find(prop);
     if (f != maps.end()) return f->second;
     auto * obj = llvm::cast<UCD::StringOverridePropertyObject>(UCD::getPropertyObject(prop));
-    const UCD::property_t changes = (prop == UCD::lc) ? UCD::CWL : UCD::CWU;
-    const UCD::UnicodeSet changed = llvm::cast<UCD::BinaryPropertyObject>(UCD::getPropertyObject(changes))->GetCodepointSet(UCD::Binary_ns::Y);
+    const UCD::UnicodeSet changed = ~obj->GetReflexiveSet();
     std::map<std::u32string, UCD::UnicodeSet> byValue;
     for (const auto & range : changed) {
         for (UCD::codepoint_t cp = range.first; cp <= range.second; cp++) {
@@ -17076,7 +17078,8 @@ static const kernel::UTF8_CharMap & fullCaseMap(UCD::property_t prop) {
 //  Any-Lower: as in Unicode mode (RulePipelineBuilder::builtIn), the Final_Sigma
 //  context of Σ (finalSigmaPlan: Σ → ς where its rule applies, with its contexts
 //  matched by the engine; Σ → σ is the lc mapping's), then the lc mapping.
-//  Any-Upper: the uc mapping.
+//  Any-Upper: the uc mapping.  Any-CaseFold: the cf mapping (full case folding,
+//  per character, no contexts), as in Unicode mode.
 StreamSet * UTF8PipelineBuilder::caseMapping(const std::string & name, StreamSet * Basis) {
     if (name == "Any-Lower") {
         for (const ldml::TransformStep & step : finalSigmaPlan().steps) {
@@ -17089,7 +17092,7 @@ StreamSet * UTF8PipelineBuilder::caseMapping(const std::string & name, StreamSet
             }
         }
     }
-    return charMap(fullCaseMap(name == "Any-Lower" ? UCD::lc : UCD::uc), Basis);
+    return charMap(fullCaseMap(name == "Any-Lower" ? UCD::lc : name == "Any-Upper" ? UCD::uc : UCD::cf), Basis);
 }
 
 //  The bixnum of the numbers of positions to insert after the final bytes of

@@ -139,8 +139,8 @@ What runs on code units:
   selector with `UTF8_SelectorKept`. A rule replacing a character by itself writes
   no selector (an XOR of 0 in Unicode mode, but a selector would combine with
   another rule's).
-- **Built-ins** on bytes: the normalizations, case maps, Hex and Name
-  transforms, Thai word breaks.
+- **Built-ins** on bytes: the normalizations, case maps (Any-Lower, Any-Upper,
+  Any-CaseFold), Hex and Name transforms, Thai word breaks.
 
 Still in Unicode segments: capture rules whose captures are reversed or moved,
 capture sets whose spans the engine cannot give exactly on the bytes, contexts
@@ -454,7 +454,7 @@ Shape groups are chosen per segment, by kernel count, before any of these.
 | Any-NFD, Any-NFKD, Any-NFC, Any-NFKC | the normalization library, focused, UTF-8 or 21-bit, within masks ([normalization.md](normalization.md)) |
 | Any-FCD | NFD of the regions failing the FCD test (`FCD_RegionMask`), the rest as it is |
 | Any-FCC | NFD, then masked NFC in passes over the starters and the characters after them |
-| Any-Lower, Any-Upper, Any-CaseFold | the `lc`, `uc`, `cf` string mappings, with Final_Sigma for Lower |
+| Any-Lower, Any-Upper, Any-CaseFold | the `lc`, `uc`, `cf` string mappings, with Final_Sigma for Lower; in UTF-8 mode, character maps of the characters that change (`fullCaseMap`) |
 | Any-Title | Unicode toTitlecase with word boundaries (Unicode mode) |
 | Any-Null, Any-Remove | identity; the characters within the filter deleted |
 | Any-Hex and its forms (Java, C, Perl, Unicode, XML, XML10) | `UnicodeHexPipeline`, `JavaHexPipeline`, `XMLDecimalPipeline`, … |

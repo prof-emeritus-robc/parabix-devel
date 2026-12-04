@@ -78,5 +78,34 @@ An entry is removed when its bug is fixed; the fixing commit says so.
   the transform named `am_FONIPA-am`). Without the filter, both settings give
   ICU's `ፎ፟`. Found by the combinatorial tester (anomaly `859c10cfc0`,
   2026-11-20, in `~/.parabix/tconv-ct`), where it was attributed to
-  `-segment-size=1`. *Last confirmed:* 2026-12-04 with build22's xlit
-  (built 2026-12-03 from `9daf7b7f0`).
+  `-segment-size=1`. The same fault occurs with `--apply-shape-groups=0` and
+  the default `--capture-strings=1` (am-fonipa-t-am: `ር፝ ` with U+135D
+  outside the filter gives `rːɨ፝ `, ICU `rɨ፝ `), and in Zawgyi-my with
+  `--capture-strings=0` (`ေတ` with `တ` outside the filter gives `တ`, ICU
+  `ေတ`; rule 186 of my-t-my-s0-zawgyi.xml); see the comment on the issue.
+  *Last confirmed:* 2026-12-04 with build22's xlit (built 2026-12-03 from
+  `9daf7b7f0`), as tester anomalies `859c10cfc0`, `509efc16f1`,
+  `1dd0528eee`, `da1754c6db`, `868e943187`, `ffe4dc516f`, `d3ff05bec5` and
+  `6e37fb8ee4`.
+
+- **`--lines`: a final line without a line break does not end at the end of
+  the text** (issue
+  [#50](https://github.com/prof-emeritus-robc/parabix-devel/issues/50)). A
+  rule whose pattern ends in a repetition, with an after context holding at
+  the end of the text, does not apply on the last line when no line break
+  follows it. With the rules file `a+ } [$] → X ;`,
+  `printf 'ba' | xlit --lines --rules-file=RULES` gives `ba` (ICU `bX`), and
+  `ba\nba` gives `bX`, `ba` (ICU `bX`, `bX`), in both modes. With a final
+  line break, or without `--lines`, the output is ICU's. `a } [$]`,
+  `(a) } [$]` and `(a b*) } [$]` are correct. In CLDR:
+  `printf 'thrais' | xlit --lines cy-fonipa-t-cy` gives `θrais` (ICU
+  `ˈθrais`). *Last confirmed:* 2026-12-04 with build22's xlit, and as the
+  10 cy-fonipa-t-cy tester anomalies listed in the issue.
+
+- **`--capture-strings=0` cannot build d0-morse-t-am-Ethi in mixed modes**
+  (issue
+  [#51](https://github.com/prof-emeritus-robc/parabix-devel/issues/51)).
+  `printf 'ት' | xlit --capture-strings=0 d0-morse-t-am-Ethi` aborts with
+  `LLVM ERROR: xlit: a hybrid group with the external xlitFilterRunEnd`;
+  the default gives `- .`, as does `--mixed-modes=0`. *Last confirmed:*
+  2026-12-04 with build22's xlit (tester anomaly `9f5fc06ae1`).

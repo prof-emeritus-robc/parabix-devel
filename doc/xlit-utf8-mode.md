@@ -45,6 +45,8 @@ kernels of the pipeline used (`mode: UTF-8`).
   `Any-NFC` and `Any-NFKC`, and the case mappings `Any-Lower` and
   `Any-Upper` (see "Normalizations and case mappings").
 - **Filters,** global or on transform rules (see "Filters").
+- **Shape groups** (`--apply-shape-groups`), outside filters (see "Shape
+  groups").
 
 Anything else puts a transform in Unicode mode:
 - string, capture, insertion or deferred rules;
@@ -52,7 +54,9 @@ Anything else puts a transform in Unicode mode:
   that the engine cannot match;
 - other built-ins (`Any-FCD`, `Any-FCC`, `Any-Title`, the hex transforms,
   `Any-Remove`);
-- segments applied by shape groups;
+- segments applied by shape groups within a filter, within the lines as
+  regions (`--lines`), or whose groups are not in UTF-8 mode (see "Shape
+  groups");
 - `--utf8-errors=abort-on-error`.
 
 38 CLDR-defined transforms are in UTF-8 mode:
@@ -185,6 +189,43 @@ outside the filter, and any barrier in the text, are replaced in place by
 their barriers, and the text is normalized. The original bytes are then
 restored at the bytes of the barriers, which the normalization keeps in
 order. The masks are restored the same way.
+
+## Shape groups
+
+A transform applied by its shape groups (`include/ldml/shape_groups.h`,
+`doc/ldml-shape-groups-report.md`), for the segments `shapeChoice` chooses,
+is in UTF-8 mode where they can be (`utf8ShapesProblem`); the steps of its
+other segments are classified as usual. `UTF8PipelineBuilder::applyShapeStep`
+applies a conversion group planned by shapes:
+
+- **Passes with full Unicode indexing.** The engine compiles every pass with
+  a reference to a capture with full Unicode indexing. The passes are
+  prepared that way now, so this covers all of them. Each run of such passes
+  is applied to the codepoints, decoded once (`U21_Of`), as in Unicode mode,
+  and the result is encoded to UTF-8 once (`UTF8_Of`).
+- **Other passes** would be the engine's search and replace on the UTF-8 code
+  units, if their preconditions hold for a UTF-8 source.
+- **The character map and the values of the deferred calls** are conversion
+  groups of UTF-8 mode: a character map, DivCode or the hybrid.
+
+Shape groups stay in Unicode mode, with the whole transform, within a filter
+and with the lines as regions. There, the passes need the engine's text
+mask, which it takes only on a source of Unicode. Bounded contexts also keep
+them in Unicode mode. `xlit --plan` gives the reason, for example
+`mode: Unicode: applied by its shape groups (in UTF-8 mode: contexts bounded
+by the lines)`, and Bopo-Latn's NumericPinyin-Latin step, within its filter,
+is a Unicode segment.
+
+NumericPinyin-Latin and am-am_FONIPA are in UTF-8 mode, and so are am-ar,
+am-fa and am-chr, which invoke am-am_FONIPA. On the CLDR test files and on
+random text, their output is identical to Unicode mode's and ICU's, with
+both treatments of ill-formed input for NumericPinyin-Latin.
+
+Kernels (`--kernel-counts`): NumericPinyin-Latin's group takes 202 kernels,
+against 186 in Unicode mode. The difference is the decoding and encoding
+around the passes, and the mark map on UTF-8. The choice between the
+regular plan and the shape groups is still made by counting kernels in
+Unicode mode.
 
 ## Results
 

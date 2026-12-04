@@ -882,15 +882,18 @@ public:
     //      by kernel::UTF8_CharMapPipeline;
     //    - transform rules without filters invoking transforms in UTF-8 mode,
     //      or Any-Null.
-    //  A transform with a filter, or with segments applied by their shape
-    //  groups (see --apply-shape-groups), is in Unicode mode.
+    //  A transform with segments applied by their shape groups (see
+    //  --apply-shape-groups) is in UTF-8 mode where they can be applied to the
+    //  code units (see utf8ShapesProblem), outside filters.
     struct Mode {
         bool utf8 = false;
         std::string reason;     // why Unicode mode
     };
     const Mode & mode(const ldml::TransformEntry * entry);
-    //  The mode of the steps of an analysis (of a rules file, or of an entry).
-    Mode modeOf(const TransformAnalysis & a);
+    //  The mode of the steps of an analysis (of a rules file, or of an entry),
+    //  but for the conversion groups applied by shape groups (shapeSegments: for
+    //  each step, its segment if so, or -1, see shapeSegmentOfSteps).
+    Mode modeOf(const TransformAnalysis & a, const std::vector<int> & shapeSegments = {});
 private:
     std::map<std::string, Mode> mModes;
     //  The common analysis of a set of parsed rules (trivial and nullable
@@ -15519,6 +15522,10 @@ static StreamSet * utf8Applies(PipelineBuilder & P, const std::vector<const ldml
 }
 
 static bool utf8BuiltIn(const std::string & name);
+static bool appliedByShapeGroups(const ldml::TransformRegistry & registry, TransformAnalyzer & analyzer, const ldml::TransformEntry * entry);
+static std::string utf8ShapesProblem(const ldml::TransformRegistry & registry, TransformAnalyzer & analyzer,
+                                     const ldml::TransformEntry * entry);
+static std::vector<int> shapeSegmentOfSteps(const TransformAnalysis & a, const TransformAnalyzer::ShapeChoice * choice);
 
 //  The DivCode plan of a conversion group for its UTF-8 code units (see
 //  ldml::DivCodeOptions::utf8), and the pipeline applying such a plan (see
@@ -15555,13 +15562,31 @@ const TransformAnalyzer::Mode & TransformAnalyzer::mode(const ldml::TransformEnt
     if (codegen::UTF8Errors == codegen::UTF8ErrorMode::Abort) unicode("ill-formed UTF-8 aborting (--utf8-errors=abort-on-error)");
     mModes.emplace(name, Mode{false, "a transform invoking itself"});     // (while in progress)
     const TransformAnalysis & a = analyze(entry);
-    if (m.utf8) m = modeOf(a);
-    if (m.utf8 && ApplyShapeGroups && shapeChoice(mRegistry, *this, entry).any()) unicode("segments applied by shape groups");
+    //  A transform applied by its shape groups (see appliedByShapeGroups): in UTF-8
+    //  mode where they are (see utf8ShapesProblem), the steps of the regular
+    //  plan in the other segments, or the transforms its shape groups invoke
+    //  (if the regular plan does not implement it), too.
+    const bool shapes = appliedByShapeGroups(mRegistry, *this, entry);
+    if (m.utf8 && shapes) {
+        const std::string why = utf8ShapesProblem(mRegistry, *this, entry);
+        if (!why.empty()) unicode("applied by its shape groups (" + why + ")");
+    }
+    if (m.utf8 && shapes && !a.implementable) {
+        for (const ShapeStep & s : shapeGroupsOf(entry).steps) {
+            if (!m.utf8) break;
+            if (!s.transform) continue;
+            const ldml::TransformEntry * used = mRegistry.lookup(s.transform->getForwardID().getText());
+            if (used == nullptr) unicode("an unknown transform " + s.transform->getForwardID().getText());
+            else if (!mode(used).utf8) unicode("invokes " + used->canonicalName + " (" + mode(used).reason + ")");
+        }
+    } else if (m.utf8) {
+        m = modeOf(a, shapes ? shapeSegmentOfSteps(a, &shapeChoice(mRegistry, *this, entry)) : std::vector<int>());
+    }
     mModes[name] = m;
     return mModes[name];
 }
 
-TransformAnalyzer::Mode TransformAnalyzer::modeOf(const TransformAnalysis & a) {
+TransformAnalyzer::Mode TransformAnalyzer::modeOf(const TransformAnalysis & a, const std::vector<int> & shapeSegments) {
     Mode m;
     m.utf8 = true;
     auto unicode = [&](const std::string & why) {
@@ -15581,9 +15606,15 @@ TransformAnalyzer::Mode TransformAnalyzer::modeOf(const TransformAnalysis & a) {
                 unicode("an unknown transform " + step.transform.getText());
             } else if (!mode(used).utf8) {
                 unicode("invokes " + used->canonicalName + " (" + mode(used).reason + ")");
+            } else if ((step.filter || a.plan.filter) && appliedByShapeGroups(mRegistry, *this, used)) {
+                //  (Shape groups in UTF-8 mode only outside filters, see UTF8PipelineBuilder::transform.)
+                unicode("invokes " + used->canonicalName + " by its shape groups, within a filter");
             }
             continue;
         }
+        //  (A group of a segment applied by its shape groups, see mode.)
+        const size_t i = static_cast<size_t>(&step - a.plan.steps.data());
+        if (i < shapeSegments.size() && shapeSegments[i] >= 0) continue;
         kernel::UTF8_CharMap map;
         std::string why;
         if (!utf8CharMap(step, map, why) && !(DivCodeGroups && divCodeApplies(utf8DivCodePlan(step)))) {
@@ -15763,6 +15794,13 @@ private:
     //  The conversion group being applied, for the names of kernels.
     std::string mGroupLabel;
     StreamSet * conversionGroup(const ldml::TransformStep & step, StreamSet * Basis, bool count);
+    //  Shape groups in UTF-8 mode (see UTF8PipelineBuilder::transform): a
+    //  transform applied by them as a whole, the passes of a conversion group
+    //  planned by them, and the choice of the segments applied by them for the
+    //  transform about to be applied (see applyAnalysis), if any.
+    StreamSet * applyShapeGroups(const TransformAnalyzer::ShapeGroups & groups, StreamSet * Basis);
+    StreamSet * applyShapeStep(const TransformAnalyzer::ShapeStep & step, StreamSet * Basis, bool outermost);
+    const TransformAnalyzer::ShapeChoice * mShapeChoice = nullptr;
     StreamSet * hybridGroup(const ldml::TransformStep & step, StreamSet * Basis);
     StreamSet * entityHybridGroup(const ldml::EntityGroupPlan & plan, StreamSet * Basis, bool bounded = false);
     PipelineBuilder & mP;
@@ -15838,8 +15876,15 @@ static std::string utf8StepProblem(const ldml::TransformRegistry & registry, Tra
         if (used->isBuiltIn()) {
             return utf8BuiltIn(used->canonicalName) || nativeThaiBreak(&registry, step, a) ? "" : "the built-in " + used->canonicalName;
         }
+        //  (By its shape groups: in UTF-8 mode outside filters and bounded
+        //  contexts, where they can be, see UTF8PipelineBuilder::transform.)
+        if (appliedByShapeGroups(registry, analyzer, used)) {
+            if (step.filter || (a && a->plan.filter)) return used->canonicalName + " by its shape groups, within a filter";
+            if (bounded) return used->canonicalName + " by its shape groups, with contexts bounded by the lines";
+            const std::string why = utf8ShapesProblem(registry, analyzer, used);
+            return why.empty() ? "" : used->canonicalName + " by its shape groups (" + why + ")";
+        }
         if (!analyzer.analyze(used).implementable) return used->canonicalName + " not by the regular plan";
-        if (ApplyShapeGroups && shapeChoice(registry, analyzer, used).any()) return used->canonicalName + " by its shape groups";
         return "";
     }
     if (!step.prefixRuns.empty()) return "prefix runs";
@@ -15861,18 +15906,180 @@ static std::string utf8StepProblem(const ldml::TransformRegistry & registry, Tra
     return "a conversion group with " + why + (HybridGroups ? "; hybrid: " + hybridProblem(step) : std::string());
 }
 
+//  Whether a transform is applied by shape groups (see --apply-shape-groups):
+//  some of its segments (see shapeChoice), or all of it, if the regular plan
+//  does not implement it.
+static bool appliedByShapeGroups(const ldml::TransformRegistry & registry, TransformAnalyzer & analyzer, const ldml::TransformEntry * entry) {
+    if (!ApplyShapeGroups || entry->isBuiltIn()) return false;
+    return !analyzer.analyze(entry).implementable || shapeChoice(registry, analyzer, entry).any();
+}
+
+//  The conversion groups of an analysis applied by the shape groups of their
+//  segments (see TransformAnalyzer::ShapeChoice): for each step, its segment if
+//  so, or -1.
+static std::vector<int> shapeSegmentOfSteps(const TransformAnalysis & a, const TransformAnalyzer::ShapeChoice * choice) {
+    std::vector<int> of(a.plan.steps.size(), -1);
+    if (choice == nullptr) return of;
+    size_t segment = 0;
+    for (size_t i = 0; i < a.plan.steps.size(); i++) {
+        if (a.plan.steps[i].kind == ldml::TransformStep::Kind::Transform) {
+            segment++;
+        } else if (segment < choice->useShapes.size() && choice->useShapes[segment]) {
+            of[i] = static_cast<int>(segment);
+        }
+    }
+    return of;
+}
+
+//  Shape groups in UTF-8 mode (see UTF8PipelineBuilder::applyShapeStep): why
+//  a conversion group planned by them cannot be applied to the UTF-8 code
+//  units, or "".  A pass with full Unicode indexing is applied to the
+//  codepoints, as in Unicode mode (its preconditions checked there, see
+//  TransformAnalyzer::shapeGroupsOf); any other, to the code units, where its
+//  preconditions must hold for a source of UTF-8.  The character maps and the
+//  values of the deferred calls are conversion groups, which must be in UTF-8
+//  mode.
+static std::string utf8ShapeStepProblem(const ldml::TransformRegistry & registry, TransformAnalyzer & analyzer,
+                                        const TransformAnalyzer::ShapeStep & step) {
+    for (size_t i = 0; i < step.plan.passes.size(); i++) {
+        const ldml::ShapePass & p = step.plan.passes[i];
+        const std::string pass = "pass " + std::to_string(i + 1) + ", " + p.shape + ": ";
+        if (p.map) {
+            for (const ldml::TransformStep & s : step.maps[i].steps) {
+                const std::string why = utf8StepProblem(registry, analyzer, s, false);
+                if (!why.empty()) return pass + why;
+            }
+            continue;
+        }
+        if (step.prepared[i].search.mode.indexAlphabet == &cc::Unicode) continue;
+        const std::vector<PreconditionFailure> failures = checkPreconditions(step.prepared[i], &cc::UTF8);
+        if (!failures.empty()) return pass + "not accepted by the engine on UTF-8: " + failures.front().reason;
+    }
+    for (const ldml::TransformStep & s : step.markMap.steps) {
+        const std::string why = utf8StepProblem(registry, analyzer, s, false);
+        if (!why.empty()) return "the values of the deferred calls: " + why;
+    }
+    return "";
+}
+
+//  Why the shape groups applied to a transform (see appliedByShapeGroups) cannot be
+//  applied in UTF-8 mode, or "" (cached).  The transforms invoked between them,
+//  if the regular plan does not implement the transform, aside: they are
+//  invoked as in UTF-8 mode.
+static std::string utf8ShapesProblem(const ldml::TransformRegistry & registry, TransformAnalyzer & analyzer,
+                                     const ldml::TransformEntry * entry) {
+    static std::map<const ldml::TransformEntry *, std::string> known;
+    const auto f = known.find(entry);
+    if (f != known.end()) return f->second;
+    std::string why;
+    if (!analyzer.analyze(entry).implementable) {
+        const TransformAnalyzer::ShapeGroups & g = analyzer.shapeGroupsOf(entry);
+        if (!g.applicable) why = "not implementable: " + g.reason;
+        for (const TransformAnalyzer::ShapeStep & step : g.steps) {
+            if (!why.empty()) break;
+            if (!step.transform) why = utf8ShapeStepProblem(registry, analyzer, step);
+        }
+    } else {
+        const TransformAnalyzer::ShapeChoice & choice = shapeChoice(registry, analyzer, entry);
+        for (size_t k = 0; k < choice.useShapes.size() && why.empty(); k++) {
+            if (!choice.useShapes[k]) continue;
+            for (const TransformAnalyzer::ShapeStep & step : choice.shapeSegments[k]) {
+                why = utf8ShapeStepProblem(registry, analyzer, step);
+                if (!why.empty()) {
+                    why = "segment " + std::to_string(k + 1) + ": " + why;
+                    break;
+                }
+            }
+        }
+    }
+    known.emplace(entry, why);
+    return why;
+}
+
 StreamSet * UTF8PipelineBuilder::transform(const ldml::TransformEntry * entry, StreamSet * Basis) {
     if (entry->isBuiltIn()) {
         if (MixedModes && !utf8BuiltIn(entry->canonicalName) && !mNativeThaiBreak) return unicodeTransform(entry, Basis);
         return builtIn(entry->canonicalName, Basis);
     }
-    //  (A transform applied by its shape groups, or not by the regular plan, in
-    //  Unicode mode as a whole.)
-    if (MixedModes && (!mAnalyzer.analyze(entry).implementable
-                       || (ApplyShapeGroups && shapeChoice(mRegistry, mAnalyzer, entry).any()))) {
+    const TransformAnalysis & a = mAnalyzer.analyze(entry);
+    //  A transform applied by its shape groups: in UTF-8 mode where they can be
+    //  (see utf8ShapesProblem), outside filters and regions (the engine takes
+    //  the text mask of its passes on a source of Unicode only) and contexts
+    //  bounded by the lines (as in Unicode mode, see RulePipelineBuilder::
+    //  transform); otherwise in Unicode mode as a whole.
+    if (appliedByShapeGroups(mRegistry, mAnalyzer, entry)) {
+        if (mMasks.empty() && !mBounded && utf8ShapesProblem(mRegistry, mAnalyzer, entry).empty()) {
+            if (!a.implementable) return applyShapeGroups(mAnalyzer.shapeGroupsOf(entry), Basis);
+            mShapeChoice = &shapeChoice(mRegistry, mAnalyzer, entry);
+            return applyAnalysis(entry->canonicalName, a, Basis);
+        }
         return unicodeTransform(entry, Basis);
     }
-    return applyAnalysis(entry->canonicalName, mAnalyzer.analyze(entry), Basis);
+    //  (A transform not by the regular plan, in Unicode mode as a whole.)
+    if (MixedModes && !a.implementable) return unicodeTransform(entry, Basis);
+    return applyAnalysis(entry->canonicalName, a, Basis);
+}
+
+//  A transform applied by its shape groups (as by RulePipelineBuilder::
+//  applyShapeGroups), in UTF-8 mode.
+StreamSet * UTF8PipelineBuilder::applyShapeGroups(const TransformAnalyzer::ShapeGroups & groups, StreamSet * Basis) {
+    const bool outermost = mDepth++ == 0;
+    for (const TransformAnalyzer::ShapeStep & step : groups.steps) {
+        if (step.transform) {
+            Basis = transform(mRegistry.lookup(step.transform->getForwardID().getText()), Basis);
+        } else {
+            Basis = applyShapeStep(step, Basis, outermost);
+        }
+    }
+    mDepth--;
+    return Basis;
+}
+
+//  The passes of a conversion group planned by shapes (as by RulePipelineBuilder::
+//  applyShapeStep), in UTF-8 mode, outside filters (no masks, see
+//  UTF8PipelineBuilder::transform):
+//    - A pass the engine matches with full Unicode indexing (every pass with a
+//      reference to a capture, and every pass as prepared now, see
+//      TransformAnalyzer::shapeGroups) needs the codepoints: each run of such
+//      passes is applied to the codepoints decoded once, as in Unicode mode,
+//      and the result encoded to UTF-8 once.
+//    - Any other pass, a search and replace of the engine on the UTF-8 code units.
+//    - The character maps and the values of the deferred calls, conversion
+//      groups of UTF-8 mode (see utf8ShapeStepProblem).
+StreamSet * UTF8PipelineBuilder::applyShapeStep(const TransformAnalyzer::ShapeStep & step, StreamSet * Basis, bool outermost) {
+    if (mMasks.size() != 0) llvm::report_fatal_error("xlit: shape groups in UTF-8 mode within a filter");
+    const size_t kernels = mP.getNumOfKernelCalls();
+    size_t rules = 0;
+    for (const ldml::ShapePass & p : step.plan.passes) rules += p.rules.size();
+    StreamSet * U21 = nullptr;      // the codepoints, while a run of passes is applied to them
+    auto encoded = [&] {
+        if (U21) Basis = UTF8_Of(mP, U21);
+        U21 = nullptr;
+        return Basis;
+    };
+    for (size_t i = 0; i < step.plan.passes.size(); i++) {
+        if (step.plan.passes[i].map) {
+            Basis = encoded();
+            for (const ldml::TransformStep & s : step.maps[i].steps) Basis = conversionGroup(s, Basis, false);
+        } else if (step.prepared[i].search.mode.indexAlphabet == &cc::Unicode) {
+            if (U21 == nullptr) U21 = U21_Of(mP, Basis);
+            RE_PipelineBuilder engine(mP, RE_context{&cc::Unicode, U21});
+            StreamSet * const result = mP.CreateStreamSet(21);
+            engine.searchReplaceCodeUnitsPipeline(step.prepared[i], result);
+            U21 = result;
+        } else {
+            Basis = encoded();
+            RE_PipelineBuilder engine(mP, RE_context{&cc::UTF8, Basis});
+            StreamSet * const result = mP.CreateStreamSet(8);
+            engine.searchReplaceCodeUnitsPipeline(step.prepared[i], result);
+            Basis = result;
+        }
+        if (ShapePhaseBoundaries) mP.InsertPhaseBoundary();
+    }
+    Basis = encoded();
+    for (const ldml::TransformStep & s : step.markMap.steps) Basis = conversionGroup(s, Basis, false);
+    if (outermost && mGroupCounts && rules > 0) mGroupCounts->push_back({rules, mP.getNumOfKernelCalls() - kernels});
+    return Basis;
 }
 
 //  Mixed modes: whether a step is applied wholly in UTF-8 mode, the transform
@@ -15893,12 +16100,34 @@ static bool allUTF8Transform(const ldml::TransformRegistry & registry, Transform
     const auto key = std::make_pair(entry, bounded);
     const auto f = known.find(key);
     if (f != known.end()) return f->second;
-    //  (A transform not by the regular plan, or by its shape groups, is applied
-    //  in Unicode mode as a whole, see UTF8PipelineBuilder::transform.)
-    bool all = analyzer.analyze(entry).implementable && !(ApplyShapeGroups && shapeChoice(registry, analyzer, entry).any());
-    for (const ldml::TransformStep & step : analyzer.analyze(entry).plan.steps) {
+    //  (A transform not by the regular plan is applied in Unicode mode as a
+    //  whole, unless by its shape groups in UTF-8 mode, see UTF8PipelineBuilder::
+    //  transform: then the transforms they invoke too; with segments by shape
+    //  groups in UTF-8 mode, the steps of the others.)
+    const TransformAnalysis & a = analyzer.analyze(entry);
+    const bool shapes = appliedByShapeGroups(registry, analyzer, entry);
+    bool all = shapes ? !bounded && utf8ShapesProblem(registry, analyzer, entry).empty() : a.implementable;
+    if (all && shapes && !a.implementable) {
+        for (const TransformAnalyzer::ShapeStep & s : analyzer.shapeGroupsOf(entry).steps) {
+            if (!all) break;
+            if (!s.transform) continue;
+            const ldml::TransformEntry * const used = registry.lookup(s.transform->getForwardID().getText());
+            all = used && (used->isBuiltIn() ? utf8BuiltIn(used->canonicalName) : allUTF8Transform(registry, analyzer, used, bounded));
+        }
+        known.emplace(key, all);
+        return all;
+    }
+    const std::vector<int> byShapes = shapeSegmentOfSteps(a, shapes ? &shapeChoice(registry, analyzer, entry) : nullptr);
+    for (const ldml::TransformStep & step : a.plan.steps) {
         if (!all) break;
+        if (byShapes[static_cast<size_t>(&step - a.plan.steps.data())] >= 0) continue;
         if (!allUTF8Step(registry, analyzer, step, bounded)) all = false;
+        //  (A transform by its shape groups within the transform's filter: in
+        //  Unicode mode, see utf8StepProblem.)
+        if (all && a.plan.filter && step.kind == ldml::TransformStep::Kind::Transform) {
+            const ldml::TransformEntry * const used = registry.lookup(step.transform.getText());
+            if (used && appliedByShapeGroups(registry, analyzer, used)) all = false;
+        }
     }
     known.emplace(key, all);
     return all;
@@ -15922,13 +16151,24 @@ struct MixedSegment {
     bool unicode;
     std::string why;    // of a Unicode segment: why its first step needs it
 };
+//  (With choice, the conversion groups of the segments applied by their shape
+//  groups in UTF-8 mode are wholly in UTF-8 mode.  A Unicode segment that
+//  takes some of them applies them by the regular plan.)
 static std::vector<MixedSegment> mixedSegments(const ldml::TransformRegistry & registry, TransformAnalyzer & analyzer,
-                                               const TransformAnalysis & a, bool bounded, bool entities = false) {
+                                               const TransformAnalysis & a, bool bounded, bool entities = false,
+                                               const TransformAnalyzer::ShapeChoice * choice = nullptr) {
     const std::vector<ldml::TransformStep> & steps = a.plan.steps;
     const size_t n = steps.size();
+    const std::vector<int> byShapes = shapeSegmentOfSteps(a, choice);
+    auto stepProblem = [&](size_t k) {
+        return byShapes[k] >= 0 ? std::string() : utf8StepProblem(registry, analyzer, steps[k], bounded, &a, entities);
+    };
+    auto stepAllUTF8 = [&](size_t k) {
+        return byShapes[k] >= 0 || allUTF8Step(registry, analyzer, steps[k], bounded, &a, entities);
+    };
     //  restUTF8[k]: steps [k, n) wholly in UTF-8 mode.
     std::vector<bool> restUTF8(n + 1, true);
-    for (size_t k = n; k-- > 0; ) restUTF8[k] = restUTF8[k + 1] && allUTF8Step(registry, analyzer, steps[k], bounded, &a, entities);
+    for (size_t k = n; k-- > 0; ) restUTF8[k] = restUTF8[k + 1] && stepAllUTF8(k);
     auto isNull = [&](const ldml::TransformStep & s) {
         if (s.kind != ldml::TransformStep::Kind::Transform || s.filter) return false;
         const ldml::TransformEntry * const e = registry.lookup(s.transform.getText());
@@ -15936,7 +16176,7 @@ static std::vector<MixedSegment> mixedSegments(const ldml::TransformRegistry & r
     };
     std::vector<MixedSegment> segments;
     for (size_t i = 0; i < n; ) {
-        const std::string problem = utf8StepProblem(registry, analyzer, steps[i], bounded, &a, entities);
+        const std::string problem = stepProblem(i);
         if (problem.empty() && restUTF8[i + 1]) {
             //  (Wholly in UTF-8 mode, or a transform in mixed modes itself.)
             if (!segments.empty() && !segments.back().unicode) segments.back().end = i + 1;
@@ -15944,7 +16184,7 @@ static std::vector<MixedSegment> mixedSegments(const ldml::TransformRegistry & r
             i++;
             continue;
         }
-        if (problem.empty() && allUTF8Step(registry, analyzer, steps[i], bounded, &a, entities)) {
+        if (problem.empty() && stepAllUTF8(i)) {
             if (!segments.empty() && !segments.back().unicode) segments.back().end = i + 1;
             else segments.push_back({i, i + 1, false, ""});
             i++;
@@ -16070,11 +16310,17 @@ StreamSet * UTF8PipelineBuilder::applyAnalysis(const std::string & name, const T
         mMasks.insertAnywhere();
     }
     size_t group = 0;
+    //  The segments applied by their shape groups (see UTF8PipelineBuilder::
+    //  transform): their shape groups in place of their conversion groups.
+    const TransformAnalyzer::ShapeChoice * const choice = mShapeChoice;
+    mShapeChoice = nullptr;
+    const std::vector<int> byShapes = shapeSegmentOfSteps(a, choice);
+    std::vector<bool> applied(choice ? choice->useShapes.size() : 0, false);
     mFrames->enter(a);
     //  (Mixed modes: the Unicode segments, see mixedSegments.)
     std::vector<size_t> unicodeEnd(a.plan.steps.size(), 0);
     if (MixedModes) {
-        for (const MixedSegment & m : mixedSegments(mRegistry, mAnalyzer, a, mBounded, entityGroupsOn())) {
+        for (const MixedSegment & m : mixedSegments(mRegistry, mAnalyzer, a, mBounded, entityGroupsOn(), choice)) {
             if (m.unicode) unicodeEnd[m.begin] = m.end;
         }
     }
@@ -16101,6 +16347,18 @@ StreamSet * UTF8PipelineBuilder::applyAnalysis(const std::string & name, const T
             mFrames->end();
             checkMasks(name + ": after the Unicode segment of steps " + std::to_string(i + 1) + "-" + std::to_string(j), Basis);
             i = j;
+            continue;
+        }
+        if (byShapes[i] >= 0) {
+            const size_t k = static_cast<size_t>(byShapes[i]);
+            if (!applied[k]) {
+                mFrames->begin(i, i + 1, mRegistry);
+                for (const TransformAnalyzer::ShapeStep & s : choice->shapeSegments[k]) Basis = applyShapeStep(s, Basis, outermost);
+                applied[k] = true;
+                mFrames->end();
+                checkMasks(name + ": after the shape groups of segment " + std::to_string(k + 1), Basis);
+            }
+            i++;
             continue;
         }
         mFrames->begin(i, i + 1, mRegistry);
@@ -19512,9 +19770,12 @@ static int printKernelCounts(const ldml::TransformRegistry & registry, const ldm
             groupKernels += counts[i].second;
         }
         //  (Mixed modes: UTF-8 where no step needs Unicode mode, see printMode.)
-        const bool shapes = ApplyShapeGroups && a.implementable && shapeChoice(registry, analyzer, entry).any();
+        //  (By shape groups: in Unicode mode as a whole where they cannot be in UTF-8 mode.)
+        const bool shapes = appliedByShapeGroups(registry, analyzer, entry);
+        const bool unicodeShapes = shapes && !utf8ShapesProblem(registry, analyzer, entry).empty();
         const bool utf8 = MixedModes ? allUTF8Transform(registry, analyzer, entry, false) : analyzer.mode(entry).utf8;
-        toolio::out() << (MixedModes && shapes ? "mode: Unicode (by its shape groups)\n" : utf8 ? "mode: UTF-8\n" : "mode: mixed\n");
+        toolio::out() << (MixedModes && unicodeShapes ? "mode: Unicode (by its shape groups)\n"
+                          : utf8 ? (shapes ? "mode: UTF-8 (with shape groups)\n" : "mode: UTF-8\n") : "mode: mixed\n");
         toolio::out() << "total: " << groups << " groups, " << rules << " rules, " << groupKernels << " group kernels, "
                      << (P.getNumOfKernelCalls() - from) << " kernels\n";
         for (const std::string & g : staticLoop) toolio::out() << "static loop: " << g << "\n";
@@ -20119,17 +20380,35 @@ static void printMode(TransformAnalyzer & analyzer, const ldml::TransformEntry *
     //  where the hybrid applies a group (which TransformAnalyzer::mode, the
     //  mode without mixed modes, does not count as UTF-8 mode).
     bool utf8 = m.utf8;
-    //  (A transform applied by its shape groups is in Unicode mode as a whole,
-    //  see UTF8PipelineBuilder::transform.)
-    if (UTF8Mode && MixedModes && !entry->isBuiltIn() && analyzer.analyze(entry).implementable
-        && ApplyShapeGroups && shapeChoice(analyzer.registry(), analyzer, entry).any()) {
-        toolio::out() << "  mode: Unicode: applied by its shape groups\n";
-        return;
+    //  (A transform applied by its shape groups is in Unicode mode as a whole
+    //  where they cannot be applied in UTF-8 mode, see UTF8PipelineBuilder::
+    //  transform; otherwise, a transform the regular plan does not implement is
+    //  in UTF-8 mode, or Unicode mode as a whole, as the transforms its shape
+    //  groups invoke are.)
+    const bool shapes = appliedByShapeGroups(analyzer.registry(), analyzer, entry);
+    const bool byPlan = analyzer.analyze(entry).implementable || shapes;
+    if (UTF8Mode && MixedModes && shapes) {
+        const std::string why = bounded ? std::string("contexts bounded by the lines")
+                                        : utf8ShapesProblem(analyzer.registry(), analyzer, entry);
+        if (!why.empty()) {
+            toolio::out() << "  mode: Unicode: applied by its shape groups (in UTF-8 mode: " << why << ")\n";
+            return;
+        }
+        if (!analyzer.analyze(entry).implementable) {
+            if (allUTF8Transform(analyzer.registry(), analyzer, entry, bounded)) {
+                toolio::out() << "  mode: UTF-8 (by its shape groups)\n";
+            } else {
+                toolio::out() << "  mode: mixed (by its shape groups, invoking transforms with steps in Unicode mode)\n";
+            }
+            return;
+        }
     }
-    if (UTF8Mode && MixedModes && !entry->isBuiltIn() && analyzer.analyze(entry).implementable
+    const TransformAnalyzer::ShapeChoice * const choice = shapes ? &shapeChoice(analyzer.registry(), analyzer, entry) : nullptr;
+    const std::vector<int> byShapes = shapeSegmentOfSteps(analyzer.analyze(entry), choice);
+    if (UTF8Mode && MixedModes && !entry->isBuiltIn() && byPlan
         && allUTF8Transform(analyzer.registry(), analyzer, entry, bounded)) {
         utf8 = true;
-    } else if (UTF8Mode && MixedModes && !entry->isBuiltIn() && analyzer.analyze(entry).implementable) {
+    } else if (UTF8Mode && MixedModes && !entry->isBuiltIn() && byPlan) {
         //  (Within the segments of UTF-8 mode, a step invoking a transform in
         //  mixed modes itself, whose own segments are in its plan: "mixed".)
         const std::vector<ldml::TransformStep> & steps = analyzer.analyze(entry).plan.steps;
@@ -20140,21 +20419,21 @@ static void printMode(TransformAnalyzer & analyzer, const ldml::TransformEntry *
         const char * sep = "";
         const TransformAnalysis & analysis = analyzer.analyze(entry);
         const bool entities = entityGroupsOn();
-        for (const MixedSegment & m : mixedSegments(analyzer.registry(), analyzer, analysis, bounded, entities)) {
+        for (const MixedSegment & m : mixedSegments(analyzer.registry(), analyzer, analysis, bounded, entities, choice)) {
             if (m.unicode) {
                 toolio::out() << sep << range(m.begin, m.end) << " Unicode (" << m.why << ")";
                 sep = ";";
                 continue;
             }
             for (size_t i = m.begin; i < m.end; ) {
-                if (!allUTF8Step(analyzer.registry(), analyzer, steps[i], bounded, &analysis, entities)) {
+                if (byShapes[i] < 0 && !allUTF8Step(analyzer.registry(), analyzer, steps[i], bounded, &analysis, entities)) {
                     toolio::out() << sep << range(i, i + 1) << " mixed (" << steps[i].transform.getText() << ")";
                     sep = ";";
                     i++;
                     continue;
                 }
                 size_t j = i + 1;
-                while (j < m.end && allUTF8Step(analyzer.registry(), analyzer, steps[j], bounded, &analysis, entities)) j++;
+                while (j < m.end && (byShapes[j] >= 0 || allUTF8Step(analyzer.registry(), analyzer, steps[j], bounded, &analysis, entities))) j++;
                 toolio::out() << sep << range(i, j) << " UTF-8";
                 sep = ";";
                 i = j;

@@ -10,7 +10,8 @@
 #  (their marks and arguments) replaced by their values, and the result (in
 #  NFC) compared with ICU's (xlit --use-ICU=.*, if xlit is built with ICU),
 #  or else with xlit's regular plan (--apply-shape-groups=0); and so is xlit
-#  --apply-shape-groups (the default), which applies the same passes itself.  (Skipped without the CLDR transforms.)
+#  --apply-shape-groups (the default), which applies the same passes itself,
+#  in UTF-8 mode (checked by --plan).  (Skipped without the CLDR transforms.)
 #
 #  xlit_shape_groups_test.py <xlit binary> <icgrep binary> [--extended-testing]
 
@@ -142,6 +143,17 @@ def main():
             if g != w:
                 failures += 1
                 print("FAIL --apply-shape-groups line %d:\n  got:      %r\n  expected: %r" % (i + 1, g[:200], w[:200]))
+        # By default (--utf8-mode), the shape groups are applied in UTF-8 mode,
+        # outside filters (see doc/xlit-utf8-mode.md, "Shape groups"); within
+        # Bopo-Latn's filter, in a Unicode segment.
+        modes = {t: subprocess.run([xlit, "--plan", t], capture_output=True).stdout.decode("utf-8")
+                 for t in (TRANSFORM, FILTERED)}
+        if "  mode: UTF-8\n" not in modes[TRANSFORM]:
+            failures += 1
+            print("FAIL: %s not in UTF-8 mode:\n%s" % (TRANSFORM, modes[TRANSFORM][-300:]))
+        if "Unicode (NumericPinyin-Latin by its shape groups, within a filter)" not in modes[FILTERED]:
+            failures += 1
+            print("FAIL: %s: its NumericPinyin-Latin step not a Unicode segment:\n%s" % (FILTERED, modes[FILTERED][-300:]))
         # The shape groups within a filter.
         counts = subprocess.run([xlit, "--plan", FILTERED], capture_output=True).stdout.decode("utf-8")
         if "NumericPinyin-Latin (segment 2 by shape groups" not in counts:

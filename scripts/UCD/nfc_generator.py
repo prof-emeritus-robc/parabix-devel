@@ -1928,7 +1928,7 @@ class NFC_generator:
 
     #  The tables of the analysis in a text form, sorted, as the C++ port of the
     #  analysis prints them (NFC_Tables::dump, nfc -dump-nfc-tables): for checking
-    #  the port (doc/masked-nfc-plan.md, step 1).
+    #  the port (doc/normalization.md §4).
     def dump_tables(self, out):
         def seq(s): return " ".join(["%x" % ord(c) for c in s])
         def ranges(u): return " ".join(["%x-%x" % (lo, hi) for (lo, hi) in uset_to_range_list(u)])

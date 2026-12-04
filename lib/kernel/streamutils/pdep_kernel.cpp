@@ -248,7 +248,8 @@ void ExpandFilter(PipelineBuilder & P,
     SpreadByMask(P, spreadMask, filter, initialSpread);
     // One kernel rather than Invert and OrCombine: with two ExpandFilters of the
     // same spread mask, the Invert is shared, and the consumers of a shared Invert
-    // could read past its output at the end (see doc/focus-paradigm-bit-movement.md).
+    // could read past its output at the end (nfd with -u8-bit-movement=lookahead lost
+    // its output beyond a multiple of 128 bytes).
     P.CreateKernelCall<FillInsertedPositions>(spreadMask, initialSpread, expanded);
 }
 

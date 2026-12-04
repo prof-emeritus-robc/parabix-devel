@@ -13,7 +13,7 @@ namespace llvm { class raw_ostream; }
 
 //  The analysis of canonical composition behind the NFC kernels, computed from
 //  the Unicode Character Database (dm, dt, ccc, CE): a port of the analysis of
-//  scripts/UCD/nfc_generator.py (see doc/masked-nfc-plan.md, step 1).  Each
+//  scripts/UCD/nfc_generator.py (see doc/normalization.md §4).  Each
 //  member corresponds to the generator's attribute of the same name; combining
 //  classes are their numeric values, as in the generator.
 struct NFC_Tables {

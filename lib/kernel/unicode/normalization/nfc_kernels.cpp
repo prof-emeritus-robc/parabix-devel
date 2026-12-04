@@ -2,8 +2,8 @@
  *  Part of the Parabix Project, under the Open Software License 3.0.
  *  SPDX-License-Identifier: OSL-3.0
  *
- *  The NFC kernels, built in C++ from NFC_Tables (doc/masked-nfc-plan.md,
- *  step 2), with the Pablo structure of the code that scripts/UCD/nfc_generator.py
+ *  The NFC kernels, built in C++ from NFC_Tables (doc/normalization.md
+ *  §4), with the Pablo structure of the code that scripts/UCD/nfc_generator.py
  *  emits (its kernels are no longer built): the kernel of each generator stage
  *  is a class here, and each template's logic is a function.
  */
@@ -758,7 +758,7 @@ private:
     const NormalizationInput mMode;
 };
 
-//  ---- NFC on the 21-bit basis (doc/masked-nfc-plan.md, A U21 mode of NFC) ----
+//  ---- NFC on the 21-bit basis (doc/normalization.md §4, The 21-bit mode) ----
 //
 //  One position per character.  A character stage writes the first character
 //  of a replacement in place and the others in the positions inserted after it;

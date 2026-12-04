@@ -3,7 +3,7 @@
  *  SPDX-License-Identifier: OSL-3.0
  *
  *  The NFC analysis of scripts/UCD/nfc_generator.py, ported to C++ (see
- *  doc/masked-nfc-plan.md).  Each function below corresponds to the method of
+ *  doc/normalization.md §4).  Each function below corresponds to the method of
  *  NFC_generator of the same name, and is called in the same order as the
  *  generator's main.  The generator's dictionaries iterate in insertion order;
  *  where a result depends on that order, the order is kept explicitly

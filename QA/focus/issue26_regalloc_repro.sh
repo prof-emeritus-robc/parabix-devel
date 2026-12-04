@@ -1,7 +1,7 @@
 #!/bin/zsh
 # Reproduce issue #26 part 3: crash in the greedy register allocator
 # (HoistSpillHelper::runHoistSpills) when compiling the pipeline kernel of
-# nfc/nfd/nfkd with -focus-layers=focus.  See doc/issue-26-regalloc-crash.md.
+# nfc/nfd/nfkd with -focus-layers=focus.  See doc/normalization.md §6.
 #
 # usage: QA/focus/issue26_regalloc_repro.sh [build-dir ...]   (default: build18 build22)
 # Run from the repository root.  Each run uses a fresh object cache, so the

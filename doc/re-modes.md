@@ -1,0 +1,345 @@
+# The regular expression engine: modes, goals and strategies
+
+The regular expression engine (`RE_PipelineBuilder`, `include/kernel/re/regexp_engine.h`,
+`lib/kernel/re/regexp_engine.cpp`) compiles an RE into a pipeline of bit-stream
+kernels. Its clients are icgrep, csvgrep, xlit and the tools built on them. This
+document describes the choices the engine makes for an RE: the **indexing mode**
+(what a position is), the **goal** (what it computes), the **strategies** for
+what forward matching does not give directly (starts of matches, lookaheads,
+capture boundaries), **reversal**, **multiplexed alphabets**, and the gaps
+between them. `CLAUDE.md` ("How icgrep compiles a regular expression") gives
+the overall flow.
+
+## 1. The pipeline of an RE
+
+1. **Preparation** (`prepareRE`, `PreparedRE`): `resolveModesAndExternalSymbols`
+   (escapes, grapheme mode, properties, including property values given by
+   REs, case folding, `-U2` equivalences, possessive quantifiers as `X*(?!X)`),
+   then `regular_expression_passes` (`standardizeAssertions`, star normal form,
+   `minimizeRE`/`simplifyRE`, `resolveDiffs`). The passes are a table of
+   `{name, goals, pass}` (`lib/re/unicode/regex_passes.cpp`); each goal runs
+   those that preserve what it computes, and `-ShowREs` names the ones skipped.
+2. **Mode** (`determineREMode`): the length and index alphabets (§2).
+3. **Source preparation** (`ensurePrepared`): the basis for the mode (bytes, the
+   UTF-8 index, or a basis per character, 21 bits or multiplexed codes), and one
+   match region for the whole text if the RE refers to its end.
+4. **Mode passes** (`applyModePasses`, one `ModeTransformation` shared with the
+   precondition check): `expandPermutes`, the RE passes again for the length
+   alphabet, externals for properties (`PropertyExternalizer`) and mixed-length
+   classes (`VariableLengthCCNamer`), `toUTF8` for UTF-8 code units, string
+   classes (`StringClassRepNamer`), lookaheads (`LookAheadNamer`, and
+   `ReversedLookaheadNamer` for those matched by reversal), references.
+5. **Compilation**: `RE_Kernel` → `RE_Compiler`, forward marker propagation; a
+   mark sits at the last code unit of a match (or one past it, `grepOffset`).
+6. **Goal-specific stages**: spans, starts, selection and replacement (§3).
+
+Unsupported constructs are found by `checkPreconditions` before any kernel is
+built, and reported (`preconditionReport`); the pipeline methods treat a
+failure as fatal, and clients such as xlit check first and choose another
+implementation.
+
+## 2. Indexing modes
+
+| mode | length alphabet / index alphabet | positions | when |
+|---|---|---|---|
+| **Byte mode** (fixed UTF-8) | UTF-8 / UTF-8 | code units | every CC has one UTF-8 length (`validateFixedUTF8`), no property references, and none of the exclusions below; with few CCs and no references the CCs are compiled on the bytes, without S2P (`byteCClimit`) |
+| **UTF-8 indexed** | Unicode / UTF-8 | code units, characters stepped by `UTF8_index` (`IndexedAdvance`) | not byte mode, goal MatchEnds or MatchSpans, no references, no `\b{g}`, lookaheads of at most one character, no `unicodeBasisOverride` (`-UnicodeBasisMode`), no colorization, no `-Unicode-lines` (`forceUnicodeIndexing`) |
+| **Unicode indexed** | Unicode / Unicode | characters (a basis per character, compressed by `FilterByMask`; results spread back to the bytes) | otherwise: the fallback |
+
+Byte mode is also ruled out:
+
+- with `--utf8-errors=drop-bad-characters` (the characters around dropped input
+  must be adjacent, which only character positions give), and where a CC of
+  U+FFFD would match an ill-formed subpart of 1–3 code units;
+- for an RE that can match the empty string and has assertions (byte mode tries
+  every code unit, so a zero-width match conditioned by lookarounds could succeed
+  inside a multibyte character);
+- for lookahead chains (compiled one position per character) and lookaheads that
+  `ByteModeLookaheads` rejects;
+- for the MatchStarts and SearchAndReplace goals, unless every alternative has a
+  fixed UTF-8 length, length classes in code units, or (for starts) a unique
+  prefix of fixed length in code units, and matches at least one character;
+- by `-UnicodeIndexing` (`unicodeIndexingOverride`).
+
+So `-UnicodeIndexing` alone usually gives the UTF-8 indexed mode, and
+`-UnicodeBasisMode` rules out the UTF-8 indexed mode, so the two together force
+Unicode indexing. The MatchStarts and SearchAndReplace goals never use the UTF-8
+indexed mode: starts, shifts by a length, capture boundaries and replacement
+counts would all have to be measured along `UTF8_index`.
+
+Mode passes can still break a mode's precondition after the mode is chosen (a
+simplification merging `(?:é|b)` into a mixed-length class after byte mode was
+picked was such a bug). Check any new pass against all three modes.
+
+## 3. Goals
+
+`re::RE_Goal`, carried by `RE_ModeOptions::goal`:
+
+| goal | output | pipeline |
+|---|---|---|
+| **MatchEnds** | a mark at (or `grepOffset` after) the last code unit of every match | `matchSearchPipeline` |
+| **MatchSpans** | the union of the positions of all nonempty matches | `matchSpanPipeline` (icgrep `--colors`, `-o`) |
+| **MatchStarts** | a mark at the first code unit of every match (offset 0; the first character with Unicode indexing) | `matchStartsPipeline` |
+| **SearchReplace** | the text with the matches of a search pattern replaced | `prepareSearchReplace`, `searchReplacePipeline` (UTF-8 bytes), `searchReplaceCodeUnitsPipeline` (the source's code units), `captureSpansPipeline` (start, coverage and follow of named captures) |
+
+The internal `StartIndexed` convention (start plus an offset along the index
+stream) stays for externals.
+
+### Passes by goal
+
+Most passes are valid for every goal. The exceptions:
+
+- `removeUnneededCaptures`: for SearchReplace, the captures referenced by
+  back-references *or* the replacement are kept
+  (`removeUnneededCaptures(r, {r, replacement})`).
+- Star normal form and minimization: in SearchReplace only on capture-free
+  subtrees (they move capture boundaries).
+- `resolveCaseInsensitiveMode` never folds the replacement.
+- `removeNullableSuffix` (`ab*` → `a`) and `foldTrailingLookaheads` (a trailing
+  positive lookahead folded into the body) are passes of MatchStarts only: the
+  set of match starts is unchanged. (Their duals, `removeNullablePrefix` for
+  MatchEnds, are not implemented.)
+- `emptyMatchElimination` is for spans only.
+- Preconditions: MatchSpans needs an exact span algorithm for each alternative,
+  unless the client accepts partial spans (`RE_ModeOptions::partialSpans`, as
+  icgrep's coloring does: the spans of the shortest matches ending at each end).
+
+## 4. Starts, spans and lookaheads
+
+The compiler propagates forward, so **match ends are native and match starts
+are not**. The starts of the matches of R are the positions where `(?=R)` holds,
+as the ends are where `(?<=R)` holds: lookbehinds are cheap (the body is compiled
+everywhere and ANDed in), and lookaheads of more than one character need the
+starts of their body. The same strategies serve MatchStarts, lookaheads,
+spans and capture boundaries.
+
+**Starts strategies** (`planMatchStarts`, per alternative of the factored RE;
+an alternative with none may be split by `variableAltPromotion`):
+
+1. strip a leading lookbehind (it filters the starts) and fold a trailing
+   lookahead into the body;
+2. `removeNullableSuffix`;
+3. **fixed length**: the ends shifted back;
+4. **unique prefix** (`ParseUniquePrefix`): a prefix of fixed length and a suffix
+   that is not nullable; the ends shifted back along the prefix
+   (`uniquePrefixEndsBack`); in byte mode too;
+5. **length classes** (`lengthClasses`, at most 16 lengths): each class's ends
+   shifted back by its length;
+6. **lookahead chain** (`parseLookaheadChain`, `chainFormStarts`): `B* C D* E …`
+   with each star run maximal, right to left; full Unicode indexing;
+7. **reversal** (`reversedStarts`): the ends of the matches of `reverse(R)` in the
+   reversed regions, reversed back (§5).
+
+**Spans** (`spanFactoring`, `getSpan` per alternative): named fixed spans
+(`FixedMatchSpansKernel`), chains (`chainSpans`, `ChainCoverage`), unique prefixes
+(`LongestSpan`), length classes, else a minimum-length approximation (partial
+spans). The spans of a repetition `X{m,n}` are those of `X{m}`.
+
+**Lookaheads.** Zero-width and one-character bodies are compiled inline.
+Longer bodies become named externals: fixed length (read with Pablo
+`Lookahead(k)`, which works in code units, so not in the UTF-8 indexed mode),
+unique prefix (`IndexedShiftBack`), chains, string-class repetitions
+(`(s1|s2|…){lb,}`, `StringClassRep`), and otherwise by reversal
+(`LArev_…`). Negative lookaheads store the positive stream and negate it where
+it is read. Lookbehinds are compiled inline with no length limit.
+
+## 5. Region reversal
+
+`kernel::RegionReversal` (`include/kernel/streamutils/region_reversal.h`)
+reverses each region of a stream set in place: for a region `[s, f)`,
+`R(X)[i] = X[s + f − 1 − i]`. Matches never cross region boundaries, so
+matching in the reversed streams matches every region backward; the regions keep
+their places, and the reversal is its own inverse. Positions are characters (full
+Unicode indexing): reversing code units would reverse the bytes of a character.
+
+- **Region limit:** at most L positions (`--reverse-region-limit`, default 1000).
+  The kernel has fixed rates, a lookahead of L positions, and the open part of a
+  region in its state, so it streams with bounded buffers. A longer region is a
+  run-time error naming the option.
+- **Barriers:** the region follows (line breaks), and for reversal only the
+  characters no CC of the RE (or its assertions) can match
+  (`matchableCodepoints`), which narrows long lines to the limit.
+- **Anchors:** `Start` and `End` of a line divided by barriers are not at the
+  reversed regions' edges; the first and last characters of each line are
+  reversed with the same barriers (`ForwardAnchorMarks`, `ReversedAnchors`) and
+  the reversed RE's anchors become zero-width externals (`^rev`, `$rev`).
+
+Uses:
+
+- **MatchStarts strategy 7**, after the cheaper ones.
+- **General lookaheads** `(?=R)`/`(?!R)` with no forward strategy
+  (`foo(?![a-z]*bar)`, `x(?=(?:ab|c)+d)`, `x(?=(?:a*b)*c)`), as `LArev_` externals.
+  Lookaheads within them, and lookbehinds that become lookaheads of the reversed
+  RE, are compiled backward, by nested reversal where needed.
+- **Lookbehinds matched forward** (`ForwardLookbehindNamer`, `LBfwd_`): a
+  lookbehind of an RE matched by reversal is a lookahead of the reversed RE; its
+  ends are computed forward and reversed with the same regions, as externals of
+  the backward pass, so neither direction needs a lookahead strategy.
+- **Capture boundaries by a walk back** from the match ends (§6).
+- Without match regions, the backward pass alone extends its text by one position
+  for negative lookbehinds (`ExtendByOne`, `TextPositionsMask`).
+
+The streams of the forward pass that the backward pass needs (the code units,
+the anchor marks, the lookbehind ends) share one `RegionReversal` of their
+concatenation. `RE_ModeOptions::reversal` turns reversal off: xlit does, since a
+text without `--lines` is one region of any length.
+
+## 6. Search and replace
+
+The engine's search and replace is limited to **unambiguous** search patterns,
+for which every convention (greedy or lazy, leftmost-longest or leftmost-first,
+empty matches, capture binding) gives the same result:
+
+- **U1, unique end:** from each start, at most one match end. Sufficient tests:
+  fixed length; length classes in which no shorter string is a prefix of a longer
+  one; chains ending with a fixed segment, `End` or a covering negative lookahead;
+  a unique prefix with such a suffix; possessive repetitions.
+- **U2, nonempty:** the pattern is not nullable.
+- **U3, unique captures:** each referenced capture is on every path (not within a
+  repetition, alternation or assertion), and each boundary is found by a
+  **capture walk** (`re::planCaptureWalk`): forward from the match start over
+  items of fixed length or maximal runs of a class (the characters that can follow
+  are not of the class, or a negative lookahead or `End` follows), or back from
+  the match end likewise (`CaptureWalk::backSteps`, by reversal: the walk is
+  forward in the reversed regions, with only the derived streams reversed).
+  Forward and backward walks meet in the middle.
+
+**Selection.** If no match can end within another other than at its end
+(`re::matchEndsUnique`), overlapping matches end together and each start has one
+end, so every convention replaces the first start of each set of overlapping
+matches; a start is selected unless it is within the match of an earlier one,
+bit-parallel (`LeftmostMatchSelection`). Patterns where a match may end within
+another (`\d+`, `ab|abc`, `([a-z]+)@([a-z]+)(?![a-z])` on `a@b@c`) need a
+sequential selection and are rejected.
+
+**Replacement** (`re::parseReplacement`, `re/parse/replacement_parser.h`):
+literal characters and references to the captures of the search pattern: `$n`,
+`${n}`, `${name}`, `\n`, `$$`, `\$`, `\\`, the usual escapes, `\xHH`, `\x{H…}`.
+Capture n is the capture named `"\n"` (the RE parser's) or `"n"` (LDML's).
+`$0`/`$&` are not supported. Analyses: unresolved references (a precondition),
+`foldReplacement` (a reference to a capture of one string folded into a literal),
+`replacementLengthRange`. References must be in the order of their captures,
+each once and not nested.
+
+**Assembly:** the referenced captures stay in place and the rest of each selected
+match is deleted; the literal pieces are inserted before anchors (the piece before
+reference j before its capture's start, the last before the match's follow) by one
+insertion pass of all the slots (`ReplacementAnchors`, `FillSlots`). In byte mode
+the basis bits are the result; with Unicode indexing the code points are encoded
+(or, with `searchReplaceCodeUnitsPipeline`, given as the source's code units:
+21-bit for xlit's code points, UTF-8 bytes otherwise). A **text mask** restricts the
+matches to positions within it while lookarounds see the whole text (xlit's
+filters, `RE_context::textMask`); not with starts by reversal or negative
+lookaheads of variable length (`textMaskFailures`). The result's position map is
+returned for the client's other streams.
+
+**Clients:** icgrep `--replace=REPL` (matching lines with their matches replaced,
+as ripgrep; files one at a time) and `-o` (spans); xlit applies a conversion group
+of a single string rule or MultipleCaptureMultipleReplacement rule by the engine
+when its preconditions hold (`engineSearchReplace`, `--disable-engine-search-replace`;
+see [xlit.md](xlit.md) §5.7).
+
+## 7. Multiplexed alphabets
+
+With full Unicode indexing, an RE distinguishes only a few classes of characters.
+A **multiplexed alphabet** (`cc::MultiplexedAlphabet`, `re/alphabet/multiplex_CCs.h`)
+partitions the code points into the exclusive sets of the RE's CCs (the
+characters belonging to exactly the same CCs; code 0 for those of none) and
+represents the text by the `k = ⌈log2(n + 1)⌉` bits of their codes. For
+`\p{L}+\d`, three sets and `k = 2`.
+
+- **The partition** covers every code point, so any union of exclusive sets
+  (unions, intersections and complements of the collected CCs, code 0 included)
+  is expressible (`codes`, `expressible`); its signature (ranges and codes) goes
+  into kernel signatures.
+- **At the kernel boundary:** every RE and analysis stays in the Unicode
+  alphabet; CCs are translated to codes where a kernel is made (`RE_Kernel`,
+  `compileClasses` with `MultiplexedClassesKernel`, string-class kernels, capture
+  walks), so the printed codes and the basis shape determine the kernel exactly.
+- **The basis** is computed from the UTF-8 basis at the final code units and
+  filtered by `UTF8_index` (`k` streams), in place of decoding and filtering 21.
+  Every builder of the pipeline (reversal, lookbehinds matched forward, nested
+  lookaheads) uses the same codes, so each reversal reverses `k` streams, and the
+  barriers are a class of codes.
+- **When:** `--re-multiplex=off|auto|force` (default `auto`): multiplex unless the
+  RE needs code points (back-references and fixed-distance references, properties
+  and boundaries compiled from code points, the text of a replacement, CCs of other
+  alphabets, names without definitions, no CCs), and only if the codes need at most
+  `--multiplexed-stream-limit` streams (8). `-ShowREs` prints the decision.
+  Sources already of 21 bits (csvgrep, xlit) are unchanged.
+- **Ill-formed UTF-8** has defined semantics for both bases
+  (`--utf8-errors=use-replacement-char|drop-bad-characters|abort-on-error`): each
+  maximal ill-formed subpart (Unicode Standard §3.9) is U+FFFD, is dropped, or
+  stops the input; the multiplexed codes give a subpart the code of U+FFFD.
+
+Measured on reversal pipelines (65 MB, one thread): codes instead of 21 bits, with
+one shared reversal, roughly halve the cycles. `RegionReversal` dominates, about
+6,100 thousand cycles per kernel plus 830 per stream, from its bit-at-a-time loops.
+
+## 8. Regions
+
+Matches, lookarounds and anchors are confined to match regions given by start and
+follow streams (`RE_context::matchStarts`, `matchFollows`; icgrep's lines, xlit's
+`--lines`): every class, `.` and external is intersected with the region span
+`SpanUpTo(starts, follows)`, and `^`/`$` are the region start and follow; the
+lookahead chain kernels and region reversal take the follows as barriers. Nothing
+crosses a line break in any mode, with `-z` or `-Unicode-lines`.
+
+## 9. Known gaps
+
+- **UTF-8 indexed mode:** no lookaheads of more than one character (Pablo
+  `Lookahead` counts code units); not used for MatchStarts or SearchReplace.
+- **Reversal:** regions longer than `--reverse-region-limit` are an error, so
+  clients with unbounded regions (xlit without `--lines`) turn it off and keep the
+  forward strategies only; a lookahead whose body refers to `Start` (an `End` of
+  the reversed RE) within a lookahead is not reversed.
+- **Adjacent regions** (one region's follow on the next one's start) are not
+  separated: their spans merge, and the chain kernels and reversal would exclude
+  the second region's first character.
+- **Search and replace:** no overlapping matches that end apart (sequential
+  selection), no semantics for patterns failing U1–U3 (leftmost-longest,
+  leftmost-first, lazy, empty matches), no moved or copied captures (`$2$1`,
+  `$1$1`), no whole-match reference.
+- **Text masks:** not with starts by reversal or negative lookaheads of variable
+  length.
+- **Multiplexing:** not for references, properties compiled from code points,
+  boundaries, or replacement text.
+
+## 10. Open work
+
+- **Reversal:** a word-at-a-time `RegionReversal` (its fixed cost now exceeds that
+  of the stream count); meeting in the middle beyond capture walks (backward
+  matching of a suffix from the ends, for boundaries after items that are not
+  runs); what region limit suits streaming, and whole-text reversal for
+  memory-mapped inputs.
+- **Multiplexing:** fold the `\b{g}`/`\b{w}` classes and property externals into
+  the main partition (and settle boundaries under reversal: computed forward and
+  reversed, as their rules are not symmetric); a code assignment that keeps the
+  basis CCs coarse and each CC's codes contiguous, with a cost model choosing
+  multiplexed codes or 21 bits; one partition per pipeline or per RE, and split
+  partitions; byte-mode multiplexing where `byteTestsWithinLimit` fails, only if
+  measured to gain.
+- **Modes:** revisit the UTF-8 indexed default for MatchEnds and the "byte or
+  full Unicode only" rule for the code-unit goals once multiplexed indexing is
+  cheap; the UTF-8 indexed mode for the new goals; `removeNullablePrefix` for
+  MatchEnds.
+- **Search and replace:** sequential leftmost selection of overlapping matches
+  (generalizing xlit's `LeftmostMatches`); moved and copied captures (swaps by
+  region reversal, as xlit does); for xlit, groups of several rules (one
+  replacement per alternative), and functions applied to `captureSpans`.
+- **Descriptions:** `-UnicodeIndexing` says "Enable CC multiplexing and Unicode
+  indexing" (multiplexing is `--re-multiplex`), and `-UnicodeBasisMode` has a typo.
+
+## 11. Tests
+
+`re_preconditions_test` (preconditions of every goal, no pipeline compiled),
+`match_starts_test` (strategies against Python's `re` at each position, including
+reversal, anchors, lookbehinds matched forward, no regions),
+`re_replacement_test`, `replace_test` (icgrep `--replace` against `re.sub`),
+`capture_spans_test` (against `re.finditer`), `region_reversal_test`,
+`reversed_lookahead_test`, `multiplexed_alphabet_test`, `multiplexed_engine_test`
+(each pattern over 21 bits and codes, compared at every position),
+`multiplex_auto_test`, the `_multiplexed` variants of the starts, spans and
+lookahead tests, `utf8_errors_test`, `xlit_engine_test`, and greptest
+(`QA/greptest.xml`, with `knownbug=` for open cases). Pattern semantics are checked
+against GNU grep's PCRE mode (`ggrep -P -c`) or `pcre2grep`.

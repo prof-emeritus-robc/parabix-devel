@@ -16,7 +16,7 @@ typedef std::vector<uint64_t> (*GrepLinesFunctionType)(re::RE *, const char * bu
 
 // The goal for which an RE is prepared: what the regular expression engine
 // computes from its matches.  The passes applied to an RE depend on the goal:
-// each preserves what its goals compute (see doc/re-engine-modes-plan.md).
+// each preserves what its goals compute (see doc/re-modes.md §3).
 //   MatchEnds:     the ends of the matches (the search mode);
 //   MatchSpans:    the positions covered by nonempty matches;
 //   MatchStarts:   the starts of the matches;

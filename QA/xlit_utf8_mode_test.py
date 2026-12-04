@@ -38,6 +38,10 @@ UTF8 = {
     # full case folding (cf): longer (ŉ, ΐ, İ, ᾼ), shorter (Kelvin sign, ẞ)
     # and same-length replacements, of 1 to 4 bytes
     "Any-CaseFold": "ABZßẞŉΐİᾼΣςσﬃ\u212A\u2126ÅЖԱᏸ\U00010400\U0001E900\U00016EA0",
+    # titlecasing (Unicode toTitlecase with UAX #29 word boundaries):
+    # expansions at title positions (ǆ, ﬃ, ŉ, ß) and lowercase ones (İ),
+    # Final_Sigma, word separators, apostrophes, digits and 4-byte letters
+    "Any-Title": "abcABCǆǄﬃŉßİΣΟσς  '’-_:3\r\nაᲐ\U00010400\U00010428\U0001E900",
     "Deva-Beng": "कखगघचजटडतदनपबमयरलवशसह़ािीुूेैोौं\u0301",
 }
 UNICODE = ["Hira-Latn"]

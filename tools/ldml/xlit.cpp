@@ -15761,6 +15761,8 @@ private:
     //  The input mode of the Any-NFC being applied (see NormalizationFrames::input).
     NormalizationInput mNFC_Input = NormalizationInput::Any;
     StreamSet * caseMapping(const std::string & name, StreamSet * Basis);
+    StreamSet * finalSigma(StreamSet * Basis);
+    StreamSet * titlecase(StreamSet * Basis);
     StreamSet * hexEscapes(const HexEncoding & form, StreamSet * Basis);
     //  Filters, as in Unicode mode (see RulePipelineBuilder::pushFilter): the
     //  masks of the filters in effect (the innermost last, within the ones
@@ -16653,7 +16655,8 @@ static unsigned utf8HexDecodeForms(const std::string & name) {
 
 static bool utf8BuiltIn(const std::string & name) {
     return name == "Any-Null" || name == "Any-NFD" || name == "Any-NFKD" || name == "Any-NFC" || name == "Any-NFKC" ||
-           name == "Any-Lower" || name == "Any-Upper" || name == "Any-CaseFold" || name == "Any-Name" || name == "Name-Any" ||
+           name == "Any-Lower" || name == "Any-Upper" || name == "Any-CaseFold" || name == "Any-Title" ||
+           name == "Any-Name" || name == "Name-Any" ||
            hexEncoding(name) != nullptr || utf8HexDecodeForms(name) != 0;
 }
 
@@ -16672,6 +16675,7 @@ StreamSet * UTF8PipelineBuilder::builtIn(const std::string & name, StreamSet * B
         return result;
     }
     if (name == "Any-Lower" || name == "Any-Upper" || name == "Any-CaseFold") return caseMapping(name, Basis);
+    if (name == "Any-Title") return titlecase(Basis);
     if (const HexEncoding * form = hexEncoding(name)) return hexEscapes(*form, Basis);
     if (name == "Any-Name") return anyName(Basis);
     if (name == "Name-Any") return inStep(nameAny(Basis));
@@ -17076,23 +17080,74 @@ static const kernel::UTF8_CharMap & fullCaseMap(UCD::property_t prop) {
 }
 
 //  Any-Lower: as in Unicode mode (RulePipelineBuilder::builtIn), the Final_Sigma
-//  context of Σ (finalSigmaPlan: Σ → ς where its rule applies, with its contexts
-//  matched by the engine; Σ → σ is the lc mapping's), then the lc mapping.
+//  context of Σ (finalSigma), then the lc mapping.
 //  Any-Upper: the uc mapping.  Any-CaseFold: the cf mapping (full case folding,
 //  per character, no contexts), as in Unicode mode.
 StreamSet * UTF8PipelineBuilder::caseMapping(const std::string & name, StreamSet * Basis) {
-    if (name == "Any-Lower") {
-        for (const ldml::TransformStep & step : finalSigmaPlan().steps) {
-            for (const ldml::CharMapSubgroup & g : step.subgroups) {
-                for (const ldml::CharMapping & m : g.mappings) {
-                    if (m.replacement != std::u32string(1, U'ς')) continue;
-                    StreamSet * const applies = utf8Applies(mP, {&g}, Basis);
-                    Basis = charMap({{m.chars, m.replacement}}, Basis, m.chars, applies);
-                }
+    if (name == "Any-Lower") Basis = finalSigma(Basis);
+    return charMap(fullCaseMap(name == "Any-Lower" ? UCD::lc : name == "Any-Upper" ? UCD::uc : UCD::cf), Basis);
+}
+
+//  The Final_Sigma context of Σ (finalSigmaPlan): Σ → ς where its rule applies,
+//  with its contexts matched by the engine.  (Σ → σ elsewhere is the lc mapping's.)
+StreamSet * UTF8PipelineBuilder::finalSigma(StreamSet * Basis) {
+    for (const ldml::TransformStep & step : finalSigmaPlan().steps) {
+        for (const ldml::CharMapSubgroup & g : step.subgroups) {
+            for (const ldml::CharMapping & m : g.mappings) {
+                if (m.replacement != std::u32string(1, U'ς')) continue;
+                StreamSet * const applies = utf8Applies(mP, {&g}, Basis);
+                Basis = charMap({{m.chars, m.replacement}}, Basis, m.chars, applies);
             }
         }
     }
-    return charMap(fullCaseMap(name == "Any-Lower" ? UCD::lc : name == "Any-Upper" ? UCD::uc : UCD::cf), Basis);
+    return Basis;
+}
+
+//  Any-Title on the UTF-8 code units: Unicode titlecasing as in Unicode mode
+//  (RulePipelineBuilder::titlecase; toTitlecase, Unicode 3.13, R3, with the
+//  word boundaries of re::generateWordBoundaryRule, which differ from ICU's
+//  words, see doc/ICU-uconv-CLDR-issues.md).  The positions are decided in
+//  character space, as in Unicode mode: the engine matches the word boundaries
+//  with Unicode indexing (its marks one per character), the Cased class is
+//  computed on the bytes at the final bytes and compressed by the engine's
+//  index, and TitlecasePositions marks the characters to titlecase and to
+//  lowercase, spread back to their final bytes.  The tc mapping is applied
+//  where Title marks, with Lower kept in step (a tracked stream), and then the
+//  lc mapping where Lower marks; within a filter, both within it (the words
+//  are those of the whole text).
+StreamSet * UTF8PipelineBuilder::titlecase(StreamSet * Basis) {
+    PipelineBuilder & P = mP;
+    Basis = finalSigma(Basis);
+    RE_ModeOptions opts;
+    opts.forceUnicodeIndexing = true;
+    const PreparedRE prepared = prepareRE(re::generateWordBoundaryRule(), opts);
+    StreamSet * const boundaries = P.CreateStreamSet(1);
+    RE_PipelineBuilder engine(P, RE_context{&cc::UTF8, Basis});
+    engine.matchSearchPipeline(prepared, boundaries);
+    if (!engine.usesUnicodeIndexing()) llvm::report_fatal_error("xlit: Any-Title in UTF-8 mode: word boundaries not in Unicode indexing");
+    StreamSet * const index = engine.getU8Index();
+    UCD::BinaryPropertyObject * const casedObj = llvm::cast<UCD::BinaryPropertyObject>(UCD::getPropertyObject(UCD::Cased));
+    //  (The class marked at the final bytes: CharClassesKernel's Advance mode.)
+    StreamSet * const casedFinals = P.CreateStreamSet(1);
+    P.CreateKernelCall<CharClassesKernel>(std::vector<re::CC *>{re::makeCC(casedObj->GetCodepointSet("Y"), &cc::Unicode)},
+                                          Basis, casedFinals, pablo::BitMovementMode::Advance);
+    StreamSet * const cased = P.CreateStreamSet(1);
+    FilterByMask(P, index, casedFinals, cased);
+    StreamSet * const title = P.CreateStreamSet(1);
+    StreamSet * const lower = P.CreateStreamSet(1);
+    P.CreateKernelCall<TitlecasePositions>(boundaries, cased, title, lower);
+    SHOW_STREAM(boundaries);
+    SHOW_STREAM(title);
+    SHOW_STREAM(lower);
+    auto finals = [&](StreamSet * chars) {
+        StreamSet * const atBytes = P.CreateStreamSet(1);
+        SpreadByMask(P, index, chars, atBytes);
+        return atBytes;
+    };
+    mMasks.pushTracked(finals(lower));
+    Basis = charMap(fullCaseMap(UCD::tc), Basis, UCD::UnicodeSet(0, 0x10FFFF), finals(title));
+    StreamSet * const lowerFinals = mMasks.popTracked();
+    return charMap(fullCaseMap(UCD::lc), Basis, UCD::UnicodeSet(0, 0x10FFFF), lowerFinals);
 }
 
 //  The bixnum of the numbers of positions to insert after the final bytes of

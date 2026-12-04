@@ -140,14 +140,19 @@ What runs on code units:
   no selector (an XOR of 0 in Unicode mode, but a selector would combine with
   another rule's).
 - **Built-ins** on bytes: the normalizations, case maps (Any-Lower, Any-Upper,
-  Any-CaseFold), Hex and Name transforms, Thai word breaks.
+  Any-CaseFold, Any-Title), Hex and Name transforms, Thai word breaks. Any-Title
+  decides its positions in character space, as the hybrid does: the word
+  boundaries by the engine with Unicode indexing, the Cased class compressed by
+  its index, `TitlecasePositions` spread back to the final bytes; then the `tc`
+  and `lc` character maps where they apply, the second's positions kept in step
+  with the first's changes as a tracked stream.
 
 Still in Unicode segments: capture rules whose captures are reversed or moved,
 capture sets whose spans the engine cannot give exactly on the bytes, contexts
 that read xlit's own marks, insertion rules, characters of several subgroups,
 prefix runs, single-character rules with before contexts on the converted text
-or not sequences of sets, deferred rules, transforms applied by shape groups,
-and Any-Title. The design chosen for moving them (decisions in character space,
+or not sequences of sets, deferred rules and transforms applied by shape
+groups. The design chosen for moving them (decisions in character space,
 text in byte space) is the hybrid's; the alternatives were DivCode for each
 problem (a new decision-tree feature each time) or the fused kernels on code
 units (about 1.8 times the work for non-Latin scripts, where the switches cost
@@ -455,7 +460,7 @@ Shape groups are chosen per segment, by kernel count, before any of these.
 | Any-FCD | NFD of the regions failing the FCD test (`FCD_RegionMask`), the rest as it is |
 | Any-FCC | NFD, then masked NFC in passes over the starters and the characters after them |
 | Any-Lower, Any-Upper, Any-CaseFold | the `lc`, `uc`, `cf` string mappings, with Final_Sigma for Lower; in UTF-8 mode, character maps of the characters that change (`fullCaseMap`) |
-| Any-Title | Unicode toTitlecase with word boundaries (Unicode mode) |
+| Any-Title | Unicode toTitlecase (Chapter 3, R3) with UAX #29 word boundaries, not ICU's words ([ICU-uconv-CLDR-issues.md](ICU-uconv-CLDR-issues.md)); UTF-8 or 21-bit, within masks |
 | Any-Null, Any-Remove | identity; the characters within the filter deleted |
 | Any-Hex and its forms (Java, C, Perl, Unicode, XML, XML10) | `UnicodeHexPipeline`, `JavaHexPipeline`, `XMLDecimalPipeline`, … |
 | Hex-Any and its forms | the escapes of each form decoded; on bytes (`HexAnyUTF8Decode`, `HexAnyUTF8Pipeline`) or code points (`HexAnyPipeline`) |
@@ -694,8 +699,8 @@ Deva-Latn from 398 to 290 kernels.
 ## 11. Open work
 
 - **UTF-8 mode for the rest** (§3): captures moved or reversed, insertion rules,
-  prefix runs, several subgroups, the remaining before contexts, deferred rules,
-  shape groups and Any-Title still need Unicode segments.
+  prefix runs, several subgroups, the remaining before contexts, deferred rules
+  and shape groups still need Unicode segments.
 - **Compile time of very large groups**: am_Ethi-am_Ethi/Geminate (7,718 string
   rules) compiles in about 100 s cold in the hybrid, about twice Unicode mode;
   Jpan-Latn's pipeline is the largest.

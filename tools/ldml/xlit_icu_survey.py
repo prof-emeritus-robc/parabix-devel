@@ -53,9 +53,9 @@
 #
 #  Codes.  A comparison of two outputs A vs B is "identical", or the
 #  adjustment that makes them match:
-#      =xlit-lines        xlit with --lines (each line a text of its own, as
+#      eq--lines        xlit with --lines (each line a text of its own, as
 #                         the ICU outputs are made) instead of on the whole text;
-#      =icu4j             ICU4J instead of ICU4C;
+#      eq-icu4j             ICU4J instead of ICU4C;
 #      uconv=pieces       uconv is ICU applied to the pieces uconv cuts the text
 #                         into (its line feeds included; doc/ICU-uconv-CLDR-issues.md,
 #                         "uconv"), ICU4J standing for ICU;
@@ -523,15 +523,15 @@ def comparisons(o):
                 return code, None
         return 'differ', closest
 
-    res['xlit vs ICU4C'] = first('xlit', 'icu4c', [('=xlit-lines', 'xlit-lines', 'icu4c'), ('=icu4j', 'xlit', 'icu4j'),
-                                                   ('=xlit-lines, icu4j', 'xlit-lines', 'icu4j')], ('xlit-lines', 'icu4c'))
-    res['xlit vs ICU4J'] = first('xlit', 'icu4j', [('=xlit-lines', 'xlit-lines', 'icu4j')], ('xlit-lines', 'icu4j'))
+    res['xlit vs ICU4C'] = first('xlit', 'icu4c', [('eq--lines', 'xlit-lines', 'icu4c'), ('eq-icu4j', 'xlit', 'icu4j'),
+                                                   ('eq--lines, icu4j', 'xlit-lines', 'icu4j')], ('xlit-lines', 'icu4c'))
+    res['xlit vs ICU4J'] = first('xlit', 'icu4j', [('eq--lines', 'xlit-lines', 'icu4j')], ('xlit-lines', 'icu4j'))
     res['ICU4J vs ICU4C'] = first('icu4j', 'icu4c', [], ('icu4j', 'icu4c'))
     res['uconv vs ICU4C'] = first('uconv', 'icu4c', [('uconv=pieces', 'uconv', 'icu4j-pieces'),
                                                      ('uconv=data', 'uconv', 'icu4j-data'),
                                                      ('uconv=data+pieces', 'uconv', 'icu4j-data-pieces')],
                                   ('uconv', 'icu4c'))
-    code, pair = first('xlit', 'uconv', [('=xlit-lines', 'xlit-lines', 'uconv')], ('xlit', 'uconv'))
+    code, pair = first('xlit', 'uconv', [('eq--lines', 'xlit-lines', 'uconv')], ('xlit', 'uconv'))
     if code == 'differ':
         a, b = res['xlit vs ICU4C'][0], res['uconv vs ICU4C'][0]
         if not a.startswith('differ') and not b.startswith('differ'):
@@ -629,9 +629,9 @@ def report(args):
 
     with open(args.csv, 'w', newline='', encoding='utf-8') as f:
         w = csv.writer(f)
-        w.writerow(['transform', 'data file', 'uconv s', 'ICU4C s (xlit --use-ICU)', 'ICU4J s', 'xlit cold-compile s',
-                    'xlit warm-compile s', 'xlit JIT run s (1 thread)', 'xlit JIT run s (4 threads)',
-                    'input MB', 'xlit mode', 'uconv ID'] + [p[0] for p in PAIRS] + ['xlit 1t vs 4t'])
+        w.writerow(['transform', 'data file', 'uconv s', '--use-ICU', 'ICU4J s', 'xlit cold s',
+                    'xlit warm s', 'xlit run s (1T)', 'xlit run s (4T)',
+                    'input MB', 'uconv ID'] + [p[0] for p in PAIRS] + ['xlit 1T vs 4T', 'xlit mode'])
         skipped = []
         for r in sorted(rows, key=lambda r: r['name'].lower()):
             if not surveyed(r):
@@ -659,8 +659,8 @@ def report(args):
             w.writerow([r['name'], os.path.basename(r['path']), t(r.get('uconv')), t(r.get('icu')), t(r.get('icu4j')),
                         '%.3f' % x['cold'] if x.get('cold') is not None else x.get('error', ''),
                         '%.3f' % x['warm'] if x.get('warm') is not None else '',
-                        t(t1, 'run'), t(t4, 'run'), '%.1f' % (r['bytes_in'] / 1e6), r.get('mode') or '',
-                        r.get('uconv_id') or ''] + cells + [one_four])
+                        t(t1, 'run'), t(t4, 'run'), '%.1f' % (r['bytes_in'] / 1e6),
+                        r.get('uconv_id') or ''] + cells + [one_four] + [r.get('mode') or ''])
     legend = os.path.splitext(args.csv)[0] + '-codes.txt'
     with open(legend, 'w', encoding='utf-8') as f:
         text = open(os.path.abspath(__file__), encoding='utf-8').read()

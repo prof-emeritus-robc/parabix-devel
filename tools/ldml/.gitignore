@@ -1,3 +1,5 @@
 # Output of xlit_coverage.py (--out tools/ldml/xlit-coverage): plans, test inputs and
 # the coverage results, regenerated or updated incrementally (--update).
 xlit-coverage/
+# The runs of uconv, ICU4C and ICU4J cached by xlit_icu_survey.py (icu_run_cache.py).
+cache/

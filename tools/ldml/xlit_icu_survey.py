@@ -5,13 +5,19 @@
 #  xlit_icu_survey.py: xlit against uconv, ICU4C and ICU4J over every CLDR
 #  transform: times, and the outputs compared.
 #
+#  The runs of uconv, ICU4C and ICU4J (their times and output digests) are
+#  cached by transform and input in tools/ldml/cache (--cache-dir; see
+#  icu_run_cache.py): each command takes them from there when there, and runs
+#  them (recording the result) only when not.  The time reported for them is
+#  the least time cached.
+#
 #  xlit_icu_survey.py run --out <dir> [--only NAME ...] [--icu-lines]
 #      Timed.  For each transform xlit lists (--list-transforms), on its 20 MB
 #      input of the perf survey (--inputs, the inputs.json of
 #      xlit_perf_survey.py corpora):
 #        uconv     uconv -x <name> (the first of the transform's names that
 #                  uconv knows: ICU's own data for it), wall time;
-#        icu       xlit --use-ICU='.*' <name>: ICU4C applying the CLDR rules
+#        icu       xlit --use-ICU=<name> <name>: ICU4C applying the CLDR rules
 #                  of the source tree, wall time; with --icu-lines, also
 #                  --lines (each line a text of its own), as the survey of
 #                  2026-12-01 was made (ICU on the whole 20 MB text as one
@@ -32,6 +38,14 @@
 #      Results are appended to <dir>/results.jsonl as each transform is done;
 #      a run interrupted resumes from there (the transform that was
 #      interrupted is surveyed again).
+#  xlit_icu_survey.py update --out <dir> --only NAME ... [--tools T ...] [--icu-lines]
+#      Timed: runs again, whatever is cached, the uconv, icu (as run makes it)
+#      and icu4j measurements of the transforms named on their inputs of
+#      --inputs, and every other run cached for them whose input file is still
+#      there unchanged (the variants of compare among them, now timed); --tools
+#      limits this to some of uconv, icu4c, icu4j.  A run giving the output
+#      cached keeps the least time; one giving another output replaces it
+#      (reported).  For use after a change to the rules or to ICU.
 #  xlit_icu_survey.py fill-icu4j --out <dir>
 #      Timed: the icu4j measurement of the results made without it (into
 #      <dir>/icu4j.jsonl; resumes the same way).
@@ -41,14 +55,14 @@
 #      processor), so it can run in the background: for each transform whose
 #      outputs differ, the outputs of the variants that explain the
 #      difference (see Codes), tried in order until one makes the two
-#      outputs match, and for a difference none explains, the number of
+#      outputs match (cached, untimed, as the runs of uconv and the ICUs), and for a difference none explains, the number of
 #      lines that differ and the first of them.  Into <dir>/compare.jsonl,
 #      rewritten after each transform; resumes from there.
 #  xlit_icu_survey.py report --out <dir> --csv PATH
 #      The spreadsheet, one transform per row, and PATH less .csv +
 #      '-codes.txt', the legend of the codes.
 #
-#  run and fill-icu4j measure times: run them one at a time, with nothing else
+#  run, update and fill-icu4j measure times: run them one at a time, with nothing else
 #  running (they refuse to start while compare runs).
 #
 #  Codes.  A comparison of two outputs A vs B is "identical", or the
@@ -73,7 +87,6 @@
 
 import argparse
 import csv
-import hashlib
 import json
 import os
 import shutil
@@ -84,7 +97,8 @@ import time
 HERE = os.path.dirname(os.path.abspath(__file__))
 ROOT = os.path.dirname(os.path.dirname(HERE))
 sys.path.insert(0, HERE)
-from icu4j_compare import list_transforms, rule_text, plan_steps  # noqa: E402
+from icu4j_compare import list_transforms, rule_text, plan_steps, ecma_escape  # noqa: E402
+from icu_run_cache import RunCache, CACHE_DIR, TOOLS, digest, input_digest  # noqa: E402
 
 ISSUES_DOC = os.path.join(ROOT, 'doc', 'ICU-uconv-CLDR-issues.md')
 #  The issues of ISSUES_DOC that make ICU differ from the rules: the start of
@@ -125,14 +139,6 @@ def timed(cmd, timeout, out_path=None):
     if out_path:
         out.close()
     return dt, rc, err
-
-
-def digest(path):
-    h = hashlib.sha256()
-    with open(path, 'rb') as f:
-        for chunk in iter(lambda: f.read(1 << 20), b''):
-            h.update(chunk)
-    return h.hexdigest()[:16], os.path.getsize(path)
 
 
 def last_line(err):
@@ -300,17 +306,72 @@ class ICU4J:
         return t, None
 
 
-def measure_icu4j(args, icu4j, name, corpus, scratch):
-    out = os.path.join(scratch, 'icu4j.out')
-    t, err = icu4j.run(icu4j.commands(name, corpus, out, 'lines'), out, scratch, args.icu_timeout, False)
+#  The arguments of the runs of uconv, ICU4C and ICU4J (see icu_run_cache.py).
+def icu4c_args(lines):
+    return ['--lines'] if lines else []
+
+
+#  The run of uconv, ICU4C or ICU4J for an output of compare (a variant, see
+#  Outputs): (tool, args), or None for a variant needing a uconv ID there is not.
+def variant_run(variant, uid):
+    runs = {'icu4c': ('icu4c', ['--lines']), 'icu4j': ('icu4j', ['lines']), 'icu4j-pieces': ('icu4j', ['pieces'])}
+    if uid is not None:
+        runs.update({'uconv': ('uconv', ['-x', uid]), 'icu4j-data': ('icu4j', ['lines', 'data=' + uid]),
+                     'icu4j-data-pieces': ('icu4j', ['pieces', 'data=' + uid])})
+    return runs.get(variant)
+
+
+#  A run of uconv, ICU4C (xlit --use-ICU=<name>) or ICU4J (single: on one
+#  processor): its time, output digest and size, or the error; the output kept
+#  at keep, else removed.
+def run_tool(args, icu4j, name, tool, targs, corpus, scratch, timeout, single=False, keep=None):
+    out = keep or os.path.join(scratch, 'output')
+    if tool == 'icu4j':
+        by_name = targs[1][len('data='):] if len(targs) > 1 else None
+        t, err = icu4j.run(icu4j.commands(name, corpus, out, targs[0], by_name), out, scratch, timeout, single)
+    else:
+        if tool == 'uconv':
+            cmd = [args.uconv, '-f', 'utf-8', '-t', 'utf-8'] + targs + [corpus]
+        else:
+            cmd = [args.xlit, '--use-ICU=' + ecma_escape(name)] + targs + [name, corpus]
+        t, rc, e = timed(cmd, timeout, out)
+        err = None if rc == 0 else ('timeout > %d s' % timeout if rc == 'timeout' else '%s: %s' % (rc, last_line(e)))
     if err:
         if os.path.exists(out):
             os.remove(out)
         return {'error': err}
     m = {'time': t}
     m['sha'], m['bytes'] = digest(out)
-    os.remove(out)
+    if keep is None:
+        os.remove(out)
     return m
+
+
+#  A run as run_tool makes it, taken from the cache when there (unless its
+#  output is to be kept) and recorded there when not: the measurement with the
+#  least time cached ('cached' if taken from the cache).  timed: the run is
+#  timed (its time counts; a cached run without a time does not do).
+def cached_run(args, icu4j, name, tool, targs, corpus, scratch, timeout, timed_run=True, single=False, keep=None):
+    if keep is None:
+        m = args.cache.lookup(name, tool, targs, corpus, timed_run, timeout)
+        if m is not None:
+            return m
+    m = run_tool(args, icu4j, name, tool, targs, corpus, scratch, timeout, single, keep)
+    program = {'uconv': args.uconv, 'icu4c': args.xlit, 'icu4j': args.icu4j_jar}[tool]
+    return args.cache.record(name, tool, targs, corpus, m, timed_run, program, timeout)
+
+
+#  The uconv ID of a transform, from the cache or found (and cached).
+def cached_uconv_id(args, name, names, line_file):
+    known, uid = args.cache.uconv_id(name)
+    if not known:
+        uid = uconv_id(args.uconv, names, line_file)
+        args.cache.set_uconv_id(name, uid)
+    return uid
+
+
+def measure_icu4j(args, icu4j, name, corpus, scratch):
+    return cached_run(args, icu4j, name, 'icu4j', ['lines'], corpus, scratch, args.icu_timeout)
 
 
 def survey_one(args, name, entry, inp, scratch, icu4j):
@@ -327,15 +388,14 @@ def survey_one(args, name, entry, inp, scratch, icu4j):
         r['skipped'] = 'plan needs ICU'
         return r
     #  uconv
-    uid = uconv_id(args.uconv, [name] + entry['aliases'], line)
+    uid = cached_uconv_id(args, name, [name] + entry['aliases'], line)
     r['uconv_id'] = uid
     if uid is None:
         r['uconv'] = {'error': 'unknown to uconv'}
     else:
-        r['uconv'] = measure([args.uconv, '-f', 'utf-8', '-t', 'utf-8', '-x', uid, corpus], args.icu_timeout, scratch)
+        r['uconv'] = cached_run(args, icu4j, name, 'uconv', ['-x', uid], corpus, scratch, args.icu_timeout)
     #  ICU4C through xlit, and ICU4J
-    icu = [args.xlit, "--use-ICU=.*"] + (['--lines'] if args.icu_lines else []) + [name, corpus]
-    r['icu'] = measure(icu, args.icu_timeout, scratch)
+    r['icu'] = cached_run(args, icu4j, name, 'icu4c', icu4c_args(args.icu_lines), corpus, scratch, args.icu_timeout)
     r['icu4j'] = measure_icu4j(args, icu4j, name, corpus, scratch)
     #  xlit, in an object cache of its own
     cache = os.path.join(scratch, 'cache')
@@ -395,10 +455,58 @@ def run(args):
             print('[%d/%d] %s skipped: %s' % (i + 1, len(names), name, r['skipped']), flush=True)
             continue
         x = r['xlit']
-        val = lambda m, k='time': None if m is None else m.get(k, m.get('error'))
+        def val(m, k='time'):
+            if m is None:
+                return None
+            v = m.get(k, m.get('error'))
+            return '%s(cached)' % v if m.get('cached') else v
         print('[%d/%d] %s uconv=%s icu=%s icu4j=%s cold=%s warm=%s 1t=%s 4t=%s' % (
             i + 1, len(names), name, val(r['uconv']), val(r['icu']), val(r['icu4j']), x.get('cold'), x.get('warm'),
             val(x.get('t1'), 'run'), val(x.get('t4'), 'run')), flush=True)
+
+
+def update(args):
+    if not args.only:
+        sys.exit('update: name the transforms with --only')
+    refuse_if_comparing(args)
+    entries = list_transforms(args.xlit)
+    icu4j = ICU4J(args)
+    with open(args.inputs) as f:
+        inputs = json.load(f)
+    scratch = os.path.join(args.out, 'scratch')
+    os.makedirs(scratch, exist_ok=True)
+    tools = args.tools or TOOLS
+    for name in args.only:
+        if name not in entries:
+            print('%s: not a transform xlit lists; skipped' % name, file=sys.stderr, flush=True)
+            continue
+        todo = []
+        if name in inputs:
+            corpus = inputs[name]['path']
+            if 'uconv' in tools:
+                uid = cached_uconv_id(args, name, [name] + entries[name]['aliases'], corpus + '.line')
+                if uid is not None:
+                    todo.append(('uconv', ['-x', uid], corpus))
+            if 'icu4c' in tools:
+                todo.append(('icu4c', icu4c_args(args.icu_lines), corpus))
+            if 'icu4j' in tools:
+                todo.append(('icu4j', ['lines'], corpus))
+        else:
+            print('%s: no input in %s; only the runs cached are made again' % (name, args.inputs),
+                  file=sys.stderr, flush=True)
+        for e in args.cache.runs(name):
+            if e['tool'] in tools:
+                todo.append((e['tool'], e['args'], e['input_file']))
+        done = set()
+        for tool, targs, corpus in todo:
+            key = (tool, tuple(targs), input_digest(corpus)[0])
+            if key in done:
+                continue
+            done.add(key)
+            m = cached_run(args, icu4j, name, tool, targs, corpus, scratch, args.icu_timeout)
+            print('%s %s %s on %s: %s' % (name, tool, ' '.join(targs), os.path.basename(corpus),
+                                          'min %.3f s, %s' % (m['time'], m['sha']) if 'sha' in m else m['error']),
+                  flush=True)
 
 
 def fill_icu4j(args):
@@ -415,7 +523,8 @@ def fill_icu4j(args):
         with open(path, 'a') as f:
             f.write(json.dumps(dict(name=r['name'], icu4j=m, when=time.strftime('%Y-%m-%d %H:%M:%S')),
                                ensure_ascii=False) + '\n')
-        print('[%d/%d] %s icu4j=%s' % (i + 1, len(rows), r['name'], m.get('time', m.get('error'))), flush=True)
+        print('[%d/%d] %s icu4j=%s%s' % (i + 1, len(rows), r['name'], m.get('time', m.get('error')),
+                                         ' (cached)' if m.get('cached') else ''), flush=True)
 
 
 #  The results with the icu4j measurements of fill-icu4j merged in.
@@ -445,10 +554,23 @@ class Outputs:
         if self.base.get(name) is not None and ('sha' in self.base[name] or 'error' in self.base[name]):
             return self.base[name]
         v = self.rec['variants'].get(name)
-        if v is None and self.compute:
-            v = self.make(name)
-            self.rec['variants'][name] = v
+        if v is None:
+            v = self.cached(name)
+            if v is None and self.compute:
+                v = self.make(name)
+            if v is not None and self.compute:
+                self.rec['variants'][name] = {k: x for k, x in v.items() if k in ('sha', 'bytes', 'error')}
         return v
+
+    #  A variant made by uconv or an ICU, as cached (untimed runs do), or None.
+    def cached(self, name):
+        if name == 'uconv' or name.startswith('icu4j-data'):
+            if self.r.get('uconv_id') is None:
+                return {'error': 'unknown to uconv'}
+        run = variant_run(name, self.r.get('uconv_id'))
+        if run is None or not os.path.exists(self.r['path']):
+            return None
+        return self.args.cache.lookup(self.r['name'], run[0], run[1], self.r['path'], timed=False)
 
     def sha(self, name):
         v = self.info(name)
@@ -468,22 +590,22 @@ class Outputs:
         corpus, uid = r['path'], r.get('uconv_id')
         one = ['-thread-num=1', '--compile-threads=1', '-object-cache-dir=' + os.path.join(a.out, 'compare-cache')]
         xlit = {'xlit': [a.xlit] + one + [r['name'], corpus],
-                'xlit-lines': [a.xlit] + one + ['--lines', r['name'], corpus],
-                'icu4c': [a.xlit, '--use-ICU=.*', '--lines', r['name'], corpus]}
-        java = {'icu4j': (None, 'lines'), 'icu4j-pieces': (None, 'pieces'),
-                'icu4j-data': (uid, 'lines'), 'icu4j-data-pieces': (uid, 'pieces')}
-        if name in xlit or name == 'uconv':
-            if name == 'uconv' and uid is None:
+                'xlit-lines': [a.xlit] + one + ['--lines', r['name'], corpus]}
+        if name not in xlit:
+            #  uconv, ICU4C or ICU4J: untimed (the JVM on one processor), cached.
+            if (name == 'uconv' or name.startswith('icu4j-data')) and uid is None:
                 return {'error': 'unknown to uconv'}
-            cmd = xlit.get(name) or [a.uconv, '-f', 'utf-8', '-t', 'utf-8', '-x', uid, corpus]
-            _, rc, err = timed(cmd, a.compare_timeout, out)
-            err = None if rc == 0 else ('timeout' if rc == 'timeout' else '%s: %s' % (rc, last_line(err)))
-        else:
-            by_name, mode = java[name]
-            if name.startswith('icu4j-data') and uid is None:
-                return {'error': 'unknown to uconv'}
-            cmds = self.icu4j.commands(r['name'], corpus, out, mode, by_name)
-            _, err = self.icu4j.run(cmds, out, self.scratch, a.compare_timeout, True)
+            tool, targs = variant_run(name, uid)
+            m = cached_run(a, self.icu4j, r['name'], tool, targs, corpus, self.scratch, a.compare_timeout,
+                           timed_run=False, single=True, keep=out)
+            if 'error' in m:
+                print('  %s: %s' % (name, m['error']), flush=True)
+                return m
+            self.files[name] = out
+            print('  %s: %s' % (name, m['sha']), flush=True)
+            return m
+        _, rc, err = timed(xlit[name], a.compare_timeout, out)
+        err = None if rc == 0 else ('timeout' if rc == 'timeout' else '%s: %s' % (rc, last_line(err)))
         if err:
             if os.path.exists(out):
                 os.remove(out)
@@ -676,7 +798,7 @@ def report(args):
 
 def main():
     ap = argparse.ArgumentParser()
-    ap.add_argument('command', choices=['run', 'fill-icu4j', 'compare', 'report'])
+    ap.add_argument('command', choices=['run', 'update', 'fill-icu4j', 'compare', 'report'])
     ap.add_argument('--xlit', default=os.path.join(ROOT, 'build22/bin/xlit'))
     ap.add_argument('--uconv', default='/opt/homebrew/opt/icu4c@78/bin/uconv')
     ap.add_argument('--java', default='/opt/homebrew/opt/openjdk/bin/java')
@@ -691,9 +813,13 @@ def main():
     ap.add_argument('--run-timeout', type=int, default=300)
     ap.add_argument('--compare-timeout', type=int, default=1800)
     ap.add_argument('--csv')
+    ap.add_argument('--cache-dir', default=CACHE_DIR, help='the cache of the runs of uconv, ICU4C and ICU4J')
+    ap.add_argument('--tools', nargs='+', choices=TOOLS, help='update: the tools whose runs to make again')
     args = ap.parse_args()
     os.makedirs(args.out, exist_ok=True)
-    {'run': run, 'fill-icu4j': fill_icu4j, 'compare': compare, 'report': report}[args.command](args)
+    args.cache = RunCache(args.cache_dir, refresh=args.only if args.command == 'update' else ())
+    {'run': run, 'update': update, 'fill-icu4j': fill_icu4j, 'compare': compare,
+     'report': report}[args.command](args)
 
 
 if __name__ == '__main__':

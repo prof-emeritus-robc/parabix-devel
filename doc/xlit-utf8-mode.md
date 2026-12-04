@@ -45,7 +45,7 @@ kernels of the pipeline used (`mode: UTF-8`).
   `Any-NFC` and `Any-NFKC`, and the case mappings `Any-Lower` and
   `Any-Upper` (see "Normalizations and case mappings").
 - **Filters,** global or on transform rules (see "Filters").
-- **Shape groups** (`--apply-shape-groups`), outside filters (see "Shape
+- **Shape groups** (`--apply-shape-groups`), within filters too (see "Shape
   groups").
 
 Anything else puts a transform in Unicode mode:
@@ -54,9 +54,8 @@ Anything else puts a transform in Unicode mode:
   that the engine cannot match;
 - other built-ins (`Any-FCD`, `Any-FCC`, `Any-Title`, the hex transforms,
   `Any-Remove`);
-- segments applied by shape groups within a filter, within the lines as
-  regions (`--lines`), or whose groups are not in UTF-8 mode (see "Shape
-  groups");
+- segments applied by shape groups with contexts bounded by the lines, or
+  whose groups or passes are not in UTF-8 mode (see "Shape groups");
 - `--utf8-errors=abort-on-error`.
 
 38 CLDR-defined transforms are in UTF-8 mode:
@@ -198,34 +197,52 @@ is in UTF-8 mode where they can be (`utf8ShapesProblem`); the steps of its
 other segments are classified as usual. `UTF8PipelineBuilder::applyShapeStep`
 applies a conversion group planned by shapes:
 
-- **Passes with full Unicode indexing.** The engine compiles every pass with
-  a reference to a capture with full Unicode indexing. The passes are
-  prepared that way now, so this covers all of them. Each run of such passes
-  is applied to the codepoints, decoded once (`U21_Of`), as in Unicode mode,
-  and the result is encoded to UTF-8 once (`UTF8_Of`).
+- **Passes with full Unicode indexing, outside filters.** The engine
+  compiles every pass with a reference to a capture with full Unicode
+  indexing. The passes are prepared that way now, so this covers all of
+  them. Each run of such passes is applied to the codepoints, decoded once
+  (`U21_Of`), as in Unicode mode, and the result is encoded to UTF-8 once
+  (`UTF8_Of`).
+- **Passes within a filter** (or the lines as regions). Each pass is the
+  engine's search and replace on the UTF-8 code units, with the innermost
+  mask as its text mask, as in Unicode mode: the text a match covers lies
+  within the filter, while its contexts see the whole text. The engine takes
+  a text mask on a UTF-8 source with full Unicode indexing. It filters the
+  mask to the characters' final bytes (`mU8Index`), as it decodes the text.
+  Its position map is then at the code units: the extension of the text,
+  the code units to their characters (their final bytes), the changes to
+  the characters, and the characters of the result to their code units (the
+  bytes before a final byte inserted with its bit, `InheritNext`). The
+  masks are kept in step by it. A pass with `textMaskFailures` is not
+  applied within a filter (`shapesInFilterProblem`), as in Unicode mode.
 - **Other passes** would be the engine's search and replace on the UTF-8 code
   units, if their preconditions hold for a UTF-8 source.
 - **The character map and the values of the deferred calls** are conversion
   groups of UTF-8 mode: a character map, DivCode or the hybrid.
 
-Shape groups stay in Unicode mode, with the whole transform, within a filter
-and with the lines as regions. There, the passes need the engine's text
-mask, which it takes only on a source of Unicode. Bounded contexts also keep
-them in Unicode mode. `xlit --plan` gives the reason, for example
-`mode: Unicode: applied by its shape groups (in UTF-8 mode: contexts bounded
-by the lines)`, and Bopo-Latn's NumericPinyin-Latin step, within its filter,
-is a Unicode segment.
+Contexts bounded by the lines keep shape groups in Unicode mode, with the
+whole transform, as in Unicode mode, which then applies the regular plan.
+`xlit --plan` gives the reason, for example `mode: Unicode: applied by its
+shape groups (in UTF-8 mode: contexts bounded by the lines)`.
 
 NumericPinyin-Latin and am-am_FONIPA are in UTF-8 mode, and so are am-ar,
 am-fa and am-chr, which invoke am-am_FONIPA. On the CLDR test files and on
 random text, their output is identical to Unicode mode's and ICU's, with
-both treatments of ill-formed input for NumericPinyin-Latin.
+both treatments of ill-formed input for NumericPinyin-Latin. Bopo-Latn,
+which applies NumericPinyin-Latin within its filter, is in UTF-8 mode. On 400
+random lines of Bopomofo, tone marks, Latin, digits and 2- to 4-byte
+characters, its output is identical to Unicode mode's, with no violations
+of `--check-utf8-masks`. (ICU leaves the numeric tones; see
+`doc/ldml-shape-groups-report.md`.)
 
 Kernels (`--kernel-counts`): NumericPinyin-Latin's group takes 202 kernels,
 against 186 in Unicode mode. The difference is the decoding and encoding
 around the passes, and the mark map on UTF-8. The choice between the
 regular plan and the shape groups is still made by counting kernels in
-Unicode mode.
+Unicode mode. Within a filter, each pass decodes and encodes the text and
+maps the masks by itself: Bopo-Latn takes 583 kernels, against 407 in
+Unicode mode. Decoding once for the passes, with the masks at the
+characters, as outside filters, would save most of them.
 
 ## Results
 

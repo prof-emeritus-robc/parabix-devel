@@ -884,7 +884,8 @@ public:
     //      or Any-Null.
     //  A transform with segments applied by their shape groups (see
     //  --apply-shape-groups) is in UTF-8 mode where they can be applied to the
-    //  code units (see utf8ShapesProblem), outside filters.
+    //  code units (see utf8ShapesProblem), and within a filter where their
+    //  passes can be (see shapesInFilterProblem).
     struct Mode {
         bool utf8 = false;
         std::string reason;     // why Unicode mode
@@ -15525,6 +15526,8 @@ static bool utf8BuiltIn(const std::string & name);
 static bool appliedByShapeGroups(const ldml::TransformRegistry & registry, TransformAnalyzer & analyzer, const ldml::TransformEntry * entry);
 static std::string utf8ShapesProblem(const ldml::TransformRegistry & registry, TransformAnalyzer & analyzer,
                                      const ldml::TransformEntry * entry);
+static std::string shapesInFilterProblem(const ldml::TransformRegistry & registry, TransformAnalyzer & analyzer,
+                                         const ldml::TransformEntry * entry);
 static std::vector<int> shapeSegmentOfSteps(const TransformAnalysis & a, const TransformAnalyzer::ShapeChoice * choice);
 
 //  The DivCode plan of a conversion group for its UTF-8 code units (see
@@ -15606,9 +15609,11 @@ TransformAnalyzer::Mode TransformAnalyzer::modeOf(const TransformAnalysis & a, c
                 unicode("an unknown transform " + step.transform.getText());
             } else if (!mode(used).utf8) {
                 unicode("invokes " + used->canonicalName + " (" + mode(used).reason + ")");
-            } else if ((step.filter || a.plan.filter) && appliedByShapeGroups(mRegistry, *this, used)) {
-                //  (Shape groups in UTF-8 mode only outside filters, see UTF8PipelineBuilder::transform.)
-                unicode("invokes " + used->canonicalName + " by its shape groups, within a filter");
+            } else if ((step.filter || a.plan.filter) && appliedByShapeGroups(mRegistry, *this, used)
+                       && !shapesInFilterProblem(mRegistry, *this, used).empty()) {
+                //  (Shape groups within a filter, where their passes can be, see UTF8PipelineBuilder::transform.)
+                unicode("invokes " + used->canonicalName + " by its shape groups, within a filter ("
+                        + shapesInFilterProblem(mRegistry, *this, used) + ")");
             }
             continue;
         }
@@ -15876,10 +15881,14 @@ static std::string utf8StepProblem(const ldml::TransformRegistry & registry, Tra
         if (used->isBuiltIn()) {
             return utf8BuiltIn(used->canonicalName) || nativeThaiBreak(&registry, step, a) ? "" : "the built-in " + used->canonicalName;
         }
-        //  (By its shape groups: in UTF-8 mode outside filters and bounded
-        //  contexts, where they can be, see UTF8PipelineBuilder::transform.)
+        //  (By its shape groups: in UTF-8 mode where they can be, within a
+        //  filter too, but not with bounded contexts, see UTF8PipelineBuilder::
+        //  transform.)
         if (appliedByShapeGroups(registry, analyzer, used)) {
-            if (step.filter || (a && a->plan.filter)) return used->canonicalName + " by its shape groups, within a filter";
+            if (step.filter || (a && a->plan.filter)) {
+                const std::string why = shapesInFilterProblem(registry, analyzer, used);
+                if (!why.empty()) return used->canonicalName + " by its shape groups, within a filter (" + why + ")";
+            }
             if (bounded) return used->canonicalName + " by its shape groups, with contexts bounded by the lines";
             const std::string why = utf8ShapesProblem(registry, analyzer, used);
             return why.empty() ? "" : used->canonicalName + " by its shape groups (" + why + ")";
@@ -15996,6 +16005,41 @@ static std::string utf8ShapesProblem(const ldml::TransformRegistry & registry, T
     return why;
 }
 
+//  Why the shape groups applied to a transform cannot be applied within a
+//  filter, or "": a pass whose text mask the engine does not support (see
+//  textMaskFailures), as in Unicode mode, or that it does not match with full
+//  Unicode indexing (which the engine requires for a text mask on a source of
+//  UTF-8).
+static std::string shapesInFilterProblem(const ldml::TransformRegistry & registry, TransformAnalyzer & analyzer,
+                                         const ldml::TransformEntry * entry) {
+    auto stepProblem = [](const TransformAnalyzer::ShapeStep & step) -> std::string {
+        for (size_t i = 0; i < step.plan.passes.size(); i++) {
+            if (step.plan.passes[i].map) continue;
+            const std::string pass = "pass " + std::to_string(i + 1) + ", " + step.plan.passes[i].shape + ": ";
+            if (!step.failuresInFilter[i].empty()) return pass + step.failuresInFilter[i].front().reason;
+            if (step.prepared[i].search.mode.indexAlphabet != &cc::Unicode) return pass + "without full Unicode indexing";
+        }
+        return "";
+    };
+    if (!analyzer.analyze(entry).implementable) {
+        for (const TransformAnalyzer::ShapeStep & step : analyzer.shapeGroupsOf(entry).steps) {
+            if (step.transform) continue;
+            const std::string why = stepProblem(step);
+            if (!why.empty()) return why;
+        }
+        return "";
+    }
+    const TransformAnalyzer::ShapeChoice & choice = shapeChoice(registry, analyzer, entry);
+    for (size_t k = 0; k < choice.useShapes.size(); k++) {
+        if (!choice.useShapes[k]) continue;
+        for (const TransformAnalyzer::ShapeStep & step : choice.shapeSegments[k]) {
+            const std::string why = stepProblem(step);
+            if (!why.empty()) return "segment " + std::to_string(k + 1) + ": " + why;
+        }
+    }
+    return "";
+}
+
 StreamSet * UTF8PipelineBuilder::transform(const ldml::TransformEntry * entry, StreamSet * Basis) {
     if (entry->isBuiltIn()) {
         if (MixedModes && !utf8BuiltIn(entry->canonicalName) && !mNativeThaiBreak) return unicodeTransform(entry, Basis);
@@ -16003,12 +16047,13 @@ StreamSet * UTF8PipelineBuilder::transform(const ldml::TransformEntry * entry, S
     }
     const TransformAnalysis & a = mAnalyzer.analyze(entry);
     //  A transform applied by its shape groups: in UTF-8 mode where they can be
-    //  (see utf8ShapesProblem), outside filters and regions (the engine takes
-    //  the text mask of its passes on a source of Unicode only) and contexts
-    //  bounded by the lines (as in Unicode mode, see RulePipelineBuilder::
-    //  transform); otherwise in Unicode mode as a whole.
+    //  (see utf8ShapesProblem), within a filter (or the regions) where their
+    //  passes can be (see shapesInFilterProblem), and not with contexts bounded
+    //  by the lines (as in Unicode mode, see RulePipelineBuilder::transform);
+    //  otherwise in Unicode mode as a whole.
     if (appliedByShapeGroups(mRegistry, mAnalyzer, entry)) {
-        if (mMasks.empty() && !mBounded && utf8ShapesProblem(mRegistry, mAnalyzer, entry).empty()) {
+        if ((mMasks.empty() || shapesInFilterProblem(mRegistry, mAnalyzer, entry).empty()) && !mBounded
+            && utf8ShapesProblem(mRegistry, mAnalyzer, entry).empty()) {
             if (!a.implementable) return applyShapeGroups(mAnalyzer.shapeGroupsOf(entry), Basis);
             mShapeChoice = &shapeChoice(mRegistry, mAnalyzer, entry);
             return applyAnalysis(entry->canonicalName, a, Basis);
@@ -16036,18 +16081,23 @@ StreamSet * UTF8PipelineBuilder::applyShapeGroups(const TransformAnalyzer::Shape
 }
 
 //  The passes of a conversion group planned by shapes (as by RulePipelineBuilder::
-//  applyShapeStep), in UTF-8 mode, outside filters (no masks, see
-//  UTF8PipelineBuilder::transform):
-//    - A pass the engine matches with full Unicode indexing (every pass with a
-//      reference to a capture, and every pass as prepared now, see
-//      TransformAnalyzer::shapeGroups) needs the codepoints: each run of such
-//      passes is applied to the codepoints decoded once, as in Unicode mode,
-//      and the result encoded to UTF-8 once.
+//  applyShapeStep), in UTF-8 mode:
+//    - Outside filters, a pass the engine matches with full Unicode indexing
+//      (every pass with a reference to a capture, and every pass as prepared
+//      now, see TransformAnalyzer::shapeGroups) needs the codepoints: each run
+//      of such passes is applied to the codepoints decoded once, as in Unicode
+//      mode, and the result encoded to UTF-8 once.
+//    - Within a filter (or the regions), each pass is a search and replace of
+//      the engine on the UTF-8 code units, with the active mask as its text
+//      mask, as in Unicode mode: the text a match covers lies within the
+//      filter, while its contexts see the whole text.  The masks are kept in
+//      step by its position map (at the code units, see RE_PipelineBuilder::
+//      searchReplaceCodeUnitsPipeline); the text the replacements write is
+//      within them.
 //    - Any other pass, a search and replace of the engine on the UTF-8 code units.
 //    - The character maps and the values of the deferred calls, conversion
-//      groups of UTF-8 mode (see utf8ShapeStepProblem).
+//      groups of UTF-8 mode (see utf8ShapeStepProblem), within the masks.
 StreamSet * UTF8PipelineBuilder::applyShapeStep(const TransformAnalyzer::ShapeStep & step, StreamSet * Basis, bool outermost) {
-    if (mMasks.size() != 0) llvm::report_fatal_error("xlit: shape groups in UTF-8 mode within a filter");
     const size_t kernels = mP.getNumOfKernelCalls();
     size_t rules = 0;
     for (const ldml::ShapePass & p : step.plan.passes) rules += p.rules.size();
@@ -16061,6 +16111,19 @@ StreamSet * UTF8PipelineBuilder::applyShapeStep(const TransformAnalyzer::ShapeSt
         if (step.plan.passes[i].map) {
             Basis = encoded();
             for (const ldml::TransformStep & s : step.maps[i].steps) Basis = conversionGroup(s, Basis, false);
+        } else if (StreamSet * const mask = mMasks.active()) {
+            if (!step.failuresInFilter[i].empty()) {
+                llvm::report_fatal_error(llvm::StringRef("xlit: a pass of shape groups not applicable within a filter: ")
+                                         + step.failuresInFilter[i].front().reason);
+            }
+            RE_context context{&cc::UTF8, Basis};
+            context.textMask = mask;
+            RE_PipelineBuilder engine(mP, context);
+            StreamSet * const result = mP.CreateStreamSet(8);
+            PositionMap positions;
+            engine.searchReplaceCodeUnitsPipeline(step.prepared[i], result, &positions);
+            mMasks.keepInStep(positions);
+            Basis = result;
         } else if (step.prepared[i].search.mode.indexAlphabet == &cc::Unicode) {
             if (U21 == nullptr) U21 = U21_Of(mP, Basis);
             RE_PipelineBuilder engine(mP, RE_context{&cc::Unicode, U21});
@@ -16123,10 +16186,13 @@ static bool allUTF8Transform(const ldml::TransformRegistry & registry, Transform
         if (byShapes[static_cast<size_t>(&step - a.plan.steps.data())] >= 0) continue;
         if (!allUTF8Step(registry, analyzer, step, bounded)) all = false;
         //  (A transform by its shape groups within the transform's filter: in
-        //  Unicode mode, see utf8StepProblem.)
+        //  Unicode mode where their passes cannot be applied within it, see
+        //  utf8StepProblem.)
         if (all && a.plan.filter && step.kind == ldml::TransformStep::Kind::Transform) {
             const ldml::TransformEntry * const used = registry.lookup(step.transform.getText());
-            if (used && appliedByShapeGroups(registry, analyzer, used)) all = false;
+            if (used && appliedByShapeGroups(registry, analyzer, used) && !shapesInFilterProblem(registry, analyzer, used).empty()) {
+                all = false;
+            }
         }
     }
     known.emplace(key, all);

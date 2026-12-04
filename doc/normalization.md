@@ -370,11 +370,20 @@ every time up.
   previous segment needs a different lock protocol (a per-kernel record of skipped
   segments); it matters with more threads. Thread allocation per layer is the next
   phase of this work.
-- **A byte sort for NFC's canonical ordering:** sort the UTF-8 bytes with the ccc
-  spread over each character's bytes, instead of decoding, sorting and encoding.
-  Runs are 2–4 times longer in bytes, so it needs its own number of parallel steps
-  (`--parallel-sort-steps` is 2, for characters); choose 3 or 4 by the run lengths
-  after composition on mark-heavy text.
+- **Canonical ordering on the UTF-8 bytes again.** NFC sorted UTF-8 bytes by ccc
+  from `71986112d` (2025-07) until `3ec81e748` (2026-10-08), with a bitonic sort in
+  32-byte instances: a multibyte mark crossing an instance boundary was torn apart
+  (invalid UTF-8, e.g. `a` followed by 10 × U+08E4 and U+08E3), and the bitonic
+  network was wrong for runs whose length is not a power of 2. Since then the UTF-8
+  route decodes the composed work to 21-bit code points, sorts them with
+  `SortRuns`, and re-encodes. `SortRuns` now completes runs longer than its network
+  with the sequential `SeqRunSort`, which removes the instance-boundary problem, so
+  the bytes could be sorted directly, with the ccc spread over each character's
+  bytes (equal keys keep a character's bytes together and in order). Runs are 2–4
+  times longer in bytes, so the byte sort needs its own number of parallel steps
+  (`--parallel-sort-steps` is 2, for characters): choose 3 or 4 by the run lengths
+  after composition on mark-heavy text, and measure it against the decode, sort and
+  encode it would replace.
 - **An auxiliary-stream facility** in `FocusedTransform` (streams filtered,
   transformed and reintegrated with the basis), to replace the masks that
   `NFC_Masked` and `NFD_Masked` carry themselves.

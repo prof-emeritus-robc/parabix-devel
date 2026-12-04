@@ -267,7 +267,7 @@ static cl::opt<bool> ShowShapeGroups("shape-groups",
                                               "passes by the shapes of their results (see ldml/shape_groups.h) and exit"),
                                      cl::init(false), cl::cat(XlitOptions));
 //  (Off by default: the boundaries keep the passes from running together,
-//  which slows them, see doc/ldml-shape-groups-report.md.)
+//  which slows them, see doc/xlit.md §5.6.)
 static cl::opt<bool> ShapePhaseBoundaries("shape-phase-boundaries",
                                           cl::desc("With --apply-shape-groups, a pipeline phase boundary after each pass"),
                                           cl::init(false), cl::cat(XlitOptions));
@@ -319,18 +319,18 @@ static cl::opt<bool> BreathingMarks("breathing-marks", cl::desc("Restate the rou
 
 static cl::opt<bool> MixedModes("mixed-modes",
     cl::desc("In UTF-8 mode (--utf8-mode), apply the steps that need Unicode mode in segments of it, switching to it at the "
-             "first such step and back to UTF-8 only where all the rest of the work is in UTF-8 mode (doc/masked-transforms-plan.md "
-             "step 13; default on; off: a transform with any such step wholly in Unicode mode)"),
+             "first such step and back to UTF-8 only where all the rest of the work is in UTF-8 mode (doc/xlit.md §3; "
+             "default on; off: a transform with any such step wholly in Unicode mode)"),
     cl::init(true), cl::cat(XlitOptions));
 static cl::opt<bool> HybridGroups("hybrid-groups",
     cl::desc("In UTF-8 mode, apply the conversion groups of string rules that need Unicode mode in the hybrid of "
-             "doc/masked-transforms-plan.md step 16 (option C): matched one position per character on classes of the bytes, "
+             "doc/xlit.md §3 (option C): matched one position per character on classes of the bytes, "
              "with selectors applied to the bytes, without decoding the text (default on; --hybrid-groups=0 for Unicode "
              "segments)"),
     cl::init(true), cl::cat(XlitOptions));
 static cl::opt<bool> CheckUTF8Masks("check-utf8-masks",
-    cl::desc("In UTF-8 mode, check that every mask gives all the bytes of a character the same bit (doc/masked-transforms-plan.md "
-             "step 14) after each filter and each step, and report each mask that does not (exit status 3)"),
+    cl::desc("In UTF-8 mode, check that every mask gives all the bytes of a character the same bit (doc/xlit.md §4) "
+             "after each filter and each step, and report each mask that does not (exit status 3)"),
     cl::init(false), cl::Hidden, cl::cat(XlitOptions));
 static cl::opt<std::string> RegionSeparators("region-separators",
     cl::desc("With --lines, for testing that region scope relies only on the masks: the characters outside the regions, as "
@@ -366,11 +366,11 @@ static cl::opt<unsigned> DivCodeCodes("divcode-codes",
     cl::init(0), cl::cat(XlitOptions), cl::Hidden);
 static cl::opt<bool> DivCodeGroups("divcode-groups",
     cl::desc("Apply the conversion groups eligible for DivCode kernels (see --divcode-report) by them (see "
-             "doc/ldml-divcode-plan.md; default on, --divcode-groups=0 for the regular plan)"),
+             "doc/xlit.md §5.4; default on, --divcode-groups=0 for the regular plan)"),
     cl::init(true), cl::cat(XlitOptions));
 static cl::opt<bool, true> DivCodeFamilies("divcode-families",
     cl::desc("Plan the families of string rules with before contexts matched against the converted text that cover "
-             "their texts (doc/ldml-divcode-plan.md §11; default on, --divcode-families=0 keeps their groups on the "
+             "their texts (doc/xlit.md §5.4; default on, --divcode-families=0 keeps their groups on the "
              "regular plan)"),
     cl::location(ldml::DivCodeFamilies), cl::init(true), cl::cat(XlitOptions));
 static cl::opt<unsigned> DivCodeShift("divcode-shift", cl::desc("The block size of DivCode alphabets: 5 (div32, the default) "
@@ -380,7 +380,7 @@ static cl::opt<unsigned> DivCodeShift("divcode-shift", cl::desc("The block size 
 //  rule picks (see entitySelectionProblem); 1: every group the plan accepts;
 //  0: none.
 static cl::opt<cl::boolOrDefault> EntityGroups("entity-groups",
-    cl::desc("Apply conversion groups by their entity plans (doc/ldml-entity-groups-plan.md), before DivCode, the hybrid "
+    cl::desc("Apply conversion groups by their entity plans (doc/xlit.md §5.5), before DivCode, the hybrid "
              "and the regular plan: by default, the groups the plan accepts that the selection rule picks (many FusedRules "
              "kernels in the regular plan, or rules multiplied by planning); 1, every group the plan accepts; 0, none"),
     cl::cat(XlitOptions));
@@ -402,48 +402,48 @@ static cl::opt<bool> EntityGroupsTrace("entity-groups-trace",
     cl::init(false), cl::cat(XlitOptions));
 static cl::opt<bool> EntityRuleIfs("entity-rule-ifs",
     cl::desc("With --entity-groups: match the rules of a group with the class layer's Div32 code in an If for each "
-             "Div32 block of their first characters, as the fused kernels' leaves (doc/ldml-entity-groups-plan.md §20; "
+             "Div32 block of their first characters, as the fused kernels' leaves (doc/xlit.md §5.5; "
              "default on, --entity-rule-ifs=0 for every rule in every block)"),
     cl::init(true), cl::cat(XlitOptions));
 static cl::opt<bool> EntityReport("entity-report",
     cl::desc("Report the entity plan of each conversion group of the transform's own rules (see "
-             "doc/ldml-entity-groups-plan.md): its entities, rules, classes, overlaps and before-context states "
+             "doc/xlit.md §5.5): its entities, rules, classes, overlaps and before-context states "
              "(one JSON object per group) and exit"),
     cl::init(false), cl::cat(XlitOptions));
 static cl::opt<bool> DivCodeReport("divcode-report",
     cl::desc("Report the DivCode plan of each conversion group of the transform's own rules with string rules (see "
-             "doc/ldml-divcode-plan.md): eligibility, alphabet, rules, leaves (one JSON object per group) and exit"),
+             "doc/xlit.md §5.4): eligibility, alphabet, rules, leaves (one JSON object per group) and exit"),
     cl::init(false), cl::cat(XlitOptions));
 //  For each FusedRules kernel generated (compiled, not loaded from the object
 //  cache): its Pablo statements, before Pablo's optimization, by part (before
 //  the correction kernel's While loop, in it, after it) and by what emits them
 //  (each string rule, subgroup and cover test, the state), to stderr.  (doc/
-//  ldml-divcode-plan.md §13.5, step 0.)
+//  doc/xlit.md §5.2.)
 //  In a correction kernel's While loop, each string rule decided there in an If
-//  on its candidates (doc/ldml-divcode-plan.md §13.5, step 1).
+//  on its candidates (doc/xlit.md §5.2).
 static cl::opt<bool> FusedRuleIfs("fused-rule-ifs",
     cl::desc("Decide each string rule in a correction kernel's While loop within an If on its candidates "
              "(default on; 0 for the loop without them)"),
     cl::init(true), cl::cat(XlitOptions));
 //  In a correction kernel, the string rules whose decisions the While loop does
-//  not need (consumers) decided after it (doc/ldml-divcode-plan.md §13.5, step 2).
+//  not need (consumers) decided after it (doc/xlit.md §5.2).
 static cl::opt<bool> FusedLoopConsumers("fused-loop-consumers",
     cl::desc("Decide the string rules of a correction kernel whose decisions its While loop does not need after the loop "
              "(default on; 0 to decide them in it)"),
     cl::init(true), cl::cat(XlitOptions));
 //  A correction kernel with consumers split in two kernels: the While loop, and
-//  the decisions after it (doc/ldml-divcode-plan.md §13.5, step 3).
+//  the decisions after it (doc/xlit.md §5.2).
 static cl::opt<bool> FusedLoopSplit("fused-loop-split",
     cl::desc("Split a correction kernel whose While loop has consumers into a loop kernel and a post kernel "
              "(default on; 0 for one kernel)"),
     cl::init(true), cl::cat(XlitOptions));
 //  For each FusedRules kernel constructed: what the class layer would be (doc/
-//  ldml-divcode-plan.md §13.5, step 4a), one JSON object per line on stderr.
+//  doc/xlit.md §5.3), one JSON object per line on stderr.
 //  With --kernel-counts, nothing is compiled.
 //  In UTF-8 mode, the classes of a fused kernel that meets the criterion
 //  (classLayerCriterion) as the Div32 code of DivCode's class layer, and its
 //  rules decided in Ifs by the blocks of their first characters (doc/
-//  ldml-divcode-plan.md §13.5, step 4).
+//  doc/xlit.md §5.3).
 static cl::opt<bool> ClassLayer("class-layer",
     cl::desc("In UTF-8 mode, give a fused kernel with many rules over many Div32 blocks its classes as Div32 codes and "
              "decide its rules in Ifs by the blocks of their first characters (default on)"),
@@ -457,7 +457,7 @@ static cl::opt<bool> ClassLayerCheckOption("class-layer-check",
              "code, and report the positions where a class differs (debugging), to stderr"),
     cl::init(false), cl::cat(XlitOptions));
 //  With the class layer, a second level of Ifs within a leaf: on each first
-//  character of its string rules (doc/ldml-divcode-plan.md §13.5, step 4f).
+//  character of its string rules (doc/xlit.md §5.3).
 static cl::opt<bool> ClassLayerCharIfs("class-layer-char-ifs",
     cl::desc("With the class layer, decide the string rules of a leaf with many in Ifs on their first characters "
              "(default on)"),
@@ -776,7 +776,7 @@ struct TransformAnalysis {
     std::vector<std::string> problems;
     std::vector<std::string> revisitReport;     // with --revisit-report
     //  With --entity-groups: the entity plans of the conversion groups of the
-    //  rules as given (doc/ldml-entity-groups-plan.md), and for each step of
+    //  rules as given (doc/xlit.md §5.5), and for each step of
     //  plan, the entity plan of its group (an index in entityGroups), or -1:
     //  only where the steps correspond to the groups one to one, between the
     //  same transform rules (see alignEntityGroups).
@@ -2053,7 +2053,7 @@ protected:
     }
 };
 
-//  Transforms applied to part of a text (see doc/masked-transforms-plan.md).
+//  Transforms applied to part of a text (see doc/xlit.md §4).
 //  The context scope of a mask: what the contexts and anchors of a run of its
 //  positions see.  Text: the whole text, as under an ICU filter.  Region: the
 //  run only, as a text of its own (not yet supported).
@@ -5168,8 +5168,8 @@ struct FusedRulesConfig {
     //  is walked back within the region (see stepBack), its first position
     //  as the start of a text.
     bool region = false;
-    //  Absolute results (the hybrid of UTF-8 mode, doc/masked-transforms-plan.md
-    //  step 16): the changes at each position are the target values themselves,
+    //  Absolute results (the hybrid of UTF-8 mode, doc/xlit.md
+    //  §3): the changes at each position are the target values themselves,
     //  not XORed with the character there, and the kernel reads no basis (U21 is
     //  not bound).  The targets are then selectors (ids of the UTF-8 strings the
     //  positions become, see RulePipelineBuilder::selectorFor), 0 for a position
@@ -5190,7 +5190,7 @@ struct FusedRulesConfig {
     //  which the kernel compiles it from the bits.
     std::vector<UCD::UnicodeSet> classCodes;
     //  With classCodes: if not empty, the code is DivCode's class layer (doc/
-    //  ldml-divcode-plan.md §13.5, step 4; see div32Classes): the Div32
+    //  doc/xlit.md §5.3; see div32Classes): the Div32
     //  pseudo-codepoint of each character, (code << 5) | (cp & 31), the code of
     //  the block classBlocks[i] being i + 1, 0 for every other character.  A
     //  kernel that meets the criterion (classLayerCriterion) then decides its
@@ -5199,7 +5199,7 @@ struct FusedRulesConfig {
     //  With classBlocks: for each class, -1, or the index of its stream after
     //  the bits of the code (an external set, see div32Classes).
     std::vector<int> classExternal;
-    //  A correction kernel split in two (doc/ldml-divcode-plan.md §13.5, step 3;
+    //  A correction kernel split in two (doc/xlit.md §5.2;
     //  see --fused-loop-split): 0, the whole kernel; 1, the loop kernel (the
     //  setup, the While loop and the results of the rules decided in it other
     //  than the consumers, see loopConsumers), writing the loop's state
@@ -5827,8 +5827,8 @@ static bool loopCoverMayBegin(const FusedRulesConfig & c, size_t r, const LoopCo
     return sc.offset > 0 && sc.offset < sets.size() && first.intersects(sets[sc.offset]);
 }
 
-//  The consumers of a correction kernel's While loop (doc/ldml-divcode-plan.md
-//  §13.5, step 2): the string rules decided in the loop whose decisions the loop
+//  The consumers of a correction kernel's While loop (doc/xlit.md
+//  §5.2): the string rules decided in the loop whose decisions the loop
 //  does not need, decided after it.  A rule is one if (A) at every offset of its
 //  text, for every resolved item, the value of the position (as the next
 //  position's item sees it) is the same constant whether or not it applies: its
@@ -6365,7 +6365,7 @@ static std::pair<std::vector<UCD::UnicodeSet>, std::vector<UCD::UnicodeSet>> mul
     return result;
 }
 
-//  DivCode's class layer (doc/ldml-divcode-plan.md §13.5, step 4): the Div32
+//  DivCode's class layer (doc/xlit.md §5.3): the Div32
 //  blocks of a set as the layer has it, of the set or, if that spans more than
 //  ClassLayerMaxSetBlocks blocks, of its complement; false if both do (the set
 //  would be external).
@@ -6522,10 +6522,10 @@ static ClassLayerLeaves classLayerLeaves(const FusedRulesConfig & c) {
 }
 
 //  Whether a fused kernel has its rules decided in Ifs by blocks (structural,
-//  doc/ldml-divcode-plan.md §13.13): 20 or more rules in 4 or more leaves, none
+//  doc/xlit.md §5.3): 20 or more rules in 4 or more leaves, none
 //  with more than half of them; with no insertion rules or marked case
 //  mappings.  (A correction kernel: its static matching in the leaves, see
-//  FusedRules::generatePabloMethod; doc/ldml-divcode-plan.md §13.16, step 4e.)
+//  FusedRules::generatePabloMethod; doc/xlit.md §5.3.)
 static bool classLayerCriterion(const FusedRulesConfig & c) {
     if (!c.insertions.empty() || !c.marks.empty()) return false;
     for (const FusedSubgroup & g : c.subgroups) if (g.caseMaps) return false;
@@ -7996,8 +7996,8 @@ void FusedRules::generatePabloMethod() {
         }
         if (mConfig.resolve) {
             //  The before contexts of the converted subgroups resolved by a While
-            //  loop (doc/round-replacement.md §1; the form of doc/ldml-divcode-plan.md
-            //  §10), exact at any chain length.
+            //  loop (doc/xlit.md §5.2; the form of DivCode's Converted kernel, §5.4),
+            //  exact at any chain length.
             //
             //  The string matches that apply, and the positions of the subgroups not
             //  covered by them, as settled statically: they do not depend on the
@@ -8085,7 +8085,7 @@ void FusedRules::generatePabloMethod() {
             std::vector<StringCover> covers;
             //  The candidates at the offsets of an entry's covers (ks, offset > 0,
             //  not runs) and their complements: with --fused-rule-ifs, in an If on
-            //  the entry's candidates (doc/ldml-divcode-plan.md §13.16, step 4e),
+            //  the entry's candidates (doc/xlit.md §5.3),
             //  as Vars (none, and all, where the If is skipped: no candidate in the
             //  block and no pending carry, where the Advances give none); then
             //  where a converted rule may apply (dep).
@@ -8406,7 +8406,7 @@ void FusedRules::generatePabloMethod() {
             //  Thru, the positions known to be passed over (all their characters in
             //  its set).  Every Var only gains bits: in a While loop, the carries of
             //  the previous block reach the first iteration only
-            //  (doc/ldml-divcode-plan.md §10).
+            //  (doc/xlit.md §5.4).
             //
             //  Before the loop, the positions where no converted subgroup applies.
             //  (The initial values are kept as expressions: an expression over the
@@ -8684,8 +8684,8 @@ void FusedRules::generatePabloMethod() {
                 }
             };
             //  The rules decided in b, in the order of their selection, each with
-            //  --fused-rule-ifs in an If on its candidates (doc/ldml-divcode-plan.md
-            //  §13.5, step 1): every value assigned there is within them (applies,
+            //  --fused-rule-ifs in an If on its candidates (doc/xlit.md
+            //  §5.2): every value assigned there is within them (applies,
             //  rejected) or moved from them (the cover updates, Advances of t and
             //  f), so where the If is skipped (no candidate in the block, no
             //  pending carry) it would not change.  (Without the If, the covers of
@@ -8781,7 +8781,7 @@ void FusedRules::generatePabloMethod() {
                 //  appearance), and each group's union of covT (positions covered by a
                 //  match known to apply) and intersection of covF (known not to be) is
                 //  built once in the iteration and shared by every call with the same
-                //  group (doc/ldml-divcode-plan.md §13.6, step 1a): the item values and
+                //  group (doc/xlit.md §5.2): the item values and
                 //  the deletions mostly group the covers alike, with few values each.
                 std::vector<size_t> distinctCoverValues;    // (--fused-statement-report)
                 std::map<std::vector<size_t>, PabloAST *> coveredUnion, clearIntersection;
@@ -9211,7 +9211,7 @@ void FusedRules::generatePabloMethod() {
     }
 }
 
-//  --class-layer-report (doc/ldml-divcode-plan.md §13.5, step 4a): the kernel's
+//  --class-layer-report (doc/xlit.md §5.3): the kernel's
 //  classes (fusedClassSets) as DivCode's class layer would have them: a set is
 //  explicit if it, or its complement, spans at most 16 Div32 blocks (as
 //  ldml::DivCodeOptions::maxSetBlocks), else external; the blocks of the
@@ -9756,7 +9756,7 @@ protected:
         //  only gain bits, and each iteration starts again from all the blocking
         //  triggers (Sources), so that the loop is exact although its carries from
         //  the previous block reach its first iteration only (see
-        //  doc/ldml-divcode-plan.md §10).  (The initial values are built on the
+        //  doc/xlit.md §5.4).  (The initial values are built on the
         //  streams, not on the Vars, which an expression in the loop body could
         //  otherwise be taken for.)
         auto blockedBy = [&](PabloBuilder & b, PabloAST * blocking) {
@@ -11439,7 +11439,7 @@ public:
         masks = mMasks.release();
         return U21;
     }
-    //  The hybrid of UTF-8 mode (doc/masked-transforms-plan.md step 16, option C):
+    //  The hybrid of UTF-8 mode (doc/xlit.md §3, option C):
     //  a conversion group (see hybridProblem) applied one position per character
     //  (Ones: 1 at each character) on classes computed on the bytes and
     //  compressed (classKernel), with the engine's matches likewise
@@ -11556,7 +11556,7 @@ private:
     NormalizationInput mNFC_Input = NormalizationInput::Any;
     Staged conversionGroup(const ldml::TransformStep & step, StreamSet * U21);
     Staged divCodeGroup(const ldml::DivCodePlan & plan, StreamSet * U21);
-    //  A conversion group by its entity plan (doc/ldml-entity-groups-plan.md).
+    //  A conversion group by its entity plan (doc/xlit.md §5.5).
     //  (regions: with bounded regions, those bounding a group whose contexts are
     //  not line-bound, or nullptr.)
     Staged entityGroup(const ldml::EntityGroupPlan & plan, StreamSet * U21, StreamSet * regions = nullptr);
@@ -11621,7 +11621,7 @@ private:
     }
     //  A fused kernel, from the state in to the state out; a correction kernel
     //  whose While loop has consumers (see loopConsumers) as two, with
-    //  --fused-loop-split (doc/ldml-divcode-plan.md §13.5, step 3): the loop
+    //  --fused-loop-split (doc/xlit.md §5.2): the loop
     //  kernel, to an intermediate state with the results of the rules decided in
     //  the loop and the loop's state (FusedState::loopState), and the post kernel
     //  from it (see FusedRulesConfig::loopPart).
@@ -13731,7 +13731,7 @@ Staged RulePipelineBuilder::conversionGroup(const ldml::TransformStep & step, St
             for (FusedSubgroup & fg : config.subgroups) fg.caseMaps = true;
         }
         //  (A correction kernel resolves its before contexts by the While loop:
-        //  doc/round-replacement.md step 7 removed the rounds.)
+        //  it replaced fixed rounds, doc/xlit.md §5.2.)
         std::string why;
         config.resolve = resolvableByWhile(config, &why);
         if (config.correction && !config.matchOnly && !config.resolve) {
@@ -14387,7 +14387,7 @@ Staged RulePipelineBuilder::conversionGroup(const ldml::TransformStep & step, St
         //  decided in the loop as classes by the lengths of their texts (see
         //  FusedRulesConfig::staticClasses).  (The staged rounds of matching,
         //  LeftmostMatches and applying kernels that preceded the loop are gone:
-        //  doc/round-replacement.md, remaining rounds, step 4.)
+        //  doc/xlit.md §5.2.)
         //  A string rule of the config in another config, with its sources.
         auto moved = [&](const FusedStringRule & r, FusedRulesConfig & to) {
             FusedStringRule m = r;
@@ -15815,7 +15815,7 @@ private:
     unsigned mDepth = 0;
 };
 
-//  The hybrid of UTF-8 mode (doc/masked-transforms-plan.md step 16, option C;
+//  The hybrid of UTF-8 mode (doc/xlit.md §3, option C;
 //  RulePipelineBuilder::selectorGroup): why a conversion group cannot be applied
 //  by it, or "".  Groups of string rules whose results are written at the
 //  positions of their texts (with correction kernels: before contexts matched
@@ -16439,7 +16439,7 @@ StreamSet * UTF8PipelineBuilder::applyAnalysis(const std::string & name, const T
         } else {
             mGroupLabel = name + "G" + std::to_string(++group);
             //  (With --entity-groups: a group its entity plan applies, in the
-            //  hybrid, before the other paths; doc/ldml-entity-groups-plan.md.)
+            //  hybrid, before the other paths; doc/xlit.md §5.5.)
             const std::string notByEntities = !entityGroupsOn() ? std::string("off")
                 : entityStepProblem(a, i, mBounded && !groupLineBound(step));
             if (entityGroupsOn() && EntityGroupsTrace) {
@@ -18037,7 +18037,7 @@ StreamSet * RulePipelineBuilder::applyAnalysis(const TransformAnalysis & a, Stre
             if (!step.markRunEditRules.empty()) U21 = inStep(markRunEditsGroup(step, U21));
             if (!step.prefixRuns.empty()) U21 = inStep(prefixRunsGroup(step, U21));
             //  (With --entity-groups: a group whose entity plan applies, before
-            //  DivCode and the regular plan; doc/ldml-entity-groups-plan.md §3.1.)
+            //  DivCode and the regular plan; doc/xlit.md §5.5.)
             const int entity = i < a.entityGroupOfStep.size() ? a.entityGroupOfStep[i] : -1;
             //  (Why not, if not: see --entity-groups-trace.)
             std::string notByEntities;
@@ -18112,7 +18112,7 @@ static TransformFunctionType generateRulePipeline(CPUDriver & driver, const ldml
 //  is counted in its direct pipeline, including the kernels decoding the input
 //  and encoding the result.
 //  --divcode-report: the DivCode plan of each conversion group with string rules
-//  (see ldml/divcode_plan.h, doc/ldml-divcode-plan.md), one JSON object per
+//  (see ldml/divcode_plan.h, doc/xlit.md §5.4), one JSON object per
 //  line: whether it is eligible (or its problems), and for div32 and div64, its
 //  alphabet, rules (split by the blocks of their first sets), leaves, and the
 //  bits its translations change (by the XOR technique: at each position of a
@@ -18175,8 +18175,8 @@ static std::string divCodeShiftReport(const ldml::DivCodePlan & plan) {
     return r;
 }
 
-//  The class layer's rule for an entity group (doc/ldml-entity-groups-plan.md
-//  §3.1): classLayerCriterion's thresholds on the leaves of the rules' first
+//  The class layer's rule for an entity group (doc/xlit.md
+//  §5.5): classLayerCriterion's thresholds on the leaves of the rules' first
 //  sets, and the Div32 code of the group's coded sets.
 static bool entityClassLayer(const ldml::EntityGroupPlan & p, ClassLayerCoding & coding, ClassLayerLeaves * leaves = nullptr) {
     if (!ClassLayer) return false;
@@ -18193,7 +18193,7 @@ static bool entityClassLayer(const ldml::EntityGroupPlan & p, ClassLayerCoding &
 }
 
 //  The kernels of a conversion group applied by its entity plan
-//  (doc/ldml-entity-groups-plan.md §5, §6; step 2: groups without before
+//  (doc/xlit.md §5.5; step 2: groups without before
 //  contexts or overlaps, Unicode mode).
 
 //  Why a group is not applied by its entity plan in step 2 (empty: it is).
@@ -18385,7 +18385,7 @@ static std::string entityKernelLabel(const std::string & label) {
 
 //  The states of the before contexts matched against the converted text, where
 //  the closed form (§5.3) does not give them: the correction loop of an entity
-//  group (doc/ldml-entity-groups-plan.md §19).  The items of the before contexts
+//  group (doc/xlit.md §5.5).  The items of the before contexts
 //  are sets (a set, a literal character, or [$]: no characters, the text
 //  boundary); a character's class is the vector of the sets that contain it,
 //  and the text's start has the vector of the sets with the boundary.  The state
@@ -18541,8 +18541,8 @@ static const std::vector<size_t> & entityCycleRules(const ldml::EntityGroupPlan 
     return entityHasBefore(p) ? p.cycleRules : p.stageCycleRules;
 }
 
-//  The leaves of an entity group's rule Ifs (doc/ldml-entity-groups-plan.md
-//  §20): with the class layer's Div32 code, the rules by the Div32 blocks of
+//  The leaves of an entity group's rule Ifs (doc/xlit.md
+//  §5.5): with the class layer's Div32 code, the rules by the Div32 blocks of
 //  their first sets (a rule whose first set has more than
 //  ClassLayerMaxSetBlocks blocks, none, or that may match the empty text or
 //  begin with the text boundary, at the top: outside the Ifs).  At a position,
@@ -19552,7 +19552,7 @@ StreamSet * RulePipelineBuilder::entitySelectorGroup(const std::string & label, 
 }
 
 //  --entity-report: the entity plan of each conversion group (see
-//  ldml/entity_plan.h, doc/ldml-entity-groups-plan.md), one JSON object per
+//  ldml/entity_plan.h, doc/xlit.md §5.5), one JSON object per
 //  line.
 static std::string entityChars(const UCD::UnicodeSet & s, size_t limit = 40) {
     std::u32string text;
@@ -19896,7 +19896,7 @@ static TransformFunctionType generateRulePipelineFromAnalysis(CPUDriver & driver
     return P.compile();
 }
 
-//  Region scope (see --lines and doc/masked-transforms-plan.md, step 3): the
+//  Region scope (see --lines and doc/xlit.md §4): the
 //  reason a transform cannot be applied to the regions of a mask (each line)
 //  in one run, as each region by itself, or "" if it can: every component it
 //  uses must keep to the region of each position, seeing nothing outside it.
@@ -20561,7 +20561,7 @@ static StreamSet * DivCodeExternalsOf(PipelineBuilder & P, const ldml::DivCodePl
 }
 
 //  The translation kernel of a DivCode plan without expansions (see
-//  doc/ldml-divcode-plan.md, section 4.5): the rules of the plan (string rules
+//  doc/xlit.md §5.4): the rules of the plan (string rules
 //  and single-character rules) matched by their anchors in an If-hierarchy on
 //  the bits of the code, and applied by the XOR technique, with a deletion
 //  stream.
@@ -20698,7 +20698,7 @@ public:
     //  the spread mask Spread) if the plan expands.
     //
     //  The rules whose before contexts are matched against the converted text
-    //  (ldml::DivRule::converted; doc/ldml-divcode-plan.md §10) are applied by a
+    //  (ldml::DivRule::converted; doc/xlit.md §5.4) are applied by a
     //  third mode, Converted, after Translate.  Their dependent positions (Dep):
     //  where one of them matches, ignoring its before context, outside the string
     //  matches, and where no other rule applies (no rule yields to them, so
@@ -21768,7 +21768,7 @@ void DivCodeTranslate::generatePabloMethod() {
                 convertedBefore.push_back(x);
             }
         };
-        //  The loop (doc/ldml-divcode-plan.md §10): its condition, the frontier,
+        //  The loop (doc/xlit.md §5.4): its condition, the frontier,
         //  is the propagating positions not yet evaluated whose items are known.
         //  Each iteration evaluates the converted rules there, and adds their
         //  outcomes to the known items, which then hold at later positions.

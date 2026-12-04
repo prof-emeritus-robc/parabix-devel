@@ -144,7 +144,7 @@ def main():
                 failures += 1
                 print("FAIL --apply-shape-groups line %d:\n  got:      %r\n  expected: %r" % (i + 1, g[:200], w[:200]))
         # By default (--utf8-mode), the shape groups are applied in UTF-8 mode
-        # (see doc/xlit-utf8-mode.md, "Shape groups"), within Bopo-Latn's
+        # (see doc/xlit.md §3, "Shape groups"), within Bopo-Latn's
         # filter too (the engine's text mask on the UTF-8 code units).
         modes = {t: subprocess.run([xlit, "--plan", t], capture_output=True).stdout.decode("utf-8")
                  for t in (TRANSFORM, FILTERED)}

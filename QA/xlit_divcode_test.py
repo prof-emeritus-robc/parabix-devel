@@ -2,7 +2,7 @@
 #  Part of the Parabix Project, under the Open Software License 3.0.
 #  SPDX-License-Identifier: OSL-3.0
 #
-#  Smoke test of the Div32Code / Div64Code kernels (doc/ldml-divcode-plan.md):
+#  Smoke test of the Div32Code / Div64Code kernels (doc/xlit.md §5.4):
 #  xlit --divcode-codes=G replaces each character by U+10000 | (the external
 #  classes it is in << 10) | its code in the alphabet of conversion group G,
 #  and describes the alphabet (shift, blocks, external sets) on the standard
@@ -118,7 +118,7 @@ TRANSLATE = [
     # a family completed: fallbacks 1 and 2)
     ("ro_FONIPA-ja", 3), ("sk_FONIPA-ja", 4), ("es_FONIPA-zh", 2),
     # without string rules, with single-character rules whose before contexts
-    # ICU matches against the converted text (doc/ldml-divcode-plan.md §12)
+    # ICU matches against the converted text (doc/xlit.md §5.4)
     ("hy-hy_Latn/BGN", 2), ("Han-Latin/Names", 3), ("Kana-Hira", 1), ("InterIndic-Gurmukhi", 1), ("ru-ru_Latn/BGN", 1),
     ("es-es_FONIPA", 2), ("Ethi-Latn/Aethiopi", 2), ("Ethi-Latn/Beta_Metsehaf", 2), ("Ethi-Latn/IES_JES_1964", 2),
     ("Ethi-Latn/Lambdin", 2),
@@ -231,13 +231,13 @@ RULES = {
     "conv-family-single": "a { bc > a ; bc > b ; a { d > a ; d > D ;",
     "conv-family-utf8": "é { b中 > é ; b中 > Ω中 ;",
     "conv-sparse-family": "c > xy ; é > e ; ü > ; [y] { dx > y ; dx > EE ;",
-    # families completed (doc/ldml-divcode-plan.md §11, fallback 2): before
+    # families completed (doc/xlit.md §5.4): before
     # contexts that miss some converted characters, completed by synthetic
     # rules with the result the other rules give there: none (the text kept,
     # as es_FONIPA-zh's ao), and single-character rules whose contexts split
     # the characters after the text and the boundary before it (as
     # ja_Latn-ko's tz)
-    # a group without string rules (doc/ldml-divcode-plan.md §12): its
+    # a group without string rules (doc/xlit.md §5.4): its
     # converted rules alone (a chain, a deletion looked through)
     "conv-no-strings": "x > ; c > a ; a { b > a ; [^a] { b > B ;",
     # a repeated set in a before context (§12 step 2): S T* { , the characters
@@ -250,7 +250,7 @@ RULES = {
     "conv-family-complete-split": "\\- > ; ' ' { tz } [^ju] > Q ; [^' '$] { t } z > T ; z } [^z] > Z ; z } z > S ;",
     # a group after prefix runs that delete (ü after q), without blocking
     # marks: by DivCode, as ro_FONIPA-ja and sk_FONIPA-ja
-    # (doc/round-replacement.md, step 5)
+    # (doc/xlit.md §5.2)
     "after-prefix-runs": "q ü > | q ; :: Null ; ab > X ; qa > Y ; b > Z ; [éè] { a > A ;",
 }
 RULES_ALPHABET = "abcdefghijkmnqxyzäAB \n.-éèüΩΑΒ中文😀"

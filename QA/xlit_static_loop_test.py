@@ -4,7 +4,7 @@
 #
 #  xlit: a group whose string matches are selected sequentially, with more
 #  string rules than --staged-chunk-rules, selected in one correction kernel's
-#  While loop (doc/round-replacement.md, remaining rounds, steps 3 and 3c): the
+#  While loop (doc/xlit.md §5.2): the
 #  string rules whose before contexts are matched against the converted text
 #  (the core) decided in the loop with the subgroups, the others (static)
 #  matched once in chunks and decided in the loop as classes by the lengths of
@@ -47,7 +47,7 @@ GROUPS = [
       ("pqbc", "bc"),
       ("xpqpqpqbc", "aQ"),
       ("cbcbcbmnbc", "RRRMNQQ")]),
-    # A consumer (doc/ldml-divcode-plan.md §13.5, steps 2 and 3): [a] { st, whose
+    # A consumer (doc/xlit.md §5.2): [a] { st, whose
     # result has the item values of the text it replaces, decided after the loop
     # in the post kernel of a correction kernel split in two, with the static
     # classes in the loop kernel.

@@ -3,7 +3,7 @@
 #  SPDX-License-Identifier: OSL-3.0
 #
 #  xlit --lines with region scope (see regionScope in tools/ldml/xlit.cpp and
-#  doc/masked-transforms-plan.md, steps 3 and 4): a transform whose components
+#  doc/xlit.md §4): a transform whose components
 #  all support it is applied in one run over the whole input, each line a
 #  region of a mask, and must give the output of one run per line (from the
 #  last build with per-line runs, EXPECTED; step 12 removed them).  Contexts that are not line-bound are bounded by the

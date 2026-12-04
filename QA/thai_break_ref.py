@@ -4,7 +4,7 @@
 #
 #  thai_break_ref.py: a reference model of ICU's Any-BreakInternal applied
 #  under Thai-Latin's global filter ([[:Thai:] ก-ฺเ-๛]), for the bitstream
-#  implementation planned in doc/thai-break-plan.md (step 1).
+#  implementation of doc/xlit.md §8.
 #
 #  It is a direct port of ICU4C:
 #    - i18n/brktrans.cpp: BreakTransliterator inserts U+0020 at each word
@@ -15,7 +15,7 @@
 #    - common/dictbe.cpp: ThaiBreakEngine::divideUpDictionaryRange;
 #    - common/dictionarydata.cpp: BytesDictionaryMatcher::matches over the
 #      word list data/brkitr/dictionaries/thaidict.txt.
-#  See doc/thai-break-plan.md §2 for what each part does.
+#  See doc/xlit.md §8, ICU4C's algorithm for what each part does.
 #
 #  With --icu4j, ICU4J's behaviour instead: its BreakTransliterator's break
 #  iterator sees only the filtered run (so each run start is a boundary,

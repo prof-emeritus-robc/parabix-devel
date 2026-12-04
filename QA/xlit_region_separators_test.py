@@ -2,8 +2,8 @@
 #  Part of the Parabix Project, under the Open Software License 3.0.
 #  SPDX-License-Identifier: OSL-3.0
 #
-#  xlit: region scope relies only on the mask (doc/masked-transforms-plan.md,
-#  steps 10-16): a region is a run of positions of the mask, with at least one
+#  xlit: region scope relies only on the mask (doc/xlit.md §4):
+#  a region is a run of positions of the mask, with at least one
 #  position outside it between any two regions, which may hold any character.
 #  With --region-separators (hidden, for testing), the regions of --lines are
 #  separated by other characters than the line feed; where they are not line

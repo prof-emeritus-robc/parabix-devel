@@ -4,7 +4,7 @@
 #
 #  xlit: string rules whose before contexts are matched against the converted
 #  text, resolved in the regular plan's correction kernel by the While loop
-#  (doc/round-replacement.md step 3; the rounds it replaced were removed in
+#  (doc/xlit.md §5.2; the rounds it replaced were removed in
 #  step 7), with the rules whose selection depends on them.  The loop decides
 #  such a rule at the first position of each match, from its before context and
 #  the matches that may cover that position; the positions of its text then

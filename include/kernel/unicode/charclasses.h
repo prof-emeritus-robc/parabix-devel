@@ -68,7 +68,7 @@ std::string maskSuffix(const StreamMask & mask);
 
 //  Compute the streams of a kernel with a mask (compute, given the builder of
 //  its scope), into Vars of pb's scope (initially 0): with a mask, in an If on it, so that the blocks
-//  without mask bits are skipped (doc/masked-transforms-plan.md, step 9;
+//  without mask bits are skipped (doc/xlit.md §4;
 //  -masked-block-skip), and pb's scope itself otherwise.  The If's body
 //  computes at every position of a block it enters, and its Vars stay 0 in a
 //  block it skips, where assignMasked gives 0 or the base anyway.  A stream

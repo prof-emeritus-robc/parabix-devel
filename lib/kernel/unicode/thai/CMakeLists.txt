@@ -4,7 +4,7 @@
 # module: kernel.unicode.thai
 #
 # Thai word breaks by bitstreams: ICU's Any-BreakInternal as Thai-Latin
-# applies it (doc/thai-break-plan.md), with the Thai word list of
+# applies it (doc/xlit.md §8), with the Thai word list of
 # third_party/icu.
 
 parabix_add_module(

@@ -4,7 +4,7 @@
  */
 
 //  Entity plans of conversion groups (see include/ldml/entity_plan.h and
-//  doc/ldml-entity-groups-plan.md).
+//  doc/xlit.md §5.5).
 
 #include <ldml/entity_plan.h>
 #include <algorithm>

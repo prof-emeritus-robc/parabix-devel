@@ -342,7 +342,7 @@ void ThaiSegmentKernel::generatePabloMethod() {
         return Or(x, And(pb.createMatchStar(And(adv(x, 1), cont), cont), cont));
     };
 
-    //  Runs, rule boundaries and ranges (doc/thai-break-plan.md §9).
+    //  Runs, rule boundaries and ranges (doc/xlit.md §8).
     PabloAST * const exfmBytes = allBytes(cls[ExFm]);
     PabloAST * const saExFmBytes = thaiBytes(cls[ThaiWordExFm]);
     PabloAST * const runStart = And(sa, Not(adv(sa, 3)), "runStart");

@@ -3,7 +3,7 @@
 #  SPDX-License-Identifier: OSL-3.0
 #
 #  xlit: DivCode's class layer in the regular plan's fused kernels
-#  (doc/ldml-divcode-plan.md §13.5, step 4; --class-layer).  In UTF-8 mode, a
+#  (doc/xlit.md §5.3; --class-layer).  In UTF-8 mode, a
 #  fused kernel with 20 or more rules whose first characters are in 4 or more
 #  Div32 blocks, none with more than half of them, reads its classes as Div32
 #  pseudo-codepoints and decides its rules in Ifs by the blocks of their first
@@ -161,8 +161,7 @@ def main():
                             failures += 1
                             print("FAIL %s: no kernel with the class layer (%d kernels)" % (label, len(kernels)))
                         # (With contexts matched against the converted text: a
-                        # correction kernel with the layer, doc/ldml-divcode-plan.md
-                        # §13.16, step 4e.)
+                        # correction kernel with the layer, doc/xlit.md §5.3.)
                         if name != "pairs" and not any(k.get("layered") and k.get("kind") in ("correction", "loop", "post")
                                                        for k in kernels):
                             failures += 1

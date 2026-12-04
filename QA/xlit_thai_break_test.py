@@ -3,7 +3,7 @@
 #  SPDX-License-Identifier: OSL-3.0
 #
 #  xlit's Any-BreakInternal within a filter of Thai's scope, by its own Thai
-#  kernels (kernel.unicode.thai, doc/thai-break-plan.md), against the
+#  kernels (kernel.unicode.thai, doc/xlit.md §8), against the
 #  reference model of ICU4C's results (QA/thai_break_ref.py): the rules
 #
 #      ::[[:Thai:] ก-ฺเ-๛]; ::Any-BreakInternal;

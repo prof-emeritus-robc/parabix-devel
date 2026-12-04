@@ -4,7 +4,7 @@
  */
 
 //  DivCode plans: a conversion group planned for the Div32Code / Div64Code
-//  kernels (see doc/ldml-divcode-plan.md).
+//  kernels (see doc/xlit.md §5.4).
 //
 //  The characters that the rules of the group mention explicitly (in their
 //  texts, and in the sets of their contexts or the complements of those sets)
@@ -62,7 +62,7 @@ struct DivCodeOptions {
     unsigned maxStages = 8;
     // Whether the before contexts that ICU matches against the converted text
     // (see DivRule::converted) are matched against it, resolved by the
-    // Converted kernel's While loop (doc/ldml-divcode-plan.md §10); if not,
+    // Converted kernel's While loop (doc/xlit.md §5.4); if not,
     // against the text itself, as with xlit --correction-kernels=0.
     bool convertedContexts = true;
     // Whether a before context (as given for the regular expression engine)
@@ -77,7 +77,7 @@ struct DivCodeOptions {
 struct DivContextItem {
     // Stream: a whole after context that is not a fixed sequence of sets,
     // computed by the regular expression engine (DivCodePlan::afterStreams,
-    // index external; doc/ldml-divcode-plan.md §12 step 3): holds at the
+    // index external; doc/xlit.md §5.4): holds at the
     // anchors (of a single-character rule) after which it matches.
     enum class Kind {None, Explicit, External, Stream};
     Kind kind = Kind::None;
@@ -98,7 +98,7 @@ struct DivContextItem {
     // mask).
     bool outside = false;
     // A before item of a context matched against the converted text, S T*
-    // (doc/ldml-divcode-plan.md §12 step 2): the characters of through (T,
+    // (doc/xlit.md §5.4): the characters of through (T,
     // possessively repeated) next to the text are passed over, and the item
     // tests the converted character before them.  Allowed where no conversion
     // of the group moves a character into or out of T, so that the positions
@@ -159,7 +159,7 @@ struct DivRule {
     // A rule whose before context ICU matches against the converted text (it
     // may match differently there: see convertedContextMatters in xlit):
     // resolved against the converted text by the Converted kernel's While loop
-    // (doc/ldml-divcode-plan.md §10).  (Phase 1: a single-character rule, with
+    // (doc/xlit.md §5.4).  (Phase 1: a single-character rule, with
     // a before context of one item, that no rule yields to.)
     bool converted = false;
     // A rule of a covering family (DivCodePlan::convertedFamilies, phase 2): its
@@ -172,7 +172,7 @@ struct DivRule {
     size_t deletions() const {return text.size() > result.size() ? text.size() - result.size() : 0;}
 };
 
-// A family of string rules (doc/ldml-divcode-plan.md §11): the string rules of
+// A family of string rules (doc/xlit.md §5.4): the string rules of
 // a group with the same text (the same sets at each position), some of whose
 // before contexts are matched against the converted text.  It covers its text
 // if, wherever the text matches with an after context of its rules, some rule
@@ -225,7 +225,7 @@ struct DivCodePlan {
     size_t sourceRules = 0;                 // string rules + mappings, before splitting
     unsigned stages = 0;                    // the number of stages of the string rules (see DivRule::stage)
     size_t overlapPairs = 0;                // the one-way overlaps of the string rules
-    // The rules with DivRule::converted (doc/ldml-divcode-plan.md §10): the
+    // The rules with DivRule::converted (doc/xlit.md §5.4): the
     // distinct items of their before contexts, and for the characters of their
     // texts, those whose possible outcomes at a dependent position (the results
     // of these rules there, and the character itself if none may apply) differ
@@ -243,7 +243,7 @@ struct DivCodePlan {
     size_t convertedRules = 0;              // the rules with DivRule::converted
     size_t familyRules = 0;                 // the rules with DivRule::family
     // Whether some rule's before context is matched against the converted text
-    // (the Converted kernel: doc/ldml-divcode-plan.md §10, §11).
+    // (the Converted kernel: doc/xlit.md §5.4).
     bool dependent() const {return convertedRules > 0 || familyRules > 0;}
     // Whether some outcome depends on the converted character before it: the
     // characters of propagating, or the matches of a family whose results

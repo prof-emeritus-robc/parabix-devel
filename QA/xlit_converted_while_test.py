@@ -3,8 +3,8 @@
 #  SPDX-License-Identifier: OSL-3.0
 #
 #  xlit: before contexts matched against the converted text, resolved in the
-#  regular plan's correction kernel by a While loop (doc/round-replacement.md
-#  §1; the rounds it replaced were removed in step 7): single-character rules
+#  regular plan's correction kernel by a While loop (doc/xlit.md §5.2;
+#  it replaced fixed rounds): single-character rules
 #  whose before contexts have two or three items, in chains longer than the
 #  8 rounds the loop replaced; a deletion seen through, and the first character of an
 #  expansion seen at distance 2; negated sets at the start of the text, and

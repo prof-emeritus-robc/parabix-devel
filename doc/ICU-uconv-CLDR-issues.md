@@ -296,7 +296,7 @@ implementable).
   is the cause has not been determined.
 
   xlit (2026-12-03) applies Any-BreakInternal within Thai-Latn's filter by
-  its own kernels (kernel.unicode.thai, doc/thai-break-plan.md), with
+  its own kernels (kernel.unicode.thai, [xlit.md](xlit.md) §8), with
   ICU4C's results.
 
 - **After an escape that completes a surrogate pair, ICU skips the next
@@ -446,7 +446,7 @@ Observed with `uconv v2.1`, ICU 78.3.
 
   **Consequence.** `uconv` cannot serve as the per-line reference for rules
   sensitive to the end of a text; xlit applies ICU to each line in its own
-  process (doc/masked-transforms-plan.md, step 11).
+  process ([xlit.md](xlit.md) §4).
 
 ## CLDR
 
@@ -1107,8 +1107,8 @@ counts of CLDR files are of `third_party/cldr/common/transforms`.
   UTS #35 nor ICU's user guide defines. Its result depends on the word
   segmentation of the implementation, and ICU4J's and ICU4C's differ (above).
 
-  For Thai, ICU4C's result is defined only by its code. doc/thai-break-plan.md
-  §2 states it as xlit reproduces it: BreakTransliterator, the rules of
+  For Thai, ICU4C's result is defined only by its code. [xlit.md](xlit.md)
+  §8 ("ICU4C's algorithm") states it as xlit reproduces it: BreakTransliterator, the rules of
   `word.txt` at the edges of Thai runs, ThaiBreakEngine and the word list
   `thaidict.txt`, which is ICU's and not part of CLDR. Some of its details
   are not what the names in the code suggest:

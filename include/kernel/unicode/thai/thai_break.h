@@ -5,7 +5,7 @@
 
 //  Thai word breaks by bitstreams: ICU's Any-BreakInternal (a space at each
 //  word boundary between letters or marks) as Thai-Latin applies it, under
-//  its global filter [[:Thai:] ก-ฺเ-๛], following ICU4C (doc/thai-break-plan.md).
+//  its global filter [[:Thai:] ก-ฺเ-๛], following ICU4C (doc/xlit.md §8).
 //
 //  The kernels work on UTF-8 code units; characters are marked at their first
 //  bytes, and every Thai character is 3 bytes.  The equations are those of
@@ -77,7 +77,7 @@ protected:
 };
 
 //  Good(q): a word starts at q and either its longest word ends the range or
-//  some word at q is followed by a word (doc/thai-break-plan.md §2.3).
+//  some word at q is followed by a word (doc/xlit.md §8, ICU4C's algorithm).
 class ThaiGoodKernel final : public pablo::PabloKernel {
 public:
     ThaiGoodKernel(LLVMTypeSystemInterface & ts, StreamSet * classes, StreamSet * dict, StreamSet * good);

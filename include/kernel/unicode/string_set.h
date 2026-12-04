@@ -4,7 +4,7 @@
  */
 
 //  StringSet kernels: the longest matches of a set with strings, as ICU
-//  matches a UnicodeSet (doc/ldml-entity-groups-plan.md §4).
+//  matches a UnicodeSet (doc/xlit.md §5.5).
 //
 //  For each length k of a match (StringSetSpec::lengths, ascending), output
 //  stream i (lengths[i] = k) marks the positions where the longest member of

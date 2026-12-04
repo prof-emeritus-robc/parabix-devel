@@ -2,7 +2,7 @@
 #  Part of the Parabix Project, under the Open Software License 3.0.
 #  SPDX-License-Identifier: OSL-3.0
 #
-#  xlit: the UTF-8 mask convention (doc/masked-transforms-plan.md, step 14):
+#  xlit: the UTF-8 mask convention (doc/xlit.md §4):
 #  in UTF-8 mode, every mask gives all the bytes of a character the same bit
 #  (--check-utf8-masks checks each mask after each filter and each step, and
 #  exits with status 3 if one does not).  The cases change the masks in each way

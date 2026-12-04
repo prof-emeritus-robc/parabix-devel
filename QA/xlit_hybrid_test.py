@@ -2,8 +2,8 @@
 #  Part of the Parabix Project, under the Open Software License 3.0.
 #  SPDX-License-Identifier: OSL-3.0
 #
-#  xlit: the hybrid of UTF-8 mode (--hybrid-groups; doc/masked-transforms-plan.md
-#  step 16, option C): a conversion group decided one position per character,
+#  xlit: the hybrid of UTF-8 mode (--hybrid-groups; doc/xlit.md §3):
+#  a conversion group decided one position per character,
 #  on classes computed on the bytes, and applied to the bytes by selectors.  Its
 #  output must equal Unicode mode's.  The cases (with DivCode off, so that the
 #  hybrid applies the groups DivCode could also plan) are string rules with

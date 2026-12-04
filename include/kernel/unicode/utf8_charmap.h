@@ -50,7 +50,7 @@ StreamSet * UTF8_CharMapPipeline(PipelineBuilder & P, const UTF8_CharMap & map, 
                                  const UCD::UnicodeSet & contextual = UCD::UnicodeSet(), StreamSet * Applies = nullptr,
                                  StreamSet * Within = nullptr, PositionMap * Positions = nullptr);
 
-//  A map by selectors (doc/masked-transforms-plan.md, step 16): Selectors give
+//  A map by selectors (doc/xlit.md §3): Selectors give
 //  a number at the last byte of each character (0: the character is copied;
 //  s: it is replaced by strings[s - 1], empty to delete it), as computed
 //  elsewhere (e.g. by the rules of a transform matched one position per

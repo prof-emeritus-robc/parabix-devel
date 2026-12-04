@@ -4,7 +4,7 @@
  */
 
 //  thai_break: ICU's Any-BreakInternal under Thai-Latin's filter, by the
-//  bitstream kernels of kernel.unicode.thai (doc/thai-break-plan.md): the
+//  bitstream kernels of kernel.unicode.thai (doc/xlit.md §8): the
 //  UTF-8 input with a space inserted at each Thai word break.  For testing
 //  the kernels against QA/thai_break_ref.py (QA/thai_break_check.py --tool).
 //

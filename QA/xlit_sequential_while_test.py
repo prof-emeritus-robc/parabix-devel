@@ -6,13 +6,13 @@
 #  or cyclic overlaps, TransformStep::sequentialSelection), with string rules
 #  whose before contexts are matched against the converted text, selected in
 #  the correction kernel's While loop (FusedRulesConfig::sequential;
-#  doc/round-replacement.md step 6) instead of staged
+#  doc/xlit.md §5.2) instead of staged
 #  rounds of matching, LeftmostMatches and applying kernels.  The loop is exact
 #  at any chain length: chains of conversions longer than the rounds, also
 #  across blocks.  The expected results are ICU's (createFromRules, each line
 #  a text; those with runs also ICU4J's).  The staged rounds (removed in
 #  step 4) failed the chains of 9 or more.  String rules with runs (of a set) are decided in
-#  the loop as well (doc/round-replacement.md, remaining rounds, step 2).
+#  the loop as well (doc/xlit.md §5.2).
 #
 #  xlit_sequential_while_test.py <xlit binary> [--extended-testing]
 

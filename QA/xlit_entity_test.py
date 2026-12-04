@@ -3,7 +3,7 @@
 #  SPDX-License-Identifier: OSL-3.0
 #
 #  xlit --entity-groups: conversion groups applied by their entity plans
-#  (doc/ldml-entity-groups-plan.md, steps 2 to 4, in Unicode mode and in UTF-8
+#  (doc/xlit.md §5.5, in Unicode mode and in UTF-8
 #  mode, where a group is matched one position per character on classes of
 #  the bytes and its results applied as selectors (the hybrid); rules that
 #  begin within others' matches selected in stages, and those on cycles in a

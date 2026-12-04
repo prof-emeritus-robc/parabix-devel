@@ -4,7 +4,7 @@
  */
 
 //  Entity plans: a conversion group planned on its named entities, without
-//  expanding them into their members (see doc/ldml-entity-groups-plan.md).
+//  expanding them into their members (see doc/xlit.md §5.5).
 //
 //  The rules are taken as written, in their order (the forward rules, before
 //  capture elimination, order disambiguation or expansion).  Each set of a

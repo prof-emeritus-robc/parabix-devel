@@ -3,7 +3,7 @@
 #  SPDX-License-Identifier: OSL-3.0
 #
 #  thai_break_equations.py: the bitstream formulation of Any-BreakInternal
-#  under Thai-Latin's filter (doc/thai-break-plan.md §3, step 2), executed
+#  under Thai-Latin's filter (doc/xlit.md §8), executed
 #  in Python and checked against the reference model QA/thai_break_ref.py.
 #
 #  A text is its UTF-8 bytes; a stream is a Python integer, bit i for byte

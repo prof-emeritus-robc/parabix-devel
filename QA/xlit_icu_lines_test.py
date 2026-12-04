@@ -3,7 +3,7 @@
 #  SPDX-License-Identifier: OSL-3.0
 #
 #  xlit --lines with the transforms or steps that ICU applies
-#  (doc/masked-transforms-plan.md, step 11): in one run, without a pipeline
+#  (doc/xlit.md §4): in one run, without a pipeline
 #  run (or a pipe) for each line.  A transform that ICU applies as a whole
 #  (a rules file xlit does not implement), and the built-in ICU
 #  applies (Any-BreakInternal), are applied by ICU to each
@@ -12,7 +12,7 @@
 #  the lines (as regions) and its ICU stages line by line.  The expected
 #  results are ICU's (each line a text); the plan must say one run.  The
 #  built-ins Any-Name and Name-Any, and Thai-Latn, whose Any-BreakInternal is
-#  applied by xlit's Thai kernels (doc/thai-break-plan.md), are xlit's own
+#  applied by xlit's Thai kernels (doc/xlit.md §8), are xlit's own
 #  (see NATIVE), each line a region; with --native-thai-break=0, Thai-Latn
 #  has its Any-BreakInternal applied by ICU line by line (THAI_ICU).
 #  Skipped if xlit is built without ICU.

@@ -279,7 +279,7 @@ def run_plans(args, entries, names):
 
 #  The kernel counts of the transforms of names (see xlit --kernel-counts):
 #  with xlit's default plans (with shape groups, where they take fewer
-#  kernels, see doc/ldml-shape-groups-report.md), and with the regular plans
+#  kernels, see doc/xlit.md §5.6), and with the regular plans
 #  only (--apply-shape-groups=0, in kernels-regular/).
 def run_kernel_counts(args, entries, names, regular=False):
     key = 'kernels_regular' if regular else 'kernels'
@@ -665,7 +665,7 @@ def summary(entries):
               'of these groups; kernels: of the whole transform, including its filters and the transforms it '
               'uses, transitively (xlit --kernel-counts; implementable transforms only).  These are counted '
               'with xlit\'s default plans (--apply-shape-groups=1: each segment by its shape groups where they '
-              'take fewer kernels, see [ldml-shape-groups-report.md](ldml-shape-groups-report.md)); '
+              'take fewer kernels, see [xlit.md](xlit.md) §5.6); '
               'regular kernels: of the whole transform with the regular plans only (--apply-shape-groups=0), '
               'where they differ.  The tests are run with the default plans.\n')
     md.append('| Transform | file | status | own problem classes (rules) | uses | tests | groups | rules | group kernels | kernels | regular kernels |')

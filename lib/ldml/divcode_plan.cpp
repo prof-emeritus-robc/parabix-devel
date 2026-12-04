@@ -663,7 +663,7 @@ DivCodePlan planDivCodeGroup(const TransformStep & step, const DivCodeOptions & 
         }
     }
 
-    //  Completion (doc/ldml-divcode-plan.md §11, fallback 2): a family whose
+    //  Completion (doc/xlit.md §5.4): a family whose
     //  before contexts miss some converted characters (or the text boundary),
     //  for an after region, is completed by a synthetic rule for them, whose
     //  result is what the rules of the group give its text there.  That result

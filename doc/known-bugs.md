@@ -57,3 +57,22 @@ An entry is removed when its bug is fixed; the fixing commit says so.
   *Last confirmed:* 2026-12-02 at `459433eb7`: on 5,000 random Italian-like
   lines, it-ja differs from ICU on 169 lines and it-am on 140, all of them
   these two cases.
+
+- **`--capture-strings=0` within a global filter adds a gemination mark in
+  am_FONIPA-am.** With the rules
+
+  ```
+  :: [ .acdefjmoíðȸȹɔɕəɨɸɽɾʂʈʊʐʑʒʣʦʨʷˌ̝̥̪̰̼̊͆βᵐ] ;
+  :: am-t-am-fonipa ;
+  ```
+
+  in a rules file, the input `fːo` (U+0066 U+02D0 U+006F, no final line
+  break) gives `ፍːኦ፟` (U+134D U+02D0 U+12A6 U+135F) with
+  `xlit --capture-strings=0 --rules-file=RULES INPUT`, in Unicode
+  (`--utf8-mode=0`) and UTF-8 mode, at any segment size. With the default
+  `--capture-strings=1` it gives `ፍːኦ`, as ICU does (`--use-ICU=.*`, with
+  the transform named `am_FONIPA-am`). Without the filter, both settings give
+  ICU's `ፎ፟`. Found by the combinatorial tester (anomaly `859c10cfc0`,
+  2026-11-20, in `~/.parabix/tconv-ct`), where it was attributed to
+  `-segment-size=1`. *Last confirmed:* 2026-12-04 with build22's xlit
+  (built 2026-12-03 from `9daf7b7f0`).

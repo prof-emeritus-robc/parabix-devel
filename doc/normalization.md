@@ -104,6 +104,26 @@ default), `NFD_Masked` (UTF-8, with a mask, focused or in place) and `NFD_U21`
 routes with `-NoFocus` and `-nfd-u21`, and test the masked routes with the hidden
 `-nfd-mask=<hex ranges>` and `-nfd-mask-select=inside|outside`.
 
+`NFD_PipelineBuilder::setHangulSyllables(false)` leaves the Hangul syllables as
+they are in every route: they leave the insertion classes and the focus, and the
+Hangul stages (`LVT_Indexes`, `LVT2NFD`) are not built. It is for masks that hold
+no syllable, as FCD's regions.
+
+### FCD
+
+Any-FCD decomposes only the regions that fail the FCD test. A violation is a
+character whose leading class (lccc, the ccc of the first character of its NFD)
+is nonzero and below the trailing class (tccc) of the character before it. Its
+region runs from the last possible start before it (a character with lccc = 0,
+or one after a character with tccc ≤ 1) through the nonstarters after the
+violation (`FCD_Violations`, `IndexedShiftBack`, `FCD_Regions`). The regions are
+then decomposed by the masked NFD. `FCD_RegionMask` finds them on the 21-bit
+basis. `FCD_U8_RegionMask` finds them on UTF-8, with the classes at first bytes,
+the previous character reached by `IndexedAdvance` over the first bytes, and the
+regions covering every byte of their characters. A Hangul syllable has lccc =
+tccc = 0, so no region contains one (the character after it is always a possible
+start), and FCD's decomposition is built without the Hangul stages.
+
 ## 4. NFC
 
 ### The pipeline

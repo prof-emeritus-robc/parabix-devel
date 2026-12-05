@@ -207,11 +207,20 @@ void UpdateBitXfrms(pablo::PabloBuilder & pb,
 //  tccc <= 1 if later, and ends before the next character with lccc = 0.
 //  FCD_RegionMask marks the regions of a U21-indexed text; the regions,
 //  decomposed with NFD within them (NFD_U21 with the regions as its mask), give
-//  the FCD.  With a Mask, each run of it is tested by itself: the characters
-//  outside it have lccc = tccc = 0, so no region extends across them (regions
-//  may still begin on one; intersect them with the mask).
+//  the FCD.  No Hangul syllable is in a region (its lccc and tccc are 0, so a
+//  region begins after it): the decomposition needs no Hangul stages (see
+//  NFD_PipelineBuilder::setHangulSyllables).  With a Mask, each run of it is
+//  tested by itself: the characters outside it have lccc = tccc = 0, so no
+//  region extends across them (intersect the regions with the mask).
 //
 void FCD_RegionMask(PipelineBuilder & P, StreamSet * U21, StreamSet * Regions, StreamSet * Mask = nullptr);
+
+//  FCD_RegionMask of UTF-8 text (the basis bits): the regions mark every byte
+//  of their characters, and so must a Mask.  The regions, decomposed with NFD
+//  within them (NFD_PipelineBuilder::NFD_Masked), give the FCD.  No Hangul
+//  syllable is in a region (lccc = tccc = 0: a region begins after one), so
+//  the decomposition needs no Hangul stages (setHangulSyllables(false)).
+void FCD_U8_RegionMask(PipelineBuilder & P, StreamSet * U8_Basis, StreamSet * Regions, StreamSet * Mask = nullptr);
 
 // NFC Support
 //
@@ -263,7 +272,8 @@ public:
     // The characters that the decomposition changes.
     re::CC * Decomposable_CC();
     std::vector<re::CC *> NFD_Insertion_BixNumCCs();
-    std::vector<re::CC *> UTF8_Insertion_BixNumCCs();
+    //  (Without the Hangul syllables if hangul is false.)
+    std::vector<re::CC *> UTF8_Insertion_BixNumCCs(bool hangul = true);
     std::vector<re::CC *> UTF8_Deletion_BixNumCCs();
     unicode::BitTranslationSets NFD_1st_BitXorCCs();
     unicode::BitTranslationSets NFD_2nd_BitCCs();
@@ -291,6 +301,13 @@ public:
 
     // Mark the last byte (Advance) or the first byte (LookAhead) of each UTF-8 sequence.
     void setBitMovement(pablo::BitMovementMode m) { mBitMovement = m; }
+
+    //  Whether the Hangul syllables are decomposed (the default).  Without them,
+    //  every stage leaves them as they are (as characters without a decomposition),
+    //  and the Hangul stages (LVT_Indexes, LVT2NFD) are not built: for a text or
+    //  a mask that holds none, as FCD's regions (see FCD_RegionMask).
+    void setHangulSyllables(bool hangul) { mHangul = hangul; }
+    bool hangulSyllables() const { return mHangul; }
 
     //  NFD (NFKD) of a 21-bit basis.  With a mask (a stream of the positions of
     //  U21_Basis), each run of the mask is normalized by itself: only its
@@ -357,6 +374,7 @@ private:
                           StreamSet * Mask, StreamSet * OutputMask);
 
     unsigned mFillRunGaps = 0;
+    bool mHangul = true;
     pablo::BitMovementMode mBitMovement;
     PipelineBuilder & mPB;
     NFD_BixData NFD_Data;

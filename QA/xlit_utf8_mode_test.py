@@ -42,6 +42,10 @@ UTF8 = {
     # expansions at title positions (ǆ, ﬃ, ŉ, ß) and lowercase ones (İ),
     # Final_Sigma, word separators, apostrophes, digits and 4-byte letters
     "Any-Title": "abcABCǆǄﬃŉßİΣΟσς  '’-_:3\r\nაᲐ\U00010400\U00010428\U0001E900",
+    # FCD: the regions failing the FCD test decomposed (precomposed characters
+    # with nonzero trailing classes, marks out of order, U+0344 and U+0F73 with
+    # nonzero leading classes, 4-byte marks), Hangul syllables left as they are
+    "Any-FCD": "éǖṩ\u0344\u0f73\u0301\u0300\u0323\u0345\u05b0\u3099가각힛\u1100\u1161\U0001D15E\U0001D165",
     "Deva-Beng": "कखगघचजटडतदनपबमयरलवशसह़ािीुूेैोौं\u0301",
 }
 UNICODE = ["Hira-Latn"]

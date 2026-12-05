@@ -139,7 +139,7 @@ What runs on code units:
   selector with `UTF8_SelectorKept`. A rule replacing a character by itself writes
   no selector (an XOR of 0 in Unicode mode, but a selector would combine with
   another rule's).
-- **Built-ins** on bytes: the normalizations, case maps (Any-Lower, Any-Upper,
+- **Built-ins** on bytes: the normalizations (Any-FCD included), case maps (Any-Lower, Any-Upper,
   Any-CaseFold, Any-Title), Hex and Name transforms, Any-Remove, Thai word
   breaks. Any-Title decides its positions in character space, as the hybrid
   does: the word boundaries by the engine with Unicode indexing, the Cased class
@@ -457,7 +457,7 @@ Shape groups are chosen per segment, by kernel count, before any of these.
 | built-in | how |
 |---|---|
 | Any-NFD, Any-NFKD, Any-NFC, Any-NFKC | the normalization library, focused, UTF-8 or 21-bit, within masks ([normalization.md](normalization.md)) |
-| Any-FCD | NFD of the regions failing the FCD test (`FCD_RegionMask`), the rest as it is |
+| Any-FCD | NFD of the regions failing the FCD test (`FCD_U8_RegionMask` on the code units, `FCD_RegionMask` on the code points), the rest as it is; masked NFD without the Hangul stages ([normalization.md](normalization.md) §3) |
 | Any-FCC | NFD, then masked NFC in passes over the starters and the characters after them |
 | Any-Lower, Any-Upper, Any-CaseFold | the `lc`, `uc`, `cf` string mappings, with Final_Sigma for Lower; in UTF-8 mode, character maps of the characters that change (`fullCaseMap`) |
 | Any-Title | Unicode toTitlecase (Chapter 3, R3) with UAX #29 word boundaries, not ICU's words ([ICU-uconv-CLDR-issues.md](ICU-uconv-CLDR-issues.md)); UTF-8 or 21-bit, within masks |

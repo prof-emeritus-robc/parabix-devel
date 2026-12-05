@@ -72,13 +72,22 @@ static std::vector<UCD::UnicodeSet> FCD_ClassSets() {
 //    FirstV: the first violation after each position of C (a violation is never
 //       in C, since tccc(v - 1) > lccc(v) >= 1).
 //  Output: Index = C | FirstV, FirstV and NZ.
+//  On UTF-8 (given the basis bits), the classes are at the first byte of each
+//  character, and so are the outputs, but NZ, which also marks the other bytes
+//  of every character (so that FCD_Regions marks every byte of the regions).
+//  The previous character is that of the previous first byte (IndexedAdvance).
 class FCD_Violations : public PabloKernel {
 public:
     FCD_Violations(LLVMTypeSystemInterface & ts, StreamSet * Classes,
-                   StreamSet * Index, StreamSet * FirstV, StreamSet * NonStarters)
-    : PabloKernel(ts, "FCD_Violations" + std::to_string(Classes->getNumElements()),
-                  {Binding{"Classes", Classes}},
-                  {Binding{"Index", Index}, Binding{"FirstV", FirstV}, Binding{"NonStarters", NonStarters}}) {}
+                   StreamSet * Index, StreamSet * FirstV, StreamSet * NonStarters, StreamSet * U8_Basis = nullptr)
+    : PabloKernel(ts, "FCD_Violations" + std::to_string(Classes->getNumElements()) + (U8_Basis ? "_u8" : ""),
+                  [&] {
+                      Bindings in{Binding{"Classes", Classes}};
+                      if (U8_Basis) in.emplace_back("basis", U8_Basis);
+                      return in;
+                  }(),
+                  {Binding{"Index", Index}, Binding{"FirstV", FirstV}, Binding{"NonStarters", NonStarters}}),
+      mU8(U8_Basis != nullptr) {}
 protected:
     void generatePabloMethod() override {
         PabloBuilder pb(getEntryScope());
@@ -87,14 +96,27 @@ protected:
         BixNum LCCC(classes.begin(), classes.begin() + bits);
         BixNum TCCC(classes.begin() + bits, classes.end());
         BixNumCompiler bnc(pb);
+        //  The positions of the characters, and the value at the previous one.
+        PabloAST * firsts = nullptr;
+        auto previous = [&](PabloAST * s) {return mU8 ? pb.createIndexedAdvance(s, firsts, 1) : pb.createAdvance(s, 1);};
+        if (mU8) {
+            const std::vector<PabloAST *> basis = getInputStreamSet("basis");
+            //  (Not a continuation byte, 10xxxxxx.)
+            firsts = pb.createInFile(pb.createNot(pb.createAnd(basis[7], pb.createNot(basis[6]))));
+        }
         PabloAST * const NZ = pb.createInFile(bnc.NEQ(LCCC, 0));
         BixNum TCCC_prev(bits);
-        for (unsigned i = 0; i < bits; i++) TCCC_prev[i] = pb.createAdvance(TCCC[i], 1);
+        for (unsigned i = 0; i < bits; i++) TCCC_prev[i] = previous(TCCC[i]);
         PabloAST * const V = pb.createAnd(NZ, bnc.UGT(TCCC_prev, LCCC));
         //  tccc <= 1: the enumeration indexes of NR (0) and OV (1).
-        PabloAST * const B = bnc.ULE(TCCC, 1);
-        PabloAST * const SOT = pb.createNot(pb.createAdvance(pb.createOnes(), 1));
-        PabloAST * const C = pb.createInFile(pb.createOr3(pb.createNot(NZ), pb.createAdvance(B, 1), SOT));
+        PabloAST * B = bnc.ULE(TCCC, 1);
+        PabloAST * SOT = pb.createNot(pb.createAdvance(pb.createOnes(), 1));
+        if (mU8) {
+            B = pb.createAnd(B, firsts);
+            SOT = pb.createAnd(firsts, pb.createNot(previous(firsts)));
+        }
+        PabloAST * C = pb.createInFile(pb.createOr3(pb.createNot(NZ), previous(B), SOT));
+        if (mU8) C = pb.createAnd(C, firsts);
         PabloAST * const notC = pb.createNot(C);
         //  The violations after another one in the same span (without a C between).
         PabloAST * const laterV = pb.createMatchStar(pb.createAnd(pb.createAdvance(V, 1), notC), notC);
@@ -102,12 +124,17 @@ protected:
         Var * const Index = getOutputStreamVar("Index");
         pb.createAssign(pb.createExtract(Index, pb.getInteger(0)), pb.createOr(C, FirstV));
         pb.createAssign(pb.createExtract(getOutputStreamVar("FirstV"), pb.getInteger(0)), FirstV);
-        pb.createAssign(pb.createExtract(getOutputStreamVar("NonStarters"), pb.getInteger(0)), NZ);
+        PabloAST * const nonStarters = mU8 ? pb.createInFile(pb.createOr(NZ, pb.createNot(firsts))) : NZ;
+        pb.createAssign(pb.createExtract(getOutputStreamVar("NonStarters"), pb.getInteger(0)), nonStarters);
     }
+private:
+    const bool mU8;
 };
 
 //  The regions to decompose: from each start, through the run of non-starters
-//  that follows it (up to the next character with lccc = 0).
+//  that follows it (up to the next character with lccc = 0).  (On UTF-8, the
+//  non-starters include every byte after the first of each character: the
+//  regions are then of all the bytes of their characters.)
 class FCD_Regions : public PabloKernel {
 public:
     FCD_Regions(LLVMTypeSystemInterface & ts, StreamSet * Starts, StreamSet * NonStarters, StreamSet * Regions)
@@ -145,6 +172,27 @@ void FCD_RegionMask(PipelineBuilder & P, StreamSet * U21, StreamSet * Regions, S
     P.CreateKernelCall<FCD_Violations>(Classes, Index, FirstV, NonStarters);
     //  Each first violation moves back to the previous index position: the
     //  position of C beginning its span.
+    StreamSet * const Starts = P.CreateStreamSet(1);
+    P.CreateKernelCall<IndexedShiftBack>(Index, FirstV, Starts);
+    P.CreateKernelCall<FCD_Regions>(Starts, NonStarters, Regions);
+}
+
+void FCD_U8_RegionMask(PipelineBuilder & P, StreamSet * U8_Basis, StreamSet * Regions, StreamSet * Mask) {
+    std::vector<re::CC *> ccs;
+    for (const UCD::UnicodeSet & s : FCD_ClassSets()) ccs.push_back(re::makeCC(s, &cc::Unicode));
+    //  The classes at the first byte of each character (LookAhead); outside the
+    //  mask, zeroed, as in FCD_RegionMask.
+    StreamSet * const Classes = P.CreateStreamSet(ccs.size());
+    if (Mask) {
+        P.CreateKernelCall<CharClassesKernel>(ccs, U8_Basis, StreamMask{Mask, MaskKind::Zeroing}, Classes, BitMovementMode::LookAhead);
+    } else {
+        P.CreateKernelCall<CharClassesKernel>(ccs, U8_Basis, Classes, BitMovementMode::LookAhead);
+    }
+    StreamSet * const Index = P.CreateStreamSet(1);
+    StreamSet * const FirstV = P.CreateStreamSet(1);
+    StreamSet * const NonStarters = P.CreateStreamSet(1);
+    P.CreateKernelCall<FCD_Violations>(Classes, Index, FirstV, NonStarters, U8_Basis);
+    //  (The index positions are first bytes: the start found is a first byte.)
     StreamSet * const Starts = P.CreateStreamSet(1);
     P.CreateKernelCall<IndexedShiftBack>(Index, FirstV, Starts);
     P.CreateKernelCall<FCD_Regions>(Starts, NonStarters, Regions);

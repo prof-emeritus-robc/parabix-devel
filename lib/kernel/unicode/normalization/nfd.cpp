@@ -64,6 +64,18 @@ const unsigned L_Index_bits = 5;
 const unsigned V_Index_bits = 5;
 const unsigned T_Index_bits = 5;
 
+//  The Hangul syllables (decomposed algorithmically, not by dm).
+static UCD::UnicodeSet HangulSyllables() {
+    return UCD::UnicodeSet(Hangul::SBase, Hangul::MaxPrecomposed);
+}
+
+//  Without the Hangul syllables (see NFD_PipelineBuilder::setHangulSyllables):
+//  the sets with the syllables removed.
+static void RemoveHangulSyllables(unicode::BitTranslationSets & sets) {
+    const UCD::UnicodeSet syllables = HangulSyllables();
+    for (UCD::UnicodeSet & set : sets) set = set - syllables;
+}
+
 
 NFD_BixData::NFD_BixData(UCD::DecompositionOptions opt) {
     UCD::NFD_Engine NFD_engine(opt);
@@ -123,17 +135,20 @@ std::vector<re::CC *> NFD_BixData::NFD_Insertion_BixNumCCs() {
             re::makeCC(BixNumCCs[1], &cc::Unicode)};
 }
 
-std::vector<re::CC *> NFD_BixData::UTF8_Insertion_BixNumCCs() {
-    // At least 4 bits (Hangul LVT syllables need 6 bytes); compatibility
-    // decompositions need more.
+std::vector<re::CC *> NFD_BixData::UTF8_Insertion_BixNumCCs(bool hangul) {
+    // With the Hangul syllables, at least 4 bits (LVT syllables need 6 bytes);
+    // compatibility decompositions need more.
+    const UCD::UnicodeSet syllables = HangulSyllables();
     unsigned maxInsert = 0;
     for (auto p : mUTF8_expansion) {
+        if (!hangul && syllables.contains(p.first)) continue;
         maxInsert = std::max(maxInsert, p.second);
     }
-    unsigned bits = 4;
+    unsigned bits = hangul ? 4 : 1;
     while ((maxInsert >> bits) != 0) bits++;
     unicode::BitTranslationSets BixNumCCs(bits);
     for (auto p : mUTF8_expansion) {
+        if (!hangul && syllables.contains(p.first)) continue;
         auto insert_amt = p.second;
         for (unsigned i = 0; i < BixNumCCs.size(); i++) {
             unsigned bit = 1u << i;
@@ -142,12 +157,14 @@ std::vector<re::CC *> NFD_BixData::UTF8_Insertion_BixNumCCs() {
             }
         }
     }
-    // Each LV combination requires 3 additional bytes on decompositon; set bits 0 and 1.
-    BixNumCCs[0] = BixNumCCs[0] + mHangul_Precomposed_LV;
-    BixNumCCs[1] = BixNumCCs[1] + mHangul_Precomposed_LV;
-    // Each LVT combination requires 6 additional bytes on decompositon; set bits 1 and 2.
-    BixNumCCs[1] = BixNumCCs[1] + mHangul_Precomposed_LVT;
-    BixNumCCs[2] = BixNumCCs[2] + mHangul_Precomposed_LVT;
+    if (hangul) {
+        // Each LV combination requires 3 additional bytes on decompositon; set bits 0 and 1.
+        BixNumCCs[0] = BixNumCCs[0] + mHangul_Precomposed_LV;
+        BixNumCCs[1] = BixNumCCs[1] + mHangul_Precomposed_LV;
+        // Each LVT combination requires 6 additional bytes on decompositon; set bits 1 and 2.
+        BixNumCCs[1] = BixNumCCs[1] + mHangul_Precomposed_LVT;
+        BixNumCCs[2] = BixNumCCs[2] + mHangul_Precomposed_LVT;
+    }
     std::vector<re::CC *> ccs;
     for (const auto & set : BixNumCCs) {
         ccs.push_back(re::makeCC(set, &cc::Unicode));
@@ -608,13 +625,14 @@ static BitMovementMode SpanMode(BitMovementMode m) {
 
 
 //  NFD or NFKD on the 21-bit basis (see NFD_U21_Pipeline): the decompositions,
-//  the Hangul syllables decomposed, and the canonical ordering of the runs of
-//  nonzero combining classes.  Within a mask, only the characters of the mask
-//  are decomposed, and only the runs of the mask (with the positions inserted
-//  for the decompositions of its characters) are ordered: a character outside
-//  the mask is unchanged, and none moves across it.
+//  the Hangul syllables decomposed (unless hangul is false: then they are left
+//  as they are, and the Hangul stages are not built), and the canonical
+//  ordering of the runs of nonzero combining classes.  Within a mask, only the
+//  characters of the mask are decomposed, and only the runs of the mask (with
+//  the positions inserted for the decompositions of its characters) are
+//  ordered: a character outside the mask is unchanged, and none moves across it.
 static StreamSet * U21_Decomposition(PipelineBuilder & P, UCD::DecompositionOptions form, StreamSet * U21_Basis,
-                                     StreamSet * Mask, StreamSet ** SpreadMaskOut) {
+                                     StreamSet * Mask, StreamSet ** SpreadMaskOut, bool hangul) {
     PipelineBuilder & mPB = P;     // (for SHOW_STREAM, SHOW_BIXNUM)
     // Now we have a Unicode-indexed representation of all significant
     // sequences for NFD processing.
@@ -622,6 +640,7 @@ static StreamSet * U21_Decomposition(PipelineBuilder & P, UCD::DecompositionOpti
     // Expand to make room for decompositions.
     auto insert_ccs = NFD_engine.UnicodeInsertLengthBixNumSets();
     auto bit_translate_ccs = NFD_engine.UnicodeBitTransformSets();
+    if (!hangul) RemoveHangulSyllables(insert_ccs);
 
     StreamSet * SpreadMask = nullptr;
     StreamSet * NFD_Basis = U21_CharToShortStringPipeline(P, insert_ccs, bit_translate_ccs, U21_Basis, Mask, &SpreadMask);
@@ -638,25 +657,27 @@ static StreamSet * U21_Decomposition(PipelineBuilder & P, UCD::DecompositionOpti
         Mask = Expanded;
     }
 
-    //  The Hangul decomposition algorithm calculates replacements for LV and
-    //  LVT characters using calculations based on three 5-bit indexes for
-    //  the L, V and T characters.
-    StreamSet * const LIndexBixNum = P.CreateStreamSet(L_Index_bits);
-    StreamSet * const VIndexBixNum = P.CreateStreamSet(V_Index_bits);
-    StreamSet * const TIndexBixNum = P.CreateStreamSet(T_Index_bits);
-    P.CreateKernelCall<LVT_Indexes>(NFD_Basis, LIndexBixNum, VIndexBixNum, TIndexBixNum);
-    SHOW_BIXNUM(LIndexBixNum);
-    SHOW_BIXNUM(VIndexBixNum);
-    SHOW_BIXNUM(TIndexBixNum);
+    if (hangul) {
+        //  The Hangul decomposition algorithm calculates replacements for LV and
+        //  LVT characters using calculations based on three 5-bit indexes for
+        //  the L, V and T characters.
+        StreamSet * const LIndexBixNum = P.CreateStreamSet(L_Index_bits);
+        StreamSet * const VIndexBixNum = P.CreateStreamSet(V_Index_bits);
+        StreamSet * const TIndexBixNum = P.CreateStreamSet(T_Index_bits);
+        P.CreateKernelCall<LVT_Indexes>(NFD_Basis, LIndexBixNum, VIndexBixNum, TIndexBixNum);
+        SHOW_BIXNUM(LIndexBixNum);
+        SHOW_BIXNUM(VIndexBixNum);
+        SHOW_BIXNUM(TIndexBixNum);
 
-    // Given the L, V and T indexes, the replacements for LV and LVT characters
-    // can be calculated to determine the correct 21-bit representations at
-    // <L, V> and <L, V, T> positions (within the mask).
-    StreamSet * const Hangul_NFD_Basis = P.CreateStreamSet(21, 1);
-    P.CreateKernelCall<LVT2NFD>(NFD_Basis, LIndexBixNum, VIndexBixNum, TIndexBixNum, Hangul_NFD_Basis, Mask);
-    SHOW_BIXNUM(Hangul_NFD_Basis);
+        // Given the L, V and T indexes, the replacements for LV and LVT characters
+        // can be calculated to determine the correct 21-bit representations at
+        // <L, V> and <L, V, T> positions (within the mask).
+        StreamSet * const Hangul_NFD_Basis = P.CreateStreamSet(21, 1);
+        P.CreateKernelCall<LVT2NFD>(NFD_Basis, LIndexBixNum, VIndexBixNum, TIndexBixNum, Hangul_NFD_Basis, Mask);
+        SHOW_BIXNUM(Hangul_NFD_Basis);
 
-    NFD_Basis = Hangul_NFD_Basis;
+        NFD_Basis = Hangul_NFD_Basis;
+    }
 
     UCD::EnumeratedPropertyObject * enumObj = llvm::cast<UCD::EnumeratedPropertyObject>(getPropertyObject(UCD::ccc));
     StreamSet * const CCC_Basis = P.CreateStreamSet(enumObj->GetEnumerationBasisSets().size(), 1);
@@ -680,11 +701,11 @@ static StreamSet * U21_Decomposition(PipelineBuilder & P, UCD::DecompositionOpti
 }
 
 StreamSet * NFD_PipelineBuilder::NFD_U21_Pipeline(StreamSet * U21_Basis, StreamSet * Mask, StreamSet ** SpreadMask) {
-    return U21_Decomposition(mPB, UCD::DecompositionOptions::NFD, U21_Basis, Mask, SpreadMask);
+    return U21_Decomposition(mPB, UCD::DecompositionOptions::NFD, U21_Basis, Mask, SpreadMask, mHangul);
 }
 
 StreamSet * NFD_PipelineBuilder::NFKD_U21_Pipeline(StreamSet * U21_Basis, StreamSet * Mask, StreamSet ** SpreadMask) {
-    return U21_Decomposition(mPB, UCD::DecompositionOptions::NFKD, U21_Basis, Mask, SpreadMask);
+    return U21_Decomposition(mPB, UCD::DecompositionOptions::NFKD, U21_Basis, Mask, SpreadMask, mHangul);
 }
 
 //  With a mask, the candidates within it: the decomposables outside it are not,
@@ -767,7 +788,7 @@ void NFD_PipelineBuilder::DetermineNFKD_WorkSelection(StreamSet * BasisBits, Str
 void NFD_PipelineBuilder::ComputeNFKD_WorkPlacementMask(StreamSet * BasisBits, StreamSet * WorkSelectionMask, StreamSet * FinalWorkPlacementMask,
                                                         StreamSet * Mask) {
     mPB.SetStageLabel("placement");
-    ComputeWorkPlacement(mPB, NFKD_Data().UTF8_Insertion_BixNumCCs(), NFKD_Data().UTF8_Deletion_BixNumCCs(), BasisBits, WorkSelectionMask, FinalWorkPlacementMask, mBitMovement, Mask);
+    ComputeWorkPlacement(mPB, NFKD_Data().UTF8_Insertion_BixNumCCs(mHangul), NFKD_Data().UTF8_Deletion_BixNumCCs(), BasisBits, WorkSelectionMask, FinalWorkPlacementMask, mBitMovement, Mask);
     SHOW_STREAM(FinalWorkPlacementMask);
 }
 
@@ -789,7 +810,7 @@ void NFD_PipelineBuilder::NFD_FilterStage(StreamSet * BasisBits, StreamSet * Wor
 void NFD_PipelineBuilder::ComputeWorkPlacementMask(StreamSet * BasisBits, StreamSet * WorkSelectionMask, StreamSet * FinalWorkPlacementMask,
                                                    StreamSet * Mask) {
     mPB.SetStageLabel("placement");
-    ComputeWorkPlacement(mPB, NFD_Data.UTF8_Insertion_BixNumCCs(), NFD_Data.UTF8_Deletion_BixNumCCs(), BasisBits, WorkSelectionMask, FinalWorkPlacementMask, mBitMovement, Mask);
+    ComputeWorkPlacement(mPB, NFD_Data.UTF8_Insertion_BixNumCCs(mHangul), NFD_Data.UTF8_Deletion_BixNumCCs(), BasisBits, WorkSelectionMask, FinalWorkPlacementMask, mBitMovement, Mask);
     SHOW_STREAM(FinalWorkPlacementMask);
 }
 
@@ -864,7 +885,7 @@ void NFD_PipelineBuilder::U8_Decomposition(UCD::DecompositionOptions form, Strea
         FilterByMask(mPB, WorkingU8index, Mask, Mask21);
     }
     StreamSet * SpreadMask = nullptr;
-    StreamSet * const Results = U21_Decomposition(mPB, form, U21_focus, Mask21, &SpreadMask);
+    StreamSet * const Results = U21_Decomposition(mPB, form, U21_focus, Mask21, &SpreadMask, mHangul);
 
     U21_to_UTF8(mPB, Results, TransformedBasis);
     SHOW_BIXNUM(TransformedBasis);
@@ -941,7 +962,7 @@ StreamSet * NFD_PipelineBuilder::NFD_U21(UCD::DecompositionOptions form, StreamS
     if (OutputMask && Mask == nullptr) llvm::report_fatal_error("NFD_U21: an output mask requires a mask");
     if (!focus) {
         StreamSet * SpreadMask = nullptr;
-        StreamSet * const Result = U21_Decomposition(P, form, U21, Mask, &SpreadMask);
+        StreamSet * const Result = U21_Decomposition(P, form, U21, Mask, &SpreadMask, mHangul);
         if (SpreadMaskOut) *SpreadMaskOut = SpreadMask;
         if (OutputMask) {
             StreamSet * const m = DecomposedMask(P, Mask, SpreadMask);
@@ -966,6 +987,7 @@ StreamSet * NFD_PipelineBuilder::NFD_U21(UCD::DecompositionOptions form, StreamS
         auto * dtObj = cast<UCD::EnumeratedPropertyObject>(UCD::getPropertyObject(UCD::dt));
         decomposable = re::makeCC(dtObj->GetCodepointSet(UCD::DT_ns::Can), &cc::Unicode);
     }
+    if (!mHangul) decomposable = re::makeCC(static_cast<const UCD::UnicodeSet &>(*decomposable) - HangulSyllables(), &cc::Unicode);
     re::CC * const nonzero = re::makeCC(UCD::UnicodeSet(0, 0x10FFFF) - cccObj->GetCodepointSet(UCD::CCC_ns::NR), &cc::Unicode);
     StreamSet * const Candidates = P.CreateStreamSet(2, 1);
     classes({decomposable, nonzero}, Mask, Candidates);
@@ -980,7 +1002,7 @@ StreamSet * NFD_PipelineBuilder::NFD_U21(UCD::DecompositionOptions form, StreamS
         FilterByMask(P, Work, Mask, FocusedMask);
     }
     StreamSet * FocusedSpread = nullptr;
-    StreamSet * const Transformed = U21_Decomposition(P, form, Focused, FocusedMask, &FocusedSpread);
+    StreamSet * const Transformed = U21_Decomposition(P, form, Focused, FocusedMask, &FocusedSpread, mHangul);
     //  The placement: the source with the same insertions at the work (within
     //  the mask), whose expanded work positions are those of the result.
     StreamSet * restriction = Work;
@@ -990,6 +1012,7 @@ StreamSet * NFD_PipelineBuilder::NFD_U21(UCD::DecompositionOptions form, StreamS
     }
     UCD::NFD_Engine engine(form);
     auto insertSets = engine.UnicodeInsertLengthBixNumSets();
+    if (!mHangul) RemoveHangulSyllables(insertSets);
     std::vector<re::CC *> insertCCs;
     for (auto & set : insertSets) insertCCs.push_back(re::makeCC(set, &cc::Unicode));
     StreamSet * const InsertBixNum = P.CreateStreamSet(insertCCs.size(), 1);

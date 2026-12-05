@@ -12165,7 +12165,8 @@ Staged RulePipelineBuilder::barrierNormalization(const std::string & name, Strea
 //  filter, as in ICU, each run of the filtered characters is taken by itself:
 //  the regions are found under the filter's mask (the other characters with
 //  lccc = tccc = 0; with --masked-normalization=0, replaced by the barrier
-//  codepoint), and kept within the filter.
+//  codepoint), and kept within the filter.  No Hangul syllable is in a region:
+//  the decomposition is without the Hangul stages.
 Staged RulePipelineBuilder::fcd(StreamSet * U21) {
     PipelineBuilder & P = mP;
     StreamSet * text = U21;
@@ -12177,7 +12178,10 @@ Staged RulePipelineBuilder::fcd(StreamSet * U21) {
     StreamSet * const Regions = P.CreateStreamSet(1);
     FCD_RegionMask(P, text, Regions, MaskedNormalization ? mask : nullptr);
     SHOW_STREAM(Regions);
-    return maskedNormalization("Any-NFD", U21, Regions);
+    mNFD.setHangulSyllables(false);
+    Staged result = maskedNormalization("Any-NFD", U21, Regions);
+    mNFD.setHangulSyllables(true);
+    return result;
 }
 
 //  The characters visible in a pass of Any-FCC: the starters (ccc = 0) and the
@@ -15752,7 +15756,11 @@ private:
     unsigned mSegments = 0;
     StreamSet * builtIn(const std::string & name, StreamSet * Basis);
     StreamSet * normalization(const std::string & name, StreamSet * Basis);
-    Staged maskedNormalization(const std::string & name, StreamSet * Basis);
+    Staged maskedNormalization(const std::string & name, StreamSet * Basis, StreamSet * selection = nullptr);
+    Staged fcd(StreamSet * Basis);
+    //  Whether the decompositions include the Hangul syllables (not in Any-FCD,
+    //  see NFD_PipelineBuilder::setHangulSyllables).
+    bool mHangulSyllables = true;
     StreamSet * canonicalOrder(const UCD::UnicodeSet & scope, StreamSet * Basis);
     StreamSet * smallNFD(const UCD::UnicodeSet & scope, StreamSet * Basis);
     Staged nameAny(StreamSet * Basis);
@@ -16656,6 +16664,7 @@ static unsigned utf8HexDecodeForms(const std::string & name) {
 
 static bool utf8BuiltIn(const std::string & name) {
     return name == "Any-Null" || name == "Any-NFD" || name == "Any-NFKD" || name == "Any-NFC" || name == "Any-NFKC" ||
+           name == "Any-FCD" ||
            name == "Any-Lower" || name == "Any-Upper" || name == "Any-CaseFold" || name == "Any-Title" ||
            name == "Any-Name" || name == "Name-Any" || name == "Any-Remove" ||
            hexEncoding(name) != nullptr || utf8HexDecodeForms(name) != 0;
@@ -16675,6 +16684,7 @@ StreamSet * UTF8PipelineBuilder::builtIn(const std::string & name, StreamSet * B
         mNFC_Input = NormalizationInput::Any;
         return result;
     }
+    if (name == "Any-FCD") return inStep(fcd(Basis));
     if (name == "Any-Lower" || name == "Any-Upper" || name == "Any-CaseFold") return caseMapping(name, Basis);
     if (name == "Any-Title") return titlecase(Basis);
     if (const HexEncoding * form = hexEncoding(name)) return hexEscapes(*form, Basis);
@@ -16822,6 +16832,7 @@ Staged UTF8PipelineBuilder::hexDecode(unsigned forms, StreamSet * Basis) {
 StreamSet * UTF8PipelineBuilder::normalization(const std::string & name, StreamSet * Basis) {
     PipelineBuilder & P = mP;
     NFD_PipelineBuilder NFD_builder(P);
+    NFD_builder.setHangulSyllables(mHangulSyllables);
     StreamSet * bytes = BytesOf(P, Basis);
     if (name == "Any-NFD") return BasisOf(P, NFD_Bytes(P, NFD_builder, bytes, Basis));
     if (name == "Any-NFKD") return BasisOf(P, NFKD_Bytes(P, NFD_builder, bytes, Basis));
@@ -17008,18 +17019,31 @@ void UTF8PipelineBuilder::pushFilter(const UCD::UnicodeSet & filter, StreamSet *
 //  --masked-normalization=0, the characters outside it (and any barrier in the
 //  text) are replaced in place by the barriers of their lengths, and restored
 //  after the normalization, which keeps the barriers in order.
-Staged UTF8PipelineBuilder::maskedNormalization(const std::string & name, StreamSet * Basis) {
+//  With a selection, the characters normalized are those of the selection
+//  (within the active mask, if any) rather than of the active mask.
+Staged UTF8PipelineBuilder::maskedNormalization(const std::string & name, StreamSet * Basis, StreamSet * selection) {
     PipelineBuilder & P = mP;
+    StreamSet * selected = mMasks.active();
+    if (selection) {
+        if (selected) {
+            StreamSet * const within = P.CreateStreamSet(1);
+            AndCombine(P, selection, selected, within);
+            selected = within;
+        } else {
+            selected = selection;
+        }
+    }
     //  By the masked kernels of the bytes (NFD_Masked, NFC_Masked; focused unless
     //  -NoFocus): as a position map, the bytes of the filter deleted and those
     //  normalized (the output mask) inserted.  NFKC is the masked NFKD, then the
     //  masked NFC of its output mask.
     if (MaskedNormalization && (name == "Any-NFC" || name == "Any-NFD" || name == "Any-NFKD" || name == "Any-NFKC")) {
-        StreamSet * mask = mMasks.active();
+        StreamSet * mask = selected;
         StreamSet * bytes = BytesOf(P, Basis);
         PositionMap positions;
         if (name != "Any-NFC") {
             NFD_PipelineBuilder NFD_builder(P);
+            NFD_builder.setHangulSyllables(mHangulSyllables);
             const auto form = name == "Any-NFD" ? UCD::DecompositionOptions::NFD : UCD::DecompositionOptions::NFKD;
             StreamSet * const OutMask = P.CreateStreamSet(1);
             bytes = NFD_builder.NFD_Masked(form, NormalizationFocusOptions(), bytes, Basis, mask, OutMask);
@@ -17050,11 +17074,11 @@ Staged UTF8PipelineBuilder::maskedNormalization(const std::string & name, Stream
     };
     StreamSet * const notBarriers = P.CreateStreamSet(1);
     Invert(P, barrierSpans(Basis), notBarriers);
-    StreamSet * const selected = P.CreateStreamSet(1);
-    AndCombine(P, mMasks.active(), notBarriers, selected);
-    StreamSet * const unselected = mMasks.complement(selected);
+    StreamSet * const normalized = P.CreateStreamSet(1);
+    AndCombine(P, selected, notBarriers, normalized);
+    StreamSet * const unselected = mMasks.complement(normalized);
     StreamSet * const Work = P.CreateStreamSet(8);
-    P.CreateKernelCall<UTF8_ReplaceUnselected>(Basis, selected, Work);
+    P.CreateKernelCall<UTF8_ReplaceUnselected>(Basis, normalized, Work);
     StreamSet * const Normalized = normalization(name, Work);
     StreamSet * const barriers = barrierSpans(Normalized);
     StreamSet * const others = mMasks.complement(barriers);
@@ -17073,6 +17097,23 @@ Staged UTF8PipelineBuilder::maskedNormalization(const std::string & name, Stream
     positions.remove(unselected);
     positions.insert(barriers, PositionMap::Inserted::In);
     return Staged(result, std::move(positions));
+}
+
+//  Any-FCD on the UTF-8 code units, as in Unicode mode (see RulePipelineBuilder::
+//  fcd): the regions where the text fails the FCD test (FCD_U8_RegionMask, on
+//  the bytes; within a filter, of each run of the filter's characters, the
+//  others with lccc = tccc = 0) decomposed, as NFD within a mask, the rest left
+//  as it is.  No Hangul syllable is in a region: the decomposition is without
+//  the Hangul stages.
+Staged UTF8PipelineBuilder::fcd(StreamSet * Basis) {
+    PipelineBuilder & P = mP;
+    StreamSet * const Regions = P.CreateStreamSet(1);
+    FCD_U8_RegionMask(P, Basis, Regions, mMasks.active());
+    SHOW_STREAM(Regions);
+    mHangulSyllables = false;
+    Staged result = maskedNormalization("Any-NFD", Basis, Regions);
+    mHangulSyllables = true;
+    return result;
 }
 
 //  The full case mapping of a string override property (lc, uc or cf): each

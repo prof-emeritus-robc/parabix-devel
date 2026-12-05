@@ -46,6 +46,9 @@ UTF8 = {
     # with nonzero trailing classes, marks out of order, U+0344 and U+0F73 with
     # nonzero leading classes, 4-byte marks), Hangul syllables left as they are
     "Any-FCD": "éǖṩ\u0344\u0f73\u0301\u0300\u0323\u0345\u05b0\u3099가각힛\u1100\u1161\U0001D15E\U0001D165",
+    # FCC: composition of contiguous characters only (chains such as U+1F82,
+    # a blocked mark, two-part vowels, Hangul LV + T), decomposed first
+    "Any-FCC": "αω\u1f82\u0313\u0300\u0345\u0323\u0301\u0308\u0304\u00fcu\u0dd9\u0dcf\u0dca가\u11a8\u1100\u1161\U00016121\U0001611e",
     "Deva-Beng": "कखगघचजटडतदनपबमयरलवशसह़ािीुूेैोौं\u0301",
 }
 UNICODE = ["Hira-Latn"]

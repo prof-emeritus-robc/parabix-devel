@@ -232,7 +232,29 @@ composition are NFC's, except that each long-composition application
   adjacent characters, and no starter-starter composition starts from a mark
   composite, so they are NFC's unchanged. No canonical ordering is needed.
 
-xlit's Any-FCC is `FCC_U21`: one NFC pipeline with 6 contiguous kernels, where it had been three NFC pipelines (54 long-composition kernels)
+`FCC_Bytes` is FCC of UTF-8 text, focused, with placement after the transform:
+
+- **Focus:** NFD's focus (the decomposables, without the Hangul syllables, and the
+  marks, with the character after each) and NFC's in `InputIsNFD` mode (the
+  candidates, with the character before each). Nothing composes or reorders
+  across the seam between two work regions: the character starting a region is
+  not a candidate (every mark, every character whose NFD starts with a mark or a
+  composable second, and the Hangul V and T are candidates), so it begins with a
+  starter that composes with nothing before it.
+- **Transform:** only the work is decoded to the 21-bit basis. The NFD and the
+  contiguous composition run as in `FCC_U21`, with the result left in place (not
+  compressed, `Valid` marking the positions that remain). Each position is
+  encoded into a slot of 4 bytes (`FCC_SlotUTF8`). The working space of a
+  character c is then 4 |NFD(c)| bytes (one position for a syllable or a
+  character outside the mask), known from the source; the valid mask marks the
+  bytes of the characters that remain.
+- **Placement** (`FCC_WorkPlacement`) as `NFC_WorkPlacement`: the source expanded
+  by the room of the working space at the work, then the valid positions there.
+
+No byte-level composition kernels are needed: the room and the gaps between a
+starter and its next mark, which composing on bytes would need, do not arise.
+
+xlit's Any-FCC is `FCC_Bytes` in UTF-8 mode, `FCC_U21` in Unicode mode: one NFC pipeline with 6 contiguous kernels, where it had been three NFC pipelines (54 long-composition kernels)
 over windows of the starters and the characters after them.
 
 ## 5. Normalization within a mask

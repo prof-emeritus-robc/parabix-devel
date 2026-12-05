@@ -723,10 +723,17 @@ static void maskCandidates(PipelineBuilder & P, StreamSet *& Decomposable, Strea
 }
 
 void NFD_PipelineBuilder::DetermineNFD_WorkItems(StreamSet * U8_Basis, StreamSet * u8index, StreamSet * NFD_WorkItems, StreamSet * Mask) {
-    re::PropertyExpression * dtCanProp = re::makePropertyExpression("dt", "Can");
-    dtCanProp = cast<re::PropertyExpression>(UCD::linkAndResolve(dtCanProp));
     StreamSet * DT_Can = mPB.CreateStreamSet(1, 1);
-    mPB.CreateKernelCall<UnicodePropertyKernelBuilder>(dtCanProp, U8_Basis, DT_Can, mBitMovement);
+    if (mHangul) {
+        re::PropertyExpression * dtCanProp = re::makePropertyExpression("dt", "Can");
+        dtCanProp = cast<re::PropertyExpression>(UCD::linkAndResolve(dtCanProp));
+        mPB.CreateKernelCall<UnicodePropertyKernelBuilder>(dtCanProp, U8_Basis, DT_Can, mBitMovement);
+    } else {
+        //  (Without the Hangul syllables, which are left as they are.)
+        auto * dtObj = cast<UCD::EnumeratedPropertyObject>(UCD::getPropertyObject(UCD::dt));
+        const UCD::UnicodeSet decomposable = dtObj->GetCodepointSet(UCD::DT_ns::Can) - HangulSyllables();
+        mPB.CreateKernelCall<CharClassesKernel>(std::vector<re::CC *>{re::makeCC(decomposable, &cc::Unicode)}, U8_Basis, DT_Can, mBitMovement);
+    }
     SHOW_STREAM(DT_Can);
 
     re::PropertyExpression * CCC0_Prop = re::makePropertyExpression("CCC", "NR");

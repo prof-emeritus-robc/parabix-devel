@@ -421,3 +421,15 @@ StreamSet * NFKC_U21(PipelineBuilder & P, NFD_PipelineBuilder & builder, StreamS
 //  replaced by OutputMask.  focus, for both stages, as NFD_U21 and NFC_U21.
 StreamSet * FCC_U21(PipelineBuilder & P, NFD_PipelineBuilder & builder, StreamSet * U21, StreamSet * Mask = nullptr,
                     StreamSet * OutputMask = nullptr, bool focus = true, StreamSet ** SpreadMask = nullptr);
+
+//  FCC of UTF-8 text (as FCC_U21): focused on the characters that the NFD or the
+//  composition may change (NFD's focus, and NFC's in its InputIsNFD mode: the
+//  decomposables and the marks with the characters after them, the candidates
+//  with the characters before them), the work decoded to the 21-bit basis,
+//  decomposed and composed as by FCC_U21 and encoded again, and placed after
+//  the transform.  Or, with options.Focus false, the whole text so.  With a Mask
+//  (every byte of each character within it), each run of it by itself, the other
+//  characters unchanged; OutputMask, if given, receives the mask over the output.
+//  Returns the output bytes.
+StreamSet * FCC_Bytes(PipelineBuilder & P, NFD_PipelineBuilder & builder, const kernel::FocusOptions & options, StreamSet * Bytes,
+                      StreamSet * Basis, StreamSet * Mask = nullptr, StreamSet * OutputMask = nullptr);

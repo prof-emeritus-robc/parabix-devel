@@ -34,6 +34,9 @@
 #include <kernel/streamutils/sorting.h>
 #include <kernel/bitwise/bixlogic.h>
 #include <kernel/bitwise/bixnum_kernel.h>
+#include <kernel/basis/p2s_kernel.h>
+#include <kernel/unicode/utf8_decoder.h>
+#include <kernel/unicode/utf8_support.h>
 
 using namespace kernel;
 using namespace pablo;
@@ -1307,9 +1310,11 @@ void NFC_CandidateClasses(PipelineBuilder & P, StreamSet * Basis, StreamSet * Ca
 //  input in NFD (or NFKD), the decomposition stages and the canonical ordering
 //  are skipped (see NormalizationInput).
 //  With contiguous (FCC, of an input in NFD), the long compositions are of
-//  contiguous characters only (ApplyContiguousComposablesStage21).
+//  contiguous characters only (ApplyContiguousComposablesStage21).  With inPlace
+//  (an input in NFD), the result is the working space itself, not compressed: the
+//  characters at the positions of Valid.
 static StreamSet * U21_Transform(PipelineBuilder & P, StreamSet * U21, StreamSet * Mask, StreamSet * OutputMask, StreamSet *& Valid,
-                                 NormalizationInput mode, bool contiguous) {
+                                 NormalizationInput mode, bool contiguous, bool inPlace = false) {
     const NFC_Tables & T = tables();
     const bool decomposed = mode != NormalizationInput::Any;
     if (contiguous && !decomposed) report_fatal_error("FCC: the composition requires an input in NFD");
@@ -1411,6 +1416,10 @@ static StreamSet * U21_Transform(PipelineBuilder & P, StreamSet * U21, StreamSet
     P.CreateKernelCall<bixnum::NEQ_immediate>(Translated, 0, NonZero);
     Valid = P.CreateStreamSet(1);
     OrCombine(P, NonZero, SourceNull, Valid);
+    if (inPlace) {
+        if (!decomposed || OutputMask) report_fatal_error("NFC: an in-place result requires an input in NFD and no output mask");
+        return Translated;
+    }
     StreamSet * const Compressed = P.CreateStreamSet(21, 1);
     FilterByMask(P, Valid, Translated, Compressed);
     StreamSet * CompressedMask = nullptr;
@@ -1518,4 +1527,269 @@ StreamSet * FCC_U21(PipelineBuilder & P, NFD_PipelineBuilder & builder, StreamSe
     builder.setHangulSyllables(hangul);
     if (SpreadMask) *SpreadMask = Spread;
     return U21_Composition(P, NFD, DecomposedMask, OutputMask, focus, NormalizationInput::InputIsNFD, true);
+}
+
+//  ---- FCC of UTF-8 text (FCC_Bytes) ----
+//
+//  The work (the characters that the NFD or the composition may change, see
+//  FCC_Bytes) is decoded to the 21-bit basis, decomposed and composed there as
+//  by FCC_U21 (in place, not compressed), and encoded into a slot of 4 bytes per
+//  position: the working space of a character c is 4 |NFD(c)| bytes (one
+//  position for a Hangul syllable or a character outside the mask), known from
+//  the source, and the valid mask marks the bytes of the characters that remain.
+
+namespace {
+
+//  The room of a slot after each position: 3 (two bits set) at every position.
+class FCC_SlotRoom final : public PabloKernel {
+public:
+    FCC_SlotRoom(LLVMTypeSystemInterface & ts, StreamSet * U21, StreamSet * Room)
+    : PabloKernel(ts, "FCC_SlotRoom", {Binding{"U21", U21}}, {Binding{"Room", Room}}) {}
+protected:
+    void generatePabloMethod() override {
+        PabloBuilder pb(getEntryScope());
+        PabloAST * const all = pb.createInFile(pb.createOnes());
+        writeOutputStreamSet("Room", std::vector<PabloAST *>{all, all});
+    }
+};
+
+//  The UTF-8 bytes of the characters at the starts of the slots (U21, 0 elsewhere),
+//  each from the start of its slot, and the bytes of the valid characters (and,
+//  with a mask, of those within it).
+class FCC_SlotUTF8 final : public PabloKernel {
+public:
+    FCC_SlotUTF8(LLVMTypeSystemInterface & ts, StreamSet * U21, StreamSet * Valid, StreamSet * Mask,
+                 StreamSet * Basis, StreamSet * ValidBytes, StreamSet * MaskBytes)
+    : PabloKernel(ts, std::string("FCC_SlotUTF8") + MaskInput::suffix(Mask),
+                  [&] {
+                      Bindings b{Binding{"U21", U21}, Binding{"Valid", Valid}};
+                      if (Mask) b.emplace_back("Mask", Mask);
+                      return b;
+                  }(),
+                  [&] {
+                      Bindings b{Binding{"Basis", Basis}, Binding{"ValidBytes", ValidBytes}};
+                      if (Mask) b.emplace_back("MaskBytes", MaskBytes);
+                      return b;
+                  }()),
+      mHasMask(Mask != nullptr) {}
+protected:
+    void generatePabloMethod() override {
+        PabloBuilder pb(getEntryScope());
+        PabloAST * const zeroes = pb.createZeroes();
+        PabloAST * const ones = pb.createOnes();
+        const std::vector<PabloAST *> cp = getInputStreamSet("U21");
+        auto any = [&](unsigned lo) {
+            PabloAST * a = cp[lo];
+            for (unsigned i = lo + 1; i < 21; i++) a = pb.createOr(a, cp[i]);
+            return a;
+        };
+        PabloAST * const ge2 = any(7), * const ge3 = any(11), * const len4 = any(16);
+        PabloAST * const len1 = pb.createNot(ge2);
+        PabloAST * const len2 = pb.createAnd(ge2, pb.createNot(ge3));
+        PabloAST * const len3 = pb.createAnd(ge3, pb.createNot(len4));
+        //  The first byte: 0xxxxxxx, 110xxxxx, 1110xxxx or 11110xxx.
+        std::vector<PabloAST *> first(8, zeroes);
+        for (unsigned i = 0; i < 8; i++) {
+            PabloAST * b = i < 7 ? pb.createAnd(len1, cp[i]) : zeroes;
+            b = pb.createOr(b, pb.createAnd(len2, i < 5 ? cp[6 + i] : (i == 5 ? zeroes : ones)));
+            b = pb.createOr(b, pb.createAnd(len3, i < 4 ? cp[12 + i] : (i == 4 ? zeroes : ones)));
+            b = pb.createOr(b, pb.createAnd(len4, i < 3 ? cp[18 + i] : (i == 3 ? zeroes : ones)));
+            first[i] = b;
+        }
+        //  A continuation byte 10xxxxxx of the bits from lo, where cond.
+        auto continuation = [&](std::vector<PabloAST *> & byte, PabloAST * cond, unsigned lo) {
+            for (unsigned i = 0; i < 6; i++) byte[i] = pb.createOr(byte[i], pb.createAnd(cond, cp[lo + i]));
+            byte[7] = pb.createOr(byte[7], cond);
+        };
+        std::vector<PabloAST *> second(8, zeroes), third(8, zeroes), fourth(8, zeroes);
+        continuation(second, len2, 0);
+        continuation(second, len3, 6);
+        continuation(second, len4, 12);
+        continuation(third, len3, 0);
+        continuation(third, len4, 6);
+        continuation(fourth, len4, 0);
+        std::vector<PabloAST *> basis(8);
+        for (unsigned i = 0; i < 8; i++) {
+            basis[i] = pb.createOr(first[i], pb.createAdvance(second[i], 1));
+            basis[i] = pb.createOr3(basis[i], pb.createAdvance(third[i], 2), pb.createAdvance(fourth[i], 3));
+        }
+        writeOutputStreamSet("Basis", basis);
+        //  The bytes of the characters marked at the starts of their slots.
+        auto bytes = [&](PabloAST * at) {
+            PabloAST * b = pb.createOr(at, pb.createAdvance(pb.createAnd(at, ge2), 1));
+            return pb.createOr3(b, pb.createAdvance(pb.createAnd(at, ge3), 2), pb.createAdvance(pb.createAnd(at, len4), 3));
+        };
+        PabloAST * const valid = getInputStreamSet("Valid")[0];
+        writeOutputStreamSet("ValidBytes", std::vector<PabloAST *>{bytes(valid)});
+        if (mHasMask) {
+            writeOutputStreamSet("MaskBytes", std::vector<PabloAST *>{bytes(pb.createAnd(valid, getInputStreamSet("Mask")[0]))});
+        }
+    }
+private:
+    const bool mHasMask;
+};
+
+//  The room of the working space of each character, 4 |NFD(c)| - |UTF-8(c)| bytes
+//  (with decomposed; else 4 - |UTF-8(c)|), as the bits of a BixNum (of the
+//  width of the decomposed room either way).
+std::vector<re::CC *> FCC_RoomClasses(bool decomposed) {
+    auto length = [](codepoint_t cp) {return cp < 0x80 ? 1u : cp < 0x800 ? 2u : cp < 0x10000 ? 3u : 4u;};
+    std::map<codepoint_t, unsigned> decomposedRoom;
+    const UnicodeSet syllables(0xAC00, 0xD7A3);
+    UCD::NFD_Engine engine(UCD::DecompositionOptions::NFD);
+    auto * dmObj = cast<UCD::StringPropertyObject>(UCD::getPropertyObject(UCD::dm));
+    for (codepoint_t cp : dmObj->GetExplicitCps()) {
+        if (syllables.contains(cp)) continue;
+        std::u32string d;
+        engine.NFD_append1(d, cp);
+        if (d.size() > 1) decomposedRoom[cp] = 4 * d.size() - length(cp);
+    }
+    unsigned most = 3;
+    for (const auto & r : decomposedRoom) most = std::max(most, r.second);
+    const std::map<codepoint_t, unsigned> room = decomposed ? decomposedRoom : std::map<codepoint_t, unsigned>();
+    unsigned bits = 0;
+    while ((most >> bits) != 0) bits++;
+    std::vector<UnicodeSet> sets(bits);
+    const UnicodeSet byLength[4] = {UnicodeSet(0, 0x7F), UnicodeSet(0x80, 0x7FF), UnicodeSet(0x800, 0xFFFF), UnicodeSet(0x10000, 0x10FFFF)};
+    for (unsigned L = 1; L <= 4; L++) {
+        for (unsigned b = 0; b < bits; b++) if (((4 - L) >> b) & 1) sets[b] = sets[b] + byLength[L - 1];
+    }
+    for (const auto & r : room) {
+        for (unsigned b = 0; b < bits; b++) {
+            if ((r.second >> b) & 1) sets[b].insert(r.first); else sets[b] = sets[b] - UnicodeSet(r.first);
+        }
+    }
+    std::vector<re::CC *> ccs;
+    for (const UnicodeSet & set : sets) ccs.push_back(re::makeCC(set, &cc::Unicode));
+    return ccs;
+}
+
+//  The transform of the work (WorkBasis, its mask over the bytes WorkMask if
+//  any): the transformed bytes, the valid mask over the working space, and the
+//  mask over the transformed bytes.
+void FCC_U8Transform(PipelineBuilder & P, NFD_PipelineBuilder & builder, StreamSet * WorkBasis, StreamSet * WorkMask,
+                     StreamSet * Transformed, StreamSet * ValidBytes, StreamSet * OutputMask) {
+    StreamSet * const U21_u8 = P.CreateStreamSet(21, 1);
+    P.CreateKernelCall<UTF8_Decoder>(WorkBasis, U21_u8, BitMovementMode::LookAhead);
+    StreamSet * const initial = P.CreateStreamSet(1, 1);
+    P.CreateKernelCall<UTF8_InitialMask>(WorkBasis, initial);
+    StreamSet * const U21 = P.CreateStreamSet(21, 1);
+    FilterByMask(P, initial, U21_u8, U21);
+    StreamSet * Mask21 = nullptr;
+    if (WorkMask) {
+        Mask21 = P.CreateStreamSet(1, 1);
+        FilterByMask(P, initial, WorkMask, Mask21);
+    }
+    StreamSet * const DecomposedMask = Mask21 ? P.CreateStreamSet(1, 1) : nullptr;
+    StreamSet * const NFD = builder.NFD_U21(UCD::DecompositionOptions::NFD, U21, Mask21, DecomposedMask, false);
+    StreamSet * Valid = nullptr;
+    StreamSet * const Composed = U21_Transform(P, NFD, DecomposedMask, nullptr, Valid, NormalizationInput::InputIsNFD, true, true);
+    StreamSet * const Room = P.CreateStreamSet(2, 1);
+    P.CreateKernelCall<FCC_SlotRoom>(Composed, Room);
+    StreamSet * const Slots = P.CreateStreamSet(1, 1);
+    InsertionSpreadMask(P, Room, Slots, kernel::InsertPosition::After);
+    StreamSet * const SlotU21 = P.CreateStreamSet(21, 1);
+    SpreadByMask(P, Slots, Composed, SlotU21);
+    StreamSet * const SlotValid = P.CreateStreamSet(1, 1);
+    SpreadByMask(P, Slots, Valid, SlotValid);
+    StreamSet * SlotMask = nullptr;
+    if (DecomposedMask) {
+        SlotMask = P.CreateStreamSet(1, 1);
+        SpreadByMask(P, Slots, DecomposedMask, SlotMask);
+    }
+    StreamSet * const SlotBytes = P.CreateStreamSet(8, 1);
+    StreamSet * const MaskBytes = SlotMask ? P.CreateStreamSet(1, 1) : nullptr;
+    P.CreateKernelCall<FCC_SlotUTF8>(SlotU21, SlotValid, SlotMask, SlotBytes, ValidBytes, MaskBytes);
+    FilterByMask(P, ValidBytes, SlotBytes, Transformed);
+    if (OutputMask) FilterByMask(P, ValidBytes, MaskBytes, OutputMask);
+}
+
+//  The placement of the transformed work: the source expanded by the room of the
+//  working space at the work characters (all of it within the mask, a slot
+//  outside), then, as NFC_WorkPlacement, the valid positions at the work.
+void FCC_WorkPlacement(PipelineBuilder & P, StreamSet * Basis, StreamSet * WorkMask, StreamSet * ValidBytes, StreamSet * Placement,
+                       StreamSet * Mask) {
+    auto room = [&](bool decomposed, StreamSet * restriction) {
+        std::vector<re::CC *> ccs = FCC_RoomClasses(decomposed);
+        StreamSet * const r = P.CreateStreamSet(ccs.size(), 1);
+        P.CreateKernelCall<CharClassesKernel>(std::move(ccs), Basis, StreamMask{restriction, MaskKind::Zeroing}, r, BitMovementMode::LookAhead);
+        return r;
+    };
+    StreamSet * Room = nullptr;
+    if (Mask) {
+        StreamSet * const within = P.CreateStreamSet(1, 1);
+        AndCombine(P, WorkMask, Mask, within);
+        StreamSet * const outside = P.CreateStreamSet(1, 1);
+        P.CreateKernelCall<bixnum::EQ_immediate>(Mask, 0, outside);
+        StreamSet * const workOutside = P.CreateStreamSet(1, 1);
+        AndCombine(P, WorkMask, outside, workOutside);
+        StreamSet * const inner = room(true, within);
+        StreamSet * const outer = room(false, workOutside);
+        //  (Disjoint: the sum is the OR.)
+        Room = P.CreateStreamSet(inner->getNumElements(), 1);
+        OrCombine(P, inner, outer, Room);
+    } else {
+        Room = room(true, WorkMask);
+    }
+    StreamSet * const Expansion = P.CreateStreamSet(1, 1);
+    InsertionSpreadMask(P, Room, Expansion, kernel::InsertPosition::After);
+    StreamSet * const ExpandedWork = P.CreateStreamSet(1, 1);
+    ExpandFilter(P, Expansion, WorkMask, ExpandedWork);
+    StreamSet * const Final = P.CreateStreamSet(1, 1);
+    ExpandFilter(P, ExpandedWork, ValidBytes, Final);
+    FilterByMask(P, Final, ExpandedWork, Placement);
+}
+
+}
+
+StreamSet * FCC_Bytes(PipelineBuilder & P, NFD_PipelineBuilder & builder, const FocusOptions & options, StreamSet * Bytes, StreamSet * Basis,
+                      StreamSet * Mask, StreamSet * OutputMask) {
+    if (OutputMask && Mask == nullptr) report_fatal_error("FCC_Bytes: an output mask requires a mask");
+    const bool hangul = builder.hangulSyllables();
+    builder.setHangulSyllables(false);
+    StreamSet * outputBytes = nullptr;
+    if (!options.Focus) {
+        StreamSet * const Transformed = P.CreateStreamSet(8, 1);
+        StreamSet * const Valid = P.CreateStreamSet(1, 1);
+        FCC_U8Transform(P, builder, Basis, Mask, Transformed, Valid, OutputMask);
+        outputBytes = P.CreateStreamSet(1, 8);
+        P.CreateKernelCall<P2SKernel>(Transformed, outputBytes);
+    } else {
+        const FocusedTransform F(options,
+            [&builder, Mask](PipelineBuilder & P, StreamSet * basis, StreamSet * workMask) {
+                StreamSet * const decomposing = P.CreateStreamSet(1, 1);
+                builder.DetermineNFD_WorkSelection(basis, decomposing, Mask);
+                StreamSet * const composing = P.CreateStreamSet(1, 1);
+                DetermineNFC_WorkSelection(P, basis, composing, Mask, NormalizationInput::InputIsNFD);
+                OrCombine(P, decomposing, composing, workMask);
+            },
+            [Mask](PipelineBuilder & P, StreamSet * basis, StreamSet * workMask, StreamSet * validMask, StreamSet * placementMask) {
+                FCC_WorkPlacement(P, basis, workMask, validMask, placementMask, Mask);
+            },
+            [](PipelineBuilder &, StreamSet *, StreamSet *, StreamSet *) {
+                report_fatal_error("FCC_Bytes: the transform is applied with the focused mask");
+            });
+        StreamSet * const workMask = F.focus(P, Basis);
+        StreamSet * const focusedBasis = F.filter(P, Bytes, Basis, workMask);
+        StreamSet * focusedMask = nullptr;
+        if (Mask) {
+            focusedMask = P.CreateStreamSet(1, 1);
+            FilterByMask(P, workMask, Mask, focusedMask);
+        }
+        StreamSet * const transformedBasis = P.CreateStreamSet(8, 1);
+        StreamSet * const validMask = P.CreateStreamSet(1, 1);
+        StreamSet * const transformedMask = OutputMask ? P.CreateStreamSet(1, 1) : nullptr;
+        FCC_U8Transform(P, builder, focusedBasis, focusedMask, transformedBasis, validMask, transformedMask);
+        StreamSet * const placementMask = F.validatedPlacement(P, Basis, workMask, validMask);
+        outputBytes = F.reintegrate(P, workMask, placementMask, Bytes, Basis, transformedBasis);
+        if (OutputMask) {
+            StreamSet * const notWork = P.CreateStreamSet(1, 1);
+            P.CreateKernelCall<bixnum::EQ_immediate>(workMask, 0, notWork);
+            StreamSet * const unmodified = P.CreateStreamSet(1, 1);
+            FilterByMask(P, notWork, Mask, unmodified);
+            MergeByMask(P, placementMask, transformedMask, unmodified, OutputMask);
+        }
+    }
+    builder.setHangulSyllables(hangul);
+    return outputBytes;
 }

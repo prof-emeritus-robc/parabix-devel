@@ -16673,7 +16673,7 @@ static unsigned utf8HexDecodeForms(const std::string & name) {
 
 static bool utf8BuiltIn(const std::string & name) {
     return name == "Any-Null" || name == "Any-NFD" || name == "Any-NFKD" || name == "Any-NFC" || name == "Any-NFKC" ||
-           name == "Any-FCD" ||
+           name == "Any-FCD" || name == "Any-FCC" ||
            name == "Any-Lower" || name == "Any-Upper" || name == "Any-CaseFold" || name == "Any-Title" ||
            name == "Any-Name" || name == "Name-Any" || name == "Any-Remove" ||
            hexEncoding(name) != nullptr || utf8HexDecodeForms(name) != 0;
@@ -16687,7 +16687,7 @@ StreamSet * UTF8PipelineBuilder::builtIn(const std::string & name, StreamSet * B
         mFrames->input(name, mRegistry);    // (the step is applied: its output is in NFD)
         return smallNFD(*scope, Basis);
     }
-    if (name == "Any-NFD" || name == "Any-NFKD" || name == "Any-NFC" || name == "Any-NFKC") {
+    if (name == "Any-NFD" || name == "Any-NFKD" || name == "Any-NFC" || name == "Any-NFKC" || name == "Any-FCC") {
         mNFC_Input = mFrames->input(name, mRegistry);
         StreamSet * const result = mMasks.empty() ? normalization(name, Basis) : inStep(maskedNormalization(name, Basis));
         mNFC_Input = NormalizationInput::Any;
@@ -16846,6 +16846,7 @@ StreamSet * UTF8PipelineBuilder::normalization(const std::string & name, StreamS
     if (name == "Any-NFD") return BasisOf(P, NFD_Bytes(P, NFD_builder, bytes, Basis));
     if (name == "Any-NFKD") return BasisOf(P, NFKD_Bytes(P, NFD_builder, bytes, Basis));
     if (name == "Any-NFKC") return BasisOf(P, NFKC_Bytes(P, NFD_builder, NormalizationFocusOptions(), bytes, Basis));
+    if (name == "Any-FCC") return BasisOf(P, FCC_Bytes(P, NFD_builder, NormalizationFocusOptions(), bytes, Basis));
     return BasisOf(P, NFC_FocusedTransform(NormalizationFocusOptions(), mNFC_Input).build(P, bytes, Basis));
 }
 
@@ -17046,6 +17047,16 @@ Staged UTF8PipelineBuilder::maskedNormalization(const std::string & name, Stream
     //  -NoFocus): as a position map, the bytes of the filter deleted and those
     //  normalized (the output mask) inserted.  NFKC is the masked NFKD, then the
     //  masked NFC of its output mask.
+    //  FCC: FCC_Bytes within the mask, as the masked NFC.
+    if (MaskedNormalization && name == "Any-FCC") {
+        NFD_PipelineBuilder NFD_builder(P);
+        StreamSet * const OutMask = P.CreateStreamSet(1);
+        StreamSet * const bytes = FCC_Bytes(P, NFD_builder, NormalizationFocusOptions(), BytesOf(P, Basis), Basis, selected, OutMask);
+        PositionMap positions;
+        positions.remove(mMasks.complement(selected));
+        positions.insert(mMasks.complement(OutMask), PositionMap::Inserted::In);
+        return Staged(BasisOf(P, bytes), std::move(positions));
+    }
     if (MaskedNormalization && (name == "Any-NFC" || name == "Any-NFD" || name == "Any-NFKD" || name == "Any-NFKC")) {
         StreamSet * mask = selected;
         StreamSet * bytes = BytesOf(P, Basis);

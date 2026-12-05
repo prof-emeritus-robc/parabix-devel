@@ -42,7 +42,7 @@ Linux, the BSDs and macOS are supported.
 ### Building for development
 
 - Clone parabix-devel from the repository:
-  `git clone https://cs-git-research.cs.sfu.ca/cameron/parabix-devel.git`
+  `git clone https://github.com/prof-emeritus-robc/parabix-devel.git`
 - Create a build directory and the makefiles:
   ```
   cd parabix-devel

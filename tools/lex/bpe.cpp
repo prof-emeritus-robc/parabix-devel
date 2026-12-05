@@ -2274,7 +2274,11 @@ struct TailByteDesc {
 // call for 32..96 bytes was 3% of a 1-thread run).
 template <unsigned W>
 static inline void tailShiftDown(TailCacheEntry * set, unsigned w) {
-#pragma clang loop unroll(full)
+#ifdef __clang__
+  #pragma clang loop unroll(full)
+#elif defined(__GNUC__)
+  #pragma GCC unroll 8
+#endif
     for (unsigned k = W - 1; k > 0; k--)
         if (k <= w) set[k] = set[k - 1];
 }
@@ -2332,7 +2336,11 @@ static inline const TailCacheEntry * tailVocabSet(const TailCacheEntry * vocab, 
 // used it in tailFinishBytes, was deleted 2026-11-04: no measurable effect.)
 static inline unsigned tailMatch4(const TailCacheEntry * s, uint64_t k0, uint64_t k1) {
     unsigned m = 16;
-#pragma clang loop unroll(full)
+#ifdef __clang__
+  #pragma clang loop unroll(full)
+#elif defined(__GNUC__)
+  #pragma GCC unroll 8
+#endif
     for (unsigned i = 0; i < 4; i++) m |= unsigned((s[i].k0 == k0) & (s[i].k1 == k1)) << i;
     return unsigned(__builtin_ctz(m));
 }
@@ -2413,7 +2421,11 @@ static inline uint32_t tailCutMask(uint64_t k0, uint64_t k1, size_t len) {
     std::memcpy(b, &k0, 8);
     std::memcpy(b + 8, &k1, 8);
     uint32_t m = 0;
-#pragma clang loop unroll(full)
+#ifdef __clang__
+  #pragma clang loop unroll(full)
+#elif defined(__GNUC__)
+  #pragma GCC unroll 8
+#endif
     for (unsigned j = 1; j < 15; j++) m |= uint32_t(isHardPair(b[j - 1], b[j])) << j;
     return m & ((1u << len) - 2);
 }
@@ -2534,7 +2546,11 @@ static void tailBatchFlush(TailScratch & S, const uint8_t * bytes, uint16_t * re
     };
     for (unsigned k = 0; k < kTailLanes; k++) { load(k); nlive += live[k]; }
     while (nlive) {
-#pragma clang loop unroll(full)
+#ifdef __clang__
+  #pragma clang loop unroll(full)
+#elif defined(__GNUC__)
+  #pragma GCC unroll 8
+#endif
         for (unsigned k = 0; k < kTailLanes; k++) {
             if (!live[k] || tailLaneStep(lane[k])) continue;
             tailBatchKeep<W>(S.batch[lane[k].unit], lane[k].L, lane[k].T, res, emit);
@@ -4046,7 +4062,11 @@ static void tailLenFlush(TailScratch & S, const uint8_t * bytes, uint16_t * res,
     };
     for (unsigned k = 0; k < kTailLanes; k++) { load(k); nlive += live[k]; }
     while (nlive) {
-#pragma clang loop unroll(full)
+#ifdef __clang__
+  #pragma clang loop unroll(full)
+#elif defined(__GNUC__)
+  #pragma GCC unroll 8
+#endif
         for (unsigned k = 0; k < kTailLanes; k++) {
             if (!live[k] || tailLaneStep(lane[k])) continue;
             finish(lane[k]);

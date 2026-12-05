@@ -1311,7 +1311,7 @@ start_of_transfer_loop:
                         vec.push_back(roots[0]);
                     } else {
                         const auto l = vec.size();
-                        for (auto j = 0; j < roots.size(); ++j) {
+                        for (unsigned j = 0; j < roots.size(); ++j) {
                             vec.push_back(roots[j]);
                             enumerateAllOptions(vec);
                             vec.resize(l);
@@ -1344,7 +1344,7 @@ start_of_transfer_loop:
                 const auto & roots = P[i].PotentialRoots;
                 if (roots.size() == 1) continue;
                 auto best = selection[i];
-                for (auto j = 1; j < roots.size(); ++j) {
+                for (unsigned j = 1; j < roots.size(); ++j) {
                     selection[i] = roots[j];
                     const auto score = evaluate(selection, clone);
                     if (score > bestScore) {
@@ -1971,7 +1971,7 @@ void PipelineAnalysis::identifyProvisionalStrideKernels() {
             active = true;
             for (const auto e : make_iterator_range(in_edges(kernel, mBufferGraph))) {
                 const BufferPort & port = mBufferGraph[e];
-                const auto la = static_cast<unsigned>(std::max(port.LookAhead, 0));
+                const auto la = std::max<unsigned>(port.LookAhead, 0u);
                 if (isRoot) {
                     chain = std::max(chain, la);
                 } else {
@@ -2022,17 +2022,17 @@ void PipelineAnalysis::identifyProvisionalStrideKernels() {
             const int overflow = 2 * static_cast<int>(getKernel(kernel)->getStride());
             for (const auto e : make_iterator_range(in_edges(kernel, mBufferGraph))) {
                 BufferPort & port = mBufferGraph[e];
-                port.RequiredOverflowSpace = std::max(port.RequiredOverflowSpace, overflow);
+                port.RequiredOverflowSpace = std::max<unsigned>(port.RequiredOverflowSpace, overflow);
                 BufferPort & producerPort = mBufferGraph[in_edge(source(e, mBufferGraph), mBufferGraph)];
-                producerPort.RequiredOverflowSpace = std::max(producerPort.RequiredOverflowSpace, overflow);
+                producerPort.RequiredOverflowSpace = std::max<unsigned>(producerPort.RequiredOverflowSpace, overflow);
                 // The producer must also leave this space free past what it produced: the provisional
                 // stride reads its inputs over a whole stride past the full strides, and the lookahead
                 // beyond it, which is past the end of the buffer if the data reaches it.
-                producerPort.ProvisionalOverflow = std::max(producerPort.ProvisionalOverflow, overflow);
+                producerPort.ProvisionalOverflow = std::max<unsigned>(producerPort.ProvisionalOverflow, overflow);
             }
             for (const auto e : make_iterator_range(out_edges(kernel, mBufferGraph))) {
                 BufferPort & port = mBufferGraph[e];
-                port.RequiredOverflowSpace = std::max(port.RequiredOverflowSpace, overflow);
+                port.RequiredOverflowSpace = std::max<unsigned>(port.RequiredOverflowSpace, overflow);
             }
         }
     }

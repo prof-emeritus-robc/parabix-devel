@@ -385,7 +385,7 @@ void PabloCompiler::compileIf(KernelBuilder & b, const If * const ifStatement) {
 
     Value * condition = compileExpression(b, ifStatement->getCondition());
     Value * const cond = mCarryManager->generateEntrySummaryTest(b, condition);
-    BranchInst * const ifBranch = b.CreateCondBr(cond, ifBodyBlock, ifEndBlock);
+    auto ifBranch = b.CreateCondBr(cond, ifBodyBlock, ifEndBlock);
     if (const auto weight = mKernel->ifBodyUnlikelyWeight()) {
         ifBranch->setMetadata(LLVMContext::MD_prof, MDBuilder(b.getContext()).createBranchWeights(1, weight));
     }

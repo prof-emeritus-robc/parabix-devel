@@ -1524,7 +1524,7 @@ void PipelineCompiler::recordProvisionalAvailableItemCounts(KernelBuilder & b) {
     assert (mFixedRateLCM == Rational{1});
     unsigned maxLookAhead = 0;
     for (const auto e : make_iterator_range(in_edges(mKernelId, mBufferGraph))) {
-        maxLookAhead = std::max<unsigned>(maxLookAhead, std::max(mBufferGraph[e].LookAhead, 0));
+        maxLookAhead = std::max<unsigned>(maxLookAhead, std::max(mBufferGraph[e].LookAhead, 0u));
     }
     Value * const valid = b.CreateUnsignedSaturatingSub(mCurrentFixedRateFactor, b.getSize(maxLookAhead));
     Constant * const unterminated = getTerminationSignal(b, TerminationSignal::None);

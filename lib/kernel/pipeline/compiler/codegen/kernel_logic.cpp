@@ -137,7 +137,7 @@ Value * PipelineCompiler::addLookahead(KernelBuilder & b, const BufferPort & inp
  * which the partition root applies to each of its inputs.
  ** ------------------------------------------------------------------------------------------------------------- */
 unsigned PipelineCompiler::getEffectiveLookahead(const BufferPort & inputPort) const {
-    const auto L = static_cast<unsigned>(std::max(inputPort.LookAhead, 0));
+    const auto L = std::max(inputPort.LookAhead, 0u);
     if (LLVM_UNLIKELY(isProvisionalPartitionRoot())) {
         return std::max(L, PartitionProvisionalLookAhead[mCurrentPartitionId]);
     }

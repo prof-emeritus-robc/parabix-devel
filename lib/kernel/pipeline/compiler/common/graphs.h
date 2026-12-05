@@ -444,16 +444,16 @@ struct BufferPort {
     double LayerBoundaryRestriction = 0.0;
 
     // binding attributes
-    int Add = 0;
-    int RequiredOverflowSpace = 0;
-    int Delay = 0;
-    int LookAhead = 0;
-    int LookBehind = 0;
-    int EmptyOverflow = 0;
+    unsigned Add = 0;
+    unsigned RequiredOverflowSpace = 0;
+    unsigned Delay = 0;
+    unsigned LookAhead = 0;
+    unsigned LookBehind = 0;
+    unsigned EmptyOverflow = 0;
     // On an output: space its producer leaves free past the produced items for a
     // consumer with a provisional stride, which reads a stride (and its lookahead)
     // beyond them (see identifyProvisionalStrideKernels).
-    int ProvisionalOverflow = 0;
+    unsigned ProvisionalOverflow = 0;
 
     bool isPrincipal() const {
         return (Flags & BufferPortType::IsPrincipal) != 0;

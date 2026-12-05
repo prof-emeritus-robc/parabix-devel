@@ -40,7 +40,7 @@ namespace audio
             output[2*i + 1] = b.esimd_mergeh(bitsPerSample, bytepack_1[i], bytepack_2[i]);
         }
 
-        for (int i = 0; i < outputPacksPerStride; ++i)
+        for (unsigned i = 0; i < outputPacksPerStride; ++i)
         {
             b.storeOutputStreamPack("outputStream", ZERO, b.getInt32(i), blockOffsetPhi, output[i]);
         }
@@ -129,7 +129,7 @@ namespace audio
         std::vector<Value *> bytepack(inputPacksPerStride);
         std::vector<Value *> lo(outputPacksPerStride);
         std::vector<Value *> hi(outputPacksPerStride);
-        for (int streamIndex = 0; streamIndex < numInputStreams; ++streamIndex)
+        for (unsigned streamIndex = 0; streamIndex < numInputStreams; ++streamIndex)
         {
             Constant *const STREAMINDEX = b.getSize(streamIndex);
             Constant *const LOWSTREAMINDEX = b.getSize(2 * streamIndex);

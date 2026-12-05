@@ -11,8 +11,10 @@
 #  after a capture rule applied in a Unicode segment (the masks decoded and
 #  spread back), and a DivCode group of string rules on the bytes, with
 #  characters of one to four bytes outside the filter, as a text and with
-#  --lines (the regions' mask).  (That the output equals Unicode mode's is
-#  left to the combinatorial tests, QA/xlit_combinatorial.)
+#  --lines (the regions' mask), and Any-Remove deleting characters of two and
+#  four bytes within a filter.  (That the output equals Unicode mode's is
+#  left to the combinatorial tests, QA/xlit_combinatorial, except for
+#  Any-Remove, which they do not cover: its output is compared here.)
 #
 #  xlit_utf8_masks_test.py <xlit binary> [--extended-testing]
 
@@ -28,7 +30,10 @@ RULES = {
     "segment": ":: [abcéxß] ;\nc → ç ;\né → e ;\nx → \\U0001D535 ;\nß → ss ;\n:: Null ;\n([ab]) ç ([ab]) → $2 ç $1 ;\n"
                ":: Null ;\nç → c ;\nb → \\U0001D535 ;\n",
     "divcode": ":: [abcü] ;\nab → X ;\nbc } a → Y ;\nü → u ;\n",
+    # Any-Remove (UTF8PipelineBuilder::remove) within a filter, then a character map
+    "remove": ":: [abcéü中😀] ;\n:: [é😀] Remove ;\nü → u ;\nb → 中 ;\n",
 }
+COMPARED = {"remove"}
 ALPHABET = "aéxßbcüq中😀 "
 
 
@@ -52,6 +57,11 @@ def main():
                 if checked.returncode != 0:
                     failures += 1
                     print("FAIL %s: exit status %d\n%s" % (label, checked.returncode, checked.stderr.decode("utf-8", "replace")[-600:]))
+                elif name in COMPARED:
+                    unicode = subprocess.run([xlit, "--utf8-mode=0"] + args, capture_output=True)
+                    if checked.stdout != unicode.stdout:
+                        failures += 1
+                        print("FAIL %s: the output differs from Unicode mode's" % label)
     print("%d failures" % failures)
     return 1 if failures else 0
 

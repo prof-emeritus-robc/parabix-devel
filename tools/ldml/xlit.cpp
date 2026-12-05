@@ -15757,6 +15757,7 @@ private:
     StreamSet * smallNFD(const UCD::UnicodeSet & scope, StreamSet * Basis);
     Staged nameAny(StreamSet * Basis);
     Staged hexDecode(unsigned forms, StreamSet * Basis);
+    Staged remove(StreamSet * Basis);
     StreamSet * anyName(StreamSet * Basis);
     //  The input mode of the Any-NFC being applied (see NormalizationFrames::input).
     NormalizationInput mNFC_Input = NormalizationInput::Any;
@@ -16656,7 +16657,7 @@ static unsigned utf8HexDecodeForms(const std::string & name) {
 static bool utf8BuiltIn(const std::string & name) {
     return name == "Any-Null" || name == "Any-NFD" || name == "Any-NFKD" || name == "Any-NFC" || name == "Any-NFKC" ||
            name == "Any-Lower" || name == "Any-Upper" || name == "Any-CaseFold" || name == "Any-Title" ||
-           name == "Any-Name" || name == "Name-Any" ||
+           name == "Any-Name" || name == "Name-Any" || name == "Any-Remove" ||
            hexEncoding(name) != nullptr || utf8HexDecodeForms(name) != 0;
 }
 
@@ -16680,7 +16681,25 @@ StreamSet * UTF8PipelineBuilder::builtIn(const std::string & name, StreamSet * B
     if (name == "Any-Name") return anyName(Basis);
     if (name == "Name-Any") return inStep(nameAny(Basis));
     if (const unsigned forms = utf8HexDecodeForms(name)) return inStep(hexDecode(forms, Basis));
+    if (name == "Any-Remove") return inStep(remove(Basis));
     llvm::report_fatal_error(llvm::StringRef("xlit: built-in transform " + name + " not in UTF-8 mode"));
+}
+
+//  Any-Remove on the UTF-8 code units, as in Unicode mode (see RulePipelineBuilder::
+//  remove): the bytes of the characters within the filter deleted (the active
+//  mask covers every byte of a character or none); without a filter, every
+//  byte (an empty text).
+Staged UTF8PipelineBuilder::remove(StreamSet * Basis) {
+    PipelineBuilder & P = mP;
+    StreamSet * const mask = mMasks.active();
+    if (!mask) return P.CreateEmptyStreamSet(8, 1);
+    StreamSet * const keep = mMasks.complement(mask);
+    StreamSet * const kept = P.CreateStreamSet(8, 1);
+    FilterByMask(P, keep, Basis, kept);
+    PositionMap positions;
+    positions.remove(keep);
+    SHOW_BIXNUM(kept);
+    return Staged(kept, std::move(positions));
 }
 
 //  Any-BreakInternal within a filter of Thai's scope, by xlit's Thai kernels

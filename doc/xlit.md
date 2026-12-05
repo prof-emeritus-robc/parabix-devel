@@ -140,12 +140,12 @@ What runs on code units:
   no selector (an XOR of 0 in Unicode mode, but a selector would combine with
   another rule's).
 - **Built-ins** on bytes: the normalizations, case maps (Any-Lower, Any-Upper,
-  Any-CaseFold, Any-Title), Hex and Name transforms, Thai word breaks. Any-Title
-  decides its positions in character space, as the hybrid does: the word
-  boundaries by the engine with Unicode indexing, the Cased class compressed by
-  its index, `TitlecasePositions` spread back to the final bytes; then the `tc`
-  and `lc` character maps where they apply, the second's positions kept in step
-  with the first's changes as a tracked stream.
+  Any-CaseFold, Any-Title), Hex and Name transforms, Any-Remove, Thai word
+  breaks. Any-Title decides its positions in character space, as the hybrid
+  does: the word boundaries by the engine with Unicode indexing, the Cased class
+  compressed by its index, `TitlecasePositions` spread back to the final bytes;
+  then the `tc` and `lc` character maps where they apply, the second's
+  positions kept in step with the first's changes as a tracked stream.
 
 Still in Unicode segments: capture rules whose captures are reversed or moved,
 capture sets whose spans the engine cannot give exactly on the bytes, contexts
@@ -461,7 +461,8 @@ Shape groups are chosen per segment, by kernel count, before any of these.
 | Any-FCC | NFD, then masked NFC in passes over the starters and the characters after them |
 | Any-Lower, Any-Upper, Any-CaseFold | the `lc`, `uc`, `cf` string mappings, with Final_Sigma for Lower; in UTF-8 mode, character maps of the characters that change (`fullCaseMap`) |
 | Any-Title | Unicode toTitlecase (Chapter 3, R3) with UAX #29 word boundaries, not ICU's words ([ICU-uconv-CLDR-issues.md](ICU-uconv-CLDR-issues.md)); UTF-8 or 21-bit, within masks |
-| Any-Null, Any-Remove | identity; the characters within the filter deleted |
+| Any-Null | identity |
+| Any-Remove | the characters within the filter deleted (all of them without one); on the code units or code points, the complement of the active mask kept (`FilterByMask`) |
 | Any-Hex and its forms (Java, C, Perl, Unicode, XML, XML10) | `UnicodeHexPipeline`, `JavaHexPipeline`, `XMLDecimalPipeline`, … |
 | Hex-Any and its forms | the escapes of each form decoded; on bytes (`HexAnyUTF8Decode`, `HexAnyUTF8Pipeline`) or code points (`HexAnyPipeline`) |
 | Any-Name, Name-Any | in UTF-8 mode: names written by `NameWriterKernel`s (`include/kernel/unicode/naming.h`); names read by `include/kernel/unicode/names/name_any.h` (letter, hex and Hangul names decoded in place, the rest looked up), loosely (UAX #44), with all name aliases and code point labels of any form |

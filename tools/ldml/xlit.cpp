@@ -12222,17 +12222,37 @@ static unsigned FCC_Passes() {
     return passes;
 }
 
-//  Any-FCC (ICU's FCC, composition of contiguous characters only): NFD, then
-//  NFC in passes, each on the starters and the characters immediately after them
-//  (the others replaced by barriers): NFC then composes only adjacent characters.
-//  Where a character composes with the starter before it, the next one becomes
-//  adjacent to the composite, and is tried in the next pass; where it does not,
-//  it stays next to the starter, and so does nothing after it compose.  As many
-//  passes as nonstarters in a primary composite.
+//  Any-FCC (ICU's FCC, composition of contiguous characters only): FCC_U21, the
+//  NFD (without the Hangul syllables) and the contiguous composition of one NFC
+//  pipeline.
+//  With --u21-nfc=0 (NFC by the conversion to UTF-8), NFC in passes, each on the
+//  starters and the characters immediately after them (the others replaced by
+//  barriers): NFC then composes only adjacent characters.  Where a character
+//  composes with the starter before it, the next one becomes adjacent to the
+//  composite, and is tried in the next pass; where it does not, it stays next
+//  to the starter, and so does nothing after it compose.  As many passes as
+//  nonstarters in a primary composite.
 //  Within a mask (selected characters), each run of it by itself, with the
-//  position map: the decomposition's insertions, then each pass's.
+//  position map: the decomposition's insertions, then the composition's.
 Staged RulePipelineBuilder::fcc(StreamSet * U21, StreamSet * mask) {
     PipelineBuilder & P = mP;
+    if (U21NFC) {
+        const bool focus = NormalizationFocusOptions().Focus;
+        if (!mask) return Staged(FCC_U21(P, mNFD, U21, nullptr, nullptr, focus), PositionMap());
+        StreamSet * const OutMask = P.CreateStreamSet(1);
+        StreamSet * SpreadMask = nullptr;
+        StreamSet * const composed = FCC_U21(P, mNFD, U21, mask, OutMask, focus, &SpreadMask);
+        PositionMap positions;
+        if (SpreadMask) {
+            positions.insert(SpreadMask);
+            mask = mMasks.mapped(mask, positions);
+        }
+        PositionMap composition;
+        composition.remove(mMasks.complement(mask));
+        composition.insert(mMasks.complement(OutMask), PositionMap::Inserted::In);
+        positions.append(composition);
+        return Staged(composed, std::move(positions));
+    }
     auto * cccObj = llvm::cast<UCD::EnumeratedPropertyObject>(UCD::getPropertyObject(UCD::ccc));
     const UCD::UnicodeSet starterSet = cccObj->GetCodepointSet(UCD::CCC_ns::NR);
     PositionMap positions;
@@ -12253,18 +12273,7 @@ Staged RulePipelineBuilder::fcc(StreamSet * U21, StreamSet * mask) {
         StreamSet * visible = P.CreateStreamSet(1);
         P.CreateKernelCall<FCC_Window>(starters, visible);
         if (mask) visible = combine(visible, mask, false);
-        if (!U21NFC) {
-            text = barrierNormalization("Any-NFC", text, visible).text;
-            continue;
-        }
-        if (mask) {
-            Staged pass = maskedNFC(text, visible);
-            mask = mMasks.mapped(mask, pass.positions);
-            positions.append(pass.positions);
-            text = pass.text;
-        } else {
-            text = NFC_U21(P, text, visible);
-        }
+        text = barrierNormalization("Any-NFC", text, visible).text;
     }
     return Staged(text, std::move(positions));
 }

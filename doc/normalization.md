@@ -201,6 +201,40 @@ with no decoding. It is focused by default (the work filtered by character, the
 placement replayed as `NFC_WorkPlacement` does) or in place. nfc exposes it as
 `-nfc-u21`, with `-nfc-u21-via-utf8` for the route through UTF-8.
 
+### FCC
+
+ICU's FCC composes only contiguous characters: a mark composes with a starter
+only if every character between them has composed into it. `FCC_U21` (with an
+`NFD_PipelineBuilder`, as `NFKC_U21`) is the NFD, then the composition by one NFC
+pipeline in `InputIsNFD` mode. The NFD is inside the function because the
+composition is correct only on its output. The stages and passes of the
+composition are NFC's, except that each long-composition application
+(FindComposables, `IndexedShiftBack`, ApplyLongComposition) is a single
+`ApplyContiguousComposablesStage21`.
+
+- **Hangul.** The NFD leaves the Hangul syllables composed
+  (`setHangulSyllables(false)`): the composition would only compose them again.
+  No long composition has a syllable as its starter, and `Hangul_Composition`
+  composes an LV syllable with the T after it, as it would its L and V. The NFD
+  then builds no Hangul stages.
+
+- **Contiguity** is the next *live* character: positions that are zero and not a
+  null of the source are marks already composed. An NFD input needs no room, so
+  at most `maxComposedMarks() - 1` (2) such positions lie between a starter and
+  its next mark. The kernel builds the basis of the next live character at each
+  starter within that reach, so the composite is written at the starter and the
+  mark deleted in the same kernel, with no index shift and no mark codes.
+- **Order.** In NFD the marks are sorted, so NFC's order (lowest class first) is
+  left to right. A mark that does not compose stays live and blocks every later
+  mark. The overridable primaries' entries need a mark of a lower class after a
+  composite, which sorted marks never give, and are left out.
+- The starter-starter, self-composable and Hangul stages already compose only
+  adjacent characters, and no starter-starter composition starts from a mark
+  composite, so they are NFC's unchanged. No canonical ordering is needed.
+
+xlit's Any-FCC is `FCC_U21`: one NFC pipeline with 6 contiguous kernels, where it had been three NFC pipelines (54 long-composition kernels)
+over windows of the starters and the characters after them.
+
 ## 5. Normalization within a mask
 
 xlit applies normal forms within a filter, and `--lines` applies them to each line.

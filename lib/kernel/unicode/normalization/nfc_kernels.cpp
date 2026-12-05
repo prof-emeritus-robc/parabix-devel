@@ -1063,6 +1063,114 @@ private:
     const unsigned mPass;
 };
 
+//  A long-composition pass of FCC (composition of contiguous characters only,
+//  of a text in NFD; see FCC_U21): each starter of the pass's pairs composed
+//  with its mark where the mark is the next live character after it (the
+//  positions between, if any, are marks composed into it by earlier passes:
+//  dead, zero and not a null of the source).  The character next is found
+//  within reach positions (its basis built at the starter), so the composite is
+//  written at the starter and the mark deleted in one kernel, with no index
+//  shift.  In sorted marks, the lowest class first is left to right: a mark
+//  that does not compose stays live, and blocks every later mark.  The
+//  overridable primaries' entries (A BC -> AB C, a mark of a lower class after
+//  a composite) never apply to sorted marks, and are left out.
+class ApplyContiguousComposablesStage21 final : public PabloKernel {
+public:
+    ApplyContiguousComposablesStage21(LLVMTypeSystemInterface & ts, unsigned pass, unsigned reach, StreamSet * Basis, StreamSet * Nulls,
+                                      StreamSet * Out, StreamSet * Mask = nullptr)
+    : PabloKernel(ts, "NFC21_ApplyContiguous" + std::to_string(pass) + "_" + std::to_string(reach) + MaskInput::suffix(Mask) + nameSuffix(),
+                  [&] {
+                      Bindings b = u21Inputs(Basis, Mask, reach);
+                      b.emplace_back("Nulls", Nulls, FixedRate(), LookAhead(reach));
+                      return b;
+                  }(),
+                  {Binding{"Out", Out}}), mPass(pass), mReach(reach), mHasMask(Mask != nullptr) {
+        addAttribute(kernel::LocalCarries());
+    }
+protected:
+    void generatePabloMethod() override {
+        PabloBuilder pb(getEntryScope());
+        PabloAST * const zeroes = pb.createZeroes();
+        const std::vector<PabloAST *> basis = getInputStreamSet("Basis");
+        PabloAST * const nulls = getInputStreamSet("Nulls")[0];
+        PabloAST * const mask = mHasMask ? getInputStreamSet("Mask")[0] : nullptr;
+        //  next[k]: the next live character is k positions ahead.
+        std::vector<std::vector<PabloAST *>> ahead(mReach + 1);
+        std::vector<PabloAST *> next(mReach + 1, zeroes);
+        PabloAST * before = zeroes;     // a live character at an offset below k
+        for (unsigned k = 1; k <= mReach; k++) {
+            PabloAST * live = pb.createLookahead(nulls, k);
+            for (PabloAST * b : basis) {
+                ahead[k].push_back(pb.createLookahead(b, k));
+                live = pb.createOr(live, ahead[k].back());
+            }
+            next[k] = pb.createAnd(live, pb.createNot(before));
+            before = pb.createOr(before, live);
+        }
+        std::vector<PabloAST *> nextBasis(21, zeroes);
+        PabloAST * nextMask = mask ? zeroes : nullptr;
+        for (unsigned k = 1; k <= mReach; k++) {
+            for (unsigned i = 0; i < 21; i++) nextBasis[i] = pb.createOr(nextBasis[i], pb.createAnd(next[k], ahead[k][i]));
+            if (mask) nextMask = pb.createOr(nextMask, pb.createAnd(next[k], pb.createLookahead(mask, k)));
+        }
+        U21Classes here(basis), following(nextBasis);
+        //  The pairs of the pass: mark -> starters (of every UTF-8 prefix).
+        std::map<codepoint_t, std::vector<codepoint_t>> pairs;
+        for (const auto & d : passData(mPass)) {
+            for (const auto & m : d.second) pairs[m.first].insert(pairs[m.first].end(), m.second.begin(), m.second.end());
+        }
+        std::vector<PabloAST *> xfrm(21, zeroes);
+        PabloAST * composed = zeroes;
+        for (const auto & m : pairs) {
+            std::map<codepoint_t, std::u32string> xlate;
+            for (codepoint_t st : m.second) {
+                const std::u32string & r = tables().long_composable_map.at(m.first).at(st);
+                if (r.size() == 1) xlate[st] = r;
+            }
+            if (xlate.empty()) continue;
+            UnicodeSet starters;
+            for (const auto & x : xlate) starters.insert(x.first);
+            PabloAST * at = pb.createAnd(here.get(pb, starters), following.get(pb, UnicodeSet(m.first)));
+            if (mask) at = pb.createAnd3(at, mask, nextMask);
+            for (const auto & c : u21Changes(xlate)) {
+                xfrm[c.first.second] = pb.createOr(xfrm[c.first.second], pb.createAnd(here.get(pb, c.second), at));
+            }
+            composed = pb.createOr(composed, at);
+        }
+        PabloAST * del = zeroes;
+        for (unsigned k = 1; k <= mReach; k++) del = pb.createOr(del, pb.createAdvance(pb.createAnd(composed, next[k]), k));
+        writeU21(pb, getOutputStreamVar("Out"), basis, xfrm, del);
+    }
+private:
+    const unsigned mPass;
+    const unsigned mReach;
+    const bool mHasMask;
+};
+
+//  The most marks composed into one character: the most nonstarters in the NFD
+//  of a primary composite (3, as alpha 0313 0300 0345 of U+1F82).
+unsigned maxComposedMarks() {
+    static const unsigned marks = [] {
+        auto * cccObj = cast<UCD::EnumeratedPropertyObject>(UCD::getPropertyObject(UCD::ccc));
+        const UnicodeSet starters = cccObj->GetCodepointSet(UCD::CCC_ns::NR);
+        const UnicodeSet excluded = cast<UCD::BinaryPropertyObject>(UCD::getPropertyObject(UCD::Comp_Ex))->GetCodepointSet(UCD::Binary_ns::Y);
+        auto * dmObj = cast<UCD::StringPropertyObject>(UCD::getPropertyObject(UCD::dm));
+        UCD::NFD_Engine engine(UCD::DecompositionOptions::NFD);
+        unsigned most = 1;
+        for (codepoint_t cp : dmObj->GetExplicitCps()) {
+            if (excluded.contains(cp)) continue;
+            std::u32string d;
+            engine.NFD_append1(d, cp);
+            if (d.size() < 2) continue;
+            unsigned n = 0;
+            for (char32_t c : d) n += starters.contains(c) ? 0 : 1;
+            most = std::max(most, n);
+        }
+        return most;
+    }();
+    return marks;
+}
+
 //  The positions to insert after each character for NFC on the 21-bit basis:
 //  for the decomposition of an excluded composite, or the marks an overridable
 //  primary leaves after its starter.
@@ -1198,10 +1306,13 @@ void NFC_CandidateClasses(PipelineBuilder & P, StreamSet * Basis, StreamSet * Ca
 //  sorted), and Valid, the positions of the working space that remain.  With an
 //  input in NFD (or NFKD), the decomposition stages and the canonical ordering
 //  are skipped (see NormalizationInput).
+//  With contiguous (FCC, of an input in NFD), the long compositions are of
+//  contiguous characters only (ApplyContiguousComposablesStage21).
 static StreamSet * U21_Transform(PipelineBuilder & P, StreamSet * U21, StreamSet * Mask, StreamSet * OutputMask, StreamSet *& Valid,
-                                 NormalizationInput mode) {
+                                 NormalizationInput mode, bool contiguous) {
     const NFC_Tables & T = tables();
     const bool decomposed = mode != NormalizationInput::Any;
+    if (contiguous && !decomposed) report_fatal_error("FCC: the composition requires an input in NFD");
     //  The working space: room for the decompositions and the marks of overrides
     //  (within the mask).
     StreamSet * Working = U21;
@@ -1257,9 +1368,29 @@ static StreamSet * U21_Transform(PipelineBuilder & P, StreamSet * U21, StreamSet
         }
         input = output;
     }
+    //  The nulls of the source (not the positions inserted).
+    StreamSet * const SourceZero = P.CreateStreamSet(1);
+    P.CreateKernelCall<bixnum::EQ_immediate>(Working, 0, SourceZero);
+    StreamSet * SourceNull = SourceZero;
+    if (SpreadMask) {
+        SourceNull = P.CreateStreamSet(1);
+        AndCombine(P, SourceZero, SpreadMask, SourceNull);
+    }
+    //  (FCC: no room is inserted for an input in NFD, so the only positions
+    //  between a starter and its next mark are the marks composed into it, one
+    //  per application: at most maxComposedMarks() - 1.)
+    if (contiguous && SpreadMask) report_fatal_error("FCC: room inserted in the working space");
+    unsigned applied = 0;
     for (unsigned pass = 0; pass < T.pass_count; pass++) {
         const unsigned codeBits = T.max_conditional_code_bits.at(pass);
-        for (unsigned a = 0; a < T.pass_applications[pass]; a++) {
+        for (unsigned a = 0; a < T.pass_applications[pass]; a++, applied++) {
+            if (contiguous) {
+                const unsigned reach = 1 + std::min(applied, maxComposedMarks() - 1);
+                StreamSet * const output = P.CreateStreamSet(21, 1);
+                P.CreateKernelCall<ApplyContiguousComposablesStage21>(pass, reach, input, SourceNull, output, WorkingMask);
+                input = output;
+                continue;
+            }
             StreamSet * const MarkCode = P.CreateStreamSet(codeBits);
             StreamSet * const Index = P.CreateStreamSet(1);
             P.CreateKernelCall<FindComposablesStage21>(pass, input, blocking, MarkCode, Index, WorkingMask);
@@ -1278,13 +1409,6 @@ static StreamSet * U21_Transform(PipelineBuilder & P, StreamSet * U21, StreamSet
     //  The positions that remain: the characters, and the nulls of the source.
     StreamSet * const NonZero = P.CreateStreamSet(1);
     P.CreateKernelCall<bixnum::NEQ_immediate>(Translated, 0, NonZero);
-    StreamSet * const SourceZero = P.CreateStreamSet(1);
-    P.CreateKernelCall<bixnum::EQ_immediate>(Working, 0, SourceZero);
-    StreamSet * SourceNull = SourceZero;
-    if (SpreadMask) {
-        SourceNull = P.CreateStreamSet(1);
-        AndCombine(P, SourceZero, SpreadMask, SourceNull);
-    }
     Valid = P.CreateStreamSet(1);
     OrCombine(P, NonZero, SourceNull, Valid);
     StreamSet * const Compressed = P.CreateStreamSet(21, 1);
@@ -1317,10 +1441,10 @@ static StreamSet * U21_Transform(PipelineBuilder & P, StreamSet * U21, StreamSet
 //  compose across their seams), placed in the output as NFC_WorkPlacement
 //  places the UTF-8 work: the source expanded by the same insertions at the
 //  work, with the valid positions of the working space at the work.
-StreamSet * NFC_U21(PipelineBuilder & P, StreamSet * U21, StreamSet * Mask, StreamSet * OutputMask, bool focus,
-                    NormalizationInput mode) {
+static StreamSet * U21_Composition(PipelineBuilder & P, StreamSet * U21, StreamSet * Mask, StreamSet * OutputMask, bool focus,
+                                   NormalizationInput mode, bool contiguous) {
     StreamSet * Valid = nullptr;
-    if (!focus) return U21_Transform(P, U21, Mask, OutputMask, Valid, mode);
+    if (!focus) return U21_Transform(P, U21, Mask, OutputMask, Valid, mode, contiguous);
     StreamSet * const Candidates = P.CreateStreamSet(2);
     //  (No character of an NFD input needs expansion.)
     const UnicodeSet expansion = mode == NormalizationInput::Any ? tables().expansion_required_class : UnicodeSet();
@@ -1341,7 +1465,7 @@ StreamSet * NFC_U21(PipelineBuilder & P, StreamSet * U21, StreamSet * Mask, Stre
         FilterByMask(P, Work, Mask, FocusedMask);
     }
     StreamSet * const TransformedMask = OutputMask ? P.CreateStreamSet(1) : nullptr;
-    StreamSet * const Transformed = U21_Transform(P, Focused, FocusedMask, TransformedMask, Valid, mode);
+    StreamSet * const Transformed = U21_Transform(P, Focused, FocusedMask, TransformedMask, Valid, mode, contiguous);
     //  The placement of the transformed characters in the output.
     StreamSet * restriction = Work;
     if (Mask) {
@@ -1373,4 +1497,25 @@ StreamSet * NFC_U21(PipelineBuilder & P, StreamSet * U21, StreamSet * Mask, Stre
         MergeByMask(P, Placement, TransformedMask, UnmodifiedMask, OutputMask);
     }
     return Output;
+}
+
+StreamSet * NFC_U21(PipelineBuilder & P, StreamSet * U21, StreamSet * Mask, StreamSet * OutputMask, bool focus,
+                    NormalizationInput mode) {
+    return U21_Composition(P, U21, Mask, OutputMask, focus, mode, false);
+}
+
+StreamSet * FCC_U21(PipelineBuilder & P, NFD_PipelineBuilder & builder, StreamSet * U21, StreamSet * Mask, StreamSet * OutputMask,
+                    bool focus, StreamSet ** SpreadMask) {
+    if (OutputMask && Mask == nullptr) report_fatal_error("FCC_U21: an output mask requires a mask");
+    //  The NFD: the composition's precondition.  (A Hangul syllable is left
+    //  composed: no long composition has it as its starter, and Hangul_Composition
+    //  composes an LV syllable with the T after it as it would its L and V.)
+    const bool hangul = builder.hangulSyllables();
+    builder.setHangulSyllables(false);
+    StreamSet * const DecomposedMask = Mask ? P.CreateStreamSet(1, 1) : nullptr;
+    StreamSet * Spread = nullptr;
+    StreamSet * const NFD = builder.NFD_U21(UCD::DecompositionOptions::NFD, U21, Mask, DecomposedMask, focus, &Spread);
+    builder.setHangulSyllables(hangul);
+    if (SpreadMask) *SpreadMask = Spread;
+    return U21_Composition(P, NFD, DecomposedMask, OutputMask, focus, NormalizationInput::InputIsNFD, true);
 }

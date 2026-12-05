@@ -402,3 +402,22 @@ StreamSet * NFKC_Masked(PipelineBuilder & P, NFD_PipelineBuilder & builder, cons
                         StreamSet * Mask, StreamSet * OutputMask = nullptr, NormalizationInput mode = NormalizationInput::Any);
 StreamSet * NFKC_U21(PipelineBuilder & P, NFD_PipelineBuilder & builder, StreamSet * U21, StreamSet * Mask = nullptr, StreamSet * OutputMask = nullptr,
                      bool focus = true, NormalizationInput mode = NormalizationInput::Any);
+
+//  FCC (ICU's FCC, composition of contiguous characters only) of a 21-bit text:
+//  the NFD by the builder, then the composition of one NFC pipeline in its
+//  InputIsNFD mode, but with each long composition of a starter and a mark only
+//  where the mark is the next character after the starter (or after the marks
+//  already composed into it); one kernel per long pass replaces NFC's
+//  FindComposables, IndexedShiftBack and ApplyLongComposition.  The NFD gives the
+//  composition its precondition (doc/normalization.md §4, FCC), and leaves the
+//  Hangul syllables as they are (setHangulSyllables(false)): the composition
+//  would only compose them again, and still composes an LV syllable with the T
+//  after it.
+//  With a Mask, each run of it by itself, the other characters unchanged;
+//  OutputMask, if given, receives the mask over the result; SpreadMask, the spread
+//  mask of the positions the NFD inserted (0 at them, each after the character
+//  decomposed; nullptr if none), for a client to keep its streams in step: the
+//  insertions, then the mask over the NFD (the mask spread, 1 at the insertions)
+//  replaced by OutputMask.  focus, for both stages, as NFD_U21 and NFC_U21.
+StreamSet * FCC_U21(PipelineBuilder & P, NFD_PipelineBuilder & builder, StreamSet * U21, StreamSet * Mask = nullptr,
+                    StreamSet * OutputMask = nullptr, bool focus = true, StreamSet ** SpreadMask = nullptr);

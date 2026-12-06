@@ -306,12 +306,23 @@ ParabixObjectCache::LoadResult ParabixObjectCache::lookupCachedObjectFileIn(cons
                 auto obj = std::move(*objectBuffer);
 
                 // update the modified time of the .o and .kernel files, by which
-                // cachejanitord expires them (the system-wide cache is only read)
+                // cachejanitord expires them (the system-wide cache is only read),
+                // if either was last modified --object-cache-touch-threshold
+                // seconds ago or more (a stat costs less than an update)
                 if (!system) {
                     const auto access_time = currentTime();
-                    fs::last_write_time(fileName.c_str(), access_time);
-                    sys::path::replace_extension(fileName, KERNEL_FILE_EXTENSION);
-                    fs::last_write_time(fileName.c_str(), access_time);
+                    Path kernelFileName(fileName);
+                    sys::path::replace_extension(kernelFileName, KERNEL_FILE_EXTENSION);
+                    bool touch = codegen::ObjectCacheTouchThreshold == 0;
+                    if (!touch) {
+                        struct stat o, k;
+                        touch = ::stat(fileName.c_str(), &o) != 0 || ::stat(kernelFileName.c_str(), &k) != 0
+                                || access_time - std::min(o.st_mtime, k.st_mtime) >= static_cast<time_t>(codegen::ObjectCacheTouchThreshold);
+                    }
+                    if (touch) {
+                        fs::last_write_time(fileName.c_str(), access_time);
+                        fs::last_write_time(kernelFileName.c_str(), access_time);
+                    }
                 }
 
                 if (LLVM_UNLIKELY(codegen::TraceObjectCache)) {
@@ -708,6 +719,12 @@ inline size_t parseInt(const StringRef & str, const StringRef & label) {
  * @brief loadCacheSettings
  ** ------------------------------------------------------------------------------------------------------------- */
 inline void ParabixObjectCache::loadCacheSettings() noexcept {
+    // An entry in use must not expire: it is touched at least once per
+    // threshold, so the threshold is less than the expiry period.
+    if (codegen::ObjectCacheTouchThreshold >= CACHE_ENTRY_EXPIRY_PERIOD) {
+        report_fatal_error(Twine("--object-cache-touch-threshold must be less than ") + Twine(CACHE_ENTRY_EXPIRY_PERIOD)
+                           + " seconds (the expiry period of the object cache)");
+    }
     if (LLVM_UNLIKELY(codegen::PrewarmSystemObjectCache)) {
         // Compiling into the system-wide cache (when installing): it is the only one.
         const auto systemDir = codegen::getSystemObjectCacheDir();

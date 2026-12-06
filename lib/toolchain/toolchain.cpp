@@ -332,6 +332,15 @@ static cl::opt<bool, true> PrewarmSystemObjectCacheOption("prewarm-system-object
                                                                    "(done when installing, by share/parabix/prewarm.sh)."),
                                                           cl::cat(CodeGenOptions), cl::Hidden);
 
+unsigned ObjectCacheTouchThreshold = 3600;
+static cl::opt<unsigned, true> ObjectCacheTouchThresholdOption("object-cache-touch-threshold", cl::location(ObjectCacheTouchThreshold),
+                                                               cl::init(3600),
+                                                               cl::desc("Seconds: an object cache entry that is used has its modification "
+                                                                        "times (by which cachejanitord expires entries a week after their "
+                                                                        "last use) updated only if one of its files was last modified at "
+                                                                        "least this long ago (0: on every use). Less than a week."),
+                                                               cl::value_desc("seconds"), cl::cat(CodeGenOptions));
+
 std::string ObjectCacheSalt;
 static cl::opt<std::string, true> ObjectCacheSaltOption("object-cache-salt", cl::location(ObjectCacheSalt), cl::init(""),
                                                         cl::desc("Extra string added to the key of every object cache entry, so that "

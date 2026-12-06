@@ -67,7 +67,9 @@ later runs start quickly: in `~/.parabix/objcache` of the user running a tool (c
 first needed), or in `$PARABIX_OBJECT_CACHE_DIR` if that is set.  `-object-cache-dir=<dir>`
 uses another directory for one run, `-enable-object-cache=0` turns the cache off, and
 `-trace-object-cache` reports what is read and written.  A background process
-(`cachejanitord`) removes the entries not used for a week.
+(`cachejanitord`) removes the entries not used for a week, by their modification times.  A
+tool updates the times of an entry it uses only if they are an hour old or more
+(`-object-cache-touch-threshold=<seconds>`; 0 updates them on every use).
 
 ### Installing
 

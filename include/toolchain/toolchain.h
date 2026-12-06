@@ -163,6 +163,7 @@ extern std::string PapiCounterOptions;
 extern std::string ShowASMOption;
 extern const char * ObjectCacheDir;
 extern std::string ObjectCacheSalt;  // set from command line: --object-cache-salt
+extern unsigned ObjectCacheTouchThreshold;  // set from command line: --object-cache-touch-threshold (seconds)
 extern unsigned CacheDaysLimit;  // set from command line
 
 // The treatment of ill-formed UTF-8 input (--utf8-errors), as for GB 18030

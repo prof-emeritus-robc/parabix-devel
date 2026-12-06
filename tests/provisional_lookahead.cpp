@@ -30,7 +30,7 @@ using namespace llvm;
 using namespace kernel;
 using namespace pablo;
 
-static cl::OptionCategory testOptions("provisional_lookahead Options", "Test options.");
+static codegen::OptionCategory testOptions("provisional_lookahead Options", "Test options.");
 
 static cl::opt<std::string> inputFile(cl::Positional, cl::desc("<input file>"), cl::Required, cl::cat(testOptions));
 

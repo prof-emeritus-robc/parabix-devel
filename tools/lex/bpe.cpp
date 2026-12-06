@@ -43,6 +43,7 @@
  *  cache entries. BPEBaseIdKernel is data-independent (constant name).
  */
 
+#include <toolchain/toolchain.h>
 #include "bpe.h"
 #include <algorithm>
 #include <cstdlib>
@@ -105,6 +106,9 @@ using namespace llvm;
 // Not given: linear when --compact-base > 0 (geometric with --geometric-compaction),
 // otherwise no compaction. Conflicting settings halt (see compactionMode).
 enum class CompactionMode { None, Linear, Geometric, ByOutputBits };
+static codegen::OptionCategory BPE_Options("BPE Options",
+    "These options choose among the ways of implementing BPE tokenization.", codegen::OptionCategory::Tier::Developer);
+
 static cl::opt<CompactionMode> Compaction(
     "compaction",
     cl::desc("FilterByMask compaction schedule between merge kernels:"),
@@ -115,18 +119,18 @@ static cl::opt<CompactionMode> Compaction(
                clEnumValN(CompactionMode::ByOutputBits, "by-output-bits",
                           "between kernels whose output id widths differ, from kernel "
                           "--compact-base on")),
-    cl::init(CompactionMode::None));
+    cl::init(CompactionMode::None), cl::cat(BPE_Options));
 
 static cl::opt<unsigned> CompactionBase(
     "compact-base",
-    cl::desc("linear/geometric compaction: kernels per compaction interval (0 = off, the "
+    cl::desc("Linear/geometric compaction: kernels per compaction interval (0 = off, the "
              "default). by-output-bits: minimum kernel number for a compaction."),
-    cl::init(0));
+    cl::init(0), cl::cat(BPE_Options));
 
 static cl::opt<bool> GeometricCompaction(
     "geometric-compaction",
     cl::desc("Same as --compaction=geometric."),
-    cl::init(false));
+    cl::init(false), cl::cat(BPE_Options));
 
 // Grouped-if: rules sharing a first id (idA) collapse under ONE createIf gate
 // (shared Astart EQ) instead of one per rule. Single-level (no nested if → T6).
@@ -140,7 +144,7 @@ static cl::opt<int> IfGroupLowerLimit(
     cl::desc("Group merge rules by first id under one createIf, for kernels at/after "
              "this index (-1 = off; default -1, or 0 when --if-group-size, "
              "--if-group-count or --if-test-significant-bits is given)."),
-    cl::init(-1));
+    cl::init(-1), cl::cat(BPE_Options));
 
 
 // FIXED COUNT: give every kernel exactly K grouped-if gates. Gate SIZE then VARIES per
@@ -152,7 +156,7 @@ static cl::opt<unsigned> IfGroupCount(
     "if-group-count",
     cl::desc("Grouped-if gates per kernel (implies --if-group-lower-limit=0 if unset). "
              "Gate size = rules/count; count scales with kernel. Default 1."),
-    cl::init(1));
+    cl::init(1), cl::cat(BPE_Options));
 
 // FIXED SIZE: force exactly this many rules per grouped-if gate, regardless of how many
 // rules a kernel has (gate COUNT then varies = rules/size). Overrides --if-group-count
@@ -161,7 +165,7 @@ static cl::opt<unsigned> IfGroupSize(
     "if-group-size",
     cl::desc("Rules per grouped-if gate, fixed regardless of kernel size. Overrides "
              "--if-group-count when != 1. Default 1 = use --if-group-count."),
-    cl::init(1));
+    cl::init(1), cl::cat(BPE_Options));
 
 // HIGH-BIT PREFIX: instead of chunking the idA-sorted rules by size or count, group rules
 // whose idA share the same K significant bits, counted down from the highest 1 bit of idA
@@ -175,7 +179,7 @@ static cl::opt<unsigned> IfTestSignificantBits(
     cl::desc("Grouped kernels: group rules by the K bits of idA starting at its highest 1 bit; "
              "the if-gate tests those K bits (and the zero bits above them) and each rule "
              "completes its idA test inside the gate. 0 = off (default)."),
-    cl::init(0));
+    cl::init(0), cl::cat(BPE_Options));
 
 // EMBEDDED IF (with --if-test-significant-bits): inside a group's gate, each idA-idB rule
 // gets its own inner createIf whose condition tests the idA bits the gate left untested
@@ -185,7 +189,7 @@ static cl::opt<unsigned> EmbeddedIfBits(
     "embedded-if-bits",
     cl::desc("With --if-test-significant-bits: nest each rule in an inner if testing the "
              "remaining idA bits plus low idB bits, E bits in all. 0 = off (default)."),
-    cl::init(0));
+    cl::init(0), cl::cat(BPE_Options));
 
 // Effective --if-group-lower-limit: when left at its default (-1 = off) but a grouping
 // option is given on the command line, grouping is evidently wanted, so apply it to every
@@ -295,7 +299,7 @@ static cl::opt<PartitionMode> Partition(
         clEnumValN(PartitionMode::BitTier, "bit-tier",
             "ASAP level scheduling confined to one merged-id bit length per kernel, "
             "tiers run in order, so each kernel grows the id stream by at most one bit.")),
-    cl::init(PartitionMode::Clean));
+    cl::init(PartitionMode::Clean), cl::cat(BPE_Options));
 static bool isLevelPartition()  { return Partition != PartitionMode::Clean; }
 static bool isAsymmetricSeam()  { return Partition == PartitionMode::Asymmetric; }
 static bool isChainPartition()  { return Partition == PartitionMode::Chain; }
@@ -320,7 +324,7 @@ static cl::opt<unsigned> MaxMergesPerKernel(
     "max-merges-per-kernel",
     cl::desc("Split any merge kernel with more than this many rules into consecutive "
              "kernels of near-equal size (0 = no cap). Default 500."),
-    cl::init(500));
+    cl::init(500), cl::cat(BPE_Options));
 
 // --partition=chain emission shape. Output-identical: Pablo ORs pending carries into
 // every if test (CarryManager::generateEntrySummaryTest), so fusing same-condition ifs,
@@ -329,19 +333,19 @@ static cl::opt<bool> ChainFuseSiblings(
     "chain-fuse-siblings",
     cl::desc("With --partition=chain, nest all chain-children of a rule under ONE createIf "
              "on its fire instead of one createIf per child."),
-    cl::init(false));
+    cl::init(false), cl::cat(BPE_Options));
 
 static cl::opt<bool> ChainUngateRoots(
     "chain-ungate-roots",
     cl::desc("With --partition=chain on grouped kernels, drop a chain root's own createIf "
              "when the group gate already tests its full idA."),
-    cl::init(false));
+    cl::init(false), cl::cat(BPE_Options));
 
 static cl::opt<bool> LookaheadInGate(
     "lookahead-in-gate",
     cl::desc("Build the B-detection LookAhead inside each rule's if-gate (per-rule, "
              "skippable) instead of one shared hoisted shift per lenA (default)."),
-    cl::init(false));
+    cl::init(false), cl::cat(BPE_Options));
 
 // Grouped-only: build the B-detection LookAhead inside each GROUP's createIf, cached
 // (deduped) per distinct lenA within that chunk so the chunk's rules SHARE it. Combines
@@ -352,7 +356,7 @@ static cl::opt<bool> LookaheadInGroup(
     "lookahead-in-group",
     cl::desc("Grouped kernels: build the B-detection LookAhead inside each group's if-gate, "
              "cached per lenA within the chunk (shared by the chunk's rules, skippable)."),
-    cl::init(false));
+    cl::init(false), cl::cat(BPE_Options));
 
 // Replace the first N kernels' multi-bit source LookAhead with an IndexedShiftBack
 // (next-live id) + IndexedAdvance consume. N=0 (default) = pure LookAhead. Adds one
@@ -363,7 +367,7 @@ static cl::opt<unsigned> IndexedShift(
     "indexed-shift",
     cl::desc("Convert the first N merge kernels to IndexedShiftBack (next-live id) + "
              "IndexedAdvance instead of LookAhead. 0 = off (default, pure LookAhead)."),
-    cl::init(0));
+    cl::init(0), cl::cat(BPE_Options));
 
 // Batch the write-back: instead of one Advance (carry op) + a full W_out-bit stamp
 // inside EVERY rule's createIf gate, each gate only ORs its `fire` into shared
@@ -393,7 +397,7 @@ static cl::opt<bool> BatchWriteback(
     cl::desc("Accumulate merge fires into shared Vars and apply ONE Advance per "
              "distinct lenA + ONE Sel per id bit at the end of each merge kernel, "
              "instead of one Advance + a full stamp per rule."),
-    cl::init(false));
+    cl::init(false), cl::cat(BPE_Options));
 
 // Apply the end-of-file mask ONCE per merge kernel instead of once per id compare.
 // cc::Parabix_CC_Compiler::compileCC wraps every result in InFile (cc_compiler.cpp:144),
@@ -407,7 +411,7 @@ static cl::opt<bool> InFileOnce(
     "infile-once",
     cl::desc("Apply the end-of-file mask once per merge kernel (on the live-start mask) "
              "instead of once per id compare."),
-    cl::init(false));
+    cl::init(false), cl::cat(BPE_Options));
 
 // Grouped kernels with --if-test-significant-bits: fold the live-start mask into each
 // gate's id-compare AND tree instead of ANDing it onto the finished compare. The gate
@@ -420,7 +424,7 @@ static cl::opt<bool> GateMaskFold(
     "gate-mask-fold",
     cl::desc("Grouped kernels: fold the live-start mask into each gate's shared id-compare "
              "tree instead of one AND per gate."),
-    cl::init(false));
+    cl::init(false), cl::cat(BPE_Options));
 
 // Compile time: leave InstCombine out of the LLVM IR passes for the BPE merge kernels
 // only (via the NoInstCombinePass marker in addOptimizationPasses; every other kernel and
@@ -431,7 +435,7 @@ static cl::opt<bool> GateMaskFold(
 static cl::opt<bool> SkipInstCombine(
     "skip-instcombine",
     cl::desc("BPE merge kernels: skip LLVM's InstCombine pass (faster compile)."),
-    cl::init(false));
+    cl::init(false), cl::cat(BPE_Options));
 
 // Merge kernel gate codegen. The skip path of a grouped gate (the code run on every block
 // the gate does not enter, ~95% of them) measured ~18 AArch64 instructions on a cached
@@ -447,7 +451,7 @@ static cl::opt<bool> SkipInstCombine(
 static cl::opt<bool> IfReduceTest(
     "if-reduce-test",
     cl::desc("BPE merge kernels: test each if condition with a max-reduce (shorter on AArch64)."),
-    cl::init(false));
+    cl::init(false), cl::cat(BPE_Options));
 
 // --if-unlikely-weight=N (PabloKernel::ifBodyUnlikelyWeight): give every if of a grouped
 // merge kernel branch_weights 1:N. Gates are entered on ~5% of blocks, but without weights
@@ -458,7 +462,7 @@ static cl::opt<unsigned> IfUnlikelyWeight(
     "if-unlikely-weight",
     cl::desc("Grouped BPE merge kernels: mark if bodies unlikely with branch weights 1:N "
              "(0 = off, the default)."),
-    cl::init(0));
+    cl::init(0), cl::cat(BPE_Options));
 
 // --retire-words: at every FilterByMask point, also drop the finished words from the
 // stream. In the compacted frame every position is a live token start, so a token that
@@ -478,7 +482,7 @@ static cl::opt<bool> RetireWords(
     "retire-words",
     cl::desc("BPE: drop finished single-token words from the stream at each compaction "
              "point (needs --compaction and a pretokenizer)."),
-    cl::init(false));
+    cl::init(false), cl::cat(BPE_Options));
 
 // --retire-points=i,j,...: with --retire-words, retire only at these FilterByMask points
 // (1 = the first). Empty = every point. A point saves (words it retires) x (kernels after
@@ -486,7 +490,7 @@ static cl::opt<bool> RetireWords(
 static cl::list<unsigned> RetirePoints(
     "retire-points", cl::CommaSeparated,
     cl::desc("With --retire-words: the compaction points (1-based) that retire words; "
-             "default all."));
+             "default all."), cl::cat(BPE_Options));
 
 // --retire-frozen (with --retire-words): also retire frozen tokens, whose id no rule of a
 // later kernel uses as its left or right part, so they can never merge again. GPT-2 has no
@@ -498,7 +502,7 @@ static cl::list<unsigned> RetirePoints(
 static cl::opt<bool> RetireFrozen(
     "retire-frozen",
     cl::desc("With --retire-words: also retire tokens no later rule can merge."),
-    cl::init(false));
+    cl::init(false), cl::cat(BPE_Options));
 
 // --retire-stuck=N (with --retire-words): from compaction point N on (1-based), retire every
 // segment that can never change again: no adjacent pair (a, b) in it is a rule of a later
@@ -517,7 +521,7 @@ static cl::opt<unsigned> RetireStuck(
     "retire-stuck",
     cl::desc("With --retire-words: from compaction point N on (1-based), also retire segments "
              "in which no adjacent pair is a later rule (0 = off, the default)."),
-    cl::init(0));
+    cl::init(0), cl::cat(BPE_Options));
 
 // --bpe-tail=P (needs a pretokenizer and --compaction): stop the merge kernels at
 // compaction point P (1-based) and finish BPE in the emitter. From there each segment
@@ -534,7 +538,7 @@ static cl::opt<unsigned> BPETail(
     "bpe-tail",
     cl::desc("Stop the merge kernels at compaction point P (1-based) and finish BPE per "
              "segment in the emitter (0 = off, the default)."),
-    cl::init(0));
+    cl::init(0), cl::cat(BPE_Options));
 
 // --tail-direct-input (with --bpe-tail, when no retirement point comes before the cut): hand
 // the tail the last kernel's id bits, live mask and segment starts as they are. Otherwise
@@ -546,7 +550,7 @@ static cl::opt<bool> TailDirectInput(
     "tail-direct-input",
     cl::desc("With --bpe-tail and no retirement point before the cut: feed the tail the "
              "kernel streams directly, without the widen/pack/unpack copies (default off)."),
-    cl::init(false));
+    cl::init(false), cl::cat(BPE_Options));
 
 // --tail-from-bytes (needs a pretokenizer): no merge kernels at all, and no partition (the
 // partition and compaction flags are inert). The --bpe-tail emitter runs rank-order BPE
@@ -560,7 +564,7 @@ static cl::opt<bool> TailFromBytes(
     "tail-from-bytes",
     cl::desc("With a pretokenizer: build no merge kernels; the tail applies every rule per "
              "pretoken from the raw bytes (default off)."),
-    cl::init(false));
+    cl::init(false), cl::cat(BPE_Options));
 
 // --tail-cache-pool: keep the tail's per-thread scratch (its 2 MB segment cache) in a pool
 // that outlives the pipeline's worker threads. The pipeline starts new workers on every run,
@@ -571,7 +575,7 @@ static cl::opt<bool> TailCachePool(
     "tail-cache-pool",
     cl::desc("With --bpe-tail: reuse the tail's per-thread segment caches across pipeline "
              "runs and threads (default off)."),
-    cl::init(false));
+    cl::init(false), cl::cat(BPE_Options));
 
 // --vm-ring-buffers: retired, accepted and ignored. Circular buffers are now built with Mach
 // vm_remap on macOS by default (kernel/core make_circular_buffer); --CircularBufferImpl=memfd
@@ -579,7 +583,7 @@ static cl::opt<bool> TailCachePool(
 static cl::opt<bool> VMRingBuffers(
     "vm-ring-buffers",
     cl::desc("Retired: macOS circular buffers use vm_remap by default (see --CircularBufferImpl)."),
-    cl::init(false), cl::Hidden);
+    cl::init(false), cl::Hidden, cl::cat(BPE_Options));
 
 // --memsource-block-capacity: the in-memory source's buffer capacity is the input length
 // rounded up to a whole block (kernel::MemorySourceBlockCapacity). Without it, an input whose
@@ -591,7 +595,7 @@ static cl::opt<bool> MemSourceBlockCapacity(
     "memsource-block-capacity",
     cl::desc("Round the in-memory source's buffer capacity up to a whole block (fixes wrong "
              "last tokens when the last segment is under one block; default off)."),
-    cl::init(false));
+    cl::init(false), cl::cat(BPE_Options));
 
 // --bit-xfrm-limit=N: build every merge kernel whose output ids have at most N bits as a
 // bit transformation (BPEXfrmKernel) instead of per-rule gates: every output bit is the
@@ -603,7 +607,7 @@ static cl::opt<unsigned> BitXfrmLimit(
     "bit-xfrm-limit",
     cl::desc("Build merge kernels whose output ids have at most N bits as bit "
              "transformations, ids over 10 bits by subtiers (0 = off, the default)."),
-    cl::init(0));
+    cl::init(0), cl::cat(BPE_Options));
 
 // --subtier-grouping-by-min-ID=N: in the subtiered kernels of merge id bit tiers >= N, key
 // each rule's subtier by its SMALLER part. Rules with idA < idB (group A) keep the idA key;
@@ -618,7 +622,7 @@ static cl::opt<unsigned> SubtierGroupingByMinID(
     "subtier-grouping-by-min-ID",
     cl::desc("Key the subtiers of bit-transformation kernels of merge id bit tiers >= N "
              "by the high bits of the smaller part id (0 = off, the default)."),
-    cl::init(0));
+    cl::init(0), cl::cat(BPE_Options));
 
 static bool subtierGroupingApplies(unsigned tierBits) {
     return SubtierGroupingByMinID > 0 && tierBits >= SubtierGroupingByMinID;
@@ -634,7 +638,7 @@ static cl::opt<unsigned> SubtierGatingBits(
     "subtier-gating-bits",
     cl::desc("Gate a subtier of bit-transformation kernels with an if only when its keyed "
              "part id has at least K bits (0 = gate every subtier; default 17 = no gates)."),
-    cl::init(17));
+    cl::init(17), cl::cat(BPE_Options));
 
 // --self-merge-block: resolve a kernel's self-merges (X+X -> XX) together in one gated
 // block instead of per rule (see emitSelfMergeBlock).
@@ -642,19 +646,19 @@ static cl::opt<bool> SelfMergeBlock(
     "self-merge-block",
     cl::desc("BPE merge kernels: resolve all self-merges of a kernel in one block gated "
              "by an any-self-merge test, stamping by bit transformation."),
-    cl::init(false));
+    cl::init(false), cl::cat(BPE_Options));
 
 static cl::opt<bool> KeyCluster(
     "key-cluster",
     cl::desc("With --partition=level/asymmetric/chain and --if-test-significant-bits: move rules (only later, only "
              "inside their compaction segment) so rules sharing a gate key share a kernel."),
-    cl::init(false));
+    cl::init(false), cl::cat(BPE_Options));
 
 static cl::opt<unsigned> KeyClusterCap(
     "key-cluster-cap",
     cl::desc("With --key-cluster: never move a rule into a kernel already holding this many "
              "rules (0 = no cap). Default: the --max-merges-per-kernel value."),
-    cl::init(0));
+    cl::init(0), cl::cat(BPE_Options));
 
 // Key-cluster's move cap: --key-cluster-cap when given, else --max-merges-per-kernel, so
 // clustering never builds a kernel that splitOversizedGroups would cut up again.
@@ -1645,7 +1649,7 @@ static cl::opt<bool> TailBatchBPE(
     "tail-batch-bpe",
     cl::desc("With --tail-from-bytes: merge cache misses of up to 15 bytes in batches, several "
              "at once without branches (default off)."),
-    cl::init(false));
+    cl::init(false), cl::cat(BPE_Options));
 struct alignas(32) TailRuleBucket {
     uint32_t key[4];                     // idA << 16 | idB; ~0u: empty
     uint16_t val[4];                     // idAB ^ 0xFFFF, 0: empty
@@ -1778,7 +1782,7 @@ static constexpr unsigned kTailCacheWays = 2, kTailCacheBits = 15;
 static cl::opt<bool> TailLongCache(
     "tail-long-cache",
     cl::desc("With --tail-from-bytes: cache the BPE of pretokens over 15 bytes (default off)."),
-    cl::init(false));
+    cl::init(false), cl::cat(BPE_Options));
 // --tail-long-admit=N (with --tail-long-cache): which long pretokens are kept. 0 (default): all.
 // 1: a cut one only when one of its pieces had to merge as a long piece (> 15 bytes); its other
 // pieces are in the vocabulary table or the thread cache after this, so doing it again is cheap.
@@ -1792,7 +1796,7 @@ static cl::opt<unsigned> TailLongAdmit(
     cl::desc("With --tail-long-cache: 0 keep every long pretoken, 1 only those that needed long "
              "merging, 2 only on their second sighting, 3 those that needed long merging at once "
              "and the others on their second sighting (default 0)."),
-    cl::init(0));
+    cl::init(0), cl::cat(BPE_Options));
 static constexpr unsigned kTailLongSeenBits = 17, kTailLongSeenMax = 1u << 15;
 static constexpr unsigned kTailLongMax = 4096;       // longer pretokens always merge
 static constexpr unsigned kTailLongIndexBits = 14;   // 16K slots of 16 bytes
@@ -1923,7 +1927,7 @@ static cl::opt<bool> TailEmitFromSegs(
     "tail-emit-from-segs",
     cl::desc("With --tail-from-bytes: start the emit stream from the pretoken start bits and mark "
              "only later tokens (default off)."),
-    cl::init(false));
+    cl::init(false), cl::cat(BPE_Options));
 // tailMark for the j-th token of a pretoken (j = 0: the pretoken's start).
 static inline void tailMarkTok(uint64_t * emit, uint32_t p, size_t j) {
     if (j != 0 || !TailEmitFromSegs) tailMark(emit, p);
@@ -2137,7 +2141,7 @@ static cl::opt<bool> TailScanKernel(
     "tail-scan-kernel",
     cl::desc("With --tail-from-bytes: walk the pretoken starts in a two-level scan kernel that "
              "finishes one-byte pretokens and vocabulary-table hits in generated code (default off)."),
-    cl::init(false));
+    cl::init(false), cl::cat(BPE_Options));
 // --tail-scan-ir-cache (with --tail-scan-kernel): after a vocabulary miss the generated code
 // also checks the first entry of the pretoken's set in the thread's cache (its most recent: a
 // hit there moves nothing) and writes that entry's tokens. Kernel name tag "c<ways>".
@@ -2145,7 +2149,7 @@ static cl::opt<bool> TailScanIRCache(
     "tail-scan-ir-cache",
     cl::desc("With --tail-scan-kernel: also finish hits on the first entry of the thread cache's "
              "set in generated code (default off)."),
-    cl::init(false));
+    cl::init(false), cl::cat(BPE_Options));
 // --tail-unit-cuts (with --tail-scan-kernel): BPEUnitCutsKernel cuts the pretokens at every
 // frozen byte and marks the pretokens of one byte (unit), whose token is the byte's base id.
 // The scan kernel walks its `scan` starts: a start after a unit start is a run of units, which
@@ -2157,7 +2161,7 @@ static cl::opt<bool> TailUnitCuts(
     "tail-unit-cuts",
     cl::desc("With --tail-scan-kernel: cut pretokens at frozen bytes and finish the pretokens of one "
              "byte without resolving them (default off)."),
-    cl::init(false));
+    cl::init(false), cl::cat(BPE_Options));
 // --tail-unit-seed (implies --tail-unit-cuts): the base ids of all bytes come from bit streams,
 // BPEBaseIdKernel's 8 id bits packed to 16-bit ids by P2S16Kernel, and the scan kernel updates
 // that id stream in place (InOut) instead of writing the ids of units or of one-byte
@@ -2166,7 +2170,7 @@ static cl::opt<bool> TailUnitSeed(
     "tail-unit-seed",
     cl::desc("With --tail-scan-kernel: start the tail's ids as every byte's base id, computed with "
              "bit streams and packed by P2S16 (implies --tail-unit-cuts; default off)."),
-    cl::init(false));
+    cl::init(false), cl::cat(BPE_Options));
 // --byte-run-cuts=N (implies --tail-unit-cuts): inside every run of N or more copies of a hard
 // self-pair byte c (no token holds c c: the space, among others; GPT-2 has no space-run tokens),
 // cut between the copies, so each interior copy is a unit. Default 2 (every run); 0 = off.
@@ -2174,18 +2178,18 @@ static cl::opt<unsigned> ByteRunCuts(
     "byte-run-cuts",
     cl::desc("With --tail-scan-kernel: cut runs of N or more equal hard self-pair bytes into units "
              "(implies --tail-unit-cuts; default 2, 0 = off)."),
-    cl::init(2));
+    cl::init(2), cl::cat(BPE_Options));
 // --byte-run-edges (with --byte-run-cuts): also cut before a run where its prefix byte x and
 // first byte c are a hard pair (no token holds x c; e.g. \n before an indentation run), and
 // after it where its last byte and the next are. --byte-run-guard: compute the run cuts
 // inside a Pablo If on "a run byte in this block".
 static cl::opt<unsigned> ByteRunEdges("byte-run-edges", cl::desc("With --byte-run-cuts: also cut before a run at "
-    "a hard prefix pair (1, the default), and after it at a hard suffix pair (2); 0 = neither."), cl::init(1));
+    "a hard prefix pair (1, the default), and after it at a hard suffix pair (2); 0 = neither."), cl::init(1), cl::cat(BPE_Options));
 // --byte-run-bytes: which hard self-pair bytes form runs: 0 the space only (default), 1 every ASCII one.
 static cl::opt<unsigned> ByteRunBytes("byte-run-bytes", cl::desc("With --byte-run-cuts: run bytes, 0 the space "
-    "(default), 1 every ASCII hard self-pair byte."), cl::init(0));
+    "(default), 1 every ASCII hard self-pair byte."), cl::init(0), cl::cat(BPE_Options));
 static cl::opt<bool> ByteRunGuard("byte-run-guard", cl::desc("With --byte-run-cuts: compute the run cuts "
-    "inside an If guard (default on)."), cl::init(true));
+    "inside an If guard (default on)."), cl::init(true), cl::cat(BPE_Options));
 // --byte-run-cuts is on by default, but applies only with --tail-scan-kernel (the run cuts are units
 // of the scan kernel); given explicitly without it, it is an error.
 static bool byteRunCuts() { return ByteRunCuts && TailScanKernel; }
@@ -2195,7 +2199,7 @@ static bool byteRunCuts() { return ByteRunCuts && TailScanKernel; }
 // (BPE_LenSelect<N>). L = 2: a direct 64K byte-pair table; L = 3 .. 15: a table of the L-byte tokens
 // in 64-byte buckets. N = 2 .. 15; 0 = off.
 static cl::opt<unsigned> LenScan("len-scan", cl::desc("With --tail-scan-kernel: resolve the pieces of 2 .. N "
-    "bytes in kernels of their own, BPE_len<L>_pretokenScan (N = 2 .. 15; 0 = off, the default)."), cl::init(0));
+    "bytes in kernels of their own, BPE_len<L>_pretokenScan (N = 2 .. 15; 0 = off, the default)."), cl::init(0), cl::cat(BPE_Options));
 static bool lenScan() { return LenScan >= 2 && TailScanKernel; }
 // --len-hash-search=N (with --len-scan): for each length table, try up to N bucket-hash multipliers
 // at the size of the load asked for (BPE_LEN_LOAD, 0.5), then at twice the size, and so on, until
@@ -2205,7 +2209,7 @@ static bool lenScan() { return LenScan >= 2 && TailScanKernel; }
 // 348 ms; no search: 2.0 MB with 470 tokens left out); no difference in speed on the test files,
 // where the left-out tokens are under 0.2% of the 5..15-byte pieces. 0: the fixed multipliers.
 static cl::opt<unsigned> LenHashSearch("len-hash-search", cl::desc("With --len-scan: try up to N multipliers "
-    "per table size so that every token fits its bucket (default 4096; 0 = the fixed multiplier)."), cl::init(4096));
+    "per table size so that every token fits its bucket (default 4096; 0 = the fixed multiplier)."), cl::init(4096), cl::cat(BPE_Options));
 // --len3-pair-check (with --len-scan=3 or more): the BPE of a 3-byte piece a b c missing from the
 // length-3 table, in generated code from the pair table (gTailPairBytes) instead of bpe_len_miss.
 // The table holds every 3-byte token whose BPE is itself, so a miss is two or three tokens: no rule
@@ -2214,7 +2218,7 @@ static cl::opt<unsigned> LenHashSearch("len-hash-search", cl::desc("With --len-s
 // table hit). Only when the table left no 3-byte token out. Kernel name tag "_pc".
 static cl::opt<bool> Len3PairCheck("len3-pair-check", cl::desc("With --len-scan: resolve the 3-byte pieces "
     "missing from the table from the pair rules, without the miss path (default on)."),
-    cl::init(true));
+    cl::init(true), cl::cat(BPE_Options));
 // --len4-pair-check (with --len-scan=4 or more): the same for a 4-byte piece a b c d missing from
 // the length-4 table, from the pair ids p0 (a, b), p1 (b, c), p2 (c, d) and the length-3 table's
 // ids of abc and bcd (0xFFFF: not a token whose BPE is itself). The pair of lowest id merges first
@@ -2228,16 +2232,16 @@ static cl::opt<bool> Len3PairCheck("len3-pair-check", cl::desc("With --len-scan:
 // both tables must be complete. Kernel name tag "_pc".
 static cl::opt<bool> Len4PairCheck("len4-pair-check", cl::desc("With --len-scan: resolve the 4-byte pieces "
     "missing from the table from the pair rules and the 3-byte tokens, without the miss path (default on)."),
-    cl::init(true));
+    cl::init(true), cl::cat(BPE_Options));
 // --len-long-kernel (with --len-scan and --tail-unit-seed; on by default): BPE_LongPieces resolves
 // the pieces of more than N bytes in place of the general scan (BPE_TailScanIR).
 static cl::opt<bool> LenLongKernel("len-long-kernel", cl::desc("With --len-scan and --tail-unit-seed: the "
-    "pieces of more than N bytes in BPE_LongPieces, not the general scan (default on)."), cl::init(true));
+    "pieces of more than N bytes in BPE_LongPieces, not the general scan (default on)."), cl::init(true), cl::cat(BPE_Options));
 // --len-select-if=K[,K2...]: BPE_LenSelect computes the starts of pieces longer than K bytes inside
 // an If on "a piece of more than K bytes starts in the block" (nested for each further threshold,
 // ascending); none by default.
 static cl::list<unsigned> LenSelectIf("len-select-if", cl::desc("With --len-scan: compute the longer "
-    "lengths' starts inside nested Ifs, one per threshold (ascending)."), cl::CommaSeparated);
+    "lengths' starts inside nested Ifs, one per threshold (ascending)."), cl::CommaSeparated, cl::cat(BPE_Options));
 // --pair-cuts=1 (with --tail-scan-kernel; implies --tail-unit-cuts): cut between every two bytes
 // that no token holds next to each other (isHardPair), from a kernel of its own, BPE_PairCuts.
 // GPT-2: 2,689 of the 65,536 byte pairs occur inside tokens (2,074 ASCII, 615 with a byte
@@ -2249,16 +2253,16 @@ static cl::list<unsigned> LenSelectIf("len-select-if", cl::desc("With --len-scan
 // byte pairs in and after codepoints, all in BPE_Cuts (BPECutsKernel).
 static cl::opt<unsigned> PairCuts("pair-cuts", cl::desc("With --tail-scan-kernel: cut between the byte pairs that no "
     "token holds: 1 all, 2 those with a byte >= 0x80, 3 from codepoint classes and the pairs in and after codepoints "
-    "(with --len-scan and --pretok-utf8-classes; implies --tail-unit-cuts; default 0, off)."), cl::init(0));
+    "(with --len-scan and --pretok-utf8-classes; implies --tail-unit-cuts; default 0, off)."), cl::init(0), cl::cat(BPE_Options));
 static cl::opt<bool> PairCutGuard("pair-cut-guard", cl::desc("With --pair-cuts: the pairs with a non-ASCII "
-    "byte inside an If guard, the ASCII pairs a 14-bit class (default on)."), cl::init(true));
+    "byte inside an If guard, the ASCII pairs a 14-bit class (default on)."), cl::init(true), cl::cat(BPE_Options));
 static bool pairCuts() { return PairCuts && TailScanKernel; }
 // --pair-cuts=3: the cut classes are compiled with the pretokenizer's classes.
 static bool cutClasses() { return TailFromBytes && TailScanKernel && LenScan >= 2 && PairCuts == 3; }
 static bool tailUnitCuts() { return TailUnitCuts || TailUnitSeed || byteRunCuts() || lenScan() || pairCuts(); }
 // Measurement only (wrong output): pretokens of more than N bytes get a 0 and nothing else,
 // in BPETailScanKernel.
-static cl::opt<unsigned> TailSkipLong("tail-skip-long", cl::init(0), cl::Hidden);
+static cl::opt<unsigned> TailSkipLong("tail-skip-long", cl::init(0), cl::Hidden, cl::cat(BPE_Options));
 
 // A cached pretoken on its way through the byte resolve loop: its start (relative to the
 // call), length, key (k0 = bytes 0..7, k1 = bytes 8..14 and the length in the top byte)
@@ -2293,7 +2297,7 @@ static cl::opt<bool> TailVocabTable(
     "tail-vocab-table",
     cl::desc("With --tail-from-bytes: answer a cache miss on a pretoken that is itself a "
              "vocabulary token from a table checked at load (default off)."),
-    cl::init(false));
+    cl::init(false), cl::cat(BPE_Options));
 // Built on a thread of its own while the pipeline compiles and runs, and published when done
 // (release store; the resolve loop loads it with acquire): until then a miss just merges.
 static std::vector<TailCacheEntry> gTailVocabMem;
@@ -2305,7 +2309,7 @@ static unsigned gTailVocabShift = 64;
 // [2L + 1] its set count. 0: one table of 2^bits sets for all lengths, some tokens left out when
 // sets fill. An experiment: slower than 0 (the stash probe on every miss, the descriptor loads).
 static cl::opt<unsigned> TailVocabLayout("tail-vocab-layout", cl::desc("With --tail-vocab-table: 0 one table "
-    "for all key lengths (default), 1 a region per key length (an experiment)."), cl::init(0));
+    "for all key lengths (default), 1 a region per key length (an experiment)."), cl::init(0), cl::cat(BPE_Options));
 static uint64_t gTailVocabDesc[2 * 16] = {};
 // --tail-vocab-layout=1: the tokens whose set was full, open-addressed by the key's hash (k1 == 0:
 // empty), looked at only after a set miss, in C++ (the generated probe's misses come here too).
@@ -2378,7 +2382,7 @@ static cl::opt<bool> TailHardSplit(
     "tail-hard-split",
     cl::desc("With --tail-from-bytes: merge a cache miss as its pieces between byte pairs that no "
              "token holds, each looked up on its own (default off)."),
-    cl::init(false));
+    cl::init(false), cl::cat(BPE_Options));
 static uint64_t gHardPairs[1024];   // bit x << 8 | y: no token holds bytes x, y next to each other
 static inline bool isHardPair(uint8_t x, uint8_t y) {
     const unsigned k = (unsigned(x) << 8) | y;
@@ -2396,7 +2400,7 @@ static cl::opt<bool> TailTrigramSplit(
     "tail-trigram-split",
     cl::desc("With --tail-hard-split: also cut pretokens over 15 bytes where no token can cover "
              "the 3 bytes around a spot (default off)."),
-    cl::init(false));
+    cl::init(false), cl::cat(BPE_Options));
 static std::vector<uint64_t> gTailTri3, gTailPre3;   // bit a << 16 | b << 8 | c
 static uint64_t gTailTok2[1024];                     // bit a << 8 | b: a 2-byte token
 static inline bool tailBit(const uint64_t * m, unsigned k) { return (m[k >> 6] >> (k & 63)) & 1; }
@@ -3181,7 +3185,7 @@ static cl::opt<bool> TailSIMDEmit(
     "tail-simd-emit",
     cl::desc("With --tail-from-bytes: compact the tail's output ids with vector compress "
              "in generated code (default off)."),
-    cl::init(false));
+    cl::init(false), cl::cat(BPE_Options));
 
 // Room for one call's ids: every position, the cut segment carried in, and one vector store
 // past the last id (a vector holds at most 512 / 16 = 32 ids).
@@ -4863,7 +4867,7 @@ static cl::opt<bool> BitFrequencyStatistics(
     "bit-frequency-statistics",
     cl::desc("BPE mode: report how many output tokens have ids of at least N bits, for "
              "N = 10..16."),
-    cl::init(false));
+    cl::init(false), cl::cat(BPE_Options));
 
 static constexpr unsigned kBitFreqLo = 10, kBitFreqHi = 16;
 
@@ -4917,7 +4921,7 @@ static cl::opt<bool> MergeFrequencyStatistics(
     "merge-frequency-statistics",
     cl::desc("BPE mode: report, per merge id bit tier, how many merges have both part ids "
              "of at least N bits, for N = 10..16."),
-    cl::init(false));
+    cl::init(false), cl::cat(BPE_Options));
 
 static bool hasStreamInput(const Kernel * k, llvm::StringRef name);   // defined below
 
@@ -6434,7 +6438,7 @@ static cl::opt<std::string> TailVocabFile(
     "tail-vocab-file",
     cl::desc("With --tail-vocab-table: read the table from this file, or build it and write it "
              "there when the file is missing or was made from other rules (default: none)."),
-    cl::init(""));
+    cl::init(""), cl::cat(BPE_Options));
 static constexpr uint32_t kTailVocabFileVersion = 1;   // bump when the build's output changes
 struct TailVocabFileHeader {                           // the file: this, then 4 << bits entries
     char magic[8];

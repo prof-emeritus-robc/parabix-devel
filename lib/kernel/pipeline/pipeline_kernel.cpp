@@ -1091,9 +1091,6 @@ Function * PipelineKernel::addOrDeclareMainFunction(KernelBuilder & b, const Mai
     if (codegen::EnableDynamicMultithreading) {
         out << "+DM";
     }
-    if (codegen::UseProcessThreadForIO) {
-        out << "+IOT";
-    }
     if (!codegen::ThreadLocalPermittedOptions.empty()) {
         out << "+TLP:" << codegen::ThreadLocalPermittedOptions;
     }

@@ -38,9 +38,10 @@ using namespace audio;
     if (codegen::EnableIllustrator) \
     P.captureByteData(#name, name)
 
-static cl::OptionCategory DemoOptions("Demo Options", "Demo control options.");
+static codegen::OptionCategory DemoOptions("discontinuity Options", "");
 static cl::opt<std::string> inputFile(cl::Positional, cl::desc("<input file>"), cl::cat(DemoOptions));
-static cl::opt<int> threshold("t", cl::desc("Difference threshold"), cl::Required, cl::cat(DemoOptions));
+static cl::opt<int> threshold("threshold", cl::desc("Difference threshold"), cl::Required, cl::cat(DemoOptions));
+static cl::alias thresholdAlias("t", cl::desc("Alias for --threshold"), cl::aliasopt(threshold), cl::Hidden);
 
 typedef void (*PipelineFunctionType)(StreamSetPtr & marker_1, StreamSetPtr & marker_2, int32_t fd);
 

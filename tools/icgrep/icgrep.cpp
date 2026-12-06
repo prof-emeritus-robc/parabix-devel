@@ -42,9 +42,9 @@ using namespace llvm;
 // files, the standard input is searched (toolio conventions).
 static cl::list<std::string> inputFiles(cl::Positional, cl::desc("<regex> <input file ...>"), cl::ZeroOrMore);
 
-static cl::opt<bool> ByteMode("enable-byte-mode", cl::desc("Process regular expressions in byte mode"));
+static cl::opt<bool> ByteMode("enable-byte-mode", cl::desc("Process regular expressions in byte mode"), cl::cat(codegen::RE_EngineOptions));
 
-static cl::opt<int> REsPerGroup("re-num", cl::desc("Number of regular expressions processed by each kernel."), cl::init(0));
+static cl::opt<int> REsPerGroup("re-num", cl::desc("Number of regular expressions processed by each kernel."), cl::init(0), cl::cat(codegen::RE_EngineOptions));
 
 static re::ModeFlagSet globalFlags = re::MULTILINE_MODE_FLAG;
 

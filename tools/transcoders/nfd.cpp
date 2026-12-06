@@ -64,20 +64,21 @@ using namespace pablo;
 
 //  These declarations are for command line processing.
 //  See the LLVM CommandLine Library Manual https://llvm.org/docs/CommandLine.html
-static cl::OptionCategory NFD_Options("Decompositon Options", "Decompositon Options.");
+static codegen::OptionCategory NFD_Options("nfd Options", "");
+static codegen::OptionCategory NFD_ImplOptions("nfd Implementation Options", "", codegen::OptionCategory::Tier::Developer);
 static cl::opt<std::string> inputFile(cl::Positional, cl::desc("<input file>"), cl::cat(NFD_Options));
 static toolio::RegisterInputOptions InputOptions;
 static toolio::RegisterOutputOptions OutputOptions;
 //  Aliases for the Focused Transform Options (-reintegrate, -unmodified-filter).
-static cl::opt<bool> ByteMerging("ByteMerging", cl::desc("Same as -reintegrate=byte-spread"), cl::init(false), cl::cat(NFD_Options));
-static cl::opt<bool> ByteReplace("ByteReplace", cl::desc("Same as -reintegrate=byte-replace"), cl::init(false), cl::cat(NFD_Options));
-static cl::opt<bool> RunFiltering("RunFilter", cl::desc("Same as -unmodified-filter=run (with byte-spread reintegration unless another is given)"), cl::init(false), cl::cat(NFD_Options));
-static cl::opt<bool> RunMerging("RunMerge", cl::desc("Same as -reintegrate=run"), cl::init(false), cl::cat(NFD_Options));
-static cl::opt<bool> RunReplacement("RunReplace", cl::desc("Same as -RunFilter -RunMerge"), cl::init(false), cl::cat(NFD_Options));
-static cl::opt<int> SeparatedPipelineStages("SeparatedPipelineStages", cl::desc("Use multiple separated pipeline stages"), cl::init(0), cl::cat(NFD_Options));
-static cl::opt<bool> FilterViolations("FilterViolations", cl::desc("Only include reorderable sequences in work items if they are misordered or start with a decomposable character"), cl::init(false), cl::cat(NFD_Options));
-static cl::opt<bool> UseIndexedShiftBack("IndexedShiftBack", cl::desc("Use IndexedShiftBack in place of Filter/Spread combination"), cl::init(false), cl::cat(NFD_Options));
-static cl::opt<bool> UseLayers("UseLayers", cl::desc("With -SeparatedPipelineStages=4, a phase boundary after the filter"), cl::init(false), cl::cat(NFD_Options));
+static cl::opt<bool> ByteMerging("ByteMerging", cl::desc("Same as --reintegrate=byte-spread"), cl::init(false), cl::cat(NFD_ImplOptions), cl::Hidden);
+static cl::opt<bool> ByteReplace("ByteReplace", cl::desc("Same as --reintegrate=byte-replace"), cl::init(false), cl::cat(NFD_ImplOptions), cl::Hidden);
+static cl::opt<bool> RunFiltering("RunFilter", cl::desc("Same as --unmodified-filter=run (with byte-spread reintegration unless another is given)"), cl::init(false), cl::cat(NFD_ImplOptions), cl::Hidden);
+static cl::opt<bool> RunMerging("RunMerge", cl::desc("Same as --reintegrate=run"), cl::init(false), cl::cat(NFD_ImplOptions), cl::Hidden);
+static cl::opt<bool> RunReplacement("RunReplace", cl::desc("Same as -RunFilter -RunMerge"), cl::init(false), cl::cat(NFD_ImplOptions), cl::Hidden);
+static cl::opt<int> SeparatedPipelineStages("SeparatedPipelineStages", cl::desc("Use multiple separated pipeline stages"), cl::init(0), cl::cat(NFD_ImplOptions));
+static cl::opt<bool> FilterViolations("FilterViolations", cl::desc("Only include reorderable sequences in work items if they are misordered or start with a decomposable character"), cl::init(false), cl::cat(NFD_ImplOptions));
+static cl::opt<bool> UseIndexedShiftBack("IndexedShiftBack", cl::desc("Use IndexedShiftBack in place of Filter/Spread combination"), cl::init(false), cl::cat(NFD_ImplOptions));
+static cl::opt<bool> UseLayers("UseLayers", cl::desc("Same as --focus-layers=filter"), cl::init(false), cl::cat(NFD_ImplOptions), cl::Hidden);
 
 #define SHOW_STREAM(name) if (codegen::EnableIllustrator) P.captureBitstream(#name, name)
 #define SHOW_BIXNUM(name) if (codegen::EnableIllustrator) P.captureBixNum(#name, name)
@@ -268,7 +269,7 @@ XfrmFunctionType generate_unitary_pipeline(CPUDriver & driver) {
 
 
 int main(int argc, char *argv[]) {
-    codegen::ParseCommandLineOptions(argc, argv, {&NFD_Options, &DecompositionModeOptions(), &toolio::InputOutputOptions, &FocusedTransformOptions(), &NormalizationOptions(), &codegen::JIT_InfoOptions, &codegen::InstrumentationOptions});
+    codegen::ParseCommandLineOptions(argc, argv, {&NFD_Options, &DecompositionModeOptions(), &toolio::InputOutputOptions, &codegen::InputErrorOptions, &FocusedTransformOptions(), &NormalizationOptions(), &codegen::JIT_InfoOptions, &codegen::InstrumentationOptions});
     toolio::Input in;
     if (!toolio::openInput(inputFile, in) || !toolio::openOutput()) {
         return 1;
@@ -278,7 +279,7 @@ int main(int argc, char *argv[]) {
             NFD_FocusOptions().FocusFilter != FocusFilterMode::Bit) {
         // With a phase boundary, a filter stage that reads the ByteStream input of the
         // filter pipeline makes the pipeline compiler report a cycle.
-        llvm::report_fatal_error("-SeparatedPipelineStages=4 with -UseLayers requires -focus-filter=bit");
+        llvm::report_fatal_error("-SeparatedPipelineStages=4 with --focus-layers=filter requires --focus-filter=bit");
     }
     CPUDriver driver("NFD_function");
     bool aborted = false;

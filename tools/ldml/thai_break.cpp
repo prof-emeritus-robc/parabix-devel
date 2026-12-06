@@ -25,7 +25,7 @@
 using namespace llvm;
 using namespace kernel;
 
-static cl::OptionCategory thaiFlags("Command Flags", "thai_break options");
+static codegen::OptionCategory thaiFlags("thai_break Options", "");
 static cl::opt<std::string> inputFile(cl::Positional, cl::desc("<input file>"), cl::cat(thaiFlags));
 static toolio::RegisterInputOptions InputOptions;
 static toolio::RegisterOutputOptions OutputOptions;

@@ -90,13 +90,14 @@ using UntilNMode = UntilNkernel::Mode;
 static cl::opt<UntilNMode>
 MaxLimitTerminationMode("maxlimit-termination-mode",
                   cl::init(UntilNMode::ZeroAfterN),
-                  cl::desc("method of pipeline termination when -m=maxlimit is reached."),
+                  cl::desc("Method of pipeline termination when -m=maxlimit is reached."),
                   cl::values(clEnumValN(UntilNMode::ReportAcceptedLengthAtAndBeforeN, "report", "halt pipeline after maxlimit using truncated streamset"),
                              clEnumValN(UntilNMode::TerminateAtN, "terminate", "halt pipeline after maxlimit using streamset copy"),
-                             clEnumValN(UntilNMode::ZeroAfterN, "zero", "fully process the file")));
+                             clEnumValN(UntilNMode::ZeroAfterN, "zero", "fully process the file")), cl::cat(codegen::RE_EngineOptions));
 
 
-static cl::opt<bool> UseLayers("GrepUseLayers", cl::desc("Use pipeline layers"), cl::init(false));
+static cl::opt<bool> UseLayers("grep-phase-boundaries", cl::desc("A pipeline phase boundary before the matched lines are selected (with context or colors)"), cl::init(false), cl::cat(codegen::RE_EngineOptions));
+static cl::alias UseLayersAlias("GrepUseLayers", cl::desc("Alias for --grep-phase-boundaries"), cl::aliasopt(UseLayers), cl::Hidden);
 
 const auto ENCODING_BITS = 8;
 

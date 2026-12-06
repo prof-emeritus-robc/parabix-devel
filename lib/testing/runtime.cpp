@@ -15,9 +15,10 @@ using namespace llvm;
 
 bool SuppressCLIOutput;
 
-static cl::OptionCategory testingFlags("Unit Test Flags");
+static codegen::OptionCategory testingFlags("Unit Test Options", "These options control the kernel unit tests.",
+    codegen::OptionCategory::Tier::User, codegen::OptionCategory::TestingRank);
 
-cl::OptionCategory * testFlags() {
+codegen::OptionCategory * testFlags() {
     return &testingFlags;
 }
 

@@ -8,7 +8,7 @@
 #include <functional>
 #include <vector>
 
-namespace llvm { namespace cl { class OptionCategory; } }
+namespace codegen { class OptionCategory; }
 
 namespace kernel {
 
@@ -100,7 +100,7 @@ struct FocusOptions {
 
 // The category of the focused-transform command line options, for
 // codegen::ParseCommandLineOptions.
-llvm::cl::OptionCategory & FocusedTransformOptions();
+codegen::OptionCategory & FocusedTransformOptions();
 
 class FocusedTransform {
 public:

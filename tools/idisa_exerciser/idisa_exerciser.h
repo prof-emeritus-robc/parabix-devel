@@ -23,6 +23,7 @@
 #include <kernel/pipeline/driver/cpudriver.h>
 #include <kernel/pipeline/pipeline_builder.h>
 #include <kernel/pipeline/program_builder.h>
+#include <toolchain/option_category.h>
 
 #include "entropy.h"
 #include "xorshiro.h"
@@ -35,7 +36,7 @@
 extern Entropy ent;
 extern XorShift256pp rng;
 
-extern llvm::cl::OptionCategory ExerciserFlags;
+extern codegen::OptionCategory ExerciserFlags;
 
 extern llvm::cl::opt<std::string> OperationName;
 extern llvm::cl::opt<unsigned> OperationFieldWidth;

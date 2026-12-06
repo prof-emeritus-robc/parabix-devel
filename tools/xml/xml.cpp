@@ -46,7 +46,7 @@ using namespace pablo;
 using namespace pablo::parse;
 
 
-static cl::OptionCategory xmlFlags("Command Flags", "xml options");
+static codegen::OptionCategory xmlFlags("xml Options", "");
 
 std::string inputFile;
 static cl::opt<std::string, true> inputFileOption(cl::Positional, cl::location(inputFile), cl::desc("<input file>"), cl::cat(xmlFlags));

@@ -23,11 +23,12 @@ cl::opt<string> OperationName(cl::Positional, cl::desc("<IDISA op>"), cl::Requir
 cl::opt<unsigned> OperationFieldWidth(cl::Positional, cl::desc("<field width>"), cl::Required);
 cl::list<string> OperationArgs(cl::ConsumeAfter, cl::desc("[operation args..]"));
 
-cl::OptionCategory ExerciserFlags("C. Command Flags");
+codegen::OptionCategory ExerciserFlags("idisa_exerciser Options", "");
 
 // --output: write the output of the operation to a file (- for the standard output)
 static toolio::RegisterOutputOptions OutputOptions;
-cl::opt<bool> OperationOutputHex("x", cl::desc("Write the output as a hex dump."), cl::cat(ExerciserFlags));
+cl::opt<bool> OperationOutputHex("hex", cl::desc("Write the output as a hex dump."), cl::cat(ExerciserFlags));
+cl::alias OperationOutputHexAlias("x", cl::desc("Alias for --hex"), cl::aliasopt(OperationOutputHex), cl::Hidden);
 
 cl::opt<bool> QuietMode("q", cl::desc("Suppress output, set the return code only."), cl::cat(ExerciserFlags));
 
@@ -46,8 +47,9 @@ cl::opt<unsigned> DropWorstCount("drop-worst", cl::init(0), cl::value_desc("runs
                                  cl::desc("Drop the worst timing(s) from the average over multiple runs."),
                                  cl::cat(ExerciserFlags));
 
-cl::opt<bool> ReportTiming("timing", cl::desc("Report pipeline compilation and kernel execution time."),
+cl::opt<bool> ReportTiming("time-run", cl::desc("Report pipeline compilation and kernel execution time."),
                            cl::init(false), cl::cat(ExerciserFlags));
+cl::alias ReportTimingAlias("timing", cl::desc("Alias for --time-run"), cl::aliasopt(ReportTiming), cl::Hidden);
 
 int main(int argc, char *argv[]) {
     // The argument parsing for the operations is kind of janky. Another possibly better way is to register each

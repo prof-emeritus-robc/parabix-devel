@@ -968,21 +968,21 @@ its own.
 
 Places where xlit differs from ICU on purpose, for consistency and safe
 output, rather than because of a flaw in ICU. Status (2026-12-02): every form
-of Hex-Any implements the section in both modes, `abort-on-error` included. In
+of Hex-Any implements the section in both modes, `--input-errors=abort` included. In
 UTF-8 mode (the default), `kernel::HexAnyUTF8Decode` decodes Hex-Any/Java and
 /C, and `kernel::HexAnyUTF8Pipeline` the other forms, the bare Hex-Any, and
-every form with `abort-on-error`; `HexAnyUTF8Surrogates` handles the
+every form with `--input-errors=abort`; `HexAnyUTF8Surrogates` handles the
 surrogates. In Unicode mode (`--utf8-mode=0`), `kernel::HexAnyPipeline` does
 (`HexEscapesKept` and `CombineSurrogates` following the setting). Tests:
 `tests/test_hex_any_utf8.cpp`, `QA/xlit_hex_any_utf8_test.py` (with
 `--extended-testing`, every form, both settings, both modes).
 
-### Bad input follows `--utf8-errors`
+### Bad input follows `--input-errors`
 
-xlit applies `--utf8-errors` (`abort-on-error`, `drop-bad-characters`,
-`use-replacement-char`, the default; `codegen::UTF8Errors`) to its input
+xlit applies `--input-errors` (`abort`, `drop`,
+`replace`, the default; `codegen::UTF8Errors`) to its input
 before anything else: `kernel::WellFormedUTF8` in UTF-8 mode, and the
-decoding of UTF-8 in Unicode mode (with `abort-on-error`, `WellFormedUTF8`
+decoding of UTF-8 in Unicode mode (with `abort`, `WellFormedUTF8`
 there too). The Hex-Any transforms treat two kinds of results of decoding an
 escape as bad input too, and apply the same setting to them:
 
@@ -1000,11 +1000,11 @@ in its input is text, kept as it is. In UTF-8 mode xlit generates nothing of
 the `\U` decoding for it (`HexAnyUTF8Decode` without its `U8End` input).
 Hex-Any/C decodes both forms, and both kinds of bad input apply to it.
 
-| `--utf8-errors`        | bad escape or isolated surrogate               |
-|------------------------|------------------------------------------------|
-| `use-replacement-char` | the whole escape becomes one U+FFFD            |
-| `drop-bad-characters`       | the whole escape is deleted                    |
-| `abort-on-error`       | the text before the escape is kept, nothing after (exit status 0, as for ill-formed UTF-8) |
+| `--input-errors` | bad escape or isolated surrogate               |
+|------------------|------------------------------------------------|
+| `replace`        | the whole escape becomes one U+FFFD            |
+| `drop`           | the whole escape is deleted                    |
+| `abort`          | the text before the escape is kept, nothing after (exit status 0, as for ill-formed UTF-8) |
 
 ICU instead deletes an escape beyond U+10FFFF always, and leaves an isolated
 surrogate in its UTF-16 text, so that its output is whatever the converter

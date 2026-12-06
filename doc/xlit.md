@@ -37,8 +37,8 @@ xlit --use-ICU='.*' <transform>           # ICU (createFromRules on the checkout
 - Reports: `--revisit-report`, `--shape-groups`, `--divcode-report`,
   `--entity-report`, `--class-layer-report`, `--fused-statement-report`
   (one JSON object or line per group or kernel).
-- Ill-formed UTF-8 follows `--utf8-errors` (`use-replacement-char` by default,
-  `drop-bad-characters`, `abort-on-error`), in both modes, before any step.
+- Ill-formed UTF-8 follows `--input-errors` (`replace` by default, `drop`,
+  `abort`), in both modes, before any step.
 
 ## 2. From rules to a plan
 

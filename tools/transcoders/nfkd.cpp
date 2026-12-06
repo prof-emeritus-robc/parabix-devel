@@ -26,7 +26,7 @@ using namespace llvm;
 
 //  These declarations are for command line processing.
 //  See the LLVM CommandLine Library Manual https://llvm.org/docs/CommandLine.html
-static cl::OptionCategory NFKD_Options("Decomposition Options", "Decomposition Options.");
+static codegen::OptionCategory NFKD_Options("nfkd Options", "");
 static cl::opt<std::string> inputFile(cl::Positional, cl::desc("<input file>"), cl::cat(NFKD_Options));
 static toolio::RegisterInputOptions InputOptions;
 static toolio::RegisterOutputOptions OutputOptions;
@@ -79,7 +79,7 @@ XfrmFunctionType generate_NFKD_pipeline(CPUDriver & driver) {
 }
 
 int main(int argc, char *argv[]) {
-    codegen::ParseCommandLineOptions(argc, argv, {&NFKD_Options, &DecompositionModeOptions(), &toolio::InputOutputOptions, &FocusedTransformOptions(), &NormalizationOptions(), &codegen::JIT_InfoOptions, &codegen::InstrumentationOptions});
+    codegen::ParseCommandLineOptions(argc, argv, {&NFKD_Options, &DecompositionModeOptions(), &toolio::InputOutputOptions, &codegen::InputErrorOptions, &FocusedTransformOptions(), &NormalizationOptions(), &codegen::JIT_InfoOptions, &codegen::InstrumentationOptions});
     toolio::Input in;
     if (!toolio::openInput(inputFile, in) || !toolio::openOutput()) {
         return 1;

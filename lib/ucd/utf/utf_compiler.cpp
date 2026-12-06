@@ -25,38 +25,38 @@ using namespace boost::container;
 
 namespace UTF {
 
-static cl::opt<unsigned> BinaryLogicCostPerByte("BinaryLogicCostPerByte", cl::init(2), cl::cat(codegen::CodeGenOptions));
-static cl::opt<unsigned> TernaryLogicCostPerByte("TernaryLogicCostPerByte", cl::init(1), cl::cat(codegen::CodeGenOptions));
-static cl::opt<unsigned> ShiftCostFactor("ShiftCostFactor", cl::init(10), cl::cat(codegen::CodeGenOptions));
-static cl::opt<unsigned> IfEmbeddingCostThreshhold("IfEmbeddingCostThreshhold", cl::init(15), cl::cat(codegen::CodeGenOptions));
-static cl::opt<unsigned> PartitioningCostThreshhold("PartitioningCostThreshhold", cl::init(12), cl::cat(codegen::CodeGenOptions));
-static cl::opt<unsigned> PartitioningFactor("PartitioningFactor", cl::init(4), cl::cat(codegen::CodeGenOptions));
-static cl::opt<unsigned> RangeMaskFactor("RangeMaskFactor", cl::init(4), cl::cat(codegen::CodeGenOptions));
+static cl::opt<unsigned> BinaryLogicCostPerByte("BinaryLogicCostPerByte", cl::init(2), cl::cat(codegen::CharClassOptions));
+static cl::opt<unsigned> TernaryLogicCostPerByte("TernaryLogicCostPerByte", cl::init(1), cl::cat(codegen::CharClassOptions));
+static cl::opt<unsigned> ShiftCostFactor("ShiftCostFactor", cl::init(10), cl::cat(codegen::CharClassOptions));
+static cl::opt<unsigned> IfEmbeddingCostThreshhold("IfEmbeddingCostThreshhold", cl::init(15), cl::cat(codegen::CharClassOptions));
+static cl::opt<unsigned> PartitioningCostThreshhold("PartitioningCostThreshhold", cl::init(12), cl::cat(codegen::CharClassOptions));
+static cl::opt<unsigned> PartitioningFactor("PartitioningFactor", cl::init(4), cl::cat(codegen::CharClassOptions));
+static cl::opt<unsigned> RangeMaskFactor("RangeMaskFactor", cl::init(4), cl::cat(codegen::CharClassOptions));
 enum class PartitioningKind {Linear, Logarithmic, Geometric, Gaps};
 static cl::opt<PartitioningKind> Partitioning("Partitioning", cl::ValueOptional,
 cl::values(
            clEnumValN(PartitioningKind::Linear, "Linear", "Partitioning based on linear division."),
            clEnumValN(PartitioningKind::Logarithmic, "Logarithmic", "Partitioning based on logarithmic division")),
-                                                                               cl::cat(codegen::CodeGenOptions), cl::init(PartitioningKind::Linear));
-static cl::opt<bool> PartitioningRevision("PartitioningRevision", cl::init(true), cl::cat(codegen::CodeGenOptions));
-static cl::opt<bool> SuffixOptimization("SuffixOptimization", cl::init(false), cl::cat(codegen::CodeGenOptions));
-static cl::opt<bool> AdvanceBasis("AdvanceBasis", cl::desc("Advance basis bits before compileCodeUnit"), cl::init(false), cl::cat(codegen::CodeGenOptions));
+                                                                               cl::cat(codegen::CharClassOptions), cl::init(PartitioningKind::Linear));
+static cl::opt<bool> PartitioningRevision("PartitioningRevision", cl::init(true), cl::cat(codegen::CharClassOptions));
+static cl::opt<bool> SuffixOptimization("SuffixOptimization", cl::init(false), cl::cat(codegen::CharClassOptions));
+static cl::opt<bool> AdvanceBasis("AdvanceBasis", cl::desc("Advance basis bits before compileCodeUnit"), cl::init(false), cl::cat(codegen::CharClassOptions));
 enum class InitialTestMode {PrefixCC, RangeCC, NonASCII};
-static cl::opt<unsigned> PrefixTestMax("PrefixTestMax", cl::desc("Max prefix count to focus initial non-ASCII test to exact prefix CC"), cl::init(30), cl::cat(codegen::CodeGenOptions));
+static cl::opt<unsigned> PrefixTestMax("PrefixTestMax", cl::desc("Max prefix count to focus initial non-ASCII test to exact prefix CC"), cl::init(30), cl::cat(codegen::CharClassOptions));
 static cl::opt<InitialTestMode> InitialTest("InitialTest", cl::ValueOptional,
 cl::values(
            clEnumValN(InitialTestMode::PrefixCC, "PrefixCC", "Initial test based on exact prefix CC."),
            clEnumValN(InitialTestMode::RangeCC, "RangeCC", "Initial test based on range of possible prefixes."),
            clEnumValN(InitialTestMode::NonASCII, "NonASCII", "Initial test based on non ASCII (any prefix/suffix).")),
-                                            cl::cat(codegen::CodeGenOptions), cl::init(InitialTestMode::PrefixCC));
-static cl::opt<bool> UTF_CompilationTracing("UTF_CompilationTracing", cl::init(false), cl::cat(codegen::CodeGenOptions));
+                                            cl::cat(codegen::CharClassOptions), cl::init(InitialTestMode::PrefixCC));
+static cl::opt<bool> UTF_CompilationTracing("UTF_CompilationTracing", cl::init(false), cl::cat(codegen::CharClassOptions));
 enum class CC_Mode {BixNumCCs, SyntheticBasis, TruncatedBasis};
 static cl::opt<CC_Mode> CCmode("CCmode", cl::ValueOptional,
 cl::values(
            clEnumValN(CC_Mode::BixNumCCs, "BixNumCCs", "Use BixNum compiler for CC calculations."),
            clEnumValN(CC_Mode::SyntheticBasis, "SyntheticBasis", "Use a full synthetic basis for CCs."),
            clEnumValN(CC_Mode::TruncatedBasis, "TruncatedBasis", "Use truncated basis based on range.significant_bits for CCs.")),
-                                            cl::cat(codegen::CodeGenOptions), cl::init(CC_Mode::TruncatedBasis));
+                                            cl::cat(codegen::CharClassOptions), cl::init(CC_Mode::TruncatedBasis));
 
 std::string kernelAnnotation() {
     std::string a = "+b" + std::to_string(BinaryLogicCostPerByte);

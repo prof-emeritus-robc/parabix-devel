@@ -38,7 +38,7 @@ using namespace codegen;
 using namespace pablo;
 using namespace pablo::parse;
 
-static cl::OptionCategory wcFlags("Command Flags", "wc options");
+static codegen::OptionCategory wcFlags("wc Options", "");
 
 static cl::list<std::string> inputFiles(cl::Positional, cl::desc("<input file ...>"), cl::OneOrMore, cl::cat(wcFlags));
 

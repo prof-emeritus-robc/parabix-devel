@@ -33,7 +33,7 @@ An entry is removed when its bug is fixed; the fixing commit says so.
 - **`xch` writes wrong UTF-8 for a 4-byte target in its UTF-8 path.**
   `xch -src=a -tgt=𐍈 FILE` on `banana` gives `b` then `E0 F0 8D 88` for each `a`
   (U+10348 is `F0 90 8D 88`); `-src=é -tgt=𐍈` gives `C0 F0 8D 88` for `é`. The
-  lead byte is wrong and the bytes after it shifted. With `-U21` the output is
+  lead byte is wrong and the bytes after it shifted. With `--u21` the output is
   correct, and so is a 3-byte target (`-src=a -tgt=€`) or a same-length one.
   xch's in-place XOR translation is the technique xlit's UTF-8 character maps
   extend (`kernel::UTF8_CharMapPipeline`), which handle 4-byte replacements

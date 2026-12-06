@@ -41,7 +41,7 @@ using namespace kernel;
 using namespace llvm;
 using namespace codegen;
 
-static cl::OptionCategory u32u8Options("u32u8 Options", "Transcoding control options.");
+static codegen::OptionCategory u32u8Options("u32u8 Options", "Transcoding control options.");
 static cl::opt<std::string> inputFile(cl::Positional, cl::desc("<input file>"), cl::cat(u32u8Options));
 static toolio::RegisterInputOptions InputOptions;
 static toolio::RegisterOutputOptions OutputOptions;

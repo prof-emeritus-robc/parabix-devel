@@ -33,7 +33,7 @@
 using namespace llvm;
 using namespace kernel;
 
-static cl::OptionCategory utf8ClassesOptions("utf8_classes Options", "utf8_classes options.");
+static codegen::OptionCategory utf8ClassesOptions("utf8_classes Options", "utf8_classes options.");
 static cl::opt<std::string> inputFile(cl::Positional, cl::desc("<input file>"), cl::Required, cl::cat(utf8ClassesOptions));
 static cl::opt<std::string> classesFile("classes", cl::desc("The classes, one per line, as hexadecimal codepoint ranges"),
                                         cl::Required, cl::cat(utf8ClassesOptions));

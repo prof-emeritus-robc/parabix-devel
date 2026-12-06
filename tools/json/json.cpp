@@ -54,7 +54,7 @@ using namespace kernel;
 using namespace llvm;
 using namespace codegen;
 
-static cl::OptionCategory jsonOptions("json Options", "json options.");
+static codegen::OptionCategory jsonOptions("json Options", "");
 static cl::opt<std::string> inputFile(cl::Positional, cl::desc("<input file>"), cl::cat(jsonOptions));
 static toolio::RegisterInputOptions InputOptions;
 static toolio::RegisterOutputOptions OutputOptions;

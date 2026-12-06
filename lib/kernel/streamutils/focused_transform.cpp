@@ -3,6 +3,7 @@
  *  SPDX-License-Identifier: OSL-3.0
  */
 
+#include <toolchain/option_category.h>
 #include <kernel/streamutils/focused_transform.h>
 #include <kernel/pipeline/pipeline_builder.h>
 #include <kernel/streamutils/deletion.h>
@@ -17,8 +18,8 @@ using namespace llvm;
 
 namespace kernel {
 
-static cl::OptionCategory FocusOptionCategory("Focused Transform Options",
-    "Implementations of the filter and reintegration stages of focused transforms.");
+static codegen::OptionCategory FocusOptionCategory("Focused Transform Options",
+    "Implementations of the filter and reintegration stages of focused transforms.", codegen::OptionCategory::Tier::Developer, codegen::OptionCategory::FocusedTransformRank);
 
 static cl::opt<FocusFilterMode> FocusFilterOption("focus-filter", cl::init(FocusFilterMode::Run),
     cl::desc("Extraction of the work regions:"),
@@ -57,7 +58,7 @@ static cl::list<FocusStage> FocusLayersOption("focus-layers", cl::CommaSeparated
                clEnumValN(FocusStage::Transform, "transform", "after the transform")),
     cl::cat(FocusOptionCategory));
 
-cl::OptionCategory & FocusedTransformOptions() {
+codegen::OptionCategory & FocusedTransformOptions() {
     return FocusOptionCategory;
 }
 

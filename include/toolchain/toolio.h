@@ -28,12 +28,15 @@
 #include <string>
 #include <vector>
 
-namespace llvm { class raw_ostream; namespace cl { class OptionCategory; } }
+namespace llvm { class raw_ostream; }
+namespace codegen { class OptionCategory; }
+
+#include <initializer_list>
 
 namespace toolio {
 
 // The options of this file, for ParseCommandLineOptions to show.
-extern llvm::cl::OptionCategory InputOutputOptions;
+extern codegen::OptionCategory InputOutputOptions;
 
 struct RegisterInputOptions {
     RegisterInputOptions();
@@ -42,6 +45,24 @@ struct RegisterInputOptions {
 struct RegisterOutputOptions {
     RegisterOutputOptions();
 };
+
+// The encoding forms of Unicode text (for --output-encoding).  UTF16 and UTF32
+// are big-endian.
+enum class Encoding { UTF8, UTF16, UTF16BE, UTF16LE, UTF32, UTF32BE, UTF32LE };
+
+// Creates --output-encoding (with its earlier name --encoding as an alias),
+// accepting the encodings given, by their names (UTF-16LE, ...) in any case,
+// with or without "-".
+struct RegisterOutputEncodingOption {
+    RegisterOutputEncodingOption(Encoding defaultEncoding, std::initializer_list<Encoding> accepted);
+};
+
+// The encoding of --output-encoding.  For a name not accepted, the error is
+// reported and the program exits (status 1).
+Encoding outputEncoding();
+const char * encodingName(Encoding e);
+unsigned encodingCodeUnitBits(Encoding e);      // 8, 16 or 32
+bool encodingIsLittleEndian(Encoding e);
 
 // The name of the program, for messages.
 const char * programName();

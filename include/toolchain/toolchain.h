@@ -22,7 +22,7 @@
 #define LLVM_VERSION_CODE(major, minor, point) ((10000 * major) + (100 * minor) + point)
 #endif
 
-namespace llvm { namespace cl { class OptionCategory; } }
+#include <toolchain/option_category.h>
 
 #if LLVM_VERSION_INTEGER < LLVM_VERSION_CODE(18, 0, 0)
 namespace llvm {
@@ -32,11 +32,8 @@ using CodeGenOptLevel = CodeGenOpt::Level;
 
 namespace codegen {
 
-extern llvm::cl::OptionCategory JIT_InfoOptions;
-extern llvm::cl::OptionCategory CodeGenOptions;
-extern llvm::cl::OptionCategory InstrumentationOptions;
-
-const llvm::cl::OptionCategory * LLVM_READONLY codegen_flags();
+// The shared option categories are declared in toolchain/option_category.h.
+const OptionCategory * LLVM_READONLY codegen_flags();
 
 // Command Parameters
 enum InfoFlags {
@@ -172,7 +169,9 @@ extern unsigned CacheDaysLimit;  // set from command line
 // (Abort), is dropped (DropBadInput), or is a character U+FFFD
 // (UseReplacementChar, the default).  See kernel::UTF8_index.
 enum class UTF8ErrorMode {Abort, DropBadInput, UseReplacementChar};
-extern UTF8ErrorMode UTF8Errors;
+extern UTF8ErrorMode UTF8Errors;           // --input-errors (default UseReplacementChar)
+// --input-errors, if given, else the tool's own default.
+UTF8ErrorMode InputErrors(UTF8ErrorMode toolDefault);
 extern int FreeCallBisectLimit;  // set from command line
 extern llvm::CodeGenOptLevel OptLevel;  // set from command line
 extern llvm::CodeGenOptLevel BackEndOptLevel;  // set from command line
@@ -204,12 +203,13 @@ extern int IllustratorDisplay;
 extern float DynamicMultithreadingAddThreshold;
 extern float DynamicMultithreadingRemoveThreshold;
 extern size_t DynamicMultithreadingPeriod;
-extern bool UseProcessThreadForIO;
 
 // Parses the command line (LLVM's cl::ParseCommandLineOptions, with the Parabix
 // additions).  On a command line error (unknown option, bad value, missing
 // argument), the errors are reported and the program exits with errorExitCode.
-void ParseCommandLineOptions(int argc, const char *const *argv, std::initializer_list<const llvm::cl::OptionCategory *> hiding = {}, llvm::StringRef overview = "", int errorExitCode = 1);
+// categories: the option categories of the tool, those that --help shows (of the
+// user tier; see toolchain/option_category.h); overview: shown by --help.
+void ParseCommandLineOptions(int argc, const char *const *argv, std::initializer_list<const OptionCategory *> categories = {}, llvm::StringRef overview = "", int errorExitCode = 1);
 
 void AddParabixVersionPrinter();
 

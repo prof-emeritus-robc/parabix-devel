@@ -39,9 +39,10 @@ using namespace audio;
     if (codegen::EnableIllustrator) \
     P.captureByteData(#name, name)
 
-static cl::OptionCategory DemoOptions("Demo Options", "Demo control options.");
+static codegen::OptionCategory DemoOptions("audioamplifier Options", "");
 static cl::opt<std::string> inputFile(cl::Positional, cl::desc("<input file>"), cl::cat(DemoOptions));
-static cl::opt<int> amplifyFactor("f", cl::desc("Amplify factor"), cl::Required, cl::cat(DemoOptions));
+static cl::opt<int> amplifyFactor("factor", cl::desc("Amplification factor"), cl::Required, cl::cat(DemoOptions));
+static cl::alias amplifyFactorAlias("f", cl::desc("Alias for --factor"), cl::aliasopt(amplifyFactor), cl::Hidden);
 // The modified .wav file goes to the standard output, or the file of --output.
 static toolio::RegisterOutputOptions OutputOptions;
 

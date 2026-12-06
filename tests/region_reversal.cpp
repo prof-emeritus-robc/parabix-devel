@@ -34,7 +34,7 @@
 using namespace llvm;
 using namespace kernel;
 
-static cl::OptionCategory regionReversalOptions("region_reversal Options", "region_reversal options.");
+static codegen::OptionCategory regionReversalOptions("region_reversal Options", "region_reversal options.");
 static cl::opt<std::string> inputFile(cl::Positional, cl::desc("<input file>"), cl::Required, cl::cat(regionReversalOptions));
 static cl::opt<std::string> barrierChars("b", cl::desc("Characters that are barriers between regions (UTF-8)"),
                                          cl::cat(regionReversalOptions));

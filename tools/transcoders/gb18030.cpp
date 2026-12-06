@@ -41,22 +41,33 @@ using namespace llvm;
 using namespace codegen;
 using namespace re;
 
-static cl::OptionCategory gb18030Options("gb18030 Options", "Transcoding control options.");
+static codegen::OptionCategory gb18030Options("gb18030 Options", "Transcoding control options.");
 
 static cl::opt<std::string> inputFile(cl::Positional, cl::desc("<input file>"), cl::cat(gb18030Options));
 static toolio::RegisterInputOptions InputOptions;
 static toolio::RegisterOutputOptions OutputOptions;
 enum class GBerrorMode {Abort, DropBadInput, UseReplacementChar};
-static cl::opt<GBerrorMode> GBerrorOption(cl::desc("Treatment of erroneous GB 18030 input (default Abort)"),
+// The earlier options of --input-errors (Input Error Options).
+static cl::opt<GBerrorMode> GBerrorOption(cl::desc("Same as --input-errors=abort, drop, replace"),
     cl::values(
         clEnumValN(GBerrorMode::Abort, "abort-on-error", "generate output for all valid GB18030 input up to the first error"),
         clEnumValN(GBerrorMode::DropBadInput, "drop-bad-characters", "drop bad GB18030 characters from the input"),
         clEnumValN(GBerrorMode::UseReplacementChar, "use-replacement-char", "replace bad input characters with a replacement character")),
-                                          cl::cat(gb18030Options), cl::init(GBerrorMode::Abort));
+                                          cl::cat(gb18030Options), cl::init(GBerrorMode::Abort), cl::Hidden);
 
-static cl::opt<unsigned> ReplacementCharacter("replacement-character", cl::desc("Codepoint value of the character used to replace any unmapped or invalid input sequence."), cl::init(0xFFFD), cl::cat(gb18030Options));
-static cl::opt<bool> OutputEditing("output-editing", cl::desc("Use output editing for in-out streams."), cl::init(false), cl::cat(gb18030Options));
-static cl::opt<std::string> OutputEncoding("encoding", cl::desc("Output encoding (default: UTF-8)"), cl::init("UTF-8"), cl::cat(gb18030Options));
+// --input-errors, else the earlier options, else abort.
+static GBerrorMode inputErrors() {
+    if (GBerrorOption.getNumOccurrences() > 0) return GBerrorOption;
+    switch (codegen::InputErrors(codegen::UTF8ErrorMode::Abort)) {
+    case codegen::UTF8ErrorMode::Abort: return GBerrorMode::Abort;
+    case codegen::UTF8ErrorMode::DropBadInput: return GBerrorMode::DropBadInput;
+    default: return GBerrorMode::UseReplacementChar;
+    }
+}
+
+static codegen::OptionCategory gb18030ImplOptions("gb18030 Implementation Options", "", codegen::OptionCategory::Tier::Developer);
+static cl::opt<bool> OutputEditing("output-editing", cl::desc("Use output editing for in-out streams."), cl::init(false), cl::cat(gb18030ImplOptions));
+static toolio::RegisterOutputEncodingOption OutputEncoding(toolio::Encoding::UTF8, {toolio::Encoding::UTF8, toolio::Encoding::UTF16, toolio::Encoding::UTF16BE, toolio::Encoding::UTF16LE, toolio::Encoding::UTF32, toolio::Encoding::UTF32BE, toolio::Encoding::UTF32LE});
 
 
 // Parse GB 10830 encoded data to identify 1-, 2- and 4-byte sequences,
@@ -587,7 +598,7 @@ gb18030FunctionType generatePipeline(CPUDriver & driver, unsigned encodingBits, 
     StreamSet * const error = P.CreateStreamSet();
     P.CreateKernelCall<GB_18030_ExtractionMasks>(GB_marks, BasisBits, GB_mask1, GB_mask2, GB_mask3, GB_mask4, GB_prefix4, error, indexing);
 
-    if (GBerrorOption == GBerrorMode::Abort) {
+    if (inputErrors() == GBerrorMode::Abort) {
         StreamSet * BasisBitsOut = P.CreateStreamSet(8);
         StreamSet * GB_mask1Out = P.CreateStreamSet(1);
         StreamSet * GB_mask2Out = P.CreateStreamSet(1);
@@ -695,7 +706,7 @@ gb18030FunctionType generatePipeline(CPUDriver & driver, unsigned encodingBits, 
 
         P.CreateKernelCall<FDSinkKernel>(P.getInputScalar("outputFD"), u8bytes);
     } else {
-        llvm::report_fatal_error(llvm::StringRef("Unsupported output encoding: ") + OutputEncoding);
+        llvm::report_fatal_error(llvm::StringRef("Unsupported output encoding: ") + toolio::encodingName(toolio::outputEncoding()));
     }
 
     return P.compile();
@@ -712,30 +723,12 @@ size_t file_size(const int fd) {
 }
 
 int main(int argc, char *argv[]) {
-    codegen::ParseCommandLineOptions(argc, argv, {&gb18030Options, &toolio::InputOutputOptions, &codegen::JIT_InfoOptions, &codegen::InstrumentationOptions});
+    codegen::ParseCommandLineOptions(argc, argv, {&gb18030Options, &toolio::InputOutputOptions, &codegen::InputErrorOptions});
 
-    // Default output UTF-8
-    unsigned encodingBits = 8;
-    // Default byte-numbering for UTF-16, UTF-32
-    cc::ByteNumbering byteNumbering = cc::ByteNumbering::BigEndian;
-
-    if ((OutputEncoding == "UTF16") || (OutputEncoding == "UTF-16")) {
-        encodingBits = 16;
-    } else if ((OutputEncoding == "UTF16LE") || (OutputEncoding == "UTF-16LE")) {
-        encodingBits = 16;
-        byteNumbering = cc::ByteNumbering::LittleEndian;
-    } else if ((OutputEncoding == "UTF16BE") || (OutputEncoding == "UTF-16BE")) {
-        encodingBits = 16;
-    } else if ((OutputEncoding == "UTF32") || (OutputEncoding == "UTF-32")) {
-        encodingBits = 32;
-    } else if ((OutputEncoding == "UTF32LE") || (OutputEncoding == "UTF-32LE")) {
-        encodingBits = 32;
-        byteNumbering = cc::ByteNumbering::LittleEndian;
-    } else if ((OutputEncoding == "UTF32BE") || (OutputEncoding == "UTF-32BE")) {
-        encodingBits = 32;
-    } else if ((OutputEncoding != "UTF8") &&  (OutputEncoding != "UTF-8")) {
-        llvm::report_fatal_error("Unrecognized encoding.");
-    }
+    const toolio::Encoding encoding = toolio::outputEncoding();
+    const unsigned encodingBits = toolio::encodingCodeUnitBits(encoding);
+    const cc::ByteNumbering byteNumbering = toolio::encodingIsLittleEndian(encoding)
+        ? cc::ByteNumbering::LittleEndian : cc::ByteNumbering::BigEndian;
 
     toolio::Input in;
     if (!toolio::openInput(inputFile, in) || !toolio::openOutput()) {

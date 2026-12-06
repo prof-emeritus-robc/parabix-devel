@@ -101,6 +101,8 @@
 #include <ldml/nfd_status.h>
 #include <ldml/transform_registry.h>
 #include <toolchain/toolio.h>
+#include <toolchain/toolchain.h>
+#include <llvm/Support/CommandLine.h>
 #include <ldml/transform_rules_parser.h>
 #include <ldml/transform_rules_printer.h>
 #include <re/adt/adt.h>
@@ -155,6 +157,45 @@ static void reportErrors(const std::string & label, const TransformRuleParseErro
 }
 
 enum class Extract {All, Forward, Backward};
+
+// The command line (the header comment above describes each analysis).
+static codegen::OptionCategory TRulesOptions("ldml_trules Options", "");
+enum class Mode {Print, Overlaps, Partition, CountTrivialCaptures, CountNullableCaptures, ClassifyAfterContexts,
+                 ClassifyRules, NFD_Preserving, NormalizationSteps, DropNFD, UnreachableRules, Components,
+                 NFD_Status, SelfTest};
+static llvm::cl::opt<Mode> ModeOption(llvm::cl::desc("Analysis (by default, print the rules in canonical form and check that they reparse):"),
+    llvm::cl::values(
+        clEnumValN(Mode::Overlaps, "overlaps", "the pairs of rules of a group that may match at the same position"),
+        clEnumValN(Mode::Partition, "partition", "the mutually exclusive classes of the characters of the rules"),
+        clEnumValN(Mode::CountTrivialCaptures, "count-trivial-captures", "the rules changed and kept by trivial capture elimination"),
+        clEnumValN(Mode::CountNullableCaptures, "count-nullable-captures", "the nullable captures of the conversion rules"),
+        clEnumValN(Mode::ClassifyAfterContexts, "classify-after-contexts", "the after contexts, by their support as lookaheads"),
+        clEnumValN(Mode::ClassifyRules, "classify-rules", "the conversion rules, by text length, captures and revisiting"),
+        clEnumValN(Mode::NFD_Preserving, "nfd-preserving", "whether each conversion group preserves NFD"),
+        clEnumValN(Mode::NormalizationSteps, "normalization-steps", "what each NFD and NFC step must normalize for the rules after it"),
+        clEnumValN(Mode::DropNFD, "drop-nfd", "what the rules after an NFD step would need without it"),
+        clEnumValN(Mode::UnreachableRules, "unreachable-rules", "the conversion rules that cannot match after a normalization step"),
+        clEnumValN(Mode::Components, "components", "the independent components of each conversion group"),
+        clEnumValN(Mode::NFD_Status, "nfd-status", "the NFD status of the transforms named (in place of files), or of all"),
+        clEnumValN(Mode::SelfTest, "self-test", "run the built-in test cases")),
+    llvm::cl::init(Mode::Print), llvm::cl::cat(TRulesOptions));
+static llvm::cl::opt<bool> XML("xml", llvm::cl::desc("Each file is an LDML transform file: take the rules of its <tRule> elements"),
+    llvm::cl::cat(TRulesOptions));
+static llvm::cl::opt<bool> Quiet("quiet", llvm::cl::desc("Report less: counts and totals, not each rule"), llvm::cl::cat(TRulesOptions));
+static llvm::cl::opt<Extract> DirectionOption(llvm::cl::desc("Print the rules of one direction, extracted as forward rules:"),
+    llvm::cl::values(clEnumValN(Extract::Forward, "forward", "the forward rules"),
+                     clEnumValN(Extract::Backward, "backward", "the backward rules")),
+    llvm::cl::init(Extract::All), llvm::cl::cat(TRulesOptions));
+static llvm::cl::opt<bool> DisableCaptureSimplification("disable-capture-simplification",
+    llvm::cl::desc("Print the rules without unreferenced capture removal and trivial and nullable capture elimination"),
+    llvm::cl::cat(TRulesOptions));
+static llvm::cl::opt<bool> MutuallyExclusive("mutually-exclusive",
+    llvm::cl::desc("Print the rules in terms of the mutually exclusive character classes of each group"), llvm::cl::cat(TRulesOptions));
+static llvm::cl::opt<bool> DisambiguateOrderOption("disambiguate-order",
+    llvm::cl::desc("Print the rules with their order dependencies resolved where possible"), llvm::cl::cat(TRulesOptions));
+static llvm::cl::list<std::string> Files(llvm::cl::Positional, llvm::cl::desc("<file ...>"), llvm::cl::ZeroOrMore, llvm::cl::cat(TRulesOptions));
+static toolio::RegisterOutputOptions OutputOptions;
+static codegen::ToolWithoutJIT WithoutJIT;
 
 static std::vector<Rule *> extract(const std::vector<Rule *> & rules, const Extract e) {
     switch (e) {
@@ -2397,90 +2438,47 @@ static int runSelfTest() {
     return failures == 0 ? 0 : 1;
 }
 
-static int run(int argc, char * argv[]);
+static int run();
 
 int main(int argc, char * argv[]) {
     // The reports go to the output (toolio::stream()): the standard output,
     // or the file of --output.
-    for (int i = 1; i < argc; i++) {
-        const std::string arg = argv[i];
-        if (arg.compare(0, 9, "--output=") == 0) toolio::setOutputFile(arg.substr(9));
-    }
+    codegen::ParseCommandLineOptions(argc, argv, {&TRulesOptions, &toolio::InputOutputOptions},
+                                     "Parse, print and analyze LDML transform rules (the header comment of "
+                                     "tools/ldml/ldml_trules.cpp describes each analysis).", 2);
     if (!toolio::openOutput()) return 2;
-    const int status = run(argc, argv);
+    const int status = run();
     return toolio::finishOutput() ? status : 2;
 }
 
-static int run(int argc, char * argv[]) {
-    bool xml = false;
-    bool quiet = false;
-    Extract e = Extract::All;
-    bool simplifyCaptures = true;
-    bool exclusive = false;
-    bool disambiguate = false;
-    bool countTrivial = false;
-    bool overlaps = false;
-    bool partition = false;
-    bool count = false;
-    bool classifyAfter = false;
-    bool classifyRuleKinds = false;
-    bool nfdPreserving = false;
-    bool components = false;
-    bool normalizationSteps = false;
-    bool unreachableRules = false;
-    bool dropNFD = false;
+static int run() {
+    const Mode mode = ModeOption;
+    if (mode == Mode::SelfTest) return runSelfTest();
+    if (mode == Mode::NFD_Status) {
+        return reportNFD_Status(std::vector<std::string>(Files.begin(), Files.end()));
+    }
+    const bool xml = XML;
+    const bool quiet = Quiet;
+    const Extract e = DirectionOption;
+    const bool simplifyCaptures = !DisableCaptureSimplification;
+    const bool exclusive = MutuallyExclusive;
+    const bool disambiguate = DisambiguateOrderOption;
+    const bool countTrivial = mode == Mode::CountTrivialCaptures;
+    const bool overlaps = mode == Mode::Overlaps;
+    const bool partition = mode == Mode::Partition;
+    const bool count = mode == Mode::CountNullableCaptures;
+    const bool classifyAfter = mode == Mode::ClassifyAfterContexts;
+    const bool classifyRuleKinds = mode == Mode::ClassifyRules;
+    const bool nfdPreserving = mode == Mode::NFD_Preserving;
+    const bool components = mode == Mode::Components;
+    const bool normalizationSteps = mode == Mode::NormalizationSteps;
+    const bool unreachableRules = mode == Mode::UnreachableRules;
+    const bool dropNFD = mode == Mode::DropNFD;
     DropCounts dropTotal;
     unsigned unreachableTotal = 0, unreachableDirections = 0;
-    std::vector<std::string> files;
-    for (int i = 1; i < argc; i++) {
-        const std::string arg = argv[i];
-        if (arg == "--self-test") return runSelfTest();
-        if (arg == "--nfd-status") {
-            std::vector<std::string> names;
-            for (int j = i + 1; j < argc; j++) {
-                if (std::string(argv[j]).compare(0, 9, "--output=") != 0) names.push_back(argv[j]);
-            }
-            return reportNFD_Status(names);
-        }
-        else if (arg == "--xml") xml = true;
-        else if (arg == "--quiet") quiet = true;
-        else if (arg == "--forward") e = Extract::Forward;
-        else if (arg == "--backward") e = Extract::Backward;
-        else if (arg == "--disable-capture-simplification") simplifyCaptures = false;
-        else if (arg == "--mutually-exclusive") exclusive = true;
-        else if (arg == "--disambiguate-order") disambiguate = true;
-        else if (arg == "--count-trivial-captures") countTrivial = true;
-        else if (arg == "--overlaps") overlaps = true;
-        else if (arg == "--partition") partition = true;
-        else if (arg == "--count-nullable-captures") count = true;
-        else if (arg == "--classify-after-contexts") classifyAfter = true;
-        else if (arg == "--classify-rules") classifyRuleKinds = true;
-        else if (arg == "--nfd-preserving") nfdPreserving = true;
-        else if (arg == "--components") components = true;
-        else if (arg == "--normalization-steps") normalizationSteps = true;
-        else if (arg == "--unreachable-rules") unreachableRules = true;
-        else if (arg == "--drop-nfd") dropNFD = true;
-        else if (arg.compare(0, 9, "--output=") == 0) continue;   // (main)
-        else files.push_back(arg);
-    }
+    const std::vector<std::string> files(Files.begin(), Files.end());
     if (files.empty()) {
-        std::cerr << "Usage: " << argv[0] << " [--xml] [--quiet] [--forward | --backward]\n"
-                  << "           [--disable-capture-simplification] [--mutually-exclusive]\n"
-                  << "           [--disambiguate-order] file ...\n"
-                  << "       " << argv[0] << " [--xml] [--quiet] --overlaps file ...\n"
-                  << "       " << argv[0] << " [--xml] [--quiet] --partition file ...\n"
-                  << "       " << argv[0] << " [--xml] --count-trivial-captures file ...\n"
-                  << "       " << argv[0] << " [--xml] --count-nullable-captures file ...\n"
-                  << "       " << argv[0] << " [--xml] --classify-after-contexts file ...\n"
-                  << "       " << argv[0] << " [--xml] [--quiet] --classify-rules file ...\n"
-                  << "       " << argv[0] << " [--xml] [--quiet] --nfd-preserving file ...\n"
-                  << "       " << argv[0] << " [--xml] [--quiet] --normalization-steps file ...\n"
-                  << "       " << argv[0] << " [--xml] [--quiet] --drop-nfd file ...\n"
-                  << "       " << argv[0] << " [--xml] [--quiet] --unreachable-rules file ...\n"
-                  << "       " << argv[0] << " [--xml] [--quiet] --components file ...\n"
-                  << "       " << argv[0] << " --nfd-status [transform ...]\n"
-                  << "       " << argv[0] << " --self-test\n"
-                  << "       (and --output=<file> for the reports)\n";
+        std::cerr << toolio::programName() << ": no files (see --help)\n";
         return 2;
     }
     bool ok = true;

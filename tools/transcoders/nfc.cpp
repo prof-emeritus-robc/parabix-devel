@@ -38,37 +38,42 @@ using namespace llvm;
 
 //  These declarations are for command line processing.
 //  See the LLVM CommandLine Library Manual https://llvm.org/docs/CommandLine.html
-static cl::OptionCategory NFC_Options("Composition Options", "Composition Options.");
+static codegen::OptionCategory NFC_Options("nfc Options", "");
+static codegen::OptionCategory NFC_ImplOptions("nfc Implementation Options", "", codegen::OptionCategory::Tier::Developer);
 static cl::opt<std::string> inputFile(cl::Positional, cl::desc("<input file>"), cl::cat(NFC_Options));
 static toolio::RegisterInputOptions InputOptions;
 static toolio::RegisterOutputOptions OutputOptions;
-static cl::opt<bool> MultiStage("MultiStage", cl::desc("Use separate pipelines for the focus, transform and reintegration stages"), cl::init(false), cl::cat(NFC_Options));
-static cl::opt<bool> ByteFiltering("ByteFiltering", cl::desc("Use byte filtering for focused work (alias of -focus-filter=byte)"), cl::init(false), cl::cat(NFC_Options));
+static cl::opt<bool> MultiStage("MultiStage", cl::desc("Use separate pipelines for the focus, transform and reintegration stages"), cl::init(false), cl::cat(NFC_ImplOptions));
+static cl::opt<bool> ByteFiltering("ByteFiltering", cl::desc("Use byte filtering for focused work (same as --focus-filter=byte)"), cl::init(false), cl::cat(NFC_ImplOptions), cl::Hidden);
 
 static cl::opt<bool> DumpNFC_Tables("dump-nfc-tables", cl::desc("Print the NFC analysis (NFC_Tables) in the text form of "
-                                    "scripts/UCD/nfc_generator.py --dump-tables, and exit"), cl::init(false), cl::cat(NFC_Options), cl::Hidden);
-static cl::opt<std::string> NFC_MaskSet("nfc-mask", cl::desc("Normalize only within the characters of a set (hexadecimal "
+                                    "scripts/UCD/nfc_generator.py --dump-tables, and exit"), cl::init(false), cl::cat(NFC_ImplOptions), cl::Hidden);
+static cl::opt<std::string> NFC_MaskSet("mask", cl::desc("Normalize only within the characters of a set (hexadecimal "
                                        "ranges, e.g. 41-5a,300-36f): each run of them by itself, the others unchanged "
-                                       "(NFC_Masked, focused or with -NoFocus in place; for testing)"), cl::init(""), cl::cat(NFC_Options), cl::Hidden);
-static cl::opt<bool> NFC_U21Mode("nfc-u21", cl::desc("Normalize on the 21-bit basis (NFC_U21): the input decoded, and the "
-                                 "result encoded to UTF-8 (for testing)"), cl::init(false), cl::cat(NFC_Options), cl::Hidden);
-static cl::opt<bool> NFC_U21ViaUTF8("nfc-u21-via-utf8", cl::desc("With -nfc-u21, normalize the 21-bit basis by encoding it to "
+                                       "(NFC_Masked, focused or with -NoFocus in place; for testing)"), cl::init(""), cl::cat(NFC_ImplOptions), cl::Hidden);
+static cl::alias NFC_MaskSetAlias("nfc-mask", cl::desc("Alias for --mask"), cl::aliasopt(NFC_MaskSet), cl::Hidden);
+static cl::opt<bool> NFC_U21Mode("u21", cl::desc("Normalize on the 21-bit basis (NFC_U21): the input decoded, and the "
+                                 "result encoded to UTF-8 (for testing)"), cl::init(false), cl::cat(NFC_ImplOptions), cl::Hidden);
+static cl::alias NFC_U21ModeAlias("nfc-u21", cl::desc("Alias for --u21"), cl::aliasopt(NFC_U21Mode), cl::Hidden);
+static cl::opt<bool> NFC_U21ViaUTF8("u21-via-utf8", cl::desc("With --u21, normalize the 21-bit basis by encoding it to "
                                     "UTF-8, the focused NFC of the bytes, and decoding the result (for measurement)"),
-                                    cl::init(false), cl::cat(NFC_Options), cl::Hidden);
+                                    cl::init(false), cl::cat(NFC_ImplOptions), cl::Hidden);
+static cl::alias NFC_U21ViaUTF8Alias("nfc-u21-via-utf8", cl::desc("Alias for --u21-via-utf8"), cl::aliasopt(NFC_U21ViaUTF8), cl::Hidden);
 enum class MaskSelect {All, Inside, Outside};
-static cl::opt<MaskSelect> NFC_MaskSelect("nfc-mask-select", cl::desc("With -nfc-mask, print only the output bytes inside or "
+static cl::opt<MaskSelect> NFC_MaskSelect("mask-select", cl::desc("With --mask, print only the output bytes inside or "
                                           "outside the output mask (for testing it)"),
     cl::values(clEnumValN(MaskSelect::All, "all", "all the output (default)"),
                clEnumValN(MaskSelect::Inside, "inside", "the bytes within the output mask"),
                clEnumValN(MaskSelect::Outside, "outside", "the bytes outside it")),
-    cl::init(MaskSelect::All), cl::cat(NFC_Options), cl::Hidden);
+    cl::init(MaskSelect::All), cl::cat(NFC_ImplOptions), cl::Hidden);
+static cl::alias NFC_MaskSelectAlias("nfc-mask-select", cl::desc("Alias for --mask-select"), cl::aliasopt(NFC_MaskSelect), cl::Hidden);
 static cl::opt<NormalizationInput> NFC_Input("nfc-input", cl::desc("What the input is known to be: NFC then skips the "
                                              "decomposition and canonical ordering stages"),
     cl::values(clEnumValN(NormalizationInput::Any, "any", "any text (default)"),
                clEnumValN(NormalizationInput::InputIsNFD, "nfd", "the input is in NFD"),
                clEnumValN(NormalizationInput::InputIsNFKD, "nfkd", "the input is in NFKD")),
     cl::init(NormalizationInput::Any), cl::cat(NFC_Options));
-static cl::opt<bool> UseLayers("UseLayers", cl::desc("Use pipeline layers (alias of -focus-layers=filter)"), cl::init(false), cl::cat(NFC_Options));
+static cl::opt<bool> UseLayers("UseLayers", cl::desc("Same as --focus-layers=filter"), cl::init(false), cl::cat(NFC_ImplOptions), cl::Hidden);
 
 #define SHOW_BIXNUM(name) if (codegen::EnableIllustrator) P.captureBixNum(#name, name)
 
@@ -178,10 +183,10 @@ XfrmFunctionType generate_pipeline(CPUDriver & driver) {
     source_logic(P, ByteStream, BasisBits);
 
     StreamSet * OutputBytes = nullptr;
-    //  (-nfc-mask: the bytes of the characters of the set.)
+    //  (--mask: the bytes of the characters of the set.)
     StreamSet * Mask = nullptr;
     if (!NFC_MaskSet.empty()) {
-        //  (-nfc-mask: the bytes of the characters of the set.)
+        //  (--mask: the bytes of the characters of the set.)
         UCD::UnicodeSet set;
         const std::string spec = NFC_MaskSet;
         for (size_t pos = 0; pos < spec.size(); ) {
@@ -203,7 +208,7 @@ XfrmFunctionType generate_pipeline(CPUDriver & driver) {
         P.CreateKernelCall<U8Spans>(firsts, u8index, Mask, pablo::BitMovementMode::Advance);
     }
     if (NFC_U21Mode) {
-        //  (-nfc-u21: the characters decoded, normalized on the 21-bit basis, and encoded.)
+        //  (--u21: the characters decoded, normalized on the 21-bit basis, and encoded.)
         StreamSet * const U21_u8indexed = P.CreateStreamSet(21, 1);
         P.CreateKernelCall<UTF8_Decoder>(BasisBits, U21_u8indexed);
         StreamSet * const u8index = P.CreateStreamSet(1, 1);
@@ -287,7 +292,7 @@ XfrmFunctionType generate_pipeline(CPUDriver & driver) {
 int main(int argc, char *argv[]) {
     //  ParseCommandLineOptions uses the LLVM CommandLine processor, but we also add
     //  standard Parabix command line options such as -help, -ShowPablo and many others.
-    codegen::ParseCommandLineOptions(argc, argv, {&NFC_Options, &toolio::InputOutputOptions, &FocusedTransformOptions(), &codegen::JIT_InfoOptions, &codegen::InstrumentationOptions});
+    codegen::ParseCommandLineOptions(argc, argv, {&NFC_Options, &toolio::InputOutputOptions, &codegen::InputErrorOptions, &FocusedTransformOptions(), &codegen::JIT_InfoOptions, &codegen::InstrumentationOptions});
     if (DumpNFC_Tables) {
         NFC_Tables::get().dump(llvm::outs());
         return 0;

@@ -27,8 +27,7 @@
 using namespace llvm;
 using namespace codegen;
 
-static cl::OptionCategory base64Options("base64 Options",
-                                            "Transcoding control options.");
+static codegen::OptionCategory base64Options("base64 Options", "");
 
 static cl::list<std::string> inputFiles(cl::Positional, cl::desc("<input file ...>"), cl::ZeroOrMore, cl::cat(base64Options));
 static toolio::RegisterInputOptions InputOptions;

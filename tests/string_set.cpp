@@ -41,7 +41,7 @@
 using namespace llvm;
 using namespace kernel;
 
-static cl::OptionCategory stringSetOptions("string_set Options", "string_set options.");
+static codegen::OptionCategory stringSetOptions("string_set Options", "string_set options.");
 static cl::opt<std::string> inputFile(cl::Positional, cl::desc("<input file>"), cl::Required, cl::cat(stringSetOptions));
 static cl::opt<std::string> setFile("set", cl::desc("The set: its single characters, then one string per line"),
                                     cl::Required, cl::cat(stringSetOptions));

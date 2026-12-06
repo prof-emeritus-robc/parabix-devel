@@ -28,7 +28,7 @@ S2P_Mode("S2P_Mode", cl::ValueOptional,
                     clEnumValN(Ideal, "Ideal", "Idealized transposition algorithm."),
                     clEnumValN(Split, "Split", "Split 3-stage transposition algorithm."),
                     clEnumValN(Pablo, "Pablo", "Pablo transposition algorithm.")),
-         cl::cat(codegen::CodeGenOptions), cl::init(BytePack));
+         cl::cat(codegen::StreamKernelOptions), cl::init(BytePack));
 
 
 namespace kernel {

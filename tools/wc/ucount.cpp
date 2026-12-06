@@ -46,7 +46,8 @@ using namespace llvm;
 using namespace codegen;
 using namespace kernel;
 
-static cl::OptionCategory ucFlags("Command Flags", "ucount options");
+static codegen::OptionCategory ucFlags("ucount Options", "");
+static codegen::OptionCategory ucImplOptions("ucount Implementation Options", "", codegen::OptionCategory::Tier::Developer);
 static argv::RegisterFileSelectOptions FileSelectOptions;
 static toolio::RegisterInputOptions InputOptions;
 static toolio::RegisterOutputOptions OutputOptions;
@@ -54,12 +55,12 @@ static toolio::RegisterOutputOptions OutputOptions;
 static std::ostringstream Report;
 
 static cl::opt<std::string> CC_expr(cl::Positional, cl::desc("<Unicode character class expression>"), cl::Required, cl::cat(ucFlags));
-static cl::opt<bool> CountOnly("c", cl::desc("CountOnly flag for compatibility with greptest"), cl::cat(ucFlags));
+static cl::opt<bool> CountOnly("c", cl::desc("Accepted for compatibility with greptest (ucount always counts)"), cl::cat(ucFlags), cl::Hidden);
 static cl::list<std::string> inputFiles(cl::Positional, cl::desc("<input file ...>"), cl::ZeroOrMore, cl::cat(ucFlags));
 
-static cl::opt<bool> Lookahead("lookahead", cl::desc("Use UTF Compiler lookahead mode"), cl::cat(ucFlags));
-static cl::opt<bool> NoS2P("NoS2P", cl::desc("Don't transpose - use byte data directly"), cl::cat(ucFlags));
-static cl::opt<bool> U21("u21", cl::desc("Use Unicode 21 bits"), cl::cat(ucFlags));
+static cl::opt<bool> Lookahead("lookahead", cl::desc("Compile the character class with the UTF compiler's lookahead mode"), cl::cat(ucImplOptions));
+static cl::opt<bool> NoS2P("NoS2P", cl::desc("Compile the character class on the bytes, without transposing them to bit streams"), cl::cat(ucImplOptions));
+static cl::opt<bool> U21("u21", cl::desc("Compile the character class on the 21-bit Unicode basis"), cl::cat(ucImplOptions));
 
 
 typedef uint64_t (*UCountFunctionType)(uint32_t useMMap, uint32_t fd);

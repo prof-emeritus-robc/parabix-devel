@@ -19,24 +19,27 @@
 using namespace kernel;
 using namespace llvm;
 
-cl::OptionCategory & DecompositionModeOptions() {
-    static cl::OptionCategory category("Decomposition Mode Options", "Masked and 21-bit decomposition.");
+codegen::OptionCategory & DecompositionModeOptions() {
+    static codegen::OptionCategory category("Decomposition Mode Options", "Masked and 21-bit decomposition.", codegen::OptionCategory::Tier::Developer);
     return category;
 }
 
-static cl::opt<std::string> MaskSet("nfd-mask", cl::desc("Decompose only within the characters of a set (hexadecimal "
+static cl::opt<std::string> MaskSet("mask", cl::desc("Decompose only within the characters of a set (hexadecimal "
                                     "code points and ranges, as 300-36F,1E00) (NFD_Masked, focused or with -NoFocus in "
                                     "place; for testing)"), cl::init(""), cl::cat(DecompositionModeOptions()), cl::Hidden);
-static cl::opt<bool> U21Mode("nfd-u21", cl::desc("Decompose on the 21-bit basis (NFD_U21): the input decoded, "
+static cl::alias MaskSetAlias("nfd-mask", cl::desc("Alias for --mask"), cl::aliasopt(MaskSet), cl::Hidden);
+static cl::opt<bool> U21Mode("u21", cl::desc("Decompose on the 21-bit basis (NFD_U21): the input decoded, "
                              "decomposed (focused, or with -NoFocus in place) and encoded"),
                              cl::init(false), cl::cat(DecompositionModeOptions()));
+static cl::alias U21ModeAlias("nfd-u21", cl::desc("Alias for --u21"), cl::aliasopt(U21Mode), cl::Hidden);
 enum class MaskSelect {All, Inside, Outside};
-static cl::opt<MaskSelect> MaskSelection("nfd-mask-select", cl::desc("With -nfd-mask, print only the output inside or outside "
+static cl::opt<MaskSelect> MaskSelection("mask-select", cl::desc("With --mask, print only the output inside or outside "
                                   "the output mask"),
     cl::values(clEnumValN(MaskSelect::All, "all", "all the output (default)"),
                clEnumValN(MaskSelect::Inside, "inside", "the output within the output mask"),
                clEnumValN(MaskSelect::Outside, "outside", "the output outside it")),
     cl::init(MaskSelect::All), cl::cat(DecompositionModeOptions()), cl::Hidden);
+static cl::alias MaskSelectionAlias("nfd-mask-select", cl::desc("Alias for --mask-select"), cl::aliasopt(MaskSelection), cl::Hidden);
 
 static StreamSet * selection(PipelineBuilder & P, StreamSet * OutputMask) {
     if (MaskSelection != MaskSelect::Outside) return OutputMask;

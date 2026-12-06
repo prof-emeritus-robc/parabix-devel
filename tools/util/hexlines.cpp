@@ -116,11 +116,12 @@ using namespace pablo;
 
 //  These declarations are for command line processing.
 //  See the LLVM CommandLine 2.0 Library Manual https://llvm.org/docs/CommandLine.html
-static cl::OptionCategory HexLinesOptions("hexlines Options", "hexlines control options.");
+static codegen::OptionCategory HexLinesOptions("hexlines Options", "");
 static cl::opt<std::string> inputFile(cl::Positional, cl::desc("<input file>"), cl::cat(HexLinesOptions));
 static toolio::RegisterInputOptions InputOptions;
 static toolio::RegisterOutputOptions OutputOptions;
-static cl::opt<bool> LowerHex("l", cl::desc("Use lower case hex output (default is upper case)."), cl::init(false), cl::cat(HexLinesOptions));
+static cl::opt<bool> LowerHex("lower-case", cl::desc("Use lower case hex output (default is upper case)."), cl::init(false), cl::cat(HexLinesOptions));
+static cl::alias LowerHexAlias("l", cl::desc("Alias for --lower-case"), cl::aliasopt(LowerHex), cl::Hidden);
 
 //
 //  The Hexify Kernel is the logic that produces hexadecimal output

@@ -12,20 +12,21 @@ using namespace llvm;
 
 namespace re {
 
-cl::OptionCategory RE_Options("A. Regular Expression Interpretation", 
-    "These options control regular expression parsing and interpretation");
+codegen::OptionCategory RE_Options("Regular Expression Options",
+    "These options control regular expression parsing and interpretation.", codegen::OptionCategory::Tier::User, codegen::OptionCategory::RegularExpressionRank);
 
 bool IgnoreCaseFlag;
 static cl::opt<bool, true> IgnoreCaseOption("i", cl::location(IgnoreCaseFlag), cl::desc("Ignore case distinctions in the pattern and the file."), cl::cat(re::RE_Options), cl::Grouping);
 static cl::alias IgnoreCaseAlias("ignore-case", cl::desc("Alias for -i"), cl::aliasopt(IgnoreCaseOption), cl::cat(re::RE_Options));
 
 static cl::bits<RE_PrintFlags>
-    PrintOptions(cl::values(clEnumVal(ShowREs, "Show parsed regular expressions and transformations that change them"),
+    PrintOptions(cl::desc("Regular expression passes to print"),
+                 cl::values(clEnumVal(ShowREs, "Show parsed regular expressions and transformations that change them"),
                             clEnumVal(ShowAllREs, "Print all regular expression passes")), cl::cat(codegen::JIT_InfoOptions));
 
 static cl::bits<RE_AlgorithmFlags>
     AlgorithmOptions(cl::values(clEnumVal(DisableLog2BoundedRepetition, "disable log2 optimizations for bounded repetition of bytes"),
-                              clEnumVal(DisableMatchStar, "disable MatchStar optimization")), cl::cat(codegen::CodeGenOptions));
+                              clEnumVal(DisableMatchStar, "disable MatchStar optimization")), cl::cat(codegen::RE_EngineOptions));
 
 static cl::opt<bool> UnicodeLevel2("U2", cl::desc("Enable Unicode Level matching under canonical and compatible (?K) equivalence."), 
     cl::Hidden, cl::cat(RE_Options));
@@ -56,33 +57,33 @@ const int DefaultIfInsertionGap = 3;
 int IfInsertionGap;
 static cl::opt<int, true>
     IfInsertionGapOption("if-insertion-gap",  cl::location(IfInsertionGap), cl::init(DefaultIfInsertionGap),
-                         cl::desc("minimum number of nonempty elements between inserted if short-circuit tests"),
-                         cl::cat(codegen::CodeGenOptions));
+                         cl::desc("Minimum number of nonempty elements between inserted if short-circuit tests"),
+                         cl::cat(codegen::RE_EngineOptions));
 
 unsigned ReverseRegionLimit;
 static cl::opt<unsigned, true>
     ReverseRegionLimitOption("reverse-region-limit", cl::location(ReverseRegionLimit), cl::init(1000),
-                             cl::desc("maximum length of the regions (between characters the regular expression "
+                             cl::desc("Maximum length of the regions (between characters the regular expression "
                                       "cannot match, and line breaks) that it reverses to match backward"),
-                             cl::cat(codegen::CodeGenOptions));
+                             cl::cat(codegen::RE_EngineOptions));
 
 MultiplexMode Multiplexing;
 static cl::opt<MultiplexMode, true>
     MultiplexingOption("re-multiplex", cl::location(Multiplexing), cl::init(MultiplexMode::Auto),
-                       cl::desc("match over the codes of a multiplexed alphabet of the character classes of a "
+                       cl::desc("Match over the codes of a multiplexed alphabet of the character classes of a "
                                 "regular expression, rather than the 21-bit Unicode basis"),
                        cl::values(clEnumValN(MultiplexMode::Off, "off", "never"),
                                   clEnumValN(MultiplexMode::Auto, "auto", "where the regular expression allows it "
                                              "and its codes need at most --multiplexed-stream-limit streams (default)"),
                                   clEnumValN(MultiplexMode::Force, "force", "wherever the regular expression allows it")),
-                       cl::cat(codegen::CodeGenOptions));
+                       cl::cat(codegen::RE_EngineOptions));
 
 unsigned MultiplexedStreamLimit;
 static cl::opt<unsigned, true>
     MultiplexedStreamLimitOption("multiplexed-stream-limit", cl::location(MultiplexedStreamLimit), cl::init(8),
-                                 cl::desc("with --re-multiplex=auto, the most streams of multiplexed codes used in "
+                                 cl::desc("With --re-multiplex=auto, the most streams of multiplexed codes used in "
                                           "place of the 21-bit Unicode basis"),
-                                 cl::cat(codegen::CodeGenOptions));
+                                 cl::cat(codegen::RE_EngineOptions));
 
 std::string AnnotateWithREflags(std::string name) {
     if (re::AlgorithmOptionIsSet(re::DisableMatchStar)) {

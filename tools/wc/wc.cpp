@@ -41,7 +41,7 @@ namespace fs = boost::filesystem;
 using namespace llvm;
 using namespace codegen;
 
-static cl::OptionCategory wcFlags("Command Flags", "wc options");
+static codegen::OptionCategory wcFlags("wc Options", "");
 static argv::RegisterFileSelectOptions FileSelectOptions;
 static toolio::RegisterInputOptions InputOptions;
 static toolio::RegisterOutputOptions OutputOptions;

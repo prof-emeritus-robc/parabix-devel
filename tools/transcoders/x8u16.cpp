@@ -37,7 +37,7 @@ using namespace codegen;
 using namespace re;
 
 
-static cl::OptionCategory x8u16Options("x8u16 Options", "Transcoding control options.");
+static codegen::OptionCategory x8u16Options("x8u16 Options", "Transcoding control options.");
 static cl::opt<std::string> inputFile(cl::Positional, cl::desc("<input file>"), cl::cat(x8u16Options));
 static toolio::RegisterInputOptions InputOptions;
 static toolio::RegisterOutputOptions OutputOptions;

@@ -594,8 +594,8 @@ void NFD_Focus::generatePabloMethod() {
     pb.createAssign(pb.createExtract(getOutputStreamVar("mayChangeOnNFD"), pb.getInteger(0)), focus);
 }
 
-static cl::OptionCategory NormalizationOptionCategory("Normalization Options",
-    "Options of the normalization (NFD, NFKD) pipelines.");
+static codegen::OptionCategory NormalizationOptionCategory("Normalization Options",
+    "Options of the normalization (NFD, NFKD) pipelines.", codegen::OptionCategory::Tier::Developer, codegen::OptionCategory::NormalizationRank);
 
 static cl::opt<BitMovementMode> U8BitMovementOption("u8-bit-movement", cl::init(BitMovementMode::LookAhead),
     cl::desc("Placement of the per-character marks of the NFD and NFKD UTF-8 kernels:"),
@@ -604,7 +604,7 @@ static cl::opt<BitMovementMode> U8BitMovementOption("u8-bit-movement", cl::init(
                                                                "the character-class kernels are then state-free)")),
     cl::cat(NormalizationOptionCategory));
 
-cl::OptionCategory & NormalizationOptions() {
+codegen::OptionCategory & NormalizationOptions() {
     return NormalizationOptionCategory;
 }
 

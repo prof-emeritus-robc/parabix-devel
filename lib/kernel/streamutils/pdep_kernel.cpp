@@ -26,13 +26,13 @@ using namespace llvm;
 using namespace pablo;
 using namespace kernel;
 
-static cl::opt<bool> ElemSpread("ElemSpread", cl::desc("Use ElemSpreadKernel in place of byte spread by mask"), cl::init(true), cl::cat(codegen::CodeGenOptions));
-static cl::opt<bool> ShortStrides("short-strides", cl::desc("Use short stride kernels"), cl::init(false), cl::cat(codegen::CodeGenOptions));
-static cl::opt<bool> SeparatedMergeByMask("separated-merge-by-mask", cl::desc("implement merge-by-mask by combining two spread-by-mask steps"), cl::init(false), cl::cat(codegen::CodeGenOptions));
-static cl::opt<bool> UnalignedLoads("UnalignedLoads", cl::desc("Use unaligned loads in ElemSpread"), cl::init(false), cl::cat(codegen::CodeGenOptions));
-static cl::opt<bool> RecursiveSpreadMaskCalculation("RecursiveSpreadMaskCalculation", cl::desc("Use recursive multi-kernel approach to insertion spread mask calculation (legacy)"), cl::init(false), cl::cat(codegen::CodeGenOptions));
-static cl::opt<bool> PreferFieldLoads("PreferFieldLoads", cl::desc("Use field loads in preference to extract element"), cl::init(false), cl::cat(codegen::CodeGenOptions));
-static cl::opt<bool> PreferFieldStores("PreferFieldStores", cl::desc("Use field stores in preference to insert element"), cl::init(false), cl::cat(codegen::CodeGenOptions));
+static cl::opt<bool> ElemSpread("ElemSpread", cl::desc("Use ElemSpreadKernel in place of byte spread by mask"), cl::init(true), cl::cat(codegen::StreamKernelOptions));
+static cl::opt<bool> ShortStrides("short-strides", cl::desc("Use short stride kernels"), cl::init(false), cl::cat(codegen::StreamKernelOptions));
+static cl::opt<bool> SeparatedMergeByMask("separated-merge-by-mask", cl::desc("Implement merge-by-mask by combining two spread-by-mask steps"), cl::init(false), cl::cat(codegen::StreamKernelOptions));
+static cl::opt<bool> UnalignedLoads("UnalignedLoads", cl::desc("Use unaligned loads in ElemSpread"), cl::init(false), cl::cat(codegen::StreamKernelOptions));
+static cl::opt<bool> RecursiveSpreadMaskCalculation("RecursiveSpreadMaskCalculation", cl::desc("Use recursive multi-kernel approach to insertion spread mask calculation (legacy)"), cl::init(false), cl::cat(codegen::StreamKernelOptions));
+static cl::opt<bool> PreferFieldLoads("PreferFieldLoads", cl::desc("Use field loads in preference to extract element"), cl::init(false), cl::cat(codegen::StreamKernelOptions));
+static cl::opt<bool> PreferFieldStores("PreferFieldStores", cl::desc("Use field stores in preference to insert element"), cl::init(false), cl::cat(codegen::StreamKernelOptions));
 
 namespace kernel {
 

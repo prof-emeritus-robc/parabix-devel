@@ -29,9 +29,10 @@
 using namespace kernel;
 using namespace llvm;
 
-static cl::opt<bool> DeferredAttribute("deferred", cl::desc("Use Deferred attribute instead of Lookbehind for source data"), cl::init(false));
-static cl::opt<bool> DelayedAttribute("delayed", cl::desc("Use Delayed Attribute instead of BoundedRate for output"), cl::init(true));
-static cl::opt<bool> PrefixCheck("prefix-check-mode", cl::desc("Use experimental prefix check mode"), cl::init(false));
+static codegen::OptionCategory ztfScanOptions("ztf-scan Implementation Options", "", codegen::OptionCategory::Tier::Developer);
+static cl::opt<bool> DeferredAttribute("deferred", cl::desc("Use Deferred attribute instead of Lookbehind for source data"), cl::init(false), cl::cat(ztfScanOptions));
+static cl::opt<bool> DelayedAttribute("delayed", cl::desc("Use Delayed Attribute instead of BoundedRate for output"), cl::init(true), cl::cat(ztfScanOptions));
+static cl::opt<bool> PrefixCheck("prefix-check-mode", cl::desc("Use experimental prefix check mode"), cl::init(false), cl::cat(ztfScanOptions));
 
 const unsigned BITS_PER_BYTE = 8;
 const unsigned SIZE_T_BITS = sizeof(size_t) * BITS_PER_BYTE;

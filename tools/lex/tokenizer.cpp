@@ -245,7 +245,7 @@ static void runBPEWithSpecialTokens(BPEFnPtr bpeFn, const char * buf, size_t nby
     }
 }
 
-static cl::OptionCategory wordBreakerFlags("Command Flags", "Unicode word breaker options");
+static codegen::OptionCategory wordBreakerFlags("tokenizer Options", "Options of the Unicode word breaker and BPE tokenizer.");
 static cl::opt<std::string> inputFile(cl::Positional, cl::desc("<input file>"),
                                       cl::cat(wordBreakerFlags));
 static toolio::RegisterInputOptions InputOptions;

@@ -3,6 +3,7 @@
  *  SPDX-License-Identifier: OSL-3.0
  */
 
+#include <toolchain/toolchain.h>
 #include <kernel/unicode/charclasses.h>
 
 #include <re/toolchain/toolchain.h>
@@ -45,7 +46,7 @@ std::string makeSignature(const StreamSet * const basis, std::vector<re::CC *> &
 static llvm::cl::opt<bool> MaskedBlockSkip("masked-block-skip",
     llvm::cl::desc("Compute the streams of the kernels with a mask (class and property kernels) within an If on the "
                    "mask, skipping the blocks without mask bits (default on)"),
-    llvm::cl::init(true));
+    llvm::cl::init(true), cl::cat(codegen::StreamKernelOptions));
 
 std::string kernel::maskSuffix(const StreamMask & mask) {
     if (mask.mask == nullptr) return "";

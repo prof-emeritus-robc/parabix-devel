@@ -20,6 +20,7 @@ NAME
 SRC
     fileutil.cpp
     install_paths.cpp
+    option_help.cpp
     toolchain.cpp
     toolio.cpp
 DEPS

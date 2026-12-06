@@ -39,13 +39,11 @@ using namespace llvm;
 using namespace codegen;
 using namespace re;
 
-static cl::OptionCategory u8u16Options("u8u16 Options", "Transcoding control options.");
+static codegen::OptionCategory u8u16Options("u8u16 Options", "Transcoding control options.");
 static cl::opt<std::string> inputFile(cl::Positional, cl::desc("<input file>"), cl::cat(u8u16Options));
 static toolio::RegisterInputOptions InputOptions;
 static toolio::RegisterOutputOptions OutputOptions;
-static cl::opt<std::string> OutputEncoding("encoding", cl::desc("Output encoding (default: UTF-16BE)"), cl::init("UTF-16BE"), cl::cat(u8u16Options));
-
-static cl::opt<bool> BranchingMode("branch", cl::desc("Use Experimental branching pipeline mode"), cl::cat(u8u16Options));
+static toolio::RegisterOutputEncodingOption OutputEncoding(toolio::Encoding::UTF16BE, {toolio::Encoding::UTF16, toolio::Encoding::UTF16BE, toolio::Encoding::UTF16LE});
 
 class U8U16Kernel final: public pablo::PabloKernel {
 public:
@@ -360,16 +358,8 @@ size_t file_size(const int fd) {
 
 int main(int argc, char *argv[]) {
     codegen::ParseCommandLineOptions(argc, argv, {&u8u16Options, &toolio::InputOutputOptions, &codegen::JIT_InfoOptions, &codegen::InstrumentationOptions});
-    cc::ByteNumbering byteNumbering;
-    if ((OutputEncoding == "UTF16LE") || (OutputEncoding == "UTF-16LE")) {
-        byteNumbering = cc::ByteNumbering::LittleEndian;
-    } else if ((OutputEncoding == "UTF16BE") || (OutputEncoding == "UTF-16BE")) {
-        byteNumbering = cc::ByteNumbering::BigEndian;
-    } else if ((OutputEncoding == "UTF16") || (OutputEncoding == "UTF-16")) {
-        byteNumbering = cc::ByteNumbering::BigEndian;
-    } else {
-        llvm::report_fatal_error("Unrecognized encoding.");
-    }
+    const cc::ByteNumbering byteNumbering = toolio::encodingIsLittleEndian(toolio::outputEncoding())
+        ? cc::ByteNumbering::LittleEndian : cc::ByteNumbering::BigEndian;
     toolio::Input in;
     if (!toolio::openInput(inputFile, in) || !toolio::openOutput()) {
         return 1;

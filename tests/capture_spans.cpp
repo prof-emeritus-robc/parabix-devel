@@ -38,7 +38,7 @@
 using namespace llvm;
 using namespace kernel;
 
-static cl::OptionCategory captureSpansOptions("capture_spans Options", "capture_spans options.");
+static codegen::OptionCategory captureSpansOptions("capture_spans Options", "capture_spans options.");
 static cl::opt<std::string> inputFile(cl::Positional, cl::desc("<input file>"), cl::Required, cl::cat(captureSpansOptions));
 static cl::list<std::string> patterns("e", cl::desc("A search pattern (up to 2)"), cl::OneOrMore, cl::cat(captureSpansOptions));
 static cl::list<unsigned> captureNumbers("c", cl::desc("The capture reported, for each pattern"), cl::OneOrMore,

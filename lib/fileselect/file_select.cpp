@@ -41,7 +41,8 @@ using error_code = boost::system::error_code;
 
 namespace argv {
 
-cl::OptionCategory File_Select_Options("File Selection Options", "These options control the input sources.");
+codegen::OptionCategory File_Select_Options("File Selection Options", "These options select the files to process.",
+    codegen::OptionCategory::Tier::User, codegen::OptionCategory::FileSelectionRank);
 
 bool NoMessagesFlag;
 bool RecursiveFlag;
@@ -91,10 +92,12 @@ cl::opt<DevDirAction, true> DirectoriesOption{"d", cl::desc("Processing mode for
                                                          clEnumValN(Recurse, "recurse", "Recursive process directories, equivalent to -r.")), cl::cat(File_Select_Options), cl::location(DirectoriesFlag), cl::init(Read)};
 cl::alias DirectoriesAlias{"directories", cl::desc("Alias for -d"), cl::aliasopt(DirectoriesOption)};
 
-cl::opt<bool> TraceFileSelect{"TraceFileSelect", cl::desc("Trace file selection"), cl::cat(File_Select_Options)};
-cl::opt<bool> TimeFileSelect{"TimeFileSelect", cl::desc("Report the time required for file selection."), cl::cat(File_Select_Options)};
+cl::opt<bool> TraceFileSelect{"trace-file-select", cl::desc("Trace file selection"), cl::cat(File_Select_Options), cl::Hidden};
+cl::alias TraceFileSelectAlias{"TraceFileSelect", cl::desc("Alias for --trace-file-select"), cl::aliasopt(TraceFileSelect), cl::Hidden};
+cl::opt<bool> TimeFileSelect{"time-file-select", cl::desc("Report the time required for file selection."), cl::cat(File_Select_Options), cl::Hidden};
+cl::alias TimeFileSelectAlias{"TimeFileSelect", cl::desc("Alias for --time-file-select"), cl::aliasopt(TimeFileSelect), cl::Hidden};
 
-cl::opt<unsigned> GitREcoalescing{"git-RE-coalescing", cl::desc("gitignore RE coalescing factor"), cl::init(10), cl::cat(File_Select_Options)};
+cl::opt<unsigned> GitREcoalescing{"git-RE-coalescing", cl::desc("gitignore RE coalescing factor"), cl::init(10), cl::cat(File_Select_Options), cl::Hidden};
 
 };
 

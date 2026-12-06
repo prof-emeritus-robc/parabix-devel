@@ -33,7 +33,7 @@
 using namespace llvm;
 using namespace kernel;
 
-static cl::OptionCategory matchStartsOptions("match_starts Options", "match_starts options.");
+static codegen::OptionCategory matchStartsOptions("match_starts Options", "match_starts options.");
 static cl::opt<std::string> inputFile(cl::Positional, cl::desc("<input file>"), cl::Required, cl::cat(matchStartsOptions));
 static cl::list<std::string> patterns("e", cl::desc("A regular expression (up to 8)"), cl::OneOrMore, cl::cat(matchStartsOptions));
 static cl::opt<bool> noRegions("noregions", cl::desc("The text as a whole, without line regions"), cl::cat(matchStartsOptions));

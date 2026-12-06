@@ -25,7 +25,7 @@
 using namespace llvm;
 using namespace kernel;
 
-static cl::OptionCategory testOptions("unwritten_wide_output Options", "Test options.");
+static codegen::OptionCategory testOptions("unwritten_wide_output Options", "Test options.");
 
 static cl::opt<std::string> inputFile(cl::Positional, cl::desc("<input file>"), cl::Required, cl::cat(testOptions));
 

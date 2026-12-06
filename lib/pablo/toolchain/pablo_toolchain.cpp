@@ -36,7 +36,7 @@ static cl::bits<PabloCompilationFlags>
                                          clEnumVal(EnableTernaryOpt, "Enable ternary optimization."),
                                          clEnumVal(PabloUseLLVMOptimizationPasses, "Run aggressive LLVM optimization passes on compiled Pablo code."),
                                          clEnumVal(VerifyPablo, "Run the Pablo verifier")),
-    cl::cat(codegen::CodeGenOptions), cl::Hidden);
+    cl::cat(codegen::PabloOptions), cl::Hidden);
 
 bool CompileOptionIsSet(const PabloCompilationFlags flag) {return PabloOptimizationsOptions.isSet(flag);}
 
@@ -46,7 +46,7 @@ static cl::opt<PabloCarryMode, true> PabloCarryModeOptions("CarryMode", cl::desc
     cl::values(
         clEnumValN(PabloCarryMode::BitBlock, "BitBlock", "All carries are stored as bit blocks."),
         clEnumValN(PabloCarryMode::Compressed, "Compressed", "When possible, carries are stored as 64-bit integers.")),
-    cl::cat(codegen::CodeGenOptions), cl::init(PabloCarryMode::Compressed));
+    cl::cat(codegen::PabloOptions), cl::init(PabloCarryMode::Compressed));
 
 std::string BitMovementMode_string(BitMovementMode m) {
     if (m == BitMovementMode::Advance) return "Advance";
@@ -56,18 +56,18 @@ std::string BitMovementMode_string(BitMovementMode m) {
 bool EnableProvisionalLookAheadStride = true;
 static cl::opt<bool, true> EnableProvisionalLookAheadStrideOption("ProvisionalLookAheadStride", cl::location(EnableProvisionalLookAheadStride),
     cl::desc("Give eligible Pablo kernels with lookahead inputs the ProvisionalLookAheadStride attribute (default true)"),
-    cl::cat(codegen::CodeGenOptions), cl::init(true));
+    cl::cat(codegen::PabloOptions), cl::init(true));
 
 bool EnableLocalCarries = true;
 static cl::opt<bool, true> EnableLocalCarriesOption("LocalCarries", cl::location(EnableLocalCarries),
     cl::desc("Let Pablo kernels with the LocalCarries attribute rebuild their carries at each segment start (default true)"),
-    cl::cat(codegen::CodeGenOptions), cl::init(true));
+    cl::cat(codegen::PabloOptions), cl::init(true));
 
 bool CheckWhileProgress = false;
 static cl::opt<bool, true> CheckWhileProgressOption("CheckWhileProgress", cl::location(CheckWhileProgress),
     cl::desc("Check that each iteration of a Pablo While (within a block) advances the lowest bit of its "
              "condition beyond the previous iteration's (the first iteration is not compared with the entry condition), failing with the kernel and positions otherwise (Pablo kernels are then not cached)"),
-    cl::cat(codegen::CodeGenOptions), cl::init(false));
+    cl::cat(codegen::DebuggingOptions), cl::init(false));
 
 bool ShowCarryExtent = false;
 static cl::opt<bool, true> ShowCarryExtentOption("ShowCarryExtent", cl::location(ShowCarryExtent),

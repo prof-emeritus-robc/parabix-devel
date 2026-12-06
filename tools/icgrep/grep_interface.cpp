@@ -39,7 +39,7 @@ static cl::opt<re::RE_Syntax, true> RegexpSyntaxOption(cl::desc("Regular express
         clEnumValN(re::RE_Syntax::PCRE, "perl-regexp", "Alias for -P"),
         clEnumValN(re::RE_Syntax::FileGLOB, "GLOB", "Posix GLOB syntax for file name patterns"),
         clEnumValN(re::RE_Syntax::PROSITE, "PROSITE", "PROSITE protein patterns syntax")),
-            cl::cat(re::RE_Options), cl::location(RegexpSyntax), cl::init(re::RE_Syntax::PCRE));
+            cl::cat(re::RE_Options), cl::location(RegexpSyntax), cl::init(re::RE_Syntax::PCRE), cl::Grouping);
 
 bool InvertMatchFlag;
 static cl::opt<bool, true> InvertMatchOption("v", cl::location(InvertMatchFlag), cl::desc("Invert match results: select non-matching lines."), cl::cat(re::RE_Options), cl::Grouping);
@@ -50,7 +50,7 @@ static cl::opt<bool, true> LineRegexpOption("x", cl::location(LineRegexpFlag), c
 static cl::alias LineRegexpAlias("line-regexp", cl::desc("Alias for -x"), cl::aliasopt(LineRegexpOption));
 
 bool WordRegexpFlag;
-static cl::opt<bool, true> WordRegexpOption("w", cl::location(WordRegexpFlag), cl::desc("Require that that whole words be matched."), cl::cat(re::RE_Options), cl::Grouping);
+static cl::opt<bool, true> WordRegexpOption("w", cl::location(WordRegexpFlag), cl::desc("Require that whole words be matched."), cl::cat(re::RE_Options), cl::Grouping);
 static cl::alias WordRegexpAlias("word-regexp", cl::desc("Alias for -w"), cl::aliasopt(WordRegexpOption));
 
 std::vector<std::string> RegexpVector;
@@ -65,7 +65,7 @@ static cl::alias FileAlias("file", cl::desc("Alias for -f"), cl::aliasopt(FileOp
  *  B.  Grep input sources and interpretation.
  */
     
-static cl::OptionCategory Input_Options("B. Input Options", "These options control the input.");
+static codegen::OptionCategory Input_Options("Input Options", "These options control the input.");
 static argv::RegisterFileSelectOptions FileSelectOptions;
 
 bool TextFlag;
@@ -85,7 +85,8 @@ static cl::opt<bool, true> NullDataOption("z", cl::location(NullDataFlag), cl::d
 static cl::alias NullDataAlias("null-data", cl::desc("Alias for -z"), cl::aliasopt(NullDataOption));
 
 bool UnicodeLinesFlag;
-static cl::opt<bool, true> UnicodeLinesOption("Unicode-lines", cl::location(UnicodeLinesFlag), cl::desc("Enable Unicode line breaks (LF/VT/FF/CR/NEL/LS/PS/CRLF)"), cl::cat(Input_Options));
+static cl::opt<bool, true> UnicodeLinesOption("unicode-lines", cl::location(UnicodeLinesFlag), cl::desc("Enable Unicode line breaks (LF/VT/FF/CR/NEL/LS/PS/CRLF)"), cl::cat(Input_Options));
+static cl::alias UnicodeLinesOptionAlias("Unicode-lines", cl::desc("Alias for --unicode-lines"), cl::aliasopt(UnicodeLinesOption), cl::Hidden);
 
 BinaryFilesMode BinaryFilesFlag;
 static cl::opt<BinaryFilesMode, true> BinaryFilesOption("binary-files", cl::desc("Processing mode for binary files:"),
@@ -100,8 +101,7 @@ static cl::opt<BinaryFilesMode, true> BinaryFilesOption("binary-files", cl::desc
  */
     
     
-static cl::OptionCategory Output_Options("C. Output Options",
-                                            "These options control the output.");
+static codegen::OptionCategory Output_Options("Output Options", "These options control the output.");
     
 GrepModeType Mode;
 static cl::opt<GrepModeType, true> GrepModeOption(cl::desc("Abbreviated output mode options:"),
@@ -138,7 +138,7 @@ static cl::opt<bool, true> ByteOffsetOption("b", cl::location(ByteOffsetFlag), c
 static cl::alias ByteOffsetAlias("byte-offset", cl::desc("Alias for -b"), cl::aliasopt(ByteOffsetOption));
 
 bool InitialTabFlag;
-static cl::opt<bool, true> InitialTabOption("T", cl::location(InitialTabFlag), cl::desc("Line up matched line content using an inital tab character."), cl::cat(Output_Options), cl::Grouping);
+static cl::opt<bool, true> InitialTabOption("T", cl::location(InitialTabFlag), cl::desc("Line up matched line content using an initial tab character."), cl::cat(Output_Options), cl::Grouping);
 static cl::alias InitialTabAlias("initial-tab", cl::desc("Alias for -T"), cl::aliasopt(InitialTabOption));
 
 bool OnlyMatchingFlag;
@@ -164,7 +164,7 @@ int AfterContext;
 static cl::alias AfterContextAlias("after-context", cl::desc("Alias for -A"), cl::aliasopt(AfterContextOption));
 
 int BeforeContext;
-static cl::opt<int, true> BeforeContextOption("B", cl::location(BeforeContext), cl::desc("Print <num>lines of context before each matching line."), cl::cat(Output_Options), cl::Prefix, cl::init(0));
+static cl::opt<int, true> BeforeContextOption("B", cl::location(BeforeContext), cl::desc("Print <num> lines of context before each matching line."), cl::cat(Output_Options), cl::Prefix, cl::init(0));
 static cl::alias BeforeContextAlias("before-context", cl::desc("Alias for -B"), cl::aliasopt(BeforeContextOption));
 
 static cl::opt<int> Context("C", cl::desc("Print <num> lines of context before and after each matching line."), cl::cat(Output_Options), cl::Prefix, cl::init(0));
@@ -208,7 +208,7 @@ static toolio::RegisterOutputOptions InputOutputOutputOptions;
 
 void InitializeCommandLineInterface(int argc, char *argv[]) {
     llvm::install_fatal_error_handler(&icgrep_error_handler);
-    codegen::ParseCommandLineOptions(argc, argv, {&re::RE_Options, &Input_Options, &argv::File_Select_Options, &toolio::InputOutputOptions, &Output_Options, &codegen::JIT_InfoOptions, &codegen::InstrumentationOptions}, "", UsageErrorCode);
+    codegen::ParseCommandLineOptions(argc, argv, {&re::RE_Options, &Input_Options, &Output_Options, &argv::File_Select_Options, &toolio::InputOutputOptions, &codegen::InputErrorOptions}, "", UsageErrorCode);
     
     // As in GNU grep, -a is --binary-files=text and -I is --binary-files=without-match,
     // and the last of these options given decides the mode.  (LLVM gives an option

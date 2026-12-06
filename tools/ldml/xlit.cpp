@@ -166,7 +166,11 @@ using namespace kernel;
 using namespace llvm;
 using namespace pablo;
 
-static cl::OptionCategory XlitOptions("Transform Options", "LDML transform options.");
+static codegen::OptionCategory XlitOptions("Transform Options", "These options choose the transform and how it is applied.");
+static codegen::OptionCategory XlitDiagnosticOptions("Transform Diagnostic Options",
+    "These options report how transforms are analyzed, planned and run.", codegen::OptionCategory::Tier::Developer);
+static codegen::OptionCategory XlitStrategyOptions("Transform Strategy Options",
+    "These options choose among the ways of implementing transforms (doc/xlit.md).", codegen::OptionCategory::Tier::Developer);
 static cl::opt<std::string> TransformName(cl::Positional, cl::desc("<transform name>"), cl::cat(XlitOptions));
 static cl::opt<std::string> InputFile(cl::Positional, cl::desc("<input file>"), cl::cat(XlitOptions));
 static toolio::RegisterInputOptions InputOptions;
@@ -181,111 +185,111 @@ static cl::opt<bool> TimePhases("time-phases",
     cl::desc("Report on stderr where the time of the run goes: the phases of the run (loading the registry, analyzing "
              "each transform and its passes, building the pipeline, compiling it, running it) and the work of the "
              "compile threads (cache lookups, IR generation, optimization, code generation; see xlit_phases.h)"),
-    cl::init(false), cl::cat(XlitOptions));
+    cl::init(false), cl::cat(XlitDiagnosticOptions));
 static cl::opt<bool> ListTransforms("list-transforms", cl::desc("List the known transform names and exit"),
                                     cl::init(false), cl::cat(XlitOptions));
 static cl::opt<bool> CorrectionKernels("correction-kernels",
     cl::desc("Match the before contexts that the conversions of a group may change against the converted text, in "
              "correction kernels (their While loops, exact at any chain length) (default on; 0: against the text itself)"),
-    cl::init(true), cl::cat(XlitOptions));
+    cl::init(true), cl::cat(XlitStrategyOptions));
 static cl::opt<bool> NormalizationPeephole("normalization-peephole",
     cl::desc("Omit a normalization step (NFD or NFC) whose result the next step normalizes again (NFD, NFC, NFKD or NFKC, "
              "over the same characters or more, a set closed under canonical equivalence), across the transforms invoked: "
              "N2(N1(x)) = N2(x), as N1 keeps the text canonically equivalent (default on)"),
-    cl::init(true), cl::cat(XlitOptions));
+    cl::init(true), cl::cat(XlitStrategyOptions));
 static cl::opt<bool> UnobservedNormalization("unobserved-normalization",
     cl::desc("With --normalization-peephole, also omit an NFD or NFC step whose output the rules after it cannot tell "
              "from its input (ldml::AnalyzeNormalizationSteps: no character it changes matters to them, nor the order "
              "of marks), when a later normalization step normalizes the same characters again (default on)"),
-    cl::init(true), cl::cat(XlitOptions));
+    cl::init(true), cl::cat(XlitStrategyOptions));
 static cl::opt<bool> RemoveUnreachable("remove-unreachable-rules",
     cl::desc("Leave out the conversion rules that cannot match after a normalization step, which never leaves a "
              "character they need (see ldml::RemoveUnreachableRules) (default on)"),
-    cl::init(true), cl::cat(XlitOptions));
+    cl::init(true), cl::cat(XlitStrategyOptions));
 static cl::opt<bool> NFD_OrderingOnly("nfd-ordering-only",
     cl::desc("Apply an NFD step whose characters (its filters and those it is applied within) have no canonical "
              "decomposition as the canonical ordering of their marks alone, which is what it does (default on)"),
-    cl::init(true), cl::cat(XlitOptions));
+    cl::init(true), cl::cat(XlitStrategyOptions));
 static cl::opt<unsigned> SmallNFD("small-nfd",
     cl::desc("Apply an NFD step whose characters (its filters and those it is applied within) include at most this "
              "many with a canonical decomposition as those decompositions, by a character map, then the canonical "
              "ordering of the marks (0: none) (default 64)"),
-    cl::init(64), cl::cat(XlitOptions));
+    cl::init(64), cl::cat(XlitStrategyOptions));
 static cl::opt<bool> ShowNormalizationPeephole("show-normalization-peephole",
     cl::desc("Report each normalization step omitted by --normalization-peephole on the standard error"),
-    cl::init(false), cl::Hidden, cl::cat(XlitOptions));
+    cl::init(false), cl::Hidden, cl::cat(XlitDiagnosticOptions));
 static cl::opt<bool> NFC_InputNFD("nfc-input-nfd",
     cl::desc("Compose (Any-NFC) with NormalizationInput::InputIsNFD where the text is known to be in NFD: an NFD stage "
              "(a step or a transform of NFD status Always) comes before it in the transform, or in the transforms "
              "invoking it, and every stage after that one preserves NFD (see ldml::NFD_StatusAnalyzer) (default on)"),
-    cl::init(true), cl::cat(XlitOptions));
+    cl::init(true), cl::cat(XlitStrategyOptions));
 static cl::opt<bool> ShowNFC_InputNFD("show-nfc-input-nfd",
     cl::desc("Report each Any-NFC composed with InputIsNFD by --nfc-input-nfd on the standard error"),
-    cl::init(false), cl::Hidden, cl::cat(XlitOptions));
+    cl::init(false), cl::Hidden, cl::cat(XlitDiagnosticOptions));
 static cl::opt<bool> MaskedNormalization("masked-normalization",
     cl::desc("Normalize within a filter by the masked kernels (NFD_PipelineBuilder::NFD_U21 and NFC_U21 in Unicode mode, "
              "NFD_PipelineBuilder::NFD_Masked and NFC_Masked in UTF-8 mode), rather than with the characters outside the "
              "filter replaced by barriers (default on)"),
-    cl::init(true), cl::cat(XlitOptions));
+    cl::init(true), cl::cat(XlitStrategyOptions));
 static cl::opt<bool> U21NFC("u21-nfc",
     cl::desc("In Unicode mode, compose (NFC, NFKC, FCC) on the 21-bit basis (NFC_U21; within a filter with its mask), "
              "rather than by the conversion to UTF-8 and back (and barrier substitution within a filter) (default on)"),
-    cl::init(true), cl::cat(XlitOptions));
+    cl::init(true), cl::cat(XlitStrategyOptions));
 static cl::opt<bool> FusedPriority("fused-priority",
     cl::desc("Match the earlier rules that a rule yields to at the same position (see TransformStep::stringPriority) "
              "in the fused kernels, where their contexts are fused contexts (default on; 0: by the regular expression "
              "engine, a pipeline for each)"),
-    cl::init(true), cl::cat(XlitOptions));
+    cl::init(true), cl::cat(XlitStrategyOptions));
 static cl::opt<bool> CaseMapMarks("case-map-marks",
     cl::desc("Apply the case mappings that the function calls of a group's rules expand to (&Any-Lower($1), ...) at the "
              "positions marked where they apply, after the group, instead of as the changes of their characters "
              "(default on; Unicode mode, see CaseMapSplit)"),
-    cl::init(true), cl::cat(XlitOptions));
+    cl::init(true), cl::cat(XlitStrategyOptions));
 static cl::opt<bool> UCDPropertyKernels("ucd-property-kernels",
     cl::desc("Compute the Unicode properties of a group's rules each by a kernel of its own (UnicodePropertyKernelBuilder, "
              "shared and cached across transforms), and the classes of the fused kernels made of them from their streams, "
              "instead of compiling those classes from their characters (default on; Unicode mode)"),
-    cl::init(true), cl::cat(XlitOptions));
+    cl::init(true), cl::cat(XlitStrategyOptions));
 static cl::opt<bool, true> CaptureVariants("capture-variants",
     cl::desc("Merge MultipleCaptureMultipleReplacement rules differing only in one character of a text and their results "
              "into one set, matched once (see ldml::MultipleCaptureMultipleReplacementSet::variants)"),
-    cl::location(ldml::MergeCaptureVariants), cl::init(true), cl::cat(XlitOptions));
+    cl::location(ldml::MergeCaptureVariants), cl::init(true), cl::cat(XlitStrategyOptions));
 static cl::opt<bool> CaptureStrings("capture-strings",
     cl::desc("Plan the MultipleCaptureMultipleReplacement rules whose captures are fixed sequences of sets, with their "
              "results referring to them in order, as string rules keeping the characters of their captures "
              "(ldml::StringRule::kept), matched in the fused kernels with the other string rules, rather than one regular "
              "expression pipeline for each set (default on)"),
-    cl::init(true), cl::cat(XlitOptions));
+    cl::init(true), cl::cat(XlitStrategyOptions));
 static cl::opt<bool> AfterStreams("after-streams",
     cl::desc("Match a string rule whose after context the fused kernels cannot match, but whose before context they can, in "
              "the fused kernels, with its after context found by the engine (one stream for each distinct after context; "
              "FusedStringRule::afterMatch), rather than the whole rule by the engine (default on)"),
-    cl::init(true), cl::cat(XlitOptions));
+    cl::init(true), cl::cat(XlitStrategyOptions));
 static cl::opt<unsigned> DeferredRounds("deferred-rule-rounds",
     cl::desc("Rounds of applying the rules deferred after the BeforeCaptureCopy rules of a group, to the converted text "
              "(exact for chains of up to this many triggers whose before contexts reach back to each other)"),
-    cl::init(8), cl::cat(XlitOptions));
+    cl::init(8), cl::cat(XlitStrategyOptions));
 static cl::opt<bool> RevisitReport("revisit-report", cl::desc("Report each rule with text to revisit, how it is composed and the rules "
-                                   "applying to its text to revisit (one JSON object per line), and exit"), cl::cat(XlitOptions));
+                                   "applying to its text to revisit (one JSON object per line), and exit"), cl::cat(XlitDiagnosticOptions));
 static cl::opt<bool> ShowPlan("plan", cl::desc("Report how the transform would be implemented and exit "
                                        "(with --apply-shape-groups, the plan chosen for each segment)"),
                               cl::init(false), cl::cat(XlitOptions));
 static cl::opt<bool> ShowShapeGroups("shape-groups",
                                      cl::desc("Report the conversion groups of the transform planned as search and replace "
                                               "passes by the shapes of their results (see ldml/shape_groups.h) and exit"),
-                                     cl::init(false), cl::cat(XlitOptions));
+                                     cl::init(false), cl::cat(XlitDiagnosticOptions));
 //  (Off by default: the boundaries keep the passes from running together,
 //  which slows them, see doc/xlit.md §5.6.)
 static cl::opt<bool> ShapePhaseBoundaries("shape-phase-boundaries",
                                           cl::desc("With --apply-shape-groups, a pipeline phase boundary after each pass"),
-                                          cl::init(false), cl::cat(XlitOptions));
+                                          cl::init(false), cl::cat(XlitStrategyOptions));
 static cl::opt<bool> ApplyShapeGroups("apply-shape-groups",
                                       cl::desc("Apply each segment of a transform by the search and replace passes of its "
                                                "shape group plans (see --shape-groups) where they take fewer kernels than the "
                                                "regular plan, and a transform the regular plan does not implement by its shape "
                                                "groups, if they are implementable (default on; --apply-shape-groups=0 for the "
                                                "regular plan only)"),
-                                      cl::init(true), cl::cat(XlitOptions));
+                                      cl::init(true), cl::cat(XlitStrategyOptions));
 //  The two modes of rule pipelines: UTF-8 (the steps applied to the UTF-8 code
 //  units of the text, in their basis bits, one position per code unit) and
 //  Unicode (the steps applied to the 21 basis bits of the codepoints, one
@@ -294,14 +298,14 @@ static cl::opt<bool> ApplyShapeGroups("apply-shape-groups",
 static cl::opt<bool> UTF8Mode("utf8-mode",
                               cl::desc("Apply a transform to the UTF-8 code units of the text where it and the transforms "
                                        "it invokes can be (see --plan); otherwise, and with --utf8-mode=0, to its codepoints"),
-                              cl::init(true), cl::cat(XlitOptions));
+                              cl::init(true), cl::cat(XlitStrategyOptions));
 //  The classes of the bits of multiplexed mapping numbers (see FusedSubgroupPlan)
 //  are computed by kernels of their own, as the cost of compiling a kernel of
 //  classes of scattered characters grows faster than their number (for Hani-Latn,
 //  11 bits: 140s with the other classes, 33s in 3 kernels, 38s in 11).
 static cl::opt<unsigned> MuxClassKernels("mux-class-kernels",
     cl::desc("The number of kernels computing the classes of multiplexed mapping numbers (0: with the other classes)"),
-    cl::init(3), cl::cat(XlitOptions), cl::Hidden);
+    cl::init(3), cl::cat(XlitStrategyOptions), cl::Hidden);
 //  (Only --use-ICU=0 or --use-ICU=<regex> matching a transform the run applies;
 //  anything else is an argument error, see checkUseICU.  ValueOptional, so that
 //  a bare --use-ICU is that error, rather than taking the next argument as its
@@ -314,7 +318,7 @@ static cl::opt<std::string> UseICU("use-ICU", cl::desc("The transforms applied b
 static cl::opt<bool> NativeThaiBreak("native-thai-break",
                                      cl::desc("Apply Any-BreakInternal within a filter of Thai's scope (Thai-Latin's) by xlit's "
                                               "own kernels (kernel.unicode.thai, ICU4C's results), not by ICU (default on)"),
-                                     cl::init(true), cl::cat(XlitOptions));
+                                     cl::init(true), cl::cat(XlitStrategyOptions));
 static cl::opt<bool> Lines("lines", cl::desc("Transform each line of the input as a text of its own (as the cases of the CLDR test "
                                              "data), in one run over the whole input, each line a region of a mask (region "
                                              "scope: see --plan --lines); the steps ICU applies, line by line"),
@@ -323,27 +327,27 @@ static cl::opt<bool> Lines("lines", cl::desc("Transform each line of the input a
 //  ldml::RewriteBreathingMarks).
 static cl::opt<bool> BreathingMarks("breathing-marks", cl::desc("Restate the rough and smooth breathing rules of a group (Latin-Greek) "
                                     "without revisits, in groups of their own before the rest"),
-                                    cl::init(true), cl::cat(XlitOptions));
+                                    cl::init(true), cl::cat(XlitStrategyOptions));
 
 static cl::opt<bool> MixedModes("mixed-modes",
     cl::desc("In UTF-8 mode (--utf8-mode), apply the steps that need Unicode mode in segments of it, switching to it at the "
              "first such step and back to UTF-8 only where all the rest of the work is in UTF-8 mode (doc/xlit.md §3; "
              "default on; off: a transform with any such step wholly in Unicode mode)"),
-    cl::init(true), cl::cat(XlitOptions));
+    cl::init(true), cl::cat(XlitStrategyOptions));
 static cl::opt<bool> HybridGroups("hybrid-groups",
     cl::desc("In UTF-8 mode, apply the conversion groups of string rules that need Unicode mode in the hybrid of "
              "doc/xlit.md §3 (option C): matched one position per character on classes of the bytes, "
              "with selectors applied to the bytes, without decoding the text (default on; --hybrid-groups=0 for Unicode "
              "segments)"),
-    cl::init(true), cl::cat(XlitOptions));
+    cl::init(true), cl::cat(XlitStrategyOptions));
 static cl::opt<bool> CheckUTF8Masks("check-utf8-masks",
     cl::desc("In UTF-8 mode, check that every mask gives all the bytes of a character the same bit (doc/xlit.md §4) "
              "after each filter and each step, and report each mask that does not (exit status 3)"),
-    cl::init(false), cl::Hidden, cl::cat(XlitOptions));
+    cl::init(false), cl::Hidden, cl::cat(XlitDiagnosticOptions));
 static cl::opt<std::string> RegionSeparators("region-separators",
     cl::desc("With --lines, for testing that region scope relies only on the masks: the characters outside the regions, as "
              "hexadecimal code points separated by commas (default 0A, the line feed)"),
-    cl::init("0A"), cl::Hidden, cl::cat(XlitOptions));
+    cl::init("0A"), cl::Hidden, cl::cat(XlitStrategyOptions));
 //  The characters outside the regions of --lines (see RegionSeparators).
 static UCD::UnicodeSet regionSeparators() {
     UCD::UnicodeSet set;
@@ -359,31 +363,31 @@ static UCD::UnicodeSet regionSeparators() {
 static cl::opt<unsigned> SplitComponents("split-components",
     cl::desc("Split the conversion groups of more rules than this into the independent components with before contexts "
              "and the others, applied as separate groups (0: none)"),
-    cl::init(512), cl::cat(XlitOptions));
+    cl::init(512), cl::cat(XlitStrategyOptions));
 static cl::opt<bool> DisableCaptureSimplification("disable-capture-simplification",
     cl::desc("Do not simplify the captures of the rules (unreferenced capture removal, trivial and nullable capture elimination)"),
-    cl::init(false), cl::cat(XlitOptions));
+    cl::init(false), cl::cat(XlitStrategyOptions));
 static cl::opt<bool> DisableEngineSearchReplace("disable-engine-search-replace",
                                                 cl::desc("Apply no conversion group by the search and replace of the regular "
                                                          "expression engine (see engineSearchReplace)"),
-                                                cl::init(false), cl::cat(XlitOptions));
+                                                cl::init(false), cl::cat(XlitStrategyOptions));
 static cl::opt<unsigned> DivCodeCodes("divcode-codes",
     cl::desc("Smoke test of the Div32Code/Div64Code kernels: replace each character of the input by U+10000 | (its external "
              "classes << 10) | its code, in the alphabet of the given conversion group (numbered from 1, as by "
              "--divcode-report) of the transform's own rules; the alphabet is described on the standard error"),
-    cl::init(0), cl::cat(XlitOptions), cl::Hidden);
+    cl::init(0), cl::cat(XlitDiagnosticOptions), cl::Hidden);
 static cl::opt<bool> DivCodeGroups("divcode-groups",
     cl::desc("Apply the conversion groups eligible for DivCode kernels (see --divcode-report) by them (see "
              "doc/xlit.md §5.4; default on, --divcode-groups=0 for the regular plan)"),
-    cl::init(true), cl::cat(XlitOptions));
+    cl::init(true), cl::cat(XlitStrategyOptions));
 static cl::opt<bool, true> DivCodeFamilies("divcode-families",
     cl::desc("Plan the families of string rules with before contexts matched against the converted text that cover "
              "their texts (doc/xlit.md §5.4; default on, --divcode-families=0 keeps their groups on the "
              "regular plan)"),
-    cl::location(ldml::DivCodeFamilies), cl::init(true), cl::cat(XlitOptions));
+    cl::location(ldml::DivCodeFamilies), cl::init(true), cl::cat(XlitStrategyOptions));
 static cl::opt<unsigned> DivCodeShift("divcode-shift", cl::desc("The block size of DivCode alphabets: 5 (div32, the default) "
                                       "or 6 (div64)"),
-                                      cl::init(5), cl::cat(XlitOptions));
+                                      cl::init(5), cl::cat(XlitStrategyOptions));
 //  Unset (the default): the groups the entity plan accepts and the selection
 //  rule picks (see entitySelectionProblem); 1: every group the plan accepts;
 //  0: none.
@@ -391,7 +395,7 @@ static cl::opt<cl::boolOrDefault> EntityGroups("entity-groups",
     cl::desc("Apply conversion groups by their entity plans (doc/xlit.md §5.5), before DivCode, the hybrid "
              "and the regular plan: by default, the groups the plan accepts that the selection rule picks (many FusedRules "
              "kernels in the regular plan, or rules multiplied by planning); 1, every group the plan accepts; 0, none"),
-    cl::cat(XlitOptions));
+    cl::cat(XlitStrategyOptions));
 //  (Nonzero while a group's regular plan is built to count its kernels: the
 //  entity plan is then off.)
 static unsigned EntityGroupsSuspended = 0;
@@ -401,27 +405,27 @@ static cl::opt<unsigned> OnlyGroup("only-group",
     cl::desc("Apply only the rules of conversion group N (1-based, the conversion groups of --plan in order) of the "
              "transform given, without its filter, its transform rules (the transforms it invokes) or its other "
              "groups, and not by shape groups: to time a group on its own (0, the default: the whole transform)"),
-    cl::init(0), cl::cat(XlitOptions));
+    cl::init(0), cl::cat(XlitDiagnosticOptions));
 //  The canonical name of the transform --only-group applies to (the one given).
 static std::string OnlyGroupTransform;
 static cl::opt<bool> EntityGroupsTrace("entity-groups-trace",
     cl::desc("With --entity-groups: report, for each conversion group applied, whether its entity plan applies it, or "
              "why not, to stderr"),
-    cl::init(false), cl::cat(XlitOptions));
+    cl::init(false), cl::cat(XlitDiagnosticOptions));
 static cl::opt<bool> EntityRuleIfs("entity-rule-ifs",
     cl::desc("With --entity-groups: match the rules of a group with the class layer's Div32 code in an If for each "
              "Div32 block of their first characters, as the fused kernels' leaves (doc/xlit.md §5.5; "
              "default on, --entity-rule-ifs=0 for every rule in every block)"),
-    cl::init(true), cl::cat(XlitOptions));
+    cl::init(true), cl::cat(XlitStrategyOptions));
 static cl::opt<bool> EntityReport("entity-report",
     cl::desc("Report the entity plan of each conversion group of the transform's own rules (see "
              "doc/xlit.md §5.5): its entities, rules, classes, overlaps and before-context states "
              "(one JSON object per group) and exit"),
-    cl::init(false), cl::cat(XlitOptions));
+    cl::init(false), cl::cat(XlitDiagnosticOptions));
 static cl::opt<bool> DivCodeReport("divcode-report",
     cl::desc("Report the DivCode plan of each conversion group of the transform's own rules with string rules (see "
              "doc/xlit.md §5.4): eligibility, alphabet, rules, leaves (one JSON object per group) and exit"),
-    cl::init(false), cl::cat(XlitOptions));
+    cl::init(false), cl::cat(XlitDiagnosticOptions));
 //  For each FusedRules kernel generated (compiled, not loaded from the object
 //  cache): its Pablo statements, before Pablo's optimization, by part (before
 //  the correction kernel's While loop, in it, after it) and by what emits them
@@ -432,19 +436,19 @@ static cl::opt<bool> DivCodeReport("divcode-report",
 static cl::opt<bool> FusedRuleIfs("fused-rule-ifs",
     cl::desc("Decide each string rule in a correction kernel's While loop within an If on its candidates "
              "(default on; 0 for the loop without them)"),
-    cl::init(true), cl::cat(XlitOptions));
+    cl::init(true), cl::cat(XlitStrategyOptions));
 //  In a correction kernel, the string rules whose decisions the While loop does
 //  not need (consumers) decided after it (doc/xlit.md §5.2).
 static cl::opt<bool> FusedLoopConsumers("fused-loop-consumers",
     cl::desc("Decide the string rules of a correction kernel whose decisions its While loop does not need after the loop "
              "(default on; 0 to decide them in it)"),
-    cl::init(true), cl::cat(XlitOptions));
+    cl::init(true), cl::cat(XlitStrategyOptions));
 //  A correction kernel with consumers split in two kernels: the While loop, and
 //  the decisions after it (doc/xlit.md §5.2).
 static cl::opt<bool> FusedLoopSplit("fused-loop-split",
     cl::desc("Split a correction kernel whose While loop has consumers into a loop kernel and a post kernel "
              "(default on; 0 for one kernel)"),
-    cl::init(true), cl::cat(XlitOptions));
+    cl::init(true), cl::cat(XlitStrategyOptions));
 //  For each FusedRules kernel constructed: what the class layer would be (doc/
 //  doc/xlit.md §5.3), one JSON object per line on stderr.
 //  With --kernel-counts, nothing is compiled.
@@ -455,7 +459,7 @@ static cl::opt<bool> FusedLoopSplit("fused-loop-split",
 static cl::opt<bool> ClassLayer("class-layer",
     cl::desc("In UTF-8 mode, give a fused kernel with many rules over many Div32 blocks its classes as Div32 codes and "
              "decide its rules in Ifs by the blocks of their first characters (default on)"),
-    cl::init(true), cl::cat(XlitOptions));
+    cl::init(true), cl::cat(XlitStrategyOptions));
 //  (Debugging: for each kernel given the class layer's Div32 code, the classes
 //  also computed as the multiplexed code, and every class compared at every
 //  position of the text: the differences reported on stderr; see
@@ -463,24 +467,24 @@ static cl::opt<bool> ClassLayer("class-layer",
 static cl::opt<bool> ClassLayerCheckOption("class-layer-check",
     cl::desc("Compute the classes of each kernel with the class layer both as its Div32 code and as the multiplexed "
              "code, and report the positions where a class differs (debugging), to stderr"),
-    cl::init(false), cl::cat(XlitOptions));
+    cl::init(false), cl::cat(XlitDiagnosticOptions));
 //  With the class layer, a second level of Ifs within a leaf: on each first
 //  character of its string rules (doc/xlit.md §5.3).
 static cl::opt<bool> ClassLayerCharIfs("class-layer-char-ifs",
     cl::desc("With the class layer, decide the string rules of a leaf with many in Ifs on their first characters "
              "(default on)"),
-    cl::init(true), cl::cat(XlitOptions));
+    cl::init(true), cl::cat(XlitStrategyOptions));
 static cl::opt<bool> ClassLayerReport("class-layer-report",
     cl::desc("Report, for each FusedRules kernel constructed, its classes as a DivCode class layer would have them "
              "(explicit and external sets, Div32 blocks, code bits, level-1 leaves), to stderr"),
-    cl::init(false), cl::cat(XlitOptions));
+    cl::init(false), cl::cat(XlitDiagnosticOptions));
 static cl::opt<bool> FusedStatementReport("fused-statement-report",
     cl::desc("Report the Pablo statements of each FusedRules kernel generated, by part and by the rule, subgroup or "
              "step emitting them (kernels loaded from the object cache are not generated)"),
-    cl::init(false), cl::cat(XlitOptions));
+    cl::init(false), cl::cat(XlitDiagnosticOptions));
 static cl::opt<bool> KernelCounts("kernel-counts", cl::desc("Report the conversion groups of the transform (with their rules and "
                                   "kernels) and the kernels of its pipeline, built without compiling it, and exit"),
-                                  cl::init(false), cl::cat(XlitOptions));
+                                  cl::init(false), cl::cat(XlitDiagnosticOptions));
 static cl::opt<bool> ShowWarnings("show-transform-warnings", cl::desc("Report problems found in the transform files"),
                                   cl::init(false), cl::cat(XlitOptions));
 
@@ -3492,7 +3496,7 @@ static constexpr size_t FusedMaxAlternatives = 32;
 //  whole group (larger groups keep their before contexts matched against the text).
 static cl::opt<unsigned> FusedMaxWholeGroupRules("whole-group-rules", cl::desc("The most string rules (or subgroups) of a group "
                                                  "whose before contexts are matched against the converted text in one correction kernel"),
-                                                 cl::init(512), cl::cat(XlitOptions));
+                                                 cl::init(512), cl::cat(XlitStrategyOptions));
 
 //  A whole group whose string matches are selected sequentially (see
 //  RulePipelineBuilder::conversionGroup), with more string rules than this, is
@@ -3506,7 +3510,7 @@ static cl::opt<unsigned> FusedMaxWholeGroupRules("whole-group-rules", cl::desc("
 static cl::opt<unsigned> StagedChunkRules("staged-chunk-rules", cl::desc("Match the static string rules of a whole group selected "
                                           "sequentially with more string rules than this in chunks, outside the correction kernel, "
                                           "which decides them by the lengths of their texts (0: every such group)"),
-                                          cl::init(256), cl::cat(XlitOptions));
+                                          cl::init(256), cl::cat(XlitStrategyOptions));
 
 //  A correction kernel for a whole group applied in one kernel (the While
 //  loop) reads the matches of the string rules whose before contexts are not
@@ -3515,7 +3519,7 @@ static cl::opt<unsigned> StagedChunkRules("staged-chunk-rules", cl::desc("Match 
 static cl::opt<bool> StaticMatchChunks("static-match-chunks", cl::desc("Match the string rules of a whole-group correction kernel "
                                        "whose before contexts are not matched against the converted text in chunk kernels before it "
                                        "(no gain measured: the kernel still applies them)"),
-                                       cl::init(false), cl::cat(XlitOptions));
+                                       cl::init(false), cl::cat(XlitStrategyOptions));
 
 //  A correction kernel for a whole group resolved by the While loop, without
 //  sequential selection, has the string rules that the loop does not decide
@@ -3523,7 +3527,7 @@ static cl::opt<bool> StaticMatchChunks("static-match-chunks", cl::desc("Match th
 //  it as its state (see RulePipelineBuilder::conversionGroup).
 static cl::opt<bool> StaticApplyChunks("static-apply-chunks", cl::desc("Select and apply the string rules of a whole-group "
                                        "correction kernel that its While loop does not decide in chunk kernels before it"),
-                                       cl::init(true), cl::cat(XlitOptions));
+                                       cl::init(true), cl::cat(XlitStrategyOptions));
 
 
 static bool chunkedStaged(const ldml::TransformStep & step) {
@@ -22438,7 +22442,7 @@ int main(int argc, char *argv[]) {
 }
 
 static int run(int argc, char *argv[]) {
-    codegen::ParseCommandLineOptions(argc, argv, {&XlitOptions, &toolio::InputOutputOptions, &FocusedTransformOptions(), &codegen::JIT_InfoOptions, &codegen::InstrumentationOptions});
+    codegen::ParseCommandLineOptions(argc, argv, {&XlitOptions, &toolio::InputOutputOptions, &codegen::InputErrorOptions, &FocusedTransformOptions(), &codegen::JIT_InfoOptions, &codegen::InstrumentationOptions});
     if (TimePhases) xlit::enablePhaseTiming();
     if (!checkUseICUForm()) return 1;
 

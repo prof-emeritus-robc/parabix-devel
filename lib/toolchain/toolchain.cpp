@@ -7,6 +7,7 @@
 #include <ucd/core/UCD_Config.h>
 #include <llvm/Support/CommandLine.h>
 #include <llvm/Support/FileSystem.h>
+#include <llvm/Support/Path.h>
 #if LLVM_VERSION_INTEGER >= LLVM_VERSION_CODE(17, 0, 0)
 #include <llvm/TargetParser/Host.h>
 #else
@@ -151,14 +152,7 @@ unsigned DefaultBlockSizeForFeatures(const FeatureSet &featureSet) {
 #endif
 }
 
-cl::OptionCategory JIT_InfoOptions("J.  JIT Information Options", 
-    "These options control production of information reports during JIT compilation.");
-
-cl::OptionCategory CodeGenOptions("K.  Kernel and Pipeline Compilation Options", 
-    "These options control how kernel and pipeline code is generated.");
-
-cl::OptionCategory InstrumentationOptions("X.  Execution Time Instrumentation Options", 
-    "These options instrument executed code for tracing or statistics gathering.");
+// The shared option categories are defined in option_help.cpp.
 
 static cl::bits<InfoFlags>
 JIT_InfoFlags(cl::desc("JIT Info Flags"),
@@ -166,26 +160,45 @@ JIT_InfoFlags(cl::desc("JIT Info Flags"),
                          clEnumVal(PrintPipelineGraph, "Write PipelineKernel graph in dot file format to stderr.")),
               cl::cat(JIT_InfoOptions));
 
+// The DebugFlags, each in the category of its purpose (DebugOptionIsSet tests them all).
 static cl::bits<DebugFlags>
-KernelFlags(cl::desc("Flags controlling kernel/pipeline compilation"), 
-            cl::values(clEnumVal(SerializeThreads, "Force segment threads to run sequentially."),
-                        clEnumVal(DisableIndirectBranch, "Disable use of indirect branches in kernel code."),
-                        clEnumVal(DisableThreadLocalStreamSets, "Disable use of thread-local memory for streamsets within the same partition."),
-                        clEnumVal(DisableCacheAlignedKernelStructs, "Disable cache alignment of kernel state memory."),
-                        clEnumVal(DisableInOutAttributes, "Disable In/Out attributes for streamset data buffers."),
-                        clEnumVal(EnableAsserts, "Enable built-in Parabix framework asserts in all generated IR."),
-
-                        clEnumVal(EnableStreamSetAsserts, "Enable built-in Parabix framework asserts for streamset I/O IR."),
-
-                        clEnumVal(EnablePipelineAsserts, "Enable built-in Parabix framework asserts in generated pipeline IR."),
-                        clEnumVal(EnableMProtect, "Use mprotect to cause a write fault when erroneously "
+CheckFlags(cl::desc("Checks and debugging aids"),
+    cl::values(clEnumVal(EnableAsserts, "Enable built-in Parabix framework asserts in all generated IR."),
+               clEnumVal(EnableStreamSetAsserts, "Enable built-in Parabix framework asserts for streamset I/O IR."),
+               clEnumVal(EnablePipelineAsserts, "Enable built-in Parabix framework asserts in generated pipeline IR."),
+               clEnumVal(EnableMProtect, "Use mprotect to cause a write fault when erroneously "
                                                   "overwriting kernel state / stream space."),
-                        clEnumVal(ForcePipelineRecompilation, "Disable object cache lookup for any PipelineKernel."),
-                        clEnumVal(VerifyCache, "On an object cache hit, regenerate the kernel's IR anyway and check that it matches "
+               clEnumVal(VerifyIR, "Run the IR verification pass."),
+               clEnumVal(SerializeThreads, "Force segment threads to run sequentially.")),
+    cl::cat(DebuggingOptions));
+
+static cl::bits<DebugFlags>
+PipelineFlags(cl::desc("Pipeline features to disable"),
+    cl::values(clEnumVal(DisableThreadLocalStreamSets, "Disable use of thread-local memory for streamsets within the same partition."),
+               clEnumVal(DisableCacheAlignedKernelStructs, "Disable cache alignment of kernel state memory."),
+               clEnumVal(DisableInOutAttributes, "Disable In/Out attributes for streamset data buffers.")),
+    cl::cat(PipelineOptions));
+
+static cl::bits<DebugFlags>
+CodeGenFlags(cl::desc("Code generation features to disable"),
+    cl::values(clEnumVal(DisableIndirectBranch, "Disable use of indirect branches in kernel code.")),
+    cl::cat(CodeGenOptions));
+
+static cl::bits<DebugFlags>
+CacheFlags(cl::desc("Object cache checks"),
+    cl::values(clEnumVal(ForcePipelineRecompilation, "Disable object cache lookup for any PipelineKernel."),
+               clEnumVal(VerifyCache, "On an object cache hit, regenerate the kernel's IR anyway and check that it matches "
                                                "the IR the cached object was compiled from, reporting any dependency missing "
-                                               "from the kernel's cache key."),
-                        clEnumVal(VerifyIR, "Run the IR verification pass.")),
-            cl::cat(CodeGenOptions));
+                                               "from the kernel's cache key.")),
+    cl::cat(ObjectCacheOptions), cl::Hidden);
+
+static bool kernelFlagIsSet(const DebugFlags flag) {
+    return CheckFlags.isSet(flag) || PipelineFlags.isSet(flag) || CodeGenFlags.isSet(flag) || CacheFlags.isSet(flag);
+}
+
+static unsigned kernelFlagBits() {
+    return CheckFlags.getBits() | PipelineFlags.getBits() | CodeGenFlags.getBits() | CacheFlags.getBits();
+}
 
 static cl::bits<StatisticsFlags>
 StatisticsOptions(cl::desc("Statistics gathering options"), 
@@ -219,7 +232,7 @@ static cl::opt<std::string, true> IROutputOption("ShowIR", cl::location(ShowIROp
 
 std::string ShowUnoptimizedIROption = OmittedOption;
 static cl::opt<std::string, true> UnoptimizedIROutputOption("ShowUnoptimizedIR", cl::location(ShowUnoptimizedIROption), cl::ValueOptional,
-  cl::desc("Print generated LLVM IR to stderr (by omitting =<filename> or a file"),
+  cl::desc("Print generated LLVM IR to stderr (by omitting =<filename>) or a file"),
   cl::value_desc("filename"), cl::cat(JIT_InfoOptions));
 
 
@@ -232,17 +245,17 @@ static cl::opt<std::string, true> ToShowIRFilerOption("ToShow", cl::location(Sho
 std::string ThreadLocalPermittedOptions = "";
 static cl::opt<std::string, true> optThreadLocalPermittedOption("permitted-thread-local-streamsets", cl::location(ThreadLocalPermittedOptions), cl::ValueOptional,
   cl::desc("Comma delimited list of which streamsets to permit to be thread local (default=all)"),
-  cl::value_desc("streamsets"), cl::cat(CodeGenOptions));
+  cl::value_desc("streamsets"), cl::cat(PipelineOptions));
 
 std::string PreserveAllStreamSetDataOptions = "";
 static cl::opt<std::string, true> optPreserveAllStreamSetDataOption("preserve-all-streamset-data", cl::location(PreserveAllStreamSetDataOptions), cl::ValueOptional,
-  cl::desc("Comma delimited list of which streamsets to permit to be thread local (default=all)"),
-  cl::value_desc("streamsets"), cl::cat(CodeGenOptions));
+  cl::desc("Comma delimited list of the streamsets (numbers or ranges) whose buffers keep all their data"),
+  cl::value_desc("streamsets"), cl::cat(PipelineOptions));
 
 std::string DoubleStreamSetSizeOptions = "";
 static cl::opt<std::string, true> optDoubleStreamSetSizeOptions("double-streamset-size", cl::location(DoubleStreamSetSizeOptions), cl::ValueOptional,
-  cl::desc("Comma delimited list of which streamsets to permit to be thread local (default=all)"),
-  cl::value_desc("streamsets"), cl::cat(CodeGenOptions));
+  cl::desc("Comma delimited list of the streamsets (numbers or ranges) whose buffers are made twice as large"),
+  cl::value_desc("streamsets"), cl::cat(PipelineOptions));
 
 std::string CPUFeatureOptions = "";
 static cl::opt<std::string, true> optCPUFeatureOptions("cpu-features", cl::location(CPUFeatureOptions), cl::ValueOptional,
@@ -256,13 +269,13 @@ static cl::opt<bool, true> optUseI64Builder("i64-builder", cl::location(UseI64Bu
 #ifdef ENABLE_PAPI
 std::string PapiCounterOptions = OmittedOption;
 static cl::opt<std::string, true> clPapiCounterOptions("PapiCounters", cl::location(PapiCounterOptions), cl::ValueOptional,
-                                                       cl::desc("comma delimited list of PAPI event names (run papi_avail for options)"),
+                                                       cl::desc("Comma delimited list of PAPI event names (run papi_avail for options)"),
                                                        cl::value_desc("comma delimited list"), cl::cat(InstrumentationOptions));
 #endif
 
 std::string ShowASMOption = OmittedOption;
 static cl::opt<std::string, true> ASMOutputFilenameOption("ShowASM", cl::location(ShowASMOption), cl::ValueOptional,
-  cl::desc("Print generated assembly code to stderr (by omitting =<filename> or a file"),
+  cl::desc("Print generated assembly code to stderr (by omitting =<filename>) or a file"),
   cl::value_desc("filename"), cl::cat(JIT_InfoOptions));
 
 // Enable Debug Options to be specified on the command line
@@ -287,7 +300,7 @@ PipelineCompilationModeOption("pipeline-optimization-level", cl::location(Pipeli
                   cl::init(PipelineCompilationModeOptions::DefaultFast),
                   cl::desc("Set the pipeline optimization level:"),
                   cl::values(clEnumValN(PipelineCompilationModeOptions::DefaultFast, "fast", "minimal analysis(default)"),
-                             clEnumValN(PipelineCompilationModeOptions::Expensive, "aggressive", "full analysis")), cl::cat(CodeGenOptions));
+                             clEnumValN(PipelineCompilationModeOptions::Expensive, "aggressive", "full analysis")), cl::cat(PipelineOptions));
 
 CircularBufferImplOptions CircularBufferImpl = CircularBufferImplOptions::Default;
 static cl::opt<CircularBufferImplOptions, true>
@@ -295,42 +308,42 @@ CircularBufferImplOption("CircularBufferImpl", cl::location(CircularBufferImpl),
                   cl::init(CircularBufferImplOptions::Default),
                   cl::desc("Set how circular stream buffers are built:"),
                   cl::values(clEnumValN(CircularBufferImplOptions::Default, "default", "Mach vm_remap on macOS, memfd elsewhere (default)"),
-                             clEnumValN(CircularBufferImplOptions::Memfd, "memfd", "memfd mapping (a temp file in /tmp on macOS)")), cl::cat(CodeGenOptions));
+                             clEnumValN(CircularBufferImplOptions::Memfd, "memfd", "memfd mapping (a temp file in /tmp on macOS)")), cl::cat(PipelineOptions));
 
 unsigned CircularBufferPoolMiB = 64;
 static cl::opt<unsigned, true> CircularBufferPoolOption("CircularBufferPool", cl::location(CircularBufferPoolMiB), cl::init(64),
                                                    cl::desc("MiB of released circular buffers kept for reuse by later pipeline runs "
-                                                            "(0 = unmap each buffer when released)."), cl::cat(CodeGenOptions));
+                                                            "(0 = unmap each buffer when released)."), cl::cat(PipelineOptions));
 
 bool PoisonReusedBuffers = false;
 static cl::opt<bool, true> PoisonReusedBuffersOption("PoisonReusedBuffers", cl::location(PoisonReusedBuffers), cl::init(false),
                                                    cl::desc("Fill each circular buffer taken from the reuse pool with 0xA5 instead "
-                                                            "of zeros (finds code that reads data no kernel wrote)."), cl::cat(CodeGenOptions));
+                                                            "of zeros (finds code that reads data no kernel wrote)."), cl::cat(DebuggingOptions));
 
 static cl::opt<bool, true> EnableObjectCacheOption("enable-object-cache", cl::location(EnableObjectCache), cl::init(true),
-                                                   cl::desc("Enable object caching"), cl::cat(CodeGenOptions));
+                                                   cl::desc("Enable object caching"), cl::cat(ObjectCacheOptions));
 
 bool UpdateObjectCache = false;
 static cl::opt<bool, true> UpdateObjectCacheOption("update-object-cache", cl::location(UpdateObjectCache), cl::init(false),
                                                    cl::desc("Force existing object cache entries to be recompiled and replaced, "
                                                             "rather than reused. (Entries compiled at a lower --optimization-level "
-                                                            "or --backend-optimization-level than requested are replaced anyway.)"), cl::cat(CodeGenOptions));
+                                                            "or --backend-optimization-level than requested are replaced anyway.)"), cl::cat(ObjectCacheOptions));
 
 static cl::opt<bool, true> EnableModuleInlinerOption("enable-kernel-module-inliner", cl::location(EnableModuleInliner), cl::init(false),
                                                    cl::desc("Run a whole-module inliner pass over each kernel's IR before object generation."), cl::cat(CodeGenOptions));
 
 static cl::opt<bool, true> TraceObjectCacheOption("trace-object-cache", cl::location(TraceObjectCache), cl::init(false),
-                                                   cl::desc("Trace object cache retrieval."), cl::cat(JIT_InfoOptions));
+                                                   cl::desc("Trace object cache retrieval."), cl::cat(ObjectCacheOptions));
 
 static cl::opt<std::string> ObjectCacheDirOption("object-cache-dir", cl::init(""),
                                                  cl::desc("Path to the object cache directory (the only one used: "
-                                                          "not the system-wide one)"), cl::cat(CodeGenOptions));
+                                                          "not the system-wide one)"), cl::cat(ObjectCacheOptions));
 
 bool PrewarmSystemObjectCache = false;
 static cl::opt<bool, true> PrewarmSystemObjectCacheOption("prewarm-system-object-cache", cl::location(PrewarmSystemObjectCache), cl::init(false),
                                                           cl::desc("Compile into the system-wide object cache, read by all users "
                                                                    "(done when installing, by share/parabix/prewarm.sh)."),
-                                                          cl::cat(CodeGenOptions), cl::Hidden);
+                                                          cl::cat(ObjectCacheOptions), cl::Hidden);
 
 unsigned ObjectCacheTouchThreshold = 3600;
 static cl::opt<unsigned, true> ObjectCacheTouchThresholdOption("object-cache-touch-threshold", cl::location(ObjectCacheTouchThreshold),
@@ -339,14 +352,14 @@ static cl::opt<unsigned, true> ObjectCacheTouchThresholdOption("object-cache-tou
                                                                         "times (by which cachejanitord expires entries a week after their "
                                                                         "last use) updated only if one of its files was last modified at "
                                                                         "least this long ago (0: on every use). Less than a week."),
-                                                               cl::value_desc("seconds"), cl::cat(CodeGenOptions));
+                                                               cl::value_desc("seconds"), cl::cat(ObjectCacheOptions), cl::Hidden);
 
 std::string ObjectCacheSalt;
 static cl::opt<std::string, true> ObjectCacheSaltOption("object-cache-salt", cl::location(ObjectCacheSalt), cl::init(""),
                                                         cl::desc("Extra string added to the key of every object cache entry, so that "
                                                                  "experimental builds or settings get their own entries rather than "
                                                                  "reusing (or overwriting) the normal ones. Letters, digits, '.', '_' "
-                                                                 "and '-' only."), cl::cat(CodeGenOptions));
+                                                                 "and '-' only."), cl::cat(ObjectCacheOptions));
 
 // The custom allocator keeps persistent, long-lived exec/data slab pools rather than
 // allocating a small dedicated region per compiled object as LLVM's default in-process
@@ -376,95 +389,104 @@ static cl::opt<bool, true> UseMCJITOption("use-mcjit", cl::location(UseMCJIT), c
 
 bool EnableDynamicMultithreading;
 static cl::opt<bool, true> EnableDynamicMultithreadingOption("dynamic-multithreading", cl::location(EnableDynamicMultithreading), cl::init(false),
-                                                   cl::desc("Dynamic multithreading."), cl::cat(CodeGenOptions));
+                                                   cl::desc("Vary the number of threads running the pipeline while it runs."), cl::cat(PipelineOptions));
 
 float DynamicMultithreadingAddThreshold;
 static cl::opt<float, true> DynamicMultithreadingAddThresholdOption("dynamic-multithreading-add-threshold", cl::location(DynamicMultithreadingAddThreshold), cl::init(10.0),
-                                                   cl::desc("Dynamic multithreading."), cl::cat(CodeGenOptions));
+                                                   cl::desc("With --dynamic-multithreading, the threshold (percent) for adding a thread."), cl::cat(PipelineOptions));
 
 float DynamicMultithreadingRemoveThreshold;
 static cl::opt<float, true> DynamicMultithreadingRemoveThresholdOption("dynamic-multithreading-remove-threshold", cl::location(DynamicMultithreadingRemoveThreshold), cl::init(15.0),
-                                                   cl::desc("Dynamic multithreading."), cl::cat(CodeGenOptions));
+                                                   cl::desc("With --dynamic-multithreading, the threshold (percent) for removing a thread."), cl::cat(PipelineOptions));
 
 size_t DynamicMultithreadingPeriod;
 static cl::opt<size_t, true> DynamicMultithreadingPeriodOption("dynamic-multithreading-period", cl::location(DynamicMultithreadingPeriod), cl::init(100),
-                                                   cl::desc("Dynamic multithreading."), cl::cat(CodeGenOptions));
+                                                   cl::desc("With --dynamic-multithreading, the number of segments between adjustments."), cl::cat(PipelineOptions));
 
 static cl::opt<int, true> FreeCallBisectOption("free-bisect-value", cl::location(FreeCallBisectLimit), cl::init(-1),
-                                                    cl::desc("The number of free calls to allow in bisecting"), cl::cat(CodeGenOptions));
+                                                    cl::desc("The number of free calls to allow in bisecting"), cl::cat(DebuggingOptions));
 
 static cl::opt<unsigned, true> BlockSizeOption("BlockSize", cl::location(BlockSize), cl::init(0),
-                                          cl::desc("specify a block size (defaults to widest SIMD register width in bits)."), cl::cat(CodeGenOptions));
+                                          cl::desc("Specify a block size (defaults to widest SIMD register width in bits)."), cl::cat(CodeGenOptions));
 
 
 const unsigned DefaultSegmentSize = 16384;
 static cl::opt<unsigned, true> SegmentSizeOption("segment-size", cl::location(SegmentSize),
                                                cl::init(DefaultSegmentSize),
-                                               cl::desc("Expected amount of input data to process per segment"), cl::value_desc("positive integer"), cl::cat(CodeGenOptions));
+                                               cl::desc("Expected amount of input data to process per segment"), cl::value_desc("positive integer"), cl::cat(ExecutionOptions));
 
 static cl::opt<unsigned, true> BufferSegmentsOption("buffer-segments", cl::location(BufferSegments), cl::init(1),
-                                               cl::desc("Buffer Segments"), cl::value_desc("positive integer"));
+                                               cl::desc("Number of segments of data each pipeline buffer holds"), cl::value_desc("positive integer"), cl::cat(PipelineOptions));
 
 static cl::opt<unsigned, true> PhaseSegmentLimitOption("phase-segment-limit", cl::location(PhaseSegmentLimit), cl::init(100),
                                                cl::desc("In a pipeline with phase boundaries, the number of segments a thread may process in a phase "
                                                         "before moving to the next one, and the number of segments buffered between phases"),
-                                               cl::value_desc("positive integer"), cl::cat(CodeGenOptions));
+                                               cl::value_desc("positive integer"), cl::cat(PipelineOptions));
 
 static cl::opt<unsigned, true> PhaseClaimSegmentsOption("phase-claim-segments", cl::location(PhaseClaimSegments), cl::init(4),
                                                cl::desc("In a pipeline with phase boundaries, the number of segments the most recent earlier "
                                                         "phase must have started since a later phase's last segment before a thread claims "
                                                         "another segment of the later phase (at most --phase-segment-limit)"),
-                                               cl::value_desc("positive integer"), cl::cat(CodeGenOptions));
+                                               cl::value_desc("positive integer"), cl::cat(PipelineOptions));
 
 
 static cl::opt<unsigned, true>
 MaxTaskThreadsOption("max-task-threads", cl::location(TaskThreads),
                      cl::init(std::thread::hardware_concurrency()),
                      cl::desc("Maximum number of threads to assign for separate pipeline tasks."),
-                     cl::value_desc("positive integer"));
+                     cl::value_desc("positive integer"), cl::cat(PipelineOptions));
 
 static cl::opt<unsigned, true>
 ThreadNumOption("thread-num", cl::location(SegmentThreads), cl::init(3),
                 cl::desc("Number of threads used for segment pipeline parallel"),
-                cl::value_desc("positive integer"));
+                cl::value_desc("positive integer"), cl::cat(ExecutionOptions));
 
 static cl::opt<unsigned, true> ScanBlocksOption("scan-blocks", cl::location(ScanBlocks), cl::init(4),
-                                          cl::desc("Number of blocks per stride for scanning kernels"), cl::value_desc("positive initeger"));
+                                          cl::desc("Number of blocks per stride for scanning kernels"), cl::value_desc("positive integer"), cl::cat(PipelineOptions));
 
 std::string TraceOption = "";
 static cl::opt<std::string, true> TraceValueOption("trace", cl::location(TraceOption),
-                                            cl::desc("Trace the values of variables beginning with the given prefix."), cl::value_desc("prefix"), cl::cat(CodeGenOptions));
+                                            cl::desc("Trace the values of variables beginning with the given prefix."), cl::value_desc("prefix"), cl::cat(InstrumentationOptions));
 
 UTF8ErrorMode UTF8Errors;
-static cl::opt<UTF8ErrorMode, true> UTF8ErrorsOption("utf8-errors", cl::location(UTF8Errors),
+static cl::opt<UTF8ErrorMode, true> InputErrorsOption("input-errors", cl::location(UTF8Errors),
     cl::init(UTF8ErrorMode::UseReplacementChar),
-    cl::desc("Treatment of ill-formed UTF-8 input (each maximal ill-formed subpart):"),
-    cl::values(clEnumValN(UTF8ErrorMode::Abort, "abort-on-error", "process the input up to the first error, then stop"),
-               clEnumValN(UTF8ErrorMode::DropBadInput, "drop-bad-characters", "drop the ill-formed input"),
-               clEnumValN(UTF8ErrorMode::UseReplacementChar, "use-replacement-char",
-                          "replace the ill-formed input with U+FFFD (default)")),
-    cl::cat(CodeGenOptions));
+    cl::desc("Treatment of ill-formed input (for UTF-8, each maximal ill-formed subpart):"),
+    cl::values(clEnumValN(UTF8ErrorMode::Abort, "abort", "process the input up to the first error, then stop"),
+               clEnumValN(UTF8ErrorMode::DropBadInput, "drop", "drop the ill-formed input"),
+               clEnumValN(UTF8ErrorMode::UseReplacementChar, "replace",
+                          "replace the ill-formed input with U+FFFD (the default, except for gb18030: abort)")),
+    cl::cat(InputErrorOptions));
+// The earlier name and values of --input-errors.
+static cl::opt<UTF8ErrorMode, true> UTF8ErrorsOption("utf8-errors", cl::location(UTF8Errors),
+    cl::desc("Same as --input-errors (abort-on-error, drop-bad-characters, use-replacement-char)"),
+    cl::values(clEnumValN(UTF8ErrorMode::Abort, "abort-on-error", "--input-errors=abort"),
+               clEnumValN(UTF8ErrorMode::DropBadInput, "drop-bad-characters", "--input-errors=drop"),
+               clEnumValN(UTF8ErrorMode::UseReplacementChar, "use-replacement-char", "--input-errors=replace")),
+    cl::cat(InputErrorOptions), cl::Hidden);
+
+UTF8ErrorMode InputErrors(const UTF8ErrorMode toolDefault) {
+    const bool given = (InputErrorsOption.getNumOccurrences() + UTF8ErrorsOption.getNumOccurrences()) > 0;
+    return given ? UTF8Errors : toolDefault;
+}
 
 bool EnableIllustrator;
 static cl::opt<bool, true> OptEnableIllustrator("enable-illustrator", cl::location(EnableIllustrator),
-                                                 cl::desc("Enable bitstream illustrator with the default display width."), cl::init(0), cl::cat(CodeGenOptions));
+                                                 cl::desc("Enable bitstream illustrator with the default display width."), cl::init(0), cl::cat(InstrumentationOptions));
 
 int IllustratorDisplay;
 static cl::opt<int, true> OptIllustratorWidth("illustrator-width", cl::location(IllustratorDisplay),
-                                                 cl::desc("Enable bitstream illustrator with the given display width."), cl::init(0), cl::cat(CodeGenOptions));
+                                                 cl::desc("Enable bitstream illustrator with the given display width."), cl::init(0), cl::cat(InstrumentationOptions));
 
 std::string CCCOption = "";
 static cl::opt<std::string, true> CCTypeOption("ccc-type", cl::location(CCCOption), cl::init("binary"),
-                                            cl::desc("The character class compiler"), cl::value_desc("[binary, ternary]"));
+                                            cl::desc("The character class compiler"), cl::value_desc("[binary, ternary]"), cl::cat(CharClassOptions));
 
 bool TimeKernelsIsEnabled;
 static cl::opt<bool, true> OptCompileTime("time-kernels", cl::location(TimeKernelsIsEnabled),
-                                        cl::desc("Times each kernel, printing elapsed time for each on exit"), cl::init(false));
+                                        cl::desc("Times each kernel, printing elapsed time for each on exit"), cl::init(false), cl::cat(InstrumentationOptions));
 
 
-bool UseProcessThreadForIO;
-static cl::opt<bool, true> OptUseProcessThreadForIO("io-thread", cl::location(UseProcessThreadForIO),
-                                        cl::desc("Only permit the process thread to perform IO"), cl::init(false));
 
 CodeGenOptLevel OptLevel;
 CodeGenOptLevel BackEndOptLevel;
@@ -497,7 +519,7 @@ unsigned GroupNum;
 
 TargetOptions target_Options;
 
-const cl::OptionCategory * LLVM_READONLY codegen_flags() {
+const OptionCategory * LLVM_READONLY codegen_flags() {
     return &CodeGenOptions;
 }
 
@@ -505,7 +527,7 @@ bool LLVM_READONLY DebugOptionIsSet(const DebugFlags flag) {
     #ifdef FORCE_ASSERTIONS
     if (flag == DebugFlags::EnableAsserts) return true;
     #endif
-    return KernelFlags.isSet(flag);
+    return kernelFlagIsSet(flag);
 }
 
 bool LLVM_READONLY DebugOptionIsSet(const DebugFlags flag1, const DebugFlags flag2) {
@@ -513,7 +535,7 @@ bool LLVM_READONLY DebugOptionIsSet(const DebugFlags flag1, const DebugFlags fla
     if (flag1 == DebugFlags::EnableAsserts) return true;
     if (flag2 == DebugFlags::EnableAsserts) return true;
     #endif
-    return KernelFlags.isSet(flag1) || KernelFlags.isSet(flag2);
+    return kernelFlagIsSet(flag1) || kernelFlagIsSet(flag2);
 }
 
 bool LLVM_READONLY StatisticsOptionIsSet(const StatisticsFlags flag) {
@@ -530,7 +552,7 @@ bool LLVM_READONLY AnyDebugOptionIsSet() {
     #endif
     // -VerifyCache only checks cached kernels against the code generated for them, so it
     // must not change that code (as debug options do, e.g. by adding instrumentation).
-    const auto kernelFlags = KernelFlags.getBits() & ~(1u << VerifyCache);
+    const auto kernelFlags = kernelFlagBits() & ~(1u << VerifyCache);
     return (kernelFlags != 0) ||
            (JIT_InfoFlags.getBits() != 0) || 
            (StatisticsOptions.getBits() != 0);
@@ -540,7 +562,7 @@ bool LLVM_READONLY AnyAssertionOptionIsSet() {
     #ifdef FORCE_ASSERTIONS
     return true;
     #endif
-    return KernelFlags.isSet(DebugFlags::EnableAsserts) || KernelFlags.isSet(DebugFlags::EnableStreamSetAsserts) || KernelFlags.isSet(DebugFlags::EnablePipelineAsserts);
+    return kernelFlagIsSet(DebugFlags::EnableAsserts) || kernelFlagIsSet(DebugFlags::EnableStreamSetAsserts) || kernelFlagIsSet(DebugFlags::EnablePipelineAsserts);
 }
 
 const char * ProgramName;
@@ -559,25 +581,10 @@ static inline bool disableObjectCacheDueToCommandLineOptions() {
 
 static inline bool disablePipelineObjectCacheDueToCommandLineOptions() {
     if (JIT_InfoFlags.isSet(PrintPipelineGraph)) return true;
-    if (KernelFlags.isSet(EnablePipelineAsserts)) return true;
-    if (KernelFlags.isSet(DisableThreadLocalStreamSets)) return true;
-    if (KernelFlags.isSet(ForcePipelineRecompilation)) return true;
+    if (kernelFlagIsSet(EnablePipelineAsserts)) return true;
+    if (kernelFlagIsSet(DisableThreadLocalStreamSets)) return true;
+    if (kernelFlagIsSet(ForcePipelineRecompilation)) return true;
     return false;
-}
-
-// Modified version of cl::HideUnrelatedOptions: it's too aggressive, this leaves things visible with --help-hidden
-static inline void gentlyHideUnrelatedOptions(ArrayRef<const cl::OptionCategory *> Categories,
-                                              cl::SubCommand &Sub = cl::SubCommand::getTopLevel()) {
-    for (auto &I : cl::getRegisteredOptions(Sub)) {
-        bool Unrelated = true;
-        for (auto &Cat : I.second->Categories) {
-            if (is_contained(Categories, Cat) || (Cat->getName() == "Generic Options"))
-                Unrelated = false;
-        }
-        // Only increase hidden-ness, don't take things from ReallyHidden down to Hidden
-        if (Unrelated && (I.second->getOptionHiddenFlag() == cl::NotHidden))
-            I.second->setHiddenFlag(cl::Hidden);
-    }
 }
 
 // Since LLVM 15, cl::opt no longer rejects a repeated single-value option: cl::Optional
@@ -586,7 +593,7 @@ static inline void gentlyHideUnrelatedOptions(ArrayRef<const cl::OptionCategory 
 // the cl::opt default), after parsing. cl::list and options explicitly declared
 // cl::ZeroOrMore/cl::OneOrMore may still repeat. Options named in TEST_FLAGS
 // (testFlagArgs) are exempt, since TEST_FLAGS exists to override a test's own flags.
-static void reportRepeatedOptions(const std::vector<std::string> & testFlagArgs) {
+static void reportRepeatedOptions(const std::vector<std::string> & testFlagArgs, int errorExitCode) {
     std::set<std::string> testFlagNames;
     for (const auto & arg : testFlagArgs) {
         StringRef name(arg);
@@ -594,7 +601,9 @@ static void reportRepeatedOptions(const std::vector<std::string> & testFlagArgs)
         name.consume_front("-");
         testFlagNames.insert(name.take_until([](char c) { return c == '='; }).str());
     }
-    std::map<std::string, cl::Option *> repeated;   // sorted by name for stable output
+    // An option named by its values (icgrep's -c, -l, -L, ...) is registered under
+    // each of them: report it once, with all its names.
+    std::map<cl::Option *, std::set<std::string>> names;
     for (auto & entry : cl::getRegisteredOptions()) {
         cl::Option * const O = entry.second;
         // getRegisteredOptions() returns a DenseMap from LLVM 22 (key in .first), and a
@@ -605,25 +614,38 @@ static void reportRepeatedOptions(const std::vector<std::string> & testFlagArgs)
         const std::string name = entry.first().str();
         #endif
         const auto flag = O->getNumOccurrencesFlag();
-        if ((flag == cl::Optional || flag == cl::Required) && O->getNumOccurrences() > 1
-                && testFlagNames.count(name) == 0) {
-            repeated.emplace(name, O);
+        if ((flag == cl::Optional || flag == cl::Required) && O->getNumOccurrences() > 1) {
+            names[O].insert(name);
         }
     }
-    if (LLVM_LIKELY(repeated.empty())) return;
-    for (auto & [name, O] : repeated) {
-        O->error("may only occur zero or one times!", name);
+    std::map<std::string, std::pair<cl::Option *, std::set<std::string>>> repeated;   // sorted by name for stable output
+    for (auto & [O, optionNames] : names) {
+        bool exempt = false;
+        for (const auto & name : optionNames) exempt |= testFlagNames.count(name) != 0;
+        if (!exempt) repeated.emplace(*optionNames.begin(), std::make_pair(O, optionNames));
     }
-    exit(1);
+    if (LLVM_LIKELY(repeated.empty())) return;
+    for (auto & [first, entry] : repeated) {
+        auto & [O, optionNames] = entry;
+        if (optionNames.size() == 1) {
+            O->error("may only occur zero or one times!", first);
+        } else {
+            std::string list;
+            for (const auto & name : optionNames) {
+                if (!list.empty()) list += ", ";
+                list += (name.size() == 1 ? "-" : "--") + name;
+            }
+            errs() << sys::path::filename(ProgramName) << ": only one of " << list << " may be given, once\n";
+        }
+    }
+    exit(errorExitCode);
 }
 
-void ParseCommandLineOptions(int argc, const char * const *argv, std::initializer_list<const cl::OptionCategory *> hiding, StringRef overview, int errorExitCode) {
+void ParseCommandLineOptions(int argc, const char * const *argv, std::initializer_list<const OptionCategory *> categories, StringRef overview, int errorExitCode) {
     AddParabixVersionPrinter();
 
     codegen::ProgramName = argv[0];
-    if (hiding.size() != 0) {
-        gentlyHideUnrelatedOptions(ArrayRef<const cl::OptionCategory *>(hiding));
-    }
+    InstallParabixHelp(categories, overview);
 
     // Every Parabix tool and test binary funnels its argv through here, so this is a
     // single choke point to uniformly inject extra flags via the TEST_FLAGS environment
@@ -651,7 +673,8 @@ void ParseCommandLineOptions(int argc, const char * const *argv, std::initialize
     if (!cl::ParseCommandLineOptions((int)expandedArgv.size(), expandedArgv.data(), overview, &errs())) {
         exit(errorExitCode);
     }
-    reportRepeatedOptions(extraArgStorage);
+    reportRepeatedOptions(extraArgStorage, errorExitCode);
+    PrintGivenOptions(expandedArgv);
     if(BlockSize == 0) {
         BlockSize = DefaultBlockSizeForFeatures(MapFeatureNames(GetFeatureNames()));
     }

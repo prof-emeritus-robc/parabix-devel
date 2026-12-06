@@ -9,6 +9,7 @@
 #include <llvm/Support/CommandLine.h>
 #include <llvm/Support/raw_ostream.h>
 #include <algorithm>
+#include <cctype>
 #include <atomic>
 #include <condition_variable>
 #include <deque>
@@ -31,7 +32,8 @@ using namespace llvm;
 
 namespace toolio {
 
-cl::OptionCategory InputOutputOptions("Input and Output Options", "These options control the input and output of the tool.");
+codegen::OptionCategory InputOutputOptions("Input and Output Options", "These options control the input and output of the tool.",
+    codegen::OptionCategory::Tier::User, codegen::OptionCategory::InputOutputRank);
 
 namespace {
 
@@ -134,6 +136,74 @@ RegisterInputOptions::RegisterInputOptions() {
 RegisterOutputOptions::RegisterOutputOptions() {
     static cl::opt<std::string, true> OutputOption("output", cl::location(OutputFileName), cl::value_desc("file"),
         cl::desc("Write the output to file (- for the standard output)."), cl::cat(InputOutputOptions));
+}
+
+namespace {
+Encoding DefaultEncoding = Encoding::UTF8;
+std::vector<Encoding> AcceptedEncodings;
+std::string OutputEncodingName;
+std::string OutputEncodingDescription;
+}
+
+const char * encodingName(const Encoding e) {
+    switch (e) {
+    case Encoding::UTF8: return "UTF-8";
+    case Encoding::UTF16: return "UTF-16";
+    case Encoding::UTF16BE: return "UTF-16BE";
+    case Encoding::UTF16LE: return "UTF-16LE";
+    case Encoding::UTF32: return "UTF-32";
+    case Encoding::UTF32BE: return "UTF-32BE";
+    case Encoding::UTF32LE: return "UTF-32LE";
+    }
+    return "?";
+}
+
+unsigned encodingCodeUnitBits(const Encoding e) {
+    switch (e) {
+    case Encoding::UTF8: return 8;
+    case Encoding::UTF16: case Encoding::UTF16BE: case Encoding::UTF16LE: return 16;
+    default: return 32;
+    }
+}
+
+bool encodingIsLittleEndian(const Encoding e) {
+    return (e == Encoding::UTF16LE) || (e == Encoding::UTF32LE);
+}
+
+RegisterOutputEncodingOption::RegisterOutputEncodingOption(const Encoding defaultEncoding, std::initializer_list<Encoding> accepted) {
+    DefaultEncoding = defaultEncoding;
+    AcceptedEncodings.assign(accepted.begin(), accepted.end());
+    OutputEncodingDescription = "Encoding of the output: ";
+    for (size_t i = 0; i < AcceptedEncodings.size(); i++) {
+        OutputEncodingDescription += (i ? ", " : "");
+        OutputEncodingDescription += encodingName(AcceptedEncodings[i]);
+    }
+    OutputEncodingDescription += std::string(" (default ") + encodingName(defaultEncoding) + "; any case, '-' optional)";
+    static cl::opt<std::string, true> OutputEncodingOption("output-encoding", cl::location(OutputEncodingName),
+        cl::value_desc("encoding"), cl::desc(OutputEncodingDescription), cl::cat(InputOutputOptions));
+    static cl::alias EncodingAlias("encoding", cl::desc("Alias for --output-encoding"), cl::aliasopt(OutputEncodingOption), cl::Hidden);
+}
+
+Encoding outputEncoding() {
+    if (OutputEncodingName.empty()) return DefaultEncoding;
+    std::string key;
+    for (const char c : OutputEncodingName) {
+        if (c != '-' && c != '_') key += static_cast<char>(toupper(static_cast<unsigned char>(c)));
+    }
+    for (const Encoding e : AcceptedEncodings) {
+        std::string name;
+        for (const char * c = encodingName(e); *c; c++) {
+            if (*c != '-') name += *c;
+        }
+        if (name == key) return e;
+    }
+    std::string accepted;
+    for (const Encoding e : AcceptedEncodings) {
+        accepted += accepted.empty() ? "" : ", ";
+        accepted += encodingName(e);
+    }
+    errs() << programName() << ": unsupported output encoding " << OutputEncodingName << " (supported: " << accepted << ")\n";
+    exit(1);
 }
 
 const char * programName() {

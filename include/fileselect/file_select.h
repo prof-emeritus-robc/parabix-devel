@@ -11,6 +11,7 @@
 #include <string>
 #include <vector>
 #include <llvm/Support/CommandLine.h>
+#include <toolchain/option_category.h>
 #include <boost/filesystem.hpp>
 class CPUDriver;
 
@@ -19,7 +20,7 @@ namespace re { class RE; }
 namespace argv {
 
 // The file selection options, for ParseCommandLineOptions to show.
-extern llvm::cl::OptionCategory File_Select_Options;
+extern codegen::OptionCategory File_Select_Options;
 
 // Creates the file selection options (-r, -d, --include, ...).  A tool that
 // selects files constructs one before parsing its command line, e.g.

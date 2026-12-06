@@ -53,7 +53,7 @@ implementation.
 
 Byte mode is also ruled out:
 
-- with `--utf8-errors=drop-bad-characters` (the characters around dropped input
+- with `--input-errors=drop` (the characters around dropped input
   must be adjacent, which only character positions give), and where a CC of
   U+FFFD would match an ill-formed subpart of 1–3 code units;
 - for an RE that can match the empty string and has assertions (byte mode tries
@@ -273,7 +273,7 @@ represents the text by the `k = ⌈log2(n + 1)⌉` bits of their codes. For
   `--multiplexed-stream-limit` streams (8). `-ShowREs` prints the decision.
   Sources already of 21 bits (csvgrep, xlit) are unchanged.
 - **Ill-formed UTF-8** has defined semantics for both bases
-  (`--utf8-errors=use-replacement-char|drop-bad-characters|abort-on-error`): each
+  (`--input-errors=replace|drop|abort`): each
   maximal ill-formed subpart (Unicode Standard §3.9) is U+FFFD, is dropped, or
   stops the input; the multiplexed codes give a subpart the code of U+FFFD.
 
@@ -288,7 +288,7 @@ follow streams (`RE_context::matchStarts`, `matchFollows`; icgrep's lines, xlit'
 `--lines`): every class, `.` and external is intersected with the region span
 `SpanUpTo(starts, follows)`, and `^`/`$` are the region start and follow; the
 lookahead chain kernels and region reversal take the follows as barriers. Nothing
-crosses a line break in any mode, with `-z` or `-Unicode-lines`.
+crosses a line break in any mode, with `-z` or `--unicode-lines`.
 
 ## 9. Known gaps
 

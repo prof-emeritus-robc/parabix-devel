@@ -42,7 +42,7 @@ using namespace kernel;
 using namespace llvm;
 using namespace codegen;
 
-static cl::OptionCategory ztfRunsOptions("ztfRuns Options", "ZTF-runs options.");
+static codegen::OptionCategory ztfRunsOptions("ztf-runs Options", "");
 static cl::opt<std::string> inputFile(cl::Positional, cl::desc("<input file>"), cl::cat(ztfRunsOptions));
 static toolio::RegisterInputOptions InputOptions;
 static toolio::RegisterOutputOptions OutputOptions;

@@ -56,12 +56,14 @@ using namespace pablo;
 
 //  These declarations are for command line processing.
 //  See the LLVM CommandLine Library Manual https://llvm.org/docs/CommandLine.html
-static cl::OptionCategory Xch_Options("Character transformation Options", "Character transformation Options.");
-static cl::opt<std::string> SrcChars("src", cl::desc("input characters to translate"), cl::cat(Xch_Options), cl::init(""));
-static cl::opt<std::string> TgtChars("tgt", cl::desc("target characters to be generated"), cl::cat(Xch_Options), cl::init(""));
-static cl::opt<std::string> XfrmProperty("prop", cl::desc("transformation kind (Unicode property)"), cl::cat(Xch_Options), cl::init(""));
-static cl::opt<bool> U21("U21", cl::desc("perform character translation via 21-bit Unicode"),  cl::cat(Xch_Options));
-static cl::opt<bool> Buffering("buf", cl::desc("buffer pipeline output"),  cl::cat(Xch_Options));
+static codegen::OptionCategory Xch_Options("xch Options", "Character transformation options.");
+static codegen::OptionCategory XchImplOptions("xch Implementation Options", "", codegen::OptionCategory::Tier::Developer);
+static cl::opt<std::string> SrcChars("src", cl::desc("The characters to translate"), cl::cat(Xch_Options), cl::init(""));
+static cl::opt<std::string> TgtChars("tgt", cl::desc("The characters to translate them to (one for each)"), cl::cat(Xch_Options), cl::init(""));
+static cl::opt<std::string> XfrmProperty("prop", cl::desc("Translate by a Unicode mapping property (as Uppercase_Mapping)"), cl::cat(Xch_Options), cl::init(""));
+static cl::opt<bool> U21("u21", cl::desc("Translate on the 21-bit Unicode basis"),  cl::cat(XchImplOptions));
+static cl::alias U21Alias("U21", cl::desc("Alias for --u21"), cl::aliasopt(U21), cl::Hidden);
+static cl::opt<bool> Buffering("buf", cl::desc("Buffer the output of the pipeline"),  cl::cat(XchImplOptions));
 static cl::opt<std::string> inputFile(cl::Positional, cl::desc("<input file>"), cl::cat(Xch_Options));
 static toolio::RegisterInputOptions InputOptions;
 static toolio::RegisterOutputOptions OutputOptions;

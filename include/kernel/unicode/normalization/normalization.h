@@ -17,7 +17,7 @@ using StreamSet = kernel::StreamSet;
 using PipelineBuilder = kernel::PipelineBuilder;
 namespace re {class CC;}
 namespace pablo {class PabloBuilder; class PabloAST; class Var;}
-namespace llvm { namespace cl { class OptionCategory; } }
+namespace codegen { class OptionCategory; }
 
 // Hangul Composition Kernels for NFC (See Unicode section 3.12).
 //
@@ -292,7 +292,7 @@ private:
 
 // The category of the normalization command line options (-u8-bit-movement), for
 // codegen::ParseCommandLineOptions.
-llvm::cl::OptionCategory & NormalizationOptions();
+codegen::OptionCategory & NormalizationOptions();
 
 class NFD_PipelineBuilder {
 public:

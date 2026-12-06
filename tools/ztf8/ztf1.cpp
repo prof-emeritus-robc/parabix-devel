@@ -37,7 +37,7 @@ using namespace kernel;
 using namespace llvm;
 using namespace codegen;
 
-static cl::OptionCategory ztf1Options("ztf1 Options", "ztf1 options.");
+static codegen::OptionCategory ztf1Options("ztf1 Options", "");
 static cl::opt<std::string> inputFile(cl::Positional, cl::desc("<input file>"), cl::cat(ztf1Options));
 static toolio::RegisterInputOptions InputOptions;
 static toolio::RegisterOutputOptions OutputOptions;

@@ -30,7 +30,8 @@ using namespace llvm;
 
 namespace csv {
 
-cl::OptionCategory CSV_Options("CSV Processing Options", "Options to control parsing and field selection of input files");
+codegen::OptionCategory CSV_Options("CSV Processing Options", "These options control the parsing and field selection of CSV input.",
+    codegen::OptionCategory::Tier::User, codegen::OptionCategory::CSVRank);
 
 std::string inputFile;
 bool HeaderSpecNamesFile;

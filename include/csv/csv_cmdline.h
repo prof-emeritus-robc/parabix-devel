@@ -9,12 +9,12 @@
 
 #include <string>
 #include <vector>
-namespace llvm { namespace cl { class OptionCategory; } }
+namespace codegen { class OptionCategory; }
 namespace toolio { struct Input; }
 
 namespace csv {
 
-extern llvm::cl::OptionCategory CSV_Options;
+extern codegen::OptionCategory CSV_Options;
 
 // input file parameter (the standard input if none, or -)
 extern std::string inputFile;

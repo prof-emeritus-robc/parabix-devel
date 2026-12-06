@@ -101,8 +101,8 @@ kernels (nfc's candidate classes, icgrep's UCD property kernels).
 Entry points: `NFD_FocusedTransform` and `NFKD_FocusedTransform` (UTF-8, the tools'
 default), `NFD_Masked` (UTF-8, with a mask, focused or in place) and `NFD_U21`
 (the 21-bit basis, with a mask, focused or in place). nfd and nfkd select the
-routes with `-NoFocus` and `-nfd-u21`, and test the masked routes with the hidden
-`-nfd-mask=<hex ranges>` and `-nfd-mask-select=inside|outside`.
+routes with `-NoFocus` and `--u21`, and test the masked routes with the hidden
+`--mask=<hex ranges>` and `--mask-select=inside|outside`.
 
 `NFD_PipelineBuilder::setHangulSyllables(false)` leaves the Hangul syllables as
 they are in every route: they leave the insertion classes and the focus, and the
@@ -199,7 +199,7 @@ the basis, an offset of 1 between adjacent characters, insertions counted in
 characters (a composite never needs room), Hangul by arithmetic, and `SortRuns`
 with no decoding. It is focused by default (the work filtered by character, the
 placement replayed as `NFC_WorkPlacement` does) or in place. nfc exposes it as
-`-nfc-u21`, with `-nfc-u21-via-utf8` for the route through UTF-8.
+`--u21`, with `--u21-via-utf8` for the route through UTF-8.
 
 ### FCC
 
@@ -431,7 +431,7 @@ every time up.
   against Python's `unicodedata`; the masked, 21-bit and multistage cases; and
   `QA/nfc/TestFiles/composition_regressions` (overridable primaries with several
   marks, chains of compositions, singletons with the marks of their canonical
-  character), also with `-nfc-u21`.
+  character), also with `--u21`.
 - `make nfd_test` and `make nfc_test`: the fuller conformance tests.
 - xlit: `xlit_nfd_ordering_test` and `xlit_unobserved_normalization_test`, and
   the CLDR test data of the transforms that normalize under a filter.

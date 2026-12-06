@@ -48,7 +48,7 @@
 using namespace llvm;
 using namespace kernel;
 
-static cl::OptionCategory multiplexedEngineOptions("multiplexed_engine Options", "multiplexed_engine options.");
+static codegen::OptionCategory multiplexedEngineOptions("multiplexed_engine Options", "multiplexed_engine options.");
 static cl::opt<std::string> inputFile(cl::Positional, cl::desc("<input file>"), cl::Required, cl::cat(multiplexedEngineOptions));
 static cl::list<std::string> patterns("e", cl::desc("A kind (e:, s: or cN:) and a regular expression (up to 4)"),
                                       cl::OneOrMore, cl::cat(multiplexedEngineOptions));

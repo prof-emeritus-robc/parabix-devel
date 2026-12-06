@@ -48,10 +48,11 @@ using namespace pablo;
 //  These declarations are for command line processing.
 //  See the LLVM CommandLine Library Manual https://llvm.org/docs/CommandLine.html
 
-static cl::opt<std::string> Regex("regex", cl::desc("regular expression to search selected columns"), cl::cat(csv::CSV_Options));
+static codegen::OptionCategory csvgrepImplOptions("csvgrep Implementation Options", "", codegen::OptionCategory::Tier::Developer);
+static cl::opt<std::string> Regex("regex", cl::desc("Regular expression to search the selected columns for"), cl::cat(csv::CSV_Options));
 static cl::alias RegexA("r", cl::desc("Alias for --regex"), cl::aliasopt(Regex), cl::cat(csv::CSV_Options), cl::NotHidden);
-static cl::opt<bool> U21("u21", cl::desc("force work to be carried out in Unicode 21 bit space"), cl::cat(csv::CSV_Options));
-static cl::opt<bool> FieldMatch("field-match", cl::desc("require that entire field be matched"), cl::init(false), cl::cat(csv::CSV_Options));
+static cl::opt<bool> U21("u21", cl::desc("Match on the 21-bit Unicode basis"), cl::cat(csvgrepImplOptions));
+static cl::opt<bool> FieldMatch("field-match", cl::desc("Require that the entire field be matched"), cl::init(false), cl::cat(csv::CSV_Options));
 static cl::alias FieldMatchA("x", cl::desc("Alias for --field-match"), cl::aliasopt(FieldMatch), cl::cat(csv::CSV_Options), cl::NotHidden);
 
 re::RE * csvRE(re::RE * re) {

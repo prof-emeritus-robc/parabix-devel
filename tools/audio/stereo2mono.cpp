@@ -37,7 +37,7 @@ using namespace audio;
     if (codegen::EnableIllustrator) \
     P.captureByteData(#name, name)
 
-static cl::OptionCategory DemoOptions("Demo Options", "Demo control options.");
+static codegen::OptionCategory DemoOptions("stereo2mono Options", "");
 static cl::opt<std::string> inputFile(cl::Positional, cl::desc("<input file>"), cl::cat(DemoOptions));
 // The modified .wav file goes to the standard output, or the file of --output.
 static toolio::RegisterOutputOptions OutputOptions;

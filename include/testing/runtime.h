@@ -9,12 +9,13 @@
 #include <tuple>
 #include <vector>
 #include <llvm/Support/CommandLine.h>
+#include <toolchain/option_category.h>
 
 namespace testing {
 
 namespace cli {
 
-llvm::cl::OptionCategory * testFlags();
+codegen::OptionCategory * testFlags();
 
 extern bool SuppressCLIOutput;
 

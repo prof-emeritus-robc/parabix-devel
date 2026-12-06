@@ -57,7 +57,7 @@ using namespace kernel;
 using namespace llvm;
 using namespace codegen;
 
-static cl::OptionCategory HashDemoOptions("Hash Demo Options", "Hash demo options.");
+static codegen::OptionCategory HashDemoOptions("hashdemo Options", "");
 static cl::opt<std::string> inputFile(cl::Positional, cl::desc("<input file>"), cl::cat(HashDemoOptions));
 static toolio::RegisterInputOptions InputOptions;
 static toolio::RegisterOutputOptions OutputOptions;

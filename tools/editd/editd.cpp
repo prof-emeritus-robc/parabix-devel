@@ -41,6 +41,9 @@
 
 using namespace llvm;
 
+static codegen::OptionCategory editdOptions("editd Options", "");
+static codegen::OptionCategory editdImplementationOptions("editd Implementation Options", "", codegen::OptionCategory::Tier::Developer);
+
 static cl::list<std::string> inputFiles(cl::Positional, cl::desc("[<regex>] [<input file>]"), cl::ZeroOrMore);
 static toolio::RegisterInputOptions InputOptions;
 static toolio::RegisterOutputOptions OutputOptions;
@@ -48,25 +51,25 @@ static toolio::RegisterOutputOptions OutputOptions;
 // standard input is copied to a temporary file if it is a pipe)
 static toolio::Input EditdInput;
 
-static cl::list<std::string> pattVector("e", cl::desc("pattern"), cl::ZeroOrMore);
-static cl::opt<std::string> PatternFilename("f", cl::desc("Take patterns (one per line) from a file"), cl::value_desc("regex file"), cl::init(""));
+static cl::list<std::string> pattVector("e", cl::desc("A pattern to search for (may be given more than once)"), cl::ZeroOrMore, cl::cat(editdOptions));
+static cl::opt<std::string> PatternFilename("f", cl::desc("Take patterns (one per line) from a file"), cl::value_desc("regex file"), cl::init(""), cl::cat(editdOptions));
 
-static cl::opt<int> editDistance("edit-dist", cl::desc("Edit Distance Value"), cl::init(2));
-static cl::opt<int> optPosition("opt-pos", cl::desc("Optimize position"), cl::init(0));
-static cl::opt<int> stepSize("step-size", cl::desc("Step Size"), cl::init(3));
-static cl::opt<int> prefixLen("prefix", cl::desc("Prefix length"), cl::init(3));
-static cl::opt<unsigned> groupSize("groupPatterns", cl::desc("Number of pattern segments per group."), cl::init(1));
-static cl::opt<bool> ShowPositions("display", cl::desc("Display the match positions."), cl::init(false));
+static cl::opt<int> editDistance("edit-dist", cl::desc("Maximum edit distance of a match"), cl::init(2), cl::cat(editdOptions));
+static cl::opt<int> optPosition("opt-pos", cl::desc("Pattern position from which matching is optimized (0: edit distance + 6)"), cl::init(0), cl::cat(editdImplementationOptions));
+static cl::opt<int> stepSize("step-size", cl::desc("Number of pattern positions compiled per step"), cl::init(3), cl::cat(editdImplementationOptions));
+static cl::opt<int> prefixLen("prefix", cl::desc("Length of the prefix by which patterns are grouped"), cl::init(3), cl::cat(editdImplementationOptions));
+static cl::opt<unsigned> groupSize("groupPatterns", cl::desc("Number of pattern segments per group"), cl::init(1), cl::cat(editdImplementationOptions));
+static cl::opt<bool> ShowPositions("display", cl::desc("Display the match positions"), cl::init(false), cl::cat(editdOptions));
 
-static cl::opt<bool> UsePhases("phased", cl::desc("Use phased pipeline stages instead of multiple pipelines."), cl::init(false));
+static cl::opt<bool> UsePhases("phased", cl::desc("Use phased pipeline stages instead of multiple pipelines."), cl::init(false), cl::cat(editdImplementationOptions));
 
 
-static cl::opt<bool> MultiEditdKernels("enable-multieditd-kernels", cl::desc("Construct multiple editd kernels in one pipeline."));
+static cl::opt<bool> MultiEditdKernels("enable-multieditd-kernels", cl::desc("Construct multiple editd kernels in one pipeline."), cl::cat(editdImplementationOptions));
 #ifdef USE_MULTI_EDITD_MERGE_GROUPS
-static cl::opt<unsigned> MergeGroupSize("merge-group-size", cl::desc("Number of editd kernels executed before merging results"), cl::init(4));
+static cl::opt<unsigned> MergeGroupSize("merge-group-size", cl::desc("Number of editd kernels executed before merging results"), cl::init(4), cl::cat(editdImplementationOptions));
 #endif
 
-static cl::opt<bool> EditdIndexPatternKernels("enable-index-kernels", cl::desc("Use pattern index method."));
+static cl::opt<bool> EditdIndexPatternKernels("enable-index-kernels", cl::desc("Use pattern index method."), cl::cat(editdImplementationOptions));
 
 using namespace kernel;
 using namespace pablo;
@@ -408,7 +411,7 @@ editdIndexFunctionType editdIndexPatternPipeline(CPUDriver & driver, unsigned pa
 }
 
 int main(int argc, char *argv[]) {
-    codegen::ParseCommandLineOptions(argc, argv);
+    codegen::ParseCommandLineOptions(argc, argv, {&editdOptions});
     int pattern_segs = 0;
     int total_len = 0;
 

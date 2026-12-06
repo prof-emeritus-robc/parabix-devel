@@ -27,7 +27,7 @@ using namespace llvm;
 static toolio::RegisterInputOptions InputOptions;
 static toolio::RegisterOutputOptions OutputOptions;
 
-static cl::OptionCategory CatOptions("toolio_cat Options", "toolio_cat Options.");
+static codegen::OptionCategory CatOptions("toolio_cat Options", "toolio_cat Options.");
 static cl::opt<std::string> InputFile(cl::Positional, cl::desc("<input file>"), cl::init("-"), cl::cat(CatOptions));
 static cl::opt<std::string> Trailer("trailer", cl::desc("Text written with toolio::out() after the input."), cl::cat(CatOptions));
 

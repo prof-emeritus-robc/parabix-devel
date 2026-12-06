@@ -30,7 +30,7 @@ namespace fs = boost::filesystem;
 using namespace llvm;
 using namespace codegen;
 
-static cl::OptionCategory matchpriorFlags("Command Flags", "matchprior options");
+static codegen::OptionCategory matchpriorFlags("matchprior Options", "");
 static argv::RegisterFileSelectOptions FileSelectOptions;
 static toolio::RegisterInputOptions InputOptions;
 static toolio::RegisterOutputOptions OutputOptions;
@@ -39,7 +39,7 @@ static std::ostringstream Report;
 
 static cl::list<std::string> inputFiles(cl::Positional, cl::desc("<input file ...>"), cl::ZeroOrMore, cl::cat(matchpriorFlags));
 
-static cl::opt<unsigned> priorDistance("distance", cl::desc("distance for prior match (default 2)"), cl::init(2),  cl::cat(matchpriorFlags));
+static cl::opt<unsigned> priorDistance("distance", cl::desc("Distance of the prior match (default 2)"), cl::init(2),  cl::cat(matchpriorFlags));
 
 static int defaultDisplayColumnWidth = 10;  // default field width
 

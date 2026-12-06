@@ -22,7 +22,7 @@ using boost::intrusive::detail::floor_log2;
 
 using namespace llvm;
 
-static cl::opt<bool> ElemFilter("ElemFilter", cl::desc("Use ElemFilter in place of byte filter by mask"), cl::init(true), cl::cat(codegen::CodeGenOptions));
+static cl::opt<bool> ElemFilter("ElemFilter", cl::desc("Use ElemFilter in place of byte filter by mask"), cl::init(true), cl::cat(codegen::StreamKernelOptions));
 
 inline size_t ceil_udiv(const size_t n, const size_t m) {
     return (n + m - 1) / m;

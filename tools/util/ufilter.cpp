@@ -46,7 +46,7 @@ using namespace llvm;
 using namespace codegen;
 using namespace kernel;
 
-static cl::OptionCategory ufFlags("Command Flags", "ufilter options");
+static codegen::OptionCategory ufFlags("ufilter Options", "");
 
 static cl::opt<std::string> CC_expr(cl::Positional, cl::desc("<Unicode character class expression>"), cl::Required, cl::cat(ufFlags));
 static cl::opt<std::string> inputFile(cl::Positional, cl::desc("<input file>"),  cl::cat(ufFlags));

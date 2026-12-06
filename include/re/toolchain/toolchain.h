@@ -8,11 +8,11 @@
 #include <string>
 #include <llvm/Support/Compiler.h>
 
-namespace llvm { namespace cl { class OptionCategory; } }
+namespace codegen { class OptionCategory; }
 
 namespace re {
 
-extern llvm::cl::OptionCategory RE_Options;
+extern codegen::OptionCategory RE_Options;
 
 extern bool IgnoreCaseFlag; // -i
 

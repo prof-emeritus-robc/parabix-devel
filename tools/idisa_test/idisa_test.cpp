@@ -29,25 +29,26 @@ namespace fs = boost::filesystem;
 using namespace llvm;
 using namespace kernel;
 
-static cl::OptionCategory testFlags("Command Flags", "test options");
+static codegen::OptionCategory testFlags("idisa_test Options", "");
 
-static cl::opt<std::string> TestOperation(cl::Positional, cl::desc("Operation to test"), cl::Required, cl::cat(testFlags));
+static cl::opt<std::string> TestOperation(cl::Positional, cl::desc("<operation>"), cl::Required, cl::cat(testFlags));
 
-static cl::opt<int> TestFieldWidth(cl::Positional, cl::desc("Test field width (default 64)."), cl::init(64), cl::Required, cl::cat(testFlags));
+static cl::opt<int> TestFieldWidth(cl::Positional, cl::desc("<field width>"), cl::init(64), cl::Required, cl::cat(testFlags));
 
-static cl::opt<std::string> Operand1TestFile(cl::Positional, cl::desc("Operand 1 data file."), cl::Required, cl::cat(testFlags));
-static cl::opt<std::string> Operand2TestFile(cl::Positional, cl::desc("Operand 2 data file."), cl::Required, cl::cat(testFlags));
+static cl::opt<std::string> Operand1TestFile(cl::Positional, cl::desc("<operand 1 file>"), cl::Required, cl::cat(testFlags));
+static cl::opt<std::string> Operand2TestFile(cl::Positional, cl::desc("<operand 2 file>"), cl::Required, cl::cat(testFlags));
 // --output: write the results (in hex) to a file (- for the standard output)
 static toolio::RegisterOutputOptions OutputOptions;
 static cl::opt<bool> QuietMode("q", cl::desc("Suppress output, set the return code only."), cl::cat(testFlags));
-static cl::opt<int> ShiftMask("ShiftMask", cl::desc("Mask applied to the shift operand (2nd operand) of simd_sllv, srlv, srav, rotl, rotr"), cl::init(0));
-static cl::opt<int> Immediate("immediate", cl::desc("Immediate value for mvmd_dslli"), cl::init(1));
+static cl::opt<int> ShiftMask("ShiftMask", cl::desc("Mask applied to the shift operand (2nd operand) of simd_sllv, srlv, srav, rotl, rotr"), cl::init(0), cl::cat(testFlags));
+static cl::opt<int> Immediate("immediate", cl::desc("Immediate value for mvmd_dslli"), cl::init(1), cl::cat(testFlags));
 static cl::opt<IDISA::ShuffleMode> ShuffleIndex("ShuffleIndex",
 cl::values(clEnumValN(IDISA::ShuffleMode::TruncateIndex, "Truncate", "Truncate out-of-bound shuffle indexes."),
            clEnumValN(IDISA::ShuffleMode::ZeroOnIndexOver, "ZeroOnOver", "Select zero for shuffle indexes out of bound."),
            clEnumValN(IDISA::ShuffleMode::ZeroOnHighIndexBit, "ZeroOnHighBit", "Select zero if high index bit set, otherwise truncate.")),
-                                cl::init(IDISA::ShuffleMode::TruncateIndex));
-static cl::opt<bool> ReportTiming("report-timing", cl::desc("Report pipeline compilation and kernel execution time"), cl::init(false), cl::cat(testFlags));
+                                cl::init(IDISA::ShuffleMode::TruncateIndex), cl::cat(testFlags));
+static cl::opt<bool> ReportTiming("time-run", cl::desc("Report pipeline compilation and kernel execution time"), cl::init(false), cl::cat(testFlags));
+static cl::alias ReportTimingAlias("report-timing", cl::desc("Alias for --time-run"), cl::aliasopt(ReportTiming), cl::Hidden);
 
 class ShiftMaskKernel : public BlockOrientedKernel {
 public:

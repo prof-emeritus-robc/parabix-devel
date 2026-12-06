@@ -3,6 +3,7 @@
  *  SPDX-License-Identifier: OSL-3.0
  */
 
+#include <toolchain/toolchain.h>
 #include <kernel/util/nesting.h>
 #include <pablo/pablo.h>
 #include <pablo/bixnum/bixnum.h>
@@ -14,8 +15,7 @@ using namespace pablo;
 
 namespace kernel {
 
-static cl::OptionCategory NestingOptions("Nesting Kernel Flags", "These options control printing for the nesting kernel");
-static cl::opt<bool> PrintStreams("print-nesting-streams", cl::desc("Print stream values"), cl::init(false), cl::cat(NestingOptions));
+static cl::opt<bool> PrintStreams("print-nesting-streams", cl::desc("Print the stream values of the nesting kernel"), cl::init(false), cl::cat(codegen::JIT_InfoOptions));
 
 NestingDepth::NestingDepth(LLVMTypeSystemInterface & ts,
                    StreamSet * brackets,

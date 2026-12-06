@@ -5,6 +5,7 @@
 
 #include <toolchain/fileutil.h>
 #include <toolchain/toolio.h>
+#include <toolchain/option_category.h>
 #include <string>
 #include <boost/filesystem.hpp>
 #include <algorithm>
@@ -21,10 +22,8 @@
 using namespace llvm;
 bool NoOSFileCaching;
 static cl::opt<bool, true> OptNoOSCaching("disable-file-caching", cl::location(NoOSFileCaching),
-                                         cl::desc("Disable OS file caching."), cl::init(false));
+                                         cl::desc("Disable OS file caching."), cl::init(false), cl::cat(toolio::InputOutputOptions), cl::Hidden);
 
-bool MMapPreference;
-static cl::opt<bool, true> PreferMMap("PreferMMap", cl::location(MMapPreference), cl::init(false), cl::desc("Prefer mmap for file input."));
 
 bool canMMap(const std::string & fileName) {
     if (fileName == "-") return false;

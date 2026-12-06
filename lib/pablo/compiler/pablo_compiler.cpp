@@ -39,7 +39,7 @@
 #include <llvm/Support/raw_os_ostream.h>
 #include <llvm/Support/ErrorHandling.h>
 #include <llvm/ADT/STLExtras.h> // for make_unique
-#include <boost/container/flat_set.hpp>
+#include <llvm/ADT/SmallPtrSet.h>
 #include <kernel/core/streamset.h>
 #include <pablo/compiler/printer_pablos.h>
 #include <tuple>
@@ -52,7 +52,10 @@ namespace pablo {
 using TypeId = PabloAST::ClassTypeId;
 using IllustratorTypeId = Illustrate::IllustratorTypeId;
 
-using Vars = boost::container::flat_set<const Var *>;
+// The phi nodes of a branch are made in this order, so it must not depend on addresses:
+// a set ordered by pointer made the generated IR differ from run to run, and the
+// object cache's -VerifyCache report entries as stale.
+using Vars = SmallVector<const Var *, 16>;
 
 template <typename T>
 using Vec = SmallVector<T, 64>;
@@ -322,13 +325,18 @@ inline void PabloCompiler::compileBlock(KernelBuilder & b, const PabloBlock * co
     }
 }
 
+// The root Vars of the branch's escaped Vars, each once, in the order of getEscaped (the
+// kernel's order of its variables).
 Vars getRootVars(const Branch * const branch) {
     Vars vars;
+    SmallPtrSet<const Var *, 16> seen;
     for (Var * var : branch->getEscaped()) {
         while (isa<Extract>(var)) {
             var = cast<Extract>(var)->getArray();
         }
-        vars.insert(var);
+        if (seen.insert(var).second) {
+            vars.push_back(var);
+        }
     }
     return vars;
 }

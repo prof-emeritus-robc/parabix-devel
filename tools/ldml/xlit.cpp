@@ -1267,8 +1267,7 @@ static bool printShapeStep(const TransformAnalyzer::ShapeStep & step) {
 
 //  The shape group plans of a transform (see printShapeStep).  0 if all the
 //  conversion groups are implementable.
-static int printShapeGroups(const ldml::TransformRegistry & registry, const ldml::TransformEntry * entry) {
-    TransformAnalyzer analyzer(registry);
+static int printShapeGroups(const ldml::TransformRegistry & registry, TransformAnalyzer & analyzer, const ldml::TransformEntry * entry) {
     std::vector<TransformAnalyzer::ShapeStep> steps;
     try {
         steps = analyzer.shapeGroups(entry);
@@ -19862,8 +19861,7 @@ static int printEntityReportOf(const std::string & name, const std::vector<ldml:
 
 static int printDivCodeReportOf(const std::string & name, const TransformAnalysis & a);
 
-static int printDivCodeReport(const ldml::TransformRegistry & registry, const ldml::TransformEntry * entry) {
-    TransformAnalyzer analyzer(registry);
+static int printDivCodeReport(const ldml::TransformRegistry & registry, TransformAnalyzer & analyzer, const ldml::TransformEntry * entry) {
     return printDivCodeReportOf(entry->canonicalName, analyzer.analyze(entry));
 }
 
@@ -19957,8 +19955,7 @@ static int printDivCodeReportOf(const std::string & name, const TransformAnalysi
     return 0;
 }
 
-static int printKernelCounts(const ldml::TransformRegistry & registry, const ldml::TransformEntry * entry) {
-    TransformAnalyzer analyzer(registry);
+static int printKernelCounts(const ldml::TransformRegistry & registry, TransformAnalyzer & analyzer, const ldml::TransformEntry * entry) {
     const TransformAnalysis & a = analyzer.analyze(entry);
     size_t groups = 0, rules = 0;
     //  (With --apply-shape-groups: the transform by its shape groups, if the
@@ -22335,8 +22332,7 @@ protected:
 };
 
 //  --divcode-codes=G: the smoke test of the DivCode kernels (see DivCodeDumpKernel).
-static int divCodeCodes(const ldml::TransformRegistry & registry, const ldml::TransformEntry * entry, const std::string & inputFile) {
-    TransformAnalyzer analyzer(registry);
+static int divCodeCodes(const ldml::TransformRegistry & registry, TransformAnalyzer & analyzer, const ldml::TransformEntry * entry, const std::string & inputFile) {
     const TransformAnalysis & a = analyzer.analyze(entry);
     size_t group = 0;
     const ldml::TransformStep * step = nullptr;
@@ -22600,39 +22596,41 @@ static int run(int argc, char *argv[]) {
         }
         return 1;
     }
+    //  The analyses of the run, made once (with --only-group, restricted to the
+    //  group: see restrictToGroup, which keeps the plan whole, as the --use-ICU
+    //  check reads it).
+    if (OnlyGroup > 0) OnlyGroupTransform = entry->canonicalName;
+    TransformAnalyzer analyzer(registry);
     {
         const ICUPolicy icu;
-        TransformAnalyzer probe(registry);
-        if (!checkUseICUMatches(registry, probe, "transform " + TransformName, icu.selected(entry, TransformName),
-                                entry->isBuiltIn() ? nullptr : &probe.analyze(entry))) return 1;
+        if (!checkUseICUMatches(registry, analyzer, "transform " + TransformName, icu.selected(entry, TransformName),
+                                entry->isBuiltIn() ? nullptr : &analyzer.analyze(entry))) return 1;
     }
     if (OnlyGroup > 0) {
         if (entry->isBuiltIn()) {
             llvm::errs() << "Error: --only-group: " << entry->canonicalName << " is a built-in transform\n";
             return 1;
         }
-        OnlyGroupTransform = entry->canonicalName;
         //  (Never ICU in its place: a group that cannot be applied on its own
         //  is an error.)
-        TransformAnalyzer probe(registry);
-        const TransformAnalysis & a = probe.analyze(entry);
+        const TransformAnalysis & a = analyzer.analyze(entry);
         if (a.onlyStep < 0 || !a.implementable) {
             llvm::errs() << "Error: --only-group=" << OnlyGroup << " of " << entry->canonicalName << ": "
                          << (a.problems.empty() ? std::string("not implementable") : a.problems.back()) << "\n";
             return 2;
         }
     }
-    if (KernelCounts) return printKernelCounts(registry, entry);
+    if (KernelCounts) return printKernelCounts(registry, analyzer, entry);
     if (DivCodeCodes) {
         if (entry->isBuiltIn()) {
             llvm::errs() << "Error: " << entry->canonicalName << " is a built-in transform\n";
             return 1;
         }
-        return divCodeCodes(registry, entry, InputFile);
+        return divCodeCodes(registry, analyzer, entry, InputFile);
     }
     if (DivCodeReport) {
         if (entry->isBuiltIn()) return 0;
-        return printDivCodeReport(registry, entry);
+        return printDivCodeReport(registry, analyzer, entry);
     }
     if (EntityReport) {
         if (entry->isBuiltIn()) return 0;
@@ -22641,7 +22639,6 @@ static int run(int argc, char *argv[]) {
                                    ? ldml::ExtractForwardRules(parsed) : ldml::ExtractReverseBackwardRules(parsed));
     }
     if (RevisitReport) {
-        TransformAnalyzer analyzer(registry);
         const TransformAnalysis & a = analyzer.analyze(entry);
         for (const std::string & p : a.problems) {
             if (p.compare(0, 18, "rules not loaded: ") == 0) llvm::errs() << entry->canonicalName << ": " << p << "\n";
@@ -22654,10 +22651,9 @@ static int run(int argc, char *argv[]) {
             llvm::errs() << "Error: " << entry->canonicalName << " is a built-in transform\n";
             return 1;
         }
-        return printShapeGroups(registry, entry);
+        return printShapeGroups(registry, analyzer, entry);
     }
     if (ShowPlan) {
-        TransformAnalyzer analyzer(registry);
         const TransformAnalysis & a = analyzer.analyze(entry);
         const std::string label = entry->canonicalName + (!entry->isBuiltIn() ? " (" + entry->file + ")"
                                   : isICUBuiltIn(entry->canonicalName) ? " (built-in, applied by ICU)" : " (built-in)");
@@ -22713,7 +22709,6 @@ static int run(int argc, char *argv[]) {
     }
     auto impl = std::find_if(implementedTransforms.begin(), implementedTransforms.end(),
                              [&](const std::pair<std::string, Transform> & p) {return p.first == entry->canonicalName;});
-    TransformAnalyzer analyzer(registry);
     std::optional<ICUPolicy> icu;
     try {
         icu.emplace();

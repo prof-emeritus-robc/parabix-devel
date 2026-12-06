@@ -54,7 +54,7 @@ UTF8 = {
 UNICODE = ["Hira-Latn"]
 OTHER = "aZ 09.,é€中😀𐍈\u0301"
 BAD = [b"\x80", b"\xe2\x80", b"\xf0\x9f", b"\xff", b"\xc3", b"\xed\xa0\x80", b"\xf4\x90"]
-ERRORS = ["use-replacement-char", "drop-bad-characters"]
+ERRORS = ["replace", "drop"]
 
 
 def main():
@@ -85,18 +85,18 @@ def main():
             for errors in ERRORS:
                 out = {}
                 for mode in ("1", "0"):
-                    r = subprocess.run([xlit, "--utf8-mode=" + mode, "--utf8-errors=" + errors, name, path],
+                    r = subprocess.run([xlit, "--utf8-mode=" + mode, "--input-errors=" + errors, name, path],
                                        capture_output=True)
                     if r.returncode != 0:
                         failures += 1
-                        print("FAIL %s --utf8-mode=%s --utf8-errors=%s: exit %d %s"
+                        print("FAIL %s --utf8-mode=%s --input-errors=%s: exit %d %s"
                               % (name, mode, errors, r.returncode, r.stderr.decode("utf-8", "replace")[:300]))
                     out[mode] = r.stdout
                 if out["1"] != out["0"]:
                     failures += 1
                     a, b = out["1"].split(b"\n"), out["0"].split(b"\n")
                     i = next((i for i in range(min(len(a), len(b))) if a[i] != b[i]), min(len(a), len(b)))
-                    print("FAIL %s --utf8-errors=%s: UTF-8 mode differs from Unicode mode at line %d:\n  %r\n  %r"
+                    print("FAIL %s --input-errors=%s: UTF-8 mode differs from Unicode mode at line %d:\n  %r\n  %r"
                           % (name, errors, i + 1, a[i] if i < len(a) else None, b[i] if i < len(b) else None))
         for name in UNICODE:
             plan = subprocess.run([xlit, "--plan", name], capture_output=True).stdout

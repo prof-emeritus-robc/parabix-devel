@@ -7,21 +7,21 @@
 #  kernel::HexAnyUTF8Pipeline, then HexAnyUTF8Surrogates: the escapes of each
 #  form decoded (\uXXXX, \UXXXXXXXX, \x{...}, U+..., &#x...;, &#...;).
 #  The results are those of a model of the transform below, with text with the
-#  escapes of any value, in all the values of --utf8-errors the UTF-8 mode
-#  implements, abort-on-error included (the text before the first bad input),
-#  Unicode mode following --utf8-errors likewise, within a
+#  escapes of any value, in all the values of --input-errors the UTF-8 mode
+#  implements, abort included (the text before the first bad input),
+#  Unicode mode following --input-errors likewise, within a
 #  filter, and with --lines; the escapes of the values that are not bad input
 #  also equal Unicode mode's (--utf8-mode=0) and ICU's.
 #
 #  Bad input (a deliberate difference from ICU, see "Planned differences from
 #  ICU" in doc/ICU-uconv-CLDR-issues.md): an escape of a value beyond U+10FFFF,
 #  and a surrogate not part of a pair (a high one followed at once by a low
-#  one), are treated as ill-formed UTF-8 is, by --utf8-errors: replaced by
+#  one), are treated as ill-formed UTF-8 is, by --input-errors: replaced by
 #  U+FFFD (the default), or dropped.
 #
 #  xlit_hex_any_utf8_test.py <xlit binary> [--extended-testing]
 #      By default the forms other than Java and C through the bare Hex-Any (with
-#      U+FFFD); --extended-testing: each form, both --utf8-errors settings,
+#      U+FFFD); --extended-testing: each form, both --input-errors settings,
 #      --lines, and Unicode mode on good input.
 
 import os
@@ -76,7 +76,7 @@ def escape_at(text, i, specs):
 
 def model(text, forms, replace, abort=False):
     """The text with the escapes of the forms decoded, as the transform says;
-    with abort, the text before the first bad input (abort-on-error)."""
+    with abort, the text before the first bad input."""
     specs = FORM_SPECS[forms]
     items = []          # (kind, value): text, a surrogate (its value)
     i = start = 0
@@ -250,26 +250,26 @@ def main():
             check("fixed", args, text, want, tmp)
         # Java: only \uXXXX
         check("java", ["Hex-Any/Java"], "\\u0041\\U00000041\\uD83D\\uDE00", "A\\U00000041\U0001f600\n".rstrip("\n"), tmp)
-        # Bad input, by --utf8-errors.
+        # Bad input, by --input-errors.
         bad = "\\U00110000a\\uD83D b\\uDE00 c\\uD83D\\U00110000\\uDE00 d\\uDE00\\uD83D"
-        for errors, replace in (("use-replacement-char", True), ("drop-bad-characters", False)):
-            check("bad " + errors, ["--utf8-errors=" + errors, "Hex-Any/C"], bad, model(bad, "C", replace), tmp)
+        for errors, replace in (("replace", True), ("drop", False)):
+            check("bad " + errors, ["--input-errors=" + errors, "Hex-Any/C"], bad, model(bad, "C", replace), tmp)
         # Java: a \U escape is text, so the surrogates around one are isolated.
         bad_java = "\\uD83D\\U0000DE00 a\\uDE00 b\\uD83D\\uDE00 c\\U00110000"
-        for errors, replace in (("use-replacement-char", True), ("drop-bad-characters", False)):
+        for errors, replace in (("replace", True), ("drop", False)):
             want = ("\ufffd" if replace else "") + "\\U0000DE00 a" + ("\ufffd" if replace else "") + \
                 " b\U0001f600 c\\U00110000"
             assert want == model(bad_java, "J", replace)
-            check("bad java " + errors, ["--utf8-errors=" + errors, "Hex-Any/Java"], bad_java, want, tmp)
-        # (In abort-on-error mode, the transform is applied in Unicode mode.)
+            check("bad java " + errors, ["--input-errors=" + errors, "Hex-Any/Java"], bad_java, want, tmp)
+        # (In abort mode, the transform is applied in Unicode mode.)
         # Random lines, by the model, in each mode.
-        for errors, replace in (("use-replacement-char", True), ("drop-bad-characters", False)):
+        for errors, replace in (("replace", True), ("drop", False)):
             lines = [random_line(rng, True) for _ in range(400)]
             text = "\n".join(lines) + "\n"
             for forms, name in (("C", "Hex-Any/C"), ("J", "Hex-Any/Java")):
                 want = "\n".join(model(l, forms, replace) for l in lines) + "\n"
-                check("random " + name + " " + errors, ["--utf8-errors=" + errors, name], text, want, tmp)
-                check("random lines " + name + " " + errors, ["--lines", "--utf8-errors=" + errors, name], text, want, tmp)
+                check("random " + name + " " + errors, ["--input-errors=" + errors, name], text, want, tmp)
+                check("random lines " + name + " " + errors, ["--lines", "--input-errors=" + errors, name], text, want, tmp)
         # Without bad input, as Unicode mode does.
         lines = [random_line(rng, False) for _ in range(400)]
         text = "\n".join(lines) + "\n"
@@ -289,24 +289,24 @@ def main():
         check("forms Hex-Any", ["Hex-Any"], text, NL.join(model(l, "All", True) for l in lines) + NL, tmp)
         for forms, name in (("Perl", "Hex-Any/Perl"), ("Unicode", "Hex-Any/Unicode"), ("XML", "Hex-Any/XML"),
                             ("XML10", "Hex-Any/XML10"), ("All", "Hex-Any")) if extended else ():
-            for errors, replace in (("use-replacement-char", True), ("drop-bad-characters", False)):
+            for errors, replace in (("replace", True), ("drop", False)):
                 lines = [random_form_line(rng, forms, True) for _ in range(300)]
                 text = NL.join(lines) + NL
                 want = NL.join(model(l, forms, replace) for l in lines) + NL
-                check("forms " + name + " " + errors, ["--utf8-errors=" + errors, name], text, want, tmp)
-                check("forms lines " + name + " " + errors, ["--lines", "--utf8-errors=" + errors, name], text, want, tmp)
+                check("forms " + name + " " + errors, ["--input-errors=" + errors, name], text, want, tmp)
+                check("forms lines " + name + " " + errors, ["--lines", "--input-errors=" + errors, name], text, want, tmp)
             lines = [random_form_line(rng, forms, False) for _ in range(300)]
             text = NL.join(lines) + NL
             want = NL.join(model(l, forms, True) for l in lines) + NL
             check("forms good " + name, [name], text, want, tmp)
             check("forms good " + name, ["--utf8-mode=0", name], text, want, tmp)
-            # Unicode mode follows --utf8-errors as UTF-8 mode does.
-            for errors, replace in (("use-replacement-char", True), ("drop-bad-characters", False)):
+            # Unicode mode follows --input-errors as UTF-8 mode does.
+            for errors, replace in (("replace", True), ("drop", False)):
                 lines = [random_form_line(rng, forms, True) for _ in range(300)]
                 text = NL.join(lines) + NL
                 want = NL.join(model(l, forms, replace) for l in lines) + NL
-                check("forms unicode-mode " + name + " " + errors, ["--utf8-mode=0", "--utf8-errors=" + errors, name], text, want, tmp)
-        # abort-on-error (both modes): the text before the first bad
+                check("forms unicode-mode " + name + " " + errors, ["--utf8-mode=0", "--input-errors=" + errors, name], text, want, tmp)
+        # abort (both modes): the text before the first bad
         # input, an escape beyond 10FFFF or an isolated surrogate, and nothing
         # after it, as for ill-formed UTF-8.
         for forms, name in (("All", "Hex-Any"),) + ((("C", "Hex-Any/C"), ("XML10", "Hex-Any/XML10")) if extended else ()):
@@ -317,8 +317,8 @@ def main():
                     break
             text = NL.join(good + [bad] + good[:10]) + NL
             want = model(text, forms, True, abort=True)
-            check("abort " + name, ["--utf8-errors=abort-on-error", name], text, want, tmp)
-            check("abort " + name, ["--utf8-mode=0", "--utf8-errors=abort-on-error", name], text, want, tmp)
+            check("abort " + name, ["--input-errors=abort", name], text, want, tmp)
+            check("abort " + name, ["--utf8-mode=0", "--input-errors=abort", name], text, want, tmp)
         # A filter: an escape is decoded only if all of it is within the filter.
         for rules, text, want in [
             (":: [^x] Hex-Any/C ;\n", "\\u0041x\\u00x1\\U0001F600\\u0042", "Ax\\u00x1\U0001f600B"),

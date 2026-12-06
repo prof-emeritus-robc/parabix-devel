@@ -16,7 +16,7 @@ import tempfile
 CASES = [
     (['--prop=Lowercase_Mapping'], 'Hello World ÄÖ\n', 'hello world äö\n'),
     (['--prop=Uppercase_Mapping'], 'Straße ǆ\n', 'STRASSE Ǆ\n'),
-    (['--U21', '--prop=Uppercase_Mapping'], 'Straße ǆ\n', 'STRASSE Ǆ\n'),
+    (['--u21', '--prop=Uppercase_Mapping'], 'Straße ǆ\n', 'STRASSE Ǆ\n'),
     (['--prop=Simple_Lowercase_Mapping'], 'ÀBC\n', 'àbc\n'),
     (['--src=abc', '--tgt=xyz'], 'aabbcc dd\n', 'xxyyzz dd\n'),
 ]

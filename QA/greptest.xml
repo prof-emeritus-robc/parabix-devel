@@ -370,10 +370,10 @@ alshat@emirates.net.ae
 <datafile id = "CRLF">line with CRLF &#13;&#10;two lines with LFCR &#10;&#13;final line 
 </datafile>
 
-<grepcase regexp="^$" datafile="CRLF" flags="-c -Unicode-lines" grepcount="1"/>
-<grepcase regexp="^$" datafile="CRLF" flags="-c -v -Unicode-lines" grepcount="3"/>
-<grepcase regexp="^.*$" datafile="CRLF" flags="-c -Unicode-lines" grepcount="4"/>
-<grepcase regexp="" datafile="CRLF" flags="-c -Unicode-lines" grepcount="4"/>
+<grepcase regexp="^$" datafile="CRLF" flags="-c --unicode-lines" grepcount="1"/>
+<grepcase regexp="^$" datafile="CRLF" flags="-c -v --unicode-lines" grepcount="3"/>
+<grepcase regexp="^.*$" datafile="CRLF" flags="-c --unicode-lines" grepcount="4"/>
+<grepcase regexp="" datafile="CRLF" flags="-c --unicode-lines" grepcount="4"/>
 
  <datafile id = "LU_test">
 The following line has LATIN CAPITAL LETTER G WITH MACRON in single quotes.
@@ -587,17 +587,17 @@ LS1&#x2028;LS2&#x2028;LS3&#x2028;PS1&#x2029;PS2&#x2029;PS3&#x2029;&#x2003;
 PS4&#x2029;CRLF4&#13;&#10;LS4&#x2028;LS5&#x2028;CRLF5&#13;&#10;LS6&#x2028;&#x2003;
 Unterminated</datafile>
 
-<grepcase regexp="^.*$" datafile="LineBreaking" flags="-c -Unicode-lines" grepcount="19"/>
-<grepcase regexp="^\X*$" datafile="LineBreaking" flags="-c -Unicode-lines" grepcount="19"/>
-<grepcase regexp="(?g)^.*$" datafile="LineBreaking" flags="-c -Unicode-lines" grepcount="19"/>
-<grepcase regexp="Unterminated$" datafile="LineBreaking" flags="-c -Unicode-lines" grepcount="1"/>
-<grepcase regexp="^CRLF.$" datafile="LineBreaking" flags="-c -Unicode-lines" grepcount="5"/>
-<grepcase regexp="LS[0-9]*" datafile="LineBreaking" flags="-c -Unicode-lines" grepcount="6"/>
-<grepcase regexp="PS" datafile="LineBreaking" flags="-c -Unicode-lines" grepcount="4"/>
-<grepcase regexp="\S" datafile="LineBreaking" flags="-c -Unicode-lines" grepcount="16"/>
-<grepcase regexp="$" datafile="LineBreaking" flags="-c -Unicode-lines" grepcount="19"/>
+<grepcase regexp="^.*$" datafile="LineBreaking" flags="-c --unicode-lines" grepcount="19"/>
+<grepcase regexp="^\X*$" datafile="LineBreaking" flags="-c --unicode-lines" grepcount="19"/>
+<grepcase regexp="(?g)^.*$" datafile="LineBreaking" flags="-c --unicode-lines" grepcount="19"/>
+<grepcase regexp="Unterminated$" datafile="LineBreaking" flags="-c --unicode-lines" grepcount="1"/>
+<grepcase regexp="^CRLF.$" datafile="LineBreaking" flags="-c --unicode-lines" grepcount="5"/>
+<grepcase regexp="LS[0-9]*" datafile="LineBreaking" flags="-c --unicode-lines" grepcount="6"/>
+<grepcase regexp="PS" datafile="LineBreaking" flags="-c --unicode-lines" grepcount="4"/>
+<grepcase regexp="\S" datafile="LineBreaking" flags="-c --unicode-lines" grepcount="16"/>
+<grepcase regexp="$" datafile="LineBreaking" flags="-c --unicode-lines" grepcount="19"/>
 <grepcase regexp="$" datafile="LineBreaking" greplines="1 2 3 4 5 6 7 8 9"/>
-<grepcase regexp="\p{ascii}" datafile="LineBreaking" flags="-c -Unicode-lines" grepcount="16"/>
+<grepcase regexp="\p{ascii}" datafile="LineBreaking" flags="-c --unicode-lines" grepcount="16"/>
 
 <grepcase regexp="[a-z]{20}" datafile="4KiB-onepage" greplines="1 2 3 4 5 6 7 8 9 10 11 12 13 14 15 16 17 18 19 20 21 22 23 24 25 26 27 28 29 30 31 32 33 34 35 36 37 38 39 40 41 42 43 44 45 46 47 48 49 50 51 52 53 54 55 56 57 58 59 60 61 62 63 64 65 66 67 68 69 70 71 72 73 74 75 76 77"/>
 <grepcase regexp="[a-z]{15}" datafile="4KiB-onepage" greplines="1 2 3 4 5 6 7 8 9 10 11 12 13 14 15 16 17 18 19 20 21 22 23 24 25 26 27 28 29 30 31 32 33 34 35 36 37 38 39 40 41 42 43 44 45 46 47 48 49 50 51 52 53 54 55 56 57 58 59 60 61 62 63 64 65 66 67 68 69 70 71 72 73 74 75 76 77 78"/>

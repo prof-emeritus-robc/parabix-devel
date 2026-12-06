@@ -13,10 +13,10 @@
 #  - regression: the small cases in nfd/TestFiles and nfc/TestFiles, concatenated
 #    into one input per tool (each ends in a newline, so nothing composes across
 #    them), checked against the concatenated ExpectedOutput files;
-#  - masked: nfc with -nfc-mask (NFC_Masked, in place and focused, and NFC_U21
-#    with -nfc-u21, focused and in place, with the output mask's selections), and
-#    likewise nfd and nfkd with -nfd-mask (NFD_Masked, and NFD_U21 with
-#    -nfd-u21), each run of the characters of a set normalized by itself and the
+#  - masked: nfc with --mask (NFC_Masked, in place and focused, and NFC_U21
+#    with --u21, focused and in place, with the output mask's selections), and
+#    likewise nfd and nfkd with --mask (NFD_Masked, and NFD_U21 with
+#    --u21), each run of the characters of a set normalized by itself and the
 #    others unchanged, on the focus text, checked against unicodedata.normalize
 #    of each run;
 #  - focus: a generated text mixing sparse and dense work, run with a small
@@ -73,7 +73,7 @@ FOCUS_CASES = [
 
 FORM = {'nfd': 'NFD', 'nfc': 'NFC', 'nfkd': 'NFKD'}
 
-# (-nfc-mask ranges, the characters of the set): everything but the marks of
+# (--mask ranges, the characters of the set): everything but the marks of
 # class 220 (U+0316..U+0333), or but the Latin capitals.
 MASK_CASES = [
     ('0-315,334-10ffff', lambda c: not 0x316 <= ord(c) <= 0x333),
@@ -94,25 +94,25 @@ def masked(form, text, within, select='all'):
         i = j
     return ''.join(out)
 
-# (flags, -nfc-mask-select) of the masked cases: in place, and focused.
+# (flags, --mask-select) of the masked cases: in place, and focused.
 MASK_MODES = [
     (['-NoFocus'], 'all'),
     ([], 'all'),
     (['-thread-num=3', '-segment-size=1'], 'inside'),
     (['-focus-filter=byte', '-reintegrate=byte-replace'], 'outside'),
-    (['-nfc-u21'], 'all'),
-    (['-nfc-u21', '-NoFocus'], 'outside'),
-    (['-nfc-u21', '-thread-num=3', '-segment-size=1'], 'inside'),
+    (['--u21'], 'all'),
+    (['--u21', '-NoFocus'], 'outside'),
+    (['--u21', '-thread-num=3', '-segment-size=1'], 'inside'),
 ]
 
-# (tool, flags, -nfd-mask-select, mask case) of the masked decompositions.
+# (tool, flags, --mask-select, mask case) of the masked decompositions.
 DECOMPOSITION_MASK_MODES = [
     ('nfd', [], 'all', 0),
     ('nfd', ['-NoFocus'], 'inside', 1),
-    ('nfd', ['-nfd-u21'], 'outside', 0),
-    ('nfd', ['-nfd-u21', '-NoFocus', '-thread-num=3', '-segment-size=1'], 'all', 1),
+    ('nfd', ['--u21'], 'outside', 0),
+    ('nfd', ['--u21', '-NoFocus', '-thread-num=3', '-segment-size=1'], 'all', 1),
     ('nfkd', ['-thread-num=3', '-segment-size=1'], 'all', 1),
-    ('nfkd', ['-nfd-u21'], 'inside', 0),
+    ('nfkd', ['--u21'], 'inside', 0),
 ]
 
 
@@ -139,30 +139,30 @@ def main():
             expected = b''.join(read(os.path.join(expected_dir, f + '.' + tool)) for _, f in files)
             cases.append((tool, [], path, expected, 'regression files'))
             if tool == 'nfc':
-                cases.append((tool, ['-nfc-u21'], path, expected, 'regression files, U21'))
+                cases.append((tool, ['--u21'], path, expected, 'regression files, U21'))
             if tool == 'nfd':
-                cases.append((tool, ['-nfd-u21'], path, expected, 'regression files, U21'))
+                cases.append((tool, ['--u21'], path, expected, 'regression files, U21'))
         text = focus_text()
         focus_path = os.path.join(tmp, 'focus_text')
         write(focus_path, text.encode('utf-8'))
         for tool, flags in FOCUS_CASES:
             expected = unicodedata.normalize(FORM[tool], text).encode('utf-8')
             cases.append((tool, FOCUS_COMMON + flags, focus_path, expected, 'focus text'))
-        # NFC on the 21-bit basis (nfc -nfc-u21), unmasked.
-        for flags in (['-nfc-u21'], ['-nfc-u21', '-NoFocus']):
+        # NFC on the 21-bit basis (nfc --u21), unmasked.
+        for flags in (['--u21'], ['--u21', '-NoFocus']):
             cases.append(('nfc', flags, focus_path, unicodedata.normalize('NFC', text).encode('utf-8'), 'focus text, U21'))
-        # NFD and NFKD on the 21-bit basis (-nfd-u21), unmasked.
-        for tool, flags in (('nfd', ['-nfd-u21']), ('nfkd', ['-nfd-u21', '-NoFocus'])):
+        # NFD and NFKD on the 21-bit basis (--u21), unmasked.
+        for tool, flags in (('nfd', ['--u21']), ('nfkd', ['--u21', '-NoFocus'])):
             cases.append((tool, flags, focus_path, unicodedata.normalize(FORM[tool], text).encode('utf-8'), 'focus text, U21'))
         for spec, within in MASK_CASES:
             for flags, select in MASK_MODES:
                 expected = masked('NFC', text, within, select).encode('utf-8')
-                cases.append(('nfc', flags + ['-nfc-mask=' + spec, '-nfc-mask-select=' + select], focus_path, expected,
+                cases.append(('nfc', flags + ['--mask=' + spec, '--mask-select=' + select], focus_path, expected,
                               'focus text, masked'))
         for tool, flags, select, m in DECOMPOSITION_MASK_MODES:
             spec, within = MASK_CASES[m]
             expected = masked(FORM[tool], text, within, select).encode('utf-8')
-            cases.append((tool, flags + ['-nfd-mask=' + spec, '-nfd-mask-select=' + select], focus_path, expected,
+            cases.append((tool, flags + ['--mask=' + spec, '--mask-select=' + select], focus_path, expected,
                           'focus text, masked'))
         failures = []
         for tool, flags, path, expected, label in cases:

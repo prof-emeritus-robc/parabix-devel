@@ -9,7 +9,7 @@
 #  directory with a .gitignore (whose patterns must not apply elsewhere),
 #  file names shown for files found in a directory (unless -h), exit
 #  status 2 for a file that cannot be read,
-#  and -TraceFileSelect output.
+#  and --trace-file-select output.
 #
 #  recursive_select_test.py <icgrep binary>
 
@@ -67,7 +67,7 @@ def main():
         os.symlink("..", os.path.join(d, "root/sub/loop"))
         os.mkfifo(os.path.join(d, "root/fifo"))
         try:
-            out, err = run(icgrep, ["-r", "-l", "-TraceFileSelect", "hit", "locked", "root", "empty", "zz"], d)
+            out, err = run(icgrep, ["-r", "-l", "--trace-file-select", "hit", "locked", "root", "empty", "zz"], d)
             # (the error message for locked/ is on stdout)
             found = sorted(line for line in out.splitlines() if not line.startswith("icgrep:"))
             expected = sorted(["root/sub/build/f.txt", "root/keep.log", "root/doc/x/frotz", "root/deep",
@@ -75,7 +75,7 @@ def main():
             check(found == expected, "-r selected %s, expected %s" % (found, expected))
             traced = [line for line in err.splitlines() if line.startswith("Selecting:")]
             check(traced and all(line != "Selecting: " for line in traced),
-                  "-TraceFileSelect printed empty names: %s" % traced)
+                  "--trace-file-select printed empty names: %s" % traced)
             # -r shows file names found in a directory, even just one
             out, err = run(icgrep, ["-r", "hit", "zz"], d)
             check(out == "zz/f.txt:hit\n", "-r hit zz printed %r" % out)

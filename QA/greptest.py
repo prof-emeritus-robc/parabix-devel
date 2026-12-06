@@ -124,7 +124,7 @@ def expected_grep_results(fileName, grepLines, flags):
     binary = is_binary_case(fileName, flags)
     if binary:
         allLines = [l + "\n" for l in binary_lines(fileData)]
-    elif "-Unicode-lines" in flags and flags["-Unicode-lines"] != 0:
+    elif any(flags.get(f, 0) != 0 for f in ("--unicode-lines", "-unicode-lines", "-Unicode-lines", "--Unicode-lines")):
         allLines = fileData.splitlines(True)
     else:
         if len(fileData) == 0: allLines = []

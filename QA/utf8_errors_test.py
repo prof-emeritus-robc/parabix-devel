@@ -2,11 +2,11 @@
 #  Part of the Parabix Project, under the Open Software License 3.0.
 #  SPDX-License-Identifier: OSL-3.0
 #
-#  Ill-formed UTF-8 (--utf8-errors): the lines that icgrep selects in random
+#  Ill-formed UTF-8 (--input-errors): the lines that icgrep selects in random
 #  text with ill-formed sequences, compared with Python's re on the lines as
 #  Python decodes them (each maximal ill-formed subpart one U+FFFD with
-#  use-replacement-char, the default, or dropped with drop-bad-characters;
-#  with abort-on-error, the lines before the first error), in each mode of
+#  --input-errors=replace, the default, or dropped with drop; with abort,
+#  the lines before the first error), in each mode of
 #  the regular expression engine: as it chooses, with full Unicode indexing
 #  (-UnicodeIndexing), and over multiplexed codes (--re-multiplex=force).
 #
@@ -39,8 +39,8 @@ FRAGMENTS = [b"a", b"b", b"c", b"d", b"q", b"x", b"ab", b" ", b"\xc3\xa9", b"\xe
              b"\xf4\x90", b"\xc0\xaf", b"\xf5"]
 
 MODES = {
-    "use-replacement-char": "replace",
-    "drop-bad-characters": "ignore",
+    "replace": "replace",
+    "drop": "ignore",
 }
 
 CONFIGURATIONS = [[], ["-UnicodeIndexing"], ["-UnicodeIndexing", "--re-multiplex=force"]]
@@ -79,7 +79,7 @@ def is_well_formed(line):
 
 
 def abort_runs(icgrep, tmp):
-    # (failures, runs) for abort-on-error: the lines before the line of the
+    # (failures, runs) for abort: the lines before the line of the
     # first error, both as lines (-n) and counted (-c), and the error reported.
     lines = abort_lines()
     first = next(k for k, l in enumerate(lines) if not is_well_formed(l))
@@ -91,15 +91,15 @@ def abort_runs(icgrep, tmp):
     for p in ["qd", "^.qd", "x(?=(?:ab|c)+d)"]:
         want = [n for n in expected(lines[:first], p, "strict")]
         for flags in (["-n"], ["-c"]):
-            proc = subprocess.run([icgrep, "--utf8-errors=abort-on-error"] + flags + [p, path], capture_output=True)
+            proc = subprocess.run([icgrep, "--input-errors=abort"] + flags + [p, path], capture_output=True)
             runs += 1
             out = proc.stdout.split(b"\n")
             got = ([int(l.split(b":", 1)[0]) for l in out if l] if flags == ["-n"] else int(out[0] or b"0"))
             if got != (want if flags == ["-n"] else len(want)):
-                failures.append(f"{p} abort-on-error {flags[0]}: got {got if flags == ['-c'] else len(got)} lines, "
+                failures.append(f"{p} abort {flags[0]}: got {got if flags == ['-c'] else len(got)} lines, "
                                 f"expected {len(want)}")
             if b"ill-formed UTF-8" not in proc.stderr:
-                failures.append(f"{p} abort-on-error {flags[0]}: the error is not reported")
+                failures.append(f"{p} abort {flags[0]}: the error is not reported")
     return failures, runs
 
 
@@ -112,7 +112,7 @@ def main():
             ours, theirs = (p, p) if isinstance(p, str) else p
             want = expected(lines, theirs, errors)
             for flags in CONFIGURATIONS:
-                jobs.append((ours, ["--utf8-errors=" + mode] + flags, want))
+                jobs.append((ours, ["--input-errors=" + mode] + flags, want))
     failures = []
     with tempfile.TemporaryDirectory() as tmp:
         path = os.path.join(tmp, "text.txt")

@@ -760,7 +760,7 @@ static void reportDropNFD(const std::vector<std::string> & tRules, const std::st
             const UCD::UnicodeSet marksForOrder = r.markOrderSensitive ? (withMark & r.scope) - r.D : UCD::UnicodeSet();
             const UCD::UnicodeSet E = r.D + marksForOrder;
             unsigned classCount = 0;
-            for (const auto & c : classes) classCount += !(c.second & r.scope).empty();
+            for (const auto & c : classes) classCount += c.second.intersects(r.scope);
             const size_t ordering = r.markOrderSensitive && classCount > 1 ? classCount - 1 : 0;
             total.steps++;
             total.orderSensitive += r.markOrderSensitive;

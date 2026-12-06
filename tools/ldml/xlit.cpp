@@ -4909,7 +4909,7 @@ static void printBeforeContextNotes(const ldml::TransformStep & step) {
             }
             if (changes) break;
         }
-        for (const ldml::PatternItem & item : items) changes |= !(item.chars & stringRuleChars).empty();
+        for (const ldml::PatternItem & item : items) changes |= item.chars.intersects(stringRuleChars);
         if (changes) {
             toolio::out() << "    warning: the before context of [" << s.contextKey
                          << "] may match differently in the converted text\n";
@@ -18383,8 +18383,8 @@ struct EntityCoding {
         for (size_t i = 0; i < partition.size(); i++) {
             const UCD::codepoint_t lo = partition[i].first;
             const UCD::codepoint_t hi = i + 1 < partition.size() ? partition[i + 1].first - 1 : UCD::UNICODE_MAX;
+            if (!s.intersects(lo, hi)) continue;
             const UCD::UnicodeSet range(lo, hi);
-            if ((range & s).empty()) continue;
             codes.insert(partition[i].second);
             covered = covered + range;
         }

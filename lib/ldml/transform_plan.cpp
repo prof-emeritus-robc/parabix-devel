@@ -17,6 +17,7 @@
 #include <re/adt/adt.h>
 #include <re/transforms/re_transformer.h>
 #include "charset_analysis.h"
+#include "set_index.h"
 
 using namespace llvm;
 
@@ -2310,7 +2311,7 @@ TransformPlan planTransform(const std::vector<Rule *> & rulesGiven, const std::s
             UCD::UnicodeSet within;
             for (size_t k = 1; k < s.text.size(); k++) within = within + s.text[k];
             for (size_t i = 0; i < step.rules.size(); i++) {
-                if (!single[i] || (firstChars[i] & within).empty()) continue;
+                if (!single[i] || !firstChars[i].intersects(within)) continue;
                 if (analysis.mayMatchWithin(step.rules[i], s.rule)) {
                     step.coverStringRules = true;
                     break;
@@ -2463,13 +2464,19 @@ static StringRuleOverlaps computeStringRuleOverlaps(const TransformStep & step) 
         }
         return false;
     };
+    //  (The rules b whose first characters meet the inside of a are found by an
+    //  index of their first characters, in order, not by testing every pair.)
+    SetIndex firstIndex;
+    for (const StringRule & r : step.stringRules) firstIndex.add(r.text.front());
+    firstIndex.build();
     for (size_t a = 0; a < n; a++) {
         const StringRule & outer = step.stringRules[a];
         UCD::UnicodeSet inside;
         for (size_t k = 1; k < outer.text.size(); k++) inside = inside + outer.text[k];
-        for (size_t b = 0; b < n; b++) {
+        if (inside.empty()) continue;
+        for (size_t b : firstIndex.meeting(inside)) {
             const StringRule & inner = step.stringRules[b];
-            if (!inner.text.front().intersects(inside) || !textsOverlap(outer.text, inner.text)) continue;
+            if (!textsOverlap(outer.text, inner.text)) continue;
             within[a][b] = analysis.mayMatchWithin(inner.rule, outer.rule);
         }
     }

@@ -22,8 +22,10 @@
 #include <ldml/transform_rules.h>
 #include "charset_analysis.h"
 #include "set_index.h"
+#include "nfa_arena.h"
 #include <re/adt/adt.h>
 #include <ucd/core/unicode_set.h>
+#include <deque>
 #include <map>
 #include <set>
 #include <tuple>
@@ -41,39 +43,60 @@ namespace {
 //  Edges within the run and outside it never match the same character.
 enum class Place {Any, Within, Outside};
 
+//  The automata are allocated in arenas (nfa_arena.h): those of the rules in
+//  the arena of the analysis, until it ends; those built to test a pair of
+//  rules (and the states of the searches of compatible) in a scratch arena,
+//  released all at once when the test ends (ScratchScope).  Their edges refer
+//  to their sets of characters (owned by the analysis, or AllCodepoints), so
+//  that copies of automata copy no sets.  A copy names its arena:
+//  NFA(other, arena).
 struct NFA {
     enum class Kind {Epsilon, Chars, Boundary};
     struct Edge {
         unsigned to;
         Kind kind;
-        UCD::UnicodeSet chars;
-        Place place = Place::Any;
+        Place place;
+        const UCD::UnicodeSet * chars;  // (nullptr unless kind is Chars)
     };
-    std::vector<std::vector<Edge>> out;
+    using EdgeList = std::vector<Edge, ArenaAllocator<Edge>>;
+    std::vector<EdgeList, ArenaAllocator<EdgeList>> out;
     unsigned start = 0;
     unsigned accept = 0;
+    explicit NFA(NFAArena & arena) : out(ArenaAllocator<EdgeList>(arena)) {}
+    NFA(const NFA & other, NFAArena & arena) : NFA(arena) {
+        append(other);
+        start = other.start;
+        accept = other.accept;
+    }
+    NFA(const NFA &) = delete;
+    NFA & operator=(const NFA &) = delete;
+    NFA(NFA &&) = default;
+    NFA & operator=(NFA &&) = default;
     unsigned addState() {
-        out.emplace_back();
+        out.emplace_back(ArenaAllocator<Edge>(out.get_allocator()));
         return static_cast<unsigned>(out.size() - 1);
     }
-    void addEdge(unsigned from, unsigned to, Kind k, UCD::UnicodeSet chars = UCD::UnicodeSet(), Place place = Place::Any) {
-        out[from].push_back(Edge{to, k, std::move(chars), place});
+    void addEdge(unsigned from, unsigned to, Kind k, const UCD::UnicodeSet * chars = nullptr, Place place = Place::Any) {
+        out[from].push_back(Edge{to, k, place, chars});
     }
     // Append the states of another automaton, returning the offset of its states.
     unsigned append(const NFA & other) {
         const unsigned offset = static_cast<unsigned>(out.size());
+        out.reserve(out.size() + other.out.size());
         for (const auto & edges : other.out) {
-            out.emplace_back();
+            addState();
+            EdgeList & copy = out.back();
+            copy.reserve(edges.size());
             for (const Edge & e : edges) {
-                out.back().push_back(Edge{e.to + offset, e.kind, e.chars, e.place});
+                copy.push_back(Edge{e.to + offset, e.kind, e.place, e.chars});
             }
         }
         return offset;
     }
 };
 
-NFA concat(const NFA & a, const NFA & b) {
-    NFA n;
+NFA concat(const NFA & a, const NFA & b, NFAArena & arena) {
+    NFA n(arena);
     n.append(a);
     const unsigned offset = n.append(b);
     n.start = a.start;
@@ -82,8 +105,9 @@ NFA concat(const NFA & a, const NFA & b) {
     return n;
 }
 
-NFA reverse(const NFA & a) {
-    NFA n;
+NFA reverse(const NFA & a, NFAArena & arena) {
+    NFA n(arena);
+    n.out.reserve(a.out.size());
     for (size_t i = 0; i < a.out.size(); i++) n.addState();
     for (unsigned q = 0; q < a.out.size(); q++) {
         for (const NFA::Edge & e : a.out[q]) {
@@ -95,11 +119,13 @@ NFA reverse(const NFA & a) {
     return n;
 }
 
-// Is there a text that begins with a match of each automaton?
-bool compatible(const NFA & a, const NFA & b) {
+// Is there a text that begins with a match of each automaton?  (The states of
+// the search are allocated in the scratch arena.)
+bool compatible(const NFA & a, const NFA & b, NFAArena & scratch) {
     using State = std::tuple<unsigned, unsigned, bool>;  // (a state, b state, at end of text)
-    std::set<State> visited;
-    std::vector<State> pending{State{a.start, b.start, false}};
+    std::set<State, std::less<State>, ArenaAllocator<State>> visited{std::less<State>(), ArenaAllocator<State>(scratch)};
+    std::vector<State, ArenaAllocator<State>> pending{ArenaAllocator<State>(scratch)};
+    pending.push_back(State{a.start, b.start, false});
     auto visit = [&](State s) {
         if (visited.insert(s).second) pending.push_back(s);
     };
@@ -124,11 +150,11 @@ bool compatible(const NFA & a, const NFA & b) {
         // A character matched by both; a completed match accepts any character.
         if (acceptA) {
             for (const NFA::Edge & e : b.out[qb]) {
-                if (e.kind == NFA::Kind::Chars && !e.chars.empty()) visit(State{qa, e.to, false});
+                if (e.kind == NFA::Kind::Chars && !e.chars->empty()) visit(State{qa, e.to, false});
             }
         } else if (acceptB) {
             for (const NFA::Edge & e : a.out[qa]) {
-                if (e.kind == NFA::Kind::Chars && !e.chars.empty()) visit(State{e.to, qb, false});
+                if (e.kind == NFA::Kind::Chars && !e.chars->empty()) visit(State{e.to, qb, false});
             }
         } else {
             for (const NFA::Edge & ea : a.out[qa]) {
@@ -136,7 +162,7 @@ bool compatible(const NFA & a, const NFA & b) {
                 for (const NFA::Edge & eb : b.out[qb]) {
                     const bool apart = (ea.place == Place::Within && eb.place == Place::Outside)
                                        || (ea.place == Place::Outside && eb.place == Place::Within);
-                    if (eb.kind == NFA::Kind::Chars && !apart && ea.chars.intersects(eb.chars)) {
+                    if (eb.kind == NFA::Kind::Chars && !apart && ea.chars->intersects(*eb.chars)) {
                         visit(State{ea.to, eb.to, false});
                     }
                 }
@@ -153,12 +179,13 @@ enum class Side {Before, After};
 
 class NFABuilder {
 public:
-    NFABuilder(CharSetAnalysis & sets) : mSets(sets) {}
+    NFABuilder(CharSetAnalysis & sets, NFAArena & arena, std::deque<UCD::UnicodeSet> & store)
+    : mSets(sets), mArena(arena), mStore(store) {}
     // An automaton for the pattern in the forward direction (nullptr: empty);
     // with key, of a text to replace (its edges within a run).
     NFA build(const RE * re, Side side, bool key = false) {
         mKey = key;
-        NFA n;
+        NFA n(mArena);
         n.start = n.addState();
         n.accept = n.addState();
         if (re) {
@@ -172,9 +199,11 @@ private:
     void build(NFA & n, const RE * re, unsigned from, unsigned to, Side side);
     void anyString(NFA & n, unsigned from, unsigned to) {
         n.addEdge(from, to, NFA::Kind::Epsilon);
-        n.addEdge(to, to, NFA::Kind::Chars, AllCodepoints);
+        n.addEdge(to, to, NFA::Kind::Chars, &AllCodepoints);
     }
     CharSetAnalysis & mSets;
+    NFAArena & mArena;                      // (the automata)
+    std::deque<UCD::UnicodeSet> & mStore;   // (the sets of their edges)
     bool mKey = false;
 };
 
@@ -187,7 +216,8 @@ void NFABuilder::build(NFA & n, const RE * re, unsigned from, unsigned to, Side 
         const Place place = mKey ? Place::Within : marksFilterRunOutside(chars) ? Place::Outside : Place::Any;
         //  (The mark, not a character of the text, as the edge records it.)
         if (place == Place::Outside) chars = chars - UCD::UnicodeSet(FilterRunOutsideMark);
-        n.addEdge(from, to, NFA::Kind::Chars, std::move(chars), place);
+        mStore.push_back(std::move(chars));
+        n.addEdge(from, to, NFA::Kind::Chars, &mStore.back(), place);
     } else if (isa<Start>(re)) {
         // The start of the text, which cannot follow a position.
         if (side == Side::Before) n.addEdge(from, to, NFA::Kind::Boundary);
@@ -246,7 +276,12 @@ void NFABuilder::build(NFA & n, const RE * re, unsigned from, unsigned to, Side 
 
 struct RuleOverlapAnalysis::Impl {
     CharSetAnalysis sets;
-    NFABuilder builder{sets};
+    //  (The arenas and sets are declared before the automata, which are
+    //  destroyed first.)
+    NFAArena arena;                         // the automata of the rules
+    NFAArena scratch;                       // those of a test (ScratchScope)
+    std::deque<UCD::UnicodeSet> edgeSets;   // the sets of their edges
+    NFABuilder builder{sets, arena, edgeSets};
     struct RuleAutomata {
         NFA before;     // the reversed before context
         NFA after;      // the text to replace followed by the after context
@@ -260,7 +295,6 @@ struct RuleOverlapAnalysis::Impl {
         auto f = automata.find(r);
         if (f != automata.end()) return f->second;
         const RuleSide * src = r->getLeftSide();
-        RuleAutomata a;
         RE * before = src->getBeforeContext();
         RE * text = src->getText();
         // ^ at the start of the text to replace (^ x → y) is a before context.
@@ -275,11 +309,12 @@ struct RuleOverlapAnalysis::Impl {
                 }
             }
         }
-        a.beforeContext = builder.build(before, Side::Before);
-        a.before = reverse(a.beforeContext);
-        a.key = builder.build(text, Side::After, true);
-        a.afterContext = builder.build(src->getAfterContext(), Side::After);
-        a.after = concat(a.key, a.afterContext);
+        NFA beforeContext = builder.build(before, Side::Before);
+        NFA reversed = reverse(beforeContext, arena);
+        NFA key = builder.build(text, Side::After, true);
+        NFA afterContext = builder.build(src->getAfterContext(), Side::After);
+        NFA after = concat(key, afterContext, arena);
+        RuleAutomata a{std::move(reversed), std::move(after), std::move(key), std::move(afterContext), std::move(beforeContext)};
         return automata.emplace(r, std::move(a)).first->second;
     }
 };
@@ -307,7 +342,7 @@ RuleOverlapAnalysis::Leading RuleOverlapAnalysis::leading(const ConversionRule *
     for (const unsigned q : closure(after, {after.start})) {
         if (q == after.accept) l.mayBeEmpty = true;
         for (const NFA::Edge & e : after.out[q]) {
-            if (e.kind == NFA::Kind::Chars) l.chars = l.chars + e.chars;
+            if (e.kind == NFA::Kind::Chars) l.chars = l.chars + *e.chars;
         }
     }
     return l;
@@ -321,13 +356,13 @@ UCD::UnicodeSet RuleOverlapAnalysis::within(const ConversionRule * r) {
     std::vector<unsigned> targets;
     for (unsigned q = 0; q < key.out.size(); q++) {
         for (const NFA::Edge & e : key.out[q]) {
-            if ((e.kind == NFA::Kind::Chars) && !e.chars.empty()) targets.push_back(e.to);
+            if ((e.kind == NFA::Kind::Chars) && !e.chars->empty()) targets.push_back(e.to);
         }
     }
     UCD::UnicodeSet chars;
     for (const unsigned q : closure(key, targets)) {
         for (const NFA::Edge & e : key.out[q]) {
-            if (e.kind == NFA::Kind::Chars) chars = chars + e.chars;
+            if (e.kind == NFA::Kind::Chars) chars = chars + *e.chars;
         }
     }
     return chars;
@@ -340,13 +375,16 @@ RuleOverlapAnalysis::~RuleOverlapAnalysis() = default;
 bool RuleOverlapAnalysis::mayOverlap(const ConversionRule * r1, const ConversionRule * r2) {
     const auto & a1 = mImpl->get(r1);
     const auto & a2 = mImpl->get(r2);
-    return compatible(a1.after, a2.after) && compatible(a1.before, a2.before);
+    NFAArena & scratch = mImpl->scratch;
+    ScratchScope scope{scratch};
+    return compatible(a1.after, a2.after, scratch) && compatible(a1.before, a2.before, scratch);
 }
 
 bool RuleOverlapAnalysis::mayMatchWithin(const ConversionRule * s, const ConversionRule * r) {
     const auto & as = mImpl->get(s);
     const auto & ar = mImpl->get(r);
     const NFA & key = ar.key;
+    NFAArena & scratch = mImpl->scratch;
     // A position within a match of the text to replace of r follows a
     // character edge e of its automaton and precedes at least one character.
     // The text before the position ends with a match of the before context
@@ -355,19 +393,22 @@ bool RuleOverlapAnalysis::mayMatchWithin(const ConversionRule * s, const Convers
     // after context.
     for (unsigned q = 0; q < key.out.size(); q++) {
         for (const NFA::Edge & e : key.out[q]) {
-            if (e.kind != NFA::Kind::Chars || e.chars.empty()) continue;
+            if (e.kind != NFA::Kind::Chars || e.chars->empty()) continue;
+            //  (The automata of this edge are released at the end of the
+            //  iteration.)
+            ScratchScope scope{scratch};
             // The prefix: the key with its accepting state replaced by one
             // reached only by e.
-            NFA prefix = key;
+            NFA prefix(key, scratch);
             const unsigned end = prefix.addState();
             prefix.addEdge(q, end, NFA::Kind::Chars, e.chars, e.place);
             prefix.accept = end;
-            const NFA behind = reverse(concat(ar.beforeContext, prefix));
-            if (!compatible(as.before, behind)) continue;
+            const NFA behind = reverse(concat(ar.beforeContext, prefix, scratch), scratch);
+            if (!compatible(as.before, behind, scratch)) continue;
             // The suffix: paths of the key from e.to with at least one
             // character, using two copies of the states (before and after
             // a character has been matched).
-            NFA suffix;
+            NFA suffix(scratch);
             const unsigned states = static_cast<unsigned>(key.out.size());
             for (unsigned i = 0; i < 2 * states; i++) suffix.addState();
             for (unsigned p = 0; p < states; p++) {
@@ -383,8 +424,8 @@ bool RuleOverlapAnalysis::mayMatchWithin(const ConversionRule * s, const Convers
             }
             suffix.start = e.to;
             suffix.accept = key.accept + states;
-            const NFA ahead = concat(suffix, ar.afterContext);
-            if (compatible(as.after, ahead)) return true;
+            const NFA ahead = concat(suffix, ar.afterContext, scratch);
+            if (compatible(as.after, ahead, scratch)) return true;
         }
     }
     return false;

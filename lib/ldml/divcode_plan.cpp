@@ -742,7 +742,7 @@ DivCodePlan planDivCodeGroup(const TransformStep & step, const DivCodeOptions & 
                     holdsSet(sources[j].after.items[0], a, ab);
                     std::vector<UCD::UnicodeSet> refined;
                     for (const UCD::UnicodeSet & r : sets) {
-                        if (!(r & a).empty()) refined.push_back(r & a);
+                        if (r.intersects(a)) refined.push_back(r & a);
                         if (!(r - a).empty()) refined.push_back(r - a);
                     }
                     sets = std::move(refined);
@@ -768,7 +768,7 @@ DivCodePlan planDivCodeGroup(const TransformStep & step, const DivCodeOptions & 
             auto test = [&](const DivContextItem & item, const UCD::UnicodeSet & chars, bool boundary) {
                 UCD::UnicodeSet in; bool inBoundary;
                 holdsSet(item, in, inBoundary);
-                const bool some = !(chars & in).empty() || (boundary && inBoundary);
+                const bool some = chars.intersects(in) || (boundary && inBoundary);
                 const bool every = chars.subset(in) && (!boundary || inBoundary);
                 return every ? 1 : some ? -1 : 0;
             };
@@ -827,7 +827,7 @@ DivCodePlan planDivCodeGroup(const TransformStep & step, const DivCodeOptions & 
                             //  (A match beyond the text: only if it cannot match.)
                             bool can = true;
                             for (size_t k = 0; k + p < text.size() && can; k++) can = src.text[k].contains(text[p + k]);
-                            if (can && !(src.text[text.size() - p] & current.items[0].first).empty()) {ok = false; why = "a match beyond the text";}
+                            if (can && src.text[text.size() - p].intersects(current.items[0].first)) {ok = false; why = "a match beyond the text";}
                             continue;
                         }
                         bool textMatches = true;

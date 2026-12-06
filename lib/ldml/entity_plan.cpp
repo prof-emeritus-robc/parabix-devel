@@ -16,6 +16,7 @@
 #include <ldml/transform_rules_printer.h>
 #include <re/adt/adt.h>
 #include "charset_analysis.h"
+#include "set_index.h"
 
 using namespace llvm;
 using namespace re;
@@ -633,20 +634,29 @@ void GroupPlanner::overlaps() {
     }
     auto mayBeginWithin = [&](size_t i, size_t j) {
         //  A match of j of one character, or beginning at the last position of i.
-        if (!(singleFirst[j] & innerChars[i]).empty()) return true;
-        if (!(firstChars[j] & lastChars[i]).empty()) return true;
+        if (singleFirst[j].intersects(innerChars[i])) return true;
+        if (firstChars[j].intersects(lastChars[i])) return true;
         for (const Pair & a : innerPairs[i]) {
             for (const Pair & b : firstPairs[j]) {
-                if (!(a.first & b.first).empty() && !(a.second & b.second).empty()) return true;
+                if (a.first.intersects(b.first) && a.second.intersects(b.second)) return true;
             }
         }
         return false;
     };
+    //  mayBeginWithin(i, j) requires a first character of j (firstChars[j],
+    //  which includes singleFirst[j] and the first sets of firstPairs[j]) to
+    //  meet a character of i after its first (innerChars[i], which includes
+    //  lastChars[i] and the first sets of innerPairs[i]): the rules j are
+    //  found by an index of their first characters, in order, not by testing
+    //  every pair.
+    SetIndex firstIndex;
+    for (size_t j = 0; j < n; j++) firstIndex.add(firstChars[j]);
+    firstIndex.build();
     P.mayBeginWithin.assign(n, {});
     P.mayBeginWithinPruned.assign(n, {});
     for (size_t i = 0; i < n; i++) {
         if (P.rules[i].maxLength < 2) continue;
-        for (size_t j = 0; j < n; j++) {
+        for (size_t j : firstIndex.meeting(innerChars[i])) {
             if (!mayBeginWithin(i, j)) continue;
             P.mayBeginWithin[i].push_back(j);
             const EntityRule & rj = P.rules[j];
@@ -656,7 +666,7 @@ void GroupPlanner::overlaps() {
                 if (b.kind == EntityItem::Kind::Boundary) {
                     pruned = true;
                 } else {
-                    pruned = (itemAll(b) & all[i]).empty();
+                    pruned = !itemAll(b).intersects(all[i]);
                 }
             }
             if (!pruned) P.mayBeginWithinPruned[i].push_back(j);
@@ -784,7 +794,7 @@ void GroupPlanner::beforeStates() {
     for (EntityGroupPlan::BeforeState & s : P.beforeStates) {
         const UCD::UnicodeSet C = s.entity == NoEntity ? UCD::UnicodeSet() : P.entities[s.entity].chars;
         //  (a)
-        s.textDisjoint = (C & textChars).empty();
+        s.textDisjoint = !C.intersects(textChars);
         if (!s.textDisjoint) s.notes.push_back("characters of texts in the set: " + std::to_string((C & textChars).count()));
         //  (b)
         s.resultsOutside = true;
@@ -817,7 +827,7 @@ void GroupPlanner::beforeStates() {
                     (e.before.size() == 1 && e.before.front().kind == EntityItem::Kind::Entity && e.before.front().entity == s.entity);
                 if (!eState) continue;
                 size_t k = 0;
-                while (k < e.items.size() && e.items[k].optional && (itemFirst(e.items[k]) & rFirst).empty()) k++;
+                while (k < e.items.size() && e.items[k].optional && !itemFirst(e.items[k]).intersects(rFirst)) k++;
                 const std::vector<EntityItem> rest(e.items.begin() + k, e.items.end());
                 if (sameItems(rest, r.items)) shadowed = true;
             }

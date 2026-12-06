@@ -1,5 +1,6 @@
 #include <kernel/pipeline/driver/orc_jit_backend.h>
 #include <kernel/pipeline/driver/cpudriver.h>
+#include <kernel/pipeline/driver/compile_statistics.h>
 #include <kernel/core/kernel_compiler.h>
 #include <kernel/core/idisa_target.h>
 #include <toolchain/toolchain.h>
@@ -52,6 +53,13 @@ using namespace llvm::orc;
 using namespace kernel;
 
 using AttrId = kernel::Attribute::KindId;
+
+namespace kernel {
+CompileStatistics & compileStatistics() {
+    static CompileStatistics stats;
+    return stats;
+}
+}
 
 // Module::setTargetTriple took a StringRef prior to LLVM 21 and takes a Triple from LLVM 21 onward.
 template <typename ModulePtr>
@@ -644,6 +652,7 @@ public:
 
                     if (LLVM_LIKELY(WorkQueue.pop(toExecute, taskIndex))) {
 
+                        const uint64_t taskStart = CompileStatistics::now();
                         switch (toExecute.TypeId) {
                             case CPUDriverTaskType::Declaration:
                                 assert (taskIndex != std::numeric_limits<size_t>::max());
@@ -657,6 +666,7 @@ public:
                                 WorkQueue.decrementTaskFlightCount(taskIndex);
                                 break;
                         }
+                        compileStatistics().recordTask(taskStart, CompileStatistics::now(), toExecute.Target->getName());
 
                     } else {
                         return;
@@ -687,7 +697,11 @@ public:
         // called more than once over the compiler's lifetime (e.g. nested grep compiles
         // and immediately runs a small sub-pipeline per directory/.gitignore file, so
         // waitUntilCompleted() is invoked repeatedly against the same shared pool).
+        CompileStatistics & stats = compileStatistics();
+        const uint64_t waitStart = CompileStatistics::now();
         WorkQueue.waitForDrain();
+        const uint64_t linkStart = CompileStatistics::now();
+        stats.waitNs += linkStart - waitStart;
 
         for (auto & C : Contexts) {
             auto & S = C->NewSymbolList;
@@ -720,6 +734,7 @@ public:
             report_fatal_error(sym.takeError());
         }
         JITMemoryManager.finalizeExecSlabs();
+        stats.linkNs += CompileStatistics::now() - linkStart;
         printDebugOutput();
         return sym->toPtr<void*>();
 
@@ -849,6 +864,7 @@ private:
                 Target->copyInternalScalarsFrom(*other);
                 Target->setSharedStateType(other->getSharedStateType());
                 Target->setThreadLocalStateType(other->getThreadLocalStateType());
+                compileStatistics().dedupedKernels++;
                 return true;
             } else {
                 // We haven't yet finished declaring the other instance of this one. Re-add this
@@ -878,7 +894,10 @@ private:
         } else if (LLVM_LIKELY(ObjectCache && Target->isCachable())) {
             std::unique_ptr<MemoryBuffer> cached;
             std::unique_ptr<Module> M;
+            const uint64_t lookupStart = CompileStatistics::now();
             std::tie(cached, M) = ObjectCache->loadCachedObjectFile(builder, Target);
+            const uint64_t lookupEnd = CompileStatistics::now();
+            compileStatistics().cacheLookupNs += lookupEnd - lookupStart;
             if (M) {
 
                 setModuleTargetTriple(M, TM->getTargetTriple());
@@ -895,11 +914,14 @@ private:
                 auto & linker = Engine->getObjLinkingLayer();
                 auto & JITLib = Engine->getMainJITDylib();
                 cantFail(linker.add(JITLib, std::move(cached)));
+                compileStatistics().cachedKernels++;
+                compileStatistics().cachedLoadNs += CompileStatistics::now() - lookupEnd;
                 goto record_decl;
             }
         }
 
         BEGIN_SCOPED_REGION
+        const uint64_t declareStart = CompileStatistics::now();
         Module * const M = Target->makeEmptyModule(builder); assert (M);
         setModuleTargetTriple(M, TM->getTargetTriple());
         M->setDataLayout(ctx.DataLayout);
@@ -908,6 +930,7 @@ private:
         ctx.Engine = Engine;
         Target->declareStateTypes(builder);
         pendingObjectModule = M;
+        compileStatistics().declareNs += CompileStatistics::now() - declareStart;
         END_SCOPED_REGION
 
 record_decl:
@@ -980,13 +1003,17 @@ record_decl:
         SmallVector<char, 0> IROutput;
         SmallVector<char, 0> OptIROutput;
 
+        CompileStatistics & stats = compileStatistics();
+
         BEGIN_SCOPED_REGION
         NamedRegionTimer T(Target->getSignature(), Target->getName(),
                            "Kernel", "Kernel Generation",
                            codegen::TimeKernelsIsEnabled);
 
 
+        const uint64_t generateStart = CompileStatistics::now();
         Target->generateKernel(builder, TM, GlobalValue::ExternalLinkage);
+        stats.generateNs += CompileStatistics::now() - generateStart;
 
         if (LLVM_UNLIKELY(verification.Object != nullptr)) {
             // -VerifyCache: a mismatch is a fatal error; an entry without a hash is recompiled.
@@ -1002,9 +1029,11 @@ record_decl:
             ParabixObjectCache::recordIRHash(*M);
         }
 
+        const uint64_t optimizeStart = CompileStatistics::now();
         Kernel::SelectedOptimizationPasses passes;
         Target->addOptimizationPasses(builder, passes);
         BaseDriver::runAllOptimizationPasses(builder, passes, TM, IROutput, OptIROutput);
+        stats.optimizeNs += CompileStatistics::now() - optimizeStart;
 
         END_SCOPED_REGION
 
@@ -1017,6 +1046,7 @@ record_decl:
         // every kernel avoids reintroducing that kind of silent inconsistency.
         TM->setOptLevel(codegen::BackEndOptLevel);
 
+        const uint64_t codegenStart = CompileStatistics::now();
         legacy::PassManager PM;
 
         SmallVector<char, 0> ASMOutput;
@@ -1082,15 +1112,21 @@ record_decl:
 
         assert (objCode.get());
 
+        const uint64_t saveStart = CompileStatistics::now();
+        stats.codegenNs += saveStart - codegenStart;
         if (LLVM_LIKELY(ObjectCache && Target->isCachable())) {
             ObjectCache->saveCachedObjectFile(*M, objCode->getMemBufferRef());
         }
 
         delete M;
 
+        const uint64_t addStart = CompileStatistics::now();
+        stats.cacheSaveNs += addStart - saveStart;
         auto & linker = Engine->getObjLinkingLayer();
         auto & JITLib = Engine->getMainJITDylib();
         cantFail(linker.add(JITLib, std::move(objCode)));
+        stats.objectAddNs += CompileStatistics::now() - addStart;
+        stats.compiledKernels++;
 
         if (LLVM_UNLIKELY(IROutput.size() || OptIROutput.size() || ASMOutput.size())) {
             recordDebugPrintResult(Target, std::move(IROutput), std::move(OptIROutput), std::move(ASMOutput));
@@ -1099,6 +1135,11 @@ record_decl:
 
     void materializeMain(CPUDriverContext & C, Kernel * Target) {
 
+        const uint64_t mainStart = CompileStatistics::now();
+        struct MainTime {
+            uint64_t start;
+            ~MainTime() {compileStatistics().mainNs += CompileStatistics::now() - start; compileStatistics().mainFunctions++;}
+        } mainTime{mainStart};
         TargetMachine * const TM = C.TargetMachine.get();
         auto M = std::make_unique<Module>("main", C);
         setModuleTargetTriple(M, TM->getTargetTriple());
@@ -1305,6 +1346,7 @@ OrcJITBackend::OrcJITBackend(CPUDriver & driver)
    // Builder.setNumCompileThreads(0);
     Builder.setCompileFunctionCreator(nullptr);
 
+    compileStatistics().threads = numOfThreads;
     mCPUDriverCompiler = std::make_unique<CPUDriverCompiler>(
                                   llvm::hardware_concurrency(numOfThreads),
                                   *Builder.getJITTargetMachineBuilder(), features,

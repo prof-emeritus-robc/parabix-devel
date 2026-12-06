@@ -157,6 +157,7 @@
 #include <ucd/algo/normalization.h>
 #include <ucd/data/PropertyObjectTable.h>
 #include "icu_transform.h"
+#include "xlit_phases.h"
 #include <regex>
 #include <functional>
 #include <optional>
@@ -176,6 +177,11 @@ static cl::opt<std::string> TransformsDir("transforms-dir", cl::desc("Directory 
 static cl::opt<std::string> RulesFile("rules-file", cl::desc("File of LDML transform rules (plain tRule text) to parse and compile, applied "
                                                               "in place of a named transform"),
                                       cl::init(""), cl::cat(XlitOptions));
+static cl::opt<bool> TimePhases("time-phases",
+    cl::desc("Report on stderr where the time of the run goes: the phases of the run (loading the registry, analyzing "
+             "each transform and its passes, building the pipeline, compiling it, running it) and the work of the "
+             "compile threads (cache lookups, IR generation, optimization, code generation; see xlit_phases.h)"),
+    cl::init(false), cl::cat(XlitOptions));
 static cl::opt<bool> ListTransforms("list-transforms", cl::desc("List the known transform names and exit"),
                                     cl::init(false), cl::cat(XlitOptions));
 static cl::opt<bool> CorrectionKernels("correction-kernels",
@@ -737,7 +743,15 @@ static StreamSet * directPipeline(PipelineBuilder & P, Transform t, StreamSet * 
     return OutputBytes;
 }
 
+//  The pipeline P compiled (a phase of --time-phases).
+template <typename Builder>
+static auto compilePipeline(Builder & P) {
+    xlit::PhaseScope phase(xlit::PhaseKind::Compile, "compile the pipeline");
+    return P.compile();
+}
+
 static TransformFunctionType generatePipeline(CPUDriver & driver, Transform t) {
+    xlit::PhaseScope phase(xlit::PhaseKind::Build, "build the pipeline");
     auto P = CreatePipeline(driver, Input<uint32_t>("useMMap"), Input<uint32_t>("inputFileDescriptor"), Input<uint32_t>("outputFD"));
     Scalar * const fileDescriptor = P.getInputScalar("inputFileDescriptor");
 
@@ -748,7 +762,7 @@ static TransformFunctionType generatePipeline(CPUDriver & driver, Transform t) {
 
     StreamSet * const OutputBytes = directPipeline(P, t, ByteStream);
     P.CreateKernelCall<FDSinkKernel>(P.getInputScalar("outputFD"), OutputBytes);
-    return P.compile();
+    return compilePipeline(P);
 }
 
 static void listTransforms(const ldml::TransformRegistry & registry) {
@@ -1022,8 +1036,11 @@ const TransformAnalysis & TransformAnalyzer::analyze(const ldml::TransformEntry 
         return mResults.emplace(name, std::move(a)).first->second;
     }
     mInProgress.insert(name);
+    xlit::PhaseScope phase(xlit::PhaseKind::Analysis, "analyze " + name);
     try {
-        const std::vector<ldml::Rule *> parsed = ldml::parseTransformRules(ldml::extractTRules(readFile(entry->file)));
+        const std::vector<ldml::Rule *> parsed = xlit::timedPhase(xlit::PhaseKind::Analysis, "parse the rules", [&] {
+            return ldml::parseTransformRules(ldml::extractTRules(readFile(entry->file)));
+        });
         a = analyzeRules(parsed, entry->direction);
         if (OnlyGroup > 0 && name == OnlyGroupTransform) restrictToGroup(a, OnlyGroup);
     } catch (const std::exception & e) {
@@ -1117,6 +1134,7 @@ const TransformAnalyzer::ShapeGroups & TransformAnalyzer::shapeGroupsOf(const ld
     const std::string & name = entry->canonicalName;
     auto f = mShapeGroups.find(name);
     if (f != mShapeGroups.end()) return f->second;
+    xlit::PhaseScope phase(xlit::PhaseKind::Analysis, "shape groups of " + name);
     ShapeGroups g;
     try {
         g.steps = shapeGroups(entry);
@@ -1155,6 +1173,7 @@ const TransformAnalyzer::ShapeSegments & TransformAnalyzer::shapeSegmentsOf(cons
     const std::string & name = entry->canonicalName;
     auto f = mShapeSegments.find(name);
     if (f != mShapeSegments.end()) return f->second;
+    xlit::PhaseScope phase(xlit::PhaseKind::Analysis, "shape segments of " + name);
     ShapeSegments s;
     //  (The rules as shapeGroups extracts them; none if they are not loaded,
     //  as its steps.)
@@ -1552,32 +1571,34 @@ TransformAnalysis TransformAnalyzer::analyzeRules(const std::vector<ldml::Rule *
         std::vector<ldml::Rule *> rules = direction == ldml::TransformDirection::Forward
                                           ? ldml::ExtractForwardRules(parsed) : ldml::ExtractReverseBackwardRules(parsed);
         //  (First: rules that never apply are left out of every analysis.)
-        if (RemoveUnreachable) rules = ldml::RemoveUnreachableRules(rules);
+        if (RemoveUnreachable) rules = xlit::timedPhase(xlit::PhaseKind::Analysis, "RemoveUnreachableRules", [&] {return ldml::RemoveUnreachableRules(rules);});
         const std::vector<ldml::Rule *> extracted = rules;
         //  (First: the breathing marks are recognised by the form of the rules as
         //  given; see ldml::RewriteBreathingMarks.)
-        if (BreathingMarks) rules = ldml::RewriteBreathingMarks(rules);
+        if (BreathingMarks) rules = xlit::timedPhase(xlit::PhaseKind::Analysis, "RewriteBreathingMarks", [&] {return ldml::RewriteBreathingMarks(rules);});
         //  (On the rules as given: the later passes restate rules with contexts
         //  of large sets, e.g. DisambiguateOrder's negated after contexts, which
         //  would join the components.)
-        if (SplitComponents > 0) rules = ldml::SplitIndependentComponents(rules, SplitComponents);
-        rules = ldml::MoveTextAnchors(rules);
-        rules = ldml::EnumerateRepeatedCaptures(rules);
+        if (SplitComponents > 0) rules = xlit::timedPhase(xlit::PhaseKind::Analysis, "SplitIndependentComponents", [&] {return ldml::SplitIndependentComponents(rules, SplitComponents);});
+        rules = xlit::timedPhase(xlit::PhaseKind::Analysis, "MoveTextAnchors", [&] {return ldml::MoveTextAnchors(rules);});
+        rules = xlit::timedPhase(xlit::PhaseKind::Analysis, "EnumerateRepeatedCaptures", [&] {return ldml::EnumerateRepeatedCaptures(rules);});
         //  (Set aside before revisits are composed: see ldml::FrontLetterRevisits.)
         const ldml::FrontLetterFamilies frontLetters = ldml::SetAsideFrontLetterRevisits(rules);
         //  (Before revisits are composed: a result calling a function may have
         //  text to revisit.)
         ldml::FunctionCallStats cstats;
+        xlit::PhaseScope expandCalls(xlit::PhaseKind::Analysis, "ExpandFunctionCalls");
         rules = ldml::ExpandFunctionCalls(rules, [&](const ldml::TransformID & t, const UCD::UnicodeSet & chars,
                                                      std::vector<std::pair<UCD::UnicodeSet, std::u32string>> & groups,
                                                      UCD::UnicodeSet & unchanged, std::string & reason) {
             return evaluateFunction(t, chars, groups, unchanged, reason);
         }, &cstats);
+        expandCalls.stop();
         //  (Before revisits are composed: see ldml::MarkRunMoves.)
-        rules = ldml::MarkRunMoves(rules);
+        rules = xlit::timedPhase(xlit::PhaseKind::Analysis, "MarkRunMoves", [&] {return ldml::MarkRunMoves(rules);});
         ldml::RevisitStats rstats;
         rstats.keepRecords = RevisitReport;
-        rules = ldml::ComposeRevisits(rules, &rstats);
+        rules = xlit::timedPhase(xlit::PhaseKind::Analysis, "ComposeRevisits", [&] {return ldml::ComposeRevisits(rules, &rstats);});
         for (const ldml::RevisitRecord & r : rstats.records) a.revisitReport.push_back(revisitRecordJSON(r));
         //  (The mark run edits keep their form; see ldml::SetAsideMarkRunGroups.)
         const ldml::MarkRunGroups markRunGroups = ldml::SetAsideMarkRunGroups(rules);
@@ -1586,20 +1607,21 @@ TransformAnalysis TransformAnalyzer::analyzeRules(const std::vector<ldml::Rule *
         //  rules, rather than insertion rules or rules with the capture as a
         //  before context, other than (X) X+.)
         if (!DisableCaptureSimplification) {
+            xlit::PhaseScope phase(xlit::PhaseKind::Analysis, "capture simplification");
             rules = ldml::RemoveUnreferencedCaptures(rules);
             rules = ldml::FixedCaptureElimination(rules);
             rules = ldml::TrivialCaptureElimination(rules, nullptr, false, false);
             rules = ldml::NullableCaptureElimination(rules);
         }
-        rules = ldml::SplitLeadingRuns(rules);
-        rules = ldml::SplitMiddleRuns(rules);
-        rules = ldml::ExpandContextCaptureStrings(rules);
+        rules = xlit::timedPhase(xlit::PhaseKind::Analysis, "SplitLeadingRuns", [&] {return ldml::SplitLeadingRuns(rules);});
+        rules = xlit::timedPhase(xlit::PhaseKind::Analysis, "SplitMiddleRuns", [&] {return ldml::SplitMiddleRuns(rules);});
+        rules = xlit::timedPhase(xlit::PhaseKind::Analysis, "ExpandContextCaptureStrings", [&] {return ldml::ExpandContextCaptureStrings(rules);});
         ldml::FiniteTextStats fstats;
-        rules = ldml::ExpandFiniteTexts(rules, &fstats);
+        rules = xlit::timedPhase(xlit::PhaseKind::Analysis, "ExpandFiniteTexts", [&] {return ldml::ExpandFiniteTexts(rules, &fstats);});
         ldml::DisambiguationStats dstats;
-        rules = ldml::DisambiguateOrder(rules, &dstats);
+        rules = xlit::timedPhase(xlit::PhaseKind::Analysis, "DisambiguateOrder", [&] {return ldml::DisambiguateOrder(rules, &dstats);});
         ldml::RestoreMarkRunGroups(rules, markRunGroups);
-        a.plan = ldml::planTransform(rules);
+        a.plan = xlit::timedPhase(xlit::PhaseKind::Analysis, "planTransform", [&] {return ldml::planTransform(rules);});
         translateCaptureContexts(a.plan);
         //  The MultipleCaptureMultipleReplacement rules whose before contexts may
         //  match differently in the converted text (see captureContextProblems)
@@ -1619,13 +1641,15 @@ TransformAnalysis TransformAnalyzer::analyzeRules(const std::vector<ldml::Rule *
                 }
             }
             if (!converted.empty()) {
-                a.plan = ldml::planTransform(rules, &converted);
+                a.plan = xlit::timedPhase(xlit::PhaseKind::Analysis, "planTransform (capture strings)", [&] {return ldml::planTransform(rules, &converted);});
                 translateCaptureContexts(a.plan);
             }
         }
         attachFrontLetters(a.plan, frontLetters);
+        xlit::PhaseScope normalization(xlit::PhaseKind::Analysis, "normalization steps (NFD before, unobserved)");
         setNFD_Before(a.plan, extracted, mNFD_Status);
         if (NormalizationPeephole && UnobservedNormalization) setNormalizationUnobserved(a.plan, extracted, mNormalizationSteps);
+        normalization.stop();
         //  The pairs left to priority by DisambiguateOrder, as string rules of
         //  the same group (see ldml::TransformStep::stringPriority).
         for (const auto & pr : dstats.prioritized) {
@@ -1689,14 +1713,18 @@ TransformAnalysis TransformAnalyzer::analyzeRules(const std::vector<ldml::Rule *
                 }
             }
         }
+        xlit::PhaseScope checks(xlit::PhaseKind::Analysis, "context and mark problems");
         for (const ldml::TransformStep & step : a.plan.steps) {
             captureContextProblems(step, a.plan.problems);
             insertionContextProblems(step, a.plan.problems);
             lookaheadContextProblems(step, a.plan.problems);
         }
         blockingMarkProblems(a.plan, mRegistry, a.plan.problems);
+        checks.stop();
         a.problems = a.plan.problems;
-        if (EntityGroups != cl::boolOrDefault::BOU_FALSE) alignEntityGroups(extracted, a);
+        if (EntityGroups != cl::boolOrDefault::BOU_FALSE) {
+            xlit::timedPhase(xlit::PhaseKind::Analysis, "alignEntityGroups", [&] {alignEntityGroups(extracted, a); return 0;});
+        }
         //  The bit changes of the subgroups of a group are combined, assuming that
         //  no two rules of a group may apply at the same position.
         if (dstats.overlapsAfter > 0) {
@@ -1720,6 +1748,7 @@ TransformAnalysis TransformAnalyzer::analyzeRules(const std::vector<ldml::Rule *
 }
 
 TransformAnalysis TransformAnalyzer::analyzeRulesFile(const std::vector<ldml::Rule *> & parsed) {
+    xlit::PhaseScope phase(xlit::PhaseKind::Analysis, "analyze the rules file");
     return analyzeRules(parsed, ldml::TransformDirection::Forward);
 }
 
@@ -15325,6 +15354,7 @@ static const TransformAnalyzer::ShapeChoice & shapeChoice(const ldml::TransformR
                                                           const ldml::TransformEntry * entry) {
     auto f = analyzer.mShapeChoices.find(entry->canonicalName);
     if (f != analyzer.mShapeChoices.end()) return f->second;
+    xlit::PhaseScope phase(xlit::PhaseKind::Analysis, "shape choice of " + entry->canonicalName);
     TransformAnalyzer::ShapeChoice choice;
     const TransformAnalysis & a = analyzer.analyze(entry);
     //  (--only-group: the group by the regular plan, its shape groups being
@@ -15573,6 +15603,7 @@ const TransformAnalyzer::Mode & TransformAnalyzer::mode(const ldml::TransformEnt
     const std::string name = entry->canonicalName;
     auto f = mModes.find(name);
     if (f != mModes.end()) return f->second;
+    xlit::PhaseScope phase(xlit::PhaseKind::Analysis, "mode of " + name);
     Mode m;
     m.utf8 = true;
     auto unicode = [&](const std::string & why) {
@@ -17412,12 +17443,13 @@ static StreamSet * utf8TransformText(PipelineBuilder & P, const ldml::TransformR
 static TransformFunctionType generateUTF8Pipeline(CPUDriver & driver, const ldml::TransformRegistry & registry,
                                                   TransformAnalyzer & analyzer, const ldml::TransformEntry * entry,
                                                   bool regions = false, bool bounded = false) {
+    xlit::PhaseScope phase(xlit::PhaseKind::Build, "build the pipeline");
     auto P = CreatePipeline(driver, Input<uint32_t>("useMMap"), Input<uint32_t>("inputFileDescriptor"), Input<uint32_t>("outputFD"));
     StreamSet * const ByteStream = P.CreateStreamSet(1, 8);
     P.CreateKernelCall<FDSourceKernel>(P.getInputScalar("useMMap"), P.getInputScalar("inputFileDescriptor"), ByteStream);
     StreamSet * const Result = utf8TransformText(P, registry, analyzer, entry, BasisOf(P, ByteStream), nullptr, regions, bounded);
     P.CreateKernelCall<FDSinkKernel>(P.getInputScalar("outputFD"), BytesOf(P, Result));
-    return P.compile();
+    return compilePipeline(P);
 }
 
 StreamSet * RulePipelineBuilder::transform(const ldml::TransformEntry * entry, StreamSet * U21) {
@@ -18230,6 +18262,7 @@ StreamSet * RulePipelineBuilder::applyAnalysis(const TransformAnalysis & a, Stre
 static TransformFunctionType generateRulePipeline(CPUDriver & driver, const ldml::TransformRegistry & registry,
                                                   TransformAnalyzer & analyzer, const ldml::TransformEntry * entry,
                                                   bool regions = false, bool bounded = false) {
+    xlit::PhaseScope phase(xlit::PhaseKind::Build, "build the pipeline");
     auto P = CreatePipeline(driver, Input<uint32_t>("useMMap"), Input<uint32_t>("inputFileDescriptor"), Input<uint32_t>("outputFD"));
     Scalar * const fileDescriptor = P.getInputScalar("inputFileDescriptor");
     StreamSet * const Source = P.CreateStreamSet(1, 8);
@@ -18243,7 +18276,7 @@ static TransformFunctionType generateRulePipeline(CPUDriver & driver, const ldml
     if (regions) Result = builder.popRegions(Result);
     StreamSet * const OutputBytes = BytesOf(P, UTF8_Of(P, Result));
     P.CreateKernelCall<FDSinkKernel>(P.getInputScalar("outputFD"), OutputBytes);
-    return P.compile();
+    return compilePipeline(P);
 }
 
 //  xlit --kernel-counts: the conversion groups of a transform (of its own
@@ -19961,7 +19994,9 @@ static int printKernelCounts(const ldml::TransformRegistry & registry, const ldm
         return 2;
     }
     toolio::out().flush();   // (not to be written again by a process the driver forks)
+    xlit::PhaseScope driverPhase(xlit::PhaseKind::Compile, "create the JIT driver");
     CPUDriver driver("xlit");
+    driverPhase.stop();
     auto P = CreatePipeline(driver, Input<uint32_t>("useMMap"), Input<uint32_t>("inputFileDescriptor"), Input<uint32_t>("outputFD"));
     Scalar * const fileDescriptor = P.getInputScalar("inputFileDescriptor");
     StreamSet * const Source = P.CreateStreamSet(1, 8);
@@ -20027,6 +20062,7 @@ static int printKernelCounts(const ldml::TransformRegistry & registry, const ldm
 static TransformFunctionType generateRulePipelineFromAnalysis(CPUDriver & driver, const ldml::TransformRegistry & registry,
                                                                TransformAnalyzer & analyzer, const TransformAnalysis & a,
                                                                bool regions = false, bool bounded = false) {
+    xlit::PhaseScope phase(xlit::PhaseKind::Build, "build the pipeline");
     auto P = CreatePipeline(driver, Input<uint32_t>("useMMap"), Input<uint32_t>("inputFileDescriptor"), Input<uint32_t>("outputFD"));
     Scalar * const fileDescriptor = P.getInputScalar("inputFileDescriptor");
     StreamSet * const Source = P.CreateStreamSet(1, 8);
@@ -20040,7 +20076,7 @@ static TransformFunctionType generateRulePipelineFromAnalysis(CPUDriver & driver
     if (regions) Result = builder.popRegions(Result);
     StreamSet * const OutputBytes = BytesOf(P, UTF8_Of(P, Result));
     P.CreateKernelCall<FDSinkKernel>(P.getInputScalar("outputFD"), OutputBytes);
-    return P.compile();
+    return compilePipeline(P);
 }
 
 //  Region scope (see --lines and doc/xlit.md §4): the
@@ -20183,6 +20219,7 @@ static void printRegionScope(const RegionScope & scope) {
 //  line a region of the whole text, see regionScope, or the steps of ICU line
 //  by line, see icuLinesRunner).
 static void applyToInput(const std::function<void (int)> & fn, int fd) {
+    xlit::PhaseScope phase(xlit::PhaseKind::Run, "apply to the input");
     fn(fd);
 }
 
@@ -22377,7 +22414,9 @@ static int divCodeCodes(const ldml::TransformRegistry & registry, const ldml::Tr
     desc += ", \"kernel\": \"" + DivCodeKernel::kernelName(plan.shift, plan.blocks, "U21") + "\"}";
     llvm::errs() << desc << "\n";
     if (!openInputAndOutput(inputFile)) return 1;
+    xlit::PhaseScope driverPhase(xlit::PhaseKind::Compile, "create the JIT driver");
     CPUDriver driver("xlit");
+    driverPhase.stop();
     auto P = CreatePipeline(driver, Input<uint32_t>("useMMap"), Input<uint32_t>("inputFileDescriptor"), Input<uint32_t>("outputFD"));
     StreamSet * const Source = P.CreateStreamSet(1, 8);
     P.CreateKernelCall<FDSourceKernel>(P.getInputScalar("useMMap"), P.getInputScalar("inputFileDescriptor"), Source);
@@ -22389,18 +22428,22 @@ static int divCodeCodes(const ldml::TransformRegistry & registry, const ldml::Tr
     StreamSet * const Dump = P.CreateStreamSet(21, 1);
     P.CreateKernelCall<DivCodeDumpKernel>(Code, Externals, Dump);
     P.CreateKernelCall<FDSinkKernel>(P.getInputScalar("outputFD"), BytesOf(P, UTF8_Of(P, Dump)));
-    TransformFunctionType fn = P.compile();
+    TransformFunctionType fn = compilePipeline(P);
     applyToInput(pipelineRunner(fn), MainInput.fd);
     return finishOutput();
 }
 
 int main(int argc, char *argv[]) {
+    xlit::startPhaseTiming();
     const int status = run(argc, argv);
-    return toolio::finishOutput() ? status : 1;
+    const bool finished = toolio::finishOutput();
+    xlit::reportPhaseTimes(llvm::errs());
+    return finished ? status : 1;
 }
 
 static int run(int argc, char *argv[]) {
     codegen::ParseCommandLineOptions(argc, argv, {&XlitOptions, &toolio::InputOutputOptions, &FocusedTransformOptions(), &codegen::JIT_InfoOptions, &codegen::InstrumentationOptions});
+    if (TimePhases) xlit::enablePhaseTiming();
     if (!checkUseICUForm()) return 1;
 
     ldml::TransformRegistry registry;
@@ -22409,7 +22452,8 @@ static int run(int argc, char *argv[]) {
     std::vector<std::string> warnings;
     // Without the default directory (no CLDR checkout), the built-in transforms
     // are known: reported for a directory given, or a transform not found.
-    const bool dirLoaded = registry.loadDirectory(dir, warnings);
+    const bool dirLoaded = xlit::timedPhase(xlit::PhaseKind::Startup, "load the transform registry",
+                                            [&] {return registry.loadDirectory(dir, warnings);});
     if (!dirLoaded && !TransformsDir.empty()) {
         llvm::errs() << "Warning: cannot read transform directory " << dir << "; only built-in transforms are known.\n";
     }
@@ -22494,7 +22538,9 @@ static int run(int argc, char *argv[]) {
             return finishOutput();
         }
         if (!openInputAndOutput(inputFile)) return 1;
-        CPUDriver driver("xlit");
+        xlit::PhaseScope driverPhase(xlit::PhaseKind::Compile, "create the JIT driver");
+    CPUDriver driver("xlit");
+    driverPhase.stop();
         //  The built-ins ICU applies, as stages (see stagedTransformRunner).
         auto byICU = [&](const ldml::TransformStep & step) {return invokesICUBuiltIn(registry, analyzer, step, &a);};
         if (std::any_of(a.plan.steps.begin(), a.plan.steps.end(), byICU)) {
@@ -22519,6 +22565,7 @@ static int run(int argc, char *argv[]) {
         //  (In UTF-8 mode, where its steps can be: see TransformAnalyzer::mode.)
         //  (Mixed modes: in UTF-8 mode, with Unicode segments where needed.)
         if (UTF8Mode && (MixedModes || (analyzer.modeOf(a).utf8 && !bounded)) && (!regions || regionSeparators() == UCD::UnicodeSet(0x0A))) {
+            xlit::PhaseScope phase(xlit::PhaseKind::Build, "build the pipeline");
             auto P = CreatePipeline(driver, Input<uint32_t>("useMMap"), Input<uint32_t>("inputFileDescriptor"), Input<uint32_t>("outputFD"));
             StreamSet * const ByteStream = P.CreateStreamSet(1, 8);
             P.CreateKernelCall<FDSourceKernel>(P.getInputScalar("useMMap"), P.getInputScalar("inputFileDescriptor"), ByteStream);
@@ -22528,7 +22575,9 @@ static int run(int argc, char *argv[]) {
             if (bounded) builder.boundRegions();
             StreamSet * const Result = builder.applyAnalysis("rules", a, text);
             P.CreateKernelCall<FDSinkKernel>(P.getInputScalar("outputFD"), BytesOf(P, Result));
-            applyToInput(pipelineRunner(P.compile()), MainInput.fd);
+            const TransformFunctionType fn = compilePipeline(P);
+            phase.stop();
+            applyToInput(pipelineRunner(fn), MainInput.fd);
             return finishOutput();
         }
         TransformFunctionType fn = generateRulePipelineFromAnalysis(driver, registry, analyzer, a, regions, bounded);
@@ -22717,7 +22766,9 @@ static int run(int argc, char *argv[]) {
     if ((wholeICU || staged) && !xlit::ICUTransform::available()) return notImplemented(" (and xlit was built without ICU)");
 
     if (!openInputAndOutput(InputFile)) return 1;
+    xlit::PhaseScope driverPhase(xlit::PhaseKind::Compile, "create the JIT driver");
     CPUDriver driver("xlit");
+    driverPhase.stop();
     if (wholeICU) {
         std::string error;
         std::shared_ptr<xlit::ICUTransform> t = icuTransform(registry, analyzer, TransformName, entry, nullptr, error);

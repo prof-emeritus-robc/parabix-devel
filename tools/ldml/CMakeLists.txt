@@ -33,6 +33,7 @@ NAME
     xlit
 SRC
     xlit.cpp
+    xlit_phases.cpp
     icu_transform.cpp
 DEPS
     ldml.transforms

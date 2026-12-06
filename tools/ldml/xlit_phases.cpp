@@ -7,6 +7,7 @@
 #include <kernel/pipeline/driver/compile_statistics.h>
 #include <llvm/Support/Format.h>
 #include <llvm/Support/raw_ostream.h>
+#include <algorithm>
 #include <array>
 #include <memory>
 #include <mutex>
@@ -248,6 +249,33 @@ void reportPhaseTimes(llvm::raw_ostream & out) {
     out << llvm::format("    busy %.3f over %.3f (from %.3f to %.3f): %.2f of %u threads on average\n",
                         seconds(s.busyNs), span, first ? seconds(first - MainStart) : 0.0, last ? seconds(last - MainStart) : 0.0,
                         span > 0 ? seconds(s.busyNs) / span : 0.0, s.threads);
+    if (span > 0) {
+        const double idle = s.threads * span - seconds(s.busyNs);
+        const double barrier = seconds(s.barrierIdleNs);
+        out << llvm::format("    idle %.3f thread-seconds within the span: %.3f at level barriers (the last tasks of a level running),\n"
+                            "    %.3f with no task to start (the levels to come not yet made); %llu tasks requeued\n",
+                            idle, barrier, idle - barrier, (unsigned long long)s.requeues.load());
+    }
+    if (!s.levels.empty()) {
+        //  The levels that lost the most: threads × span - busy.
+        std::vector<size_t> order;
+        for (size_t i = 0; i < s.levels.size(); i++) if (s.levels[i].tasks > 0) order.push_back(i);
+        auto lost = [&](size_t i) {
+            const auto & l = s.levels[i];
+            return s.threads * seconds(l.lastEnd - l.firstStart) - seconds(l.busyNs);
+        };
+        std::sort(order.begin(), order.end(), [&](size_t a, size_t b) {return lost(a) > lost(b);});
+        out << "    " << order.size() << " levels; those losing the most (threads × span - busy):\n";
+        for (size_t k = 0; k < order.size() && k < 8; k++) {
+            const auto & l = s.levels[order[k]];
+            out << llvm::format("      level %4zu: %4llu tasks, %7.3f to %7.3f, busy %7.3f, lost %7.3f, longest %.3f ",
+                                order[k], (unsigned long long)l.tasks, seconds(l.firstStart - MainStart), seconds(l.lastEnd - MainStart),
+                                seconds(l.busyNs), lost(order[k]), seconds(l.longestNs)) << l.longestName << "\n";
+            const auto & t = l.longestTimes;
+            out << llvm::format("        (its declaration %.3f, IR generation %.3f, optimization %.3f, codegen %.3f)\n",
+                                seconds(t.declareNs), seconds(t.generateNs), seconds(t.optimizeNs), seconds(t.codegenNs));
+        }
+    }
     if (s.longestNs > 0) {
         out << llvm::format("    longest task %.3f: ", seconds(s.longestNs)) << s.longestName << "\n";
     }

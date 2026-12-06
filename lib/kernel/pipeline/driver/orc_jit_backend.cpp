@@ -264,6 +264,7 @@ public:
         std::unique_lock<std::mutex> L(mutex);
         for (;;) {
             auto done = StopRequested;
+            bool barrier = false;
             const auto n = TaskQueues.size();
             for (size_t i = 0; i < n; ++i) {
                 auto & Q = TaskQueues[i];
@@ -273,6 +274,7 @@ public:
                         return true;
                     }
                     done = false;
+                    barrier = true;
                     break;
                 }
             }
@@ -281,10 +283,12 @@ public:
                 return false;
             }
 
+            const uint64_t sleepStart = barrier ? CompileStatistics::now() : 0;
             Sleeping++;
             cv.wait(L);
             assert (Sleeping > 0);
             --Sleeping;
+            if (barrier) compileStatistics().barrierIdleNs += CompileStatistics::now() - sleepStart;
         }
     }
 
@@ -666,7 +670,7 @@ public:
                                 WorkQueue.decrementTaskFlightCount(taskIndex);
                                 break;
                         }
-                        compileStatistics().recordTask(taskStart, CompileStatistics::now(), toExecute.Target->getName());
+                        compileStatistics().recordTask(taskStart, CompileStatistics::now(), toExecute.Target->getName(), taskIndex);
 
                     } else {
                         return;
@@ -870,6 +874,7 @@ private:
                 // We haven't yet finished declaring the other instance of this one. Re-add this
                 // to the queue and hope we can continue processing after.
                 CPUDriverTask task(CPUDriverTaskType::Declaration, Target, nullptr);
+                compileStatistics().requeues++;
                 WorkQueue.requeueTask(declLayer, task);
                 return false;
             }
@@ -930,7 +935,8 @@ private:
         ctx.Engine = Engine;
         Target->declareStateTypes(builder);
         pendingObjectModule = M;
-        compileStatistics().declareNs += CompileStatistics::now() - declareStart;
+        CompileStatistics::current.declareNs = CompileStatistics::now() - declareStart;
+        compileStatistics().declareNs += CompileStatistics::current.declareNs;
         END_SCOPED_REGION
 
 record_decl:
@@ -1013,7 +1019,8 @@ record_decl:
 
         const uint64_t generateStart = CompileStatistics::now();
         Target->generateKernel(builder, TM, GlobalValue::ExternalLinkage);
-        stats.generateNs += CompileStatistics::now() - generateStart;
+        CompileStatistics::current.generateNs = CompileStatistics::now() - generateStart;
+        stats.generateNs += CompileStatistics::current.generateNs;
 
         if (LLVM_UNLIKELY(verification.Object != nullptr)) {
             // -VerifyCache: a mismatch is a fatal error; an entry without a hash is recompiled.
@@ -1033,7 +1040,8 @@ record_decl:
         Kernel::SelectedOptimizationPasses passes;
         Target->addOptimizationPasses(builder, passes);
         BaseDriver::runAllOptimizationPasses(builder, passes, TM, IROutput, OptIROutput);
-        stats.optimizeNs += CompileStatistics::now() - optimizeStart;
+        CompileStatistics::current.optimizeNs = CompileStatistics::now() - optimizeStart;
+        stats.optimizeNs += CompileStatistics::current.optimizeNs;
 
         END_SCOPED_REGION
 
@@ -1113,7 +1121,8 @@ record_decl:
         assert (objCode.get());
 
         const uint64_t saveStart = CompileStatistics::now();
-        stats.codegenNs += saveStart - codegenStart;
+        CompileStatistics::current.codegenNs = saveStart - codegenStart;
+        stats.codegenNs += CompileStatistics::current.codegenNs;
         if (LLVM_LIKELY(ObjectCache && Target->isCachable())) {
             ObjectCache->saveCachedObjectFile(*M, objCode->getMemBufferRef());
         }

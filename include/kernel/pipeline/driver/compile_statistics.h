@@ -10,6 +10,7 @@
 #include <chrono>
 #include <mutex>
 #include <string>
+#include <vector>
 
 //  Where the time of compiling kernels goes, summed over the compile threads of
 //  the ORC JIT backend (see --compile-threads) and the waits of the thread that
@@ -21,7 +22,16 @@
 
 namespace kernel {
 
+//  The times of a task (declarations, IR generation, optimization, codegen),
+//  kept for the longest task of each level.
+struct CompileTaskTimes {
+    uint64_t declareNs = 0, generateNs = 0, optimizeNs = 0, codegenNs = 0;
+};
+
 struct CompileStatistics {
+    using TaskTimes = CompileTaskTimes;
+    //  The times of the task the calling worker is running.
+    static inline thread_local TaskTimes current;
     std::atomic<uint64_t> cachedKernels{0};      // loaded from the object cache
     std::atomic<uint64_t> compiledKernels{0};    // generated, optimized and compiled
     std::atomic<uint64_t> dedupedKernels{0};     // the same kernel as another of the run
@@ -41,7 +51,24 @@ struct CompileStatistics {
     std::atomic<uint64_t> linkNs{0};             // the calling thread linking the program (symbol lookup)
     std::atomic<uint64_t> firstTaskStart{0};
     std::atomic<uint64_t> lastTaskEnd{0};
+    std::atomic<uint64_t> requeues{0};           // tasks put back: the same kernel as another not yet declared
+    //  The time workers slept while the lowest level with tasks in flight had
+    //  none left to start (its last tasks running: the levels are run in
+    //  order, see CPUDriverWorkQueue::pop).
+    std::atomic<uint64_t> barrierIdleNs{0};
     unsigned threads = 0;
+    //  The task groups (levels: one for each generateUncachedKernels, i.e. each
+    //  pipeline made, nested ones first) in order.
+    struct Level {
+        uint64_t tasks = 0;
+        uint64_t firstStart = 0;
+        uint64_t lastEnd = 0;
+        uint64_t busyNs = 0;
+        uint64_t longestNs = 0;
+        std::string longestName;
+        TaskTimes longestTimes;
+    };
+    std::vector<Level> levels;
     //  The longest task, and the kernel it compiled or loaded.
     std::mutex longestLock;
     uint64_t longestNs = 0;
@@ -51,13 +78,26 @@ struct CompileStatistics {
         return std::chrono::duration_cast<std::chrono::nanoseconds>(std::chrono::steady_clock::now().time_since_epoch()).count();
     }
     //  A task of a worker, from start to end.
-    void recordTask(uint64_t start, uint64_t end, const std::string & name) {
+    void recordTask(uint64_t start, uint64_t end, const std::string & name, size_t level) {
         busyNs += end - start;
+        const TaskTimes times = current;
+        current = TaskTimes{};
         {
             std::lock_guard<std::mutex> guard(longestLock);
             if (end - start > longestNs) {
                 longestNs = end - start;
                 longestName = name;
+            }
+            if (levels.size() <= level) levels.resize(level + 1);
+            Level & l = levels[level];
+            l.tasks++;
+            if (l.firstStart == 0 || start < l.firstStart) l.firstStart = start;
+            if (end > l.lastEnd) l.lastEnd = end;
+            l.busyNs += end - start;
+            if (end - start > l.longestNs) {
+                l.longestNs = end - start;
+                l.longestName = name;
+                l.longestTimes = times;
             }
         }
         uint64_t first = firstTaskStart.load();

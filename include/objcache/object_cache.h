@@ -18,7 +18,7 @@
 namespace kernel { class Kernel; }
 
 namespace llvm { 
-    class Module;  class MemoryBuffer;  class LLVMContext;
+    class Module;  class MemoryBuffer;  class LLVMContext;  class raw_ostream;
 }
 
 // The ParabixObjectCache is a two-level cache compatible with the requirements
@@ -44,7 +44,6 @@ class ParabixObjectCache {
     using Map = boost::container::flat_map<K, V>;
     template <typename K>
     using Set = boost::container::flat_set<K>;
-    using ObjectBufferCache = llvm::StringMap<llvm::MemoryBufferRef>;
     using Instance = std::unique_ptr<ParabixObjectCache>;
     using LoadResult = std::pair<std::unique_ptr<llvm::MemoryBuffer>, std::unique_ptr<llvm::Module>>;
 public:
@@ -90,19 +89,19 @@ protected:
 private:
     LoadResult lookupCachedObjectFile(kernel::KernelBuilder & builder, kernel::Kernel * kernel, llvm::LLVMContext & C) noexcept;
     LoadResult lookupCachedObjectFileIn(const Path & dir, bool system, const std::string & moduleId,
-                                        kernel::Kernel * kernel, llvm::LLVMContext & C) noexcept;
+                                        kernel::Kernel * kernel, llvm::LLVMContext & C, llvm::raw_ostream & trace) noexcept;
     void initiateCacheCleanUp() noexcept;
     bool requiresCacheCleanUp() noexcept;
     bool cachejanitordAppearsAlive() noexcept;
 private:
     static bool         mStartedCacheCleanupDaemon;
-    ObjectBufferCache   mCachedObject;
     Path                mCachePath;
     // The system-wide cache, read after the user's (mCachePath); empty if none.
     Path                mSystemCachePath;
     // CPUDriverCompiler's worker threads call loadCachedObjectFile/saveCachedObjectFile
-    // concurrently for different kernels; mCachedObject (an llvm::StringMap) and the
-    // on-disk .o/.kernel files it mirrors are not otherwise safe against that.
-    std::mutex          mCacheMutex;
+    // concurrently, with no lock: each worker parses and writes modules in its own
+    // LLVMContext, files are written to unique temporaries and renamed into place, and a
+    // .kernel file records a hash of its .o, so a .o paired with another writer's .kernel
+    // is a miss.  Only the trace output is serialized (traceMutex in object_cache.cpp).
 };
 

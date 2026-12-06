@@ -21,8 +21,10 @@
 #include <llvm/ADT/STLFunctionalExtras.h>
 #include <llvm/ADT/StringExtras.h>
 #include <llvm/Support/SHA1.h>
+#include <llvm/Support/xxhash.h>
 #include <system_error>
 #include <csignal>
+#include <mutex>
 #include <cstdlib>
 #include <unistd.h>
 #include <llvm/Support/Signals.h>
@@ -45,6 +47,20 @@ bool ParabixObjectCache::mStartedCacheCleanupDaemon = false;
 // file exists.
 //
 
+// Lookups and saves run concurrently on the compilation worker threads without a lock (see
+// the header); only their traces are serialized, each written in one piece under this mutex.
+static std::mutex & traceMutex() {
+    static std::mutex M;
+    return M;
+}
+
+static void emitTrace(const std::string & text) {
+    if (!text.empty()) {
+        std::lock_guard<std::mutex> L(traceMutex());
+        errs() << text;
+    }
+}
+
 // Each cached kernel is keyed by its cache name, which ends with the kernel's
 // source tag (Kernel::getSourceTag): changing the source of a module that can
 // shape a kernel's code (or the build configuration) invalidates that kernel's
@@ -57,7 +73,7 @@ static const std::string & cachePrefix() {
             p += "salt-" + codegen::ObjectCacheSalt + "_";
         }
         if (LLVM_UNLIKELY(codegen::TraceObjectCache)) {
-            errs() << "Object cache prefix: " << p << "\n";
+            emitTrace("Object cache prefix: " + p + "\n");
         }
         return p;
     }();
@@ -72,18 +88,18 @@ const static auto SIGNATURE = "signature";
  * Reports where a kernel's source tag comes from: the image defining the kernel's class, plus, for
  * kernels that call nested kernels, the tags of those kernels.
  ** ------------------------------------------------------------------------------------------------------------- */
-static void traceSourceTag(const kernel::Kernel * const kernel) {
+static void traceSourceTag(const kernel::Kernel * const kernel, raw_ostream & trace) {
     using TypeId = kernel::Kernel::TypeId;
     const void * const vtable = *reinterpret_cast<const void * const *>(kernel);
     const bool hasSourceHash = !parabix::getImageSourceHash(vtable).empty();
-    errs() << "Source tag of " << kernel->getName() << ": " << kernel->getSourceTag()
-           << " (" << (hasSourceHash ? "source hash" : "no source hash, build ID") << " of "
-           << parabix::getImageName(vtable);
+    trace << "Source tag of " << kernel->getName() << ": " << kernel->getSourceTag()
+          << " (" << (hasSourceHash ? "source hash" : "no source hash, build ID") << " of "
+          << parabix::getImageName(vtable);
     const auto id = kernel->getTypeId();
     if (id == TypeId::Pipeline || id == TypeId::OptimizationBranch) {
-        errs() << ", with the tags of its nested kernels";
+        trace << ", with the tags of its nested kernels";
     }
-    errs() << ")\n";
+    trace << ")\n";
 }
 
 /** ------------------------------------------------------------------------------------------------------------- *
@@ -151,6 +167,37 @@ static void writeOptLevels(Module * const M, const OptLevels levels) {
     md->addOperand(MDNode::get(C, ops));
 }
 
+// Each .kernel file records a hash of the bytes of its .o.  The two files of an entry are
+// replaced by two separate renames, so a reader racing a writer of the same entry (another
+// process, or another worker thread of this one) can read one file of each; the hash makes
+// that pairing a miss.  Entries written before the hash was recorded are misses as well,
+// and are replaced.
+const static auto OBJECT_HASH = "parabix.object-hash";
+
+static uint64_t objectHash(const MemoryBufferRef obj) {
+    return xxh3_64bits(StringRef(obj.getBufferStart(), obj.getBufferSize()));
+}
+
+static void writeObjectHash(Module * const M, const MemoryBufferRef obj) {
+    LLVMContext & C = M->getContext();
+    Metadata * const ops[1] = {ConstantAsMetadata::get(ConstantInt::get(Type::getInt64Ty(C), objectHash(obj)))};
+    NamedMDNode * const md = M->getOrInsertNamedMetadata(OBJECT_HASH);
+    md->clearOperands();
+    md->addOperand(MDNode::get(C, ops));
+}
+
+// false if M records no hash
+static bool readObjectHash(const Module * const M, uint64_t & hash) {
+    const NamedMDNode * const md = M->getNamedMetadata(OBJECT_HASH);
+    if (md && md->getNumOperands() == 1 && md->getOperand(0)->getNumOperands() == 1) {
+        if (const auto value = mdconst::dyn_extract<ConstantInt>(md->getOperand(0)->getOperand(0))) {
+            hash = value->getZExtValue();
+            return true;
+        }
+    }
+    return false;
+}
+
 static const char * optLevelName(const unsigned level) {
     switch (static_cast<CodeGenOptLevel>(level)) {
         case CodeGenOptLevel::None: return "none";
@@ -175,28 +222,29 @@ ParabixObjectCache::LoadResult ParabixObjectCache::loadCachedObjectFile(kernel::
  ** ------------------------------------------------------------------------------------------------------------- */
 ParabixObjectCache::LoadResult ParabixObjectCache::lookupCachedObjectFile(kernel::KernelBuilder & builder, kernel::Kernel * kernel, LLVMContext & C) noexcept {
 
-    // Have we already seen this signature before? if so, we can safely assume that the ExecutionEngine
-    // will have a compiled module for this kernel when we execute the pipeline.
-
-    std::lock_guard<std::mutex> L(mCacheMutex);
+    // No lock: see the header.  The trace of the lookup is collected and written in one piece.
+    std::string traceText;
+    raw_string_ostream trace(traceText);
 
     if (LLVM_UNLIKELY(codegen::UpdateObjectCache)) {
         if (LLVM_UNLIKELY(codegen::TraceObjectCache)) {
-            errs() << "Forcing recompilation (--update-object-cache): " << kernel->makeCacheName(builder)
-                   << KERNEL_FILE_EXTENSION << "\n";
+            trace << "Forcing recompilation (--update-object-cache): " << kernel->makeCacheName(builder)
+                  << KERNEL_FILE_EXTENSION << "\n";
+            emitTrace(trace.str());
         }
         return LoadResult{nullptr, nullptr};
     }
 
     const auto moduleId = kernel->makeCacheName(builder);
     if (LLVM_UNLIKELY(codegen::TraceObjectCache)) {
-        traceSourceTag(kernel);
+        traceSourceTag(kernel, trace);
     }
     // The user's cache first, then the system-wide one
-    auto result = lookupCachedObjectFileIn(mCachePath, false, moduleId, kernel, C);
+    auto result = lookupCachedObjectFileIn(mCachePath, false, moduleId, kernel, C, trace);
     if (result.second == nullptr && !mSystemCachePath.empty()) {
-        result = lookupCachedObjectFileIn(mSystemCachePath, true, moduleId, kernel, C);
+        result = lookupCachedObjectFileIn(mSystemCachePath, true, moduleId, kernel, C, trace);
     }
+    emitTrace(trace.str());
     return result;
 }
 
@@ -248,7 +296,8 @@ static bool isTrustedSystemCacheDir(const StringRef dir) {
  * is only read.
  ** ------------------------------------------------------------------------------------------------------------- */
 ParabixObjectCache::LoadResult ParabixObjectCache::lookupCachedObjectFileIn(const Path & dir, const bool system, const std::string & moduleId,
-                                                                            kernel::Kernel * kernel, LLVMContext & C) noexcept {
+                                                                            kernel::Kernel * kernel, LLVMContext & C,
+                                                                            raw_ostream & trace) noexcept {
     const char * const where = system ? " (system cache)" : "";
     Path fileName(dir);
     sys::path::append(fileName, cachePrefix());
@@ -256,7 +305,7 @@ ParabixObjectCache::LoadResult ParabixObjectCache::lookupCachedObjectFileIn(cons
     fileName.append(KERNEL_FILE_EXTENSION);
     if (LLVM_UNLIKELY(system && sys::fs::exists(fileName) && !isTrustedSystemCacheFile(fileName.c_str()))) {
         if (LLVM_UNLIKELY(codegen::TraceObjectCache)) {
-            errs() << "Untrusted cache file (owner or permissions): " << fileName << "\n";
+            trace << "Untrusted cache file (owner or permissions): " << fileName << "\n";
         }
         return LoadResult{nullptr, nullptr};
     }
@@ -272,9 +321,9 @@ ParabixObjectCache::LoadResult ParabixObjectCache::lookupCachedObjectFileIn(cons
                 assert ("signature is missing from kernel file: possible module naming conflict or change in the LLVM metadata storage policy?" && sig);
                 if (LLVM_UNLIKELY(isNonMatchingSignature(sig, kernel->getSignature()))) {
                     if (LLVM_UNLIKELY(codegen::TraceObjectCache)) {
-                        errs() << "Mismatched signature in cache file: " << moduleId << KERNEL_FILE_EXTENSION << "\n"
-                                  "Expected: " << kernel->getSignature() << "\n"
-                                  "Loaded:   " << sig->getString() << "\n";
+                        trace << "Mismatched signature in cache file: " << moduleId << KERNEL_FILE_EXTENSION << "\n"
+                                 "Expected: " << kernel->getSignature() << "\n"
+                                 "Loaded:   " << sig->getString() << "\n";
                     }
                     return LoadResult{nullptr, nullptr};
                 }
@@ -286,16 +335,16 @@ ParabixObjectCache::LoadResult ParabixObjectCache::lookupCachedObjectFileIn(cons
             const auto requested = requestedOptLevels();
             if (LLVM_UNLIKELY(cachedLevels.first < requested.first || cachedLevels.second < requested.second)) {
                 if (LLVM_UNLIKELY(codegen::TraceObjectCache)) {
-                    errs() << "Recompiling at a higher optimization level: " << moduleId << KERNEL_FILE_EXTENSION
-                           << " (cached " << optLevelName(cachedLevels.first) << "/" << optLevelName(cachedLevels.second)
-                           << ", requested " << optLevelName(requested.first) << "/" << optLevelName(requested.second) << ")\n";
+                    trace << "Recompiling at a higher optimization level: " << moduleId << KERNEL_FILE_EXTENSION
+                          << " (cached " << optLevelName(cachedLevels.first) << "/" << optLevelName(cachedLevels.second)
+                          << ", requested " << optLevelName(requested.first) << "/" << optLevelName(requested.second) << ")\n";
                 }
                 return LoadResult{nullptr, nullptr};
             }
             sys::path::replace_extension(fileName, OBJECT_FILE_EXTENSION);
             if (LLVM_UNLIKELY(system && !isTrustedSystemCacheFile(fileName.c_str()))) {
                 if (LLVM_UNLIKELY(codegen::TraceObjectCache)) {
-                    errs() << "Untrusted or missing cache file: " << fileName << "\n";
+                    trace << "Untrusted or missing cache file: " << fileName << "\n";
                 }
                 return LoadResult{nullptr, nullptr};
             }
@@ -304,6 +353,14 @@ ParabixObjectCache::LoadResult ParabixObjectCache::lookupCachedObjectFileIn(cons
 
                 // defaults to <path>/<moduleId>.kernel
                 auto obj = std::move(*objectBuffer);
+
+                uint64_t recorded = 0;
+                if (LLVM_UNLIKELY(!readObjectHash(H.get(), recorded) || recorded != objectHash(obj->getMemBufferRef()))) {
+                    if (LLVM_UNLIKELY(codegen::TraceObjectCache)) {
+                        trace << "Object hash missing or mismatched" << where << ": " << moduleId << KERNEL_FILE_EXTENSION << "\n";
+                    }
+                    return LoadResult{nullptr, nullptr};
+                }
 
                 // update the modified time of the .o and .kernel files, by which
                 // cachejanitord expires them (the system-wide cache is only read),
@@ -320,27 +377,30 @@ ParabixObjectCache::LoadResult ParabixObjectCache::lookupCachedObjectFileIn(cons
                                 || access_time - std::min(o.st_mtime, k.st_mtime) >= static_cast<time_t>(codegen::ObjectCacheTouchThreshold);
                     }
                     if (touch) {
-                        fs::last_write_time(fileName.c_str(), access_time);
-                        fs::last_write_time(kernelFileName.c_str(), access_time);
+                        // the files may be gone already (cachejanitord): not an error, and
+                        // the throwing overloads would end the program in this noexcept function
+                        boost::system::error_code ec;
+                        fs::last_write_time(fileName.c_str(), access_time, ec);
+                        fs::last_write_time(kernelFileName.c_str(), access_time, ec);
                     }
                 }
 
                 if (LLVM_UNLIKELY(codegen::TraceObjectCache)) {
-                    errs() << "Read cache file" << where << ": " << moduleId << KERNEL_FILE_EXTENSION
-                           << " (" << optLevelName(cachedLevels.first) << "/" << optLevelName(cachedLevels.second) << ")\n";
+                    trace << "Read cache file" << where << ": " << moduleId << KERNEL_FILE_EXTENSION
+                          << " (" << optLevelName(cachedLevels.first) << "/" << optLevelName(cachedLevels.second) << ")\n";
                     if (LLVM_UNLIKELY(codegen::DebugOptionIsSet(codegen::VerifyCache) && !kernel->hasDeterministicCodeGeneration())) {
-                        errs() << "Not verified (nondeterministic code generation): " << cachePrefix() << moduleId
-                               << KERNEL_FILE_EXTENSION << "\n";
+                        trace << "Not verified (nondeterministic code generation): " << cachePrefix() << moduleId
+                              << KERNEL_FILE_EXTENSION << "\n";
                     }
                 }
 
                 return std::make_pair(std::move(obj), std::move(H));
             }
         } else if (LLVM_UNLIKELY(codegen::TraceObjectCache)) {
-            errs() << "Failed to load cache file" << where << ": " << moduleId << KERNEL_FILE_EXTENSION << "\n";
+            trace << "Failed to load cache file" << where << ": " << moduleId << KERNEL_FILE_EXTENSION << "\n";
         }
     } else if (LLVM_UNLIKELY(codegen::TraceObjectCache)) {
-        errs() << "No cache file" << where << ": " << moduleId << KERNEL_FILE_EXTENSION << "\n";
+        trace << "No cache file" << where << ": " << moduleId << KERNEL_FILE_EXTENSION << "\n";
     }
     return LoadResult{nullptr, nullptr};
 }
@@ -427,12 +487,10 @@ ParabixObjectCache::VerificationEntry ParabixObjectCache::loadCachedObjectFileFo
  * @brief verifyIRHash
  ** ------------------------------------------------------------------------------------------------------------- */
 bool ParabixObjectCache::verifyIRHash(const kernel::Kernel * kernel, const Module & M, const VerificationEntry & entry) {
-    // Called on compilation worker threads: hold the cache lock while tracing, as the other
-    // traces do, so that lines from different threads cannot interleave.
+    // Called on compilation worker threads: write each trace line in one piece.
     auto trace = [&](StringRef what) {
         if (LLVM_UNLIKELY(codegen::TraceObjectCache)) {
-            std::lock_guard<std::mutex> L(mCacheMutex);
-            errs() << what << sys::path::filename(entry.FileName) << "\n";
+            emitTrace((what + sys::path::filename(entry.FileName) + "\n").str());
         }
     };
     if (LLVM_UNLIKELY(entry.IRHash.empty())) {
@@ -565,12 +623,9 @@ static void writeCacheFileAtomically(const ParabixObjectCache::Path & finalPath,
  ** ------------------------------------------------------------------------------------------------------------- */
 void ParabixObjectCache::saveCachedObjectFile(const Module & M, llvm::MemoryBufferRef Obj) noexcept {
 
-    std::lock_guard<std::mutex> L(mCacheMutex);
+    // No lock: see the header.
 
-    auto moduleId = M.getModuleIdentifier();
-
-    // Store back into the memory buffer cache system
-    mCachedObject[moduleId] = Obj;
+    const auto & moduleId = M.getModuleIdentifier();
 
     Path objectName(mCachePath);
     sys::path::append(objectName, cachePrefix());
@@ -600,6 +655,7 @@ void ParabixObjectCache::saveCachedObjectFile(const Module & M, llvm::MemoryBuff
         }
     }
     writeOptLevels(H.get(), requestedOptLevels());
+    writeObjectHash(H.get(), Obj);
 
     writeCacheFileAtomically(objectName, [&](raw_fd_ostream & out) {
         WriteBitcodeToFile(*H, out);
@@ -607,8 +663,11 @@ void ParabixObjectCache::saveCachedObjectFile(const Module & M, llvm::MemoryBuff
 
     if (LLVM_UNLIKELY(codegen::TraceObjectCache)) {
         const auto levels = requestedOptLevels();
-        errs() << "Wrote cache file: " << moduleId << KERNEL_FILE_EXTENSION
-               << " (" << optLevelName(levels.first) << "/" << optLevelName(levels.second) << ")\n";
+        std::string traceText;
+        raw_string_ostream trace(traceText);
+        trace << "Wrote cache file: " << moduleId << KERNEL_FILE_EXTENSION
+              << " (" << optLevelName(levels.first) << "/" << optLevelName(levels.second) << ")\n";
+        emitTrace(trace.str());
     }
 }
 

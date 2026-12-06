@@ -22,6 +22,8 @@
 
 #include <ldml/transform_rules.h>
 #include "charset_analysis.h"
+#include "nfa_arena.h"
+#include <llvm/ADT/ArrayRef.h>
 #include <ldml/transform_rules_printer.h>
 #include <re/adt/adt.h>
 #include <algorithm>
@@ -103,28 +105,42 @@ struct Element {
     int ub;
 };
 
+// The set of the edges without characters.
+const UCD::UnicodeSet NoChars;
+
 // An automaton for the elements of a pattern, in the direction of matching.
+// The automata of a Disambiguator are allocated in its arena (nfa_arena.h),
+// with the sets and strings of their edges, and released together at the
+// end of each of its analyses (disambiguate, mayOverlapUnderICU).  A copy
+// of an automaton is allocated in the same arena.
 struct NFA {
     enum class Kind {Epsilon, Chars, Boundary, String};
     struct Edge {
         unsigned to;
         Kind kind;
         RE * set;
-        UCD::UnicodeSet chars;
-        std::vector<codepoint_t> str;       // a String edge: a string of a set, taken as a whole
+        const UCD::UnicodeSet * chars;      // (NoChars unless kind is Chars)
+        llvm::ArrayRef<codepoint_t> str;    // a String edge: a string of a set, taken as a whole
     };
-    std::vector<std::vector<Edge>> out;
+    using EdgeList = std::vector<Edge, ArenaAllocator<Edge>>;
+    std::vector<EdgeList, ArenaAllocator<EdgeList>> out;
     unsigned start = 0;
     unsigned accept = 0;
+    explicit NFA(NFAArena & arena) : out(ArenaAllocator<EdgeList>(arena)) {}
+    NFAArena & arena() const {return *out.get_allocator().arena;}
     unsigned addState() {
-        out.emplace_back();
+        out.emplace_back(ArenaAllocator<Edge>(out.get_allocator()));
         return static_cast<unsigned>(out.size() - 1);
     }
-    void addEdge(unsigned from, unsigned to, Kind k, RE * set = nullptr, UCD::UnicodeSet chars = UCD::UnicodeSet()) {
-        out[from].push_back(Edge{to, k, set, std::move(chars), {}});
+    void addEdge(unsigned from, unsigned to, Kind k, RE * set = nullptr, const UCD::UnicodeSet & chars = NoChars) {
+        const UCD::UnicodeSet * c = &NoChars;
+        if (!chars.empty()) c = new (arena().Allocate<UCD::UnicodeSet>()) UCD::UnicodeSet(chars);
+        out[from].push_back(Edge{to, k, set, c, {}});
     }
     void addStringEdge(unsigned from, unsigned to, RE * set, const std::vector<codepoint_t> & str) {
-        out[from].push_back(Edge{to, Kind::String, set, UCD::UnicodeSet(), str});
+        codepoint_t * const copy = arena().Allocate<codepoint_t>(str.size());
+        std::copy(str.begin(), str.end(), copy);
+        out[from].push_back(Edge{to, Kind::String, set, &NoChars, llvm::ArrayRef<codepoint_t>(copy, str.size())});
     }
 };
 
@@ -142,8 +158,8 @@ void addElement(NFA & n, const Element & e, unsigned s, unsigned t) {
     }
 }
 
-NFA buildNFA(const std::vector<Element> & elements) {
-    NFA n;
+NFA buildNFA(const std::vector<Element> & elements, NFAArena & arena) {
+    NFA n(arena);
     n.start = n.addState();
     unsigned cur = n.start;
     for (const Element & e : elements) {
@@ -201,7 +217,7 @@ NFA buildNFA(const std::vector<Element> & elements) {
 //  no conditions are pending.
 class ICUAutomatonBuilder {
 public:
-    ICUAutomatonBuilder(const std::vector<Element> & elements) : mElements(elements) {
+    ICUAutomatonBuilder(const std::vector<Element> & elements, NFAArena & arena) : mElements(elements), mNFA(arena) {
         for (const Element & e : elements) {
             Trie t;
             t.nodes.emplace_back();
@@ -441,7 +457,7 @@ NFA ICUAutomatonBuilder::build() {
             c = 0;
         }
     }
-    return mNFA;
+    return std::move(mNFA);
 }
 
 // Merge the states of an automaton with the same behaviour: the coarsest
@@ -474,8 +490,8 @@ bool stringsAsSteps(const std::vector<Element> & elements) {
 // an element takes the characters (and strings) that the preceding elements
 // that may be passed over cannot take, and the pattern is matched once its
 // remaining elements may be empty.
-NFA buildStringStepNFA(const std::vector<Element> & elements) {
-    NFA n;
+NFA buildStringStepNFA(const std::vector<Element> & elements, NFAArena & arena) {
+    NFA n(arena);
     n.accept = n.addState();
     std::map<std::pair<size_t, int>, unsigned> ids;
     std::vector<std::pair<size_t, int>> work;
@@ -549,9 +565,9 @@ NFA reduce(const NFA & n) {
             if (e.kind == NFA::Kind::Epsilon && to == block[s]) continue;
             auto f = std::find_if(t.begin(), t.end(), [&](const Transition & x) {return x.kind == e.kind && x.to == to;});
             if (f == t.end()) {
-                t.push_back(Transition{e.kind, to, e.chars});
+                t.push_back(Transition{e.kind, to, *e.chars});
             } else {
-                f->chars = f->chars + e.chars;
+                f->chars = f->chars + *e.chars;
             }
         }
         std::sort(t.begin(), t.end(), [](const Transition & a, const Transition & b) {
@@ -588,7 +604,7 @@ NFA reduce(const NFA & n) {
         if (ids.size() == blocks) break;
         blocks = ids.size();
     }
-    NFA r;
+    NFA r(n.arena());
     for (size_t b = 0; b < blocks; b++) r.addState();
     std::vector<bool> done(blocks, false);
     for (unsigned s = 0; s < N; s++) {
@@ -598,7 +614,7 @@ NFA reduce(const NFA & n) {
             RE * set = nullptr;
             if (t.kind == NFA::Kind::Chars) {
                 for (const NFA::Edge & e : n.out[s]) {
-                    if (e.kind == t.kind && block[e.to] == t.to && e.chars == t.chars) set = e.set;
+                    if (e.kind == t.kind && block[e.to] == t.to && *e.chars == t.chars) set = e.set;
                 }
                 if (set == nullptr) set = makeCC(t.chars);
             }
@@ -610,11 +626,14 @@ NFA reduce(const NFA & n) {
     return r;
 }
 
-// Is there a text beginning with a match of each automaton?
+// Is there a text beginning with a match of each automaton?  (The states of
+// the search are allocated in the arena of a.)
 bool compatible(const NFA & a, const NFA & b) {
     using S = std::tuple<unsigned, unsigned, bool>;     // (a state, b state, at the text boundary)
-    std::set<S> visited;
-    std::vector<S> pending{S{a.start, b.start, false}};
+    NFAArena & arena = a.arena();
+    std::set<S, std::less<S>, ArenaAllocator<S>> visited{std::less<S>(), ArenaAllocator<S>(arena)};
+    std::vector<S, ArenaAllocator<S>> pending{ArenaAllocator<S>(arena)};
+    pending.push_back(S{a.start, b.start, false});
     auto visit = [&](S s) {
         if (visited.insert(s).second) pending.push_back(s);
     };
@@ -638,17 +657,17 @@ bool compatible(const NFA & a, const NFA & b) {
         if (ended) continue;
         if (acceptA) {
             for (const NFA::Edge & e : b.out[qb]) {
-                if (e.kind == NFA::Kind::Chars && !e.chars.empty()) visit(S{qa, e.to, false});
+                if (e.kind == NFA::Kind::Chars && !e.chars->empty()) visit(S{qa, e.to, false});
             }
         } else if (acceptB) {
             for (const NFA::Edge & e : a.out[qa]) {
-                if (e.kind == NFA::Kind::Chars && !e.chars.empty()) visit(S{e.to, qb, false});
+                if (e.kind == NFA::Kind::Chars && !e.chars->empty()) visit(S{e.to, qb, false});
             }
         } else {
             for (const NFA::Edge & ea : a.out[qa]) {
                 if (ea.kind != NFA::Kind::Chars) continue;
                 for (const NFA::Edge & eb : b.out[qb]) {
-                    if (eb.kind == NFA::Kind::Chars && ea.chars.intersects(eb.chars)) visit(S{ea.to, eb.to, false});
+                    if (eb.kind == NFA::Kind::Chars && ea.chars->intersects(*eb.chars)) visit(S{ea.to, eb.to, false});
                 }
             }
         }
@@ -657,8 +676,8 @@ bool compatible(const NFA & a, const NFA & b) {
 }
 
 // The automaton matching only the empty string.
-NFA emptyNFA() {
-    NFA n;
+NFA emptyNFA(NFAArena & arena) {
+    NFA n(arena);
     n.start = n.accept = n.addState();
     return n;
 }
@@ -680,7 +699,8 @@ public:
     // Whether an earlier rule e may match where r matches under ICU's
     // matching, given that they overlap as regular expressions.
     bool mayOverlapUnderICU(const ConversionRule * e, const ConversionRule * r) {
-        Earlier p;
+        ScratchScope scope{mArena};
+        Earlier p(mArena);
         std::string reason;
         if (!parseEarlier(e, p, reason, true)) return true;
         return mayOverlapPossessive(p, r);
@@ -693,8 +713,9 @@ private:
     // A rule with a before context matching its following items becomes
     // pending: it blocks L only if its preceding items match too.
     struct Earlier {
-        const ConversionRule * rule;
-        bool after;
+        explicit Earlier(NFAArena & arena) : forward(arena), backward(arena) {}
+        const ConversionRule * rule = nullptr;
+        bool after = false;
         NFA forward;
         NFA backward;
         bool possessive = false;    // an automaton for possessive matching was needed
@@ -828,6 +849,7 @@ private:
 
     DisambiguationStats & mStats;
     const bool mRuns;
+    NFAArena mArena;                // the automata of an analysis (see NFA)
     std::vector<const ConversionRule *> mPrioritized;
     CharSetAnalysis mAnalysis;
     RuleOverlapAnalysis mOverlaps;
@@ -1240,29 +1262,29 @@ bool Disambiguator::automaton(const std::vector<Element> & elements, bool posses
                               std::string & reason) {
     std::string why;
     if (!possessive && possessiveIsExact(elements, why)) {
-        n = buildNFA(elements);
+        n = buildNFA(elements, mArena);
         return true;
     }
     if (!possessive && stringsAsSteps(elements)) {
         // For the exploration (verification uses the exact automaton).
-        n = buildStringStepNFA(elements);
+        n = buildStringStepNFA(elements, mArena);
         isPossessive = true;
         return true;
     }
-    n = reduce(ICUAutomatonBuilder(elements).build());
+    n = reduce(ICUAutomatonBuilder(elements, mArena).build());
     isPossessive = true;
     return true;
 }
 
 bool Disambiguator::mayOverlapPossessive(const Earlier & explored, const ConversionRule * r) {
     // (The exact automata of the earlier rule, not those of the exploration.)
-    Earlier e;
-    Earlier p;
+    Earlier e(mArena);
+    Earlier p(mArena);
     std::string reason;
     if (!parseEarlier(explored.rule, e, reason, true) || !parseEarlier(r, p, reason, true)) {
         return mOverlaps.mayOverlap(explored.rule, r);
     }
-    const NFA empty = emptyNFA();
+    const NFA empty = emptyNFA(mArena);
     return compatible(e.forward, p.forward) && compatible(e.after ? empty : e.backward, p.after ? empty : p.backward);
 }
 
@@ -1382,7 +1404,7 @@ bool Disambiguator::stringStep(const std::vector<Earlier> & rules, bool after, c
         const NFA & n = automaton(rules[s.first], after);
         bool whole = false;
         for (const NFA::Edge & e : n.out[s.second]) {
-            if (e.kind == NFA::Kind::String && e.str == str) {
+            if (e.kind == NFA::Kind::String && e.str.equals(str)) {
                 next.insert(State{s.first, e.to});
                 whole = true;
             }
@@ -1397,7 +1419,7 @@ bool Disambiguator::stringStep(const std::vector<Earlier> & rules, bool after, c
                     continue;
                 }
                 for (const NFA::Edge & e : n.out[c.second]) {
-                    if (e.kind == NFA::Kind::Chars && e.chars.contains(cp)) following.insert(State{c.first, e.to});
+                    if (e.kind == NFA::Kind::Chars && e.chars->contains(cp)) following.insert(State{c.first, e.to});
                 }
             }
             closure(rules, after, following);
@@ -1472,11 +1494,13 @@ bool Disambiguator::explore(const std::vector<Earlier> & rules, bool after, std:
     for (const State & s : active) {
         for (const NFA::Edge & e : automaton(rules[s.first], after).out[s.second]) {
             if (e.kind == NFA::Kind::String && !atBoundary) {
-                if (std::find(strings.begin(), strings.end(), e.str) == strings.end()) strings.push_back(e.str);
+                if (std::none_of(strings.begin(), strings.end(), [&](const std::vector<codepoint_t> & x) {return e.str.equals(x);})) {
+                    strings.push_back(e.str.vec());
+                }
             } else if (e.kind == NFA::Kind::Chars && !atBoundary) {
                 if (std::find(edgeSets.begin(), edgeSets.end(), e.set) == edgeSets.end()) {
                     edgeSets.push_back(e.set);
-                    edgeChars.push_back(e.chars);
+                    edgeChars.push_back(*e.chars);
                 }
             } else if (e.kind == NFA::Kind::Boundary) {
                 boundaryNext.insert(State{s.first, e.to});
@@ -1611,7 +1635,7 @@ bool Disambiguator::explore(const std::vector<Earlier> & rules, bool after, std:
         bool keysOnly = mRuns && after && item >= static_cast<int>(mKeyLength) && !lMarks.first && !lMarks.second;
         for (const State & s : active) {
             for (const NFA::Edge & e : automaton(rules[s.first], after).out[s.second]) {
-                if (e.kind != NFA::Kind::Chars || !e.chars.intersects(part)) continue;
+                if (e.kind != NFA::Kind::Chars || !e.chars->intersects(part)) continue;
                 keysOnly &= !rules[s.first].rule->getLeftSide()->hasAfterContext() && !marks(e.set).first;
                 next.insert(State{s.first, e.to});
                 const auto eMarks = marks(e.set);
@@ -1788,6 +1812,8 @@ bool Disambiguator::exploreSides(const std::vector<Earlier> & rules, std::vector
 }
 
 bool Disambiguator::disambiguate(ConversionRule * L, const std::vector<ConversionRule *> & earlier, std::vector<Rule *> & pieces) {
+    //  (The automata of this analysis are released when it ends.)
+    ScratchScope scope{mArena};
     mPrioritized.clear();
     const RuleSide * src = L->getLeftSide();
     if (L->getDirection() != Direction::Forward) {
@@ -1890,7 +1916,7 @@ bool Disambiguator::disambiguate(ConversionRule * L, const std::vector<Conversio
     const bool possessiveL = !possessiveIsExactL(mAfter) || !possessiveIsExactL(mBefore) || hasStrings(mAfter) || hasStrings(mBefore);
     std::vector<Earlier> rules;
     for (const ConversionRule * e : earlier) {
-        Earlier p;
+        Earlier p(mArena);
         std::string reason;
         if (parseEarlier(e, p, reason)) {
             rules.push_back(std::move(p));
@@ -2294,7 +2320,7 @@ static std::vector<Rule *> closeDeletionContexts(const std::vector<Rule *> & rul
             //  A must be disjoint from D: possessive matching of [S D]* (backward from the
             //  position) then stops where that of S* does, or, at a D character that was
             //  not deleted, fails as S* followed by A does.
-            if ((D - S).empty() || !(sets.setOf(anchor, false) & D).empty()) continue;
+            if ((D - S).empty() || sets.setOf(anchor, false).intersects(D)) continue;
             //  No other rule of the group converts or may produce D characters.
             bool independent = true;
             for (size_t j = first; j < last && independent; j++) {
@@ -2304,7 +2330,7 @@ static std::vector<Rule *> closeDeletionContexts(const std::vector<Rule *> & rul
                 independent = R->getDirection() == Direction::Forward
                     && patternChars(R->getSourceSide(Direction::Forward)->getText(), text, sets)
                     && patternChars(R->getResultSide(Direction::Forward)->getText(), produced, sets)
-                    && (text & D).empty() && (produced & D).empty();
+                    && !text.intersects(D) && !produced.intersects(D);
             }
             if (!independent) continue;
             std::vector<re::RE *> items(before->begin(), before->end());

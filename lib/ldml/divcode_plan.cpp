@@ -1076,12 +1076,13 @@ DivCodePlan planDivCodeGroup(const TransformStep & step, const DivCodeOptions & 
             rules.push_back(std::move(d));
         }
     }
-    for (size_t code = 1; code <= plan.blocks.size(); code++) {
-        for (const DivRule & d : rules) {
-            if (d.anchor != code) continue;
-            plan.leaves[code - 1].push_back(plan.rules.size());
-            plan.rules.push_back(d);
-        }
+    //  By leaf, each in the order of the rules: a stable sort by the code (a rule
+    //  over a set of many blocks, as [^…], is split into tens of thousands).
+    std::stable_sort(rules.begin(), rules.end(), [](const DivRule & a, const DivRule & b) {return a.anchor < b.anchor;});
+    for (DivRule & d : rules) {
+        if (d.anchor < 1 || d.anchor > plan.blocks.size()) continue;
+        plan.leaves[d.anchor - 1].push_back(plan.rules.size());
+        plan.rules.push_back(std::move(d));
     }
 
     //  The hash of the whole plan (the alphabet is named by the DivCode kernel).

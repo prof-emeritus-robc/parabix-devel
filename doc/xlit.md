@@ -364,6 +364,18 @@ characters, contexts that are not fixed sequences of sets, runs, captures,
 non-covering families, …). An ineligible group goes to the regular plan, which
 the class layer now also reaches, so the two paths converge.
 
+The alphabet takes the blocks of the text sets as they are, while a context set
+is taken by its complement where that spans fewer blocks. A text such as
+`[^[:sc=Cher:]…]` (und_FONIPA-chr) thus spans some 35,000 blocks, beyond the 10
+code bits. Taking text sets by their positive form as well, with the negation
+applied by the kernels using the code (a code-0 leaf, and the blocks of the
+positive form less its characters), would make such groups fit. It is not done:
+of the 202 CLDR groups the report covers, only two are rejected for their
+alphabet (und_FONIPA-chr group 4, fa-fa_FONIPA group 3), and both have other
+problems (runs; cyclic overlaps and contexts). Results from code 0 other than
+deletion would also need the target written whole, as the XOR technique needs
+the source block, and in UTF-8 mode code 0 mixes lengths.
+
 ### 5.5 Entity groups
 
 The regular plan expands every variable and set with strings into its members

@@ -107,29 +107,45 @@ struct Decompositions {
     }
 };
 
+//  The set of the code points of cps (in any order, with repetitions).  Sets
+//  of many characters are built this way: inserting them one at a time costs
+//  time in the number of the set's ranges for each.
+UnicodeSet setOfCodepoints(std::vector<codepoint_t> & cps) {
+    std::sort(cps.begin(), cps.end());
+    cps.erase(std::unique(cps.begin(), cps.end()), cps.end());
+    UnicodeSet result;
+    for (size_t i = 0; i < cps.size(); ) {
+        size_t j = i + 1;
+        while (j < cps.size() && cps[j] == cps[j - 1] + 1) j++;
+        result.insert_range(cps[i], cps[j - 1]);
+        i = j;
+    }
+    return result;
+}
+
 //  The characters a set separates.
 UnicodeSet separated(const UnicodeSet & s, const Decompositions & dc) {
-    UnicodeSet result;
-    if (s.empty()) return result;
+    std::vector<codepoint_t> result;
+    if (s.empty()) return UnicodeSet();
     if (s.count() == 1) {
         //  {a} separates a itself (if decomposable) and the characters whose
         //  NFD contains a.
         const codepoint_t a = (*s.begin()).first;
-        if (dc.nfd.count(a)) result.insert(a);
+        if (dc.nfd.count(a)) result.push_back(a);
         const auto in = dc.containing.find(a);
-        if (in != dc.containing.end()) for (codepoint_t x : in->second) result.insert(x);
-        return result;
+        if (in != dc.containing.end()) result.insert(result.end(), in->second.begin(), in->second.end());
+        return setOfCodepoints(result);
     }
     for (const auto & e : dc.nfd) {
         const bool in = s.contains(e.first);
         for (char32_t c : e.second) {
             if (s.contains(c) != in) {
-                result.insert(e.first);
+                result.push_back(e.first);
                 break;
             }
         }
     }
-    return result;
+    return setOfCodepoints(result);
 }
 
 //  The characters with a decomposition that a set touches: those in the set
@@ -138,26 +154,26 @@ UnicodeSet separated(const UnicodeSet & s, const Decompositions & dc) {
 //  every character of its NFD still matches differently: one position
 //  against several.
 UnicodeSet touched(const UnicodeSet & s, const Decompositions & dc) {
-    UnicodeSet result;
-    if (s.empty()) return result;
+    std::vector<codepoint_t> result;
+    if (s.empty()) return UnicodeSet();
     if (s.count() <= 1024) {
         //  The decomposable characters of s and those whose NFD contains one
         //  of its characters.
         for (const auto & range : s) {
             for (codepoint_t a = range.first; a <= range.second; a++) {
-                if (dc.nfd.count(a)) result.insert(a);
+                if (dc.nfd.count(a)) result.push_back(a);
                 const auto in = dc.containing.find(a);
-                if (in != dc.containing.end()) for (codepoint_t x : in->second) result.insert(x);
+                if (in != dc.containing.end()) result.insert(result.end(), in->second.begin(), in->second.end());
             }
         }
-        return result;
+        return setOfCodepoints(result);
     }
     for (const auto & e : dc.nfd) {
         bool in = s.contains(e.first);
         for (size_t i = 0; !in && i < e.second.size(); i++) in = s.contains(e.second[i]);
-        if (in) result.insert(e.first);
+        if (in) result.push_back(e.first);
     }
-    return result;
+    return setOfCodepoints(result);
 }
 
 //  A set as an ordered key: its intervals (UnicodeSet's operator< is the
@@ -419,21 +435,23 @@ std::vector<NormalizationInteraction> NormalizationStepAnalyzer::Analyze(const s
         if (r.form == "NFD") {
             r.D = affectedAll & changed;
         } else {
-            UnicodeSet d;
+            std::vector<codepoint_t> d;
+            std::set<codepoint_t> marksDone;    // (each mark's characters once)
             for (const auto & range : affectedAll) {
                 for (codepoint_t x = range.first; x <= range.second; x++) {
-                    d.insert(x);
+                    d.push_back(x);
                     const std::u32string & nx = dc.nfd.at(x);
                     const auto same = dc.byNFD.find(nx);
-                    if (same != dc.byNFD.end()) for (codepoint_t y : same->second) d.insert(y);
+                    if (same != dc.byNFD.end()) d.insert(d.end(), same->second.begin(), same->second.end());
                     for (size_t i = 1; i < nx.size(); i++) {
-                        d.insert(nx[i]);    // (a mark composing into x)
+                        if (!marksDone.insert(nx[i]).second) continue;
+                        d.push_back(nx[i]);    // (a mark composing into x)
                         const auto in = dc.containedIn.find(nx[i]);
-                        if (in != dc.containedIn.end()) for (codepoint_t y : in->second) d.insert(y);
+                        if (in != dc.containedIn.end()) d.insert(d.end(), in->second.begin(), in->second.end());
                     }
                 }
             }
-            r.D = d & changed;
+            r.D = setOfCodepoints(d) & changed;
         }
         //  The scope: the characters the step normalizes and its consumers see
         //  (the global filter, and the step's filter).

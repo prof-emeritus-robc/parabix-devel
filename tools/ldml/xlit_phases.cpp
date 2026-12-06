@@ -209,9 +209,13 @@ void reportPhaseTimes(llvm::raw_ostream & out) {
     const double wall = seconds(now - MainStart);
     out << "xlit --time-phases (seconds; self: less the phases nested; start: from main)\n";
     if (BeforeMain >= 0) {
-        out << llvm::format("  %-64s %9.3f\n", "before main (exec, loading libraries, static initialization)", BeforeMain);
+        // String literals go through const char *: llvm::format keeps its arguments
+        // in a std::tuple, which LLVM 21 cannot build from an array.
+        const char * const label = "before main (exec, loading libraries, static initialization)";
+        out << llvm::format("  %-64s %9.3f\n", label, BeforeMain);
     }
-    out << llvm::format("  %-64s %9s %9s %9s  %s\n", "phase", "total", "self", "start", "kind");
+    out << llvm::format("  %-64s %9s %9s %9s  %s\n", static_cast<const char *>("phase"), static_cast<const char *>("total"),
+                        static_cast<const char *>("self"), static_cast<const char *>("start"), static_cast<const char *>("kind"));
     uint64_t phases = 0;
     for (const auto & c : Root.children) phases += c->total;
     printChildren(out, Root, 0);

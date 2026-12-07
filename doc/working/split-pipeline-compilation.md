@@ -272,6 +272,121 @@ split).
 - Measure the pipeline kernel's stage times, and run time with the protocol
   below (needs permission).
 
+### Stage 1 as built (2026-12-07): a split after generation
+
+Stage 1 was built as a rewrite of the generated compute function, not as
+chunk-aware generation. The audit above is not needed for it, and the same
+rewrite can feed Stage 2 by moving the extracted functions into modules of
+their own. `splitComputeFunction`
+(`lib/kernel/pipeline/compiler/codegen/compute_chunk_logic.cpp`) runs after
+`makeDoSegmentLogicFunction` when `--pipeline-chunk-size` is set:
+
+1. Blocks go to partitions in layout order (`mPartitionEntryPoint`), and runs of
+   partitions become chunks of at least N instructions (measured on the IR, a
+   short last chunk joins the one before).
+2. Values used in another chunk, and phis with an incoming edge from another
+   chunk, are demoted to stack slots.
+3. Each chunk gets a dispatch block (a switch on its entry edge).
+4. Per-chunk copies of the compiler's allocas (below).
+5. Entry allocas used in several groups become the fields of one carry struct.
+6. Repeatable values (address arithmetic from the arguments; loads from the
+   thread struct when nothing writes it) are recomputed in each chunk instead,
+   with addresses placed next to their uses (Stage 0: per-chunk addresses are
+   needed).
+7. Each chunk is extracted with `CodeExtractor` (aggregate arguments,
+   `noinline`; one `CodeExtractorAnalysisCache` for all the chunks, as
+   HotColdSplitting does).
+8. Each chunk's copies are promoted, and each use of a copy's value on entry
+   loads it from the carry struct where it is used.
+
+**The compiler's allocas.** The compiler keeps item counts and buffer state in
+allocas of the entry block (3,530 in Jpan-Latn, with 625k stores and 11.5k
+loads before promotion). The optimizer promotes them to registers, and once the
+function is split, allocas shared by chunks would stay in memory (71k stores
+left in es_419-chr; codegen 12.6 s). Promoting them before the split, by SROA
+over the whole function, costs time growing with allocas × function size
+(11.3 s of a 14.1 s split on Jpan-Latn; unsplit, the same cost is most of the
+25.7 s of optimization). Instead, a chunk works on a copy of each shared alloca
+it uses, loaded in its dispatch block, and promoted within the chunk after
+extraction. Each use of the value on entry then loads it where it is used
+(loaded in the dispatch block, it would be live from the chunk's entry). How a
+copy gets back to the shared alloca was measured on es_419-chr (chunk size
+20000; codegen; SROA over the whole function: 162k instructions, 2.72 s):
+
+| copies stored back | instructions | codegen |
+|---|---|---|
+| in one exit block | 228k | 7.0–7.3 s |
+| in a stub per exit successor | 234k | 7.3 s |
+| written through at each write | 242k | 3.7 s |
+| written through, when live on exit (liveness) | 165k | 2.61 s |
+
+Stored on exit, every value written in a chunk is live to its exits. Written
+through at every write, the jumps over skipped kernels store each of their
+counts (about 160 per jump block), which in SSA form feed phis that are never
+read. With liveness (the blocks on entry to which the alloca may be read before
+a whole store; walked back from the reads, by block numbers and bit vectors), a
+write is written through only when the alloca is live on entry to a successor
+outside the chunk, and no whole store follows it in its block. Following the
+paths from each write to the exits changed nothing more. The pipeline kernel's
+pass list ends with a `DCEPass` when the option is on: `MemCpyOpt` merges
+stores to adjacent carry fields into memsets and leaves their addresses dead
+(39k instructions in es_419-chr).
+
+Two other changes were needed:
+
+- **Lock releases by table.** A jump to the end of a phase released the lock of
+  every kernel jumped over with a store of its own, each with its own address:
+  24,785 of the 28,619 atomic stores of es_419-chr, in blocks of up to 1,045
+  stores. The machine scheduler's register-pressure tracking is quadratic in
+  such blocks, and inside a chunk they cost 0.3–0.8 s each.
+  `releaseSynchronizationLocksByTable` now releases them by a call to a loop over
+  a constant table of lock offsets, with the same stores in the same order.
+  Only with the option on, for now; it also helps an unsplit function.
+- **`PHICanonicalizerPass` bug (fixed for every pipeline).** It matched phi
+  entries to predecessors with `std::find`, so a block with two edges from one
+  predecessor got a stale incoming value. Chunk size 5000 then crashed in
+  SimplifyCFG.
+
+Measured on es_419-chr (output identical to the option off, `-VerifyIR`),
+with the copies:
+
+| chunk size | instructions | IR generation | optimization | codegen |
+|---|---|---|---|---|
+| off | 180k | | 1.85 | 8.9 |
+| 1000 | | 0.46 | 0.50 | 2.46 |
+| 20000 | 165k | 0.25 | 0.50 | 2.61 |
+
+(declaration about 1.0 s.) With SROA over the whole function instead, chunk
+sizes 2000 to 10000 gave codegen 2.52–2.56 s, 40000 gave 3.11 s and 80000
+3.79 s. Before the lock table, codegen stayed at 5.4–5.8 s for every chunk
+size.
+
+Jpan-Latn (730k instructions; chunk size 10000; output identical), seconds:
+
+| | declaration | IR generation | optimization | codegen | pipeline kernel |
+|---|---|---|---|---|---|
+| off | 14.2 | 0.3 | 25.7 | 80.9 | 122.9 |
+| split, SROA first | 15.5 | 14.7 | 3.2 | 12.3 | 51.3 |
+| split, copies | 17.1 | 3.7 | 3.2 | 13.8 | 39.2 |
+
+The split's 3.4 s: promoting the copies 1.7 s, extraction 0.9 s, liveness
+0.26 s, planning the write-throughs 0.43 s. (Declarations vary by 2–3 s from
+run to run.) The pipeline kernel's time also includes the object cache's IR
+hash (`recordIRHash`), which prints the unoptimized module: with the carry
+struct a literal type of thousands of fields, printed in full at every use,
+that took 22 s and 5.9 GB; the carry struct is a named type now (1.5 s
+outside the four phases, max RSS 2.8 GB). Wall time of the whole xlit run:
+86.7 s.
+
+Correctness checks (2026-12-07): ctest with `TEST_FLAGS` set to a private cache,
+`--pipeline-chunk-size=1000`: 126 of 126 pass (`objcache_test` excluded, since
+`TEST_FLAGS` overrides its cache directory); 1,122 of the 1,180 pipelines it
+compiled were split. Again with the per-chunk copies: 126 of 126; 1,121 of
+1,178 pipelines split. es_419-chr on a 0.9 MB input, identical output with
+`-EnableCycleCounter`, `-thread-num=1` and `4`; a warm run compiles nothing.
+`--dynamic-multithreading` is broken with the option off too
+([known-bugs.md](../known-bugs.md)), so it is untested.
+
 ## Stage 2: separate modules compiled in parallel
 
 Each chunk becomes a compile task with its own module, generated and compiled

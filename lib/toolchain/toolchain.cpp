@@ -423,6 +423,13 @@ static cl::opt<unsigned, true> PhaseSegmentLimitOption("phase-segment-limit", cl
                                                         "before moving to the next one, and the number of segments buffered between phases"),
                                                cl::value_desc("positive integer"), cl::cat(PipelineOptions));
 
+unsigned PipelineChunkSize = 0;
+static cl::opt<unsigned, true> PipelineChunkSizeOption("pipeline-chunk-size", cl::location(PipelineChunkSize), cl::init(0),
+                                               cl::desc("Compile the compute function of a pipeline as functions of about this many instructions, "
+                                                        "each a run of consecutive partitions (0, the default: one function; "
+                                                        "doc/working/split-pipeline-compilation.md)"),
+                                               cl::value_desc("instructions"), cl::cat(PipelineOptions));
+
 static cl::opt<unsigned, true> PhaseClaimSegmentsOption("phase-claim-segments", cl::location(PhaseClaimSegments), cl::init(4),
                                                cl::desc("In a pipeline with phase boundaries, the number of segments the most recent earlier "
                                                         "phase must have started since a later phase's last segment before a thread claims "

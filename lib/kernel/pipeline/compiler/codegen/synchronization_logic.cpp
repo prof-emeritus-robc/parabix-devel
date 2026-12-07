@@ -318,4 +318,127 @@ Value * PipelineCompiler::getSynchronizationLockPtrForKernel(KernelBuilder & b, 
     return ptr;
 }
 
+/** ------------------------------------------------------------------------------------------------------------- *
+ * @brief releaseSynchronizationLocksByTable
+ *
+ * Releases the locks of the kernels firstKernel up to (not including) endKernel, as releaseAllSynchronizationLocksFor
+ * does one kernel at a time, by a call to a function looping over a table of the locks' offsets in the shared
+ * state.  A jump over many kernels (to the end of a phase, say) otherwise releases each lock by a store of its own:
+ * in es_419-chr, 24,785 of the compute function's 28,619 atomic stores.  The stores, their order and their
+ * ordering are those of the unrolled releases.  (Only with --pipeline-chunk-size, for now: those blocks of stores,
+ * their addresses computed in the block when the addresses are used once, make the machine scheduler's cost
+ * quadratic; doc/working/split-pipeline-compilation.md.)  Returns false when it does not apply; the caller then
+ * releases the locks one by one.
+ ** ------------------------------------------------------------------------------------------------------------- */
+bool PipelineCompiler::releaseSynchronizationLocksByTable(KernelBuilder & b, const unsigned firstKernel, const unsigned endKernel) {
+
+    constexpr unsigned MinimumNumOfLocks = 4;
+
+    if (codegen::PipelineChunkSize == 0 || !isMultithreaded() || CheckAssertions() || firstKernel >= endKernel) {
+        return false;
+    }
+    if (LLVM_UNLIKELY(StatisticsOptionIsSet(codegen::TraceStridesPerSegment))) {
+        return false; // releaseAllSynchronizationLocksFor records the strides of a partition root
+    }
+    #ifdef PRINT_DEBUG_MESSAGES
+    return false;
+    #endif
+
+    Module * const m = b.getModule();
+    Value * const handle = getHandle();
+    IntegerType * const sizeTy = b.getSizeTy();
+
+    if (mLockOffsetTable == nullptr || mLockOffsetTable->getParent() != m) {
+        const DataLayout & DL = m->getDataLayout();
+        std::vector<Constant *> offsets;
+        mLockOffsetIndex.assign(LastKernel - FirstKernel + 2, UINT32_MAX);
+        for (auto kernel = FirstKernel; kernel <= LastKernel; ++kernel) {
+            SmallVector<unsigned, 2> types;
+            if (isDataParallel(kernel)) {
+                types.push_back(SYNC_LOCK_PRE_INVOCATION);
+                types.push_back(SYNC_LOCK_POST_INVOCATION);
+            } else {
+                types.push_back(SYNC_LOCK_FULL);
+            }
+            SmallVector<uint64_t, 2> kernelOffsets;
+            for (const auto type : types) {
+                const auto name = makeKernelName(kernel) + LOGICAL_SEGMENT_SUFFIX[type];
+                if (!hasScalarField(name)) break;
+                auto * const gep = dyn_cast<GEPOperator>(getScalarFieldPtr(b, name).first);
+                APInt offset(DL.getIndexTypeSizeInBits(handle->getType()), 0);
+                if (gep == nullptr || gep->getPointerOperand() != handle || !gep->accumulateConstantOffset(DL, offset)) break;
+                kernelOffsets.push_back(offset.getZExtValue());
+            }
+            if (kernelOffsets.size() == types.size()) {
+                mLockOffsetIndex[kernel - FirstKernel] = offsets.size();
+                for (const auto o : kernelOffsets) {
+                    offsets.push_back(ConstantInt::get(sizeTy, o));
+                }
+            }
+        }
+        mLockOffsetIndex[LastKernel - FirstKernel + 1] = offsets.size();
+        ArrayType * const tableTy = ArrayType::get(sizeTy, offsets.size());
+        mLockOffsetTable = new GlobalVariable(*m, tableTy, true, GlobalValue::InternalLinkage,
+                                              ConstantArray::get(tableTy, offsets), mTarget->getName() + "_lockOffsets");
+    }
+
+    // every kernel of the range has its locks in the table, in order
+    for (auto kernel = firstKernel; kernel < endKernel; ++kernel) {
+        if (mLockOffsetIndex[kernel - FirstKernel] == UINT32_MAX) return false;
+    }
+    const auto from = mLockOffsetIndex[firstKernel - FirstKernel];
+    auto to = mLockOffsetIndex.back();
+    for (auto kernel = endKernel; kernel <= LastKernel + 1; ++kernel) {
+        if (mLockOffsetIndex[kernel - FirstKernel] != UINT32_MAX) {
+            to = mLockOffsetIndex[kernel - FirstKernel];
+            break;
+        }
+    }
+    if (to < from + MinimumNumOfLocks) {
+        return false;
+    }
+
+    PointerType * const ptrTy = PointerType::getUnqual(b.getContext());
+    const std::string fnName = mTarget->getName() + "_releaseSynchronizationLocks";
+    Function * release = m->getFunction(fnName);
+    if (release == nullptr) {
+        FunctionType * const fty = FunctionType::get(b.getVoidTy(), {ptrTy, sizeTy, sizeTy, sizeTy}, false);
+        release = Function::Create(fty, Function::InternalLinkage, fnName, m);
+        release->addFnAttr(llvm::Attribute::NoInline);
+        release->addFnAttr(llvm::Attribute::NoUnwind);
+        const auto ip = b.saveIP();
+        auto arg = release->arg_begin();
+        Value * const sharedState = &*arg++;
+        Value * const nextSegNo = &*arg++;
+        Value * const first = &*arg++;
+        Value * const end = &*arg++;
+        BasicBlock * const entry = BasicBlock::Create(b.getContext(), "entry", release);
+        BasicBlock * const loop = BasicBlock::Create(b.getContext(), "loop", release);
+        BasicBlock * const exit = BasicBlock::Create(b.getContext(), "exit", release);
+        b.SetInsertPoint(entry);
+        b.CreateBr(loop);
+        b.SetInsertPoint(loop);
+        PHINode * const i = b.CreatePHI(sizeTy, 2);
+        i->addIncoming(first, entry);
+        FixedArray<Value *, 2> idx;
+        idx[0] = b.getSize(0);
+        idx[1] = i;
+        Value * const offset = b.CreateLoad(sizeTy, b.CreateInBoundsGEP(mLockOffsetTable->getValueType(), mLockOffsetTable, idx));
+        b.CreateAtomicStoreRelease(nextSegNo, b.CreateInBoundsGEP(b.getInt8Ty(), sharedState, offset));
+        Value * const next = b.CreateAdd(i, b.getSize(1));
+        i->addIncoming(next, loop);
+        b.CreateCondBr(b.CreateICmpULT(next, end), loop, exit);
+        b.SetInsertPoint(exit);
+        b.CreateRetVoid();
+        b.restoreIP(ip);
+    }
+    FixedArray<Value *, 4> args;
+    args[0] = handle;
+    args[1] = b.CreateAdd(mSegNo, b.getSize(1));
+    args[2] = b.getSize(from);
+    args[3] = b.getSize(to);
+    b.CreateCall(release->getFunctionType(), release, args);
+    return true;
+}
+
 }

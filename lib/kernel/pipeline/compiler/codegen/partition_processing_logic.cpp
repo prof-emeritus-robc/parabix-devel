@@ -406,13 +406,33 @@ void PipelineCompiler::phiOutPartitionStateAndReleaseSynchronizationLocks(Kernel
 
     releaseAllSynchronizationLocksFor(b, mKernelId);
 
-    for (auto kernel = mKernelId + 1; kernel < targetKernelId; ++kernel) {
-        phiOutPartitionItemCounts(b, kernel, targetPartitionId, fromKernelEntryBlock);
-        if (HasTerminationSignal.test(kernel)) {
-            mKernelTerminationSignal[kernel] = readTerminationSignal(b, kernel);
+    if (LLVM_LIKELY(codegen::PipelineChunkSize == 0)) {
+        for (auto kernel = mKernelId + 1; kernel < targetKernelId; ++kernel) {
+            phiOutPartitionItemCounts(b, kernel, targetPartitionId, fromKernelEntryBlock);
+            if (HasTerminationSignal.test(kernel)) {
+                mKernelTerminationSignal[kernel] = readTerminationSignal(b, kernel);
+            }
+            if (firstComputeKernel <= kernel && kernel < releaseSynchronizationUpTo) {
+                releaseAllSynchronizationLocksFor(b, kernel);
+            }
         }
-        if (firstComputeKernel <= kernel && kernel < releaseSynchronizationUpTo) {
-            releaseAllSynchronizationLocksFor(b, kernel);
+    } else {
+        // The locks of the kernels jumped over are released after all of their counts and signals are read
+        // (each lock still after its own kernel's: later, never earlier), by releaseSynchronizationLocksByTable
+        // when it applies.
+        for (auto kernel = mKernelId + 1; kernel < targetKernelId; ++kernel) {
+            phiOutPartitionItemCounts(b, kernel, targetPartitionId, fromKernelEntryBlock);
+            if (HasTerminationSignal.test(kernel)) {
+                mKernelTerminationSignal[kernel] = readTerminationSignal(b, kernel);
+            }
+        }
+        const auto endOfRelease = std::min<unsigned>(targetKernelId, releaseSynchronizationUpTo);
+        if (mKernelId + 1 < endOfRelease && !releaseSynchronizationLocksByTable(b, mKernelId + 1, endOfRelease)) {
+            for (auto kernel = mKernelId + 1; kernel < endOfRelease; ++kernel) {
+                if (firstComputeKernel <= kernel) {
+                    releaseAllSynchronizationLocksFor(b, kernel);
+                }
+            }
         }
     }
 
@@ -642,8 +662,10 @@ void PipelineCompiler::writeJumpToNextPartition(KernelBuilder & b) {
         }
         const auto type = mAllowDataParallelExecution ? SYNC_LOCK_POST_INVOCATION : SYNC_LOCK_FULL;
         releaseSynchronizationLock(b, mKernelId, type, mSegNo);
-        for (auto kernel = mKernelId + 1U; kernel < targetKernelId; ++kernel) {
-            releaseAllSynchronizationLocksFor(b, kernel);
+        if ((mKernelId + 1U) >= targetKernelId || !releaseSynchronizationLocksByTable(b, mKernelId + 1U, targetKernelId)) {
+            for (auto kernel = mKernelId + 1U; kernel < targetKernelId; ++kernel) {
+                releaseAllSynchronizationLocksFor(b, kernel);
+            }
         }
         #ifdef ENABLE_PAPI
         if (LLVM_UNLIKELY(NumOfPAPIEvents > 0)) {

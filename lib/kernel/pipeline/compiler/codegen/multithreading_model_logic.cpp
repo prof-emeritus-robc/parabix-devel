@@ -372,6 +372,16 @@ void PipelineCompiler::generateMultiThreadKernelMethod(KernelBuilder & b) {
 
         makeDoSegmentLogicFunction(doSegmentComputeThreadFunc);
 
+        if (codegen::PipelineChunkSize) {
+            // doc/working/split-pipeline-compilation.md
+            std::vector<std::pair<unsigned, BasicBlock *>> partitionEntries;
+            for (auto i = firstPartition + 1; i < oneAfterLastPartition; ++i) {
+                partitionEntries.emplace_back(i, mPartitionEntryPoint[i]);
+            }
+            splitComputeFunction(*doSegmentComputeThreadFunc, partitionEntries,
+                                 mPartitionEntryPoint[oneAfterLastPartition], codegen::PipelineChunkSize);
+        }
+
         pipelinePhase[mCurrentPipelinePhase - 1] = doSegmentComputeThreadFunc;
     }
 

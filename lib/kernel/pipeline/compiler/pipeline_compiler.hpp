@@ -161,6 +161,11 @@ using PartitionPhiNodeTable = multi_array<PHINode *, 2>;
 
 enum HistogramReportType { TransferredItems, DeferredItems };
 
+// Moves runs of consecutive partitions of a phase's compute function into functions of their own,
+// of about chunkSize instructions each (compute_chunk_logic.cpp).
+void splitComputeFunction(Function & F, ArrayRef<std::pair<unsigned, BasicBlock *>> partitionEntries,
+                          BasicBlock * const phaseEnd, const unsigned chunkSize);
+
 class PipelineCompiler final : public KernelCompiler, public PipelineCommonGraphFunctions {
 
     template<typename T> friend struct OutputPortVec;
@@ -506,6 +511,7 @@ public:
 
     void releaseSynchronizationLock(KernelBuilder & b, const unsigned kernelId, const unsigned lockType, Value * const segNo);
     Value * getSynchronizationLockPtrForKernel(KernelBuilder & b, const unsigned kernelId, const unsigned lockType) const;
+    bool releaseSynchronizationLocksByTable(KernelBuilder & b, const unsigned firstKernel, const unsigned endKernel);
     inline LLVM_READNONE bool isMultithreaded() const;
 
 
@@ -784,6 +790,10 @@ protected:
 
     // partition state
     FixedVector<BasicBlock *>                   mPartitionEntryPoint;
+    // releaseSynchronizationLocksByTable: the byte offsets in the shared state of every kernel's locks, in
+    // kernel order, and for each kernel the index of its first lock (UINT32_MAX when it has none)
+    GlobalVariable *                            mLockOffsetTable = nullptr;
+    std::vector<uint32_t>                       mLockOffsetIndex;
     unsigned                                    mCurrentPartitionId = 0;
     unsigned                                    mCurrentPartitionRoot = 0;
     unsigned                                    LastKernelInPartition = 0;

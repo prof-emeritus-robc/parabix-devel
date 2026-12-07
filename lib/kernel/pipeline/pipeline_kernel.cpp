@@ -1091,6 +1091,9 @@ Function * PipelineKernel::addOrDeclareMainFunction(KernelBuilder & b, const Mai
     if (codegen::EnableDynamicMultithreading) {
         out << "+DM";
     }
+    if (codegen::PipelineChunkSize) {
+        out << "+CH" << codegen::PipelineChunkSize;
+    }
     if (!codegen::ThreadLocalPermittedOptions.empty()) {
         out << "+TLP:" << codegen::ThreadLocalPermittedOptions;
     }

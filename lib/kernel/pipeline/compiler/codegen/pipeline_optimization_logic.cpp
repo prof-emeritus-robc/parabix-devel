@@ -75,6 +75,11 @@ void PipelineCompiler::addOptimizationPasses(KernelBuilder & b, Kernel::Selected
     passes.push_back(P::PHICanonicalizerPass);
     passes.push_back(P::EarlyCSEPass);
     passes.push_back(P::MemCpyOptPass);
+    if (codegen::PipelineChunkSize) {
+        // MemCpyOpt merges the stores of a chunk's copies back to the carry struct into memsets, and leaves
+        // their addresses dead (thousands in a large pipeline; doc/working/split-pipeline-compilation.md)
+        passes.push_back(P::DCEPass);
+    }
 
 }
 

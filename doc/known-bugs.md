@@ -28,6 +28,15 @@ An entry is removed when its bug is fixed; the fixing commit says so.
   problems, found with a prototype of `xlit --nested-transforms` (not
   committed). *Last confirmed:* 2026-10-26 (the issue); not re-checked.
 
+- **`--dynamic-multithreading` generates broken IR for every pipeline.** With
+  `--VerifyIR` the verifier reports a phi (`%nextCheckPhi`, in `PipelineLoop`)
+  after non-phi instructions, and the `pthread_attr_init`/`pthread_create`
+  calls referring to an instruction in another function. Without it, LLVM
+  traps in `SelectionDAGBuilder::visit` during codegen (exit 133).
+  Reproduction: `xlit --dynamic-multithreading Latin-ASCII <any input>`, with a
+  fresh `--object-cache-dir`. *Last confirmed:* 2026-12-07, build23 (LLVM 23)
+  and the installed xlit of 2026-12-06.
+
 ## Tools
 
 - **`xch` writes wrong UTF-8 for a 4-byte target in its UTF-8 path.**

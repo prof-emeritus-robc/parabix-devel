@@ -22,6 +22,8 @@
 #include <llvm/ADT/StringExtras.h>
 #include <llvm/Support/SHA1.h>
 #include <llvm/Support/xxhash.h>
+#include <llvm/Support/Endian.h>
+#include <cstring>
 #include <system_error>
 #include <csignal>
 #include <mutex>
@@ -669,6 +671,69 @@ void ParabixObjectCache::saveCachedObjectFile(const Module & M, llvm::MemoryBuff
               << " (" << optLevelName(levels.first) << "/" << optLevelName(levels.second) << ")\n";
         emitTrace(trace.str());
     }
+}
+
+/** ------------------------------------------------------------------------------------------------------------- *
+ * @brief object bundles (see the header)
+ ** ------------------------------------------------------------------------------------------------------------- */
+static constexpr char OBJECT_BUNDLE_MAGIC[8] = {'P', 'X', 'O', 'B', 'J', 'B', 'D', 'L'};
+static constexpr size_t OBJECT_BUNDLE_ALIGNMENT = 16;
+
+static inline size_t alignBundleOffset(const size_t n) {
+    return (n + OBJECT_BUNDLE_ALIGNMENT - 1) & ~(OBJECT_BUNDLE_ALIGNMENT - 1);
+}
+
+bool ParabixObjectCache::isObjectBundle(MemoryBufferRef Obj) {
+    return Obj.getBufferSize() >= sizeof(OBJECT_BUNDLE_MAGIC) + 8
+        && std::memcmp(Obj.getBufferStart(), OBJECT_BUNDLE_MAGIC, sizeof(OBJECT_BUNDLE_MAGIC)) == 0;
+}
+
+std::unique_ptr<MemoryBuffer> ParabixObjectCache::makeObjectBundle(ArrayRef<MemoryBufferRef> objects) {
+    const size_t header = alignBundleOffset(sizeof(OBJECT_BUNDLE_MAGIC) + 8 + 8 * objects.size());
+    size_t total = header;
+    for (const auto & o : objects) {
+        total = alignBundleOffset(total + o.getBufferSize());
+    }
+    auto bundle = WritableMemoryBuffer::getNewMemBuffer(total, "object bundle");
+    char * const out = bundle->getBufferStart();
+    std::memset(out, 0, total);
+    std::memcpy(out, OBJECT_BUNDLE_MAGIC, sizeof(OBJECT_BUNDLE_MAGIC));
+    support::endian::write64le(out + sizeof(OBJECT_BUNDLE_MAGIC), objects.size());
+    size_t offset = header;
+    for (size_t i = 0; i < objects.size(); ++i) {
+        const auto n = objects[i].getBufferSize();
+        support::endian::write64le(out + sizeof(OBJECT_BUNDLE_MAGIC) + 8 + 8 * i, n);
+        std::memcpy(out + offset, objects[i].getBufferStart(), n);
+        offset = alignBundleOffset(offset + n);
+    }
+    return bundle;
+}
+
+std::vector<std::unique_ptr<MemoryBuffer>> ParabixObjectCache::unbundleObjects(std::unique_ptr<MemoryBuffer> Obj) {
+    std::vector<std::unique_ptr<MemoryBuffer>> objects;
+    if (!isObjectBundle(Obj->getMemBufferRef())) {
+        objects.push_back(std::move(Obj));
+        return objects;
+    }
+    const char * const in = Obj->getBufferStart();
+    const size_t size = Obj->getBufferSize();
+    const uint64_t count = support::endian::read64le(in + sizeof(OBJECT_BUNDLE_MAGIC));
+    const size_t header = sizeof(OBJECT_BUNDLE_MAGIC) + 8;
+    if (count == 0 || count > (size - header) / 8) {
+        return objects; // malformed
+    }
+    size_t offset = alignBundleOffset(header + 8 * count);
+    for (uint64_t i = 0; i < count; ++i) {
+        const uint64_t n = support::endian::read64le(in + header + 8 * i);
+        if (offset > size || n > size - offset) {
+            objects.clear();
+            return objects; // malformed
+        }
+        // (a copy of its own: the JIT linker takes each object's buffer)
+        objects.push_back(MemoryBuffer::getMemBufferCopy(StringRef(in + offset, n), Obj->getBufferIdentifier()));
+        offset = alignBundleOffset(offset + n);
+    }
+    return objects;
 }
 
 /** ------------------------------------------------------------------------------------------------------------- *

@@ -5,6 +5,7 @@
 
 #pragma once
 
+#include <llvm/ADT/ArrayRef.h>
 #include <llvm/ADT/SmallString.h>
 #include <llvm/ExecutionEngine/ObjectCache.h>
 #include <llvm/Support/MemoryBufferRef.h>
@@ -15,6 +16,7 @@
 #include <kernel/pipeline/driver/driver.h>
 #include <mutex>
 #include <string>
+#include <vector>
 namespace kernel { class Kernel; }
 
 namespace llvm { 
@@ -79,6 +81,15 @@ public:
     bool verifyIRHash(const kernel::Kernel * kernel, const llvm::Module & M, const VerificationEntry & entry);
 
     void saveCachedObjectFile(const llvm::Module & M, llvm::MemoryBufferRef Obj) noexcept;
+
+    // A kernel compiled as several objects (a pipeline compiled in chunks, with
+    // --pipeline-chunk-size) is cached as one bundle of them, in its .o file:
+    // the magic "PXOBJBDL", the number of objects (8 bytes), the size of each
+    // (8 bytes each), then each object, at a multiple of 16 bytes.
+    static bool isObjectBundle(llvm::MemoryBufferRef Obj);
+    static std::unique_ptr<llvm::MemoryBuffer> makeObjectBundle(llvm::ArrayRef<llvm::MemoryBufferRef> objects);
+    // the objects of a bundle; any other object, as the only one (an empty vector for a malformed bundle)
+    static std::vector<std::unique_ptr<llvm::MemoryBuffer>> unbundleObjects(std::unique_ptr<llvm::MemoryBuffer> Obj);
 
 protected:
 

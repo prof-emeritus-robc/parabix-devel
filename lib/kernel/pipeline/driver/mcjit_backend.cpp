@@ -170,10 +170,18 @@ void MCJITBackend::generateUncachedKernels() {
             // Generate the kernel as if it were not cached; the cached object is used
             // instead of compiling the module only if the IR matches the entry's.
             verification = mDriver.mObjectCache->loadCachedObjectFileForVerification(builder, Target);
+            // MCJIT takes one object per module: a bundle (a pipeline compiled in chunks by the ORC
+            // backend) is compiled anew
+            if (verification.Object && ParabixObjectCache::isObjectBundle(verification.Object->getMemBufferRef())) {
+                verification.Object.reset();
+            }
         } else if (mDriver.mObjectCache && Target->isCachable()) {
             std::unique_ptr<MemoryBuffer> cached;
             std::unique_ptr<Module> cachedModule;
             std::tie(cached, cachedModule) = mDriver.mObjectCache->loadCachedObjectFile(builder, Target);
+            if (cachedModule && ParabixObjectCache::isObjectBundle(cached->getMemBufferRef())) {
+                cachedModule.reset(); // (as above)
+            }
             if (cachedModule) {
                 M = cachedModule.release();
                 M->setTargetTriple(mDriver.mMainModule->getTargetTriple());

@@ -760,6 +760,8 @@ void splitComputeFunction(Function & F, ArrayRef<std::pair<unsigned, BasicBlock 
         chunkFunc->setName(F.getName() + suffix);
         chunkFunc->removeFnAttr(llvm::Attribute::AlwaysInline);
         chunkFunc->addFnAttr(llvm::Attribute::NoInline);
+        // (the driver compiles each chunk as a module of its own: splitOutComputeChunks in orc_jit_backend.cpp)
+        chunkFunc->addFnAttr(ComputeChunkAttribute);
         // the moved allocas belong in the chunk's entry block, where they are promoted
         BasicBlock & chunkEntry = chunkFunc->getEntryBlock();
         for (AllocaInst * a : chunk.OwnAllocas) {

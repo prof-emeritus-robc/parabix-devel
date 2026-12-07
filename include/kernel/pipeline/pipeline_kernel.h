@@ -22,6 +22,10 @@ const static std::string DO_SEGMENT_FUNCTION_POINTER_SUFFIX = "_SFP";
 const static std::string FINALIZE_THREAD_LOCAL_FUNCTION_POINTER_SUFFIX = "_FTIP";
 const static std::string FINALIZE_FUNCTION_POINTER_SUFFIX = "_FIP";
 
+// The function attribute of a chunk of a pipeline's compute function (--pipeline-chunk-size): the ORC
+// driver compiles each chunk as a module of its own (doc/working/split-pipeline-compilation.md).
+inline constexpr char ComputeChunkAttribute[] = "parabix-compute-chunk";
+
 class PipelineAnalysis;
 class PipelineBuilder;
 class PipelineCompiler;

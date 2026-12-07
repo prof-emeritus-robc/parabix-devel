@@ -43,6 +43,13 @@
 #include <llvm/Support/Host.h>
 #endif
 #include <numeric>
+#include <llvm/ADT/SetVector.h>
+#include <llvm/IR/DebugInfo.h>
+#include <atomic>
+#include <condition_variable>
+#include <kernel/pipeline/pipeline_kernel.h>
+#include <llvm/Bitcode/BitcodeReader.h>
+#include <llvm/Bitcode/BitcodeWriter.h>
 #include <allocator/threadsafe_slaballocator.h>
 
 #define BEGIN_SCOPED_REGION {
@@ -157,13 +164,30 @@ struct CPUDriverContext : public LLVMContext, public FunctionLinkCallback {
 
 enum class CPUDriverTaskType : size_t {
     Declaration = 0,
-    MainFunction = 1
+    MainFunction = 1,
+    ComputeChunks = 2
+};
+
+/** ------------------------------------------------------------------------------------------------------------- *
+ * The codegen of the chunks of a pipeline's compute function (--pipeline-chunk-size), each a module of its own,
+ * written as bitcode by splitOutComputeChunks.  The thread compiling the pipeline queues ComputeChunks tasks
+ * for the other workers, compiles the rest of the pipeline's module, then claims the chunks no worker has
+ * started: it waits only for chunks being compiled, so the workers cannot all wait on each other.
+ ** ------------------------------------------------------------------------------------------------------------- */
+struct ComputeChunkJobs {
+    std::vector<SmallVector<char, 0>>           Bitcode;
+    std::vector<std::unique_ptr<MemoryBuffer>>  Objects;
+    std::atomic<size_t>                         Next{0};
+    std::mutex                                  Lock;
+    std::condition_variable                     Finished;
+    size_t                                      Done = 0;
 };
 
 struct CPUDriverTask {
     Kernel * Target;
     Module * TargetModule;
     CPUDriverTaskType   TypeId;
+    std::shared_ptr<ComputeChunkJobs> Chunks;
 
     CPUDriverTask() = default;
 
@@ -669,6 +693,11 @@ public:
                                 materializeMain(ctx, toExecute.Target);
                                 WorkQueue.decrementTaskFlightCount(taskIndex);
                                 break;
+                            case CPUDriverTaskType::ComputeChunks:
+                                compileComputeChunks(ctx, *toExecute.Chunks);
+                                toExecute.Chunks.reset();
+                                WorkQueue.decrementTaskFlightCount(taskIndex);
+                                break;
                         }
                         compileStatistics().recordTask(taskStart, CompileStatistics::now(), toExecute.Target->getName(), taskIndex);
 
@@ -916,9 +945,7 @@ private:
 
                 Target->linkExternalMethods(builder);
 
-                auto & linker = Engine->getObjLinkingLayer();
-                auto & JITLib = Engine->getMainJITDylib();
-                cantFail(linker.add(JITLib, std::move(cached)));
+                addObjects(std::move(cached));
                 compileStatistics().cachedKernels++;
                 compileStatistics().cachedLoadNs += CompileStatistics::now() - lookupEnd;
                 goto record_decl;
@@ -959,13 +986,13 @@ record_decl:
         // contexts, producing an invalid same-width "zext i8 to i8" that only a debug
         // build's IR verifier catches (a release build emits it unnoticed).
         if (pendingObjectModule) {
-            materializeObject(ctx, Target, pendingObjectModule, std::move(verification));
+            materializeObject(ctx, declLayer, Target, pendingObjectModule, std::move(verification));
         }
 
         return true;
     }
 
-    void materializeObject(CPUDriverContext & C, Kernel * Target, Module * TargetModule,
+    void materializeObject(CPUDriverContext & C, const size_t level, Kernel * Target, Module * TargetModule,
                            ParabixObjectCache::VerificationEntry && verification) {
 
         // We can't be sure that the context associated with the decl is the same
@@ -1026,9 +1053,7 @@ record_decl:
             // -VerifyCache: a mismatch is a fatal error; an entry without a hash is recompiled.
             if (ObjectCache->verifyIRHash(Target, *M, verification)) {
                 delete M;
-                auto & linker = Engine->getObjLinkingLayer();
-                auto & JITLib = Engine->getMainJITDylib();
-                cantFail(linker.add(JITLib, std::move(verification.Object)));
+                addObjects(std::move(verification.Object));
                 return;
             }
         }
@@ -1055,6 +1080,23 @@ record_decl:
         TM->setOptLevel(codegen::BackEndOptLevel);
 
         const uint64_t codegenStart = CompileStatistics::now();
+
+        // The chunks of a pipeline's compute function are compiled by the other workers meanwhile (the split
+        // counts as codegen).
+        std::shared_ptr<ComputeChunkJobs> chunks;
+        if (codegen::PipelineChunkSize && Threads.size() > 1
+                && LLVM_LIKELY(codegen::ShowASMOption == codegen::OmittedOption)) {
+            chunks = splitOutComputeChunks(*M);
+            if (chunks) {
+                const auto n = std::min(chunks->Bitcode.size(), Threads.size() - 1);
+                for (size_t i = 0; i < n; ++i) {
+                    CPUDriverTask task(CPUDriverTaskType::ComputeChunks, Target, nullptr);
+                    task.Chunks = chunks;
+                    WorkQueue.pushTask(level, task);
+                }
+            }
+        }
+
         legacy::PassManager PM;
 
         SmallVector<char, 0> ASMOutput;
@@ -1120,25 +1162,267 @@ record_decl:
 
         assert (objCode.get());
 
+        std::unique_ptr<MemoryBuffer> object = std::move(objCode);
+        if (chunks) {
+            compileComputeChunks(C, *chunks);
+            BEGIN_SCOPED_REGION
+            std::unique_lock<std::mutex> L(chunks->Lock);
+            chunks->Finished.wait(L, [&]{ return chunks->Done == chunks->Bitcode.size(); });
+            END_SCOPED_REGION
+            SmallVector<MemoryBufferRef, 16> refs;
+            refs.push_back(object->getMemBufferRef());
+            for (const auto & o : chunks->Objects) {
+                refs.push_back(o->getMemBufferRef());
+            }
+            object = ParabixObjectCache::makeObjectBundle(refs);
+            chunks.reset();
+        }
+
         const uint64_t saveStart = CompileStatistics::now();
         CompileStatistics::current.codegenNs = saveStart - codegenStart;
         stats.codegenNs += CompileStatistics::current.codegenNs;
         if (LLVM_LIKELY(ObjectCache && Target->isCachable())) {
-            ObjectCache->saveCachedObjectFile(*M, objCode->getMemBufferRef());
+            ObjectCache->saveCachedObjectFile(*M, object->getMemBufferRef());
         }
 
         delete M;
 
         const uint64_t addStart = CompileStatistics::now();
         stats.cacheSaveNs += addStart - saveStart;
-        auto & linker = Engine->getObjLinkingLayer();
-        auto & JITLib = Engine->getMainJITDylib();
-        cantFail(linker.add(JITLib, std::move(objCode)));
+        addObjects(std::move(object));
         stats.objectAddNs += CompileStatistics::now() - addStart;
         stats.compiledKernels++;
 
         if (LLVM_UNLIKELY(IROutput.size() || OptIROutput.size() || ASMOutput.size())) {
             recordDebugPrintResult(Target, std::move(IROutput), std::move(OptIROutput), std::move(ASMOutput));
+        }
+    }
+
+    // Adds a kernel's object to the JIT, or each object of a bundle (a pipeline compiled in chunks).
+    void addObjects(std::unique_ptr<MemoryBuffer> object) {
+        auto & linker = Engine->getObjLinkingLayer();
+        auto & JITLib = Engine->getMainJITDylib();
+        if (LLVM_LIKELY(!ParabixObjectCache::isObjectBundle(object->getMemBufferRef()))) {
+            cantFail(linker.add(JITLib, std::move(object)));
+            return;
+        }
+        const auto id = object->getBufferIdentifier().str();
+        auto objects = ParabixObjectCache::unbundleObjects(std::move(object));
+        if (LLVM_UNLIKELY(objects.empty())) {
+            report_fatal_error(Twine("malformed object bundle: ") + id);
+        }
+        for (auto & o : objects) {
+            cantFail(linker.add(JITLib, std::move(o)));
+        }
+    }
+
+    /** --------------------------------------------------------------------------------------------------------- *
+     * @brief splitOutComputeChunks
+     *
+     * Moves each chunk of a compute function (a function with ComputeChunkAttribute, made by splitComputeFunction)
+     * out of M into a module of its own, written as bitcode so that another worker can read it into its own
+     * LLVMContext.  M keeps a declaration of the chunk, made external.  The chunk module gets copies of the
+     * functions and constants with local linkage the chunk uses; a variable with local linkage the chunk uses
+     * is made external in M, under a name of M's, since a variable must not be copied.  Returns null if M has
+     * no chunks.
+     ** --------------------------------------------------------------------------------------------------------- */
+    static std::shared_ptr<ComputeChunkJobs> splitOutComputeChunks(Module & M) {
+        SmallVector<Function *, 16> chunkFuncs;
+        for (Function & F : M) {
+            if (!F.isDeclaration() && F.hasFnAttribute(ComputeChunkAttribute)) {
+                chunkFuncs.push_back(&F);
+            }
+        }
+        if (chunkFuncs.empty()) {
+            return nullptr;
+        }
+
+        // The global values each chunk uses: those with local linkage transitively (they are defined in the
+        // chunk's module), the others directly (declared).
+        auto collectGlobals = [](Function * root, SetVector<GlobalValue *> & globals) {
+            SmallVector<const User *, 64> work;
+            SmallPtrSet<const User *, 32> visited;
+            auto visitOperands = [&](const User * U) {
+                for (const Value * op : U->operands()) {
+                    if (auto gv = dyn_cast<GlobalValue>(op)) {
+                        if (globals.insert(const_cast<GlobalValue *>(gv)) && gv->hasLocalLinkage()) {
+                            if (auto f = dyn_cast<Function>(gv)) {
+                                for (const auto & bb : *f) for (const auto & inst : bb) {
+                                    work.push_back(&inst);
+                                }
+                            } else if (auto var = dyn_cast<GlobalVariable>(gv)) {
+                                if (var->hasInitializer()) work.push_back(var->getInitializer());
+                            }
+                        }
+                    } else if (auto c = dyn_cast<Constant>(op)) {
+                        if (visited.insert(c).second) work.push_back(c);
+                    }
+                }
+            };
+            for (const auto & bb : *root) for (const auto & inst : bb) {
+                visitOperands(&inst);
+            }
+            while (!work.empty()) {
+                visitOperands(work.pop_back_val());
+            }
+        };
+
+        const auto moduleId = M.getModuleIdentifier();
+        std::vector<SetVector<GlobalValue *>> globalsOf(chunkFuncs.size());
+        for (size_t i = 0; i < chunkFuncs.size(); ++i) {
+            collectGlobals(chunkFuncs[i], globalsOf[i]);
+        }
+        // Variables are shared, not copied: one with local linkage is made external.
+        unsigned unnamed = 0;
+        for (auto & globals : globalsOf) {
+            for (GlobalValue * gv : globals) {
+                auto var = dyn_cast<GlobalVariable>(gv);
+                if (var && !var->isConstant() && var->hasLocalLinkage()) {
+                    std::string name = moduleId + ".";
+                    if (var->hasName()) {
+                        name += var->getName().str();
+                    } else {
+                        name += "var" + std::to_string(unnamed++);
+                    }
+                    var->setName(name);
+                    var->setLinkage(GlobalValue::ExternalLinkage);
+                    var->setVisibility(GlobalValue::DefaultVisibility);
+                }
+                if (LLVM_UNLIKELY(!isa<Function>(gv) && !isa<GlobalVariable>(gv))) {
+                    report_fatal_error(Twine("splitOutComputeChunks: a chunk of ") + moduleId + " uses the alias or ifunc " + gv->getName());
+                }
+            }
+        }
+
+        auto jobs = std::make_shared<ComputeChunkJobs>();
+        jobs->Bitcode.resize(chunkFuncs.size());
+        jobs->Objects.resize(chunkFuncs.size());
+        for (size_t i = 0; i < chunkFuncs.size(); ++i) {
+            Function * const F = chunkFuncs[i];
+            F->setLinkage(GlobalValue::ExternalLinkage);
+            F->setVisibility(GlobalValue::DefaultVisibility);
+            auto C = std::make_unique<Module>(moduleId + "." + F->getName().str(), M.getContext());
+            C->setTargetTriple(M.getTargetTriple());
+            C->setDataLayout(M.getDataLayout());
+            ValueToValueMapTy VMap;
+            // the chunk and the functions and constants with local linkage it uses are defined; the rest declared
+            auto defined = [&](const GlobalValue * gv) {
+                return gv == F || (gv->hasLocalLinkage() && !gv->isDeclaration());
+            };
+            SmallVector<GlobalValue *, 64> globals(globalsOf[i].begin(), globalsOf[i].end());
+            globals.push_back(F);
+            for (GlobalValue * gv : globals) {
+                if (auto f = dyn_cast<Function>(gv)) {
+                    auto g = Function::Create(f->getFunctionType(), defined(f) ? f->getLinkage() : GlobalValue::ExternalLinkage,
+                                              f->getAddressSpace(), f->getName(), C.get());
+                    g->copyAttributesFrom(f);
+                    if (!defined(f)) g->setLinkage(GlobalValue::ExternalLinkage);
+                    VMap[f] = g;
+                } else {
+                    auto var = cast<GlobalVariable>(gv);
+                    auto g = new GlobalVariable(*C, var->getValueType(), var->isConstant(),
+                                                defined(var) ? var->getLinkage() : GlobalValue::ExternalLinkage,
+                                                nullptr, var->getName(), nullptr, var->getThreadLocalMode(),
+                                                var->getType()->getAddressSpace());
+                    g->copyAttributesFrom(var);
+                    if (!defined(var)) g->setLinkage(GlobalValue::ExternalLinkage);
+                    VMap[var] = g;
+                }
+            }
+            for (GlobalValue * gv : globals) {
+                if (!defined(gv)) continue;
+                if (auto f = dyn_cast<Function>(gv)) {
+                    auto g = cast<Function>(VMap[f]);
+                    auto arg = g->arg_begin();
+                    for (const Argument & a : f->args()) {
+                        arg->setName(a.getName());
+                        VMap[&a] = &*arg++;
+                    }
+                    SmallVector<ReturnInst *, 8> returns;
+                    CloneFunctionInto(g, f, VMap, CloneFunctionChangeType::DifferentModule, returns);
+                } else {
+                    auto var = cast<GlobalVariable>(gv);
+                    cast<GlobalVariable>(VMap[var])->setInitializer(MapValue(var->getInitializer(), VMap));
+                }
+            }
+            // M's module flags; debug info without a version (the reader would drop it, with a warning) is dropped
+            SmallVector<Module::ModuleFlagEntry, 8> flags;
+            M.getModuleFlagsMetadata(flags);
+            for (const auto & flag : flags) {
+                C->addModuleFlag(flag.Behavior, flag.Key->getString(), flag.Val);
+            }
+            if (getDebugMetadataVersionFromModule(*C) == 0) {
+                StripDebugInfo(*C);
+            }
+            raw_svector_ostream out(jobs->Bitcode[i]);
+            WriteBitcodeToFile(*C, out);
+            C.reset();
+            F->deleteBody();
+            F->removeFnAttr(ComputeChunkAttribute);
+        }
+        // the copies of local functions and constants only the chunks used
+        for (bool erased = true; erased; ) {
+            erased = false;
+            for (auto itr = M.begin(); itr != M.end(); ) {
+                Function & f = *itr++;
+                if (f.hasLocalLinkage()) {
+                    f.removeDeadConstantUsers();
+                    if (f.use_empty()) { f.eraseFromParent(); erased = true; }
+                }
+            }
+            for (auto itr = M.global_begin(); itr != M.global_end(); ) {
+                GlobalVariable & var = *itr++;
+                if (var.hasLocalLinkage()) {
+                    var.removeDeadConstantUsers();
+                    if (var.use_empty()) { var.eraseFromParent(); erased = true; }
+                }
+            }
+        }
+        return jobs;
+    }
+
+    // Compiles the chunks of JOBS no thread has started, each in an LLVMContext of its own.
+    void compileComputeChunks(CPUDriverContext & ctx, ComputeChunkJobs & jobs) {
+        TargetMachine * const TM = ctx.TargetMachine.get();
+        const auto n = jobs.Bitcode.size();
+        for (;;) {
+            const auto i = jobs.Next.fetch_add(1);
+            if (i >= n) {
+                return;
+            }
+            const uint64_t start = CompileStatistics::now();
+            std::unique_ptr<MemoryBuffer> object;
+            BEGIN_SCOPED_REGION
+            LLVMContext C;
+            auto & bitcode = jobs.Bitcode[i];
+            auto loaded = parseBitcodeFile(MemoryBufferRef(StringRef(bitcode.data(), bitcode.size()), "chunk"), C);
+            if (LLVM_UNLIKELY(!loaded)) {
+                report_fatal_error(loaded.takeError());
+            }
+            std::unique_ptr<Module> M = std::move(*loaded);
+            SmallVector<char, 0>().swap(bitcode);
+            TM->setOptLevel(codegen::BackEndOptLevel);
+            SmallVector<char, 0> objBuffer;
+            objBuffer.reserve(4096 + M->getInstructionCount() * 16);
+            raw_svector_ostream out(objBuffer);
+            #if LLVM_VERSION_INTEGER >= LLVM_VERSION_CODE(18, 0, 0)
+            constexpr auto ObjFile = CodeGenFileType::ObjectFile;
+            #else
+            constexpr auto ObjFile = CGFT_ObjectFile;
+            #endif
+            legacy::PassManager PM;
+            if (LLVM_UNLIKELY(TM->addPassesToEmitFile(PM, out, nullptr, ObjFile))) {
+                report_fatal_error(Twine{"Failed to generate object file for ", M->getModuleIdentifier()});
+            }
+            PM.run(*M);
+            object = std::make_unique<SmallVectorMemoryBuffer>(std::move(objBuffer), M->getModuleIdentifier(), false);
+            END_SCOPED_REGION
+            (void)start; // (the codegen time of the pipeline's task includes its chunks)
+            std::lock_guard<std::mutex> L(jobs.Lock);
+            jobs.Objects[i] = std::move(object);
+            if (++jobs.Done == n) {
+                jobs.Finished.notify_all();
+            }
         }
     }
 

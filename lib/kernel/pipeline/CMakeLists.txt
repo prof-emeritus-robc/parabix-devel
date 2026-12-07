@@ -91,3 +91,10 @@ parabix_srchash_add_codegen_inputs(kernel.pipeline/driver
     driver/orc_jit_backend.cpp
     ${DRIVER_HEADERS}
 )
+
+# GCC reports a false -Wmaybe-uninitialized within LLVM's headers (SmallDenseMap::swap, by the move
+# constructor of BranchProbabilityInfo) where driver.cpp registers BranchProbabilityAnalysis; LLVM's
+# own build turns this warning off for GCC.
+if (CMAKE_CXX_COMPILER_ID STREQUAL "GNU")
+    set_source_files_properties(driver/driver.cpp PROPERTIES COMPILE_OPTIONS -Wno-maybe-uninitialized)
+endif()

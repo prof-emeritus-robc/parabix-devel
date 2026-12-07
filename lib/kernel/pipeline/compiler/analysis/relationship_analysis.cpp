@@ -1455,7 +1455,7 @@ void PipelineAnalysis::addKernelRelationshipsInReferenceOrdering(const unsigned 
     const auto numOfOutputs = maxOutputPort + 1;
 
     // Evaluate the input/output ordering here and ensure that any reference port is stored first.
-    const auto numOfPorts = numOfInputs + numOfOutputs;
+    const unsigned numOfPorts = numOfInputs + numOfOutputs; // (each at least 0: asserted above)
 
     if (LLVM_UNLIKELY(numOfPorts == 0)) {
         return;

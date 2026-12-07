@@ -512,6 +512,7 @@ PreservedAnalyses PHICanonicalizerPass::run(Function &F, FunctionAnalysisManager
 
     SmallVector<BasicBlock *, 16> preds;
     SmallVector<Value *, 16> value;
+    SmallVector<bool, 16> taken;
 
     bool anyPhis = false;
 
@@ -552,11 +553,16 @@ PreservedAnalyses PHICanonicalizerPass::run(Function &F, FunctionAnalysisManager
             //  canonicalize the phi node ordering for the eliminate duplicate phi node function
             // ----------------------------------------------------------------------------------
 keep_phi_node:
+            // A block can have several edges from one predecessor (a switch with several cases to it); the phi
+            // then has one entry per edge, so each entry takes the first predecessor slot of its block not yet taken.
             bool canonicalize = false;
+            taken.assign(n, false);
             for (unsigned i = 0; i != n; ++i) {
-                const auto f = std::find(preds.begin(), preds.end(), phi->getIncomingBlock(i));
-                assert ("phi-node has invalid incoming block?" && f != preds.end());
-                const auto j = std::distance(preds.begin(), f);
+                unsigned j = 0;
+                while (j != n && (taken[j] || preds[j] != phi->getIncomingBlock(i))) ++j;
+                assert ("phi-node has invalid incoming block?" && j != n);
+                if (LLVM_UNLIKELY(j == n)) { canonicalize = false; break; }
+                taken[j] = true;
                 canonicalize |= (j != i);
                 value[j] = phi->getIncomingValue(i);
             }

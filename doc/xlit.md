@@ -706,7 +706,11 @@ ICU step and takes 0.18 s against 27.6 s.
 - `tools/ldml/xlit_coverage.py`: every CLDR transform's implementability, kernel
   counts and CLDR test data; `tools/ldml/xlit_icu_survey.py` and
   `icu4j_compare.py`: xlit against ICU4C, ICU4J and uconv on corpora;
-  `tools/ldml/xlit_perf_survey.py`: compile and run times.
+  `tools/ldml/xlit_perf_survey.py`: compile and run times. Their inputs are the
+  20 MB corpora of `QA/xlit/TestData` (`inputs.json` names each transform's
+  corpus); `QA/xlit/TestData/xlit_corpora.py` builds them (from the Wikibooks
+  dumps of `~/Wikibooks`), and only `inputs.json` and the first lines
+  (`*.line`) are in git.
 - Practice: a salted object cache (`-object-cache-salt`) for uncommitted code;
   for a new pass, check every mode; for anything with carries, four threads and
   one-stride segments.

@@ -1,0 +1,5 @@
+# The 20 MB corpora (1.9 GB in all) are built by xlit_corpora.py, not kept in
+# git; their first lines (*.line) and inputs.json are.
+corpora/*.txt
+# The object cache of the xlit runs that generate corpora.
+gencache/

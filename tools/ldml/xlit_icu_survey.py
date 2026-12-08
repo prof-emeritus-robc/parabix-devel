@@ -13,8 +13,8 @@
 #
 #  xlit_icu_survey.py run --out <dir> [--only NAME ...] [--icu-whole-text]
 #      Timed.  For each transform xlit lists (--list-transforms), on its 20 MB
-#      input of the perf survey (--inputs, the inputs.json of
-#      xlit_perf_survey.py corpora):
+#      input of the perf survey (--inputs, default
+#      QA/xlit/TestData/inputs.json, made by QA/xlit/TestData/xlit_corpora.py):
 #        uconv     uconv -x <name> (the first of the transform's names that
 #                  uconv knows: ICU's own data for it), wall time;
 #        icu       xlit --use-ICU=<name> --lines <name>: ICU4C applying the
@@ -102,6 +102,18 @@ import time
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 ROOT = os.path.dirname(os.path.dirname(HERE))
+INPUTS = os.path.join(ROOT, 'QA/xlit/TestData/inputs.json')
+
+
+#  The inputs of an inputs.json, their paths made absolute (relative to its
+#  directory).
+def load_inputs(path):
+    with open(path) as f:
+        inputs = json.load(f)
+    d = os.path.dirname(os.path.abspath(path))
+    for i in inputs.values():
+        i['path'] = os.path.join(d, i['path'])
+    return inputs
 sys.path.insert(0, HERE)
 from icu4j_compare import list_transforms, rule_text, plan_steps, ecma_escape  # noqa: E402
 from icu_run_cache import RunCache, CACHE_DIR, TOOLS, digest, input_digest  # noqa: E402
@@ -481,8 +493,7 @@ def refuse_if_comparing(args):
 def run(args):
     refuse_if_comparing(args)
     entries = list_transforms(args.xlit)
-    with open(args.inputs) as f:
-        inputs = json.load(f)
+    inputs = load_inputs(args.inputs)
     path = os.path.join(args.out, 'results.jsonl')
     done = {r['name'] for r in load_jsonl(path)}
     scratch = os.path.join(args.out, 'scratch')
@@ -521,8 +532,7 @@ def update(args):
         sys.exit('update: name the transforms with --only')
     refuse_if_comparing(args)
     entries = list_transforms(args.xlit)
-    with open(args.inputs) as f:
-        inputs = json.load(f)
+    inputs = load_inputs(args.inputs)
     scratch = os.path.join(args.out, 'scratch')
     os.makedirs(scratch, exist_ok=True)
     tools = args.tools or TOOLS
@@ -853,7 +863,7 @@ def main():
     ap.add_argument('--java', default='/opt/homebrew/opt/openjdk/bin/java')
     ap.add_argument('--javac', default='/opt/homebrew/opt/openjdk/bin/javac')
     ap.add_argument('--icu4j-jar', default=os.path.expanduser('~/icu4j/icu4j-78.3.jar'))
-    ap.add_argument('--inputs', default=os.path.expanduser('~/xlit-corpora/inputs.json'))
+    ap.add_argument('--inputs', default=INPUTS)
     ap.add_argument('--out', required=True)
     ap.add_argument('--only', nargs='+')
     ap.add_argument('--icu-whole-text', dest='icu_lines', action='store_false',

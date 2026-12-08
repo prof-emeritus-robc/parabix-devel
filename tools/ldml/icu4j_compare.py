@@ -9,7 +9,7 @@
 #  icu4j_compare.py --xlit <xlit> --out <dir> plan [--lines-per-input N]
 #      The inputs (the sources of the transform's CLDR test files, and the
 #      first N lines, default 500, of its input of the compile and run time
-#      survey, tools/ldml/xlit-coverage/perf/inputs.json), the rules files and
+#      survey, QA/xlit/TestData/inputs.json), the rules files and
 #      the commands for ICU4JRun: for each transform, the CLDR transforms its
 #      rules invoke registered first (depth first, under the names by which
 #      they are invoked, as xlit's registerInvokedWithICU does, from the
@@ -36,7 +36,7 @@ import sys
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 ROOT = os.path.dirname(os.path.dirname(HERE))
-PERF_INPUTS = os.path.join(HERE, 'xlit-coverage', 'perf', 'inputs.json')
+PERF_INPUTS = os.path.join(ROOT, 'QA', 'xlit', 'TestData', 'inputs.json')
 TEST_DATA = os.path.join(ROOT, 'third_party', 'cldr', 'common', 'testData', 'transforms')
 
 
@@ -156,7 +156,8 @@ def make_plan(args):
     commands, meta = [], {}
     for name, e in entries.items():
         lines = list(dict.fromkeys(tests.get(name, [])))
-        with open(perf[name]['path'], encoding='utf-8', errors='replace') as f:
+        with open(os.path.join(os.path.dirname(PERF_INPUTS), perf[name]['path']),
+                  encoding='utf-8', errors='replace') as f:
             for i, l in enumerate(f):
                 if i >= args.lines_per_input:
                     break

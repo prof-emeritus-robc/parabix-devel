@@ -1,0 +1,2267 @@
+{
+ "Any-NFC": {
+  "corpus": "nat-mix",
+  "path": "corpora/nat-mix.txt",
+  "desc": "natural mix of all the natural corpora"
+ },
+ "Any-NFD": {
+  "corpus": "nat-mix",
+  "path": "corpora/nat-mix.txt",
+  "desc": "natural mix of all the natural corpora"
+ },
+ "Any-NFKC": {
+  "corpus": "nat-mix",
+  "path": "corpora/nat-mix.txt",
+  "desc": "natural mix of all the natural corpora"
+ },
+ "Any-NFKD": {
+  "corpus": "nat-mix",
+  "path": "corpora/nat-mix.txt",
+  "desc": "natural mix of all the natural corpora"
+ },
+ "Any-FCD": {
+  "corpus": "nat-mix",
+  "path": "corpora/nat-mix.txt",
+  "desc": "natural mix of all the natural corpora"
+ },
+ "Any-FCC": {
+  "corpus": "nat-mix",
+  "path": "corpora/nat-mix.txt",
+  "desc": "natural mix of all the natural corpora"
+ },
+ "Any-Lower": {
+  "corpus": "nat-mix",
+  "path": "corpora/nat-mix.txt",
+  "desc": "natural mix of all the natural corpora"
+ },
+ "Any-Upper": {
+  "corpus": "nat-mix",
+  "path": "corpora/nat-mix.txt",
+  "desc": "natural mix of all the natural corpora"
+ },
+ "Any-Title": {
+  "corpus": "nat-mix",
+  "path": "corpora/nat-mix.txt",
+  "desc": "natural mix of all the natural corpora"
+ },
+ "Any-CaseFold": {
+  "corpus": "nat-mix",
+  "path": "corpora/nat-mix.txt",
+  "desc": "natural mix of all the natural corpora"
+ },
+ "Any-Null": {
+  "corpus": "nat-mix",
+  "path": "corpora/nat-mix.txt",
+  "desc": "natural mix of all the natural corpora"
+ },
+ "Any-Remove": {
+  "corpus": "nat-mix",
+  "path": "corpora/nat-mix.txt",
+  "desc": "natural mix of all the natural corpora"
+ },
+ "Any-Name": {
+  "corpus": "nat-mix",
+  "path": "corpora/nat-mix.txt",
+  "desc": "natural mix of all the natural corpora"
+ },
+ "Name-Any": {
+  "corpus": "gen-Any-Name-from-nat-mix1",
+  "path": "corpora/gen-Any-Name-from-nat-mix1.txt",
+  "desc": "Any-Name of natural mix (1 MB)"
+ },
+ "Any-Hex/Java": {
+  "corpus": "nat-mix",
+  "path": "corpora/nat-mix.txt",
+  "desc": "natural mix of all the natural corpora"
+ },
+ "Any-Hex/C": {
+  "corpus": "nat-mix",
+  "path": "corpora/nat-mix.txt",
+  "desc": "natural mix of all the natural corpora"
+ },
+ "Any-Hex/Perl": {
+  "corpus": "nat-mix",
+  "path": "corpora/nat-mix.txt",
+  "desc": "natural mix of all the natural corpora"
+ },
+ "Any-Hex/Unicode": {
+  "corpus": "nat-mix",
+  "path": "corpora/nat-mix.txt",
+  "desc": "natural mix of all the natural corpora"
+ },
+ "Any-Hex/XML": {
+  "corpus": "nat-mix",
+  "path": "corpora/nat-mix.txt",
+  "desc": "natural mix of all the natural corpora"
+ },
+ "Any-Hex/XML10": {
+  "corpus": "nat-mix",
+  "path": "corpora/nat-mix.txt",
+  "desc": "natural mix of all the natural corpora"
+ },
+ "Hex-Any": {
+  "corpus": "gen-Any-Hex/Java-from-nat-mix1",
+  "path": "corpora/gen-Any-Hex%Java-from-nat-mix1.txt",
+  "desc": "Any-Hex/Java of natural mix (1 MB)"
+ },
+ "Hex-Any/Java": {
+  "corpus": "gen-Any-Hex/Java-from-nat-mix1",
+  "path": "corpora/gen-Any-Hex%Java-from-nat-mix1.txt",
+  "desc": "Any-Hex/Java of natural mix (1 MB)"
+ },
+ "Hex-Any/C": {
+  "corpus": "gen-Any-Hex/C-from-nat-mix1",
+  "path": "corpora/gen-Any-Hex%C-from-nat-mix1.txt",
+  "desc": "Any-Hex/C of natural mix (1 MB)"
+ },
+ "Hex-Any/Perl": {
+  "corpus": "gen-Any-Hex/Perl-from-nat-mix1",
+  "path": "corpora/gen-Any-Hex%Perl-from-nat-mix1.txt",
+  "desc": "Any-Hex/Perl of natural mix (1 MB)"
+ },
+ "Hex-Any/Unicode": {
+  "corpus": "gen-Any-Hex/Unicode-from-nat-mix1",
+  "path": "corpora/gen-Any-Hex%Unicode-from-nat-mix1.txt",
+  "desc": "Any-Hex/Unicode of natural mix (1 MB)"
+ },
+ "Hex-Any/XML": {
+  "corpus": "gen-Any-Hex/XML-from-nat-mix1",
+  "path": "corpora/gen-Any-Hex%XML-from-nat-mix1.txt",
+  "desc": "Any-Hex/XML of natural mix (1 MB)"
+ },
+ "Hex-Any/XML10": {
+  "corpus": "gen-Any-Hex/XML10-from-nat-mix1",
+  "path": "corpora/gen-Any-Hex%XML10-from-nat-mix1.txt",
+  "desc": "Any-Hex/XML10 of natural mix (1 MB)"
+ },
+ "Any-BreakInternal": {
+  "corpus": "nat-mix",
+  "path": "corpora/nat-mix.txt",
+  "desc": "natural mix of all the natural corpora"
+ },
+ "am-am_Latn/BGN": {
+  "corpus": "pool-am",
+  "path": "corpora/pool-am.txt",
+  "desc": "CLDR test sources of am (661 distinct)"
+ },
+ "Any-Accents": {
+  "corpus": "nat-mix",
+  "path": "corpora/nat-mix.txt",
+  "desc": "natural mix of all the natural corpora"
+ },
+ "Accents-Any": {
+  "corpus": "nat-en",
+  "path": "corpora/nat-en.txt",
+  "desc": "natural English (Twain)"
+ },
+ "Any-Publishing": {
+  "corpus": "nat-mix",
+  "path": "corpora/nat-mix.txt",
+  "desc": "natural mix of all the natural corpora"
+ },
+ "Publishing-Any": {
+  "corpus": "nat-en",
+  "path": "corpora/nat-en.txt",
+  "desc": "natural English (Twain)"
+ },
+ "ar-ar_Latn/BGN": {
+  "corpus": "nat-ar",
+  "path": "corpora/nat-ar.txt",
+  "desc": "natural ar Wikibooks"
+ },
+ "Arab-Latn": {
+  "corpus": "nat-ar",
+  "path": "corpora/nat-ar.txt",
+  "desc": "natural ar Wikibooks"
+ },
+ "Latn-Arab": {
+  "corpus": "nat-en",
+  "path": "corpora/nat-en.txt",
+  "desc": "natural English (Twain)"
+ },
+ "hy-hy_Latn/BGN": {
+  "corpus": "pool-hy",
+  "path": "corpora/pool-hy.txt",
+  "desc": "CLDR test sources of hy (841 distinct)"
+ },
+ "az_Cyrl-az/BGN": {
+  "corpus": "pool-az_Cyrl",
+  "path": "corpora/pool-az_Cyrl.txt",
+  "desc": "CLDR test sources of az_Cyrl (676 distinct)"
+ },
+ "be-be_Latn/BGN": {
+  "corpus": "pool-be",
+  "path": "corpora/pool-be.txt",
+  "desc": "CLDR test sources of be (756 distinct)"
+ },
+ "Beng-Arab": {
+  "corpus": "pool-Beng",
+  "path": "corpora/pool-Beng.txt",
+  "desc": "CLDR test sources of Beng (1367 distinct)"
+ },
+ "Beng-Deva": {
+  "corpus": "pool-Beng",
+  "path": "corpora/pool-Beng.txt",
+  "desc": "CLDR test sources of Beng (1367 distinct)"
+ },
+ "Beng-Gujr": {
+  "corpus": "pool-Beng",
+  "path": "corpora/pool-Beng.txt",
+  "desc": "CLDR test sources of Beng (1367 distinct)"
+ },
+ "Beng-Guru": {
+  "corpus": "pool-Beng",
+  "path": "corpora/pool-Beng.txt",
+  "desc": "CLDR test sources of Beng (1367 distinct)"
+ },
+ "Bengali-InterIndic": {
+  "corpus": "pool-Beng",
+  "path": "corpora/pool-Beng.txt",
+  "desc": "CLDR test sources of Beng (1367 distinct)"
+ },
+ "Beng-Knda": {
+  "corpus": "pool-Beng",
+  "path": "corpora/pool-Beng.txt",
+  "desc": "CLDR test sources of Beng (1367 distinct)"
+ },
+ "Beng-Latn": {
+  "corpus": "pool-Beng",
+  "path": "corpora/pool-Beng.txt",
+  "desc": "CLDR test sources of Beng (1367 distinct)"
+ },
+ "Beng-Mlym": {
+  "corpus": "pool-Beng",
+  "path": "corpora/pool-Beng.txt",
+  "desc": "CLDR test sources of Beng (1367 distinct)"
+ },
+ "Beng-Orya": {
+  "corpus": "pool-Beng",
+  "path": "corpora/pool-Beng.txt",
+  "desc": "CLDR test sources of Beng (1367 distinct)"
+ },
+ "Beng-Taml": {
+  "corpus": "pool-Beng",
+  "path": "corpora/pool-Beng.txt",
+  "desc": "CLDR test sources of Beng (1367 distinct)"
+ },
+ "Beng-Telu": {
+  "corpus": "pool-Beng",
+  "path": "corpora/pool-Beng.txt",
+  "desc": "CLDR test sources of Beng (1367 distinct)"
+ },
+ "Beng-ur": {
+  "corpus": "pool-Beng",
+  "path": "corpora/pool-Beng.txt",
+  "desc": "CLDR test sources of Beng (1367 distinct)"
+ },
+ "bg-bg_Latn/BGN": {
+  "corpus": "pool-bg",
+  "path": "corpora/pool-bg.txt",
+  "desc": "CLDR test sources of bg (638 distinct)"
+ },
+ "Latn-Cans": {
+  "corpus": "nat-en",
+  "path": "corpora/nat-en.txt",
+  "desc": "natural English (Twain)"
+ },
+ "Cans-Latn": {
+  "corpus": "gen-Latn-Cans-from-nat-en",
+  "path": "corpora/gen-Latn-Cans-from-nat-en.txt",
+  "desc": "Latn-Cans of natural English (Twain)"
+ },
+ "Cyrl-Latn": {
+  "corpus": "nat-ru",
+  "path": "corpora/nat-ru.txt",
+  "desc": "natural ru Wikibooks"
+ },
+ "Latn-Cyrl": {
+  "corpus": "nat-en",
+  "path": "corpora/nat-en.txt",
+  "desc": "natural English (Twain)"
+ },
+ "Deva-Arab": {
+  "corpus": "pool-Deva",
+  "path": "corpora/pool-Deva.txt",
+  "desc": "CLDR test sources of Deva (980 distinct)"
+ },
+ "Deva-Beng": {
+  "corpus": "pool-Deva",
+  "path": "corpora/pool-Deva.txt",
+  "desc": "CLDR test sources of Deva (980 distinct)"
+ },
+ "Deva-Gujr": {
+  "corpus": "pool-Deva",
+  "path": "corpora/pool-Deva.txt",
+  "desc": "CLDR test sources of Deva (980 distinct)"
+ },
+ "Deva-Guru": {
+  "corpus": "pool-Deva",
+  "path": "corpora/pool-Deva.txt",
+  "desc": "CLDR test sources of Deva (980 distinct)"
+ },
+ "Devanagari-InterIndic": {
+  "corpus": "pool-Deva",
+  "path": "corpora/pool-Deva.txt",
+  "desc": "CLDR test sources of Deva (980 distinct)"
+ },
+ "Deva-Knda": {
+  "corpus": "pool-Deva",
+  "path": "corpora/pool-Deva.txt",
+  "desc": "CLDR test sources of Deva (980 distinct)"
+ },
+ "Deva-Latn": {
+  "corpus": "pool-Deva",
+  "path": "corpora/pool-Deva.txt",
+  "desc": "CLDR test sources of Deva (980 distinct)"
+ },
+ "Deva-Mlym": {
+  "corpus": "pool-Deva",
+  "path": "corpora/pool-Deva.txt",
+  "desc": "CLDR test sources of Deva (980 distinct)"
+ },
+ "Deva-Orya": {
+  "corpus": "pool-Deva",
+  "path": "corpora/pool-Deva.txt",
+  "desc": "CLDR test sources of Deva (980 distinct)"
+ },
+ "Deva-Taml": {
+  "corpus": "pool-Deva",
+  "path": "corpora/pool-Deva.txt",
+  "desc": "CLDR test sources of Deva (980 distinct)"
+ },
+ "Deva-Telu": {
+  "corpus": "pool-Deva",
+  "path": "corpora/pool-Deva.txt",
+  "desc": "CLDR test sources of Deva (980 distinct)"
+ },
+ "Deva-ur": {
+  "corpus": "pool-Deva",
+  "path": "corpora/pool-Deva.txt",
+  "desc": "CLDR test sources of Deva (980 distinct)"
+ },
+ "Fullwidth-Halfwidth": {
+  "corpus": "nat-ja",
+  "path": "corpora/nat-ja.txt",
+  "desc": "natural ja Wikibooks"
+ },
+ "Halfwidth-Fullwidth": {
+  "corpus": "nat-ja",
+  "path": "corpora/nat-ja.txt",
+  "desc": "natural ja Wikibooks"
+ },
+ "ka-ka_Latn/BGN": {
+  "corpus": "pool-ka",
+  "path": "corpora/pool-ka.txt",
+  "desc": "CLDR test sources of ka (682 distinct)"
+ },
+ "ka-ka_Latn/BGN_1981": {
+  "corpus": "pool-ka",
+  "path": "corpora/pool-ka.txt",
+  "desc": "CLDR test sources of ka (682 distinct)"
+ },
+ "Geor-Latn": {
+  "corpus": "gen-Latn-Geor-from-nat-en",
+  "path": "corpora/gen-Latn-Geor-from-nat-en.txt",
+  "desc": "Latn-Geor of natural English (Twain)"
+ },
+ "Latn-Geor": {
+  "corpus": "nat-en",
+  "path": "corpora/nat-en.txt",
+  "desc": "natural English (Twain)"
+ },
+ "el-el_Latn/BGN": {
+  "corpus": "nat-el",
+  "path": "corpora/nat-el.txt",
+  "desc": "natural el Wikibooks"
+ },
+ "Grek-Latn": {
+  "corpus": "nat-el",
+  "path": "corpora/nat-el.txt",
+  "desc": "natural el Wikibooks"
+ },
+ "Latn-Grek": {
+  "corpus": "nat-en",
+  "path": "corpora/nat-en.txt",
+  "desc": "natural English (Twain)"
+ },
+ "Grek-Latn/UNGEGN": {
+  "corpus": "nat-el",
+  "path": "corpora/nat-el.txt",
+  "desc": "natural el Wikibooks"
+ },
+ "Latn-Grek/UNGEGN": {
+  "corpus": "nat-en",
+  "path": "corpora/nat-en.txt",
+  "desc": "natural English (Twain)"
+ },
+ "Gujr-Arab": {
+  "corpus": "pool-Gujr",
+  "path": "corpora/pool-Gujr.txt",
+  "desc": "CLDR test sources of Gujr (1728 distinct)"
+ },
+ "Gujr-Beng": {
+  "corpus": "pool-Gujr",
+  "path": "corpora/pool-Gujr.txt",
+  "desc": "CLDR test sources of Gujr (1728 distinct)"
+ },
+ "Gujr-Deva": {
+  "corpus": "pool-Gujr",
+  "path": "corpora/pool-Gujr.txt",
+  "desc": "CLDR test sources of Gujr (1728 distinct)"
+ },
+ "Gujr-Guru": {
+  "corpus": "pool-Gujr",
+  "path": "corpora/pool-Gujr.txt",
+  "desc": "CLDR test sources of Gujr (1728 distinct)"
+ },
+ "Gujarati-InterIndic": {
+  "corpus": "pool-Gujr",
+  "path": "corpora/pool-Gujr.txt",
+  "desc": "CLDR test sources of Gujr (1728 distinct)"
+ },
+ "Gujr-Knda": {
+  "corpus": "pool-Gujr",
+  "path": "corpora/pool-Gujr.txt",
+  "desc": "CLDR test sources of Gujr (1728 distinct)"
+ },
+ "Gujr-Latn": {
+  "corpus": "pool-Gujr",
+  "path": "corpora/pool-Gujr.txt",
+  "desc": "CLDR test sources of Gujr (1728 distinct)"
+ },
+ "Gujr-Mlym": {
+  "corpus": "pool-Gujr",
+  "path": "corpora/pool-Gujr.txt",
+  "desc": "CLDR test sources of Gujr (1728 distinct)"
+ },
+ "Gujr-Orya": {
+  "corpus": "pool-Gujr",
+  "path": "corpora/pool-Gujr.txt",
+  "desc": "CLDR test sources of Gujr (1728 distinct)"
+ },
+ "Gujr-Taml": {
+  "corpus": "pool-Gujr",
+  "path": "corpora/pool-Gujr.txt",
+  "desc": "CLDR test sources of Gujr (1728 distinct)"
+ },
+ "Gujr-Telu": {
+  "corpus": "pool-Gujr",
+  "path": "corpora/pool-Gujr.txt",
+  "desc": "CLDR test sources of Gujr (1728 distinct)"
+ },
+ "Gujr-ur": {
+  "corpus": "pool-Gujr",
+  "path": "corpora/pool-Gujr.txt",
+  "desc": "CLDR test sources of Gujr (1728 distinct)"
+ },
+ "Guru-Arab": {
+  "corpus": "pool-Guru",
+  "path": "corpora/pool-Guru.txt",
+  "desc": "CLDR test sources of Guru (1715 distinct)"
+ },
+ "Guru-Beng": {
+  "corpus": "pool-Guru",
+  "path": "corpora/pool-Guru.txt",
+  "desc": "CLDR test sources of Guru (1715 distinct)"
+ },
+ "Guru-Deva": {
+  "corpus": "pool-Guru",
+  "path": "corpora/pool-Guru.txt",
+  "desc": "CLDR test sources of Guru (1715 distinct)"
+ },
+ "Guru-Gujr": {
+  "corpus": "pool-Guru",
+  "path": "corpora/pool-Guru.txt",
+  "desc": "CLDR test sources of Guru (1715 distinct)"
+ },
+ "Gurmukhi-InterIndic": {
+  "corpus": "pool-Guru",
+  "path": "corpora/pool-Guru.txt",
+  "desc": "CLDR test sources of Guru (1715 distinct)"
+ },
+ "Guru-Knda": {
+  "corpus": "pool-Guru",
+  "path": "corpora/pool-Guru.txt",
+  "desc": "CLDR test sources of Guru (1715 distinct)"
+ },
+ "Guru-Latn": {
+  "corpus": "pool-Guru",
+  "path": "corpora/pool-Guru.txt",
+  "desc": "CLDR test sources of Guru (1715 distinct)"
+ },
+ "Guru-Mlym": {
+  "corpus": "pool-Guru",
+  "path": "corpora/pool-Guru.txt",
+  "desc": "CLDR test sources of Guru (1715 distinct)"
+ },
+ "Guru-Orya": {
+  "corpus": "pool-Guru",
+  "path": "corpora/pool-Guru.txt",
+  "desc": "CLDR test sources of Guru (1715 distinct)"
+ },
+ "Guru-Taml": {
+  "corpus": "pool-Guru",
+  "path": "corpora/pool-Guru.txt",
+  "desc": "CLDR test sources of Guru (1715 distinct)"
+ },
+ "Guru-Telu": {
+  "corpus": "pool-Guru",
+  "path": "corpora/pool-Guru.txt",
+  "desc": "CLDR test sources of Guru (1715 distinct)"
+ },
+ "Guru-ur": {
+  "corpus": "pool-Guru",
+  "path": "corpora/pool-Guru.txt",
+  "desc": "CLDR test sources of Guru (1715 distinct)"
+ },
+ "Han-Latin/Names": {
+  "corpus": "nat-zh",
+  "path": "corpora/nat-zh.txt",
+  "desc": "natural zh Wikibooks"
+ },
+ "Hani-Latn": {
+  "corpus": "nat-zh",
+  "path": "corpora/nat-zh.txt",
+  "desc": "natural zh Wikibooks"
+ },
+ "Han-Spacedhan": {
+  "corpus": "nat-zh",
+  "path": "corpora/nat-zh.txt",
+  "desc": "natural zh Wikibooks"
+ },
+ "Spacedhan-Han": {
+  "corpus": "gen-Han-Spacedhan-from-nat-zh",
+  "path": "corpora/gen-Han-Spacedhan-from-nat-zh.txt",
+  "desc": "Han-Spacedhan of natural zh Wikibooks"
+ },
+ "Hang-Latn": {
+  "corpus": "nat-ko",
+  "path": "corpora/nat-ko.txt",
+  "desc": "natural ko Wikibooks"
+ },
+ "Hant-Latn": {
+  "corpus": "nat-zh",
+  "path": "corpora/nat-zh.txt",
+  "desc": "natural zh Wikibooks"
+ },
+ "he-he_Latn/BGN": {
+  "corpus": "pool-he",
+  "path": "corpora/pool-he.txt",
+  "desc": "CLDR test sources of he (93 distinct)"
+ },
+ "Hebr-Latn": {
+  "corpus": "gen-Latn-Hebr-from-nat-en",
+  "path": "corpora/gen-Latn-Hebr-from-nat-en.txt",
+  "desc": "Latn-Hebr of natural English (Twain)"
+ },
+ "Latn-Hebr": {
+  "corpus": "nat-en",
+  "path": "corpora/nat-en.txt",
+  "desc": "natural English (Twain)"
+ },
+ "Hira-Kana": {
+  "corpus": "nat-ja",
+  "path": "corpora/nat-ja.txt",
+  "desc": "natural ja Wikibooks"
+ },
+ "Kana-Hira": {
+  "corpus": "nat-ja",
+  "path": "corpora/nat-ja.txt",
+  "desc": "natural ja Wikibooks"
+ },
+ "Hira-Latn": {
+  "corpus": "nat-ja",
+  "path": "corpora/nat-ja.txt",
+  "desc": "natural ja Wikibooks"
+ },
+ "Latn-Hira": {
+  "corpus": "nat-en",
+  "path": "corpora/nat-en.txt",
+  "desc": "natural English (Twain)"
+ },
+ "und_FONIPA-und_FONXSAMP": {
+  "corpus": "pool-und_FONIPA",
+  "path": "corpora/pool-und_FONIPA.txt",
+  "desc": "CLDR test sources of und_FONIPA (110 distinct)"
+ },
+ "und_FONXSAMP-und_FONIPA": {
+  "corpus": "pool-und_FONXSAMP",
+  "path": "corpora/pool-und_FONXSAMP.txt",
+  "desc": "CLDR test sources of und_FONXSAMP (108 distinct)"
+ },
+ "InterIndic-Arabic": {
+  "corpus": "gen-Deva-InterIndic-from-pool-Deva",
+  "path": "corpora/gen-Deva-InterIndic-from-pool-Deva.txt",
+  "desc": "Deva-InterIndic of CLDR test sources of Deva (980 distinct)"
+ },
+ "InterIndic-Bengali": {
+  "corpus": "gen-Deva-InterIndic-from-pool-Deva",
+  "path": "corpora/gen-Deva-InterIndic-from-pool-Deva.txt",
+  "desc": "Deva-InterIndic of CLDR test sources of Deva (980 distinct)"
+ },
+ "InterIndic-Devanagari": {
+  "corpus": "gen-Deva-InterIndic-from-pool-Deva",
+  "path": "corpora/gen-Deva-InterIndic-from-pool-Deva.txt",
+  "desc": "Deva-InterIndic of CLDR test sources of Deva (980 distinct)"
+ },
+ "InterIndic-Gujarati": {
+  "corpus": "gen-Deva-InterIndic-from-pool-Deva",
+  "path": "corpora/gen-Deva-InterIndic-from-pool-Deva.txt",
+  "desc": "Deva-InterIndic of CLDR test sources of Deva (980 distinct)"
+ },
+ "InterIndic-Gurmukhi": {
+  "corpus": "gen-Deva-InterIndic-from-pool-Deva",
+  "path": "corpora/gen-Deva-InterIndic-from-pool-Deva.txt",
+  "desc": "Deva-InterIndic of CLDR test sources of Deva (980 distinct)"
+ },
+ "InterIndic-Kannada": {
+  "corpus": "gen-Deva-InterIndic-from-pool-Deva",
+  "path": "corpora/gen-Deva-InterIndic-from-pool-Deva.txt",
+  "desc": "Deva-InterIndic of CLDR test sources of Deva (980 distinct)"
+ },
+ "InterIndic-Latin": {
+  "corpus": "gen-Deva-InterIndic-from-pool-Deva",
+  "path": "corpora/gen-Deva-InterIndic-from-pool-Deva.txt",
+  "desc": "Deva-InterIndic of CLDR test sources of Deva (980 distinct)"
+ },
+ "InterIndic-Malayalam": {
+  "corpus": "gen-Deva-InterIndic-from-pool-Deva",
+  "path": "corpora/gen-Deva-InterIndic-from-pool-Deva.txt",
+  "desc": "Deva-InterIndic of CLDR test sources of Deva (980 distinct)"
+ },
+ "InterIndic-Oriya": {
+  "corpus": "gen-Deva-InterIndic-from-pool-Deva",
+  "path": "corpora/gen-Deva-InterIndic-from-pool-Deva.txt",
+  "desc": "Deva-InterIndic of CLDR test sources of Deva (980 distinct)"
+ },
+ "InterIndic-Tamil": {
+  "corpus": "gen-Deva-InterIndic-from-pool-Deva",
+  "path": "corpora/gen-Deva-InterIndic-from-pool-Deva.txt",
+  "desc": "Deva-InterIndic of CLDR test sources of Deva (980 distinct)"
+ },
+ "InterIndic-Telugu": {
+  "corpus": "gen-Deva-InterIndic-from-pool-Deva",
+  "path": "corpora/gen-Deva-InterIndic-from-pool-Deva.txt",
+  "desc": "Deva-InterIndic of CLDR test sources of Deva (980 distinct)"
+ },
+ "InterIndic-ur": {
+  "corpus": "gen-Deva-InterIndic-from-pool-Deva",
+  "path": "corpora/gen-Deva-InterIndic-from-pool-Deva.txt",
+  "desc": "Deva-InterIndic of CLDR test sources of Deva (980 distinct)"
+ },
+ "Jamo-Latn": {
+  "corpus": "gen-Any-NFD-from-nat-ko",
+  "path": "corpora/gen-Any-NFD-from-nat-ko.txt",
+  "desc": "Any-NFD of natural ko Wikibooks"
+ },
+ "Jpan-Latn": {
+  "corpus": "nat-ja",
+  "path": "corpora/nat-ja.txt",
+  "desc": "natural ja Wikibooks"
+ },
+ "Knda-Arab": {
+  "corpus": "pool-Knda",
+  "path": "corpora/pool-Knda.txt",
+  "desc": "CLDR test sources of Knda (1703 distinct)"
+ },
+ "Knda-Beng": {
+  "corpus": "pool-Knda",
+  "path": "corpora/pool-Knda.txt",
+  "desc": "CLDR test sources of Knda (1703 distinct)"
+ },
+ "Knda-Deva": {
+  "corpus": "pool-Knda",
+  "path": "corpora/pool-Knda.txt",
+  "desc": "CLDR test sources of Knda (1703 distinct)"
+ },
+ "Knda-Gujr": {
+  "corpus": "pool-Knda",
+  "path": "corpora/pool-Knda.txt",
+  "desc": "CLDR test sources of Knda (1703 distinct)"
+ },
+ "Knda-Guru": {
+  "corpus": "pool-Knda",
+  "path": "corpora/pool-Knda.txt",
+  "desc": "CLDR test sources of Knda (1703 distinct)"
+ },
+ "Kannada-InterIndic": {
+  "corpus": "pool-Knda",
+  "path": "corpora/pool-Knda.txt",
+  "desc": "CLDR test sources of Knda (1703 distinct)"
+ },
+ "Knda-Latn": {
+  "corpus": "pool-Knda",
+  "path": "corpora/pool-Knda.txt",
+  "desc": "CLDR test sources of Knda (1703 distinct)"
+ },
+ "Knda-Mlym": {
+  "corpus": "pool-Knda",
+  "path": "corpora/pool-Knda.txt",
+  "desc": "CLDR test sources of Knda (1703 distinct)"
+ },
+ "Knda-Orya": {
+  "corpus": "pool-Knda",
+  "path": "corpora/pool-Knda.txt",
+  "desc": "CLDR test sources of Knda (1703 distinct)"
+ },
+ "Knda-Taml": {
+  "corpus": "pool-Knda",
+  "path": "corpora/pool-Knda.txt",
+  "desc": "CLDR test sources of Knda (1703 distinct)"
+ },
+ "Knda-Telu": {
+  "corpus": "pool-Knda",
+  "path": "corpora/pool-Knda.txt",
+  "desc": "CLDR test sources of Knda (1703 distinct)"
+ },
+ "Knda-ur": {
+  "corpus": "pool-Knda",
+  "path": "corpora/pool-Knda.txt",
+  "desc": "CLDR test sources of Knda (1703 distinct)"
+ },
+ "ja_Hrkt-ja_Latn/BGN": {
+  "corpus": "nat-ja",
+  "path": "corpora/nat-ja.txt",
+  "desc": "natural ja Wikibooks"
+ },
+ "kk-kk_Latn/BGN": {
+  "corpus": "pool-kk",
+  "path": "corpora/pool-kk.txt",
+  "desc": "CLDR test sources of kk (1711 distinct)"
+ },
+ "Khmr-Latn/UNGEGN": {
+  "corpus": "nat-en",
+  "path": "corpora/nat-en.txt",
+  "desc": "natural English (Twain)"
+ },
+ "ky-ky_Latn/BGN": {
+  "corpus": "pool-ky",
+  "path": "corpora/pool-ky.txt",
+  "desc": "CLDR test sources of ky (1768 distinct)"
+ },
+ "ko-ko_Latn/BGN": {
+  "corpus": "nat-ko",
+  "path": "corpora/nat-ko.txt",
+  "desc": "natural ko Wikibooks"
+ },
+ "Laoo-Latn/UNGEGN": {
+  "corpus": "nat-en",
+  "path": "corpora/nat-en.txt",
+  "desc": "natural English (Twain)"
+ },
+ "Latin-ASCII": {
+  "corpus": "nat-en",
+  "path": "corpora/nat-en.txt",
+  "desc": "natural English (Twain)"
+ },
+ "ASCII-Latin": {
+  "corpus": "nat-en",
+  "path": "corpora/nat-en.txt",
+  "desc": "natural English (Twain)"
+ },
+ "Latn-Armn": {
+  "corpus": "nat-en",
+  "path": "corpora/nat-en.txt",
+  "desc": "natural English (Twain)"
+ },
+ "Armn-Latn": {
+  "corpus": "gen-Latn-Armn-from-nat-en",
+  "path": "corpora/gen-Latn-Armn-from-nat-en.txt",
+  "desc": "Latn-Armn of natural English (Twain)"
+ },
+ "Latn-Beng": {
+  "corpus": "nat-en",
+  "path": "corpora/nat-en.txt",
+  "desc": "natural English (Twain)"
+ },
+ "Latn-Bopo": {
+  "corpus": "nat-en",
+  "path": "corpora/nat-en.txt",
+  "desc": "natural English (Twain)"
+ },
+ "Bopo-Latn": {
+  "corpus": "gen-Latn-Bopo-from-nat-en",
+  "path": "corpora/gen-Latn-Bopo-from-nat-en.txt",
+  "desc": "Latn-Bopo of natural English (Twain)"
+ },
+ "Latin-ConjoiningJamo": {
+  "corpus": "nat-en",
+  "path": "corpora/nat-en.txt",
+  "desc": "natural English (Twain)"
+ },
+ "ConjoiningJamo-Latin": {
+  "corpus": "gen-Any-NFD-from-nat-ko",
+  "path": "corpora/gen-Any-NFD-from-nat-ko.txt",
+  "desc": "Any-NFD of natural ko Wikibooks"
+ },
+ "Latn-Deva": {
+  "corpus": "nat-en",
+  "path": "corpora/nat-en.txt",
+  "desc": "natural English (Twain)"
+ },
+ "Latn-Ethi/Williamson": {
+  "corpus": "nat-en",
+  "path": "corpora/nat-en.txt",
+  "desc": "natural English (Twain)"
+ },
+ "Ethi-Latn/Williamson": {
+  "corpus": "pool-Ethi",
+  "path": "corpora/pool-Ethi.txt",
+  "desc": "CLDR test sources of Ethi (8266 distinct)"
+ },
+ "Latn-Gujr": {
+  "corpus": "nat-en",
+  "path": "corpora/nat-en.txt",
+  "desc": "natural English (Twain)"
+ },
+ "Latn-Guru": {
+  "corpus": "nat-en",
+  "path": "corpora/nat-en.txt",
+  "desc": "natural English (Twain)"
+ },
+ "Latn-Hang": {
+  "corpus": "nat-en",
+  "path": "corpora/nat-en.txt",
+  "desc": "natural English (Twain)"
+ },
+ "Latin-InterIndic": {
+  "corpus": "nat-en",
+  "path": "corpora/nat-en.txt",
+  "desc": "natural English (Twain)"
+ },
+ "Latn-Jamo": {
+  "corpus": "nat-en",
+  "path": "corpora/nat-en.txt",
+  "desc": "natural English (Twain)"
+ },
+ "Latn-Knda": {
+  "corpus": "nat-en",
+  "path": "corpora/nat-en.txt",
+  "desc": "natural English (Twain)"
+ },
+ "Latn-Kana": {
+  "corpus": "nat-en",
+  "path": "corpora/nat-en.txt",
+  "desc": "natural English (Twain)"
+ },
+ "Kana-Latn": {
+  "corpus": "nat-ja",
+  "path": "corpora/nat-ja.txt",
+  "desc": "natural ja Wikibooks"
+ },
+ "Latn-Mlym": {
+  "corpus": "nat-en",
+  "path": "corpora/nat-en.txt",
+  "desc": "natural English (Twain)"
+ },
+ "Latin-NumericPinyin": {
+  "corpus": "nat-en",
+  "path": "corpora/nat-en.txt",
+  "desc": "natural English (Twain)"
+ },
+ "NumericPinyin-Latin": {
+  "corpus": "gen-Latin-NumericPinyin-from-gen-Han-Latin-from-nat-zh",
+  "path": "corpora/gen-Latin-NumericPinyin-from-gen-Han-Latin-from-nat-zh.txt",
+  "desc": "Latin-NumericPinyin of Han-Latin of natural zh Wikibooks"
+ },
+ "Latn-Orya": {
+  "corpus": "nat-en",
+  "path": "corpora/nat-en.txt",
+  "desc": "natural English (Twain)"
+ },
+ "Latn-Taml": {
+  "corpus": "nat-en",
+  "path": "corpora/nat-en.txt",
+  "desc": "natural English (Twain)"
+ },
+ "Latn-Telu": {
+  "corpus": "nat-en",
+  "path": "corpora/nat-en.txt",
+  "desc": "natural English (Twain)"
+ },
+ "Latn-Thai": {
+  "corpus": "nat-en",
+  "path": "corpora/nat-en.txt",
+  "desc": "natural English (Twain)"
+ },
+ "mk-mk_Latn/BGN": {
+  "corpus": "pool-mk",
+  "path": "corpora/pool-mk.txt",
+  "desc": "CLDR test sources of mk (647 distinct)"
+ },
+ "Mlym-Arab": {
+  "corpus": "pool-Mlym",
+  "path": "corpora/pool-Mlym.txt",
+  "desc": "CLDR test sources of Mlym (1694 distinct)"
+ },
+ "Mlym-Beng": {
+  "corpus": "pool-Mlym",
+  "path": "corpora/pool-Mlym.txt",
+  "desc": "CLDR test sources of Mlym (1694 distinct)"
+ },
+ "Mlym-Deva": {
+  "corpus": "pool-Mlym",
+  "path": "corpora/pool-Mlym.txt",
+  "desc": "CLDR test sources of Mlym (1694 distinct)"
+ },
+ "Mlym-Gujr": {
+  "corpus": "pool-Mlym",
+  "path": "corpora/pool-Mlym.txt",
+  "desc": "CLDR test sources of Mlym (1694 distinct)"
+ },
+ "Mlym-Guru": {
+  "corpus": "pool-Mlym",
+  "path": "corpora/pool-Mlym.txt",
+  "desc": "CLDR test sources of Mlym (1694 distinct)"
+ },
+ "Malayalam-InterIndic": {
+  "corpus": "pool-Mlym",
+  "path": "corpora/pool-Mlym.txt",
+  "desc": "CLDR test sources of Mlym (1694 distinct)"
+ },
+ "Mlym-Knda": {
+  "corpus": "pool-Mlym",
+  "path": "corpora/pool-Mlym.txt",
+  "desc": "CLDR test sources of Mlym (1694 distinct)"
+ },
+ "Mlym-Latn": {
+  "corpus": "pool-Mlym",
+  "path": "corpora/pool-Mlym.txt",
+  "desc": "CLDR test sources of Mlym (1694 distinct)"
+ },
+ "Mlym-Orya": {
+  "corpus": "pool-Mlym",
+  "path": "corpora/pool-Mlym.txt",
+  "desc": "CLDR test sources of Mlym (1694 distinct)"
+ },
+ "Mlym-Taml": {
+  "corpus": "pool-Mlym",
+  "path": "corpora/pool-Mlym.txt",
+  "desc": "CLDR test sources of Mlym (1694 distinct)"
+ },
+ "Mlym-Telu": {
+  "corpus": "pool-Mlym",
+  "path": "corpora/pool-Mlym.txt",
+  "desc": "CLDR test sources of Mlym (1694 distinct)"
+ },
+ "Mlym-ur": {
+  "corpus": "pool-Mlym",
+  "path": "corpora/pool-Mlym.txt",
+  "desc": "CLDR test sources of Mlym (1694 distinct)"
+ },
+ "dv-dv_Latn/BGN": {
+  "corpus": "pool-dv",
+  "path": "corpora/pool-dv.txt",
+  "desc": "CLDR test sources of dv (1028 distinct)"
+ },
+ "mn-mn_Latn/BGN": {
+  "corpus": "pool-mn",
+  "path": "corpora/pool-mn.txt",
+  "desc": "CLDR test sources of mn (37 distinct)"
+ },
+ "my-my_Latn": {
+  "corpus": "pool-my",
+  "path": "corpora/pool-my.txt",
+  "desc": "CLDR test sources of my (1700 distinct)"
+ },
+ "Orya-Arab": {
+  "corpus": "pool-Orya",
+  "path": "corpora/pool-Orya.txt",
+  "desc": "CLDR test sources of Orya (1288 distinct)"
+ },
+ "Orya-Beng": {
+  "corpus": "pool-Orya",
+  "path": "corpora/pool-Orya.txt",
+  "desc": "CLDR test sources of Orya (1288 distinct)"
+ },
+ "Orya-Deva": {
+  "corpus": "pool-Orya",
+  "path": "corpora/pool-Orya.txt",
+  "desc": "CLDR test sources of Orya (1288 distinct)"
+ },
+ "Orya-Gujr": {
+  "corpus": "pool-Orya",
+  "path": "corpora/pool-Orya.txt",
+  "desc": "CLDR test sources of Orya (1288 distinct)"
+ },
+ "Orya-Guru": {
+  "corpus": "pool-Orya",
+  "path": "corpora/pool-Orya.txt",
+  "desc": "CLDR test sources of Orya (1288 distinct)"
+ },
+ "Oriya-InterIndic": {
+  "corpus": "pool-Orya",
+  "path": "corpora/pool-Orya.txt",
+  "desc": "CLDR test sources of Orya (1288 distinct)"
+ },
+ "Orya-Knda": {
+  "corpus": "pool-Orya",
+  "path": "corpora/pool-Orya.txt",
+  "desc": "CLDR test sources of Orya (1288 distinct)"
+ },
+ "Orya-Latn": {
+  "corpus": "pool-Orya",
+  "path": "corpora/pool-Orya.txt",
+  "desc": "CLDR test sources of Orya (1288 distinct)"
+ },
+ "Orya-Mlym": {
+  "corpus": "pool-Orya",
+  "path": "corpora/pool-Orya.txt",
+  "desc": "CLDR test sources of Orya (1288 distinct)"
+ },
+ "Orya-Taml": {
+  "corpus": "pool-Orya",
+  "path": "corpora/pool-Orya.txt",
+  "desc": "CLDR test sources of Orya (1288 distinct)"
+ },
+ "Orya-Telu": {
+  "corpus": "pool-Orya",
+  "path": "corpora/pool-Orya.txt",
+  "desc": "CLDR test sources of Orya (1288 distinct)"
+ },
+ "Orya-ur": {
+  "corpus": "pool-Orya",
+  "path": "corpora/pool-Orya.txt",
+  "desc": "CLDR test sources of Orya (1288 distinct)"
+ },
+ "ps-ps_Latn/BGN": {
+  "corpus": "nat-ar",
+  "path": "corpora/nat-ar.txt",
+  "desc": "natural ar Wikibooks"
+ },
+ "fa-fa_Latn/BGN": {
+  "corpus": "nat-fa",
+  "path": "corpora/nat-fa.txt",
+  "desc": "natural fa Wikibooks"
+ },
+ "Pinyin-NumericPinyin": {
+  "corpus": "gen-Han-Latin-from-nat-zh",
+  "path": "corpora/gen-Han-Latin-from-nat-zh.txt",
+  "desc": "Han-Latin of natural zh Wikibooks"
+ },
+ "NumericPinyin-Pinyin": {
+  "corpus": "gen-Latin-NumericPinyin-from-gen-Han-Latin-from-nat-zh",
+  "path": "corpora/gen-Latin-NumericPinyin-from-gen-Han-Latin-from-nat-zh.txt",
+  "desc": "Latin-NumericPinyin of Han-Latin of natural zh Wikibooks"
+ },
+ "ru-ru_Latn/BGN": {
+  "corpus": "nat-ru",
+  "path": "corpora/nat-ru.txt",
+  "desc": "natural ru Wikibooks"
+ },
+ "sr-sr_Latn/BGN": {
+  "corpus": "pool-sr",
+  "path": "corpora/pool-sr.txt",
+  "desc": "CLDR test sources of sr (704 distinct)"
+ },
+ "Hans-Hant": {
+  "corpus": "nat-zh",
+  "path": "corpora/nat-zh.txt",
+  "desc": "natural zh Wikibooks"
+ },
+ "Hant-Hans": {
+  "corpus": "nat-zh",
+  "path": "corpora/nat-zh.txt",
+  "desc": "natural zh Wikibooks"
+ },
+ "Sinh-Latn/UNGEGN": {
+  "corpus": "nat-en",
+  "path": "corpora/nat-en.txt",
+  "desc": "natural English (Twain)"
+ },
+ "Syrc-Latn": {
+  "corpus": "gen-Latn-Syrc-from-nat-en",
+  "path": "corpora/gen-Latn-Syrc-from-nat-en.txt",
+  "desc": "Latn-Syrc of natural English (Twain)"
+ },
+ "Latn-Syrc": {
+  "corpus": "nat-en",
+  "path": "corpora/nat-en.txt",
+  "desc": "natural English (Twain)"
+ },
+ "Taml-Arab": {
+  "corpus": "pool-Taml",
+  "path": "corpora/pool-Taml.txt",
+  "desc": "CLDR test sources of Taml (1692 distinct)"
+ },
+ "Taml-Beng": {
+  "corpus": "pool-Taml",
+  "path": "corpora/pool-Taml.txt",
+  "desc": "CLDR test sources of Taml (1692 distinct)"
+ },
+ "Taml-Deva": {
+  "corpus": "pool-Taml",
+  "path": "corpora/pool-Taml.txt",
+  "desc": "CLDR test sources of Taml (1692 distinct)"
+ },
+ "Taml-Gujr": {
+  "corpus": "pool-Taml",
+  "path": "corpora/pool-Taml.txt",
+  "desc": "CLDR test sources of Taml (1692 distinct)"
+ },
+ "Taml-Guru": {
+  "corpus": "pool-Taml",
+  "path": "corpora/pool-Taml.txt",
+  "desc": "CLDR test sources of Taml (1692 distinct)"
+ },
+ "Tamil-InterIndic": {
+  "corpus": "pool-Taml",
+  "path": "corpora/pool-Taml.txt",
+  "desc": "CLDR test sources of Taml (1692 distinct)"
+ },
+ "Taml-Knda": {
+  "corpus": "pool-Taml",
+  "path": "corpora/pool-Taml.txt",
+  "desc": "CLDR test sources of Taml (1692 distinct)"
+ },
+ "Taml-Latn": {
+  "corpus": "pool-Taml",
+  "path": "corpora/pool-Taml.txt",
+  "desc": "CLDR test sources of Taml (1692 distinct)"
+ },
+ "Taml-Mlym": {
+  "corpus": "pool-Taml",
+  "path": "corpora/pool-Taml.txt",
+  "desc": "CLDR test sources of Taml (1692 distinct)"
+ },
+ "Taml-Orya": {
+  "corpus": "pool-Taml",
+  "path": "corpora/pool-Taml.txt",
+  "desc": "CLDR test sources of Taml (1692 distinct)"
+ },
+ "Taml-Telu": {
+  "corpus": "pool-Taml",
+  "path": "corpora/pool-Taml.txt",
+  "desc": "CLDR test sources of Taml (1692 distinct)"
+ },
+ "Taml-ur": {
+  "corpus": "pool-Taml",
+  "path": "corpora/pool-Taml.txt",
+  "desc": "CLDR test sources of Taml (1692 distinct)"
+ },
+ "Telu-Arab": {
+  "corpus": "pool-Telu",
+  "path": "corpora/pool-Telu.txt",
+  "desc": "CLDR test sources of Telu (1669 distinct)"
+ },
+ "Telu-Beng": {
+  "corpus": "pool-Telu",
+  "path": "corpora/pool-Telu.txt",
+  "desc": "CLDR test sources of Telu (1669 distinct)"
+ },
+ "Telu-Deva": {
+  "corpus": "pool-Telu",
+  "path": "corpora/pool-Telu.txt",
+  "desc": "CLDR test sources of Telu (1669 distinct)"
+ },
+ "Telu-Gujr": {
+  "corpus": "pool-Telu",
+  "path": "corpora/pool-Telu.txt",
+  "desc": "CLDR test sources of Telu (1669 distinct)"
+ },
+ "Telu-Guru": {
+  "corpus": "pool-Telu",
+  "path": "corpora/pool-Telu.txt",
+  "desc": "CLDR test sources of Telu (1669 distinct)"
+ },
+ "Telugu-InterIndic": {
+  "corpus": "pool-Telu",
+  "path": "corpora/pool-Telu.txt",
+  "desc": "CLDR test sources of Telu (1669 distinct)"
+ },
+ "Telu-Knda": {
+  "corpus": "pool-Telu",
+  "path": "corpora/pool-Telu.txt",
+  "desc": "CLDR test sources of Telu (1669 distinct)"
+ },
+ "Telu-Latn": {
+  "corpus": "pool-Telu",
+  "path": "corpora/pool-Telu.txt",
+  "desc": "CLDR test sources of Telu (1669 distinct)"
+ },
+ "Telu-Mlym": {
+  "corpus": "pool-Telu",
+  "path": "corpora/pool-Telu.txt",
+  "desc": "CLDR test sources of Telu (1669 distinct)"
+ },
+ "Telu-Orya": {
+  "corpus": "pool-Telu",
+  "path": "corpora/pool-Telu.txt",
+  "desc": "CLDR test sources of Telu (1669 distinct)"
+ },
+ "Telu-Taml": {
+  "corpus": "pool-Telu",
+  "path": "corpora/pool-Telu.txt",
+  "desc": "CLDR test sources of Telu (1669 distinct)"
+ },
+ "Telu-ur": {
+  "corpus": "pool-Telu",
+  "path": "corpora/pool-Telu.txt",
+  "desc": "CLDR test sources of Telu (1669 distinct)"
+ },
+ "Latn-Thaa": {
+  "corpus": "nat-en",
+  "path": "corpora/nat-en.txt",
+  "desc": "natural English (Twain)"
+ },
+ "Thaa-Latn": {
+  "corpus": "gen-Latn-Thaa-from-nat-en",
+  "path": "corpora/gen-Latn-Thaa-from-nat-en.txt",
+  "desc": "Latn-Thaa of natural English (Twain)"
+ },
+ "Thai-Latn": {
+  "corpus": "nat-th",
+  "path": "corpora/nat-th.txt",
+  "desc": "natural th Wikibooks"
+ },
+ "Thai-ThaiLogical": {
+  "corpus": "nat-th",
+  "path": "corpora/nat-th.txt",
+  "desc": "natural th Wikibooks"
+ },
+ "ThaiLogical-Thai": {
+  "corpus": "gen-Thai-ThaiLogical-from-nat-th",
+  "path": "corpora/gen-Thai-ThaiLogical-from-nat-th.txt",
+  "desc": "Thai-ThaiLogical of natural th Wikibooks"
+ },
+ "Thai-ThaiSemi": {
+  "corpus": "nat-th",
+  "path": "corpora/nat-th.txt",
+  "desc": "natural th Wikibooks"
+ },
+ "ThaiSemi-Thai": {
+  "corpus": "gen-Thai-ThaiSemi-from-nat-th",
+  "path": "corpora/gen-Thai-ThaiSemi-from-nat-th.txt",
+  "desc": "Thai-ThaiSemi of natural th Wikibooks"
+ },
+ "ThaiLogical-Latin": {
+  "corpus": "gen-Thai-ThaiLogical-from-nat-th",
+  "path": "corpora/gen-Thai-ThaiLogical-from-nat-th.txt",
+  "desc": "Thai-ThaiLogical of natural th Wikibooks"
+ },
+ "Latin-ThaiLogical": {
+  "corpus": "nat-en",
+  "path": "corpora/nat-en.txt",
+  "desc": "natural English (Twain)"
+ },
+ "tk_Cyrl-tk/BGN": {
+  "corpus": "pool-tk_Cyrl",
+  "path": "corpora/pool-tk_Cyrl.txt",
+  "desc": "CLDR test sources of tk_Cyrl (683 distinct)"
+ },
+ "uk-uk_Latn/BGN": {
+  "corpus": "pool-uk",
+  "path": "corpora/pool-uk.txt",
+  "desc": "CLDR test sources of uk (703 distinct)"
+ },
+ "uz_Cyrl-uz/BGN": {
+  "corpus": "pool-uz_Cyrl",
+  "path": "corpora/pool-uz_Cyrl.txt",
+  "desc": "CLDR test sources of uz_Cyrl (730 distinct)"
+ },
+ "am_Ethi-am_Brai": {
+  "corpus": "pool-am_Ethi",
+  "path": "corpora/pool-am_Ethi.txt",
+  "desc": "CLDR test sources of am_Ethi (7453 distinct)"
+ },
+ "am_Brai-am_Ethi": {
+  "corpus": "nat-en",
+  "path": "corpora/nat-en.txt",
+  "desc": "natural English (Twain)"
+ },
+ "am_Ethi-am_Ethi/Geminate": {
+  "corpus": "pool-am_Ethi",
+  "path": "corpora/pool-am_Ethi.txt",
+  "desc": "CLDR test sources of am_Ethi (7453 distinct)"
+ },
+ "am_Ethi-d0_Morse": {
+  "corpus": "pool-am_Ethi",
+  "path": "corpora/pool-am_Ethi.txt",
+  "desc": "CLDR test sources of am_Ethi (7453 distinct)"
+ },
+ "d0_Morse-am_Ethi": {
+  "corpus": "nat-en",
+  "path": "corpora/nat-en.txt",
+  "desc": "natural English (Twain)"
+ },
+ "am-am_FONIPA": {
+  "corpus": "pool-am",
+  "path": "corpora/pool-am.txt",
+  "desc": "CLDR test sources of am (661 distinct)"
+ },
+ "am_FONIPA-am": {
+  "corpus": "pool-am_FONIPA",
+  "path": "corpora/pool-am_FONIPA.txt",
+  "desc": "CLDR test sources of am_FONIPA (1440 distinct)"
+ },
+ "am-ar": {
+  "corpus": "pool-am",
+  "path": "corpora/pool-am.txt",
+  "desc": "CLDR test sources of am (661 distinct)"
+ },
+ "am-chr": {
+  "corpus": "pool-am",
+  "path": "corpora/pool-am.txt",
+  "desc": "CLDR test sources of am (661 distinct)"
+ },
+ "am-fa": {
+  "corpus": "pool-am",
+  "path": "corpora/pool-am.txt",
+  "desc": "CLDR test sources of am (661 distinct)"
+ },
+ "az-Lower": {
+  "corpus": "nat-tr",
+  "path": "corpora/nat-tr.txt",
+  "desc": "natural tr Wikibooks"
+ },
+ "az-Title": {
+  "corpus": "nat-tr",
+  "path": "corpora/nat-tr.txt",
+  "desc": "natural tr Wikibooks"
+ },
+ "az-Upper": {
+  "corpus": "nat-tr",
+  "path": "corpora/nat-tr.txt",
+  "desc": "natural tr Wikibooks"
+ },
+ "blt-blt_FONIPA": {
+  "corpus": "pool-blt",
+  "path": "corpora/pool-blt.txt",
+  "desc": "CLDR test sources of blt (236 distinct)"
+ },
+ "byn_Ethi-byn_Latn/Tekie_Alibekit": {
+  "corpus": "pool-byn_Ethi",
+  "path": "corpora/pool-byn_Ethi.txt",
+  "desc": "CLDR test sources of byn_Ethi (1050 distinct)"
+ },
+ "byn_Latn-byn_Ethi/Tekie_Alibekit": {
+  "corpus": "nat-en",
+  "path": "corpora/nat-en.txt",
+  "desc": "natural English (Twain)"
+ },
+ "byn_Ethi-byn_Latn/Xaleget": {
+  "corpus": "pool-byn_Ethi",
+  "path": "corpora/pool-byn_Ethi.txt",
+  "desc": "CLDR test sources of byn_Ethi (1050 distinct)"
+ },
+ "byn_Latn-byn_Ethi/Xaleget": {
+  "corpus": "nat-en",
+  "path": "corpora/nat-en.txt",
+  "desc": "natural English (Twain)"
+ },
+ "ch-am": {
+  "corpus": "pool-ch",
+  "path": "corpora/pool-ch.txt",
+  "desc": "CLDR test sources of ch (19 distinct)"
+ },
+ "ch-ar": {
+  "corpus": "pool-ch",
+  "path": "corpora/pool-ch.txt",
+  "desc": "CLDR test sources of ch (19 distinct)"
+ },
+ "ch-ch_FONIPA": {
+  "corpus": "pool-ch",
+  "path": "corpora/pool-ch.txt",
+  "desc": "CLDR test sources of ch (19 distinct)"
+ },
+ "ch-chr": {
+  "corpus": "pool-ch",
+  "path": "corpora/pool-ch.txt",
+  "desc": "CLDR test sources of ch (19 distinct)"
+ },
+ "ch-fa": {
+  "corpus": "pool-ch",
+  "path": "corpora/pool-ch.txt",
+  "desc": "CLDR test sources of ch (19 distinct)"
+ },
+ "chr-chr_FONIPA": {
+  "corpus": "pool-chr",
+  "path": "corpora/pool-chr.txt",
+  "desc": "CLDR test sources of chr (1202 distinct)"
+ },
+ "cs-am": {
+  "corpus": "pool-cs",
+  "path": "corpora/pool-cs.txt",
+  "desc": "CLDR test sources of cs (330 distinct)"
+ },
+ "cs-ar": {
+  "corpus": "pool-cs",
+  "path": "corpora/pool-cs.txt",
+  "desc": "CLDR test sources of cs (330 distinct)"
+ },
+ "cs-chr": {
+  "corpus": "pool-cs",
+  "path": "corpora/pool-cs.txt",
+  "desc": "CLDR test sources of cs (330 distinct)"
+ },
+ "cs-cs_FONIPA": {
+  "corpus": "pool-cs",
+  "path": "corpora/pool-cs.txt",
+  "desc": "CLDR test sources of cs (330 distinct)"
+ },
+ "cs-fa": {
+  "corpus": "pool-cs",
+  "path": "corpora/pool-cs.txt",
+  "desc": "CLDR test sources of cs (330 distinct)"
+ },
+ "cs-ja": {
+  "corpus": "pool-cs",
+  "path": "corpora/pool-cs.txt",
+  "desc": "CLDR test sources of cs (330 distinct)"
+ },
+ "cs-ko": {
+  "corpus": "pool-cs",
+  "path": "corpora/pool-cs.txt",
+  "desc": "CLDR test sources of cs (330 distinct)"
+ },
+ "cs_FONIPA-ja": {
+  "corpus": "pool-cs_FONIPA",
+  "path": "corpora/pool-cs_FONIPA.txt",
+  "desc": "CLDR test sources of cs_FONIPA (329 distinct)"
+ },
+ "cs_FONIPA-ko": {
+  "corpus": "pool-cs_FONIPA",
+  "path": "corpora/pool-cs_FONIPA.txt",
+  "desc": "CLDR test sources of cs_FONIPA (329 distinct)"
+ },
+ "cy-cy_FONIPA": {
+  "corpus": "pool-cy",
+  "path": "corpora/pool-cy.txt",
+  "desc": "CLDR test sources of cy (613 distinct)"
+ },
+ "de-ASCII": {
+  "corpus": "nat-de",
+  "path": "corpora/nat-de.txt",
+  "desc": "natural de Wikibooks"
+ },
+ "dsb-dsb_FONIPA": {
+  "corpus": "nat-en",
+  "path": "corpora/nat-en.txt",
+  "desc": "natural English (Twain)"
+ },
+ "el-Lower": {
+  "corpus": "nat-el",
+  "path": "corpora/nat-el.txt",
+  "desc": "natural el Wikibooks"
+ },
+ "el-Title": {
+  "corpus": "nat-el",
+  "path": "corpora/nat-el.txt",
+  "desc": "natural el Wikibooks"
+ },
+ "el-Upper": {
+  "corpus": "nat-el",
+  "path": "corpora/nat-el.txt",
+  "desc": "natural el Wikibooks"
+ },
+ "eo-am": {
+  "corpus": "pool-eo",
+  "path": "corpora/pool-eo.txt",
+  "desc": "CLDR test sources of eo (377 distinct)"
+ },
+ "eo-ar": {
+  "corpus": "pool-eo",
+  "path": "corpora/pool-eo.txt",
+  "desc": "CLDR test sources of eo (377 distinct)"
+ },
+ "eo-chr": {
+  "corpus": "pool-eo",
+  "path": "corpora/pool-eo.txt",
+  "desc": "CLDR test sources of eo (377 distinct)"
+ },
+ "eo-eo_FONIPA": {
+  "corpus": "pool-eo",
+  "path": "corpora/pool-eo.txt",
+  "desc": "CLDR test sources of eo (377 distinct)"
+ },
+ "eo-fa": {
+  "corpus": "pool-eo",
+  "path": "corpora/pool-eo.txt",
+  "desc": "CLDR test sources of eo (377 distinct)"
+ },
+ "es-am": {
+  "corpus": "nat-es",
+  "path": "corpora/nat-es.txt",
+  "desc": "natural es Wikibooks"
+ },
+ "es-ar": {
+  "corpus": "nat-es",
+  "path": "corpora/nat-es.txt",
+  "desc": "natural es Wikibooks"
+ },
+ "es-chr": {
+  "corpus": "nat-es",
+  "path": "corpora/nat-es.txt",
+  "desc": "natural es Wikibooks"
+ },
+ "es-es_FONIPA": {
+  "corpus": "nat-es",
+  "path": "corpora/nat-es.txt",
+  "desc": "natural es Wikibooks"
+ },
+ "es-fa": {
+  "corpus": "nat-es",
+  "path": "corpora/nat-es.txt",
+  "desc": "natural es Wikibooks"
+ },
+ "es-ja": {
+  "corpus": "nat-es",
+  "path": "corpora/nat-es.txt",
+  "desc": "natural es Wikibooks"
+ },
+ "es-zh": {
+  "corpus": "nat-es",
+  "path": "corpora/nat-es.txt",
+  "desc": "natural es Wikibooks"
+ },
+ "es_419-am": {
+  "corpus": "nat-es",
+  "path": "corpora/nat-es.txt",
+  "desc": "natural es Wikibooks"
+ },
+ "es_419-ar": {
+  "corpus": "nat-es",
+  "path": "corpora/nat-es.txt",
+  "desc": "natural es Wikibooks"
+ },
+ "es_419-chr": {
+  "corpus": "nat-es",
+  "path": "corpora/nat-es.txt",
+  "desc": "natural es Wikibooks"
+ },
+ "es_419-fa": {
+  "corpus": "nat-es",
+  "path": "corpora/nat-es.txt",
+  "desc": "natural es Wikibooks"
+ },
+ "es_419-ja": {
+  "corpus": "nat-es",
+  "path": "corpora/nat-es.txt",
+  "desc": "natural es Wikibooks"
+ },
+ "es_419-zh": {
+  "corpus": "nat-es",
+  "path": "corpora/nat-es.txt",
+  "desc": "natural es Wikibooks"
+ },
+ "es_FONIPA-am": {
+  "corpus": "pool-es_FONIPA",
+  "path": "corpora/pool-es_FONIPA.txt",
+  "desc": "CLDR test sources of es_FONIPA (3511 distinct)"
+ },
+ "es_FONIPA-es_419_FONIPA": {
+  "corpus": "pool-es_FONIPA",
+  "path": "corpora/pool-es_FONIPA.txt",
+  "desc": "CLDR test sources of es_FONIPA (3511 distinct)"
+ },
+ "es_FONIPA-ja": {
+  "corpus": "pool-es_FONIPA",
+  "path": "corpora/pool-es_FONIPA.txt",
+  "desc": "CLDR test sources of es_FONIPA (3511 distinct)"
+ },
+ "es_FONIPA-zh": {
+  "corpus": "pool-es_FONIPA",
+  "path": "corpora/pool-es_FONIPA.txt",
+  "desc": "CLDR test sources of es_FONIPA (3511 distinct)"
+ },
+ "fa-fa_FONIPA": {
+  "corpus": "nat-fa",
+  "path": "corpora/nat-fa.txt",
+  "desc": "natural fa Wikibooks"
+ },
+ "gz_Ethi-Sarb": {
+  "corpus": "pool-gz_Ethi",
+  "path": "corpora/pool-gz_Ethi.txt",
+  "desc": "CLDR test sources of gz_Ethi (491 distinct)"
+ },
+ "Sarb-gz_Ethi": {
+  "corpus": "nat-en",
+  "path": "corpora/nat-en.txt",
+  "desc": "natural English (Twain)"
+ },
+ "ha-ha_NE": {
+  "corpus": "nat-en",
+  "path": "corpora/nat-en.txt",
+  "desc": "natural English (Twain)"
+ },
+ "hy-am": {
+  "corpus": "pool-hy",
+  "path": "corpora/pool-hy.txt",
+  "desc": "CLDR test sources of hy (841 distinct)"
+ },
+ "hy-ar": {
+  "corpus": "pool-hy",
+  "path": "corpora/pool-hy.txt",
+  "desc": "CLDR test sources of hy (841 distinct)"
+ },
+ "hy-chr": {
+  "corpus": "pool-hy",
+  "path": "corpora/pool-hy.txt",
+  "desc": "CLDR test sources of hy (841 distinct)"
+ },
+ "hy-fa": {
+  "corpus": "pool-hy",
+  "path": "corpora/pool-hy.txt",
+  "desc": "CLDR test sources of hy (841 distinct)"
+ },
+ "hy-hy_FONIPA": {
+  "corpus": "pool-hy",
+  "path": "corpora/pool-hy.txt",
+  "desc": "CLDR test sources of hy (841 distinct)"
+ },
+ "hy_AREVMDA-am": {
+  "corpus": "pool-hy_AREVMDA",
+  "path": "corpora/pool-hy_AREVMDA.txt",
+  "desc": "CLDR test sources of hy_AREVMDA (148 distinct)"
+ },
+ "hy_AREVMDA-ar": {
+  "corpus": "pool-hy_AREVMDA",
+  "path": "corpora/pool-hy_AREVMDA.txt",
+  "desc": "CLDR test sources of hy_AREVMDA (148 distinct)"
+ },
+ "hy_AREVMDA-chr": {
+  "corpus": "pool-hy_AREVMDA",
+  "path": "corpora/pool-hy_AREVMDA.txt",
+  "desc": "CLDR test sources of hy_AREVMDA (148 distinct)"
+ },
+ "hy_AREVMDA-fa": {
+  "corpus": "pool-hy_AREVMDA",
+  "path": "corpora/pool-hy_AREVMDA.txt",
+  "desc": "CLDR test sources of hy_AREVMDA (148 distinct)"
+ },
+ "hy_AREVMDA-hy_AREVMDA_FONIPA": {
+  "corpus": "pool-hy_AREVMDA",
+  "path": "corpora/pool-hy_AREVMDA.txt",
+  "desc": "CLDR test sources of hy_AREVMDA (148 distinct)"
+ },
+ "ia-am": {
+  "corpus": "pool-ia",
+  "path": "corpora/pool-ia.txt",
+  "desc": "CLDR test sources of ia (330 distinct)"
+ },
+ "ia-ar": {
+  "corpus": "pool-ia",
+  "path": "corpora/pool-ia.txt",
+  "desc": "CLDR test sources of ia (330 distinct)"
+ },
+ "ia-chr": {
+  "corpus": "pool-ia",
+  "path": "corpora/pool-ia.txt",
+  "desc": "CLDR test sources of ia (330 distinct)"
+ },
+ "ia-fa": {
+  "corpus": "pool-ia",
+  "path": "corpora/pool-ia.txt",
+  "desc": "CLDR test sources of ia (330 distinct)"
+ },
+ "ia-ia_FONIPA": {
+  "corpus": "pool-ia",
+  "path": "corpora/pool-ia.txt",
+  "desc": "CLDR test sources of ia (330 distinct)"
+ },
+ "it-am": {
+  "corpus": "pool-it",
+  "path": "corpora/pool-it.txt",
+  "desc": "CLDR test sources of it (153 distinct)"
+ },
+ "it-ja": {
+  "corpus": "pool-it",
+  "path": "corpora/pool-it.txt",
+  "desc": "CLDR test sources of it (153 distinct)"
+ },
+ "ja_Latn-ko": {
+  "corpus": "pool-ja_Latn",
+  "path": "corpora/pool-ja_Latn.txt",
+  "desc": "CLDR test sources of ja_Latn (33 distinct)"
+ },
+ "ja_Latn-ru": {
+  "corpus": "pool-ja_Latn",
+  "path": "corpora/pool-ja_Latn.txt",
+  "desc": "CLDR test sources of ja_Latn (33 distinct)"
+ },
+ "kk-am": {
+  "corpus": "pool-kk",
+  "path": "corpora/pool-kk.txt",
+  "desc": "CLDR test sources of kk (1711 distinct)"
+ },
+ "kk-ar": {
+  "corpus": "pool-kk",
+  "path": "corpora/pool-kk.txt",
+  "desc": "CLDR test sources of kk (1711 distinct)"
+ },
+ "kk-chr": {
+  "corpus": "pool-kk",
+  "path": "corpora/pool-kk.txt",
+  "desc": "CLDR test sources of kk (1711 distinct)"
+ },
+ "kk-fa": {
+  "corpus": "pool-kk",
+  "path": "corpora/pool-kk.txt",
+  "desc": "CLDR test sources of kk (1711 distinct)"
+ },
+ "kk-kk_FONIPA": {
+  "corpus": "pool-kk",
+  "path": "corpora/pool-kk.txt",
+  "desc": "CLDR test sources of kk (1711 distinct)"
+ },
+ "ky-am": {
+  "corpus": "pool-ky",
+  "path": "corpora/pool-ky.txt",
+  "desc": "CLDR test sources of ky (1768 distinct)"
+ },
+ "ky-ar": {
+  "corpus": "pool-ky",
+  "path": "corpora/pool-ky.txt",
+  "desc": "CLDR test sources of ky (1768 distinct)"
+ },
+ "ky-chr": {
+  "corpus": "pool-ky",
+  "path": "corpora/pool-ky.txt",
+  "desc": "CLDR test sources of ky (1768 distinct)"
+ },
+ "ky-fa": {
+  "corpus": "pool-ky",
+  "path": "corpora/pool-ky.txt",
+  "desc": "CLDR test sources of ky (1768 distinct)"
+ },
+ "ky-ky_FONIPA": {
+  "corpus": "pool-ky",
+  "path": "corpora/pool-ky.txt",
+  "desc": "CLDR test sources of ky (1768 distinct)"
+ },
+ "la-la_FONIPA": {
+  "corpus": "nat-en",
+  "path": "corpora/nat-en.txt",
+  "desc": "natural English (Twain)"
+ },
+ "lt-Lower": {
+  "corpus": "nat-en",
+  "path": "corpora/nat-en.txt",
+  "desc": "natural English (Twain)"
+ },
+ "lt-Title": {
+  "corpus": "nat-en",
+  "path": "corpora/nat-en.txt",
+  "desc": "natural English (Twain)"
+ },
+ "lt-Upper": {
+  "corpus": "nat-en",
+  "path": "corpora/nat-en.txt",
+  "desc": "natural English (Twain)"
+ },
+ "mn-mn_Latn/MNS": {
+  "corpus": "pool-mn",
+  "path": "corpora/pool-mn.txt",
+  "desc": "CLDR test sources of mn (37 distinct)"
+ },
+ "my-am": {
+  "corpus": "pool-my",
+  "path": "corpora/pool-my.txt",
+  "desc": "CLDR test sources of my (1700 distinct)"
+ },
+ "my-ar": {
+  "corpus": "pool-my",
+  "path": "corpora/pool-my.txt",
+  "desc": "CLDR test sources of my (1700 distinct)"
+ },
+ "my-chr": {
+  "corpus": "pool-my",
+  "path": "corpora/pool-my.txt",
+  "desc": "CLDR test sources of my (1700 distinct)"
+ },
+ "my-fa": {
+  "corpus": "pool-my",
+  "path": "corpora/pool-my.txt",
+  "desc": "CLDR test sources of my (1700 distinct)"
+ },
+ "my-my_FONIPA": {
+  "corpus": "pool-my",
+  "path": "corpora/pool-my.txt",
+  "desc": "CLDR test sources of my (1700 distinct)"
+ },
+ "my-Zawgyi": {
+  "corpus": "pool-my",
+  "path": "corpora/pool-my.txt",
+  "desc": "CLDR test sources of my (1700 distinct)"
+ },
+ "Zawgyi-my": {
+  "corpus": "pool-Zawgyi",
+  "path": "corpora/pool-Zawgyi.txt",
+  "desc": "CLDR test sources of Zawgyi (89 distinct)"
+ },
+ "nl-Title": {
+  "corpus": "nat-de",
+  "path": "corpora/nat-de.txt",
+  "desc": "natural de Wikibooks"
+ },
+ "nv-nv_FONIPA": {
+  "corpus": "pool-nv",
+  "path": "corpora/pool-nv.txt",
+  "desc": "CLDR test sources of nv (786 distinct)"
+ },
+ "pl-am": {
+  "corpus": "pool-pl",
+  "path": "corpora/pool-pl.txt",
+  "desc": "CLDR test sources of pl (439 distinct)"
+ },
+ "pl-ar": {
+  "corpus": "pool-pl",
+  "path": "corpora/pool-pl.txt",
+  "desc": "CLDR test sources of pl (439 distinct)"
+ },
+ "pl-chr": {
+  "corpus": "pool-pl",
+  "path": "corpora/pool-pl.txt",
+  "desc": "CLDR test sources of pl (439 distinct)"
+ },
+ "pl-fa": {
+  "corpus": "pool-pl",
+  "path": "corpora/pool-pl.txt",
+  "desc": "CLDR test sources of pl (439 distinct)"
+ },
+ "pl-ja": {
+  "corpus": "pool-pl",
+  "path": "corpora/pool-pl.txt",
+  "desc": "CLDR test sources of pl (439 distinct)"
+ },
+ "pl-pl_FONIPA": {
+  "corpus": "pool-pl",
+  "path": "corpora/pool-pl.txt",
+  "desc": "CLDR test sources of pl (439 distinct)"
+ },
+ "pl_FONIPA-ja": {
+  "corpus": "pool-pl_FONIPA",
+  "path": "corpora/pool-pl_FONIPA.txt",
+  "desc": "CLDR test sources of pl_FONIPA (415 distinct)"
+ },
+ "rm_SURSILV-am": {
+  "corpus": "pool-rm_SURSILV",
+  "path": "corpora/pool-rm_SURSILV.txt",
+  "desc": "CLDR test sources of rm_SURSILV (84 distinct)"
+ },
+ "rm_SURSILV-ar": {
+  "corpus": "pool-rm_SURSILV",
+  "path": "corpora/pool-rm_SURSILV.txt",
+  "desc": "CLDR test sources of rm_SURSILV (84 distinct)"
+ },
+ "rm_SURSILV-chr": {
+  "corpus": "pool-rm_SURSILV",
+  "path": "corpora/pool-rm_SURSILV.txt",
+  "desc": "CLDR test sources of rm_SURSILV (84 distinct)"
+ },
+ "rm_SURSILV-fa": {
+  "corpus": "pool-rm_SURSILV",
+  "path": "corpora/pool-rm_SURSILV.txt",
+  "desc": "CLDR test sources of rm_SURSILV (84 distinct)"
+ },
+ "rm_SURSILV-rm_FONIPA_SURSILV": {
+  "corpus": "pool-rm_SURSILV",
+  "path": "corpora/pool-rm_SURSILV.txt",
+  "desc": "CLDR test sources of rm_SURSILV (84 distinct)"
+ },
+ "ro-am": {
+  "corpus": "pool-ro",
+  "path": "corpora/pool-ro.txt",
+  "desc": "CLDR test sources of ro (350 distinct)"
+ },
+ "ro-ar": {
+  "corpus": "pool-ro",
+  "path": "corpora/pool-ro.txt",
+  "desc": "CLDR test sources of ro (350 distinct)"
+ },
+ "ro-chr": {
+  "corpus": "pool-ro",
+  "path": "corpora/pool-ro.txt",
+  "desc": "CLDR test sources of ro (350 distinct)"
+ },
+ "ro-fa": {
+  "corpus": "pool-ro",
+  "path": "corpora/pool-ro.txt",
+  "desc": "CLDR test sources of ro (350 distinct)"
+ },
+ "ro-ja": {
+  "corpus": "pool-ro",
+  "path": "corpora/pool-ro.txt",
+  "desc": "CLDR test sources of ro (350 distinct)"
+ },
+ "ro-ro_FONIPA": {
+  "corpus": "pool-ro",
+  "path": "corpora/pool-ro.txt",
+  "desc": "CLDR test sources of ro (350 distinct)"
+ },
+ "ro_FONIPA-ja": {
+  "corpus": "pool-ro_FONIPA",
+  "path": "corpora/pool-ro_FONIPA.txt",
+  "desc": "CLDR test sources of ro_FONIPA (157 distinct)"
+ },
+ "ru-ja": {
+  "corpus": "nat-ru",
+  "path": "corpora/nat-ru.txt",
+  "desc": "natural ru Wikibooks"
+ },
+ "ru-zh": {
+  "corpus": "nat-ru",
+  "path": "corpora/nat-ru.txt",
+  "desc": "natural ru Wikibooks"
+ },
+ "ru_Latn-ru/BGN": {
+  "corpus": "pool-ru_Latn",
+  "path": "corpora/pool-ru_Latn.txt",
+  "desc": "CLDR test sources of ru_Latn (76 distinct)"
+ },
+ "sat-am": {
+  "corpus": "pool-sat",
+  "path": "corpora/pool-sat.txt",
+  "desc": "CLDR test sources of sat (366 distinct)"
+ },
+ "sat-ar": {
+  "corpus": "pool-sat",
+  "path": "corpora/pool-sat.txt",
+  "desc": "CLDR test sources of sat (366 distinct)"
+ },
+ "sat-chr": {
+  "corpus": "pool-sat",
+  "path": "corpora/pool-sat.txt",
+  "desc": "CLDR test sources of sat (366 distinct)"
+ },
+ "sat-fa": {
+  "corpus": "pool-sat",
+  "path": "corpora/pool-sat.txt",
+  "desc": "CLDR test sources of sat (366 distinct)"
+ },
+ "sat_Olck-sat_FONIPA": {
+  "corpus": "pool-sat_Olck",
+  "path": "corpora/pool-sat_Olck.txt",
+  "desc": "CLDR test sources of sat_Olck (2928 distinct)"
+ },
+ "sgw_Ethi-Ethi/Gurage_2013": {
+  "corpus": "pool-sgw_Ethi",
+  "path": "corpora/pool-sgw_Ethi.txt",
+  "desc": "CLDR test sources of sgw_Ethi (8532 distinct)"
+ },
+ "Ethi-sgw_Ethi/Gurage_2013": {
+  "corpus": "pool-Ethi",
+  "path": "corpora/pool-Ethi.txt",
+  "desc": "CLDR test sources of Ethi (8266 distinct)"
+ },
+ "si-am": {
+  "corpus": "pool-si",
+  "path": "corpora/pool-si.txt",
+  "desc": "CLDR test sources of si (1007 distinct)"
+ },
+ "si-ar": {
+  "corpus": "pool-si",
+  "path": "corpora/pool-si.txt",
+  "desc": "CLDR test sources of si (1007 distinct)"
+ },
+ "si-chr": {
+  "corpus": "pool-si",
+  "path": "corpora/pool-si.txt",
+  "desc": "CLDR test sources of si (1007 distinct)"
+ },
+ "si-fa": {
+  "corpus": "pool-si",
+  "path": "corpora/pool-si.txt",
+  "desc": "CLDR test sources of si (1007 distinct)"
+ },
+ "si-si_FONIPA": {
+  "corpus": "pool-si",
+  "path": "corpora/pool-si.txt",
+  "desc": "CLDR test sources of si (1007 distinct)"
+ },
+ "si-si_Latn": {
+  "corpus": "pool-si",
+  "path": "corpora/pool-si.txt",
+  "desc": "CLDR test sources of si (1007 distinct)"
+ },
+ "sk-am": {
+  "corpus": "pool-sk",
+  "path": "corpora/pool-sk.txt",
+  "desc": "CLDR test sources of sk (91 distinct)"
+ },
+ "sk-ar": {
+  "corpus": "pool-sk",
+  "path": "corpora/pool-sk.txt",
+  "desc": "CLDR test sources of sk (91 distinct)"
+ },
+ "sk-chr": {
+  "corpus": "pool-sk",
+  "path": "corpora/pool-sk.txt",
+  "desc": "CLDR test sources of sk (91 distinct)"
+ },
+ "sk-fa": {
+  "corpus": "pool-sk",
+  "path": "corpora/pool-sk.txt",
+  "desc": "CLDR test sources of sk (91 distinct)"
+ },
+ "sk-ja": {
+  "corpus": "pool-sk",
+  "path": "corpora/pool-sk.txt",
+  "desc": "CLDR test sources of sk (91 distinct)"
+ },
+ "sk-sk_FONIPA": {
+  "corpus": "pool-sk",
+  "path": "corpora/pool-sk.txt",
+  "desc": "CLDR test sources of sk (91 distinct)"
+ },
+ "sk_FONIPA-ja": {
+  "corpus": "pool-sk_FONIPA",
+  "path": "corpora/pool-sk_FONIPA.txt",
+  "desc": "CLDR test sources of sk_FONIPA (91 distinct)"
+ },
+ "ta-ta_FONIPA": {
+  "corpus": "pool-ta",
+  "path": "corpora/pool-ta.txt",
+  "desc": "CLDR test sources of ta (21 distinct)"
+ },
+ "tlh-am": {
+  "corpus": "pool-tlh",
+  "path": "corpora/pool-tlh.txt",
+  "desc": "CLDR test sources of tlh (81 distinct)"
+ },
+ "tlh-ar": {
+  "corpus": "pool-tlh",
+  "path": "corpora/pool-tlh.txt",
+  "desc": "CLDR test sources of tlh (81 distinct)"
+ },
+ "tlh-chr": {
+  "corpus": "pool-tlh",
+  "path": "corpora/pool-tlh.txt",
+  "desc": "CLDR test sources of tlh (81 distinct)"
+ },
+ "tlh-fa": {
+  "corpus": "pool-tlh",
+  "path": "corpora/pool-tlh.txt",
+  "desc": "CLDR test sources of tlh (81 distinct)"
+ },
+ "tlh-tlh_FONIPA": {
+  "corpus": "pool-tlh",
+  "path": "corpora/pool-tlh.txt",
+  "desc": "CLDR test sources of tlh (81 distinct)"
+ },
+ "tr-Lower": {
+  "corpus": "nat-tr",
+  "path": "corpora/nat-tr.txt",
+  "desc": "natural tr Wikibooks"
+ },
+ "tr-Title": {
+  "corpus": "nat-tr",
+  "path": "corpora/nat-tr.txt",
+  "desc": "natural tr Wikibooks"
+ },
+ "tr-Upper": {
+  "corpus": "nat-tr",
+  "path": "corpora/nat-tr.txt",
+  "desc": "natural tr Wikibooks"
+ },
+ "ug-Latin": {
+  "corpus": "pool-ug",
+  "path": "corpora/pool-ug.txt",
+  "desc": "CLDR test sources of ug (2000 distinct)"
+ },
+ "Latin-ug": {
+  "corpus": "nat-en",
+  "path": "corpora/nat-en.txt",
+  "desc": "natural English (Twain)"
+ },
+ "ug-ug_FONIPA": {
+  "corpus": "pool-ug",
+  "path": "corpora/pool-ug.txt",
+  "desc": "CLDR test sources of ug (2000 distinct)"
+ },
+ "Ethi-Cyrl/Gutgarts": {
+  "corpus": "pool-Ethi",
+  "path": "corpora/pool-Ethi.txt",
+  "desc": "CLDR test sources of Ethi (8266 distinct)"
+ },
+ "Cyrl-Ethi/Gutgarts": {
+  "corpus": "nat-ru",
+  "path": "corpora/nat-ru.txt",
+  "desc": "natural ru Wikibooks"
+ },
+ "Ethi-Latn/Aethiopi_Geminate": {
+  "corpus": "pool-Ethi",
+  "path": "corpora/pool-Ethi.txt",
+  "desc": "CLDR test sources of Ethi (8266 distinct)"
+ },
+ "Ethi-Latn/Aethiopi": {
+  "corpus": "pool-Ethi",
+  "path": "corpora/pool-Ethi.txt",
+  "desc": "CLDR test sources of Ethi (8266 distinct)"
+ },
+ "Latn-Ethi/Aethiopi": {
+  "corpus": "nat-en",
+  "path": "corpora/nat-en.txt",
+  "desc": "natural English (Twain)"
+ },
+ "Ethi-Latn/ALALOC_Geminate": {
+  "corpus": "pool-Ethi",
+  "path": "corpora/pool-Ethi.txt",
+  "desc": "CLDR test sources of Ethi (8266 distinct)"
+ },
+ "Ethi-Latn/ALALOC": {
+  "corpus": "pool-Ethi",
+  "path": "corpora/pool-Ethi.txt",
+  "desc": "CLDR test sources of Ethi (8266 distinct)"
+ },
+ "Latn-Ethi/ALALOC": {
+  "corpus": "nat-en",
+  "path": "corpora/nat-en.txt",
+  "desc": "natural English (Twain)"
+ },
+ "Ethi-Latn/Beta_Metsehaf_Geminate": {
+  "corpus": "pool-Ethi",
+  "path": "corpora/pool-Ethi.txt",
+  "desc": "CLDR test sources of Ethi (8266 distinct)"
+ },
+ "Ethi-Latn/Beta_Metsehaf": {
+  "corpus": "pool-Ethi",
+  "path": "corpora/pool-Ethi.txt",
+  "desc": "CLDR test sources of Ethi (8266 distinct)"
+ },
+ "Latn-Ethi/Beta_Metsehaf": {
+  "corpus": "nat-en",
+  "path": "corpora/nat-en.txt",
+  "desc": "natural English (Twain)"
+ },
+ "Ethi-Latn/ES3842": {
+  "corpus": "pool-Ethi",
+  "path": "corpora/pool-Ethi.txt",
+  "desc": "CLDR test sources of Ethi (8266 distinct)"
+ },
+ "Ethi-Latn/IES_JES_1964_Geminate": {
+  "corpus": "pool-Ethi",
+  "path": "corpora/pool-Ethi.txt",
+  "desc": "CLDR test sources of Ethi (8266 distinct)"
+ },
+ "Ethi-Latn/IES_JES_1964": {
+  "corpus": "pool-Ethi",
+  "path": "corpora/pool-Ethi.txt",
+  "desc": "CLDR test sources of Ethi (8266 distinct)"
+ },
+ "Latn-Ethi/IES_JES_1964": {
+  "corpus": "nat-en",
+  "path": "corpora/nat-en.txt",
+  "desc": "natural English (Twain)"
+ },
+ "Ethi-Latn/Lambdin": {
+  "corpus": "pool-Ethi",
+  "path": "corpora/pool-Ethi.txt",
+  "desc": "CLDR test sources of Ethi (8266 distinct)"
+ },
+ "Latn-Ethi/Lambdin": {
+  "corpus": "nat-en",
+  "path": "corpora/nat-en.txt",
+  "desc": "natural English (Twain)"
+ },
+ "Ethi-Latn/SERA": {
+  "corpus": "pool-Ethi",
+  "path": "corpora/pool-Ethi.txt",
+  "desc": "CLDR test sources of Ethi (8266 distinct)"
+ },
+ "Latn-Ethi/SERA": {
+  "corpus": "nat-en",
+  "path": "corpora/nat-en.txt",
+  "desc": "natural English (Twain)"
+ },
+ "Ethi-Latn": {
+  "corpus": "pool-Ethi",
+  "path": "corpora/pool-Ethi.txt",
+  "desc": "CLDR test sources of Ethi (8266 distinct)"
+ },
+ "Latn-Ethi": {
+  "corpus": "nat-en",
+  "path": "corpora/nat-en.txt",
+  "desc": "natural English (Twain)"
+ },
+ "und_FONIPA-ar": {
+  "corpus": "pool-und_FONIPA",
+  "path": "corpora/pool-und_FONIPA.txt",
+  "desc": "CLDR test sources of und_FONIPA (110 distinct)"
+ },
+ "und_FONIPA-chr": {
+  "corpus": "pool-und_FONIPA",
+  "path": "corpora/pool-und_FONIPA.txt",
+  "desc": "CLDR test sources of und_FONIPA (110 distinct)"
+ },
+ "und_FONIPA-fa": {
+  "corpus": "pool-und_FONIPA",
+  "path": "corpora/pool-und_FONIPA.txt",
+  "desc": "CLDR test sources of und_FONIPA (110 distinct)"
+ },
+ "uz_Cyrl-uz_Latn": {
+  "corpus": "pool-uz_Cyrl",
+  "path": "corpora/pool-uz_Cyrl.txt",
+  "desc": "CLDR test sources of uz_Cyrl (730 distinct)"
+ },
+ "uz_Latn-uz_Cyrl": {
+  "corpus": "nat-tr",
+  "path": "corpora/nat-tr.txt",
+  "desc": "natural tr Wikibooks"
+ },
+ "vec-vec_FONIPA": {
+  "corpus": "pool-vec",
+  "path": "corpora/pool-vec.txt",
+  "desc": "CLDR test sources of vec (126 distinct)"
+ },
+ "xh-am": {
+  "corpus": "pool-xh",
+  "path": "corpora/pool-xh.txt",
+  "desc": "CLDR test sources of xh (47 distinct)"
+ },
+ "xh-ar": {
+  "corpus": "pool-xh",
+  "path": "corpora/pool-xh.txt",
+  "desc": "CLDR test sources of xh (47 distinct)"
+ },
+ "xh-chr": {
+  "corpus": "pool-xh",
+  "path": "corpora/pool-xh.txt",
+  "desc": "CLDR test sources of xh (47 distinct)"
+ },
+ "xh-fa": {
+  "corpus": "pool-xh",
+  "path": "corpora/pool-xh.txt",
+  "desc": "CLDR test sources of xh (47 distinct)"
+ },
+ "xh-xh_FONIPA": {
+  "corpus": "pool-xh",
+  "path": "corpora/pool-xh.txt",
+  "desc": "CLDR test sources of xh (47 distinct)"
+ },
+ "yo-yo_BJ": {
+  "corpus": "nat-en",
+  "path": "corpora/nat-en.txt",
+  "desc": "natural English (Twain)"
+ },
+ "zh_Latn_PINYIN-ru": {
+  "corpus": "pool-zh_Latn_PINYIN",
+  "path": "corpora/pool-zh_Latn_PINYIN.txt",
+  "desc": "CLDR test sources of zh_Latn_PINYIN (522 distinct)"
+ },
+ "zu-am": {
+  "corpus": "pool-zu",
+  "path": "corpora/pool-zu.txt",
+  "desc": "CLDR test sources of zu (34 distinct)"
+ },
+ "zu-ar": {
+  "corpus": "pool-zu",
+  "path": "corpora/pool-zu.txt",
+  "desc": "CLDR test sources of zu (34 distinct)"
+ },
+ "zu-chr": {
+  "corpus": "pool-zu",
+  "path": "corpora/pool-zu.txt",
+  "desc": "CLDR test sources of zu (34 distinct)"
+ },
+ "zu-fa": {
+  "corpus": "pool-zu",
+  "path": "corpora/pool-zu.txt",
+  "desc": "CLDR test sources of zu (34 distinct)"
+ },
+ "zu-zu_FONIPA": {
+  "corpus": "pool-zu",
+  "path": "corpora/pool-zu.txt",
+  "desc": "CLDR test sources of zu (34 distinct)"
+ }
+}

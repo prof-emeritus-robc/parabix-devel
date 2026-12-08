@@ -1058,6 +1058,12 @@ These options choose among the ways of implementing transforms (doc/xlit.md).
   --fused-rule-ifs                 - Decide each string rule in a correction kernel's While loop
                                      within an If on its candidates (default on; 0 for the loop
                                      without them)
+  --hybrid-decoded-classes=<uint>  - In the hybrid, compute the classes of a group from its text
+                                     decoded (once for the group) rather than on the bytes,
+                                     compressed to the characters, where the estimate of its classes
+                                     (the square root of its string rules times its distinct sets)
+                                     is above this (default 46; 0 for all on the bytes; doc/xlit.md
+                                     §3)
   --hybrid-groups                  - In UTF-8 mode, apply the conversion groups of string rules that
                                      need Unicode mode in the hybrid of doc/xlit.md §3 (option C):
                                      matched one position per character on classes of the bytes,

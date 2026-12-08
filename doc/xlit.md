@@ -131,7 +131,17 @@ What runs on code units:
   classes the fused kernels need are computed on the bytes, marked at each
   character's final byte and compressed by `UTF8_index` to one position per
   character; only the bits of their multiplexed codes are compressed
-  (`cc::MultiplexedAlphabet`, `FusedRulesConfig::classCodes`). The fused kernels
+  (`cc::MultiplexedAlphabet`, `FusedRulesConfig::classCodes`). A group whose estimate of
+  its classes (`hybridClassEstimate`: the square root of its string rules times
+  its distinct sets, of texts and contexts, and subgroups) is above
+  `--hybrid-decoded-classes` (default 46) has them computed on its text decoded
+  instead, once for the group (`bytesU21`): compressing each class to the
+  characters costs more than decoding the text for a group of many. By the
+  cycles of the hybrid's 206 transforms with every group decoded, groups of up
+  to 12 classes lose 2-6%, those of more than 48 gain 4-15% (up to 49%); the
+  estimate is above 46 for every group of more than 48 and for 4 of the 73 of
+  up to 12 (each losing at most 2.3%). (The survey of the rule as implemented
+  is to be completed on a quieter machine.) The fused kernels
   write a **selector** per position (the id of the UTF-8 string the position
   becomes, `FusedRulesConfig::absolute`) instead of XOR changes, and the
   selectors are spread back to the first bytes and applied on the bytes

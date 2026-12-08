@@ -125,6 +125,7 @@
 #include <re/printer/re_printer.h>
 #include <re/transforms/resolve_possessive.h>
 #include <re/analysis/re_analysis.h>
+#include <re/analysis/collect_ccs.h>
 #include <re/analysis/nullable.h>
 #include <re/analysis/re_name_gather.h>
 #include <re/cc/cc_kernel.h>
@@ -340,6 +341,11 @@ static cl::opt<bool> HybridGroups("hybrid-groups",
              "with selectors applied to the bytes, without decoding the text (default on; --hybrid-groups=0 for Unicode "
              "segments)"),
     cl::init(true), cl::cat(XlitStrategyOptions));
+static cl::opt<unsigned> HybridDecodedClasses("hybrid-decoded-classes",
+    cl::desc("In the hybrid, compute the classes of a group from its text decoded (once for the group) rather than "
+             "on the bytes, compressed to the characters, where the estimate of its classes (the square root of its "
+             "string rules times its distinct sets) is above this (default 46; 0 for all on the bytes; doc/xlit.md §3)"),
+    cl::init(46), cl::cat(XlitStrategyOptions));
 static cl::opt<bool> UTF8PrefixRuns("utf8-prefix-runs",
     cl::desc("In UTF-8 mode, apply the prefix runs to the bytes: each run P S^n rotated to S^n P, then each S "
              "replaced by its A, the runs deleted given to the step after them for its blocking marks (default on; "
@@ -11950,7 +11956,8 @@ public:
     //  position per character, see mDeletedRunEnds.)
     StreamSet * selectorGroup(const std::string & label, const ldml::TransformStep & step, StreamSet * Ones,
                               std::vector<TransformMask> & masks, const ByteSource & bytes, std::vector<std::u32string> & strings,
-                              StreamSet * deletedRunEnds = nullptr, StreamSet * deletedRunAfter = nullptr) {
+                              StreamSet * deletedRunEnds = nullptr, StreamSet * deletedRunAfter = nullptr,
+                              bool decodedClasses = false) {
         mMasks.restore(std::move(masks));
         const std::string saved = mTransformLabel;
         mTransformLabel = label;
@@ -11959,7 +11966,9 @@ public:
         mSelectorIds.clear();
         mDeletedRunEnds = deletedRunEnds;
         mDeletedRunAfter = deletedRunAfter;
+        mDecodedClasses = decodedClasses;
         StreamSet * const selectors = conversionGroup(step, Ones).text;
+        mDecodedClasses = false;
         mDeletedRunEnds = nullptr;
         mDeletedRunAfter = nullptr;
         mBytes = nullptr;
@@ -12213,6 +12222,9 @@ private:
         return c;
     }
     const ByteSource * mBytes = nullptr;
+    //  Whether the classes of the group of the hybrid are computed on its text
+    //  decoded (see classKernel).
+    bool mDecodedClasses = false;
     std::vector<std::u32string> mSelectorStrings;
     std::map<std::u32string, unsigned> mSelectorIds;
     StreamSet * notAfterDeletedRuns(const std::vector<UCD::UnicodeSet> & sets, StreamSet * classes);
@@ -13397,6 +13409,12 @@ StreamSet * RulePipelineBuilder::classes(const std::vector<UCD::UnicodeSet> & se
 void RulePipelineBuilder::classKernel(const std::vector<re::CC *> & ccs, StreamSet * U21, StreamSet * out) {
     if (mBytes == nullptr) {
         mP.CreateKernelCall<CharClassesKernel>(ccs, U21, out);
+        return;
+    }
+    //  (A group of many classes: on its text decoded, one code unit per
+    //  character, once for the group, see hybridClassEstimate.)
+    if (mDecodedClasses) {
+        mP.CreateKernelCall<CharClassesKernel>(ccs, bytesU21(), out);
         return;
     }
     //  (On the bytes, each character marked at its last byte, kept by the index.
@@ -17200,6 +17218,37 @@ StreamSet * UTF8PipelineBuilder::entityHybridGroup(const ldml::EntityGroupPlan &
     return inStep(Staged(Basis, std::move(positions)));
 }
 
+//  An estimate of the classes of a group in the hybrid (those of its fused
+//  kernels, the bits of their multiplexed codes, and of its other kernels):
+//  the square root of its string rules times its distinct sets (of its texts
+//  and its contexts) and subgroups, made before it is built.  Compressing a
+//  class to the characters costs about as much as decoding a twentieth of
+//  the text: by the cycles of the hybrid's 206 transforms, groups of up to 12
+//  classes lose 2-6% with their classes from the text decoded, those of more
+//  than 48 gain 4-15%, up to 49%.  The estimate is above 46 for every group of
+//  more than 48 classes, and for 4 of the 73 of up to 12 (each losing at most
+//  2.3%).
+static double hybridClassEstimate(const ldml::TransformStep & step) {
+    std::vector<UCD::UnicodeSet> sets;
+    auto add = [&](const UCD::UnicodeSet & u) {
+        if (std::find(sets.begin(), sets.end(), u) == sets.end()) sets.push_back(u);
+    };
+    auto contexts = [&](re::RE * re) {
+        if (re == nullptr) return;
+        for (re::CC * cc : re::collectCCs(re, cc::Unicode, re::NameProcessingMode::ProcessDefinition)) add(*cc);
+    };
+    for (const ldml::StringRule & r : step.stringRules) {
+        for (const UCD::UnicodeSet & u : r.text) add(u);
+        contexts(r.engineBefore);
+        contexts(r.engineAfter);
+    }
+    for (const ldml::CharMapSubgroup & g : step.subgroups) {
+        contexts(g.engineBefore);
+        contexts(g.engineAfter);
+    }
+    return std::sqrt(static_cast<double>(step.stringRules.size()) * static_cast<double>(sets.size() + step.subgroups.size()));
+}
+
 //  A group by the hybrid (see RulePipelineBuilder::selectorGroup): matched one
 //  position per character, on classes of the bytes compressed by the index, with
 //  the masks likewise, and its selectors spread back to the last bytes of the
@@ -17219,8 +17268,9 @@ StreamSet * UTF8PipelineBuilder::hybridGroup(const ldml::TransformStep & step, S
     mMasks.restore(std::vector<TransformMask>(byteMasks));
     std::vector<TransformMask> masks = unicodeMasks(Basis);
     std::vector<std::u32string> strings;
+    const bool decoded = HybridDecodedClasses > 0 && hybridClassEstimate(step) > HybridDecodedClasses;
     StreamSet * const selectors = unicode().selectorGroup(mGroupLabel, step, ones, masks, bytes, strings,
-                                                          mDeletedRunEnds, mDeletedRunAfter);
+                                                          mDeletedRunEnds, mDeletedRunAfter, decoded);
     mMasks.restore(std::move(byteMasks));
     if (selectors == nullptr) return Basis;
     StreamSet * const atBytes = mP.CreateStreamSet(selectors->getNumElements());

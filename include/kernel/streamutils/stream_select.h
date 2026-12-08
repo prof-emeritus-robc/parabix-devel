@@ -261,10 +261,16 @@ uint32_t resultStreamFieldWidth(SelectOperation const & op);
 
 uint32_t resultStreamCount(SelectOperationList const & ops);
 
-std::pair<SelectedInputList, std::unordered_map<StreamSet *, std::string>>
+//  The input stream sets of the operations, each with its binding name, in the
+//  order of their first use (set0, set1, ...): the order of the kernel's input
+//  bindings, which must not depend on the addresses of the stream sets (the
+//  kernel's name, the key of its cached object, does not record it).
+using InputBindingNames = std::vector<std::pair<StreamSet *, std::string>>;
+
+std::pair<SelectedInputList, InputBindingNames>
 mapOperationsToStreamNames(SelectOperation const & operations);
 
-std::pair<SelectedInputList, std::unordered_map<StreamSet *, std::string>>
+std::pair<SelectedInputList, InputBindingNames>
 mapOperationsToStreamNames(SelectOperationList const & operations);
 
 std::vector<llvm::Value *> loadInputSelectionsBlock(KernelBuilder & b, SelectedInputList ops, llvm::Value * blockOffset);

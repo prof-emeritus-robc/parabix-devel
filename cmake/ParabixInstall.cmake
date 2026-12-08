@@ -57,8 +57,8 @@ set(PARABIX_TOOLS_DEFAULT
     gb18030 nfc nfd nfkd u32u16 u32u8 u8u16 x8u16)
 # The dev set: developer tools and demonstrations.
 set(PARABIX_TOOLS_DEV
-    ldml_trules ucount tokenizer xch editd idisa_exerciser idisa_test hashdemo matchprior
-    ufilter audioamplifier discontinuity stereo2mono ztf-runs ztf-hash)
+    ldml_trules tokenizer xch editd hashdemo
+    audioamplifier discontinuity stereo2mono ztf-runs ztf-hash)
 # Tools reading pablo sources at run time: installed for a user only (not
 # for all users, who would all depend on files that one may change), and
 # only by name, in no set.

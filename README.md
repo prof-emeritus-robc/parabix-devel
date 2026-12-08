@@ -10,7 +10,7 @@ Parabix includes a set of built-in [tools](https://github.com/prof-emeritus-robc
 The tools follow the usual conventions for input and output:
 
 - An input file named `-`, or none, is the standard input.  Tools that take several files
-  (`icgrep`, `wc`, `base64`, `ucount`, `matchprior`) accept `-` among them.
+  (`icgrep`, `wc`, `base64`) accept `-` among them.
 - The results go to the standard output, or to a file with `--output=<file>`.  The file is
   written under a temporary name and put in place only when the tool succeeds, so a failed
   run leaves an existing file as it was (`/dev/null` and other files that are not regular
@@ -90,16 +90,15 @@ By default this installs the tools for your own use, under `~/.local` (make sure
 |---|---|
 | `PARABIX_INSTALL_SCOPE` | `User` (default prefix `~/.local`), or `System` for all users (default prefix `/usr/local`) |
 | `CMAKE_INSTALL_PREFIX` | Another installation prefix |
-| `PARABIX_INSTALL_TOOLS` | The tools to install: `default`, `dev`, `all` (both), and tool names, e.g. `"default;ucount"` |
+| `PARABIX_INSTALL_TOOLS` | The tools to install: `default`, `dev`, `all` (both), and tool names, e.g. `"default;tokenizer"` |
 
 The tool sets:
 
 - `default`: `icgrep`, `wc`, `base64`, `csvcut`, `csvgrep`, `csv2json`, `xlit`, `hexlines`,
   the transcoders `gb18030`, `u32u16`, `u32u8`, `u8u16`, `x8u16`, and the Unicode normalizers
   `nfc`, `nfd`, `nfkd`.
-- `dev`: developer tools and demonstrations (`ldml_trules`, `ucount`, `tokenizer`, `xch`,
-  `editd`, `idisa_exerciser`, `idisa_test`, `hashdemo`, `matchprior`, `ufilter`, the audio
-  tools, `ztf-runs`, `ztf-hash`).
+- `dev`: developer tools and demonstrations (`ldml_trules`, `tokenizer`, `xch`, `editd`,
+  `hashdemo`, the audio tools, `ztf-runs`, `ztf-hash`).
 
 The tools are installed under their own names, except `wc` and `base64`, which are installed
 as `pwc` and `pbase64` so as not to hide the system commands.  `make install-<tool>` and

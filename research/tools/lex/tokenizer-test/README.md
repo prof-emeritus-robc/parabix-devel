@@ -103,7 +103,7 @@ Setup (Python venv with `tokenizers` 0.23.3 and `tiktoken` 0.14.0) and the full 
 `BEST` is the recommended option string from [../README.md](../README.md#quick-start).
 
 ```bash
-cd tools/lex/tokenizer-test
+cd research/tools/lex/tokenizer-test
 
 # correctness
 python compare_bpe.py --no-timing --input ../tokenizer_files/code_4MB.txt --parabix-args="$BEST --thread-num=4"
@@ -132,7 +132,7 @@ Benchmark on an idle machine: other work changes the timings, most of all at 4 t
 
 # Test and benchmark scripts
 
-Test and benchmark scripts for the Parabix tokenizer (`tools/lex`). Most of them
+Test and benchmark scripts for the Parabix tokenizer (`research/tools/lex`). Most of them
 compare Parabix with **HuggingFace `tokenizers`** and **OpenAI `tiktoken`**
 running the same GPT-2 model: these two are the references for correctness and
 speed. `bench_configs.py` compares Parabix option sets with each other, and
@@ -213,7 +213,7 @@ own input.
 ## Inputs
 
 The GPT-2 model files and three 4 MB test files are committed in
-`tools/lex/tokenizer_files/` (see the parent [Data files](../README.md#data-files)):
+`research/tools/lex/tokenizer_files/` (see the parent [Data files](../README.md#data-files)):
 
 | File | Contents | Tokens (GPT-2) |
 |---|---|---|
@@ -263,7 +263,7 @@ python compare_normalizers.py --sweep nfc nfkc             # sweep some modes
 contexts: alone, twice, after `a`, before U+0301 and between two `a`s. Each tool
 normalizes the whole text once, and the outputs are compared context by context.
 For each mode the script lists the differing codepoints with their Unicode age
-(from [`lib/ucd/data/DerivedAge.cpp`](../../../lib/ucd/data/DerivedAge.cpp)) and
+(from [`lib/ucd/data/DerivedAge.cpp`](../../../../lib/ucd/data/DerivedAge.cpp)) and
 the contexts that differ; for `nfc`, `nfd`, `nfkc` and `nfkd` it also counts the
 differing contexts where each side equals `unicodedata.normalize`. Default modes:
 the 10 single modes other than `strip`, `stripleft` and `stripright`, which change

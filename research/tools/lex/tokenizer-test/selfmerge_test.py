@@ -18,7 +18,7 @@ mode (no --pretokenizer: '\\n' is content).
 Each --config NAME=FLAGS runs the tokenizer with those flags (after --merges); the
 default set covers the main merge-kernel strategies. Exit status 1 on any mismatch.
 
-    python selfmerge_test.py --tokenizer ../../../build22/bin/tokenizer
+    python selfmerge_test.py --tokenizer ../../../../build22/bin/tokenizer
     python selfmerge_test.py --config 'mine=--partition=level --some-new-flag'
 """
 
@@ -29,9 +29,9 @@ import subprocess
 import sys
 import tempfile
 
-REPO_ROOT = os.path.abspath(os.path.join(os.path.dirname(os.path.abspath(__file__)), "../../.."))
+REPO_ROOT = os.path.abspath(os.path.join(os.path.dirname(os.path.abspath(__file__)), "../../../.."))
 TOKENIZER = os.path.join(REPO_ROOT, "build19/bin/tokenizer")
-MERGES    = os.path.join(REPO_ROOT, "tools/lex/tokenizer_files/merges.txt")
+MERGES    = os.path.join(REPO_ROOT, "research/tools/lex/tokenizer_files/merges.txt")
 
 DEFAULT_CONFIGS = [
     ("plain", ""),

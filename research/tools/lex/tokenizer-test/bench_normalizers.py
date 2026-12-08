@@ -67,8 +67,8 @@ from tokenizers.normalizers import (
 )
 
 # Defaults only: the repo root is three levels above this script
-# (tools/lex/tokenizer-test/); --tokenizer overrides.
-REPO_ROOT = os.path.abspath(os.path.join(os.path.dirname(os.path.abspath(__file__)), "../../.."))
+# (research/tools/lex/tokenizer-test/); --tokenizer overrides.
+REPO_ROOT = os.path.abspath(os.path.join(os.path.dirname(os.path.abspath(__file__)), "../../../.."))
 TOKENIZER = os.path.join(REPO_ROOT, "build19/bin/tokenizer")
 OUTPUT_FILE = os.path.join(os.path.dirname(os.path.abspath(__file__)),
                            "bench_normalizers_output.txt")

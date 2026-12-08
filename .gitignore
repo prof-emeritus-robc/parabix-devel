@@ -35,7 +35,7 @@ UCD-scripts/generated*
 TestOutput*
 
 # Don't track the per-language pretokenizer test inputs
-tools/lex/tokenizer_files/langs/
+research/tools/lex/tokenizer_files/langs/
 
 # Claude working files
 CLAUDE.md

@@ -25,7 +25,7 @@
 #   libexec/parabix/cachejanitord    the object cache cleanup daemon
 #   libexec/parabix/bin/{wc,base64}  links to pwc and pbase64, for those who
 #                                    put this directory on their PATH
-#   share/parabix/pablo/             pablo sources read by json, xml and ztf1
+#   share/parabix/pablo/             pablo sources read by tools at run time
 #   share/doc/parabix/               READMEs and licenses
 #
 # System-wide object cache (PARABIX_INSTALL_SCOPE=System): the tools read
@@ -57,12 +57,12 @@ set(PARABIX_TOOLS_DEFAULT
     gb18030 nfc nfd nfkd u32u16 u32u8 u8u16 x8u16)
 # The dev set: developer tools and demonstrations.
 set(PARABIX_TOOLS_DEV
-    ldml_trules tokenizer xch editd hashdemo
-    audioamplifier discontinuity stereo2mono ztf-runs ztf-hash)
+    ldml_trules xch)
 # Tools reading pablo sources at run time: installed for a user only (not
 # for all users, who would all depend on files that one may change), and
-# only by name, in no set.
-set(PARABIX_TOOLS_USER_ONLY json xml ztf1)
+# only by name, in no set.  (None at present: json, xml and ztf1 moved to
+# research/tools, whose tools are not installed.)
+set(PARABIX_TOOLS_USER_ONLY "")
 # Tools installed under another name, not to shadow system commands
 set(PARABIX_TOOLS_RENAMED wc base64)
 set(PARABIX_INSTALL_NAME_wc pwc)

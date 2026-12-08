@@ -6,6 +6,9 @@ For more information about Parabix, please check our [documentation](https://git
 
 ### Tools
 Parabix includes a set of built-in [tools](https://github.com/prof-emeritus-robc/parabix-devel/tree/master/tools), such as [`icgrep`](README-icgrep.md), which is a very fast regular expression search program.
+Experimental programs (approximate matching, JSON and XML validation, a BPE tokenizer, text
+compression, audio processing) are in `research/tools`; they are built only on request, as
+described in [doc/research_tools.md](doc/research_tools.md).
 
 The tools follow the usual conventions for input and output:
 
@@ -34,7 +37,7 @@ To build Parabix, you need a development environment that meets a few requiremen
 -  The [`cmake`](https://cmake.org/download/) build system version 3.12 or better (3.14 or better to install).
 -  [`Boost`](https://www.boost.org/users/download/) libraries version `1.61` or better (Ubuntu `libboost-all-dev`).
 -  [`LLVM`](https://releases.llvm.org/download.html) version `17` or later (built in Release mode).
--  [`ICU`](https://icu.unicode.org/) (Ubuntu `libicu-dev`, Homebrew `icu4c`): required by the `tokenizer` tool, and used by `xlit` if found.
+-  [`ICU`](https://icu.unicode.org/) (Ubuntu `libicu-dev`, Homebrew `icu4c`): required by the `tokenizer` research tool, and used by `xlit` if found.
 -  Python 3, to run the test suite.
 
 Linux, the BSDs and macOS are supported.
@@ -90,21 +93,20 @@ By default this installs the tools for your own use, under `~/.local` (make sure
 |---|---|
 | `PARABIX_INSTALL_SCOPE` | `User` (default prefix `~/.local`), or `System` for all users (default prefix `/usr/local`) |
 | `CMAKE_INSTALL_PREFIX` | Another installation prefix |
-| `PARABIX_INSTALL_TOOLS` | The tools to install: `default`, `dev`, `all` (both), and tool names, e.g. `"default;tokenizer"` |
+| `PARABIX_INSTALL_TOOLS` | The tools to install: `default`, `dev`, `all` (both), and tool names, e.g. `"default;xch"` |
 
 The tool sets:
 
 - `default`: `icgrep`, `wc`, `base64`, `csvcut`, `csvgrep`, `csv2json`, `xlit`, `hexlines`,
   the transcoders `gb18030`, `u32u16`, `u32u8`, `u8u16`, `x8u16`, and the Unicode normalizers
   `nfc`, `nfd`, `nfkd`.
-- `dev`: developer tools and demonstrations (`ldml_trules`, `tokenizer`, `xch`, `editd`,
-  `hashdemo`, the audio tools, `ztf-runs`, `ztf-hash`).
+- `dev`: developer tools (`ldml_trules`, `xch`).
 
 The tools are installed under their own names, except `wc` and `base64`, which are installed
 as `pwc` and `pbase64` so as not to hide the system commands.  `make install-<tool>` and
 `make uninstall-<tool>` use the tool's own name (`make install-wc`).
-- `json`, `xml` and `ztf1` read Pablo source files at run time.  They are in no set, and can be
-  installed (by name) only for your own use.
+- The research tools and the IDISA test tools are not installed (see
+  [doc/research_tools.md](doc/research_tools.md)).
 
 The make targets:
 

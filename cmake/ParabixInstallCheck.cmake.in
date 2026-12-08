@@ -40,7 +40,6 @@ endforeach()
 # The tools of the tests given the whole bin directory
 set(TOOLS_wc_files_test wc)
 set(TOOLS_normalization_test nfc nfd nfkd)
-set(TOOLS_editd_test editd)
 set(TOOLS_objcache_test base64 icgrep hexlines)
 set(TOOLS_option_registration_test "")
 set(TOOLS_tool_io_test "")         # those installed

@@ -26,7 +26,7 @@ are supported (see [Limitations](#limitations)).
 
 ## Requirements
 
-The Parabix requirements from the top-level [README](../../README.md): a C++17
+The Parabix requirements from the top-level [README](../../../README.md): a C++17
 compiler, cmake 3.12+, Boost 1.61+, LLVM 17 or later (Release build). The
 tokenizer also needs:
 
@@ -60,7 +60,7 @@ names also encode their tables and options, so switching options is safe.
 
 ```bash
 T=<build directory>/bin/tokenizer
-M=tools/lex/tokenizer_files/merges.txt
+M=research/tools/lex/tokenizer_files/merges.txt
 
 # Pre-tokenize only (default UAX#29 word boundaries), one pre-token per line
 $T input.txt

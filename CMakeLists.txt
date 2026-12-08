@@ -706,22 +706,24 @@ add_subdirectory(lib/kernel/illustrator)
 # Executables
 if (GENERATE_TOOLS)
     add_subdirectory(tools/base64)
-    add_subdirectory(tools/editd)
     add_subdirectory(tools/icgrep)
-    add_subdirectory(tools/json)
-    add_subdirectory(tools/lex)
     add_subdirectory(tools/transcoders)
     add_subdirectory(tools/wc)
     # add_subdirectory(tools/wc/wc-pablo)
-    add_subdirectory(tools/xml)
-    add_subdirectory(tools/ztf8)
-    add_subdirectory(tools/audio)
     add_subdirectory(tools/util)
     add_subdirectory(tools/csv)
     add_subdirectory(tools/ldml)
     # IDISA test tools: not built by default (make idisa_test, make idisa_exerciser)
     add_subdirectory(QA/IDISA_test/tools/idisa_test EXCLUDE_FROM_ALL)
     add_subdirectory(QA/IDISA_test/tools/idisa_exerciser EXCLUDE_FROM_ALL)
+    # Research tools: not built by default, each built by name (make editd, ...)
+    add_subdirectory(research/tools/audio EXCLUDE_FROM_ALL)
+    add_subdirectory(research/tools/editd EXCLUDE_FROM_ALL)
+    add_subdirectory(research/tools/hashdemo EXCLUDE_FROM_ALL)
+    add_subdirectory(research/tools/json EXCLUDE_FROM_ALL)
+    add_subdirectory(research/tools/lex EXCLUDE_FROM_ALL)
+    add_subdirectory(research/tools/xml EXCLUDE_FROM_ALL)
+    add_subdirectory(research/tools/ztf8 EXCLUDE_FROM_ALL)
 endif()
 
 if (PARABIX_BUILD_TESTS)
@@ -1251,11 +1253,6 @@ add_test(
   COMMAND python3 normalization_test.py "${BIN_DIR}")
 
 add_test(
-    NAME editd_test
-    WORKING_DIRECTORY ${QA_DIR}/editd
-    COMMAND python3 run_all.py -e ${BIN_DIR})
-
-add_test(
     NAME base64_test
     WORKING_DIRECTORY ${QA_DIR}/base64
     COMMAND python3 base64test.py ${BIN_DIR}/base64)
@@ -1264,11 +1261,6 @@ add_test(
   NAME gb18030_test
   WORKING_DIRECTORY ${QA_DIR}/gb18030
   COMMAND python3 gb18030_test.py "${BIN_DIR}/gb18030")
-
-add_test(
-  NAME json_test
-  WORKING_DIRECTORY ${QA_DIR}/json
-  COMMAND python3 json_test.py "${BIN_DIR}/json")
 
 add_test(
   NAME objcache_test
@@ -1300,7 +1292,7 @@ add_test(
 
 SET_PROPERTY(TEST proptest PROPERTY TIMEOUT 1500)
 SET_PROPERTY(TEST abc_test PROPERTY TIMEOUT 100)
-SET_PROPERTY(TEST u8u16_test editd_test base64_test PROPERTY TIMEOUT 40)
+SET_PROPERTY(TEST u8u16_test base64_test PROPERTY TIMEOUT 40)
 
 
 add_custom_target (greptest

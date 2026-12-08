@@ -66,14 +66,14 @@ import tiktoken
 # ---------------------------------------------------------------------------
 
 # Defaults only: the repo root is three levels above this script
-# (tools/lex/tokenizer-test/); --tokenizer/--merges/--tokenizer-json override.
+# (research/tools/lex/tokenizer-test/); --tokenizer/--merges/--tokenizer-json override.
 # Corpora have no default: they are always named on the command line.
-REPO_ROOT      = os.path.abspath(os.path.join(os.path.dirname(os.path.abspath(__file__)), "../../.."))
+REPO_ROOT      = os.path.abspath(os.path.join(os.path.dirname(os.path.abspath(__file__)), "../../../.."))
 TOKENIZER      = os.path.join(REPO_ROOT, "build19/bin/tokenizer")
-MERGES         = os.path.join(REPO_ROOT, "tools/lex/tokenizer_files/merges.txt")
-VOCAB          = os.path.join(REPO_ROOT, "tools/lex/tokenizer_files/vocab.json")
-TOKENIZER_JSON = os.path.join(REPO_ROOT, "tools/lex/tokenizer_files/tokenizer.json")
-TFILES         = os.path.join(REPO_ROOT, "tools/lex/tokenizer_files")
+MERGES         = os.path.join(REPO_ROOT, "research/tools/lex/tokenizer_files/merges.txt")
+VOCAB          = os.path.join(REPO_ROOT, "research/tools/lex/tokenizer_files/vocab.json")
+TOKENIZER_JSON = os.path.join(REPO_ROOT, "research/tools/lex/tokenizer_files/tokenizer.json")
+TFILES         = os.path.join(REPO_ROOT, "research/tools/lex/tokenizer_files")
 OUTPUT_FILE    = os.path.join(os.path.dirname(os.path.abspath(__file__)),
                               "bench_bpe_output.txt")
 
@@ -740,7 +740,7 @@ if __name__ == "__main__":
 #   BPE_INDEXED_SHIFT=N   Convert the FIRST N merge kernels from LookAhead to
 #                         IndexedShiftBack. 0 = off (LookAhead everywhere).
 #                         Full GPT-2 merges = 1123 kernels, so N=1123 = all.
-#                         (tools/lex/merges.txt, the truncated dev copy, = 117.)
+#                         (research/tools/lex/merges.txt, the truncated dev copy, = 117.)
 #                         A COUNT, not a flag: N=1 proves the mechanism on a
 #                         single kernel, N=1123 tests full scale. That separates
 #                         "the idea is wrong" from "the idea doesn't scale" —
@@ -765,12 +765,12 @@ if __name__ == "__main__":
 #
 #   # LookAhead + FilterByMask@40
 #   python3 bench_bpe.py --sweep \
-#       --sweep-source ~/parabix-devel/tools/lex/tokenizer_files/val_1gb.txt \
+#       --sweep-source ~/parabix-devel/research/tools/lex/tokenizer_files/val_1gb.txt \
 #       --sweep-sizes 1,4,16,64
 #
 #   # IndexedShiftBack + FilterByMask@40
 #   BPE_INDEXED_SHIFT=1123 python3 bench_bpe.py --sweep \
-#       --sweep-source ~/parabix-devel/tools/lex/tokenizer_files/val_1gb.txt \
+#       --sweep-source ~/parabix-devel/research/tools/lex/tokenizer_files/val_1gb.txt \
 #       --sweep-sizes 1,4,16,64
 #
 # BPE_COMPACT_EVERY=0 is a measurement tool, not a production setting — it is
@@ -779,12 +779,12 @@ if __name__ == "__main__":
 #
 #   # neither optimisation
 #   BPE_INDEXED_SHIFT=0 BPE_COMPACT_EVERY=0 python3 bench_bpe.py --sweep \
-#       --sweep-source ~/parabix-devel/tools/lex/tokenizer_files/val_1gb.txt \
+#       --sweep-source ~/parabix-devel/research/tools/lex/tokenizer_files/val_1gb.txt \
 #       --sweep-sizes 1,4,16,64
 #
 #   # IndexedShiftBack alone
 #   BPE_INDEXED_SHIFT=1123 BPE_COMPACT_EVERY=0 python3 bench_bpe.py --sweep \
-#       --sweep-source ~/parabix-devel/tools/lex/tokenizer_files/val_1gb.txt \
+#       --sweep-source ~/parabix-devel/research/tools/lex/tokenizer_files/val_1gb.txt \
 #       --sweep-sizes 1,4,16,64
 #
 # Confirm which path actually ran — read stderr, not what you typed:

@@ -68,11 +68,11 @@ import tempfile
 # ---------------------------------------------------------------------------
 
 # Defaults only: the repo root is three levels above this script
-# (tools/lex/tokenizer-test/); --input/--tokenizer/--merges override.
-REPO_ROOT   = os.path.abspath(os.path.join(os.path.dirname(os.path.abspath(__file__)), "../../.."))
+# (research/tools/lex/tokenizer-test/); --input/--tokenizer/--merges override.
+REPO_ROOT   = os.path.abspath(os.path.join(os.path.dirname(os.path.abspath(__file__)), "../../../.."))
 TOKENIZER   = os.path.join(REPO_ROOT, "build19/bin/tokenizer")
-MERGES      = os.path.join(REPO_ROOT, "tools/lex/tokenizer_files/merges.txt")
-TFILES      = os.path.join(REPO_ROOT, "tools/lex/tokenizer_files")
+MERGES      = os.path.join(REPO_ROOT, "research/tools/lex/tokenizer_files/merges.txt")
+TFILES      = os.path.join(REPO_ROOT, "research/tools/lex/tokenizer_files")
 DEFAULT_INPUT = os.path.join(TFILES, "val_2MB.txt")
 OUTPUT_FILE = os.path.join(os.path.dirname(os.path.abspath(__file__)),
                            "bench_configs_output.txt")

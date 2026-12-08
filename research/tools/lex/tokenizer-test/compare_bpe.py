@@ -45,13 +45,13 @@ import tiktoken
 # ---------------------------------------------------------------------------
 
 # Defaults only: the repo root is three levels above this script
-# (tools/lex/tokenizer-test/); --tokenizer/--merges/--vocab/--tokenizer-json override.
+# (research/tools/lex/tokenizer-test/); --tokenizer/--merges/--vocab/--tokenizer-json override.
 # The input file has no default: it is always given with --input.
-REPO_ROOT      = os.path.abspath(os.path.join(os.path.dirname(os.path.abspath(__file__)), "../../.."))
+REPO_ROOT      = os.path.abspath(os.path.join(os.path.dirname(os.path.abspath(__file__)), "../../../.."))
 TOKENIZER      = os.path.join(REPO_ROOT, "build19/bin/tokenizer")
-VOCAB          = os.path.join(REPO_ROOT, "tools/lex/tokenizer_files/vocab.json")
-MERGES         = os.path.join(REPO_ROOT, "tools/lex/tokenizer_files/merges.txt")
-TOKENIZER_JSON = os.path.join(REPO_ROOT, "tools/lex/tokenizer_files/tokenizer.json")
+VOCAB          = os.path.join(REPO_ROOT, "research/tools/lex/tokenizer_files/vocab.json")
+MERGES         = os.path.join(REPO_ROOT, "research/tools/lex/tokenizer_files/merges.txt")
+TOKENIZER_JSON = os.path.join(REPO_ROOT, "research/tools/lex/tokenizer_files/tokenizer.json")
 OUTPUT_FILE    = os.path.join(os.path.dirname(os.path.abspath(__file__)),
                                "compare_bpe_output.txt")
 

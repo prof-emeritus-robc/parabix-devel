@@ -841,7 +841,7 @@ static StreamSet * buildREBasedTokenizer(
 // hardcoded ASCII ranges (!-/, :-@, [-`, {-~). The framework's
 // PunctuationBoundary ([[:punct:]]) is \p{Punctuation} ONLY, so it misses 9
 // ASCII chars that are Unicode Symbol not Punctuation: $ + < = > ^ ` | ~.
-// Confirmed directly against HF on "a~b". Built locally (tools/lex only,
+// Confirmed directly against HF on "a~b". Built locally (research/tools/lex only,
 // not boundaries.cpp) so other programs keep the narrower POSIX meaning.
 //
 // This constructs the RE by hand instead of parsing a wider bracket-expr

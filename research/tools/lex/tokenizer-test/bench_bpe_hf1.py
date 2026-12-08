@@ -102,13 +102,13 @@ def check_versions(allow_other_tiktoken: bool) -> None:
 # ---------------------------------------------------------------------------
 
 # Defaults only: the repo root is three levels above this script
-# (tools/lex/tokenizer-test/); --tokenizer/--merges/--tokenizer-json override.
+# (research/tools/lex/tokenizer-test/); --tokenizer/--merges/--tokenizer-json override.
 # Corpora have no default: they are always named on the command line.
-REPO_ROOT      = os.path.abspath(os.path.join(os.path.dirname(os.path.abspath(__file__)), "../../.."))
+REPO_ROOT      = os.path.abspath(os.path.join(os.path.dirname(os.path.abspath(__file__)), "../../../.."))
 TOKENIZER      = os.path.join(REPO_ROOT, "build19/bin/tokenizer")
-MERGES         = os.path.join(REPO_ROOT, "tools/lex/tokenizer_files/merges.txt")
-TOKENIZER_JSON = os.path.join(REPO_ROOT, "tools/lex/tokenizer_files/tokenizer.json")
-TFILES         = os.path.join(REPO_ROOT, "tools/lex/tokenizer_files")
+MERGES         = os.path.join(REPO_ROOT, "research/tools/lex/tokenizer_files/merges.txt")
+TOKENIZER_JSON = os.path.join(REPO_ROOT, "research/tools/lex/tokenizer_files/tokenizer.json")
+TFILES         = os.path.join(REPO_ROOT, "research/tools/lex/tokenizer_files")
 OUTPUT_FILE    = os.path.join(os.path.dirname(os.path.abspath(__file__)),
                               "bench_bpe_hf1_output.txt")
 

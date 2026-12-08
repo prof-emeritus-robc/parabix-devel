@@ -16,20 +16,3 @@ DEPS
     kernel.streamutils
     toolchain
 )
-
-
-parabix_add_executable(
-NAME
-    hashdemo
-SRC
-    hashdemo.cpp
-DEPS
-    grep
-    pablo.compiler
-    kernel.basis
-    kernel.io
-    kernel.pipeline
-    kernel.streamutils
-    kernel.util
-    toolchain
-)

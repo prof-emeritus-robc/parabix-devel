@@ -1,5 +1,6 @@
 #include "json-detail.h"
 #include "json-simple.h"
+#include "json-error.h"
 
 #include <cassert>
 #include <cstdlib>
@@ -200,10 +201,12 @@ static void parseDone(const uint8_t *ptr) {
 }
 
 void postproc_simpleValidateJSON(const uint8_t * ptr) {
+    if (json_errorReported()) {
+        return;
+    }
     jsonJumpTable[currentState](ptr);
 }
 
 void postproc_simpleError(const uint8_t * /*ptr*/) {
-    fprintf(stderr, "The JSON document has an improper structure: missing or superfluous commas, braces, missing keys, etc.\n");
-    exit(-1);
+    json_reportError("The JSON document has an improper structure: missing or superfluous commas, braces, missing keys, etc.");
 }

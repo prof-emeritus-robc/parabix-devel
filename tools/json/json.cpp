@@ -39,6 +39,7 @@
 #include <kernel/pipeline/program_builder.h>
 #include "json-kernel.h"
 #include "postprocess/json-simple.h"
+#include "postprocess/json-error.h"
 #include "postprocess/json-detail.h"
 #include "postprocess/json-parens.h"
 #include "postprocess/json2csv.h"
@@ -284,5 +285,9 @@ int main(int argc, char ** argv) {
     auto jsonParsingFunction = json_parsing_gen(driver, parser, jsonSource);
     jsonParsingFunction(in.useMMap, in.fd);
     toolio::closeInput(in);
+    if (json_errorReported()) {
+        // The output is not finished: a temporary output file is removed at exit.
+        return 255;
+    }
     return toolio::finishOutput() ? 0 : 1;
 }

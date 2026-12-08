@@ -1,4 +1,5 @@
 #include "json-detail.h"
+#include "json-error.h"
 
 #include <cassert>
 #include <cstdlib>
@@ -52,8 +53,7 @@ static llvm::SmallVector<const u_int8_t *, 32> stack{};
 static JSONState currentState = JInit;
 
 static void postproc_reportError(const std::string str) {
-    fprintf(stderr, "%s\n", str.c_str());
-    exit(-1);
+    json_reportError(str);
 }
 
 static ptrdiff_t postproc_getColumn(const uint8_t * ptr, const uint8_t * lineBegin) {
@@ -184,6 +184,9 @@ static void postproc_parseCommaOrPop(const uint8_t * ptr, const uint8_t * lineBe
 }
 
 void postproc_doneCallback() {
+    if (json_errorReported()) {
+        return;
+    }
     if (stack.empty()) {
         currentState = JDone;
         return;
@@ -192,6 +195,9 @@ void postproc_doneCallback() {
 }
 
 void postproc_validateObjectsAndArrays(const uint8_t * ptr, const uint8_t * lineBegin, const uint8_t * /*lineEnd*/, uint64_t lineNum, uint64_t position) {
+    if (json_errorReported()) {
+        return;
+    }
     if (currentState == JInit) {
         postproc_parseValue(true, ptr, lineBegin, lineNum, position);
     } else if (currentState == JObjInit) {

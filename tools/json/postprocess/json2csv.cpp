@@ -1,4 +1,5 @@
 #include "json2csv.h"
+#include "json-error.h"
 
 #include <cassert>
 #include <cstdlib>
@@ -53,8 +54,7 @@ static llvm::SmallVector<u_int8_t, 32> keyVector{};
 static llvm::SmallVector<u_int8_t, 32> valueVector{};
 
 static void json2csv_reportError(const std::string str) {
-    fprintf(stderr, "%s\n", str.c_str());
-    exit(-1);
+    json_reportError(str);
 }
 
 static void json2csv_resetVector() {
@@ -238,6 +238,9 @@ static void json2csv_parseCommaOrPop(const uint8_t * ptr, const uint8_t * lineBe
 }
 
 void json2csv_doneCallback() {
+    if (json_errorReported()) {
+        return;
+    }
     if (stack.empty() || currentState == JDone) {
         json2csv_printCSV();
         currentState = JDone;
@@ -247,6 +250,9 @@ void json2csv_doneCallback() {
 }
 
 void json2csv_validateObjectsAndArrays(const uint8_t * ptr, const uint8_t * lineBegin, const uint8_t * /*lineEnd*/, uint64_t lineNum, uint64_t position) {
+    if (json_errorReported()) {
+        return;
+    }
     if (currentState == JInit) {
         json2csv_resetAll();
         json2csv_parseArr(ptr, lineBegin, lineNum, position);

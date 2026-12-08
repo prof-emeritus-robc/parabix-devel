@@ -25,10 +25,13 @@
 #include "nfa_arena.h"
 #include <re/adt/adt.h>
 #include <ucd/core/unicode_set.h>
+#include <algorithm>
 #include <deque>
 #include <map>
 #include <set>
 #include <tuple>
+#include <string>
+#include <unordered_map>
 
 using namespace llvm;
 using namespace re;
@@ -272,6 +275,87 @@ void NFABuilder::build(NFA & n, const RE * re, unsigned from, unsigned to, Side 
     }
 }
 
+//  An item of a chain: the set of a character edge, where it may be matched,
+//  its code point if it has only one (otherwise NoCodepoint), and whether the
+//  text boundary may take its place (only the last item of an after context,
+//  such as [^x] or the end of the text, as DisambiguateOrder writes them).
+constexpr UCD::codepoint_t NoCodepoint = ~UCD::codepoint_t(0);
+struct ChainItem {
+    const UCD::UnicodeSet * chars;
+    Place place;
+    UCD::codepoint_t single;
+    bool boundary;
+};
+
+//  May a character be matched by both items (as compatible matches the edges)?
+bool meet(const ChainItem & a, const ChainItem & b) {
+    if ((a.place == Place::Within && b.place == Place::Outside) || (a.place == Place::Outside && b.place == Place::Within)) return false;
+    if (a.single != NoCodepoint && b.single != NoCodepoint) return a.single == b.single;
+    return a.chars->intersects(*b.chars);
+}
+
+//  Does the automaton match a single sequence of characters with no
+//  alternatives: start, one edge per state (a character edge with a nonempty
+//  set), accept with no edges?  If so, its items, in order.  With
+//  finalBoundary, the last edge to accept may have a text boundary beside it.
+bool chainOf(const NFA & n, std::vector<ChainItem> & chain, bool finalBoundary) {
+    chain.clear();
+    unsigned q = n.start;
+    while (q != n.accept) {
+        if (chain.size() >= n.out.size()) return false;
+        const auto & edges = n.out[q];
+        const NFA::Edge * e = nullptr;
+        bool boundary = false;
+        if (edges.size() == 1) {
+            e = &edges.front();
+        } else if (finalBoundary && edges.size() == 2) {
+            const bool firstChars = edges[0].kind == NFA::Kind::Chars;
+            e = &edges[firstChars ? 0 : 1];
+            const NFA::Edge & b = edges[firstChars ? 1 : 0];
+            if (b.kind != NFA::Kind::Boundary || b.to != e->to || e->to != n.accept) return false;
+            boundary = true;
+        } else {
+            return false;
+        }
+        if (e->kind != NFA::Kind::Chars || e->chars->empty()) return false;
+        const bool single = e->chars->size() == 1 && e->chars->front().first == e->chars->front().second;
+        chain.push_back(ChainItem{e->chars, e->place, single ? e->chars->front().first : NoCodepoint, boundary});
+        q = e->to;
+    }
+    return n.out[n.accept].empty() && !chain.empty();
+}
+
+//  Is the automaton that of an absent context (an empty string, as
+//  NFABuilder::build builds it for nullptr)?
+bool trivial(const NFA & n) {
+    return n.out[n.start].size() == 1 && n.out[n.start].front().kind == NFA::Kind::Epsilon
+           && n.out[n.start].front().to == n.accept && n.out[n.accept].empty();
+}
+
+//  Does the automaton match some text: is its accepting state reached by
+//  characters of nonempty sets, empty strings and text boundaries (no
+//  characters after a boundary)?  (compatible(n, m) for m trivial.)
+bool satisfiable(const NFA & n) {
+    std::vector<bool> visited(2 * n.out.size(), false);
+    std::vector<std::pair<unsigned, bool>> pending{{n.start, false}};
+    visited[2 * n.start] = true;
+    while (!pending.empty()) {
+        const auto [q, ended] = pending.back();
+        pending.pop_back();
+        if (q == n.accept) return true;
+        for (const NFA::Edge & e : n.out[q]) {
+            bool next = ended;
+            if (e.kind == NFA::Kind::Boundary) next = true;
+            else if (e.kind == NFA::Kind::Chars && (ended || e.chars->empty())) continue;
+            if (!visited[2 * e.to + next]) {
+                visited[2 * e.to + next] = true;
+                pending.emplace_back(e.to, next);
+            }
+        }
+    }
+    return false;
+}
+
 } // end anonymous namespace
 
 struct RuleOverlapAnalysis::Impl {
@@ -288,8 +372,25 @@ struct RuleOverlapAnalysis::Impl {
         NFA key;        // the text to replace
         NFA afterContext;
         NFA beforeContext;  // the before context, not reversed
+        //  Literal rules (see literalOverlap): the items of the key if it is a
+        //  chain (chainOf; otherwise empty); whether the contexts are absent;
+        //  whether the after context is a chain (or absent: afterChain empty),
+        //  and whether it matches some text.
+        std::vector<ChainItem> chain;
+        std::vector<ChainItem> afterChain;
+        bool noBefore = false;
+        bool noAfter = false;
+        bool afterIsChain = false;
+        bool afterSatisfiable = false;
+        //  The item of the key followed by the after context at position i.
+        size_t length() const {return chain.size() + afterChain.size();}
+        const ChainItem & item(size_t i) const {return i < chain.size() ? chain[i] : afterChain[i - chain.size()];}
     };
     std::map<const ConversionRule *, RuleAutomata> automata;
+    //  mayOverlap and mayMatchWithin of literal rules, by their sets: 0 or 1,
+    //  or -1 where the automata decide.
+    static int literalOverlap(const RuleAutomata & a1, const RuleAutomata & a2);
+    static int literalWithin(const RuleAutomata & as, const RuleAutomata & ar);
 
     const RuleAutomata & get(const ConversionRule * r) {
         auto f = automata.find(r);
@@ -315,6 +416,12 @@ struct RuleOverlapAnalysis::Impl {
         NFA afterContext = builder.build(src->getAfterContext(), Side::After);
         NFA after = concat(key, afterContext, arena);
         RuleAutomata a{std::move(reversed), std::move(after), std::move(key), std::move(afterContext), std::move(beforeContext)};
+        if (!chainOf(a.key, a.chain, false)) a.chain.clear();
+        a.noBefore = trivial(a.beforeContext);
+        a.noAfter = trivial(a.afterContext);
+        a.afterIsChain = a.noAfter || chainOf(a.afterContext, a.afterChain, true);
+        if (!a.afterIsChain) a.afterChain.clear();
+        a.afterSatisfiable = a.afterIsChain || satisfiable(a.afterContext);
         return automata.emplace(r, std::move(a)).first->second;
     }
 };
@@ -368,6 +475,76 @@ UCD::UnicodeSet RuleOverlapAnalysis::within(const ConversionRule * r) {
     return chars;
 }
 
+//  Literal rules (each text to replace a chain, no before contexts): the
+//  automata of compatible step through both chains together, so the result
+//  follows from their items; once the match of one rule (its text and after
+//  context) is complete, the other's rest is matched by any text, if it
+//  matches some text (afterSatisfiable).  Where the items do not meet, both
+//  matches may still end at the end of the text, if both items are the last
+//  of after contexts that the text boundary may end.  Where an after context
+//  that is not a chain would have to be matched together with the other
+//  rule's items, the automata decide.
+int RuleOverlapAnalysis::Impl::literalOverlap(const RuleAutomata & a1, const RuleAutomata & a2) {
+    if (a1.chain.empty() || a2.chain.empty() || !a1.noBefore || !a2.noBefore) return -1;
+    const size_t n1 = a1.chain.size(), n2 = a2.chain.size();
+    for (size_t i = 0; i < std::min(n1, n2); i++) {
+        if (!meet(a1.chain[i], a2.chain[i])) return 0;
+    }
+    if (a1.afterIsChain && a2.afterIsChain) {
+        for (size_t i = std::min(n1, n2); i < std::min(a1.length(), a2.length()); i++) {
+            if (!meet(a1.item(i), a2.item(i))) return a1.item(i).boundary && a2.item(i).boundary;
+        }
+        return 1;
+    }
+    //  (One after context is not a chain: decided only if the other rule's
+    //  match is complete where that context begins.)
+    if (n1 <= n2 && a1.noAfter) return a2.afterSatisfiable;
+    if (n2 <= n1 && a2.noAfter) return a1.afterSatisfiable;
+    return -1;
+}
+
+//  A literal rule s within a literal rule r: at each offset k of the text of
+//  r (0 < k < its length), the text and after context of s must meet the
+//  rest of the text of r and its after context, where they coincide.
+int RuleOverlapAnalysis::Impl::literalWithin(const RuleAutomata & as, const RuleAutomata & ar) {
+    if (as.chain.empty() || ar.chain.empty() || !as.noBefore || !ar.noBefore || !as.afterIsChain) return -1;
+    const size_t ns = as.length(), nr = ar.chain.size();
+    const size_t limit = ar.afterIsChain ? ar.length() : nr;
+    bool undecided = false;
+    for (size_t k = 1; k < nr; k++) {
+        bool meets = true;
+        for (size_t i = 0; meets && i < ns && k + i < limit; i++) {
+            const ChainItem & x = ar.item(k + i);
+            const ChainItem & y = as.item(i);
+            if (meet(x, y)) continue;
+            //  (Both matches complete at the end of the text.)
+            if (x.boundary && y.boundary) break;
+            meets = false;
+        }
+        if (!meets) continue;
+        if (ar.afterIsChain || k + ns <= nr) {
+            //  (Either match complete, the rest of the other matches any text;
+            //  if r's after context is not a chain, s is complete within the
+            //  text of r.)
+            if (ar.afterSatisfiable) return 1;
+        } else {
+            undecided = true;
+        }
+    }
+    return undecided ? -1 : 0;
+}
+
+bool RuleOverlapAnalysis::literalString(const ConversionRule * r, std::u32string & text) {
+    const auto & a = mImpl->get(r);
+    if (a.chain.empty() || !a.noBefore) return false;
+    text.clear();
+    for (const ChainItem & item : a.chain) {
+        if (item.single == NoCodepoint) return false;
+        text.push_back(static_cast<char32_t>(item.single));
+    }
+    return true;
+}
+
 RuleOverlapAnalysis::RuleOverlapAnalysis() : mImpl(new Impl()) {}
 
 RuleOverlapAnalysis::~RuleOverlapAnalysis() = default;
@@ -375,6 +552,8 @@ RuleOverlapAnalysis::~RuleOverlapAnalysis() = default;
 bool RuleOverlapAnalysis::mayOverlap(const ConversionRule * r1, const ConversionRule * r2) {
     const auto & a1 = mImpl->get(r1);
     const auto & a2 = mImpl->get(r2);
+    const int literal = Impl::literalOverlap(a1, a2);
+    if (literal >= 0) return literal;
     NFAArena & scratch = mImpl->scratch;
     ScratchScope scope{scratch};
     return compatible(a1.after, a2.after, scratch) && compatible(a1.before, a2.before, scratch);
@@ -383,6 +562,8 @@ bool RuleOverlapAnalysis::mayOverlap(const ConversionRule * r1, const Conversion
 bool RuleOverlapAnalysis::mayMatchWithin(const ConversionRule * s, const ConversionRule * r) {
     const auto & as = mImpl->get(s);
     const auto & ar = mImpl->get(r);
+    const int literal = Impl::literalWithin(as, ar);
+    if (literal >= 0) return literal;
     const NFA & key = ar.key;
     NFAArena & scratch = mImpl->scratch;
     // A position within a match of the text to replace of r follows a
@@ -447,18 +628,66 @@ std::vector<RuleOverlap> findRuleOverlaps(const std::vector<Rule *> & rules) {
             const ConversionRule * r = dyn_cast<ConversionRule>(rules[i]);
             if (r && appliesForward(r->getDirection())) forward.push_back(i);
         }
+        //  The rules whose texts are strings of single characters
+        //  (literalString) are paired by their strings, those that are a
+        //  prefix of another or equal to it: by the index of leading
+        //  characters, such rules beginning with the same character would be
+        //  many pairs, nearly all apart (Amharic-Amharic/Geminate: thousands
+        //  of words).  The pairs with other rules are found by the index.
+        const size_t n = forward.size();
         std::vector<RuleOverlapAnalysis::Leading> leading;
-        SetIndex index;
-        for (size_t i : forward) {
-            leading.push_back(analysis.leading(cast<ConversionRule>(rules[i])));
+        std::vector<std::u32string> text(n);
+        std::vector<bool> literal(n);
+        SetIndex index;         // all the rules
+        SetIndex general;       // the others (generalItem: their rules)
+        std::vector<size_t> generalItem;
+        std::unordered_map<std::u32string, std::vector<size_t>> byText;
+        for (size_t k = 0; k < n; k++) {
+            const ConversionRule * r = cast<ConversionRule>(rules[forward[k]]);
+            leading.push_back(analysis.leading(r));
             index.add(leading.back().chars, leading.back().mayBeEmpty);
+            literal[k] = analysis.literalString(r, text[k]);
+            if (literal[k]) {
+                byText[text[k]].push_back(k);
+            } else {
+                general.add(leading.back().chars, leading.back().mayBeEmpty);
+                generalItem.push_back(k);
+            }
         }
         index.build();
-        for (size_t k = 0; k < forward.size(); k++) {
+        general.build();
+        //  (The earlier rules paired with each literal rule by the strings.)
+        std::vector<std::vector<size_t>> earlierLiterals(n);
+        for (size_t k = 0; k < n; k++) {
+            if (!literal[k]) continue;
+            for (size_t len = 1; len <= text[k].size(); len++) {
+                const auto f = byText.find(text[k].substr(0, len));
+                if (f == byText.end()) continue;
+                for (size_t m : f->second) {
+                    if (m < k) earlierLiterals[k].push_back(m);
+                    else if (m > k) earlierLiterals[m].push_back(k);
+                }
+            }
+        }
+        for (size_t k = 0; k < n; k++) {
             const ConversionRule * later = cast<ConversionRule>(rules[forward[k]]);
             //  (The items meeting it, in order: the earlier ones first.)
-            for (size_t m : index.meeting(leading[k].chars, leading[k].mayBeEmpty)) {
-                if (m >= k) break;
+            std::vector<size_t> candidates;
+            if (literal[k]) {
+                candidates = std::move(earlierLiterals[k]);
+                for (size_t j : general.meeting(leading[k].chars, leading[k].mayBeEmpty)) {
+                    if (generalItem[j] >= k) break;
+                    candidates.push_back(generalItem[j]);
+                }
+                std::sort(candidates.begin(), candidates.end());
+                candidates.erase(std::unique(candidates.begin(), candidates.end()), candidates.end());
+            } else {
+                for (size_t m : index.meeting(leading[k].chars, leading[k].mayBeEmpty)) {
+                    if (m >= k) break;
+                    candidates.push_back(m);
+                }
+            }
+            for (size_t m : candidates) {
                 const ConversionRule * earlier = cast<ConversionRule>(rules[forward[m]]);
                 if (analysis.mayOverlap(earlier, later)) overlaps.push_back(RuleOverlap{forward[m], forward[k]});
             }

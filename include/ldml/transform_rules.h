@@ -554,6 +554,10 @@ public:
     // the text to replace of a rule (none if it matches one character at
     // most).
     UCD::UnicodeSet within(const ConversionRule * r);
+    // A rule whose text to replace is a string of single characters, with no
+    // before context: the string.  Two such rules may overlap only if the
+    // string of one is a prefix of the other's (or equal to it).
+    bool literalString(const ConversionRule * r, std::u32string & text);
 private:
     struct Impl;
     std::unique_ptr<Impl> mImpl;

@@ -12,6 +12,7 @@
 #include <map>
 #include <mutex>
 #include <set>
+#include <string>
 #include <tuple>
 #include <ldml/transform_rules_printer.h>
 #include <re/adt/adt.h>
@@ -2446,52 +2447,114 @@ TransformPlan planTransform(const std::vector<Rule *> & rulesGiven, const std::s
 static StringRuleOverlaps computeStringRuleOverlaps(const TransformStep & step) {
     StringRuleOverlaps result;
     const size_t n = step.stringRules.size();
-    //  within[a][b]: rule b may match within the text of rule a.  Quick checks
+    //  inners[a]: the rules b that may match within the text of rule a, in
+    //  order (within(a, b)); a list, not a matrix: thousands of rules have
+    //  few overlaps each, against the square of their number.  Quick checks
     //  first, of the texts without the contexts (which only restrict matches):
     //  the first characters of b must occur at a position of the text of a other
     //  than the first, and, for some position k of the text of a other than the
     //  first, each character of the text of b up to the end of the text of a
     //  must be one that may occur at its position in the text of a.
-    std::vector<std::vector<bool>> within(n, std::vector<bool>(n, false));
+    std::vector<std::vector<size_t>> inners(n);
+    auto within = [&](size_t a, size_t b) {return std::binary_search(inners[a].begin(), inners[a].end(), b);};
     RuleOverlapAnalysis analysis;
-    auto textsOverlap = [](const std::vector<UCD::UnicodeSet> & outer, const std::vector<UCD::UnicodeSet> & inner) {
+    //  (The single code point of each set of each text, where it has one:
+    //  compared directly.)
+    constexpr UCD::codepoint_t NoCodepoint = ~UCD::codepoint_t(0);
+    std::vector<std::vector<UCD::codepoint_t>> singles(n);
+    for (size_t r = 0; r < n; r++) {
+        for (const UCD::UnicodeSet & t : step.stringRules[r].text) {
+            const bool single = t.size() == 1 && t.front().first == t.front().second;
+            singles[r].push_back(single ? t.front().first : NoCodepoint);
+        }
+    }
+    auto textsOverlap = [&](size_t a, size_t b) {
+        const std::vector<UCD::UnicodeSet> & outer = step.stringRules[a].text;
+        const std::vector<UCD::UnicodeSet> & inner = step.stringRules[b].text;
         for (size_t k = 1; k < outer.size(); k++) {
             bool overlap = true;
             for (size_t i = 0; overlap && i < inner.size() && k + i < outer.size(); i++) {
-                overlap = outer[k + i].intersects(inner[i]);
+                const UCD::codepoint_t x = singles[a][k + i], y = singles[b][i];
+                overlap = (x != NoCodepoint && y != NoCodepoint) ? x == y : outer[k + i].intersects(inner[i]);
             }
             if (overlap) return true;
         }
         return false;
     };
-    //  (The rules b whose first characters meet the inside of a are found by an
-    //  index of their first characters, in order, not by testing every pair.)
-    SetIndex firstIndex;
-    for (const StringRule & r : step.stringRules) firstIndex.add(r.text.front());
+    //  The rules b whose first characters meet the inside of a are found by an
+    //  index of their first characters, in order, not by testing every pair;
+    //  of two rules whose texts are strings of single characters
+    //  (RuleOverlapAnalysis::literalString), b may match within a only where,
+    //  from some position k of a other than the first, one of the strings
+    //  begins with the other: these are found by the strings, in order
+    //  (Amharic-Amharic/Geminate: thousands of words, most sharing their
+    //  characters with hundreds of others).
+    std::vector<std::u32string> literalText(n);
+    std::vector<bool> literal(n);
+    std::vector<std::pair<std::u32string, size_t>> byText;     // (the literal rules, by their strings)
+    SetIndex firstIndex;        // all the rules
+    SetIndex generalIndex;      // the others (generalItem: their rules)
+    std::vector<size_t> generalItem;
+    for (size_t b = 0; b < n; b++) {
+        const StringRule & r = step.stringRules[b];
+        firstIndex.add(r.text.front());
+        literal[b] = analysis.literalString(r.rule, literalText[b]);
+        if (literal[b]) {
+            byText.emplace_back(literalText[b], b);
+        } else {
+            generalIndex.add(r.text.front());
+            generalItem.push_back(b);
+        }
+    }
     firstIndex.build();
+    generalIndex.build();
+    std::sort(byText.begin(), byText.end());
+    auto textLess = [](const std::pair<std::u32string, size_t> & e, const std::u32string & t) {return e.first < t;};
     for (size_t a = 0; a < n; a++) {
         const StringRule & outer = step.stringRules[a];
         UCD::UnicodeSet inside;
         for (size_t k = 1; k < outer.text.size(); k++) inside = inside + outer.text[k];
         if (inside.empty()) continue;
-        for (size_t b : firstIndex.meeting(inside)) {
-            const StringRule & inner = step.stringRules[b];
-            if (!textsOverlap(outer.text, inner.text)) continue;
-            within[a][b] = analysis.mayMatchWithin(inner.rule, outer.rule);
+        std::vector<size_t> candidates;
+        if (literal[a]) {
+            const std::u32string & t = literalText[a];
+            for (size_t k = 1; k < t.size(); k++) {
+                const std::u32string rest = t.substr(k);
+                //  (The strings that are a proper prefix of the rest of a, and
+                //  those beginning with it.)
+                for (size_t len = 1; len < rest.size(); len++) {
+                    const std::u32string prefix = rest.substr(0, len);
+                    for (auto f = std::lower_bound(byText.begin(), byText.end(), prefix, textLess);
+                         f != byText.end() && f->first == prefix; ++f) candidates.push_back(f->second);
+                }
+                for (auto f = std::lower_bound(byText.begin(), byText.end(), rest, textLess);
+                     f != byText.end() && f->first.compare(0, rest.size(), rest) == 0; ++f) candidates.push_back(f->second);
+            }
+            for (size_t j : generalIndex.meeting(inside)) candidates.push_back(generalItem[j]);
+            std::sort(candidates.begin(), candidates.end());
+            candidates.erase(std::unique(candidates.begin(), candidates.end()), candidates.end());
+        } else {
+            candidates = firstIndex.meeting(inside);
         }
+        for (size_t b : candidates) {
+            if (!textsOverlap(a, b)) continue;
+            if (analysis.mayMatchWithin(step.stringRules[b].rule, outer.rule)) inners[a].push_back(b);
+        }
+        std::sort(inners[a].begin(), inners[a].end());
+        inners[a].erase(std::unique(inners[a].begin(), inners[a].end()), inners[a].end());
     }
     //  The pairs, and the precedence graph of the one-way pairs and self-overlaps.
     std::vector<std::vector<size_t>> precedes(n);
     for (size_t a = 0; a < n; a++) {
-        if (within[a][a]) {
+        if (within(a, a)) {
             result.pairs.push_back({a, a, StringRuleOverlaps::Kind::Self});
             result.self++;
             if (step.stringRules[a].text.size() != 2) result.selfSelectable = false;
             precedes[a].push_back(a);
         }
-        for (size_t b = 0; b < n; b++) {
-            if (b == a || !within[a][b]) continue;
-            if (within[b][a]) {
+        for (size_t b : inners[a]) {
+            if (b == a) continue;
+            if (within(b, a)) {
                 if (a < b) {
                     result.pairs.push_back({a, b, StringRuleOverlaps::Kind::TwoWay});
                     result.twoWay++;
@@ -2556,12 +2619,7 @@ static StringRuleOverlaps computeStringRuleOverlaps(const TransformStep & step) 
     //  The strongly connected components of the graph of all the overlaps
     //  (Tarjan's algorithm, iteratively).
     {
-        std::vector<std::vector<size_t>> edges(n);
-        for (size_t a = 0; a < n; a++) {
-            for (size_t b = 0; b < n; b++) {
-                if (within[a][b]) edges[a].push_back(b);
-            }
-        }
+        const std::vector<std::vector<size_t>> & edges = inners;
         const size_t none = SIZE_MAX;
         std::vector<size_t> index(n, none), low(n, 0);
         std::vector<bool> onStack(n, false);
@@ -2597,7 +2655,7 @@ static StringRuleOverlaps computeStringRuleOverlaps(const TransformStep & step) 
                         onStack[w] = false;
                         component.push_back(w);
                     } while (w != v);
-                    if (component.size() > 1 || within[v][v]) {
+                    if (component.size() > 1 || within(v, v)) {
                         result.cyclicComponents++;
                         result.largestComponent = std::max(result.largestComponent, component.size());
                         bool pairs = true;

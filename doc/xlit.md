@@ -286,7 +286,13 @@ of the string rules or the subgroups:
   self-overlapping two-character rules by parity; otherwise (two-way overlaps,
   cycles, longer self-overlaps, runs) sequentially from the left, by
   `LeftmostMatches`, a scalar kernel that scans 64 positions at a time, or in the
-  correction kernel's While loop (§5.2).
+  correction kernel's While loop (§5.2). The overlaps (`RuleOverlapAnalysis`) are
+  decided on automata of the rules, except for literal rules (texts that are
+  sequences of sets, no before contexts, after contexts that are sequences of
+  sets, the last of which may be the text boundary), compared item by item;
+  rules whose texts are strings of single characters are paired by their
+  strings (prefixes), not by their shared characters. A word list such as
+  Amharic-Amharic/Geminate (7,718 string rules) is analyzed in about 0.2 s.
 - **Single-character rules** apply outside the applied string matches and within
   the filter.
 - **Changes.** For each position of a result: at offset 0 the XOR bits that change

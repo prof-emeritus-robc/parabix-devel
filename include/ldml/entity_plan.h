@@ -168,4 +168,11 @@ struct EntityGroupPlan {
 std::vector<EntityGroupPlan> planEntityGroups(const std::vector<Rule *> & forwardRules,
                                               const EntityOptions & options = EntityOptions());
 
+//  The conversion groups of a transform's forward rules, as planEntityGroups
+//  takes them, and the entity plan of one of them (number: its number, from
+//  1).  A client that may not need every plan makes each when it needs it.
+std::vector<std::vector<const ConversionRule *>> entityGroupRules(const std::vector<Rule *> & forwardRules);
+EntityGroupPlan planEntityGroup(const std::vector<const ConversionRule *> & group, size_t number,
+                                const EntityOptions & options = EntityOptions());
+
 }

@@ -452,7 +452,9 @@ the entity plan makes at least 1.5 times faster, with few errors. A regular plan
 with many fused kernels, or rules multiplied by planning, is what the entity
 plan improves on; for a small group by DivCode or a character map, its fixed
 cost loses. `--entity-groups=1` applies every accepted group, `=0` none;
-`--entity-groups-trace` gives the figures.
+`--entity-groups-trace` gives the figures. A group's entity plan is made only
+when it is needed: a group the rule rejects by its counts alone (P > 1000 and
+P/S < 1.25) is not planned.
 
 ### 5.6 Shape groups
 

@@ -882,18 +882,12 @@ void GroupPlanner::finish() {
 
 std::string entityUTF8(const std::u32string & s) {return encodeUTF8(s);}
 
-std::vector<EntityGroupPlan> planEntityGroups(const std::vector<Rule *> & forwardRules, const EntityOptions & options) {
-    std::vector<EntityGroupPlan> plans;
+std::vector<std::vector<const ConversionRule *>> entityGroupRules(const std::vector<Rule *> & forwardRules) {
+    std::vector<std::vector<const ConversionRule *>> groups;
     std::vector<const ConversionRule *> group;
-    size_t number = 0;
     auto flush = [&] {
         if (group.empty()) return;
-        plans.emplace_back();
-        EntityGroupPlan & plan = plans.back();
-        plan.number = ++number;
-        GroupPlanner planner(plan, options);
-        for (const ConversionRule * c : group) planner.addRule(c);
-        planner.finish();
+        groups.push_back(std::move(group));
         group.clear();
     };
     for (const Rule * r : forwardRules) {
@@ -904,6 +898,23 @@ std::vector<EntityGroupPlan> planEntityGroups(const std::vector<Rule *> & forwar
         }
     }
     flush();
+    return groups;
+}
+
+EntityGroupPlan planEntityGroup(const std::vector<const ConversionRule *> & group, size_t number, const EntityOptions & options) {
+    EntityGroupPlan plan;
+    plan.number = number;
+    GroupPlanner planner(plan, options);
+    for (const ConversionRule * c : group) planner.addRule(c);
+    planner.finish();
+    return plan;
+}
+
+std::vector<EntityGroupPlan> planEntityGroups(const std::vector<Rule *> & forwardRules, const EntityOptions & options) {
+    std::vector<EntityGroupPlan> plans;
+    for (const std::vector<const ConversionRule *> & group : entityGroupRules(forwardRules)) {
+        plans.push_back(planEntityGroup(group, plans.size() + 1, options));
+    }
     return plans;
 }
 

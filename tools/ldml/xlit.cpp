@@ -80,6 +80,8 @@
 #include <fcntl.h>
 #include <unistd.h>
 #include <thread>
+#include <memory>
+#include <mutex>
 #include <algorithm>
 #include <string>
 #include <vector>
@@ -807,12 +809,32 @@ struct TransformAnalysis {
     ldml::TransformPlan plan;
     std::vector<std::string> problems;
     std::vector<std::string> revisitReport;     // with --revisit-report
-    //  With --entity-groups: the entity plans of the conversion groups of the
-    //  rules as given (doc/xlit.md §5.5), and for each step of
-    //  plan, the entity plan of its group (an index in entityGroups), or -1:
-    //  only where the steps correspond to the groups one to one, between the
-    //  same transform rules (see alignEntityGroups).
-    std::vector<ldml::EntityGroupPlan> entityGroups;
+    //  With --entity-groups: the conversion groups of the rules as given, with
+    //  their entity plans (doc/xlit.md §5.5), and for each step of plan, its
+    //  group (an index in entityGroups), or -1: only where the steps correspond
+    //  to the groups one to one, between the same transform rules (see
+    //  alignEntityGroups).
+    struct EntityGroup {
+        std::vector<const ldml::ConversionRule *> rules;
+        size_t number = 0;
+        //  The entity plan, made when first needed (the planning of a large
+        //  group takes a tenth of a second, and the selection rule rejects
+        //  most large groups by their rule counts alone, see
+        //  rejectedByCounts); shared by the copies of an analysis.
+        const ldml::EntityGroupPlan & plan() const {
+            std::call_once(made->once, [this] {
+                made->plan = std::make_unique<ldml::EntityGroupPlan>(ldml::planEntityGroup(rules, number));
+            });
+            return *made->plan;
+        }
+    private:
+        struct Made {
+            std::once_flag once;
+            std::unique_ptr<ldml::EntityGroupPlan> plan;
+        };
+        std::shared_ptr<Made> made = std::make_shared<Made>();
+    };
+    std::vector<EntityGroup> entityGroups;
     std::vector<int> entityGroupOfStep;
     //  With --only-group (the transform given): the step of plan applied (an
     //  index in plan.steps), the others and the plan's filter left out;
@@ -1543,7 +1565,12 @@ static void setNormalizationUnobserved(ldml::TransformPlan & plan, const std::ve
 //  segment's step if it has exactly one conversion step (a group the planning
 //  split, or rules it moved, correspond to none).
 static void alignEntityGroups(const std::vector<ldml::Rule *> & extracted, TransformAnalysis & a) {
-    a.entityGroups = ldml::planEntityGroups(extracted);
+    a.entityGroups.clear();
+    for (std::vector<const ldml::ConversionRule *> & rules : ldml::entityGroupRules(extracted)) {
+        a.entityGroups.emplace_back();
+        a.entityGroups.back().rules = std::move(rules);
+        a.entityGroups.back().number = a.entityGroups.size();
+    }
     a.entityGroupOfStep.assign(a.plan.steps.size(), -1);
     //  The group of each source segment (-1: none).
     std::vector<int> sourceSegments{-1};
@@ -17093,7 +17120,7 @@ StreamSet * UTF8PipelineBuilder::applyAnalysis(const std::string & name, const T
             }
             if (entityGroupsOn() && notByEntities.empty() && !hasBlockingMarks(step)) {
                 const size_t kernels = mP.getNumOfKernelCalls();
-                Basis = entityHybridGroup(a.entityGroups[a.entityGroupOfStep[i]], Basis, mBounded && !groupLineBound(step));
+                Basis = entityHybridGroup(a.entityGroups[a.entityGroupOfStep[i]].plan(), Basis, mBounded && !groupLineBound(step));
                 if (outermost && mGroupCounts && groupRules(step) > 0) mGroupCounts->push_back({groupRules(step), mP.getNumOfKernelCalls() - kernels});
             } else {
                 Basis = conversionGroup(step, Basis, outermost);
@@ -17121,9 +17148,9 @@ static const ldml::TransformRegistry * SelectionRegistry = nullptr;
 //  shapeChoice counts), in UTF-8 mode (utf8: the hybrid) or Unicode mode.  By
 //  the group's first source rule, which the copies of an analysis share.
 static size_t regularFusedKernels(const TransformAnalysis & a, size_t i, bool utf8) {
-    const ldml::EntityGroupPlan & g = a.entityGroups[a.entityGroupOfStep[i]];
+    const TransformAnalysis::EntityGroup & g = a.entityGroups[a.entityGroupOfStep[i]];
     static std::map<std::pair<const void *, bool>, size_t> counts;
-    const std::pair<const void *, bool> key{g.rules.empty() ? static_cast<const void *>(&a.plan.steps[i]) : g.rules.front().rule, utf8};
+    const std::pair<const void *, bool> key{g.rules.empty() ? static_cast<const void *>(&a.plan.steps[i]) : g.rules.front(), utf8};
     auto f = counts.find(key);
     if (f != counts.end()) return f->second;
     static std::unique_ptr<CPUDriver> counting;
@@ -17163,6 +17190,15 @@ static std::string selectionFigures(const TransformAnalysis & a, size_t i, bool 
            + std::to_string(groupRules(a.plan.steps[i])) + " rules from "
            + std::to_string(a.entityGroups[a.entityGroupOfStep[i]].rules.size());
 }
+//  Whether the selection rule rejects step i of a by its rule counts alone (more
+//  than 1000 rules, not multiplied by planning), without its entity plan: the
+//  entity plan of such a group is not made.
+static bool rejectedByCounts(const TransformAnalysis & a, size_t i) {
+    if (EntityGroups == cl::boolOrDefault::BOU_TRUE) return false;
+    const size_t P = groupRules(a.plan.steps[i]);
+    const size_t S = a.entityGroups[a.entityGroupOfStep[i]].rules.size();
+    return P > 1000 && !(S > 0 && 4 * P >= 5 * S);
+}
 static std::string entitySelectionProblem(const TransformAnalysis & a, size_t i, bool utf8) {
     if (EntityGroups == cl::boolOrDefault::BOU_TRUE) return "";
     const size_t P = groupRules(a.plan.steps[i]);
@@ -17187,7 +17223,8 @@ static std::string entityStepProblem(const TransformAnalysis & a, size_t i, bool
     if (step.hasFrontLetters || step.frontLettersEnd || !step.chainRevisitRules.empty() || !step.markRunEditRules.empty()
         || !step.prefixRuns.empty() || !step.deferred.empty() || !step.copyCaptures.empty()
         || !step.captureReplacements.empty() || !step.insertions.empty()) return "parts the plan does not cover";
-    const std::string problem = entityStep2Problem(a.entityGroups[e]);
+    if (rejectedByCounts(a, i)) return entitySelectionProblem(a, i, true);
+    const std::string problem = entityStep2Problem(a.entityGroups[e].plan());
     return problem.empty() ? entitySelectionProblem(a, i, true) : problem;
 }
 
@@ -19009,7 +19046,8 @@ StreamSet * RulePipelineBuilder::applyAnalysis(const TransformAnalysis & a, Stre
                 else if (step.hasFrontLetters || !step.chainRevisitRules.empty() || !step.markRunEditRules.empty()
                          || !step.prefixRuns.empty() || !step.deferred.empty() || !step.captureReplacements.empty()
                          || !step.insertions.empty()) notByEntities = "parts the plan does not cover";
-                else notByEntities = entityStep2Problem(a.entityGroups[entity]);
+                else if (rejectedByCounts(a, i)) notByEntities = entitySelectionProblem(a, i, false);
+                else notByEntities = entityStep2Problem(a.entityGroups[entity].plan());
                 if (notByEntities.empty()) notByEntities = entitySelectionProblem(a, i, false);
             }
             const bool byEntities = entityGroupsOn() && notByEntities.empty();
@@ -19020,7 +19058,7 @@ StreamSet * RulePipelineBuilder::applyAnalysis(const TransformAnalysis & a, Stre
                              << "\n";
             }
             if (byEntities) {
-                U21 = inStep(entityGroup(a.entityGroups[entity], U21, groupLineBound(step) ? nullptr : boundedRegions()));
+                U21 = inStep(entityGroup(a.entityGroups[entity].plan(), U21, groupLineBound(step) ? nullptr : boundedRegions()));
             } else if (!step.subgroups.empty() || !step.stringRules.empty() || !step.captureReplacements.empty() || !step.insertions.empty()) {
                 U21 = inStep(conversionGroup(step, U21));
             }

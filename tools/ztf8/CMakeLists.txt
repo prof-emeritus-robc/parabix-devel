@@ -3,17 +3,6 @@
 
 # module: ztf8
 
-parabix_add_executable(
-NAME
-    matchprior
-SRC
-    matchprior.cpp
-DEPS
-    fileselect
-    kernel.basis
-    kernel.io
-)
-
 parabix_add_pablo_src(ztf1.pablosrc ztf1.pablo)
 
 parabix_add_executable(

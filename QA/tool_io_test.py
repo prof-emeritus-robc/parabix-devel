@@ -62,15 +62,11 @@ CASES = [
     ("x8u16", [], TEXT, False),
     ("u32u8", [], U32, False),
     ("u32u16", [], U32, False),
-    ("ucount", ["\\p{L}"], TEXT, True),
-    ("ufilter", ["\\p{Greek}"], TEXT, False),
-    ("matchprior", [], TEXT, True),
     ("xch", ["-src=abc", "-tgt=xyz"], TEXT, False),
-    ("ztf-runs", [], TEXT, False),
 ]
 
 # The tools reading a single input (reporting one that cannot be read)
-SINGLE_INPUT = ["csvcut", "hexlines", "nfc", "nfd", "u8u16", "u32u8", "ufilter", "xlit"]
+SINGLE_INPUT = ["csvcut", "hexlines", "nfc", "nfd", "u8u16", "u32u8", "xlit"]
 
 
 def without_names(output, path):

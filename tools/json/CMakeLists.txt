@@ -14,6 +14,7 @@ SRC
     postprocess/json-detail.cpp
     postprocess/json-parens.cpp
     postprocess/json2csv.cpp
+    postprocess/json-error.cpp
     json-kernel.cpp
 DEPS
     grep

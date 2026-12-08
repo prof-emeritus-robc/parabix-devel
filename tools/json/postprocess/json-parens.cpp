@@ -1,5 +1,6 @@
 #include "json-detail.h"
 #include "json-parens.h"
+#include "json-error.h"
 
 #include <cassert>
 #include <cstdlib>
@@ -113,12 +114,20 @@ static void parseDone(const uint8_t *ptr) {
 }
 
 void postproc_parensValidate(const uint8_t * ptr) {
+    if (json_errorReported()) {
+        return;
+    }
     jsonJumpTable[currentState](ptr);
 }
 
 void postproc_parensError(const uint64_t errsCount) {
     if (errsCount > 0) {
-        fprintf(stderr, "The JSON document has an improper structure: parentheses don't match.\n");
-        if (!codegen::EnableIllustrator) exit(-1);
+        const char * const message = "The JSON document has an improper structure: parentheses don't match.";
+        if (codegen::EnableIllustrator) {
+            // reported, but the illustrated streams are still shown
+            fprintf(stderr, "%s\n", message);
+        } else {
+            json_reportError(message);
+        }
     }
 }

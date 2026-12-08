@@ -8,7 +8,6 @@
 #include <toolchain/toolchain.h>
 #include <idisa/idisa_i64_builder.h>
 #ifdef PARABIX_ARM_TARGET
-#include <llvm/TargetParser/AArch64TargetParser.h>
 #include <idisa/idisa_arm_builder.h>
 #endif
 #ifdef PARABIX_X86_TARGET
@@ -54,33 +53,13 @@ Features getHostCPUFeatures(const StringMap<bool> & features) {
 
 bool ARM_available() {
 #ifdef PARABIX_ARM_TARGET
-#if LLVM_VERSION_INTEGER >= LLVM_VERSION_CODE(23, 0, 0)
-    // CpuInfo refers to its architecture by index only
-    const StringRef cpu = sys::getHostCPUName();
-    auto info = llvm::AArch64::parseCpu(cpu);
-    const llvm::AArch64::ArchInfo * arch = llvm::AArch64::getArchForCpu(cpu);
-    std::vector<StringRef> extNames;
-    if (info && arch) {
-        llvm::AArch64::getExtensionFeatures(arch->DefaultExts | info->DefaultExtensions, extNames);
-    }
-#elif LLVM_VERSION_INTEGER >= LLVM_VERSION_CODE(17, 0, 0)
-    auto info = llvm::AArch64::parseCpu(sys::getHostCPUName());
-    std::vector<StringRef> extNames;
-    if (info) {
-        llvm::AArch64::getExtensionFeatures(info->Arch.DefaultExts | info->DefaultExtensions, extNames);
-    }
+    // PARABIX_ARM_TARGET is defined only for AArch64 hosts, and Advanced SIMD
+    // (NEON) is mandatory in AArch64.  Looking the host CPU name up in LLVM's
+    // CPU table fails for CPUs that LLVM does not know (it reports "generic").
+    return true;
 #else
-    const llvm::AArch64::CpuInfo & info = llvm::AArch64::parseCpu(sys::getHostCPUName());
-    std::vector<StringRef> extNames;
-    llvm::AArch64::getExtensionFeatures(info.Arch.DefaultExts | info.DefaultExtensions, extNames);
-#endif
-    for (const auto eName : extNames) {
-        //llvm::errs() << "Extension: " << eName << "\n";
-        if (eName == "+neon") return true;
-    }
     return false;
 #endif
-    return false;
 }
 
 bool AVX2_available() {
@@ -117,6 +96,8 @@ KernelBuilder * GetIDISA_Builder(llvm::LLVMContext & C, const StringMap<bool> & 
 #ifdef PARABIX_ARM_TARGET
     if (LLVM_LIKELY(codegen::BlockSize == 0)) {  // No BlockSize override: use processor SIMD width
         codegen::BlockSize = 128;
+    } else if (((codegen::BlockSize & (codegen::BlockSize - 1)) != 0) || (codegen::BlockSize < 64)) {
+        llvm::report_fatal_error("BlockSize must be a power of 2 and >=64");
     }
     if (ARM_available()) {
         return new KernelBuilderImpl<IDISA_ARM_Builder>(C, featureSet, codegen::BlockSize, codegen::LaneWidth);
@@ -175,7 +156,10 @@ KernelBuilder * GetIDISA_Builder(llvm::LLVMContext & C, const StringMap<bool> & 
         }
     }
 #endif
-    llvm::errs() << "BlockSize 64 default!\n";
+    if (codegen::BlockSize != 0) {
+        llvm::report_fatal_error(llvm::Twine("BlockSize ") + llvm::Twine(codegen::BlockSize) +
+                                 " is not supported on this processor");
+    }
     codegen::BlockSize = 64;
     return new KernelBuilderImpl<IDISA_I64_Builder>(C, featureSet, codegen::BlockSize, codegen::LaneWidth);
 }

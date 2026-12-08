@@ -35,6 +35,11 @@
 #        run_4t    the same with -thread-num=4.
 #      Transforms whose xlit --plan needs ICU (for the whole transform or
 #      some of its steps) are skipped.  The outputs are recorded by SHA-256.
+#      Each output of run_1t and run_4t (both runs, for best of two) is checked
+#      against the first output of run_1t: one that differs is kept in
+#      <dir>/mismatches as <name>.t<threads>.run<N>.out, with that 1-thread
+#      output as <name>.t1.ref.out ('/' of the name as '_'), and listed in the
+#      result's "differ"; the report's "xlit 1T vs 4T" is then "differ".
 #      The object cache is emptied before and deleted after each transform.
 #      Results are appended to <dir>/results.jsonl as each transform is done;
 #      a run interrupted resumes from there (the transform that was
@@ -148,8 +153,14 @@ def last_line(err):
 
 
 #  A measured run of the whole input: its time, output digest and size, or the error.
-def measure(cmd, timeout, scratch, best_of_two=False):
+#  With keep (a path prefix), the output of each run (both, for best of two) is
+#  checked against the digest ref, or without ref against the first run's: an
+#  output that differs is kept as keep + '.run<N>.out' and listed in
+#  m['differ'].  With hold (a path), the first output, unless kept, is moved
+#  there rather than deleted (the caller deletes or keeps it).
+def measure(cmd, timeout, scratch, best_of_two=False, ref=None, keep=None, hold=None):
     path = os.path.join(scratch, 'output')
+    path2 = path + '.2'
     t, rc, err = timed(cmd, timeout, path)
     if rc != 0:
         if os.path.exists(path):
@@ -157,11 +168,28 @@ def measure(cmd, timeout, scratch, best_of_two=False):
         return {'error': 'timeout > %d s' % timeout if rc == 'timeout' else '%s: %s' % (rc, last_line(err))}
     m = {'time': t}
     m['sha'], m['bytes'] = digest(path)
+    expect = ref or m['sha']
+
+    def check(run, out):
+        sha, size = digest(out)
+        if keep and sha != expect:
+            os.makedirs(os.path.dirname(keep), exist_ok=True)
+            dest = '%s.run%d.out' % (keep, run)
+            shutil.move(out, dest)
+            m.setdefault('differ', []).append({'run': run, 'sha': sha, 'bytes': size, 'file': dest})
+    check(1, path)
     if best_of_two and t < 10:
-        t2, rc2, _ = timed(cmd, timeout)
+        t2, rc2, _ = timed(cmd, timeout, path2 if keep else None)
         if rc2 == 0:
             m['time'] = min(t, t2)
-    os.remove(path)
+            if keep:
+                check(2, path2)
+    for p in (path, path2):
+        if os.path.exists(p):
+            if p == path and hold:
+                shutil.move(p, hold)
+            else:
+                os.remove(p)
     return m
 
 
@@ -412,6 +440,9 @@ def survey_one(args, name, entry, inp, scratch):
     cache = os.path.join(scratch, 'cache')
     shutil.rmtree(cache, ignore_errors=True)
     os.makedirs(cache)
+    #  The 1-thread output, held until the 4-thread runs are checked against it.
+    ref_out = os.path.join(scratch, 'output-1t')
+    keep = os.path.join(args.out, 'mismatches', name.replace('/', '_'))
     try:
         base = [args.xlit, '-object-cache-dir=' + cache]
         comp = base + ['--compile-threads=3', '-thread-num=4', name]
@@ -424,14 +455,20 @@ def survey_one(args, name, entry, inp, scratch):
             for threads in (1, 4):
                 cmd = base + ['--compile-threads=3', '-thread-num=%d' % threads, name]
                 w, _, _ = timed(cmd + [line], args.compile_timeout)
-                m = measure(cmd + [corpus], args.run_timeout, scratch, best_of_two=True)
+                ref = x['t1'].get('sha') if threads == 4 else None
+                m = measure(cmd + [corpus], args.run_timeout, scratch, best_of_two=True, ref=ref,
+                            keep='%s.t%d' % (keep, threads), hold=ref_out if threads == 1 else None)
                 if 'time' in m:
                     m['warm'] = w
                     m['run'] = max(m['time'] - w, 0.0)
                 x['t%d' % threads] = m
+            if any(x[t].get('differ') for t in ('t1', 't4')) and os.path.exists(ref_out):
+                shutil.move(ref_out, keep + '.t1.ref.out')
         r['xlit'] = x
     finally:
         shutil.rmtree(cache, ignore_errors=True)
+        if os.path.exists(ref_out):
+            os.remove(ref_out)
     return r
 
 
@@ -473,6 +510,10 @@ def run(args):
         print('[%d/%d] %s uconv=%s icu=%s icu4j=%s cold=%s warm=%s 1t=%s 4t=%s' % (
             i + 1, len(names), name, val(r['uconv']), val(r['icu']), val(r['icu4j']), x.get('cold'), x.get('warm'),
             val(x.get('t1'), 'run'), val(x.get('t4'), 'run')), flush=True)
+        for t in ('t1', 't4'):
+            for d in (x.get(t) or {}).get('differ', []):
+                print('    %s run %d: output differs from the 1-thread output (sha %s, %d bytes): kept as %s' % (
+                    t, d['run'], d['sha'], d['bytes'], d['file']), flush=True)
 
 
 def update(args):
@@ -784,7 +825,8 @@ def report(args):
             x = r.get('xlit', {})
             t1, t4 = x.get('t1'), x.get('t4')
             one_four = '' if not t1 or not t4 or 'sha' not in t1 or 'sha' not in t4 else (
-                'identical' if t1['sha'] == t4['sha'] else 'differ')
+                'identical' if t1['sha'] == t4['sha'] and not t1.get('differ') and not t4.get('differ')
+                else 'differ')
             w.writerow([r['name'], os.path.basename(r['path']), t(r.get('uconv')), t(r.get('icu')), t(r.get('icu4j')),
                         '%.3f' % x['cold'] if x.get('cold') is not None else x.get('error', ''),
                         '%.3f' % x['warm'] if x.get('warm') is not None else '',

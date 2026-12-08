@@ -145,7 +145,7 @@ StreamSelect::StreamSelect(LLVMTypeSystemInterface & ts, StreamSet * output, Sel
             llvm::report_fatal_error("StreamSelect: operations with this kernel are only supported for bitstreams");
         }
     }
-    std::unordered_map<StreamSet *, std::string> inputBindings;
+    streamutils::InputBindingNames inputBindings;
     std::tie(mOperations, inputBindings) = streamutils::mapOperationsToStreamNames(operation);
     for (auto const & kv : inputBindings) {
         mInputStreamSets.push_back({kv.second, kv.first});
@@ -156,7 +156,7 @@ StreamSelect::StreamSelect(LLVMTypeSystemInterface & ts, StreamSet * output, Sel
 : BlockOrientedKernel(ts, "StreamSelect" + streamutils::genSignature(operations), {}, {{"output", output}}, {}, {}, {})
 {
 //    assert (resultStreamCount(operations) == output->getNumElements());
-    std::unordered_map<StreamSet *, std::string> inputBindings;
+    streamutils::InputBindingNames inputBindings;
     std::tie(mOperations, inputBindings) = streamutils::mapOperationsToStreamNames(operations);
     for (auto const & kv : inputBindings) {
         mInputStreamSets.push_back({kv.second, kv.first});
@@ -177,7 +177,7 @@ IStreamSelect::IStreamSelect(LLVMTypeSystemInterface & ts, StreamSet * output, S
     {}, {}, {})
 {
 //    assert(resultStreamCount(operation) == output->getNumElements());
-    std::unordered_map<StreamSet *, std::string> inputBindings;
+    streamutils::InputBindingNames inputBindings;
     std::vector<__selops::__selop<std::string>> ops;
     std::tie(ops, inputBindings) = streamutils::mapOperationsToStreamNames(operation);
     assert(ops.size() == 1);
@@ -277,12 +277,13 @@ uint32_t resultStreamCount(SelectOperationList const & ops) {
 
 
 // returns { mappedOperations, kernelBindings }
-std::pair<SelectedInputList, std::unordered_map<StreamSet *, std::string>>
+std::pair<SelectedInputList, streamutils::InputBindingNames>
 mapOperationsToStreamNames(__selops::__selop<StreamSet *> const & operation) {
     SelectedInput rt{};
     rt.operation = operation.operation;
     uint32_t idx = 0;
     std::unordered_map<StreamSet *, std::string> namingMap{};
+    InputBindingNames ordered;
     for (auto const & pair : operation.bindings) {
         std::string name;
         auto it = namingMap.find(pair.first);
@@ -292,19 +293,21 @@ mapOperationsToStreamNames(__selops::__selop<StreamSet *> const & operation) {
             name = "set" + std::to_string(idx);
             idx++;
             namingMap.insert({pair.first, name});
+            ordered.emplace_back(pair.first, name);
         }
         rt.bindings.push_back({name, pair.second});
     }
-    return std::make_pair(SelectedInputList{rt}, namingMap);
+    return std::make_pair(SelectedInputList{rt}, ordered);
 }
 
 // returns { mappedOperations, kernelBindings }
-std::pair<SelectedInputList, std::unordered_map<StreamSet *, std::string>>
+std::pair<SelectedInputList, streamutils::InputBindingNames>
 mapOperationsToStreamNames(SelectOperationList const & operations) {
     SelectedInputList mapped{};
     mapped.reserve(operations.size());
     uint32_t idx = 0;
     std::unordered_map<StreamSet *, std::string> namingMap{};
+    InputBindingNames ordered;
     for (auto const & selop : operations) {
         __selops::__selop<std::string> mappedOp{};
         mappedOp.operation = selop.operation;
@@ -317,12 +320,13 @@ mapOperationsToStreamNames(SelectOperationList const & operations) {
                 name = "set" + std::to_string(idx);
                 idx++;
                 namingMap.insert({pair.first, name});
+                ordered.emplace_back(pair.first, name);
             }
             mappedOp.bindings.push_back({name, pair.second});
         }
         mapped.push_back(mappedOp);
     }
-    return std::make_pair(mapped, namingMap);
+    return std::make_pair(mapped, ordered);
 }
 
 std::vector<Value *> loadInputSelectionsBlock(KernelBuilder & b, SelectedInputList ops, Value * blockOffset) {

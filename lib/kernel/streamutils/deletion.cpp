@@ -318,7 +318,7 @@ FieldCompressKernel::FieldCompressKernel(LLVMTypeSystemInterface & ts,
     // assert (streamutil::resultStreamCount(maskOp) == 1);
     mInputStreamSets.push_back({"extractionMask", maskOp.bindings[0].first, FixedRate(), Principal()});
     // assert (streamutil::resultStreamCount(inputOps) == outputStreamSet->getNumElements());
-    std::unordered_map<StreamSet *, std::string> inputBindings;
+    streamutils::InputBindingNames inputBindings;
     std::tie(mInputOps, inputBindings) = streamutils::mapOperationsToStreamNames(inputOps);
     for (auto const & kv : inputBindings) {
         mInputStreamSets.push_back({kv.second, kv.first, FixedRate(), ZeroExtended()});
@@ -1415,7 +1415,7 @@ FilterByMaskKernel::FilterByMaskKernel(LLVMTypeSystemInterface & ts,
     // assert (streamutil::resultStreamCount(maskOp) == 1);
     mInputStreamSets.push_back(Bind("extractionMask", maskOp.bindings[0].first, Principal()));
     //assert (streamutil::resultStreamCount(inputOps) == filteredOutput->getNumElements());
-    std::unordered_map<StreamSet *, std::string> inputBindings;
+    streamutils::InputBindingNames inputBindings;
     std::tie(mInputOps, inputBindings) = streamutils::mapOperationsToStreamNames(inputOps);
     for (auto const & kv : inputBindings) {
         mInputStreamSets.push_back(Bind(kv.second, kv.first, ZeroExtended()));

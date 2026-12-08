@@ -146,11 +146,22 @@ What runs on code units:
   compressed by its index, `TitlecasePositions` spread back to the final bytes;
   then the `tc` and `lc` character maps where they apply, the second's
   positions kept in step with the first's changes as a tracked stream.
+- **Prefix runs** (`--utf8-prefix-runs`, default off, see §11; [xlit-revisits.md](xlit-revisits.md))
+  with P and the texts S of one character, rotate-then-convert: each run
+  `P S^n` becomes `S^n P` with the same bytes (no position inserted or deleted,
+  so the masks are unchanged), then each S becomes its A by selectors. P is
+  split by the UTF-8 length k of its characters, so that the rotation is a
+  fixed shift: `UTF8PrefixRunMarks` finds the runs (`MatchStar` over the bytes
+  of S), carries P's k bytes to the run's end and each selector bit along the
+  runs of the families with it; `UTF8PrefixRunRotate` shifts the bytes of S
+  back by k (`Lookahead`) and writes P's bytes at the end.
 
 Still in Unicode segments: capture rules whose captures are reversed or moved,
 capture sets whose spans the engine cannot give exactly on the bytes, contexts
 that read xlit's own marks, insertion rules, characters of several subgroups,
-prefix runs, single-character rules with before contexts on the converted text
+prefix runs with texts S of several characters, P of several characters or
+that only delete (the step after them reads the runs they deleted, for its
+blocking marks), single-character rules with before contexts on the converted text
 or not sequences of sets, deferred rules and transforms applied by shape
 groups. The design chosen for moving them (decisions in character space,
 text in byte space) is the hybrid's; the alternatives were DivCode for each
@@ -712,8 +723,10 @@ Deva-Latn from 398 to 290 kernels.
 ## 11. Open work
 
 - **UTF-8 mode for the rest** (§3): captures moved or reversed, insertion rules,
-  prefix runs, several subgroups, the remaining before contexts, deferred rules
-  and shape groups still need Unicode segments.
+  prefix runs with texts S or P of several characters, or that only delete (the
+  deleted-run marks of the step after them on the bytes), several subgroups, the
+  remaining before contexts, deferred rules and shape groups still need Unicode
+  segments.
 - **Compile time of very large groups**: am_Ethi-am_Ethi/Geminate (7,718 string
   rules) compiles in about 100 s cold in the hybrid, about twice Unicode mode;
   Jpan-Latn's pipeline is the largest.
@@ -728,7 +741,11 @@ Deva-Latn from 398 to 290 kernels.
   Ifs; rule Ifs for entity groups with before contexts.
 - **Choice of Unicode mode** for a transform of large DivCode groups or dense
   expansions in bytes (Halfwidth-Fullwidth is slower in UTF-8 mode: every ASCII
-  character becomes 3 bytes).
+  character becomes 3 bytes). With prefix runs in UTF-8 mode (`--utf8-prefix-runs`,
+  off by default for this reason), the Ethi-Latn
+  transforms are wholly in UTF-8 mode and about 5% slower than with their
+  prefix runs and the group after them in a Unicode segment: that group's
+  DivCode Translate kernel costs about twice as much on the bytes.
 - **Deferred rules** are exact only for chains of up to `--deferred-rule-rounds`
   triggers that reach back to each other.
 - **Regions:** adjacent regions are not separated by the engine; function calls by

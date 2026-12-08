@@ -1136,6 +1136,11 @@ These options choose among the ways of implementing transforms (doc/xlit.md).
   --utf8-mode                      - Apply a transform to the UTF-8 code units of the text where it
                                      and the transforms it invokes can be (see --plan); otherwise,
                                      and with --utf8-mode=0, to its codepoints
+  --utf8-prefix-runs               - In UTF-8 mode, apply the prefix runs (of P and texts S of one
+                                     character, not only deleting) to the bytes: each run P S^n
+                                     rotated to S^n P, then each S replaced by its A (default off:
+                                     the transforms it puts wholly in UTF-8 mode are slower, see
+                                     doc/xlit.md §11)
   --whole-group-rules=<uint>       - The most string rules (or subgroups) of a group whose before
                                      contexts are matched against the converted text in one
                                      correction kernel

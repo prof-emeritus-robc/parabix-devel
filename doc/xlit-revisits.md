@@ -156,7 +156,11 @@ split into a group of their own, before the rest, and applied by the `PrefixRuns
 kernel: the run `MatchStar(Advance(P ∧ Lookahead(S)), S) ∧ S`, P's bits carried by
 `MatchStar` to the last S, and A written at P and at the other S of the run
 (replacements of other than one character by insertion and multiplexed selectors,
-`PrefixRunFill`). The rules that produce P (Khmer's `ក → k | â`, *triggers*) are
+`PrefixRunFill`). In UTF-8 mode, with `--utf8-prefix-runs` (off by default; with P
+and S of one character, and A not all empty or single characters), the same runs are found on the bytes, and rotated, then
+converted: `P S^n` becomes `S^n P` (a shift of the bytes of S by P's length k, P's
+bytes carried to the end), then each S becomes its A by selectors
+([xlit.md](xlit.md) §3). The rules that produce P (Khmer's `ក → k | â`, *triggers*) are
 applied first, in a group of their own, except where a covering rule consumes their
 character. Refinements:
 

@@ -146,11 +146,40 @@ What runs on code units:
   compressed by its index, `TitlecasePositions` spread back to the final bytes;
   then the `tc` and `lc` character maps where they apply, the second's
   positions kept in step with the first's changes as a tracked stream.
+- **Prefix runs** (`--utf8-prefix-runs`, default on, see §11; [xlit-revisits.md](xlit-revisits.md))
+  rotate-then-convert: each run `P S^n` becomes
+  `S^n P` with the same bytes (no position inserted or deleted, so the masks
+  are unchanged), then each text S becomes its A by selectors (A at its first
+  character, the others deleted). P is split by the UTF-8 length k of its
+  characters, so that the rotation is a fixed shift, and each text S into
+  variants whose sets have characters of one length, so that each set is at
+  a fixed byte offset (`utf8TextVariants`). `UTF8PrefixRunMarks` finds the
+  matches of the texts by lookaheads at those offsets and the runs as
+  `PrefixRuns` does (`MatchStar` over the bytes within matches, up to a match
+  end not followed by another), carries P's k bytes to the run's end and the
+  bits of the family's number along the run; `UTF8PrefixRunRotate` shifts the
+  bytes of S back by k (`Lookahead`) and writes P's bytes at the end. The
+  runs start at P's first byte: an advance inside the kernel's If from a block
+  in which the If does not hold would be lost. P of several characters
+  (`tsu~ → | ts`) is its last character where the others (literal characters
+  of known lengths) precede it, by advances on the bytes. Prefix runs that only
+  delete give the runs they deleted to the step that reads them, for its
+  blocking marks (the first step after them other than Any-Null and prefix
+  runs, whose own deleted runs carry them, `AfterDeletedCarried`), one
+  position per character, as in Unicode mode: the characters deleted are those
+  with the selector of "", compressed by the UTF-8 index. That step is applied
+  by the hybrid (not the character map, DivCode or its entity plan), whose
+  classes are already one position per character (`NotAfterDeletedRuns`); its
+  patterns that read the runs deleted are matched by the engine on the text
+  decoded (`bytesU21`, once for the group), as the engine takes the externals
+  of its client only on a source of Unicode. Prefix runs whose reader needs a
+  Unicode segment stay in one with it (`utf8PrefixRunProblem`).
 
 Still in Unicode segments: capture rules whose captures are reversed or moved,
 capture sets whose spans the engine cannot give exactly on the bytes, contexts
 that read xlit's own marks, insertion rules, characters of several subgroups,
-prefix runs, single-character rules with before contexts on the converted text
+prefix runs that only delete before a step reading the runs they deleted
+that is not in UTF-8 mode, single-character rules with before contexts on the converted text
 or not sequences of sets, deferred rules and transforms applied by shape
 groups. The design chosen for moving them (decisions in character space,
 text in byte space) is the hybrid's; the alternatives were DivCode for each
@@ -712,8 +741,9 @@ Deva-Latn from 398 to 290 kernels.
 ## 11. Open work
 
 - **UTF-8 mode for the rest** (§3): captures moved or reversed, insertion rules,
-  prefix runs, several subgroups, the remaining before contexts, deferred rules
-  and shape groups still need Unicode segments.
+  several subgroups, the
+  remaining before contexts, deferred rules and shape groups still need Unicode
+  segments.
 - **Compile time of very large groups**: am_Ethi-am_Ethi/Geminate (7,718 string
   rules) compiles in about 100 s cold in the hybrid, about twice Unicode mode;
   Jpan-Latn's pipeline is the largest.
@@ -728,7 +758,17 @@ Deva-Latn from 398 to 290 kernels.
   Ifs; rule Ifs for entity groups with before contexts.
 - **Choice of Unicode mode** for a transform of large DivCode groups or dense
   expansions in bytes (Halfwidth-Fullwidth is slower in UTF-8 mode: every ASCII
-  character becomes 3 bytes).
+  character becomes 3 bytes). With prefix runs in UTF-8 mode (`--utf8-prefix-runs`,
+  on by default), the Ethi-Latn
+  transforms are wholly in UTF-8 mode and about 5% slower than with their
+  prefix runs and the group after them in a Unicode segment: that group's
+  DivCode Translate kernel costs about twice as much on the bytes.
+  Khmr-Latn/UNGEGN (texts S of two characters) is also wholly in UTF-8 mode,
+  and about as fast; ja_Latn-ko, ro_FONIPA-ja, sk_FONIPA-ja,
+  ro-ja and sk-ja (prefix runs that only delete, with no step reading the runs
+  deleted) are wholly in UTF-8 mode and 2-6% faster; it-am, it-ja and
+  ja_Latn-ru (whose groups after them read the runs deleted, by the hybrid)
+  are wholly in UTF-8 mode, about as fast, 2% slower and 2% faster.
 - **Deferred rules** are exact only for chains of up to `--deferred-rule-rounds`
   triggers that reach back to each other.
 - **Regions:** adjacent regions are not separated by the engine; function calls by

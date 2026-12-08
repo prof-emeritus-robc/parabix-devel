@@ -340,6 +340,12 @@ static cl::opt<bool> HybridGroups("hybrid-groups",
              "with selectors applied to the bytes, without decoding the text (default on; --hybrid-groups=0 for Unicode "
              "segments)"),
     cl::init(true), cl::cat(XlitStrategyOptions));
+static cl::opt<bool> UTF8PrefixRuns("utf8-prefix-runs",
+    cl::desc("In UTF-8 mode, apply the prefix runs to the bytes: each run P S^n rotated to S^n P, then each S "
+             "replaced by its A, the runs deleted given to the step after them for its blocking marks (default on; "
+             "--utf8-prefix-runs=0 for "
+             "Unicode segments, faster for the Ethi-Latn transforms, see doc/xlit.md §11)"),
+    cl::init(true), cl::cat(XlitStrategyOptions));
 static cl::opt<bool> CheckUTF8Masks("check-utf8-masks",
     cl::desc("In UTF-8 mode, check that every mask gives all the bytes of a character the same bit (doc/xlit.md §4) "
              "after each filter and each step, and report each mask that does not (exit status 3)"),
@@ -10785,6 +10791,452 @@ private:
     const unsigned mShifts;
 };
 
+//  Prefix runs in UTF-8 mode (UTF8PipelineBuilder::prefixRunsGroup), with P
+//  of one character: each run P S^n is rotated to S^n P (the same bytes, so
+//  no position is inserted or deleted), and then each text S, in place,
+//  becomes the A of its family and text, by selectors (UTF8_SelectorPipeline):
+//  A at its first character, the others deleted.  The sets P are split by
+//  the length of their characters in UTF-8 (k, 1 to 4 bytes): a sub-family
+//  per family and length, with its own class.  The texts S are split likewise
+//  into variants whose sets each have characters of one length, so that each
+//  set of a variant is at a fixed byte offset in it.  Classes (marked at the
+//  first bytes of the characters): the sets P of the sub-families, then the
+//  sets of the variants, then the characters before P (of P of several
+//  characters).
+//  The variants of a text S of prefix runs in UTF-8 mode (see
+//  UTF8PrefixRunLayout): each set split by the lengths of its characters in
+//  UTF-8, a variant for each choice of a part of each (each part with its
+//  length), at most MaxVariants of them (empty if more).
+static std::vector<std::vector<std::pair<UCD::UnicodeSet, unsigned>>> utf8TextVariants(const std::vector<UCD::UnicodeSet> & text) {
+    constexpr size_t MaxVariants = 16;
+    static const UCD::UnicodeSet byLength[4] = {UCD::UnicodeSet(0, 0x7F), UCD::UnicodeSet(0x80, 0x7FF),
+                                                UCD::UnicodeSet(0x800, 0xFFFF), UCD::UnicodeSet(0x10000, 0x10FFFF)};
+    std::vector<std::vector<std::pair<UCD::UnicodeSet, unsigned>>> variants{{}};
+    for (const UCD::UnicodeSet & set : text) {
+        std::vector<std::vector<std::pair<UCD::UnicodeSet, unsigned>>> next;
+        for (unsigned k = 1; k <= 4; k++) {
+            const UCD::UnicodeSet part = set & byLength[k - 1];
+            if (part.empty()) continue;
+            for (const auto & v : variants) {
+                next.push_back(v);
+                next.back().emplace_back(part, k);
+            }
+        }
+        if (next.size() > MaxVariants) return {};
+        variants = std::move(next);
+    }
+    return variants;
+}
+
+struct UTF8PrefixRunLayout {
+    struct Sub {
+        unsigned family;
+        unsigned k;             // the length of the characters of its P, in bytes
+        //  P of several characters (see ldml::PrefixRun::prefix): the
+        //  characters before its last (the class of each, and its length in
+        //  bytes), which must precede it; its last character stays in place
+        //  (A is empty).
+        std::vector<std::pair<unsigned, unsigned>> prefix;
+    };
+    struct Text {
+        std::vector<unsigned> sets;     // its sets (indices among the sets S)
+        std::vector<unsigned> lengths;  // the length of the characters of each, in bytes
+        unsigned origin;                // the text of the run class it is a variant of
+        unsigned bytes() const {
+            unsigned n = 0;
+            for (unsigned l : lengths) n += l;
+            return n;
+        }
+    };
+    std::vector<Sub> subs;                              // (class i: subs[i])
+    std::vector<unsigned> runClassOf;                   // of each family
+    std::vector<std::vector<Text>> classTexts;          // the variants of the texts S of each run class
+    std::vector<std::vector<unsigned>> selectors;       // of each family: the selector (A's number + 1) of each text
+    std::vector<unsigned> lengths;                      // the lengths k of the sub-families, in order
+    unsigned sets = 0;                                  // the sets S
+    unsigned selectBits = 0;
+    unsigned deleted = 0;                               // the selector of the empty string (if some text has several characters)
+    unsigned maxLength() const {return lengths.back();}
+    unsigned maxTextBytes() const {
+        unsigned m = 1;
+        for (const std::vector<Text> & c : classTexts) for (const Text & t : c) m = std::max(m, t.bytes());
+        return m;
+    }
+    unsigned lengthIndex(unsigned k) const {
+        return static_cast<unsigned>(std::find(lengths.begin(), lengths.end(), k) - lengths.begin());
+    }
+    std::string signature() const {
+        std::string sig = std::to_string(sets) + "_" + std::to_string(selectBits) + "_" + std::to_string(deleted);
+        for (const Sub & s : subs) {
+            sig += "_p" + std::to_string(s.family) + "." + std::to_string(s.k);
+            for (const auto & q : s.prefix) sig += "<" + std::to_string(q.first) + ":" + std::to_string(q.second);
+        }
+        for (const std::vector<Text> & c : classTexts) {
+            sig += "_c";
+            for (const Text & t : c) {
+                sig += "t" + std::to_string(t.origin);
+                for (size_t i = 0; i < t.sets.size(); i++) sig += "." + std::to_string(t.sets[i]) + ":" + std::to_string(t.lengths[i]);
+            }
+        }
+        for (size_t f = 0; f < selectors.size(); f++) {
+            sig += "_f" + std::to_string(runClassOf[f]);
+            for (unsigned v : selectors[f]) sig += "." + std::to_string(v);
+        }
+        return sig;
+    }
+};
+
+//  The runs, on the bytes, as PrefixRuns finds them on the codepoints: Full_v,
+//  the positions followed by a match of variant v (its sets at their byte
+//  offsets, within the mask); Fill, the bytes within the matches; a run of a
+//  sub-family begins after the last byte of a character of its P followed by
+//  a match, and takes the bytes of Fill that follow (MatchStar), a sequence of
+//  matches (those of the texts of a family do not overlap), up to a match end
+//  not followed by another match.  Outputs, by the lengths k of the
+//  sub-families (one stream for each length, in order): Starts, the last byte
+//  of P; Runs, the bytes of the run; Ends, its last byte; Carried, at the last
+//  byte of each run, the bits of P's byte k-1-d in stream 8d+b (carried along
+//  the run by MatchStar); Selectors, at the last byte of each character of a
+//  match in a run, in the positions before the rotation, the selector of the
+//  A of the family and text at the first character, of the empty string at
+//  the others.  The family of a run is carried along it by the bits of its
+//  number within the run class (none for a class of one family).  The runs
+//  of the sub-families of a run class with the same k are taken together
+//  (they are disjoint), so that the work depends on the run classes, lengths,
+//  texts and family bits rather than on the number of families (the Ethiopic
+//  transforms have dozens).
+class UTF8PrefixRunMarks final : public pablo::PabloKernel {
+public:
+    UTF8PrefixRunMarks(LLVMTypeSystemInterface & ts, const UTF8PrefixRunLayout & layout,
+                       StreamSet * Basis, StreamSet * Classes, StreamSet * Mask,
+                       StreamSet * Starts, StreamSet * Runs, StreamSet * Ends, StreamSet * Carried, StreamSet * Selectors)
+    : PabloKernel(ts, "UTF8PrefixRunMarks" + std::string(Mask ? "_m_" : "_") + getStringHash(layout.signature()),
+                  inputBindings(Basis, Classes, Mask, layout.maxLength() - 1 + layout.maxTextBytes()),
+                  {Binding{"Starts", Starts}, Binding{"Runs", Runs}, Binding{"Ends", Ends}, Binding{"Carried", Carried},
+                   Binding{"Selectors", Selectors}})
+    , mLayout(layout), mMasked(Mask != nullptr) {}
+protected:
+    void generatePabloMethod() override {
+        PabloBuilder pb(getEntryScope());
+        const std::vector<PabloAST *> basis = getInputStreamSet("Basis");
+        const std::vector<PabloAST *> classes = getInputStreamSet("Classes");
+        PabloAST * const mask = mMasked ? getInputStreamSet("Mask")[0] : nullptr;
+        const UTF8PrefixRunLayout & L = mLayout;
+        const unsigned numSubs = static_cast<unsigned>(L.subs.size());
+        const unsigned maxK = L.maxLength();
+        const unsigned numLengths = static_cast<unsigned>(L.lengths.size());
+        const size_t numClasses = L.classTexts.size();
+        auto advance = [](PabloBuilder & b, PabloAST * x, unsigned n) {return n == 0 ? x : b.createAdvance(x, n);};
+        //  The positions followed, j bytes on, by the first byte of a character
+        //  of S set s (within the mask).
+        std::map<std::pair<unsigned, unsigned>, PabloAST *> aheadOf;
+        auto ahead = [&](unsigned s, unsigned j) {
+            PabloAST *& a = aheadOf[{s, j}];
+            if (a == nullptr) {
+                a = pb.createLookahead(classes[numSubs + s], j);
+                if (mask) a = pb.createAnd(a, pb.createLookahead(mask, j));
+            }
+            return a;
+        };
+        //  Each run class: Full of each variant, and of any; Fill; the ends of
+        //  the matches.  Outside the If, so that the advances carry across
+        //  blocks however it goes.
+        std::vector<std::vector<PabloAST *>> full(numClasses);
+        std::vector<PabloAST *> fullAny(numClasses), fill(numClasses), matchEnds(numClasses);
+        for (size_t c = 0; c < numClasses; c++) {
+            fullAny[c] = pb.createZeroes();
+            fill[c] = pb.createZeroes();
+            matchEnds[c] = pb.createZeroes();
+            for (const UTF8PrefixRunLayout::Text & t : L.classTexts[c]) {
+                PabloAST * f = nullptr;
+                unsigned off = 0;
+                for (size_t i = 0; i < t.sets.size(); i++) {
+                    PabloAST * const a = ahead(t.sets[i], 1 + off);
+                    f = f ? pb.createAnd(f, a) : a;
+                    off += t.lengths[i];
+                }
+                full[c].push_back(f);
+                fullAny[c] = pb.createOr(fullAny[c], f);
+                for (unsigned j = 1; j <= off; j++) fill[c] = pb.createOr(fill[c], pb.createAdvance(f, j));
+                matchEnds[c] = pb.createOr(matchEnds[c], pb.createAdvance(f, off));
+            }
+        }
+        //  The positions followed, k bytes on, by a match of a variant of run class c
+        //  (at the first byte of a character of P of k bytes followed by a match).
+        auto fullAt = [&](size_t c, unsigned k) {
+            PabloAST * any = pb.createZeroes();
+            for (const UTF8PrefixRunLayout::Text & t : L.classTexts[c]) {
+                PabloAST * f = nullptr;
+                unsigned off = 0;
+                for (size_t i = 0; i < t.sets.size(); i++) {
+                    PabloAST * const a = ahead(t.sets[i], k + off);
+                    f = f ? pb.createAnd(f, a) : a;
+                    off += t.lengths[i];
+                }
+                any = pb.createOr(any, f);
+            }
+            return any;
+        };
+        //  The first bytes of the characters of P (within the mask) of each sub-family.
+        //  (P of several characters: its last where the others precede it.)
+        auto within = [&](PabloAST * x) {return mask ? pb.createAnd(x, mask) : x;};
+        std::vector<PabloAST *> pFirst(numSubs);
+        for (unsigned g = 0; g < numSubs; g++) {
+            const std::vector<std::pair<unsigned, unsigned>> & prefix = L.subs[g].prefix;
+            PabloAST * preceded = nullptr;
+            for (const auto & q : prefix) {
+                PabloAST * const here = within(classes[q.first]);
+                preceded = preceded ? pb.createAnd(here, preceded) : here;
+                preceded = pb.createAdvance(preceded, q.second);
+            }
+            pFirst[g] = within(classes[g]);
+            if (preceded) pFirst[g] = pb.createAnd(pFirst[g], preceded);
+        }
+        //  The characters of P of some sub-families (of run class c and length index li).
+        auto pOf = [&](PabloBuilder & b, size_t c, unsigned li, const std::function<bool(unsigned)> & which) {
+            PabloAST * p = nullptr;
+            for (unsigned g = 0; g < numSubs; g++) {
+                const UTF8PrefixRunLayout::Sub & sub = L.subs[g];
+                if (L.runClassOf[sub.family] != c || sub.k != L.lengths[li] || !which(g)) continue;
+                p = p ? b.createOr(p, pFirst[g]) : pFirst[g];
+            }
+            return p;
+        };
+        //  The starts of the runs, at the first bytes of the characters of P
+        //  followed by a match, by class and length.  (At the first bytes: every
+        //  advance in the If is then of a position in a block in which the If
+        //  holds, and its carry into the next block makes the If hold there too.
+        //  An advance from a block in which it does not hold is lost.)
+        std::vector<std::vector<PabloAST *>> followedAt(numClasses, std::vector<PabloAST *>(numLengths, nullptr));
+        std::vector<std::vector<PabloAST *>> startFirst(numClasses, std::vector<PabloAST *>(numLengths, nullptr));
+        PabloAST * anyStart = pb.createZeroes();
+        for (size_t c = 0; c < numClasses; c++) {
+            for (unsigned li = 0; li < numLengths; li++) {
+                PabloAST * const p = pOf(pb, c, li, [](unsigned) {return true;});
+                if (p == nullptr) continue;
+                followedAt[c][li] = fullAt(c, L.lengths[li]);
+                startFirst[c][li] = pb.createAnd(p, followedAt[c][li]);
+                anyStart = pb.createOr(anyStart, startFirst[c][li]);
+            }
+        }
+        auto vars = [&](const std::string & name, unsigned n) {
+            std::vector<Var *> v(n);
+            for (unsigned k = 0; k < n; k++) v[k] = pb.createVar(name + std::to_string(k), pb.createZeroes());
+            return v;
+        };
+        const std::vector<Var *> startVars = vars("start", numLengths);
+        const std::vector<Var *> runVars = vars("run", numLengths);
+        const std::vector<Var *> endVars = vars("end", numLengths);
+        const std::vector<Var *> carried = vars("carried", 8 * maxK);
+        const std::vector<Var *> selectors = vars("select", L.selectBits);
+        auto body = pb.createScope();
+        pb.createIf(anyStart, body);
+        std::vector<PabloAST *> startAcc(numLengths, body.createZeroes()), runAcc(numLengths, body.createZeroes());
+        std::vector<PabloAST *> endAcc(numLengths, body.createZeroes());
+        std::vector<PabloAST *> carriedAcc(8 * maxK, body.createZeroes()), selAcc(L.selectBits, body.createZeroes());
+        auto select = [&](PabloAST * at, unsigned v) {
+            for (unsigned j = 0; j < L.selectBits; j++) {
+                if ((v >> j) & 1) selAcc[j] = body.createOr(selAcc[j], at);
+            }
+        };
+        for (size_t c = 0; c < numClasses; c++) {
+            PabloAST * classRuns = body.createZeroes();
+            PabloAST * classEnds = body.createZeroes();
+            //  The bits of P's byte k-1-d, at the first byte of the run (by d, b).
+            std::vector<PabloAST *> markers(8 * maxK, nullptr);
+            for (unsigned li = 0; li < numLengths; li++) {
+                if (startFirst[c][li] == nullptr) continue;
+                const unsigned k = L.lengths[li];
+                PabloAST * const start = advance(body, startFirst[c][li], k - 1);
+                PabloAST * const first = body.createAdvance(start, 1);
+                PabloAST * const run = body.createAnd(body.createMatchStar(first, fill[c]), fill[c]);
+                PabloAST * const end = body.createAnd(body.createAnd(run, matchEnds[c]), body.createNot(fullAny[c]));
+                startAcc[li] = body.createOr(startAcc[li], start);
+                runAcc[li] = body.createOr(runAcc[li], run);
+                endAcc[li] = body.createOr(endAcc[li], end);
+                classRuns = body.createOr(classRuns, run);
+                classEnds = body.createOr(classEnds, end);
+                for (unsigned j = 0; j < k; j++) {
+                    const unsigned d = k - 1 - j;
+                    PabloAST * const byte = advance(body, startFirst[c][li], j);
+                    for (unsigned b = 0; b < 8; b++) {
+                        PabloAST * const m = body.createAdvance(body.createAnd(byte, basis[b]), k - j);
+                        PabloAST *& acc = markers[8 * d + b];
+                        acc = acc ? body.createOr(acc, m) : m;
+                    }
+                }
+            }
+            for (unsigned i = 0; i < 8 * maxK; i++) {
+                if (markers[i] == nullptr) continue;
+                carriedAcc[i] = body.createOr(carriedAcc[i], body.createAnd(body.createMatchStar(markers[i], fill[c]), classEnds));
+            }
+            //  The families of the class, and the runs of each: by the bits of
+            //  its number, carried along the runs.
+            std::vector<unsigned> families;
+            for (size_t f = 0; f < L.runClassOf.size(); f++) if (L.runClassOf[f] == c) families.push_back(static_cast<unsigned>(f));
+            unsigned familyBits = 0;
+            while ((static_cast<unsigned>(families.size() - 1) >> familyBits) != 0) familyBits++;
+            std::vector<PabloAST *> bits(familyBits);
+            for (unsigned i = 0; i < familyBits; i++) {
+                PabloAST * m = nullptr;
+                for (unsigned li = 0; li < numLengths; li++) {
+                    PabloAST * const p = pOf(body, c, li, [&](unsigned g) {
+                        const unsigned n = static_cast<unsigned>(std::find(families.begin(), families.end(), L.subs[g].family) - families.begin());
+                        return ((n >> i) & 1) != 0;
+                    });
+                    if (p == nullptr) continue;
+                    PabloAST * const a = body.createAdvance(body.createAnd(p, followedAt[c][li]), L.lengths[li]);
+                    m = m ? body.createOr(m, a) : a;
+                }
+                bits[i] = m ? body.createAnd(body.createMatchStar(m, fill[c]), classRuns) : body.createZeroes();
+            }
+            std::vector<PabloAST *> runsOf(families.size());
+            for (size_t n = 0; n < families.size(); n++) {
+                PabloAST * r = classRuns;
+                for (unsigned i = 0; i < familyBits; i++) r = body.createAnd(r, ((n >> i) & 1) ? bits[i] : body.createNot(bits[i]));
+                runsOf[n] = r;
+            }
+            //  The selectors, at the last bytes of the characters of the matches.
+            for (size_t v = 0; v < L.classTexts[c].size(); v++) {
+                const UTF8PrefixRunLayout::Text & t = L.classTexts[c][v];
+                PabloAST * const firstChar = body.createAnd(body.createAdvance(full[c][v], t.lengths[0]), classRuns);
+                std::map<unsigned, PabloAST *> byValue;
+                for (size_t n = 0; n < families.size(); n++) {
+                    PabloAST *& r = byValue[L.selectors[families[n]][t.origin]];
+                    r = r ? body.createOr(r, runsOf[n]) : runsOf[n];
+                }
+                for (const auto & e : byValue) select(byValue.size() == 1 ? firstChar : body.createAnd(firstChar, e.second), e.first);
+                unsigned off = t.lengths[0];
+                for (size_t i = 1; i < t.sets.size(); i++) {
+                    off += t.lengths[i];
+                    select(body.createAnd(body.createAdvance(full[c][v], off), classRuns), L.deleted);
+                }
+            }
+        }
+        for (unsigned i = 0; i < numLengths; i++) {
+            body.createAssign(startVars[i], startAcc[i]);
+            body.createAssign(runVars[i], runAcc[i]);
+            body.createAssign(endVars[i], endAcc[i]);
+        }
+        for (unsigned i = 0; i < 8 * maxK; i++) body.createAssign(carried[i], carriedAcc[i]);
+        for (unsigned j = 0; j < L.selectBits; j++) body.createAssign(selectors[j], selAcc[j]);
+        writeOutputStreamSet("Starts", std::vector<PabloAST *>(startVars.begin(), startVars.end()));
+        writeOutputStreamSet("Runs", std::vector<PabloAST *>(runVars.begin(), runVars.end()));
+        writeOutputStreamSet("Ends", std::vector<PabloAST *>(endVars.begin(), endVars.end()));
+        writeOutputStreamSet("Carried", std::vector<PabloAST *>(carried.begin(), carried.end()));
+        writeOutputStreamSet("Selectors", std::vector<PabloAST *>(selectors.begin(), selectors.end()));
+    }
+private:
+    static Bindings inputBindings(StreamSet * Basis, StreamSet * Classes, StreamSet * Mask, unsigned lookahead) {
+        Bindings b{Binding{"Basis", Basis}, Binding{"Classes", Classes, FixedRate(1), LookAhead(lookahead)}};
+        if (Mask) b.emplace_back("Mask", Mask, FixedRate(1), LookAhead(lookahead));
+        return b;
+    }
+    const UTF8PrefixRunLayout mLayout;
+    const bool mMasked;
+};
+
+//  The rotation of the runs (see UTF8PrefixRunMarks): within the span of a
+//  run whose P has k bytes (P's bytes, before Starts, and the run), each byte
+//  but the last k takes the byte k positions on (a byte of S), and the last k
+//  bytes take P's bytes (from Carried, at the run's last byte); the selectors
+//  move with the bytes of S (Moved), and P gets none.
+class UTF8PrefixRunRotate final : public pablo::PabloKernel {
+public:
+    UTF8PrefixRunRotate(LLVMTypeSystemInterface & ts, const std::vector<unsigned> & lengths,
+                        StreamSet * Basis, StreamSet * Starts, StreamSet * Runs, StreamSet * Ends, StreamSet * Carried,
+                        StreamSet * Selectors, StreamSet * Rotated, StreamSet * Moved)
+    : PabloKernel(ts, "UTF8PrefixRunRotate_" + [&] {
+                      std::string sig;
+                      for (unsigned k : lengths) sig += std::to_string(k);
+                      return sig + "_" + std::to_string(Selectors->getNumElements());
+                  }(),
+                  inputBindings(Basis, Starts, Runs, Ends, Carried, Selectors, lengths.back()),
+                  {Binding{"Rotated", Rotated}, Binding{"Moved", Moved}})
+    , mLengths(lengths) {}
+protected:
+    void generatePabloMethod() override {
+        PabloBuilder pb(getEntryScope());
+        const std::vector<PabloAST *> basis = getInputStreamSet("Basis");
+        const std::vector<PabloAST *> starts = getInputStreamSet("Starts");
+        const std::vector<PabloAST *> runs = getInputStreamSet("Runs");
+        const std::vector<PabloAST *> ends = getInputStreamSet("Ends");
+        const std::vector<PabloAST *> carried = getInputStreamSet("Carried");
+        const std::vector<PabloAST *> sel = getInputStreamSet("Selectors");
+        auto ahead = [&](PabloAST * x, unsigned n) {return n == 0 ? x : pb.createLookahead(x, n);};
+        const unsigned maxK = mLengths.back();
+        //  The spans of the runs (P's bytes and the run) by length, their last k bytes, and any.
+        PabloAST * last = pb.createZeroes();
+        PabloAST * spanAny = pb.createZeroes();
+        std::vector<PabloAST *> spans(mLengths.size());
+        for (size_t i = 0; i < mLengths.size(); i++) {
+            spans[i] = runs[i];
+            for (unsigned d = 0; d < mLengths[i]; d++) {
+                last = pb.createOr(last, ahead(ends[i], d));
+                spans[i] = pb.createOr(spans[i], ahead(starts[i], d));
+            }
+            spanAny = pb.createOr(spanAny, spans[i]);
+        }
+        std::vector<PabloAST *> shifted(mLengths.size());
+        for (size_t i = 0; i < mLengths.size(); i++) shifted[i] = pb.createAnd(spans[i], pb.createNot(last));
+        std::vector<PabloAST *> out(8);
+        for (unsigned b = 0; b < 8; b++) {
+            PabloAST * r = pb.createAnd(basis[b], pb.createNot(spanAny));
+            for (size_t i = 0; i < mLengths.size(); i++) r = pb.createOr(r, pb.createAnd(ahead(basis[b], mLengths[i]), shifted[i]));
+            for (unsigned d = 0; d < maxK; d++) r = pb.createOr(r, ahead(carried[8 * d + b], d));
+            out[b] = r;
+        }
+        std::vector<PabloAST *> moved(sel.size());
+        for (size_t j = 0; j < sel.size(); j++) {
+            PabloAST * r = pb.createZeroes();
+            for (size_t i = 0; i < mLengths.size(); i++) r = pb.createOr(r, pb.createAnd(ahead(sel[j], mLengths[i]), shifted[i]));
+            moved[j] = r;
+        }
+        writeOutputStreamSet("Rotated", out);
+        writeOutputStreamSet("Moved", moved);
+    }
+private:
+    static Bindings inputBindings(StreamSet * Basis, StreamSet * Starts, StreamSet * Runs, StreamSet * Ends, StreamSet * Carried,
+                                  StreamSet * Selectors, unsigned maxK) {
+        Bindings b{Binding{"Basis", Basis, FixedRate(1), LookAhead(maxK)}};
+        if (maxK > 1) {
+            b.emplace_back("Starts", Starts, FixedRate(1), LookAhead(maxK - 1));
+            b.emplace_back("Runs", Runs);
+            b.emplace_back("Ends", Ends, FixedRate(1), LookAhead(maxK - 1));
+            b.emplace_back("Carried", Carried, FixedRate(1), LookAhead(maxK - 1));
+        } else {
+            b.emplace_back("Starts", Starts);
+            b.emplace_back("Runs", Runs);
+            b.emplace_back("Ends", Ends);
+            b.emplace_back("Carried", Carried);
+        }
+        b.emplace_back("Selectors", Selectors, FixedRate(1), LookAhead(maxK));
+        return b;
+    }
+    const std::vector<unsigned> mLengths;
+};
+
+//  Where the multiplexed Selectors are a given value (not 0).
+class SelectorIs final : public pablo::PabloKernel {
+public:
+    SelectorIs(LLVMTypeSystemInterface & ts, StreamSet * Selectors, unsigned value, StreamSet * Out)
+    : PabloKernel(ts, "SelectorIs" + std::to_string(Selectors->getNumElements()) + "_" + std::to_string(value),
+                  {Binding{"Selectors", Selectors}}, {Binding{"Out", Out}}), mValue(value) {}
+protected:
+    void generatePabloMethod() override {
+        PabloBuilder pb(getEntryScope());
+        std::vector<PabloAST *> sel = getInputStreamSet("Selectors");
+        PabloAST * r = nullptr;
+        for (unsigned b = 0; b < sel.size(); b++) {
+            PabloAST * const bit = (mValue >> b) & 1 ? sel[b] : pb.createNot(sel[b]);
+            r = r ? pb.createAnd(r, bit) : bit;
+        }
+        writeOutputStreamSet("Out", std::vector<PabloAST *>{r});
+    }
+private:
+    const unsigned mValue;
+};
+
 //  Front-letter revisits (see ldml::FrontLetterRevisits; RulePipelineBuilder::
 //  frontLettersBegin).  The classes of a family, in order: R, W, Wl, D, G, G
 //  without the vowels, A, L, S, I, F, the characters revisited as vowels (c),
@@ -11494,15 +11946,22 @@ public:
     StreamSet * entitySelectorGroup(const std::string & label, const ldml::EntityGroupPlan & plan, StreamSet * Ones,
                                     std::vector<TransformMask> & masks, const ByteSource & bytes,
                                     std::vector<std::u32string> & strings, bool bounded = false);
+    //  (deletedRunEnds, deletedRunAfter: those of the prefix runs before it, one
+    //  position per character, see mDeletedRunEnds.)
     StreamSet * selectorGroup(const std::string & label, const ldml::TransformStep & step, StreamSet * Ones,
-                              std::vector<TransformMask> & masks, const ByteSource & bytes, std::vector<std::u32string> & strings) {
+                              std::vector<TransformMask> & masks, const ByteSource & bytes, std::vector<std::u32string> & strings,
+                              StreamSet * deletedRunEnds = nullptr, StreamSet * deletedRunAfter = nullptr) {
         mMasks.restore(std::move(masks));
         const std::string saved = mTransformLabel;
         mTransformLabel = label;
         mBytes = &bytes;
         mSelectorStrings.clear();
         mSelectorIds.clear();
+        mDeletedRunEnds = deletedRunEnds;
+        mDeletedRunAfter = deletedRunAfter;
         StreamSet * const selectors = conversionGroup(step, Ones).text;
+        mDeletedRunEnds = nullptr;
+        mDeletedRunAfter = nullptr;
         mBytes = nullptr;
         mTransformLabel = saved;
         masks = mMasks.release();
@@ -11630,6 +12089,16 @@ private:
         context.followsPastText = mBytes->regions.first != nullptr;
         return context;
     }
+    //  The text of the hybrid decoded, one code unit per character (as its
+    //  positions), for the patterns that read the runs deleted by prefix runs
+    //  before (readsDeletedRuns), whose externals the engine takes only on a
+    //  source of Unicode: decoded once for the bytes of a group.
+    StreamSet * bytesU21() {
+        StreamSet *& u21 = mBytesU21[mBytes->basis];
+        if (u21 == nullptr) u21 = U21_Of(mP, mBytes->basis);
+        return u21;
+    }
+    std::map<StreamSet *, StreamSet *> mBytesU21;
     //  The starts of the matches of a pattern by the engine on the bytes, at the
     //  characters' positions.
     void byteStarts(re::RE * pattern, StreamSet * starts);
@@ -12554,6 +13023,11 @@ static bool usesExternal(const re::RE * re, const std::string & name) {
     return false;
 }
 
+//  Whether a pattern reads the runs deleted by prefix runs before.
+static bool readsDeletedRuns(const re::RE * re) {
+    return usesExternal(re, DeletedRunEndName) || usesExternal(re, NotDeletedRunEndName) || usesExternal(re, DeletedRunAfterName);
+}
+
 //  The pattern of matchPattern: the text, after a lookbehind of the before
 //  context and followed by a lookahead of the after context.
 static re::RE * contextPattern(re::RE * engineBefore, re::RE * engineAfter, const std::vector<re::RE *> & text) {
@@ -12698,11 +13172,13 @@ StreamSet * RulePipelineBuilder::matchPattern(re::RE * engineBefore, re::RE * en
         if (spans) *spans = f->second.second;
         return f->second.first;
     }
-    if (mBytes) {
+    if (mBytes && !readsDeletedRuns(pattern)) {
         StreamSet * const matches = byteMatches(pattern, spans);
         mEngineMatches.emplace(key, std::make_pair(matches, spans ? *spans : nullptr));
         return matches;
     }
+    //  (In the hybrid, a pattern reading the deleted runs: on its text decoded.)
+    if (mBytes) U21 = bytesU21();
     //  The engine marks a match at an offset after its last character (e.g. 1
     //  for a pattern ending with a zero-width lookahead): shift the marks back.
     const PreparedRE prepared = prepareRE(pattern, spans ? spanOptions() : engineOptions());
@@ -12736,7 +13212,10 @@ StreamSet * RulePipelineBuilder::matchStarts(re::RE * engineBefore, re::RE * eng
     if (auto f = mEngineMatches.find(key); f != mEngineMatches.end()) return f->second.first;
     StreamSet * const starts = mP.CreateStreamSet(1);
     mEngineMatches.emplace(key, std::make_pair(starts, nullptr));
-    if (mBytes) {
+    //  (In the hybrid, a pattern reading the deleted runs: on its text decoded.)
+    if (mBytes && readsDeletedRuns(startsPattern(engineBefore, engineAfter, text, false))) {
+        U21 = bytesU21();
+    } else if (mBytes) {
         //  (The hybrid, see selectorGroup: the ends of the matches of a text of
         //  single characters, moved back to their first characters; otherwise,
         //  the starts by the engine on the bytes.)
@@ -15864,6 +16343,16 @@ private:
     //  The conversion group being applied, for the names of kernels.
     std::string mGroupLabel;
     StreamSet * conversionGroup(const ldml::TransformStep & step, StreamSet * Basis, bool count);
+    StreamSet * prefixRunsGroup(const ldml::TransformStep & step, StreamSet * Basis);
+    //  The positions following a run deleted by the prefix runs of the step
+    //  before, and the characters followed by one, one position per character
+    //  (as RulePipelineBuilder::mDeletedRunEnds and mDeletedRunAfter), for the
+    //  blocking marks of this step (by the hybrid); and those of this step's
+    //  prefix runs, for the next (past :: Null ;).
+    StreamSet * mDeletedRunEnds = nullptr;
+    StreamSet * mDeletedRunAfter = nullptr;
+    StreamSet * mNextDeletedRunEnds = nullptr;
+    StreamSet * mNextDeletedRunAfter = nullptr;
     //  Shape groups in UTF-8 mode (see UTF8PipelineBuilder::transform): a
     //  transform applied by them as a whole, the passes of a conversion group
     //  planned by them, and the choice of the segments applied by them for the
@@ -15886,8 +16375,9 @@ private:
 //  positions of their texts (with correction kernels: before contexts matched
 //  against the converted text, as the strings of the selectors), and of
 //  MultipleCaptureMultipleReplacement rules whose captures stay in place, with no
-//  insertion rules, and no contexts that need the streams of xlit's marks (run
-//  ends, deleted runs) in the engine.
+//  insertion rules, and no contexts that need the run ends of xlit's marks in
+//  the engine.  (The runs deleted by prefix runs before, for blocking marks,
+//  are given to it, see UTF8PipelineBuilder::prefixRunsGroup.)
 static std::string hybridProblem(const ldml::TransformStep & step) {
     if (step.kind != ldml::TransformStep::Kind::Conversion) return "not a conversion group";
     for (const ldml::MultipleCaptureMultipleReplacementSet & set : step.captureReplacements) {
@@ -15905,10 +16395,7 @@ static std::string hybridProblem(const ldml::TransformStep & step) {
     if (step.hasFrontLetters || step.frontLettersEnd) return "front-letter revisits";
     auto externals = [&](re::RE * before, re::RE * after) {
         re::RE * const p = contextPattern(before, after, {re::makeCC(UCD::UnicodeSet(0, 0x10FFFF), &cc::Unicode)});
-        for (const std::string & name : {FilterRunEndName, DeletedRunEndName, NotDeletedRunEndName, DeletedRunAfterName}) {
-            if (usesExternal(p, name)) return true;
-        }
-        return false;
+        return usesExternal(p, FilterRunEndName);
     };
     for (const ldml::StringRule & r : step.stringRules) {
         const size_t n = r.text.size(), m = r.replacement.size();
@@ -15933,10 +16420,55 @@ static std::string entityStepProblem(const TransformAnalysis & a, size_t i, bool
 static std::string selectionFigures(const TransformAnalysis & a, size_t i, bool utf8);
 static std::string utf8StepProblem(const ldml::TransformRegistry & registry, TransformAnalyzer & analyzer,
                                    const ldml::TransformStep & step, bool bounded,
-                                   const TransformAnalysis * a = nullptr, bool entities = false) {
+                                   const TransformAnalysis * a = nullptr, bool entities = false);
+//  Why a step of prefix runs cannot be applied in UTF-8 mode (see
+//  UTF8PipelineBuilder::prefixRunsGroup), or "".  Prefix runs that delete
+//  (an empty A, or the characters of texts S of several characters after
+//  the first) with no replacement of more than one character leave the runs
+//  they deleted to the step that reads them (the first after them other than
+//  Any-Null and prefix runs, whose own deleted runs carry those before them),
+//  for its blocking marks: UTF-8 mode gives them only to a step in UTF-8 mode
+//  (by the hybrid), through prefix runs in UTF-8 mode, so such a step is in
+//  UTF-8 mode only where those are.  (Without a, its analysis, as where a
+//  transform is checked as a whole, it is not.)
+static std::string utf8PrefixRunProblem(const ldml::TransformRegistry & registry, TransformAnalyzer & analyzer,
+                                        const ldml::TransformStep & step, bool bounded, const TransformAnalysis * a) {
+    if (!UTF8PrefixRuns) return "off";
+    bool deletes = false;
+    size_t maxLength = 0;
+    for (const ldml::PrefixRun & pr : step.prefixRuns) {
+        if (utf8TextVariants(pr.run).empty()) return "texts S with too many combinations of UTF-8 lengths";
+        deletes |= pr.replacement.empty() || pr.run.size() > 1;
+        maxLength = std::max(maxLength, pr.replacement.size());
+    }
+    if (!deletes || maxLength > 1) return "";
+    const std::string reading = "only deleting, for the blocking marks of a step after them";
+    if (a == nullptr) return reading;
+    const std::vector<ldml::TransformStep> & steps = a->plan.steps;
+    if (&step < steps.data() || &step >= steps.data() + steps.size()) return reading;
+    for (size_t j = static_cast<size_t>(&step - steps.data()) + 1; j < steps.size(); j++) {
+        const ldml::TransformStep & next = steps[j];
+        if (next.kind == ldml::TransformStep::Kind::Transform) {
+            const ldml::TransformEntry * const e = registry.lookup(next.transform.getText());
+            if (!next.filter && e && e->canonicalName == "Any-Null") continue;
+            return "";
+        }
+        if (!next.prefixRuns.empty()) {
+            if (!utf8PrefixRunProblem(registry, analyzer, next, bounded, a).empty()) return reading + ", through prefix runs in Unicode mode";
+            continue;
+        }
+        if (!hasBlockingMarks(next)) return "";
+        const std::string why = utf8StepProblem(registry, analyzer, next, bounded, a);
+        return why.empty() ? "" : reading + ", in Unicode mode (" + why + ")";
+    }
+    return "";
+}
+static std::string utf8StepProblem(const ldml::TransformRegistry & registry, TransformAnalyzer & analyzer,
+                                   const ldml::TransformStep & step, bool bounded,
+                                   const TransformAnalysis * a, bool entities) {
     //  (A group the entity plan applies, in the hybrid: with entities, the step
-    //  is one of a's, see entityStepProblem.)
-    if (entities && a && step.kind == ldml::TransformStep::Kind::Conversion) {
+    //  is one of a's, see entityStepProblem; not with blocking marks.)
+    if (entities && a && step.kind == ldml::TransformStep::Kind::Conversion && !hasBlockingMarks(step)) {
         const size_t i = static_cast<size_t>(&step - a->plan.steps.data());
         if (i < a->plan.steps.size() && entityStepProblem(*a, i, bounded && !groupLineBound(step)).empty()) return "";
     }
@@ -15961,11 +16493,21 @@ static std::string utf8StepProblem(const ldml::TransformRegistry & registry, Tra
         if (!analyzer.analyze(used).implementable) return used->canonicalName + " not by the regular plan";
         return "";
     }
-    if (!step.prefixRuns.empty()) return "prefix runs";
+    if (!step.prefixRuns.empty()) {
+        const std::string why = utf8PrefixRunProblem(registry, analyzer, step, bounded, a);
+        return why.empty() ? "" : "prefix runs (" + why + ")";
+    }
     if (!step.deferred.empty() || !step.copyCaptures.empty()) return "deferred rules";
     if (!step.chainRevisitRules.empty()) return "chain revisits";
     if (!step.markRunEditRules.empty()) return "mark run edits";
     if (step.hasFrontLetters || step.frontLettersEnd) return "front-letter revisits";
+    //  (Blocking marks, read from the runs deleted by the prefix runs before:
+    //  only by the hybrid, which is given them, see UTF8PipelineBuilder::
+    //  hybridGroup.)
+    if (hasBlockingMarks(step)) {
+        const std::string why = HybridGroups ? hybridProblem(step) : "off";
+        return why.empty() ? "" : "blocking marks; hybrid: " + why;
+    }
     kernel::UTF8_CharMap map;
     std::string why;
     //  (A character map bounds its contexts by the regions, see utf8Applies;
@@ -16249,7 +16791,7 @@ static bool allUTF8Transform(const ldml::TransformRegistry & registry, Transform
     for (const ldml::TransformStep & step : a.plan.steps) {
         if (!all) break;
         if (byShapes[static_cast<size_t>(&step - a.plan.steps.data())] >= 0) continue;
-        if (!allUTF8Step(registry, analyzer, step, bounded)) all = false;
+        if (!allUTF8Step(registry, analyzer, step, bounded, &a)) all = false;
         //  (A transform by its shape groups within the transform's filter: in
         //  Unicode mode where their passes cannot be applied within it, see
         //  utf8StepProblem.)
@@ -16427,6 +16969,11 @@ StreamSet * UTF8PipelineBuilder::applyAnalysis(const std::string & name, const T
     const bool outermost = mDepth++ == 0;
     const bool invokedWithFilter = mInvokedWithFilter;
     mInvokedWithFilter = false;
+    //  (The deleted runs of the steps of the transform invoking this one, kept
+    //  for them.)
+    StreamSet * const deletedRunEnds = mDeletedRunEnds, * const nextDeletedRunEnds = mNextDeletedRunEnds;
+    StreamSet * const deletedRunAfter = mDeletedRunAfter, * const nextDeletedRunAfter = mNextDeletedRunAfter;
+    mDeletedRunEnds = mNextDeletedRunEnds = mDeletedRunAfter = mNextDeletedRunAfter = nullptr;
     //  (--only-group: without the filter, see TransformAnalysis::onlyStep.)
     const bool filter = a.plan.filter && a.onlyStep < 0;
     if (filter) {
@@ -16473,6 +17020,10 @@ StreamSet * UTF8PipelineBuilder::applyAnalysis(const std::string & name, const T
         }
         if (unicodeEnd[i]) {
             const size_t j = unicodeEnd[i];
+            //  (Deleted runs are not given to a Unicode segment: those whose
+            //  runs are read are in UTF-8 mode only with their readers, see
+            //  utf8PrefixRunProblem.)
+            mDeletedRunEnds = mNextDeletedRunEnds = mDeletedRunAfter = mNextDeletedRunAfter = nullptr;
             mFrames->begin(i, j, mRegistry);
             Basis = unicodeSegment(name + "U" + std::to_string(++mSegments), a, i, j, Basis);
             mFrames->end();
@@ -16493,6 +17044,15 @@ StreamSet * UTF8PipelineBuilder::applyAnalysis(const std::string & name, const T
             continue;
         }
         mFrames->begin(i, i + 1, mRegistry);
+        //  (The positions of the runs deleted by prefix runs, for the step after
+        //  them, past :: Null ;, as in Unicode mode.)
+        const ldml::TransformEntry * const used = step.kind == ldml::TransformStep::Kind::Transform
+                                                  ? mRegistry.lookup(step.transform.getText()) : nullptr;
+        if (step.filter || used == nullptr || used->canonicalName != "Any-Null") {
+            mDeletedRunEnds = mNextDeletedRunEnds;
+            mDeletedRunAfter = mNextDeletedRunAfter;
+            mNextDeletedRunEnds = mNextDeletedRunAfter = nullptr;
+        }
         if (step.kind == ldml::TransformStep::Kind::Transform) {
             if (step.filter) pushFilter(step.filterSet, Basis);
             mInvokedWithFilter = step.filter != nullptr;
@@ -16513,7 +17073,7 @@ StreamSet * UTF8PipelineBuilder::applyAnalysis(const std::string & name, const T
                              << (notByEntities.empty() && EntityGroups == cl::boolOrDefault::BOU_UNSET ? " (selected: " + selectionFigures(a, i, true) + ")" : "")
                              << "\n";
             }
-            if (entityGroupsOn() && notByEntities.empty()) {
+            if (entityGroupsOn() && notByEntities.empty() && !hasBlockingMarks(step)) {
                 const size_t kernels = mP.getNumOfKernelCalls();
                 Basis = entityHybridGroup(a.entityGroups[a.entityGroupOfStep[i]], Basis, mBounded && !groupLineBound(step));
                 if (outermost && mGroupCounts && groupRules(step) > 0) mGroupCounts->push_back({groupRules(step), mP.getNumOfKernelCalls() - kernels});
@@ -16528,6 +17088,10 @@ StreamSet * UTF8PipelineBuilder::applyAnalysis(const std::string & name, const T
     mFrames->exit();
     if (filter) popFilter();
     mDepth--;
+    mDeletedRunEnds = deletedRunEnds;
+    mNextDeletedRunEnds = nextDeletedRunEnds;
+    mDeletedRunAfter = deletedRunAfter;
+    mNextDeletedRunAfter = nextDeletedRunAfter;
     return Basis;
 }
 
@@ -16655,7 +17219,8 @@ StreamSet * UTF8PipelineBuilder::hybridGroup(const ldml::TransformStep & step, S
     mMasks.restore(std::vector<TransformMask>(byteMasks));
     std::vector<TransformMask> masks = unicodeMasks(Basis);
     std::vector<std::u32string> strings;
-    StreamSet * const selectors = unicode().selectorGroup(mGroupLabel, step, ones, masks, bytes, strings);
+    StreamSet * const selectors = unicode().selectorGroup(mGroupLabel, step, ones, masks, bytes, strings,
+                                                          mDeletedRunEnds, mDeletedRunAfter);
     mMasks.restore(std::move(byteMasks));
     if (selectors == nullptr) return Basis;
     StreamSet * const atBytes = mP.CreateStreamSet(selectors->getNumElements());
@@ -16665,16 +17230,180 @@ StreamSet * UTF8PipelineBuilder::hybridGroup(const ldml::TransformStep & step, S
     return inStep(Staged(Basis, std::move(positions)));
 }
 
+//  Prefix runs (see utf8PrefixRunProblem and UTF8PrefixRunMarks): the
+//  families by P (as in Unicode mode, see RulePipelineBuilder::
+//  prefixRunsGroup), their P split by the lengths of its characters in UTF-8;
+//  each run rotated (P moved after its S, UTF8PrefixRunRotate), then each S
+//  replaced by its A by selectors.  The rotation keeps the positions, within
+//  the masks (the characters of a run are all within the active mask).
+StreamSet * UTF8PipelineBuilder::prefixRunsGroup(const ldml::TransformStep & step, StreamSet * Basis) {
+    PipelineBuilder & P = mP;
+    //  The families (by P), each with its texts and the number of their A.
+    std::vector<UCD::UnicodeSet> firsts;
+    std::vector<std::vector<std::vector<UCD::UnicodeSet>>> familyTexts;
+    std::vector<std::vector<unsigned>> familySelectors;
+    std::vector<std::u32string> strings;
+    std::vector<std::vector<UCD::UnicodeSet>> prefixes;     // of each family
+    auto stringNumber = [&](const std::u32string & a) {
+        auto g = std::find(strings.begin(), strings.end(), a);
+        if (g == strings.end()) {
+            strings.push_back(a);
+            g = strings.end() - 1;
+        }
+        return static_cast<unsigned>(g - strings.begin()) + 1;
+    };
+    UTF8PrefixRunLayout layout;
+    for (const ldml::PrefixRun & pr : step.prefixRuns) {
+        auto f = std::find(firsts.begin(), firsts.end(), pr.first);
+        if (f == firsts.end()) {
+            firsts.push_back(pr.first);
+            familyTexts.emplace_back();
+            familySelectors.emplace_back();
+            prefixes.push_back(pr.prefix);
+            f = firsts.end() - 1;
+        }
+        if (prefixes[f - firsts.begin()] != pr.prefix) llvm::report_fatal_error("xlit: prefix runs of the same P with different characters before it");
+        familyTexts[f - firsts.begin()].push_back(pr.run);
+        familySelectors[f - firsts.begin()].push_back(stringNumber(pr.replacement));
+        //  (The characters of a text after its first are deleted.)
+        if (pr.run.size() > 1) layout.deleted = stringNumber(std::u32string());
+    }
+    //  The run classes (the families with the same texts), the variants of
+    //  their texts, and the sets of the variants.
+    std::vector<UCD::UnicodeSet> runSets;
+    std::vector<std::vector<std::vector<UCD::UnicodeSet>>> classTexts;
+    for (size_t f = 0; f < firsts.size(); f++) {
+        auto c = std::find(classTexts.begin(), classTexts.end(), familyTexts[f]);
+        if (c == classTexts.end()) {
+            classTexts.push_back(familyTexts[f]);
+            layout.classTexts.emplace_back();
+            for (size_t t = 0; t < familyTexts[f].size(); t++) {
+                const auto variants = utf8TextVariants(familyTexts[f][t]);
+                if (variants.empty()) llvm::report_fatal_error("xlit: prefix runs not applicable in UTF-8 mode");
+                for (const auto & v : variants) {
+                    UTF8PrefixRunLayout::Text text;
+                    text.origin = static_cast<unsigned>(t);
+                    for (const auto & part : v) {
+                        auto r = std::find(runSets.begin(), runSets.end(), part.first);
+                        text.sets.push_back(static_cast<unsigned>(r - runSets.begin()));
+                        text.lengths.push_back(part.second);
+                        if (r == runSets.end()) runSets.push_back(part.first);
+                    }
+                    layout.classTexts.back().push_back(std::move(text));
+                }
+            }
+            c = classTexts.end() - 1;
+        }
+        layout.runClassOf.push_back(static_cast<unsigned>(c - classTexts.begin()));
+        layout.selectors.push_back(familySelectors[f]);
+    }
+    layout.sets = static_cast<unsigned>(runSets.size());
+    //  The sub-families: each P by the lengths of its characters in UTF-8.
+    static const UCD::UnicodeSet byLength[4] = {UCD::UnicodeSet(0, 0x7F), UCD::UnicodeSet(0x80, 0x7FF),
+                                                UCD::UnicodeSet(0x800, 0xFFFF), UCD::UnicodeSet(0x10000, 0x10FFFF)};
+    std::vector<re::CC *> ccs;
+    for (size_t f = 0; f < firsts.size(); f++) {
+        for (unsigned k = 1; k <= 4; k++) {
+            const UCD::UnicodeSet part = firsts[f] & byLength[k - 1];
+            if (part.empty()) continue;
+            layout.subs.push_back({static_cast<unsigned>(f), k});
+            ccs.push_back(re::makeCC(part, &cc::Unicode));
+            if (std::find(layout.lengths.begin(), layout.lengths.end(), k) == layout.lengths.end()) layout.lengths.push_back(k);
+        }
+    }
+    std::sort(layout.lengths.begin(), layout.lengths.end());
+    for (const UCD::UnicodeSet & s : runSets) ccs.push_back(re::makeCC(s, &cc::Unicode));
+    //  The characters before P (of P of several characters: one character each).
+    for (UTF8PrefixRunLayout::Sub & sub : layout.subs) {
+        for (const UCD::UnicodeSet & c : prefixes[sub.family]) {
+            if (c.count() != 1) llvm::report_fatal_error("xlit: prefix runs not applicable in UTF-8 mode");
+            const UCD::codepoint_t cp = c.min_codepoint();
+            const unsigned length = cp < 0x80 ? 1 : cp < 0x800 ? 2 : cp < 0x10000 ? 3 : 4;
+            sub.prefix.emplace_back(static_cast<unsigned>(ccs.size()), length);
+            ccs.push_back(re::makeCC(c, &cc::Unicode));
+        }
+    }
+    unsigned bits = 0;
+    while ((strings.size() >> bits) != 0) bits++;
+    layout.selectBits = bits;
+    StreamSet * const Classes = P.CreateStreamSet(static_cast<unsigned>(ccs.size()));
+    P.CreateKernelCall<CharClassesKernel>(ccs, Basis, Classes, pablo::BitMovementMode::LookAhead);
+    const unsigned maxK = layout.maxLength();
+    const unsigned numLengths = static_cast<unsigned>(layout.lengths.size());
+    StreamSet * const Starts = P.CreateStreamSet(numLengths);
+    StreamSet * const Runs = P.CreateStreamSet(numLengths);
+    StreamSet * const Ends = P.CreateStreamSet(numLengths);
+    StreamSet * const Carried = P.CreateStreamSet(8 * maxK);
+    StreamSet * const Selectors = P.CreateStreamSet(layout.selectBits);
+    P.CreateKernelCall<UTF8PrefixRunMarks>(layout, Basis, Classes, mMasks.active(), Starts, Runs, Ends, Carried, Selectors);
+    StreamSet * const Rotated = P.CreateStreamSet(8);
+    StreamSet * const Moved = P.CreateStreamSet(layout.selectBits);
+    P.CreateKernelCall<UTF8PrefixRunRotate>(layout.lengths, Basis, Starts, Runs, Ends, Carried, Selectors, Rotated, Moved);
+    PositionMap positions;
+    StreamSet * const Result = UTF8_SelectorPipeline(P, strings, Rotated, Moved, &positions);
+    //  Runs deleted (with no replacement of more than one character): their
+    //  positions, for the blocking marks of the next step, as in Unicode mode
+    //  (see RulePipelineBuilder::prefixRunsGroup), one position per character:
+    //  the characters deleted (with the selector of "", at their last bytes)
+    //  compressed by the index, each replaced by at most one character.
+    const auto empty = std::find(strings.begin(), strings.end(), std::u32string());
+    const bool longer = std::any_of(strings.begin(), strings.end(), [](const std::u32string & a) {return a.size() > 1;});
+    if (empty != strings.end() && !longer) {
+        StreamSet * const index = P.CreateStreamSet(1, 1);
+        P.CreateKernelCall<UTF8_index>(Rotated, index);
+        StreamSet * const deletedBytes = P.CreateStreamSet(1);
+        P.CreateKernelCall<SelectorIs>(Moved, static_cast<unsigned>(empty - strings.begin()) + 1, deletedBytes);
+        StreamSet * const Delete = P.CreateStreamSet(1);
+        FilterByMask(P, index, deletedBytes, Delete);
+        StreamSet * const keep = P.CreateStreamSet(1);
+        Invert(P, Delete, keep);
+        StreamSet * const moved = P.CreateStreamSet(1);
+        P.CreateKernelCall<KeptAfterDeleted>(Delete, moved);
+        StreamSet * const movedKept = P.CreateStreamSet(1);
+        FilterByMask(P, keep, moved, movedKept);
+        mNextDeletedRunEnds = P.CreateStreamSet(1);
+        P.CreateKernelCall<ShiftForward>(movedKept, mNextDeletedRunEnds, 1);
+        mNextDeletedRunAfter = movedKept;
+        auto either = [&](StreamSet * a, StreamSet * b) {
+            StreamSet * const r = P.CreateStreamSet(1);
+            OrCombine(P, a, b, r);
+            return r;
+        };
+        //  (Those of prefix runs before, carried through these deletions.)
+        if (mDeletedRunAfter) {
+            StreamSet * const afterKept = P.CreateStreamSet(1);
+            FilterByMask(P, keep, mDeletedRunAfter, afterKept);
+            mNextDeletedRunAfter = either(mNextDeletedRunAfter, afterKept);
+        }
+        if (mDeletedRunEnds) {
+            StreamSet * const carried = P.CreateStreamSet(1);
+            P.CreateKernelCall<AfterDeletedCarried>(mDeletedRunEnds, Delete, carried);
+            StreamSet * const carriedKept = P.CreateStreamSet(1);
+            FilterByMask(P, keep, carried, carriedKept);
+            mNextDeletedRunEnds = either(mNextDeletedRunEnds, carriedKept);
+        }
+    }
+    return inStep(Staged(Result, std::move(positions)));
+}
+
 StreamSet * UTF8PipelineBuilder::conversionGroup(const ldml::TransformStep & step, StreamSet * Basis, bool count) {
     kernel::UTF8_CharMap map;
     std::string reason;
     std::vector<const ldml::CharMapSubgroup *> contextual;
     UCD::UnicodeSet contextualChars;
     const size_t kernels = mP.getNumOfKernelCalls();
-    if (!utf8CharMap(step, map, reason, &contextual, &contextualChars)) {
+    if (!step.prefixRuns.empty()) {
+        Basis = prefixRunsGroup(step, Basis);
+        if (count && mGroupCounts) mGroupCounts->push_back({groupRules(step), mP.getNumOfKernelCalls() - kernels});
+        return Basis;
+    }
+    //  (Blocking marks, read from the runs deleted by the prefix runs before:
+    //  by the hybrid, see utf8StepProblem.)
+    const bool marks = hasBlockingMarks(step);
+    if (marks || !utf8CharMap(step, map, reason, &contextual, &contextualChars)) {
         //  A group with string rules, by its DivCode plan on the UTF-8 code units.
-        const ldml::DivCodePlan plan = utf8DivCodePlan(step);
-        if ((mBounded && !groupLineBound(step)) || !DivCodeGroups || !divCodeApplies(plan)) {
+        const ldml::DivCodePlan plan = marks ? ldml::DivCodePlan() : utf8DivCodePlan(step);
+        if (marks || (mBounded && !groupLineBound(step)) || !DivCodeGroups || !divCodeApplies(plan)) {
             if (!HybridGroups || !hybridProblem(step).empty()) llvm::report_fatal_error(llvm::StringRef("xlit: not in UTF-8 mode: ") + reason);
             Basis = hybridGroup(step, Basis);
             if (count && mGroupCounts && groupRules(step) > 0) mGroupCounts->push_back({groupRules(step), mP.getNumOfKernelCalls() - kernels});

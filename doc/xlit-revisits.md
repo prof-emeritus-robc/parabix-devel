@@ -156,8 +156,8 @@ split into a group of their own, before the rest, and applied by the `PrefixRuns
 kernel: the run `MatchStar(Advance(P ∧ Lookahead(S)), S) ∧ S`, P's bits carried by
 `MatchStar` to the last S, and A written at P and at the other S of the run
 (replacements of other than one character by insertion and multiplexed selectors,
-`PrefixRunFill`). In UTF-8 mode (`--utf8-prefix-runs`, default on; not
-where they only delete runs a later step reads), the same runs are found on the bytes, and
+`PrefixRunFill`). In UTF-8 mode (`--utf8-prefix-runs`, default on), the same runs are
+found on the bytes, and
 rotated, then converted: `P S^n` becomes `S^n P` (a shift of the bytes of S by P's
 length k, P's bytes carried to the end), then each S becomes its A by selectors
 ([xlit.md](xlit.md) §3). The rules that produce P (Khmer's `ក → k | â`, *triggers*) are
@@ -173,7 +173,9 @@ character. Refinements:
   within a match). The prefix-run step gives the positions after deleted runs, D,
   and the rules after them carry blocking marks (`ldml::DeletedRunBlockMark`,
   U+FDD4) in their sets, so a marked set matches only where D does not hold; the
-  marks are where ICU would still have found the match.
+  marks are where ICU would still have found the match. In UTF-8 mode, D is computed in
+  the same way, one position per character, and given to the hybrid that applies
+  the group ([xlit.md](xlit.md) §3).
 - **P of several characters** (ja_Latn-ru `tsu~ → | ts`): P is the last character
   preceded by the others (`PrefixRun::prefix`), in a group after the other prefix
   runs, its class given only where the others precede it (`PrecededBy`).

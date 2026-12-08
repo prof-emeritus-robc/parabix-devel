@@ -1153,6 +1153,11 @@ add_test(
   COMMAND python3 xlit_utf8_prefix_runs_test.py ${BIN_DIR}/xlit)
 
 add_test(
+  NAME xlit_utf8_deleted_runs_test
+  WORKING_DIRECTORY ${QA_DIR}
+  COMMAND python3 xlit_utf8_deleted_runs_test.py ${BIN_DIR}/xlit)
+
+add_test(
   NAME xlit_repeated_captures_test
   WORKING_DIRECTORY ${QA_DIR}
   COMMAND python3 xlit_repeated_captures_test.py ${BIN_DIR}/xlit)

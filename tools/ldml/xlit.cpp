@@ -341,9 +341,9 @@ static cl::opt<bool> HybridGroups("hybrid-groups",
              "segments)"),
     cl::init(true), cl::cat(XlitStrategyOptions));
 static cl::opt<bool> UTF8PrefixRuns("utf8-prefix-runs",
-    cl::desc("In UTF-8 mode, apply the prefix runs (other than those that only delete runs a later step reads, "
-             "for its blocking marks) to the bytes: "
-             "each run P S^n rotated to S^n P, then each S replaced by its A (default on; --utf8-prefix-runs=0 for "
+    cl::desc("In UTF-8 mode, apply the prefix runs to the bytes: each run P S^n rotated to S^n P, then each S "
+             "replaced by its A, the runs deleted given to the step after them for its blocking marks (default on; "
+             "--utf8-prefix-runs=0 for "
              "Unicode segments, faster for the Ethi-Latn transforms, see doc/xlit.md §11)"),
     cl::init(true), cl::cat(XlitStrategyOptions));
 static cl::opt<bool> CheckUTF8Masks("check-utf8-masks",
@@ -11216,6 +11216,27 @@ private:
     const std::vector<unsigned> mLengths;
 };
 
+//  Where the multiplexed Selectors are a given value (not 0).
+class SelectorIs final : public pablo::PabloKernel {
+public:
+    SelectorIs(LLVMTypeSystemInterface & ts, StreamSet * Selectors, unsigned value, StreamSet * Out)
+    : PabloKernel(ts, "SelectorIs" + std::to_string(Selectors->getNumElements()) + "_" + std::to_string(value),
+                  {Binding{"Selectors", Selectors}}, {Binding{"Out", Out}}), mValue(value) {}
+protected:
+    void generatePabloMethod() override {
+        PabloBuilder pb(getEntryScope());
+        std::vector<PabloAST *> sel = getInputStreamSet("Selectors");
+        PabloAST * r = nullptr;
+        for (unsigned b = 0; b < sel.size(); b++) {
+            PabloAST * const bit = (mValue >> b) & 1 ? sel[b] : pb.createNot(sel[b]);
+            r = r ? pb.createAnd(r, bit) : bit;
+        }
+        writeOutputStreamSet("Out", std::vector<PabloAST *>{r});
+    }
+private:
+    const unsigned mValue;
+};
+
 //  Front-letter revisits (see ldml::FrontLetterRevisits; RulePipelineBuilder::
 //  frontLettersBegin).  The classes of a family, in order: R, W, Wl, D, G, G
 //  without the vowels, A, L, S, I, F, the characters revisited as vowels (c),
@@ -11925,15 +11946,22 @@ public:
     StreamSet * entitySelectorGroup(const std::string & label, const ldml::EntityGroupPlan & plan, StreamSet * Ones,
                                     std::vector<TransformMask> & masks, const ByteSource & bytes,
                                     std::vector<std::u32string> & strings, bool bounded = false);
+    //  (deletedRunEnds, deletedRunAfter: those of the prefix runs before it, one
+    //  position per character, see mDeletedRunEnds.)
     StreamSet * selectorGroup(const std::string & label, const ldml::TransformStep & step, StreamSet * Ones,
-                              std::vector<TransformMask> & masks, const ByteSource & bytes, std::vector<std::u32string> & strings) {
+                              std::vector<TransformMask> & masks, const ByteSource & bytes, std::vector<std::u32string> & strings,
+                              StreamSet * deletedRunEnds = nullptr, StreamSet * deletedRunAfter = nullptr) {
         mMasks.restore(std::move(masks));
         const std::string saved = mTransformLabel;
         mTransformLabel = label;
         mBytes = &bytes;
         mSelectorStrings.clear();
         mSelectorIds.clear();
+        mDeletedRunEnds = deletedRunEnds;
+        mDeletedRunAfter = deletedRunAfter;
         StreamSet * const selectors = conversionGroup(step, Ones).text;
+        mDeletedRunEnds = nullptr;
+        mDeletedRunAfter = nullptr;
         mBytes = nullptr;
         mTransformLabel = saved;
         masks = mMasks.release();
@@ -12061,6 +12089,16 @@ private:
         context.followsPastText = mBytes->regions.first != nullptr;
         return context;
     }
+    //  The text of the hybrid decoded, one code unit per character (as its
+    //  positions), for the patterns that read the runs deleted by prefix runs
+    //  before (readsDeletedRuns), whose externals the engine takes only on a
+    //  source of Unicode: decoded once for the bytes of a group.
+    StreamSet * bytesU21() {
+        StreamSet *& u21 = mBytesU21[mBytes->basis];
+        if (u21 == nullptr) u21 = U21_Of(mP, mBytes->basis);
+        return u21;
+    }
+    std::map<StreamSet *, StreamSet *> mBytesU21;
     //  The starts of the matches of a pattern by the engine on the bytes, at the
     //  characters' positions.
     void byteStarts(re::RE * pattern, StreamSet * starts);
@@ -12985,6 +13023,11 @@ static bool usesExternal(const re::RE * re, const std::string & name) {
     return false;
 }
 
+//  Whether a pattern reads the runs deleted by prefix runs before.
+static bool readsDeletedRuns(const re::RE * re) {
+    return usesExternal(re, DeletedRunEndName) || usesExternal(re, NotDeletedRunEndName) || usesExternal(re, DeletedRunAfterName);
+}
+
 //  The pattern of matchPattern: the text, after a lookbehind of the before
 //  context and followed by a lookahead of the after context.
 static re::RE * contextPattern(re::RE * engineBefore, re::RE * engineAfter, const std::vector<re::RE *> & text) {
@@ -13129,11 +13172,13 @@ StreamSet * RulePipelineBuilder::matchPattern(re::RE * engineBefore, re::RE * en
         if (spans) *spans = f->second.second;
         return f->second.first;
     }
-    if (mBytes) {
+    if (mBytes && !readsDeletedRuns(pattern)) {
         StreamSet * const matches = byteMatches(pattern, spans);
         mEngineMatches.emplace(key, std::make_pair(matches, spans ? *spans : nullptr));
         return matches;
     }
+    //  (In the hybrid, a pattern reading the deleted runs: on its text decoded.)
+    if (mBytes) U21 = bytesU21();
     //  The engine marks a match at an offset after its last character (e.g. 1
     //  for a pattern ending with a zero-width lookahead): shift the marks back.
     const PreparedRE prepared = prepareRE(pattern, spans ? spanOptions() : engineOptions());
@@ -13167,7 +13212,10 @@ StreamSet * RulePipelineBuilder::matchStarts(re::RE * engineBefore, re::RE * eng
     if (auto f = mEngineMatches.find(key); f != mEngineMatches.end()) return f->second.first;
     StreamSet * const starts = mP.CreateStreamSet(1);
     mEngineMatches.emplace(key, std::make_pair(starts, nullptr));
-    if (mBytes) {
+    //  (In the hybrid, a pattern reading the deleted runs: on its text decoded.)
+    if (mBytes && readsDeletedRuns(startsPattern(engineBefore, engineAfter, text, false))) {
+        U21 = bytesU21();
+    } else if (mBytes) {
         //  (The hybrid, see selectorGroup: the ends of the matches of a text of
         //  single characters, moved back to their first characters; otherwise,
         //  the starts by the engine on the bytes.)
@@ -16296,6 +16344,15 @@ private:
     std::string mGroupLabel;
     StreamSet * conversionGroup(const ldml::TransformStep & step, StreamSet * Basis, bool count);
     StreamSet * prefixRunsGroup(const ldml::TransformStep & step, StreamSet * Basis);
+    //  The positions following a run deleted by the prefix runs of the step
+    //  before, and the characters followed by one, one position per character
+    //  (as RulePipelineBuilder::mDeletedRunEnds and mDeletedRunAfter), for the
+    //  blocking marks of this step (by the hybrid); and those of this step's
+    //  prefix runs, for the next (past :: Null ;).
+    StreamSet * mDeletedRunEnds = nullptr;
+    StreamSet * mDeletedRunAfter = nullptr;
+    StreamSet * mNextDeletedRunEnds = nullptr;
+    StreamSet * mNextDeletedRunAfter = nullptr;
     //  Shape groups in UTF-8 mode (see UTF8PipelineBuilder::transform): a
     //  transform applied by them as a whole, the passes of a conversion group
     //  planned by them, and the choice of the segments applied by them for the
@@ -16318,8 +16375,9 @@ private:
 //  positions of their texts (with correction kernels: before contexts matched
 //  against the converted text, as the strings of the selectors), and of
 //  MultipleCaptureMultipleReplacement rules whose captures stay in place, with no
-//  insertion rules, and no contexts that need the streams of xlit's marks (run
-//  ends, deleted runs) in the engine.
+//  insertion rules, and no contexts that need the run ends of xlit's marks in
+//  the engine.  (The runs deleted by prefix runs before, for blocking marks,
+//  are given to it, see UTF8PipelineBuilder::prefixRunsGroup.)
 static std::string hybridProblem(const ldml::TransformStep & step) {
     if (step.kind != ldml::TransformStep::Kind::Conversion) return "not a conversion group";
     for (const ldml::MultipleCaptureMultipleReplacementSet & set : step.captureReplacements) {
@@ -16337,10 +16395,7 @@ static std::string hybridProblem(const ldml::TransformStep & step) {
     if (step.hasFrontLetters || step.frontLettersEnd) return "front-letter revisits";
     auto externals = [&](re::RE * before, re::RE * after) {
         re::RE * const p = contextPattern(before, after, {re::makeCC(UCD::UnicodeSet(0, 0x10FFFF), &cc::Unicode)});
-        for (const std::string & name : {FilterRunEndName, DeletedRunEndName, NotDeletedRunEndName, DeletedRunAfterName}) {
-            if (usesExternal(p, name)) return true;
-        }
-        return false;
+        return usesExternal(p, FilterRunEndName);
     };
     for (const ldml::StringRule & r : step.stringRules) {
         const size_t n = r.text.size(), m = r.replacement.size();
@@ -16363,34 +16418,21 @@ static std::string hybridProblem(const ldml::TransformStep & step) {
 //  by the regular plan).  With bounded, the groups that are not line-bound too.
 static std::string entityStepProblem(const TransformAnalysis & a, size_t i, bool bounded);
 static std::string selectionFigures(const TransformAnalysis & a, size_t i, bool utf8);
+static std::string utf8StepProblem(const ldml::TransformRegistry & registry, TransformAnalyzer & analyzer,
+                                   const ldml::TransformStep & step, bool bounded,
+                                   const TransformAnalysis * a = nullptr, bool entities = false);
 //  Why a step of prefix runs cannot be applied in UTF-8 mode (see
 //  UTF8PipelineBuilder::prefixRunsGroup), or "".  Prefix runs that delete
 //  (an empty A, or the characters of texts S of several characters after
 //  the first) with no replacement of more than one character leave the runs
-//  they deleted to the steps after them, for their blocking marks, which only
-//  Unicode mode gives (see RulePipelineBuilder::prefixRunsGroup): such a step
-//  is in UTF-8 mode only where the step of a (its analysis) that would read
-//  them, the first after it other than Any-Null and prefix runs (whose own
-//  deleted runs carry those before them), has no blocking marks.  (Without a,
-//  as where a transform is checked as a whole, it is not.)
-static bool deletedRunsRead(const ldml::TransformRegistry & registry, const TransformAnalysis * a, const ldml::TransformStep & step) {
-    if (a == nullptr) return true;
-    const std::vector<ldml::TransformStep> & steps = a->plan.steps;
-    if (&step < steps.data() || &step >= steps.data() + steps.size()) return true;
-    for (size_t j = static_cast<size_t>(&step - steps.data()) + 1; j < steps.size(); j++) {
-        const ldml::TransformStep & next = steps[j];
-        if (next.kind == ldml::TransformStep::Kind::Transform) {
-            const ldml::TransformEntry * const e = registry.lookup(next.transform.getText());
-            if (!next.filter && e && e->canonicalName == "Any-Null") continue;
-            return false;
-        }
-        if (!next.prefixRuns.empty()) continue;
-        return hasBlockingMarks(next);
-    }
-    return false;
-}
-static std::string utf8PrefixRunProblem(const ldml::TransformRegistry & registry, const ldml::TransformStep & step,
-                                        const TransformAnalysis * a) {
+//  they deleted to the step that reads them (the first after them other than
+//  Any-Null and prefix runs, whose own deleted runs carry those before them),
+//  for its blocking marks: UTF-8 mode gives them only to a step in UTF-8 mode
+//  (by the hybrid), through prefix runs in UTF-8 mode, so such a step is in
+//  UTF-8 mode only where those are.  (Without a, its analysis, as where a
+//  transform is checked as a whole, it is not.)
+static std::string utf8PrefixRunProblem(const ldml::TransformRegistry & registry, TransformAnalyzer & analyzer,
+                                        const ldml::TransformStep & step, bool bounded, const TransformAnalysis * a) {
     if (!UTF8PrefixRuns) return "off";
     bool deletes = false;
     size_t maxLength = 0;
@@ -16399,17 +16441,34 @@ static std::string utf8PrefixRunProblem(const ldml::TransformRegistry & registry
         deletes |= pr.replacement.empty() || pr.run.size() > 1;
         maxLength = std::max(maxLength, pr.replacement.size());
     }
-    if (deletes && maxLength <= 1 && deletedRunsRead(registry, a, step)) {
-        return "only deleting, for the blocking marks of a step after them";
+    if (!deletes || maxLength > 1) return "";
+    const std::string reading = "only deleting, for the blocking marks of a step after them";
+    if (a == nullptr) return reading;
+    const std::vector<ldml::TransformStep> & steps = a->plan.steps;
+    if (&step < steps.data() || &step >= steps.data() + steps.size()) return reading;
+    for (size_t j = static_cast<size_t>(&step - steps.data()) + 1; j < steps.size(); j++) {
+        const ldml::TransformStep & next = steps[j];
+        if (next.kind == ldml::TransformStep::Kind::Transform) {
+            const ldml::TransformEntry * const e = registry.lookup(next.transform.getText());
+            if (!next.filter && e && e->canonicalName == "Any-Null") continue;
+            return "";
+        }
+        if (!next.prefixRuns.empty()) {
+            if (!utf8PrefixRunProblem(registry, analyzer, next, bounded, a).empty()) return reading + ", through prefix runs in Unicode mode";
+            continue;
+        }
+        if (!hasBlockingMarks(next)) return "";
+        const std::string why = utf8StepProblem(registry, analyzer, next, bounded, a);
+        return why.empty() ? "" : reading + ", in Unicode mode (" + why + ")";
     }
     return "";
 }
 static std::string utf8StepProblem(const ldml::TransformRegistry & registry, TransformAnalyzer & analyzer,
                                    const ldml::TransformStep & step, bool bounded,
-                                   const TransformAnalysis * a = nullptr, bool entities = false) {
+                                   const TransformAnalysis * a, bool entities) {
     //  (A group the entity plan applies, in the hybrid: with entities, the step
-    //  is one of a's, see entityStepProblem.)
-    if (entities && a && step.kind == ldml::TransformStep::Kind::Conversion) {
+    //  is one of a's, see entityStepProblem; not with blocking marks.)
+    if (entities && a && step.kind == ldml::TransformStep::Kind::Conversion && !hasBlockingMarks(step)) {
         const size_t i = static_cast<size_t>(&step - a->plan.steps.data());
         if (i < a->plan.steps.size() && entityStepProblem(*a, i, bounded && !groupLineBound(step)).empty()) return "";
     }
@@ -16435,13 +16494,20 @@ static std::string utf8StepProblem(const ldml::TransformRegistry & registry, Tra
         return "";
     }
     if (!step.prefixRuns.empty()) {
-        const std::string why = utf8PrefixRunProblem(registry, step, a);
+        const std::string why = utf8PrefixRunProblem(registry, analyzer, step, bounded, a);
         return why.empty() ? "" : "prefix runs (" + why + ")";
     }
     if (!step.deferred.empty() || !step.copyCaptures.empty()) return "deferred rules";
     if (!step.chainRevisitRules.empty()) return "chain revisits";
     if (!step.markRunEditRules.empty()) return "mark run edits";
     if (step.hasFrontLetters || step.frontLettersEnd) return "front-letter revisits";
+    //  (Blocking marks, read from the runs deleted by the prefix runs before:
+    //  only by the hybrid, which is given them, see UTF8PipelineBuilder::
+    //  hybridGroup.)
+    if (hasBlockingMarks(step)) {
+        const std::string why = HybridGroups ? hybridProblem(step) : "off";
+        return why.empty() ? "" : "blocking marks; hybrid: " + why;
+    }
     kernel::UTF8_CharMap map;
     std::string why;
     //  (A character map bounds its contexts by the regions, see utf8Applies;
@@ -16903,6 +16969,11 @@ StreamSet * UTF8PipelineBuilder::applyAnalysis(const std::string & name, const T
     const bool outermost = mDepth++ == 0;
     const bool invokedWithFilter = mInvokedWithFilter;
     mInvokedWithFilter = false;
+    //  (The deleted runs of the steps of the transform invoking this one, kept
+    //  for them.)
+    StreamSet * const deletedRunEnds = mDeletedRunEnds, * const nextDeletedRunEnds = mNextDeletedRunEnds;
+    StreamSet * const deletedRunAfter = mDeletedRunAfter, * const nextDeletedRunAfter = mNextDeletedRunAfter;
+    mDeletedRunEnds = mNextDeletedRunEnds = mDeletedRunAfter = mNextDeletedRunAfter = nullptr;
     //  (--only-group: without the filter, see TransformAnalysis::onlyStep.)
     const bool filter = a.plan.filter && a.onlyStep < 0;
     if (filter) {
@@ -16949,6 +17020,10 @@ StreamSet * UTF8PipelineBuilder::applyAnalysis(const std::string & name, const T
         }
         if (unicodeEnd[i]) {
             const size_t j = unicodeEnd[i];
+            //  (Deleted runs are not given to a Unicode segment: those whose
+            //  runs are read are in UTF-8 mode only with their readers, see
+            //  utf8PrefixRunProblem.)
+            mDeletedRunEnds = mNextDeletedRunEnds = mDeletedRunAfter = mNextDeletedRunAfter = nullptr;
             mFrames->begin(i, j, mRegistry);
             Basis = unicodeSegment(name + "U" + std::to_string(++mSegments), a, i, j, Basis);
             mFrames->end();
@@ -16969,6 +17044,15 @@ StreamSet * UTF8PipelineBuilder::applyAnalysis(const std::string & name, const T
             continue;
         }
         mFrames->begin(i, i + 1, mRegistry);
+        //  (The positions of the runs deleted by prefix runs, for the step after
+        //  them, past :: Null ;, as in Unicode mode.)
+        const ldml::TransformEntry * const used = step.kind == ldml::TransformStep::Kind::Transform
+                                                  ? mRegistry.lookup(step.transform.getText()) : nullptr;
+        if (step.filter || used == nullptr || used->canonicalName != "Any-Null") {
+            mDeletedRunEnds = mNextDeletedRunEnds;
+            mDeletedRunAfter = mNextDeletedRunAfter;
+            mNextDeletedRunEnds = mNextDeletedRunAfter = nullptr;
+        }
         if (step.kind == ldml::TransformStep::Kind::Transform) {
             if (step.filter) pushFilter(step.filterSet, Basis);
             mInvokedWithFilter = step.filter != nullptr;
@@ -16989,7 +17073,7 @@ StreamSet * UTF8PipelineBuilder::applyAnalysis(const std::string & name, const T
                              << (notByEntities.empty() && EntityGroups == cl::boolOrDefault::BOU_UNSET ? " (selected: " + selectionFigures(a, i, true) + ")" : "")
                              << "\n";
             }
-            if (entityGroupsOn() && notByEntities.empty()) {
+            if (entityGroupsOn() && notByEntities.empty() && !hasBlockingMarks(step)) {
                 const size_t kernels = mP.getNumOfKernelCalls();
                 Basis = entityHybridGroup(a.entityGroups[a.entityGroupOfStep[i]], Basis, mBounded && !groupLineBound(step));
                 if (outermost && mGroupCounts && groupRules(step) > 0) mGroupCounts->push_back({groupRules(step), mP.getNumOfKernelCalls() - kernels});
@@ -17004,6 +17088,10 @@ StreamSet * UTF8PipelineBuilder::applyAnalysis(const std::string & name, const T
     mFrames->exit();
     if (filter) popFilter();
     mDepth--;
+    mDeletedRunEnds = deletedRunEnds;
+    mNextDeletedRunEnds = nextDeletedRunEnds;
+    mDeletedRunAfter = deletedRunAfter;
+    mNextDeletedRunAfter = nextDeletedRunAfter;
     return Basis;
 }
 
@@ -17131,7 +17219,8 @@ StreamSet * UTF8PipelineBuilder::hybridGroup(const ldml::TransformStep & step, S
     mMasks.restore(std::vector<TransformMask>(byteMasks));
     std::vector<TransformMask> masks = unicodeMasks(Basis);
     std::vector<std::u32string> strings;
-    StreamSet * const selectors = unicode().selectorGroup(mGroupLabel, step, ones, masks, bytes, strings);
+    StreamSet * const selectors = unicode().selectorGroup(mGroupLabel, step, ones, masks, bytes, strings,
+                                                          mDeletedRunEnds, mDeletedRunAfter);
     mMasks.restore(std::move(byteMasks));
     if (selectors == nullptr) return Basis;
     StreamSet * const atBytes = mP.CreateStreamSet(selectors->getNumElements());
@@ -17252,6 +17341,48 @@ StreamSet * UTF8PipelineBuilder::prefixRunsGroup(const ldml::TransformStep & ste
     P.CreateKernelCall<UTF8PrefixRunRotate>(layout.lengths, Basis, Starts, Runs, Ends, Carried, Selectors, Rotated, Moved);
     PositionMap positions;
     StreamSet * const Result = UTF8_SelectorPipeline(P, strings, Rotated, Moved, &positions);
+    //  Runs deleted (with no replacement of more than one character): their
+    //  positions, for the blocking marks of the next step, as in Unicode mode
+    //  (see RulePipelineBuilder::prefixRunsGroup), one position per character:
+    //  the characters deleted (with the selector of "", at their last bytes)
+    //  compressed by the index, each replaced by at most one character.
+    const auto empty = std::find(strings.begin(), strings.end(), std::u32string());
+    const bool longer = std::any_of(strings.begin(), strings.end(), [](const std::u32string & a) {return a.size() > 1;});
+    if (empty != strings.end() && !longer) {
+        StreamSet * const index = P.CreateStreamSet(1, 1);
+        P.CreateKernelCall<UTF8_index>(Rotated, index);
+        StreamSet * const deletedBytes = P.CreateStreamSet(1);
+        P.CreateKernelCall<SelectorIs>(Moved, static_cast<unsigned>(empty - strings.begin()) + 1, deletedBytes);
+        StreamSet * const Delete = P.CreateStreamSet(1);
+        FilterByMask(P, index, deletedBytes, Delete);
+        StreamSet * const keep = P.CreateStreamSet(1);
+        Invert(P, Delete, keep);
+        StreamSet * const moved = P.CreateStreamSet(1);
+        P.CreateKernelCall<KeptAfterDeleted>(Delete, moved);
+        StreamSet * const movedKept = P.CreateStreamSet(1);
+        FilterByMask(P, keep, moved, movedKept);
+        mNextDeletedRunEnds = P.CreateStreamSet(1);
+        P.CreateKernelCall<ShiftForward>(movedKept, mNextDeletedRunEnds, 1);
+        mNextDeletedRunAfter = movedKept;
+        auto either = [&](StreamSet * a, StreamSet * b) {
+            StreamSet * const r = P.CreateStreamSet(1);
+            OrCombine(P, a, b, r);
+            return r;
+        };
+        //  (Those of prefix runs before, carried through these deletions.)
+        if (mDeletedRunAfter) {
+            StreamSet * const afterKept = P.CreateStreamSet(1);
+            FilterByMask(P, keep, mDeletedRunAfter, afterKept);
+            mNextDeletedRunAfter = either(mNextDeletedRunAfter, afterKept);
+        }
+        if (mDeletedRunEnds) {
+            StreamSet * const carried = P.CreateStreamSet(1);
+            P.CreateKernelCall<AfterDeletedCarried>(mDeletedRunEnds, Delete, carried);
+            StreamSet * const carriedKept = P.CreateStreamSet(1);
+            FilterByMask(P, keep, carried, carriedKept);
+            mNextDeletedRunEnds = either(mNextDeletedRunEnds, carriedKept);
+        }
+    }
     return inStep(Staged(Result, std::move(positions)));
 }
 
@@ -17266,10 +17397,13 @@ StreamSet * UTF8PipelineBuilder::conversionGroup(const ldml::TransformStep & ste
         if (count && mGroupCounts) mGroupCounts->push_back({groupRules(step), mP.getNumOfKernelCalls() - kernels});
         return Basis;
     }
-    if (!utf8CharMap(step, map, reason, &contextual, &contextualChars)) {
+    //  (Blocking marks, read from the runs deleted by the prefix runs before:
+    //  by the hybrid, see utf8StepProblem.)
+    const bool marks = hasBlockingMarks(step);
+    if (marks || !utf8CharMap(step, map, reason, &contextual, &contextualChars)) {
         //  A group with string rules, by its DivCode plan on the UTF-8 code units.
-        const ldml::DivCodePlan plan = utf8DivCodePlan(step);
-        if ((mBounded && !groupLineBound(step)) || !DivCodeGroups || !divCodeApplies(plan)) {
+        const ldml::DivCodePlan plan = marks ? ldml::DivCodePlan() : utf8DivCodePlan(step);
+        if (marks || (mBounded && !groupLineBound(step)) || !DivCodeGroups || !divCodeApplies(plan)) {
             if (!HybridGroups || !hybridProblem(step).empty()) llvm::report_fatal_error(llvm::StringRef("xlit: not in UTF-8 mode: ") + reason);
             Basis = hybridGroup(step, Basis);
             if (count && mGroupCounts && groupRules(step) > 0) mGroupCounts->push_back({groupRules(step), mP.getNumOfKernelCalls() - kernels});

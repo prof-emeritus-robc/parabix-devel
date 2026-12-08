@@ -163,16 +163,23 @@ What runs on code units:
   in which the If does not hold would be lost. P of several characters
   (`tsu~ → | ts`) is its last character where the others (literal characters
   of known lengths) precede it, by advances on the bytes. Prefix runs that only
-  delete are in UTF-8 mode unless a later step reads the runs they deleted,
-  for its blocking marks (`deletedRunsRead`: the first step after them other
-  than Any-Null and prefix runs has blocking marks), which only Unicode mode
-  gives.
+  delete give the runs they deleted to the step that reads them, for its
+  blocking marks (the first step after them other than Any-Null and prefix
+  runs, whose own deleted runs carry them, `AfterDeletedCarried`), one
+  position per character, as in Unicode mode: the characters deleted are those
+  with the selector of "", compressed by the UTF-8 index. That step is applied
+  by the hybrid (not the character map, DivCode or its entity plan), whose
+  classes are already one position per character (`NotAfterDeletedRuns`); its
+  patterns that read the runs deleted are matched by the engine on the text
+  decoded (`bytesU21`, once for the group), as the engine takes the externals
+  of its client only on a source of Unicode. Prefix runs whose reader needs a
+  Unicode segment stay in one with it (`utf8PrefixRunProblem`).
 
 Still in Unicode segments: capture rules whose captures are reversed or moved,
 capture sets whose spans the engine cannot give exactly on the bytes, contexts
 that read xlit's own marks, insertion rules, characters of several subgroups,
-prefix runs that only delete where a step after them reads the runs they
-deleted (for its blocking marks), single-character rules with before contexts on the converted text
+prefix runs that only delete before a step reading the runs they deleted
+that is not in UTF-8 mode, single-character rules with before contexts on the converted text
 or not sequences of sets, deferred rules and transforms applied by shape
 groups. The design chosen for moving them (decisions in character space,
 text in byte space) is the hybrid's; the alternatives were DivCode for each
@@ -734,8 +741,6 @@ Deva-Latn from 398 to 290 kernels.
 ## 11. Open work
 
 - **UTF-8 mode for the rest** (§3): captures moved or reversed, insertion rules,
-  prefix runs that only delete where a step after them reads the runs they
-  deleted (the deleted-run marks on the bytes: it-am, it-ja, ja_Latn-ru),
   several subgroups, the
   remaining before contexts, deferred rules and shape groups still need Unicode
   segments.
@@ -761,7 +766,9 @@ Deva-Latn from 398 to 290 kernels.
   Khmr-Latn/UNGEGN (texts S of two characters) is also wholly in UTF-8 mode,
   and about as fast; ja_Latn-ko, ro_FONIPA-ja, sk_FONIPA-ja,
   ro-ja and sk-ja (prefix runs that only delete, with no step reading the runs
-  deleted) are wholly in UTF-8 mode and 2-6% faster.
+  deleted) are wholly in UTF-8 mode and 2-6% faster; it-am, it-ja and
+  ja_Latn-ru (whose groups after them read the runs deleted, by the hybrid)
+  are wholly in UTF-8 mode, about as fast, 2% slower and 2% faster.
 - **Deferred rules** are exact only for chains of up to `--deferred-rule-rounds`
   triggers that reach back to each other.
 - **Regions:** adjacent regions are not separated by the engine; function calls by

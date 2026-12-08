@@ -341,10 +341,11 @@ static cl::opt<bool> HybridGroups("hybrid-groups",
              "segments)"),
     cl::init(true), cl::cat(XlitStrategyOptions));
 static cl::opt<bool> UTF8PrefixRuns("utf8-prefix-runs",
-    cl::desc("In UTF-8 mode, apply the prefix runs (of P of one character, not only deleting) to the bytes: "
-             "each run P S^n rotated to S^n P, then each S replaced by its A (default off: the transforms it puts "
-             "wholly in UTF-8 mode are slower, see doc/xlit.md §11)"),
-    cl::init(false), cl::cat(XlitStrategyOptions));
+    cl::desc("In UTF-8 mode, apply the prefix runs (other than those that only delete runs a later step reads, "
+             "for its blocking marks) to the bytes: "
+             "each run P S^n rotated to S^n P, then each S replaced by its A (default on; --utf8-prefix-runs=0 for "
+             "Unicode segments, faster for the Ethi-Latn transforms, see doc/xlit.md §11)"),
+    cl::init(true), cl::cat(XlitStrategyOptions));
 static cl::opt<bool> CheckUTF8Masks("check-utf8-masks",
     cl::desc("In UTF-8 mode, check that every mask gives all the bytes of a character the same bit (doc/xlit.md §4) "
              "after each filter and each step, and report each mask that does not (exit status 3)"),
@@ -10800,7 +10801,8 @@ private:
 //  into variants whose sets each have characters of one length, so that each
 //  set of a variant is at a fixed byte offset in it.  Classes (marked at the
 //  first bytes of the characters): the sets P of the sub-families, then the
-//  sets of the variants.
+//  sets of the variants, then the characters before P (of P of several
+//  characters).
 //  The variants of a text S of prefix runs in UTF-8 mode (see
 //  UTF8PrefixRunLayout): each set split by the lengths of its characters in
 //  UTF-8, a variant for each choice of a part of each (each part with its
@@ -10830,6 +10832,11 @@ struct UTF8PrefixRunLayout {
     struct Sub {
         unsigned family;
         unsigned k;             // the length of the characters of its P, in bytes
+        //  P of several characters (see ldml::PrefixRun::prefix): the
+        //  characters before its last (the class of each, and its length in
+        //  bytes), which must precede it; its last character stays in place
+        //  (A is empty).
+        std::vector<std::pair<unsigned, unsigned>> prefix;
     };
     struct Text {
         std::vector<unsigned> sets;     // its sets (indices among the sets S)
@@ -10860,7 +10867,10 @@ struct UTF8PrefixRunLayout {
     }
     std::string signature() const {
         std::string sig = std::to_string(sets) + "_" + std::to_string(selectBits) + "_" + std::to_string(deleted);
-        for (const Sub & s : subs) sig += "_p" + std::to_string(s.family) + "." + std::to_string(s.k);
+        for (const Sub & s : subs) {
+            sig += "_p" + std::to_string(s.family) + "." + std::to_string(s.k);
+            for (const auto & q : s.prefix) sig += "<" + std::to_string(q.first) + ":" + std::to_string(q.second);
+        }
         for (const std::vector<Text> & c : classTexts) {
             sig += "_c";
             for (const Text & t : c) {
@@ -10968,8 +10978,20 @@ protected:
             return any;
         };
         //  The first bytes of the characters of P (within the mask) of each sub-family.
+        //  (P of several characters: its last where the others precede it.)
+        auto within = [&](PabloAST * x) {return mask ? pb.createAnd(x, mask) : x;};
         std::vector<PabloAST *> pFirst(numSubs);
-        for (unsigned g = 0; g < numSubs; g++) pFirst[g] = mask ? pb.createAnd(classes[g], mask) : classes[g];
+        for (unsigned g = 0; g < numSubs; g++) {
+            const std::vector<std::pair<unsigned, unsigned>> & prefix = L.subs[g].prefix;
+            PabloAST * preceded = nullptr;
+            for (const auto & q : prefix) {
+                PabloAST * const here = within(classes[q.first]);
+                preceded = preceded ? pb.createAnd(here, preceded) : here;
+                preceded = pb.createAdvance(preceded, q.second);
+            }
+            pFirst[g] = within(classes[g]);
+            if (preceded) pFirst[g] = pb.createAnd(pFirst[g], preceded);
+        }
         //  The characters of P of some sub-families (of run class c and length index li).
         auto pOf = [&](PabloBuilder & b, size_t c, unsigned li, const std::function<bool(unsigned)> & which) {
             PabloAST * p = nullptr;
@@ -16345,19 +16367,41 @@ static std::string selectionFigures(const TransformAnalysis & a, size_t i, bool 
 //  UTF8PipelineBuilder::prefixRunsGroup), or "".  Prefix runs that delete
 //  (an empty A, or the characters of texts S of several characters after
 //  the first) with no replacement of more than one character leave the runs
-//  they deleted to the step after them, for its blocking marks, which only
-//  Unicode mode gives (see RulePipelineBuilder::prefixRunsGroup).
-static std::string utf8PrefixRunProblem(const ldml::TransformStep & step) {
+//  they deleted to the steps after them, for their blocking marks, which only
+//  Unicode mode gives (see RulePipelineBuilder::prefixRunsGroup): such a step
+//  is in UTF-8 mode only where the step of a (its analysis) that would read
+//  them, the first after it other than Any-Null and prefix runs (whose own
+//  deleted runs carry those before them), has no blocking marks.  (Without a,
+//  as where a transform is checked as a whole, it is not.)
+static bool deletedRunsRead(const ldml::TransformRegistry & registry, const TransformAnalysis * a, const ldml::TransformStep & step) {
+    if (a == nullptr) return true;
+    const std::vector<ldml::TransformStep> & steps = a->plan.steps;
+    if (&step < steps.data() || &step >= steps.data() + steps.size()) return true;
+    for (size_t j = static_cast<size_t>(&step - steps.data()) + 1; j < steps.size(); j++) {
+        const ldml::TransformStep & next = steps[j];
+        if (next.kind == ldml::TransformStep::Kind::Transform) {
+            const ldml::TransformEntry * const e = registry.lookup(next.transform.getText());
+            if (!next.filter && e && e->canonicalName == "Any-Null") continue;
+            return false;
+        }
+        if (!next.prefixRuns.empty()) continue;
+        return hasBlockingMarks(next);
+    }
+    return false;
+}
+static std::string utf8PrefixRunProblem(const ldml::TransformRegistry & registry, const ldml::TransformStep & step,
+                                        const TransformAnalysis * a) {
     if (!UTF8PrefixRuns) return "off";
     bool deletes = false;
     size_t maxLength = 0;
     for (const ldml::PrefixRun & pr : step.prefixRuns) {
-        if (!pr.prefix.empty()) return "P of several characters";
         if (utf8TextVariants(pr.run).empty()) return "texts S with too many combinations of UTF-8 lengths";
         deletes |= pr.replacement.empty() || pr.run.size() > 1;
         maxLength = std::max(maxLength, pr.replacement.size());
     }
-    if (deletes && maxLength <= 1) return "only deleting, for the blocking marks of the step after them";
+    if (deletes && maxLength <= 1 && deletedRunsRead(registry, a, step)) {
+        return "only deleting, for the blocking marks of a step after them";
+    }
     return "";
 }
 static std::string utf8StepProblem(const ldml::TransformRegistry & registry, TransformAnalyzer & analyzer,
@@ -16391,7 +16435,7 @@ static std::string utf8StepProblem(const ldml::TransformRegistry & registry, Tra
         return "";
     }
     if (!step.prefixRuns.empty()) {
-        const std::string why = utf8PrefixRunProblem(step);
+        const std::string why = utf8PrefixRunProblem(registry, step, a);
         return why.empty() ? "" : "prefix runs (" + why + ")";
     }
     if (!step.deferred.empty() || !step.copyCaptures.empty()) return "deferred rules";
@@ -16681,7 +16725,7 @@ static bool allUTF8Transform(const ldml::TransformRegistry & registry, Transform
     for (const ldml::TransformStep & step : a.plan.steps) {
         if (!all) break;
         if (byShapes[static_cast<size_t>(&step - a.plan.steps.data())] >= 0) continue;
-        if (!allUTF8Step(registry, analyzer, step, bounded)) all = false;
+        if (!allUTF8Step(registry, analyzer, step, bounded, &a)) all = false;
         //  (A transform by its shape groups within the transform's filter: in
         //  Unicode mode where their passes cannot be applied within it, see
         //  utf8StepProblem.)
@@ -17110,6 +17154,7 @@ StreamSet * UTF8PipelineBuilder::prefixRunsGroup(const ldml::TransformStep & ste
     std::vector<std::vector<std::vector<UCD::UnicodeSet>>> familyTexts;
     std::vector<std::vector<unsigned>> familySelectors;
     std::vector<std::u32string> strings;
+    std::vector<std::vector<UCD::UnicodeSet>> prefixes;     // of each family
     auto stringNumber = [&](const std::u32string & a) {
         auto g = std::find(strings.begin(), strings.end(), a);
         if (g == strings.end()) {
@@ -17120,14 +17165,15 @@ StreamSet * UTF8PipelineBuilder::prefixRunsGroup(const ldml::TransformStep & ste
     };
     UTF8PrefixRunLayout layout;
     for (const ldml::PrefixRun & pr : step.prefixRuns) {
-        if (!pr.prefix.empty()) llvm::report_fatal_error("xlit: prefix runs not applicable in UTF-8 mode");
         auto f = std::find(firsts.begin(), firsts.end(), pr.first);
         if (f == firsts.end()) {
             firsts.push_back(pr.first);
             familyTexts.emplace_back();
             familySelectors.emplace_back();
+            prefixes.push_back(pr.prefix);
             f = firsts.end() - 1;
         }
+        if (prefixes[f - firsts.begin()] != pr.prefix) llvm::report_fatal_error("xlit: prefix runs of the same P with different characters before it");
         familyTexts[f - firsts.begin()].push_back(pr.run);
         familySelectors[f - firsts.begin()].push_back(stringNumber(pr.replacement));
         //  (The characters of a text after its first are deleted.)
@@ -17178,6 +17224,16 @@ StreamSet * UTF8PipelineBuilder::prefixRunsGroup(const ldml::TransformStep & ste
     }
     std::sort(layout.lengths.begin(), layout.lengths.end());
     for (const UCD::UnicodeSet & s : runSets) ccs.push_back(re::makeCC(s, &cc::Unicode));
+    //  The characters before P (of P of several characters: one character each).
+    for (UTF8PrefixRunLayout::Sub & sub : layout.subs) {
+        for (const UCD::UnicodeSet & c : prefixes[sub.family]) {
+            if (c.count() != 1) llvm::report_fatal_error("xlit: prefix runs not applicable in UTF-8 mode");
+            const UCD::codepoint_t cp = c.min_codepoint();
+            const unsigned length = cp < 0x80 ? 1 : cp < 0x800 ? 2 : cp < 0x10000 ? 3 : 4;
+            sub.prefix.emplace_back(static_cast<unsigned>(ccs.size()), length);
+            ccs.push_back(re::makeCC(c, &cc::Unicode));
+        }
+    }
     unsigned bits = 0;
     while ((strings.size() >> bits) != 0) bits++;
     layout.selectBits = bits;

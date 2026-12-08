@@ -146,8 +146,8 @@ What runs on code units:
   compressed by its index, `TitlecasePositions` spread back to the final bytes;
   then the `tc` and `lc` character maps where they apply, the second's
   positions kept in step with the first's changes as a tracked stream.
-- **Prefix runs** (`--utf8-prefix-runs`, default off, see §11; [xlit-revisits.md](xlit-revisits.md))
-  with P of one character, rotate-then-convert: each run `P S^n` becomes
+- **Prefix runs** (`--utf8-prefix-runs`, default on, see §11; [xlit-revisits.md](xlit-revisits.md))
+  rotate-then-convert: each run `P S^n` becomes
   `S^n P` with the same bytes (no position inserted or deleted, so the masks
   are unchanged), then each text S becomes its A by selectors (A at its first
   character, the others deleted). P is split by the UTF-8 length k of its
@@ -160,13 +160,19 @@ What runs on code units:
   bits of the family's number along the run; `UTF8PrefixRunRotate` shifts the
   bytes of S back by k (`Lookahead`) and writes P's bytes at the end. The
   runs start at P's first byte: an advance inside the kernel's If from a block
-  in which the If does not hold would be lost.
+  in which the If does not hold would be lost. P of several characters
+  (`tsu~ → | ts`) is its last character where the others (literal characters
+  of known lengths) precede it, by advances on the bytes. Prefix runs that only
+  delete are in UTF-8 mode unless a later step reads the runs they deleted,
+  for its blocking marks (`deletedRunsRead`: the first step after them other
+  than Any-Null and prefix runs has blocking marks), which only Unicode mode
+  gives.
 
 Still in Unicode segments: capture rules whose captures are reversed or moved,
 capture sets whose spans the engine cannot give exactly on the bytes, contexts
 that read xlit's own marks, insertion rules, characters of several subgroups,
-prefix runs with P of several characters or that only delete (the step
-after them reads the runs they deleted, for its blocking marks), single-character rules with before contexts on the converted text
+prefix runs that only delete where a step after them reads the runs they
+deleted (for its blocking marks), single-character rules with before contexts on the converted text
 or not sequences of sets, deferred rules and transforms applied by shape
 groups. The design chosen for moving them (decisions in character space,
 text in byte space) is the hybrid's; the alternatives were DivCode for each
@@ -728,8 +734,9 @@ Deva-Latn from 398 to 290 kernels.
 ## 11. Open work
 
 - **UTF-8 mode for the rest** (§3): captures moved or reversed, insertion rules,
-  prefix runs with P of several characters, or that only delete (the
-  deleted-run marks of the step after them on the bytes), several subgroups, the
+  prefix runs that only delete where a step after them reads the runs they
+  deleted (the deleted-run marks on the bytes: it-am, it-ja, ja_Latn-ru),
+  several subgroups, the
   remaining before contexts, deferred rules and shape groups still need Unicode
   segments.
 - **Compile time of very large groups**: am_Ethi-am_Ethi/Geminate (7,718 string
@@ -747,12 +754,14 @@ Deva-Latn from 398 to 290 kernels.
 - **Choice of Unicode mode** for a transform of large DivCode groups or dense
   expansions in bytes (Halfwidth-Fullwidth is slower in UTF-8 mode: every ASCII
   character becomes 3 bytes). With prefix runs in UTF-8 mode (`--utf8-prefix-runs`,
-  off by default for this reason), the Ethi-Latn
+  on by default), the Ethi-Latn
   transforms are wholly in UTF-8 mode and about 5% slower than with their
   prefix runs and the group after them in a Unicode segment: that group's
   DivCode Translate kernel costs about twice as much on the bytes.
-  Khmr-Latn/UNGEGN (texts S of two characters) is also wholly in UTF-8 mode
-  with the option, and about as fast.
+  Khmr-Latn/UNGEGN (texts S of two characters) is also wholly in UTF-8 mode,
+  and about as fast; ja_Latn-ko, ro_FONIPA-ja, sk_FONIPA-ja,
+  ro-ja and sk-ja (prefix runs that only delete, with no step reading the runs
+  deleted) are wholly in UTF-8 mode and 2-6% faster.
 - **Deferred rules** are exact only for chains of up to `--deferred-rule-rounds`
   triggers that reach back to each other.
 - **Regions:** adjacent regions are not separated by the engine; function calls by

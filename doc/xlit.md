@@ -147,21 +147,26 @@ What runs on code units:
   then the `tc` and `lc` character maps where they apply, the second's
   positions kept in step with the first's changes as a tracked stream.
 - **Prefix runs** (`--utf8-prefix-runs`, default off, see §11; [xlit-revisits.md](xlit-revisits.md))
-  with P and the texts S of one character, rotate-then-convert: each run
-  `P S^n` becomes `S^n P` with the same bytes (no position inserted or deleted,
-  so the masks are unchanged), then each S becomes its A by selectors. P is
-  split by the UTF-8 length k of its characters, so that the rotation is a
-  fixed shift: `UTF8PrefixRunMarks` finds the runs (`MatchStar` over the bytes
-  of S), carries P's k bytes to the run's end and each selector bit along the
-  runs of the families with it; `UTF8PrefixRunRotate` shifts the bytes of S
-  back by k (`Lookahead`) and writes P's bytes at the end.
+  with P of one character, rotate-then-convert: each run `P S^n` becomes
+  `S^n P` with the same bytes (no position inserted or deleted, so the masks
+  are unchanged), then each text S becomes its A by selectors (A at its first
+  character, the others deleted). P is split by the UTF-8 length k of its
+  characters, so that the rotation is a fixed shift, and each text S into
+  variants whose sets have characters of one length, so that each set is at
+  a fixed byte offset (`utf8TextVariants`). `UTF8PrefixRunMarks` finds the
+  matches of the texts by lookaheads at those offsets and the runs as
+  `PrefixRuns` does (`MatchStar` over the bytes within matches, up to a match
+  end not followed by another), carries P's k bytes to the run's end and the
+  bits of the family's number along the run; `UTF8PrefixRunRotate` shifts the
+  bytes of S back by k (`Lookahead`) and writes P's bytes at the end. The
+  runs start at P's first byte: an advance inside the kernel's If from a block
+  in which the If does not hold would be lost.
 
 Still in Unicode segments: capture rules whose captures are reversed or moved,
 capture sets whose spans the engine cannot give exactly on the bytes, contexts
 that read xlit's own marks, insertion rules, characters of several subgroups,
-prefix runs with texts S of several characters, P of several characters or
-that only delete (the step after them reads the runs they deleted, for its
-blocking marks), single-character rules with before contexts on the converted text
+prefix runs with P of several characters or that only delete (the step
+after them reads the runs they deleted, for its blocking marks), single-character rules with before contexts on the converted text
 or not sequences of sets, deferred rules and transforms applied by shape
 groups. The design chosen for moving them (decisions in character space,
 text in byte space) is the hybrid's; the alternatives were DivCode for each
@@ -723,7 +728,7 @@ Deva-Latn from 398 to 290 kernels.
 ## 11. Open work
 
 - **UTF-8 mode for the rest** (§3): captures moved or reversed, insertion rules,
-  prefix runs with texts S or P of several characters, or that only delete (the
+  prefix runs with P of several characters, or that only delete (the
   deleted-run marks of the step after them on the bytes), several subgroups, the
   remaining before contexts, deferred rules and shape groups still need Unicode
   segments.
@@ -746,6 +751,8 @@ Deva-Latn from 398 to 290 kernels.
   transforms are wholly in UTF-8 mode and about 5% slower than with their
   prefix runs and the group after them in a Unicode segment: that group's
   DivCode Translate kernel costs about twice as much on the bytes.
+  Khmr-Latn/UNGEGN (texts S of two characters) is also wholly in UTF-8 mode
+  with the option, and about as fast.
 - **Deferred rules** are exact only for chains of up to `--deferred-rule-rounds`
   triggers that reach back to each other.
 - **Regions:** adjacent regions are not separated by the engine; function calls by

@@ -61,24 +61,6 @@ An entry is removed when its bug is fixed; the fixing commit says so.
 
 ## xlit
 
-- **it-ja and it-am match some before contexts against the source text**
-  (issue
-  [#35](https://github.com/prof-emeritus-robc/parabix-devel/issues/35)). When
-  a subgroup yields to a string rule (`wholeGroup &= !yields(g)` in
-  `tools/ldml/xlit.cpp`), the group gets no whole-group correction kernel,
-  and contexts such as `[:^Letter:] { sa → サ ;` and `ッ { cia → チャ ;` are
-  matched against the text before conversion. `--plan` still reports them as
-  matched against the converted text, without a warning. Reproduce:
-
-  ```
-  printf 'àsa\nfaccia\n' | xlit --use-ICU=0 it-ja      # アサ, ファッチア
-  printf 'àsa\nfaccia\n' | xlit '--use-ICU=.*' it-ja   # アザ, ファッチャ (ICU)
-  ```
-
-  *Last confirmed:* 2026-12-02 at `459433eb7`: on 5,000 random Italian-like
-  lines, it-ja differs from ICU on 169 lines and it-am on 140, all of them
-  these two cases.
-
 - **`--capture-strings=0` within a global filter adds a gemination mark in
   am_FONIPA-am** (issue
   [#49](https://github.com/prof-emeritus-robc/parabix-devel/issues/49)). The

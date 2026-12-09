@@ -4693,16 +4693,74 @@ static void translateCaptureContexts(ldml::TransformPlan & plan) {
     }
 }
 
+//  Whether a rule (or subgroup) that yields to the earlier rules of its group at
+//  the same position (see ldml::TransformStep::stringPriority, subgroupPriority)
+//  may be decided in a correction kernel, its before context matched against
+//  the converted text: the kernel tests the earlier rules as FusedYields (with
+//  --fused-priority), their contexts fused contexts, matched against the text
+//  itself.  ICU, having tried an earlier rule first, matches its before context
+//  against the converted text, so that context must be one that the conversions
+//  of the group cannot make match differently there (see
+//  convertedContextMatters); its text and after context are in the text not
+//  yet converted, as the kernel sees them.
+static bool exactFusedYields(const ldml::TransformStep & step, const std::vector<const ldml::ConversionRule *> & earlier,
+                             const std::vector<ConversionOutcome> & outcomes) {
+    if (!FusedPriority) return false;
+    for (const ldml::ConversionRule * e : earlier) {
+        re::RE * before = nullptr;
+        re::RE * after = nullptr;
+        bool found = false;
+        for (const ldml::StringRule & sr : step.stringRules) {
+            if (sr.rule != e) continue;
+            before = sr.engineBefore;
+            after = sr.engineAfter;
+            found = true;
+            break;
+        }
+        for (size_t g = 0; g < step.subgroups.size() && !found; g++) {
+            const auto & of = step.subgroups[g].sourceRules;
+            if (std::find(of.begin(), of.end(), e) == of.end()) continue;
+            before = step.subgroups[g].engineBefore;
+            after = step.subgroups[g].engineAfter;
+            found = true;
+        }
+        FusedContexts b, a;
+        if (!found || !fusedContexts(before, true, b) || !fusedContexts(after, false, a)) return false;
+        if (convertedContextMatters(b, outcomes)) return false;
+    }
+    return true;
+}
+
+//  Whether the subgroups of a group that yield to earlier rules may be in a
+//  correction kernel with all the rules of the group (see exactFusedYields).
+static bool subgroupYieldsExact(const ldml::TransformStep & step, const std::vector<ConversionOutcome> & outcomes) {
+    for (const auto & p : step.subgroupPriority) {
+        if (!p.empty() && !exactFusedYields(step, p, outcomes)) return false;
+    }
+    return true;
+}
+
+//  Whether a string rule's before context may be matched against the converted
+//  text as far as its priority goes: it yields to no earlier rule, or the
+//  kernel tests those exactly (see exactFusedYields).
+static bool priorityAllowsConverted(const ldml::TransformStep & step, size_t r, const std::vector<ConversionOutcome> & outcomes) {
+    return r >= step.stringPriority.size() || step.stringPriority[r].empty()
+           || exactFusedYields(step, step.stringPriority[r], outcomes);
+}
+
 //  A group with string rules whose before contexts its conversions may make
 //  match differently in the converted text (against which ICU matches them),
 //  and which must be selected (an overlap order) or whose coverage other rules
 //  need, is applied by one correction kernel with all its rules (see wholeGroup
 //  in RulePipelineBuilder::conversionGroup).  Where that cannot be (too many
 //  rules for --whole-group-rules, MultipleCaptureMultipleReplacement rules
-//  selected with them, or subgroups yielding to earlier rules), the contexts
-//  are matched against the text itself, which may give another result: the
-//  pipeline then warns (see RulePipelineBuilder::conversionGroup), with this
-//  reason, the first such rule and why the group cannot be in one kernel.
+//  selected with them, or subgroups yielding to earlier rules that the kernel
+//  cannot test exactly, see exactFusedYields), the contexts are matched against
+//  the text itself, which may give another result: the pipeline then warns (see
+//  RulePipelineBuilder::conversionGroup), with this reason, the first such rule
+//  and why the group cannot be in one kernel.  (A string rule yielding to
+//  earlier rules not tested exactly is matched against the text itself in any
+//  case, with a warning of its own: not counted here.)
 static std::string wholeGroupProblem(const ldml::TransformStep & step) {
     if (!CorrectionKernels || step.stringRules.empty()) return "";
     const std::vector<ConversionOutcome> outcomes = conversionOutcomes(step);
@@ -4720,7 +4778,7 @@ static std::string wholeGroupProblem(const ldml::TransformStep & step) {
     size_t convertedRules = 0;
     for (size_t r = 0; r < step.stringRules.size(); r++) {
         const ldml::StringRule & rule = step.stringRules[r];
-        if (r < step.stringPriority.size() && !step.stringPriority[r].empty()) continue;
+        if (!priorityAllowsConverted(step, r, outcomes)) continue;
         bool emptyText = rule.text.empty();
         for (const UCD::UnicodeSet & chars : rule.text) emptyText |= chars.empty();
         if (emptyText) continue;
@@ -4740,8 +4798,9 @@ static std::string wholeGroupProblem(const ldml::TransformStep & step) {
     } else if (!step.captureReplacements.empty() && (step.jointSelection || step.sequentialSelection || !needCoverage)) {
         why = "MultipleCaptureMultipleReplacement rules are selected with the string rules of its group";
     } else {
-        for (size_t g = 0; g < step.subgroups.size() && why.empty(); g++) {
-            if (g < step.subgroupPriority.size() && !step.subgroupPriority[g].empty()) why = "a subgroup of its group yields to earlier rules";
+        if (!subgroupYieldsExact(step, outcomes)) {
+            why = "a subgroup of its group yields to earlier rules whose contexts the kernel cannot match exactly "
+                  "(not fused contexts, a before context that may match differently in the converted text, or --fused-priority=0)";
         }
     }
     if (why.empty()) return "";
@@ -4888,14 +4947,24 @@ static void printBeforeContextNotes(const ldml::TransformStep & step) {
         }
     }
     const bool needCoverage = (step.coverStringRules || hasConvertedSubgroup(step, outcomes)) && changingMappings;
-    for (const ldml::CharMapSubgroup & s : step.subgroups) {
+    //  (A subgroup or string rule yielding to earlier rules, only where the
+    //  kernel tests these exactly: see exactFusedYields.)
+    for (size_t g = 0; g < step.subgroups.size(); g++) {
+        const ldml::CharMapSubgroup & s = step.subgroups[g];
         FusedContexts before;
         if (s.engineBefore && fusedContexts(s.engineBefore, true, before, true) && convertedContextMatters(before, outcomes)) {
-            toolio::out() << "    before context matched against the converted text: [" << s.contextKey << "]\n";
+            if (g >= step.subgroupPriority.size() || step.subgroupPriority[g].empty()
+                    || exactFusedYields(step, step.subgroupPriority[g], outcomes)) {
+                toolio::out() << "    before context matched against the converted text: [" << s.contextKey << "]\n";
+            } else {
+                toolio::out() << "    warning: the before context [" << s.contextKey << "] may match differently in the converted text "
+                             << "(its rules yield to earlier rules that cannot be tested exactly there)\n";
+            }
         }
     }
     bool wholeGroup = false;
-    auto convertedString = [&](const ldml::StringRule & sr) {
+    //  (Its before context may match differently in the converted text.)
+    auto contextConverted = [&](const ldml::StringRule & sr) {
         FusedContexts before, after;
         //  (An after context the fused kernels cannot match, matched by the engine:
         //  see FusedStringRule::afterMatch.)
@@ -4903,11 +4972,20 @@ static void printBeforeContextNotes(const ldml::TransformStep & step) {
         return sr.engineBefore && fusedContexts(sr.engineBefore, true, before, true) && afterOk
                && convertedContextMatters(before, outcomes);
     };
-    const size_t convertedRules = std::count_if(step.stringRules.begin(), step.stringRules.end(), convertedString);
+    auto convertedString = [&](size_t r) {
+        return contextConverted(step.stringRules[r]) && priorityAllowsConverted(step, r, outcomes);
+    };
+    size_t convertedRules = 0;
+    for (size_t r = 0; r < step.stringRules.size(); r++) convertedRules += convertedString(r) ? 1 : 0;
     const bool fits = wholeGroupFits(step, convertedRules)
-        && (step.captureReplacements.empty() || (!step.jointSelection && !step.sequentialSelection && needCoverage));
-    for (const ldml::StringRule & sr : step.stringRules) {
-        if (convertedString(sr)) {
+        && (step.captureReplacements.empty() || (!step.jointSelection && !step.sequentialSelection && needCoverage))
+        && subgroupYieldsExact(step, outcomes);
+    for (size_t r = 0; r < step.stringRules.size(); r++) {
+        const ldml::StringRule & sr = step.stringRules[r];
+        if (contextConverted(sr) && !convertedString(r)) {
+            toolio::out() << "    warning: the before context of " << ldml::printRule(sr.rule)
+                         << " may match differently in the converted text (it yields to earlier rules that cannot be tested exactly there)\n";
+        } else if (convertedString(r)) {
             wholeGroup |= (!step.stringOrder.empty() || needCoverage) && fits;
             if ((step.stringOrder.empty() && !needCoverage) || fits) {
                 toolio::out() << "    before context matched against the converted text: " << ldml::printRule(sr.rule) << "\n";
@@ -13914,11 +13992,13 @@ Staged RulePipelineBuilder::conversionGroup(const ldml::TransformStep & step, St
         }
     }
     //  The string rules applied only where earlier ones do not match at their
-    //  first positions (see ldml::TransformStep::stringPriority), with their
-    //  before contexts matched against the text as it is: matched by the fused
-    //  kernels, with the earlier rules (see FusedYield), where the contexts of
-    //  these are fused contexts (--fused-priority); otherwise their matches are
-    //  given to the kernels (see engineFirsts).  Likewise the subgroups.
+    //  first positions (see ldml::TransformStep::stringPriority): matched by the
+    //  fused kernels, with the earlier rules (see FusedYield), where the contexts
+    //  of these are fused contexts (--fused-priority); otherwise their matches
+    //  are given to the kernels (see engineFirsts).  Likewise the subgroups.
+    //  Their before contexts are matched against the converted text (in a
+    //  correction kernel) only where the kernel tests the earlier rules exactly
+    //  (see exactFusedYields); otherwise against the text as it is.
     auto prioritized = [&](size_t r) {return r < step.stringPriority.size() && !step.stringPriority[r].empty();};
     auto yields = [&](size_t g) {return g < step.subgroupPriority.size() && !step.subgroupPriority[g].empty();};
     //  An earlier rule as a FusedYield, if its contexts are fused contexts.
@@ -13948,11 +14028,22 @@ Staged RulePipelineBuilder::conversionGroup(const ldml::TransformStep & step, St
         }
         return true;
     };
+    //  The FusedYields of the earlier rules, if the kernel tests them exactly with
+    //  a before context matched against the converted text.
+    auto exactYields = [&](const std::vector<const ldml::ConversionRule *> & earlier, std::vector<FusedYield> & ys) -> bool {
+        return fusedYields(earlier, ys) && exactFusedYields(step, earlier, outcomes);
+    };
     std::vector<std::vector<FusedYield>> stringYields(numStringRules);
     for (size_t r = 0; r < numStringRules; r++) {
         if (prioritized(r)) {
-            fusedMatch[r] = fusedMatch[r] && fusedYields(step.stringPriority[r], stringYields[r]);
-            convertible[r] = false;
+            const bool fused = fusedYields(step.stringPriority[r], stringYields[r]);
+            fusedMatch[r] = fusedMatch[r] && fused;
+            if (convertible[r] && !(fused && exactFusedYields(step, step.stringPriority[r], outcomes))) {
+                convertible[r] = false;
+                llvm::errs() << "xlit: warning: " << mTransformLabel << ": a before context matched against the text itself, "
+                             << "where ICU matches it against the converted text: " << ldml::printRule(step.stringRules[r].rule)
+                             << "  (it yields to earlier rules that cannot be tested exactly in the converted text)\n";
+            }
         }
     }
     std::vector<bool> correctedString(numStringRules, false);
@@ -14039,7 +14130,7 @@ Staged RulePipelineBuilder::conversionGroup(const ldml::TransformStep & step, St
                                 : step.stringRules[r].replacement;
         fr.before = befores[r];
         fr.after = afters[r];
-        if (fusedMatch[r]) fr.yields = stringYields[r];
+        if (fusedMatch[r] || convertible[r]) fr.yields = stringYields[r];
         return fr;
     };
     //  (With regions, the positions of the regions instead; see FusedRulesConfig::region.)
@@ -14872,10 +14963,14 @@ Staged RulePipelineBuilder::conversionGroup(const ldml::TransformStep & step, St
         //  (The MultipleCaptureMultipleReplacement rules are applied before, where they
         //  are not selected with the string rules, and the kernel applies the rest where
         //  their matches do not cover the text, given their results; not with a
-        //  sequential selection, from the text as it is.  Nor are the subgroups that
-        //  yield to string rules known to the kernel, see yields.)
+        //  sequential selection, from the text as it is.  The subgroups that yield
+        //  to earlier rules do so in the kernel, which must test these exactly: see
+        //  exactFusedYields.)
         if (!step.captureReplacements.empty() && (step.jointSelection || step.sequentialSelection || !needCoverage)) wholeGroup = false;
-        for (size_t g = 0; g < step.subgroups.size(); g++) wholeGroup &= !yields(g);
+        for (size_t g = 0; g < step.subgroups.size() && wholeGroup; g++) {
+            std::vector<FusedYield> ys;
+            if (yields(g) && !maps[g].empty()) wholeGroup = exactYields(step.subgroupPriority[g], ys);
+        }
         //  (Otherwise the contexts are matched against the text itself, which may
         //  give another result than ICU's: not silently, see wholeGroupProblem.)
         bool anyConvertible = false;
@@ -14931,6 +15026,10 @@ Staged RulePipelineBuilder::conversionGroup(const ldml::TransformStep & step, St
             if (maps[g].empty()) continue;
             FusedSubgroup fg;
             fg.mappings = selectorMappings(maps[g]);
+            //  (Where it yields to earlier rules, tested exactly, see wholeGroup.)
+            if (yields(g) && !exactYields(step.subgroupPriority[g], fg.yields)) {
+                llvm::report_fatal_error("xlit: a subgroup of a whole-group correction kernel yields to rules it cannot test");
+            }
             FusedContexts starBefore;
             const bool fusedAfter = fusedContexts(subgroup.engineAfter, false, fg.after);
             if (fusedContexts(subgroup.engineBefore, true, starBefore, true) && convertedContextMatters(starBefore, outcomes)) {
@@ -14952,7 +15051,18 @@ Staged RulePipelineBuilder::conversionGroup(const ldml::TransformStep & step, St
                 UCD::UnicodeSet all;
                 for (const ldml::CharMapping & m : maps[g]) all = all + m.chars;
                 fg.match = static_cast<int>(config.sources.size());
-                config.sources.push_back(FusedMatchSource{matchPositions(subgroup.engineBefore, subgroup.engineAfter, {all}, U21), 0});
+                StreamSet * positions = matchPositions(subgroup.engineBefore, subgroup.engineAfter, {all}, U21);
+                if (yields(g)) {
+                    //  (Not where an earlier rule it yields to matches: the kernel
+                    //  applies the yields only to the subgroups it matches.)
+                    fg.yields.clear();
+                    StreamSet * earlier = nullptr;
+                    for (const ldml::ConversionRule * e : step.subgroupPriority[g]) earlier = combine(earlier, earlierFirsts(e), true);
+                    StreamSet * const notEarlier = P.CreateStreamSet(1);
+                    Invert(P, earlier, notEarlier);
+                    positions = combine(positions, notEarlier, false);
+                }
+                config.sources.push_back(FusedMatchSource{positions, 0});
             }
             config.subgroups.push_back(std::move(fg));
         }
@@ -15564,11 +15674,13 @@ Staged RulePipelineBuilder::conversionGroup(const ldml::TransformStep & step, St
                 fg.mappings = selectorMappings(maps[g]);
                 {
                     //  (With insertion rules, a before context may also see the texts
-                    //  inserted.)
+                    //  inserted.  A subgroup yielding to earlier rules, where the
+                    //  kernel tests these exactly: see exactFusedYields.)
                     FusedContexts starBefore, after;
-                    if (correct && !yields(g) && subgroup.engineBefore
+                    if (correct && subgroup.engineBefore
                             && fusedContexts(subgroup.engineBefore, true, starBefore, true)
-                            && (!step.insertions.empty() || convertedContextMatters(starBefore, outcomes))) {
+                            && (!step.insertions.empty() || convertedContextMatters(starBefore, outcomes))
+                            && (!yields(g) || exactYields(step.subgroupPriority[g], fg.yields))) {
                         fg.before = starBefore;
                         fg.converted = true;
                         if (fusedContexts(subgroup.engineAfter, false, after)) {

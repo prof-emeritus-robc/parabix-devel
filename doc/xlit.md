@@ -347,6 +347,14 @@ itself):
   If on its candidates, its cover setup too.
 - **Insertion rules** in such a group insert after the converted text of their
   character, and the group's before contexts see the insertion.
+- **Rules left to priority** (`TransformStep::stringPriority`,
+  `subgroupPriority`: a rule or subgroup that applies only where earlier rules
+  do not match at the same position, as in it-ja and it-am) stay in the kernel:
+  it tests the earlier rules as `FusedYield`s against the text not yet
+  converted. That is exact only if their before contexts cannot match
+  differently in the converted text (`exactFusedYields`, with
+  `--fused-priority`). Otherwise the yielding rule's context is matched against
+  the text itself, and both the pipeline and `--plan` warn (issue #35).
 
 Why a `While` loop works here: a Pablo `Advance` inside a loop takes the
 previous block's carry only in the first iteration, so a loop is correct across

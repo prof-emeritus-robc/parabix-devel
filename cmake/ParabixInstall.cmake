@@ -29,7 +29,8 @@
 #   share/parabix/cldr/              the CLDR transforms read by xlit and
 #                                    ldml_trules (third_party/cldr: LICENSE,
 #                                    UPSTREAM.md, common/transforms)
-#   share/doc/parabix/               READMEs and licenses
+#   share/doc/parabix/               READMEs and licenses; doc/: the user
+#                                    documents they link to
 #
 # System-wide object cache (PARABIX_INSTALL_SCOPE=System): the tools read
 # PARABIX_SYSTEM_OBJECT_CACHE_DIR (by default /var/cache/parabix, or
@@ -139,6 +140,7 @@ set(PARABIX_OWNED_DIRS
     ${CMAKE_INSTALL_DATADIR}/parabix/cldr
     ${PARABIX_RECORD_DIR}
     ${CMAKE_INSTALL_DATADIR}/parabix
+    ${CMAKE_INSTALL_DOCDIR}/doc
     ${CMAKE_INSTALL_DOCDIR})
 set(PARABIX_PREWARM_SCRIPT ${CMAKE_INSTALL_DATADIR}/parabix/prewarm.sh)
 configure_file(${CMAKE_CURRENT_LIST_DIR}/ParabixUninstall.cmake.in ${PROJECT_BINARY_DIR}/ParabixUninstall.cmake @ONLY)
@@ -171,9 +173,20 @@ install(TARGETS cachejanitord
 install(FILES
         ${PROJECT_SOURCE_DIR}/README.md
         ${PROJECT_SOURCE_DIR}/README-icgrep.md
+        ${PROJECT_SOURCE_DIR}/README-xlit.md
+        ${PROJECT_SOURCE_DIR}/README-csv.md
+        ${PROJECT_SOURCE_DIR}/README-transcoding.md
+        ${PROJECT_SOURCE_DIR}/README-utilities.md
         ${PROJECT_SOURCE_DIR}/LICENSE
         ${PROJECT_SOURCE_DIR}/LLVM-LICENSE.txt
     DESTINATION ${CMAKE_INSTALL_DOCDIR}
+    COMPONENT runtime)
+# The user documents the READMEs link to, at the same relative paths
+install(FILES
+        ${PROJECT_SOURCE_DIR}/doc/README.md
+        ${PROJECT_SOURCE_DIR}/doc/install.md
+        ${PROJECT_SOURCE_DIR}/doc/using-the-tools.md
+    DESTINATION ${CMAKE_INSTALL_DOCDIR}/doc
     COMPONENT runtime)
 install(FILES ${PROJECT_SOURCE_DIR}/third_party/cldr/LICENSE
     DESTINATION ${CMAKE_INSTALL_DOCDIR}

@@ -1,10 +1,9 @@
 # icgrep
-> This is the open-source version of `icgrep 1.x`
 
 icgrep is a very fast regular expression search program, particularly for complex regular expressions. It is also a very capable engine, supporting most common regular expression syntax and many useful command line options.
 
 ### Usage
-`icgrep 1.0` is designed to offer substantial Unicode support, meeting **all** the Unicode Level 1 requirements of UTS #18, the Unicode Technical Standard for regular expressions.  Development of `icgrep 2.0` is on track to meet the Unicode level 2 requirements of UTS #18.
+icgrep offers substantial Unicode support, meeting **all** the Unicode Level 1 requirements of UTS #18, the Unicode Technical Standard for regular expressions. <!-- Level 2 status: to be written. -->
 
 ##### Regex matching
 
@@ -35,9 +34,9 @@ The output options follow GNU grep, with the differences noted here.
 
 ### Build
 
-`icgrep` is one of the tools available on `Parabix`. Check the [README.md](README.md) file for more information.
+`icgrep` is one of the tools available on `Parabix`. See the quick start in [README.md](README.md); `make -j8 install-icgrep` builds and installs it alone.
 
 ### License
 
-LLVM files are governed by the LLVM Release License in [LLVM-LICENSE.txt](LLVM-LICENSE.txt). `icgrep` is governed by Open Software License 3.0 in [OSL-3.0.txt](OSL-3.0.txt).
+LLVM files are governed by the LLVM Release License in [LLVM-LICENSE.txt](LLVM-LICENSE.txt). `icgrep` is governed by the Open Software License 3.0, in [LICENSE](LICENSE).
 

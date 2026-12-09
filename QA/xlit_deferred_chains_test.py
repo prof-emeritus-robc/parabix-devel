@@ -16,9 +16,11 @@
 #  and applied z at the 11th s and later: the cases with 11 or more.)  The
 #  second set has the triggers apart, through the repetition a* of the
 #  capture, which the before contexts reach through.  Each round replaces one
-#  trigger of a chain, so the runs have --deferred-rule-rounds=16, more than
-#  the longest chain.  The expected results are ICU's (createFromRules, each
-#  line a text).
+#  trigger of a chain, so the runs in rounds (--deferred-rule-single-pass=0)
+#  have --deferred-rule-rounds=16, more than the longest chain.  The cases are
+#  also run as the rules are applied by default, in one pass (DeferredSequential),
+#  exact for chains of any length.  The expected results are ICU's
+#  (createFromRules, each line a text).
 #
 #  xlit_deferred_chains_test.py <xlit binary> [--extended-testing]
 
@@ -75,17 +77,21 @@ def check(xlit, tmp, name, rules_text, cases):
     if ": implementable" not in text.split("\n")[0] or "warning" in text or "deferred rules (2" not in text:
         failures += 1
         print("FAIL %s: the rules are not implementable as deferred rules without warnings\n%s" % (name, text))
-    run = subprocess.run([xlit, "--use-ICU=0", "--lines", "--deferred-rule-rounds=16", "--rules-file=" + rules, input],
-                         capture_output=True)
-    if run.returncode != 0:
+    if "(applied in one pass)" not in text:
         failures += 1
-        print("FAIL %s: exit status %d\n%s" % (name, run.returncode, run.stderr.decode("utf-8", "replace")))
-        return failures
-    got = run.stdout.decode("utf-8", "replace").split("\n")
-    for i, (line, want) in enumerate(cases):
-        if i >= len(got) or got[i] != want:
+        print("FAIL %s: the deferred rules are not applied in one pass\n%s" % (name, text))
+    for mode in (["--deferred-rule-single-pass=0", "--deferred-rule-rounds=16"], []):
+        run = subprocess.run([xlit, "--use-ICU=0", "--lines"] + mode + ["--rules-file=" + rules, input], capture_output=True)
+        label = " ".join(mode) if mode else "one pass"
+        if run.returncode != 0:
             failures += 1
-            print("FAIL %s %r:\n  want %r\n  got  %r" % (name, line, want, got[i] if i < len(got) else None))
+            print("FAIL %s (%s): exit status %d\n%s" % (name, label, run.returncode, run.stderr.decode("utf-8", "replace")))
+            continue
+        got = run.stdout.decode("utf-8", "replace").split("\n")
+        for i, (line, want) in enumerate(cases):
+            if i >= len(got) or got[i] != want:
+                failures += 1
+                print("FAIL %s (%s) %r:\n  want %r\n  got  %r" % (name, label, line, want, got[i] if i < len(got) else None))
     return failures
 
 

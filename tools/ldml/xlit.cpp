@@ -271,10 +271,18 @@ static cl::opt<bool> AfterStreams("after-streams",
              "the fused kernels, with its after context found by the engine (one stream for each distinct after context; "
              "FusedStringRule::afterMatch), rather than the whole rule by the engine (default on)"),
     cl::init(true), cl::cat(XlitStrategyOptions));
+static cl::opt<bool> DeferredSinglePass("deferred-rule-single-pass",
+    cl::desc("Apply the rules deferred after the BeforeCaptureCopy rules of a group in one pass, at each trigger in "
+             "turn, where their before contexts allow it (default on; otherwise in rounds, --deferred-rule-rounds)"),
+    cl::init(true), cl::cat(XlitStrategyOptions));
 static cl::opt<unsigned> DeferredRounds("deferred-rule-rounds",
-    cl::desc("Rounds of applying the rules deferred after the BeforeCaptureCopy rules of a group, to the converted text "
-             "(exact for chains of up to this many triggers whose before contexts reach back to each other)"),
+    cl::desc("Rounds of applying the rules deferred after the BeforeCaptureCopy rules of a group, to the converted text, "
+             "where they are not applied in one pass (exact for chains of up to this many triggers whose before "
+             "contexts reach back to each other)"),
     cl::init(8), cl::cat(XlitStrategyOptions));
+//  Why the deferred rules of a group cannot be applied in one pass, or "" (see
+//  DeferredSequential).
+static std::string deferredSinglePassProblem(const ldml::TransformStep & step);
 static cl::opt<bool> RevisitReport("revisit-report", cl::desc("Report each rule with text to revisit, how it is composed and the rules "
                                    "applying to its text to revisit (one JSON object per line), and exit"), cl::cat(XlitDiagnosticOptions));
 static cl::opt<bool> ShowPlan("plan", cl::desc("Report how the transform would be implemented and exit "
@@ -1985,6 +1993,8 @@ static void printPlan(const std::string & label, const TransformAnalysis & a,
                 toolio::out() << "      " << (d.selfReproducing ? "self-reproducing copy: " : d.capture >= 0 ? "copy: " : "")
                              << ldml::printRule(d.rule) << "\n";
             }
+            const std::string problem = deferredSinglePassProblem(step);
+            toolio::out() << "      (applied " << (problem.empty() ? "in one pass" : "in rounds: " + problem) << ")\n";
         }
         for (const ldml::CharMapSubgroup & s : step.subgroups) {
             toolio::out() << "    [" << s.contextKey << "] " << s.rules << " rules, " << s.characters().count() << " characters";
@@ -9739,8 +9749,9 @@ protected:
     }
 };
 
-//  The deferred rules of a group (see ldml::DeferredRule), applied in rounds to
-//  the converted text.  The positions they may write are inserted once, before
+//  The deferred rules of a group (see ldml::DeferredRule), where they are not
+//  applied in one pass (see DeferredSequential), applied in rounds to the
+//  converted text.  The positions they may write are inserted once, before
 //  the rounds: after each trigger, as many as the longest R and copy (reserved,
 //  not live); the rounds then work within them, the text they match being the
 //  live positions (FilterByMask), and their results spread back to the
@@ -10413,6 +10424,461 @@ protected:
 private:
     const std::vector<unsigned> mTextLengths;
     const unsigned mRuleBits;
+};
+
+//  The deferred rules of a group applied in one pass (DeferredSequential), as
+//  ICU applies them: at each trigger in turn, from the left, the first rule
+//  whose text and after context match there (found by the engine, on the
+//  converted text before the deferred rules, as nothing after a trigger has
+//  changed when it is reached) and whose before context matches the text as
+//  converted so far, the replacements at the triggers before it included.
+//  The before contexts are matched right to left, possessively, by a matcher
+//  of their items (sets, repetitions of sets, the text start, and a negated
+//  set as a lookbehind assertion): a group whose before contexts have other
+//  items has its deferred rules applied in rounds (see DeferredPlan).  The
+//  pass is exact for chains of triggers of any length, adjacent or through
+//  other characters.  The positions written are reserved after each trigger,
+//  as for the rounds; the copy of a capture is bounded as there (a repetition
+//  of up to DeferredMaxRun characters: a rule copying a longer one does not
+//  apply, nor does any rule after it, and the trigger is left as it is).
+//
+//  The kernel (DeferredApply) copies the words of the text without a trigger
+//  matched and with nothing pending from the word before whole, and calls
+//  xlit_deferred_word for the others; the matcher keeps the converted text
+//  before the position reached (the characters since the start of the text or
+//  of its region, up to DeferredHistory of them), which it brings up to date
+//  from the words kept by the kernel (DeferredWordSlots of them) when it is
+//  called again.
+struct DeferredItem {
+    enum class Kind {Set, Rep, Start, NotBefore};
+    Kind kind = Kind::Set;
+    UCD::UnicodeSet chars;
+    unsigned lb = 1;
+    unsigned ub = 1;        // (0: unbounded)
+};
+
+struct DeferredSequentialRule {
+    std::vector<DeferredItem> before;   // the before context, P and then C
+    size_t copyFrom = 0;                // the first item of C (with a copy)
+    bool copy = false;
+    int starItem = -1;                  // the repetition of C, bounded by DeferredMaxRun
+    std::u32string replacement;
+    unsigned textLength = 1;
+    unsigned key = 0;                   // the stream of the matches of its text and after context
+};
+
+constexpr unsigned DeferredStreams = 23;        // the codepoint bits, the live positions, the region starts
+constexpr unsigned DeferredLiveStream = 21;
+constexpr unsigned DeferredStartStream = 22;
+constexpr unsigned DeferredWordSlots = 4;
+constexpr size_t DeferredHistory = 4096;
+
+struct DeferredSequential {
+    //  Shared with the kernel: the words of the text (each in slot w mod
+    //  DeferredWordSlots, w its index), and whether the next word must be
+    //  passed to the matcher (a copy to write, or a text to delete, pending).
+    uint64_t words[DeferredWordSlots][DeferredStreams];
+    uint64_t pending = 0;
+    std::vector<DeferredSequentialRule> rules;
+    unsigned numKeys = 0;
+    //  The converted text before the position reached (from the start of the
+    //  text or its region, if anchored), and the position reached.
+    std::vector<char32_t> history;
+    bool anchored = true;
+    uint64_t reached = 0;
+    //  The characters to write in the positions reserved after the trigger
+    //  replaced (from next), and the live positions of its text left to delete.
+    std::u32string fill;
+    size_t next = 0;
+    unsigned skip = 0;
+
+    void reset() {
+        history.clear();
+        anchored = true;
+        reached = 0;
+        fill.clear();
+        next = 0;
+        skip = 0;
+        pending = 0;
+    }
+    void push(char32_t c) {
+        if (history.size() >= 2 * DeferredHistory) {
+            history.erase(history.begin(), history.end() - DeferredHistory);
+            anchored = false;
+        }
+        history.push_back(c);
+    }
+    void restart() {
+        history.clear();
+        anchored = true;
+    }
+    static char32_t codepoint(const uint64_t * w, unsigned j) {
+        char32_t c = 0;
+        for (unsigned b = 0; b < 21; b++) c |= static_cast<char32_t>((w[b] >> j) & 1) << b;
+        return c;
+    }
+    //  The positions from reached up to pos (in words copied whole), into the
+    //  history.
+    void catchUp(uint64_t pos) {
+        if (reached >= pos) return;
+        const uint64_t window = (DeferredWordSlots - 1) * 64;
+        uint64_t from = reached;
+        if (pos - from > window) {
+            history.clear();
+            anchored = false;
+            from = pos - window;
+        }
+        for (uint64_t q = from; q < pos; q++) {
+            const uint64_t * w = words[(q / 64) % DeferredWordSlots];
+            const unsigned j = static_cast<unsigned>(q % 64);
+            if ((w[DeferredStartStream] >> j) & 1) restart();
+            if ((w[DeferredLiveStream] >> j) & 1) push(codepoint(w, j));
+        }
+        reached = pos;
+    }
+    enum class Outcome {NoMatch, Match, Stop};
+    //  The before context of a rule, matched right to left from the end of the
+    //  history, possessively; with a match, the start of its copy.  (Where the
+    //  history is not known far enough back, or the repetition copied is too
+    //  long: Stop, the trigger left as it is.)
+    Outcome matchBefore(const DeferredSequentialRule & r, size_t & copyStart) const {
+        size_t pos = history.size();
+        copyStart = pos;
+        bool tooLong = false;
+        for (size_t i = r.before.size(); i-- > 0; ) {
+            const DeferredItem & item = r.before[i];
+            switch (item.kind) {
+            case DeferredItem::Kind::Start:
+                if (pos > 0) return Outcome::NoMatch;
+                if (!anchored) return Outcome::Stop;
+                break;
+            case DeferredItem::Kind::NotBefore:
+                if (pos == 0) {
+                    if (!anchored) return Outcome::Stop;
+                } else if (item.chars.contains(history[pos - 1])) {
+                    return Outcome::NoMatch;
+                }
+                break;
+            case DeferredItem::Kind::Set:
+                if (pos == 0) return anchored ? Outcome::NoMatch : Outcome::Stop;
+                if (!item.chars.contains(history[pos - 1])) return Outcome::NoMatch;
+                pos--;
+                break;
+            case DeferredItem::Kind::Rep: {
+                unsigned count = 0;
+                while ((item.ub == 0 || count < item.ub) && pos > 0 && item.chars.contains(history[pos - 1])) {
+                    pos--;
+                    count++;
+                }
+                if (pos == 0 && !anchored && (item.ub == 0 || count < item.ub)) return Outcome::Stop;
+                if (count < item.lb) return Outcome::NoMatch;
+                if (static_cast<int>(i) == r.starItem && count > DeferredMaxRun) tooLong = true;
+                break;
+            }
+            }
+            if (r.copy && i == r.copyFrom) copyStart = pos;
+        }
+        return tooLong ? Outcome::Stop : Outcome::Match;
+    }
+    //  A word of the text (in its slot) at pos, of n positions, with the
+    //  matches of the texts and after contexts (bare, at the triggers): the
+    //  word of the result (the codepoint bits and the live positions).
+    void word(uint64_t pos, uint64_t n, const uint64_t * bare, uint64_t * out) {
+        if (pos == 0) reset();
+        catchUp(pos);
+        const uint64_t * w = words[(pos / 64) % DeferredWordSlots];
+        for (unsigned b = 0; b < 22; b++) out[b] = w[b];
+        for (unsigned j = 0; j < n; j++) {
+            const uint64_t bit = uint64_t{1} << j;
+            if (w[DeferredStartStream] & bit) restart();
+            if ((w[DeferredLiveStream] & bit) == 0) {
+                //  A position reserved after a trigger.
+                if (next < fill.size()) {
+                    const char32_t c = fill[next++];
+                    for (unsigned b = 0; b < 21; b++) {
+                        out[b] = (out[b] & ~bit) | (static_cast<uint64_t>((c >> b) & 1) << j);
+                    }
+                    out[DeferredLiveStream] |= bit;
+                    push(c);
+                }
+                continue;
+            }
+            if (skip > 0) {
+                skip--;
+                out[DeferredLiveStream] &= ~bit;
+                continue;
+            }
+            bool replaced = false;
+            bool any = false;
+            for (unsigned k = 0; k < numKeys; k++) any |= (bare[k] & bit) != 0;
+            if (any) {
+                for (const DeferredSequentialRule & r : rules) {
+                    if ((bare[r.key] & bit) == 0) continue;
+                    size_t copyStart = 0;
+                    const Outcome o = matchBefore(r, copyStart);
+                    if (o == Outcome::NoMatch) continue;
+                    if (o == Outcome::Match) {
+                        fill = r.replacement;
+                        if (r.copy) fill.append(history.begin() + copyStart, history.end());
+                        next = 0;
+                        skip = r.textLength - 1;
+                        replaced = true;
+                    }
+                    break;
+                }
+            }
+            if (replaced) {
+                out[DeferredLiveStream] &= ~bit;
+            } else {
+                push(codepoint(w, j));
+            }
+        }
+        reached = pos + n;
+        pending = (next < fill.size() || skip > 0) ? 1 : 0;
+    }
+};
+
+static std::vector<std::unique_ptr<DeferredSequential>> DeferredSequentials;
+
+extern "C" uint64_t * xlit_deferred_slots(uint32_t id) {
+    return &DeferredSequentials[id]->words[0][0];
+}
+
+extern "C" void xlit_deferred_word(uint32_t id, uint64_t pos, uint64_t n, const uint64_t * bare, uint64_t * out) {
+    DeferredSequentials[id]->word(pos, n, bare, out);
+}
+
+//  The items of a before context as the engine matches it, or false.
+static bool deferredItems(const re::RE * re, std::vector<DeferredItem> & items) {
+    auto plainSet = [](const re::CC * cc) {
+        return !ldml::marksFilterRunEnd(*cc) && !ldml::marksFilterRunOutside(*cc)
+               && !ldml::marksDeletedRunBlock(*cc) && !ldml::marksDeletedRunAllow(*cc);
+    };
+    if (const re::CC * cc = dyn_cast<re::CC>(re)) {
+        if (!plainSet(cc)) return false;
+        items.push_back(DeferredItem{DeferredItem::Kind::Set, *cc, 1, 1});
+        return true;
+    } else if (const re::Seq * seq = dyn_cast<re::Seq>(re)) {
+        for (const re::RE * e : *seq) if (!deferredItems(e, items)) return false;
+        return true;
+    } else if (const re::Name * n = dyn_cast<re::Name>(re)) {
+        return n->getDefinition() && deferredItems(n->getDefinition(), items);
+    } else if (const re::Rep * rep = dyn_cast<re::Rep>(re)) {
+        std::vector<DeferredItem> body;
+        if (!deferredItems(rep->getRE(), body) || body.size() != 1 || body[0].kind != DeferredItem::Kind::Set) return false;
+        const unsigned ub = rep->getUB() == re::Rep::UNBOUNDED_REP ? 0 : static_cast<unsigned>(rep->getUB());
+        items.push_back(DeferredItem{DeferredItem::Kind::Rep, body[0].chars, static_cast<unsigned>(rep->getLB()), ub});
+        return true;
+    } else if (isa<re::Start>(re)) {
+        items.push_back(DeferredItem{DeferredItem::Kind::Start, {}, 0, 0});
+        return true;
+    } else if (const re::Assertion * a = dyn_cast<re::Assertion>(re)) {
+        std::vector<DeferredItem> body;
+        if (a->getKind() != re::Assertion::Kind::LookBehind || a->getSense() != re::Assertion::Sense::Negative
+            || !deferredItems(a->getAsserted(), body) || body.size() != 1 || body[0].kind != DeferredItem::Kind::Set) {
+            return false;
+        }
+        items.push_back(DeferredItem{DeferredItem::Kind::NotBefore, body[0].chars, 0, 0});
+        return true;
+    } else if (const re::Alt * alt = dyn_cast<re::Alt>(re)) {
+        UCD::UnicodeSet chars;
+        for (const re::RE * e : *alt) {
+            std::vector<DeferredItem> body;
+            if (!deferredItems(e, body) || body.size() != 1 || body[0].kind != DeferredItem::Kind::Set) return false;
+            chars = chars + body[0].chars;
+        }
+        items.push_back(DeferredItem{DeferredItem::Kind::Set, chars, 1, 1});
+        return true;
+    }
+    return false;
+}
+
+//  The matcher of the deferred rules of a group (see DeferredSequential), or
+//  nullptr with the reason it cannot be made.  (The keys: the stream of the
+//  matches of the text and after context of each rule.)
+static std::unique_ptr<DeferredSequential> deferredSequential(const ldml::TransformStep & step, const std::vector<unsigned> & keys,
+                                                              unsigned numKeys, std::string & reason) {
+    auto m = std::make_unique<DeferredSequential>();
+    m->numKeys = numKeys;
+    for (size_t i = 0; i < step.deferred.size(); i++) {
+        const ldml::DeferredRule & d = step.deferred[i];
+        DeferredSequentialRule r;
+        r.replacement = d.replacement;
+        r.textLength = static_cast<unsigned>(d.text.size());
+        r.key = keys[i];
+        if (d.engineBefore && !deferredItems(ldml::expandedContext(d.engineBefore, Insertions(), DeletionMark), r.before)) {
+            reason = "the before context of " + ldml::printPattern(d.engineBefore) + " is not a sequence of sets and repetitions of sets";
+            return nullptr;
+        }
+        if (d.capture >= 0) {
+            //  C, the last items of the before context: its sets as copyCaptureShape
+            //  found them (a negated set as the first item of the context matched
+            //  as a character), its repetition bounded.
+            const ldml::CopyCapture & c = step.copyCaptures[d.capture];
+            const size_t nc = c.prefix.size() + (c.star ? 1 : 0) + c.suffix.size();
+            if (r.before.size() < nc) {
+                reason = "the capture copied by " + ldml::printPattern(d.engineBefore) + " is not matched item by item";
+                return nullptr;
+            }
+            r.copy = true;
+            r.copyFrom = r.before.size() - nc;
+            size_t k = r.copyFrom;
+            auto setItem = [&](const UCD::UnicodeSet & chars) {
+                DeferredItem & item = r.before[k++];
+                if (item.kind != DeferredItem::Kind::Set && item.kind != DeferredItem::Kind::NotBefore) return false;
+                item = DeferredItem{DeferredItem::Kind::Set, chars, 1, 1};
+                return true;
+            };
+            bool ok = true;
+            for (const UCD::UnicodeSet & s : c.prefix) ok &= setItem(s);
+            if (ok && c.star) {
+                DeferredItem & item = r.before[k];
+                ok = item.kind == DeferredItem::Kind::Rep && item.ub == 0;
+                if (ok) item.chars = c.starSet;
+                r.starItem = static_cast<int>(k++);
+            }
+            for (const UCD::UnicodeSet & s : c.suffix) ok = ok && setItem(s);
+            if (!ok) {
+                reason = "the capture copied by " + ldml::printPattern(d.engineBefore) + " is not matched item by item";
+                return nullptr;
+            }
+        }
+        m->rules.push_back(std::move(r));
+    }
+    return m;
+}
+
+static std::string deferredSinglePassProblem(const ldml::TransformStep & step) {
+    if (!DeferredSinglePass) return "--deferred-rule-single-pass=0";
+    std::string reason;
+    deferredSequential(step, std::vector<unsigned>(step.deferred.size(), 0), 1, reason);
+    return reason;
+}
+
+//  The deferred rules applied in one pass (see DeferredSequential): given the
+//  text (Text: the codepoint bits, the live positions), with the positions
+//  reserved after the triggers, the starts of its regions (Starts, with
+//  bounded regions), and the matches of the texts and after contexts at the
+//  triggers (Bare, within Mask), the text with the triggers replaced (Result:
+//  the codepoint bits, the live positions).  (The rules are those of DeferredSequentials[id], which the
+//  code does not depend on.)
+class DeferredApply final : public MultiBlockKernel {
+public:
+    DeferredApply(LLVMTypeSystemInterface & ts, unsigned id, StreamSet * Text, StreamSet * Starts, StreamSet * Bare, StreamSet * Mask,
+                  StreamSet * Result)
+    : MultiBlockKernel(ts, "DeferredApply" + std::to_string(id) + "_" + std::to_string(Bare->getNumElements()) + (Mask ? "m" : "")
+                           + (Starts ? "s" : ""),
+                       [&] {
+                           Bindings b{Binding{"Text", Text}, Binding{"Bare", Bare}};
+                           if (Starts) b.emplace_back("Starts", Starts);
+                           if (Mask) b.emplace_back("Mask", Mask);
+                           return b;
+                       }(),
+                       {Binding{"Result", Result}}, {}, {}, {}),
+      mId(id), mKeys(Bare->getNumElements()), mMasked(Mask != nullptr), mStarts(Starts != nullptr) {
+        assert(Text->getNumElements() == DeferredStreams - 1);
+        assert(Result->getNumElements() == DeferredStreams - 1);
+        setStride(ts.getBitBlockWidth());
+        addAttribute(SideEffecting());
+    }
+protected:
+    void generateMultiBlockLogic(KernelBuilder & b, Value * const numOfStrides) override {
+        Type * const i64Ty = b.getInt64Ty();
+        Type * const sizeTy = b.getSizeTy();
+        Constant * const W0 = b.getInt64(0);
+        Constant * const W1 = b.getInt64(1);
+        Constant * const W64 = b.getInt64(64);
+        Module * const module = b.getModule();
+        auto toI64 = [&](Value * v) {return b.CreateZExtOrTrunc(v, i64Ty);};
+        auto toSize = [&](Value * v) {return b.CreateZExtOrTrunc(v, sizeTy);};
+        auto lowMask = [&](Value * n) {
+            Value * const full = b.CreateICmpUGE(n, W64);
+            return b.CreateSelect(full, b.getInt64(-1), b.CreateSub(b.CreateShl(W1, b.CreateSelect(full, W0, n)), W1));
+        };
+        PointerType * const ptrTy = PointerType::getUnqual(b.getContext());
+        auto inWordPtr = [&](const char * name, unsigned i, Value * pos) {
+            return b.CreatePointerCast(b.getRawInputPointer(name, b.getInt32(i), toSize(pos)), ptrTy);
+        };
+        auto outWordPtr = [&](unsigned i, Value * pos) {
+            return b.CreatePointerCast(b.getRawOutputPointer("Result", b.getInt32(i), toSize(pos)), ptrTy);
+        };
+        Function * const slotsFn = module->getFunction("xlit_deferred_slots");
+        Function * const wordFn = module->getFunction("xlit_deferred_word");
+        Value * const id = b.getInt32(mId);
+        Value * const slots = b.CreateCall(slotsFn->getFunctionType(), slotsFn, {id});
+        Value * const pendingPtr = b.CreateGEP(i64Ty, slots, b.getInt64(DeferredWordSlots * DeferredStreams));
+        Value * const bareArray = b.CreateAlignedAlloca(ArrayType::get(i64Ty, mKeys), 8, nullptr);
+        Value * const outArray = b.CreateAlignedAlloca(ArrayType::get(i64Ty, DeferredStreams - 1), 8, nullptr);
+
+        Value * const processed = toI64(b.getProcessedItemCount("Text"));
+        Value * const produced = toI64(b.getProducedItemCount("Result"));
+        Value * const accessible = toI64(b.getAccessibleItemCount("Text"));
+        Value * const items = b.CreateUMin(b.CreateMul(toI64(numOfStrides), b.getInt64(b.getBitBlockWidth())), accessible);
+        Value * const words = b.CreateUDiv(b.CreateAdd(items, b.getInt64(63)), W64);
+
+        BasicBlock * const entry = b.GetInsertBlock();
+        BasicBlock * const wordLoop = b.CreateBasicBlock("wordLoop");
+        BasicBlock * const wordBody = b.CreateBasicBlock("wordBody");
+        BasicBlock * const fastWord = b.CreateBasicBlock("fastWord");
+        BasicBlock * const slowWord = b.CreateBasicBlock("slowWord");
+        BasicBlock * const wordNext = b.CreateBasicBlock("wordNext");
+        BasicBlock * const done = b.CreateBasicBlock("done");
+        b.CreateBr(wordLoop);
+
+        b.SetInsertPoint(wordLoop);
+        PHINode * const w = b.CreatePHI(i64Ty, 2);
+        w->addIncoming(W0, entry);
+        b.CreateCondBr(b.CreateICmpULT(w, words), wordBody, done);
+
+        b.SetInsertPoint(wordBody);
+        Value * const P = b.CreateAdd(processed, b.CreateMul(w, W64));
+        Value * const Q = b.CreateAdd(produced, b.CreateMul(w, W64));
+        Value * const n = b.CreateUMin(W64, b.CreateSub(items, b.CreateMul(w, W64)));
+        //  The word, into its slot.
+        Value * const slot = b.CreateMul(b.CreateURem(b.CreateUDiv(P, W64), b.getInt64(DeferredWordSlots)), b.getInt64(DeferredStreams));
+        std::vector<Value *> text;
+        for (unsigned i = 0; i < DeferredStreams; i++) {
+            if (i == DeferredStartStream) {
+                text.push_back(mStarts ? static_cast<Value *>(b.CreateLoad(i64Ty, inWordPtr("Starts", 0, P))) : W0);
+            } else {
+                text.push_back(b.CreateLoad(i64Ty, inWordPtr("Text", i, P)));
+            }
+            b.CreateStore(text.back(), b.CreateGEP(i64Ty, slots, b.CreateAdd(slot, b.getInt64(i))));
+        }
+        Value * const mask = mMasked ? b.CreateLoad(i64Ty, inWordPtr("Mask", 0, P)) : nullptr;
+        Value * any = W0;
+        for (unsigned k = 0; k < mKeys; k++) {
+            Value * m = b.CreateLoad(i64Ty, inWordPtr("Bare", k, P));
+            if (mask) m = b.CreateAnd(m, mask);
+            m = b.CreateAnd(m, lowMask(n));
+            b.CreateStore(m, b.CreateGEP(i64Ty, bareArray, b.getInt64(k)));
+            any = b.CreateOr(any, m);
+        }
+        Value * const pending = b.CreateLoad(i64Ty, pendingPtr);
+        b.CreateCondBr(b.CreateICmpEQ(b.CreateOr(any, pending), W0), fastWord, slowWord);
+
+        b.SetInsertPoint(fastWord);
+        for (unsigned i = 0; i < DeferredStreams - 1; i++) b.CreateStore(text[i], outWordPtr(i, Q));
+        b.CreateBr(wordNext);
+
+        b.SetInsertPoint(slowWord);
+        b.CreateCall(wordFn->getFunctionType(), wordFn, {id, P, n, bareArray, outArray});
+        for (unsigned i = 0; i < DeferredStreams - 1; i++) {
+            b.CreateStore(b.CreateLoad(i64Ty, b.CreateGEP(i64Ty, outArray, b.getInt64(i))), outWordPtr(i, Q));
+        }
+        b.CreateBr(wordNext);
+
+        b.SetInsertPoint(wordNext);
+        w->addIncoming(b.CreateAdd(w, W1), wordNext);
+        b.CreateBr(wordLoop);
+
+        b.SetInsertPoint(done);
+    }
+private:
+    const unsigned mId;
+    const unsigned mKeys;
+    const bool mMasked;
+    const bool mStarts;
 };
 
 //  Where a self-reproducing rule would apply but for its before context (at the
@@ -18937,6 +19403,56 @@ Staged RulePipelineBuilder::deferredRules(const ldml::TransformStep & step, Stre
     //  The bounded regions over the reserved positions (the engine's matches of
     //  each round are on the round's text, compacted to its live positions).
     StreamSet * const reservedRegions = boundedRegions() ? mMasks.mapped(boundedRegions(), positions) : nullptr;
+    //  In one pass (see DeferredSequential), if the before contexts allow it:
+    //  the matches of the texts and after contexts at the triggers, on the text
+    //  before the positions were reserved, spread to them.
+    std::string singlePassProblem;
+    std::unique_ptr<DeferredSequential> sequential =
+        DeferredSinglePass ? deferredSequential(step, matchOf, static_cast<unsigned>(matchKeys.size()), singlePassProblem) : nullptr;
+    if (sequential) {
+        std::vector<StreamSet *> bare;
+        std::vector<std::pair<unsigned, unsigned>> bareOrder;
+        for (size_t key : matchKeys) {
+            const ldml::DeferredRule & d = step.deferred[key];
+            std::vector<re::RE *> ahead;
+            for (size_t k = 1; k < d.text.size(); k++) ahead.push_back(re::makeCC(d.text[k], &cc::Unicode));
+            if (d.engineAfter) ahead.push_back(d.engineAfter);
+            re::RE * const after = ahead.empty() ? nullptr : re::makeSeq(ahead.begin(), ahead.end());
+            bareOrder.emplace_back(static_cast<unsigned>(bare.size()), 0);
+            bare.push_back(matchPattern(nullptr, after, {re::makeCC(d.text.front(), &cc::Unicode)}, U21));
+        }
+        StreamSet * const bareSet = P.CreateStreamSet(bare.size());
+        P.CreateKernelCall<MergeStreamSets>(bare, bareOrder, bareSet);
+        StreamSet * const bareSpread = P.CreateStreamSet(bare.size());
+        SpreadByMask(P, SpreadMask, bareSet, bareSpread);
+        std::vector<std::pair<unsigned, unsigned>> textOrder;
+        for (unsigned b = 0; b < 21; b++) textOrder.emplace_back(0, b);
+        textOrder.emplace_back(1, 0);
+        StreamSet * const textIn = P.CreateStreamSet(DeferredStreams - 1);
+        P.CreateKernelCall<MergeStreamSets>(std::vector<StreamSet *>{X, SpreadMask}, textOrder, textIn);
+        StreamSet * starts = nullptr;
+        if (reservedRegions) {
+            starts = P.CreateStreamSet(1);
+            StreamSet * const follows = P.CreateStreamSet(1);
+            P.CreateKernelCall<RegionEdges>(reservedRegions, starts, follows);
+        }
+        const unsigned id = static_cast<unsigned>(DeferredSequentials.size());
+        DeferredSequentials.push_back(std::move(sequential));
+        StreamSet * const textOut = P.CreateStreamSet(DeferredStreams - 1);
+        Kernel * const apply = P.CreateKernelCall<DeferredApply>(id, textIn, starts, bareSpread, reservedMask, textOut);
+        P.LinkFunction(apply, "xlit_deferred_slots", xlit_deferred_slots);
+        P.LinkFunction(apply, "xlit_deferred_word", xlit_deferred_word);
+        StreamSet * const chars = P.CreateStreamSet(21);
+        std::vector<uint32_t> bits;
+        for (unsigned b = 0; b < 21; b++) bits.push_back(b);
+        P.CreateKernelCall<StreamSelect>(chars, Select(textOut, bits));
+        StreamSet * const liveOut = P.CreateStreamSet(1);
+        P.CreateKernelCall<StreamSelect>(liveOut, Select(textOut, {DeferredLiveStream}));
+        StreamSet * const result = P.CreateStreamSet(21);
+        FilterByMask(P, liveOut, chars, result);
+        positions.remove(liveOut);
+        return Staged(result, std::move(positions));
+    }
     StreamSet * live = SpreadMask;
     //  The positions written by the deferred rules in the rounds so far, and the
     //  blocks written by the self-reproducing rules (see DeferredRuns).

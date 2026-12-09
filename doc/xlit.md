@@ -519,7 +519,7 @@ Shape groups are chosen per segment, by kernel count, before any of these.
 | **SingleCaptureDoubleReplacement** `A (B) C → D $1 E` | B in place; A replaced at the start of each match and C at its end; the engine gives spans and ends, B possessive |
 | **MultipleCaptureMultipleReplacement** sets | the rules' starts by their first characters, by the engine (`MatchStarts`, exact starts), or by the walk of their possessive branches (`WalkBranchStarts`); selected with string rules in `LeftmostMatches` where they may overlap; captures of finitely many lengths expanded; with `--capture-strings`, those whose captures are fixed sequences of sets become string rules keeping the characters of their captures (`StringRule::kept`); variants differing in one character merged (`--capture-variants`) |
 | **Captures out of order** | planned with the captures in order, then `SwapBack` (two of fixed length) or `MoveRegions` (variable length) moves the regions, marked and kept in step |
-| **Captures of before contexts copied** (deferred rules) | `P (C) { T } A → R $1`: applied in rounds over the converted text (`--deferred-rule-rounds`, 8), after the positions they may write are inserted once; runs of a self-reproducing rule (`カヽヽヽ`) at any length (`DeferredRuns`); `DeferredPlan`'s blocking closure by a `While` loop |
+| **Captures of before contexts copied** (deferred rules) | `P (C) { T } A → R $1`: positions they may write reserved once after each trigger; then applied in one pass, as ICU does, by `DeferredApply` (a kernel copying 64-bit words without a matched trigger whole, calling the matcher `DeferredSequential` at the others: at each trigger the first rule whose text and after context the engine matched and whose before context, matched right to left possessively, matches the text converted so far), exact for chains of any length, adjacent (`カヽヾヽヾ`) or through other characters (`ンヽアヽ` → `nnana`); before contexts other than sequences of sets, repetitions of sets, `$` and a leading negated set fall back to rounds over the converted text (`--deferred-rule-rounds`, 8; `DeferredPlan`, `DeferredRuns`); `--plan` says which |
 | **Insertion rules** `A { } C → S` | the first insertion rule at a position, where no earlier rule may apply; alone by the engine, else in the correction kernel; in a group with string rules, folded into the rules whose results end with a character of A; a rule that would let an insertion rule match again is rejected (ICU inserts repeatedly) |
 | **Chain revisits**, **mark run edits**, **front-letter revisits** | kernels of their own (`ChainRevisits`, `MarkRunEdits`, front-letter placeholders); see [xlit-revisits.md](xlit-revisits.md) |
 | **Function calls** `&Any-Lower($1)` | case maps at the positions marked, after the group (`--case-map-marks`); others expanded per character |
@@ -807,8 +807,14 @@ Deva-Latn from 398 to 290 kernels.
   deleted) are wholly in UTF-8 mode and 2-6% faster; it-am, it-ja and
   ja_Latn-ru (whose groups after them read the runs deleted, by the hybrid)
   are wholly in UTF-8 mode, about as fast, 2% slower and 2% faster.
-- **Deferred rules** are exact only for chains of up to `--deferred-rule-rounds`
-  triggers that reach back to each other.
+- **Deferred rules** copy a repetition of up to 16 characters (`DeferredMaxRun`,
+  which bounds the positions reserved after each trigger); a longer copy leaves
+  the trigger as it is. The one pass also leaves a trigger whose before context
+  reaches back past the converted text it keeps (4096 characters, or 192
+  positions after words copied whole). Where the rules fall back to rounds,
+  they are exact only for chains of up to `--deferred-rule-rounds` triggers
+  that reach back to each other. The one pass is sequential: its segments do
+  not run concurrently.
 - **Regions:** adjacent regions are not separated by the engine; function calls by
   masks (`&T($k)` applied at marked positions, each argument a region) are not
   started; run ends in UTF-8 mode.

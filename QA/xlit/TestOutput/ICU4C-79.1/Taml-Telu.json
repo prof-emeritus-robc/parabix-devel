@@ -1,0 +1,20 @@
+{
+ "name": "Taml-Telu",
+ "runs": [
+  {
+   "tool": "icu4c",
+   "args": [
+    "--lines"
+   ],
+   "input": "787f26feaf7d11d6",
+   "input_bytes": 19999934,
+   "input_file": "QA/xlit/TestData/corpora/pool-Taml.txt",
+   "sha": "581f4577db112990",
+   "bytes": 19999934,
+   "timings": 1,
+   "min_time": 1.0386098329909146,
+   "tool_path": "build23/bin/xlit",
+   "when": "2026-12-08 17:34:22"
+  }
+ ]
+}

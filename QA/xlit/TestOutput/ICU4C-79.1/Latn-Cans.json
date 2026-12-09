@@ -1,0 +1,20 @@
+{
+ "name": "Latn-Cans",
+ "runs": [
+  {
+   "tool": "icu4c",
+   "args": [
+    "--lines"
+   ],
+   "input": "2b5c8bb75730bc3d",
+   "input_bytes": 19999968,
+   "input_file": "QA/xlit/TestData/corpora/nat-en.txt",
+   "sha": "5fe94b14160f6732",
+   "bytes": 32032001,
+   "timings": 1,
+   "min_time": 2.0126932080020197,
+   "tool_path": "build23/bin/xlit",
+   "when": "2026-12-08 17:21:16"
+  }
+ ]
+}

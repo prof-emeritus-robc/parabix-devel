@@ -1,0 +1,34 @@
+{
+ "name": "ro-chr",
+ "runs": [
+  {
+   "tool": "icu4j",
+   "args": [
+    "lines"
+   ],
+   "input": "e7c4cb593bacb3f2",
+   "input_bytes": 19999997,
+   "input_file": "QA/xlit/TestData/corpora/pool-ro.txt",
+   "sha": "c9cd9e6e957bb81e",
+   "bytes": 32214579,
+   "timings": 1,
+   "min_time": 12.48316729196813,
+   "tool_path": "/Users/cameron/icu4j/icu4j-78.3.jar",
+   "when": "2026-12-04 10:14:26"
+  },
+  {
+   "tool": "icu4j",
+   "args": [
+    "pieces"
+   ],
+   "input": "e7c4cb593bacb3f2",
+   "input_bytes": 19999997,
+   "input_file": "QA/xlit/TestData/corpora/pool-ro.txt",
+   "sha": "027d0c4d2fc74788",
+   "bytes": 31961026,
+   "timings": 0,
+   "tool_path": "/Users/cameron/icu4j/icu4j-78.3.jar",
+   "when": "2026-12-04 13:54:49"
+  }
+ ]
+}

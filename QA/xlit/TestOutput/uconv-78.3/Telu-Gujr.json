@@ -1,0 +1,22 @@
+{
+ "name": "Telu-Gujr",
+ "uconv_id": "Telu-Gujr",
+ "runs": [
+  {
+   "tool": "uconv",
+   "args": [
+    "-x",
+    "Telu-Gujr"
+   ],
+   "input": "2892c0b2b6e870e9",
+   "input_bytes": 19999946,
+   "input_file": "QA/xlit/TestData/corpora/pool-Telu.txt",
+   "sha": "a46472daf1b4c06d",
+   "bytes": 19999946,
+   "timings": 1,
+   "min_time": 1.1409712079912424,
+   "tool_path": "/opt/homebrew/opt/icu4c@78/bin/uconv",
+   "when": "2026-12-04 08:47:05"
+  }
+ ]
+}

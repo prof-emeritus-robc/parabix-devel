@@ -1,0 +1,22 @@
+{
+ "name": "uk-uk_Latn/BGN",
+ "uconv_id": "uk-uk_Latn/BGN",
+ "runs": [
+  {
+   "tool": "uconv",
+   "args": [
+    "-x",
+    "uk-uk_Latn/BGN"
+   ],
+   "input": "a125896e2187219b",
+   "input_bytes": 19999888,
+   "input_file": "QA/xlit/TestData/corpora/pool-uk.txt",
+   "sha": "0bc2ba184d457970",
+   "bytes": 11812373,
+   "timings": 1,
+   "min_time": 0.8668061670614406,
+   "tool_path": "/opt/homebrew/opt/icu4c@78/bin/uconv",
+   "when": "2026-12-04 08:50:02"
+  }
+ ]
+}

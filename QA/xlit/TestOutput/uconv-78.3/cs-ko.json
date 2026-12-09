@@ -1,0 +1,22 @@
+{
+ "name": "cs-ko",
+ "uconv_id": "cs-ko",
+ "runs": [
+  {
+   "tool": "uconv",
+   "args": [
+    "-x",
+    "cs-ko"
+   ],
+   "input": "6d5e1c79ed555354",
+   "input_bytes": 19999991,
+   "input_file": "QA/xlit/TestData/corpora/pool-cs.txt",
+   "sha": "6edc6ef34a71fe6c",
+   "bytes": 27553724,
+   "timings": 1,
+   "min_time": 7.013836792088114,
+   "tool_path": "/opt/homebrew/opt/icu4c@78/bin/uconv",
+   "when": "2026-12-04 09:11:08"
+  }
+ ]
+}

@@ -1,0 +1,22 @@
+{
+ "name": "Kannada-InterIndic",
+ "uconv_id": "Kannada-InterIndic",
+ "runs": [
+  {
+   "tool": "uconv",
+   "args": [
+    "-x",
+    "Kannada-InterIndic"
+   ],
+   "input": "a5a3ff16c72f04b1",
+   "input_bytes": 19999794,
+   "input_file": "QA/xlit/TestData/corpora/pool-Knda.txt",
+   "sha": "1a44a92f46dfed85",
+   "bytes": 19999794,
+   "timings": 1,
+   "min_time": 0.3052228749729693,
+   "tool_path": "/opt/homebrew/opt/icu4c@78/bin/uconv",
+   "when": "2026-12-04 08:18:48"
+  }
+ ]
+}

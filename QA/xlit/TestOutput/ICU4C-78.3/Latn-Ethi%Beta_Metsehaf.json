@@ -1,0 +1,20 @@
+{
+ "name": "Latn-Ethi/Beta_Metsehaf",
+ "runs": [
+  {
+   "tool": "icu4c",
+   "args": [
+    "--lines"
+   ],
+   "input": "2b5c8bb75730bc3d",
+   "input_bytes": 19999968,
+   "input_file": "QA/xlit/TestData/corpora/nat-en.txt",
+   "sha": "0065b523440c8e09",
+   "bytes": 38774464,
+   "timings": 1,
+   "min_time": 2.3948229158995673,
+   "tool_path": "/Users/cameron/parabix-devel/build22/bin/xlit",
+   "when": "2026-12-04 12:09:53"
+  }
+ ]
+}

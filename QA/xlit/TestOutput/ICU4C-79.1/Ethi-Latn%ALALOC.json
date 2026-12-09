@@ -1,0 +1,20 @@
+{
+ "name": "Ethi-Latn/ALALOC",
+ "runs": [
+  {
+   "tool": "icu4c",
+   "args": [
+    "--lines"
+   ],
+   "input": "3a3c18acdab28570",
+   "input_bytes": 19999863,
+   "input_file": "QA/xlit/TestData/corpora/pool-Ethi.txt",
+   "sha": "e6d96285ef4683c2",
+   "bytes": 15362721,
+   "timings": 1,
+   "min_time": 1.082704541971907,
+   "tool_path": "build23/bin/xlit",
+   "when": "2026-12-08 17:57:45"
+  }
+ ]
+}

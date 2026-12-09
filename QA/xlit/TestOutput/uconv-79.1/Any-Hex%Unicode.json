@@ -1,0 +1,22 @@
+{
+ "name": "Any-Hex/Unicode",
+ "runs": [
+  {
+   "tool": "uconv",
+   "args": [
+    "-x",
+    "Any-Hex/Unicode"
+   ],
+   "input": "3473eb30f852c39c",
+   "input_bytes": 19999989,
+   "input_file": "QA/xlit/TestData/corpora/nat-mix.txt",
+   "sha": "58b917965b4e111d",
+   "bytes": 87788909,
+   "timings": 1,
+   "min_time": 0.8467801660299301,
+   "tool_path": "/Users/cameron/icu-79.1/install/bin/uconv",
+   "when": "2026-12-08 17:20:18"
+  }
+ ],
+ "uconv_id": "Any-Hex/Unicode"
+}

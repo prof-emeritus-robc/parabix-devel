@@ -1,0 +1,22 @@
+{
+ "name": "am_Ethi-d0_Morse",
+ "uconv_id": "am_Ethi-d0_Morse",
+ "runs": [
+  {
+   "tool": "uconv",
+   "args": [
+    "-x",
+    "am_Ethi-d0_Morse"
+   ],
+   "input": "434ba89aa882a6a7",
+   "input_bytes": 19999948,
+   "input_file": "QA/xlit/TestData/corpora/pool-am_Ethi.txt",
+   "sha": "ca5cb365f7945808",
+   "bytes": 37077585,
+   "timings": 1,
+   "min_time": 3.1114518749527633,
+   "tool_path": "/opt/homebrew/opt/icu4c@78/bin/uconv",
+   "when": "2026-12-04 08:54:50"
+  }
+ ]
+}

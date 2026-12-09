@@ -1,0 +1,22 @@
+{
+ "name": "chr-chr_FONIPA",
+ "uconv_id": "chr-chr_FONIPA",
+ "runs": [
+  {
+   "tool": "uconv",
+   "args": [
+    "-x",
+    "chr-chr_FONIPA"
+   ],
+   "input": "dc9213b63cc06c7c",
+   "input_bytes": 19999955,
+   "input_file": "QA/xlit/TestData/corpora/pool-chr.txt",
+   "sha": "bfa73f196b7c45cb",
+   "bytes": 17280973,
+   "timings": 1,
+   "min_time": 0.9847774999216199,
+   "tool_path": "/opt/homebrew/opt/icu4c@78/bin/uconv",
+   "when": "2026-12-04 09:06:40"
+  }
+ ]
+}

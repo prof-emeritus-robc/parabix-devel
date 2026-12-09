@@ -1,0 +1,22 @@
+{
+ "name": "uz_Cyrl-uz/BGN",
+ "runs": [
+  {
+   "tool": "uconv",
+   "args": [
+    "-x",
+    "uz_Cyrl-uz/BGN"
+   ],
+   "input": "9a074af9d080dcc7",
+   "input_bytes": 19999978,
+   "input_file": "QA/xlit/TestData/corpora/pool-uz_Cyrl.txt",
+   "sha": "af0b88fb1c4964c1",
+   "bytes": 12167360,
+   "timings": 1,
+   "min_time": 0.8048918339773081,
+   "tool_path": "/Users/cameron/icu-79.1/install/bin/uconv",
+   "when": "2026-12-08 17:35:07"
+  }
+ ],
+ "uconv_id": "uz_Cyrl-uz/BGN"
+}

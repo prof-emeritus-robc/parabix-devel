@@ -1,0 +1,22 @@
+{
+ "name": "Latn-Gujr",
+ "runs": [
+  {
+   "tool": "uconv",
+   "args": [
+    "-x",
+    "Latn-Gujr"
+   ],
+   "input": "2b5c8bb75730bc3d",
+   "input_bytes": 19999968,
+   "input_file": "QA/xlit/TestData/corpora/nat-en.txt",
+   "sha": "0594652e7bd77499",
+   "bytes": 60381434,
+   "timings": 1,
+   "min_time": 6.226529125007801,
+   "tool_path": "/Users/cameron/icu-79.1/install/bin/uconv",
+   "when": "2026-12-08 17:30:12"
+  }
+ ],
+ "uconv_id": "Latn-Gujr"
+}

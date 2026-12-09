@@ -1,0 +1,22 @@
+{
+ "name": "chr-chr_FONIPA",
+ "runs": [
+  {
+   "tool": "uconv",
+   "args": [
+    "-x",
+    "chr-chr_FONIPA"
+   ],
+   "input": "dc9213b63cc06c7c",
+   "input_bytes": 19999955,
+   "input_file": "QA/xlit/TestData/corpora/pool-chr.txt",
+   "sha": "bfa73f196b7c45cb",
+   "bytes": 17280973,
+   "timings": 1,
+   "min_time": 0.8269766249577515,
+   "tool_path": "/Users/cameron/icu-79.1/install/bin/uconv",
+   "when": "2026-12-08 17:38:16"
+  }
+ ],
+ "uconv_id": "chr-chr_FONIPA"
+}

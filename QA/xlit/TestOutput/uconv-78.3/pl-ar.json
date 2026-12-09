@@ -1,0 +1,22 @@
+{
+ "name": "pl-ar",
+ "uconv_id": "pl-ar",
+ "runs": [
+  {
+   "tool": "uconv",
+   "args": [
+    "-x",
+    "pl-ar"
+   ],
+   "input": "f8c3e0928875e140",
+   "input_bytes": 19999949,
+   "input_file": "QA/xlit/TestData/corpora/pool-pl.txt",
+   "sha": "eb185a0f20dfbce8",
+   "bytes": 34368402,
+   "timings": 1,
+   "min_time": 9.28797137492802,
+   "tool_path": "/opt/homebrew/opt/icu4c@78/bin/uconv",
+   "when": "2026-12-04 10:04:04"
+  }
+ ]
+}

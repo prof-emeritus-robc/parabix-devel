@@ -1,0 +1,34 @@
+{
+ "name": "my-am",
+ "runs": [
+  {
+   "tool": "icu4j",
+   "args": [
+    "lines"
+   ],
+   "input": "cd612379989eb7d9",
+   "input_bytes": 19999923,
+   "input_file": "QA/xlit/TestData/corpora/pool-my.txt",
+   "sha": "03470f0c9c5a7f2f",
+   "bytes": 10762202,
+   "timings": 1,
+   "min_time": 10.729603499989025,
+   "tool_path": "/Users/cameron/icu4j/icu4j-78.3.jar",
+   "when": "2026-12-04 09:52:59"
+  },
+  {
+   "tool": "icu4j",
+   "args": [
+    "pieces"
+   ],
+   "input": "cd612379989eb7d9",
+   "input_bytes": 19999923,
+   "input_file": "QA/xlit/TestData/corpora/pool-my.txt",
+   "sha": "97c75e6fad12f1ea",
+   "bytes": 10763702,
+   "timings": 0,
+   "tool_path": "/Users/cameron/icu4j/icu4j-78.3.jar",
+   "when": "2026-12-04 13:47:31"
+  }
+ ]
+}

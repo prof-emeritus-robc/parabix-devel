@@ -1,0 +1,22 @@
+{
+ "name": "Hex-Any/Java",
+ "runs": [
+  {
+   "tool": "uconv",
+   "args": [
+    "-x",
+    "Hex-Any/Java"
+   ],
+   "input": "ff4bffb409d3b272",
+   "input_bytes": 19999571,
+   "input_file": "QA/xlit/TestData/corpora/gen-Any-Hex%Java-from-nat-mix1.txt",
+   "sha": "b620fffe84f5ca8b",
+   "bytes": 4502956,
+   "timings": 1,
+   "min_time": 0.21273966605076566,
+   "tool_path": "/Users/cameron/icu-79.1/install/bin/uconv",
+   "when": "2026-12-08 17:20:23"
+  }
+ ],
+ "uconv_id": "Hex-Any/Java"
+}

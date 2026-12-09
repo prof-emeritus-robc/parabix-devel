@@ -1,0 +1,20 @@
+{
+ "name": "eo-ar",
+ "runs": [
+  {
+   "tool": "icu4c",
+   "args": [
+    "--lines"
+   ],
+   "input": "fed631cc3c999749",
+   "input_bytes": 19999982,
+   "input_file": "QA/xlit/TestData/corpora/pool-eo.txt",
+   "sha": "ebd96e6406588cd5",
+   "bytes": 37694631,
+   "timings": 1,
+   "min_time": 9.3629661250161,
+   "tool_path": "build23/bin/xlit",
+   "when": "2026-12-08 17:40:59"
+  }
+ ]
+}

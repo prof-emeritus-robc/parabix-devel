@@ -1,0 +1,22 @@
+{
+ "name": "fa-fa_Latn/BGN",
+ "runs": [
+  {
+   "tool": "uconv",
+   "args": [
+    "-x",
+    "fa-fa_Latn/BGN"
+   ],
+   "input": "7ead01a2041f4050",
+   "input_bytes": 19999962,
+   "input_file": "QA/xlit/TestData/corpora/nat-fa.txt",
+   "sha": "883acfdfae013e6c",
+   "bytes": 13830952,
+   "timings": 1,
+   "min_time": 1.0153952909749933,
+   "tool_path": "/Users/cameron/icu-79.1/install/bin/uconv",
+   "when": "2026-12-08 17:33:44"
+  }
+ ],
+ "uconv_id": "fa-fa_Latn/BGN"
+}

@@ -1,0 +1,22 @@
+{
+ "name": "Latn-Ethi/IES_JES_1964",
+ "uconv_id": "Latn-Ethi/IES_JES_1964",
+ "runs": [
+  {
+   "tool": "uconv",
+   "args": [
+    "-x",
+    "Latn-Ethi/IES_JES_1964"
+   ],
+   "input": "2b5c8bb75730bc3d",
+   "input_bytes": 19999968,
+   "input_file": "QA/xlit/TestData/corpora/nat-en.txt",
+   "sha": "1e52cd95456015da",
+   "bytes": 38785826,
+   "timings": 1,
+   "min_time": 2.323219500016421,
+   "tool_path": "/opt/homebrew/opt/icu4c@78/bin/uconv",
+   "when": "2026-12-04 12:14:42"
+  }
+ ]
+}

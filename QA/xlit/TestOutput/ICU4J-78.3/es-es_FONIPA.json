@@ -1,0 +1,64 @@
+{
+ "name": "es-es_FONIPA",
+ "runs": [
+  {
+   "tool": "icu4j",
+   "args": [
+    "lines"
+   ],
+   "input": "bd7af1a72da2a80b",
+   "input_bytes": 19999762,
+   "input_file": "QA/xlit/TestData/corpora/nat-es.txt",
+   "sha": "05503861a954bd9e",
+   "bytes": 18894991,
+   "timings": 1,
+   "min_time": 4.641189290909097,
+   "tool_path": "/Users/cameron/icu4j/icu4j-78.3.jar",
+   "when": "2026-12-04 09:22:19"
+  },
+  {
+   "tool": "icu4j",
+   "args": [
+    "pieces"
+   ],
+   "input": "bd7af1a72da2a80b",
+   "input_bytes": 19999762,
+   "input_file": "QA/xlit/TestData/corpora/nat-es.txt",
+   "sha": "f5b68a4601c735a1",
+   "bytes": 18894785,
+   "timings": 0,
+   "tool_path": "/Users/cameron/icu4j/icu4j-78.3.jar",
+   "when": "2026-12-04 13:22:24"
+  },
+  {
+   "tool": "icu4j",
+   "args": [
+    "lines",
+    "data=es-es_FONIPA"
+   ],
+   "input": "bd7af1a72da2a80b",
+   "input_bytes": 19999762,
+   "input_file": "QA/xlit/TestData/corpora/nat-es.txt",
+   "sha": "05503861a954bd9e",
+   "bytes": 18894991,
+   "timings": 0,
+   "tool_path": "/Users/cameron/icu4j/icu4j-78.3.jar",
+   "when": "2026-12-04 13:22:29"
+  },
+  {
+   "tool": "icu4j",
+   "args": [
+    "pieces",
+    "data=es-es_FONIPA"
+   ],
+   "input": "bd7af1a72da2a80b",
+   "input_bytes": 19999762,
+   "input_file": "QA/xlit/TestData/corpora/nat-es.txt",
+   "sha": "f5b68a4601c735a1",
+   "bytes": 18894785,
+   "timings": 0,
+   "tool_path": "/Users/cameron/icu4j/icu4j-78.3.jar",
+   "when": "2026-12-04 13:22:35"
+  }
+ ]
+}

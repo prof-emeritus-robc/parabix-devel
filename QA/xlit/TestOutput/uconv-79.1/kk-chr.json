@@ -1,0 +1,22 @@
+{
+ "name": "kk-chr",
+ "runs": [
+  {
+   "tool": "uconv",
+   "args": [
+    "-x",
+    "kk-chr"
+   ],
+   "input": "41f933b2e3a0b3cb",
+   "input_bytes": 19999967,
+   "input_file": "QA/xlit/TestData/corpora/pool-kk.txt",
+   "sha": "0e9ccd860dc3aa6f",
+   "bytes": 21649019,
+   "timings": 1,
+   "min_time": 3.089031209005043,
+   "tool_path": "/Users/cameron/icu-79.1/install/bin/uconv",
+   "when": "2026-12-08 17:47:05"
+  }
+ ],
+ "uconv_id": "kk-chr"
+}

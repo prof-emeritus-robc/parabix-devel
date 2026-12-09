@@ -1,0 +1,20 @@
+{
+ "name": "ThaiLogical-Thai",
+ "runs": [
+  {
+   "tool": "icu4j",
+   "args": [
+    "lines"
+   ],
+   "input": "c292100a8b4b0df8",
+   "input_bytes": 19999984,
+   "input_file": "QA/xlit/TestData/corpora/gen-Thai-ThaiLogical-from-nat-th.txt",
+   "sha": "0a7fc355a8a993e9",
+   "bytes": 19856914,
+   "timings": 1,
+   "min_time": 0.9192289580823854,
+   "tool_path": "/Users/cameron/icu4j/icu4j-78.3.jar",
+   "when": "2026-12-04 08:49:36"
+  }
+ ]
+}

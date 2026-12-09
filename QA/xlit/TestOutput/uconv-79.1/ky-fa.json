@@ -1,0 +1,22 @@
+{
+ "name": "ky-fa",
+ "runs": [
+  {
+   "tool": "uconv",
+   "args": [
+    "-x",
+    "ky-fa"
+   ],
+   "input": "058a8a6a2976f417",
+   "input_bytes": 19999903,
+   "input_file": "QA/xlit/TestData/corpora/pool-ky.txt",
+   "sha": "a014b6aae214f858",
+   "bytes": 20698708,
+   "timings": 1,
+   "min_time": 2.6634406250086613,
+   "tool_path": "/Users/cameron/icu-79.1/install/bin/uconv",
+   "when": "2026-12-08 17:47:46"
+  }
+ ],
+ "uconv_id": "ky-fa"
+}

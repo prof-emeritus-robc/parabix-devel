@@ -1,0 +1,20 @@
+{
+ "name": "tlh-tlh_FONIPA",
+ "runs": [
+  {
+   "tool": "icu4c",
+   "args": [
+    "--lines"
+   ],
+   "input": "2129188cd9dc31b2",
+   "input_bytes": 19999945,
+   "input_file": "QA/xlit/TestData/corpora/pool-tlh.txt",
+   "sha": "55be5a949f1326b2",
+   "bytes": 34883207,
+   "timings": 1,
+   "min_time": 2.036093666974921,
+   "tool_path": "build23/bin/xlit",
+   "when": "2026-12-08 17:56:27"
+  }
+ ]
+}

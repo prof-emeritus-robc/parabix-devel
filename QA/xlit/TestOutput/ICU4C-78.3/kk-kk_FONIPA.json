@@ -1,0 +1,20 @@
+{
+ "name": "kk-kk_FONIPA",
+ "runs": [
+  {
+   "tool": "icu4c",
+   "args": [
+    "--lines"
+   ],
+   "input": "41f933b2e3a0b3cb",
+   "input_bytes": 19999967,
+   "input_file": "QA/xlit/TestData/corpora/pool-kk.txt",
+   "sha": "015972de9fe7a21a",
+   "bytes": 18469003,
+   "timings": 1,
+   "min_time": 0.8500250419601798,
+   "tool_path": "/Users/cameron/parabix-devel/build22/bin/xlit",
+   "when": "2026-12-04 09:47:07"
+  }
+ ]
+}

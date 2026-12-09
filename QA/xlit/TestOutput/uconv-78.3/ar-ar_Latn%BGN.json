@@ -1,0 +1,22 @@
+{
+ "name": "ar-ar_Latn/BGN",
+ "uconv_id": "ar-ar_Latn/BGN",
+ "runs": [
+  {
+   "tool": "uconv",
+   "args": [
+    "-x",
+    "ar-ar_Latn/BGN"
+   ],
+   "input": "7c7f8df8400e5097",
+   "input_bytes": 19999155,
+   "input_file": "QA/xlit/TestData/corpora/nat-ar.txt",
+   "sha": "72530496cd258d93",
+   "bytes": 14215679,
+   "timings": 1,
+   "min_time": 1.2547159170499071,
+   "tool_path": "/opt/homebrew/opt/icu4c@78/bin/uconv",
+   "when": "2026-12-04 07:39:56"
+  }
+ ]
+}

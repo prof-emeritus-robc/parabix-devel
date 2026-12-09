@@ -1,0 +1,20 @@
+{
+ "name": "Spacedhan-Han",
+ "runs": [
+  {
+   "tool": "icu4c",
+   "args": [
+    "--lines"
+   ],
+   "input": "35113b2f535d0d77",
+   "input_bytes": 19999407,
+   "input_file": "QA/xlit/TestData/corpora/gen-Han-Spacedhan-from-nat-zh.txt",
+   "sha": "a4570e136e3a948f",
+   "bytes": 38281513,
+   "timings": 1,
+   "min_time": 0.860238625027705,
+   "tool_path": "build23/bin/xlit",
+   "when": "2026-12-08 17:25:47"
+  }
+ ]
+}

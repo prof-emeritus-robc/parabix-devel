@@ -1,0 +1,22 @@
+{
+ "name": "InterIndic-Latin",
+ "runs": [
+  {
+   "tool": "uconv",
+   "args": [
+    "-x",
+    "InterIndic-Latin"
+   ],
+   "input": "a793574a061c3666",
+   "input_bytes": 19999958,
+   "input_file": "QA/xlit/TestData/corpora/gen-Deva-InterIndic-from-pool-Deva.txt",
+   "sha": "503dffaacdfc6bde",
+   "bytes": 14616464,
+   "timings": 1,
+   "min_time": 0.8110314999939874,
+   "tool_path": "/Users/cameron/icu-79.1/install/bin/uconv",
+   "when": "2026-12-08 17:27:56"
+  }
+ ],
+ "uconv_id": "InterIndic-Latin"
+}

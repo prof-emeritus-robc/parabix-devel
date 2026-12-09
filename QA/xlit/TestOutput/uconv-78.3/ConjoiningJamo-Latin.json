@@ -1,0 +1,22 @@
+{
+ "name": "ConjoiningJamo-Latin",
+ "uconv_id": "ConjoiningJamo-Latin",
+ "runs": [
+  {
+   "tool": "uconv",
+   "args": [
+    "-x",
+    "ConjoiningJamo-Latin"
+   ],
+   "input": "07a60d613efddb75",
+   "input_bytes": 19999740,
+   "input_file": "QA/xlit/TestData/corpora/gen-Any-NFD-from-nat-ko.txt",
+   "sha": "647985fa91628a46",
+   "bytes": 9275295,
+   "timings": 1,
+   "min_time": 0.6138207089388743,
+   "tool_path": "/opt/homebrew/opt/icu4c@78/bin/uconv",
+   "when": "2026-12-04 08:24:09"
+  }
+ ]
+}

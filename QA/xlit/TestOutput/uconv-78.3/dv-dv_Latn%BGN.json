@@ -1,0 +1,22 @@
+{
+ "name": "dv-dv_Latn/BGN",
+ "uconv_id": "dv-dv_Latn/BGN",
+ "runs": [
+  {
+   "tool": "uconv",
+   "args": [
+    "-x",
+    "dv-dv_Latn/BGN"
+   ],
+   "input": "33857b133a9c2baa",
+   "input_bytes": 19999942,
+   "input_file": "QA/xlit/TestData/corpora/pool-dv.txt",
+   "sha": "5bd1913cbb3f5a44",
+   "bytes": 10668266,
+   "timings": 1,
+   "min_time": 1.7938615831080824,
+   "tool_path": "/opt/homebrew/opt/icu4c@78/bin/uconv",
+   "when": "2026-12-04 08:38:19"
+  }
+ ]
+}

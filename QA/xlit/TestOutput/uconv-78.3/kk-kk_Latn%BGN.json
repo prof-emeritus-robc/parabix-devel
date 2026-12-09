@@ -1,0 +1,22 @@
+{
+ "name": "kk-kk_Latn/BGN",
+ "uconv_id": "kk-kk_Latn/BGN",
+ "runs": [
+  {
+   "tool": "uconv",
+   "args": [
+    "-x",
+    "kk-kk_Latn/BGN"
+   ],
+   "input": "41f933b2e3a0b3cb",
+   "input_bytes": 19999967,
+   "input_file": "QA/xlit/TestData/corpora/pool-kk.txt",
+   "sha": "8e2c13b4c7ccd7a8",
+   "bytes": 12447807,
+   "timings": 1,
+   "min_time": 0.897179291001521,
+   "tool_path": "/opt/homebrew/opt/icu4c@78/bin/uconv",
+   "when": "2026-12-04 08:20:18"
+  }
+ ]
+}

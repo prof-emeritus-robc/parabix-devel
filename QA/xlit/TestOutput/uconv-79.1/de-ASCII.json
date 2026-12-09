@@ -1,0 +1,22 @@
+{
+ "name": "de-ASCII",
+ "runs": [
+  {
+   "tool": "uconv",
+   "args": [
+    "-x",
+    "de-ASCII"
+   ],
+   "input": "4fc94e218619da5a",
+   "input_bytes": 19999597,
+   "input_file": "QA/xlit/TestData/corpora/nat-de.txt",
+   "sha": "38171496475ca38d",
+   "bytes": 19950879,
+   "timings": 1,
+   "min_time": 2.9546853749779984,
+   "tool_path": "/Users/cameron/icu-79.1/install/bin/uconv",
+   "when": "2026-12-08 17:40:00"
+  }
+ ],
+ "uconv_id": "de-ASCII"
+}

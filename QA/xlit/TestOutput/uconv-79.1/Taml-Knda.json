@@ -1,0 +1,22 @@
+{
+ "name": "Taml-Knda",
+ "runs": [
+  {
+   "tool": "uconv",
+   "args": [
+    "-x",
+    "Taml-Knda"
+   ],
+   "input": "787f26feaf7d11d6",
+   "input_bytes": 19999934,
+   "input_file": "QA/xlit/TestData/corpora/pool-Taml.txt",
+   "sha": "e139f1a63ece2165",
+   "bytes": 19999934,
+   "timings": 1,
+   "min_time": 0.9348182079847902,
+   "tool_path": "/Users/cameron/icu-79.1/install/bin/uconv",
+   "when": "2026-12-08 17:34:13"
+  }
+ ],
+ "uconv_id": "Taml-Knda"
+}

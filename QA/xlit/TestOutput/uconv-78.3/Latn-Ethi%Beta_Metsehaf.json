@@ -1,0 +1,22 @@
+{
+ "name": "Latn-Ethi/Beta_Metsehaf",
+ "uconv_id": "Latn-Ethi/Beta_Metsehaf",
+ "runs": [
+  {
+   "tool": "uconv",
+   "args": [
+    "-x",
+    "Latn-Ethi/Beta_Metsehaf"
+   ],
+   "input": "2b5c8bb75730bc3d",
+   "input_bytes": 19999968,
+   "input_file": "QA/xlit/TestData/corpora/nat-en.txt",
+   "sha": "0065b523440c8e09",
+   "bytes": 38774464,
+   "timings": 1,
+   "min_time": 2.307933249976486,
+   "tool_path": "/opt/homebrew/opt/icu4c@78/bin/uconv",
+   "when": "2026-12-04 12:09:51"
+  }
+ ]
+}

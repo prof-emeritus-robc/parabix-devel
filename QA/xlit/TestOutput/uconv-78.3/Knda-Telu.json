@@ -1,0 +1,22 @@
+{
+ "name": "Knda-Telu",
+ "uconv_id": "Knda-Telu",
+ "runs": [
+  {
+   "tool": "uconv",
+   "args": [
+    "-x",
+    "Knda-Telu"
+   ],
+   "input": "a5a3ff16c72f04b1",
+   "input_bytes": 19999794,
+   "input_file": "QA/xlit/TestData/corpora/pool-Knda.txt",
+   "sha": "1fdb1bccf0f5fb32",
+   "bytes": 19995165,
+   "timings": 1,
+   "min_time": 1.1448452500626445,
+   "tool_path": "/opt/homebrew/opt/icu4c@78/bin/uconv",
+   "when": "2026-12-04 08:19:43"
+  }
+ ]
+}

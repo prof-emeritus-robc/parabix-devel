@@ -1,0 +1,20 @@
+{
+ "name": "si-am",
+ "runs": [
+  {
+   "tool": "icu4c",
+   "args": [
+    "--lines"
+   ],
+   "input": "90f55f4df4dc26cd",
+   "input_bytes": 19999900,
+   "input_file": "QA/xlit/TestData/corpora/pool-si.txt",
+   "sha": "afab572c5b01a1b2",
+   "bytes": 15380620,
+   "timings": 1,
+   "min_time": 6.096801792038605,
+   "tool_path": "build23/bin/xlit",
+   "when": "2026-12-08 17:53:33"
+  }
+ ]
+}

@@ -1,0 +1,20 @@
+{
+ "name": "Pinyin-NumericPinyin",
+ "runs": [
+  {
+   "tool": "icu4j",
+   "args": [
+    "lines"
+   ],
+   "input": "c7a7dc88cb0ff491",
+   "input_bytes": 19999802,
+   "input_file": "QA/xlit/TestData/corpora/gen-Han-Latin-from-nat-zh.txt",
+   "sha": "c7a7dc88cb0ff491",
+   "bytes": 19999802,
+   "timings": 1,
+   "min_time": 0.5979000420775265,
+   "tool_path": "/Users/cameron/icu4j/icu4j-78.3.jar",
+   "when": "2026-12-04 08:41:55"
+  }
+ ]
+}

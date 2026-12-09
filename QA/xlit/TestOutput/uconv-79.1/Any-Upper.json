@@ -1,0 +1,22 @@
+{
+ "name": "Any-Upper",
+ "runs": [
+  {
+   "tool": "uconv",
+   "args": [
+    "-x",
+    "Any-Upper"
+   ],
+   "input": "3473eb30f852c39c",
+   "input_bytes": 19999989,
+   "input_file": "QA/xlit/TestData/corpora/nat-mix.txt",
+   "sha": "84599379e17a56bf",
+   "bytes": 19960767,
+   "timings": 1,
+   "min_time": 0.4482705830014311,
+   "tool_path": "/Users/cameron/icu-79.1/install/bin/uconv",
+   "when": "2026-12-08 17:19:59"
+  }
+ ],
+ "uconv_id": "Any-Upper"
+}

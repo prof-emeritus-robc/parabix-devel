@@ -1,0 +1,20 @@
+{
+ "name": "am_Ethi-d0_Morse",
+ "runs": [
+  {
+   "tool": "icu4c",
+   "args": [
+    "--lines"
+   ],
+   "input": "434ba89aa882a6a7",
+   "input_bytes": 19999948,
+   "input_file": "QA/xlit/TestData/corpora/pool-am_Ethi.txt",
+   "sha": "ca5cb365f7945808",
+   "bytes": 37077585,
+   "timings": 1,
+   "min_time": 3.0118999159894884,
+   "tool_path": "build23/bin/xlit",
+   "when": "2026-12-08 17:35:35"
+  }
+ ]
+}

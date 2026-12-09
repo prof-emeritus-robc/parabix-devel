@@ -1,0 +1,22 @@
+{
+ "name": "Ethi-Latn/Beta_Metsehaf",
+ "runs": [
+  {
+   "tool": "uconv",
+   "args": [
+    "-x",
+    "Ethi-Latn/Beta_Metsehaf"
+   ],
+   "input": "3a3c18acdab28570",
+   "input_bytes": 19999863,
+   "input_file": "QA/xlit/TestData/corpora/pool-Ethi.txt",
+   "sha": "b54ea92e78d565ac",
+   "bytes": 16976591,
+   "timings": 1,
+   "min_time": 0.8906158329918981,
+   "tool_path": "/Users/cameron/icu-79.1/install/bin/uconv",
+   "when": "2026-12-08 17:58:13"
+  }
+ ],
+ "uconv_id": "Ethi-Latn/Beta_Metsehaf"
+}

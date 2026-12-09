@@ -1,0 +1,22 @@
+{
+ "name": "ug-Latin",
+ "uconv_id": "ug-Latin",
+ "runs": [
+  {
+   "tool": "uconv",
+   "args": [
+    "-x",
+    "ug-Latin"
+   ],
+   "input": "a830c79105335912",
+   "input_bytes": 19999939,
+   "input_file": "QA/xlit/TestData/corpora/pool-ug.txt",
+   "sha": "848f8c7e67980480",
+   "bytes": 18609564,
+   "timings": 1,
+   "min_time": 1.4301148749655113,
+   "tool_path": "/opt/homebrew/opt/icu4c@78/bin/uconv",
+   "when": "2026-12-04 10:34:49"
+  }
+ ]
+}

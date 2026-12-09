@@ -1,0 +1,22 @@
+{
+ "name": "Hex-Any/Unicode",
+ "runs": [
+  {
+   "tool": "uconv",
+   "args": [
+    "-x",
+    "Hex-Any/Unicode"
+   ],
+   "input": "9ab37dc67500eb73",
+   "input_bytes": 19999571,
+   "input_file": "QA/xlit/TestData/corpora/gen-Any-Hex%Unicode-from-nat-mix1.txt",
+   "sha": "b620fffe84f5ca8b",
+   "bytes": 4502956,
+   "timings": 1,
+   "min_time": 0.22495624999282882,
+   "tool_path": "/Users/cameron/icu-79.1/install/bin/uconv",
+   "when": "2026-12-08 17:20:25"
+  }
+ ],
+ "uconv_id": "Hex-Any/Unicode"
+}

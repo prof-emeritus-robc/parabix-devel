@@ -1,0 +1,22 @@
+{
+ "name": "Knda-Latn",
+ "uconv_id": "Knda-Latn",
+ "runs": [
+  {
+   "tool": "uconv",
+   "args": [
+    "-x",
+    "Knda-Latn"
+   ],
+   "input": "a5a3ff16c72f04b1",
+   "input_bytes": 19999794,
+   "input_file": "QA/xlit/TestData/corpora/pool-Knda.txt",
+   "sha": "7d7f41fa4932a112",
+   "bytes": 10058235,
+   "timings": 1,
+   "min_time": 1.6283069590572268,
+   "tool_path": "/opt/homebrew/opt/icu4c@78/bin/uconv",
+   "when": "2026-12-04 08:18:51"
+  }
+ ]
+}

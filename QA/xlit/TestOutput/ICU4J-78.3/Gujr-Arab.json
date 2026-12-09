@@ -1,0 +1,20 @@
+{
+ "name": "Gujr-Arab",
+ "runs": [
+  {
+   "tool": "icu4j",
+   "args": [
+    "lines"
+   ],
+   "input": "62de199425d64c87",
+   "input_bytes": 19999814,
+   "input_file": "QA/xlit/TestData/corpora/pool-Gujr.txt",
+   "sha": "714bb25dafa95ee2",
+   "bytes": 13331793,
+   "timings": 1,
+   "min_time": 2.057230249978602,
+   "tool_path": "/Users/cameron/icu4j/icu4j-78.3.jar",
+   "when": "2026-12-04 07:49:20"
+  }
+ ]
+}

@@ -1,0 +1,22 @@
+{
+ "name": "Tamil-InterIndic",
+ "uconv_id": "Tamil-InterIndic",
+ "runs": [
+  {
+   "tool": "uconv",
+   "args": [
+    "-x",
+    "Tamil-InterIndic"
+   ],
+   "input": "787f26feaf7d11d6",
+   "input_bytes": 19999934,
+   "input_file": "QA/xlit/TestData/corpora/pool-Taml.txt",
+   "sha": "de0babdb2d9d21f2",
+   "bytes": 19999934,
+   "timings": 1,
+   "min_time": 0.3199474170105532,
+   "tool_path": "/opt/homebrew/opt/icu4c@78/bin/uconv",
+   "when": "2026-12-04 08:45:05"
+  }
+ ]
+}

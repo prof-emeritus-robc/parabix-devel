@@ -1,0 +1,20 @@
+{
+ "name": "mn-mn_Latn/MNS",
+ "runs": [
+  {
+   "tool": "icu4c",
+   "args": [
+    "--lines"
+   ],
+   "input": "7778f5344f7f38cf",
+   "input_bytes": 19999923,
+   "input_file": "QA/xlit/TestData/corpora/pool-mn.txt",
+   "sha": "b1dd19c1818d8d42",
+   "bytes": 13108386,
+   "timings": 1,
+   "min_time": 0.45543916698079556,
+   "tool_path": "/Users/cameron/parabix-devel/build22/bin/xlit",
+   "when": "2026-12-04 09:52:19"
+  }
+ ]
+}

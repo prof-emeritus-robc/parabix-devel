@@ -1,0 +1,20 @@
+{
+ "name": "it-ja",
+ "runs": [
+  {
+   "tool": "icu4c",
+   "args": [
+    "--lines"
+   ],
+   "input": "2726aaa0d7dd0468",
+   "input_bytes": 19999997,
+   "input_file": "QA/xlit/TestData/corpora/pool-it.txt",
+   "sha": "48ed8a93ccc73114",
+   "bytes": 41740647,
+   "timings": 1,
+   "min_time": 3.7556675829691812,
+   "tool_path": "/Users/cameron/parabix-devel/build22/bin/xlit",
+   "when": "2026-12-04 09:42:51"
+  }
+ ]
+}

@@ -1,0 +1,22 @@
+{
+ "name": "Latn-Geor",
+ "uconv_id": "Latn-Geor",
+ "runs": [
+  {
+   "tool": "uconv",
+   "args": [
+    "-x",
+    "Latn-Geor"
+   ],
+   "input": "2b5c8bb75730bc3d",
+   "input_bytes": 19999968,
+   "input_file": "QA/xlit/TestData/corpora/nat-en.txt",
+   "sha": "beead14686ef14ac",
+   "bytes": 46233921,
+   "timings": 1,
+   "min_time": 0.8609524170169607,
+   "tool_path": "/opt/homebrew/opt/icu4c@78/bin/uconv",
+   "when": "2026-12-04 07:46:52"
+  }
+ ]
+}

@@ -1,0 +1,20 @@
+{
+ "name": "Any-CaseFold",
+ "runs": [
+  {
+   "tool": "icu4j",
+   "args": [
+    "lines"
+   ],
+   "input": "3473eb30f852c39c",
+   "input_bytes": 19999989,
+   "input_file": "QA/xlit/TestData/corpora/nat-mix.txt",
+   "sha": "bdfca18543f456ea",
+   "bytes": 20000955,
+   "timings": 1,
+   "min_time": 0.4292204160010442,
+   "tool_path": "/Users/cameron/icu4j/icu4j-78.3.jar",
+   "when": "2026-12-04 06:58:26"
+  }
+ ]
+}

@@ -1,0 +1,22 @@
+{
+ "name": "az-Title",
+ "uconv_id": "az-Title",
+ "runs": [
+  {
+   "tool": "uconv",
+   "args": [
+    "-x",
+    "az-Title"
+   ],
+   "input": "368ac9bdfcc610c3",
+   "input_bytes": 19999996,
+   "input_file": "QA/xlit/TestData/corpora/nat-tr.txt",
+   "sha": "96c167acdeca9301",
+   "bytes": 20146406,
+   "timings": 1,
+   "min_time": 5.253086665994488,
+   "tool_path": "/opt/homebrew/opt/icu4c@78/bin/uconv",
+   "when": "2026-12-04 09:00:42"
+  }
+ ]
+}

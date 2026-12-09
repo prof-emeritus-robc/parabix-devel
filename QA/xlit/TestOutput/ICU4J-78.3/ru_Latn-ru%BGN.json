@@ -1,0 +1,20 @@
+{
+ "name": "ru_Latn-ru/BGN",
+ "runs": [
+  {
+   "tool": "icu4j",
+   "args": [
+    "lines"
+   ],
+   "input": "e57bb86c2daa87f1",
+   "input_bytes": 19999979,
+   "input_file": "QA/xlit/TestData/corpora/pool-ru_Latn.txt",
+   "sha": "41f9167de486d60d",
+   "bytes": 32836919,
+   "timings": 1,
+   "min_time": 2.6474017910659313,
+   "tool_path": "/Users/cameron/icu4j/icu4j-78.3.jar",
+   "when": "2026-12-04 10:17:36"
+  }
+ ]
+}

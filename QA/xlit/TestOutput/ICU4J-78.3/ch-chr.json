@@ -1,0 +1,34 @@
+{
+ "name": "ch-chr",
+ "runs": [
+  {
+   "tool": "icu4j",
+   "args": [
+    "lines"
+   ],
+   "input": "c849e870456c30d4",
+   "input_bytes": 19999994,
+   "input_file": "QA/xlit/TestData/corpora/pool-ch.txt",
+   "sha": "0302af93304038ae",
+   "bytes": 28900078,
+   "timings": 1,
+   "min_time": 10.21135483297985,
+   "tool_path": "/Users/cameron/icu4j/icu4j-78.3.jar",
+   "when": "2026-12-04 09:05:26"
+  },
+  {
+   "tool": "icu4j",
+   "args": [
+    "pieces"
+   ],
+   "input": "c849e870456c30d4",
+   "input_bytes": 19999994,
+   "input_file": "QA/xlit/TestData/corpora/pool-ch.txt",
+   "sha": "a3eaddbd1760cc64",
+   "bytes": 28647810,
+   "timings": 0,
+   "tool_path": "/Users/cameron/icu4j/icu4j-78.3.jar",
+   "when": "2026-12-04 13:15:20"
+  }
+ ]
+}

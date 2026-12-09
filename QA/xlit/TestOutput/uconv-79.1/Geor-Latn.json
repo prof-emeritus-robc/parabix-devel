@@ -1,0 +1,22 @@
+{
+ "name": "Geor-Latn",
+ "runs": [
+  {
+   "tool": "uconv",
+   "args": [
+    "-x",
+    "Geor-Latn"
+   ],
+   "input": "840ec5ecacb5209d",
+   "input_bytes": 19999978,
+   "input_file": "QA/xlit/TestData/corpora/gen-Latn-Geor-from-nat-en.txt",
+   "sha": "45bf5fe6b3f56e9e",
+   "bytes": 8614324,
+   "timings": 1,
+   "min_time": 0.2526915419730358,
+   "tool_path": "/Users/cameron/icu-79.1/install/bin/uconv",
+   "when": "2026-12-08 17:21:49"
+  }
+ ],
+ "uconv_id": "Geor-Latn"
+}

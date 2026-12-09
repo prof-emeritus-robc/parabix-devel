@@ -1,0 +1,22 @@
+{
+ "name": "Hex-Any/C",
+ "uconv_id": "Hex-Any/C",
+ "runs": [
+  {
+   "tool": "uconv",
+   "args": [
+    "-x",
+    "Hex-Any/C"
+   ],
+   "input": "ff4bffb409d3b272",
+   "input_bytes": 19999571,
+   "input_file": "QA/xlit/TestData/corpora/gen-Any-Hex%C-from-nat-mix1.txt",
+   "sha": "b620fffe84f5ca8b",
+   "bytes": 4502956,
+   "timings": 1,
+   "min_time": 0.2615205419715494,
+   "tool_path": "/opt/homebrew/opt/icu4c@78/bin/uconv",
+   "when": "2026-12-04 07:39:15"
+  }
+ ]
+}

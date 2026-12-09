@@ -1,0 +1,20 @@
+{
+ "name": "Hex-Any",
+ "runs": [
+  {
+   "tool": "icu4c",
+   "args": [
+    "--lines"
+   ],
+   "input": "ff4bffb409d3b272",
+   "input_bytes": 19999571,
+   "input_file": "QA/xlit/TestData/corpora/gen-Any-Hex%Java-from-nat-mix1.txt",
+   "sha": "b620fffe84f5ca8b",
+   "bytes": 4502956,
+   "timings": 1,
+   "min_time": 0.2989153329981491,
+   "tool_path": "build23/bin/xlit",
+   "when": "2026-12-08 17:20:23"
+  }
+ ]
+}

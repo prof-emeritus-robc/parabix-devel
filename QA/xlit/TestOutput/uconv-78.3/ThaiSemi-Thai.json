@@ -1,0 +1,22 @@
+{
+ "name": "ThaiSemi-Thai",
+ "uconv_id": "ThaiSemi-Thai",
+ "runs": [
+  {
+   "tool": "uconv",
+   "args": [
+    "-x",
+    "ThaiSemi-Thai"
+   ],
+   "input": "43310fb06108b78a",
+   "input_bytes": 19999965,
+   "input_file": "QA/xlit/TestData/corpora/gen-Thai-ThaiSemi-from-nat-th.txt",
+   "sha": "43310fb06108b78a",
+   "bytes": 19999965,
+   "timings": 1,
+   "min_time": 0.139430292067118,
+   "tool_path": "/opt/homebrew/opt/icu4c@78/bin/uconv",
+   "when": "2026-12-04 08:49:39"
+  }
+ ]
+}

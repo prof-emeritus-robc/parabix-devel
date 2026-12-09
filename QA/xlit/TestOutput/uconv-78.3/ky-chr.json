@@ -1,0 +1,22 @@
+{
+ "name": "ky-chr",
+ "uconv_id": "ky-chr",
+ "runs": [
+  {
+   "tool": "uconv",
+   "args": [
+    "-x",
+    "ky-chr"
+   ],
+   "input": "058a8a6a2976f417",
+   "input_bytes": 19999903,
+   "input_file": "QA/xlit/TestData/corpora/pool-ky.txt",
+   "sha": "8f9f7296d03a0834",
+   "bytes": 18638005,
+   "timings": 1,
+   "min_time": 3.687525957939215,
+   "tool_path": "/opt/homebrew/opt/icu4c@78/bin/uconv",
+   "when": "2026-12-04 09:49:06"
+  }
+ ]
+}

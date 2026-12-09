@@ -1,0 +1,20 @@
+{
+ "name": "ch-am",
+ "runs": [
+  {
+   "tool": "icu4c",
+   "args": [
+    "--lines"
+   ],
+   "input": "c849e870456c30d4",
+   "input_bytes": 19999994,
+   "input_file": "QA/xlit/TestData/corpora/pool-ch.txt",
+   "sha": "365e93ca9c28c201",
+   "bytes": 31724611,
+   "timings": 1,
+   "min_time": 12.325546041945927,
+   "tool_path": "/Users/cameron/parabix-devel/build22/bin/xlit",
+   "when": "2026-12-04 09:02:49"
+  }
+ ]
+}

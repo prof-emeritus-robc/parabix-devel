@@ -1,0 +1,22 @@
+{
+ "name": "pl-ja",
+ "runs": [
+  {
+   "tool": "uconv",
+   "args": [
+    "-x",
+    "pl-ja"
+   ],
+   "input": "f8c3e0928875e140",
+   "input_bytes": 19999949,
+   "input_file": "QA/xlit/TestData/corpora/pool-pl.txt",
+   "sha": "c11c57f5e9894417",
+   "bytes": 35685255,
+   "timings": 1,
+   "min_time": 3.1310844169929624,
+   "tool_path": "/Users/cameron/icu-79.1/install/bin/uconv",
+   "when": "2026-12-08 17:50:17"
+  }
+ ],
+ "uconv_id": "pl-ja"
+}

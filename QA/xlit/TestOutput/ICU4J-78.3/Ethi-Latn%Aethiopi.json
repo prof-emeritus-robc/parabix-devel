@@ -1,0 +1,20 @@
+{
+ "name": "Ethi-Latn/Aethiopi",
+ "runs": [
+  {
+   "tool": "icu4j",
+   "args": [
+    "lines"
+   ],
+   "input": "3a3c18acdab28570",
+   "input_bytes": 19999863,
+   "input_file": "QA/xlit/TestData/corpora/pool-Ethi.txt",
+   "sha": "394c9f8adb25ce1a",
+   "bytes": 18527900,
+   "timings": 1,
+   "min_time": 1.7191818329738453,
+   "tool_path": "/Users/cameron/icu4j/icu4j-78.3.jar",
+   "when": "2026-12-04 10:41:09"
+  }
+ ]
+}

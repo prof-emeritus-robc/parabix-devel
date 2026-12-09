@@ -1,0 +1,20 @@
+{
+ "name": "Thaa-Latn",
+ "runs": [
+  {
+   "tool": "icu4j",
+   "args": [
+    "lines"
+   ],
+   "input": "af9ed48c8cfce724",
+   "input_bytes": 19999878,
+   "input_file": "QA/xlit/TestData/corpora/gen-Latn-Thaa-from-nat-en.txt",
+   "sha": "e04a9bf66c8d79bc",
+   "bytes": 9125141,
+   "timings": 1,
+   "min_time": 1.7013448750367388,
+   "tool_path": "/Users/cameron/icu4j/icu4j-78.3.jar",
+   "when": "2026-12-04 08:49:12"
+  }
+ ]
+}

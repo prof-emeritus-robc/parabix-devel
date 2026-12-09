@@ -1,0 +1,22 @@
+{
+ "name": "am_Ethi-am_Ethi/Geminate",
+ "uconv_id": "am_Ethi-am_Ethi/Geminate",
+ "runs": [
+  {
+   "tool": "uconv",
+   "args": [
+    "-x",
+    "am_Ethi-am_Ethi/Geminate"
+   ],
+   "input": "434ba89aa882a6a7",
+   "input_bytes": 19999948,
+   "input_file": "QA/xlit/TestData/corpora/pool-am_Ethi.txt",
+   "sha": "8daf549997f4fffd",
+   "bytes": 24885934,
+   "timings": 1,
+   "min_time": 11.553434749948792,
+   "tool_path": "/opt/homebrew/opt/icu4c@78/bin/uconv",
+   "when": "2026-12-04 08:51:01"
+  }
+ ]
+}

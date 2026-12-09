@@ -1,0 +1,20 @@
+{
+ "name": "byn_Ethi-byn_Latn/Tekie_Alibekit",
+ "runs": [
+  {
+   "tool": "icu4c",
+   "args": [
+    "--lines"
+   ],
+   "input": "f9aed83996a3ce3d",
+   "input_bytes": 19999927,
+   "input_file": "QA/xlit/TestData/corpora/pool-byn_Ethi.txt",
+   "sha": "82e60c3f47111f34",
+   "bytes": 17925329,
+   "timings": 1,
+   "min_time": 0.7637294579762965,
+   "tool_path": "build23/bin/xlit",
+   "when": "2026-12-08 17:37:01"
+  }
+ ]
+}

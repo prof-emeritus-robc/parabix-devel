@@ -1,0 +1,22 @@
+{
+ "name": "Latn-Ethi",
+ "runs": [
+  {
+   "tool": "uconv",
+   "args": [
+    "-x",
+    "Latn-Ethi"
+   ],
+   "input": "2b5c8bb75730bc3d",
+   "input_bytes": 19999968,
+   "input_file": "QA/xlit/TestData/corpora/nat-en.txt",
+   "sha": "0065b523440c8e09",
+   "bytes": 38774464,
+   "timings": 1,
+   "min_time": 1.8654872499755584,
+   "tool_path": "/Users/cameron/icu-79.1/install/bin/uconv",
+   "when": "2026-12-08 17:59:02"
+  }
+ ],
+ "uconv_id": "Latn-Ethi"
+}

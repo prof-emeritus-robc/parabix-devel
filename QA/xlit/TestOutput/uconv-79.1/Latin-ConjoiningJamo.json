@@ -1,0 +1,22 @@
+{
+ "name": "Latin-ConjoiningJamo",
+ "runs": [
+  {
+   "tool": "uconv",
+   "args": [
+    "-x",
+    "Latin-ConjoiningJamo"
+   ],
+   "input": "2b5c8bb75730bc3d",
+   "input_bytes": 19999968,
+   "input_file": "QA/xlit/TestData/corpora/nat-en.txt",
+   "sha": "8ab13807dcee7272",
+   "bytes": 57993778,
+   "timings": 1,
+   "min_time": 3.0984160419902764,
+   "tool_path": "/Users/cameron/icu-79.1/install/bin/uconv",
+   "when": "2026-12-08 17:29:42"
+  }
+ ],
+ "uconv_id": "Latin-ConjoiningJamo"
+}

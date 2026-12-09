@@ -1,0 +1,20 @@
+{
+ "name": "Jpan-Latn",
+ "runs": [
+  {
+   "tool": "icu4c",
+   "args": [
+    "--lines"
+   ],
+   "input": "786f5ba5d2121ce3",
+   "input_bytes": 19999947,
+   "input_file": "QA/xlit/TestData/corpora/nat-ja.txt",
+   "sha": "54eee69d8fdf1191",
+   "bytes": 23373134,
+   "timings": 1,
+   "min_time": 17.881867874995805,
+   "tool_path": "build23/bin/xlit",
+   "when": "2026-12-08 17:28:21"
+  }
+ ]
+}

@@ -1,0 +1,20 @@
+{
+ "name": "tr-Lower",
+ "runs": [
+  {
+   "tool": "icu4j",
+   "args": [
+    "lines"
+   ],
+   "input": "368ac9bdfcc610c3",
+   "input_bytes": 19999996,
+   "input_file": "QA/xlit/TestData/corpora/nat-tr.txt",
+   "sha": "f6d4c08d83d576d7",
+   "bytes": 19997905,
+   "timings": 1,
+   "min_time": 0.8271892499178648,
+   "tool_path": "/Users/cameron/icu4j/icu4j-78.3.jar",
+   "when": "2026-12-04 10:33:53"
+  }
+ ]
+}

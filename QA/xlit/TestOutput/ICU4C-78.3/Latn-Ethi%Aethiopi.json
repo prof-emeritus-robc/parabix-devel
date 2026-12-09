@@ -1,0 +1,20 @@
+{
+ "name": "Latn-Ethi/Aethiopi",
+ "runs": [
+  {
+   "tool": "icu4c",
+   "args": [
+    "--lines"
+   ],
+   "input": "2b5c8bb75730bc3d",
+   "input_bytes": 19999968,
+   "input_file": "QA/xlit/TestData/corpora/nat-en.txt",
+   "sha": "621b1d28c0981b6d",
+   "bytes": 38774404,
+   "timings": 1,
+   "min_time": 2.429697166895494,
+   "tool_path": "/Users/cameron/parabix-devel/build22/bin/xlit",
+   "when": "2026-12-04 10:41:17"
+  }
+ ]
+}

@@ -1,0 +1,20 @@
+{
+ "name": "Hex-Any/XML",
+ "runs": [
+  {
+   "tool": "icu4c",
+   "args": [
+    "--lines"
+   ],
+   "input": "0a8d0498b75ded06",
+   "input_bytes": 19999849,
+   "input_file": "QA/xlit/TestData/corpora/gen-Any-Hex%XML-from-nat-mix1.txt",
+   "sha": "3683a45beb0ab5f9",
+   "bytes": 4258083,
+   "timings": 1,
+   "min_time": 0.2834260420058854,
+   "tool_path": "build23/bin/xlit",
+   "when": "2026-12-08 17:20:26"
+  }
+ ]
+}

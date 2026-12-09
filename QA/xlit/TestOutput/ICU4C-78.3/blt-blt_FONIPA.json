@@ -1,0 +1,20 @@
+{
+ "name": "blt-blt_FONIPA",
+ "runs": [
+  {
+   "tool": "icu4c",
+   "args": [
+    "--lines"
+   ],
+   "input": "b8fb6264361f3e50",
+   "input_bytes": 19999840,
+   "input_file": "QA/xlit/TestData/corpora/pool-blt.txt",
+   "sha": "7a96922e1544adc6",
+   "bytes": 16912992,
+   "timings": 1,
+   "min_time": 1.8573757500271313,
+   "tool_path": "build22/bin/xlit",
+   "when": "2026-12-08 18:37:09"
+  }
+ ]
+}

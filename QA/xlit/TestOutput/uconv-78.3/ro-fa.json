@@ -1,0 +1,22 @@
+{
+ "name": "ro-fa",
+ "uconv_id": "ro-fa",
+ "runs": [
+  {
+   "tool": "uconv",
+   "args": [
+    "-x",
+    "ro-fa"
+   ],
+   "input": "e7c4cb593bacb3f2",
+   "input_bytes": 19999997,
+   "input_file": "QA/xlit/TestData/corpora/pool-ro.txt",
+   "sha": "1fbd79d7d3807c7a",
+   "bytes": 34430131,
+   "timings": 1,
+   "min_time": 6.844298875075765,
+   "tool_path": "/opt/homebrew/opt/icu4c@78/bin/uconv",
+   "when": "2026-12-04 10:15:09"
+  }
+ ]
+}

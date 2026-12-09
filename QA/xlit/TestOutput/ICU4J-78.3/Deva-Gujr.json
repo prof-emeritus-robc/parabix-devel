@@ -1,0 +1,20 @@
+{
+ "name": "Deva-Gujr",
+ "runs": [
+  {
+   "tool": "icu4j",
+   "args": [
+    "lines"
+   ],
+   "input": "45ff70bd7465f616",
+   "input_bytes": 19999958,
+   "input_file": "QA/xlit/TestData/corpora/pool-Deva.txt",
+   "sha": "49bf3d9021bae7a5",
+   "bytes": 19999958,
+   "timings": 1,
+   "min_time": 1.6055800419999287,
+   "tool_path": "/Users/cameron/icu4j/icu4j-78.3.jar",
+   "when": "2026-12-04 07:44:46"
+  }
+ ]
+}

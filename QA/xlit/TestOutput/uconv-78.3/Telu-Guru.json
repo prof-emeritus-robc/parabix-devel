@@ -1,0 +1,22 @@
+{
+ "name": "Telu-Guru",
+ "uconv_id": "Telu-Guru",
+ "runs": [
+  {
+   "tool": "uconv",
+   "args": [
+    "-x",
+    "Telu-Guru"
+   ],
+   "input": "2892c0b2b6e870e9",
+   "input_bytes": 19999946,
+   "input_file": "QA/xlit/TestData/corpora/pool-Telu.txt",
+   "sha": "72c9be1e9aee1d08",
+   "bytes": 20541983,
+   "timings": 1,
+   "min_time": 1.1484483750537038,
+   "tool_path": "/opt/homebrew/opt/icu4c@78/bin/uconv",
+   "when": "2026-12-04 08:47:17"
+  }
+ ]
+}

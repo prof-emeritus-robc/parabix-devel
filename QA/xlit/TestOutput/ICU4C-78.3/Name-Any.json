@@ -1,0 +1,31 @@
+{
+ "name": "Name-Any",
+ "runs": [
+  {
+   "tool": "icu4c",
+   "args": [],
+   "input": "e4ed38c336ce7fe1",
+   "input_bytes": 19998830,
+   "input_file": "QA/xlit/TestData/corpora/gen-Any-Name-from-nat-mix1.txt",
+   "error": "timeout > 300 s",
+   "timeout": 300,
+   "tool_path": "build22/bin/xlit",
+   "when": "2026-12-08 18:37:05"
+  },
+  {
+   "tool": "icu4c",
+   "args": [
+    "--lines"
+   ],
+   "input": "e4ed38c336ce7fe1",
+   "input_bytes": 19998830,
+   "input_file": "QA/xlit/TestData/corpora/gen-Any-Name-from-nat-mix1.txt",
+   "sha": "78de5c23843ecd3a",
+   "bytes": 1177603,
+   "timings": 1,
+   "min_time": 2.1517347079934552,
+   "tool_path": "build22/bin/xlit",
+   "when": "2026-12-08 18:32:05"
+  }
+ ]
+}

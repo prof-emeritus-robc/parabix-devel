@@ -1,0 +1,20 @@
+{
+ "name": "nl-Title",
+ "runs": [
+  {
+   "tool": "icu4c",
+   "args": [
+    "--lines"
+   ],
+   "input": "4fc94e218619da5a",
+   "input_bytes": 19999597,
+   "input_file": "QA/xlit/TestData/corpora/nat-de.txt",
+   "sha": "d9a3fdbbcf54ce72",
+   "bytes": 19999639,
+   "timings": 1,
+   "min_time": 0.4612667500041425,
+   "tool_path": "build23/bin/xlit",
+   "when": "2026-12-08 17:49:12"
+  }
+ ]
+}

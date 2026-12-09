@@ -1,0 +1,22 @@
+{
+ "name": "uk-uk_Latn/BGN",
+ "runs": [
+  {
+   "tool": "uconv",
+   "args": [
+    "-x",
+    "uk-uk_Latn/BGN"
+   ],
+   "input": "a125896e2187219b",
+   "input_bytes": 19999888,
+   "input_file": "QA/xlit/TestData/corpora/pool-uk.txt",
+   "sha": "0bc2ba184d457970",
+   "bytes": 11812373,
+   "timings": 1,
+   "min_time": 0.6982549169915728,
+   "tool_path": "/Users/cameron/icu-79.1/install/bin/uconv",
+   "when": "2026-12-08 17:35:05"
+  }
+ ],
+ "uconv_id": "uk-uk_Latn/BGN"
+}

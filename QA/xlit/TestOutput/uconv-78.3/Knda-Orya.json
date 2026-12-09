@@ -1,0 +1,22 @@
+{
+ "name": "Knda-Orya",
+ "uconv_id": "Knda-Orya",
+ "runs": [
+  {
+   "tool": "uconv",
+   "args": [
+    "-x",
+    "Knda-Orya"
+   ],
+   "input": "a5a3ff16c72f04b1",
+   "input_bytes": 19999794,
+   "input_file": "QA/xlit/TestData/corpora/pool-Knda.txt",
+   "sha": "236e0e2e35b2a70e",
+   "bytes": 19999794,
+   "timings": 1,
+   "min_time": 1.129971249960363,
+   "tool_path": "/opt/homebrew/opt/icu4c@78/bin/uconv",
+   "when": "2026-12-04 08:19:19"
+  }
+ ]
+}

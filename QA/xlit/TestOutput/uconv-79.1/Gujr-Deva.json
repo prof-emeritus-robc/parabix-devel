@@ -1,0 +1,22 @@
+{
+ "name": "Gujr-Deva",
+ "runs": [
+  {
+   "tool": "uconv",
+   "args": [
+    "-x",
+    "Gujr-Deva"
+   ],
+   "input": "62de199425d64c87",
+   "input_bytes": 19999814,
+   "input_file": "QA/xlit/TestData/corpora/pool-Gujr.txt",
+   "sha": "cafc99b7c34c6797",
+   "bytes": 19999814,
+   "timings": 1,
+   "min_time": 0.9011926249950193,
+   "tool_path": "/Users/cameron/icu-79.1/install/bin/uconv",
+   "when": "2026-12-08 17:22:19"
+  }
+ ],
+ "uconv_id": "Gujr-Deva"
+}

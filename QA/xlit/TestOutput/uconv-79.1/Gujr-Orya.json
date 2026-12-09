@@ -1,0 +1,22 @@
+{
+ "name": "Gujr-Orya",
+ "runs": [
+  {
+   "tool": "uconv",
+   "args": [
+    "-x",
+    "Gujr-Orya"
+   ],
+   "input": "62de199425d64c87",
+   "input_bytes": 19999814,
+   "input_file": "QA/xlit/TestData/corpora/pool-Gujr.txt",
+   "sha": "83ba5fc535b42ed8",
+   "bytes": 19999814,
+   "timings": 1,
+   "min_time": 0.8754302500165068,
+   "tool_path": "/Users/cameron/icu-79.1/install/bin/uconv",
+   "when": "2026-12-08 17:22:30"
+  }
+ ],
+ "uconv_id": "Gujr-Orya"
+}

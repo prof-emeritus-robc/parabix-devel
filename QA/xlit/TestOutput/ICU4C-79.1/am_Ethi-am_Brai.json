@@ -1,0 +1,20 @@
+{
+ "name": "am_Ethi-am_Brai",
+ "runs": [
+  {
+   "tool": "icu4c",
+   "args": [
+    "--lines"
+   ],
+   "input": "434ba89aa882a6a7",
+   "input_bytes": 19999948,
+   "input_file": "QA/xlit/TestData/corpora/pool-am_Ethi.txt",
+   "sha": "7a025ff0210b8a2f",
+   "bytes": 34943019,
+   "timings": 1,
+   "min_time": 0.4176762080169283,
+   "tool_path": "build23/bin/xlit",
+   "when": "2026-12-08 17:35:09"
+  }
+ ]
+}

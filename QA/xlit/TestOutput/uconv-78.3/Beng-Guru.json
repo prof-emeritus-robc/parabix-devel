@@ -1,0 +1,22 @@
+{
+ "name": "Beng-Guru",
+ "uconv_id": "Beng-Guru",
+ "runs": [
+  {
+   "tool": "uconv",
+   "args": [
+    "-x",
+    "Beng-Guru"
+   ],
+   "input": "b30e5e4fc3904b87",
+   "input_bytes": 19999812,
+   "input_file": "QA/xlit/TestData/corpora/pool-Beng.txt",
+   "sha": "cd4874369702c70e",
+   "bytes": 20512923,
+   "timings": 1,
+   "min_time": 1.013130833976902,
+   "tool_path": "/opt/homebrew/opt/icu4c@78/bin/uconv",
+   "when": "2026-12-04 07:41:50"
+  }
+ ]
+}

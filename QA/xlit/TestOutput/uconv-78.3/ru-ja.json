@@ -1,0 +1,22 @@
+{
+ "name": "ru-ja",
+ "uconv_id": "ru-ja",
+ "runs": [
+  {
+   "tool": "uconv",
+   "args": [
+    "-x",
+    "ru-ja"
+   ],
+   "input": "16cf48ab2e98ad72",
+   "input_bytes": 19999746,
+   "input_file": "QA/xlit/TestData/corpora/nat-ru.txt",
+   "sha": "ebf3404db56ab616",
+   "bytes": 21001603,
+   "timings": 1,
+   "min_time": 2.066226499970071,
+   "tool_path": "/opt/homebrew/opt/icu4c@78/bin/uconv",
+   "when": "2026-12-04 10:16:43"
+  }
+ ]
+}

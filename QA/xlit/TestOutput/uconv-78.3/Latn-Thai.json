@@ -1,0 +1,22 @@
+{
+ "name": "Latn-Thai",
+ "uconv_id": "Latn-Thai",
+ "runs": [
+  {
+   "tool": "uconv",
+   "args": [
+    "-x",
+    "Latn-Thai"
+   ],
+   "input": "2b5c8bb75730bc3d",
+   "input_bytes": 19999968,
+   "input_file": "QA/xlit/TestData/corpora/nat-en.txt",
+   "sha": "2c3e3b5e5d38a338",
+   "bytes": 45413175,
+   "timings": 1,
+   "min_time": 4.145643374999054,
+   "tool_path": "/opt/homebrew/opt/icu4c@78/bin/uconv",
+   "when": "2026-12-04 08:35:24"
+  }
+ ]
+}

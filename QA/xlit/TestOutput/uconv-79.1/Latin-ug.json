@@ -1,0 +1,22 @@
+{
+ "name": "Latin-ug",
+ "runs": [
+  {
+   "tool": "uconv",
+   "args": [
+    "-x",
+    "Latin-ug"
+   ],
+   "input": "2b5c8bb75730bc3d",
+   "input_bytes": 19999968,
+   "input_file": "QA/xlit/TestData/corpora/nat-en.txt",
+   "sha": "68885456ea0509e2",
+   "bytes": 35662818,
+   "timings": 1,
+   "min_time": 2.2758113750023767,
+   "tool_path": "/Users/cameron/icu-79.1/install/bin/uconv",
+   "when": "2026-12-08 17:56:44"
+  }
+ ],
+ "uconv_id": "Latin-ug"
+}

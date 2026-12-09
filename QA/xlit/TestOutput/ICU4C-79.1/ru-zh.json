@@ -1,0 +1,20 @@
+{
+ "name": "ru-zh",
+ "runs": [
+  {
+   "tool": "icu4c",
+   "args": [
+    "--lines"
+   ],
+   "input": "16cf48ab2e98ad72",
+   "input_bytes": 19999746,
+   "input_file": "QA/xlit/TestData/corpora/nat-ru.txt",
+   "sha": "1aa264e8472d34d6",
+   "bytes": 18719657,
+   "timings": 1,
+   "min_time": 3.2600999170099385,
+   "tool_path": "build23/bin/xlit",
+   "when": "2026-12-08 17:52:55"
+  }
+ ]
+}

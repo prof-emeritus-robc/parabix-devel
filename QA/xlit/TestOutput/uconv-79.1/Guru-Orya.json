@@ -1,0 +1,22 @@
+{
+ "name": "Guru-Orya",
+ "runs": [
+  {
+   "tool": "uconv",
+   "args": [
+    "-x",
+    "Guru-Orya"
+   ],
+   "input": "8462f3f41892ddf5",
+   "input_bytes": 19999801,
+   "input_file": "QA/xlit/TestData/corpora/pool-Guru.txt",
+   "sha": "b71338b0c3a49640",
+   "bytes": 19942294,
+   "timings": 1,
+   "min_time": 0.8614802079973742,
+   "tool_path": "/Users/cameron/icu-79.1/install/bin/uconv",
+   "when": "2026-12-08 17:22:52"
+  }
+ ],
+ "uconv_id": "Guru-Orya"
+}

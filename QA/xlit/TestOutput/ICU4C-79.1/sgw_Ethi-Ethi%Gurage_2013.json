@@ -1,0 +1,20 @@
+{
+ "name": "sgw_Ethi-Ethi/Gurage_2013",
+ "runs": [
+  {
+   "tool": "icu4c",
+   "args": [
+    "--lines"
+   ],
+   "input": "f28d00f084b8461c",
+   "input_bytes": 19999902,
+   "input_file": "QA/xlit/TestData/corpora/pool-sgw_Ethi.txt",
+   "sha": "8616fd40a7f90421",
+   "bytes": 20137780,
+   "timings": 1,
+   "min_time": 0.2047142920200713,
+   "tool_path": "build23/bin/xlit",
+   "when": "2026-12-08 17:53:22"
+  }
+ ]
+}

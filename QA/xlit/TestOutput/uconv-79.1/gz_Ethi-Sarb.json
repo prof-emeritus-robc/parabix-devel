@@ -1,0 +1,22 @@
+{
+ "name": "gz_Ethi-Sarb",
+ "runs": [
+  {
+   "tool": "uconv",
+   "args": [
+    "-x",
+    "gz_Ethi-Sarb"
+   ],
+   "input": "54ee0a2321279c29",
+   "input_bytes": 19999868,
+   "input_file": "QA/xlit/TestData/corpora/pool-gz_Ethi.txt",
+   "sha": "9cf0f2a1ff953307",
+   "bytes": 27036890,
+   "timings": 1,
+   "min_time": 0.5486707499949262,
+   "tool_path": "/Users/cameron/icu-79.1/install/bin/uconv",
+   "when": "2026-12-08 17:44:10"
+  }
+ ],
+ "uconv_id": "gz_Ethi-Sarb"
+}

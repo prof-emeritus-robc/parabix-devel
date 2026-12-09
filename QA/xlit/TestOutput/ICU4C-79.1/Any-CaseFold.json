@@ -1,0 +1,17 @@
+{
+ "name": "Any-CaseFold",
+ "runs": [
+  {
+   "tool": "icu4c",
+   "args": [
+    "--lines"
+   ],
+   "input": "3473eb30f852c39c",
+   "input_bytes": 19999989,
+   "input_file": "QA/xlit/TestData/corpora/nat-mix.txt",
+   "error": "2: Error: ICU has no transform Any-CaseFold (U_INVALID_ID)",
+   "tool_path": "build23/bin/xlit",
+   "when": "2026-12-08 17:20:00"
+  }
+ ]
+}

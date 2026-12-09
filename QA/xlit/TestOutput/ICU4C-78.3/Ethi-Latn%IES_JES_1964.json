@@ -1,0 +1,20 @@
+{
+ "name": "Ethi-Latn/IES_JES_1964",
+ "runs": [
+  {
+   "tool": "icu4c",
+   "args": [
+    "--lines"
+   ],
+   "input": "3a3c18acdab28570",
+   "input_bytes": 19999863,
+   "input_file": "QA/xlit/TestData/corpora/pool-Ethi.txt",
+   "sha": "88ddd2ff94a58de9",
+   "bytes": 17499742,
+   "timings": 1,
+   "min_time": 1.1002037500729784,
+   "tool_path": "/Users/cameron/parabix-devel/build22/bin/xlit",
+   "when": "2026-12-04 12:14:35"
+  }
+ ]
+}

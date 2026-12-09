@@ -1,0 +1,22 @@
+{
+ "name": "Latn-Syrc",
+ "uconv_id": "Latn-Syrc",
+ "runs": [
+  {
+   "tool": "uconv",
+   "args": [
+    "-x",
+    "Latn-Syrc"
+   ],
+   "input": "2b5c8bb75730bc3d",
+   "input_bytes": 19999968,
+   "input_file": "QA/xlit/TestData/corpora/nat-en.txt",
+   "sha": "5c79b92bb5208e36",
+   "bytes": 33679307,
+   "timings": 1,
+   "min_time": 0.775358583079651,
+   "tool_path": "/opt/homebrew/opt/icu4c@78/bin/uconv",
+   "when": "2026-12-04 08:44:00"
+  }
+ ]
+}

@@ -1,0 +1,64 @@
+{
+ "name": "Hans-Hant",
+ "runs": [
+  {
+   "tool": "icu4j",
+   "args": [
+    "lines"
+   ],
+   "input": "15b47f2ced347d3b",
+   "input_bytes": 19999984,
+   "input_file": "QA/xlit/TestData/corpora/nat-zh.txt",
+   "sha": "084f9cf81eb24757",
+   "bytes": 19999984,
+   "timings": 1,
+   "min_time": 5.190309791942127,
+   "tool_path": "/Users/cameron/icu4j/icu4j-78.3.jar",
+   "when": "2026-12-04 08:42:30"
+  },
+  {
+   "tool": "icu4j",
+   "args": [
+    "pieces"
+   ],
+   "input": "15b47f2ced347d3b",
+   "input_bytes": 19999984,
+   "input_file": "QA/xlit/TestData/corpora/nat-zh.txt",
+   "sha": "084f9cf81eb24757",
+   "bytes": 19999984,
+   "timings": 0,
+   "tool_path": "/Users/cameron/icu4j/icu4j-78.3.jar",
+   "when": "2026-12-04 13:10:09"
+  },
+  {
+   "tool": "icu4j",
+   "args": [
+    "lines",
+    "data=Hans-Hant"
+   ],
+   "input": "15b47f2ced347d3b",
+   "input_bytes": 19999984,
+   "input_file": "QA/xlit/TestData/corpora/nat-zh.txt",
+   "sha": "084f9cf81eb24757",
+   "bytes": 19999984,
+   "timings": 0,
+   "tool_path": "/Users/cameron/icu4j/icu4j-78.3.jar",
+   "when": "2026-12-04 13:10:14"
+  },
+  {
+   "tool": "icu4j",
+   "args": [
+    "pieces",
+    "data=Hans-Hant"
+   ],
+   "input": "15b47f2ced347d3b",
+   "input_bytes": 19999984,
+   "input_file": "QA/xlit/TestData/corpora/nat-zh.txt",
+   "sha": "084f9cf81eb24757",
+   "bytes": 19999984,
+   "timings": 0,
+   "tool_path": "/Users/cameron/icu4j/icu4j-78.3.jar",
+   "when": "2026-12-04 13:10:20"
+  }
+ ]
+}

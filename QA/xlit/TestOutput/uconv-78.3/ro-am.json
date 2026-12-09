@@ -1,0 +1,22 @@
+{
+ "name": "ro-am",
+ "uconv_id": "ro-am",
+ "runs": [
+  {
+   "tool": "uconv",
+   "args": [
+    "-x",
+    "ro-am"
+   ],
+   "input": "e7c4cb593bacb3f2",
+   "input_bytes": 19999997,
+   "input_file": "QA/xlit/TestData/corpora/pool-ro.txt",
+   "sha": "2556c6aa8b428981",
+   "bytes": 32022459,
+   "timings": 1,
+   "min_time": 11.70748766604811,
+   "tool_path": "/opt/homebrew/opt/icu4c@78/bin/uconv",
+   "when": "2026-12-04 10:11:39"
+  }
+ ]
+}

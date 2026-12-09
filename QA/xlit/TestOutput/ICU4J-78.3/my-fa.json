@@ -1,0 +1,34 @@
+{
+ "name": "my-fa",
+ "runs": [
+  {
+   "tool": "icu4j",
+   "args": [
+    "lines"
+   ],
+   "input": "cd612379989eb7d9",
+   "input_bytes": 19999923,
+   "input_file": "QA/xlit/TestData/corpora/pool-my.txt",
+   "sha": "26c218628b433ec7",
+   "bytes": 11655527,
+   "timings": 1,
+   "min_time": 6.987366250017658,
+   "tool_path": "/Users/cameron/icu4j/icu4j-78.3.jar",
+   "when": "2026-12-04 09:57:22"
+  },
+  {
+   "tool": "icu4j",
+   "args": [
+    "pieces"
+   ],
+   "input": "cd612379989eb7d9",
+   "input_bytes": 19999923,
+   "input_file": "QA/xlit/TestData/corpora/pool-my.txt",
+   "sha": "c68ddb257d2d64cc",
+   "bytes": 11646917,
+   "timings": 0,
+   "tool_path": "/Users/cameron/icu4j/icu4j-78.3.jar",
+   "when": "2026-12-04 13:49:06"
+  }
+ ]
+}

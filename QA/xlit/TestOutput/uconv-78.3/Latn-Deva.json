@@ -1,0 +1,22 @@
+{
+ "name": "Latn-Deva",
+ "uconv_id": "Latn-Deva",
+ "runs": [
+  {
+   "tool": "uconv",
+   "args": [
+    "-x",
+    "Latn-Deva"
+   ],
+   "input": "2b5c8bb75730bc3d",
+   "input_bytes": 19999968,
+   "input_file": "QA/xlit/TestData/corpora/nat-en.txt",
+   "sha": "1ea914b4a983b42e",
+   "bytes": 60381356,
+   "timings": 1,
+   "min_time": 7.728633499937132,
+   "tool_path": "/opt/homebrew/opt/icu4c@78/bin/uconv",
+   "when": "2026-12-04 08:24:26"
+  }
+ ]
+}

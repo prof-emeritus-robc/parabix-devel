@@ -1,0 +1,22 @@
+{
+ "name": "Orya-Taml",
+ "uconv_id": "Orya-Taml",
+ "runs": [
+  {
+   "tool": "uconv",
+   "args": [
+    "-x",
+    "Orya-Taml"
+   ],
+   "input": "e913e11432d1f61b",
+   "input_bytes": 19999934,
+   "input_file": "QA/xlit/TestData/corpora/pool-Orya.txt",
+   "sha": "2fb0ca1f7f2f385d",
+   "bytes": 19999934,
+   "timings": 1,
+   "min_time": 1.1102374999318272,
+   "tool_path": "/opt/homebrew/opt/icu4c@78/bin/uconv",
+   "when": "2026-12-04 08:40:53"
+  }
+ ]
+}

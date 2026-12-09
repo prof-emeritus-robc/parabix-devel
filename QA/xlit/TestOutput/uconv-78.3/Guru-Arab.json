@@ -1,0 +1,22 @@
+{
+ "name": "Guru-Arab",
+ "uconv_id": "Guru-Arab",
+ "runs": [
+  {
+   "tool": "uconv",
+   "args": [
+    "-x",
+    "Guru-Arab"
+   ],
+   "input": "8462f3f41892ddf5",
+   "input_bytes": 19999801,
+   "input_file": "QA/xlit/TestData/corpora/pool-Guru.txt",
+   "sha": "86d1d4d0944988e7",
+   "bytes": 13239090,
+   "timings": 1,
+   "min_time": 1.195672000059858,
+   "tool_path": "/opt/homebrew/opt/icu4c@78/bin/uconv",
+   "when": "2026-12-04 07:51:31"
+  }
+ ]
+}

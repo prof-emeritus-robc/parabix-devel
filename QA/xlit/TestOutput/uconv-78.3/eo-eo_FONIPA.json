@@ -1,0 +1,22 @@
+{
+ "name": "eo-eo_FONIPA",
+ "uconv_id": "eo-eo_FONIPA",
+ "runs": [
+  {
+   "tool": "uconv",
+   "args": [
+    "-x",
+    "eo-eo_FONIPA"
+   ],
+   "input": "fed631cc3c999749",
+   "input_bytes": 19999982,
+   "input_file": "QA/xlit/TestData/corpora/pool-eo.txt",
+   "sha": "647a349c0a125253",
+   "bytes": 22962210,
+   "timings": 1,
+   "min_time": 1.9633342910092324,
+   "tool_path": "/opt/homebrew/opt/icu4c@78/bin/uconv",
+   "when": "2026-12-04 09:18:41"
+  }
+ ]
+}

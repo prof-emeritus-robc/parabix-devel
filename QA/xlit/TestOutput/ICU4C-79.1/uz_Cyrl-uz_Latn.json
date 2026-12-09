@@ -1,0 +1,20 @@
+{
+ "name": "uz_Cyrl-uz_Latn",
+ "runs": [
+  {
+   "tool": "icu4c",
+   "args": [
+    "--lines"
+   ],
+   "input": "9a074af9d080dcc7",
+   "input_bytes": 19999978,
+   "input_file": "QA/xlit/TestData/corpora/pool-uz_Cyrl.txt",
+   "sha": "25500512a2b50912",
+   "bytes": 11446190,
+   "timings": 1,
+   "min_time": 1.0277672079973854,
+   "tool_path": "build23/bin/xlit",
+   "when": "2026-12-08 17:59:27"
+  }
+ ]
+}

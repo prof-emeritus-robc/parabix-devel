@@ -1,0 +1,22 @@
+{
+ "name": "InterIndic-Devanagari",
+ "uconv_id": "InterIndic-Devanagari",
+ "runs": [
+  {
+   "tool": "uconv",
+   "args": [
+    "-x",
+    "InterIndic-Devanagari"
+   ],
+   "input": "a793574a061c3666",
+   "input_bytes": 19999958,
+   "input_file": "QA/xlit/TestData/corpora/gen-Deva-InterIndic-from-pool-Deva.txt",
+   "sha": "84f1ef935ae18bae",
+   "bytes": 19941740,
+   "timings": 1,
+   "min_time": 0.6298510419437662,
+   "tool_path": "/opt/homebrew/opt/icu4c@78/bin/uconv",
+   "when": "2026-12-07 17:09:30"
+  }
+ ]
+}

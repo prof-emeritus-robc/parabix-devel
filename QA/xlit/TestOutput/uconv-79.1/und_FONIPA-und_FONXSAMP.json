@@ -1,0 +1,22 @@
+{
+ "name": "und_FONIPA-und_FONXSAMP",
+ "runs": [
+  {
+   "tool": "uconv",
+   "args": [
+    "-x",
+    "und_FONIPA-und_FONXSAMP"
+   ],
+   "input": "e732169741affda7",
+   "input_bytes": 19999970,
+   "input_file": "QA/xlit/TestData/corpora/pool-und_FONIPA.txt",
+   "sha": "a0b6c55784dbec91",
+   "bytes": 15981109,
+   "timings": 1,
+   "min_time": 1.2302887080004439,
+   "tool_path": "/Users/cameron/icu-79.1/install/bin/uconv",
+   "when": "2026-12-08 17:27:45"
+  }
+ ],
+ "uconv_id": "und_FONIPA-und_FONXSAMP"
+}

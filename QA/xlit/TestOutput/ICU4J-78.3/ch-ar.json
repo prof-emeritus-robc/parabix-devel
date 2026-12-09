@@ -1,0 +1,20 @@
+{
+ "name": "ch-ar",
+ "runs": [
+  {
+   "tool": "icu4j",
+   "args": [
+    "lines"
+   ],
+   "input": "c849e870456c30d4",
+   "input_bytes": 19999994,
+   "input_file": "QA/xlit/TestData/corpora/pool-ch.txt",
+   "sha": "7a4d87b3804bff2c",
+   "bytes": 35075886,
+   "timings": 1,
+   "min_time": 13.240907125058584,
+   "tool_path": "/Users/cameron/icu4j/icu4j-78.3.jar",
+   "when": "2026-12-04 09:04:21"
+  }
+ ]
+}

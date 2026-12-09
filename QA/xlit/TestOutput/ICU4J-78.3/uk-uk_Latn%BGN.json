@@ -1,0 +1,20 @@
+{
+ "name": "uk-uk_Latn/BGN",
+ "runs": [
+  {
+   "tool": "icu4j",
+   "args": [
+    "lines"
+   ],
+   "input": "a125896e2187219b",
+   "input_bytes": 19999888,
+   "input_file": "QA/xlit/TestData/corpora/pool-uk.txt",
+   "sha": "0bc2ba184d457970",
+   "bytes": 11812373,
+   "timings": 1,
+   "min_time": 1.2580013340339065,
+   "tool_path": "/Users/cameron/icu4j/icu4j-78.3.jar",
+   "when": "2026-12-04 08:50:05"
+  }
+ ]
+}

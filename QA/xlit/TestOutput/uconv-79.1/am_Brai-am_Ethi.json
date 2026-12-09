@@ -1,0 +1,22 @@
+{
+ "name": "am_Brai-am_Ethi",
+ "runs": [
+  {
+   "tool": "uconv",
+   "args": [
+    "-x",
+    "am_Brai-am_Ethi"
+   ],
+   "input": "2b5c8bb75730bc3d",
+   "input_bytes": 19999968,
+   "input_file": "QA/xlit/TestData/corpora/nat-en.txt",
+   "sha": "2b5c8bb75730bc3d",
+   "bytes": 19999968,
+   "timings": 1,
+   "min_time": 0.3659149170271121,
+   "tool_path": "/Users/cameron/icu-79.1/install/bin/uconv",
+   "when": "2026-12-08 17:35:09"
+  }
+ ],
+ "uconv_id": "am_Brai-am_Ethi"
+}

@@ -1,0 +1,20 @@
+{
+ "name": "it-am",
+ "runs": [
+  {
+   "tool": "icu4c",
+   "args": [
+    "--lines"
+   ],
+   "input": "2726aaa0d7dd0468",
+   "input_bytes": 19999997,
+   "input_file": "QA/xlit/TestData/corpora/pool-it.txt",
+   "sha": "a2c2d7dffc3e7f2b",
+   "bytes": 31171390,
+   "timings": 1,
+   "min_time": 3.4357699169777334,
+   "tool_path": "build23/bin/xlit",
+   "when": "2026-12-08 17:46:25"
+  }
+ ]
+}

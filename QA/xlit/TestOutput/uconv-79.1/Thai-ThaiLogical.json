@@ -1,0 +1,22 @@
+{
+ "name": "Thai-ThaiLogical",
+ "runs": [
+  {
+   "tool": "uconv",
+   "args": [
+    "-x",
+    "Thai-ThaiLogical"
+   ],
+   "input": "93ea7cd85c3bb867",
+   "input_bytes": 19999984,
+   "input_file": "QA/xlit/TestData/corpora/nat-th.txt",
+   "sha": "c292100a8b4b0df8",
+   "bytes": 19999984,
+   "timings": 1,
+   "min_time": 0.2029879160108976,
+   "tool_path": "/Users/cameron/icu-79.1/install/bin/uconv",
+   "when": "2026-12-08 17:34:57"
+  }
+ ],
+ "uconv_id": "Thai-ThaiLogical"
+}

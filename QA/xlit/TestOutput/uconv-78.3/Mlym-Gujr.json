@@ -1,0 +1,22 @@
+{
+ "name": "Mlym-Gujr",
+ "uconv_id": "Mlym-Gujr",
+ "runs": [
+  {
+   "tool": "uconv",
+   "args": [
+    "-x",
+    "Mlym-Gujr"
+   ],
+   "input": "b38dd522d2daee96",
+   "input_bytes": 19999843,
+   "input_file": "QA/xlit/TestData/corpora/pool-Mlym.txt",
+   "sha": "9afcba6c254d23aa",
+   "bytes": 20474680,
+   "timings": 1,
+   "min_time": 1.0881653749383986,
+   "tool_path": "/opt/homebrew/opt/icu4c@78/bin/uconv",
+   "when": "2026-12-04 08:36:34"
+  }
+ ]
+}

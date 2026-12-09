@@ -1,0 +1,22 @@
+{
+ "name": "my-am",
+ "uconv_id": "my-am",
+ "runs": [
+  {
+   "tool": "uconv",
+   "args": [
+    "-x",
+    "my-am"
+   ],
+   "input": "cd612379989eb7d9",
+   "input_bytes": 19999923,
+   "input_file": "QA/xlit/TestData/corpora/pool-my.txt",
+   "sha": "97c75e6fad12f1ea",
+   "bytes": 10763702,
+   "timings": 1,
+   "min_time": 6.1860482909251004,
+   "tool_path": "/opt/homebrew/opt/icu4c@78/bin/uconv",
+   "when": "2026-12-04 09:52:31"
+  }
+ ]
+}

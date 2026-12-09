@@ -1,0 +1,22 @@
+{
+ "name": "Latin-NumericPinyin",
+ "uconv_id": "Latin-NumericPinyin",
+ "runs": [
+  {
+   "tool": "uconv",
+   "args": [
+    "-x",
+    "Latin-NumericPinyin"
+   ],
+   "input": "2b5c8bb75730bc3d",
+   "input_bytes": 19999968,
+   "input_file": "QA/xlit/TestData/corpora/nat-en.txt",
+   "sha": "2b5c8bb75730bc3d",
+   "bytes": 19999968,
+   "timings": 1,
+   "min_time": 1.2461724580498412,
+   "tool_path": "/opt/homebrew/opt/icu4c@78/bin/uconv",
+   "when": "2026-12-04 08:31:56"
+  }
+ ]
+}

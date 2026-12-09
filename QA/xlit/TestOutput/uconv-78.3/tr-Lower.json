@@ -1,0 +1,22 @@
+{
+ "name": "tr-Lower",
+ "uconv_id": "tr-Lower",
+ "runs": [
+  {
+   "tool": "uconv",
+   "args": [
+    "-x",
+    "tr-Lower"
+   ],
+   "input": "368ac9bdfcc610c3",
+   "input_bytes": 19999996,
+   "input_file": "QA/xlit/TestData/corpora/nat-tr.txt",
+   "sha": "f6d4c08d83d576d7",
+   "bytes": 19997905,
+   "timings": 1,
+   "min_time": 0.31943062506616116,
+   "tool_path": "/opt/homebrew/opt/icu4c@78/bin/uconv",
+   "when": "2026-12-04 10:33:52"
+  }
+ ]
+}

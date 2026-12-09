@@ -1,0 +1,22 @@
+{
+ "name": "Guru-Knda",
+ "runs": [
+  {
+   "tool": "uconv",
+   "args": [
+    "-x",
+    "Guru-Knda"
+   ],
+   "input": "8462f3f41892ddf5",
+   "input_bytes": 19999801,
+   "input_file": "QA/xlit/TestData/corpora/pool-Guru.txt",
+   "sha": "91d1e8d0e4764bc1",
+   "bytes": 19942294,
+   "timings": 1,
+   "min_time": 0.859185624984093,
+   "tool_path": "/Users/cameron/icu-79.1/install/bin/uconv",
+   "when": "2026-12-08 17:22:46"
+  }
+ ],
+ "uconv_id": "Guru-Knda"
+}

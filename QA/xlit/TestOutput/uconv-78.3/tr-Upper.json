@@ -1,0 +1,22 @@
+{
+ "name": "tr-Upper",
+ "uconv_id": "tr-Upper",
+ "runs": [
+  {
+   "tool": "uconv",
+   "args": [
+    "-x",
+    "tr-Upper"
+   ],
+   "input": "368ac9bdfcc610c3",
+   "input_bytes": 19999996,
+   "input_file": "QA/xlit/TestData/corpora/nat-tr.txt",
+   "sha": "a6465e64072edc6d",
+   "bytes": 20774679,
+   "timings": 1,
+   "min_time": 0.700439541018568,
+   "tool_path": "/opt/homebrew/opt/icu4c@78/bin/uconv",
+   "when": "2026-12-04 10:34:45"
+  }
+ ]
+}

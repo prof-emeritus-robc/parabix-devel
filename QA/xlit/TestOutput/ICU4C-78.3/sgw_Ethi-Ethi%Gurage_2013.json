@@ -1,0 +1,20 @@
+{
+ "name": "sgw_Ethi-Ethi/Gurage_2013",
+ "runs": [
+  {
+   "tool": "icu4c",
+   "args": [
+    "--lines"
+   ],
+   "input": "f28d00f084b8461c",
+   "input_bytes": 19999902,
+   "input_file": "QA/xlit/TestData/corpora/pool-sgw_Ethi.txt",
+   "sha": "8616fd40a7f90421",
+   "bytes": 20137780,
+   "timings": 1,
+   "min_time": 0.2111935840221122,
+   "tool_path": "/Users/cameron/parabix-devel/build22/bin/xlit",
+   "when": "2026-12-04 10:20:30"
+  }
+ ]
+}

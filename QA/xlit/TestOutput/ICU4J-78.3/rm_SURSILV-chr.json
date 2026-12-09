@@ -1,0 +1,34 @@
+{
+ "name": "rm_SURSILV-chr",
+ "runs": [
+  {
+   "tool": "icu4j",
+   "args": [
+    "lines"
+   ],
+   "input": "958224f704b3dca0",
+   "input_bytes": 19999998,
+   "input_file": "QA/xlit/TestData/corpora/pool-rm_SURSILV.txt",
+   "sha": "d6665a53ddf2fb20",
+   "bytes": 34094339,
+   "timings": 1,
+   "min_time": 10.47800925001502,
+   "tool_path": "/Users/cameron/icu4j/icu4j-78.3.jar",
+   "when": "2026-12-04 10:10:07"
+  },
+  {
+   "tool": "icu4j",
+   "args": [
+    "pieces"
+   ],
+   "input": "958224f704b3dca0",
+   "input_bytes": 19999998,
+   "input_file": "QA/xlit/TestData/corpora/pool-rm_SURSILV.txt",
+   "sha": "810ab16a0e88f888",
+   "bytes": 33821963,
+   "timings": 0,
+   "tool_path": "/Users/cameron/icu4j/icu4j-78.3.jar",
+   "when": "2026-12-04 13:54:19"
+  }
+ ]
+}

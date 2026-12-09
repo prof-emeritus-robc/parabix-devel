@@ -1,0 +1,20 @@
+{
+ "name": "Hebr-Latn",
+ "runs": [
+  {
+   "tool": "icu4c",
+   "args": [
+    "--lines"
+   ],
+   "input": "4714dd2ead49e21d",
+   "input_bytes": 19999904,
+   "input_file": "QA/xlit/TestData/corpora/gen-Latn-Hebr-from-nat-en.txt",
+   "sha": "0199123b4e0c9935",
+   "bytes": 11325183,
+   "timings": 1,
+   "min_time": 1.16037720895838,
+   "tool_path": "/Users/cameron/parabix-devel/build22/bin/xlit",
+   "when": "2026-12-04 08:08:42"
+  }
+ ]
+}

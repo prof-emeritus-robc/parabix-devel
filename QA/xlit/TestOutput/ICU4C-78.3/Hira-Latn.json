@@ -1,0 +1,20 @@
+{
+ "name": "Hira-Latn",
+ "runs": [
+  {
+   "tool": "icu4c",
+   "args": [
+    "--lines"
+   ],
+   "input": "786f5ba5d2121ce3",
+   "input_bytes": 19999947,
+   "input_file": "QA/xlit/TestData/corpora/nat-ja.txt",
+   "sha": "e1828389a136d3b3",
+   "bytes": 16910485,
+   "timings": 1,
+   "min_time": 1.6062146670301445,
+   "tool_path": "build22/bin/xlit",
+   "when": "2026-12-08 18:31:42"
+  }
+ ]
+}

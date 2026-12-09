@@ -1,0 +1,20 @@
+{
+ "name": "Jamo-Latn",
+ "runs": [
+  {
+   "tool": "icu4j",
+   "args": [
+    "lines"
+   ],
+   "input": "07a60d613efddb75",
+   "input_bytes": 19999740,
+   "input_file": "QA/xlit/TestData/corpora/gen-Any-NFD-from-nat-ko.txt",
+   "sha": "d8581b85df346b14",
+   "bytes": 9260805,
+   "timings": 1,
+   "min_time": 1.976028083008714,
+   "tool_path": "/Users/cameron/icu4j/icu4j-78.3.jar",
+   "when": "2026-12-04 08:13:33"
+  }
+ ]
+}

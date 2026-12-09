@@ -1,0 +1,20 @@
+{
+ "name": "dv-dv_Latn/BGN",
+ "runs": [
+  {
+   "tool": "icu4c",
+   "args": [
+    "--lines"
+   ],
+   "input": "33857b133a9c2baa",
+   "input_bytes": 19999942,
+   "input_file": "QA/xlit/TestData/corpora/pool-dv.txt",
+   "sha": "5bd1913cbb3f5a44",
+   "bytes": 10668266,
+   "timings": 1,
+   "min_time": 1.6696131670032628,
+   "tool_path": "build23/bin/xlit",
+   "when": "2026-12-08 17:33:09"
+  }
+ ]
+}

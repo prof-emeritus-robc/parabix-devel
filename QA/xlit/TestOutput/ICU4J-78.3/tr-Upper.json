@@ -1,0 +1,20 @@
+{
+ "name": "tr-Upper",
+ "runs": [
+  {
+   "tool": "icu4j",
+   "args": [
+    "lines"
+   ],
+   "input": "368ac9bdfcc610c3",
+   "input_bytes": 19999996,
+   "input_file": "QA/xlit/TestData/corpora/nat-tr.txt",
+   "sha": "a6465e64072edc6d",
+   "bytes": 20774679,
+   "timings": 1,
+   "min_time": 1.2269297090824693,
+   "tool_path": "/Users/cameron/icu4j/icu4j-78.3.jar",
+   "when": "2026-12-04 10:34:47"
+  }
+ ]
+}

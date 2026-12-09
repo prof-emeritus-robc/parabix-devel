@@ -1,0 +1,22 @@
+{
+ "name": "es_419-am",
+ "uconv_id": "es_419-am",
+ "runs": [
+  {
+   "tool": "uconv",
+   "args": [
+    "-x",
+    "es_419-am"
+   ],
+   "input": "bd7af1a72da2a80b",
+   "input_bytes": 19999762,
+   "input_file": "QA/xlit/TestData/corpora/nat-es.txt",
+   "sha": "43560cdf4fd070e0",
+   "bytes": 29334973,
+   "timings": 1,
+   "min_time": 11.337920916033909,
+   "tool_path": "/opt/homebrew/opt/icu4c@78/bin/uconv",
+   "when": "2026-12-07 17:17:52"
+  }
+ ]
+}

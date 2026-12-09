@@ -1,0 +1,22 @@
+{
+ "name": "Latn-Ethi/SERA",
+ "uconv_id": "Latn-Ethi/SERA",
+ "runs": [
+  {
+   "tool": "uconv",
+   "args": [
+    "-x",
+    "Latn-Ethi/SERA"
+   ],
+   "input": "2b5c8bb75730bc3d",
+   "input_bytes": 19999968,
+   "input_file": "QA/xlit/TestData/corpora/nat-en.txt",
+   "sha": "00909653b01cd1a7",
+   "bytes": 38221616,
+   "timings": 1,
+   "min_time": 1.6719297500094399,
+   "tool_path": "/opt/homebrew/opt/icu4c@78/bin/uconv",
+   "when": "2026-12-04 12:15:25"
+  }
+ ]
+}

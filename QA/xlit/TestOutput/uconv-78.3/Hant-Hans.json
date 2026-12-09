@@ -1,0 +1,22 @@
+{
+ "name": "Hant-Hans",
+ "uconv_id": "Hant-Hans",
+ "runs": [
+  {
+   "tool": "uconv",
+   "args": [
+    "-x",
+    "Hant-Hans"
+   ],
+   "input": "15b47f2ced347d3b",
+   "input_bytes": 19999984,
+   "input_file": "QA/xlit/TestData/corpora/nat-zh.txt",
+   "sha": "c984678a3ce073ae",
+   "bytes": 19999996,
+   "timings": 1,
+   "min_time": 2.315606833086349,
+   "tool_path": "/opt/homebrew/opt/icu4c@78/bin/uconv",
+   "when": "2026-12-07 17:12:49"
+  }
+ ]
+}

@@ -1,0 +1,20 @@
+{
+ "name": "ru-ru_Latn/BGN",
+ "runs": [
+  {
+   "tool": "icu4c",
+   "args": [
+    "--lines"
+   ],
+   "input": "16cf48ab2e98ad72",
+   "input_bytes": 19999746,
+   "input_file": "QA/xlit/TestData/corpora/nat-ru.txt",
+   "sha": "bf66a29c85252476",
+   "bytes": 13035812,
+   "timings": 1,
+   "min_time": 0.9844367089681327,
+   "tool_path": "/Users/cameron/parabix-devel/build22/bin/xlit",
+   "when": "2026-12-04 08:42:00"
+  }
+ ]
+}

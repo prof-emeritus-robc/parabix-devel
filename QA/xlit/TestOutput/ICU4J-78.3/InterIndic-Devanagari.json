@@ -1,0 +1,64 @@
+{
+ "name": "InterIndic-Devanagari",
+ "runs": [
+  {
+   "tool": "icu4j",
+   "args": [
+    "lines"
+   ],
+   "input": "a793574a061c3666",
+   "input_bytes": 19999958,
+   "input_file": "QA/xlit/TestData/corpora/gen-Deva-InterIndic-from-pool-Deva.txt",
+   "sha": "f72b72ee7d6dae35",
+   "bytes": 19890911,
+   "timings": 1,
+   "min_time": 0.6607360409107059,
+   "tool_path": "/Users/cameron/icu4j/icu4j-78.3.jar",
+   "when": "2026-12-04 08:12:53"
+  },
+  {
+   "tool": "icu4j",
+   "args": [
+    "pieces"
+   ],
+   "input": "a793574a061c3666",
+   "input_bytes": 19999958,
+   "input_file": "QA/xlit/TestData/corpora/gen-Deva-InterIndic-from-pool-Deva.txt",
+   "sha": "f72b72ee7d6dae35",
+   "bytes": 19890911,
+   "timings": 0,
+   "tool_path": "/Users/cameron/icu4j/icu4j-78.3.jar",
+   "when": "2026-12-04 13:03:13"
+  },
+  {
+   "tool": "icu4j",
+   "args": [
+    "lines",
+    "data=InterIndic-Devanagari"
+   ],
+   "input": "a793574a061c3666",
+   "input_bytes": 19999958,
+   "input_file": "QA/xlit/TestData/corpora/gen-Deva-InterIndic-from-pool-Deva.txt",
+   "sha": "f72b72ee7d6dae35",
+   "bytes": 19890911,
+   "timings": 0,
+   "tool_path": "/Users/cameron/icu4j/icu4j-78.3.jar",
+   "when": "2026-12-04 13:03:14"
+  },
+  {
+   "tool": "icu4j",
+   "args": [
+    "pieces",
+    "data=InterIndic-Devanagari"
+   ],
+   "input": "a793574a061c3666",
+   "input_bytes": 19999958,
+   "input_file": "QA/xlit/TestData/corpora/gen-Deva-InterIndic-from-pool-Deva.txt",
+   "sha": "f72b72ee7d6dae35",
+   "bytes": 19890911,
+   "timings": 0,
+   "tool_path": "/Users/cameron/icu4j/icu4j-78.3.jar",
+   "when": "2026-12-04 13:03:15"
+  }
+ ]
+}

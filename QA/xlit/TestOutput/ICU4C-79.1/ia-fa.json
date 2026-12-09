@@ -1,0 +1,20 @@
+{
+ "name": "ia-fa",
+ "runs": [
+  {
+   "tool": "icu4c",
+   "args": [
+    "--lines"
+   ],
+   "input": "cbf23c7a52e7901b",
+   "input_bytes": 19999960,
+   "input_file": "QA/xlit/TestData/corpora/pool-ia.txt",
+   "sha": "89ffc0ef00ec4888",
+   "bytes": 37762882,
+   "timings": 1,
+   "min_time": 5.89316295797471,
+   "tool_path": "build23/bin/xlit",
+   "when": "2026-12-08 17:46:15"
+  }
+ ]
+}

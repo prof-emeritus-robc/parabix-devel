@@ -1,0 +1,20 @@
+{
+ "name": "Knda-Beng",
+ "runs": [
+  {
+   "tool": "icu4j",
+   "args": [
+    "lines"
+   ],
+   "input": "a5a3ff16c72f04b1",
+   "input_bytes": 19999794,
+   "input_file": "QA/xlit/TestData/corpora/pool-Knda.txt",
+   "sha": "406b45d43dee7692",
+   "bytes": 19999794,
+   "timings": 1,
+   "min_time": 1.5673288330435753,
+   "tool_path": "/Users/cameron/icu4j/icu4j-78.3.jar",
+   "when": "2026-12-04 08:18:04"
+  }
+ ]
+}

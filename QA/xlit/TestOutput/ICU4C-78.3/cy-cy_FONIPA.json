@@ -1,0 +1,20 @@
+{
+ "name": "cy-cy_FONIPA",
+ "runs": [
+  {
+   "tool": "icu4c",
+   "args": [
+    "--lines"
+   ],
+   "input": "6b6a078e15cfe647",
+   "input_bytes": 19999948,
+   "input_file": "QA/xlit/TestData/corpora/pool-cy.txt",
+   "sha": "463465c11c707911",
+   "bytes": 26766680,
+   "timings": 1,
+   "min_time": 6.993901500012726,
+   "tool_path": "/Users/cameron/parabix-devel/build22/bin/xlit",
+   "when": "2026-12-04 09:12:56"
+  }
+ ]
+}

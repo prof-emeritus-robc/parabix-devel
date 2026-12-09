@@ -1,0 +1,20 @@
+{
+ "name": "Mlym-Latn",
+ "runs": [
+  {
+   "tool": "icu4c",
+   "args": [
+    "--lines"
+   ],
+   "input": "b38dd522d2daee96",
+   "input_bytes": 19999843,
+   "input_file": "QA/xlit/TestData/corpora/pool-Mlym.txt",
+   "sha": "0e76e029c90a5d0d",
+   "bytes": 10436012,
+   "timings": 1,
+   "min_time": 1.6036188330035657,
+   "tool_path": "build23/bin/xlit",
+   "when": "2026-12-08 17:32:58"
+  }
+ ]
+}

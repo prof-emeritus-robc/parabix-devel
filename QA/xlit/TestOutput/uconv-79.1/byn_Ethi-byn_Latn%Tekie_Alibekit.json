@@ -1,0 +1,22 @@
+{
+ "name": "byn_Ethi-byn_Latn/Tekie_Alibekit",
+ "runs": [
+  {
+   "tool": "uconv",
+   "args": [
+    "-x",
+    "byn_Ethi-byn_Latn/Tekie_Alibekit"
+   ],
+   "input": "f9aed83996a3ce3d",
+   "input_bytes": 19999927,
+   "input_file": "QA/xlit/TestData/corpora/pool-byn_Ethi.txt",
+   "sha": "82e60c3f47111f34",
+   "bytes": 17925329,
+   "timings": 1,
+   "min_time": 0.673221375036519,
+   "tool_path": "/Users/cameron/icu-79.1/install/bin/uconv",
+   "when": "2026-12-08 17:37:00"
+  }
+ ],
+ "uconv_id": "byn_Ethi-byn_Latn/Tekie_Alibekit"
+}

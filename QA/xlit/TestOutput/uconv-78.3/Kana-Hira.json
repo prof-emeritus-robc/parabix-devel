@@ -1,0 +1,22 @@
+{
+ "name": "Kana-Hira",
+ "uconv_id": "Kana-Hira",
+ "runs": [
+  {
+   "tool": "uconv",
+   "args": [
+    "-x",
+    "Kana-Hira"
+   ],
+   "input": "786f5ba5d2121ce3",
+   "input_bytes": 19999947,
+   "input_file": "QA/xlit/TestData/corpora/nat-ja.txt",
+   "sha": "f7824edbbe8c86e0",
+   "bytes": 19999947,
+   "timings": 1,
+   "min_time": 0.8603317089146003,
+   "tool_path": "/opt/homebrew/opt/icu4c@78/bin/uconv",
+   "when": "2026-12-04 08:09:40"
+  }
+ ]
+}

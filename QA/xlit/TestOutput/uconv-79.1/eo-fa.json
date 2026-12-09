@@ -1,0 +1,22 @@
+{
+ "name": "eo-fa",
+ "runs": [
+  {
+   "tool": "uconv",
+   "args": [
+    "-x",
+    "eo-fa"
+   ],
+   "input": "fed631cc3c999749",
+   "input_bytes": 19999982,
+   "input_file": "QA/xlit/TestData/corpora/pool-eo.txt",
+   "sha": "875f08a7102c6e10",
+   "bytes": 37842053,
+   "timings": 1,
+   "min_time": 4.968137709016446,
+   "tool_path": "/Users/cameron/icu-79.1/install/bin/uconv",
+   "when": "2026-12-08 17:41:20"
+  }
+ ],
+ "uconv_id": "eo-fa"
+}

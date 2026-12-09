@@ -1,0 +1,22 @@
+{
+ "name": "Mlym-Telu",
+ "uconv_id": "Mlym-Telu",
+ "runs": [
+  {
+   "tool": "uconv",
+   "args": [
+    "-x",
+    "Mlym-Telu"
+   ],
+   "input": "b38dd522d2daee96",
+   "input_bytes": 19999843,
+   "input_file": "QA/xlit/TestData/corpora/pool-Mlym.txt",
+   "sha": "95801683696f0bca",
+   "bytes": 20304778,
+   "timings": 1,
+   "min_time": 1.1206677909940481,
+   "tool_path": "/opt/homebrew/opt/icu4c@78/bin/uconv",
+   "when": "2026-12-04 08:37:54"
+  }
+ ]
+}

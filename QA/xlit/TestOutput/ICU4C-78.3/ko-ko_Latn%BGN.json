@@ -1,0 +1,20 @@
+{
+ "name": "ko-ko_Latn/BGN",
+ "runs": [
+  {
+   "tool": "icu4c",
+   "args": [
+    "--lines"
+   ],
+   "input": "3468ecacad0855e6",
+   "input_bytes": 19999679,
+   "input_file": "QA/xlit/TestData/corpora/nat-ko.txt",
+   "sha": "3468ecacad0855e6",
+   "bytes": 19999679,
+   "timings": 1,
+   "min_time": 0.2180120829725638,
+   "tool_path": "/Users/cameron/parabix-devel/build22/bin/xlit",
+   "when": "2026-12-04 08:20:30"
+  }
+ ]
+}

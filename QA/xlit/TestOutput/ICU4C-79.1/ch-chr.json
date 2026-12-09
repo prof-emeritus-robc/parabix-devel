@@ -1,0 +1,20 @@
+{
+ "name": "ch-chr",
+ "runs": [
+  {
+   "tool": "icu4c",
+   "args": [
+    "--lines"
+   ],
+   "input": "c849e870456c30d4",
+   "input_bytes": 19999994,
+   "input_file": "QA/xlit/TestData/corpora/pool-ch.txt",
+   "sha": "0302af93304038ae",
+   "bytes": 28900078,
+   "timings": 1,
+   "min_time": 6.422283334017266,
+   "tool_path": "build23/bin/xlit",
+   "when": "2026-12-08 17:38:05"
+  }
+ ]
+}

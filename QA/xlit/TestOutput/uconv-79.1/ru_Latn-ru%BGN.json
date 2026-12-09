@@ -1,0 +1,22 @@
+{
+ "name": "ru_Latn-ru/BGN",
+ "runs": [
+  {
+   "tool": "uconv",
+   "args": [
+    "-x",
+    "ru_Latn-ru/BGN"
+   ],
+   "input": "e57bb86c2daa87f1",
+   "input_bytes": 19999979,
+   "input_file": "QA/xlit/TestData/corpora/pool-ru_Latn.txt",
+   "sha": "41f9167de486d60d",
+   "bytes": 32836919,
+   "timings": 1,
+   "min_time": 1.325997624953743,
+   "tool_path": "/Users/cameron/icu-79.1/install/bin/uconv",
+   "when": "2026-12-08 17:52:56"
+  }
+ ],
+ "uconv_id": "ru_Latn-ru/BGN"
+}

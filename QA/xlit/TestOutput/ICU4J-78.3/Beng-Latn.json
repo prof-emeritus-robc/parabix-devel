@@ -1,0 +1,20 @@
+{
+ "name": "Beng-Latn",
+ "runs": [
+  {
+   "tool": "icu4j",
+   "args": [
+    "lines"
+   ],
+   "input": "b30e5e4fc3904b87",
+   "input_bytes": 19999812,
+   "input_file": "QA/xlit/TestData/corpora/pool-Beng.txt",
+   "sha": "0232cb0f64906872",
+   "bytes": 10444745,
+   "timings": 1,
+   "min_time": 2.4504111249698326,
+   "tool_path": "/Users/cameron/icu4j/icu4j-78.3.jar",
+   "when": "2026-12-04 07:42:19"
+  }
+ ]
+}

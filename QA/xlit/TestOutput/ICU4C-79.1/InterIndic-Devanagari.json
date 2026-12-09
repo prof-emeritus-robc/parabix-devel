@@ -1,0 +1,20 @@
+{
+ "name": "InterIndic-Devanagari",
+ "runs": [
+  {
+   "tool": "icu4c",
+   "args": [
+    "--lines"
+   ],
+   "input": "a793574a061c3666",
+   "input_bytes": 19999958,
+   "input_file": "QA/xlit/TestData/corpora/gen-Deva-InterIndic-from-pool-Deva.txt",
+   "sha": "f72b72ee7d6dae35",
+   "bytes": 19890911,
+   "timings": 1,
+   "min_time": 0.3398222919786349,
+   "tool_path": "build23/bin/xlit",
+   "when": "2026-12-08 17:27:53"
+  }
+ ]
+}

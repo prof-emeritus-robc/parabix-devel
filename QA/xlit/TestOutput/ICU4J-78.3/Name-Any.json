@@ -1,0 +1,20 @@
+{
+ "name": "Name-Any",
+ "runs": [
+  {
+   "tool": "icu4j",
+   "args": [
+    "lines"
+   ],
+   "input": "e4ed38c336ce7fe1",
+   "input_bytes": 19998830,
+   "input_file": "QA/xlit/TestData/corpora/gen-Any-Name-from-nat-mix1.txt",
+   "sha": "78de5c23843ecd3a",
+   "bytes": 1177603,
+   "timings": 1,
+   "min_time": 5.084287291974761,
+   "tool_path": "/Users/cameron/icu4j/icu4j-78.3.jar",
+   "when": "2026-12-04 07:08:57"
+  }
+ ]
+}

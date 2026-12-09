@@ -1,0 +1,22 @@
+{
+ "name": "vec-vec_FONIPA",
+ "runs": [
+  {
+   "tool": "uconv",
+   "args": [
+    "-x",
+    "vec-vec_FONIPA"
+   ],
+   "input": "e11509db3c99eaba",
+   "input_bytes": 19999991,
+   "input_file": "QA/xlit/TestData/corpora/pool-vec.txt",
+   "sha": "0e2131884b4f8f9d",
+   "bytes": 24367104,
+   "timings": 1,
+   "min_time": 3.9184637080179527,
+   "tool_path": "/Users/cameron/icu-79.1/install/bin/uconv",
+   "when": "2026-12-08 17:59:34"
+  }
+ ],
+ "uconv_id": "vec-vec_FONIPA"
+}

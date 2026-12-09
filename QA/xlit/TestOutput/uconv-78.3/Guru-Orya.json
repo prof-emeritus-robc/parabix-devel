@@ -1,0 +1,22 @@
+{
+ "name": "Guru-Orya",
+ "uconv_id": "Guru-Orya",
+ "runs": [
+  {
+   "tool": "uconv",
+   "args": [
+    "-x",
+    "Guru-Orya"
+   ],
+   "input": "8462f3f41892ddf5",
+   "input_bytes": 19999801,
+   "input_file": "QA/xlit/TestData/corpora/pool-Guru.txt",
+   "sha": "b71338b0c3a49640",
+   "bytes": 19942294,
+   "timings": 1,
+   "min_time": 1.0921898330561817,
+   "tool_path": "/opt/homebrew/opt/icu4c@78/bin/uconv",
+   "when": "2026-12-04 07:53:01"
+  }
+ ]
+}

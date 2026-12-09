@@ -1,0 +1,20 @@
+{
+ "name": "chr-chr_FONIPA",
+ "runs": [
+  {
+   "tool": "icu4c",
+   "args": [
+    "--lines"
+   ],
+   "input": "dc9213b63cc06c7c",
+   "input_bytes": 19999955,
+   "input_file": "QA/xlit/TestData/corpora/pool-chr.txt",
+   "sha": "bfa73f196b7c45cb",
+   "bytes": 17280973,
+   "timings": 1,
+   "min_time": 1.0046602499787696,
+   "tool_path": "build23/bin/xlit",
+   "when": "2026-12-08 17:38:17"
+  }
+ ]
+}

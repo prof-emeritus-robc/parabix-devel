@@ -1,0 +1,22 @@
+{
+ "name": "vec-vec_FONIPA",
+ "uconv_id": "vec-vec_FONIPA",
+ "runs": [
+  {
+   "tool": "uconv",
+   "args": [
+    "-x",
+    "vec-vec_FONIPA"
+   ],
+   "input": "e11509db3c99eaba",
+   "input_bytes": 19999991,
+   "input_file": "QA/xlit/TestData/corpora/pool-vec.txt",
+   "sha": "0e2131884b4f8f9d",
+   "bytes": 24367104,
+   "timings": 1,
+   "min_time": 5.023037625011057,
+   "tool_path": "/opt/homebrew/opt/icu4c@78/bin/uconv",
+   "when": "2026-12-04 12:18:12"
+  }
+ ]
+}

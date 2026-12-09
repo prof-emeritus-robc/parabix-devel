@@ -1,0 +1,22 @@
+{
+ "name": "la-la_FONIPA",
+ "runs": [
+  {
+   "tool": "uconv",
+   "args": [
+    "-x",
+    "la-la_FONIPA"
+   ],
+   "input": "2b5c8bb75730bc3d",
+   "input_bytes": 19999968,
+   "input_file": "QA/xlit/TestData/corpora/nat-en.txt",
+   "sha": "d7683c78e59067ee",
+   "bytes": 25927731,
+   "timings": 1,
+   "min_time": 2.027627624978777,
+   "tool_path": "/Users/cameron/icu-79.1/install/bin/uconv",
+   "when": "2026-12-08 17:47:54"
+  }
+ ],
+ "uconv_id": "la-la_FONIPA"
+}

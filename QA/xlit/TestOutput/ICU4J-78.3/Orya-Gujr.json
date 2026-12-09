@@ -1,0 +1,20 @@
+{
+ "name": "Orya-Gujr",
+ "runs": [
+  {
+   "tool": "icu4j",
+   "args": [
+    "lines"
+   ],
+   "input": "e913e11432d1f61b",
+   "input_bytes": 19999934,
+   "input_file": "QA/xlit/TestData/corpora/pool-Orya.txt",
+   "sha": "577fbe7c9a754b24",
+   "bytes": 20079842,
+   "timings": 1,
+   "min_time": 1.699799625086598,
+   "tool_path": "/Users/cameron/icu4j/icu4j-78.3.jar",
+   "when": "2026-12-04 08:39:51"
+  }
+ ]
+}

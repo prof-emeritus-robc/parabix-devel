@@ -1,0 +1,22 @@
+{
+ "name": "es-ar",
+ "uconv_id": "es-ar",
+ "runs": [
+  {
+   "tool": "uconv",
+   "args": [
+    "-x",
+    "es-ar"
+   ],
+   "input": "bd7af1a72da2a80b",
+   "input_bytes": 19999762,
+   "input_file": "QA/xlit/TestData/corpora/nat-es.txt",
+   "sha": "d4a398efb0fcf0af",
+   "bytes": 31480031,
+   "timings": 1,
+   "min_time": 8.81171862501651,
+   "tool_path": "/opt/homebrew/opt/icu4c@78/bin/uconv",
+   "when": "2026-12-07 17:15:35"
+  }
+ ]
+}

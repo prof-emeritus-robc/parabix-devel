@@ -1,0 +1,20 @@
+{
+ "name": "Latn-Thai",
+ "runs": [
+  {
+   "tool": "icu4c",
+   "args": [
+    "--lines"
+   ],
+   "input": "2b5c8bb75730bc3d",
+   "input_bytes": 19999968,
+   "input_file": "QA/xlit/TestData/corpora/nat-en.txt",
+   "sha": "2c3e3b5e5d38a338",
+   "bytes": 45413175,
+   "timings": 1,
+   "min_time": 4.349056874983944,
+   "tool_path": "build23/bin/xlit",
+   "when": "2026-12-08 17:32:41"
+  }
+ ]
+}

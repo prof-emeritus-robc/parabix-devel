@@ -1,0 +1,20 @@
+{
+ "name": "ko-ko_Latn/BGN",
+ "runs": [
+  {
+   "tool": "icu4j",
+   "args": [
+    "lines"
+   ],
+   "input": "3468ecacad0855e6",
+   "input_bytes": 19999679,
+   "input_file": "QA/xlit/TestData/corpora/nat-ko.txt",
+   "sha": "3468ecacad0855e6",
+   "bytes": 19999679,
+   "timings": 1,
+   "min_time": 0.3557732079643756,
+   "tool_path": "/Users/cameron/icu4j/icu4j-78.3.jar",
+   "when": "2026-12-04 08:20:31"
+  }
+ ]
+}

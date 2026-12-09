@@ -1,0 +1,20 @@
+{
+ "name": "ro-ar",
+ "runs": [
+  {
+   "tool": "icu4j",
+   "args": [
+    "lines"
+   ],
+   "input": "e7c4cb593bacb3f2",
+   "input_bytes": 19999997,
+   "input_file": "QA/xlit/TestData/corpora/pool-ro.txt",
+   "sha": "d43e6b30529a64f3",
+   "bytes": 34068075,
+   "timings": 1,
+   "min_time": 17.101065500057302,
+   "tool_path": "/Users/cameron/icu4j/icu4j-78.3.jar",
+   "when": "2026-12-04 10:13:32"
+  }
+ ]
+}

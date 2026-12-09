@@ -1,0 +1,20 @@
+{
+ "name": "eo-eo_FONIPA",
+ "runs": [
+  {
+   "tool": "icu4j",
+   "args": [
+    "lines"
+   ],
+   "input": "fed631cc3c999749",
+   "input_bytes": 19999982,
+   "input_file": "QA/xlit/TestData/corpora/pool-eo.txt",
+   "sha": "647a349c0a125253",
+   "bytes": 22962210,
+   "timings": 1,
+   "min_time": 2.6487477920018137,
+   "tool_path": "/Users/cameron/icu4j/icu4j-78.3.jar",
+   "when": "2026-12-04 09:18:46"
+  }
+ ]
+}

@@ -1,0 +1,20 @@
+{
+ "name": "Telu-Guru",
+ "runs": [
+  {
+   "tool": "icu4c",
+   "args": [
+    "--lines"
+   ],
+   "input": "2892c0b2b6e870e9",
+   "input_bytes": 19999946,
+   "input_file": "QA/xlit/TestData/corpora/pool-Telu.txt",
+   "sha": "72c9be1e9aee1d08",
+   "bytes": 20541983,
+   "timings": 1,
+   "min_time": 1.0414149169810116,
+   "tool_path": "build23/bin/xlit",
+   "when": "2026-12-08 17:34:35"
+  }
+ ]
+}

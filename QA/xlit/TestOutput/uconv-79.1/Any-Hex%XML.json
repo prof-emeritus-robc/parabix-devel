@@ -1,0 +1,22 @@
+{
+ "name": "Any-Hex/XML",
+ "runs": [
+  {
+   "tool": "uconv",
+   "args": [
+    "-x",
+    "Any-Hex/XML"
+   ],
+   "input": "3473eb30f852c39c",
+   "input_bytes": 19999989,
+   "input_file": "QA/xlit/TestData/corpora/nat-mix.txt",
+   "sha": "4b648296ba94f36b",
+   "bytes": 92474993,
+   "timings": 1,
+   "min_time": 0.738555375020951,
+   "tool_path": "/Users/cameron/icu-79.1/install/bin/uconv",
+   "when": "2026-12-08 17:20:20"
+  }
+ ],
+ "uconv_id": "Any-Hex/XML"
+}

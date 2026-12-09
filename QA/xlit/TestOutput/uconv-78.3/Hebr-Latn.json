@@ -1,0 +1,22 @@
+{
+ "name": "Hebr-Latn",
+ "uconv_id": "Hebr-Latn",
+ "runs": [
+  {
+   "tool": "uconv",
+   "args": [
+    "-x",
+    "Hebr-Latn"
+   ],
+   "input": "4714dd2ead49e21d",
+   "input_bytes": 19999904,
+   "input_file": "QA/xlit/TestData/corpora/gen-Latn-Hebr-from-nat-en.txt",
+   "sha": "0199123b4e0c9935",
+   "bytes": 11325183,
+   "timings": 1,
+   "min_time": 1.12976916693151,
+   "tool_path": "/opt/homebrew/opt/icu4c@78/bin/uconv",
+   "when": "2026-12-04 08:08:41"
+  }
+ ]
+}

@@ -1,0 +1,20 @@
+{
+ "name": "zu-chr",
+ "runs": [
+  {
+   "tool": "icu4c",
+   "args": [
+    "--lines"
+   ],
+   "input": "0f871e0edf116155",
+   "input_bytes": 19999968,
+   "input_file": "QA/xlit/TestData/corpora/pool-zu.txt",
+   "sha": "21715e5297b5abb1",
+   "bytes": 33225728,
+   "timings": 1,
+   "min_time": 6.040173999965191,
+   "tool_path": "/Users/cameron/parabix-devel/build22/bin/xlit",
+   "when": "2026-12-04 12:25:50"
+  }
+ ]
+}

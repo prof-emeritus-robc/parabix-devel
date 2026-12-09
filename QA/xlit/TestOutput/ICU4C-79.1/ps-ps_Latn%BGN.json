@@ -1,0 +1,20 @@
+{
+ "name": "ps-ps_Latn/BGN",
+ "runs": [
+  {
+   "tool": "icu4c",
+   "args": [
+    "--lines"
+   ],
+   "input": "7c7f8df8400e5097",
+   "input_bytes": 19999155,
+   "input_file": "QA/xlit/TestData/corpora/nat-ar.txt",
+   "sha": "317e7c7dd3832139",
+   "bytes": 14449808,
+   "timings": 1,
+   "min_time": 0.9428596670040861,
+   "tool_path": "build23/bin/xlit",
+   "when": "2026-12-08 17:33:43"
+  }
+ ]
+}

@@ -1,0 +1,22 @@
+{
+ "name": "Any-Hex/Perl",
+ "runs": [
+  {
+   "tool": "uconv",
+   "args": [
+    "-x",
+    "Any-Hex/Perl"
+   ],
+   "input": "3473eb30f852c39c",
+   "input_bytes": 19999989,
+   "input_file": "QA/xlit/TestData/corpora/nat-mix.txt",
+   "sha": "4ad14d2792663faa",
+   "bytes": 92474993,
+   "timings": 1,
+   "min_time": 0.754011916986201,
+   "tool_path": "/Users/cameron/icu-79.1/install/bin/uconv",
+   "when": "2026-12-08 17:20:16"
+  }
+ ],
+ "uconv_id": "Any-Hex/Perl"
+}

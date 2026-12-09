@@ -1,0 +1,22 @@
+{
+ "name": "ia-am",
+ "uconv_id": "ia-am",
+ "runs": [
+  {
+   "tool": "uconv",
+   "args": [
+    "-x",
+    "ia-am"
+   ],
+   "input": "cbf23c7a52e7901b",
+   "input_bytes": 19999960,
+   "input_file": "QA/xlit/TestData/corpora/pool-ia.txt",
+   "sha": "ebf43ac8bb4002ba",
+   "bytes": 34035779,
+   "timings": 1,
+   "min_time": 12.242950707906857,
+   "tool_path": "/opt/homebrew/opt/icu4c@78/bin/uconv",
+   "when": "2026-12-04 09:38:18"
+  }
+ ]
+}

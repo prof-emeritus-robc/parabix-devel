@@ -1,0 +1,34 @@
+{
+ "name": "ky-ar",
+ "runs": [
+  {
+   "tool": "icu4j",
+   "args": [
+    "lines"
+   ],
+   "input": "058a8a6a2976f417",
+   "input_bytes": 19999903,
+   "input_file": "QA/xlit/TestData/corpora/pool-ky.txt",
+   "sha": "699712219369f878",
+   "bytes": 20727706,
+   "timings": 1,
+   "min_time": 7.841096749994904,
+   "tool_path": "/Users/cameron/icu4j/icu4j-78.3.jar",
+   "when": "2026-12-04 09:48:41"
+  },
+  {
+   "tool": "icu4j",
+   "args": [
+    "pieces"
+   ],
+   "input": "058a8a6a2976f417",
+   "input_bytes": 19999903,
+   "input_file": "QA/xlit/TestData/corpora/pool-ky.txt",
+   "sha": "d965ca4307da7d97",
+   "bytes": 20727706,
+   "timings": 0,
+   "tool_path": "/Users/cameron/icu4j/icu4j-78.3.jar",
+   "when": "2026-12-04 13:45:47"
+  }
+ ]
+}

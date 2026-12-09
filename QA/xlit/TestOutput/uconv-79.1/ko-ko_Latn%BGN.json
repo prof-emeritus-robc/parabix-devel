@@ -1,0 +1,22 @@
+{
+ "name": "ko-ko_Latn/BGN",
+ "runs": [
+  {
+   "tool": "uconv",
+   "args": [
+    "-x",
+    "ko-ko_Latn/BGN"
+   ],
+   "input": "3468ecacad0855e6",
+   "input_bytes": 19999679,
+   "input_file": "QA/xlit/TestData/corpora/nat-ko.txt",
+   "sha": "3468ecacad0855e6",
+   "bytes": 19999679,
+   "timings": 1,
+   "min_time": 0.16643820801982656,
+   "tool_path": "/Users/cameron/icu-79.1/install/bin/uconv",
+   "when": "2026-12-08 17:28:51"
+  }
+ ],
+ "uconv_id": "ko-ko_Latn/BGN"
+}

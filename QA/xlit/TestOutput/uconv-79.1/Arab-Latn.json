@@ -1,0 +1,22 @@
+{
+ "name": "Arab-Latn",
+ "runs": [
+  {
+   "tool": "uconv",
+   "args": [
+    "-x",
+    "Arab-Latn"
+   ],
+   "input": "7c7f8df8400e5097",
+   "input_bytes": 19999155,
+   "input_file": "QA/xlit/TestData/corpora/nat-ar.txt",
+   "sha": "b95f69aa335078b1",
+   "bytes": 17605646,
+   "timings": 1,
+   "min_time": 1.2454034999827854,
+   "tool_path": "/Users/cameron/icu-79.1/install/bin/uconv",
+   "when": "2026-12-08 17:20:37"
+  }
+ ],
+ "uconv_id": "Arab-Latn"
+}

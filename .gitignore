@@ -33,6 +33,8 @@ UCD-scripts/generated*
 
 # Don't track test outputs
 TestOutput*
+# except the runs of uconv, ICU4C and ICU4J by version (tools/ldml/icu_run_cache.py)
+!QA/xlit/TestOutput/
 
 # Don't track the per-language pretokenizer test inputs
 research/tools/lex/tokenizer_files/langs/

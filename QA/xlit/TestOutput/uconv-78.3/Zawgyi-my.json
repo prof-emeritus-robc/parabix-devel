@@ -1,0 +1,22 @@
+{
+ "name": "Zawgyi-my",
+ "uconv_id": "Zawgyi-my",
+ "runs": [
+  {
+   "tool": "uconv",
+   "args": [
+    "-x",
+    "Zawgyi-my"
+   ],
+   "input": "853aba0e58e8275e",
+   "input_bytes": 19999820,
+   "input_file": "QA/xlit/TestData/corpora/pool-Zawgyi.txt",
+   "sha": "b8e77ff622ae1f21",
+   "bytes": 21206420,
+   "timings": 1,
+   "min_time": 4.714878124999814,
+   "tool_path": "/opt/homebrew/opt/icu4c@78/bin/uconv",
+   "when": "2026-12-04 10:00:26"
+  }
+ ]
+}

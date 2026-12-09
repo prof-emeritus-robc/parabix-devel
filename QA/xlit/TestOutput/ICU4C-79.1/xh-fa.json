@@ -1,0 +1,20 @@
+{
+ "name": "xh-fa",
+ "runs": [
+  {
+   "tool": "icu4c",
+   "args": [
+    "--lines"
+   ],
+   "input": "fe2108272af676a1",
+   "input_bytes": 19999920,
+   "input_file": "QA/xlit/TestData/corpora/pool-xh.txt",
+   "sha": "e493c3bda8172631",
+   "bytes": 37038591,
+   "timings": 1,
+   "min_time": 4.962805916031357,
+   "tool_path": "build23/bin/xlit",
+   "when": "2026-12-08 18:00:30"
+  }
+ ]
+}

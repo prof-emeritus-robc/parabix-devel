@@ -1,0 +1,22 @@
+{
+ "name": "Malayalam-InterIndic",
+ "runs": [
+  {
+   "tool": "uconv",
+   "args": [
+    "-x",
+    "Malayalam-InterIndic"
+   ],
+   "input": "b38dd522d2daee96",
+   "input_bytes": 19999843,
+   "input_file": "QA/xlit/TestData/corpora/pool-Mlym.txt",
+   "sha": "7bc4f1f8399e9aec",
+   "bytes": 20272336,
+   "timings": 1,
+   "min_time": 0.2669477079762146,
+   "tool_path": "/Users/cameron/icu-79.1/install/bin/uconv",
+   "when": "2026-12-08 17:32:53"
+  }
+ ],
+ "uconv_id": "Malayalam-InterIndic"
+}

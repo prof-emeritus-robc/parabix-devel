@@ -1,0 +1,20 @@
+{
+ "name": "Latn-Ethi/SERA",
+ "runs": [
+  {
+   "tool": "icu4c",
+   "args": [
+    "--lines"
+   ],
+   "input": "2b5c8bb75730bc3d",
+   "input_bytes": 19999968,
+   "input_file": "QA/xlit/TestData/corpora/nat-en.txt",
+   "sha": "00909653b01cd1a7",
+   "bytes": 38221616,
+   "timings": 1,
+   "min_time": 1.737219583010301,
+   "tool_path": "build22/bin/xlit",
+   "when": "2026-12-08 18:32:02"
+  }
+ ]
+}

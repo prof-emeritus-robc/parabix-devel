@@ -1,0 +1,3 @@
+# The lock of the run caches (icu_run_cache.py).
+.lock
+*.tmp

@@ -1,0 +1,20 @@
+{
+ "name": "uk-uk_Latn/BGN",
+ "runs": [
+  {
+   "tool": "icu4c",
+   "args": [
+    "--lines"
+   ],
+   "input": "a125896e2187219b",
+   "input_bytes": 19999888,
+   "input_file": "QA/xlit/TestData/corpora/pool-uk.txt",
+   "sha": "0bc2ba184d457970",
+   "bytes": 11812373,
+   "timings": 1,
+   "min_time": 0.8138816250138916,
+   "tool_path": "build23/bin/xlit",
+   "when": "2026-12-08 17:35:06"
+  }
+ ]
+}

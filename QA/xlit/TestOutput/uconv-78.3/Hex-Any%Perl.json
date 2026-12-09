@@ -1,0 +1,22 @@
+{
+ "name": "Hex-Any/Perl",
+ "uconv_id": "Hex-Any/Perl",
+ "runs": [
+  {
+   "tool": "uconv",
+   "args": [
+    "-x",
+    "Hex-Any/Perl"
+   ],
+   "input": "5322b1e4b4e31fed",
+   "input_bytes": 19999849,
+   "input_file": "QA/xlit/TestData/corpora/gen-Any-Hex%Perl-from-nat-mix1.txt",
+   "sha": "3683a45beb0ab5f9",
+   "bytes": 4258083,
+   "timings": 1,
+   "min_time": 0.22672774991951883,
+   "tool_path": "/opt/homebrew/opt/icu4c@78/bin/uconv",
+   "when": "2026-12-04 07:39:17"
+  }
+ ]
+}

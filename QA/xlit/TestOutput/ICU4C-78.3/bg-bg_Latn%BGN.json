@@ -1,0 +1,20 @@
+{
+ "name": "bg-bg_Latn/BGN",
+ "runs": [
+  {
+   "tool": "icu4c",
+   "args": [
+    "--lines"
+   ],
+   "input": "509be0900b579fcf",
+   "input_bytes": 19999997,
+   "input_file": "QA/xlit/TestData/corpora/pool-bg.txt",
+   "sha": "163a52640ccf9111",
+   "bytes": 11635702,
+   "timings": 1,
+   "min_time": 0.8302369579905644,
+   "tool_path": "/Users/cameron/parabix-devel/build22/bin/xlit",
+   "when": "2026-12-04 07:43:28"
+  }
+ ]
+}

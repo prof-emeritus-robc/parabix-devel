@@ -1,0 +1,20 @@
+{
+ "name": "tlh-fa",
+ "runs": [
+  {
+   "tool": "icu4c",
+   "args": [
+    "--lines"
+   ],
+   "input": "2129188cd9dc31b2",
+   "input_bytes": 19999945,
+   "input_file": "QA/xlit/TestData/corpora/pool-tlh.txt",
+   "sha": "c4027c2baa8d0f20",
+   "bytes": 36097721,
+   "timings": 1,
+   "min_time": 6.405857375008054,
+   "tool_path": "/Users/cameron/parabix-devel/build22/bin/xlit",
+   "when": "2026-12-04 10:33:13"
+  }
+ ]
+}

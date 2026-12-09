@@ -1,0 +1,22 @@
+{
+ "name": "mk-mk_Latn/BGN",
+ "runs": [
+  {
+   "tool": "uconv",
+   "args": [
+    "-x",
+    "mk-mk_Latn/BGN"
+   ],
+   "input": "e2ab3a403032850f",
+   "input_bytes": 19999914,
+   "input_file": "QA/xlit/TestData/corpora/pool-mk.txt",
+   "sha": "2fa8485eb00da200",
+   "bytes": 11023838,
+   "timings": 1,
+   "min_time": 0.7420842080027796,
+   "tool_path": "/Users/cameron/icu-79.1/install/bin/uconv",
+   "when": "2026-12-08 17:32:42"
+  }
+ ],
+ "uconv_id": "mk-mk_Latn/BGN"
+}

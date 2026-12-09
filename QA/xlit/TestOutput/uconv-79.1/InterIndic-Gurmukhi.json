@@ -1,0 +1,22 @@
+{
+ "name": "InterIndic-Gurmukhi",
+ "runs": [
+  {
+   "tool": "uconv",
+   "args": [
+    "-x",
+    "InterIndic-Gurmukhi"
+   ],
+   "input": "a793574a061c3666",
+   "input_bytes": 19999958,
+   "input_file": "QA/xlit/TestData/corpora/gen-Deva-InterIndic-from-pool-Deva.txt",
+   "sha": "5427df6675fc4cc8",
+   "bytes": 19991894,
+   "timings": 1,
+   "min_time": 0.4963146250229329,
+   "tool_path": "/Users/cameron/icu-79.1/install/bin/uconv",
+   "when": "2026-12-08 17:27:54"
+  }
+ ],
+ "uconv_id": "InterIndic-Gurmukhi"
+}

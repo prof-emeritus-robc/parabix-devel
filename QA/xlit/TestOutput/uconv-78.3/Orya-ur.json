@@ -1,0 +1,22 @@
+{
+ "name": "Orya-ur",
+ "uconv_id": "Orya-ur",
+ "runs": [
+  {
+   "tool": "uconv",
+   "args": [
+    "-x",
+    "Orya-ur"
+   ],
+   "input": "e913e11432d1f61b",
+   "input_bytes": 19999934,
+   "input_file": "QA/xlit/TestData/corpora/pool-Orya.txt",
+   "sha": "ebb4356d27b2d0cd",
+   "bytes": 12192885,
+   "timings": 1,
+   "min_time": 1.1120431669987738,
+   "tool_path": "/opt/homebrew/opt/icu4c@78/bin/uconv",
+   "when": "2026-12-04 08:41:18"
+  }
+ ]
+}

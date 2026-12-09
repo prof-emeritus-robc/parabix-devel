@@ -1,0 +1,22 @@
+{
+ "name": "cs-chr",
+ "uconv_id": "cs-chr",
+ "runs": [
+  {
+   "tool": "uconv",
+   "args": [
+    "-x",
+    "cs-chr"
+   ],
+   "input": "6d5e1c79ed555354",
+   "input_bytes": 19999991,
+   "input_file": "QA/xlit/TestData/corpora/pool-cs.txt",
+   "sha": "a33a5a3c0393cfde",
+   "bytes": 32966506,
+   "timings": 1,
+   "min_time": 6.130757499951869,
+   "tool_path": "/opt/homebrew/opt/icu4c@78/bin/uconv",
+   "when": "2026-12-04 09:09:02"
+  }
+ ]
+}

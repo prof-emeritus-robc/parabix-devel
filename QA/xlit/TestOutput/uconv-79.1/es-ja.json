@@ -1,0 +1,22 @@
+{
+ "name": "es-ja",
+ "runs": [
+  {
+   "tool": "uconv",
+   "args": [
+    "-x",
+    "es-ja"
+   ],
+   "input": "bd7af1a72da2a80b",
+   "input_bytes": 19999762,
+   "input_file": "QA/xlit/TestData/corpora/nat-es.txt",
+   "sha": "9553bdb7cc28764d",
+   "bytes": 30888537,
+   "timings": 1,
+   "min_time": 3.393295749963727,
+   "tool_path": "/Users/cameron/icu-79.1/install/bin/uconv",
+   "when": "2026-12-08 17:42:20"
+  }
+ ],
+ "uconv_id": "es-ja"
+}

@@ -1,0 +1,20 @@
+{
+ "name": "Orya-Knda",
+ "runs": [
+  {
+   "tool": "icu4c",
+   "args": [
+    "--lines"
+   ],
+   "input": "e913e11432d1f61b",
+   "input_bytes": 19999934,
+   "input_file": "QA/xlit/TestData/corpora/pool-Orya.txt",
+   "sha": "6513cc625ae99108",
+   "bytes": 19999934,
+   "timings": 1,
+   "min_time": 1.089551292010583,
+   "tool_path": "/Users/cameron/parabix-devel/build22/bin/xlit",
+   "when": "2026-12-04 08:40:15"
+  }
+ ]
+}

@@ -1,0 +1,22 @@
+{
+ "name": "Mlym-Deva",
+ "runs": [
+  {
+   "tool": "uconv",
+   "args": [
+    "-x",
+    "Mlym-Deva"
+   ],
+   "input": "b38dd522d2daee96",
+   "input_bytes": 19999843,
+   "input_file": "QA/xlit/TestData/corpora/pool-Mlym.txt",
+   "sha": "6a37e03d4f7ffe64",
+   "bytes": 20275888,
+   "timings": 1,
+   "min_time": 0.9303114999784157,
+   "tool_path": "/Users/cameron/icu-79.1/install/bin/uconv",
+   "when": "2026-12-08 17:32:48"
+  }
+ ],
+ "uconv_id": "Mlym-Deva"
+}

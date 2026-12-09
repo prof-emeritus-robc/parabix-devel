@@ -1,0 +1,22 @@
+{
+ "name": "Bopo-Latn",
+ "uconv_id": "Bopo-Latn",
+ "runs": [
+  {
+   "tool": "uconv",
+   "args": [
+    "-x",
+    "Bopo-Latn"
+   ],
+   "input": "454ffbbf1ffc9167",
+   "input_bytes": 19999949,
+   "input_file": "QA/xlit/TestData/corpora/gen-Latn-Bopo-from-nat-en.txt",
+   "sha": "b14fa4690d514c63",
+   "bytes": 8302476,
+   "timings": 1,
+   "min_time": 2.5746795419836417,
+   "tool_path": "/opt/homebrew/opt/icu4c@78/bin/uconv",
+   "when": "2026-12-07 17:10:09"
+  }
+ ]
+}

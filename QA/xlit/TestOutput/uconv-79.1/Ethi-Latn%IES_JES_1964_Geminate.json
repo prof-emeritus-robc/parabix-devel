@@ -1,0 +1,22 @@
+{
+ "name": "Ethi-Latn/IES_JES_1964_Geminate",
+ "runs": [
+  {
+   "tool": "uconv",
+   "args": [
+    "-x",
+    "Ethi-Latn/IES_JES_1964_Geminate"
+   ],
+   "input": "3a3c18acdab28570",
+   "input_bytes": 19999863,
+   "input_file": "QA/xlit/TestData/corpora/pool-Ethi.txt",
+   "sha": "deb0c28300f6e96a",
+   "bytes": 19177330,
+   "timings": 1,
+   "min_time": 9.683062791998964,
+   "tool_path": "/Users/cameron/icu-79.1/install/bin/uconv",
+   "when": "2026-12-08 17:58:29"
+  }
+ ],
+ "uconv_id": "Ethi-Latn/IES_JES_1964_Geminate"
+}

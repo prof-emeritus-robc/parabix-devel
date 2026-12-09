@@ -1,0 +1,20 @@
+{
+ "name": "Cans-Latn",
+ "runs": [
+  {
+   "tool": "icu4j",
+   "args": [
+    "lines"
+   ],
+   "input": "ced936d66e840131",
+   "input_bytes": 19999931,
+   "input_file": "QA/xlit/TestData/corpora/gen-Latn-Cans-from-nat-en.txt",
+   "sha": "922c14afde21a06f",
+   "bytes": 12464473,
+   "timings": 1,
+   "min_time": 0.65736462501809,
+   "tool_path": "/Users/cameron/icu4j/icu4j-78.3.jar",
+   "when": "2026-12-04 07:43:43"
+  }
+ ]
+}

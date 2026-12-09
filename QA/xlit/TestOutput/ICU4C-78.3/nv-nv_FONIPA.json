@@ -1,0 +1,20 @@
+{
+ "name": "nv-nv_FONIPA",
+ "runs": [
+  {
+   "tool": "icu4c",
+   "args": [
+    "--lines"
+   ],
+   "input": "424998b30ef5b9d5",
+   "input_bytes": 19999957,
+   "input_file": "QA/xlit/TestData/corpora/pool-nv.txt",
+   "sha": "ad3646b8abbf7a44",
+   "bytes": 28772737,
+   "timings": 1,
+   "min_time": 1.3832383749540895,
+   "tool_path": "/Users/cameron/parabix-devel/build22/bin/xlit",
+   "when": "2026-12-04 10:02:17"
+  }
+ ]
+}

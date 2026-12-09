@@ -1,0 +1,22 @@
+{
+ "name": "Halfwidth-Fullwidth",
+ "uconv_id": "Halfwidth-Fullwidth",
+ "runs": [
+  {
+   "tool": "uconv",
+   "args": [
+    "-x",
+    "Halfwidth-Fullwidth"
+   ],
+   "input": "786f5ba5d2121ce3",
+   "input_bytes": 19999947,
+   "input_file": "QA/xlit/TestData/corpora/nat-ja.txt",
+   "sha": "44ba8aec9d3e0590",
+   "bytes": 24431890,
+   "timings": 1,
+   "min_time": 0.5033302089432254,
+   "tool_path": "/opt/homebrew/opt/icu4c@78/bin/uconv",
+   "when": "2026-12-04 07:46:35"
+  }
+ ]
+}

@@ -1,0 +1,20 @@
+{
+ "name": "Ethi-Latn/Beta_Metsehaf_Geminate",
+ "runs": [
+  {
+   "tool": "icu4c",
+   "args": [
+    "--lines"
+   ],
+   "input": "3a3c18acdab28570",
+   "input_bytes": 19999863,
+   "input_file": "QA/xlit/TestData/corpora/pool-Ethi.txt",
+   "sha": "9d7f1e6f16e6545b",
+   "bytes": 18672588,
+   "timings": 1,
+   "min_time": 13.114150832989253,
+   "tool_path": "build23/bin/xlit",
+   "when": "2026-12-08 17:58:12"
+  }
+ ]
+}

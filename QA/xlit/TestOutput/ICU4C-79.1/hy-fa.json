@@ -1,0 +1,20 @@
+{
+ "name": "hy-fa",
+ "runs": [
+  {
+   "tool": "icu4c",
+   "args": [
+    "--lines"
+   ],
+   "input": "d7032f7c79e9d406",
+   "input_bytes": 19999961,
+   "input_file": "QA/xlit/TestData/corpora/pool-hy.txt",
+   "sha": "b50985e9b9cf48ea",
+   "bytes": 20154839,
+   "timings": 1,
+   "min_time": 2.656287874968257,
+   "tool_path": "build23/bin/xlit",
+   "when": "2026-12-08 17:44:41"
+  }
+ ]
+}

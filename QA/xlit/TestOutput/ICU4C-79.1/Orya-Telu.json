@@ -1,0 +1,20 @@
+{
+ "name": "Orya-Telu",
+ "runs": [
+  {
+   "tool": "icu4c",
+   "args": [
+    "--lines"
+   ],
+   "input": "e913e11432d1f61b",
+   "input_bytes": 19999934,
+   "input_file": "QA/xlit/TestData/corpora/pool-Orya.txt",
+   "sha": "9f065c564217b554",
+   "bytes": 19999934,
+   "timings": 1,
+   "min_time": 1.0135510829859413,
+   "tool_path": "build23/bin/xlit",
+   "when": "2026-12-08 17:33:40"
+  }
+ ]
+}

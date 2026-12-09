@@ -1,0 +1,22 @@
+{
+ "name": "Orya-Latn",
+ "runs": [
+  {
+   "tool": "uconv",
+   "args": [
+    "-x",
+    "Orya-Latn"
+   ],
+   "input": "e913e11432d1f61b",
+   "input_bytes": 19999934,
+   "input_file": "QA/xlit/TestData/corpora/pool-Orya.txt",
+   "sha": "2fad333d73ccb30d",
+   "bytes": 9443283,
+   "timings": 1,
+   "min_time": 1.2374611659906805,
+   "tool_path": "/Users/cameron/icu-79.1/install/bin/uconv",
+   "when": "2026-12-08 17:33:32"
+  }
+ ],
+ "uconv_id": "Orya-Latn"
+}

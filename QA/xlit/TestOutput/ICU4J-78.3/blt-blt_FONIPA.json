@@ -1,0 +1,64 @@
+{
+ "name": "blt-blt_FONIPA",
+ "runs": [
+  {
+   "tool": "icu4j",
+   "args": [
+    "lines"
+   ],
+   "input": "b8fb6264361f3e50",
+   "input_bytes": 19999840,
+   "input_file": "QA/xlit/TestData/corpora/pool-blt.txt",
+   "sha": "7a96922e1544adc6",
+   "bytes": 16912992,
+   "timings": 1,
+   "min_time": 2.8398141249781474,
+   "tool_path": "/Users/cameron/icu4j/icu4j-78.3.jar",
+   "when": "2026-12-04 09:01:33"
+  },
+  {
+   "tool": "icu4j",
+   "args": [
+    "pieces"
+   ],
+   "input": "b8fb6264361f3e50",
+   "input_bytes": 19999840,
+   "input_file": "QA/xlit/TestData/corpora/pool-blt.txt",
+   "sha": "7a96922e1544adc6",
+   "bytes": 16912992,
+   "timings": 0,
+   "tool_path": "/Users/cameron/icu4j/icu4j-78.3.jar",
+   "when": "2026-12-04 13:14:30"
+  },
+  {
+   "tool": "icu4j",
+   "args": [
+    "lines",
+    "data=blt-blt_FONIPA"
+   ],
+   "input": "b8fb6264361f3e50",
+   "input_bytes": 19999840,
+   "input_file": "QA/xlit/TestData/corpora/pool-blt.txt",
+   "sha": "7a96922e1544adc6",
+   "bytes": 16912992,
+   "timings": 0,
+   "tool_path": "/Users/cameron/icu4j/icu4j-78.3.jar",
+   "when": "2026-12-04 13:14:33"
+  },
+  {
+   "tool": "icu4j",
+   "args": [
+    "pieces",
+    "data=blt-blt_FONIPA"
+   ],
+   "input": "b8fb6264361f3e50",
+   "input_bytes": 19999840,
+   "input_file": "QA/xlit/TestData/corpora/pool-blt.txt",
+   "sha": "7a96922e1544adc6",
+   "bytes": 16912992,
+   "timings": 0,
+   "tool_path": "/Users/cameron/icu4j/icu4j-78.3.jar",
+   "when": "2026-12-04 13:14:36"
+  }
+ ]
+}

@@ -1,0 +1,20 @@
+{
+ "name": "ThaiSemi-Thai",
+ "runs": [
+  {
+   "tool": "icu4c",
+   "args": [
+    "--lines"
+   ],
+   "input": "43310fb06108b78a",
+   "input_bytes": 19999965,
+   "input_file": "QA/xlit/TestData/corpora/gen-Thai-ThaiSemi-from-nat-th.txt",
+   "sha": "43310fb06108b78a",
+   "bytes": 19999965,
+   "timings": 1,
+   "min_time": 0.13292120798723772,
+   "tool_path": "build23/bin/xlit",
+   "when": "2026-12-08 17:34:59"
+  }
+ ]
+}

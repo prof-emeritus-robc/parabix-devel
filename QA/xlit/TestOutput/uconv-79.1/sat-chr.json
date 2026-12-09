@@ -1,0 +1,22 @@
+{
+ "name": "sat-chr",
+ "runs": [
+  {
+   "tool": "uconv",
+   "args": [
+    "-x",
+    "sat-chr"
+   ],
+   "input": "f82ad3caa3bcce0f",
+   "input_bytes": 19999851,
+   "input_file": "QA/xlit/TestData/corpora/pool-sat.txt",
+   "sha": "960f2fd2afaaf9fa",
+   "bytes": 12337348,
+   "timings": 1,
+   "min_time": 1.9903481249930337,
+   "tool_path": "/Users/cameron/icu-79.1/install/bin/uconv",
+   "when": "2026-12-08 17:53:14"
+  }
+ ],
+ "uconv_id": "sat-chr"
+}

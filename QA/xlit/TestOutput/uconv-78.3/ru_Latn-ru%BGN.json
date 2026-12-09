@@ -1,0 +1,22 @@
+{
+ "name": "ru_Latn-ru/BGN",
+ "uconv_id": "ru_Latn-ru/BGN",
+ "runs": [
+  {
+   "tool": "uconv",
+   "args": [
+    "-x",
+    "ru_Latn-ru/BGN"
+   ],
+   "input": "e57bb86c2daa87f1",
+   "input_bytes": 19999979,
+   "input_file": "QA/xlit/TestData/corpora/pool-ru_Latn.txt",
+   "sha": "41f9167de486d60d",
+   "bytes": 32836919,
+   "timings": 1,
+   "min_time": 1.7258400410646573,
+   "tool_path": "/opt/homebrew/opt/icu4c@78/bin/uconv",
+   "when": "2026-12-04 10:17:32"
+  }
+ ]
+}

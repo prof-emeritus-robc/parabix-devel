@@ -1,0 +1,22 @@
+{
+ "name": "ha-ha_NE",
+ "runs": [
+  {
+   "tool": "uconv",
+   "args": [
+    "-x",
+    "ha-ha_NE"
+   ],
+   "input": "2b5c8bb75730bc3d",
+   "input_bytes": 19999968,
+   "input_file": "QA/xlit/TestData/corpora/nat-en.txt",
+   "sha": "2b5c8bb75730bc3d",
+   "bytes": 19999968,
+   "timings": 1,
+   "min_time": 0.21493608300806955,
+   "tool_path": "/Users/cameron/icu-79.1/install/bin/uconv",
+   "when": "2026-12-08 17:44:11"
+  }
+ ],
+ "uconv_id": "ha-ha_NE"
+}

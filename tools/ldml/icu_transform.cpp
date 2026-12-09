@@ -10,6 +10,7 @@
 #include <unicode/uniset.h>
 #include <unicode/unistr.h>
 #include <unicode/parseerr.h>
+#include <unicode/uversion.h>
 #include <regex>
 #endif
 
@@ -25,6 +26,14 @@ ICUTransform::ICUTransform(Impl * impl) : mImpl(impl) {}
 
 bool ICUTransform::available() {
     return true;
+}
+
+std::string ICUTransform::version() {
+    UVersionInfo info;
+    char text[U_MAX_VERSION_STRING_LENGTH];
+    u_getVersion(info);
+    u_versionToString(info, text);
+    return text;
 }
 
 //  ICU does not invert ::Null ; (U_INVALID_ID in reverse); ::Null (Null) ; is
@@ -112,6 +121,10 @@ ICUTransform::ICUTransform(Impl * impl) : mImpl(impl) {}
 
 bool ICUTransform::available() {
     return false;
+}
+
+std::string ICUTransform::version() {
+    return "";
 }
 
 bool ICUTransform::registerRules(const std::string &, const std::string &, bool, std::string & error) {

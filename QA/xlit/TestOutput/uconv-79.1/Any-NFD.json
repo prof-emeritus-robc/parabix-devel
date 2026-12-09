@@ -1,0 +1,22 @@
+{
+ "name": "Any-NFD",
+ "runs": [
+  {
+   "tool": "uconv",
+   "args": [
+    "-x",
+    "Any-NFD"
+   ],
+   "input": "3473eb30f852c39c",
+   "input_bytes": 19999989,
+   "input_file": "QA/xlit/TestData/corpora/nat-mix.txt",
+   "sha": "0f7f453d4afb71e6",
+   "bytes": 21986092,
+   "timings": 1,
+   "min_time": 0.45972608402371407,
+   "tool_path": "/Users/cameron/icu-79.1/install/bin/uconv",
+   "when": "2026-12-08 17:19:54"
+  }
+ ],
+ "uconv_id": "Any-NFD"
+}

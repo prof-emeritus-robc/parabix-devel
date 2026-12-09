@@ -1,0 +1,20 @@
+{
+ "name": "Ethi-sgw_Ethi/Gurage_2013",
+ "runs": [
+  {
+   "tool": "icu4j",
+   "args": [
+    "lines"
+   ],
+   "input": "3a3c18acdab28570",
+   "input_bytes": 19999863,
+   "input_file": "QA/xlit/TestData/corpora/pool-Ethi.txt",
+   "sha": "0383c10ff034271e",
+   "bytes": 19999863,
+   "timings": 1,
+   "min_time": 0.4281807499937713,
+   "tool_path": "/Users/cameron/icu4j/icu4j-78.3.jar",
+   "when": "2026-12-04 10:20:32"
+  }
+ ]
+}

@@ -1,0 +1,33 @@
+{
+ "name": "Any-Remove",
+ "runs": [
+  {
+   "tool": "icu4c",
+   "args": [],
+   "input": "3473eb30f852c39c",
+   "input_bytes": 19999989,
+   "input_file": "QA/xlit/TestData/corpora/nat-mix.txt",
+   "sha": "e3b0c44298fc1c14",
+   "bytes": 0,
+   "timings": 2,
+   "min_time": 0.08007841696962714,
+   "tool_path": "build22/bin/xlit",
+   "when": "2026-12-08 18:29:10"
+  },
+  {
+   "tool": "icu4c",
+   "args": [
+    "--lines"
+   ],
+   "input": "3473eb30f852c39c",
+   "input_bytes": 19999989,
+   "input_file": "QA/xlit/TestData/corpora/nat-mix.txt",
+   "sha": "5c5590997e2d0a06",
+   "bytes": 129337,
+   "timings": 1,
+   "min_time": 0.0918811250012368,
+   "tool_path": "build22/bin/xlit",
+   "when": "2026-12-08 18:29:09"
+  }
+ ]
+}

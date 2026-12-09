@@ -1,0 +1,22 @@
+{
+ "name": "Latn-Knda",
+ "runs": [
+  {
+   "tool": "uconv",
+   "args": [
+    "-x",
+    "Latn-Knda"
+   ],
+   "input": "2b5c8bb75730bc3d",
+   "input_bytes": 19999968,
+   "input_file": "QA/xlit/TestData/corpora/nat-en.txt",
+   "sha": "d71661292c2cbb66",
+   "bytes": 58971064,
+   "timings": 1,
+   "min_time": 6.472083916014526,
+   "tool_path": "/Users/cameron/icu-79.1/install/bin/uconv",
+   "when": "2026-12-08 17:31:11"
+  }
+ ],
+ "uconv_id": "Latn-Knda"
+}

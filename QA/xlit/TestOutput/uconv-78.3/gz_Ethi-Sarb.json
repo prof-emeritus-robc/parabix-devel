@@ -1,0 +1,22 @@
+{
+ "name": "gz_Ethi-Sarb",
+ "uconv_id": "gz_Ethi-Sarb",
+ "runs": [
+  {
+   "tool": "uconv",
+   "args": [
+    "-x",
+    "gz_Ethi-Sarb"
+   ],
+   "input": "54ee0a2321279c29",
+   "input_bytes": 19999868,
+   "input_file": "QA/xlit/TestData/corpora/pool-gz_Ethi.txt",
+   "sha": "9cf0f2a1ff953307",
+   "bytes": 27036890,
+   "timings": 1,
+   "min_time": 0.6986437500454485,
+   "tool_path": "/opt/homebrew/opt/icu4c@78/bin/uconv",
+   "when": "2026-12-04 09:31:50"
+  }
+ ]
+}

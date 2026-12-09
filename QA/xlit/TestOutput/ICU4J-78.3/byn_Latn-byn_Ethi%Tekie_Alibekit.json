@@ -1,0 +1,20 @@
+{
+ "name": "byn_Latn-byn_Ethi/Tekie_Alibekit",
+ "runs": [
+  {
+   "tool": "icu4j",
+   "args": [
+    "lines"
+   ],
+   "input": "2b5c8bb75730bc3d",
+   "input_bytes": 19999968,
+   "input_file": "QA/xlit/TestData/corpora/nat-en.txt",
+   "sha": "acd959bf9fd0c099",
+   "bytes": 34796840,
+   "timings": 1,
+   "min_time": 4.652359250001609,
+   "tool_path": "/Users/cameron/icu4j/icu4j-78.3.jar",
+   "when": "2026-12-04 09:01:55"
+  }
+ ]
+}

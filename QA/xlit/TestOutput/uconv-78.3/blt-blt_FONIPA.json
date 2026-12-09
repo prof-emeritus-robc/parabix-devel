@@ -1,0 +1,22 @@
+{
+ "name": "blt-blt_FONIPA",
+ "uconv_id": "blt-blt_FONIPA",
+ "runs": [
+  {
+   "tool": "uconv",
+   "args": [
+    "-x",
+    "blt-blt_FONIPA"
+   ],
+   "input": "b8fb6264361f3e50",
+   "input_bytes": 19999840,
+   "input_file": "QA/xlit/TestData/corpora/pool-blt.txt",
+   "sha": "a477078120528dcc",
+   "bytes": 17172365,
+   "timings": 1,
+   "min_time": 1.7951397909782827,
+   "tool_path": "/opt/homebrew/opt/icu4c@78/bin/uconv",
+   "when": "2026-12-07 17:14:09"
+  }
+ ]
+}

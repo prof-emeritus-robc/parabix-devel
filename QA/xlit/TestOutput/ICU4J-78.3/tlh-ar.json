@@ -1,0 +1,20 @@
+{
+ "name": "tlh-ar",
+ "runs": [
+  {
+   "tool": "icu4j",
+   "args": [
+    "lines"
+   ],
+   "input": "2129188cd9dc31b2",
+   "input_bytes": 19999945,
+   "input_file": "QA/xlit/TestData/corpora/pool-tlh.txt",
+   "sha": "fa727840e1600cb9",
+   "bytes": 36167915,
+   "timings": 1,
+   "min_time": 14.247570250066929,
+   "tool_path": "/Users/cameron/icu4j/icu4j-78.3.jar",
+   "when": "2026-12-04 10:31:40"
+  }
+ ]
+}

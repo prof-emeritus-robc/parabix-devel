@@ -1,0 +1,22 @@
+{
+ "name": "Cyrl-Ethi/Gutgarts",
+ "uconv_id": "Cyrl-Ethi/Gutgarts",
+ "runs": [
+  {
+   "tool": "uconv",
+   "args": [
+    "-x",
+    "Cyrl-Ethi/Gutgarts"
+   ],
+   "input": "16cf48ab2e98ad72",
+   "input_bytes": 19999746,
+   "input_file": "QA/xlit/TestData/corpora/nat-ru.txt",
+   "sha": "0cd3dcb464b959e4",
+   "bytes": 20032150,
+   "timings": 1,
+   "min_time": 1.6473771670134738,
+   "tool_path": "/opt/homebrew/opt/icu4c@78/bin/uconv",
+   "when": "2026-12-04 10:36:26"
+  }
+ ]
+}

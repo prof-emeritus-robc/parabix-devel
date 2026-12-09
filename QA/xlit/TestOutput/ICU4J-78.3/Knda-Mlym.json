@@ -1,0 +1,20 @@
+{
+ "name": "Knda-Mlym",
+ "runs": [
+  {
+   "tool": "icu4j",
+   "args": [
+    "lines"
+   ],
+   "input": "a5a3ff16c72f04b1",
+   "input_bytes": 19999794,
+   "input_file": "QA/xlit/TestData/corpora/pool-Knda.txt",
+   "sha": "8980934ea837879d",
+   "bytes": 19995165,
+   "timings": 1,
+   "min_time": 1.7946239580633119,
+   "tool_path": "/Users/cameron/icu4j/icu4j-78.3.jar",
+   "when": "2026-12-04 08:19:09"
+  }
+ ]
+}

@@ -1,0 +1,22 @@
+{
+ "name": "Mlym-Knda",
+ "runs": [
+  {
+   "tool": "uconv",
+   "args": [
+    "-x",
+    "Mlym-Knda"
+   ],
+   "input": "b38dd522d2daee96",
+   "input_bytes": 19999843,
+   "input_file": "QA/xlit/TestData/corpora/pool-Mlym.txt",
+   "sha": "c393cc77e6dc95ec",
+   "bytes": 20304778,
+   "timings": 1,
+   "min_time": 0.9098244579508901,
+   "tool_path": "/Users/cameron/icu-79.1/install/bin/uconv",
+   "when": "2026-12-08 17:32:54"
+  }
+ ],
+ "uconv_id": "Mlym-Knda"
+}

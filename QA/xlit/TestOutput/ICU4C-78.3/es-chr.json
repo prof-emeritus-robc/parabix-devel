@@ -1,0 +1,20 @@
+{
+ "name": "es-chr",
+ "runs": [
+  {
+   "tool": "icu4c",
+   "args": [
+    "--lines"
+   ],
+   "input": "bd7af1a72da2a80b",
+   "input_bytes": 19999762,
+   "input_file": "QA/xlit/TestData/corpora/nat-es.txt",
+   "sha": "7440b152115d6911",
+   "bytes": 28663404,
+   "timings": 1,
+   "min_time": 6.57822645799024,
+   "tool_path": "build22/bin/xlit",
+   "when": "2026-12-08 18:37:24"
+  }
+ ]
+}

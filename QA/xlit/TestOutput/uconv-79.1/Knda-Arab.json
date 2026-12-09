@@ -1,0 +1,22 @@
+{
+ "name": "Knda-Arab",
+ "runs": [
+  {
+   "tool": "uconv",
+   "args": [
+    "-x",
+    "Knda-Arab"
+   ],
+   "input": "a5a3ff16c72f04b1",
+   "input_bytes": 19999794,
+   "input_file": "QA/xlit/TestData/corpora/pool-Knda.txt",
+   "sha": "d363bf2754b65a27",
+   "bytes": 13079908,
+   "timings": 1,
+   "min_time": 1.141516000032425,
+   "tool_path": "/Users/cameron/icu-79.1/install/bin/uconv",
+   "when": "2026-12-08 17:28:22"
+  }
+ ],
+ "uconv_id": "Knda-Arab"
+}

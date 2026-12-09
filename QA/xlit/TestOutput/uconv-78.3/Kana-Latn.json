@@ -1,0 +1,22 @@
+{
+ "name": "Kana-Latn",
+ "uconv_id": "Kana-Latn",
+ "runs": [
+  {
+   "tool": "uconv",
+   "args": [
+    "-x",
+    "Kana-Latn"
+   ],
+   "input": "786f5ba5d2121ce3",
+   "input_bytes": 19999947,
+   "input_file": "QA/xlit/TestData/corpora/nat-ja.txt",
+   "sha": "9b0c12591691e5c4",
+   "bytes": 18744111,
+   "timings": 1,
+   "min_time": 0.5602599999401718,
+   "tool_path": "/opt/homebrew/opt/icu4c@78/bin/uconv",
+   "when": "2026-12-04 08:30:19"
+  }
+ ]
+}

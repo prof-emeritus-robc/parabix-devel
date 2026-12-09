@@ -1,0 +1,22 @@
+{
+ "name": "sat_Olck-sat_FONIPA",
+ "uconv_id": "sat_Olck-sat_FONIPA",
+ "runs": [
+  {
+   "tool": "uconv",
+   "args": [
+    "-x",
+    "sat_Olck-sat_FONIPA"
+   ],
+   "input": "628d2daa47706faf",
+   "input_bytes": 19999881,
+   "input_file": "QA/xlit/TestData/corpora/pool-sat_Olck.txt",
+   "sha": "a505951c0e4877ba",
+   "bytes": 9177345,
+   "timings": 1,
+   "min_time": 0.8037051249993965,
+   "tool_path": "/opt/homebrew/opt/icu4c@78/bin/uconv",
+   "when": "2026-12-04 10:20:25"
+  }
+ ]
+}

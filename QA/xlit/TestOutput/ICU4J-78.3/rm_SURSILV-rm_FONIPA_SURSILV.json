@@ -1,0 +1,20 @@
+{
+ "name": "rm_SURSILV-rm_FONIPA_SURSILV",
+ "runs": [
+  {
+   "tool": "icu4j",
+   "args": [
+    "lines"
+   ],
+   "input": "958224f704b3dca0",
+   "input_bytes": 19999998,
+   "input_file": "QA/xlit/TestData/corpora/pool-rm_SURSILV.txt",
+   "sha": "24c00e6ada6ad384",
+   "bytes": 25023735,
+   "timings": 1,
+   "min_time": 3.0790647910907865,
+   "tool_path": "/Users/cameron/icu4j/icu4j-78.3.jar",
+   "when": "2026-12-04 10:11:24"
+  }
+ ]
+}

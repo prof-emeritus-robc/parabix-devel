@@ -1,0 +1,22 @@
+{
+ "name": "dsb-dsb_FONIPA",
+ "uconv_id": "dsb-dsb_FONIPA",
+ "runs": [
+  {
+   "tool": "uconv",
+   "args": [
+    "-x",
+    "dsb-dsb_FONIPA"
+   ],
+   "input": "2b5c8bb75730bc3d",
+   "input_bytes": 19999968,
+   "input_file": "QA/xlit/TestData/corpora/nat-en.txt",
+   "sha": "7d09ddc6ec983528",
+   "bytes": 24457535,
+   "timings": 1,
+   "min_time": 2.1224772499408573,
+   "tool_path": "/opt/homebrew/opt/icu4c@78/bin/uconv",
+   "when": "2026-12-04 09:13:53"
+  }
+ ]
+}

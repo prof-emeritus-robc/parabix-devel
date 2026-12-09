@@ -1,0 +1,22 @@
+{
+ "name": "el-Title",
+ "uconv_id": "el-Title",
+ "runs": [
+  {
+   "tool": "uconv",
+   "args": [
+    "-x",
+    "el-Title"
+   ],
+   "input": "6a7d94f47c358bf1",
+   "input_bytes": 19999840,
+   "input_file": "QA/xlit/TestData/corpora/nat-el.txt",
+   "sha": "042847ebe72bde26",
+   "bytes": 19999841,
+   "timings": 1,
+   "min_time": 4.783473124960437,
+   "tool_path": "/opt/homebrew/opt/icu4c@78/bin/uconv",
+   "when": "2026-12-04 09:14:25"
+  }
+ ]
+}

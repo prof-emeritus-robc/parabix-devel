@@ -1,0 +1,20 @@
+{
+ "name": "ky-ky_Latn/BGN",
+ "runs": [
+  {
+   "tool": "icu4j",
+   "args": [
+    "lines"
+   ],
+   "input": "058a8a6a2976f417",
+   "input_bytes": 19999903,
+   "input_file": "QA/xlit/TestData/corpora/pool-ky.txt",
+   "sha": "ca6745130dc7fd4f",
+   "bytes": 11847991,
+   "timings": 1,
+   "min_time": 1.3588952500140294,
+   "tool_path": "/Users/cameron/icu4j/icu4j-78.3.jar",
+   "when": "2026-12-04 08:20:28"
+  }
+ ]
+}

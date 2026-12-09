@@ -1,0 +1,22 @@
+{
+ "name": "Taml-Deva",
+ "uconv_id": "Taml-Deva",
+ "runs": [
+  {
+   "tool": "uconv",
+   "args": [
+    "-x",
+    "Taml-Deva"
+   ],
+   "input": "787f26feaf7d11d6",
+   "input_bytes": 19999934,
+   "input_file": "QA/xlit/TestData/corpora/pool-Taml.txt",
+   "sha": "562cb0fd24f59cd7",
+   "bytes": 19999934,
+   "timings": 1,
+   "min_time": 1.0729773750063032,
+   "tool_path": "/opt/homebrew/opt/icu4c@78/bin/uconv",
+   "when": "2026-12-04 08:44:30"
+  }
+ ]
+}

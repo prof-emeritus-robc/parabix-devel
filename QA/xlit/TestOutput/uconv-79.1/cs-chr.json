@@ -1,0 +1,22 @@
+{
+ "name": "cs-chr",
+ "runs": [
+  {
+   "tool": "uconv",
+   "args": [
+    "-x",
+    "cs-chr"
+   ],
+   "input": "6d5e1c79ed555354",
+   "input_bytes": 19999991,
+   "input_file": "QA/xlit/TestData/corpora/pool-cs.txt",
+   "sha": "a33a5a3c0393cfde",
+   "bytes": 32966506,
+   "timings": 1,
+   "min_time": 4.9824161670403555,
+   "tool_path": "/Users/cameron/icu-79.1/install/bin/uconv",
+   "when": "2026-12-08 17:38:58"
+  }
+ ],
+ "uconv_id": "cs-chr"
+}

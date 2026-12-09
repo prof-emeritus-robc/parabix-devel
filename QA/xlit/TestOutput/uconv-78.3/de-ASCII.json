@@ -1,0 +1,22 @@
+{
+ "name": "de-ASCII",
+ "uconv_id": "de-ASCII",
+ "runs": [
+  {
+   "tool": "uconv",
+   "args": [
+    "-x",
+    "de-ASCII"
+   ],
+   "input": "4fc94e218619da5a",
+   "input_bytes": 19999597,
+   "input_file": "QA/xlit/TestData/corpora/nat-de.txt",
+   "sha": "38171496475ca38d",
+   "bytes": 19950879,
+   "timings": 1,
+   "min_time": 3.3892632499337196,
+   "tool_path": "/opt/homebrew/opt/icu4c@78/bin/uconv",
+   "when": "2026-12-04 09:13:30"
+  }
+ ]
+}

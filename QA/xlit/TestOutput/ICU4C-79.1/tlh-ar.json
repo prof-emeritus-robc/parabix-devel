@@ -1,0 +1,20 @@
+{
+ "name": "tlh-ar",
+ "runs": [
+  {
+   "tool": "icu4c",
+   "args": [
+    "--lines"
+   ],
+   "input": "2129188cd9dc31b2",
+   "input_bytes": 19999945,
+   "input_file": "QA/xlit/TestData/corpora/pool-tlh.txt",
+   "sha": "fa727840e1600cb9",
+   "bytes": 36167915,
+   "timings": 1,
+   "min_time": 9.372717083024327,
+   "tool_path": "build23/bin/xlit",
+   "when": "2026-12-08 17:55:59"
+  }
+ ]
+}

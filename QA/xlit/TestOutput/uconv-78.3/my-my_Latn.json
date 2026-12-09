@@ -1,0 +1,22 @@
+{
+ "name": "my-my_Latn",
+ "uconv_id": "my-my_Latn",
+ "runs": [
+  {
+   "tool": "uconv",
+   "args": [
+    "-x",
+    "my-my_Latn"
+   ],
+   "input": "cd612379989eb7d9",
+   "input_bytes": 19999923,
+   "input_file": "QA/xlit/TestData/corpora/pool-my.txt",
+   "sha": "d81cd04ad47efc33",
+   "bytes": 8372834,
+   "timings": 1,
+   "min_time": 4.154510167078115,
+   "tool_path": "/opt/homebrew/opt/icu4c@78/bin/uconv",
+   "when": "2026-12-04 08:38:42"
+  }
+ ]
+}

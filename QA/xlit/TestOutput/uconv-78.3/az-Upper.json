@@ -1,0 +1,22 @@
+{
+ "name": "az-Upper",
+ "uconv_id": "az-Upper",
+ "runs": [
+  {
+   "tool": "uconv",
+   "args": [
+    "-x",
+    "az-Upper"
+   ],
+   "input": "368ac9bdfcc610c3",
+   "input_bytes": 19999996,
+   "input_file": "QA/xlit/TestData/corpora/nat-tr.txt",
+   "sha": "a6465e64072edc6d",
+   "bytes": 20774679,
+   "timings": 1,
+   "min_time": 0.6917197499424219,
+   "tool_path": "/opt/homebrew/opt/icu4c@78/bin/uconv",
+   "when": "2026-12-04 09:01:23"
+  }
+ ]
+}

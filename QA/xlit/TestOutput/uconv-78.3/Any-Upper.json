@@ -1,0 +1,22 @@
+{
+ "name": "Any-Upper",
+ "uconv_id": "Any-Upper",
+ "runs": [
+  {
+   "tool": "uconv",
+   "args": [
+    "-x",
+    "Any-Upper"
+   ],
+   "input": "3473eb30f852c39c",
+   "input_bytes": 19999989,
+   "input_file": "QA/xlit/TestData/corpora/nat-mix.txt",
+   "sha": "84599379e17a56bf",
+   "bytes": 19960767,
+   "timings": 1,
+   "min_time": 0.42034537496510893,
+   "tool_path": "/opt/homebrew/opt/icu4c@78/bin/uconv",
+   "when": "2026-12-04 06:58:19"
+  }
+ ]
+}

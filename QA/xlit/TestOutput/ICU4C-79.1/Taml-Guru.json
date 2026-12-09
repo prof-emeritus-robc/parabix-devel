@@ -1,0 +1,20 @@
+{
+ "name": "Taml-Guru",
+ "runs": [
+  {
+   "tool": "icu4c",
+   "args": [
+    "--lines"
+   ],
+   "input": "787f26feaf7d11d6",
+   "input_bytes": 19999934,
+   "input_file": "QA/xlit/TestData/corpora/pool-Taml.txt",
+   "sha": "69dd0ada2d6d25be",
+   "bytes": 20729858,
+   "timings": 1,
+   "min_time": 1.047407791018486,
+   "tool_path": "build23/bin/xlit",
+   "when": "2026-12-08 17:34:11"
+  }
+ ]
+}

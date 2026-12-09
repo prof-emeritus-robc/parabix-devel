@@ -1,0 +1,20 @@
+{
+ "name": "Beng-Mlym",
+ "runs": [
+  {
+   "tool": "icu4c",
+   "args": [
+    "--lines"
+   ],
+   "input": "b30e5e4fc3904b87",
+   "input_bytes": 19999812,
+   "input_file": "QA/xlit/TestData/corpora/pool-Beng.txt",
+   "sha": "cd2b2faf368199be",
+   "bytes": 19798719,
+   "timings": 1,
+   "min_time": 1.0045222499757074,
+   "tool_path": "build23/bin/xlit",
+   "when": "2026-12-08 17:21:04"
+  }
+ ]
+}

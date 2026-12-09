@@ -1,0 +1,22 @@
+{
+ "name": "kk-kk_FONIPA",
+ "uconv_id": "kk-kk_FONIPA",
+ "runs": [
+  {
+   "tool": "uconv",
+   "args": [
+    "-x",
+    "kk-kk_FONIPA"
+   ],
+   "input": "41f933b2e3a0b3cb",
+   "input_bytes": 19999967,
+   "input_file": "QA/xlit/TestData/corpora/pool-kk.txt",
+   "sha": "015972de9fe7a21a",
+   "bytes": 18469003,
+   "timings": 1,
+   "min_time": 0.8209369999822229,
+   "tool_path": "/opt/homebrew/opt/icu4c@78/bin/uconv",
+   "when": "2026-12-04 09:47:06"
+  }
+ ]
+}

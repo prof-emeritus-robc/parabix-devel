@@ -1,0 +1,20 @@
+{
+ "name": "und_FONIPA-chr",
+ "runs": [
+  {
+   "tool": "icu4c",
+   "args": [
+    "--lines"
+   ],
+   "input": "e732169741affda7",
+   "input_bytes": 19999970,
+   "input_file": "QA/xlit/TestData/corpora/pool-und_FONIPA.txt",
+   "sha": "ba1f2ee647d2d400",
+   "bytes": 22479290,
+   "timings": 1,
+   "min_time": 3.3928664999548346,
+   "tool_path": "/Users/cameron/parabix-devel/build22/bin/xlit",
+   "when": "2026-12-04 12:16:41"
+  }
+ ]
+}

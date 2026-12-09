@@ -1,0 +1,22 @@
+{
+ "name": "ky-ky_FONIPA",
+ "uconv_id": "ky-ky_FONIPA",
+ "runs": [
+  {
+   "tool": "uconv",
+   "args": [
+    "-x",
+    "ky-ky_FONIPA"
+   ],
+   "input": "058a8a6a2976f417",
+   "input_bytes": 19999903,
+   "input_file": "QA/xlit/TestData/corpora/pool-ky.txt",
+   "sha": "6f74d2695250de08",
+   "bytes": 13995591,
+   "timings": 1,
+   "min_time": 1.022372290957719,
+   "tool_path": "/opt/homebrew/opt/icu4c@78/bin/uconv",
+   "when": "2026-12-04 09:50:22"
+  }
+ ]
+}

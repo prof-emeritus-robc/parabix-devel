@@ -1,0 +1,22 @@
+{
+ "name": "Gujr-ur",
+ "runs": [
+  {
+   "tool": "uconv",
+   "args": [
+    "-x",
+    "Gujr-ur"
+   ],
+   "input": "62de199425d64c87",
+   "input_bytes": 19999814,
+   "input_file": "QA/xlit/TestData/corpora/pool-Gujr.txt",
+   "sha": "7987712b57cf8d98",
+   "bytes": 13309031,
+   "timings": 1,
+   "min_time": 0.874961583991535,
+   "tool_path": "/Users/cameron/icu-79.1/install/bin/uconv",
+   "when": "2026-12-08 17:22:35"
+  }
+ ],
+ "uconv_id": "Gujr-ur"
+}

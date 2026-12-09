@@ -1,0 +1,22 @@
+{
+ "name": "Knda-Taml",
+ "uconv_id": "Knda-Taml",
+ "runs": [
+  {
+   "tool": "uconv",
+   "args": [
+    "-x",
+    "Knda-Taml"
+   ],
+   "input": "a5a3ff16c72f04b1",
+   "input_bytes": 19999794,
+   "input_file": "QA/xlit/TestData/corpora/pool-Knda.txt",
+   "sha": "214d65b21572dd6e",
+   "bytes": 20008764,
+   "timings": 1,
+   "min_time": 1.1520112910075113,
+   "tool_path": "/opt/homebrew/opt/icu4c@78/bin/uconv",
+   "when": "2026-12-04 08:19:31"
+  }
+ ]
+}

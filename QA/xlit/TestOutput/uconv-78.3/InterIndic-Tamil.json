@@ -1,0 +1,22 @@
+{
+ "name": "InterIndic-Tamil",
+ "uconv_id": "InterIndic-Tamil",
+ "runs": [
+  {
+   "tool": "uconv",
+   "args": [
+    "-x",
+    "InterIndic-Tamil"
+   ],
+   "input": "a793574a061c3666",
+   "input_bytes": 19999958,
+   "input_file": "QA/xlit/TestData/corpora/gen-Deva-InterIndic-from-pool-Deva.txt",
+   "sha": "45eef91cf2eab8bb",
+   "bytes": 19901453,
+   "timings": 1,
+   "min_time": 0.6231557499850169,
+   "tool_path": "/opt/homebrew/opt/icu4c@78/bin/uconv",
+   "when": "2026-12-04 08:13:22"
+  }
+ ]
+}

@@ -1,0 +1,20 @@
+{
+ "name": "am_Ethi-am_Brai",
+ "runs": [
+  {
+   "tool": "icu4j",
+   "args": [
+    "lines"
+   ],
+   "input": "434ba89aa882a6a7",
+   "input_bytes": 19999948,
+   "input_file": "QA/xlit/TestData/corpora/pool-am_Ethi.txt",
+   "sha": "7a025ff0210b8a2f",
+   "bytes": 34943019,
+   "timings": 1,
+   "min_time": 0.8307865420356393,
+   "tool_path": "/Users/cameron/icu4j/icu4j-78.3.jar",
+   "when": "2026-12-04 08:50:20"
+  }
+ ]
+}

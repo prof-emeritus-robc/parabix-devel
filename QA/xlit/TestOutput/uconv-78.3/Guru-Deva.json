@@ -1,0 +1,22 @@
+{
+ "name": "Guru-Deva",
+ "uconv_id": "Guru-Deva",
+ "runs": [
+  {
+   "tool": "uconv",
+   "args": [
+    "-x",
+    "Guru-Deva"
+   ],
+   "input": "8462f3f41892ddf5",
+   "input_bytes": 19999801,
+   "input_file": "QA/xlit/TestData/corpora/pool-Guru.txt",
+   "sha": "dbd8cbd7a489ae58",
+   "bytes": 19942294,
+   "timings": 1,
+   "min_time": 1.0877330829389393,
+   "tool_path": "/opt/homebrew/opt/icu4c@78/bin/uconv",
+   "when": "2026-12-04 07:51:56"
+  }
+ ]
+}

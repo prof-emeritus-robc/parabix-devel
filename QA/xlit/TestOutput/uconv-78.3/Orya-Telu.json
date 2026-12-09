@@ -1,0 +1,22 @@
+{
+ "name": "Orya-Telu",
+ "uconv_id": "Orya-Telu",
+ "runs": [
+  {
+   "tool": "uconv",
+   "args": [
+    "-x",
+    "Orya-Telu"
+   ],
+   "input": "e913e11432d1f61b",
+   "input_bytes": 19999934,
+   "input_file": "QA/xlit/TestData/corpora/pool-Orya.txt",
+   "sha": "9f065c564217b554",
+   "bytes": 19999934,
+   "timings": 1,
+   "min_time": 1.1054492091061547,
+   "tool_path": "/opt/homebrew/opt/icu4c@78/bin/uconv",
+   "when": "2026-12-04 08:41:06"
+  }
+ ]
+}

@@ -1,0 +1,22 @@
+{
+ "name": "he-he_Latn/BGN",
+ "uconv_id": "he-he_Latn/BGN",
+ "runs": [
+  {
+   "tool": "uconv",
+   "args": [
+    "-x",
+    "he-he_Latn/BGN"
+   ],
+   "input": "b8e97145b12a098b",
+   "input_bytes": 19999951,
+   "input_file": "QA/xlit/TestData/corpora/pool-he.txt",
+   "sha": "7fba1cda695310ca",
+   "bytes": 13465286,
+   "timings": 1,
+   "min_time": 0.7795022499049082,
+   "tool_path": "/opt/homebrew/opt/icu4c@78/bin/uconv",
+   "when": "2026-12-04 08:08:37"
+  }
+ ]
+}

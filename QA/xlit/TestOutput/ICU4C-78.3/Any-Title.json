@@ -1,0 +1,33 @@
+{
+ "name": "Any-Title",
+ "runs": [
+  {
+   "tool": "icu4c",
+   "args": [],
+   "input": "3473eb30f852c39c",
+   "input_bytes": 19999989,
+   "input_file": "QA/xlit/TestData/corpora/nat-mix.txt",
+   "sha": "b320af5389b028fd",
+   "bytes": 20000061,
+   "timings": 2,
+   "min_time": 0.32298004103358835,
+   "tool_path": "build22/bin/xlit",
+   "when": "2026-12-08 18:29:10"
+  },
+  {
+   "tool": "icu4c",
+   "args": [
+    "--lines"
+   ],
+   "input": "3473eb30f852c39c",
+   "input_bytes": 19999989,
+   "input_file": "QA/xlit/TestData/corpora/nat-mix.txt",
+   "sha": "b320af5389b028fd",
+   "bytes": 20000061,
+   "timings": 1,
+   "min_time": 0.29423191701062024,
+   "tool_path": "build22/bin/xlit",
+   "when": "2026-12-08 18:29:10"
+  }
+ ]
+}

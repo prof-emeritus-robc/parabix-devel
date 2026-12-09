@@ -1,0 +1,20 @@
+{
+ "name": "InterIndic-Tamil",
+ "runs": [
+  {
+   "tool": "icu4j",
+   "args": [
+    "lines"
+   ],
+   "input": "a793574a061c3666",
+   "input_bytes": 19999958,
+   "input_file": "QA/xlit/TestData/corpora/gen-Deva-InterIndic-from-pool-Deva.txt",
+   "sha": "45eef91cf2eab8bb",
+   "bytes": 19901453,
+   "timings": 1,
+   "min_time": 0.6010502079734579,
+   "tool_path": "/Users/cameron/icu4j/icu4j-78.3.jar",
+   "when": "2026-12-04 08:13:23"
+  }
+ ]
+}

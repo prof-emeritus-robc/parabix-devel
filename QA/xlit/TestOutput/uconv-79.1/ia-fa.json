@@ -1,0 +1,22 @@
+{
+ "name": "ia-fa",
+ "runs": [
+  {
+   "tool": "uconv",
+   "args": [
+    "-x",
+    "ia-fa"
+   ],
+   "input": "cbf23c7a52e7901b",
+   "input_bytes": 19999960,
+   "input_file": "QA/xlit/TestData/corpora/pool-ia.txt",
+   "sha": "44a8961114b88c03",
+   "bytes": 37761408,
+   "timings": 1,
+   "min_time": 4.769523834052961,
+   "tool_path": "/Users/cameron/icu-79.1/install/bin/uconv",
+   "when": "2026-12-08 17:46:09"
+  }
+ ],
+ "uconv_id": "ia-fa"
+}

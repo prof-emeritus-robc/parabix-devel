@@ -1,0 +1,20 @@
+{
+ "name": "nl-Title",
+ "runs": [
+  {
+   "tool": "icu4j",
+   "args": [
+    "lines"
+   ],
+   "input": "4fc94e218619da5a",
+   "input_bytes": 19999597,
+   "input_file": "QA/xlit/TestData/corpora/nat-de.txt",
+   "sha": "d9a3fdbbcf54ce72",
+   "bytes": 19999639,
+   "timings": 1,
+   "min_time": 1.004265833995305,
+   "tool_path": "/Users/cameron/icu4j/icu4j-78.3.jar",
+   "when": "2026-12-07 17:23:29"
+  }
+ ]
+}

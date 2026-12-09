@@ -1,0 +1,22 @@
+{
+ "name": "Deva-Telu",
+ "runs": [
+  {
+   "tool": "uconv",
+   "args": [
+    "-x",
+    "Deva-Telu"
+   ],
+   "input": "45ff70bd7465f616",
+   "input_bytes": 19999958,
+   "input_file": "QA/xlit/TestData/corpora/pool-Deva.txt",
+   "sha": "a2d476141b7a2bf7",
+   "bytes": 19890911,
+   "timings": 1,
+   "min_time": 0.84738104196731,
+   "tool_path": "/Users/cameron/icu-79.1/install/bin/uconv",
+   "when": "2026-12-08 17:21:42"
+  }
+ ],
+ "uconv_id": "Deva-Telu"
+}

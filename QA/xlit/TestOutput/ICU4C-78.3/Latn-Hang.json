@@ -1,0 +1,20 @@
+{
+ "name": "Latn-Hang",
+ "runs": [
+  {
+   "tool": "icu4c",
+   "args": [
+    "--lines"
+   ],
+   "input": "2b5c8bb75730bc3d",
+   "input_bytes": 19999968,
+   "input_file": "QA/xlit/TestData/corpora/nat-en.txt",
+   "sha": "2a325cf6619f6712",
+   "bytes": 27263878,
+   "timings": 1,
+   "min_time": 5.2777595419902354,
+   "tool_path": "/Users/cameron/parabix-devel/build22/bin/xlit",
+   "when": "2026-12-04 08:27:23"
+  }
+ ]
+}

@@ -1,0 +1,22 @@
+{
+ "name": "fa-fa_Latn/BGN",
+ "uconv_id": "fa-fa_Latn/BGN",
+ "runs": [
+  {
+   "tool": "uconv",
+   "args": [
+    "-x",
+    "fa-fa_Latn/BGN"
+   ],
+   "input": "7ead01a2041f4050",
+   "input_bytes": 19999962,
+   "input_file": "QA/xlit/TestData/corpora/nat-fa.txt",
+   "sha": "883acfdfae013e6c",
+   "bytes": 13830952,
+   "timings": 1,
+   "min_time": 1.2313285419950262,
+   "tool_path": "/opt/homebrew/opt/icu4c@78/bin/uconv",
+   "when": "2026-12-07 17:10:39"
+  }
+ ]
+}

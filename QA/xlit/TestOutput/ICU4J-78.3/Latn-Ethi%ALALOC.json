@@ -1,0 +1,20 @@
+{
+ "name": "Latn-Ethi/ALALOC",
+ "runs": [
+  {
+   "tool": "icu4j",
+   "args": [
+    "lines"
+   ],
+   "input": "2b5c8bb75730bc3d",
+   "input_bytes": 19999968,
+   "input_file": "QA/xlit/TestData/corpora/nat-en.txt",
+   "sha": "fbb19d74a9c53392",
+   "bytes": 27284920,
+   "timings": 1,
+   "min_time": 3.377960875048302,
+   "tool_path": "/Users/cameron/icu4j/icu4j-78.3.jar",
+   "when": "2026-12-04 12:05:15"
+  }
+ ]
+}

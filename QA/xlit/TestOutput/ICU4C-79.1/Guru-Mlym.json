@@ -1,0 +1,20 @@
+{
+ "name": "Guru-Mlym",
+ "runs": [
+  {
+   "tool": "icu4c",
+   "args": [
+    "--lines"
+   ],
+   "input": "8462f3f41892ddf5",
+   "input_bytes": 19999801,
+   "input_file": "QA/xlit/TestData/corpora/pool-Guru.txt",
+   "sha": "2456a6e46db70aef",
+   "bytes": 19676812,
+   "timings": 1,
+   "min_time": 0.972535541979596,
+   "tool_path": "build23/bin/xlit",
+   "when": "2026-12-08 17:22:51"
+  }
+ ]
+}

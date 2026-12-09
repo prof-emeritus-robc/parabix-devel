@@ -1,0 +1,20 @@
+{
+ "name": "Zawgyi-my",
+ "runs": [
+  {
+   "tool": "icu4c",
+   "args": [
+    "--lines"
+   ],
+   "input": "853aba0e58e8275e",
+   "input_bytes": 19999820,
+   "input_file": "QA/xlit/TestData/corpora/pool-Zawgyi.txt",
+   "sha": "b8e77ff622ae1f21",
+   "bytes": 21206420,
+   "timings": 1,
+   "min_time": 4.573413417034317,
+   "tool_path": "build23/bin/xlit",
+   "when": "2026-12-08 17:49:12"
+  }
+ ]
+}

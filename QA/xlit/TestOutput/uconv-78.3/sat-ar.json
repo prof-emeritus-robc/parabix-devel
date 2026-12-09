@@ -1,0 +1,22 @@
+{
+ "name": "sat-ar",
+ "uconv_id": "sat-ar",
+ "runs": [
+  {
+   "tool": "uconv",
+   "args": [
+    "-x",
+    "sat-ar"
+   ],
+   "input": "f82ad3caa3bcce0f",
+   "input_bytes": 19999851,
+   "input_file": "QA/xlit/TestData/corpora/pool-sat.txt",
+   "sha": "82b74d615ab7e33f",
+   "bytes": 13028880,
+   "timings": 1,
+   "min_time": 3.532199874985963,
+   "tool_path": "/opt/homebrew/opt/icu4c@78/bin/uconv",
+   "when": "2026-12-04 10:18:45"
+  }
+ ]
+}

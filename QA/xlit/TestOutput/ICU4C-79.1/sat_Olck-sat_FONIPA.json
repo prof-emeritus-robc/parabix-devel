@@ -1,0 +1,20 @@
+{
+ "name": "sat_Olck-sat_FONIPA",
+ "runs": [
+  {
+   "tool": "icu4c",
+   "args": [
+    "--lines"
+   ],
+   "input": "628d2daa47706faf",
+   "input_bytes": 19999881,
+   "input_file": "QA/xlit/TestData/corpora/pool-sat_Olck.txt",
+   "sha": "a505951c0e4877ba",
+   "bytes": 9177345,
+   "timings": 1,
+   "min_time": 0.798089166986756,
+   "tool_path": "build23/bin/xlit",
+   "when": "2026-12-08 17:53:22"
+  }
+ ]
+}

@@ -1,0 +1,22 @@
+{
+ "name": "Latn-Cyrl",
+ "runs": [
+  {
+   "tool": "uconv",
+   "args": [
+    "-x",
+    "Latn-Cyrl"
+   ],
+   "input": "2b5c8bb75730bc3d",
+   "input_bytes": 19999968,
+   "input_file": "QA/xlit/TestData/corpora/nat-en.txt",
+   "sha": "852f18475b7d2257",
+   "bytes": 35181601,
+   "timings": 1,
+   "min_time": 1.8762376249651425,
+   "tool_path": "/Users/cameron/icu-79.1/install/bin/uconv",
+   "when": "2026-12-08 17:21:21"
+  }
+ ],
+ "uconv_id": "Latn-Cyrl"
+}

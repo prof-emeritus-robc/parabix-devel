@@ -1,0 +1,22 @@
+{
+ "name": "ro-chr",
+ "runs": [
+  {
+   "tool": "uconv",
+   "args": [
+    "-x",
+    "ro-chr"
+   ],
+   "input": "e7c4cb593bacb3f2",
+   "input_bytes": 19999997,
+   "input_file": "QA/xlit/TestData/corpora/pool-ro.txt",
+   "sha": "027d0c4d2fc74788",
+   "bytes": 31961026,
+   "timings": 1,
+   "min_time": 5.667999666999094,
+   "tool_path": "/Users/cameron/icu-79.1/install/bin/uconv",
+   "when": "2026-12-08 17:52:12"
+  }
+ ],
+ "uconv_id": "ro-chr"
+}

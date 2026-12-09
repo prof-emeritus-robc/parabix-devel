@@ -1,0 +1,22 @@
+{
+ "name": "Gujarati-InterIndic",
+ "runs": [
+  {
+   "tool": "uconv",
+   "args": [
+    "-x",
+    "Gujarati-InterIndic"
+   ],
+   "input": "62de199425d64c87",
+   "input_bytes": 19999814,
+   "input_file": "QA/xlit/TestData/corpora/pool-Gujr.txt",
+   "sha": "27fab9703e38de91",
+   "bytes": 19999814,
+   "timings": 1,
+   "min_time": 0.25725979200797155,
+   "tool_path": "/Users/cameron/icu-79.1/install/bin/uconv",
+   "when": "2026-12-08 17:22:22"
+  }
+ ],
+ "uconv_id": "Gujarati-InterIndic"
+}

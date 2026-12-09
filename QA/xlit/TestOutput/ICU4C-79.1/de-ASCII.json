@@ -1,0 +1,20 @@
+{
+ "name": "de-ASCII",
+ "runs": [
+  {
+   "tool": "icu4c",
+   "args": [
+    "--lines"
+   ],
+   "input": "4fc94e218619da5a",
+   "input_bytes": 19999597,
+   "input_file": "QA/xlit/TestData/corpora/nat-de.txt",
+   "sha": "38171496475ca38d",
+   "bytes": 19950879,
+   "timings": 1,
+   "min_time": 3.4575242080027238,
+   "tool_path": "build23/bin/xlit",
+   "when": "2026-12-08 17:40:04"
+  }
+ ]
+}

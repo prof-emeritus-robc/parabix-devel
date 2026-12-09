@@ -1,0 +1,22 @@
+{
+ "name": "ky-am",
+ "uconv_id": "ky-am",
+ "runs": [
+  {
+   "tool": "uconv",
+   "args": [
+    "-x",
+    "ky-am"
+   ],
+   "input": "058a8a6a2976f417",
+   "input_bytes": 19999903,
+   "input_file": "QA/xlit/TestData/corpora/pool-ky.txt",
+   "sha": "0fb468ea05225c0a",
+   "bytes": 19115734,
+   "timings": 1,
+   "min_time": 6.8083351670065895,
+   "tool_path": "/opt/homebrew/opt/icu4c@78/bin/uconv",
+   "when": "2026-12-04 09:47:23"
+  }
+ ]
+}

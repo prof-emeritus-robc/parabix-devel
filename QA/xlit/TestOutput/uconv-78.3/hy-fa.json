@@ -1,0 +1,22 @@
+{
+ "name": "hy-fa",
+ "uconv_id": "hy-fa",
+ "runs": [
+  {
+   "tool": "uconv",
+   "args": [
+    "-x",
+    "hy-fa"
+   ],
+   "input": "d7032f7c79e9d406",
+   "input_bytes": 19999961,
+   "input_file": "QA/xlit/TestData/corpora/pool-hy.txt",
+   "sha": "b50985e9b9cf48ea",
+   "bytes": 20154839,
+   "timings": 1,
+   "min_time": 2.665181417018175,
+   "tool_path": "/opt/homebrew/opt/icu4c@78/bin/uconv",
+   "when": "2026-12-04 09:34:28"
+  }
+ ]
+}

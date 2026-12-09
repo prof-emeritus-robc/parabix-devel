@@ -1,0 +1,20 @@
+{
+ "name": "sat-am",
+ "runs": [
+  {
+   "tool": "icu4c",
+   "args": [
+    "--lines"
+   ],
+   "input": "f82ad3caa3bcce0f",
+   "input_bytes": 19999851,
+   "input_file": "QA/xlit/TestData/corpora/pool-sat.txt",
+   "sha": "2eb1227442b9ec2a",
+   "bytes": 11594667,
+   "timings": 1,
+   "min_time": 4.217831625021063,
+   "tool_path": "build23/bin/xlit",
+   "when": "2026-12-08 17:53:05"
+  }
+ ]
+}

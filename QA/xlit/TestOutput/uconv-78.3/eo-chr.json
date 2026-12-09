@@ -1,0 +1,22 @@
+{
+ "name": "eo-chr",
+ "uconv_id": "eo-chr",
+ "runs": [
+  {
+   "tool": "uconv",
+   "args": [
+    "-x",
+    "eo-chr"
+   ],
+   "input": "fed631cc3c999749",
+   "input_bytes": 19999982,
+   "input_file": "QA/xlit/TestData/corpora/pool-eo.txt",
+   "sha": "06c804ef81b26bc3",
+   "bytes": 33659024,
+   "timings": 1,
+   "min_time": 6.529234542045742,
+   "tool_path": "/opt/homebrew/opt/icu4c@78/bin/uconv",
+   "when": "2026-12-04 09:17:46"
+  }
+ ]
+}

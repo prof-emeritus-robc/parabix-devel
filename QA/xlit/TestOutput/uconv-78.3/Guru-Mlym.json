@@ -1,0 +1,22 @@
+{
+ "name": "Guru-Mlym",
+ "uconv_id": "Guru-Mlym",
+ "runs": [
+  {
+   "tool": "uconv",
+   "args": [
+    "-x",
+    "Guru-Mlym"
+   ],
+   "input": "8462f3f41892ddf5",
+   "input_bytes": 19999801,
+   "input_file": "QA/xlit/TestData/corpora/pool-Guru.txt",
+   "sha": "d9eebfee5008290e",
+   "bytes": 19676812,
+   "timings": 1,
+   "min_time": 1.0818134170258418,
+   "tool_path": "/opt/homebrew/opt/icu4c@78/bin/uconv",
+   "when": "2026-12-04 07:52:49"
+  }
+ ]
+}

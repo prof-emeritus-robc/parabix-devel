@@ -1,0 +1,20 @@
+{
+ "name": "Hira-Kana",
+ "runs": [
+  {
+   "tool": "icu4c",
+   "args": [
+    "--lines"
+   ],
+   "input": "786f5ba5d2121ce3",
+   "input_bytes": 19999947,
+   "input_file": "QA/xlit/TestData/corpora/nat-ja.txt",
+   "sha": "666c9856bbe78ffe",
+   "bytes": 19999947,
+   "timings": 1,
+   "min_time": 0.8107529589906335,
+   "tool_path": "build23/bin/xlit",
+   "when": "2026-12-08 17:27:27"
+  }
+ ]
+}

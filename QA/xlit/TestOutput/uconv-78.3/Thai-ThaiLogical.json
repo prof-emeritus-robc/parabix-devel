@@ -1,0 +1,22 @@
+{
+ "name": "Thai-ThaiLogical",
+ "uconv_id": "Thai-ThaiLogical",
+ "runs": [
+  {
+   "tool": "uconv",
+   "args": [
+    "-x",
+    "Thai-ThaiLogical"
+   ],
+   "input": "93ea7cd85c3bb867",
+   "input_bytes": 19999984,
+   "input_file": "QA/xlit/TestData/corpora/nat-th.txt",
+   "sha": "c292100a8b4b0df8",
+   "bytes": 19999984,
+   "timings": 1,
+   "min_time": 0.25562587508466095,
+   "tool_path": "/opt/homebrew/opt/icu4c@78/bin/uconv",
+   "when": "2026-12-04 08:49:31"
+  }
+ ]
+}

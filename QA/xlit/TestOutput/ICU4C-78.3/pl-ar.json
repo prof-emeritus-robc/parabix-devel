@@ -1,0 +1,20 @@
+{
+ "name": "pl-ar",
+ "runs": [
+  {
+   "tool": "icu4c",
+   "args": [
+    "--lines"
+   ],
+   "input": "f8c3e0928875e140",
+   "input_bytes": 19999949,
+   "input_file": "QA/xlit/TestData/corpora/pool-pl.txt",
+   "sha": "beaac57604b217a1",
+   "bytes": 34365498,
+   "timings": 1,
+   "min_time": 9.367860583006404,
+   "tool_path": "/Users/cameron/parabix-devel/build22/bin/xlit",
+   "when": "2026-12-04 10:04:14"
+  }
+ ]
+}

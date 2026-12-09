@@ -1,0 +1,20 @@
+{
+ "name": "my-my_FONIPA",
+ "runs": [
+  {
+   "tool": "icu4c",
+   "args": [
+    "--lines"
+   ],
+   "input": "cd612379989eb7d9",
+   "input_bytes": 19999923,
+   "input_file": "QA/xlit/TestData/corpora/pool-my.txt",
+   "sha": "657d21b362d58336",
+   "bytes": 13987445,
+   "timings": 1,
+   "min_time": 2.519456166017335,
+   "tool_path": "build23/bin/xlit",
+   "when": "2026-12-08 17:48:58"
+  }
+ ]
+}

@@ -1,0 +1,22 @@
+{
+ "name": "Any-FCC",
+ "uconv_id": "Any-FCC",
+ "runs": [
+  {
+   "tool": "uconv",
+   "args": [
+    "-x",
+    "Any-FCC"
+   ],
+   "input": "3473eb30f852c39c",
+   "input_bytes": 19999989,
+   "input_file": "QA/xlit/TestData/corpora/nat-mix.txt",
+   "sha": "91345495b88f971e",
+   "bytes": 20000487,
+   "timings": 1,
+   "min_time": 0.4813789580948651,
+   "tool_path": "/opt/homebrew/opt/icu4c@78/bin/uconv",
+   "when": "2026-12-04 06:58:03"
+  }
+ ]
+}

@@ -1,0 +1,22 @@
+{
+ "name": "Guru-Telu",
+ "runs": [
+  {
+   "tool": "uconv",
+   "args": [
+    "-x",
+    "Guru-Telu"
+   ],
+   "input": "8462f3f41892ddf5",
+   "input_bytes": 19999801,
+   "input_file": "QA/xlit/TestData/corpora/pool-Guru.txt",
+   "sha": "71264dbd7d43541c",
+   "bytes": 19676812,
+   "timings": 1,
+   "min_time": 0.8599617920117453,
+   "tool_path": "/Users/cameron/icu-79.1/install/bin/uconv",
+   "when": "2026-12-08 17:22:56"
+  }
+ ],
+ "uconv_id": "Guru-Telu"
+}

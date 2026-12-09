@@ -1,0 +1,20 @@
+{
+ "name": "sk-am",
+ "runs": [
+  {
+   "tool": "icu4c",
+   "args": [
+    "--lines"
+   ],
+   "input": "9ce2e24f6ac2eb6b",
+   "input_bytes": 19999936,
+   "input_file": "QA/xlit/TestData/corpora/pool-sk.txt",
+   "sha": "3e473b96009de9b8",
+   "bytes": 34933629,
+   "timings": 1,
+   "min_time": 13.363004083978012,
+   "tool_path": "/Users/cameron/parabix-devel/build22/bin/xlit",
+   "when": "2026-12-04 10:24:58"
+  }
+ ]
+}

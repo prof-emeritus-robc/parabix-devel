@@ -1,0 +1,20 @@
+{
+ "name": "byn_Latn-byn_Ethi/Tekie_Alibekit",
+ "runs": [
+  {
+   "tool": "icu4c",
+   "args": [
+    "--lines"
+   ],
+   "input": "2b5c8bb75730bc3d",
+   "input_bytes": 19999968,
+   "input_file": "QA/xlit/TestData/corpora/nat-en.txt",
+   "sha": "acd959bf9fd0c099",
+   "bytes": 34796840,
+   "timings": 1,
+   "min_time": 2.7046437920071185,
+   "tool_path": "/Users/cameron/parabix-devel/build22/bin/xlit",
+   "when": "2026-12-04 09:01:50"
+  }
+ ]
+}

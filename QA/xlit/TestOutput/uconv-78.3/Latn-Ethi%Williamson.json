@@ -1,0 +1,22 @@
+{
+ "name": "Latn-Ethi/Williamson",
+ "uconv_id": "Latn-Ethi/Williamson",
+ "runs": [
+  {
+   "tool": "uconv",
+   "args": [
+    "-x",
+    "Latn-Ethi/Williamson"
+   ],
+   "input": "2b5c8bb75730bc3d",
+   "input_bytes": 19999968,
+   "input_file": "QA/xlit/TestData/corpora/nat-en.txt",
+   "sha": "3074cfd011a4008b",
+   "bytes": 23151399,
+   "timings": 1,
+   "min_time": 1.822925833053887,
+   "tool_path": "/opt/homebrew/opt/icu4c@78/bin/uconv",
+   "when": "2026-12-04 08:25:14"
+  }
+ ]
+}

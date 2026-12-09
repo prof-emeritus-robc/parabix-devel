@@ -1,0 +1,20 @@
+{
+ "name": "hy-chr",
+ "runs": [
+  {
+   "tool": "icu4c",
+   "args": [
+    "--lines"
+   ],
+   "input": "d7032f7c79e9d406",
+   "input_bytes": 19999961,
+   "input_file": "QA/xlit/TestData/corpora/pool-hy.txt",
+   "sha": "62ff355f29fdb86e",
+   "bytes": 20100022,
+   "timings": 1,
+   "min_time": 3.3067398329731077,
+   "tool_path": "build23/bin/xlit",
+   "when": "2026-12-08 17:44:36"
+  }
+ ]
+}

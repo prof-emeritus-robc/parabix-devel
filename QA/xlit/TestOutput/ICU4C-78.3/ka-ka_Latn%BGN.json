@@ -1,0 +1,20 @@
+{
+ "name": "ka-ka_Latn/BGN",
+ "runs": [
+  {
+   "tool": "icu4c",
+   "args": [
+    "--lines"
+   ],
+   "input": "c71ed9fdcd231cfd",
+   "input_bytes": 19999876,
+   "input_file": "QA/xlit/TestData/corpora/pool-ka.txt",
+   "sha": "728f6371d28ec433",
+   "bytes": 8399848,
+   "timings": 1,
+   "min_time": 0.5642666249768808,
+   "tool_path": "/Users/cameron/parabix-devel/build22/bin/xlit",
+   "when": "2026-12-04 07:46:39"
+  }
+ ]
+}

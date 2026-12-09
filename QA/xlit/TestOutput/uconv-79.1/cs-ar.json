@@ -1,0 +1,22 @@
+{
+ "name": "cs-ar",
+ "runs": [
+  {
+   "tool": "uconv",
+   "args": [
+    "-x",
+    "cs-ar"
+   ],
+   "input": "6d5e1c79ed555354",
+   "input_bytes": 19999991,
+   "input_file": "QA/xlit/TestData/corpora/pool-cs.txt",
+   "sha": "75db44643b521bd8",
+   "bytes": 35934473,
+   "timings": 1,
+   "min_time": 6.9383151669753715,
+   "tool_path": "/Users/cameron/icu-79.1/install/bin/uconv",
+   "when": "2026-12-08 17:38:44"
+  }
+ ],
+ "uconv_id": "cs-ar"
+}

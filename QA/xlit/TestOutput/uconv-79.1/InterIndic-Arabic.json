@@ -1,0 +1,22 @@
+{
+ "name": "InterIndic-Arabic",
+ "runs": [
+  {
+   "tool": "uconv",
+   "args": [
+    "-x",
+    "InterIndic-Arabic"
+   ],
+   "input": "a793574a061c3666",
+   "input_bytes": 19999958,
+   "input_file": "QA/xlit/TestData/corpora/gen-Deva-InterIndic-from-pool-Deva.txt",
+   "sha": "fad3d4c28b793d18",
+   "bytes": 13389929,
+   "timings": 1,
+   "min_time": 0.698804791958537,
+   "tool_path": "/Users/cameron/icu-79.1/install/bin/uconv",
+   "when": "2026-12-08 17:27:51"
+  }
+ ],
+ "uconv_id": "InterIndic-Arabic"
+}

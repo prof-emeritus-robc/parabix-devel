@@ -1,0 +1,20 @@
+{
+ "name": "Knda-Latn",
+ "runs": [
+  {
+   "tool": "icu4c",
+   "args": [
+    "--lines"
+   ],
+   "input": "a5a3ff16c72f04b1",
+   "input_bytes": 19999794,
+   "input_file": "QA/xlit/TestData/corpora/pool-Knda.txt",
+   "sha": "7d7f41fa4932a112",
+   "bytes": 10058235,
+   "timings": 1,
+   "min_time": 1.6926275830483064,
+   "tool_path": "/Users/cameron/parabix-devel/build22/bin/xlit",
+   "when": "2026-12-04 08:18:53"
+  }
+ ]
+}

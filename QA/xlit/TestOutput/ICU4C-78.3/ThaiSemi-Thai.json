@@ -1,0 +1,20 @@
+{
+ "name": "ThaiSemi-Thai",
+ "runs": [
+  {
+   "tool": "icu4c",
+   "args": [
+    "--lines"
+   ],
+   "input": "43310fb06108b78a",
+   "input_bytes": 19999965,
+   "input_file": "QA/xlit/TestData/corpora/gen-Thai-ThaiSemi-from-nat-th.txt",
+   "sha": "43310fb06108b78a",
+   "bytes": 19999965,
+   "timings": 1,
+   "min_time": 0.15061954106204212,
+   "tool_path": "/Users/cameron/parabix-devel/build22/bin/xlit",
+   "when": "2026-12-04 08:49:39"
+  }
+ ]
+}

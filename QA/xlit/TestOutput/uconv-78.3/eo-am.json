@@ -1,0 +1,22 @@
+{
+ "name": "eo-am",
+ "uconv_id": "eo-am",
+ "runs": [
+  {
+   "tool": "uconv",
+   "args": [
+    "-x",
+    "eo-am"
+   ],
+   "input": "fed631cc3c999749",
+   "input_bytes": 19999982,
+   "input_file": "QA/xlit/TestData/corpora/pool-eo.txt",
+   "sha": "7d627df647c6340f",
+   "bytes": 34003775,
+   "timings": 1,
+   "min_time": 12.387050958001055,
+   "tool_path": "/opt/homebrew/opt/icu4c@78/bin/uconv",
+   "when": "2026-12-04 09:15:35"
+  }
+ ]
+}

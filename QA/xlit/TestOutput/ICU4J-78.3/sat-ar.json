@@ -1,0 +1,20 @@
+{
+ "name": "sat-ar",
+ "runs": [
+  {
+   "tool": "icu4j",
+   "args": [
+    "lines"
+   ],
+   "input": "f82ad3caa3bcce0f",
+   "input_bytes": 19999851,
+   "input_file": "QA/xlit/TestData/corpora/pool-sat.txt",
+   "sha": "82b74d615ab7e33f",
+   "bytes": 13028880,
+   "timings": 1,
+   "min_time": 5.996171958046034,
+   "tool_path": "/Users/cameron/icu4j/icu4j-78.3.jar",
+   "when": "2026-12-04 10:18:56"
+  }
+ ]
+}

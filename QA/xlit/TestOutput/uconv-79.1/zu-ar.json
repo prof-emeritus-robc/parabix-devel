@@ -1,0 +1,22 @@
+{
+ "name": "zu-ar",
+ "runs": [
+  {
+   "tool": "uconv",
+   "args": [
+    "-x",
+    "zu-ar"
+   ],
+   "input": "0f871e0edf116155",
+   "input_bytes": 19999968,
+   "input_file": "QA/xlit/TestData/corpora/pool-zu.txt",
+   "sha": "f1d0ef9144ba4cc4",
+   "bytes": 41914092,
+   "timings": 1,
+   "min_time": 6.347304249997251,
+   "tool_path": "/Users/cameron/icu-79.1/install/bin/uconv",
+   "when": "2026-12-08 18:01:02"
+  }
+ ],
+ "uconv_id": "zu-ar"
+}

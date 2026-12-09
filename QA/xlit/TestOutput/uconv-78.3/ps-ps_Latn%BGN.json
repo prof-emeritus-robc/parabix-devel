@@ -1,0 +1,22 @@
+{
+ "name": "ps-ps_Latn/BGN",
+ "uconv_id": "ps-ps_Latn/BGN",
+ "runs": [
+  {
+   "tool": "uconv",
+   "args": [
+    "-x",
+    "ps-ps_Latn/BGN"
+   ],
+   "input": "7c7f8df8400e5097",
+   "input_bytes": 19999155,
+   "input_file": "QA/xlit/TestData/corpora/nat-ar.txt",
+   "sha": "317e7c7dd3832139",
+   "bytes": 14449808,
+   "timings": 1,
+   "min_time": 1.0064572500996292,
+   "tool_path": "/opt/homebrew/opt/icu4c@78/bin/uconv",
+   "when": "2026-12-04 08:41:30"
+  }
+ ]
+}

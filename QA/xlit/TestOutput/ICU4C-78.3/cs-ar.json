@@ -1,0 +1,20 @@
+{
+ "name": "cs-ar",
+ "runs": [
+  {
+   "tool": "icu4c",
+   "args": [
+    "--lines"
+   ],
+   "input": "6d5e1c79ed555354",
+   "input_bytes": 19999991,
+   "input_file": "QA/xlit/TestData/corpora/pool-cs.txt",
+   "sha": "75db44643b521bd8",
+   "bytes": 35934473,
+   "timings": 1,
+   "min_time": 8.78442941699177,
+   "tool_path": "/Users/cameron/parabix-devel/build22/bin/xlit",
+   "when": "2026-12-04 09:08:23"
+  }
+ ]
+}

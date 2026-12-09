@@ -1,0 +1,20 @@
+{
+ "name": "Orya-Guru",
+ "runs": [
+  {
+   "tool": "icu4c",
+   "args": [
+    "--lines"
+   ],
+   "input": "e913e11432d1f61b",
+   "input_bytes": 19999934,
+   "input_file": "QA/xlit/TestData/corpora/pool-Orya.txt",
+   "sha": "e8663cb3cad3a2b0",
+   "bytes": 20569853,
+   "timings": 1,
+   "min_time": 1.1348874169634655,
+   "tool_path": "/Users/cameron/parabix-devel/build22/bin/xlit",
+   "when": "2026-12-04 08:40:01"
+  }
+ ]
+}

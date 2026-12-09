@@ -1,0 +1,20 @@
+{
+ "name": "ro-chr",
+ "runs": [
+  {
+   "tool": "icu4c",
+   "args": [
+    "--lines"
+   ],
+   "input": "e7c4cb593bacb3f2",
+   "input_bytes": 19999997,
+   "input_file": "QA/xlit/TestData/corpora/pool-ro.txt",
+   "sha": "c9cd9e6e957bb81e",
+   "bytes": 32214579,
+   "timings": 1,
+   "min_time": 7.110116333991755,
+   "tool_path": "build23/bin/xlit",
+   "when": "2026-12-08 17:52:19"
+  }
+ ]
+}

@@ -1,0 +1,22 @@
+{
+ "name": "ta-ta_FONIPA",
+ "runs": [
+  {
+   "tool": "uconv",
+   "args": [
+    "-x",
+    "ta-ta_FONIPA"
+   ],
+   "input": "d5bc574348c3753b",
+   "input_bytes": 19999864,
+   "input_file": "QA/xlit/TestData/corpora/pool-ta.txt",
+   "sha": "9083442eaddafae2",
+   "bytes": 10489867,
+   "timings": 1,
+   "min_time": 0.8476230840315111,
+   "tool_path": "/Users/cameron/icu-79.1/install/bin/uconv",
+   "when": "2026-12-08 17:55:18"
+  }
+ ],
+ "uconv_id": "ta-ta_FONIPA"
+}

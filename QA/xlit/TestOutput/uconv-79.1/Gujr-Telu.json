@@ -1,0 +1,22 @@
+{
+ "name": "Gujr-Telu",
+ "runs": [
+  {
+   "tool": "uconv",
+   "args": [
+    "-x",
+    "Gujr-Telu"
+   ],
+   "input": "62de199425d64c87",
+   "input_bytes": 19999814,
+   "input_file": "QA/xlit/TestData/corpora/pool-Gujr.txt",
+   "sha": "b232d0940dbfc5ae",
+   "bytes": 19998299,
+   "timings": 1,
+   "min_time": 0.8599044579896145,
+   "tool_path": "/Users/cameron/icu-79.1/install/bin/uconv",
+   "when": "2026-12-08 17:22:33"
+  }
+ ],
+ "uconv_id": "Gujr-Telu"
+}

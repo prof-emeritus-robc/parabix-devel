@@ -1,0 +1,20 @@
+{
+ "name": "Thaa-Latn",
+ "runs": [
+  {
+   "tool": "icu4c",
+   "args": [
+    "--lines"
+   ],
+   "input": "af9ed48c8cfce724",
+   "input_bytes": 19999878,
+   "input_file": "QA/xlit/TestData/corpora/gen-Latn-Thaa-from-nat-en.txt",
+   "sha": "e04a9bf66c8d79bc",
+   "bytes": 9125141,
+   "timings": 1,
+   "min_time": 0.8064268329762854,
+   "tool_path": "build23/bin/xlit",
+   "when": "2026-12-08 17:34:54"
+  }
+ ]
+}

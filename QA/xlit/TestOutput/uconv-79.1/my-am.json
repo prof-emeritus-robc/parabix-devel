@@ -1,0 +1,22 @@
+{
+ "name": "my-am",
+ "runs": [
+  {
+   "tool": "uconv",
+   "args": [
+    "-x",
+    "my-am"
+   ],
+   "input": "cd612379989eb7d9",
+   "input_bytes": 19999923,
+   "input_file": "QA/xlit/TestData/corpora/pool-my.txt",
+   "sha": "97c75e6fad12f1ea",
+   "bytes": 10763702,
+   "timings": 1,
+   "min_time": 4.86326683399966,
+   "tool_path": "/Users/cameron/icu-79.1/install/bin/uconv",
+   "when": "2026-12-08 17:48:20"
+  }
+ ],
+ "uconv_id": "my-am"
+}

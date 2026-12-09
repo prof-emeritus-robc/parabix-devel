@@ -1,0 +1,22 @@
+{
+ "name": "Hira-Latn",
+ "runs": [
+  {
+   "tool": "uconv",
+   "args": [
+    "-x",
+    "Hira-Latn"
+   ],
+   "input": "786f5ba5d2121ce3",
+   "input_bytes": 19999947,
+   "input_file": "QA/xlit/TestData/corpora/nat-ja.txt",
+   "sha": "25d72c7ed494bf4f",
+   "bytes": 16912215,
+   "timings": 1,
+   "min_time": 1.5475257909856737,
+   "tool_path": "/Users/cameron/icu-79.1/install/bin/uconv",
+   "when": "2026-12-08 17:27:30"
+  }
+ ],
+ "uconv_id": "Hira-Latn"
+}

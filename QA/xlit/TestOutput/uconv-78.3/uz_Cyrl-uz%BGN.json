@@ -1,0 +1,22 @@
+{
+ "name": "uz_Cyrl-uz/BGN",
+ "uconv_id": "uz_Cyrl-uz/BGN",
+ "runs": [
+  {
+   "tool": "uconv",
+   "args": [
+    "-x",
+    "uz_Cyrl-uz/BGN"
+   ],
+   "input": "9a074af9d080dcc7",
+   "input_bytes": 19999978,
+   "input_file": "QA/xlit/TestData/corpora/pool-uz_Cyrl.txt",
+   "sha": "af0b88fb1c4964c1",
+   "bytes": 12167360,
+   "timings": 1,
+   "min_time": 1.0374760830309242,
+   "tool_path": "/opt/homebrew/opt/icu4c@78/bin/uconv",
+   "when": "2026-12-04 08:50:13"
+  }
+ ]
+}

@@ -1,0 +1,20 @@
+{
+ "name": "cs-am",
+ "runs": [
+  {
+   "tool": "icu4j",
+   "args": [
+    "lines"
+   ],
+   "input": "6d5e1c79ed555354",
+   "input_bytes": 19999991,
+   "input_file": "QA/xlit/TestData/corpora/pool-cs.txt",
+   "sha": "cea70fa48f8a8b06",
+   "bytes": 33671950,
+   "timings": 1,
+   "min_time": 17.57526049995795,
+   "tool_path": "/Users/cameron/icu4j/icu4j-78.3.jar",
+   "when": "2026-12-04 09:07:28"
+  }
+ ]
+}

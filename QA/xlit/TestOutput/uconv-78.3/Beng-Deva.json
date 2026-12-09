@@ -1,0 +1,22 @@
+{
+ "name": "Beng-Deva",
+ "uconv_id": "Beng-Deva",
+ "runs": [
+  {
+   "tool": "uconv",
+   "args": [
+    "-x",
+    "Beng-Deva"
+   ],
+   "input": "b30e5e4fc3904b87",
+   "input_bytes": 19999812,
+   "input_file": "QA/xlit/TestData/corpora/pool-Beng.txt",
+   "sha": "ba780a44c40d51d7",
+   "bytes": 19999812,
+   "timings": 1,
+   "min_time": 1.002177583053708,
+   "tool_path": "/opt/homebrew/opt/icu4c@78/bin/uconv",
+   "when": "2026-12-04 07:41:27"
+  }
+ ]
+}

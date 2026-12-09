@@ -1,0 +1,20 @@
+{
+ "name": "ConjoiningJamo-Latin",
+ "runs": [
+  {
+   "tool": "icu4j",
+   "args": [
+    "lines"
+   ],
+   "input": "07a60d613efddb75",
+   "input_bytes": 19999740,
+   "input_file": "QA/xlit/TestData/corpora/gen-Any-NFD-from-nat-ko.txt",
+   "sha": "647985fa91628a46",
+   "bytes": 9275295,
+   "timings": 1,
+   "min_time": 1.5364312500460073,
+   "tool_path": "/Users/cameron/icu4j/icu4j-78.3.jar",
+   "when": "2026-12-04 08:24:12"
+  }
+ ]
+}

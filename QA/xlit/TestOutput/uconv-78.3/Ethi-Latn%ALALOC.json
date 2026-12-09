@@ -1,0 +1,22 @@
+{
+ "name": "Ethi-Latn/ALALOC",
+ "uconv_id": "Ethi-Latn/ALALOC",
+ "runs": [
+  {
+   "tool": "uconv",
+   "args": [
+    "-x",
+    "Ethi-Latn/ALALOC"
+   ],
+   "input": "3a3c18acdab28570",
+   "input_bytes": 19999863,
+   "input_file": "QA/xlit/TestData/corpora/pool-Ethi.txt",
+   "sha": "e6d96285ef4683c2",
+   "bytes": 15362721,
+   "timings": 1,
+   "min_time": 1.1318215830251575,
+   "tool_path": "/opt/homebrew/opt/icu4c@78/bin/uconv",
+   "when": "2026-12-04 12:05:02"
+  }
+ ]
+}

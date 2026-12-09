@@ -1,0 +1,22 @@
+{
+ "name": "Gujr-Taml",
+ "runs": [
+  {
+   "tool": "uconv",
+   "args": [
+    "-x",
+    "Gujr-Taml"
+   ],
+   "input": "62de199425d64c87",
+   "input_bytes": 19999814,
+   "input_file": "QA/xlit/TestData/corpora/pool-Gujr.txt",
+   "sha": "64aa286c60da3272",
+   "bytes": 20027189,
+   "timings": 1,
+   "min_time": 0.8939553339732811,
+   "tool_path": "/Users/cameron/icu-79.1/install/bin/uconv",
+   "when": "2026-12-08 17:22:32"
+  }
+ ],
+ "uconv_id": "Gujr-Taml"
+}

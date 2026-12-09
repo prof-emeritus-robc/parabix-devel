@@ -1,0 +1,20 @@
+{
+ "name": "ro-fa",
+ "runs": [
+  {
+   "tool": "icu4c",
+   "args": [
+    "--lines"
+   ],
+   "input": "e7c4cb593bacb3f2",
+   "input_bytes": 19999997,
+   "input_file": "QA/xlit/TestData/corpora/pool-ro.txt",
+   "sha": "1fbd79d7d3807c7a",
+   "bytes": 34430131,
+   "timings": 1,
+   "min_time": 6.771562625071965,
+   "tool_path": "/Users/cameron/parabix-devel/build22/bin/xlit",
+   "when": "2026-12-04 10:15:16"
+  }
+ ]
+}

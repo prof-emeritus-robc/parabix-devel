@@ -1,0 +1,22 @@
+{
+ "name": "Pinyin-NumericPinyin",
+ "uconv_id": "Pinyin-NumericPinyin",
+ "runs": [
+  {
+   "tool": "uconv",
+   "args": [
+    "-x",
+    "Pinyin-NumericPinyin"
+   ],
+   "input": "c7a7dc88cb0ff491",
+   "input_bytes": 19999802,
+   "input_file": "QA/xlit/TestData/corpora/gen-Han-Latin-from-nat-zh.txt",
+   "sha": "c7a7dc88cb0ff491",
+   "bytes": 19999802,
+   "timings": 1,
+   "min_time": 0.20913066691718996,
+   "tool_path": "/opt/homebrew/opt/icu4c@78/bin/uconv",
+   "when": "2026-12-04 08:41:54"
+  }
+ ]
+}

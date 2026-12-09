@@ -1,0 +1,20 @@
+{
+ "name": "my-fa",
+ "runs": [
+  {
+   "tool": "icu4c",
+   "args": [
+    "--lines"
+   ],
+   "input": "cd612379989eb7d9",
+   "input_bytes": 19999923,
+   "input_file": "QA/xlit/TestData/corpora/pool-my.txt",
+   "sha": "26c218628b433ec7",
+   "bytes": 11655527,
+   "timings": 1,
+   "min_time": 4.334626916970592,
+   "tool_path": "build23/bin/xlit",
+   "when": "2026-12-08 17:48:53"
+  }
+ ]
+}

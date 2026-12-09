@@ -1,0 +1,20 @@
+{
+ "name": "Hex-Any/Unicode",
+ "runs": [
+  {
+   "tool": "icu4c",
+   "args": [
+    "--lines"
+   ],
+   "input": "9ab37dc67500eb73",
+   "input_bytes": 19999571,
+   "input_file": "QA/xlit/TestData/corpora/gen-Any-Hex%Unicode-from-nat-mix1.txt",
+   "sha": "b620fffe84f5ca8b",
+   "bytes": 4502956,
+   "timings": 1,
+   "min_time": 0.29785370803438127,
+   "tool_path": "/Users/cameron/parabix-devel/build22/bin/xlit",
+   "when": "2026-12-04 07:39:19"
+  }
+ ]
+}

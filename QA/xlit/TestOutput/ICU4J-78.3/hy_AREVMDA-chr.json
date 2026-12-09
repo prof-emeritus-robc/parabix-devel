@@ -1,0 +1,34 @@
+{
+ "name": "hy_AREVMDA-chr",
+ "runs": [
+  {
+   "tool": "icu4j",
+   "args": [
+    "lines"
+   ],
+   "input": "0eec21bcbda5b954",
+   "input_bytes": 19999974,
+   "input_file": "QA/xlit/TestData/corpora/pool-hy_AREVMDA.txt",
+   "sha": "c335321c23025647",
+   "bytes": 21133306,
+   "timings": 1,
+   "min_time": 6.553930375026539,
+   "tool_path": "/Users/cameron/icu4j/icu4j-78.3.jar",
+   "when": "2026-12-04 09:36:54"
+  },
+  {
+   "tool": "icu4j",
+   "args": [
+    "pieces"
+   ],
+   "input": "0eec21bcbda5b954",
+   "input_bytes": 19999974,
+   "input_file": "QA/xlit/TestData/corpora/pool-hy_AREVMDA.txt",
+   "sha": "dc4081bf1590d5bd",
+   "bytes": 20984297,
+   "timings": 0,
+   "tool_path": "/Users/cameron/icu4j/icu4j-78.3.jar",
+   "when": "2026-12-04 13:39:37"
+  }
+ ]
+}

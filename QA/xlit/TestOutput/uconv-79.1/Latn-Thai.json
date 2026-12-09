@@ -1,0 +1,22 @@
+{
+ "name": "Latn-Thai",
+ "runs": [
+  {
+   "tool": "uconv",
+   "args": [
+    "-x",
+    "Latn-Thai"
+   ],
+   "input": "2b5c8bb75730bc3d",
+   "input_bytes": 19999968,
+   "input_file": "QA/xlit/TestData/corpora/nat-en.txt",
+   "sha": "2c3e3b5e5d38a338",
+   "bytes": 45413175,
+   "timings": 1,
+   "min_time": 3.4541572500020266,
+   "tool_path": "/Users/cameron/icu-79.1/install/bin/uconv",
+   "when": "2026-12-08 17:32:36"
+  }
+ ],
+ "uconv_id": "Latn-Thai"
+}

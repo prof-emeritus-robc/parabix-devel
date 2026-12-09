@@ -1,0 +1,22 @@
+{
+ "name": "pl_FONIPA-ja",
+ "uconv_id": "pl_FONIPA-ja",
+ "runs": [
+  {
+   "tool": "uconv",
+   "args": [
+    "-x",
+    "pl_FONIPA-ja"
+   ],
+   "input": "b774542be8f82d4b",
+   "input_bytes": 19999947,
+   "input_file": "QA/xlit/TestData/corpora/pool-pl_FONIPA.txt",
+   "sha": "b74c7c0875e18d0d",
+   "bytes": 28805403,
+   "timings": 1,
+   "min_time": 1.6682294579222798,
+   "tool_path": "/opt/homebrew/opt/icu4c@78/bin/uconv",
+   "when": "2026-12-04 10:07:14"
+  }
+ ]
+}

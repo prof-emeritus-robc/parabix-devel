@@ -1,0 +1,22 @@
+{
+ "name": "Taml-ur",
+ "uconv_id": "Taml-ur",
+ "runs": [
+  {
+   "tool": "uconv",
+   "args": [
+    "-x",
+    "Taml-ur"
+   ],
+   "input": "787f26feaf7d11d6",
+   "input_bytes": 19999934,
+   "input_file": "QA/xlit/TestData/corpora/pool-Taml.txt",
+   "sha": "1cc91510f4abe297",
+   "bytes": 12717072,
+   "timings": 1,
+   "min_time": 1.0617629579501227,
+   "tool_path": "/opt/homebrew/opt/icu4c@78/bin/uconv",
+   "when": "2026-12-04 08:46:13"
+  }
+ ]
+}

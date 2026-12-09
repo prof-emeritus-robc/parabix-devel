@@ -1,0 +1,22 @@
+{
+ "name": "Oriya-InterIndic",
+ "uconv_id": "Oriya-InterIndic",
+ "runs": [
+  {
+   "tool": "uconv",
+   "args": [
+    "-x",
+    "Oriya-InterIndic"
+   ],
+   "input": "e913e11432d1f61b",
+   "input_bytes": 19999934,
+   "input_file": "QA/xlit/TestData/corpora/pool-Orya.txt",
+   "sha": "a0b72acbd277f87a",
+   "bytes": 19999934,
+   "timings": 1,
+   "min_time": 0.3339996669674292,
+   "tool_path": "/opt/homebrew/opt/icu4c@78/bin/uconv",
+   "when": "2026-12-04 08:40:11"
+  }
+ ]
+}

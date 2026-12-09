@@ -1,0 +1,22 @@
+{
+ "name": "cs-fa",
+ "runs": [
+  {
+   "tool": "uconv",
+   "args": [
+    "-x",
+    "cs-fa"
+   ],
+   "input": "6d5e1c79ed555354",
+   "input_bytes": 19999991,
+   "input_file": "QA/xlit/TestData/corpora/pool-cs.txt",
+   "sha": "97bc6ee6c33a2f13",
+   "bytes": 35682495,
+   "timings": 1,
+   "min_time": 4.292936791025568,
+   "tool_path": "/Users/cameron/icu-79.1/install/bin/uconv",
+   "when": "2026-12-08 17:39:11"
+  }
+ ],
+ "uconv_id": "cs-fa"
+}

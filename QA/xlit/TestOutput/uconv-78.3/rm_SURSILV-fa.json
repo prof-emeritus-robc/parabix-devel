@@ -1,0 +1,22 @@
+{
+ "name": "rm_SURSILV-fa",
+ "uconv_id": "rm_SURSILV-fa",
+ "runs": [
+  {
+   "tool": "uconv",
+   "args": [
+    "-x",
+    "rm_SURSILV-fa"
+   ],
+   "input": "958224f704b3dca0",
+   "input_bytes": 19999998,
+   "input_file": "QA/xlit/TestData/corpora/pool-rm_SURSILV.txt",
+   "sha": "8f5af75c41da80d1",
+   "bytes": 34691688,
+   "timings": 1,
+   "min_time": 5.508369708899409,
+   "tool_path": "/opt/homebrew/opt/icu4c@78/bin/uconv",
+   "when": "2026-12-04 10:10:47"
+  }
+ ]
+}

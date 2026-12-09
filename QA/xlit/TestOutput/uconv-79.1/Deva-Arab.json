@@ -1,0 +1,22 @@
+{
+ "name": "Deva-Arab",
+ "runs": [
+  {
+   "tool": "uconv",
+   "args": [
+    "-x",
+    "Deva-Arab"
+   ],
+   "input": "45ff70bd7465f616",
+   "input_bytes": 19999958,
+   "input_file": "QA/xlit/TestData/corpora/pool-Deva.txt",
+   "sha": "6bf21257da04307d",
+   "bytes": 13294475,
+   "timings": 1,
+   "min_time": 0.9937534580240026,
+   "tool_path": "/Users/cameron/icu-79.1/install/bin/uconv",
+   "when": "2026-12-08 17:21:24"
+  }
+ ],
+ "uconv_id": "Deva-Arab"
+}

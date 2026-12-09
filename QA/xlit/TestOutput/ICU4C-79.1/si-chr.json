@@ -1,0 +1,20 @@
+{
+ "name": "si-chr",
+ "runs": [
+  {
+   "tool": "icu4c",
+   "args": [
+    "--lines"
+   ],
+   "input": "90f55f4df4dc26cd",
+   "input_bytes": 19999900,
+   "input_file": "QA/xlit/TestData/corpora/pool-si.txt",
+   "sha": "d375d41573067536",
+   "bytes": 15391351,
+   "timings": 1,
+   "min_time": 4.221647332946304,
+   "tool_path": "build23/bin/xlit",
+   "when": "2026-12-08 17:53:50"
+  }
+ ]
+}

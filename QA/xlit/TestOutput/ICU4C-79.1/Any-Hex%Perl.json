@@ -1,0 +1,20 @@
+{
+ "name": "Any-Hex/Perl",
+ "runs": [
+  {
+   "tool": "icu4c",
+   "args": [
+    "--lines"
+   ],
+   "input": "3473eb30f852c39c",
+   "input_bytes": 19999989,
+   "input_file": "QA/xlit/TestData/corpora/nat-mix.txt",
+   "sha": "20a60022fc70e9f4",
+   "bytes": 91957645,
+   "timings": 1,
+   "min_time": 0.7884281660080887,
+   "tool_path": "build23/bin/xlit",
+   "when": "2026-12-08 17:20:17"
+  }
+ ]
+}

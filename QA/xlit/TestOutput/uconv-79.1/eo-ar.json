@@ -1,0 +1,22 @@
+{
+ "name": "eo-ar",
+ "runs": [
+  {
+   "tool": "uconv",
+   "args": [
+    "-x",
+    "eo-ar"
+   ],
+   "input": "fed631cc3c999749",
+   "input_bytes": 19999982,
+   "input_file": "QA/xlit/TestData/corpora/pool-eo.txt",
+   "sha": "ebd96e6406588cd5",
+   "bytes": 37694631,
+   "timings": 1,
+   "min_time": 7.482551708002575,
+   "tool_path": "/Users/cameron/icu-79.1/install/bin/uconv",
+   "when": "2026-12-08 17:40:50"
+  }
+ ],
+ "uconv_id": "eo-ar"
+}

@@ -1,0 +1,20 @@
+{
+ "name": "und_FONIPA-ar",
+ "runs": [
+  {
+   "tool": "icu4j",
+   "args": [
+    "lines"
+   ],
+   "input": "e732169741affda7",
+   "input_bytes": 19999970,
+   "input_file": "QA/xlit/TestData/corpora/pool-und_FONIPA.txt",
+   "sha": "8ced414fecf62690",
+   "bytes": 24612972,
+   "timings": 1,
+   "min_time": 8.440810459083878,
+   "tool_path": "/Users/cameron/icu4j/icu4j-78.3.jar",
+   "when": "2026-12-04 12:16:17"
+  }
+ ]
+}

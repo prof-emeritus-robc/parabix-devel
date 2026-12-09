@@ -1,0 +1,20 @@
+{
+ "name": "Hani-Latn",
+ "runs": [
+  {
+   "tool": "icu4c",
+   "args": [
+    "--lines"
+   ],
+   "input": "15b47f2ced347d3b",
+   "input_bytes": 19999984,
+   "input_file": "QA/xlit/TestData/corpora/nat-zh.txt",
+   "sha": "910ee28d40b78dba",
+   "bytes": 27532897,
+   "timings": 1,
+   "min_time": 43.569729874958284,
+   "tool_path": "build22/bin/xlit",
+   "when": "2026-12-08 18:30:52"
+  }
+ ]
+}

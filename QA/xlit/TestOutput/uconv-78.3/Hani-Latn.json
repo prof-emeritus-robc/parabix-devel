@@ -1,0 +1,22 @@
+{
+ "name": "Hani-Latn",
+ "uconv_id": "Hani-Latn",
+ "runs": [
+  {
+   "tool": "uconv",
+   "args": [
+    "-x",
+    "Hani-Latn"
+   ],
+   "input": "15b47f2ced347d3b",
+   "input_bytes": 19999984,
+   "input_file": "QA/xlit/TestData/corpora/nat-zh.txt",
+   "sha": "22aa418352102276",
+   "bytes": 27157270,
+   "timings": 1,
+   "min_time": 42.21180704201106,
+   "tool_path": "/opt/homebrew/opt/icu4c@78/bin/uconv",
+   "when": "2026-12-07 17:04:54"
+  }
+ ]
+}

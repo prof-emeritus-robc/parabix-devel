@@ -1,0 +1,22 @@
+{
+ "name": "tlh-ar",
+ "uconv_id": "tlh-ar",
+ "runs": [
+  {
+   "tool": "uconv",
+   "args": [
+    "-x",
+    "tlh-ar"
+   ],
+   "input": "2129188cd9dc31b2",
+   "input_bytes": 19999945,
+   "input_file": "QA/xlit/TestData/corpora/pool-tlh.txt",
+   "sha": "fa727840e1600cb9",
+   "bytes": 36167915,
+   "timings": 1,
+   "min_time": 9.660183707950637,
+   "tool_path": "/opt/homebrew/opt/icu4c@78/bin/uconv",
+   "when": "2026-12-04 10:31:16"
+  }
+ ]
+}

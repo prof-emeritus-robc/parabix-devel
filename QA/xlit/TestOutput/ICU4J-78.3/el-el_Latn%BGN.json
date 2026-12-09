@@ -1,0 +1,20 @@
+{
+ "name": "el-el_Latn/BGN",
+ "runs": [
+  {
+   "tool": "icu4j",
+   "args": [
+    "lines"
+   ],
+   "input": "6a7d94f47c358bf1",
+   "input_bytes": 19999840,
+   "input_file": "QA/xlit/TestData/corpora/nat-el.txt",
+   "sha": "2d65d5dc47d253f6",
+   "bytes": 13735439,
+   "timings": 1,
+   "min_time": 2.20986833400093,
+   "tool_path": "/Users/cameron/icu4j/icu4j-78.3.jar",
+   "when": "2026-12-04 07:47:01"
+  }
+ ]
+}

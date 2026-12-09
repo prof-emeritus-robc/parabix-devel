@@ -1,0 +1,20 @@
+{
+ "name": "Armn-Latn",
+ "runs": [
+  {
+   "tool": "icu4c",
+   "args": [
+    "--lines"
+   ],
+   "input": "3f8de895dde823ec",
+   "input_bytes": 19999913,
+   "input_file": "QA/xlit/TestData/corpora/gen-Latn-Armn-from-nat-en.txt",
+   "sha": "7767b107edb38163",
+   "bytes": 10995358,
+   "timings": 1,
+   "min_time": 0.9983661670121364,
+   "tool_path": "build23/bin/xlit",
+   "when": "2026-12-08 17:29:04"
+  }
+ ]
+}

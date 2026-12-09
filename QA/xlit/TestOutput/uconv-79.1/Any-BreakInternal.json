@@ -1,0 +1,22 @@
+{
+ "name": "Any-BreakInternal",
+ "runs": [
+  {
+   "tool": "uconv",
+   "args": [
+    "-x",
+    "Any-BreakInternal"
+   ],
+   "input": "3473eb30f852c39c",
+   "input_bytes": 19999989,
+   "input_file": "QA/xlit/TestData/corpora/nat-mix.txt",
+   "sha": "6808d6b0dcaa69ec",
+   "bytes": 20339789,
+   "timings": 1,
+   "min_time": 0.3743403750122525,
+   "tool_path": "/Users/cameron/icu-79.1/install/bin/uconv",
+   "when": "2026-12-08 17:20:27"
+  }
+ ],
+ "uconv_id": "Any-BreakInternal"
+}

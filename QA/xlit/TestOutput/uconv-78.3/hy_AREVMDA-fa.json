@@ -1,0 +1,22 @@
+{
+ "name": "hy_AREVMDA-fa",
+ "uconv_id": "hy_AREVMDA-fa",
+ "runs": [
+  {
+   "tool": "uconv",
+   "args": [
+    "-x",
+    "hy_AREVMDA-fa"
+   ],
+   "input": "0eec21bcbda5b954",
+   "input_bytes": 19999974,
+   "input_file": "QA/xlit/TestData/corpora/pool-hy_AREVMDA.txt",
+   "sha": "52a55b9ef4a76c05",
+   "bytes": 19649102,
+   "timings": 1,
+   "min_time": 3.0171987919602543,
+   "tool_path": "/opt/homebrew/opt/icu4c@78/bin/uconv",
+   "when": "2026-12-04 09:37:32"
+  }
+ ]
+}

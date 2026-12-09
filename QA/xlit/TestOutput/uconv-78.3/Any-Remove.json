@@ -1,0 +1,22 @@
+{
+ "name": "Any-Remove",
+ "uconv_id": "Any-Remove",
+ "runs": [
+  {
+   "tool": "uconv",
+   "args": [
+    "-x",
+    "Any-Remove"
+   ],
+   "input": "3473eb30f852c39c",
+   "input_bytes": 19999989,
+   "input_file": "QA/xlit/TestData/corpora/nat-mix.txt",
+   "sha": "e3b0c44298fc1c14",
+   "bytes": 0,
+   "timings": 1,
+   "min_time": 0.06027879205066711,
+   "tool_path": "/opt/homebrew/opt/icu4c@78/bin/uconv",
+   "when": "2026-12-04 06:58:28"
+  }
+ ]
+}

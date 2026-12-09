@@ -1,0 +1,22 @@
+{
+ "name": "Ethi-Latn",
+ "uconv_id": "Ethi-Latn",
+ "runs": [
+  {
+   "tool": "uconv",
+   "args": [
+    "-x",
+    "Ethi-Latn"
+   ],
+   "input": "3a3c18acdab28570",
+   "input_bytes": 19999863,
+   "input_file": "QA/xlit/TestData/corpora/pool-Ethi.txt",
+   "sha": "b54ea92e78d565ac",
+   "bytes": 16976591,
+   "timings": 1,
+   "min_time": 1.0953510419931263,
+   "tool_path": "/opt/homebrew/opt/icu4c@78/bin/uconv",
+   "when": "2026-12-04 12:15:35"
+  }
+ ]
+}

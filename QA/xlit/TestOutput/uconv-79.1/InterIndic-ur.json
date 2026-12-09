@@ -1,0 +1,22 @@
+{
+ "name": "InterIndic-ur",
+ "runs": [
+  {
+   "tool": "uconv",
+   "args": [
+    "-x",
+    "InterIndic-ur"
+   ],
+   "input": "a793574a061c3666",
+   "input_bytes": 19999958,
+   "input_file": "QA/xlit/TestData/corpora/gen-Deva-InterIndic-from-pool-Deva.txt",
+   "sha": "6e2a17069a7de053",
+   "bytes": 13345749,
+   "timings": 1,
+   "min_time": 0.5070529580116272,
+   "tool_path": "/Users/cameron/icu-79.1/install/bin/uconv",
+   "when": "2026-12-08 17:28:01"
+  }
+ ],
+ "uconv_id": "InterIndic-ur"
+}

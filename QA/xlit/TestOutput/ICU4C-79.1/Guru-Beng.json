@@ -1,0 +1,20 @@
+{
+ "name": "Guru-Beng",
+ "runs": [
+  {
+   "tool": "icu4c",
+   "args": [
+    "--lines"
+   ],
+   "input": "8462f3f41892ddf5",
+   "input_bytes": 19999801,
+   "input_file": "QA/xlit/TestData/corpora/pool-Guru.txt",
+   "sha": "abfd95d47bebd5fb",
+   "bytes": 19722124,
+   "timings": 1,
+   "min_time": 0.9846881669946015,
+   "tool_path": "build23/bin/xlit",
+   "when": "2026-12-08 17:22:40"
+  }
+ ]
+}

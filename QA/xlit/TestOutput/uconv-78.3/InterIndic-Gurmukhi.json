@@ -1,0 +1,22 @@
+{
+ "name": "InterIndic-Gurmukhi",
+ "uconv_id": "InterIndic-Gurmukhi",
+ "runs": [
+  {
+   "tool": "uconv",
+   "args": [
+    "-x",
+    "InterIndic-Gurmukhi"
+   ],
+   "input": "a793574a061c3666",
+   "input_bytes": 19999958,
+   "input_file": "QA/xlit/TestData/corpora/gen-Deva-InterIndic-from-pool-Deva.txt",
+   "sha": "5427df6675fc4cc8",
+   "bytes": 19991894,
+   "timings": 1,
+   "min_time": 0.5844964169664308,
+   "tool_path": "/opt/homebrew/opt/icu4c@78/bin/uconv",
+   "when": "2026-12-07 17:09:32"
+  }
+ ]
+}

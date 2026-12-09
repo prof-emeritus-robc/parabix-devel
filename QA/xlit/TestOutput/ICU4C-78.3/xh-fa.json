@@ -1,0 +1,20 @@
+{
+ "name": "xh-fa",
+ "runs": [
+  {
+   "tool": "icu4c",
+   "args": [
+    "--lines"
+   ],
+   "input": "fe2108272af676a1",
+   "input_bytes": 19999920,
+   "input_file": "QA/xlit/TestData/corpora/pool-xh.txt",
+   "sha": "e493c3bda8172631",
+   "bytes": 37038591,
+   "timings": 1,
+   "min_time": 5.926723042037338,
+   "tool_path": "/Users/cameron/parabix-devel/build22/bin/xlit",
+   "when": "2026-12-04 12:22:04"
+  }
+ ]
+}

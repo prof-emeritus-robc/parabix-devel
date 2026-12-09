@@ -1,0 +1,33 @@
+{
+ "name": "Any-NFKD",
+ "runs": [
+  {
+   "tool": "icu4c",
+   "args": [],
+   "input": "3473eb30f852c39c",
+   "input_bytes": 19999989,
+   "input_file": "QA/xlit/TestData/corpora/nat-mix.txt",
+   "sha": "440b3ed24bb29d43",
+   "bytes": 21944327,
+   "timings": 2,
+   "min_time": 205.93182941700798,
+   "tool_path": "build22/bin/xlit",
+   "when": "2026-12-08 18:24:06"
+  },
+  {
+   "tool": "icu4c",
+   "args": [
+    "--lines"
+   ],
+   "input": "3473eb30f852c39c",
+   "input_bytes": 19999989,
+   "input_file": "QA/xlit/TestData/corpora/nat-mix.txt",
+   "sha": "440b3ed24bb29d43",
+   "bytes": 21944327,
+   "timings": 1,
+   "min_time": 0.5220842919661663,
+   "tool_path": "build22/bin/xlit",
+   "when": "2026-12-08 18:20:26"
+  }
+ ]
+}

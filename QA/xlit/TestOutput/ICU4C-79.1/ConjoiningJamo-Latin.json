@@ -1,0 +1,20 @@
+{
+ "name": "ConjoiningJamo-Latin",
+ "runs": [
+  {
+   "tool": "icu4c",
+   "args": [
+    "--lines"
+   ],
+   "input": "07a60d613efddb75",
+   "input_bytes": 19999740,
+   "input_file": "QA/xlit/TestData/corpora/gen-Any-NFD-from-nat-ko.txt",
+   "sha": "647985fa91628a46",
+   "bytes": 9275295,
+   "timings": 1,
+   "min_time": 0.7753188329515979,
+   "tool_path": "build23/bin/xlit",
+   "when": "2026-12-08 17:29:47"
+  }
+ ]
+}

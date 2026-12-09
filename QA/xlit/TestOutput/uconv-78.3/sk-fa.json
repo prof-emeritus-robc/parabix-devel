@@ -1,0 +1,22 @@
+{
+ "name": "sk-fa",
+ "uconv_id": "sk-fa",
+ "runs": [
+  {
+   "tool": "uconv",
+   "args": [
+    "-x",
+    "sk-fa"
+   ],
+   "input": "9ce2e24f6ac2eb6b",
+   "input_bytes": 19999936,
+   "input_file": "QA/xlit/TestData/corpora/pool-sk.txt",
+   "sha": "7900cb55403dcee8",
+   "bytes": 35528460,
+   "timings": 1,
+   "min_time": 5.85425379103981,
+   "tool_path": "/opt/homebrew/opt/icu4c@78/bin/uconv",
+   "when": "2026-12-04 10:28:04"
+  }
+ ]
+}

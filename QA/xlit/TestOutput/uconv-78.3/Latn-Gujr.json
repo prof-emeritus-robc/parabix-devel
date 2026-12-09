@@ -1,0 +1,22 @@
+{
+ "name": "Latn-Gujr",
+ "uconv_id": "Latn-Gujr",
+ "runs": [
+  {
+   "tool": "uconv",
+   "args": [
+    "-x",
+    "Latn-Gujr"
+   ],
+   "input": "2b5c8bb75730bc3d",
+   "input_bytes": 19999968,
+   "input_file": "QA/xlit/TestData/corpora/nat-en.txt",
+   "sha": "0594652e7bd77499",
+   "bytes": 60381434,
+   "timings": 1,
+   "min_time": 7.708817207952961,
+   "tool_path": "/opt/homebrew/opt/icu4c@78/bin/uconv",
+   "when": "2026-12-04 08:25:33"
+  }
+ ]
+}

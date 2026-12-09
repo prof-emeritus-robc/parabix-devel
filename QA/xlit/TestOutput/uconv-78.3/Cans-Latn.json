@@ -1,0 +1,22 @@
+{
+ "name": "Cans-Latn",
+ "uconv_id": "Cans-Latn",
+ "runs": [
+  {
+   "tool": "uconv",
+   "args": [
+    "-x",
+    "Cans-Latn"
+   ],
+   "input": "ced936d66e840131",
+   "input_bytes": 19999931,
+   "input_file": "QA/xlit/TestData/corpora/gen-Latn-Cans-from-nat-en.txt",
+   "sha": "922c14afde21a06f",
+   "bytes": 12464473,
+   "timings": 1,
+   "min_time": 0.3636908329790458,
+   "tool_path": "/opt/homebrew/opt/icu4c@78/bin/uconv",
+   "when": "2026-12-04 07:43:42"
+  }
+ ]
+}

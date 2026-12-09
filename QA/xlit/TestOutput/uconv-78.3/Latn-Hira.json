@@ -1,0 +1,22 @@
+{
+ "name": "Latn-Hira",
+ "uconv_id": "Latn-Hira",
+ "runs": [
+  {
+   "tool": "uconv",
+   "args": [
+    "-x",
+    "Latn-Hira"
+   ],
+   "input": "2b5c8bb75730bc3d",
+   "input_bytes": 19999968,
+   "input_file": "QA/xlit/TestData/corpora/nat-en.txt",
+   "sha": "a8fca430302cfaba",
+   "bytes": 40267800,
+   "timings": 1,
+   "min_time": 6.459735166979954,
+   "tool_path": "/opt/homebrew/opt/icu4c@78/bin/uconv",
+   "when": "2026-12-04 08:11:16"
+  }
+ ]
+}

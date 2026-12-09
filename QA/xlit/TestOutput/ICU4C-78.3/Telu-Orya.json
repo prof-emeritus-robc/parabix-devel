@@ -1,0 +1,20 @@
+{
+ "name": "Telu-Orya",
+ "runs": [
+  {
+   "tool": "icu4c",
+   "args": [
+    "--lines"
+   ],
+   "input": "2892c0b2b6e870e9",
+   "input_bytes": 19999946,
+   "input_file": "QA/xlit/TestData/corpora/pool-Telu.txt",
+   "sha": "421ef6d51a8031b2",
+   "bytes": 19999946,
+   "timings": 1,
+   "min_time": 1.1791125839808956,
+   "tool_path": "/Users/cameron/parabix-devel/build22/bin/xlit",
+   "when": "2026-12-04 08:48:16"
+  }
+ ]
+}

@@ -1,0 +1,22 @@
+{
+ "name": "cs_FONIPA-ko",
+ "runs": [
+  {
+   "tool": "uconv",
+   "args": [
+    "-x",
+    "cs_FONIPA-ko"
+   ],
+   "input": "ded10c47b23dc584",
+   "input_bytes": 19999960,
+   "input_file": "QA/xlit/TestData/corpora/pool-cs_FONIPA.txt",
+   "sha": "6618d06f9bcc9c4a",
+   "bytes": 20955775,
+   "timings": 1,
+   "min_time": 3.370784291997552,
+   "tool_path": "/Users/cameron/icu-79.1/install/bin/uconv",
+   "when": "2026-12-08 17:39:41"
+  }
+ ],
+ "uconv_id": "cs_FONIPA-ko"
+}

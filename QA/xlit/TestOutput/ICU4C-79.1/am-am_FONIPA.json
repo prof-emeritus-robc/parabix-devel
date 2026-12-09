@@ -1,0 +1,20 @@
+{
+ "name": "am-am_FONIPA",
+ "runs": [
+  {
+   "tool": "icu4c",
+   "args": [
+    "--lines"
+   ],
+   "input": "920103ed31d6b8cb",
+   "input_bytes": 19999856,
+   "input_file": "QA/xlit/TestData/corpora/pool-am.txt",
+   "sha": "c76811e4a3a36b89",
+   "bytes": 24849376,
+   "timings": 1,
+   "min_time": 4.539562291000038,
+   "tool_path": "build23/bin/xlit",
+   "when": "2026-12-08 17:35:44"
+  }
+ ]
+}

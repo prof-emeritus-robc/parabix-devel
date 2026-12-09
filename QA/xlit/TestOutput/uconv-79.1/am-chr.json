@@ -1,0 +1,22 @@
+{
+ "name": "am-chr",
+ "runs": [
+  {
+   "tool": "uconv",
+   "args": [
+    "-x",
+    "am-chr"
+   ],
+   "input": "920103ed31d6b8cb",
+   "input_bytes": 19999856,
+   "input_file": "QA/xlit/TestData/corpora/pool-am.txt",
+   "sha": "a7cf3c9f5339fa63",
+   "bytes": 20736033,
+   "timings": 1,
+   "min_time": 6.341749833023641,
+   "tool_path": "/Users/cameron/icu-79.1/install/bin/uconv",
+   "when": "2026-12-08 17:36:22"
+  }
+ ],
+ "uconv_id": "am-chr"
+}

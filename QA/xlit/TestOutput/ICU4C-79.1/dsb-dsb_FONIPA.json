@@ -1,0 +1,20 @@
+{
+ "name": "dsb-dsb_FONIPA",
+ "runs": [
+  {
+   "tool": "icu4c",
+   "args": [
+    "--lines"
+   ],
+   "input": "2b5c8bb75730bc3d",
+   "input_bytes": 19999968,
+   "input_file": "QA/xlit/TestData/corpora/nat-en.txt",
+   "sha": "7d09ddc6ec983528",
+   "bytes": 24457535,
+   "timings": 1,
+   "min_time": 2.07707462500548,
+   "tool_path": "build23/bin/xlit",
+   "when": "2026-12-08 17:40:08"
+  }
+ ]
+}

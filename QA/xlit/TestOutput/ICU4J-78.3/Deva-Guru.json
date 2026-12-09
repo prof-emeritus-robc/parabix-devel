@@ -1,0 +1,20 @@
+{
+ "name": "Deva-Guru",
+ "runs": [
+  {
+   "tool": "icu4j",
+   "args": [
+    "lines"
+   ],
+   "input": "45ff70bd7465f616",
+   "input_bytes": 19999958,
+   "input_file": "QA/xlit/TestData/corpora/pool-Deva.txt",
+   "sha": "8bbf3ef80637cf69",
+   "bytes": 20523953,
+   "timings": 1,
+   "min_time": 1.6525854170322418,
+   "tool_path": "/Users/cameron/icu4j/icu4j-78.3.jar",
+   "when": "2026-12-04 07:44:58"
+  }
+ ]
+}

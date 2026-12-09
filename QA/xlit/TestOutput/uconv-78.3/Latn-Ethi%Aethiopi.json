@@ -1,0 +1,22 @@
+{
+ "name": "Latn-Ethi/Aethiopi",
+ "uconv_id": "Latn-Ethi/Aethiopi",
+ "runs": [
+  {
+   "tool": "uconv",
+   "args": [
+    "-x",
+    "Latn-Ethi/Aethiopi"
+   ],
+   "input": "2b5c8bb75730bc3d",
+   "input_bytes": 19999968,
+   "input_file": "QA/xlit/TestData/corpora/nat-en.txt",
+   "sha": "621b1d28c0981b6d",
+   "bytes": 38774404,
+   "timings": 1,
+   "min_time": 2.3922082079807296,
+   "tool_path": "/opt/homebrew/opt/icu4c@78/bin/uconv",
+   "when": "2026-12-04 10:41:15"
+  }
+ ]
+}

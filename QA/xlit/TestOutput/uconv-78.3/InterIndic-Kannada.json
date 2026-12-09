@@ -1,0 +1,22 @@
+{
+ "name": "InterIndic-Kannada",
+ "uconv_id": "InterIndic-Kannada",
+ "runs": [
+  {
+   "tool": "uconv",
+   "args": [
+    "-x",
+    "InterIndic-Kannada"
+   ],
+   "input": "a793574a061c3666",
+   "input_bytes": 19999958,
+   "input_file": "QA/xlit/TestData/corpora/gen-Deva-InterIndic-from-pool-Deva.txt",
+   "sha": "970b96f6bbff7181",
+   "bytes": 19999958,
+   "timings": 1,
+   "min_time": 0.5858973329886794,
+   "tool_path": "/opt/homebrew/opt/icu4c@78/bin/uconv",
+   "when": "2026-12-04 08:12:59"
+  }
+ ]
+}

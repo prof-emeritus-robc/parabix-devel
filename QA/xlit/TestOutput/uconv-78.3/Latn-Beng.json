@@ -1,0 +1,22 @@
+{
+ "name": "Latn-Beng",
+ "uconv_id": "Latn-Beng",
+ "runs": [
+  {
+   "tool": "uconv",
+   "args": [
+    "-x",
+    "Latn-Beng"
+   ],
+   "input": "2b5c8bb75730bc3d",
+   "input_bytes": 19999968,
+   "input_file": "QA/xlit/TestData/corpora/nat-en.txt",
+   "sha": "46e91066a454e4ec",
+   "bytes": 60381362,
+   "timings": 1,
+   "min_time": 7.864487999933772,
+   "tool_path": "/opt/homebrew/opt/icu4c@78/bin/uconv",
+   "when": "2026-12-04 08:21:32"
+  }
+ ]
+}

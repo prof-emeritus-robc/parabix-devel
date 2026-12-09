@@ -1,0 +1,22 @@
+{
+ "name": "my-Zawgyi",
+ "runs": [
+  {
+   "tool": "uconv",
+   "args": [
+    "-x",
+    "my-Zawgyi"
+   ],
+   "input": "cd612379989eb7d9",
+   "input_bytes": 19999923,
+   "input_file": "QA/xlit/TestData/corpora/pool-my.txt",
+   "sha": "ea823daa79f148a9",
+   "bytes": 19822791,
+   "timings": 1,
+   "min_time": 2.451132374990266,
+   "tool_path": "/Users/cameron/icu-79.1/install/bin/uconv",
+   "when": "2026-12-08 17:49:00"
+  }
+ ],
+ "uconv_id": "my-Zawgyi"
+}

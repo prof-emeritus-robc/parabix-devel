@@ -1,0 +1,20 @@
+{
+ "name": "InterIndic-Gurmukhi",
+ "runs": [
+  {
+   "tool": "icu4c",
+   "args": [
+    "--lines"
+   ],
+   "input": "a793574a061c3666",
+   "input_bytes": 19999958,
+   "input_file": "QA/xlit/TestData/corpora/gen-Deva-InterIndic-from-pool-Deva.txt",
+   "sha": "c14d86eed96c39ac",
+   "bytes": 19991894,
+   "timings": 1,
+   "min_time": 0.30417083302745596,
+   "tool_path": "build23/bin/xlit",
+   "when": "2026-12-08 17:27:55"
+  }
+ ]
+}

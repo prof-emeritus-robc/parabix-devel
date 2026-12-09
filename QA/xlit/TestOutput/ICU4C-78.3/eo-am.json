@@ -1,0 +1,20 @@
+{
+ "name": "eo-am",
+ "runs": [
+  {
+   "tool": "icu4c",
+   "args": [
+    "--lines"
+   ],
+   "input": "fed631cc3c999749",
+   "input_bytes": 19999982,
+   "input_file": "QA/xlit/TestData/corpora/pool-eo.txt",
+   "sha": "7d627df647c6340f",
+   "bytes": 34003775,
+   "timings": 1,
+   "min_time": 13.119916459079832,
+   "tool_path": "/Users/cameron/parabix-devel/build22/bin/xlit",
+   "when": "2026-12-04 09:15:48"
+  }
+ ]
+}

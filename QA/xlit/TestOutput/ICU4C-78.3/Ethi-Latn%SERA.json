@@ -1,0 +1,20 @@
+{
+ "name": "Ethi-Latn/SERA",
+ "runs": [
+  {
+   "tool": "icu4c",
+   "args": [
+    "--lines"
+   ],
+   "input": "3a3c18acdab28570",
+   "input_bytes": 19999863,
+   "input_file": "QA/xlit/TestData/corpora/pool-Ethi.txt",
+   "sha": "2621c5bae6ba6b32",
+   "bytes": 12233640,
+   "timings": 1,
+   "min_time": 0.45724845898803324,
+   "tool_path": "/Users/cameron/parabix-devel/build22/bin/xlit",
+   "when": "2026-12-04 12:15:20"
+  }
+ ]
+}

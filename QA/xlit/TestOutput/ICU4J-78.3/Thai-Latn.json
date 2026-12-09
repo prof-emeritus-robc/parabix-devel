@@ -1,0 +1,20 @@
+{
+ "name": "Thai-Latn",
+ "runs": [
+  {
+   "tool": "icu4j",
+   "args": [
+    "lines"
+   ],
+   "input": "93ea7cd85c3bb867",
+   "input_bytes": 19999984,
+   "input_file": "QA/xlit/TestData/corpora/nat-th.txt",
+   "sha": "5041dbaae60a364b",
+   "bytes": 13607988,
+   "timings": 1,
+   "min_time": 2.4475821669911966,
+   "tool_path": "/Users/cameron/icu4j/icu4j-78.3.jar",
+   "when": "2026-12-07 17:13:15"
+  }
+ ]
+}

@@ -1,0 +1,22 @@
+{
+ "name": "Latn-Armn",
+ "uconv_id": "Latn-Armn",
+ "runs": [
+  {
+   "tool": "uconv",
+   "args": [
+    "-x",
+    "Latn-Armn"
+   ],
+   "input": "2b5c8bb75730bc3d",
+   "input_bytes": 19999968,
+   "input_file": "QA/xlit/TestData/corpora/nat-en.txt",
+   "sha": "f1845ed871c1e2b9",
+   "bytes": 36186657,
+   "timings": 1,
+   "min_time": 1.9461792090442032,
+   "tool_path": "/opt/homebrew/opt/icu4c@78/bin/uconv",
+   "when": "2026-12-04 08:21:02"
+  }
+ ]
+}

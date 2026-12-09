@@ -1,0 +1,20 @@
+{
+ "name": "Latn-Guru",
+ "runs": [
+  {
+   "tool": "icu4c",
+   "args": [
+    "--lines"
+   ],
+   "input": "2b5c8bb75730bc3d",
+   "input_bytes": 19999968,
+   "input_file": "QA/xlit/TestData/corpora/nat-en.txt",
+   "sha": "d85db0efdd9234d5",
+   "bytes": 60651050,
+   "timings": 1,
+   "min_time": 8.38737804198172,
+   "tool_path": "/Users/cameron/parabix-devel/build22/bin/xlit",
+   "when": "2026-12-04 08:26:35"
+  }
+ ]
+}

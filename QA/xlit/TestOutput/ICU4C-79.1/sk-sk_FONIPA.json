@@ -1,0 +1,20 @@
+{
+ "name": "sk-sk_FONIPA",
+ "runs": [
+  {
+   "tool": "icu4c",
+   "args": [
+    "--lines"
+   ],
+   "input": "9ce2e24f6ac2eb6b",
+   "input_bytes": 19999936,
+   "input_file": "QA/xlit/TestData/corpora/pool-sk.txt",
+   "sha": "8398158d489a3f77",
+   "bytes": 25822273,
+   "timings": 1,
+   "min_time": 1.9381954580312595,
+   "tool_path": "build23/bin/xlit",
+   "when": "2026-12-08 17:55:13"
+  }
+ ]
+}

@@ -1,0 +1,22 @@
+{
+ "name": "Telu-ur",
+ "uconv_id": "Telu-ur",
+ "runs": [
+  {
+   "tool": "uconv",
+   "args": [
+    "-x",
+    "Telu-ur"
+   ],
+   "input": "2892c0b2b6e870e9",
+   "input_bytes": 19999946,
+   "input_file": "QA/xlit/TestData/corpora/pool-Telu.txt",
+   "sha": "db37079726cd0e68",
+   "bytes": 13081187,
+   "timings": 1,
+   "min_time": 1.2088216659612954,
+   "tool_path": "/opt/homebrew/opt/icu4c@78/bin/uconv",
+   "when": "2026-12-04 08:48:42"
+  }
+ ]
+}

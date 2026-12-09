@@ -1,0 +1,20 @@
+{
+ "name": "Fullwidth-Halfwidth",
+ "runs": [
+  {
+   "tool": "icu4j",
+   "args": [
+    "lines"
+   ],
+   "input": "786f5ba5d2121ce3",
+   "input_bytes": 19999947,
+   "input_file": "QA/xlit/TestData/corpora/nat-ja.txt",
+   "sha": "4d88bf5426781bb0",
+   "bytes": 19938636,
+   "timings": 1,
+   "min_time": 0.6608655420131981,
+   "tool_path": "/Users/cameron/icu4j/icu4j-78.3.jar",
+   "when": "2026-12-04 07:46:34"
+  }
+ ]
+}

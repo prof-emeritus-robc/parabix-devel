@@ -1,0 +1,20 @@
+{
+ "name": "si-am",
+ "runs": [
+  {
+   "tool": "icu4j",
+   "args": [
+    "lines"
+   ],
+   "input": "90f55f4df4dc26cd",
+   "input_bytes": 19999900,
+   "input_file": "QA/xlit/TestData/corpora/pool-si.txt",
+   "sha": "afab572c5b01a1b2",
+   "bytes": 15380620,
+   "timings": 1,
+   "min_time": 10.760495333001018,
+   "tool_path": "/Users/cameron/icu4j/icu4j-78.3.jar",
+   "when": "2026-12-04 10:20:59"
+  }
+ ]
+}

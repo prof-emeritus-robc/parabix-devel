@@ -1,0 +1,20 @@
+{
+ "name": "am-ar",
+ "runs": [
+  {
+   "tool": "icu4j",
+   "args": [
+    "lines"
+   ],
+   "input": "920103ed31d6b8cb",
+   "input_bytes": 19999856,
+   "input_file": "QA/xlit/TestData/corpora/pool-am.txt",
+   "sha": "c550d4cd5173786a",
+   "bytes": 18142140,
+   "timings": 1,
+   "min_time": 19.548847416997887,
+   "tool_path": "/Users/cameron/icu4j/icu4j-78.3.jar",
+   "when": "2026-12-04 08:58:09"
+  }
+ ]
+}

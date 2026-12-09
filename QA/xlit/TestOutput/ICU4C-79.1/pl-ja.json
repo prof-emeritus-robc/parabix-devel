@@ -1,0 +1,20 @@
+{
+ "name": "pl-ja",
+ "runs": [
+  {
+   "tool": "icu4c",
+   "args": [
+    "--lines"
+   ],
+   "input": "f8c3e0928875e140",
+   "input_bytes": 19999949,
+   "input_file": "QA/xlit/TestData/corpora/pool-pl.txt",
+   "sha": "a3e19f3ceac86ae2",
+   "bytes": 35688504,
+   "timings": 1,
+   "min_time": 4.015997292008251,
+   "tool_path": "build23/bin/xlit",
+   "when": "2026-12-08 17:50:21"
+  }
+ ]
+}

@@ -1,0 +1,22 @@
+{
+ "name": "rm_SURSILV-rm_FONIPA_SURSILV",
+ "uconv_id": "rm_SURSILV-rm_FONIPA_SURSILV",
+ "runs": [
+  {
+   "tool": "uconv",
+   "args": [
+    "-x",
+    "rm_SURSILV-rm_FONIPA_SURSILV"
+   ],
+   "input": "958224f704b3dca0",
+   "input_bytes": 19999998,
+   "input_file": "QA/xlit/TestData/corpora/pool-rm_SURSILV.txt",
+   "sha": "24c00e6ada6ad384",
+   "bytes": 25023735,
+   "timings": 1,
+   "min_time": 1.6680729580111802,
+   "tool_path": "/opt/homebrew/opt/icu4c@78/bin/uconv",
+   "when": "2026-12-04 10:11:19"
+  }
+ ]
+}

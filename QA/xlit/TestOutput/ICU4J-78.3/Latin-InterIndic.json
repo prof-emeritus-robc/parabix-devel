@@ -1,0 +1,20 @@
+{
+ "name": "Latin-InterIndic",
+ "runs": [
+  {
+   "tool": "icu4j",
+   "args": [
+    "lines"
+   ],
+   "input": "2b5c8bb75730bc3d",
+   "input_bytes": 19999968,
+   "input_file": "QA/xlit/TestData/corpora/nat-en.txt",
+   "sha": "c41e0a1bd876debc",
+   "bytes": 58333133,
+   "timings": 1,
+   "min_time": 10.60074041702319,
+   "tool_path": "/Users/cameron/icu4j/icu4j-78.3.jar",
+   "when": "2026-12-04 08:28:11"
+  }
+ ]
+}

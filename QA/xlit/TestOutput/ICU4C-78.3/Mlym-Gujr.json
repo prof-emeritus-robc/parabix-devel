@@ -1,0 +1,20 @@
+{
+ "name": "Mlym-Gujr",
+ "runs": [
+  {
+   "tool": "icu4c",
+   "args": [
+    "--lines"
+   ],
+   "input": "b38dd522d2daee96",
+   "input_bytes": 19999843,
+   "input_file": "QA/xlit/TestData/corpora/pool-Mlym.txt",
+   "sha": "9afcba6c254d23aa",
+   "bytes": 20474680,
+   "timings": 1,
+   "min_time": 1.0771294590085745,
+   "tool_path": "/Users/cameron/parabix-devel/build22/bin/xlit",
+   "when": "2026-12-04 08:36:35"
+  }
+ ]
+}

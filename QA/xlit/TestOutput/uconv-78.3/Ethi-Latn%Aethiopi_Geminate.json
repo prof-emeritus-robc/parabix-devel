@@ -1,0 +1,22 @@
+{
+ "name": "Ethi-Latn/Aethiopi_Geminate",
+ "uconv_id": "Ethi-Latn/Aethiopi_Geminate",
+ "runs": [
+  {
+   "tool": "uconv",
+   "args": [
+    "-x",
+    "Ethi-Latn/Aethiopi_Geminate"
+   ],
+   "input": "3a3c18acdab28570",
+   "input_bytes": 19999863,
+   "input_file": "QA/xlit/TestData/corpora/pool-Ethi.txt",
+   "sha": "0afc7244d13a3289",
+   "bytes": 20223897,
+   "timings": 1,
+   "min_time": 12.941202000016347,
+   "tool_path": "/opt/homebrew/opt/icu4c@78/bin/uconv",
+   "when": "2026-12-04 10:37:13"
+  }
+ ]
+}

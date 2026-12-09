@@ -1,0 +1,22 @@
+{
+ "name": "Beng-Arab",
+ "uconv_id": "Beng-Arab",
+ "runs": [
+  {
+   "tool": "uconv",
+   "args": [
+    "-x",
+    "Beng-Arab"
+   ],
+   "input": "b30e5e4fc3904b87",
+   "input_bytes": 19999812,
+   "input_file": "QA/xlit/TestData/corpora/pool-Beng.txt",
+   "sha": "9c403421e82d2360",
+   "bytes": 13171472,
+   "timings": 1,
+   "min_time": 1.1441991670290008,
+   "tool_path": "/opt/homebrew/opt/icu4c@78/bin/uconv",
+   "when": "2026-12-04 07:41:15"
+  }
+ ]
+}

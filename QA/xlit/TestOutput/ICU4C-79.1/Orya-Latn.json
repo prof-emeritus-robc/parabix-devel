@@ -1,0 +1,20 @@
+{
+ "name": "Orya-Latn",
+ "runs": [
+  {
+   "tool": "icu4c",
+   "args": [
+    "--lines"
+   ],
+   "input": "e913e11432d1f61b",
+   "input_bytes": 19999934,
+   "input_file": "QA/xlit/TestData/corpora/pool-Orya.txt",
+   "sha": "2fad333d73ccb30d",
+   "bytes": 9443283,
+   "timings": 1,
+   "min_time": 1.4594046249985695,
+   "tool_path": "build23/bin/xlit",
+   "when": "2026-12-08 17:33:34"
+  }
+ ]
+}

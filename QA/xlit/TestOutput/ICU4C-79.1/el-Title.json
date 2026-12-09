@@ -1,0 +1,20 @@
+{
+ "name": "el-Title",
+ "runs": [
+  {
+   "tool": "icu4c",
+   "args": [
+    "--lines"
+   ],
+   "input": "6a7d94f47c358bf1",
+   "input_bytes": 19999840,
+   "input_file": "QA/xlit/TestData/corpora/nat-el.txt",
+   "sha": "042847ebe72bde26",
+   "bytes": 19999841,
+   "timings": 1,
+   "min_time": 4.805854958016425,
+   "tool_path": "build23/bin/xlit",
+   "when": "2026-12-08 17:40:18"
+  }
+ ]
+}

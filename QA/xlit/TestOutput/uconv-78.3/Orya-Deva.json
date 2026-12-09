@@ -1,0 +1,22 @@
+{
+ "name": "Orya-Deva",
+ "uconv_id": "Orya-Deva",
+ "runs": [
+  {
+   "tool": "uconv",
+   "args": [
+    "-x",
+    "Orya-Deva"
+   ],
+   "input": "e913e11432d1f61b",
+   "input_bytes": 19999934,
+   "input_file": "QA/xlit/TestData/corpora/pool-Orya.txt",
+   "sha": "55996cfa97ec30d9",
+   "bytes": 20079842,
+   "timings": 1,
+   "min_time": 1.140273042023182,
+   "tool_path": "/opt/homebrew/opt/icu4c@78/bin/uconv",
+   "when": "2026-12-04 08:39:36"
+  }
+ ]
+}

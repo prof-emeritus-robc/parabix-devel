@@ -1,0 +1,22 @@
+{
+ "name": "Mlym-Guru",
+ "runs": [
+  {
+   "tool": "uconv",
+   "args": [
+    "-x",
+    "Mlym-Guru"
+   ],
+   "input": "b38dd522d2daee96",
+   "input_bytes": 19999843,
+   "input_file": "QA/xlit/TestData/corpora/pool-Mlym.txt",
+   "sha": "f49c3419b98e9351",
+   "bytes": 21015022,
+   "timings": 1,
+   "min_time": 0.9254194169770926,
+   "tool_path": "/Users/cameron/icu-79.1/install/bin/uconv",
+   "when": "2026-12-08 17:32:51"
+  }
+ ],
+ "uconv_id": "Mlym-Guru"
+}

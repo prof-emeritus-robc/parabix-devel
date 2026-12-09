@@ -1,0 +1,22 @@
+{
+ "name": "Deva-Mlym",
+ "uconv_id": "Deva-Mlym",
+ "runs": [
+  {
+   "tool": "uconv",
+   "args": [
+    "-x",
+    "Deva-Mlym"
+   ],
+   "input": "45ff70bd7465f616",
+   "input_bytes": 19999958,
+   "input_file": "QA/xlit/TestData/corpora/pool-Deva.txt",
+   "sha": "ecb604f8c0483b43",
+   "bytes": 19890911,
+   "timings": 1,
+   "min_time": 1.0380914580309764,
+   "tool_path": "/opt/homebrew/opt/icu4c@78/bin/uconv",
+   "when": "2026-12-04 07:45:35"
+  }
+ ]
+}

@@ -1,0 +1,22 @@
+{
+ "name": "ch-am",
+ "runs": [
+  {
+   "tool": "uconv",
+   "args": [
+    "-x",
+    "ch-am"
+   ],
+   "input": "c849e870456c30d4",
+   "input_bytes": 19999994,
+   "input_file": "QA/xlit/TestData/corpora/pool-ch.txt",
+   "sha": "365e93ca9c28c201",
+   "bytes": 31724611,
+   "timings": 1,
+   "min_time": 8.719554540992249,
+   "tool_path": "/Users/cameron/icu-79.1/install/bin/uconv",
+   "when": "2026-12-08 17:37:21"
+  }
+ ],
+ "uconv_id": "ch-am"
+}

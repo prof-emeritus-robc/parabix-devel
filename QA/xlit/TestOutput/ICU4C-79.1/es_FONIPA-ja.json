@@ -1,0 +1,20 @@
+{
+ "name": "es_FONIPA-ja",
+ "runs": [
+  {
+   "tool": "icu4c",
+   "args": [
+    "--lines"
+   ],
+   "input": "93f19732014923c8",
+   "input_bytes": 19999935,
+   "input_file": "QA/xlit/TestData/corpora/pool-es_FONIPA.txt",
+   "sha": "b823f9b175ada53c",
+   "bytes": 31279382,
+   "timings": 1,
+   "min_time": 1.645202917046845,
+   "tool_path": "build23/bin/xlit",
+   "when": "2026-12-08 17:43:59"
+  }
+ ]
+}

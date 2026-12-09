@@ -1,0 +1,20 @@
+{
+ "name": "hy_AREVMDA-chr",
+ "runs": [
+  {
+   "tool": "icu4c",
+   "args": [
+    "--lines"
+   ],
+   "input": "0eec21bcbda5b954",
+   "input_bytes": 19999974,
+   "input_file": "QA/xlit/TestData/corpora/pool-hy_AREVMDA.txt",
+   "sha": "c335321c23025647",
+   "bytes": 21133306,
+   "timings": 1,
+   "min_time": 3.6906734579824843,
+   "tool_path": "build23/bin/xlit",
+   "when": "2026-12-08 17:45:08"
+  }
+ ]
+}

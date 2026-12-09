@@ -1,0 +1,20 @@
+{
+ "name": "ka-ka_Latn/BGN_1981",
+ "runs": [
+  {
+   "tool": "icu4c",
+   "args": [
+    "--lines"
+   ],
+   "input": "c71ed9fdcd231cfd",
+   "input_bytes": 19999876,
+   "input_file": "QA/xlit/TestData/corpora/pool-ka.txt",
+   "sha": "d8c2824766338948",
+   "bytes": 8814136,
+   "timings": 1,
+   "min_time": 0.5196522499900311,
+   "tool_path": "build23/bin/xlit",
+   "when": "2026-12-08 17:21:49"
+  }
+ ]
+}

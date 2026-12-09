@@ -1,0 +1,20 @@
+{
+ "name": "Knda-Arab",
+ "runs": [
+  {
+   "tool": "icu4j",
+   "args": [
+    "lines"
+   ],
+   "input": "a5a3ff16c72f04b1",
+   "input_bytes": 19999794,
+   "input_file": "QA/xlit/TestData/corpora/pool-Knda.txt",
+   "sha": "d363bf2754b65a27",
+   "bytes": 13079908,
+   "timings": 1,
+   "min_time": 2.107660417095758,
+   "tool_path": "/Users/cameron/icu4j/icu4j-78.3.jar",
+   "when": "2026-12-04 08:17:51"
+  }
+ ]
+}

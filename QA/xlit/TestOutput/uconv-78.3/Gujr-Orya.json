@@ -1,0 +1,22 @@
+{
+ "name": "Gujr-Orya",
+ "uconv_id": "Gujr-Orya",
+ "runs": [
+  {
+   "tool": "uconv",
+   "args": [
+    "-x",
+    "Gujr-Orya"
+   ],
+   "input": "62de199425d64c87",
+   "input_bytes": 19999814,
+   "input_file": "QA/xlit/TestData/corpora/pool-Gujr.txt",
+   "sha": "83ba5fc535b42ed8",
+   "bytes": 19999814,
+   "timings": 1,
+   "min_time": 1.0620334170525894,
+   "tool_path": "/opt/homebrew/opt/icu4c@78/bin/uconv",
+   "when": "2026-12-04 07:50:44"
+  }
+ ]
+}

@@ -1,0 +1,20 @@
+{
+ "name": "ja_Hrkt-ja_Latn/BGN",
+ "runs": [
+  {
+   "tool": "icu4c",
+   "args": [
+    "--lines"
+   ],
+   "input": "786f5ba5d2121ce3",
+   "input_bytes": 19999947,
+   "input_file": "QA/xlit/TestData/corpora/nat-ja.txt",
+   "sha": "dc9ba8665835a49b",
+   "bytes": 16299750,
+   "timings": 1,
+   "min_time": 0.6865598339936696,
+   "tool_path": "build23/bin/xlit",
+   "when": "2026-12-08 17:28:47"
+  }
+ ]
+}

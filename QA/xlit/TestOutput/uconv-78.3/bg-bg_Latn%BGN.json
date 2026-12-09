@@ -1,0 +1,22 @@
+{
+ "name": "bg-bg_Latn/BGN",
+ "uconv_id": "bg-bg_Latn/BGN",
+ "runs": [
+  {
+   "tool": "uconv",
+   "args": [
+    "-x",
+    "bg-bg_Latn/BGN"
+   ],
+   "input": "509be0900b579fcf",
+   "input_bytes": 19999997,
+   "input_file": "QA/xlit/TestData/corpora/pool-bg.txt",
+   "sha": "163a52640ccf9111",
+   "bytes": 11635702,
+   "timings": 1,
+   "min_time": 0.8120567079167813,
+   "tool_path": "/opt/homebrew/opt/icu4c@78/bin/uconv",
+   "when": "2026-12-04 07:43:28"
+  }
+ ]
+}

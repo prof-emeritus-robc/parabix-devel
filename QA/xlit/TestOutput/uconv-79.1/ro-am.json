@@ -1,0 +1,22 @@
+{
+ "name": "ro-am",
+ "runs": [
+  {
+   "tool": "uconv",
+   "args": [
+    "-x",
+    "ro-am"
+   ],
+   "input": "e7c4cb593bacb3f2",
+   "input_bytes": 19999997,
+   "input_file": "QA/xlit/TestData/corpora/pool-ro.txt",
+   "sha": "2556c6aa8b428981",
+   "bytes": 32022459,
+   "timings": 1,
+   "min_time": 8.999193540948909,
+   "tool_path": "/Users/cameron/icu-79.1/install/bin/uconv",
+   "when": "2026-12-08 17:51:37"
+  }
+ ],
+ "uconv_id": "ro-am"
+}

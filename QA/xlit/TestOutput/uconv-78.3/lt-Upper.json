@@ -1,0 +1,22 @@
+{
+ "name": "lt-Upper",
+ "uconv_id": "lt-Upper",
+ "runs": [
+  {
+   "tool": "uconv",
+   "args": [
+    "-x",
+    "lt-Upper"
+   ],
+   "input": "2b5c8bb75730bc3d",
+   "input_bytes": 19999968,
+   "input_file": "QA/xlit/TestData/corpora/nat-en.txt",
+   "sha": "be728d6691b84b3d",
+   "bytes": 19999968,
+   "timings": 1,
+   "min_time": 1.8265559579012915,
+   "tool_path": "/opt/homebrew/opt/icu4c@78/bin/uconv",
+   "when": "2026-12-04 09:52:07"
+  }
+ ]
+}

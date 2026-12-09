@@ -1,0 +1,22 @@
+{
+ "name": "xh-chr",
+ "runs": [
+  {
+   "tool": "uconv",
+   "args": [
+    "-x",
+    "xh-chr"
+   ],
+   "input": "fe2108272af676a1",
+   "input_bytes": 19999920,
+   "input_file": "QA/xlit/TestData/corpora/pool-xh.txt",
+   "sha": "34a3181ea2566d2c",
+   "bytes": 33565187,
+   "timings": 1,
+   "min_time": 4.681384833005723,
+   "tool_path": "/Users/cameron/icu-79.1/install/bin/uconv",
+   "when": "2026-12-08 18:00:15"
+  }
+ ],
+ "uconv_id": "xh-chr"
+}

@@ -1,0 +1,20 @@
+{
+ "name": "ky-ar",
+ "runs": [
+  {
+   "tool": "icu4c",
+   "args": [
+    "--lines"
+   ],
+   "input": "058a8a6a2976f417",
+   "input_bytes": 19999903,
+   "input_file": "QA/xlit/TestData/corpora/pool-ky.txt",
+   "sha": "699712219369f878",
+   "bytes": 20727706,
+   "timings": 1,
+   "min_time": 4.929586375015788,
+   "tool_path": "build23/bin/xlit",
+   "when": "2026-12-08 17:47:37"
+  }
+ ]
+}

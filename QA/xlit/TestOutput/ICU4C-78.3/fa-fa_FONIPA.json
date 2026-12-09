@@ -1,0 +1,20 @@
+{
+ "name": "fa-fa_FONIPA",
+ "runs": [
+  {
+   "tool": "icu4c",
+   "args": [
+    "--lines"
+   ],
+   "input": "7ead01a2041f4050",
+   "input_bytes": 19999962,
+   "input_file": "QA/xlit/TestData/corpora/nat-fa.txt",
+   "sha": "8274d8c2ba200ede",
+   "bytes": 19161174,
+   "timings": 1,
+   "min_time": 2.077353792032227,
+   "tool_path": "build22/bin/xlit",
+   "when": "2026-12-08 18:38:24"
+  }
+ ]
+}

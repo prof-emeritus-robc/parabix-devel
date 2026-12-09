@@ -1,0 +1,22 @@
+{
+ "name": "hy-am",
+ "runs": [
+  {
+   "tool": "uconv",
+   "args": [
+    "-x",
+    "hy-am"
+   ],
+   "input": "d7032f7c79e9d406",
+   "input_bytes": 19999961,
+   "input_file": "QA/xlit/TestData/corpora/pool-hy.txt",
+   "sha": "b0632dd16cb97317",
+   "bytes": 18863167,
+   "timings": 1,
+   "min_time": 4.402396540972404,
+   "tool_path": "/Users/cameron/icu-79.1/install/bin/uconv",
+   "when": "2026-12-08 17:44:16"
+  }
+ ],
+ "uconv_id": "hy-am"
+}

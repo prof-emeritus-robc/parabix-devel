@@ -6,7 +6,9 @@
 #  transform: times, and the outputs compared.
 #
 #  The runs of uconv, ICU4C and ICU4J (their times and output digests) are
-#  cached by transform and input in tools/ldml/cache (--cache-dir; see
+#  cached by transform and input in QA/xlit/TestOutput (--cache-dir), a
+#  directory per tool and version (uconv-79.1, ICU4C-78.3, ICU4J-78.3, ...:
+#  the versions of --uconv, of the ICU --xlit loads and of --icu4j-jar; see
 #  icu_run_cache.py): each command takes them from there when there, and runs
 #  them (recording the result) only when not.  The time reported for them is
 #  the least time cached.
@@ -116,7 +118,8 @@ def load_inputs(path):
     return inputs
 sys.path.insert(0, HERE)
 from icu4j_compare import list_transforms, rule_text, plan_steps, ecma_escape  # noqa: E402
-from icu_run_cache import RunCache, CACHE_DIR, TOOLS, digest, input_digest  # noqa: E402
+from icu_run_cache import (RunCache, CACHE_DIR, TOOLS, digest, input_digest,  # noqa: E402
+                           uconv_version, xlit_icu_version, icu4j_version)
 
 ISSUES_DOC = os.path.join(ROOT, 'doc', 'ICU-uconv-CLDR-issues.md')
 #  The issues of ISSUES_DOC that make ICU differ from the rules: the start of
@@ -554,9 +557,8 @@ def update(args):
         else:
             print('%s: no input in %s; only the runs cached are made again' % (name, args.inputs),
                   file=sys.stderr, flush=True)
-        for e in args.cache.runs(name):
-            if e['tool'] in tools:
-                todo.append((e['tool'], e['args'], e['input_file']))
+        for e in args.cache.runs(name, tools):
+            todo.append((e['tool'], e['args'], e['input_file']))
         done = set()
         for tool, targs, corpus in todo:
             key = (tool, tuple(targs), input_digest(corpus)[0])
@@ -875,11 +877,14 @@ def main():
     ap.add_argument('--run-timeout', type=int, default=300)
     ap.add_argument('--compare-timeout', type=int, default=1800)
     ap.add_argument('--csv')
-    ap.add_argument('--cache-dir', default=CACHE_DIR, help='the cache of the runs of uconv, ICU4C and ICU4J')
+    ap.add_argument('--cache-dir', default=CACHE_DIR,
+                    help='the caches of the runs of uconv, ICU4C and ICU4J, a directory per tool and version')
     ap.add_argument('--tools', nargs='+', choices=TOOLS, help='update: the tools whose runs to make again')
     args = ap.parse_args()
     os.makedirs(args.out, exist_ok=True)
-    args.cache = RunCache(args.cache_dir, refresh=args.only if args.command == 'update' else ())
+    versions = {'uconv': lambda: uconv_version(args.uconv), 'icu4c': lambda: xlit_icu_version(args.xlit),
+                'icu4j': lambda: icu4j_version(args.icu4j_jar)}
+    args.cache = RunCache(versions, args.cache_dir, refresh=args.only if args.command == 'update' else ())
     {'run': run, 'update': update, 'fill-icu4j': fill_icu4j, 'compare': compare,
      'report': report}[args.command](args)
 

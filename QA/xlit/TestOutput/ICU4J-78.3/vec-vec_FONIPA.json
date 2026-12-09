@@ -1,0 +1,20 @@
+{
+ "name": "vec-vec_FONIPA",
+ "runs": [
+  {
+   "tool": "icu4j",
+   "args": [
+    "lines"
+   ],
+   "input": "e11509db3c99eaba",
+   "input_bytes": 19999991,
+   "input_file": "QA/xlit/TestData/corpora/pool-vec.txt",
+   "sha": "0e2131884b4f8f9d",
+   "bytes": 24367104,
+   "timings": 1,
+   "min_time": 8.02842495799996,
+   "tool_path": "/Users/cameron/icu4j/icu4j-78.3.jar",
+   "when": "2026-12-04 12:18:26"
+  }
+ ]
+}

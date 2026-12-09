@@ -1,0 +1,22 @@
+{
+ "name": "Latn-Cans",
+ "runs": [
+  {
+   "tool": "uconv",
+   "args": [
+    "-x",
+    "Latn-Cans"
+   ],
+   "input": "2b5c8bb75730bc3d",
+   "input_bytes": 19999968,
+   "input_file": "QA/xlit/TestData/corpora/nat-en.txt",
+   "sha": "5fe94b14160f6732",
+   "bytes": 32032001,
+   "timings": 1,
+   "min_time": 1.4865146250231192,
+   "tool_path": "/Users/cameron/icu-79.1/install/bin/uconv",
+   "when": "2026-12-08 17:21:14"
+  }
+ ],
+ "uconv_id": "Latn-Cans"
+}

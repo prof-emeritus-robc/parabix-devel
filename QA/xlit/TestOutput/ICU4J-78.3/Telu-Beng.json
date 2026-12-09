@@ -1,0 +1,20 @@
+{
+ "name": "Telu-Beng",
+ "runs": [
+  {
+   "tool": "icu4j",
+   "args": [
+    "lines"
+   ],
+   "input": "2892c0b2b6e870e9",
+   "input_bytes": 19999946,
+   "input_file": "QA/xlit/TestData/corpora/pool-Telu.txt",
+   "sha": "0ce3b6c332ea24c6",
+   "bytes": 19999946,
+   "timings": 1,
+   "min_time": 1.778728915960528,
+   "tool_path": "/Users/cameron/icu4j/icu4j-78.3.jar",
+   "when": "2026-12-04 08:46:43"
+  }
+ ]
+}

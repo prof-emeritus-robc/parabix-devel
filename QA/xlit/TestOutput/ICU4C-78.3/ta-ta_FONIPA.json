@@ -1,0 +1,20 @@
+{
+ "name": "ta-ta_FONIPA",
+ "runs": [
+  {
+   "tool": "icu4c",
+   "args": [
+    "--lines"
+   ],
+   "input": "d5bc574348c3753b",
+   "input_bytes": 19999864,
+   "input_file": "QA/xlit/TestData/corpora/pool-ta.txt",
+   "sha": "9083442eaddafae2",
+   "bytes": 10489867,
+   "timings": 1,
+   "min_time": 1.040226708049886,
+   "tool_path": "/Users/cameron/parabix-devel/build22/bin/xlit",
+   "when": "2026-12-04 10:29:30"
+  }
+ ]
+}

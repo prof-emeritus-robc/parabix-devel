@@ -1,0 +1,22 @@
+{
+ "name": "Telugu-InterIndic",
+ "runs": [
+  {
+   "tool": "uconv",
+   "args": [
+    "-x",
+    "Telugu-InterIndic"
+   ],
+   "input": "2892c0b2b6e870e9",
+   "input_bytes": 19999946,
+   "input_file": "QA/xlit/TestData/corpora/pool-Telu.txt",
+   "sha": "0adbed6c3103d353",
+   "bytes": 19999946,
+   "timings": 1,
+   "min_time": 0.27764608297729865,
+   "tool_path": "/Users/cameron/icu-79.1/install/bin/uconv",
+   "when": "2026-12-08 17:34:35"
+  }
+ ],
+ "uconv_id": "Telugu-InterIndic"
+}

@@ -1,0 +1,20 @@
+{
+ "name": "tr-Upper",
+ "runs": [
+  {
+   "tool": "icu4c",
+   "args": [
+    "--lines"
+   ],
+   "input": "368ac9bdfcc610c3",
+   "input_bytes": 19999996,
+   "input_file": "QA/xlit/TestData/corpora/nat-tr.txt",
+   "sha": "a6465e64072edc6d",
+   "bytes": 20774679,
+   "timings": 1,
+   "min_time": 0.8056095000356436,
+   "tool_path": "build23/bin/xlit",
+   "when": "2026-12-08 17:56:39"
+  }
+ ]
+}

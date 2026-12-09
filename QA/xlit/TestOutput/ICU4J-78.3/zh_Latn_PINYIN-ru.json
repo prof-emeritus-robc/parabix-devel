@@ -1,0 +1,20 @@
+{
+ "name": "zh_Latn_PINYIN-ru",
+ "runs": [
+  {
+   "tool": "icu4j",
+   "args": [
+    "lines"
+   ],
+   "input": "0c73a7553296d44a",
+   "input_bytes": 19999934,
+   "input_file": "QA/xlit/TestData/corpora/pool-zh_Latn_PINYIN.txt",
+   "sha": "d244fade6f305859",
+   "bytes": 32354373,
+   "timings": 1,
+   "min_time": 5.587647957960144,
+   "tool_path": "/Users/cameron/icu4j/icu4j-78.3.jar",
+   "when": "2026-12-04 12:23:02"
+  }
+ ]
+}

@@ -1,0 +1,20 @@
+{
+ "name": "ro_FONIPA-ja",
+ "runs": [
+  {
+   "tool": "icu4c",
+   "args": [
+    "--lines"
+   ],
+   "input": "ade93e68d460ac16",
+   "input_bytes": 19999999,
+   "input_file": "QA/xlit/TestData/corpora/pool-ro_FONIPA.txt",
+   "sha": "5a3c957ebafa8ae1",
+   "bytes": 38301097,
+   "timings": 1,
+   "min_time": 1.5066232919925824,
+   "tool_path": "/Users/cameron/parabix-devel/build22/bin/xlit",
+   "when": "2026-12-04 10:16:35"
+  }
+ ]
+}

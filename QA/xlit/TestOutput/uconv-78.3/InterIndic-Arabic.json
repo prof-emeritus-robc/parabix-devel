@@ -1,0 +1,22 @@
+{
+ "name": "InterIndic-Arabic",
+ "uconv_id": "InterIndic-Arabic",
+ "runs": [
+  {
+   "tool": "uconv",
+   "args": [
+    "-x",
+    "InterIndic-Arabic"
+   ],
+   "input": "a793574a061c3666",
+   "input_bytes": 19999958,
+   "input_file": "QA/xlit/TestData/corpora/gen-Deva-InterIndic-from-pool-Deva.txt",
+   "sha": "fad3d4c28b793d18",
+   "bytes": 13389929,
+   "timings": 1,
+   "min_time": 0.8309613330056891,
+   "tool_path": "/opt/homebrew/opt/icu4c@78/bin/uconv",
+   "when": "2026-12-07 17:09:27"
+  }
+ ]
+}

@@ -1,0 +1,20 @@
+{
+ "name": "sat-fa",
+ "runs": [
+  {
+   "tool": "icu4c",
+   "args": [
+    "--lines"
+   ],
+   "input": "f82ad3caa3bcce0f",
+   "input_bytes": 19999851,
+   "input_file": "QA/xlit/TestData/corpora/pool-sat.txt",
+   "sha": "f52f0d75dfa85959",
+   "bytes": 12648000,
+   "timings": 1,
+   "min_time": 2.3412367090350017,
+   "tool_path": "/Users/cameron/parabix-devel/build22/bin/xlit",
+   "when": "2026-12-04 10:20:06"
+  }
+ ]
+}

@@ -1,0 +1,22 @@
+{
+ "name": "Hang-Latn",
+ "uconv_id": "Hang-Latn",
+ "runs": [
+  {
+   "tool": "uconv",
+   "args": [
+    "-x",
+    "Hang-Latn"
+   ],
+   "input": "3468ecacad0855e6",
+   "input_bytes": 19999679,
+   "input_file": "QA/xlit/TestData/corpora/nat-ko.txt",
+   "sha": "0e6ab0da0277e399",
+   "bytes": 19653415,
+   "timings": 1,
+   "min_time": 2.143786416039802,
+   "tool_path": "/opt/homebrew/opt/icu4c@78/bin/uconv",
+   "when": "2026-12-07 17:05:34"
+  }
+ ]
+}

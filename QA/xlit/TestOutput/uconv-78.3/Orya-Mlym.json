@@ -1,0 +1,22 @@
+{
+ "name": "Orya-Mlym",
+ "uconv_id": "Orya-Mlym",
+ "runs": [
+  {
+   "tool": "uconv",
+   "args": [
+    "-x",
+    "Orya-Mlym"
+   ],
+   "input": "e913e11432d1f61b",
+   "input_bytes": 19999934,
+   "input_file": "QA/xlit/TestData/corpora/pool-Orya.txt",
+   "sha": "044592991243dce4",
+   "bytes": 19999934,
+   "timings": 1,
+   "min_time": 1.0912690419936553,
+   "tool_path": "/opt/homebrew/opt/icu4c@78/bin/uconv",
+   "when": "2026-12-04 08:40:41"
+  }
+ ]
+}

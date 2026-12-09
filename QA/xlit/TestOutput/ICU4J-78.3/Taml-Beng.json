@@ -1,0 +1,20 @@
+{
+ "name": "Taml-Beng",
+ "runs": [
+  {
+   "tool": "icu4j",
+   "args": [
+    "lines"
+   ],
+   "input": "787f26feaf7d11d6",
+   "input_bytes": 19999934,
+   "input_file": "QA/xlit/TestData/corpora/pool-Taml.txt",
+   "sha": "8712eeacfa9dafda",
+   "bytes": 20244980,
+   "timings": 1,
+   "min_time": 1.5762498329859227,
+   "tool_path": "/Users/cameron/icu4j/icu4j-78.3.jar",
+   "when": "2026-12-04 08:44:20"
+  }
+ ]
+}

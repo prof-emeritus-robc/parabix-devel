@@ -1,0 +1,22 @@
+{
+ "name": "ro_FONIPA-ja",
+ "uconv_id": "ro_FONIPA-ja",
+ "runs": [
+  {
+   "tool": "uconv",
+   "args": [
+    "-x",
+    "ro_FONIPA-ja"
+   ],
+   "input": "ade93e68d460ac16",
+   "input_bytes": 19999999,
+   "input_file": "QA/xlit/TestData/corpora/pool-ro_FONIPA.txt",
+   "sha": "5a3c957ebafa8ae1",
+   "bytes": 38301097,
+   "timings": 1,
+   "min_time": 1.5051008750451729,
+   "tool_path": "/opt/homebrew/opt/icu4c@78/bin/uconv",
+   "when": "2026-12-04 10:16:33"
+  }
+ ]
+}

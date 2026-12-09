@@ -1,0 +1,22 @@
+{
+ "name": "Taml-Guru",
+ "uconv_id": "Taml-Guru",
+ "runs": [
+  {
+   "tool": "uconv",
+   "args": [
+    "-x",
+    "Taml-Guru"
+   ],
+   "input": "787f26feaf7d11d6",
+   "input_bytes": 19999934,
+   "input_file": "QA/xlit/TestData/corpora/pool-Taml.txt",
+   "sha": "69dd0ada2d6d25be",
+   "bytes": 20729858,
+   "timings": 1,
+   "min_time": 1.058158416999504,
+   "tool_path": "/opt/homebrew/opt/icu4c@78/bin/uconv",
+   "when": "2026-12-04 08:44:54"
+  }
+ ]
+}

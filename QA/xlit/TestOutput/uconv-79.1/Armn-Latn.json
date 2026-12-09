@@ -1,0 +1,22 @@
+{
+ "name": "Armn-Latn",
+ "runs": [
+  {
+   "tool": "uconv",
+   "args": [
+    "-x",
+    "Armn-Latn"
+   ],
+   "input": "3f8de895dde823ec",
+   "input_bytes": 19999913,
+   "input_file": "QA/xlit/TestData/corpora/gen-Latn-Armn-from-nat-en.txt",
+   "sha": "7767b107edb38163",
+   "bytes": 10995358,
+   "timings": 1,
+   "min_time": 0.8989442500169389,
+   "tool_path": "/Users/cameron/icu-79.1/install/bin/uconv",
+   "when": "2026-12-08 17:29:03"
+  }
+ ],
+ "uconv_id": "Armn-Latn"
+}

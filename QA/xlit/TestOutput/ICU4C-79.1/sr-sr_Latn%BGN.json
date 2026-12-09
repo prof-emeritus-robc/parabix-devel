@@ -1,0 +1,20 @@
+{
+ "name": "sr-sr_Latn/BGN",
+ "runs": [
+  {
+   "tool": "icu4c",
+   "args": [
+    "--lines"
+   ],
+   "input": "2e0c5c72e6ab210c",
+   "input_bytes": 19999914,
+   "input_file": "QA/xlit/TestData/corpora/pool-sr.txt",
+   "sha": "d450887d7f083524",
+   "bytes": 11335974,
+   "timings": 1,
+   "min_time": 0.8274706659722142,
+   "tool_path": "build23/bin/xlit",
+   "when": "2026-12-08 17:33:50"
+  }
+ ]
+}

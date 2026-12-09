@@ -1,0 +1,20 @@
+{
+ "name": "ka-ka_Latn/BGN_1981",
+ "runs": [
+  {
+   "tool": "icu4j",
+   "args": [
+    "lines"
+   ],
+   "input": "c71ed9fdcd231cfd",
+   "input_bytes": 19999876,
+   "input_file": "QA/xlit/TestData/corpora/pool-ka.txt",
+   "sha": "d8c2824766338948",
+   "bytes": 8814136,
+   "timings": 1,
+   "min_time": 0.8074657920515165,
+   "tool_path": "/Users/cameron/icu4j/icu4j-78.3.jar",
+   "when": "2026-12-04 07:46:49"
+  }
+ ]
+}

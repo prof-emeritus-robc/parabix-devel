@@ -1,0 +1,22 @@
+{
+ "name": "Gujr-Arab",
+ "uconv_id": "Gujr-Arab",
+ "runs": [
+  {
+   "tool": "uconv",
+   "args": [
+    "-x",
+    "Gujr-Arab"
+   ],
+   "input": "62de199425d64c87",
+   "input_bytes": 19999814,
+   "input_file": "QA/xlit/TestData/corpora/pool-Gujr.txt",
+   "sha": "714bb25dafa95ee2",
+   "bytes": 13331793,
+   "timings": 1,
+   "min_time": 1.2334063750458881,
+   "tool_path": "/opt/homebrew/opt/icu4c@78/bin/uconv",
+   "when": "2026-12-04 07:49:17"
+  }
+ ]
+}

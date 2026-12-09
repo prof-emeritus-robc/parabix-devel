@@ -1,0 +1,22 @@
+{
+ "name": "NumericPinyin-Latin",
+ "runs": [
+  {
+   "tool": "uconv",
+   "args": [
+    "-x",
+    "NumericPinyin-Latin"
+   ],
+   "input": "df5cf9e326213f09",
+   "input_bytes": 19999672,
+   "input_file": "QA/xlit/TestData/corpora/gen-Latin-NumericPinyin-from-gen-Han-Latin-from-nat-zh.txt",
+   "sha": "d731b1ff04e941fb",
+   "bytes": 19997506,
+   "timings": 1,
+   "min_time": 2.554209250025451,
+   "tool_path": "/Users/cameron/icu-79.1/install/bin/uconv",
+   "when": "2026-12-08 17:31:46"
+  }
+ ],
+ "uconv_id": "NumericPinyin-Latin"
+}

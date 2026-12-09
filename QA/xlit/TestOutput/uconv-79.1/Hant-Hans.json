@@ -1,0 +1,22 @@
+{
+ "name": "Hant-Hans",
+ "runs": [
+  {
+   "tool": "uconv",
+   "args": [
+    "-x",
+    "Hant-Hans"
+   ],
+   "input": "15b47f2ced347d3b",
+   "input_bytes": 19999984,
+   "input_file": "QA/xlit/TestData/corpora/nat-zh.txt",
+   "sha": "c984678a3ce073ae",
+   "bytes": 19999996,
+   "timings": 1,
+   "min_time": 1.965676124964375,
+   "tool_path": "/Users/cameron/icu-79.1/install/bin/uconv",
+   "when": "2026-12-08 17:33:56"
+  }
+ ],
+ "uconv_id": "Hant-Hans"
+}

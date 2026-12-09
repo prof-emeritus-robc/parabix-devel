@@ -1,0 +1,22 @@
+{
+ "name": "el-Lower",
+ "runs": [
+  {
+   "tool": "uconv",
+   "args": [
+    "-x",
+    "el-Lower"
+   ],
+   "input": "6a7d94f47c358bf1",
+   "input_bytes": 19999840,
+   "input_file": "QA/xlit/TestData/corpora/nat-el.txt",
+   "sha": "1a8bc103862d830b",
+   "bytes": 19999840,
+   "timings": 1,
+   "min_time": 0.8447842500172555,
+   "tool_path": "/Users/cameron/icu-79.1/install/bin/uconv",
+   "when": "2026-12-08 17:40:08"
+  }
+ ],
+ "uconv_id": "el-Lower"
+}

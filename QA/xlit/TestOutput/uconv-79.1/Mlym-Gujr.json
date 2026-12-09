@@ -1,0 +1,22 @@
+{
+ "name": "Mlym-Gujr",
+ "runs": [
+  {
+   "tool": "uconv",
+   "args": [
+    "-x",
+    "Mlym-Gujr"
+   ],
+   "input": "b38dd522d2daee96",
+   "input_bytes": 19999843,
+   "input_file": "QA/xlit/TestData/corpora/pool-Mlym.txt",
+   "sha": "9afcba6c254d23aa",
+   "bytes": 20474680,
+   "timings": 1,
+   "min_time": 0.9010509169893339,
+   "tool_path": "/Users/cameron/icu-79.1/install/bin/uconv",
+   "when": "2026-12-08 17:32:50"
+  }
+ ],
+ "uconv_id": "Mlym-Gujr"
+}

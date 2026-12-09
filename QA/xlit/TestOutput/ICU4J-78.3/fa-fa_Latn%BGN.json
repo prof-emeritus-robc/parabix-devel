@@ -1,0 +1,64 @@
+{
+ "name": "fa-fa_Latn/BGN",
+ "runs": [
+  {
+   "tool": "icu4j",
+   "args": [
+    "lines"
+   ],
+   "input": "7ead01a2041f4050",
+   "input_bytes": 19999962,
+   "input_file": "QA/xlit/TestData/corpora/nat-fa.txt",
+   "sha": "5bfa366500c89885",
+   "bytes": 13836370,
+   "timings": 1,
+   "min_time": 2.2146150830667466,
+   "tool_path": "/Users/cameron/icu4j/icu4j-78.3.jar",
+   "when": "2026-12-04 08:41:41"
+  },
+  {
+   "tool": "icu4j",
+   "args": [
+    "pieces"
+   ],
+   "input": "7ead01a2041f4050",
+   "input_bytes": 19999962,
+   "input_file": "QA/xlit/TestData/corpora/nat-fa.txt",
+   "sha": "5bfa366500c89885",
+   "bytes": 13836370,
+   "timings": 0,
+   "tool_path": "/Users/cameron/icu4j/icu4j-78.3.jar",
+   "when": "2026-12-04 13:09:42"
+  },
+  {
+   "tool": "icu4j",
+   "args": [
+    "lines",
+    "data=fa-fa_Latn/BGN"
+   ],
+   "input": "7ead01a2041f4050",
+   "input_bytes": 19999962,
+   "input_file": "QA/xlit/TestData/corpora/nat-fa.txt",
+   "sha": "5bfa366500c89885",
+   "bytes": 13836370,
+   "timings": 0,
+   "tool_path": "/Users/cameron/icu4j/icu4j-78.3.jar",
+   "when": "2026-12-04 13:09:44"
+  },
+  {
+   "tool": "icu4j",
+   "args": [
+    "pieces",
+    "data=fa-fa_Latn/BGN"
+   ],
+   "input": "7ead01a2041f4050",
+   "input_bytes": 19999962,
+   "input_file": "QA/xlit/TestData/corpora/nat-fa.txt",
+   "sha": "5bfa366500c89885",
+   "bytes": 13836370,
+   "timings": 0,
+   "tool_path": "/Users/cameron/icu4j/icu4j-78.3.jar",
+   "when": "2026-12-04 13:09:46"
+  }
+ ]
+}

@@ -1,0 +1,20 @@
+{
+ "name": "lt-Upper",
+ "runs": [
+  {
+   "tool": "icu4c",
+   "args": [
+    "--lines"
+   ],
+   "input": "2b5c8bb75730bc3d",
+   "input_bytes": 19999968,
+   "input_file": "QA/xlit/TestData/corpora/nat-en.txt",
+   "sha": "be728d6691b84b3d",
+   "bytes": 19999968,
+   "timings": 1,
+   "min_time": 1.8074665839667432,
+   "tool_path": "build23/bin/xlit",
+   "when": "2026-12-08 17:48:14"
+  }
+ ]
+}

@@ -1,0 +1,22 @@
+{
+ "name": "Taml-Guru",
+ "runs": [
+  {
+   "tool": "uconv",
+   "args": [
+    "-x",
+    "Taml-Guru"
+   ],
+   "input": "787f26feaf7d11d6",
+   "input_bytes": 19999934,
+   "input_file": "QA/xlit/TestData/corpora/pool-Taml.txt",
+   "sha": "69dd0ada2d6d25be",
+   "bytes": 20729858,
+   "timings": 1,
+   "min_time": 0.941701791016385,
+   "tool_path": "/Users/cameron/icu-79.1/install/bin/uconv",
+   "when": "2026-12-08 17:34:10"
+  }
+ ],
+ "uconv_id": "Taml-Guru"
+}

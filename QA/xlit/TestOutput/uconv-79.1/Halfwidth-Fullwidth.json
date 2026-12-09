@@ -1,0 +1,22 @@
+{
+ "name": "Halfwidth-Fullwidth",
+ "runs": [
+  {
+   "tool": "uconv",
+   "args": [
+    "-x",
+    "Halfwidth-Fullwidth"
+   ],
+   "input": "786f5ba5d2121ce3",
+   "input_bytes": 19999947,
+   "input_file": "QA/xlit/TestData/corpora/nat-ja.txt",
+   "sha": "44ba8aec9d3e0590",
+   "bytes": 24431890,
+   "timings": 1,
+   "min_time": 0.3837258749990724,
+   "tool_path": "/Users/cameron/icu-79.1/install/bin/uconv",
+   "when": "2026-12-08 17:21:46"
+  }
+ ],
+ "uconv_id": "Halfwidth-Fullwidth"
+}

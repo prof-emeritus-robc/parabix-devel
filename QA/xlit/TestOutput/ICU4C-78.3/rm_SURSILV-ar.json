@@ -1,0 +1,20 @@
+{
+ "name": "rm_SURSILV-ar",
+ "runs": [
+  {
+   "tool": "icu4c",
+   "args": [
+    "--lines"
+   ],
+   "input": "958224f704b3dca0",
+   "input_bytes": 19999998,
+   "input_file": "QA/xlit/TestData/corpora/pool-rm_SURSILV.txt",
+   "sha": "b2ad1deadeb33a73",
+   "bytes": 35114914,
+   "timings": 1,
+   "min_time": 9.0676696250448,
+   "tool_path": "/Users/cameron/parabix-devel/build22/bin/xlit",
+   "when": "2026-12-04 10:09:05"
+  }
+ ]
+}

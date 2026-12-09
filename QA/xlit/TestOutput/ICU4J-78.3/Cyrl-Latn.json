@@ -1,0 +1,20 @@
+{
+ "name": "Cyrl-Latn",
+ "runs": [
+  {
+   "tool": "icu4j",
+   "args": [
+    "lines"
+   ],
+   "input": "16cf48ab2e98ad72",
+   "input_bytes": 19999746,
+   "input_file": "QA/xlit/TestData/corpora/nat-ru.txt",
+   "sha": "779c888ce5950421",
+   "bytes": 12663483,
+   "timings": 1,
+   "min_time": 1.5022403330076486,
+   "tool_path": "/Users/cameron/icu4j/icu4j-78.3.jar",
+   "when": "2026-12-04 07:43:47"
+  }
+ ]
+}

@@ -1,0 +1,20 @@
+{
+ "name": "Armn-Latn",
+ "runs": [
+  {
+   "tool": "icu4c",
+   "args": [
+    "--lines"
+   ],
+   "input": "3f8de895dde823ec",
+   "input_bytes": 19999913,
+   "input_file": "QA/xlit/TestData/corpora/gen-Latn-Armn-from-nat-en.txt",
+   "sha": "7767b107edb38163",
+   "bytes": 10995358,
+   "timings": 1,
+   "min_time": 1.06480270891916,
+   "tool_path": "/Users/cameron/parabix-devel/build22/bin/xlit",
+   "when": "2026-12-04 08:21:16"
+  }
+ ]
+}

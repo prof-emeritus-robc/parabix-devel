@@ -1,0 +1,20 @@
+{
+ "name": "byn_Ethi-byn_Latn/Xaleget",
+ "runs": [
+  {
+   "tool": "icu4c",
+   "args": [
+    "--lines"
+   ],
+   "input": "f9aed83996a3ce3d",
+   "input_bytes": 19999927,
+   "input_file": "QA/xlit/TestData/corpora/pool-byn_Ethi.txt",
+   "sha": "02a1cee00886a7c7",
+   "bytes": 15166342,
+   "timings": 1,
+   "min_time": 0.7644187909318134,
+   "tool_path": "/Users/cameron/parabix-devel/build22/bin/xlit",
+   "when": "2026-12-04 09:02:03"
+  }
+ ]
+}

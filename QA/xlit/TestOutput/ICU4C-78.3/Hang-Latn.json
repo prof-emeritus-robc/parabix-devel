@@ -1,0 +1,20 @@
+{
+ "name": "Hang-Latn",
+ "runs": [
+  {
+   "tool": "icu4c",
+   "args": [
+    "--lines"
+   ],
+   "input": "3468ecacad0855e6",
+   "input_bytes": 19999679,
+   "input_file": "QA/xlit/TestData/corpora/nat-ko.txt",
+   "sha": "ca666b0853f5aea9",
+   "bytes": 19726278,
+   "timings": 1,
+   "min_time": 2.4182478329748847,
+   "tool_path": "build22/bin/xlit",
+   "when": "2026-12-08 18:30:09"
+  }
+ ]
+}

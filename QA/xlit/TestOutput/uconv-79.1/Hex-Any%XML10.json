@@ -1,0 +1,22 @@
+{
+ "name": "Hex-Any/XML10",
+ "runs": [
+  {
+   "tool": "uconv",
+   "args": [
+    "-x",
+    "Hex-Any/XML10"
+   ],
+   "input": "7edd2b75f415bf41",
+   "input_bytes": 19999034,
+   "input_file": "QA/xlit/TestData/corpora/gen-Any-Hex%XML10-from-nat-mix1.txt",
+   "sha": "53c102147bc37057",
+   "bytes": 4536163,
+   "timings": 1,
+   "min_time": 0.22443916701013222,
+   "tool_path": "/Users/cameron/icu-79.1/install/bin/uconv",
+   "when": "2026-12-08 17:20:26"
+  }
+ ],
+ "uconv_id": "Hex-Any/XML10"
+}

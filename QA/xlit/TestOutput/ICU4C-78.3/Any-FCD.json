@@ -1,0 +1,33 @@
+{
+ "name": "Any-FCD",
+ "runs": [
+  {
+   "tool": "icu4c",
+   "args": [],
+   "input": "3473eb30f852c39c",
+   "input_bytes": 19999989,
+   "input_file": "QA/xlit/TestData/corpora/nat-mix.txt",
+   "sha": "91345495b88f971e",
+   "bytes": 20000487,
+   "timings": 2,
+   "min_time": 0.5226293749874458,
+   "tool_path": "build22/bin/xlit",
+   "when": "2026-12-08 18:01:34"
+  },
+  {
+   "tool": "icu4c",
+   "args": [
+    "--lines"
+   ],
+   "input": "3473eb30f852c39c",
+   "input_bytes": 19999989,
+   "input_file": "QA/xlit/TestData/corpora/nat-mix.txt",
+   "sha": "91345495b88f971e",
+   "bytes": 20000487,
+   "timings": 1,
+   "min_time": 0.5072803749935701,
+   "tool_path": "build22/bin/xlit",
+   "when": "2026-12-08 18:01:33"
+  }
+ ]
+}

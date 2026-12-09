@@ -1,0 +1,22 @@
+{
+ "name": "Ethi-Latn/Williamson",
+ "runs": [
+  {
+   "tool": "uconv",
+   "args": [
+    "-x",
+    "Ethi-Latn/Williamson"
+   ],
+   "input": "3a3c18acdab28570",
+   "input_bytes": 19999863,
+   "input_file": "QA/xlit/TestData/corpora/pool-Ethi.txt",
+   "sha": "4822b71bb0c5366b",
+   "bytes": 19693165,
+   "timings": 1,
+   "min_time": 0.3590182499610819,
+   "tool_path": "/Users/cameron/icu-79.1/install/bin/uconv",
+   "when": "2026-12-08 17:30:06"
+  }
+ ],
+ "uconv_id": "Ethi-Latn/Williamson"
+}

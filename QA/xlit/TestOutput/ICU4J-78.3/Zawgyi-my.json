@@ -1,0 +1,20 @@
+{
+ "name": "Zawgyi-my",
+ "runs": [
+  {
+   "tool": "icu4j",
+   "args": [
+    "lines"
+   ],
+   "input": "853aba0e58e8275e",
+   "input_bytes": 19999820,
+   "input_file": "QA/xlit/TestData/corpora/pool-Zawgyi.txt",
+   "sha": "b8e77ff622ae1f21",
+   "bytes": 21206420,
+   "timings": 1,
+   "min_time": 6.963832999928854,
+   "tool_path": "/Users/cameron/icu4j/icu4j-78.3.jar",
+   "when": "2026-12-04 10:00:38"
+  }
+ ]
+}

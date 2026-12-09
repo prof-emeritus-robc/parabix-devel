@@ -1,0 +1,31 @@
+{
+ "name": "Any-Hex/C",
+ "runs": [
+  {
+   "tool": "icu4c",
+   "args": [],
+   "input": "3473eb30f852c39c",
+   "input_bytes": 19999989,
+   "input_file": "QA/xlit/TestData/corpora/nat-mix.txt",
+   "error": "timeout > 300 s",
+   "timeout": 300,
+   "tool_path": "build22/bin/xlit",
+   "when": "2026-12-08 18:06:34"
+  },
+  {
+   "tool": "icu4c",
+   "args": [
+    "--lines"
+   ],
+   "input": "3473eb30f852c39c",
+   "input_bytes": 19999989,
+   "input_file": "QA/xlit/TestData/corpora/nat-mix.txt",
+   "sha": "860d508306fa6c62",
+   "bytes": 87142291,
+   "timings": 1,
+   "min_time": 0.8686998340417631,
+   "tool_path": "build22/bin/xlit",
+   "when": "2026-12-08 18:01:34"
+  }
+ ]
+}

@@ -1,0 +1,22 @@
+{
+ "name": "Beng-Knda",
+ "runs": [
+  {
+   "tool": "uconv",
+   "args": [
+    "-x",
+    "Beng-Knda"
+   ],
+   "input": "b30e5e4fc3904b87",
+   "input_bytes": 19999812,
+   "input_file": "QA/xlit/TestData/corpora/pool-Beng.txt",
+   "sha": "fabc620a9fdc9409",
+   "bytes": 19999812,
+   "timings": 1,
+   "min_time": 0.8793134999577887,
+   "tool_path": "/Users/cameron/icu-79.1/install/bin/uconv",
+   "when": "2026-12-08 17:20:58"
+  }
+ ],
+ "uconv_id": "Beng-Knda"
+}

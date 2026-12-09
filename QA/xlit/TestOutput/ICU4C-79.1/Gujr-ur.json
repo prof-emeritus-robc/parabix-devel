@@ -1,0 +1,20 @@
+{
+ "name": "Gujr-ur",
+ "runs": [
+  {
+   "tool": "icu4c",
+   "args": [
+    "--lines"
+   ],
+   "input": "62de199425d64c87",
+   "input_bytes": 19999814,
+   "input_file": "QA/xlit/TestData/corpora/pool-Gujr.txt",
+   "sha": "7987712b57cf8d98",
+   "bytes": 13309031,
+   "timings": 1,
+   "min_time": 1.0144463339820504,
+   "tool_path": "build23/bin/xlit",
+   "when": "2026-12-08 17:22:36"
+  }
+ ]
+}

@@ -1,0 +1,22 @@
+{
+ "name": "am-ar",
+ "runs": [
+  {
+   "tool": "uconv",
+   "args": [
+    "-x",
+    "am-ar"
+   ],
+   "input": "920103ed31d6b8cb",
+   "input_bytes": 19999856,
+   "input_file": "QA/xlit/TestData/corpora/pool-am.txt",
+   "sha": "c550d4cd5173786a",
+   "bytes": 18142140,
+   "timings": 1,
+   "min_time": 9.751506667002104,
+   "tool_path": "/Users/cameron/icu-79.1/install/bin/uconv",
+   "when": "2026-12-08 17:36:03"
+  }
+ ],
+ "uconv_id": "am-ar"
+}

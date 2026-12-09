@@ -1,0 +1,22 @@
+{
+ "name": "Taml-Telu",
+ "uconv_id": "Taml-Telu",
+ "runs": [
+  {
+   "tool": "uconv",
+   "args": [
+    "-x",
+    "Taml-Telu"
+   ],
+   "input": "787f26feaf7d11d6",
+   "input_bytes": 19999934,
+   "input_file": "QA/xlit/TestData/corpora/pool-Taml.txt",
+   "sha": "581f4577db112990",
+   "bytes": 19999934,
+   "timings": 1,
+   "min_time": 1.0553212079685181,
+   "tool_path": "/opt/homebrew/opt/icu4c@78/bin/uconv",
+   "when": "2026-12-04 08:46:01"
+  }
+ ]
+}

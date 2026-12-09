@@ -1,0 +1,20 @@
+{
+ "name": "Gujr-Taml",
+ "runs": [
+  {
+   "tool": "icu4j",
+   "args": [
+    "lines"
+   ],
+   "input": "62de199425d64c87",
+   "input_bytes": 19999814,
+   "input_file": "QA/xlit/TestData/corpora/pool-Gujr.txt",
+   "sha": "64aa286c60da3272",
+   "bytes": 20027189,
+   "timings": 1,
+   "min_time": 1.6852020419901237,
+   "tool_path": "/Users/cameron/icu4j/icu4j-78.3.jar",
+   "when": "2026-12-04 07:50:59"
+  }
+ ]
+}

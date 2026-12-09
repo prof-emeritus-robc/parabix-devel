@@ -1,0 +1,20 @@
+{
+ "name": "az-Title",
+ "runs": [
+  {
+   "tool": "icu4j",
+   "args": [
+    "lines"
+   ],
+   "input": "368ac9bdfcc610c3",
+   "input_bytes": 19999996,
+   "input_file": "QA/xlit/TestData/corpora/nat-tr.txt",
+   "sha": "96c167acdeca9301",
+   "bytes": 20146406,
+   "timings": 1,
+   "min_time": 7.864689333946444,
+   "tool_path": "/Users/cameron/icu4j/icu4j-78.3.jar",
+   "when": "2026-12-04 09:00:56"
+  }
+ ]
+}

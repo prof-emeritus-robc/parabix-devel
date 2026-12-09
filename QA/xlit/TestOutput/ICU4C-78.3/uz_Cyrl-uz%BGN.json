@@ -1,0 +1,20 @@
+{
+ "name": "uz_Cyrl-uz/BGN",
+ "runs": [
+  {
+   "tool": "icu4c",
+   "args": [
+    "--lines"
+   ],
+   "input": "9a074af9d080dcc7",
+   "input_bytes": 19999978,
+   "input_file": "QA/xlit/TestData/corpora/pool-uz_Cyrl.txt",
+   "sha": "af0b88fb1c4964c1",
+   "bytes": 12167360,
+   "timings": 1,
+   "min_time": 1.0773164590355009,
+   "tool_path": "/Users/cameron/parabix-devel/build22/bin/xlit",
+   "when": "2026-12-04 08:50:14"
+  }
+ ]
+}

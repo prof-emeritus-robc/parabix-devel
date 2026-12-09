@@ -1,0 +1,20 @@
+{
+ "name": "Latin-ConjoiningJamo",
+ "runs": [
+  {
+   "tool": "icu4j",
+   "args": [
+    "lines"
+   ],
+   "input": "2b5c8bb75730bc3d",
+   "input_bytes": 19999968,
+   "input_file": "QA/xlit/TestData/corpora/nat-en.txt",
+   "sha": "8ab13807dcee7272",
+   "bytes": 57993778,
+   "timings": 1,
+   "min_time": 5.801010833005421,
+   "tool_path": "/Users/cameron/icu4j/icu4j-78.3.jar",
+   "when": "2026-12-04 08:24:00"
+  }
+ ]
+}

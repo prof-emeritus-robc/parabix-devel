@@ -1,0 +1,20 @@
+{
+ "name": "Taml-Telu",
+ "runs": [
+  {
+   "tool": "icu4j",
+   "args": [
+    "lines"
+   ],
+   "input": "787f26feaf7d11d6",
+   "input_bytes": 19999934,
+   "input_file": "QA/xlit/TestData/corpora/pool-Taml.txt",
+   "sha": "581f4577db112990",
+   "bytes": 19999934,
+   "timings": 1,
+   "min_time": 1.7316211669240147,
+   "tool_path": "/Users/cameron/icu4j/icu4j-78.3.jar",
+   "when": "2026-12-04 08:46:04"
+  }
+ ]
+}

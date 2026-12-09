@@ -1,0 +1,22 @@
+{
+ "name": "sk-chr",
+ "runs": [
+  {
+   "tool": "uconv",
+   "args": [
+    "-x",
+    "sk-chr"
+   ],
+   "input": "9ce2e24f6ac2eb6b",
+   "input_bytes": 19999936,
+   "input_file": "QA/xlit/TestData/corpora/pool-sk.txt",
+   "sha": "1c6d100baa888eae",
+   "bytes": 34620257,
+   "timings": 1,
+   "min_time": 5.322002209024504,
+   "tool_path": "/Users/cameron/icu-79.1/install/bin/uconv",
+   "when": "2026-12-08 17:54:45"
+  }
+ ],
+ "uconv_id": "sk-chr"
+}

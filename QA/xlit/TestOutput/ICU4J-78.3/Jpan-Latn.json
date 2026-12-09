@@ -1,0 +1,20 @@
+{
+ "name": "Jpan-Latn",
+ "runs": [
+  {
+   "tool": "icu4j",
+   "args": [
+    "lines"
+   ],
+   "input": "786f5ba5d2121ce3",
+   "input_bytes": 19999947,
+   "input_file": "QA/xlit/TestData/corpora/nat-ja.txt",
+   "sha": "ccf8ebb238fd0df9",
+   "bytes": 23373124,
+   "timings": 1,
+   "min_time": 29.90517208399251,
+   "tool_path": "/Users/cameron/icu4j/icu4j-78.3.jar",
+   "when": "2026-12-07 16:54:40"
+  }
+ ]
+}

@@ -1,0 +1,22 @@
+{
+ "name": "Deva-Knda",
+ "uconv_id": "Deva-Knda",
+ "runs": [
+  {
+   "tool": "uconv",
+   "args": [
+    "-x",
+    "Deva-Knda"
+   ],
+   "input": "45ff70bd7465f616",
+   "input_bytes": 19999958,
+   "input_file": "QA/xlit/TestData/corpora/pool-Deva.txt",
+   "sha": "970b96f6bbff7181",
+   "bytes": 19999958,
+   "timings": 1,
+   "min_time": 1.0715131670003757,
+   "tool_path": "/opt/homebrew/opt/icu4c@78/bin/uconv",
+   "when": "2026-12-04 07:45:08"
+  }
+ ]
+}

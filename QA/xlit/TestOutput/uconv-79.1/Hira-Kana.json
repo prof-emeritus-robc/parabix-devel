@@ -1,0 +1,22 @@
+{
+ "name": "Hira-Kana",
+ "runs": [
+  {
+   "tool": "uconv",
+   "args": [
+    "-x",
+    "Hira-Kana"
+   ],
+   "input": "786f5ba5d2121ce3",
+   "input_bytes": 19999947,
+   "input_file": "QA/xlit/TestData/corpora/nat-ja.txt",
+   "sha": "666c9856bbe78ffe",
+   "bytes": 19999947,
+   "timings": 1,
+   "min_time": 0.8296436250093393,
+   "tool_path": "/Users/cameron/icu-79.1/install/bin/uconv",
+   "when": "2026-12-08 17:27:26"
+  }
+ ],
+ "uconv_id": "Hira-Kana"
+}

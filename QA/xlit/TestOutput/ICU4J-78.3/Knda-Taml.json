@@ -1,0 +1,20 @@
+{
+ "name": "Knda-Taml",
+ "runs": [
+  {
+   "tool": "icu4j",
+   "args": [
+    "lines"
+   ],
+   "input": "a5a3ff16c72f04b1",
+   "input_bytes": 19999794,
+   "input_file": "QA/xlit/TestData/corpora/pool-Knda.txt",
+   "sha": "214d65b21572dd6e",
+   "bytes": 20008764,
+   "timings": 1,
+   "min_time": 1.7480637920089066,
+   "tool_path": "/Users/cameron/icu4j/icu4j-78.3.jar",
+   "when": "2026-12-04 08:19:34"
+  }
+ ]
+}

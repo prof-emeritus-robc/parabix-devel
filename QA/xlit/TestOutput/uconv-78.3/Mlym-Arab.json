@@ -1,0 +1,22 @@
+{
+ "name": "Mlym-Arab",
+ "uconv_id": "Mlym-Arab",
+ "runs": [
+  {
+   "tool": "uconv",
+   "args": [
+    "-x",
+    "Mlym-Arab"
+   ],
+   "input": "b38dd522d2daee96",
+   "input_bytes": 19999843,
+   "input_file": "QA/xlit/TestData/corpora/pool-Mlym.txt",
+   "sha": "3439f37818c9f018",
+   "bytes": 13399520,
+   "timings": 1,
+   "min_time": 1.232566291000694,
+   "tool_path": "/opt/homebrew/opt/icu4c@78/bin/uconv",
+   "when": "2026-12-04 08:35:56"
+  }
+ ]
+}

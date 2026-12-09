@@ -1,0 +1,22 @@
+{
+ "name": "Taml-Arab",
+ "runs": [
+  {
+   "tool": "uconv",
+   "args": [
+    "-x",
+    "Taml-Arab"
+   ],
+   "input": "787f26feaf7d11d6",
+   "input_bytes": 19999934,
+   "input_file": "QA/xlit/TestData/corpora/pool-Taml.txt",
+   "sha": "f77cff0bf5b50cd0",
+   "bytes": 12821912,
+   "timings": 1,
+   "min_time": 1.037342916999478,
+   "tool_path": "/Users/cameron/icu-79.1/install/bin/uconv",
+   "when": "2026-12-08 17:34:02"
+  }
+ ],
+ "uconv_id": "Taml-Arab"
+}

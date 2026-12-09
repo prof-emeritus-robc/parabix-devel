@@ -1,0 +1,20 @@
+{
+ "name": "am_Ethi-d0_Morse",
+ "runs": [
+  {
+   "tool": "icu4j",
+   "args": [
+    "lines"
+   ],
+   "input": "434ba89aa882a6a7",
+   "input_bytes": 19999948,
+   "input_file": "QA/xlit/TestData/corpora/pool-am_Ethi.txt",
+   "sha": "ca5cb365f7945808",
+   "bytes": 37077585,
+   "timings": 1,
+   "min_time": 4.693171999999322,
+   "tool_path": "/Users/cameron/icu4j/icu4j-78.3.jar",
+   "when": "2026-12-04 08:54:58"
+  }
+ ]
+}

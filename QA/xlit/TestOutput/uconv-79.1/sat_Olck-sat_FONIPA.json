@@ -1,0 +1,22 @@
+{
+ "name": "sat_Olck-sat_FONIPA",
+ "runs": [
+  {
+   "tool": "uconv",
+   "args": [
+    "-x",
+    "sat_Olck-sat_FONIPA"
+   ],
+   "input": "628d2daa47706faf",
+   "input_bytes": 19999881,
+   "input_file": "QA/xlit/TestData/corpora/pool-sat_Olck.txt",
+   "sha": "a505951c0e4877ba",
+   "bytes": 9177345,
+   "timings": 1,
+   "min_time": 0.5983544579939917,
+   "tool_path": "/Users/cameron/icu-79.1/install/bin/uconv",
+   "when": "2026-12-08 17:53:21"
+  }
+ ],
+ "uconv_id": "sat_Olck-sat_FONIPA"
+}

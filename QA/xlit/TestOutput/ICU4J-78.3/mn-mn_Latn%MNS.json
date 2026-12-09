@@ -1,0 +1,20 @@
+{
+ "name": "mn-mn_Latn/MNS",
+ "runs": [
+  {
+   "tool": "icu4j",
+   "args": [
+    "lines"
+   ],
+   "input": "7778f5344f7f38cf",
+   "input_bytes": 19999923,
+   "input_file": "QA/xlit/TestData/corpora/pool-mn.txt",
+   "sha": "b1dd19c1818d8d42",
+   "bytes": 13108386,
+   "timings": 1,
+   "min_time": 0.8646965000079945,
+   "tool_path": "/Users/cameron/icu4j/icu4j-78.3.jar",
+   "when": "2026-12-04 09:52:20"
+  }
+ ]
+}

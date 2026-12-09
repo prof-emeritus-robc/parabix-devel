@@ -1,0 +1,20 @@
+{
+ "name": "InterIndic-Gujarati",
+ "runs": [
+  {
+   "tool": "icu4c",
+   "args": [
+    "--lines"
+   ],
+   "input": "a793574a061c3666",
+   "input_bytes": 19999958,
+   "input_file": "QA/xlit/TestData/corpora/gen-Deva-InterIndic-from-pool-Deva.txt",
+   "sha": "49bf3d9021bae7a5",
+   "bytes": 19999958,
+   "timings": 1,
+   "min_time": 0.2995643329923041,
+   "tool_path": "build23/bin/xlit",
+   "when": "2026-12-08 17:27:54"
+  }
+ ]
+}

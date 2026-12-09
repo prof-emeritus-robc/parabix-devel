@@ -710,7 +710,10 @@ ICU step and takes 0.18 s against 27.6 s.
   20 MB corpora of `QA/xlit/TestData` (`inputs.json` names each transform's
   corpus); `QA/xlit/TestData/xlit_corpora.py` builds them (from the Wikibooks
   dumps of `~/Wikibooks`), and only `inputs.json` and the first lines
-  (`*.line`) are in git.
+  (`*.line`) are in git. The output digests and times of the uconv, ICU4C and
+  ICU4J runs on them are kept in `QA/xlit/TestOutput/<tool>-<version>`
+  (`uconv-79.1`, `ICU4C-78.3`, `ICU4J-78.3`, …; `tools/ldml/icu_run_cache.py`),
+  the ICU4C version being the one `xlit --version` reports.
 - Practice: a salted object cache (`-object-cache-salt`) for uncommitted code;
   for a new pass, check every mode; for anything with carries, four threads and
   one-stride segments.

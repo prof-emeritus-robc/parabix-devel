@@ -1,0 +1,22 @@
+{
+ "name": "Guru-Knda",
+ "uconv_id": "Guru-Knda",
+ "runs": [
+  {
+   "tool": "uconv",
+   "args": [
+    "-x",
+    "Guru-Knda"
+   ],
+   "input": "8462f3f41892ddf5",
+   "input_bytes": 19999801,
+   "input_file": "QA/xlit/TestData/corpora/pool-Guru.txt",
+   "sha": "91d1e8d0e4764bc1",
+   "bytes": 19942294,
+   "timings": 1,
+   "min_time": 1.0681622499832883,
+   "tool_path": "/opt/homebrew/opt/icu4c@78/bin/uconv",
+   "when": "2026-12-04 07:52:21"
+  }
+ ]
+}

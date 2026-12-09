@@ -1,0 +1,22 @@
+{
+ "name": "cs-ko",
+ "runs": [
+  {
+   "tool": "uconv",
+   "args": [
+    "-x",
+    "cs-ko"
+   ],
+   "input": "6d5e1c79ed555354",
+   "input_bytes": 19999991,
+   "input_file": "QA/xlit/TestData/corpora/pool-cs.txt",
+   "sha": "6edc6ef34a71fe6c",
+   "bytes": 27553724,
+   "timings": 1,
+   "min_time": 5.556726416980382,
+   "tool_path": "/Users/cameron/icu-79.1/install/bin/uconv",
+   "when": "2026-12-08 17:39:28"
+  }
+ ],
+ "uconv_id": "cs-ko"
+}

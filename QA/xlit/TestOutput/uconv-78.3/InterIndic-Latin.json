@@ -1,0 +1,22 @@
+{
+ "name": "InterIndic-Latin",
+ "uconv_id": "InterIndic-Latin",
+ "runs": [
+  {
+   "tool": "uconv",
+   "args": [
+    "-x",
+    "InterIndic-Latin"
+   ],
+   "input": "a793574a061c3666",
+   "input_bytes": 19999958,
+   "input_file": "QA/xlit/TestData/corpora/gen-Deva-InterIndic-from-pool-Deva.txt",
+   "sha": "503dffaacdfc6bde",
+   "bytes": 14616464,
+   "timings": 1,
+   "min_time": 0.979170584003441,
+   "tool_path": "/opt/homebrew/opt/icu4c@78/bin/uconv",
+   "when": "2026-12-07 17:09:36"
+  }
+ ]
+}

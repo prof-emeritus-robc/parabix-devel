@@ -1,0 +1,22 @@
+{
+ "name": "kk-ar",
+ "uconv_id": "kk-ar",
+ "runs": [
+  {
+   "tool": "uconv",
+   "args": [
+    "-x",
+    "kk-ar"
+   ],
+   "input": "41f933b2e3a0b3cb",
+   "input_bytes": 19999967,
+   "input_file": "QA/xlit/TestData/corpora/pool-kk.txt",
+   "sha": "aa3a7eb8f95a9329",
+   "bytes": 19236828,
+   "timings": 1,
+   "min_time": 5.242228624993004,
+   "tool_path": "/opt/homebrew/opt/icu4c@78/bin/uconv",
+   "when": "2026-12-04 09:45:15"
+  }
+ ]
+}

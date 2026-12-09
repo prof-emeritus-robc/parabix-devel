@@ -1,0 +1,22 @@
+{
+ "name": "sk_FONIPA-ja",
+ "runs": [
+  {
+   "tool": "uconv",
+   "args": [
+    "-x",
+    "sk_FONIPA-ja"
+   ],
+   "input": "8817d660120331bd",
+   "input_bytes": 19999991,
+   "input_file": "QA/xlit/TestData/corpora/pool-sk_FONIPA.txt",
+   "sha": "73727e50d1ebc86d",
+   "bytes": 32675712,
+   "timings": 1,
+   "min_time": 1.486660375026986,
+   "tool_path": "/Users/cameron/icu-79.1/install/bin/uconv",
+   "when": "2026-12-08 17:55:15"
+  }
+ ],
+ "uconv_id": "sk_FONIPA-ja"
+}

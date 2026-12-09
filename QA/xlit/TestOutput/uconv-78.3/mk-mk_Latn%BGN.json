@@ -1,0 +1,22 @@
+{
+ "name": "mk-mk_Latn/BGN",
+ "uconv_id": "mk-mk_Latn/BGN",
+ "runs": [
+  {
+   "tool": "uconv",
+   "args": [
+    "-x",
+    "mk-mk_Latn/BGN"
+   ],
+   "input": "e2ab3a403032850f",
+   "input_bytes": 19999914,
+   "input_file": "QA/xlit/TestData/corpora/pool-mk.txt",
+   "sha": "2fa8485eb00da200",
+   "bytes": 11023838,
+   "timings": 1,
+   "min_time": 0.8562140410067514,
+   "tool_path": "/opt/homebrew/opt/icu4c@78/bin/uconv",
+   "when": "2026-12-04 08:35:52"
+  }
+ ]
+}

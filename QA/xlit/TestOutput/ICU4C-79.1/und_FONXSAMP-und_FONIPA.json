@@ -1,0 +1,20 @@
+{
+ "name": "und_FONXSAMP-und_FONIPA",
+ "runs": [
+  {
+   "tool": "icu4c",
+   "args": [
+    "--lines"
+   ],
+   "input": "980b9df5a0e48a1d",
+   "input_bytes": 19999973,
+   "input_file": "QA/xlit/TestData/corpora/pool-und_FONXSAMP.txt",
+   "sha": "e2715e0a79fe35d9",
+   "bytes": 25050913,
+   "timings": 1,
+   "min_time": 1.8913448339444585,
+   "tool_path": "build23/bin/xlit",
+   "when": "2026-12-08 17:27:50"
+  }
+ ]
+}

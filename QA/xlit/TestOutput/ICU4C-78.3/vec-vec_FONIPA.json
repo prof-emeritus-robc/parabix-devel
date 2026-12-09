@@ -1,0 +1,20 @@
+{
+ "name": "vec-vec_FONIPA",
+ "runs": [
+  {
+   "tool": "icu4c",
+   "args": [
+    "--lines"
+   ],
+   "input": "e11509db3c99eaba",
+   "input_bytes": 19999991,
+   "input_file": "QA/xlit/TestData/corpora/pool-vec.txt",
+   "sha": "0e2131884b4f8f9d",
+   "bytes": 24367104,
+   "timings": 1,
+   "min_time": 4.904617666034028,
+   "tool_path": "/Users/cameron/parabix-devel/build22/bin/xlit",
+   "when": "2026-12-04 12:18:17"
+  }
+ ]
+}

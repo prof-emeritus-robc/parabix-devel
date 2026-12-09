@@ -1,0 +1,22 @@
+{
+ "name": "Orya-ur",
+ "runs": [
+  {
+   "tool": "uconv",
+   "args": [
+    "-x",
+    "Orya-ur"
+   ],
+   "input": "e913e11432d1f61b",
+   "input_bytes": 19999934,
+   "input_file": "QA/xlit/TestData/corpora/pool-Orya.txt",
+   "sha": "ebb4356d27b2d0cd",
+   "bytes": 12192885,
+   "timings": 1,
+   "min_time": 0.9377334590535611,
+   "tool_path": "/Users/cameron/icu-79.1/install/bin/uconv",
+   "when": "2026-12-08 17:33:41"
+  }
+ ],
+ "uconv_id": "Orya-ur"
+}

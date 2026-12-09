@@ -1,0 +1,20 @@
+{
+ "name": "ro-ro_FONIPA",
+ "runs": [
+  {
+   "tool": "icu4j",
+   "args": [
+    "lines"
+   ],
+   "input": "e7c4cb593bacb3f2",
+   "input_bytes": 19999997,
+   "input_file": "QA/xlit/TestData/corpora/pool-ro.txt",
+   "sha": "4bc65f913dc6518e",
+   "bytes": 21906749,
+   "timings": 1,
+   "min_time": 4.766000375035219,
+   "tool_path": "/Users/cameron/icu4j/icu4j-78.3.jar",
+   "when": "2026-12-04 10:16:23"
+  }
+ ]
+}

@@ -1,0 +1,20 @@
+{
+ "name": "it-ja",
+ "runs": [
+  {
+   "tool": "icu4j",
+   "args": [
+    "lines"
+   ],
+   "input": "2726aaa0d7dd0468",
+   "input_bytes": 19999997,
+   "input_file": "QA/xlit/TestData/corpora/pool-it.txt",
+   "sha": "48ed8a93ccc73114",
+   "bytes": 41740647,
+   "timings": 1,
+   "min_time": 5.478537707938813,
+   "tool_path": "/Users/cameron/icu4j/icu4j-78.3.jar",
+   "when": "2026-12-04 09:42:57"
+  }
+ ]
+}

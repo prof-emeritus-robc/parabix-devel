@@ -1,0 +1,22 @@
+{
+ "name": "cs-ja",
+ "runs": [
+  {
+   "tool": "uconv",
+   "args": [
+    "-x",
+    "cs-ja"
+   ],
+   "input": "6d5e1c79ed555354",
+   "input_bytes": 19999991,
+   "input_file": "QA/xlit/TestData/corpora/pool-cs.txt",
+   "sha": "931ba9a1266b2776",
+   "bytes": 43554071,
+   "timings": 1,
+   "min_time": 2.6130972919636406,
+   "tool_path": "/Users/cameron/icu-79.1/install/bin/uconv",
+   "when": "2026-12-08 17:39:19"
+  }
+ ],
+ "uconv_id": "cs-ja"
+}

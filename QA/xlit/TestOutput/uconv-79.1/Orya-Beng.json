@@ -1,0 +1,22 @@
+{
+ "name": "Orya-Beng",
+ "runs": [
+  {
+   "tool": "uconv",
+   "args": [
+    "-x",
+    "Orya-Beng"
+   ],
+   "input": "e913e11432d1f61b",
+   "input_bytes": 19999934,
+   "input_file": "QA/xlit/TestData/corpora/pool-Orya.txt",
+   "sha": "5d8f6c6842dde30c",
+   "bytes": 20079842,
+   "timings": 1,
+   "min_time": 0.9380698340246454,
+   "tool_path": "/Users/cameron/icu-79.1/install/bin/uconv",
+   "when": "2026-12-08 17:33:21"
+  }
+ ],
+ "uconv_id": "Orya-Beng"
+}

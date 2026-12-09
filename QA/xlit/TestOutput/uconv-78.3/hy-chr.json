@@ -1,0 +1,22 @@
+{
+ "name": "hy-chr",
+ "uconv_id": "hy-chr",
+ "runs": [
+  {
+   "tool": "uconv",
+   "args": [
+    "-x",
+    "hy-chr"
+   ],
+   "input": "d7032f7c79e9d406",
+   "input_bytes": 19999961,
+   "input_file": "QA/xlit/TestData/corpora/pool-hy.txt",
+   "sha": "86d0023fc77b4031",
+   "bytes": 19959481,
+   "timings": 1,
+   "min_time": 3.4156005419790745,
+   "tool_path": "/opt/homebrew/opt/icu4c@78/bin/uconv",
+   "when": "2026-12-04 09:33:42"
+  }
+ ]
+}

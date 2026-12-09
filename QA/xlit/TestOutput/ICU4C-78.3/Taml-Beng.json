@@ -1,0 +1,20 @@
+{
+ "name": "Taml-Beng",
+ "runs": [
+  {
+   "tool": "icu4c",
+   "args": [
+    "--lines"
+   ],
+   "input": "787f26feaf7d11d6",
+   "input_bytes": 19999934,
+   "input_file": "QA/xlit/TestData/corpora/pool-Taml.txt",
+   "sha": "8712eeacfa9dafda",
+   "bytes": 20244980,
+   "timings": 1,
+   "min_time": 1.0531780000310391,
+   "tool_path": "/Users/cameron/parabix-devel/build22/bin/xlit",
+   "when": "2026-12-04 08:44:19"
+  }
+ ]
+}

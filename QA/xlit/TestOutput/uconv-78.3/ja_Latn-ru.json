@@ -1,0 +1,22 @@
+{
+ "name": "ja_Latn-ru",
+ "uconv_id": "ja_Latn-ru",
+ "runs": [
+  {
+   "tool": "uconv",
+   "args": [
+    "-x",
+    "ja_Latn-ru"
+   ],
+   "input": "b05833b987cbc945",
+   "input_bytes": 19999967,
+   "input_file": "QA/xlit/TestData/corpora/pool-ja_Latn.txt",
+   "sha": "0dd774f94b9567dd",
+   "bytes": 32430174,
+   "timings": 1,
+   "min_time": 2.4322485419688746,
+   "tool_path": "/opt/homebrew/opt/icu4c@78/bin/uconv",
+   "when": "2026-12-04 09:43:45"
+  }
+ ]
+}

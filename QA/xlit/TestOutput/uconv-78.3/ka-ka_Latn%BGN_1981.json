@@ -1,0 +1,22 @@
+{
+ "name": "ka-ka_Latn/BGN_1981",
+ "uconv_id": "ka-ka_Latn/BGN_1981",
+ "runs": [
+  {
+   "tool": "uconv",
+   "args": [
+    "-x",
+    "ka-ka_Latn/BGN_1981"
+   ],
+   "input": "c71ed9fdcd231cfd",
+   "input_bytes": 19999876,
+   "input_file": "QA/xlit/TestData/corpora/pool-ka.txt",
+   "sha": "d8c2824766338948",
+   "bytes": 8814136,
+   "timings": 1,
+   "min_time": 0.5472376249963418,
+   "tool_path": "/opt/homebrew/opt/icu4c@78/bin/uconv",
+   "when": "2026-12-04 07:46:47"
+  }
+ ]
+}

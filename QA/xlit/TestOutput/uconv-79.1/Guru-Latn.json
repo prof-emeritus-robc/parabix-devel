@@ -1,0 +1,22 @@
+{
+ "name": "Guru-Latn",
+ "runs": [
+  {
+   "tool": "uconv",
+   "args": [
+    "-x",
+    "Guru-Latn"
+   ],
+   "input": "8462f3f41892ddf5",
+   "input_bytes": 19999801,
+   "input_file": "QA/xlit/TestData/corpora/pool-Guru.txt",
+   "sha": "5f9303e15e02d9c1",
+   "bytes": 10695010,
+   "timings": 1,
+   "min_time": 1.287842667021323,
+   "tool_path": "/Users/cameron/icu-79.1/install/bin/uconv",
+   "when": "2026-12-08 17:22:48"
+  }
+ ],
+ "uconv_id": "Guru-Latn"
+}

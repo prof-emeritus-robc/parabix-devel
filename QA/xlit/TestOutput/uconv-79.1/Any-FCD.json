@@ -1,0 +1,22 @@
+{
+ "name": "Any-FCD",
+ "runs": [
+  {
+   "tool": "uconv",
+   "args": [
+    "-x",
+    "Any-FCD"
+   ],
+   "input": "3473eb30f852c39c",
+   "input_bytes": 19999989,
+   "input_file": "QA/xlit/TestData/corpora/nat-mix.txt",
+   "sha": "91345495b88f971e",
+   "bytes": 20000487,
+   "timings": 1,
+   "min_time": 0.43867095798486844,
+   "tool_path": "/Users/cameron/icu-79.1/install/bin/uconv",
+   "when": "2026-12-08 17:19:57"
+  }
+ ],
+ "uconv_id": "Any-FCD"
+}

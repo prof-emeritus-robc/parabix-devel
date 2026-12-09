@@ -1,0 +1,22 @@
+{
+ "name": "am_Ethi-am_Brai",
+ "uconv_id": "am_Ethi-am_Brai",
+ "runs": [
+  {
+   "tool": "uconv",
+   "args": [
+    "-x",
+    "am_Ethi-am_Brai"
+   ],
+   "input": "434ba89aa882a6a7",
+   "input_bytes": 19999948,
+   "input_file": "QA/xlit/TestData/corpora/pool-am_Ethi.txt",
+   "sha": "7a025ff0210b8a2f",
+   "bytes": 34943019,
+   "timings": 1,
+   "min_time": 0.46422849991358817,
+   "tool_path": "/opt/homebrew/opt/icu4c@78/bin/uconv",
+   "when": "2026-12-04 08:50:18"
+  }
+ ]
+}

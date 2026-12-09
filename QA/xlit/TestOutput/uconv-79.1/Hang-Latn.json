@@ -1,0 +1,22 @@
+{
+ "name": "Hang-Latn",
+ "runs": [
+  {
+   "tool": "uconv",
+   "args": [
+    "-x",
+    "Hang-Latn"
+   ],
+   "input": "3468ecacad0855e6",
+   "input_bytes": 19999679,
+   "input_file": "QA/xlit/TestData/corpora/nat-ko.txt",
+   "sha": "0e6ab0da0277e399",
+   "bytes": 19653415,
+   "timings": 1,
+   "min_time": 1.705428417015355,
+   "tool_path": "/Users/cameron/icu-79.1/install/bin/uconv",
+   "when": "2026-12-08 17:25:49"
+  }
+ ],
+ "uconv_id": "Hang-Latn"
+}

@@ -1,0 +1,20 @@
+{
+ "name": "zh_Latn_PINYIN-ru",
+ "runs": [
+  {
+   "tool": "icu4c",
+   "args": [
+    "--lines"
+   ],
+   "input": "0c73a7553296d44a",
+   "input_bytes": 19999934,
+   "input_file": "QA/xlit/TestData/corpora/pool-zh_Latn_PINYIN.txt",
+   "sha": "d244fade6f305859",
+   "bytes": 32354373,
+   "timings": 1,
+   "min_time": 3.0771847080322914,
+   "tool_path": "build23/bin/xlit",
+   "when": "2026-12-08 18:00:38"
+  }
+ ]
+}

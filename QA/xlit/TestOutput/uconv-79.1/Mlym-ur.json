@@ -1,0 +1,22 @@
+{
+ "name": "Mlym-ur",
+ "runs": [
+  {
+   "tool": "uconv",
+   "args": [
+    "-x",
+    "Mlym-ur"
+   ],
+   "input": "b38dd522d2daee96",
+   "input_bytes": 19999843,
+   "input_file": "QA/xlit/TestData/corpora/pool-Mlym.txt",
+   "sha": "4dd1920e30411fbb",
+   "bytes": 13326292,
+   "timings": 1,
+   "min_time": 0.9908101659966633,
+   "tool_path": "/Users/cameron/icu-79.1/install/bin/uconv",
+   "when": "2026-12-08 17:33:05"
+  }
+ ],
+ "uconv_id": "Mlym-ur"
+}

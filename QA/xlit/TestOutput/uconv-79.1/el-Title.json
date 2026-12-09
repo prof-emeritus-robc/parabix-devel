@@ -1,0 +1,22 @@
+{
+ "name": "el-Title",
+ "runs": [
+  {
+   "tool": "uconv",
+   "args": [
+    "-x",
+    "el-Title"
+   ],
+   "input": "6a7d94f47c358bf1",
+   "input_bytes": 19999840,
+   "input_file": "QA/xlit/TestData/corpora/nat-el.txt",
+   "sha": "042847ebe72bde26",
+   "bytes": 19999841,
+   "timings": 1,
+   "min_time": 4.022666125034448,
+   "tool_path": "/Users/cameron/icu-79.1/install/bin/uconv",
+   "when": "2026-12-08 17:40:13"
+  }
+ ],
+ "uconv_id": "el-Title"
+}

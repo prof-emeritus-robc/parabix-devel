@@ -1,0 +1,22 @@
+{
+ "name": "Taml-ur",
+ "runs": [
+  {
+   "tool": "uconv",
+   "args": [
+    "-x",
+    "Taml-ur"
+   ],
+   "input": "787f26feaf7d11d6",
+   "input_bytes": 19999934,
+   "input_file": "QA/xlit/TestData/corpora/pool-Taml.txt",
+   "sha": "1cc91510f4abe297",
+   "bytes": 12717072,
+   "timings": 1,
+   "min_time": 0.9254492079489864,
+   "tool_path": "/Users/cameron/icu-79.1/install/bin/uconv",
+   "when": "2026-12-08 17:34:23"
+  }
+ ],
+ "uconv_id": "Taml-ur"
+}

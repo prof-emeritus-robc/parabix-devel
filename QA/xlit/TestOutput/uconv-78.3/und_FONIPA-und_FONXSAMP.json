@@ -1,0 +1,22 @@
+{
+ "name": "und_FONIPA-und_FONXSAMP",
+ "uconv_id": "und_FONIPA-und_FONXSAMP",
+ "runs": [
+  {
+   "tool": "uconv",
+   "args": [
+    "-x",
+    "und_FONIPA-und_FONXSAMP"
+   ],
+   "input": "e732169741affda7",
+   "input_bytes": 19999970,
+   "input_file": "QA/xlit/TestData/corpora/pool-und_FONIPA.txt",
+   "sha": "a0b6c55784dbec91",
+   "bytes": 15981109,
+   "timings": 1,
+   "min_time": 1.3864017500309274,
+   "tool_path": "/opt/homebrew/opt/icu4c@78/bin/uconv",
+   "when": "2026-12-04 08:12:17"
+  }
+ ]
+}

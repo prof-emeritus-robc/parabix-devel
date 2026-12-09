@@ -1,0 +1,22 @@
+{
+ "name": "Mlym-Beng",
+ "uconv_id": "Mlym-Beng",
+ "runs": [
+  {
+   "tool": "uconv",
+   "args": [
+    "-x",
+    "Mlym-Beng"
+   ],
+   "input": "b38dd522d2daee96",
+   "input_bytes": 19999843,
+   "input_file": "QA/xlit/TestData/corpora/pool-Mlym.txt",
+   "sha": "1e698d613d66a59e",
+   "bytes": 20166454,
+   "timings": 1,
+   "min_time": 1.0914562090765685,
+   "tool_path": "/opt/homebrew/opt/icu4c@78/bin/uconv",
+   "when": "2026-12-04 08:36:10"
+  }
+ ]
+}

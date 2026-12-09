@@ -1,0 +1,20 @@
+{
+ "name": "Mlym-Orya",
+ "runs": [
+  {
+   "tool": "icu4c",
+   "args": [
+    "--lines"
+   ],
+   "input": "b38dd522d2daee96",
+   "input_bytes": 19999843,
+   "input_file": "QA/xlit/TestData/corpora/pool-Mlym.txt",
+   "sha": "d15e186adb85c34a",
+   "bytes": 20169745,
+   "timings": 1,
+   "min_time": 1.0718857920146547,
+   "tool_path": "build23/bin/xlit",
+   "when": "2026-12-08 17:33:00"
+  }
+ ]
+}

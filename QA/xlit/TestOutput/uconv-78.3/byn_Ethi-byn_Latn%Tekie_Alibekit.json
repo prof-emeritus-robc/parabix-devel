@@ -1,0 +1,22 @@
+{
+ "name": "byn_Ethi-byn_Latn/Tekie_Alibekit",
+ "uconv_id": "byn_Ethi-byn_Latn/Tekie_Alibekit",
+ "runs": [
+  {
+   "tool": "uconv",
+   "args": [
+    "-x",
+    "byn_Ethi-byn_Latn/Tekie_Alibekit"
+   ],
+   "input": "f9aed83996a3ce3d",
+   "input_bytes": 19999927,
+   "input_file": "QA/xlit/TestData/corpora/pool-byn_Ethi.txt",
+   "sha": "82e60c3f47111f34",
+   "bytes": 17925329,
+   "timings": 1,
+   "min_time": 0.7777375419391319,
+   "tool_path": "/opt/homebrew/opt/icu4c@78/bin/uconv",
+   "when": "2026-12-04 09:01:40"
+  }
+ ]
+}

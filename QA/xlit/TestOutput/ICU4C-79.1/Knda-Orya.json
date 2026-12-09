@@ -1,0 +1,20 @@
+{
+ "name": "Knda-Orya",
+ "runs": [
+  {
+   "tool": "icu4c",
+   "args": [
+    "--lines"
+   ],
+   "input": "a5a3ff16c72f04b1",
+   "input_bytes": 19999794,
+   "input_file": "QA/xlit/TestData/corpora/pool-Knda.txt",
+   "sha": "236e0e2e35b2a70e",
+   "bytes": 19999794,
+   "timings": 1,
+   "min_time": 1.1050158750149421,
+   "tool_path": "build23/bin/xlit",
+   "when": "2026-12-08 17:28:40"
+  }
+ ]
+}

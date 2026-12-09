@@ -1,0 +1,20 @@
+{
+ "name": "Latin-InterIndic",
+ "runs": [
+  {
+   "tool": "icu4c",
+   "args": [
+    "--lines"
+   ],
+   "input": "2b5c8bb75730bc3d",
+   "input_bytes": 19999968,
+   "input_file": "QA/xlit/TestData/corpora/nat-en.txt",
+   "sha": "c41e0a1bd876debc",
+   "bytes": 58333133,
+   "timings": 1,
+   "min_time": 6.0237581669935025,
+   "tool_path": "build23/bin/xlit",
+   "when": "2026-12-08 17:30:55"
+  }
+ ]
+}

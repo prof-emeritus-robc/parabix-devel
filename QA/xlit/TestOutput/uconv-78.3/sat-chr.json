@@ -1,0 +1,22 @@
+{
+ "name": "sat-chr",
+ "uconv_id": "sat-chr",
+ "runs": [
+  {
+   "tool": "uconv",
+   "args": [
+    "-x",
+    "sat-chr"
+   ],
+   "input": "f82ad3caa3bcce0f",
+   "input_bytes": 19999851,
+   "input_file": "QA/xlit/TestData/corpora/pool-sat.txt",
+   "sha": "960f2fd2afaaf9fa",
+   "bytes": 12337348,
+   "timings": 1,
+   "min_time": 2.662048416910693,
+   "tool_path": "/opt/homebrew/opt/icu4c@78/bin/uconv",
+   "when": "2026-12-04 10:19:19"
+  }
+ ]
+}

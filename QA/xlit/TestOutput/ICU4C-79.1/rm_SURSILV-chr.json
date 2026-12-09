@@ -1,0 +1,20 @@
+{
+ "name": "rm_SURSILV-chr",
+ "runs": [
+  {
+   "tool": "icu4c",
+   "args": [
+    "--lines"
+   ],
+   "input": "958224f704b3dca0",
+   "input_bytes": 19999998,
+   "input_file": "QA/xlit/TestData/corpora/pool-rm_SURSILV.txt",
+   "sha": "d6665a53ddf2fb20",
+   "bytes": 34094339,
+   "timings": 1,
+   "min_time": 6.1827205829904415,
+   "tool_path": "build23/bin/xlit",
+   "when": "2026-12-08 17:51:15"
+  }
+ ]
+}

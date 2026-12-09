@@ -24,6 +24,9 @@ class ICUTransform {
 public:
     //  Whether xlit was built with ICU.
     static bool available();
+    //  The version of the ICU library loaded (u_getVersion, e.g. "79.1"), or
+    //  "" without ICU.
+    static std::string version();
     //  Registers a transform made from rules (the tRule text of a CLDR file),
     //  in a direction, as the name given (for the rules that invoke it), or
     //  gives the reason why not.

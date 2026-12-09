@@ -1,0 +1,22 @@
+{
+ "name": "xh-ar",
+ "uconv_id": "xh-ar",
+ "runs": [
+  {
+   "tool": "uconv",
+   "args": [
+    "-x",
+    "xh-ar"
+   ],
+   "input": "fe2108272af676a1",
+   "input_bytes": 19999920,
+   "input_file": "QA/xlit/TestData/corpora/pool-xh.txt",
+   "sha": "30a7deb4c25779bd",
+   "bytes": 39454613,
+   "timings": 1,
+   "min_time": 8.101542709046043,
+   "tool_path": "/opt/homebrew/opt/icu4c@78/bin/uconv",
+   "when": "2026-12-04 12:20:00"
+  }
+ ]
+}

@@ -1,0 +1,22 @@
+{
+ "name": "Latn-Telu",
+ "runs": [
+  {
+   "tool": "uconv",
+   "args": [
+    "-x",
+    "Latn-Telu"
+   ],
+   "input": "2b5c8bb75730bc3d",
+   "input_bytes": 19999968,
+   "input_file": "QA/xlit/TestData/corpora/nat-en.txt",
+   "sha": "d0da4d728c60e881",
+   "bytes": 58971064,
+   "timings": 1,
+   "min_time": 6.6352383340126835,
+   "tool_path": "/Users/cameron/icu-79.1/install/bin/uconv",
+   "when": "2026-12-08 17:32:25"
+  }
+ ],
+ "uconv_id": "Latn-Telu"
+}

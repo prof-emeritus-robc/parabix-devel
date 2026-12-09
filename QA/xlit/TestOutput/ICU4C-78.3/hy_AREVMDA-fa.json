@@ -1,0 +1,20 @@
+{
+ "name": "hy_AREVMDA-fa",
+ "runs": [
+  {
+   "tool": "icu4c",
+   "args": [
+    "--lines"
+   ],
+   "input": "0eec21bcbda5b954",
+   "input_bytes": 19999974,
+   "input_file": "QA/xlit/TestData/corpora/pool-hy_AREVMDA.txt",
+   "sha": "52a55b9ef4a76c05",
+   "bytes": 19649102,
+   "timings": 1,
+   "min_time": 3.0815303339622915,
+   "tool_path": "/Users/cameron/parabix-devel/build22/bin/xlit",
+   "when": "2026-12-04 09:37:35"
+  }
+ ]
+}

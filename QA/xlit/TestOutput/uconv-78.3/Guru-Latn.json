@@ -1,0 +1,22 @@
+{
+ "name": "Guru-Latn",
+ "uconv_id": "Guru-Latn",
+ "runs": [
+  {
+   "tool": "uconv",
+   "args": [
+    "-x",
+    "Guru-Latn"
+   ],
+   "input": "8462f3f41892ddf5",
+   "input_bytes": 19999801,
+   "input_file": "QA/xlit/TestData/corpora/pool-Guru.txt",
+   "sha": "5f9303e15e02d9c1",
+   "bytes": 10695010,
+   "timings": 1,
+   "min_time": 1.6489684580592439,
+   "tool_path": "/opt/homebrew/opt/icu4c@78/bin/uconv",
+   "when": "2026-12-04 07:52:33"
+  }
+ ]
+}

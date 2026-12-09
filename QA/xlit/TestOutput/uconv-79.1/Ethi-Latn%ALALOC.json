@@ -1,0 +1,22 @@
+{
+ "name": "Ethi-Latn/ALALOC",
+ "runs": [
+  {
+   "tool": "uconv",
+   "args": [
+    "-x",
+    "Ethi-Latn/ALALOC"
+   ],
+   "input": "3a3c18acdab28570",
+   "input_bytes": 19999863,
+   "input_file": "QA/xlit/TestData/corpora/pool-Ethi.txt",
+   "sha": "e6d96285ef4683c2",
+   "bytes": 15362721,
+   "timings": 1,
+   "min_time": 0.8880409579724073,
+   "tool_path": "/Users/cameron/icu-79.1/install/bin/uconv",
+   "when": "2026-12-08 17:57:44"
+  }
+ ],
+ "uconv_id": "Ethi-Latn/ALALOC"
+}

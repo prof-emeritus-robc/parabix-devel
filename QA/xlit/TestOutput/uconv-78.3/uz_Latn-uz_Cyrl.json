@@ -1,0 +1,22 @@
+{
+ "name": "uz_Latn-uz_Cyrl",
+ "uconv_id": "uz_Latn-uz_Cyrl",
+ "runs": [
+  {
+   "tool": "uconv",
+   "args": [
+    "-x",
+    "uz_Latn-uz_Cyrl"
+   ],
+   "input": "368ac9bdfcc610c3",
+   "input_bytes": 19999996,
+   "input_file": "QA/xlit/TestData/corpora/nat-tr.txt",
+   "sha": "2e3e8b7af3be534e",
+   "bytes": 33818303,
+   "timings": 1,
+   "min_time": 1.8790497919544578,
+   "tool_path": "/opt/homebrew/opt/icu4c@78/bin/uconv",
+   "when": "2026-12-04 12:17:54"
+  }
+ ]
+}

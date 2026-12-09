@@ -1,0 +1,22 @@
+{
+ "name": "tlh-tlh_FONIPA",
+ "uconv_id": "tlh-tlh_FONIPA",
+ "runs": [
+  {
+   "tool": "uconv",
+   "args": [
+    "-x",
+    "tlh-tlh_FONIPA"
+   ],
+   "input": "2129188cd9dc31b2",
+   "input_bytes": 19999945,
+   "input_file": "QA/xlit/TestData/corpora/pool-tlh.txt",
+   "sha": "55be5a949f1326b2",
+   "bytes": 34883207,
+   "timings": 1,
+   "min_time": 2.07506295805797,
+   "tool_path": "/opt/homebrew/opt/icu4c@78/bin/uconv",
+   "when": "2026-12-04 10:33:38"
+  }
+ ]
+}

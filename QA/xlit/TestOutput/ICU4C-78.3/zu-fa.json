@@ -1,0 +1,20 @@
+{
+ "name": "zu-fa",
+ "runs": [
+  {
+   "tool": "icu4c",
+   "args": [
+    "--lines"
+   ],
+   "input": "0f871e0edf116155",
+   "input_bytes": 19999968,
+   "input_file": "QA/xlit/TestData/corpora/pool-zu.txt",
+   "sha": "beaaa0a0f0ddbabd",
+   "bytes": 39232758,
+   "timings": 1,
+   "min_time": 5.353857334004715,
+   "tool_path": "/Users/cameron/parabix-devel/build22/bin/xlit",
+   "when": "2026-12-04 12:26:49"
+  }
+ ]
+}

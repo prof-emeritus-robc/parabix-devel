@@ -1,0 +1,22 @@
+{
+ "name": "Name-Any",
+ "uconv_id": "Name-Any",
+ "runs": [
+  {
+   "tool": "uconv",
+   "args": [
+    "-x",
+    "Name-Any"
+   ],
+   "input": "e4ed38c336ce7fe1",
+   "input_bytes": 19998830,
+   "input_file": "QA/xlit/TestData/corpora/gen-Any-Name-from-nat-mix1.txt",
+   "sha": "78de5c23843ecd3a",
+   "bytes": 1177603,
+   "timings": 1,
+   "min_time": 2.0996356660034508,
+   "tool_path": "/opt/homebrew/opt/icu4c@78/bin/uconv",
+   "when": "2026-12-04 07:03:52"
+  }
+ ]
+}

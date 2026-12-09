@@ -1,0 +1,22 @@
+{
+ "name": "Ethi-sgw_Ethi/Gurage_2013",
+ "runs": [
+  {
+   "tool": "uconv",
+   "args": [
+    "-x",
+    "Ethi-sgw_Ethi/Gurage_2013"
+   ],
+   "input": "3a3c18acdab28570",
+   "input_bytes": 19999863,
+   "input_file": "QA/xlit/TestData/corpora/pool-Ethi.txt",
+   "sha": "0383c10ff034271e",
+   "bytes": 19999863,
+   "timings": 1,
+   "min_time": 0.1409565830253996,
+   "tool_path": "/Users/cameron/icu-79.1/install/bin/uconv",
+   "when": "2026-12-08 17:53:22"
+  }
+ ],
+ "uconv_id": "Ethi-sgw_Ethi/Gurage_2013"
+}

@@ -1,0 +1,22 @@
+{
+ "name": "Spacedhan-Han",
+ "uconv_id": "Spacedhan-Han",
+ "runs": [
+  {
+   "tool": "uconv",
+   "args": [
+    "-x",
+    "Spacedhan-Han"
+   ],
+   "input": "35113b2f535d0d77",
+   "input_bytes": 19999407,
+   "input_file": "QA/xlit/TestData/corpora/gen-Han-Spacedhan-from-nat-zh.txt",
+   "sha": "b1f0b853831beb46",
+   "bytes": 38281594,
+   "timings": 1,
+   "min_time": 0.9189176670042798,
+   "tool_path": "/opt/homebrew/opt/icu4c@78/bin/uconv",
+   "when": "2026-12-07 17:05:23"
+  }
+ ]
+}

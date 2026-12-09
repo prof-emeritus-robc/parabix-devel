@@ -1,0 +1,20 @@
+{
+ "name": "Mlym-Telu",
+ "runs": [
+  {
+   "tool": "icu4c",
+   "args": [
+    "--lines"
+   ],
+   "input": "b38dd522d2daee96",
+   "input_bytes": 19999843,
+   "input_file": "QA/xlit/TestData/corpora/pool-Mlym.txt",
+   "sha": "95801683696f0bca",
+   "bytes": 20304778,
+   "timings": 1,
+   "min_time": 1.1040813750005327,
+   "tool_path": "build23/bin/xlit",
+   "when": "2026-12-08 17:33:04"
+  }
+ ]
+}

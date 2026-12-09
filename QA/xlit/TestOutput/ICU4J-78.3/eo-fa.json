@@ -1,0 +1,20 @@
+{
+ "name": "eo-fa",
+ "runs": [
+  {
+   "tool": "icu4j",
+   "args": [
+    "lines"
+   ],
+   "input": "fed631cc3c999749",
+   "input_bytes": 19999982,
+   "input_file": "QA/xlit/TestData/corpora/pool-eo.txt",
+   "sha": "875f08a7102c6e10",
+   "bytes": 37842053,
+   "timings": 1,
+   "min_time": 9.169607665971853,
+   "tool_path": "/Users/cameron/icu4j/icu4j-78.3.jar",
+   "when": "2026-12-04 09:19:16"
+  }
+ ]
+}

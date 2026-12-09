@@ -1,0 +1,22 @@
+{
+ "name": "zu-am",
+ "uconv_id": "zu-am",
+ "runs": [
+  {
+   "tool": "uconv",
+   "args": [
+    "-x",
+    "zu-am"
+   ],
+   "input": "0f871e0edf116155",
+   "input_bytes": 19999968,
+   "input_file": "QA/xlit/TestData/corpora/pool-zu.txt",
+   "sha": "14c03ba1424e1e36",
+   "bytes": 33161405,
+   "timings": 1,
+   "min_time": 12.598067792016082,
+   "tool_path": "/opt/homebrew/opt/icu4c@78/bin/uconv",
+   "when": "2026-12-04 12:23:30"
+  }
+ ]
+}

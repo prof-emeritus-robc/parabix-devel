@@ -1,0 +1,20 @@
+{
+ "name": "ro-am",
+ "runs": [
+  {
+   "tool": "icu4c",
+   "args": [
+    "--lines"
+   ],
+   "input": "e7c4cb593bacb3f2",
+   "input_bytes": 19999997,
+   "input_file": "QA/xlit/TestData/corpora/pool-ro.txt",
+   "sha": "2556c6aa8b428981",
+   "bytes": 32022459,
+   "timings": 1,
+   "min_time": 12.648911250056699,
+   "tool_path": "/Users/cameron/parabix-devel/build22/bin/xlit",
+   "when": "2026-12-04 10:11:52"
+  }
+ ]
+}

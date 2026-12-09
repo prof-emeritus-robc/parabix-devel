@@ -23259,6 +23259,12 @@ int main(int argc, char *argv[]) {
 }
 
 static int run(int argc, char *argv[]) {
+    //  The ICU of --use-ICU, for the run caches of xlit_icu_survey.py (by version).
+    if (xlit::ICUTransform::available()) {
+        llvm::cl::AddExtraVersionPrinter([](llvm::raw_ostream & outs) {
+            outs << "ICU version " << xlit::ICUTransform::version() << "\n";
+        });
+    }
     codegen::ParseCommandLineOptions(argc, argv, {&XlitOptions, &toolio::InputOutputOptions, &codegen::InputErrorOptions, &FocusedTransformOptions(), &codegen::JIT_InfoOptions, &codegen::InstrumentationOptions});
     if (TimePhases) xlit::enablePhaseTiming();
     if (!checkUseICUForm()) return 1;

@@ -1,0 +1,20 @@
+{
+ "name": "ky-fa",
+ "runs": [
+  {
+   "tool": "icu4c",
+   "args": [
+    "--lines"
+   ],
+   "input": "058a8a6a2976f417",
+   "input_bytes": 19999903,
+   "input_file": "QA/xlit/TestData/corpora/pool-ky.txt",
+   "sha": "1abc7538831f7a3a",
+   "bytes": 20698708,
+   "timings": 1,
+   "min_time": 3.2860518329543993,
+   "tool_path": "/Users/cameron/parabix-devel/build22/bin/xlit",
+   "when": "2026-12-04 09:49:59"
+  }
+ ]
+}

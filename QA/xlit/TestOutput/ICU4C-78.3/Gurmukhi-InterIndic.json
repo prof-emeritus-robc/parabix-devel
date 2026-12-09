@@ -1,0 +1,20 @@
+{
+ "name": "Gurmukhi-InterIndic",
+ "runs": [
+  {
+   "tool": "icu4c",
+   "args": [
+    "--lines"
+   ],
+   "input": "8462f3f41892ddf5",
+   "input_bytes": 19999801,
+   "input_file": "QA/xlit/TestData/corpora/pool-Guru.txt",
+   "sha": "38935fe6f3988974",
+   "bytes": 19779631,
+   "timings": 1,
+   "min_time": 0.3280036250362173,
+   "tool_path": "/Users/cameron/parabix-devel/build22/bin/xlit",
+   "when": "2026-12-04 07:52:18"
+  }
+ ]
+}

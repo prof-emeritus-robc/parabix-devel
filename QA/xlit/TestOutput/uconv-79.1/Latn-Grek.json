@@ -1,0 +1,22 @@
+{
+ "name": "Latn-Grek",
+ "runs": [
+  {
+   "tool": "uconv",
+   "args": [
+    "-x",
+    "Latn-Grek"
+   ],
+   "input": "2b5c8bb75730bc3d",
+   "input_bytes": 19999968,
+   "input_file": "QA/xlit/TestData/corpora/nat-en.txt",
+   "sha": "a97f0b4473567dc7",
+   "bytes": 35003955,
+   "timings": 1,
+   "min_time": 3.3397667089593597,
+   "tool_path": "/Users/cameron/icu-79.1/install/bin/uconv",
+   "when": "2026-12-08 17:22:00"
+  }
+ ],
+ "uconv_id": "Latn-Grek"
+}

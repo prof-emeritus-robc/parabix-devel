@@ -1,0 +1,20 @@
+{
+ "name": "hy_AREVMDA-hy_AREVMDA_FONIPA",
+ "runs": [
+  {
+   "tool": "icu4c",
+   "args": [
+    "--lines"
+   ],
+   "input": "0eec21bcbda5b954",
+   "input_bytes": 19999974,
+   "input_file": "QA/xlit/TestData/corpora/pool-hy_AREVMDA.txt",
+   "sha": "8f0d9621f8dda77e",
+   "bytes": 16146587,
+   "timings": 1,
+   "min_time": 0.8521913340082392,
+   "tool_path": "build23/bin/xlit",
+   "when": "2026-12-08 17:45:15"
+  }
+ ]
+}

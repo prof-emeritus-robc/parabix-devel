@@ -1,0 +1,64 @@
+{
+ "name": "Bopo-Latn",
+ "runs": [
+  {
+   "tool": "icu4j",
+   "args": [
+    "lines"
+   ],
+   "input": "454ffbbf1ffc9167",
+   "input_bytes": 19999949,
+   "input_file": "QA/xlit/TestData/corpora/gen-Latn-Bopo-from-nat-en.txt",
+   "sha": "5a2c89bf159becd1",
+   "bytes": 8095233,
+   "timings": 1,
+   "min_time": 4.885509000043385,
+   "tool_path": "/Users/cameron/icu4j/icu4j-78.3.jar",
+   "when": "2026-12-07 17:10:07"
+  },
+  {
+   "tool": "icu4j",
+   "args": [
+    "pieces"
+   ],
+   "input": "454ffbbf1ffc9167",
+   "input_bytes": 19999949,
+   "input_file": "QA/xlit/TestData/corpora/gen-Latn-Bopo-from-nat-en.txt",
+   "sha": "5a2c89bf159becd1",
+   "bytes": 8095233,
+   "timings": 0,
+   "tool_path": "/Users/cameron/icu4j/icu4j-78.3.jar",
+   "when": "2026-12-04 13:08:35"
+  },
+  {
+   "tool": "icu4j",
+   "args": [
+    "lines",
+    "data=Bopo-Latn"
+   ],
+   "input": "454ffbbf1ffc9167",
+   "input_bytes": 19999949,
+   "input_file": "QA/xlit/TestData/corpora/gen-Latn-Bopo-from-nat-en.txt",
+   "sha": "5a2c89bf159becd1",
+   "bytes": 8095233,
+   "timings": 0,
+   "tool_path": "/Users/cameron/icu4j/icu4j-78.3.jar",
+   "when": "2026-12-04 13:08:40"
+  },
+  {
+   "tool": "icu4j",
+   "args": [
+    "pieces",
+    "data=Bopo-Latn"
+   ],
+   "input": "454ffbbf1ffc9167",
+   "input_bytes": 19999949,
+   "input_file": "QA/xlit/TestData/corpora/gen-Latn-Bopo-from-nat-en.txt",
+   "sha": "5a2c89bf159becd1",
+   "bytes": 8095233,
+   "timings": 0,
+   "tool_path": "/Users/cameron/icu4j/icu4j-78.3.jar",
+   "when": "2026-12-04 13:08:46"
+  }
+ ]
+}

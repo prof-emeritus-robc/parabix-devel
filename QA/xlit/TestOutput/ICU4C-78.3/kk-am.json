@@ -1,0 +1,20 @@
+{
+ "name": "kk-am",
+ "runs": [
+  {
+   "tool": "icu4c",
+   "args": [
+    "--lines"
+   ],
+   "input": "41f933b2e3a0b3cb",
+   "input_bytes": 19999967,
+   "input_file": "QA/xlit/TestData/corpora/pool-kk.txt",
+   "sha": "c6715dbc324951ba",
+   "bytes": 22045786,
+   "timings": 1,
+   "min_time": 7.801729417056777,
+   "tool_path": "/Users/cameron/parabix-devel/build22/bin/xlit",
+   "when": "2026-12-04 09:44:19"
+  }
+ ]
+}

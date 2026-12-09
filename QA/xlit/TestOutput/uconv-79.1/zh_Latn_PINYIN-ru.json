@@ -1,0 +1,22 @@
+{
+ "name": "zh_Latn_PINYIN-ru",
+ "runs": [
+  {
+   "tool": "uconv",
+   "args": [
+    "-x",
+    "zh_Latn_PINYIN-ru"
+   ],
+   "input": "0c73a7553296d44a",
+   "input_bytes": 19999934,
+   "input_file": "QA/xlit/TestData/corpora/pool-zh_Latn_PINYIN.txt",
+   "sha": "d244fade6f305859",
+   "bytes": 32354373,
+   "timings": 1,
+   "min_time": 2.503286583989393,
+   "tool_path": "/Users/cameron/icu-79.1/install/bin/uconv",
+   "when": "2026-12-08 18:00:35"
+  }
+ ],
+ "uconv_id": "zh_Latn_PINYIN-ru"
+}

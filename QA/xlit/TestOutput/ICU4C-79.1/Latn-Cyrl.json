@@ -1,0 +1,20 @@
+{
+ "name": "Latn-Cyrl",
+ "runs": [
+  {
+   "tool": "icu4c",
+   "args": [
+    "--lines"
+   ],
+   "input": "2b5c8bb75730bc3d",
+   "input_bytes": 19999968,
+   "input_file": "QA/xlit/TestData/corpora/nat-en.txt",
+   "sha": "852f18475b7d2257",
+   "bytes": 35181601,
+   "timings": 1,
+   "min_time": 2.2379987919703126,
+   "tool_path": "build23/bin/xlit",
+   "when": "2026-12-08 17:21:23"
+  }
+ ]
+}

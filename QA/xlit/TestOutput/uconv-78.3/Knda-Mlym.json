@@ -1,0 +1,22 @@
+{
+ "name": "Knda-Mlym",
+ "uconv_id": "Knda-Mlym",
+ "runs": [
+  {
+   "tool": "uconv",
+   "args": [
+    "-x",
+    "Knda-Mlym"
+   ],
+   "input": "a5a3ff16c72f04b1",
+   "input_bytes": 19999794,
+   "input_file": "QA/xlit/TestData/corpora/pool-Knda.txt",
+   "sha": "8980934ea837879d",
+   "bytes": 19995165,
+   "timings": 1,
+   "min_time": 1.1451654579723254,
+   "tool_path": "/opt/homebrew/opt/icu4c@78/bin/uconv",
+   "when": "2026-12-04 08:19:06"
+  }
+ ]
+}

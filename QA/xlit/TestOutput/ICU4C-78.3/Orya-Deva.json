@@ -1,0 +1,20 @@
+{
+ "name": "Orya-Deva",
+ "runs": [
+  {
+   "tool": "icu4c",
+   "args": [
+    "--lines"
+   ],
+   "input": "e913e11432d1f61b",
+   "input_bytes": 19999934,
+   "input_file": "QA/xlit/TestData/corpora/pool-Orya.txt",
+   "sha": "55996cfa97ec30d9",
+   "bytes": 20079842,
+   "timings": 1,
+   "min_time": 1.1266737090190873,
+   "tool_path": "/Users/cameron/parabix-devel/build22/bin/xlit",
+   "when": "2026-12-04 08:39:37"
+  }
+ ]
+}

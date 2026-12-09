@@ -1,0 +1,22 @@
+{
+ "name": "my-ar",
+ "uconv_id": "my-ar",
+ "runs": [
+  {
+   "tool": "uconv",
+   "args": [
+    "-x",
+    "my-ar"
+   ],
+   "input": "cd612379989eb7d9",
+   "input_bytes": 19999923,
+   "input_file": "QA/xlit/TestData/corpora/pool-my.txt",
+   "sha": "08cc549f6c73f426",
+   "bytes": 12320305,
+   "timings": 1,
+   "min_time": 5.991171375033446,
+   "tool_path": "/opt/homebrew/opt/icu4c@78/bin/uconv",
+   "when": "2026-12-04 09:54:17"
+  }
+ ]
+}

@@ -1,0 +1,22 @@
+{
+ "name": "Hani-Latn",
+ "runs": [
+  {
+   "tool": "uconv",
+   "args": [
+    "-x",
+    "Hani-Latn"
+   ],
+   "input": "15b47f2ced347d3b",
+   "input_bytes": 19999984,
+   "input_file": "QA/xlit/TestData/corpora/nat-zh.txt",
+   "sha": "475dc5fa35a077fa",
+   "bytes": 27162744,
+   "timings": 1,
+   "min_time": 36.095350666029844,
+   "tool_path": "/Users/cameron/icu-79.1/install/bin/uconv",
+   "when": "2026-12-08 17:24:57"
+  }
+ ],
+ "uconv_id": "Hani-Latn"
+}

@@ -1,0 +1,22 @@
+{
+ "name": "Knda-Orya",
+ "runs": [
+  {
+   "tool": "uconv",
+   "args": [
+    "-x",
+    "Knda-Orya"
+   ],
+   "input": "a5a3ff16c72f04b1",
+   "input_bytes": 19999794,
+   "input_file": "QA/xlit/TestData/corpora/pool-Knda.txt",
+   "sha": "236e0e2e35b2a70e",
+   "bytes": 19999794,
+   "timings": 1,
+   "min_time": 0.9555073750088923,
+   "tool_path": "/Users/cameron/icu-79.1/install/bin/uconv",
+   "when": "2026-12-08 17:28:39"
+  }
+ ],
+ "uconv_id": "Knda-Orya"
+}

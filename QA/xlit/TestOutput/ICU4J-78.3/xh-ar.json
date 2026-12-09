@@ -1,0 +1,20 @@
+{
+ "name": "xh-ar",
+ "runs": [
+  {
+   "tool": "icu4j",
+   "args": [
+    "lines"
+   ],
+   "input": "fe2108272af676a1",
+   "input_bytes": 19999920,
+   "input_file": "QA/xlit/TestData/corpora/pool-xh.txt",
+   "sha": "30a7deb4c25779bd",
+   "bytes": 39454613,
+   "timings": 1,
+   "min_time": 12.289719666005112,
+   "tool_path": "/Users/cameron/icu4j/icu4j-78.3.jar",
+   "when": "2026-12-04 12:20:21"
+  }
+ ]
+}

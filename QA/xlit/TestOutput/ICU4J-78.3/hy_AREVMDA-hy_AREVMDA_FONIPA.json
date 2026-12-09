@@ -1,0 +1,20 @@
+{
+ "name": "hy_AREVMDA-hy_AREVMDA_FONIPA",
+ "runs": [
+  {
+   "tool": "icu4j",
+   "args": [
+    "lines"
+   ],
+   "input": "0eec21bcbda5b954",
+   "input_bytes": 19999974,
+   "input_file": "QA/xlit/TestData/corpora/pool-hy_AREVMDA.txt",
+   "sha": "8f0d9621f8dda77e",
+   "bytes": 16146587,
+   "timings": 1,
+   "min_time": 1.6389419590122998,
+   "tool_path": "/Users/cameron/icu4j/icu4j-78.3.jar",
+   "when": "2026-12-04 09:38:00"
+  }
+ ]
+}

@@ -1,0 +1,20 @@
+{
+ "name": "Any-Accents",
+ "runs": [
+  {
+   "tool": "icu4c",
+   "args": [
+    "--lines"
+   ],
+   "input": "3473eb30f852c39c",
+   "input_bytes": 19999989,
+   "input_file": "QA/xlit/TestData/corpora/nat-mix.txt",
+   "sha": "3473eb30f852c39c",
+   "bytes": 19999989,
+   "timings": 1,
+   "min_time": 1.0187430420191959,
+   "tool_path": "/Users/cameron/parabix-devel/build22/bin/xlit",
+   "when": "2026-12-04 07:39:31"
+  }
+ ]
+}

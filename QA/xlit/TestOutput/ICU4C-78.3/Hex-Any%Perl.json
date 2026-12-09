@@ -1,0 +1,20 @@
+{
+ "name": "Hex-Any/Perl",
+ "runs": [
+  {
+   "tool": "icu4c",
+   "args": [
+    "--lines"
+   ],
+   "input": "5322b1e4b4e31fed",
+   "input_bytes": 19999849,
+   "input_file": "QA/xlit/TestData/corpora/gen-Any-Hex%Perl-from-nat-mix1.txt",
+   "sha": "3683a45beb0ab5f9",
+   "bytes": 4258083,
+   "timings": 1,
+   "min_time": 0.2823697499698028,
+   "tool_path": "/Users/cameron/parabix-devel/build22/bin/xlit",
+   "when": "2026-12-04 07:39:17"
+  }
+ ]
+}

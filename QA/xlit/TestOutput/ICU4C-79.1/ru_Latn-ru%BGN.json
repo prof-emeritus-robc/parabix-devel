@@ -1,0 +1,20 @@
+{
+ "name": "ru_Latn-ru/BGN",
+ "runs": [
+  {
+   "tool": "icu4c",
+   "args": [
+    "--lines"
+   ],
+   "input": "e57bb86c2daa87f1",
+   "input_bytes": 19999979,
+   "input_file": "QA/xlit/TestData/corpora/pool-ru_Latn.txt",
+   "sha": "41f9167de486d60d",
+   "bytes": 32836919,
+   "timings": 1,
+   "min_time": 1.6437396249966696,
+   "tool_path": "build23/bin/xlit",
+   "when": "2026-12-08 17:52:58"
+  }
+ ]
+}

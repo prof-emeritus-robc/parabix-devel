@@ -1,0 +1,20 @@
+{
+ "name": "he-he_Latn/BGN",
+ "runs": [
+  {
+   "tool": "icu4c",
+   "args": [
+    "--lines"
+   ],
+   "input": "b8e97145b12a098b",
+   "input_bytes": 19999951,
+   "input_file": "QA/xlit/TestData/corpora/pool-he.txt",
+   "sha": "7fba1cda695310ca",
+   "bytes": 13465286,
+   "timings": 1,
+   "min_time": 0.7797933330293745,
+   "tool_path": "build23/bin/xlit",
+   "when": "2026-12-08 17:27:18"
+  }
+ ]
+}

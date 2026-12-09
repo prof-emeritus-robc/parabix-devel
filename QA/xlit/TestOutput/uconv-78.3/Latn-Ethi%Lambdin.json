@@ -1,0 +1,22 @@
+{
+ "name": "Latn-Ethi/Lambdin",
+ "uconv_id": "Latn-Ethi/Lambdin",
+ "runs": [
+  {
+   "tool": "uconv",
+   "args": [
+    "-x",
+    "Latn-Ethi/Lambdin"
+   ],
+   "input": "2b5c8bb75730bc3d",
+   "input_bytes": 19999968,
+   "input_file": "QA/xlit/TestData/corpora/nat-en.txt",
+   "sha": "27bff7cb8c0ea2c3",
+   "bytes": 38922076,
+   "timings": 1,
+   "min_time": 2.3036006670445204,
+   "tool_path": "/opt/homebrew/opt/icu4c@78/bin/uconv",
+   "when": "2026-12-04 12:15:05"
+  }
+ ]
+}

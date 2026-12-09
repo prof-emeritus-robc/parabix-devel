@@ -1,0 +1,20 @@
+{
+ "name": "byn_Latn-byn_Ethi/Tekie_Alibekit",
+ "runs": [
+  {
+   "tool": "icu4c",
+   "args": [
+    "--lines"
+   ],
+   "input": "2b5c8bb75730bc3d",
+   "input_bytes": 19999968,
+   "input_file": "QA/xlit/TestData/corpora/nat-en.txt",
+   "sha": "acd959bf9fd0c099",
+   "bytes": 34796840,
+   "timings": 1,
+   "min_time": 2.6332479580305517,
+   "tool_path": "build23/bin/xlit",
+   "when": "2026-12-08 17:37:06"
+  }
+ ]
+}

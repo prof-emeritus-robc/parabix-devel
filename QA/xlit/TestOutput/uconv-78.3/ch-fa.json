@@ -1,0 +1,22 @@
+{
+ "name": "ch-fa",
+ "uconv_id": "ch-fa",
+ "runs": [
+  {
+   "tool": "uconv",
+   "args": [
+    "-x",
+    "ch-fa"
+   ],
+   "input": "c849e870456c30d4",
+   "input_bytes": 19999994,
+   "input_file": "QA/xlit/TestData/corpora/pool-ch.txt",
+   "sha": "745746bc613187a3",
+   "bytes": 34449358,
+   "timings": 1,
+   "min_time": 5.75171583390329,
+   "tool_path": "/opt/homebrew/opt/icu4c@78/bin/uconv",
+   "when": "2026-12-04 09:06:08"
+  }
+ ]
+}

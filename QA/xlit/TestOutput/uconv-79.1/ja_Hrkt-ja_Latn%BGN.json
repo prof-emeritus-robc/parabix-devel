@@ -1,0 +1,22 @@
+{
+ "name": "ja_Hrkt-ja_Latn/BGN",
+ "runs": [
+  {
+   "tool": "uconv",
+   "args": [
+    "-x",
+    "ja_Hrkt-ja_Latn/BGN"
+   ],
+   "input": "786f5ba5d2121ce3",
+   "input_bytes": 19999947,
+   "input_file": "QA/xlit/TestData/corpora/nat-ja.txt",
+   "sha": "b25ffe5a210f15f4",
+   "bytes": 16286737,
+   "timings": 1,
+   "min_time": 0.7084236670052633,
+   "tool_path": "/Users/cameron/icu-79.1/install/bin/uconv",
+   "when": "2026-12-08 17:28:47"
+  }
+ ],
+ "uconv_id": "ja_Hrkt-ja_Latn/BGN"
+}

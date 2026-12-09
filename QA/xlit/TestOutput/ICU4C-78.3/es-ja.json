@@ -1,0 +1,20 @@
+{
+ "name": "es-ja",
+ "runs": [
+  {
+   "tool": "icu4c",
+   "args": [
+    "--lines"
+   ],
+   "input": "bd7af1a72da2a80b",
+   "input_bytes": 19999762,
+   "input_file": "QA/xlit/TestData/corpora/nat-es.txt",
+   "sha": "dda220aac4228436",
+   "bytes": 30889068,
+   "timings": 1,
+   "min_time": 4.458407708094455,
+   "tool_path": "/Users/cameron/parabix-devel/build22/bin/xlit",
+   "when": "2026-12-04 09:23:24"
+  }
+ ]
+}

@@ -797,7 +797,7 @@ if(ARTIFACT_MODE STREQUAL "Single")
     set(CPACK_PACKAGE_VERSION ${PROJECT_VERSION})
     set(CPACK_PACKAGE_DESCRIPTION_SUMMARY
         "Unicode text processing tools (icgrep, transcoders, wc, csv, ...) using SIMD parallel bit streams")
-    set(CPACK_RESOURCE_FILE_LICENSE ${PROJECT_SOURCE_DIR}/OSL3.0.txt)
+    set(CPACK_RESOURCE_FILE_LICENSE ${PROJECT_SOURCE_DIR}/LICENSE)
     set(CPACK_RESOURCE_FILE_README ${PROJECT_SOURCE_DIR}/README.md)
     set(CPACK_SOURCE_GENERATOR "")
     # DEB and RPM packages install at the prefix; archives hold bin, lib, ...

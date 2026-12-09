@@ -19,8 +19,9 @@
 //  Transform names are the built-in transforms (Any-NFD, Any-Lower, ...)
 //  and the names and aliases of the transforms defined by the CLDR files in
 //  the --transforms-dir directory (default: $PARABIX_CLDR_DIR/common/transforms,
-//  else third_party/cldr/common/transforms of the source tree, else
-//  ~/cldr/common/transforms).
+//  else the CLDR data installed with xlit (share/parabix/cldr; in a build
+//  tree, a link to third_party/cldr), else third_party/cldr/common/transforms
+//  of the source tree, else ~/cldr/common/transforms; xlit --version shows it).
 //  Names are matched ignoring case, and a name without a source means the
 //  Any source ("NFD" is "Any-NFD").
 //
@@ -87,6 +88,8 @@
 #include <vector>
 #include <llvm/ADT/StringExtras.h>
 #include <llvm/Support/CommandLine.h>
+#include <llvm/Config/llvm-config.h>
+#include <llvm/Support/FileSystem.h>
 #include <llvm/Support/raw_ostream.h>
 #include <pablo/pablo.h>
 #include <pablo/bixnum/bixnum.h>
@@ -179,7 +182,7 @@ static cl::opt<std::string> InputFile(cl::Positional, cl::desc("<input file>"), 
 static toolio::RegisterInputOptions InputOptions;
 static toolio::RegisterOutputOptions OutputOptions;
 static cl::opt<std::string> TransformsDir("transforms-dir", cl::desc("Directory of CLDR transform files (default $PARABIX_CLDR_DIR/common/transforms, "
-                                                   "else third_party/cldr/common/transforms of the source tree)"),
+                                                   "else the CLDR data installed with xlit: see --version)"),
                                           cl::init(""), cl::cat(XlitOptions));
 static cl::opt<std::string> RulesFile("rules-file", cl::desc("File of LDML transform rules (plain tRule text) to parse and compile, applied "
                                                               "in place of a named transform"),
@@ -23259,12 +23262,28 @@ int main(int argc, char *argv[]) {
 }
 
 static int run(int argc, char *argv[]) {
-    //  The ICU of --use-ICU, for the run caches of xlit_icu_survey.py (by version).
-    if (xlit::ICUTransform::available()) {
-        llvm::cl::AddExtraVersionPrinter([](llvm::raw_ostream & outs) {
+    //  xlit --version: the version of xlit, the CLDR data of the default
+    //  transform directory, the ICU of --use-ICU (read by xlit_icu_survey.py,
+    //  for its run caches by version) and LLVM, then the Parabix lines.
+    llvm::cl::SetVersionPrinter([](llvm::raw_ostream & outs) {
+        outs << "xlit version " << XLIT_VERSION << "\n";
+        const std::string dir = ldml::defaultTransformDirectory();
+        const std::string release = ldml::cldrRelease(dir);
+        outs << "CLDR transforms " << dir;
+        if (!llvm::sys::fs::is_directory(dir)) {
+            outs << " (not found)";
+        } else if (!release.empty()) {
+            outs << " (CLDR " << release << ")";
+        }
+        outs << "\n";
+        if (xlit::ICUTransform::available()) {
             outs << "ICU version " << xlit::ICUTransform::version() << "\n";
-        });
-    }
+        } else {
+            outs << "ICU: not built with ICU (no --use-ICU)\n";
+        }
+        outs << "LLVM version " << LLVM_VERSION_STRING << "\n";
+        codegen::printParabixVersion(outs);
+    });
     codegen::ParseCommandLineOptions(argc, argv, {&XlitOptions, &toolio::InputOutputOptions, &codegen::InputErrorOptions, &FocusedTransformOptions(), &codegen::JIT_InfoOptions, &codegen::InstrumentationOptions});
     if (TimePhases) xlit::enablePhaseTiming();
     if (!checkUseICUForm()) return 1;

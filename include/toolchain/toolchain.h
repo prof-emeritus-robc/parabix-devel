@@ -213,6 +213,10 @@ extern size_t DynamicMultithreadingPeriod;
 void ParseCommandLineOptions(int argc, const char *const *argv, std::initializer_list<const OptionCategory *> categories = {}, llvm::StringRef overview = "", int errorExitCode = 1);
 
 void AddParabixVersionPrinter();
+// The Parabix lines of --version (revision, Unicode version, target), for a
+// tool that sets a version printer of its own (cl::SetVersionPrinter, after
+// which LLVM prints no extra version printer).
+void printParabixVersion(llvm::raw_ostream & outs);
 
 void setTaskThreads(unsigned taskThreads);
 }

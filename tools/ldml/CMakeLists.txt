@@ -68,6 +68,10 @@ if(NOT ICU_ROOT)
     endif()
 endif()
 find_package(ICU COMPONENTS uc i18n data)
+# The version of xlit (xlit --version), set for each release (doc/xlit.md, §10).
+set(XLIT_VERSION 1.0.0)
+target_compile_definitions(xlit PRIVATE XLIT_VERSION="${XLIT_VERSION}")
+
 if(ICU_FOUND)
     message(STATUS "xlit: ICU ${ICU_VERSION} (${ICU_INCLUDE_DIRS}) for --use-ICU")
     target_include_directories(xlit PRIVATE ${ICU_INCLUDE_DIRS})

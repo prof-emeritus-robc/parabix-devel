@@ -632,5 +632,5 @@ Results: [tokenizer-test/README.md](tokenizer-test/README.md).
 
 ## License
 
-Parabix is governed by the Open Software License 3.0. See `OSL3.0.txt` in the
+Parabix is governed by the Open Software License 3.0. See `LICENSE` in the
 repository root.

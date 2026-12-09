@@ -26,6 +26,9 @@
 #   libexec/parabix/bin/{wc,base64}  links to pwc and pbase64, for those who
 #                                    put this directory on their PATH
 #   share/parabix/pablo/             pablo sources read by tools at run time
+#   share/parabix/cldr/              the CLDR transforms read by xlit and
+#                                    ldml_trules (third_party/cldr: LICENSE,
+#                                    UPSTREAM.md, common/transforms)
 #   share/doc/parabix/               READMEs and licenses
 #
 # System-wide object cache (PARABIX_INSTALL_SCOPE=System): the tools read
@@ -131,6 +134,9 @@ set(PARABIX_OWNED_DIRS
     ${CMAKE_INSTALL_LIBEXECDIR}/parabix/bin
     ${CMAKE_INSTALL_LIBEXECDIR}/parabix
     ${CMAKE_INSTALL_DATADIR}/parabix/pablo
+    ${CMAKE_INSTALL_DATADIR}/parabix/cldr/common/transforms
+    ${CMAKE_INSTALL_DATADIR}/parabix/cldr/common
+    ${CMAKE_INSTALL_DATADIR}/parabix/cldr
     ${PARABIX_RECORD_DIR}
     ${CMAKE_INSTALL_DATADIR}/parabix
     ${CMAKE_INSTALL_DOCDIR})
@@ -165,9 +171,23 @@ install(TARGETS cachejanitord
 install(FILES
         ${PROJECT_SOURCE_DIR}/README.md
         ${PROJECT_SOURCE_DIR}/README-icgrep.md
-        ${PROJECT_SOURCE_DIR}/OSL3.0.txt
+        ${PROJECT_SOURCE_DIR}/LICENSE
         ${PROJECT_SOURCE_DIR}/LLVM-LICENSE.txt
     DESTINATION ${CMAKE_INSTALL_DOCDIR}
+    COMPONENT runtime)
+install(FILES ${PROJECT_SOURCE_DIR}/third_party/cldr/LICENSE
+    DESTINATION ${CMAKE_INSTALL_DOCDIR}
+    RENAME CLDR-LICENSE
+    COMPONENT runtime)
+# The CLDR transforms (2.8 MB), with the runtime: shared by xlit and
+# ldml_trules, removed with the last tool.
+install(FILES
+        ${PROJECT_SOURCE_DIR}/third_party/cldr/LICENSE
+        ${PROJECT_SOURCE_DIR}/third_party/cldr/UPSTREAM.md
+    DESTINATION ${CMAKE_INSTALL_DATADIR}/parabix/cldr
+    COMPONENT runtime)
+install(DIRECTORY ${PROJECT_SOURCE_DIR}/third_party/cldr/common/transforms
+    DESTINATION ${CMAKE_INSTALL_DATADIR}/parabix/cldr/common
     COMPONENT runtime)
 install(FILES ${PROJECT_BINARY_DIR}/ParabixUninstall.cmake
     DESTINATION ${CMAKE_INSTALL_DATADIR}/parabix

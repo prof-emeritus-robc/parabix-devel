@@ -37,9 +37,17 @@ DEPS
     unicode.algo
     unicode.data
     slaballocator
+    toolchain
 )
 
 #  The CLDR data of the source tree (third_party/cldr, imported from CLDR by
-#  scripts/CLDR/import_cldr.sh): the default transform directory.
+#  scripts/CLDR/import_cldr.sh): the default transform directory
+#  (defaultTransformDirectory).  Installed with the runtime as
+#  <datadir>/parabix/cldr (cmake/ParabixInstall.cmake), where the tools find it
+#  relative to their own location; the build tree has a link in its place
+#  (<build>/share/parabix/cldr), so that the tools of a build tree read the
+#  source tree's data, not that of an installation.
 target_compile_definitions(ldml.transforms PRIVATE
     PARABIX_SOURCE_CLDR_DIR="${PROJECT_SOURCE_DIR}/third_party/cldr")
+file(MAKE_DIRECTORY ${PARABIX_BUILD_DATADIR})
+file(CREATE_LINK ${PROJECT_SOURCE_DIR}/third_party/cldr ${PARABIX_BUILD_DATADIR}/cldr SYMBOLIC)

@@ -25,7 +25,12 @@ xlit --use-ICU='.*' <transform>           # ICU (createFromRules on the checkout
 ```
 
 - The transform directory is `--transforms-dir`, else `$PARABIX_CLDR_DIR/common/
-  transforms`, else `third_party/cldr/common/transforms`.
+  transforms`, else the CLDR data installed with xlit (`share/parabix/cldr`,
+  found relative to the program; in a build tree, `<build>/share/parabix/cldr`
+  is a link to `third_party/cldr`), else `third_party/cldr/common/transforms`
+  of the source tree. `xlit --version` names it and its CLDR release (from
+  `UPSTREAM.md`), with the versions of xlit, ICU and LLVM. xlit's version is
+  `XLIT_VERSION` in `tools/ldml/CMakeLists.txt`.
 - Names are resolved by the registry (`ldml::TransformRegistry`): IDs, aliases,
   and BCP 47 transform IDs with their field values made canonical (registered
   aliases replaced by their names, a `d0`/`s0` field before `-t-` read as if it

@@ -131,7 +131,8 @@ The installed files:
 | `libexec/parabix/cachejanitord` | The object cache cleanup process |
 | `libexec/parabix/bin/` | Links `wc` and `base64` to `pwc` and `pbase64`, for those who put this directory on their `PATH` |
 | `share/parabix/` | Pablo sources, the records of the installed files, and the uninstall script |
-| `share/doc/parabix/` | READMEs and licenses |
+| `share/parabix/cldr/` | The CLDR transforms `xlit` applies (`common/transforms`, with CLDR's `LICENSE` and `UPSTREAM.md`) |
+| `share/doc/parabix/` | READMEs and licenses (`CLDR-LICENSE` for the CLDR data) |
 
 An installation can be moved: the tools find the library and their other files relative to
 their own location.  Boost is linked into `libparabix`, so the tools do not depend on the
@@ -203,4 +204,9 @@ sudo sh <prefix>/share/parabix/prewarm.sh
 [Architectural Support for SIMD Text Processing with Parallel Bit Streams: The Inductive Doubling Principle](http://parabix.costar.sfu.ca/export/901/docs/ASPLOS09/asplos094-cameron.pdf), Fourteenth International Conference on Architectural Support for Programming Languages and Operating Systems (ASPLOS '09), Washington, DC, March 2009.
 
 ### License
-LLVM files are governed by the LLVM Release License in [LLVM-LICENSE.txt](LLVM-LICENSE.txt). `Parabix` is governed by Open Software License `3.0` in [OSL3.0.txt](OSL3.0.txt).
+Parabix is governed by the Open Software License 3.0, in [LICENSE](LICENSE).
+LLVM files are governed by the LLVM Release License, in [LLVM-LICENSE.txt](LLVM-LICENSE.txt).
+The CLDR data in [third_party/cldr](third_party/cldr) (the transforms used by `xlit`, and their
+test data) is from the [Unicode CLDR project](https://cldr.unicode.org), under the Unicode
+License v3, in [third_party/cldr/LICENSE](third_party/cldr/LICENSE); it is installed with the
+tools, its license as `share/doc/parabix/CLDR-LICENSE`.

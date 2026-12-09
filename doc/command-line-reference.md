@@ -911,8 +911,8 @@ These options choose the transform and how it is applied.
                               applied in place of a named transform
   --show-transform-warnings - Report problems found in the transform files
   --transforms-dir=<string> - Directory of CLDR transform files (default
-                              $PARABIX_CLDR_DIR/common/transforms, else
-                              third_party/cldr/common/transforms of the source tree)
+                              $PARABIX_CLDR_DIR/common/transforms, else the CLDR data installed with
+                              xlit: see --version)
   --use-ICU[=<string>]        - The transforms applied by ICU (if xlit is built with it): --use-ICU=0
                               for none, or --use-ICU=<regex> matching the names of transforms (the
                               transform given, and those its rules invoke), or the path of a rules

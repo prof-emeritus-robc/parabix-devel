@@ -10,7 +10,9 @@
 #include <cstdlib>
 #include <fstream>
 #include <sstream>
+#include <regex>
 #include <boost/filesystem.hpp>
+#include <toolchain/install_paths.h>
 #include <llvm/Support/Casting.h>
 #include <ucd/data/PropertyAliases.h>
 #include <ucd/data/PropertyObjects.h>
@@ -312,6 +314,8 @@ const TransformEntry * TransformRegistry::lookup(const std::string & name) const
 std::string defaultTransformDirectory() {
     const char * cldr = std::getenv("PARABIX_CLDR_DIR");
     if (cldr && *cldr) return std::string(cldr) + "/common/transforms";
+    const std::string installed = codegen::findInstalledFile(codegen::InstallDir::Data, "cldr/common/transforms");
+    if (!installed.empty()) return installed;
 #ifdef PARABIX_SOURCE_CLDR_DIR
     const std::string source = std::string(PARABIX_SOURCE_CLDR_DIR) + "/common/transforms";
     boost::system::error_code ec;
@@ -319,6 +323,19 @@ std::string defaultTransformDirectory() {
 #endif
     const char * home = std::getenv("HOME");
     return std::string(home ? home : ".") + "/cldr/common/transforms";
+}
+
+std::string cldrRelease(const std::string & transformDirectory) {
+    std::ifstream upstream(transformDirectory + "/../../UPSTREAM.md");
+    std::string line;
+    static const std::regex release("\\((release-[^ ,)]+)");
+    while (std::getline(upstream, line)) {
+        std::smatch m;
+        if (line.find("Commit") != std::string::npos && std::regex_search(line, m, release)) {
+            return m[1];
+        }
+    }
+    return "";
 }
 
 }

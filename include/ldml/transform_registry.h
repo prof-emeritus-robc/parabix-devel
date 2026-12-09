@@ -75,8 +75,17 @@ private:
 };
 
 // The default location of the CLDR transform files: $PARABIX_CLDR_DIR/common/transforms
-// if that variable is set, else third_party/cldr/common/transforms of the source tree
-// the tool was built from (if it is there), else $HOME/cldr/common/transforms.
+// if that variable is set, else the CLDR data installed with the tool
+// (<datadir>/parabix/cldr/common/transforms, found relative to the program as
+// codegen::findInstalledFile finds it; in a build tree, a link to
+// third_party/cldr of the source tree), else third_party/cldr/common/transforms
+// of the source tree the tool was built from (if it is there), else
+// $HOME/cldr/common/transforms.
 std::string defaultTransformDirectory();
+
+// The CLDR data of a transform directory (<cldr>/common/transforms): the CLDR
+// release its UPSTREAM.md names (as "release-49-12-g267bae66b"), or "" if it
+// has none (not the data imported by scripts/CLDR/import_cldr.sh).
+std::string cldrRelease(const std::string & transformDirectory);
 
 }

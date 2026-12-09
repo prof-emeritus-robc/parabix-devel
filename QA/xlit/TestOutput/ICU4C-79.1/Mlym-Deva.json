@@ -15,6 +15,19 @@
    "min_time": 1.0552832499961369,
    "tool_path": "build23/bin/xlit",
    "when": "2026-12-08 17:32:49"
+  },
+  {
+   "tool": "icu4c",
+   "args": [],
+   "input": "b38dd522d2daee96",
+   "input_bytes": 19999843,
+   "input_file": "QA/xlit/TestData/corpora/pool-Mlym.txt",
+   "sha": "6a37e03d4f7ffe64",
+   "bytes": 20275888,
+   "timings": 1,
+   "min_time": 14.82536987500498,
+   "tool_path": "/Users/cameron/parabix-devel/build23/bin/xlit",
+   "when": "2026-12-09 04:23:58"
   }
  ]
 }

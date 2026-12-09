@@ -15,6 +15,19 @@
    "min_time": 0.2958862080122344,
    "tool_path": "build23/bin/xlit",
    "when": "2026-12-08 17:20:57"
+  },
+  {
+   "tool": "icu4c",
+   "args": [],
+   "input": "b30e5e4fc3904b87",
+   "input_bytes": 19999812,
+   "input_file": "QA/xlit/TestData/corpora/pool-Beng.txt",
+   "sha": "7b64ff4c7e10d013",
+   "bytes": 19999812,
+   "timings": 1,
+   "min_time": 0.3355285829748027,
+   "tool_path": "/Users/cameron/parabix-devel/build23/bin/xlit",
+   "when": "2026-12-08 23:13:53"
   }
  ]
 }

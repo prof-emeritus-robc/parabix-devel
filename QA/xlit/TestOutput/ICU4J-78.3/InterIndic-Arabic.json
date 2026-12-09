@@ -24,11 +24,11 @@
    "input": "a793574a061c3666",
    "input_bytes": 19999958,
    "input_file": "QA/xlit/TestData/corpora/gen-Deva-InterIndic-from-pool-Deva.txt",
-   "sha": "ef2f02f75d1b6dae",
-   "bytes": 13371959,
+   "sha": "fad3d4c28b793d18",
+   "bytes": 13389929,
    "timings": 0,
    "tool_path": "/Users/cameron/icu4j/icu4j-78.3.jar",
-   "when": "2026-12-04 13:03:07"
+   "when": "2026-12-09 04:35:59"
   },
   {
    "tool": "icu4j",
@@ -54,11 +54,11 @@
    "input": "a793574a061c3666",
    "input_bytes": 19999958,
    "input_file": "QA/xlit/TestData/corpora/gen-Deva-InterIndic-from-pool-Deva.txt",
-   "sha": "ef2f02f75d1b6dae",
-   "bytes": 13371959,
+   "sha": "fad3d4c28b793d18",
+   "bytes": 13389929,
    "timings": 0,
    "tool_path": "/Users/cameron/icu4j/icu4j-78.3.jar",
-   "when": "2026-12-04 13:03:09"
+   "when": "2026-12-09 04:36:01"
   }
  ]
 }

@@ -24,11 +24,11 @@
    "input": "3473eb30f852c39c",
    "input_bytes": 19999989,
    "input_file": "QA/xlit/TestData/corpora/nat-mix.txt",
-   "sha": "8795070d712bb463",
+   "sha": "8bfecb2bd30adf4a",
    "bytes": 20039678,
    "timings": 0,
    "tool_path": "/Users/cameron/icu4j/icu4j-78.3.jar",
-   "when": "2026-12-04 12:33:35"
+   "when": "2026-12-09 04:26:11"
   },
   {
    "tool": "icu4j",
@@ -54,11 +54,11 @@
    "input": "3473eb30f852c39c",
    "input_bytes": 19999989,
    "input_file": "QA/xlit/TestData/corpora/nat-mix.txt",
-   "sha": "8795070d712bb463",
+   "sha": "8bfecb2bd30adf4a",
    "bytes": 20039678,
    "timings": 0,
    "tool_path": "/Users/cameron/icu4j/icu4j-78.3.jar",
-   "when": "2026-12-04 12:33:37"
+   "when": "2026-12-09 04:26:12"
   }
  ]
 }

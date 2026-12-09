@@ -24,11 +24,11 @@
    "input": "b8fb6264361f3e50",
    "input_bytes": 19999840,
    "input_file": "QA/xlit/TestData/corpora/pool-blt.txt",
-   "sha": "7a96922e1544adc6",
-   "bytes": 16912992,
+   "sha": "a477078120528dcc",
+   "bytes": 17172365,
    "timings": 0,
    "tool_path": "/Users/cameron/icu4j/icu4j-78.3.jar",
-   "when": "2026-12-04 13:14:30"
+   "when": "2026-12-09 04:36:17"
   },
   {
    "tool": "icu4j",
@@ -54,11 +54,11 @@
    "input": "b8fb6264361f3e50",
    "input_bytes": 19999840,
    "input_file": "QA/xlit/TestData/corpora/pool-blt.txt",
-   "sha": "7a96922e1544adc6",
-   "bytes": 16912992,
+   "sha": "a477078120528dcc",
+   "bytes": 17172365,
    "timings": 0,
    "tool_path": "/Users/cameron/icu4j/icu4j-78.3.jar",
-   "when": "2026-12-04 13:14:36"
+   "when": "2026-12-09 04:36:20"
   }
  ]
 }

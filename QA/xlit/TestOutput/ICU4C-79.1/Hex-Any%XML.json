@@ -15,6 +15,17 @@
    "min_time": 0.2834260420058854,
    "tool_path": "build23/bin/xlit",
    "when": "2026-12-08 17:20:26"
+  },
+  {
+   "tool": "icu4c",
+   "args": [],
+   "input": "0a8d0498b75ded06",
+   "input_bytes": 19999849,
+   "input_file": "QA/xlit/TestData/corpora/gen-Any-Hex%XML-from-nat-mix1.txt",
+   "error": "timeout > 300 s",
+   "timeout": 300,
+   "tool_path": "/Users/cameron/parabix-devel/build23/bin/xlit",
+   "when": "2026-12-08 22:32:03"
   }
  ]
 }

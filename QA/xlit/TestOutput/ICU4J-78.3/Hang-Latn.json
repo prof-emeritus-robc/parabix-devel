@@ -24,11 +24,11 @@
    "input": "3468ecacad0855e6",
    "input_bytes": 19999679,
    "input_file": "QA/xlit/TestData/corpora/nat-ko.txt",
-   "sha": "ca666b0853f5aea9",
-   "bytes": 19726278,
+   "sha": "0e6ab0da0277e399",
+   "bytes": 19653415,
    "timings": 0,
    "tool_path": "/Users/cameron/icu4j/icu4j-78.3.jar",
-   "when": "2026-12-04 12:53:32"
+   "when": "2026-12-09 04:29:49"
   },
   {
    "tool": "icu4j",
@@ -54,11 +54,11 @@
    "input": "3468ecacad0855e6",
    "input_bytes": 19999679,
    "input_file": "QA/xlit/TestData/corpora/nat-ko.txt",
-   "sha": "ca666b0853f5aea9",
-   "bytes": 19726278,
+   "sha": "0e6ab0da0277e399",
+   "bytes": 19653415,
    "timings": 0,
    "tool_path": "/Users/cameron/icu4j/icu4j-78.3.jar",
-   "when": "2026-12-04 12:53:41"
+   "when": "2026-12-09 04:29:52"
   }
  ]
 }

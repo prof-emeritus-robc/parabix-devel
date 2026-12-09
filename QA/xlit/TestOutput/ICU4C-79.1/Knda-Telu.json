@@ -15,6 +15,19 @@
    "min_time": 1.0858436669805087,
    "tool_path": "build23/bin/xlit",
    "when": "2026-12-08 17:28:44"
+  },
+  {
+   "tool": "icu4c",
+   "args": [],
+   "input": "a5a3ff16c72f04b1",
+   "input_bytes": 19999794,
+   "input_file": "QA/xlit/TestData/corpora/pool-Knda.txt",
+   "sha": "1fdb1bccf0f5fb32",
+   "bytes": 19995165,
+   "timings": 1,
+   "min_time": 156.2758053339785,
+   "tool_path": "/Users/cameron/parabix-devel/build23/bin/xlit",
+   "when": "2026-12-09 02:17:16"
   }
  ]
 }

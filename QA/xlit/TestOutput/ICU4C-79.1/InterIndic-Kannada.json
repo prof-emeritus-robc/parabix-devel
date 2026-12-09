@@ -15,6 +15,19 @@
    "min_time": 0.3085687500424683,
    "tool_path": "build23/bin/xlit",
    "when": "2026-12-08 17:27:56"
+  },
+  {
+   "tool": "icu4c",
+   "args": [],
+   "input": "a793574a061c3666",
+   "input_bytes": 19999958,
+   "input_file": "QA/xlit/TestData/corpora/gen-Deva-InterIndic-from-pool-Deva.txt",
+   "sha": "970b96f6bbff7181",
+   "bytes": 19999958,
+   "timings": 1,
+   "min_time": 0.34559495898429304,
+   "tool_path": "/Users/cameron/parabix-devel/build23/bin/xlit",
+   "when": "2026-12-09 01:29:07"
   }
  ]
 }

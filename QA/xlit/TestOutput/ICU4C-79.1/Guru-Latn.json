@@ -15,6 +15,17 @@
    "min_time": 1.542937540973071,
    "tool_path": "build23/bin/xlit",
    "when": "2026-12-08 17:22:49"
+  },
+  {
+   "tool": "icu4c",
+   "args": [],
+   "input": "8462f3f41892ddf5",
+   "input_bytes": 19999801,
+   "input_file": "QA/xlit/TestData/corpora/pool-Guru.txt",
+   "error": "timeout > 300 s",
+   "timeout": 300,
+   "tool_path": "/Users/cameron/parabix-devel/build23/bin/xlit",
+   "when": "2026-12-09 00:36:15"
   }
  ]
 }

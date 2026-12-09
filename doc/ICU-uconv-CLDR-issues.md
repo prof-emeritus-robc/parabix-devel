@@ -395,24 +395,31 @@ implementable).
 
 ## uconv
 
-Observed with `uconv v2.1`, ICU 78.3.
+Observed with `uconv v2.1`, ICU 78.3 and 79.1.
 
 - **`uconv -x` transliterates the text in pieces, cut after many characters that
   are not line ends.** `uconv` does not apply the transliterator to the input as
   one text. It cuts the text into pieces at what it takes to be line ends, and
   transliterates each piece separately, so no rule can match, and no context can
-  see, across a cut. The test for a line end is too loose: besides the line
-  terminators LF, CR (a CR LF is one line end), U+0085, U+2028 and U+2029 (but
-  not VT or FF), the cut also follows any of
+  see, across a cut. The cut is made by the `uconv` tool, not by ICU's
+  transliterators: its `getChunkLimit` (`icu4c/source/extra/uconv/uconv.cpp`)
+  collects input up to an end of paragraph, the end included, and passes that
+  chunk to `transliterate`. Its test for an end of paragraph is too loose.
+  Besides CR, LF (a CR LF is one end) and U+0085 (but not VT or FF), it takes
+  every UTF-16 code unit `c` with `(c & 0x2028) == 0x2028`, a test meant for
+  U+2028 and U+2029. That holds for one BMP code point in eight: those of
+  U+2000–3FFF, 6000–7FFF, A000–BFFF and E000–FFFF whose low byte is 28–2F,
+  38–3F, 68–6F, 78–7F, A8–AF, B8–BF, E8–EF or F8–FF. Among them:
 
-  - U+3028–302F, 3038–303F, 3068–306F, 3078–307F, 30A8–30AF, 30B8–30BF, 30E8–30EF
-    and 30F8–30FF: the ideographic tone marks and many common hiragana and
-    katakana (と, な, エ, カ, ラ, ー, ヽ, …);
-  - U+2028–202F, 2038–203F and 2068–206F: the bidirectional formatting controls
-    and some punctuation.
+  - the ideographic tone marks and many common hiragana and katakana (と, な,
+    エ, カ, ラ, ー, ヽ, …);
+  - CJK ideographs of U+6000–7FFF (一 in eight of them);
+  - the bidirectional formatting controls, some punctuation, and currency signs
+    (€ U+20AC, ₨ U+20A8, …);
+  - fullwidth letters and other forms of U+FF00–FFFF (Ｈ U+FF28, …).
 
-  This pattern comes from a bit mask, not from a Unicode property. A rule anchored
-  at the start of each piece shows the cuts: with
+  A supplementary character is never cut after (no surrogate has the bits). A
+  rule anchored at the start of each piece shows the cuts: with
   `uconv -x ":: [\u0000-\U0010FFFF] ; ^ (.) → '<' \$1 ;"`, the text
   `x a U+302B U+0300 b` becomes `<x a U+302B <U+0300 b`.
 
@@ -437,8 +444,8 @@ Observed with `uconv v2.1`, ICU 78.3.
 
   - Expected output made with `uconv` for text containing these characters may
     be wrong wherever a rule's match or context, or a normalization, spans them.
-  - For text with kana, or with these punctuation and formatting characters,
-    compare against ICU's API on the whole text (for example
+  - For text with kana, CJK ideographs, fullwidth forms or the other
+    characters above, compare against ICU's API on the whole text (for example
     `Transliterator::createInstance` or `createFromRules`, then `transliterate`),
     not `uconv`.
 

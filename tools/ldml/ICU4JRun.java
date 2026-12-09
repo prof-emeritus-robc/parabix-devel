@@ -18,8 +18,8 @@
 //          the same with ICU's own transform of a name (getInstance)
 //  The mode is "lines" (the default: as above) or "pieces": the input cut
 //  into the pieces uconv -x transliterates separately (each ending after a
-//  line end or one of the characters uconv takes for one, its line feed
-//  included; see "uconv" in doc/ICU-uconv-CLDR-issues.md), each piece
+//  line end or one of the many characters uconv's test takes for one, that
+//  character included; see "uconv" in doc/ICU-uconv-CLDR-issues.md), each piece
 //  transliterated as a text of its own and the results concatenated.
 //  A transform that cannot be made writes the reason to output + ".err".
 
@@ -42,20 +42,15 @@ public class ICU4JRun {
         return reverse.equals("1") ? Transliterator.REVERSE : Transliterator.FORWARD;
     }
 
-    //  Whether uconv -x ends a piece after c (doc/ICU-uconv-CLDR-issues.md, "uconv -x
-    //  transliterates the text in pieces"): the line ends (LF, CR, NEL; not VT or FF,
-    //  observed with uconv of ICU 77, 78 and 79), and the code points whose bits match
-    //  the mask uconv tests.  A CR followed by an LF ends no piece (see applyPieces).
-    static final int[] UCONV_CUTS = {
-        0x000A, 0x000A, 0x000D, 0x000D, 0x0085, 0x0085, 0x2028, 0x202F, 0x2038, 0x203F, 0x2068, 0x206F,
-        0x3028, 0x302F, 0x3038, 0x303F, 0x3068, 0x306F, 0x3078, 0x307F,
-        0x30A8, 0x30AF, 0x30B8, 0x30BF, 0x30E8, 0x30EF, 0x30F8, 0x30FF};
-
-    static boolean uconvCut(int c) {
-        for (int i = 0; i < UCONV_CUTS.length; i += 2) {
-            if (c >= UCONV_CUTS[i] && c <= UCONV_CUTS[i + 1]) return true;
-        }
-        return false;
+    //  Whether uconv -x ends a piece after the UTF-16 code unit c, as its
+    //  getChunkLimit (icu4c/source/extra/uconv/uconv.cpp) tests: CR, LF and
+    //  NEL, and every code unit with the bits of U+2028 set, (c & 0x2028) ==
+    //  0x2028, meant for LS and PS but true of 1/8 of the BMP (U+20AC, U+6028,
+    //  U+FF28, ...; never a surrogate); doc/ICU-uconv-CLDR-issues.md, "uconv -x
+    //  transliterates the text in pieces".  Not VT or FF.  A CR followed by an
+    //  LF ends no piece (see applyPieces).
+    static boolean uconvCut(char c) {
+        return c == 0x000A || c == 0x000D || c == 0x0085 || (c & 0x2028) == 0x2028;
     }
 
     static void applyPieces(Transliterator t, String input, String output) throws IOException {
@@ -63,8 +58,7 @@ public class ICU4JRun {
         try (BufferedWriter w = Files.newBufferedWriter(Paths.get(output), StandardCharsets.UTF_8)) {
             int start = 0;
             for (int i = 0; i < text.length(); ) {
-                int c = text.codePointAt(i);
-                i += Character.charCount(c);
+                char c = text.charAt(i++);
                 //  (CR LF is one line end: the piece ends after the LF.)
                 if (uconvCut(c) && !(c == 0x000D && i < text.length() && text.charAt(i) == 0x000A)) {
                     w.write(t.transliterate(text.substring(start, i)));

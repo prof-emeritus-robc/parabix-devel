@@ -15,6 +15,19 @@
    "min_time": 0.2801617080112919,
    "tool_path": "build23/bin/xlit",
    "when": "2026-12-08 17:20:00"
+  },
+  {
+   "tool": "icu4c",
+   "args": [],
+   "input": "3473eb30f852c39c",
+   "input_bytes": 19999989,
+   "input_file": "QA/xlit/TestData/corpora/nat-mix.txt",
+   "sha": "b320af5389b028fd",
+   "bytes": 20000061,
+   "timings": 1,
+   "min_time": 0.3181405419600196,
+   "tool_path": "/Users/cameron/parabix-devel/build23/bin/xlit",
+   "when": "2026-12-08 21:22:03"
   }
  ]
 }

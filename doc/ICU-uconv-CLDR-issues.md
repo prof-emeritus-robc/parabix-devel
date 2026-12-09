@@ -971,6 +971,95 @@ its own.
   as ü in the backward direction would make the transform useful for ASCII
   input. uconv (ICU 77.1), ICU4C and xlit agree (2026-12-03).
 
+- **Kana-Latn's iteration-mark rules copy the wrong letters.** In
+  `Latin-Katakana.xml` (backward direction), rules 313–329 write ヽ (U+30FD)
+  and ヾ (U+30FD U+3099 after NFD) as a copy of the syllable before them, in
+  the converted text:
+
+  ```
+  313  j $1 ← sh (y* $vowel) {ヽ$voice ;      (also ch → dj, ts → dz, k → g,
+  319  h $1 ← b (y* $vowel) {ヽ$voice ;        s → z, t → d, b → h, w → v)
+  321  sh $1 ← sh (y* $vowel) {ヽ$voice ;     (also j, ch, dj, ts, dz)
+  327  $1 ← ($consonant y* $vowel) {ヽ$voice? ;
+  328  $1 ← (.) {ヽ $voice? ; # otherwise repeat last character
+  329  ← ヽ $voice? ; # delete if no characters found
+  ```
+
+  The rules are marked `# TODO: make more accurate`. Four flaws:
+
+  1. *ヽ after a two-letter consonant copies one letter.* Rules 321–326 require
+     `$voice`, so they never apply to ヽ, and 321, 323 and 325 never apply at
+     all: 313–315 come first and have the same contexts. ヽ falls through to
+     327, whose capture begins with one consonant letter: シヽ → `shihi`.
+     Fix: `$voice?` in 321–326.
+  2. *ヾ after dj copies j.* 322 (`j $1 ← j …`) comes before 324
+     (`dj $1 ← dj …`) and also matches after `dj`: ヂヾ → `djiji`. Fix: 324
+     before 322.
+  3. *Rule 319 is reversed.* It voices b as h, and no rule voices h as b:
+     バヾ → `baha`, ハヾ → `haha`. Fix: `b $1 ← h (y* $vowel) {ヽ$voice ;`.
+  4. *ヤ, ユ, ヨ copy only the vowel.* The repetition is possessive, so `y*`
+     takes the y that should be the capture's consonant, and 327 fails;
+     328 then copies the vowel: ヤヽ → `yaa`. After ッ (`yya`) and ン
+     (`n` before `yya`), `y*` takes both y's, and 327 copies from the letter
+     before them: ンッヤヽ → `nyyanyya`. Fix: the capture
+     `([$consonant-[y]] y? $vowel)` in 327, followed by
+     `$1 ← (y $vowel) {ヽ$voice? ;` (see the next entry for `y?`).
+
+  ```
+  input      upstream rules        corrected rules (1–4)
+  シヽ       shihi                 shishi
+  チヽ       chihi                 chichi
+  ツヽ       tsusu                 tsutsu
+  ヅヽ       dzuzu                 dzudzu
+  シュヽ     shuhu                 shushu
+  ヂヾ       djiji                 djidji
+  チヾヽ     chidjiji              chidjidji
+  バヾ       baha                  baba
+  ハヾ       haha                  haba
+  ヒヾヾ     hihihi                hibibi
+  ヤヽ       yaa                   yaya
+  ッヤヽ     yyaa                  yyaya
+  ンッヤヽ   nyyanyya              nyyaya
+  ```
+
+  uconv (ICU 77.1 and 79.1, built-in rules), ICU 79.1 through xlit and xlit
+  give the upstream outputs. Checked on 3,255 texts (2026-12-09): 105 texts of
+  one or two kana or another character, each alone and followed by every
+  sequence of one to four marks. With fixes 1–3, ICU through xlit and xlit
+  agree on all of them, and 456 change. Fix 4 changes 190 more (after the ya
+  row, small ャュョ, ッヤ, ンヤ, and Latin `kyyya`), checked with ICU only:
+  xlit does not implement `y?` in a copied capture. xlit also does not accept
+  `ヽ $voice?` in the dj and dz rules ("its text is not a fixed-length
+  sequence of characters"), although it does in 321, 322, 323 and 325;
+  written as two rules (`{ヽ$voice` then `{ヽ`), they mean the same.
+  (`[$consonant-y]` is a malformed set to ICU: U_MALFORMED_SET, and
+  U_MEMORY_ALLOCATION_ERROR within a segment; `[$consonant-[y]]` is the
+  difference.) *Not fixed locally* (2026-12-09).
+
+- **Kana-Latn's `y*` could be `y?`.** Converted kana put at most one y
+  between a consonant and its vowel (キャ → `kya`). Otherwise y's come
+  together only where the y is itself the consonant (ッヤ → `yya`), or in Latin
+  text passed through the filter (`kyyya`). There `y*` only causes wrong copies
+  (flaw 4 above). With `y?`, as in fix 4, a copied syllable is at most three
+  letters: consonant, y, vowel. An implementation then has no runs to count,
+  and the rules state what the iteration marks are for. `y?` alone does not
+  fix flaw 4: it is possessive too, so ヤヽ stays `yaa` unless 327's
+  consonant excludes y. Latin input changes: `kyyyaヽ` → `kyyyakyyya` with
+  `y*`, `kyyyaya` with `y?` and fix 4.
+
+  **xlit's limit on `y*`.** xlit counts the run of a repetition in a copied
+  capture up to 16 characters (`DeferredMaxRun` in `tools/ldml/xlit.cpp`).
+  The count bounds the positions reserved after each mark (see
+  [xlit.md](xlit.md) §6). A rule whose capture has a longer run does not
+  apply, nor does any rule after it, so the mark is left in the output. This is an implementation limit, not a planned
+  difference. Only Latin input reaches it:
+
+  ```
+  input                     ICU (upstream rules)                       xlit
+  k + 16 y + aヽ            k(y×16)a k(y×16)a                          the same
+  k + 17 y + aヽ            k(y×17)a k(y×17)a                          k(y×17)aヽ
+  ```
+
 ## Planned differences from ICU
 
 Places where xlit differs from ICU on purpose, for consistency and safe

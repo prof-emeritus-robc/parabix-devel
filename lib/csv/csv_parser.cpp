@@ -221,7 +221,7 @@ protected:
 //  The runs of spaces that may surround quoted data: a leading run, from a
 //  field start, and a trailing run, from just after a closing quote.  The index
 //  marks the first position of each run and the position just after it (its
-//  end); goodEnds marks the ends at which the run is outside the quotes of a
+//  end), and the delimiters and line feeds; goodEnds marks the ends at which the run is outside the quotes of a
 //  quoted field: a leading run ending at an opening quote, and a trailing run
 //  ending at a field follow.  The runs are disjoint, so that each run's start
 //  is the index position preceding its end.
@@ -255,7 +255,13 @@ protected:
         PabloAST * trailStarts = pb.createAnd(pb.createAdvance(outerQuotes[1], 1), spaces);
         PabloAST * leadEnds = pb.createScanThru(leadStarts, spaces);
         PabloAST * trailEnds = pb.createScanThru(trailStarts, spaces);
+        //  The delimiters and line feeds are index positions too (never within a
+        //  run of spaces, so that each run's start still precedes its end):
+        //  IndexedShiftBack cannot complete its output past the last index
+        //  position, and a sparse index (few spaces next to quotes) would hold
+        //  back the output of the whole pipeline.
         PabloAST * index = pb.createOr(pb.createOr(leadStarts, trailStarts), pb.createOr(leadEnds, trailEnds));
+        index = pb.createOr3(index, csvMarks[markComma], csvMarks[markLF]);
         PabloAST * goodEnds = pb.createOr(pb.createAnd(leadEnds, openFirst), pb.createAnd(trailEnds, fieldEnds));
         writeOutputStreamSet("index", std::vector<PabloAST *>{pb.createInFile(index)});
         writeOutputStreamSet("goodEnds", std::vector<PabloAST *>{pb.createInFile(goodEnds)});

@@ -371,6 +371,44 @@ protected:
     }
 };
 
+//  The input extended by one position, a line feed (sentinel marks it), so
+//  that the final record ends with a line end even if the input does not.
+class AddFinalLF : public PabloKernel {
+public:
+    AddFinalLF(LLVMTypeSystemInterface & ts, StreamSet * basis, StreamSet * extended, StreamSet * sentinel)
+        : PabloKernel(ts, "AddFinalLF",
+                      {Binding{"basis", basis}},
+                      {Binding{"extended", extended, FixedRate(), Add1()},
+                       Binding{"sentinel", sentinel, FixedRate(), Add1()}}) {}
+protected:
+    void generatePabloMethod() override {
+        PabloBuilder pb(getEntryScope());
+        PabloAST * atEOF = pb.createAtEOF(pb.createAdvance(pb.createOnes(), 1));
+        std::vector<PabloAST *> basis = getInputStreamSet("basis");
+        //  LF is 0x0A: bits 1 and 3.
+        basis[1] = pb.createOr(basis[1], atEOF);
+        basis[3] = pb.createOr(basis[3], atEOF);
+        writeOutputStreamSet("extended", basis);
+        writeOutputStreamSet("sentinel", std::vector<PabloAST *>{atEOF});
+    }
+};
+
+//  The sentinel line feed, if the input already ends with a line feed.
+class RedundantFinalLF : public PabloKernel {
+public:
+    RedundantFinalLF(LLVMTypeSystemInterface & ts, StreamSet * sentinel, StreamSet * csvCCs, StreamSet * redundant)
+        : PabloKernel(ts, "RedundantFinalLF",
+                      {Binding{"sentinel", sentinel}, Binding{"csvCCs", csvCCs}},
+                      {Binding{"redundant", redundant}}) {}
+protected:
+    void generatePabloMethod() override {
+        PabloBuilder pb(getEntryScope());
+        PabloAST * LF = getInputStreamSet("csvCCs")[csv::markLF];
+        PabloAST * redundant = pb.createAnd(getInputStreamSet("sentinel")[0], pb.createAdvance(LF, 1));
+        writeOutputStreamSet("redundant", std::vector<PabloAST *>{redundant});
+    }
+};
+
 //  The first kept position of each marked field (its field start after the
 //  deletions of toKeep).
 class FirstKeptPositions : public PabloKernel {
@@ -485,8 +523,12 @@ CSVFunctionType generatePipeline(CPUDriver & driver, const std::vector<std::stri
 
     //  The Parabix basis bits representation is created by the Parabix S2P kernel.
     //  S2P stands for serial-to-parallel.
+    StreamSet * InputBasis = P.CreateStreamSet(8);
+    Selected_S2P(P, ByteStream, InputBasis);
+    //  A final line feed, deleted below (toKeep) if the input has one.
     StreamSet * BasisBits = P.CreateStreamSet(8);
-    Selected_S2P(P, ByteStream, BasisBits);
+    StreamSet * sentinel = P.CreateStreamSet(1);
+    P.CreateKernelCall<AddFinalLF>(InputBasis, BasisBits, sentinel);
     SHOW_BIXNUM(BasisBits);
 
     csv::CSV_Parser parser(P, csv::QuoteChar, csv::FieldDelimiter);
@@ -499,6 +541,9 @@ CSVFunctionType generatePipeline(CPUDriver & driver, const std::vector<std::stri
     //  quotes of malformed fields (such as "a" x), whose data become strings.
     toKeep = csv::ClearPositions(P, toKeep, parser.getOuterSpaces());
     toKeep = csv::ClearPositions(P, toKeep, parser.getMalformedQuotes());
+    StreamSet * redundantLF = P.CreateStreamSet(1);
+    P.CreateKernelCall<RedundantFinalLF>(sentinel, parser.getCsvCCs(), redundantLF);
+    toKeep = csv::ClearPositions(P, toKeep, redundantLF);
     SHOW_STREAM(toKeep);
 
     //  The quote character and delimiter become the JSON '"' and ',' (if they

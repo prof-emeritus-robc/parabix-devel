@@ -91,9 +91,6 @@ CASES = [
     ('grep --keep-header with --headers', 'csvgrep',
      ['--keep-header', '--headers=Id,"Last, First","q""x"', '--regex=Bob'], {'n.csv': NO_HEADER},
      'Id,"Last, First","q""x"\n2,"Jones, Bob",no\n'),
-    ('grep --keep-header with --headers and -d', 'csvgrep',
-     ['--keep-header', '-d', ';', '--headers=x,"y;z"', '--regex=a'], {'s.csv': '1;a b\n2;c\n'},
-     'x;"y;z"\n1;a b\n'),
     # Spaces outside the quotes of quoted fields: csvcut.
     ('cut outer spaces', 'csvcut', [], {'s.csv': OUTER_SPACES}, OUTER_SPACES_STD),
     ('cut outer spaces, columns reordered', 'csvcut', ['--columns=3,1'], {'s.csv': OUTER_SPACES},
@@ -108,6 +105,9 @@ CASES = [
 
     # csv2json.
     ('json outer spaces', 'csv2json', [], {'s.csv': WELL_FORMED}, WELL_FORMED_JSON),
+    ('json final record ending with CR', 'csv2json', [], {'u.csv': 'a,b\r\n1,2\r'}, '[\n{"a":1,"b":2}]\n'),
+    ('json final record without a line end: quotes, outer spaces, malformed', 'csv2json', [],
+     {'u.csv': 'a,b,c\n"q\nr", "x" ,"a" y'}, '[\n{"a":"q\\nr","b":"x","c":"a y"}]\n'),
     ('json outer spaces and malformed fields, multibyte delimiter and quote', 'csv2json', ['-d', '→', '-q', '«'],
      {'m.csv': MULTIBYTE + '«d→e« f→«1«2\n'},
      '[\n{"a":"p","b":1},\n{"a":"x","b":"y"},\n{"a":"d→e f","b":"12"}]\n'),

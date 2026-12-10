@@ -49,13 +49,16 @@ An entry is removed when its bug is fixed; the fixing commit says so.
   correctly. *Last confirmed:* 2026-12-04 with build22's xch
   (`tools/transcoders/xch.cpp` last changed in `2f19d4783`).
 
-- **`csv2json` garbles a final record without a line end.** For
-  `printf 'a,b\n1,2'` the output is `[` then `{"a":1,"b"K2`: the closing
-  `}`, `]` and the last field's quoting are computed at field follows and the
-  record end, which the last field of an unterminated record does not have.
-  (csvcut's standardizing path ends its data with a sentinel delimiter for the
-  same reason, `csv::StandardizeCSV`.) *Last confirmed:* 2026-12-10 with
-  build23 and the installed csv2json of 2026-12-09.
+- **`csv2json` with no data records writes `[` alone.** For a header line
+  only (`printf 'a,b\n'`), the output is `[` and a line end, not `[]`: the
+  closing `]` replaces the comma after the last record (`FinalCommaToRBracket`),
+  and there is none. *Last confirmed:* 2026-12-10 with build23 and the
+  installed csv2json of 2026-12-09.
+
+- **`csv2json` takes a blank line as a record.** For `printf 'a,b\n1,2\n\n'`
+  the output ends with `{"a":"S` and a line end: the empty record gets the
+  field-name template but no data. *Last confirmed:* 2026-12-10 with build23
+  and the installed csv2json of 2026-12-09.
 
 ## Pablo
 

@@ -51,7 +51,7 @@ cl::opt<std::string, true> inputFileOption{cl::location(inputFile), cl::Position
 // Although CSV files normally have column headers as the first line,
 // we can provide them directly or from a file.
 cl::opt<bool, true> HeaderSpecNamesFileOption{"headers-from-file", cl::location(HeaderSpecNamesFile), cl::desc("Interpret headers parameter as file name with header line"), cl::init(false), cl::cat(CSV_Options)};
-cl::opt<std::string, true> HeaderSpecOption{"headers", cl::location(HeaderSpec), cl::desc("CSV column headers (explicit string or filename"), cl::init(""), cl::cat(CSV_Options)};
+cl::opt<std::string, true> HeaderSpecOption{"headers", cl::location(HeaderSpec), cl::desc("CSV column headers (explicit string or filename)"), cl::init(""), cl::cat(CSV_Options)};
 
 cl::opt<std::string> FieldDelimiterOption{"delimiter",
 	cl::desc("Delimiter to separate fields (default comma)"), cl::init(","),
@@ -66,16 +66,22 @@ cl::opt<std::string> QuoteCharOption{"quotechar",
     cl::value_desc("Unicode character"), cl::cat(CSV_Options)};
 cl::alias QuoteA{"q", cl::desc("Alias for --quotechar"), cl::aliasopt(QuoteCharOption), cl::NotHidden};
 
+};
+
+// The column selection options, of the tools that select columns (not csv2json).
+struct ColumnOptions {
+
+// (A CSV record: split by getColumnArgs, so that a quoted name may contain commas.)
 cl::list<std::string> Columns{"columns",
                               cl::desc("A comma-separated list of column names or indices"),
-                              cl::CommaSeparated, cl::cat(csv::CSV_Options)};
-//cl::alias ColumnsA{"c", cl::desc("Alias for --columns"), cl::aliasopt(Columns), cl::NotHidden};
+                              cl::cat(csv::CSV_Options)};
 cl::opt<bool, true> ZeroIndexingOption{"zero", cl::location(ZeroIndexing),
 	cl::desc("Use 0-based rather than 1-based indices for column numbers"), cl::init(false), cl::cat(csv::CSV_Options)};
 
 };
 
 CSVOptions * Registered = nullptr;
+ColumnOptions * RegisteredColumns = nullptr;
 
 CSVOptions & registeredOptions() {
     if (LLVM_UNLIKELY(Registered == nullptr)) {
@@ -84,39 +90,65 @@ CSVOptions & registeredOptions() {
     return *Registered;
 }
 
+ColumnOptions & registeredColumnOptions() {
+    if (LLVM_UNLIKELY(RegisteredColumns == nullptr)) {
+        report_fatal_error("CSV column options used by a tool that does not select columns");
+    }
+    return *RegisteredColumns;
+}
+
 } // anonymous namespace
 
-//  Headers separated by delimiter (a UTF-8 string): the header line of a file
-//  uses the field delimiter, a --headers string uses commas.  A header may be
-//  quoted with quote (a UTF-8 string, or empty for none): the quotes are removed,
-//  and a doubled quote within them is a quote.
-static std::vector<std::string> split_CSV_headers(const std::string & headerString, const std::string & delimiter,
-                                                  const std::string & quote = std::string()) {
-    std::vector<std::string> headers;
-    std::string cur;
+//  The fields of a CSV record (without its line end), by the rules of RFC 4180
+//  with the given delimiter and quote (UTF-8 strings): a field is trimmed of
+//  surrounding whitespace, and a field then wholly quoted has its quotes removed
+//  and each doubled quote within them made a single quote (its contents are
+//  otherwise kept as they are: whitespace, delimiters and line breaks).  A field
+//  not wholly quoted (such as a"b, or an unterminated "ab) is taken as it is.
+static std::vector<std::string> splitCSVRecord(const std::string & record, const std::string & delimiter, const std::string & quote) {
+    std::vector<std::string> fields;
+    size_t fieldStart = 0;
     bool inQuotes = false;
-    for (size_t i = 0; i < headerString.size(); ) {
-        if (!quote.empty() && headerString.compare(i, quote.size(), quote) == 0) {
-            if (inQuotes && headerString.compare(i + quote.size(), quote.size(), quote) == 0) {
-                cur += quote;
-                i += 2 * quote.size();
-            } else {
-                inQuotes = !inQuotes;
-                i += quote.size();
+    auto addField = [&](size_t fieldEnd) {
+        std::string raw = boost::algorithm::trim_copy(record.substr(fieldStart, fieldEnd - fieldStart));
+        const size_t q = quote.size();
+        if (raw.size() >= 2 * q && raw.compare(0, q, quote) == 0 && raw.compare(raw.size() - q, q, quote) == 0) {
+            const std::string inner = raw.substr(q, raw.size() - 2 * q);
+            std::string field;
+            bool wellFormed = true;
+            for (size_t i = 0; i < inner.size(); ) {
+                if (inner.compare(i, q, quote) == 0) {
+                    if (inner.compare(i + q, q, quote) != 0) {
+                        wellFormed = false;
+                        break;
+                    }
+                    field += quote;
+                    i += 2 * q;
+                } else {
+                    field += inner[i++];
+                }
             }
-        } else if (!inQuotes && headerString.compare(i, delimiter.size(), delimiter) == 0) {
-            headers.push_back(cur);
-            cur.clear();
+            if (wellFormed) {
+                fields.push_back(field);
+                return;
+            }
+        }
+        fields.push_back(raw);
+    };
+    for (size_t i = 0; i < record.size(); ) {
+        if (record.compare(i, quote.size(), quote) == 0) {
+            inQuotes = !inQuotes;
+            i += quote.size();
+        } else if (!inQuotes && record.compare(i, delimiter.size(), delimiter) == 0) {
+            addField(i);
             i += delimiter.size();
+            fieldStart = i;
         } else {
-            cur += headerString[i++];
+            i++;
         }
     }
-    headers.push_back(cur);
-    for (unsigned i = 0; i < headers.size(); i++) {
-        boost::algorithm::trim(headers[i]);
-    }
-    return headers;
+    addField(record.size());
+    return fields;
 }
 
 static std::string delimiterUTF8() {
@@ -127,64 +159,114 @@ static std::string quoteUTF8() {
     return boost::locale::conv::utf_to_utf<char>(std::u32string(1, QuoteChar));
 }
 
-std::vector<std::string> parse_CSV_headers(std::string headerString) {
-    return split_CSV_headers(headerString, ",");
+//  A --headers string: a CSV record with commas and double quotes.
+static std::vector<std::string> parse_CSV_headers(const std::string & headerString) {
+    return splitCSVRecord(headerString, ",", "\"");
 }
 
-std::vector<std::string> read_CSV_headers(std::string filename) {
-    std::vector<std::string> headers;
-    std::ifstream headerFile(filename.c_str());
-    std::string line1;
-    if (headerFile.is_open()) {
-        std::getline(headerFile, line1);
-        headerFile.close();
-        headers = split_CSV_headers(line1, delimiterUTF8(), quoteUTF8());
-    } else {
+//  The first record of a CSV text read in chunks by read (returning the
+//  number of bytes read, 0 at the end): up to the first LF outside quotes
+//  (a quoted field may contain line ends).
+template <typename ReadFn>
+static std::string readFirstRecord(ReadFn read, const std::string & quote) {
+    std::string text;
+    char buffer[4096];
+    size_t scanned = 0;
+    bool inQuotes = false;
+    bool atEnd = false;
+    while (!atEnd) {
+        const ssize_t n = read(buffer, sizeof(buffer));
+        if (n <= 0) {
+            atEnd = true;
+        } else {
+            text.append(buffer, static_cast<size_t>(n));
+        }
+        //  A quote split between chunks is scanned once its last byte is read.
+        const size_t limit = atEnd ? text.size() : text.size() + 1 - std::min(text.size() + 1, quote.size());
+        while (scanned < limit) {
+            if (text.compare(scanned, quote.size(), quote) == 0) {
+                inQuotes = !inQuotes;
+                scanned += quote.size();
+            } else if (!inQuotes && text[scanned] == '\n') {
+                text.resize(scanned);
+                return text;
+            } else {
+                scanned++;
+            }
+        }
+    }
+    return text;
+}
+
+static std::vector<std::string> read_CSV_headers(const std::string & filename) {
+    std::ifstream headerFile(filename.c_str(), std::ios::binary);
+    if (!headerFile.is_open()) {
         llvm::report_fatal_error(llvm::StringRef("Cannot open ") + filename);
     }
-    return headers;
+    const std::string quote = quoteUTF8();
+    const std::string record = readFirstRecord([&](char * buf, size_t size) -> ssize_t {
+        headerFile.read(buf, static_cast<std::streamsize>(size));
+        return static_cast<ssize_t>(headerFile.gcount());
+    }, quote);
+    return splitCSVRecord(record, delimiterUTF8(), quote);
 }
 
-const unsigned MaxHeaderSize = 24;
-
-// The first line of an input, read from in.start (without moving its position).
+// The first record of an input, read from in.start (without moving its position).
 static std::vector<std::string> read_CSV_headers(const toolio::Input & in) {
-    std::string line1;
-    char buffer[4096];
-    for (off_t offset = static_cast<off_t>(in.start); ; ) {
-        const ssize_t n = pread(in.fd, buffer, sizeof(buffer), offset);
-        if (n < 0 && errno == EINTR) {
-            continue;
+    off_t offset = static_cast<off_t>(in.start);
+    const std::string quote = quoteUTF8();
+    const std::string record = readFirstRecord([&](char * buf, size_t size) -> ssize_t {
+        for (;;) {
+            const ssize_t n = pread(in.fd, buf, size, offset);
+            if (n < 0 && errno == EINTR) {
+                continue;
+            }
+            if (n > 0) {
+                offset += n;
+            }
+            return n;
         }
-        if (n <= 0) {
-            break;
-        }
-        const char * const end = static_cast<const char *>(std::memchr(buffer, '\n', static_cast<size_t>(n)));
-        if (end) {
-            line1.append(buffer, static_cast<size_t>(end - buffer));
-            break;
-        }
-        line1.append(buffer, static_cast<size_t>(n));
-        offset += n;
-    }
-    return split_CSV_headers(line1, delimiterUTF8(), quoteUTF8());
+    }, quote);
+    return splitCSVRecord(record, delimiterUTF8(), quote);
 }
 
 std::vector<std::string> get_CSV_headers(const toolio::Input & in) {
-	std::vector<std::string> headers;
     if (csv::HeaderSpec == "") {
-        headers = csv::read_CSV_headers(in);
+        return csv::read_CSV_headers(in);
     } else if (csv::HeaderSpecNamesFile) {
-        headers = csv::read_CSV_headers(csv::HeaderSpec);
+        return csv::read_CSV_headers(csv::HeaderSpec);
     } else {
-        headers = csv::parse_CSV_headers(csv::HeaderSpec);
+        return csv::parse_CSV_headers(csv::HeaderSpec);
     }
-    for (auto & s : headers) {
-        if (s.size() > MaxHeaderSize) {
-            s = s.substr(0, MaxHeaderSize);
+}
+
+std::string headerSpecLine() {
+    const std::vector<std::string> headers = HeaderSpecNamesFile ? read_CSV_headers(HeaderSpec) : parse_CSV_headers(HeaderSpec);
+    const std::string delimiter = delimiterUTF8();
+    const std::string quote = quoteUTF8();
+    std::string line;
+    for (unsigned i = 0; i < headers.size(); i++) {
+        const std::string & h = headers[i];
+        if (i > 0) {
+            line += delimiter;
+        }
+        if (h.find(delimiter) == std::string::npos && h.find(quote) == std::string::npos
+                && h.find_first_of("\r\n") == std::string::npos && h == boost::algorithm::trim_copy(h)) {
+            line += h;
+        } else {
+            line += quote;
+            for (size_t pos = 0; pos < h.size(); ) {
+                if (h.compare(pos, quote.size(), quote) == 0) {
+                    line += quote + quote;
+                    pos += quote.size();
+                } else {
+                    line += h[pos++];
+                }
+            }
+            line += quote;
         }
     }
-    return headers;
+    return line + "\n";
 }
 
 unsigned getColumn(std::string & columnSpec, std::map<std::string, unsigned> & headerMap) {
@@ -206,6 +288,8 @@ unsigned getColumn(std::string & columnSpec, std::map<std::string, unsigned> & h
     llvm::report_fatal_error(llvm::StringRef("Invalid column spec:" + columnSpec));
 }
 
+//  A column name, a column number, or a range of two of them separated by a
+//  hyphen outside quotes (either end may be quoted: "Last, First"-City).
 std::pair<unsigned, unsigned> getColumnRange(std::string & columnSpec, std::map<std::string, unsigned> & headerMap) {
     // We may have a column name.
     auto f = headerMap.find(columnSpec);
@@ -213,10 +297,19 @@ std::pair<unsigned, unsigned> getColumnRange(std::string & columnSpec, std::map<
         return std::pair<unsigned, unsigned>(f->second, f->second);
     }
     // We may have a hyphen-separated range.
-    auto pos = columnSpec.find('-');
+    size_t pos = std::string::npos;
+    bool inQuotes = false;
+    for (size_t i = 0; i < columnSpec.size(); i++) {
+        if (columnSpec[i] == '"') {
+            inQuotes = !inQuotes;
+        } else if (columnSpec[i] == '-' && !inQuotes) {
+            pos = i;
+            break;
+        }
+    }
     if (pos != std::string::npos) {
-        auto range_lo = columnSpec.substr(0, pos);
-        auto range_hi = columnSpec.substr(pos+1);
+        auto range_lo = splitCSVRecord(columnSpec.substr(0, pos), ",", "\"")[0];
+        auto range_hi = splitCSVRecord(columnSpec.substr(pos+1), ",", "\"")[0];
         const unsigned lo = getColumn(range_lo, headerMap);
         const unsigned hi = getColumn(range_hi, headerMap);
         if (lo > hi) {
@@ -233,19 +326,22 @@ std::vector<unsigned> getColumnArgs(std::vector<std::string> & headers, bool any
     std::map<std::string, unsigned> headerMap;
     for (unsigned i = 0; i < headers.size(); i++) {
         headerMap.emplace(headers[i], i);
-        if (headers[i].size() > MaxHeaderSize) {
-            headers[i] = headers[i].substr(0, MaxHeaderSize);
+    }
+    // The --columns specifications: each occurrence a CSV record (commas, double quotes).
+    std::vector<std::string> specs;
+    for (const std::string & occurrence : registeredColumnOptions().Columns) {
+        for (std::string & spec : splitCSVRecord(occurrence, ",", "\"")) {
+            specs.push_back(std::move(spec));
         }
     }
 	std::vector<unsigned> colNos;
-    if (registeredOptions().Columns.size() == 0) {
+    if (specs.empty()) {
         for (unsigned i = 0; i < headers.size(); i++) {
             colNos.push_back(i);
         }
     } else {
-        for (unsigned i = 0; i < registeredOptions().Columns.size(); i++) {
-            //llvm::errs() << "csv::Columns[i] = " << csv::Columns[i] << "\n";
-            auto rg = getColumnRange(registeredOptions().Columns[i], headerMap);
+        for (unsigned i = 0; i < specs.size(); i++) {
+            auto rg = getColumnRange(specs[i], headerMap);
             if (rg.second >= headers.size()) {
                 llvm::report_fatal_error("Column number too large");
             }
@@ -283,10 +379,14 @@ static void csv_error_handler(void *UserData,
 
 const char32_t TAB = U'\t';
 
-void InitializeCommandLineInterface(int argc, char *argv[]) {
+void InitializeCommandLineInterface(int argc, char *argv[], bool columnSelection) {
     llvm::install_fatal_error_handler(&csv_error_handler);
     static CSVOptions opts;
     Registered = &opts;
+    if (columnSelection) {
+        static ColumnOptions columnOpts;
+        RegisteredColumns = &columnOpts;
+    }
     // (Registered here, not by static objects: the single library has this
     // code in every tool.)
     static toolio::RegisterInputOptions InputOptions;

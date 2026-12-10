@@ -67,11 +67,37 @@ static cl::opt<bool> TestDynamicRepeatingFile("dyn", cl::desc("Test Dynamic Repe
 
 typedef void (*CSVFunctionType)(uint32_t useMMap, uint32_t fd, uint32_t outputFD);
 
+//  A field name as a JSON string: '"' and '\\' escaped, and the control
+//  characters (a quoted CSV header may contain line ends) as escapes.
+static std::string JSONstring(const std::string & name) {
+    std::string str = "\"";
+    for (const char c : name) {
+        switch (c) {
+            case '"': str += "\\\""; break;
+            case '\\': str += "\\\\"; break;
+            case '\b': str += "\\b"; break;
+            case '\f': str += "\\f"; break;
+            case '\n': str += "\\n"; break;
+            case '\r': str += "\\r"; break;
+            case '\t': str += "\\t"; break;
+            default:
+                if (static_cast<unsigned char>(c) < 0x20) {
+                    char escape[7];
+                    snprintf(escape, sizeof(escape), "\\u%04x", static_cast<unsigned>(c));
+                    str += escape;
+                } else {
+                    str += c;
+                }
+        }
+    }
+    return str + "\"";
+}
+
 std::vector<std::string> JSONfieldPrefixes(std::vector<std::string> fieldNames) {
     std::vector<std::string> tmp;
     if (fieldNames.size() == 0) return tmp;
     for (unsigned i = 0; i < fieldNames.size(); i++) {
-        tmp.push_back("\"" + fieldNames[i] + "\":");
+        tmp.push_back(JSONstring(fieldNames[i]) + ":");
     }
     tmp[0] = "{" + tmp[0];
     return tmp;
@@ -562,7 +588,7 @@ CSVFunctionType generatePipeline(CPUDriver & driver, const std::vector<std::stri
 
 int main(int argc, char *argv[]) {
     llvm_shutdown_obj shutdown;
-    csv::InitializeCommandLineInterface(argc, argv);
+    csv::InitializeCommandLineInterface(argc, argv, /*columnSelection=*/false);
 
     //  The input is read twice (its first line for the headers), so the
     //  standard input is copied to a temporary file if it is a pipe.

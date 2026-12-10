@@ -27,16 +27,25 @@ extern std::string HeaderSpec;
 extern char32_t FieldDelimiter;
 extern char32_t QuoteChar;
 
-// The column headers: of the --headers options, or the first line of the
+// The column headers: of the --headers options, or the first record of the
 // input (read with pread from in.start: in is an input of
-// toolio::openSeekableInput, its position unchanged).
+// toolio::openSeekableInput, its position unchanged), parsed by the CSV rules
+// (quoted names, doubled quotes, line ends within quotes).
 std::vector<std::string> get_CSV_headers(const toolio::Input & in);
+
+// The header line of the --headers names (not truncated), with the field
+// delimiter and quote character of the input, ending with LF.  A name is
+// quoted if it contains either character, CR or LF.
+std::string headerSpecLine();
 
 // The 0-based column numbers of the --columns option (all columns if none).
 // Unless anyOrder, the columns must be in strictly increasing order.
 std::vector<unsigned> getColumnArgs(std::vector<std::string> & headers, bool anyOrder = false);
 
-void InitializeCommandLineInterface(int argc, char *argv[]);
+// Registers and parses the CSV options; the column selection options
+// (--columns, --zero) only if columnSelection, so that a tool that does
+// not select columns rejects them.
+void InitializeCommandLineInterface(int argc, char *argv[], bool columnSelection = true);
 
 
 //

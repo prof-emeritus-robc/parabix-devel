@@ -54,6 +54,7 @@ static cl::alias RegexA("r", cl::desc("Alias for --regex"), cl::aliasopt(Regex),
 static cl::opt<bool> U21("u21", cl::desc("Match on the 21-bit Unicode basis"), cl::cat(csvgrepImplOptions));
 static cl::opt<bool> FieldMatch("field-match", cl::desc("Require that the entire field be matched"), cl::init(false), cl::cat(csv::CSV_Options));
 static cl::alias FieldMatchA("x", cl::desc("Alias for --field-match"), cl::aliasopt(FieldMatch), cl::cat(csv::CSV_Options), cl::NotHidden);
+static cl::opt<bool> KeepHeader("keep-header", cl::desc("Write the header line first (the names of --headers if given)"), cl::init(false), cl::cat(csv::CSV_Options));
 
 re::RE * csvRE(re::RE * re) {
     re::RE * xfrmedRE = resolveModesAndExternalSymbols(re, matchingLineNumbers);
@@ -94,13 +95,40 @@ void RegexRegions::generatePabloMethod() {
     pb.createAssign(pb.createExtract(getOutputStreamVar("regionFollows"), pb.getInteger(0)), regionFollows);
 }
 
+//  The header line, when the headers are the first line of the input: never a
+//  matched record, but always written if keep.
+class CSVHeaderLine : public PabloKernel {
+public:
+    CSVHeaderLine(LLVMTypeSystemInterface & ts, StreamSet * matchedLineEnds, StreamSet * recordSeparators,
+                  StreamSet * selectedLineEnds, bool keep)
+    : PabloKernel(ts, std::string("CSVHeaderLine") + (keep ? "Keep" : "Drop"),
+                      {Binding{"matchedLineEnds", matchedLineEnds},
+                       Binding{"recordSeparators", recordSeparators}},
+                      {Binding{"selectedLineEnds", selectedLineEnds}})
+    , mKeep(keep) {}
+protected:
+    void generatePabloMethod() override;
+    const bool mKeep;
+};
+
+void CSVHeaderLine::generatePabloMethod() {
+    pablo::PabloBuilder pb(getEntryScope());
+    PabloAST * matched = getInputStreamSet("matchedLineEnds")[0];
+    PabloAST * recordSeparators = getInputStreamSet("recordSeparators")[0];
+    PabloAST * afterHeader = pb.createMatchStar(pb.createAdvance(recordSeparators, 1), pb.createOnes());
+    PabloAST * headerEnd = pb.createAnd(recordSeparators, pb.createNot(afterHeader));
+    PabloAST * selected = mKeep ? pb.createOr(matched, headerEnd) : pb.createAnd(matched, pb.createNot(headerEnd));
+    writeOutputStreamSet("selectedLineEnds", std::vector<PabloAST *>{selected});
+}
+
 #define SHOW_STREAM(name) if (codegen::EnableIllustrator) P.captureBitstream(#name, name)
 #define SHOW_BIXNUM(name) if (codegen::EnableIllustrator) P.captureBixNum(#name, name)
 #define SHOW_BYTES(name) if (codegen::EnableIllustrator) P.captureByteData(#name, name)
 
 typedef void (*CSVFunctionType)(uint32_t useMMap, uint32_t fd, uint32_t outputFD);
 
-CSVFunctionType generatePipeline(CPUDriver & driver, const std::vector<unsigned> & colNos) {
+//  headerInInput: the first line of the input is the header line.
+CSVFunctionType generatePipeline(CPUDriver & driver, const std::vector<unsigned> & colNos, bool headerInInput) {
 
     // A Parabix program is build as a set of kernel calls called a pipeline.
     // A pipeline is construction using a Parabix driver object.
@@ -178,6 +206,11 @@ CSVFunctionType generatePipeline(CPUDriver & driver, const std::vector<unsigned>
 
     StreamSet * MatchedLineEnds = P.CreateStreamSet(1, 1);
     P.CreateKernelCall<MatchedLinesKernel>(Matches, recordSeparators, MatchedLineEnds);
+    if (headerInInput) {
+        StreamSet * SelectedLineEnds = P.CreateStreamSet(1, 1);
+        P.CreateKernelCall<CSVHeaderLine>(MatchedLineEnds, recordSeparators, SelectedLineEnds, KeepHeader);
+        MatchedLineEnds = SelectedLineEnds;
+    }
     
     StreamSet * MatchesByLine = P.CreateStreamSet(1, 1);
     FilterByMask(P, recordSeparators, MatchedLineEnds, MatchesByLine);
@@ -229,9 +262,15 @@ int main(int argc, char *argv[]) {
 
     CPUDriver driver("csv_function");
     //  Build and compile the Parabix pipeline by calling the Pipeline function above.
-    CSVFunctionType fn = generatePipeline(driver, colNos);
+    const bool headerInInput = csv::HeaderSpec.empty();
+    CSVFunctionType fn = generatePipeline(driver, colNos, headerInInput);
     //  The compiled function "fn" can now be used.  It takes whether to map
     //  the input, and the input and output file descriptors.
+    if (KeepHeader && !headerInInput) {
+        //  Written before the pipeline writes.
+        toolio::out() << csv::headerSpecLine();
+        toolio::out().flush();
+    }
     fn(in.useMMap, in.fd, toolio::outputFD());
     toolio::closeInput(in);
     return toolio::finishOutput() ? csv::SuccessExitCode : csv::InternalFailureCode;

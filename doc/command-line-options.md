@@ -73,7 +73,7 @@ User tier:
 | Category | Defined in | Options | Used by |
 |---|---|---|---|
 | Regular Expression Options | `lib/re/toolchain` | `-i`; icgrep adds `-E -F -G -P -e -f -v -w -x` | icgrep |
-| CSV Processing Options | `lib/csv` (on request) | `--columns --delimiter/-d --tabs/-t --quotechar/-q --headers --headers-from-file --zero` | csv2json, csvcut, csvgrep |
+| CSV Processing Options | `lib/csv` (on request) | `--delimiter/-d --tabs/-t --quotechar/-q --headers --headers-from-file`; column selection `--columns --zero` (csvcut, csvgrep); csvgrep adds `--regex/-r --field-match/-x --keep-header` | csv2json, csvcut, csvgrep |
 | File Selection Options | `lib/fileselect` (on request) | `-r -R -d -D -s --include --exclude --include-dir --exclude-dir --exclude-from --exclude-per-directory` (GNU grep's) | icgrep, wc, ucount, matchprior |
 | Input and Output Options | `lib/toolchain/toolio.cpp` (on request) | `--mmap --read-ahead --output`; `--output-encoding` | most tools; `--output-encoding`: gb18030, u8u16, u32u16 |
 | Input Error Options | `lib/toolchain` | `--input-errors=abort\|drop\|replace` | icgrep, gb18030, nfc, nfd, nfkd, xlit |

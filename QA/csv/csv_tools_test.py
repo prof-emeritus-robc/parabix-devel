@@ -1,0 +1,167 @@
+#!/usr/bin/env python3
+#
+# Part of the Parabix Project, under the Open Software License 3.0.
+# SPDX-License-Identifier: OSL-3.0
+#
+# Regression cases of csvcut, csvgrep and csv2json: header records and
+# --columns lists by the CSV rules (quoted names, doubled quotes, line breaks
+# within quotes), the options of each tool, csvgrep's header line
+# (--keep-header), and the spaces outside the quotes of quoted fields
+# (README-csv.md).
+#
+# Usage: python3 csv_tools_test.py [--flags='...'] <bin directory>
+#
+# Each case names a tool, its arguments, its input files (written to a
+# temporary directory; the first is the input file of the tool, and {dir} in
+# an argument is that directory) and its expected standard output, or that it
+# fails (a usage error).
+#
+
+import argparse
+import os
+import shlex
+import subprocess
+import sys
+import tempfile
+
+#  A header record with a quoted name containing a comma (and spaces outside
+#  its quotes), doubled quotes, a line break, spaces within quotes, and a name
+#  longer than 24 bytes.
+QUOTED_HEADERS = ('Id, "Last, First" ,"Say ""hi""","Two\nLines","  pad  ",A very long column name over 24 bytes\n'
+                  '1,"Smith, Ann",yes,x,p,long1\n'
+                  '2,"Jones, Bob",no,y,q,long2\n')
+NO_HEADER = '1,"Smith, Ann",yes\n2,"Jones, Bob",no\n'
+ADDRESSES = ('Name,Street,City,Province\n'
+             'Ann,"1 Main St, Apt 2",Burnaby,BC\n'
+             'Bob,2 Oak Ave,Toronto,ON\n')
+
+#  Spaces outside quotes: around quoted fields (deleted), in unquoted fields
+#  (data), within quotes (data), and around a field with something else outside
+#  its quotes (kept: not a quoted field); tabs as spaces.
+OUTER_SPACES = ('a,b,c\n'
+                '  "x, y" , plain ,"q"  \n'
+                '1, "" ,"  in  "\n'
+                '2,"a" x, "b"z\n'
+                '3,\t"t"\t,x\n')
+OUTER_SPACES_STD = ('a,b,c\n'
+                    '"x, y", plain ,"q"\n'
+                    '1,"","  in  "\n'
+                    '2,"a" x,"b"z\n'
+                    '3,"t",x\n')
+WELL_FORMED = 'a,b,c\n  "x, y" , plain ,"q"  \n1, "" ,"  in  "\n'
+WELL_FORMED_JSON = '[\n{"a":"x, y","b":" plain ","c":"q"},\n{"a":1,"b":"","c":"  in  "}]\n'
+MULTIBYTE = 'a→b\n «p« →1\n«x« → «y« \n'
+
+
+def crlf(text):
+    return text.replace('\n', '\r\n')
+
+
+#  (name, tool, args, inputs (name -> text, the first the tool's input), expected output or None for failure)
+CASES = [
+    # Header records and --columns by the CSV rules.
+    ('cut quoted names', 'csvcut',
+     ['--columns="Last, First",Id,"Say ""hi""",Two\nLines,"  pad  ",A very long column name over 24 bytes'],
+     {'q.csv': QUOTED_HEADERS},
+     '"Last, First",Id,"Say ""hi""","Two\nLines","  pad  ",A very long column name over 24 bytes\n'
+     '"Smith, Ann",1,yes,x,p,long1\n"Jones, Bob",2,no,y,q,long2\n'),
+    ('cut range with quoted ends', 'csvcut', ['--columns="Last, First"-"Two\nLines"'], {'q.csv': QUOTED_HEADERS},
+     '"Last, First","Say ""hi""","Two\nLines"\n"Smith, Ann",yes,x\n"Jones, Bob",no,y\n'),
+    ('cut --headers with quoted name', 'csvcut', ['--headers=Id,"Last, First",S', '--columns="Last, First"'],
+     {'n.csv': NO_HEADER}, '"Smith, Ann"\n"Jones, Bob"\n'),
+    ('cut --headers-from-file with quoted name', 'csvcut',
+     ['--headers={dir}/hdr.txt', '--headers-from-file', '--columns="a, b"'],
+     {'two.csv': '1,2\n', 'hdr.txt': '"a, b",c\n'}, '1\n'),
+    ('json names escaped', 'csv2json', [], {'q.csv': QUOTED_HEADERS},
+     '[\n{"Id":1,"Last, First":"Smith, Ann","Say \\"hi\\"":"yes","Two\\nLines":"x","  pad  ":"p",'
+     '"A very long column name over 24 bytes":"long1"},\n'
+     '{"Id":2,"Last, First":"Jones, Bob","Say \\"hi\\"":"no","Two\\nLines":"y","  pad  ":"q",'
+     '"A very long column name over 24 bytes":"long2"}]\n'),
+    ('json rejects --columns', 'csv2json', ['--columns=1'], {'a.csv': ADDRESSES}, None),
+    ('json rejects --zero', 'csv2json', ['--zero'], {'a.csv': ADDRESSES}, None),
+
+    # csvgrep: the header line is never a matching row; --keep-header.
+    ('grep header record not searched', 'csvgrep', ['--regex=Lines'], {'q.csv': QUOTED_HEADERS}, ''),
+    ('grep --keep-header, no match', 'csvgrep', ['--keep-header', '--regex=Zebra'], {'a.csv': ADDRESSES},
+     'Name,Street,City,Province\n'),
+    ('grep --keep-header, header of two lines', 'csvgrep', ['--keep-header', '--regex=Smith'],
+     {'q.csv': QUOTED_HEADERS},
+     'Id, "Last, First" ,"Say ""hi""","Two\nLines","  pad  ",A very long column name over 24 bytes\n'
+     '1,"Smith, Ann",yes,x,p,long1\n'),
+    ('grep --keep-header with --headers', 'csvgrep',
+     ['--keep-header', '--headers=Id,"Last, First","q""x"', '--regex=Bob'], {'n.csv': NO_HEADER},
+     'Id,"Last, First","q""x"\n2,"Jones, Bob",no\n'),
+    ('grep --keep-header with --headers and -d', 'csvgrep',
+     ['--keep-header', '-d', ';', '--headers=x,"y;z"', '--regex=a'], {'s.csv': '1;a b\n2;c\n'},
+     'x;"y;z"\n1;a b\n'),
+    # Spaces outside the quotes of quoted fields: csvcut.
+    ('cut outer spaces', 'csvcut', [], {'s.csv': OUTER_SPACES}, OUTER_SPACES_STD),
+    ('cut outer spaces, columns reordered', 'csvcut', ['--columns=3,1'], {'s.csv': OUTER_SPACES},
+     'c,a\n"q","x, y"\n"  in  ",1\n"b"z,2\nx,3\n'),
+    ('cut --standardize=0 keeps outer spaces', 'csvcut', ['--standardize=0'], {'s.csv': OUTER_SPACES}, OUTER_SPACES),
+    ("cut outer spaces, -q'", 'csvcut', ['-q', "'"], {'s.csv': OUTER_SPACES.replace('"', "'")}, OUTER_SPACES_STD),
+    ('cut outer spaces, CRLF', 'csvcut', [], {'s.csv': crlf(OUTER_SPACES)}, OUTER_SPACES_STD),
+    ('cut outer spaces, --tabs', 'csvcut', ['--tabs'], {'s.tsv': 'a\tb\n "t" \t1\n'}, 'a,b\n"t",1\n'),
+    ('cut outer spaces, multibyte delimiter and quote', 'csvcut', ['-d', '→', '-q', '«'], {'m.csv': MULTIBYTE},
+     'a,b\n"p",1\n"x","y"\n'),
+    ('cut leading outer spaces, unterminated record', 'csvcut', [], {'s.csv': 'a,b\n1, "x"'}, 'a,b\n1,"x"'),
+
+    # csv2json.
+    ('json outer spaces', 'csv2json', [], {'s.csv': WELL_FORMED}, WELL_FORMED_JSON),
+    ('json outer spaces, multibyte delimiter and quote', 'csv2json', ['-d', '→', '-q', '«'], {'m.csv': MULTIBYTE},
+     '[\n{"a":"p","b":1},\n{"a":"x","b":"y"}]\n'),
+
+    # csvgrep: the search regions skip the quotes and the spaces outside them.
+    ('grep -x quoted field with outer spaces', 'csvgrep', ['-x', '--columns=a', '--regex=x, y'],
+     {'s.csv': OUTER_SPACES}, '  "x, y" , plain ,"q"  \n'),
+    ('grep -x last field with outer spaces, CRLF', 'csvgrep', ['-x', '--columns=c', '--regex=q'],
+     {'s.csv': crlf(OUTER_SPACES)}, '  "x, y" , plain ,"q"  \r\n'),
+    ('grep -x spaces within quotes', 'csvgrep', ['-x', '--regex=  in  '], {'s.csv': OUTER_SPACES},
+     '1, "" ,"  in  "\n'),
+    ('grep -x unquoted field keeps its spaces', 'csvgrep', ['-x', '--regex=plain'], {'s.csv': OUTER_SPACES}, ''),
+    ('grep -x outer spaces, multibyte delimiter and quote', 'csvgrep',
+     ['-x', '-d', '→', '-q', '«', '--columns=b', '--regex=y'], {'m.csv': MULTIBYTE}, '«x« → «y« \n'),
+    ('grep -x after an unselected quoted field', 'csvgrep', ['-x', '--columns=b', '--regex=x'],
+     {'s.csv': 'a,b\n"q",x\n"x",y\n'}, '"q",x\n'),
+]
+
+
+def run_case(bindir, flags, tmp, case):
+    name, tool, args, inputs, expected = case
+    for file_name, text in inputs.items():
+        with open(os.path.join(tmp, file_name), 'w', encoding='utf-8', newline='') as f:
+            f.write(text)
+    input_file = os.path.join(tmp, next(iter(inputs)))
+    cmd = [os.path.join(bindir, tool)] + flags + [a.replace('{dir}', tmp) for a in args] + [input_file]
+    result = subprocess.run(cmd, stdout=subprocess.PIPE, stderr=subprocess.PIPE)
+    if expected is None:
+        if result.returncode == 0:
+            return 'expected a usage error, but exit code 0'
+        return None
+    if result.returncode != 0:
+        return 'exit code %d: %s' % (result.returncode, result.stderr.decode('utf-8', 'replace').strip())
+    actual = result.stdout.decode('utf-8', 'replace')
+    if actual != expected:
+        return 'expected %r\n      got %r' % (expected, actual)
+    return None
+
+
+def main():
+    parser = argparse.ArgumentParser(description='Regression cases of csvcut, csvgrep and csv2json.')
+    parser.add_argument('bindir', help='directory of the csvcut, csvgrep and csv2json executables')
+    parser.add_argument('--flags', default='', help='extra flags for every tool invocation')
+    args = parser.parse_args()
+    flags = shlex.split(args.flags)
+    failures = 0
+    for case in CASES:
+        with tempfile.TemporaryDirectory() as tmp:
+            error = run_case(args.bindir, flags, tmp, case)
+        if error:
+            failures += 1
+            print('FAIL %s (%s %s)\n      %s' % (case[0], case[1], ' '.join(shlex.quote(a) for a in case[2]), error))
+    print('%d cases, %d failures' % (len(CASES), failures))
+    return 1 if failures else 0
+
+
+if __name__ == '__main__':
+    sys.exit(main())

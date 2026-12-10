@@ -1287,6 +1287,13 @@ add_test(
   WORKING_DIRECTORY ${QA_DIR}/csv/csv2json
   COMMAND python3 csv2json_test.py "${BIN_DIR}/csv2json")
 
+# csvcut, csvgrep and csv2json: header records, --columns, --keep-header and
+# the spaces outside quoted fields
+add_test(
+  NAME csv_tools_test
+  WORKING_DIRECTORY ${QA_DIR}/csv
+  COMMAND python3 csv_tools_test.py "${BIN_DIR}")
+
 # The input and output conventions (stdin, "-", --mmap, --output, colors) of
 # the tools built
 add_test(
@@ -1391,6 +1398,15 @@ add_custom_target (json_perf
 add_custom_target (csv2json_test
   WORKING_DIRECTORY ${QA_DIR}/csv/csv2json
   COMMAND python3 csv2json_test.py "${BIN_DIR}/csv2json")
+
+add_custom_target (csv_tools_test
+  WORKING_DIRECTORY ${QA_DIR}/csv
+  COMMAND python3 csv_tools_test.py "${BIN_DIR}")
+foreach(CSV_TOOL csvcut csvgrep csv2json)
+    if (TARGET ${CSV_TOOL})
+        add_dependencies(csv_tools_test ${CSV_TOOL})
+    endif()
+endforeach()
 
 # Custom test targets run the tools directly, so each must depend on the tools
 # it runs; otherwise e.g. `make greptest` tests whatever icgrep binary is already

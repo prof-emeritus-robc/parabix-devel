@@ -137,7 +137,34 @@ gives
 
 ## Speed
 
-<!-- To be written. -->
+The tools were compared with their [csvkit](https://csvkit.readthedocs.io)
+2.2.0 equivalents (Python 3.14) on the New York Times
+[COVID-19 county data for 2020](https://raw.githubusercontent.com/nytimes/covid-19-data/master/us-counties-2020.csv):
+884,737 lines of `date,county,state,fips,cases,deaths`, 35.9 MB, as
+published (unquoted, with no line end after the last record), and a copy with
+every field quoted (`csvformat -U 1`, 46.5 MB). The times are wall-clock
+seconds, the median of three runs (csvjson with type inference: one run), on
+an Apple M3 (4 performance cores) under macOS 14.6. The Parabix tools were run
+with 1 and 4 threads (`-thread-num=`), after one run that compiled their
+kernels into the object cache. All outputs were checked against csvkit's.
+
+| Task | File | csvkit | Parabix, 1 thread | Parabix, 4 threads |
+|---|---|---|---|---|
+| `csvcut --columns=date,county,cases` | unquoted | 1.02 | 0.092 | 0.062 |
+| | quoted | 1.06 | 0.111 | 0.065 |
+| `csvgrep --columns=state --regex=Wash --keep-header` | unquoted | 0.68 | 0.072 | 0.055 |
+| | quoted | 0.71 | 0.085 | 0.042 |
+| `csv2json` vs `csvjson -I` | unquoted | 6.52 | 0.280 | 0.109 |
+| | quoted | 6.69 | 0.279 | 0.110 |
+| `csv2json` vs `csvjson` (type inference) | unquoted | 102.5 | 0.280 | 0.109 |
+| | quoted | 107.5 | 0.279 | 0.110 |
+
+`csvjson -I` writes every value as a string. `csv2json` writes unquoted
+numerals as JSON numbers and other fields as strings, so its values equal
+those of `csvjson -I`, as strings, on both files. `csvjson` with type inference
+writes numbers as floating point (`53061.0`) and also converts numerals with
+leading zeros, which JSON numbers cannot have: the FIPS code `06059` becomes
+`6059.0`, while `csv2json` keeps it as the string `"06059"`.
 
 ## Building and installing
 

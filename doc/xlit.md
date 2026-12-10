@@ -43,7 +43,16 @@ xlit --use-ICU='.*' <transform>           # ICU (createFromRules on the checkout
   `--entity-report`, `--class-layer-report`, `--fused-statement-report`
   (one JSON object or line per group or kernel).
 - Ill-formed UTF-8 follows `--input-errors` (`replace` by default, `drop`,
-  `abort`), in both modes, before any step.
+  `abort`), in both modes, before any step.  In UTF-8 mode, `replace` is done by a
+  scan of the basis bit streams (`ScanSpanReplaceKernel`, via
+  `kernel::WellFormedUTF8Scan`): the text between the ill-formed subparts is copied
+  in one piece (a memcpy of whole blocks while the output is aligned with the
+  input, shifted words after the first subpart), and EF BF BD written for each
+  subpart.  It takes about a third of the cycles of the filter-and-spread repair
+  (`kernel::WellFormedUTF8`) on well-formed text and up to about 1% ill-formed bytes,
+  and more above that (10%: 2.5 times).  `--repair-by-scan=0` selects the filter;
+  `--repair-by-scan` also selects the scan for `drop`, where it is a fused filter
+  that copies the text until the first error (about as fast as the filter).
 
 ## 2. From rules to a plan
 

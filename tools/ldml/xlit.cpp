@@ -198,6 +198,11 @@ static cl::opt<bool> CorrectionKernels("correction-kernels",
     cl::desc("Match the before contexts that the conversions of a group may change against the converted text, in "
              "correction kernels (their While loops, exact at any chain length) (default on; 0: against the text itself)"),
     cl::init(true), cl::cat(XlitStrategyOptions));
+static cl::opt<bool> RepairByScan("repair-by-scan",
+    cl::desc("In UTF-8 mode, repair ill-formed input (--input-errors=drop or replace) by a scan of its basis bit "
+             "streams that copies the text between the errors (kernel::WellFormedUTF8Scan), rather than by "
+             "filtering and spreading them (kernel::WellFormedUTF8) (default off)"),
+    cl::init(false), cl::cat(XlitStrategyOptions));
 static cl::opt<bool> NormalizationPeephole("normalization-peephole",
     cl::desc("Omit a normalization step (NFD or NFC) whose result the next step normalizes again (NFD, NFC, NFKD or NFKC, "
              "over the same characters or more, a set closed under canonical equivalence), across the transforms invoked: "
@@ -651,6 +656,16 @@ static StreamSet * BytesOf(PipelineBuilder & P, StreamSet * BasisBits) {
     forms.emplace(BasisBits, Bytes);
     forms.emplace(Bytes, BasisBits);
     return Bytes;
+}
+
+//  The text of UTF-8 mode made well-formed, as --input-errors says: its basis
+//  bits, from the basis bits of the input (with --repair-by-scan, by a scan of the
+//  basis bits that copies the text between the errors, as kernel::WellFormedUTF8Scan).
+static StreamSet * wellFormedBasis(PipelineBuilder & P, StreamSet * Basis) {
+    if (RepairByScan && codegen::UTF8Errors != codegen::UTF8ErrorMode::Abort) {
+        return kernel::WellFormedUTF8Scan(P, Basis);
+    }
+    return kernel::WellFormedUTF8(P, Basis);
 }
 
 //  The input of a pipeline in Unicode mode: its bytes, which with
@@ -18829,7 +18844,7 @@ static StreamSet * utf8TransformText(PipelineBuilder & P, const ldml::TransformR
                                      bool bounded = false,
                                      std::vector<std::string> * staticLoop = nullptr) {
     UTF8PipelineBuilder builder(P, registry, analyzer, groupCounts);
-    StreamSet * const text = kernel::WellFormedUTF8(P, Basis);
+    StreamSet * const text = wellFormedBasis(P, Basis);
     if (regions) {
         builder.pushRegions(text);
         builder.checkMasks("the regions", text);
@@ -24040,7 +24055,7 @@ static int run(int argc, char *argv[]) {
             StreamSet * const ByteStream = P.CreateStreamSet(1, 8);
             P.CreateKernelCall<FDSourceKernel>(P.getInputScalar("useMMap"), P.getInputScalar("inputFileDescriptor"), ByteStream);
             UTF8PipelineBuilder builder(P, registry, analyzer);
-            StreamSet * const text = kernel::WellFormedUTF8(P, BasisOf(P, ByteStream));
+            StreamSet * const text = wellFormedBasis(P, BasisOf(P, ByteStream));
             if (regions) builder.pushRegions(text);
             if (bounded) builder.boundRegions();
             StreamSet * const Result = builder.applyAnalysis("rules", a, text);

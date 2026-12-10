@@ -36,6 +36,24 @@ StreamSet * WellFormedUTF8(PipelineBuilder & P, StreamSet * Basis,
 void WellFormedUTF8(PipelineBuilder & P, StreamSet * Basis, StreamSet * Result,
                     codegen::UTF8ErrorMode mode = codegen::UTF8Errors);
 
+//  The same for the drop and replace modes, by scanning rather than by
+//  filtering.  A kernel (UTF8_ErrorSpans) marks the first and last byte of each
+//  maximal ill-formed subpart, and kernel::ScanSpanReplaceKernel copies the text
+//  between subparts and, for each subpart, writes nothing (DropBadInput) or
+//  EF BF BD (UseReplacementChar).  On well-formed text it copies each segment in
+//  one piece (a memcpy).  Not for the Abort mode, which stops the pipeline at the
+//  first error (UntilNkernel, N = 1: see WellFormedUTF8).
+//  WellFormedUTF8Scan takes and gives the basis bit streams (as WellFormedUTF8
+//  does), copying their blocks and, once the text has been shortened or lengthened,
+//  their words, shifted;
+StreamSet * WellFormedUTF8Scan(PipelineBuilder & P, StreamSet * Basis,
+                               codegen::UTF8ErrorMode mode = codegen::UTF8Errors);
+//  WellFormedUTF8Bytes takes the text as a byte stream (<1 x i8>), as well as its
+//  basis bit streams (for finding the errors), and gives a byte stream (to be
+//  transposed again if basis bit streams are needed, as by S2P).
+StreamSet * WellFormedUTF8Bytes(PipelineBuilder & P, StreamSet * Bytes, StreamSet * Basis,
+                                codegen::UTF8ErrorMode mode = codegen::UTF8Errors);
+
 //  The offset of the first maximal ill-formed subpart of UTF-8 text (length if
 //  none): for a tool to report the error of the Abort mode.
 size_t UTF8_ErrorOffset(const char * text, size_t length);

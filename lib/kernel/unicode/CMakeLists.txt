@@ -23,6 +23,7 @@ SRC
 DEPS
     kernel.bitwise
     kernel.pipeline
+    kernel.scan
     kernel.streamutils
     re.unicode
     unicode.algo

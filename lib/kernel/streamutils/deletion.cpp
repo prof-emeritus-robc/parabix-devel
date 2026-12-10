@@ -67,6 +67,13 @@ void FilterByMask(PipelineBuilder & P,
     }
 }
 
+void FilterByMaskFused(PipelineBuilder & P,
+                       StreamSet * mask, StreamSet * inputs, StreamSet * outputs,
+                       unsigned extractionFieldWidth) {
+    assert (inputs->getFieldWidth() == 1 && inputs->getNumElements() == outputs->getNumElements());
+    P.CreateKernelCall<StreamCompressKernel>(mask, inputs, outputs, extractionFieldWidth, true);
+}
+
 ElemFilterKernel::ElemFilterKernel(LLVMTypeSystemInterface & ts,
                                        StreamSet * mask,
                                        StreamSet * source,
@@ -380,14 +387,17 @@ StreamCompressKernel::StreamCompressKernel(LLVMTypeSystemInterface & ts
                                            , StreamSet * extractionMask
                                            , StreamSet * source
                                            , StreamSet * compressedOutput
-                                           , const unsigned FieldWidth)
-: MultiBlockKernel(ts, "streamCompress" + std::to_string(FieldWidth) + "_" + std::to_string(source->getNumElements()),
+                                           , const unsigned FieldWidth
+                                           , const bool fuseFieldCompress)
+: MultiBlockKernel(ts, "streamCompress" + std::to_string(FieldWidth) + "_" + std::to_string(source->getNumElements())
+                   + (fuseFieldCompress ? "_fused" : ""),
 {Bind("extractionMask", extractionMask, Principal()),
  Bind("sourceStreamSet", source, ZeroExtended())},
 {Bind("compressedOutput", compressedOutput, PopcountOf("extractionMask"), EmptyWriteOverflow(), MaximumDistribution())},
 {}, {}, {})
 , mFW(FieldWidth)
-, mStreamCount(source->getNumElements()) {
+, mStreamCount(source->getNumElements())
+, mFuseFieldCompress(fuseFieldCompress) {
     for (unsigned i = 0; i < mStreamCount; i++) {
         addInternalScalar(ts.getBitBlockType(), "pendingOutputBlock_" + std::to_string(i));
     }
@@ -494,12 +504,14 @@ void StreamCompressKernel::generateMultiBlockLogic(KernelBuilder & b, llvm::Valu
     const unsigned fieldMovementSteps = floor_log2(numFields);
     SmallVector<SmallVector<Value *, 8>, 8> fieldsToMove(strideBlocks, SmallVector<Value *, 4>(fieldMovementSteps));
     SmallVector<SmallVector<Value *, 8>, 8> combine(strideBlocks, SmallVector<Value *, 4>(fieldMovementSteps));
+    SmallVector<Value *, 8> maskBlock(strideBlocks);
     SmallVector<Value *, 8> doesFit(strideBlocks);
     SmallVector<Value *, 8> updatedFieldIdx(strideBlocks);
     SmallVector<Value *, 8> pendingSpaceFilled(strideBlocks);
     SmallVector<Value *, 8> shftBack(strideBlocks);
     for (unsigned blk = 0; blk < strideBlocks; blk++) {
         Value * const extractionMask = b.loadInputStreamBlock("extractionMask", ZERO, inputOffset[blk]);
+        maskBlock[blk] = extractionMask;
         Value * const fieldPopCounts = b.simd_popcount(mFW, extractionMask);
         // For each field determine the (partial) sum popcount of all fields up to and
         // including the current field.
@@ -587,6 +599,10 @@ void StreamCompressKernel::generateMultiBlockLogic(KernelBuilder & b, llvm::Valu
         SmallVector<Value *, 16> sourceBlock(mStreamCount);
         for (unsigned i = 0; i < mStreamCount; i++) {
             sourceBlock[i] = b.loadInputStreamBlock("sourceStreamSet", b.getInt32(i), inputOffset[blk]);
+            if (mFuseFieldCompress) {
+                //  the selected bits of each field, moved to its low end (as FieldCompressKernel does)
+                sourceBlock[i] = b.simd_pext(mFW, sourceBlock[i], maskBlock[blk]);
+            }
         }
         // Now separate the bits of each field into ones that go into the current field
         // and ones that go into the overflow field.   Extract the first field separately,

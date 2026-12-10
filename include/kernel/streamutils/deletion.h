@@ -33,6 +33,13 @@ void FilterByMask(PipelineBuilder & P,
                   unsigned streamOffset = 0,
                   unsigned extractionFieldWidth = 64);
 
+//  FilterByMask of bit streams in one kernel (StreamCompressKernel, fuseFieldCompress):
+//  strides with nothing to delete are copied as they are while the output is aligned
+//  with the input, and otherwise filtered, with no separate field compression kernel.
+void FilterByMaskFused(PipelineBuilder & P,
+                       StreamSet * mask, StreamSet * inputs, StreamSet * outputs,
+                       unsigned extractionFieldWidth = 64);
+
 //
 // Parallel Prefix Deletion Kernel
 // see Parallel Prefix Compress in Henry S. Warren, Hacker's Delight, Chapter 7
@@ -82,18 +89,26 @@ private:
 //
 //  Given streams that are compressed within fields, produced fully
 //  compressed streams.
+//
+//  With fuseFieldCompress, the source is not compressed within fields beforehand
+//  (by FieldCompressKernel): the kernel extracts the selected bits of each field
+//  itself (parallel extract), where a stride has bits to delete.  A stride with
+//  none, when the output is aligned as the input is, is copied as it is, so the kernel
+//  copies the text until the first deletion, and from then on filters it.
 class StreamCompressKernel final : public MultiBlockKernel {
 public:
     StreamCompressKernel(LLVMTypeSystemInterface & ts
                          , StreamSet * extractionMask
                          , StreamSet * source
                          , StreamSet * compressedOutput
-                         , const unsigned FieldWidth = sizeof(size_t) * 8);
+                         , const unsigned FieldWidth = sizeof(size_t) * 8
+                         , const bool fuseFieldCompress = false);
 protected:
     void generateMultiBlockLogic(KernelBuilder & kb, llvm::Value * const numOfBlocks) override;
 private:
     const unsigned mFW;
     const unsigned mStreamCount;
+    const bool mFuseFieldCompress;
 };
 
 /*

@@ -7,6 +7,7 @@
 
 #include <kernel/bitwise/bixlogic.h>
 #include <kernel/core/kernel_builder.h>
+#include <kernel/scan/span_replace.h>
 #include <kernel/pipeline/pipeline_builder.h>
 #include <kernel/streamutils/deletion.h>
 #include <kernel/streamutils/pdep_kernel.h>
@@ -15,6 +16,8 @@
 #include <kernel/unicode/utf8_support.h>
 #include <pablo/pablo.h>
 #include <toolchain/fileutil.h>
+#include <llvm/Support/CommandLine.h>
+#include <llvm/Support/ErrorHandling.h>
 #include <unistd.h>
 
 using namespace pablo;
@@ -68,6 +71,22 @@ protected:
     }
 private:
     const bool mReplace;
+};
+
+//  The maximal ill-formed subparts as spans of bytes, for ScanSpanReplaceKernel:
+//  their first bytes (Starts) and their last bytes (Ends).
+class UTF8_ErrorSpans final : public PabloKernel {
+public:
+    UTF8_ErrorSpans(LLVMTypeSystemInterface & ts, StreamSet * Basis, StreamSet * Starts, StreamSet * Ends)
+    : PabloKernel(ts, "UTF8_ErrorSpans", {Binding{"basis", Basis, FixedRate(1), LookAhead(3)}},
+                  {Binding{"starts", Starts}, Binding{"ends", Ends}}) {}
+protected:
+    void generatePabloMethod() override {
+        PabloBuilder pb(getEntryScope());
+        const UTF8_Structure u = UTF8_structure(pb, getInputStreamSet("basis"), true);
+        writeOutputStreamSet("starts", std::vector<PabloAST *>{u.errorInitial});
+        writeOutputStreamSet("ends", std::vector<PabloAST *>{u.errorFinal});
+    }
 };
 
 //  BF BD written at the two positions inserted (zeroes) after each first byte
@@ -133,6 +152,46 @@ void WellFormedUTF8(PipelineBuilder & P, StreamSet * Basis, StreamSet * Result, 
     StreamSet * const Firsts = P.CreateStreamSet(1);
     SpreadByMask(P, SpreadMask, KeptInserts, Firsts, 1);
     P.CreateKernelCall<UTF8_RepairFill>(Spread, Firsts, Result);
+}
+
+static StreamSet * ScanRepair(PipelineBuilder & P, StreamSet * Text, StreamSet * Basis, StreamSet * Result,
+                              codegen::UTF8ErrorMode mode) {
+    StreamSet * const Starts = P.CreateStreamSet(1);
+    StreamSet * const Ends = P.CreateStreamSet(1);
+    P.CreateKernelCall<UTF8_ErrorSpans>(Basis, Starts, Ends);
+    const std::vector<uint8_t> replacement = (mode == codegen::UTF8ErrorMode::UseReplacementChar)
+        ? std::vector<uint8_t>{0xEF, 0xBF, 0xBD} : std::vector<uint8_t>{};
+    P.CreateKernelCall<ScanSpanReplaceKernel>(Starts, Ends, Text, Result, replacement);
+    return Result;
+}
+
+StreamSet * WellFormedUTF8Bytes(PipelineBuilder & P, StreamSet * Bytes, StreamSet * Basis, codegen::UTF8ErrorMode mode) {
+    if (mode == codegen::UTF8ErrorMode::Abort) {
+        llvm::report_fatal_error("WellFormedUTF8Bytes: not for the abort mode (see WellFormedUTF8)");
+    }
+    return ScanRepair(P, Bytes, Basis, P.CreateStreamSet(1, 8), mode);
+}
+
+//  (For comparison: the drop mode by ScanSpanReplaceKernel in basis bits mode, rather than by the
+//  fused filter.)
+static llvm::cl::opt<bool> DropByScanKernel("utf8-drop-by-scan-kernel", llvm::cl::Hidden, llvm::cl::init(false),
+    llvm::cl::desc("Delete ill-formed UTF-8 (--input-errors=drop) in WellFormedUTF8Scan by ScanSpanReplaceKernel "
+                   "rather than by the fused filter (StreamCompressKernel)"));
+
+StreamSet * WellFormedUTF8Scan(PipelineBuilder & P, StreamSet * Basis, codegen::UTF8ErrorMode mode) {
+    if (mode == codegen::UTF8ErrorMode::Abort) {
+        llvm::report_fatal_error("WellFormedUTF8Scan: not for the abort mode (see WellFormedUTF8)");
+    }
+    if (mode == codegen::UTF8ErrorMode::DropBadInput && !DropByScanKernel) {
+        //  The text is copied as it is, a stride at a time, until the first ill-formed subpart;
+        //  from then on it is filtered, in the one kernel.
+        StreamSet * const Keep = P.CreateStreamSet(1);
+        P.CreateKernelCall<UTF8_RepairMarks>(Basis, false, Keep, nullptr, nullptr);
+        StreamSet * const Result = P.CreateStreamSet(8);
+        FilterByMaskFused(P, Keep, Basis, Result);
+        return Result;
+    }
+    return ScanRepair(P, Basis, Basis, P.CreateStreamSet(8), mode);
 }
 
 // The offset of the first byte of the first maximal ill-formed subpart of

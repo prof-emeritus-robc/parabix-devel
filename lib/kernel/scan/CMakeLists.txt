@@ -14,6 +14,7 @@ SRC
     line_span_generator.cpp
     reader.cpp
     scanmatchgen.cpp
+    span_replace.cpp
 DEPS
     kernel.pipeline
     idisa

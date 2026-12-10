@@ -13,9 +13,9 @@
    "sha": "9d7f1e6f16e6545b",
    "bytes": 18672588,
    "timings": 1,
-   "min_time": 9.996008457965218,
+   "min_time": 11.403911042027175,
    "tool_path": "/Users/cameron/icu-79.1/install/bin/uconv",
-   "when": "2026-12-08 17:57:59"
+   "when": "2026-12-09 19:46:09"
   }
  ],
  "uconv_id": "Ethi-Latn/Beta_Metsehaf_Geminate"

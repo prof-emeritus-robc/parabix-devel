@@ -13,9 +13,9 @@
    "sha": "fdcd1d4a3f51e000",
    "bytes": 19999958,
    "timings": 1,
-   "min_time": 0.48603270802414045,
+   "min_time": 0.5356949589913711,
    "tool_path": "/Users/cameron/icu-79.1/install/bin/uconv",
-   "when": "2026-12-08 17:27:58"
+   "when": "2026-12-09 18:25:13"
   }
  ],
  "uconv_id": "InterIndic-Oriya"

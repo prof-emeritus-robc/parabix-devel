@@ -13,9 +13,9 @@
    "sha": "421ef6d51a8031b2",
    "bytes": 19999946,
    "timings": 1,
-   "min_time": 0.9631690420210361,
+   "min_time": 0.9381174169830047,
    "tool_path": "/Users/cameron/icu-79.1/install/bin/uconv",
-   "when": "2026-12-08 17:34:43"
+   "when": "2026-12-09 18:47:43"
   }
  ],
  "uconv_id": "Telu-Orya"

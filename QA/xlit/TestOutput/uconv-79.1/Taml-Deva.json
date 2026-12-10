@@ -13,9 +13,9 @@
    "sha": "562cb0fd24f59cd7",
    "bytes": 19999934,
    "timings": 1,
-   "min_time": 0.9357732090284117,
+   "min_time": 0.9022126659983769,
    "tool_path": "/Users/cameron/icu-79.1/install/bin/uconv",
-   "when": "2026-12-08 17:34:06"
+   "when": "2026-12-09 18:45:09"
   }
  ],
  "uconv_id": "Taml-Deva"

@@ -13,9 +13,9 @@
    "sha": "015972de9fe7a21a",
    "bytes": 18469003,
    "timings": 1,
-   "min_time": 0.6996636249823496,
+   "min_time": 0.7628802920226008,
    "tool_path": "/Users/cameron/icu-79.1/install/bin/uconv",
-   "when": "2026-12-08 17:47:15"
+   "when": "2026-12-09 19:18:42"
   }
  ],
  "uconv_id": "kk-kk_FONIPA"

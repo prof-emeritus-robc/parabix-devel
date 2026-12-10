@@ -13,9 +13,9 @@
    "sha": "08a728ec74f9fbea",
    "bytes": 13262847,
    "timings": 1,
-   "min_time": 0.8602503329748288,
+   "min_time": 0.9458490420365706,
    "tool_path": "/Users/cameron/icu-79.1/install/bin/uconv",
-   "when": "2026-12-08 17:21:44"
+   "when": "2026-12-09 18:08:36"
   }
  ],
  "uconv_id": "Deva-ur"

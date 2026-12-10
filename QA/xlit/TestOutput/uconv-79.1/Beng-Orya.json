@@ -13,9 +13,9 @@
    "sha": "04478a164bf4be4c",
    "bytes": 19999812,
    "timings": 1,
-   "min_time": 0.8795392499887384,
+   "min_time": 0.9911453750100918,
    "tool_path": "/Users/cameron/icu-79.1/install/bin/uconv",
-   "when": "2026-12-08 17:21:05"
+   "when": "2026-12-09 18:05:56"
   }
  ],
  "uconv_id": "Beng-Orya"

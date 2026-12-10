@@ -13,9 +13,9 @@
    "sha": "4894a498aafa68b6",
    "bytes": 19999801,
    "timings": 1,
-   "min_time": 0.27303312497679144,
+   "min_time": 0.293592041998636,
    "tool_path": "/Users/cameron/icu-79.1/install/bin/uconv",
-   "when": "2026-12-08 17:22:44"
+   "when": "2026-12-09 18:12:55"
   }
  ],
  "uconv_id": "Gurmukhi-InterIndic"

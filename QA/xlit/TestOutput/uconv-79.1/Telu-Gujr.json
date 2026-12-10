@@ -13,9 +13,9 @@
    "sha": "a46472daf1b4c06d",
    "bytes": 19999946,
    "timings": 1,
-   "min_time": 0.9356311250012368,
+   "min_time": 0.9222311250050552,
    "tool_path": "/Users/cameron/icu-79.1/install/bin/uconv",
-   "when": "2026-12-08 17:34:32"
+   "when": "2026-12-09 18:46:57"
   }
  ],
  "uconv_id": "Telu-Gujr"

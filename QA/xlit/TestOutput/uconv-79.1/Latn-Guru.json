@@ -13,9 +13,9 @@
    "sha": "d85db0efdd9234d5",
    "bytes": 60651050,
    "timings": 1,
-   "min_time": 6.5831960829673335,
+   "min_time": 6.464557041006628,
    "tool_path": "/Users/cameron/icu-79.1/install/bin/uconv",
-   "when": "2026-12-08 17:30:27"
+   "when": "2026-12-09 18:33:39"
   }
  ],
  "uconv_id": "Latn-Guru"

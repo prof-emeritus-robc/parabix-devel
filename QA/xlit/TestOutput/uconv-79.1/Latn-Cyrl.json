@@ -13,9 +13,9 @@
    "sha": "852f18475b7d2257",
    "bytes": 35181601,
    "timings": 1,
-   "min_time": 1.8762376249651425,
+   "min_time": 1.9276544169988483,
    "tool_path": "/Users/cameron/icu-79.1/install/bin/uconv",
-   "when": "2026-12-08 17:21:21"
+   "when": "2026-12-09 18:06:51"
   }
  ],
  "uconv_id": "Latn-Cyrl"

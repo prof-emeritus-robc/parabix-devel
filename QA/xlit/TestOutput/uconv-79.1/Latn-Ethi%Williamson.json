@@ -13,9 +13,9 @@
    "sha": "3074cfd011a4008b",
    "bytes": 23151399,
    "timings": 1,
-   "min_time": 1.4244030420086347,
+   "min_time": 1.4392410410218872,
    "tool_path": "/Users/cameron/icu-79.1/install/bin/uconv",
-   "when": "2026-12-08 17:30:04"
+   "when": "2026-12-09 18:32:56"
   }
  ],
  "uconv_id": "Latn-Ethi/Williamson"

@@ -13,9 +13,9 @@
    "sha": "ebb4356d27b2d0cd",
    "bytes": 12192885,
    "timings": 1,
-   "min_time": 0.9377334590535611,
+   "min_time": 0.9371968749910593,
    "tool_path": "/Users/cameron/icu-79.1/install/bin/uconv",
-   "when": "2026-12-08 17:33:41"
+   "when": "2026-12-09 18:42:55"
   }
  ],
  "uconv_id": "Orya-ur"

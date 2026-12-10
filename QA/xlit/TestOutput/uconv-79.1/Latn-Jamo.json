@@ -13,9 +13,9 @@
    "sha": "8b6d02ab6b1d02d0",
    "bytes": 59007598,
    "timings": 1,
-   "min_time": 4.058111375023145,
+   "min_time": 3.991458792006597,
    "tool_path": "/Users/cameron/icu-79.1/install/bin/uconv",
-   "when": "2026-12-08 17:30:59"
+   "when": "2026-12-09 18:34:49"
   }
  ],
  "uconv_id": "Latn-Jamo"

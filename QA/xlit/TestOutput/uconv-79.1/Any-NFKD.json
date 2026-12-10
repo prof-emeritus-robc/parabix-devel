@@ -13,9 +13,9 @@
    "sha": "440b3ed24bb29d43",
    "bytes": 21944327,
    "timings": 1,
-   "min_time": 0.46111308300169185,
+   "min_time": 0.4633356659905985,
    "tool_path": "/Users/cameron/icu-79.1/install/bin/uconv",
-   "when": "2026-12-08 17:19:56"
+   "when": "2026-12-09 18:02:24"
   }
  ],
  "uconv_id": "Any-NFKD"

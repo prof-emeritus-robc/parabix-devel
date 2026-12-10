@@ -13,9 +13,9 @@
    "sha": "53c102147bc37057",
    "bytes": 4536163,
    "timings": 1,
-   "min_time": 0.22443916701013222,
+   "min_time": 0.2220321249915287,
    "tool_path": "/Users/cameron/icu-79.1/install/bin/uconv",
-   "when": "2026-12-08 17:20:26"
+   "when": "2026-12-09 18:03:33"
   }
  ],
  "uconv_id": "Hex-Any/XML10"

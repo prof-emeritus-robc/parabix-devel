@@ -13,9 +13,9 @@
    "sha": "8ced414fecf62690",
    "bytes": 24612972,
    "timings": 1,
-   "min_time": 4.267699791002087,
+   "min_time": 4.8995882499730214,
    "tool_path": "/Users/cameron/icu-79.1/install/bin/uconv",
-   "when": "2026-12-08 17:59:09"
+   "when": "2026-12-09 19:49:28"
   }
  ],
  "uconv_id": "und_FONIPA-ar"

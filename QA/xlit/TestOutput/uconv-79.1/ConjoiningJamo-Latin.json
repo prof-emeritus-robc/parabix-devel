@@ -13,9 +13,9 @@
    "sha": "647985fa91628a46",
    "bytes": 9275295,
    "timings": 1,
-   "min_time": 0.48979083297308534,
+   "min_time": 0.530582083039917,
    "tool_path": "/Users/cameron/icu-79.1/install/bin/uconv",
-   "when": "2026-12-08 17:29:47"
+   "when": "2026-12-09 18:32:16"
   }
  ],
  "uconv_id": "ConjoiningJamo-Latin"

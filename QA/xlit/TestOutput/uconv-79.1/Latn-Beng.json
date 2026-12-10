@@ -13,9 +13,9 @@
    "sha": "46e91066a454e4ec",
    "bytes": 60381362,
    "timings": 1,
-   "min_time": 6.464933583047241,
+   "min_time": 7.027976665995084,
    "tool_path": "/Users/cameron/icu-79.1/install/bin/uconv",
-   "when": "2026-12-08 17:29:10"
+   "when": "2026-12-09 18:30:38"
   }
  ],
  "uconv_id": "Latn-Beng"

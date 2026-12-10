@@ -13,9 +13,9 @@
    "sha": "7967407d2b1f9981",
    "bytes": 19676812,
    "timings": 1,
-   "min_time": 0.8700315419700928,
+   "min_time": 0.9675796669907868,
    "tool_path": "/Users/cameron/icu-79.1/install/bin/uconv",
-   "when": "2026-12-08 17:22:54"
+   "when": "2026-12-09 18:13:34"
   }
  ],
  "uconv_id": "Guru-Taml"

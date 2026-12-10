@@ -13,9 +13,9 @@
    "sha": "394c9f8adb25ce1a",
    "bytes": 18527900,
    "timings": 1,
-   "min_time": 0.9007501250016503,
+   "min_time": 1.0161823749658652,
    "tool_path": "/Users/cameron/icu-79.1/install/bin/uconv",
-   "when": "2026-12-08 17:57:16"
+   "when": "2026-12-09 19:44:17"
   }
  ],
  "uconv_id": "Ethi-Latn/Aethiopi"

@@ -13,9 +13,9 @@
    "sha": "2ac88c24fa9a107a",
    "bytes": 19999946,
    "timings": 1,
-   "min_time": 0.9495383750181645,
+   "min_time": 0.9801652919850312,
    "tool_path": "/Users/cameron/icu-79.1/install/bin/uconv",
-   "when": "2026-12-08 17:34:36"
+   "when": "2026-12-09 18:47:15"
   }
  ],
  "uconv_id": "Telu-Knda"

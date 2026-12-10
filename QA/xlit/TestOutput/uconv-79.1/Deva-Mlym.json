@@ -13,9 +13,9 @@
    "sha": "ecb604f8c0483b43",
    "bytes": 19890911,
    "timings": 1,
-   "min_time": 0.8629991660127416,
+   "min_time": 0.9525342080160044,
    "tool_path": "/Users/cameron/icu-79.1/install/bin/uconv",
-   "when": "2026-12-08 17:21:37"
+   "when": "2026-12-09 18:08:01"
   }
  ],
  "uconv_id": "Deva-Mlym"

@@ -13,9 +13,9 @@
    "sha": "c7a7dc88cb0ff491",
    "bytes": 19999802,
    "timings": 1,
-   "min_time": 0.14639587502460927,
+   "min_time": 0.1512281249742955,
    "tool_path": "/Users/cameron/icu-79.1/install/bin/uconv",
-   "when": "2026-12-08 17:33:46"
+   "when": "2026-12-09 18:43:19"
   }
  ],
  "uconv_id": "Pinyin-NumericPinyin"

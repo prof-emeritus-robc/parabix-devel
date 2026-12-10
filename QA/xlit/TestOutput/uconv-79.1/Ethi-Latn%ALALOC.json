@@ -13,9 +13,9 @@
    "sha": "e6d96285ef4683c2",
    "bytes": 15362721,
    "timings": 1,
-   "min_time": 0.8880409579724073,
+   "min_time": 1.157522167020943,
    "tool_path": "/Users/cameron/icu-79.1/install/bin/uconv",
-   "when": "2026-12-08 17:57:44"
+   "when": "2026-12-09 19:45:39"
   }
  ],
  "uconv_id": "Ethi-Latn/ALALOC"

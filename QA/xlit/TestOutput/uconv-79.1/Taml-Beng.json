@@ -13,9 +13,9 @@
    "sha": "8712eeacfa9dafda",
    "bytes": 20244980,
    "timings": 1,
-   "min_time": 0.9423018750385381,
+   "min_time": 0.889325792028103,
    "tool_path": "/Users/cameron/icu-79.1/install/bin/uconv",
-   "when": "2026-12-08 17:34:04"
+   "when": "2026-12-09 18:45:00"
   }
  ],
  "uconv_id": "Taml-Beng"

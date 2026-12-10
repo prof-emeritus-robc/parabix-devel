@@ -13,9 +13,9 @@
    "sha": "b14fa4690d514c63",
    "bytes": 8302476,
    "timings": 1,
-   "min_time": 2.264082750014495,
+   "min_time": 2.2669045419897884,
    "tool_path": "/Users/cameron/icu-79.1/install/bin/uconv",
-   "when": "2026-12-08 17:29:36"
+   "when": "2026-12-09 18:31:39"
   }
  ],
  "uconv_id": "Bopo-Latn"

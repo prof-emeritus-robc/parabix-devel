@@ -13,9 +13,9 @@
    "sha": "5224ee3127664f93",
    "bytes": 13147800,
    "timings": 1,
-   "min_time": 0.2979070830042474,
+   "min_time": 0.37929754197830334,
    "tool_path": "/Users/cameron/icu-79.1/install/bin/uconv",
-   "when": "2026-12-08 17:34:59"
+   "when": "2026-12-09 18:48:37"
   }
  ],
  "uconv_id": "ThaiLogical-Latin"

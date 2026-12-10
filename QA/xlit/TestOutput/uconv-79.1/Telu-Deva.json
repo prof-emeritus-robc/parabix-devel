@@ -13,9 +13,9 @@
    "sha": "0cf01107aab36ed4",
    "bytes": 19999946,
    "timings": 1,
-   "min_time": 0.9609350840328261,
+   "min_time": 0.9895781670347787,
    "tool_path": "/Users/cameron/icu-79.1/install/bin/uconv",
-   "when": "2026-12-08 17:34:30"
+   "when": "2026-12-09 18:46:48"
   }
  ],
  "uconv_id": "Telu-Deva"

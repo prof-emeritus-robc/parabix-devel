@@ -13,9 +13,9 @@
    "sha": "8daf549997f4fffd",
    "bytes": 24885934,
    "timings": 1,
-   "min_time": 8.480529249995016,
+   "min_time": 7.973626957973465,
    "tool_path": "/Users/cameron/icu-79.1/install/bin/uconv",
-   "when": "2026-12-08 17:35:18"
+   "when": "2026-12-09 18:49:14"
   }
  ],
  "uconv_id": "am_Ethi-am_Ethi/Geminate"

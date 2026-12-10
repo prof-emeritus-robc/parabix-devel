@@ -13,9 +13,9 @@
    "sha": "fa727840e1600cb9",
    "bytes": 36167915,
    "timings": 1,
-   "min_time": 7.662575708003715,
+   "min_time": 8.30612145800842,
    "tool_path": "/Users/cameron/icu-79.1/install/bin/uconv",
-   "when": "2026-12-08 17:55:49"
+   "when": "2026-12-09 19:39:44"
   }
  ],
  "uconv_id": "tlh-ar"

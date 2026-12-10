@@ -13,9 +13,9 @@
    "sha": "fad3d4c28b793d18",
    "bytes": 13389929,
    "timings": 1,
-   "min_time": 0.698804791958537,
+   "min_time": 0.7882641659816727,
    "tool_path": "/Users/cameron/icu-79.1/install/bin/uconv",
-   "when": "2026-12-08 17:27:51"
+   "when": "2026-12-09 18:24:55"
   }
  ],
  "uconv_id": "InterIndic-Arabic"

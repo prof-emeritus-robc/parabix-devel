@@ -13,9 +13,9 @@
    "sha": "43310fb06108b78a",
    "bytes": 19999965,
    "timings": 1,
-   "min_time": 0.0973074589855969,
+   "min_time": 0.14803937496617436,
    "tool_path": "/Users/cameron/icu-79.1/install/bin/uconv",
-   "when": "2026-12-08 17:34:59"
+   "when": "2026-12-09 18:48:36"
   }
  ],
  "uconv_id": "ThaiSemi-Thai"

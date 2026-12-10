@@ -13,9 +13,9 @@
    "sha": "00909653b01cd1a7",
    "bytes": 38221616,
    "timings": 1,
-   "min_time": 1.3078352499869652,
+   "min_time": 1.4946051669539884,
    "tool_path": "/Users/cameron/icu-79.1/install/bin/uconv",
-   "when": "2026-12-08 17:58:56"
+   "when": "2026-12-09 19:48:59"
   }
  ],
  "uconv_id": "Latn-Ethi/SERA"

@@ -12,9 +12,9 @@
    "sha": "48ed8a93ccc73114",
    "bytes": 41740647,
    "timings": 1,
-   "min_time": 3.572262083995156,
-   "tool_path": "build23/bin/xlit",
-   "when": "2026-12-08 17:46:31"
+   "min_time": 3.8847766669932753,
+   "tool_path": "/usr/local/bin/xlit",
+   "when": "2026-12-09 19:16:16"
   }
  ]
 }

@@ -13,9 +13,9 @@
    "sha": "ec1a8b715964b717",
    "bytes": 19999794,
    "timings": 1,
-   "min_time": 0.943892750015948,
+   "min_time": 1.0583643750287592,
    "tool_path": "/Users/cameron/icu-79.1/install/bin/uconv",
-   "when": "2026-12-08 17:28:29"
+   "when": "2026-12-09 18:28:10"
   }
  ],
  "uconv_id": "Knda-Gujr"

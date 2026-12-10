@@ -13,9 +13,9 @@
    "sha": "7d7f41fa4932a112",
    "bytes": 10058235,
    "timings": 1,
-   "min_time": 1.3303967920364812,
+   "min_time": 1.5100397079950199,
    "tool_path": "/Users/cameron/icu-79.1/install/bin/uconv",
-   "when": "2026-12-08 17:28:34"
+   "when": "2026-12-09 18:28:31"
   }
  ],
  "uconv_id": "Knda-Latn"

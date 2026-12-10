@@ -13,9 +13,9 @@
    "sha": "8616fd40a7f90421",
    "bytes": 20137780,
    "timings": 1,
-   "min_time": 0.17422358295880258,
+   "min_time": 0.19467029202496633,
    "tool_path": "/Users/cameron/icu-79.1/install/bin/uconv",
-   "when": "2026-12-08 17:53:22"
+   "when": "2026-12-09 19:34:10"
   }
  ],
  "uconv_id": "sgw_Ethi-Ethi/Gurage_2013"

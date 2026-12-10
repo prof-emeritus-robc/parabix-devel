@@ -13,9 +13,9 @@
    "sha": "05469d99cd8a29a6",
    "bytes": 19999794,
    "timings": 1,
-   "min_time": 0.9555686250096187,
+   "min_time": 1.086322542047128,
    "tool_path": "/Users/cameron/icu-79.1/install/bin/uconv",
-   "when": "2026-12-08 17:28:27"
+   "when": "2026-12-09 18:28:00"
   }
  ],
  "uconv_id": "Knda-Deva"

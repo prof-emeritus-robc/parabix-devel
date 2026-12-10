@@ -13,9 +13,9 @@
    "sha": "0e6ab0da0277e399",
    "bytes": 19653415,
    "timings": 1,
-   "min_time": 1.705428417015355,
+   "min_time": 1.7820408329716884,
    "tool_path": "/Users/cameron/icu-79.1/install/bin/uconv",
-   "when": "2026-12-08 17:25:49"
+   "when": "2026-12-09 18:19:13"
   }
  ],
  "uconv_id": "Hang-Latn"

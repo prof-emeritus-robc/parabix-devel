@@ -13,9 +13,9 @@
    "sha": "b54ea92e78d565ac",
    "bytes": 16976591,
    "timings": 1,
-   "min_time": 0.8906158329918981,
+   "min_time": 1.054805625055451,
    "tool_path": "/Users/cameron/icu-79.1/install/bin/uconv",
-   "when": "2026-12-08 17:58:13"
+   "when": "2026-12-09 19:46:58"
   }
  ],
  "uconv_id": "Ethi-Latn/Beta_Metsehaf"

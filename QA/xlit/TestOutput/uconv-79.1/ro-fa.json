@@ -13,9 +13,9 @@
    "sha": "1fbd79d7d3807c7a",
    "bytes": 34430131,
    "timings": 1,
-   "min_time": 5.184688207984436,
+   "min_time": 5.464821208966896,
    "tool_path": "/Users/cameron/icu-79.1/install/bin/uconv",
-   "when": "2026-12-08 17:52:24"
+   "when": "2026-12-09 19:31:17"
   }
  ],
  "uconv_id": "ro-fa"

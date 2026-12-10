@@ -13,9 +13,9 @@
    "sha": "27fab9703e38de91",
    "bytes": 19999814,
    "timings": 1,
-   "min_time": 0.25725979200797155,
+   "min_time": 0.2871761249843985,
    "tool_path": "/Users/cameron/icu-79.1/install/bin/uconv",
-   "when": "2026-12-08 17:22:22"
+   "when": "2026-12-09 18:11:14"
   }
  ],
  "uconv_id": "Gujarati-InterIndic"

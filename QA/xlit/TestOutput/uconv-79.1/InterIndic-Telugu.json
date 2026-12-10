@@ -13,9 +13,9 @@
    "sha": "a2d476141b7a2bf7",
    "bytes": 19890911,
    "timings": 1,
-   "min_time": 0.4908513340051286,
+   "min_time": 0.546570457983762,
    "tool_path": "/Users/cameron/icu-79.1/install/bin/uconv",
-   "when": "2026-12-08 17:28:00"
+   "when": "2026-12-09 18:25:16"
   }
  ],
  "uconv_id": "InterIndic-Telugu"

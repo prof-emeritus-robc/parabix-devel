@@ -13,9 +13,9 @@
    "sha": "e7cafcac5d97b890",
    "bytes": 19798719,
    "timings": 1,
-   "min_time": 0.875190416991245,
+   "min_time": 0.9359173330012709,
    "tool_path": "/Users/cameron/icu-79.1/install/bin/uconv",
-   "when": "2026-12-08 17:21:08"
+   "when": "2026-12-09 18:06:13"
   }
  ],
  "uconv_id": "Beng-Telu"

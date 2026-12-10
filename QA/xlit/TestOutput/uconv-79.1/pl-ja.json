@@ -13,9 +13,9 @@
    "sha": "c11c57f5e9894417",
    "bytes": 35685255,
    "timings": 1,
-   "min_time": 3.1310844169929624,
+   "min_time": 3.3009316659881733,
    "tool_path": "/Users/cameron/icu-79.1/install/bin/uconv",
-   "when": "2026-12-08 17:50:17"
+   "when": "2026-12-09 19:27:05"
   }
  ],
  "uconv_id": "pl-ja"

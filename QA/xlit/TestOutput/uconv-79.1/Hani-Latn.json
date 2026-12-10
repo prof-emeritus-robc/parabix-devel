@@ -13,9 +13,9 @@
    "sha": "475dc5fa35a077fa",
    "bytes": 27162744,
    "timings": 1,
-   "min_time": 36.095350666029844,
+   "min_time": 37.8486125000054,
    "tool_path": "/Users/cameron/icu-79.1/install/bin/uconv",
-   "when": "2026-12-08 17:24:57"
+   "when": "2026-12-09 18:16:54"
   }
  ],
  "uconv_id": "Hani-Latn"

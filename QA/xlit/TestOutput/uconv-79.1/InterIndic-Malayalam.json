@@ -13,9 +13,9 @@
    "sha": "ecb604f8c0483b43",
    "bytes": 19890911,
    "timings": 1,
-   "min_time": 0.49447937501827255,
+   "min_time": 0.5553830830031075,
    "tool_path": "/Users/cameron/icu-79.1/install/bin/uconv",
-   "when": "2026-12-08 17:27:58"
+   "when": "2026-12-09 18:25:11"
   }
  ],
  "uconv_id": "InterIndic-Malayalam"

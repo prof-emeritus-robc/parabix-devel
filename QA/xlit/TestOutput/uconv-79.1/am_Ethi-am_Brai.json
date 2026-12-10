@@ -13,9 +13,9 @@
    "sha": "7a025ff0210b8a2f",
    "bytes": 34943019,
    "timings": 1,
-   "min_time": 0.3698697090148926,
+   "min_time": 0.4659316249890253,
    "tool_path": "/Users/cameron/icu-79.1/install/bin/uconv",
-   "when": "2026-12-08 17:35:08"
+   "when": "2026-12-09 18:49:01"
   }
  ],
  "uconv_id": "am_Ethi-am_Brai"

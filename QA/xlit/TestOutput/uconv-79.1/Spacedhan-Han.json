@@ -13,9 +13,9 @@
    "sha": "b1f0b853831beb46",
    "bytes": 38281594,
    "timings": 1,
-   "min_time": 0.7589253340265714,
+   "min_time": 0.7904903329908848,
    "tool_path": "/Users/cameron/icu-79.1/install/bin/uconv",
-   "when": "2026-12-08 17:25:46"
+   "when": "2026-12-09 18:19:05"
   }
  ],
  "uconv_id": "Spacedhan-Han"

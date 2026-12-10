@@ -13,9 +13,9 @@
    "sha": "4d88bf5426781bb0",
    "bytes": 19938636,
    "timings": 1,
-   "min_time": 0.34459920902736485,
+   "min_time": 0.36763304099440575,
    "tool_path": "/Users/cameron/icu-79.1/install/bin/uconv",
-   "when": "2026-12-08 17:21:46"
+   "when": "2026-12-09 18:08:44"
   }
  ],
  "uconv_id": "Fullwidth-Halfwidth"

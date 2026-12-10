@@ -13,9 +13,9 @@
    "sha": "7bfbe98258479eb0",
    "bytes": 39857178,
    "timings": 1,
-   "min_time": 3.1494083749712445,
+   "min_time": 3.1738815419957973,
    "tool_path": "/Users/cameron/icu-79.1/install/bin/uconv",
-   "when": "2026-12-08 17:31:22"
+   "when": "2026-12-09 18:35:41"
   }
  ],
  "uconv_id": "Latn-Kana"

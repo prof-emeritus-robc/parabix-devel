@@ -13,9 +13,9 @@
    "sha": "72c9be1e9aee1d08",
    "bytes": 20541983,
    "timings": 1,
-   "min_time": 0.9443403750192374,
+   "min_time": 0.9480141660314985,
    "tool_path": "/Users/cameron/icu-79.1/install/bin/uconv",
-   "when": "2026-12-08 17:34:34"
+   "when": "2026-12-09 18:47:05"
   }
  ],
  "uconv_id": "Telu-Guru"

@@ -13,9 +13,9 @@
    "sha": "3473eb30f852c39c",
    "bytes": 19999989,
    "timings": 1,
-   "min_time": 0.42176570900483057,
+   "min_time": 0.38940595800522715,
    "tool_path": "/Users/cameron/icu-79.1/install/bin/uconv",
-   "when": "2026-12-08 17:19:53"
+   "when": "2026-12-09 18:02:09"
   }
  ],
  "uconv_id": "Any-NFC"

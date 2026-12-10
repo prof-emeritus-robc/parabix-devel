@@ -13,9 +13,9 @@
    "sha": "18d0b0effebbebf9",
    "bytes": 26684958,
    "timings": 1,
-   "min_time": 0.6728853329550475,
+   "min_time": 0.7093719999538735,
    "tool_path": "/Users/cameron/icu-79.1/install/bin/uconv",
-   "when": "2026-12-08 17:56:48"
+   "when": "2026-12-09 19:43:09"
   }
  ],
  "uconv_id": "Ethi-Cyrl/Gutgarts"

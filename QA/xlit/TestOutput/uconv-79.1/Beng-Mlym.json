@@ -13,9 +13,9 @@
    "sha": "cd2b2faf368199be",
    "bytes": 19798719,
    "timings": 1,
-   "min_time": 0.8937195829930715,
+   "min_time": 0.9349435420008376,
    "tool_path": "/Users/cameron/icu-79.1/install/bin/uconv",
-   "when": "2026-12-08 17:21:03"
+   "when": "2026-12-09 18:05:48"
   }
  ],
  "uconv_id": "Beng-Mlym"

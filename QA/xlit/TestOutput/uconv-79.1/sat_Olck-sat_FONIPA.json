@@ -13,9 +13,9 @@
    "sha": "a505951c0e4877ba",
    "bytes": 9177345,
    "timings": 1,
-   "min_time": 0.5983544579939917,
+   "min_time": 0.6751095420331694,
    "tool_path": "/Users/cameron/icu-79.1/install/bin/uconv",
-   "when": "2026-12-08 17:53:21"
+   "when": "2026-12-09 19:34:07"
   }
  ],
  "uconv_id": "sat_Olck-sat_FONIPA"

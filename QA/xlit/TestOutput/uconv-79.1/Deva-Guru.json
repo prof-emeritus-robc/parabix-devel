@@ -13,9 +13,9 @@
    "sha": "8bbf3ef80637cf69",
    "bytes": 20523953,
    "timings": 1,
-   "min_time": 0.8519974160008132,
+   "min_time": 0.946375583007466,
    "tool_path": "/Users/cameron/icu-79.1/install/bin/uconv",
-   "when": "2026-12-08 17:21:30"
+   "when": "2026-12-09 18:07:31"
   }
  ],
  "uconv_id": "Deva-Guru"

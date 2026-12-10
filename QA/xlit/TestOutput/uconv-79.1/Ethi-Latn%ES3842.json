@@ -13,9 +13,9 @@
    "sha": "e9fba89b5104e40d",
    "bytes": 12660081,
    "timings": 1,
-   "min_time": 0.41727670800173655,
+   "min_time": 0.5095321250264533,
    "tool_path": "/Users/cameron/icu-79.1/install/bin/uconv",
-   "when": "2026-12-08 17:58:19"
+   "when": "2026-12-09 19:47:15"
   }
  ],
  "uconv_id": "Ethi-Latn/ES3842"

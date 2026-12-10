@@ -13,9 +13,9 @@
    "sha": "9c403421e82d2360",
    "bytes": 13171472,
    "timings": 1,
-   "min_time": 1.0145529169822112,
+   "min_time": 1.0128650419646874,
    "tool_path": "/Users/cameron/icu-79.1/install/bin/uconv",
-   "when": "2026-12-08 17:20:50"
+   "when": "2026-12-09 18:04:54"
   }
  ],
  "uconv_id": "Beng-Arab"

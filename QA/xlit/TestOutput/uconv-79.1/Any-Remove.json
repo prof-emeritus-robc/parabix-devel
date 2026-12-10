@@ -13,9 +13,9 @@
    "sha": "e3b0c44298fc1c14",
    "bytes": 0,
    "timings": 1,
-   "min_time": 0.05548387498129159,
+   "min_time": 0.05462645896477625,
    "tool_path": "/Users/cameron/icu-79.1/install/bin/uconv",
-   "when": "2026-12-08 17:20:00"
+   "when": "2026-12-09 18:02:43"
   }
  ],
  "uconv_id": "Any-Remove"

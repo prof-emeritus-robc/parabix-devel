@@ -13,9 +13,9 @@
    "sha": "5c9025299720eb2b",
    "bytes": 17018982,
    "timings": 1,
-   "min_time": 9.13935108401347,
+   "min_time": 11.023361750005279,
    "tool_path": "/Users/cameron/icu-79.1/install/bin/uconv",
-   "when": "2026-12-08 17:57:30"
+   "when": "2026-12-09 19:44:45"
   }
  ],
  "uconv_id": "Ethi-Latn/ALALOC_Geminate"

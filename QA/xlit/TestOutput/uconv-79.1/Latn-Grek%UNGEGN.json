@@ -13,9 +13,9 @@
    "sha": "239acbbd518e1be3",
    "bytes": 35103476,
    "timings": 1,
-   "min_time": 2.9076891249860637,
+   "min_time": 3.0220039170235395,
    "tool_path": "/Users/cameron/icu-79.1/install/bin/uconv",
-   "when": "2026-12-08 17:22:10"
+   "when": "2026-12-09 18:10:13"
   }
  ],
  "uconv_id": "Latn-Grek/UNGEGN"

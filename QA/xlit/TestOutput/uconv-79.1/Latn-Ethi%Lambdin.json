@@ -13,9 +13,9 @@
    "sha": "27bff7cb8c0ea2c3",
    "bytes": 38922076,
    "timings": 1,
-   "min_time": 1.922921082994435,
+   "min_time": 2.2426505420007743,
    "tool_path": "/Users/cameron/icu-79.1/install/bin/uconv",
-   "when": "2026-12-08 17:58:52"
+   "when": "2026-12-09 19:48:44"
   }
  ],
  "uconv_id": "Latn-Ethi/Lambdin"

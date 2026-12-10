@@ -13,9 +13,9 @@
    "sha": "7b64ff4c7e10d013",
    "bytes": 19999812,
    "timings": 1,
-   "min_time": 0.2583815000252798,
+   "min_time": 0.2697730420040898,
    "tool_path": "/Users/cameron/icu-79.1/install/bin/uconv",
-   "when": "2026-12-08 17:20:57"
+   "when": "2026-12-09 18:05:27"
   }
  ],
  "uconv_id": "Bengali-InterIndic"

@@ -13,9 +13,9 @@
    "sha": "714bb25dafa95ee2",
    "bytes": 13331793,
    "timings": 1,
-   "min_time": 1.0023878329666331,
+   "min_time": 1.0806324169971049,
    "tool_path": "/Users/cameron/icu-79.1/install/bin/uconv",
-   "when": "2026-12-08 17:22:15"
+   "when": "2026-12-09 18:10:39"
   }
  ],
  "uconv_id": "Gujr-Arab"

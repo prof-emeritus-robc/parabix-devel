@@ -13,9 +13,9 @@
    "sha": "25d72c7ed494bf4f",
    "bytes": 16912215,
    "timings": 1,
-   "min_time": 1.5475257909856737,
+   "min_time": 1.7705392090138048,
    "tool_path": "/Users/cameron/icu-79.1/install/bin/uconv",
-   "when": "2026-12-08 17:27:30"
+   "when": "2026-12-09 18:23:13"
   }
  ],
  "uconv_id": "Hira-Latn"

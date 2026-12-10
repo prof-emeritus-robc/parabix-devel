@@ -13,9 +13,9 @@
    "sha": "ba780a44c40d51d7",
    "bytes": 19999812,
    "timings": 1,
-   "min_time": 0.8979332079761662,
+   "min_time": 0.9006296249572188,
    "tool_path": "/Users/cameron/icu-79.1/install/bin/uconv",
-   "when": "2026-12-08 17:20:52"
+   "when": "2026-12-09 18:05:03"
   }
  ],
  "uconv_id": "Beng-Deva"

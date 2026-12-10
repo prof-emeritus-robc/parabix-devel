@@ -13,9 +13,9 @@
    "sha": "db37079726cd0e68",
    "bytes": 13081187,
    "timings": 1,
-   "min_time": 0.9309772909618914,
+   "min_time": 0.9484526669839397,
    "tool_path": "/Users/cameron/icu-79.1/install/bin/uconv",
-   "when": "2026-12-08 17:34:47"
+   "when": "2026-12-09 18:48:00"
   }
  ],
  "uconv_id": "Telu-ur"

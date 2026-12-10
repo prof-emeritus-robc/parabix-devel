@@ -13,9 +13,9 @@
    "sha": "deb0c28300f6e96a",
    "bytes": 19177330,
    "timings": 1,
-   "min_time": 9.683062791998964,
+   "min_time": 11.032965374994092,
    "tool_path": "/Users/cameron/icu-79.1/install/bin/uconv",
-   "when": "2026-12-08 17:58:29"
+   "when": "2026-12-09 19:47:30"
   }
  ],
  "uconv_id": "Ethi-Latn/IES_JES_1964_Geminate"

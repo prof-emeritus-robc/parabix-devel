@@ -13,9 +13,9 @@
    "sha": "88ddd2ff94a58de9",
    "bytes": 17499742,
    "timings": 1,
-   "min_time": 0.898261874972377,
+   "min_time": 1.047923791978974,
    "tool_path": "/Users/cameron/icu-79.1/install/bin/uconv",
-   "when": "2026-12-08 17:58:43"
+   "when": "2026-12-09 19:48:19"
   }
  ],
  "uconv_id": "Ethi-Latn/IES_JES_1964"

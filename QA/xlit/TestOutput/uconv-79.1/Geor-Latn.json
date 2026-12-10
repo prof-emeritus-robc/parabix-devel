@@ -13,9 +13,9 @@
    "sha": "45bf5fe6b3f56e9e",
    "bytes": 8614324,
    "timings": 1,
-   "min_time": 0.2526915419730358,
+   "min_time": 0.26978654199047014,
    "tool_path": "/Users/cameron/icu-79.1/install/bin/uconv",
-   "when": "2026-12-08 17:21:49"
+   "when": "2026-12-09 18:08:56"
   }
  ],
  "uconv_id": "Geor-Latn"

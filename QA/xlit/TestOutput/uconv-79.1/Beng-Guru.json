@@ -13,9 +13,9 @@
    "sha": "cd4874369702c70e",
    "bytes": 20512923,
    "timings": 1,
-   "min_time": 0.878337999980431,
+   "min_time": 0.9040651670075022,
    "tool_path": "/Users/cameron/icu-79.1/install/bin/uconv",
-   "when": "2026-12-08 17:20:55"
+   "when": "2026-12-09 18:05:19"
   }
  ],
  "uconv_id": "Beng-Guru"

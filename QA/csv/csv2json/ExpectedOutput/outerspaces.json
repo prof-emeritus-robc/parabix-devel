@@ -1,0 +1,8 @@
+[
+{"LineNo":1,"Field":"a, b","Description":"spaces around a quoted field"},
+{"LineNo":2,"Field":"tab","Description":"tabs around a quoted field"},
+{"LineNo":3,"Field":" plain ","Description":"unquoted field keeps its spaces"},
+{"LineNo":4,"Field":"","Description":"quoted empty field with spaces"},
+{"LineNo":5,"Field":"12","Description":"quoted integer with spaces"},
+{"LineNo":6,"Field":"  in  ","Description":"spaces inside quotes are data"},
+{"LineNo":7,"Field":" x \"y\" ","Description":"last"}]

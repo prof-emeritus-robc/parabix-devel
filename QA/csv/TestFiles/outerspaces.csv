@@ -1,0 +1,8 @@
+LineNo,Field,Description
+1,  "a, b"  ,spaces around a quoted field
+2,	"tab"	,tabs around a quoted field
+3, plain ,unquoted field keeps its spaces
+4, "" ,quoted empty field with spaces
+5, "12" ,quoted integer with spaces
+6,"  in  ",spaces inside quotes are data
+7, " x ""y"" " , "last"

@@ -454,6 +454,8 @@ CSVFunctionType generatePipeline(CPUDriver & driver, const std::vector<std::stri
 
     StreamSet * toKeep = P.CreateStreamSet(1);
     P.CreateKernelCall<CSVdataFieldMask>(parser.getCsvCCs(), parser.getLineEnds(), toKeep, csv::HeaderSpec == "");
+    //  The spaces outside the quotes of quoted fields are deleted.
+    toKeep = csv::ClearPositions(P, toKeep, parser.getOuterSpaces());
     SHOW_STREAM(toKeep);
 
     //  A quote character other than '"' and a delimiter other than ',' become

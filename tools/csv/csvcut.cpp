@@ -104,6 +104,8 @@ CSVFunctionType generatePipeline(CPUDriver & driver, unsigned numFields, const s
             //  each record ends with its LF.
             StreamSet * KeepMask = P.CreateStreamSet(1);
             csv::FieldSeparatorsAndCRMask(P, parser.getCsvCCs(), parser.getQuotedData(), Separators, KeepMask, DelimiterStarts);
+            //  The spaces outside the quotes of quoted fields are deleted too.
+            KeepMask = csv::ClearPositions(P, KeepMask, parser.getOuterSpaces());
             SHOW_STREAM(KeepMask);
             Data = P.CreateStreamSet(1, 8);
             FilterByMask(P, KeepMask, ByteStream, Data);

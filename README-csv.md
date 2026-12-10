@@ -65,7 +65,10 @@ line of the input is data rather than a header line):
 `csvcut` is normally used with the `--columns` option to select the specified
 columns for output, that is, selecting the corresponding fields of each row and
 emitting only those fields. The output is normally standardized to CSV output
-format: `,` delimiters, `"` quotes and LF line ends.
+format: `,` delimiters, `"` quotes and LF line ends. Spaces (and tabs) outside
+the quotes of a quoted field, as in `  "a, b"  `, which RFC 4180 does not
+allow, are deleted; the spaces of an unquoted field are part of its data and
+are kept.
 
 Examples:
 
@@ -98,8 +101,8 @@ The header line of the input is never selected as a matching row. With
 column names are given with `--headers`, `--keep-header` writes them as the
 header line, using the delimiter and quote character of the input.
 
-Searches are by field contents: enclosing quote characters and internal quote
-escapes are ignored. For example, `--regex='"hi"'` matches the field
+Searches are by field contents: enclosing quote characters, the spaces outside
+them and internal quote escapes are ignored. For example, `--regex='"hi"'` matches the field
 `"says ""hi"""`, whose contents are `says "hi"`.
 
 The regular expression support includes an extensive set of features of the
@@ -113,6 +116,7 @@ radical wildcards; see [README-icgrep.md](README-icgrep.md).
 The `csv2json` application produces a JSON equivalent of a given
 `<input file>`, as an array of objects. Each object is a sequence of
 fieldname-value tuples, with the field names taken from the header line.
+Spaces outside the quotes of a quoted field are ignored, as in csvcut.
 For example, the input
 
 ```

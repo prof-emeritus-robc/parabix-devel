@@ -61,7 +61,8 @@ void StandardSyntax(PipelineBuilder & P, StreamSet * basis, StreamSet * quotedDa
 
 // Standard CSV (RFC 4180 style) from a CSV with quote character quoteCp and
 // field delimiter delimiterCp: ',' delimiters, '"' quotes and LF line ends
-// (the CR of each CRLF is removed).  A '"' in the data is doubled, and a field
+// (the CR of each CRLF is removed, and the spaces outside the quotes of a
+// quoted field, CSV_Parser::getOuterSpaces).  A '"' in the data is doubled, and a field
 // not quoted that has a '"' or ',' in its data is quoted.  separators marks the
 // delimiters and line ends of the standard data.
 void StandardizeCSV(PipelineBuilder & P, StreamSet * basis, codepoint_t quoteCp, codepoint_t delimiterCp,
@@ -84,17 +85,35 @@ public:
     StreamSet * getLineEnds();
     StreamSet * getFieldStarts();
     StreamSet * getFieldFollows();
+    //  The spaces (and tabs, unless the delimiter) outside the quotes of a
+    //  quoted field, which RFC 4180 does not allow: from the field start to the
+    //  opening quote, and from the closing quote to the field follow.  A field
+    //  with anything else outside its quotes keeps its spaces.  (A trailing run
+    //  must end at a field follow: not at the end of an unterminated final
+    //  record.)
+    StreamSet * getOuterSpaces();
+    //  The closing quotes that end their fields (marked at their final code
+    //  units): followed by a field follow, directly or after outer spaces.
+    StreamSet * getFieldCloses();
 
 private:
+    void computeOuterSpaces();
     PipelineBuilder mPB;
     codepoint_t mQuoteCp;
     codepoint_t mSeparatorCp;
     StreamSet * mCsvCCs;
     unsigned mQuoteLength;
+    unsigned mDelimiterLength;
     StreamSet * mQuotedData;
     StreamSet * mFieldStarts;
     StreamSet * mFieldFollows;
     StreamSet * mLineEnds;
+    StreamSet * mBasis;
+    StreamSet * mOuterSpaces;
+    StreamSet * mFieldCloses;
 };
+
+//  mask with the positions marked by positions cleared.
+StreamSet * ClearPositions(PipelineBuilder & P, StreamSet * mask, StreamSet * positions);
 
 }

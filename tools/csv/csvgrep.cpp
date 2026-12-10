@@ -65,15 +65,21 @@ re::RE * csvRE(re::RE * re) {
     return xfrmedRE;
 }
 
+//  The regions searched: the data of the selected fields, without the quotes
+//  of a quoted field or the spaces outside them (outerSpaces).  A quoted field
+//  ends at its closing quote (fieldCloses) when only spaces follow it.
 class RegexRegions : public PabloKernel {
 public:
     RegexRegions(LLVMTypeSystemInterface & ts, StreamSet * csvMarks, StreamSet * fieldStarts, StreamSet * fieldFollows, StreamSet * selected,
+                 StreamSet * outerSpaces, StreamSet * fieldCloses,
                  StreamSet * regionStarts, StreamSet * regionFollows)
     : PabloKernel(ts, "RegexRegions",
                       {Binding{"csvMarks", csvMarks},
                        Binding{"fieldStarts", fieldStarts},
-                       Binding{"fieldFollows", fieldFollows, FixedRate(), LookAhead(1)},
-                       Binding{"selected", selected}},
+                       Binding{"fieldFollows", fieldFollows},
+                       Binding{"selected", selected},
+                       Binding{"outerSpaces", outerSpaces},
+                       Binding{"fieldCloses", fieldCloses}},
                       {Binding{"regionStarts", regionStarts}, Binding{"regionFollows", regionFollows}}) {}
 protected:
     void generatePabloMethod() override;
@@ -82,17 +88,21 @@ protected:
 void RegexRegions::generatePabloMethod() {
     pablo::PabloBuilder pb(getEntryScope());
     std::vector<PabloAST *> csvMarks = getInputStreamSet("csvMarks");
-    PabloAST * fieldStarts = pb.createExtract(getInputStreamVar("fieldStarts"), pb.getInteger(0));
-    PabloAST * fieldFollows = pb.createExtract(getInputStreamVar("fieldFollows"), pb.getInteger(0));
-    PabloAST * selectedFields = pb.createExtract(getInputStreamVar("selected"), pb.getInteger(0));
-    PabloAST * regionStarts = pb.createAnd(fieldStarts, selectedFields);
-    PabloAST * fieldStartQuote = pb.createAnd(regionStarts, csvMarks[csv::markDQ]);
-    regionStarts = pb.createOr(pb.createXor(regionStarts, fieldStartQuote), pb.createAdvance(fieldStartQuote, 1));
+    PabloAST * fieldStarts = getInputStreamSet("fieldStarts")[0];
+    PabloAST * fieldFollows = getInputStreamSet("fieldFollows")[0];
+    PabloAST * selectedFields = getInputStreamSet("selected")[0];
+    PabloAST * outerSpaces = getInputStreamSet("outerSpaces")[0];
+    PabloAST * fieldCloses = pb.createAnd(getInputStreamSet("fieldCloses")[0], selectedFields);
+    //  Past the leading outer spaces, and past an opening quote.
+    PabloAST * dataStarts = pb.createScanThru(pb.createAnd(fieldStarts, selectedFields), outerSpaces);
+    PabloAST * fieldStartQuote = pb.createAnd(dataStarts, csvMarks[csv::markDQ]);
+    PabloAST * regionStarts = pb.createOr(pb.createXor(dataStarts, fieldStartQuote), pb.createAdvance(fieldStartQuote, 1));
+    //  At the closing quote of a quoted field, otherwise at the field follow.
+    PabloAST * closedFollows = pb.createScanThru(pb.createAdvance(fieldCloses, 1), outerSpaces);
     PabloAST * regionFollows = pb.createAnd(fieldFollows, selectedFields);
-    PabloAST * fieldEndQuote = pb.createAnd(pb.createLookahead(fieldFollows, 1), csvMarks[csv::markDQ]);
-    regionFollows = pb.createOr(fieldEndQuote, pb.createXor(regionFollows, pb.createAdvance(fieldEndQuote, 1)));
-    pb.createAssign(pb.createExtract(getOutputStreamVar("regionStarts"), pb.getInteger(0)), regionStarts);
-    pb.createAssign(pb.createExtract(getOutputStreamVar("regionFollows"), pb.getInteger(0)), regionFollows);
+    regionFollows = pb.createOr(fieldCloses, pb.createAnd(regionFollows, pb.createNot(closedFollows)));
+    writeOutputStreamSet("regionStarts", std::vector<PabloAST *>{regionStarts});
+    writeOutputStreamSet("regionFollows", std::vector<PabloAST *>{regionFollows});
 }
 
 //  The header line, when the headers are the first line of the input: never a
@@ -198,7 +208,8 @@ CSVFunctionType generatePipeline(CPUDriver & driver, const std::vector<unsigned>
 
     StreamSet * regionStarts = P.CreateStreamSet(1);
     StreamSet * regionFollows = P.CreateStreamSet(1);
-    P.CreateKernelCall<RegexRegions>(csvCCs, fieldStarts, fieldFollows, Selected, regionStarts, regionFollows);
+    P.CreateKernelCall<RegexRegions>(csvCCs, fieldStarts, fieldFollows, Selected, parser.getOuterSpaces(), parser.getFieldCloses(),
+                                     regionStarts, regionFollows);
 
     StreamSet * Matches = P.CreateStreamSet(1);
     RE_PipelineBuilder RE_PB(P, RE_context{sourceEncoding, BasisBits, regionStarts, regionFollows});

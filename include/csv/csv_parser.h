@@ -95,6 +95,18 @@ public:
     //  The closing quotes that end their fields (marked at their final code
     //  units): followed by a field follow, directly or after outer spaces.
     StreamSet * getFieldCloses();
+    //  The quote characters outside quoted data (<opening, closing>, marked at
+    //  their final code units).
+    StreamSet * getOuterQuotes();
+    //  All the code units of the quote characters outside quoted data of the
+    //  malformed fields: those with a quote other than an opening quote at the
+    //  data start (after outer spaces) and a closing quote ending the field
+    //  (as "a" x, "b"z, x "c").  Their data is the text inside and outside
+    //  quotes, with each escape pair one quote.  (A field of an unterminated
+    //  final record is not checked.)
+    StreamSet * getMalformedQuotes();
+    //  The field starts of the malformed fields.
+    StreamSet * getMalformedStarts();
 
 private:
     void computeOuterSpaces();
@@ -109,8 +121,11 @@ private:
     StreamSet * mFieldFollows;
     StreamSet * mLineEnds;
     StreamSet * mBasis;
+    StreamSet * mOuterQuotes;
     StreamSet * mOuterSpaces;
     StreamSet * mFieldCloses;
+    StreamSet * mMalformedStarts;
+    StreamSet * mMalformedQuotes;
 };
 
 //  mask with the positions marked by positions cleared.

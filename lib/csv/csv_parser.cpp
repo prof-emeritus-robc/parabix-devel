@@ -129,13 +129,17 @@ void CSV_FieldParser::generatePabloMethod() {
 CSV_Parser::CSV_Parser(PipelineBuilder & P, codepoint_t quoteCp, codepoint_t separatorCp) :
     mPB(P), mQuoteCp(quoteCp), mSeparatorCp(separatorCp), mCsvCCs(nullptr), mQuoteLength(1), mDelimiterLength(1), mQuotedData(nullptr),
     mFieldStarts(nullptr), mFieldFollows(nullptr), mLineEnds(nullptr),
-    mBasis(nullptr), mOuterSpaces(nullptr), mFieldCloses(nullptr) {
+    mBasis(nullptr), mOuterQuotes(nullptr), mOuterSpaces(nullptr), mFieldCloses(nullptr),
+    mMalformedStarts(nullptr), mMalformedQuotes(nullptr) {
 
     }
 
 void CSV_Parser::setSource(StreamSet * basis, StreamSet * syntaxMarks) {
     mBasis = basis;
+    mOuterQuotes = nullptr;
     mOuterSpaces = nullptr;
+    mMalformedStarts = nullptr;
+    mMalformedQuotes = nullptr;
     mFieldCloses = nullptr;
     mQuotedData = nullptr;
     mLineEnds = nullptr;
@@ -290,14 +294,21 @@ protected:
     const unsigned mDelimiterLength;
 };
 
+StreamSet * CSV_Parser::getOuterQuotes() {
+    if (mOuterQuotes == nullptr) {
+        mOuterQuotes = mPB.CreateStreamSet(2);
+        mPB.CreateKernelCall<CSV_OuterQuotes>(mCsvCCs, getQuotedData(), mOuterQuotes);
+    }
+    return mOuterQuotes;
+}
+
 void CSV_Parser::computeOuterSpaces() {
     //  Spaces and tabs, unless one is the delimiter or quote character.
     re::CC * spaceCC = re::makeCC(re::makeCC(0x20), re::makeCC(0x09));
     spaceCC = re::subtractCC(spaceCC, re::makeCC(re::makeCC(mQuoteCp), re::makeCC(mSeparatorCp)));
     StreamSet * spaces = mPB.CreateStreamSet(1);
     mPB.CreateKernelCall<CharClassesKernel>(std::vector<re::CC *>{spaceCC}, mBasis, spaces);
-    StreamSet * outerQuotes = mPB.CreateStreamSet(2);
-    mPB.CreateKernelCall<CSV_OuterQuotes>(mCsvCCs, getQuotedData(), outerQuotes);
+    StreamSet * outerQuotes = getOuterQuotes();
     StreamSet * index = mPB.CreateStreamSet(1);
     StreamSet * goodEnds = mPB.CreateStreamSet(1);
     mPB.CreateKernelCall<CSV_SpaceRunIndex>(spaces, outerQuotes, getFieldStarts(), mCsvCCs, mQuoteLength, mDelimiterLength,
@@ -321,6 +332,91 @@ StreamSet * CSV_Parser::getFieldCloses() {
         computeOuterSpaces();
     }
     return mFieldCloses;
+}
+
+//  The fields whose quotes are not just an opening quote at the data start
+//  (after outer spaces) and a closing quote ending the field (fieldCloses):
+//  badFollows marks their field follows, and index the field starts and
+//  follows, so that IndexedShiftBack moves each bad follow to its field start
+//  (no index position lies within a field).
+class CSV_MalformedFields : public PabloKernel {
+public:
+    CSV_MalformedFields(LLVMTypeSystemInterface & ts, StreamSet * outerQuotes, StreamSet * fieldCloses,
+                        StreamSet * fieldStarts, StreamSet * fieldFollows, StreamSet * outerSpaces, unsigned quoteLength,
+                        StreamSet * index, StreamSet * badFollows)
+        : PabloKernel(ts, "CSV_MalformedFields" + (quoteLength == 1 ? std::string() : "_" + std::to_string(quoteLength)),
+                      {Binding{"outerQuotes", outerQuotes}, Binding{"fieldCloses", fieldCloses},
+                       Binding{"fieldStarts", fieldStarts}, Binding{"fieldFollows", fieldFollows},
+                       Binding{"outerSpaces", outerSpaces}},
+                      {Binding{"index", index}, Binding{"badFollows", badFollows}})
+    , mQuoteLength(quoteLength) {}
+protected:
+    void generatePabloMethod() override {
+        PabloBuilder pb(getEntryScope());
+        std::vector<PabloAST *> outerQuotes = getInputStreamSet("outerQuotes");
+        PabloAST * fieldCloses = getInputStreamSet("fieldCloses")[0];
+        PabloAST * fieldStarts = getInputStreamSet("fieldStarts")[0];
+        PabloAST * fieldFollows = getInputStreamSet("fieldFollows")[0];
+        PabloAST * dataStarts = pb.createScanThru(fieldStarts, getInputStreamSet("outerSpaces")[0]);
+        //  The opening quotes at the data starts (marked at their final code units).
+        PabloAST * startOpens = pb.createAnd(outerQuotes[0], pb.createAdvance(dataStarts, mQuoteLength - 1));
+        PabloAST * badQuotes = pb.createOr(pb.createXor(outerQuotes[0], startOpens),
+                                           pb.createAnd(outerQuotes[1], pb.createNot(fieldCloses)));
+        writeOutputStreamSet("index", std::vector<PabloAST *>{pb.createOr(fieldStarts, fieldFollows)});
+        writeOutputStreamSet("badFollows", std::vector<PabloAST *>{pb.createScanTo(badQuotes, fieldFollows)});
+    }
+    const unsigned mQuoteLength;
+};
+
+//  All the code units of the quotes of the malformed fields (from their starts
+//  to their bad follows).
+class CSV_MalformedQuotes : public PabloKernel {
+public:
+    CSV_MalformedQuotes(LLVMTypeSystemInterface & ts, StreamSet * outerQuotes, StreamSet * malformedStarts,
+                        StreamSet * badFollows, unsigned quoteLength, StreamSet * malformedQuotes)
+        : PabloKernel(ts, "CSV_MalformedQuotes" + (quoteLength == 1 ? std::string() : "_" + std::to_string(quoteLength)),
+                      {Binding{"outerQuotes", outerQuotes, FixedRate(), LookAhead(quoteLength - 1)},
+                       Binding{"malformedStarts", malformedStarts}, Binding{"badFollows", badFollows}},
+                      {Binding{"malformedQuotes", malformedQuotes}})
+    , mQuoteLength(quoteLength) {}
+protected:
+    void generatePabloMethod() override {
+        PabloBuilder pb(getEntryScope());
+        std::vector<PabloAST *> outerQuotes = getInputStreamSet("outerQuotes");
+        PabloAST * starts = getInputStreamSet("malformedStarts")[0];
+        PabloAST * follows = getInputStreamSet("badFollows")[0];
+        PabloAST * fields = pb.createIntrinsicCall(pablo::Intrinsic::SpanUpTo, {starts, follows});
+        //  A position is a code unit of a quote if one of the next quoteLength
+        //  positions (itself included) is the final code unit of the quote.
+        PabloAST * quoteUnits = pb.createOr(outerQuotes[0], outerQuotes[1]);
+        for (unsigned k = 1; k < mQuoteLength; k++) {
+            quoteUnits = pb.createOr3(quoteUnits, pb.createLookahead(outerQuotes[0], k), pb.createLookahead(outerQuotes[1], k));
+        }
+        writeOutputStreamSet("malformedQuotes", std::vector<PabloAST *>{pb.createAnd(fields, quoteUnits)});
+    }
+    const unsigned mQuoteLength;
+};
+
+StreamSet * CSV_Parser::getMalformedStarts() {
+    if (mMalformedStarts == nullptr) {
+        getMalformedQuotes();
+    }
+    return mMalformedStarts;
+}
+
+StreamSet * CSV_Parser::getMalformedQuotes() {
+    if (mMalformedQuotes != nullptr) {
+        return mMalformedQuotes;
+    }
+    StreamSet * index = mPB.CreateStreamSet(1);
+    StreamSet * badFollows = mPB.CreateStreamSet(1);
+    mPB.CreateKernelCall<CSV_MalformedFields>(getOuterQuotes(), getFieldCloses(), getFieldStarts(), getFieldFollows(),
+                                              getOuterSpaces(), mQuoteLength, index, badFollows);
+    mMalformedStarts = mPB.CreateStreamSet(1);
+    mPB.CreateKernelCall<IndexedShiftBack>(index, badFollows, mMalformedStarts);
+    mMalformedQuotes = mPB.CreateStreamSet(1);
+    mPB.CreateKernelCall<CSV_MalformedQuotes>(getOuterQuotes(), mMalformedStarts, badFollows, mQuoteLength, mMalformedQuotes);
+    return mMalformedQuotes;
 }
 
 class CSV_ClearPositions : public PabloKernel {

@@ -116,7 +116,11 @@ radical wildcards; see [README-icgrep.md](README-icgrep.md).
 The `csv2json` application produces a JSON equivalent of a given
 `<input file>`, as an array of objects. Each object is a sequence of
 fieldname-value tuples, with the field names taken from the header line.
-Spaces outside the quotes of a quoted field are ignored, as in csvcut.
+Spaces outside the quotes of a quoted field are ignored, as in csvcut. A
+malformed field, with text outside its quotes (`"a" x`, `"b"z`, `x "c"`),
+gives a string of its data: the text inside and outside the quotes, with each
+doubled quote a single quote (`"a x"`, `"bz"`, `"x c"`; `"1"2` gives the
+string `"12"`).
 For example, the input
 
 ```

@@ -1,0 +1,10 @@
+[
+{"LineNo":1,"Field":"a x","Description":"text after the closing quote"},
+{"LineNo":2,"Field":"bz","Description":"text right after the closing quote"},
+{"LineNo":3,"Field":"x c","Description":"quote after unquoted text"},
+{"LineNo":4,"Field":"d,e f","Description":"delimiter within the quotes"},
+{"LineNo":5,"Field":"g\"h i","Description":"escape pair within the quotes"},
+{"LineNo":6,"Field":"jkl","Description":"two quoted parts"},
+{"LineNo":7,"Field":"12","Description":"partly quoted digits: a string"},
+{"LineNo":8,"Field":"m n ","Description":"outer spaces and text"},
+{"LineNo":9,"Field":"ok","Description":"well-formed"}]

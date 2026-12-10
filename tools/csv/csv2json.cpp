@@ -371,11 +371,47 @@ protected:
     }
 };
 
+//  The first kept position of each marked field (its field start after the
+//  deletions of toKeep).
+class FirstKeptPositions : public PabloKernel {
+public:
+    FirstKeptPositions(LLVMTypeSystemInterface & ts, StreamSet * starts, StreamSet * toKeep, StreamSet * firstKept)
+        : PabloKernel(ts, "FirstKeptPositions",
+                      {Binding{"starts", starts}, Binding{"toKeep", toKeep}},
+                      {Binding{"firstKept", firstKept}}) {}
+protected:
+    void generatePabloMethod() override {
+        PabloBuilder pb(getEntryScope());
+        PabloAST * toKeep = getInputStreamSet("toKeep")[0];
+        PabloAST * firstKept = pb.createScanThru(getInputStreamSet("starts")[0], pb.createNot(toKeep));
+        writeOutputStreamSet("firstKept", std::vector<PabloAST *>{pb.createAnd(firstKept, toKeep)});
+    }
+};
+
+//  The literal follows, but not those of the fields starting at stringStarts.
+class ExcludeStringFields : public PabloKernel {
+public:
+    ExcludeStringFields(LLVMTypeSystemInterface & ts, StreamSet * literalFollows, StreamSet * stringStarts,
+                        StreamSet * fieldFollows, StreamSet * remaining)
+        : PabloKernel(ts, "ExcludeStringFields",
+                      {Binding{"literalFollows", literalFollows}, Binding{"stringStarts", stringStarts},
+                       Binding{"fieldFollows", fieldFollows}},
+                      {Binding{"remaining", remaining}}) {}
+protected:
+    void generatePabloMethod() override {
+        PabloBuilder pb(getEntryScope());
+        PabloAST * stringFollows = pb.createScanTo(getInputStreamSet("stringStarts")[0], getInputStreamSet("fieldFollows")[0]);
+        PabloAST * remaining = pb.createAnd(getInputStreamSet("literalFollows")[0], pb.createNot(stringFollows));
+        writeOutputStreamSet("remaining", std::vector<PabloAST *>{remaining});
+    }
+};
+
 //  With syntaxMarks, the fields already quoted are those beginning with a quote
 //  mark; a '"' in the data (a field such as "abc" with another quote character)
 //  is escaped, and its field quoted.
+//  The fields starting at stringFieldStarts (if given) are strings, whatever their data.
 StreamSet * QuoteInsertionBixNum(PipelineBuilder & P, StreamSet * BasisBits, StreamSet * fieldStarts, StreamSet * fieldFollows,
-                                 StreamSet * syntaxMarks = nullptr) {
+                                 StreamSet * syntaxMarks = nullptr, StreamSet * stringFieldStarts = nullptr) {
     StreamSet * literalMatches = P.CreateStreamSet(1);
     json::JSON_ValueKind no_quotes_needed_set =
         static_cast<json::JSON_ValueKind>(json::NullLiteral|
@@ -393,8 +429,13 @@ StreamSet * QuoteInsertionBixNum(PipelineBuilder & P, StreamSet * BasisBits, Str
         literalMatches = allMatches;
     }
 
-    StreamSet * const literalFollows = P.CreateStreamSet(1);
+    StreamSet * literalFollows = P.CreateStreamSet(1);
     P.CreateKernelCall<MatchedLinesKernel>(literalMatches, fieldFollows, literalFollows);
+    if (stringFieldStarts) {
+        StreamSet * remaining = P.CreateStreamSet(1);
+        P.CreateKernelCall<ExcludeStringFields>(literalFollows, stringFieldStarts, fieldFollows, remaining);
+        literalFollows = remaining;
+    }
     SHOW_STREAM(literalFollows);
 
     StreamSet * stringFollows = P.CreateStreamSet(1);
@@ -454,15 +495,18 @@ CSVFunctionType generatePipeline(CPUDriver & driver, const std::vector<std::stri
 
     StreamSet * toKeep = P.CreateStreamSet(1);
     P.CreateKernelCall<CSVdataFieldMask>(parser.getCsvCCs(), parser.getLineEnds(), toKeep, csv::HeaderSpec == "");
-    //  The spaces outside the quotes of quoted fields are deleted.
+    //  The spaces outside the quotes of quoted fields are deleted, and the
+    //  quotes of malformed fields (such as "a" x), whose data become strings.
     toKeep = csv::ClearPositions(P, toKeep, parser.getOuterSpaces());
+    toKeep = csv::ClearPositions(P, toKeep, parser.getMalformedQuotes());
     SHOW_STREAM(toKeep);
 
-    //  A quote character other than '"' and a delimiter other than ',' become
-    //  the JSON '"' and ',', and the quotes and fields are thereafter parsed at
-    //  the marks of the original quotes and delimiters.
+    //  The quote character and delimiter become the JSON '"' and ',' (if they
+    //  are not), and the quotes and fields are thereafter parsed at the marks
+    //  of the original quotes and delimiters: the delimiters within the quotes
+    //  of a malformed field remain data when its quotes are deleted.
     StreamSet * syntaxMarks = nullptr;
-    if (csv::FieldDelimiter != U',' || csv::QuoteChar != U'"') {
+    {
         StreamSet * translatedBasis = P.CreateStreamSet(8);
         StreamSet * allSyntaxMarks = P.CreateStreamSet(2);
         StreamSet * keepMask = P.CreateStreamSet(1);
@@ -474,6 +518,11 @@ CSVFunctionType generatePipeline(CPUDriver & driver, const std::vector<std::stri
         syntaxMarks = P.CreateStreamSet(2);
         FilterByMask(P, toKeep, allSyntaxMarks, syntaxMarks);
     }
+    //  The malformed fields are strings (a field such as "1"2 is not a number).
+    StreamSet * malformedKept = P.CreateStreamSet(1);
+    P.CreateKernelCall<FirstKeptPositions>(parser.getMalformedStarts(), toKeep, malformedKept);
+    StreamSet * malformedStarts = P.CreateStreamSet(1);
+    FilterByMask(P, toKeep, malformedKept, malformedStarts);
 
     StreamSet * filteredBasis = P.CreateStreamSet(8);
     FilterByMask(P, toKeep, BasisBits, filteredBasis);
@@ -484,7 +533,7 @@ CSVFunctionType generatePipeline(CPUDriver & driver, const std::vector<std::stri
     StreamSet * fieldStarts = parser.getFieldStarts();
     StreamSet * fieldFollows = parser.getFieldFollows();
 
-    StreamSet * const quoteInsertBixNum = QuoteInsertionBixNum(P, BasisBits, fieldStarts, fieldFollows, syntaxMarks);
+    StreamSet * const quoteInsertBixNum = QuoteInsertionBixNum(P, BasisBits, fieldStarts, fieldFollows, syntaxMarks, malformedStarts);
     StreamSet * expansionCandidates = P.CreateStreamSet(1);
     P.CreateKernelCall<JSON_ExpansionCandidates>(parser.getCsvCCs(), parser.getQuotedData(), expansionCandidates);
     StreamSet * escapeInsertBixNum = json::EscapeSequenceExpansionBixNum(P, BasisBits, expansionCandidates);

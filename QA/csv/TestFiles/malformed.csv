@@ -1,0 +1,10 @@
+LineNo,Field,Description
+1,"a" x,text after the closing quote
+2,"b"z,text right after the closing quote
+3,x "c",quote after unquoted text
+4,"d,e" f,delimiter within the quotes
+5,"g""h" i,escape pair within the quotes
+6,"j"k"l",two quoted parts
+7,"1"2,partly quoted digits: a string
+8,  "m" n ,outer spaces and text
+9,"ok",well-formed

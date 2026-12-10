@@ -49,6 +49,14 @@ An entry is removed when its bug is fixed; the fixing commit says so.
   correctly. *Last confirmed:* 2026-12-04 with build22's xch
   (`tools/transcoders/xch.cpp` last changed in `2f19d4783`).
 
+- **`csv2json` garbles a final record without a line end.** For
+  `printf 'a,b\n1,2'` the output is `[` then `{"a":1,"b"K2`: the closing
+  `}`, `]` and the last field's quoting are computed at field follows and the
+  record end, which the last field of an unterminated record does not have.
+  (csvcut's standardizing path ends its data with a sentinel delimiter for the
+  same reason, `csv::StandardizeCSV`.) *Last confirmed:* 2026-12-10 with
+  build23 and the installed csv2json of 2026-12-09.
+
 ## Pablo
 
 - **`While` loops cannot recompute their state** (issue

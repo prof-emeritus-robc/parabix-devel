@@ -108,8 +108,9 @@ CASES = [
 
     # csv2json.
     ('json outer spaces', 'csv2json', [], {'s.csv': WELL_FORMED}, WELL_FORMED_JSON),
-    ('json outer spaces, multibyte delimiter and quote', 'csv2json', ['-d', '→', '-q', '«'], {'m.csv': MULTIBYTE},
-     '[\n{"a":"p","b":1},\n{"a":"x","b":"y"}]\n'),
+    ('json outer spaces and malformed fields, multibyte delimiter and quote', 'csv2json', ['-d', '→', '-q', '«'],
+     {'m.csv': MULTIBYTE + '«d→e« f→«1«2\n'},
+     '[\n{"a":"p","b":1},\n{"a":"x","b":"y"},\n{"a":"d→e f","b":"12"}]\n'),
 
     # csvgrep: the search regions skip the quotes and the spaces outside them.
     ('grep -x quoted field with outer spaces', 'csvgrep', ['-x', '--columns=a', '--regex=x, y'],

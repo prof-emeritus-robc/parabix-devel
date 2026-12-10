@@ -33,6 +33,10 @@ extern char32_t QuoteChar;
 // (quoted names, doubled quotes, line ends within quotes).
 std::vector<std::string> get_CSV_headers(const toolio::Input & in);
 
+// Whether the input has a data record: a character other than CR and LF after
+// the header record (if the headers are the first record of the input).
+bool hasDataRecords(const toolio::Input & in);
+
 // The header line of the --headers names (not truncated), with the field
 // delimiter and quote character of the input, ending with LF.  A name is
 // quoted if it contains either character, CR or LF.

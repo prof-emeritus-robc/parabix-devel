@@ -230,6 +230,39 @@ static std::vector<std::string> read_CSV_headers(const toolio::Input & in) {
     return splitCSVRecord(record, delimiterUTF8(), quote);
 }
 
+bool hasDataRecords(const toolio::Input & in) {
+    off_t offset = static_cast<off_t>(in.start);
+    auto readAt = [&](char * buf, size_t size) -> ssize_t {
+        for (;;) {
+            const ssize_t n = pread(in.fd, buf, size, offset);
+            if (n < 0 && errno == EINTR) {
+                continue;
+            }
+            if (n > 0) {
+                offset += n;
+            }
+            return n;
+        }
+    };
+    if (csv::HeaderSpec == "") {
+        //  Past the header record and its line feed.
+        const std::string record = readFirstRecord(readAt, quoteUTF8());
+        offset = static_cast<off_t>(in.start + record.size() + 1);
+    }
+    char buffer[4096];
+    for (;;) {
+        const ssize_t n = readAt(buffer, sizeof(buffer));
+        if (n <= 0) {
+            return false;
+        }
+        for (ssize_t i = 0; i < n; i++) {
+            if (buffer[i] != '\n' && buffer[i] != '\r') {
+                return true;
+            }
+        }
+    }
+}
+
 std::vector<std::string> get_CSV_headers(const toolio::Input & in) {
     if (csv::HeaderSpec == "") {
         return csv::read_CSV_headers(in);

@@ -106,6 +106,9 @@ CASES = [
     # csv2json.
     ('json outer spaces', 'csv2json', [], {'s.csv': WELL_FORMED}, WELL_FORMED_JSON),
     ('json final record ending with CR', 'csv2json', [], {'u.csv': 'a,b\r\n1,2\r'}, '[\n{"a":1,"b":2}]\n'),
+    ('json blank lines', 'csv2json', [], {'b.csv': 'a,b\r\n\r\n1,"x\n\ny"\n\n3,4\n\n'},
+     '[\n{"a":1,"b":"x\\n\\ny"},\n{"a":3,"b":4}]\n'),
+    ('json no data records', 'csv2json', [], {'h.csv': '"a\nb",c\n\n'}, '[]\n'),
     ('json final record without a line end: quotes, outer spaces, malformed', 'csv2json', [],
      {'u.csv': 'a,b,c\n"q\nr", "x" ,"a" y'}, '[\n{"a":"q\\nr","b":"x","c":"a y"}]\n'),
     ('json outer spaces and malformed fields, multibyte delimiter and quote', 'csv2json', ['-d', '→', '-q', '«'],

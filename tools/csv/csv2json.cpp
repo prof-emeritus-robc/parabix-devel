@@ -393,19 +393,27 @@ protected:
     }
 };
 
-//  The sentinel line feed, if the input already ends with a line feed.
-class RedundantFinalLF : public PabloKernel {
+//  The line feeds of blank lines (outside quotes): those at the start of the
+//  data or after a line feed or a CRLF.  The sentinel line feed (AddFinalLF)
+//  is one if the input ends with a line feed.
+class BlankLines : public PabloKernel {
 public:
-    RedundantFinalLF(LLVMTypeSystemInterface & ts, StreamSet * sentinel, StreamSet * csvCCs, StreamSet * redundant)
-        : PabloKernel(ts, "RedundantFinalLF",
-                      {Binding{"sentinel", sentinel}, Binding{"csvCCs", csvCCs}},
-                      {Binding{"redundant", redundant}}) {}
+    BlankLines(LLVMTypeSystemInterface & ts, StreamSet * csvCCs, StreamSet * quotedData, StreamSet * blankLFs)
+        : PabloKernel(ts, "BlankLines",
+                      {Binding{"csvCCs", csvCCs}, Binding{"quotedData", quotedData}},
+                      {Binding{"blankLFs", blankLFs}}) {}
 protected:
     void generatePabloMethod() override {
         PabloBuilder pb(getEntryScope());
-        PabloAST * LF = getInputStreamSet("csvCCs")[csv::markLF];
-        PabloAST * redundant = pb.createAnd(getInputStreamSet("sentinel")[0], pb.createAdvance(LF, 1));
-        writeOutputStreamSet("redundant", std::vector<PabloAST *>{redundant});
+        std::vector<PabloAST *> csvCCs = getInputStreamSet("csvCCs");
+        PabloAST * LF = csvCCs[csv::markLF];
+        PabloAST * CR = csvCCs[csv::markCR];
+        PabloAST * dataStart = pb.createNot(pb.createAdvance(pb.createOnes(), 1));
+        PabloAST * afterLineEnd = pb.createOr3(dataStart, pb.createAdvance(LF, 1),
+                                               pb.createAnd(pb.createAdvance(CR, 1), pb.createAdvance(LF, 2)));
+        PabloAST * unquoted = pb.createNot(getInputStreamSet("quotedData")[0]);
+        PabloAST * blank = pb.createAnd3(LF, unquoted, afterLineEnd);
+        writeOutputStreamSet("blankLFs", std::vector<PabloAST *>{pb.createInFile(blank)});
     }
 };
 
@@ -541,9 +549,10 @@ CSVFunctionType generatePipeline(CPUDriver & driver, const std::vector<std::stri
     //  quotes of malformed fields (such as "a" x), whose data become strings.
     toKeep = csv::ClearPositions(P, toKeep, parser.getOuterSpaces());
     toKeep = csv::ClearPositions(P, toKeep, parser.getMalformedQuotes());
-    StreamSet * redundantLF = P.CreateStreamSet(1);
-    P.CreateKernelCall<RedundantFinalLF>(sentinel, parser.getCsvCCs(), redundantLF);
-    toKeep = csv::ClearPositions(P, toKeep, redundantLF);
+    //  Blank lines are not records (nor is the sentinel after a final line feed).
+    StreamSet * blankLFs = P.CreateStreamSet(1);
+    P.CreateKernelCall<BlankLines>(parser.getCsvCCs(), parser.getQuotedData(), blankLFs);
+    toKeep = csv::ClearPositions(P, toKeep, blankLFs);
     SHOW_STREAM(toKeep);
 
     //  The quote character and delimiter become the JSON '"' and ',' (if they
@@ -693,6 +702,13 @@ int main(int argc, char *argv[]) {
         return csv::InternalFailureCode;
     }
     std::vector<std::string> headers = csv::get_CSV_headers(in);
+    if (!csv::hasDataRecords(in)) {
+        //  No records: an empty array (the pipeline places the closing ']'
+        //  after the last record).
+        toolio::out() << "[]\n";
+        toolio::closeInput(in);
+        return toolio::finishOutput() ? csv::SuccessExitCode : csv::InternalFailureCode;
+    }
 
     const auto templateStrs = JSONfieldPrefixes(headers);
     std::string templatePrologue = "[\n";

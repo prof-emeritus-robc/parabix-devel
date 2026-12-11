@@ -1181,15 +1181,19 @@ void PipelineCompiler::printItemCountDeltas(KernelBuilder & b, const StringRef t
         }
 
         const Kernel * const kernel = getKernel(i);
-        std::string kernelName = kernel->getName();
-        boost::replace_all(kernelName, "\"", "\\\"");
+        const std::string kernelName = kernel->getName();
 
         for (const auto e : make_iterator_range(out_edges(i, mBufferGraph))) {
             const BufferPort & br = mBufferGraph[e];
             const Binding & out = br.Binding;
-            format << "," << target(e, mBufferGraph)
-                   << " " << kernelName
-                   << '.' << out.getName();
+            // A CSV field: quoted, with its quotes doubled, if it contains a
+            // comma, a quote or a line break (kernel names may contain commas).
+            std::string field = std::to_string(target(e, mBufferGraph)) + " " + kernelName + "." + out.getName();
+            if (field.find_first_of(",\"\n") != std::string::npos) {
+                boost::replace_all(field, "\"", "\"\"");
+                field = "\"" + field + "\"";
+            }
+            format << "," << field;
         }
 
         totalStreamSets += n;

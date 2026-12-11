@@ -1576,14 +1576,6 @@ void PipelineCompiler::ensureSufficientOutputSpace(KernelBuilder & b, const Buff
     b.CreateLikelyCondBr(hasEnoughSpace, expanded, expandBuffer);
 
     b.SetInsertPoint(expandBuffer);
-    #ifdef ENABLE_PAPI
-    if (NumOfPAPIEvents) {
-        startPAPIMeasurement(b, {PAPIKernelCounter::PAPI_BUFFER_EXPANSION, PAPIKernelCounter::PAPI_BUFFER_COPY});
-    }
-    #endif
-    if (LLVM_UNLIKELY(EnableCycleCounter)) {
-        startCycleCounter(b, {CycleCounter::BUFFER_EXPANSION, CycleCounter::BUFFER_COPY});
-    }
 
     // If this kernel is statefree, we have a potential problem here. Another thread may be actively
     // executing this kernel and writing data but if we perform a copyback or expansion, we can't copy
@@ -1603,6 +1595,17 @@ void PipelineCompiler::ensureSufficientOutputSpace(KernelBuilder & b, const Buff
             const auto lockType = isDataParallel(bn.LockId) ? SYNC_LOCK_POST_INVOCATION : SYNC_LOCK_FULL;
             acquireSynchronizationLockWithTimingInstrumentation(b, bn.LockId, lockType, mSegNo);
         }
+    }
+
+    // The expansion or copy-back is timed from here: the wait for the lock above is
+    // kernel synchronization time, counted by its own instrumentation.
+    #ifdef ENABLE_PAPI
+    if (NumOfPAPIEvents) {
+        startPAPIMeasurement(b, {PAPIKernelCounter::PAPI_BUFFER_EXPANSION, PAPIKernelCounter::PAPI_BUFFER_COPY});
+    }
+    #endif
+    if (LLVM_UNLIKELY(EnableCycleCounter)) {
+        startCycleCounter(b, {CycleCounter::BUFFER_EXPANSION, CycleCounter::BUFFER_COPY});
     }
 
     Value * const consumed = mKernelConsumedItemCount[outputPort]; assert (consumed);

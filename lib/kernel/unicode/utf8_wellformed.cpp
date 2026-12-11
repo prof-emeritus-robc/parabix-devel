@@ -192,32 +192,78 @@ StreamSet * WellFormedUTF8Scan(PipelineBuilder & P, StreamSet * Basis, codegen::
     return ScanRepair(P, Basis, Basis, P.CreateStreamSet(8), mode);
 }
 
+// The sequence of UTF-8 text at offset i (Table 3-7 of the Unicode Standard):
+// its length, that of a well-formed character (wellFormed) or of a maximal
+// ill-formed subpart (a lead and the suffixes that may follow it, or a byte
+// that cannot start a character).
+static size_t sequenceAt(const unsigned char * s, size_t i, size_t length, bool & wellFormed) {
+    const unsigned c = s[i];
+    unsigned n = 0;                 // the suffixes that follow the lead
+    unsigned lo = 0x80, hi = 0xBF;  // the range of the first suffix
+    wellFormed = true;
+    if (c < 0x80) return 1;
+    else if ((c >= 0xC2) && (c <= 0xDF)) n = 1;
+    else if (c == 0xE0) { n = 2; lo = 0xA0; }
+    else if (c == 0xED) { n = 2; hi = 0x9F; }
+    else if ((c >= 0xE1) && (c <= 0xEF)) n = 2;
+    else if (c == 0xF0) { n = 3; lo = 0x90; }
+    else if (c == 0xF4) { n = 3; hi = 0x8F; }
+    else if ((c >= 0xF1) && (c <= 0xF3)) n = 3;
+    else { wellFormed = false; return 1; }
+    unsigned k = 1;
+    for (; k <= n && i + k < length; k++) {
+        const unsigned d = s[i + k];
+        if ((d < (k == 1 ? lo : 0x80)) || (d > (k == 1 ? hi : 0xBF))) break;
+    }
+    wellFormed = (k == n + 1);
+    return k;
+}
+
 // The offset of the first byte of the first maximal ill-formed subpart of
 // UTF-8 text (Table 3-7 of the Unicode Standard), or its length.
 size_t UTF8_ErrorOffset(const char * text, size_t length) {
     const unsigned char * const s = reinterpret_cast<const unsigned char *>(text);
     size_t i = 0;
     while (i < length) {
-        const unsigned c = s[i];
-        unsigned n = 0;                 // the suffixes that follow the lead
-        unsigned lo = 0x80, hi = 0xBF;  // the range of the first suffix
-        if (c < 0x80) { i++; continue; }
-        else if ((c >= 0xC2) && (c <= 0xDF)) n = 1;
-        else if (c == 0xE0) { n = 2; lo = 0xA0; }
-        else if (c == 0xED) { n = 2; hi = 0x9F; }
-        else if ((c >= 0xE1) && (c <= 0xEF)) n = 2;
-        else if (c == 0xF0) { n = 3; lo = 0x90; }
-        else if (c == 0xF4) { n = 3; hi = 0x8F; }
-        else if ((c >= 0xF1) && (c <= 0xF3)) n = 3;
-        else return i;
-        if (i + n >= length) return i;
-        if ((s[i + 1] < lo) || (s[i + 1] > hi)) return i;
-        for (unsigned k = 2; k <= n; k++) {
-            if ((s[i + k] < 0x80) || (s[i + k] > 0xBF)) return i;
-        }
-        i += n + 1;
+        bool wellFormed;
+        const size_t n = sequenceAt(s, i, length, wellFormed);
+        if (!wellFormed) return i;
+        i += n;
     }
     return length;
+}
+
+std::string RepairUTF8(const std::string & text, codegen::UTF8ErrorMode mode, UTF8RepairReport * report) {
+    const size_t length = text.size();
+    const unsigned char * const s = reinterpret_cast<const unsigned char *>(text.data());
+    UTF8RepairReport r;
+    r.firstOffset = UTF8_ErrorOffset(text.data(), length);
+    if (r.firstOffset == length) {
+        if (report) *report = r;
+        return text;
+    }
+    std::string out(text, 0, r.firstOffset);
+    size_t i = r.firstOffset, copied = r.firstOffset;   // (text[copied, i) is still to be copied)
+    while (i < length) {
+        bool wellFormed;
+        const size_t n = sequenceAt(s, i, length, wellFormed);
+        if (wellFormed) {
+            i += n;
+            continue;
+        }
+        out.append(text, copied, i - copied);
+        r.subparts++;
+        if (mode == codegen::UTF8ErrorMode::Abort) {
+            copied = i = length;
+            break;
+        }
+        if (mode == codegen::UTF8ErrorMode::UseReplacementChar) out += "\xEF\xBF\xBD";
+        i += n;
+        copied = i;
+    }
+    out.append(text, copied, i - copied);
+    if (report) *report = r;
+    return out;
 }
 
 bool UTF8_FileError(int fd, bool useMMap, size_t & offset) {

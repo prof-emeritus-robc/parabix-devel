@@ -5,6 +5,7 @@
 #pragma once
 
 #include <cstddef>
+#include <string>
 #include <toolchain/toolchain.h>
 
 namespace kernel { class StreamSet; class PipelineBuilder; }
@@ -60,6 +61,16 @@ StreamSet * WellFormedUTF8Bytes(PipelineBuilder & P, StreamSet * Bytes, StreamSe
 //  The offset of the first maximal ill-formed subpart of UTF-8 text (length if
 //  none): for a tool to report the error of the Abort mode.
 size_t UTF8_ErrorOffset(const char * text, size_t length);
+
+//  A text made well-formed in C++, as WellFormedUTF8 does in a pipeline: each
+//  maximal ill-formed subpart replaced by U+FFFD (UseReplacementChar) or removed
+//  (DropBadInput), or the text cut off before the first (Abort).  The count of
+//  the subparts, and the offset of the first in the text, in report.
+struct UTF8RepairReport {
+    size_t subparts = 0;
+    size_t firstOffset = 0;     // (the length of the text, if none)
+};
+std::string RepairUTF8(const std::string & text, codegen::UTF8ErrorMode mode, UTF8RepairReport * report = nullptr);
 //  Whether the input of a file descriptor, read again from its start (a
 //  regular file), has ill-formed UTF-8, and the offset of the first error
 //  (false if it cannot be read again).

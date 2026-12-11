@@ -1097,7 +1097,8 @@ bool hasReplacementCharClass(RE * re) {
 }
 
 // Whether ill-formed UTF-8 input is characters U+FFFD (as it is up to the
-// first error with Abort), rather than dropped.
+// first error with Abort), rather than dropped.  (Of no effect where the input
+// is well-formed: see RE_ModeOptions::wellFormedInput.)
 bool replacedUTF8Errors() {
     return codegen::UTF8Errors != codegen::UTF8ErrorMode::DropBadInput;
 }
@@ -1107,12 +1108,14 @@ bool replacedUTF8Errors() {
 // by its unique prefix (see startsStrategy).
 static bool byteUniquePrefixStarts(RE * re);
 
+bool RE_WellFormedInputByDefault = false;
+
 static RE_Mode determineREMode(RE * re, const RE_ModeOptions & opts) {
     RE_Mode mode;
     // Ill-formed UTF-8 input dropped (see codegen::UTF8Errors) leaves the
     // characters around it adjacent: only the positions of characters (full
     // Unicode indexing) skip it, not those of code units.
-    if (codegen::UTF8Errors == codegen::UTF8ErrorMode::DropBadInput) {
+    if (!opts.wellFormedInput && codegen::UTF8Errors == codegen::UTF8ErrorMode::DropBadInput) {
         mode.lengthAlphabet = &cc::Unicode;
         mode.indexAlphabet = &cc::Unicode;
         return mode;
@@ -1125,7 +1128,7 @@ static RE_Mode determineREMode(RE * re, const RE_ModeOptions & opts) {
     useFixedUTF8 = useFixedUTF8 && !opts.forceUnicodeIndexing;
     // A CC of U+FFFD matches each maximal ill-formed subpart of the input, of
     // 1 to 3 code units.
-    if (useFixedUTF8 && replacedUTF8Errors() && hasReplacementCharClass(re)) {
+    if (useFixedUTF8 && !opts.wellFormedInput && replacedUTF8Errors() && hasReplacementCharClass(re)) {
         useFixedUTF8 = false;
     }
     // Byte mode tries every code unit position.  A match that consumes no
@@ -1641,7 +1644,7 @@ void RE_PipelineBuilder::ensurePrepared(RE *& re) {
         const auto & mpx_basis = mpx->getMultiplexedCCs();
         StreamSet * u8CharClasses = mPB.CreateStreamSet(mpx_basis.size());
         mPB.CreateKernelFamilyCall<CharClassesKernel>(mpx_basis, source, u8CharClasses);
-        if (replacedUTF8Errors()) {
+        if (!mModeOptions.wellFormedInput && replacedUTF8Errors()) {
             // Each maximal ill-formed subpart of the input is the character
             // U+FFFD, at its final code unit (see UTF8_index).
             StreamSet * const errors = mPB.CreateStreamSet(1);
@@ -3597,7 +3600,8 @@ struct ModeTransformation {
     bool mPartialSpans = false;
     std::vector<std::pair<Assertion *, std::string>> mLookaheadsNotReversed;
     UCD::PropertyExternalizer PE;
-    // (CCs of U+FFFD are named too: they also match ill-formed input.)
+    // (CCs of U+FFFD are named too: they also match ill-formed input, unless the
+    // input is well-formed, see applyModePasses.)
     re::VariableLengthCCNamer CCnamer{8, replacedUTF8Errors()};
     re::StringClassRepNamer SCnamer;
     re::LookAheadNamer LA;
@@ -4997,7 +5001,8 @@ RE * RE_PipelineBuilder::applyModePasses(RE * re, RE_Goal goal) {
         std::vector<re::CC *> ccs = {cast<re::CC>(m.second)};
         StreamSet * ccStrm = mPB.CreateStreamSet(1);
         compileClasses(ccs, ccStrm, mCtxt.mCodeUnitStream);
-        if ((mCtxt.mCodeUnitAlphabet == &cc::UTF8) && replacedUTF8Errors() && ccs[0]->contains(0xFFFD)) {
+        if ((mCtxt.mCodeUnitAlphabet == &cc::UTF8) && !mModeOptions.wellFormedInput && replacedUTF8Errors()
+                && ccs[0]->contains(0xFFFD)) {
             // The maximal ill-formed subparts of the input, at their final
             // code units, are characters U+FFFD (see codegen::UTF8Errors).
             StreamSet * const errors = mPB.CreateStreamSet(1);

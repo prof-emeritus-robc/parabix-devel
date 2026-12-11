@@ -100,6 +100,11 @@ struct RE_context {
     bool followsPastText = false;
 };
 
+// The default of RE_ModeOptions::wellFormedInput: set by a client that makes all
+// of its input well-formed UTF-8 before matching (xlit, which repairs its input as
+// --input-errors says before any transform).
+extern bool RE_WellFormedInputByDefault;
+
 struct RE_ModeOptions {
     // Set by a caller for its own reasons (grep's Unicode record-break mode,
     // or -- until match-span support lands -- its coloring requirement)
@@ -122,6 +127,11 @@ struct RE_ModeOptions {
     // part of a longer match (e.g. enough for coloring).  Without it, such an
     // RE fails the preconditions of the goal.
     bool partialSpans = false;
+    // Whether the text matched is well-formed UTF-8 (its ill-formed input already
+    // replaced, dropped or cut off by the client): codegen::UTF8Errors is then
+    // ignored (no full Unicode indexing for dropped input, no U+FFFD for the
+    // maximal ill-formed subparts).
+    bool wellFormedInput = RE_WellFormedInputByDefault;
 };
 
 struct RE_Mode {

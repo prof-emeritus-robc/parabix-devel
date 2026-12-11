@@ -672,14 +672,14 @@ static StreamSet * wellFormedBasis(PipelineBuilder & P, StreamSet * Basis) {
     return kernel::WellFormedUTF8(P, Basis);
 }
 
-//  The input of a pipeline in Unicode mode: its bytes, which with
-//  --utf8-errors=abort-on-error end before the first ill-formed UTF-8 (the
-//  pipeline then stops there, as kernel::WellFormedUTF8 does in UTF-8 mode).
-//  With the other settings the decoding repairs the input itself (UTF8_index
-//  and UTF8_Decoder: U+FFFD, or dropped), and the bytes are as they are.
+//  The input of a pipeline in Unicode mode, and of the direct pipelines
+//  (generatePipeline): its bytes made well-formed as --input-errors says
+//  (wellFormedBasis: U+FFFD, dropped, or the text before the first error, where
+//  the pipeline then stops), as in UTF-8 mode.  Everything after the input sees
+//  well-formed UTF-8 only: the normalization pipelines, the decoding, and the RE
+//  engine (RE_WellFormedInputByDefault, set by run).
 static StreamSet * unicodeModeInput(PipelineBuilder & P, StreamSet * Source) {
-    if (codegen::UTF8Errors != codegen::UTF8ErrorMode::Abort) return Source;
-    return BytesOf(P, kernel::WellFormedUTF8(P, BasisOf(P, Source)));
+    return BytesOf(P, wellFormedBasis(P, BasisOf(P, Source)));
 }
 
 //  The 21-bit codepoint basis of UTF-8 basis bits, one position per character.
@@ -21941,6 +21941,22 @@ static std::string runOn(const Runner & runner, const std::string & text) {
     return result;
 }
 
+//  A runner given the input made well-formed as --input-errors says
+//  (kernel::RepairUTF8): for the runners that apply ICU, whose fromUTF8 always
+//  substitutes U+FFFD, and those that split the text in C++ (stagedRunner,
+//  filteredRunner), which copy what they do not transform.  The pipelines of the
+//  stages then find nothing to repair.
+static Runner repairedInput(Runner inner) {
+    return [inner](int fd) {
+        const std::string text = readAll(fd);
+        const int in = temporaryFile();
+        writeAll(in, kernel::RepairUTF8(text, codegen::UTF8Errors));
+        lseek(in, 0, SEEK_SET);
+        inner(in);
+        close(in);
+    };
+}
+
 //  A runner applied to the runs of the characters within a filter (the global
 //  filter of a transform: ICU applies all its steps to each run of its text,
 //  and leaves the other characters), the others copied.
@@ -23932,6 +23948,9 @@ static int run(int argc, char *argv[]) {
         codegen::printParabixVersion(outs);
     });
     codegen::ParseCommandLineOptions(argc, argv, {&XlitOptions, &toolio::InputOutputOptions, &codegen::InputErrorOptions, &FocusedTransformOptions(), &codegen::JIT_InfoOptions, &codegen::InstrumentationOptions});
+    //  Every path makes the input well-formed first (wellFormedBasis, unicodeModeInput,
+    //  repairedInput), so the RE engine matches well-formed UTF-8 only.
+    RE_WellFormedInputByDefault = true;
     if (TimePhases) xlit::enablePhaseTiming();
     if (!checkUseICUForm()) return 1;
 
@@ -24023,7 +24042,7 @@ static int run(int argc, char *argv[]) {
                 return 2;
             }
             if (!openInputAndOutput(inputFile)) return 1;
-            applyToInput(Lines ? icuLinesRunner(t) : icuRunner(t), MainInput.fd);
+            applyToInput(repairedInput(Lines ? icuLinesRunner(t) : icuRunner(t)), MainInput.fd);
             return finishOutput();
         }
         if (!openInputAndOutput(inputFile)) return 1;
@@ -24039,7 +24058,7 @@ static int run(int argc, char *argv[]) {
                 llvm::errs() << "Error: " << error << "\n";
                 return 2;
             }
-            applyToInput(runner, MainInput.fd);
+            applyToInput(repairedInput(runner), MainInput.fd);
             return finishOutput();
         }
         //  (With --lines, the lines as regions where every component supports it;
@@ -24264,7 +24283,7 @@ static int run(int argc, char *argv[]) {
             llvm::errs() << "Error: " << error << "\n";
             return 2;
         }
-        applyToInput(Lines ? icuLinesRunner(t) : icuRunner(t), MainInput.fd);
+        applyToInput(repairedInput(Lines ? icuLinesRunner(t) : icuRunner(t)), MainInput.fd);
         return finishOutput();
     }
     if (staged) {
@@ -24274,7 +24293,7 @@ static int run(int argc, char *argv[]) {
             llvm::errs() << "Error: " << error << "\n";
             return 2;
         }
-        applyToInput(runner, MainInput.fd);
+        applyToInput(repairedInput(runner), MainInput.fd);
         return finishOutput();
     }
     //  Lowercasing needs the Final_Sigma context, and titlecasing word

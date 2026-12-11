@@ -15,7 +15,7 @@ Tools that convert between Unicode encodings, convert GB 18030, and normalize Un
 
 ## Transcoding
 
-Each of the transcoders `u8u16`, `u32u8`, `u32u16`, `x8u16, `gb18030` takes its
+Each of the transcoders `u8u16`, `u32u8`, `u32u16`, `x8u16`, `gb18030` takes its
 input from `<input file>` and produces output in the specified encoding on stdout by default.
 
 Output may alternatively written directly to a file using the 

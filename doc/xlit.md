@@ -50,9 +50,12 @@ xlit --use-ICU='.*' <transform>           # ICU (createFromRules on the checkout
   input, shifted words after the first subpart), and EF BF BD written for each
   subpart.  It takes about a third of the cycles of the filter-and-spread repair
   (`kernel::WellFormedUTF8`) on well-formed text and up to about 1% ill-formed bytes,
-  and more above that (10%: 2.5 times).  `--repair-by-scan=0` selects the filter;
-  `--repair-by-scan` also selects the scan for `drop`, where it is a fused filter
-  that copies the text until the first error (about as fast as the filter).
+  and more above that (10%: 2.5 times).  `--repair-by-scan=0` selects the filter.
+  `drop` is done by the filter (`FilterByMask` of the basis bits, one kernel that
+  copies strides with nothing to delete while the output is aligned and extracts
+  only the blocks with bits to delete), with or without `--repair-by-scan`.  The
+  scan (the hidden `-utf8-drop-by-scan-kernel`) takes about half its cycles up to
+  0.1% ill-formed bytes, as many at 1%, and 4.5 times as many at 10%.
 
 ## 2. From rules to a plan
 

@@ -43,6 +43,9 @@ void WellFormedUTF8(PipelineBuilder & P, StreamSet * Basis, StreamSet * Result,
 //  EF BF BD (UseReplacementChar).  On well-formed text it copies each segment in
 //  one piece (a memcpy).  Not for the Abort mode, which stops the pipeline at the
 //  first error (UntilNkernel, N = 1: see WellFormedUTF8).
+//  WellFormedUTF8Scan does the drop mode as WellFormedUTF8 does, by its filter
+//  (cheaper than the scan from about 1% ill-formed bytes on; with the hidden option
+//  -utf8-drop-by-scan-kernel, by the scan).
 //  WellFormedUTF8Scan takes and gives the basis bit streams (as WellFormedUTF8
 //  does), copying their blocks and, once the text has been shortened or lengthened,
 //  their words, shifted;

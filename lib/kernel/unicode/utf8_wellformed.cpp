@@ -173,23 +173,21 @@ StreamSet * WellFormedUTF8Bytes(PipelineBuilder & P, StreamSet * Bytes, StreamSe
 }
 
 //  (For comparison: the drop mode by ScanSpanReplaceKernel in basis bits mode, rather than by the
-//  fused filter.)
+//  filter of WellFormedUTF8.)
 static llvm::cl::opt<bool> DropByScanKernel("utf8-drop-by-scan-kernel", llvm::cl::Hidden, llvm::cl::init(false),
     llvm::cl::desc("Delete ill-formed UTF-8 (--input-errors=drop) in WellFormedUTF8Scan by ScanSpanReplaceKernel "
-                   "rather than by the fused filter (StreamCompressKernel)"));
+                   "rather than by the filter of WellFormedUTF8"));
 
 StreamSet * WellFormedUTF8Scan(PipelineBuilder & P, StreamSet * Basis, codegen::UTF8ErrorMode mode) {
     if (mode == codegen::UTF8ErrorMode::Abort) {
         llvm::report_fatal_error("WellFormedUTF8Scan: not for the abort mode (see WellFormedUTF8)");
     }
     if (mode == codegen::UTF8ErrorMode::DropBadInput && !DropByScanKernel) {
-        //  The text is copied as it is, a stride at a time, until the first ill-formed subpart;
-        //  from then on it is filtered, in the one kernel.
-        StreamSet * const Keep = P.CreateStreamSet(1);
-        P.CreateKernelCall<UTF8_RepairMarks>(Basis, false, Keep, nullptr, nullptr);
-        StreamSet * const Result = P.CreateStreamSet(8);
-        FilterByMaskFused(P, Keep, Basis, Result);
-        return Result;
+        //  The filter of WellFormedUTF8: FilterByMask, one kernel that copies the strides with nothing
+        //  to delete while the output is aligned, and extracts only the blocks with bits to delete.
+        //  ScanSpanReplaceKernel takes about half its cycles up to 0.1% ill-formed bytes, but 4.5
+        //  times its cycles at 10% (doc/xlit.md §1).
+        return WellFormedUTF8(P, Basis, mode);
     }
     return ScanRepair(P, Basis, Basis, P.CreateStreamSet(8), mode);
 }

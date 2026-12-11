@@ -119,8 +119,8 @@ attribute can come later if one root must be exempt.
    - the same with `-segment-size=64` and `-segment-size=1`, on a small input
      with a backlog (a focused transform with sparse work), so that the cap
      binds when the input closes
-   - `-EnableAsserts`, whose deadlock assertion ("could not progress after two
-     iterations") checks that every capped segment makes progress
+   - every run finishing: a capped segment that made no progress would hang
+     the pipeline (`-EnableAsserts` is kept for debugging a specific crash)
    - the xlit tests, `normalization_test` and `greptest` with the option on
 4. **Measurement.** At 4 threads, compare K = 0 with the best K:
    - wall time, SYNC and EXEC shares

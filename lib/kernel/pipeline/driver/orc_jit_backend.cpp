@@ -1247,6 +1247,7 @@ record_decl:
                     if (auto gv = dyn_cast<GlobalValue>(op)) {
                         if (globals.insert(const_cast<GlobalValue *>(gv)) && gv->hasLocalLinkage()) {
                             if (auto f = dyn_cast<Function>(gv)) {
+                                work.push_back(f); // (its personality, prefix and prologue)
                                 for (const auto & bb : *f) for (const auto & inst : bb) {
                                     work.push_back(&inst);
                                 }
@@ -1259,6 +1260,9 @@ record_decl:
                     }
                 }
             };
+            // (a function's operands are its personality, prefix and prologue: the chunk of a pipeline checking
+            // assertions has the personality of the compute function)
+            visitOperands(root);
             for (const auto & bb : *root) for (const auto & inst : bb) {
                 visitOperands(&inst);
             }

@@ -40,6 +40,10 @@
 //    shared alloca where the value may be read in another group (by liveness), and promoted within
 //    the chunk once extracted; a use of the value on entry then loads it where it is used.
 //  - The allocas shared by several groups become the fields of one carry struct.
+//  - When assertions are checked, the kernel calls are invokes unwinding to the rethrow block of the compute
+//    function (CBuilder::WriteDefaultRethrowBlock: catch (...) { throw; }), and CodeExtractor does not extract an
+//    invoke whose unwind block is outside the region.  They become calls first: an exception then leaves the
+//    chunk and the compute function as it left the rethrow block.
 
 namespace kernel {
 
@@ -72,9 +76,21 @@ bool derivesFromArgument(const Value * v, const Argument * const arg) {
  * block after the last partition.
  ** ------------------------------------------------------------------------------------------------------------- */
 void splitComputeFunction(Function & F, ArrayRef<std::pair<unsigned, BasicBlock *>> partitionEntries,
-                          BasicBlock * const phaseEnd, const unsigned chunkSize) {
+                          BasicBlock * const phaseEnd, BasicBlock * const rethrow, const unsigned chunkSize) {
 
     assert (chunkSize > 0);
+
+    if (rethrow) {
+        SmallVector<InvokeInst *, 64> invokes;
+        for (User * u : rethrow->users()) {
+            if (auto * const ii = dyn_cast<InvokeInst>(u)) {
+                if (ii->getFunction() == &F && ii->getUnwindDest() == rethrow) invokes.push_back(ii);
+            }
+        }
+        for (InvokeInst * ii : invokes) {
+            changeToCall(ii);
+        }
+    }
 
     LLVMContext & C = F.getContext();
     BasicBlock * const entry = &F.getEntryBlock();

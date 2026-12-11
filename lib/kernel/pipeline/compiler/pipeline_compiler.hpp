@@ -162,9 +162,10 @@ using PartitionPhiNodeTable = multi_array<PHINode *, 2>;
 enum HistogramReportType { TransferredItems, DeferredItems };
 
 // Moves runs of consecutive partitions of a phase's compute function into functions of their own,
-// of about chunkSize instructions each (compute_chunk_logic.cpp).
+// of about chunkSize instructions each (compute_chunk_logic.cpp).  rethrow: the compute function's
+// rethrow block, the unwind destination of its kernel calls when assertions are checked, or null.
 void splitComputeFunction(Function & F, ArrayRef<std::pair<unsigned, BasicBlock *>> partitionEntries,
-                          BasicBlock * const phaseEnd, const unsigned chunkSize);
+                          BasicBlock * const phaseEnd, BasicBlock * const rethrow, const unsigned chunkSize);
 
 class PipelineCompiler final : public KernelCompiler, public PipelineCommonGraphFunctions {
 

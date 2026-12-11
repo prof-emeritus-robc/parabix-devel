@@ -426,7 +426,7 @@ static cl::opt<unsigned, true> PhaseSegmentLimitOption("phase-segment-limit", cl
 unsigned PipelineChunkSize = 0;
 static cl::opt<unsigned, true> PipelineChunkSizeOption("pipeline-chunk-size", cl::location(PipelineChunkSize), cl::init(10000),
                                                cl::desc("Compile the compute function of a pipeline as functions of about this many instructions, "
-                                                        "each a run of consecutive partitions (0, the default: one function; "
+                                                        "each a run of consecutive partitions (0: one function; "
                                                         "doc/working/split-pipeline-compilation.md)"),
                                                cl::value_desc("instructions"), cl::cat(PipelineOptions));
 

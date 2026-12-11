@@ -379,7 +379,8 @@ void PipelineCompiler::generateMultiThreadKernelMethod(KernelBuilder & b) {
                 partitionEntries.emplace_back(i, mPartitionEntryPoint[i]);
             }
             splitComputeFunction(*doSegmentComputeThreadFunc, partitionEntries,
-                                 mPartitionEntryPoint[oneAfterLastPartition], codegen::PipelineChunkSize);
+                                 mPartitionEntryPoint[oneAfterLastPartition], mRethrowException,
+                                 codegen::PipelineChunkSize);
         }
 
         pipelinePhase[mCurrentPipelinePhase - 1] = doSegmentComputeThreadFunc;

@@ -49,6 +49,18 @@ An entry is removed when its bug is fixed; the fixing commit says so.
   correctly. *Last confirmed:* 2026-12-04 with build22's xch
   (`tools/transcoders/xch.cpp` last changed in `2f19d4783`).
 
+- **`icgrep -o` prints nothing for matches on lines of 512 characters or
+  more.** `python3 -c "print('SEG'+'x'*509)" > FILE; icgrep -o 'SEG' FILE`
+  prints nothing; GNU grep prints `SEG`. A 511-character line works, and
+  so did the only long-line case tried where the match ends the line (600
+  `x` then `SEG`). On a long line, the match is missed at every offset tried
+  (0, 1, 63, 64, 100, 400 and 509, in a 703-character line). `-c`
+  counts the line correctly, and `-b -o` prints `0:SEG`; `-n -o` prints
+  nothing. Of two lines, only the short one's match is printed. Found on the
+  16.9 KB header line of `-TraceProducedItemCounts`. *Last confirmed:*
+  2026-12-11 with the installed icgrep (2026-12-10) and build23's
+  (`34f41631b`).
+
 ## Pablo
 
 - **`While` loops cannot recompute their state** (issue

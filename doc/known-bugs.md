@@ -98,3 +98,21 @@ An entry is removed when its bug is fixed; the fixing commit says so.
   `LLVM ERROR: xlit: a hybrid group with the external xlitFilterRunEnd`;
   the default gives `- .`, as does `--mixed-modes=0`. *Last confirmed:*
   2026-12-04 with build22's xlit (tester anomaly `9f5fc06ae1`).
+
+- **A sparse focused stage holds back the rest of the pipeline until the end
+  of the input.** In a focused transform (`doc/normalization.md` §1), the
+  kernels of the compressed (focused) stream run only on full strides (128 or
+  512 items, plus lookahead), and reintegration cannot pass the first focused
+  item not yet processed. When the work is sparse, everything after the
+  focused stage waits until a stride fills or the input ends, and then runs in
+  the last few segments, on one thread each, while the other threads wait.
+  Reproduction (from a build directory): `xlit Hani-Latn
+  ../QA/xlit/TestData/corpora/nat-zh.txt -EnableCycleCounter -thread-num=4`.
+  Only 762 of its 20 MB need NFD work. `-TraceProducedItemCounts` shows
+  `streamMerge1:64_1:1` producing nothing in 1056 of 1246 segments, then 17 M
+  items in segments 1228–1232. The cycle counter charges the wait to
+  `NFC_MaskStreams2` (30% of all cycles at 4 threads, 0.1% at 1 thread), and
+  4 threads are hardly faster than 1 (2.10 s against 2.24 s). With `-NoFocus`
+  the output is the same and synchronization falls to 5.5% of all cycles.
+  Dynamic buffers along the way grow to the whole input (about 20 M items).
+  *Last confirmed:* 2026-12-11 with build23's xlit (`d6ddaafb2`).

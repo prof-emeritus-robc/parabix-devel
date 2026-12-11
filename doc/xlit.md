@@ -42,35 +42,15 @@ xlit --use-ICU='.*' <transform>           # ICU (createFromRules on the checkout
 - Reports: `--revisit-report`, `--shape-groups`, `--divcode-report`,
   `--entity-report`, `--class-layer-report`, `--fused-statement-report`
   (one JSON object or line per group or kernel).
-- Ill-formed UTF-8 follows `--input-errors` (`replace` by default, `drop`,
-  `abort`), on every path, before any step: the input of a pipeline is repaired
-  first (`wellFormedBasis`, also for the direct normalization pipelines and Unicode
-  mode, through `unicodeModeInput`), and the text of the runners that apply ICU or
-  split it in C++ (whole-ICU, staged, filtered) by `kernel::RepairUTF8`
-  (`repairedInput`).  So the RE engine is told its input is well-formed
-  (`RE_WellFormedInputByDefault`), and `--input-errors` does not change how REs
-  are compiled.  `abort` keeps the text before the first maximal ill-formed
-  subpart (in UTF-8 mode too: a truncated stream set ends the pipeline there);
-  `finishOutput` then reports the offset of the subpart (a seekable input, the
-  standard input spooled) and the exit status is 4 (1: usage, input or
-  output, 2: not implemented, 3: a mask not of characters).
-  `--report-input-errors` adds the count of maximal subparts and the first offset
-  to the standard error (every mode; the same scan, `kernel::UTF8_FileErrors`),
-  and `--check-input` reports them without a transform (status 4 if there are
-  any).  QA/xlit_input_errors_test.py checks every path against the input
-  corrected in Python.  In UTF-8 mode, `replace` is done by a
-  scan of the basis bit streams (`ScanSpanReplaceKernel`, via
-  `kernel::WellFormedUTF8Scan`): the text between the ill-formed subparts is copied
-  in one piece (a memcpy of whole blocks while the output is aligned with the
-  input, shifted words after the first subpart), and EF BF BD written for each
-  subpart.  It takes about a third of the cycles of the filter-and-spread repair
-  (`kernel::WellFormedUTF8`) on well-formed text and up to about 1% ill-formed bytes,
-  and more above that (10%: 2.5 times).  `--repair-by-scan=0` selects the filter.
-  `drop` is done by the filter (`FilterByMask` of the basis bits, one kernel that
-  copies strides with nothing to delete while the output is aligned and extracts
-  only the blocks with bits to delete), with or without `--repair-by-scan`.  The
-  scan (the hidden `-utf8-drop-by-scan-kernel`) takes about half its cycles up to
-  0.1% ill-formed bytes, as many at 1%, and 4.5 times as many at 10%.
+- Ill-formed UTF-8 follows `--input-errors` on every path, before any step:
+  each maximal ill-formed subpart (Unicode Standard §3.9) is replaced by U+FFFD
+  (`replace`, the default), removed (`drop`), or ends the text (`abort`: the text
+  before it is transformed, its offset reported, exit status 4).  The output is
+  well-formed UTF-8.  `--report-input-errors` reports the count of subparts and
+  the offset of the first on the standard error; `xlit --check-input [<file>]`
+  reports them without a transform (exit status 0, or 4).  The other exit
+  statuses: 1 usage, input or output, 2 not implemented, 3 a mask not of
+  characters (`--check-utf8-masks`).  How each path repairs: §9.
 
 ## 2. From rules to a plan
 
@@ -732,6 +712,38 @@ ICU step and takes 0.18 s against 27.6 s.
 - **Decisions in character space, text in byte space** for UTF-8 mode (the
   hybrid), one mechanism for every component.
 - **One switch to Unicode mode** per transform, and back only for the rest.
+- **One repair of ill-formed input, at the entry** (§1), so that everything after
+  it assumes well-formed UTF-8:
+  - pipelines (the UTF-8 rule pipelines, the direct Any-NFD/NFKD/NFC/NFKC/Upper/
+    CaseFold pipelines, Unicode mode through `unicodeModeInput`) start from
+    `wellFormedBasis`.  `replace` in UTF-8 mode is a scan of the basis bit streams
+    (`ScanSpanReplaceKernel`, via `kernel::WellFormedUTF8Scan`): the text between
+    the subparts is copied in one piece (a memcpy of whole blocks while the output
+    is aligned with the input, shifted words after the first subpart), and EF BF
+    BD written for each subpart; about a third of the cycles of the
+    filter-and-spread repair (`kernel::WellFormedUTF8`, `--repair-by-scan=0`) on
+    well-formed text and up to about 1% ill-formed bytes, more above (10%: 2.5
+    times).  `drop` is the filter (`FilterByMask` of the basis bits, one kernel
+    that copies strides with nothing to delete while the output is aligned and
+    extracts only the blocks with bits to delete); the scan (hidden
+    `-utf8-drop-by-scan-kernel`) takes about half its cycles up to 0.1%
+    ill-formed bytes, as many at 1%, 4.5 times as many at 10%.  `abort` truncates
+    the stream set at the first subpart, so it runs in UTF-8 mode too.
+  - the runners that hand the text to ICU or split it in C++ (whole-ICU, staged,
+    filtered) repair it first by `kernel::RepairUTF8` (`repairedInput`): ICU's
+    `fromUTF8` would substitute U+FFFD whatever the mode, and the filtered runner
+    copies the text outside its runs as it is.
+  - the RE engine is told its input is well-formed (`RE_ModeOptions::
+    wellFormedInput`, default `RE_WellFormedInputByDefault`, set by xlit), so
+    `--input-errors` does not change how REs are compiled (no Unicode indexing for
+    `drop`, no U+FFFD error marks).
+  - the report (`abort`, `--report-input-errors`, `--check-input`) is a C++ scan
+    of the input after the run (`kernel::UTF8_FileErrors`; the input is opened
+    seekable, the standard input spooled).
+
+  `QA/xlit_input_errors_test.py` checks each path with each mode against the
+  input corrected in Python (all 17 representative cases with
+  `--extended-testing`).
 
 ## 10. Testing
 
@@ -850,6 +862,13 @@ Deva-Latn from 398 to 290 kernels.
 - **Pipeline size:** a single-kernel sort network, or normalizations shared
   between steps (the swap stages of the network move data backward, which Pablo
   allows only on a kernel's inputs).
+- **Ill-formed input** (§9): the reports scan the input a second time (counts
+  from the repair kernels as output scalars would avoid it); the xlit stages of a
+  staged transform repair text already repaired (a copy); not measured: the
+  repair's cost in Unicode mode (about 1% of Cyrillic-Latin's cycles on clean
+  text) and the gain of `drop` without full Unicode indexing.  Hex-Any with
+  `abort` stops at a bad escape (beyond 10FFFF, an isolated surrogate) silently,
+  with exit status 0.
 - **`xlit_coverage.py`:** record the exit status, carry warnings over to the
   invoking transforms, and report "implementable but failing its tests"
   separately.

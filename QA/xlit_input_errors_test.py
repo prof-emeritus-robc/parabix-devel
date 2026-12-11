@@ -2,7 +2,7 @@
 #  Part of the Parabix Project, under the Open Software License 3.0.
 #  SPDX-License-Identifier: OSL-3.0
 #
-#  xlit: ill-formed UTF-8 input (doc/xlit.md §1).  On each path by which xlit
+#  xlit: ill-formed UTF-8 input (doc/xlit.md §1, §9).  On each path by which xlit
 #  applies a transform (a UTF-8 rule pipeline, a direct normalization pipeline,
 #  Unicode mode, ICU; with --extended-testing also mixed modes, --lines, the
 #  staged and filtered runners), with --input-errors=replace, drop and abort, the

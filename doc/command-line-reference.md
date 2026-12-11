@@ -900,6 +900,10 @@ USAGE: xlit [options] <transform name> <input file>
 These options choose the transform and how it is applied.
 
 ```text
+  --check-input             - Check that the input is well-formed UTF-8, without a transform (xlit
+                              --check-input [<input file>]): report on the standard output that it
+                              is (exit status 0), or the count of its maximal ill-formed subparts
+                              and the offset of the first (exit status 4)
   --lines                   - Transform each line of the input as a text of its own (as the cases of
                               the CLDR test data), in one run over the whole input, each line a
                               region of a mask (region scope: see --plan --lines); the steps ICU
@@ -907,6 +911,10 @@ These options choose the transform and how it is applied.
   --list-transforms         - List the known transform names and exit
   --plan                    - Report how the transform would be implemented and exit (with
                               --apply-shape-groups, the plan chosen for each segment)
+  --report-input-errors     - After the transform, report on the standard error whether the input
+                              was well-formed UTF-8, or the count of its maximal ill-formed subparts
+                              (replaced, dropped, or ending the text, as --input-errors says) and
+                              the offset of the first
   --rules-file=<string>     - File of LDML transform rules (plain tRule text) to parse and compile,
                               applied in place of a named transform
   --show-transform-warnings - Report problems found in the transform files
@@ -1020,9 +1028,14 @@ These options choose among the ways of implementing transforms (doc/xlit.md).
                                      While loops, exact at any chain length) (default on; 0: against
                                      the text itself)
   --deferred-rule-rounds=<uint>    - Rounds of applying the rules deferred after the
-                                     BeforeCaptureCopy rules of a group, to the converted text
-                                     (exact for chains of up to this many triggers whose before
-                                     contexts reach back to each other)
+                                     BeforeCaptureCopy rules of a group, to the converted text,
+                                     where they are not applied in one pass (exact for chains of up
+                                     to this many triggers whose before contexts reach back to each
+                                     other)
+  --deferred-rule-single-pass      - Apply the rules deferred after the BeforeCaptureCopy rules of a
+                                     group in one pass, at each trigger in turn, where their before
+                                     contexts allow it (default on; otherwise in rounds,
+                                     --deferred-rule-rounds)
   --disable-capture-simplification - Do not simplify the captures of the rules (unreferenced capture
                                      removal, trivial and nullable capture elimination)
   --disable-engine-search-replace  - Apply no conversion group by the search and replace of the
@@ -1104,6 +1117,13 @@ These options choose among the ways of implementing transforms (doc/xlit.md).
   --remove-unreachable-rules       - Leave out the conversion rules that cannot match after a
                                      normalization step, which never leaves a character they need
                                      (see ldml::RemoveUnreachableRules) (default on)
+  --repair-by-scan                 - In UTF-8 mode, repair ill-formed input by a scan of its basis
+                                     bit streams that copies the text between the errors
+                                     (kernel::WellFormedUTF8Scan), rather than by filtering and
+                                     spreading them (kernel::WellFormedUTF8). By default, with
+                                     --input-errors=replace (the scan is faster up to about 1%
+                                     ill-formed bytes: doc/xlit.md); --repair-by-scan=0 never.
+                                     (--input-errors=drop is done by the filter either way.)
   --shape-phase-boundaries         - With --apply-shape-groups, a pipeline phase boundary after each
                                      pass
   --small-nfd=<uint>               - Apply an NFD step whose characters (its filters and those it is
@@ -1296,8 +1316,9 @@ These options control the parsing and field selection of CSV input.
   -d                              - Alias for --delimiter
   --delimiter=<Unicode character> - Delimiter to separate fields (default comma)
   --field-match                   - Require that the entire field be matched
-  --headers=<string>              - CSV column headers (explicit string or filename
+  --headers=<string>              - CSV column headers (explicit string or filename)
   --headers-from-file             - Interpret headers parameter as file name with header line
+  --keep-header                   - Write the header line first (the names of --headers if given)
   -q                              - Alias for --quotechar
   --quotechar=<Unicode character> - Quote character (default double quote)
   -r                              - Alias for --regex
@@ -1525,6 +1546,11 @@ These options control how pipelines are built, buffered and scheduled.
                                                        number of segments a thread may process in a
                                                        phase before moving to the next one, and the
                                                        number of segments buffered between phases
+  --pipeline-chunk-size=<instructions>               - Compile the compute function of a pipeline as
+                                                       functions of about this many instructions,
+                                                       each a run of consecutive partitions (0: one
+                                                       function;
+                                                       doc/working/split-pipeline-compilation.md)
   --pipeline-optimization-level=<value>              - Set the pipeline optimization level:
     =fast                                            -   minimal analysis(default)
     =aggressive                                      -   full analysis
@@ -1675,6 +1701,12 @@ These options choose among implementations of the stream utility kernels.
 ```text
   --ElemFilter                     - Use ElemFilter in place of byte filter by mask
   --ElemSpread                     - Use ElemSpreadKernel in place of byte spread by mask
+  --filter-by-mask-fused=<value>   - FilterByMask of bit streams by one kernel (FilterByMaskFused)
+                                     or by FieldCompressKernel and StreamCompressKernel (default:
+                                     block)
+    =none                          -   FieldCompressKernel and StreamCompressKernel
+    =stride                        -   FilterByMaskFused: every block of a stride not copied is extracted
+    =block                         -   FilterByMaskFused, checkEachBlock: a block is extracted only where its mask deletes
   --masked-block-skip              - Compute the streams of the kernels with a mask (class and
                                      property kernels) within an If on the mask, skipping the blocks
                                      without mask bits (default on)

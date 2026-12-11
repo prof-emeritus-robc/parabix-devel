@@ -188,7 +188,7 @@ StreamSet * WellFormedUTF8Scan(PipelineBuilder & P, StreamSet * Basis, codegen::
         //  The filter of WellFormedUTF8: FilterByMask, one kernel that copies the strides with nothing
         //  to delete while the output is aligned, and extracts only the blocks with bits to delete.
         //  ScanSpanReplaceKernel takes about half its cycles up to 0.1% ill-formed bytes, but 4.5
-        //  times its cycles at 10% (doc/xlit.md §1).
+        //  times its cycles at 10% (doc/xlit.md §9).
         return WellFormedUTF8(P, Basis, mode);
     }
     return ScanRepair(P, Basis, Basis, P.CreateStreamSet(8), mode);

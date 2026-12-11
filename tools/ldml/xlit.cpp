@@ -180,8 +180,8 @@ static codegen::OptionCategory XlitStrategyOptions("Transform Strategy Options",
 static cl::opt<std::string> TransformName(cl::Positional, cl::desc("<transform name>"), cl::cat(XlitOptions));
 static cl::opt<std::string> InputFile(cl::Positional, cl::desc("<input file>"), cl::cat(XlitOptions));
 static cl::opt<bool> ReportInputErrors("report-input-errors",
-    cl::desc("After the transform, report on the standard error whether the input was well-formed UTF-8, or how many "
-             "maximal ill-formed subparts it had (replaced, dropped, or after the text transformed: --input-errors) "
+    cl::desc("After the transform, report on the standard error whether the input was well-formed UTF-8, or the "
+             "count of its maximal ill-formed subparts (replaced, dropped, or ending the text, as --input-errors says) "
              "and the offset of the first"),
     cl::init(false), cl::cat(XlitOptions));
 static cl::opt<bool> CheckInput("check-input",

@@ -55,7 +55,9 @@ Byte mode is also ruled out:
 
 - with `--input-errors=drop` (the characters around dropped input
   must be adjacent, which only character positions give), and where a CC of
-  U+FFFD would match an ill-formed subpart of 1–3 code units;
+  U+FFFD would match an ill-formed subpart of 1–3 code units; neither applies
+  when the client has repaired its input (`RE_ModeOptions::wellFormedInput`,
+  default `RE_WellFormedInputByDefault`, set by xlit);
 - for an RE that can match the empty string and has assertions (byte mode tries
   every code unit, so a zero-width match conditioned by lookarounds could succeed
   inside a multibyte character);

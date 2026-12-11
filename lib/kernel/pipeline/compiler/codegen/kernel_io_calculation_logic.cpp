@@ -2284,7 +2284,6 @@ Value * PipelineCompiler::getMaximumNumOfPartialSumStrides(KernelBuilder & b,
     IntegerType * const sizeTy = b.getSizeTy();
     Constant * const sz_ZERO = b.getSize(0);
     Constant * const sz_ONE = b.getSize(1);
-    Constant * const MAX_INT = ConstantInt::getAllOnesValue(sizeTy);
 
     Value * initialItemCount = nullptr;
     Value * sourceItemCount = nullptr;
@@ -2316,94 +2315,103 @@ Value * PipelineCompiler::getMaximumNumOfPartialSumStrides(KernelBuilder & b,
         inputBaseAddr = b.getScalarField(MANAGED_STREAMSET_LOCAL_VIRTUAL_BASE_ADDRESS + std::to_string(bn.ManagedStructId));
     }
 
-    BasicBlock * const popCountLoop =
-        b.CreateBasicBlock(prefix + "Loop", mKernelCheckOutputSpace);
+    //  The partial sums are non-decreasing, so the most strides whose items the
+    //  source holds (the largest k <= numOfLinearStrides with partialSum(k) <=
+    //  sourceItemCount, where partialSum(0) = 0 always fits) is found by a binary
+    //  search, after a check of the last stride (the usual case: they all fit).
+    //  A linear walk back from the last stride was quadratic in the input when the
+    //  reference runs far ahead of the source, as a repeating stream set can.
+
+    // get the popcount kernel's input rate so we can calculate the
+    // step factor for this kernel's usage of pop count partial sum
+    // stream.
+    const auto step = getPopCountStepSize(ref);
+
+    //  The partial sum at the end of the k-th stride (k >= 1).
+    auto partialSumAt = [&](Value * const k) -> Value * {
+        Value * offset = nullptr;
+        if (LLVM_UNLIKELY(step > 1)) {
+            offset = b.CreateSub(b.CreateMul(k, b.getSize(step)), sz_ONE);
+        } else {
+            offset = b.CreateSub(k, sz_ONE);
+        }
+        Value * const pos = b.CreateAdd(mCurrentProcessedItemCountPhi[ref], offset);
+        if (LLVM_UNLIKELY(CheckAssertions())) {
+            const Binding & binding = partialSumPort.Binding;
+            Constant * bindingName = b.GetString(binding.getName());
+            b.CreateAssert(b.CreateICmpUGE(pos, mInitiallyProcessedItemCount[ref]),
+                            "%s.%s: partial sum reference offset (%" PRIu64 ") is less than the initial processed count (%" PRIu64 ")",
+                            mCurrentKernelName, bindingName, pos, mInitiallyProcessedItemCount[ref]);
+        }
+        Value * ptr = nullptr;
+        if (inputBaseAddr) {
+            ptr = b.CreateGEP(sizeTy, inputBaseAddr, pos);
+        } else {
+            ptr = popCountBuffer->getRawItemPointer(b, sz_ZERO, pos);
+        }
+        return b.CreateAlignedLoad(b.getSizeTy(), ptr, SizeTyABIAlignment);
+    };
+
+    BasicBlock * const checkLast =
+        b.CreateBasicBlock(prefix + "CheckLast", mKernelCheckOutputSpace);
+    BasicBlock * const searchEntry =
+        b.CreateBasicBlock(prefix + "SearchEntry", mKernelCheckOutputSpace);
+    BasicBlock * const searchLoop =
+        b.CreateBasicBlock(prefix + "Search", mKernelCheckOutputSpace);
     BasicBlock * const popCountLoopExit =
         b.CreateBasicBlock(prefix + "LoopExit", mKernelCheckOutputSpace);
 
     BasicBlock * const popCountEntry = b.GetInsertBlock();
 
     assert (numOfLinearStrides);
-    Value * cond = b.CreateICmpNE(numOfLinearStrides, sz_ZERO);
-    b.CreateLikelyCondBr(cond, popCountLoop, popCountLoopExit);
+    b.CreateLikelyCondBr(b.CreateICmpNE(numOfLinearStrides, sz_ZERO), checkLast, popCountLoopExit);
 
-    // TODO: replace this with a parallel icmp check and bitscan? binary search with initial
-    // check on the rightmost entry?
+    b.SetInsertPoint(checkLast);
+    Value * const lastRequired = partialSumAt(numOfLinearStrides);
+    Value * const allFit = b.CreateICmpULE(lastRequired, sourceItemCount);
+    BasicBlock * const checkLastExit = b.GetInsertBlock();
+    //  Not all fit: search (lo, hi) = (0, numOfLinearStrides), where lo fits and hi does not.
+    b.CreateLikelyCondBr(allFit, popCountLoopExit, searchEntry);
 
-    b.SetInsertPoint(popCountLoop);
-    PHINode * const popCountStrideCountPhi = b.CreatePHI(sizeTy, 2);
-    popCountStrideCountPhi->addIncoming(numOfLinearStrides, popCountEntry);
-    PHINode * const nextRequiredItemsPhi = b.CreatePHI(sizeTy, 2);
-    nextRequiredItemsPhi->addIncoming(MAX_INT, popCountEntry);
+    b.SetInsertPoint(searchEntry);
+    Value * const searchNeeded = b.CreateICmpUGT(numOfLinearStrides, sz_ONE);
+    b.CreateCondBr(searchNeeded, searchLoop, popCountLoopExit);
 
-
-    Value * const strideIndex = b.CreateSub(popCountStrideCountPhi, sz_ONE);
-
-    Value * offset = strideIndex;
-
-    // get the popcount kernel's input rate so we can calculate the
-    // step factor for this kernel's usage of pop count partial sum
-    // stream.
-    const auto step = getPopCountStepSize(ref);
-    if (LLVM_UNLIKELY(step > 1)) {
-        offset = b.CreateSub(b.CreateMul(popCountStrideCountPhi, b.getSize(step)), sz_ONE);
-    }
-
-    Value * const pos = b.CreateAdd(mCurrentProcessedItemCountPhi[ref], offset);
-
-    if (LLVM_UNLIKELY(CheckAssertions())) {
-        const Binding & binding = partialSumPort.Binding;
-        Constant * bindingName = b.GetString(binding.getName());
-        b.CreateAssert(b.CreateICmpUGE(pos, mInitiallyProcessedItemCount[ref]),
-                        "%s.%s: partial sum reference offset (%" PRIu64 ") is less than the initial processed count (%" PRIu64 ")",
-                        mCurrentKernelName, bindingName, pos, mInitiallyProcessedItemCount[ref]);
-    }
-
-
-
-    Value * ptr = nullptr;
-    if (inputBaseAddr) {
-        ptr = b.CreateGEP(sizeTy, inputBaseAddr, pos);
-    } else {
-        ptr = popCountBuffer->getRawItemPointer(b, sz_ZERO, pos);
-    }
-    Value * const requiredItems = b.CreateAlignedLoad(b.getSizeTy(), ptr, SizeTyABIAlignment);
-    Value * const notEnough = b.CreateICmpUGT(requiredItems, sourceItemCount);
-
-    Value * const notDone = b.CreateICmpNE(strideIndex, sz_ZERO);
-    Value * const repeat = b.CreateAnd(notDone, notEnough);
-
+    b.SetInsertPoint(searchLoop);
+    PHINode * const loPhi = b.CreatePHI(sizeTy, 2);
+    loPhi->addIncoming(sz_ZERO, searchEntry);
+    PHINode * const hiPhi = b.CreatePHI(sizeTy, 2);
+    hiPhi->addIncoming(numOfLinearStrides, searchEntry);
+    Value * const mid = b.CreateAdd(loPhi, b.CreateLShr(b.CreateSub(hiPhi, loPhi), sz_ONE));
+    Value * const requiredItems = partialSumAt(mid);
     if (LLVM_UNLIKELY(CheckAssertions())) {
         const Binding & input = getInputBinding(ref);
         Value * const inputName = b.GetString(input.getName());
-        b.CreateAssert(b.CreateICmpULE(requiredItems, nextRequiredItemsPhi),
-                        "%s.%s: partial sum is not non-decreasing at %" PRIu64
-                        " (prior %" PRIu64 " > current %" PRIu64 ") @ getMaximumNumOfPartialSumStrides",
+        b.CreateAssert(b.CreateICmpULE(requiredItems, lastRequired),
+                        "%s.%s: partial sum is not non-decreasing at stride %" PRIu64
+                        " (%" PRIu64 " > %" PRIu64 " at the last stride) @ getMaximumNumOfPartialSumStrides",
                         mCurrentKernelName, inputName,
-                        pos, requiredItems, nextRequiredItemsPhi);
+                        mid, requiredItems, lastRequired);
     }
-
-    nextRequiredItemsPhi->addIncoming(requiredItems, popCountLoop);
-    popCountStrideCountPhi->addIncoming(strideIndex, popCountLoop);
-    b.CreateCondBr(repeat, popCountLoop, popCountLoopExit);
+    Value * const fits = b.CreateICmpULE(requiredItems, sourceItemCount);
+    Value * const nextLo = b.CreateSelect(fits, mid, loPhi);
+    Value * const nextHi = b.CreateSelect(fits, hiPhi, mid);
+    BasicBlock * const searchLoopExit = b.GetInsertBlock();
+    loPhi->addIncoming(nextLo, searchLoopExit);
+    hiPhi->addIncoming(nextHi, searchLoopExit);
+    b.CreateCondBr(b.CreateICmpUGT(b.CreateSub(nextHi, nextLo), sz_ONE), searchLoop, popCountLoopExit);
 
     b.SetInsertPoint(popCountLoopExit);
-    PHINode * const finalNumOfStridesPhi = b.CreatePHI(sizeTy, 2);
-    finalNumOfStridesPhi->addIncoming(sz_ZERO, popCountEntry);
-    finalNumOfStridesPhi->addIncoming(popCountStrideCountPhi, popCountLoop);
-    PHINode * const finalNotEnoughPhi = b.CreatePHI(b.getInt1Ty(), 2);
-    finalNotEnoughPhi->addIncoming(b.getFalse(), popCountEntry);
-    finalNotEnoughPhi->addIncoming(notEnough, popCountLoop);
-
-    // TODO: only needed if we cannot statically prove we'll have enough input for the popcount marker stream
-    Value * const finalNumOfStrides = b.CreateSub(finalNumOfStridesPhi, b.CreateZExt(finalNotEnoughPhi, sizeTy));
+    PHINode * const finalNumOfStrides = b.CreatePHI(sizeTy, 4);
+    finalNumOfStrides->addIncoming(sz_ZERO, popCountEntry);
+    finalNumOfStrides->addIncoming(numOfLinearStrides, checkLastExit);
+    finalNumOfStrides->addIncoming(sz_ZERO, searchEntry);
+    finalNumOfStrides->addIncoming(nextLo, searchLoopExit);
 
     if (LLVM_UNLIKELY(CheckAssertions())) {
-        const Binding & binding = getInputBinding(ref);
-        b.CreateAssert(b.CreateICmpNE(finalNumOfStrides, MAX_INT),
-                        "%s.%s: attempting to use sentinal popcount entry",
-                        mCurrentKernelName,
-                        b.GetString(binding.getName()));
+        b.CreateAssert(b.CreateICmpULE(finalNumOfStrides, numOfLinearStrides),
+                        "%s: partial sum strides (%" PRIu64 ") exceed the linear strides (%" PRIu64 ")",
+                        mCurrentKernelName, finalNumOfStrides, numOfLinearStrides);
     }
     return finalNumOfStrides;
 }

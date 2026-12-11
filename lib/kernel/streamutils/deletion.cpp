@@ -333,54 +333,6 @@ FieldCompressKernel::FieldCompressKernel(LLVMTypeSystemInterface & ts,
     // setStride(4 * b.getBitBlockWidth());
 }
 
-void PEXTFieldCompressKernel::generateMultiBlockLogic(KernelBuilder & b, llvm::Value * const numOfStrides) {
-    Type * fieldTy = b.getIntNTy(mPEXTWidth);
-    BasicBlock * entry = b.GetInsertBlock();
-    BasicBlock * processBlock = b.CreateBasicBlock("processBlock");
-    BasicBlock * done = b.CreateBasicBlock("done");
-    Constant * const ZERO = b.getSize(0);
-    Value * numOfBlocks = numOfStrides;
-    if (getStride() != b.getBitBlockWidth()) {
-        numOfBlocks = b.CreateShl(numOfStrides, b.getSize(floor_log2(getStride()/b.getBitBlockWidth())));
-    }
-    const unsigned fieldsPerBlock = b.getBitBlockWidth()/mPEXTWidth;
-    b.CreateBr(processBlock);
-
-    b.SetInsertPoint(processBlock);
-    PHINode * blockOffsetPhi = b.CreatePHI(b.getSizeTy(), 2);
-    blockOffsetPhi->addIncoming(ZERO, entry);
-    std::vector<Value *> mask(fieldsPerBlock);
-    Value * extractionMaskPtr = b.getInputStreamBlockPtr("extractionMask", ZERO, blockOffsetPhi);
-    for (unsigned i = 0; i < fieldsPerBlock; i++) {
-        mask[i] = b.CreateLoad(fieldTy, b.CreateGEP(fieldTy, extractionMaskPtr, b.getInt32(i)));
-    }
-    for (unsigned j = 0; j < mStreamCount; ++j) {
-        Value * inputPtr = b.getInputStreamBlockPtr("inputStreamSet", b.getInt32(j), blockOffsetPhi);
-        Value * outputPtr = b.getOutputStreamBlockPtr("outputStreamSet", b.getInt32(j), blockOffsetPhi);
-        for (unsigned i = 0; i < fieldsPerBlock; i++) {
-            Value * field = b.CreateLoad(fieldTy, b.CreateGEP(fieldTy, inputPtr, b.getInt32(i)));
-            Value * compressed = b.CreatePextract(field, mask[i]);
-            b.CreateStore(compressed, b.CreateGEP(fieldTy, outputPtr, b.getInt32(i)));
-        }
-    }
-    Value * nextBlk = b.CreateAdd(blockOffsetPhi, b.getSize(1));
-    blockOffsetPhi->addIncoming(nextBlk, processBlock);
-    Value * moreToDo = b.CreateICmpNE(nextBlk, numOfBlocks);
-    b.CreateCondBr(moreToDo, processBlock, done);
-    b.SetInsertPoint(done);
-}
-
-PEXTFieldCompressKernel::PEXTFieldCompressKernel(LLVMTypeSystemInterface & ts, const unsigned fieldWidth, const unsigned streamCount)
-: MultiBlockKernel(ts, "PEXTfieldCompress" + std::to_string(fieldWidth) + "_" + std::to_string(streamCount),
-                   {Binding{ts.getStreamSetTy(streamCount), "inputStreamSet"},
-                       Binding{ts.getStreamSetTy(), "extractionMask"}},
-                   {Binding{ts.getStreamSetTy(streamCount), "outputStreamSet"}},
-                   {}, {}, {})
-, mPEXTWidth(fieldWidth)
-, mStreamCount(streamCount) {
-    if ((fieldWidth != 32) && (fieldWidth != 64)) llvm::report_fatal_error("Unsupported PEXT width for PEXTFieldCompressKernel");
-}
-
 constexpr unsigned StreamCompressStrideSize = 4;
 
 StreamCompressKernel::StreamCompressKernel(LLVMTypeSystemInterface & ts

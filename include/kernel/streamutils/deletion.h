@@ -76,16 +76,6 @@ private:
 
 };
 
-class PEXTFieldCompressKernel final : public MultiBlockKernel {
-public:
-    PEXTFieldCompressKernel(LLVMTypeSystemInterface & ts, unsigned fw, unsigned streamCount);
-protected:
-    void generateMultiBlockLogic(KernelBuilder & b, llvm::Value * const numOfStrides) override;
-private:
-    const unsigned mPEXTWidth;
-    const unsigned mStreamCount;
-};
-
 //
 //  Given streams that are compressed within fields, produced fully
 //  compressed streams.

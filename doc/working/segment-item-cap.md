@@ -176,7 +176,60 @@ The traces are `b1.cyc` (the cycle counter) and `b2.trace` (strides and item
 counts per segment). They are in the session scratchpad, which is not
 durable; rerun to reproduce.
 
-## 6. Risks and open questions
+## 6. Results of steps 3 and 4
+
+Measured 2026-12-11 with build23's xlit at `ca25af0e0`.
+
+**Correctness (step 3).** Every run below gave output identical to the
+uncapped run, and every run finished.
+
+- nat-zh at K = 1, 2, 4 and 8 with 4 threads, and at K = 1 and 4 with 1
+  thread.
+- The first 300 KB of nat-zh at `-segment-size=64`, and its first 20 KB at
+  `-segment-size=1`, with K = 1 and 3 against K = 0, at 4 threads and at 1.
+  At these segment sizes the cap is one or a few strides, so it binds in
+  almost every segment, including after the input closes.
+- With `TEST_FLAGS="--max-segment-strides-factor=1"`, `greptest`, the 65 xlit
+  tests and `normalization_test` all pass. `normalization_test` first failed
+  in every case; build23's `nfd`, `nfc` and `nfkd` were older than the
+  libraries and aborted even without the option. After a rebuild, it passed
+  with and without the option.
+
+**Speed (step 4).** nat-zh; three runs each after a run that compiles; the
+output was compared in every run.
+
+| threads | K | wall time (s) |
+|---|---|---|
+| 4 | 0 | 2.13, 2.15, 2.20 |
+| 4 | 1 | 1.80, 1.78, 1.78 |
+| 4 | 2 | 1.77, 1.78, 1.79 |
+| 4 | 4 | 1.79, 1.81, 1.80 |
+| 4 | 8 | 1.80, 1.81, 1.79 |
+| 1 | 0 | 2.27, 2.30, 2.31 |
+| 1 | 4 | 2.23, 2.21, 2.20 |
+
+- **Startup** is 1.48 s, measured on a 4-byte input at K = 0 and K = 4.
+- **Processing** (wall time minus startup), at 4 threads: about 0.68 s at
+  K = 0 and 0.31 s at K = 4. That is 2.2 times faster. At 1 thread it is
+  about 0.81 s, so 4 threads went from 1.2 times faster than 1 to 2.6 times.
+- **K hardly matters** between 1 and 8.
+- **The cycle counter at K = 4:**
+  - All cycles fell from 57.2 M to 26.4 M.
+  - The totals went from SYNC 34.0%, PIPE 32.8%, EXEC 32.4% to SYNC 30.4%,
+    PIPE 0.7%, EXEC 68.0%.
+  - The waits charged to `NFC_MaskStreams2` (kernel 165) and the NFC
+    placement `streamExpand4:64_1:1` (kernel 231) are gone. Before, they
+    were 55% of all cycles.
+- **Largest per-segment count** of any output from `streamMerge` on: 23.6 M
+  items at K = 0 and 262 K at K = 4 (`u8depositMask.extractionMask` in both
+  cases). The run takes 1541 segments in place of 1249.
+- **The new bottleneck** is the character-class kernel after NFC
+  reintegration (kernel 294, `cc_f12472b3…+CMCompressed`, the x4 stride
+  kernel). It is not state-free, so its strides run one segment at a time.
+  It has 49.5% of all cycles, of which SYNC is 55.1%: other threads queue
+  for it.
+
+## 7. Risks and open questions
 
 - **The final-segment logic for capped roots with non-constant inputs is
   untested.** It is the main risk. A closed input with more than the cap left

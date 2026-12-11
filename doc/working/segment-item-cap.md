@@ -254,7 +254,24 @@ root's strides that run after the source's last segment, compared with K = 0.
   strides run after the source's last segment, on the dense corpora too. Which
   stage holds them back has not been traced; the roots K = 1 throttles
   (`RunMerge`, `streamMerge`) suggest the focused stages again. The cap's gain
-  may extend to them. Their speed has not been measured.
+  extends to them (below).
+
+**Speed on the dense corpora.** Three runs each, after a run that compiles;
+the output was compared in every run.
+
+| corpus | threads | K = 0 (s) | K = 4 (s) |
+|---|---|---|---|
+| nat-el (`Greek-Latin`) | 4 | 1.07, 1.07, 1.07 | 0.37, 0.37, 0.37 |
+| nat-el | 1 | 1.14, 1.13, 1.13 | 1.03, 1.03, 1.03 |
+| nat-vi (`Latin-ASCII`) | 4 | 0.20, 0.20, 0.20 | 0.17, 0.17, 0.17 |
+| nat-vi | 1 | 0.38, 0.38, 0.38 | 0.37, 0.37, 0.37 |
+
+- **Startup** (a 4-byte input, 4 threads) is 0.10 s for `Greek-Latin` and
+  0.09 s for `Latin-ASCII`.
+- **nat-el**, processing (wall time minus startup) at 4 threads: about
+  0.97 s at K = 0 and 0.27 s at K = 4, 3.6 times faster. Four threads were
+  1.06 times faster than one; with the cap they are 3.4 times faster.
+- **nat-vi**: about 0.11 s against 0.08 s at 4 threads.
 
 ## 7. Risks and open questions
 

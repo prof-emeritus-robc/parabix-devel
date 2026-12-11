@@ -41,8 +41,11 @@ static std::string spanReplaceName(const std::vector<uint8_t> & replacement, uns
 
 //  In basis bits mode, the partial 64-bit word of each output stream, which a
 //  later invocation completes.
-static Kernel::InternalScalars pendingWords(LLVMTypeSystemInterface & ts, StreamSet * Bytes) {
+static Kernel::InternalScalars stateScalars(LLVMTypeSystemInterface & ts, StreamSet * Bytes) {
     Kernel::InternalScalars scalars;
+    //  where the copying has reached, when a span carries it past the end of the strides
+    //  (the data processed count, Deferred, may not exceed that of the starts)
+    scalars.push_back(Kernel::InternalScalar{ts.getSizeTy(), "skipTo"});
     if (isBasisBits(Bytes)) {
         for (unsigned s = 0; s < 8; s++) {
             scalars.push_back(Kernel::InternalScalar{ts.getSizeTy(), "pending" + std::to_string(s)});
@@ -61,7 +64,7 @@ ScanSpanReplaceKernel::ScanSpanReplaceKernel(LLVMTypeSystemInterface & ts,
  Binding{"data", Bytes, FixedRate(), Deferred()}},
 // outputs: the replacements may make the output longer than the input.
 {Binding{"output", Output, BoundedRate(0, std::max<size_t>(1, replacement.size()))}},
-{}, {}, pendingWords(ts, Bytes))
+{}, {}, stateScalars(ts, Bytes))
 , mReplacement(replacement)
 , mBasisBits(isBasisBits(Bytes)) {
     if (LLVM_UNLIKELY(Starts->getNumElements() != 1 || Starts->getFieldWidth() != 1
@@ -97,7 +100,11 @@ void ScanSpanReplaceKernel::generateMultiBlockLogic(KernelBuilder & b, Value * c
     //  can carry it past the end of the strides), and what has been produced.
     Value * const cursorVar = b.CreateAllocaAtEntryPoint(sizeTy);
     Value * const producedVar = b.CreateAllocaAtEntryPoint(sizeTy);
-    b.CreateStore(b.getProcessedItemCount("data"), cursorVar);
+    {
+        Value * const processed = b.getProcessedItemCount("data");
+        Value * const skipTo = b.getScalarField("skipTo");
+        b.CreateStore(b.CreateSelect(b.CreateICmpUGT(skipTo, processed), skipTo, processed), cursorVar);
+    }
     b.CreateStore(b.getProducedItemCount("output"), producedVar);
 
     //  In basis bits mode, the output is built a 64-bit word of each of the 8 streams
@@ -405,7 +412,10 @@ void ScanSpanReplaceKernel::generateMultiBlockLogic(KernelBuilder & b, Value * c
             b.setScalarField("pending" + std::to_string(s), b.CreateLoad(sizeTy, accVars[s]));
         }
     }
-    b.setProcessedItemCount("data", b.CreateSelect(b.isFinal(), avail, dealtWith));
+    //  A span that reaches past the end of the strides: the data processed count stops at the end of
+    //  the strides (it may not be more than that of the starts) and the rest is skipped by the next invocation.
+    b.setScalarField("skipTo", b.CreateSelect(b.CreateICmpUGT(dealtWith, endPos), dealtWith, ZERO));
+    b.setProcessedItemCount("data", b.CreateSelect(b.isFinal(), avail, endPos));
     b.setProducedItemCount("output", b.CreateLoad(sizeTy, producedVar));
 }
 

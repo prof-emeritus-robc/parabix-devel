@@ -182,6 +182,7 @@ extern unsigned BufferSegments;
 extern unsigned PhaseSegmentLimit; // set from command line: --phase-segment-limit
 extern unsigned PhaseClaimSegments; // set from command line: --phase-claim-segments
 extern unsigned PipelineChunkSize; // set from command line: --pipeline-chunk-size
+extern unsigned MaxSegmentStridesFactor; // set from command line: --max-segment-strides-factor
 extern unsigned TaskThreads;
 extern unsigned SegmentThreads;
 extern unsigned ScanBlocks;

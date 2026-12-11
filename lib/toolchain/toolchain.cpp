@@ -430,6 +430,13 @@ static cl::opt<unsigned, true> PipelineChunkSizeOption("pipeline-chunk-size", cl
                                                         "doc/working/split-pipeline-compilation.md)"),
                                                cl::value_desc("instructions"), cl::cat(PipelineOptions));
 
+unsigned MaxSegmentStridesFactor = 0;
+static cl::opt<unsigned, true> MaxSegmentStridesFactorOption("max-segment-strides-factor", cl::location(MaxSegmentStridesFactor), cl::init(0),
+                                               cl::desc("Bound the strides a partition root with inputs takes in one segment to this many "
+                                                        "times its expected strides per segment, leaving the rest to later segments "
+                                                        "(0: no bound; doc/working/segment-item-cap.md)"),
+                                               cl::value_desc("factor"), cl::cat(PipelineOptions));
+
 static cl::opt<unsigned, true> PhaseClaimSegmentsOption("phase-claim-segments", cl::location(PhaseClaimSegments), cl::init(4),
                                                cl::desc("In a pipeline with phase boundaries, the number of segments the most recent earlier "
                                                         "phase must have started since a later phase's last segment before a thread claims "

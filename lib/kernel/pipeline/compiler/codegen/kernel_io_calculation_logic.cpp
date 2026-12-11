@@ -42,6 +42,7 @@ void PipelineCompiler::determineNumOfLinearStrides(KernelBuilder & b) {
     // of strides w.r.t. its partition's root.
 
     mHasZeroExtendedInput = nullptr;
+    mStrideCapReached = nullptr;
 
     if (mIsPartitionRoot) {
         mPartitionExternalInputsClosed = partitionExternalInputsClosed(b);
@@ -85,6 +86,7 @@ void PipelineCompiler::determineNumOfLinearStrides(KernelBuilder & b) {
     }
 
     Value * numOfNonConstantCountableStrides = nullptr;
+    bool hasStaticMax = false;
     if (mIsPartitionRoot) {
         // TODO: how should we handle a nested pipeline that takes external input but also has a source kernel?
         // If we made the wrong estimate for how much input it required to process, we'd wrongly throttle the
@@ -100,6 +102,7 @@ void PipelineCompiler::determineNumOfLinearStrides(KernelBuilder & b) {
                 goto no_static_max;
             }
         }
+        hasStaticMax = true;
         const auto factor = calculateBufferScalingFactor(mKernelId);
         numOfNonConstantCountableStrides = b.CreateCeilUMulRational(mExpectedNumOfStridesMultiplier, factor);
         if (LLVM_UNLIKELY(in_degree(mKernelId, mBufferGraph) > 0)) {
@@ -165,6 +168,23 @@ no_static_max:
     }
 
     assert (maxNumOfStrides);
+
+    // With --max-segment-strides-factor=K, a partition root with inputs and no static maximum takes at
+    // most K times its expected strides per segment (the segment's strides times its repetition count),
+    // so that a backlog is drained over several segments, which other threads can take, rather than in
+    // one (doc/working/segment-item-cap.md).  A capped root is not in its final segment and does not
+    // loop back for the input it leaves.  At least one stride is always allowed.
+    const bool mayCap = (codegen::MaxSegmentStridesFactor > 0) && mIsPartitionRoot && !hasStaticMax
+        && in_degree(mKernelId, mBufferGraph) > 0 && !mKernelIsInternallySynchronized && !mIsOptimizationBranch
+        && !mIsNestedPipeline && !mUseDynamicMultithreading;
+    if (LLVM_UNLIKELY(mayCap)) {
+        const auto factor = codegen::MaxSegmentStridesFactor * StrideStepLength[mKernelId];
+        Value * const cap = b.CreateMul(mExpectedNumOfStridesMultiplier, b.getSize(factor));
+        Value * const taken = b.CreateUMin(cap, mCurrentNumOfStridesAtLoopEntryPhi);
+        Value * const capRemaining = b.CreateUMax(b.CreateSub(cap, taken), b.getSize(1));
+        mStrideCapReached = b.CreateICmpUGT(maxNumOfStrides, capRemaining);
+        maxNumOfStrides = b.CreateSelect(mStrideCapReached, capRemaining, maxNumOfStrides);
+    }
 
     if (LLVM_UNLIKELY(mIsOptimizationBranch)) {
         maxNumOfStrides = checkOptimizationBranchSpanLength(b, maxNumOfStrides);
@@ -307,6 +327,10 @@ Value * PipelineCompiler::calculateTransferableItemCounts(KernelBuilder & b,
         Value * isFinalSegment = nullptr;
         if (mIsPartitionRoot) {
             isFinalSegment = mAnyClosed ? mAnyClosed : i1_False;
+            if (LLVM_UNLIKELY(mStrideCapReached != nullptr)) {
+                // a root that leaves input to a later segment is not in its final segment
+                isFinalSegment = b.CreateAnd(isFinalSegment, b.CreateNot(mStrideCapReached));
+            }
         } else {
             isFinalSegment = mFinalPartitionSegment;
         }
@@ -470,6 +494,10 @@ Value * PipelineCompiler::calculateTransferableItemCounts(KernelBuilder & b,
         mHasMoreInput = b.CreateICmpEQ(mIsFinalInvocationPhi, sz_ZERO);
     } else {
         mHasMoreInput = mPenultimateSubSegmentPhi;
+    }
+    if (LLVM_UNLIKELY(mStrideCapReached != nullptr)) {
+        // the input a capped root leaves goes to a later segment, which another thread may take
+        mHasMoreInput = b.CreateAnd(mHasMoreInput, b.CreateNot(mStrideCapReached));
     }
 
 

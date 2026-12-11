@@ -1094,6 +1094,9 @@ Function * PipelineKernel::addOrDeclareMainFunction(KernelBuilder & b, const Mai
     if (codegen::PipelineChunkSize) {
         out << "+CH" << codegen::PipelineChunkSize;
     }
+    if (codegen::MaxSegmentStridesFactor) {
+        out << "+MSF" << codegen::MaxSegmentStridesFactor;
+    }
     if (!codegen::ThreadLocalPermittedOptions.empty()) {
         out << "+TLP:" << codegen::ThreadLocalPermittedOptions;
     }

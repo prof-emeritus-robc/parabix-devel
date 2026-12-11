@@ -23,7 +23,9 @@ xlit [options] <transform> [input]
 The input is a file, or the standard input if there is none or it is `-`. The
 output goes to the standard output, or to a file with `--output=<file>`. The input
 and output are UTF-8. Ill-formed input is replaced by U+FFFD unless
-`--input-errors=drop` or `--input-errors=abort` is given.
+`--input-errors=drop` (removed) or `--input-errors=abort` is given. With `abort`,
+xlit transforms the text before the first ill-formed byte, reports its offset
+and exits with status 4.
 
 **Naming a transform.** A transform can be named by any of:
 

@@ -16743,8 +16743,6 @@ const TransformAnalyzer::Mode & TransformAnalyzer::mode(const ldml::TransformEnt
         if (!utf8BuiltIn(name)) unicode("the built-in " + name);
         return mModes.emplace(name, std::move(m)).first->second;
     }
-    //  (The decoding of UTF-8 stops at an error, with --utf8-errors=abort-on-error.)
-    if (codegen::UTF8Errors == codegen::UTF8ErrorMode::Abort) unicode("ill-formed UTF-8 aborting (--utf8-errors=abort-on-error)");
     mModes.emplace(name, Mode{false, "a transform invoking itself"});     // (while in progress)
     const TransformAnalysis & a = analyze(entry);
     //  A transform applied by its shape groups (see appliedByShapeGroups): in UTF-8
@@ -16780,7 +16778,6 @@ TransformAnalyzer::Mode TransformAnalyzer::modeOf(const TransformAnalysis & a, c
             m.reason = why;
         }
     };
-    if (codegen::UTF8Errors == codegen::UTF8ErrorMode::Abort) unicode("ill-formed UTF-8 aborting (--utf8-errors=abort-on-error)");
     if (!a.implementable) unicode("not implemented by xlit's own rules");
     for (const ldml::TransformStep & step : a.plan.steps) {
         if (!m.utf8) break;
@@ -21849,8 +21846,12 @@ static void writeAll(int fd, const std::string & text) {
 //  runOn and stagedRunner), redirected to the file of --output.
 static toolio::Input MainInput;
 
+//  (With --input-errors=abort, the input is seekable, a copy of the standard
+//  input, for finishOutput to find where the first error is.)
 static bool openInputAndOutput(const std::string & inputFile) {
-    if (!toolio::openInput(inputFile, MainInput) || !toolio::openOutput()) {
+    const bool seekable = codegen::UTF8Errors == codegen::UTF8ErrorMode::Abort;
+    if (!(seekable ? toolio::openSeekableInput(inputFile, MainInput) : toolio::openInput(inputFile, MainInput))
+            || !toolio::openOutput()) {
         return false;
     }
     const int out = toolio::outputFD();
@@ -21861,10 +21862,22 @@ static bool openInputAndOutput(const std::string & inputFile) {
     return true;
 }
 
+//  The exit status of a run: 1 if the output could not be written, 3 if a mask
+//  given was not of characters (gUTF8MaskViolation), 4 if the input has
+//  ill-formed UTF-8 with --input-errors=abort (reported with its offset: the
+//  output stops before it, on every path, see wellFormedBasis and RepairUTF8).
 static int finishOutput() {
+    size_t offset = 0;
+    const bool aborted = codegen::UTF8Errors == codegen::UTF8ErrorMode::Abort
+                         && kernel::UTF8_FileError(MainInput.fd, MainInput.useMMap, offset);
+    if (aborted) {
+        llvm::errs() << toolio::programName() << ": " << MainInput.name << ": ill-formed UTF-8 at byte " << offset
+                     << ": the input after it is not processed (--input-errors=abort)\n";
+    }
     toolio::closeInput(MainInput);
     if (!toolio::finishOutput()) return 1;
-    return gUTF8MaskViolation ? 3 : 0;
+    if (gUTF8MaskViolation) return 3;
+    return aborted ? 4 : 0;
 }
 
 //  A compiled pipeline as a runner: the input it is given is mapped if it is

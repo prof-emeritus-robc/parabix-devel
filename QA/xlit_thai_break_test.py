@@ -10,7 +10,7 @@
 #
 #  (Thai-Latin's filter and break step) applied by xlit to the edge cases and
 #  random texts of QA/thai_break_check.py, in UTF-8 mode, in Unicode mode
-#  (--input-errors=abort) and with --lines, without ICU; and the
+#  (--utf8-mode=0) and with --lines, without ICU; and the
 #  thai_break tool of the same build directory, if it is built.  The plan
 #  must apply the step by the Thai kernels.  The model itself is checked
 #  against ICU by QA/thai_break_check.py.
@@ -60,7 +60,7 @@ def main():
             failures += 1
             print("FAIL: the plan does not apply Any-BreakInternal by xlit's Thai kernels:\n" + plan)
         runs = [('UTF-8 mode', [args.xlit, '--use-ICU=0', '--rules-file=' + rules, text]),
-                ('Unicode mode', [args.xlit, '--use-ICU=0', '--input-errors=abort', '--rules-file=' + rules, text]),
+                ('Unicode mode', [args.xlit, '--use-ICU=0', '--utf8-mode=0', '--rules-file=' + rules, text]),
                 ('--lines', [args.xlit, '--use-ICU=0', '--lines', '--rules-file=' + rules, text])]
         tool = os.path.join(os.path.dirname(os.path.abspath(args.xlit)), 'thai_break')
         if os.path.exists(tool):

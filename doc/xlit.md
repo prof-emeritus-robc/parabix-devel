@@ -43,7 +43,17 @@ xlit --use-ICU='.*' <transform>           # ICU (createFromRules on the checkout
   `--entity-report`, `--class-layer-report`, `--fused-statement-report`
   (one JSON object or line per group or kernel).
 - Ill-formed UTF-8 follows `--input-errors` (`replace` by default, `drop`,
-  `abort`), in both modes, before any step.  In UTF-8 mode, `replace` is done by a
+  `abort`), on every path, before any step: the input of a pipeline is repaired
+  first (`wellFormedBasis`, also for the direct normalization pipelines and Unicode
+  mode, through `unicodeModeInput`), and the text of the runners that apply ICU or
+  split it in C++ (whole-ICU, staged, filtered) by `kernel::RepairUTF8`
+  (`repairedInput`).  So the RE engine is told its input is well-formed
+  (`RE_WellFormedInputByDefault`), and `--input-errors` does not change how REs
+  are compiled.  `abort` keeps the text before the first maximal ill-formed
+  subpart (in UTF-8 mode too: a truncated stream set ends the pipeline there);
+  `finishOutput` then reports the offset of the subpart (a seekable input, the
+  standard input spooled) and the exit status is 4 (1: usage, input or
+  output, 2: not implemented, 3: a mask not of characters).  In UTF-8 mode, `replace` is done by a
   scan of the basis bit streams (`ScanSpanReplaceKernel`, via
   `kernel::WellFormedUTF8Scan`): the text between the ill-formed subparts is copied
   in one piece (a memcpy of whole blocks while the output is aligned with the

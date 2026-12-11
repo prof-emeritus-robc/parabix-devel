@@ -155,7 +155,22 @@ Steps 1-3, with two changes to the design:
 
 Checked: the survey, 26 cases x 3 modes, all well-formed and equal to the
 references; RepairUTF8 (through `--use-ICU=.* Any-Null`) equal to Python on 120
-random inputs x 3 modes.  Not measured: the cost of the repair now added to
+random inputs x 3 modes.
+
+Steps 4 and 5: `finishOutput` re-scans the input with `--input-errors=abort`
+(`UTF8_FileError`, as the nfd/nfc tools do; the input opened seekable, the
+standard input spooled) and reports "ill-formed UTF-8 at byte N: the input after
+it is not processed (--input-errors=abort)", exit status 4 (3 was taken by
+gUTF8MaskViolation).  `TransformAnalyzer::mode`/`modeOf` no longer put every
+transform in Unicode mode for `abort`.  Checked: the survey (all 78 runs, abort
+at the right offset with status 4); standard input, `--mmap`, well-formed input
+(status 0), errors at byte 0 and at the end; 20 MB nat-ru/el/vi/th with the first
+error at 50% and 95%, Cyrillic-Latin, Greek-Latin, Any-NFD, Thai-Latin, 1 and 4
+threads, `-segment-size=4`: the output equals the transform of the prefix.
+QA/xlit_thai_break_test.py forced Unicode mode by `--input-errors=abort`; it now
+uses `--utf8-mode=0`.
+
+Not measured: the cost of the repair now added to
 Unicode mode (on clean text the repair kernels were about 1% of the cycles of
 Cyrillic-Latin's pipeline in the drop-repair measurements of 2026-12-10, commit
 4c663f1d4), and the gain of `drop` without full

@@ -36,9 +36,15 @@ void FilterByMask(PipelineBuilder & P,
 //  FilterByMask of bit streams in one kernel (StreamCompressKernel, fuseFieldCompress):
 //  strides with nothing to delete are copied as they are while the output is aligned
 //  with the input, and otherwise filtered, with no separate field compression kernel.
+//  With checkEachBlock, the bits of a block are extracted only where its mask has bits
+//  to delete, as FieldCompressKernel does (otherwise, every block of a stride that is
+//  not copied).  (-filter-by-mask-fused=stride|block: FilterByMask of bit streams is
+//  done this way; block is the default.)
 void FilterByMaskFused(PipelineBuilder & P,
                        StreamSet * mask, StreamSet * inputs, StreamSet * outputs,
-                       unsigned extractionFieldWidth = 64);
+                       unsigned streamOffset = 0,
+                       unsigned extractionFieldWidth = 64,
+                       bool checkEachBlock = false);
 
 //
 // Parallel Prefix Deletion Kernel
@@ -84,7 +90,10 @@ private:
 //  (by FieldCompressKernel): the kernel extracts the selected bits of each field
 //  itself (parallel extract), where a stride has bits to delete.  A stride with
 //  none, when the output is aligned as the input is, is copied as it is, so the kernel
-//  copies the text until the first deletion, and from then on filters it.
+//  copies the text until the first deletion, and from then on filters it.  The
+//  source may then have more streams than the output: those from streamOffset on
+//  are compressed.  With checkEachBlock, a block whose mask is all ones is taken
+//  as it is, with no extraction (as FieldCompressKernel does).
 class StreamCompressKernel final : public MultiBlockKernel {
 public:
     StreamCompressKernel(LLVMTypeSystemInterface & ts
@@ -92,12 +101,16 @@ public:
                          , StreamSet * source
                          , StreamSet * compressedOutput
                          , const unsigned FieldWidth = sizeof(size_t) * 8
-                         , const bool fuseFieldCompress = false);
+                         , const bool fuseFieldCompress = false
+                         , const unsigned streamOffset = 0
+                         , const bool checkEachBlock = false);
 protected:
     void generateMultiBlockLogic(KernelBuilder & kb, llvm::Value * const numOfBlocks) override;
 private:
     const unsigned mFW;
     const unsigned mStreamCount;
+    const unsigned mStreamOffset;
+    const bool mCheckEachBlock;
     const bool mFuseFieldCompress;
 };
 

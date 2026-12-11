@@ -22,6 +22,14 @@ using boost::intrusive::detail::floor_log2;
 
 using namespace llvm;
 
+enum class FusedFilterMode { None, Stride, Block };
+static cl::opt<FusedFilterMode> FilterByMaskFusedOption("filter-by-mask-fused", cl::Hidden, cl::init(FusedFilterMode::Block),
+    cl::desc("FilterByMask of bit streams by one kernel (FilterByMaskFused) or by FieldCompressKernel and StreamCompressKernel (default: block)"),
+    cl::values(clEnumValN(FusedFilterMode::None, "none", "FieldCompressKernel and StreamCompressKernel"),
+               clEnumValN(FusedFilterMode::Stride, "stride", "FilterByMaskFused: every block of a stride not copied is extracted"),
+               clEnumValN(FusedFilterMode::Block, "block", "FilterByMaskFused, checkEachBlock: a block is extracted only where its mask deletes")),
+    cl::cat(codegen::StreamKernelOptions));
+
 static cl::opt<bool> ElemFilter("ElemFilter", cl::desc("Use ElemFilter in place of byte filter by mask"), cl::init(true), cl::cat(codegen::StreamKernelOptions));
 
 inline size_t ceil_udiv(const size_t n, const size_t m) {
@@ -47,7 +55,10 @@ void FilterByMask(PipelineBuilder & P,
                   StreamSet * mask, StreamSet * inputs, StreamSet * outputs,
                   unsigned streamOffset,
                   unsigned extractionFieldWidth) {
-    if (inputs->getFieldWidth() < 8) {
+    if (inputs->getFieldWidth() == 1 && FilterByMaskFusedOption != FusedFilterMode::None) {
+        FilterByMaskFused(P, mask, inputs, outputs, streamOffset, extractionFieldWidth,
+                          FilterByMaskFusedOption == FusedFilterMode::Block);
+    } else if (inputs->getFieldWidth() < 8) {
         StreamSet * const compressed = P.CreateStreamSet(outputs->getNumElements());
         std::vector<uint32_t> output_indices = streamutils::Range(streamOffset, streamOffset + outputs->getNumElements());
         P.CreateKernelCall<FieldCompressKernel>(Select(mask, {0}), SelectOperationList { Select(inputs, output_indices)}, compressed, extractionFieldWidth);
@@ -69,9 +80,11 @@ void FilterByMask(PipelineBuilder & P,
 
 void FilterByMaskFused(PipelineBuilder & P,
                        StreamSet * mask, StreamSet * inputs, StreamSet * outputs,
-                       unsigned extractionFieldWidth) {
-    assert (inputs->getFieldWidth() == 1 && inputs->getNumElements() == outputs->getNumElements());
-    P.CreateKernelCall<StreamCompressKernel>(mask, inputs, outputs, extractionFieldWidth, true);
+                       unsigned streamOffset,
+                       unsigned extractionFieldWidth,
+                       bool checkEachBlock) {
+    assert (inputs->getFieldWidth() == 1 && streamOffset + outputs->getNumElements() <= inputs->getNumElements());
+    P.CreateKernelCall<StreamCompressKernel>(mask, inputs, outputs, extractionFieldWidth, true, streamOffset, checkEachBlock);
 }
 
 ElemFilterKernel::ElemFilterKernel(LLVMTypeSystemInterface & ts,
@@ -340,16 +353,25 @@ StreamCompressKernel::StreamCompressKernel(LLVMTypeSystemInterface & ts
                                            , StreamSet * source
                                            , StreamSet * compressedOutput
                                            , const unsigned FieldWidth
-                                           , const bool fuseFieldCompress)
-: MultiBlockKernel(ts, "streamCompress" + std::to_string(FieldWidth) + "_" + std::to_string(source->getNumElements())
-                   + (fuseFieldCompress ? "_fused" : ""),
+                                           , const bool fuseFieldCompress
+                                           , const unsigned streamOffset
+                                           , const bool checkEachBlock)
+: MultiBlockKernel(ts, "streamCompress" + std::to_string(FieldWidth) + "_" + std::to_string(compressedOutput->getNumElements())
+                   + (fuseFieldCompress ? (checkEachBlock ? "_fusedb" : "_fused") : "")
+                   + ((streamOffset || source->getNumElements() != compressedOutput->getNumElements())
+                      ? "_o" + std::to_string(streamOffset) + "of" + std::to_string(source->getNumElements()) : ""),
 {Bind("extractionMask", extractionMask, Principal()),
  Bind("sourceStreamSet", source, ZeroExtended())},
 {Bind("compressedOutput", compressedOutput, PopcountOf("extractionMask"), EmptyWriteOverflow(), MaximumDistribution())},
 {}, {}, {})
 , mFW(FieldWidth)
-, mStreamCount(source->getNumElements())
+, mStreamCount(compressedOutput->getNumElements())
+, mStreamOffset(streamOffset)
+, mCheckEachBlock(fuseFieldCompress && checkEachBlock)
 , mFuseFieldCompress(fuseFieldCompress) {
+    // (without fuseFieldCompress, the source is the output of FieldCompressKernel: its streams are the output's)
+    assert (fuseFieldCompress || (streamOffset == 0 && source->getNumElements() == compressedOutput->getNumElements()));
+    assert (streamOffset + mStreamCount <= source->getNumElements());
     for (unsigned i = 0; i < mStreamCount; i++) {
         addInternalScalar(ts.getBitBlockType(), "pendingOutputBlock_" + std::to_string(i));
     }
@@ -443,7 +465,7 @@ void StreamCompressKernel::generateMultiBlockLogic(KernelBuilder & b, llvm::Valu
         Value * const out = b.CreateAdd(outputOffsetPhi, b.getSize(blk));
         for (unsigned i = 0; i < mStreamCount; i++) {
             b.storeOutputStreamBlock("compressedOutput", b.getInt32(i), out,
-                                     b.loadInputStreamBlock("sourceStreamSet", b.getInt32(i), in));
+                                     b.loadInputStreamBlock("sourceStreamSet", b.getInt32(mStreamOffset + i), in));
         }
     }
     Value * const fastInputOffset = b.CreateAdd(inputOffsetPhi, b.getSize(strideBlocks));
@@ -550,10 +572,40 @@ void StreamCompressKernel::generateMultiBlockLogic(KernelBuilder & b, llvm::Valu
         // First load all the stream set blocks and the pending data.
         SmallVector<Value *, 16> sourceBlock(mStreamCount);
         for (unsigned i = 0; i < mStreamCount; i++) {
-            sourceBlock[i] = b.loadInputStreamBlock("sourceStreamSet", b.getInt32(i), inputOffset[blk]);
-            if (mFuseFieldCompress) {
-                //  the selected bits of each field, moved to its low end (as FieldCompressKernel does)
-                sourceBlock[i] = b.simd_pext(mFW, sourceBlock[i], maskBlock[blk]);
+            sourceBlock[i] = b.loadInputStreamBlock("sourceStreamSet", b.getInt32(mStreamOffset + i), inputOffset[blk]);
+        }
+        if (mFuseFieldCompress) {
+            //  the selected bits of each field, moved to its low end (as FieldCompressKernel does)
+            BasicBlock * extractBlock = nullptr;
+            BasicBlock * extractDone = nullptr;
+            BasicBlock * unchanged = nullptr;
+            if (mCheckEachBlock) {
+                // (a block with nothing to delete is taken as it is, as FieldCompressKernel's fast path)
+                extractBlock = b.CreateBasicBlock("extractBlock");
+                extractDone = b.CreateBasicBlock("extractDone");
+                unchanged = b.GetInsertBlock();
+                b.CreateCondBr(b.bitblock_any(b.simd_not(maskBlock[blk])), extractBlock, extractDone);
+                b.SetInsertPoint(extractBlock);
+            }
+            SmallVector<Value *, 16> extracted(mStreamCount);
+            for (unsigned i = 0; i < mStreamCount; i++) {
+                extracted[i] = b.simd_pext(mFW, sourceBlock[i], maskBlock[blk]);
+            }
+            if (mCheckEachBlock) {
+                for (unsigned i = 0; i < mStreamCount; i++) {
+                    extracted[i] = b.CreateBitCast(extracted[i], sourceBlock[i]->getType());
+                }
+                BasicBlock * const extractEnd = b.GetInsertBlock();
+                b.CreateBr(extractDone);
+                b.SetInsertPoint(extractDone);
+                for (unsigned i = 0; i < mStreamCount; i++) {
+                    PHINode * const phi = b.CreatePHI(sourceBlock[i]->getType(), 2);
+                    phi->addIncoming(sourceBlock[i], unchanged);
+                    phi->addIncoming(extracted[i], extractEnd);
+                    sourceBlock[i] = phi;
+                }
+            } else {
+                sourceBlock = extracted;
             }
         }
         // Now separate the bits of each field into ones that go into the current field

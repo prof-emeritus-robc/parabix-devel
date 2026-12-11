@@ -379,6 +379,72 @@ Waits in the partition-jump path appear in the cycle counter as pipeline overhea
 the phase's first kernel; `sample` and lldb (spin loops on a kernel's segment lock)
 found them.
 
+### Draining a backlog: the segment stride cap
+
+A focused stage can hold back the whole pipeline after it. The kernels of the
+focused stream run only on full strides, and reintegration cannot pass the first
+focused item not yet processed. When the work is sparse, everything after the
+focused stage waits until a stride fills or the input ends (known-bugs.md).
+
+A partition root whose inputs are not all constant has no limit per segment
+(`no_static_max` in `determineNumOfLinearStrides`). So when the backlog is
+released, one segment takes all of it. One thread carries millions of items
+through every later partition, while the next segment brings those kernels
+nothing and the other threads wait. This is the problem fix 3 above solves for
+later phases, here without phase boundaries.
+
+`--max-segment-strides-factor=K` (default 4; 0 turns it off) gives every such
+root a limit: K × the segment's strides × the root's repetition count
+(`StrideStepLength`). A root that reaches its limit is not in its final segment,
+and it does not loop back for the input it leaves. The rest goes to later
+segment numbers, which other threads take. So the drain is pipelined across
+threads, and a state-free kernel can run several chunks at once.
+
+Exempt from the cap:
+
+- roots whose inputs are all constant, which already have a limit
+- internally synchronized kernels and optimization branches
+- nested pipelines and `--dynamic-multithreading`
+
+K is compiled into the pipeline and is part of its signature (`+MSF`).
+
+Measured 2026-12-11 at 4 threads, on the 20 MB corpora of
+`QA/xlit/TestData/corpora`. Times are wall time minus startup; the outputs
+were identical in every run.
+
+- **`Hani-Latn` on nat-zh:** 0.68 s uncapped, 0.31 s at K = 4.
+  - The largest per-segment item count after reintegration fell from 23.6 M
+    to 262 K.
+  - All cycles fell from 57.2 M to 26.4 M. The waits charged to the NFC focus
+    and placement kernels, 55% of all cycles uncapped, are gone.
+- **`Greek-Latin` on nat-el:** 0.97 s uncapped, 0.27 s at K = 4. Four threads
+  were 1.06 times faster than one; with the cap they are 3.4 times faster.
+- **`Latin-ASCII` on nat-vi:** 0.11 s uncapped, 0.08 s at K = 4.
+- **The backlog is general.** Uncapped, 40–77% of the roots' strides ran after
+  the source's last segment, on all three corpora.
+- **Choice of K.** K from 1 to 8 gives the same times on nat-zh. K = 1 holds
+  back the run kernels of the dense corpora (`RunStarts`, `PopCountB128`):
+  their real rate exceeds the dataflow estimate, and 8.5–12.5% of their strides
+  were pushed past the end of the input. K = 2 and K = 4 hold back nothing, so
+  the default of 4 leaves a margin.
+
+**Widening the work instead was tried and dropped.** The "focus flush" extended
+the work mask over unchanged text at fixed intervals, so that the focused
+strides would complete.
+
+- It reduced the burst on nat-zh but did not remove it: the end of each
+  extension was itself left unprocessed, and reintegration needs it.
+- It added nothing on top of the cap.
+- On its own, it made nat-el 64% slower, because on dense text it only adds
+  work.
+
+Two other approaches were rejected without a prototype:
+
+- **Synthetic filler** in the focused stream would have to survive the
+  transform and be found again after a transform that changes lengths.
+- **Partial strides** in mid-stream would break the block-aligned processed
+  counts and the carries of Pablo kernels.
+
 ## 7. Performance
 
 Measured on an Apple M1 at up to 3 threads, best of 5 with a warm object cache,
@@ -482,3 +548,12 @@ every time up.
   (`--masked-normalization`, `--u21-nfc`).
 - The cycle counter reports waits in the partition-jump path as pipeline overhead
   of a phase's first kernel; a separate figure would make them visible.
+- **The hold-back of a focused stage** remains with the stride cap (§6); only
+  the drain is parallel. The buffers in front of the focused stage still grow
+  to the whole input (about 20 M items on nat-zh).
+- **The next bottleneck after the cap:** on nat-zh, the first character-class
+  kernel after NFC reintegration (not state-free) has 49.5% of all cycles,
+  more than half of it other threads queuing for it.
+- **`-focus-layers` has no effect on `NFD_Masked` and `NFC_Masked`.** They
+  call the stages directly, and only `FocusedTransform::build` inserts the
+  boundaries.

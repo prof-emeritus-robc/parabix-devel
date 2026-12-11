@@ -119,12 +119,21 @@ An entry is removed when its bug is fixed; the fixing commit says so.
   focused stage waits until a stride fills or the input ends, and then runs in
   the last few segments, on one thread each, while the other threads wait.
   Reproduction (from a build directory): `xlit Hani-Latn
-  ../QA/xlit/TestData/corpora/nat-zh.txt -EnableCycleCounter -thread-num=4`.
-  Only 762 of its 20 MB need NFD work. `-TraceProducedItemCounts` shows
-  `streamMerge1:64_1:1` producing nothing in 1056 of 1246 segments, then 17 M
-  items in segments 1228–1232. The cycle counter charges the wait to
-  `NFC_MaskStreams2` (30% of all cycles at 4 threads, 0.1% at 1 thread), and
-  4 threads are hardly faster than 1 (2.10 s against 2.24 s). With `-NoFocus`
-  the output is the same and synchronization falls to 5.5% of all cycles.
-  Dynamic buffers along the way grow to the whole input (about 20 M items).
-  *Last confirmed:* 2026-12-11 with build23's xlit (`d6ddaafb2`).
+  ../QA/xlit/TestData/corpora/nat-zh.txt -TraceProducedItemCounts
+  -thread-num=4`. Only 762 of its 20 MB need NFD work.
+  - **With the default segment stride cap** (`--max-segment-strides-factor=4`,
+    `doc/normalization.md` §6), `streamMerge1:64_1:1` produces nothing in 1095
+    of 1541 segments, and 71.5% of the strides of the partition roots run after
+    the source's last segment. The cap only spreads that drain over the
+    threads.
+  - **The buffers in front of the focused stage** still grow to the whole
+    input (about 20 M items).
+  - **Uncapped** (`--max-segment-strides-factor=0`), the drain is also serial:
+    `streamMerge` produced 7.9 M items in one segment, and 4 threads were
+    hardly faster than 1 (2.10 s against 2.24 s; with the cap, 1.74 s).
+  - **The dense corpora behave the same way.** Uncapped, 77% of the roots'
+    strides run after the source ends for `Greek-Latin` on nat-el, and 40% for
+    `Latin-ASCII` on nat-vi.
+
+  *Last confirmed:* 2026-12-11 with build23's xlit (`ca25af0e0`, with the cap
+  at K = 0 and K = 4).

@@ -172,7 +172,7 @@ no_static_max:
     // With --max-segment-strides-factor=K, a partition root with inputs and no static maximum takes at
     // most K times its expected strides per segment (the segment's strides times its repetition count),
     // so that a backlog is drained over several segments, which other threads can take, rather than in
-    // one (doc/working/segment-item-cap.md).  A capped root is not in its final segment and does not
+    // one (doc/normalization.md §6).  A capped root is not in its final segment and does not
     // loop back for the input it leaves.  At least one stride is always allowed.
     const bool mayCap = (codegen::MaxSegmentStridesFactor > 0) && mIsPartitionRoot && !hasStaticMax
         && in_degree(mKernelId, mBufferGraph) > 0 && !mKernelIsInternallySynchronized && !mIsOptimizationBranch

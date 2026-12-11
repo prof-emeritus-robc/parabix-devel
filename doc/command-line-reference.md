@@ -1531,6 +1531,11 @@ These options control how pipelines are built, buffered and scheduled.
                                                        segments between adjustments.
   --dynamic-multithreading-remove-threshold=<number> - With --dynamic-multithreading, the threshold
                                                        (percent) for removing a thread.
+  --max-segment-strides-factor=<factor>              - Bound the strides a partition root with
+                                                       inputs takes in one segment to this many
+                                                       times its expected strides per segment,
+                                                       leaving the rest to later segments (0: no
+                                                       bound; doc/normalization.md §6)
   --max-task-threads=<positive integer>              - Maximum number of threads to assign for
                                                        separate pipeline tasks.
   --permitted-thread-local-streamsets[=<streamsets>]   - Comma delimited list of which streamsets to

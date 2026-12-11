@@ -143,7 +143,40 @@ attribute can come later if one root must be exempt.
    part of `doc/normalization.md` §7, or a new pipeline section) and remove
    this plan.
 
-## 5. Risks and open questions
+## 5. Baseline (step 1)
+
+Measured 2026-12-11 with build23's xlit at `221be2f43`, with the focus-flush
+prototype in the tree but off. Settings: `-thread-num=4`, nat-zh, segment size
+16384. The output was identical to the earlier runs in every run.
+
+- **Wall time:** 2.06 s and 2.10 s (2.09 s with the cycle counter).
+- **Cycle counter totals:** SYNC 34.0%, PART 0.4%, EXPD 0.3%, PIPE 32.8%,
+  EXEC 32.4%.
+- **The three kernels with the most cycles hold 70% of them, mostly
+  waiting:**
+  - `NFC_MaskStreams2+CMCompressed` (kernel 165, the NFC focus): 30.5% of all
+    cycles, of which SYNC 32.6% and PIPE 67.0%.
+  - `streamExpand4:64_1:1` (kernel 231, NFC placement): 24.4%, of which SYNC
+    50.5% and PIPE 49.4%.
+  - The first character-class kernel after NFC reintegration (kernel 294):
+    15.0%, of which EXEC 63.4%.
+- **Which roots take the burst (`-TraceStridesPerSegment`):** the 53 partition
+  roots from kernel 155 on that have strides.
+  - Every one of them takes 85–87% of its strides in five segments, mostly
+    1228–1233. The rest come in a handful of early segments, or in small
+    amounts in every segment (kernel 165).
+  - `streamMerge1:64_1:1` (kernel 160) has strides in only 188 of the 1250
+    segments. Its largest segment has 61472 strides; the largest anywhere
+    downstream is 661248, at `UTF8_CharMapTails`.
+- **Caps to expect:** to bound these roots at K segments' worth, the cap must
+  hold a root that ordinarily takes tens of strides a segment (kernel 165:
+  median 11) where it now takes up to 61472.
+
+The traces are `b1.cyc` (the cycle counter) and `b2.trace` (strides and item
+counts per segment). They are in the session scratchpad, which is not
+durable; rerun to reproduce.
+
+## 6. Risks and open questions
 
 - **The final-segment logic for capped roots with non-constant inputs is
   untested.** It is the main risk. A closed input with more than the cap left

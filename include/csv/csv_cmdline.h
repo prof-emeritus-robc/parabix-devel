@@ -34,7 +34,8 @@ extern char32_t QuoteChar;
 std::vector<std::string> get_CSV_headers(const toolio::Input & in);
 
 // Whether the input has a data record: a character other than CR and LF after
-// the header record (if the headers are the first record of the input).
+// the header record (if the headers are the first record of the input), in the
+// input made well-formed as --input-errors says.
 bool hasDataRecords(const toolio::Input & in);
 
 // The header line of the --headers names (not truncated), with the field
@@ -48,8 +49,11 @@ std::vector<unsigned> getColumnArgs(std::vector<std::string> & headers, bool any
 
 // Registers and parses the CSV options; the column selection options
 // (--columns, --zero) only if columnSelection, so that a tool that does
-// not select columns rejects them.
-void InitializeCommandLineInterface(int argc, char *argv[], bool columnSelection = true);
+// not select columns rejects them; and the input-errors options
+// (--input-errors, --report-input-errors, --check-input: see
+// kernel::RegisterInputCheckOptions) shown only if inputErrors, for a tool
+// that makes its input well-formed.
+void InitializeCommandLineInterface(int argc, char *argv[], bool columnSelection = true, bool inputErrors = false);
 
 
 //

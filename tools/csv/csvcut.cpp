@@ -23,6 +23,7 @@
 #include <kernel/io/stdout_kernel.h>
 #include <kernel/scan/data_rearrangement.h>
 #include <kernel/unicode/charclasses.h>
+#include <kernel/unicode/utf8_wellformed.h>
 #include <re/adt/re_cc.h>
 #include <re/adt/re_name.h>
 #include <re/cc/cc_kernel.h>
@@ -66,9 +67,14 @@ CSVFunctionType generatePipeline(CPUDriver & driver, unsigned numFields, const s
 
     //  The Parabix basis bits representation is created by the Parabix S2P kernel.
     //  S2P stands for serial-to-parallel.
-    StreamSet * BasisBits = P.CreateStreamSet(8);
-    Selected_S2P(P, ByteStream, BasisBits);
+    StreamSet * InputBasis = P.CreateStreamSet(8);
+    Selected_S2P(P, ByteStream, InputBasis);
     SHOW_BYTES(ByteStream);
+    //  The input made well-formed UTF-8, as --input-errors says, as basis bits and
+    //  bytes (the fields are copied from the bytes).
+    StreamSet * const BasisBits = WellFormedUTF8(P, InputBasis);
+    ByteStream = P.CreateStreamSet(1, 8);
+    P.CreateKernelCall<P2SKernel>(BasisBits, ByteStream);
     SHOW_BIXNUM(BasisBits);
 
     StreamSet * Data = nullptr;
@@ -132,7 +138,10 @@ CSVFunctionType generatePipeline(CPUDriver & driver, unsigned numFields, const s
 
 int main(int argc, char *argv[]) {
     llvm_shutdown_obj shutdown;
-    csv::InitializeCommandLineInterface(argc, argv);
+    csv::InitializeCommandLineInterface(argc, argv, /*columnSelection=*/true, /*inputErrors=*/true);
+    if (kernel::CheckInputRequested()) {
+        return kernel::CheckInput(csv::inputFile);
+    }
 
     //  The input is read twice (its first line for the headers), so the
     //  standard input is copied to a temporary file if it is a pipe.
@@ -164,6 +173,8 @@ int main(int argc, char *argv[]) {
     //  The compiled function "fn" can now be used.  It takes whether to map
     //  the input, and the input and output file descriptors.
     fn(in.useMMap, in.fd, toolio::outputFD());
+    const bool aborted = kernel::ReportInputErrors(in);
     toolio::closeInput(in);
-    return toolio::finishOutput() ? csv::SuccessExitCode : csv::InternalFailureCode;
+    if (!toolio::finishOutput()) return csv::InternalFailureCode;
+    return aborted ? kernel::InputErrorsExitCode : csv::SuccessExitCode;
 }

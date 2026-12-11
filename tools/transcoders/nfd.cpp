@@ -69,6 +69,9 @@ static codegen::OptionCategory NFD_ImplOptions("nfd Implementation Options", "",
 static cl::opt<std::string> inputFile(cl::Positional, cl::desc("<input file>"), cl::cat(NFD_Options));
 static toolio::RegisterInputOptions InputOptions;
 static toolio::RegisterOutputOptions OutputOptions;
+//  --report-input-errors and --check-input (the input-errors standard: see
+//  kernel::RegisterInputCheckOptions).
+static kernel::RegisterInputCheckOptions InputCheckOptions;
 //  Aliases for the Focused Transform Options (-reintegrate, -unmodified-filter).
 static cl::opt<bool> ByteMerging("ByteMerging", cl::desc("Same as --reintegrate=byte-spread"), cl::init(false), cl::cat(NFD_ImplOptions), cl::Hidden);
 static cl::opt<bool> ByteReplace("ByteReplace", cl::desc("Same as --reintegrate=byte-replace"), cl::init(false), cl::cat(NFD_ImplOptions), cl::Hidden);
@@ -85,7 +88,7 @@ static cl::opt<bool> UseLayers("UseLayers", cl::desc("Same as --focus-layers=fil
 #define SHOW_BYTES(name) if (codegen::EnableIllustrator) P.captureByteData(#name, name)
 
 //  The source: the input made well-formed UTF-8 (see kernel::WellFormedUTF8 and
-//  --utf8-errors), as basis bits and bytes.
+//  --input-errors), as basis bits and bytes.
 void source_input_stage(PipelineBuilder & P, Scalar *const fileDescriptor, StreamSet * ByteStream, StreamSet * BasisBits) {
     P.SetStageLabel("source");
 
@@ -98,19 +101,6 @@ void source_input_stage(PipelineBuilder & P, Scalar *const fileDescriptor, Strea
     SHOW_BIXNUM(BasisBits);
 }
 
-//  With --utf8-errors=abort-on-error, the input is processed up to its first
-//  ill-formed UTF-8: the error is reported, with its offset.
-static bool reportUTF8Abort(size_t offset, const std::string & name) {
-    llvm::errs() << toolio::programName() << ": " << name << ": ill-formed UTF-8 at byte " << offset
-                 << ": the input after it is not processed (--utf8-errors=abort-on-error)\n";
-    return true;
-}
-
-static bool reportUTF8Abort(const toolio::Input & in) {
-    size_t offset = 0;
-    return codegen::UTF8Errors == codegen::UTF8ErrorMode::Abort && UTF8_FileError(in.fd, in.useMMap, offset) &&
-           reportUTF8Abort(offset, in.name);
-}
 
 
 typedef void (*SourceInputFunctionType)(StreamSetPtr &, StreamSetPtr &, uint32_t useMMap, uint32_t fd);
@@ -270,8 +260,13 @@ XfrmFunctionType generate_unitary_pipeline(CPUDriver & driver) {
 
 int main(int argc, char *argv[]) {
     codegen::ParseCommandLineOptions(argc, argv, {&NFD_Options, &DecompositionModeOptions(), &toolio::InputOutputOptions, &codegen::InputErrorOptions, &FocusedTransformOptions(), &NormalizationOptions(), &codegen::JIT_InfoOptions, &codegen::InstrumentationOptions});
+    if (kernel::CheckInputRequested()) {
+        return kernel::CheckInput(inputFile);
+    }
+    //  (Seekable if the input is read again, for its errors to be reported.)
     toolio::Input in;
-    if (!toolio::openInput(inputFile, in) || !toolio::openOutput()) {
+    const bool opened = kernel::InputMustBeSeekable() ? toolio::openSeekableInput(inputFile, in) : toolio::openInput(inputFile, in);
+    if (!opened || !toolio::openOutput()) {
         return 1;
     }
     if (UseIndexedShiftBack) FilterViolations = true;
@@ -290,7 +285,7 @@ int main(int argc, char *argv[]) {
         kernel::StreamSetPtr Source;
         kernel::StreamSetPtr TransformedBasis;
         working_stages(WorkSelectionMask, FinalWorkPlacementMask, Source, TransformedBasis, in.useMMap, in.fd);
-        aborted = reportUTF8Abort(in);
+        aborted = kernel::ReportInputErrors(in);
         toolio::closeInput(in);
 
         OutputAssemblyFunctionType stage3 = generate_output_pipeline(driver);
@@ -300,7 +295,7 @@ int main(int argc, char *argv[]) {
         kernel::StreamSetPtr ByteStream;
         kernel::StreamSetPtr BasisBits;
         stage0(ByteStream, BasisBits, in.useMMap, in.fd);
-        aborted = reportUTF8Abort(in);
+        aborted = kernel::ReportInputErrors(in);
         toolio::closeInput(in);
 
         NFD_FilterFunctionType stage1 = NFD_filter_pipeline(driver);
@@ -318,8 +313,9 @@ int main(int argc, char *argv[]) {
     } else {
         XfrmFunctionType fn = generate_unitary_pipeline(driver);
         fn(in.useMMap, in.fd, toolio::outputFD());
-        aborted = reportUTF8Abort(in);
+        aborted = kernel::ReportInputErrors(in);
         toolio::closeInput(in);
     }
-    return (toolio::finishOutput() && !aborted) ? 0 : 1;
+    if (!toolio::finishOutput()) return 1;
+    return aborted ? kernel::InputErrorsExitCode : 0;
 }

@@ -27,7 +27,15 @@ Tools that convert between Unicode encodings, convert GB 18030, and normalize Un
 
 ## Ill-formed input
 
-<!-- To be written. -->
+`u8u16`, `nfc`, `nfd` and `nfkd` read UTF-8 and always write well-formed
+output. Each ill-formed sequence of the input (a maximal ill-formed subpart,
+Unicode Standard §3.9) is replaced by U+FFFD unless `--input-errors=drop`
+(removed) or `--input-errors=abort` is given. With `abort`, the tool processes
+the text before the first ill-formed byte, reports its offset and exits with
+status 4. `--report-input-errors` also reports, on the standard error, how many
+ill-formed subparts the input had and where the first is; `<tool> --check-input
+[<file>]` only checks the input (exit status 0 if it is well-formed, 4 if not).
+See [doc/command-line-options.md](doc/command-line-options.md) §2.4.
 
 ## Speed
 

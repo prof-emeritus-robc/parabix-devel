@@ -43,6 +43,9 @@ static codegen::OptionCategory NFC_ImplOptions("nfc Implementation Options", "",
 static cl::opt<std::string> inputFile(cl::Positional, cl::desc("<input file>"), cl::cat(NFC_Options));
 static toolio::RegisterInputOptions InputOptions;
 static toolio::RegisterOutputOptions OutputOptions;
+//  --report-input-errors and --check-input (the input-errors standard: see
+//  kernel::RegisterInputCheckOptions).
+static kernel::RegisterInputCheckOptions InputCheckOptions;
 static cl::opt<bool> MultiStage("MultiStage", cl::desc("Use separate pipelines for the focus, transform and reintegration stages"), cl::init(false), cl::cat(NFC_ImplOptions));
 static cl::opt<bool> ByteFiltering("ByteFiltering", cl::desc("Use byte filtering for focused work (same as --focus-filter=byte)"), cl::init(false), cl::cat(NFC_ImplOptions), cl::Hidden);
 
@@ -91,7 +94,7 @@ static FocusOptions NFC_FocusOptions() {
 }
 
 //  The source: the input made well-formed UTF-8 (see kernel::WellFormedUTF8 and
-//  --utf8-errors), as basis bits and bytes.
+//  --input-errors), as basis bits and bytes.
 void source_logic(PipelineBuilder & P, StreamSet * ByteStream, StreamSet * BasisBits) {
     P.SetStageLabel("source");
     Scalar * const buffer = P.getInputScalar("buffer");
@@ -105,13 +108,6 @@ void source_logic(PipelineBuilder & P, StreamSet * ByteStream, StreamSet * Basis
     SHOW_BIXNUM(BasisBits);
 }
 
-//  With --utf8-errors=abort-on-error, the input is processed up to its first
-//  ill-formed UTF-8: the error is reported, with its offset.
-static bool reportUTF8Abort(size_t offset, const std::string & name) {
-    llvm::errs() << toolio::programName() << ": " << name << ": ill-formed UTF-8 at byte " << offset
-                 << ": the input after it is not processed (--utf8-errors=abort-on-error)\n";
-    return true;
-}
 
 
 
@@ -301,6 +297,9 @@ int main(int argc, char *argv[]) {
         llvm::report_fatal_error("-MultiStage requires focus (not -NoFocus)");
     }
 
+    if (kernel::CheckInputRequested()) {
+        return kernel::CheckInput(inputFile);
+    }
     toolio::Input in;
     if (!toolio::openInput(inputFile, in) || !toolio::openOutput()) {
         return 1;
@@ -329,9 +328,9 @@ int main(int argc, char *argv[]) {
         XfrmFunctionType fn = generate_pipeline(driver);
         fn(buf.getBuf(), buf.getBufSize(), toolio::outputFD());
     }
-    const size_t offset = UTF8_ErrorOffset(buf.getBuf(), buf.getBufSize());
-    const bool aborted = codegen::UTF8Errors == codegen::UTF8ErrorMode::Abort && offset < buf.getBufSize() &&
-                         reportUTF8Abort(offset, in.name);
+    //  (The whole input is in buf: its errors are found there.)
+    const bool aborted = kernel::ReportInputErrors(in.name, UTF8_Errors(buf.getBuf(), buf.getBufSize()));
     buf.release();
-    return (toolio::finishOutput() && !aborted) ? 0 : 1;
+    if (!toolio::finishOutput()) return 1;
+    return aborted ? kernel::InputErrorsExitCode : 0;
 }

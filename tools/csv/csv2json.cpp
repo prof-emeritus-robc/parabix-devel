@@ -33,6 +33,7 @@
 #include <kernel/re/regexp_engine.h>
 #include <kernel/scan/scanmatchgen.h>
 #include <re/cc/cc_kernel.h>
+#include <kernel/unicode/utf8_wellformed.h>
 #include <re/cc/cc_compiler.h>
 #include <re/cc/cc_compiler_target.h>
 #include <re/adt/adt.h>
@@ -533,10 +534,12 @@ CSVFunctionType generatePipeline(CPUDriver & driver, const std::vector<std::stri
     //  S2P stands for serial-to-parallel.
     StreamSet * InputBasis = P.CreateStreamSet(8);
     Selected_S2P(P, ByteStream, InputBasis);
+    //  The input made well-formed UTF-8, as --input-errors says.
+    StreamSet * const WellFormedBasis = WellFormedUTF8(P, InputBasis);
     //  A final line feed, deleted below (toKeep) if the input has one.
     StreamSet * BasisBits = P.CreateStreamSet(8);
     StreamSet * sentinel = P.CreateStreamSet(1);
-    P.CreateKernelCall<AddFinalLF>(InputBasis, BasisBits, sentinel);
+    P.CreateKernelCall<AddFinalLF>(WellFormedBasis, BasisBits, sentinel);
     SHOW_BIXNUM(BasisBits);
 
     csv::CSV_Parser parser(P, csv::QuoteChar, csv::FieldDelimiter);
@@ -693,7 +696,10 @@ CSVFunctionType generatePipeline(CPUDriver & driver, const std::vector<std::stri
 
 int main(int argc, char *argv[]) {
     llvm_shutdown_obj shutdown;
-    csv::InitializeCommandLineInterface(argc, argv, /*columnSelection=*/false);
+    csv::InitializeCommandLineInterface(argc, argv, /*columnSelection=*/false, /*inputErrors=*/true);
+    if (kernel::CheckInputRequested()) {
+        return kernel::CheckInput(csv::inputFile);
+    }
 
     //  The input is read twice (its first line for the headers), so the
     //  standard input is copied to a temporary file if it is a pipe.
@@ -706,8 +712,10 @@ int main(int argc, char *argv[]) {
         //  No records: an empty array (the pipeline places the closing ']'
         //  after the last record).
         toolio::out() << "[]\n";
+        const bool aborted = kernel::ReportInputErrors(in);
         toolio::closeInput(in);
-        return toolio::finishOutput() ? csv::SuccessExitCode : csv::InternalFailureCode;
+        if (!toolio::finishOutput()) return csv::InternalFailureCode;
+        return aborted ? kernel::InputErrorsExitCode : csv::SuccessExitCode;
     }
 
     const auto templateStrs = JSONfieldPrefixes(headers);
@@ -727,10 +735,12 @@ int main(int argc, char *argv[]) {
     toolio::out() << templatePrologue;
     toolio::out().flush();
     fn(in.useMMap, in.fd, toolio::outputFD());
+    const bool aborted = kernel::ReportInputErrors(in);
     toolio::closeInput(in);
     #ifdef REPORT_PAPI_TESTS
     jitExecution.stop();
     jitExecution.write(std::cerr);
     #endif
-    return toolio::finishOutput() ? csv::SuccessExitCode : csv::InternalFailureCode;
+    if (!toolio::finishOutput()) return csv::InternalFailureCode;
+    return aborted ? kernel::InputErrorsExitCode : csv::SuccessExitCode;
 }

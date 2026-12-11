@@ -16,6 +16,7 @@
 #include <kernel/unicode/utf8_support.h>
 #include <pablo/pablo.h>
 #include <toolchain/fileutil.h>
+#include <toolchain/toolio.h>
 #include <llvm/Support/CommandLine.h>
 #include <llvm/Support/ErrorHandling.h>
 #include <cstdint>
@@ -311,6 +312,89 @@ bool UTF8_FileError(int fd, bool useMMap, size_t & offset) {
     const bool error = offset < buf.getBufSize();
     buf.release();
     return error;
+}
+
+//  The input-errors standard (see the header).
+
+static bool ReportInputErrorsFlag = false;
+static bool CheckInputFlag = false;
+
+RegisterInputCheckOptions::RegisterInputCheckOptions() {
+    static llvm::cl::opt<bool, true> ReportOption("report-input-errors", llvm::cl::location(ReportInputErrorsFlag), llvm::cl::init(false),
+        llvm::cl::desc("After the run, report on the standard error whether the input was well-formed UTF-8, or the count "
+                 "of its maximal ill-formed subparts (replaced, dropped, or ending the text, as --input-errors says) "
+                 "and the offset of the first"),
+        llvm::cl::cat(codegen::InputErrorOptions));
+    static llvm::cl::opt<bool, true> CheckOption("check-input", llvm::cl::location(CheckInputFlag), llvm::cl::init(false),
+        llvm::cl::desc("Only check that the input is well-formed UTF-8: report on the standard output that it is (exit "
+                 "status 0), or the count of its maximal ill-formed subparts and the offset of the first (exit status 4)"),
+        llvm::cl::cat(codegen::InputErrorOptions));
+}
+
+bool CheckInputRequested() {
+    return CheckInputFlag;
+}
+
+bool InputMustBeSeekable() {
+    return codegen::UTF8Errors == codegen::UTF8ErrorMode::Abort || ReportInputErrorsFlag;
+}
+
+bool UTF8_InputErrors(const toolio::Input & in, UTF8RepairReport & report) {
+    if (lseek(in.fd, static_cast<off_t>(in.start), SEEK_SET) != static_cast<off_t>(in.start)) return false;
+    AlignedFileBuffer buf;
+    if (!buf.load(in.fd, in.useMMap && in.start == 0)) return false;
+    report = UTF8_Errors(buf.getBuf(), buf.getBufSize());
+    buf.release();
+    return true;
+}
+
+std::string InputErrorsSummary(const UTF8RepairReport & r) {
+    if (r.subparts == 0) return "well-formed UTF-8 (" + std::to_string(r.length) + " bytes)";
+    return std::to_string(r.subparts) + (r.subparts == 1 ? " maximal ill-formed UTF-8 subpart" : " maximal ill-formed UTF-8 subparts")
+           + ", the first at byte " + std::to_string(r.firstOffset) + " (" + std::to_string(r.length) + " bytes)";
+}
+
+int CheckInput(const std::string & inputFile) {
+    toolio::Input in;
+    if (!toolio::openSeekableInput(inputFile, in)) return 1;
+    UTF8RepairReport r;
+    if (!UTF8_InputErrors(in, r)) {
+        llvm::errs() << toolio::programName() << ": " << in.name << ": cannot be read\n";
+        toolio::closeInput(in);
+        return 1;
+    }
+    llvm::outs() << in.name << ": " << InputErrorsSummary(r) << "\n";
+    llvm::outs().flush();
+    toolio::closeInput(in);
+    return r.subparts ? InputErrorsExitCode : 0;
+}
+
+bool ReportInputErrors(const toolio::Input & in) {
+    const bool abort = codegen::UTF8Errors == codegen::UTF8ErrorMode::Abort;
+    if (!abort && !ReportInputErrorsFlag) return false;
+    UTF8RepairReport r;
+    if (!UTF8_InputErrors(in, r)) {
+        llvm::errs() << toolio::programName() << ": " << in.name << ": cannot be read again to report its UTF-8 errors\n";
+        return false;
+    }
+    return ReportInputErrors(in.name, r);
+}
+
+bool ReportInputErrors(const std::string & name, const UTF8RepairReport & r) {
+    const bool abort = codegen::UTF8Errors == codegen::UTF8ErrorMode::Abort;
+    const bool aborted = abort && r.subparts > 0;
+    if (aborted) {
+        llvm::errs() << toolio::programName() << ": " << name << ": ill-formed UTF-8 at byte " << r.firstOffset
+                     << ": the input after it is not processed (--input-errors=abort)\n";
+    }
+    if (ReportInputErrorsFlag) {
+        const char * how = "";
+        if (r.subparts && !abort) {
+            how = codegen::UTF8Errors == codegen::UTF8ErrorMode::DropBadInput ? ", dropped" : ", replaced by U+FFFD";
+        }
+        llvm::errs() << toolio::programName() << ": " << name << ": " << InputErrorsSummary(r) << how << "\n";
+    }
+    return aborted;
 }
 
 }

@@ -179,16 +179,9 @@ static codegen::OptionCategory XlitStrategyOptions("Transform Strategy Options",
     "These options choose among the ways of implementing transforms (doc/xlit.md).", codegen::OptionCategory::Tier::Developer);
 static cl::opt<std::string> TransformName(cl::Positional, cl::desc("<transform name>"), cl::cat(XlitOptions));
 static cl::opt<std::string> InputFile(cl::Positional, cl::desc("<input file>"), cl::cat(XlitOptions));
-static cl::opt<bool> ReportInputErrors("report-input-errors",
-    cl::desc("After the transform, report on the standard error whether the input was well-formed UTF-8, or the "
-             "count of its maximal ill-formed subparts (replaced, dropped, or ending the text, as --input-errors says) "
-             "and the offset of the first"),
-    cl::init(false), cl::cat(XlitOptions));
-static cl::opt<bool> CheckInput("check-input",
-    cl::desc("Check that the input is well-formed UTF-8, without a transform (xlit --check-input [<input file>]): "
-             "report on the standard output that it is (exit status 0), or the count of its maximal ill-formed "
-             "subparts and the offset of the first (exit status 4)"),
-    cl::init(false), cl::cat(XlitOptions));
+//  --report-input-errors and --check-input (the input-errors standard,
+//  kernel::RegisterInputCheckOptions).
+static kernel::RegisterInputCheckOptions InputCheckOptions;
 static toolio::RegisterInputOptions InputOptions;
 static toolio::RegisterOutputOptions OutputOptions;
 static cl::opt<std::string> TransformsDir("transforms-dir", cl::desc("Directory of CLDR transform files (default $PARABIX_CLDR_DIR/common/transforms, "
@@ -21859,7 +21852,7 @@ static toolio::Input MainInput;
 //  (With --input-errors=abort or --report-input-errors, the input is seekable,
 //  a copy of the standard input, for finishOutput to find its errors.)
 static bool openInputAndOutput(const std::string & inputFile) {
-    const bool seekable = codegen::UTF8Errors == codegen::UTF8ErrorMode::Abort || ReportInputErrors;
+    const bool seekable = kernel::InputMustBeSeekable();
     if (!(seekable ? toolio::openSeekableInput(inputFile, MainInput) : toolio::openInput(inputFile, MainInput))
             || !toolio::openOutput()) {
         return false;
@@ -21876,51 +21869,13 @@ static bool openInputAndOutput(const std::string & inputFile) {
 //  given was not of characters (gUTF8MaskViolation), 4 if the input has
 //  ill-formed UTF-8 with --input-errors=abort (reported with its offset: the
 //  output stops before it, on every path, see wellFormedBasis and RepairUTF8).
-//  (With --report-input-errors, the input's errors are reported too, see
-//  inputErrorsReport.)
-static std::string inputErrorsReport(const kernel::UTF8RepairReport & r);
+//  (--report-input-errors is reported too: kernel::ReportInputErrors.)
 static int finishOutput() {
-    const bool abort = codegen::UTF8Errors == codegen::UTF8ErrorMode::Abort;
-    kernel::UTF8RepairReport r;
-    const bool scanned = (abort || ReportInputErrors) && kernel::UTF8_FileErrors(MainInput.fd, MainInput.useMMap, r);
-    const bool aborted = abort && scanned && r.subparts > 0;
-    if (aborted) {
-        llvm::errs() << toolio::programName() << ": " << MainInput.name << ": ill-formed UTF-8 at byte " << r.firstOffset
-                     << ": the input after it is not processed (--input-errors=abort)\n";
-    }
-    if (ReportInputErrors && scanned) {
-        const char * const how = abort ? "" : codegen::UTF8Errors == codegen::UTF8ErrorMode::DropBadInput ? ", dropped"
-                                                                                                     : ", replaced by U+FFFD";
-        llvm::errs() << toolio::programName() << ": " << MainInput.name << ": " << inputErrorsReport(r)
-                     << (r.subparts ? how : "") << "\n";
-    }
+    const bool aborted = kernel::ReportInputErrors(MainInput);
     toolio::closeInput(MainInput);
     if (!toolio::finishOutput()) return 1;
     if (gUTF8MaskViolation) return 3;
-    return aborted ? 4 : 0;
-}
-
-//  "well-formed UTF-8 (N bytes)", or "K maximal ill-formed UTF-8 subparts, the
-//  first at byte X (N bytes)".
-static std::string inputErrorsReport(const kernel::UTF8RepairReport & r) {
-    if (r.subparts == 0) return "well-formed UTF-8 (" + std::to_string(r.length) + " bytes)";
-    return std::to_string(r.subparts) + (r.subparts == 1 ? " maximal ill-formed UTF-8 subpart" : " maximal ill-formed UTF-8 subparts")
-           + ", the first at byte " + std::to_string(r.firstOffset) + " (" + std::to_string(r.length) + " bytes)";
-}
-
-//  xlit --check-input [<input file>]: the input's errors reported, no transform;
-//  the exit status 0 if it is well-formed, 4 if not (as --input-errors=abort).
-static int checkInput(const std::string & inputFile) {
-    if (!toolio::openSeekableInput(inputFile, MainInput)) return 1;
-    kernel::UTF8RepairReport r;
-    if (!kernel::UTF8_FileErrors(MainInput.fd, MainInput.useMMap, r)) {
-        llvm::errs() << toolio::programName() << ": " << MainInput.name << ": cannot be read\n";
-        toolio::closeInput(MainInput);
-        return 1;
-    }
-    toolio::out() << MainInput.name << ": " << inputErrorsReport(r) << "\n";
-    toolio::closeInput(MainInput);
-    return r.subparts ? 4 : 0;
+    return aborted ? kernel::InputErrorsExitCode : 0;
 }
 
 //  A compiled pipeline as a runner: the input it is given is mapped if it is
@@ -24028,13 +23983,13 @@ static int run(int argc, char *argv[]) {
         listTransforms(registry);
         return 0;
     }
-    if (CheckInput) {
+    if (kernel::CheckInputRequested()) {
         //  (The input file is the only positional argument: parsed as TransformName.)
         if (!InputFile.empty() || !RulesFile.empty()) {
             llvm::errs() << "Error: --check-input takes only an input file.\n";
             return 1;
         }
-        return checkInput(TransformName);
+        return kernel::CheckInput(TransformName);
     }
 
     if (!RulesFile.empty()) {

@@ -16,6 +16,7 @@
 #include <llvm/Support/raw_ostream.h>
 #include <toolchain/toolchain.h>
 #include <toolchain/toolio.h>
+#include <kernel/unicode/utf8_wellformed.h>
 #include <cerrno>
 #include <cstring>
 #include <unistd.h>
@@ -160,8 +161,10 @@ static std::string quoteUTF8() {
 }
 
 //  A --headers string: a CSV record with commas and double quotes.
+//  (The names of --headers, given by the user, are made well-formed with U+FFFD;
+//  those of the input as --input-errors says: see read_CSV_headers.)
 static std::vector<std::string> parse_CSV_headers(const std::string & headerString) {
-    return splitCSVRecord(headerString, ",", "\"");
+    return splitCSVRecord(kernel::RepairUTF8(headerString, codegen::UTF8ErrorMode::UseReplacementChar), ",", "\"");
 }
 
 //  The first record of a CSV text read in chunks by read (returning the
@@ -208,7 +211,7 @@ static std::vector<std::string> read_CSV_headers(const std::string & filename) {
         headerFile.read(buf, static_cast<std::streamsize>(size));
         return static_cast<ssize_t>(headerFile.gcount());
     }, quote);
-    return splitCSVRecord(record, delimiterUTF8(), quote);
+    return splitCSVRecord(kernel::RepairUTF8(record, codegen::UTF8ErrorMode::UseReplacementChar), delimiterUTF8(), quote);
 }
 
 // The first record of an input, read from in.start (without moving its position).
@@ -227,7 +230,9 @@ static std::vector<std::string> read_CSV_headers(const toolio::Input & in) {
             return n;
         }
     }, quote);
-    return splitCSVRecord(record, delimiterUTF8(), quote);
+    //  The names as the pipeline sees them: repaired as --input-errors says
+    //  (with abort, the record cut at its first error, if it has one).
+    return splitCSVRecord(kernel::RepairUTF8(record, codegen::UTF8Errors), delimiterUTF8(), quote);
 }
 
 bool hasDataRecords(const toolio::Input & in) {
@@ -244,6 +249,31 @@ bool hasDataRecords(const toolio::Input & in) {
             return n;
         }
     };
+    if (codegen::UTF8Errors != codegen::UTF8ErrorMode::UseReplacementChar) {
+        //  The text as the pipeline sees it: a record may be all dropped
+        //  subparts, or after the first error (abort).  (With replace, each
+        //  subpart is a character of the record.)
+        std::string text;
+        char chunk[65536];
+        for (;;) {
+            const ssize_t n = readAt(chunk, sizeof(chunk));
+            if (n <= 0) break;
+            text.append(chunk, static_cast<size_t>(n));
+        }
+        text = kernel::RepairUTF8(text, codegen::UTF8Errors);
+        size_t pos = 0;
+        if (csv::HeaderSpec == "") {
+            size_t read = 0;
+            const std::string record = readFirstRecord([&](char * buf, size_t size) -> ssize_t {
+                const size_t n = std::min(size, text.size() - read);
+                std::memcpy(buf, text.data() + read, n);
+                read += n;
+                return static_cast<ssize_t>(n);
+            }, quoteUTF8());
+            pos = record.size() + 1;
+        }
+        return pos < text.size() && text.find_first_not_of("\r\n", pos) != std::string::npos;
+    }
     if (csv::HeaderSpec == "") {
         //  Past the header record and its line feed.
         const std::string record = readFirstRecord(readAt, quoteUTF8());
@@ -412,7 +442,7 @@ static void csv_error_handler(void *UserData,
 
 const char32_t TAB = U'\t';
 
-void InitializeCommandLineInterface(int argc, char *argv[], bool columnSelection) {
+void InitializeCommandLineInterface(int argc, char *argv[], bool columnSelection, bool inputErrors) {
     llvm::install_fatal_error_handler(&csv_error_handler);
     static CSVOptions opts;
     Registered = &opts;
@@ -424,7 +454,12 @@ void InitializeCommandLineInterface(int argc, char *argv[], bool columnSelection
     // code in every tool.)
     static toolio::RegisterInputOptions InputOptions;
     static toolio::RegisterOutputOptions OutputOptions;
-    codegen::ParseCommandLineOptions(argc, argv, {&CSV_Options, &toolio::InputOutputOptions, &codegen::JIT_InfoOptions, &codegen::InstrumentationOptions});
+    if (inputErrors) {
+        static kernel::RegisterInputCheckOptions InputCheckOptions;
+        codegen::ParseCommandLineOptions(argc, argv, {&CSV_Options, &toolio::InputOutputOptions, &codegen::InputErrorOptions, &codegen::JIT_InfoOptions, &codegen::InstrumentationOptions});
+    } else {
+        codegen::ParseCommandLineOptions(argc, argv, {&CSV_Options, &toolio::InputOutputOptions, &codegen::JIT_InfoOptions, &codegen::InstrumentationOptions});
+    }
 
     // Set the delimiter and quote characters.
     if (registeredOptions().TabDelimiter) {

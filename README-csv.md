@@ -25,6 +25,16 @@ specified with the following options:
   -t                              - Alias for --tabs
 ```
 
+## Ill-formed input
+
+`csvcut` and `csv2json` read UTF-8 and always write well-formed output: each
+ill-formed sequence of the input, the header line included, is replaced by
+U+FFFD unless `--input-errors=drop` (removed) or `--input-errors=abort` is
+given. With `abort`, the tool processes the text before the first ill-formed
+byte, reports its offset and exits with status 4. `--report-input-errors` and
+`--check-input` report the ill-formed sequences of the input (see
+[doc/command-line-options.md](doc/command-line-options.md) §2.4).
+
 ## Column selection
 
 Both `csvcut` and `csvgrep` support column selection options:

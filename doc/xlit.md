@@ -737,8 +737,10 @@ ICU step and takes 0.18 s against 27.6 s.
     wellFormedInput`, default `RE_WellFormedInputByDefault`, set by xlit), so
     `--input-errors` does not change how REs are compiled (no Unicode indexing for
     `drop`, no U+FFFD error marks).
-  - the report (`abort`, `--report-input-errors`, `--check-input`) is a C++ scan
-    of the input after the run (`kernel::UTF8_FileErrors`; the input is opened
+  - the reports (`abort`, `--report-input-errors`, `--check-input`) are those of
+    every tool reading UTF-8 (the input-errors standard,
+    [command-line-options.md](command-line-options.md) §2.4): a C++ scan of the
+    input after the run (`kernel::ReportInputErrors`; the input is opened
     seekable, the standard input spooled).
 
   `QA/xlit_input_errors_test.py` checks each path with each mode against the

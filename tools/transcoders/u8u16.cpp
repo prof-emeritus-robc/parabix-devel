@@ -27,6 +27,7 @@
 #include <toolchain/toolio.h>
 #include <llvm/Support/CommandLine.h>
 #include <sys/stat.h>
+#include <kernel/unicode/utf8_wellformed.h>
 #include <fcntl.h>
 #include <iostream>
 #ifdef ENABLE_PAPI
@@ -43,6 +44,9 @@ static codegen::OptionCategory u8u16Options("u8u16 Options", "Transcoding contro
 static cl::opt<std::string> inputFile(cl::Positional, cl::desc("<input file>"), cl::cat(u8u16Options));
 static toolio::RegisterInputOptions InputOptions;
 static toolio::RegisterOutputOptions OutputOptions;
+//  --report-input-errors and --check-input (the input-errors standard: see
+//  kernel::RegisterInputCheckOptions).
+static kernel::RegisterInputCheckOptions InputCheckOptions;
 static toolio::RegisterOutputEncodingOption OutputEncoding(toolio::Encoding::UTF16BE, {toolio::Encoding::UTF16, toolio::Encoding::UTF16BE, toolio::Encoding::UTF16LE});
 
 class U8U16Kernel final: public pablo::PabloKernel {
@@ -267,8 +271,11 @@ u8u16FunctionType generatePipeline(CPUDriver & driver, cc::ByteNumbering byteNum
     P.CreateKernelCall<FDSourceKernel>(P.getInputScalar("useMMap"), fileDescriptor, ByteStream);
 
     // Transposed bits from s2p
-    StreamSet * BasisBits = P.CreateStreamSet(8);
-    Selected_S2P(P, ByteStream, BasisBits);
+    StreamSet * InputBasis = P.CreateStreamSet(8);
+    Selected_S2P(P, ByteStream, InputBasis);
+    // The input made well-formed UTF-8, as --input-errors says (U8U16Kernel
+    // assumes well-formed input).
+    StreamSet * const BasisBits = WellFormedUTF8(P, InputBasis);
 
     // Calculate UTF-16 data bits through bitwise logic on u8-indexed streams.
     StreamSet * u8bits = P.CreateStreamSet(16);
@@ -357,11 +364,16 @@ size_t file_size(const int fd) {
 }
 
 int main(int argc, char *argv[]) {
-    codegen::ParseCommandLineOptions(argc, argv, {&u8u16Options, &toolio::InputOutputOptions, &codegen::JIT_InfoOptions, &codegen::InstrumentationOptions});
+    codegen::ParseCommandLineOptions(argc, argv, {&u8u16Options, &toolio::InputOutputOptions, &codegen::InputErrorOptions, &codegen::JIT_InfoOptions, &codegen::InstrumentationOptions});
+    if (kernel::CheckInputRequested()) {
+        return kernel::CheckInput(inputFile);
+    }
     const cc::ByteNumbering byteNumbering = toolio::encodingIsLittleEndian(toolio::outputEncoding())
         ? cc::ByteNumbering::LittleEndian : cc::ByteNumbering::BigEndian;
+    //  (Seekable if the input is read again, for its errors to be reported.)
     toolio::Input in;
-    if (!toolio::openInput(inputFile, in) || !toolio::openOutput()) {
+    const bool opened = kernel::InputMustBeSeekable() ? toolio::openSeekableInput(inputFile, in) : toolio::openInput(inputFile, in);
+    if (!opened || !toolio::openOutput()) {
         return 1;
     }
     CPUDriver driver("u8u16");
@@ -383,6 +395,8 @@ int main(int argc, char *argv[]) {
     jitExecution.stop();
     jitExecution.write(std::cerr);
     #endif
+    const bool aborted = kernel::ReportInputErrors(in);
     toolio::closeInput(in);
-    return toolio::finishOutput() ? 0 : 1;
+    if (!toolio::finishOutput()) return 1;
+    return aborted ? kernel::InputErrorsExitCode : 0;
 }

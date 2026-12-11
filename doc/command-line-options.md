@@ -76,7 +76,7 @@ User tier:
 | CSV Processing Options | `lib/csv` (on request) | `--delimiter/-d --tabs/-t --quotechar/-q --headers --headers-from-file`; column selection `--columns --zero` (csvcut, csvgrep); csvgrep adds `--regex/-r --field-match/-x --keep-header` | csv2json, csvcut, csvgrep |
 | File Selection Options | `lib/fileselect` (on request) | `-r -R -d -D -s --include --exclude --include-dir --exclude-dir --exclude-from --exclude-per-directory` (GNU grep's) | icgrep, wc, ucount, matchprior |
 | Input and Output Options | `lib/toolchain/toolio.cpp` (on request) | `--mmap --read-ahead --output`; `--output-encoding` | most tools; `--output-encoding`: gb18030, u8u16, u32u16 |
-| Input Error Options | `lib/toolchain` | `--input-errors=abort\|drop\|replace` | icgrep, gb18030, nfc, nfd, nfkd, xlit |
+| Input Error Options | `lib/toolchain`; `kernel/unicode/utf8_wellformed` (on request) | `--input-errors=abort\|drop\|replace`; `--report-input-errors --check-input` (§2.4) | icgrep, gb18030, nfc, nfd, nfkd, xlit, u8u16, csvcut, csv2json; the two others: all but icgrep and gb18030 |
 | Execution Options | `lib/toolchain` | `--thread-num --segment-size` | all (always shown) |
 | Object Cache Options | `lib/toolchain` | `--enable-object-cache --object-cache-dir --object-cache-salt --update-object-cache --trace-object-cache`; hidden: `-ForcePipelineRecompilation -VerifyCache` | all (always shown) |
 | Unit Test Options | `lib/testing` | `--suppress-output --extended-testing` | kernel tests |
@@ -114,14 +114,52 @@ Options` (the planning switches of `doc/xlit.md`).
 |---|---|---|
 | `icgrep` | Input, Output | Regular Expression, File Selection, Input and Output, Input Error |
 | `wc`, `ucount`, `matchprior` | `<tool> Options` | File Selection, Input and Output |
-| `csv2json`, `csvcut`, `csvgrep` | (positional only) | CSV Processing, Input and Output |
+| `csv2json`, `csvcut` | (positional only) | CSV Processing, Input and Output, Input Error |
+| `csvgrep` | (positional only) | CSV Processing, Input and Output |
 | `xlit` | Transform; Transform Diagnostic, Transform Strategy (developer) | Input and Output, Input Error |
 | `nfc`, `nfd`, `nfkd` | `nfc Options`; Implementation, Decomposition Mode (developer) | Input and Output, Input Error |
 | `gb18030` | `gb18030 Options`; Implementation (developer) | Input and Output, Input Error |
 | `ldml_trules` | `ldml_trules Options` (compiles no kernels: no Execution or Object Cache) | Input and Output |
 | `tokenizer` | `tokenizer Options`; BPE (developer) | Input and Output |
 | `editd` | `editd Options`; Implementation (developer) | none |
+| `u8u16` | `u8u16 Options` | Input and Output, Input Error |
 | other tools | `<tool> Options` (if any) | Input and Output |
+
+### 2.4 Ill-formed UTF-8: the input-errors standard
+
+The tools that read UTF-8 text and make it well-formed (xlit, nfd, nfc, nfkd,
+u8u16, csvcut, csv2json) follow one standard, implemented in
+`kernel/unicode/utf8_wellformed` (`RegisterInputCheckOptions`, `CheckInput`,
+`ReportInputErrors`):
+
+- The input is made well-formed at the entry, before any processing, as
+  `--input-errors` says: each maximal ill-formed subpart (Unicode Standard §3.9)
+  replaced by U+FFFD (`replace`, the default), removed (`drop`), or ending the
+  text (`abort`).  In a pipeline, `WellFormedUTF8` on the basis bits after S2P (a
+  copy on well-formed text); text read in C++ (CSV headers, ICU runners), by
+  `RepairUTF8`.  So the output is well-formed, and nothing after the entry
+  checks the input again.
+- With `abort`, the text before the first subpart is processed; the tool then
+  reports "`<tool>: <input>: ill-formed UTF-8 at byte N: the input after it is
+  not processed (--input-errors=abort)`" and exits with status 4
+  (`InputErrorsExitCode`; the tools' other statuses are below 4).  What the
+  tool does with the shortened text is what it does with that text as input
+  (csvcut: a header cut short may lack a column asked for: its usage error).
+- `--report-input-errors`: after the run, on the standard error, "`well-formed
+  UTF-8 (N bytes)`" or "`K maximal ill-formed UTF-8 subparts, the first at byte
+  X (N bytes), replaced by U+FFFD`" (`dropped`; nothing with abort).
+- `<tool> --check-input [<input>]`: the same report on the standard output,
+  without processing the input; exit status 0 if it is well-formed, 4 if not.
+- The reports scan the input again after the run (a C++ scan, ASCII eight bytes
+  at a time), so the input is opened by `openSeekableInput` when one is asked
+  for (`InputMustBeSeekable`: the standard input is spooled); nfc, which reads its
+  input into memory, scans its buffer.
+
+`QA/input_errors_test.py` (ctest `input_errors_test`) and
+`QA/xlit_input_errors_test.py` check the standard against Python's correction.
+icgrep follows `--input-errors` in its own way (`doc/re-modes.md`: the RE is
+compiled for ill-formed input, and abort reports per file), and gb18030 decodes
+another encoding.
 
 ## 3. Help
 

@@ -45,7 +45,7 @@ Shared options shown by `--help`: Input and Output Options, Execution Options, O
 USAGE: csv2json [options] <input file>
 ```
 
-Shared options shown by `--help`: CSV Processing Options, Input and Output Options, Execution Options, Object Cache Options.
+Shared options shown by `--help`: CSV Processing Options, Input and Output Options, Input Error Options, Execution Options, Object Cache Options.
 
 ## `csvcut`
 
@@ -53,7 +53,7 @@ Shared options shown by `--help`: CSV Processing Options, Input and Output Optio
 USAGE: csvcut [options] <input file>
 ```
 
-Shared options shown by `--help`: CSV Processing Options, Input and Output Options, Execution Options, Object Cache Options.
+Shared options shown by `--help`: CSV Processing Options, Input and Output Options, Input Error Options, Execution Options, Object Cache Options.
 
 ## `csvgrep`
 
@@ -806,7 +806,7 @@ Shared options shown by `--help`: Input and Output Options, Execution Options, O
 USAGE: u8u16 [options] <input file>
 ```
 
-Shared options shown by `--help`: Input and Output Options, Execution Options, Object Cache Options.
+Shared options shown by `--help`: Input and Output Options, Input Error Options, Execution Options, Object Cache Options.
 
 ## `ucount`
 
@@ -900,10 +900,6 @@ USAGE: xlit [options] <transform name> <input file>
 These options choose the transform and how it is applied.
 
 ```text
-  --check-input             - Check that the input is well-formed UTF-8, without a transform (xlit
-                              --check-input [<input file>]): report on the standard output that it
-                              is (exit status 0), or the count of its maximal ill-formed subparts
-                              and the offset of the first (exit status 4)
   --lines                   - Transform each line of the input as a text of its own (as the cases of
                               the CLDR test data), in one run over the whole input, each line a
                               region of a mask (region scope: see --plan --lines); the steps ICU
@@ -911,10 +907,6 @@ These options choose the transform and how it is applied.
   --list-transforms         - List the known transform names and exit
   --plan                    - Report how the transform would be implemented and exit (with
                               --apply-shape-groups, the plan chosen for each segment)
-  --report-input-errors     - After the transform, report on the standard error whether the input
-                              was well-formed UTF-8, or the count of its maximal ill-formed subparts
-                              (replaced, dropped, or ending the text, as --input-errors says) and
-                              the offset of the first
   --rules-file=<string>     - File of LDML transform rules (plain tRule text) to parse and compile,
                               applied in place of a named transform
   --show-transform-warnings - Report problems found in the transform files
@@ -1349,11 +1341,18 @@ These options control the input and output of the tool.
 These options control the treatment of ill-formed input.
 
 ```text
+  --check-input           - Only check that the input is well-formed UTF-8: report on the standard
+                            output that it is (exit status 0), or the count of its maximal
+                            ill-formed subparts and the offset of the first (exit status 4)
   --input-errors=<value>  - Treatment of ill-formed input (for UTF-8, each maximal ill-formed
                             subpart):
     =abort                -   process the input up to the first error, then stop
     =drop                 -   drop the ill-formed input
     =replace              -   replace the ill-formed input with U+FFFD (the default, except for gb18030: abort)
+  --report-input-errors   - After the run, report on the standard error whether the input was
+                            well-formed UTF-8, or the count of its maximal ill-formed subparts
+                            (replaced, dropped, or ending the text, as --input-errors says) and the
+                            offset of the first
   --utf8-errors=<value>   - Same as --input-errors (abort-on-error, drop-bad-characters,
                             use-replacement-char)
     =abort-on-error       -   --input-errors=abort

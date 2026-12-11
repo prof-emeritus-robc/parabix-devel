@@ -9,6 +9,7 @@
 #include <toolchain/toolchain.h>
 
 namespace kernel { class StreamSet; class PipelineBuilder; }
+namespace toolio { struct Input; }
 
 namespace kernel {
 
@@ -81,5 +82,46 @@ bool UTF8_FileErrors(int fd, bool useMMap, UTF8RepairReport & report);
 //  regular file), has ill-formed UTF-8, and the offset of the first error
 //  (false if it cannot be read again).
 bool UTF8_FileError(int fd, bool useMMap, size_t & offset);
+
+//
+//  The input-errors standard of the tools that read UTF-8 text
+//  (doc/command-line-options.md §2.4):
+//    - the input is made well-formed at the entry, as --input-errors says
+//      (WellFormedUTF8 in a pipeline, RepairUTF8 in C++), so the output is
+//      well-formed;
+//    - with --input-errors=abort, the text before the first maximal ill-formed
+//      subpart is processed, the offset of the subpart is reported on the
+//      standard error, and the exit status is InputErrorsExitCode;
+//    - --report-input-errors reports the count of the subparts and the offset of
+//      the first on the standard error, after the run (any mode);
+//    - <tool> --check-input [<input file>] reports them on the standard output,
+//      without processing the input (exit status 0, or InputErrorsExitCode).
+//  A tool registers the two options (RegisterInputCheckOptions, shown with
+//  codegen::InputErrorOptions), opens its input with toolio::openSeekableInput
+//  if InputMustBeSeekable() (the reports read it again), answers --check-input
+//  by CheckInput, and calls ReportInputErrors after its run.
+//
+constexpr int InputErrorsExitCode = 4;
+struct RegisterInputCheckOptions {
+    RegisterInputCheckOptions();
+};
+bool CheckInputRequested();
+//  With --input-errors=abort or --report-input-errors.
+bool InputMustBeSeekable();
+//  --check-input: the report of the input (a file, or the standard input) on the
+//  standard output; the exit status: 0 if it is well-formed, InputErrorsExitCode if
+//  not, 1 if it cannot be read.
+int CheckInput(const std::string & inputFile);
+//  After the run: the report of --input-errors=abort (if the input had an error)
+//  and of --report-input-errors.  Returns whether the run was cut off by an error
+//  (with abort): the tool exits with InputErrorsExitCode.
+bool ReportInputErrors(const toolio::Input & in);
+//  The same, for a tool that has the errors of its input (named name) already.
+bool ReportInputErrors(const std::string & name, const UTF8RepairReport & r);
+//  The errors of an input (from in.start), as UTF8_FileErrors.
+bool UTF8_InputErrors(const toolio::Input & in, UTF8RepairReport & report);
+//  "well-formed UTF-8 (N bytes)", or "K maximal ill-formed UTF-8 subpart(s), the
+//  first at byte X (N bytes)".
+std::string InputErrorsSummary(const UTF8RepairReport & r);
 
 }

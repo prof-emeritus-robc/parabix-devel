@@ -30,6 +30,7 @@ DEPS
     kernel.io
     kernel.pipeline
     kernel.streamutils
+    kernel.unicode
     re.cc
     toolchain
 )

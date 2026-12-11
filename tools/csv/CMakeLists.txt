@@ -19,6 +19,7 @@ DEPS
     kernel.pipeline
     kernel.re
     kernel.streamutils
+    kernel.unicode
     kernel.util
     toolchain
 )
@@ -35,6 +36,7 @@ DEPS
     kernel.pipeline
     kernel.scan
     kernel.streamutils
+    kernel.unicode
     toolchain
 )
 

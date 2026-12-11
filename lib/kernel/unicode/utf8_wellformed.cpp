@@ -18,6 +18,8 @@
 #include <toolchain/fileutil.h>
 #include <llvm/Support/CommandLine.h>
 #include <llvm/Support/ErrorHandling.h>
+#include <cstdint>
+#include <cstring>
 #include <unistd.h>
 
 using namespace pablo;
@@ -233,10 +235,45 @@ size_t UTF8_ErrorOffset(const char * text, size_t length) {
     return length;
 }
 
+UTF8RepairReport UTF8_Errors(const char * text, size_t length) {
+    const unsigned char * const s = reinterpret_cast<const unsigned char *>(text);
+    UTF8RepairReport r;
+    r.length = length;
+    r.firstOffset = length;
+    size_t i = 0;
+    while (i < length) {
+        // (ASCII eight bytes at a time)
+        while (i + 8 <= length) {
+            uint64_t w;
+            std::memcpy(&w, s + i, 8);
+            if (w & UINT64_C(0x8080808080808080)) break;
+            i += 8;
+        }
+        if (i >= length) break;
+        bool wellFormed;
+        const size_t n = sequenceAt(s, i, length, wellFormed);
+        if (!wellFormed) {
+            if (r.subparts++ == 0) r.firstOffset = i;
+        }
+        i += n;
+    }
+    return r;
+}
+
+bool UTF8_FileErrors(int fd, bool useMMap, UTF8RepairReport & report) {
+    if (lseek(fd, 0, SEEK_SET) != 0) return false;
+    AlignedFileBuffer buf;
+    if (!buf.load(fd, useMMap)) return false;
+    report = UTF8_Errors(buf.getBuf(), buf.getBufSize());
+    buf.release();
+    return true;
+}
+
 std::string RepairUTF8(const std::string & text, codegen::UTF8ErrorMode mode, UTF8RepairReport * report) {
     const size_t length = text.size();
     const unsigned char * const s = reinterpret_cast<const unsigned char *>(text.data());
     UTF8RepairReport r;
+    r.length = length;
     r.firstOffset = UTF8_ErrorOffset(text.data(), length);
     if (r.firstOffset == length) {
         if (report) *report = r;

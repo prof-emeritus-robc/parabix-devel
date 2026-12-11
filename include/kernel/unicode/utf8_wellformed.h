@@ -69,8 +69,14 @@ size_t UTF8_ErrorOffset(const char * text, size_t length);
 struct UTF8RepairReport {
     size_t subparts = 0;
     size_t firstOffset = 0;     // (the length of the text, if none)
+    size_t length = 0;          // of the text
 };
 std::string RepairUTF8(const std::string & text, codegen::UTF8ErrorMode mode, UTF8RepairReport * report = nullptr);
+
+//  The maximal ill-formed subparts of UTF-8 text: their count and the offset of
+//  the first; of the text of a file (from its start; false if it cannot be read).
+UTF8RepairReport UTF8_Errors(const char * text, size_t length);
+bool UTF8_FileErrors(int fd, bool useMMap, UTF8RepairReport & report);
 //  Whether the input of a file descriptor, read again from its start (a
 //  regular file), has ill-formed UTF-8, and the offset of the first error
 //  (false if it cannot be read again).

@@ -25,7 +25,10 @@ output goes to the standard output, or to a file with `--output=<file>`. The inp
 and output are UTF-8. Ill-formed input is replaced by U+FFFD unless
 `--input-errors=drop` (removed) or `--input-errors=abort` is given. With `abort`,
 xlit transforms the text before the first ill-formed byte, reports its offset
-and exits with status 4.
+and exits with status 4. `--report-input-errors` also reports, on the standard
+error, how many ill-formed subparts the input had and where the first is.
+`xlit --check-input [<file>]` only checks the input: it prints whether it is
+well-formed (exit status 0) or the count and first offset of its errors (4).
 
 **Naming a transform.** A transform can be named by any of:
 

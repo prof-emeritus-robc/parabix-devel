@@ -53,7 +53,12 @@ xlit --use-ICU='.*' <transform>           # ICU (createFromRules on the checkout
   subpart (in UTF-8 mode too: a truncated stream set ends the pipeline there);
   `finishOutput` then reports the offset of the subpart (a seekable input, the
   standard input spooled) and the exit status is 4 (1: usage, input or
-  output, 2: not implemented, 3: a mask not of characters).  In UTF-8 mode, `replace` is done by a
+  output, 2: not implemented, 3: a mask not of characters).
+  `--report-input-errors` adds the count of maximal subparts and the first offset
+  to the standard error (every mode; the same scan, `kernel::UTF8_FileErrors`),
+  and `--check-input` reports them without a transform (status 4 if there are
+  any).  QA/xlit_input_errors_test.py checks every path against the input
+  corrected in Python.  In UTF-8 mode, `replace` is done by a
   scan of the basis bit streams (`ScanSpanReplaceKernel`, via
   `kernel::WellFormedUTF8Scan`): the text between the ill-formed subparts is copied
   in one piece (a memcpy of whole blocks while the output is aligned with the

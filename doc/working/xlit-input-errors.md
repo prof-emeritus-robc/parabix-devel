@@ -170,6 +170,18 @@ threads, `-segment-size=4`: the output equals the transform of the prefix.
 QA/xlit_thai_break_test.py forced Unicode mode by `--input-errors=abort`; it now
 uses `--utf8-mode=0`.
 
+Steps 6 and 7: `--report-input-errors` (standard error, every mode: "K maximal
+ill-formed UTF-8 subparts, the first at byte X (N bytes), replaced by U+FFFD" /
+"dropped", or "well-formed UTF-8 (N bytes)") and `--check-input [<file>]`
+(standard output, no transform, status 0 or 4), both by `kernel::UTF8_Errors` /
+`UTF8_FileErrors` (a C++ scan, ASCII eight bytes at a time) in `finishOutput` and
+`checkInput`.  QA/xlit_input_errors_test.py (ctest `xlit_input_errors_test`):
+UTF-8 rules, direct, Unicode mode and ICU paths x 3 modes against Python's
+correction, abort from the standard input, both options; 3.8 s cold, 0.85 s
+warm; `--extended-testing` adds the other 13 cases of the survey (42 s).  Against
+the installed xlit of 2026-12-09 it reports 15 failures (the bugs of steps 1-5
+and the missing options).
+
 Not measured: the cost of the repair now added to
 Unicode mode (on clean text the repair kernels were about 1% of the cycles of
 Cyrillic-Latin's pipeline in the drop-repair measurements of 2026-12-10, commit

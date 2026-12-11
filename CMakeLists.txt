@@ -1186,6 +1186,11 @@ add_test(
   COMMAND python3 xlit_utf8_masks_test.py ${BIN_DIR}/xlit)
 
 add_test(
+  NAME xlit_input_errors_test
+  WORKING_DIRECTORY ${QA_DIR}
+  COMMAND python3 xlit_input_errors_test.py ${BIN_DIR}/xlit)
+
+add_test(
   NAME xlit_hybrid_test
   WORKING_DIRECTORY ${QA_DIR}
   COMMAND python3 xlit_hybrid_test.py ${BIN_DIR}/xlit)

@@ -229,6 +229,33 @@ output was compared in every run.
   It has 49.5% of all cycles, of which SYNC is 55.1%: other threads queue
   for it.
 
+**Steady state (step 5).** Three transforms, at 4 threads, with K = 0, 1, 2
+(nat-el and nat-vi only) and 4: `Hani-Latn` on nat-zh, and two dense cases,
+`Greek-Latin` on nat-el and `Latin-ASCII` on nat-vi. The output was identical
+to the uncapped output in every run.
+
+A root that takes exactly its cap in a segment is not necessarily held back.
+At K = 1, the kernels after the source take exactly one segment's worth,
+because the source delivers exactly that. So the measure is the share of each
+root's strides that run after the source's last segment, compared with K = 0.
+
+| corpus | segments K = 0 / 1 / 4 | mean late share, K = 0 | roots whose late share grows by over 5 points, K = 1 / 2 / 4 |
+|---|---|---|---|
+| nat-zh | 1250 / 2472 / 1542 | 71.6% | 0 / – / 0 |
+| nat-el | 1285 / 3420 / 1784 | 76.6% | 9 / 0 / 0 |
+| nat-vi | 1263 / 2424 / 1511 | 40.1% | 20 / 0 / 0 |
+
+- **K = 1 throttles the dense corpora.** `RunStarts+CMCompressed`,
+  `PopCountB128` and the roots of the focused stage behind them push 8.5%
+  (nat-el) and 12.5% (nat-vi) of their strides past the end of the input.
+  Their real rate exceeds the dataflow estimate.
+- **K = 2 and K = 4 throttle nothing** on any of the three corpora.
+- **The backlog is not peculiar to nat-zh.** Uncapped, 40–77% of the roots'
+  strides run after the source's last segment, on the dense corpora too. Which
+  stage holds them back has not been traced; the roots K = 1 throttles
+  (`RunMerge`, `streamMerge`) suggest the focused stages again. The cap's gain
+  may extend to them. Their speed has not been measured.
+
 ## 7. Risks and open questions
 
 - **The final-segment logic for capped roots with non-constant inputs is

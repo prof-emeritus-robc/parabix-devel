@@ -204,7 +204,7 @@ static cl::opt<cl::boolOrDefault> RepairByScan("repair-by-scan",
              "(kernel::WellFormedUTF8).  By default, with --input-errors=replace (the scan is faster up to about 1% "
              "ill-formed bytes: doc/xlit.md); --repair-by-scan also for --input-errors=drop (where it is a fused filter "
              "that copies the text until the first error; about as fast as the filter), --repair-by-scan=0 never"),
-    cl::init(cl::BOU_UNSET), cl::cat(XlitStrategyOptions));
+    cl::init(cl::boolOrDefault::BOU_UNSET), cl::cat(XlitStrategyOptions));
 static cl::opt<bool> NormalizationPeephole("normalization-peephole",
     cl::desc("Omit a normalization step (NFD or NFC) whose result the next step normalizes again (NFD, NFC, NFKD or NFKC, "
              "over the same characters or more, a set closed under canonical equivalence), across the transforms invoked: "
@@ -664,8 +664,8 @@ static StreamSet * BytesOf(PipelineBuilder & P, StreamSet * BasisBits) {
 //  bits, from the basis bits of the input (with --repair-by-scan, by a scan of the
 //  basis bits that copies the text between the errors, as kernel::WellFormedUTF8Scan).
 static StreamSet * wellFormedBasis(PipelineBuilder & P, StreamSet * Basis) {
-    const bool scan = (RepairByScan == cl::BOU_UNSET) ? (codegen::UTF8Errors == codegen::UTF8ErrorMode::UseReplacementChar)
-                                                      : (RepairByScan == cl::BOU_TRUE);
+    const bool scan = (RepairByScan == cl::boolOrDefault::BOU_UNSET) ? (codegen::UTF8Errors == codegen::UTF8ErrorMode::UseReplacementChar)
+                                                      : (RepairByScan == cl::boolOrDefault::BOU_TRUE);
     if (scan && codegen::UTF8Errors != codegen::UTF8ErrorMode::Abort) {
         return kernel::WellFormedUTF8Scan(P, Basis);
     }

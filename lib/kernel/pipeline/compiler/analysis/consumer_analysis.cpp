@@ -135,7 +135,9 @@ redo_inout_check:
             assert (consumer > 0);
             lc = std::max(lc, consumer);
             const BufferPort & I = mBufferGraph[input];
-            allConsumersFixedRate &= I.isFixed();
+            // A deferred consumer sets its consumed count itself, possibly within a block:
+            // the writable space must then be computed from the block that holds it.
+            allConsumersFixedRate &= I.isFixed() && !I.isDeferred();
             const auto flags = (KernelPartitionId[consumer] == partId) ? ConsumerEdge::None : ConsumerEdge::UpdateConsumedCount;
             add_edge(id, consumer, ConsumerEdge{I.Port, 0, flags}, mConsumerGraph);
         }

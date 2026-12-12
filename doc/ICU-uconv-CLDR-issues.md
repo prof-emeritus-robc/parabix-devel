@@ -53,9 +53,15 @@ Latn-Kana and Latn-Hira (8 lines each) and the ten Latin to Indic transforms
 xlit's (a variable of one character within a set, `16be23054`; before
 contexts matched against the unconverted text in groups over
 `--whole-group-rules`, `af15fa6d2`) and now agree. ICU4C has no Any-CaseFold
-(`U_INVALID_ID`); ICU4J's agrees with xlit. xlit does not implement Any-Name,
-Name-Any, Any-BreakInternal, and so Thai-Latn, nor Latn-Grek (87 rules not
-implementable).
+(`U_INVALID_ID`); ICU4J's agrees with xlit. xlit implements every transform
+of the registry except a general Any-BreakInternal (ICU's dictionary-based word
+breaking, for any script). Thai-Latn's Any-BreakInternal step, within its
+filter of Thai characters, is implemented by xlit's own Thai word-break kernels
+(below, and [xlit.md](xlit.md) §8), so Thai-Latn is implemented. Any-Name,
+Name-Any, Thai-Latn and Latn-Grek are not in this comparison;
+[xlit-ICU-comparison.md](xlit-ICU-comparison.md) compares them too: Any-Name
+differs from ICU on two code point labels (below), and Thai-Latn gives ICU4C's
+output.
 
 - **ICU4C ignores a global filter when the rules make a single rule set.** A
   global filter (`:: [set] ;` before the rules) restricts the whole transform
@@ -1100,11 +1106,11 @@ its own.
   one or two kana or another character, each alone and followed by every
   sequence of one to four marks. With fixes 1–3, ICU4C and xlit agree on
   all of them, and 456 change. Fix 4 changes 180 more (after ヤ, ユ, ヨ, small
-  ャ, ュ, ョ, ッヤ and ンヤ), checked with ICU4C only:
-  xlit does not implement `y?` in a copied capture. xlit also does not accept
-  `ヽ $voice?` in the dj and dz rules ("its text is not a fixed-length
-  sequence of characters"), although it does in 321, 322, 323 and 325;
-  written as two rules (`{ヽ$voice` then `{ヽ`), they mean the same.
+  ャ, ュ, ョ, ッヤ and ンヤ); with fixes 1–4, ICU4C and xlit agree on all of
+  them too (2026-12-12). xlit does not accept `ヽ $voice?` in the dj and dz
+  rules ("its text is not a fixed-length sequence of characters"), although
+  it does in 321, 322, 323 and 325; written as two rules (`{ヽ$voice` then
+  `{ヽ`), they mean the same, and so they are written for xlit.
   (`[$consonant-y]` is a malformed set to ICU: U_MALFORMED_SET, and
   U_MEMORY_ALLOCATION_ERROR within a segment; `[$consonant-[y]]` is the
   difference.) *Not fixed locally* (2026-12-09).
@@ -1150,7 +1156,8 @@ surrogates. In Unicode mode (`--utf8-mode=0`), `kernel::HexAnyPipeline` does
 
 xlit applies `--input-errors` (`abort`, `drop`,
 `replace`, the default; `codegen::UTF8Errors`) to its input
-before anything else: `kernel::WellFormedUTF8` in UTF-8 mode, and the
+before anything else: in UTF-8 mode `kernel::WellFormedUTF8Scan` (with
+`replace`, by default: `--repair-by-scan`) or `kernel::WellFormedUTF8`, and the
 decoding of UTF-8 in Unicode mode (with `abort`, `WellFormedUTF8`
 there too). The Hex-Any transforms treat two kinds of results of decoding an
 escape as bad input too, and apply the same setting to them:
@@ -1173,7 +1180,7 @@ Hex-Any/C decodes both forms, and both kinds of bad input apply to it.
 |------------------|------------------------------------------------|
 | `replace`        | the whole escape becomes one U+FFFD            |
 | `drop`           | the whole escape is deleted                    |
-| `abort`          | the text before the escape is kept, nothing after (exit status 0, as for ill-formed UTF-8) |
+| `abort`          | the text before the escape is kept, nothing after (exit status 0, not reported; ill-formed UTF-8 is reported, with exit status 4) |
 
 ICU instead deletes an escape beyond U+10FFFF always, and leaves an isolated
 surrogate in its UTF-16 text, so that its output is whatever the converter

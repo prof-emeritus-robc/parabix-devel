@@ -10,10 +10,10 @@ of xlit and uconv; §5 has the figures of each transform. Measured
 ## 1. Summary
 
 - **Correctness.** Of the 452 transforms measured, xlit gives the output of
-  ICU4C or of ICU4J, or both, for 442; they agree on 447 of the 451 both
-  have. Every other difference is a documented ICU issue, where ICU's output
-  is not what the rules specify (doc/ICU-uconv-CLDR-issues.md): 10
-  transforms where both ICUs depart from the rules, and Hira-Latn,
+  ICU4C or of ICU4J, or both, for 442; ICU4C and ICU4J agree on 447 of the
+  451 both have. Every other difference is a documented ICU issue, where
+  ICU's output is not what the rules specify (doc/ICU-uconv-CLDR-issues.md):
+  10 transforms where both ICUs depart from the rules, and Hira-Latn,
   Latn-Ethi/SERA (ICU4C) and Thai-Latn (ICU4J), where one does. Against
   uconv, the outputs are identical for 388 of the 447 transforms uconv
   knows; the other 59 differ by uconv's lines mode (36), ICU's own data
@@ -25,7 +25,9 @@ of xlit and uconv; §5 has the figures of each transform. Measured
   least 5 times as fast, 151 at least 10 times. Run one after another, the
   447 take uconv 1079 s and xlit 107 s. With the start-up left out, where
   the run is long enough to tell (149 transforms), xlit is 13.7 times as
-  fast. Four threads are about twice as fast as one (geometric mean 1.97).
+  fast: the speedup to expect on very large inputs, where the start-up
+  becomes insignificant. Four threads are about twice as fast as one
+  (geometric mean 1.97).
 - **Start-up.** A warm start takes 0.066 s (median). A cold start, which
   compiles the transform's kernels, takes 5.7 s (median; up to 70 s for
   Hant-Latn), longer than uconv's whole run for 406 transforms; the
@@ -44,7 +46,8 @@ of xlit and uconv; §5 has the figures of each transform. Measured
   ICU's dictionary-based word breaking, which it does not offer as a
   transform of its own: Thai-Latin's use of it is implemented natively
   (doc/xlit.md §8), so Thai-Latn is measured, and Any-BreakInternal is not.
-- **ICU4C** 79.1 (`Transliterator::createFromRules`) and **ICU4J** 79.1
+- **ICU4C** 79.1 (`Transliterator::createFromRules`,
+  `tools/ldml/ICU4CRun.cpp`) and **ICU4J** 79.1
   (`Transliterator.createFromRules`, `tools/ldml/ICU4JRun.java`), with the
   rules of `third_party/cldr`; the transforms a transform's rules invoke are
   registered from their rules first. Not timed.
@@ -94,7 +97,7 @@ cores), 24 GB, macOS 14.6.1, with nothing else running.
 | warm | the same with the kernels in the object cache |
 | 1t, 4t | xlit `-thread-num=1` / `4` on the input, wall time (warm start-up included) |
 | speedup 4t | uconv ÷ 4t |
-| speedup limit | uconv ÷ (4t − the warm time of 4 threads): the speedup with the start-up left out; shown where 4t is more than twice the warm time |
+| speedup limit | uconv ÷ (4t − the warm time of 4 threads): the speedup with the start-up left out, the most to expect on very large inputs, where the start-up becomes insignificant; shown where 4t is more than twice the warm time |
 
 Three passes, each measuring every transform once with the programs run
 back to back (uconv, then xlit), at 22:00, 01:00 and 02:30, so that a busy
@@ -114,11 +117,17 @@ From the source tree:
 
 ```
 A=(--out <dir> --xlit /usr/local/bin/xlit --icu4j-jar ~/icu4j/icu4j-79.1.jar
+   --icu4c-prefix ~/icu-79.1/install
    --uconv ~/icu-79.1/uconv-fixed/uconv --uconv-tag ICU-22413)
-python3 tools/ldml/xlit_icu_survey.py run --pass 1 "${A[@]}"     # also 2, 3
-python3 tools/ldml/xlit_icu_survey.py compare --compare-threads 4 "${A[@]}"
-python3 tools/ldml/xlit_icu_survey.py report "${A[@]}" --doc doc/xlit-ICU-comparison.md
+python3 tools/ldml/xlit_survey.py run --pass 1 "${A[@]}"     # also 2, 3
+python3 tools/ldml/xlit_survey.py compare --compare-threads 4 "${A[@]}"
+python3 tools/ldml/xlit_survey.py report "${A[@]}" --doc doc/xlit-ICU-comparison.md
 ```
+
+`ICU4CRun.cpp` and `ICU4JRun.java` take the same commands; the survey
+compiles them against the ICU of `--icu4c-prefix` and `--icu4j-jar`. (The
+ICU4C runs of December 2026 were made through xlit's former ICU back end;
+ICU4CRun gives the same outputs, checked on 26 transforms.)
 
 The outputs of uconv, ICU4C and ICU4J (SHA-256, sizes, times) are recorded
 in `QA/xlit/TestOutput` (`uconv-79.1+ICU-22413`, `ICU4C-79.1`,
@@ -127,7 +136,7 @@ in `QA/xlit/TestOutput` (`uconv-79.1+ICU-22413`, `ICU4C-79.1`,
 ## 3. Correctness and consistency
 
 The outputs are compared by SHA-256, each pair of the four. Where two
-differ, `xlit_icu_survey.py compare` looks for the cause by trying other
+differ, `xlit_survey.py compare` looks for the cause by trying other
 outputs until two match: xlit with `--lines`; ICU4J in place of ICU4C; and
 ICU on uconv's lines or with ICU's own data in place of the rules. The
 table counts the transforms of each comparison by the cause found:
@@ -234,10 +243,13 @@ Notes:
   Hant-Latn, which xlit runs in 1.5–1.7 s (their outputs differ: the filter
   issue of §3). These three also have the longest warm start-up (1.2–1.5 s)
   and cold start-up (up to 70 s).
-- *Speedup limit.* Most inputs take xlit little longer than its start-up:
-  for 298 transforms 4t is less than twice the warm time, and uconv ÷
-  (4t − warm) would divide by a small, noisy difference. It is shown for the
-  149 others.
+- *Speedup limit.* xlit's start-up is a fixed cost, while uconv's time and
+  xlit's run time both grow with the input. On a very large input the start-up
+  becomes insignificant, and the speedup approaches uconv ÷ (4t − warm): the
+  speedup limit is the most to expect there, the 4t speedup what a 20 MB input
+  gives. On 20 MB, most inputs take xlit little longer than its start-up: for
+  298 transforms 4t is less than twice the warm time, and uconv ÷ (4t − warm)
+  would divide by a small, noisy difference. It is shown for the 149 others.
 - The speed of a transform whose outputs differ (§3) compares what each
   program does with the transform, not the same output.
 

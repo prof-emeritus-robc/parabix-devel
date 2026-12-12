@@ -6,7 +6,9 @@
 #  transform and input, so that the surveys run each of them once.
 #
 #  A directory per tool and version, <root>/<tool dir>-<version> (root default
-#  QA/xlit/TestOutput): uconv-<ICU version of uconv --version>,
+#  QA/xlit/TestOutput): uconv-<ICU version of uconv --version>[+<tag>] (the
+#  tag naming a modified uconv, e.g. uconv-79.1+ICU-22413 for the uconv of
+#  ICU 79.1 with the fix of ICU-22413; --uconv-tag of the surveys),
 #  ICU4C-<ICU version of xlit --version> (the ICU xlit --use-ICU loads) and
 #  ICU4J-<Implementation-Version of the jar>.  In each, one file per
 #  transform, <standard name>.json ('/' in the name written as '%', as
@@ -29,9 +31,17 @@
 #       "min_time": the least wall time (s) of the timed runs that gave this
 #               output (absent if no run of it was timed),
 #       "timings": the number of those runs,
+#       "times": [[<wall time>, <when>], ...]: those runs (those made since
+#               the cache recorded them),
 #       "tool_path", "when": the program that made it, and when}
 #  or, for a run that failed, {"tool", "args", "input", ..., "error": <text>}
 #  and, for a timeout, "timeout": <s> (reused only with a timeout no longer).
+#
+#  A uconv directory records the uconv whose runs it holds, in uconv.json
+#  ({"path", "sha"}: the binary and its digest); runs of another binary are
+#  refused (a modified uconv reports the version of the ICU it is built on:
+#  give it a tag of its own).  A directory made before uconv.json is taken to
+#  be of the binary of its runs' tool_path.
 #
 #  Beyond the transform, the input and the version, the cache does not know
 #  what the runs depend on (for icu4c and icu4j, the CLDR rules of the source
@@ -55,12 +65,12 @@ TOOL_DIRS = {'uconv': 'uconv', 'icu4c': 'ICU4C', 'icu4j': 'ICU4J'}
 
 
 #  The versions of the tools.
-def uconv_version(uconv):
+def uconv_version(uconv, tag=None):
     out = subprocess.run([uconv, '--version'], capture_output=True, text=True).stdout
     m = re.search(r'ICU (\d+(?:\.\d+)*)', out)
     if m is None:
         raise RuntimeError('%s --version: no ICU version' % uconv)
-    return m.group(1)
+    return m.group(1) + ('+' + tag if tag else '')
 
 
 def xlit_icu_version(xlit):
@@ -124,9 +134,11 @@ class RunCache:
     #  versions: tool -> a function giving its version (called once, when the
     #  tool's runs are first wanted).  refresh: the transforms whose runs are
     #  not taken from the cache (each made again once, by this process, then
-    #  cached as usual).
-    def __init__(self, versions, directory=CACHE_DIR, refresh=()):
+    #  cached as usual).  uconv: the path of the uconv (checked against the
+    #  uconv.json of its directory).
+    def __init__(self, versions, directory=CACHE_DIR, refresh=(), uconv=None):
         self.root = directory
+        self.uconv = uconv
         self.versions = dict(versions)
         self.dirs = {}
         self.refresh = set(refresh)
@@ -138,8 +150,37 @@ class RunCache:
         if tool not in self.dirs:
             d = os.path.join(self.root, version_dir(tool, self.versions[tool]()))
             os.makedirs(d, exist_ok=True)
+            if tool == 'uconv' and self.uconv is not None:
+                self._check_uconv(d)
             self.dirs[tool] = d
         return self.dirs[tool]
+
+    #  Refuses a uconv directory of another uconv binary (see uconv.json above).
+    def _check_uconv(self, d):
+        path = os.path.realpath(self.uconv)
+        sha = digest(path)[0]
+        ident = os.path.join(d, 'uconv.json')
+        if os.path.exists(ident):
+            with open(ident) as f:
+                known = json.load(f)
+            if known['sha'] != sha:
+                raise RuntimeError('%s holds the runs of %s (sha %s), not of %s (sha %s): '
+                                   'give a modified uconv a tag of its own (--uconv-tag)' % (
+                                       d, known['path'], known['sha'], path, sha))
+            return
+        made_by = set()
+        for fn in os.listdir(d):
+            if fn.endswith('.json'):
+                with open(os.path.join(d, fn), encoding='utf-8') as f:
+                    made_by |= {os.path.realpath(e['tool_path']) for e in json.load(f).get('runs', [])
+                                if e.get('tool_path')}
+        if made_by - {path}:
+            raise RuntimeError('%s holds runs of %s, not of %s: give a modified uconv a tag of its own '
+                               '(--uconv-tag), or record the binary in %s' % (
+                                   d, ', '.join(sorted(made_by)), path, ident))
+        with open(ident, 'w') as f:
+            json.dump(dict(path=path, sha=sha), f, indent=1)
+            f.write('\n')
 
     def path(self, name, tool):
         return os.path.join(self.dir(tool), file_name(name) + '.json')
@@ -225,17 +266,19 @@ class RunCache:
                 if m['error'].startswith('timeout') and timeout is not None:
                     new['timeout'] = timeout
             else:
-                new.update(sha=m['sha'], bytes=m['bytes'], timings=0)
+                new.update(sha=m['sha'], bytes=m['bytes'], timings=0, times=[])
                 if e is not None and e.get('sha') == m['sha']:
                     if 'min_time' in e:
                         new['min_time'] = e['min_time']
                     new['timings'] = e.get('timings', 0)
+                    new['times'] = e.get('times', [])
                 elif e is not None and 'sha' in e:
                     print('  cache: %s %s %s: output changed (%s -> %s); earlier times dropped' % (
                         name, tool, ' '.join(args), e['sha'], m['sha']), flush=True)
                 if timed and m.get('time') is not None:
                     new['min_time'] = min(m['time'], new.get('min_time', m['time']))
                     new['timings'] += 1
+                    new['times'].append([m['time'], now])
             new.update(tool_path=tool_path, when=now)
             if e is not None:
                 data['runs'][data['runs'].index(e)] = new

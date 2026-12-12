@@ -20,7 +20,9 @@
 //  into the pieces uconv -x transliterates separately (each ending after a
 //  line end or one of the many characters uconv's test takes for one, that
 //  character included; see "uconv" in doc/ICU-uconv-CLDR-issues.md), each piece
-//  transliterated as a text of its own and the results concatenated.
+//  transliterated as a text of its own and the results concatenated; or
+//  "paragraphs": the same with the pieces of a uconv with the fix of
+//  ICU-22413 (each ending after CR, LF, CR LF, U+0085, U+2028 or U+2029).
 //  A transform that cannot be made writes the reason to output + ".err".
 
 import com.ibm.icu.text.Transliterator;
@@ -53,14 +55,19 @@ public class ICU4JRun {
         return c == 0x000A || c == 0x000D || c == 0x0085 || (c & 0x2028) == 0x2028;
     }
 
-    static void applyPieces(Transliterator t, String input, String output) throws IOException {
+    //  The ends of the pieces of a uconv with the fix of ICU-22413.
+    static boolean paragraphEnd(char c) {
+        return c == 0x000A || c == 0x000D || c == 0x0085 || c == 0x2028 || c == 0x2029;
+    }
+
+    static void applyPieces(Transliterator t, String input, String output, boolean fixed) throws IOException {
         String text = read(input);
         try (BufferedWriter w = Files.newBufferedWriter(Paths.get(output), StandardCharsets.UTF_8)) {
             int start = 0;
             for (int i = 0; i < text.length(); ) {
                 char c = text.charAt(i++);
                 //  (CR LF is one line end: the piece ends after the LF.)
-                if (uconvCut(c) && !(c == 0x000D && i < text.length() && text.charAt(i) == 0x000A)) {
+                if ((fixed ? paragraphEnd(c) : uconvCut(c)) && !(c == 0x000D && i < text.length() && text.charAt(i) == 0x000A)) {
                     w.write(t.transliterate(text.substring(start, i)));
                     start = i;
                 }
@@ -70,8 +77,8 @@ public class ICU4JRun {
     }
 
     static void apply(Transliterator t, String input, String output, String mode) throws IOException {
-        if (mode.equals("pieces")) {
-            applyPieces(t, input, output);
+        if (mode.equals("pieces") || mode.equals("paragraphs")) {
+            applyPieces(t, input, output, mode.equals("paragraphs"));
             return;
         }
         String text = read(input);

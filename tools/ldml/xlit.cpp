@@ -56,26 +56,8 @@
 //      filters (:: [set] ;) and filtered transform rules (:: [set] ID ;):
 //      the filter is computed once, as a mask of the positions of the text
 //      where the transform may change characters (see RulePipelineBuilder).
-//  Any other known name is applied by ICU (if xlit is built with it, see
-//  tools/ldml/CMakeLists.txt), or with --use-ICU=0 reported with its canonical
-//  name as not yet implemented.
-//
-//  --use-ICU=0|<regex>: the transforms applied by ICU (tools/ldml/
-//  icu_transform.cpp).  With a regular expression, the transform given, and the
-//  transforms that its rules invoke (:: X ;), are applied by ICU where their
-//  names (canonical, alias, or as given) match it, and a rules file
-//  (--rules-file) where its path matches it; by default (and with a regular
-//  expression), so are those xlit does not implement; with 0, none.
-//  ICU makes a transform from the rules of its CLDR file, as xlit reads them,
-//  with the transforms its rules invoke from their files too (registered with
-//  ICU under the names by which they are invoked), and a built-in transform is
-//  ICU's own.  A transform whose own rules xlit implements, but not all the
-//  transforms they invoke, is applied in stages: the runs of its steps by xlit
-//  pipelines, the transforms invoked by ICU, each on the output of the one
-//  before (through temporary files), on each run of the text within the
-//  transform's filter (as ICU applies all its steps to each run).  (Only the
-//  transforms invoked directly are applied in stages: one that invokes another
-//  not implemented is applied by ICU as a whole.)
+//  Any other known name is reported, with its canonical name, as not yet
+//  implemented.
 
 #include <cctype>
 #include <fcntl.h>
@@ -162,9 +144,7 @@
 #include <ucd/data/PropertyObjects.h>
 #include <ucd/algo/normalization.h>
 #include <ucd/data/PropertyObjectTable.h>
-#include "icu_transform.h"
 #include "xlit_phases.h"
-#include <regex>
 #include <functional>
 #include <optional>
 
@@ -330,19 +310,6 @@ static cl::opt<bool> UTF8Mode("utf8-mode",
 static cl::opt<unsigned> MuxClassKernels("mux-class-kernels",
     cl::desc("The number of kernels computing the classes of multiplexed mapping numbers (0: with the other classes)"),
     cl::init(3), cl::cat(XlitStrategyOptions), cl::Hidden);
-//  (Only --use-ICU=0 or --use-ICU=<regex> matching a transform the run applies;
-//  anything else is an argument error, see checkUseICU.  ValueOptional, so that
-//  a bare --use-ICU is that error, rather than taking the next argument as its
-//  pattern, which would silently select nothing.)
-static cl::opt<std::string> UseICU("use-ICU", cl::desc("The transforms applied by ICU (if xlit is built with it): --use-ICU=0 for "
-                                   "none, or --use-ICU=<regex> matching the names of transforms (the transform given, and those "
-                                   "its rules invoke), or the path of a rules file; it must match at least one of them.  Without "
-                                   "the option, the transforms xlit does not implement are applied by ICU"),
-                                   cl::init(""), cl::ValueOptional, cl::cat(XlitOptions));
-static cl::opt<bool> NativeThaiBreak("native-thai-break",
-                                     cl::desc("Apply Any-BreakInternal within a filter of Thai's scope (Thai-Latin's) by xlit's "
-                                              "own kernels (kernel.unicode.thai, ICU4C's results), not by ICU (default on)"),
-                                     cl::init(true), cl::cat(XlitStrategyOptions));
 static cl::opt<bool> Lines("lines", cl::desc("Transform each line of the input as a text of its own (as the cases of the CLDR test "
                                              "data), in one run over the whole input, each line a region of a mask (region "
                                              "scope: see --plan --lines); the steps ICU applies, line by line"),
@@ -1019,22 +986,16 @@ static bool isImplementedBuiltIn(const std::string & canonicalName) {
                        [&](const std::pair<std::string, Transform> & p) {return p.first == canonicalName;});
 }
 
-//  The built-in transforms that xlit applies by ICU, whenever they are called
-//  for (by name, or as stages of the transforms whose rules invoke them), if
-//  xlit is built with ICU (unless --use-ICU=0): planned as implementable.
-static bool isICUBuiltIn(const std::string & canonicalName) {
-    return canonicalName == "Any-BreakInternal" && UseICU != "0" && xlit::ICUTransform::available();
-}
-
 //  Whether a step invokes Any-BreakInternal within a filter of Thai's scope
 //  (kernel::ThaiBreakScope: its own filter within that of the transform a
 //  whose step it is), where xlit's kernels (kernel.unicode.thai) give ICU4C's
-//  result: then applied by them, in UTF-8 mode (or Unicode mode), rather than
-//  by ICU.  The builders decide by the same test, for the step they apply.
+//  result: then applied by them, in UTF-8 mode (or Unicode mode); elsewhere,
+//  Any-BreakInternal is not implemented.  The builders decide by the same
+//  test, for the step they apply.
 //  (Without a registry, the step names the transform by its canonical name.)
 static bool nativeThaiBreak(const ldml::TransformRegistry * registry, const ldml::TransformStep & step,
                             const TransformAnalysis * a) {
-    if (!NativeThaiBreak || step.kind != ldml::TransformStep::Kind::Transform) return false;
+    if (step.kind != ldml::TransformStep::Kind::Transform) return false;
     const ldml::TransformEntry * const used = registry ? registry->lookup(step.transform.getText()) : nullptr;
     const std::string name = used ? used->canonicalName : step.transform.getText();
     if (name != "Any-BreakInternal") return false;
@@ -1102,7 +1063,7 @@ const TransformAnalysis & TransformAnalyzer::analyze(const ldml::TransformEntry 
         return mResults.emplace(name + " (recursive)", std::move(a)).first->second;
     }
     if (entry->isBuiltIn()) {
-        a.implementable = isImplementedBuiltIn(name) || isICUBuiltIn(name);
+        a.implementable = isImplementedBuiltIn(name);
         if (!a.implementable) a.problems.push_back("built-in transform " + name + " is not implemented");
         return mResults.emplace(name, std::move(a)).first->second;
     }
@@ -1437,10 +1398,6 @@ bool TransformAnalyzer::evaluateFunction(const ldml::TransformID & transform, co
     } else {
         if (chars.count() > 4096) {
             reason = "the capture has too many characters to evaluate " + name + " on";
-            return false;
-        }
-        if (isICUBuiltIn(name)) {
-            reason = name + " is applied by ICU, not evaluated";
             return false;
         }
         const TransformAnalysis & a = analyze(entry);
@@ -1903,8 +1860,7 @@ static void printPlan(const std::string & label, const TransformAnalysis & a,
         if (step.kind == ldml::TransformStep::Kind::Transform) {
             toolio::out() << "  transform " << (step.filter ? ldml::printUnicodeSet(step.filter) + " " : "")
                          << step.transform.getText()
-                         << (nativeThaiBreak(nullptr, step, &a) ? " (by xlit's Thai kernels)"
-                             : isICUBuiltIn(step.transform.getText()) ? " (applied by ICU)" : "")
+                         << (nativeThaiBreak(nullptr, step, &a) ? " (by xlit's Thai kernels)" : "")
                          << (transformNote ? transformNote(step) : "") << "\n";
             continue;
         }
@@ -12289,7 +12245,7 @@ static bool canonicallyClosed(const UCD::UnicodeSet & set) {
 //  invoked: the remaining steps of the plans being applied (the frames, shared
 //  by the builders of UTF-8 and Unicode modes), and the first steps of the
 //  transforms they invoke; only Null is passed over, and anything not applied
-//  by the regular plan (shape groups, ICU, a transform not implementable)
+//  by the regular plan (shape groups, a transform not implementable)
 //  ends the search, as does the end of the plans of the pipeline.
 struct NormalizationFrames {
     struct Frame {
@@ -12573,10 +12529,6 @@ public:
         strings = mSelectorStrings;
         return selectors;
     }
-    //  The built-in transforms applied by ICU (see isICUBuiltIn) left out, as
-    //  stages of no kernels (for --kernel-counts: a transform that invokes them
-    //  runs them as ICU stages, outside its pipelines).
-    void omitICUBuiltIns() {mOmitICUBuiltIns = true;}
     //  The lines of U21 as regions (see --lines and regionScope): a mask
     //  of region scope, outside every filter, of the characters other than the
     //  line feeds, which pass through unchanged.
@@ -12849,7 +12801,6 @@ private:
     unsigned mDepth = 0;
     std::vector<GroupCount> mGroupCounts;
     std::vector<std::string> mStaticLoopGroups;
-    bool mOmitICUBuiltIns = false;
     //  The step being applied invokes Any-BreakInternal within a filter of
     //  Thai's scope: applied by xlit's Thai kernels (see nativeThaiBreak).
     bool mNativeThaiBreak = false;
@@ -13014,7 +12965,7 @@ Staged RulePipelineBuilder::thaiBreak(StreamSet * U21) {
 StreamSet * RulePipelineBuilder::builtIn(const std::string & name, StreamSet * U21) {
     PipelineBuilder & P = mP;
     if (name == "Any-BreakInternal" && mNativeThaiBreak) return inStep(thaiBreak(U21));
-    if (name == "Any-Null" || (mOmitICUBuiltIns && isICUBuiltIn(name))) return U21;
+    if (name == "Any-Null") return U21;
     if (mFrames->omit(name, mRegistry, mAnalyzer)) return U21;
     if (const UCD::UnicodeSet * scope = mFrames->orderingScope(name, mRegistry)) {
         mFrames->input(name, mRegistry);    // (the step is applied: its output is in NFD)
@@ -16534,7 +16485,6 @@ static const TransformAnalyzer::ShapeChoice & shapeChoice(const ldml::TransformR
         StreamSet * const U21 = U21_Of(P, BasisOf(P, ByteStream));
         const size_t base = P.getNumOfKernelCalls();
         RulePipelineBuilder builder(P, registry, analyzer);
-        builder.omitICUBuiltIns();
         build(builder, U21);
         return P.getNumOfKernelCalls() - base;
     };
@@ -17772,7 +17722,6 @@ static size_t regularFusedKernels(const TransformAnalysis & a, size_t i, bool ut
         builder.applyAnalysis("Count", segment, BasisOf(P, ByteStream));
     } else {
         RulePipelineBuilder builder(P, *SelectionRegistry, analyzer);
-        builder.omitICUBuiltIns();
         builder.applyAnalysis(segment, U21_Of(P, BasisOf(P, ByteStream)));
     }
     return counts.emplace(key, FusedRulesConstructed - before).first->second;
@@ -21498,7 +21447,6 @@ static int printKernelCounts(const ldml::TransformRegistry & registry, Transform
         return 0;
     }
     RulePipelineBuilder builder(P, registry, analyzer);
-    builder.omitICUBuiltIns();
     if (entry->canonicalName == "Any-CaseFold") {
         const size_t kernels = P.getNumOfKernelCalls();
         directPipeline(P, Transform::CaseFold, ByteStream);
@@ -21576,7 +21524,6 @@ static TransformFunctionType generateRulePipelineFromAnalysis(CPUDriver & driver
 struct RegionScope {
     std::string problem;
     bool bounded = false;
-    bool icu = false;           // with steps (or the whole) applied by ICU, line by line (step 11)
     bool supported() const {return problem.empty();}
 };
 
@@ -21590,14 +21537,7 @@ static RegionScope regionScope(const ldml::TransformRegistry & registry, Transfo
         scope.problem = p;
         return scope;
     };
-    //  (Applied by ICU as a whole, if it is available: line by line.)
-    if (!a.implementable) {
-        if (UseICU != "0" && xlit::ICUTransform::available()) {
-            scope.icu = true;
-            return scope;
-        }
-        return fail("not implementable by the regular plan");
-    }
+    if (!a.implementable) return fail("not implementable by the regular plan");
     auto revisits = [](const ldml::RuleSide * result) {
         if (result == nullptr || !result->hasCursor()) return false;
         if (result->getCursorOffset() != 0) return true;
@@ -21612,7 +21552,6 @@ static RegionScope regionScope(const ldml::TransformRegistry & registry, Transfo
             const RegionScope inner = regionScope(registry, analyzer, used);
             if (!inner.supported()) return fail(used->canonicalName + ": " + inner.problem);
             scope.bounded |= inner.bounded;
-            scope.icu |= inner.icu;
             continue;
         }
         //  (Insertion rules: their contexts bounded by the regions, in the
@@ -21662,12 +21601,6 @@ static RegionScope regionScope(const ldml::TransformRegistry & registry, Transfo
             "Any-Hex/Perl", "Any-CaseFold", "Hex-Any", "Hex-Any/Java", "Hex-Any/C", "Hex-Any/Perl", "Hex-Any/Unicode", "Hex-Any/XML",
             "Hex-Any/XML10", "Name-Any"};
         if (std::find(supported.begin(), supported.end(), entry->canonicalName) != supported.end()) return RegionScope();
-        //  (Applied by ICU: each line a text, in the process; see icuLinesRunner.)
-        if (isICUBuiltIn(entry->canonicalName)) {
-            RegionScope s;
-            s.icu = true;
-            return s;
-        }
         RegionScope s;
         s.problem = "the built-in " + entry->canonicalName;
         return s;
@@ -21680,173 +21613,18 @@ static void printRegionScope(const RegionScope & scope) {
     toolio::out() << "  region scope (--lines): "
                   << (!scope.supported() ? "not supported (an error with --lines): " + scope.problem
                       : scope.bounded ? "supported, one run, contexts bounded by the lines" : "supported, one run")
-                  << (scope.supported() && scope.icu ? ", the steps of ICU line by line" : "") << "\n";
+                  << "\n";
 }
 
 //  Applies a transform function to the input, in one run (with --lines, each
-//  line a region of the whole text, see regionScope, or the steps of ICU line
-//  by line, see icuLinesRunner).
+//  line a region of the whole text, see regionScope).
 static void applyToInput(const std::function<void (int)> & fn, int fd) {
     xlit::PhaseScope phase(xlit::PhaseKind::Run, "apply to the input");
     fn(fd);
 }
 
-//  The transforms applied by ICU (see --use-ICU): those whose names match the
-//  pattern, and (unless --use-ICU=0) those that xlit does not implement.
-struct ICUPolicy {
-    bool off = false;
-    std::optional<std::regex> pattern;
-    //  (Throws std::regex_error for a pattern that is not a regular expression.)
-    ICUPolicy() {
-        if (UseICU == "0") {
-            off = true;
-        } else if (!UseICU.empty()) {
-            pattern.emplace(UseICU.getValue(), std::regex::ECMAScript);
-        }
-    }
-    //  Whether a transform (by the name given, or its entry, if any) is applied by ICU by its name.
-    bool selected(const ldml::TransformEntry * e, const std::string & name) const {
-        if (!pattern) return false;
-        if (std::regex_match(name, *pattern)) return true;
-        if (e == nullptr) return false;
-        if (std::regex_match(e->canonicalName, *pattern)) return true;
-        for (const std::string & alias : e->aliases) {
-            if (std::regex_match(alias, *pattern)) return true;
-        }
-        return false;
-    }
-};
-
-//  The form of --use-ICU, checked before anything else: given, it is 0 or a
-//  regular expression (not empty, nor an option: --use-ICU <x> is an error), and
-//  a pattern needs xlit built with ICU.  Reports the error and returns false.
-static bool checkUseICUForm() {
-    if (UseICU.getNumOccurrences() == 0 || UseICU == "0") return true;
-    if (UseICU.empty() || UseICU[0] == '-') {
-        llvm::errs() << "Error: --use-ICU" << (UseICU.empty() ? "" : "=" + UseICU.getValue())
-                     << ": expected --use-ICU=0 (no ICU) or --use-ICU=<regex> (the transforms ICU applies, by name)\n";
-        return false;
-    }
-    try {
-        std::regex(UseICU.getValue(), std::regex::ECMAScript);
-    } catch (const std::regex_error & e) {
-        llvm::errs() << "Error: --use-ICU=" << UseICU << " is not a regular expression: " << e.what() << "\n";
-        return false;
-    }
-    if (!xlit::ICUTransform::available()) {
-        llvm::errs() << "Error: --use-ICU=" << UseICU << ", but xlit was built without ICU\n";
-        return false;
-    }
-    return true;
-}
-
-//  Whether the --use-ICU pattern matches a transform of the run: one of the
-//  transforms that the plan's steps invoke, or (through invoke) those that
-//  their rules invoke, by name or alias.
-static bool icuPatternMatchesInvoked(const ldml::TransformRegistry & registry, TransformAnalyzer & analyzer,
-                                     const ICUPolicy & icu, const TransformAnalysis & a,
-                                     std::set<const ldml::TransformEntry *> & seen) {
-    for (const ldml::TransformStep & step : a.plan.steps) {
-        if (step.kind != ldml::TransformStep::Kind::Transform) continue;
-        const std::string id = step.transform.getText();
-        const ldml::TransformEntry * used = registry.lookup(id);
-        if (icu.selected(used, id)) return true;
-        if (used == nullptr || used->isBuiltIn() || !seen.insert(used).second) continue;
-        if (icuPatternMatchesInvoked(registry, analyzer, icu, analyzer.analyze(used), seen)) return true;
-    }
-    return false;
-}
-
-//  A --use-ICU pattern that selects nothing is an argument error (a misspelt
-//  name would otherwise silently leave every transform to xlit).
-static bool checkUseICUMatches(const ldml::TransformRegistry & registry, TransformAnalyzer & analyzer,
-                               const std::string & label, bool matchedHere, const TransformAnalysis * a) {
-    if (UseICU.getNumOccurrences() == 0 || UseICU == "0" || matchedHere) return true;
-    const ICUPolicy icu;
-    std::set<const ldml::TransformEntry *> seen;
-    if (a != nullptr && icuPatternMatchesInvoked(registry, analyzer, icu, *a, seen)) return true;
-    llvm::errs() << "Error: --use-ICU=" << UseICU << " matches no transform of " << label
-                 << " (its name, or the transforms its rules invoke)\n";
-    return false;
-}
-
-//  The problems of a transform other than those of the transforms its rules
-//  invoke (which ICU may then apply).
-static std::vector<std::string> ownProblems(const TransformAnalysis & a) {
-    std::vector<std::string> own;
-    for (const std::string & p : a.problems) {
-        if (p.compare(0, 24, "unimplemented transform ") != 0 && p.compare(0, 18, "unknown transform ") != 0) own.push_back(p);
-    }
-    return own;
-}
-
-//  The tRule text of a transform defined by a CLDR file.
-static std::string ruleText(const ldml::TransformEntry * e) {
-    std::string text;
-    for (const std::string & part : ldml::extractTRules(readFile(e->file))) text += part + "\n";
-    return text;
-}
-
-//  Registers with ICU the transforms defined by CLDR files that the rules of a
-//  transform invoke (and those that theirs invoke), under the names by which
-//  they are invoked, so that ICU applies those of the transforms directory.
-static void registerInvokedWithICU(const ldml::TransformRegistry & registry, TransformAnalyzer & analyzer,
-                                   const ldml::TransformEntry * entry) {
-    static std::set<std::string> registered;
-    for (const ldml::TransformStep & step : analyzer.analyze(entry).plan.steps) {
-        if (step.kind != ldml::TransformStep::Kind::Transform) continue;
-        const std::string id = step.transform.getText();
-        const ldml::TransformEntry * used = registry.lookup(id);
-        if (used == nullptr || used->isBuiltIn() || !registered.insert(id).second) continue;
-        registerInvokedWithICU(registry, analyzer, used);
-        std::string error;
-        //  (If ICU cannot make it, its own transform of that name applies.)
-        xlit::ICUTransform::registerRules(id, ruleText(used), used->direction == ldml::TransformDirection::Backward, error);
-    }
-}
-
-//  The ICU transform of a transform (by its entry, or else the name given),
-//  restricted to a filter (if any), or nullptr and the reason.
-static std::shared_ptr<xlit::ICUTransform> icuTransform(const ldml::TransformRegistry & registry, TransformAnalyzer & analyzer,
-                                                         const std::string & name, const ldml::TransformEntry * entry,
-                                                         const UCD::UnicodeSet * filter, std::string & error) {
-    std::vector<std::pair<uint32_t, uint32_t>> ranges;
-    if (filter) {
-        for (const auto & r : *filter) ranges.emplace_back(r.first, r.second);
-    }
-    const auto * f = filter ? &ranges : nullptr;
-    if (entry == nullptr || entry->isBuiltIn()) return xlit::ICUTransform::fromName(entry ? entry->canonicalName : name, f, error);
-    registerInvokedWithICU(registry, analyzer, entry);
-    return xlit::ICUTransform::fromRules(entry->canonicalName, ruleText(entry), entry->direction == ldml::TransformDirection::Backward,
-                                          f, error);
-}
-
-//  A transform applied to the text of a file descriptor, written to the
-//  standard output.
-using Runner = std::function<void (int)>;
-
-static std::string readAll(int fd) {
-    std::string text;
-    char buffer[1 << 16];
-    for (ssize_t n; (n = toolio_read(fd, buffer, sizeof(buffer))) > 0; ) text.append(buffer, static_cast<size_t>(n));
-    return text;
-}
-
-static void writeAll(int fd, const std::string & text) {
-    for (size_t i = 0; i < text.size(); ) {
-        const ssize_t n = write(fd, text.data() + i, text.size() - i);
-        if (n < 0 && errno == EINTR) continue;
-        if (n <= 0) {
-            llvm::errs() << toolio::programName() << ": write error: " << std::strerror(errno) << "\n";
-            exit(1);
-        }
-        i += static_cast<size_t>(n);
-    }
-}
-
 //  The input of xlit, and the output: the standard output, which the
-//  transforms write (in stages through temporary redirections of it: see
-//  runOn and stagedRunner), redirected to the file of --output.
+//  transforms write, redirected to the file of --output.
 static toolio::Input MainInput;
 
 //  (With --input-errors=abort or --report-input-errors, the input is seekable,
@@ -21885,227 +21663,6 @@ static std::function<void (int)> pipelineRunner(TransformFunctionType fn) {
         const bool useMMap = (in == MainInput.fd) && MainInput.useMMap;
         fn(useMMap, static_cast<uint32_t>(in), STDOUT_FILENO);
     };
-}
-
-//  While filteredRunner applies its stages to a run, the text before the run
-//  (as transformed) and after it (as it is), which ICU's stages see as their
-//  contexts, as ICU sees them (its break iterators too).
-static const std::pair<std::string, std::string> * runSurroundings = nullptr;
-
-static Runner icuRunner(std::shared_ptr<xlit::ICUTransform> t) {
-    return [t](int fd) {
-        const std::string text = readAll(fd);
-        writeAll(STDOUT_FILENO, runSurroundings ? t->apply(runSurroundings->first, text, runSurroundings->second) : t->apply(text));
-    };
-}
-
-//  With --lines: a transform applied by ICU to each line of the text as a text
-//  of its own, in the process (as uconv -x does), the line feeds as they are;
-//  within a run of a filter (see filteredRunner), with its surroundings in its
-//  line.
-static Runner icuLinesRunner(std::shared_ptr<xlit::ICUTransform> t) {
-    return [t](int fd) {
-        const std::string text = readAll(fd);
-        std::string out;
-        for (size_t pos = 0; pos < text.size(); ) {
-            const size_t nl = text.find('\n', pos);
-            const size_t end = nl == std::string::npos ? text.size() : nl;
-            const std::string line = text.substr(pos, end - pos);
-            out += runSurroundings ? t->apply(runSurroundings->first, line, runSurroundings->second) : t->apply(line);
-            if (nl == std::string::npos) break;
-            out += '\n';
-            pos = nl + 1;
-        }
-        writeAll(STDOUT_FILENO, out);
-    };
-}
-
-//  A temporary file (removed when closed).
-static int temporaryFile() {
-    const char * dir = getenv("TMPDIR");
-    std::string path = std::string(dir && *dir ? dir : "/tmp") + "/xlitXXXXXX";
-    const int fd = mkstemp(path.data());
-    if (fd == -1) {
-        llvm::errs() << "Error: cannot create a temporary file.\n";
-        exit(1);
-    }
-    unlink(path.c_str());
-    return fd;
-}
-
-//  A runner applied to a text, its output as a string.
-static std::string runOn(const Runner & runner, const std::string & text) {
-    const int in = temporaryFile(), out = temporaryFile();
-    writeAll(in, text);
-    lseek(in, 0, SEEK_SET);
-    fflush(stdout);
-    const int saved = dup(STDOUT_FILENO);
-    dup2(out, STDOUT_FILENO);
-    runner(in);
-    fflush(stdout);
-    dup2(saved, STDOUT_FILENO);
-    close(saved);
-    close(in);
-    lseek(out, 0, SEEK_SET);
-    std::string result = readAll(out);
-    close(out);
-    return result;
-}
-
-//  A runner given the input made well-formed as --input-errors says
-//  (kernel::RepairUTF8): for the runners that apply ICU, whose fromUTF8 always
-//  substitutes U+FFFD, and those that split the text in C++ (stagedRunner,
-//  filteredRunner), which copy what they do not transform.  The pipelines of the
-//  stages then find nothing to repair.
-static Runner repairedInput(Runner inner) {
-    return [inner](int fd) {
-        const std::string text = readAll(fd);
-        const int in = temporaryFile();
-        writeAll(in, kernel::RepairUTF8(text, codegen::UTF8Errors));
-        lseek(in, 0, SEEK_SET);
-        inner(in);
-        close(in);
-    };
-}
-
-//  A runner applied to the runs of the characters within a filter (the global
-//  filter of a transform: ICU applies all its steps to each run of its text,
-//  and leaves the other characters), the others copied.
-//  With lines (--lines), the line feeds are outside the filter, and the
-//  surroundings of a run are those within its line.
-static Runner filteredRunner(Runner inner, const UCD::UnicodeSet & filter, bool lines = false) {
-    return [inner, filter, lines](int fd) {
-        const std::string text = readAll(fd);
-        std::string out, run;
-        size_t i = 0;
-        auto transformRun = [&]() {
-            std::string before = out, after = text.substr(i);
-            if (lines) {
-                const size_t b = before.rfind('\n');
-                if (b != std::string::npos) before = before.substr(b + 1);
-                const size_t a = after.find('\n');
-                if (a != std::string::npos) after = after.substr(0, a);
-            }
-            const std::pair<std::string, std::string> surroundings{before, after};
-            runSurroundings = &surroundings;
-            out += runOn(inner, run);
-            runSurroundings = nullptr;
-            run.clear();
-        };
-        while (i < text.size()) {
-            //  The next character (UTF-8; invalid bytes as they are, outside the filter).
-            const unsigned char b = static_cast<unsigned char>(text[i]);
-            size_t n = b < 0x80 ? 1 : (b >> 5) == 6 ? 2 : (b >> 4) == 14 ? 3 : (b >> 3) == 30 ? 4 : 1;
-            if (i + n > text.size()) n = 1;
-            UCD::codepoint_t cp = n == 1 ? b : (b & (0x7F >> n));
-            for (size_t k = 1; k < n; k++) cp = (cp << 6) | (static_cast<unsigned char>(text[i + k]) & 0x3F);
-            if (filter.contains(cp) && !(n == 1 && b >= 0x80) && !(lines && cp == 0x0A)) {
-                run.append(text, i, n);
-            } else {
-                if (!run.empty()) transformRun();
-                out.append(text, i, n);
-            }
-            i += n;
-        }
-        if (!run.empty()) transformRun();
-        writeAll(STDOUT_FILENO, out);
-    };
-}
-
-//  The stages applied in turn, each to the output of the one before (in a
-//  temporary file), the last writing to the standard output.
-static Runner stagedRunner(std::vector<Runner> stages) {
-    return [stages](int fd) {
-        int in = fd;
-        for (size_t i = 0; i < stages.size(); i++) {
-            if (i + 1 == stages.size()) {
-                stages[i](in);
-                break;
-            }
-            const int out = temporaryFile();
-            fflush(stdout);
-            const int saved = dup(STDOUT_FILENO);
-            dup2(out, STDOUT_FILENO);
-            stages[i](in);
-            fflush(stdout);
-            dup2(saved, STDOUT_FILENO);
-            close(saved);
-            lseek(out, 0, SEEK_SET);
-            if (in != fd) close(in);
-            in = out;
-        }
-        if (in != fd) close(in);
-    };
-}
-
-//  The steps of a transform: the runs of those xlit applies (as a plan of
-//  those steps), and each of the transforms ICU applies (with the filter of
-//  the step), on each run of the text within the filter of the transform (if
-//  any; see filteredRunner); or false, and the reason.
-//  With lines (--lines): the stages of xlit applied once to all the lines, as
-//  regions (each one run), and those of ICU to each line (icuLinesRunner).
-static RegionScope regionScope(const ldml::TransformRegistry & registry, TransformAnalyzer & analyzer, const TransformAnalysis & a);
-static bool stagedTransformRunner(CPUDriver & driver, const ldml::TransformRegistry & registry, TransformAnalyzer & analyzer,
-                                  const TransformAnalysis & a, const std::function<bool(const ldml::TransformStep &)> & byICU,
-                                  Runner & result, std::string & error, bool lines = false) {
-    std::vector<Runner> stages;
-    std::vector<ldml::TransformStep> run;
-    auto endRun = [&]() {
-        if (run.empty()) return;
-        TransformAnalysis part = a;
-        part.plan.steps = run;
-        part.plan.filter = nullptr;
-        part.problems.clear();
-        part.plan.problems.clear();
-        part.implementable = true;
-        const RegionScope scope = lines ? regionScope(registry, analyzer, part) : RegionScope();
-        if (lines && !scope.supported()) {
-            error = "with --lines, the steps xlit applies are not supported in region scope: " + scope.problem;
-            return;
-        }
-        const TransformFunctionType fn = generateRulePipelineFromAnalysis(driver, registry, analyzer, part, lines, lines && scope.bounded);
-        stages.push_back(pipelineRunner(fn));
-        run.clear();
-    };
-    for (const ldml::TransformStep & step : a.plan.steps) {
-        if (step.kind != ldml::TransformStep::Kind::Transform || !byICU(step)) {
-            run.push_back(step);
-            continue;
-        }
-        endRun();
-        if (!error.empty()) return false;
-        std::optional<UCD::UnicodeSet> filter;
-        if (step.filter) filter = step.filterSet;
-        const std::string id = step.transform.getText();
-        std::shared_ptr<xlit::ICUTransform> t = icuTransform(registry, analyzer, id, registry.lookup(id), filter ? &*filter : nullptr, error);
-        if (!t) return false;
-        stages.push_back(lines ? icuLinesRunner(t) : icuRunner(t));
-    }
-    endRun();
-    if (!error.empty()) return false;
-    const Runner runner = stagedRunner(stages);
-    result = a.plan.filter ? filteredRunner(runner, a.plan.filterSet, lines) : runner;
-    return true;
-}
-
-//  Whether a step invokes a built-in transform that ICU applies whenever it
-//  is called for (see isICUBuiltIn), or a transform whose rules invoke one
-//  (at any depth): applied by ICU, as xlit's pipelines do not include them.
-//  (a: the analysis whose step it is, for the filter of nativeThaiBreak.)
-static bool invokesICUBuiltIn(const ldml::TransformRegistry & registry, TransformAnalyzer & analyzer,
-                              const ldml::TransformStep & step, const TransformAnalysis * a,
-                              std::set<std::string> && seen = {}) {
-    if (step.kind != ldml::TransformStep::Kind::Transform) return false;
-    if (nativeThaiBreak(&registry, step, a)) return false;
-    const ldml::TransformEntry * used = registry.lookup(step.transform.getText());
-    if (used == nullptr) return false;
-    if (used->isBuiltIn()) return isICUBuiltIn(used->canonicalName);
-    if (!seen.insert(used->canonicalName).second) return false;
-    const TransformAnalysis & inner = analyzer.analyze(used);
-    for (const ldml::TransformStep & s : inner.plan.steps) {
-        if (invokesICUBuiltIn(registry, analyzer, s, &inner, std::move(seen))) return true;
-    }
-    return false;
 }
 
 static int run(int argc, char *argv[]);
@@ -22188,10 +21745,10 @@ static void printMode(TransformAnalyzer & analyzer, const ldml::TransformEntry *
         return;
     }
     //  (A built-in: UTF-8 where xlit applies it to the code units, see
-    //  utf8BuiltIn; the built-ins applied by ICU, to the code points.)
+    //  utf8BuiltIn; the others, to the code points.)
     if (entry->isBuiltIn()) {
         if (m.utf8) toolio::out() << "  mode: UTF-8" << (UTF8Mode ? "" : " (not used: --utf8-mode=0)") << "\n";
-        else toolio::out() << "  mode: Unicode: " << m.reason << (isICUBuiltIn(entry->canonicalName) ? " (applied by ICU)" : "") << "\n";
+        else toolio::out() << "  mode: Unicode: " << m.reason << "\n";
         return;
     }
     if (utf8) {
@@ -23937,7 +23494,7 @@ int main(int argc, char *argv[]) {
 
 static int run(int argc, char *argv[]) {
     //  xlit --version: the version of xlit, the CLDR data of the default
-    //  transform directory, the ICU of --use-ICU and LLVM, then the Parabix
+    //  transform directory and LLVM, then the Parabix
     //  lines.
     llvm::cl::SetVersionPrinter([](llvm::raw_ostream & outs) {
         outs << "xlit version " << XLIT_VERSION << "\n";
@@ -23950,20 +23507,14 @@ static int run(int argc, char *argv[]) {
             outs << " (CLDR " << release << ")";
         }
         outs << "\n";
-        if (xlit::ICUTransform::available()) {
-            outs << "ICU version " << xlit::ICUTransform::version() << "\n";
-        } else {
-            outs << "ICU: not built with ICU (no --use-ICU)\n";
-        }
         outs << "LLVM version " << LLVM_VERSION_STRING << "\n";
         codegen::printParabixVersion(outs);
     });
     codegen::ParseCommandLineOptions(argc, argv, {&XlitOptions, &toolio::InputOutputOptions, &codegen::InputErrorOptions, &FocusedTransformOptions(), &codegen::JIT_InfoOptions, &codegen::InstrumentationOptions});
-    //  Every path makes the input well-formed first (wellFormedBasis, unicodeModeInput,
-    //  repairedInput), so the RE engine matches well-formed UTF-8 only.
+    //  Every path makes the input well-formed first (wellFormedBasis, unicodeModeInput),
+    //  so the RE engine matches well-formed UTF-8 only.
     RE_WellFormedInputByDefault = true;
     if (TimePhases) xlit::enablePhaseTiming();
-    if (!checkUseICUForm()) return 1;
 
     ldml::TransformRegistry registry;
     SelectionRegistry = &registry;
@@ -24019,10 +23570,6 @@ static int run(int argc, char *argv[]) {
         }
         TransformAnalyzer analyzer(registry);
         const TransformAnalysis a = analyzer.analyzeRulesFile(parsed);
-        {
-            const ICUPolicy icu;
-            if (!checkUseICUMatches(registry, analyzer, "rules file " + RulesFile, icu.selected(nullptr, RulesFile), &a)) return 1;
-        }
         if (DivCodeReport) return printDivCodeReportOf(RulesFile, a);
         if (EntityReport) return printEntityReportOf(RulesFile, ldml::ExtractForwardRules(parsed));
         if (ShowPlan) {
@@ -24030,8 +23577,7 @@ static int run(int argc, char *argv[]) {
             if (Lines) printRegionScope(regionScope(registry, analyzer, a));
             return a.implementable ? 0 : 2;
         }
-        //  Not implementable: applied by ICU (unless --use-ICU=0).
-        if (!a.implementable && (UseICU == "0" || !xlit::ICUTransform::available())) {
+        if (!a.implementable) {
             llvm::errs() << "Rules file " << RulesFile << " is not implementable";
             if (!a.problems.empty()) {
                 llvm::errs() << ": " << a.problems.size() << " problems (see --plan), e.g.\n  " << a.problems.front();
@@ -24039,47 +23585,10 @@ static int run(int argc, char *argv[]) {
             llvm::errs() << "\n";
             return 2;
         }
-        //  Also applied by ICU where --use-ICU matches the path of the rules file.
-        bool selected = false;
-        if (!UseICU.empty() && UseICU != "0") {
-            try {
-                selected = std::regex_match(RulesFile.getValue(), std::regex(UseICU.getValue(), std::regex::ECMAScript));
-            } catch (const std::regex_error & e) {
-                llvm::errs() << "Error: --use-ICU=" << UseICU << " is not a regular expression: " << e.what() << "\n";
-                return 1;
-            }
-        }
-        if (selected && !xlit::ICUTransform::available()) {
-            llvm::errs() << "Error: rules file " << RulesFile << " selected by --use-ICU, but xlit was built without ICU\n";
-            return 2;
-        }
-        if (!a.implementable || selected) {
-            std::string error;
-            std::shared_ptr<xlit::ICUTransform> t = xlit::ICUTransform::fromRules("xlit-rules", readFile(RulesFile), false, nullptr, error);
-            if (!t) {
-                llvm::errs() << "Error: " << error << "\n";
-                return 2;
-            }
-            if (!openInputAndOutput(inputFile)) return 1;
-            applyToInput(repairedInput(Lines ? icuLinesRunner(t) : icuRunner(t)), MainInput.fd);
-            return finishOutput();
-        }
         if (!openInputAndOutput(inputFile)) return 1;
         xlit::PhaseScope driverPhase(xlit::PhaseKind::Compile, "create the JIT driver");
     CPUDriver driver("xlit");
     driverPhase.stop();
-        //  The built-ins ICU applies, as stages (see stagedTransformRunner).
-        auto byICU = [&](const ldml::TransformStep & step) {return invokesICUBuiltIn(registry, analyzer, step, &a);};
-        if (std::any_of(a.plan.steps.begin(), a.plan.steps.end(), byICU)) {
-            Runner runner;
-            std::string error;
-            if (!stagedTransformRunner(driver, registry, analyzer, a, byICU, runner, error, Lines)) {
-                llvm::errs() << "Error: " << error << "\n";
-                return 2;
-            }
-            applyToInput(repairedInput(runner), MainInput.fd);
-            return finishOutput();
-        }
         //  (With --lines, the lines as regions where every component supports it;
         //  with contexts bounded by them, in Unicode mode.)
         const RegionScope scope = regionScope(registry, analyzer, a);
@@ -24128,22 +23637,15 @@ static int run(int argc, char *argv[]) {
         return 1;
     }
     //  The analyses of the run, made once (with --only-group, restricted to the
-    //  group: see restrictToGroup, which keeps the plan whole, as the --use-ICU
-    //  check reads it).
+    //  group: see restrictToGroup, which keeps the plan whole).
     if (OnlyGroup > 0) OnlyGroupTransform = entry->canonicalName;
     TransformAnalyzer analyzer(registry);
-    {
-        const ICUPolicy icu;
-        if (!checkUseICUMatches(registry, analyzer, "transform " + TransformName, icu.selected(entry, TransformName),
-                                entry->isBuiltIn() ? nullptr : &analyzer.analyze(entry))) return 1;
-    }
     if (OnlyGroup > 0) {
         if (entry->isBuiltIn()) {
             llvm::errs() << "Error: --only-group: " << entry->canonicalName << " is a built-in transform\n";
             return 1;
         }
-        //  (Never ICU in its place: a group that cannot be applied on its own
-        //  is an error.)
+        //  (A group that cannot be applied on its own is an error.)
         const TransformAnalysis & a = analyzer.analyze(entry);
         if (a.onlyStep < 0 || !a.implementable) {
             llvm::errs() << "Error: --only-group=" << OnlyGroup << " of " << entry->canonicalName << ": "
@@ -24187,7 +23689,7 @@ static int run(int argc, char *argv[]) {
     if (ShowPlan) {
         const TransformAnalysis & a = analyzer.analyze(entry);
         const std::string label = entry->canonicalName + (!entry->isBuiltIn() ? " (" + entry->file + ")"
-                                  : isICUBuiltIn(entry->canonicalName) ? " (built-in, applied by ICU)" : " (built-in)");
+                                  : " (built-in)");
         //  With --apply-shape-groups, the plan applied (see RulePipelineBuilder::
         //  transform): by the shape groups, for a transform the regular plan
         //  does not implement; otherwise, segment by segment.
@@ -24240,17 +23742,10 @@ static int run(int argc, char *argv[]) {
     }
     auto impl = std::find_if(implementedTransforms.begin(), implementedTransforms.end(),
                              [&](const std::pair<std::string, Transform> & p) {return p.first == entry->canonicalName;});
-    std::optional<ICUPolicy> icu;
-    try {
-        icu.emplace();
-    } catch (const std::regex_error & e) {
-        llvm::errs() << "Error: --use-ICU=" << UseICU << " is not a regular expression: " << e.what() << "\n";
-        return 1;
-    }
-    auto notImplemented = [&](const std::string & why) {
+    auto notImplemented = [&]() {
         llvm::errs() << "Transform " << TransformName << " (canonical name " << entry->canonicalName
                      << (entry->isBuiltIn() ? ", built-in" : ", defined in " + entry->file)
-                     << ") is known but not yet implemented" << why;
+                     << ") is known but not yet implemented";
         const TransformAnalysis & a = analyzer.analyze(entry);
         if (!a.problems.empty()) {
             llvm::errs() << ": " << a.problems.size() << " problems (see --plan), e.g.\n  " << a.problems.front();
@@ -24258,63 +23753,18 @@ static int run(int argc, char *argv[]) {
         llvm::errs() << "\n";
         return 2;
     };
-    //  The transform applied by ICU (see --use-ICU): all of it, by its name or
-    //  as xlit does not implement its own rules, or only the transforms its
-    //  rules invoke that ICU applies (in stages with the rest).
     //  (With --apply-shape-groups, a transform the regular plan does not
     //  implement may be applied by its shape groups; one it does is applied
     //  with its segments chosen by kernels, see shapeChoice.)
     const bool byShapeGroups = ApplyShapeGroups && OnlyGroup == 0 && !entry->isBuiltIn() && !analyzer.analyze(entry).implementable
                                && analyzer.shapeGroupsOf(entry).applicable;
     const bool implemented = impl != implementedTransforms.end() || analyzer.analyze(entry).implementable || byShapeGroups;
-    bool wholeICU = !byShapeGroups && (icu->selected(entry, TransformName) || (entry->isBuiltIn() && isICUBuiltIn(entry->canonicalName)));
-    if (!wholeICU && !implemented && (entry->isBuiltIn() || !ownProblems(analyzer.analyze(entry)).empty())) {
-        if (icu->off) return notImplemented("");
-        wholeICU = true;
-    }
-    auto byICU = [&](const ldml::TransformStep & step) {
-        const std::string id = step.transform.getText();
-        const ldml::TransformEntry * used = registry.lookup(id);
-        const TransformAnalysis * const a = entry->isBuiltIn() ? nullptr : &analyzer.analyze(entry);
-        if (nativeThaiBreak(&registry, step, a)) return icu->selected(used, id);
-        return icu->selected(used, id) || invokesICUBuiltIn(registry, analyzer, step, a)
-               || (!icu->off && (used == nullptr || !analyzer.analyze(used).implementable));
-    };
-    bool staged = false;
-    if (!wholeICU && !entry->isBuiltIn() && !byShapeGroups) {
-        const TransformAnalysis & a = analyzer.analyze(entry);
-        for (const ldml::TransformStep & step : a.plan.steps) {
-            if (a.onlyStep >= 0 && &step - a.plan.steps.data() != a.onlyStep) continue;
-            staged |= step.kind == ldml::TransformStep::Kind::Transform && byICU(step);
-        }
-        if (!staged && !implemented) return notImplemented("");
-    }
-    if ((wholeICU || staged) && !xlit::ICUTransform::available()) return notImplemented(" (and xlit was built without ICU)");
+    if (!implemented) return notImplemented();
 
     if (!openInputAndOutput(InputFile)) return 1;
     xlit::PhaseScope driverPhase(xlit::PhaseKind::Compile, "create the JIT driver");
     CPUDriver driver("xlit");
     driverPhase.stop();
-    if (wholeICU) {
-        std::string error;
-        std::shared_ptr<xlit::ICUTransform> t = icuTransform(registry, analyzer, TransformName, entry, nullptr, error);
-        if (!t) {
-            llvm::errs() << "Error: " << error << "\n";
-            return 2;
-        }
-        applyToInput(repairedInput(Lines ? icuLinesRunner(t) : icuRunner(t)), MainInput.fd);
-        return finishOutput();
-    }
-    if (staged) {
-        Runner runner;
-        std::string error;
-        if (!stagedTransformRunner(driver, registry, analyzer, analyzer.analyze(entry), byICU, runner, error, Lines)) {
-            llvm::errs() << "Error: " << error << "\n";
-            return 2;
-        }
-        applyToInput(repairedInput(runner), MainInput.fd);
-        return finishOutput();
-    }
     //  Lowercasing needs the Final_Sigma context, and titlecasing word
     //  boundaries, provided by the rule pipeline.
     const bool direct = impl != implementedTransforms.end() && impl->second != Transform::Lower

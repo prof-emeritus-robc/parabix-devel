@@ -49,8 +49,7 @@ Other options:
 | `--plan` | Report how the transform would be implemented, then exit |
 | `--thread-num=<n>` | The number of threads |
 | `--transforms-dir=<dir>` | Another directory of CLDR transform files |
-| `--use-ICU=<regex>` | Apply the transforms whose names match by ICU (§4) |
-| `--version` | The versions of xlit, CLDR, ICU, LLVM and Unicode |
+| `--version` | The versions of xlit, CLDR, LLVM and Unicode |
 | `--help`, `--help-hidden` | The options, and the options for developers too |
 
 ## 2. `--lines`
@@ -84,20 +83,18 @@ cache options are in [doc/using-the-tools.md](doc/using-the-tools.md).
 
 ## 4. Comparing with ICU
 
-If xlit is built with ICU (found when it is configured), `--use-ICU=<regex>` applies
-the transforms whose names match the regex by ICU instead, from the same rule
-files. To compare a whole transform:
+xlit does not apply ICU. To compare with ICU's own transforms, run `uconv -x`
+on the same input, with `--lines`, as uconv transforms its input line by line:
 
 ```
-xlit Greek-Latin input.txt > xlit.txt
-xlit --use-ICU='.*' Greek-Latin input.txt > icu.txt
+xlit --lines Greek-Latin input.txt > xlit.txt
+uconv -f utf-8 -t utf-8 -x Greek-Latin input.txt > icu.txt
 cmp xlit.txt icu.txt
 ```
 
-A bare `--use-ICU` does **not** select ICU (xlit stops with an error). Use
-`--use-ICU='.*'` for every step, or name the steps you want
-(`--use-ICU='Any-NFD|Greek-Latin'`). `--use-ICU=0` applies nothing by ICU, not even
-the transforms that xlit does not implement, which it otherwise leaves to ICU.
+uconv applies the rules of ICU's own data, which may be from another CLDR release.
+To apply ICU4C to the rules xlit reads, use `tools/ldml/ICU4CRun.cpp` (how to
+build it and its commands are in its header), as `tools/ldml/xlit_survey.py` does.
 
 When xlit and ICU differ, the cause may be in ICU, in `uconv`, or in the CLDR
 rules: [doc/ICU-uconv-CLDR-issues.md](doc/ICU-uconv-CLDR-issues.md) lists the known

@@ -117,7 +117,7 @@ def classify(plan):
         return None
     m = re.search(r"^\s*mode: (.*)$", plan, re.M)
     if m is None:
-        mode = "icu" if "applied by ICU" in plan else "unicode"
+        mode = "unicode"
     elif m.group(1).startswith("UTF-8"):
         mode = "utf8"
     else:

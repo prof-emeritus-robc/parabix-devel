@@ -460,10 +460,9 @@ implementable).
   *Consequence.* With the invoked transforms registered (as ICU4CRun
   registers them), ICU4C is not a reference for a
   transform whose rules invoke, with `::`, a transform made from rules with a
-  segment in a before context or a segment that a match can skip. The same
-  holds for an xlit plan with steps applied by ICU. A fix in ICU is for the
-  copied rule to point at the copied matchers. A workaround in xlit would
-  have to avoid copies of the registered transforms. A factory
+  segment in a before context or a segment that a match can skip. A fix in
+  ICU is for the copied rule to point at the copied matchers. A workaround in
+  a runner would have to avoid copies of the registered transforms. A factory
   (`registerFactory`) that makes each transform from its rules on demand hung
   in a test, probably because it runs while ICU's registry is locked.
   *Not reported to ICU yet* (2026-12-12).

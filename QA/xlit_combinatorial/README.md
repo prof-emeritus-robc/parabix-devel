@@ -9,7 +9,7 @@ in each pass, and each pass draws different transforms and inputs.
 
 | Parameter | Values |
 |---|---|
-| class | the class of the transform by its plan (`--plan --lines`): its mode (`utf8`, `mixed[<reasons for its Unicode segments>]`, `unicode`, `icu`), whether `--lines` bounds its contexts (`bounded`) or is not supported (`nolines`), and whether it has a filter |
+| class | the class of the transform by its plan (`--plan --lines`): its mode (`utf8`, `mixed[<reasons for its Unicode segments>]`, `unicode`), whether `--lines` bounds its contexts (`bounded`) or is not supported (`nolines`), and whether it has a filter |
 | mode | `mixed` (`--utf8-mode=1 --mixed-modes=1`), `utf8-only` (`--mixed-modes=0`), `unicode` (`--utf8-mode=0`) |
 | scope | `text`, `lines` (`--lines`), `lines-sep` (`--lines` with `--region-separators`: the lines separated by a character of the transform's own alphabet) |
 | filter | `none`, `half` (a global filter of a random half of the characters, around the transform) |

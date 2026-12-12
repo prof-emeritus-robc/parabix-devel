@@ -21,7 +21,6 @@ xlit --rules-file=FILE [input]            # a rules file (plain tRule text)
 xlit --plan <transform>                   # how it would be implemented, then exit
 xlit --kernel-counts <transform>          # the pipeline built, not compiled: groups, rules, kernels
 xlit --lines <transform> [input]          # each line a text of its own (as the CLDR test data)
-xlit --use-ICU='.*' <transform>           # ICU (createFromRules on the checkout's rules), for comparison
 ```
 
 - The transform directory is `--transforms-dir`, else `$PARABIX_CLDR_DIR/common/
@@ -29,16 +28,18 @@ xlit --use-ICU='.*' <transform>           # ICU (createFromRules on the checkout
   found relative to the program; in a build tree, `<build>/share/parabix/cldr`
   is a link to `third_party/cldr`), else `third_party/cldr/common/transforms`
   of the source tree. `xlit --version` names it and its CLDR release (from
-  `UPSTREAM.md`), with the versions of xlit, ICU and LLVM. xlit's version is
+  `UPSTREAM.md`), with the versions of xlit and LLVM. xlit's version is
   `XLIT_VERSION` in `tools/ldml/CMakeLists.txt`.
 - Names are resolved by the registry (`ldml::TransformRegistry`): IDs, aliases,
   and BCP 47 transform IDs with their field values made canonical (registered
   aliases replaced by their names, a `d0`/`s0` field before `-t-` read as if it
   followed it).
-- `--use-ICU=<regex>` applies the matching transforms by ICU; a bare
-  `--use-ICU` does not select ICU (`--use-ICU=.*` does, `--use-ICU=0` selects
-  none). When comparing revisit rules with ICU, warm the transliterator up: ICU
-  places the cursor of a literal result differently on its first application.
+- A transform xlit does not implement is reported (exit status 2), with the
+  problems of its plan (`--plan`). To compare with ICU, apply ICU4C to the rules
+  of the same directory with `tools/ldml/ICU4CRun.cpp` (as `tools/ldml/
+  xlit_survey.py` does). When comparing revisit rules with ICU, warm the
+  transliterator up: ICU places the cursor of a literal result differently on
+  its first application.
 - Reports: `--revisit-report`, `--shape-groups`, `--divcode-report`,
   `--entity-report`, `--class-layer-report`, `--fused-statement-report`
   (one JSON object or line per group or kernel).
@@ -256,8 +257,7 @@ lookarounds and anchors; adjacent regions are not separated); normalization
 within a mask ([normalization.md](normalization.md) §5); case maps; prefix runs,
 deferred rules, mark run edits, chain and front-letter revisits; Hex-Any,
 Any-CaseFold. With `--lines`, every transform is applied to all the lines in
-one run; transforms applied by ICU are applied line by line in the process
-(`icuLinesRunner`), since `uconv -x` gives each line its line feed.
+one run.
 
 ## 5. Applying a conversion group
 
@@ -545,13 +545,13 @@ Shape groups are chosen per segment, by kernel count, before any of these.
 | Any-Hex and its forms (Java, C, Perl, Unicode, XML, XML10) | `UnicodeHexPipeline`, `JavaHexPipeline`, `XMLDecimalPipeline`, … |
 | Hex-Any and its forms | the escapes of each form decoded; on bytes (`HexAnyUTF8Decode`, `HexAnyUTF8Pipeline`) or code points (`HexAnyPipeline`) |
 | Any-Name, Name-Any | in UTF-8 mode: names written by `NameWriterKernel`s (`include/kernel/unicode/naming.h`); names read by `include/kernel/unicode/names/name_any.h` (letter, hex and Hangul names decoded in place, the rest looked up), loosely (UAX #44), with all name aliases and code point labels of any form |
-| Any-BreakInternal | Thai word breaks by bit streams within a filter of Thai's scope (§8); anywhere else, ICU |
+| Any-BreakInternal | Thai word breaks by bit streams within a filter of Thai's scope (§8); anywhere else, not implemented |
 
 ## 8. Thai word breaks
 
 Thai-Latin's `::Any-BreakInternal ;` (ICU's `BreakTransliterator`) inserts a space
 at each word boundary inside its global filter. xlit applies it natively
-(`--native-thai-break`, default on) where the step's filter passes
+where the step's filter passes
 `kernel::ThaiBreakScope` (every Thai word character and no other letter or mark),
 in UTF-8 mode, with ICU4C's results (`kernel.unicode.thai`):
 
@@ -867,8 +867,7 @@ Deva-Latn from 398 to 290 kernels.
   between steps (the swap stages of the network move data backward, which Pablo
   allows only on a kernel's inputs).
 - **Ill-formed input** (§9): the reports scan the input a second time (counts
-  from the repair kernels as output scalars would avoid it); the xlit stages of a
-  staged transform repair text already repaired (a copy); not measured: the
+  from the repair kernels as output scalars would avoid it); not measured: the
   repair's cost in Unicode mode (about 1% of Cyrillic-Latin's cycles on clean
   text) and the gain of `drop` without full Unicode indexing.  Hex-Any with
   `abort` stops at a bad escape (beyond 10FFFF, an isolated surrogate) silently,

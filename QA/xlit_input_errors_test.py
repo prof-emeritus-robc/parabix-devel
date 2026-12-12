@@ -4,8 +4,7 @@
 #
 #  xlit: ill-formed UTF-8 input (doc/xlit.md §1, §9).  On each path by which xlit
 #  applies a transform (a UTF-8 rule pipeline, a direct normalization pipeline,
-#  Unicode mode; with --extended-testing also mixed modes, --lines, the
-#  staged and filtered runners), with --input-errors=replace, drop and abort, the
+#  Unicode mode; with --extended-testing also mixed modes and --lines), with --input-errors=replace, drop and abort, the
 #  output is well-formed and equals the transform of the input corrected as
 #  Python corrects it (maximal subparts replaced by U+FFFD, removed, or the text
 #  cut before the first).  abort reports the offset of the first subpart and
@@ -42,7 +41,6 @@ EXTENDED = [
     ("--lines", "Cyrillic-Latin", ["--lines"], None),
     ("--lines", "Any-NFD", ["--lines"], lambda s: unicodedata.normalize("NFD", s)),
     ("Unicode mode", "Greek-Latin", ["--mixed-modes=0"], None),
-    ("staged", "Thai-Latin", ["--native-thai-break=0"], None),
 ]
 
 

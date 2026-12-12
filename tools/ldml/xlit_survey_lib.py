@@ -193,7 +193,7 @@ def write_jsonl(path, rows):
 
 
 def surveyed(r):
-    return 'skipped' not in r and r['plan_rc'] == 0 and not r.get('icu_steps')
+    return 'skipped' not in r and r['plan_rc'] == 0
 
 
 #  The files of the passes (xlit_survey.py pass) of a directory, in order.

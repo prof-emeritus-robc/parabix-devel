@@ -325,12 +325,9 @@ def survey_one(args, name, entry, inp, scratch, plan=None):
     r['plan_rc'] = rc
     r['plan_digest'] = plan_digest(text)
     r['mode'] = plan_mode(text)
-    #  (Any-BreakInternal, which xlit does not implement as a transform of its
-    #  own: its plan says ICU applies it.)
-    r['icu_steps'] = 'ICU' in text
     if args.kernel_counts:
         r['kernels'] = kernel_count(args.xlit, name)
-    if rc != 0 or r['icu_steps']:
+    if rc != 0:
         r['skipped'] = 'not implemented by xlit'
         return r
     #  uconv

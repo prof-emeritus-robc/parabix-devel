@@ -913,11 +913,6 @@ These options choose the transform and how it is applied.
   --transforms-dir=<string> - Directory of CLDR transform files (default
                               $PARABIX_CLDR_DIR/common/transforms, else the CLDR data installed with
                               xlit: see --version)
-  --use-ICU[=<string>]        - The transforms applied by ICU (if xlit is built with it): --use-ICU=0
-                              for none, or --use-ICU=<regex> matching the names of transforms (the
-                              transform given, and those its rules invoke), or the path of a rules
-                              file; it must match at least one of them. Without the option, the
-                              transforms xlit does not implement are applied by ICU
 ```
 
 ### Transform Diagnostic Options (developer)
@@ -1086,9 +1081,6 @@ These options choose among the ways of implementing transforms (doc/xlit.md).
                                      any such step wholly in Unicode mode)
   --mux-class-kernels=<uint>       - The number of kernels computing the classes of multiplexed
                                      mapping numbers (0: with the other classes)
-  --native-thai-break              - Apply Any-BreakInternal within a filter of Thai's scope
-                                     (Thai-Latin's) by xlit's own kernels (kernel.unicode.thai,
-                                     ICU4C's results), not by ICU (default on)
   --nfc-input-nfd                  - Compose (Any-NFC) with NormalizationInput::InputIsNFD where the
                                      text is known to be in NFD: an NFD stage (a step or a transform
                                      of NFD status Always) comes before it in the transform, or in

@@ -472,9 +472,9 @@ def classify(args, entries):
                          'S-match-within-string-rule')
         for line in lines:
             if line.startswith('  transform '):
-                #  (The name is last, but for a note in parentheses: a built-in
-                #  applied by ICU, or the segments of the transform applied by
-                #  its shape groups.)
+                #  (The name is last, but for a note in parentheses: Thai's
+                #  kernels, or the segments of the transform applied by its
+                #  shape groups.)
                 used = resolve(re.sub(r' \([^()]*\)$', '', line).split()[-1])
                 if used:
                     uses.add(used)

@@ -18,13 +18,9 @@
 #   DESTDIR=<staging dir> applies to all of them.
 #
 # Layout (GNUInstallDirs, below the prefix):
-#   bin/<tool>                       the tools, under their own names, but for
-#                                    pwc (wc), so as not to shadow the system
-#                                    command
+#   bin/<tool>                       the tools, under their own names
 #   lib/libparabix.so.0.9            the Parabix library (.0.9.dylib on macOS)
 #   libexec/parabix/cachejanitord    the object cache cleanup daemon
-#   libexec/parabix/bin/wc           a link to pwc, for those who put this
-#                                    directory on their PATH
 #   share/parabix/pablo/             pablo sources read by tools at run time
 #   share/parabix/cldr/              the CLDR transforms read by xlit and
 #                                    ldml_trules (third_party/cldr: LICENSE,
@@ -67,11 +63,10 @@ set(PARABIX_TOOLS_DEV
 # only by name, in no set.  (None at present: json, xml and ztf1 moved to
 # research/tools, whose tools are not installed, as did base64.)
 set(PARABIX_TOOLS_USER_ONLY "")
-# Tools installed under another name, not to shadow system commands
-set(PARABIX_TOOLS_RENAMED wc)
-set(PARABIX_INSTALL_NAME_wc pwc)
-# ... which also get a link under their own name in libexec/parabix/bin.
-set(PARABIX_TOOLS_LINKED ${PARABIX_TOOLS_RENAMED})
+# Tools built for the tests only, never installed: thai_break (the Thai
+# word breaks of xlit by themselves, run by QA/xlit_thai_break_test.py and
+# QA/thai_break_check.py).
+set(PARABIX_TOOLS_NOT_INSTALLED thai_break)
 
 if(NOT ARTIFACT_MODE STREQUAL "Single")
     install(CODE "message(FATAL_ERROR \"Parabix is installed from a build with -DARTIFACT_MODE=Single (see cmake/ParabixInstall.cmake)\")")
@@ -82,7 +77,7 @@ endif()
 get_property(BUILT_TOOLS GLOBAL PROPERTY PARABIX_TOOLS)
 foreach(TOOL ${BUILT_TOOLS})
     if(NOT TOOL IN_LIST PARABIX_TOOLS_DEFAULT AND NOT TOOL IN_LIST PARABIX_TOOLS_DEV
-       AND NOT TOOL IN_LIST PARABIX_TOOLS_USER_ONLY)
+       AND NOT TOOL IN_LIST PARABIX_TOOLS_USER_ONLY AND NOT TOOL IN_LIST PARABIX_TOOLS_NOT_INSTALLED)
         message(WARNING "Tool ${TOOL} is in no list of cmake/ParabixInstall.cmake, so it cannot be installed")
     endif()
 endforeach()
@@ -115,15 +110,6 @@ foreach(ITEM ${PARABIX_INSTALL_TOOLS})
     endif()
 endforeach()
 list(REMOVE_DUPLICATES SELECTED_TOOLS)
-
-# The tool name as installed
-function(parabix_install_name OUT TOOL)
-    if(TOOL IN_LIST PARABIX_TOOLS_RENAMED)
-        set(${OUT} ${PARABIX_INSTALL_NAME_${TOOL}} PARENT_SCOPE)
-    else()
-        set(${OUT} ${TOOL} PARENT_SCOPE)
-    endif()
-endfunction(parabix_install_name)
 
 # The records of installed files, and the uninstall script
 set(PARABIX_RECORD_DIR ${CMAKE_INSTALL_DATADIR}/parabix/manifests)
@@ -227,9 +213,6 @@ add_custom_target(uninstall
 
 ###   Components tool-<tool>   ###
 
-# From libexec/parabix/bin to bin, for the unprefixed links
-file(RELATIVE_PATH LINKS_TO_BINDIR ${CMAKE_INSTALL_FULL_LIBEXECDIR}/parabix/bin ${CMAKE_INSTALL_FULL_BINDIR})
-
 set(INSTALLED_TOOLS "")
 foreach(TOOL ${PARABIX_TOOLS_DEFAULT} ${PARABIX_TOOLS_DEV} ${PARABIX_TOOLS_USER_ONLY})
     if(NOT TARGET ${TOOL})
@@ -248,31 +231,15 @@ foreach(TOOL ${PARABIX_TOOLS_DEFAULT} ${PARABIX_TOOLS_DEV} ${PARABIX_TOOLS_USER_
     else()
         set(EXCLUDE EXCLUDE_FROM_ALL)
     endif()
-    parabix_install_name(INSTALL_NAME ${TOOL})
     parabix_install_record(tool-${TOOL} START ${EXCLUDE})
     # Copied as built: the build tree has the installed run paths.
     install(PROGRAMS $<TARGET_FILE:${TOOL}>
         DESTINATION ${CMAKE_INSTALL_BINDIR}
-        RENAME ${INSTALL_NAME}
         COMPONENT tool-${TOOL} ${EXCLUDE})
     get_property(PABLO_SOURCES GLOBAL PROPERTY PARABIX_PABLO_SOURCES_${TOOL})
     if(PABLO_SOURCES)
         install(FILES ${PABLO_SOURCES}
             DESTINATION ${CMAKE_INSTALL_DATADIR}/parabix/pablo
-            COMPONENT tool-${TOOL} ${EXCLUDE})
-    endif()
-    if(TOOL IN_LIST PARABIX_TOOLS_LINKED)
-        # Relative, so that the installation can be moved.  Listed in the
-        # install manifest, for uninstalling.
-        install(CODE "
-            set(INSTALLED \"\${CMAKE_INSTALL_PREFIX}/${CMAKE_INSTALL_LIBEXECDIR}/parabix/bin/${TOOL}\")
-            set(LINK \"\$ENV{DESTDIR}\${INSTALLED}\")
-            message(STATUS \"Installing: \${LINK} -> ${LINKS_TO_BINDIR}/${INSTALL_NAME}\")
-            get_filename_component(LINK_DIR \"\${LINK}\" DIRECTORY)
-            file(MAKE_DIRECTORY \"\${LINK_DIR}\")
-            file(CREATE_LINK \"${LINKS_TO_BINDIR}/${INSTALL_NAME}\" \"\${LINK}\" SYMBOLIC)
-            # As the manifest lists installed files: without DESTDIR
-            list(APPEND CMAKE_INSTALL_MANIFEST_FILES \"\${INSTALLED}\")"
             COMPONENT tool-${TOOL} ${EXCLUDE})
     endif()
     parabix_install_record(tool-${TOOL} END ${EXCLUDE})
@@ -290,13 +257,13 @@ foreach(TOOL ${PARABIX_TOOLS_DEFAULT} ${PARABIX_TOOLS_DEV} ${PARABIX_TOOLS_USER_
     add_custom_target(install-${TOOL}
         COMMAND ${CMAKE_COMMAND} -DCOMPONENT=runtime -P ${PROJECT_BINARY_DIR}/cmake_install.cmake
         COMMAND ${CMAKE_COMMAND} -DCOMPONENT=tool-${TOOL} -P ${PROJECT_BINARY_DIR}/cmake_install.cmake
-        COMMENT "Installing ${INSTALL_NAME}"
+        COMMENT "Installing ${TOOL}"
         VERBATIM)
     add_dependencies(install-${TOOL} ${TOOL} ${PARABIX_MONO_TARGET} cachejanitord)
     # make uninstall-<tool>
     add_custom_target(uninstall-${TOOL}
         COMMAND ${CMAKE_COMMAND} -DPREFIX=${CMAKE_INSTALL_PREFIX} -DTOOL=${TOOL} -P ${PROJECT_BINARY_DIR}/ParabixUninstall.cmake
-        COMMENT "Uninstalling ${INSTALL_NAME}"
+        COMMENT "Uninstalling ${TOOL}"
         VERBATIM)
 endforeach()
 

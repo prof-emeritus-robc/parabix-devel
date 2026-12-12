@@ -72,10 +72,7 @@ printf 'name,count\nfox,1\ndog,2\n' > "$CSV"
 # Runs a tool on its inputs (tools needing particular inputs are not run).
 prewarm() {
     TOOL=$1
-    case "$TOOL" in
-        wc)     PROGRAM="$PREFIX/@CMAKE_INSTALL_BINDIR@/pwc" ;;
-        *)      PROGRAM="$PREFIX/@CMAKE_INSTALL_BINDIR@/$TOOL" ;;
-    esac
+    PROGRAM="$PREFIX/@CMAKE_INSTALL_BINDIR@/$TOOL"
     set --
     case "$TOOL" in
         icgrep)                set -- "-c fox" "-c -i \\w+" ;;

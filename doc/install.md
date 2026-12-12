@@ -32,11 +32,12 @@ The tool sets:
   `nfc`, `nfd`, `nfkd`.
 - `dev`: developer tools (`ldml_trules`, `xch`).
 
-The tools are installed under their own names, except `wc`, which is installed as `pwc` so
-as not to hide the system command.  `make install-<tool>` and
+The tools are installed under their own names; `wc` therefore hides the system command when
+the installation's `bin` comes first on the `PATH`.  `make install-<tool>` and
 `make uninstall-<tool>` use the tool's own name (`make install-wc`).
 - The research tools and the IDISA test tools are not installed (see
-  [doc/research_tools.md](research_tools.md)).
+  [doc/research_tools.md](research_tools.md)), nor is `thai_break`, which is built for the
+  tests of xlit's Thai word breaks.
 
 The make targets:
 
@@ -56,10 +57,9 @@ The installed files:
 
 | Path (below the prefix) | Contents |
 |---|---|
-| `bin/<tool>`, `bin/pwc` | The tools |
+| `bin/<tool>` | The tools |
 | `lib/libparabix.so.0.9` (`libparabix.0.9.dylib` on macOS) | The Parabix library |
 | `libexec/parabix/cachejanitord` | The object cache cleanup process |
-| `libexec/parabix/bin/` | Links `wc` to `pwc`, for those who put this directory on their `PATH` |
 | `share/parabix/` | Pablo sources, the records of the installed files, and the uninstall script |
 | `share/parabix/cldr/` | The CLDR transforms `xlit` applies (`common/transforms`, with CLDR's `LICENSE` and `UPSTREAM.md`) |
 | `share/doc/parabix/` | READMEs and licenses (`CLDR-LICENSE` for the CLDR data) |

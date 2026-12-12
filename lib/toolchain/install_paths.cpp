@@ -23,7 +23,7 @@ using namespace llvm;
 namespace codegen {
 
 // The directory of the running program, with symbolic links resolved (a tool
-// may be run through a link, e.g., in libexec/parabix/bin).
+// may be run through a link).
 static SmallString<256> programDirectory() {
     SmallString<256> dir;
     const std::string exe = sys::fs::getMainExecutable(ProgramName ? ProgramName : "",

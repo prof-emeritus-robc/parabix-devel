@@ -4,12 +4,12 @@ Parabix versions of common text utilities.
 
 | Tool | Purpose |
 |---|---|
-| `pwc [options] <input file ...>` | Count lines, words and characters (`wc`) |
+| `wc [options] <input file ...>` | Count lines, words and characters (`wc`) |
 | `hexlines [options] <input file>` | Write each line in hexadecimal, keeping the line feeds |
 
 ## Word Count
 
-pwc is a Parabix implementation of the system wc command.  Counting options:
+The Parabix wc is an implementation of the system wc command.  Counting options:
 
 
 ```
@@ -19,7 +19,7 @@ pwc is a Parabix implementation of the system wc command.  Counting options:
       -c - Report the number of bytes in each input file (override -m).
 ```
 
-pwc also supports recursive file traversal and control.
+It also supports recursive file traversal and control.
 
 ```
   -D=<value>                       - Processing mode for devices:
@@ -47,6 +47,6 @@ hexlines generates a hexadecimal print out of each line of a given `<input file>
 
 ## Building and installing
 
-`pwc` is built as `wc` (`make wc`, `make install-wc`), and installed under this name so as
-not to hide the system command;
+`wc` is built and installed under its own name (`make wc`, `make install-wc`), so it hides
+the system command when the installation directory comes first on the `PATH`;
 see the [README](README.md) and [doc/install.md](doc/install.md).

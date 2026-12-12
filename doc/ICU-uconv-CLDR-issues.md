@@ -26,7 +26,9 @@ fetched on 2026-11-22.
 its CLDR test data and of natural text in its source script; the outputs are
 in `tools/ldml/xlit-coverage/icu4j/`). ICU4J and ICU4C agree on every
 transform both have, except Latn-Ethi/SERA (the global filter of a single
-rule set) and Thai-Latn (Thai word segmentation), below. xlit (`af15fa6d2`)
+rule set) and Thai-Latn (Thai word segmentation), below. On the 20 MB inputs
+of `QA/xlit/TestData/corpora` (2026-12-12), they also differ on Hira-Latn and
+Jpan-Latn: ICU4C uses a copy of a transliterator made from rules (below). xlit (`af15fa6d2`)
 agrees with both on all the transforms it implements, except for these issues:
 
 ```
@@ -392,6 +394,79 @@ implementable).
   a rule means. xlit rejects it ("its text may let an insertion rule match
   again", `--plan`), so the transform is applied by ICU when xlit is built with
   it, and is not implementable with `--use-ICU=0`.
+
+- **In ICU4C, a copy of a transliterator made from rules keeps stale segment
+  positions.** A copy (`clone()`) of a `RuleBasedTransliterator` made by
+  `createFromRules` resets the wrong segment matchers before each match, so a
+  segment matched in a before context keeps the first position it ever
+  matched, and `$n` copies whatever text is at that position now. With the
+  rules of `Latin-Katakana.xml` in the backward direction (Katakana-Latin), on
+  `ルヽタヽ`:
+
+  ```
+  createFromRules(…, UTRANS_REVERSE)           rurutata
+  the same, clone()                            rurutaru
+  ```
+
+  The iteration-mark rules (see "Kana-Latn's iteration-mark rules copy the
+  wrong letters", below) have their segment in the before context:
+  `$1 ← ($consonant y* $vowel) {ヽ$voice? ;` recorded `ru` at the start of
+  the text, and the second ヽ copies the text there again.
+
+  *Cause* (ICU 79.1, `icu4c/source/i18n`). The copy constructor of
+  `RuleBasedTransliterator` (`rbt.cpp`) copies the rule data only when the
+  transliterator owns it, as one made by `createFromRules` does. ICU's own
+  transliterators share their data and are not affected. The copied data
+  (`rbt_data.cpp`) clones the variables, among them each segment's
+  `StringMatcher`. But the copied rule (`TransliterationRule`'s copy
+  constructor, `rbt_rule.cpp`) copies its `segments` array of pointers as it
+  is, so the array still points at the original's matchers. `matchAndReplace`
+  resets those matchers before each match ("Reset segment match data"), so
+  the matchers the copy uses are never reset. A segment matched backward, in
+  a before context, records its position only while it has none
+  (`strmatch.cpp`: "only if a prior match does not exist -- we want the
+  rightmost match"), so it keeps its first position for the life of the copy.
+  A segment matched forward records each new match, but keeps a stale
+  position when a match does not reach it.
+
+  *Where copies are made.* `registerInstance` registers a prototype, and
+  every use of the ID gets a copy: `createInstance`, and each `::` rule
+  naming the ID. `xlit --use-ICU` registers the transforms that a transform's
+  rules invoke in this way, made from the rules of the source tree
+  (`tools/ldml/icu_transform.cpp`, `registerRules`). So Hira-Latn
+  (`:: NFD ; :: Hiragana-Katakana ; :: Katakana-Latin ; :: NFC ;`) uses a copy
+  of Katakana-Latin:
+
+  ```
+  input             xlit --use-ICU=Hira-Latn   uconv, ICU4J, xlit
+  るゝ、たゝ        ruru、taru                 ruru、tata
+  るゝたゞ          rurutadu                   rurutada
+  るゝ、はゞ        ruru、haru                 ruru、haha
+  かゝ、たゞ        kaka、tada                 kaka、tada
+  ```
+
+  In the last row, the stale position happens to hold `a`. The failed attempt
+  of `d $1 ← t (y* $vowel) {ヽ$voice ;` on `ru` recorded the `u` that the
+  second row copies. Once Katakana-Latin is registered in this way, ICU's own
+  `Hira-Latn` (`createInstance`) gives the same wrong outputs. Katakana-Latin
+  used directly (`xlit --use-ICU=.* Kana-Latn`, a transliterator that is not
+  a copy) is correct, and so are uconv, which uses ICU's own data, and ICU4J
+  through `tools/ldml/ICU4JRun.java`, which registers the invoked transforms
+  in the same way. In the xlit/uconv comparison of 2026-12-12 (20 MB inputs,
+  `QA/xlit/TestData/corpora`), ICU4C differs from ICU4J on 18 lines of
+  `nat-ja.txt` (the first is line 15665: `…生るゝならひ、たゞ水の泡にぞ似りける。`,
+  `tadu` for `tada`), in Hira-Latn and in Jpan-Latn through it. ICU4J 78.3
+  showed the same 18 lines.
+
+  *Consequence.* Through `xlit --use-ICU`, ICU4C is not a reference for a
+  transform whose rules invoke, with `::`, a transform made from rules with a
+  segment in a before context or a segment that a match can skip. The same
+  holds for an xlit plan with steps applied by ICU. A fix in ICU is for the
+  copied rule to point at the copied matchers. A workaround in xlit would
+  have to avoid copies of the registered transforms. A factory
+  (`registerFactory`) that makes each transform from its rules on demand hung
+  in a test, probably because it runs while ICU's registry is locked.
+  *Not reported to ICU yet* (2026-12-12).
 
 ## uconv
 

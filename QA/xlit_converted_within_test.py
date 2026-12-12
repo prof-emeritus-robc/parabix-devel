@@ -73,7 +73,7 @@ def main():
             with open(input_path, "w", encoding="utf-8") as f:
                 f.write("".join(line + "\n" for line, _ in lines))
             for config in CONFIGS:
-                args = [xlit, "--use-ICU=0", "--lines", "--rules-file=" + rules_path] + config + [input_path]
+                args = [xlit, "--lines", "--rules-file=" + rules_path] + config + [input_path]
                 r = subprocess.run(args, capture_output=True)
                 what = "rules %d %s" % (n, " ".join(config) or "default")
                 if r.returncode != 0:

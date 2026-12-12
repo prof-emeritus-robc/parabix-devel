@@ -14,10 +14,7 @@
 #  needed to implement them, and propagates the classes through the transform
 #  rules (:: X) that invoke other transforms.  With --test-data, each CLDR test
 #  file of an implementable transform is run through xlit and compared with
-#  its expected results.  A case whose result differs from the expected one
-#  but is ICU's (xlit --use-ICU, the transform made by ICU from the same
-#  rules) is a discrepancy, where the test data disagrees with the rules, xlit
-#  and ICU, not a failure.
+#  its expected results.
 #
 #  Writes to the output directory (default ./xlit-coverage):
 #      plans/<name>.txt     the --plan output of each transform ('/' as '%')
@@ -571,38 +568,13 @@ def run_tests(args, entries, names=None, previous=None):
                 failing = [i for i in failing if results[i] != pairs[i][1]]
             except subprocess.TimeoutExpired:
                 pass
-        # A case that fails where xlit gives ICU's result (the transform made
-        # by ICU from the same rules, xlit --use-ICU) is a discrepancy: the
-        # test data disagrees with the rules, xlit and ICU.
-        discrepant = discrepancies(args, name, src, pairs, failing, results)
-        e.setdefault('test_results', {})[f] = dict(total=len(pairs), failed=len(failing) - len(discrepant),
-                                                   discrepant=len(discrepant))
+        e.setdefault('test_results', {})[f] = dict(total=len(pairs), failed=len(failing))
         args.progress.put('test', name, e['test_results'][f], f)
 
 
-#  The failing cases (indexes in pairs) whose results by xlit (results) are
-#  ICU's, each case run as a text (xlit --use-ICU --lines); none if xlit is
-#  built without ICU.
-def discrepancies(args, name, src, pairs, failing, results):
-    if not failing:
-        return []
-    cases = src + '.icu'
-    with open(cases, 'w', encoding='utf-8') as t:
-        t.write(''.join(pairs[i][0] + '\n' for i in failing))
-    try:
-        r = subprocess.run(xlit_command(args) + ['--use-ICU=.*', '--lines', name, cases],
-                           capture_output=True, timeout=args.timeout)
-    except subprocess.TimeoutExpired:
-        return []
-    if r.returncode != 0:
-        return []
-    out = r.stdout.decode('utf-8', 'replace').split('\n')
-    return [i for k, i in enumerate(failing) if k < len(out) and results.get(i) == out[k]]
-
-
-#  A test file's results: failed/total, and the discrepancies (see run_tests).
+#  A test file's results: failed/total.
 def test_result(f, r):
-    return '%s %d/%d%s' % (f, r['failed'], r['total'], ', %d discrepant' % r['discrepant'] if r.get('discrepant') else '')
+    return '%s %d/%d' % (f, r['failed'], r['total'])
 
 
 def summary(entries):
@@ -654,8 +626,7 @@ def summary(entries):
                   ', '.join('%d rules: %d groups' % kv for kv in sorted(cycles.items())))
     md.append('## Transforms\n')
     md.append('Status: **ok** implementable; otherwise the work items needed (own problems and those of the '
-              'transforms used).  Tests: CLDR test files (failed/total cases for implementable transforms, and the '
-              'discrepant cases: those where the test data disagrees with the rules, xlit and ICU).  '
+              'transforms used).  Tests: CLDR test files (failed/total cases for implementable transforms).  '
               'Groups, rules: the conversion groups of the transform\'s own rules (not of the transforms it uses), '
               'and their rules (as planned: without the rules reported as problems).  Group kernels: the kernels '
               'of these groups; kernels: of the whole transform, including its filters and the transforms it '
@@ -742,7 +713,6 @@ def totals(entries):
         t[w + ': needed by'] = sum(1 for e in pop if w in e['work'])
         t[w + ': only blocker of'] = sum(1 for e in pop if e['work'] == [w])
     t['failing test cases'] = sum(r['failed'] for e in entries.values() for r in e.get('test_results', {}).values())
-    t['discrepant test cases'] = sum(r.get('discrepant', 0) for e in entries.values() for r in e.get('test_results', {}).values())
     return t
 
 

@@ -21,10 +21,9 @@
 #      {"tool": "uconv" | "icu4c" | "icu4j",
 #       "args": the arguments that select the run, beyond the transform and the
 #               input: uconv ["-x", <uconv ID>]; icu4c [] (the whole input
-#               as one text) or ["--lines"] (each line a text of its own: the
-#               runs made through xlit --use-ICU before ICU4CRun gave the same
-#               outputs); icu4j [<ICU4JRun mode: "lines" | "pieces" |
-#               "paragraphs">] and, for ICU's own
+#               as one text) or ["--lines"] (each line a text of its own);
+#               icu4j [<ICU4JRun mode: "lines" | "pieces" | "paragraphs">]
+#               and, for ICU's own
 #               data for the transform rather than the rules of the source
 #               tree, "data=<ID>";
 #       "input": the digest of the input file, "input_bytes", "input_file" (its

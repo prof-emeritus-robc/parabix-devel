@@ -84,7 +84,7 @@ def run(xlit, rules_text, cases):
         input = os.path.join(tmp, "input.txt")
         with open(input, "w", encoding="utf-8") as f:
             f.write("".join(line + "\n" for line, _ in cases))
-        return subprocess.run([xlit, "--use-ICU=0", "--lines", "--rules-file=" + rules, input], capture_output=True)
+        return subprocess.run([xlit, "--lines", "--rules-file=" + rules, input], capture_output=True)
 
 
 def compare(r, cases):

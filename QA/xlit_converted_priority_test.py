@@ -14,7 +14,7 @@
 #  against the text itself.  it-am by default; it-ja (8 s to compile cold),
 #  and it-ja with --fused-priority=0 (which must fall back with a warning),
 #  with --extended-testing.
-#  The expected results are ICU's (xlit --use-ICU=.*).
+#  The expected results are ICU's.
 #
 #  xlit_converted_priority_test.py <xlit binary> [--extended-testing]
 
@@ -47,7 +47,7 @@ def main():
             runs += [("it-ja", []), ("it-ja", ["--fused-priority=0"])]
         for transform, config in runs:
             what = " ".join([transform] + config)
-            r = subprocess.run([xlit, "--use-ICU=0"] + config + [transform, input_path], capture_output=True)
+            r = subprocess.run([xlit] + config + [transform, input_path], capture_output=True)
             if r.returncode != 0:
                 failures += 1
                 print("FAIL %s: exit %d: %s" % (what, r.returncode, r.stderr.decode("utf-8", "replace")[:300]))

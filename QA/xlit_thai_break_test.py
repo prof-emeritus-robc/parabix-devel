@@ -12,8 +12,7 @@
 #  random texts of QA/thai_break_check.py, in UTF-8 mode, in Unicode mode
 #  (--utf8-mode=0) and with --lines, without ICU; and the
 #  thai_break tool of the same build directory, if it is built.  The plan
-#  must apply the step by the Thai kernels.  The model itself is checked
-#  against ICU by QA/thai_break_check.py.
+#  must apply the step by the Thai kernels.
 #
 #  xlit_thai_break_test.py <xlit binary> [--extended-testing] [--corpus FILE]...
 #  (--extended-testing: 20,000 random lines rather than 1,000; --corpus: more
@@ -59,9 +58,9 @@ def main():
         if "(by xlit's Thai kernels)" not in plan:
             failures += 1
             print("FAIL: the plan does not apply Any-BreakInternal by xlit's Thai kernels:\n" + plan)
-        runs = [('UTF-8 mode', [args.xlit, '--use-ICU=0', '--rules-file=' + rules, text]),
-                ('Unicode mode', [args.xlit, '--use-ICU=0', '--utf8-mode=0', '--rules-file=' + rules, text]),
-                ('--lines', [args.xlit, '--use-ICU=0', '--lines', '--rules-file=' + rules, text])]
+        runs = [('UTF-8 mode', [args.xlit, '--rules-file=' + rules, text]),
+                ('Unicode mode', [args.xlit, '--utf8-mode=0', '--rules-file=' + rules, text]),
+                ('--lines', [args.xlit, '--lines', '--rules-file=' + rules, text])]
         tool = os.path.join(os.path.dirname(os.path.abspath(args.xlit)), 'thai_break')
         if os.path.exists(tool):
             runs.append(('thai_break', [tool, text]))

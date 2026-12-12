@@ -89,8 +89,8 @@ An entry is removed when its bug is fixed; the fixing commit says so.
   break) gives `ፍːኦ፟` (U+134D U+02D0 U+12A6 U+135F) with
   `xlit --capture-strings=0 --rules-file=RULES INPUT`, in Unicode
   (`--utf8-mode=0`) and UTF-8 mode, at any segment size. With the default
-  `--capture-strings=1` it gives `ፍːኦ`, as ICU does (`--use-ICU=.*`, with
-  the transform named `am_FONIPA-am`). Without the filter, both settings give
+  `--capture-strings=1` it gives `ፍːኦ`, as ICU does (with the transform
+  named `am_FONIPA-am`). Without the filter, both settings give
   ICU's `ፎ፟`. Found by the combinatorial tester (anomaly `859c10cfc0`,
   2026-11-20, in `~/.parabix/tconv-ct`), where it was attributed to
   `-segment-size=1`. The same fault occurs with `--apply-shape-groups=0` and

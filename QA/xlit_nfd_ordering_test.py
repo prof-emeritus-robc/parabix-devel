@@ -60,7 +60,7 @@ def run(xlit, args, cases, tmp, message=ORDERING):
     input = os.path.join(tmp, "input.txt")
     with open(input, "w", encoding="utf-8") as f:
         f.write("".join(line + "\n" for line, _ in cases))
-    r = subprocess.run([xlit, "--use-ICU=0", "--lines", "--show-normalization-peephole"] + args + [input], capture_output=True)
+    r = subprocess.run([xlit, "--lines", "--show-normalization-peephole"] + args + [input], capture_output=True)
     label = " ".join(args)
     if r.returncode != 0:
         print("FAIL %s: exit status %d\n%s" % (label, r.returncode, r.stderr.decode("utf-8", "replace")))

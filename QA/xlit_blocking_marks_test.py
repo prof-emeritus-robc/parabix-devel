@@ -62,7 +62,7 @@ def main():
             # (The earlier rules yielded to matched in the fused kernels, and by
             # the engine; see --fused-priority.)
             for priority in ("1", "0"):
-                run = subprocess.run([xlit, "--use-ICU=0", "--lines", "--fused-priority=" + priority, "--rules-file=" + rules, input],
+                run = subprocess.run([xlit, "--lines", "--fused-priority=" + priority, "--rules-file=" + rules, input],
                                      capture_output=True)
                 if run.returncode != 0:
                     failures += 1

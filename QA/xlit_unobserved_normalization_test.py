@@ -46,7 +46,7 @@ def run(xlit, args, lines, tmp):
     input = os.path.join(tmp, "input.txt")
     with open(input, "w", encoding="utf-8") as f:
         f.write("".join(line + "\n" for line in lines))
-    r = subprocess.run([xlit, "--use-ICU=0", "--lines", "--show-normalization-peephole"] + args + [input],
+    r = subprocess.run([xlit, "--lines", "--show-normalization-peephole"] + args + [input],
                        capture_output=True)
     return r.returncode, r.stdout.decode("utf-8", "replace").split("\n"), r.stderr.decode("utf-8", "replace")
 

@@ -2,8 +2,7 @@
 //  SPDX-License-Identifier: OSL-3.0
 
 //  ICU4CRun: apply transforms with ICU4C, for tools/ldml/xlit_survey.py and
-//  icu4j_compare.py: the counterpart of ICU4JRun.java, with the same commands
-//  (in the place of xlit --use-ICU, whose outputs it reproduces).
+//  icu4j_compare.py: the counterpart of ICU4JRun.java, with the same commands.
 //  Not part of the CMake build: xlit_survey.py compiles it against an ICU
 //  installation when it needs it (--icu4c-prefix), e.g.
 //

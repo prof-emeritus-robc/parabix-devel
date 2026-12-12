@@ -236,8 +236,8 @@ def runners_of(args):
     return args.runners
 
 
-#  The arguments of the runs of ICU4C (see icu_run_cache.py; the arguments
-#  of xlit --use-ICU that made them before ICU4CRun), and ICU4CRun's mode.
+#  The arguments of the runs of ICU4C (see icu_run_cache.py), and ICU4CRun's
+#  mode.
 def icu4c_args(lines):
     return ['--lines'] if lines else []
 

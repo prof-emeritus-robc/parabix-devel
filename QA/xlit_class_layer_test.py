@@ -14,8 +14,7 @@
 #  of their characters and others (1 to 4 UTF-8 bytes), with long lines and
 #  sparse matches (blocks where an If is skipped before and after a match, and
 #  contexts in them), the output must be that of the regular plan
-#  (--class-layer=0) and ICU's (but with the filter, see filtered_rules), with
-#  the default threads and with four threads
+#  (--class-layer=0), with the default threads and with four threads
 #  and segments of one stride (the correction kernels of the rules with before
 #  contexts matched against the converted text layered as well), in UTF-8 mode (the classes coded in place of the
 #  multiplexed code) and in Unicode mode (in place of a stream for each class).  The layer must be used (--class-layer-report).
@@ -72,9 +71,7 @@ def string_rules(seed, pairs, extras):
 
 
 def filtered_rules(seed, pairs):
-    #  A filter excluding a range of Cyrillic letters.  (Compared with the
-    #  regular plan only: ICU, as --use-ICU applies these rules, converts the
-    #  characters the filter excludes.)
+    #  A filter excluding a range of Cyrillic letters.
     rules = string_rules(seed, pairs, True)
     used = set(rules)
     ends = [c for c in range(0x430, 0x440) if chr(c) not in used]
@@ -141,19 +138,15 @@ def main():
                 label = "%s, --utf8-mode=%s" % (name, mode)
                 # (The regular plan: these groups are eligible for DivCode's own kernels.)
                 common = ["--rules-file=" + rules_path, "--utf8-mode=" + mode, "--divcode-groups=0"]
-                regular = run(xlit, common + ["--use-ICU=0", "--class-layer=0", input_path])
+                regular = run(xlit, common + ["--class-layer=0", input_path])
                 if regular.returncode != 0:
                     failures += 1
                     print("FAIL %s: the regular plan: exit status %d\n%s" % (label, regular.returncode, regular.stderr.decode("utf-8", "replace")))
                     continue
-                icu = run(xlit, common + ["--use-ICU=.*", input_path]) if not rules.startswith("::") and mode == "1" else None
-                if icu is not None and icu.returncode == 0 and icu.stdout != regular.stdout:
-                    failures += 1
-                    print("FAIL %s: the regular plan differs from ICU" % label)
                 for config in configs:
                     # (With the default threads, the kernels reported: one must be layered.)
                     report = [] if config else ["--class-layer-report"]
-                    layered = run(xlit, common + config + report + ["--use-ICU=0", "--class-layer=1", input_path])
+                    layered = run(xlit, common + config + report + ["--class-layer=1", input_path])
                     if report:
                         kernels = [json.loads(l) for l in layered.stderr.decode("utf-8", "replace").split("\n")
                                    if l.startswith("{\"kernel\"")]

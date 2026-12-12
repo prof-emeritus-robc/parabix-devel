@@ -97,7 +97,7 @@ def main():
         if b"implementable" not in plan.stdout or b"warning" in plan.stdout:
             failures += 1
             print("FAIL: the rules are not planned without warnings\n%s" % plan.stdout.decode("utf-8", "replace"))
-        run = subprocess.run([xlit, "--use-ICU=0", "--lines", "--rules-file=" + rules, input], capture_output=True)
+        run = subprocess.run([xlit, "--lines", "--rules-file=" + rules, input], capture_output=True)
         if run.returncode != 0:
             failures += 1
             print("FAIL: exit status %d\n%s" % (run.returncode, run.stderr.decode("utf-8", "replace")))

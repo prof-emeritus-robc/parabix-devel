@@ -56,7 +56,7 @@ if EXTENDED:
 
 
 def run(xlit, spec, extra, path, tmp):
-    args = [xlit, "--use-ICU=0", "--lines"] + extra
+    args = [xlit, "--lines"] + extra
     if "\u2192" in spec:
         rules = os.path.join(tmp, "rules.txt")
         with open(rules, "w", encoding="utf-8") as f:

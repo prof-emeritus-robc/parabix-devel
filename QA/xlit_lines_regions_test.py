@@ -88,7 +88,7 @@ CASES = [
 
 # The outputs of each case, from the last build with per-line runs (one run
 # per line, --lines-regions=0), which one run must give (step 12); for the
-# cases added since, from ICU applied to each line (--use-ICU).
+# cases added since, from ICU applied to each line.
 EXPECTED = [
     '\nd\nd\nd\n\nax\ny\naxy\na\ne\nX\nxa\nx\nt\n-t\n\na',
     'b\nd\nbd\ndb\n\nax\ny\naxy\na\ne\nX\nxa\nbx\nt\n-t\n\n',
@@ -145,7 +145,7 @@ def main():
                 transform = ["--rules-file=" + rules]
             else:
                 transform = [spec]
-            plan = subprocess.run([xlit, "--use-ICU=0", "--plan", "--lines"] + transform, capture_output=True)
+            plan = subprocess.run([xlit, "--plan", "--lines"] + transform, capture_output=True)
             verdict = [l for l in plan.stdout.decode("utf-8", "replace").split("\n") if "region scope" in l]
             got = None
             if verdict:
@@ -155,7 +155,7 @@ def main():
                 print("FAIL %r: region scope %r, expected %s" % (spec, verdict, expected))
             want = EXPECTED[CASES.index((spec, text, expected))]
             for mode in (["--utf8-mode=0"], ["--utf8-mode=1"]) if spec in BOTH_MODES else ([],):
-                run = subprocess.run([xlit, "--use-ICU=0", "--lines"] + mode + transform + [path], capture_output=True)
+                run = subprocess.run([xlit, "--lines"] + mode + transform + [path], capture_output=True)
                 if run.returncode != 0 or run.stdout.decode("utf-8", "replace") != want:
                     failures += 1
                     print("FAIL %r %s on %r:\n  want %r\n  got  %r" % (spec, " ".join(mode), text, want,

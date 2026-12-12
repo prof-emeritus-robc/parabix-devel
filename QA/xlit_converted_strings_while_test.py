@@ -199,7 +199,7 @@ def run(xlit, tmp, name, rules, lines, config):
     if ": implementable" not in text.split("\n")[0] or "warning" in text:
         failures += 1
         print("FAIL %s: the rules are not implementable without warnings\n%s" % (name, text))
-    args = [xlit, "--use-ICU=0", "--apply-shape-groups=0", "--divcode-groups=0", "--utf8-mode=0",
+    args = [xlit, "--apply-shape-groups=0", "--divcode-groups=0", "--utf8-mode=0",
             "--lines", "--rules-file=" + rules_path] + config + [input_path]
     r = subprocess.run(args, capture_output=True)
     what = "%s %s" % (name, " ".join(config) or "default")

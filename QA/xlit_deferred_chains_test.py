@@ -81,7 +81,7 @@ def check(xlit, tmp, name, rules_text, cases):
         failures += 1
         print("FAIL %s: the deferred rules are not applied in one pass\n%s" % (name, text))
     for mode in (["--deferred-rule-single-pass=0", "--deferred-rule-rounds=16"], []):
-        run = subprocess.run([xlit, "--use-ICU=0", "--lines"] + mode + ["--rules-file=" + rules, input], capture_output=True)
+        run = subprocess.run([xlit, "--lines"] + mode + ["--rules-file=" + rules, input], capture_output=True)
         label = " ".join(mode) if mode else "one pass"
         if run.returncode != 0:
             failures += 1

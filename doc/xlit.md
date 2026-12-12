@@ -751,7 +751,7 @@ ICU step and takes 0.18 s against 27.6 s.
 
 - `QA/xlit_*_test.py` (about 60, each a ctest): rules files for a mechanism, run
   in both modes, with one thread and with four threads and segments of one stride,
-  within filters and with `--lines`, compared with ICU (`--use-ICU=.*`) or with
+  within filters and with `--lines`, compared with the regular plan or with
   expected outputs. They stay under 5 s cold and 1 s warm; larger content runs
   with `--extended-testing`.
 - `ldml_trules --self-test` (ctest `ldml_trules_test`): the rule analyses.

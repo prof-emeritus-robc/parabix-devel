@@ -59,7 +59,7 @@ def main():
             failures += 1
             print("FAIL: not planned with the captures as string rules\n%s" % plan)
         for config in [[], ["--capture-strings=0"]]:
-            run = subprocess.run([xlit, "--use-ICU=0"] + config + ["--lines", "--rules-file=" + rules, input], capture_output=True)
+            run = subprocess.run([xlit] + config + ["--lines", "--rules-file=" + rules, input], capture_output=True)
             if run.returncode != 0:
                 failures += 1
                 print("FAIL %s: exit status %d\n%s" % (" ".join(config), run.returncode, run.stderr.decode("utf-8", "replace")))

@@ -32,12 +32,8 @@ Constraint: a `nolines` class is not combined with the line scopes.
   is not an anomaly.
 - **CLDR expected results.** The reference run of a `lines` case on CLDR input is
   compared with the expected column, line by line.
-- **ICU.** The reference run of a `lines` case is compared with ICU's result
-  (`--use-ICU=.*`), line by line.
-
-The mismatches against CLDR or ICU found at the first commit tested are the
-baseline. After that, a new mismatching line (CLDR), or a first mismatch for a
-transform (ICU), is an anomaly.
+The mismatches against CLDR found at the first commit tested are the
+baseline. After that, a new mismatching line is an anomaly.
 
 ## Commands
 
@@ -67,7 +63,7 @@ after `--pairwise-passes` passes.
 ## The state (`--state`, default `~/.parabix/xlit-ct`)
 
 - `state.json`: the commits tested, the passes, the rotation of the classes, and
-  the known CLDR/ICU mismatches.
+  the known CLDR mismatches.
 - `results.jsonl`: one line per case (commit, parameters, status, seconds).
 - `anomalies/<id>/`:
   - `anomaly.json`: the case, the commands, the first difference, the commit

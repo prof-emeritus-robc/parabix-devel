@@ -131,7 +131,7 @@ def main():
                 f.write("".join(line + "\n" for line, _ in lines))
             expected = "".join(result + "\n" for _, result in lines)
             for config in (CONFIGS if EXTENDED or n < 2 else CONFIGS[:1]):
-                args = [xlit, "--use-ICU=0", "--apply-shape-groups=0", "--divcode-groups=0", "--utf8-mode=0",
+                args = [xlit, "--apply-shape-groups=0", "--divcode-groups=0", "--utf8-mode=0",
                         "--lines", "--rules-file=" + rules_path] + config + [input_path]
                 r = subprocess.run(args, capture_output=True)
                 what = "rules %d %s" % (n, " ".join(config) or "default")

@@ -8,8 +8,7 @@
 #  backward rules of Latin-NumericPinyin), as printed by xlit, are applied
 #  with icgrep --replace to the text in NFD, the deferred function calls
 #  (their marks and arguments) replaced by their values, and the result (in
-#  NFC) compared with ICU's (xlit --use-ICU=.*, if xlit is built with ICU),
-#  or else with xlit's regular plan (--apply-shape-groups=0); and so is xlit
+#  NFC) compared with xlit's regular plan (--apply-shape-groups=0); and so is xlit
 #  --apply-shape-groups (the default), which applies the same passes itself,
 #  in UTF-8 mode, within Bopo-Latn's filter too (checked by --plan).  (Skipped without the CLDR transforms.)
 #
@@ -115,17 +114,14 @@ def main():
         marks = "".join(sorted(set(k[0] for k in values)))
         lines = [re.sub("[" + marks + "].", lambda m: values[m.group(0)], l) for l in lines]
         got = [unicodedata.normalize("NFC", l) for l in lines]
-        # The expected text: ICU's, or xlit's.
+        # The expected text: the regular plan's.
         path = os.path.join(tmp, "input.txt")
         with open(path, "w", encoding="utf-8") as f:
             f.write("".join(l + "\n" for l in TEXT))
         reference = []
-        for icu in ("--use-ICU=.*", "--apply-shape-groups=0"):
-            argv = [xlit, icu, TRANSFORM, path]
-            run = subprocess.run(argv, capture_output=True)
-            if run.returncode == 0:
-                reference = run.stdout.decode("utf-8").split("\n")[:len(TEXT)]
-                break
+        run = subprocess.run([xlit, "--apply-shape-groups=0", TRANSFORM, path], capture_output=True)
+        if run.returncode == 0:
+            reference = run.stdout.decode("utf-8").split("\n")[:len(TEXT)]
         for i, (g, w) in enumerate(zip(got, reference)):
             if g != w:
                 failures += 1

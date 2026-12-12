@@ -50,7 +50,7 @@ def main():
         with open(input, "w", encoding="utf-8") as f:
             f.write("".join(line + "\n" for line, _ in CASES))
         for config in CONFIGS:
-            run = subprocess.run([xlit, "--use-ICU=0", "--lines"] + config + ["--rules-file=" + rules, input],
+            run = subprocess.run([xlit, "--lines"] + config + ["--rules-file=" + rules, input],
                                  capture_output=True)
             if run.returncode != 0:
                 failures += 1

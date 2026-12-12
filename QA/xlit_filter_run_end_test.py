@@ -91,7 +91,7 @@ def main():
             with open(input, "w", encoding="utf-8") as f:
                 f.write("".join(line + "\n" for line, _ in cases))
             for config in configs:
-                run = subprocess.run([xlit, "--use-ICU=0"] + config + ["--lines", "--rules-file=" + rules, input], capture_output=True)
+                run = subprocess.run([xlit] + config + ["--lines", "--rules-file=" + rules, input], capture_output=True)
                 if run.returncode != 0:
                     failures += 1
                     print("FAIL %r %s: exit status %d\n%s" % (rules_text, " ".join(config), run.returncode,

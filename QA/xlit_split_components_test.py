@@ -41,7 +41,7 @@ def main():
             failures += 1
             print("FAIL: the group is not split in the plan\n%s" % plan.stdout.decode("utf-8", "replace"))
         for config in CONFIGS:
-            run = subprocess.run([xlit, "--use-ICU=0", "--lines"] + config + ["--rules-file=" + rules, input],
+            run = subprocess.run([xlit, "--lines"] + config + ["--rules-file=" + rules, input],
                                  capture_output=True)
             if run.returncode != 0:
                 failures += 1

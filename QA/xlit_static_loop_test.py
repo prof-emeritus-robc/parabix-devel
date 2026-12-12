@@ -87,7 +87,7 @@ GROUPS = [
 LATN_DEVA = [("xi", "\u0915\u094d\u0938\u093f"), ("hao", "\u0939\u094a"),
              ("kxi", "\u0915\u094d\u0915\u094d\u0938\u093f")]
 
-OPTIONS = ["--use-ICU=0", "--staged-chunk-rules=0"]
+OPTIONS = ["--staged-chunk-rules=0"]
 MODES = [[], ["--utf8-mode=0"]]
 CONFIGS = [mode + threads for mode in MODES
            for threads in [[], ["-thread-num=4", "-segment-size=1"]] + ([["-thread-num=1"]] if EXTENDED else [])]
@@ -122,7 +122,7 @@ def main():
         if EXTENDED:
             with open(input, "w", encoding="utf-8") as f:
                 f.write("".join(line + "\n" for line, _ in LATN_DEVA))
-            run = subprocess.run([xlit, "--use-ICU=0", "--lines", "Latn-Deva", input], capture_output=True)
+            run = subprocess.run([xlit, "--lines", "Latn-Deva", input], capture_output=True)
             got = run.stdout.decode("utf-8", "replace").split("\n")
             for i, (line, want) in enumerate(LATN_DEVA):
                 if run.returncode != 0 or i >= len(got) or got[i] != want:

@@ -8,7 +8,7 @@
 #  scope and filter (in Unicode mode, with the default switches): options
 #  that only choose how a transform is implemented must not change its
 #  output.  The reference runs are also checked against the CLDR test data's
-#  expected results and against ICU.
+#  expected results.
 #
 #  xlit_ct.py run      [--branch B] [--t 2] [--jobs 1]   continuous, on the commits of a branch
 #  xlit_ct.py once     --xlit BIN [--budget 120] [--transform NAME]... [--set PARAM=VALUE]...
@@ -223,7 +223,7 @@ def filter_rules(case, text, alphabet):
     return ":: [" + "".join("\\u%04X" % ord(c) for c in keep) + "] ;\n:: " + case["transform"] + " ;\n"
 
 
-def xlit_args(case, objcache, salt=None, reference=False, icu=False, compile_threads=1):
+def xlit_args(case, objcache, salt=None, reference=False, compile_threads=1):
     #  (One thread for running, and by default for compiling the kernels: the
     #  continuous runner keeps to one core.)
     args = ["-thread-num=1", "-compile-threads=%d" % compile_threads]
@@ -231,9 +231,7 @@ def xlit_args(case, objcache, salt=None, reference=False, icu=False, compile_thr
         args.append("-object-cache-dir=" + objcache)
     if salt:
         args.append("-object-cache-salt=" + salt)
-    if icu:
-        args.append("--use-ICU=.*")
-    elif reference:
+    if reference:
         args.append("--utf8-mode=0")
     else:
         args += {"mixed": ["--utf8-mode=1", "--mixed-modes=1"], "utf8-only": ["--utf8-mode=1", "--mixed-modes=0"],
@@ -353,7 +351,7 @@ class Checker:
         return "ok", detail
 
     def oracles(self, case):
-        """Mismatches of the reference run against the CLDR expected results and ICU: lists of source lines."""
+        """Mismatches of the reference run against the CLDR expected results: lists of source lines."""
         text, rows, sep, rules = self.prepared(case)
         found = {}
         if case["scope"] == "text" or rules:
@@ -362,14 +360,8 @@ class Checker:
         if ref[0] != "ok":
             return found
         got = ref[1].split("\n")
-        src = text.split("\n")
         if rows is not None:
             found["expected"] = [s for k, (s, e) in enumerate(rows) if k >= len(got) or got[k] != e]
-        icu = run_xlit(self.xlit, self.args(dict(case, scope="lines"), icu=True),
-                        case, text, None, self.tmp)
-        if icu[0] == "ok":
-            ig = icu[1].split("\n")
-            found["icu"] = [src[k] for k in range(min(len(src), len(ig), len(got))) if ig[k] != got[k] and src[k]]
         return found
 
 
@@ -428,7 +420,7 @@ def record_anomaly(state, checker, case, kind, detail, commit, text, do_shrink=T
 
 
 def oracle_anomalies(state, case, found, commit, baseline):
-    """New mismatches against the CLDR expected results (by line) and ICU (by transform)."""
+    """New mismatches against the CLDR expected results (by line)."""
     known = state.data["known"].setdefault(case["transform"], {"expected": [], "icu": False})
     new = []
     for line in found.get("expected", []):
@@ -436,10 +428,6 @@ def oracle_anomalies(state, case, found, commit, baseline):
             known["expected"].append(line)
             if not baseline:
                 new.append(("expected", line))
-    if found.get("icu"):
-        if not known["icu"] and not baseline:
-            new.append(("icu", found["icu"][0]))
-        known["icu"] = True
     return new
 
 
@@ -558,7 +546,7 @@ def cmd_run(a):
                     print("  fixed at %s: %s %s" % (commit, an["id"], an["kind"]), flush=True)
         if checker is None:
             checker = Checker(xlit, a.cldr, objcache)
-        #  (The CLDR and ICU mismatches of the first build tested are the baseline.)
+        #  (The CLDR mismatches of the first build tested are the baseline.)
         baseline = state.data.get("fingerprint") == state.data.get("baseline_fingerprint")
         state.data["passes"] += 1
         seed = state.data["passes"]

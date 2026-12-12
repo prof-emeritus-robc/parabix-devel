@@ -986,11 +986,6 @@ add_test(
   COMMAND python3 xlit_fused_captures_test.py ${BIN_DIR}/xlit)
 
 add_test(
-  NAME xlit_icu_test
-  WORKING_DIRECTORY ${QA_DIR}
-  COMMAND python3 xlit_icu_test.py ${BIN_DIR}/xlit)
-
-add_test(
   NAME xlit_hex_any_utf8_test
   WORKING_DIRECTORY ${QA_DIR}
   COMMAND python3 xlit_hex_any_utf8_test.py ${BIN_DIR}/xlit)

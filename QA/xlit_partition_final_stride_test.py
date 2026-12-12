@@ -47,7 +47,7 @@ def main():
                 with open(input, "w", encoding="utf-8") as f:
                     f.write(text)
                 for threads in THREADS:
-                    args = [xlit, "--use-ICU=0"] + threads + extra + ["--rules-file=" + rules, input]
+                    args = [xlit] + threads + extra + ["--rules-file=" + rules, input]
                     run = subprocess.run(args, capture_output=True)
                     got = run.stdout.decode("utf-8", "replace")
                     if run.returncode != 0 or got != text:

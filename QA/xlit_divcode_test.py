@@ -13,8 +13,7 @@
 #
 #  The translation kernels (xlit --divcode-groups), on the 21-bit basis and on
 #  the UTF-8 code units (UTF-8 mode, --utf8-mode, where the transform can be):
-#  the output must be that of the regular plan (--divcode-groups=0), and ICU's
-#  for rules files, for
+#  the output must be that of the regular plan (--divcode-groups=0), for
 #  - the CLDR conversion groups eligible without expansions, on text made of
 #    the texts of their rules, characters of their alphabets and of their
 #    contexts, and others (div32 and div64), and on their CLDR test data;
@@ -33,8 +32,8 @@
 #    results propagating, known or deleted, of different lengths, in chains,
 #    in a later stage, at set positions, with after contexts, in UTF-8, and at
 #    sparse positions; families completed where their before contexts miss
-#    characters, the text kept or given by single-character rules there).  Chains longer than the regular plan's rounds are
-#    compared with ICU only.  The converted-context cases also run with one
+#    characters, the text kept or given by single-character rules there).
+#    The converted-context cases also run with one
 #    thread, and with four threads and segments of one stride.
 #  The kernels must be used (their names in the trace of the object cache).
 #  (Skipped without the CLDR transforms.)
@@ -44,8 +43,8 @@
 #  expansions and before contexts through them; stages; converted contexts at
 #  sparse dependent positions, also across segments of one stride with four
 #  threads) compared with the regular plan only.  The other groups and rules
-#  files, the CLDR conversion groups, the eligibility reports and the
-#  comparisons with ICU only with --extended-testing.
+#  files, the CLDR conversion groups and the eligibility reports only with
+#  --extended-testing.
 #
 #  xlit_divcode_test.py <xlit binary> [--extended-testing]
 
@@ -203,11 +202,6 @@ RULES = {
     "conv-reserve": "pq > Q ; a { b > xyz ; [^a] { b > B ;",
     "conv-reserve-deletion": "pq > Q ; a { b > aa ; [^a] { b > ;",
     "conv-reserve-utf8": "pq > Q ; [aé] { b > é中 ; c > ccc ; [^aé] { b > ;",
-    # chains longer than the regular plan's rounds, across blocks and segments
-    # (compared with ICU only)
-    "conv-long-chain": "pq > Q ; a { b > a ; a { c > C ;",
-    "conv-long-toggle": "pq > Q ; [^a] { b > a ; a { b > c ;",
-    "conv-long-deletion": "pq > Q ; a { b > aa ; [^a] { b > ;",
     # sparse dependent positions (blocks without any, where the kernels' Ifs
     # are not entered), after deletions, insertions and multibyte characters
     "conv-sparse": "pq > Q ; c > xy ; é > e ; ü > ; [y] { d > D ; [^y] { d > EE ;",
@@ -444,27 +438,16 @@ def rules_case(xlit, tmp, salt, case, rules):
             texts = FAMILY_TEXTS.get(case, ["bc"])
             pieces = FAMILY_CASE_PIECES.get(case, FAMILY_PIECES)
             f.write("".join(rnd.choice(texts) if rnd.random() < 0.2 else rnd.choice(pieces) for _ in range(8000)))
-        elif case.startswith("conv-long"):
-            # (Runs of b, up to 3000 long, and of a, c and others.)
-            text = []
-            while len(text) < 60000:
-                x = rnd.random()
-                text.extend("b" * rnd.randrange(1, 3000) if x < 0.3 else rnd.choice("ac") * rnd.randrange(1, 4) if x < 0.6
-                            else rnd.choice(alphabet))
-            f.write("".join(text))
         else:
             f.write("".join(rnd.choice(alphabet) for _ in range(20000)))
     common = ["-object-cache-salt=" + salt, "--apply-shape-groups=0", "--rules-file=" + rules_path]
-    long_chains = case.startswith("conv-long")
-    regular = run(xlit, common + ["--use-ICU=0", "--divcode-groups=0", "--utf8-mode=0", path])
-    # (Not compared with ICU by default: no ICU output, as without ICU.)
-    icu = run(xlit, common + ["--use-ICU=.*", path]) if EXTENDED else subprocess.CompletedProcess([], 1)
+    regular = run(xlit, common + ["--divcode-groups=0", "--utf8-mode=0", path])
     configs = [[]]
     if case.startswith("conv"):
         configs += CONV_CONFIGS if EXTENDED else DEFAULT_CONV_CONFIGS
     for mode in ("1", "0"):
         for config in configs:
-            divcode = run(xlit, common + TRACE + config + ["--use-ICU=0", "--divcode-groups=1", "--utf8-mode=" + mode, path])
+            divcode = run(xlit, common + TRACE + config + ["--divcode-groups=1", "--utf8-mode=" + mode, path])
             what = "rules %s %s%s" % (case, "UTF-8" if b"_U8" in divcode.stderr else "Unicode", " " + " ".join(config) if config else "")
             if regular.returncode or divcode.returncode:
                 failures += 1
@@ -472,15 +455,11 @@ def rules_case(xlit, tmp, salt, case, rules):
             elif b"Div32CodeTranslate" not in divcode.stderr:
                 failures += 1
                 out.append("FAIL %s: no DivCode translation kernel" % what)
-            elif long_chains and icu.returncode != 0:
+            elif divcode.stdout != regular.stdout:
                 failures += 1
-                out.append("FAIL %s: no ICU output to compare with" % what)
-            elif (not long_chains and divcode.stdout != regular.stdout) or (icu.returncode == 0 and divcode.stdout != icu.stdout):
-                failures += 1
-                out.append("FAIL %s: divcode %s regular, %s ICU" % (what, "=" if divcode.stdout == regular.stdout else "!=",
-                                                                   "=" if divcode.stdout == icu.stdout else "!="))
+                out.append("FAIL %s: divcode != regular" % what)
             else:
-                out.append("ok %s%s" % (what, "" if icu.returncode == 0 else " (no ICU)"))
+                out.append("ok %s" % what)
     return failures, out
 
 

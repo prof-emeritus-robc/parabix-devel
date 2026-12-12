@@ -27,13 +27,13 @@ By default this installs the tools for your own use, under `~/.local` (make sure
 
 The tool sets:
 
-- `default`: `icgrep`, `wc`, `base64`, `csvcut`, `csvgrep`, `csv2json`, `xlit`, `hexlines`,
-  the transcoders `gb18030`, `u32u16`, `u32u8`, `u8u16`, `x8u16`, and the Unicode normalizers
+- `default`: `icgrep`, `wc`, `csvcut`, `csvgrep`, `csv2json`, `xlit`, `hexlines`, the
+  transcoders `gb18030`, `u32u16`, `u32u8`, `u8u16`, `x8u16`, and the Unicode normalizers
   `nfc`, `nfd`, `nfkd`.
 - `dev`: developer tools (`ldml_trules`, `xch`).
 
-The tools are installed under their own names, except `wc` and `base64`, which are installed
-as `pwc` and `pbase64` so as not to hide the system commands.  `make install-<tool>` and
+The tools are installed under their own names, except `wc`, which is installed as `pwc` so
+as not to hide the system command.  `make install-<tool>` and
 `make uninstall-<tool>` use the tool's own name (`make install-wc`).
 - The research tools and the IDISA test tools are not installed (see
   [doc/research_tools.md](research_tools.md)).
@@ -56,10 +56,10 @@ The installed files:
 
 | Path (below the prefix) | Contents |
 |---|---|
-| `bin/<tool>`, `bin/pwc`, `bin/pbase64` | The tools |
+| `bin/<tool>`, `bin/pwc` | The tools |
 | `lib/libparabix.so.0.9` (`libparabix.0.9.dylib` on macOS) | The Parabix library |
 | `libexec/parabix/cachejanitord` | The object cache cleanup process |
-| `libexec/parabix/bin/` | Links `wc` and `base64` to `pwc` and `pbase64`, for those who put this directory on their `PATH` |
+| `libexec/parabix/bin/` | Links `wc` to `pwc`, for those who put this directory on their `PATH` |
 | `share/parabix/` | Pablo sources, the records of the installed files, and the uninstall script |
 | `share/parabix/cldr/` | The CLDR transforms `xlit` applies (`common/transforms`, with CLDR's `LICENSE` and `UPSTREAM.md`) |
 | `share/doc/parabix/` | READMEs and licenses (`CLDR-LICENSE` for the CLDR data) |

@@ -21,7 +21,7 @@ usually many times faster.
 | CLDR transforms | `xlit` | [README-xlit.md](README-xlit.md) |
 | CSV | `csvcut`, `csvgrep`, `csv2json` | [README-csv.md](README-csv.md) |
 | Transcoding and normalization | `u8u16`, `u32u8`, `u32u16`, `x8u16`, `gb18030`, `nfc`, `nfd`, `nfkd` | [README-transcoding.md](README-transcoding.md) |
-| Utilities | `pwc`, `pbase64`, `hexlines` | [README-utilities.md](README-utilities.md) |
+| Utilities | `pwc`, `hexlines` | [README-utilities.md](README-utilities.md) |
 | Research and experimental | `research/tools` | [doc/research_tools.md](doc/research_tools.md) |
 
 All the documentation is listed in [doc/README.md](doc/README.md).

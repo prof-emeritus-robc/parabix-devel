@@ -5,7 +5,6 @@ Parabix versions of common text utilities.
 | Tool | Purpose |
 |---|---|
 | `pwc [options] <input file ...>` | Count lines, words and characters (`wc`) |
-| `pbase64 [options] <input file ...>` | Base64 encoding (`base64`) |
 | `hexlines [options] <input file>` | Write each line in hexadecimal, keeping the line feeds |
 
 ## Word Count
@@ -41,10 +40,6 @@ pwc also supports recursive file traversal and control.
 ```
 
 
-## Base 64
-
-pbase64 performs base64 encoding of an input file.  No decoding option exists at present.
-
 ## Hexlines
 
 hexlines generates a hexadecimal print out of each line of a given `<input file>`.
@@ -52,6 +47,6 @@ hexlines generates a hexadecimal print out of each line of a given `<input file>
 
 ## Building and installing
 
-`pwc` and `pbase64` are built as `wc` and `base64` (`make wc`, `make install-wc`), and
-installed under these names so as not to hide the system commands;
+`pwc` is built as `wc` (`make wc`, `make install-wc`), and installed under this name so as
+not to hide the system command;
 see the [README](README.md) and [doc/install.md](doc/install.md).

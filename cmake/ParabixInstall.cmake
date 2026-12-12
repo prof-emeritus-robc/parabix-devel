@@ -19,12 +19,12 @@
 #
 # Layout (GNUInstallDirs, below the prefix):
 #   bin/<tool>                       the tools, under their own names, but for
-#                                    pwc and pbase64 (wc and base64), so as not
-#                                    to shadow the system commands
+#                                    pwc (wc), so as not to shadow the system
+#                                    command
 #   lib/libparabix.so.0.9            the Parabix library (.0.9.dylib on macOS)
 #   libexec/parabix/cachejanitord    the object cache cleanup daemon
-#   libexec/parabix/bin/{wc,base64}  links to pwc and pbase64, for those who
-#                                    put this directory on their PATH
+#   libexec/parabix/bin/wc           a link to pwc, for those who put this
+#                                    directory on their PATH
 #   share/parabix/pablo/             pablo sources read by tools at run time
 #   share/parabix/cldr/              the CLDR transforms read by xlit and
 #                                    ldml_trules (third_party/cldr: LICENSE,
@@ -57,7 +57,7 @@
 
 # The default set: tools for general use.
 set(PARABIX_TOOLS_DEFAULT
-    icgrep wc base64 csvcut csvgrep csv2json xlit hexlines
+    icgrep wc csvcut csvgrep csv2json xlit hexlines
     gb18030 nfc nfd nfkd u32u16 u32u8 u8u16 x8u16)
 # The dev set: developer tools and demonstrations.
 set(PARABIX_TOOLS_DEV
@@ -65,12 +65,11 @@ set(PARABIX_TOOLS_DEV
 # Tools reading pablo sources at run time: installed for a user only (not
 # for all users, who would all depend on files that one may change), and
 # only by name, in no set.  (None at present: json, xml and ztf1 moved to
-# research/tools, whose tools are not installed.)
+# research/tools, whose tools are not installed, as did base64.)
 set(PARABIX_TOOLS_USER_ONLY "")
 # Tools installed under another name, not to shadow system commands
-set(PARABIX_TOOLS_RENAMED wc base64)
+set(PARABIX_TOOLS_RENAMED wc)
 set(PARABIX_INSTALL_NAME_wc pwc)
-set(PARABIX_INSTALL_NAME_base64 pbase64)
 # ... which also get a link under their own name in libexec/parabix/bin.
 set(PARABIX_TOOLS_LINKED ${PARABIX_TOOLS_RENAMED})
 

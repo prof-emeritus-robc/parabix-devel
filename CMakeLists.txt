@@ -705,7 +705,6 @@ add_subdirectory(lib/kernel/illustrator)
 
 # Executables
 if (GENERATE_TOOLS)
-    add_subdirectory(tools/base64)
     add_subdirectory(tools/icgrep)
     add_subdirectory(tools/transcoders)
     add_subdirectory(tools/wc)
@@ -718,6 +717,7 @@ if (GENERATE_TOOLS)
     add_subdirectory(QA/IDISA_test/tools/idisa_exerciser EXCLUDE_FROM_ALL)
     # Research tools: not built by default, each built by name (make editd, ...)
     add_subdirectory(research/tools/audio EXCLUDE_FROM_ALL)
+    add_subdirectory(research/tools/base64 EXCLUDE_FROM_ALL)
     add_subdirectory(research/tools/editd EXCLUDE_FROM_ALL)
     add_subdirectory(research/tools/hashdemo EXCLUDE_FROM_ALL)
     add_subdirectory(research/tools/json EXCLUDE_FROM_ALL)
@@ -1258,11 +1258,6 @@ add_test(
   COMMAND python3 normalization_test.py "${BIN_DIR}")
 
 add_test(
-    NAME base64_test
-    WORKING_DIRECTORY ${QA_DIR}/base64
-    COMMAND python3 base64test.py ${BIN_DIR}/base64)
-
-add_test(
   NAME gb18030_test
   WORKING_DIRECTORY ${QA_DIR}/gb18030
   COMMAND python3 gb18030_test.py "${BIN_DIR}/gb18030")
@@ -1304,7 +1299,7 @@ add_test(
 
 SET_PROPERTY(TEST proptest PROPERTY TIMEOUT 1500)
 SET_PROPERTY(TEST abc_test PROPERTY TIMEOUT 100)
-SET_PROPERTY(TEST u8u16_test base64_test PROPERTY TIMEOUT 40)
+SET_PROPERTY(TEST u8u16_test PROPERTY TIMEOUT 40)
 
 
 add_custom_target (greptest

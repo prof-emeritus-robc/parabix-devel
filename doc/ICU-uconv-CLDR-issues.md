@@ -15,11 +15,12 @@ Tutorial; see "Flaws in documentation" for ICU's other use of the term.
 
 ## ICU
 
-Observed with ICU 78.3 (`Transliterator::createFromRules`, as `xlit
---use-ICU` calls it), with ICU4J 78.3 (`Transliterator.createFromRules` with
-the same rules, through `tools/ldml/ICU4JRun.java`), and with `uconv v2.1`,
-ICU 77.1. The ICU source references are to the ICU4C and ICU4J sources
-fetched on 2026-11-22.
+Observed with ICU4C 79.1 through `tools/ldml/ICU4CRun.cpp` and ICU4J 78.3
+through `tools/ldml/ICU4JRun.java` (each a transform made from the rules of
+`third_party/cldr` with `createFromRules`, the transforms its rules invoke
+registered from their rules first, or ICU's own transform of a name), and with
+`uconv v2.1`, ICU 77.1; where ICU4C 78.3 differs, the text says so. The ICU
+source references are to the ICU4C and ICU4J sources fetched on 2026-11-22.
 
 **ICU4C, ICU4J and xlit compared** (`tools/ldml/icu4j_compare.py`,
 2026-11-22: all 453 transforms of the registry, each on up to 500 lines of
@@ -184,10 +185,9 @@ implementable).
   in it: `乏 U+3000 乬` and `a U+3000 b` keep U+3000 in ICU, while xlit, which
   applies the filter to `nfkc` only, gives U+0020. (The same with `::[x] Null ;
   ::fullwidth-halfwidth ;`, which leaves `．` U+FF0E unchanged in ICU, while with
-  `[ax]` it converts it.)
+  `[x．]`, a filter that has it, it converts it.)
 
-  **Which rules** (minimal rules through `createFromRules`, `xlit --use-ICU`
-  with `--rules-file`, ICU 78.3, 2026-11-22; on `a。，b`):
+  **Which rules** (minimal rules through `createFromRules`, on `a。，b`):
 
   ```
   rules                                     ICU     per the rules (xlit)
@@ -306,7 +306,7 @@ implementable).
   code unit, and a high surrogate decoded right before a low one makes one
   character with it. When the escape of the low surrogate is followed at once
   by another escape, ICU leaves that escape as text and goes on decoding from
-  the one after it. ICU4C (`xlit --use-ICU`, and `uconv`) and ICU4J do the
+  the one after it. ICU4C (ICU4CRun, and `uconv`) and ICU4J do the
   same. A supplementary character decoded from a single escape (`\U0001F600`,
   `\x{1F600}`, `U+1F600`, `&#x1F600;`, `&#128512;`) does not trigger it, nor
   does a character other than an escape after the pair. xlit decodes every
@@ -322,21 +322,20 @@ implementable).
   ```
 
   Two pairs in a row, `a\uD83D\uDE00\uD83D\uDE00\u0062`: ICU leaves the second
-  `\uD83D` as text and decodes `\uDE00` alone, an isolated surrogate.
-  Through `xlit --use-ICU` the output is `a😀\uD83D` U+FFFD `b`; `uconv`
-  stops at the U+DE00 ("Illegal character found"), after `a😀\uD83D`;
+  `\uD83D` as text and decodes `\uDE00` alone, an isolated surrogate. Through
+  ICU4CRun the output is `a😀\uD83D` U+FFFD `b`;
+  `uconv` stops at the U+DE00 ("Illegal character found"), after `a😀\uD83D`;
   ICU4JRun's UTF-8 writer throws `MalformedInputException` there. xlit gives
   `a😀😀b`.
 
   Any-Hex/Java writes every character as an escape and a supplementary
   character as a pair of them, so in ICU, Hex-Any/Java (or Hex-Any) after
   Any-Hex/Java does not give back the text wherever a supplementary character
-  is followed by another character. On 1,500 lines of the mixed-script
-  corpus escaped by Any-Hex/Java, the two places where xlit's Hex-Any/Java and
-  Hex-Any differ from ICU's are such escapes (`\u0020` after 😀 and after 𐍈).
-  Observed 2026-12-02 with ICU4C 78.3 (`uconv`) and 79.1 (`xlit --use-ICU`, as
-  the build linking ICU 79 applies it), and ICU4J 78.3 (Hex-Any/Java by name);
-  the cause has not been traced in ICU's sources.
+  is followed by another character. On 1,500 lines of the mixed-script corpus
+  escaped by Any-Hex/Java, the two places where xlit's Hex-Any/Java and Hex-Any
+  differ from ICU's are such escapes (`\u0020` after 😀 and after 𐍈). Observed
+  2026-12-02 with ICU4C 78.3 (`uconv`) and 79.1 (ICU4CRun), and ICU4J 78.3
+  (Hex-Any/Java by name); the cause has not been traced in ICU's sources.
 
 - **ICU writes two of the code point labels of Any-Name differently from the
   Unicode Standard.** Any-Name writes a character without a name as the code
@@ -388,12 +387,12 @@ implementable).
 
 - **An insertion rule that can match its own output inserts an arbitrary number
   of times.** With `[^.$] { } X → Y ;`, the text inserted before `X` lets the
-  rule match again at the same position, and ICU 78.3 inserts repeatedly, but
-  not without bound and not a fixed number of times: `aX` gives 32 `Y`, `aaX`
-  47, `aXbX` 64 (32 before each `X`), `X` none. UTS #35 does not say what such
-  a rule means. xlit rejects it ("its text may let an insertion rule match
-  again", `--plan`), so the transform is applied by ICU when xlit is built with
-  it, and is not implementable with `--use-ICU=0`.
+  rule match again at the same position, and ICU 78.3 and 79.1 insert
+  repeatedly, but not without bound and not a fixed number of times: `aX` gives
+  32 `Y`, `aaX` 47, `aXbX` 64 (32 before each `X`), `X` none. UTS #35 does not
+  say what such a rule means. xlit rejects it ("its text may let an insertion
+  rule match again", `--plan`): a transform with such a rule is not
+  implementable.
 
 - **In ICU4C, a copy of a transliterator made from rules keeps stale segment
   positions.** A copy (`clone()`) of a `RuleBasedTransliterator` made by
@@ -431,14 +430,14 @@ implementable).
 
   *Where copies are made.* `registerInstance` registers a prototype, and
   every use of the ID gets a copy: `createInstance`, and each `::` rule
-  naming the ID. `xlit --use-ICU` registers the transforms that a transform's
-  rules invoke in this way, made from the rules of the source tree
-  (`tools/ldml/icu_transform.cpp`, `registerRules`). So Hira-Latn
+  naming the ID. ICU4CRun registers the
+  transforms that a transform's rules invoke in this way, made from the rules
+  of the source tree, as ICU4JRun does. So Hira-Latn
   (`:: NFD ; :: Hiragana-Katakana ; :: Katakana-Latin ; :: NFC ;`) uses a copy
   of Katakana-Latin:
 
   ```
-  input             xlit --use-ICU=Hira-Latn   uconv, ICU4J, xlit
+  input             ICU4C (ICU4CRun)           uconv, ICU4J, xlit
   るゝ、たゝ        ruru、taru                 ruru、tata
   るゝたゞ          rurutadu                   rurutada
   るゝ、はゞ        ruru、haru                 ruru、haha
@@ -449,7 +448,7 @@ implementable).
   of `d $1 ← t (y* $vowel) {ヽ$voice ;` on `ru` recorded the `u` that the
   second row copies. Once Katakana-Latin is registered in this way, ICU's own
   `Hira-Latn` (`createInstance`) gives the same wrong outputs. Katakana-Latin
-  used directly (`xlit --use-ICU=.* Kana-Latn`, a transliterator that is not
+  used directly (Kana-Latn through ICU4CRun, a transliterator that is not
   a copy) is correct, and so are uconv, which uses ICU's own data, and ICU4J
   through `tools/ldml/ICU4JRun.java`, which registers the invoked transforms
   in the same way. In the xlit/uconv comparison of 2026-12-12 (20 MB inputs,
@@ -458,7 +457,8 @@ implementable).
   `tadu` for `tada`), in Hira-Latn and in Jpan-Latn through it. ICU4J 78.3
   showed the same 18 lines.
 
-  *Consequence.* Through `xlit --use-ICU`, ICU4C is not a reference for a
+  *Consequence.* With the invoked transforms registered (as ICU4CRun
+  registers them), ICU4C is not a reference for a
   transform whose rules invoke, with `::`, a transform made from rules with a
   segment in a before context or a segment that a match can skip. The same
   holds for an xlit plan with steps applied by ICU. A fix in ICU is for the
@@ -470,7 +470,10 @@ implementable).
 
 ## uconv
 
-Observed with `uconv v2.1`, ICU 78.3 and 79.1.
+Observed with `uconv v2.1`, ICU 78.3 and 79.1. The fix of ICU-22413
+(`getChunkLimit` testing for U+2028 and U+2029 only) removes the first issue
+below, not the second; [xlit-ICU-comparison.md](xlit-ICU-comparison.md)
+compares xlit with a uconv of ICU 79.1 with that fix.
 
 - **`uconv -x` transliterates the text in pieces, cut after many characters that
   are not line ends.** `uconv` does not apply the transliterator to the input as
@@ -552,12 +555,12 @@ Observed with `uconv v2.1`, ICU 78.3 and 79.1.
   the line: `က` gives `k` (expected `ka̰`), `ကုလသမဂ္ဂ` gives `kṵ.lə.θə.mɛʔ.ɡ`
   (expected `kṵ.lə.θə.mɛʔ.ɡa̰`). The same happens with the checkout's rule text
   given to `-x`, and not on a last line without a line feed (`က` alone gives
-  `ka̰`). ICU's API applied to each line without its line feed (`xlit --lines
-  --use-ICU`) gives the expected output on all of them.
+  `ka̰`). ICU's API applied to each line without its line feed (ICU4CRun in
+  lines mode, ICU 79.1) gives the expected output on all of them.
 
   **Consequence.** `uconv` cannot serve as the per-line reference for rules
-  sensitive to the end of a text; xlit applies ICU to each line in its own
-  process ([xlit.md](xlit.md) §4).
+  sensitive to the end of a text; ICU's API applied to each line (ICU4CRun or
+  ICU4JRun in lines mode) can.
 
 - **`uconv -x Any-NFD` does not always put marks in canonical order.** On runs
   of several combining marks, uconv 77.1 leaves some marks out of order: for
@@ -565,8 +568,8 @@ Observed with `uconv v2.1`, ICU 78.3 and 79.1.
   `0061 0316 059A 302E`), and for `U+212B U+0323` `0041 030A 0323` (NFD is
   `0041 0323 030A`); 73 lines of `QA/Normalization/NF-source` differ, also with
   `-x Any-FCD`. ICU's normalization is correct through its API (`Normalizer2`,
-  and the transliterators of `Transliterator::createInstance`, as `xlit
-  --use-ICU=.* Any-NFD` uses them), which give exactly `QA/Normalization/NFD`
+  and the transliterators of `Transliterator::createInstance`, as ICU4CRun
+  uses them), which give exactly `QA/Normalization/NFD`
   and `NFC`, as xlit and Python's `unicodedata` do. So the difference is in
   uconv: compare normalization with ICU through its API.
 
@@ -593,7 +596,7 @@ its own.
   ```
 
   Applied by their declared names, all six give the expected output on every
-  case, in `uconv`, ICU through xlit and xlit. (The upstream repository has
+  case, in `uconv`, ICU4C and xlit. (The upstream repository has
   the test files under the same names: checked for the byn and Morse files.)
 
   **The names as BCP 47 transform IDs.** A BCP 47 transform ID (RFC 6497, as
@@ -636,8 +639,8 @@ its own.
   `Georgian-Latin-BGN.xml`, all by one character: the test data have the
   modifier letter apostrophe `ʼ` (U+02BC) for the ejective consonants, and the
   rules write the right single quotation mark `’` (U+2019; the file has no
-  U+02BC). For example `ყოველ`: expected `qʼovel`, `uconv`, ICU through xlit
-  and xlit all give `q’ovel`. The test data or the rules need changing.
+  U+02BC). For example `ყოველ`: expected `qʼovel`, `uconv`, ICU4C and
+  xlit all give `q’ovel`. The test data or the rules need changing.
   *Fixed locally* (2026-11-21, `6868d41bf`): the test file in
   `third_party/cldr` now expects U+2019, as the rules, ICU and xlit give
   (`git diff cldr-upstream -- third_party/cldr`).
@@ -645,7 +648,7 @@ its own.
 - **`my-fonipa-t-my.txt` has two expected outputs with a trailing space.**
   `နန်းယွန်းမြို့` expects `náɴ.jʊ́ɴ.mjo̰ ` and `မင်းဘူးမြို့` expects
   `mɪ́ɴ.bú.mjo̰ `; `my-my_FONIPA.xml` gives `náɴ.jʊ́ɴ.mjo̰` and `mɪ́ɴ.bú.mjo̰`
-  (ICU through xlit and xlit agree; `uconv` too, apart from the issue above).
+  (ICU4C and xlit agree; `uconv` too, apart from the issue above).
   The space is presumably an artifact of the test file.
   *Fixed locally* (2026-11-21, `2cc3c72b9`): the two expected results in
   `third_party/cldr` no longer end with a space.
@@ -663,7 +666,7 @@ its own.
   (2026-12-02):
 
   ```
-  Greek-Latin/UNGEGN    input                upstream rules (uconv)   corrected rules (xlit, ICU through xlit)
+  Greek-Latin/UNGEGN    input                upstream rules (uconv)   corrected rules (xlit, ICU4C)
                         a υ U+0314 U+0342 α  a U+0342 v̱ a             a U+0314 U+0342 v̱ a
                         a υ U+0314 U+0342 τ  a U+0342 f̱ t             a U+0314 U+0342 f̱ t
                         e υ U+0313 U+0301 U+0342 δ   e U+0342 v̱ d     e U+0313 U+0301 U+0342 v̱ d
@@ -676,8 +679,8 @@ its own.
   repetition"); they are the only rules of `common/transforms` with this
   form. The fix moves the quantifier into the segment,
   `( $shiftForwardVowels* )`. *Fixed locally* (2026-11-21, `b2a20edcc`): the
-  four rules in `third_party/cldr` so corrected; xlit and ICU through xlit
-  (same rules) give the corrected outputs above. `ldml_trules` keeps
+  four rules in `third_party/cldr` so corrected; xlit and ICU4C (same
+  rules) give the corrected outputs above. `ldml_trules` keeps
   rejecting the pattern rather than reproducing ICU's last-repetition
   capture.
 
@@ -687,8 +690,8 @@ its own.
   `[:Separator:]* → ' ' ;` has no context and matches the empty text, so it
   inserts a space at every position, again and again. ICU stops it only by
   its loop limit (16 times the length of the text) and then leaves the rest
-  of the text unconverted: on a five-line test text of 42 characters, ICU
-  through xlit (upstream rules) writes 673 spaces and converts nothing.
+  of the text unconverted: on a five-line text of 43 characters (line ends
+  included), ICU4C (upstream rules) writes 771 spaces and converts nothing.
   `uconv -x ug-Latin` does not use these rules (it gives `ỷạ` for `ئا`; ICU's
   built-in data seem not to include this provisional transform), so it shows
   neither problem. In the backward direction, `$space = [:Separator:]*` is
@@ -716,13 +719,13 @@ its own.
   contexts, indefinitely"). *Fixed locally* (2026-11-21, `12cb62479`, with
   `+` for both; 2026-12-02, `7b9a255b6` and `d87a6e740`, `$space` as
   `[$[^[:L:][:M:]]]`, which ICU cannot build; `24d79ee77`, as above; with the
-  fixes of the next item): xlit and ICU (`--use-ICU=.*`, same rules) give `alma bala → ئالما بالا`, `bir alma → بىر ئالما`, `bala → بالا`, and
-  in the forward direction `بىر  ئالما` (two spaces) `→ bir alma` with one
-  space.
+  fixes of the next item): xlit and ICU4C (same rules) give `alma bala →
+  ئالما بالا`, `bir alma → بىر ئالما`, `bala → بالا`, and in the forward
+  direction `بىر  ئالما` (two spaces) `→ bir alma` with one space.
 
 - **ug-Latin's rules are written in NFC but run on NFD text, and its hamza
-  rules after a vowel never apply** (found with issue #6, 2026-12-02; ICU
-  through xlit, upstream rules apart from the fixes of the item above). Both
+  rules after a vowel never apply** (found with issue #6, 2026-12-02; ICU4C,
+  upstream rules apart from the fixes of the item above). Both
   directions start with NFD: `:: NFD (NFC) ;` at the top in the forward
   direction, `::NFC (NFD) ;` at the end in the backward direction. But the
   rules write their text in NFC:
@@ -756,8 +759,8 @@ its own.
   ```
 
   *Fixed locally* (2026-12-02, `d87a6e740`; for ICU, with `24d79ee77`): in
-  both directions, on NFC and NFD input, xlit and ICU (`--use-ICU=.*`, same
-  rules) give the expected
+  both directions, on NFC and NFD input, xlit and ICU4C (same rules) give
+  the expected
   output, in NFC (`ئالما → alma`, `ürümchi → ئۈرۈمچى`, `saet → سائەت`), and
   Uyghur text round-trips. Not fixed: the apostrophe inside a word (next
   item).
@@ -806,23 +809,21 @@ its own.
   digraph break.
 
   *Fixed locally* (2026-12-02, `f9c6ba132`): with these rules, in both directions, on
-  NFC and NFD input, xlit and ICU (`--use-ICU=.*`, with `24d79ee77`) give the same, expected
+  NFC and NFD input, xlit and ICU4C give the same, expected
   output on 31 cases, among them `mu’ellim`, `mu'ellim`, `muellim →
   مۇئەللىم`; `sen’et`, `sen'et → سەنئەت`; `MES’UL → مەسئۇل`; `an’ga`,
   `an'ga → ئانگا`; `as'hab → ئاسھاب`; `ming'hesse → مىڭھەسسە`; `‘söz’ →
   ›سۆز‹` and `’alma → ‹ئالما` (unchanged); and forward `سەنئەت → sen'et`,
   `جۈرئەت → jür'et`, `مۇئەللىم → muellim`. The Uyghur forms round-trip, and
   the cases of the two items above are unchanged (46 cases, 184 checks in
-  all). (The checks first made of this and the two items above compared
-  xlit with itself: a bare `--use-ICU` selected nothing, see the escapes
-  item below; ICU could not build the rules until `24d79ee77`.) One reading is
+  all). One reading is
   lost: a closing quotation mark `’` between a letter and a vowel with no
   space between them is taken as a hamza. The eight digraph rules that never
   match are kept, as upstream has them.
 
 - **Rules written with precomposed letters after `:: NFD ;` never apply**
   (2026-12-03; found by `ldml_trules --unreachable-rules`, see
-  `ldml::RemoveUnreachableRules`; ICU through xlit, `--use-ICU=.*`). After
+  `ldml::RemoveUnreachableRules`; ICU4C). After
   `:: NFD ;`, a letter with a canonical decomposition (NFD_QC=N) is no longer
   in the text, so a rule whose text or context needs it cannot match, unless
   an earlier rule writes it. 89 rules of 11 transforms are so affected (the
@@ -860,7 +861,9 @@ its own.
 
   The CLDR test data record ICU's results: every case of the test files
   with these letters (468 lines: bg, kk, ky, mk, tk, uz BGN, el BGN,
-  fa-fonipa) expects what ICU gives, `Никой → Nikoĭ` included. Since no rule
+  fa-fonipa) expects what ICU gives, `Никой → Nikoĭ` included (in the
+  examples the letters are shown composed; ICU's output has the mark as a
+  combining character, `i` U+0306). Since no rule
   can match there, xlit leaves these rules out (`--remove-unreachable-rules`,
   default on; same output as with `=0` and as ICU on the test data and on
   each letter, composed and decomposed). The fix would be the rules in NFD
@@ -913,10 +916,7 @@ its own.
 
   Only the first is ICU's reading. The other two encode the literal reading
   of xlit's parser, where ICU reads `ြကCA` and the set U+0001, `u`, `3`,
-  `6`; the check that the transforms were unchanged compared xlit with
-  itself (a bare `--use-ICU` took the next argument as its pattern and
-  selected nothing; an argument error since `f5262a0b2`). The change was
-  superseded the same day by the correction below.
+  `6`. The change was superseded the same day by the correction below.
 
   *Corrected locally* (2026-12-02, `5d0186324`): the escapes are typos for
   `\u0A3C` (the nukta), `\u103A` (the asat) and `\u1036` (the anusvara), and
@@ -940,9 +940,8 @@ its own.
     the 1,448 of und-Arab-t-und-guru and ur-t-und-guru; Gurmukhi to Latin
     gives `ś` either way. CLDR's test data expected the old output (they
     appear to have been generated with these rules), and the ten files are
-    updated in the same commit to the new output, which xlit and ICU
-    (`--use-ICU=.*`) give alike: all 13 Gurmukhi and Myanmar test files
-    pass with both.
+    updated in the same commit to the new output, which xlit and ICU4C
+    give alike: all the Gurmukhi and Myanmar test files pass with both.
   - Myanmar-Latin: as ICU read it, the rule matched `ြကCA` (`ြကCA → yet`);
     real `ြက်` fell to other rules: `ကြက်` (chicken) gave `kyaat`,
     now `kyet`, as `ကျက်` already did. No test case has `ြက်`.
@@ -1097,12 +1096,12 @@ its own.
   ンッヤヽ   nyyanyya              nyyaya
   ```
 
-  uconv (ICU 77.1 and 79.1, built-in rules), ICU 79.1 through xlit and xlit
-  give the upstream outputs. Checked on 3,255 texts (2026-12-09): 105 texts of
+  uconv (ICU 77.1 and 79.1, built-in rules), ICU4C and xlit give the
+  upstream outputs. Checked on 3,255 texts (2026-12-09): 105 texts of
   one or two kana or another character, each alone and followed by every
-  sequence of one to four marks. With fixes 1–3, ICU through xlit and xlit
-  agree on all of them, and 456 change. Fix 4 changes 190 more (after the ya
-  row, small ャュョ, ッヤ, ンヤ, and Latin `kyyya`), checked with ICU only:
+  sequence of one to four marks. With fixes 1–3, ICU4C and xlit agree on
+  all of them, and 456 change. Fix 4 changes 180 more (after ヤ, ユ, ヨ, small
+  ャ, ュ, ョ, ッヤ and ンヤ), checked with ICU4C only:
   xlit does not implement `y?` in a copied capture. xlit also does not accept
   `ヽ $voice?` in the dj and dz rules ("its text is not a fixed-length
   sequence of characters"), although it does in 321, 322, 323 and 325;
@@ -1206,9 +1205,7 @@ names whenever a reading of the name denotes one, and is otherwise left
 unchanged; the output is always well-formed UTF-8 (a surrogate, or a value
 beyond U+10FFFF, names no character). ICU's Name-Any is a point of
 comparison, not the specification. The design choices where xlit reads more
-than ICU, with the cases of `QA/xlit_name_any_test.py` (ICU as observed
-2026-12-02: ICU4C 78.3 through `uconv`, ICU4J 78.3, ICU4C 79.1 through
-`xlit --use-ICU`):
+than ICU, with the cases of `QA/xlit_name_any_test.py`:
 
 - **Loose matching (UAX #44, LM2).** Case, whitespace, `_` and medial hyphens
   are ignored: `\N{LATIN_SMALL_LETTER_A}`, `\N{LATINSMALLLETTERA}` and

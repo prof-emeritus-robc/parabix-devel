@@ -758,16 +758,17 @@ ICU step and takes 0.18 s against 27.6 s.
 - `QA/xlit_combinatorial/xlit_ct.py`: combinatorial testing of the options, with
   anomalies recorded, replayed (`check`) and bisected.
 - `tools/ldml/xlit_coverage.py`: every CLDR transform's implementability, kernel
-  counts and CLDR test data; `tools/ldml/xlit_icu_survey.py` and
-  `icu4j_compare.py`: xlit against ICU4C, ICU4J and uconv on corpora;
-  `tools/ldml/xlit_perf_survey.py`: compile and run times. Their inputs are the
-  20 MB corpora of `QA/xlit/TestData` (`inputs.json` names each transform's
-  corpus); `QA/xlit/TestData/xlit_corpora.py` builds them (from the Wikibooks
-  dumps of `~/Wikibooks`), and only `inputs.json` and the first lines
-  (`*.line`) are in git. The output digests and times of the uconv, ICU4C and
-  ICU4J runs on them are kept in `QA/xlit/TestOutput/<tool>-<version>`
-  (`uconv-79.1`, `ICU4C-78.3`, `ICU4J-78.3`, …; `tools/ldml/icu_run_cache.py`),
-  the ICU4C version being the one `xlit --version` reports.
+  counts and CLDR test data; `tools/ldml/xlit_survey.py`: compile and run times,
+  plans and kernel counts, and xlit against ICU4C, ICU4J and uconv on corpora
+  (doc/xlit-ICU-comparison.md); `icu4j_compare.py`: the same three on the CLDR
+  test data. ICU4C and ICU4J apply the rules through `ICU4CRun.cpp` and
+  `ICU4JRun.java`. The inputs are the 20 MB corpora of `QA/xlit/TestData`
+  (`inputs.json` names each transform's corpus);
+  `QA/xlit/TestData/xlit_corpora.py` builds them (from the Wikibooks dumps of
+  `~/Wikibooks`), and only `inputs.json` and the first lines (`*.line`) are in
+  git. The output digests and times of the uconv, ICU4C and ICU4J runs on them
+  are kept in `QA/xlit/TestOutput/<tool>-<version>` (`uconv-79.1+ICU-22413`,
+  `ICU4C-79.1`, `ICU4J-79.1`, …; `tools/ldml/icu_run_cache.py`).
 - Practice: a salted object cache (`-object-cache-salt`) for uncommitted code;
   for a new pass, check every mode; for anything with carries, four threads and
   one-stride segments.
@@ -796,7 +797,8 @@ ICU's data.
 
 ### Compile and run times
 
-`tools/ldml/xlit_perf_survey.py`, 2026-11-21 (`a15e2d140`), Apple M3, LLVM 22,
+`tools/ldml/xlit_perf_survey.py` (since merged into `xlit_survey.py`),
+2026-11-21 (`a15e2d140`), Apple M3, LLVM 22,
 each transform alone; cold is a one-line run into an empty object cache with
 `--compile-threads=3`, warm the same run cached, run the 20 MB input in the
 transform's source script at `-thread-num=4`:

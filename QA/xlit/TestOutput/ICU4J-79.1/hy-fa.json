@@ -1,0 +1,20 @@
+{
+ "name": "hy-fa",
+ "runs": [
+  {
+   "tool": "icu4j",
+   "args": [
+    "lines"
+   ],
+   "input": "d7032f7c79e9d406",
+   "input_bytes": 19999961,
+   "input_file": "QA/xlit/TestData/corpora/pool-hy.txt",
+   "sha": "b50985e9b9cf48ea",
+   "bytes": 20154839,
+   "timings": 0,
+   "times": [],
+   "tool_path": "/Users/cameron/icu4j/icu4j-79.1.jar",
+   "when": "2026-12-11 17:25:04"
+  }
+ ]
+}

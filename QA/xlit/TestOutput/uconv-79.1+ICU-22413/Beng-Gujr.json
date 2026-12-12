@@ -1,0 +1,36 @@
+{
+ "name": "Beng-Gujr",
+ "runs": [
+  {
+   "tool": "uconv",
+   "args": [
+    "-x",
+    "Beng-Gujr"
+   ],
+   "input": "b30e5e4fc3904b87",
+   "input_bytes": 19999812,
+   "input_file": "QA/xlit/TestData/corpora/pool-Beng.txt",
+   "sha": "920a095d4d0d5fec",
+   "bytes": 19999812,
+   "timings": 3,
+   "times": [
+    [
+     0.8606731250183657,
+     "2026-12-11 22:03:31"
+    ],
+    [
+     0.8527522080112249,
+     "2026-12-12 01:01:03"
+    ],
+    [
+     0.8547432919731364,
+     "2026-12-12 02:31:02"
+    ]
+   ],
+   "min_time": 0.8527522080112249,
+   "tool_path": "/Users/cameron/icu-79.1/uconv-fixed/uconv",
+   "when": "2026-12-12 02:31:02"
+  }
+ ],
+ "uconv_id": "Beng-Gujr"
+}

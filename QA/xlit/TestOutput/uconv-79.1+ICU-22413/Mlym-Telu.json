@@ -1,0 +1,36 @@
+{
+ "name": "Mlym-Telu",
+ "runs": [
+  {
+   "tool": "uconv",
+   "args": [
+    "-x",
+    "Mlym-Telu"
+   ],
+   "input": "b38dd522d2daee96",
+   "input_bytes": 19999843,
+   "input_file": "QA/xlit/TestData/corpora/pool-Mlym.txt",
+   "sha": "95801683696f0bca",
+   "bytes": 20304778,
+   "timings": 3,
+   "times": [
+    [
+     0.9487805840326473,
+     "2026-12-11 22:35:29"
+    ],
+    [
+     0.8911057920195162,
+     "2026-12-12 01:09:22"
+    ],
+    [
+     0.8919042079942301,
+     "2026-12-12 02:39:21"
+    ]
+   ],
+   "min_time": 0.8911057920195162,
+   "tool_path": "/Users/cameron/icu-79.1/uconv-fixed/uconv",
+   "when": "2026-12-12 02:39:21"
+  }
+ ],
+ "uconv_id": "Mlym-Telu"
+}

@@ -1,0 +1,36 @@
+{
+ "name": "Telu-Deva",
+ "runs": [
+  {
+   "tool": "uconv",
+   "args": [
+    "-x",
+    "Telu-Deva"
+   ],
+   "input": "2892c0b2b6e870e9",
+   "input_bytes": 19999946,
+   "input_file": "QA/xlit/TestData/corpora/pool-Telu.txt",
+   "sha": "0cf01107aab36ed4",
+   "bytes": 19999946,
+   "timings": 3,
+   "times": [
+    [
+     0.964750749990344,
+     "2026-12-11 22:42:23"
+    ],
+    [
+     0.9132671660045162,
+     "2026-12-12 01:10:36"
+    ],
+    [
+     0.9099440829595551,
+     "2026-12-12 02:40:35"
+    ]
+   ],
+   "min_time": 0.9099440829595551,
+   "tool_path": "/Users/cameron/icu-79.1/uconv-fixed/uconv",
+   "when": "2026-12-12 02:40:35"
+  }
+ ],
+ "uconv_id": "Telu-Deva"
+}

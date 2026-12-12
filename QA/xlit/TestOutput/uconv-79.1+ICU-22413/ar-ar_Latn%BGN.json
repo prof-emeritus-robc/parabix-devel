@@ -1,0 +1,36 @@
+{
+ "name": "ar-ar_Latn/BGN",
+ "runs": [
+  {
+   "tool": "uconv",
+   "args": [
+    "-x",
+    "ar-ar_Latn/BGN"
+   ],
+   "input": "7c7f8df8400e5097",
+   "input_bytes": 19999155,
+   "input_file": "QA/xlit/TestData/corpora/nat-ar.txt",
+   "sha": "72530496cd258d93",
+   "bytes": 14215679,
+   "timings": 3,
+   "times": [
+    [
+     1.084210874978453,
+     "2026-12-11 22:02:18"
+    ],
+    [
+     1.0056007909588516,
+     "2026-12-12 01:00:48"
+    ],
+    [
+     1.0320823329966515,
+     "2026-12-12 02:30:46"
+    ]
+   ],
+   "min_time": 1.0056007909588516,
+   "tool_path": "/Users/cameron/icu-79.1/uconv-fixed/uconv",
+   "when": "2026-12-12 02:30:46"
+  }
+ ],
+ "uconv_id": "ar-ar_Latn/BGN"
+}

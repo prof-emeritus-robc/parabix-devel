@@ -1,0 +1,20 @@
+{
+ "name": "cs-ar",
+ "runs": [
+  {
+   "tool": "icu4j",
+   "args": [
+    "lines"
+   ],
+   "input": "6d5e1c79ed555354",
+   "input_bytes": 19999991,
+   "input_file": "QA/xlit/TestData/corpora/pool-cs.txt",
+   "sha": "75db44643b521bd8",
+   "bytes": 35934473,
+   "timings": 0,
+   "times": [],
+   "tool_path": "/Users/cameron/icu4j/icu4j-79.1.jar",
+   "when": "2026-12-11 17:19:45"
+  }
+ ]
+}

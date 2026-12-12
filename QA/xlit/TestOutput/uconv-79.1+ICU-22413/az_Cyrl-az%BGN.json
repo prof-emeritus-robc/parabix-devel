@@ -1,0 +1,36 @@
+{
+ "name": "az_Cyrl-az/BGN",
+ "runs": [
+  {
+   "tool": "uconv",
+   "args": [
+    "-x",
+    "az_Cyrl-az/BGN"
+   ],
+   "input": "4d46216313503705",
+   "input_bytes": 19999936,
+   "input_file": "QA/xlit/TestData/corpora/pool-az_Cyrl.txt",
+   "sha": "5e575a02d7bd04d9",
+   "bytes": 12489643,
+   "timings": 3,
+   "times": [
+    [
+     0.6680370420217514,
+     "2026-12-11 22:03:04"
+    ],
+    [
+     0.6625484999967739,
+     "2026-12-12 01:00:57"
+    ],
+    [
+     0.6424937079427764,
+     "2026-12-12 02:30:56"
+    ]
+   ],
+   "min_time": 0.6424937079427764,
+   "tool_path": "/Users/cameron/icu-79.1/uconv-fixed/uconv",
+   "when": "2026-12-12 02:30:56"
+  }
+ ],
+ "uconv_id": "az_Cyrl-az/BGN"
+}

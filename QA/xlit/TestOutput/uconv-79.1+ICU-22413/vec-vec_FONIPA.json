@@ -1,0 +1,36 @@
+{
+ "name": "vec-vec_FONIPA",
+ "runs": [
+  {
+   "tool": "uconv",
+   "args": [
+    "-x",
+    "vec-vec_FONIPA"
+   ],
+   "input": "e11509db3c99eaba",
+   "input_bytes": 19999991,
+   "input_file": "QA/xlit/TestData/corpora/pool-vec.txt",
+   "sha": "0e2131884b4f8f9d",
+   "bytes": 24367104,
+   "timings": 3,
+   "times": [
+    [
+     3.9146839999593794,
+     "2026-12-11 23:34:14"
+    ],
+    [
+     3.913537250016816,
+     "2026-12-12 01:27:58"
+    ],
+    [
+     3.9257910000160336,
+     "2026-12-12 02:57:56"
+    ]
+   ],
+   "min_time": 3.913537250016816,
+   "tool_path": "/Users/cameron/icu-79.1/uconv-fixed/uconv",
+   "when": "2026-12-12 02:57:56"
+  }
+ ],
+ "uconv_id": "vec-vec_FONIPA"
+}

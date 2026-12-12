@@ -1,0 +1,36 @@
+{
+ "name": "eo-am",
+ "runs": [
+  {
+   "tool": "uconv",
+   "args": [
+    "-x",
+    "eo-am"
+   ],
+   "input": "fed631cc3c999749",
+   "input_bytes": 19999982,
+   "input_file": "QA/xlit/TestData/corpora/pool-eo.txt",
+   "sha": "7d627df647c6340f",
+   "bytes": 34003775,
+   "timings": 3,
+   "times": [
+    [
+     9.313123625004664,
+     "2026-12-11 22:55:45"
+    ],
+    [
+     9.318812708021142,
+     "2026-12-12 01:14:54"
+    ],
+    [
+     9.310884000035003,
+     "2026-12-12 02:44:53"
+    ]
+   ],
+   "min_time": 9.310884000035003,
+   "tool_path": "/Users/cameron/icu-79.1/uconv-fixed/uconv",
+   "when": "2026-12-12 02:44:53"
+  }
+ ],
+ "uconv_id": "eo-am"
+}

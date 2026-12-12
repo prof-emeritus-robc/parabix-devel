@@ -1,0 +1,35 @@
+{
+ "name": "pl_FONIPA-ja",
+ "runs": [
+  {
+   "tool": "icu4j",
+   "args": [
+    "lines"
+   ],
+   "input": "b774542be8f82d4b",
+   "input_bytes": 19999947,
+   "input_file": "QA/xlit/TestData/corpora/pool-pl_FONIPA.txt",
+   "sha": "919c1112d319911e",
+   "bytes": 28795818,
+   "timings": 0,
+   "times": [],
+   "tool_path": "/Users/cameron/icu4j/icu4j-79.1.jar",
+   "when": "2026-12-11 17:30:15"
+  },
+  {
+   "tool": "icu4j",
+   "args": [
+    "paragraphs"
+   ],
+   "input": "b774542be8f82d4b",
+   "input_bytes": 19999947,
+   "input_file": "QA/xlit/TestData/corpora/pool-pl_FONIPA.txt",
+   "sha": "b74c7c0875e18d0d",
+   "bytes": 28805403,
+   "timings": 0,
+   "times": [],
+   "tool_path": "/Users/cameron/icu4j/icu4j-79.1.jar",
+   "when": "2026-12-11 18:04:09"
+  }
+ ]
+}

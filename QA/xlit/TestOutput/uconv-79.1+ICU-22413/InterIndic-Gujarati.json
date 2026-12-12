@@ -1,0 +1,36 @@
+{
+ "name": "InterIndic-Gujarati",
+ "runs": [
+  {
+   "tool": "uconv",
+   "args": [
+    "-x",
+    "InterIndic-Gujarati"
+   ],
+   "input": "a793574a061c3666",
+   "input_bytes": 19999958,
+   "input_file": "QA/xlit/TestData/corpora/gen-Deva-InterIndic-from-pool-Deva.txt",
+   "sha": "49bf3d9021bae7a5",
+   "bytes": 19999958,
+   "timings": 3,
+   "times": [
+    [
+     0.3133255419670604,
+     "2026-12-11 22:22:24"
+    ],
+    [
+     0.258067624992691,
+     "2026-12-12 01:05:50"
+    ],
+    [
+     0.25750729197170585,
+     "2026-12-12 02:35:48"
+    ]
+   ],
+   "min_time": 0.25750729197170585,
+   "tool_path": "/Users/cameron/icu-79.1/uconv-fixed/uconv",
+   "when": "2026-12-12 02:35:48"
+  }
+ ],
+ "uconv_id": "InterIndic-Gujarati"
+}

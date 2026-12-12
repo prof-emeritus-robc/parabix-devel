@@ -1,0 +1,36 @@
+{
+ "name": "nl-Title",
+ "runs": [
+  {
+   "tool": "uconv",
+   "args": [
+    "-x",
+    "nl-Title"
+   ],
+   "input": "4fc94e218619da5a",
+   "input_bytes": 19999597,
+   "input_file": "QA/xlit/TestData/corpora/nat-de.txt",
+   "sha": "d9a3fdbbcf54ce72",
+   "bytes": 19999639,
+   "timings": 3,
+   "times": [
+    [
+     0.3438072500284761,
+     "2026-12-11 23:14:21"
+    ],
+    [
+     0.3433774169534445,
+     "2026-12-12 01:20:53"
+    ],
+    [
+     0.34231154108420014,
+     "2026-12-12 02:50:52"
+    ]
+   ],
+   "min_time": 0.34231154108420014,
+   "tool_path": "/Users/cameron/icu-79.1/uconv-fixed/uconv",
+   "when": "2026-12-12 03:13:55"
+  }
+ ],
+ "uconv_id": "nl-Title"
+}

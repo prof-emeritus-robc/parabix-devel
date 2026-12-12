@@ -1,0 +1,36 @@
+{
+ "name": "Telu-ur",
+ "runs": [
+  {
+   "tool": "uconv",
+   "args": [
+    "-x",
+    "Telu-ur"
+   ],
+   "input": "2892c0b2b6e870e9",
+   "input_bytes": 19999946,
+   "input_file": "QA/xlit/TestData/corpora/pool-Telu.txt",
+   "sha": "db37079726cd0e68",
+   "bytes": 13081187,
+   "timings": 3,
+   "times": [
+    [
+     0.9426862500840798,
+     "2026-12-11 22:43:31"
+    ],
+    [
+     0.9138568750349805,
+     "2026-12-12 01:10:51"
+    ],
+    [
+     0.8955332919722423,
+     "2026-12-12 02:40:49"
+    ]
+   ],
+   "min_time": 0.8955332919722423,
+   "tool_path": "/Users/cameron/icu-79.1/uconv-fixed/uconv",
+   "when": "2026-12-12 02:40:49"
+  }
+ ],
+ "uconv_id": "Telu-ur"
+}

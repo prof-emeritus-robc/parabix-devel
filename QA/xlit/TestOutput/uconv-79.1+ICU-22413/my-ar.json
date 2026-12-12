@@ -1,0 +1,36 @@
+{
+ "name": "my-ar",
+ "runs": [
+  {
+   "tool": "uconv",
+   "args": [
+    "-x",
+    "my-ar"
+   ],
+   "input": "cd612379989eb7d9",
+   "input_bytes": 19999923,
+   "input_file": "QA/xlit/TestData/corpora/pool-my.txt",
+   "sha": "08cc549f6c73f426",
+   "bytes": 12320305,
+   "timings": 3,
+   "times": [
+    [
+     4.829927792074159,
+     "2026-12-11 23:11:50"
+    ],
+    [
+     4.813671041978523,
+     "2026-12-12 01:20:23"
+    ],
+    [
+     4.829449916025624,
+     "2026-12-12 02:50:21"
+    ]
+   ],
+   "min_time": 4.813671041978523,
+   "tool_path": "/Users/cameron/icu-79.1/uconv-fixed/uconv",
+   "when": "2026-12-12 02:50:21"
+  }
+ ],
+ "uconv_id": "my-ar"
+}

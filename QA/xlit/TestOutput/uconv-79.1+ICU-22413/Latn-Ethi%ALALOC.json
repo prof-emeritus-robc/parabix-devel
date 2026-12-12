@@ -1,0 +1,36 @@
+{
+ "name": "Latn-Ethi/ALALOC",
+ "runs": [
+  {
+   "tool": "uconv",
+   "args": [
+    "-x",
+    "Latn-Ethi/ALALOC"
+   ],
+   "input": "2b5c8bb75730bc3d",
+   "input_bytes": 19999968,
+   "input_file": "QA/xlit/TestData/corpora/nat-en.txt",
+   "sha": "fbb19d74a9c53392",
+   "bytes": 27284920,
+   "timings": 3,
+   "times": [
+    [
+     1.8672694999258965,
+     "2026-12-11 23:30:48"
+    ],
+    [
+     1.811828292091377,
+     "2026-12-12 01:26:41"
+    ],
+    [
+     1.7882710000267252,
+     "2026-12-12 02:56:41"
+    ]
+   ],
+   "min_time": 1.7882710000267252,
+   "tool_path": "/Users/cameron/icu-79.1/uconv-fixed/uconv",
+   "when": "2026-12-12 02:56:41"
+  }
+ ],
+ "uconv_id": "Latn-Ethi/ALALOC"
+}

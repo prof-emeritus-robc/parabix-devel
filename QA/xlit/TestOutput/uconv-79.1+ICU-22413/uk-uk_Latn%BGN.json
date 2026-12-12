@@ -1,0 +1,36 @@
+{
+ "name": "uk-uk_Latn/BGN",
+ "runs": [
+  {
+   "tool": "uconv",
+   "args": [
+    "-x",
+    "uk-uk_Latn/BGN"
+   ],
+   "input": "a125896e2187219b",
+   "input_bytes": 19999888,
+   "input_file": "QA/xlit/TestData/corpora/pool-uk.txt",
+   "sha": "0bc2ba184d457970",
+   "bytes": 11812373,
+   "timings": 3,
+   "times": [
+    [
+     0.7792151659959927,
+     "2026-12-11 22:44:15"
+    ],
+    [
+     0.687040957971476,
+     "2026-12-12 01:11:05"
+    ],
+    [
+     0.6963819590164348,
+     "2026-12-12 02:41:04"
+    ]
+   ],
+   "min_time": 0.687040957971476,
+   "tool_path": "/Users/cameron/icu-79.1/uconv-fixed/uconv",
+   "when": "2026-12-12 02:41:04"
+  }
+ ],
+ "uconv_id": "uk-uk_Latn/BGN"
+}

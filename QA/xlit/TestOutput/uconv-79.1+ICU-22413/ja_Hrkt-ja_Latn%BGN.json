@@ -1,0 +1,36 @@
+{
+ "name": "ja_Hrkt-ja_Latn/BGN",
+ "runs": [
+  {
+   "tool": "uconv",
+   "args": [
+    "-x",
+    "ja_Hrkt-ja_Latn/BGN"
+   ],
+   "input": "786f5ba5d2121ce3",
+   "input_bytes": 19999947,
+   "input_file": "QA/xlit/TestData/corpora/nat-ja.txt",
+   "sha": "dc9ba8665835a49b",
+   "bytes": 16299750,
+   "timings": 3,
+   "times": [
+    [
+     0.6188347080023959,
+     "2026-12-11 22:26:35"
+    ],
+    [
+     0.5804839169140905,
+     "2026-12-12 01:06:28"
+    ],
+    [
+     0.5676397499628365,
+     "2026-12-12 02:36:26"
+    ]
+   ],
+   "min_time": 0.5676397499628365,
+   "tool_path": "/Users/cameron/icu-79.1/uconv-fixed/uconv",
+   "when": "2026-12-12 02:36:26"
+  }
+ ],
+ "uconv_id": "ja_Hrkt-ja_Latn/BGN"
+}

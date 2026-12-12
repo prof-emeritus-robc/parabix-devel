@@ -1,0 +1,36 @@
+{
+ "name": "Kana-Latn",
+ "runs": [
+  {
+   "tool": "uconv",
+   "args": [
+    "-x",
+    "Kana-Latn"
+   ],
+   "input": "786f5ba5d2121ce3",
+   "input_bytes": 19999947,
+   "input_file": "QA/xlit/TestData/corpora/nat-ja.txt",
+   "sha": "1b1a9fbb288bb1e3",
+   "bytes": 18718487,
+   "timings": 3,
+   "times": [
+    [
+     0.44715079199522734,
+     "2026-12-11 22:31:44"
+    ],
+    [
+     0.37803583301138133,
+     "2026-12-12 01:08:13"
+    ],
+    [
+     0.38190145802218467,
+     "2026-12-12 02:38:12"
+    ]
+   ],
+   "min_time": 0.37803583301138133,
+   "tool_path": "/Users/cameron/icu-79.1/uconv-fixed/uconv",
+   "when": "2026-12-12 02:38:12"
+  }
+ ],
+ "uconv_id": "Kana-Latn"
+}

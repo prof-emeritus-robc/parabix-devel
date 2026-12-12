@@ -1,0 +1,36 @@
+{
+ "name": "byn_Latn-byn_Ethi/Tekie_Alibekit",
+ "runs": [
+  {
+   "tool": "uconv",
+   "args": [
+    "-x",
+    "byn_Latn-byn_Ethi/Tekie_Alibekit"
+   ],
+   "input": "2b5c8bb75730bc3d",
+   "input_bytes": 19999968,
+   "input_file": "QA/xlit/TestData/corpora/nat-en.txt",
+   "sha": "acd959bf9fd0c099",
+   "bytes": 34796840,
+   "timings": 3,
+   "times": [
+    [
+     2.108572500059381,
+     "2026-12-11 22:49:18"
+    ],
+    [
+     2.0519168339669704,
+     "2026-12-12 01:12:29"
+    ],
+    [
+     2.0307402500184253,
+     "2026-12-12 02:42:28"
+    ]
+   ],
+   "min_time": 2.0307402500184253,
+   "tool_path": "/Users/cameron/icu-79.1/uconv-fixed/uconv",
+   "when": "2026-12-12 02:42:28"
+  }
+ ],
+ "uconv_id": "byn_Latn-byn_Ethi/Tekie_Alibekit"
+}

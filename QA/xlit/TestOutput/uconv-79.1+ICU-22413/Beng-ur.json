@@ -1,0 +1,36 @@
+{
+ "name": "Beng-ur",
+ "runs": [
+  {
+   "tool": "uconv",
+   "args": [
+    "-x",
+    "Beng-ur"
+   ],
+   "input": "b30e5e4fc3904b87",
+   "input_bytes": 19999812,
+   "input_file": "QA/xlit/TestData/corpora/pool-Beng.txt",
+   "sha": "4ca1b609e7beee74",
+   "bytes": 13128682,
+   "timings": 3,
+   "times": [
+    [
+     0.9513692079926841,
+     "2026-12-11 22:04:40"
+    ],
+    [
+     0.8841204589698464,
+     "2026-12-12 01:01:17"
+    ],
+    [
+     0.8996141670504585,
+     "2026-12-12 02:31:16"
+    ]
+   ],
+   "min_time": 0.8841204589698464,
+   "tool_path": "/Users/cameron/icu-79.1/uconv-fixed/uconv",
+   "when": "2026-12-12 02:31:16"
+  }
+ ],
+ "uconv_id": "Beng-ur"
+}

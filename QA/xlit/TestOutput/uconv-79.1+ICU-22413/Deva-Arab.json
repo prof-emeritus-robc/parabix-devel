@@ -1,0 +1,36 @@
+{
+ "name": "Deva-Arab",
+ "runs": [
+  {
+   "tool": "uconv",
+   "args": [
+    "-x",
+    "Deva-Arab"
+   ],
+   "input": "45ff70bd7465f616",
+   "input_bytes": 19999958,
+   "input_file": "QA/xlit/TestData/corpora/pool-Deva.txt",
+   "sha": "6bf21257da04307d",
+   "bytes": 13294475,
+   "timings": 3,
+   "times": [
+    [
+     1.0525007089599967,
+     "2026-12-11 22:05:23"
+    ],
+    [
+     1.0174535419791937,
+     "2026-12-12 01:01:28"
+    ],
+    [
+     0.9885155420051888,
+     "2026-12-12 02:31:26"
+    ]
+   ],
+   "min_time": 0.9885155420051888,
+   "tool_path": "/Users/cameron/icu-79.1/uconv-fixed/uconv",
+   "when": "2026-12-12 02:31:26"
+  }
+ ],
+ "uconv_id": "Deva-Arab"
+}

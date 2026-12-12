@@ -1,0 +1,36 @@
+{
+ "name": "Latin-NumericPinyin",
+ "runs": [
+  {
+   "tool": "uconv",
+   "args": [
+    "-x",
+    "Latin-NumericPinyin"
+   ],
+   "input": "2b5c8bb75730bc3d",
+   "input_bytes": 19999968,
+   "input_file": "QA/xlit/TestData/corpora/nat-en.txt",
+   "sha": "2b5c8bb75730bc3d",
+   "bytes": 19999968,
+   "timings": 3,
+   "times": [
+    [
+     1.1128917500027455,
+     "2026-12-11 22:32:18"
+    ],
+    [
+     1.0210628749337047,
+     "2026-12-12 01:08:24"
+    ],
+    [
+     1.0277222499717027,
+     "2026-12-12 02:38:23"
+    ]
+   ],
+   "min_time": 1.0210628749337047,
+   "tool_path": "/Users/cameron/icu-79.1/uconv-fixed/uconv",
+   "when": "2026-12-12 02:38:23"
+  }
+ ],
+ "uconv_id": "Latin-NumericPinyin"
+}

@@ -1,0 +1,35 @@
+{
+ "name": "sk-ar",
+ "runs": [
+  {
+   "tool": "icu4j",
+   "args": [
+    "lines"
+   ],
+   "input": "9ce2e24f6ac2eb6b",
+   "input_bytes": 19999936,
+   "input_file": "QA/xlit/TestData/corpora/pool-sk.txt",
+   "sha": "fe6dba71e3d02e62",
+   "bytes": 36328916,
+   "timings": 0,
+   "times": [],
+   "tool_path": "/Users/cameron/icu4j/icu4j-79.1.jar",
+   "when": "2026-12-11 17:34:19"
+  },
+  {
+   "tool": "icu4j",
+   "args": [
+    "paragraphs"
+   ],
+   "input": "9ce2e24f6ac2eb6b",
+   "input_bytes": 19999936,
+   "input_file": "QA/xlit/TestData/corpora/pool-sk.txt",
+   "sha": "b33e3aa1086a189b",
+   "bytes": 36328916,
+   "timings": 0,
+   "times": [],
+   "tool_path": "/Users/cameron/icu4j/icu4j-79.1.jar",
+   "when": "2026-12-11 18:05:40"
+  }
+ ]
+}

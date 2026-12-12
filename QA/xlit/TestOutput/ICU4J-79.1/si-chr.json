@@ -1,0 +1,35 @@
+{
+ "name": "si-chr",
+ "runs": [
+  {
+   "tool": "icu4j",
+   "args": [
+    "lines"
+   ],
+   "input": "90f55f4df4dc26cd",
+   "input_bytes": 19999900,
+   "input_file": "QA/xlit/TestData/corpora/pool-si.txt",
+   "sha": "d375d41573067536",
+   "bytes": 15391351,
+   "timings": 0,
+   "times": [],
+   "tool_path": "/Users/cameron/icu4j/icu4j-79.1.jar",
+   "when": "2026-12-11 17:33:31"
+  },
+  {
+   "tool": "icu4j",
+   "args": [
+    "paragraphs"
+   ],
+   "input": "90f55f4df4dc26cd",
+   "input_bytes": 19999900,
+   "input_file": "QA/xlit/TestData/corpora/pool-si.txt",
+   "sha": "5a1d6435ba8a9fce",
+   "bytes": 15292564,
+   "timings": 0,
+   "times": [],
+   "tool_path": "/Users/cameron/icu4j/icu4j-79.1.jar",
+   "when": "2026-12-11 18:05:03"
+  }
+ ]
+}

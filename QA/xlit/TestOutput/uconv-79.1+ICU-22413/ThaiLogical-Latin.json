@@ -1,0 +1,36 @@
+{
+ "name": "ThaiLogical-Latin",
+ "runs": [
+  {
+   "tool": "uconv",
+   "args": [
+    "-x",
+    "ThaiLogical-Latin"
+   ],
+   "input": "c292100a8b4b0df8",
+   "input_bytes": 19999984,
+   "input_file": "QA/xlit/TestData/corpora/gen-Thai-ThaiLogical-from-nat-th.txt",
+   "sha": "5224ee3127664f93",
+   "bytes": 13147800,
+   "timings": 3,
+   "times": [
+    [
+     0.2824278329499066,
+     "2026-12-11 22:44:05"
+    ],
+    [
+     0.2922519169514999,
+     "2026-12-12 01:11:01"
+    ],
+    [
+     0.28920054098125547,
+     "2026-12-12 02:40:59"
+    ]
+   ],
+   "min_time": 0.2824278329499066,
+   "tool_path": "/Users/cameron/icu-79.1/uconv-fixed/uconv",
+   "when": "2026-12-12 02:40:59"
+  }
+ ],
+ "uconv_id": "ThaiLogical-Latin"
+}

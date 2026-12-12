@@ -12,9 +12,10 @@
    "sha": "9a8eb5e5d8284cd4",
    "bytes": 27668278,
    "timings": 1,
+   "times": [],
    "min_time": 46.71078833297361,
    "tool_path": "/usr/local/bin/xlit",
-   "when": "2026-12-11 02:13:44"
+   "when": "2026-12-12 03:00:46"
   },
   {
    "tool": "icu4c",

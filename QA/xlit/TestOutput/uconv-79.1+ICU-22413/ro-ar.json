@@ -1,0 +1,36 @@
+{
+ "name": "ro-ar",
+ "runs": [
+  {
+   "tool": "uconv",
+   "args": [
+    "-x",
+    "ro-ar"
+   ],
+   "input": "e7c4cb593bacb3f2",
+   "input_bytes": 19999997,
+   "input_file": "QA/xlit/TestData/corpora/pool-ro.txt",
+   "sha": "d43e6b30529a64f3",
+   "bytes": 34068075,
+   "timings": 3,
+   "times": [
+    [
+     7.829077249974944,
+     "2026-12-11 23:18:23"
+    ],
+    [
+     7.806342416093685,
+     "2026-12-12 01:22:42"
+    ],
+    [
+     7.804871333995834,
+     "2026-12-12 02:52:41"
+    ]
+   ],
+   "min_time": 7.804871333995834,
+   "tool_path": "/Users/cameron/icu-79.1/uconv-fixed/uconv",
+   "when": "2026-12-12 02:52:41"
+  }
+ ],
+ "uconv_id": "ro-ar"
+}

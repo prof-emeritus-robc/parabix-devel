@@ -1,0 +1,36 @@
+{
+ "name": "Ethi-Latn",
+ "runs": [
+  {
+   "tool": "uconv",
+   "args": [
+    "-x",
+    "Ethi-Latn"
+   ],
+   "input": "3a3c18acdab28570",
+   "input_bytes": 19999863,
+   "input_file": "QA/xlit/TestData/corpora/pool-Ethi.txt",
+   "sha": "b54ea92e78d565ac",
+   "bytes": 16976591,
+   "timings": 3,
+   "times": [
+    [
+     0.9714010420721024,
+     "2026-12-11 23:33:01"
+    ],
+    [
+     0.8849359999876469,
+     "2026-12-12 01:27:31"
+    ],
+    [
+     0.8825905000558123,
+     "2026-12-12 02:57:29"
+    ]
+   ],
+   "min_time": 0.8825905000558123,
+   "tool_path": "/Users/cameron/icu-79.1/uconv-fixed/uconv",
+   "when": "2026-12-12 02:57:29"
+  }
+ ],
+ "uconv_id": "Ethi-Latn"
+}

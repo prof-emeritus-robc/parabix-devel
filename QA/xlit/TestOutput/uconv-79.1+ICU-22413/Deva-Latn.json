@@ -1,0 +1,36 @@
+{
+ "name": "Deva-Latn",
+ "runs": [
+  {
+   "tool": "uconv",
+   "args": [
+    "-x",
+    "Deva-Latn"
+   ],
+   "input": "45ff70bd7465f616",
+   "input_bytes": 19999958,
+   "input_file": "QA/xlit/TestData/corpora/pool-Deva.txt",
+   "sha": "5c01d4c4b51f3d54",
+   "bytes": 10575829,
+   "timings": 3,
+   "times": [
+    [
+     1.3484245829749852,
+     "2026-12-11 22:06:07"
+    ],
+    [
+     1.278061707969755,
+     "2026-12-12 01:01:37"
+    ],
+    [
+     1.276247583096847,
+     "2026-12-12 02:31:35"
+    ]
+   ],
+   "min_time": 1.276247583096847,
+   "tool_path": "/Users/cameron/icu-79.1/uconv-fixed/uconv",
+   "when": "2026-12-12 02:31:35"
+  }
+ ],
+ "uconv_id": "Deva-Latn"
+}

@@ -1,0 +1,36 @@
+{
+ "name": "byn_Ethi-byn_Latn/Xaleget",
+ "runs": [
+  {
+   "tool": "uconv",
+   "args": [
+    "-x",
+    "byn_Ethi-byn_Latn/Xaleget"
+   ],
+   "input": "f9aed83996a3ce3d",
+   "input_bytes": 19999927,
+   "input_file": "QA/xlit/TestData/corpora/pool-byn_Ethi.txt",
+   "sha": "02a1cee00886a7c7",
+   "bytes": 15166342,
+   "timings": 3,
+   "times": [
+    [
+     0.6110140420496464,
+     "2026-12-11 22:49:25"
+    ],
+    [
+     0.6124030840583146,
+     "2026-12-12 01:12:30"
+    ],
+    [
+     0.611786957946606,
+     "2026-12-12 02:42:29"
+    ]
+   ],
+   "min_time": 0.6110140420496464,
+   "tool_path": "/Users/cameron/icu-79.1/uconv-fixed/uconv",
+   "when": "2026-12-12 02:42:29"
+  }
+ ],
+ "uconv_id": "byn_Ethi-byn_Latn/Xaleget"
+}

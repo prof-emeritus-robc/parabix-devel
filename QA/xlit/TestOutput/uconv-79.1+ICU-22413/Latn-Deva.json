@@ -1,0 +1,36 @@
+{
+ "name": "Latn-Deva",
+ "runs": [
+  {
+   "tool": "uconv",
+   "args": [
+    "-x",
+    "Latn-Deva"
+   ],
+   "input": "2b5c8bb75730bc3d",
+   "input_bytes": 19999968,
+   "input_file": "QA/xlit/TestData/corpora/nat-en.txt",
+   "sha": "1ea914b4a983b42e",
+   "bytes": 60381356,
+   "timings": 3,
+   "times": [
+    [
+     6.1345952080446295,
+     "2026-12-11 22:29:08"
+    ],
+    [
+     6.178246958064847,
+     "2026-12-12 01:07:14"
+    ],
+    [
+     6.139302083058283,
+     "2026-12-12 02:37:13"
+    ]
+   ],
+   "min_time": 6.1345952080446295,
+   "tool_path": "/Users/cameron/icu-79.1/uconv-fixed/uconv",
+   "when": "2026-12-12 02:37:13"
+  }
+ ],
+ "uconv_id": "Latn-Deva"
+}

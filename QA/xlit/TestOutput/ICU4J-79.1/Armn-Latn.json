@@ -1,0 +1,20 @@
+{
+ "name": "Armn-Latn",
+ "runs": [
+  {
+   "tool": "icu4j",
+   "args": [
+    "lines"
+   ],
+   "input": "3f8de895dde823ec",
+   "input_bytes": 19999913,
+   "input_file": "QA/xlit/TestData/corpora/gen-Latn-Armn-from-nat-en.txt",
+   "sha": "7767b107edb38163",
+   "bytes": 10995358,
+   "timings": 0,
+   "times": [],
+   "tool_path": "/Users/cameron/icu4j/icu4j-79.1.jar",
+   "when": "2026-12-11 17:10:56"
+  }
+ ]
+}

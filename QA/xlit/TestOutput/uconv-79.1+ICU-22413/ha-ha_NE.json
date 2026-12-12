@@ -1,0 +1,36 @@
+{
+ "name": "ha-ha_NE",
+ "runs": [
+  {
+   "tool": "uconv",
+   "args": [
+    "-x",
+    "ha-ha_NE"
+   ],
+   "input": "2b5c8bb75730bc3d",
+   "input_bytes": 19999968,
+   "input_file": "QA/xlit/TestData/corpora/nat-en.txt",
+   "sha": "2b5c8bb75730bc3d",
+   "bytes": 19999968,
+   "timings": 3,
+   "times": [
+    [
+     0.2840482499450445,
+     "2026-12-11 23:02:06"
+    ],
+    [
+     0.2198795829899609,
+     "2026-12-12 01:17:12"
+    ],
+    [
+     0.2234542079968378,
+     "2026-12-12 02:47:10"
+    ]
+   ],
+   "min_time": 0.2198795829899609,
+   "tool_path": "/Users/cameron/icu-79.1/uconv-fixed/uconv",
+   "when": "2026-12-12 02:47:10"
+  }
+ ],
+ "uconv_id": "ha-ha_NE"
+}

@@ -1,0 +1,36 @@
+{
+ "name": "ia-ar",
+ "runs": [
+  {
+   "tool": "uconv",
+   "args": [
+    "-x",
+    "ia-ar"
+   ],
+   "input": "cbf23c7a52e7901b",
+   "input_bytes": 19999960,
+   "input_file": "QA/xlit/TestData/corpora/pool-ia.txt",
+   "sha": "ce8b3754901b89b5",
+   "bytes": 37541740,
+   "timings": 3,
+   "times": [
+    [
+     7.43974345899187,
+     "2026-12-11 23:05:15"
+    ],
+    [
+     7.228895917069167,
+     "2026-12-12 01:18:23"
+    ],
+    [
+     7.249374000006355,
+     "2026-12-12 02:48:22"
+    ]
+   ],
+   "min_time": 7.228895917069167,
+   "tool_path": "/Users/cameron/icu-79.1/uconv-fixed/uconv",
+   "when": "2026-12-12 02:48:22"
+  }
+ ],
+ "uconv_id": "ia-ar"
+}

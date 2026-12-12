@@ -1,0 +1,36 @@
+{
+ "name": "ky-ky_Latn/BGN",
+ "runs": [
+  {
+   "tool": "uconv",
+   "args": [
+    "-x",
+    "ky-ky_Latn/BGN"
+   ],
+   "input": "058a8a6a2976f417",
+   "input_bytes": 19999903,
+   "input_file": "QA/xlit/TestData/corpora/pool-ky.txt",
+   "sha": "ca6745130dc7fd4f",
+   "bytes": 11847991,
+   "timings": 3,
+   "times": [
+    [
+     0.7575816670432687,
+     "2026-12-11 22:26:50"
+    ],
+    [
+     0.6934268330223858,
+     "2026-12-12 01:06:31"
+    ],
+    [
+     0.6827283329330385,
+     "2026-12-12 02:36:29"
+    ]
+   ],
+   "min_time": 0.6827283329330385,
+   "tool_path": "/Users/cameron/icu-79.1/uconv-fixed/uconv",
+   "when": "2026-12-12 02:36:29"
+  }
+ ],
+ "uconv_id": "ky-ky_Latn/BGN"
+}

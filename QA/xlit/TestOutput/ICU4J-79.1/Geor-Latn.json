@@ -1,0 +1,20 @@
+{
+ "name": "Geor-Latn",
+ "runs": [
+  {
+   "tool": "icu4j",
+   "args": [
+    "lines"
+   ],
+   "input": "840ec5ecacb5209d",
+   "input_bytes": 19999978,
+   "input_file": "QA/xlit/TestData/corpora/gen-Latn-Geor-from-nat-en.txt",
+   "sha": "45bf5fe6b3f56e9e",
+   "bytes": 8614324,
+   "timings": 0,
+   "times": [],
+   "tool_path": "/Users/cameron/icu4j/icu4j-79.1.jar",
+   "when": "2026-12-11 17:03:54"
+  }
+ ]
+}

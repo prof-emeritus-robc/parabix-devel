@@ -1,0 +1,36 @@
+{
+ "name": "Jamo-Latn",
+ "runs": [
+  {
+   "tool": "uconv",
+   "args": [
+    "-x",
+    "Jamo-Latn"
+   ],
+   "input": "07a60d613efddb75",
+   "input_bytes": 19999740,
+   "input_file": "QA/xlit/TestData/corpora/gen-Any-NFD-from-nat-ko.txt",
+   "sha": "d8581b85df346b14",
+   "bytes": 9260805,
+   "timings": 3,
+   "times": [
+    [
+     1.0666765840142034,
+     "2026-12-11 22:22:40"
+    ],
+    [
+     0.9462208750192076,
+     "2026-12-12 01:05:57"
+    ],
+    [
+     0.9502014999743551,
+     "2026-12-12 02:35:55"
+    ]
+   ],
+   "min_time": 0.9462208750192076,
+   "tool_path": "/Users/cameron/icu-79.1/uconv-fixed/uconv",
+   "when": "2026-12-12 02:35:55"
+  }
+ ],
+ "uconv_id": "Jamo-Latn"
+}

@@ -1,0 +1,36 @@
+{
+ "name": "Han-Latin/Names",
+ "runs": [
+  {
+   "tool": "uconv",
+   "args": [
+    "-x",
+    "Han-Latin/Names"
+   ],
+   "input": "15b47f2ced347d3b",
+   "input_bytes": 19999984,
+   "input_file": "QA/xlit/TestData/corpora/nat-zh.txt",
+   "sha": "9a8eb5e5d8284cd4",
+   "bytes": 27668278,
+   "timings": 3,
+   "times": [
+    [
+     40.43928741698619,
+     "2026-12-11 22:12:51"
+    ],
+    [
+     37.35970508295577,
+     "2026-12-12 01:03:29"
+    ],
+    [
+     36.818662417004816,
+     "2026-12-12 02:33:27"
+    ]
+   ],
+   "min_time": 36.818662417004816,
+   "tool_path": "/Users/cameron/icu-79.1/uconv-fixed/uconv",
+   "when": "2026-12-12 03:02:42"
+  }
+ ],
+ "uconv_id": "Han-Latin/Names"
+}

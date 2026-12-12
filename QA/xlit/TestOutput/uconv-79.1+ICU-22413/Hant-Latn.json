@@ -1,0 +1,36 @@
+{
+ "name": "Hant-Latn",
+ "runs": [
+  {
+   "tool": "uconv",
+   "args": [
+    "-x",
+    "Hant-Latn"
+   ],
+   "input": "15b47f2ced347d3b",
+   "input_bytes": 19999984,
+   "input_file": "QA/xlit/TestData/corpora/nat-zh.txt",
+   "sha": "ad285953c38033b4",
+   "bytes": 27531854,
+   "timings": 3,
+   "times": [
+    [
+     41.525041999993846,
+     "2026-12-11 22:18:18"
+    ],
+    [
+     34.839386167004704,
+     "2026-12-12 01:05:10"
+    ],
+    [
+     35.030893417075276,
+     "2026-12-12 02:35:08"
+    ]
+   ],
+   "min_time": 34.839386167004704,
+   "tool_path": "/Users/cameron/icu-79.1/uconv-fixed/uconv",
+   "when": "2026-12-12 03:08:19"
+  }
+ ],
+ "uconv_id": "Hant-Latn"
+}

@@ -1,0 +1,35 @@
+{
+ "name": "zu-chr",
+ "runs": [
+  {
+   "tool": "icu4j",
+   "args": [
+    "lines"
+   ],
+   "input": "0f871e0edf116155",
+   "input_bytes": 19999968,
+   "input_file": "QA/xlit/TestData/corpora/pool-zu.txt",
+   "sha": "21715e5297b5abb1",
+   "bytes": 33225728,
+   "timings": 0,
+   "times": [],
+   "tool_path": "/Users/cameron/icu4j/icu4j-79.1.jar",
+   "when": "2026-12-11 17:42:03"
+  },
+  {
+   "tool": "icu4j",
+   "args": [
+    "paragraphs"
+   ],
+   "input": "0f871e0edf116155",
+   "input_bytes": 19999968,
+   "input_file": "QA/xlit/TestData/corpora/pool-zu.txt",
+   "sha": "0bbb7adadd2c8afb",
+   "bytes": 32956790,
+   "timings": 0,
+   "times": [],
+   "tool_path": "/Users/cameron/icu4j/icu4j-79.1.jar",
+   "when": "2026-12-11 18:07:00"
+  }
+ ]
+}

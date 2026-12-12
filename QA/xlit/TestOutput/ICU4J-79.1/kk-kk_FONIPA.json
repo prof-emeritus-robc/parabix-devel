@@ -1,0 +1,20 @@
+{
+ "name": "kk-kk_FONIPA",
+ "runs": [
+  {
+   "tool": "icu4j",
+   "args": [
+    "lines"
+   ],
+   "input": "41f933b2e3a0b3cb",
+   "input_bytes": 19999967,
+   "input_file": "QA/xlit/TestData/corpora/pool-kk.txt",
+   "sha": "015972de9fe7a21a",
+   "bytes": 18469003,
+   "timings": 0,
+   "times": [],
+   "tool_path": "/Users/cameron/icu4j/icu4j-79.1.jar",
+   "when": "2026-12-11 17:27:24"
+  }
+ ]
+}

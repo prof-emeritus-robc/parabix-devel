@@ -1,0 +1,36 @@
+{
+ "name": "sat-fa",
+ "runs": [
+  {
+   "tool": "uconv",
+   "args": [
+    "-x",
+    "sat-fa"
+   ],
+   "input": "f82ad3caa3bcce0f",
+   "input_bytes": 19999851,
+   "input_file": "QA/xlit/TestData/corpora/pool-sat.txt",
+   "sha": "f52f0d75dfa85959",
+   "bytes": 12648000,
+   "timings": 3,
+   "times": [
+    [
+     1.7422517499653623,
+     "2026-12-11 23:21:05"
+    ],
+    [
+     1.728334332932718,
+     "2026-12-12 01:23:37"
+    ],
+    [
+     1.7350870829541236,
+     "2026-12-12 02:53:36"
+    ]
+   ],
+   "min_time": 1.728334332932718,
+   "tool_path": "/Users/cameron/icu-79.1/uconv-fixed/uconv",
+   "when": "2026-12-12 02:53:36"
+  }
+ ],
+ "uconv_id": "sat-fa"
+}

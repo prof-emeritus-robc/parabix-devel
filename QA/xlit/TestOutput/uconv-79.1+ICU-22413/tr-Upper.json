@@ -1,0 +1,36 @@
+{
+ "name": "tr-Upper",
+ "runs": [
+  {
+   "tool": "uconv",
+   "args": [
+    "-x",
+    "tr-Upper"
+   ],
+   "input": "368ac9bdfcc610c3",
+   "input_bytes": 19999996,
+   "input_file": "QA/xlit/TestData/corpora/nat-tr.txt",
+   "sha": "a6465e64072edc6d",
+   "bytes": 20774679,
+   "timings": 3,
+   "times": [
+    [
+     0.7019432090455666,
+     "2026-12-11 23:26:49"
+    ],
+    [
+     0.6978991670766845,
+     "2026-12-12 01:25:52"
+    ],
+    [
+     0.6885720830177888,
+     "2026-12-12 02:55:51"
+    ]
+   ],
+   "min_time": 0.6885720830177888,
+   "tool_path": "/Users/cameron/icu-79.1/uconv-fixed/uconv",
+   "when": "2026-12-12 02:55:51"
+  }
+ ],
+ "uconv_id": "tr-Upper"
+}

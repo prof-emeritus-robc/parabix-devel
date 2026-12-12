@@ -1,0 +1,36 @@
+{
+ "name": "Latn-Arab",
+ "runs": [
+  {
+   "tool": "uconv",
+   "args": [
+    "-x",
+    "Latn-Arab"
+   ],
+   "input": "2b5c8bb75730bc3d",
+   "input_bytes": 19999968,
+   "input_file": "QA/xlit/TestData/corpora/nat-en.txt",
+   "sha": "68885456ea0509e2",
+   "bytes": 35662818,
+   "timings": 3,
+   "times": [
+    [
+     2.260860042006243,
+     "2026-12-11 22:02:43"
+    ],
+    [
+     2.160423041903414,
+     "2026-12-12 01:00:53"
+    ],
+    [
+     2.1696320839691907,
+     "2026-12-12 02:30:52"
+    ]
+   ],
+   "min_time": 2.160423041903414,
+   "tool_path": "/Users/cameron/icu-79.1/uconv-fixed/uconv",
+   "when": "2026-12-12 02:30:52"
+  }
+ ],
+ "uconv_id": "Latn-Arab"
+}

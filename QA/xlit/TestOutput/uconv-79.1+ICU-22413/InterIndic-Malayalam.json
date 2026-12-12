@@ -1,0 +1,36 @@
+{
+ "name": "InterIndic-Malayalam",
+ "runs": [
+  {
+   "tool": "uconv",
+   "args": [
+    "-x",
+    "InterIndic-Malayalam"
+   ],
+   "input": "a793574a061c3666",
+   "input_bytes": 19999958,
+   "input_file": "QA/xlit/TestData/corpora/gen-Deva-InterIndic-from-pool-Deva.txt",
+   "sha": "ecb604f8c0483b43",
+   "bytes": 19890911,
+   "timings": 3,
+   "times": [
+    [
+     0.3137593340361491,
+     "2026-12-11 22:22:32"
+    ],
+    [
+     0.2750362920342013,
+     "2026-12-12 01:05:53"
+    ],
+    [
+     0.2836879169335589,
+     "2026-12-12 02:35:51"
+    ]
+   ],
+   "min_time": 0.2750362920342013,
+   "tool_path": "/Users/cameron/icu-79.1/uconv-fixed/uconv",
+   "when": "2026-12-12 02:35:51"
+  }
+ ],
+ "uconv_id": "InterIndic-Malayalam"
+}

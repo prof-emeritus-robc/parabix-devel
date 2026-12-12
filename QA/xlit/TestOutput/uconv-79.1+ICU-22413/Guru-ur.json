@@ -1,0 +1,36 @@
+{
+ "name": "Guru-ur",
+ "runs": [
+  {
+   "tool": "uconv",
+   "args": [
+    "-x",
+    "Guru-ur"
+   ],
+   "input": "8462f3f41892ddf5",
+   "input_bytes": 19999801,
+   "input_file": "QA/xlit/TestData/corpora/pool-Guru.txt",
+   "sha": "03bd9628e35a6fcc",
+   "bytes": 13202188,
+   "timings": 3,
+   "times": [
+    [
+     0.9664540420053527,
+     "2026-12-11 22:12:02"
+    ],
+    [
+     0.8464541661087424,
+     "2026-12-12 01:02:50"
+    ],
+    [
+     0.8533030829858035,
+     "2026-12-12 02:32:48"
+    ]
+   ],
+   "min_time": 0.8464541661087424,
+   "tool_path": "/Users/cameron/icu-79.1/uconv-fixed/uconv",
+   "when": "2026-12-12 02:32:48"
+  }
+ ],
+ "uconv_id": "Guru-ur"
+}

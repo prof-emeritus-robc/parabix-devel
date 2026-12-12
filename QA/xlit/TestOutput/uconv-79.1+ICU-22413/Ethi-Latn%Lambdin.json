@@ -1,0 +1,36 @@
+{
+ "name": "Ethi-Latn/Lambdin",
+ "runs": [
+  {
+   "tool": "uconv",
+   "args": [
+    "-x",
+    "Ethi-Latn/Lambdin"
+   ],
+   "input": "3a3c18acdab28570",
+   "input_bytes": 19999863,
+   "input_file": "QA/xlit/TestData/corpora/pool-Ethi.txt",
+   "sha": "0c4187c0f55719a7",
+   "bytes": 15822161,
+   "timings": 3,
+   "times": [
+    [
+     0.8681363749783486,
+     "2026-12-11 23:32:39"
+    ],
+    [
+     0.8673012919025496,
+     "2026-12-12 01:27:23"
+    ],
+    [
+     0.8706787499831989,
+     "2026-12-12 02:57:22"
+    ]
+   ],
+   "min_time": 0.8673012919025496,
+   "tool_path": "/Users/cameron/icu-79.1/uconv-fixed/uconv",
+   "when": "2026-12-12 02:57:22"
+  }
+ ],
+ "uconv_id": "Ethi-Latn/Lambdin"
+}

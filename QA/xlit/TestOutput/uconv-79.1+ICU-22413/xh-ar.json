@@ -1,0 +1,36 @@
+{
+ "name": "xh-ar",
+ "runs": [
+  {
+   "tool": "uconv",
+   "args": [
+    "-x",
+    "xh-ar"
+   ],
+   "input": "fe2108272af676a1",
+   "input_bytes": 19999920,
+   "input_file": "QA/xlit/TestData/corpora/pool-xh.txt",
+   "sha": "30a7deb4c25779bd",
+   "bytes": 39454613,
+   "timings": 3,
+   "times": [
+    [
+     6.421440707985312,
+     "2026-12-11 23:34:54"
+    ],
+    [
+     6.231309290975332,
+     "2026-12-12 01:28:16"
+    ],
+    [
+     6.258557374938391,
+     "2026-12-12 02:58:15"
+    ]
+   ],
+   "min_time": 6.231309290975332,
+   "tool_path": "/Users/cameron/icu-79.1/uconv-fixed/uconv",
+   "when": "2026-12-12 02:58:15"
+  }
+ ],
+ "uconv_id": "xh-ar"
+}

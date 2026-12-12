@@ -1,0 +1,36 @@
+{
+ "name": "hy_AREVMDA-hy_AREVMDA_FONIPA",
+ "runs": [
+  {
+   "tool": "uconv",
+   "args": [
+    "-x",
+    "hy_AREVMDA-hy_AREVMDA_FONIPA"
+   ],
+   "input": "0eec21bcbda5b954",
+   "input_bytes": 19999974,
+   "input_file": "QA/xlit/TestData/corpora/pool-hy_AREVMDA.txt",
+   "sha": "8f0d9621f8dda77e",
+   "bytes": 16146587,
+   "timings": 3,
+   "times": [
+    [
+     0.6729198748944327,
+     "2026-12-11 23:04:35"
+    ],
+    [
+     0.6728776670061052,
+     "2026-12-12 01:18:02"
+    ],
+    [
+     0.6755972499959171,
+     "2026-12-12 02:48:01"
+    ]
+   ],
+   "min_time": 0.6728776670061052,
+   "tool_path": "/Users/cameron/icu-79.1/uconv-fixed/uconv",
+   "when": "2026-12-12 02:48:01"
+  }
+ ],
+ "uconv_id": "hy_AREVMDA-hy_AREVMDA_FONIPA"
+}

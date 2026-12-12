@@ -1,0 +1,36 @@
+{
+ "name": "Taml-Beng",
+ "runs": [
+  {
+   "tool": "uconv",
+   "args": [
+    "-x",
+    "Taml-Beng"
+   ],
+   "input": "787f26feaf7d11d6",
+   "input_bytes": 19999934,
+   "input_file": "QA/xlit/TestData/corpora/pool-Taml.txt",
+   "sha": "8712eeacfa9dafda",
+   "bytes": 20244980,
+   "timings": 3,
+   "times": [
+    [
+     0.885970333009027,
+     "2026-12-11 22:40:38"
+    ],
+    [
+     0.8884546250337735,
+     "2026-12-12 01:10:14"
+    ],
+    [
+     0.8802635420579463,
+     "2026-12-12 02:40:13"
+    ]
+   ],
+   "min_time": 0.8802635420579463,
+   "tool_path": "/Users/cameron/icu-79.1/uconv-fixed/uconv",
+   "when": "2026-12-12 02:40:13"
+  }
+ ],
+ "uconv_id": "Taml-Beng"
+}

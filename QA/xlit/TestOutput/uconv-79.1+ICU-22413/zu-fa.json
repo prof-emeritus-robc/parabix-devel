@@ -1,0 +1,36 @@
+{
+ "name": "zu-fa",
+ "runs": [
+  {
+   "tool": "uconv",
+   "args": [
+    "-x",
+    "zu-fa"
+   ],
+   "input": "0f871e0edf116155",
+   "input_bytes": 19999968,
+   "input_file": "QA/xlit/TestData/corpora/pool-zu.txt",
+   "sha": "beaaa0a0f0ddbabd",
+   "bytes": 39232758,
+   "timings": 3,
+   "times": [
+    [
+     3.9718185840174556,
+     "2026-12-11 23:37:02"
+    ],
+    [
+     3.9667112909955904,
+     "2026-12-12 01:29:10"
+    ],
+    [
+     3.9687215829035267,
+     "2026-12-12 02:59:09"
+    ]
+   ],
+   "min_time": 3.9667112909955904,
+   "tool_path": "/Users/cameron/icu-79.1/uconv-fixed/uconv",
+   "when": "2026-12-12 02:59:09"
+  }
+ ],
+ "uconv_id": "zu-fa"
+}

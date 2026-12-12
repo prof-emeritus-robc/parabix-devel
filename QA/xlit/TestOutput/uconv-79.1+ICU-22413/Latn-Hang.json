@@ -1,0 +1,36 @@
+{
+ "name": "Latn-Hang",
+ "runs": [
+  {
+   "tool": "uconv",
+   "args": [
+    "-x",
+    "Latn-Hang"
+   ],
+   "input": "2b5c8bb75730bc3d",
+   "input_bytes": 19999968,
+   "input_file": "QA/xlit/TestData/corpora/nat-en.txt",
+   "sha": "2a325cf6619f6712",
+   "bytes": 27263878,
+   "timings": 3,
+   "times": [
+    [
+     4.216894875047728,
+     "2026-12-11 22:30:17"
+    ],
+    [
+     4.135233041946776,
+     "2026-12-12 01:07:44"
+    ],
+    [
+     4.114687374909408,
+     "2026-12-12 02:37:42"
+    ]
+   ],
+   "min_time": 4.114687374909408,
+   "tool_path": "/Users/cameron/icu-79.1/uconv-fixed/uconv",
+   "when": "2026-12-12 02:37:42"
+  }
+ ],
+ "uconv_id": "Latn-Hang"
+}

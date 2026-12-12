@@ -1,0 +1,36 @@
+{
+ "name": "pl-fa",
+ "runs": [
+  {
+   "tool": "uconv",
+   "args": [
+    "-x",
+    "pl-fa"
+   ],
+   "input": "f8c3e0928875e140",
+   "input_bytes": 19999949,
+   "input_file": "QA/xlit/TestData/corpora/pool-pl.txt",
+   "sha": "96621fb89aadaf95",
+   "bytes": 34507818,
+   "timings": 3,
+   "times": [
+    [
+     4.792453040950932,
+     "2026-12-11 23:15:44"
+    ],
+    [
+     4.725705082993954,
+     "2026-12-12 01:21:32"
+    ],
+    [
+     4.718967417022213,
+     "2026-12-12 02:51:31"
+    ]
+   ],
+   "min_time": 4.718967417022213,
+   "tool_path": "/Users/cameron/icu-79.1/uconv-fixed/uconv",
+   "when": "2026-12-12 02:51:31"
+  }
+ ],
+ "uconv_id": "pl-fa"
+}

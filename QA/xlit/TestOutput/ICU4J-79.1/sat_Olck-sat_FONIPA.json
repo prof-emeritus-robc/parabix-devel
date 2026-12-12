@@ -1,0 +1,20 @@
+{
+ "name": "sat_Olck-sat_FONIPA",
+ "runs": [
+  {
+   "tool": "icu4j",
+   "args": [
+    "lines"
+   ],
+   "input": "628d2daa47706faf",
+   "input_bytes": 19999881,
+   "input_file": "QA/xlit/TestData/corpora/pool-sat_Olck.txt",
+   "sha": "a505951c0e4877ba",
+   "bytes": 9177345,
+   "timings": 0,
+   "times": [],
+   "tool_path": "/Users/cameron/icu4j/icu4j-79.1.jar",
+   "when": "2026-12-11 17:33:03"
+  }
+ ]
+}

@@ -1,0 +1,36 @@
+{
+ "name": "Publishing-Any",
+ "runs": [
+  {
+   "tool": "uconv",
+   "args": [
+    "-x",
+    "Publishing-Any"
+   ],
+   "input": "2b5c8bb75730bc3d",
+   "input_bytes": 19999968,
+   "input_file": "QA/xlit/TestData/corpora/nat-en.txt",
+   "sha": "2b5c8bb75730bc3d",
+   "bytes": 19999968,
+   "timings": 3,
+   "times": [
+    [
+     0.20042604196351022,
+     "2026-12-11 22:02:16"
+    ],
+    [
+     0.1799670410109684,
+     "2026-12-12 01:00:46"
+    ],
+    [
+     0.1792795000365004,
+     "2026-12-12 02:30:45"
+    ]
+   ],
+   "min_time": 0.1792795000365004,
+   "tool_path": "/Users/cameron/icu-79.1/uconv-fixed/uconv",
+   "when": "2026-12-12 02:30:45"
+  }
+ ],
+ "uconv_id": "Publishing-Any"
+}

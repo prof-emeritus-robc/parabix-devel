@@ -1,0 +1,36 @@
+{
+ "name": "Orya-Arab",
+ "runs": [
+  {
+   "tool": "uconv",
+   "args": [
+    "-x",
+    "Orya-Arab"
+   ],
+   "input": "e913e11432d1f61b",
+   "input_bytes": 19999934,
+   "input_file": "QA/xlit/TestData/corpora/pool-Orya.txt",
+   "sha": "9ee29650b6d13402",
+   "bytes": 12219033,
+   "timings": 3,
+   "times": [
+    [
+     1.0151987500139512,
+     "2026-12-11 22:36:24"
+    ],
+    [
+     1.004654584103264,
+     "2026-12-12 01:09:34"
+    ],
+    [
+     1.0118257079739124,
+     "2026-12-12 02:39:33"
+    ]
+   ],
+   "min_time": 1.004654584103264,
+   "tool_path": "/Users/cameron/icu-79.1/uconv-fixed/uconv",
+   "when": "2026-12-12 02:39:33"
+  }
+ ],
+ "uconv_id": "Orya-Arab"
+}

@@ -1,0 +1,20 @@
+{
+ "name": "hy_AREVMDA-fa",
+ "runs": [
+  {
+   "tool": "icu4j",
+   "args": [
+    "lines"
+   ],
+   "input": "0eec21bcbda5b954",
+   "input_bytes": 19999974,
+   "input_file": "QA/xlit/TestData/corpora/pool-hy_AREVMDA.txt",
+   "sha": "52a55b9ef4a76c05",
+   "bytes": 19649102,
+   "timings": 0,
+   "times": [],
+   "tool_path": "/Users/cameron/icu4j/icu4j-79.1.jar",
+   "when": "2026-12-11 17:25:35"
+  }
+ ]
+}

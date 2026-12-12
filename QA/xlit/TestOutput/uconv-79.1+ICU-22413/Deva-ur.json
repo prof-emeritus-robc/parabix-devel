@@ -1,0 +1,36 @@
+{
+ "name": "Deva-ur",
+ "runs": [
+  {
+   "tool": "uconv",
+   "args": [
+    "-x",
+    "Deva-ur"
+   ],
+   "input": "45ff70bd7465f616",
+   "input_bytes": 19999958,
+   "input_file": "QA/xlit/TestData/corpora/pool-Deva.txt",
+   "sha": "08a728ec74f9fbea",
+   "bytes": 13262847,
+   "timings": 3,
+   "times": [
+    [
+     0.9490929580060765,
+     "2026-12-11 22:06:50"
+    ],
+    [
+     0.8732199160149321,
+     "2026-12-12 01:01:45"
+    ],
+    [
+     0.8604664589511231,
+     "2026-12-12 02:31:44"
+    ]
+   ],
+   "min_time": 0.8604664589511231,
+   "tool_path": "/Users/cameron/icu-79.1/uconv-fixed/uconv",
+   "when": "2026-12-12 02:31:44"
+  }
+ ],
+ "uconv_id": "Deva-ur"
+}

@@ -1,0 +1,36 @@
+{
+ "name": "Mlym-Taml",
+ "runs": [
+  {
+   "tool": "uconv",
+   "args": [
+    "-x",
+    "Mlym-Taml"
+   ],
+   "input": "b38dd522d2daee96",
+   "input_bytes": 19999843,
+   "input_file": "QA/xlit/TestData/corpora/pool-Mlym.txt",
+   "sha": "02f3d8c136a8ce13",
+   "bytes": 20025307,
+   "timings": 3,
+   "times": [
+    [
+     0.9788675410090946,
+     "2026-12-11 22:35:21"
+    ],
+    [
+     0.9247832919936627,
+     "2026-12-12 01:09:21"
+    ],
+    [
+     0.9198908749967813,
+     "2026-12-12 02:39:20"
+    ]
+   ],
+   "min_time": 0.9198908749967813,
+   "tool_path": "/Users/cameron/icu-79.1/uconv-fixed/uconv",
+   "when": "2026-12-12 02:39:20"
+  }
+ ],
+ "uconv_id": "Mlym-Taml"
+}

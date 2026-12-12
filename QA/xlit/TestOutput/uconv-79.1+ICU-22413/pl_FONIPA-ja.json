@@ -1,0 +1,36 @@
+{
+ "name": "pl_FONIPA-ja",
+ "runs": [
+  {
+   "tool": "uconv",
+   "args": [
+    "-x",
+    "pl_FONIPA-ja"
+   ],
+   "input": "b774542be8f82d4b",
+   "input_bytes": 19999947,
+   "input_file": "QA/xlit/TestData/corpora/pool-pl_FONIPA.txt",
+   "sha": "b74c7c0875e18d0d",
+   "bytes": 28805403,
+   "timings": 3,
+   "times": [
+    [
+     1.3012994169257581,
+     "2026-12-11 23:16:19"
+    ],
+    [
+     1.2864341249223799,
+     "2026-12-12 01:21:42"
+    ],
+    [
+     1.2948922499781474,
+     "2026-12-12 02:51:41"
+    ]
+   ],
+   "min_time": 1.2864341249223799,
+   "tool_path": "/Users/cameron/icu-79.1/uconv-fixed/uconv",
+   "when": "2026-12-12 02:51:41"
+  }
+ ],
+ "uconv_id": "pl_FONIPA-ja"
+}

@@ -1,0 +1,36 @@
+{
+ "name": "mn-mn_Latn/MNS",
+ "runs": [
+  {
+   "tool": "uconv",
+   "args": [
+    "-x",
+    "mn-mn_Latn/MNS"
+   ],
+   "input": "7778f5344f7f38cf",
+   "input_bytes": 19999923,
+   "input_file": "QA/xlit/TestData/corpora/pool-mn.txt",
+   "sha": "b1dd19c1818d8d42",
+   "bytes": 13108386,
+   "timings": 3,
+   "times": [
+    [
+     0.3856981670251116,
+     "2026-12-11 23:11:17"
+    ],
+    [
+     0.3918860829435289,
+     "2026-12-12 01:20:09"
+    ],
+    [
+     0.3730661669978872,
+     "2026-12-12 02:50:08"
+    ]
+   ],
+   "min_time": 0.3730661669978872,
+   "tool_path": "/Users/cameron/icu-79.1/uconv-fixed/uconv",
+   "when": "2026-12-12 02:50:08"
+  }
+ ],
+ "uconv_id": "mn-mn_Latn/MNS"
+}

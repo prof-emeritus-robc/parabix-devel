@@ -1,0 +1,36 @@
+{
+ "name": "es-ja",
+ "runs": [
+  {
+   "tool": "uconv",
+   "args": [
+    "-x",
+    "es-ja"
+   ],
+   "input": "bd7af1a72da2a80b",
+   "input_bytes": 19999762,
+   "input_file": "QA/xlit/TestData/corpora/nat-es.txt",
+   "sha": "9553bdb7cc28764d",
+   "bytes": 30888537,
+   "timings": 3,
+   "times": [
+    [
+     3.4384927089558914,
+     "2026-12-11 22:58:35"
+    ],
+    [
+     3.418040250078775,
+     "2026-12-12 01:16:01"
+    ],
+    [
+     3.423237166949548,
+     "2026-12-12 02:46:00"
+    ]
+   ],
+   "min_time": 3.418040250078775,
+   "tool_path": "/Users/cameron/icu-79.1/uconv-fixed/uconv",
+   "when": "2026-12-12 02:46:00"
+  }
+ ],
+ "uconv_id": "es-ja"
+}

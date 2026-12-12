@@ -1,0 +1,20 @@
+{
+ "name": "de-ASCII",
+ "runs": [
+  {
+   "tool": "icu4j",
+   "args": [
+    "lines"
+   ],
+   "input": "4fc94e218619da5a",
+   "input_bytes": 19999597,
+   "input_file": "QA/xlit/TestData/corpora/nat-de.txt",
+   "sha": "38171496475ca38d",
+   "bytes": 19950879,
+   "timings": 0,
+   "times": [],
+   "tool_path": "/Users/cameron/icu4j/icu4j-79.1.jar",
+   "when": "2026-12-11 17:20:47"
+  }
+ ]
+}

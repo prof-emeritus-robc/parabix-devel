@@ -1,0 +1,36 @@
+{
+ "name": "Ethi-Latn/IES_JES_1964",
+ "runs": [
+  {
+   "tool": "uconv",
+   "args": [
+    "-x",
+    "Ethi-Latn/IES_JES_1964"
+   ],
+   "input": "3a3c18acdab28570",
+   "input_bytes": 19999863,
+   "input_file": "QA/xlit/TestData/corpora/pool-Ethi.txt",
+   "sha": "88ddd2ff94a58de9",
+   "bytes": 17499742,
+   "timings": 3,
+   "times": [
+    [
+     0.8934980840422213,
+     "2026-12-11 23:32:26"
+    ],
+    [
+     0.8976761249359697,
+     "2026-12-12 01:27:19"
+    ],
+    [
+     0.8898294579703361,
+     "2026-12-12 02:57:18"
+    ]
+   ],
+   "min_time": 0.8898294579703361,
+   "tool_path": "/Users/cameron/icu-79.1/uconv-fixed/uconv",
+   "when": "2026-12-12 02:57:18"
+  }
+ ],
+ "uconv_id": "Ethi-Latn/IES_JES_1964"
+}

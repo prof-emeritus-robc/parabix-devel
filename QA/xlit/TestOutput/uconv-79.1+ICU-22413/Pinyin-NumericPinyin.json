@@ -1,0 +1,36 @@
+{
+ "name": "Pinyin-NumericPinyin",
+ "runs": [
+  {
+   "tool": "uconv",
+   "args": [
+    "-x",
+    "Pinyin-NumericPinyin"
+   ],
+   "input": "c7a7dc88cb0ff491",
+   "input_bytes": 19999802,
+   "input_file": "QA/xlit/TestData/corpora/gen-Han-Latin-from-nat-zh.txt",
+   "sha": "c7a7dc88cb0ff491",
+   "bytes": 19999802,
+   "timings": 3,
+   "times": [
+    [
+     0.15278066700557247,
+     "2026-12-11 22:38:13"
+    ],
+    [
+     0.14722020796034485,
+     "2026-12-12 01:09:56"
+    ],
+    [
+     0.1475147499004379,
+     "2026-12-12 02:39:55"
+    ]
+   ],
+   "min_time": 0.14722020796034485,
+   "tool_path": "/Users/cameron/icu-79.1/uconv-fixed/uconv",
+   "when": "2026-12-12 02:39:55"
+  }
+ ],
+ "uconv_id": "Pinyin-NumericPinyin"
+}

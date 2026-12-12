@@ -1,0 +1,36 @@
+{
+ "name": "cs-ar",
+ "runs": [
+  {
+   "tool": "uconv",
+   "args": [
+    "-x",
+    "cs-ar"
+   ],
+   "input": "6d5e1c79ed555354",
+   "input_bytes": 19999991,
+   "input_file": "QA/xlit/TestData/corpora/pool-cs.txt",
+   "sha": "75db44643b521bd8",
+   "bytes": 35934473,
+   "timings": 3,
+   "times": [
+    [
+     6.971514791017398,
+     "2026-12-11 22:51:47"
+    ],
+    [
+     6.930907582980581,
+     "2026-12-12 01:13:36"
+    ],
+    [
+     6.904259749921039,
+     "2026-12-12 02:43:34"
+    ]
+   ],
+   "min_time": 6.904259749921039,
+   "tool_path": "/Users/cameron/icu-79.1/uconv-fixed/uconv",
+   "when": "2026-12-12 02:43:34"
+  }
+ ],
+ "uconv_id": "cs-ar"
+}

@@ -1,0 +1,36 @@
+{
+ "name": "Latn-Ethi/Aethiopi",
+ "runs": [
+  {
+   "tool": "uconv",
+   "args": [
+    "-x",
+    "Latn-Ethi/Aethiopi"
+   ],
+   "input": "2b5c8bb75730bc3d",
+   "input_bytes": 19999968,
+   "input_file": "QA/xlit/TestData/corpora/nat-en.txt",
+   "sha": "621b1d28c0981b6d",
+   "bytes": 38774404,
+   "timings": 3,
+   "times": [
+    [
+     2.045596458017826,
+     "2026-12-11 23:29:59"
+    ],
+    [
+     1.9084317920496687,
+     "2026-12-12 01:26:23"
+    ],
+    [
+     1.921520958072506,
+     "2026-12-12 02:56:22"
+    ]
+   ],
+   "min_time": 1.9084317920496687,
+   "tool_path": "/Users/cameron/icu-79.1/uconv-fixed/uconv",
+   "when": "2026-12-12 02:56:22"
+  }
+ ],
+ "uconv_id": "Latn-Ethi/Aethiopi"
+}

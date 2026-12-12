@@ -1,0 +1,20 @@
+{
+ "name": "Gujr-Telu",
+ "runs": [
+  {
+   "tool": "icu4j",
+   "args": [
+    "lines"
+   ],
+   "input": "62de199425d64c87",
+   "input_bytes": 19999814,
+   "input_file": "QA/xlit/TestData/corpora/pool-Gujr.txt",
+   "sha": "b232d0940dbfc5ae",
+   "bytes": 19998299,
+   "timings": 0,
+   "times": [],
+   "tool_path": "/Users/cameron/icu4j/icu4j-79.1.jar",
+   "when": "2026-12-11 17:04:30"
+  }
+ ]
+}

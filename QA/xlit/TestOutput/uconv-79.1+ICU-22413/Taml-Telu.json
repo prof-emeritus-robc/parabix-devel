@@ -1,0 +1,36 @@
+{
+ "name": "Taml-Telu",
+ "runs": [
+  {
+   "tool": "uconv",
+   "args": [
+    "-x",
+    "Taml-Telu"
+   ],
+   "input": "787f26feaf7d11d6",
+   "input_bytes": 19999934,
+   "input_file": "QA/xlit/TestData/corpora/pool-Taml.txt",
+   "sha": "581f4577db112990",
+   "bytes": 19999934,
+   "timings": 3,
+   "times": [
+    [
+     0.9148888330673799,
+     "2026-12-11 22:41:48"
+    ],
+    [
+     0.8701697089709342,
+     "2026-12-12 01:10:29"
+    ],
+    [
+     0.8622177089564502,
+     "2026-12-12 02:40:28"
+    ]
+   ],
+   "min_time": 0.8622177089564502,
+   "tool_path": "/Users/cameron/icu-79.1/uconv-fixed/uconv",
+   "when": "2026-12-12 02:40:28"
+  }
+ ],
+ "uconv_id": "Taml-Telu"
+}

@@ -1,0 +1,36 @@
+{
+ "name": "Tamil-InterIndic",
+ "runs": [
+  {
+   "tool": "uconv",
+   "args": [
+    "-x",
+    "Tamil-InterIndic"
+   ],
+   "input": "787f26feaf7d11d6",
+   "input_bytes": 19999934,
+   "input_file": "QA/xlit/TestData/corpora/pool-Taml.txt",
+   "sha": "de0babdb2d9d21f2",
+   "bytes": 19999934,
+   "timings": 3,
+   "times": [
+    [
+     0.27053183293901384,
+     "2026-12-11 22:41:11"
+    ],
+    [
+     0.2588503329316154,
+     "2026-12-12 01:10:20"
+    ],
+    [
+     0.2602865840308368,
+     "2026-12-12 02:40:19"
+    ]
+   ],
+   "min_time": 0.2588503329316154,
+   "tool_path": "/Users/cameron/icu-79.1/uconv-fixed/uconv",
+   "when": "2026-12-12 02:40:19"
+  }
+ ],
+ "uconv_id": "Tamil-InterIndic"
+}

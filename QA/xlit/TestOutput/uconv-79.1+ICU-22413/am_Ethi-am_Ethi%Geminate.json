@@ -1,0 +1,36 @@
+{
+ "name": "am_Ethi-am_Ethi/Geminate",
+ "runs": [
+  {
+   "tool": "uconv",
+   "args": [
+    "-x",
+    "am_Ethi-am_Ethi/Geminate"
+   ],
+   "input": "434ba89aa882a6a7",
+   "input_bytes": 19999948,
+   "input_file": "QA/xlit/TestData/corpora/pool-am_Ethi.txt",
+   "sha": "8daf549997f4fffd",
+   "bytes": 24885934,
+   "timings": 3,
+   "times": [
+    [
+     8.21275379206054,
+     "2026-12-11 22:44:39"
+    ],
+    [
+     7.981457167072222,
+     "2026-12-12 01:11:18"
+    ],
+    [
+     7.972313500009477,
+     "2026-12-12 02:41:17"
+    ]
+   ],
+   "min_time": 7.972313500009477,
+   "tool_path": "/Users/cameron/icu-79.1/uconv-fixed/uconv",
+   "when": "2026-12-12 02:41:17"
+  }
+ ],
+ "uconv_id": "am_Ethi-am_Ethi/Geminate"
+}

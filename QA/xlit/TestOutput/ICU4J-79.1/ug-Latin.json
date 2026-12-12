@@ -1,0 +1,51 @@
+{
+ "name": "ug-Latin",
+ "runs": [
+  {
+   "tool": "icu4j",
+   "args": [
+    "lines"
+   ],
+   "input": "a830c79105335912",
+   "input_bytes": 19999939,
+   "input_file": "QA/xlit/TestData/corpora/pool-ug.txt",
+   "sha": "92f09f47e39cda2e",
+   "bytes": 11281814,
+   "timings": 0,
+   "times": [],
+   "tool_path": "/Users/cameron/icu4j/icu4j-79.1.jar",
+   "when": "2026-12-11 17:36:03"
+  },
+  {
+   "tool": "icu4j",
+   "args": [
+    "paragraphs"
+   ],
+   "input": "a830c79105335912",
+   "input_bytes": 19999939,
+   "input_file": "QA/xlit/TestData/corpora/pool-ug.txt",
+   "sha": "92f09f47e39cda2e",
+   "bytes": 11281814,
+   "timings": 0,
+   "times": [],
+   "tool_path": "/Users/cameron/icu4j/icu4j-79.1.jar",
+   "when": "2026-12-11 18:06:25"
+  },
+  {
+   "tool": "icu4j",
+   "args": [
+    "lines",
+    "data=ug-Latin"
+   ],
+   "input": "a830c79105335912",
+   "input_bytes": 19999939,
+   "input_file": "QA/xlit/TestData/corpora/pool-ug.txt",
+   "sha": "848f8c7e67980480",
+   "bytes": 18609564,
+   "timings": 0,
+   "times": [],
+   "tool_path": "/Users/cameron/icu4j/icu4j-79.1.jar",
+   "when": "2026-12-11 18:06:27"
+  }
+ ]
+}

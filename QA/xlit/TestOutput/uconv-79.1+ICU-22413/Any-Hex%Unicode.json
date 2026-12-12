@@ -1,0 +1,36 @@
+{
+ "name": "Any-Hex/Unicode",
+ "runs": [
+  {
+   "tool": "uconv",
+   "args": [
+    "-x",
+    "Any-Hex/Unicode"
+   ],
+   "input": "3473eb30f852c39c",
+   "input_bytes": 19999989,
+   "input_file": "QA/xlit/TestData/corpora/nat-mix.txt",
+   "sha": "58b917965b4e111d",
+   "bytes": 87788909,
+   "timings": 3,
+   "times": [
+    [
+     0.8487425420316868,
+     "2026-12-11 22:01:45"
+    ],
+    [
+     0.7952291250694543,
+     "2026-12-12 01:00:35"
+    ],
+    [
+     0.7969624580582604,
+     "2026-12-12 02:30:33"
+    ]
+   ],
+   "min_time": 0.7952291250694543,
+   "tool_path": "/Users/cameron/icu-79.1/uconv-fixed/uconv",
+   "when": "2026-12-12 02:30:33"
+  }
+ ],
+ "uconv_id": "Any-Hex/Unicode"
+}

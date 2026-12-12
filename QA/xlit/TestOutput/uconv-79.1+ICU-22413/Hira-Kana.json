@@ -1,0 +1,36 @@
+{
+ "name": "Hira-Kana",
+ "runs": [
+  {
+   "tool": "uconv",
+   "args": [
+    "-x",
+    "Hira-Kana"
+   ],
+   "input": "786f5ba5d2121ce3",
+   "input_bytes": 19999947,
+   "input_file": "QA/xlit/TestData/corpora/nat-ja.txt",
+   "sha": "666c9856bbe78ffe",
+   "bytes": 19999947,
+   "timings": 3,
+   "times": [
+    [
+     0.7401302079670131,
+     "2026-12-11 22:20:18"
+    ],
+    [
+     0.6636926250066608,
+     "2026-12-12 01:05:29"
+    ],
+    [
+     0.6949617089703679,
+     "2026-12-12 02:35:27"
+    ]
+   ],
+   "min_time": 0.6636926250066608,
+   "tool_path": "/Users/cameron/icu-79.1/uconv-fixed/uconv",
+   "when": "2026-12-12 02:35:27"
+  }
+ ],
+ "uconv_id": "Hira-Kana"
+}

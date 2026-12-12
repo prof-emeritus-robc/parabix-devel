@@ -1,0 +1,20 @@
+{
+ "name": "uz_Cyrl-uz/BGN",
+ "runs": [
+  {
+   "tool": "icu4j",
+   "args": [
+    "lines"
+   ],
+   "input": "9a074af9d080dcc7",
+   "input_bytes": 19999978,
+   "input_file": "QA/xlit/TestData/corpora/pool-uz_Cyrl.txt",
+   "sha": "af0b88fb1c4964c1",
+   "bytes": 12167360,
+   "timings": 0,
+   "times": [],
+   "tool_path": "/Users/cameron/icu4j/icu4j-79.1.jar",
+   "when": "2026-12-11 17:16:17"
+  }
+ ]
+}

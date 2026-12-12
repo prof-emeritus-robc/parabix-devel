@@ -1,0 +1,36 @@
+{
+ "name": "Latn-Hebr",
+ "runs": [
+  {
+   "tool": "uconv",
+   "args": [
+    "-x",
+    "Latn-Hebr"
+   ],
+   "input": "2b5c8bb75730bc3d",
+   "input_bytes": 19999968,
+   "input_file": "QA/xlit/TestData/corpora/nat-en.txt",
+   "sha": "78b3d63db49e33c9",
+   "bytes": 35291011,
+   "timings": 3,
+   "times": [
+    [
+     2.444889249978587,
+     "2026-12-11 22:20:00"
+    ],
+    [
+     2.25360212509986,
+     "2026-12-12 01:05:27"
+    ],
+    [
+     2.2699810420162976,
+     "2026-12-12 02:35:25"
+    ]
+   ],
+   "min_time": 2.25360212509986,
+   "tool_path": "/Users/cameron/icu-79.1/uconv-fixed/uconv",
+   "when": "2026-12-12 02:35:25"
+  }
+ ],
+ "uconv_id": "Latn-Hebr"
+}

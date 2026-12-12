@@ -1,0 +1,36 @@
+{
+ "name": "und_FONXSAMP-und_FONIPA",
+ "runs": [
+  {
+   "tool": "uconv",
+   "args": [
+    "-x",
+    "und_FONXSAMP-und_FONIPA"
+   ],
+   "input": "980b9df5a0e48a1d",
+   "input_bytes": 19999973,
+   "input_file": "QA/xlit/TestData/corpora/pool-und_FONXSAMP.txt",
+   "sha": "e2715e0a79fe35d9",
+   "bytes": 25050913,
+   "timings": 3,
+   "times": [
+    [
+     1.7405008749919944,
+     "2026-12-11 22:22:08"
+    ],
+    [
+     1.580435415962711,
+     "2026-12-12 01:05:46"
+    ],
+    [
+     1.5688372920267284,
+     "2026-12-12 02:35:45"
+    ]
+   ],
+   "min_time": 1.5688372920267284,
+   "tool_path": "/Users/cameron/icu-79.1/uconv-fixed/uconv",
+   "when": "2026-12-12 02:35:45"
+  }
+ ],
+ "uconv_id": "und_FONXSAMP-und_FONIPA"
+}

@@ -1,0 +1,20 @@
+{
+ "name": "dv-dv_Latn/BGN",
+ "runs": [
+  {
+   "tool": "icu4j",
+   "args": [
+    "lines"
+   ],
+   "input": "33857b133a9c2baa",
+   "input_bytes": 19999942,
+   "input_file": "QA/xlit/TestData/corpora/pool-dv.txt",
+   "sha": "5bd1913cbb3f5a44",
+   "bytes": 10668266,
+   "timings": 0,
+   "times": [],
+   "tool_path": "/Users/cameron/icu4j/icu4j-79.1.jar",
+   "when": "2026-12-11 17:14:29"
+  }
+ ]
+}

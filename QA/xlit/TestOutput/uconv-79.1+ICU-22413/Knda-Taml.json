@@ -1,0 +1,36 @@
+{
+ "name": "Knda-Taml",
+ "runs": [
+  {
+   "tool": "uconv",
+   "args": [
+    "-x",
+    "Knda-Taml"
+   ],
+   "input": "a5a3ff16c72f04b1",
+   "input_bytes": 19999794,
+   "input_file": "QA/xlit/TestData/corpora/pool-Knda.txt",
+   "sha": "214d65b21572dd6e",
+   "bytes": 20008764,
+   "timings": 3,
+   "times": [
+    [
+     1.0430439580231905,
+     "2026-12-11 22:26:09"
+    ],
+    [
+     0.9375790830235928,
+     "2026-12-12 01:06:23"
+    ],
+    [
+     0.9517990419408306,
+     "2026-12-12 02:36:21"
+    ]
+   ],
+   "min_time": 0.9375790830235928,
+   "tool_path": "/Users/cameron/icu-79.1/uconv-fixed/uconv",
+   "when": "2026-12-12 02:36:21"
+  }
+ ],
+ "uconv_id": "Knda-Taml"
+}

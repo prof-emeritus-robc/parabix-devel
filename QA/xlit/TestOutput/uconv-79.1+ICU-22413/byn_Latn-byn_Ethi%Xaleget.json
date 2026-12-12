@@ -1,0 +1,36 @@
+{
+ "name": "byn_Latn-byn_Ethi/Xaleget",
+ "runs": [
+  {
+   "tool": "uconv",
+   "args": [
+    "-x",
+    "byn_Latn-byn_Ethi/Xaleget"
+   ],
+   "input": "2b5c8bb75730bc3d",
+   "input_bytes": 19999968,
+   "input_file": "QA/xlit/TestData/corpora/nat-en.txt",
+   "sha": "d9ff9815cf58b600",
+   "bytes": 36811076,
+   "timings": 3,
+   "times": [
+    [
+     2.4433007090119645,
+     "2026-12-11 22:49:30"
+    ],
+    [
+     2.371063750004396,
+     "2026-12-12 01:12:33"
+    ],
+    [
+     2.37145466695074,
+     "2026-12-12 02:42:32"
+    ]
+   ],
+   "min_time": 2.371063750004396,
+   "tool_path": "/Users/cameron/icu-79.1/uconv-fixed/uconv",
+   "when": "2026-12-12 02:42:32"
+  }
+ ],
+ "uconv_id": "byn_Latn-byn_Ethi/Xaleget"
+}

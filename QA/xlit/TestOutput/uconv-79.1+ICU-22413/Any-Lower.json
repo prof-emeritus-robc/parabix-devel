@@ -1,0 +1,36 @@
+{
+ "name": "Any-Lower",
+ "runs": [
+  {
+   "tool": "uconv",
+   "args": [
+    "-x",
+    "Any-Lower"
+   ],
+   "input": "3473eb30f852c39c",
+   "input_bytes": 19999989,
+   "input_file": "QA/xlit/TestData/corpora/nat-mix.txt",
+   "sha": "b9baea9001e00c7e",
+   "bytes": 20000923,
+   "timings": 3,
+   "times": [
+    [
+     0.16551741602597758,
+     "2026-12-11 22:01:03"
+    ],
+    [
+     0.15092645806726068,
+     "2026-12-12 01:00:21"
+    ],
+    [
+     0.15071191696915776,
+     "2026-12-12 02:30:19"
+    ]
+   ],
+   "min_time": 0.15071191696915776,
+   "tool_path": "/Users/cameron/icu-79.1/uconv-fixed/uconv",
+   "when": "2026-12-12 02:30:19"
+  }
+ ],
+ "uconv_id": "Any-Lower"
+}

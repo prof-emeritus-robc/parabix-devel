@@ -1,0 +1,36 @@
+{
+ "name": "Any-NFKD",
+ "runs": [
+  {
+   "tool": "uconv",
+   "args": [
+    "-x",
+    "Any-NFKD"
+   ],
+   "input": "3473eb30f852c39c",
+   "input_bytes": 19999989,
+   "input_file": "QA/xlit/TestData/corpora/nat-mix.txt",
+   "sha": "440b3ed24bb29d43",
+   "bytes": 21944327,
+   "timings": 3,
+   "times": [
+    [
+     0.4510196670307778,
+     "2026-12-11 22:00:51"
+    ],
+    [
+     0.4269275829428807,
+     "2026-12-12 01:00:18"
+    ],
+    [
+     0.429163791006431,
+     "2026-12-12 02:30:17"
+    ]
+   ],
+   "min_time": 0.4269275829428807,
+   "tool_path": "/Users/cameron/icu-79.1/uconv-fixed/uconv",
+   "when": "2026-12-12 02:30:17"
+  }
+ ],
+ "uconv_id": "Any-NFKD"
+}

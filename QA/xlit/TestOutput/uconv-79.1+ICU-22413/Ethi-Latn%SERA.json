@@ -1,0 +1,36 @@
+{
+ "name": "Ethi-Latn/SERA",
+ "runs": [
+  {
+   "tool": "uconv",
+   "args": [
+    "-x",
+    "Ethi-Latn/SERA"
+   ],
+   "input": "3a3c18acdab28570",
+   "input_bytes": 19999863,
+   "input_file": "QA/xlit/TestData/corpora/pool-Ethi.txt",
+   "sha": "2621c5bae6ba6b32",
+   "bytes": 12233640,
+   "timings": 3,
+   "times": [
+    [
+     0.3594373749801889,
+     "2026-12-11 23:32:52"
+    ],
+    [
+     0.3624965000199154,
+     "2026-12-12 01:27:27"
+    ],
+    [
+     0.35736591601744294,
+     "2026-12-12 02:57:26"
+    ]
+   ],
+   "min_time": 0.35736591601744294,
+   "tool_path": "/Users/cameron/icu-79.1/uconv-fixed/uconv",
+   "when": "2026-12-12 02:57:26"
+  }
+ ],
+ "uconv_id": "Ethi-Latn/SERA"
+}

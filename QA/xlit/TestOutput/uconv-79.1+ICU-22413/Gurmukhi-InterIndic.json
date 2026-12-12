@@ -1,0 +1,36 @@
+{
+ "name": "Gurmukhi-InterIndic",
+ "runs": [
+  {
+   "tool": "uconv",
+   "args": [
+    "-x",
+    "Gurmukhi-InterIndic"
+   ],
+   "input": "8462f3f41892ddf5",
+   "input_bytes": 19999801,
+   "input_file": "QA/xlit/TestData/corpora/pool-Guru.txt",
+   "sha": "4894a498aafa68b6",
+   "bytes": 19999801,
+   "timings": 3,
+   "times": [
+    [
+     0.2954651670297608,
+     "2026-12-11 22:11:08"
+    ],
+    [
+     0.2743173750350252,
+     "2026-12-12 01:02:39"
+    ],
+    [
+     0.2636194999795407,
+     "2026-12-12 02:32:37"
+    ]
+   ],
+   "min_time": 0.2636194999795407,
+   "tool_path": "/Users/cameron/icu-79.1/uconv-fixed/uconv",
+   "when": "2026-12-12 02:32:37"
+  }
+ ],
+ "uconv_id": "Gurmukhi-InterIndic"
+}

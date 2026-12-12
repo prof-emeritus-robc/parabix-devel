@@ -1,0 +1,36 @@
+{
+ "name": "Ethi-Cyrl/Gutgarts",
+ "runs": [
+  {
+   "tool": "uconv",
+   "args": [
+    "-x",
+    "Ethi-Cyrl/Gutgarts"
+   ],
+   "input": "3a3c18acdab28570",
+   "input_bytes": 19999863,
+   "input_file": "QA/xlit/TestData/corpora/pool-Ethi.txt",
+   "sha": "18d0b0effebbebf9",
+   "bytes": 26684958,
+   "timings": 3,
+   "times": [
+    [
+     0.7775258750189096,
+     "2026-12-11 23:29:07"
+    ],
+    [
+     0.6720480000367388,
+     "2026-12-12 01:26:01"
+    ],
+    [
+     0.6714173330692574,
+     "2026-12-12 02:56:01"
+    ]
+   ],
+   "min_time": 0.6714173330692574,
+   "tool_path": "/Users/cameron/icu-79.1/uconv-fixed/uconv",
+   "when": "2026-12-12 02:56:01"
+  }
+ ],
+ "uconv_id": "Ethi-Cyrl/Gutgarts"
+}

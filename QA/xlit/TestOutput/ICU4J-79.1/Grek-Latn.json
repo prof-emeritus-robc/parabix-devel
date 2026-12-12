@@ -1,0 +1,20 @@
+{
+ "name": "Grek-Latn",
+ "runs": [
+  {
+   "tool": "icu4j",
+   "args": [
+    "lines"
+   ],
+   "input": "6a7d94f47c358bf1",
+   "input_bytes": 19999840,
+   "input_file": "QA/xlit/TestData/corpora/nat-el.txt",
+   "sha": "eaff3313dc19bf69",
+   "bytes": 13513999,
+   "timings": 0,
+   "times": [],
+   "tool_path": "/Users/cameron/icu4j/icu4j-79.1.jar",
+   "when": "2026-12-11 17:04:01"
+  }
+ ]
+}

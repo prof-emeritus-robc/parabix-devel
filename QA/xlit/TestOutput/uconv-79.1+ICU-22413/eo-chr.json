@@ -1,0 +1,36 @@
+{
+ "name": "eo-chr",
+ "runs": [
+  {
+   "tool": "uconv",
+   "args": [
+    "-x",
+    "eo-chr"
+   ],
+   "input": "fed631cc3c999749",
+   "input_bytes": 19999982,
+   "input_file": "QA/xlit/TestData/corpora/pool-eo.txt",
+   "sha": "06c804ef81b26bc3",
+   "bytes": 33659024,
+   "timings": 3,
+   "times": [
+    [
+     5.50125079206191,
+     "2026-12-11 22:56:28"
+    ],
+    [
+     5.423185499967076,
+     "2026-12-12 01:15:13"
+    ],
+    [
+     5.342033333028667,
+     "2026-12-12 02:45:12"
+    ]
+   ],
+   "min_time": 5.342033333028667,
+   "tool_path": "/Users/cameron/icu-79.1/uconv-fixed/uconv",
+   "when": "2026-12-12 02:45:12"
+  }
+ ],
+ "uconv_id": "eo-chr"
+}

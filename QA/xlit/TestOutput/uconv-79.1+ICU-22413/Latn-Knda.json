@@ -1,0 +1,36 @@
+{
+ "name": "Latn-Knda",
+ "runs": [
+  {
+   "tool": "uconv",
+   "args": [
+    "-x",
+    "Latn-Knda"
+   ],
+   "input": "2b5c8bb75730bc3d",
+   "input_bytes": 19999968,
+   "input_file": "QA/xlit/TestData/corpora/nat-en.txt",
+   "sha": "d71661292c2cbb66",
+   "bytes": 58971064,
+   "timings": 3,
+   "times": [
+    [
+     6.248097207979299,
+     "2026-12-11 22:31:11"
+    ],
+    [
+     6.142526707961224,
+     "2026-12-12 01:08:05"
+    ],
+    [
+     6.19630424992647,
+     "2026-12-12 02:38:03"
+    ]
+   ],
+   "min_time": 6.142526707961224,
+   "tool_path": "/Users/cameron/icu-79.1/uconv-fixed/uconv",
+   "when": "2026-12-12 02:38:03"
+  }
+ ],
+ "uconv_id": "Latn-Knda"
+}

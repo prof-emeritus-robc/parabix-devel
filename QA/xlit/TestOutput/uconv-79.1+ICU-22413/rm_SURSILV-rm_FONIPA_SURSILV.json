@@ -1,0 +1,36 @@
+{
+ "name": "rm_SURSILV-rm_FONIPA_SURSILV",
+ "runs": [
+  {
+   "tool": "uconv",
+   "args": [
+    "-x",
+    "rm_SURSILV-rm_FONIPA_SURSILV"
+   ],
+   "input": "958224f704b3dca0",
+   "input_bytes": 19999998,
+   "input_file": "QA/xlit/TestData/corpora/pool-rm_SURSILV.txt",
+   "sha": "24c00e6ada6ad384",
+   "bytes": 25023735,
+   "timings": 3,
+   "times": [
+    [
+     1.34379066596739,
+     "2026-12-11 23:17:43"
+    ],
+    [
+     1.3538379159290344,
+     "2026-12-12 01:22:21"
+    ],
+    [
+     1.359825749997981,
+     "2026-12-12 02:52:19"
+    ]
+   ],
+   "min_time": 1.34379066596739,
+   "tool_path": "/Users/cameron/icu-79.1/uconv-fixed/uconv",
+   "when": "2026-12-12 02:52:19"
+  }
+ ],
+ "uconv_id": "rm_SURSILV-rm_FONIPA_SURSILV"
+}

@@ -1,0 +1,36 @@
+{
+ "name": "de-ASCII",
+ "runs": [
+  {
+   "tool": "uconv",
+   "args": [
+    "-x",
+    "de-ASCII"
+   ],
+   "input": "4fc94e218619da5a",
+   "input_bytes": 19999597,
+   "input_file": "QA/xlit/TestData/corpora/nat-de.txt",
+   "sha": "38171496475ca38d",
+   "bytes": 19950879,
+   "timings": 3,
+   "times": [
+    [
+     2.915301416069269,
+     "2026-12-11 22:54:09"
+    ],
+    [
+     2.955807458027266,
+     "2026-12-12 01:14:29"
+    ],
+    [
+     2.9814940000651404,
+     "2026-12-12 02:44:28"
+    ]
+   ],
+   "min_time": 2.915301416069269,
+   "tool_path": "/Users/cameron/icu-79.1/uconv-fixed/uconv",
+   "when": "2026-12-12 02:44:28"
+  }
+ ],
+ "uconv_id": "de-ASCII"
+}

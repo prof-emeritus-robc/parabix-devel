@@ -1,0 +1,36 @@
+{
+ "name": "Beng-Latn",
+ "runs": [
+  {
+   "tool": "uconv",
+   "args": [
+    "-x",
+    "Beng-Latn"
+   ],
+   "input": "b30e5e4fc3904b87",
+   "input_bytes": 19999812,
+   "input_file": "QA/xlit/TestData/corpora/pool-Beng.txt",
+   "sha": "0232cb0f64906872",
+   "bytes": 10444745,
+   "timings": 3,
+   "times": [
+    [
+     1.2733916660072282,
+     "2026-12-11 22:03:56"
+    ],
+    [
+     1.2759781250497326,
+     "2026-12-12 01:01:09"
+    ],
+    [
+     1.2693775420775637,
+     "2026-12-12 02:31:07"
+    ]
+   ],
+   "min_time": 1.2693775420775637,
+   "tool_path": "/Users/cameron/icu-79.1/uconv-fixed/uconv",
+   "when": "2026-12-12 02:31:07"
+  }
+ ],
+ "uconv_id": "Beng-Latn"
+}

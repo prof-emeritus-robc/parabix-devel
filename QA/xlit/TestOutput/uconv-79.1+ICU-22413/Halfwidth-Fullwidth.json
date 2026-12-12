@@ -1,0 +1,36 @@
+{
+ "name": "Halfwidth-Fullwidth",
+ "runs": [
+  {
+   "tool": "uconv",
+   "args": [
+    "-x",
+    "Halfwidth-Fullwidth"
+   ],
+   "input": "786f5ba5d2121ce3",
+   "input_bytes": 19999947,
+   "input_file": "QA/xlit/TestData/corpora/nat-ja.txt",
+   "sha": "44ba8aec9d3e0590",
+   "bytes": 24431890,
+   "timings": 3,
+   "times": [
+    [
+     0.3619400840252638,
+     "2026-12-11 22:06:59"
+    ],
+    [
+     0.26355900010094047,
+     "2026-12-12 01:01:47"
+    ],
+    [
+     0.2617302080616355,
+     "2026-12-12 02:31:45"
+    ]
+   ],
+   "min_time": 0.2617302080616355,
+   "tool_path": "/Users/cameron/icu-79.1/uconv-fixed/uconv",
+   "when": "2026-12-12 02:31:45"
+  }
+ ],
+ "uconv_id": "Halfwidth-Fullwidth"
+}

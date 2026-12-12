@@ -1,0 +1,20 @@
+{
+ "name": "zu-am",
+ "runs": [
+  {
+   "tool": "icu4j",
+   "args": [
+    "lines"
+   ],
+   "input": "0f871e0edf116155",
+   "input_bytes": 19999968,
+   "input_file": "QA/xlit/TestData/corpora/pool-zu.txt",
+   "sha": "14c03ba1424e1e36",
+   "bytes": 33161405,
+   "timings": 0,
+   "times": [],
+   "tool_path": "/Users/cameron/icu4j/icu4j-79.1.jar",
+   "when": "2026-12-11 17:41:40"
+  }
+ ]
+}

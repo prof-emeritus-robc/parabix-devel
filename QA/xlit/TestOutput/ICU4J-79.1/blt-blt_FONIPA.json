@@ -1,0 +1,35 @@
+{
+ "name": "blt-blt_FONIPA",
+ "runs": [
+  {
+   "tool": "icu4j",
+   "args": [
+    "lines"
+   ],
+   "input": "b8fb6264361f3e50",
+   "input_bytes": 19999840,
+   "input_file": "QA/xlit/TestData/corpora/pool-blt.txt",
+   "sha": "7a96922e1544adc6",
+   "bytes": 16912992,
+   "timings": 0,
+   "times": [],
+   "tool_path": "/Users/cameron/icu4j/icu4j-79.1.jar",
+   "when": "2026-12-11 17:18:04"
+  },
+  {
+   "tool": "icu4j",
+   "args": [
+    "paragraphs"
+   ],
+   "input": "b8fb6264361f3e50",
+   "input_bytes": 19999840,
+   "input_file": "QA/xlit/TestData/corpora/pool-blt.txt",
+   "sha": "7a96922e1544adc6",
+   "bytes": 16912992,
+   "timings": 0,
+   "times": [],
+   "tool_path": "/Users/cameron/icu4j/icu4j-79.1.jar",
+   "when": "2026-12-11 17:57:03"
+  }
+ ]
+}

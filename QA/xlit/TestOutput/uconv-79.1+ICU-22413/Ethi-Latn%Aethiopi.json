@@ -1,0 +1,36 @@
+{
+ "name": "Ethi-Latn/Aethiopi",
+ "runs": [
+  {
+   "tool": "uconv",
+   "args": [
+    "-x",
+    "Ethi-Latn/Aethiopi"
+   ],
+   "input": "3a3c18acdab28570",
+   "input_bytes": 19999863,
+   "input_file": "QA/xlit/TestData/corpora/pool-Ethi.txt",
+   "sha": "394c9f8adb25ce1a",
+   "bytes": 18527900,
+   "timings": 3,
+   "times": [
+    [
+     0.8990858750184998,
+     "2026-12-11 23:29:55"
+    ],
+    [
+     0.8884792079916224,
+     "2026-12-12 01:26:20"
+    ],
+    [
+     0.8992809579940513,
+     "2026-12-12 02:56:20"
+    ]
+   ],
+   "min_time": 0.8884792079916224,
+   "tool_path": "/Users/cameron/icu-79.1/uconv-fixed/uconv",
+   "when": "2026-12-12 02:56:20"
+  }
+ ],
+ "uconv_id": "Ethi-Latn/Aethiopi"
+}

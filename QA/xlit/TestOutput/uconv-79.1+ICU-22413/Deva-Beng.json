@@ -1,0 +1,36 @@
+{
+ "name": "Deva-Beng",
+ "runs": [
+  {
+   "tool": "uconv",
+   "args": [
+    "-x",
+    "Deva-Beng"
+   ],
+   "input": "45ff70bd7465f616",
+   "input_bytes": 19999958,
+   "input_file": "QA/xlit/TestData/corpora/pool-Deva.txt",
+   "sha": "efa8c0e578c15a61",
+   "bytes": 19999958,
+   "timings": 3,
+   "times": [
+    [
+     0.9088598339585587,
+     "2026-12-11 22:05:32"
+    ],
+    [
+     0.8460835829610005,
+     "2026-12-12 01:01:29"
+    ],
+    [
+     0.8701440419536084,
+     "2026-12-12 02:31:28"
+    ]
+   ],
+   "min_time": 0.8460835829610005,
+   "tool_path": "/Users/cameron/icu-79.1/uconv-fixed/uconv",
+   "when": "2026-12-12 02:31:28"
+  }
+ ],
+ "uconv_id": "Deva-Beng"
+}

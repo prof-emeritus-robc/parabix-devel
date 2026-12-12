@@ -1,0 +1,36 @@
+{
+ "name": "Oriya-InterIndic",
+ "runs": [
+  {
+   "tool": "uconv",
+   "args": [
+    "-x",
+    "Oriya-InterIndic"
+   ],
+   "input": "e913e11432d1f61b",
+   "input_bytes": 19999934,
+   "input_file": "QA/xlit/TestData/corpora/pool-Orya.txt",
+   "sha": "a0b72acbd277f87a",
+   "bytes": 19999934,
+   "timings": 3,
+   "times": [
+    [
+     0.282670832995791,
+     "2026-12-11 22:37:05"
+    ],
+    [
+     0.2737892500590533,
+     "2026-12-12 01:09:42"
+    ],
+    [
+     0.2762895419728011,
+     "2026-12-12 02:39:41"
+    ]
+   ],
+   "min_time": 0.2737892500590533,
+   "tool_path": "/Users/cameron/icu-79.1/uconv-fixed/uconv",
+   "when": "2026-12-12 02:39:41"
+  }
+ ],
+ "uconv_id": "Oriya-InterIndic"
+}

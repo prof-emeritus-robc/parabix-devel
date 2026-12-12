@@ -1,0 +1,36 @@
+{
+ "name": "tlh-tlh_FONIPA",
+ "runs": [
+  {
+   "tool": "uconv",
+   "args": [
+    "-x",
+    "tlh-tlh_FONIPA"
+   ],
+   "input": "2129188cd9dc31b2",
+   "input_bytes": 19999945,
+   "input_file": "QA/xlit/TestData/corpora/pool-tlh.txt",
+   "sha": "55be5a949f1326b2",
+   "bytes": 34883207,
+   "timings": 3,
+   "times": [
+    [
+     1.7264611659338698,
+     "2026-12-11 23:26:12"
+    ],
+    [
+     1.6866655830526724,
+     "2026-12-12 01:25:42"
+    ],
+    [
+     1.6868837499059737,
+     "2026-12-12 02:55:41"
+    ]
+   ],
+   "min_time": 1.6866655830526724,
+   "tool_path": "/Users/cameron/icu-79.1/uconv-fixed/uconv",
+   "when": "2026-12-12 02:55:41"
+  }
+ ],
+ "uconv_id": "tlh-tlh_FONIPA"
+}

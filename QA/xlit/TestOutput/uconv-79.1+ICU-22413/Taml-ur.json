@@ -1,0 +1,36 @@
+{
+ "name": "Taml-ur",
+ "runs": [
+  {
+   "tool": "uconv",
+   "args": [
+    "-x",
+    "Taml-ur"
+   ],
+   "input": "787f26feaf7d11d6",
+   "input_bytes": 19999934,
+   "input_file": "QA/xlit/TestData/corpora/pool-Taml.txt",
+   "sha": "1cc91510f4abe297",
+   "bytes": 12717072,
+   "timings": 3,
+   "times": [
+    [
+     0.9239995829993859,
+     "2026-12-11 22:41:56"
+    ],
+    [
+     0.8732330419588834,
+     "2026-12-12 01:10:31"
+    ],
+    [
+     0.8857132500270382,
+     "2026-12-12 02:40:30"
+    ]
+   ],
+   "min_time": 0.8732330419588834,
+   "tool_path": "/Users/cameron/icu-79.1/uconv-fixed/uconv",
+   "when": "2026-12-12 02:40:30"
+  }
+ ],
+ "uconv_id": "Taml-ur"
+}

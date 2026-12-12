@@ -1,0 +1,36 @@
+{
+ "name": "Gujr-ur",
+ "runs": [
+  {
+   "tool": "uconv",
+   "args": [
+    "-x",
+    "Gujr-ur"
+   ],
+   "input": "62de199425d64c87",
+   "input_bytes": 19999814,
+   "input_file": "QA/xlit/TestData/corpora/pool-Gujr.txt",
+   "sha": "7987712b57cf8d98",
+   "bytes": 13309031,
+   "timings": 3,
+   "times": [
+    [
+     0.9660206250264309,
+     "2026-12-11 22:10:25"
+    ],
+    [
+     0.8718034999910742,
+     "2026-12-12 01:02:31"
+    ],
+    [
+     0.8723331249784678,
+     "2026-12-12 02:32:30"
+    ]
+   ],
+   "min_time": 0.8718034999910742,
+   "tool_path": "/Users/cameron/icu-79.1/uconv-fixed/uconv",
+   "when": "2026-12-12 02:32:30"
+  }
+ ],
+ "uconv_id": "Gujr-ur"
+}

@@ -1,0 +1,36 @@
+{
+ "name": "InterIndic-Devanagari",
+ "runs": [
+  {
+   "tool": "uconv",
+   "args": [
+    "-x",
+    "InterIndic-Devanagari"
+   ],
+   "input": "a793574a061c3666",
+   "input_bytes": 19999958,
+   "input_file": "QA/xlit/TestData/corpora/gen-Deva-InterIndic-from-pool-Deva.txt",
+   "sha": "f72b72ee7d6dae35",
+   "bytes": 19890911,
+   "timings": 3,
+   "times": [
+    [
+     0.3621426660101861,
+     "2026-12-11 22:22:22"
+    ],
+    [
+     0.3019646250177175,
+     "2026-12-12 01:05:49"
+    ],
+    [
+     0.2998992500361055,
+     "2026-12-12 02:35:47"
+    ]
+   ],
+   "min_time": 0.2998992500361055,
+   "tool_path": "/Users/cameron/icu-79.1/uconv-fixed/uconv",
+   "when": "2026-12-12 02:35:47"
+  }
+ ],
+ "uconv_id": "InterIndic-Devanagari"
+}

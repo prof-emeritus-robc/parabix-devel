@@ -1,0 +1,36 @@
+{
+ "name": "ky-am",
+ "runs": [
+  {
+   "tool": "uconv",
+   "args": [
+    "-x",
+    "ky-am"
+   ],
+   "input": "058a8a6a2976f417",
+   "input_bytes": 19999903,
+   "input_file": "QA/xlit/TestData/corpora/pool-ky.txt",
+   "sha": "0fb468ea05225c0a",
+   "bytes": 19115734,
+   "timings": 3,
+   "times": [
+    [
+     5.160395290935412,
+     "2026-12-11 23:08:38"
+    ],
+    [
+     5.110054541029967,
+     "2026-12-12 01:19:31"
+    ],
+    [
+     5.096330582979135,
+     "2026-12-12 02:49:30"
+    ]
+   ],
+   "min_time": 5.096330582979135,
+   "tool_path": "/Users/cameron/icu-79.1/uconv-fixed/uconv",
+   "when": "2026-12-12 02:49:30"
+  }
+ ],
+ "uconv_id": "ky-am"
+}

@@ -1,0 +1,36 @@
+{
+ "name": "Latn-Orya",
+ "runs": [
+  {
+   "tool": "uconv",
+   "args": [
+    "-x",
+    "Latn-Orya"
+   ],
+   "input": "2b5c8bb75730bc3d",
+   "input_bytes": 19999968,
+   "input_file": "QA/xlit/TestData/corpora/nat-en.txt",
+   "sha": "a9a37679d85e0c63",
+   "bytes": 60381440,
+   "timings": 3,
+   "times": [
+    [
+     6.329336249968037,
+     "2026-12-11 22:32:49"
+    ],
+    [
+     6.203014375059865,
+     "2026-12-12 01:08:36"
+    ],
+    [
+     6.181805625092238,
+     "2026-12-12 02:38:35"
+    ]
+   ],
+   "min_time": 6.181805625092238,
+   "tool_path": "/Users/cameron/icu-79.1/uconv-fixed/uconv",
+   "when": "2026-12-12 02:38:35"
+  }
+ ],
+ "uconv_id": "Latn-Orya"
+}

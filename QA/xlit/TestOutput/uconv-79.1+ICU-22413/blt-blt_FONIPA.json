@@ -1,0 +1,36 @@
+{
+ "name": "blt-blt_FONIPA",
+ "runs": [
+  {
+   "tool": "uconv",
+   "args": [
+    "-x",
+    "blt-blt_FONIPA"
+   ],
+   "input": "b8fb6264361f3e50",
+   "input_bytes": 19999840,
+   "input_file": "QA/xlit/TestData/corpora/pool-blt.txt",
+   "sha": "7a96922e1544adc6",
+   "bytes": 16912992,
+   "timings": 3,
+   "times": [
+    [
+     1.270942333037965,
+     "2026-12-11 22:49:07"
+    ],
+    [
+     1.2651004999643192,
+     "2026-12-12 01:12:24"
+    ],
+    [
+     1.2695236660074443,
+     "2026-12-12 02:42:23"
+    ]
+   ],
+   "min_time": 1.2651004999643192,
+   "tool_path": "/Users/cameron/icu-79.1/uconv-fixed/uconv",
+   "when": "2026-12-12 02:42:23"
+  }
+ ],
+ "uconv_id": "blt-blt_FONIPA"
+}

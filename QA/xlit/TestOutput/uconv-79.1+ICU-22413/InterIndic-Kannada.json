@@ -1,0 +1,36 @@
+{
+ "name": "InterIndic-Kannada",
+ "runs": [
+  {
+   "tool": "uconv",
+   "args": [
+    "-x",
+    "InterIndic-Kannada"
+   ],
+   "input": "a793574a061c3666",
+   "input_bytes": 19999958,
+   "input_file": "QA/xlit/TestData/corpora/gen-Deva-InterIndic-from-pool-Deva.txt",
+   "sha": "970b96f6bbff7181",
+   "bytes": 19999958,
+   "timings": 3,
+   "times": [
+    [
+     0.3194172080256976,
+     "2026-12-11 22:22:26"
+    ],
+    [
+     0.2794734589988366,
+     "2026-12-12 01:05:51"
+    ],
+    [
+     0.27785520802717656,
+     "2026-12-12 02:35:49"
+    ]
+   ],
+   "min_time": 0.27785520802717656,
+   "tool_path": "/Users/cameron/icu-79.1/uconv-fixed/uconv",
+   "when": "2026-12-12 02:35:49"
+  }
+ ],
+ "uconv_id": "InterIndic-Kannada"
+}

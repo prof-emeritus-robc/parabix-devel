@@ -1,0 +1,36 @@
+{
+ "name": "Latn-Cyrl",
+ "runs": [
+  {
+   "tool": "uconv",
+   "args": [
+    "-x",
+    "Latn-Cyrl"
+   ],
+   "input": "2b5c8bb75730bc3d",
+   "input_bytes": 19999968,
+   "input_file": "QA/xlit/TestData/corpora/nat-en.txt",
+   "sha": "852f18475b7d2257",
+   "bytes": 35181601,
+   "timings": 3,
+   "times": [
+    [
+     1.9386541249696165,
+     "2026-12-11 22:05:07"
+    ],
+    [
+     1.8544991249218583,
+     "2026-12-12 01:01:25"
+    ],
+    [
+     1.8655175419989973,
+     "2026-12-12 02:31:24"
+    ]
+   ],
+   "min_time": 1.8544991249218583,
+   "tool_path": "/Users/cameron/icu-79.1/uconv-fixed/uconv",
+   "when": "2026-12-12 02:31:24"
+  }
+ ],
+ "uconv_id": "Latn-Cyrl"
+}

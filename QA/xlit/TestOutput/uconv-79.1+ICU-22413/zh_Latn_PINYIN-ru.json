@@ -1,0 +1,36 @@
+{
+ "name": "zh_Latn_PINYIN-ru",
+ "runs": [
+  {
+   "tool": "uconv",
+   "args": [
+    "-x",
+    "zh_Latn_PINYIN-ru"
+   ],
+   "input": "0c73a7553296d44a",
+   "input_bytes": 19999934,
+   "input_file": "QA/xlit/TestData/corpora/pool-zh_Latn_PINYIN.txt",
+   "sha": "d244fade6f305859",
+   "bytes": 32354373,
+   "timings": 3,
+   "times": [
+    [
+     2.5117072919383645,
+     "2026-12-11 23:35:48"
+    ],
+    [
+     2.497873082989827,
+     "2026-12-12 01:28:37"
+    ],
+    [
+     2.496327582979575,
+     "2026-12-12 02:58:36"
+    ]
+   ],
+   "min_time": 2.496327582979575,
+   "tool_path": "/Users/cameron/icu-79.1/uconv-fixed/uconv",
+   "when": "2026-12-12 02:58:36"
+  }
+ ],
+ "uconv_id": "zh_Latn_PINYIN-ru"
+}

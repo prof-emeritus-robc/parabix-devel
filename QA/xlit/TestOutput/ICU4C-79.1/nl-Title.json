@@ -12,9 +12,10 @@
    "sha": "d9a3fdbbcf54ce72",
    "bytes": 19999639,
    "timings": 1,
+   "times": [],
    "min_time": 0.46344725001836196,
    "tool_path": "/usr/local/bin/xlit",
-   "when": "2026-12-11 02:34:47"
+   "when": "2026-12-12 03:13:53"
   }
  ]
 }

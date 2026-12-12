@@ -1,0 +1,36 @@
+{
+ "name": "sk-chr",
+ "runs": [
+  {
+   "tool": "uconv",
+   "args": [
+    "-x",
+    "sk-chr"
+   ],
+   "input": "9ce2e24f6ac2eb6b",
+   "input_bytes": 19999936,
+   "input_file": "QA/xlit/TestData/corpora/pool-sk.txt",
+   "sha": "1c6d100baa888eae",
+   "bytes": 34620257,
+   "timings": 3,
+   "times": [
+    [
+     5.258123332983814,
+     "2026-12-11 23:23:47"
+    ],
+    [
+     5.2898004580056295,
+     "2026-12-12 01:24:40"
+    ],
+    [
+     5.326668500085361,
+     "2026-12-12 02:54:40"
+    ]
+   ],
+   "min_time": 5.258123332983814,
+   "tool_path": "/Users/cameron/icu-79.1/uconv-fixed/uconv",
+   "when": "2026-12-12 02:54:40"
+  }
+ ],
+ "uconv_id": "sk-chr"
+}

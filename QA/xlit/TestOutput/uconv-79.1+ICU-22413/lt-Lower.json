@@ -1,0 +1,36 @@
+{
+ "name": "lt-Lower",
+ "runs": [
+  {
+   "tool": "uconv",
+   "args": [
+    "-x",
+    "lt-Lower"
+   ],
+   "input": "2b5c8bb75730bc3d",
+   "input_bytes": 19999968,
+   "input_file": "QA/xlit/TestData/corpora/nat-en.txt",
+   "sha": "f68251dc3395e1f3",
+   "bytes": 19999968,
+   "timings": 3,
+   "times": [
+    [
+     1.1676492909900844,
+     "2026-12-11 23:10:04"
+    ],
+    [
+     1.133245916920714,
+     "2026-12-12 01:19:56"
+    ],
+    [
+     1.132493708981201,
+     "2026-12-12 02:49:55"
+    ]
+   ],
+   "min_time": 1.132493708981201,
+   "tool_path": "/Users/cameron/icu-79.1/uconv-fixed/uconv",
+   "when": "2026-12-12 02:49:55"
+  }
+ ],
+ "uconv_id": "lt-Lower"
+}

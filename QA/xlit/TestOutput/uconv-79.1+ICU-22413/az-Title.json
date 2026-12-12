@@ -1,0 +1,36 @@
+{
+ "name": "az-Title",
+ "runs": [
+  {
+   "tool": "uconv",
+   "args": [
+    "-x",
+    "az-Title"
+   ],
+   "input": "368ac9bdfcc610c3",
+   "input_bytes": 19999996,
+   "input_file": "QA/xlit/TestData/corpora/nat-tr.txt",
+   "sha": "96c167acdeca9301",
+   "bytes": 20146406,
+   "timings": 3,
+   "times": [
+    [
+     4.635867749922909,
+     "2026-12-11 22:48:22"
+    ],
+    [
+     4.597098666941747,
+     "2026-12-12 01:12:19"
+    ],
+    [
+     4.736604292062111,
+     "2026-12-12 02:42:17"
+    ]
+   ],
+   "min_time": 4.597098666941747,
+   "tool_path": "/Users/cameron/icu-79.1/uconv-fixed/uconv",
+   "when": "2026-12-12 02:42:17"
+  }
+ ],
+ "uconv_id": "az-Title"
+}

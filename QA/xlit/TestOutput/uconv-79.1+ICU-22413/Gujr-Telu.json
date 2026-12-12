@@ -1,0 +1,36 @@
+{
+ "name": "Gujr-Telu",
+ "runs": [
+  {
+   "tool": "uconv",
+   "args": [
+    "-x",
+    "Gujr-Telu"
+   ],
+   "input": "62de199425d64c87",
+   "input_bytes": 19999814,
+   "input_file": "QA/xlit/TestData/corpora/pool-Gujr.txt",
+   "sha": "b232d0940dbfc5ae",
+   "bytes": 19998299,
+   "timings": 3,
+   "times": [
+    [
+     0.9484654999687336,
+     "2026-12-11 22:10:17"
+    ],
+    [
+     0.8597751660272479,
+     "2026-12-12 01:02:30"
+    ],
+    [
+     0.8760299170389771,
+     "2026-12-12 02:32:28"
+    ]
+   ],
+   "min_time": 0.8597751660272479,
+   "tool_path": "/Users/cameron/icu-79.1/uconv-fixed/uconv",
+   "when": "2026-12-12 02:32:28"
+  }
+ ],
+ "uconv_id": "Gujr-Telu"
+}

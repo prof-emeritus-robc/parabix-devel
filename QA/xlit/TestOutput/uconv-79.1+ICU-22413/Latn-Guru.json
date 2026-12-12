@@ -1,0 +1,36 @@
+{
+ "name": "Latn-Guru",
+ "runs": [
+  {
+   "tool": "uconv",
+   "args": [
+    "-x",
+    "Latn-Guru"
+   ],
+   "input": "2b5c8bb75730bc3d",
+   "input_bytes": 19999968,
+   "input_file": "QA/xlit/TestData/corpora/nat-en.txt",
+   "sha": "d85db0efdd9234d5",
+   "bytes": 60651050,
+   "timings": 3,
+   "times": [
+    [
+     6.408095374994446,
+     "2026-12-11 22:29:57"
+    ],
+    [
+     6.167609375086613,
+     "2026-12-12 01:07:36"
+    ],
+    [
+     6.146691667032428,
+     "2026-12-12 02:37:35"
+    ]
+   ],
+   "min_time": 6.146691667032428,
+   "tool_path": "/Users/cameron/icu-79.1/uconv-fixed/uconv",
+   "when": "2026-12-12 02:37:35"
+  }
+ ],
+ "uconv_id": "Latn-Guru"
+}

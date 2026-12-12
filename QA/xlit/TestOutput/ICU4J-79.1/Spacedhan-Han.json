@@ -1,0 +1,35 @@
+{
+ "name": "Spacedhan-Han",
+ "runs": [
+  {
+   "tool": "icu4j",
+   "args": [
+    "lines"
+   ],
+   "input": "35113b2f535d0d77",
+   "input_bytes": 19999407,
+   "input_file": "QA/xlit/TestData/corpora/gen-Han-Spacedhan-from-nat-zh.txt",
+   "sha": "a4570e136e3a948f",
+   "bytes": 38281513,
+   "timings": 0,
+   "times": [],
+   "tool_path": "/Users/cameron/icu4j/icu4j-79.1.jar",
+   "when": "2026-12-12 03:05:37"
+  },
+  {
+   "tool": "icu4j",
+   "args": [
+    "paragraphs"
+   ],
+   "input": "35113b2f535d0d77",
+   "input_bytes": 19999407,
+   "input_file": "QA/xlit/TestData/corpora/gen-Han-Spacedhan-from-nat-zh.txt",
+   "sha": "a4570e136e3a948f",
+   "bytes": 38281513,
+   "timings": 0,
+   "times": [],
+   "tool_path": "/Users/cameron/icu4j/icu4j-79.1.jar",
+   "when": "2026-12-11 17:51:51"
+  }
+ ]
+}

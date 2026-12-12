@@ -1,0 +1,36 @@
+{
+ "name": "es-am",
+ "runs": [
+  {
+   "tool": "uconv",
+   "args": [
+    "-x",
+    "es-am"
+   ],
+   "input": "bd7af1a72da2a80b",
+   "input_bytes": 19999762,
+   "input_file": "QA/xlit/TestData/corpora/nat-es.txt",
+   "sha": "3cbcbff897011a0b",
+   "bytes": 29277184,
+   "timings": 3,
+   "times": [
+    [
+     3.4549432499334216,
+     "2026-12-11 22:57:09"
+    ],
+    [
+     3.3853189590154216,
+     "2026-12-12 01:15:28"
+    ],
+    [
+     3.3740549999056384,
+     "2026-12-12 02:45:27"
+    ]
+   ],
+   "min_time": 3.3740549999056384,
+   "tool_path": "/Users/cameron/icu-79.1/uconv-fixed/uconv",
+   "when": "2026-12-12 02:45:27"
+  }
+ ],
+ "uconv_id": "es-am"
+}

@@ -1,0 +1,36 @@
+{
+ "name": "Hira-Latn",
+ "runs": [
+  {
+   "tool": "uconv",
+   "args": [
+    "-x",
+    "Hira-Latn"
+   ],
+   "input": "786f5ba5d2121ce3",
+   "input_bytes": 19999947,
+   "input_file": "QA/xlit/TestData/corpora/nat-ja.txt",
+   "sha": "d4b643b0a6a4d6d8",
+   "bytes": 16910477,
+   "timings": 3,
+   "times": [
+    [
+     1.5284834579797462,
+     "2026-12-11 22:20:48"
+    ],
+    [
+     1.3667596250306815,
+     "2026-12-12 01:05:33"
+    ],
+    [
+     1.3644440419739112,
+     "2026-12-12 02:35:31"
+    ]
+   ],
+   "min_time": 1.3644440419739112,
+   "tool_path": "/Users/cameron/icu-79.1/uconv-fixed/uconv",
+   "when": "2026-12-12 02:35:31"
+  }
+ ],
+ "uconv_id": "Hira-Latn"
+}

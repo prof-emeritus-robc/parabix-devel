@@ -1,0 +1,36 @@
+{
+ "name": "cs-fa",
+ "runs": [
+  {
+   "tool": "uconv",
+   "args": [
+    "-x",
+    "cs-fa"
+   ],
+   "input": "6d5e1c79ed555354",
+   "input_bytes": 19999991,
+   "input_file": "QA/xlit/TestData/corpora/pool-cs.txt",
+   "sha": "97bc6ee6c33a2f13",
+   "bytes": 35682495,
+   "timings": 3,
+   "times": [
+    [
+     4.313831750070676,
+     "2026-12-11 22:52:29"
+    ],
+    [
+     4.275193959008902,
+     "2026-12-12 01:13:52"
+    ],
+    [
+     4.3035023340489715,
+     "2026-12-12 02:43:51"
+    ]
+   ],
+   "min_time": 4.275193959008902,
+   "tool_path": "/Users/cameron/icu-79.1/uconv-fixed/uconv",
+   "when": "2026-12-12 02:43:51"
+  }
+ ],
+ "uconv_id": "cs-fa"
+}

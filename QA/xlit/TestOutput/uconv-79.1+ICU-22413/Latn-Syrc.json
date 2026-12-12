@@ -1,0 +1,36 @@
+{
+ "name": "Latn-Syrc",
+ "runs": [
+  {
+   "tool": "uconv",
+   "args": [
+    "-x",
+    "Latn-Syrc"
+   ],
+   "input": "2b5c8bb75730bc3d",
+   "input_bytes": 19999968,
+   "input_file": "QA/xlit/TestData/corpora/nat-en.txt",
+   "sha": "5c79b92bb5208e36",
+   "bytes": 33679307,
+   "timings": 3,
+   "times": [
+    [
+     0.6269770410144702,
+     "2026-12-11 22:40:27"
+    ],
+    [
+     0.620077042025514,
+     "2026-12-12 01:10:11"
+    ],
+    [
+     0.6041988749057055,
+     "2026-12-12 02:40:10"
+    ]
+   ],
+   "min_time": 0.6041988749057055,
+   "tool_path": "/Users/cameron/icu-79.1/uconv-fixed/uconv",
+   "when": "2026-12-12 02:40:10"
+  }
+ ],
+ "uconv_id": "Latn-Syrc"
+}

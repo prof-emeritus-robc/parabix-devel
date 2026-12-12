@@ -1,0 +1,36 @@
+{
+ "name": "tr-Title",
+ "runs": [
+  {
+   "tool": "uconv",
+   "args": [
+    "-x",
+    "tr-Title"
+   ],
+   "input": "368ac9bdfcc610c3",
+   "input_bytes": 19999996,
+   "input_file": "QA/xlit/TestData/corpora/nat-tr.txt",
+   "sha": "96c167acdeca9301",
+   "bytes": 20146406,
+   "timings": 3,
+   "times": [
+    [
+     4.707927874987945,
+     "2026-12-11 23:26:26"
+    ],
+    [
+     4.589618874946609,
+     "2026-12-12 01:25:48"
+    ],
+    [
+     4.662652750033885,
+     "2026-12-12 02:55:47"
+    ]
+   ],
+   "min_time": 4.589618874946609,
+   "tool_path": "/Users/cameron/icu-79.1/uconv-fixed/uconv",
+   "when": "2026-12-12 02:55:47"
+  }
+ ],
+ "uconv_id": "tr-Title"
+}

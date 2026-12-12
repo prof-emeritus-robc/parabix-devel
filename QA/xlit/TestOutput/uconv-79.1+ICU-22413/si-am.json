@@ -1,0 +1,36 @@
+{
+ "name": "si-am",
+ "runs": [
+  {
+   "tool": "uconv",
+   "args": [
+    "-x",
+    "si-am"
+   ],
+   "input": "90f55f4df4dc26cd",
+   "input_bytes": 19999900,
+   "input_file": "QA/xlit/TestData/corpora/pool-si.txt",
+   "sha": "afab572c5b01a1b2",
+   "bytes": 15380620,
+   "timings": 3,
+   "times": [
+    [
+     4.682305625057779,
+     "2026-12-11 23:21:25"
+    ],
+    [
+     4.510282083996572,
+     "2026-12-12 01:23:45"
+    ],
+    [
+     4.507644458091818,
+     "2026-12-12 02:53:44"
+    ]
+   ],
+   "min_time": 4.507644458091818,
+   "tool_path": "/Users/cameron/icu-79.1/uconv-fixed/uconv",
+   "when": "2026-12-12 02:53:44"
+  }
+ ],
+ "uconv_id": "si-am"
+}

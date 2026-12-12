@@ -1,0 +1,36 @@
+{
+ "name": "am-am_Latn/BGN",
+ "runs": [
+  {
+   "tool": "uconv",
+   "args": [
+    "-x",
+    "am-am_Latn/BGN"
+   ],
+   "input": "920103ed31d6b8cb",
+   "input_bytes": 19999856,
+   "input_file": "QA/xlit/TestData/corpora/pool-am.txt",
+   "sha": "af2378de9aa38e2a",
+   "bytes": 15868471,
+   "timings": 3,
+   "times": [
+    [
+     0.5525641670101322,
+     "2026-12-11 22:01:56"
+    ],
+    [
+     0.5096984169213101,
+     "2026-12-12 01:00:42"
+    ],
+    [
+     0.5118896670173854,
+     "2026-12-12 02:30:40"
+    ]
+   ],
+   "min_time": 0.5096984169213101,
+   "tool_path": "/Users/cameron/icu-79.1/uconv-fixed/uconv",
+   "when": "2026-12-12 02:30:40"
+  }
+ ],
+ "uconv_id": "am-am_Latn/BGN"
+}

@@ -1,0 +1,36 @@
+{
+ "name": "ja_Latn-ko",
+ "runs": [
+  {
+   "tool": "uconv",
+   "args": [
+    "-x",
+    "ja_Latn-ko"
+   ],
+   "input": "b05833b987cbc945",
+   "input_bytes": 19999967,
+   "input_file": "QA/xlit/TestData/corpora/pool-ja_Latn.txt",
+   "sha": "42cf79169c45fd9f",
+   "bytes": 25060216,
+   "timings": 3,
+   "times": [
+    [
+     2.256419542012736,
+     "2026-12-11 23:06:51"
+    ],
+    [
+     2.2614748330088332,
+     "2026-12-12 01:18:54"
+    ],
+    [
+     2.2867544579785317,
+     "2026-12-12 02:48:53"
+    ]
+   ],
+   "min_time": 2.256419542012736,
+   "tool_path": "/Users/cameron/icu-79.1/uconv-fixed/uconv",
+   "when": "2026-12-12 02:48:53"
+  }
+ ],
+ "uconv_id": "ja_Latn-ko"
+}

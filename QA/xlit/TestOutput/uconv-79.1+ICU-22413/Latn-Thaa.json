@@ -1,0 +1,36 @@
+{
+ "name": "Latn-Thaa",
+ "runs": [
+  {
+   "tool": "uconv",
+   "args": [
+    "-x",
+    "Latn-Thaa"
+   ],
+   "input": "2b5c8bb75730bc3d",
+   "input_bytes": 19999968,
+   "input_file": "QA/xlit/TestData/corpora/nat-en.txt",
+   "sha": "8a1132b8d4df9478",
+   "bytes": 43620561,
+   "timings": 3,
+   "times": [
+    [
+     1.9289067089557648,
+     "2026-12-11 22:43:40"
+    ],
+    [
+     1.8687701250892133,
+     "2026-12-12 01:10:53"
+    ],
+    [
+     1.8511773749487475,
+     "2026-12-12 02:40:52"
+    ]
+   ],
+   "min_time": 1.8511773749487475,
+   "tool_path": "/Users/cameron/icu-79.1/uconv-fixed/uconv",
+   "when": "2026-12-12 02:40:52"
+  }
+ ],
+ "uconv_id": "Latn-Thaa"
+}

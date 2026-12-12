@@ -1,0 +1,36 @@
+{
+ "name": "cy-cy_FONIPA",
+ "runs": [
+  {
+   "tool": "uconv",
+   "args": [
+    "-x",
+    "cy-cy_FONIPA"
+   ],
+   "input": "6b6a078e15cfe647",
+   "input_bytes": 19999948,
+   "input_file": "QA/xlit/TestData/corpora/pool-cy.txt",
+   "sha": "ade2cc94f86d70c2",
+   "bytes": 26256243,
+   "timings": 3,
+   "times": [
+    [
+     5.534620292019099,
+     "2026-12-11 22:53:51"
+    ],
+    [
+     5.484563667094335,
+     "2026-12-12 01:14:25"
+    ],
+    [
+     5.539202707936056,
+     "2026-12-12 02:44:23"
+    ]
+   ],
+   "min_time": 5.484563667094335,
+   "tool_path": "/Users/cameron/icu-79.1/uconv-fixed/uconv",
+   "when": "2026-12-12 02:44:23"
+  }
+ ],
+ "uconv_id": "cy-cy_FONIPA"
+}

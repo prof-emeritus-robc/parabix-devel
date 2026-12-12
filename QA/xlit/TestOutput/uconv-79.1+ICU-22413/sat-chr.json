@@ -1,0 +1,36 @@
+{
+ "name": "sat-chr",
+ "runs": [
+  {
+   "tool": "uconv",
+   "args": [
+    "-x",
+    "sat-chr"
+   ],
+   "input": "f82ad3caa3bcce0f",
+   "input_bytes": 19999851,
+   "input_file": "QA/xlit/TestData/corpora/pool-sat.txt",
+   "sha": "960f2fd2afaaf9fa",
+   "bytes": 12337348,
+   "timings": 3,
+   "times": [
+    [
+     2.0174176660366356,
+     "2026-12-11 23:20:52"
+    ],
+    [
+     1.9900348329683766,
+     "2026-12-12 01:23:33"
+    ],
+    [
+     2.0339865839341655,
+     "2026-12-12 02:53:33"
+    ]
+   ],
+   "min_time": 1.9900348329683766,
+   "tool_path": "/Users/cameron/icu-79.1/uconv-fixed/uconv",
+   "when": "2026-12-12 02:53:33"
+  }
+ ],
+ "uconv_id": "sat-chr"
+}

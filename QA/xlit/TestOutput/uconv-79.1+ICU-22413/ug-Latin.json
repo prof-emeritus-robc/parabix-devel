@@ -1,0 +1,36 @@
+{
+ "name": "ug-Latin",
+ "runs": [
+  {
+   "tool": "uconv",
+   "args": [
+    "-x",
+    "ug-Latin"
+   ],
+   "input": "a830c79105335912",
+   "input_bytes": 19999939,
+   "input_file": "QA/xlit/TestData/corpora/pool-ug.txt",
+   "sha": "848f8c7e67980480",
+   "bytes": 18609564,
+   "timings": 3,
+   "times": [
+    [
+     1.201319833053276,
+     "2026-12-11 23:26:51"
+    ],
+    [
+     1.2276224170345813,
+     "2026-12-12 01:25:54"
+    ],
+    [
+     1.2215761250117794,
+     "2026-12-12 02:55:53"
+    ]
+   ],
+   "min_time": 1.201319833053276,
+   "tool_path": "/Users/cameron/icu-79.1/uconv-fixed/uconv",
+   "when": "2026-12-12 02:55:53"
+  }
+ ],
+ "uconv_id": "ug-Latin"
+}

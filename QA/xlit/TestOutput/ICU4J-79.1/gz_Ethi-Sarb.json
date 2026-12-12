@@ -1,0 +1,20 @@
+{
+ "name": "gz_Ethi-Sarb",
+ "runs": [
+  {
+   "tool": "icu4j",
+   "args": [
+    "lines"
+   ],
+   "input": "54ee0a2321279c29",
+   "input_bytes": 19999868,
+   "input_file": "QA/xlit/TestData/corpora/pool-gz_Ethi.txt",
+   "sha": "9cf0f2a1ff953307",
+   "bytes": 27036890,
+   "timings": 0,
+   "times": [],
+   "tool_path": "/Users/cameron/icu4j/icu4j-79.1.jar",
+   "when": "2026-12-11 17:24:29"
+  }
+ ]
+}

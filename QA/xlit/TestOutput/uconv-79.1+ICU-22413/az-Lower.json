@@ -1,0 +1,36 @@
+{
+ "name": "az-Lower",
+ "runs": [
+  {
+   "tool": "uconv",
+   "args": [
+    "-x",
+    "az-Lower"
+   ],
+   "input": "368ac9bdfcc610c3",
+   "input_bytes": 19999996,
+   "input_file": "QA/xlit/TestData/corpora/nat-tr.txt",
+   "sha": "f6d4c08d83d576d7",
+   "bytes": 19997905,
+   "timings": 3,
+   "times": [
+    [
+     0.2487993339309469,
+     "2026-12-11 22:48:15"
+    ],
+    [
+     0.2459659589221701,
+     "2026-12-12 01:12:13"
+    ],
+    [
+     0.24644699995405972,
+     "2026-12-12 02:42:12"
+    ]
+   ],
+   "min_time": 0.2459659589221701,
+   "tool_path": "/Users/cameron/icu-79.1/uconv-fixed/uconv",
+   "when": "2026-12-12 02:42:12"
+  }
+ ],
+ "uconv_id": "az-Lower"
+}

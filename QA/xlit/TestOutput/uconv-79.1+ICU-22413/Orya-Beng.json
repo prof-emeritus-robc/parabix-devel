@@ -1,0 +1,36 @@
+{
+ "name": "Orya-Beng",
+ "runs": [
+  {
+   "tool": "uconv",
+   "args": [
+    "-x",
+    "Orya-Beng"
+   ],
+   "input": "e913e11432d1f61b",
+   "input_bytes": 19999934,
+   "input_file": "QA/xlit/TestData/corpora/pool-Orya.txt",
+   "sha": "5d8f6c6842dde30c",
+   "bytes": 20079842,
+   "timings": 3,
+   "times": [
+    [
+     0.8995994589640759,
+     "2026-12-11 22:36:33"
+    ],
+    [
+     0.8963679160224274,
+     "2026-12-12 01:09:36"
+    ],
+    [
+     0.8978427079273388,
+     "2026-12-12 02:39:35"
+    ]
+   ],
+   "min_time": 0.8963679160224274,
+   "tool_path": "/Users/cameron/icu-79.1/uconv-fixed/uconv",
+   "when": "2026-12-12 02:39:35"
+  }
+ ],
+ "uconv_id": "Orya-Beng"
+}

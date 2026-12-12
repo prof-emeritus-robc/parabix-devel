@@ -1,0 +1,36 @@
+{
+ "name": "Malayalam-InterIndic",
+ "runs": [
+  {
+   "tool": "uconv",
+   "args": [
+    "-x",
+    "Malayalam-InterIndic"
+   ],
+   "input": "b38dd522d2daee96",
+   "input_bytes": 19999843,
+   "input_file": "QA/xlit/TestData/corpora/pool-Mlym.txt",
+   "sha": "7bc4f1f8399e9aec",
+   "bytes": 20272336,
+   "timings": 3,
+   "times": [
+    [
+     0.2872949589509517,
+     "2026-12-11 22:34:52"
+    ],
+    [
+     0.2730095830047503,
+     "2026-12-12 01:09:13"
+    ],
+    [
+     0.26808462501503527,
+     "2026-12-12 02:39:12"
+    ]
+   ],
+   "min_time": 0.26808462501503527,
+   "tool_path": "/Users/cameron/icu-79.1/uconv-fixed/uconv",
+   "when": "2026-12-12 02:39:12"
+  }
+ ],
+ "uconv_id": "Malayalam-InterIndic"
+}

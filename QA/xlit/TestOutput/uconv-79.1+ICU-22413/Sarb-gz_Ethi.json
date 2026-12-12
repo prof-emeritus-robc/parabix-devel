@@ -1,0 +1,36 @@
+{
+ "name": "Sarb-gz_Ethi",
+ "runs": [
+  {
+   "tool": "uconv",
+   "args": [
+    "-x",
+    "Sarb-gz_Ethi"
+   ],
+   "input": "2b5c8bb75730bc3d",
+   "input_bytes": 19999968,
+   "input_file": "QA/xlit/TestData/corpora/nat-en.txt",
+   "sha": "2b5c8bb75730bc3d",
+   "bytes": 19999968,
+   "timings": 3,
+   "times": [
+    [
+     0.13989916699938476,
+     "2026-12-11 23:02:05"
+    ],
+    [
+     0.1408574579982087,
+     "2026-12-12 01:17:11"
+    ],
+    [
+     0.1372942921007052,
+     "2026-12-12 02:47:10"
+    ]
+   ],
+   "min_time": 0.1372942921007052,
+   "tool_path": "/Users/cameron/icu-79.1/uconv-fixed/uconv",
+   "when": "2026-12-12 02:47:10"
+  }
+ ],
+ "uconv_id": "Sarb-gz_Ethi"
+}

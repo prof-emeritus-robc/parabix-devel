@@ -1,0 +1,36 @@
+{
+ "name": "Deva-Mlym",
+ "runs": [
+  {
+   "tool": "uconv",
+   "args": [
+    "-x",
+    "Deva-Mlym"
+   ],
+   "input": "45ff70bd7465f616",
+   "input_bytes": 19999958,
+   "input_file": "QA/xlit/TestData/corpora/pool-Deva.txt",
+   "sha": "ecb604f8c0483b43",
+   "bytes": 19890911,
+   "timings": 3,
+   "times": [
+    [
+     0.941445707983803,
+     "2026-12-11 22:06:16"
+    ],
+    [
+     0.852842333028093,
+     "2026-12-12 01:01:39"
+    ],
+    [
+     0.8514589999103919,
+     "2026-12-12 02:31:37"
+    ]
+   ],
+   "min_time": 0.8514589999103919,
+   "tool_path": "/Users/cameron/icu-79.1/uconv-fixed/uconv",
+   "when": "2026-12-12 02:31:37"
+  }
+ ],
+ "uconv_id": "Deva-Mlym"
+}

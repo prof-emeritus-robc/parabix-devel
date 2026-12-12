@@ -1,0 +1,36 @@
+{
+ "name": "Thai-ThaiSemi",
+ "runs": [
+  {
+   "tool": "uconv",
+   "args": [
+    "-x",
+    "Thai-ThaiSemi"
+   ],
+   "input": "93ea7cd85c3bb867",
+   "input_bytes": 19999984,
+   "input_file": "QA/xlit/TestData/corpora/nat-th.txt",
+   "sha": "72a9ec6f52496031",
+   "bytes": 20143014,
+   "timings": 3,
+   "times": [
+    [
+     0.1191067909821868,
+     "2026-12-11 22:44:03"
+    ],
+    [
+     0.11457770899869502,
+     "2026-12-12 01:11:00"
+    ],
+    [
+     0.1136073749512434,
+     "2026-12-12 02:40:58"
+    ]
+   ],
+   "min_time": 0.1136073749512434,
+   "tool_path": "/Users/cameron/icu-79.1/uconv-fixed/uconv",
+   "when": "2026-12-12 02:40:58"
+  }
+ ],
+ "uconv_id": "Thai-ThaiSemi"
+}

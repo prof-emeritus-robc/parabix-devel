@@ -1,0 +1,20 @@
+{
+ "name": "mk-mk_Latn/BGN",
+ "runs": [
+  {
+   "tool": "icu4j",
+   "args": [
+    "lines"
+   ],
+   "input": "e2ab3a403032850f",
+   "input_bytes": 19999914,
+   "input_file": "QA/xlit/TestData/corpora/pool-mk.txt",
+   "sha": "2fa8485eb00da200",
+   "bytes": 11023838,
+   "timings": 0,
+   "times": [],
+   "tool_path": "/Users/cameron/icu4j/icu4j-79.1.jar",
+   "when": "2026-12-11 17:14:07"
+  }
+ ]
+}

@@ -1,0 +1,35 @@
+{
+ "name": "cy-cy_FONIPA",
+ "runs": [
+  {
+   "tool": "icu4j",
+   "args": [
+    "lines"
+   ],
+   "input": "6b6a078e15cfe647",
+   "input_bytes": 19999948,
+   "input_file": "QA/xlit/TestData/corpora/pool-cy.txt",
+   "sha": "463465c11c707911",
+   "bytes": 26766680,
+   "timings": 0,
+   "times": [],
+   "tool_path": "/Users/cameron/icu4j/icu4j-79.1.jar",
+   "when": "2026-12-11 17:20:41"
+  },
+  {
+   "tool": "icu4j",
+   "args": [
+    "paragraphs"
+   ],
+   "input": "6b6a078e15cfe647",
+   "input_bytes": 19999948,
+   "input_file": "QA/xlit/TestData/corpora/pool-cy.txt",
+   "sha": "ade2cc94f86d70c2",
+   "bytes": 26256243,
+   "timings": 0,
+   "times": [],
+   "tool_path": "/Users/cameron/icu4j/icu4j-79.1.jar",
+   "when": "2026-12-11 17:57:58"
+  }
+ ]
+}

@@ -1,0 +1,36 @@
+{
+ "name": "sat-am",
+ "runs": [
+  {
+   "tool": "uconv",
+   "args": [
+    "-x",
+    "sat-am"
+   ],
+   "input": "f82ad3caa3bcce0f",
+   "input_bytes": 19999851,
+   "input_file": "QA/xlit/TestData/corpora/pool-sat.txt",
+   "sha": "2eb1227442b9ec2a",
+   "bytes": 11594667,
+   "timings": 3,
+   "times": [
+    [
+     3.2083110419334844,
+     "2026-12-11 23:20:19"
+    ],
+    [
+     3.181603792007081,
+     "2026-12-12 01:23:23"
+    ],
+    [
+     3.146574541926384,
+     "2026-12-12 02:53:22"
+    ]
+   ],
+   "min_time": 3.146574541926384,
+   "tool_path": "/Users/cameron/icu-79.1/uconv-fixed/uconv",
+   "when": "2026-12-12 02:53:22"
+  }
+ ],
+ "uconv_id": "sat-am"
+}

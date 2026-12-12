@@ -1,0 +1,36 @@
+{
+ "name": "sr-sr_Latn/BGN",
+ "runs": [
+  {
+   "tool": "uconv",
+   "args": [
+    "-x",
+    "sr-sr_Latn/BGN"
+   ],
+   "input": "2e0c5c72e6ab210c",
+   "input_bytes": 19999914,
+   "input_file": "QA/xlit/TestData/corpora/pool-sr.txt",
+   "sha": "d450887d7f083524",
+   "bytes": 11335974,
+   "timings": 3,
+   "times": [
+    [
+     0.7430516659514979,
+     "2026-12-11 22:38:28"
+    ],
+    [
+     0.7127947499975562,
+     "2026-12-12 01:10:00"
+    ],
+    [
+     0.7021275410661474,
+     "2026-12-12 02:39:59"
+    ]
+   ],
+   "min_time": 0.7021275410661474,
+   "tool_path": "/Users/cameron/icu-79.1/uconv-fixed/uconv",
+   "when": "2026-12-12 02:39:59"
+  }
+ ],
+ "uconv_id": "sr-sr_Latn/BGN"
+}

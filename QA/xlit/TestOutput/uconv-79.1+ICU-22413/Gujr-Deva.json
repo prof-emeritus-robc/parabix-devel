@@ -1,0 +1,36 @@
+{
+ "name": "Gujr-Deva",
+ "runs": [
+  {
+   "tool": "uconv",
+   "args": [
+    "-x",
+    "Gujr-Deva"
+   ],
+   "input": "62de199425d64c87",
+   "input_bytes": 19999814,
+   "input_file": "QA/xlit/TestData/corpora/pool-Gujr.txt",
+   "sha": "cafc99b7c34c6797",
+   "bytes": 19999814,
+   "timings": 3,
+   "times": [
+    [
+     0.960215957951732,
+     "2026-12-11 22:09:17"
+    ],
+    [
+     0.8868670419324189,
+     "2026-12-12 01:02:17"
+    ],
+    [
+     0.8964728749124333,
+     "2026-12-12 02:32:15"
+    ]
+   ],
+   "min_time": 0.8868670419324189,
+   "tool_path": "/Users/cameron/icu-79.1/uconv-fixed/uconv",
+   "when": "2026-12-12 02:32:15"
+  }
+ ],
+ "uconv_id": "Gujr-Deva"
+}

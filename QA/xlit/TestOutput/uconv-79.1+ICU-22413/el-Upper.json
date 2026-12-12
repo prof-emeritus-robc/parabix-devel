@@ -1,0 +1,36 @@
+{
+ "name": "el-Upper",
+ "runs": [
+  {
+   "tool": "uconv",
+   "args": [
+    "-x",
+    "el-Upper"
+   ],
+   "input": "6a7d94f47c358bf1",
+   "input_bytes": 19999840,
+   "input_file": "QA/xlit/TestData/corpora/nat-el.txt",
+   "sha": "f3f935f7073aae38",
+   "bytes": 19999814,
+   "timings": 3,
+   "times": [
+    [
+     1.1418754589976743,
+     "2026-12-11 22:55:29"
+    ],
+    [
+     1.148460292024538,
+     "2026-12-12 01:14:43"
+    ],
+    [
+     1.1566662909463048,
+     "2026-12-12 02:44:42"
+    ]
+   ],
+   "min_time": 1.1418754589976743,
+   "tool_path": "/Users/cameron/icu-79.1/uconv-fixed/uconv",
+   "when": "2026-12-12 02:44:42"
+  }
+ ],
+ "uconv_id": "el-Upper"
+}

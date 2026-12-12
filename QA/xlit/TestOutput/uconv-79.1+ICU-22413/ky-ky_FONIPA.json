@@ -1,0 +1,36 @@
+{
+ "name": "ky-ky_FONIPA",
+ "runs": [
+  {
+   "tool": "uconv",
+   "args": [
+    "-x",
+    "ky-ky_FONIPA"
+   ],
+   "input": "058a8a6a2976f417",
+   "input_bytes": 19999903,
+   "input_file": "QA/xlit/TestData/corpora/pool-ky.txt",
+   "sha": "6f74d2695250de08",
+   "bytes": 13995591,
+   "timings": 3,
+   "times": [
+    [
+     0.8430196670815349,
+     "2026-12-11 23:09:46"
+    ],
+    [
+     0.8329689999809489,
+     "2026-12-12 01:19:51"
+    ],
+    [
+     0.8217995410086587,
+     "2026-12-12 02:49:50"
+    ]
+   ],
+   "min_time": 0.8217995410086587,
+   "tool_path": "/Users/cameron/icu-79.1/uconv-fixed/uconv",
+   "when": "2026-12-12 02:49:50"
+  }
+ ],
+ "uconv_id": "ky-ky_FONIPA"
+}

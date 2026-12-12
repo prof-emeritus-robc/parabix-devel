@@ -1,0 +1,36 @@
+{
+ "name": "Han-Spacedhan",
+ "runs": [
+  {
+   "tool": "uconv",
+   "args": [
+    "-x",
+    "Han-Spacedhan"
+   ],
+   "input": "15b47f2ced347d3b",
+   "input_bytes": 19999984,
+   "input_file": "QA/xlit/TestData/corpora/nat-zh.txt",
+   "sha": "9a7d3f5af0b258dd",
+   "bytes": 23725603,
+   "timings": 3,
+   "times": [
+    [
+     1.298696874990128,
+     "2026-12-11 22:16:57"
+    ],
+    [
+     1.257467292016372,
+     "2026-12-12 01:04:27"
+    ],
+    [
+     1.2654610000317916,
+     "2026-12-12 02:34:25"
+    ]
+   ],
+   "min_time": 1.257467292016372,
+   "tool_path": "/Users/cameron/icu-79.1/uconv-fixed/uconv",
+   "when": "2026-12-12 03:05:33"
+  }
+ ],
+ "uconv_id": "Han-Spacedhan"
+}

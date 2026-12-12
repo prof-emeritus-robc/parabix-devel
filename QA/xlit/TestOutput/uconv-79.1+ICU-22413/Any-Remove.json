@@ -1,0 +1,36 @@
+{
+ "name": "Any-Remove",
+ "runs": [
+  {
+   "tool": "uconv",
+   "args": [
+    "-x",
+    "Any-Remove"
+   ],
+   "input": "3473eb30f852c39c",
+   "input_bytes": 19999989,
+   "input_file": "QA/xlit/TestData/corpora/nat-mix.txt",
+   "sha": "e3b0c44298fc1c14",
+   "bytes": 0,
+   "timings": 3,
+   "times": [
+    [
+     0.04769854201003909,
+     "2026-12-11 22:01:10"
+    ],
+    [
+     0.04503874992951751,
+     "2026-12-12 01:00:23"
+    ],
+    [
+     0.045231792028062046,
+     "2026-12-12 02:30:22"
+    ]
+   ],
+   "min_time": 0.04503874992951751,
+   "tool_path": "/Users/cameron/icu-79.1/uconv-fixed/uconv",
+   "when": "2026-12-12 02:30:22"
+  }
+ ],
+ "uconv_id": "Any-Remove"
+}

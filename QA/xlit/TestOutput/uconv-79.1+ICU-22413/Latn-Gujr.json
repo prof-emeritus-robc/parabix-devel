@@ -1,0 +1,36 @@
+{
+ "name": "Latn-Gujr",
+ "runs": [
+  {
+   "tool": "uconv",
+   "args": [
+    "-x",
+    "Latn-Gujr"
+   ],
+   "input": "2b5c8bb75730bc3d",
+   "input_bytes": 19999968,
+   "input_file": "QA/xlit/TestData/corpora/nat-en.txt",
+   "sha": "0594652e7bd77499",
+   "bytes": 60381434,
+   "timings": 3,
+   "times": [
+    [
+     6.320573917008005,
+     "2026-12-11 22:29:35"
+    ],
+    [
+     6.151470458949916,
+     "2026-12-12 01:07:27"
+    ],
+    [
+     6.145959582994692,
+     "2026-12-12 02:37:25"
+    ]
+   ],
+   "min_time": 6.145959582994692,
+   "tool_path": "/Users/cameron/icu-79.1/uconv-fixed/uconv",
+   "when": "2026-12-12 02:37:25"
+  }
+ ],
+ "uconv_id": "Latn-Gujr"
+}

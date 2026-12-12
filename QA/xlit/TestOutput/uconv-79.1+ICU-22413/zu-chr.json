@@ -1,0 +1,36 @@
+{
+ "name": "zu-chr",
+ "runs": [
+  {
+   "tool": "uconv",
+   "args": [
+    "-x",
+    "zu-chr"
+   ],
+   "input": "0f871e0edf116155",
+   "input_bytes": 19999968,
+   "input_file": "QA/xlit/TestData/corpora/pool-zu.txt",
+   "sha": "0bbb7adadd2c8afb",
+   "bytes": 32956790,
+   "timings": 3,
+   "times": [
+    [
+     4.683217958081514,
+     "2026-12-11 23:36:47"
+    ],
+    [
+     4.533687415998429,
+     "2026-12-12 01:29:04"
+    ],
+    [
+     4.60781549999956,
+     "2026-12-12 02:59:03"
+    ]
+   ],
+   "min_time": 4.533687415998429,
+   "tool_path": "/Users/cameron/icu-79.1/uconv-fixed/uconv",
+   "when": "2026-12-12 02:59:03"
+  }
+ ],
+ "uconv_id": "zu-chr"
+}

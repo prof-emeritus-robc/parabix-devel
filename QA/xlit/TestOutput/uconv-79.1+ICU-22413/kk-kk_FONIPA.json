@@ -1,0 +1,36 @@
+{
+ "name": "kk-kk_FONIPA",
+ "runs": [
+  {
+   "tool": "uconv",
+   "args": [
+    "-x",
+    "kk-kk_FONIPA"
+   ],
+   "input": "41f933b2e3a0b3cb",
+   "input_bytes": 19999967,
+   "input_file": "QA/xlit/TestData/corpora/pool-kk.txt",
+   "sha": "015972de9fe7a21a",
+   "bytes": 18469003,
+   "timings": 3,
+   "times": [
+    [
+     0.6845410839887336,
+     "2026-12-11 23:08:26"
+    ],
+    [
+     0.6676276249345392,
+     "2026-12-12 01:19:25"
+    ],
+    [
+     0.671276375069283,
+     "2026-12-12 02:49:24"
+    ]
+   ],
+   "min_time": 0.6676276249345392,
+   "tool_path": "/Users/cameron/icu-79.1/uconv-fixed/uconv",
+   "when": "2026-12-12 02:49:24"
+  }
+ ],
+ "uconv_id": "kk-kk_FONIPA"
+}

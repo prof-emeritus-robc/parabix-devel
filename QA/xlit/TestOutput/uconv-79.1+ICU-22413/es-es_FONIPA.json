@@ -1,0 +1,36 @@
+{
+ "name": "es-es_FONIPA",
+ "runs": [
+  {
+   "tool": "uconv",
+   "args": [
+    "-x",
+    "es-es_FONIPA"
+   ],
+   "input": "bd7af1a72da2a80b",
+   "input_bytes": 19999762,
+   "input_file": "QA/xlit/TestData/corpora/nat-es.txt",
+   "sha": "da125f04721b53f6",
+   "bytes": 18894813,
+   "timings": 3,
+   "times": [
+    [
+     2.1135472080204636,
+     "2026-12-11 22:58:03"
+    ],
+    [
+     2.090160834020935,
+     "2026-12-12 01:15:49"
+    ],
+    [
+     2.0810598749667406,
+     "2026-12-12 02:45:48"
+    ]
+   ],
+   "min_time": 2.0810598749667406,
+   "tool_path": "/Users/cameron/icu-79.1/uconv-fixed/uconv",
+   "when": "2026-12-12 02:45:48"
+  }
+ ],
+ "uconv_id": "es-es_FONIPA"
+}

@@ -1,0 +1,36 @@
+{
+ "name": "Any-Upper",
+ "runs": [
+  {
+   "tool": "uconv",
+   "args": [
+    "-x",
+    "Any-Upper"
+   ],
+   "input": "3473eb30f852c39c",
+   "input_bytes": 19999989,
+   "input_file": "QA/xlit/TestData/corpora/nat-mix.txt",
+   "sha": "84599379e17a56bf",
+   "bytes": 19960767,
+   "timings": 3,
+   "times": [
+    [
+     0.4288832080201246,
+     "2026-12-11 22:01:04"
+    ],
+    [
+     0.403597499942407,
+     "2026-12-12 01:00:21"
+    ],
+    [
+     0.39717037498485297,
+     "2026-12-12 02:30:20"
+    ]
+   ],
+   "min_time": 0.39717037498485297,
+   "tool_path": "/Users/cameron/icu-79.1/uconv-fixed/uconv",
+   "when": "2026-12-12 02:30:20"
+  }
+ ],
+ "uconv_id": "Any-Upper"
+}

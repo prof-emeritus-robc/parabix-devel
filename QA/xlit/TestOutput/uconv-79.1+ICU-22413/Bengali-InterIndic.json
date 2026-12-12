@@ -1,0 +1,36 @@
+{
+ "name": "Bengali-InterIndic",
+ "runs": [
+  {
+   "tool": "uconv",
+   "args": [
+    "-x",
+    "Bengali-InterIndic"
+   ],
+   "input": "b30e5e4fc3904b87",
+   "input_bytes": 19999812,
+   "input_file": "QA/xlit/TestData/corpora/pool-Beng.txt",
+   "sha": "7b64ff4c7e10d013",
+   "bytes": 19999812,
+   "timings": 3,
+   "times": [
+    [
+     0.26851383299799636,
+     "2026-12-11 22:03:46"
+    ],
+    [
+     0.26072795898653567,
+     "2026-12-12 01:01:06"
+    ],
+    [
+     0.25841487501747906,
+     "2026-12-12 02:31:04"
+    ]
+   ],
+   "min_time": 0.25841487501747906,
+   "tool_path": "/Users/cameron/icu-79.1/uconv-fixed/uconv",
+   "when": "2026-12-12 02:31:04"
+  }
+ ],
+ "uconv_id": "Bengali-InterIndic"
+}

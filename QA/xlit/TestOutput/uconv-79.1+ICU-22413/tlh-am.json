@@ -1,0 +1,36 @@
+{
+ "name": "tlh-am",
+ "runs": [
+  {
+   "tool": "uconv",
+   "args": [
+    "-x",
+    "tlh-am"
+   ],
+   "input": "2129188cd9dc31b2",
+   "input_bytes": 19999945,
+   "input_file": "QA/xlit/TestData/corpora/pool-tlh.txt",
+   "sha": "70740a528c4b257e",
+   "bytes": 36516071,
+   "timings": 3,
+   "times": [
+    [
+     10.041250750073232,
+     "2026-12-11 23:24:59"
+    ],
+    [
+     9.957479208009318,
+     "2026-12-12 01:25:10"
+    ],
+    [
+     9.916525000007823,
+     "2026-12-12 02:55:09"
+    ]
+   ],
+   "min_time": 9.916525000007823,
+   "tool_path": "/Users/cameron/icu-79.1/uconv-fixed/uconv",
+   "when": "2026-12-12 02:55:09"
+  }
+ ],
+ "uconv_id": "tlh-am"
+}

@@ -1,0 +1,36 @@
+{
+ "name": "cs-ko",
+ "runs": [
+  {
+   "tool": "uconv",
+   "args": [
+    "-x",
+    "cs-ko"
+   ],
+   "input": "6d5e1c79ed555354",
+   "input_bytes": 19999991,
+   "input_file": "QA/xlit/TestData/corpora/pool-cs.txt",
+   "sha": "6edc6ef34a71fe6c",
+   "bytes": 27553724,
+   "timings": 3,
+   "times": [
+    [
+     5.71163637493737,
+     "2026-12-11 22:52:58"
+    ],
+    [
+     5.570600833045319,
+     "2026-12-12 01:14:04"
+    ],
+    [
+     5.578067624941468,
+     "2026-12-12 02:44:03"
+    ]
+   ],
+   "min_time": 5.570600833045319,
+   "tool_path": "/Users/cameron/icu-79.1/uconv-fixed/uconv",
+   "when": "2026-12-12 02:44:03"
+  }
+ ],
+ "uconv_id": "cs-ko"
+}

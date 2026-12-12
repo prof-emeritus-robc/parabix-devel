@@ -1,0 +1,36 @@
+{
+ "name": "Latn-Taml",
+ "runs": [
+  {
+   "tool": "uconv",
+   "args": [
+    "-x",
+    "Latn-Taml"
+   ],
+   "input": "2b5c8bb75730bc3d",
+   "input_bytes": 19999968,
+   "input_file": "QA/xlit/TestData/corpora/nat-en.txt",
+   "sha": "8f6592fde04acda0",
+   "bytes": 58971070,
+   "timings": 3,
+   "times": [
+    [
+     6.311638167011552,
+     "2026-12-11 22:33:11"
+    ],
+    [
+     6.175774083007127,
+     "2026-12-12 01:08:46"
+    ],
+    [
+     6.2416411669692025,
+     "2026-12-12 02:38:44"
+    ]
+   ],
+   "min_time": 6.175774083007127,
+   "tool_path": "/Users/cameron/icu-79.1/uconv-fixed/uconv",
+   "when": "2026-12-12 02:38:44"
+  }
+ ],
+ "uconv_id": "Latn-Taml"
+}

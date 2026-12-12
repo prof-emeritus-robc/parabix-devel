@@ -1,0 +1,36 @@
+{
+ "name": "Guru-Deva",
+ "runs": [
+  {
+   "tool": "uconv",
+   "args": [
+    "-x",
+    "Guru-Deva"
+   ],
+   "input": "8462f3f41892ddf5",
+   "input_bytes": 19999801,
+   "input_file": "QA/xlit/TestData/corpora/pool-Guru.txt",
+   "sha": "dbd8cbd7a489ae58",
+   "bytes": 19942294,
+   "timings": 3,
+   "times": [
+    [
+     0.9890994590241462,
+     "2026-12-11 22:10:52"
+    ],
+    [
+     0.9001793749630451,
+     "2026-12-12 01:02:36"
+    ],
+    [
+     0.8851499159354717,
+     "2026-12-12 02:32:34"
+    ]
+   ],
+   "min_time": 0.8851499159354717,
+   "tool_path": "/Users/cameron/icu-79.1/uconv-fixed/uconv",
+   "when": "2026-12-12 02:32:34"
+  }
+ ],
+ "uconv_id": "Guru-Deva"
+}

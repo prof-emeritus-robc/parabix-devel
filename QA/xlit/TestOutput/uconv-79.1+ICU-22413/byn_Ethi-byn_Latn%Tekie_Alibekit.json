@@ -1,0 +1,36 @@
+{
+ "name": "byn_Ethi-byn_Latn/Tekie_Alibekit",
+ "runs": [
+  {
+   "tool": "uconv",
+   "args": [
+    "-x",
+    "byn_Ethi-byn_Latn/Tekie_Alibekit"
+   ],
+   "input": "f9aed83996a3ce3d",
+   "input_bytes": 19999927,
+   "input_file": "QA/xlit/TestData/corpora/pool-byn_Ethi.txt",
+   "sha": "82e60c3f47111f34",
+   "bytes": 17925329,
+   "timings": 3,
+   "times": [
+    [
+     0.6674827079987153,
+     "2026-12-11 22:49:13"
+    ],
+    [
+     0.6590900829760358,
+     "2026-12-12 01:12:26"
+    ],
+    [
+     0.6665096250362694,
+     "2026-12-12 02:42:25"
+    ]
+   ],
+   "min_time": 0.6590900829760358,
+   "tool_path": "/Users/cameron/icu-79.1/uconv-fixed/uconv",
+   "when": "2026-12-12 02:42:25"
+  }
+ ],
+ "uconv_id": "byn_Ethi-byn_Latn/Tekie_Alibekit"
+}

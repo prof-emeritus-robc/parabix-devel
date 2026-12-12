@@ -1,0 +1,36 @@
+{
+ "name": "Orya-Mlym",
+ "runs": [
+  {
+   "tool": "uconv",
+   "args": [
+    "-x",
+    "Orya-Mlym"
+   ],
+   "input": "e913e11432d1f61b",
+   "input_bytes": 19999934,
+   "input_file": "QA/xlit/TestData/corpora/pool-Orya.txt",
+   "sha": "044592991243dce4",
+   "bytes": 19999934,
+   "timings": 3,
+   "times": [
+    [
+     0.9515539159765467,
+     "2026-12-11 22:37:24"
+    ],
+    [
+     0.8927392499754205,
+     "2026-12-12 01:09:47"
+    ],
+    [
+     0.889610959100537,
+     "2026-12-12 02:39:46"
+    ]
+   ],
+   "min_time": 0.889610959100537,
+   "tool_path": "/Users/cameron/icu-79.1/uconv-fixed/uconv",
+   "when": "2026-12-12 02:39:46"
+  }
+ ],
+ "uconv_id": "Orya-Mlym"
+}

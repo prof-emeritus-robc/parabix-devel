@@ -1,0 +1,36 @@
+{
+ "name": "nv-nv_FONIPA",
+ "runs": [
+  {
+   "tool": "uconv",
+   "args": [
+    "-x",
+    "nv-nv_FONIPA"
+   ],
+   "input": "424998b30ef5b9d5",
+   "input_bytes": 19999957,
+   "input_file": "QA/xlit/TestData/corpora/pool-nv.txt",
+   "sha": "ad3646b8abbf7a44",
+   "bytes": 28772737,
+   "timings": 3,
+   "times": [
+    [
+     1.15645124996081,
+     "2026-12-11 23:14:26"
+    ],
+    [
+     1.10488266707398,
+     "2026-12-12 01:20:55"
+    ],
+    [
+     1.1075965840136632,
+     "2026-12-12 02:50:54"
+    ]
+   ],
+   "min_time": 1.10488266707398,
+   "tool_path": "/Users/cameron/icu-79.1/uconv-fixed/uconv",
+   "when": "2026-12-12 02:50:54"
+  }
+ ],
+ "uconv_id": "nv-nv_FONIPA"
+}

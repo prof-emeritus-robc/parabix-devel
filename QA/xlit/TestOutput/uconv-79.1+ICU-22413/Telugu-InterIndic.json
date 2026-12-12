@@ -1,0 +1,36 @@
+{
+ "name": "Telugu-InterIndic",
+ "runs": [
+  {
+   "tool": "uconv",
+   "args": [
+    "-x",
+    "Telugu-InterIndic"
+   ],
+   "input": "2892c0b2b6e870e9",
+   "input_bytes": 19999946,
+   "input_file": "QA/xlit/TestData/corpora/pool-Telu.txt",
+   "sha": "0adbed6c3103d353",
+   "bytes": 19999946,
+   "timings": 3,
+   "times": [
+    [
+     0.28300325002055615,
+     "2026-12-11 22:42:46"
+    ],
+    [
+     0.27464887499809265,
+     "2026-12-12 01:10:40"
+    ],
+    [
+     0.2665294579928741,
+     "2026-12-12 02:40:39"
+    ]
+   ],
+   "min_time": 0.2665294579928741,
+   "tool_path": "/Users/cameron/icu-79.1/uconv-fixed/uconv",
+   "when": "2026-12-12 02:40:39"
+  }
+ ],
+ "uconv_id": "Telugu-InterIndic"
+}

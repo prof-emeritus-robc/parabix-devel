@@ -1,0 +1,36 @@
+{
+ "name": "Deva-Orya",
+ "runs": [
+  {
+   "tool": "uconv",
+   "args": [
+    "-x",
+    "Deva-Orya"
+   ],
+   "input": "45ff70bd7465f616",
+   "input_bytes": 19999958,
+   "input_file": "QA/xlit/TestData/corpora/pool-Deva.txt",
+   "sha": "fdcd1d4a3f51e000",
+   "bytes": 19999958,
+   "timings": 3,
+   "times": [
+    [
+     0.9371336250333115,
+     "2026-12-11 22:06:25"
+    ],
+    [
+     0.8469109169673175,
+     "2026-12-12 01:01:40"
+    ],
+    [
+     0.8525597500847653,
+     "2026-12-12 02:31:39"
+    ]
+   ],
+   "min_time": 0.8469109169673175,
+   "tool_path": "/Users/cameron/icu-79.1/uconv-fixed/uconv",
+   "when": "2026-12-12 02:31:39"
+  }
+ ],
+ "uconv_id": "Deva-Orya"
+}

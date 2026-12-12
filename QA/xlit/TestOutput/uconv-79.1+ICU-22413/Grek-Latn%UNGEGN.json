@@ -1,0 +1,36 @@
+{
+ "name": "Grek-Latn/UNGEGN",
+ "runs": [
+  {
+   "tool": "uconv",
+   "args": [
+    "-x",
+    "Grek-Latn/UNGEGN"
+   ],
+   "input": "6a7d94f47c358bf1",
+   "input_bytes": 19999840,
+   "input_file": "QA/xlit/TestData/corpora/nat-el.txt",
+   "sha": "3ea2cadf084afe6b",
+   "bytes": 14183425,
+   "timings": 3,
+   "times": [
+    [
+     1.2482526249950752,
+     "2026-12-11 22:08:03"
+    ],
+    [
+     1.195767999975942,
+     "2026-12-12 01:02:05"
+    ],
+    [
+     1.2015695829177275,
+     "2026-12-12 02:32:04"
+    ]
+   ],
+   "min_time": 1.195767999975942,
+   "tool_path": "/Users/cameron/icu-79.1/uconv-fixed/uconv",
+   "when": "2026-12-12 02:32:04"
+  }
+ ],
+ "uconv_id": "Grek-Latn/UNGEGN"
+}

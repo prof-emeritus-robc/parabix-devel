@@ -1,0 +1,36 @@
+{
+ "name": "InterIndic-Oriya",
+ "runs": [
+  {
+   "tool": "uconv",
+   "args": [
+    "-x",
+    "InterIndic-Oriya"
+   ],
+   "input": "a793574a061c3666",
+   "input_bytes": 19999958,
+   "input_file": "QA/xlit/TestData/corpora/gen-Deva-InterIndic-from-pool-Deva.txt",
+   "sha": "fdcd1d4a3f51e000",
+   "bytes": 19999958,
+   "timings": 3,
+   "times": [
+    [
+     0.3068835419835523,
+     "2026-12-11 22:22:34"
+    ],
+    [
+     0.2684607090195641,
+     "2026-12-12 01:05:53"
+    ],
+    [
+     0.2714454169617966,
+     "2026-12-12 02:35:52"
+    ]
+   ],
+   "min_time": 0.2684607090195641,
+   "tool_path": "/Users/cameron/icu-79.1/uconv-fixed/uconv",
+   "when": "2026-12-12 02:35:52"
+  }
+ ],
+ "uconv_id": "InterIndic-Oriya"
+}

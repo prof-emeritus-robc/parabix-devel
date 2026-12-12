@@ -1,0 +1,20 @@
+{
+ "name": "nv-nv_FONIPA",
+ "runs": [
+  {
+   "tool": "icu4j",
+   "args": [
+    "lines"
+   ],
+   "input": "424998b30ef5b9d5",
+   "input_bytes": 19999957,
+   "input_file": "QA/xlit/TestData/corpora/pool-nv.txt",
+   "sha": "ad3646b8abbf7a44",
+   "bytes": 28772737,
+   "timings": 0,
+   "times": [],
+   "tool_path": "/Users/cameron/icu4j/icu4j-79.1.jar",
+   "when": "2026-12-11 17:29:09"
+  }
+ ]
+}

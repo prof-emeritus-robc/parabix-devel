@@ -1,0 +1,36 @@
+{
+ "name": "my-Zawgyi",
+ "runs": [
+  {
+   "tool": "uconv",
+   "args": [
+    "-x",
+    "my-Zawgyi"
+   ],
+   "input": "cd612379989eb7d9",
+   "input_bytes": 19999923,
+   "input_file": "QA/xlit/TestData/corpora/pool-my.txt",
+   "sha": "ea823daa79f148a9",
+   "bytes": 19822791,
+   "timings": 3,
+   "times": [
+    [
+     2.4522166670067236,
+     "2026-12-11 23:12:54"
+    ],
+    [
+     2.457433208008297,
+     "2026-12-12 01:20:44"
+    ],
+    [
+     2.4447232079692185,
+     "2026-12-12 02:50:43"
+    ]
+   ],
+   "min_time": 2.4447232079692185,
+   "tool_path": "/Users/cameron/icu-79.1/uconv-fixed/uconv",
+   "when": "2026-12-12 02:50:43"
+  }
+ ],
+ "uconv_id": "my-Zawgyi"
+}

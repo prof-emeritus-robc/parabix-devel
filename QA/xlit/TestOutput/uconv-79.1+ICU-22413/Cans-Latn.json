@@ -1,0 +1,36 @@
+{
+ "name": "Cans-Latn",
+ "runs": [
+  {
+   "tool": "uconv",
+   "args": [
+    "-x",
+    "Cans-Latn"
+   ],
+   "input": "ced936d66e840131",
+   "input_bytes": 19999931,
+   "input_file": "QA/xlit/TestData/corpora/gen-Latn-Cans-from-nat-en.txt",
+   "sha": "922c14afde21a06f",
+   "bytes": 12464473,
+   "timings": 3,
+   "times": [
+    [
+     0.3860968750086613,
+     "2026-12-11 22:04:53"
+    ],
+    [
+     0.3246615839889273,
+     "2026-12-12 01:01:22"
+    ],
+    [
+     0.3223667499842122,
+     "2026-12-12 02:31:20"
+    ]
+   ],
+   "min_time": 0.3223667499842122,
+   "tool_path": "/Users/cameron/icu-79.1/uconv-fixed/uconv",
+   "when": "2026-12-12 02:31:20"
+  }
+ ],
+ "uconv_id": "Cans-Latn"
+}

@@ -1,0 +1,36 @@
+{
+ "name": "Cyrl-Ethi/Gutgarts",
+ "runs": [
+  {
+   "tool": "uconv",
+   "args": [
+    "-x",
+    "Cyrl-Ethi/Gutgarts"
+   ],
+   "input": "16cf48ab2e98ad72",
+   "input_bytes": 19999746,
+   "input_file": "QA/xlit/TestData/corpora/nat-ru.txt",
+   "sha": "0cd3dcb464b959e4",
+   "bytes": 20032150,
+   "timings": 3,
+   "times": [
+    [
+     1.3314889169996604,
+     "2026-12-11 23:29:13"
+    ],
+    [
+     1.328499958035536,
+     "2026-12-12 01:26:03"
+    ],
+    [
+     1.3146540829911828,
+     "2026-12-12 02:56:03"
+    ]
+   ],
+   "min_time": 1.3146540829911828,
+   "tool_path": "/Users/cameron/icu-79.1/uconv-fixed/uconv",
+   "when": "2026-12-12 02:56:03"
+  }
+ ],
+ "uconv_id": "Cyrl-Ethi/Gutgarts"
+}

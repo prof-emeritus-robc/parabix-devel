@@ -1,0 +1,36 @@
+{
+ "name": "Knda-Beng",
+ "runs": [
+  {
+   "tool": "uconv",
+   "args": [
+    "-x",
+    "Knda-Beng"
+   ],
+   "input": "a5a3ff16c72f04b1",
+   "input_bytes": 19999794,
+   "input_file": "QA/xlit/TestData/corpora/pool-Knda.txt",
+   "sha": "406b45d43dee7692",
+   "bytes": 19999794,
+   "timings": 3,
+   "times": [
+    [
+     1.032366999948863,
+     "2026-12-11 22:25:02"
+    ],
+    [
+     0.9408260420896113,
+     "2026-12-12 01:06:09"
+    ],
+    [
+     0.9431125830160454,
+     "2026-12-12 02:36:08"
+    ]
+   ],
+   "min_time": 0.9408260420896113,
+   "tool_path": "/Users/cameron/icu-79.1/uconv-fixed/uconv",
+   "when": "2026-12-12 02:36:08"
+  }
+ ],
+ "uconv_id": "Knda-Beng"
+}

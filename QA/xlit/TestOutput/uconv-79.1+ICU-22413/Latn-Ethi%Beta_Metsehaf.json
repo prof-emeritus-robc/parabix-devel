@@ -1,0 +1,36 @@
+{
+ "name": "Latn-Ethi/Beta_Metsehaf",
+ "runs": [
+  {
+   "tool": "uconv",
+   "args": [
+    "-x",
+    "Latn-Ethi/Beta_Metsehaf"
+   ],
+   "input": "2b5c8bb75730bc3d",
+   "input_bytes": 19999968,
+   "input_file": "QA/xlit/TestData/corpora/nat-en.txt",
+   "sha": "0065b523440c8e09",
+   "bytes": 38774464,
+   "timings": 3,
+   "times": [
+    [
+     1.9815687080845237,
+     "2026-12-11 23:31:38"
+    ],
+    [
+     1.8469715409446508,
+     "2026-12-12 01:27:01"
+    ],
+    [
+     1.881016208906658,
+     "2026-12-12 02:57:00"
+    ]
+   ],
+   "min_time": 1.8469715409446508,
+   "tool_path": "/Users/cameron/icu-79.1/uconv-fixed/uconv",
+   "when": "2026-12-12 02:57:00"
+  }
+ ],
+ "uconv_id": "Latn-Ethi/Beta_Metsehaf"
+}

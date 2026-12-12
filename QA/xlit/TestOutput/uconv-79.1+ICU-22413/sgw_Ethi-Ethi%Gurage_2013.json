@@ -1,0 +1,36 @@
+{
+ "name": "sgw_Ethi-Ethi/Gurage_2013",
+ "runs": [
+  {
+   "tool": "uconv",
+   "args": [
+    "-x",
+    "sgw_Ethi-Ethi/Gurage_2013"
+   ],
+   "input": "f28d00f084b8461c",
+   "input_bytes": 19999902,
+   "input_file": "QA/xlit/TestData/corpora/pool-sgw_Ethi.txt",
+   "sha": "8616fd40a7f90421",
+   "bytes": 20137780,
+   "timings": 3,
+   "times": [
+    [
+     0.17749491601716727,
+     "2026-12-11 23:21:18"
+    ],
+    [
+     0.1742306249216199,
+     "2026-12-12 01:23:40"
+    ],
+    [
+     0.17255733394995332,
+     "2026-12-12 02:53:39"
+    ]
+   ],
+   "min_time": 0.17255733394995332,
+   "tool_path": "/Users/cameron/icu-79.1/uconv-fixed/uconv",
+   "when": "2026-12-12 02:53:39"
+  }
+ ],
+ "uconv_id": "sgw_Ethi-Ethi/Gurage_2013"
+}

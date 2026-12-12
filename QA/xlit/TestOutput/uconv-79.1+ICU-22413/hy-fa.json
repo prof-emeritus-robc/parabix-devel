@@ -1,0 +1,36 @@
+{
+ "name": "hy-fa",
+ "runs": [
+  {
+   "tool": "uconv",
+   "args": [
+    "-x",
+    "hy-fa"
+   ],
+   "input": "d7032f7c79e9d406",
+   "input_bytes": 19999961,
+   "input_file": "QA/xlit/TestData/corpora/pool-hy.txt",
+   "sha": "b50985e9b9cf48ea",
+   "bytes": 20154839,
+   "timings": 3,
+   "times": [
+    [
+     2.216557291918434,
+     "2026-12-11 23:03:07"
+    ],
+    [
+     2.1760992909548804,
+     "2026-12-12 01:17:33"
+    ],
+    [
+     2.1740209170384333,
+     "2026-12-12 02:47:32"
+    ]
+   ],
+   "min_time": 2.1740209170384333,
+   "tool_path": "/Users/cameron/icu-79.1/uconv-fixed/uconv",
+   "when": "2026-12-12 02:47:32"
+  }
+ ],
+ "uconv_id": "hy-fa"
+}

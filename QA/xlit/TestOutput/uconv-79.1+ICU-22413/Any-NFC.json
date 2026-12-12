@@ -1,0 +1,36 @@
+{
+ "name": "Any-NFC",
+ "runs": [
+  {
+   "tool": "uconv",
+   "args": [
+    "-x",
+    "Any-NFC"
+   ],
+   "input": "3473eb30f852c39c",
+   "input_bytes": 19999989,
+   "input_file": "QA/xlit/TestData/corpora/nat-mix.txt",
+   "sha": "3473eb30f852c39c",
+   "bytes": 19999989,
+   "timings": 3,
+   "times": [
+    [
+     0.39122000004863366,
+     "2026-12-11 22:00:36"
+    ],
+    [
+     0.3823564581107348,
+     "2026-12-12 01:00:15"
+    ],
+    [
+     0.3873080409830436,
+     "2026-12-12 02:30:14"
+    ]
+   ],
+   "min_time": 0.3823564581107348,
+   "tool_path": "/Users/cameron/icu-79.1/uconv-fixed/uconv",
+   "when": "2026-12-12 02:30:14"
+  }
+ ],
+ "uconv_id": "Any-NFC"
+}

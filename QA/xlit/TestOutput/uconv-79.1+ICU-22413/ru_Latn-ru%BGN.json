@@ -1,0 +1,36 @@
+{
+ "name": "ru_Latn-ru/BGN",
+ "runs": [
+  {
+   "tool": "uconv",
+   "args": [
+    "-x",
+    "ru_Latn-ru/BGN"
+   ],
+   "input": "e57bb86c2daa87f1",
+   "input_bytes": 19999979,
+   "input_file": "QA/xlit/TestData/corpora/pool-ru_Latn.txt",
+   "sha": "41f9167de486d60d",
+   "bytes": 32836919,
+   "timings": 3,
+   "times": [
+    [
+     1.3211949169635773,
+     "2026-12-11 23:20:07"
+    ],
+    [
+     1.3063946249894798,
+     "2026-12-12 01:23:19"
+    ],
+    [
+     1.349039874970913,
+     "2026-12-12 02:53:18"
+    ]
+   ],
+   "min_time": 1.3063946249894798,
+   "tool_path": "/Users/cameron/icu-79.1/uconv-fixed/uconv",
+   "when": "2026-12-12 02:53:18"
+  }
+ ],
+ "uconv_id": "ru_Latn-ru/BGN"
+}

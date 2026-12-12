@@ -1,0 +1,36 @@
+{
+ "name": "Orya-Telu",
+ "runs": [
+  {
+   "tool": "uconv",
+   "args": [
+    "-x",
+    "Orya-Telu"
+   ],
+   "input": "e913e11432d1f61b",
+   "input_bytes": 19999934,
+   "input_file": "QA/xlit/TestData/corpora/pool-Orya.txt",
+   "sha": "9f065c564217b554",
+   "bytes": 19999934,
+   "timings": 3,
+   "times": [
+    [
+     0.9492497500032187,
+     "2026-12-11 22:37:41"
+    ],
+    [
+     0.8916721659479663,
+     "2026-12-12 01:09:51"
+    ],
+    [
+     0.8947897079633549,
+     "2026-12-12 02:39:49"
+    ]
+   ],
+   "min_time": 0.8916721659479663,
+   "tool_path": "/Users/cameron/icu-79.1/uconv-fixed/uconv",
+   "when": "2026-12-12 02:39:49"
+  }
+ ],
+ "uconv_id": "Orya-Telu"
+}

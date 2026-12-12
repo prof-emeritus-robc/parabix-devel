@@ -1,0 +1,36 @@
+{
+ "name": "Knda-Latn",
+ "runs": [
+  {
+   "tool": "uconv",
+   "args": [
+    "-x",
+    "Knda-Latn"
+   ],
+   "input": "a5a3ff16c72f04b1",
+   "input_bytes": 19999794,
+   "input_file": "QA/xlit/TestData/corpora/pool-Knda.txt",
+   "sha": "7d7f41fa4932a112",
+   "bytes": 10058235,
+   "timings": 3,
+   "times": [
+    [
+     1.4736181250191294,
+     "2026-12-11 22:25:40"
+    ],
+    [
+     1.317582125077024,
+     "2026-12-12 01:06:17"
+    ],
+    [
+     1.3313318339642137,
+     "2026-12-12 02:36:15"
+    ]
+   ],
+   "min_time": 1.317582125077024,
+   "tool_path": "/Users/cameron/icu-79.1/uconv-fixed/uconv",
+   "when": "2026-12-12 02:36:15"
+  }
+ ],
+ "uconv_id": "Knda-Latn"
+}

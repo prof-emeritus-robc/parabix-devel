@@ -1,0 +1,20 @@
+{
+ "name": "he-he_Latn/BGN",
+ "runs": [
+  {
+   "tool": "icu4j",
+   "args": [
+    "lines"
+   ],
+   "input": "b8e97145b12a098b",
+   "input_bytes": 19999951,
+   "input_file": "QA/xlit/TestData/corpora/pool-he.txt",
+   "sha": "7fba1cda695310ca",
+   "bytes": 13465286,
+   "timings": 0,
+   "times": [],
+   "tool_path": "/Users/cameron/icu4j/icu4j-79.1.jar",
+   "when": "2026-12-11 17:09:13"
+  }
+ ]
+}

@@ -1,0 +1,36 @@
+{
+ "name": "ConjoiningJamo-Latin",
+ "runs": [
+  {
+   "tool": "uconv",
+   "args": [
+    "-x",
+    "ConjoiningJamo-Latin"
+   ],
+   "input": "07a60d613efddb75",
+   "input_bytes": 19999740,
+   "input_file": "QA/xlit/TestData/corpora/gen-Any-NFD-from-nat-ko.txt",
+   "sha": "647985fa91628a46",
+   "bytes": 9275295,
+   "timings": 3,
+   "times": [
+    [
+     0.5716151669621468,
+     "2026-12-11 22:28:54"
+    ],
+    [
+     0.5758607079042122,
+     "2026-12-12 01:07:07"
+    ],
+    [
+     0.5695232090074569,
+     "2026-12-12 02:37:05"
+    ]
+   ],
+   "min_time": 0.5695232090074569,
+   "tool_path": "/Users/cameron/icu-79.1/uconv-fixed/uconv",
+   "when": "2026-12-12 02:37:05"
+  }
+ ],
+ "uconv_id": "ConjoiningJamo-Latin"
+}

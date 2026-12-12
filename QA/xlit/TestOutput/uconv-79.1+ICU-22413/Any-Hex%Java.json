@@ -1,0 +1,36 @@
+{
+ "name": "Any-Hex/Java",
+ "runs": [
+  {
+   "tool": "uconv",
+   "args": [
+    "-x",
+    "Any-Hex/Java"
+   ],
+   "input": "3473eb30f852c39c",
+   "input_bytes": 19999989,
+   "input_file": "QA/xlit/TestData/corpora/nat-mix.txt",
+   "sha": "35e55418106bac16",
+   "bytes": 87789042,
+   "timings": 3,
+   "times": [
+    [
+     0.8279227080056444,
+     "2026-12-11 22:01:39"
+    ],
+    [
+     0.7812267079716548,
+     "2026-12-12 01:00:31"
+    ],
+    [
+     0.7732634589774534,
+     "2026-12-12 02:30:29"
+    ]
+   ],
+   "min_time": 0.7732634589774534,
+   "tool_path": "/Users/cameron/icu-79.1/uconv-fixed/uconv",
+   "when": "2026-12-12 02:30:29"
+  }
+ ],
+ "uconv_id": "Any-Hex/Java"
+}

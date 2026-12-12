@@ -1,0 +1,36 @@
+{
+ "name": "hy_AREVMDA-fa",
+ "runs": [
+  {
+   "tool": "uconv",
+   "args": [
+    "-x",
+    "hy_AREVMDA-fa"
+   ],
+   "input": "0eec21bcbda5b954",
+   "input_bytes": 19999974,
+   "input_file": "QA/xlit/TestData/corpora/pool-hy_AREVMDA.txt",
+   "sha": "52a55b9ef4a76c05",
+   "bytes": 19649102,
+   "timings": 3,
+   "times": [
+    [
+     2.4712436250410974,
+     "2026-12-11 23:04:22"
+    ],
+    [
+     2.4290796669665724,
+     "2026-12-12 01:18:00"
+    ],
+    [
+     2.427203541970812,
+     "2026-12-12 02:47:58"
+    ]
+   ],
+   "min_time": 2.427203541970812,
+   "tool_path": "/Users/cameron/icu-79.1/uconv-fixed/uconv",
+   "when": "2026-12-12 02:47:58"
+  }
+ ],
+ "uconv_id": "hy_AREVMDA-fa"
+}

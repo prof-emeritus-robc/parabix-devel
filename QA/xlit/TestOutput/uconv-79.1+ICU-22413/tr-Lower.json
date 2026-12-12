@@ -1,0 +1,36 @@
+{
+ "name": "tr-Lower",
+ "runs": [
+  {
+   "tool": "uconv",
+   "args": [
+    "-x",
+    "tr-Lower"
+   ],
+   "input": "368ac9bdfcc610c3",
+   "input_bytes": 19999996,
+   "input_file": "QA/xlit/TestData/corpora/nat-tr.txt",
+   "sha": "f6d4c08d83d576d7",
+   "bytes": 19997905,
+   "timings": 3,
+   "times": [
+    [
+     0.24983320804312825,
+     "2026-12-11 23:26:19"
+    ],
+    [
+     0.2461282080039382,
+     "2026-12-12 01:25:43"
+    ],
+    [
+     0.24981995800044388,
+     "2026-12-12 02:55:42"
+    ]
+   ],
+   "min_time": 0.2461282080039382,
+   "tool_path": "/Users/cameron/icu-79.1/uconv-fixed/uconv",
+   "when": "2026-12-12 02:55:42"
+  }
+ ],
+ "uconv_id": "tr-Lower"
+}

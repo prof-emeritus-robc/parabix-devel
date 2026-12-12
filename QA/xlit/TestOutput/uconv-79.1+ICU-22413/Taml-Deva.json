@@ -1,0 +1,36 @@
+{
+ "name": "Taml-Deva",
+ "runs": [
+  {
+   "tool": "uconv",
+   "args": [
+    "-x",
+    "Taml-Deva"
+   ],
+   "input": "787f26feaf7d11d6",
+   "input_bytes": 19999934,
+   "input_file": "QA/xlit/TestData/corpora/pool-Taml.txt",
+   "sha": "562cb0fd24f59cd7",
+   "bytes": 19999934,
+   "timings": 3,
+   "times": [
+    [
+     0.90206762496382,
+     "2026-12-11 22:40:46"
+    ],
+    [
+     0.8954518330283463,
+     "2026-12-12 01:10:16"
+    ],
+    [
+     0.8936724169179797,
+     "2026-12-12 02:40:15"
+    ]
+   ],
+   "min_time": 0.8936724169179797,
+   "tool_path": "/Users/cameron/icu-79.1/uconv-fixed/uconv",
+   "when": "2026-12-12 02:40:15"
+  }
+ ],
+ "uconv_id": "Taml-Deva"
+}

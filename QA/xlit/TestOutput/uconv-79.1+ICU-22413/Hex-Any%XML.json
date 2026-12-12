@@ -1,0 +1,36 @@
+{
+ "name": "Hex-Any/XML",
+ "runs": [
+  {
+   "tool": "uconv",
+   "args": [
+    "-x",
+    "Hex-Any/XML"
+   ],
+   "input": "0a8d0498b75ded06",
+   "input_bytes": 19999849,
+   "input_file": "QA/xlit/TestData/corpora/gen-Any-Hex%XML-from-nat-mix1.txt",
+   "sha": "3683a45beb0ab5f9",
+   "bytes": 4258083,
+   "timings": 3,
+   "times": [
+    [
+     0.2157653330359608,
+     "2026-12-11 22:01:53"
+    ],
+    [
+     0.20549920795019716,
+     "2026-12-12 01:00:40"
+    ],
+    [
+     0.20040337496902794,
+     "2026-12-12 02:30:39"
+    ]
+   ],
+   "min_time": 0.20040337496902794,
+   "tool_path": "/Users/cameron/icu-79.1/uconv-fixed/uconv",
+   "when": "2026-12-12 02:30:39"
+  }
+ ],
+ "uconv_id": "Hex-Any/XML"
+}

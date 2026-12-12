@@ -1,0 +1,36 @@
+{
+ "name": "rm_SURSILV-chr",
+ "runs": [
+  {
+   "tool": "uconv",
+   "args": [
+    "-x",
+    "rm_SURSILV-chr"
+   ],
+   "input": "958224f704b3dca0",
+   "input_bytes": 19999998,
+   "input_file": "QA/xlit/TestData/corpora/pool-rm_SURSILV.txt",
+   "sha": "810ab16a0e88f888",
+   "bytes": 33821963,
+   "timings": 3,
+   "times": [
+    [
+     4.994161042035557,
+     "2026-12-11 23:17:13"
+    ],
+    [
+     4.942412666045129,
+     "2026-12-12 01:22:11"
+    ],
+    [
+     4.954324249993078,
+     "2026-12-12 02:52:10"
+    ]
+   ],
+   "min_time": 4.942412666045129,
+   "tool_path": "/Users/cameron/icu-79.1/uconv-fixed/uconv",
+   "when": "2026-12-12 02:52:10"
+  }
+ ],
+ "uconv_id": "rm_SURSILV-chr"
+}

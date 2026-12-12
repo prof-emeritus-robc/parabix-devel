@@ -1,0 +1,36 @@
+{
+ "name": "hy-hy_Latn/BGN",
+ "runs": [
+  {
+   "tool": "uconv",
+   "args": [
+    "-x",
+    "hy-hy_Latn/BGN"
+   ],
+   "input": "d7032f7c79e9d406",
+   "input_bytes": 19999961,
+   "input_file": "QA/xlit/TestData/corpora/pool-hy.txt",
+   "sha": "49a093d7a0598be9",
+   "bytes": 12589647,
+   "timings": 3,
+   "times": [
+    [
+     0.8724018749780953,
+     "2026-12-11 22:02:55"
+    ],
+    [
+     0.8457560839597136,
+     "2026-12-12 01:00:55"
+    ],
+    [
+     0.8359985830029473,
+     "2026-12-12 02:30:54"
+    ]
+   ],
+   "min_time": 0.8359985830029473,
+   "tool_path": "/Users/cameron/icu-79.1/uconv-fixed/uconv",
+   "when": "2026-12-12 02:30:54"
+  }
+ ],
+ "uconv_id": "hy-hy_Latn/BGN"
+}

@@ -1,0 +1,36 @@
+{
+ "name": "am_Ethi-d0_Morse",
+ "runs": [
+  {
+   "tool": "uconv",
+   "args": [
+    "-x",
+    "am_Ethi-d0_Morse"
+   ],
+   "input": "434ba89aa882a6a7",
+   "input_bytes": 19999948,
+   "input_file": "QA/xlit/TestData/corpora/pool-am_Ethi.txt",
+   "sha": "ca5cb365f7945808",
+   "bytes": 37077585,
+   "timings": 3,
+   "times": [
+    [
+     2.417416457901709,
+     "2026-12-11 22:45:21"
+    ],
+    [
+     2.416047582984902,
+     "2026-12-12 01:11:25"
+    ],
+    [
+     2.4346808749251068,
+     "2026-12-12 02:41:24"
+    ]
+   ],
+   "min_time": 2.416047582984902,
+   "tool_path": "/Users/cameron/icu-79.1/uconv-fixed/uconv",
+   "when": "2026-12-12 02:41:24"
+  }
+ ],
+ "uconv_id": "am_Ethi-d0_Morse"
+}

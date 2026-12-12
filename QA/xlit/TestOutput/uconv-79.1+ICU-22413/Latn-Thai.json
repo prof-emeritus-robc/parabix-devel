@@ -1,0 +1,36 @@
+{
+ "name": "Latn-Thai",
+ "runs": [
+  {
+   "tool": "uconv",
+   "args": [
+    "-x",
+    "Latn-Thai"
+   ],
+   "input": "2b5c8bb75730bc3d",
+   "input_bytes": 19999968,
+   "input_file": "QA/xlit/TestData/corpora/nat-en.txt",
+   "sha": "2c3e3b5e5d38a338",
+   "bytes": 45413175,
+   "timings": 3,
+   "times": [
+    [
+     3.5281082920264453,
+     "2026-12-11 22:33:51"
+    ],
+    [
+     3.4614208339480683,
+     "2026-12-12 01:09:02"
+    ],
+    [
+     3.479153332998976,
+     "2026-12-12 02:39:01"
+    ]
+   ],
+   "min_time": 3.4614208339480683,
+   "tool_path": "/Users/cameron/icu-79.1/uconv-fixed/uconv",
+   "when": "2026-12-12 02:39:01"
+  }
+ ],
+ "uconv_id": "Latn-Thai"
+}

@@ -3,7 +3,7 @@
 #  SPDX-License-Identifier: OSL-3.0
 
 #  xlit_corpora.py: the 20 MB inputs of the xlit performance surveys
-#  (tools/ldml/xlit_perf_survey.py, xlit_icu_survey.py, icu4j_compare.py).
+#  (tools/ldml/xlit_survey.py, icu4j_compare.py).
 #
 #  xlit_corpora.py --xlit <xlit> [--out <dir>]
 #      Builds a 20 MB input in the source of each transform xlit knows (see

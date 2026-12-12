@@ -1,8 +1,8 @@
 //  Part of the Parabix Project, under the Open Software License 3.0.
 //  SPDX-License-Identifier: OSL-3.0
 
-//  ICU4JRun: apply transforms with ICU4J as xlit --use-ICU applies them with
-//  ICU4C (tools/ldml/icu_transform.cpp), for tools/ldml/icu4j_compare.py.
+//  ICU4JRun: apply transforms with ICU4J, for tools/ldml/xlit_survey.py and
+//  icu4j_compare.py: the counterpart of ICU4CRun.cpp, with the same commands.
 //
 //  java -cp icu4j.jar:<dir> ICU4JRun <commands file>
 //

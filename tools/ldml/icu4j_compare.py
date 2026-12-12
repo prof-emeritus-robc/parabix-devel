@@ -3,8 +3,9 @@
 #  SPDX-License-Identifier: OSL-3.0
 
 #  icu4j_compare.py: apply every transform xlit knows with ICU4J, with ICU4C
-#  (xlit --use-ICU) and with xlit (--use-ICU=0), each line of an input a text
-#  of its own (--lines), and compare the results.
+#  and with xlit, each line of an input a text of its own (--lines), and
+#  compare the results.  (xlit_survey.py compares them on the 20 MB corpora;
+#  this compares them on the CLDR test data and the first lines of those.)
 #
 #  icu4j_compare.py --xlit <xlit> --out <dir> plan [--lines-per-input N]
 #      The inputs (the sources of the transform's CLDR test files, and the
@@ -12,25 +13,23 @@
 #      survey, QA/xlit/TestData/inputs.json), the rules files and
 #      the commands for ICU4JRun: for each transform, the CLDR transforms its
 #      rules invoke registered first (depth first, under the names by which
-#      they are invoked, as xlit's registerInvokedWithICU does, from the
-#      transform steps of xlit --plan), then the transform made from its rules
-#      (createFromRules), or a built-in by its name.
+#      they are invoked, from the transform steps of xlit --plan), then the
+#      transform made from its rules (createFromRules), or a built-in by its
+#      name.
 #  icu4j_compare.py --out <dir> icu4j --java <java> --javac <javac> --jar <icu4j jar>
-#  icu4j_compare.py --xlit <xlit> --out <dir> icu4c
-#      xlit --lines --use-ICU=<the transform's name>: ICU4C, made as above.
+#  icu4j_compare.py --out <dir> icu4c [--icu4c-prefix <ICU installation>] [--cxx <c++>]
+#      The same commands with ICU4C (ICU4CRun.cpp, compiled against the ICU of
+#      --icu4c-prefix, default ~/icu-79.1/install).
 #  icu4j_compare.py --xlit <xlit> --out <dir> xlit
-#      xlit --lines --use-ICU=0 (in the default object cache).
+#      xlit --lines (in the default object cache).
 #  icu4j_compare.py --out <dir> report [--md PATH]
 #      The differences, per transform, between the three.
 #
-#  The rules text is that of xlit's ruleText (the <tRule> elements decoded
-#  and joined, each followed by a line end), with ::Null ; made ::Null (Null) ;
-#  as icu_transform.cpp's invertibleNull makes it for both ICUs.
+#  The rules text is that of xlit_survey_lib.rule_text.
 
 import argparse
 import json
 import os
-import re
 import subprocess
 import sys
 
@@ -39,81 +38,8 @@ ROOT = os.path.dirname(os.path.dirname(HERE))
 PERF_INPUTS = os.path.join(ROOT, 'QA', 'xlit', 'TestData', 'inputs.json')
 TEST_DATA = os.path.join(ROOT, 'third_party', 'cldr', 'common', 'testData', 'transforms')
 
-
-def file_name(name):
-    return name.replace('/', '%')
-
-
-def list_transforms(xlit):
-    out = subprocess.run([xlit, '--list-transforms'], capture_output=True, text=True, check=True).stdout
-    entries = {}
-    for line in out.splitlines():
-        if not line.strip():
-            continue
-        fields = [f.strip() for f in line.split('  ')]
-        info = [f for f in fields[1:] if f.startswith('[') and f not in ('[built-in]', '[internal]')]
-        entries[fields[0]] = dict(builtin='[built-in]' in fields[1:],
-                                  file=info[0][1:-1].split(',')[0] if info else '',
-                                  backward=bool(info) and 'backward' in info[0],
-                                  aliases=[f for f in fields[1:] if not f.startswith('[')])
-    return entries
-
-
-def decode_xml_text(s):
-    #  As ldml::decodeXMLText: CDATA verbatim, comments dropped, five entities.
-    out, i = [], 0
-    ent = dict(lt='<', gt='>', amp='&', quot='"', apos="'")
-    while i < len(s):
-        if s.startswith('<![CDATA[', i):
-            end = s.index(']]>', i + 9)
-            out.append(s[i + 9:end])
-            i = end + 3
-        elif s.startswith('<!--', i):
-            i = s.index('-->', i + 4) + 3
-        elif s[i] == '&':
-            semi = s.index(';', i)
-            out.append(ent[s[i + 1:semi]])
-            i = semi + 1
-        else:
-            out.append(s[i])
-            i += 1
-    return ''.join(out)
-
-
-def rule_text(path):
-    #  As xlit's ruleText (ldml::extractTRules), then invertibleNull.
-    xml = open(path, encoding='utf-8').read()
-    parts, pos = [], 0
-    while True:
-        o = xml.find('<tRule', pos)
-        if o < 0:
-            break
-        start = xml.find('>', o)
-        if xml[start - 1] == '/':
-            pos = start + 1
-            continue
-        end = xml.find('</tRule>', start)
-        parts.append(decode_xml_text(xml[start + 1:end]))
-        pos = end + 8
-    text = ''.join(p + '\n' for p in parts)
-    return re.sub(r'(^|\n)(\s*)::\s*[Nn]ull\s*;', r'\1\2::Null (Null);', text)
-
-
-ANNOTATION = re.compile(r' \((segment|by|see|applied)[^()]*\)$')
-
-
-def plan_steps(xlit, out, name):
-    path = os.path.join(out, 'plans', file_name(name) + '.txt')
-    if not os.path.exists(path):
-        r = subprocess.run([xlit, '--plan', name], capture_output=True, timeout=1200)
-        with open(path, 'wb') as f:
-            f.write(r.stdout + r.stderr)
-    ids = []
-    for line in open(path, encoding='utf-8', errors='replace'):
-        m = re.match(r'^  transform (.+)$', line.rstrip('\n'))
-        if m:
-            ids.append(ANNOTATION.sub('', m.group(1)).strip())
-    return ids
+sys.path.insert(0, HERE)
+from xlit_survey_lib import file_name, list_transforms, rule_text, plan_steps, build_icu4c_runner  # noqa: E402
 
 
 def make_plan(args):
@@ -199,19 +125,32 @@ def run_icu4j(args):
                     os.path.join(args.out, 'icu4j.cmds')], check=True)
 
 
-def ecma_escape(name):
-    return re.sub(r'([.^$|?*+()\[\]{}\\/])', r'\\\1', name)
+#  The commands of plan with ICU4C, their outputs in <dir>/icu4c.
+def run_icu4c(args):
+    classes = os.path.join(args.out, 'classes')
+    runner = build_icu4c_runner(args.icu4c_prefix, args.cxx, classes)
+    cmds = []
+    for c in open(os.path.join(args.out, 'icu4j.cmds'), encoding='utf-8').read().splitlines():
+        f = c.split('\t')
+        o = {'RULES': 5, 'NAME': 3}.get(f[0])
+        if o is not None:
+            f[o] = os.path.join(args.out, 'icu4c', os.path.basename(f[o]))
+        cmds.append('\t'.join(f))
+    path = os.path.join(args.out, 'icu4c.cmds')
+    with open(path, 'w', encoding='utf-8') as f:
+        f.write('\n'.join(cmds) + '\n')
+    subprocess.run([runner, path], check=True)
 
 
-def run_xlit(args, icu):
+def run_xlit(args):
     meta = json.load(open(os.path.join(args.out, 'meta.json')))
-    sub = 'icu4c' if icu else 'xlit'
+    sub = 'xlit'
     for name, m in meta.items():
         out = os.path.join(args.out, sub, file_name(name) + '.txt')
         if os.path.exists(out) or os.path.exists(out + '.err'):
             continue
         #  (In the default object cache: nothing here is timed.)
-        cmd = [args.xlit, '--lines', '--use-ICU=' + (ecma_escape(name) if icu else '0')]
+        cmd = [args.xlit, '--lines']
         try:
             with open(out + '.tmp', 'wb') as f:
                 r = subprocess.run(cmd + [name, m['input']], stdout=f, stderr=subprocess.PIPE, timeout=args.timeout)
@@ -270,6 +209,8 @@ def main():
     ap.add_argument('--jar')
     ap.add_argument('--lines-per-input', type=int, default=500)
     ap.add_argument('--timeout', type=int, default=1800)
+    ap.add_argument('--icu4c-prefix', default=os.path.expanduser('~/icu-79.1/install'))
+    ap.add_argument('--cxx', default='c++')
     ap.add_argument('command', choices=['plan', 'icu4j', 'icu4c', 'xlit', 'report'])
     args = ap.parse_args()
     os.makedirs(args.out, exist_ok=True)
@@ -277,8 +218,10 @@ def main():
         make_plan(args)
     elif args.command == 'icu4j':
         run_icu4j(args)
-    elif args.command in ('icu4c', 'xlit'):
-        run_xlit(args, args.command == 'icu4c')
+    elif args.command == 'icu4c':
+        run_icu4c(args)
+    elif args.command == 'xlit':
+        run_xlit(args)
     else:
         report(args)
 

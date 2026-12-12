@@ -1,18 +1,18 @@
 #  Part of the Parabix Project, under the Open Software License 3.0.
 #  SPDX-License-Identifier: OSL-3.0
 
-#  icu_run_cache.py: the results of runs of uconv, ICU4C (xlit
-#  --use-ICU=<transform>) and ICU4J (ICU4JRun.java) on an input, cached by
-#  transform and input, so that the surveys run each of them once.
+#  icu_run_cache.py: the results of runs of uconv, ICU4C (ICU4CRun.cpp) and
+#  ICU4J (ICU4JRun.java) on an input, cached by transform and input, so that
+#  the surveys run each of them once.
 #
 #  A directory per tool and version, <root>/<tool dir>-<version> (root default
 #  QA/xlit/TestOutput): uconv-<ICU version of uconv --version>[+<tag>] (the
 #  tag naming a modified uconv, e.g. uconv-79.1+ICU-22413 for the uconv of
 #  ICU 79.1 with the fix of ICU-22413; --uconv-tag of the surveys),
-#  ICU4C-<ICU version of xlit --version> (the ICU xlit --use-ICU loads) and
+#  ICU4C-<ICU version of ICU4CRun --version> (the ICU it is built on) and
 #  ICU4J-<Implementation-Version of the jar>.  In each, one file per
 #  transform, <standard name>.json ('/' in the name written as '%', as
-#  icu4j_compare.file_name does):
+#  xlit_survey_lib.file_name does):
 #      {"name": <standard name>,
 #       "uconv_id": <the name by which uconv knows the transform, or null>
 #                   (in the uconv directories),
@@ -20,14 +20,17 @@
 #  a run being
 #      {"tool": "uconv" | "icu4c" | "icu4j",
 #       "args": the arguments that select the run, beyond the transform and the
-#               input: uconv ["-x", <uconv ID>]; icu4c [] or ["--lines"];
-#               icu4j [<ICU4JRun mode: "lines" | "pieces">] and, for ICU's own
+#               input: uconv ["-x", <uconv ID>]; icu4c [] (the whole input
+#               as one text) or ["--lines"] (each line a text of its own: the
+#               runs made through xlit --use-ICU before ICU4CRun gave the same
+#               outputs); icu4j [<ICU4JRun mode: "lines" | "pieces" |
+#               "paragraphs">] and, for ICU's own
 #               data for the transform rather than the rules of the source
 #               tree, "data=<ID>";
 #       "input": the digest of the input file, "input_bytes", "input_file" (its
 #               path, relative to the source tree when in it),
 #       "sha", "bytes": the digest and size of the output (the digest of
-#               xlit_icu_survey.py compare: SHA-256, first 16 hex digits),
+#               xlit_survey.py: SHA-256, first 16 hex digits),
 #       "min_time": the least wall time (s) of the timed runs that gave this
 #               output (absent if no run of it was timed),
 #       "timings": the number of those runs,
@@ -46,7 +49,7 @@
 #  Beyond the transform, the input and the version, the cache does not know
 #  what the runs depend on (for icu4c and icu4j, the CLDR rules of the source
 #  tree): after a change to these, refresh the transforms affected
-#  (xlit_icu_survey.py update --only NAME ...).
+#  (xlit_survey.py update --only NAME ...).
 
 import fcntl
 import hashlib
@@ -73,12 +76,8 @@ def uconv_version(uconv, tag=None):
     return m.group(1) + ('+' + tag if tag else '')
 
 
-def xlit_icu_version(xlit):
-    out = subprocess.run([xlit, '--version'], capture_output=True, text=True).stdout
-    m = re.search(r'^ICU version (\S+)', out, re.M)
-    if m is None:
-        raise RuntimeError('%s --version: no ICU version (built without ICU, or before it reported it)' % xlit)
-    return m.group(1)
+def icu4c_version(runner):
+    return subprocess.run([runner, '--version'], capture_output=True, text=True, check=True).stdout.strip()
 
 
 def icu4j_version(jar):

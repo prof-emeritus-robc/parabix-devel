@@ -2,41 +2,50 @@
 #  Part of the Parabix Project, under the Open Software License 3.0.
 #  SPDX-License-Identifier: OSL-3.0
 
-#  xlit_icu_survey.py: xlit against uconv, ICU4C and ICU4J over every CLDR
-#  transform: times, and the outputs compared.
+#  xlit_survey.py: xlit over every CLDR transform: its plans, compile and run
+#  times, and its outputs compared with those of uconv, ICU4C and ICU4J
+#  (doc/xlit-ICU-comparison.md).  What it shares with icu4j_compare.py is in
+#  xlit_survey_lib.py.
+#
+#  ICU4C and ICU4J apply the CLDR rules of the source tree with ICU4CRun.cpp
+#  and ICU4JRun.java (the same commands: the transforms the rules invoke
+#  registered from their rules first, then the transform made from its rules,
+#  or a built-in by its name).  ICU4CRun is compiled when first needed against
+#  the ICU of --icu4c-prefix (default ~/icu-79.1/install), with --cxx; ICU4JRun
+#  with --javac, against --icu4j-jar; both into <dir>/classes.
 #
 #  The runs of uconv, ICU4C and ICU4J (their times and output digests) are
 #  cached by transform and input in QA/xlit/TestOutput (--cache-dir), a
-#  directory per tool and version (uconv-79.1, ICU4C-78.3, ICU4J-78.3, ...:
-#  the versions of --uconv, of the ICU --xlit loads and of --icu4j-jar; see
-#  icu_run_cache.py): each command takes them from there when there, and runs
-#  them (recording the result) only when not.  The time reported for them is
-#  the least time cached.
+#  directory per tool and version (uconv-79.1+ICU-22413, ICU4C-79.1,
+#  ICU4J-79.1, ...: the versions of --uconv with --uconv-tag, of the ICU of
+#  ICU4CRun and of --icu4j-jar; see icu_run_cache.py): each command takes them
+#  from there when there, and runs them (recording the result) only when not.
+#  The time reported for them is the least time cached.
 #
-#  xlit_icu_survey.py run --out <dir> [--only NAME ...] [--icu-whole-text]
+#  xlit_survey.py run --out <dir> [--only NAME ...] [--icu-whole-text]
 #      Timed.  For each transform xlit lists (--list-transforms), on its 20 MB
 #      input of the perf survey (--inputs, default
 #      QA/xlit/TestData/inputs.json, made by QA/xlit/TestData/xlit_corpora.py):
-#        uconv     uconv -x <name> (the first of the transform's names that
+#        uconv     uconv -x <name> (UTF-8 in and out, uconv's default encoding on
+#                  macOS and in UTF-8 locales; the first of the transform's names that
 #                  uconv knows: ICU's own data for it), wall time;
-#        icu       xlit --use-ICU=<name> --lines <name>: ICU4C applying the
-#                  CLDR rules of the source tree to each line (a text of its
-#                  own), wall time; with --icu-whole-text, without --lines (ICU
-#                  on the whole 20 MB text as one string: minutes for some
-#                  transforms, past --icu-timeout for Any-Hex/*, Any-Name and
-#                  Name-Any);
-#        icu4j     ICU4J (tools/ldml/ICU4JRun.java) applying the same rules to
-#                  each line, as icu4j_compare.py does (the transforms the
-#                  rules invoke registered from their rules first), one JVM,
-#                  wall time;
+#        icu       ICU4C (ICU4CRun) applying the CLDR rules of the source tree
+#                  to each line (a text of its own), wall time; with
+#                  --icu-whole-text, to the whole 20 MB text as one string
+#                  (minutes for some transforms, past --icu-timeout for
+#                  Any-Hex/*, Any-Name and Name-Any);
+#        icu4j     ICU4J (ICU4JRun) applying the same rules to each line, one
+#                  JVM, wall time;
 #        cold      xlit on the first line of the input, with an empty object
 #                  cache of its own (--compile-threads=3 -thread-num=4);
 #        warm      the same again, the kernels now cached;
 #        run_1t    xlit -thread-num=1 on the input less the warm time of
 #                  -thread-num=1 (best of two when under 10 s);
 #        run_4t    the same with -thread-num=4.
-#      Transforms whose xlit --plan needs ICU (for the whole transform or
-#      some of its steps) are skipped.  The outputs are recorded by SHA-256.
+#      Transforms xlit does not implement (Any-BreakInternal: xlit --plan says
+#      ICU applies it) are skipped.  The outputs are recorded by SHA-256.
+#      Each result records the digest of the transform's xlit --plan (its text
+#      kept in <dir>/plans/<name>.txt, '/' as '%'), and its mode.
 #      Each output of run_1t and run_4t (both runs, for best of two) is checked
 #      against the first output of run_1t: one that differs is kept in
 #      <dir>/mismatches as <name>.t<threads>.run<N>.out, with that 1-thread
@@ -46,7 +55,22 @@
 #      Results are appended to <dir>/results.jsonl as each transform is done;
 #      a run interrupted resumes from there (the transform that was
 #      interrupted is surveyed again).
-#  xlit_icu_survey.py run --out <dir> --pass N [--only NAME ...]
+#      Options of run (with or without --pass):
+#        --kernel-counts         record the kernels of each transform
+#                                (xlit --kernel-counts);
+#        --update-changed-plans  survey again only the transforms whose plan
+#                                digest is not that of the result (and the
+#                                transforms without a result), replacing
+#                                their results; a result without a digest
+#                                whose plan return code and mode are those of
+#                                the plan now gets the digest, unsurveyed;
+#        --reference-args ARGS   also the output of xlit with ARGS added
+#                                (untimed, -thread-num=1, in an object cache
+#                                of its own), recorded as xlit.reference with
+#                                "same": whether it is the output of the runs
+#                                (e.g. --reference-args=--utf8-mode=0: the
+#                                features of a change turned off).
+#  xlit_survey.py run --out <dir> --pass N [--only NAME ...]
 #      Timed: one pass of the measurements of a comparison of xlit with uconv
 #      (doc/xlit-ICU-comparison.md), into <dir>/pass<N>.jsonl (resumed the
 #      same way).  For each transform, back to back: uconv run again whatever
@@ -60,7 +84,7 @@
 #      different times are combined by compare and report: the least time of
 #      each measurement over the passes, and an output that differs between
 #      passes reported.
-#  xlit_icu_survey.py update --out <dir> --only NAME ... [--tools T ...] [--icu-whole-text]
+#  xlit_survey.py update --out <dir> --only NAME ... [--tools T ...] [--icu-whole-text]
 #      Timed: runs again, whatever is cached, the uconv, icu (as run makes it)
 #      and icu4j measurements of the transforms named on their inputs of
 #      --inputs, and every other run cached for them whose input file is still
@@ -68,10 +92,10 @@
 #      limits this to some of uconv, icu4c, icu4j.  A run giving the output
 #      cached keeps the least time; one giving another output replaces it
 #      (reported).  For use after a change to the rules or to ICU.
-#  xlit_icu_survey.py fill-icu4j --out <dir>
+#  xlit_survey.py fill-icu4j --out <dir>
 #      Timed: the icu4j measurement of the results made without it (into
 #      <dir>/icu4j.jsonl; resumes the same way).
-#  xlit_icu_survey.py compare --out <dir>
+#  xlit_survey.py compare --out <dir>
 #      Not timed, single-threaded by default (xlit -thread-num=1
 #      --compile-threads=1, in the default object cache; the JVM with one
 #      processor), so it can run in the background; --compare-threads N for
@@ -82,16 +106,23 @@
 #      outputs match (cached, untimed, as the runs of uconv and the ICUs), and for a difference none explains, the number of
 #      lines that differ and the first of them.  Into <dir>/compare.jsonl,
 #      rewritten after each transform; resumes from there.
-#  xlit_icu_survey.py prefill --out <dir> --from <earlier dir> [--stop-at HH:MM]
+#  xlit_survey.py prefill --out <dir> --from <earlier dir> [--stop-at HH:MM]
 #      Not timed, single-threaded (as compare): makes ahead of compare, in the
 #      cache, the runs compare will likely need: ICU4J on each line for each
 #      transform surveyed in <earlier dir>, then the variants of ICU4J that
 #      the compare of <earlier dir> made (icu4j-pieces, icu4j-data,
 #      icu4j-data-pieces; with --uconv-tag, their paragraphs form).  Starts no
 #      run after --stop-at (e.g. before a timed run is due).
-#  xlit_icu_survey.py report --out <dir> --csv PATH
-#      The spreadsheet, one transform per row, and PATH less .csv +
-#      '-codes.txt', the legend of the codes.
+#  xlit_survey.py report --out <dir> [--csv PATH] [--doc PATH]
+#      The distribution of xlit's times (median, 90th percentile, maximum:
+#      cold, warm, the runs of 1 and 4 threads; kernels where recorded).  With
+#      --csv, the spreadsheet, one transform per row, and PATH less .csv +
+#      '-codes.txt', the legend of the codes.  With --doc, the generated parts
+#      of doc/xlit-ICU-comparison.md written into PATH, each between
+#      <!-- comparison:NAME --> and <!-- /comparison:NAME -->: summary (the
+#      passes and the speedups by mode), correctness (the transforms by the
+#      cause of their differences from uconv) and table (one row per
+#      transform).
 #
 #  run, update and fill-icu4j measure times: run them one at a time, with nothing else
 #  running (they refuse to start while compare runs).
@@ -126,52 +157,49 @@ import argparse
 import csv
 import json
 import os
-import re
 import shutil
+import statistics
 import subprocess
 import sys
 import time
 
-HERE = os.path.dirname(os.path.abspath(__file__))
-ROOT = os.path.dirname(os.path.dirname(HERE))
-INPUTS = os.path.join(ROOT, 'QA/xlit/TestData/inputs.json')
-
-
-#  The inputs of an inputs.json, their paths made absolute (relative to its
-#  directory).
-def load_inputs(path):
-    with open(path) as f:
-        inputs = json.load(f)
-    d = os.path.dirname(os.path.abspath(path))
-    for i in inputs.values():
-        i['path'] = os.path.join(d, i['path'])
-    return inputs
-sys.path.insert(0, HERE)
-from icu4j_compare import list_transforms, rule_text, plan_steps, ecma_escape  # noqa: E402
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from icu_run_cache import (RunCache, CACHE_DIR, TOOLS, digest, input_digest,  # noqa: E402
-                           uconv_version, xlit_icu_version, icu4j_version)
+                           uconv_version, icu4c_version, icu4j_version)
+from xlit_survey_lib import (ROOT, INPUTS, ICURunners, build_icu4c_runner, combine_passes,  # noqa: E402
+                             geomean, kernel_count, last_line, list_transforms, load_inputs, load_jsonl,
+                             measure, pass_files, plan_digest, plan_mode, plan_text, save_plan, surveyed,
+                             timed, write_jsonl)
 
 ISSUES_DOC = os.path.join(ROOT, 'doc', 'ICU-uconv-CLDR-issues.md')
 #  The issues of ISSUES_DOC that make ICU differ from the rules: the start of
 #  its item, the transforms it names, and the implementations it affects (the
 #  transforms invoking these are affected too).
 ISSUES = {
-    'icu-filter-carry': dict(heading='The filter of a `::` transform also applies to the `::` transforms',
+    'icu-filter-carry': dict(label='the filter of a `::` transform also applies to the `::` transforms after it',
+        heading='The filter of a `::` transform also applies to the `::` transforms',
                              names=['Han-Latin/Names', 'Hani-Latn', 'Hant-Latn', 'Han-Spacedhan', 'Jpan-Latn'],
                              impl={'icu4c', 'icu4j', 'uconv'}),
-    'icu-backward-order': dict(heading='In the backward direction, ICU puts a `::` transform',
+    'icu-backward-order': dict(label='backward order of `::` transforms',
+        heading='In the backward direction, ICU puts a `::` transform',
                                names=['Spacedhan-Han', 'Bopo-Latn'], impl={'icu4c', 'icu4j', 'uconv'}),
-    'icu4c-global-filter': dict(heading='ICU4C ignores a global filter when the rules make a single rule set',
+    'icu4c-global-filter': dict(label='ICU4C ignores the global filter of a single rule set',
+        heading='ICU4C ignores a global filter when the rules make a single rule set',
                                 names=['Latn-Ethi/SERA'], impl={'icu4c', 'uconv'}),
-    'icu-title': dict(heading='Any-Title is not applied at word boundaries',
+    'icu-title': dict(label='Any-Title not at word boundaries',
+        heading='Any-Title is not applied at word boundaries',
                       names=['Any-Title', 'nl-Title'], impl={'icu4c', 'icu4j', 'uconv'}),
-    'icu-name-labels': dict(heading='ICU writes two of the code point labels of Any-Name differently from the Unicode Standard',
+    'icu-name-labels': dict(label="two of Any-Name's code point labels",
+        heading='ICU writes two of the code point labels of Any-Name differently from the Unicode Standard',
                             names=['Any-Name'], impl={'icu4c', 'icu4j', 'uconv'}),
-    'icu-surrogate-pair-skip': dict(heading='After an escape that completes a surrogate pair, ICU skips the next escape',
+    'icu-surrogate-pair-skip': dict(label='an escape after a surrogate pair skipped',
+        heading='After an escape that completes a surrogate pair, ICU skips the next escape',
                                     names=['Hex-Any/Java', 'Hex-Any/C', 'Hex-Any'], impl={'icu4c', 'icu4j', 'uconv'}),
-    'icu4c-clone-segments': dict(heading='In ICU4C, a copy of a transliterator made from rules keeps stale segment positions',
+    'icu4c-clone-segments': dict(label="ICU4C's copies of transliterators keep stale segment positions",
+        heading='In ICU4C, a copy of a transliterator made from rules keeps stale segment positions',
                                  names=['Kana-Latn'], impl={'icu4c'}),
-    'icu-thai-segmentation': dict(heading='ICU4J and ICU4C segment Thai text differently',
+    'icu-thai-segmentation': dict(label='ICU4J segments Thai text differently',
+        heading='ICU4J and ICU4C segment Thai text differently',
                                   names=['Thai-Latn'], impl={'icu4j'}),
 }
 #  The comparisons of the report: (column, left, right).
@@ -179,93 +207,13 @@ PAIRS = [('xlit vs ICU4C', 'xlit', 'icu4c'), ('xlit vs ICU4J', 'xlit', 'icu4j'),
          ('ICU4J vs ICU4C', 'icu4j', 'icu4c'), ('uconv vs ICU4C', 'uconv', 'icu4c')]
 
 
-def timed(cmd, timeout, out_path=None):
-    #  (seconds, returncode or 'timeout', stderr tail); stdout to out_path or discarded.
-    out = open(out_path, 'wb') if out_path else subprocess.DEVNULL
-    t = time.perf_counter()
-    try:
-        r = subprocess.run(cmd, stdout=out, stderr=subprocess.PIPE, timeout=timeout)
-        rc, err = r.returncode, r.stderr.decode('utf-8', 'replace')[-400:]
-    except subprocess.TimeoutExpired:
-        rc, err = 'timeout', ''
-    dt = time.perf_counter() - t
-    if out_path:
-        out.close()
-    return dt, rc, err
-
-
-def last_line(err):
-    lines = [l for l in err.strip().splitlines() if l.strip()]
-    return lines[-1] if lines else ''
-
-
-#  A measured run of the whole input: its time, output digest and size, or the error.
-#  With keep (a path prefix), the output of each run (both, for best of two) is
-#  checked against the digest ref, or without ref against the first run's: an
-#  output that differs is kept as keep + '.run<N>.out' and listed in
-#  m['differ'].  With hold (a path), the first output, unless kept, is moved
-#  there rather than deleted (the caller deletes or keeps it).
-def measure(cmd, timeout, scratch, best_of_two=False, ref=None, keep=None, hold=None):
-    path = os.path.join(scratch, 'output')
-    path2 = path + '.2'
-    t, rc, err = timed(cmd, timeout, path)
-    if rc != 0:
-        if os.path.exists(path):
-            os.remove(path)
-        return {'error': 'timeout > %d s' % timeout if rc == 'timeout' else '%s: %s' % (rc, last_line(err))}
-    m = {'time': t}
-    m['sha'], m['bytes'] = digest(path)
-    expect = ref or m['sha']
-
-    def check(run, out):
-        sha, size = digest(out)
-        if keep and sha != expect:
-            os.makedirs(os.path.dirname(keep), exist_ok=True)
-            dest = '%s.run%d.out' % (keep, run)
-            shutil.move(out, dest)
-            m.setdefault('differ', []).append({'run': run, 'sha': sha, 'bytes': size, 'file': dest})
-    check(1, path)
-    if best_of_two and t < 10:
-        t2, rc2, _ = timed(cmd, timeout, path2 if keep else None)
-        if rc2 == 0:
-            m['time'] = min(t, t2)
-            if keep:
-                check(2, path2)
-    for p in (path, path2):
-        if os.path.exists(p):
-            if p == path and hold:
-                shutil.move(p, hold)
-            else:
-                os.remove(p)
-    return m
-
-
 def uconv_id(uconv, names, line_file):
     for n in names:
-        r = subprocess.run([uconv, '-f', 'utf-8', '-t', 'utf-8', '-x', n, line_file],
+        r = subprocess.run([uconv, '-x', n, line_file],
                            capture_output=True, timeout=60)
         if r.returncode == 0:
             return n
     return None
-
-
-def load_jsonl(path):
-    if not os.path.exists(path):
-        return []
-    with open(path) as f:
-        return [json.loads(l) for l in f if l.strip()]
-
-
-def write_jsonl(path, rows):
-    tmp = path + '.tmp'
-    with open(tmp, 'w') as f:
-        for r in rows:
-            f.write(json.dumps(r, ensure_ascii=False) + '\n')
-    os.replace(tmp, path)
-
-
-def surveyed(r):
-    return 'skipped' not in r and r['plan_rc'] == 0 and not r.get('icu_steps')
 
 
 #  The lock of a running compare: timed commands do not start while it runs.
@@ -281,136 +229,21 @@ def compare_running(args):
         return None
 
 
-#  ICU4J: the commands of ICU4JRun applying a transform as xlit --use-ICU='.*'
-#  applies it with ICU4C (the transforms its rules invoke registered from their
-#  rules first, depth first, as icu4j_compare.py's plan does), or ICU's own
-#  transform of a name (by_name).
-class ICU4J:
-    #  (Lists the transforms and compiles ICU4JRun.java if it is out of date:
-    #  made by icu4j_of when first needed.)
-    def __init__(self, args):
-        self.args = args
-        self.entries = list_transforms(args.xlit)
-        self.index = {}
-        #  The spellings of a source or target (Hira, Hiragana; Latn, Latin), learnt
-        #  from the names of a transform of the form Source-Target.
-        self.spellings = {}
-        for name, e in self.entries.items():
-            for n in [name] + e['aliases']:
-                self.index.setdefault(n.lower(), name)
-            for a in e['aliases']:
-                if not (re.fullmatch(r'[A-Za-z_]+-[A-Za-z_]+', name) and re.fullmatch(r'[A-Za-z_]+-[A-Za-z_]+', a)):
-                    continue    # (not BCP 47 IDs, variants)
-                for u, v in zip(name.lower().split('-'), a.lower().split('-')):
-                    if u != v:
-                        self.spellings.setdefault(u, {u}).add(v)
-                        self.spellings.setdefault(v, {v}).add(u)
-        for d in ('plans', 'rules'):
-            os.makedirs(os.path.join(args.out, d), exist_ok=True)
-        self.rules_files = {}
-        self.classes = os.path.join(args.out, 'classes')
-        src = os.path.join(HERE, 'ICU4JRun.java')
-        cls = os.path.join(self.classes, 'ICU4JRun.class')
-        if not os.path.exists(cls) or os.path.getmtime(cls) < os.path.getmtime(src):
-            os.makedirs(self.classes, exist_ok=True)
-            subprocess.run([args.javac, '-cp', args.icu4j_jar, '-d', self.classes, src], check=True)
-
-    def lookup(self, id):
-        k = id.lower()
-        if k in self.index:
-            return self.index[k]
-        if '-' not in k and ('any-' + k) in self.index:
-            return self.index['any-' + k]
-        #  An ID mixing spellings (Hira-Latin): each side in each of its spellings.
-        parts = k.split('-', 1)
-        if len(parts) == 2:
-            for a in self.spellings.get(parts[0], {parts[0]}):
-                for b in self.spellings.get(parts[1], {parts[1]}):
-                    if a + '-' + b in self.index:
-                        return self.index[a + '-' + b]
-        return None
-
-    def rules_of(self, name):
-        e = self.entries[name]
-        key = (e['file'], e['backward'])
-        if key not in self.rules_files:
-            p = os.path.join(self.args.out, 'rules', os.path.basename(e['file'])[:-4] +
-                             ('.backward' if e['backward'] else '') + '.txt')
-            with open(p, 'w', encoding='utf-8') as f:
-                f.write(rule_text(e['file']))
-            self.rules_files[key] = p
-        return self.rules_files[key]
-
-    def steps(self, name):
-        return plan_steps(self.args.xlit, self.args.out, name)
-
-    #  The transforms a transform's rules invoke, directly or not (canonical names).
-    def invoked(self, name, seen=None):
-        seen = set() if seen is None else seen
-        for id in self.steps(name):
-            used = self.lookup(id)
-            if used is not None and used not in seen:
-                seen.add(used)
-                if not self.entries[used]['builtin']:
-                    self.invoked(used, seen)
-        return seen
-
-    def commands(self, name, inp, out, mode, by_name=None):
-        if by_name is not None:
-            return ['\t'.join(['NAME', by_name, inp, out, mode])]
-        e = self.entries[name]
-        if e['builtin']:
-            return ['\t'.join(['NAME', name, inp, out, mode])]
-        cmds, registered = [], set()
-
-        def register(entry_name):
-            for id in self.steps(entry_name):
-                used = self.lookup(id)
-                if used is None or self.entries[used]['builtin'] or id in registered:
-                    continue
-                registered.add(id)
-                register(used)
-                cmds.append('\t'.join(['REG', id, '1' if self.entries[used]['backward'] else '0', self.rules_of(used)]))
-
-        register(name)
-        cmds.append('\t'.join(['RULES', name, '1' if e['backward'] else '0', self.rules_of(name), inp, out, mode]))
-        return cmds
-
-    #  The command line running the commands (written to a file in scratch);
-    #  single: on one processor.
-    def java(self, cmds, scratch, single):
-        path = os.path.join(scratch, 'icu4j.cmds')
-        with open(path, 'w', encoding='utf-8') as f:
-            f.write('\n'.join(cmds) + '\n')
-        flags = ['-XX:ActiveProcessorCount=1', '-XX:+UseSerialGC'] if single else []
-        return [self.args.java] + flags + ['-Xss64m', '-cp', self.args.icu4j_jar + os.pathsep + self.classes,
-                                           'ICU4JRun', path]
-
-    #  Runs it: (seconds, error or None).
-    def run(self, cmds, out, scratch, timeout, single):
-        for p in (out, out + '.err'):
-            if os.path.exists(p):
-                os.remove(p)
-        t, rc, err = timed(self.java(cmds, scratch, single), timeout)
-        if rc != 0:
-            return t, 'timeout > %d s' % timeout if rc == 'timeout' else 'java %s: %s' % (rc, last_line(err))
-        if os.path.exists(out + '.err'):
-            e = open(out + '.err').read().strip()
-            os.remove(out + '.err')
-            return t, e
-        return t, None
+#  The ICU runners of a command, made when first needed.
+def runners_of(args):
+    if getattr(args, 'runners', None) is None:
+        args.runners = ICURunners(args)
+    return args.runners
 
 
-#  The ICU4J of a command, made when first needed.
-def icu4j_of(args):
-    if getattr(args, 'icu4j', None) is None:
-        args.icu4j = ICU4J(args)
-    return args.icu4j
-
-
-#  The arguments of the runs of uconv, ICU4C and ICU4J (see icu_run_cache.py).
+#  The arguments of the runs of ICU4C (see icu_run_cache.py; the arguments
+#  of xlit --use-ICU that made them before ICU4CRun), and ICU4CRun's mode.
 def icu4c_args(lines):
     return ['--lines'] if lines else []
+
+
+def icu4c_mode(targs):
+    return 'lines' if '--lines' in targs else 'text'
 
 
 #  The run of uconv, ICU4C or ICU4J for an output of compare (a variant, see
@@ -426,20 +259,21 @@ def variant_run(variant, uid, fixed=False):
     return runs.get(variant)
 
 
-#  A run of uconv, ICU4C (xlit --use-ICU=<name>) or ICU4J (single: on one
+#  A run of uconv, ICU4C (ICU4CRun) or ICU4J (ICU4JRun; single: on one
 #  processor): its time, output digest and size, or the error; the output kept
 #  at keep, else removed.
 def run_tool(args, name, tool, targs, corpus, scratch, timeout, single=False, keep=None):
     out = keep or os.path.join(scratch, 'output')
-    if tool == 'icu4j':
-        by_name = targs[1][len('data='):] if len(targs) > 1 else None
-        icu4j = icu4j_of(args)
-        t, err = icu4j.run(icu4j.commands(name, corpus, out, targs[0], by_name), out, scratch, timeout, single)
-    else:
-        if tool == 'uconv':
-            cmd = [args.uconv, '-f', 'utf-8', '-t', 'utf-8'] + targs + [corpus]
+    if tool in ('icu4c', 'icu4j'):
+        runners = runners_of(args)
+        if tool == 'icu4c':
+            cmds = runners.commands(name, corpus, out, icu4c_mode(targs))
         else:
-            cmd = [args.xlit, '--use-ICU=' + ecma_escape(name)] + targs + [name, corpus]
+            by_name = targs[1][len('data='):] if len(targs) > 1 else None
+            cmds = runners.commands(name, corpus, out, targs[0], by_name)
+        t, err = runners.run(tool, cmds, out, scratch, timeout, single)
+    else:
+        cmd = [args.uconv] + targs + [corpus]   # (UTF-8 in and out: uconv's default here)
         t, rc, e = timed(cmd, timeout, out)
         err = None if rc == 0 else ('timeout > %d s' % timeout if rc == 'timeout' else '%s: %s' % (rc, last_line(e)))
     if err:
@@ -463,7 +297,7 @@ def cached_run(args, name, tool, targs, corpus, scratch, timeout, timed_run=True
         if m is not None:
             return m
     m = run_tool(args, name, tool, targs, corpus, scratch, timeout, single, keep)
-    program = {'uconv': args.uconv, 'icu4c': args.xlit, 'icu4j': args.icu4j_jar}[tool]
+    program = {'uconv': args.uconv, 'icu4c': args.icu4c_runner, 'icu4j': args.icu4j_jar}[tool]
     return args.cache.record(name, tool, targs, corpus, m, timed_run, program, timeout)
 
 
@@ -480,19 +314,24 @@ def measure_icu4j(args, name, corpus, scratch):
     return cached_run(args, name, 'icu4j', ['lines'], corpus, scratch, args.icu_timeout)
 
 
-def survey_one(args, name, entry, inp, scratch):
+#  The survey of a transform (with its xlit --plan, if already made).
+def survey_one(args, name, entry, inp, scratch, plan=None):
     passing = args.pass_number is not None
     corpus = inp['path']
     line = corpus + '.line'
     r = dict(name=name, input=inp['desc'], path=corpus, bytes_in=os.path.getsize(corpus))
-    p = subprocess.run([args.xlit, '--plan', name], capture_output=True, timeout=600)
-    text = (p.stdout + p.stderr).decode('utf-8', 'replace')
-    r['plan_rc'] = p.returncode
-    r['mode'] = next((l.strip()[6:] for l in text.splitlines() if l.strip().startswith('mode: ')), None)
+    rc, text = plan if plan is not None else plan_text(args.xlit, name)
+    save_plan(args.out, name, text)
+    r['plan_rc'] = rc
+    r['plan_digest'] = plan_digest(text)
+    r['mode'] = plan_mode(text)
+    #  (Any-BreakInternal, which xlit does not implement as a transform of its
+    #  own: its plan says ICU applies it.)
     r['icu_steps'] = 'ICU' in text
-    if p.returncode != 0 or r['icu_steps']:
-        #  Not surveyed: ICU applies the transform or some of its steps.
-        r['skipped'] = 'plan needs ICU'
+    if args.kernel_counts:
+        r['kernels'] = kernel_count(args.xlit, name)
+    if rc != 0 or r['icu_steps']:
+        r['skipped'] = 'not implemented by xlit'
         return r
     #  uconv
     uid = cached_uconv_id(args, name, [name] + entry['aliases'], line)
@@ -551,12 +390,33 @@ def survey_one(args, name, entry, inp, scratch):
                 x['t%d' % threads] = m
             if any(x[t].get('differ') for t in ('t1', 't4')) and os.path.exists(ref_out):
                 shutil.move(ref_out, keep + '.t1.ref.out')
+            if args.reference_args and 'sha' in x['t1']:
+                x['reference'] = reference_run(args, name, corpus, scratch, x['t1']['sha'])
         r['xlit'] = x
     finally:
         shutil.rmtree(cache, ignore_errors=True)
         if os.path.exists(ref_out):
             os.remove(ref_out)
     return r
+
+
+#  With --reference-args: the output of xlit with these arguments added (in an
+#  object cache of its own, untimed, -thread-num=1), its digest and whether it
+#  is the output of the survey's runs (sha).
+def reference_run(args, name, corpus, scratch, sha):
+    cache = os.path.join(scratch, 'refcache')
+    shutil.rmtree(cache, ignore_errors=True)
+    os.makedirs(cache)
+    try:
+        cmd = ([args.xlit, '-object-cache-dir=' + cache, '--compile-threads=3', '-thread-num=1']
+               + args.reference_args.split() + [name, corpus])
+        m = measure(cmd, args.compile_timeout + args.run_timeout, scratch)
+    finally:
+        shutil.rmtree(cache, ignore_errors=True)
+    m.pop('time', None)
+    if 'sha' in m:
+        m['same'] = m['sha'] == sha
+    return m
 
 
 def refuse_if_comparing(args):
@@ -570,20 +430,47 @@ def run(args):
     entries = list_transforms(args.xlit)
     inputs = load_inputs(args.inputs)
     path = os.path.join(args.out, 'results.jsonl' if args.pass_number is None else 'pass%d.jsonl' % args.pass_number)
-    done = {r['name'] for r in load_jsonl(path)}
+    rows = load_jsonl(path)
+    index = {r['name']: i for i, r in enumerate(rows)}
     scratch = os.path.join(args.out, 'scratch')
     os.makedirs(scratch, exist_ok=True)
     names = args.only or list(entries)
+    counts = dict(unchanged=0, recorded=0, changed=0, new=0)
     for i, name in enumerate(names):
-        if name in done:
+        if name in index and not args.update_changed_plans:
             continue
         if name not in inputs:
             print('%s: no input in %s; skipped' % (name, args.inputs), file=sys.stderr, flush=True)
             continue
-        r = survey_one(args, name, entries[name], inputs[name], scratch)
+        plan = None
+        if args.update_changed_plans:
+            #  Only the transforms whose plan changed, and new ones.
+            plan = plan_text(args.xlit, name)
+            old = rows[index[name]] if name in index else None
+            if old is not None:
+                if old.get('plan_digest') == plan_digest(plan[1]):
+                    counts['unchanged'] += 1
+                    continue
+                if 'plan_digest' not in old and (old['plan_rc'], old.get('mode')) == (plan[0], plan_mode(plan[1])):
+                    #  (A result from before the digests: its digest recorded.)
+                    old['plan_digest'] = plan_digest(plan[1])
+                    save_plan(args.out, name, plan[1])
+                    write_jsonl(path, rows)
+                    counts['recorded'] += 1
+                    continue
+                print('%s: plan changed' % name, flush=True)
+        r = survey_one(args, name, entries[name], inputs[name], scratch, plan)
         r['when'] = time.strftime('%Y-%m-%d %H:%M:%S')
-        with open(path, 'a') as f:
-            f.write(json.dumps(r, ensure_ascii=False) + '\n')
+        if name in index:
+            rows[index[name]] = r
+            write_jsonl(path, rows)
+            counts['changed'] += 1
+        else:
+            index[name] = len(rows)
+            rows.append(r)
+            with open(path, 'a') as f:
+                f.write(json.dumps(r, ensure_ascii=False) + '\n')
+            counts['new'] += 1
         if 'skipped' in r:
             print('[%d/%d] %s skipped: %s' % (i + 1, len(names), name, r['skipped']), flush=True)
             continue
@@ -600,6 +487,13 @@ def run(args):
             for d in (x.get(t) or {}).get('differ', []):
                 print('    %s run %d: output differs from the 1-thread output (sha %s, %d bytes): kept as %s' % (
                     t, d['run'], d['sha'], d['bytes'], d['file']), flush=True)
+        ref = x.get('reference')
+        if ref is not None and not ref.get('same'):
+            print('    with %s: %s' % (args.reference_args, ref.get('error') or 'output differs (sha %s)' % ref['sha']),
+                  flush=True)
+    if args.update_changed_plans:
+        print('plans: %(changed)d changed, %(new)d new, %(unchanged)d unchanged, '
+              '%(recorded)d unchanged by what was recorded (digest now recorded)' % counts)
 
 
 def update(args):
@@ -658,60 +552,6 @@ def fill_icu4j(args):
                                ensure_ascii=False) + '\n')
         print('[%d/%d] %s icu4j=%s%s' % (i + 1, len(rows), r['name'], m.get('time', m.get('error')),
                                          ' (cached)' if m.get('cached') else ''), flush=True)
-
-
-#  The files of the passes of run --pass in a directory, in order.
-def pass_files(out):
-    found = []
-    for fn in os.listdir(out):
-        m = re.fullmatch(r'pass(\d+)\.jsonl', fn)
-        if m:
-            found.append((int(m.group(1)), os.path.join(out, fn)))
-    return [p for _, p in sorted(found)]
-
-
-#  The passes of a transform combined into one result: the result of the first
-#  pass, with the least time of each measurement over the passes that gave its
-#  output ('passes': their number; 'pass_differ': the measurements whose
-#  output differs between passes).  An xlit run's 'run' is its least wall time
-#  less its least warm time.
-def combine_passes(rows):
-    r = json.loads(json.dumps(rows[0]))
-    r['passes'] = len(rows)
-    if not surveyed(r):
-        return r
-    differ = []
-
-    def least(ms, key):
-        ms = [m for m in ms if isinstance(m, dict) and 'time' in m]
-        if not ms:
-            return None
-        if any(m.get('sha') != ms[0].get('sha') for m in ms):
-            differ.append(key)
-        return min(m['time'] for m in ms if m.get('sha') == ms[0].get('sha'))
-
-    t = least([x.get('uconv') for x in rows], 'uconv')
-    if t is not None:
-        r['uconv']['time'] = t
-    xs = [x.get('xlit') or {} for x in rows]
-    x = r.get('xlit') or {}
-    for k in ('cold', 'warm'):
-        v = [y[k] for y in xs if y.get(k) is not None]
-        if v:
-            x[k] = min(v)
-    for k in ('t1', 't4'):
-        if not isinstance(x.get(k), dict) or 'time' not in x[k]:
-            continue
-        ms = [y.get(k) for y in xs]
-        x[k]['time'] = least(ms, 'xlit ' + k)
-        x[k]['warm'] = min(m['warm'] for m in ms if isinstance(m, dict) and 'warm' in m)
-        x[k]['run'] = max(x[k]['time'] - x[k]['warm'], 0.0)
-        for m in ms[1:]:
-            if isinstance(m, dict) and m.get('differ'):
-                x[k].setdefault('differ', []).extend(m['differ'])
-    if differ:
-        r['pass_differ'] = differ
-    return r
 
 
 #  The results: those of the passes of run --pass combined (when there are
@@ -871,11 +711,11 @@ def line_diff(pa, pb):
 
 #  The issues of ISSUES that account for the differences of a transform: by
 #  implementation, those whose transforms are the transform or invoked by it.
-def issues_of(icu4j, name):
-    involved = {name} | icu4j.invoked(name)
+def issues_of(runners, name):
+    involved = {name} | runners.invoked(name)
     found = []
     for code, issue in ISSUES.items():
-        names = {icu4j.lookup(n) or n for n in issue['names']}
+        names = {runners.lookup(n) or n for n in issue['names']}
         if names & involved:
             found.append(code)
     return found
@@ -904,7 +744,7 @@ def compare(args):
                 index[r['name']] = rec
                 recs.append(rec)
             print('[%d/%d] %s' % (i + 1, len(rows), r['name']), flush=True)
-            rec['issues'] = issues_of(icu4j_of(args), r['name'])
+            rec['issues'] = issues_of(runners_of(args), r['name'])
             o = Outputs(args, r, rec, scratch)
             try:
                 rec['diffs'] = {}
@@ -969,7 +809,7 @@ def prefill(args):
 def report(args):
     rows = load_results(args)
     recs = {r['name']: r for r in load_jsonl(os.path.join(args.out, 'compare.jsonl'))}
-    icu4j = icu4j_of(args)
+    runners = runners_of(args)
     with open(ISSUES_DOC, encoding='utf-8') as f:
         doc = ' '.join(f.read().split())
     for code, issue in ISSUES.items():
@@ -989,11 +829,12 @@ def report(args):
                 out.append('#' + c)
         return out
 
-    with open(args.csv, 'w', newline='', encoding='utf-8') as f:
+    done = []
+    with open(args.csv or os.devnull, 'w', newline='', encoding='utf-8') as f:
         w = csv.writer(f)
-        w.writerow(['transform', 'data file', 'uconv s', '--use-ICU', 'ICU4J s', 'xlit cold s',
+        w.writerow(['transform', 'data file', 'uconv s', 'ICU4C s', 'ICU4J s', 'xlit cold s',
                     'xlit warm s', 'xlit run s (1T)', 'xlit run s (4T)',
-                    'input MB', 'uconv ID'] + [p[0] for p in PAIRS] + ['xlit 1T vs 4T', 'xlit mode'])
+                    'input MB', 'uconv ID'] + [p[0] for p in PAIRS] + ['xlit 1T vs 4T', 'xlit mode', 'kernels'])
         skipped = []
         for r in sorted(rows, key=lambda r: r['name'].lower()):
             if not surveyed(r):
@@ -1001,7 +842,7 @@ def report(args):
                 continue
             rec = recs.get(r['name'], dict(variants={}))
             #  The issues as ISSUES says now (the plans cached by compare).
-            rec['issues'] = issues_of(icu4j, r['name'])
+            rec['issues'] = issues_of(runners, r['name'])
             o = Outputs(args, r, rec)
             res = comparisons(o)
             cells = []
@@ -1014,6 +855,7 @@ def report(args):
                 if code and code != 'identical':
                     code = ' '.join([code] + tags(rec.get('issues', []), left, right))
                 cells.append(code)
+            done.append((r, dict(zip([p[0] for p in PAIRS], cells))))
             x = r.get('xlit', {})
             t1, t4 = x.get('t1'), x.get('t4')
             one_four = '' if not t1 or not t4 or 'sha' not in t1 or 'sha' not in t4 else (
@@ -1023,7 +865,13 @@ def report(args):
                         '%.3f' % x['cold'] if x.get('cold') is not None else x.get('error', ''),
                         '%.3f' % x['warm'] if x.get('warm') is not None else '',
                         t(t1, 'run'), t(t4, 'run'), '%.1f' % (r['bytes_in'] / 1e6),
-                        r.get('uconv_id') or ''] + cells + [one_four] + [r.get('mode') or ''])
+                        r.get('uconv_id') or ''] + cells + [one_four] + [r.get('mode') or '', r.get('kernels', '')])
+    timing_summary([r for r, _ in done])
+    if args.doc:
+        write_doc(args, done, skipped)
+        print('the generated parts of %s written' % args.doc)
+    if not args.csv:
+        return
     legend = os.path.splitext(args.csv)[0] + '-codes.txt'
     with open(legend, 'w', encoding='utf-8') as f:
         text = open(os.path.abspath(__file__), encoding='utf-8').read()
@@ -1032,9 +880,158 @@ def report(args):
         f.write('\nIssues (doc/ICU-uconv-CLDR-issues.md):\n')
         for code, issue in ISSUES.items():
             f.write('  #%s  "%s..."  (%s)\n' % (code, issue['heading'], ', '.join(issue['names'])))
-    print('%d transforms written to %s (codes: %s); compared: %d; skipped (plan needs ICU): %s' % (
+    print('%d transforms written to %s (codes: %s); compared: %d; skipped (not implemented by xlit): %s' % (
         len(rows) - len(skipped), args.csv, legend, sum(1 for r in recs.values() if r.get('done')),
         ', '.join(skipped) or 'none'))
+
+
+#  The distribution of xlit's times (and kernel counts, where recorded) over
+#  the transforms surveyed, as doc/xlit.md "Compile and run times" quotes it.
+def timing_summary(rows):
+    def stats(label, v, digits):
+        v = sorted(x for x in v if x is not None)
+        if v:
+            print('  %-12s median %.*f  90%% %.*f  max %.*f  (%d transforms)' % (
+                label, digits, v[len(v) // 2], digits, v[int(len(v) * .9)], digits, v[-1], len(v)))
+    xs = [r.get('xlit') or {} for r in rows]
+    print('xlit over %d transforms:' % len(rows))
+    stats('cold s', [x.get('cold') for x in xs], 2)
+    stats('warm s', [x.get('warm') for x in xs], 3)
+    for k in ('t1', 't4'):
+        stats('run s (%s)' % k, [(x.get(k) or {}).get('run') for x in xs], 3)
+    stats('kernels', [r.get('kernels') for r in rows], 0)
+
+
+#  The cause of a difference between xlit and uconv, from the code of the
+#  comparison 'xlit vs uconv': (class, issue codes).
+CLASSES = [('identical', 'identical'),
+           ('lines', "lines mode: uconv transliterates each line, ended by any of Unicode's line ends, with its line end"),
+           ('data', "ICU's own data for the transform, not the CLDR rules"),
+           ('data+lines', 'both of these'),
+           ('issue', 'a known ICU issue (doc/ICU-uconv-CLDR-issues.md)'),
+           ('unknown', 'unknown to uconv'),
+           ('unexplained', 'unexplained')]
+
+
+def difference_class(r, code):
+    if code == '':
+        return ('unknown' if 'error' in (r.get('uconv') or {}) else 'unexplained'), []
+    if code == 'identical':
+        return 'identical', []
+    issues = [w[1:] for w in code.split() if w.startswith('#')]
+    if issues:
+        return 'issue', issues
+    if code.startswith('differ'):
+        return 'unexplained', []
+    data = 'uconv=data' in code
+    lines = 'eq--lines' in code or 'paragraphs' in code
+    if data and lines:
+        return 'data+lines', []
+    if data:
+        return 'data', []
+    if lines:
+        return 'lines', []
+    return 'unexplained', []
+
+
+def coarse_mode(r):
+    return (r.get('mode') or '?').split(':')[0]
+
+
+#  The speed of a transform: uconv, cold, warm, 1t, 4t (s), speedup 4t, and
+#  the speedup limit where 4t exceeds twice the warm time of 4 threads.
+def speed(r):
+    x = r.get('xlit') or {}
+    u = (r.get('uconv') or {}).get('time')
+    t1, t4 = (x.get('t1') or {}).get('time'), (x.get('t4') or {}).get('time')
+    w4 = (x.get('t4') or {}).get('warm')
+    sp = u / t4 if u and t4 else None
+    limit = u / (t4 - w4) if u and t4 and w4 is not None and t4 > 2 * w4 else None
+    return dict(uconv=u, cold=x.get('cold'), warm=x.get('warm'), t1=t1, t4=t4, speedup=sp, limit=limit)
+
+
+def replace_section(text, name, body):
+    start, end = '<!-- comparison:%s -->' % name, '<!-- /comparison:%s -->' % name
+    i, j = text.find(start), text.find(end)
+    if i < 0 or j < i:
+        sys.exit('%s: no %s ... %s' % (name, start, end))
+    return text[:i + len(start)] + '\n' + body.rstrip('\n') + '\n' + text[j:]
+
+
+def write_doc(args, done, skipped):
+    f3 = lambda v: '' if v is None else '%.3f' % v
+    f1 = lambda v: '' if v is None else '%.1f' % v
+    speeds = [(r, speed(r)) for r, _ in done]
+    #  summary
+    out = []
+    for i, p in enumerate(pass_files(args.out)):
+        when = sorted(r['when'] for r in load_jsonl(p) if 'when' in r)
+        out.append('- pass %d: %s to %s' % (i + 1, when[0], when[-1][11:16]))
+    out.append('')
+    out.append('| mode | transforms | speedup 4t (geometric mean) | median | least | greatest '
+               '| speedup limit (geometric mean, transforms) | cold (median) | warm (median) |')
+    out.append('|---|---|---|---|---|---|---|---|---|')
+    groups = [('all', speeds)] + [(m, [(r, s) for r, s in speeds if coarse_mode(r) == m])
+                                  for m in sorted({coarse_mode(r) for r, _ in speeds})]
+    for m, g in groups:
+        sp = [s['speedup'] for _, s in g if s['speedup']]
+        lim = [s['limit'] for _, s in g if s['limit']]
+        cold = [s['cold'] for _, s in g if s['cold'] is not None]
+        warm = [s['warm'] for _, s in g if s['warm'] is not None]
+        out.append('| %s | %d | %s | %s | %s | %s | %s (%d) | %s s | %s s |' % (
+            m, len(sp), f1(geomean(sp)), f1(statistics.median(sp)), '%.2f' % min(sp), f1(max(sp)),
+            f1(geomean(lim)), len(lim), '%.2f' % statistics.median(cold), f3(statistics.median(warm))))
+    both = [s for _, s in speeds if s['speedup']]
+    out.append('')
+    out.append('All the transforms both run, one after another: uconv %.0f s, xlit 4t %.0f s (%.1f times as fast).' % (
+        sum(s['uconv'] for s in both), sum(s['t4'] for s in both),
+        sum(s['uconv'] for s in both) / sum(s['t4'] for s in both)))
+    if skipped:
+        out.append('Not measured: %s (§2.1).' % ', '.join(skipped))
+    text = open(args.doc, encoding='utf-8').read()
+    text = replace_section(text, 'summary', '\n'.join(out))
+    #  correctness: each comparison by class, then the issues
+    order = ['identical', 'lines', 'data', 'data+lines', 'issue', 'unknown', 'unexplained']
+    heads = {'identical': 'identical', 'lines': 'lines mode (§2.1.1)', 'data': "ICU's own data",
+             'data+lines': 'both', 'issue': 'ICU issue', 'unknown': 'not available', 'unexplained': 'unexplained'}
+    seen = {}
+    lines = []
+    for col, left, right in PAIRS:
+        counts = dict.fromkeys(order, 0)
+        for r, cells in done:
+            code = cells.get(col, '')
+            c, issues = difference_class(r, code)
+            if code == '' and c == 'unexplained':
+                c = 'unknown'    # (an output one of the two does not have)
+            counts[c] += 1
+            for i in issues:
+                d = seen.setdefault(i, {})
+                d.setdefault(r['name'], set()).update({left, right} - {'xlit'})
+        lines.append((col.replace(' vs ', ' – '), counts))
+    #  (the classes no comparison has left out)
+    order = [c for c in order if any(counts[c] for _, counts in lines)]
+    out = ['| comparison | ' + ' | '.join(heads[c] for c in order) + ' |', '|---' * (len(order) + 1) + '|']
+    out += ['| %s | ' % col + ' | '.join(str(counts[c]) for c in order) + ' |' for col, counts in lines]
+    out += ['', '| ICU issue (doc/ICU-uconv-CLDR-issues.md) | transforms | affects |', '|---|---|---|']
+    impl_names = {'icu4c': 'ICU4C', 'icu4j': 'ICU4J', 'uconv': 'uconv'}
+    for code, issue in ISSUES.items():
+        if code not in seen:
+            continue
+        out.append('| %s | %s | %s |' % (issue['label'], ', '.join(sorted(seen[code], key=str.lower)),
+                                         ', '.join(impl_names[i] for i in ('icu4c', 'icu4j', 'uconv')
+                                                   if i in issue['impl'])))
+    text = replace_section(text, 'correctness', '\n'.join(out))
+    #  table
+    out = ['| transform | input | mode | uconv s | cold s | warm s | 1t s | 4t s | speedup 4t | speedup limit |',
+           '|---|---|---|---|---|---|---|---|---|---|']
+    for r, s in speeds:
+        out.append('| %s | %s | %s | %s | %s | %s | %s | %s | %s | %s |' % (
+            r['name'], os.path.splitext(os.path.basename(r['path']))[0], coarse_mode(r),
+            f3(s['uconv']) or '–', f1(s['cold']), f3(s['warm']), f3(s['t1']), f3(s['t4']),
+            f1(s['speedup']), f1(s['limit'])))
+    text = replace_section(text, 'table', '\n'.join(out))
+    with open(args.doc, 'w', encoding='utf-8') as f:
+        f.write(text)
 
 
 def main():
@@ -1057,6 +1054,7 @@ def main():
     ap.add_argument('--run-timeout', type=int, default=300)
     ap.add_argument('--compare-timeout', type=int, default=1800)
     ap.add_argument('--csv')
+    ap.add_argument('--doc', help='report: the document whose generated parts to write')
     ap.add_argument('--cache-dir', default=CACHE_DIR,
                     help='the caches of the runs of uconv, ICU4C and ICU4J, a directory per tool and version')
     ap.add_argument('--tools', nargs='+', choices=TOOLS, help='update: the tools whose runs to make again')
@@ -1066,6 +1064,14 @@ def main():
     ap.add_argument('--from', dest='from_dir', help='prefill: the earlier survey whose needs to follow')
     ap.add_argument('--stop-at', help='prefill: start no run after this time (HH:MM)')
     ap.add_argument('--pass', dest='pass_number', type=int, help='run: one pass of the comparison with uconv')
+    ap.add_argument('--icu4c-prefix', default=os.path.expanduser('~/icu-79.1/install'),
+                    help='the ICU installation ICU4CRun is built against (<prefix>/include, <prefix>/lib)')
+    ap.add_argument('--cxx', default='c++', help='the C++ compiler of ICU4CRun')
+    ap.add_argument('--kernel-counts', action='store_true', help='run: record the kernels of each transform')
+    ap.add_argument('--update-changed-plans', action='store_true',
+                    help='run: survey again only the transforms whose xlit --plan changed (and new ones)')
+    ap.add_argument('--reference-args',
+                    help='run: also the output with these xlit arguments added (untimed), checked against the runs')
     ap.add_argument('--uconv-tag', help='a tag naming a modified --uconv (e.g. ICU-22413 for a uconv with the fix '
                     'of ICU-22413; also selects its pieces for compare): its runs cached apart from those of the '
                     'uconv of its ICU version')
@@ -1073,8 +1079,13 @@ def main():
     os.makedirs(args.out, exist_ok=True)
     if args.pass_number is not None and args.command != 'run':
         sys.exit('--pass: for run only')
+    args.icu4c_runner = os.path.join(args.out, 'classes', 'ICU4CRun')
+
+    def icu4c():
+        args.icu4c_runner = build_icu4c_runner(args.icu4c_prefix, args.cxx, os.path.join(args.out, 'classes'))
+        return icu4c_version(args.icu4c_runner)
     versions = {'uconv': lambda: uconv_version(args.uconv, args.uconv_tag),
-                'icu4c': lambda: xlit_icu_version(args.xlit), 'icu4j': lambda: icu4j_version(args.icu4j_jar)}
+                'icu4c': icu4c, 'icu4j': lambda: icu4j_version(args.icu4j_jar)}
     args.cache = RunCache(versions, args.cache_dir, refresh=args.only if args.command == 'update' else (),
                           uconv=args.uconv)
     {'run': run, 'update': update, 'fill-icu4j': fill_icu4j, 'compare': compare,

@@ -23937,8 +23937,8 @@ int main(int argc, char *argv[]) {
 
 static int run(int argc, char *argv[]) {
     //  xlit --version: the version of xlit, the CLDR data of the default
-    //  transform directory, the ICU of --use-ICU (read by xlit_icu_survey.py,
-    //  for its run caches by version) and LLVM, then the Parabix lines.
+    //  transform directory, the ICU of --use-ICU and LLVM, then the Parabix
+    //  lines.
     llvm::cl::SetVersionPrinter([](llvm::raw_ostream & outs) {
         outs << "xlit version " << XLIT_VERSION << "\n";
         const std::string dir = ldml::defaultTransformDirectory();

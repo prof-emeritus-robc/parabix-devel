@@ -27,8 +27,8 @@ file(MAKE_DIRECTORY "${WORK}/bin")
 file(GLOB TOOL_RECORDS RELATIVE "${RECORDS}" "${RECORDS}/tool-*.txt")
 string(REGEX REPLACE "tool-([^;]*)\\.txt" "\\1" INSTALLED "${TOOL_RECORDS}")
 foreach(TOOL ${INSTALLED})
-    # The program is the file the tool's record lists in bin (an older
-    # installation may have installed it under another name, e.g., pwc for wc)
+    # The program is the file the tool's record lists in bin, which need not
+    # be named after the tool
     file(STRINGS "${RECORDS}/tool-${TOOL}.txt" FILES REGEX "^@CMAKE_INSTALL_BINDIR@/[^/]+$")
     if(NOT FILES)
         message(FATAL_ERROR "No program in the record of ${TOOL}: ${RECORDS}/tool-${TOOL}.txt")

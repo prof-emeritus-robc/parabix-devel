@@ -6,6 +6,8 @@
 
 #include <ucd/data/PropertyObjects.h>
 #include <string>
+#include <cctype>
+#include <algorithm>
 #include <boost/locale/encoding_utf.hpp>
 #include <sstream>
 #include <llvm/Support/Casting.h>
@@ -105,10 +107,21 @@ const UnicodeSet EnumeratedPropertyObject::GetCodepointSetMatchingPattern(re::RE
     std::memset(aligned + n, 0, m);
     std::vector<uint64_t> matchedEnums = grep(re, aligned, n);
     alloc.deallocate(aligned, 0);
-    const unsigned enumCount = GetEnumCount();
+    // The grep string has one line per value in each of three lists (full names,
+    // short names, aliases), all of the same length: every value, including the
+    // values that group others (gc=L, N, LC, ...), which GetEnumCount leaves out.
+    const unsigned valueCount = property_value_full_names.size();
+    assert (property_value_enum_names.size() == valueCount);
+    assert (property_value_aliases.empty() || property_value_aliases.size() == valueCount);
     UCD::UnicodeSet s;
     for (const auto v : matchedEnums) {
-        s.insert(GetCodepointSet(v % enumCount));
+        const unsigned list = v / valueCount;
+        const unsigned value = v % valueCount;
+        if ((list > 2) || ((list == 2) && property_value_aliases.empty())) continue;
+        // An empty line stands for a value without an alias: not a match.
+        if ((list == 2) && property_value_aliases[value].empty()) continue;
+        if ((list == 1) && property_value_enum_names[value].empty()) continue;
+        s.insert(GetCodepointSet(value));
     }
     return s;
 }
@@ -440,9 +453,14 @@ std::vector<UnicodeSet> & CodePointPropertyObject::GetUTF8deletionBixNum() {
     return u8_deletion_bixnum;
 }
 
+static UnicodeSet looselyNamed(const std::string & name, const bool names, const bool aliases);
+
 const UnicodeSet StringPropertyObject::GetCodepointSet(const std::string & value_spec) {
     if (value_spec.empty()) {
         return mNullCodepointSet;
+    } else if ((getPropertyCode() == na) || (getPropertyCode() == Name_Alias)) {
+        // Names are compared under loose matching (UTS #18 RL2.5, UAX44-LM2).
+        return looselyNamed(value_spec, getPropertyCode() == na, getPropertyCode() == Name_Alias);
     } else {
         UnicodeSet result_set;
         unsigned val_bytes = value_spec.length();
@@ -689,6 +707,96 @@ const std::string & ObsoletePropertyObject::GetPropertyValueGrepString() {
 
 const UnicodeSet ObsoletePropertyObject::GetCodepointSet(const std::string &) {
     report_fatal_error(Twine("Property ") + UCD::getPropertyFullName(the_property) + " is obsolete.");
+}
+
+
+// The loose-matching key of a name (UAX44-LM2): upper case, without white
+// space, underscores or medial hyphens (a hyphen between two letters or digits).
+static std::string looseNameKey(const std::string & name, bool keepHyphens = false) {
+    std::string key;
+    const auto n = name.size();
+    for (size_t i = 0; i < n; ++i) {
+        const unsigned char c = name[i];
+        if ((c == ' ') || (c == '_') || (c == '\t') || (c == '\n') || (c == '\r') || (c == '\f') || (c == '\v')) continue;
+        if ((c == '-') && !keepHyphens && (i > 0) && (i + 1 < n)
+            && std::isalnum(static_cast<unsigned char>(name[i - 1])) && std::isalnum(static_cast<unsigned char>(name[i + 1]))) continue;
+        key.push_back(static_cast<char>(std::toupper(c)));
+    }
+    return key;
+}
+
+static void addNamesMatching(property_t p, const std::string & key, UnicodeSet & result) {
+    StringPropertyObject * obj = cast<StringPropertyObject>(getPropertyObject(p));
+    const auto & cps = obj->GetExplicitCps();
+    for (unsigned i = 0; i < cps.size(); ++i) {
+        if (looseNameKey(obj->GetExplicitValue(i)) == key) result.insert(cps[i]);
+    }
+}
+
+// The codepoints with a name (names: na and the algorithmic names) or a name
+// alias (aliases: Name_Alias) loosely equal to name.
+static UnicodeSet looselyNamed(const std::string & name, const bool names, const bool aliases) {
+    UnicodeSet result;
+    // U+1180 HANGUL JUNGSEONG O-E is told from U+116C HANGUL JUNGSEONG OE by its
+    // medial hyphen, the one exception of UAX44-LM2.
+    if (names && (looseNameKey(name, true) == "HANGULJUNGSEONGO-E")) {
+        result.insert(0x1180);
+        return result;
+    }
+    const std::string key = looseNameKey(name);
+    if (key.empty()) return result;
+    if (aliases) addNamesMatching(Name_Alias, key, result);
+    if (!names) return result;
+    if (key == "HANGULJUNGSEONGOE") {
+        result.insert(0x116C);
+        return result;
+    }
+    addNamesMatching(na, key, result);
+    // Algorithmic names: a prefix and the codepoint in hex, for the assigned
+    // codepoints without an explicit name.  (The hyphen between them is medial,
+    // so it is not in the key.)
+    struct HexNamed {const char * prefix; property_t prop; const char * value; codepoint_t lo; codepoint_t hi;};
+    static const HexNamed hexNamed[] = {
+        {"CJKCOMPATIBILITYIDEOGRAPH", sc, "Han", 0xF900, 0xFAFF},
+        {"CJKCOMPATIBILITYIDEOGRAPH", sc, "Han", 0x2F800, 0x2FA1F},
+        {"CJKUNIFIEDIDEOGRAPH", sc, "Han", 0, UNICODE_MAX},
+        {"TANGUTIDEOGRAPH", sc, "Tangut", 0, UNICODE_MAX},
+        {"KHITANSMALLSCRIPTCHARACTER", sc, "Khitan_Small_Script", 0, UNICODE_MAX},
+        {"NUSHUCHARACTER", sc, "Nushu", 0, UNICODE_MAX},
+        {"EGYPTIANHIEROGLYPH", sc, "Egyptian_Hieroglyphs", 0, UNICODE_MAX}};
+    for (const auto & h : hexNamed) {
+        const std::string prefix(h.prefix);
+        if ((key.size() <= prefix.size()) || (key.compare(0, prefix.size(), prefix) != 0)) continue;
+        const std::string hex = key.substr(prefix.size());
+        if ((hex.size() < 4) || (hex.size() > 6) || (hex.find_first_not_of("0123456789ABCDEF") != std::string::npos)) continue;
+        const codepoint_t cp = static_cast<codepoint_t>(std::stoul(hex, nullptr, 16));
+        if ((cp > UNICODE_MAX) || (cp < h.lo) || (cp > h.hi)) continue;
+        // In the compatibility blocks, the name is CJK COMPATIBILITY IDEOGRAPH-.
+        if ((h.lo == 0) && (h.prop == sc) && (std::string(h.value) == "Han")
+            && (((cp >= 0xF900) && (cp <= 0xFAFF)) || ((cp >= 0x2F800) && (cp <= 0x2FA1F)))) continue;
+        if (!getPropertyObject(h.prop)->GetCodepointSet(h.value).contains(cp)) continue;
+        if (getPropertyObject(gc)->GetCodepointSet("Cn").contains(cp)) continue;
+        const auto & named = cast<StringPropertyObject>(getPropertyObject(na))->GetExplicitCps();
+        if (std::binary_search(named.begin(), named.end(), cp)) continue;
+        result.insert(cp);
+    }
+    // Hangul syllables: HANGUL SYLLABLE and the short names of the jamo.
+    const std::string hangul("HANGULSYLLABLE");
+    if ((key.size() > hangul.size()) && (key.compare(0, hangul.size(), hangul) == 0)) {
+        PropertyObject * jsn = getPropertyObject(JSN);
+        const std::string rest = key.substr(hangul.size());
+        for (codepoint_t s = 0; s < 11172; ++s) {
+            const codepoint_t L = 0x1100 + s / 588, V = 0x1161 + (s % 588) / 28, T = 0x11A7 + s % 28;
+            std::string syl = jsn->GetStringValue(L) + jsn->GetStringValue(V);
+            if (T != 0x11A7) syl += jsn->GetStringValue(T);
+            if (syl == rest) result.insert(0xAC00 + s);
+        }
+    }
+    return result;
+}
+
+UnicodeSet GetCodepointsNamed(const std::string & name) {
+    return looselyNamed(name, true, true);
 }
 
 }

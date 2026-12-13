@@ -399,5 +399,11 @@ public:
     : PropertyObject(p, ClassTypeId::UnsupportedProperty) {}
 };
 
+//  The character named by a name, a name alias or an algorithmic name
+//  (CJK UNIFIED IDEOGRAPH-4E00, HANGUL SYLLABLE GA, ...), compared under the
+//  loose matching of UAX #44 (UAX44-LM2): case, white space, underscores and
+//  medial hyphens are ignored.  Empty if there is no such name.  (UTS #18 RL2.5)
+UnicodeSet GetCodepointsNamed(const std::string & name);
+
 }
 

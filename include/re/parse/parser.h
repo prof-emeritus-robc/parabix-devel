@@ -192,6 +192,9 @@ protected:
 
     virtual RE * extend_item(RE * re);
 
+    // In (?x) mode, skip white space and # comments (to the end of the line).
+    void skip_ignorable();
+
     virtual std::pair<int, int> parse_range_bound();
 
     unsigned parse_int();

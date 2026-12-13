@@ -451,6 +451,14 @@ static cl::opt<bool> FusedLoopSplit("fused-loop-split",
     cl::desc("Split a correction kernel whose While loop has consumers into a loop kernel and a post kernel "
              "(default on; 0 for one kernel)"),
     cl::init(true), cl::cat(XlitStrategyOptions));
+//  In a correction kernel's While loop, the value of an item computed without
+//  the classes of converted subgroups whose outcomes cannot change it (see
+//  relevantClasses; doc/xlit.md §5.2).
+static cl::opt<bool> FusedLoopRelevantClasses("fused-loop-relevant-classes",
+    cl::desc("In a correction kernel's While loop, compute the value of each item of the before contexts only from the "
+             "converted subgroups whose outcomes may give it another value than the other outcomes of their characters "
+             "(default on; 0 from every converted subgroup)"),
+    cl::init(true), cl::cat(XlitStrategyOptions));
 //  For each FusedRules kernel constructed: what the class layer would be (doc/
 //  doc/xlit.md §5.3), one JSON object per line on stderr.
 //  With --kernel-counts, nothing is compiled.
@@ -5301,6 +5309,18 @@ struct FusedRulesConfig {
     //  The case mappings marked in the state given or by the subgroups (see
     //  CaseMapSplit), whose outcomes a correction kernel takes into account.
     std::set<unsigned> marks;
+    //  In a correction kernel, with outcomesKnown: the outcomes of every rule of
+    //  its group (see conversionOutcomes), and the characters that the rules not
+    //  matched against the converted text always change where the subgroups may
+    //  apply (a subgroup without contexts or yields maps them, and neither an
+    //  identity rule nor a string rule may keep them), for relevantClasses.  Not
+    //  in a group with captures, deferred rules or copied captures.
+    //  mayBeKept: the characters that a rule may keep (an identity rule or
+    //  mapping, or a string rule holding them), never given static values (see
+    //  staticItemValues).
+    bool outcomesKnown = false;
+    std::vector<ConversionOutcome> groupOutcomes;
+    UCD::UnicodeSet alwaysMapped, mayBeKept;
     //  Region scope (see RulePipelineBuilder::boundRegions): InText gives the
     //  positions of the regions (runs of 1 bits, not adjacent), and the
     //  contexts are bounded by them.  An item of a context at a distance d from
@@ -6371,6 +6391,417 @@ static SubgroupOutcomes subgroupOutcomes(const FusedRulesConfig & c, const Fused
     return o;
 }
 
+//  The converted subgroups of a correction kernel by their mappings, in the
+//  order of their first subgroups: those with the same mappings (differing in
+//  their contexts) have the same outcomes, so the While loop combines their
+//  decisions before their outcomes (see FusedRules::generatePabloMethod).
+static std::vector<std::vector<size_t>> convertedClasses(const FusedRulesConfig & c) {
+    std::vector<std::vector<size_t>> classes;
+    std::map<std::string, size_t> classIndex;
+    for (size_t g = 0; g < c.subgroups.size(); g++) {
+        const FusedSubgroup & sg = c.subgroups[g];
+        if (!sg.converted) continue;
+        std::string key = sg.caseMaps ? "C" : "";
+        for (const ldml::CharMapping & m : sg.mappings) {
+            key += setKey(m.chars) + ">";
+            for (char32_t ch : m.replacement) key += std::to_string(ch) + ",";
+            key += ";";
+        }
+        const auto f = classIndex.emplace(key, classes.size());
+        if (f.second) classes.emplace_back();
+        classes[f.first->second].push_back(g);
+    }
+    return classes;
+}
+
+//  The value of an outcome w for an item at distance j (as the While loop of a
+//  correction kernel has it): from a character of w (No, Yes), or, where w is
+//  shorter than j, from the item at distance j - |w| before the position
+//  (Before + j - |w|); Unknown with a kept or deleted mark there.
+enum : int {ItemNo = 0, ItemYes = 1, ItemUnknown = 2, ItemBefore = 3};
+static int outcomeItemValue(const std::u32string & w, const ResolvedItem & item, unsigned j) {
+    if (w.size() < j) return ItemBefore + static_cast<int>(j - w.size());
+    const char32_t ch = w[w.size() - j];
+    if (ch == static_cast<char32_t>(ldml::StringRuleKept) || ch == static_cast<char32_t>(ldml::StringRuleDeleted)) return ItemUnknown;
+    return item.chars.contains(static_cast<UCD::codepoint_t>(ch)) ? ItemYes : ItemNo;
+}
+
+//  Whether every text is matched by one of the contexts given (fixed items,
+//  the item adjacent to the position last; no repetitions), its characters
+//  before the position taken from the end, d of them already: a context of d
+//  items or fewer matches; beyond the text, those whose remaining items are all
+//  boundary items do; otherwise every class of characters (the atoms of the
+//  sets of the next items) must be covered by the contexts whose next item
+//  holds it.  False where the analysis would grow too large (budget).
+static bool contextsCoverAll(const std::vector<const FusedContext *> & alive, unsigned d, unsigned & budget) {
+    if (budget == 0) return false;
+    budget--;
+    for (const FusedContext * p : alive) if (p->size() <= d) return true;
+    if (alive.empty()) return false;
+    //  (Beyond the text.)
+    bool beyond = false;
+    for (const FusedContext * p : alive) {
+        if ((*p)[p->size() - 1 - d].star) return false;
+        bool all = true;
+        for (size_t k = 0; k + d < p->size(); k++) all &= (*p)[k].boundary;
+        beyond |= all;
+    }
+    if (!beyond) return false;
+    std::vector<UCD::UnicodeSet> atoms{UCD::UnicodeSet(0, 0x10FFFF)};
+    for (const FusedContext * p : alive) {
+        const UCD::UnicodeSet & set = (*p)[p->size() - 1 - d].chars;
+        std::vector<UCD::UnicodeSet> refined;
+        for (const UCD::UnicodeSet & a : atoms) {
+            UCD::UnicodeSet in = a & set, out = a - set;
+            if (!in.empty()) refined.push_back(std::move(in));
+            if (!out.empty()) refined.push_back(std::move(out));
+        }
+        atoms = std::move(refined);
+        if (atoms.size() > 64) return false;
+    }
+    for (const UCD::UnicodeSet & a : atoms) {
+        std::vector<const FusedContext *> next;
+        for (const FusedContext * p : alive) {
+            if ((*p)[p->size() - 1 - d].chars.intersects(a)) next.push_back(p);
+        }
+        if (!contextsCoverAll(next, d + 1, budget)) return false;
+    }
+    return true;
+}
+
+//  A converted subgroup whose candidates are the positions of its characters
+//  (within the allowed positions) where its after context holds, an item at
+//  most, and that applies there wherever its before context holds: no matches
+//  given, yields or case mappings.
+static bool staticSubgroup(const FusedSubgroup & sg) {
+    if (!sg.converted || sg.match >= 0 || sg.afterMatch >= 0 || !sg.yields.empty() || sg.caseMaps) return false;
+    for (const FusedContext & alt : sg.after) {
+        if (alt.size() > 1 || (alt.size() == 1 && alt[0].star)) return false;
+    }
+    return true;
+}
+
+//  Whether an after context of a subgroup (alternatives of an item at most)
+//  holds where the character after the position is in the atom given (or, with
+//  end, beyond the text).
+static bool afterHolds(const FusedContexts & after, const UCD::UnicodeSet & atom, bool end) {
+    for (const FusedContext & alt : after) {
+        if (alt.empty() || (end ? alt[0].boundary : alt[0].chars.intersects(atom))) return true;
+    }
+    return false;
+}
+
+//  Whether a character is changed by the rules of a correction kernel's group
+//  wherever one of the static subgroups mapping it (see staticSubgroup) is a
+//  candidate.  For the character after it in each atom of their after contexts
+//  (and beyond the text), with the subgroups whose after contexts hold there:
+//  (A) whatever the converted text before it, the before context of such a
+//  subgroup holds, or that of an insertion rule that inserts before it wherever
+//  its before context holds (an after context of the character alone, or of
+//  the character and the atom, no eligibility given, a before context that
+//  needs a character, as none is inserted before the first one, and no
+//  regions); and (B) the text of every insertion rule that may insert before
+//  it alone matches the before context of such a subgroup (the subgroups'
+//  before contexts see the text inserted).  Then one of these subgroups applies
+//  there, and is a candidate.  Conservative (false) where the contexts are not
+//  fixed sequences of sets.  (Memoized by the subgroups and insertion rules
+//  that may apply.)
+static bool alwaysChanged(const FusedRulesConfig & c, UCD::codepoint_t ch, std::map<std::string, bool> & memo) {
+    std::vector<size_t> subs;
+    for (size_t g = 0; g < c.subgroups.size(); g++) {
+        if (!staticSubgroup(c.subgroups[g])) continue;
+        bool maps = false;
+        for (const ldml::CharMapping & m : c.subgroups[g].mappings) maps |= m.chars.contains(ch);
+        if (maps) subs.push_back(g);
+    }
+    if (subs.empty()) return false;
+    //  The insertion rules that may insert before it, and those that may be
+    //  relied on (A), with the sets of the character after it that their after
+    //  contexts need (an empty set: none).
+    std::vector<size_t> may;
+    std::vector<std::pair<size_t, std::vector<FusedItem>>> sure;
+    for (size_t i = 0; i < c.insertions.size(); i++) {
+        const FusedInsertion & ins = c.insertions[i];
+        bool mayInsert = ins.match >= 0;
+        std::vector<FusedItem> next;
+        bool any = false;
+        for (const FusedContext & alt : ins.after) {
+            mayInsert |= alt.empty() || alt.front().star || alt.front().chars.contains(ch);
+            if (alt.empty()) { any = true; continue; }
+            if (alt[0].star || !alt[0].chars.contains(ch) || alt.size() > 2) continue;
+            if (alt.size() == 1) { any = true; continue; }
+            if (alt[1].star) continue;
+            next.push_back(alt[1]);
+        }
+        if (any) next.assign(1, FusedItem{UCD::UnicodeSet(0, 0x10FFFF), true, false});
+        bool needs = !c.region;
+        for (const FusedContext & alt : ins.before) {
+            bool character = false;
+            for (const FusedItem & item : alt) character |= !item.boundary;
+            needs &= character;
+        }
+        if (mayInsert) may.push_back(i);
+        if (!next.empty() && needs && ins.match < 0 && ins.eligible < 0) sure.emplace_back(i, std::move(next));
+    }
+    std::string key;
+    for (size_t g : subs) key += std::to_string(g) + ",";
+    key += "|";
+    for (size_t i : may) key += std::to_string(i) + ",";
+    key += "|";
+    for (const auto & e : sure) key += std::to_string(e.first) + ",";
+    const auto f = memo.find(key);
+    if (f != memo.end()) return f->second;
+    bool & result = memo[key];
+    result = false;
+    //  The atoms of the character after it.
+    std::vector<UCD::UnicodeSet> atoms{UCD::UnicodeSet(0, 0x10FFFF)};
+    auto refine = [&](const UCD::UnicodeSet & set) {
+        std::vector<UCD::UnicodeSet> refined;
+        for (const UCD::UnicodeSet & a : atoms) {
+            UCD::UnicodeSet in = a & set, out = a - set;
+            if (!in.empty()) refined.push_back(std::move(in));
+            if (!out.empty()) refined.push_back(std::move(out));
+        }
+        atoms = std::move(refined);
+    };
+    for (size_t g : subs) {
+        for (const FusedContext & alt : c.subgroups[g].after) if (!alt.empty()) refine(alt[0].chars);
+    }
+    for (const auto & e : sure) for (const FusedItem & item : e.second) refine(item.chars);
+    if (atoms.size() > 64) return result;
+    for (size_t n = 0; n <= atoms.size(); n++) {
+        const bool end = n == atoms.size();
+        const UCD::UnicodeSet & atom = end ? atoms.front() : atoms[n];
+        std::vector<size_t> here;
+        for (size_t g : subs) if (afterHolds(c.subgroups[g].after, atom, end)) here.push_back(g);
+        //  (B)
+        for (size_t i : may) {
+            const std::u32string & t = c.insertions[i].text;
+            bool seen = false;
+            for (size_t g : here) {
+                for (const FusedContext & alt : c.subgroups[g].before) {
+                    if (alt.size() > t.size()) continue;
+                    bool m = true;
+                    for (size_t k = 0; m && k < alt.size(); k++) {
+                        m = !alt[k].star && alt[k].chars.contains(static_cast<UCD::codepoint_t>(t[t.size() - alt.size() + k]));
+                    }
+                    seen |= m;
+                }
+            }
+            if (!seen) return result;
+        }
+        //  (A)
+        std::vector<const FusedContext *> contexts;
+        for (size_t g : here) for (const FusedContext & alt : c.subgroups[g].before) contexts.push_back(&alt);
+        for (const auto & e : sure) {
+            bool holds = false;
+            for (const FusedItem & item : e.second) holds |= end ? item.boundary : item.chars.intersects(atom);
+            if (holds) for (const FusedContext & alt : c.insertions[e.first].before) contexts.push_back(&alt);
+        }
+        unsigned budget = 4096;
+        if (!contextsCoverAll(contexts, 0, budget)) return result;
+    }
+    result = true;
+    return result;
+}
+
+//  The characters of a correction kernel's converted subgroups that are always
+//  changed where a static subgroup mapping them is a candidate (see
+//  alwaysChanged), not those a rule may keep, with all their outcomes in the
+//  group (see conversionOutcomes): the outcomes by character.  Empty without
+//  outcomesKnown, with absolute results or marks for case mappings, or with too
+//  many characters.
+static std::map<UCD::codepoint_t, std::vector<std::u32string>> changedOutcomes(const FusedRulesConfig & c) {
+    std::map<UCD::codepoint_t, std::vector<std::u32string>> outcomes;
+    if (!FusedLoopRelevantClasses || !c.outcomesKnown || c.absolute || !c.marks.empty()) return outcomes;
+    UCD::UnicodeSet chars;
+    for (const FusedSubgroup & g : c.subgroups) {
+        if (!g.converted || g.caseMaps) continue;
+        for (const ldml::CharMapping & m : g.mappings) chars = chars + m.chars;
+    }
+    chars = chars - c.mayBeKept;
+    if (chars.size() > 4096) return outcomes;
+    std::map<std::string, bool> memo;
+    for (const auto & range : chars) {
+        for (UCD::codepoint_t ch = range.first; ch <= range.second; ch++) {
+            if (!alwaysChanged(c, ch, memo)) continue;
+            std::vector<std::u32string> outs;
+            for (const ConversionOutcome & o : c.groupOutcomes) {
+                if (!o.chars.contains(ch)) continue;
+                std::u32string w = o.out;
+                if (o.keptAt >= 0) w.insert(w.begin() + o.keptAt, static_cast<char32_t>(ch));
+                outs.push_back(std::move(w));
+            }
+            if (!outs.empty()) outcomes.emplace(ch, std::move(outs));
+        }
+    }
+    return outcomes;
+}
+
+//  The characters deleted by every outcome (see changedOutcomes): known to be
+//  deleted at the candidates of the static subgroups.
+static UCD::UnicodeSet staticDeletedChars(const FusedRulesConfig & c) {
+    UCD::UnicodeSet deleted;
+    for (const auto & e : changedOutcomes(c)) {
+        bool all = true;
+        for (const std::u32string & w : e.second) all &= w.empty();
+        if (all) deleted.insert(e.first);
+    }
+    return deleted;
+}
+
+//  The static values of the items in a correction kernel's While loop
+//  (static[item][j - 1]: the characters by value, see outcomeItemValue): the
+//  characters always changed (see changedOutcomes) whose outcomes all give the
+//  item at distance j the same value, at the candidates of the static subgroups.  At those positions the value
+//  is known before any decision of the loop: whatever applies there, one of
+//  these outcomes is the character's.  (Not the base outcome, which may leave
+//  the character unchanged until a converted subgroup applies: at these
+//  positions the loop takes the static value, not the one it settles.)
+//  None for run items.
+using StaticItemValues = std::vector<std::vector<std::map<int, UCD::UnicodeSet>>>;
+static StaticItemValues staticItemValues(const FusedRulesConfig & c, const std::vector<ResolvedItem> & items) {
+    StaticItemValues values(items.size());
+    for (size_t x = 0; x < items.size(); x++) values[x].resize(items[x].depth);
+    for (const auto & e : changedOutcomes(c)) {
+        const std::vector<std::u32string> & outs = e.second;
+        for (size_t x = 0; x < items.size(); x++) {
+            if (items[x].run) continue;
+            for (unsigned j = 1; j <= items[x].depth; j++) {
+                const int v = outcomeItemValue(outs.front(), items[x], j);
+                if (v == ItemUnknown) continue;
+                bool same = true;
+                for (size_t i = 1; same && i < outs.size(); i++) same = outcomeItemValue(outs[i], items[x], j) == v;
+                if (same) values[x][j - 1][v].insert(e.first);
+            }
+        }
+    }
+    return values;
+}
+
+//  Whether the outcome of each class of converted subgroups (see
+//  convertedClasses) bears on the value of each resolved item at each distance
+//  j (relevant[class][item][j - 1]) in a correction kernel's While loop.  It
+//  does not where each character of the class's mappings either has a static
+//  value for the item (see staticItemValues), or every outcome the character
+//  may have otherwise (an outcome of a rule of the group, see
+//  conversionOutcomes, or the character unchanged, unless alwaysMapped) gives
+//  the item at distance j the value the class's own outcome does (see
+//  outcomeItemValue: outcomes shorter than j, of the same length, give the
+//  value of the same item further back).  The base outcome at a candidate of
+//  the class (that of the rules not matched against the converted text, or the
+//  character unchanged) is one of these, so the item's value there is the
+//  base's, whatever the class decides: in the loop (settled), the class's term
+//  of the agreement is implied by the base, and its term of the outcome known
+//  adds no position that the base and the other classes do not settle once
+//  these are decided, from the same items before the position (a chain of
+//  positions is decided from its start).  Conservative: every class bears on
+//  every item without outcomesKnown, with absolute results or marks for case
+//  mappings, and a class with case mappings, or for run items.
+static std::vector<std::vector<std::vector<bool>>> relevantClasses(const FusedRulesConfig & c, const std::vector<ResolvedItem> & items,
+                                                                   const std::vector<std::vector<size_t>> & classes,
+                                                                   const StaticItemValues & statics) {
+    std::vector<std::vector<std::vector<bool>>> relevant(classes.size());
+    for (size_t k = 0; k < classes.size(); k++) {
+        relevant[k].resize(items.size());
+        for (size_t x = 0; x < items.size(); x++) relevant[k][x].assign(items[x].depth, true);
+    }
+    if (!FusedLoopRelevantClasses || !c.outcomesKnown || c.absolute || !c.marks.empty()) return relevant;
+    //  Whether every character of a set, as the character of an outcome, gives
+    //  the item value v.
+    auto setGives = [](const UCD::UnicodeSet & set, const ResolvedItem & item, int v) {
+        return v == ItemYes ? (set - item.chars).empty() : (v == ItemNo && !set.intersects(item.chars));
+    };
+    for (size_t k = 0; k < classes.size(); k++) {
+        const FusedSubgroup & g = c.subgroups[classes[k].front()];
+        if (g.caseMaps) continue;
+        for (size_t x = 0; x < items.size(); x++) {
+            const ResolvedItem & item = items[x];
+            if (item.run) continue;
+            for (unsigned j = 1; j <= item.depth; j++) {
+                UCD::UnicodeSet settledChars;
+                for (const auto & e : statics[x][j - 1]) settledChars = settledChars + e.second;
+                bool bears = false;
+                for (const ldml::CharMapping & m : g.mappings) {
+                    const UCD::UnicodeSet chars = m.chars - settledChars;
+                    if (chars.empty()) continue;
+                    const int own = outcomeItemValue(m.replacement, item, j);
+                    if (own == ItemUnknown) { bears = true; break; }
+                    for (const ConversionOutcome & o : c.groupOutcomes) {
+                        if (!o.chars.intersects(chars)) continue;
+                        if (o.keptAt < 0) {
+                            if (outcomeItemValue(o.out, item, j) != own) { bears = true; break; }
+                            continue;
+                        }
+                        //  (The character kept at keptAt, the rest of out around it.)
+                        const unsigned length = static_cast<unsigned>(o.out.size()) + 1;
+                        if (length < j) {
+                            if (ItemBefore + static_cast<int>(j - length) != own) { bears = true; break; }
+                            continue;
+                        }
+                        const unsigned slot = length - j, kept = static_cast<unsigned>(o.keptAt);
+                        if (slot == kept) {
+                            if (own >= ItemBefore || !setGives(o.chars & chars, item, own)) { bears = true; break; }
+                        } else if (outcomeItemValue(std::u32string(1, o.out[slot < kept ? slot : slot - 1]), item, 1) != own) {
+                            bears = true;
+                            break;
+                        }
+                    }
+                    if (bears) break;
+                    //  (Unchanged: the character itself.)
+                    const UCD::UnicodeSet unchanged = chars - c.alwaysMapped;
+                    if (unchanged.empty()) continue;
+                    if (j > 1 ? own != ItemBefore + static_cast<int>(j - 1) : (own >= ItemBefore || !setGives(unchanged, item, own))) {
+                        bears = true;
+                        break;
+                    }
+                }
+                relevant[k][x][j - 1] = bears;
+            }
+        }
+    }
+    return relevant;
+}
+
+//  The relevant classes and static values as a key for a kernel's signature:
+//  empty where every class bears on every item and no item has a static value
+//  (the kernel is then built as without the analysis).
+static std::string relevantClassesKey(const FusedRulesConfig & c) {
+    if (!c.correction || !c.outcomesKnown || !FusedLoopRelevantClasses) return std::string();
+    const std::vector<ResolvedItem> items = resolvedItems(c);
+    const StaticItemValues statics = staticItemValues(c, items);
+    const std::vector<std::vector<std::vector<bool>>> relevant = relevantClasses(c, items, convertedClasses(c), statics);
+    std::string key;
+    bool any = false;
+    for (const auto & byItem : relevant) {
+        for (const auto & byDistance : byItem) {
+            for (bool r : byDistance) {
+                key += r ? '1' : '0';
+                any |= !r;
+            }
+            key += ',';
+        }
+        key += ';';
+    }
+    const UCD::UnicodeSet deleted = staticDeletedChars(c);
+    if (!deleted.empty()) {
+        key += "D" + setKey(deleted);
+        any = true;
+    }
+    key += "S";
+    for (const auto & byItem : statics) {
+        for (const auto & byDistance : byItem) {
+            for (const auto & e : byDistance) {
+                key += std::to_string(e.first) + "=" + setKey(e.second) + ";";
+                any = true;
+            }
+            key += ',';
+        }
+        key += '|';
+    }
+    return any ? key : std::string();
+}
+
 //  The sets of the items of the before contexts matched against the converted
 //  text, for the outcomes of the positions marked for case mappings.
 static std::vector<UCD::UnicodeSet> convertedItemSets(const FusedRulesConfig & c) {
@@ -6461,6 +6892,13 @@ static std::vector<UCD::UnicodeSet> fusedClassSets(const FusedRulesConfig & c) {
         //  The outcomes of the converted subgroups for the items (see the While
         //  loop in FusedRules::generatePabloMethod).
         const std::vector<ResolvedItem> items = resolvedItems(c);
+        //  (And those of the static values and deletions, see staticItemValues.)
+        add(staticDeletedChars(c));
+        for (const auto & byItem : staticItemValues(c, items)) {
+            for (const auto & byDistance : byItem) {
+                for (const auto & e : byDistance) add(e.second);
+            }
+        }
         for (const FusedSubgroup & g : c.subgroups) {
             if (!g.converted) continue;
             const SubgroupOutcomes o = subgroupOutcomes(c, g);
@@ -6998,6 +7436,10 @@ private:
             s += "C";
             if (!FusedRuleIfs) s += "nI";
             if (!FusedLoopConsumers) s += "nC";
+            {
+                const std::string relevant = relevantClassesKey(c);
+                if (!relevant.empty()) s += "Rc" + relevant;
+            }
             if (c.loopPart) s += "P" + std::to_string(c.loopPart);
             appendSet(s, c.replacementChars);
             if (c.groupCoverage) s += "G";
@@ -8649,23 +9091,51 @@ void FusedRules::generatePabloMethod() {
             //  mappings (differing in their contexts) have the same outcomes, so
             //  their decisions are combined before the outcomes are (where one of
             //  them applies; where each does not or has the outcome).
-            std::vector<std::vector<size_t>> classes;
+            //  (The candidates are those of the converted subgroups.)
+            const std::vector<std::vector<size_t>> classes = convertedClasses(mConfig);
+            const size_t numClasses = classes.size();
+            //  The classes whose outcomes bear on each item at each distance (see
+            //  relevantClasses): the others are left out of its value.
+            //  The static values of the items (see staticItemValues), at the
+            //  candidates of the static subgroups (see staticSubgroup): by item and distance,
+            //  the positions with one (staticAt), those known to hold or known not
+            //  to (staticIn), and those holding as the item d further back
+            //  (staticBefore, by d).
+            const StaticItemValues statics = staticItemValues(mConfig, items);
+            const std::vector<std::vector<std::vector<bool>>> relevant = relevantClasses(mConfig, items, classes, statics);
+            struct StaticStreams {
+                PabloAST * at = nullptr;
+                PabloAST * in[2] = {nullptr, nullptr};
+                std::map<unsigned, PabloAST *> before;
+            };
+            std::vector<std::vector<StaticStreams>> staticStreams(items.size());
+            //  (And the positions known to be deleted there, see staticDeletedChars.)
+            PabloAST * staticDeleted = zeroes;
             {
-                std::map<std::string, size_t> classIndex;
+                PabloAST * simpleCand = zeroes;
                 for (size_t g = 0; g < numGroups; g++) {
-                    if (!cand[g]) continue;
-                    std::string key = mConfig.subgroups[g].caseMaps ? "C" : "";
-                    for (const ldml::CharMapping & m : mConfig.subgroups[g].mappings) {
-                        key += setKey(m.chars) + ">";
-                        for (char32_t c : m.replacement) key += std::to_string(c) + ",";
-                        key += ";";
+                    if (cand[g] && staticSubgroup(mConfig.subgroups[g])) simpleCand = pb.createOr(simpleCand, cand[g]);
+                }
+                const UCD::UnicodeSet deletedChars = staticDeletedChars(mConfig);
+                if (!deletedChars.empty() && simpleCand != zeroes) staticDeleted = pb.createAnd(classAt(0, deletedChars), simpleCand);
+                for (size_t x = 0; x < items.size(); x++) {
+                    staticStreams[x].resize(items[x].depth);
+                    for (unsigned j = 1; j <= items[x].depth; j++) {
+                        StaticStreams & ss = staticStreams[x][j - 1];
+                        if (statics[x][j - 1].empty() || simpleCand == zeroes) continue;
+                        ss.at = ss.in[0] = ss.in[1] = zeroes;
+                        for (const auto & e : statics[x][j - 1]) {
+                            PabloAST * const at = pb.createAnd(classAt(0, e.second), simpleCand);
+                            ss.at = pb.createOr(ss.at, at);
+                            if (e.first == ItemYes || e.first == ItemNo) {
+                                ss.in[e.first] = pb.createOr(ss.in[e.first], at);
+                            } else {
+                                ss.before[static_cast<unsigned>(e.first - ItemBefore)] = at;
+                            }
+                        }
                     }
-                    const auto f = classIndex.emplace(key, classes.size());
-                    if (f.second) classes.emplace_back();
-                    classes[f.first->second].push_back(g);
                 }
             }
-            const size_t numClasses = classes.size();
             //  (--fused-statement-report: the analysis of loopConsumers.)
             if (LLVM_UNLIKELY(attr.on) && part != 2) {
                 std::string out;
@@ -9010,11 +9480,13 @@ void FusedRules::generatePabloMethod() {
                 };
                 //  The positions known to have an outcome: of the subgroup that
                 //  applies, or of all the possible ones (given for each class, and
-                //  for the base).
+                //  for the base; a class not given, nullptr, does not bear on it,
+                //  see relevantClasses).
                 auto settled = [&](const std::vector<PabloAST *> & byClass, PabloAST * base) {
                     PabloAST * any = zeroes;
                     PabloAST * all = base;
                     for (size_t c = 0; c < numClasses; c++) {
+                        if (byClass[c] == nullptr) continue;
                         any = wb.createOr(any, wb.createAnd(TC[c], byClass[c]));
                         all = wb.createAnd(all, wb.createOr(RC[c], byClass[c]));
                     }
@@ -9044,7 +9516,7 @@ void FusedRules::generatePabloMethod() {
                 //  The positions known to be deleted.
                 std::vector<PabloAST *> cDel(numClasses);
                 for (size_t c = 0; c < numClasses; c++) cDel[c] = classAt(0, mappingLengthChars(outcomesOf[c].literal, 0));
-                PabloAST * const delChar = withStrings(settled(cDel, baseDeleted), [&](size_t k) {
+                PabloAST * const delChar = withStrings(wb.createOr(settled(cDel, baseDeleted), staticDeleted), [&](size_t k) {
                     return covers[k].stat ? staticModel(covers[k]).deleted : constant(covers[k].result.empty());
                 });
                 //  The positions known to be passed over by each run item.
@@ -9085,9 +9557,17 @@ void FusedRules::generatePabloMethod() {
                 if (LLVM_UNLIKELY(attr.on)) {
                     unsigned values = 0;
                     for (const ResolvedItem & item : items) values += 2 * item.depth;
+                    size_t pairs = 0, bearing = 0;
+                    for (const auto & byItem : relevant) {
+                        for (const auto & byDistance : byItem) {
+                            pairs += byDistance.size();
+                            bearing += std::count(byDistance.begin(), byDistance.end(), true);
+                        }
+                    }
                     errs() << getName() << ": " << items.size() << " resolved items, " << values << " item values (item, "
                            << "known in or out, distance), " << covers.size() << " string covers, " << numClasses
-                           << " subgroup classes\n";
+                           << " subgroup classes; " << bearing << " of the " << pairs
+                           << " (class, item, distance) bearing on the item (see relevantClasses)\n";
                 }
                 for (size_t x = 0; x < items.size(); x++) {
                     attr.mark("state update: item values", static_cast<long>(-2 - static_cast<long>(x)));
@@ -9099,8 +9579,10 @@ void FusedRules::generatePabloMethod() {
                             //  a run item passing over at distance 1: as before it).
                             PabloAST * base = wb.createOr(baseValue(wb, x, j, in, k), wb.createAnd(baseDeleted, K[j - 1]));
                             if (items[x].run && j == 1) base = wb.createOr(base, wb.createAnd(baseThrough(x), K[0]));
-                            std::vector<PabloAST *> byClass(numClasses);
-                            for (size_t c = 0; c < numClasses; c++) byClass[c] = outcomeOf(c, x, j, in);
+                            std::vector<PabloAST *> byClass(numClasses, nullptr);
+                            for (size_t c = 0; c < numClasses; c++) {
+                                if (relevant[c][x][j - 1]) byClass[c] = outcomeOf(c, x, j, in);
+                            }
                             auto stringValue = [&](size_t q) -> PabloAST * {
                                 if (!covers[q].stat) return resultValue(covers[q].result, x, j, in);
                                 //  (As the base: deleted, the item before it; passed over by
@@ -9110,8 +9592,16 @@ void FusedRules::generatePabloMethod() {
                                 if (items[x].run && j == 1) v = wb.createOr(v, wb.createAnd(modelThrough(md, x), K[0]));
                                 return v;
                             };
+                            PabloAST * value = withStrings(settled(byClass, base), stringValue);
+                            //  (At the positions with a static value, that value.)
+                            const StaticStreams & ss = staticStreams[x][j - 1];
+                            if (ss.at) {
+                                PabloAST * v = ss.in[in];
+                                for (const auto & b : ss.before) v = wb.createOr(v, wb.createAnd(b.second, K[b.first - 1]));
+                                value = wb.createOr(wb.createAnd(value, wb.createNot(ss.at)), v);
+                            }
                             Var * const C = vars[x].C[in][j - 1];
-                            newY.emplace_back(C, wb.createOr(C, withStrings(settled(byClass, base), stringValue)));
+                            newY.emplace_back(C, wb.createOr(C, value));
                         }
                     }
                 }
@@ -14440,6 +14930,34 @@ Staged RulePipelineBuilder::conversionGroup(const ldml::TransformStep & step, St
     //  (see exactFusedYields); otherwise against the text as it is.
     auto prioritized = [&](size_t r) {return r < step.stringPriority.size() && !step.stringPriority[r].empty();};
     auto yields = [&](size_t g) {return g < step.subgroupPriority.size() && !step.subgroupPriority[g].empty();};
+    //  A correction kernel's outcomes of the group (see FusedRulesConfig::
+    //  outcomesKnown): not with rules whose outcomes conversionOutcomes does not
+    //  give exactly (captures, deferred rules, copied captures).  Always mapped:
+    //  the characters of the subgroups without contexts or yields, but not those an
+    //  identity rule keeps or a string rule may hold (it may keep them).
+    auto setOutcomes = [&](FusedRulesConfig & c) {
+        if (!step.captureReplacements.empty() || !step.deferred.empty() || !step.copyCaptures.empty()) return;
+        UCD::UnicodeSet always, unchanged;
+        for (size_t g = 0; g < step.subgroups.size(); g++) {
+            const ldml::CharMapSubgroup & s = step.subgroups[g];
+            unchanged = unchanged + s.kept;
+            for (const ldml::CharMapping & m : s.mappings) {
+                if (m.replacement.size() == 1 && m.chars.contains(static_cast<UCD::codepoint_t>(m.replacement[0]))) {
+                    unchanged.insert(static_cast<UCD::codepoint_t>(m.replacement[0]));
+                }
+            }
+            if (s.before || s.after || s.engineBefore || s.engineAfter || yields(g)) continue;
+            for (const ldml::CharMapping & m : maps[g]) always = always + m.chars;
+        }
+        for (const ldml::StringRule & sr : step.stringRules) {
+            for (const UCD::UnicodeSet & set : sr.text) unchanged = unchanged + set;
+            unchanged = unchanged + sr.run;
+        }
+        c.outcomesKnown = true;
+        c.groupOutcomes = outcomes;
+        c.alwaysMapped = always - unchanged;
+        c.mayBeKept = unchanged;
+    };
     //  An earlier rule as a FusedYield, if its contexts are fused contexts.
     auto fusedYield = [&](const ldml::ConversionRule * e, FusedYield & y) -> bool {
         for (size_t r = 0; r < numStringRules; r++) {
@@ -15509,6 +16027,7 @@ Staged RulePipelineBuilder::conversionGroup(const ldml::TransformStep & step, St
         for (const ConversionOutcome & o : outcomes) {
             config.replacementChars = config.replacementChars + o.resultChars();
         }
+        setOutcomes(config);
         //  The string matches selected sequentially, in the While loop of one
         //  correction kernel (see FusedRulesConfig::sequential), which decides all
         //  the string rules; in a group with more string rules than
@@ -16206,6 +16725,7 @@ Staged RulePipelineBuilder::conversionGroup(const ldml::TransformStep & step, St
             for (const ConversionOutcome & o : outcomes) {
                 correction.replacementChars = correction.replacementChars + o.resultChars();
             }
+            setOutcomes(correction);
             applyFused(std::move(correction), allowed);
         }
     }

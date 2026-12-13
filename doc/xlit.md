@@ -350,6 +350,30 @@ itself):
   `--fused-loop-split`, the kernel is a loop kernel (state out as `LoopState`)
   and a post kernel, which can have LocalCarries and so run on concurrent
   segments.
+- **Relevant classes and static values** (`--fused-loop-relevant-classes`;
+  `relevantClasses`, `staticItemValues`). A character is *always changed* where
+  a converted subgroup mapping it is a candidate (`alwaysChanged`) if, for each
+  character that may follow it, the before contexts of these subgroups, with
+  those of the insertion rules that may insert before it, match every converted
+  text. Each insertion's text must also match a subgroup's context, since the
+  contexts see the inserted text. The contexts are compared as fixed sequences
+  of sets, including the text start. If every outcome of such a character
+  (`conversionOutcomes`) gives an item at a distance the same value, that value
+  is set before the loop, at those candidates. It is a constant, or the same
+  item further back for outcomes shorter than the distance. A character deleted
+  by every outcome is known deleted there. The loop takes these values, not the
+  ones it settles from the base outcome, which leaves the character unchanged
+  until a converted subgroup applies. An item's value then leaves out each class
+  of converted subgroups whose characters have static values, or whose other
+  outcomes all give the value the base gives. The other outcomes are the
+  group's, and the character unchanged unless a subgroup without contexts or
+  yields always maps it.
+
+  ConjoiningJamo-Latin: 93 of 1,581 (class, item, distance) remain. The loop
+  goes from 16,291 statements to 7,394, and from 5.8 to 4.7 iterations per
+  stride. The run takes 0.43 s instead of 0.68 s with 3 threads, and 0.55 s
+  instead of 0.77 s with 1. Hang-Latn and Jamo-Latn gain 10–20%. No other
+  transform's kernels change.
 - **Rule Ifs** (`--fused-rule-ifs`): each string rule decided in the loop within an
   If on its candidates, its cover setup too.
 - **Insertion rules** in such a group insert after the converted text of their

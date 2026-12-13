@@ -356,29 +356,81 @@ def caseFoldRangeMap(casemap):
 
 
 
+# The fold that an entry of the generated table gives cp, as caseInsensitiveInsertRange
+# (in foldLogic) computes it: an entry (lo, hi, offset) with a positive offset and more
+# than offset codepoints alternates subranges of +offset and -offset; otherwise every
+# codepoint gets +offset.
+def projectFold(cp, lo, hi, offset):
+   if offset > 0 and lo + offset <= hi:
+      return cp + offset if ((cp - lo) // offset) % 2 == 0 else cp - offset
+   return cp + offset
+
+# The longest prefix (lo, h, offset) of a range of caseFoldRangeMap whose folds, as the
+# table computes them, are all case folds; None if not even (lo, lo+1, offset) is.
+def validRangePrefix(casemap, lo, hi, offset):
+   best = None
+   for h in range(lo + 1, hi + 1):
+      if all(projectFold(cp, lo, h, offset) in casemap[cp] for cp in range(lo, h + 1)):
+         best = (lo, h, offset)
+   return best
+
+# Disjoint ranges covering the most codepoints (weighted interval scheduling).
+def selectDisjointRanges(ranges):
+   ranges = sorted(ranges, key=lambda r: r[1])
+   import bisect
+   his = [r[1] for r in ranges]
+   best = [(0, [])]
+   for k, (lo, hi, offset) in enumerate(ranges):
+      p = bisect.bisect_left(his, lo, 0, k)   # ranges[0:p] end before lo
+      take = (best[p][0] + hi - lo + 1, best[p][1] + [(lo, hi, offset)])
+      best.append(take if take[0] > best[k][0] else best[k])
+   return best[-1][1]
+
+# Check the table against the case closure map, by the lookup of foldLogic:
+# entries sorted by range_lo, each range [range_lo, next range_lo), and every
+# fold of every codepoint given exactly.
+def checkFoldEntries(casemap, entries):
+   los = [e[0] for e in entries]
+   assert los == sorted(los) and len(set(los)) == len(los), "fold entries out of order"
+   import bisect
+   for cp in set(casemap.keys()) | {p[0] for e in entries for p in e[2]}:
+      k = bisect.bisect_right(los, cp) - 1
+      lo, offset, pairs = entries[k]
+      hi = los[k + 1] - 1
+      got = set()
+      if offset != 0: got.add(projectFold(cp, lo, hi, offset))
+      got |= {t for (c, t) in pairs if c == cp}
+      expected = set(casemap.get(cp, []))
+      assert got == expected, "case fold of 0x%x: table gives %s, expected %s" % (cp, sorted(got), sorted(expected))
+
 def genFoldEntryData(casemap):
    rMap = caseFoldRangeMap(casemap)
-   individuals = [(m[0],m[0]+m[2]) for m in rMap if m[0] == m[1]]
-   ranges = [m for m in rMap if m[0] != m[1]]
+   candidates = []
+   for (lo, hi, offset) in rMap:
+      if lo != hi:
+         r = validRangePrefix(casemap, lo, hi, offset)
+         if r: candidates.append(r)
+   ranges = sorted(selectDisjointRanges(candidates))
+   covered = set()
+   for (lo, hi, offset) in ranges:
+      for cp in range(lo, hi + 1): covered.add((cp, projectFold(cp, lo, hi, offset)))
+   individuals = sorted({(cp, f) for cp in casemap for f in casemap[cp]} - covered)
+   entries = []   # (range_lo, offset, pairs)
    last_hi = -1
-   generated = "const FoldEntry foldTable[foldTableSize] = {\n"
-   foldTableSize = 0
    for (lo, hi, offset) in ranges:
       if lo != last_hi + 1:
-         pairs = ["{0x%x, 0x%x}" % (m[0], m[1]) for m in individuals if m[0]>last_hi and m[0]< lo]
-         generated += "  {0x%x, 0, {" % (last_hi + 1) + cformat.multiline_fill(pairs) + "}},\n"
-         foldTableSize += 1
+         entries.append((last_hi + 1, 0, [m for m in individuals if m[0] > last_hi and m[0] < lo]))
+      entries.append((lo, offset, [m for m in individuals if m[0] >= lo and m[0] <= hi]))
       last_hi = hi
-      pairs = ["{0x%x, 0x%x}" % (m[0], m[1]) for m in individuals if m[0]>=lo and m[0]<= hi]
-      generated += "  {0x%x, %i, {" % (lo, offset) + cformat.multiline_fill(pairs) + "}},\n"
-      foldTableSize += 1
    if last_hi != 0x10FFFF:
-      pairs = ["{0x%x, 0x%x}" % (m[0], m[1]) for m in individuals if m[0]>last_hi]
-      generated += "  {0x%x, 0, {" % (last_hi + 1) + cformat.multiline_fill(pairs) + "}},\n"
-      foldTableSize += 1
+      entries.append((last_hi + 1, 0, [m for m in individuals if m[0] > last_hi]))
+   entries.append((0x110000, 0, []))
+   checkFoldEntries(casemap, entries)
+   generated = "const FoldEntry foldTable[foldTableSize] = {\n"
+   for (lo, offset, pairs) in entries[:-1]:
+      generated += "  {0x%x, %i, {" % (lo, offset) + cformat.multiline_fill(["{0x%x, 0x%x}" % m for m in pairs]) + "}},\n"
    generated += "  {0x110000, 0, {}}};"
-   foldTableSize += 1
-   generated = "\nconst int foldTableSize = %s;\n\n" % foldTableSize  + generated
+   generated = "\nconst int foldTableSize = %s;\n\n" % len(entries)  + generated
    return generated
 
 foldDeclarations = r"""

@@ -17,10 +17,10 @@
 #include <kernel/core/kernel_builder.h>
 #include <kernel/core/streamset.h>
 #include <toolchain/toolchain.h>
+#include <toolchain/filter_regex.h>
 #include <llvm/IR/Module.h>
 #include <llvm/Support/ErrorHandling.h>
 #include <pablo/ast/branch.h>
-#include <boost/regex.hpp>
 #include <sys/stat.h>
 #include <fcntl.h>
 #include <llvm/Support/raw_ostream.h>
@@ -257,7 +257,7 @@ bool PabloKernel::hasLocalCarries() const {
 }
 
 bool countsWhileIterations(const std::string & kernelName) {
-    return !PabloCountWhileRegEx.empty() && boost::regex_search(kernelName, boost::regex(PabloCountWhileRegEx));
+    return !PabloCountWhileRegEx.empty() && codegen::compileFilterRegex(PabloCountWhileRegEx, "pablo-count-while-iterations").match(kernelName);
 }
 
 /** ------------------------------------------------------------------------------------------------------------- *

@@ -28,7 +28,6 @@ enable_testing()
 ###   Build Options   ###
 
 option(USE_ADDRESS_SANITIZER "Enables use of address sanitizer in debug mode if available" OFF)
-option(ENABLE_ICU "Enable ICU support if available" ON)
 option(ENABLE_PAPI "Enable PAPI support if available" OFF)
 option(REPORT_PAPI_TESTS "Report PAPI testing results" OFF)
 option(LLVM_PATH "LLVM root directory")
@@ -201,35 +200,18 @@ else()
 endif()
 set(Boost_USE_MULTITHREADED OFF)
 set(Boost_USE_STATIC_RUNTIME OFF)
-find_package(Boost 1.61 REQUIRED COMPONENTS filesystem iostreams regex)
+# Only Boost.Filesystem is compiled; the rest of Boost used is header-only.
+find_package(Boost 1.61 REQUIRED COMPONENTS filesystem)
 message(STATUS "Found Boost_LIBRARY_DIRS: ${Boost_LIBRARY_DIRS}")
 include_directories("${Boost_INCLUDE_DIRS}")
 link_directories(${Boost_LIBRARY_DIRS})
 
-###   Import Dependency: ICU   ###
-
-if (ENABLE_ICU)
-    if(APPLE)
-        execute_process(
-            COMMAND brew --prefix icu4c
-            OUTPUT_STRIP_TRAILING_WHITESPACE
-            OUTPUT_VARIABLE BREW_ICU_ROOT
-            ERROR_QUIET
-        )
-        if(BREW_ICU_ROOT)
-            set(ICU_ROOT "${BREW_ICU_ROOT}")
-            message(STATUS "Found ICU: ${ICU_ROOT}")
-        endif()
-    endif()
-endif()
-
 ###   Static Boost: its dependencies   ###
 
 if(Boost_USE_STATIC_LIBS)
-    # Static Boost libraries name their own dependencies (e.g., iostreams'
-    # bz2, lzma, z and zstd, regex's ICU) without a directory, which the
-    # linker may not search (e.g., Homebrew's lib, or ICU's); give the ones
-    # found in full.
+    # Static Boost libraries may name their own dependencies without a
+    # directory, which the linker may not search (e.g., Homebrew's lib);
+    # give the ones found in full.
     foreach(LIB ${Boost_LIBRARIES})
         if(NOT TARGET ${LIB})
             continue()
@@ -241,7 +223,7 @@ if(Boost_USE_STATIC_LIBS)
         set(RESOLVED "")
         foreach(DEP ${DEPS})
             if(DEP MATCHES "^[A-Za-z0-9_+.]+$" AND NOT TARGET ${DEP})
-                find_library(PARABIX_BOOST_DEP_${DEP} ${DEP} HINTS ${ICU_ROOT}/lib)
+                find_library(PARABIX_BOOST_DEP_${DEP} ${DEP})
                 if(PARABIX_BOOST_DEP_${DEP})
                     set(DEP ${PARABIX_BOOST_DEP_${DEP}})
                 elseif(NOT DEP MATCHES "^(pthread|rt|dl|m|c)$")
@@ -258,8 +240,7 @@ if(Boost_USE_STATIC_LIBS)
         string(REPLACE ";" " " MISSING "${PARABIX_BOOST_DEPS_MISSING}")
         message(FATAL_ERROR
             "The static Boost libraries need libraries that are not installed: ${MISSING}\n"
-            "Install their development packages (e.g., libbz2-dev liblzma-dev libzstd-dev on "
-            "Debian and Ubuntu; bzip2-devel xz-devel libzstd-devel on Fedora), or link Boost "
+            "Install their development packages, or link Boost "
             "dynamically with -DPARABIX_STATIC_BOOST=OFF (the installed tools then depend on "
             "the Boost libraries of this machine).")
     endif()

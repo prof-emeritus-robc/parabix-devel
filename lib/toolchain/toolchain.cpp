@@ -4,6 +4,7 @@
  */
 
 #include <toolchain/toolchain.h>
+#include <toolchain/filter_regex.h>
 #include <ucd/core/UCD_Config.h>
 #include <llvm/Support/CommandLine.h>
 #include <llvm/Support/FileSystem.h>
@@ -17,6 +18,7 @@
 #include <llvm/ADT/StringRef.h>
 #include <boost/algorithm/string.hpp>
 #include <boost/interprocess/mapped_region.hpp>
+#include <mutex>
 #include <thread>
 #include <cstdlib>
 #include <map>
@@ -240,6 +242,21 @@ std::string ShowIRFilter = "";
 static cl::opt<std::string, true> ToShowIRFilerOption("ToShow", cl::location(ShowIRFilter), cl::ValueOptional,
   cl::desc("Regex filter to choose which kernels to display when showing LLVM IR"),
   cl::value_desc("regex"), cl::cat(JIT_InfoOptions));
+
+Regex compileFilterRegex(StringRef pattern, StringRef optionName) {
+    Regex re(pattern);
+    std::string error;
+    if (LLVM_UNLIKELY(!re.isValid(error))) {
+        // Kernels are compiled on several threads: the first to get here
+        // reports the error and exits, the others wait (never unlocked).
+        // _Exit: static destructors would run under the other threads.
+        static std::mutex reporting;
+        reporting.lock();
+        errs() << "Invalid regular expression for -" << optionName << ": " << pattern << " (" << error << ")\n";
+        std::_Exit(EXIT_FAILURE);
+    }
+    return re;
+}
 
 
 std::string ThreadLocalPermittedOptions = "";

@@ -19,7 +19,7 @@ generated.
 | `research/tools/editd` | `editd` | Approximate matching: finds the occurrences of one or more patterns (`-e`, or `-f` for a file of patterns) within edit distance `--edit-dist` (default 2). |
 | `research/tools/hashdemo` | `hashdemo` | Computes bit-stream hashes of the six-byte words of its input and enters them in a hash table, which it prints. |
 | `research/tools/json` | `json` | Validates JSON, reporting the errors found (`--show-lines` gives their line numbers); `--to-csv` prints equivalent CSV.  Reads `json.pablo` at run time. |
-| `research/tools/lex` | `tokenizer` | A GPT-2 byte-level BPE tokenizer, with HuggingFace-style normalizers and pre-tokenizers.  Requires ICU.  Its design, validation and benchmarks are described in `research/tools/lex/README.md` and `research/tools/lex/tokenizer-test/README.md`. |
+| `research/tools/lex` | `tokenizer` | A GPT-2 byte-level BPE tokenizer, with HuggingFace-style normalizers and pre-tokenizers.  Requires ICU (without it, `tokenizer` is not configured).  Its design, validation and benchmarks are described in `research/tools/lex/README.md` and `research/tools/lex/tokenizer-test/README.md`. |
 | `research/tools/xml` | `xml` | Checks the well-formedness of an XML document; the errors found are its only output, on the standard error.  Reads `xml.pablo` at run time. |
 | `research/tools/ztf8` | `ztf-runs`, `ztf-hash`, `ztf1` | Experimental compression of UTF-8 text by replacing repeated words with codes (ZTF); `-d` decompresses.  `ztf1` reads `ztf1.pablo` at run time. |
 

@@ -5,11 +5,11 @@
 #include <kernel/pipeline/program_builder.h>
 #include <llvm/IR/Module.h>
 #include <toolchain/toolchain.h>
+#include <toolchain/filter_regex.h>
 #include <objcache/object_cache.h>
 #include <llvm/Support/raw_ostream.h>
 
 #include <llvm/IR/Verifier.h>
-#include <boost/regex.hpp>
 
 #include <llvm/Analysis/AliasAnalysis.h>
 #include <llvm/Analysis/AssumptionCache.h>
@@ -197,11 +197,12 @@ public:
 
 class TracePass : public PassInfoMixin<TracePass> {
 public:
-    TracePass(KernelBuilder & b) : b(b), TraceFilter(codegen::TraceOption) {}
+    TracePass(KernelBuilder & b) : b(b), TraceFilter(std::make_shared<const Regex>(codegen::compileFilterRegex(codegen::TraceOption, "trace"))) {}
     PreservedAnalyses run(Function &F, AnalysisManager<Function> &AM);
 private:
     KernelBuilder & b;
-    const boost::regex TraceFilter;
+    // Shared: passes are copied, and a Regex cannot be
+    std::shared_ptr<const Regex> TraceFilter;
 };
 
 
@@ -213,12 +214,12 @@ public:
     FilteredPrintFunctionPass(raw_ostream & OS,
                   const std::string & Banner = "")
     : PrintFunctionPass(OS, Banner)
-    , RegexFilter(codegen::ShowIRFilter) {
+    , RegexFilter(std::make_shared<const Regex>(codegen::compileFilterRegex(codegen::ShowIRFilter, "ToShow"))) {
 
     }
 
     PreservedAnalyses run(Function &F, AnalysisManager<Function> & A) {
-        if (LLVM_UNLIKELY(boost::regex_search(F.getName().data(), RegexFilter))) {
+        if (LLVM_UNLIKELY(RegexFilter->match(F.getName()))) {
             return PrintFunctionPass::run(F, A);
         } else {
             return PreservedAnalyses::all();
@@ -227,7 +228,7 @@ public:
 
     static bool isRequired() { return true; }
 private:
-    const boost::regex RegexFilter;
+    std::shared_ptr<const Regex> RegexFilter;
 };
 
 
@@ -594,7 +595,7 @@ PreservedAnalyses TracePass::run(Function &F, FunctionAnalysisManager & AM) {
         assert (toTrace.empty());
 
         for (Instruction & inst : B) {
-            if (LLVM_UNLIKELY(boost::regex_search(inst.getName().data(), TraceFilter))) {
+            if (LLVM_UNLIKELY(TraceFilter->match(inst.getName()))) {
                 toTrace.push_back(&inst);
             }
         }

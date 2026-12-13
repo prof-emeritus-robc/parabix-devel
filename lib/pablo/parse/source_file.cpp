@@ -9,6 +9,7 @@
 #include <llvm/Support/raw_ostream.h>
 #include <llvm/Support/Path.h>
 #include <toolchain/install_paths.h>
+#include <stdexcept>
 
 namespace pablo {
 namespace parse {
@@ -35,14 +36,24 @@ std::shared_ptr<SourceFile> SourceFile::Absolute(std::string const & path) {
     }
 }
 
+// The file's contents, or an exception (Relative and Absolute return nullptr)
+static std::unique_ptr<llvm::MemoryBuffer> readSourceFile(std::string const & filename) {
+    auto buffer = llvm::MemoryBuffer::getFile(filename, /*IsText=*/false, /*RequiresNullTerminator=*/false);
+    if (!buffer) {
+        throw std::runtime_error(filename + ": " + buffer.getError().message());
+    }
+    return std::move(*buffer);
+}
+
 bool SourceFile::nextLine(boost::string_view & view) {
-    if (mCursor == mSource.end())
+    const char * const end = mSource->getBufferEnd();
+    if (mCursor == end)
         return false;
 
     const char * start = mCursor;
-    while (*mCursor != '\n' && mCursor != mSource.end())
+    while (mCursor != end && *mCursor != '\n')
         mCursor++;
-    mCursor = std::min(mCursor + 1, mSource.end()); // advance past EOL if not at EOF
+    mCursor = std::min(mCursor + 1, end); // advance past EOL if not at EOF
     ptrdiff_t len = mCursor - start;
     boost::string_view line(start, static_cast<size_t>(len));
     mLineRefs.push_back(line);
@@ -57,16 +68,13 @@ boost::string_view const & SourceFile::line(size_t num) const {
 
 SourceFile::SourceFile(std::string const & filename)
 : mFilename(filename)
-, mSource(filename)
+, mSource(readSourceFile(filename))
 , mLineRefs()
-, mCursor(mSource.data())
+, mCursor(mSource->getBufferStart())
 {
-    assert (mSource.is_open());
 }
 
-SourceFile::~SourceFile() {
-    mSource.close();
-}
+SourceFile::~SourceFile() = default;
 
 } // namespace pablo::parse
 } // namespace pablo

@@ -7,7 +7,8 @@
 #include <pablo/ast/branch.h>
 #include <pablo/ast/codegenstate.h>
 #include <pablo/toolchain/pablo_toolchain.h>
-#include <boost/regex.hpp>
+#include <toolchain/toolchain.h>
+#include <toolchain/filter_regex.h>
 
 #include <pablo/compiler/printer_pablos.h>
 
@@ -21,9 +22,9 @@ void runIllustratorPass(PabloKernel * const kernel) {
 
         assert (kernel->getKernelFlags() & kernel::Kernel::KernelFlags::RequiresIllustratorObject);
 
-        const boost::regex ex(pablo::PabloIllustrateKernelRegEx);
+        const Regex ex = codegen::compileFilterRegex(pablo::PabloIllustrateKernelRegEx, "pablo-illustrate-kernel");
 
-        if (LLVM_UNLIKELY(boost::regex_search(kernel->getName(), ex))) {
+        if (LLVM_UNLIKELY(ex.match(kernel->getName()))) {
 
             SmallVector<char, 1024> tmp;
 
@@ -68,7 +69,7 @@ void runIllustratorPass(PabloKernel * const kernel) {
 
         assert (kernel->getKernelFlags() & kernel::Kernel::KernelFlags::RequiresIllustratorObject);
 
-        const boost::regex ex(pablo::PabloIllustrateBitstreamRegEx);
+        const Regex ex = codegen::compileFilterRegex(pablo::PabloIllustrateBitstreamRegEx, "pablo-illustrate-bitstream");
 
         SmallVector<char, 1024> tmp;
 
@@ -95,7 +96,7 @@ void runIllustratorPass(PabloKernel * const kernel) {
                         str = &stmt->getName();
                         value = stmt;
                     }
-                    if (LLVM_UNLIKELY(boost::regex_search(str->str(), ex))) {
+                    if (LLVM_UNLIKELY(ex.match(str->str()))) {
                         scope->setInsertPoint(stmt);
                         scope->createIllustrateBitstream(value, str);
                     }

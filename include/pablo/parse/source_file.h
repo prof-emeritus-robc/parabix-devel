@@ -5,16 +5,17 @@
 
 #pragma once
 
+#include <memory>
 #include <string>
 #include <vector>
-#include <boost/iostreams/device/mapped_file.hpp>
+#include <llvm/Support/MemoryBuffer.h>
 #include <boost/utility/string_view.hpp>
 
 namespace pablo {
 namespace parse {
 
 /**
- * Wraps around boost::iostreams::mapped_file_source to provide read-only
+ * Wraps around an llvm::MemoryBuffer (a mapping of the file) to provide read-only
  * access to a file with LF terminated line granularity.
  * 
  * Implements a lazy approach to determinting where lines start and end in the
@@ -83,7 +84,7 @@ public:
     std::string const & getFilename() const { return mFilename; }
 private:
     std::string                             mFilename;
-    boost::iostreams::mapped_file_source    mSource;
+    std::unique_ptr<llvm::MemoryBuffer>     mSource;
     std::vector<boost::string_view>         mLineRefs;
     const char *                            mCursor;
 };

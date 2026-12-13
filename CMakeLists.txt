@@ -101,7 +101,10 @@ message(STATUS "Parabix Revision: ${Parabix_REVISION}")
 
 
 ###   Import Dependency: LLVM   ###
-set (MIN_LLVM_VERSION "17")
+# The LLVM versions Parabix supports: MIN_LLVM_VERSION to MAX_LLVM_VERSION
+# (major versions).  A later one is accepted with a warning: it is untested.
+set(MIN_LLVM_VERSION "18")
+set(MAX_LLVM_VERSION "23")
 if (LLVM_PATH)
 find_package(LLVM REQUIRED CONFIG PATHS ${LLVM_PATH} NO_DEFAULT_PATH)
 else()
@@ -109,7 +112,11 @@ find_package(LLVM REQUIRED CONFIG)
 endif()
 message(STATUS "Found LLVM ${LLVM_PACKAGE_VERSION} in: ${LLVM_DIR}")
 if (${LLVM_PACKAGE_VERSION} VERSION_LESS MIN_LLVM_VERSION)
-message(FATAL_ERROR "LLVM ${MIN_LLVM_VERSION} or greater required.  ${LLVM_PACKAGE_VERSION} unsupported.")
+    message(FATAL_ERROR "LLVM ${LLVM_PACKAGE_VERSION} is not supported: Parabix needs LLVM "
+                        "${MIN_LLVM_VERSION} to ${MAX_LLVM_VERSION}.")
+elseif (LLVM_VERSION_MAJOR VERSION_GREATER MAX_LLVM_VERSION)
+    message(WARNING "LLVM ${LLVM_PACKAGE_VERSION} is newer than the versions Parabix is tested with "
+                    "(${MIN_LLVM_VERSION} to ${MAX_LLVM_VERSION}): it may not build or work.")
 endif()
 message(STATUS "Host Processor ${CMAKE_HOST_SYSTEM_PROCESSOR}")
 

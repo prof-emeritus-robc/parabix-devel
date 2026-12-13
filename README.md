@@ -28,7 +28,7 @@ All the documentation is listed in [doc/README.md](doc/README.md).
 
 ## Quick start
 
-Install the dependencies (a C++17 compiler, CMake ≥ 3.14, Boost ≥ 1.61, LLVM ≥ 17;
+Install the dependencies (a C++17 compiler, CMake ≥ 3.14, Boost ≥ 1.61, LLVM 18 to 23;
 ICU is optional, for comparing `xlit` with ICU):
 
 | System | Command | `LLVM` |

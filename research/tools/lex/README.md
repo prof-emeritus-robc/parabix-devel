@@ -27,7 +27,7 @@ are supported (see [Limitations](#limitations)).
 ## Requirements
 
 The Parabix requirements from the top-level [README](../../../README.md): a C++17
-compiler, cmake 3.12+, Boost 1.61+, LLVM 17 or later (Release build). The
+compiler, cmake 3.12+, Boost 1.61+, LLVM 18 to 23 (Release build). The
 tokenizer also needs:
 
 - **ICU** (`uc` and `i18n`; Ubuntu `libicu-dev`, Homebrew `icu4c`).

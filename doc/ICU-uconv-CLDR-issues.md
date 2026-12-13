@@ -766,7 +766,12 @@ found).
   Transliterator", accepted, open) is the task of bringing ug-Latin to a
   working state.
   [CLDR-19206](https://unicode-org.atlassian.net/browse/CLDR-19206) (done,
-  CLDR 49) converted the file to the current format.
+  CLDR 49) converted the file to the current format. The fixes of this item
+  and the next are
+  [unicode-org/cldr#6321](https://github.com/unicode-org/cldr/pull/6321)
+  (2026-12-13, under
+  [CLDR-7061](https://unicode-org.atlassian.net/browse/CLDR-7061), with the
+  evidence in a comment on the ticket).
 
 - **ug-Latin's rules are written in NFC but run on NFD text, and its hamza
   rules after a vowel never apply** (found with issue #6, 2026-12-02; ICU4C,
@@ -814,7 +819,8 @@ found).
   [CLDR-7061](https://unicode-org.atlassian.net/browse/CLDR-7061) (see the
   item above); the mismatch of rules and normalization form in general is
   [CLDR-6691](https://unicode-org.atlassian.net/browse/CLDR-6691) (see "Rules
-  written with precomposed letters after `:: NFD ;`" below).
+  written with precomposed letters after `:: NFD ;`" below). The fix is in
+  [unicode-org/cldr#6321](https://github.com/unicode-org/cldr/pull/6321).
 
 - **ug-Latin reads every apostrophe as a quotation mark, and drops the hamza
   after a consonant** (2026-12-02; xlit and ICU, local rules with the fixes
@@ -874,6 +880,8 @@ found).
 
   *Tickets* (2026-12-13): none for the apostrophe;
   [CLDR-7061](https://unicode-org.atlassian.net/browse/CLDR-7061) (see above).
+  Left out of #6321; the comment on CLDR-7061 offers these rules as a
+  follow-up, once a reader of Uyghur confirms the reading.
 
 - **Rules written with precomposed letters after `:: NFD ;` never apply**
   (2026-12-03; found by `ldml_trules --unreachable-rules`, see

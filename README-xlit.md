@@ -113,28 +113,37 @@ CLDR checkout can be used with `$PARABIX_CLDR_DIR` or `--transforms-dir`.
 28 built-in ones. It gives the expected results of all the CLDR test files of the
 transforms it implements. On up to 500 lines per transform of CLDR test data and
 natural text, it agrees with ICU4C and ICU4J apart from the cases listed in
-[doc/ICU-uconv-CLDR-issues.md](doc/ICU-uconv-CLDR-issues.md).
+[doc/ICU-uconv-CLDR-issues.md](doc/ICU-uconv-CLDR-issues.md). On a 20 MB input
+per transform, xlit gives the output of ICU4C or ICU4J, or both, for 442 of the 452
+transforms measured; each of the other 10 is a documented ICU issue
+([doc/xlit-ICU-comparison.md](doc/xlit-ICU-comparison.md) §3).
 
 **Speed.** On 20 MB of text in each transform's source script, xlit with 4
-threads against `uconv -x` (ICU 79.1, one thread) on an Apple M3. The xlit times
-are from 2026-12-02 and leave out the start-up time, which is about 0.1 s when the
-transform is cached:
+threads against `uconv -x` (ICU 79.1, one thread) on an Apple M3, measured
+2026-12-11/12. The xlit times include the warm start-up (the transform's kernels
+already in the object cache; 0.066 s at the median):
 
 | Transform | Input | uconv, s | xlit, s | Ratio |
 |---|---|---:|---:|---:|
-| Any-NFC | mixed scripts | 0.42 | 0.011 | 38 |
-| Latin-ASCII | English | 2.99 | 0.031 | 97 |
-| Cyrl-Latn | Russian | 0.85 | 0.115 | 7.4 |
-| Deva-Latn | Hindi words | 1.27 | 0.169 | 7.5 |
-| Arab-Latn | Arabic | 1.25 | 0.208 | 6.0 |
-| Hani-Latn | Chinese | 36.1 | 0.606 | 60 |
-| Hang-Latn | Korean | 1.71 | 1.063 | 1.6 |
-| fa-fa_FONIPA | Persian | 1.58 | 1.338 | 1.2 |
+| Any-NFC | mixed scripts | 0.38 | 0.061 | 6.3 |
+| Latin-ASCII | English | 2.82 | 0.112 | 25 |
+| Cyrl-Latn | Russian | 0.86 | 0.172 | 5.0 |
+| Deva-Latn | Hindi words | 1.28 | 0.217 | 5.9 |
+| Arab-Latn | Arabic | 1.16 | 0.255 | 4.5 |
+| Hani-Latn | Chinese | 34.8 | 1.699 | 20 |
+| Hang-Latn | Korean | 1.93 | 1.076 | 1.8 |
+| fa-fa_FONIPA | Persian | 1.57 | 0.856 | 1.8 |
+| ConjoiningJamo-Latin | Korean, NFD | 0.57 | 0.534 | 1.07 |
 
-Over all 446 transforms timed both ways, xlit's median rate is about 280 MB/s
-against uconv's 19 MB/s, and the median ratio is 17. The one transform where xlit
-was slower, Kana-Latn, has since been made about three times faster. [doc/xlit.md](doc/xlit.md) §10 has the compile and run times of every
-transform.
+xlit is faster on all 447 transforms that both run: 8.3 times as fast (geometric
+mean), from 1.07 times (ConjoiningJamo-Latin, whose insertion rules run on code
+points) to 25 times (Latin-ASCII). Run one after another, the 447 take uconv
+1079 s and xlit 107 s. With the start-up left out, where the run is long enough to
+tell, xlit is 13.7 times as fast: the speedup to expect on very large inputs. A cold
+start, which compiles the transform's kernels, takes 5.7 s at the median; it is paid
+once per transform and machine. [doc/xlit-ICU-comparison.md](doc/xlit-ICU-comparison.md)
+has the method and the figures of every transform, and [doc/xlit.md](doc/xlit.md)
+§10 the compile times.
 
 ## 6. Building and installing
 

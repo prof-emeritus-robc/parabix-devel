@@ -89,6 +89,21 @@ on 2026-12-12 with the installed icgrep (2026-12-12, `20b61e253`) unless noted.
   must accumulate (known-in / known-out Vars); every loop in the code base
   does. *Last confirmed:* 2026-10-12 (the issue).
 
+- **The research tool `xml` fails while parsing its Pablo source.** Every run
+  of `bin/xml` fails, differently each time, while `xml.pablo`
+  (`research/tools/xml`, 19 KB) is lexed and parsed: an uncaught
+  `std::invalid_argument: stoul: no conversion` or `std::out_of_range`, or a
+  parse error at a random place in `share/parabix/pablo/xml.pablo` (`unexpected
+  symbol`, `illegal integer literal`) where the source is correct. The varying
+  failures point to reading invalid memory in the Pablo lexer or parser
+  (`lib/pablo/parse`); `json`, whose Pablo source is 3 KB, works.
+  Reproduction: `bin/xml -enable-object-cache=0 t.xml` with `t.xml` holding
+  `<?xml version="1.0"?>` and `<a x="1"><b>text</b><c/></a>`; it fails the same
+  way with `-thread-num=1` and `-SerializeThreads`. `xml_test` needs the
+  Python module `lxml`, so where that is missing the failure goes unnoticed.
+  *Last confirmed:* 2026-12-13, build23 at `282d15093` and a build of
+  `ad0a0e79f` (before the Boost replacements).
+
 ## xlit
 
 - **`--capture-strings=0` within a global filter adds a gemination mark in

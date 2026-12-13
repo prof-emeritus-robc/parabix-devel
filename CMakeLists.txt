@@ -180,7 +180,7 @@ endif()
 # Boost is used for its header-only libraries (graph, container, ...): no
 # Boost library is linked, and the tools do not depend on Boost at run time.
 find_package(Boost 1.61 REQUIRED)
-include_directories("${Boost_INCLUDE_DIRS}")
+include_directories(SYSTEM "${Boost_INCLUDE_DIRS}")
 
 ###   Import Dependency: PAPI   ###
 

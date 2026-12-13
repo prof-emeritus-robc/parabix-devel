@@ -4,8 +4,9 @@ xlit against ICU's three implementations of the CLDR transforms, on every
 transform, each on a 20 MB input in its source script: ICU4C and ICU4J,
 applying the CLDR rules through their APIs, and ICU's `uconv` command,
 applying ICU's own data. §3 compares the outputs of all four, §4 the speed
-of xlit and uconv; §5 has the figures of each transform. Measured
-2026-12-11/12.
+of xlit and uconv, with long lines in §4.1; §5 has the figures of each
+transform. Measured 2026-12-11/12; §4.1 and the correction-loop note of §4,
+2026-12-13.
 
 ## 1. Summary
 
@@ -27,7 +28,13 @@ of xlit and uconv; §5 has the figures of each transform. Measured
   the run is long enough to tell (149 transforms), xlit is 13.7 times as
   fast: the speedup to expect on very large inputs, where the start-up
   becomes insignificant. Four threads are about twice as fast as one
-  (geometric mean 1.97).
+  (geometric mean 1.97). Since the survey, faster correction loops have
+  brought ConjoiningJamo-Latin, still the least, to 1.6 times (§4).
+- **Long lines.** uconv takes each line as a text, and for transforms that
+  change much of their text its time grows with about the square of the
+  line length: Cyrl-Latn takes uconv 0.90 s on its 20 MB input and 265 s on
+  the same text as one line, while xlit takes 0.17 s and 0.20 s. xlit's time
+  does not depend on the line length (§4.1).
 - **Start-up.** A warm start takes 0.066 s (median). A cold start, which
   compiles the transform's kernels, takes 5.7 s (median; up to 70 s for
   Hant-Latn), longer than uconv's whole run for 406 transforms; the
@@ -239,6 +246,18 @@ Notes:
   Kana-Latn (2.0), with deferred rules. And transforms that do little to
   their input, so that start-up dominates: Any-Remove (uconv 0.045 s, xlit
   0.026 s), ko-ko_Latn/BGN and yo-yo_BJ (about 0.13 s against 0.07 s).
+- *Correction loops since the survey.* Two changes to the correction kernels'
+  loops (6ae7f209d, dd29902e7: classes that cannot change an item or a
+  deletion are left out, doc/xlit.md §5.2) speed up the three transforms
+  through ConjoiningJamo-Latin. Measured 2026-12-13 with xlit built just
+  before them (d8c23d54a) and at dd29902e7, 4 threads, the least of three
+  runs: ConjoiningJamo-Latin from 0.643 s to 0.398 s (−38%), Hang-Latn from
+  1.358 s to 1.097 s (−19%), Jamo-Latn from 0.700 s to 0.577 s (−18%). The
+  other 83 transforms with correction kernels are unchanged (within ±2.3%),
+  and the outputs of all 86 are identical before and after. These were
+  build-directory xlits; the installed xlit with both changes takes 0.36 s,
+  0.88 s and 0.51 s, which makes the three 1.6, 2.2 and 1.9 times as fast
+  as uconv (1.07, 1.8 and 1.7 in the tables).
 - *Greatest times.* uconv takes 35–37 s on Han-Latin/Names, Hani-Latn and
   Hant-Latn, which xlit runs in 1.5–1.7 s (their outputs differ: the filter
   issue of §3). These three also have the longest warm start-up (1.2–1.5 s)
@@ -252,6 +271,56 @@ Notes:
   would divide by a small, noisy difference. It is shown for the 149 others.
 - The speed of a transform whose outputs differ (§3) compares what each
   program does with the transform, not the same output.
+
+### 4.1 Long lines
+
+uconv takes each line as a text (§2.1.1). On long lines, its time grows with
+about the square of the line length for transforms that change much of their
+text, while xlit, which takes the whole input as one text, takes the same time
+whatever the line lengths. The table shows the same text with different line
+lengths, made by replacing line feeds with spaces: the first 2 MB of the
+input with its own lines and as one line of 0.5, 1 and 2 MB, and the whole
+20 MB input with its own lines, lines of about 10 KB and 100 KB, and as one
+line. Measured 2026-12-13 with uconv as in §2.1 and the installed xlit with
+4 threads (code of revision f7665246b), each the least of two runs (one run
+over 5 s), output to /dev/null. The outputs of uconv and xlit are identical
+in every case except Hani-Latn, where they differ by the filter issue of §3.
+
+| transform | input | lines | uconv s | xlit 4t s |
+|---|---|---|---|---|
+| Cyrl-Latn | nat-ru, 2 MB | own (217 bytes on average) | 0.095 | 0.075 |
+| | | one of 0.5 MB | 0.187 | 0.067 |
+| | | one of 1 MB | 0.711 | 0.070 |
+| | | one of 2 MB | 2.606 | 0.075 |
+| | nat-ru, 20 MB | own | 0.896 | 0.172 |
+| | | 10 KB | 0.967 | 0.172 |
+| | | 100 KB | 1.789 | 0.172 |
+| | | one of 20 MB | 265.090 | 0.203 |
+| Hang-Latn | nat-ko, 2 MB | own (195 bytes on average) | 0.169 | 0.179 |
+| | | one of 0.5 MB | 1.100 | 0.122 |
+| | | one of 1 MB | 3.926 | 0.140 |
+| | | one of 2 MB | 10.887 | 0.181 |
+| | nat-ko, 20 MB | own (up to 150 KB) | 1.965 | 1.040 |
+| | | 10 KB | 2.575 | 0.924 |
+| | | 100 KB | 7.848 | 0.917 |
+| Hani-Latn | nat-zh, 2 MB | own | 3.581 | 1.469 |
+| | | one of 2 MB | 24.455 | 1.542 |
+| Latin-ASCII | nat-en, 20 MB | own | 2.832 | 0.114 |
+| | | one of 20 MB | 2.827 | 0.112 |
+| Hira-Kana | nat-ja, 20 MB | own | 0.656 | 0.154 |
+| | | one of 20 MB | 0.729 | 0.146 |
+
+- Doubling the line about quadruples uconv's time (Cyrl-Latn ×3.8, ×3.7;
+  Hang-Latn ×3.6, ×2.8). The 20 MB line of Cyrl-Latn takes 100 times as
+  long as the 2 MB line, 1,300 times as long as xlit; for Hang-Latn this
+  would be about 1,000 s, not measured.
+- Latin-ASCII and Hira-Kana do not slow down. On English text, Latin-ASCII
+  changes few characters, and Hira-Kana replaces each character by one of
+  the same length. The cause within ICU was not investigated.
+- The survey's inputs are almost all short lines, so the slowdown hardly
+  affects §4's figures. Lines over 10 KB make up at most 4.5% of an input
+  (nat-ko: 9 lines, up to 150 KB), except in Any-Name's input (18%, up to
+  81 KB).
 
 ## 5. Per transform
 

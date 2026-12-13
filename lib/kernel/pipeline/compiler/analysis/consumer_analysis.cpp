@@ -1,5 +1,4 @@
 #include "pipeline_analysis.hpp"
-#include <boost/tokenizer.hpp>
 #include <boost/format.hpp>
 
 namespace kernel {

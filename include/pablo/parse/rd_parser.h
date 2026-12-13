@@ -73,8 +73,8 @@ private:
 
     SourceData * generateSourceDate(std::shared_ptr<SourceFile> file, std::vector<Token *> const & tokenList);
 
-    boost::optional<PabloKernelSignature> parseKernelSignature(ParserState & state);
-    boost::optional<PabloKernelSignature::SignatureBindings> parseSignatureBindingList(ParserState & state, bool isInput);
+    std::optional<PabloKernelSignature> parseKernelSignature(ParserState & state);
+    std::optional<PabloKernelSignature::SignatureBindings> parseSignatureBindingList(ParserState & state, bool isInput);
     PabloType * parseSigType(ParserState & state);
     PabloType * parseTypeDefinition(ParserState & state);
     PabloAST * parseBlock(ParserState & state);

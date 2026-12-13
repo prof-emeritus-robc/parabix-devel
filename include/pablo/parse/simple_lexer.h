@@ -6,7 +6,7 @@
 #pragma once
 
 #include <vector>
-#include <boost/make_unique.hpp>
+#include <memory>
 #include <pablo/parse/error.h>
 #include <pablo/parse/lexer.h>
 
@@ -24,7 +24,7 @@ class SimpleLexer final : public Lexer {
 public:
 
     static std::unique_ptr<Lexer> Create(std::shared_ptr<ErrorManager> errorDelegate) {
-        return boost::make_unique<SimpleLexer>(std::move(errorDelegate));
+        return std::make_unique<SimpleLexer>(std::move(errorDelegate));
     }
 
 public:
@@ -42,14 +42,14 @@ public:
 
     /**
      * Converts an input stream of characters into a sequence of tokens. In the
-     * event of a lexical error, boost::none is returned.
+     * event of a lexical error, std::nullopt is returned.
      *
      * Generated errors are stored and managed via the external ErrorManager.
      *
      * @param sourceFile A shared instance of the source file to tokenize.
-     * @return A sequence of tokens or boost::none if a lexical error occurred.
+     * @return A sequence of tokens or std::nullopt if a lexical error occurred.
      */
-    boost::optional<std::vector<Token *>> tokenize(std::shared_ptr<SourceFile> sourceFile) override;
+    std::optional<std::vector<Token *>> tokenize(std::shared_ptr<SourceFile> sourceFile) override;
 
 private:
 
@@ -59,7 +59,7 @@ private:
 
     std::shared_ptr<ErrorManager>   mErrorManager;
     std::shared_ptr<SourceFile>     mCurrentSource;
-    boost::string_view              mCurrentLine;
+    std::string_view              mCurrentLine;
     size_t                          mCurrentLineNum;
     size_t                          mCurrentColNum;
 };

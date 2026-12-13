@@ -261,22 +261,22 @@ void SymbolTable::addOutputVar(Token * identifier, PabloType * type, PabloSource
 }
 
 
-boost::optional<SymbolTable::Entry> SymbolTable::localFind(std::string const & name) {
+std::optional<SymbolTable::Entry> SymbolTable::localFind(std::string const & name) {
     auto it = mEntries.find(name);
     if (it == mEntries.end())
-        return boost::none;
+        return std::nullopt;
     return it->second;
 }
 
 
-boost::optional<SymbolTable::Entry> SymbolTable::higherFind(std::string const & name) {
+std::optional<SymbolTable::Entry> SymbolTable::higherFind(std::string const & name) {
     if (mParent == nullptr)
-        return boost::none;
+        return std::nullopt;
     return mParent->find(name);
 }
 
 
-boost::optional<SymbolTable::Entry> SymbolTable::find(std::string const & name) {
+std::optional<SymbolTable::Entry> SymbolTable::find(std::string const & name) {
     auto e = localFind(name);
     if (e)
         return e.value();

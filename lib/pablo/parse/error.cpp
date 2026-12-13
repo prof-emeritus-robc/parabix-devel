@@ -9,7 +9,7 @@
 
 #include <cassert>
 #include <iostream>
-#include <boost/make_unique.hpp>
+#include <memory>
 #include <pablo/parse/source_file.h>
 #include <pablo/parse/token.h>
 
@@ -104,47 +104,47 @@ void ErrorManager::log(std::unique_ptr<Error> e) {
 
 
 void ErrorManager::logTextError(std::weak_ptr<SourceFile> source, std::string const & text) {
-    log(boost::make_unique<Error>(ErrorType::TEXT_ONLY, text, std::move(source), 0, 0, "", 0));
+    log(std::make_unique<Error>(ErrorType::TEXT_ONLY, text, std::move(source), 0, 0, "", 0));
 }
 
 
 void ErrorManager::logError(std::weak_ptr<SourceFile> source, size_t lineNum, size_t colNum, std::string const & text, std::string const & hint) {
-    log(boost::make_unique<Error>(ErrorType::ERROR, text, std::move(source), lineNum, colNum, hint, /*width:*/ 1));
+    log(std::make_unique<Error>(ErrorType::ERROR, text, std::move(source), lineNum, colNum, hint, /*width:*/ 1));
 }
 
 
 void ErrorManager::logWarning(std::weak_ptr<SourceFile> source, size_t lineNum, size_t colNum, std::string const & text, std::string const & hint) {
-    log(boost::make_unique<Error>(ErrorType::WARNING, text, std::move(source), lineNum, colNum, hint, /*width:*/ 1));
+    log(std::make_unique<Error>(ErrorType::WARNING, text, std::move(source), lineNum, colNum, hint, /*width:*/ 1));
 }
 
 
 void ErrorManager::logFatalError(std::weak_ptr<SourceFile> source, size_t lineNum, size_t colNum, std::string const & text, std::string const & hint) {
-    log(boost::make_unique<Error>(ErrorType::FATAL, text, std::move(source), lineNum, colNum, hint, /*width:*/ 1));
+    log(std::make_unique<Error>(ErrorType::FATAL, text, std::move(source), lineNum, colNum, hint, /*width:*/ 1));
 }
 
 
 void ErrorManager::logNote(std::weak_ptr<SourceFile> source, size_t lineNum, size_t colNum, std::string const & text, std::string const & hint) {
-    log(boost::make_unique<Error>(ErrorType::NOTE, text, std::move(source), lineNum, colNum, hint, /*width*/ 1));
+    log(std::make_unique<Error>(ErrorType::NOTE, text, std::move(source), lineNum, colNum, hint, /*width*/ 1));
 }
 
 
 void ErrorManager::logError(Token * t, std::string const & text, std::string const & hint) {
-    log(boost::make_unique<Error>(ErrorType::ERROR, text, t->getSourceRef(), t->getLineNum(), t->getColNum(), hint, t->getText().length()));
+    log(std::make_unique<Error>(ErrorType::ERROR, text, t->getSourceRef(), t->getLineNum(), t->getColNum(), hint, t->getText().length()));
 }
 
 
 void ErrorManager::logWarning(Token * t, std::string const & text, std::string const & hint) {
-    log(boost::make_unique<Error>(ErrorType::WARNING, text, t->getSourceRef(), t->getLineNum(), t->getColNum(), hint, t->getText().length()));
+    log(std::make_unique<Error>(ErrorType::WARNING, text, t->getSourceRef(), t->getLineNum(), t->getColNum(), hint, t->getText().length()));
 }
 
 
 void ErrorManager::logFatalError(Token * t, std::string const & text, std::string const & hint) {
-    log(boost::make_unique<Error>(ErrorType::FATAL, text, t->getSourceRef(), t->getLineNum(), t->getColNum(), hint, t->getText().length()));
+    log(std::make_unique<Error>(ErrorType::FATAL, text, t->getSourceRef(), t->getLineNum(), t->getColNum(), hint, t->getText().length()));
 }
 
 
 void ErrorManager::logNote(Token * t, std::string const & text, std::string const & hint) {
-    log(boost::make_unique<Error>(ErrorType::NOTE, text, t->getSourceRef(), t->getLineNum(), t->getColNum(), hint, t->getText().length()));
+    log(std::make_unique<Error>(ErrorType::NOTE, text, t->getSourceRef(), t->getLineNum(), t->getColNum(), hint, t->getText().length()));
 }
 
 
@@ -171,7 +171,7 @@ std::string ErrorManager::renderError(std::unique_ptr<Error> const & e) const {
     std::string filename{};
     if (auto source = e->source.lock()) {
         if (e->lineNum != 0) { // lineNum == 0 for text only errors
-            sourceLine = source->line(e->lineNum).to_string();
+            sourceLine = std::string(source->line(e->lineNum));
         }
         filename = source->getFilename();
     } else {

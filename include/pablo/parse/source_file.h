@@ -9,7 +9,7 @@
 #include <string>
 #include <vector>
 #include <llvm/Support/MemoryBuffer.h>
-#include <boost/utility/string_view.hpp>
+#include <string_view>
 
 namespace pablo {
 namespace parse {
@@ -67,7 +67,7 @@ public:
      * @param view where to store the string_view for the consumed source line
      * @return false if at EOF, true otherwise
      */
-    bool nextLine(boost::string_view & view);
+    bool nextLine(std::string_view & view);
 
     /**
      * Returns a string view reference for a given (1-indexed) line number. The
@@ -79,13 +79,13 @@ public:
      * @param num a 1-indexed line number
      * @return a string_view reference for the line
      */
-    boost::string_view const & line(size_t num) const;
+    std::string_view const & line(size_t num) const;
 
     std::string const & getFilename() const { return mFilename; }
 private:
     std::string                             mFilename;
     std::unique_ptr<llvm::MemoryBuffer>     mSource;
-    std::vector<boost::string_view>         mLineRefs;
+    std::vector<std::string_view>         mLineRefs;
     const char *                            mCursor;
 };
 

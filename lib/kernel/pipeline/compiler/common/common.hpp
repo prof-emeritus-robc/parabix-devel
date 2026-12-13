@@ -2,7 +2,6 @@
 
 #include "graphs.h"
 #include <boost/iterator/iterator_facade.hpp>
-#include <boost/algorithm/string/replace.hpp>
 #include <util/bit_math.h>
 #include <boost/icl/interval_set.hpp>
 #include <random>
@@ -20,6 +19,14 @@ using IntervalSet = boost::icl::interval_set<size_t>;
 using Interval = IntervalSet::interval_type;
 
 namespace kernel {
+
+// Replaces each occurrence of from (not empty) in s by to, left to right.
+inline void replaceAll(std::string & s, const std::string & from, const std::string & to) {
+    assert (!from.empty());
+    for (size_t pos = s.find(from); pos != std::string::npos; pos = s.find(from, pos + to.size())) {
+        s.replace(pos, from.size(), to);
+    }
+}
 
 using namespace boost;
 using namespace llvm;

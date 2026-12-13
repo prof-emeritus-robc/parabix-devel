@@ -16,7 +16,7 @@ inline static bool isTokenSeparator(char c) {
 }
 
 
-boost::optional<std::vector<Token *>> SimpleLexer::tokenize(std::shared_ptr<SourceFile> sourceFile) {
+std::optional<std::vector<Token *>> SimpleLexer::tokenize(std::shared_ptr<SourceFile> sourceFile) {
     mCurrentSource = sourceFile;
     std::vector<Token *> tokenList{};
     while (mCurrentSource->nextLine(mCurrentLine)) {
@@ -46,7 +46,7 @@ boost::optional<std::vector<Token *>> SimpleLexer::tokenize(std::shared_ptr<Sour
     }
 
     if (mErrorManager->hasErrors()) {
-        return boost::none;
+        return std::nullopt;
     }
     tokenList.push_back(Token::CreateEOF(mCurrentLineNum == 0 ? 1 : mCurrentLineNum, mCurrentColNum, mCurrentSource));
     return tokenList;
@@ -86,13 +86,13 @@ Token * SimpleLexer::extractText() {
 Token * SimpleLexer::extractIntLiteral() {
     const size_t col = mCurrentColNum;
     size_t consumedCount = 0;
-    uint64_t value = std::stoul(mCurrentLine.substr(mCurrentColNum).to_string(), &consumedCount, /* auto base */ 0);
+    uint64_t value = std::stoul(std::string(mCurrentLine.substr(mCurrentColNum)), &consumedCount, /* auto base */ 0);
     mCurrentColNum += consumedCount;
     if (consumedCount == 0 || (mCurrentColNum < mCurrentLine.length() && !isTokenSeparator(mCurrentLine[mCurrentColNum]))) {
         mErrorManager->logError(mCurrentSource, mCurrentLineNum, col + 1 /*to 1-indexed*/, errtxt_IllegalIntegerLiteral());
         return nullptr;
     }
-    std::string text = mCurrentLine.substr(col, consumedCount).to_string();
+    std::string text(mCurrentLine.substr(col, consumedCount));
     return Token::CreateIntLiteral(text, value, mCurrentLineNum, col, mCurrentSource);
 }
 

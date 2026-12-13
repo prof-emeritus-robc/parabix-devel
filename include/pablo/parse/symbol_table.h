@@ -9,7 +9,7 @@
 #include <initializer_list>
 #include <memory>
 #include <unordered_map>
-#include <boost/optional.hpp>
+#include <optional>
 #include <pablo/parse/error.h>
 #include <pablo/parse/kernel_signature.h>
 
@@ -134,13 +134,13 @@ private:
     };
 
     // searches only this symbol table
-    boost::optional<Entry> localFind(std::string const & name);
+    std::optional<Entry> localFind(std::string const & name);
 
     // searches only higher symbol tables
-    boost::optional<Entry> higherFind(std::string const & name);
+    std::optional<Entry> higherFind(std::string const & name);
 
     // searches local and higher symbol tables
-    boost::optional<Entry> find(std::string const & name);
+    std::optional<Entry> find(std::string const & name);
 
     // returns `true` if this is the symbol table for the tope level scope
     bool isTopLevelScope() const noexcept;

@@ -20,8 +20,6 @@
 #include <cerrno>
 #include <cstring>
 #include <unistd.h>
-#include <boost/algorithm/string.hpp>
-#include <boost/algorithm/string/split.hpp>
 #include <boost/locale/encoding_utf.hpp>
 
 using namespace llvm;
@@ -111,7 +109,7 @@ static std::vector<std::string> splitCSVRecord(const std::string & record, const
     size_t fieldStart = 0;
     bool inQuotes = false;
     auto addField = [&](size_t fieldEnd) {
-        std::string raw = boost::algorithm::trim_copy(record.substr(fieldStart, fieldEnd - fieldStart));
+        std::string raw = llvm::StringRef(record).substr(fieldStart, fieldEnd - fieldStart).trim().str();
         const size_t q = quote.size();
         if (raw.size() >= 2 * q && raw.compare(0, q, quote) == 0 && raw.compare(raw.size() - q, q, quote) == 0) {
             const std::string inner = raw.substr(q, raw.size() - 2 * q);
@@ -314,7 +312,7 @@ std::string headerSpecLine() {
             line += delimiter;
         }
         if (h.find(delimiter) == std::string::npos && h.find(quote) == std::string::npos
-                && h.find_first_of("\r\n") == std::string::npos && h == boost::algorithm::trim_copy(h)) {
+                && h.find_first_of("\r\n") == std::string::npos && h == llvm::StringRef(h).trim()) {
             line += h;
         } else {
             line += quote;

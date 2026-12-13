@@ -2,7 +2,6 @@
 
 #include <filesystem>
 #include <boost/config.hpp>
-#include <boost/lexical_cast.hpp>
 #include <cassert>
 #include <cerrno>
 #include <chrono>

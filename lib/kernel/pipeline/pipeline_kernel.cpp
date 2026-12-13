@@ -10,7 +10,6 @@
 #include <util/bit_math.h>
 #ifdef ENABLE_PAPI
 #include <papi.h>
-#include <boost/tokenizer.hpp>
 #endif
 
 
@@ -54,8 +53,11 @@ Constant * initializePAPI(KernelBuilder & b) {
 
     assert (!codegen::PapiCounterOptions.empty());
 
-    tokenizer<escaped_list_separator<char>> events(codegen::PapiCounterOptions);
-    for (const auto & event : events) {
+    // A comma-separated list of PAPI event names (which need no quoting)
+    SmallVector<StringRef, 8> eventNames;
+    StringRef(codegen::PapiCounterOptions).split(eventNames, ',');
+    for (const StringRef eventName : eventNames) {
+        const std::string event = eventName.trim().str();
         int EventCode = PAPI_NULL;
         const int rvalEventNameToCode = PAPI_event_name_to_code(const_cast<char*>(event.c_str()), &EventCode);
         if (LLVM_LIKELY(rvalEventNameToCode == PAPI_OK)) {

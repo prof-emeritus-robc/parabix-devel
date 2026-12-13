@@ -25,6 +25,7 @@
 #include <llvm/Support/Endian.h>
 #include <cstring>
 #include <system_error>
+#include <charconv>
 #include <csignal>
 #include <mutex>
 #include <cstdlib>
@@ -829,12 +830,13 @@ inline Path getConfigPath() {
  * @brief loadCacheSettings
  ** ------------------------------------------------------------------------------------------------------------- */
 inline size_t parseInt(const StringRef & str, const StringRef & label) {
-    try {
-        return lexical_cast<size_t>(str.data(), str.size());
-    } catch(const bad_lexical_cast &) {
+    size_t value = 0;
+    const auto result = std::from_chars(str.begin(), str.end(), value);
+    if (result.ec != std::errc() || result.ptr != str.end()) {
         errs() << "configuration for " << label << " must be an integer";
         exit(-1);
     }
+    return value;
 }
 
 #endif

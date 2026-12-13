@@ -761,7 +761,7 @@ void PipelineCompiler::printOptionalStridesPerSegment(KernelBuilder & b) const {
         for (unsigned i = 0; i < (PartitionCount - 2); ++i) {
             const Kernel * const kernel = getKernel(partitionRootIds[i]);
             std::string temp = kernel->getName();
-            boost::replace_all(temp, "\"", "\\\"");
+            replaceAll(temp, "\"", "\\\"");
             format << ",\"" << partitionRootIds[i] << "." << temp << "\"";
         }
         format << "\n";
@@ -1190,7 +1190,7 @@ void PipelineCompiler::printItemCountDeltas(KernelBuilder & b, const StringRef t
             // comma, a quote or a line break (kernel names may contain commas).
             std::string field = std::to_string(target(e, mBufferGraph)) + " " + kernelName + "." + out.getName();
             if (field.find_first_of(",\"\n") != std::string::npos) {
-                boost::replace_all(field, "\"", "\"\"");
+                replaceAll(field, "\"", "\"\"");
                 field = "\"" + field + "\"";
             }
             format << "," << field;

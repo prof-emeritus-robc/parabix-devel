@@ -502,7 +502,7 @@ void PipelineAnalysis::printBufferGraph(KernelBuilder & b, raw_ostream & out) co
     for (unsigned i = FirstKernel; i <= LastKernel; ++i) {
         const Kernel * const kernel = getKernel(i); assert (kernel);
         auto name = kernel->getName();
-        boost::replace_all(name, "\"", "\\\"");
+        replaceAll(name, "\"", "\\\"");
         printKernel(i, name, false, false);
     }
     if (closePhase) {
@@ -653,7 +653,7 @@ void PipelineAnalysis::printBufferGraph(KernelBuilder & b, raw_ostream & out) co
             out << " [Delay:" << port.Delay << ']';
         }
         std::string name = binding.getName();
-        boost::replace_all(name, "\"", "\\\"");
+        replaceAll(name, "\"", "\\\"");
         out << "\\n" << name << "\"";
         if (isLocal) {
             out << " style=dashed";

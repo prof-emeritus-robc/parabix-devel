@@ -16,7 +16,7 @@
 #endif
 #include <llvm/Support/raw_ostream.h>
 #include <llvm/ADT/StringRef.h>
-#include <boost/algorithm/string.hpp>
+#include <llvm/ADT/StringExtras.h>
 #include <boost/interprocess/mapped_region.hpp>
 #include <mutex>
 #include <thread>
@@ -692,7 +692,11 @@ void ParseCommandLineOptions(int argc, const char * const *argv, std::initialize
     std::vector<std::string> extraArgStorage;
     std::vector<const char *> expandedArgv(argv, argv + argc);
     if (const char * const testFlags = std::getenv("TEST_FLAGS")) {
-        boost::split(extraArgStorage, std::string(testFlags), boost::is_any_of(" \t"), boost::token_compress_on);
+        SmallVector<StringRef, 8> words;
+        SplitString(testFlags, words, " \t");
+        for (const StringRef word : words) {
+            extraArgStorage.push_back(word.str());
+        }
         for (const auto & arg : extraArgStorage) {
             if (!arg.empty()) {
                 expandedArgv.push_back(arg.c_str());

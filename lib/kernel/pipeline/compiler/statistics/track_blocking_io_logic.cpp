@@ -341,7 +341,7 @@ void PipelineCompiler::printOptionalBlockedIOPerSegment(KernelBuilder & b) const
             if (count) {
                 const Kernel * const kernel = getKernel(i);
                 std::string temp = kernel->getName();
-                boost::replace_all(temp, "\"", "\\\"");
+                replaceAll(temp, "\"", "\\\"");
                 format << ",\"" << i << " " << temp << "\"";
                 for (unsigned j = 1; j < count; ++j) {
                     format.write(',');

@@ -8,7 +8,7 @@
 #include <ostream>
 #include <memory>
 #include <vector>
-#include <boost/optional.hpp>
+#include <optional>
 #include <pablo/compiler/pablo_kernel.h>
 #include <pablo/ast/builder.hpp>
 #include <pablo/parse/kernel_signature.h>

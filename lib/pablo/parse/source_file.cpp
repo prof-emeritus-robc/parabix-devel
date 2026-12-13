@@ -45,7 +45,7 @@ static std::unique_ptr<llvm::MemoryBuffer> readSourceFile(std::string const & fi
     return std::move(*buffer);
 }
 
-bool SourceFile::nextLine(boost::string_view & view) {
+bool SourceFile::nextLine(std::string_view & view) {
     const char * const end = mSource->getBufferEnd();
     if (mCursor == end)
         return false;
@@ -55,13 +55,13 @@ bool SourceFile::nextLine(boost::string_view & view) {
         mCursor++;
     mCursor = std::min(mCursor + 1, end); // advance past EOL if not at EOF
     ptrdiff_t len = mCursor - start;
-    boost::string_view line(start, static_cast<size_t>(len));
+    std::string_view line(start, static_cast<size_t>(len));
     mLineRefs.push_back(line);
     view = line;
     return true;
 }
 
-boost::string_view const & SourceFile::line(size_t num) const {
+std::string_view const & SourceFile::line(size_t num) const {
     assert (num - 1 < mLineRefs.size());
     return mLineRefs[num - 1];
 }

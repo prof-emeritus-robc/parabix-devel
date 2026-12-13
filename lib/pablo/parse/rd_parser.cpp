@@ -37,19 +37,19 @@ if (__token_->getType() != EXPECTED_TYPE) { \
 }}
 
 
-#define TOKEN_CHECK_BOOST_NONE(TOKEN, EXPECTED_TYPE, HINT) {\
+#define TOKEN_CHECK_NULLOPT(TOKEN, EXPECTED_TYPE, HINT) {\
 Token * __token_ = (TOKEN); \
 if (__token_->getType() != EXPECTED_TYPE) { \
     mErrorManager->logError(__token_, errtxt_UnexpectedToken(__token_), HINT); \
-    return boost::none; \
+    return std::nullopt; \
 }}
 
 
-#define TOKEN_CHECK_FATAL_BOOST_NONE(TOKEN, EXPECTED_TYPE, HINT) {\
+#define TOKEN_CHECK_FATAL_NULLOPT(TOKEN, EXPECTED_TYPE, HINT) {\
 Token * __token_ = (TOKEN); \
 if (__token_->getType() != EXPECTED_TYPE) { \
     mErrorManager->logFatalError(__token_, errtxt_UnexpectedToken(__token_), HINT); \
-    return boost::none; \
+    return std::nullopt; \
 }}
 
 
@@ -326,53 +326,53 @@ RecursiveParser::SourceData * RecursiveParser::generateSourceDate(std::shared_pt
 }
 
 
-boost::optional<PabloKernelSignature> RecursiveParser::parseKernelSignature(ParserState & state) {
+std::optional<PabloKernelSignature> RecursiveParser::parseKernelSignature(ParserState & state) {
     Token * const kernel = state.nextToken();
     if (kernel->getType() != TokenType::KERNEL) {
         mErrorManager->logFatalError(kernel, "unexpected top level declaration", "expected 'kernel'");
-        return boost::none;
+        return std::nullopt;
     }
     Token * const name = state.nextToken();
-    TOKEN_CHECK_FATAL_BOOST_NONE(name, TokenType::IDENTIFIER, "expected a kernel name");
-    TOKEN_CHECK_FATAL_BOOST_NONE(state.nextToken(), TokenType::SIG, "expected '::'");
+    TOKEN_CHECK_FATAL_NULLOPT(name, TokenType::IDENTIFIER, "expected a kernel name");
+    TOKEN_CHECK_FATAL_NULLOPT(state.nextToken(), TokenType::SIG, "expected '::'");
 
     auto inputBindings = parseSignatureBindingList(state, true);
     if (!inputBindings) {
-        return boost::none;
+        return std::nullopt;
     }
-    TOKEN_CHECK_FATAL_BOOST_NONE(state.nextToken(), TokenType::ARROW, "expected '->'");
+    TOKEN_CHECK_FATAL_NULLOPT(state.nextToken(), TokenType::ARROW, "expected '->'");
     auto outputBindings = parseSignatureBindingList(state, false);
     if (!outputBindings) {
-        return boost::none;
+        return std::nullopt;
     }
     return PabloKernelSignature(name->getText(), inputBindings.value(), outputBindings.value());
 }
 
 
-boost::optional<PabloKernelSignature::SignatureBindings> RecursiveParser::parseSignatureBindingList(ParserState & state, bool isInput) {
-    TOKEN_CHECK_FATAL_BOOST_NONE(state.nextToken(), TokenType::L_SBRACE, "expected a '['");
+std::optional<PabloKernelSignature::SignatureBindings> RecursiveParser::parseSignatureBindingList(ParserState & state, bool isInput) {
+    TOKEN_CHECK_FATAL_NULLOPT(state.nextToken(), TokenType::L_SBRACE, "expected a '['");
     PabloKernelSignature::SignatureBindings bindings{};
     while (state.peekToken()->getType() != TokenType::R_SBRACE && state.peekToken()->getType() != TokenType::EOF_TOKEN) {
         auto * t = parseSigType(state);
         if (t == nullptr || !mErrorManager->shouldContinue()) {
-            return boost::none;
+            return std::nullopt;
         }
         Token * const name = state.nextToken();
-        TOKEN_CHECK_FATAL_BOOST_NONE(name, TokenType::IDENTIFIER, "expected an identifier");
+        TOKEN_CHECK_FATAL_NULLOPT(name, TokenType::IDENTIFIER, "expected an identifier");
         if (isInput) {
             state.symbolTable->addInputVar(name, t, state.kernel);
         } else {
             state.symbolTable->addOutputVar(name, t, state.kernel);
         }
         if (!mErrorManager->shouldContinue()) {
-            return boost::none;
+            return std::nullopt;
         }
         bindings.emplace_back(name->getText(), t);
         if (state.peekToken()->getType() != TokenType::R_SBRACE) {
-            TOKEN_CHECK_FATAL_BOOST_NONE(state.nextToken(), TokenType::COMMA, "expected a ','");
+            TOKEN_CHECK_FATAL_NULLOPT(state.nextToken(), TokenType::COMMA, "expected a ','");
         }
     }
-    TOKEN_CHECK_FATAL_BOOST_NONE(state.nextToken(), TokenType::R_SBRACE, "expected a ']'");
+    TOKEN_CHECK_FATAL_NULLOPT(state.nextToken(), TokenType::R_SBRACE, "expected a ']'");
     return bindings;
 }
 

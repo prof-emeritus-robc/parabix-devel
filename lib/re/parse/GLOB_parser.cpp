@@ -202,7 +202,7 @@ RE * FileGLOB_Parser::range_extend(RE * char_expr1) {
 // Lines ending "/" match directories only (directory entries in the search buffer
 //    must include a trailing slash.)
 //
-namespace fs = boost::filesystem;
+namespace fs = std::filesystem;
 
 // The directory path as a GLOB matching the path names of its entries
 // literally, ending with a "/".

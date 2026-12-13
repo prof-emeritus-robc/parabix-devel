@@ -8,7 +8,7 @@
 #include <algorithm>
 #include <fstream>
 #include <string>
-#include <boost/filesystem.hpp>
+#include <filesystem>
 #include <chrono>
 #include <cerrno>
 #include <fcntl.h>
@@ -37,7 +37,7 @@
 #include <kernel/pipeline/driver/cpudriver.h>
 
 using namespace llvm;
-using error_code = boost::system::error_code;
+using error_code = std::error_code;
 
 namespace argv {
 
@@ -209,7 +209,7 @@ re::PatternVector getIncludeExcludePatterns(bool commandLine) {
     return signedPatterns;
 }
 
-namespace fs = boost::filesystem;
+namespace fs = std::filesystem;
 //
 void selectPath(std::vector<fs::path> & collectedPaths, fs::path && p) {
     if (registeredOptions().TraceFileSelect) {
@@ -521,7 +521,7 @@ std::vector<fs::path> FileSelection::selectFiles(CPUDriver & driver, const cl::l
 
     // In this pass through command line arguments and the file hierarchy,
     // we are just gathering file and subdirectory entries, so we silently
-    // ignore errors.  We use the boost::filesystem operations that set
+    // ignore errors.  We use the std::filesystem operations that set
     // error codes rather than raise exceptions.
 
     // In non-recursive greps with no include/exclude processing, we simply assemble the

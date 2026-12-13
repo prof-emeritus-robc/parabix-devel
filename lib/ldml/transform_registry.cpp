@@ -11,7 +11,7 @@
 #include <fstream>
 #include <sstream>
 #include <regex>
-#include <boost/filesystem.hpp>
+#include <filesystem>
 #include <toolchain/install_paths.h>
 #include <llvm/Support/Casting.h>
 #include <ucd/data/PropertyAliases.h>
@@ -192,8 +192,8 @@ void TransformRegistry::loadFile(const std::string & path, std::vector<std::stri
 }
 
 bool TransformRegistry::loadDirectory(const std::string & dir, std::vector<std::string> & warnings) {
-    namespace fs = boost::filesystem;
-    boost::system::error_code ec;
+    namespace fs = std::filesystem;
+    std::error_code ec;
     if (!fs::is_directory(dir, ec)) return false;
     std::vector<std::string> files;
     for (fs::directory_iterator it(dir, ec), end; !ec && it != end; it.increment(ec)) {
@@ -318,8 +318,8 @@ std::string defaultTransformDirectory() {
     if (!installed.empty()) return installed;
 #ifdef PARABIX_SOURCE_CLDR_DIR
     const std::string source = std::string(PARABIX_SOURCE_CLDR_DIR) + "/common/transforms";
-    boost::system::error_code ec;
-    if (boost::filesystem::is_directory(source, ec)) return source;
+    std::error_code ec;
+    if (std::filesystem::is_directory(source, ec)) return source;
 #endif
     const char * home = std::getenv("HOME");
     return std::string(home ? home : ".") + "/cldr/common/transforms";

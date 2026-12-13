@@ -12,7 +12,7 @@
 #include <vector>
 #include <llvm/Support/CommandLine.h>
 #include <toolchain/option_category.h>
-#include <boost/filesystem.hpp>
+#include <filesystem>
 class CPUDriver;
 
 namespace re { class RE; }
@@ -63,9 +63,9 @@ public:
     FileSelection(CPUDriver & driver, const llvm::cl::list<std::string> & inputFiles,
                   const FileSelectConfig & config = FileSelectConfig());
 
-    const std::vector<boost::filesystem::path> & paths() const {return mPaths;}
+    const std::vector<std::filesystem::path> & paths() const {return mPaths;}
     size_t size() const {return mPaths.size();}
-    const boost::filesystem::path & operator[](size_t i) const {return mPaths[i];}
+    const std::filesystem::path & operator[](size_t i) const {return mPaths[i];}
 
     // Whether standard input is selected.
     bool stdinSelected() const {return mStdIn;}
@@ -83,17 +83,17 @@ public:
     std::string displayName(size_t i) const {return mDefaultStdIn ? std::string() : mPaths[i].string();}
 
 private:
-    std::vector<boost::filesystem::path> selectFiles(CPUDriver & driver, const llvm::cl::list<std::string> & inputFiles);
+    std::vector<std::filesystem::path> selectFiles(CPUDriver & driver, const llvm::cl::list<std::string> & inputFiles);
 
     const FileSelectConfig mConfig;
     bool mStdIn = false;
     bool mDefaultStdIn = false;
     bool mRecursedIntoDirectory = false;
-    std::vector<boost::filesystem::path> mPaths;
+    std::vector<std::filesystem::path> mPaths;
 };
 
 // Opens a selected file for reading ("-" is standard input), returning its
 // file descriptor, or -1 after reporting the error (unless -s) when it cannot
 // be opened or is a directory.
-int openInputFile(const boost::filesystem::path & p);
+int openInputFile(const std::filesystem::path & p);
 }

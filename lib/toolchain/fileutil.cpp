@@ -7,7 +7,7 @@
 #include <toolchain/toolio.h>
 #include <toolchain/option_category.h>
 #include <string>
-#include <boost/filesystem.hpp>
+#include <filesystem>
 #include <algorithm>
 #include <cerrno>
 #include <cstring>
@@ -27,9 +27,9 @@ static cl::opt<bool, true> OptNoOSCaching("disable-file-caching", cl::location(N
 
 bool canMMap(const std::string & fileName) {
     if (fileName == "-") return false;
-    namespace fs = boost::filesystem;
+    namespace fs = std::filesystem;
     fs::path p(fileName);
-    boost::system::error_code errc;
+    std::error_code errc;
     fs::file_status s = fs::status(p, errc);
     return !errc && is_regular_file(s);
 }

@@ -13,8 +13,7 @@ SRC
     idisa_i64_builder.cpp
     idisa_arm_builder.cpp
 DEPS
-    toolchain
-    ${Boost_LIBRARIES})
+    toolchain)
 else()
 parabix_add_module(
 NAME
@@ -27,6 +26,5 @@ SRC
     # idisa_nvptx_builder.cpp
     idisa_sse_builder.cpp
 DEPS
-    toolchain
-    ${Boost_LIBRARIES})
+    toolchain)
 endif()

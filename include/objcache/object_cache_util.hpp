@@ -1,8 +1,13 @@
 #pragma once
 
-#include <boost/filesystem.hpp>
+#include <filesystem>
+#include <boost/config.hpp>
 #include <boost/lexical_cast.hpp>
+#include <cassert>
+#include <cerrno>
 #include <chrono>
+#include <system_error>
+#include <unistd.h>
 #include <stdlib.h>
 #include <string>
 #include <sys/file.h>
@@ -28,11 +33,37 @@
 
 using namespace boost;
 using namespace std::chrono;
-namespace fs = boost::filesystem;
+namespace fs = std::filesystem;
 using ios = std::ios;
 
 inline time_t currentTime() {
     return system_clock::to_time_t(system_clock::now());
+}
+
+// The modification time of a file, as a time_t (std::filesystem's
+// last_write_time gives a file_time_type, whose clock C++17 leaves open).
+// Throws fs::filesystem_error when the file cannot be read.
+inline time_t lastWriteTime(const fs::path & p) {
+    struct stat st;
+    if (::stat(p.c_str(), &st) != 0) {
+        throw fs::filesystem_error("lastWriteTime", p, std::error_code(errno, std::generic_category()));
+    }
+    return st.st_mtime;
+}
+
+// Sets the modification time of a file, leaving its access time (as
+// boost::filesystem::last_write_time did).
+inline void setLastWriteTime(const char * p, const time_t t, std::error_code & ec) noexcept {
+    struct timespec times[2];
+    times[0].tv_sec = 0;
+    times[0].tv_nsec = UTIME_OMIT;
+    times[1].tv_sec = t;
+    times[1].tv_nsec = 0;
+    if (::utimensat(AT_FDCWD, p, times, 0) != 0) {
+        ec = std::error_code(errno, std::generic_category());
+    } else {
+        ec.clear();
+    }
 }
 
 struct FileLock {

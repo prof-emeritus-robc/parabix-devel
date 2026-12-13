@@ -23,8 +23,6 @@ SRC
     option_help.cpp
     toolchain.cpp
     toolio.cpp
-DEPS
-    ${Boost_LIBRARIES}
 )
 
 # Where files installed with Parabix are found (include/toolchain/install_paths.h)

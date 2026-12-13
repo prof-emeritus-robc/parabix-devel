@@ -28,7 +28,7 @@
 #endif
 #include <unistd.h>
 #include <stdio.h>
-#include <boost/filesystem.hpp>
+#include <filesystem>
 #include <boost/format.hpp>
 #include <boost/icl/interval_set.hpp>
 #include <boost/interprocess/mapped_region.hpp>
@@ -1968,7 +1968,7 @@ CBuilder::CBuilder(LLVMContext & C)
 , mCacheLineAlignment(64) {
     #ifdef ENABLE_LIBBACKTRACE
     if (LLVM_UNLIKELY(codegen::AnyAssertionOptionIsSet())) {
-        auto p = boost::filesystem::absolute(codegen::ProgramName).lexically_normal().native();
+        auto p = std::filesystem::absolute(codegen::ProgramName).lexically_normal().native();
         bool error = false;
         mBacktraceState = backtrace_create_state(p.c_str(), 0, __backtrace_set_true_on_error_callback, &error);
         if (error) {

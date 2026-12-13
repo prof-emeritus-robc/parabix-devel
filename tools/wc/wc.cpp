@@ -4,7 +4,7 @@
  */
 
 #include <kernel/core/idisa_target.h>
-#include <boost/filesystem.hpp>
+#include <filesystem>
 #include <re/cc/cc_compiler.h>
 #include <re/cc/cc_compiler_target.h>
 #include <re/adt/adt.h>
@@ -36,7 +36,7 @@
 #include <util/papi_helper.hpp>
 #endif
 
-namespace fs = boost::filesystem;
+namespace fs = std::filesystem;
 
 using namespace llvm;
 using namespace codegen;

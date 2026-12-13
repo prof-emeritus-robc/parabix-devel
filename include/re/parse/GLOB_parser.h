@@ -6,7 +6,7 @@
 #pragma once
 
 #include <vector>
-#include <boost/filesystem.hpp>
+#include <filesystem>
 #include <re/parse/parser.h>
 #include <re/parse/ERE_parser.h>
 
@@ -46,7 +46,7 @@ enum class PatternKind {Include, Exclude};
 using PatternType = std::pair<PatternKind, RE *>;
 using PatternVector = std::vector<PatternType>;
 
-PatternVector parseGitIgnoreFile(boost::filesystem::path dirpath,
+PatternVector parseGitIgnoreFile(std::filesystem::path dirpath,
                                                              std::string ignoreFileName);
 
 }

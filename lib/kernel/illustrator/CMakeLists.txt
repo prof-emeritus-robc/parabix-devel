@@ -11,5 +11,4 @@ SRC
 DEPS
     toolchain
     slaballocator
-    ${Boost_LIBRARIES}
 )

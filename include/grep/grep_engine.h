@@ -12,7 +12,7 @@
 #include <atomic>
 #include <set>
 #include <thread>
-#include <boost/filesystem.hpp>
+#include <filesystem>
 #include <re/parse/GLOB_parser.h>
 #include <kernel/core/callback.h>
 #include <kernel/util/linebreak_kernel.h>
@@ -102,7 +102,7 @@ public:
     // Print each matching line with its matches replaced (see
     // re::parseReplacement): EmitMatchesEngine only.
     void setReplacement(re::RE * replacement) {mReplacement = replacement;}
-    void initFileResult(const std::vector<boost::filesystem::path> & filenames);
+    void initFileResult(const std::vector<std::filesystem::path> & filenames);
     bool haveFileBatch();
     void initRE(re::RE * re);
     virtual void grepCodeGen();
@@ -171,7 +171,7 @@ protected:
 
     std::atomic<unsigned> mNextFileToGrep;
     std::atomic<unsigned> mNextFileToPrint;
-    std::vector<boost::filesystem::path> mInputPaths;
+    std::vector<std::filesystem::path> mInputPaths;
     std::vector<std::vector<std::string>> mFileGroups;
     std::vector<std::ostringstream> mResultStrs;
     std::vector<std::ostringstream> mMessageStrs;

@@ -23,8 +23,8 @@
 #include <kernel/pipeline/program_builder.h>
 #include <sys/stat.h>
 #include <fcntl.h>
-#include <boost/filesystem.hpp>
-namespace fs = boost::filesystem;
+#include <filesystem>
+namespace fs = std::filesystem;
 
 using namespace llvm;
 using namespace kernel;

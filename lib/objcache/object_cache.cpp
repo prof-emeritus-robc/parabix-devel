@@ -381,9 +381,9 @@ ParabixObjectCache::LoadResult ParabixObjectCache::lookupCachedObjectFileIn(cons
                     if (touch) {
                         // the files may be gone already (cachejanitord): not an error, and
                         // the throwing overloads would end the program in this noexcept function
-                        boost::system::error_code ec;
-                        fs::last_write_time(fileName.c_str(), access_time, ec);
-                        fs::last_write_time(kernelFileName.c_str(), access_time, ec);
+                        std::error_code ec;
+                        setLastWriteTime(fileName.c_str(), access_time, ec);
+                        setLastWriteTime(kernelFileName.c_str(), access_time, ec);
                     }
                 }
 

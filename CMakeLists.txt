@@ -74,7 +74,6 @@ if(CMAKE_INSTALL_PREFIX_INITIALIZED_TO_DEFAULT OR CMAKE_INSTALL_PREFIX STREQUAL 
 endif()
 set(PARABIX_INSTALL_TOOLS "default" CACHE STRING
     "Tools installed by make install: default, dev, all, or tool names (see cmake/ParabixInstall.cmake)")
-option(PARABIX_STATIC_BOOST "Link Boost statically into the single library (ARTIFACT_MODE=Single)" ON)
 # The system-wide object cache: read-only for the tools, filled when
 # installing (see cmake/ParabixInstall.cmake).  Only for System installs.
 set(PARABIX_SYSTEM_OBJECT_CACHE_DIR "" CACHE STRING
@@ -171,80 +170,10 @@ find_package(Threads REQUIRED)
 if (POLICY CMP0167)
     cmake_policy(SET CMP0167 NEW)   # use Boost's own BoostConfig.cmake, not CMake's FindBoost
 endif()
-if(ARTIFACT_MODE STREQUAL "Single" AND PARABIX_STATIC_BOOST AND NOT APPLE
-   AND NOT DEFINED PARABIX_BOOST_STATIC_IS_PIC)
-    # Static libraries built without -fPIC cannot be part of a shared library
-    # (as the x86-64 Boost archives of Debian and Ubuntu are).
-    message(STATUS "Checking that the static Boost libraries can be part of a shared library")
-    string(REPLACE ";" "\\;" PREFIX_PATH "${CMAKE_PREFIX_PATH}")
-    try_compile(PARABIX_BOOST_STATIC_IS_PIC
-        "${PROJECT_BINARY_DIR}/CMakeFiles/BoostStaticPicCheck"
-        "${PROJECT_SOURCE_DIR}/cmake/BoostStaticPicCheck" boost_static_pic_check
-        CMAKE_FLAGS "-DCMAKE_PREFIX_PATH=${PREFIX_PATH}" "-DBoost_DIR=${Boost_DIR}"
-                    "-DBOOST_ROOT=${BOOST_ROOT}" "-DCMAKE_CXX_COMPILER=${CMAKE_CXX_COMPILER}")
-    set(PARABIX_BOOST_STATIC_IS_PIC ${PARABIX_BOOST_STATIC_IS_PIC} CACHE INTERNAL
-        "The static Boost libraries can be part of a shared library")
-endif()
-if(ARTIFACT_MODE STREQUAL "Single" AND PARABIX_STATIC_BOOST
-   AND (APPLE OR PARABIX_BOOST_STATIC_IS_PIC))
-    # Part of libparabix, so that installed programs do not depend on the
-    # Boost libraries (and versions) of the build machine.
-    set(Boost_USE_STATIC_LIBS ON)
-elseif(ARTIFACT_MODE STREQUAL "Single" AND PARABIX_STATIC_BOOST)
-    message(STATUS "The static Boost libraries are not position-independent (built without "
-                   "-fPIC): linking Boost dynamically, so the installed tools use the Boost "
-                   "libraries of this machine")
-    set(Boost_USE_STATIC_LIBS OFF)
-else()
-    set(Boost_USE_STATIC_LIBS ${USE_STATIC_LIBS})
-endif()
-set(Boost_USE_MULTITHREADED OFF)
-set(Boost_USE_STATIC_RUNTIME OFF)
-# Only Boost.Filesystem is compiled; the rest of Boost used is header-only.
-find_package(Boost 1.61 REQUIRED COMPONENTS filesystem)
-message(STATUS "Found Boost_LIBRARY_DIRS: ${Boost_LIBRARY_DIRS}")
+# Boost is used for its header-only libraries (graph, container, ...): no
+# Boost library is linked, and the tools do not depend on Boost at run time.
+find_package(Boost 1.61 REQUIRED)
 include_directories("${Boost_INCLUDE_DIRS}")
-link_directories(${Boost_LIBRARY_DIRS})
-
-###   Static Boost: its dependencies   ###
-
-if(Boost_USE_STATIC_LIBS)
-    # Static Boost libraries may name their own dependencies without a
-    # directory, which the linker may not search (e.g., Homebrew's lib);
-    # give the ones found in full.
-    foreach(LIB ${Boost_LIBRARIES})
-        if(NOT TARGET ${LIB})
-            continue()
-        endif()
-        get_target_property(DEPS ${LIB} INTERFACE_LINK_LIBRARIES)
-        if(NOT DEPS)
-            continue()
-        endif()
-        set(RESOLVED "")
-        foreach(DEP ${DEPS})
-            if(DEP MATCHES "^[A-Za-z0-9_+.]+$" AND NOT TARGET ${DEP})
-                find_library(PARABIX_BOOST_DEP_${DEP} ${DEP})
-                if(PARABIX_BOOST_DEP_${DEP})
-                    set(DEP ${PARABIX_BOOST_DEP_${DEP}})
-                elseif(NOT DEP MATCHES "^(pthread|rt|dl|m|c)$")
-                    # (the linker finds those of the C library itself)
-                    list(APPEND PARABIX_BOOST_DEPS_MISSING ${DEP})
-                endif()
-            endif()
-            list(APPEND RESOLVED ${DEP})
-        endforeach()
-        set_target_properties(${LIB} PROPERTIES INTERFACE_LINK_LIBRARIES "${RESOLVED}")
-    endforeach()
-    if(PARABIX_BOOST_DEPS_MISSING)
-        list(REMOVE_DUPLICATES PARABIX_BOOST_DEPS_MISSING)
-        string(REPLACE ";" " " MISSING "${PARABIX_BOOST_DEPS_MISSING}")
-        message(FATAL_ERROR
-            "The static Boost libraries need libraries that are not installed: ${MISSING}\n"
-            "Install their development packages, or link Boost "
-            "dynamically with -DPARABIX_STATIC_BOOST=OFF (the installed tools then depend on "
-            "the Boost libraries of this machine).")
-    endif()
-endif()
 
 ###   Import Dependency: PAPI   ###
 
@@ -517,25 +446,6 @@ function(parabix_single_finalize)
     # PRIVATE: the users of the single artifact are not to link the modules'
     # own dependencies (e.g., the LLVM archives) a second time.
     target_link_libraries(${PARABIX_MONO_TARGET} PRIVATE ${MODULES})
-    if(Boost_USE_STATIC_LIBS AND NOT ARTIFACT_TYPE STREQUAL "Static")
-        # All of Boost's archives are in the artifact, for its users too (on
-        # Apple systems, toolchain's -all_load does this); a second copy in
-        # a program would have its own Boost globals.
-        if(NOT APPLE)
-            set(ARCHIVES "")
-            foreach(LIB ${Boost_LIBRARIES})
-                if(TARGET ${LIB})
-                    list(APPEND ARCHIVES "$<TARGET_LINKER_FILE:${LIB}>")
-                else()
-                    list(APPEND ARCHIVES ${LIB})
-                endif()
-            endforeach()
-            target_link_libraries(${PARABIX_MONO_TARGET} PRIVATE -Wl,--whole-archive ${ARCHIVES} -Wl,--no-whole-archive)
-        endif()
-    else()
-        # What a user of the separate module libraries would get from them.
-        target_link_libraries(${PARABIX_MONO_TARGET} INTERFACE ${Boost_LIBRARIES})
-    endif()
     if(NOT APPLE OR ARTIFACT_TYPE STREQUAL "Static")
         # Not embedded in the artifact (see lib/toolchain/CMakeLists.txt)
         target_link_libraries(${PARABIX_MONO_TARGET} INTERFACE ${REQ_LLVM_LIBRARIES})

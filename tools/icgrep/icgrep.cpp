@@ -25,7 +25,7 @@
 #include <fstream>
 #include <string>
 #include <toolchain/toolchain.h>
-#include <boost/filesystem.hpp>
+#include <filesystem>
 #include <fileselect/file_select.h>
 #include <sys/stat.h>
 #include <fcntl.h>
@@ -91,7 +91,7 @@ re::RE * readRE() {
     return fullRE;
 }
 
-namespace fs = boost::filesystem;
+namespace fs = std::filesystem;
 
 int main(int argc, char *argv[]) {
     llvm_shutdown_obj shutdown;

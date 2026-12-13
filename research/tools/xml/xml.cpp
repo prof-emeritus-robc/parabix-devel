@@ -8,7 +8,7 @@
 #include "xml_linebreak_kernel.hpp"
 
 #include <kernel/core/idisa_target.h>
-#include <boost/filesystem.hpp>
+#include <filesystem>
 #include <kernel/core/kernel_builder.h>
 #include <kernel/core/streamset.h>
 #include <kernel/pipeline/program_builder.h>
@@ -37,7 +37,7 @@
 #include <string>
 #include <sys/stat.h>
 
-namespace fs = boost::filesystem;
+namespace fs = std::filesystem;
 namespace su = kernel::streamutils;
 
 using namespace llvm;

@@ -24,7 +24,7 @@ inline bool startDaemon() {
 
 // white-list the potentially cached files
 inline bool isCachedFile(const fs::path & path) {
-    system::error_code ec;
+    std::error_code ec;
     if (BOOST_UNLIKELY(!fs::is_regular_file(path, ec))) return false;
     const auto ext = path.extension();
     return (ext.compare(OBJECT_FILE_EXTENSION) == 0 || ext.compare(KERNEL_FILE_EXTENSION)  == 0);
@@ -47,7 +47,7 @@ inline bool sleepWhileCacheExists(const fs::path & cachePath, const time_t until
             return true;
         }
         std::this_thread::sleep_for(seconds(std::min<time_t>(until - now, CACHE_DIRECTORY_CHECK_SECONDS)));
-        system::error_code ec;
+        std::error_code ec;
         if (BOOST_UNLIKELY(!fs::is_directory(cachePath, ec))) {
             return false;
         }
@@ -97,14 +97,14 @@ inline int runCacheCleanUp(const fs::path cachePath) noexcept {
                 bool isEmpty = true;
                 while (BOOST_LIKELY(itr != end)) {
                     const auto e = itr->path();
-                    system::error_code ec;
+                    std::error_code ec;
                     itr.increment(ec);
                     if (BOOST_UNLIKELY(!!ec)) {
                         syslog(LOG_EMERG | LOG_USER, "halted due to filesystem corruption.");
                         return -3;
                     }
                     if (BOOST_LIKELY(isCachedFile(e))) {
-                        const auto time = fs::last_write_time(e);
+                        const auto time = lastWriteTime(e);
                         const auto expiryTime = time + CACHE_ENTRY_EXPIRY_PERIOD;
                         if (BOOST_UNLIKELY(currentTime() < expiryTime)) {
                             nextCleanUpTime = std::min(nextCleanUpTime, expiryTime);

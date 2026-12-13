@@ -65,13 +65,8 @@ The installed files:
 | `share/doc/parabix/` | READMEs and licenses (`CLDR-LICENSE` for the CLDR data) |
 
 An installation can be moved: the tools find the library and their other files relative to
-their own location.  Boost is linked into `libparabix`, so the tools do not depend on the
-Boost libraries of the machine that built them (only Boost.Filesystem is a compiled
-library; the rest of Boost used is header-only).  Configure with
-`-DPARABIX_STATIC_BOOST=OFF` to link Boost dynamically instead (the installed tools then use
-the Boost libraries of the machine).  Static libraries can be part of `libparabix` only if they
-were compiled to be position-independent (`-fPIC`), which the x86-64 Boost packages of Debian
-and Ubuntu are not: configuring checks this, and links Boost dynamically when they are not.
+their own location.  Only the header-only libraries of Boost are used, so the tools do not
+depend on Boost at run time.
 
 ## Installing for all users
 

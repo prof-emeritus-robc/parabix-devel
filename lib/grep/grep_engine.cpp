@@ -10,7 +10,7 @@
 #include <fcntl.h>
 #include <iostream>
 #include <sched.h>
-#include <boost/filesystem.hpp>
+#include <filesystem>
 #include <toolchain/toolchain.h>
 #include <toolchain/toolio.h>
 #include <toolchain/fileutil.h>
@@ -202,7 +202,7 @@ void GrepEngine::setRecordBreak(GrepRecordBreakKind b) {
     mGrepRecordBreak = b;
 }
 
-namespace fs = boost::filesystem;
+namespace fs = std::filesystem;
 
 std::vector<std::vector<std::string>> formFileGroups(std::vector<fs::path> paths, size_t max_batch_size, bool skipEmptyFiles) {
     const unsigned maxFilesPerGroup = 32;
@@ -211,7 +211,7 @@ std::vector<std::vector<std::string>> formFileGroups(std::vector<fs::path> paths
     // the next file should start a new group.
     uintmax_t groupTotalSize = 0;
     for (auto p : paths) {
-        boost::system::error_code errc;
+        std::error_code errc;
         // Standard input ("-") has no size known in advance: its own group.
         auto s = (p.string() == "-") ? 0 : fs::file_size(p, errc);
         if (skipEmptyFiles && !errc && (s == 0) && (p.string() != "-")) continue;
@@ -239,7 +239,7 @@ std::vector<std::vector<std::string>> formFileGroups(std::vector<fs::path> paths
     return groups;
 }
 
-void GrepEngine::initFileResult(const std::vector<boost::filesystem::path> & paths) {
+void GrepEngine::initFileResult(const std::vector<std::filesystem::path> & paths) {
     const unsigned n = paths.size();
     mResultStrs.resize(n);
     mMessageStrs.resize(n);

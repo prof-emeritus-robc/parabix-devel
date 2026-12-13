@@ -4,7 +4,8 @@
 #
 #  File selection in recursive search (-r, -R): .gitignore patterns anchored
 #  to their directory ("/name", "!/name", "a/b", "a/**/b"), an empty
-#  .gitignore, symlinks found while recursing (followed only with -R),
+#  .gitignore, symlinks found while recursing (followed only with -R; a
+#  broken one skipped silently by -r, reported by -R, as GNU grep does),
 #  directory loops (-R), FIFOs (skipped unless -D read), an unreadable
 #  directory with a .gitignore (whose patterns must not apply elsewhere),
 #  file names shown for files found in a directory (unless -h), exit
@@ -31,6 +32,7 @@ FILES = [
     "root/deep",
     "outside.txt",
     "zz/f.txt",                 # the *.txt of locked/.gitignore must not apply
+    "brk/ok.txt",               # with brk/broken, a broken symlink
 ] + ["empty/file%02d.txt" % i for i in range(40)]
 
 GITIGNORE = "/build\n*.log\n!/keep.log\nx/frotz\ndoc/**/deep\n"
@@ -65,6 +67,7 @@ def main():
         os.chmod(os.path.join(d, "locked"), 0o311)
         os.symlink("../outside.txt", os.path.join(d, "root/link.txt"))
         os.symlink("..", os.path.join(d, "root/sub/loop"))
+        os.symlink("nonexistent", os.path.join(d, "brk/broken"))
         os.mkfifo(os.path.join(d, "root/fifo"))
         try:
             out, err = run(icgrep, ["-r", "-l", "--trace-file-select", "hit", "locked", "root", "empty", "zz"], d)
@@ -90,6 +93,15 @@ def main():
             out, err = run(icgrep, ["-R", "-l", "hit", "root"], d)
             check("root/link.txt" in out.split(), "-R did not follow root/link.txt")
             check("recursive directory loop" in err, "-R did not report the loop root/sub/loop")
+            # A broken symlink found while recursing: skipped silently by -r
+            # (not followed), reported by -R (exit status 2)
+            proc = subprocess.run([icgrep, "-r", "-l", "hit", "brk"], cwd=d, capture_output=True, timeout=10)
+            check(proc.stdout.decode() == "brk/ok.txt\n" and proc.stderr.decode() == "" and proc.returncode == 0,
+                  "-r -l hit brk: %r %r %d" % (proc.stdout.decode(), proc.stderr.decode(), proc.returncode))
+            proc = subprocess.run([icgrep, "-R", "-l", "hit", "brk"], cwd=d, capture_output=True, timeout=10)
+            check(proc.stdout.decode() == "brk/ok.txt\n" and "brk/broken: No such file" in proc.stderr.decode()
+                  and proc.returncode == 2,
+                  "-R -l hit brk: %r %r %d" % (proc.stdout.decode(), proc.stderr.decode(), proc.returncode))
         finally:
             os.chmod(os.path.join(d, "locked"), 0o755)
     for f in failures:

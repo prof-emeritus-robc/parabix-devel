@@ -713,7 +713,10 @@ found).
   rejecting the pattern rather than reproducing ICU's last-repetition
   capture.
 
-  *Tickets* (2026-12-13): none.
+  *Tickets* (2026-12-13): none before
+  [CLDR-19959](https://unicode-org.atlassian.net/browse/CLDR-19959) (filed
+  2026-12-13, status New), with the four corrected rules as
+  [unicode-org/cldr#6320](https://github.com/unicode-org/cldr/pull/6320).
 
 - **ug-Latin's separator rule matches the empty text, and its `$space`
   context is optional**

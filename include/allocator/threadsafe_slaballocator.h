@@ -2,6 +2,8 @@
 #define THREADSAFE_SLABALLOCATOR_H
 
 #include <atomic>
+#include <cstdint>
+#include <cstdlib>
 #include <util/bit_math.h>
 #include <llvm/Support/Compiler.h>
 #include <limits>

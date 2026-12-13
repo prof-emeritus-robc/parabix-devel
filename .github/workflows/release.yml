@@ -85,7 +85,7 @@ jobs:
                 -DPARABIX_PACKAGE_MAINTAINER="$MAINTAINER" \
                 -DCMAKE_CXX_COMPILER_LAUNCHER=ccache -DCMAKE_C_COMPILER_LAUNCHER=ccache
       - name: Build
-        run: cmake --build build -j "$(nproc)"
+        run: cmake --build build -j "$(nproc)" -- -k
       - name: Test
         run: ctest --test-dir build --output-on-failure -j 4
       - name: DEB package

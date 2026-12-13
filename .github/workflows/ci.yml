@@ -104,7 +104,7 @@ jobs:
           cmake -S . -B build -DCMAKE_BUILD_TYPE=${{ inputs.build_type || 'Release' }} -DLLVM_PATH=/usr/lib/llvm-18 \
                 -DCMAKE_CXX_COMPILER_LAUNCHER=ccache -DCMAKE_C_COMPILER_LAUNCHER=ccache
       - name: Build
-        run: cmake --build build -j "$(nproc)"
+        run: cmake --build build -j "$(nproc)" -- -k
       - name: Test
         run: ctest --test-dir build --output-on-failure -j 4
       - name: Upload test log
@@ -171,7 +171,7 @@ jobs:
                 -DPARABIX_PACKAGE_MAINTAINER="Parabix CI" \
                 -DCMAKE_CXX_COMPILER_LAUNCHER=ccache -DCMAKE_C_COMPILER_LAUNCHER=ccache
       - name: Build
-        run: cmake --build build -j "$(nproc)"
+        run: cmake --build build -j "$(nproc)" -- -k
       - name: Test
         run: ctest --test-dir build --output-on-failure -j 4
       - name: Install, filling the system-wide object cache

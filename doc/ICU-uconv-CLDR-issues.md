@@ -663,10 +663,16 @@ found).
   `third_party/cldr` now expects U+2019, as the rules, ICU and xlit give
   (`git diff cldr-upstream -- third_party/cldr`).
 
-  *Tickets* (2026-12-13): none.
-  [CLDR-10196](https://unicode-org.atlassian.net/browse/CLDR-10196) (done,
-  CLDR 32), which brought in the 2009 rules, lists the ejectives with U+2019
-  (`t’`, `q’`), as the rules write them.
+  *Tickets* (2026-12-13): none before
+  [CLDR-19960](https://unicode-org.atlassian.net/browse/CLDR-19960) (filed
+  2026-12-13), with the corrected test data as
+  [unicode-org/cldr#6322](https://github.com/unicode-org/cldr/pull/6322). The
+  rules and the test data came in the same commit (`27ebd8bc4`,
+  [CLDR-10196](https://unicode-org.atlassian.net/browse/CLDR-10196), 2017),
+  already disagreeing. U+2019 is what the BGN/PCGN 2009 document writes in its
+  text (`P’ant’nari`; its note 1 says only "an apostrophe"), what CLDR-10196
+  lists (`t’`, `q’`), and what all 16 CLDR BGN transforms that write an
+  apostrophe use (none uses U+02BC).
 
 - **`my-fonipa-t-my.txt` has two expected outputs with a trailing space.**
   `နန်းယွန်းမြို့` expects `náɴ.jʊ́ɴ.mjo̰ ` and `မင်းဘူးမြို့` expects

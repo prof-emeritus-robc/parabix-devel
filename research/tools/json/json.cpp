@@ -43,9 +43,9 @@
 #include "postprocess/json-detail.h"
 #include "postprocess/json-parens.h"
 #include "postprocess/json2csv.h"
-#include <boost/intrusive/detail/math.hpp>
+#include <util/bit_math.h>
 
-using boost::intrusive::detail::floor_log2;
+using util::floor_log2;
 
 namespace su = kernel::streamutils;
 

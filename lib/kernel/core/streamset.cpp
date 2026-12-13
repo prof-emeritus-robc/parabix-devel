@@ -13,7 +13,7 @@
 #include <llvm/Support/Debug.h>
 #include <llvm/Support/Format.h>
 #include <llvm/ADT/Twine.h>
-#include <boost/intrusive/detail/math.hpp>
+#include <util/bit_math.h>
 #include <boost/interprocess/mapped_region.hpp>
 #include <boost/integer/common_factor_rt.hpp>
 #include <llvm/Analysis/ConstantFolding.h>
@@ -50,8 +50,8 @@ using namespace llvm;
 using namespace IDISA;
 using IDISA::IDISA_Builder;
 
-using boost::intrusive::detail::is_pow2;
-using boost::intrusive::detail::floor_log2;
+using util::is_pow2;
+using util::floor_log2;
 
 using Rational = kernel::StreamSetBuffer::Rational;
 

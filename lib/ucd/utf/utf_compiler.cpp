@@ -15,7 +15,7 @@
 #include <ucd/core/unicode_set.h>
 #include <toolchain/toolchain.h>
 #include <llvm/Support/CommandLine.h>
-#include <boost/intrusive/detail/math.hpp>
+#include <util/bit_math.h>
 
 using namespace cc;
 using namespace re;
@@ -95,7 +95,7 @@ std::string kernelAnnotation() {
 using PabloAST = pablo::PabloAST;
 using PabloBuilder = pablo::PabloBuilder;
 using Basis_Set = std::vector<PabloAST *>;
-using boost::intrusive::detail::ceil_log2;
+using util::ceil_log2;
 
 struct Range {
     codepoint_t lo;

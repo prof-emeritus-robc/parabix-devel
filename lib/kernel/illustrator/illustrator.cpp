@@ -8,7 +8,7 @@
 #include <llvm/Support/raw_os_ostream.h>
 #include <kernel/core/kernel_builder.h>
 #include <allocator/threadsafe_slaballocator.h>
-#include <boost/intrusive/detail/math.hpp>
+#include <util/bit_math.h>
 #include <boost/container/flat_map.hpp>
 #include <boost/container/flat_set.hpp>
 #include <boost/graph/adjacency_list.hpp>
@@ -31,8 +31,8 @@
 
 using namespace boost;
 using namespace boost::container;
-using boost::intrusive::detail::floor_log2;
-using boost::intrusive::detail::is_pow2;
+using util::floor_log2;
+using util::is_pow2;
 using namespace llvm;
 
 #define ELEMENTS_PER_ALLOCATION 1024

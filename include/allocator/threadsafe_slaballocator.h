@@ -2,7 +2,8 @@
 #define THREADSAFE_SLABALLOCATOR_H
 
 #include <atomic>
-#include <boost/intrusive/detail/math.hpp>
+#include <util/bit_math.h>
+#include <llvm/Support/Compiler.h>
 #include <limits>
 #include <new>
 
@@ -53,7 +54,7 @@ public:
     // NOTE: this is intentionally unsafe to non power of 2 alignments
     static inline void* allocate(const size_type size, const size_type align) noexcept {
         assert (size > 0);
-        assert (boost::intrusive::detail::is_pow2(align) && align > 0);
+        assert (util::is_pow2(align) && align > 0);
         const auto al = align < alignof(std::max_align_t) ? alignof(std::max_align_t) : align;
         ThreadSafeSlabAllocator * const a = CurrentThreadAllocatorPtr;
         assert ("no ThreadSafeSlabAllocator constructed in scope?" && a);
@@ -63,7 +64,7 @@ public:
         assert (addr >= p || a->EndPtr == nullptr);
         const size_type padding = addr - p;
         size_type s = size + padding;
-        if (BOOST_UNLIKELY(a->BumpPtr + s > a->EndPtr)) {
+        if (LLVM_UNLIKELY(a->BumpPtr + s > a->EndPtr)) {
             a->AllocateNewSlab(s);
             const uintptr_t p = reinterpret_cast<uintptr_t>(a->BumpPtr);
             assert (p);
@@ -200,21 +201,21 @@ public:
     template<typename Type = T>
     inline Type * allocate(const size_type n, const_pointer = nullptr) noexcept {
         static_assert(sizeof(Type) > 0, "Cannot allocate a zero-length type.");
-        if (BOOST_UNLIKELY(n == 0)) return nullptr;
+        if (LLVM_UNLIKELY(n == 0)) return nullptr;
         return static_cast<Type *>(ThreadSafeSlabAllocator::allocate(n * sizeof(Type), alignof(std::max_align_t)));
     }
 
     template<typename Type = T>
     inline Type * Allocate(const size_type n, const_pointer = nullptr) noexcept {
         static_assert(sizeof(Type) > 0, "Cannot allocate a zero-length type.");
-        if (BOOST_UNLIKELY(n == 0)) return nullptr;
+        if (LLVM_UNLIKELY(n == 0)) return nullptr;
         return static_cast<Type *>(ThreadSafeSlabAllocator::allocate(n * sizeof(Type), alignof(std::max_align_t)));
     }
 
     template<typename Type = T>
     inline Type * aligned_allocate(const size_type n, const size_t align, const_pointer = nullptr) noexcept {
         static_assert(sizeof(Type) > 0, "Cannot allocate a zero-length type.");
-        if (BOOST_UNLIKELY(n == 0)) return nullptr;
+        if (LLVM_UNLIKELY(n == 0)) return nullptr;
         return static_cast<Type *>(ThreadSafeSlabAllocator::allocate(n * sizeof(Type), align));
     }
 

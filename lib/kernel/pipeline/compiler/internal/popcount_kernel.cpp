@@ -1,7 +1,7 @@
 #include "popcount_kernel.h"
 
 #include <kernel/core/kernel_builder.h>
-#include <boost/intrusive/detail/math.hpp>
+#include <util/bit_math.h>
 #include <toolchain/toolchain.h>
 
 // This option is mostly for testing lookbehind of an input streamset but
@@ -29,7 +29,7 @@ bool isNotConstantOne(Value * const value) {
     return !isa<Constant>(value) || !cast<Constant>(value)->isOneValue();
 }
 
-using boost::intrusive::detail::floor_log2;
+using util::floor_log2;
 
 // #define PRINT_POP_COUNTS_TO_STDERR
 

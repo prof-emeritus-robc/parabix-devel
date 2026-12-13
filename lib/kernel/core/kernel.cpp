@@ -14,12 +14,9 @@
 #include <llvm/Support/raw_ostream.h>
 #include <llvm/Support/Format.h>
 #include <llvm/Analysis/ConstantFolding.h>
-#if BOOST_VERSION < 106600
-#include <boost/uuid/sha1.hpp>
-#else
-#include <boost/uuid/detail/sha1.hpp>
-#endif
-#include <boost/intrusive/detail/math.hpp>
+#include <llvm/ADT/StringExtras.h>
+#include <llvm/Support/SHA1.h>
+#include <util/bit_math.h>
 #include <llvm/ExecutionEngine/Orc/LLJIT.h>
 #include <toolchain/toolchain.h>
 #include <kernel/illustrator/illustrator.h>
@@ -34,9 +31,8 @@ using boost::container::flat_map;
 using IDISA::FixedVectorType;
 
 
-using boost::intrusive::detail::floor_log2;
-using boost::intrusive::detail::is_pow2;
-using boost::uuids::detail::sha1;
+using util::floor_log2;
+using util::is_pow2;
 
 namespace kernel {
 
@@ -1727,30 +1723,10 @@ void Kernel::addOptimizationPasses(KernelBuilder & b, SelectedOptimizationPasses
  * Create a fixed length string hash of the given str
  ** ------------------------------------------------------------------------------------------------------------- */
 std::string Kernel::getStringHash(const StringRef str) {
-
-    sha1::digest_type digest;
-
-    constexpr auto length = sizeof(sha1::digest_type);
-
-    sha1 sha1;
-    sha1.process_bytes(str.data(), str.size());
-    sha1.get_digest(digest);
-
-    std::string buffer;
-    buffer.reserve(length * 2 + 1);
-    raw_string_ostream out(buffer);
-
-    constexpr static char hex_table[16] = { '0', '1', '2', '3', '4', '5', '6', '7', '8', '9', 'a', 'b', 'c', 'd','e', 'f'};
-
-    const uint8_t * const d = reinterpret_cast<uint8_t *>(digest);
-    for (size_t i = 0; i < length; ++i) {
-        const auto c = d[i];
-        out << hex_table[(c & 0xF)] << hex_table[(c >> 4)];
-    }
-
-    out.flush();
-
-    return buffer;
+    // SHA-1 (llvm::SHA1), in hexadecimal, the high digit of each byte first.
+    SHA1 sha1;
+    sha1.update(str);
+    return toHex(sha1.final(), /*LowerCase=*/true);
 }
 
 /** ------------------------------------------------------------------------------------------------------------- *

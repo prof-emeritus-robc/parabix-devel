@@ -4,7 +4,7 @@
  */
 
 #include <idisa/idisa_avx_builder.h>
-#include <boost/intrusive/detail/math.hpp>
+#include <util/bit_math.h>
 #include <toolchain/toolchain.h>
 #include <llvm/Support/raw_ostream.h>
 #include <llvm/IR/Intrinsics.h>
@@ -15,7 +15,7 @@
 #else
 #include <llvm/Support/Host.h>
 #endif
-using boost::intrusive::detail::floor_log2;
+using util::floor_log2;
 
 #if LLVM_VERSION_INTEGER < LLVM_VERSION_CODE(20, 0, 0)
 #define getOrInsertDeclaration getDeclaration

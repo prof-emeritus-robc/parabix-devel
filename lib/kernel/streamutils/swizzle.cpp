@@ -10,9 +10,9 @@
 #include <string>
 #include <vector>
 #include <llvm/IR/IntrinsicsX86.h>
-#include <boost/intrusive/detail/math.hpp>
+#include <util/bit_math.h>
 
-using boost::intrusive::detail::floor_log2;
+using util::floor_log2;
 
 #if LLVM_VERSION_INTEGER < LLVM_VERSION_CODE(20, 0, 0)
 #define getOrInsertDeclaration getDeclaration

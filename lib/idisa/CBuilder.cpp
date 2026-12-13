@@ -32,11 +32,11 @@
 #include <boost/format.hpp>
 #include <boost/icl/interval_set.hpp>
 #include <boost/interprocess/mapped_region.hpp>
-#include <boost/intrusive/detail/math.hpp>
+#include <util/bit_math.h>
 #include <llvm/Support/Process.h>
 #include <boost/predef.h>
 #include <cxxabi.h>
-using boost::intrusive::detail::floor_log2;
+using util::floor_log2;
 #include <llvm/Support/Alignment.h>
 #include <unistd.h>
 

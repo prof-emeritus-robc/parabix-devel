@@ -78,7 +78,7 @@
 #include <kernel/streamutils/pdep_kernel.h>    // SpreadByMask (--retire-words)
 #include <kernel/streamutils/stream_shift.h>   // IndexedShiftBack (BPE_INDEXED_SHIFT)
 #include <stdexcept>
-#include <boost/intrusive/detail/math.hpp>
+#include <util/bit_math.h>
 #include <kernel/io/source_kernel.h>              // MemorySourceBlockCapacity (--memsource-block-capacity)
 #include <kernel/scan/base.h>                     // TwoLevelScanKernel (--tail-scan-kernel)
 #include <kernel/scan/reader.h>                   // BPE_DUMP
@@ -90,7 +90,7 @@
 #include <sys/mman.h>
 #include <sys/stat.h>
 #include <unistd.h>
-using boost::intrusive::detail::ceil_log2;
+using util::ceil_log2;
 
 using namespace llvm;
 // Every optional BPE optimization defaults OFF — a bare run is the plain, unoptimized

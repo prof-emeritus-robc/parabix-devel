@@ -7,7 +7,7 @@
 #include <kernel/streamutils/run_index.h>
 #include <pablo/pablo.h>
 #include <pablo/bixnum/bixnum.h>
-#include <boost/intrusive/detail/math.hpp>
+#include <util/bit_math.h>
 #include <toolchain/toolchain.h>
 #include <kernel/pipeline/pipeline_builder.h>
 #include <kernel/core/kernel_builder.h>
@@ -16,7 +16,7 @@
 #include <llvm/Support/ErrorHandling.h>
 #include <functional>
 
-using boost::intrusive::detail::ceil_log2;
+using util::ceil_log2;
 using namespace kernel;
 using namespace pablo;
 using namespace llvm;

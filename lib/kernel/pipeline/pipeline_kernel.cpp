@@ -7,6 +7,7 @@
 #include <kernel/core/streamset.h>
 #include <llvm/Analysis/ConstantFolding.h>
 #include <kernel/illustrator/illustrator.h>
+#include <util/bit_math.h>
 #ifdef ENABLE_PAPI
 #include <papi.h>
 #include <boost/tokenizer.hpp>
@@ -17,7 +18,7 @@
 // a "family", the pipeline kernel will be compiled once for the lifetime of a program. Thus we can avoid even
 // constructing any data structures for the pipeline in normal usage.
 
-using boost::intrusive::detail::is_pow2;
+using util::is_pow2;
 
 using IDISA::FixedVectorType;
 

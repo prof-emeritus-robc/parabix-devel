@@ -10,9 +10,9 @@
 #include <re/cc/cc_compiler.h>
 #include <re/cc/cc_compiler_target.h>
 #include <llvm/Support/raw_ostream.h>
-#include <boost/intrusive/detail/math.hpp>
+#include <util/bit_math.h>
 
-using boost::intrusive::detail::floor_log2;
+using util::floor_log2;
 
 using namespace cc;
 using namespace re;

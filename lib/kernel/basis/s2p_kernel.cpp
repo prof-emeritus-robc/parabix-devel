@@ -14,10 +14,10 @@
 #include <kernel/pipeline/driver/driver.h>
 #include <kernel/pipeline/driver/cpudriver.h>
 #include <toolchain/toolchain.h>
-#include <boost/intrusive/detail/math.hpp>
+#include <util/bit_math.h>
 #include <llvm/Support/CommandLine.h>
 
-using boost::intrusive::detail::floor_log2;
+using util::floor_log2;
 
 using namespace llvm;
 

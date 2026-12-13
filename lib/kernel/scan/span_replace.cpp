@@ -8,10 +8,10 @@
 #include <llvm/Support/ErrorHandling.h>
 #include <llvm/Support/raw_ostream.h>
 #include <algorithm>
-#include <boost/intrusive/detail/math.hpp>
+#include <util/bit_math.h>
 
 using namespace llvm;
-using boost::intrusive::detail::floor_log2;
+using util::floor_log2;
 
 namespace kernel {
 

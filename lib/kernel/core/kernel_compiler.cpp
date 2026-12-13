@@ -10,7 +10,7 @@
 #include <llvm/IR/MDBuilder.h>
 #include <llvm/IR/Module.h>
 #include <llvm/ADT/Twine.h>
-#include <boost/intrusive/detail/math.hpp>
+#include <util/bit_math.h>
 #include <boost/container/flat_set.hpp>
 #include <boost/container/flat_map.hpp>
 #include <kernel/core/streamsetptr.h>
@@ -23,7 +23,7 @@
 
 using namespace llvm;
 using namespace boost;
-using boost::intrusive::detail::floor_log2;
+using util::floor_log2;
 using boost::container::flat_set;
 using boost::container::flat_map;
 

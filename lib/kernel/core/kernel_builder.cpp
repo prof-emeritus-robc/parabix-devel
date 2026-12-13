@@ -4,14 +4,14 @@
 #include <kernel/core/streamset.h>
 #include <llvm/Support/raw_ostream.h>
 #include <llvm/IR/Module.h>
-#include <boost/intrusive/detail/math.hpp>
+#include <util/bit_math.h>
 
 using namespace llvm;
 
 namespace kernel {
 
 using PortType = Kernel::PortType;
-using boost::intrusive::detail::floor_log2;
+using util::floor_log2;
 
 #define COMPILER (not_null<KernelCompiler *>(mCompiler))
 

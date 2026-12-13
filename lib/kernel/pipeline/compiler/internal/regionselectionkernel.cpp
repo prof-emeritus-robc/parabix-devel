@@ -1,9 +1,9 @@
 #include "regionselectionkernel.h"
 
 #include <kernel/core/kernel_builder.h>
-#include <boost/intrusive/detail/math.hpp>
+#include <util/bit_math.h>
 
-using boost::intrusive::detail::floor_log2;
+using util::floor_log2;
 
 using namespace llvm;
 

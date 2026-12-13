@@ -3,17 +3,17 @@
 #include "graphs.h"
 #include <boost/iterator/iterator_facade.hpp>
 #include <boost/algorithm/string/replace.hpp>
-#include <boost/intrusive/detail/math.hpp>
+#include <util/bit_math.h>
 #include <boost/icl/interval_set.hpp>
 #include <random>
 #include <kernel/core/kernel_compiler.h>
 #include <boost/interprocess/mapped_region.hpp>
 #include <allocator/threadsafe_slaballocator.h>
 
-using boost::intrusive::detail::floor_log2;
-using boost::intrusive::detail::ceil_log2;
-using boost::intrusive::detail::ceil_pow2;
-using boost::intrusive::detail::is_pow2;
+using util::floor_log2;
+using util::ceil_log2;
+using util::ceil_pow2;
+using util::is_pow2;
 
 using IntervalSet = boost::icl::interval_set<size_t>;
 

@@ -12,7 +12,7 @@
 #include <kernel/core/streamset.h>
 #include <llvm/ADT/StringRef.h>
 #include <llvm/Support/raw_ostream.h>
-#include <boost/intrusive/detail/math.hpp>
+#include <util/bit_math.h>
 #include <sstream>
 #include <toolchain/toolchain.h>
 
@@ -90,7 +90,7 @@ struct LengthGroupParameters {
         MAX_HASH_BITS(b.getSize(encodingScheme.MAX_HASH_BITS)),
         SUFFIX_BITS(b.getSize(7)),
         SUFFIX_MASK(b.getSize(0x7F)),
-        groupHalfLength(1UL << boost::intrusive::detail::floor_log2(groupInfo.lo)),
+        groupHalfLength(1UL << util::floor_log2(groupInfo.lo)),
         halfLengthTy(b.getIntNTy(8U * groupHalfLength)),
         HALF_LENGTH(b.getSize(groupHalfLength)),
         LO(b.getSize(groupInfo.lo)),
@@ -106,7 +106,7 @@ struct LengthGroupParameters {
         PREFIX_LENGTH_OFFSET(b.getSize(encodingScheme.prefixLengthOffset(groupInfo.lo))),
         LENGTH_MASK(b.getSize(2UL * groupHalfLength - 1UL)),
         EXTENSION_MASK(b.getSize((1UL << groupInfo.length_extension_bits) - 1UL)) {
-            assert(groupInfo.hi <= (1UL << (boost::intrusive::detail::floor_log2(groupInfo.lo) + 1UL)));
+            assert(groupInfo.hi <= (1UL << (util::floor_log2(groupInfo.lo) + 1UL)));
         }
 };
 
@@ -741,7 +741,7 @@ unsigned hashTableSize(EncodingInfo info, unsigned lgth) {
 // Length-based symbol operations - for symbol length known at LLVM compile time.
 //
 std::vector<Value *> MonitoredScalarLoadSymbol(KernelBuilder & b, std::string scalarName, Value * sourcePtr, unsigned length) {
-    unsigned load_length = 1U << boost::intrusive::detail::floor_log2(length);
+    unsigned load_length = 1U << util::floor_log2(length);
     Value * load1 = b.CreateMonitoredScalarFieldLoad(scalarName, sourcePtr);
     if (load_length == length) {
         return std::vector<Value *>{load1};
@@ -753,7 +753,7 @@ std::vector<Value *> MonitoredScalarLoadSymbol(KernelBuilder & b, std::string sc
 }
 
 std::vector<Value *> loadSymbol(KernelBuilder & b, Value * sourcePtr, unsigned length) {
-    unsigned load_length = 1U << boost::intrusive::detail::floor_log2(length);
+    unsigned load_length = 1U << util::floor_log2(length);
     Type * loadTy = b.getIntNTy(load_length * 8);
     Value * load1 = b.CreateAlignedLoad(loadTy, sourcePtr, 1);
     if (load_length == length) {
@@ -766,7 +766,7 @@ std::vector<Value *> loadSymbol(KernelBuilder & b, Value * sourcePtr, unsigned l
 }
 
 void MonitoredScalarStoreSymbol(KernelBuilder & b, std::string scalarName, std::vector<Value *> toStore, Value * ptr, unsigned length) {
-    unsigned store_length = 1U << boost::intrusive::detail::floor_log2(length);
+    unsigned store_length = 1U << util::floor_log2(length);
     //b.CallPrintInt("ptr" + std::to_string(length), ptr);
     b.CreateMonitoredScalarFieldStore(scalarName, toStore[0], ptr);
     if (store_length == length) {
@@ -778,7 +778,7 @@ void MonitoredScalarStoreSymbol(KernelBuilder & b, std::string scalarName, std::
 }
 
 void storeSymbol(KernelBuilder & b, std::vector<Value *> toStore, Value * ptr, unsigned length) {
-    unsigned store_length = 1U << boost::intrusive::detail::floor_log2(length);
+    unsigned store_length = 1U << util::floor_log2(length);
     b.CreateAlignedStore(toStore[0], ptr, 1);
     if (store_length == length) {
         return;

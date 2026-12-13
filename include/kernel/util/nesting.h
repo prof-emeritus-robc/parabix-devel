@@ -4,9 +4,9 @@
  */
 #pragma once
 
-#include <boost/intrusive/detail/math.hpp>
+#include <util/bit_math.h>
 #include <pablo/pablo.h>
-using boost::intrusive::detail::ceil_log2;
+using util::ceil_log2;
 
 namespace kernel {
 

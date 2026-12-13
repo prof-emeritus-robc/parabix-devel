@@ -52,9 +52,9 @@
 #ifdef ENABLE_PAPI
 #include <util/papi_helper.hpp>
 #endif
-#include <boost/intrusive/detail/math.hpp>
+#include <util/bit_math.h>
 
-using boost::intrusive::detail::ceil_log2;
+using util::ceil_log2;
 
 #define SHOW_STREAM(name) if (codegen::EnableIllustrator) P.captureBitstream(#name, name)
 #define SHOW_BIXNUM(name) if (codegen::EnableIllustrator) P.captureBixNum(#name, name)

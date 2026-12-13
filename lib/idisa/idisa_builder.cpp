@@ -15,10 +15,10 @@
 #include <llvm/Support/CommandLine.h>
 #include <toolchain/toolchain.h>
 #include <unistd.h>
-#include <boost/intrusive/detail/math.hpp>
+#include <util/bit_math.h>
 #include <pthread.h>
 
-using boost::intrusive::detail::floor_log2;
+using util::floor_log2;
 
 // #define PRINT_DEBUG_MESSAGES_INCLUDE_THREAD_NUM
 

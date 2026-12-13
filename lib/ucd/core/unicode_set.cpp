@@ -21,6 +21,7 @@
 
 #include <cassert>
 #include <string>
+#include <cstring>
 #include <llvm/Support/raw_ostream.h>
 #include <llvm/Support/Format.h>
 #include <llvm/ADT/SmallVector.h>

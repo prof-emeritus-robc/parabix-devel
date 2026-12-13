@@ -43,6 +43,7 @@
 #include <llvm/Support/Host.h>
 #endif
 #include <numeric>
+#include <cstring>
 #include <llvm/ADT/SetVector.h>
 #include <llvm/IR/DebugInfo.h>
 #include <atomic>

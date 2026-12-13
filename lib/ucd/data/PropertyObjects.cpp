@@ -7,6 +7,7 @@
 #include <ucd/data/PropertyObjects.h>
 #include <string>
 #include <cctype>
+#include <cstring>
 #include <algorithm>
 #include <boost/locale/encoding_utf.hpp>
 #include <sstream>

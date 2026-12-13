@@ -16,6 +16,7 @@
 #include <mutex>
 #include <shared_mutex>
 #include <cstdlib>
+#include <cstring>
 #include <stack>
 
 #if defined(_WIN32)

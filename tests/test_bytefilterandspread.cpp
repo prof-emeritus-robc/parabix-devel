@@ -19,6 +19,7 @@
 #include <llvm/IR/Constant.h>
 #include <testing/assert.h>
 #include <random>
+#include <cstring>
 #include <util/aligned_allocator.h>
 #include <limits>
 #include <toolchain/toolchain.h>

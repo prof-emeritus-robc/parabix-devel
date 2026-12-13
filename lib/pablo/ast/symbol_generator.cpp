@@ -8,6 +8,7 @@
 #include <pablo/ast/pe_string.h>
 #include <pablo/ast/pe_integer.h>
 #include <idisa/idisa_builder.h>
+#include <cstring>
 
 namespace pablo {
 

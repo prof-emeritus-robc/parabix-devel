@@ -5,6 +5,7 @@
 
 #pragma once
 
+#include <cstring>
 #include <string>
 #include <vector>
 #include <allocator/threadsafe_slaballocator.h>

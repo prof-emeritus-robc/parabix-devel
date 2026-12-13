@@ -1013,8 +1013,8 @@ found).
     after, each case as a text of its own).
 
   *Tickets* (2026-12-13):
-  [CLDR-17930](https://unicode-org.atlassian.net/browse/CLDR-17930) (Lionel
-  Rowe, 2024; accepted for CLDR 46, now fix version 50, labels `punted48`,
+  [CLDR-17930](https://unicode-org.atlassian.net/browse/CLDR-17930) 
+  (accepted for CLDR 46, now fix version 50, labels `punted48`,
   `punted49`) and its pull request
   [unicode-org/cldr#4051](https://github.com/unicode-org/cldr/pull/4051) (open
   since 2024-09-13, test data updated 2024-10-07) make the same change as

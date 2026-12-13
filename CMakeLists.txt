@@ -857,6 +857,11 @@ add_test(
   COMMAND python3 grep_output_test.py ${BIN_DIR}/icgrep)
 
 add_test(
+  NAME regex_doc_test
+  WORKING_DIRECTORY ${QA_DIR}
+  COMMAND python3 regex_doc_examples.py ${BIN_DIR}/icgrep)
+
+add_test(
   NAME possessive_strings_test
   WORKING_DIRECTORY ${QA_DIR}
   COMMAND python3 possessive_strings_test.py ${BIN_DIR}/icgrep)
@@ -1309,6 +1314,10 @@ add_custom_target (grep_output_test
     WORKING_DIRECTORY ${QA_DIR}
     COMMAND python3 grep_output_test.py "${BIN_DIR}/icgrep")
 
+add_custom_target (regex_doc_test
+    WORKING_DIRECTORY ${QA_DIR}
+    COMMAND python3 regex_doc_examples.py "${BIN_DIR}/icgrep")
+
 add_custom_target (proptest
     WORKING_DIRECTORY ${QA_DIR}
     COMMAND python3 greptest.py -d ${QA_DIR} -t ${QA_DIR}/proptest.xml "${BIN_DIR}/icgrep")
@@ -1406,7 +1415,7 @@ endforeach()
 # it runs; otherwise e.g. `make greptest` tests whatever icgrep binary is already
 # in the build directory, stale or absent.
 foreach(TEST_AND_TOOL
-        greptest:icgrep grep_output_test:icgrep proptest:icgrep abc_test:icgrep
+        greptest:icgrep grep_output_test:icgrep proptest:icgrep regex_doc_test:icgrep abc_test:icgrep
         u8u16_test:u8u16 u32u8_test:u32u8 editd_test:editd base64_test:base64
         gb18030_test:gb18030 nfd_test:nfd nfc_test:nfc
         xml_test:xml json_test:json json_perf:json csv2json_test:csv2json)

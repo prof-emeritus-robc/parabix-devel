@@ -13,6 +13,7 @@
 | [install.md](install.md) | Installing: tool sets, for all users, the system-wide cache, packages |
 | [command-line-reference.md](command-line-reference.md) | Every option of every tool (generated) |
 | [ICU-uconv-CLDR-issues.md](ICU-uconv-CLDR-issues.md) | Where ICU, uconv and the CLDR data differ from the rules, and xlit's intended differences from ICU |
+| [parabix-regex.md](parabix-regex.md) | The regular expression syntax and its meaning: classical constructs, lookarounds, references, Unicode (UTS #18 conformance), the Parabix extensions, and the guarantee against exponential matching |
 | [known-bugs.md](known-bugs.md) | Open bugs, each with a reproduction |
 
 ## For developers

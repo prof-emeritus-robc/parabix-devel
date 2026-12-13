@@ -1,0 +1,772 @@
+# Regular expressions in Parabix and icgrep
+
+This document describes the regular expressions that the Parabix regular
+expression engine accepts and what they mean. icgrep is used for the examples,
+but csvgrep and the other tools built on the engine accept the same
+expressions. The document covers the following topics:
+
+- the guarantee against exponential matching (§1);
+- the syntaxes (§2);
+- the classical constructs (§3);
+- lookaround assertions (§4);
+- back-references and property references (§5);
+- Unicode support measured against UTS #18 (§6);
+- the Parabix extensions (§7);
+- what is left out (§8);
+- the known bugs (§9).
+
+How the engine compiles an expression (indexing modes, strategies, region
+reversal) is described in [re-modes.md](re-modes.md). The output conventions of
+icgrep (`-o`, `--colors`, context lines) are described in
+[README-icgrep.md](../README-icgrep.md).
+
+The Unicode data is from Unicode 18.0.0 (`scripts/UCD/UCD_config.py`). The
+conformance statements in §6 refer to UTS #18 revision 25 (2025-01-16).
+
+**Examples.** Each example is a row with four columns:
+
+- **Pattern**: the expression.
+- **Flags**: icgrep options, if any.
+- **Text**: one input line. `\u{…}` stands for a code point and `\t` for a tab.
+- **Result**: `match`, `no match` or `error`.
+
+A row marked *(bug)* records the behaviour as it is now and differs from the
+intended behaviour; §9 gives the details. `QA/regex_doc_examples.py <icgrep>`
+checks every row of this document, and reports a bug row whose behaviour has
+changed.
+
+## 1. Matching without exponential behaviour
+
+A design goal of the engine is that **matching time grows linearly with the
+text**. The time is O(m·n) in the worst case, where n is the length of the
+text and m is the size of the expression after expansion. No expression, and
+no input crafted against one, can make matching exponential. The usual attacks
+on backtracking matchers ("ReDoS") therefore do not apply:
+
+| Pattern | Flags | Text | Result |
+|---|---|---|---|
+| `^(a+)+$` | | `aaaaaaaaaaaaaaaaaaaaaaaaaaaaaa!` | no match |
+| `^(\w+\s?)*$` | | `a a a a a a a a a a a a a a a a a a a a a a a a a a a!` | no match |
+| `^(a\|aa)*c` | | `aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa` | no match |
+| `(.*a){12}b` | | `aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa` | no match |
+
+On 20,000 lines like the first two rows, GNU grep's PCRE mode stops with
+"exceeded PCRE's backtracking limit". icgrep answers in about 10 ms once the
+expression is compiled.
+
+**How.** An expression is compiled to operations on bit streams, with one bit
+per position of the text. All the positions are matched at once, and there is
+no backtracking.
+
+- A sequence, an alternation or a character class costs a fixed number of
+  operations per block of positions.
+- A repetition of a character class (`[a-z]*`) is a single `MatchStar`.
+- Other unbounded repetitions are loops that add newly reached positions until
+  none are added. Each pass adds at least one position, so the number of passes
+  is bounded by the block size, not by the text.
+- Bounded repetitions `X{m,n}` are compiled in one of three ways:
+  - in about log₂(n) steps, when X has a fixed length or a characteristic
+    subexpression;
+  - by expanding the bound in groups otherwise;
+  - by plain expansion for bounds of at most 2.
+- A permutation phrase is compiled in size linear in its number of terms (§7.1).
+
+**Restrictions that keep the guarantee.** Some constructs would make matching
+super-linear or NP-hard, and they are restricted or refused:
+
+- **Back-references** must refer to a capture of fixed length at a fixed
+  distance (§5). General back-references make matching NP-complete.
+- **Lookaheads** must fit one of the forward strategies, or else are matched by
+  reversing each line. Reversal is limited to lines of at most
+  `--reverse-region-limit` characters (default 1000); a longer line is a
+  run-time error naming the option ([re-modes.md](re-modes.md) §5).
+- **Atomic groups, recursion, conditionals and callouts** are not accepted (§8).
+
+**Costs outside matching.** The guarantee covers matching. It does not cover
+the following costs:
+
+- **Compilation.** An expression is compiled to machine code when it is first
+  used. The result is cached in `~/.parabix/objcache`, so the cost is paid once
+  per expression ([using-the-tools.md](using-the-tools.md)). A cold compilation
+  takes from tens of milliseconds to a few seconds. Large bounds on a body of
+  variable length cost the most: `(\w{2,100}\s){2,100}!` took 10.6 s to compile
+  cold and 0.01 s warm. A service that compiles expressions supplied by its
+  users should limit their size, or the bounds of their repetitions.
+- **Property values given by expressions** (`\p{name=/…/}`, §6.3) are
+  evaluated by a nested search over the property's value list, once per
+  compilation. The cost depends on the list, not on the text.
+- **Very large bounds** cost compilation time and carry storage in
+  proportion to the bound: `a{100000}` compiles, keeping 100000 positions of
+  history. Inverted bounds (`a{3,2}`) are refused.
+
+## 2. Syntaxes
+
+| Option | Syntax |
+|---|---|
+| `-P` (default) | Perl-compatible syntax with the Unicode and Parabix extensions of §6 and §7. All the examples use it unless a row gives a flag. |
+| `-E` | POSIX extended (ERE), with GNU extensions |
+| `-G` | POSIX basic (BRE), with GNU extensions |
+| `-F` | fixed strings, one per line of the pattern |
+| `--GLOB` | file name patterns |
+| `--PROSITE` | PROSITE protein patterns |
+
+Several patterns can be given with `-e` or with `-f FILE`. A line matches if it
+matches any of them.
+
+**ERE (`-E`).** The following constructs are supported:
+
+- `.` `[…]` `[^…]` `[[:class:]]`
+- `^` `$`
+- `*` `+` `?` `{m}` `{m,}` `{m,n}` `{,n}`
+- `|`, groups `(…)`, back-references `\1`–`\9`
+- `\b` `\B` `\s` `\S` `\w` `\W` `\<` `\>`, and `` \` `` `\'` (start and end of
+  the line)
+
+A bracket expression takes no escapes, as POSIX specifies. `\<` requires a
+word character after and none before, and `\>` one before and none after, as
+in GNU grep. ERE differs from GNU grep in these ways:
+
+- Collating symbols and equivalence classes (`[[.hyphen.]]`, `[[=e=]]`) are
+  errors.
+- `a{1`, which GNU grep takes literally, is an error.
+
+| Pattern | Flags | Text | Result |
+|---|---|---|---|
+| `\<foo` | `-E` | `foo bar` | match |
+| `fo{2}\|xf` | `-E` | `xfoo` | match |
+| `(foo)\1` | `-E` | `foofoo` | match |
+| `\w+` | `-E` | `ab` | match |
+| `\<-` | `-E` | `a -` | no match |
+
+**BRE (`-G`).** In BRE, `\(…\)`, `\{m,n\}` and `\|` are the grouping,
+repetition and alternation operators, and `\+` and `\?` are the GNU
+extensions; `+`, `?`, `{` and `|` stand for themselves. A `*` at the start of an
+expression (`^*a`) should be literal, but is not taken so.
+
+| Pattern | Flags | Text | Result |
+|---|---|---|---|
+| `\(ab\)*c` | `-G` | `abc` | match |
+| `fo\{2\}` | `-G` | `foo` | match |
+| `fo\+` | `-G` | `foo` | match |
+| `a\\|b` | `-G` | `xb` | match |
+| `a+` | `-G` | `aa` | no match |
+
+**Fixed strings (`-F`)** match literally: `.` is not a wildcard, and a radical
+character is not a wildcard either (§3.2).
+
+| Pattern | Flags | Text | Result |
+|---|---|---|---|
+| `a.b` | `-F` | `axb` | no match |
+| `一` | `-F` | `丁` | no match |
+
+**PROSITE** patterns are written with `-` between elements, `x` for any
+residue, `(n)` or `(m,n)` for repetition, and `[…]`/`{…}` for allowed or
+excluded residues:
+
+| Pattern | Flags | Text | Result |
+|---|---|---|---|
+| `C-x(2)-K` | `--PROSITE` | `MAKCAGKT` | match |
+| `C-x(2)-K` | `--PROSITE` | `MAKCGKT` | no match |
+
+## 3. Classical constructs (default syntax)
+
+### 3.1 Literals and escapes
+
+A character other than a metacharacter stands for itself. The metacharacters
+are `\ . ^ $ | ? * + ( ) [ {`. A metacharacter, or any other ASCII
+punctuation character, is made literal by a backslash (`\.`, `\*`, `\-`).
+
+These escapes denote characters:
+
+- `\a` `\e` `\f` `\n` `\r` `\t` `\v` (`\v` is U+000B, not a class of vertical
+  space);
+- `\cX` for a control character;
+- `\xHH`, `\x{H…}`, `\uHHHH`, `\u{H…}`, `\UHHHHHHHH`;
+- `\o{O…}` and `\0OO` for octal;
+- `\N{name}` (§6.3).
+
+An escaped letter that has no meaning is taken as the letter: `\y` is `y`.
+This includes several PCRE escapes that icgrep does not support, which then
+match a letter instead of being refused:
+
+- `\z`, `\Z`, `\G`
+- `\h`, `\R`, `\K`
+
+`\A` is the permutation operator (§7.1), not a start-of-text anchor. `\Q…\E` is
+not supported. `\N` without braces is an error, not "any character but
+newline". A backslash before a non-ASCII character is an error ("Illegal escape
+sequence").
+
+| Pattern | Flags | Text | Result |
+|---|---|---|---|
+| `a\.c` | | `a.c` | match |
+| `a\.c` | | `abc` | no match |
+| `\x{1F600}` | | `\u{1F600}` | match |
+| `Å` | | `\u{C5}` | match |
+| `\o{17040}` | | `\u{1E20}` | match |
+| `\y` | | `y` | match |
+| `abc\z` | | `abc` | no match |
+
+### 3.2 Wildcards and precise matching: `.` and the radicals
+
+Two kinds of character are wildcards when they are written bare in an
+expression:
+
+- **`.`** matches any character (a code point), except at a line break.
+- **A radical character** matches every ideograph with that radical. The
+  radical characters are the 478 listed in `CJKRadicals.txt`: two for each of
+  239 radicals. The radicals are the 214 Kangxi radicals and 25 simplified
+  ones. Each has a character in the Kangxi Radicals block (U+2F00–U+2FD5) or
+  the CJK Radicals Supplement (U+2E80–U+2EFF), and a unified ideograph that is
+  the same radical (一 U+4E00, 人 U+4EBA, 水 U+6C34, 见 U+89C1, …). This lets a radical
+  wildcard be typed with a standard input method: `人` finds 人 and also 仁, 他
+  and 你.
+
+The same forms match either kind exactly:
+
+| Exact form | `.` | 一 (radical 1) |
+|---|---|---|
+| bare | wildcard | wildcard |
+| in a bracket expression | `[.]` | `[一]` |
+| by code point | `\x{2E}`, `\u{2E}` | `\x{4E00}`, `\u{4E00}` |
+| backslash | `\.` | not accepted: `\一` is an error |
+| fixed strings | `-F` | `-F` |
+
+| Pattern | Flags | Text | Result |
+|---|---|---|---|
+| `a.c` | | `aXc` | match |
+| `a[.]c` | | `aXc` | no match |
+| `人` | | `仁` | match |
+| `一` | | `丁` | match |
+| `[一]` | | `丁` | no match |
+| `\u{4E00}` | | `丁` | no match |
+| `[^一]` | | `丁` | match |
+| `\u{2F00}` | | `丁` | no match |
+| `⼀` | | `丁` | match |
+
+`.` matches one code point. To match one user-perceived character (an extended
+grapheme cluster), use `\X` (§6.2).
+
+### 3.3 Character classes
+
+A bracket expression `[…]` holds characters, ranges `a-z`, escapes, nested
+bracket expressions, POSIX classes `[:name:]`, and property classes `\p{…}`.
+`[^…]` is the complement.
+
+- **Set operations:** `&&` gives the intersection and `--` the difference:
+  `[\p{L}&&\p{Greek}]`, `[a-z--[aeiou]]`. Symmetric difference (`~~`) is not an
+  operator: `~` is taken literally.
+- **`]` and `-`:** `]` first in the expression, and `-` first or last, stand
+  for themselves: `[]]`, `[-]`, `[]^-]`.
+- **Class escapes**, inside or outside a bracket expression:
+  - `\d` `\D`, `\s` `\S`, `\w` `\W`
+  - `\p{…}` `\P{…}` (§6.1)
+  - `\N{…}` (§6.3)
+- **POSIX classes** `[:alpha:]`, `[:digit:]`, `[:punct:]`, … follow the
+  Standard definitions of UTS #18 Annex C (§6.1).
+- **Equivalence classes and collating symbols** (`[[=e=]]`, `[[.ch.]]`) are
+  errors.
+
+| Pattern | Flags | Text | Result |
+|---|---|---|---|
+| `[]^-]` | | `^` | match |
+| `[\u{1234}-\u{1245}]` | | `\u{1240}` | match |
+| `[\p{L}--\p{Ll}]` | | `abc` | no match |
+| `[\p{L}&&\p{Greek}]` | | `xσ` | match |
+| `[a-z--[aeiou]]{3}` | | `strength` | match |
+| `[[:alpha:]]+\d` | | `x1` | match |
+
+### 3.4 Anchors and boundaries
+
+- `^` and `$` are the start and end of a line. A match never crosses a line
+  break, so `(?m)` is accepted and has no effect.
+- `\b` and `\B` test for a word boundary, by `\w`.
+- `\b{g}` `\B{g}` and `\b{w}` `\B{w}` are the grapheme cluster and word
+  boundaries of UAX #29 (§6.2).
+- `\b{prop}` is a boundary of a property's value (§7.4).
+
+| Pattern | Flags | Text | Result |
+|---|---|---|---|
+| `\bfoo\b` | | `foo bar` | match |
+| `\Bfoo` | | `foofoo` | match |
+| `^.....\b` | | `hello world` | match |
+| `le$` | | `simple` | match |
+
+### 3.5 Grouping, alternation, repetition
+
+- **Groups:**
+  - `(…)` captures;
+  - `(?:…)` does not capture;
+  - `(?|…)` is a branch reset group (back-references into one are not
+    supported);
+  - `(?#…)` is a comment.
+- **Alternation:** `a|b`.
+- **Quantifiers:** `*` `+` `?` `{m}` `{m,}` `{m,n}` `{,n}`.
+  - Lazy forms (`*?`, `{m,n}?`) are accepted. They select the same lines and
+    differ only in the spans written by `-o` and `--colors`.
+  - Possessive forms (`*+`, `++`, `?+`, `{m,n}+`) are compiled as `X*(?!X)`.
+  - A lower bound greater than the upper bound is an error.
+
+| Pattern | Flags | Text | Result |
+|---|---|---|---|
+| `t(-?\| ?)t` | | `t-t` | match |
+| `(([wxy]{2}){3}){2}` | | `wxywxywxywxy` | match |
+| `^c{1,3}b$` | | `cccb` | match |
+| `a*+a` | | `aaa` | no match |
+| `[ab]*+c` | | `abc` | match |
+| `(?\|(a)b\|(c)d)` | | `cd` | match |
+| `a(?#comment)c` | | `ac` | match |
+| `.{1,3}` | | `abc` | match |
+| `\w{2,3}!` | | `ab !` | no match |
+
+### 3.6 Modes
+
+Mode flags apply to the rest of the enclosing group: `(?i)`, `(?-i)`, or to a
+group of their own: `(?i:…)`.
+
+| Flag | Meaning |
+|---|---|
+| `i` | ignore case (simple case folding, §6.4); also the option `-i` |
+| `g` | grapheme cluster mode: each character class matches a whole cluster (§6.2) |
+| `K` | compatibility equivalence within the group (§6.5) |
+| `m` | accepted; no effect, since matching is within lines |
+| `d` | accepted; no effect |
+| `x` | extended: white space is ignored and `#` starts a comment to the end of the line (outside bracket expressions; `\ ` or `[ ]` is a space) |
+| `s` | an error ("Unsupported mode flag"); since matches never contain a line break, `(?s)` would have no effect |
+
+The options `-w` (whole words), `-x` (whole lines) and `-v` (select non-matching
+lines) apply to the whole expression.
+
+| Pattern | Flags | Text | Result |
+|---|---|---|---|
+| `(?i)abc` | | `ABC` | match |
+| `(?i:a)B` | | `Ab` | no match |
+| `a(?i)b` | | `aB` | match |
+| `(?-i)a` | `-i` | `A` | no match |
+| `foo` | `-w` | `foobar` | no match |
+| `foo\|bar` | `-x` | `foo bar` | no match |
+| `(?x)a b c # comment` | | `abc` | match |
+| `(?x)a\ b` | | `a b` | match |
+
+## 4. Lookaround assertions
+
+| Form | Meaning |
+|---|---|
+| `(?=R)` | lookahead: R matches starting here |
+| `(?!R)` | negative lookahead |
+| `(?<=R)` | lookbehind: R matches ending here |
+| `(?<!R)` | negative lookbehind |
+
+The body of a lookaround can be any expression without captures, including
+other lookarounds. Captures inside lookarounds, and back-references into or out
+of them, are errors.
+
+**Lookbehinds** have no length limit; PCRE requires a bounded body. A
+lookbehind is compiled forward, in the same pass as the rest of the expression.
+
+**Lookaheads.** A lookahead of zero width or one character is compiled inline.
+A longer body uses the first of these strategies that applies
+([re-modes.md](re-modes.md) §4):
+
+1. a fixed length;
+2. a unique prefix of fixed length;
+3. a chain of maximal runs (`B* C D* E …`);
+4. a repetition of a class of strings;
+5. matching backward over the reversed line, for lines of at most
+   `--reverse-region-limit` characters.
+
+Some strategies require positions to be characters (full Unicode indexing),
+which costs more than UTF-8 indexing. A lookahead whose body refers to `^`
+within a nested lookahead cannot be reversed.
+
+| Pattern | Flags | Text | Result |
+|---|---|---|---|
+| `foo(?=ba[rz])` | | `foobaz` | match |
+| `foo(?!bar)` | | `foobar` | no match |
+| `foo(?![a-z]*r)` | | `foobaz` | match |
+| `x(?=(?:9)+y)` | | `x99y` | match |
+| `^(?=.*bar)(?!.*baz).*foo` | | `foo bar` | match |
+| `a(?=b*(?!c)[a-z]\d)` | | `abbd1` | match |
+| `(?<=\$)\d+` | | `price: $100` | match |
+| `(?<=\$\d*)0` | | `price: $100` | match |
+| `(?<=(?:ab\|c)+)ab` | | `cabab` | match |
+| `(?<=(?<!ə)[ʃk])j` | | `kj` | match |
+| `(?<!x)1` | | `x1` | no match |
+| `(?<=😀(?=[é😀][é😀]))` | | `😀é😀` | match |
+| `(\w)(?=\w*\1)` | | `abca` | error |
+
+The second and third lookbehinds have unbounded bodies; PCRE refuses them.
+
+## 5. Back-references and property references
+
+**A back-reference** `\n` matches the text captured by group n. It must refer
+to a capture of **fixed length at a fixed distance** before the reference:
+every path from the capture's start to the reference must have the same length.
+The reference is then a comparison with the text a fixed number of characters
+back, so it costs one stream operation per position. Other references are
+refused with the message "a back reference must be to a capture of fixed length
+at a fixed distance". Named captures and references (`(?<n>…)`, `\k<n>`) are
+not supported.
+
+| Pattern | Flags | Text | Result |
+|---|---|---|---|
+| `(ab)\1` | | `abab` | match |
+| `(.)(.).\2\1` | | `racecar` | match |
+| `\b(\p{Letter})(\p{Letter})\p{Letter}\2\1\b` | | `level` | match |
+| `(你好)X\1` | | `你好X你好` | match |
+| `(a\|b)\1` | | `bb` | match |
+| `(\w{3})\1` | | `abcabc` | match |
+| `(\w+)\1` | | `abab` | error |
+| `(a\|bc)\1` | | `aa` | error |
+| `^(\w)\w*\1$` | | `deed` | error |
+
+**A property reference** `\p{prop=\n}` matches a character whose value of
+property `prop` equals the value for the character captured by group n.
+`\P{prop=\n}` matches a character whose value differs. The capture must be one
+character, at a fixed distance. The property must be enumerated (Script,
+General_Category, Bidi_Paired_Bracket_Type, …) or map code points to code
+points (Bidi_Paired_Bracket, Bidi_Mirroring_Glyph, Simple_Lowercase_Mapping,
+…). Properties with string or numeric values, such as `lc` or `nv`, are
+refused.
+
+Property references express constraints that a back-reference cannot:
+
+- "the next letter is in the same script" (`\b(\w)\p{script=\1}`);
+- "the closing bracket that pairs with this one" (`(\p{bpt=o})…\p{bpb=\1}`);
+- "the same letter in the other case" (`(\p{L})\p{scf=\1}`).
+
+| Pattern | Flags | Text | Result |
+|---|---|---|---|
+| `\b(\w)\p{script=\1}` | | `aé` | match |
+| `\b(\w)\P{script=\1}` | | `aα` | match |
+| `(\p{bpt=o})..\p{bpb=\1}` | | `(ab)` | match |
+| `(\p{bpt=o})..\p{bpb=\1}` | | `(ab]` | no match |
+| `(.).\p{bmg=\1}` | | `«x»` | match |
+| `(\p{L})\p{scf=\1}` | | `aA` | match |
+| `(\p{L})\p{lc=\1}` | | `aA` | error |
+
+## 6. Unicode
+
+### 6.1 Properties
+
+`\p{prop=value}` and `\p{prop:value}` match characters with the given value.
+The negations are `\P{prop=value}` and `\p{prop!=value}`.
+
+- **Names are loose:** case, spaces, hyphens and underscores are ignored in
+  property names and values (UAX #44 LM3), and every alias in the UCD is
+  accepted.
+- **Binary properties:** `\p{Alphabetic}` or `\p{Alphabetic=No}`.
+- **Bare values:** a General_Category or Script value can be given alone
+  (`\p{Lu}`, `\p{Greek}`).
+- **Special names:** `\p{Any}`, `\p{ASCII}` and `\p{Assigned}`.
+- `\p{L&}` is not accepted; use `\p{LC}`.
+
+**Values compared with another property or the code point.**
+`\p{prop1=@prop2@}` matches the characters whose values of the two properties
+are equal. `\p{prop=@identity@}` matches the characters that `prop` maps to
+themselves. `\p{identity=a}` is the character `a`.
+
+**Values given by an expression.** `\p{prop=/re/}` matches the characters
+whose value matches the expression `re` (§6.3).
+
+**Unsupported properties.** The Unihan properties (`kTotalStrokes`, …) are not
+supported, as UTS #18 permits. Identifier_Status and Identifier_Type are not
+available.
+
+| Pattern | Flags | Text | Result |
+|---|---|---|---|
+| `\p{Lu}` | | `\u{C5}` | match |
+| `\p{General_Category: lu}` | | `A` | match |
+| `\p{SCRIPT = Greek}` | | `σ` | match |
+| `\p{scx=Grek}` | | `\u{342}` | match |
+| `\p{Uppercase=No}` | | `A` | no match |
+| `\P{Assigned}` | | `\u{378}` | match |
+| `\p{nv=12}` | | `Ⅻ` | match |
+| `\p{Extended_Pictographic}` | | `\u{1F600}` | match |
+| `\p{scf=@identity@}` | | `A` | no match |
+| `\p{slc!=@lc@}` | | `İ` | match |
+| `\p{L&}` | | `a` | error |
+
+### 6.2 Grapheme clusters and boundaries
+
+- `\X` matches one extended grapheme cluster (UAX #29). It is `.` followed by
+  the shortest run of characters up to the next `\b{g}`.
+- `\b{g}` and `\B{g}` test for a cluster boundary, and `\b{w}` and `\B{w}` for
+  a word boundary under the UAX #29 word rules.
+- In **grapheme mode** `(?g)`, `.` matches a whole cluster, as `\X` does, and
+  each literal, range or bracket expression must end at a cluster boundary:
+  `(?g)e` does not match the `e` of `e\u{301}`. Classes written as properties
+  (`\w`, `\p{L}`) are not given a boundary.
+
+`\b{l}` and `\b{s}` (the line and sentence breaks of UAX #14 and UAX #29) are
+not provided. `\b{lb}` and `\b{sb}` are boundaries where the Line_Break or
+Sentence_Break value changes (§7.4), not break opportunities.
+
+| Pattern | Flags | Text | Result |
+|---|---|---|---|
+| `^\X$` | | `e\u{301}` | match |
+| `^\X$` | | `\u{1F468}\u{200D}\u{1F469}` | match |
+| `^\X$` | | `\u{1F1E8}\u{1F1E6}` | match |
+| `^\X\X$` | | `x\u{200D}y` | match |
+| `^\u{AC00}\B{g}\u{0308}\b{g}\u{1F1E6}\b{g}$` | | `\u{AC00}\u{308}\u{1F1E6}` | match |
+| `(?g)e` | | `e\u{301}` | no match |
+| `(?g)^.$` | | `e\u{301}` | match |
+| `a\b{w}1` | | `a1` | no match |
+| `\b{l}` | | `a b` | error |
+
+### 6.3 Names and expressions as property values
+
+**`\N{name}`** is the character with that name or name alias. Algorithmic
+names are included (`CJK UNIFIED IDEOGRAPH-4E00`, `HANGUL SYLLABLE GA`, and the
+Tangut, Khitan, Nüshu and Egyptian hieroglyph forms). Names are compared under
+the loose matching of UAX #44 (UAX44-LM2): case, spaces, underscores and medial
+hyphens are ignored, so `\N{zero_width no-break space}` is U+FEFF. The one
+exception of the rule is kept: `HANGUL JUNGSEONG O-E` (U+1180) and `HANGUL
+JUNGSEONG OE` (U+116C) are different characters. A name that does not exist
+is an error. `\p{name=…}` and `\p{Name_Alias=…}` compare their values in the
+same way. Named sequences and code point labels (`<control-0009>`) are not
+accepted.
+
+**`\N{…}` with an expression (extension).** If the braces hold anything but
+letters, digits, spaces, hyphens and underscores, their contents are converted
+to upper case and matched as an expression against whole names and name
+aliases. `\N{.*AIRPLANE}` therefore finds every character whose name ends with
+AIRPLANE.
+
+**`\p{prop=/re/}`** matches the characters whose value of `prop` matches the
+expression `re` anywhere. Anchor it with `^…$` to match the whole value.
+
+- **Values matched:** for enumerated properties, `re` is matched against the
+  long names, the short names and the aliases of the values. For `name`, it is
+  matched against the explicit name of every character (not the algorithmic
+  names), and for `Name_Alias`, against every alias. For numeric and string
+  properties, it is matched against the value written as text
+  (`\p{nv=/^1\/2$/}`).
+- **The full syntax is available in `re`**, including properties and
+  boundaries: `\p{name=/^[\p{Lu} ]+ A$/}`.
+- The group values of General_Category (`L`, `N`, `Number`, …) are matched
+  too: `\p{gc=/^N/}` is every number, and also Nonspacing_Mark.
+
+| Pattern | Flags | Text | Result |
+|---|---|---|---|
+| `\N{GREEK SMALL LETTER ALPHA}` | | `α` | match |
+| `\N{latin capital letter a with ring above}` | | `\u{C5}` | match |
+| `[\N{GREEK CAPITAL LETTER ALPHA}-\N{Greek capital letter UPSILON with DIALYTIKA}]` | | `Δ` | match |
+| `\N{.*AIRPLANE}` | | `✈` | match |
+| `\p{name=/AIRPLANE/}` | | `\u{1F6E9}` | match |
+| `\p{Name_Alias=LATIN CAPITAL LETTER GHA}` | | `\u{1A2}` | match |
+| `\N{LATIN CAPITAL LETTER GHA}` | | `\u{1A2}` | match |
+| `\N{zero_width no-break space}` | | `\u{FEFF}` | match |
+| `\N{CJK UNIFIED IDEOGRAPH-4E00}` | | `一` | match |
+| `\N{hangul syllable gag}` | | `\u{AC01}` | match |
+| `\N{NO SUCH NAME}` | | `x` | error |
+| `\p{name=latin capital letter oi}` | | `\u{1A2}` | match |
+| `\p{script=/Hir./}` | | `ひらがな` | match |
+| `\p{script=/(Kata\|Hira).ana/}` | | `カタカナ` | match |
+| `\p{name=/\bLETTER A$/}` | | `a` | match |
+| `\p{nv=/^1\/2$/}` | | `½` | match |
+| `\p{gc=/^N/}` | | `5` | match |
+| `\p{gc=/punct/}` | | `.` | match |
+
+### 6.4 Case-insensitive matching
+
+`(?i)` and `-i` use **simple case folding**: a character matches every
+character with the same simple case fold.
+
+- `(?i)k` matches `K` and the Kelvin sign U+212A.
+- Full folding is not used, so `(?i)ss` does not match `ß` and `(?i)ﬁ` does not
+  match `fi`.
+- **Closure under case:** literals, ranges and bracket expressions are closed
+  under case. Property classes are not: `\p{Lu}` with `-i` matches only
+  uppercase letters, as in PCRE.
+
+| Pattern | Flags | Text | Result |
+|---|---|---|---|
+| `(?i)k` | | `\u{212A}` | match |
+| `(?i)ǆ` | | `Ǆ` | match |
+| `(?i)ß` | | `ẞ` | match |
+| `(?i)ss` | | `ß` | no match |
+| `[A-Z]` | `-i` | `k` | match |
+| `\p{Lu}` | `-i` | `a` | no match |
+| `(?i)σ` | | `Σ` | match |
+| `(?i)а` | | `А` | match |
+| `[а-я]` | `-i` | `Я` | match |
+
+### 6.5 Canonical and compatibility equivalence (`--U2`, `(?K)`)
+
+With `--U2`, literals and classes also match the canonically equivalent
+sequences, so `é` matches both U+00E9 and `e` + U+0301. The equivalence applies
+to what the expression names, not to the text: `e.` matches `e` + U+0301 but
+not U+00E9.
+
+Compatibility equivalence (NFKD) is chosen by the mode `(?K)`, with or without
+`--U2`: within the group, what the expression names also matches its
+compatibility equivalents, so `(?K)fi` matches the ligature `ﬁ` and `(?K)XII`
+matches `Ⅻ`. Outside such a group, `fi` matches only `fi`.
+
+| Pattern | Flags | Text | Result |
+|---|---|---|---|
+| `é` | `--U2` | `e\u{301}` | match |
+| `Å` | `--U2` | `\u{212B}` | match |
+| `e\u{301}` | `--U2` | `\u{E9}` | match |
+| `fi` | `--U2` | `ﬁ` | no match |
+| `(?K)fi` | | `ﬁ` | match |
+| `(?K)XII` | | `\u{216B}` | match |
+| `(?K:x)2` | | `x²` | no match |
+
+### 6.6 Lines and input
+
+- **Line breaks:** lines end at LF, and a CRLF pair is one line break.
+  - With `--unicode-lines`, lines end at any of LF, VT, FF, CR, NEL, LS, PS and
+    CRLF.
+  - With `-z`, lines end at NUL.
+  - There is no `\R`.
+- **Ill-formed UTF-8:** each maximal ill-formed subpart of the input is read as
+  U+FFFD (`--input-errors=replace`, the default). It can instead be dropped or
+  stop the input.
+- **Surrogates:** `\x{D800}`–`\x{DFFF}` are accepted and match nothing, since
+  well-formed UTF-8 has no surrogates.
+
+### 6.7 Conformance to UTS #18
+
+Level 1 (C1):
+
+| Requirement | Status | How |
+|---|---|---|
+| RL1.1 Hex Notation | met | `\x{…}`, `\u{…}` up to 10FFFF; also `\uHHHH`, `\UHHHHHHHH` |
+| RL1.2 Properties | met | all the required properties, with UCD aliases and loose matching (§6.1) |
+| RL1.2a Compatibility Properties | met, Standard column | `\d` = Nd; `[:punct:]` = gc=P; `[:xdigit:]` includes fullwidth hex digits; `[:blank:]` = Zs + tab; `\w` = alpha, marks, digits, Pc, Join_Control |
+| RL1.3 Subtraction and Intersection | met | `[…&&…]`, `[…--…]` (no symmetric difference) |
+| RL1.4 Simple Word Boundaries | met | `\b` by `\w`, which includes marks (never separated from their base) and ZWJ/ZWNJ |
+| RL1.5 Simple Loose Matches | met | simple case folding; literals, ranges and bracket expressions are closed under case, property classes are not (§6.4) |
+| RL1.6 Line Boundaries | met with `--unicode-lines` | no `\R` |
+| RL1.7 Supplementary Code Points | met | code points, never code units |
+
+Level 2 (C2):
+
+| Requirement | Status | How |
+|---|---|---|
+| RL2.1 Canonical Equivalents | partial | `--U2`, and compatibility equivalence by `(?K)` (§6.5); no requirement sentence in UTS #18 |
+| RL2.2 Extended Grapheme Clusters and Character Classes with Strings | partial | `\X`, `\b{g}`, `\B{g}`, grapheme mode; no `\q{…}` and no properties of strings |
+| RL2.3 Default Word Boundaries | met | `\b{w}` |
+| RL2.4 Default Case Conversion | not applicable | no case conversion is offered; matching uses simple folding (§6.4) |
+| RL2.5 Name Properties | partial | `\N{name}` with aliases and algorithmic names, `\p{name=…}`, `\p{Name_Alias=…}`, all with loose matching; unknown names are errors; no named sequences or code point labels |
+| RL2.6 Wildcards in Property Values | met | `\p{prop=/re/}` with the full syntax; `\p{prop1=@prop2@}` |
+| RL2.7 Full Properties | partial | all the code point properties except Identifier_Status and Identifier_Type; no properties of strings (Basic_Emoji, RGI_Emoji, …) |
+
+Level 3 was retracted from UTS #18. The optional properties of §2.8 are
+partly provided: `identity` is, and Named_Sequence and the others are not.
+
+## 7. Parabix extensions
+
+### 7.1 Permutation phrases
+
+`\A{t1|t2|…|tk}` matches the terms in any order, each exactly once:
+`\A{x|y|z}` matches `xyz`, `zxy`, …. Inside a term, `a<b` requires `a` before
+`b` while the other terms may come between them: `\A{a<b|c}` matches `abc`,
+`acb` and `cab` but not `bac`.
+
+- **Fixed lengths:** every term must have a fixed length ("Variable length
+  permutation terms are prohibited"). The terms may differ in length.
+- **Classes:** `[[|abc|]]` is a permutation of single characters, here a, b and
+  c. A bare `[|abc|]` is an ordinary class of `|`, `a`, `b`, `c`.
+- **Compilation:** a permutation of k terms becomes `(t1|…|tk){k}` followed
+  by one lookbehind per term. Its size is linear in k, not k!:
+  `\A{a|b|c|d|e|f|g|h}` compiles in milliseconds.
+- **Exact for distinct terms of one length.** If all the terms have one length
+  n, the match consists of k slots of n characters. Each lookbehind then
+  requires its term to fill a slot (the term followed by whole slots), so the
+  permutation is matched exactly. `^\A{ab|ba}$` matches `abba` and `baab` but
+  not `abab`.
+- **Not exact otherwise.** If a term is repeated, or the terms differ in
+  length, a lookbehind can be satisfied by a term found across two other
+  terms, or found once for two equal terms. Then strings that are not
+  permutations can match: `^[[|aab|]]$` matches `abb`, and `^\A{ab|a|b}$`
+  matches `aaab`. This is a limit of matching in linear time, not just of this
+  compilation. Deciding whether a string is the concatenation of some ordering
+  of given strings of different lengths is NP-complete. A future version may
+  refuse such permutations, or match them only where the split into terms is
+  unique (§9).
+
+| Pattern | Flags | Text | Result |
+|---|---|---|---|
+| `\A{x\|y\|z}` | | `zxy` | match |
+| `\A{xy\|wz}` | | `wzxy` | match |
+| `\A{xy\|wz}` | | `xwzy` | no match |
+| `\A{x\|yz}` | | `yzx` | match |
+| `\A{a<b\|c}` | | `cab` | match |
+| `\A{a<b\|c}` | | `bac` | no match |
+| `\A{[ab]\|c}` | | `cb` | match |
+| `[[\|abc\|]]` | | `cab` | match |
+| `[[\|abc\|]]` | | `aab` | no match |
+| `\A{x\|y*}` | | `x` | error |
+| `^\A{ab\|ba}$` | | `abab` | no match |
+| `^[[\|aab\|]]$` | | `abb` | match *(bug)* |
+| `^\A{ab\|a\|b}$` | | `aaab` | match *(bug)* |
+
+### 7.2 Radical wildcards
+
+A bare radical character matches all the ideographs with that radical (§3.2).
+The sets come from the Unihan `kRSUnicode` field: the ideographs listed under
+the radical. A simplified form of a radical (`'` in `kRSUnicode`) has its own
+set, reached by the radical characters that `CJKRadicals.txt` gives for that
+form. The non-Chinese forms (`''`, `'''`) are left out. The sets are generated
+by `scripts/UCD/Unihan_parser.py` into `lib/ucd/data/RadicalSets.cpp`. `(?i)` does
+not change them.
+
+### 7.3 Property references and expressions as values
+
+Property references `\p{prop=\n}` (§5) and expressions as property values
+`\p{prop=/re/}`, `\p{prop=@prop2@}` (§6.1, §6.3) are Parabix extensions;
+UTS #18 RL2.6 describes the last two.
+
+### 7.4 Boundaries of a property
+
+`\b{prop}` holds between two characters whose values of `prop` differ, and at
+the start or end of a line next to any character. `\B{prop}` is its complement.
+`\b{gc}` separates a letter from a digit. `\b{sc}` (or `\b{script}`) separates
+two scripts. `\b{script=hira}` is a boundary of Hiragana: one side is Hiragana
+and the other side is not.
+
+| Pattern | Flags | Text | Result |
+|---|---|---|---|
+| `a\b{sc}α` | | `aα` | match |
+| `α\B{sc}b` | | `αb` | no match |
+| `1\b{gc}\x{E9}` | | `1é` | match |
+| `\b{script=hira}a` | | `ひa` | match |
+
+## 8. What is left out
+
+**By design**, because the construct cannot be matched in O(m·n) time or makes
+no sense for line matching:
+
+| Construct | Status |
+|---|---|
+| general back-references (to captures of variable length or distance) | error; fixed-length references and property references are supported (§5) |
+| atomic groups `(?>…)` | error ("Atomic grouping not supported"); possessive quantifiers are supported |
+| recursion `(?R)`, `(?1)`, subroutine calls | error |
+| conditionals `(?(1)…\|…)` | error |
+| `\K` (reset the match start), `\G`, callouts, backtracking control verbs | not accepted (`\K` and `\G` are taken as letters, §3.1) |
+| `(?s)` | error; a match never contains a line break |
+
+**Not yet supported:**
+
+- `\Q…\E`;
+- named captures and references;
+- `\h`, `\R` (taken as letters);
+- `\q{…}` strings in classes;
+- properties of strings;
+- Identifier_Status and Identifier_Type;
+- `[[=e=]]` and `[[.ch.]]`;
+- `\b{l}` and `\b{s}`;
+- back-references into a branch reset group;
+- captures inside lookarounds.
+
+## 9. Known bugs
+
+Each of these has an entry in [known-bugs.md](known-bugs.md) ("Regular
+expressions").
+
+- **Permutations** with a repeated term, or with terms of different lengths,
+  can match strings that are not permutations (`^[[|aab|]]$` matches `abb`,
+  §7.1).

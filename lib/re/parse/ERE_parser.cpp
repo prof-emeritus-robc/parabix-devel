@@ -41,6 +41,12 @@ RE * ERE_Parser::parse_escaped() {
     if (accept('B')) return makeWordNonBoundary();
     if (accept('s')) return PropertyExpression::Create(PropertyExpression::Kind::Codepoint, "whitespace");
     if (accept('S')) return makeComplement(PropertyExpression::Create(PropertyExpression::Kind::Codepoint, "whitespace"));
+    // GNU grep: \w \W are word and non-word characters; \` and \' are the
+    // start and end of the line matched.
+    if (accept('w')) return PropertyExpression::Create(PropertyExpression::Kind::Codepoint, "word");
+    if (accept('W')) return makeComplement(PropertyExpression::Create(PropertyExpression::Kind::Codepoint, "word"));
+    if (accept('`')) return makeStart();
+    if (accept('\'')) return makeEnd();
     if (accept('<')) return makeWordBegin();
     if (accept('>')) return makeWordEnd();
     if (isdigit(*mCursor)) return parse_back_reference();

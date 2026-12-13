@@ -89,6 +89,13 @@ add_test(NAME re_replacement_test
     WORKING_DIRECTORY ${TEST_BIN_DIR}
     COMMAND ./re_replacement)
 
+# UnicodeSet insertions and set operations against a bit-vector reference (no pipeline compiled)
+parabix_add_executable(NAME unicode_set SRC unicode_set.cpp
+                       DEPS unicode.core)
+add_test(NAME unicode_set_test
+    WORKING_DIRECTORY ${TEST_BIN_DIR}
+    COMMAND ./unicode_set)
+
 # Multiplexed alphabets: partitions, codes and their basis (no pipeline compiled)
 parabix_add_executable(NAME multiplexed_alphabet SRC multiplexed_alphabet.cpp
                        DEPS re.adt)

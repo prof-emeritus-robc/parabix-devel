@@ -348,8 +348,7 @@ get_filename_component(PARABIX_BUILD_DATADIR ${CMAKE_RUNTIME_OUTPUT_DIRECTORY}/$
 # In ARTIFACT_MODE=Single, the build tree has the installed layout of the
 # libraries as well (<build>/lib/libparabix), and programs find them by a
 # run path relative to their own directory ($ORIGIN/../lib), the one they
-# are installed with.  Installing a program is then copying it, under its
-# installed name (e.g., pwc for wc).
+# are installed with.  Installing a program is then copying it.
 if(ARTIFACT_MODE STREQUAL "Single")
     file(RELATIVE_PATH PARABIX_BINDIR_TO_LIBDIR ${CMAKE_INSTALL_FULL_BINDIR} ${CMAKE_INSTALL_FULL_LIBDIR})
     get_filename_component(PARABIX_BUILD_LIBDIR ${CMAKE_RUNTIME_OUTPUT_DIRECTORY}/${PARABIX_BINDIR_TO_LIBDIR} ABSOLUTE)
@@ -705,7 +704,6 @@ add_subdirectory(lib/kernel/illustrator)
 
 # Executables
 if (GENERATE_TOOLS)
-    add_subdirectory(tools/base64)
     add_subdirectory(tools/icgrep)
     add_subdirectory(tools/transcoders)
     add_subdirectory(tools/wc)
@@ -718,6 +716,7 @@ if (GENERATE_TOOLS)
     add_subdirectory(QA/IDISA_test/tools/idisa_exerciser EXCLUDE_FROM_ALL)
     # Research tools: not built by default, each built by name (make editd, ...)
     add_subdirectory(research/tools/audio EXCLUDE_FROM_ALL)
+    add_subdirectory(research/tools/base64 EXCLUDE_FROM_ALL)
     add_subdirectory(research/tools/editd EXCLUDE_FROM_ALL)
     add_subdirectory(research/tools/hashdemo EXCLUDE_FROM_ALL)
     add_subdirectory(research/tools/json EXCLUDE_FROM_ALL)
@@ -856,6 +855,11 @@ add_test(
   NAME grep_output_test
   WORKING_DIRECTORY ${QA_DIR}
   COMMAND python3 grep_output_test.py ${BIN_DIR}/icgrep)
+
+add_test(
+  NAME regex_doc_test
+  WORKING_DIRECTORY ${QA_DIR}
+  COMMAND python3 regex_doc_examples.py ${BIN_DIR}/icgrep)
 
 add_test(
   NAME possessive_strings_test
@@ -1258,11 +1262,6 @@ add_test(
   COMMAND python3 normalization_test.py "${BIN_DIR}")
 
 add_test(
-    NAME base64_test
-    WORKING_DIRECTORY ${QA_DIR}/base64
-    COMMAND python3 base64test.py ${BIN_DIR}/base64)
-
-add_test(
   NAME gb18030_test
   WORKING_DIRECTORY ${QA_DIR}/gb18030
   COMMAND python3 gb18030_test.py "${BIN_DIR}/gb18030")
@@ -1304,7 +1303,7 @@ add_test(
 
 SET_PROPERTY(TEST proptest PROPERTY TIMEOUT 1500)
 SET_PROPERTY(TEST abc_test PROPERTY TIMEOUT 100)
-SET_PROPERTY(TEST u8u16_test base64_test PROPERTY TIMEOUT 40)
+SET_PROPERTY(TEST u8u16_test PROPERTY TIMEOUT 40)
 
 
 add_custom_target (greptest
@@ -1314,6 +1313,10 @@ add_custom_target (greptest
 add_custom_target (grep_output_test
     WORKING_DIRECTORY ${QA_DIR}
     COMMAND python3 grep_output_test.py "${BIN_DIR}/icgrep")
+
+add_custom_target (regex_doc_test
+    WORKING_DIRECTORY ${QA_DIR}
+    COMMAND python3 regex_doc_examples.py "${BIN_DIR}/icgrep")
 
 add_custom_target (proptest
     WORKING_DIRECTORY ${QA_DIR}
@@ -1412,7 +1415,7 @@ endforeach()
 # it runs; otherwise e.g. `make greptest` tests whatever icgrep binary is already
 # in the build directory, stale or absent.
 foreach(TEST_AND_TOOL
-        greptest:icgrep grep_output_test:icgrep proptest:icgrep abc_test:icgrep
+        greptest:icgrep grep_output_test:icgrep proptest:icgrep regex_doc_test:icgrep abc_test:icgrep
         u8u16_test:u8u16 u32u8_test:u32u8 editd_test:editd base64_test:base64
         gb18030_test:gb18030 nfd_test:nfd nfc_test:nfc
         xml_test:xml json_test:json json_perf:json csv2json_test:csv2json)

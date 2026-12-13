@@ -3,7 +3,7 @@
 icgrep is a very fast regular expression search program, particularly for complex regular expressions. It is also a very capable engine, supporting most common regular expression syntax and many useful command line options.
 
 ### Usage
-icgrep offers substantial Unicode support, meeting **all** the Unicode Level 1 requirements of UTS #18, the Unicode Technical Standard for regular expressions. <!-- Level 2 status: to be written. -->
+icgrep offers substantial Unicode support, aiming at the Level 1 requirements of UTS #18, the Unicode Technical Standard for regular expressions, and much of Level 2. Matching time is linear in the input: no expression can make it exponential. [doc/parabix-regex.md](doc/parabix-regex.md) describes the syntax, the conformance to UTS #18 requirement by requirement, the Parabix extensions (permutation phrases, radical wildcards, property references) and the known gaps.
 
 ##### Regex matching
 

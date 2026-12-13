@@ -7,7 +7,7 @@
 # on (see cmake/ParabixSourceHash.cmake and Kernel::getSourceTag).  Each tool
 # runs with --trace-object-cache against a fresh cache directory.
 #
-# Quick checks (always run; base64 and a small hexlines input, so that ctest
+# Quick checks (always run; wc and a small hexlines input, so that ctest
 # stays fast):
 #   - a first run compiles and writes every kernel; a second run, with
 #     -VerifyCache, reads every kernel back from the cache and verifies that it
@@ -99,7 +99,7 @@ class Failures:
 
 def parse_args():
     parser = argparse.ArgumentParser(description='Object cache source-tag test.')
-    parser.add_argument('bin_dir', help='directory holding the icgrep and base64 executables')
+    parser.add_argument('bin_dir', help='directory holding the icgrep, wc and hexlines executables')
     parser.add_argument('--full', action='store_true', help='also run the quick checks for icgrep')
     parser.add_argument('--build-dir', help='build directory; enables the rebuild checks (implies --full)')
     parser.add_argument('-j', '--jobs', type=int, default=4,
@@ -122,7 +122,7 @@ def make_tools(args, work_dir):
     text = os.path.join(work_dir, 'input.txt')
     with open(text, 'w') as f:
         f.write('hello world\nfoo bar\nworkers of the world\n')
-    tools = [Tool('base64', [text])]
+    tools = [Tool('wc', [text])]
     if args.full or args.build_dir:
         tools.append(Tool('icgrep', ['wor[a-z]+', text]))
     return tools

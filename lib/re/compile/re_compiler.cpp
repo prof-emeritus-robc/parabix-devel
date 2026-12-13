@@ -729,16 +729,26 @@ Marker RE_Block_Compiler::compileRep(int lb, int ub, RE * repeated, Marker marke
                     cursor = mPB.createAnd(cc, NextCharacter(marker, mPB));
                     rpt -= 1;
                 }
-                PabloAST * cc_lb = consecutive_matches(cc, 1, rpt, 1, mMain.mIndexStream, IfInsertionGap);
-                PabloAST * marker_fwd = mPB.createIndexedAdvance(cursor, mMain.mIndexStream, rpt);
-                PabloAST * at_lb = mPB.createAnd(marker_fwd, cc_lb, "lowerbound");
+                // The cursor is at the last of the occurrences matched so far;
+                // rpt more must follow (none for a lower bound of 1 matched
+                // from the next character: consecutive_matches needs rpt >= 1).
+                PabloAST * at_lb = cursor;
+                if (rpt > 0) {
+                    PabloAST * cc_lb = consecutive_matches(cc, 1, rpt, 1, mMain.mIndexStream, IfInsertionGap);
+                    PabloAST * marker_fwd = mPB.createIndexedAdvance(cursor, mMain.mIndexStream, rpt);
+                    at_lb = mPB.createAnd(marker_fwd, cc_lb, "lowerbound");
+                }
                 if (ub == Rep::UNBOUNDED_REP) {
                     return processUnboundedRep(repeated, Marker(at_lb));
                 }
                 PabloAST * upperLimitMask = reachable(at_lb, 1, ub - lb, mMain.mIndexStream);
-                PabloAST * masked = mPB.createAnd(cc, upperLimitMask, "masked");
-                masked = mPB.createOr(masked, mPB.createNot(mMain.mIndexStream));
-                PabloAST * bounded = mPB.createAnd(mPB.createMatchStar(at_lb, masked), upperLimitMask, "bounded");
+                PabloAST * ccWithinLimit = mPB.createAnd(cc, upperLimitMask, "masked");
+                // The run continues through the code units before each final one.
+                PabloAST * masked = mPB.createOr(ccWithinLimit, mPB.createNot(mMain.mIndexStream));
+                // MatchStar also marks the position after the run, which is not
+                // a repetition: the repetitions end at characters of cc within
+                // the limit only (as in the code unit case above).
+                PabloAST * bounded = mPB.createAnd(mPB.createMatchStar(at_lb, masked), ccWithinLimit, "bounded");
                 return Marker(bounded);
             }
         }

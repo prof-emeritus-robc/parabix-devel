@@ -14,6 +14,7 @@
 #include <re/transforms/re_simplifier.h>
 #include <re/transforms/re_star_normal.h>
 #include <re/transforms/resolve_diffs.h>
+#include <re/transforms/re_transformer.h>
 #include <re/transforms/remove_nullable.h>
 #include <re/transforms/resolve_ranges.h>
 #include <re/transforms/resolve_possessive.h>
@@ -35,6 +36,26 @@ using namespace llvm;
 using namespace re;
 
 namespace re {
+
+// Without -U2, each (?K) group is resolved alone: its body matches every
+// string compatibility-equivalent (NFKD) to what it names, and the rest of the
+// RE is unchanged.  (With -U2 the whole RE is resolved, and the passes switch
+// to compatibility equivalence within these groups.)
+class CompatibilityGroupResolver final : public RE_Transformer {
+public:
+    CompatibilityGroupResolver() : RE_Transformer("CompatibilityGroupResolver") {}
+    RE * transformGroup(Group * g) override {
+        if (g->getMode() != Group::Mode::CompatibilityMode) {
+            return RE_Transformer::transformGroup(g);
+        }
+        if (g->getSense() == Group::Sense::Off) {
+            return transform(g->getRE());
+        }
+        RE * r = UCD::toNFD(g->getRE(), UCD::DecompositionOptions::NFKD);
+        r = UCD::addClusterMatches(r, UCD::Compatible);
+        return UCD::addEquivalentCodepoints(r, UCD::Compatible);
+    }
+};
 
 const char * goalName(RE_Goal goal) {
     switch (goal) {
@@ -104,6 +125,8 @@ RE * resolveModesAndExternalSymbols(RE * r, GrepLinesFunctionType grep, RE_Goal 
                 r = UCD::toNFD(r);
                 r = UCD::addClusterMatches(r);
                 r = UCD::addEquivalentCodepoints(r);
+            } else if (validateAlphabet(&cc::Unicode, r)) {
+                r = CompatibilityGroupResolver().transformRE(r);
             }
             return r;}},
         {"resolveCaseInsensitiveMode", AllGoals, [](RE * r) {return resolveCaseInsensitiveMode(r);}},

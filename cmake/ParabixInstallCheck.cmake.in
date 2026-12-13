@@ -2,8 +2,8 @@
 #  SPDX-License-Identifier: OSL-3.0
 
 # make installcheck: runs the tests of the build (CTestTestfile.cmake) on
-# the installed tools.  A directory of links with the names the tests use
-# (wc -> <prefix>/bin/pwc) stands in for <build>/bin, and the tests of
+# the installed tools.  A directory of links to the installed programs
+# (wc -> <prefix>/bin/wc) stands in for <build>/bin, and the tests of
 # tools not installed are left out.
 #
 #   cmake [-DPREFIX=<prefix>] [-DCTEST_ARGS="-j4;-R;grep"] -P <build>/ParabixInstallCheck.cmake
@@ -27,8 +27,8 @@ file(MAKE_DIRECTORY "${WORK}/bin")
 file(GLOB TOOL_RECORDS RELATIVE "${RECORDS}" "${RECORDS}/tool-*.txt")
 string(REGEX REPLACE "tool-([^;]*)\\.txt" "\\1" INSTALLED "${TOOL_RECORDS}")
 foreach(TOOL ${INSTALLED})
-    # The program is the file the tool's record lists in bin (its installed
-    # name, e.g., pwc for wc, is that of the installation, which may be older)
+    # The program is the file the tool's record lists in bin (an older
+    # installation may have installed it under another name, e.g., pwc for wc)
     file(STRINGS "${RECORDS}/tool-${TOOL}.txt" FILES REGEX "^@CMAKE_INSTALL_BINDIR@/[^/]+$")
     if(NOT FILES)
         message(FATAL_ERROR "No program in the record of ${TOOL}: ${RECORDS}/tool-${TOOL}.txt")
@@ -40,7 +40,7 @@ endforeach()
 # The tools of the tests given the whole bin directory
 set(TOOLS_wc_files_test wc)
 set(TOOLS_normalization_test nfc nfd nfkd)
-set(TOOLS_objcache_test base64 icgrep hexlines)
+set(TOOLS_objcache_test wc icgrep hexlines)
 set(TOOLS_option_registration_test "")
 set(TOOLS_tool_io_test "")         # those installed
 

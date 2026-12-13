@@ -24,6 +24,7 @@
 #include <re/toolchain/toolchain.h>
 #include <ucd/core/unicode_set.h>
 #include <ucd/data/RadicalSets.h>
+#include <ucd/data/PropertyObjects.h>
 
 using namespace llvm;
 
@@ -131,7 +132,22 @@ RE * RE_Parser::parse_seq() {
     return createSeq(seq);
 }
 
+void RE_Parser::skip_ignorable() {
+    if ((fModeFlagSet & IGNORE_SPACE_MODE_FLAG) == 0) return;
+    while (mCursor.more()) {
+        const char c = *mCursor;
+        if ((c == ' ') || (c == '\t') || (c == '\n') || (c == '\r') || (c == '\f') || (c == '\v')) {
+            ++mCursor;
+        } else if (c == '#') {
+            while (mCursor.more() && (*mCursor != '\n')) ++mCursor;
+        } else {
+            break;
+        }
+    }
+}
+
 RE * RE_Parser::parse_next_item(std::string break_chars) {
+    skip_ignorable();
     if (mCursor.noMore() || atany(break_chars)) return nullptr;
     else if (((mGroupsOpen > 0) && at(')')) || (fNested && at('}'))) return nullptr;
     else if (accept('^')) return Start::Create();
@@ -311,6 +327,7 @@ Reference * RE_Parser::parse_back_reference() {
 // Extend a RE item with one or more quantifiers
 RE * RE_Parser::extend_item(RE * re) {
     int lb, ub;
+    skip_ignorable();
     if (accept('*')) {lb = 0; ub = Rep::UNBOUNDED_REP;}
     else if (accept('?')) {lb = 0; ub = 1;}
     else if (accept('+')) {lb = 1; ub = Rep::UNBOUNDED_REP;}
@@ -614,6 +631,29 @@ RE * RE_Parser::parse_interleavable() {
 
 RE * RE_Parser::parseNamePatternExpression(){
     require('{');
+    // A name (letters, digits, spaces, hyphens, underscores) is looked up among
+    // the names, name aliases and algorithmic names, under loose matching, and
+    // must exist.  Anything else is an expression matched against whole names
+    // (doc/parabix-regex.md §6.3).
+    {
+        auto start = mCursor;
+        std::string name;
+        while (mCursor.more() && !at('}')) {
+            const char c = *mCursor;
+            if (!(std::isalnum(static_cast<unsigned char>(c)) || (c == ' ') || (c == '-') || (c == '_'))) break;
+            name.push_back(c);
+            ++mCursor;
+        }
+        if (at('}')) {
+            ++mCursor;
+            UCD::UnicodeSet named = UCD::GetCodepointsNamed(name);
+            if (named.empty()) {
+                ParseFailure("Unknown character name in \\N{" + name + "}");
+            }
+            return makeCC(std::move(named));
+        }
+        mCursor = start;
+    }
     std::stringstream nameRegexp;
     nameRegexp << "/(?m)^";
     while (mCursor.more() && !at('}')) {
@@ -627,7 +667,8 @@ RE * RE_Parser::parseNamePatternExpression(){
     nameRegexp << "$";
     require('}');
     PropertyExpression::Operator op = PropertyExpression::Operator::Eq;
-    return PropertyExpression::Create(PropertyExpression::Kind::Codepoint, "na", op, nameRegexp.str());
+    return makeAlt({PropertyExpression::Create(PropertyExpression::Kind::Codepoint, "na", op, nameRegexp.str()),
+                    PropertyExpression::Create(PropertyExpression::Kind::Codepoint, "Name_Alias", op, nameRegexp.str())});
 }
 
 

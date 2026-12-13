@@ -24,14 +24,16 @@ RE * makeWordNonBoundary() {
     return makeZerowidthComplement(makeWordBoundary());
 }
 
+// \< and \> (GNU grep): a word character follows and none precedes, or one
+// precedes and none follows.
 RE * makeWordBegin() {
-    auto wordC = makePropertyExpression("word");
-    return makeNegativeLookBehindAssertion(wordC);
+    return makeSeq({makeNegativeLookBehindAssertion(makePropertyExpression("word")),
+                    makeLookAheadAssertion(makePropertyExpression("word"))});
 }
 
 RE * makeWordEnd() {
-    auto wordC = makePropertyExpression("word");
-    return makeNegativeLookAheadAssertion(wordC);
+    return makeSeq({makeLookBehindAssertion(makePropertyExpression("word")),
+                    makeNegativeLookAheadAssertion(makePropertyExpression("word"))});
 }
 
     

@@ -65,7 +65,16 @@ public:
         }
         return n;
     }
-    
+
+    // In grapheme mode, `.` (parsed as Any) matches a whole cluster, as \X does.
+    RE * transformAny(Any * a) override {
+        if (mGraphemeMode) {
+            RE * nonGCB = makeDiff(makeSeq({}), mGCB);
+            return makeSeq({a, makeRep(makeSeq({nonGCB, a}), 0, Rep::UNBOUNDED_REP), mGCB});
+        }
+        return a;
+    }
+
     RE * transformCC(CC * cc) override {
         if (mGraphemeMode) return makeSeq({cc, mGCB});
         return cc;

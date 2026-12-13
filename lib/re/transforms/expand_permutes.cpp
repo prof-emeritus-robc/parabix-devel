@@ -39,6 +39,29 @@ RE * ExpandPermutes::transformPermute(Permute * p) {
     std::vector<RE *> clauses(total_size + 1);
     unsigned i = 0;
     RE * anyOne = makeAny(mLengthAlphabet);
+    // Terms of one length n, without interleaving: the match is k slots of n
+    // characters, and each term must fill a slot, so its lookbehind lets only
+    // whole slots follow it.  Then distinct terms are matched exactly; otherwise
+    // a term found across two slots, or a term found once for two equal terms,
+    // could satisfy a lookbehind (doc/parabix-regex.md §7.1).
+    unsigned slot_length = 0;
+    bool equal_slots = total_size > 0;
+    for (auto perm : *p) {
+        if (isa<Interleavable>(perm)) { equal_slots = false; break; }
+        unsigned term_lgth = getLengthRange(perm, mLengthAlphabet).first;
+        if (slot_length == 0) slot_length = term_lgth;
+        if ((term_lgth == 0) || (term_lgth != slot_length)) { equal_slots = false; break; }
+    }
+    if (equal_slots) {
+        RE * slot = makeRep(anyOne, slot_length, slot_length);
+        for (auto perm : *p) {
+            elems[i] = perm;
+            clauses[i+1] = makeLookBehindAssertion(makeSeq({perm, makeRep(slot, 0, total_size - 1)}));
+            i++;
+        }
+        clauses[0] = makeRep(makeAlt(elems.begin(), elems.end()), elems.size(), elems.size());
+        return makeSeq(clauses.begin(), clauses.end());
+    }
     for (auto perm : *p) {
         if (Interleavable * s = dyn_cast<Interleavable>(perm)) {
             std::vector<RE *> prior;

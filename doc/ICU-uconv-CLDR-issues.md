@@ -583,7 +583,9 @@ compares xlit with a uconv of ICU 79.1 with that fix.
 Observed with the CLDR checkout at `~/cldr` (`common/transforms` and
 `common/testData/transforms`), 2026-11-21. Each test file has one case per
 line: the input, a tab, and the expected output, the input taken as a text of
-its own.
+its own. Each item ends with the CLDR tickets and pull requests about it,
+found in CLDR's Jira and unicode-org/cldr on 2026-12-13 ("none": no ticket
+found).
 
 - **Test files named by IDs their transforms do not declare.** Six test files
   are named by IDs that no transform file declares as an alias, so ICU
@@ -639,6 +641,17 @@ its own.
   field before `-t-` as the tag with the field after it. So all eight test
   files are found by their names.
 
+  *Tickets* (2026-12-13): none for the test file names.
+  [CLDR-15351](https://unicode-org.atlassian.net/browse/CLDR-15351) (done,
+  CLDR 42) renamed Ethiopic transform files;
+  [CLDR-15191](https://unicode-org.atlassian.net/browse/CLDR-15191) (accepted,
+  open, with
+  [unicode-org/cldr#2271](https://github.com/unicode-org/cldr/pull/2271) open)
+  concerns the Morse IDs `d0-morse` and `s0-morse`;
+  [CLDR-15217](https://unicode-org.atlassian.net/browse/CLDR-15217) (accepted,
+  open), item 3, asks for the variant values in file names to be checked
+  against `common/bcp47/transform.xml`.
+
 - **`ka-Latn-t-ka-m0-bgn-2009.txt` expects U+02BC where the rules write
   U+2019.** 215 of its 682 cases differ from the output of
   `Georgian-Latin-BGN.xml`, all by one character: the test data have the
@@ -650,6 +663,11 @@ its own.
   `third_party/cldr` now expects U+2019, as the rules, ICU and xlit give
   (`git diff cldr-upstream -- third_party/cldr`).
 
+  *Tickets* (2026-12-13): none.
+  [CLDR-10196](https://unicode-org.atlassian.net/browse/CLDR-10196) (done,
+  CLDR 32), which brought in the 2009 rules, lists the ejectives with U+2019
+  (`t’`, `q’`), as the rules write them.
+
 - **`my-fonipa-t-my.txt` has two expected outputs with a trailing space.**
   `နန်းယွန်းမြို့` expects `náɴ.jʊ́ɴ.mjo̰ ` and `မင်းဘူးမြို့` expects
   `mɪ́ɴ.bú.mjo̰ `; `my-my_FONIPA.xml` gives `náɴ.jʊ́ɴ.mjo̰` and `mɪ́ɴ.bú.mjo̰`
@@ -657,6 +675,12 @@ its own.
   The space is presumably an artifact of the test file.
   *Fixed locally* (2026-11-21, `2cc3c72b9`): the two expected results in
   `third_party/cldr` no longer end with a space.
+
+  *Tickets* (2026-12-13): none.
+  [CLDR-9175](https://unicode-org.atlassian.net/browse/CLDR-9175) (done)
+  reported the same trailing space after `.mjo̰` in the IPA of Burmese town
+  names, and was closed because "the space was already in my input data": the
+  two test cases seem to keep that input's spaces.
 
 - **Greek_Latin_UNGEGN's υ rules capture only the last combining mark**
   ([issue #5](https://github.com/prof-emeritus-robc/parabix-devel/issues/5)).
@@ -688,6 +712,8 @@ its own.
   rules) give the corrected outputs above. `ldml_trules` keeps
   rejecting the pattern rather than reproducing ICU's last-repetition
   capture.
+
+  *Tickets* (2026-12-13): none.
 
 - **ug-Latin's separator rule matches the empty text, and its `$space`
   context is optional**
@@ -727,6 +753,17 @@ its own.
   fixes of the next item): xlit and ICU4C (same rules) give `alma bala →
   ئالما بالا`, `bir alma → بىر ئالما`, `bala → بالا`, and in the forward
   direction `بىر  ئالما` (two spaces) `→ bir alma` with one space.
+
+  *Tickets* (2026-12-13):
+  [CLDR-7816](https://unicode-org.atlassian.net/browse/CLDR-7816) (done, CLDR
+  26) is this bug as ICU's tests met it in 2014 (`TestIncrementalProgress`:
+  "No Progress, ug-Latin"); it was closed by disabling the test and moving
+  ug-Latin.xml to `seed/transforms`.
+  [CLDR-7061](https://unicode-org.atlassian.net/browse/CLDR-7061) ("Uyghur:
+  Transliterator", accepted, open) is the task of bringing ug-Latin to a
+  working state.
+  [CLDR-19206](https://unicode-org.atlassian.net/browse/CLDR-19206) (done,
+  CLDR 49) converted the file to the current format.
 
 - **ug-Latin's rules are written in NFC but run on NFD text, and its hamza
   rules after a vowel never apply** (found with issue #6, 2026-12-02; ICU4C,
@@ -769,6 +806,12 @@ its own.
   output, in NFC (`ئالما → alma`, `ürümchi → ئۈرۈمچى`, `saet → سائەت`), and
   Uyghur text round-trips. Not fixed: the apostrophe inside a word (next
   item).
+
+  *Tickets* (2026-12-13):
+  [CLDR-7061](https://unicode-org.atlassian.net/browse/CLDR-7061) (see the
+  item above); the mismatch of rules and normalization form in general is
+  [CLDR-6691](https://unicode-org.atlassian.net/browse/CLDR-6691) (see "Rules
+  written with precomposed letters after `:: NFD ;`" below).
 
 - **ug-Latin reads every apostrophe as a quotation mark, and drops the hamza
   after a consonant** (2026-12-02; xlit and ICU, local rules with the fixes
@@ -826,6 +869,9 @@ its own.
   space between them is taken as a hamza. The eight digraph rules that never
   match are kept, as upstream has them.
 
+  *Tickets* (2026-12-13): none for the apostrophe;
+  [CLDR-7061](https://unicode-org.atlassian.net/browse/CLDR-7061) (see above).
+
 - **Rules written with precomposed letters after `:: NFD ;` never apply**
   (2026-12-03; found by `ldml_trules --unreachable-rules`, see
   `ldml::RemoveUnreachableRules`; ICU4C). After
@@ -879,6 +925,15 @@ its own.
   after its `:: NFD ;` (the Indic `X-InterIndic` rules for `ো ৌ`, nukta
   letters, …): they cannot be left out of the invoked transform, which may
   also be applied by itself or after other steps.
+
+  *Tickets* (2026-12-13):
+  [CLDR-6691](https://unicode-org.atlassian.net/browse/CLDR-6691) ("Fix
+  mismatch in transliterators vs NFD/NFC", accepted, open) is this issue in
+  general, and proposes a test that rules match the normalization form they
+  run on. [CLDR-10190](https://unicode-org.atlassian.net/browse/CLDR-10190)
+  (done, CLDR 32) fixed one case, Belarusian-Latin/BGN.
+  [CLDR-2172](https://unicode-org.atlassian.net/browse/CLDR-2172) (accepted,
+  open) is the related problem of marks between a base letter and its accent.
 
 - **Backslash-digit escapes replaced by hexadecimal escapes: a modernization
   of the rules, and a correction of three typos** (2026-12-02). Three rules write a backslash followed by a
@@ -957,6 +1012,16 @@ its own.
     No test case changes (my-t-my-s0-zawgyi's 93 cases pass before and
     after, each case as a text of its own).
 
+  *Tickets* (2026-12-13):
+  [CLDR-17930](https://unicode-org.atlassian.net/browse/CLDR-17930) (Lionel
+  Rowe, 2024; accepted for CLDR 46, now fix version 50, labels `punted48`,
+  `punted49`) and its pull request
+  [unicode-org/cldr#4051](https://github.com/unicode-org/cldr/pull/4051) (open
+  since 2024-09-13, test data updated 2024-10-07) make the same change as
+  `5d0186324`, byte for byte apart from hex case, and also correct `\0301` in
+  comments of `el-Title.xml` and `el-Upper.xml`. Confirmed on the pull request
+  on 2026-12-13 (ICU4C 79.1 and xlit on all ten Gurmukhi test files).
+
 - **Greek-Latin's breathing rules (Latin→Greek) revisit captures of
   variable length; a restatement without them (a possible submission,
   2026-11-24).** The backward direction (Latn-Grek) writes the rough breathing
@@ -1015,6 +1080,8 @@ its own.
   Latin→Greek file. xlit's planner now derives this restatement from the
   family's form (`ldml::RewriteBreathingMarks`, [xlit-revisits.md](xlit-revisits.md)).
 
+  *Tickets* (2026-12-13): none.
+
 - **`Lao-Latin.xml` declares the UNGEGN variant but BGN aliases.** Its
   `<transform>` has `variant="UNGEGN"`, so its canonical ID is
   `Laoo-Latn/UNGEGN`, but its aliases are `Lao-Latin/BGN` and
@@ -1027,6 +1094,10 @@ its own.
   inconsistency has no effect there. Found 2026-12-03 comparing ICU's
   transform index (ICU `b674817ec61e`) with the `<transform>` attributes of
   `third_party/cldr` (CLDR `267bae66`).
+
+  *Tickets* (2026-12-13): none
+  ([CLDR-6594](https://unicode-org.atlassian.net/browse/CLDR-6594), "Need
+  Lao-Latin transform", accepted, is the request for the transform).
 
 - **`Pinyin-NumericPinyin.xml` could be `visibility="internal"`.** Its rules
   (`̄ ↔ 1; ́ ↔ 2; ̌ ↔ 3; ̀ ↔ 4; ← 5;`) only exchange combining tone marks and
@@ -1042,6 +1113,8 @@ its own.
   uconv (ICU 77.1), ICU4J 78.3, ICU4C and xlit agree on these outputs
   (2026-12-03).
 
+  *Tickets* (2026-12-13): none.
+
 - **`NumericPinyin-Latin` reads ü only as `ü`, not as `u:` or `v`.** Numeric
   pinyin is usually typed in ASCII, with `u:` or `v` for ü (`lu:4`, `lv4` for
   `lǜ`), but the rules of `Latin-NumericPinyin.xml` (backward direction) know
@@ -1049,6 +1122,11 @@ its own.
   `lv4` → `lv̀`, `nv3` → `nv̌` (a tone on the `v`). Accepting `u:` and `v`
   as ü in the backward direction would make the transform useful for ASCII
   input. uconv (ICU 77.1), ICU4C and xlit agree (2026-12-03).
+
+  *Tickets* (2026-12-13): none.
+  [CLDR-7598](https://unicode-org.atlassian.net/browse/CLDR-7598) (done, CLDR
+  26) handled `v` for ü in Latin-Bopomofo and added `v` to
+  Latin-NumericPinyin's `$vowel`, but `lv4` still gives `lv̀`.
 
 - **Kana-Latn's iteration-mark rules copy the wrong letters.** In
   `Latin-Katakana.xml` (backward direction), rules 313–329 write ヽ (U+30FD)
@@ -1115,6 +1193,11 @@ its own.
   U_MEMORY_ALLOCATION_ERROR within a segment; `[$consonant-[y]]` is the
   difference.) *Not fixed locally* (2026-12-09).
 
+  *Tickets* (2026-12-13): none for Latin-Katakana.
+  [CLDR-10809](https://unicode-org.atlassian.net/browse/CLDR-10809) (accepted,
+  open) asks for the BGN transform (`ja-Latn-t-ja-hrkt-m0-bgn`) to handle
+  iteration marks at all.
+
 - **Kana-Latn's `y*` could be `y?`.** Converted kana put at most one y
   between a consonant and its vowel (キャ → `kya`). Otherwise y's come
   together only where the y is itself the consonant (ッヤ → `yya`), or in Latin
@@ -1138,6 +1221,8 @@ its own.
   k + 16 y + aヽ            k(y×16)a k(y×16)a                          the same
   k + 17 y + aヽ            k(y×17)a k(y×17)a                          k(y×17)aヽ
   ```
+
+  *Tickets* (2026-12-13): none.
 
 ## Planned differences from ICU
 

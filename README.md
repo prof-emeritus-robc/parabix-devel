@@ -28,14 +28,14 @@ All the documentation is listed in [doc/README.md](doc/README.md).
 
 ## Quick start
 
-Install the dependencies (a C++17 compiler, CMake ≥ 3.14, Boost ≥ 1.61, LLVM 18 to 23;
-ICU is optional, for comparing `xlit` with ICU):
+Install the dependencies (a C++17 compiler, CMake ≥ 3.14, Boost ≥ 1.61 (headers only),
+LLVM 18 to 23):
 
 | System | Command | `LLVM` |
 |---|---|---|
-| macOS (Homebrew) | `brew install cmake llvm boost icu4c` | `$(brew --prefix llvm)` |
-| Debian, Ubuntu | `sudo apt install cmake g++ llvm-18-dev libpolly-18-dev libboost-filesystem-dev libboost-iostreams-dev libboost-regex-dev libicu-dev zlib1g-dev libzstd-dev libxml2-dev libbz2-dev liblzma-dev` | `/usr/lib/llvm-18` |
-| FreeBSD | `pkg install cmake llvm18 boost-libs icu python3` | `/usr/local/llvm18` |
+| macOS (Homebrew) | `brew install cmake llvm boost` | `$(brew --prefix llvm)` |
+| Debian, Ubuntu | `sudo apt install cmake g++ llvm-18-dev libpolly-18-dev libboost-dev zlib1g-dev libzstd-dev` | `/usr/lib/llvm-18` |
+| FreeBSD | `pkg install cmake llvm18 boost-libs python3` | `/usr/local/llvm18` |
 
 Then build and install one tool, here `xlit`, under `~/.local` (put `~/.local/bin` on
 your `PATH`):

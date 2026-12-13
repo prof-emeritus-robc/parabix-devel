@@ -70,8 +70,7 @@ jobs:
         run: |
           sudo apt-get update -o Acquire::Retries=5
           sudo apt-get install -y -o Acquire::Retries=5 --no-install-recommends cmake make g++ ccache python3 dpkg-dev \
-            llvm-18-dev libpolly-18-dev libboost-filesystem-dev libboost-iostreams-dev libboost-regex-dev libicu-dev \
-            zlib1g-dev libzstd-dev libxml2-dev libbz2-dev liblzma-dev
+            llvm-18-dev libpolly-18-dev libboost-dev zlib1g-dev libzstd-dev
       - uses: actions/cache@v4
         with:
           path: .ccache

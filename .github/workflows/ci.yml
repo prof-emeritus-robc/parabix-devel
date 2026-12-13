@@ -93,8 +93,7 @@ jobs:
         run: |
           sudo apt-get update -o Acquire::Retries=5
           sudo apt-get install -y -o Acquire::Retries=5 --no-install-recommends cmake make g++ ccache python3 \
-            llvm-18-dev libpolly-18-dev libboost-filesystem-dev libboost-iostreams-dev libboost-regex-dev libicu-dev \
-            zlib1g-dev libzstd-dev libxml2-dev libbz2-dev liblzma-dev
+            llvm-18-dev libpolly-18-dev libboost-dev zlib1g-dev libzstd-dev
       - uses: actions/cache@v4
         with:
           path: .ccache
@@ -125,7 +124,7 @@ jobs:
     steps:
       - uses: actions/checkout@v4
       - name: Install dependencies
-        run: brew install llvm boost icu4c ccache
+        run: brew install llvm boost ccache
       - uses: actions/cache@v4
         with:
           path: .ccache
@@ -159,8 +158,7 @@ jobs:
         run: |
           sudo apt-get update -o Acquire::Retries=5
           sudo apt-get install -y -o Acquire::Retries=5 --no-install-recommends cmake make g++ ccache python3 dpkg-dev \
-            llvm-18-dev libpolly-18-dev libboost-filesystem-dev libboost-iostreams-dev libboost-regex-dev libicu-dev \
-            zlib1g-dev libzstd-dev libxml2-dev libbz2-dev liblzma-dev
+            llvm-18-dev libpolly-18-dev libboost-dev zlib1g-dev libzstd-dev
       - uses: actions/cache@v4
         with:
           path: .ccache
@@ -232,7 +230,7 @@ jobs:
           mem: 12288
           usesh: true
           prepare: |
-            pkg install -y cmake ninja llvm18 boost-libs icu python3 bash
+            pkg install -y cmake ninja llvm18 boost-libs python3 bash
           run: |
             cmake -S . -B build -G Ninja -DCMAKE_BUILD_TYPE=${{ inputs.build_type || 'Release' }} -DLLVM_PATH=/usr/local/llvm18
             cmake --build build -- -k 0

@@ -1,0 +1,164 @@
+#  Part of the Parabix Project, under the Open Software License 3.0.
+#  SPDX-License-Identifier: OSL-3.0
+#
+# Release packages: DEB packages for Ubuntu 24.04 (amd64 and arm64), built
+# from an ARTIFACT_MODE=Single, PARABIX_INSTALL_SCOPE=System build (see the
+# packaging section of CMakeLists.txt and doc/install.md).
+#
+# Triggers:
+#   push of a tag v<version>   builds, tests and packages, then attaches the
+#                              packages and SHA256SUMS to a *draft* release of
+#                              the tag, to be reviewed and published by hand.
+#                              The tag must match project() in CMakeLists.txt.
+#   by hand (Actions tab, or gh workflow run release.yml [--ref <branch>])
+#                              the same without a release: the packages are
+#                              kept as the run's artifacts, to try them before
+#                              tagging.
+#
+# Each package is installed in a clean ubuntu:24.04 container, so that its
+# Depends (from dpkg-shlibdeps) are checked against a system without the
+# build dependencies, then removed.
+#
+# The maintainer named in the packages is the repository variable
+# PARABIX_PACKAGE_MAINTAINER ("Name <address>"; Settings, Secrets and
+# variables, Actions, Variables), or "Parabix Project" when it is not set.
+
+name: Release
+
+on:
+  push:
+    tags: ["v*"]
+  workflow_dispatch:
+
+concurrency:
+  group: release-${{ github.ref }}
+  cancel-in-progress: false
+
+permissions:
+  contents: read
+
+env:
+  CCACHE_MAXSIZE: 1G
+  CCACHE_DIR: ${{ github.workspace }}/.ccache
+
+jobs:
+  deb:
+    name: deb (${{ matrix.arch }})
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - arch: amd64
+            runner: ubuntu-24.04
+          - arch: arm64
+            runner: ubuntu-24.04-arm
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 180
+    steps:
+      - uses: actions/checkout@v4
+      - name: Version
+        id: version
+        run: |
+          version=$(sed -n 's/^project(parabix VERSION \([0-9.]*\)).*/\1/p' CMakeLists.txt)
+          test -n "$version"
+          echo "version=$version" >> "$GITHUB_OUTPUT"
+          if [ "${{ github.ref_type }}" = tag ] && [ "${{ github.ref_name }}" != "v$version" ]; then
+            echo "::error::Tag ${{ github.ref_name }} does not match project() version $version in CMakeLists.txt"
+            exit 1
+          fi
+      - name: Install dependencies
+        run: |
+          sudo apt-get update -o Acquire::Retries=5
+          sudo apt-get install -y -o Acquire::Retries=5 --no-install-recommends cmake make g++ ccache python3 dpkg-dev \
+            llvm-18-dev libpolly-18-dev libboost-filesystem-dev libboost-iostreams-dev libboost-regex-dev libicu-dev \
+            zlib1g-dev libzstd-dev libxml2-dev libbz2-dev liblzma-dev
+      - uses: actions/cache@v4
+        with:
+          path: .ccache
+          key: ccache-release-${{ matrix.arch }}-${{ github.sha }}
+          restore-keys: ccache-release-${{ matrix.arch }}-
+      - name: Configure (System scope, /usr/local, /var/cache/parabix)
+        env:
+          MAINTAINER: ${{ vars.PARABIX_PACKAGE_MAINTAINER || 'Parabix Project' }}
+        run: |
+          cmake -S . -B build -DCMAKE_BUILD_TYPE=Release -DLLVM_PATH=/usr/lib/llvm-18 \
+                -DARTIFACT_MODE=Single -DPARABIX_INSTALL_SCOPE=System \
+                -DPARABIX_PACKAGE_MAINTAINER="$MAINTAINER" \
+                -DCMAKE_CXX_COMPILER_LAUNCHER=ccache -DCMAKE_C_COMPILER_LAUNCHER=ccache
+      - name: Build
+        run: cmake --build build -j "$(nproc)"
+      - name: Test
+        run: ctest --test-dir build --output-on-failure -j 4
+      - name: DEB package
+        run: |
+          cd build
+          cpack -G DEB
+          mkdir -p ../dist
+          mv parabix_${{ steps.version.outputs.version }}_${{ matrix.arch }}.deb \
+             ../dist/parabix_${{ steps.version.outputs.version }}_ubuntu24.04_${{ matrix.arch }}.deb
+          dpkg-deb --info ../dist/*.deb
+      - name: Install in a clean ubuntu:24.04 container, use, remove
+        run: |
+          docker run --rm -v "$PWD/dist:/dist:ro" ubuntu:24.04 sh -ec '
+            apt-get update -o Acquire::Retries=5
+            apt-get install -y -o Acquire::Retries=5 --no-install-recommends /dist/*.deb
+            xlit --version
+            test "$(printf "Москва\n" | xlit Russian-Latin/BGN)" = Moskva
+            test "$(printf "αβγ\n" | xlit Greek-Latin)" = abg
+            test "$(printf "one\ntwo Parabix\n" | icgrep -c Parabix)" = 1
+            test -n "$(ls /var/cache/parabix/*.kernel)"
+            apt-get remove -y parabix
+            test ! -e /var/cache/parabix
+            test ! -e /usr/local/bin/xlit'
+      - uses: actions/upload-artifact@v4
+        with:
+          name: deb-${{ matrix.arch }}
+          path: dist/*.deb
+          retention-days: 30
+      - name: Upload test log
+        if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: test-log-release-${{ matrix.arch }}
+          path: build/Testing/Temporary/LastTest.log
+          retention-days: 7
+
+  release:
+    name: Draft release
+    needs: deb
+    if: github.ref_type == 'tag'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          pattern: deb-*
+          path: dist
+          merge-multiple: true
+      - name: Checksums
+        run: |
+          cd dist
+          sha256sum *.deb > SHA256SUMS
+          cat SHA256SUMS
+      - name: Create or update the draft release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ github.ref_name }}
+          REPO: ${{ github.repository }}
+        run: |
+          if gh release view "$TAG" --repo "$REPO" > /dev/null 2>&1; then
+            # A rerun: replace the packages of the existing release
+            gh release upload "$TAG" dist/* --repo "$REPO" --clobber
+          else
+            cat > notes.md <<EOF
+          Packages for Ubuntu 24.04 (amd64, arm64): xlit, icgrep and the other tools of
+          the default set, with the CLDR transforms xlit applies.  Install with
+
+              sudo apt install ./parabix_${TAG#v}_ubuntu24.04_<arch>.deb
+
+          Other systems: build from source, see doc/install.md.
+          EOF
+            gh release create "$TAG" dist/* --repo "$REPO" --draft --verify-tag \
+              --title "Parabix ${TAG#v}" --notes-file notes.md
+          fi

@@ -1,0 +1,78 @@
+#!/bin/sh
+#
+#  Git pre-push hook: only CLDR imports may be pushed to cldr-upstream.
+#
+#  cldr-upstream holds only pristine imports made by scripts/CLDR/import_cldr.sh
+#  (see third_party/cldr/UPSTREAM.md).  A push that updates it is refused unless
+#  every new commit is an import: a single-parent commit whose subject begins
+#  with "Import CLDR " and which changes only files in third_party/cldr.
+#  Deleting the branch and rewinding it are refused too.  Pushes of other
+#  branches are not checked.
+#
+#  Install in a clone (the hooks of a clone are shared by its worktrees):
+#      ln -s "$(git rev-parse --show-toplevel)/scripts/CLDR/pre-push" \
+#            "$(git rev-parse --git-common-dir)/hooks/pre-push"
+#
+#  The GitHub ruleset CLDRUpstreamProtection is the backstop for clones without
+#  the hook, and for git push --no-verify.
+
+remote=$1
+status=0
+failures=0
+
+fail() {
+    failures=$((failures + 1))
+    if [ $failures -le 10 ]; then echo "pre-push: $*" >&2; fi
+    status=1
+}
+
+is_zero() {
+    case $1 in *[!0]*) return 1 ;; esac
+    return 0
+}
+
+while read -r local_ref local_sha remote_ref remote_sha; do
+    [ "$remote_ref" = refs/heads/cldr-upstream ] || continue
+    if is_zero "$local_sha"; then
+        fail "refusing to delete cldr-upstream on $remote"
+        continue
+    fi
+    if is_zero "$remote_sha"; then
+        commits=$(git rev-list "$local_sha" --not --remotes="$remote")
+    else
+        if ! git cat-file -e "$remote_sha^{commit}" 2>/dev/null; then
+            fail "cldr-upstream on $remote is at $remote_sha, which is not here: fetch first"
+            continue
+        fi
+        if ! git merge-base --is-ancestor "$remote_sha" "$local_sha"; then
+            fail "refusing to rewind cldr-upstream on $remote ($local_ref does not contain $remote_sha)"
+            continue
+        fi
+        commits=$(git rev-list "$remote_sha..$local_sha")
+    fi
+    for c in $commits; do
+        short=$(git rev-parse --short "$c")
+        subject=$(git log -1 --format=%s "$c")
+        parents=$(git log -1 --format=%p "$c")
+        case $parents in
+            *" "*) fail "$short is a merge, not a CLDR import: $subject"; continue ;;
+        esac
+        case $subject in
+            "Import CLDR "*) ;;
+            *) fail "$short is not a CLDR import: $subject"; continue ;;
+        esac
+        outside=$(git diff-tree --no-commit-id --name-only -r "$c" -- . ':!third_party/cldr')
+        if [ -n "$outside" ]; then
+            fail "$short changes files outside third_party/cldr: $(echo $outside)"
+        fi
+    done
+done
+
+if [ $status -ne 0 ]; then
+    if [ $failures -gt 10 ]; then
+        echo "pre-push: ... and $((failures - 10)) more" >&2
+    fi
+    echo "pre-push: cldr-upstream holds only imports made by scripts/CLDR/import_cldr.sh;" >&2
+    echo "pre-push: see third_party/cldr/UPSTREAM.md.  Nothing was pushed." >&2
+fi
+exit $status

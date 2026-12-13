@@ -367,13 +367,16 @@ itself):
   of converted subgroups whose characters have static values, or whose other
   outcomes all give the value the base gives. The other outcomes are the
   group's, and the character unchanged unless a subgroup without contexts or
-  yields always maps it.
+  yields always maps it. The deletions leave out classes the same way
+  (`deletionClasses`), and the loop decides only the classes some item value
+  or the deletions still read.
 
   ConjoiningJamo-Latin: 93 of 1,581 (class, item, distance) remain. The loop
-  goes from 16,291 statements to 7,394, and from 5.8 to 4.7 iterations per
-  stride. The run takes 0.43 s instead of 0.68 s with 3 threads, and 0.55 s
-  instead of 0.77 s with 1. Hang-Latn and Jamo-Latn gain 10–20%. No other
-  transform's kernels change.
+  goes from 16,291 statements to 6,913, and from 5.8 to 4.7 iterations per
+  stride. The run takes 0.40 s instead of 0.68 s with 3 threads, and 0.52 s
+  instead of 0.77 s with 1. Hang-Latn and Jamo-Latn gain 15–25%. No other
+  transform's kernels change. The remaining iterations come from the items at
+  distances 2 and 3, whose values pass through `K` one distance per iteration.
 - **Rule Ifs** (`--fused-rule-ifs`): each string rule decided in the loop within an
   If on its candidates, its cover setup too.
 - **Insertion rules** in such a group insert after the converted text of their

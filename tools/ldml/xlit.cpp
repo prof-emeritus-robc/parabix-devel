@@ -6763,6 +6763,38 @@ static std::vector<std::vector<std::vector<bool>>> relevantClasses(const FusedRu
     return relevant;
 }
 
+//  Whether the outcome of each class of converted subgroups bears on the
+//  positions known to be deleted in a correction kernel's While loop: as for
+//  the items (see relevantClasses), it does not where each character of its
+//  mappings is deleted by every outcome (see staticDeletedChars), or every
+//  outcome it may have otherwise (an outcome of the group, or the character
+//  unchanged, unless alwaysMapped) deletes it exactly where the class's own
+//  does.  (A position is known deleted where a class known to apply deletes
+//  it, or where the base does and every class agrees: the base, one of these,
+//  then settles it.)
+static std::vector<bool> deletionClasses(const FusedRulesConfig & c, const std::vector<std::vector<size_t>> & classes) {
+    std::vector<bool> bears(classes.size(), true);
+    if (!FusedLoopRelevantClasses || !c.outcomesKnown || c.absolute || !c.marks.empty()) return bears;
+    const UCD::UnicodeSet deleted = staticDeletedChars(c);
+    for (size_t k = 0; k < classes.size(); k++) {
+        const FusedSubgroup & g = c.subgroups[classes[k].front()];
+        if (g.caseMaps) continue;
+        bool b = false;
+        for (const ldml::CharMapping & m : g.mappings) {
+            const UCD::UnicodeSet chars = m.chars - deleted;
+            if (chars.empty()) continue;
+            const bool own = m.replacement.empty();
+            for (const ConversionOutcome & o : c.groupOutcomes) {
+                if (o.chars.intersects(chars) && (o.keptAt < 0 && o.out.empty()) != own) { b = true; break; }
+            }
+            if (!b && own && !(chars - c.alwaysMapped).empty()) b = true;
+            if (b) break;
+        }
+        bears[k] = b;
+    }
+    return bears;
+}
+
 //  The relevant classes and static values as a key for a kernel's signature:
 //  empty where every class bears on every item and no item has a static value
 //  (the kernel is then built as without the analysis).
@@ -6770,9 +6802,15 @@ static std::string relevantClassesKey(const FusedRulesConfig & c) {
     if (!c.correction || !c.outcomesKnown || !FusedLoopRelevantClasses) return std::string();
     const std::vector<ResolvedItem> items = resolvedItems(c);
     const StaticItemValues statics = staticItemValues(c, items);
-    const std::vector<std::vector<std::vector<bool>>> relevant = relevantClasses(c, items, convertedClasses(c), statics);
+    const std::vector<std::vector<size_t>> classes = convertedClasses(c);
+    const std::vector<std::vector<std::vector<bool>>> relevant = relevantClasses(c, items, classes, statics);
     std::string key;
     bool any = false;
+    for (bool b : deletionClasses(c, classes)) {
+        key += b ? '1' : '0';
+        any |= !b;
+    }
+    key += ';';
     for (const auto & byItem : relevant) {
         for (const auto & byDistance : byItem) {
             for (bool r : byDistance) {
@@ -9103,6 +9141,8 @@ void FusedRules::generatePabloMethod() {
             //  (staticBefore, by d).
             const StaticItemValues statics = staticItemValues(mConfig, items);
             const std::vector<std::vector<std::vector<bool>>> relevant = relevantClasses(mConfig, items, classes, statics);
+            //  (And the classes that bear on the deletions, see deletionClasses.)
+            const std::vector<bool> deletionRelevant = deletionClasses(mConfig, classes);
             struct StaticStreams {
                 PabloAST * at = nullptr;
                 PabloAST * in[2] = {nullptr, nullptr};
@@ -9351,10 +9391,17 @@ void FusedRules::generatePabloMethod() {
             if (part != 2) {
                 //  Where a subgroup of each class is known to apply (TC), and where
                 //  every one is known not to or is not a candidate (RC).
+                //  (Only for the classes that bear on an item or on the deletions,
+                //  or with run items, which read every class: see settled.)
                 std::vector<PabloAST *> TC(numClasses), RC(numClasses);
+                bool runItems = false;
+                for (const ResolvedItem & item : items) runItems |= item.run;
                 for (size_t c = 0; c < numClasses; c++) {
                     TC[c] = zeroes;
                     RC[c] = ones;
+                    bool used = runItems || deletionRelevant[c];
+                    for (const auto & byItem : relevant[c]) for (bool r : byItem) used |= r;
+                    if (!used) continue;
                     for (size_t g : classes[c]) {
                         TC[c] = wb.createOr(TC[c], known(wb, g, true));
                         RC[c] = wb.createAnd(RC[c], wb.createOr(notCand[g], known(wb, g, false)));
@@ -9515,7 +9562,9 @@ void FusedRules::generatePabloMethod() {
                 };
                 //  The positions known to be deleted.
                 std::vector<PabloAST *> cDel(numClasses);
-                for (size_t c = 0; c < numClasses; c++) cDel[c] = classAt(0, mappingLengthChars(outcomesOf[c].literal, 0));
+                for (size_t c = 0; c < numClasses; c++) {
+                    cDel[c] = deletionRelevant[c] ? classAt(0, mappingLengthChars(outcomesOf[c].literal, 0)) : nullptr;
+                }
                 PabloAST * const delChar = withStrings(wb.createOr(settled(cDel, baseDeleted), staticDeleted), [&](size_t k) {
                     return covers[k].stat ? staticModel(covers[k]).deleted : constant(covers[k].result.empty());
                 });

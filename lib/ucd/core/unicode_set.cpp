@@ -926,14 +926,12 @@ void UnicodeSet::insert_range(const codepoint_t lo, const codepoint_t hi) {
             append_run(Full, 1, runs);
         } else {            
             if (type == Mixed) {
-                const auto qi_begin = qi;
+                // The hi quad is the hi_index-th quad from qi: the quads before
+                // it are within the Full run just written, and the hi quad is
+                // merged with the original one.
                 assert ((qi + hi_index) <= qi_end);
-                qi += hi_index;
-                if (length) {
-                    quads.append<const bitquad_t *>(qi_begin, qi);
-                    assert (qi != qi_end);
-                    hi_quad |= *qi++;
-                }
+                qi += hi_index - 1;
+                hi_quad |= *qi++;
             }
             append_quad(hi_quad, quads, runs);
         }

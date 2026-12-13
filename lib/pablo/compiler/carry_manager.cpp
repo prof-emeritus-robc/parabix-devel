@@ -956,19 +956,24 @@ inline Value * CarryManager::longAdvanceCarryInCarryOut(kernel::KernelBuilder & 
                     advanced = b.CreateOr(b.CreateShl(prior, 1), carry);
                     carry = b.CreateLShr(prior, summaryBlocks - 1);
                 } else {
+                    // bitblock_advance takes a shift-in of the bit block type or of
+                    // an integer no wider than a lane: not the i<blockWidth> carry.
+                    if (carry->getType() != bitBlockTy) {
+                        carry = b.CreateBitCast(carry, bitBlockTy);
+                    }
                     std::tie(carry, advanced) = b.bitblock_advance(b.bitCast(prior), carry, 1);
                 }
                 Value * stream = b.CreateBitCast(advanced, bitBlockTy);
                 if (LLVM_LIKELY(i == summarySize)) {
+                    // Keep the summary bits of this last summary block (1 to
+                    // blockWidth of them) and clear the rest.
                     const auto n = bitBlockTy->getNumElements();
-                    SmallVector<Constant *, 16> mask(n);
-                    const auto m = udiv(summaryBlocks, laneWidth);
-                    if (m) {
-                        std::fill_n(mask.data(), m, ConstantInt::getAllOnesValue(laneTy));
-                    }
-                    mask[m] = ConstantInt::get(laneTy, (1UL << (summaryBlocks & (laneWidth - 1))) - 1UL);
-                    if (n > m) {
-                        std::fill_n(mask.data() + m + 1, n - m, UndefValue::get(laneTy));
+                    const auto lastBits = summaryBlocks - (summarySize - 1) * blockWidth;
+                    SmallVector<Constant *, 16> mask(n, ConstantInt::getNullValue(laneTy));
+                    const auto m = udiv(lastBits, laneWidth);
+                    std::fill_n(mask.data(), m, ConstantInt::getAllOnesValue(laneTy));
+                    if ((m < n) && (lastBits & (laneWidth - 1))) {
+                        mask[m] = ConstantInt::get(laneTy, (1UL << (lastBits & (laneWidth - 1))) - 1UL);
                     }
                     stream = b.CreateAnd(stream, ConstantVector::get(mask));
                     addToCarryOutSummary(b, stream);

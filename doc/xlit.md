@@ -29,7 +29,7 @@ xlit --lines <transform> [input]          # each line a text of its own (as the 
   is a link to `third_party/cldr`), else `third_party/cldr/common/transforms`
   of the source tree. `xlit --version` names it and its CLDR release (from
   `UPSTREAM.md`), with the versions of xlit and LLVM. xlit's version is
-  `XLIT_VERSION` in `tools/ldml/CMakeLists.txt`.
+  that of Parabix (`project()` in the top `CMakeLists.txt`).
 - Names are resolved by the registry (`ldml::TransformRegistry`): IDs, aliases,
   and BCP 47 transform IDs with their field values made canonical (registered
   aliases replaced by their names, a `d0`/`s0` field before `-t-` read as if it

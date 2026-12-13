@@ -55,7 +55,7 @@ DEPS
     toolchain
 )
 
-# The version of xlit (xlit --version), set for each release (doc/xlit.md, §10).
-set(XLIT_VERSION 1.0.0)
-target_compile_definitions(xlit PRIVATE XLIT_VERSION="${XLIT_VERSION}")
+# The version of xlit (xlit --version) is that of Parabix, project() in the
+# top CMakeLists.txt, as are the library and the packages.
+target_compile_definitions(xlit PRIVATE XLIT_VERSION="${PROJECT_VERSION}")
 

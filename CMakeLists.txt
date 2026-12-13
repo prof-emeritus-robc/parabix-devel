@@ -795,7 +795,18 @@ if(ARTIFACT_MODE STREQUAL "Single")
     set(CPACK_PACKAGE_CONTACT "${PARABIX_PACKAGE_MAINTAINER}")
     set(CPACK_PACKAGE_VERSION ${PROJECT_VERSION})
     set(CPACK_PACKAGE_DESCRIPTION_SUMMARY
-        "Unicode text processing tools (icgrep, transcoders, wc, csv, ...) using SIMD parallel bit streams")
+        "xlit (CLDR transforms), icgrep and other fast Unicode text tools")
+    set(CPACK_PACKAGE_HOMEPAGE_URL "https://github.com/prof-emeritus-robc/parabix-devel")
+    string(CONCAT PARABIX_PACKAGE_DESCRIPTION
+        "Parabix text processing tools, compiled with LLVM when they run and using SIMD\n"
+        "instructions over parallel bit streams:\n"
+        " - xlit applies the Unicode CLDR transforms (transliteration, script\n"
+        "   conversion, normalization), with the CLDR transform data included\n"
+        " - icgrep searches with Unicode regular expressions\n"
+        " - csvcut, csvgrep and csv2json process CSV files\n"
+        " - u8u16, u32u8, u32u16, x8u16 and gb18030 transcode; nfc, nfd and nfkd\n"
+        "   normalize\n"
+        " - wc and hexlines")
     set(CPACK_RESOURCE_FILE_LICENSE ${PROJECT_SOURCE_DIR}/LICENSE)
     set(CPACK_RESOURCE_FILE_README ${PROJECT_SOURCE_DIR}/README.md)
     set(CPACK_SOURCE_GENERATOR "")
@@ -825,11 +836,16 @@ if(ARTIFACT_MODE STREQUAL "Single")
 
     set(CPACK_DEBIAN_PACKAGE_MAINTAINER "${PARABIX_PACKAGE_MAINTAINER}")
     set(CPACK_DEBIAN_PACKAGE_SECTION utils)
+    # Multi-line descriptions are formatted for the control file from CMake 3.16
+    if(NOT CMAKE_VERSION VERSION_LESS 3.16)
+        set(CPACK_DEBIAN_PACKAGE_DESCRIPTION "${PARABIX_PACKAGE_DESCRIPTION}")
+    endif()
     set(CPACK_DEBIAN_FILE_NAME DEB-DEFAULT)
     set(CPACK_DEBIAN_PACKAGE_SHLIBDEPS ON)
     set(CPACK_DEBIAN_PACKAGE_CONTROL_EXTRA ${PACKAGE_SCRIPTS}/postinst ${PACKAGE_SCRIPTS}/prerm)
 
     set(CPACK_RPM_PACKAGE_LICENSE "OSL-3.0")
+    set(CPACK_RPM_PACKAGE_DESCRIPTION "${PARABIX_PACKAGE_DESCRIPTION}")
     set(CPACK_RPM_FILE_NAME RPM-DEFAULT)
     set(CPACK_RPM_POST_INSTALL_SCRIPT_FILE ${PACKAGE_SCRIPTS}/postinst)
     set(CPACK_RPM_PRE_UNINSTALL_SCRIPT_FILE ${PACKAGE_SCRIPTS}/prerm)

@@ -1457,6 +1457,143 @@ xéé
 <grepcase regexp="(?&lt;=(?![b😀][é😀b])[中é😀])é" datafile="lookahead_in_lookbehind_mixed_lengths" greplines="2 5 6"/>
 <grepcase regexp="(?&lt;!(?=😀[é😀])[中é😀])é" datafile="lookahead_in_lookbehind_mixed_lengths" greplines="2 3 5 6"/>
 
+<!-- Bounded repetitions of classes of several UTF-8 lengths (the UTF-8
+     indexed mode, log2 technique): a lower bound of 1 matched from the next
+     character, and repetitions ending only at characters of the class. -->
+<datafile id="bounded_rep_mixed_lengths">abc
+ab !
+a-a-!
+aé !
+ab!
+éé-é
+a a a a a a a a a a a a a a a !
+</datafile>
+<grepcase regexp=".{1,3}" datafile="bounded_rep_mixed_lengths" greplines="1 2 3 4 5 6 7"/>
+<grepcase regexp="^\w{1,3}$" datafile="bounded_rep_mixed_lengths" greplines="1"/>
+<grepcase regexp="\w{1,3}!" datafile="bounded_rep_mixed_lengths" greplines="5"/>
+<grepcase regexp="\w{2,3}!" datafile="bounded_rep_mixed_lengths" greplines="5"/>
+<grepcase regexp="(?:\w{1,3}-){2}" datafile="bounded_rep_mixed_lengths" greplines="3"/>
+<grepcase regexp="(\w{1,10}\s){1,20}!" datafile="bounded_rep_mixed_lengths" greplines="2 4 7"/>
+<grepcase regexp="\p{L}{1,3}[-!]" datafile="bounded_rep_mixed_lengths" greplines="3 5 6"/>
+<grepcase regexp="^.{1,2}-" datafile="bounded_rep_mixed_lengths" greplines="3 6"/>
+
+<!-- Simple case folding of the pairs whose fold table entries were once out
+     of order (σ/Σ/ς, Cyrillic, the titlecase digraphs, U+1C83 with С), and of
+     a range across two quads of 32 codepoints (UnicodeSet::insert_range). -->
+<datafile id="case_fold_order">Σ
+σ
+ς
+А
+а
+Я
+т
+Ǆ
+ǅ
+ǆ
+Ǳ
+ǲ
+ǳ
+С
+ᲃ
+</datafile>
+<grepcase regexp="(?i)σ" datafile="case_fold_order" greplines="1 2 3"/>
+<grepcase regexp="(?i)Σ" datafile="case_fold_order" greplines="1 2 3"/>
+<grepcase regexp="(?i)а" datafile="case_fold_order" greplines="4 5"/>
+<grepcase regexp="(?i)я" datafile="case_fold_order" greplines="6"/>
+<grepcase regexp="(?i)Т" datafile="case_fold_order" greplines="7"/>
+<grepcase regexp="(?i)ǅ" datafile="case_fold_order" greplines="8 9 10"/>
+<grepcase regexp="(?i)ǲ" datafile="case_fold_order" greplines="11 12 13"/>
+<grepcase regexp="(?i)ᲃ" datafile="case_fold_order" greplines="14 15"/>
+<grepcase regexp="[а-я]" datafile="case_fold_order" flags="-i" greplines="4 5 6 7 14 15"/>
+
+<!-- (?x) white space and comments; permutations of terms of one length
+     (each term fills a slot: abab is not a permutation of ab and ba);
+     General_Category values given by an expression (with the group values
+     N, P, ...); . in grapheme mode as a whole cluster. -->
+<datafile id="modes_permutes_gc">abc
+a bc
+abab
+abba
+baab
+baba
+5
+½
+Ⅻ
+x
+é
+e
+🇨🇦
+.
+</datafile>
+<grepcase regexp="(?x)a b c # comment" datafile="modes_permutes_gc" greplines="1"/>
+<grepcase regexp="(?x)a\ b" datafile="modes_permutes_gc" greplines="2"/>
+<grepcase regexp="^\A{ab|ba}$" datafile="modes_permutes_gc" greplines="4 5"/>
+<grepcase regexp="^[[|ab|]]{2}$" datafile="modes_permutes_gc" greplines="3 4 5 6"/>
+<grepcase regexp="\p{gc=/^N/}" datafile="modes_permutes_gc" greplines="7 8 9 11"/>
+<grepcase regexp="\p{gc=/^No$/}" datafile="modes_permutes_gc" greplines="8"/>
+<grepcase regexp="\p{gc=/punct/}" datafile="modes_permutes_gc" greplines="14"/>
+<grepcase regexp="(?g)^.$" datafile="modes_permutes_gc" greplines="7 8 9 10 11 12 13 14"/>
+<grepcase regexp="(?g)^e$" datafile="modes_permutes_gc" greplines="12"/>
+<!-- (?K) without -U2: compatibility equivalence within the group. -->
+<grepcase regexp="(?K)XII" datafile="modes_permutes_gc" greplines="9"/>
+<grepcase regexp="(?K:Ⅻ)" datafile="modes_permutes_gc" grepcount="1"/>
+<!-- Advances of 64 or more blocks (16K positions on 256-bit blocks) once
+     failed to compile ("Cannot select"); only the compilation is checked. -->
+<grepcase regexp="a{20000}" datafile="modes_permutes_gc" grepcount="0"/>
+<grepcase regexp="x{70000}y" datafile="modes_permutes_gc" grepcount="0"/>
+<grepcase regexp="(?&lt;=a{20000})b" datafile="modes_permutes_gc" grepcount="0"/>
+
+<!-- ERE and BRE escapes as in GNU grep: \w \W, \` \' (start and end of
+     the line), and \< \> requiring a word character after or before. -->
+<datafile id="ere_word_escapes">a -
+-x
+foo-bar
+foo- x
+ab
+xab
+b a
+a b
+</datafile>
+<grepcase regexp="\&lt;-" datafile="ere_word_escapes" flags="-E" grepcount="0"/>
+<grepcase regexp="o-\&gt;" datafile="ere_word_escapes" flags="-E" grepcount="0"/>
+<grepcase regexp="\&lt;b" datafile="ere_word_escapes" flags="-E" greplines="3 7 8"/>
+<grepcase regexp="b\&gt;" datafile="ere_word_escapes" flags="-G" greplines="5 6 7 8"/>
+<grepcase regexp="\w\W\w" datafile="ere_word_escapes" flags="-E" greplines="3 7 8"/>
+<grepcase regexp="\`a" datafile="ere_word_escapes" flags="-E" greplines="1 5 8"/>
+<grepcase regexp="b\'" datafile="ere_word_escapes" flags="-G" greplines="5 6 8"/>
+
+<!-- \N{name}: names, name aliases and algorithmic names, under loose
+     matching (UAX44-LM2); U+1180 O-E and U+116C OE are told apart by the
+     hyphen.  The name properties match loosely too. -->
+<datafile id="character_names">Ƣ
+﻿
+一
+가
+각
+ᆀ
+ᅬ
+༊
+﨎
+	
+A
+</datafile>
+<grepcase regexp="\N{LATIN CAPITAL LETTER GHA}" datafile="character_names" greplines="1"/>
+<grepcase regexp="\N{latin capital letter oi}" datafile="character_names" greplines="1"/>
+<grepcase regexp="\N{zero width no-break space}" datafile="character_names" greplines="2"/>
+<grepcase regexp="\N{BYTE_ORDER_MARK}" datafile="character_names" greplines="2"/>
+<grepcase regexp="\N{CJK UNIFIED IDEOGRAPH-4E00}" datafile="character_names" greplines="3"/>
+<grepcase regexp="\N{Hangul Syllable GAG}" datafile="character_names" greplines="5"/>
+<grepcase regexp="\N{HANGUL JUNGSEONG O-E}" datafile="character_names" greplines="6"/>
+<grepcase regexp="\N{HANGUL JUNGSEONG OE}" datafile="character_names" greplines="7"/>
+<grepcase regexp="\N{TIBETAN MARK BKA- SHOG YIG MGO}" datafile="character_names" greplines="8"/>
+<grepcase regexp="\N{CJK COMPATIBILITY IDEOGRAPH-FA0E}" datafile="character_names" greplines="9"/>
+<grepcase regexp="\N{TAB}" datafile="character_names" greplines="10"/>
+<grepcase regexp="\N{.*GHA}" datafile="character_names" greplines="1"/>
+<grepcase regexp="[\N{LATIN CAPITAL LETTER A}-\N{LATIN CAPITAL LETTER C}]" datafile="character_names" greplines="11"/>
+<grepcase regexp="\p{name=latin capital letter oi}" datafile="character_names" greplines="1"/>
+<grepcase regexp="\p{Name_Alias=byte order mark}" datafile="character_names" greplines="2"/>
+<grepcase regexp="\p{na=hangul syllable ga}" datafile="character_names" greplines="4"/>
+
 <!-- Binary files (GNU grep semantics); each @ is written as a NUL byte.
      In binary mode, NUL bytes also end lines: abc, def, xyz, abc.
      With -a, lines end only at newlines: abc@def, xyz, abc. -->

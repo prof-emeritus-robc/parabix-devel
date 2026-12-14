@@ -74,7 +74,7 @@ User tier:
 |---|---|---|---|
 | Regular Expression Options | `lib/re/toolchain` | `-i`; icgrep adds `-E -F -G -P -e -f -v -w -x` | icgrep |
 | CSV Processing Options | `lib/csv` (on request) | `--delimiter/-d --tabs/-t --quotechar/-q --headers --headers-from-file`; column selection `--columns --zero` (cutcsv, grepcsv); grepcsv adds `--regex/-r --field-match/-x --keep-header` | csv2json, cutcsv, grepcsv |
-| File Selection Options | `lib/fileselect` (on request) | `-r -R -d -D -s --include --exclude --include-dir --exclude-dir --exclude-from --exclude-per-directory` (GNU grep's) | icgrep, wcount, ucount, matchprior |
+| File Selection Options | `lib/fileselect` (on request) | `-r -R -d -D -s --include --exclude --include-dir --exclude-dir --exclude-from --exclude-per-directory` (GNU grep's) | icgrep, wcount |
 | Input and Output Options | `lib/toolchain/toolio.cpp` (on request) | `--mmap --read-ahead --output`; `--output-encoding` | most tools; `--output-encoding`: gb18030, u8u16, u32u16 |
 | Input Error Options | `lib/toolchain`; `kernel/unicode/utf8_wellformed` (on request) | `--input-errors=abort\|drop\|replace`; `--report-input-errors --check-input` (§2.4) | icgrep, gb18030, nfc, nfd, nfkd, xlit, u8u16, cutcsv, csv2json; the two others: all but icgrep and gb18030 |
 | Execution Options | `lib/toolchain` | `--thread-num --segment-size` | all (always shown) |
@@ -104,8 +104,8 @@ Options; xlit: Transform Options).  Its options that choose among
 implementations, or report on them, are in developer categories of its own:
 `nfc`/`nfd Implementation Options`, `Decomposition Mode Options` (nfd, nfkd),
 `editd Implementation Options`, `ztf-scan Implementation Options`, the
-`Implementation Options` of gb18030, xch, ucount and grepcsv (`--u21`,
-`--output-editing`, `--buf`, `--NoS2P`, `--lookahead`),
+`Implementation Options` of gb18030, xch and grepcsv (`--u21`,
+`--output-editing`, `--buf`),
 `BPE Options` (tokenizer) and, for xlit, `Transform Diagnostic Options`
 (`--time-phases`, `--kernel-counts`, the reports) and `Transform Strategy
 Options` (the planning switches of `doc/xlit.md`).
@@ -113,7 +113,7 @@ Options` (the planning switches of `doc/xlit.md`).
 | Tool | Own categories | Shared user categories in `--help` (with Execution, Object Cache) |
 |---|---|---|
 | `icgrep` | Input, Output | Regular Expression, File Selection, Input and Output, Input Error |
-| `wcount`, `ucount`, `matchprior` | `<tool> Options` | File Selection, Input and Output |
+| `wcount` | `wcount Options` | File Selection, Input and Output |
 | `csv2json`, `cutcsv` | (positional only) | CSV Processing, Input and Output, Input Error |
 | `grepcsv` | (positional only) | CSV Processing, Input and Output |
 | `xlit` | Transform; Transform Diagnostic, Transform Strategy (developer) | Input and Output, Input Error |
@@ -329,7 +329,7 @@ test the aliases) and notes keep working.
 |---|---|---|
 | `--input-errors=abort\|drop\|replace` (Input Error Options) | `--utf8-errors=abort-on-error\|drop-bad-characters\|use-replacement-char`; gb18030's bare `--abort-on-error`, `--drop-bad-characters`, `--use-replacement-char` | icgrep, xlit, nfc, nfd, nfkd, gb18030 |
 | `--output-encoding=<encoding>` (Input and Output Options; any case, `-` optional; a name the tool does not support is an error) | `--encoding` (each tool its own spellings; u8u16 aborted on an unknown one) | gb18030 (UTF-8, all), u8u16 (UTF-16BE, UTF-16 forms), u32u16 (UTF-16, UTF-16 forms) |
-| `--u21` (developer) | `--nfc-u21`, `--nfd-u21`, `--U21`; ucount's and grepcsv's `--u21` were user options | nfc, nfd, nfkd, xch, ucount, grepcsv |
+| `--u21` (developer) | `--nfc-u21`, `--nfd-u21`, `--U21`; grepcsv's `--u21` was a user option | nfc, nfd, nfkd, xch, grepcsv |
 | `--u21-via-utf8`, `--mask`, `--mask-select` | `--nfc-u21-via-utf8`, `--nfc-mask`, `--nfd-mask`, `--nfc-mask-select`, `--nfd-mask-select` | nfc, nfd, nfkd |
 | `--focus-layers=filter` | `-UseLayers` (now hidden; nfd's meant the same, with `-SeparatedPipelineStages=4`) | nfc, nfd |
 | `--grep-phase-boundaries` | `-GrepUseLayers` | icgrep |
@@ -346,8 +346,7 @@ Also:
   (`-ForcePipelineRecompilation -VerifyCache`, Object Cache); the option
   names are unchanged.
 - Implementation switches moved out of user categories into developer ones:
-  ucount `--NoS2P --lookahead --u21` (and its `-c`, kept for greptest, is
-  hidden), xch `--u21 --buf`, gb18030 `--output-editing`, grepcsv `--u21`;
+  xch `--u21 --buf`, gb18030 `--output-editing`, grepcsv `--u21`;
   nfd's `-ByteMerging -ByteReplace -RunFilter -RunMerge -RunReplace` and nfc's
   `-ByteFiltering`, each the same as a Focused Transform Option, are hidden.
 - Removed: `--io-thread` (nothing read it), u8u16's `--branch` (its code was
@@ -357,7 +356,7 @@ Also:
   before), `--forward`/`--backward` another, and it has `--help` and
   `--output` from toolio.  Usage errors exit with 2.
 - The Parabix `--print-options` (§3.1).
-- Terse or uncapitalized descriptions rewritten (editd, xch, ucount, grepcsv,
+- Terse or uncapitalized descriptions rewritten (editd, xch, grepcsv,
   `--scanmatch-blocks`, …).
 
 ## 6. Open work
@@ -388,7 +387,7 @@ options take lower-case words; the CamelCase diagnostic flags (`-ShowREs`,
 
 | Letter | Meanings |
 |---|---|
-| `-c` | count matching lines (icgrep), bytes (wcount); hidden in ucount |
+| `-c` | count matching lines (icgrep), bytes (wcount) |
 | `-d` | directories action (File Selection), delimiter (CSV), decompress (ztf1, ztf-runs, ztf-hash) |
 | `-q` | quiet (icgrep, idisa_test, idisa_exerciser), quote character (CSV) |
 | `-r` | recursive (File Selection), regular expression (grepcsv) |
@@ -405,10 +404,7 @@ without changing `-d`.
 
 ### 6.4 Smaller items
 
-- `unicode_set_test` takes no options; `ustats`, `wc-pablo` and `hangul-nfd`
-  are not built (`CMakeLists.txt`): the categories of `wc-pablo` and
-  `hangul-nfd` were converted without being compiled, and `ustats` calls
-  LLVM's parser directly.
+- `unicode_set_test` takes no options.
 - The help does not show defaults (LLVM's `printOptionValue` could); the
   descriptions give them where they matter.
 - icgrep rejects a repeated `-E` (or any single-value option); GNU grep

@@ -428,9 +428,26 @@ without changing `-d`.
   large pipeline a little: Latin-Greek (221 kernels compiled) takes 22.8,
   13.4, 11.8, 10.0, 9.8 and 8.9 s with 1, 2, 3, 4, 6 and 8 workers, and
   Any-Upper (9) 1.14, 0.74, 0.65, 0.62, 0.63 and 0.64 s.  So the
-  performance-core rule holds here, but neither cap is tested: that wants
-  a machine with more than 8 performance cores, and a Linux machine with
-  SMT for the rule of physical cores.  `scripts/thread_scaling.py <build>`
+  performance-core rule holds here.
+
+  On a Linux machine with 4 SMT cores (8 logical CPUs; 2026-12-14,
+  `a2965f2d4`, LLVM 21, inputs from the CLDR tests, every output the same),
+  a pipeline gains little past the 4 physical cores, and the 8 threads of
+  both SMT siblings make most workloads slower, Any-NFC and Any-Upper by 2 to
+  3.6 times; only Deva-Latn gains (0.94 to 0.86 s):
+
+  | Workload | 1 | 2 | 3 | 4 | 5 | 6 | 8 |
+  |---|---:|---:|---:|---:|---:|---:|---:|
+  | xlit Any-NFC | 2.87 | 1.65 | 1.35 | 1.30 | 1.30 | 1.21 | 2.50 |
+  | xlit Any-Upper | 1.92 | 1.15 | 0.94 | 0.91 | 0.91 | 0.94 | 3.30 |
+  | xlit Han-Latin | 7.58 | 5.64 | 5.18 | 5.11 | 5.40 | 5.61 | 5.81 |
+  | xlit Deva-Latn | 2.93 | 1.51 | 1.14 | 0.94 | 1.17 | 1.02 | 0.86 |
+  | icgrep -c | 0.59 | 0.32 | 0.24 | 0.24 | 0.31 | 0.34 | 0.39 |
+
+  Compiling, the SMT siblings gain 4% on Latin-Greek (37.8, 23.6, 19.3,
+  16.7 and 16.0 s with 1, 2, 3, 4 and 8 workers) and nothing on Any-Upper
+  and icgrep.  So the rule of physical cores holds too.  The caps are
+  untested: that wants a machine with more than 8 performance cores.  `scripts/thread_scaling.py <build>`
   makes these measurements (its inputs are built from the CLDR test data
   where the corpora of `QA/xlit/TestData` are absent).  An input of a few segments could
   also cap the pipeline's threads (its `main` is compiled on every run, so a

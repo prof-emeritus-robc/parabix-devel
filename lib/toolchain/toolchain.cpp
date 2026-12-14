@@ -9,11 +9,7 @@
 #include <llvm/Support/CommandLine.h>
 #include <llvm/Support/FileSystem.h>
 #include <llvm/Support/Path.h>
-#if LLVM_VERSION_INTEGER >= LLVM_VERSION_CODE(17, 0, 0)
 #include <llvm/TargetParser/Host.h>
-#else
-#include <llvm/Support/Host.h>
-#endif
 #include <llvm/Support/raw_ostream.h>
 #include <llvm/ADT/StringRef.h>
 #include <llvm/ADT/StringExtras.h>
@@ -49,15 +45,10 @@ llvm::StringMap<bool> GetFeatureNames() {
     if (!sys::getHostCPUFeatures(features)) {
 #ifdef PARABIX_ARM_TARGET
         std::vector<StringRef> extNames;
-        #if LLVM_VERSION_INTEGER >= LLVM_VERSION_CODE(17, 0, 0)
             auto info = llvm::AArch64::parseCpu(sys::getHostCPUName());
             if (info) {
                 llvm::AArch64::getExtensionFeatures(info->Arch.DefaultExts | info->DefaultExtensions, extNames);
             }
-        #else
-            const llvm::AArch64::CpuInfo & info = llvm::AArch64::parseCpu(sys::getHostCPUName());
-            llvm::AArch64::getExtensionFeatures(info.Arch.DefaultExts | info.DefaultExtensions, extNames);
-        #endif
         for (const auto eName : extNames) {
             //llvm::errs() << "Extension: " << eName << "\n";
             if (eName.size() > 1) {

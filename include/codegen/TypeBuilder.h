@@ -242,44 +242,28 @@ public:
 template<> class TypeBuilder<void*, false> {
 public:
     static PointerType * get(LLVMContext &Context) {
-    #if LLVM_VERSION_INTEGER >= LLVM_VERSION_CODE(18, 0, 0)
         return PointerType::getUnqual(Context);
-    #else
-        return PointerType::getInt8PtrTy(Context);
-    #endif
     }
 };
 
 template<> class TypeBuilder<const void*, false> {
 public:
     static PointerType * get(LLVMContext &Context) {
-    #if LLVM_VERSION_INTEGER >= LLVM_VERSION_CODE(18, 0, 0)
         return PointerType::getUnqual(Context);
-    #else
-        return PointerType::getInt8PtrTy(Context);
-    #endif
     }
 };
 
 template<> class TypeBuilder<volatile void*, false> {
 public:
     static PointerType * get(LLVMContext &Context) {
-    #if LLVM_VERSION_INTEGER >= LLVM_VERSION_CODE(18, 0, 0)
         return PointerType::getUnqual(Context);
-    #else
-        return PointerType::getInt8PtrTy(Context);
-    #endif
     }
 };
 
 template<> class TypeBuilder<const volatile void*, false> {
 public:
     static PointerType * get(LLVMContext &Context) {
-    #if LLVM_VERSION_INTEGER >= LLVM_VERSION_CODE(18, 0, 0)
         return PointerType::getUnqual(Context);
-    #else
-        return PointerType::getInt8PtrTy(Context);
-    #endif
     }
 };
 
@@ -302,15 +286,7 @@ template<typename T, bool cross>
 class TypeBuilder<T*, cross> {
 public:
     static PointerType * get(LLVMContext &Context) {
-    #if LLVM_VERSION_INTEGER >= LLVM_VERSION_CODE(18, 0, 0)
         return PointerType::getUnqual(Context);
-    #else
-        if constexpr (is_known_type<TypeBuilder<T, cross>>::value) {
-            return PointerType::getUnqual(TypeBuilder<T,cross>::get(Context));
-        } else {
-            return PointerType::getInt8PtrTy(Context);
-        }
-    #endif
     }
 };
 
@@ -318,15 +294,7 @@ public:
 template<typename T, bool cross> class TypeBuilder<T&, cross> {
 public:
     static PointerType * get(LLVMContext &Context) {
-    #if LLVM_VERSION_INTEGER >= LLVM_VERSION_CODE(18, 0, 0)
         return PointerType::getUnqual(Context);
-    #else
-        if constexpr (is_known_type<TypeBuilder<T, cross>>::value) {
-            return PointerType::getUnqual(TypeBuilder<T,cross>::get(Context));
-        } else {
-            return PointerType::getInt8PtrTy(Context);
-        }
-    #endif
     }
 };
 

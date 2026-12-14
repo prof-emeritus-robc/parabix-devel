@@ -4,11 +4,7 @@
 #include <llvm/IR/IntrinsicsAArch64.h>
 #include <llvm/IR/Module.h>
 #include <sstream>
-#if LLVM_VERSION_INTEGER >= LLVM_VERSION_CODE(17, 0, 0)
 #include <llvm/TargetParser/Host.h>
-#else
-#include <llvm/Support/Host.h>
-#endif
 
 #if LLVM_VERSION_INTEGER < LLVM_VERSION_CODE(20, 0, 0)
 #define getOrInsertDeclaration getDeclaration

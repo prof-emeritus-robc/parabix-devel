@@ -763,7 +763,7 @@ void splitComputeFunction(Function & F, ArrayRef<std::pair<unsigned, BasicBlock 
         }
         SmallString<32> suffix;
         raw_svector_ostream(suffix) << "_Chunk" << chunk.FirstPartition << '_' << (chunk.LastPartition + 1);
-        // (only the arguments common to LLVM 17 and later: the name is set below)
+        // (only the arguments common to LLVM 18 and later: the name is set below)
         CodeExtractor CE(region, nullptr, /* AggregateArgs */ true, nullptr, nullptr, nullptr,
                          /* AllowVarArgs */ false, /* AllowAlloca */ true);
         if (LLVM_UNLIKELY(!CE.isEligible())) {

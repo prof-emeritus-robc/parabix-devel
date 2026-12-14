@@ -24,12 +24,6 @@
 
 #include <toolchain/option_category.h>
 
-#if LLVM_VERSION_INTEGER < LLVM_VERSION_CODE(18, 0, 0)
-namespace llvm {
-using CodeGenOptLevel = CodeGenOpt::Level;
-}
-#endif
-
 namespace codegen {
 
 // The shared option categories are declared in toolchain/option_category.h.

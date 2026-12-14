@@ -20,11 +20,7 @@ String * SymbolGenerator::makeString(llvm::LLVMContext &ctx, const llvm::StringR
         data[prefix.size()] = '\0';
         llvm::StringRef name(data, prefix.size());
         mPrefixMap.insert(std::make_pair(name, 1));
-        #if LLVM_VERSION_INTEGER >= LLVM_VERSION_CODE(18, 0, 0)
         llvm::PointerType * const ptrTy = llvm::PointerType::getUnqual(ctx);
-        #else
-        llvm::PointerType * const ptrTy = llvm::IntegerType::getInt8PtrTy(ctx);
-        #endif
         return new String(ptrTy, name);
     } else { // this string already exists; make a new string using the given prefix
 

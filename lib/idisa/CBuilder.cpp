@@ -1149,7 +1149,7 @@ void CBuilder::__CreateAssert(Value * const assertion, const Twine format, std::
         FunctionType * vaFuncTy = FunctionType::get(voidTy, { int8PtrTy }, false);
         // Intrinsic::getOrInsertDeclaration mangles the overloaded pointer type into the
         // symbol name (e.g. "llvm.va_start.p0"). That's what LLVM 19+'s backend expects,
-        // but under LLVM 17/18 the ISel intrinsic-matching table still expects the plain,
+        // but under LLVM 18 the ISel intrinsic-matching table still expects the plain,
         // unmangled name, so the mangled declaration is left unresolved at JIT link time.
         #if LLVM_VERSION_INTEGER >= LLVM_VERSION_CODE(19, 0, 0)
         Function * vaStart = Intrinsic::getOrInsertDeclaration(getModule(), Intrinsic::vastart, {int8PtrTy});
@@ -2394,12 +2394,7 @@ Type * CBuilder::convertTypeToLLVMContext(LLVMContext & C, Type * sourceType) {
                 END_SCOPED_REGION
             case LT::PointerTyID:
                 BEGIN_SCOPED_REGION
-                #if LLVM_VERSION_INTEGER <= LLVM_VERSION_CODE(16, 0, 0)
-                const PointerType * const pt = cast<PointerType>(type);
-                return PointerType::get(convertType(pt->getPointerElementType()), pt->getAddressSpace());
-                #else
                 return PointerType::getUnqual(C);
-                #endif
                 END_SCOPED_REGION
             case LT::StructTyID:
                 return convertStructType(cast<StructType>(type));

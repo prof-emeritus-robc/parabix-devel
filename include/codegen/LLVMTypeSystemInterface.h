@@ -32,10 +32,6 @@ public:
     using llvm::IRBuilder<>::getIntN;
     using llvm::IRBuilder<>::getIntNTy;
 
-    #if LLVM_VERSION_INTEGER < LLVM_VERSION_CODE(18, 0, 0)
-    using llvm::IRBuilder<>::getInt8PtrTy;
-    #endif
-
     using llvm::IRBuilder<>::getHalfTy;
     using llvm::IRBuilder<>::getBFloatTy;
     using llvm::IRBuilder<>::getDoubleTy;
@@ -50,11 +46,9 @@ public:
             return llvm::PointerType::getUnqual(getContext()); \
         }
 
-    // LLVM 18 removed all qualified pointer types but if we want to support earlier LLVM versions, we must still still allow kernels to
-    // construct them.
-    #if LLVM_VERSION_INTEGER >= LLVM_VERSION_CODE(18, 0, 0)
+    // LLVM 18 removed the typed pointer types (getInt8PtrTy, …); these keep the names kernels use, all
+    // giving the opaque pointer type.
     ADD_POINTER_TYPE_ALIAS(Int8)
-    #endif
     ADD_POINTER_TYPE_ALIAS(Int16)
     ADD_POINTER_TYPE_ALIAS(Int32)
     ADD_POINTER_TYPE_ALIAS(Int64)

@@ -25,11 +25,7 @@
 #include <llvm/Support/raw_ostream.h>
 #include <kernel/core/kernel_builder.h>
 
-#if LLVM_VERSION_INTEGER >= LLVM_VERSION_CODE(17, 0, 0)
 #include <llvm/TargetParser/Host.h>
-#else
-#include <llvm/Support/Host.h>
-#endif
 
 #define ADD_IF_FOUND(Flag, Value) if (features.lookup(Value)) featureSet.set((size_t)Feature::Flag)
 

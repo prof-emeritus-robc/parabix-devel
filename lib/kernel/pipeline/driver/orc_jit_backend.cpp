@@ -37,11 +37,7 @@
 #include <llvm/Support/SmallVectorMemoryBuffer.h>
 #include <llvm/Support/thread.h>
 #include <queue>
-#if LLVM_VERSION_INTEGER >= LLVM_VERSION_CODE(17, 0, 0)
 #include <llvm/TargetParser/Host.h>
-#else
-#include <llvm/Support/Host.h>
-#endif
 #include <numeric>
 #include <cstring>
 #include <llvm/ADT/SetVector.h>
@@ -1120,11 +1116,7 @@ record_decl:
 
             raw_svector_ostream out(ASMOutput);
 
-            #if LLVM_VERSION_INTEGER >= LLVM_VERSION_CODE(18, 0, 0)
             constexpr auto ASMFile = CodeGenFileType::AssemblyFile;
-            #else
-            constexpr auto ASMFile = CGFT_AssemblyFile;
-            #endif
             // Use a separate PassManager (and a separate run()) for ASM emission.
             // TargetMachine::addPassesToEmitFile installs a full codegen pipeline
             // (isel, regalloc, AsmPrinter); appending a second one for the object
@@ -1145,11 +1137,7 @@ record_decl:
         raw_svector_ostream out(objBuffer);
 
 
-        #if LLVM_VERSION_INTEGER >= LLVM_VERSION_CODE(18, 0, 0)
         constexpr auto ObjFile = CodeGenFileType::ObjectFile;
-        #else
-        constexpr auto ObjFile = CGFT_ObjectFile;
-        #endif
 
         if (LLVM_UNLIKELY(TM->addPassesToEmitFile(PM, out, nullptr, ObjFile))) {
             report_fatal_error(Twine{"Failed to generate object file for ", M->getModuleIdentifier()});
@@ -1410,11 +1398,7 @@ record_decl:
             SmallVector<char, 0> objBuffer;
             objBuffer.reserve(4096 + M->getInstructionCount() * 16);
             raw_svector_ostream out(objBuffer);
-            #if LLVM_VERSION_INTEGER >= LLVM_VERSION_CODE(18, 0, 0)
             constexpr auto ObjFile = CodeGenFileType::ObjectFile;
-            #else
-            constexpr auto ObjFile = CGFT_ObjectFile;
-            #endif
             legacy::PassManager PM;
             if (LLVM_UNLIKELY(TM->addPassesToEmitFile(PM, out, nullptr, ObjFile))) {
                 report_fatal_error(Twine{"Failed to generate object file for ", M->getModuleIdentifier()});
@@ -1468,11 +1452,7 @@ record_decl:
         raw_svector_ostream out(objBuffer);
 
 
-        #if LLVM_VERSION_INTEGER >= LLVM_VERSION_CODE(18, 0, 0)
         constexpr auto ObjFile = CodeGenFileType::ObjectFile;
-        #else
-        constexpr auto ObjFile = CGFT_ObjectFile;
-        #endif
 
         legacy::PassManager PM;
 
@@ -1687,24 +1667,14 @@ OrcJITBackend::OrcJITBackend(CPUDriver & driver)
     // CPUDriverCompiler manages its own worker-thread pool for compilation, so ORC's
     // own task dispatch must run tasks synchronously in-place rather than on a
     // separate internal thread pool.
-    #if LLVM_VERSION_INTEGER >= LLVM_VERSION_CODE(18, 0, 0)
     Builder.setExecutorProcessControl(
         cantFail(SelfExecutorProcessControl::Create(nullptr, std::make_unique<InPlaceTaskDispatcher>())));
-    #endif
 
     mEngine = cantFail(Builder.create());
 
     mCPUDriverCompiler->setEngine(mEngine.get());
 
     mCPUDriverCompiler->setDriverLinkedSymbolMap(mAllLinkedSymbols.get());
-
-    #if LLVM_VERSION_INTEGER < LLVM_VERSION_CODE(18, 0, 0)
-    auto & ES = mEngine->getExecutionSession();
-
-    ES.setDispatchTask([](std::unique_ptr<Task> T) {
-        T->run();
-    });
-    #endif
 
     auto & MainJD = mEngine->getMainJITDylib();
     MainJD.addGenerator(

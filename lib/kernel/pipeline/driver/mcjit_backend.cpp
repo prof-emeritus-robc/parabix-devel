@@ -19,11 +19,7 @@
 #include <llvm/ADT/DenseMap.h>
 #include <llvm/ADT/Statistic.h>
 #include <llvm/IR/PassTimingInfo.h>
-#if LLVM_VERSION_INTEGER >= LLVM_VERSION_CODE(17, 0, 0)
 #include <llvm/TargetParser/Host.h>
-#else
-#include <llvm/Support/Host.h>
-#endif
 
 using namespace llvm;
 using namespace kernel;

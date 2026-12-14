@@ -17,6 +17,33 @@
 
 namespace util {
 
+// The length of the maximal subpart of the ill-formed UTF-8 sequence at
+// [p, end): the longest prefix of a well-formed sequence that p begins with
+// (Unicode 16, Table 3-7), and at least 1.  LLVM has this function, but only
+// as a static in ConvertUTF.cpp.
+inline unsigned maximalSubpartOfIllFormedUTF8(const unsigned char * p, const unsigned char * const end) {
+    const unsigned char b0 = *p;
+    unsigned length;
+    unsigned char lo = 0x80, hi = 0xBF;      // the range of the second byte
+    if (b0 >= 0xC2 && b0 <= 0xDF) length = 2;
+    else if (b0 >= 0xE0 && b0 <= 0xEF) {
+        length = 3;
+        if (b0 == 0xE0) lo = 0xA0;
+        else if (b0 == 0xED) hi = 0x9F;
+    } else if (b0 >= 0xF0 && b0 <= 0xF4) {
+        length = 4;
+        if (b0 == 0xF0) lo = 0x90;
+        else if (b0 == 0xF4) hi = 0x8F;
+    } else return 1;
+    unsigned i = 1;
+    for (; i < length && p + i < end; ++i) {
+        const unsigned char b = p[i];
+        if (b < lo || b > hi) break;
+        lo = 0x80; hi = 0xBF;
+    }
+    return i;
+}
+
 inline std::u32string utf8ToUTF32(const std::string_view s) {
     std::u32string result;
     result.reserve(s.size());
@@ -28,8 +55,7 @@ inline std::u32string utf8ToUTF32(const std::string_view s) {
         if (llvm::convertUTF8Sequence(&p, end, &cp, llvm::strictConversion) == llvm::conversionOK) {
             result.push_back(static_cast<char32_t>(cp));
         } else {
-            const unsigned skip = llvm::findMaximalSubpartOfIllFormedUTF8Sequence(start, end);
-            p = start + (skip == 0 ? 1 : skip);
+            p = start + maximalSubpartOfIllFormedUTF8(start, end);
         }
     }
     return result;

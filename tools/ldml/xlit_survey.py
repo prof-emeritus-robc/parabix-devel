@@ -37,7 +37,8 @@
 #        icu4j     ICU4J (ICU4JRun) applying the same rules to each line, one
 #                  JVM, wall time;
 #        cold      xlit on the first line of the input, with an empty object
-#                  cache of its own (--compile-threads=3 -thread-num=4);
+#                  cache of its own (--compile-threads=0, automatic, and
+#                  -thread-num=4);
 #        warm      the same again, the kernels now cached;
 #        run_1t    xlit -thread-num=1 on the input less the warm time of
 #                  -thread-num=1 (best of two when under 10 s);
@@ -99,7 +100,7 @@
 #      Not timed, single-threaded by default (xlit -thread-num=1
 #      --compile-threads=1, in the default object cache; the JVM with one
 #      processor), so it can run in the background; --compare-threads N for
-#      xlit -thread-num=N (--compile-threads at most 3) and the JVM on all
+#      xlit -thread-num=N (--compile-threads=0, automatic) and the JVM on all
 #      processors, when it runs alone: for each transform whose
 #      outputs differ, the outputs of the variants that explain the
 #      difference (see Codes), tried in order until one makes the two
@@ -170,6 +171,10 @@ from xlit_survey_lib import (ROOT, INPUTS, ICURunners, build_icu4c_runner, combi
                              geomean, kernel_count, last_line, list_transforms, load_inputs, load_jsonl,
                              measure, pass_files, plan_digest, plan_mode, plan_text, save_plan, surveyed,
                              timed, write_jsonl)
+
+#  The compile threads of xlit's timed runs: automatic, the usable CPUs at most 8
+#  (doc/command-line-options.md §2.5).  (Surveys before 2026-12-14 used 3.)
+COMPILE_THREADS = '--compile-threads=0'
 
 ISSUES_DOC = os.path.join(ROOT, 'doc', 'ICU-uconv-CLDR-issues.md')
 #  The issues of ISSUES_DOC that make ICU differ from the rules: the start of
@@ -359,15 +364,15 @@ def survey_one(args, name, entry, inp, scratch, plan=None):
     try:
         own = [args.xlit, '-object-cache-dir=' + cache]
         base = [args.xlit] if passing else own
-        comp = base + ['--compile-threads=3', '-thread-num=4', name]
+        comp = base + [COMPILE_THREADS, '-thread-num=4', name]
         x = {}
         rc = 0
         if cold:
-            x['cold'], rc, err = timed(own + ['--compile-threads=3', '-thread-num=4', name, line],
+            x['cold'], rc, err = timed(own + [COMPILE_THREADS, '-thread-num=4', name, line],
                                        args.compile_timeout)
         if rc == 0 and passing:
             for threads in (1, 4):
-                _, rc, err = timed(base + ['--compile-threads=3', '-thread-num=%d' % threads, name, line],
+                _, rc, err = timed(base + [COMPILE_THREADS, '-thread-num=%d' % threads, name, line],
                                    args.compile_timeout)
                 if rc != 0:
                     break
@@ -376,7 +381,7 @@ def survey_one(args, name, entry, inp, scratch, plan=None):
         else:
             x['warm'], _, _ = timed(comp + [line], args.compile_timeout)
             for threads in (1, 4):
-                cmd = base + ['--compile-threads=3', '-thread-num=%d' % threads, name]
+                cmd = base + [COMPILE_THREADS, '-thread-num=%d' % threads, name]
                 w, _, _ = timed(cmd + [line], args.compile_timeout)
                 ref = x['t1'].get('sha') if threads == 4 else None
                 m = measure(cmd + [corpus], args.run_timeout, scratch, best_of_two=not passing, ref=ref,
@@ -405,7 +410,7 @@ def reference_run(args, name, corpus, scratch, sha):
     shutil.rmtree(cache, ignore_errors=True)
     os.makedirs(cache)
     try:
-        cmd = ([args.xlit, '-object-cache-dir=' + cache, '--compile-threads=3', '-thread-num=1']
+        cmd = ([args.xlit, '-object-cache-dir=' + cache, COMPILE_THREADS, '-thread-num=1']
                + args.reference_args.split() + [name, corpus])
         m = measure(cmd, args.compile_timeout + args.run_timeout, scratch)
     finally:
@@ -622,7 +627,8 @@ class Outputs:
         out = os.path.join(self.scratch, name + '.out')
         corpus, uid = r['path'], r.get('uconv_id')
         n = a.compare_threads
-        one = ['-thread-num=%d' % n, '--compile-threads=%d' % min(n, 3)]
+        #  (One compile thread too when single-threaded, to run in the background.)
+        one = ['-thread-num=%d' % n, '--compile-threads=1' if n == 1 else COMPILE_THREADS]
         xlit = {'xlit': [a.xlit] + one + [r['name'], corpus],
                 'xlit-lines': [a.xlit] + one + ['--lines', r['name'], corpus]}
         if name not in xlit:
@@ -1056,7 +1062,7 @@ def main():
                     help='the caches of the runs of uconv, ICU4C and ICU4J, a directory per tool and version')
     ap.add_argument('--tools', nargs='+', choices=TOOLS, help='update: the tools whose runs to make again')
     ap.add_argument('--compare-threads', type=int, default=1,
-                    help='compare: the threads of xlit (-thread-num; --compile-threads at most 3) and, '
+                    help='compare: the threads of xlit (-thread-num; --compile-threads automatic, 1 when N is 1) and, '
                     'when 1, the JVM on one processor (default 1, to run in the background)')
     ap.add_argument('--from', dest='from_dir', help='prefill: the earlier survey whose needs to follow')
     ap.add_argument('--stop-at', help='prefill: start no run after this time (HH:MM)')

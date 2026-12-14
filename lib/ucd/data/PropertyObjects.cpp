@@ -9,7 +9,7 @@
 #include <cctype>
 #include <cstring>
 #include <algorithm>
-#include <boost/locale/encoding_utf.hpp>
+#include <util/utf_convert.h>
 #include <sstream>
 #include <llvm/Support/Casting.h>
 #include <llvm/Support/raw_ostream.h>
@@ -50,7 +50,7 @@ const UnicodeSet PropertyObject::GetCodepointSetMatchingPattern(re::RE * re, Gre
 }
 
 const std::u32string PropertyObject::GetU32StringValue(codepoint_t cp) const {
-    return boost::locale::conv::utf_to_utf<char32_t>(GetStringValue(cp));
+    return util::utf8ToUTF32(GetStringValue(cp));
 }
 
 const std::string PropertyObject::GetStringValue(codepoint_t cp) const {
@@ -423,7 +423,7 @@ const std::u32string CodePointPropertyObject::GetU32StringValue(codepoint_t cp) 
 
 const std::string CodePointPropertyObject::GetStringValue(codepoint_t cp) const {
     std::u32string s(1, GetCodePointValue(cp));
-    return boost::locale::conv::utf_to_utf<char>(s);
+    return util::utf32ToUTF8(s);
 }
 
 std::vector<UCD::UnicodeSet> & CodePointPropertyObject::GetBitTransformSets() {
@@ -530,14 +530,14 @@ const std::u32string StringPropertyObject::GetU32StringValue(codepoint_t cp) con
         std::u32string s(1, cp);
         return s;
     }
-    return boost::locale::conv::utf_to_utf<char32_t>(GetStringValue(cp));
+    return util::utf8ToUTF32(GetStringValue(cp));
 }
 
 const std::string StringPropertyObject::GetStringValue(codepoint_t cp) const {
     if (mNullCodepointSet.contains(cp)) return "";
     if (mSelfCodepointSet.contains(cp)) {
         std::u32string s(1, cp);
-        return boost::locale::conv::utf_to_utf<char>(s);
+        return util::utf32ToUTF8(s);
     }
     // Otherwise, binary search through the explicit cps to find the index.
     // string index.
@@ -584,7 +584,7 @@ const UnicodeSet StringOverridePropertyObject::GetReflexiveSet() const {
 
 const std::u32string StringOverridePropertyObject::GetU32StringValue(codepoint_t cp) const {
     if (!mOverriddenSet.contains(cp)) return getPropertyObject(mBaseProperty)->GetU32StringValue(cp);
-    return boost::locale::conv::utf_to_utf<char32_t>(GetStringValue(cp));
+    return util::utf8ToUTF32(GetStringValue(cp));
 }
 
 const std::string StringOverridePropertyObject::GetStringValue(codepoint_t cp) const {

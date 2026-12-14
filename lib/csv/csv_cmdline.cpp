@@ -20,7 +20,7 @@
 #include <cerrno>
 #include <cstring>
 #include <unistd.h>
-#include <boost/locale/encoding_utf.hpp>
+#include <util/utf_convert.h>
 
 using namespace llvm;
 
@@ -151,11 +151,11 @@ static std::vector<std::string> splitCSVRecord(const std::string & record, const
 }
 
 static std::string delimiterUTF8() {
-    return boost::locale::conv::utf_to_utf<char>(std::u32string(1, FieldDelimiter));
+    return util::utf32ToUTF8(std::u32string(1, FieldDelimiter));
 }
 
 static std::string quoteUTF8() {
-    return boost::locale::conv::utf_to_utf<char>(std::u32string(1, QuoteChar));
+    return util::utf32ToUTF8(std::u32string(1, QuoteChar));
 }
 
 //  A --headers string: a CSV record with commas and double quotes.
@@ -464,13 +464,13 @@ void InitializeCommandLineInterface(int argc, char *argv[], bool columnSelection
         // --tabs or -t overrides field delimiter
         FieldDelimiter = TAB;
     } else {
-        std::u32string delimArg = boost::locale::conv::utf_to_utf<char32_t>(registeredOptions().FieldDelimiterOption);
+        std::u32string delimArg = util::utf8ToUTF32(registeredOptions().FieldDelimiterOption);
         if (delimArg.size() != 1) {
             report_fatal_error("Field Delimiter must be a single Unicode character");
         }
         FieldDelimiter = delimArg[0];
     }
-    std::u32string quoteArg = boost::locale::conv::utf_to_utf<char32_t>(registeredOptions().QuoteCharOption);
+    std::u32string quoteArg = util::utf8ToUTF32(registeredOptions().QuoteCharOption);
     if (quoteArg.size() != 1) {
         report_fatal_error("Quote Character must be a single Unicode character");
     }

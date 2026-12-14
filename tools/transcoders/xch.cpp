@@ -47,7 +47,7 @@
 #include <ucd/data/PropertyObjectTable.h>
 #include <ucd/utf/utf_compiler.h>
 #include <ucd/utf/transchar.h>
-#include <boost/locale/encoding_utf.hpp>
+#include <util/utf_convert.h>
 #include <re/toolchain/toolchain.h>
 
 using namespace kernel;
@@ -672,8 +672,8 @@ int main(int argc, char *argv[]) {
         }
     } else if (SrcChars != "" && TgtChars != "") {
         unicode::TranslationMap charmap;
-        std::u32string src = boost::locale::conv::utf_to_utf<char32_t>(SrcChars);
-        std::u32string tgt = boost::locale::conv::utf_to_utf<char32_t>(TgtChars);
+        std::u32string src = util::utf8ToUTF32(SrcChars);
+        std::u32string tgt = util::utf8ToUTF32(TgtChars);
         for (unsigned i = 0; i < src.size(); i++) {
             if (i < tgt.size()) {
                 charmap.emplace(UCD::codepoint_t(src[i]), UCD::codepoint_t(tgt[i]));

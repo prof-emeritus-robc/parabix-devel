@@ -269,6 +269,7 @@ public:
         assert (level < TaskQueues.size());
         auto & Q = TaskQueues[level];
         Q.push(task);
+        Queued++;
         if (Sleeping) cv.notify_one();
     }
 
@@ -278,6 +279,7 @@ public:
         auto & Q = TaskQueues[level];
         Q.push(task);
         Q.InFlight++;
+        Queued++;
         if (Sleeping) cv.notify_one();
     }
 
@@ -292,6 +294,8 @@ public:
                 if (Q.InFlight) {
                     if (Q.pop(task)) {
                         level = i;
+                        assert (Queued > 0);
+                        Queued--;
                         return true;
                     }
                     done = false;
@@ -311,6 +315,11 @@ public:
             --Sleeping;
             if (barrier) compileStatistics().barrierIdleNs += CompileStatistics::now() - sleepStart;
         }
+    }
+
+    // The tasks queued and not yet started, at every level.
+    size_t queuedTasks() const {
+        return Queued.load(std::memory_order_relaxed);
     }
 
     void decrementTaskFlightCount(const size_t level) {
@@ -351,6 +360,7 @@ private:
     std::condition_variable cv;
     size_t Sleeping = 0;
     size_t StopRequested = 0;
+    std::atomic<size_t> Queued{0};
 };
 
 
@@ -648,62 +658,97 @@ class CPUDriverCompiler {
 
 public:
 
-    CPUDriverCompiler(ThreadPoolStrategy strategy,
-                      JITTargetMachineBuilder & JTMB, const StringMap<bool> & features,
+    //  The workers are started as they are needed, up to maxWorkers (--compile-threads):
+    //  one at first, another whenever a kernel is not in the object cache (compiling
+    //  it takes milliseconds to seconds) or a backlog of cached kernels builds up, and
+    //  for the compute chunks of a pipeline.  Each worker makes its own LLVMContext and
+    //  TargetMachine, in its own thread.  So a run whose kernels are all cached makes
+    //  few contexts, and none of them on the calling thread.
+    CPUDriverCompiler(const unsigned maxWorkers,
+                      const JITTargetMachineBuilder & JTMB, const StringMap<bool> & features,
                       ParabixObjectCache * objCache)
     : Engine(nullptr)
     , ObjectCache(objCache)
     , WorkQueue(8)
-    , Contexts(strategy.ThreadsRequested, nullptr)
-    , JITMemoryManager() {
-
-        // NOTE: The pipeline may read information from other kernels to determine their state types and convert them
-        // to its own LLVMContext as needed. We preserve the contexts as long as this compiler exists.
-        for (size_t i = 0; i < strategy.ThreadsRequested; ++i) {
-            Contexts[i] = new CPUDriverContext(JTMB, features);
+    , JITMemoryManager()
+    , WorkerJTMB(JTMB)
+    , Features(features)
+    , MaxWorkers(std::max(maxWorkers, 1u))
+    , Contexts(new std::atomic<CPUDriverContext *>[MaxWorkers]) {
+        for (unsigned i = 0; i < MaxWorkers; ++i) {
+            Contexts[i].store(nullptr);
         }
+        Threads.reserve(MaxWorkers);
+        addWorker();
+    }
 
-        for (size_t i = 0; i < strategy.ThreadsRequested; ++i) {
-            CPUDriverContext & ctx = *(Contexts[i]);
-            Threads.emplace_back(std::optional<unsigned>(CompileThreadStackSize), [this, &ctx]() {
-                // NOTE: the ThreadSafeSlabAllocator itself is not passed into any class but is used invisibly
-                // behind the scenes. Do not remove this!
+    // Starts another worker unless MaxWorkers run.
+    void addWorker() {
+        std::lock_guard<std::mutex> L(WorkersMutex);
+        if (StopAddingWorkers || Threads.size() >= MaxWorkers) return;
+        const auto index = Threads.size();
+        Threads.emplace_back(std::optional<unsigned>(CompileThreadStackSize), [this, index](JITTargetMachineBuilder JTMB) {
+            // NOTE: The pipeline may read information from other kernels to determine their state types and convert them
+            // to its own LLVMContext as needed. We preserve the contexts as long as this compiler exists.
+            CPUDriverContext * const context = new CPUDriverContext(JTMB, Features);
+            Contexts[index].store(context);
+            runWorker(*context);
+        }, WorkerJTMB);
+        NumWorkers.store(static_cast<unsigned>(Threads.size()));
+        compileStatistics().threads = static_cast<unsigned>(Threads.size());
+    }
 
-                ThreadSafeSlabAllocator _allocator;
-                for (;;) {
+    // Another worker if tasks are waiting: called when a kernel turns out to need compiling.
+    void addWorkerIfTasksWait() {
+        if (NumWorkers.load() < MaxWorkers && WorkQueue.queuedTasks() > 0) {
+            addWorker();
+        }
+    }
 
-                    CPUDriverTask toExecute;
-                    size_t taskIndex = 0;
+    void runWorker(CPUDriverContext & ctx) {
+        // NOTE: the ThreadSafeSlabAllocator itself is not passed into any class but is used invisibly
+        // behind the scenes. Do not remove this!
 
-                    if (LLVM_LIKELY(WorkQueue.pop(toExecute, taskIndex))) {
+        ThreadSafeSlabAllocator _allocator;
+        for (;;) {
 
-                        const uint64_t taskStart = CompileStatistics::now();
-                        switch (toExecute.TypeId) {
-                            case CPUDriverTaskType::Declaration:
-                                assert (taskIndex != std::numeric_limits<size_t>::max());
-                                if (LLVM_LIKELY(materializeDecl(ctx, taskIndex, toExecute.Target))) {
-                                    WorkQueue.decrementTaskFlightCount(taskIndex);
-                                }
-                                break;
-                            case CPUDriverTaskType::MainFunction:
-                                assert (taskIndex != std::numeric_limits<size_t>::max());
-                                materializeMain(ctx, toExecute.Target);
-                                WorkQueue.decrementTaskFlightCount(taskIndex);
-                                break;
-                            case CPUDriverTaskType::ComputeChunks:
-                                compileComputeChunks(ctx, *toExecute.Chunks);
-                                toExecute.Chunks.reset();
-                                WorkQueue.decrementTaskFlightCount(taskIndex);
-                                break;
-                        }
-                        compileStatistics().recordTask(taskStart, CompileStatistics::now(), toExecute.Target->getName(), taskIndex);
+            CPUDriverTask toExecute;
+            size_t taskIndex = 0;
 
-                    } else {
-                        return;
-                    }
+            if (LLVM_LIKELY(WorkQueue.pop(toExecute, taskIndex))) {
 
+                // A backlog of tasks (cached kernels take tens of microseconds each,
+                // a new worker's context a few milliseconds): another worker.
+                const auto workers = NumWorkers.load();
+                if (workers < MaxWorkers && WorkQueue.queuedTasks() > BacklogPerWorker * workers) {
+                    addWorker();
                 }
-            });
+
+                const uint64_t taskStart = CompileStatistics::now();
+                switch (toExecute.TypeId) {
+                    case CPUDriverTaskType::Declaration:
+                        assert (taskIndex != std::numeric_limits<size_t>::max());
+                        if (LLVM_LIKELY(materializeDecl(ctx, taskIndex, toExecute.Target))) {
+                            WorkQueue.decrementTaskFlightCount(taskIndex);
+                        }
+                        break;
+                    case CPUDriverTaskType::MainFunction:
+                        assert (taskIndex != std::numeric_limits<size_t>::max());
+                        materializeMain(ctx, toExecute.Target);
+                        WorkQueue.decrementTaskFlightCount(taskIndex);
+                        break;
+                    case CPUDriverTaskType::ComputeChunks:
+                        compileComputeChunks(ctx, *toExecute.Chunks);
+                        toExecute.Chunks.reset();
+                        WorkQueue.decrementTaskFlightCount(taskIndex);
+                        break;
+                }
+                compileStatistics().recordTask(taskStart, CompileStatistics::now(), toExecute.Target->getName(), taskIndex);
+
+            } else {
+                return;
+            }
+
         }
     }
 
@@ -733,9 +778,12 @@ public:
         const uint64_t linkStart = CompileStatistics::now();
         stats.waitNs += linkStart - waitStart;
 
-        for (auto & C : Contexts) {
-            auto & S = C->NewSymbolList;
-            DriverLinkedSymbols->insert(S.begin(), S.end());
+        for (unsigned i = 0; i < MaxWorkers; ++i) {
+            // (A worker still making its context has run no task.)
+            if (CPUDriverContext * const C = Contexts[i].load()) {
+                auto & S = C->NewSymbolList;
+                DriverLinkedSymbols->insert(S.begin(), S.end());
+            }
         }
 
         if (!DriverLinkedSymbols->empty()) {
@@ -811,12 +859,16 @@ public:
         // No further compilation will be requested at this point; permanently stop the
         // worker pool (waitUntilCompleted() only drains, it never does this) and wait
         // for every thread to actually exit before tearing down their contexts.
+        BEGIN_SCOPED_REGION
+        std::lock_guard<std::mutex> L(WorkersMutex);
+        StopAddingWorkers = true;
+        END_SCOPED_REGION
         WorkQueue.shutdown();
         for (auto & t : Threads) {
             if (t.joinable()) t.join();
         }
-        for (auto & C : Contexts) {
-            delete C;
+        for (unsigned i = 0; i < MaxWorkers; ++i) {
+            delete Contexts[i].load();
         }
     }
 
@@ -948,6 +1000,9 @@ private:
                 goto record_decl;
             }
         }
+
+        // Not cached: compiling it takes a while, so the tasks waiting get another worker.
+        addWorkerIfTasksWait();
 
         BEGIN_SCOPED_REGION
         const uint64_t declareStart = CompileStatistics::now();
@@ -1081,15 +1136,16 @@ record_decl:
         // The chunks of a pipeline's compute function are compiled by the other workers meanwhile (the split
         // counts as codegen).
         std::shared_ptr<ComputeChunkJobs> chunks;
-        if (codegen::PipelineChunkSize && Threads.size() > 1
+        if (codegen::PipelineChunkSize && MaxWorkers > 1
                 && LLVM_LIKELY(codegen::ShowASMOption == codegen::OmittedOption)) {
             chunks = splitOutComputeChunks(*M);
             if (chunks) {
-                const auto n = std::min(chunks->Bitcode.size(), Threads.size() - 1);
+                const auto n = std::min<size_t>(chunks->Bitcode.size(), MaxWorkers - 1);
                 for (size_t i = 0; i < n; ++i) {
                     CPUDriverTask task(CPUDriverTaskType::ComputeChunks, Target, nullptr);
                     task.Chunks = chunks;
                     WorkQueue.pushTask(level, task);
+                    addWorker();
                 }
             }
         }
@@ -1561,9 +1617,20 @@ private:
     // See preserveDedupedKernels.
     std::vector<std::unique_ptr<Kernel>>            PreservedForDedup;
 
-    std::vector<CPUDriverContext *>                 Contexts;
-
     CPUDriverJITMemoryManager                       JITMemoryManager;
+
+    // What a worker makes its context from (a copy each).
+    const JITTargetMachineBuilder                   WorkerJTMB;
+    const StringMap<bool>                           Features;
+
+    // The workers: see the constructor.  Contexts[i] is the context of worker i, null
+    // until it is made.
+    static constexpr unsigned                       BacklogPerWorker = 64;
+    const unsigned                                  MaxWorkers;
+    std::unique_ptr<std::atomic<CPUDriverContext *>[]> Contexts;
+    std::mutex                                      WorkersMutex;
+    bool                                            StopAddingWorkers = false;
+    std::atomic<unsigned>                           NumWorkers{0};
 
     std::mutex                                      PrecompiledStateObjectMutex;
 
@@ -1614,7 +1681,7 @@ OrcJITBackend::OrcJITBackend(CPUDriver & driver)
         .setCodeGenOptLevel(codegen::BackEndOptLevel);
 
 
-    const size_t numOfThreads = std::max(codegen::CompileThreads, 1U);
+    const unsigned numOfThreads = std::max(codegen::CompileThreads, 1U);
 
     mAllLinkedSymbols = std::make_unique<SymbolMap>();
 
@@ -1624,9 +1691,8 @@ OrcJITBackend::OrcJITBackend(CPUDriver & driver)
    // Builder.setNumCompileThreads(0);
     Builder.setCompileFunctionCreator(nullptr);
 
-    compileStatistics().threads = numOfThreads;
     mCPUDriverCompiler = std::make_unique<CPUDriverCompiler>(
-                                  llvm::hardware_concurrency(numOfThreads),
+                                  numOfThreads,
                                   *Builder.getJITTargetMachineBuilder(), features,
                                   mDriver.mObjectCache.get());
 

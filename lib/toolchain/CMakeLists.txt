@@ -19,6 +19,7 @@ NAME
     toolchain
 SRC
     fileutil.cpp
+    host_cpus.cpp
     install_paths.cpp
     option_help.cpp
     toolchain.cpp

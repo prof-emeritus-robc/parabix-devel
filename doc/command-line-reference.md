@@ -8,7 +8,7 @@ categories marked *(developer)* are those of `--help-hidden` only.
 
 ## Contents
 
-Tools: [`audioamplifier`](#audioamplifier), [`base64`](#base64), [`csv2json`](#csv2json), [`cutcsv`](#cutcsv), [`discontinuity`](#discontinuity), [`editd`](#editd), [`gb18030`](#gb18030), [`grepcsv`](#grepcsv), [`hashdemo`](#hashdemo), [`hexlines`](#hexlines), [`icgrep`](#icgrep), [`idisa_exerciser`](#idisa_exerciser), [`idisa_test`](#idisa_test), [`json`](#json), [`ldml_trules`](#ldml_trules), [`matchprior`](#matchprior), [`nfc`](#nfc), [`nfd`](#nfd), [`nfkd`](#nfkd), [`stereo2mono`](#stereo2mono), [`thai_break`](#thai_break), [`tokenizer`](#tokenizer), [`u32u16`](#u32u16), [`u32u8`](#u32u8), [`u8u16`](#u8u16), [`ucount`](#ucount), [`ufilter`](#ufilter), [`wcount`](#wcount), [`x8u16`](#x8u16), [`xch`](#xch), [`xlit`](#xlit), [`xml`](#xml), [`ztf-hash`](#ztf-hash), [`ztf-runs`](#ztf-runs), [`ztf1`](#ztf1).
+Tools: [`audioamplifier`](#audioamplifier), [`base64`](#base64), [`csv2json`](#csv2json), [`cutcsv`](#cutcsv), [`discontinuity`](#discontinuity), [`editd`](#editd), [`gb18030`](#gb18030), [`grepcsv`](#grepcsv), [`hashdemo`](#hashdemo), [`hexlines`](#hexlines), [`icgrep`](#icgrep), [`idisa_exerciser`](#idisa_exerciser), [`idisa_test`](#idisa_test), [`json`](#json), [`ldml_trules`](#ldml_trules), [`nfc`](#nfc), [`nfd`](#nfd), [`nfkd`](#nfkd), [`stereo2mono`](#stereo2mono), [`thai_break`](#thai_break), [`tokenizer`](#tokenizer), [`u32u16`](#u32u16), [`u32u8`](#u32u8), [`u8u16`](#u8u16), [`wcount`](#wcount), [`x8u16`](#x8u16), [`xch`](#xch), [`xlit`](#xlit), [`xml`](#xml), [`ztf-hash`](#ztf-hash), [`ztf-runs`](#ztf-runs), [`ztf1`](#ztf1).
 
 [Shared options](#shared-options).
 
@@ -348,20 +348,6 @@ USAGE: ldml_trules [options] <file ...>
 ```
 
 Shared options shown by `--help`: Input and Output Options.
-
-## `matchprior`
-
-```text
-USAGE: matchprior [options] <input file ...>
-```
-
-### matchprior Options
-
-```text
-  --distance=<uint> - Distance of the prior match (default 2)
-```
-
-Shared options shown by `--help`: File Selection Options, Input and Output Options, Execution Options, Object Cache Options.
 
 ## `nfc`
 
@@ -808,36 +794,6 @@ USAGE: u8u16 [options] <input file>
 
 Shared options shown by `--help`: Input and Output Options, Input Error Options, Execution Options, Object Cache Options.
 
-## `ucount`
-
-```text
-USAGE: ucount [options] <Unicode character class expression> <input file ...>
-```
-
-### ucount Options
-
-```text
-  -c - Accepted for compatibility with greptest (ucount always counts)
-```
-
-### ucount Implementation Options (developer)
-
-```text
-  --lookahead - Compile the character class with the UTF compiler's lookahead mode
-  --NoS2P     - Compile the character class on the bytes, without transposing them to bit streams
-  --u21       - Compile the character class on the 21-bit Unicode basis
-```
-
-Shared options shown by `--help`: File Selection Options, Input and Output Options, Execution Options, Object Cache Options.
-
-## `ufilter`
-
-```text
-USAGE: ufilter [options] <Unicode character class expression> <input file>
-```
-
-Shared options shown by `--help`: Input and Output Options, Execution Options, Object Cache Options.
-
 ## `wcount`
 
 ```text
@@ -1049,6 +1005,11 @@ These options choose among the ways of implementing transforms (doc/xlit.md).
   --fused-loop-consumers           - Decide the string rules of a correction kernel whose decisions
                                      its While loop does not need after the loop (default on; 0 to
                                      decide them in it)
+  --fused-loop-relevant-classes    - In a correction kernel's While loop, compute the value of each
+                                     item of the before contexts only from the converted subgroups
+                                     whose outcomes may give it another value than the other
+                                     outcomes of their characters (default on; 0 from every
+                                     converted subgroup)
   --fused-loop-split               - Split a correction kernel whose While loop has consumers into a
                                      loop kernel and a post kernel (default on; 0 for one kernel)
   --fused-priority                 - Match the earlier rules that a rule yields to at the same
@@ -1358,7 +1319,8 @@ These options control the parallel execution of the tool's pipeline.
 
 ```text
   --segment-size=<positive integer> - Expected amount of input data to process per segment
-  --thread-num=<positive integer>   - Number of threads used for segment pipeline parallel
+  --thread-num=<integer>            - Number of threads running the pipeline (0: $PARABIX_THREADS if
+                                      set, else the performance cores, at most 8)
 ```
 
 ### Object Cache Options
@@ -1493,6 +1455,7 @@ These options add checks to the generated code, or change it to help find errors
   --free-bisect-value=<int> - The number of free calls to allow in bisecting
   --PoisonReusedBuffers     - Fill each circular buffer taken from the reuse pool with 0xA5 instead
                               of zeros (finds code that reads data no kernel wrote).
+  --print-thread-config     - Print the processors detected and the thread counts chosen.
 ```
 
 ### Pipeline and Threading Options (developer)
@@ -1528,8 +1491,8 @@ These options control how pipelines are built, buffered and scheduled.
                                                        times its expected strides per segment,
                                                        leaving the rest to later segments (0: no
                                                        bound; doc/normalization.md §6)
-  --max-task-threads=<positive integer>              - Maximum number of threads to assign for
-                                                       separate pipeline tasks.
+  --max-task-threads=<integer>                       - Maximum number of threads to assign for
+                                                       separate pipeline tasks (0: the usable CPUs).
   --permitted-thread-local-streamsets[=<streamsets>]   - Comma delimited list of which streamsets to
                                                          permit to be thread local (default=all)
   --phase-claim-segments=<positive integer>          - In a pipeline with phase boundaries, the
@@ -1571,7 +1534,8 @@ These options control how kernel code is generated and compiled.
     =aggressive                        -   aggressive optimizations
   --BlockSize=<uint>                   - Specify a block size (defaults to widest SIMD register
                                          width in bits).
-  --compile-threads=<positive integer> - Number of threads used for JIT compilation.
+  --compile-threads=<integer>          - Maximum number of threads used for JIT compilation (0: the
+                                         usable CPUs, at most 8).
   --cpu-features[=<attrs>]               - Comma delimited list of CPU features to enable or disable
   --enable-kernel-module-inliner       - Run a whole-module inliner pass over each kernel's IR
                                          before object generation.

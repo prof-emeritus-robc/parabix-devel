@@ -214,6 +214,20 @@ void AddParabixVersionPrinter();
 // which LLVM prints no extra version printer).
 void printParabixVersion(llvm::raw_ostream & outs);
 
+// Thread counts: --thread-num (SegmentThreads), --compile-threads and
+// --max-task-threads are 0 by default, meaning automatic, and resolved from the
+// processors detected (toolchain/host_cpus.h) at the end of
+// ParseCommandLineOptions.  resolveThreadCounts may be called again: it only
+// resolves counts still 0.  (doc/command-line-options.md, "Thread counts")
+const unsigned ExecutionThreadCap = 8;
+const unsigned CompileThreadCap = 8;
+unsigned defaultSegmentThreads();   // the performance cores, at most ExecutionThreadCap
+unsigned defaultCompileThreads();   // the usable CPUs, at most CompileThreadCap
+void resolveThreadCounts();
+void printThreadConfig(llvm::raw_ostream & out);
+
+// Shares the usable CPUs among taskThreads pipeline tasks: SegmentThreads is
+// reduced to the CPUs of a task.
 void setTaskThreads(unsigned taskThreads);
 }
 

@@ -5,6 +5,7 @@
 
 #include <toolchain/toolchain.h>
 #include <toolchain/filter_regex.h>
+#include <toolchain/host_cpus.h>
 #include <ucd/core/UCD_Config.h>
 #include <llvm/Support/CommandLine.h>
 #include <llvm/Support/FileSystem.h>
@@ -386,9 +387,9 @@ static cl::opt<bool, true> UseCustomJITMemoryManagerOption("use-custom-jit-memor
 
 unsigned CompileThreads;
 static cl::opt<unsigned, true>
-CompileThreadsOption("compile-threads", cl::location(CompileThreads), cl::init(4),
-                     cl::desc("Number of threads used for JIT compilation."),
-                     cl::value_desc("positive integer"), cl::cat(CodeGenOptions));
+CompileThreadsOption("compile-threads", cl::location(CompileThreads), cl::init(0),
+                     cl::desc("Maximum number of threads used for JIT compilation (0: the usable CPUs, at most 8)."),
+                     cl::value_desc("integer"), cl::cat(CodeGenOptions));
 
 bool UseMCJIT = false;
 static cl::opt<bool, true> UseMCJITOption("use-mcjit", cl::location(UseMCJIT), cl::init(false),
@@ -453,15 +454,20 @@ static cl::opt<unsigned, true> PhaseClaimSegmentsOption("phase-claim-segments", 
 
 
 static cl::opt<unsigned, true>
-MaxTaskThreadsOption("max-task-threads", cl::location(TaskThreads),
-                     cl::init(std::thread::hardware_concurrency()),
-                     cl::desc("Maximum number of threads to assign for separate pipeline tasks."),
-                     cl::value_desc("positive integer"), cl::cat(PipelineOptions));
+MaxTaskThreadsOption("max-task-threads", cl::location(TaskThreads), cl::init(0),
+                     cl::desc("Maximum number of threads to assign for separate pipeline tasks (0: the usable CPUs)."),
+                     cl::value_desc("integer"), cl::cat(PipelineOptions));
 
 static cl::opt<unsigned, true>
-ThreadNumOption("thread-num", cl::location(SegmentThreads), cl::init(3),
-                cl::desc("Number of threads used for segment pipeline parallel"),
-                cl::value_desc("positive integer"), cl::cat(ExecutionOptions));
+ThreadNumOption("thread-num", cl::location(SegmentThreads), cl::init(0),
+                cl::desc("Number of threads running the pipeline (0: $PARABIX_THREADS if set, "
+                         "else the performance cores, at most 8)"),
+                cl::value_desc("integer"), cl::cat(ExecutionOptions));
+
+static cl::opt<bool>
+PrintThreadConfigOption("print-thread-config", cl::init(false),
+                        cl::desc("Print the processors detected and the thread counts chosen."),
+                        cl::cat(DebuggingOptions));
 
 static cl::opt<unsigned, true> ScanBlocksOption("scan-blocks", cl::location(ScanBlocks), cl::init(4),
                                           cl::desc("Number of blocks per stride for scanning kernels"), cl::value_desc("positive integer"), cl::cat(PipelineOptions));
@@ -719,6 +725,10 @@ void ParseCommandLineOptions(int argc, const char * const *argv, std::initialize
         report_fatal_error("--phase-claim-segments must be positive");
     }
     PhaseClaimSegments = std::min(PhaseClaimSegments, PhaseSegmentLimit);
+    resolveThreadCounts();
+    if (PrintThreadConfigOption) {
+        printThreadConfig(errs());
+    }
     ObjectCacheDir = ObjectCacheDirOption.empty() ? nullptr : ObjectCacheDirOption.data();
     // The salt becomes part of each cache file name.
     for (const char c : ObjectCacheSalt) {
@@ -746,6 +756,58 @@ void printParabixVersion (raw_ostream & outs) {
     outs << "Parabix revision " << PARABIX_VERSION << "\n";
     outs << "Unicode version " << UCD::UnicodeVersion << "\n";
     llvm::sys::printDefaultTargetAndDetectedCPU(outs);
+    // (--version is handled while parsing, before resolveThreadCounts.)
+    outs << "  Threads: " << defaultSegmentThreads() << " running a pipeline, up to "
+         << defaultCompileThreads() << " compiling (by default, here)\n";
+}
+
+//  Thread counts (doc/command-line-options.md, "Thread counts").  0 means
+//  automatic for each option; an explicit count is kept as given.
+
+unsigned defaultSegmentThreads() {
+    return std::min(hostCPUs().performanceCores, ExecutionThreadCap);
+}
+
+unsigned defaultCompileThreads() {
+    return std::min(hostCPUs().usable, CompileThreadCap);
+}
+
+static const char * SegmentThreadsSource = "--thread-num";
+static const char * CompileThreadsSource = "--compile-threads";
+static const char * TaskThreadsSource = "--max-task-threads";
+
+void resolveThreadCounts() {
+    if (SegmentThreads == 0) {
+        SegmentThreads = defaultSegmentThreads();
+        SegmentThreadsSource = "automatic";
+        if (const char * const env = std::getenv("PARABIX_THREADS")) {
+            unsigned n = 0;
+            if (StringRef(env).getAsInteger(10, n) || n == 0) {
+                errs() << "warning: PARABIX_THREADS must be a positive integer, not \"" << env << "\"; ignored\n";
+            } else {
+                SegmentThreads = n;
+                SegmentThreadsSource = "PARABIX_THREADS";
+            }
+        }
+    }
+    if (CompileThreads == 0) {
+        CompileThreads = defaultCompileThreads();
+        CompileThreadsSource = "automatic";
+    }
+    if (TaskThreads == 0) {
+        TaskThreads = hostCPUs().usable;
+        TaskThreadsSource = "automatic";
+    }
+}
+
+void printThreadConfig(raw_ostream & out) {
+    const auto & H = hostCPUs();
+    out << "processors: " << H.usable << " usable (" << H.usableSource << "), "
+        << H.physicalCores << " physical cores (" << H.physicalSource << "), "
+        << H.performanceCores << " performance cores (" << H.performanceSource << ")\n"
+        << "threads: " << SegmentThreads << " running a pipeline (" << SegmentThreadsSource << "), "
+        << "up to " << CompileThreads << " compiling (" << CompileThreadsSource << "), "
+        << "up to " << TaskThreads << " tasks (" << TaskThreadsSource << ")\n";
 }
 
 void AddParabixVersionPrinter() {
@@ -753,8 +815,9 @@ void AddParabixVersionPrinter() {
 }
 
 void setTaskThreads(unsigned taskThreads) {
+    resolveThreadCounts();
     TaskThreads = std::max(taskThreads, 1u);
-    unsigned coresPerTask = std::thread::hardware_concurrency()/TaskThreads;
+    const unsigned coresPerTask = std::max(hostCPUs().usable / TaskThreads, 1u);
     SegmentThreads = std::min(coresPerTask, SegmentThreads);
 }
 

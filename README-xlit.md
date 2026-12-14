@@ -47,7 +47,7 @@ Other options:
 |---|---|
 | `--lines` | Transform each line as a text of its own (§2) |
 | `--plan` | Report how the transform would be implemented, then exit |
-| `--thread-num=<n>` | The number of threads |
+| `--thread-num=<n>` | The number of threads (by default the performance cores, at most 8; `PARABIX_THREADS` sets another default) |
 | `--transforms-dir=<dir>` | Another directory of CLDR transform files |
 | `--version` | The versions of xlit, CLDR, LLVM and Unicode |
 | `--help`, `--help-hidden` | The options, and the options for developers too |

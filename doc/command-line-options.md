@@ -161,6 +161,68 @@ icgrep follows `--input-errors` in its own way (`doc/re-modes.md`: the RE is
 compiled for ill-formed input, and abort reports per file), and gb18030 decodes
 another encoding.
 
+### 2.5 Thread counts
+
+Three options set the threads of a tool; each is 0 by default, meaning
+automatic, and an explicit count is kept as given.  `resolveThreadCounts`
+(`lib/toolchain/toolchain.cpp`) resolves them at the end of
+`ParseCommandLineOptions` (and in the driver's constructor, for a program
+that parses no command line) from the processors detected by
+`toolchain/host_cpus.h`:
+
+| Option | Automatic value |
+|---|---|
+| `--thread-num` | `$PARABIX_THREADS` if set, else the performance cores, at most 8 |
+| `--compile-threads` | the usable CPUs, at most 8: the most JIT compile workers |
+| `--max-task-threads` | the usable CPUs (icgrep's file groups, each a pipeline) |
+
+The processors detected:
+
+- **usable**: the logical CPUs the process may run on. On Linux this is the
+  affinity mask (`taskset`) within a cgroup CPU quota (v2 `cpu.max` of the
+  cgroup or an ancestor, v1 `cpu.cfs_quota_us`), rounded up. On macOS it is
+  `hw.activecpu`, and on FreeBSD the affinity mask.
+- **physical cores**: these with SMT siblings counted once. On Linux they come
+  from the sysfs topology, on macOS from `hw.physicalcpu`.
+- **performance cores**: the physical cores of the fastest class, which on
+  macOS is `hw.perflevel0`. On Linux it is Intel's `cpu_core` CPUs, or the
+  highest ARM `cpu_capacity`. Otherwise every core counts.
+
+The choices behind the defaults:
+
+- A pipeline runs on the performance cores and not on SMT siblings or
+  efficiency cores: its kernels keep the SIMD units busy, and a slow core
+  makes its segments late for the others.
+- The cap of 8 bounds what segment parallelism can use, since a pipeline's
+  partitions and phases synchronize. The cap is still to be measured
+  (§6.4).
+- Compiling is scalar LLVM code, so it uses every usable CPU. It ends before
+  the pipeline runs, so the two counts do not share a budget.
+- `setTaskThreads` divides the usable CPUs among the tasks, and reduces each
+  task's `--thread-num` to its share.
+
+The ORC JIT backend starts compile workers as they are needed, up to
+`--compile-threads`:
+
+- It starts with one worker.
+- It adds another when a kernel is not in the object cache, when more than
+  64 tasks per worker wait, or for the chunks of a pipeline's compute
+  function.
+- Each worker makes its own LLVMContext and TargetMachine, in its own
+  thread.
+
+So a run whose kernels are all cached makes few contexts, none of them on
+the calling thread.
+
+None of these counts reaches cached code. The thread count of a pipeline is a
+scalar of its `main` function, compiled on every run, and the buffer and
+scheduling analyses use it only as the number of threads evaluating
+candidates. So runs with different counts share the object cache.
+
+`-print-thread-config` prints what was detected and chosen, and `--version`
+shows the default counts on the host. `tests/test_host_cpus.cpp` (ctest
+`test_host_cpus`) checks the Linux detection on fake sysfs and cgroup trees.
+
 ## 3. Help
 
 ### 3.1 The forms of help
@@ -351,3 +413,9 @@ without changing `-d`.
   descriptions give them where they matter.
 - icgrep rejects a repeated `-E` (or any single-value option); GNU grep
   accepts repeats, the last winning.  Kept: a repeat is more often a mistake.
+- The thread caps (§2.5: 8 running a pipeline, 8 compiling) are not yet
+  measured: they want a scaling curve on this M3, a Linux machine and a
+  large one, with the outputs compared.  An input of a few segments could
+  also cap the pipeline's threads (its `main` is compiled on every run, so a
+  tool knowing the input size could pass a smaller count), and
+  `--dynamic-multithreading` is unmeasured as a default.

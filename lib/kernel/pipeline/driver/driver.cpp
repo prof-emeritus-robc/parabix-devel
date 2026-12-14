@@ -421,6 +421,9 @@ BaseDriver::BaseDriver(std::string && moduleName)
 , mMainModule(new Module(moduleName, *mContext))
 , mBuilder(nullptr)
 , mObjectCache(nullptr) {
+    // For a program that made a driver without parsing a command line: thread
+    // counts of 0 (automatic) are resolved here.
+    codegen::resolveThreadCounts();
     if (LLVM_UNLIKELY(codegen::EnableObjectCache)) {
         mObjectCache.reset(new ParabixObjectCache());
     }

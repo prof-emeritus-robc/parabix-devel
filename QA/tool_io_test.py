@@ -14,7 +14,8 @@
 #  - icgrep reports the files it cannot read on the standard error, not
 #    among its results, and goes on with the others.
 #  The tools not in the directory are skipped (make installcheck runs this
-#  on those installed).
+#  on those installed).  Only the tools make builds are tested: a research
+#  tool (base64, ...) is built by name, and has its own tests.
 #
 #  tool_io_test.py <directory of the tools>
 
@@ -47,7 +48,6 @@ CASES = [
     ("icgrep", ["-n", "--colors=always", "caf."], TEXT, False),
     ("wc", [], TEXT, True),
     ("wc", ["-l", "-m"], TEXT, True),
-    ("base64", [], TEXT, False),
     ("csvcut", ["--columns=1,3"], CSV, False),
     ("csvgrep", ["--regex=Wash", "--columns=3"], CSV, False),
     ("csv2json", [], CSV, False),

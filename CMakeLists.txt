@@ -348,6 +348,7 @@ endfunction(parabix_set_library_name)
 
 include(CMakeParseArguments)
 include(ParabixSourceHash)
+include(ParabixStaleTools)
 
 # Release & Debug flags
 
@@ -404,6 +405,7 @@ function(parabix_add_module)
             add_library(${ARG_NAME} SHARED ${ARG_SRC})
         endif()
         parabix_set_library_name(${ARG_NAME})
+        parabix_stale_tools_add_library(${ARG_NAME})
         if(NOT ARG_NO_SOURCE_HASH)
             parabix_srchash_attach(${ARG_NAME})
         endif()
@@ -482,6 +484,7 @@ function(parabix_add_executable)
         message(FATAL_ERROR "parabix_add_executable: A target name is required")
     endif()
     add_executable(${ARG_NAME} ${ARG_SRC})
+    parabix_stale_tools_add_executable(${ARG_NAME})
     # The tools, which cmake/ParabixInstall.cmake installs
     string(FIND "${CMAKE_CURRENT_SOURCE_DIR}/" "${PROJECT_SOURCE_DIR}/tools/" TOOLS_DIR_POS)
     if(TOOLS_DIR_POS EQUAL 0)
@@ -634,7 +637,12 @@ endif()
 # Links of the single library and of its users, once every module is defined
 if(ARTIFACT_MODE STREQUAL "Single")
     parabix_single_finalize()
+    parabix_stale_tools_add_library(${PARABIX_MONO_TARGET})
 endif()
+
+# Every build deletes the left-out tools (research, IDISA) older than the
+# libraries (see cmake/ParabixStaleTools.cmake)
+parabix_stale_tools_finalize()
 
 # Source hashes need every target defined (see cmake/ParabixSourceHash.cmake)
 parabix_srchash_finalize()

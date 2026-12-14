@@ -409,9 +409,30 @@ without changing `-d`.
   descriptions give them where they matter.
 - icgrep rejects a repeated `-E` (or any single-value option); GNU grep
   accepts repeats, the last winning.  Kept: a repeat is more often a mistake.
-- The thread caps (§2.5: 8 running a pipeline, 8 compiling) are not yet
-  measured: they want a scaling curve on this M3, a Linux machine and a
-  large one, with the outputs compared.  An input of a few segments could
+- The thread caps (§2.5: 8 running a pipeline, 8 compiling) are measured
+  only on an Apple M3 (4 performance and 4 efficiency cores; 2026-12-14,
+  `ff0d1180d`, warm runs, median of 3, every output the same as with 1
+  thread).  Running a pipeline, the best count is 3 or 4, and the efficiency
+  cores make every workload slower (s; 500 MB of mixed natural text, 100 MB
+  for Han-Latin and Deva-Latn):
+
+  | Workload | 1 | 2 | 3 | 4 | 5 | 6 | 8 |
+  |---|---:|---:|---:|---:|---:|---:|---:|
+  | xlit Any-NFC | 0.94 | 0.65 | 0.52 | 0.54 | 0.75 | 0.75 | 0.88 |
+  | xlit Any-Upper | 1.99 | 1.10 | 0.78 | 0.68 | 0.95 | 0.97 | 1.11 |
+  | xlit Han-Latin | 4.91 | 3.31 | 3.00 | 3.07 | 3.32 | 3.30 | 3.49 |
+  | xlit Deva-Latn | 2.77 | 1.53 | 1.14 | 0.98 | 1.31 | 1.17 | 1.00 |
+  | icgrep -c | 0.63 | 0.34 | 0.27 | 0.25 | 0.32 | 0.33 | 0.35 |
+
+  Compiling (cold, into an empty cache), the efficiency cores still help a
+  large pipeline a little: Latin-Greek (221 kernels compiled) takes 22.8,
+  13.4, 11.8, 10.0, 9.8 and 8.9 s with 1, 2, 3, 4, 6 and 8 workers, and
+  Any-Upper (9) 1.14, 0.74, 0.65, 0.62, 0.63 and 0.64 s.  So the
+  performance-core rule holds here, but neither cap is tested: that wants
+  a machine with more than 8 performance cores, and a Linux machine with
+  SMT for the rule of physical cores.  `scripts/thread_scaling.py <build>`
+  makes these measurements (its inputs are built from the CLDR test data
+  where the corpora of `QA/xlit/TestData` are absent).  An input of a few segments could
   also cap the pipeline's threads (its `main` is compiled on every run, so a
   tool knowing the input size could pass a smaller count), and
   `--dynamic-multithreading` is unmeasured as a default.

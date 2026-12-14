@@ -3,7 +3,7 @@
 
 # make installcheck: runs the tests of the build (CTestTestfile.cmake) on
 # the installed tools.  A directory of links to the installed programs
-# (wc -> <prefix>/bin/wc) stands in for <build>/bin, and the tests of
+# (wcount -> <prefix>/bin/wcount) stands in for <build>/bin, and the tests of
 # tools not installed are left out.
 #
 #   cmake [-DPREFIX=<prefix>] [-DCTEST_ARGS="-j4;-R;grep"] -P <build>/ParabixInstallCheck.cmake
@@ -38,9 +38,9 @@ foreach(TOOL ${INSTALLED})
 endforeach()
 
 # The tools of the tests given the whole bin directory
-set(TOOLS_wc_files_test wc)
+set(TOOLS_wcount_files_test wcount)
 set(TOOLS_normalization_test nfc nfd nfkd)
-set(TOOLS_objcache_test wc icgrep hexlines)
+set(TOOLS_objcache_test wcount icgrep hexlines)
 set(TOOLS_option_registration_test "")
 set(TOOLS_tool_io_test "")         # those installed
 

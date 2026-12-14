@@ -46,7 +46,7 @@ using ExternalNameMap = std::map<std::string, ExternalStream>;
 // source stream, the alphabet it's expressed in, and the match regions
 // within it (matchStarts/matchFollows are optional -- nullptr if the RE
 // isn't anchored to any region). This one bundle is the entire "context"
-// a client (grep_engine, json_support, csvgrep) hands to the engine.
+// a client (grep_engine, json_support, grepcsv) hands to the engine.
 //
 //   - encoding == &cc::UTF8: source is UTF-8 code units, as either a raw
 //     1-element byte stream or an already-transposed 8-element basis. The

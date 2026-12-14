@@ -41,7 +41,7 @@ namespace fs = std::filesystem;
 using namespace llvm;
 using namespace codegen;
 
-static codegen::OptionCategory wcFlags("wc Options", "");
+static codegen::OptionCategory wcFlags("wcount Options", "");
 static argv::RegisterFileSelectOptions FileSelectOptions;
 static toolio::RegisterInputOptions InputOptions;
 static toolio::RegisterOutputOptions OutputOptions;
@@ -282,7 +282,7 @@ int main(int argc, char *argv[]) {
     if (!toolio::openOutput()) {
         return 1;
     }
-    CPUDriver driver("wc");
+    CPUDriver driver("wcount");
 
     argv::FileSelectConfig config;
     config.stdinAsPath = true;

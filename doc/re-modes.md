@@ -2,7 +2,7 @@
 
 The regular expression engine (`RE_PipelineBuilder`, `include/kernel/re/regexp_engine.h`,
 `lib/kernel/re/regexp_engine.cpp`) compiles an RE into a pipeline of bit-stream
-kernels. Its clients are icgrep, csvgrep, xlit and the tools built on them. This
+kernels. Its clients are icgrep, grepcsv, xlit and the tools built on them. This
 document describes the choices the engine makes for an RE: the **indexing mode**
 (what a position is), the **goal** (what it computes), the **strategies** for
 what forward matching does not give directly (starts of matches, lookaheads,
@@ -273,7 +273,7 @@ represents the text by the `k = ⌈log2(n + 1)⌉` bits of their codes. For
   and boundaries compiled from code points, the text of a replacement, CCs of other
   alphabets, names without definitions, no CCs), and only if the codes need at most
   `--multiplexed-stream-limit` streams (8). `-ShowREs` prints the decision.
-  Sources already of 21 bits (csvgrep, xlit) are unchanged.
+  Sources already of 21 bits (grepcsv, xlit) are unchanged.
 - **Ill-formed UTF-8** has defined semantics for both bases
   (`--input-errors=replace|drop|abort`): each
   maximal ill-formed subpart (Unicode Standard §3.9) is U+FFFD, is dropped, or

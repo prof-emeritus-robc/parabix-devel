@@ -48,7 +48,7 @@ using namespace pablo;
 //  These declarations are for command line processing.
 //  See the LLVM CommandLine Library Manual https://llvm.org/docs/CommandLine.html
 
-static codegen::OptionCategory csvgrepImplOptions("csvgrep Implementation Options", "", codegen::OptionCategory::Tier::Developer);
+static codegen::OptionCategory csvgrepImplOptions("grepcsv Implementation Options", "", codegen::OptionCategory::Tier::Developer);
 static cl::opt<std::string> Regex("regex", cl::desc("Regular expression to search the selected columns for"), cl::cat(csv::CSV_Options));
 static cl::alias RegexA("r", cl::desc("Alias for --regex"), cl::aliasopt(Regex), cl::cat(csv::CSV_Options), cl::NotHidden);
 static cl::opt<bool> U21("u21", cl::desc("Match on the 21-bit Unicode basis"), cl::cat(csvgrepImplOptions));
@@ -171,7 +171,7 @@ CSVFunctionType generatePipeline(CPUDriver & driver, const std::vector<unsigned>
     // multi-byte delimiter/quote character structurally needs codepoint
     // granularity for the CSV parser itself, and -u21 is an explicit user
     // override. Whether the RE itself needs more than plain byte mode is
-    // the regex engine's own call, not csvgrep's.
+    // the regex engine's own call, not grepcsv's.
     const cc::Alphabet * sourceEncoding = &cc::UTF8;
     if ((DQ_u8bytes > 1) || (Delim_u8bytes > 1) || U21) {
         u8index = P.CreateStreamSet(1, 1);

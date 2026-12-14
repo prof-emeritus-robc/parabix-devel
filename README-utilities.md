@@ -4,12 +4,12 @@ Parabix versions of common text utilities.
 
 | Tool | Purpose |
 |---|---|
-| `wc [options] <input file ...>` | Count lines, words and characters (`wc`) |
+| `wcount [options] <input file ...>` | Count lines, words and characters (as `wc`) |
 | `hexlines [options] <input file>` | Write each line in hexadecimal, keeping the line feeds |
 
 ## Word Count
 
-The Parabix wc is an implementation of the system wc command.  Counting options:
+`wcount` is the Parabix implementation of the system `wc` command, named so as not to hide it.  Counting options:
 
 
 ```
@@ -47,6 +47,5 @@ hexlines generates a hexadecimal print out of each line of a given `<input file>
 
 ## Building and installing
 
-`wc` is built and installed under its own name (`make wc`, `make install-wc`), so it hides
-the system command when the installation directory comes first on the `PATH`;
+`wcount` is built and installed under its own name (`make wcount`, `make install-wcount`);
 see the [README](README.md) and [doc/install.md](doc/install.md).

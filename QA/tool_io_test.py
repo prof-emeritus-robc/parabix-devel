@@ -46,10 +46,10 @@ CASES = [
     ("icgrep", ["fox"], TEXT, False),
     ("icgrep", ["-c", "\\p{Cyrillic}+"], TEXT, False),
     ("icgrep", ["-n", "--colors=always", "caf."], TEXT, False),
-    ("wc", [], TEXT, True),
-    ("wc", ["-l", "-m"], TEXT, True),
-    ("csvcut", ["--columns=1,3"], CSV, False),
-    ("csvgrep", ["--regex=Wash", "--columns=3"], CSV, False),
+    ("wcount", [], TEXT, True),
+    ("wcount", ["-l", "-m"], TEXT, True),
+    ("cutcsv", ["--columns=1,3"], CSV, False),
+    ("grepcsv", ["--regex=Wash", "--columns=3"], CSV, False),
     ("csv2json", [], CSV, False),
     ("xlit", ["Any-Lower"], TEXT, False),
     ("xlit", ["Any-Hex"], TEXT, False),
@@ -66,7 +66,7 @@ CASES = [
 ]
 
 # The tools reading a single input (reporting one that cannot be read)
-SINGLE_INPUT = ["csvcut", "hexlines", "nfc", "nfd", "u8u16", "u32u8", "xlit"]
+SINGLE_INPUT = ["cutcsv", "hexlines", "nfc", "nfd", "u8u16", "u32u8", "xlit"]
 
 
 def without_names(output, path):

@@ -8,7 +8,7 @@ categories marked *(developer)* are those of `--help-hidden` only.
 
 ## Contents
 
-Tools: [`audioamplifier`](#audioamplifier), [`base64`](#base64), [`csv2json`](#csv2json), [`csvcut`](#csvcut), [`csvgrep`](#csvgrep), [`discontinuity`](#discontinuity), [`editd`](#editd), [`gb18030`](#gb18030), [`hashdemo`](#hashdemo), [`hexlines`](#hexlines), [`icgrep`](#icgrep), [`idisa_exerciser`](#idisa_exerciser), [`idisa_test`](#idisa_test), [`json`](#json), [`ldml_trules`](#ldml_trules), [`matchprior`](#matchprior), [`nfc`](#nfc), [`nfd`](#nfd), [`nfkd`](#nfkd), [`stereo2mono`](#stereo2mono), [`thai_break`](#thai_break), [`tokenizer`](#tokenizer), [`u32u16`](#u32u16), [`u32u8`](#u32u8), [`u8u16`](#u8u16), [`ucount`](#ucount), [`ufilter`](#ufilter), [`wc`](#wc), [`x8u16`](#x8u16), [`xch`](#xch), [`xlit`](#xlit), [`xml`](#xml), [`ztf-hash`](#ztf-hash), [`ztf-runs`](#ztf-runs), [`ztf1`](#ztf1).
+Tools: [`audioamplifier`](#audioamplifier), [`base64`](#base64), [`csv2json`](#csv2json), [`cutcsv`](#cutcsv), [`discontinuity`](#discontinuity), [`editd`](#editd), [`gb18030`](#gb18030), [`grepcsv`](#grepcsv), [`hashdemo`](#hashdemo), [`hexlines`](#hexlines), [`icgrep`](#icgrep), [`idisa_exerciser`](#idisa_exerciser), [`idisa_test`](#idisa_test), [`json`](#json), [`ldml_trules`](#ldml_trules), [`matchprior`](#matchprior), [`nfc`](#nfc), [`nfd`](#nfd), [`nfkd`](#nfkd), [`stereo2mono`](#stereo2mono), [`thai_break`](#thai_break), [`tokenizer`](#tokenizer), [`u32u16`](#u32u16), [`u32u8`](#u32u8), [`u8u16`](#u8u16), [`ucount`](#ucount), [`ufilter`](#ufilter), [`wcount`](#wcount), [`x8u16`](#x8u16), [`xch`](#xch), [`xlit`](#xlit), [`xml`](#xml), [`ztf-hash`](#ztf-hash), [`ztf-runs`](#ztf-runs), [`ztf1`](#ztf1).
 
 [Shared options](#shared-options).
 
@@ -47,27 +47,13 @@ USAGE: csv2json [options] <input file>
 
 Shared options shown by `--help`: CSV Processing Options, Input and Output Options, Input Error Options, Execution Options, Object Cache Options.
 
-## `csvcut`
+## `cutcsv`
 
 ```text
-USAGE: csvcut [options] <input file>
+USAGE: cutcsv [options] <input file>
 ```
 
 Shared options shown by `--help`: CSV Processing Options, Input and Output Options, Input Error Options, Execution Options, Object Cache Options.
-
-## `csvgrep`
-
-```text
-USAGE: csvgrep [options] <input file>
-```
-
-### csvgrep Implementation Options (developer)
-
-```text
-  --u21 - Match on the 21-bit Unicode basis
-```
-
-Shared options shown by `--help`: CSV Processing Options, Input and Output Options, Execution Options, Object Cache Options.
 
 ## `discontinuity`
 
@@ -138,6 +124,20 @@ Transcoding control options.
 ```
 
 Shared options shown by `--help`: Input and Output Options, Input Error Options, Execution Options, Object Cache Options.
+
+## `grepcsv`
+
+```text
+USAGE: grepcsv [options] <input file>
+```
+
+### grepcsv Implementation Options (developer)
+
+```text
+  --u21 - Match on the 21-bit Unicode basis
+```
+
+Shared options shown by `--help`: CSV Processing Options, Input and Output Options, Execution Options, Object Cache Options.
 
 ## `hashdemo`
 
@@ -838,13 +838,13 @@ USAGE: ufilter [options] <Unicode character class expression> <input file>
 
 Shared options shown by `--help`: Input and Output Options, Execution Options, Object Cache Options.
 
-## `wc`
+## `wcount`
 
 ```text
-USAGE: wc [options] <input file ...>
+USAGE: wcount [options] <input file ...>
 ```
 
-### wc Options
+### wcount Options
 
 ```text
       -l - Report the number of lines in each input file.

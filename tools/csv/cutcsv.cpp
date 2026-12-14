@@ -157,7 +157,7 @@ int main(int argc, char *argv[]) {
     std::vector<bool> seen(numFields, false);
     for (const auto c : colNos) {
         if (seen[c]) {
-            llvm::errs() << "csvcut: column " << (c + 1) << " is selected more than once\n";
+            llvm::errs() << "cutcsv: column " << (c + 1) << " is selected more than once\n";
             return csv::UsageErrorCode;
         }
         seen[c] = true;

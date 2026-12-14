@@ -26,9 +26,9 @@ DEPS
 
 parabix_add_executable(
 NAME
-    csvcut
+    cutcsv
 SRC
-    csvcut.cpp
+    cutcsv.cpp
 DEPS
     csv
     kernel.basis
@@ -42,9 +42,9 @@ DEPS
 
 parabix_add_executable(
 NAME
-    csvgrep
+    grepcsv
 SRC
-    csvgrep.cpp
+    grepcsv.cpp
 DEPS
     csv
     pablo.compiler

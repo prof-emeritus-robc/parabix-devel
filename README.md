@@ -19,14 +19,41 @@ usually many times faster.
 |---|---|---|
 | Regular expression search | `icgrep` | [README-icgrep.md](README-icgrep.md) |
 | CLDR transforms | `xlit` | [README-xlit.md](README-xlit.md) |
-| CSV | `csvcut`, `csvgrep`, `csv2json` | [README-csv.md](README-csv.md) |
+| CSV | `cutcsv`, `grepcsv`, `csv2json` | [README-csv.md](README-csv.md) |
 | Transcoding and normalization | `u8u16`, `u32u8`, `u32u16`, `x8u16`, `gb18030`, `nfc`, `nfd`, `nfkd` | [README-transcoding.md](README-transcoding.md) |
-| Utilities | `wc`, `hexlines` | [README-utilities.md](README-utilities.md) |
+| Utilities | `wcount`, `hexlines` | [README-utilities.md](README-utilities.md) |
 | Research and experimental | `research/tools` | [doc/research_tools.md](doc/research_tools.md) |
 
 All the documentation is listed in [doc/README.md](doc/README.md).
 
-## Quick start
+## Installing
+
+### Ubuntu 24.04: packages
+
+Each [release](https://github.com/prof-emeritus-robc/parabix-devel/releases/latest) has
+DEB packages for Ubuntu 24.04, for `amd64` and `arm64`:
+
+```
+curl -LO https://github.com/prof-emeritus-robc/parabix-devel/releases/download/v0.9.0/parabix_0.9.0_ubuntu24.04_amd64.deb
+sudo apt install ./parabix_0.9.0_ubuntu24.04_amd64.deb
+```
+
+The package installs the tools in `/usr/local/bin` for all users, with their LLVM 18
+libraries as dependencies, and compiles the tools' kernels into a system-wide cache
+(`/var/cache/parabix`) as it is installed.  `sudo apt remove parabix` uninstalls it, cache
+included.
+
+### macOS: Homebrew
+
+```
+brew install prof-emeritus-robc/parabix/parabix
+```
+
+Homebrew builds the tools from source, with its own LLVM, and installs them for your own
+use; their kernels are compiled when each tool first runs, and cached in
+`~/.parabix/objcache`.  `brew uninstall parabix` removes them.
+
+### Other systems: from source
 
 Install the dependencies (a C++17 compiler, CMake ≥ 3.14, Boost ≥ 1.61 (headers only),
 LLVM 18 to 23):

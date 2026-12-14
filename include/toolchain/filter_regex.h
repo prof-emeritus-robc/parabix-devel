@@ -6,7 +6,7 @@
 #pragma once
 
 // Not part of toolchain/toolchain.h: llvm::Regex would clash with names of
-// the tools (e.g., csvgrep's Regex option) where llvm is a used namespace.
+// the tools (e.g., grepcsv's Regex option) where llvm is a used namespace.
 
 #include <llvm/ADT/StringRef.h>
 #include <llvm/Support/Regex.h>

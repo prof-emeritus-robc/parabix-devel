@@ -27,14 +27,15 @@ By default this installs the tools for your own use, under `~/.local` (make sure
 
 The tool sets:
 
-- `default`: `icgrep`, `wc`, `csvcut`, `csvgrep`, `csv2json`, `xlit`, `hexlines`, the
+- `default`: `icgrep`, `wcount`, `cutcsv`, `grepcsv`, `csv2json`, `xlit`, `hexlines`, the
   transcoders `gb18030`, `u32u16`, `u32u8`, `u8u16`, `x8u16`, and the Unicode normalizers
   `nfc`, `nfd`, `nfkd`.
 - `dev`: developer tools (`ldml_trules`, `xch`).
 
-The tools are installed under their own names; `wc` therefore hides the system command when
-the installation's `bin` comes first on the `PATH`.  `make install-<tool>` and
-`make uninstall-<tool>` use the tool's own name (`make install-wc`).
+The tools are installed under their own names, none of which is that of a common command
+(`wcount`, `cutcsv` and `grepcsv` are so named not to hide `wc` and csvkit's `csvcut` and
+`csvgrep`).  `make install-<tool>` and
+`make uninstall-<tool>` use the tool's own name (`make install-wcount`).
 - The research tools and the IDISA test tools are not installed (see
   [doc/research_tools.md](research_tools.md)), nor is `thai_break`, which is built for the
   tests of xlit's Thai word breaks.

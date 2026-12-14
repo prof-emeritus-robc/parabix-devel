@@ -607,8 +607,7 @@ add_subdirectory(lib/kernel/illustrator)
 if (GENERATE_TOOLS)
     add_subdirectory(tools/icgrep)
     add_subdirectory(tools/transcoders)
-    add_subdirectory(tools/wc)
-    # add_subdirectory(tools/wc/wc-pablo)
+    add_subdirectory(tools/wcount)
     add_subdirectory(tools/util)
     add_subdirectory(tools/csv)
     add_subdirectory(tools/ldml)
@@ -709,10 +708,10 @@ if(ARTIFACT_MODE STREQUAL "Single")
         " - xlit applies the Unicode CLDR transforms (transliteration, script\n"
         "   conversion, normalization), with the CLDR transform data included\n"
         " - icgrep searches with Unicode regular expressions\n"
-        " - csvcut, csvgrep and csv2json process CSV files\n"
+        " - cutcsv, grepcsv and csv2json process CSV files\n"
         " - u8u16, u32u8, u32u16, x8u16 and gb18030 transcode; nfc, nfd and nfkd\n"
         "   normalize\n"
-        " - wc and hexlines")
+        " - wcount and hexlines")
     set(CPACK_RESOURCE_FILE_LICENSE ${PROJECT_SOURCE_DIR}/LICENSE)
     set(CPACK_RESOURCE_FILE_README ${PROJECT_SOURCE_DIR}/README.md)
     set(CPACK_SOURCE_GENERATOR "")
@@ -842,9 +841,9 @@ add_test(
   COMMAND python3 recursive_select_test.py ${BIN_DIR}/icgrep)
 
 add_test(
-  NAME wc_files_test
+  NAME wcount_files_test
   WORKING_DIRECTORY ${QA_DIR}
-  COMMAND python3 wc_files_test.py ${BIN_DIR})
+  COMMAND python3 wcount_files_test.py ${BIN_DIR})
 
 # No two options of a program may share a name (in ARTIFACT_MODE=Single, of any library)
 add_test(
@@ -1208,7 +1207,7 @@ add_test(
   WORKING_DIRECTORY ${QA_DIR}/csv/csv2json
   COMMAND python3 csv2json_test.py "${BIN_DIR}/csv2json")
 
-# csvcut, csvgrep and csv2json: header records, --columns, --keep-header and
+# cutcsv, grepcsv and csv2json: header records, --columns, --keep-header and
 # the spaces outside quoted fields
 add_test(
   NAME csv_tools_test
@@ -1327,7 +1326,7 @@ add_custom_target (csv2json_test
 add_custom_target (csv_tools_test
   WORKING_DIRECTORY ${QA_DIR}/csv
   COMMAND python3 csv_tools_test.py "${BIN_DIR}")
-foreach(CSV_TOOL csvcut csvgrep csv2json)
+foreach(CSV_TOOL cutcsv grepcsv csv2json)
     if (TARGET ${CSV_TOOL})
         add_dependencies(csv_tools_test ${CSV_TOOL})
     endif()

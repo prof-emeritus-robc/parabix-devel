@@ -8,7 +8,7 @@
 | [../README-xlit.md](../README-xlit.md) | xlit, the CLDR transforms |
 | [../README-csv.md](../README-csv.md) | The CSV tools |
 | [../README-transcoding.md](../README-transcoding.md) | The transcoders and normalizers |
-| [../README-utilities.md](../README-utilities.md) | `wc`, `hexlines` |
+| [../README-utilities.md](../README-utilities.md) | `wcount`, `hexlines` |
 | [using-the-tools.md](using-the-tools.md) | Input and output conventions shared by the tools; the object cache |
 | [install.md](install.md) | Installing: tool sets, for all users, the system-wide cache, packages |
 | [command-line-reference.md](command-line-reference.md) | Every option of every tool (generated) |

@@ -77,8 +77,8 @@ prewarm() {
     case "$TOOL" in
         icgrep)                set -- "-c fox" "-c -i \\w+" ;;
         xlit)                  set -- "Latin-ASCII" ;;
-        csvcut|csvgrep|csv2json) set -- "" ;;
-        wc|hexlines|gb18030|nfc|nfd|nfkd|u32u16|u32u8|u8u16|x8u16)
+        cutcsv|grepcsv|csv2json) set -- "" ;;
+        wcount|hexlines|gb18030|nfc|nfd|nfkd|u32u16|u32u8|u8u16|x8u16)
                                set -- "" ;;
         *) return 0 ;;
     esac

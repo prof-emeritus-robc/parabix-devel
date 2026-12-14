@@ -3,7 +3,7 @@
 #  SPDX-License-Identifier: OSL-3.0
 #
 #  The input-errors standard (doc/command-line-options.md §2.4) in the tools
-#  that make their UTF-8 input well-formed: nfd, nfc, nfkd, u8u16, csvcut and
+#  that make their UTF-8 input well-formed: nfd, nfc, nfkd, u8u16, cutcsv and
 #  csv2json (xlit: xlit_input_errors_test.py).  On random text with ill-formed
 #  sequences, with --input-errors=replace, drop and abort, the output is
 #  well-formed and equals the tool's work on the input corrected as Python
@@ -15,7 +15,7 @@
 #  of subparts and the first offset.
 #
 #  input_errors_test.py <bin directory> [--extended-testing]
-#  (By default: nfd, u8u16, csvcut and csv2json, each mode with one of them,
+#  (By default: nfd, u8u16, cutcsv and csv2json, each mode with one of them,
 #  and the options with u8u16, within 5 s with no compiled kernels (nfc takes 4 s
 #  to compile); --extended-testing: every tool with every mode, from a file and
 #  from the standard input.)
@@ -70,10 +70,10 @@ TOOLS = {
     "nfc": ([], "text", "utf-8", lambda s: unicodedata.normalize("NFC", s).encode()),
     "nfkd": ([], "text", "utf-8", lambda s: unicodedata.normalize("NFKD", s).encode()),
     "u8u16": ([], "text", "utf-16-be", lambda s: s.encode("utf-16-be")),
-    "csvcut": (["--columns=3,1"], "csv", "utf-8", None),
+    "cutcsv": (["--columns=3,1"], "csv", "utf-8", None),
     "csv2json": ([], "csv", "utf-8", None),
 }
-DEFAULT = [("nfd", "abort"), ("u8u16", "replace"), ("u8u16", "abort"), ("csvcut", "drop"), ("csv2json", "abort")]
+DEFAULT = [("nfd", "abort"), ("u8u16", "replace"), ("u8u16", "abort"), ("cutcsv", "drop"), ("csv2json", "abort")]
 
 
 def main():

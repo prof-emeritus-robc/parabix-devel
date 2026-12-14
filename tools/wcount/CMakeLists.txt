@@ -1,13 +1,13 @@
 #  Part of the Parabix Project, under the Open Software License 3.0.
 #  SPDX-License-Identifier: OSL-3.0
 
-# module: wc
+# module: wcount
 
 parabix_add_executable(
 NAME
-    wc
+    wcount
 SRC
-    wc.cpp
+    wcount.cpp
 DEPS
     fileselect
     kernel.basis

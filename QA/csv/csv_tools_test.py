@@ -3,9 +3,9 @@
 # Part of the Parabix Project, under the Open Software License 3.0.
 # SPDX-License-Identifier: OSL-3.0
 #
-# Regression cases of csvcut, csvgrep and csv2json: header records and
+# Regression cases of cutcsv, grepcsv and csv2json: header records and
 # --columns lists by the CSV rules (quoted names, doubled quotes, line breaks
-# within quotes), the options of each tool, csvgrep's header line
+# within quotes), the options of each tool, grepcsv's header line
 # (--keep-header), and the spaces outside the quotes of quoted fields
 # (README-csv.md).
 #
@@ -60,16 +60,16 @@ def crlf(text):
 #  (name, tool, args, inputs (name -> text, the first the tool's input), expected output or None for failure)
 CASES = [
     # Header records and --columns by the CSV rules.
-    ('cut quoted names', 'csvcut',
+    ('cut quoted names', 'cutcsv',
      ['--columns="Last, First",Id,"Say ""hi""",Two\nLines,"  pad  ",A very long column name over 24 bytes'],
      {'q.csv': QUOTED_HEADERS},
      '"Last, First",Id,"Say ""hi""","Two\nLines","  pad  ",A very long column name over 24 bytes\n'
      '"Smith, Ann",1,yes,x,p,long1\n"Jones, Bob",2,no,y,q,long2\n'),
-    ('cut range with quoted ends', 'csvcut', ['--columns="Last, First"-"Two\nLines"'], {'q.csv': QUOTED_HEADERS},
+    ('cut range with quoted ends', 'cutcsv', ['--columns="Last, First"-"Two\nLines"'], {'q.csv': QUOTED_HEADERS},
      '"Last, First","Say ""hi""","Two\nLines"\n"Smith, Ann",yes,x\n"Jones, Bob",no,y\n'),
-    ('cut --headers with quoted name', 'csvcut', ['--headers=Id,"Last, First",S', '--columns="Last, First"'],
+    ('cut --headers with quoted name', 'cutcsv', ['--headers=Id,"Last, First",S', '--columns="Last, First"'],
      {'n.csv': NO_HEADER}, '"Smith, Ann"\n"Jones, Bob"\n'),
-    ('cut --headers-from-file with quoted name', 'csvcut',
+    ('cut --headers-from-file with quoted name', 'cutcsv',
      ['--headers={dir}/hdr.txt', '--headers-from-file', '--columns="a, b"'],
      {'two.csv': '1,2\n', 'hdr.txt': '"a, b",c\n'}, '1\n'),
     ('json names escaped', 'csv2json', [], {'q.csv': QUOTED_HEADERS},
@@ -80,28 +80,28 @@ CASES = [
     ('json rejects --columns', 'csv2json', ['--columns=1'], {'a.csv': ADDRESSES}, None),
     ('json rejects --zero', 'csv2json', ['--zero'], {'a.csv': ADDRESSES}, None),
 
-    # csvgrep: the header line is never a matching row; --keep-header.
-    ('grep header record not searched', 'csvgrep', ['--regex=Lines'], {'q.csv': QUOTED_HEADERS}, ''),
-    ('grep --keep-header, no match', 'csvgrep', ['--keep-header', '--regex=Zebra'], {'a.csv': ADDRESSES},
+    # grepcsv: the header line is never a matching row; --keep-header.
+    ('grep header record not searched', 'grepcsv', ['--regex=Lines'], {'q.csv': QUOTED_HEADERS}, ''),
+    ('grep --keep-header, no match', 'grepcsv', ['--keep-header', '--regex=Zebra'], {'a.csv': ADDRESSES},
      'Name,Street,City,Province\n'),
-    ('grep --keep-header, header of two lines', 'csvgrep', ['--keep-header', '--regex=Smith'],
+    ('grep --keep-header, header of two lines', 'grepcsv', ['--keep-header', '--regex=Smith'],
      {'q.csv': QUOTED_HEADERS},
      'Id, "Last, First" ,"Say ""hi""","Two\nLines","  pad  ",A very long column name over 24 bytes\n'
      '1,"Smith, Ann",yes,x,p,long1\n'),
-    ('grep --keep-header with --headers', 'csvgrep',
+    ('grep --keep-header with --headers', 'grepcsv',
      ['--keep-header', '--headers=Id,"Last, First","q""x"', '--regex=Bob'], {'n.csv': NO_HEADER},
      'Id,"Last, First","q""x"\n2,"Jones, Bob",no\n'),
-    # Spaces outside the quotes of quoted fields: csvcut.
-    ('cut outer spaces', 'csvcut', [], {'s.csv': OUTER_SPACES}, OUTER_SPACES_STD),
-    ('cut outer spaces, columns reordered', 'csvcut', ['--columns=3,1'], {'s.csv': OUTER_SPACES},
+    # Spaces outside the quotes of quoted fields: cutcsv.
+    ('cut outer spaces', 'cutcsv', [], {'s.csv': OUTER_SPACES}, OUTER_SPACES_STD),
+    ('cut outer spaces, columns reordered', 'cutcsv', ['--columns=3,1'], {'s.csv': OUTER_SPACES},
      'c,a\n"q","x, y"\n"  in  ",1\n"b"z,2\nx,3\n'),
-    ('cut --standardize=0 keeps outer spaces', 'csvcut', ['--standardize=0'], {'s.csv': OUTER_SPACES}, OUTER_SPACES),
-    ("cut outer spaces, -q'", 'csvcut', ['-q', "'"], {'s.csv': OUTER_SPACES.replace('"', "'")}, OUTER_SPACES_STD),
-    ('cut outer spaces, CRLF', 'csvcut', [], {'s.csv': crlf(OUTER_SPACES)}, OUTER_SPACES_STD),
-    ('cut outer spaces, --tabs', 'csvcut', ['--tabs'], {'s.tsv': 'a\tb\n "t" \t1\n'}, 'a,b\n"t",1\n'),
-    ('cut outer spaces, multibyte delimiter and quote', 'csvcut', ['-d', '→', '-q', '«'], {'m.csv': MULTIBYTE},
+    ('cut --standardize=0 keeps outer spaces', 'cutcsv', ['--standardize=0'], {'s.csv': OUTER_SPACES}, OUTER_SPACES),
+    ("cut outer spaces, -q'", 'cutcsv', ['-q', "'"], {'s.csv': OUTER_SPACES.replace('"', "'")}, OUTER_SPACES_STD),
+    ('cut outer spaces, CRLF', 'cutcsv', [], {'s.csv': crlf(OUTER_SPACES)}, OUTER_SPACES_STD),
+    ('cut outer spaces, --tabs', 'cutcsv', ['--tabs'], {'s.tsv': 'a\tb\n "t" \t1\n'}, 'a,b\n"t",1\n'),
+    ('cut outer spaces, multibyte delimiter and quote', 'cutcsv', ['-d', '→', '-q', '«'], {'m.csv': MULTIBYTE},
      'a,b\n"p",1\n"x","y"\n'),
-    ('cut leading outer spaces, unterminated record', 'csvcut', [], {'s.csv': 'a,b\n1, "x"'}, 'a,b\n1,"x"'),
+    ('cut leading outer spaces, unterminated record', 'cutcsv', [], {'s.csv': 'a,b\n1, "x"'}, 'a,b\n1,"x"'),
 
     # csv2json.
     ('json outer spaces', 'csv2json', [], {'s.csv': WELL_FORMED}, WELL_FORMED_JSON),
@@ -115,17 +115,17 @@ CASES = [
      {'m.csv': MULTIBYTE + '«d→e« f→«1«2\n'},
      '[\n{"a":"p","b":1},\n{"a":"x","b":"y"},\n{"a":"d→e f","b":"12"}]\n'),
 
-    # csvgrep: the search regions skip the quotes and the spaces outside them.
-    ('grep -x quoted field with outer spaces', 'csvgrep', ['-x', '--columns=a', '--regex=x, y'],
+    # grepcsv: the search regions skip the quotes and the spaces outside them.
+    ('grep -x quoted field with outer spaces', 'grepcsv', ['-x', '--columns=a', '--regex=x, y'],
      {'s.csv': OUTER_SPACES}, '  "x, y" , plain ,"q"  \n'),
-    ('grep -x last field with outer spaces, CRLF', 'csvgrep', ['-x', '--columns=c', '--regex=q'],
+    ('grep -x last field with outer spaces, CRLF', 'grepcsv', ['-x', '--columns=c', '--regex=q'],
      {'s.csv': crlf(OUTER_SPACES)}, '  "x, y" , plain ,"q"  \r\n'),
-    ('grep -x spaces within quotes', 'csvgrep', ['-x', '--regex=  in  '], {'s.csv': OUTER_SPACES},
+    ('grep -x spaces within quotes', 'grepcsv', ['-x', '--regex=  in  '], {'s.csv': OUTER_SPACES},
      '1, "" ,"  in  "\n'),
-    ('grep -x unquoted field keeps its spaces', 'csvgrep', ['-x', '--regex=plain'], {'s.csv': OUTER_SPACES}, ''),
-    ('grep -x outer spaces, multibyte delimiter and quote', 'csvgrep',
+    ('grep -x unquoted field keeps its spaces', 'grepcsv', ['-x', '--regex=plain'], {'s.csv': OUTER_SPACES}, ''),
+    ('grep -x outer spaces, multibyte delimiter and quote', 'grepcsv',
      ['-x', '-d', '→', '-q', '«', '--columns=b', '--regex=y'], {'m.csv': MULTIBYTE}, '«x« → «y« \n'),
-    ('grep -x after an unselected quoted field', 'csvgrep', ['-x', '--columns=b', '--regex=x'],
+    ('grep -x after an unselected quoted field', 'grepcsv', ['-x', '--columns=b', '--regex=x'],
      {'s.csv': 'a,b\n"q",x\n"x",y\n'}, '"q",x\n'),
 ]
 
@@ -151,8 +151,8 @@ def run_case(bindir, flags, tmp, case):
 
 
 def main():
-    parser = argparse.ArgumentParser(description='Regression cases of csvcut, csvgrep and csv2json.')
-    parser.add_argument('bindir', help='directory of the csvcut, csvgrep and csv2json executables')
+    parser = argparse.ArgumentParser(description='Regression cases of cutcsv, grepcsv and csv2json.')
+    parser.add_argument('bindir', help='directory of the cutcsv, grepcsv and csv2json executables')
     parser.add_argument('--flags', default='', help='extra flags for every tool invocation')
     args = parser.parse_args()
     flags = shlex.split(args.flags)

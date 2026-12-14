@@ -4,9 +4,11 @@ Tools for comma-separated values (RFC 4180), built on Parabix bit streams.
 
 | Tool | Purpose |
 |---|---|
-| `csvcut [options] <input file>` | Select columns |
-| `csvgrep [options] <input file>` | Select the rows matching a pattern |
+| `cutcsv [options] <input file>` | Select columns |
+| `grepcsv [options] <input file>` | Select the rows matching a pattern |
 | `csv2json [options] <input file>` | Convert CSV to JSON |
+
+`cutcsv` and `grepcsv` are named so as not to clash with csvkit's `csvcut` and `csvgrep`.
 
 ## CSV syntax
 
@@ -27,7 +29,7 @@ specified with the following options:
 
 ## Ill-formed input
 
-`csvcut` and `csv2json` read UTF-8 and always write well-formed output: each
+`cutcsv` and `csv2json` read UTF-8 and always write well-formed output: each
 ill-formed sequence of the input, the header line included, is replaced by
 U+FFFD unless `--input-errors=drop` (removed) or `--input-errors=abort` is
 given. With `abort`, the tool processes the text before the first ill-formed
@@ -37,7 +39,7 @@ byte, reports its offset and exits with status 4. `--report-input-errors` and
 
 ## Column selection
 
-Both `csvcut` and `csvgrep` support column selection options:
+Both `cutcsv` and `grepcsv` support column selection options:
 
 ```
   --columns=<string>              - A comma-separated list of column names or indices
@@ -70,9 +72,9 @@ line of the input is data rather than a header line):
   --zero                          - Use 0-based rather than 1-based indices for column numbers
 ```
 
-## csvcut
+## cutcsv
 
-`csvcut` is normally used with the `--columns` option to select the specified
+`cutcsv` is normally used with the `--columns` option to select the specified
 columns for output, that is, selecting the corresponding fields of each row and
 emitting only those fields. The output is normally standardized to CSV output
 format: `,` delimiters, `"` quotes and LF line ends. Spaces (and tabs) outside
@@ -84,20 +86,20 @@ Examples:
 
 | Command | Output |
 |---|---|
-| `csvcut --columns=1,3,6 data.csv` | The first, third and sixth fields of every row, written to the standard output as a new CSV file |
-| `csvcut --columns=6,1,3 data.csv` | The same columns, but with the fields of each row in the order sixth, first, third |
-| `csvcut "--columns=City,Postal Code,Province" data.csv` | Columns selected by name (quote the option for the shell when a name contains a space) |
-| `csvcut --columns=4 data.csv` | Only the fourth field of each row |
-| `csvcut --columns=2-5,8 data.csv` | The second through fifth columns, as well as the eighth |
+| `cutcsv --columns=1,3,6 data.csv` | The first, third and sixth fields of every row, written to the standard output as a new CSV file |
+| `cutcsv --columns=6,1,3 data.csv` | The same columns, but with the fields of each row in the order sixth, first, third |
+| `cutcsv "--columns=City,Postal Code,Province" data.csv` | Columns selected by name (quote the option for the shell when a name contains a space) |
+| `cutcsv --columns=4 data.csv` | Only the fourth field of each row |
+| `cutcsv --columns=2-5,8 data.csv` | The second through fifth columns, as well as the eighth |
 
 `--standardize=0` keeps the delimiters, quotes and line ends of the input.
 
-`csvcut` with no `--columns` option simply serves to standardize its input;
-for example, `csvcut --tabs data.tsv` converts tab-separated values to CSV.
+`cutcsv` with no `--columns` option simply serves to standardize its input;
+for example, `cutcsv --tabs data.tsv` converts tab-separated values to CSV.
 
-## csvgrep
+## grepcsv
 
-`csvgrep --regex=<string>` (or `-r`) is used to filter the rows of the
+`grepcsv --regex=<string>` (or `-r`) is used to filter the rows of the
 `<input file>`, selecting only those rows containing fields within which a
 match to the given regular expression is found.
 
@@ -126,7 +128,7 @@ radical wildcards; see [README-icgrep.md](README-icgrep.md).
 The `csv2json` application produces a JSON equivalent of a given
 `<input file>`, as an array of objects. Each object is a sequence of
 fieldname-value tuples, with the field names taken from the header line.
-Spaces outside the quotes of a quoted field are ignored, as in csvcut. A
+Spaces outside the quotes of a quoted field are ignored, as in cutcsv. A
 malformed field, with text outside its quotes (`"a" x`, `"b"z`, `x "c"`),
 gives a string of its data: the text inside and outside the quotes, with each
 doubled quote a single quote (`"a x"`, `"bz"`, `"x c"`; `"1"2` gives the
@@ -148,7 +150,7 @@ gives
 ## Speed
 
 The tools were compared with their [csvkit](https://csvkit.readthedocs.io)
-2.2.0 equivalents (Python 3.14) on the New York Times
+2.2.0 equivalents (`csvcut`, `csvgrep`, `csvjson`; Python 3.14) on the New York Times
 [COVID-19 county data for 2020](https://raw.githubusercontent.com/nytimes/covid-19-data/master/us-counties-2020.csv):
 884,737 lines of `date,county,state,fips,cases,deaths`, 35.9 MB, as
 published (unquoted, with no line end after the last record). The times are
@@ -161,8 +163,8 @@ were checked against csvkit's.
 
 | Task | csvkit | Parabix, 1 thread | Parabix, 4 threads | Speedup (4 threads) |
 |---|---|---|---|---|
-| `csvcut --columns=date,county,cases` | 1.02 | 0.093 | 0.057 | 18× |
-| `csvgrep --columns=state --regex=Wash --keep-header` | 0.68 | 0.062 | 0.029 | 23× |
+| `cutcsv --columns=date,county,cases` | 1.02 | 0.093 | 0.057 | 18× |
+| `grepcsv --columns=state --regex=Wash --keep-header` | 0.68 | 0.062 | 0.029 | 23× |
 | `csv2json` vs `csvjson -I` | 6.52 | 0.271 | 0.097 | 67× |
 | `csv2json` vs `csvjson` (type inference) | 102.5 | 0.271 | 0.097 | 1057× |
 

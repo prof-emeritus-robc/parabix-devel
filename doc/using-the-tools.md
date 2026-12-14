@@ -8,7 +8,7 @@ developer options by `--help-hidden`.
 ## Input and output
 
 - An input file named `-`, or none, is the standard input.  Tools that take several files
-  (`icgrep`, `wc`) accept `-` among them.
+  (`icgrep`, `wcount`) accept `-` among them.
 - The results go to the standard output, or to a file with `--output=<file>`.  The file is
   written under a temporary name and put in place only when the tool succeeds, so a failed
   run leaves an existing file as it was (`/dev/null` and other files that are not regular

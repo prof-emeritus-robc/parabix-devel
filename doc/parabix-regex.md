@@ -2,7 +2,7 @@
 
 This document describes the regular expressions that the Parabix regular
 expression engine accepts and what they mean. icgrep is used for the examples,
-but csvgrep and the other tools built on the engine accept the same
+but grepcsv and the other tools built on the engine accept the same
 expressions. The document covers the following topics:
 
 - the guarantee against exponential matching (§1);

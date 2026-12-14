@@ -73,10 +73,10 @@ User tier:
 | Category | Defined in | Options | Used by |
 |---|---|---|---|
 | Regular Expression Options | `lib/re/toolchain` | `-i`; icgrep adds `-E -F -G -P -e -f -v -w -x` | icgrep |
-| CSV Processing Options | `lib/csv` (on request) | `--delimiter/-d --tabs/-t --quotechar/-q --headers --headers-from-file`; column selection `--columns --zero` (csvcut, csvgrep); csvgrep adds `--regex/-r --field-match/-x --keep-header` | csv2json, csvcut, csvgrep |
-| File Selection Options | `lib/fileselect` (on request) | `-r -R -d -D -s --include --exclude --include-dir --exclude-dir --exclude-from --exclude-per-directory` (GNU grep's) | icgrep, wc, ucount, matchprior |
+| CSV Processing Options | `lib/csv` (on request) | `--delimiter/-d --tabs/-t --quotechar/-q --headers --headers-from-file`; column selection `--columns --zero` (cutcsv, grepcsv); grepcsv adds `--regex/-r --field-match/-x --keep-header` | csv2json, cutcsv, grepcsv |
+| File Selection Options | `lib/fileselect` (on request) | `-r -R -d -D -s --include --exclude --include-dir --exclude-dir --exclude-from --exclude-per-directory` (GNU grep's) | icgrep, wcount, ucount, matchprior |
 | Input and Output Options | `lib/toolchain/toolio.cpp` (on request) | `--mmap --read-ahead --output`; `--output-encoding` | most tools; `--output-encoding`: gb18030, u8u16, u32u16 |
-| Input Error Options | `lib/toolchain`; `kernel/unicode/utf8_wellformed` (on request) | `--input-errors=abort\|drop\|replace`; `--report-input-errors --check-input` (§2.4) | icgrep, gb18030, nfc, nfd, nfkd, xlit, u8u16, csvcut, csv2json; the two others: all but icgrep and gb18030 |
+| Input Error Options | `lib/toolchain`; `kernel/unicode/utf8_wellformed` (on request) | `--input-errors=abort\|drop\|replace`; `--report-input-errors --check-input` (§2.4) | icgrep, gb18030, nfc, nfd, nfkd, xlit, u8u16, cutcsv, csv2json; the two others: all but icgrep and gb18030 |
 | Execution Options | `lib/toolchain` | `--thread-num --segment-size` | all (always shown) |
 | Object Cache Options | `lib/toolchain` | `--enable-object-cache --object-cache-dir --object-cache-salt --update-object-cache --trace-object-cache`; hidden: `-ForcePipelineRecompilation -VerifyCache` | all (always shown) |
 | Unit Test Options | `lib/testing` | `--suppress-output --extended-testing` | kernel tests |
@@ -104,7 +104,7 @@ Options; xlit: Transform Options).  Its options that choose among
 implementations, or report on them, are in developer categories of its own:
 `nfc`/`nfd Implementation Options`, `Decomposition Mode Options` (nfd, nfkd),
 `editd Implementation Options`, `ztf-scan Implementation Options`, the
-`Implementation Options` of gb18030, xch, ucount and csvgrep (`--u21`,
+`Implementation Options` of gb18030, xch, ucount and grepcsv (`--u21`,
 `--output-editing`, `--buf`, `--NoS2P`, `--lookahead`),
 `BPE Options` (tokenizer) and, for xlit, `Transform Diagnostic Options`
 (`--time-phases`, `--kernel-counts`, the reports) and `Transform Strategy
@@ -113,9 +113,9 @@ Options` (the planning switches of `doc/xlit.md`).
 | Tool | Own categories | Shared user categories in `--help` (with Execution, Object Cache) |
 |---|---|---|
 | `icgrep` | Input, Output | Regular Expression, File Selection, Input and Output, Input Error |
-| `wc`, `ucount`, `matchprior` | `<tool> Options` | File Selection, Input and Output |
-| `csv2json`, `csvcut` | (positional only) | CSV Processing, Input and Output, Input Error |
-| `csvgrep` | (positional only) | CSV Processing, Input and Output |
+| `wcount`, `ucount`, `matchprior` | `<tool> Options` | File Selection, Input and Output |
+| `csv2json`, `cutcsv` | (positional only) | CSV Processing, Input and Output, Input Error |
+| `grepcsv` | (positional only) | CSV Processing, Input and Output |
 | `xlit` | Transform; Transform Diagnostic, Transform Strategy (developer) | Input and Output, Input Error |
 | `nfc`, `nfd`, `nfkd` | `nfc Options`; Implementation, Decomposition Mode (developer) | Input and Output, Input Error |
 | `gb18030` | `gb18030 Options`; Implementation (developer) | Input and Output, Input Error |
@@ -128,7 +128,7 @@ Options` (the planning switches of `doc/xlit.md`).
 ### 2.4 Ill-formed UTF-8: the input-errors standard
 
 The tools that read UTF-8 text and make it well-formed (xlit, nfd, nfc, nfkd,
-u8u16, csvcut, csv2json) follow one standard, implemented in
+u8u16, cutcsv, csv2json) follow one standard, implemented in
 `kernel/unicode/utf8_wellformed` (`RegisterInputCheckOptions`, `CheckInput`,
 `ReportInputErrors`):
 
@@ -144,7 +144,7 @@ u8u16, csvcut, csv2json) follow one standard, implemented in
   not processed (--input-errors=abort)`" and exits with status 4
   (`InputErrorsExitCode`; the tools' other statuses are below 4).  What the
   tool does with the shortened text is what it does with that text as input
-  (csvcut: a header cut short may lack a column asked for: its usage error).
+  (cutcsv: a header cut short may lack a column asked for: its usage error).
 - `--report-input-errors`: after the run, on the standard error, "`well-formed
   UTF-8 (N bytes)`" or "`K maximal ill-formed UTF-8 subparts, the first at byte
   X (N bytes), replaced by U+FFFD`" (`dropped`; nothing with abort).
@@ -267,7 +267,7 @@ test the aliases) and notes keep working.
 |---|---|---|
 | `--input-errors=abort\|drop\|replace` (Input Error Options) | `--utf8-errors=abort-on-error\|drop-bad-characters\|use-replacement-char`; gb18030's bare `--abort-on-error`, `--drop-bad-characters`, `--use-replacement-char` | icgrep, xlit, nfc, nfd, nfkd, gb18030 |
 | `--output-encoding=<encoding>` (Input and Output Options; any case, `-` optional; a name the tool does not support is an error) | `--encoding` (each tool its own spellings; u8u16 aborted on an unknown one) | gb18030 (UTF-8, all), u8u16 (UTF-16BE, UTF-16 forms), u32u16 (UTF-16, UTF-16 forms) |
-| `--u21` (developer) | `--nfc-u21`, `--nfd-u21`, `--U21`; ucount's and csvgrep's `--u21` were user options | nfc, nfd, nfkd, xch, ucount, csvgrep |
+| `--u21` (developer) | `--nfc-u21`, `--nfd-u21`, `--U21`; ucount's and grepcsv's `--u21` were user options | nfc, nfd, nfkd, xch, ucount, grepcsv |
 | `--u21-via-utf8`, `--mask`, `--mask-select` | `--nfc-u21-via-utf8`, `--nfc-mask`, `--nfd-mask`, `--nfc-mask-select`, `--nfd-mask-select` | nfc, nfd, nfkd |
 | `--focus-layers=filter` | `-UseLayers` (now hidden; nfd's meant the same, with `-SeparatedPipelineStages=4`) | nfc, nfd |
 | `--grep-phase-boundaries` | `-GrepUseLayers` | icgrep |
@@ -285,7 +285,7 @@ Also:
   names are unchanged.
 - Implementation switches moved out of user categories into developer ones:
   ucount `--NoS2P --lookahead --u21` (and its `-c`, kept for greptest, is
-  hidden), xch `--u21 --buf`, gb18030 `--output-editing`, csvgrep `--u21`;
+  hidden), xch `--u21 --buf`, gb18030 `--output-editing`, grepcsv `--u21`;
   nfd's `-ByteMerging -ByteReplace -RunFilter -RunMerge -RunReplace` and nfc's
   `-ByteFiltering`, each the same as a Focused Transform Option, are hidden.
 - Removed: `--io-thread` (nothing read it), u8u16's `--branch` (its code was
@@ -295,7 +295,7 @@ Also:
   before), `--forward`/`--backward` another, and it has `--help` and
   `--output` from toolio.  Usage errors exit with 2.
 - The Parabix `--print-options` (§3.1).
-- Terse or uncapitalized descriptions rewritten (editd, xch, ucount, csvgrep,
+- Terse or uncapitalized descriptions rewritten (editd, xch, ucount, grepcsv,
   `--scanmatch-blocks`, …).
 
 ## 6. Open work
@@ -315,7 +315,7 @@ options take lower-case words; the CamelCase diagnostic flags (`-ShowREs`,
 - `-UnicodeBasisMode` (icgrep) is not `--u21`: it rules out UTF-8-indexed
   mode rather than choosing a basis outright (`doc/re-modes.md`), and the
   name `u21` would collide with the tools that link `lib/grep` and have
-  their own `--u21` (csvgrep).
+  their own `--u21` (grepcsv).
 - The phase boundaries of each stage (`--focus-layers`, `--grep-phase-boundaries`,
   xlit's `--shape-phase-boundaries`) remain separate options.
 - `--input-errors` has no `--replacement-char`; gb18030's drop and replace
@@ -326,13 +326,13 @@ options take lower-case words; the CamelCase diagnostic flags (`-ShowREs`,
 
 | Letter | Meanings |
 |---|---|
-| `-c` | count matching lines (icgrep), bytes (wc); hidden in ucount |
+| `-c` | count matching lines (icgrep), bytes (wcount); hidden in ucount |
 | `-d` | directories action (File Selection), delimiter (CSV), decompress (ztf1, ztf-runs, ztf-hash) |
 | `-q` | quiet (icgrep, idisa_test, idisa_exerciser), quote character (CSV) |
-| `-r` | recursive (File Selection), regular expression (csvgrep) |
+| `-r` | recursive (File Selection), regular expression (grepcsv) |
 | `-t` | tabs (CSV) |
-| `-x` | whole lines (icgrep), whole field (csvgrep) |
-| `-l` | files with matches (icgrep), lines (wc) |
+| `-x` | whole lines (icgrep), whole field (grepcsv) |
+| `-l` | files with matches (icgrep), lines (wcount) |
 | `-f` | patterns file (icgrep, editd) |
 
 These follow a model tool (grep, wc, csvkit's `-d -t -q -r`), and a letter

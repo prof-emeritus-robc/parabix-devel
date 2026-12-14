@@ -1501,7 +1501,7 @@ void RE_PipelineBuilder::ensurePrepared(RE *& re) {
 
     const auto * const sourceCodes = dyn_cast<cc::MultiplexedAlphabet>(mSourceContext.encoding);
     if ((mSourceContext.encoding == &cc::Unicode) || sourceCodes) {
-        // Already fully Unicode-encoded by the caller (e.g. csvgrep), or the
+        // Already fully Unicode-encoded by the caller (e.g. grepcsv), or the
         // codes of a multiplexed alphabet of Unicode; use as-is.
         if (sourceCodes) {
             if (sourceCodes->getSourceAlphabet() != &cc::Unicode) {

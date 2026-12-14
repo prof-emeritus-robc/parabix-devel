@@ -41,7 +41,7 @@
 #   make installcheck            the tests of the build whose tools are installed
 #
 # Components: runtime (library, daemon, documents) and tool-<tool> for each
-# tool; `cmake -DCOMPONENT=tool-wc -P cmake_install.cmake` installs one.
+# tool; `cmake -DCOMPONENT=tool-wcount -P cmake_install.cmake` installs one.
 # Each records the files it installs in share/parabix/manifests (see
 # cmake/ParabixInstallRecord.cmake).
 #
@@ -53,7 +53,7 @@
 
 # The default set: tools for general use.
 set(PARABIX_TOOLS_DEFAULT
-    icgrep wc csvcut csvgrep csv2json xlit hexlines
+    icgrep wcount cutcsv grepcsv csv2json xlit hexlines
     gb18030 nfc nfd nfkd u32u16 u32u8 u8u16 x8u16)
 # The dev set: developer tools and demonstrations.
 set(PARABIX_TOOLS_DEV

@@ -57,7 +57,7 @@ std::vector<unsigned> parseCPUList(const std::string & list) {
     while (std::getline(in, item, ',')) {
         if (item.empty()) continue;
         const auto dash = item.find('-');
-        unsigned long long lo, hi;
+        unsigned long long lo = 0, hi = 0;
         if (dash == std::string::npos) {
             if (!parseUnsigned(item, lo)) return {};
             hi = lo;

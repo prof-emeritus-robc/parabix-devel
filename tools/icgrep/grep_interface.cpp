@@ -26,20 +26,38 @@ namespace argv {
  *  A.  Regular expression syntax, interpretation and processing.
  */
 
-re::RE_Syntax RegexpSyntax;
-static cl::opt<re::RE_Syntax, true> RegexpSyntaxOption(cl::desc("Regular expression syntax: (default PCRE)"),
-    cl::values(
-        clEnumValN(re::RE_Syntax::ERE, "E", "Posix extended regular expression (ERE) syntax"),
-        clEnumValN(re::RE_Syntax::FixedStrings, "F", "Fixed strings, separated by newlines"),
-        clEnumValN(re::RE_Syntax::BRE, "G", "Posix basic regular expression (BRE) syntax"),
-        clEnumValN(re::RE_Syntax::PCRE, "P", "Perl-compatible regular expression (PCRE) syntax"),
-        clEnumValN(re::RE_Syntax::ERE, "extended-regexp", "Alias for -E"),
-        clEnumValN(re::RE_Syntax::FixedStrings, "fixed-strings", "Alias for -F"),
-        clEnumValN(re::RE_Syntax::BRE, "basic-regexp", "Alias for -G"),
-        clEnumValN(re::RE_Syntax::PCRE, "perl-regexp", "Alias for -P"),
-        clEnumValN(re::RE_Syntax::FileGLOB, "GLOB", "Posix GLOB syntax for file name patterns"),
-        clEnumValN(re::RE_Syntax::PROSITE, "PROSITE", "PROSITE protein patterns syntax")),
-            cl::cat(re::RE_Options), cl::location(RegexpSyntax), cl::init(re::RE_Syntax::PCRE), cl::Grouping);
+// Regular expression syntax: (default PCRE). A single enum cl::opt can't
+// use cl::Grouping (it has no one-character ArgStr of its own), so each
+// one-character spelling is its own cl::opt with a callback that sets
+// RegexpSyntax, and the longer spellings are plain (non-Grouping) aliases
+// or options of their own.
+re::RE_Syntax RegexpSyntax = re::RE_Syntax::PCRE;
+
+static cl::opt<bool> ExtendedRegexpOption("E", cl::desc("Posix extended regular expression (ERE) syntax"),
+    cl::cat(re::RE_Options), cl::Grouping,
+    cl::callback([](const bool &) { RegexpSyntax = re::RE_Syntax::ERE; }));
+static cl::alias ExtendedRegexpAlias("extended-regexp", cl::desc("Alias for -E"), cl::aliasopt(ExtendedRegexpOption));
+
+static cl::opt<bool> FixedStringsOption("F", cl::desc("Fixed strings, separated by newlines"),
+    cl::cat(re::RE_Options), cl::Grouping,
+    cl::callback([](const bool &) { RegexpSyntax = re::RE_Syntax::FixedStrings; }));
+static cl::alias FixedStringsAlias("fixed-strings", cl::desc("Alias for -F"), cl::aliasopt(FixedStringsOption));
+
+static cl::opt<bool> BasicRegexpOption("G", cl::desc("Posix basic regular expression (BRE) syntax"),
+    cl::cat(re::RE_Options), cl::Grouping,
+    cl::callback([](const bool &) { RegexpSyntax = re::RE_Syntax::BRE; }));
+static cl::alias BasicRegexpAlias("basic-regexp", cl::desc("Alias for -G"), cl::aliasopt(BasicRegexpOption));
+
+static cl::opt<bool> PerlRegexpOption("P", cl::desc("Perl-compatible regular expression (PCRE) syntax"),
+    cl::cat(re::RE_Options), cl::Grouping,
+    cl::callback([](const bool &) { RegexpSyntax = re::RE_Syntax::PCRE; }));
+static cl::alias PerlRegexpAlias("perl-regexp", cl::desc("Alias for -P"), cl::aliasopt(PerlRegexpOption));
+
+static cl::opt<bool> GlobSyntaxOption("GLOB", cl::desc("Posix GLOB syntax for file name patterns"), cl::cat(re::RE_Options),
+    cl::callback([](const bool &) { RegexpSyntax = re::RE_Syntax::FileGLOB; }));
+
+static cl::opt<bool> PrositeSyntaxOption("PROSITE", cl::desc("PROSITE protein patterns syntax"), cl::cat(re::RE_Options),
+    cl::callback([](const bool &) { RegexpSyntax = re::RE_Syntax::PROSITE; }));
 
 bool InvertMatchFlag;
 static cl::opt<bool, true> InvertMatchOption("v", cl::location(InvertMatchFlag), cl::desc("Invert match results: select non-matching lines."), cl::cat(re::RE_Options), cl::Grouping);
@@ -103,19 +121,35 @@ static cl::opt<BinaryFilesMode, true> BinaryFilesOption("binary-files", cl::desc
     
 static codegen::OptionCategory Output_Options("Output Options", "These options control the output.");
     
-GrepModeType Mode;
-static cl::opt<GrepModeType, true> GrepModeOption(cl::desc("Abbreviated output mode options:"),
-    cl::values(
-        clEnumValN(CountOnly, "c", "Display only the count of matching lines per file."),
-        clEnumValN(FilesWithMatch, "l", "Display only the names of files that have at least one match to the pattern."),
-        clEnumValN(FilesWithoutMatch, "L", "Display only the names of files that do not match the pattern."),
-        clEnumValN(QuietMode, "q", "Do not generate any output and ignore errors; set the return to zero status if a match is found."),
-        clEnumValN(CountOnly, "count", "Alias for -c"),
-        clEnumValN(CountAll, "countall", "Count and display the total number matched positions of files that have at least one match."),
-        clEnumValN(FilesWithMatch, "files-with-match", "Alias for -l"),
-        clEnumValN(FilesWithoutMatch, "files-without-match", "Alias for -L"),
-        clEnumValN(QuietMode, "quiet", "Alias for -q"),
-        clEnumValN(QuietMode, "silent", "Alias for -q")), cl::cat(Output_Options), cl::location(Mode), cl::init(NormalMode), cl::Grouping);
+// Abbreviated output mode options. As above, split into one cl::opt per
+// one-character spelling (so cl::Grouping applies) plus plain aliases/
+// options for the longer spellings.
+GrepModeType Mode = NormalMode;
+
+static cl::opt<bool> CountOnlyOption("c", cl::desc("Display only the count of matching lines per file."),
+    cl::cat(Output_Options), cl::Grouping,
+    cl::callback([](const bool &) { Mode = CountOnly; }));
+static cl::alias CountOnlyAlias("count", cl::desc("Alias for -c"), cl::aliasopt(CountOnlyOption));
+
+static cl::opt<bool> FilesWithMatchOption("l", cl::desc("Display only the names of files that have at least one match to the pattern."),
+    cl::cat(Output_Options), cl::Grouping,
+    cl::callback([](const bool &) { Mode = FilesWithMatch; }));
+static cl::alias FilesWithMatchAlias("files-with-match", cl::desc("Alias for -l"), cl::aliasopt(FilesWithMatchOption));
+
+static cl::opt<bool> FilesWithoutMatchOption("L", cl::desc("Display only the names of files that do not match the pattern."),
+    cl::cat(Output_Options), cl::Grouping,
+    cl::callback([](const bool &) { Mode = FilesWithoutMatch; }));
+static cl::alias FilesWithoutMatchAlias("files-without-match", cl::desc("Alias for -L"), cl::aliasopt(FilesWithoutMatchOption));
+
+static cl::opt<bool> QuietModeOption("q", cl::desc("Do not generate any output and ignore errors; set the return to zero status if a match is found."),
+    cl::cat(Output_Options), cl::Grouping,
+    cl::callback([](const bool &) { Mode = QuietMode; }));
+static cl::alias QuietModeAlias("quiet", cl::desc("Alias for -q"), cl::aliasopt(QuietModeOption));
+static cl::alias SilentModeAlias("silent", cl::desc("Alias for -q"), cl::aliasopt(QuietModeOption));
+
+static cl::opt<bool> CountAllOption("countall", cl::desc("Count and display the total number matched positions of files that have at least one match."),
+    cl::cat(Output_Options),
+    cl::callback([](const bool &) { Mode = CountAll; }));
 
 bool WithFilenameFlag;
 static cl::opt<bool, true> WithFilenameOption("H", cl::location(WithFilenameFlag), cl::desc("Show the file name with each matching line."), cl::cat(Output_Options), cl::Grouping);

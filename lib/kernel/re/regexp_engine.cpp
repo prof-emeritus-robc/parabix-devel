@@ -2160,6 +2160,50 @@ void RE_PipelineBuilder::matchSpanPipeline(const PreparedRE & prepared, StreamSe
     mRE = applyModePasses(re, RE_Goal::MatchSpans);
     mRE = processReferences(mRE);
     prepareExternals(mRE);
+    // A fixed-length RE, or an alternation of fixed-length branches: grouped
+    // by length, as for icgrep's own LengthClasses strategy for alternations
+    // of fixed-length spans (see alternativeStarts). One RE_Kernel family
+    // call per distinct length gives that class's matchEnd, shared by both
+    // outputs below, instead of a second, separate RE_Kernel call (through
+    // spanFactoring's FixedSpanNamer and getSpan's Name case) recompiling the
+    // same RE a second time. A ShiftBack per length (as fixedLengthStarts
+    // uses) gives that class's starts, and LineSpansKernel (starts, ends)
+    // gives its span directly, without FixedMatchSpansKernel's own lookahead-
+    // based rederivation of starts from ends.
+    LengthClasses classes;
+    if ((mCtxt.mIndexStream == nullptr) && lengthClasses(mRE, mCtxt.mLengthAlphabet, LengthClassLimit, classes)) {
+        classes.erase(0);
+    } else {
+        classes.clear();
+    }
+    if (!classes.empty()) {
+        std::vector<StreamSet *> allEnds, allSpans;
+        for (const auto & c : classes) {
+            prepareExternals(c.second);
+            StreamSet * const matchEnd = (classes.size() == 1) ? matches : mPB.CreateStreamSet(1);
+            mPB.CreateKernelFamilyCall<RE_Kernel>(mCtxt, c.second, matchEnd);
+            const unsigned offset = grepOffset(c.second, false);
+            const unsigned shift = c.first - 1 + offset;
+            StreamSet * const start = (shift == 0) ? matchEnd : mPB.CreateStreamSet(1);
+            if (shift != 0) {
+                mPB.CreateKernelCall<ShiftBack>(matchEnd, start, shift);
+            }
+            StreamSet * const span = (classes.size() == 1) ? spans : mPB.CreateStreamSet(1);
+            mPB.CreateKernelCall<LineSpansKernel>(start, matchEnd, span);
+            if (LLVM_UNLIKELY(codegen::EnableIllustrator)) {
+                mPB.captureBitstream("lengthClass" + std::to_string(c.first), span);
+            }
+            allEnds.push_back(matchEnd);
+            allSpans.push_back(span);
+        }
+        if (allEnds.size() > 1) {
+            mPB.CreateKernelCall<StreamsMerge>(allEnds, matches);
+        }
+        if (allSpans.size() > 1) {
+            mPB.CreateKernelCall<StreamsMerge>(allSpans, spans);
+        }
+        return;
+    }
     mPB.CreateKernelFamilyCall<RE_Kernel>(mCtxt, mRE, matches);
     // The spans are the union of the extents of the nonempty matches,
     // computed for the alternatives of a factored form of the RE (see

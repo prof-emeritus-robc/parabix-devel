@@ -1,4 +1,5 @@
 #include <re/adt/adt.h>
+#include <re/analysis/permute_overlap.h>
 #include <re/analysis/re_analysis.h>
 #include <re/transforms/re_transformer.h>
 #include <re/transforms/expand_permutes.h>
@@ -28,17 +29,16 @@ RE * ExpandPermutes::transformPermute(Permute * p) {
     }
     unsigned total_length = rg.first;
     unsigned total_size = 0;
+    std::vector<RE *> flattened;
     for (auto perm : *p) {
         if (Interleavable * s = dyn_cast<Interleavable>(perm)) {
             total_size += s->size();
+            for (auto term : *s) flattened.push_back(term);
         } else {
             total_size += 1;
+            flattened.push_back(perm);
         }
     }
-    std::vector<RE *> elems(total_size);
-    std::vector<RE *> clauses(total_size + 1);
-    unsigned i = 0;
-    RE * anyOne = makeAny(mLengthAlphabet);
     // Terms of one length n, without interleaving: the match is k slots of n
     // characters, and each term must fill a slot, so its lookbehind lets only
     // whole slots follow it.  Then distinct terms are matched exactly; otherwise
@@ -52,6 +52,14 @@ RE * ExpandPermutes::transformPermute(Permute * p) {
         if (slot_length == 0) slot_length = term_lgth;
         if ((term_lgth == 0) || (term_lgth != slot_length)) { equal_slots = false; break; }
     }
+    std::string overlap = findPermuteOverlap(flattened, equal_slots);
+    if (!overlap.empty()) {
+        llvm::report_fatal_error(llvm::Twine(overlap));
+    }
+    std::vector<RE *> elems(total_size);
+    std::vector<RE *> clauses(total_size + 1);
+    unsigned i = 0;
+    RE * anyOne = makeAny(mLengthAlphabet);
     if (equal_slots) {
         RE * slot = makeRep(anyOne, slot_length, slot_length);
         for (auto perm : *p) {

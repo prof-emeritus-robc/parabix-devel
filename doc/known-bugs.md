@@ -51,24 +51,6 @@ An entry is removed when its bug is fixed; the fixing commit says so.
   2026-12-11 with the installed icgrep (2026-12-10) and build23's
   (`34f41631b`).
 
-## Regular expressions
-
-[parabix-regex.md](parabix-regex.md) marks the example of each bug *(bug)*;
-`regex_doc_test` fails when one of them changes behaviour. All were confirmed
-on 2026-12-12 with the installed icgrep (2026-12-12, `20b61e253`) unless noted.
-
-- **A permutation with a repeated term or terms of different lengths can
-  match a string that is not a permutation.** `^[[|aab|]]$` matches `abb`, and
-  `^\A{ab|a|b}$` matches `aaab`. `expandPermutes`
-  (`lib/re/transforms/expand_permutes.cpp`) checks each term by a lookbehind.
-  For distinct terms of one length, the lookbehind requires the term to fill
-  one of the k slots of the match, which is exact. With a repeated term, one
-  occurrence satisfies both lookbehinds. With terms of different lengths, the
-  slots are not fixed, and a term found across two others satisfies its
-  lookbehind. Exact matching of mixed lengths is NP-complete in general, so
-  the choice is between refusing such permutations and accepting the
-  approximation (parabix-regex.md §7.1).
-
 ## Pablo
 
 - **`While` loops cannot recompute their state** (issue

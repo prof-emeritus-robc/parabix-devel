@@ -140,15 +140,20 @@ output.
   set that followed it, not the one that preceded it. The order is right when
   the `::` transforms are symmetric around the rules (`:: NFD (NFC) ; rules ;
   :: NFC (NFD) ;`, as in most CLDR files) and wrong when the rules end with a
-  rule set after a `::` transform. (Observed through `getElement` on the
-  transliterators.) In ICU4C's rule parser (`rbt_pars.cpp`), each rule set and
-  each block of `::` transforms is added at the end of its list in the forward
-  direction and inserted at the front in the backward direction
-  (`dataVector.insertElementAt(curData, 0, …)`, line 985;
-  `idBlockVector.insertElementAt(…, 0, …)`, line 1044), and the two lists are
-  then interleaved from their starts, so the pairing is kept and only the order
-  of the pairs is reversed. ICU4J gives the same output as ICU4C on Bopo-Latn
-  and Spacedhan-Han (137 and 339 lines of the comparison differ from xlit in
+  rule set after a `::` transform. An inverse filter at the end (`:: ([set])
+  ;`) is not a block of `::` transforms, so rules ending with a rule set and
+  then an inverse filter are in the wrong order too. (Observed through
+  `getElement` on the transliterators.) In ICU4C's rule parser
+  (`rbt_pars.cpp`), each rule set and each block of `::` transforms is added
+  at the end of its list in the forward direction and inserted at the front in
+  the backward direction (ICU 79.1: `dataVector.insertElementAt(curData, 0,
+  …)`, lines 1001 and 1114; `idBlockVector.insertElementAt(…, 0, …)`, lines
+  1060 and 1105). The users of the parser (`Transliterator::createFromRules`,
+  `TransliteratorRegistry`) then read the two lists in pairs from their
+  starts, block *i* before rule set *i*, so the pairing is kept and only the
+  order of the pairs is reversed. ICU4J's `TransliteratorParser` does the
+  same, and ICU4J gives the same output as ICU4C on Bopo-Latn and
+  Spacedhan-Han (137 and 339 lines of the comparison differ from xlit in
   both).
 
   **CLDR.** Among the CLDR files read in both directions, those that end with
@@ -171,7 +176,13 @@ output.
     On decomposed input this changes the result: `s a U+0308 l` gives `ሰል`
     (composed to `ä` first, then `sä → ሰ`), and xlit `ሳ̈ል` (`sa → ሳ`, the
     mark left). On precomposed input both give `ሰል`. 65 of 99 short words of
-    decomposed Latin differ.
+    decomposed Latin differ. Here the file relies on ICU's order: read as UTS
+    #35 says (xlit, and ICU with the fix below), its backward rules need
+    composed input. Adding `:: (NFC) ;` at the end of the rules makes NFC the
+    first backward step in either order: with it, ICU 79.1 and the patched
+    ICU both give the NFD copies of the test data the outputs of their
+    precomposed lines, the outputs of ICU 79.1 with the file as it is
+    (2026-12-16).
   - `Spacedhan-Han` (forward `:: [set] nfkc ; :: fullwidth-halfwidth ;`, then
     rules inserting a space between Han and other letters, whose inverses
     delete it): backward, ICU (its built-in transliterator, elements
@@ -181,6 +192,67 @@ output.
 
   The others agree with ICU on the same decomposed words: their rules give
   the same results whether NFC is applied before or after them.
+
+  **ICU 79.1** (2026-12-16). Still present in ICU4C 79.1 and ICU4J 79.1,
+  which give the same outputs. On minimal rules through `createFromRules(…,
+  UTRANS_REVERSE)`:
+
+  ```
+  rules (forward)                                       backward on   ICU 79.1   per UTS #35
+  :: Any-Upper(Any-Lower) ; x ↔ B ;                     BA            ba         xa
+  :: Any-Upper(Any-Lower) ; x ↔ B ; :: ([AB]) ;         BA            ba         xa
+  z ↔ y ; :: Any-Upper(Any-Lower) ; x ↔ B ;
+          :: ([AByz]) ;                                 yBA           zba        zxa
+  v ↔ w ; :: Any-Upper(Any-Lower) ; x ↔ B ;
+          :: Any-Lower(Any-Upper) ; q ↔ A ;             wBA           vbq        vxq
+  :: Any-Upper(Any-Lower) ; x ↔ B ; :: Null(Null) ;     BA            xa         xa
+  z ↔ y ; :: Any-Upper(Any-Lower) ; x ↔ B ;
+          :: Any-Null ;                                 yBA           zxa        zxa
+  ```
+
+  **A fix.** In the backward direction, when the rules end with a rule set
+  (the two lists are then of the same length), put an empty block of `::`
+  transforms at the front of `idBlockVector`, so that each block pairs with
+  the rule set that preceded it in the rules, and drop the block that then
+  follows the last rule set if it is empty, so that a single rule set still
+  gives a single `RuleBasedTransliterator`. It is about 15 lines after the
+  parsing loop of `TransliteratorParser::parseRules`, the same in ICU4C and
+  ICU4J. Applied to ICU 79.1 (2026-12-16; not yet submitted to ICU):
+
+  - ICU4C's `intltest translit` passes with it. That includes a new test of
+    the cases above and of others (a symmetric `::` block, a single rule set
+    with and without a global filter), and `TestToRulesMark`, which checks
+    `toRules` of a backward compound. In ICU4J, the patched parser, loaded
+    before the ICU4J 79.1 jar, gives the same results as the patched ICU4C
+    (the corresponding JUnit test was written but not run).
+  - Among ICU's own transforms, the steps (`getElement`) change in 22 IDs of
+    12 transforms: Bopomofo-Latin, byn_Latn-byn_Ethi/Tekie_Alibekit,
+    Latn-Ethi and its variants ALALOC, Aethiopica, Beta_Metsehaf,
+    IES_JES_1964 and Lambdin, Cyrl-Ethi/Gutgarts, Geez-Ethiopic
+    (Sarb-gz_Ethi), d0_Morse-am_Ethi and ASCII-Latin. They also change in
+    Spacedhan-Han, which is internal and not listed by `getAvailableIDs`. On
+    the inputs below, the patched ICU agrees with xlit on every line of these
+    13 transforms. The output changes in the three above:
+    - Bopomofo-Latin, on 32 of 33 lines: the Bopomofo that Latin-Bopomofo
+      makes of the pinyin of `und-Latn-t-und-hans.txt`.
+    - Spacedhan-Han, on 33 of 33: the Han-Spacedhan output of the same file's
+      Han followed by its pinyin.
+    - byn_Latn-byn_Ethi/Tekie_Alibekit, on the NFD copies of the 756 lines
+      with decomposable characters among the 1091 of its test data, and on
+      none of the precomposed lines.
+
+    In the other ten, either a step that does nothing to their text moves
+    (`Null`, or the inverses of `NFC()` and `NFD()` in ASCII-Latin), or, in
+    the Latin and Cyrillic to Ethiopic transforms, NFC moves after rules that
+    give the same results either way. No line of their CLDR test data (with
+    NFD copies) changes.
+
+  *Tickets* (2026-12-16): no ICU ticket. The Bopomofo-Latin symptom is
+  CLDR-3857 ("Additional Latin-Bopomofo transform to-dos", Accepted, 2014,
+  fix version future). It says the reverse goes to numeric tones, "currently
+  not working and I have not yet figured out why", and gives no diagnosis.
+  ICU-1048 (2001), which designed `::` blocks in rules, states the UTS #35
+  inverse, but its only example is symmetric.
 
 - **The filter of a `::` transform also applies to the `::` transforms that
   follow it directly.** ICU makes consecutive `::` transforms one element of

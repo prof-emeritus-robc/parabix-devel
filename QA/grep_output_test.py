@@ -22,6 +22,9 @@ FILES = {
  'b.txt': 'b foo\n',
  'c.txt': 'alpha beta gamma\nnothing here\nβeta Ωmega ünïcode beta\nx\ny\nz\nw\nbeta at start and end beta\nplain\ngamma gamma\n',
  'z.txt': 'one\0beta two beta\0three\0gamma\0',
+ # Lines longer than a scan stride (512 to 2048 bytes, by SIMD width): -o
+ # marks the ends of spans, which may lie in a stride with no line break.
+ 'long.txt': 'SEG' + 'x' * 4200 + '\n' + 'x' * 2100 + 'SEG' + 'x' * 2100 + 'SEG\nshort SEG\n',
 }
 
 # (arguments, standard output, exit status)
@@ -53,6 +56,8 @@ CASES = [
     (['-o', 'zzz', 'c.txt'], b'', 1),
     (['-o', '-z', '-n', 'beta', 'z.txt'], b'2:beta\x002:beta\x00', 0),
     (['-o', '-z', '-b', 'beta|gamma', 'z.txt'], b'4:beta\x0013:beta\x0024:gamma\x00', 0),
+    (['-o', '-n', '-b', 'SEG', 'long.txt'], b'1:0:SEG\n2:6304:SEG\n2:8407:SEG\n3:8417:SEG\n', 0),
+    (['-o', '-b', 'x+S', 'long.txt'], b'4204:' + b'x' * 2100 + b'S\n6307:' + b'x' * 2100 + b'S\n', 0),
     (['-o', '--colors=always', 'beta', 'c.txt'], b'\x1b[01;31m\x1b[Kbeta\x1b[m\x1b[K\n\x1b[01;31m\x1b[Kbeta\x1b[m\x1b[K\n\x1b[01;31m\x1b[Kbeta\x1b[m\x1b[K\n\x1b[01;31m\x1b[Kbeta\x1b[m\x1b[K\n', 0),
     (['-b', 'foo', 'a.txt'], b'0:foo bar foo\n17:x foo\n38:foofoo end\n49:last foo\n', 0),  # union: foofoo
     (['-b', '-n', 'beta', 'c.txt'], b'1:0:alpha beta gamma\n3:30:\xce\xb2eta \xce\xa9mega \xc3\xbcn\xc3\xafcode beta\n8:66:beta at start and end beta\n', 0),

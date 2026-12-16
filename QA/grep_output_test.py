@@ -27,6 +27,10 @@ FILES = {
  'long.txt': 'SEG' + 'x' * 4200 + '\n' + 'x' * 2100 + 'SEG' + 'x' * 2100 + 'SEG\nshort SEG\n',
  # Overlapping matches of a fixed-length RE.
  'zz.txt': 'zzzz\n' + 'z' * 3000 + '\n',
+ # A nullable, prefix-closed extension of a string (B[^"]{0,200}): a quote
+ # right after B, a match of B within the extension of another.
+ 'ext.txt': 'a EnableCycleCounter xyz" b\nEnableCycleCounter"q EnableCycleCounter z\n'
+            + 'EnableCycleCounter' + 'x' * 190 + 'EnableCycleCounter' + 'y' * 300 + '"z\nnone\n',
 }
 
 # (arguments, standard output, exit status)
@@ -62,6 +66,10 @@ CASES = [
     (['-o', '-b', 'x+S', 'long.txt'], b'4204:' + b'x' * 2100 + b'S\n6307:' + b'x' * 2100 + b'S\n', 0),
     (['-o', '-b', 'z{3}', 'zz.txt'], b'0:zzzz\n5:' + b'z' * 3000 + b'\n', 0),  # union of overlapping matches
     (['--colors=always', 'z{3}', 'zz.txt'], b'\x1b[01;31m\x1b[Kzzzz\x1b[m\n\x1b[01;31m\x1b[K' + b'z' * 3000 + b'\x1b[m\n', 0),
+    (['-o', '-n', '-b', 'EnableCycleCounter[^"]{0,200}', 'ext.txt'],
+     b'1:2:EnableCycleCounter xyz\n2:28:EnableCycleCounter\n2:49:EnableCycleCounter z\n3:70:EnableCycleCounter'
+     + b'x' * 190 + b'EnableCycleCounter' + b'y' * 200 + b'\n', 0),  # union: the second extension continues the first
+    (['-o', 'Counter[ xyz]{0,9}[^y]{0,30}', 'ext.txt'], b'Counter xyz" b\nCounter"q EnableC\nCounter z\nCounterxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx\nCounteryyyyyyyyy\n', 0),
     (['-o', '--colors=always', 'beta', 'c.txt'], b'\x1b[01;31m\x1b[Kbeta\x1b[m\x1b[K\n\x1b[01;31m\x1b[Kbeta\x1b[m\x1b[K\n\x1b[01;31m\x1b[Kbeta\x1b[m\x1b[K\n\x1b[01;31m\x1b[Kbeta\x1b[m\x1b[K\n', 0),
     (['-b', 'foo', 'a.txt'], b'0:foo bar foo\n17:x foo\n38:foofoo end\n49:last foo\n', 0),  # union: foofoo
     (['-b', '-n', 'beta', 'c.txt'], b'1:0:alpha beta gamma\n3:30:\xce\xb2eta \xce\xa9mega \xc3\xbcn\xc3\xafcode beta\n8:66:beta at start and end beta\n', 0),

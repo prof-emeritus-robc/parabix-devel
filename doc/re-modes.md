@@ -139,8 +139,27 @@ an alternative with none may be split by `variableAltPromotion`):
 
 **Spans** (`spanFactoring`, `getSpan` per alternative): named fixed spans
 (`FixedMatchSpansKernel`), chains (`chainSpans`, `ChainCoverage`), unique prefixes
-(`LongestSpan`), length classes, else a minimum-length approximation (partial
-spans). The spans of a repetition `X{m,n}` are those of `X{m}`.
+(`LongestSpan`), length classes, prefix-closed extensions, else a minimum-length
+approximation (partial spans). The spans of a repetition `X{m,n}` are those of
+`X{m}` (for an alternative of the whole RE only: the argument, that windows of
+`m` repetitions cover each match, fails within a sequence).
+
+A **prefix-closed extension** (`nullableExtensionSpans`, `prefixClosedExtension`)
+is a sequence `B X` whose maximal nullable suffix `X` is prefix-closed: every
+prefix of a match of `X` is a match. Such an `X` is built from repetitions with
+a lower bound of 0 of items that each match one position (one code unit,
+outside the UTF-8 indexed mode), under sequence and alternation:
+`EnableCycleCounter[^"]{0,200}`, `\w+=[^;]{0,40}`. Every match of `B` is then a
+match of `B X`, and the matches of `X` from a match end `e` of `B` end at each
+position from `e` to the farthest one, so the spans are those of `B` together
+with the ends of `B X`. No end is paired with a start, so a match of `B` within
+another match's extension needs no special care (`B` need not be a unique
+prefix). Not covered: an `X` with an assertion (a trailing lookahead, `\b`), a
+repeated item of more than one position (`(ab){0,3}`, or `é` in byte mode), and
+a suffix that is not nullable. A general `X` would need the farthest end of `X`
+from each end of `B`, e.g. as the spans of `(?<=B)X′` with `X′` the nonempty
+matches of `X`. A fill from each end of `B` to the next end of `B X` is wrong:
+every end of `B` is itself an end of `B X`.
 
 **Lookaheads.** Zero-width and one-character bodies are compiled inline.
 Longer bodies become named externals: fixed length (read with Pablo

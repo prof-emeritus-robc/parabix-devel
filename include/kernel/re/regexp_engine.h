@@ -839,6 +839,11 @@ protected:
     // the RE has no unique prefix.
     bool uniquePrefixSpans(re::RE * re, kernel::StreamSet * spans);
 
+    // The spans of the matches of a sequence B X whose maximal nullable suffix
+    // X is prefix-closed (see prefixClosedExtension), as the spans of B with
+    // the ends of B X.  Returns false if the RE is not of this form.
+    bool nullableExtensionSpans(re::RE * re, kernel::StreamSet * spans);
+
     // The spans of the matches of a bounded RE, as the union of the spans of
     // its matches of each length (see lengthClasses), each a fixed-length RE.
     // Returns false if the RE has no such classes, or positions are not code

@@ -223,10 +223,11 @@ as `(?&ns:rule)`, or inlined. (`Printer_RE` prints the AST for debugging.)
    errors). icgrep: `(?&RFC3986:URI)` and `IPv6address` as in stage 1, also
    embedded (`host=(?:(?&RFC3986:IPv4address)|\[(?&RFC3986:IPv6address)\])`);
    grepcsv `--field-match --regex='(?&RFC3986:IPv4address)|…'` selects the
-   valid fields. greptest: 359 cases, 0 failures. Open: the branch
-   `abnf-upstream` is local only (pushing it, and guarding it as
-   `cldr-upstream` is guarded by a ruleset and `scripts/CLDR/pre-push`,
-   wait for a decision); the licence of the extracts (below).
+   valid fields. greptest: 359 cases, 0 failures. `abnf-upstream` is
+   pushed and guarded as `cldr-upstream` is: the GitHub ruleset
+   `ABNFUpstreamProtection` (id 29752305) and the pre-push hook
+   `scripts/CLDR/pre-push`, now table-driven over both branches. Open: the
+   licence of the extracts (below).
 3. Case folding by grammar (decision 5), in the inlining pass (Integration).
 4. Byte-alphabet grammars (RFC 3629) and code-point grammars (RFC 8259,
    RFC 3987).

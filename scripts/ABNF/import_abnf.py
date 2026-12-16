@@ -25,8 +25,15 @@
 #      git worktree add ../abnf-upstream-wt abnf-upstream
 #      scripts/ABNF/import_abnf.py ../abnf-upstream-wt
 #      git worktree remove ../abnf-upstream-wt
+#      gh api -X PUT 'repos/{owner}/{repo}/rulesets/29752305' -f enforcement=disabled
 #      git push origin abnf-upstream
+#      gh api -X PUT 'repos/{owner}/{repo}/rulesets/29752305' -f enforcement=active
 #      git merge abnf-upstream
+#
+#  The GitHub ruleset ABNFUpstreamProtection (id 29752305) and the pre-push
+#  hook scripts/CLDR/pre-push keep everything but these imports off
+#  abnf-upstream (see "Protecting abnf-upstream" in
+#  third_party/ietf-abnf/UPSTREAM.md, written from UPSTREAM below).
 
 import datetime
 import hashlib
@@ -119,6 +126,46 @@ of `scripts/ABNF/sources.txt`.
 All local changes:
 
     git diff abnf-upstream -- :/third_party/ietf-abnf
+
+## Protecting abnf-upstream
+
+Two guards keep everything but imports off `abnf-upstream`:
+
+- The GitHub ruleset `ABNFUpstreamProtection` (id 29752305; Settings, Rules,
+  Rulesets) rejects every push to the branch, its deletion and force pushes,
+  with no bypass.  It is disabled only for the push of an import (see
+  Updating).
+- The pre-push hook `scripts/CLDR/pre-push` (which guards `cldr-upstream`
+  too) refuses, before anything is sent, a push to `abnf-upstream` of any
+  commit but an import (a single-parent commit "Import IETF ABNF: ..." that
+  changes only `third_party/ietf-abnf`), and the deletion or rewinding of
+  the branch.  Install it in each clone, from the clone's main checkout (its
+  worktrees share its hooks):
+
+      ln -s "$(git rev-parse --show-toplevel)/scripts/CLDR/pre-push" \\
+            "$(git rev-parse --git-common-dir)/hooks/pre-push"
+
+  The hook run is the file as it is in the branch checked out.  The ruleset
+  covers clones without the hook, and `git push --no-verify`.
+
+Neither guards a local `abnf-upstream`: a merge onto it shows only when its
+push is refused.  Put it back, from another branch, with
+
+    git fetch origin
+    git branch -f abnf-upstream origin/abnf-upstream
+
+## Updating
+
+    git worktree add ../abnf-upstream-wt abnf-upstream
+    scripts/ABNF/import_abnf.py ../abnf-upstream-wt [rfc-number ...]
+    git worktree remove ../abnf-upstream-wt
+    gh api -X PUT 'repos/{{owner}}/{{repo}}/rulesets/29752305' -f enforcement=disabled
+    git push origin abnf-upstream
+    gh api -X PUT 'repos/{{owner}}/{{repo}}/rulesets/29752305' -f enforcement=active
+    git merge abnf-upstream
+
+New RFCs are added to `scripts/ABNF/sources.txt` first, on the development
+branch.
 '''
 
 

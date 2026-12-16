@@ -136,7 +136,10 @@ an alternative with none may be split by `variableAltPromotion`):
 5. **length classes** (`lengthClasses`, at most 16 lengths): each class's ends
    shifted back by its length;
 6. **lookahead chain** (`parseLookaheadChain`, `chainFormStarts`): `B* C D* E …`
-   with each star run maximal, right to left; full Unicode indexing;
+   with each star run maximal, right to left; full Unicode indexing; a fixed
+   segment may contain lookbehinds of any length, since its ends are compiled
+   over the whole text (`x+\A{a|bc}q`, whose permutation expands with
+   lookbehinds; `x+a(?<=xa)bcq`);
 7. **reversal** (`reversedStarts`): the ends of the matches of `reverse(R)` in the
    reversed regions, reversed back (§5).
 

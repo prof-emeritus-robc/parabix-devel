@@ -88,7 +88,10 @@ struct LookaheadSegment {
 // One-character lookaheads (?=Y) or (?!Y), for character classes Y, may
 // follow any segment, within the body or at its end: they hold where all of
 // them hold, at the characters of Y or not of Y, and at the end of the text
-// if all are negative.  (A possessive repetition S{lb,}+ followed by B is
+// if all are negative.  Lookbehinds of any length may occur within a fixed
+// segment (as in the expansion of a permutation \A{...}): its ends are
+// compiled over the whole text, where they test the text before them.
+// (A possessive repetition S{lb,}+ followed by B is
 // resolved as S{lb,} (?!S) B, a chain whenever the rest begins with
 // characters of B outside S.)
 // A star segment may also be (s1|s2|...){lb,} (lb <= 1) for a class of strings

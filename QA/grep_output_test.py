@@ -31,6 +31,10 @@ FILES = {
  # right after B, a match of B within the extension of another.
  'ext.txt': 'a EnableCycleCounter xyz" b\nEnableCycleCounter"q EnableCycleCounter z\n'
             + 'EnableCycleCounter' + 'x' * 190 + 'EnableCycleCounter' + 'y' * 300 + '"z\nnone\n',
+ # A star followed by a fixed-length rest with lookbehinds (a lookahead chain):
+ # a permutation \A{...} is expanded with lookbehinds; a lookbehind may reach
+ # back into the star run or before the match.
+ 'perm.txt': 'zxxxabcq zxbcaq xxbcq\nxxaxbcq yxxabcq\nxxxbcq xxxbcxq abcq xq\nxxbcaaq\n',
 }
 
 # (arguments, standard output, exit status)
@@ -70,6 +74,10 @@ CASES = [
      b'1:2:EnableCycleCounter xyz\n2:28:EnableCycleCounter\n2:49:EnableCycleCounter z\n3:70:EnableCycleCounter'
      + b'x' * 190 + b'EnableCycleCounter' + b'y' * 200 + b'\n', 0),  # union: the second extension continues the first
     (['-o', 'Counter[ xyz]{0,9}[^y]{0,30}', 'ext.txt'], b'Counter xyz" b\nCounter"q EnableC\nCounter z\nCounterxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx\nCounteryyyyyyyyy\n', 0),
+    (['-o', '-n', 'x+\\A{a|bc}q', 'perm.txt'], b'1:xxxabcq\n1:xbcaq\n2:xxabcq\n', 0),  # -P: x+(?:abc|bca)q
+    (['-o', '-n', 'x+\\A{x|bc}q', 'perm.txt'], b'1:xxbcq\n3:xxxbcq\n3:xxxbcxq\n', 0),  # -P: x+(?:xbc|bcx)q
+    (['-o', '-n', 'x+a(?<=xa)bcq', 'perm.txt'], b'1:xxxabcq\n2:xxabcq\n', 0),
+    (['-o', '-n', 'x+(?<=yxx)abcq', 'perm.txt'], b'2:xxabcq\n', 0),
     (['-o', '--colors=always', 'beta', 'c.txt'], b'\x1b[01;31m\x1b[Kbeta\x1b[m\x1b[K\n\x1b[01;31m\x1b[Kbeta\x1b[m\x1b[K\n\x1b[01;31m\x1b[Kbeta\x1b[m\x1b[K\n\x1b[01;31m\x1b[Kbeta\x1b[m\x1b[K\n', 0),
     (['-b', 'foo', 'a.txt'], b'0:foo bar foo\n17:x foo\n38:foofoo end\n49:last foo\n', 0),  # union: foofoo
     (['-b', '-n', 'beta', 'c.txt'], b'1:0:alpha beta gamma\n3:30:\xce\xb2eta \xce\xa9mega \xc3\xbcn\xc3\xafcode beta\n8:66:beta at start and end beta\n', 0),

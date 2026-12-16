@@ -742,9 +742,12 @@ CC * resolveCharClass(RE * r) {
 CC * firstCharClass(RE * r) {
     if (CC * cc = resolveCharClass(r)) return cc;
     if (const Seq * seq = dyn_cast<Seq>(r)) {
-        // (Empty Strings have no items: the first item follows them.)
+        // (Empty Strings have no items, and a lookbehind consumes no
+        // character: the first item follows them.)
         auto first = seq->begin();
-        while ((first != seq->end()) && isa<String>(*first) && cast<String>(*first)->empty()) ++first;
+        while ((first != seq->end()) &&
+               ((isa<String>(*first) && cast<String>(*first)->empty()) ||
+                (isa<Assertion>(*first) && (cast<Assertion>(*first)->getKind() == Assertion::Kind::LookBehind)))) ++first;
         if ((first == seq->end()) || (getLengthRange(*first, &cc::Unicode).first == 0)) return nullptr;
         return firstCharClass(*first);
     } else if (const String * s = dyn_cast<String>(r)) {
@@ -1009,6 +1012,14 @@ bool parseLookaheadChain(RE * body, const cc::Alphabet * lengthAlpha, std::vecto
                 continue;
             }
         }
+        // A lookbehind belongs to the fixed segment it is in: the ends of a
+        // fixed segment are compiled over the whole text, where the lookbehind
+        // tests the text before it as in the RE (with no regard to where the
+        // match starts).  A fixed segment must still have a character.
+        if (isa<Assertion>(e) && (cast<Assertion>(e)->getKind() == Assertion::Kind::LookBehind)) {
+            fixed.push_back(e);
+            continue;
+        }
         // One-character lookaheads (?=Y) or (?!Y), which must all hold: a
         // zero-width assertion segment, within the chain or at its end.
         if (isa<Assertion>(e)) {
@@ -1019,6 +1030,8 @@ bool parseLookaheadChain(RE * body, const cc::Alphabet * lengthAlpha, std::vecto
             unsigned j = i;
             for (; j < elems.size() && isa<Assertion>(elems[j]); ++j) {
                 Assertion * const la = cast<Assertion>(elems[j]);
+                // (A lookbehind ends the run: it begins a fixed segment.)
+                if (la->getKind() == Assertion::Kind::LookBehind) break;
                 if (la->getKind() != Assertion::Kind::LookAhead) return false;
                 CC * const Y = resolveCharClass(la->getAsserted());
                 if (Y == nullptr) return false;

@@ -8,6 +8,7 @@ NAME
     re.printer
 SRC
     re_printer.cpp
+    re_syntax_printer.cpp
 DEPS
     re.adt
     unicode.data

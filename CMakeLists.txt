@@ -568,6 +568,7 @@ add_subdirectory(lib/pablo/toolchain)
 add_subdirectory(lib/pablo/compiler)
 add_subdirectory(lib/pablo/bixnum)
 add_subdirectory(lib/pablo/parse)
+add_subdirectory(lib/re/abnf)
 add_subdirectory(lib/re/adt)
 add_subdirectory(lib/re/analysis)
 add_subdirectory(lib/re/cc)
@@ -611,6 +612,7 @@ if (GENERATE_TOOLS)
     add_subdirectory(tools/util)
     add_subdirectory(tools/csv)
     add_subdirectory(tools/ldml)
+    add_subdirectory(tools/abnf)
     # IDISA test tools: not built by default (make idisa_test, make idisa_exerciser)
     add_subdirectory(QA/IDISA_test/tools/idisa_test EXCLUDE_FROM_ALL)
     add_subdirectory(QA/IDISA_test/tools/idisa_exerciser EXCLUDE_FROM_ALL)
@@ -854,6 +856,10 @@ add_test(
 add_test(
   NAME ldml_trules_test
   COMMAND ${BIN_DIR}/ldml_trules --self-test)
+
+add_test(
+  NAME abnf_re_test
+  COMMAND ${BIN_DIR}/abnf_re --self-test)
 
 add_test(
   NAME xlit_engine_test

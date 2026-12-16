@@ -1,0 +1,221 @@
+/*
+ *  Part of the Parabix Project, under the Open Software License 3.0.
+ *  SPDX-License-Identifier: OSL-3.0
+ */
+
+//  abnf_re: ABNF grammars (RFC 5234, RFC 7405) as named regular expressions
+//  (re/abnf/abnf_grammar.h; doc/working/rfc-grammars.md).
+//
+//  abnf_re [--grammar-id=ID] [--octets] [--rule=NAME] [--inline] file
+//      Parse the ABNF of the file and print each rule (or the rule NAME): its
+//      regular expression, in the syntax of icgrep, with the rules it uses as
+//      (?&ID:rule) (with --inline, their definitions in their place), or the
+//      reason it is unavailable.  A rule solved from left- or right-linear
+//      recursion is marked so.  The ID is by default the file name up to its
+//      first dot, in upper case (rfc3986.abnf: RFC3986).  With --octets, the
+//      terminal values are bytes, not codepoints.
+//  abnf_re --core
+//      Print the core rules (RFC 5234 Appendix B.1).
+//  abnf_re --self-test
+//      Run the built-in test cases.
+
+#include <re/abnf/abnf_grammar.h>
+#include <re/adt/adt.h>
+#include <re/printer/re_syntax_printer.h>
+#include <toolchain/toolio.h>
+#include <toolchain/toolchain.h>
+#include <llvm/Support/CommandLine.h>
+#include <algorithm>
+#include <cctype>
+#include <fstream>
+#include <iostream>
+#include <sstream>
+
+using namespace re;
+using namespace re::abnf;
+
+static codegen::OptionCategory ABNF_Options("abnf_re Options", "");
+static llvm::cl::opt<std::string> GrammarID("grammar-id", llvm::cl::desc("The grammar's ID, the namespace of its rules (default: from the file name)"),
+    llvm::cl::cat(ABNF_Options));
+static llvm::cl::opt<bool> Octets("octets", llvm::cl::desc("The terminal values are bytes (default: codepoints)"), llvm::cl::cat(ABNF_Options));
+static llvm::cl::opt<std::string> RuleName("rule", llvm::cl::desc("Print only this rule"), llvm::cl::cat(ABNF_Options));
+static llvm::cl::opt<bool> Inline("inline", llvm::cl::desc("Print the definitions of the rules used in place of their names"),
+    llvm::cl::cat(ABNF_Options));
+static llvm::cl::opt<bool> Core("core", llvm::cl::desc("Print the core rules of RFC 5234 Appendix B.1"), llvm::cl::cat(ABNF_Options));
+static llvm::cl::opt<bool> SelfTest("self-test", llvm::cl::desc("Run the built-in test cases"), llvm::cl::cat(ABNF_Options));
+static llvm::cl::list<std::string> Files(llvm::cl::Positional, llvm::cl::desc("<file>"), llvm::cl::ZeroOrMore, llvm::cl::cat(ABNF_Options));
+static toolio::RegisterOutputOptions OutputOptions;
+static codegen::ToolWithoutJIT WithoutJIT;
+
+// The rule's regular expression, or "unavailable: reason".
+static std::string ruleText(const Rule & r, bool inlineRules) {
+    if (r.status == Rule::Status::Unavailable) return "unavailable: " + r.reason;
+    SyntaxPrinterOptions options;
+    options.inlineGrammarRules = inlineRules;
+    return printRegexSyntax(r.name->getDefinition(), options);
+}
+
+static std::string ruleLine(const Rule & r, bool inlineRules) {
+    std::string line = r.spelling;
+    if (r.status == Rule::Status::Unavailable) {
+        line += ": " + ruleText(r, inlineRules);
+    } else {
+        line += " = " + ruleText(r, inlineRules);
+        if (r.status == Rule::Status::RightLinear) line += "    ; right-linear recursion, solved";
+        if (r.status == Rule::Status::LeftLinear) line += "    ; left-linear recursion, solved";
+    }
+    return line;
+}
+
+static int printGrammar(const Grammar & g, const std::string & ruleName, bool inlineRules) {
+    std::ostream & out = toolio::stream();
+    if (!ruleName.empty()) {
+        const Rule * r = g.lookup(ruleName);
+        if (r == nullptr) {
+            std::cerr << toolio::programName() << ": no rule " << ruleName << " in " << g.id() << "\n";
+            return 1;
+        }
+        out << ruleLine(*r, inlineRules) << "\n";
+        return 0;
+    }
+    unsigned unavailable = 0;
+    for (const auto & r : g.rules()) {
+        out << ruleLine(*r, inlineRules) << "\n";
+        if (r->status == Rule::Status::Unavailable) ++unavailable;
+    }
+    out << "# " << g.id() << ": " << g.rules().size() << " rules, " << unavailable << " unavailable\n";
+    return 0;
+}
+
+// The test cases: a grammar (ID T, codepoints unless octets), a rule and its
+// text (ruleText), or the first parse error ("line N: message").
+struct TestCase {
+    const char * grammar;
+    const char * rule;
+    const char * expected;
+    bool octets;
+    bool inlineRules;
+};
+
+static const TestCase testCases[] = {
+    // Terminals
+    {"a = \"x\" / %x30-39", "a", "[Xx]|[0-9]", false, false},
+    {"a = %s\"Ab\" \"-\" %x41.42", "a", "Ab-AB", false, false},
+    {"a = %i\"Ab\" \"1a\"", "a", "[Aa][Bb]1[Aa]", false, false},
+    {"a = %d65 %b1000010 %X43", "a", "ABC", false, false},
+    {"a = \"\" \"x\"", "a", "[Xx]", false, false},
+    {"a = %x20 \"(\" %x7F", "a", "\\x{20}\\(\\x{7F}", false, false},
+    {"a = %x2D / %x5D / %x41", "a", "-|\\]|A", false, false},
+    {"a = %x2D-2E / %x5B-5E", "a", "[\\-.]|[\\[-\\^]", false, false},
+    // Octets
+    {"a = %xC2-DF %x80-BF", "a", "[\\x{C2}-\\x{DF}][\\x{80}-\\x{BF}]", true, false},
+    {"a = %xC2.A9", "a", "\\x{C2}\\x{A9}", true, false},
+    // Repetitions, options, groups
+    {"a = 2*3\"x\" *DIGIT 1*\"y\" [ \"z\" ] 4\"w\"", "a", "[Xx]{2,3}(?&RFC5234:DIGIT)*[Yy]+[Zz]?[Ww]{4}", false, false},
+    {"a = *2( \"x\" / \"y\" ) 3*\"z\"", "a", "(?:[Xx]|[Yy]){0,2}[Zz]{3,}", false, false},
+    {"a = 2( \"xy\" )", "a", "(?:[Xx][Yy]){2}", false, false},
+    {"a = 0<anything>", "a", "(?:)", false, false},
+    // References, case-insensitive names, core rules, =/
+    {"a = b B\nb = \"x\"", "A", "(?&T:b)(?&T:b)", false, false},
+    {"a = b B\nb = \"x\"", "a", "[Xx][Xx]", false, true},
+    {"a = ALPHA / digit", "a", "(?&RFC5234:ALPHA)|(?&RFC5234:DIGIT)", false, false},
+    {"a = HEXDIG", "a", "[0-9]|[Aa]|[Bb]|[Cc]|[Dd]|[Ee]|[Ff]", false, true},
+    {"a = \"x\"\na =/ \"y\" / \"z\"", "a", "[Xx]|[Yy]|[Zz]", false, false},
+    {"a =/ \"y\"\na = \"x\"", "a", "[Xx]|[Yy]", false, false},
+    {"a = \"x\" ; a comment \"\n    / \"y\" ; another\n\n  b = \"z\"", "a", "[Xx]|[Yy]", false, false},
+    {"a = <prose; with a semicolon> / \"y\"", "a", "unavailable: defined in prose: <prose; with a semicolon>", false, false},
+    // Recursion
+    {"list = \"a\" list / \"b\"", "list", "[Aa]*[Bb]", false, false},
+    {"list = list \",\" item / item\nitem = DIGIT", "list", "(?&T:item)(?:,(?&T:item))*", false, false},
+    {"a = \"x\" [a]", "a", "[Xx]*[Xx]", false, false},
+    {"Abc = \"x\" / \"y\" aBC", "abc", "[Yy]*[Xx]", false, false},
+    {"a = \"x\" b / \"y\"\nb = \"z\" a", "b", "(?:[Zz][Xx])*[Zz][Yy]", false, false},
+    {"a = \"x\" b / \"y\"\nb = \"z\" a", "a", "[Yy]|[Xx](?&T:b)", false, false},
+    {"a = a", "a", "[^\\x{0}-\\x{10FFFF}]", false, false},
+    {"p = \"(\" p \")\" / \"x\"", "p", "unavailable: recursion p → p is neither left- nor right-linear", false, false},
+    {"p = \"x\" p / p \"y\" / \"z\"", "p", "unavailable: recursion p → p is neither left- nor right-linear", false, false},
+    {"q = p \"!\"\np = \"(\" p \")\" / \"x\"", "q",
+     "unavailable: depends on T:p: recursion p → p is neither left- nor right-linear", false, false},
+    {"r = q\nq = p \"!\"\np = \"(\" c \")\" / \"x\"\nc = p / \"y\"", "r",
+     "unavailable: depends on T:q, unavailable through T:p: recursion p → c → p is neither left- nor right-linear", false, false},
+    {"p = \"(\" c \")\" / \"x\"\nc = p / \"y\"", "c",
+     "unavailable: depends on T:p: recursion p → c → p is neither left- nor right-linear", false, false},
+    {"a = b", "a", "unavailable: uses the undefined rule b", false, false},
+    {"a = b / \"x\" a\nc = a", "c", "unavailable: depends on T:a: uses the undefined rule b", false, false},
+    // Parse errors
+    {"a = \"x\"\na = \"y\"", "a", "line 2: rule a defined again (first on line 1); use =/ to add alternatives", false, false},
+    {"a = \"x", "a", "line 1: a: quoted string without its closing quote", false, false},
+    {"a = 3*2\"x\"", "a", "line 1: a: repetition 3*2: the minimum exceeds the maximum", false, false},
+    {"a = %x41-30", "a", "line 1: a: range with its end before its start", false, false},
+    {"a = %x100", "a", "line 1: a: value above the grammar's alphabet (octets)", true, false},
+    {"  junk\na = \"x\"", "a", "line 1: text before the first rule: junk", false, false},
+    {"a = \"x\"\n\n  / ( \"y\"", "a", "line 3: a: missing )", false, false},
+    {"a = \"x\" /", "a", "line 1: a: an element is missing", false, false},
+    {"a = 2 \"x\"", "a", "line 1: a: whitespace between a repetition count and its element", false, false},
+    {"a = \"x\" # \"y\"", "a", "line 1: a: unexpected character #", false, false},
+};
+
+static int runSelfTest() {
+    unsigned failures = 0;
+    for (const TestCase & t : testCases) {
+        std::string actual;
+        try {
+            const auto g = Grammar::parse("T", t.grammar, t.octets ? TerminalAlphabet::Octets : TerminalAlphabet::Codepoints);
+            const Rule * r = g->lookup(t.rule);
+            actual = r ? ruleText(*r, t.inlineRules) : std::string("no rule ") + t.rule;
+        } catch (const ParseErrors & e) {
+            actual = "line " + std::to_string(e.errors().front().line) + ": " + e.errors().front().message;
+        }
+        if (actual != t.expected) {
+            ++failures;
+            std::cerr << "FAIL: " << t.grammar << "\n  rule " << t.rule << "\n  expected: " << t.expected
+                      << "\n  actual:   " << actual << "\n";
+        }
+    }
+    const size_t n = sizeof(testCases) / sizeof(testCases[0]);
+    toolio::stream() << (n - failures) << " of " << n << " test cases passed\n";
+    return failures ? 1 : 0;
+}
+
+static std::string defaultID(const std::string & path) {
+    std::string base = path.substr(path.find_last_of('/') + 1);
+    base = base.substr(0, base.find('.'));
+    std::transform(base.begin(), base.end(), base.begin(), [](unsigned char c) {return std::toupper(c);});
+    return base;
+}
+
+static int run() {
+    if (SelfTest) return runSelfTest();
+    const TerminalAlphabet alphabet = Octets ? TerminalAlphabet::Octets : TerminalAlphabet::Codepoints;
+    if (Core) return printGrammar(Grammar::coreRules(alphabet), RuleName, Inline);
+    if (Files.size() != 1) {
+        std::cerr << toolio::programName() << ": one ABNF file expected (see --help)\n";
+        return 2;
+    }
+    const std::string path = Files.front();
+    std::ifstream in(path);
+    if (!in) {
+        std::cerr << toolio::programName() << ": cannot read " << path << "\n";
+        return 2;
+    }
+    std::stringstream text;
+    text << in.rdbuf();
+    const std::string id = GrammarID.empty() ? defaultID(path) : std::string(GrammarID);
+    try {
+        const auto g = Grammar::parse(id, text.str(), alphabet);
+        return printGrammar(*g, RuleName, Inline);
+    } catch (const ParseErrors & e) {
+        for (const ParseError & err : e.errors()) {
+            std::cerr << path << ":" << err.line << ": " << err.message << "\n";
+        }
+        return 1;
+    }
+}
+
+int main(int argc, char * argv[]) {
+    codegen::ParseCommandLineOptions(argc, argv, {&ABNF_Options, &toolio::InputOutputOptions},
+                                     "Translate the rules of an ABNF grammar to regular expressions.", 2);
+    if (!toolio::openOutput()) return 2;
+    const int status = run();
+    return toolio::finishOutput() ? status : 2;
+}

@@ -1,6 +1,8 @@
 # Working plan: RFC ABNF grammars as named regular expressions
 
-Status: plan, 2026-12-16 (branch `RFC-regex`); nothing implemented yet.
+Status: plan, 2026-12-16 (branch `RFC-regex`). Stage 1 done: module
+`re.abnf`, the regex-syntax printer in `re.printer`, and `abnf_re` (results
+under Stages).
 When the work is done, fold the design, the decisions and the open work into a
 summary document (`doc/abnf-grammars.md`, plus a section of
 `doc/parabix-regex.md` for the syntax) and remove this plan (see CLAUDE.md,
@@ -45,15 +47,17 @@ fixes, below) and from later RFCs, which have their own numbers.
      its alternative), or all left-linear: solved by Arden's lemma (state
      elimination) into an iterative RE. This covers single-rule leftmost or
      rightmost recursion and mutual linear recursion.
-   - **Self-embedding** (any other cycle, e.g. RFC 5322 `comment` through
-     `ccontent`, JSON `value`): **the rule is unavailable**, with a stated
-     reason naming the cycle ("self-embedding: comment → ccontent →
-     comment"). Every rule that depends on an unavailable rule is unavailable
-     too, and its reason names the rule it depends on ("depends on
-     RFC5322:CFWS, unavailable: self-embedding …"). Use of an unavailable
-     rule is a parse-time error carrying the reason. A depth-bounded
-     approximation is not offered by default; it is an open question
-     (below).
+   - **Any other cycle** (self-embedding recursion, e.g. RFC 5322 `comment`
+     through `ccontent`, JSON `value`, and cycles mixing left and right
+     recursion): **the rule is unavailable**, with a stated reason naming
+     the cycle ("recursion alternation → concatenation → repetition →
+     element → group → alternation is neither left- nor right-linear").
+     Every rule that depends on an unavailable rule is unavailable too, and
+     its reason names the rule it depends on and the root cause ("depends on
+     RFC5234:rule, unavailable through RFC5234:alternation: recursion …").
+     Use of an unavailable rule is a parse-time error carrying the reason.
+     A depth-bounded approximation is not offered by default; it is an open
+     question (below).
 4. **Case-insensitive strings are expanded, not wrapped in `(?i:`.** ABNF
    `"…"` strings are ASCII case-insensitive (RFC 5234 §2.3), and `%i"…"`
    too; `%s"…"` is case-sensitive (RFC 7405). `"http"` becomes
@@ -105,14 +109,20 @@ fixes, below) and from later RFCs, which have their own numbers.
 
 ## Code: module `re.abnf` (`lib/re/abnf`, `include/re/abnf`)
 
-- **`ABNF_Parser`** (RFC 5234 + RFC 7405), building `re::RE` directly:
+The header comment of `include/re/abnf/abnf_grammar.h` is the specification.
+The REs are built with the raw constructors (`Seq::Create`, `Alt::Create`,
+`Rep::Create`), as the regular expression parser builds its ASTs, so that a
+rule keeps the structure of the grammar; simplification is left to the
+regular expression passes, which may need adjusting for these ASTs (stage 2).
+
+- **Parser** (`GrammarParser`, RFC 5234 + RFC 7405), building `re::RE` directly:
   concatenation → `Seq`; `/` → `Alt`; `n*m`, `*`, `[ ]` → `Rep`;
   `%x41-5A`, `%x61.62` → CCs / `String` of the grammar's alphabet; `"…"` →
   sequence of two-case ASCII CCs; `%s"…"` → `String`; rule reference →
   `Name("RFCnnnn", rule)` marked as a grammar reference; prose-val →
   unresolved. `=/` alternatives are merged before analysis. Errors are
   collected and reported together, as `ldml::TransformRuleParseErrors` does.
-- **`GrammarAnalysis`**: the reference graph; strongly connected components
+- **Analysis** (`Grammar::analyze`): the reference graph; strongly connected components
   (Tarjan); classification of each component as acyclic, right-linear,
   left-linear or self-embedding; Arden elimination for the linear ones;
   definitions set on the Names; unavailable rules with their reasons,
@@ -155,6 +165,13 @@ fixes, below) and from later RFCs, which have their own numbers.
   (`lib/kernel/re/regexp_engine.cpp`), the externalization of Names as
   `ExternalStream`s, and `toUTF8` over byte-alphabet definitions.
 
+## Printing
+
+`printRegexSyntax` (`include/re/printer/re_syntax_printer.h`, module
+`re.printer`) prints an RE in the parser's syntax, as built (raw Seqs and
+Alts unsimplified, groups only where precedence needs them): a grammar Name
+as `(?&ns:rule)`, or inlined. (`Printer_RE` prints the AST for debugging.)
+
 ## Tool and tests
 
 - **`abnf_re`** (`tools/abnf`), modelled on `ldml_trules`: list a grammar's
@@ -174,7 +191,14 @@ fixes, below) and from later RFCs, which have their own numbers.
 ## Stages
 
 1. ABNF parser and analysis, `abnf_re` listing rules and translations; RFC 5234
-   core rules and RFC 3986.
+   core rules and RFC 3986. **Done.** `abnf_re --self-test` (ctest
+   `abnf_re_test`) has 46 cases. RFC 3986 Appendix A: all 36 rules
+   translated; with `--inline`, `URI` matches the URIs of §1.1.2 and none of
+   eight invalid ones, `IPv6address` exactly the valid forms, as GNU grep -P
+   does with the same patterns. RFC 5234 §4 (the ABNF of ABNF): 12 of 21
+   rules, the other 9 unavailable through the cycle `alternation → … → group
+   → alternation`. Open for stage 2: the core rules are built once per
+   alphabet, as two sets of Names with the same full names.
 2. Registry, data directory, imports; `(?&…)` in the parser;
    `resolveGrammarNames`; greptest cases.
 3. Case folding by grammar (decision 5).

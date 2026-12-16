@@ -1,0 +1,5 @@
+# The ABNF imported into third_party/ietf-abnf by scripts/ABNF/import_abnf.py:
+# an RFC number, then the headings of its sections holding the ABNF, as they
+# begin the heading line of the RFC text.
+3986    "Appendix A."
+5234    "4." "B.1."

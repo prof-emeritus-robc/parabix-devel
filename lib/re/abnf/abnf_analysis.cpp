@@ -206,6 +206,11 @@ void Grammar::analyze() {
             const auto f = index.find(name);
             if (f != index.end()) {
                 if (std::find(refs[i].begin(), refs[i].end(), f->second) == refs[i].end()) refs[i].push_back(f->second);
+            } else if (ownCause[i].empty() && mImported.count(name)) {
+                const Import & im = mImported.at(name);
+                if (im.rule->status == Rule::Status::Unavailable) {
+                    ownCause[i] = "depends on " + im.grammar->fullName(*im.rule) + ": " + im.rule->reason;
+                }
             } else if (ownCause[i].empty() && prose.count(name)) {
                 ownCause[i] = "defined in prose: " + name->getName();
             } else if (ownCause[i].empty() && undefined.count(name)) {

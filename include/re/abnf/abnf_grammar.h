@@ -59,8 +59,9 @@ class Name;
 //  - Any other cycle (self-embedding recursion, such as RFC 5322's comment,
 //    and cycles mixing left and right recursion) leaves its rules unavailable,
 //    with the cycle as the reason.
-//  A rule using an unavailable rule, or an undefined name, is unavailable too;
-//  its reason names the rule it uses and the root cause.
+//  A rule using an unavailable rule (its own or an imported one), or an
+//  undefined name, is unavailable too; its reason names the rule it uses and
+//  the root cause.
 
 namespace re {
 namespace abnf {
@@ -97,12 +98,23 @@ private:
     std::vector<ParseError> mErrors;
 };
 
+class Grammar;
+
+// A rule used from another grammar.
+struct Import {
+    const Grammar * grammar;
+    const Rule * rule;
+};
+
 class Grammar {
 public:
     // Parses and analyzes the ABNF text of the grammar named id (RFC3986).
-    // Throws ParseErrors.
+    // imports: the rules used from other grammars, by lower-cased name.  A
+    // name is looked for among the grammar's own rules, then the imports, then
+    // the core rules.  Throws ParseErrors.
     static std::unique_ptr<Grammar> parse(const std::string & id, const std::string & text,
-                                          TerminalAlphabet alphabet = TerminalAlphabet::Codepoints);
+                                          TerminalAlphabet alphabet = TerminalAlphabet::Codepoints,
+                                          const std::map<std::string, Import> & imports = {});
     // The core rules of RFC 5234 Appendix B.1, as the grammar RFC5234.
     static const Grammar & coreRules(TerminalAlphabet alphabet);
     static const char * const CoreID;
@@ -121,13 +133,16 @@ private:
     friend class GrammarParser;
     // core: the grammar of the core rules, or nullptr for the core rules themselves.
     static std::unique_ptr<Grammar> build(const std::string & id, const std::string & text, TerminalAlphabet alphabet,
-                                          const Grammar * core);
+                                          const Grammar * core, const std::map<std::string, Import> & imports);
     // Sets the definitions of the rules, or their reasons (abnf_analysis.cpp).
     void analyze();
 
     const std::string mID;
     const TerminalAlphabet mAlphabet;
     const Grammar * mCore = nullptr;
+    std::map<std::string, Import> mImports;
+    // The Names of the imported rules used, with their rules.
+    std::map<const Name *, Import> mImported;
     std::vector<std::unique_ptr<Rule>> mRules;
     std::map<std::string, Rule *> mIndex;          // lower-cased name -> rule
     // Names used but defined neither here nor in the core rules: lower-cased

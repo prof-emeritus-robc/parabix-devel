@@ -1,8 +1,9 @@
 # Working plan: RFC ABNF grammars as named regular expressions
 
-Status: plan, 2026-12-16 (branch `RFC-regex`). Stage 1 done: module
-`re.abnf`, the regex-syntax printer in `re.printer`, and `abnf_re` (results
-under Stages).
+Status: plan, 2026-12-16 (branch `RFC-regex`). Stages 1 and 2 done: module
+`re.abnf` (grammars, registry), the regex-syntax printer in `re.printer`,
+`abnf_re`, `(?&ID:rule)` in the parser, the data of RFC 3986 and RFC 5234
+(results under Stages).
 When the work is done, fold the design, the decisions and the open work into a
 summary document (`doc/abnf-grammars.md`, plus a section of
 `doc/parabix-regex.md` for the syntax) and remove this plan (see CLAUDE.md,
@@ -89,23 +90,28 @@ fixes, below) and from later RFCs, which have their own numbers.
 
 ## Data: `third_party/ietf-abnf/`
 
-- `rfcNNNN.abnf`: the ABNF of the RFC, extracted. RFCs in the v3 XML format
-  (RFC 8650 on) have `<sourcecode type="abnf">`; older text RFCs need page
-  headers and footers removed (an existing extractor such as Bill Fenner's
-  `aex`, or a script in `scripts/ABNF/`).
-- `rfcNNNN.manifest` (format to be chosen): what the RFC states in prose and
-  the extract cannot carry:
-  - imports: `rule = RFCmmmm:rule` (RFC 9110 takes `URI-reference`,
-    `absolute-URI`, … from RFC 3986); the RFC 5234 Appendix B core rules are
-    imported implicitly by every grammar;
-  - alphabet (`octets`/`codepoints`) and case folding (`ascii`);
-  - dialect extensions (RFC 9110 §5.6.1 `#rule` lists);
-  - definitions replacing `<prose-val>` rules; a prose rule without one is
-    unavailable ("defined in prose").
-- `UPSTREAM.md`: the source and date of each extract.
-- Installed as `<datadir>/parabix/abnf`; found as
-  `ldml::defaultTransformDirectory()` finds the CLDR data:
-  `$PARABIX_ABNF_DIR`, else the installed data, else the source tree.
+- `rfcNNNN.abnf`: the ABNF of the RFC, extracted from the plain-text RFC by
+  `scripts/ABNF/import_abnf.py` (its header comment says how), from the
+  sections listed in `scripts/ABNF/sources.txt`. The script commits on a
+  worktree of `abnf-upstream`, as `scripts/CLDR/import_cldr.sh` does for
+  `cldr-upstream`. RFCs in the v3 XML format (RFC 8650 on) also have
+  `<sourcecode type="abnf">`; the script reads only the text format so far.
+- `rfcNNNN.manifest` (written on the development branches, not imported):
+  what the RFC states in prose and the extract cannot carry, one directive
+  per line (`#` comments):
+  - `alphabet codepoints|octets` (default codepoints);
+  - `import RFCmmmm rule ...`: rules used from another grammar, by the same
+    names. The RFC 5234 Appendix B.1 core rules are imported implicitly by
+    every grammar;
+  - to come: dialect extensions (RFC 9110 §5.6.1 `#rule` lists), and
+    definitions replacing `<prose-val>` rules (a prose rule without one is
+    unavailable, "defined in prose").
+- `UPSTREAM.md` (written by the script): for each file its RFC, sections,
+  source, SHA-256 of the source text and date of retrieval.
+- Installed as `<datadir>/parabix/abnf` (runtime component); found by
+  `re::abnf::defaultGrammarDirectory()`: `$PARABIX_ABNF_DIR`, else the
+  installed data (in a build tree, the link `<build>/share/parabix/abnf` to
+  the source tree's), else the source tree.
 
 ## Code: module `re.abnf` (`lib/re/abnf`, `include/re/abnf`)
 
@@ -113,7 +119,7 @@ The header comment of `include/re/abnf/abnf_grammar.h` is the specification.
 The REs are built with the raw constructors (`Seq::Create`, `Alt::Create`,
 `Rep::Create`), as the regular expression parser builds its ASTs, so that a
 rule keeps the structure of the grammar; simplification is left to the
-regular expression passes, which may need adjusting for these ASTs (stage 2).
+regular expression passes (see Integration).
 
 - **Parser** (`GrammarParser`, RFC 5234 + RFC 7405), building `re::RE` directly:
   concatenation → `Seq`; `/` → `Alt`; `n*m`, `*`, `[ ]` → `Rep`;
@@ -127,43 +133,51 @@ regular expression passes, which may need adjusting for these ASTs (stage 2).
   left-linear or self-embedding; Arden elimination for the linear ones;
   definitions set on the Names; unavailable rules with their reasons,
   propagated to the rules depending on them.
-- **`GrammarRegistry`**: keyed by grammar ID (`RFCnnnn`; the key leaves room
-  for other sources later, e.g. W3C EBNF productions or ECMA-404); loads a
-  grammar and its imports on first lookup; `lookup(ns, rule)` returns the
-  Name or the reason it is unavailable.
+- **`GrammarRegistry`** (`include/re/abnf/abnf_registry.h`): keyed by grammar
+  ID (`RFCnnnn`, any case; the key leaves room for other sources later, e.g.
+  W3C EBNF productions or ECMA-404); loads a grammar, its manifest and the
+  grammars it imports from on first use, under a mutex. Errors (parse errors,
+  manifest errors, missing imports, import cycles, differing alphabets) are
+  `GrammarError`s, remembered per ID. `GrammarRegistry::global()` serves the
+  default directory; tests add grammars as text.
 
 ## Integration
 
-- **Parser** (`lib/re/parse/parser.cpp`, `RE_Parser::parse_group`):
-  `accept('&')`, read `ns:rule` up to `)`, create the Name with
-  `createName(ns, rule)` and mark it a grammar reference. `re::Name` uses its
-  namespace field also for property names (`makeName(prop, value)`), so
-  the mark must be explicit: a flag beside `NameFlags::External`.
-- **Resolution**: a pass `resolveGrammarNames` first in
-  `resolveModesAndExternalSymbols` (`lib/re/unicode/regex_passes.cpp`),
-  before `validateNamesDefined`; it attaches each grammar Name's definition
-  from the registry, or fails with the rule's reason.
-- **Case folding** (`lib/re/unicode/casing.cpp`,
-  `ResolveCaseInsensitiveMode`):
-  - replace `bool inCaseInsensitiveMode` by a folding policy (`None`,
-    `Unicode`, `ASCII`); `transformGroup` sets `Unicode` or `None` as now;
-  - `transformName` on a grammar Name, under a policy other than `None`,
-    transforms the definition under the grammar's folding, then restores the
-    policy;
-  - `transformCC` builds the folded CC in the CC's own alphabet (today
-    `makeCC(caseInsensitize(*cc))` rebuilds it as a Unicode set, which would
-    turn a byte grammar's CCs into code-point CCs); Unicode folding of a byte
-    CC is an error;
-  - the folded copy is named by its folding (`ns:rule/i` for a grammar's own
-    folding; a distinct suffix for any other), so that an externalized
-    stream's kernel name, the object cache key, encodes it;
-  - one folded copy per Name, so shared core rules (`ALPHA`, `DIGIT`) keep
-    the AST a DAG.
-- **Other passes that rebuild namespaced Names**, to be checked in all three
-  index modes (byte, UTF-8 indexed, Unicode indexed), as CLAUDE.md asks for
-  every new pass: `CodeUnitMultiplexer::transformName`
-  (`lib/kernel/re/regexp_engine.cpp`), the externalization of Names as
-  `ExternalStream`s, and `toUTF8` over byte-alphabet definitions.
+The first plan kept grammar Names in the AST through the passes. The passes
+do not allow it: `RE_Transformer` leaves a Name as a leaf by default
+(`NameTransformationMode::None`; Names stand for properties and external
+streams with CC definitions), so a grammar rule's definition would miss
+`resolveRanges`, `toUTF8` and the others, and `RE_Simplifier::transformName`
+sets a Name's definition in place, which would change the registry's Names,
+shared by every regular expression of the process. So:
+
+- **Parser** (`RE_Parser::parse_grammar_rule`, after `(?&` in
+  `parse_group`): reads `ID:rule` and looks it up in
+  `GrammarRegistry::global()`. An unknown grammar, an unknown rule, an
+  unavailable rule (with its reason), a grammar error or an octet grammar is
+  a `ParseFailure`. The result is the rule's Name (marked
+  `Name::isGrammarRule`). `re.parse` depends on `re.abnf`.
+- **Inlining**: `inlineGrammarRules` (`re.transforms`), the first pass of
+  `resolveModesAndExternalSymbols`, replaces each grammar Name by its
+  definition, the rules it uses in turn; each rule's definition is
+  transformed once and shared by its uses, so the RE stays a DAG. After it,
+  no pass sees a grammar Name. (`-ShowREs` shows the parser's RE with the
+  definitions, as `Printer_RE` prints any defined Name.)
+- **Case folding** (stage 3) moves to the inlining pass: it tracks the
+  case-insensitive Groups as `ResolveCaseInsensitiveMode` does; within one,
+  it folds an inlined definition by the grammar's folding (ASCII for ABNF),
+  in the CCs' own alphabet, and wraps it in a `(?-i:` Group, so that the
+  Unicode folding of `resolveCaseInsensitiveMode` leaves it as it is. The
+  folded and unfolded forms of a rule are cached separately.
+- **Index modes**: with the rules inlined, the modes see ordinary REs.
+  `URI` and `IPv6address` give the same results in byte mode, UTF-8-indexed
+  mode (`-UnicodeIndexing`) and Unicode-indexed mode (`-UnicodeIndexing
+  -UnicodeBasisMode`).
+- **A bug found**: `x{0}` in an alternation (`a|b{0}`) failed with "lower
+  bound cannot exceed upper bound" (`makeAlt` and `ZeroBoundElimination`
+  rewrote `x{0,n}` as `ε | x{1,n}` also for n = 0), in the installed icgrep
+  too; RFC 3986's `path-empty = 0<pchar>` met it. Fixed; greptest cases on
+  the data file `zero_repetition`.
 
 ## Printing
 
@@ -179,8 +193,10 @@ as `(?&ns:rule)`, or inlined. (`Printer_RE` prints the AST for debugging.)
   prose); print a rule's translation; `--self-test` runs case tables in the
   tool's source (ctest `abnf_re_test`).
 - **greptest cases** (`QA/greptest.xml`) from the RFCs' own examples: URIs of
-  RFC 3986 §1.1.2, IPv6 forms of RFC 4291 §2.2, addresses of RFC 5322
-  Appendix A (where available); unavailable rules give the stated error.
+  RFC 3986 §1.1.2 (done), IPv6 forms (done, in all three index modes), and to
+  come IPv6 forms of RFC 4291 §2.2 and addresses of RFC 5322 Appendix A
+  (where available). The errors (unknown grammar or rule, unavailable rule)
+  are checked by hand: greptest has no error cases.
 - **Case folding**: `icgrep -i -x '(?&RFC3986:scheme)'` matches `HTTP` and not
   `Kttp`; a `%s` rule gains the other case under `-i` and not without
   it; an RFC 3629 rule under `-i` still compiles over bytes.
@@ -199,9 +215,19 @@ as `(?&ns:rule)`, or inlined. (`Printer_RE` prints the AST for debugging.)
    rules, the other 9 unavailable through the cycle `alternation → … → group
    → alternation`. Open for stage 2: the core rules are built once per
    alphabet, as two sets of Names with the same full names.
-2. Registry, data directory, imports; `(?&…)` in the parser;
-   `resolveGrammarNames`; greptest cases.
-3. Case folding by grammar (decision 5).
+2. Registry, data directory, imports; `(?&…)` in the parser; inlining pass;
+   greptest cases. **Done.** `abnf_re` takes a grammar ID as well as a file
+   (`abnf_re RFC3986`), lists the directory's grammars (`--grammars`), and
+   its self-test has 58 cases (12 of the registry: imports, unavailable
+   imported rules, missing imports, import cycles, alphabets, manifest
+   errors). icgrep: `(?&RFC3986:URI)` and `IPv6address` as in stage 1, also
+   embedded (`host=(?:(?&RFC3986:IPv4address)|\[(?&RFC3986:IPv6address)\])`);
+   grepcsv `--field-match --regex='(?&RFC3986:IPv4address)|…'` selects the
+   valid fields. greptest: 359 cases, 0 failures. Open: the branch
+   `abnf-upstream` is local only (pushing it, and guarding it as
+   `cldr-upstream` is guarded by a ruleset and `scripts/CLDR/pre-push`,
+   wait for a decision); the licence of the extracts (below).
+3. Case folding by grammar (decision 5), in the inlining pass (Integration).
 4. Byte-alphabet grammars (RFC 3629) and code-point grammars (RFC 8259,
    RFC 3987).
 5. More grammars: RFC 4291, RFC 5322 (to measure how much self-embedding
@@ -220,6 +246,11 @@ as `(?&ns:rule)`, or inlined. (`Printer_RE` prints the AST for debugging.)
   containing `CRLF` cannot match in line mode. The documentation will say that
   grammar rules describe whole tokens, for `-x`, grepcsv fields or explicit
   delimiters; whether a tool should warn is open.
-- **Manifest format** and the extraction script for text-format RFCs.
+- **The licence of the extracts.** The IETF Trust Legal Provisions license
+  Code Components of IETF documents (ABNF among them) under the Simplified
+  BSD License; whether that covers RFCs published before 10 November 2008
+  (RFC 3986, RFC 5234) is to be checked before the data is distributed.
+- **Extraction from v3 XML RFCs** (`<sourcecode type="abnf">`), for RFCs whose
+  text format the script reads badly.
 - **A user-level ASCII-only case-insensitive flag** (in the manner of Perl's
   `/aa`), which decision 5's folding policy would make cheap.

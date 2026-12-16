@@ -166,6 +166,11 @@ Name * GrammarParser::reference(const std::string & spelling) {
     const std::string key = lowerCase(spelling);
     const auto f = mGrammar.mIndex.find(key);
     if (f != mGrammar.mIndex.end()) return f->second->name;
+    const auto i = mGrammar.mImports.find(key);
+    if (i != mGrammar.mImports.end()) {
+        mGrammar.mImported.emplace(i->second.rule->name, i->second);
+        return i->second.rule->name;
+    }
     if (mGrammar.mCore) {
         if (const Rule * core = mGrammar.mCore->lookup(key)) return core->name;
     }
@@ -449,22 +454,24 @@ void GrammarParser::parse(const std::string & text) {
 }
 
 std::unique_ptr<Grammar> Grammar::build(const std::string & id, const std::string & text, const TerminalAlphabet alphabet,
-                                        const Grammar * core) {
+                                        const Grammar * core, const std::map<std::string, Import> & imports) {
     std::unique_ptr<Grammar> g(new Grammar(id, alphabet));
     g->mCore = core;
+    g->mImports = imports;
     GrammarParser(*g).parse(text);
     g->analyze();
     return g;
 }
 
-std::unique_ptr<Grammar> Grammar::parse(const std::string & id, const std::string & text, const TerminalAlphabet alphabet) {
-    return build(id, text, alphabet, &coreRules(alphabet));
+std::unique_ptr<Grammar> Grammar::parse(const std::string & id, const std::string & text, const TerminalAlphabet alphabet,
+                                        const std::map<std::string, Import> & imports) {
+    return build(id, text, alphabet, &coreRules(alphabet), imports);
 }
 
 const Grammar & Grammar::coreRules(const TerminalAlphabet alphabet) {
     //  (One instance per alphabet; their Names share the namespace RFC5234.)
-    static const std::unique_ptr<Grammar> codepoints = build(CoreID, CoreRulesText, TerminalAlphabet::Codepoints, nullptr);
-    static const std::unique_ptr<Grammar> octets = build(CoreID, CoreRulesText, TerminalAlphabet::Octets, nullptr);
+    static const std::unique_ptr<Grammar> codepoints = build(CoreID, CoreRulesText, TerminalAlphabet::Codepoints, nullptr, {});
+    static const std::unique_ptr<Grammar> octets = build(CoreID, CoreRulesText, TerminalAlphabet::Octets, nullptr, {});
     return alphabet == TerminalAlphabet::Octets ? *octets : *codepoints;
 }
 

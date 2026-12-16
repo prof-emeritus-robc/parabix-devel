@@ -95,8 +95,13 @@ RE * makeAlt(const iterator begin, const iterator end) {
         } else if (const Rep * rep = llvm::dyn_cast<Rep>(*i)) {
             //  A possessive repetition matches the empty string only if no repetition
             //  is possible, so it is not equivalent to an empty alternative together
-            //  with the repetition with a lower bound of 1.
-            if (rep->getLB() == 0 && rep->getKind() == Rep::Kind::Standard) {
+            //  with the repetition with a lower bound of 1.  A repetition of at most
+            //  0 times (standard or possessive) matches only the empty string.
+            if (rep->getUB() == 0) {
+                if (nullableRE == nullptr) {
+                    nullableRE = makeSeq();
+                }
+            } else if (rep->getLB() == 0 && rep->getKind() == Rep::Kind::Standard) {
                 if (nullableRE == nullptr) {
                     nullableRE = makeSeq();
                 }

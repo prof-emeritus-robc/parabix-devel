@@ -6,8 +6,10 @@
 //  abnf_re: ABNF grammars (RFC 5234, RFC 7405) as named regular expressions
 //  (re/abnf/abnf_grammar.h; doc/working/rfc-grammars.md).
 //
-//  abnf_re [--grammar-id=ID] [--octets] [--rule=NAME] [--inline] file
-//      Parse the ABNF of the file and print each rule (or the rule NAME): its
+//  abnf_re [--grammar-id=ID] [--octets] [--rule=NAME] [--inline] file|ID
+//      Parse the ABNF of the file, or the grammar ID of the grammar directory
+//      (re/abnf/abnf_registry.h; a grammar's manifest is read only then), and
+//      print each rule (or the rule NAME): its
 //      regular expression, in the syntax of icgrep, with the rules it uses as
 //      (?&ID:rule) (with --inline, their definitions in their place), or the
 //      reason it is unavailable.  A rule solved from left- or right-linear
@@ -16,10 +18,13 @@
 //      terminal values are bytes, not codepoints.
 //  abnf_re --core
 //      Print the core rules (RFC 5234 Appendix B.1).
+//  abnf_re --grammars
+//      List the grammars of the grammar directory.
 //  abnf_re --self-test
 //      Run the built-in test cases.
 
 #include <re/abnf/abnf_grammar.h>
+#include <re/abnf/abnf_registry.h>
 #include <re/adt/adt.h>
 #include <re/printer/re_syntax_printer.h>
 #include <toolchain/toolio.h>
@@ -30,6 +35,7 @@
 #include <fstream>
 #include <iostream>
 #include <sstream>
+#include <vector>
 
 using namespace re;
 using namespace re::abnf;
@@ -42,6 +48,7 @@ static llvm::cl::opt<std::string> RuleName("rule", llvm::cl::desc("Print only th
 static llvm::cl::opt<bool> Inline("inline", llvm::cl::desc("Print the definitions of the rules used in place of their names"),
     llvm::cl::cat(ABNF_Options));
 static llvm::cl::opt<bool> Core("core", llvm::cl::desc("Print the core rules of RFC 5234 Appendix B.1"), llvm::cl::cat(ABNF_Options));
+static llvm::cl::opt<bool> ListGrammars("grammars", llvm::cl::desc("List the grammars of the grammar directory"), llvm::cl::cat(ABNF_Options));
 static llvm::cl::opt<bool> SelfTest("self-test", llvm::cl::desc("Run the built-in test cases"), llvm::cl::cat(ABNF_Options));
 static llvm::cl::list<std::string> Files(llvm::cl::Positional, llvm::cl::desc("<file>"), llvm::cl::ZeroOrMore, llvm::cl::cat(ABNF_Options));
 static toolio::RegisterOutputOptions OutputOptions;
@@ -155,6 +162,58 @@ static const TestCase testCases[] = {
     {"a = \"x\" # \"y\"", "a", "line 1: a: unexpected character #", false, false},
 };
 
+// The registry test cases: grammars (ID, ABNF, manifest) added to a registry
+// without a directory, then a rule (ID:rule) and its text, or the error.
+struct RegistryTestCase {
+    std::vector<std::vector<const char *>> grammars;
+    const char * id;
+    const char * rule;
+    const char * expected;
+};
+
+static const std::vector<RegistryTestCase> registryTestCases = {
+    {{{"A", "x = \"a\"", ""}, {"B", "y = x X", "import A x  # a comment"}}, "B", "y", "(?&A:x)(?&A:x)"},
+    {{{"A", "x = \"a\"", ""}, {"B", "y = x / \"b\" y", "import a X"}}, "B", "y", "[Bb]*(?&A:x)"},
+    {{{"A", "p = \"(\" p \")\"", ""}, {"B", "y = p \"!\"", "import A p"}}, "B", "y",
+     "unavailable: depends on A:p: recursion p → p is neither left- nor right-linear"},
+    {{{"A", "x = \"a\"", ""}, {"B", "y = z", "import A z"}}, "B", "y", "error: B: imports z, not a rule of A"},
+    {{{"A", "x = y", "import B y"}, {"B", "y = x", "import A x"}}, "A", "x", "error: A: its imports lead back to it"},
+    {{{"B", "y = x", "import A x"}}, "B", "y", "error: B: imports from A, which is not available"},
+    {{{"A", "x = %x41", "alphabet octets"}, {"B", "y = x", "import A x"}}, "B", "y", "error: B: imports from A, whose alphabet differs"},
+    {{{"A", "x = \"a\"", "alphabet bytes"}}, "A", "x", "error: A manifest, line 1: the alphabet is codepoints or octets"},
+    {{{"A", "x = \"a\"", "\nexport x"}}, "A", "x", "error: A manifest, line 2: unknown directive export"},
+    {{{"A", "x = \"a\nx = \"b\"", ""}}, "A", "x",
+     "error: A: line 1: x: quoted string without its closing quote; line 2: rule x defined again (first on line 1); use =/ to add alternatives"},
+    {{{"A", "x = \"a\"", ""}}, "C", "x", "no grammar C"},
+    {{{"rfc1", "x = \"a\"", ""}}, "Rfc1", "X", "[Aa]"},
+};
+
+static unsigned runRegistryTests() {
+    unsigned failures = 0;
+    for (const RegistryTestCase & t : registryTestCases) {
+        GrammarRegistry registry("");
+        for (const auto & g : t.grammars) registry.addGrammar(g[0], g[1], g[2]);
+        std::string actual;
+        try {
+            const Grammar * g = registry.grammar(t.id);
+            if (g == nullptr) {
+                actual = std::string("no grammar ") + t.id;
+            } else {
+                const Rule * r = g->lookup(t.rule);
+                actual = r ? ruleText(*r, false) : std::string("no rule ") + t.rule;
+            }
+        } catch (const GrammarError & e) {
+            actual = std::string("error: ") + e.what();
+        }
+        if (actual != t.expected) {
+            ++failures;
+            std::cerr << "FAIL: registry case " << t.id << ":" << t.rule << "\n  expected: " << t.expected
+                      << "\n  actual:   " << actual << "\n";
+        }
+    }
+    return failures;
+}
+
 static int runSelfTest() {
     unsigned failures = 0;
     for (const TestCase & t : testCases) {
@@ -172,7 +231,8 @@ static int runSelfTest() {
                       << "\n  actual:   " << actual << "\n";
         }
     }
-    const size_t n = sizeof(testCases) / sizeof(testCases[0]);
+    failures += runRegistryTests();
+    const size_t n = sizeof(testCases) / sizeof(testCases[0]) + registryTestCases.size();
     toolio::stream() << (n - failures) << " of " << n << " test cases passed\n";
     return failures ? 1 : 0;
 }
@@ -188,15 +248,32 @@ static int run() {
     if (SelfTest) return runSelfTest();
     const TerminalAlphabet alphabet = Octets ? TerminalAlphabet::Octets : TerminalAlphabet::Codepoints;
     if (Core) return printGrammar(Grammar::coreRules(alphabet), RuleName, Inline);
+    GrammarRegistry & registry = GrammarRegistry::global();
+    if (ListGrammars) {
+        toolio::stream() << "# " << (registry.directory().empty() ? std::string("(no grammar directory)") : registry.directory()) << "\n";
+        for (const std::string & id : registry.ids()) toolio::stream() << id << "\n";
+        return 0;
+    }
     if (Files.size() != 1) {
-        std::cerr << toolio::programName() << ": one ABNF file expected (see --help)\n";
+        std::cerr << toolio::programName() << ": one ABNF file or grammar ID expected (see --help)\n";
         return 2;
     }
     const std::string path = Files.front();
     std::ifstream in(path);
     if (!in) {
-        std::cerr << toolio::programName() << ": cannot read " << path << "\n";
-        return 2;
+        //  A grammar of the grammar directory.
+        try {
+            const Grammar * g = registry.grammar(path);
+            if (g == nullptr) {
+                std::cerr << toolio::programName() << ": " << path << " is neither a file nor a grammar of "
+                          << (registry.directory().empty() ? std::string("(no grammar directory)") : registry.directory()) << "\n";
+                return 2;
+            }
+            return printGrammar(*g, RuleName, Inline);
+        } catch (const GrammarError & e) {
+            std::cerr << toolio::programName() << ": " << e.what() << "\n";
+            return 1;
+        }
     }
     std::stringstream text;
     text << in.rdbuf();

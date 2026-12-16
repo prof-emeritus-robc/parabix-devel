@@ -19,6 +19,7 @@
 #include <re/transforms/resolve_ranges.h>
 #include <re/transforms/resolve_possessive.h>
 #include <re/transforms/capture_removal.h>
+#include <re/transforms/inline_grammar_rules.h>
 #include <re/transforms/assertion_transformations.h>
 #include <re/unicode/boundaries.h>
 #include <re/unicode/casing.h>
@@ -109,6 +110,7 @@ RE * resolveModesAndExternalSymbols(RE * r, GrepLinesFunctionType grep, RE_Goal 
         }
     }
     const std::vector<RE_Pass> passes = {
+        {"inlineGrammarRules", AllGoals, [](RE * r) {return inlineGrammarRules(r);}},
         {"resolveEscapeNames", AllGoals, [](RE * r) {return resolveEscapeNames(r);}},
         {"resolveGraphemeMode", AllGoals, [](RE * r) {
             return resolveGraphemeMode(r, false /* not in grapheme mode at top level*/);}},

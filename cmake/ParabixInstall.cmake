@@ -22,6 +22,8 @@
 #   lib/libparabix.so.0.9            the Parabix library (.0.9.dylib on macOS)
 #   libexec/parabix/cachejanitord    the object cache cleanup daemon
 #   share/parabix/pablo/             pablo sources read by tools at run time
+#   share/parabix/abnf/              the ABNF grammars of RFCs, for
+#                                    (?&RFCnnnn:rule) (third_party/ietf-abnf)
 #   share/parabix/cldr/              the CLDR transforms read by xlit and
 #                                    ldml_trules (third_party/cldr: LICENSE,
 #                                    UPSTREAM.md, common/transforms)
@@ -123,6 +125,7 @@ set(PARABIX_OWNED_DIRS
     ${CMAKE_INSTALL_DATADIR}/parabix/cldr/common/transforms
     ${CMAKE_INSTALL_DATADIR}/parabix/cldr/common
     ${CMAKE_INSTALL_DATADIR}/parabix/cldr
+    ${CMAKE_INSTALL_DATADIR}/parabix/abnf
     ${PARABIX_RECORD_DIR}
     ${CMAKE_INSTALL_DATADIR}/parabix
     ${CMAKE_INSTALL_DOCDIR}/doc
@@ -186,6 +189,11 @@ install(FILES
     COMPONENT runtime)
 install(DIRECTORY ${PROJECT_SOURCE_DIR}/third_party/cldr/common/transforms
     DESTINATION ${CMAKE_INSTALL_DATADIR}/parabix/cldr/common
+    COMPONENT runtime)
+# The ABNF grammars of the RFCs, read by the regular expression parser for
+# (?&RFCnnnn:rule) (doc/working/rfc-grammars.md).
+install(DIRECTORY ${PROJECT_SOURCE_DIR}/third_party/ietf-abnf/
+    DESTINATION ${CMAKE_INSTALL_DATADIR}/parabix/abnf
     COMPONENT runtime)
 install(FILES ${PROJECT_BINARY_DIR}/ParabixUninstall.cmake
     DESTINATION ${CMAKE_INSTALL_DATADIR}/parabix

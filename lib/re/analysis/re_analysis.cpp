@@ -950,8 +950,56 @@ static bool holdsAtEnd(RE * r) {
     return false;
 }
 
+bool lengthClasses(RE * re, const cc::Alphabet * alphabet, unsigned limit, LengthClasses & classes) {
+    classes.clear();
+    const auto range = getLengthRange(re, alphabet);
+    if (range.first == range.second) {
+        if (range.first == INT_MAX) return false;
+        classes.emplace(range.first, re);
+        return true;
+    }
+    if (range.second == INT_MAX) return false;
+    auto add = [](LengthClasses & C, int k, RE * r) {
+        auto f = C.find(k);
+        if (f == C.end()) {
+            C.emplace(k, r);
+        } else {
+            f->second = makeAlt({f->second, r});
+        }
+    };
+    if (Alt * const alt = dyn_cast<Alt>(re)) {
+        for (RE * e : *alt) {
+            LengthClasses E;
+            if (!lengthClasses(e, alphabet, limit, E)) return false;
+            for (const auto & c : E) add(classes, c.first, c.second);
+        }
+    } else if (Seq * const seq = dyn_cast<Seq>(re)) {
+        classes.emplace(0, makeSeq());
+        for (RE * e : *seq) {
+            LengthClasses E;
+            if (!lengthClasses(e, alphabet, limit, E)) return false;
+            LengthClasses next;
+            for (const auto & a : classes) {
+                for (const auto & b : E) add(next, a.first + b.first, makeSeq({a.second, b.second}));
+            }
+            if (next.size() > limit) return false;
+            classes = std::move(next);
+        }
+    } else if (Rep * const rep = dyn_cast<Rep>(re)) {
+        if ((rep->getLB() != 0) || (rep->getUB() != 1)) return false;
+        if (!lengthClasses(rep->getRE(), alphabet, limit, classes)) return false;
+        add(classes, 0, makeSeq());
+    } else if (Name * const n = dyn_cast<Name>(re)) {
+        if (n->getDefinition() == nullptr) return false;
+        return lengthClasses(n->getDefinition(), alphabet, limit, classes);
+    } else {
+        return false;
+    }
+    return classes.size() <= limit;
+}
+
 bool parseLookaheadChain(RE * body, const cc::Alphabet * lengthAlpha, std::vector<LookaheadSegment> & segments,
-                         bool requireStar) {
+                         bool requireStar, bool boundedFixed) {
     segments.clear();
     std::vector<RE *> elems;
     flattenSeq(body, elems);
@@ -971,8 +1019,20 @@ bool parseLookaheadChain(RE * body, const cc::Alphabet * lengthAlpha, std::vecto
         RE * const F = makeSeq(fixed.begin(), fixed.end());
         fixed.clear();
         const auto range = getLengthRange(F, lengthAlpha);
-        if ((range.first != range.second) || (range.first < 1) || (grepOffset(F) != 0)) return false;
-        segments.push_back(LookaheadSegment{false, false, nullptr, F, 0, range.first});
+        if ((range.first < 1) || (grepOffset(F) != 0)) return false;
+        if (range.first == range.second) {
+            segments.push_back(LookaheadSegment{false, false, nullptr, F, 0, range.first});
+            return true;
+        }
+        // Several lengths: the length classes, each of fixed length.
+        LengthClasses classes;
+        if (!boundedFixed || !lengthClasses(F, lengthAlpha, LengthClassLimit, classes)) return false;
+        LookaheadSegment seg{false, false, nullptr, F, 0, range.first};
+        for (const auto & c : classes) {
+            if ((c.first < 1) || (grepOffset(c.second) != 0)) return false;
+            seg.lengths.emplace_back(c.first, c.second);
+        }
+        segments.push_back(std::move(seg));
         return true;
     };
     bool hasStar = false;
@@ -1091,9 +1151,17 @@ bool parseLookaheadChain(RE * body, const cc::Alphabet * lengthAlpha, std::vecto
             } else {
                 restFirst = i->first ? i->first : i->cc;
             }
-        } else {
+        } else if (i->lengths.empty()) {
             restFirst = firstCharClass(i->re);
             if (restFirst == nullptr) return false;
+        } else {
+            // Several lengths: the first characters of each length class.
+            restFirst = nullptr;
+            for (const auto & c : i->lengths) {
+                CC * const first = firstCharClass(c.second);
+                if ((first == nullptr) || (restFirst && (restFirst->getAlphabet() != first->getAlphabet()))) return false;
+                restFirst = restFirst ? makeCC(restFirst, first) : first;
+            }
         }
     }
     // Insert the fixed X{lb-1} before each converted X{lb,} (from the right,

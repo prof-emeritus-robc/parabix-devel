@@ -139,7 +139,9 @@ an alternative with none may be split by `variableAltPromotion`):
    with each star run maximal, right to left; full Unicode indexing; a fixed
    segment may contain lookbehinds of any length, since its ends are compiled
    over the whole text (`x+\A{a|bc}q`, whose permutation expands with
-   lookbehinds; `x+a(?<=xa)bcq`);
+   lookbehinds; `x+a(?<=xa)bcq`); as parsed by `parseChainForm` (starts
+   and spans), a fixed segment may also have up to 16 lengths, matched as its
+   length classes (`x+(a|bcd)q`);
 7. **reversal** (`reversedStarts`): the ends of the matches of `reverse(R)` in the
    reversed regions, reversed back (§5).
 
@@ -149,6 +151,11 @@ an alternative with none may be split by `variableAltPromotion`):
 approximation (partial spans). The spans of a repetition `X{m,n}` are those of
 `X{m}` (for an alternative of the whole RE only: the argument, that windows of
 `m` repetitions cover each match, fails within a sequence).
+Alternatives that share their items up to and including their last star,
+followed by items of bounded length, are merged into one chain where that
+parses (`mergeSharedStarAlternatives`): `x+aq|x+bcdq` is spanned as
+`x+(a|bcd)q`, and the alternatives of the permutation in `x+\A{a|bc}q` share
+one pass over the runs of `x` (one index and one `IndexedShiftBack`).
 
 A **prefix-closed extension** (`nullableExtensionSpans`, `prefixClosedExtension`)
 is a sequence `B X` whose maximal nullable suffix `X` is prefix-closed: every

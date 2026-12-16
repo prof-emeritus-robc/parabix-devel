@@ -1,5 +1,6 @@
 #pragma once
 
+#include <map>
 #include <utility>
 #include <vector>
 namespace re { class RE; class Name; class CC; class Capture; class Reference; class Assertion;}
@@ -50,6 +51,19 @@ bool parseGuardedStringClass(RE * r, std::vector<std::vector<CC *>> & strings,
 // strictly within another (other than as a prefix or suffix).
 bool isRepeatableStringClass(const std::vector<std::vector<CC *>> & strings);
 
+// The matches of a bounded RE by their length: classes[k] matches exactly
+// the strings of length k that the RE matches (with the same contexts).
+// Alternations are divided among the classes, the classes of the items of a
+// sequence are combined, and X? is the alternation of X and the empty
+// string; other repetitions must have a fixed length.  (Zero-width
+// assertions, such as the alternative (?!X) of a possessive X?+, have length
+// 0.)  Returns false if the RE is not of this form, or would have more than
+// limit classes at any step.
+using LengthClasses = std::map<int, RE *>;
+bool lengthClasses(RE * re, const cc::Alphabet * alphabet, unsigned limit, LengthClasses & classes);
+// The limit on the number of length classes of an RE.
+const unsigned LengthClassLimit = 16;
+
 // A segment of a lookahead chain: X{lb,} for a character class X (star),
 // a fixed-length RE of at least one character, or the end of the text (End,
 // directly after a star).
@@ -76,6 +90,11 @@ struct LookaheadSegment {
     bool assertion = false;
     bool negated = false;
     std::vector<Assertion *> assertions = {};   // the lookaheads
+    // A fixed segment of several lengths (accepted with boundedFixed, see
+    // parseLookaheadChain): its matches of each length (see lengthClasses),
+    // each of fixed length, by increasing length; length is the shortest.
+    // (Empty: one length.)
+    std::vector<std::pair<int, RE *>> lengths = {};
 };
 
 // Parse a lookahead body as a chain of segments, e.g. B*C D{2,}E or B*C D*$,
@@ -100,13 +119,16 @@ struct LookaheadSegment {
 // disjoint from the rest is such a star, of the one-character strings of
 // the class (preceded by a fixed segment, for a lower bound above 1).
 // With requireStar false, a chain need not have a star segment (for the
-// coverage of match spans).
+// coverage of match spans).  With boundedFixed, a fixed segment may have up to
+// LengthClassLimit lengths, none of them 0 (as for X+ (a|bcd) q, or the
+// alternatives of a permutation after a common star, merged for spans): it is
+// matched as the alternation of its length classes.
 // Is r (through names) a lookahead of the end of the text, (?=$)?  At the end
 // of a pattern, it is the end of the text.
 bool isEndLookahead(RE * r);
 
 bool parseLookaheadChain(RE * body, const cc::Alphabet * lengthAlpha, std::vector<LookaheadSegment> & segments,
-                         bool requireStar = true);
+                         bool requireStar = true, bool boundedFixed = false);
 
 // Can the lookahead body be split by ParseUniquePrefix?  The unique prefix
 // method is used for such a body, in preference to a lookahead chain.

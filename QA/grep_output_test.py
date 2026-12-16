@@ -35,6 +35,8 @@ FILES = {
  # a permutation \A{...} is expanded with lookbehinds; a lookbehind may reach
  # back into the star run or before the match.
  'perm.txt': 'zxxxabcq zxbcaq xxbcq\nxxaxbcq yxxabcq\nxxxbcq xxxbcxq abcq xq\nxxbcaaq\n',
+ # Alternatives sharing a star, with rests of several lengths (one chain).
+ 'star.txt': 'zxxxaq yybq xbcdq\nxxbbq xbq ybcdq\n',
 }
 
 # (arguments, standard output, exit status)
@@ -78,6 +80,8 @@ CASES = [
     (['-o', '-n', 'x+\\A{x|bc}q', 'perm.txt'], b'1:xxbcq\n3:xxxbcq\n3:xxxbcxq\n', 0),  # -P: x+(?:xbc|bcx)q
     (['-o', '-n', 'x+a(?<=xa)bcq', 'perm.txt'], b'1:xxxabcq\n2:xxabcq\n', 0),
     (['-o', '-n', 'x+(?<=yxx)abcq', 'perm.txt'], b'2:xxabcq\n', 0),
+    (['-o', '-n', 'x+(a|bcd|b{1,2})q', 'star.txt'], b'1:xxxaq\n1:xbcdq\n2:xxbbq\n2:xbq\n', 0),
+    (['-o', '-n', 'x+aq|y+bq|x+bcdq', 'star.txt'], b'1:xxxaq\n1:yybq\n1:xbcdq\n', 0),
     (['-o', '--colors=always', 'beta', 'c.txt'], b'\x1b[01;31m\x1b[Kbeta\x1b[m\x1b[K\n\x1b[01;31m\x1b[Kbeta\x1b[m\x1b[K\n\x1b[01;31m\x1b[Kbeta\x1b[m\x1b[K\n\x1b[01;31m\x1b[Kbeta\x1b[m\x1b[K\n', 0),
     (['-b', 'foo', 'a.txt'], b'0:foo bar foo\n17:x foo\n38:foofoo end\n49:last foo\n', 0),  # union: foofoo
     (['-b', '-n', 'beta', 'c.txt'], b'1:0:alpha beta gamma\n3:30:\xce\xb2eta \xce\xa9mega \xc3\xbcn\xc3\xafcode beta\n8:66:beta at start and end beta\n', 0),

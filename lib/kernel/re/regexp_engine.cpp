@@ -27,6 +27,7 @@
 #include <kernel/util/linebreak_kernel.h>
 #include <pablo/pablo.h>
 #include <re/adt/adt.h>
+#include <re/adt/memoization.h>
 #include <re/alphabet/alphabet.h>
 #include <re/alphabet/multiplex_CCs.h>
 #include <re/analysis/re_analysis.h>
@@ -840,7 +841,9 @@ static std::string chainCoverageName(const std::vector<ChainCoverage::Step> & st
                                      const std::vector<ChainCoverage::Final> & finals, bool follows) {
     std::string name = "ChainCoverage_";
     for (const auto & st : steps) {
-        name += st.kind + std::to_string(st.n) + (st.Hnext ? "h" : "") + "_";
+        name += st.kind + std::to_string(st.n);
+        for (unsigned len : st.lengths) name += "-" + std::to_string(len);
+        name += std::string(st.Hnext ? "h" : "") + "_";
     }
     if (!finals.empty()) {
         name += "final";
@@ -864,6 +867,11 @@ ChainCoverage::ChainCoverage(LLVMTypeSystemInterface & ts, StreamSet * starts, s
                           inputs.emplace_back("fse" + k, st.fse);
                           inputs.emplace_back("index" + k, st.index);
                           inputs.emplace_back("goodNext" + k, st.goodNext);
+                      }
+                      if (st.kind == 'm') {
+                          for (unsigned j = 0; j < st.classStarts.size(); ++j) {
+                              inputs.emplace_back("S" + k + "_" + std::to_string(j), st.classStarts[j]);
+                          }
                       }
                   }
                   for (unsigned i = 0; i < finals.size(); ++i) {
@@ -892,6 +900,19 @@ void ChainCoverage::generatePabloMethod() {
                 shifted = pb.createAdvance(shifted, 1);
             }
             E = H ? pb.createAnd(shifted, H) : shifted;
+        } else if (st.kind == 'm') {
+            // Each length class from its own entries (where it begins on the
+            // way to a complete match).
+            PabloAST * next = pb.createZeroes();
+            for (unsigned j = 0; j < st.lengths.size(); ++j) {
+                PabloAST * shifted = pb.createAnd(E, getInputStreamSet("S" + k + "_" + std::to_string(j))[0]);
+                for (unsigned m = 0; m < st.lengths[j]; ++m) {
+                    cover = pb.createOr(cover, shifted);
+                    shifted = pb.createAdvance(shifted, 1);
+                }
+                next = pb.createOr(next, shifted);
+            }
+            E = next;
         } else if (st.kind == 's') {
             PabloAST * const B = pb.createAnd(getInputStreamSet("cls" + k)[0], notFollow);
             PabloAST * const reach = pb.createMatchStar(E, B);
@@ -1064,11 +1085,6 @@ struct ByteModeLookaheads : public RE_Validator {
 };
 
 namespace {
-// The matches of a bounded RE by their length (see below).
-using LengthClasses = std::map<int, RE *>;
-bool lengthClasses(RE * re, const cc::Alphabet * alphabet, unsigned limit, LengthClasses & classes);
-// The limit on the number of length classes of an RE.
-const unsigned LengthClassLimit = 16;
 // Small bounded repetitions written out as alternations (BoundedRepExpander).
 RE * expandBoundedReps(RE * re, const cc::Alphabet * lengthAlphabet);
 }
@@ -2022,6 +2038,24 @@ StreamSet * RE_PipelineBuilder::chainMatchStarts(const std::vector<LookaheadSegm
             H = mCtxt.mMatchFollows;
             continue;
         }
+        if (!seg->star && !seg->lengths.empty()) {
+            // Several lengths: each length class as a fixed segment, where it
+            // begins followed by a position of H; the rest of the chain holds
+            // where any of them begins.
+            std::vector<StreamSet *> classStarts;
+            for (const auto & c : seg->lengths) {
+                prepareExternals(c.second);
+                StreamSet * const Fends = mPB.CreateStreamSet(1);
+                mPB.CreateKernelFamilyCall<RE_Kernel>(mCtxt, c.second, Fends);
+                StreamSet * const result = mPB.CreateStreamSet(1);
+                mPB.CreateKernelCall<StarChainFixedStep>(c.first, Fends, H, result);
+                classStarts.push_back(result);
+            }
+            H = mPB.CreateStreamSet(1);
+            mPB.CreateKernelCall<StreamsMerge>(classStarts, H);
+            if (step) step->classStarts = std::move(classStarts);
+            continue;
+        }
         if (!seg->star) {
             prepareExternals(seg->re);
             StreamSet * const Fends = mPB.CreateStreamSet(1);
@@ -2275,13 +2309,18 @@ void RE_PipelineBuilder::matchSpanPipeline(const PreparedRE & prepared, StreamSe
     }
 }
 
+static std::vector<RE *> mergeSharedStarAlternatives(Alt * a, const cc::Alphabet * lengthAlphabet);
+
 void RE_PipelineBuilder::getSpan(RE * re, StreamSet * spans) {
     if (Alt * a = dyn_cast<Alt>(re)) {
-        if (a->size() == 1) {
-            getSpan(a->front(), spans);
+        // (Chains are compiled with one position per code unit.)
+        const std::vector<RE *> alts = (mCtxt.mIndexStream == nullptr)
+            ? mergeSharedStarAlternatives(a, mCtxt.mLengthAlphabet) : std::vector<RE *>(a->begin(), a->end());
+        if (alts.size() == 1) {
+            getSpan(alts.front(), spans);
         } else {
             std::vector<StreamSet *> allSpans;
-            for (auto & e : *a) {
+            for (RE * e : alts) {
                 StreamSet * span = mPB.CreateStreamSet(1);
                 getSpan(e, span);
                 allSpans.push_back(span);
@@ -2568,64 +2607,6 @@ bool isLookbehind(RE * r) {
 }
 }
 
-namespace {
-// The matches of a bounded RE by their length: classes[k] matches exactly
-// the strings of length k that the RE matches (with the same contexts).
-// Alternations are divided among the classes, the classes of the items of a
-// sequence are combined, and X? is the alternation of X and the empty
-// string; other repetitions must have a fixed length.  (Zero-width
-// assertions, such as the alternative (?!X) of a possessive X?+, have length
-// 0.)  Returns false if the RE is not of this form, or would have more than
-// limit classes at any step.
-bool lengthClasses(RE * re, const cc::Alphabet * alphabet, unsigned limit, LengthClasses & classes) {
-    classes.clear();
-    const auto range = getLengthRange(re, alphabet);
-    if (range.first == range.second) {
-        if (range.first == INT_MAX) return false;
-        classes.emplace(range.first, re);
-        return true;
-    }
-    if (range.second == INT_MAX) return false;
-    auto add = [](LengthClasses & C, int k, RE * r) {
-        auto f = C.find(k);
-        if (f == C.end()) {
-            C.emplace(k, r);
-        } else {
-            f->second = makeAlt({f->second, r});
-        }
-    };
-    if (Alt * const alt = dyn_cast<Alt>(re)) {
-        for (RE * e : *alt) {
-            LengthClasses E;
-            if (!lengthClasses(e, alphabet, limit, E)) return false;
-            for (const auto & c : E) add(classes, c.first, c.second);
-        }
-    } else if (Seq * const seq = dyn_cast<Seq>(re)) {
-        classes.emplace(0, makeSeq());
-        for (RE * e : *seq) {
-            LengthClasses E;
-            if (!lengthClasses(e, alphabet, limit, E)) return false;
-            LengthClasses next;
-            for (const auto & a : classes) {
-                for (const auto & b : E) add(next, a.first + b.first, makeSeq({a.second, b.second}));
-            }
-            if (next.size() > limit) return false;
-            classes = std::move(next);
-        }
-    } else if (Rep * const rep = dyn_cast<Rep>(re)) {
-        if ((rep->getLB() != 0) || (rep->getUB() != 1)) return false;
-        if (!lengthClasses(rep->getRE(), alphabet, limit, classes)) return false;
-        add(classes, 0, makeSeq());
-    } else if (Name * const n = dyn_cast<Name>(re)) {
-        if (n->getDefinition() == nullptr) return false;
-        return lengthClasses(n->getDefinition(), alphabet, limit, classes);
-    } else {
-        return false;
-    }
-    return classes.size() <= limit;
-}
-}
-
 bool RE_PipelineBuilder::lengthClassSpans(RE * re, StreamSet * spans) {
     // Spans are counted in code units.
     if (mCtxt.mIndexStream != nullptr) return false;
@@ -2795,13 +2776,65 @@ static bool parseChainForm(RE * re, const cc::Alphabet * lengthAlphabet, ChainFo
                 elems.push_back(makeLookAheadAssertion(makeCC(0, UCD::UNICODE_MAX, alphabet)));
             }
         }
-        if (!parseLookaheadChain(makeSeq(elems.begin(), elems.end()), lengthAlphabet, segments, false)) {
+        if (!parseLookaheadChain(makeSeq(elems.begin(), elems.end()), lengthAlphabet, segments, false, true)) {
             return false;
         }
         if (occurrenceRequired || !afterChain.empty()) segments.pop_back();
         if (segments.empty()) return false;
     }
     return true;
+}
+
+// For spans: the alternatives that are sequences with the same items up to
+// and including their last unbounded repetition (a star), followed by items
+// of bounded length, are merged into one, the shared items followed by the
+// alternation of the rest, where that is a chain (with a fixed segment of
+// several lengths, see parseLookaheadChain).  The star is then processed once
+// for all of them, as for the alternatives of the permutation after x+ in
+// x+\A{a|bc}q.  The union of the spans is the same.  The other alternatives
+// are kept, in order.
+static std::vector<RE *> mergeSharedStarAlternatives(Alt * a, const cc::Alphabet * lengthAlphabet) {
+    std::vector<RE *> alts(a->begin(), a->end());
+    // The shared items, and the alternatives with them (index, rest).
+    std::map<RE *, std::vector<std::pair<size_t, RE *>>, MemoizerComparator> groups;
+    std::vector<RE *> order;    // the shared items, in order of their first alternative
+    for (size_t i = 0; i < alts.size(); ++i) {
+        Seq * const seq = dyn_cast<Seq>(alts[i]);
+        if (seq == nullptr) continue;
+        size_t k = seq->size();
+        for (size_t j = seq->size(); j > 0; --j) {
+            const Rep * const rep = dyn_cast<Rep>((*seq)[j - 1]);
+            if (rep && (rep->getUB() == Rep::UNBOUNDED_REP)) {
+                k = j;
+                break;
+            }
+        }
+        if ((k == seq->size()) || (k == 0)) continue;
+        RE * const rest = makeSeq(seq->begin() + k, seq->end());
+        if (getLengthRange(rest, lengthAlphabet).second == INT_MAX) continue;
+        RE * const shared = makeSeq(seq->begin(), seq->begin() + k);
+        auto f = groups.find(shared);
+        if (f == groups.end()) {
+            order.push_back(shared);
+            f = groups.emplace(shared, std::vector<std::pair<size_t, RE *>>{}).first;
+        }
+        f->second.emplace_back(i, rest);
+    }
+    bool merged = false;
+    for (RE * shared : order) {
+        const auto & members = groups.find(shared)->second;
+        if (members.size() < 2) continue;
+        std::vector<RE *> rests;
+        for (const auto & m : members) rests.push_back(m.second);
+        RE * const combined = makeSeq({shared, makeAlt(rests.begin(), rests.end())});
+        ChainForm form;
+        if (!parseChainForm(combined, lengthAlphabet, form)) continue;
+        alts[members.front().first] = combined;
+        for (size_t m = 1; m < members.size(); ++m) alts[members[m].first] = nullptr;
+        merged = true;
+    }
+    if (merged) alts.erase(std::remove(alts.begin(), alts.end(), nullptr), alts.end());
+    return alts;
 }
 
 StreamSet * RE_PipelineBuilder::chainFormStarts(const ChainForm & form, std::vector<ChainStepStreams> & rec,
@@ -2873,6 +2906,11 @@ bool RE_PipelineBuilder::chainSpans(RE * re, StreamSet * spans) {
         ChainCoverage::Step step{'z', 0, rec[i].Hnext, rec[i].cls, rec[i].fse, rec[i].index, rec[i].goodNext};
         if (seg.end || seg.assertion) {
             step.kind = 'z';
+        } else if (!seg.star && !seg.lengths.empty()) {
+            step.kind = 'm';
+            step.n = static_cast<unsigned>(seg.lengths.size());
+            for (const auto & c : seg.lengths) step.lengths.push_back(static_cast<unsigned>(c.first));
+            step.classStarts = rec[i].classStarts;
         } else if (!seg.star) {
             step.kind = 'f';
             step.n = static_cast<unsigned>(seg.length);

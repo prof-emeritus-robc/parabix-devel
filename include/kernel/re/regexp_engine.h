@@ -568,6 +568,9 @@ private:
 // rest of the chain holds (the stream H of the next segment):
 //   - a fixed segment of length k covers each entry and the k - 1 positions
 //     after it, and the next entries are k positions after;
+//   - a fixed segment of several lengths does so for each length k from the
+//     entries where its class of length k begins on the way to a complete
+//     match (the stream of the class, see chainMatchStarts);
 //   - a star of a class covers the run of the class from each entry, and
 //     the next entry is the end of the run (the rest holds only there);
 //   - a star of a string class covers the positions reached from entries
@@ -583,8 +586,8 @@ private:
 //
 class ChainCoverage : public pablo::PabloKernel {
 public:
-    // Segment kinds: 'f' fixed (length), 's' class star, 'c' string-class
-    // star (lower bound), 'z' zero-width.
+    // Segment kinds: 'f' fixed (length), 'm' fixed of several lengths, 's'
+    // class star, 'c' string-class star (lower bound), 'z' zero-width.
     struct Step {
         char kind;
         unsigned n;     // fixed: the length; star: the lower bound
@@ -593,6 +596,10 @@ public:
         kernel::StreamSet * fse;
         kernel::StreamSet * index;
         kernel::StreamSet * goodNext;
+        // 'm': the lengths, and for each the positions where its class
+        // begins followed by a position of Hnext.
+        std::vector<unsigned> lengths = {};
+        std::vector<kernel::StreamSet *> classStarts = {};
     };
     // A final star: 's' of a class (its stream), 'c' of a string class
     // (fill, starts and ends).
@@ -791,6 +798,9 @@ protected:
         kernel::StreamSet * fse = nullptr;      // string-class star: fill, starts, ends
         kernel::StreamSet * index = nullptr;    // string-class star: see StringClassStarIndex
         kernel::StreamSet * goodNext = nullptr;
+        // fixed of several lengths: for each length, where its class begins
+        // followed by a position of Hnext
+        std::vector<kernel::StreamSet *> classStarts = {};
     };
 
     // The starts of the matches of a lookahead chain (offset 1), recording

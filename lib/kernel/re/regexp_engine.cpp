@@ -2127,6 +2127,55 @@ static RE * spanFactoringOf(RE * re, const cc::Alphabet * lengthAlphabet, const 
 static void partialSpanAlternatives(RE * re, const cc::Alphabet * lengthAlphabet, const cc::Alphabet * codeUnitAlphabet,
                                     std::vector<std::pair<RE *, std::string>> & partial);
 
+// A prefix-closed extension (for spans): an RE every prefix of whose matches
+// is a match.  Each repeated item matches a single position (one code unit, or
+// in the UTF-8 indexed mode one character, completed by CharacterSpans): the
+// repetitions with a lower bound of 0 of such items or of prefix-closed REs,
+// and the sequences and alternations of prefix-closed REs.  [^"]{0,200},
+// \w*, [ \t]*[^;]{0,50}; not (ab){0,3}, nor any assertion.
+static bool prefixClosed(RE * re, const cc::Alphabet * lengthAlphabet, const cc::Alphabet * codeUnitAlphabet, bool indexed) {
+    if (Seq * const seq = dyn_cast<Seq>(re)) {
+        for (RE * e : *seq) if (!prefixClosed(e, lengthAlphabet, codeUnitAlphabet, indexed)) return false;
+        return true;
+    }
+    if (Alt * const alt = dyn_cast<Alt>(re)) {
+        if (alt->empty()) return false;
+        for (RE * e : *alt) if (!prefixClosed(e, lengthAlphabet, codeUnitAlphabet, indexed)) return false;
+        return true;
+    }
+    if (Rep * const rep = dyn_cast<Rep>(re)) {
+        if ((rep->getKind() != Rep::Kind::Standard) || (rep->getLB() != 0)) return false;
+        RE * const item = rep->getRE();
+        if (prefixClosed(item, lengthAlphabet, codeUnitAlphabet, indexed)) return true;
+        if (resolveCharClass(item) == nullptr) return false;
+        if (getLengthRange(item, lengthAlphabet) != std::make_pair(1, 1)) return false;
+        return indexed || (getLengthRange(item, codeUnitAlphabet) == std::make_pair(1, 1));
+    }
+    return false;
+}
+
+// A sequence B X whose maximal nullable suffix X is prefix-closed and can be
+// nonempty, after a nonempty B (whose last item is then not nullable).  Every
+// match of B is a match of B X, and the matches of X from the end e of a match
+// of B end at each position from e to the farthest: the spans of B X are those
+// of B with the ends of B X (see nullableExtensionSpans).  (Matches of B may
+// lie within the extension of another: no end is paired with a start.)
+static bool prefixClosedExtension(RE * re, const cc::Alphabet * lengthAlphabet, const cc::Alphabet * codeUnitAlphabet,
+                                  bool indexed, RE *& base, RE *& extension) {
+    Seq * const seq = dyn_cast<Seq>(re);
+    if ((seq == nullptr) || (seq->size() < 2)) return false;
+    auto split = seq->end();
+    while ((split != seq->begin()) && isNullable(*(split - 1))) --split;
+    if ((split == seq->begin()) || (split == seq->end())) return false;
+    extension = makeSeq(split, seq->end());
+    if (getLengthRange(extension, lengthAlphabet).second == 0) return false;
+    if (!prefixClosed(extension, lengthAlphabet, codeUnitAlphabet, indexed)) return false;
+    //  (An end marked after the match, by a lookahead, is not an extent.)
+    if (grepOffset(re, indexed) != 0) return false;
+    base = (split - seq->begin() == 1) ? seq->front() : makeSeq(seq->begin(), split);
+    return true;
+}
+
 // The spans of an RE compiled in the UTF-8 indexed mode, completed to whole
 // characters: the code units of a character before a code unit of a span (a
 // span may begin at the last code unit of a character, see uniquePrefixSpans).
@@ -2160,6 +2209,44 @@ void RE_PipelineBuilder::matchSpanPipeline(const PreparedRE & prepared, StreamSe
     mRE = applyModePasses(re, RE_Goal::MatchSpans);
     mRE = processReferences(mRE);
     prepareExternals(mRE);
+    // A fixed-length RE, or an alternation of fixed-length branches: grouped
+    // by length, as for icgrep's own LengthClasses strategy for alternations
+    // of fixed-length spans (see alternativeStarts). One RE_Kernel family
+    // call per distinct length gives that class's matchEnd, shared by both
+    // outputs below, instead of a second, separate RE_Kernel call (through
+    // spanFactoring's FixedSpanNamer and getSpan's Name case) recompiling the
+    // same RE a second time. FixedMatchSpansKernel gives each class's span
+    // from its matchEnd. (Not InclusiveSpan of ShiftBack starts and the ends,
+    // e.g. LineSpansKernel: the matches of one length may overlap, and
+    // InclusiveSpan pairs each start with the next end only; z{3} on zzzz.)
+    LengthClasses classes;
+    if ((mCtxt.mIndexStream == nullptr) && lengthClasses(mRE, mCtxt.mLengthAlphabet, LengthClassLimit, classes)) {
+        classes.erase(0);
+    } else {
+        classes.clear();
+    }
+    if (!classes.empty()) {
+        std::vector<StreamSet *> allEnds, allSpans;
+        for (const auto & c : classes) {
+            prepareExternals(c.second);
+            StreamSet * const matchEnd = (classes.size() == 1) ? matches : mPB.CreateStreamSet(1);
+            mPB.CreateKernelFamilyCall<RE_Kernel>(mCtxt, c.second, matchEnd);
+            StreamSet * const span = (classes.size() == 1) ? spans : mPB.CreateStreamSet(1);
+            mPB.CreateKernelCall<FixedMatchSpansKernel>(c.first, grepOffset(c.second, false), matchEnd, span);
+            if (LLVM_UNLIKELY(codegen::EnableIllustrator)) {
+                mPB.captureBitstream("lengthClass" + std::to_string(c.first), span);
+            }
+            allEnds.push_back(matchEnd);
+            allSpans.push_back(span);
+        }
+        if (allEnds.size() > 1) {
+            mPB.CreateKernelCall<StreamsMerge>(allEnds, matches);
+        }
+        if (allSpans.size() > 1) {
+            mPB.CreateKernelCall<StreamsMerge>(allSpans, spans);
+        }
+        return;
+    }
     mPB.CreateKernelFamilyCall<RE_Kernel>(mCtxt, mRE, matches);
     // The spans are the union of the extents of the nonempty matches,
     // computed for the alternatives of a factored form of the RE (see
@@ -2213,7 +2300,7 @@ void RE_PipelineBuilder::getSpan(RE * re, StreamSet * spans) {
         if (LLVM_UNLIKELY(codegen::EnableIllustrator)) {
             mPB.captureBitstream("chainSpans", spans);
         }
-    } else if (!uniquePrefixSpans(re, spans) && !lengthClassSpans(re, spans)) {
+    } else if (!uniquePrefixSpans(re, spans) && !lengthClassSpans(re, spans) && !nullableExtensionSpans(re, spans)) {
         prepareExternals(re);
         StreamSet * matchEnd = mPB.CreateStreamSet(1);
         mPB.CreateKernelFamilyCall<RE_Kernel>(mCtxt, re, matchEnd);
@@ -2357,6 +2444,24 @@ bool RE_PipelineBuilder::uniquePrefixSpans(RE * re, StreamSet * spans) {
         mPB.captureBitstream("endBack", endBack);
     }
     mPB.CreateKernelCall<LongestSpan>(pfxLgth + pfxOffset - 1, grepOffset(split, mCtxt.mIndexStream != nullptr), pfxStrm, endBack, matchEnd, spans);
+    return true;
+}
+
+bool RE_PipelineBuilder::nullableExtensionSpans(RE * re, StreamSet * spans) {
+    RE * base = nullptr, * extension = nullptr;
+    if (!prefixClosedExtension(re, mCtxt.mLengthAlphabet, mCtxt.mCodeUnitAlphabet, mCtxt.mIndexStream != nullptr, base, extension)) {
+        return false;
+    }
+    prepareExternals(re);
+    StreamSet * const matchEnd = mPB.CreateStreamSet(1);
+    mPB.CreateKernelFamilyCall<RE_Kernel>(mCtxt, re, matchEnd);
+    StreamSet * const baseSpans = mPB.CreateStreamSet(1);
+    getSpan(base, baseSpans);
+    OrCombine(mPB, baseSpans, matchEnd, spans);
+    if (LLVM_UNLIKELY(codegen::EnableIllustrator)) {
+        mPB.captureBitstream("extensionEnds", matchEnd);
+        mPB.captureBitstream("extensionSpans", spans);
+    }
     return true;
 }
 
@@ -3458,6 +3563,11 @@ static void partialSpanAlternatives(RE * re, const cc::Alphabet * lengthAlphabet
         }
     }
     if (fixedPositions(re)) return;
+    RE * base = nullptr, * extension = nullptr;
+    if (prefixClosedExtension(re, lengthAlphabet, codeUnitAlphabet, indexed, base, extension)) {
+        partialSpanAlternatives(base, lengthAlphabet, codeUnitAlphabet, partial);
+        return;
+    }
     partial.emplace_back(re, "no span algorithm (partial spans): not of fixed length in code units, without a unique prefix "
                              "of fixed length, not bounded with at most " + std::to_string(LengthClassLimit) + " lengths "
                              "and not a lookahead chain (one position per code unit)");

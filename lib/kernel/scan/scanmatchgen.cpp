@@ -422,19 +422,23 @@ void ScanBatchKernel::generateMultiBlockLogic(KernelBuilder & b, Value * const n
     b.CreateCondBr(b.CreateICmpNE(nextBlockNo, sz_BLOCKS_PER_STRIDE), stridePrecomputation, strideMasksReady);
 
     b.SetInsertPoint(strideMasksReady);
-    // If there are no breaks in the stride, there are no matches.   We can move on to
-    // the next stride immediately.
-    b.CreateUnlikelyCondBr(b.CreateICmpEQ(breakMask, sz_ZERO), matchesDone, updateLineInfo);
+    // A stride with neither breaks nor matches can be skipped immediately.  (The
+    // marks need not be line ends: those of grep -o are the first and the last
+    // positions of the spans, which may lie in a stride of a long line that has
+    // no break.)
+    b.CreateUnlikelyCondBr(b.CreateICmpEQ(b.CreateOr(breakMask, matchMask), sz_ZERO), matchesDone, updateLineInfo);
 
     b.SetInsertPoint(updateLineInfo);
-    // We have at least one line break.   Determine the end-of-stride line start position
-    // and line number, if needed.
-
+    // Determine the end-of-stride line start position and line number, if needed.
+    // Without a break in the stride, the pending line start continues.
+    Value * const anyBreakInStride = b.CreateICmpNE(breakMask, sz_ZERO);
     Value * finalBreakIdx = b.CreateSub(sz_MAXBIT, b.CreateCountReverseZeroes(breakMask), "finalBreakIdx");
+    finalBreakIdx = b.CreateSelect(anyBreakInStride, finalBreakIdx, sz_ZERO);
     Value * finalBreakWord = b.CreateZExtOrTrunc(b.CreateLoad(sw.Ty, b.CreateGEP(sw.Ty, breakWordBasePtr, finalBreakIdx)), sizeTy);
     Value * finalLineStartInWord = b.CreateSub(sz_BITS, b.CreateCountReverseZeroes(finalBreakWord));
     Value * finalLineStartPos = b.CreateAdd(stridePos, b.CreateMul(finalBreakIdx, sw.WIDTH));
     finalLineStartPos = b.CreateAdd(finalLineStartInWord, finalLineStartPos);
+    finalLineStartPos = b.CreateSelect(anyBreakInStride, finalLineStartPos, pendingLineStart);
     Value * strideFinalLineNum = nullptr;
     if (mLineNumbering) {
         // compute the final line number.

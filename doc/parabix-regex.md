@@ -12,8 +12,7 @@ expressions. The document covers the following topics:
 - back-references and property references (§5);
 - Unicode support measured against UTS #18 (§6);
 - the Parabix extensions (§7);
-- what is left out (§8);
-- the known bugs (§9).
+- what is left out (§8).
 
 How the engine compiles an expression (indexing modes, strategies, region
 reversal) is described in [re-modes.md](re-modes.md). The output conventions of
@@ -30,10 +29,8 @@ conformance statements in §6 refer to UTS #18 revision 25 (2025-01-16).
 - **Text**: one input line. `\u{…}` stands for a code point and `\t` for a tab.
 - **Result**: `match`, `no match` or `error`.
 
-A row marked *(bug)* records the behaviour as it is now and differs from the
-intended behaviour; §9 gives the details. `QA/regex_doc_examples.py <icgrep>`
-checks every row of this document, and reports a bug row whose behaviour has
-changed.
+`QA/regex_doc_examples.py <icgrep>` checks every row of this document against
+an actual icgrep.
 
 ## 1. Matching without exponential behaviour
 
@@ -668,6 +665,11 @@ partly provided: `identity` is, and Named_Sequence and the others are not.
 
 - **Fixed lengths:** every term must have a fixed length ("Variable length
   permutation terms are prohibited"). The terms may differ in length.
+- **Fixed strings:** every term must be a fixed string (a single literal
+  sequence of characters, such as `ab` or a fixed repetition `a{3}`): a term
+  that can match more than one string, such as a character class of more
+  than one character (`[ab]`) or an alternation, is rejected ("is not a
+  fixed string").
 - **Classes:** `[[|abc|]]` is a permutation of single characters, here a, b and
   c. A bare `[|abc|]` is an ordinary class of `|`, `a`, `b`, `c`.
 - **Compilation:** a permutation of k terms becomes `(t1|…|tk){k}` followed
@@ -678,15 +680,19 @@ partly provided: `identity` is, and Named_Sequence and the others are not.
   requires its term to fill a slot (the term followed by whole slots), so the
   permutation is matched exactly. `^\A{ab|ba}$` matches `abba` and `baab` but
   not `abab`.
-- **Not exact otherwise.** If a term is repeated, or the terms differ in
-  length, a lookbehind can be satisfied by a term found across two other
-  terms, or found once for two equal terms. Then strings that are not
-  permutations can match: `^[[|aab|]]$` matches `abb`, and `^\A{ab|a|b}$`
-  matches `aaab`. This is a limit of matching in linear time, not just of this
-  compilation. Deciding whether a string is the concatenation of some ordering
-  of given strings of different lengths is NP-complete. A future version may
-  refuse such permutations, or match them only where the split into terms is
-  unique (§9).
+- **Terms must be non-overlapping otherwise.** With terms of more than one
+  length, a lookbehind is not slot-aligned: it can be satisfied by a term
+  found across two other terms, by a term found once for two equal terms, or
+  by a term found as a plain substring of another term. Then strings that
+  are not permutations could match, e.g. `[[|aab|]]` (a term repeated),
+  `\A{ab|a|b}` (`ab` found across `a` and `b`), or `\A{xax|a}` (`a` found
+  inside `xax`). Rather than matching these approximately, such permutations
+  are rejected at compile time ("permutation terms must be non-overlapping"):
+  a term may not occur, whole or as a substring, inside another term or a
+  concatenation of the other terms. Deciding whether a string is the
+  concatenation of some ordering of given strings of different lengths is
+  NP-complete in general, but this check, bounded by the (small) number of
+  terms, is not: it is linear-size like the compilation itself.
 
 | Pattern | Flags | Text | Result |
 |---|---|---|---|
@@ -696,13 +702,14 @@ partly provided: `identity` is, and Named_Sequence and the others are not.
 | `\A{x\|yz}` | | `yzx` | match |
 | `\A{a<b\|c}` | | `cab` | match |
 | `\A{a<b\|c}` | | `bac` | no match |
-| `\A{[ab]\|c}` | | `cb` | match |
+| `\A{[ab]\|c}` | | `cb` | error |
 | `[[\|abc\|]]` | | `cab` | match |
 | `[[\|abc\|]]` | | `aab` | no match |
 | `\A{x\|y*}` | | `x` | error |
 | `^\A{ab\|ba}$` | | `abab` | no match |
-| `^[[\|aab\|]]$` | | `abb` | match *(bug)* |
-| `^\A{ab\|a\|b}$` | | `aaab` | match *(bug)* |
+| `^[[\|aab\|]]$` | | `abb` | error |
+| `^\A{ab\|a\|b}$` | | `aaab` | error |
+| `^\A{xax\|a}$` | | `xaxxax` | error |
 
 ### 7.2 Radical wildcards
 
@@ -761,12 +768,3 @@ no sense for line matching:
 - `\b{l}` and `\b{s}`;
 - back-references into a branch reset group;
 - captures inside lookarounds.
-
-## 9. Known bugs
-
-Each of these has an entry in [known-bugs.md](known-bugs.md) ("Regular
-expressions").
-
-- **Permutations** with a repeated term, or with terms of different lengths,
-  can match strings that are not permutations (`^[[|aab|]]$` matches `abb`,
-  §7.1).

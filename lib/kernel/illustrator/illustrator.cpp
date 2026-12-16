@@ -271,21 +271,29 @@ inline void registerStreamDataCapture(const char * kernelName, const char * stre
         #endif
         StreamDataCapture * current = &existingStateObjectEntry->First;
         for (;;) {
-            if (current->StreamName == streamName) {
-                SmallVector<char, 256> tmp;
-                raw_svector_ostream msg(tmp);
-                msg << "Illustrator error: multiple instances of " << streamName << " was registered for " << kernelName << "\n";
-                llvm::errs() << msg.str();
+            // A stream of the same name can be registered more than once
+            // for the same state object: its registration and capture
+            // calls each get the stream's name from GetString (a per-
+            // module cache keyed by content), but the pipeline's IR can
+            // be generated more than once, so the two calls do not always
+            // land in the same module and so are not always the same
+            // string literal pointer, only the same content (hence
+            // doStreamDataCapture also compares by content). Reuse the
+            // existing entry rather than creating a duplicate one that a
+            // later capture call, from a different generation, could not
+            // find by pointer.
+            if (strcmp(current->StreamName, streamName) == 0) {
+                newCapture = current;
+                break;
             }
-            assert (strcmp(current->StreamName, streamName) != 0);
             StreamDataCapture * next = current->Next;
             if (next == nullptr) {
+                newCapture = Arena.create<StreamDataCapture>(streamName, rows, cols, itemWidth, memoryOrdering, illustratorType, replacement0, replacement1, loopIdArray);
+                current->Next = newCapture;
                 break;
             }
             current = next;
         }
-        newCapture = Arena.create<StreamDataCapture>(streamName, rows, cols, itemWidth, memoryOrdering, illustratorType, replacement0, replacement1, loopIdArray);
-        current->Next = newCapture;
     }
     assert (newCapture);
     #ifndef NDEBUG
@@ -306,11 +314,11 @@ inline void doStreamDataCapture(const char * streamName, const void * stateObjec
     std::lock_guard<std::mutex> L(stateObjectEntry->Lock);
     StreamDataCapture * current = &stateObjectEntry->First;
     for (;;) {
-        assert (current);
-        if (current->StreamName == streamName) {
+        assert (current && "stream was not registered for this state object");
+        // Compare by content, not by pointer: see registerStreamDataCapture.
+        if (strcmp(current->StreamName, streamName) == 0) {
             break;
         }
-        assert (strcmp(current->StreamName, streamName) != 0);
         current = current->Next;
     }
 

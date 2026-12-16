@@ -37,38 +37,6 @@ An entry is removed when its bug is fixed; the fixing commit says so.
   fresh `--object-cache-dir`. *Last confirmed:* 2026-12-07, build23 (LLVM 23)
   and the installed xlit of 2026-12-06.
 
-## Tools
-
-- **`icgrep -o` prints nothing for matches on lines of 512 characters or
-  more.** `python3 -c "print('SEG'+'x'*509)" > FILE; icgrep -o 'SEG' FILE`
-  prints nothing; GNU grep prints `SEG`. A 511-character line works, and
-  so did the only long-line case tried where the match ends the line (600
-  `x` then `SEG`). On a long line, the match is missed at every offset tried
-  (0, 1, 63, 64, 100, 400 and 509, in a 703-character line). `-c`
-  counts the line correctly, and `-b -o` prints `0:SEG`; `-n -o` prints
-  nothing. Of two lines, only the short one's match is printed. Found on the
-  16.9 KB header line of `-TraceProducedItemCounts`. *Last confirmed:*
-  2026-12-11 with the installed icgrep (2026-12-10) and build23's
-  (`34f41631b`).
-
-## Regular expressions
-
-[parabix-regex.md](parabix-regex.md) marks the example of each bug *(bug)*;
-`regex_doc_test` fails when one of them changes behaviour. All were confirmed
-on 2026-12-12 with the installed icgrep (2026-12-12, `20b61e253`) unless noted.
-
-- **A permutation with a repeated term or terms of different lengths can
-  match a string that is not a permutation.** `^[[|aab|]]$` matches `abb`, and
-  `^\A{ab|a|b}$` matches `aaab`. `expandPermutes`
-  (`lib/re/transforms/expand_permutes.cpp`) checks each term by a lookbehind.
-  For distinct terms of one length, the lookbehind requires the term to fill
-  one of the k slots of the match, which is exact. With a repeated term, one
-  occurrence satisfies both lookbehinds. With terms of different lengths, the
-  slots are not fixed, and a term found across two others satisfies its
-  lookbehind. Exact matching of mixed lengths is NP-complete in general, so
-  the choice is between refusing such permutations and accepting the
-  approximation (parabix-regex.md §7.1).
-
 ## Pablo
 
 - **`While` loops cannot recompute their state** (issue

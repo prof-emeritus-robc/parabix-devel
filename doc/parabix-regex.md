@@ -66,7 +66,8 @@ no backtracking.
     subexpression;
   - by expanding the bound in groups otherwise;
   - by plain expansion for bounds of at most 2.
-- A permutation phrase is compiled in size linear in its number of terms (§7.1).
+- A permutation phrase of k terms is compiled in size quadratic in k, not
+  k! (§7.1).
 
 **Restrictions that keep the guarantee.** Some constructs would make matching
 super-linear or NP-hard, and they are restricted or refused:
@@ -663,36 +664,41 @@ partly provided: `identity` is, and Named_Sequence and the others are not.
 `b` while the other terms may come between them: `\A{a<b|c}` matches `abc`,
 `acb` and `cab` but not `bac`.
 
-- **Fixed lengths:** every term must have a fixed length ("Variable length
-  permutation terms are prohibited"). The terms may differ in length.
-- **Fixed strings:** every term must be a fixed string (a single literal
-  sequence of characters, such as `ab` or a fixed repetition `a{3}`): a term
-  that can match more than one string, such as a character class of more
-  than one character (`[ab]`) or an alternation, is rejected ("is not a
-  fixed string").
+- **Terms:** every term is a concatenation of character classes: a string
+  (`ab`), a class (`[ab]`), a sequence of them (`[ab]c`) or a fixed
+  repetition of one (`a{3}`). A term of variable length (`y*`) or with an
+  alternation (`ab|c`) is rejected ("is not a concatenation of character
+  classes"). Terms may differ in length. Under `-i` a term becomes its
+  case-insensitive classes, so `\A{ab|c}` with `-i` matches `CaB`.
+- **Suffix-disjoint terms:** for any two terms t and u with t no longer
+  than u, no string may match t and also the last |t| characters of u: at
+  some position, the class of t and the class at the same place in the end
+  of u must have no character in common. For terms of one length, this
+  means no string matches both. A repeated term (`[[|aab|]]`), a term that
+  ends another (`\A{ab|b}`), and overlapping classes of one length
+  (`\A{[ab]|[bc]|a}`) are rejected ("are not suffix-disjoint"). A term may
+  occur inside another term or across other terms: `\A{xax|a}` and
+  `\A{abc|b|ca}` are matched exactly.
 - **Classes:** `[[|abc|]]` is a permutation of single characters, here a, b and
   c. A bare `[|abc|]` is an ordinary class of `|`, `a`, `b`, `c`.
-- **Compilation:** a permutation of k terms becomes `(t1|…|tk){k}` followed
-  by one lookbehind per term. Its size is linear in k, not k!:
-  `\A{a|b|c|d|e|f|g|h}` compiles in milliseconds.
-- **Exact for distinct terms of one length.** If all the terms have one length
-  n, the match consists of k slots of n characters. Each lookbehind then
-  requires its term to fill a slot (the term followed by whole slots), so the
-  permutation is matched exactly. `^\A{ab|ba}$` matches `abba` and `baab` but
-  not `abab`.
-- **Terms must be non-overlapping otherwise.** With terms of more than one
-  length, a lookbehind is not slot-aligned: it can be satisfied by a term
-  found across two other terms, by a term found once for two equal terms, or
-  by a term found as a plain substring of another term. Then strings that
-  are not permutations could match, e.g. `[[|aab|]]` (a term repeated),
-  `\A{ab|a|b}` (`ab` found across `a` and `b`), or `\A{xax|a}` (`a` found
-  inside `xax`). Rather than matching these approximately, such permutations
-  are rejected at compile time ("permutation terms must be non-overlapping"):
-  a term may not occur, whole or as a substring, inside another term or a
-  concatenation of the other terms. Deciding whether a string is the
-  concatenation of some ordering of given strings of different lengths is
-  NP-complete in general, but this check, bounded by the (small) number of
-  terms, is not: it is linear-size like the compilation itself.
+- **Compilation:** with D the alternation of the k terms (those of `a<b`
+  counted separately), a permutation becomes `D{k}` followed by one
+  lookbehind per term, `(?<= t D{0,k-1})`. For a term after the first of an
+  ordered group, the pieces after it exclude the terms before it in the
+  group: `(?<= b (D(?<!a)){0,k-1})` in `\A{a<b|c}`.
+- **Why it is exact:** with suffix-disjoint terms, at most one term matches
+  the text ending at any position, so the text before a position divides
+  into terms in only one way, read back from that position. `D{k}` matches
+  the last k pieces of that division, and each lookbehind requires its term
+  to be one of them; k pieces holding k distinct terms hold each term once.
+  For `b` in `a<b`, no piece after `b` is `a`, so `a`, which is one of the
+  pieces, comes before `b`.
+- **Size:** the k lookbehinds each repeat D up to k-1 times, so the
+  expansion has about k² occurrences of D, not k!. The terms of two or more
+  characters are grouped by length into named pieces, matched once each as
+  separate streams, so that each occurrence of D costs a few operations per
+  length: `\A{a|b|c|d|e|f|g|h}` and `\A{a|bc|def|gh|ijkl|m|no|pqr}` compile
+  in well under a second.
 
 | Pattern | Flags | Text | Result |
 |---|---|---|---|
@@ -702,14 +708,19 @@ partly provided: `identity` is, and Named_Sequence and the others are not.
 | `\A{x\|yz}` | | `yzx` | match |
 | `\A{a<b\|c}` | | `cab` | match |
 | `\A{a<b\|c}` | | `bac` | no match |
-| `\A{[ab]\|c}` | | `cb` | error |
+| `\A{[ab]\|c}` | | `cb` | match |
+| `\A{[ab]c\|d}` | | `dbc` | match |
+| `\A{ab\|c}` | `-i` | `CaB` | match |
 | `[[\|abc\|]]` | | `cab` | match |
 | `[[\|abc\|]]` | | `aab` | no match |
 | `\A{x\|y*}` | | `x` | error |
 | `^\A{ab\|ba}$` | | `abab` | no match |
+| `^\A{xax\|a}$` | | `axax` | match |
+| `^\A{xax\|a}$` | | `xaxxax` | no match |
+| `^\A{abc\|b\|ca}$` | | `abcab` | no match |
 | `^[[\|aab\|]]$` | | `abb` | error |
-| `^\A{ab\|a\|b}$` | | `aaab` | error |
-| `^\A{xax\|a}$` | | `xaxxax` | error |
+| `^\A{ab\|b}$` | | `bab` | error |
+| `^\A{[ab]\|[bc]\|a}$` | | `acc` | error |
 
 ### 7.2 Radical wildcards
 

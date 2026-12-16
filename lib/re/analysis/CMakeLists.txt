@@ -11,7 +11,7 @@ SRC
     cc_sequence_search.cpp
     collect_ccs.cpp
     nullable.cpp
-    permute_overlap.cpp
+    permute_terms.cpp
     re_analysis.cpp
     re_inspector.cpp
     re_name_gather.cpp

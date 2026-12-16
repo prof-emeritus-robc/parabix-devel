@@ -1160,6 +1160,37 @@ xzwy
 <grepcase regexp="\A{xy|w}" datafile="permuted" greplines="1 9"/>
 <grepcase regexp="\A{x|y&lt;z|w}" datafile="permuted" greplines="1 3 4 7 9 10"/>
 
+<!-- Permutation terms that are suffix-disjoint concatenations of character
+     classes (doc/parabix-regex.md §7.1): a term inside another or across
+     others, classes, -i (with U+212A KELVIN SIGN), multibyte terms in each
+     indexing mode, and ordered terms. -->
+<datafile id="permuted_classes">axax
+xaxa
+xaxxax
+dbc
+dac
+cbd
+CaB
+&#x212A;Ab
+abcab
+bcaabc
+aé中中x
+é中xa中
+中xé中a
+xaxba
+bxaxa
+axaxb
+</datafile>
+<grepcase regexp="\A{xax|a}" datafile="permuted_classes" greplines="1 2 15 16"/>
+<grepcase regexp="\A{[ab]c|d}" datafile="permuted_classes" greplines="4 5"/>
+<grepcase regexp="\A{ab|c}" datafile="permuted_classes" flags="-i" greplines="7 9 10"/>
+<grepcase regexp="\A{ka|b}" datafile="permuted_classes" flags="-i" greplines="8"/>
+<grepcase regexp="\A{abc|b|ca}" datafile="permuted_classes" greplines="10"/>
+<grepcase regexp="\A{é中|a|中x}" datafile="permuted_classes" greplines="11 13"/>
+<grepcase regexp="\A{é中|a|中x}" datafile="permuted_classes" flags="-UnicodeIndexing" greplines="11 13"/>
+<grepcase regexp="\A{é中|a|中x}" datafile="permuted_classes" flags="-UnicodeIndexing -UnicodeBasisMode" greplines="11 13"/>
+<grepcase regexp="\A{xax&lt;a|b}" datafile="permuted_classes" greplines="14 15"/>
+
 <!-- Multi-character fixed-length backreferences (capture length > 1). -->
 <datafile id="ascii_multichar_backref">abab
 abcd
@@ -1507,7 +1538,7 @@ a a a a a a a a a a a a a a a !
 <grepcase regexp="[а-я]" datafile="case_fold_order" flags="-i" greplines="4 5 6 7 14 15"/>
 
 <!-- (?x) white space and comments; permutations of terms of one length
-     (each term fills a slot: abab is not a permutation of ab and ba);
+     (abab is not a permutation of ab and ba);
      General_Category values given by an expression (with the group values
      N, P, ...); . in grapheme mode as a whole cluster. -->
 <datafile id="modes_permutes_gc">abc

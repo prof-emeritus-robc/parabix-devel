@@ -29,9 +29,12 @@ the overall flow.
    text the same way, so that the kernels made over it (the UTF-8 index, the
    runs of a repetition) reach the follow of an unterminated last region.
 4. **Mode passes** (`applyModePasses`, one `ModeTransformation` shared with the
-   precondition check): `expandPermutes`, the RE passes again for the length
+   precondition check): `expandPermutes` (with the pieces of a permutation,
+   groups of terms of one length, as `PermD_` externals of fixed length, see
+   `doc/parabix-regex.md` §7.1), the RE passes again for the length
    alphabet, externals for properties (`PropertyExternalizer`) and mixed-length
-   classes (`VariableLengthCCNamer`), `toUTF8` for UTF-8 code units, string
+   classes (`VariableLengthCCNamer`), `toUTF8` for UTF-8 code units (and for
+   the definitions of the `PermD_` pieces), string
    classes (`StringClassRepNamer`), lookaheads (`LookAheadNamer`, and
    `ReversedLookaheadNamer` for those matched by reversal), references.
 5. **Compilation**: `RE_Kernel` → `RE_Compiler`, forward marker propagation; a

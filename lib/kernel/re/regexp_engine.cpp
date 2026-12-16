@@ -1890,6 +1890,12 @@ void RE_PipelineBuilder::compileExternal(Name * n) {
         StreamSet * extStrm = mPB.CreateStreamSet(1);
         mPB.CreateKernelFamilyCall<RE_Kernel>(mCtxt, defn, extStrm);
         auto r = getLengthRange(defn, mCtxt.mCodeUnitAlphabet);
+        // In the UTF-8 indexed mode, the RE compiler counts the length of a
+        // fixed-length external in characters (index positions).
+        if ((r.first == r.second) && (r.second > 1) && (mCtxt.mCodeUnitAlphabet == &cc::UTF8) && (mCtxt.mIndexStream != nullptr)) {
+            const int characters = fixedCharacters(defn);
+            if (characters > 0) r = std::make_pair(characters, characters);
+        }
         if (r.second == 0) {
             addExternal(name, ExternalStream{ExternalStreamKind::ZeroWidth, 1, r, extStrm});
         } else if (r.first == r.second) {
@@ -3739,6 +3745,9 @@ RE * ModeTransformation::transform(RE * re, RE_Goal goal) {
     if (mCodeUnitAlphabet == &cc::UTF8) {
         xfrmedRE = CCnamer.transformRE(xfrmedRE);
         xfrmedRE = toUTF8(xfrmedRE);
+        // (The pieces of permutation phrases have classes of characters of
+        // one UTF-8 length, see expandPermutes.)
+        xfrmedRE = convertPermutePiecesToUTF8(xfrmedRE);
     }
     // Unbounded repetitions of suitable string classes are matched using
     // the Fill, Starts and Ends of the string class.

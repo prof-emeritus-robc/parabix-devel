@@ -2166,10 +2166,10 @@ void RE_PipelineBuilder::matchSpanPipeline(const PreparedRE & prepared, StreamSe
     // call per distinct length gives that class's matchEnd, shared by both
     // outputs below, instead of a second, separate RE_Kernel call (through
     // spanFactoring's FixedSpanNamer and getSpan's Name case) recompiling the
-    // same RE a second time. A ShiftBack per length (as fixedLengthStarts
-    // uses) gives that class's starts, and LineSpansKernel (starts, ends)
-    // gives its span directly, without FixedMatchSpansKernel's own lookahead-
-    // based rederivation of starts from ends.
+    // same RE a second time. FixedMatchSpansKernel gives each class's span
+    // from its matchEnd. (Not InclusiveSpan of ShiftBack starts and the ends,
+    // e.g. LineSpansKernel: the matches of one length may overlap, and
+    // InclusiveSpan pairs each start with the next end only; z{3} on zzzz.)
     LengthClasses classes;
     if ((mCtxt.mIndexStream == nullptr) && lengthClasses(mRE, mCtxt.mLengthAlphabet, LengthClassLimit, classes)) {
         classes.erase(0);
@@ -2182,14 +2182,8 @@ void RE_PipelineBuilder::matchSpanPipeline(const PreparedRE & prepared, StreamSe
             prepareExternals(c.second);
             StreamSet * const matchEnd = (classes.size() == 1) ? matches : mPB.CreateStreamSet(1);
             mPB.CreateKernelFamilyCall<RE_Kernel>(mCtxt, c.second, matchEnd);
-            const unsigned offset = grepOffset(c.second, false);
-            const unsigned shift = c.first - 1 + offset;
-            StreamSet * const start = (shift == 0) ? matchEnd : mPB.CreateStreamSet(1);
-            if (shift != 0) {
-                mPB.CreateKernelCall<ShiftBack>(matchEnd, start, shift);
-            }
             StreamSet * const span = (classes.size() == 1) ? spans : mPB.CreateStreamSet(1);
-            mPB.CreateKernelCall<LineSpansKernel>(start, matchEnd, span);
+            mPB.CreateKernelCall<FixedMatchSpansKernel>(c.first, grepOffset(c.second, false), matchEnd, span);
             if (LLVM_UNLIKELY(codegen::EnableIllustrator)) {
                 mPB.captureBitstream("lengthClass" + std::to_string(c.first), span);
             }

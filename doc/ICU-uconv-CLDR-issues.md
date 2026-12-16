@@ -182,7 +182,7 @@ output.
     first backward step in either order: with it, ICU 79.1 and the patched
     ICU both give the NFD copies of the test data the outputs of their
     precomposed lines, the outputs of ICU 79.1 with the file as it is
-    (2026-12-16).
+    (2026-12-16). Proposed to CLDR as CLDR-19963.
   - `Spacedhan-Han` (forward `:: [set] nfkc ; :: fullwidth-halfwidth ;`, then
     rules inserting a space between Han and other letters, whose inverses
     delete it): backward, ICU (its built-in transliterator, elements
@@ -217,7 +217,7 @@ output.
   follows the last rule set if it is empty, so that a single rule set still
   gives a single `RuleBasedTransliterator`. It is about 15 lines after the
   parsing loop of `TransliteratorParser::parseRules`, the same in ICU4C and
-  ICU4J. Applied to ICU 79.1 (2026-12-16; not yet submitted to ICU):
+  ICU4J. Applied to ICU 79.1 (2026-12-16; proposed in ICU-23677):
 
   - ICU4C's `intltest translit` passes with it. That includes a new test of
     the cases above and of others (a symmetric `::` block, a single rule set
@@ -247,7 +247,10 @@ output.
     give the same results either way. No line of their CLDR test data (with
     NFD copies) changes.
 
-  *Tickets* (2026-12-16): no ICU ticket. The Bopomofo-Latin symptom is
+  *Tickets* (2026-12-16): filed as ICU-23677 (with the fix described above;
+  the patch is offered once the ticket is accepted), and the byn file's `::
+  (NFC) ;` as CLDR-19963, so that it can land before or with the ICU fix.
+  Before them, there was no ICU ticket. The Bopomofo-Latin symptom is
   CLDR-3857 ("Additional Latin-Bopomofo transform to-dos", Accepted, 2014,
   fix version future). It says the reverse goes to numeric tones, "currently
   not working and I have not yet figured out why", and gives no diagnosis.

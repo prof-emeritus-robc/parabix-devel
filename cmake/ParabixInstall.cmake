@@ -195,6 +195,12 @@ install(DIRECTORY ${PROJECT_SOURCE_DIR}/third_party/cldr/common/transforms
 install(DIRECTORY ${PROJECT_SOURCE_DIR}/third_party/ietf-abnf/
     DESTINATION ${CMAKE_INSTALL_DATADIR}/parabix/abnf
     COMPONENT runtime)
+# Their licence (the terms of the IETF for code extracted from RFCs), with
+# the documents, as CLDR's.
+install(FILES ${PROJECT_SOURCE_DIR}/third_party/ietf-abnf/LICENSE.md
+    DESTINATION ${CMAKE_INSTALL_DOCDIR}
+    RENAME IETF-ABNF-LICENSE.md
+    COMPONENT runtime)
 install(FILES ${PROJECT_BINARY_DIR}/ParabixUninstall.cmake
     DESTINATION ${CMAKE_INSTALL_DATADIR}/parabix
     RENAME uninstall.cmake

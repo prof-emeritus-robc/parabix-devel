@@ -226,8 +226,8 @@ as `(?&ns:rule)`, or inlined. (`Printer_RE` prints the AST for debugging.)
    valid fields. greptest: 359 cases, 0 failures. `abnf-upstream` is
    pushed and guarded as `cldr-upstream` is: the GitHub ruleset
    `ABNFUpstreamProtection` (id 29752305) and the pre-push hook
-   `scripts/CLDR/pre-push`, now table-driven over both branches. Open: the
-   licence of the extracts (below).
+   `scripts/CLDR/pre-push`, now table-driven over both branches. The licence
+   of the extracts is documented (Open questions).
 3. Case folding by grammar (decision 5), in the inlining pass (Integration).
 4. Byte-alphabet grammars (RFC 3629) and code-point grammars (RFC 8259,
    RFC 3987).
@@ -247,10 +247,17 @@ as `(?&ns:rule)`, or inlined. (`Printer_RE` prints the AST for debugging.)
   containing `CRLF` cannot match in line mode. The documentation will say that
   grammar rules describe whole tokens, for `-x`, grepcsv fields or explicit
   delimiters; whether a tool should warn is open.
-- **The licence of the extracts.** The IETF Trust Legal Provisions license
-  Code Components of IETF documents (ABNF among them) under the Simplified
-  BSD License; whether that covers RFCs published before 10 November 2008
-  (RFC 3986, RFC 5234) is to be checked before the data is distributed.
+- **The licence of the extracts** is documented in
+  `third_party/ietf-abnf/LICENSE.md` (written by the import script, installed
+  with the documents as `IETF-ABNF-LICENSE.md`): ABNF is a Code Component;
+  an RFC stays under the BCP 78 of its publication (RFC 3986: RFC 3667; RFC
+  5234: RFC 3978 as updated by RFC 4748), whose Section 3.3(a)(E) grants the
+  extraction, modification and redistribution of code, and each file carries
+  the abbreviated notice of its Section 5.6. Open: that grant is made to the
+  ISOC / IETF Trust; its reach to everyone rests on the IETF Trust's FAQ, and
+  could be confirmed by the IETF IPMC. RFCs from 10 November 2008 (Trust
+  Legal Provisions, Revised BSD) need the legend of TLP Section 6.d, not yet
+  written by the script, which stops at them.
 - **Extraction from v3 XML RFCs** (`<sourcecode type="abnf">`), for RFCs whose
   text format the script reads badly.
 - **A user-level ASCII-only case-insensitive flag** (in the manner of Perl's

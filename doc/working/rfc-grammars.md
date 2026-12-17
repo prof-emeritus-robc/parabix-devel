@@ -1,9 +1,10 @@
 # Working plan: RFC ABNF grammars as named regular expressions
 
-Status: plan, 2026-12-16 (branch `RFC-regex`). Stages 1 to 3 done: module
+Status: plan, 2026-12-16 (branch `RFC-regex`). Stages 1 to 4 done: module
 `re.abnf` (grammars, registry), the regex-syntax printer in `re.printer`,
-`abnf_re`, `(?&ID:rule)` in the parser, the data of RFC 3986 and RFC 5234
-case folding by grammar (results under Stages).
+`abnf_re`, `(?&ID:rule)` in the parser, the data of RFC 3986, 5234, 3629
+(octets), 3987 and 8259, case folding by grammar, grammars of octets in byte
+mode (results under Stages).
 When the work is done, fold the design, the decisions and the open work into a
 summary document (`doc/abnf-grammars.md`, plus a section of
 `doc/parabix-regex.md` for the syntax) and remove this plan (see CLAUDE.md,
@@ -154,9 +155,18 @@ shared by every regular expression of the process. So:
 - **Parser** (`RE_Parser::parse_grammar_rule`, after `(?&` in
   `parse_group`): reads `ID:rule` and looks it up in
   `GrammarRegistry::global()`. An unknown grammar, an unknown rule, an
-  unavailable rule (with its reason), a grammar error or an octet grammar is
-  a `ParseFailure`. The result is the rule's Name (marked
+  unavailable rule (with its reason) or a grammar error is a
+  `ParseFailure`. The result is the rule's Name (marked
   `Name::isGrammarRule`). `re.parse` depends on `re.abnf`.
+- **Octets** (decision 6): `inlineGrammarRules` makes the `cc::Byte` CCs of
+  a grammar of octets CCs of the input's code units (`cc::UTF8`), the only
+  CCs of that alphabet before the mode passes. `determineREMode` records why
+  byte mode is not chosen, if it is not, and reports a pattern with
+  code-unit CCs then (`A pattern with rules of a grammar of octets is
+  matched over bytes (byte mode), which this pattern does not allow: <the
+  reason>`, e.g. `.`, a class of several UTF-8 lengths, `-UnicodeIndexing`).
+  ASCII and other characters of fixed UTF-8 length mix with octets.
+  `checkPreconditions` reports them for a source of code points (xlit).
 - **Inlining**: `inlineGrammarRules` (`re.transforms`), the first pass of
   `resolveModesAndExternalSymbols`, replaces each grammar Name by its
   definition, the rules it uses in turn; each rule's definition is
@@ -187,6 +197,8 @@ shared by every regular expression of the process. So:
 `re.printer`) prints an RE in the parser's syntax, as built (raw Seqs and
 Alts unsimplified, groups only where precedence needs them): a grammar Name
 as `(?&ns:rule)`, or inlined. (`Printer_RE` prints the AST for debugging.)
+The octets of a grammar of octets print as `\x{HH}`, like code points: the
+syntax has no notation for a byte (open question).
 
 ## Tool and tests
 
@@ -241,7 +253,26 @@ as `(?&ns:rule)`, or inlined. (`Printer_RE` prints the AST for debugging.)
    with `-i`, `(?&RFC3986:scheme)` matches `HTTP`, `http`, `Http` and not
    the KELVIN SIGN or LONG S forms, which `-i [a-z][a-z0-9+.-]*` matches.
 4. Byte-alphabet grammars (RFC 3629) and code-point grammars (RFC 8259,
-   RFC 3987).
+   RFC 3987). **Done.**
+   - Data: imported (`sources.txt`), `rfc3629.manifest` (`alphabet
+     octets`). The import script drops prose in column 0 (RFC 5234 §3.1:
+     continuation lines begin with white space; RFC 3629's NOTE, RFC 3987's
+     paragraphs), which leaves RFC 3986 and RFC 5234 unchanged, and handles
+     the licences of RFC 2026 (RFC 3629: its Full Copyright Statement) and the
+     Trust Legal Provisions 5.0 (RFC 8259: the legend of 6.d, the attribution
+     of 4.d; its pre-5378 disclaimer is an open point of `LICENSE.md`).
+   - Grammars: RFC 3629 7 rules, RFC 3987 39 (it restates the rules it uses
+     from RFC 3986, so imports none), RFC 8259 30, of which 5 unavailable:
+     `value → array → value` (and `object`, `member`, `JSON-text`).
+   - icgrep, checked against GNU grep (`-P`; in the C locale for octets): RFC
+     3629 `UTF8-octets` matches exactly the well-formed lines among overlong,
+     surrogate, above-U+10FFFF and lone-continuation ones; RFC 8259 `number`,
+     `string` and RFC 3987 `IRI` agree with GNU grep on valid and invalid
+     cases, in the three index modes; octet rules mix with ASCII, `é` and
+     `-i` in byte mode, and with `.` or `-UnicodeIndexing` are reported.
+   - Tests: `abnf_re --self-test` 72 cases (4 over a grammar of octets,
+     checking the code-unit alphabet); greptest 382 cases, 0 failures (well-
+     formed data only: greptest data files are UTF-8 text).
 5. More grammars: RFC 4291, RFC 5322 (to measure how much self-embedding
    leaves unavailable), RFC 9110 (imports, `#rule`).
 6. Documentation: `doc/abnf-grammars.md`, `doc/parabix-regex.md` section with
@@ -261,14 +292,21 @@ as `(?&ns:rule)`, or inlined. (`Printer_RE` prints the AST for debugging.)
 - **The licence of the extracts** is documented in
   `third_party/ietf-abnf/LICENSE.md` (written by the import script, installed
   with the documents as `IETF-ABNF-LICENSE.md`): ABNF is a Code Component;
-  an RFC stays under the BCP 78 of its publication (RFC 3986: RFC 3667; RFC
-  5234: RFC 3978 as updated by RFC 4748), whose Section 3.3(a)(E) grants the
-  extraction, modification and redistribution of code, and each file carries
-  the abbreviated notice of its Section 5.6. Open: that grant is made to the
-  ISOC / IETF Trust; its reach to everyone rests on the IETF Trust's FAQ, and
-  could be confirmed by the IETF IPMC. RFCs from 10 November 2008 (Trust
-  Legal Provisions, Revised BSD) need the legend of TLP Section 6.d, not yet
-  written by the script, which stops at them.
+  an RFC stays under the policy of its publication, and each file carries
+  the notice it requires (RFC 2026: the Full Copyright Statement; RFC 3667,
+  RFC 3978/4748: the abbreviated notice of Section 5.6; Trust Legal
+  Provisions 5.0: the Revised BSD legend of 6.d). Open: the reach of the
+  RFC 3667/3978 grant (made to the ISOC / IETF Trust; the Trust's FAQ reads
+  it as open to all); the pre-5378 disclaimer of later RFCs (RFC 8259); the
+  Trust Legal Provisions 1.0 to 4.0 (November 2008 to March 2015), at which
+  the script stops. The IETF IPMC could confirm the readings.
+- **Bytes in the syntax.** The octets of a grammar of octets print as
+  `\x{HH}`, the notation of code points, so `abnf_re --inline` output of a
+  grammar of octets does not parse back to the same RE. A byte notation
+  (or printing in byte mode) would fix it.
+- **Ill-formed UTF-8 in greptest.** Its data files are UTF-8 text; a binary
+  data file (or an escape for bytes) would let the RFC 3629 tests cover
+  ill-formed input, now checked by hand.
 - **Extraction from v3 XML RFCs** (`<sourcecode type="abnf">`), for RFCs whose
   text format the script reads badly.
 - **A user-level ASCII-only case-insensitive flag** (in the manner of Perl's

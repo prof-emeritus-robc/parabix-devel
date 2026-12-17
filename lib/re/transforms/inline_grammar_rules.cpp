@@ -61,10 +61,13 @@ protected:
         return r;
     }
     RE * transformCC(CC * cc) override {
-        if (!mFolding) return cc;
-        UCD::UnicodeSet folded = asciiCaseFolded(*cc);
-        if (folded == *cc) return cc;
-        return makeCC(std::move(folded), cc->getAlphabet());
+        //  The octets of a grammar of octets are the code units of the input.
+        const cc::Alphabet * const a = (cc->getAlphabet() == &cc::Byte) ? &cc::UTF8 : cc->getAlphabet();
+        if (mFolding) {
+            UCD::UnicodeSet folded = asciiCaseFolded(*cc);
+            if (!(folded == *cc)) return makeCC(std::move(folded), a);
+        }
+        return (a == cc->getAlphabet()) ? cc : makeCC(UCD::UnicodeSet(*cc), a);
     }
     RE * transformString(String * s) override {
         if (!mFolding) return s;

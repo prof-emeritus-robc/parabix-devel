@@ -1126,12 +1126,27 @@ static bool byteUniquePrefixStarts(RE * re);
 
 bool RE_WellFormedInputByDefault = false;
 
-static RE_Mode determineREMode(RE * re, const RE_ModeOptions & opts) {
+namespace {
+// Whether an RE has CCs of UTF-8 code units before the mode passes: the
+// octets of the rules of a grammar of octets (see re::inlineGrammarRules).
+struct CodeUnitFree : public RE_Validator {
+    CodeUnitFree() : RE_Validator("CodeUnitFree") {}
+    bool validateCC(const CC * cc) override {return cc->getAlphabet() != &cc::UTF8;}
+};
+}
+
+static bool hasCodeUnitCC(const RE * re) {
+    return !CodeUnitFree().validateRE(re);
+}
+
+// The mode of an RE, and (notByteMode) why byte mode is not used, if it is not.
+static RE_Mode determineMode(RE * re, const RE_ModeOptions & opts, std::string & notByteMode) {
     RE_Mode mode;
     // Ill-formed UTF-8 input dropped (see codegen::UTF8Errors) leaves the
     // characters around it adjacent: only the positions of characters (full
     // Unicode indexing) skip it, not those of code units.
     if (!opts.wellFormedInput && codegen::UTF8Errors == codegen::UTF8ErrorMode::DropBadInput) {
+        notByteMode = "ill-formed UTF-8 input is dropped (-UTF8Errors), which needs full Unicode indexing";
         mode.lengthAlphabet = &cc::Unicode;
         mode.indexAlphabet = &cc::Unicode;
         return mode;
@@ -1140,27 +1155,36 @@ static RE_Mode determineREMode(RE * re, const RE_ModeOptions & opts) {
     // fixed length UTF-8 sequences only, then UTF-8 can be used
     // for most efficient processing.   Otherwise we must use full
     // Unicode length calculations.
-    bool useFixedUTF8 = !opts.unicodeIndexingOverride && validateFixedUTF8(re) && !hasPropertyReference(re);
-    useFixedUTF8 = useFixedUTF8 && !opts.forceUnicodeIndexing;
+    bool useFixedUTF8 = true;
+    auto exclude = [&](const char * reason) {
+        if (useFixedUTF8) notByteMode = reason;
+        useFixedUTF8 = false;
+    };
+    if (opts.unicodeIndexingOverride) exclude("-UnicodeIndexing is given");
+    if (opts.forceUnicodeIndexing) exclude("full Unicode indexing is required (by -Unicode-lines, references "
+                                           "in a replacement, or the tool)");
+    if (!validateFixedUTF8(re)) exclude("it has a class of characters of several UTF-8 lengths, a property, "
+                                        "a name or `.`");
+    if (hasPropertyReference(re)) exclude("it has a property reference");
     // A CC of U+FFFD matches each maximal ill-formed subpart of the input, of
     // 1 to 3 code units.
     if (useFixedUTF8 && !opts.wellFormedInput && replacedUTF8Errors() && hasReplacementCharClass(re)) {
-        useFixedUTF8 = false;
+        exclude("it has a class with U+FFFD, which matches ill-formed input of 1 to 3 code units");
     }
     // Byte mode tries every code unit position.  A match that consumes no
     // characters, but is conditioned by lookarounds, could then succeed
     // within a multibyte character.
     if (useFixedUTF8 && (getLengthRange(re, &cc::UTF8).first == 0) && hasAssertion(re)) {
-        useFixedUTF8 = false;
+        exclude("it may match the empty string and has an assertion");
     }
     // A lookahead chain (parseLookaheadChain) is compiled with one position
     // per character, which full Unicode indexing provides (its unbounded
     // length already rules out the UTF8-indexed mode).
     if (hasLookaheadChain(re)) {
-        useFixedUTF8 = false;
+        exclude("it has a lookahead chain");
     }
     if (useFixedUTF8 && !ByteModeLookaheads().validateRE(re)) {
-        useFixedUTF8 = false;
+        exclude("it has a lookahead not matched in byte mode");
     }
     // The starts of the matches (and search and replace) are computed in code
     // units: in byte mode only for alternatives of fixed length or with length
@@ -1183,11 +1207,12 @@ static RE_Mode determineREMode(RE * re, const RE_ModeOptions & opts) {
             const auto range = getLengthRange(a, &cc::UTF8);
             LengthClasses classes;
             if (range.first == 0) {
-                useFixedUTF8 = false;
+                exclude("the starts of its matches are needed, and an alternative may match the empty string");
             } else if ((range.first != range.second) &&
                     !lengthClasses(expandBoundedReps(toUTF8(a), &cc::UTF8), &cc::UTF8, LengthClassLimit, classes) &&
                     !((opts.goal == RE_Goal::MatchStarts) && byteUniquePrefixStarts(toUTF8(a)))) {
-                useFixedUTF8 = false;
+                exclude("the starts of its matches are needed, and an alternative has no strategy for them "
+                        "in code units");
             }
         }
     }
@@ -1208,6 +1233,18 @@ static RE_Mode determineREMode(RE * re, const RE_ModeOptions & opts) {
         } else {
             mode.indexAlphabet = &cc::Unicode;
         }
+    }
+    return mode;
+}
+
+static RE_Mode determineREMode(RE * re, const RE_ModeOptions & opts) {
+    std::string notByteMode;
+    const RE_Mode mode = determineMode(re, opts, notByteMode);
+    // The rules of a grammar of octets are matched over the code units of the
+    // input: in byte mode only (doc/working/rfc-grammars.md, decision 6).
+    if ((mode.indexAlphabet != &cc::UTF8 || mode.lengthAlphabet != &cc::UTF8) && hasCodeUnitCC(re)) {
+        llvm::report_fatal_error(llvm::Twine("A pattern with rules of a grammar of octets is matched over bytes "
+                                             "(byte mode), which this pattern does not allow: ") + notByteMode);
     }
     return mode;
 }
@@ -3905,6 +3942,12 @@ static std::vector<PreconditionFailure> modeFailures(const PreparedRE & prepared
     if ((sourceEncoding != &cc::Unicode) && (prepared.mode.indexAlphabet == &cc::UTF8)) {
         lengthAlphabet = prepared.mode.lengthAlphabet;
         codeUnitAlphabet = &cc::UTF8;
+    }
+    // The rules of a grammar of octets need a source of UTF-8 code units.
+    if ((codeUnitAlphabet != &cc::UTF8) && hasCodeUnitCC(prepared.re)) {
+        return {PreconditionFailure{prepared.options.goal, prepared.re,
+                "a rule of a grammar of octets is matched over UTF-8 code units, not over a source of "
+                "Unicode code points"}};
     }
     // The passes are run to check the RE, not to compile it.
     QuietREPrinting quiet;

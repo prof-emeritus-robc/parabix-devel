@@ -1737,4 +1737,65 @@ Http
 <grepcase regexp="(?&amp;RFC3986:scheme)" datafile="rfc3986_schemes" flags="-x -i -UnicodeIndexing -UnicodeBasisMode" greplines="2 3 4"/>
 <grepcase regexp="[a-z][a-z0-9+.-]*" datafile="rfc3986_schemes" flags="-x -i" greplines="2 3 4 5 6"/>
 <grepcase regexp="(?i)k?(?&amp;RFC3986:scheme)" datafile="rfc3986_schemes" flags="-x" greplines="2 3 4 5"/>
+<!-- RFC 3629 is a grammar of octets (its manifest): its rules are matched over the bytes of the
+     input, in byte mode, with ASCII and other characters of fixed UTF-8 length (decision 6). -->
+<datafile id="rfc3629_utf8">
+abc
+é
+€
+😀
+aéc
+ࠀ�𐀀􏿿
+</datafile>
+<grepcase regexp="(?&amp;RFC3629:UTF8-octets)" datafile="rfc3629_utf8" flags="-x" greplines="1 2 3 4 5 6 7"/>
+<grepcase regexp="(?&amp;RFC3629:UTF8-2)" datafile="rfc3629_utf8" greplines="3 6"/>
+<grepcase regexp="(?&amp;RFC3629:UTF8-3)" datafile="rfc3629_utf8" flags="-x" greplines="4"/>
+<grepcase regexp="(?&amp;RFC3629:UTF8-4)" datafile="rfc3629_utf8" flags="-x" greplines="5"/>
+<grepcase regexp="(?&amp;RFC3629:UTF8-3){2}(?&amp;RFC3629:UTF8-4){2}" datafile="rfc3629_utf8" flags="-x" greplines="7"/>
+<grepcase regexp="a(?&amp;RFC3629:UTF8-char)c" datafile="rfc3629_utf8" greplines="2 6"/>
+<grepcase regexp="A(?&amp;RFC3629:UTF8-2)C" datafile="rfc3629_utf8" flags="-i" greplines="6"/>
+<grepcase regexp="é(?&amp;RFC3629:UTF8-1)" datafile="rfc3629_utf8" greplines="6"/>
+<!-- RFC 8259 (JSON) and RFC 3987 (IRIs): grammars of code points, up to U+10FFFF. -->
+<datafile id="rfc8259_numbers">
+0
+-0
+12
+012
+1.5e10
+1.
+.5
+-1E+2
+1e
++1
+</datafile>
+<grepcase regexp="(?&amp;RFC8259:number)" datafile="rfc8259_numbers" flags="-x" greplines="2 3 4 6 9"/>
+<grepcase regexp="(?&amp;RFC8259:number)" datafile="rfc8259_numbers" flags="-x -UnicodeIndexing" greplines="2 3 4 6 9"/>
+<grepcase regexp="(?&amp;RFC8259:number)" datafile="rfc8259_numbers" flags="-x -UnicodeIndexing -UnicodeBasisMode" greplines="2 3 4 6 9"/>
+<datafile id="rfc8259_strings">
+"abc"
+"a\"b"
+"\u00e9"
+"\x"
+"tab	here"
+"é😀"
+"\uZZZZ"
+"\/"
+"é\n"
+</datafile>
+<grepcase regexp="(?&amp;RFC8259:string)" datafile="rfc8259_strings" flags="-x" greplines="2 3 4 7 9 10"/>
+<grepcase regexp="(?&amp;RFC8259:string)" datafile="rfc8259_strings" flags="-x -UnicodeIndexing" greplines="2 3 4 7 9 10"/>
+<grepcase regexp="(?&amp;RFC8259:string)" datafile="rfc8259_strings" flags="-x -UnicodeIndexing -UnicodeBasisMode" greplines="2 3 4 7 9 10"/>
+<datafile id="rfc3987_iris">
+http://例え.テスト/パス
+http://example.com/ü?q=ü#ü
+http://[::1]/
+not an iri
+http://x/?
+http://x/
+urn:isbn:0451450523
+mailto:josé@example.com
+</datafile>
+<grepcase regexp="(?&amp;RFC3987:IRI)" datafile="rfc3987_iris" flags="-x" greplines="2 3 4 6 8 9"/>
+<grepcase regexp="(?&amp;RFC3987:IRI)" datafile="rfc3987_iris" flags="-x -UnicodeIndexing" greplines="2 3 4 6 8 9"/>
+<grepcase regexp="(?&amp;RFC3987:IRI)" datafile="rfc3987_iris" flags="-x -UnicodeIndexing -UnicodeBasisMode" greplines="2 3 4 6 8 9"/>
 </greptest>

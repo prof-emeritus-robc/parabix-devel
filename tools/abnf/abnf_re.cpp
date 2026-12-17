@@ -26,6 +26,8 @@
 #include <re/abnf/abnf_grammar.h>
 #include <re/abnf/abnf_registry.h>
 #include <re/adt/adt.h>
+#include <re/analysis/validation.h>
+#include <set>
 #include <re/parse/parser.h>
 #include <re/printer/re_syntax_printer.h>
 #include <re/transforms/inline_grammar_rules.h>
@@ -217,17 +219,23 @@ static unsigned runRegistryTests() {
     return failures;
 }
 
-// The pattern test cases: regular expressions using the grammar TEST (added
-// to the registry of the process), after inlineGrammarRules and
-// resolveCaseInsensitiveMode.  Case-insensitive mode folds a grammar rule by
-// ASCII case only (U+212A KELVIN SIGN is a case partner of k by Unicode
-// folding, not by ASCII).
+// The pattern test cases: regular expressions using the grammars TEST and
+// OCTETS (a grammar of octets; added to the registry of the process), after
+// inlineGrammarRules and resolveCaseInsensitiveMode.  Case-insensitive mode
+// folds a grammar rule by ASCII case only (U+212A KELVIN SIGN is a case
+// partner of k by Unicode folding, not by ASCII).  The octets of a grammar of
+// octets become CCs of UTF-8 code units: the alphabets of the CCs other than
+// Unicode follow the printed RE, as " {alphabet ...}".
 static const char * const PatternTestGrammar =
     "a = %s\"Ab\"\n"
     "b = \"ab\"\n"
     "c = %x41-43\n"
     "d = %s\"k\" / \"s\"\n"
     "e = a b\n";
+
+static const char * const PatternTestOctets =
+    "eacute = %xC3.A9\n"
+    "x = %s\"x\" / %x80-BF\n";
 
 static const std::vector<std::pair<const char *, const char *>> patternTestCases = {
     {"(?&TEST:a)", "Ab"},
@@ -240,16 +248,36 @@ static const std::vector<std::pair<const char *, const char *>> patternTestCases
     {"(?&TEST:e)", "Ab[Aa][Bb]"},
     {"(?i)(?-i:(?&TEST:a))", "Ab"},
     {"(?i:(?&test:A))x(?&TEST:a)", "[Aa][Bb]xAb"},
+    {"(?&OCTETS:eacute)", "\\x{C3}\\x{A9} {alphabet UTF8}"},
+    {"(?&OCTETS:x)", "[x\\x{80}-\\x{BF}] {alphabet UTF8}"},
+    {"(?i)(?&OCTETS:x)", "[Xx\\x{80}-\\x{BF}] {alphabet UTF8}"},
+    {"a(?&OCTETS:x)", "a[x\\x{80}-\\x{BF}] {alphabet UTF8}"},
 };
+
+namespace {
+// The alphabets of the CCs of an RE, other than Unicode.
+struct AlphabetCollector : public re::RE_Validator {
+    AlphabetCollector() : re::RE_Validator("AlphabetCollector") {}
+    bool validateCC(const re::CC * cc) override {
+        if (cc->getAlphabet() != &cc::Unicode) names.insert(cc->getAlphabet()->getName());
+        return true;
+    }
+    std::set<std::string> names;
+};
+}
 
 static unsigned runPatternTests() {
     unsigned failures = 0;
     GrammarRegistry::global().addGrammar("TEST", PatternTestGrammar);
+    GrammarRegistry::global().addGrammar("OCTETS", PatternTestOctets, "alphabet octets\n");
     for (const auto & t : patternTestCases) {
         RE * r = RE_Parser::parse(t.first);
         r = inlineGrammarRules(r);
         r = resolveCaseInsensitiveMode(r);
-        const std::string actual = printRegexSyntax(r);
+        std::string actual = printRegexSyntax(r);
+        AlphabetCollector alphabets;
+        alphabets.validateRE(r);
+        for (const std::string & a : alphabets.names) actual += " {alphabet " + a + "}";
         if (actual != t.second) {
             ++failures;
             std::cerr << "FAIL: pattern " << t.first << "\n  expected: " << t.second << "\n  actual:   " << actual << "\n";

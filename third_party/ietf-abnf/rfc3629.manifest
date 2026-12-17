@@ -1,0 +1,3 @@
+# RFC 3629, section 4: "The syntax of UTF-8 ... in ABNF" is a grammar of
+# octets (the bytes of the encoding), not of characters.
+alphabet octets

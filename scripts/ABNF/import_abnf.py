@@ -18,17 +18,26 @@
 #  heading given) to the next heading in column 0.  Page headers and footers
 #  and form feeds are removed.  The ABNF begins at the first line that begins
 #  a rule (a rule name, then = or =/); lines indented less than that line are
-#  prose and are removed; the rest is dedented by that line's indentation,
-#  and runs of blank lines become one.
+#  prose and are removed; the rest is dedented by that line's indentation.
+#  A rule continues on lines that begin with white space (RFC 5234, section
+#  3.1), so a dedented line in column 0 that neither begins a rule nor is a
+#  comment begins prose (a note, a paragraph between groups of rules), which
+#  is removed up to the next rule.  Runs of blank lines become one.
 #
 #  Licence (third_party/ietf-abnf/LICENSE.md, written from LICENSE below):
 #  each RFC is subject to the copyright policy in force when it was published.
 #  The script finds it from the RFC's date and copyright statement, and begins
-#  each file with the abbreviated notice that policy requires on extracted
-#  material.  It stops at an RFC whose terms it does not know: one published
-#  before RFC 3667 (February 2004) or after RFC 3978 (from November 2008, the
-#  Trust Legal Provisions, whose legend for Code Components is still to be
-#  added here), or one carrying a derivative-works limitation.
+#  each file with the notice that policy requires on extracted material:
+#      RFC 2026 (October 1996 to January 2004): the RFC's Full Copyright
+#          Statement, which allows derivative works that assist in its
+#          implementation if they include it;
+#      RFC 3667, RFC 3978 (and RFC 4748) (February 2004 to October 2008):
+#          the abbreviated notice of their Section 5.6;
+#      Trust Legal Provisions 5.0 (from April 2015): the legend of its
+#          Section 6.d (Revised BSD License) and the attribution of 4.d.
+#  It stops at an RFC whose terms it does not handle: one published before
+#  RFC 2026, under the Trust Legal Provisions 1.0 to 4.0 (November 2008 to
+#  March 2015), or one carrying a derivative-works limitation.
 #
 #  Typical use, from the development checkout:
 #      git worktree add ../abnf-upstream-wt abnf-upstream
@@ -100,18 +109,69 @@ def copyright_terms(text, number):
     first_page = '\n'.join(text.split('\n')[:80])
     if re.search(r'may not be modified,\s+and\s+derivative\s+works', first_page):
         sys.exit(f'error: RFC {number} carries a derivative-works limitation')
-    if re.search(r'Copyright \(c\) \d{4} IETF Trust and the persons identified', text) or published[:2] >= (2008, 11):
-        sys.exit(f'error: RFC {number} ({published[2]}) is under the Trust Legal Provisions; '
-                 'the legend of their Section 6.d for Code Components is not added by this script yet')
-    if published[:2] < (2004, 2):
-        sys.exit(f'error: RFC {number} ({published[2]}) predates RFC 3667 (BCP 78); its terms are not handled')
+    ym = published[:2]
+    if ym < (1996, 10):
+        sys.exit(f'error: RFC {number} ({published[2]}) predates RFC 2026; its terms are not handled')
+    if (2008, 11) <= ym <= (2015, 3):
+        sys.exit(f'error: RFC {number} ({published[2]}) is under the Trust Legal Provisions 1.0 to 4.0 '
+                 '(or 5.0, from 25 March 2015); their terms are not handled')
+    if ym > (2015, 3):
+        m = re.search(r'Copyright \(c\) (\d{4}) IETF Trust and the persons identified as the', text)
+        if m is None:
+            sys.exit(f'error: RFC {number}: no Trust Legal Provisions copyright notice found')
+        year = m.group(1)
+        pre5378 = re.search(r'This document may contain material from IETF Documents or IETF\s+'
+                            r'Contributions published or made publicly available before November\s+10, 2008',
+                            text) is not None
+        notice = [f'; Copyright (c) {year} IETF Trust and the persons identified as authors of',
+                  '; the code.  All rights reserved.',
+                  ';',
+                  '; Redistribution and use in source and binary forms, with or without',
+                  '; modification, is permitted pursuant to, and subject to the license terms',
+                  '; contained in, the Revised BSD License set forth in Section 4.c of the IETF',
+                  "; Trust's Legal Provisions Relating to IETF Documents",
+                  '; (https://trustee.ietf.org/license-info).',
+                  ';',
+                  f'; This code was derived from IETF RFC {number}.  Please reproduce this note if',
+                  '; possible.',
+                  '; (The legend of Section 6.d and the attribution of Section 4.d of the Trust',
+                  '; Legal Provisions 5.0; see LICENSE.md.)']
+        return {'published': published[2], 'statement': f'Copyright (c) {year} IETF Trust and the authors',
+                'policy': 'Trust Legal Provisions 5.0' + (' (pre-5378 material disclaimer)' if pre5378 else ''),
+                'notice': notice}
     m = COPYRIGHT.search(text)
     if m is None:
         sys.exit(f'error: RFC {number}: no BCP 78 copyright statement found')
     holder, year = m.group(1), m.group(2)
-    if published[:2] < (2005, 3):
+    if ym < (2004, 2):
+        # RFC 2026, Section 10.4(C): the Full Copyright Statement, which allows
+        # derivative works that assist in the implementation if they include
+        # "the above copyright notice and this paragraph".
+        lines = text.split('\n')
+        start = next((i for i, l in enumerate(lines) if re.match(r'^(\d+\.\s+)?Full Copyright Statement\s*$', l)), None)
+        if start is None:
+            sys.exit(f'error: RFC {number}: no Full Copyright Statement found')
+        statement = []
+        for line in lines[start + 1:]:
+            line = line.replace('\f', '').rstrip()
+            if line and not line[0].isspace():
+                if PAGE_LINE.match(line):
+                    continue
+                break
+            if line or (statement and statement[-1] != ''):
+                statement.append(line.strip())
+        while statement and statement[-1] == '':
+            statement.pop()
+        if not statement or not statement[0].startswith('Copyright (C) The Internet Society'):
+            sys.exit(f'error: RFC {number}: the Full Copyright Statement is not as expected')
+        notice = [f'; The Full Copyright Statement of RFC {number}:', ';']
+        notice += [('; ' + l) if l else ';' for l in statement]
+        notice += [';', '; (Included as RFC 2026, Section 10.4(C), requires; see LICENSE.md.)']
+        return {'published': published[2], 'statement': f'Copyright (C) {holder} ({year})',
+                'policy': 'RFC 2026', 'notice': notice}
+    if ym < (2005, 3):
         policy = 'RFC 3667'
-    elif published[:2] < (2006, 10):
+    elif ym < (2006, 10):
         policy = 'RFC 3978'
     else:
         policy = 'RFC 3978, as updated by RFC 4748'
@@ -143,12 +203,17 @@ def extract_section(text, heading, number):
         sys.exit(f'error: RFC {number} section "{heading}" has no ABNF rule')
     indent = len(RULE_START.match(body[first]).group(1))
     abnf = []
+    prose = False
     for line in body[first:]:
         if not line.strip():
             if abnf and abnf[-1] != '':
                 abnf.append('')
         elif len(line) - len(line.lstrip()) >= indent:
-            abnf.append(line[indent:])
+            line = line[indent:]
+            if not line[0].isspace():
+                prose = not (RULE_START.match(line) or line.startswith(';'))
+            if not prose:
+                abnf.append(line)
     while abnf and abnf[-1] == '':
         abnf.pop()
     return abnf
@@ -175,13 +240,28 @@ names "ABNF definitions" among them.
 
 An RFC remains subject to the copyright policy in force when it was published
 (Trust Legal Provisions 5.0, Section 2.c,
-https://trustee.ietf.org/documents/trust-legal-provisions/tlp-5/).  Its own
-copyright statement says so: "This document is subject to the rights, licenses
-and restrictions contained in BCP 78".
+https://trustee.ietf.org/documents/trust-legal-provisions/tlp-5/), as its own
+copyright notice says ("subject to the rights, licenses and restrictions
+contained in BCP 78", or "subject to BCP 78 and the IETF Trust's Legal
+Provisions Relating to IETF Documents ... in effect on the date of
+publication").  Each file begins with the notice its policy requires.
 
-| File | RFC | Published | Copyright statement | BCP 78 then |
+| File | RFC | Published | Copyright | Policy then |
 |---|---|---|---|---|
 {rows}
+
+### RFC 2026 (October 1996 to January 2004)
+
+Section 10.4(C) of RFC 2026 (BCP 9) puts a Full Copyright Statement in each
+RFC, which allows "derivative works that comment on or otherwise explain it
+or assist in its implementation" to be "prepared, copied, published and
+distributed, in whole or in part, without restriction of any kind, provided
+that the above copyright notice and this paragraph are included on all such
+copies and derivative works".  A grammar for matching the text it defines
+assists in its implementation; the file begins with the RFC's Full Copyright
+Statement.
+
+### RFC 3667, RFC 3978 and RFC 4748 (February 2004 to October 2008)
 
 - **The grant.**  Section 3.3(a)(E) of RFC 3667 (BCP 78 from February 2004)
   and of RFC 3978 (from March 2005, updated by RFC 4748 from October 2006)
@@ -196,39 +276,58 @@ and restrictions contained in BCP 78".
   carry an abbreviated notice in place of the full notices of Section 5
   ("For other types of components than 'MIB', substitute 'MIB module' with
   an appropriate identifier"); RFC 4748, Section 2.8, names the IETF Trust in
-  it in place of the Internet Society.  Each file begins with that notice,
-  for an "ABNF grammar", with the year and holder of the RFC's own copyright
+  it in place of the Internet Society.  The file begins with that notice, for
+  an "ABNF grammar", with the year and holder of the RFC's own copyright
   statement.
-- **No limitation.**  None of these RFCs carries the derivative-works
-  limitation of Section 5.2 (the import stops at one that does).
-- **Attribution.**  Each file names its RFC and the sections extracted, and
-  `UPSTREAM.md` its source.
-- **Later RFCs.**  RFCs published from 10 November 2008 are under the Trust
-  Legal Provisions: their Code Components are licensed under the Revised BSD
-  License (Section 4.c), and carry the legend of Section 6.d or the licence
-  text (Section 4.e).  None is imported yet; the import script stops at one
-  until it adds that legend.
 
-## Open point
+### Trust Legal Provisions 5.0 (from 25 March 2015)
 
-The grant of Section 3.3(a)(E) is made by the contributors to the ISOC, the
-IETF Trust and the IETF; RFC 3667 and RFC 3978 do not state it as a licence
-to everyone.  That anyone may use the code rests on the IETF Trust's reading,
-in its FAQ (https://trustee.ietf.org/about/faq/, "Can I use code that is
-included in IETF Documents in my software?"):
+Section 4.c licenses Code Components under the Revised BSD License (the BSD
+License of Section 4.c, compatible with the template
+https://opensource.org/licenses/BSD-3-Clause).  Section 4.e requires
+redistributions to include the licence text or the legend of Section 6.d;
+Section 4.d asks for attribution ("This code was derived from IETF RFC
+[number].  Please reproduce this note if possible.").  The file begins with
+both.  The copyright notice of RFCs of 2015 to 2021 says "Simplified BSD
+License": the Trust corrected the name to "Revised BSD License" in 2021 (TLP
+5.0, preamble), the licence text unchanged.
 
-- code of documents published from March 2005 to 10 November 2008 (RFC 5234)
-  "can be used, copied, distributed and modified in any manner under the
-  license grant contained in 3.3.a.E";
-- before March 2005 (RFC 3986), "Code Components and textual portions of IETF
-  Documents and Contributions were not differentiated", and there were
-  "essentially no restrictions on re-use or modification of Code Components"
-  without a derivative-works limitation.  The FAQ does not mention RFC 3667
-  (February 2004), whose Section 3.3(a)(E) already made the grant above.
+The Trust Legal Provisions 1.0 to 4.0 (November 2008 to March 2015) are not
+handled yet: the import stops at an RFC under them.
 
-The responsibilities of the IETF Trust have passed to the IETF Intellectual
-Property Management Corporation (https://trustee.ietf.org/), which could
-confirm this reading.
+### Derivative-works limitations
+
+An RFC may carry a notice that forbids modified versions (RFC 3667 and RFC
+3978, Section 5.2; Trust Legal Provisions, Section 6.c).  The import stops
+at one that does, on its first page.
+
+## Open points
+
+- **Who the grant of RFC 3667 and RFC 3978 is to.**  Their Section 3.3(a)(E)
+  grant is made by the contributors to the ISOC, the IETF Trust and the IETF;
+  they do not state it as a licence to everyone.  That anyone may use the
+  code rests on the IETF Trust's reading, in its FAQ
+  (https://trustee.ietf.org/about/faq/, "Can I use code that is included in
+  IETF Documents in my software?"): code of documents published from March
+  2005 to 10 November 2008 "can be used, copied, distributed and modified in
+  any manner under the license grant contained in 3.3.a.E"; before March
+  2005, "Code Components and textual portions of IETF Documents and
+  Contributions were not differentiated", and there were "essentially no
+  restrictions on re-use or modification of Code Components" without a
+  derivative-works limitation.  The FAQ does not mention RFC 3667 (February
+  2004), whose Section 3.3(a)(E) already made the grant above.
+- **Material older than 10 November 2008 in later RFCs.**  An RFC marked
+  "(pre-5378 material disclaimer)" in the table says that it "may contain
+  material from IETF Documents or IETF Contributions published or made
+  publicly available before November 10, 2008", whose owners "may not have
+  granted the IETF Trust the right to allow modifications of such material
+  outside the IETF Standards Process".  Its ABNF may come from such a
+  document (RFC 8259's from RFC 4627, of July 2006).  Code of that period was
+  licensed for modification by Section 3.3(a)(E) above, which the
+  disclaimer does not mention.
+- **Confirmation.**  The responsibilities of the IETF Trust have passed to
+  the IETF Intellectual Property Management Corporation
+  (https://trustee.ietf.org/), which could confirm these readings.
 '''
 
 

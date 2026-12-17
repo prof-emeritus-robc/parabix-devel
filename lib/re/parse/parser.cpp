@@ -309,9 +309,6 @@ RE * RE_Parser::parse_grammar_rule() {
         ParseFailure("Unknown grammar " + id + " in (?&" + id + ":" + ruleName + ")" +
                      (registry.directory().empty() ? std::string(" (no grammar directory)") : " (grammar directory " + registry.directory() + ")"));
     }
-    if (grammar->alphabet() != abnf::TerminalAlphabet::Codepoints) {
-        ParseFailure("The grammar " + grammar->id() + " is of octets, not yet supported in regular expressions.");
-    }
     const abnf::Rule * rule = grammar->lookup(ruleName);
     if (rule == nullptr) ParseFailure("No rule " + ruleName + " in the grammar " + grammar->id() + ".");
     if (rule->status == abnf::Rule::Status::Unavailable) {

@@ -33,7 +33,8 @@ class Name;
 //    never a case-insensitive group (whose Unicode folding would add U+212A to
 //    k); a string without letters is a String.  %s"abc" → a String.
 //  - Terminals are CCs of the grammar's alphabet: Unicode codepoints, or bytes
-//    (cc::Byte) for a grammar of octets.
+//    (cc::Byte) for a grammar of octets (code units of the input in a pattern,
+//    see re::inlineGrammarRules).
 //  - A prose value <...> leaves its rule unavailable, unless it is repeated 0
 //    times (path-empty = 0<pchar>, RFC 3986).
 //

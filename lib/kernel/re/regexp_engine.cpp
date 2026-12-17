@@ -2155,8 +2155,17 @@ StreamSet * RE_PipelineBuilder::chainMatchStarts(const std::vector<LookaheadSegm
 StreamSet * RE_PipelineBuilder::uniquePrefixEndsBack(StreamSet * prefix, StreamSet * ends) {
     // An indexed shift back over the positions of the prefix and the ends moves
     // each end to the position of the preceding prefix (or end).
-    StreamSet * const mask = mPB.CreateStreamSet(1);
+    StreamSet * mask = mPB.CreateStreamSet(1);
     OrCombine(mPB, prefix, ends, mask);
+    // The region follows bound the shift, and so the lag of the deferred output:
+    // a match lies within its region, so no end is moved to a follow.  Without
+    // them, a consumer waiting on the output (the colorizer) may stall when no
+    // prefix or end occurs for megabytes (with --max-segment-strides-factor).
+    if (mCtxt.mMatchFollows) {
+        StreamSet * const bounded = mPB.CreateStreamSet(1);
+        OrCombine(mPB, mask, mCtxt.mMatchFollows, bounded);
+        mask = bounded;
+    }
     StreamSet * const endsBack = mPB.CreateStreamSet(1);
     mPB.CreateKernelCall<IndexedShiftBack>(mask, ends, endsBack);
     return endsBack;

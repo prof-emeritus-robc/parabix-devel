@@ -191,7 +191,7 @@ install(DIRECTORY ${PROJECT_SOURCE_DIR}/third_party/cldr/common/transforms
     DESTINATION ${CMAKE_INSTALL_DATADIR}/parabix/cldr/common
     COMPONENT runtime)
 # The ABNF grammars of the RFCs, read by the regular expression parser for
-# (?&RFCnnnn:rule) (doc/working/rfc-grammars.md).
+# (?&RFCnnnn:rule) (doc/abnf-grammars.md §1).
 install(DIRECTORY ${PROJECT_SOURCE_DIR}/third_party/ietf-abnf/
     DESTINATION ${CMAKE_INSTALL_DATADIR}/parabix/abnf
     COMPONENT runtime)

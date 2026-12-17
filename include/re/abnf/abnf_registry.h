@@ -15,7 +15,7 @@
 #include <vector>
 
 //  The grammars available to regular expressions as (?&ID:rule)
-//  (doc/working/rfc-grammars.md).
+//  (doc/abnf-grammars.md §1, §2.3).
 //
 //  A grammar directory holds rfcNNNN.abnf (the ABNF, imported from the RFC by
 //  scripts/ABNF/import_abnf.py), with the ID RFCNNNN (the file name up to its

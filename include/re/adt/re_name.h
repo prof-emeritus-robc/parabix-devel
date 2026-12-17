@@ -19,7 +19,7 @@ public:
     enum NameFlags {
         None = 0,
         External = 1,
-        // A rule of a grammar, (?&ns:rule) (doc/working/rfc-grammars.md).
+        // A rule of a grammar, (?&ns:rule) (doc/abnf-grammars.md §3.1).
         GrammarRule = 2
     };
     static inline bool classof(const RE * re) {

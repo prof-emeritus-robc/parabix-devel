@@ -4,7 +4,7 @@
  */
 
 //  abnf_re: ABNF grammars (RFC 5234, RFC 7405) as named regular expressions
-//  (re/abnf/abnf_grammar.h; doc/working/rfc-grammars.md).
+//  (re/abnf/abnf_grammar.h; doc/abnf-grammars.md §4).
 //
 //  abnf_re [--grammar-id=ID] [--octets] [--rule=NAME] [--inline] file|ID
 //      Parse the ABNF of the file, or the grammar ID of the grammar directory

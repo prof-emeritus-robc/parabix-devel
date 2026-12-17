@@ -1241,7 +1241,7 @@ static RE_Mode determineREMode(RE * re, const RE_ModeOptions & opts) {
     std::string notByteMode;
     const RE_Mode mode = determineMode(re, opts, notByteMode);
     // The rules of a grammar of octets are matched over the code units of the
-    // input: in byte mode only (doc/working/rfc-grammars.md, decision 6).
+    // input: in byte mode only (doc/abnf-grammars.md §3.3).
     if ((mode.indexAlphabet != &cc::UTF8 || mode.lengthAlphabet != &cc::UTF8) && hasCodeUnitCC(re)) {
         llvm::report_fatal_error(llvm::Twine("A pattern with rules of a grammar of octets is matched over bytes "
                                              "(byte mode), which this pattern does not allow: ") + notByteMode);

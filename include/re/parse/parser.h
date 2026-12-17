@@ -187,7 +187,7 @@ protected:
     RE * parse_capture_body();
 
     // A grammar rule (?&ID:rule), after the (?& : the rule of the grammar ID
-    // (re/abnf/abnf_registry.h; doc/working/rfc-grammars.md).
+    // (re/abnf/abnf_registry.h; doc/abnf-grammars.md §3.1).
     RE * parse_grammar_rule();
     
     Reference * parse_back_reference();

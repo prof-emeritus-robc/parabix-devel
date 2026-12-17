@@ -11,7 +11,7 @@
 #  committed to it.  Development branches merge it, and local fixes (errata)
 #  are commits of their own on top, subject prefix "abnf-local:", so that
 #      git diff abnf-upstream -- :/third_party/ietf-abnf
-#  shows every local change (doc/working/rfc-grammars.md, decision 7).
+#  shows every local change (doc/abnf-grammars.md §1.2).
 #
 #  Extraction from the plain-text RFC (https://www.rfc-editor.org/rfc/rfcN.txt):
 #  each section runs from its heading (a line in column 0 beginning with the

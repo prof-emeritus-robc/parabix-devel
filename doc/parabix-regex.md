@@ -11,7 +11,7 @@ expressions. The document covers the following topics:
 - lookaround assertions (§4);
 - back-references and property references (§5);
 - Unicode support measured against UTS #18 (§6);
-- the Parabix extensions (§7);
+- the Parabix extensions (§7), among them the grammar rules of RFCs (§7.5);
 - what is left out (§8).
 
 How the engine compiles an expression (indexing modes, strategies, region
@@ -577,6 +577,8 @@ character with the same simple case fold.
 - **Closure under case:** literals, ranges and bracket expressions are closed
   under case. Property classes are not: `\p{Lu}` with `-i` matches only
   uppercase letters, as in PCRE.
+- **Grammar rules** (§7.5) fold by their grammar's own folding, ASCII for
+  the RFC grammars: `(?i)(?&RFC3986:scheme)` does not match the Kelvin sign.
 
 | Pattern | Flags | Text | Result |
 |---|---|---|---|
@@ -753,6 +755,63 @@ and the other side is not.
 | `1\b{gc}\x{E9}` | | `1é` | match |
 | `\b{script=hira}a` | | `ひa` | match |
 
+### 7.5 Grammar rules of RFCs
+
+`(?&RFCnnnn:rule)` matches the rule `rule` of the ABNF grammar of RFC nnnn
+(RFC 5234), as a regular expression: alone, or within a larger pattern. The
+grammars are those of the grammar directory (`third_party/ietf-abnf`,
+installed with the tools; `$PARABIX_ABNF_DIR` chooses another): RFC 3986
+(URIs), RFC 3987 (IRIs), RFC 3629 (UTF-8), RFC 4647, RFC 5234 (with its core
+rules: `ALPHA`, `DIGIT`, `HEXDIG`, …), RFC 5322, RFC 8259 (JSON) and RFC 9110
+(HTTP). `abnf_re --grammars` lists them, and `abnf_re RFCnnnn` prints the
+rules of one, as regular expressions. How they are translated:
+[abnf-grammars.md](abnf-grammars.md).
+
+- **Names.** Grammar IDs and rule names are case-insensitive, as in ABNF.
+  `(?&name)` without a grammar ID (PCRE's call of a named group) is an error.
+- **Meaning.** A rule means what the grammar says: ABNF has no ordered
+  choice, so a rule's translation matches exactly the strings of the rule,
+  within the O(m·n) guarantee (§1). A rule recursive other than at its
+  leftmost or rightmost item, such as nested comments (RFC 5322) or JSON's
+  `value`, is not a regular language: the rule, and every rule using it, is
+  **unavailable**, an error that names the cycle. An unknown grammar or
+  rule is an error too.
+- **Case.** Quoted strings of ABNF are ASCII case-insensitive, and `%s"…"`
+  strings and `%x` values are not. Within `(?i)` or with `-i`, a rule
+  folds by ASCII case only (§6.4): the Kelvin sign is not a `k` there,
+  though it is one in the rest of the pattern.
+- **Octets.** RFC 3629 is a grammar of bytes: its rules match the bytes of
+  the input, ill-formed UTF-8 included, and a pattern using them must be
+  matched in byte mode. With `.`, a class of characters of several UTF-8
+  lengths or `-UnicodeIndexing`, it is an error that says so.
+- **Whole tokens.** A rule describes a whole token, and many match almost
+  anything unanchored (`URI` matches `see: here`, as a scheme and an empty
+  path). Use them with `-x`, grepcsv fields or explicit delimiters.
+
+| Pattern | Flags | Text | Result |
+|---|---|---|---|
+| `(?&RFC3986:URI)` | `-x` | `https://example.com/a?b#c` | match |
+| `(?&RFC3986:URI)` | `-x` | `https://exa mple.com/` | no match |
+| `(?&RFC3986:URI)` | | `see: here` | match |
+| `(?&rfc3986:ipv4ADDRESS)` | `-x` | `192.168.0.1` | match |
+| `(?&RFC3986:IPv4address)` | `-x` | `256.1.1.1` | no match |
+| `host=(?&RFC3986:IPv6address);` | | `host=::1;` | match |
+| `(?&RFC3986:scheme)` | `-x -i` | `HTTP` | match |
+| `(?&RFC3986:scheme)` | `-x -i` | `\u{212A}ttp` | no match |
+| `[a-z]+` | `-x -i` | `\u{212A}ttp` | match |
+| `(?i)k(?&RFC3986:scheme)` | `-x` | `\u{212A}ttp` | match |
+| `(?&RFC9110:HTTP-date)` | `-x` | `sun, 06 Nov 1994 08:49:37 GMT` | no match |
+| `(?&RFC9110:HTTP-date)` | `-x -i` | `sun, 06 Nov 1994 08:49:37 GMT` | match |
+| `(?&RFC8259:number)` | `-x` | `-1.5e10` | match |
+| `(?&RFC8259:number)` | `-x` | `012` | no match |
+| `(?&RFC8259:value)` | | `1` | error |
+| `(?&RFC3629:UTF8-2)` | | `é` | match |
+| `é(?&RFC3629:UTF8-1)` | | `éa` | match |
+| `(?&RFC3629:UTF8-2).` | | `éa` | error |
+| `(?&RFC9999:x)` | | `x` | error |
+| `(?&RFC3986:nosuchrule)` | | `x` | error |
+| `(?&URI)` | | `x` | error |
+
 ## 8. What is left out
 
 **By design**, because the construct cannot be matched in O(m·n) time or makes
@@ -762,7 +821,7 @@ no sense for line matching:
 |---|---|
 | general back-references (to captures of variable length or distance) | error; fixed-length references and property references are supported (§5) |
 | atomic groups `(?>…)` | error ("Atomic grouping not supported"); possessive quantifiers are supported |
-| recursion `(?R)`, `(?1)`, subroutine calls | error |
+| recursion `(?R)`, `(?1)`, subroutine calls | error; the grammar rules of RFCs (§7.5) are calls of a kind, and self-embedding ones are unavailable |
 | conditionals `(?(1)…\|…)` | error |
 | `\K` (reset the match start), `\G`, callouts, backtracking control verbs | not accepted (`\K` and `\G` are taken as letters, §3.1) |
 | `(?s)` | error; a match never contains a line break |

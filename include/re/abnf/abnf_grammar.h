@@ -20,7 +20,7 @@ class Name;
 //  regular expressions: each rule of a grammar becomes a re::Name, namespace the
 //  grammar ID (RFC3986) and name the rule name as the grammar defines it,
 //  marked as a grammar rule (Name::isGrammarRule; printed (?&RFC3986:URI)).
-//  doc/working/rfc-grammars.md has the plan and its decisions.
+//  doc/abnf-grammars.md describes the design (§2) and its use (§3).
 //
 //  Translation.
 //  - The RE is built as written, with the raw constructors (Seq::Create,
@@ -67,7 +67,7 @@ class Name;
 namespace re {
 namespace abnf {
 
-// The values of a grammar's terminals (doc/working/rfc-grammars.md, decision 6).
+// The values of a grammar's terminals (doc/abnf-grammars.md §1.4, §3.3).
 enum class TerminalAlphabet {Codepoints, Octets};
 
 struct Rule {

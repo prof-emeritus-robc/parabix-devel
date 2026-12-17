@@ -7,8 +7,11 @@ of `scripts/ABNF/sources.txt`.  Their licence: `LICENSE.md`.
 
 | File | RFC | Sections | Source | SHA-256 of the source | Retrieved |
 |---|---|---|---|---|---|
+| `rfc3629.abnf` | 3629 | `4.` | https://www.rfc-editor.org/rfc/rfc3629.txt | `a2a3a39457d30420` | 2026-12-16 |
 | `rfc3986.abnf` | 3986 | `Appendix A.` | https://www.rfc-editor.org/rfc/rfc3986.txt | `3102dae4b68cebe4` | 2026-12-16 |
+| `rfc3987.abnf` | 3987 | `2.2.` | https://www.rfc-editor.org/rfc/rfc3987.txt | `7cc9e3c4e61ea326` | 2026-12-16 |
 | `rfc5234.abnf` | 5234 | `4.` `B.1.` | https://www.rfc-editor.org/rfc/rfc5234.txt | `fc871020f53baa6b` | 2026-12-16 |
+| `rfc8259.abnf` | 8259 | `2.` `3.` `4.` `5.` `6.` `7.` | https://www.rfc-editor.org/rfc/rfc8259.txt | `61a5378f4255c720` | 2026-12-16 |
 
 ## Branches
 

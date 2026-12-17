@@ -1,0 +1,41 @@
+; The Full Copyright Statement of RFC 3629:
+;
+; Copyright (C) The Internet Society (2003).  All Rights Reserved.
+;
+; This document and translations of it may be copied and furnished to
+; others, and derivative works that comment on or otherwise explain it
+; or assist in its implementation may be prepared, copied, published
+; and distributed, in whole or in part, without restriction of any
+; kind, provided that the above copyright notice and this paragraph are
+; included on all such copies and derivative works.  However, this
+; document itself may not be modified in any way, such as by removing
+; the copyright notice or references to the Internet Society or other
+; Internet organizations, except as needed for the purpose of
+; developing Internet standards in which case the procedures for
+; copyrights defined in the Internet Standards process must be
+; followed, or as required to translate it into languages other than
+; English.
+;
+; The limited permissions granted above are perpetual and will not be
+; revoked by the Internet Society or its successors or assignees.
+;
+; This document and the information contained herein is provided on an
+; "AS IS" basis and THE INTERNET SOCIETY AND THE INTERNET ENGINEERING
+; TASK FORCE DISCLAIMS ALL WARRANTIES, EXPRESS OR IMPLIED, INCLUDING
+; BUT NOT LIMITED TO ANY WARRANTY THAT THE USE OF THE INFORMATION
+; HEREIN WILL NOT INFRINGE ANY RIGHTS OR ANY IMPLIED WARRANTIES OF
+; MERCHANTABILITY OR FITNESS FOR A PARTICULAR PURPOSE.
+;
+; (Included as RFC 2026, Section 10.4(C), requires; see LICENSE.md.)
+
+; RFC 3629, section 4.
+UTF8-octets = *( UTF8-char )
+UTF8-char   = UTF8-1 / UTF8-2 / UTF8-3 / UTF8-4
+UTF8-1      = %x00-7F
+UTF8-2      = %xC2-DF UTF8-tail
+
+UTF8-3      = %xE0 %xA0-BF UTF8-tail / %xE1-EC 2( UTF8-tail ) /
+              %xED %x80-9F UTF8-tail / %xEE-EF 2( UTF8-tail )
+UTF8-4      = %xF0 %x90-BF 2( UTF8-tail ) / %xF1-F3 3( UTF8-tail ) /
+              %xF4 %x80-8F 2( UTF8-tail )
+UTF8-tail   = %x80-BF

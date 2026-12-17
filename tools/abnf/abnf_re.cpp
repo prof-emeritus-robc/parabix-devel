@@ -7,6 +7,7 @@
 //  (re/abnf/abnf_grammar.h; doc/abnf-grammars.md §4).
 //
 //  abnf_re [--grammar-id=ID] [--octets] [--rule=NAME] [--inline] file|ID
+//  abnf_re [--inline] --rule=ID:NAME [ID]
 //      Parse the ABNF of the file, or the grammar ID of the grammar directory
 //      (re/abnf/abnf_registry.h; a grammar's manifest is read only then), and
 //      print each rule (or the rule NAME): its
@@ -15,7 +16,9 @@
 //      reason it is unavailable.  A rule solved from left- or right-linear
 //      recursion is marked so.  The ID is by default the file name up to its
 //      first dot, in upper case (rfc3986.abnf: RFC3986).  With --octets, the
-//      terminal values are bytes, not codepoints.
+//      terminal values are bytes, not codepoints.  A rule named as in a
+//      pattern, ID:NAME (RFC3986:host, (?&RFC3986:host)), names its grammar
+//      too: the grammar argument may be left out, and if given must be ID.
 //  abnf_re --core
 //      Print the core rules (RFC 5234 Appendix B.1).
 //  abnf_re --grammars
@@ -45,17 +48,27 @@
 using namespace re;
 using namespace re::abnf;
 
-static codegen::OptionCategory ABNF_Options("abnf_re Options", "");
-static llvm::cl::opt<std::string> GrammarID("grammar-id", llvm::cl::desc("The grammar's ID, the namespace of its rules (default: from the file name)"),
+static codegen::OptionCategory ABNF_Options("abnf_re Options",
+    "The grammar is an ABNF file or the ID of a grammar of the grammar directory (RFC3986; see --grammars). "
+    "A rule named with its grammar ID (--rule=RFC3986:host) needs no grammar argument.");
+static llvm::cl::opt<std::string> GrammarID("grammar-id", llvm::cl::value_desc("ID"),
+    llvm::cl::desc("The ID of the grammar of an ABNF file, the namespace of its rules (default: the file name up to "
+                   "its first dot, in upper case: rfc3986.abnf is RFC3986)"),
     llvm::cl::cat(ABNF_Options));
-static llvm::cl::opt<bool> Octets("octets", llvm::cl::desc("The terminal values are bytes (default: codepoints)"), llvm::cl::cat(ABNF_Options));
-static llvm::cl::opt<std::string> RuleName("rule", llvm::cl::desc("Print only this rule"), llvm::cl::cat(ABNF_Options));
+static llvm::cl::opt<bool> Octets("octets", llvm::cl::desc("The terminal values of an ABNF file are bytes (default: codepoints)"),
+    llvm::cl::cat(ABNF_Options));
+static llvm::cl::opt<std::string> RuleName("rule", llvm::cl::value_desc("[ID:]rule"),
+    llvm::cl::desc("Print only this rule: a rule of the grammar (host), or a rule with its grammar ID, as in a pattern "
+                   "(RFC3986:host, for (?&RFC3986:host)), with or without the grammar argument"),
+    llvm::cl::cat(ABNF_Options));
 static llvm::cl::opt<bool> Inline("inline", llvm::cl::desc("Print the definitions of the rules used in place of their names"),
     llvm::cl::cat(ABNF_Options));
-static llvm::cl::opt<bool> Core("core", llvm::cl::desc("Print the core rules of RFC 5234 Appendix B.1"), llvm::cl::cat(ABNF_Options));
-static llvm::cl::opt<bool> ListGrammars("grammars", llvm::cl::desc("List the grammars of the grammar directory"), llvm::cl::cat(ABNF_Options));
+static llvm::cl::opt<bool> Core("core", llvm::cl::desc("Print the core rules of RFC 5234 Appendix B.1 (ID RFC5234), with no grammar argument"),
+    llvm::cl::cat(ABNF_Options));
+static llvm::cl::opt<bool> ListGrammars("grammars", llvm::cl::desc("List the grammar IDs of the grammar directory"), llvm::cl::cat(ABNF_Options));
 static llvm::cl::opt<bool> SelfTest("self-test", llvm::cl::desc("Run the built-in test cases"), llvm::cl::cat(ABNF_Options));
-static llvm::cl::list<std::string> Files(llvm::cl::Positional, llvm::cl::desc("<file>"), llvm::cl::ZeroOrMore, llvm::cl::cat(ABNF_Options));
+static llvm::cl::list<std::string> Files(llvm::cl::Positional, llvm::cl::desc("<ABNF file | grammar ID>"), llvm::cl::ZeroOrMore,
+    llvm::cl::cat(ABNF_Options));
 static toolio::RegisterOutputOptions OutputOptions;
 static codegen::ToolWithoutJIT WithoutJIT;
 
@@ -79,8 +92,19 @@ static std::string ruleLine(const Rule & r, bool inlineRules) {
     return line;
 }
 
-static int printGrammar(const Grammar & g, const std::string & ruleName, bool inlineRules) {
+static std::string upperCase(std::string s) {
+    std::transform(s.begin(), s.end(), s.begin(), [](unsigned char c) {return std::toupper(c);});
+    return s;
+}
+
+// The rule of --rule=ID:NAME is printed only from the grammar ID (any case).
+static int printGrammar(const Grammar & g, const std::string & ruleGrammarID, const std::string & ruleName, bool inlineRules) {
     std::ostream & out = toolio::stream();
+    if (!ruleGrammarID.empty() && (upperCase(ruleGrammarID) != upperCase(g.id()))) {
+        std::cerr << toolio::programName() << ": --rule=" << ruleGrammarID << ":" << ruleName << " names a rule of "
+                  << ruleGrammarID << ", but the grammar is " << g.id() << "\n";
+        return 2;
+    }
     if (!ruleName.empty()) {
         const Rule * r = g.lookup(ruleName);
         if (r == nullptr) {
@@ -324,48 +348,78 @@ static int runSelfTest() {
 
 static std::string defaultID(const std::string & path) {
     std::string base = path.substr(path.find_last_of('/') + 1);
-    base = base.substr(0, base.find('.'));
-    std::transform(base.begin(), base.end(), base.begin(), [](unsigned char c) {return std::toupper(c);});
-    return base;
+    return upperCase(base.substr(0, base.find('.')));
+}
+
+// A grammar of the grammar directory (or the core rules, RFC5234), printed.
+static int printRegistryGrammar(GrammarRegistry & registry, const std::string & id, const std::string & ruleGrammarID,
+                                const std::string & ruleName, bool inlineRules, bool orFile) {
+    try {
+        const Grammar * g = registry.grammar(id);
+        if ((g == nullptr) && (upperCase(id) == Grammar::CoreID)) {
+            g = &Grammar::coreRules(TerminalAlphabet::Codepoints);
+        }
+        if (g == nullptr) {
+            std::cerr << toolio::programName() << ": " << id << (orFile ? " is neither a file nor a grammar of " : " is not a grammar of ")
+                      << (registry.directory().empty() ? std::string("(no grammar directory)") : registry.directory())
+                      << " (see --grammars)\n";
+            return 2;
+        }
+        return printGrammar(*g, ruleGrammarID, ruleName, inlineRules);
+    } catch (const GrammarError & e) {
+        std::cerr << toolio::programName() << ": " << e.what() << "\n";
+        return 1;
+    }
 }
 
 static int run() {
     if (SelfTest) return runSelfTest();
     const TerminalAlphabet alphabet = Octets ? TerminalAlphabet::Octets : TerminalAlphabet::Codepoints;
-    if (Core) return printGrammar(Grammar::coreRules(alphabet), RuleName, Inline);
+    //  --rule=ID:NAME, as the rule is named in a pattern ((?&ID:NAME)).
+    std::string ruleGrammarID;
+    std::string ruleName = RuleName;
+    const auto colon = ruleName.find(':');
+    if (colon != std::string::npos) {
+        ruleGrammarID = ruleName.substr(0, colon);
+        ruleName = ruleName.substr(colon + 1);
+        if (ruleGrammarID.empty() || ruleName.empty()) {
+            std::cerr << toolio::programName() << ": --rule=" << RuleName << ": a rule (host) or ID:rule (RFC3986:host) expected\n";
+            return 2;
+        }
+    }
+    if (Core) {
+        if (!Files.empty()) {
+            std::cerr << toolio::programName() << ": --core takes no grammar argument\n";
+            return 2;
+        }
+        return printGrammar(Grammar::coreRules(alphabet), ruleGrammarID, ruleName, Inline);
+    }
     GrammarRegistry & registry = GrammarRegistry::global();
     if (ListGrammars) {
         toolio::stream() << "# " << (registry.directory().empty() ? std::string("(no grammar directory)") : registry.directory()) << "\n";
         for (const std::string & id : registry.ids()) toolio::stream() << id << "\n";
         return 0;
     }
+    if (Files.empty() && !ruleGrammarID.empty()) {
+        return printRegistryGrammar(registry, ruleGrammarID, ruleGrammarID, ruleName, Inline, false);
+    }
     if (Files.size() != 1) {
-        std::cerr << toolio::programName() << ": one ABNF file or grammar ID expected (see --help)\n";
+        std::cerr << toolio::programName() << ": " << (Files.empty() ? "a grammar expected" : "one grammar expected")
+                  << ": an ABNF file or a grammar ID (RFC3986; see --grammars), or --rule=ID:rule (see --help)\n";
         return 2;
     }
     const std::string path = Files.front();
     std::ifstream in(path);
     if (!in) {
         //  A grammar of the grammar directory.
-        try {
-            const Grammar * g = registry.grammar(path);
-            if (g == nullptr) {
-                std::cerr << toolio::programName() << ": " << path << " is neither a file nor a grammar of "
-                          << (registry.directory().empty() ? std::string("(no grammar directory)") : registry.directory()) << "\n";
-                return 2;
-            }
-            return printGrammar(*g, RuleName, Inline);
-        } catch (const GrammarError & e) {
-            std::cerr << toolio::programName() << ": " << e.what() << "\n";
-            return 1;
-        }
+        return printRegistryGrammar(registry, path, ruleGrammarID, ruleName, Inline, true);
     }
     std::stringstream text;
     text << in.rdbuf();
     const std::string id = GrammarID.empty() ? defaultID(path) : std::string(GrammarID);
     try {
         const auto g = Grammar::parse(id, text.str(), alphabet);
-        return printGrammar(*g, RuleName, Inline);
+        return printGrammar(*g, ruleGrammarID, ruleName, Inline);
     } catch (const ParseErrors & e) {
         for (const ParseError & err : e.errors()) {
             std::cerr << path << ":" << err.line << ": " << err.message << "\n";
@@ -376,7 +430,8 @@ static int run() {
 
 int main(int argc, char * argv[]) {
     codegen::ParseCommandLineOptions(argc, argv, {&ABNF_Options, &toolio::InputOutputOptions},
-                                     "Translate the rules of an ABNF grammar to regular expressions.", 2);
+                                     "Translate the rules of an ABNF grammar (RFC 5234, RFC 7405) to regular expressions in the syntax of icgrep, "
+                                     "the rules they use as (?&ID:rule): every rule of the grammar, or the one --rule names.", 2);
     if (!toolio::openOutput()) return 2;
     const int status = run();
     return toolio::finishOutput() ? status : 2;

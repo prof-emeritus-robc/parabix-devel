@@ -258,8 +258,10 @@ header comment describes it) prints the rules of a grammar file or of a
 grammar ID of the directory: each rule's regular expression in icgrep's
 syntax, with the rules it uses as `(?&ID:rule)` (`--inline`: their
 definitions in their place), a rule solved from linear recursion marked so,
-or the reason it is unavailable. `--rule=NAME` prints one rule,
-`--grammars` lists the directory, `--core` the core rules.
+or the reason it is unavailable. `--rule=NAME` prints one rule; named as in a
+pattern, `--rule=RFC3986:host` also names its grammar, which may then be left
+out (if given, it must be the same). `--grammars` lists the directory,
+`--core` the core rules (`RFC5234`).
 
 The printer is `printRegexSyntax` (`include/re/printer/re_syntax_printer.h`,
 module `re.printer`): an RE in the parser's syntax, as built, with groups

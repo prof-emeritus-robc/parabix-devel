@@ -861,6 +861,16 @@ add_test(
   NAME abnf_re_test
   COMMAND ${BIN_DIR}/abnf_re --self-test)
 
+# --rule=ID:rule names the grammar too (any case); a grammar given must be ID.
+add_test(
+  NAME abnf_re_rule_test
+  COMMAND ${BIN_DIR}/abnf_re --rule=rfc3986:HOST)
+set_tests_properties(abnf_re_rule_test PROPERTIES PASS_REGULAR_EXPRESSION "^host = ")
+add_test(
+  NAME abnf_re_rule_grammar_test
+  COMMAND ${BIN_DIR}/abnf_re --rule=RFC3986:host RFC5322)
+set_tests_properties(abnf_re_rule_grammar_test PROPERTIES WILL_FAIL TRUE)
+
 add_test(
   NAME xlit_engine_test
   WORKING_DIRECTORY ${QA_DIR}

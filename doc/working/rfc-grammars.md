@@ -1,9 +1,9 @@
 # Working plan: RFC ABNF grammars as named regular expressions
 
-Status: plan, 2026-12-16 (branch `RFC-regex`). Stages 1 and 2 done: module
+Status: plan, 2026-12-16 (branch `RFC-regex`). Stages 1 to 3 done: module
 `re.abnf` (grammars, registry), the regex-syntax printer in `re.printer`,
 `abnf_re`, `(?&ID:rule)` in the parser, the data of RFC 3986 and RFC 5234
-(results under Stages).
+case folding by grammar (results under Stages).
 When the work is done, fold the design, the decisions and the open work into a
 summary document (`doc/abnf-grammars.md`, plus a section of
 `doc/parabix-regex.md` for the syntax) and remove this plan (see CLAUDE.md,
@@ -163,12 +163,14 @@ shared by every regular expression of the process. So:
   transformed once and shared by its uses, so the RE stays a DAG. After it,
   no pass sees a grammar Name. (`-ShowREs` shows the parser's RE with the
   definitions, as `Printer_RE` prints any defined Name.)
-- **Case folding** (stage 3) moves to the inlining pass: it tracks the
-  case-insensitive Groups as `ResolveCaseInsensitiveMode` does; within one,
-  it folds an inlined definition by the grammar's folding (ASCII for ABNF),
-  in the CCs' own alphabet, and wraps it in a `(?-i:` Group, so that the
+- **Case folding** is done by the inlining pass (not by `casing.cpp`, as
+  first planned): it tracks the case-insensitive Groups as
+  `ResolveCaseInsensitiveMode` does; within one, it folds an inlined
+  definition by the grammar's folding (ASCII for ABNF: the other case of
+  each letter of a CC, in the CC's own alphabet; a String with letters
+  becomes a Seq of CCs), and wraps it in a `(?-i:` Group, so that the
   Unicode folding of `resolveCaseInsensitiveMode` leaves it as it is. The
-  folded and unfolded forms of a rule are cached separately.
+  folded and unfolded forms of a rule are each computed once.
 - **Index modes**: with the rules inlined, the modes see ordinary REs.
   `URI` and `IPv6address` give the same results in byte mode, UTF-8-indexed
   mode (`-UnicodeIndexing`) and Unicode-indexed mode (`-UnicodeIndexing
@@ -198,8 +200,10 @@ as `(?&ns:rule)`, or inlined. (`Printer_RE` prints the AST for debugging.)
   (where available). The errors (unknown grammar or rule, unavailable rule)
   are checked by hand: greptest has no error cases.
 - **Case folding**: `icgrep -i -x '(?&RFC3986:scheme)'` matches `HTTP` and not
-  `Kttp`; a `%s` rule gains the other case under `-i` and not without
-  it; an RFC 3629 rule under `-i` still compiles over bytes.
+  `Kttp` (KELVIN SIGN) or `ſftp` (LONG S) (done, greptest, all three
+  index modes); a `%s` rule gains the other case under `-i` and not without
+  it (done, `abnf_re` pattern tests); to come: an RFC 3629 rule under `-i`
+  still compiles over bytes.
 - **Independent check**: strings generated from the ABNF by a separate tool
   (e.g. `abnfgen`) must each match `icgrep -x` on their rule; mutated strings
   checked against a second ABNF implementation.
@@ -229,6 +233,13 @@ as `(?&ns:rule)`, or inlined. (`Printer_RE` prints the AST for debugging.)
    `scripts/CLDR/pre-push`, now table-driven over both branches. The licence
    of the extracts is documented (Open questions).
 3. Case folding by grammar (decision 5), in the inlining pass (Integration).
+   **Done.** `abnf_re --self-test` has 68 cases, 10 of them patterns over a
+   test grammar after `inlineGrammarRules` and `resolveCaseInsensitiveMode`
+   (`%s` strings and one-case ranges gain the other ASCII case under `(?i`
+   and only there; `(?-i:` within `(?i` turns it off; a `k` of the pattern
+   outside the rule still gains U+212A). greptest: 365 cases, 0 failures;
+   with `-i`, `(?&RFC3986:scheme)` matches `HTTP`, `http`, `Http` and not
+   the KELVIN SIGN or LONG S forms, which `-i [a-z][a-z0-9+.-]*` matches.
 4. Byte-alphabet grammars (RFC 3629) and code-point grammars (RFC 8259,
    RFC 3987).
 5. More grammars: RFC 4291, RFC 5322 (to measure how much self-embedding

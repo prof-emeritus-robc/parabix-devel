@@ -1720,4 +1720,21 @@ xb
 <grepcase regexp="^x(?:b{0}|c)$" datafile="zero_repetition" greplines="3 4"/>
 <grepcase regexp="^x(?:b{0}+|c)$" datafile="zero_repetition" greplines="3 4"/>
 <grepcase regexp="^(?:a|b{0})$" datafile="zero_repetition" flags="-x" greplines="1 2"/>
+<!-- Case-insensitive mode folds a grammar rule by the grammar's folding: ASCII for ABNF, so the
+     KELVIN SIGN (line 5) and LONG S (line 6) are not case partners of k and s within it
+     (doc/working/rfc-grammars.md, decision 5); outside it, Unicode folding applies. -->
+<datafile id="rfc3986_schemes">
+HTTP
+http
+Http
+Kttp
+ſftp
+1http
+</datafile>
+<grepcase regexp="(?&amp;RFC3986:scheme)" datafile="rfc3986_schemes" flags="-x" greplines="2 3 4"/>
+<grepcase regexp="(?&amp;RFC3986:scheme)" datafile="rfc3986_schemes" flags="-x -i" greplines="2 3 4"/>
+<grepcase regexp="(?&amp;RFC3986:scheme)" datafile="rfc3986_schemes" flags="-x -i -UnicodeIndexing" greplines="2 3 4"/>
+<grepcase regexp="(?&amp;RFC3986:scheme)" datafile="rfc3986_schemes" flags="-x -i -UnicodeIndexing -UnicodeBasisMode" greplines="2 3 4"/>
+<grepcase regexp="[a-z][a-z0-9+.-]*" datafile="rfc3986_schemes" flags="-x -i" greplines="2 3 4 5 6"/>
+<grepcase regexp="(?i)k?(?&amp;RFC3986:scheme)" datafile="rfc3986_schemes" flags="-x" greplines="2 3 4 5"/>
 </greptest>

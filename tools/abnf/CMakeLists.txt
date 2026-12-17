@@ -10,6 +10,9 @@ SRC
     abnf_re.cpp
 DEPS
     re.abnf
+    re.parse
     re.printer
+    re.transforms
+    re.unicode
     toolchain
 )

@@ -26,7 +26,10 @@
 #include <re/abnf/abnf_grammar.h>
 #include <re/abnf/abnf_registry.h>
 #include <re/adt/adt.h>
+#include <re/parse/parser.h>
 #include <re/printer/re_syntax_printer.h>
+#include <re/transforms/inline_grammar_rules.h>
+#include <re/unicode/casing.h>
 #include <toolchain/toolio.h>
 #include <toolchain/toolchain.h>
 #include <llvm/Support/CommandLine.h>
@@ -214,6 +217,47 @@ static unsigned runRegistryTests() {
     return failures;
 }
 
+// The pattern test cases: regular expressions using the grammar TEST (added
+// to the registry of the process), after inlineGrammarRules and
+// resolveCaseInsensitiveMode.  Case-insensitive mode folds a grammar rule by
+// ASCII case only (U+212A KELVIN SIGN is a case partner of k by Unicode
+// folding, not by ASCII).
+static const char * const PatternTestGrammar =
+    "a = %s\"Ab\"\n"
+    "b = \"ab\"\n"
+    "c = %x41-43\n"
+    "d = %s\"k\" / \"s\"\n"
+    "e = a b\n";
+
+static const std::vector<std::pair<const char *, const char *>> patternTestCases = {
+    {"(?&TEST:a)", "Ab"},
+    {"(?i)(?&TEST:a)", "[Aa][Bb]"},
+    {"(?&TEST:c)", "[A-C]"},
+    {"(?i)(?&TEST:c)", "[A-Ca-c]"},
+    {"(?i:(?&TEST:d))", "[KSks]"},
+    {"(?i:k(?&TEST:d))", "[Kk\\x{212A}][KSks]"},
+    {"(?i)(?&TEST:e)", "[Aa][Bb][Aa][Bb]"},
+    {"(?&TEST:e)", "Ab[Aa][Bb]"},
+    {"(?i)(?-i:(?&TEST:a))", "Ab"},
+    {"(?i:(?&test:A))x(?&TEST:a)", "[Aa][Bb]xAb"},
+};
+
+static unsigned runPatternTests() {
+    unsigned failures = 0;
+    GrammarRegistry::global().addGrammar("TEST", PatternTestGrammar);
+    for (const auto & t : patternTestCases) {
+        RE * r = RE_Parser::parse(t.first);
+        r = inlineGrammarRules(r);
+        r = resolveCaseInsensitiveMode(r);
+        const std::string actual = printRegexSyntax(r);
+        if (actual != t.second) {
+            ++failures;
+            std::cerr << "FAIL: pattern " << t.first << "\n  expected: " << t.second << "\n  actual:   " << actual << "\n";
+        }
+    }
+    return failures;
+}
+
 static int runSelfTest() {
     unsigned failures = 0;
     for (const TestCase & t : testCases) {
@@ -232,7 +276,8 @@ static int runSelfTest() {
         }
     }
     failures += runRegistryTests();
-    const size_t n = sizeof(testCases) / sizeof(testCases[0]) + registryTestCases.size();
+    failures += runPatternTests();
+    const size_t n = sizeof(testCases) / sizeof(testCases[0]) + registryTestCases.size() + patternTestCases.size();
     toolio::stream() << (n - failures) << " of " << n << " test cases passed\n";
     return failures ? 1 : 0;
 }

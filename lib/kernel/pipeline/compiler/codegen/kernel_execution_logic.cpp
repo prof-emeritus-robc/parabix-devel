@@ -37,6 +37,7 @@ void PipelineCompiler::writeKernelCall(KernelBuilder & b) {
     mCurrentNumOfLinearStrides = mNumOfLinearStrides;
 
     Value * delayReleaseOfPreInvocationLock = nullptr;
+    mDelayedPreInvocationRelease = nullptr;
 
     if (LLVM_UNLIKELY(mAllowDataParallelExecution)) {
 
@@ -259,7 +260,10 @@ void PipelineCompiler::writeKernelCall(KernelBuilder & b) {
     if (LLVM_UNLIKELY(mKernelMustTerminateExplicitly)) {
         terminationRequestRejected = b.CreateAnd(b.CreateIsNull(mTerminatedExplicitly),  b.CreateIsNotNull(mIsFinalInvocation));
         if (delayReleaseOfPreInvocationLock) {
+            // The kernel loops again only if its termination request is rejected; on any other exit that is
+            // not its termination, normalCompletionCheck releases the pre-invocation lock delayed here.
             mHasMoreInput = b.CreateAnd(delayReleaseOfPreInvocationLock, terminationRequestRejected);
+            mDelayedPreInvocationRelease = delayReleaseOfPreInvocationLock;
         } else {
             mHasMoreInput = b.CreateOr(mHasMoreInput, terminationRequestRejected);
         }

@@ -10,8 +10,11 @@ of `scripts/ABNF/sources.txt`.  Their licence: `LICENSE.md`.
 | `rfc3629.abnf` | 3629 | `4.` | https://www.rfc-editor.org/rfc/rfc3629.txt | `a2a3a39457d30420` | 2026-12-16 |
 | `rfc3986.abnf` | 3986 | `Appendix A.` | https://www.rfc-editor.org/rfc/rfc3986.txt | `3102dae4b68cebe4` | 2026-12-16 |
 | `rfc3987.abnf` | 3987 | `2.2.` | https://www.rfc-editor.org/rfc/rfc3987.txt | `7cc9e3c4e61ea326` | 2026-12-16 |
+| `rfc4647.abnf` | 4647 | `2.1.` | https://www.rfc-editor.org/rfc/rfc4647.txt | `999e4e23ca5b8925` | 2026-12-16 |
 | `rfc5234.abnf` | 5234 | `4.` `B.1.` | https://www.rfc-editor.org/rfc/rfc5234.txt | `fc871020f53baa6b` | 2026-12-16 |
+| `rfc5322.abnf` | 5322 | `3.2.1.` `3.2.2.` `3.2.3.` `3.2.4.` `3.2.5.` `3.3.` `3.4.` `3.4.1.` `3.5.` `3.6.` `3.6.1.` `3.6.2.` `3.6.3.` `3.6.4.` `3.6.5.` `3.6.6.` `3.6.7.` `3.6.8.` `4.1.` `4.2.` `4.3.` `4.4.` `4.5.` `4.5.1.` `4.5.2.` `4.5.3.` `4.5.4.` `4.5.5.` `4.5.6.` `4.5.7.` `4.5.8.` | https://www.rfc-editor.org/rfc/rfc5322.txt | `cb459acca15a2aa8` | 2026-12-16 |
 | `rfc8259.abnf` | 8259 | `2.` `3.` `4.` `5.` `6.` `7.` | https://www.rfc-editor.org/rfc/rfc8259.txt | `61a5378f4255c720` | 2026-12-16 |
+| `rfc9110.abnf` | 9110 | `Appendix A.` | https://www.rfc-editor.org/rfc/rfc9110.txt | `21c1cdce6ab0e550` | 2026-12-16 |
 
 ## Branches
 

@@ -1,4 +1,6 @@
 #include "../pipeline_compiler.hpp"
+#include <llvm/Support/raw_ostream.h>
+#include <cstdlib>
 
 // Suppose T1 and T2 are two pipeline threads where all segment processing
 // of kernel Ki in T1 logically happens before Ki in T2.
@@ -32,6 +34,21 @@
 // TODO: Fix cycle counter and serialize option for nested pipelines
 
 namespace kernel {
+
+/** ------------------------------------------------------------------------------------------------------------- *
+ * @brief __report_pipeline_deadlock
+ *
+ * Called when a pipeline with one thread finds a synchronization lock not yet at the segment number it waits for:
+ * no other thread can release it, so the wait would never end.
+ ** ------------------------------------------------------------------------------------------------------------- */
+extern "C" [[noreturn]] void __report_pipeline_deadlock(const char * kernelName, const char * lockName,
+                                                         const size_t segNo, const size_t lockSegNo) {
+    llvm::errs() << "Pipeline deadlock: " << kernelName << " waits for its " << lockName
+                 << "segment number " << segNo << " but the lock holds " << lockSegNo
+                 << ", and the pipeline has no other thread to release it\n";
+    llvm::errs().flush();
+    std::exit(EXIT_FAILURE);
+}
 
 /** ------------------------------------------------------------------------------------------------------------- *
  * @brief obtainFirstSegmentNumber
@@ -244,7 +261,32 @@ void PipelineCompiler::acquireSynchronizationLock(KernelBuilder & b, const unsig
                             currentSegNo, segNo);
         }
         Value * const ready = b.CreateICmpEQ(segNo, currentSegNo);
-        b.CreateLikelyCondBr(ready, acquired, acquire);
+        // With one thread, a lock that is not ready can never become ready: report the deadlock rather than
+        // spin forever.  This costs a comparison only when the lock is not ready.  (A nested pipeline or one
+        // with dynamic multithreading cannot tell how many threads may hold its locks.)
+        Value * const numOfThreads = mNumOfFixedThreads;
+        const auto canDetectDeadlock = !mIsNestedPipeline && !mUseDynamicMultithreading && numOfThreads
+            && (isa<Constant>(numOfThreads) || (isa<Instruction>(numOfThreads)
+                && cast<Instruction>(numOfThreads)->getFunction() == b.GetInsertBlock()->getParent()));
+        if (canDetectDeadlock) {
+            BasicBlock * const notReady = b.CreateBasicBlock(prefix + "_LSN_notReady", nextNode);
+            BasicBlock * const deadlock = b.CreateBasicBlock(prefix + "_LSN_deadlock", nextNode);
+            b.CreateLikelyCondBr(ready, acquired, notReady);
+
+            b.SetInsertPoint(notReady);
+            Value * const singleThread = b.CreateICmpEQ(numOfThreads, b.getSize(1));
+            b.CreateUnlikelyCondBr(singleThread, deadlock, acquire);
+
+            b.SetInsertPoint(deadlock);
+            IntegerType * const sizeTy = b.getSizeTy();
+            PointerType * const voidPtrTy = b.getVoidPtrTy();
+            FunctionType * const fTy = FunctionType::get(b.getVoidTy(), {voidPtrTy, voidPtrTy, sizeTy, sizeTy}, false);
+            Function * const report = b.LinkFunction("__report_pipeline_deadlock", fTy, (void *)&__report_pipeline_deadlock);
+            b.CreateCall(fTy, report, {mKernelName[kernelId], __getSyncLockName(b, type), segNo, currentSegNo});
+            b.CreateUnreachable();
+        } else {
+            b.CreateLikelyCondBr(ready, acquired, acquire);
+        }
 
         b.SetInsertPoint(acquired);
 

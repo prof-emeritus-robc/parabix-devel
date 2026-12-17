@@ -26,7 +26,11 @@ conformance statements in §6 refer to UTS #18 revision 25 (2025-01-16).
 
 - **Pattern**: the expression.
 - **Flags**: icgrep options, if any.
-- **Text**: one input line. `\u{…}` stands for a code point and `\t` for a tab.
+- **Text**: one input line, as it is: icgrep decodes no escapes in the text
+  it scans. Characters that cannot be seen, or would be taken for others, are
+  written outside the code font as ⟨U+HHHH⟩ (several in one bracket:
+  ⟨U+1F1E8 U+1F1E6⟩); `e`⟨U+0301⟩ is `e` followed by U+0301 COMBINING
+  ACUTE ACCENT.
 - **Result**: `match`, `no match` or `error`.
 
 `QA/regex_doc_examples.py <icgrep>` checks every row of this document against
@@ -199,9 +203,9 @@ sequence").
 |---|---|---|---|
 | `a\.c` | | `a.c` | match |
 | `a\.c` | | `abc` | no match |
-| `\x{1F600}` | | `\u{1F600}` | match |
-| `Å` | | `\u{C5}` | match |
-| `\o{17040}` | | `\u{1E20}` | match |
+| `\x{1F600}` | | `😀` | match |
+| `Å` | | `Å` | match |
+| `\o{17040}` | | `Ḡ` | match |
 | `\y` | | `y` | match |
 | `abc\z` | | `abc` | no match |
 
@@ -268,7 +272,7 @@ bracket expressions, POSIX classes `[:name:]`, and property classes `\p{…}`.
 | Pattern | Flags | Text | Result |
 |---|---|---|---|
 | `[]^-]` | | `^` | match |
-| `[\u{1234}-\u{1245}]` | | `\u{1240}` | match |
+| `[\u{1234}-\u{1245}]` | | `ቀ` | match |
 | `[\p{L}--\p{Ll}]` | | `abc` | no match |
 | `[\p{L}&&\p{Greek}]` | | `xσ` | match |
 | `[a-z--[aeiou]]{3}` | | `strength` | match |
@@ -473,14 +477,14 @@ available.
 
 | Pattern | Flags | Text | Result |
 |---|---|---|---|
-| `\p{Lu}` | | `\u{C5}` | match |
+| `\p{Lu}` | | `Å` | match |
 | `\p{General_Category: lu}` | | `A` | match |
 | `\p{SCRIPT = Greek}` | | `σ` | match |
-| `\p{scx=Grek}` | | `\u{342}` | match |
+| `\p{scx=Grek}` | | ⟨U+0342⟩ | match |
 | `\p{Uppercase=No}` | | `A` | no match |
-| `\P{Assigned}` | | `\u{378}` | match |
+| `\P{Assigned}` | | ⟨U+0378⟩ | match |
 | `\p{nv=12}` | | `Ⅻ` | match |
-| `\p{Extended_Pictographic}` | | `\u{1F600}` | match |
+| `\p{Extended_Pictographic}` | | `😀` | match |
 | `\p{scf=@identity@}` | | `A` | no match |
 | `\p{slc!=@lc@}` | | `İ` | match |
 | `\p{L&}` | | `a` | error |
@@ -493,7 +497,7 @@ available.
   a word boundary under the UAX #29 word rules.
 - In **grapheme mode** `(?g)`, `.` matches a whole cluster, as `\X` does, and
   each literal, range or bracket expression must end at a cluster boundary:
-  `(?g)e` does not match the `e` of `e\u{301}`. Classes written as properties
+  `(?g)e` does not match the `e` of `e`⟨U+0301⟩ (`e` and U+0301 COMBINING ACUTE ACCENT). Classes written as properties
   (`\w`, `\p{L}`) are not given a boundary.
 
 `\b{l}` and `\b{s}` (the line and sentence breaks of UAX #14 and UAX #29) are
@@ -502,13 +506,13 @@ Sentence_Break value changes (§7.4), not break opportunities.
 
 | Pattern | Flags | Text | Result |
 |---|---|---|---|
-| `^\X$` | | `e\u{301}` | match |
-| `^\X$` | | `\u{1F468}\u{200D}\u{1F469}` | match |
-| `^\X$` | | `\u{1F1E8}\u{1F1E6}` | match |
-| `^\X\X$` | | `x\u{200D}y` | match |
-| `^\u{AC00}\B{g}\u{0308}\b{g}\u{1F1E6}\b{g}$` | | `\u{AC00}\u{308}\u{1F1E6}` | match |
-| `(?g)e` | | `e\u{301}` | no match |
-| `(?g)^.$` | | `e\u{301}` | match |
+| `^\X$` | | `e`⟨U+0301⟩ | match |
+| `^\X$` | | `👨`⟨U+200D⟩`👩` | match |
+| `^\X$` | | ⟨U+1F1E8 U+1F1E6⟩ | match |
+| `^\X\X$` | | `x`⟨U+200D⟩`y` | match |
+| `^\u{AC00}\B{g}\u{0308}\b{g}\u{1F1E6}\b{g}$` | | `가`⟨U+0308 U+1F1E6⟩ | match |
+| `(?g)e` | | `e`⟨U+0301⟩ | no match |
+| `(?g)^.$` | | `e`⟨U+0301⟩ | match |
 | `a\b{w}1` | | `a1` | no match |
 | `\b{l}` | | `a b` | error |
 
@@ -548,17 +552,17 @@ expression `re` anywhere. Anchor it with `^…$` to match the whole value.
 | Pattern | Flags | Text | Result |
 |---|---|---|---|
 | `\N{GREEK SMALL LETTER ALPHA}` | | `α` | match |
-| `\N{latin capital letter a with ring above}` | | `\u{C5}` | match |
+| `\N{latin capital letter a with ring above}` | | `Å` | match |
 | `[\N{GREEK CAPITAL LETTER ALPHA}-\N{Greek capital letter UPSILON with DIALYTIKA}]` | | `Δ` | match |
 | `\N{.*AIRPLANE}` | | `✈` | match |
-| `\p{name=/AIRPLANE/}` | | `\u{1F6E9}` | match |
-| `\p{Name_Alias=LATIN CAPITAL LETTER GHA}` | | `\u{1A2}` | match |
-| `\N{LATIN CAPITAL LETTER GHA}` | | `\u{1A2}` | match |
-| `\N{zero_width no-break space}` | | `\u{FEFF}` | match |
+| `\p{name=/AIRPLANE/}` | | `🛩` | match |
+| `\p{Name_Alias=LATIN CAPITAL LETTER GHA}` | | `Ƣ` | match |
+| `\N{LATIN CAPITAL LETTER GHA}` | | `Ƣ` | match |
+| `\N{zero_width no-break space}` | | ⟨U+FEFF⟩ | match |
 | `\N{CJK UNIFIED IDEOGRAPH-4E00}` | | `一` | match |
-| `\N{hangul syllable gag}` | | `\u{AC01}` | match |
+| `\N{hangul syllable gag}` | | `각` | match |
 | `\N{NO SUCH NAME}` | | `x` | error |
-| `\p{name=latin capital letter oi}` | | `\u{1A2}` | match |
+| `\p{name=latin capital letter oi}` | | `Ƣ` | match |
 | `\p{script=/Hir./}` | | `ひらがな` | match |
 | `\p{script=/(Kata\|Hira).ana/}` | | `カタカナ` | match |
 | `\p{name=/\bLETTER A$/}` | | `a` | match |
@@ -578,11 +582,12 @@ character with the same simple case fold.
   under case. Property classes are not: `\p{Lu}` with `-i` matches only
   uppercase letters, as in PCRE.
 - **Grammar rules** (§7.5) fold by their grammar's own folding, ASCII for
-  the RFC grammars: `(?i)(?&RFC3986:scheme)` does not match the Kelvin sign.
+  the RFC grammars: `(?i)(?&RFC3986:scheme)` does not match `ſftp` (U+017F
+  LONG S for `s`).
 
 | Pattern | Flags | Text | Result |
 |---|---|---|---|
-| `(?i)k` | | `\u{212A}` | match |
+| `(?i)k` | | ⟨U+212A⟩ | match |
 | `(?i)ǆ` | | `Ǆ` | match |
 | `(?i)ß` | | `ẞ` | match |
 | `(?i)ss` | | `ß` | no match |
@@ -606,12 +611,12 @@ matches `Ⅻ`. Outside such a group, `fi` matches only `fi`.
 
 | Pattern | Flags | Text | Result |
 |---|---|---|---|
-| `é` | `--U2` | `e\u{301}` | match |
-| `Å` | `--U2` | `\u{212B}` | match |
-| `e\u{301}` | `--U2` | `\u{E9}` | match |
+| `é` | `--U2` | `e`⟨U+0301⟩ | match |
+| `Å` | `--U2` | ⟨U+212B⟩ | match |
+| `e\u{301}` | `--U2` | `é` | match |
 | `fi` | `--U2` | `ﬁ` | no match |
 | `(?K)fi` | | `ﬁ` | match |
-| `(?K)XII` | | `\u{216B}` | match |
+| `(?K)XII` | | ⟨U+216B⟩ | match |
 | `(?K:x)2` | | `x²` | no match |
 
 ### 6.6 Lines and input
@@ -778,7 +783,8 @@ rules of one, as regular expressions. How they are translated:
   rule is an error too.
 - **Case.** Quoted strings of ABNF are ASCII case-insensitive, and `%s"…"`
   strings and `%x` values are not. Within `(?i)` or with `-i`, a rule
-  folds by ASCII case only (§6.4): the Kelvin sign is not a `k` there,
+  folds by ASCII case only (§6.4): U+017F LONG S `ſ`, a case partner of
+  `s`, is not an `s` within the rule (`ſftp` is not the scheme `sftp`),
   though it is one in the rest of the pattern.
 - **Octets.** RFC 3629 is a grammar of bytes: its rules match the bytes of
   the input, ill-formed UTF-8 included, and a pattern using them must be
@@ -796,10 +802,10 @@ rules of one, as regular expressions. How they are translated:
 | `(?&rfc3986:ipv4ADDRESS)` | `-x` | `192.168.0.1` | match |
 | `(?&RFC3986:IPv4address)` | `-x` | `256.1.1.1` | no match |
 | `host=(?&RFC3986:IPv6address);` | | `host=::1;` | match |
-| `(?&RFC3986:scheme)` | `-x -i` | `HTTP` | match |
-| `(?&RFC3986:scheme)` | `-x -i` | `\u{212A}ttp` | no match |
-| `[a-z]+` | `-x -i` | `\u{212A}ttp` | match |
-| `(?i)k(?&RFC3986:scheme)` | `-x` | `\u{212A}ttp` | match |
+| `(?&RFC3986:scheme)` | `-x -i` | `ſftp` | no match |
+| `[a-z]+` | `-x -i` | `ſftp` | match |
+| `(?i)s=(?&RFC3986:scheme)` | `-x` | `ſ=sftp` | match |
+| `(?i)s=(?&RFC3986:scheme)` | `-x` | `s=ſftp` | no match |
 | `(?&RFC9110:HTTP-date)` | `-x` | `sun, 06 Nov 1994 08:49:37 GMT` | no match |
 | `(?&RFC9110:HTTP-date)` | `-x -i` | `sun, 06 Nov 1994 08:49:37 GMT` | match |
 | `(?&RFC8259:number)` | `-x` | `-1.5e10` | match |

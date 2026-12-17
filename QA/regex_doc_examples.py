@@ -9,8 +9,12 @@
 #
 # Every markdown table of the document whose header is
 #     | Pattern | Flags | Text | Result |
-# is a list of examples. Code spans hold the pattern, the flags and the text;
-# in the text, \u{H...} is a code point and \t a tab; "\|" in a cell is "|".
+# is a list of examples. Code spans hold the pattern and the flags. The text
+# is its code spans (the characters as they are) and, between them, code
+# points written ⟨U+HHHH⟩ (several in one bracket, separated by spaces:
+# ⟨U+1F468 U+200D U+1F469⟩), for characters that cannot be seen or would be
+# taken for others; "\|" in a cell is "|". A \u{...} escape inside a code span
+# of the text is an error: icgrep does not decode escapes in the text it scans.
 # The result is "match", "no match" or "error"; a row marked "*(bug)*" records
 # the present behaviour of a known bug, and is reported (not failed) if that
 # behaviour changes. Exit status: 0 if every row behaves as recorded, else 1.
@@ -37,9 +41,24 @@ def code(cell):
     m = re.fullmatch(r"`(.*)`", cell)
     return m.group(1) if m else cell
 
-def decode_text(s):
-    s = re.sub(r"\\u\{([0-9A-Fa-f]+)\}", lambda m: chr(int(m.group(1), 16)), s)
-    return s.replace("\\t", "\t")
+TEXT_TOKEN = re.compile("`([^`]*)`|\u27e8(U\\+[0-9A-F]{4,6}(?: U\\+[0-9A-F]{4,6})*)\u27e9|\\s+")
+
+def decode_text(cell, n):
+    """The text of a Text cell: its code spans, and the code points of its
+    \u27e8U+HHHH ...\u27e9 groups, in order."""
+    out, pos = [], 0
+    while pos < len(cell):
+        m = TEXT_TOKEN.match(cell, pos)
+        if not m:
+            sys.exit(f"line {n}: the text cell {cell!r} is not code spans and \u27e8U+HHHH\u27e9 code points")
+        if m.group(1) is not None:
+            if re.search(r"\\u\{[0-9A-Fa-f]+\}", m.group(1)):
+                sys.exit(f"line {n}: \\u{{...}} in the text {m.group(1)!r}: write the character, or \u27e8U+HHHH\u27e9 outside the code span")
+            out.append(m.group(1))
+        elif m.group(2) is not None:
+            out.extend(chr(int(u[2:], 16)) for u in m.group(2).split())
+        pos = m.end()
+    return "".join(out)
 
 def examples(path):
     rows, in_table, section = [], False, ""
@@ -57,7 +76,7 @@ def examples(path):
             pat, flags, text, result = [cells[i] if i < len(cells) else "" for i in range(4)]
             bug = "(bug)" in result
             expected = re.sub(r"\*?\(bug\)\*?", "", result).strip()
-            rows.append((n, section, code(pat), code(flags).split(), decode_text(code(text)), expected, bug))
+            rows.append((n, section, code(pat), code(flags).split(), decode_text(text, n), expected, bug))
     return rows
 
 def run(icgrep, extra, pat, flags, text):

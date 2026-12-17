@@ -213,8 +213,8 @@ by ASCII case (the other case of each letter of a CC, in the CC's alphabet; a
 Group, so that `resolveCaseInsensitiveMode` does not add the Unicode case
 partners. So `-i` loosens only what the grammar fixed (`%s` strings, one-case
 ranges such as `%x41-5A`, the day names of RFC 9110), and the rest of the
-pattern keeps Unicode folding: in `(?i)k(?&RFC3986:scheme)` the first `k`
-matches U+212A, the rule's letters do not. Folded and unfolded forms are
+pattern keeps Unicode folding: `(?i)s=(?&RFC3986:scheme)` matches `ſ=sftp`
+(U+017F LONG S for the pattern's `s`) and not `s=ſftp` (for the rule's). Folded and unfolded forms are
 each computed once.
 
 ### 3.3 Grammars of octets

@@ -30,8 +30,11 @@ publication").  Each file begins with the notice its policy requires.
 | `rfc3629.abnf` | 3629 | November 2003 | Copyright (C) The Internet Society (2003) | RFC 2026 |
 | `rfc3986.abnf` | 3986 | January 2005 | Copyright (C) The Internet Society (2005) | RFC 3667 |
 | `rfc3987.abnf` | 3987 | January 2005 | Copyright (C) The Internet Society (2005) | RFC 3667 |
+| `rfc4647.abnf` | 4647 | September 2006 | Copyright (C) The Internet Society (2006) | RFC 3978 |
 | `rfc5234.abnf` | 5234 | January 2008 | Copyright (C) The IETF Trust (2008) | RFC 3978, as updated by RFC 4748 |
+| `rfc5322.abnf` | 5322 | October 2008 | Copyright (C) The IETF Trust (2008) | RFC 3978, as updated by RFC 4748 |
 | `rfc8259.abnf` | 8259 | December 2017 | Copyright (c) 2017 IETF Trust and the authors | Trust Legal Provisions 5.0 (pre-5378 material disclaimer) |
+| `rfc9110.abnf` | 9110 | June 2022 | Copyright (c) 2022 IETF Trust and the authors | Trust Legal Provisions 5.0 (pre-5378 material disclaimer) |
 
 ### RFC 2026 (October 1996 to January 2004)
 

@@ -5185,6 +5185,7 @@ RE * RE_PipelineBuilder::applyModePasses(RE * re, RE_Goal goal) {
     // matchStartsPipeline.)
     M.mAllowReversal = mModeOptions.reversal;
     M.mAcceptStartsByReversal = false;
+    M.mPartialSpans = mModeOptions.partialSpans;
     RE * const xfrmedRE = M.transform(re, goal);
     const std::vector<PreconditionFailure> failures = M.failures(xfrmedRE, goal);
     if (!failures.empty()) {

@@ -37,6 +37,8 @@ FILES = {
  'perm.txt': 'zxxxabcq zxbcaq xxbcq\nxxaxbcq yxxabcq\nxxxbcq xxxbcxq abcq xq\nxxbcaaq\n',
  # Alternatives sharing a star, with rests of several lengths (one chain).
  'star.txt': 'zxxxaq yybq xbcdq\nxxbbq xbq ybcdq\n',
+ # An RE with no span algorithm (RFC 3986 host=reg-name;).
+ 'host.txt': 'x host=ab%41c; y\nnone\n',
 }
 
 # (arguments, standard output, exit status)
@@ -72,6 +74,9 @@ CASES = [
     (['-o', '-b', 'x+S', 'long.txt'], b'4204:' + b'x' * 2100 + b'S\n6307:' + b'x' * 2100 + b'S\n', 0),
     (['-o', '-b', 'z{3}', 'zz.txt'], b'0:zzzz\n5:' + b'z' * 3000 + b'\n', 0),  # union of overlapping matches
     (['--colors=always', 'z{3}', 'zz.txt'], b'\x1b[01;31m\x1b[Kzzzz\x1b[m\n\x1b[01;31m\x1b[K' + b'z' * 3000 + b'\x1b[m\n', 0),
+    # Coloring accepts partial spans: the minimum match length (7) before each end.
+    (['--colors=always', 'host=(%[0-9A-Fa-f]{2}|[!$&-.0-9;=A-Z_a-z~])+;', 'host.txt'],
+     b'x host=\x1b[01;31m\x1b[Kab%41c;\x1b[m y\n', 0),
     (['-o', '-n', '-b', 'EnableCycleCounter[^"]{0,200}', 'ext.txt'],
      b'1:2:EnableCycleCounter xyz\n2:28:EnableCycleCounter\n2:49:EnableCycleCounter z\n3:70:EnableCycleCounter'
      + b'x' * 190 + b'EnableCycleCounter' + b'y' * 200 + b'\n', 0),  # union: the second extension continues the first

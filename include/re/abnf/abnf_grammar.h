@@ -112,7 +112,9 @@ public:
     // Parses and analyzes the ABNF text of the grammar named id (RFC3986).
     // imports: the rules used from other grammars, by lower-cased name.  A
     // name is looked for among the grammar's own rules, then the imports, then
-    // the core rules.  Throws ParseErrors.
+    // the core rules.  An imported rule that the grammar defines by a prose
+    // value alone is the rule imported (its body is the imported rule's Name);
+    // one defined otherwise is an error.  Throws ParseErrors.
     static std::unique_ptr<Grammar> parse(const std::string & id, const std::string & text,
                                           TerminalAlphabet alphabet = TerminalAlphabet::Codepoints,
                                           const std::map<std::string, Import> & imports = {});

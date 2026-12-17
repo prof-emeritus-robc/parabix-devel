@@ -1,10 +1,10 @@
 # Working plan: RFC ABNF grammars as named regular expressions
 
-Status: plan, 2026-12-16 (branch `RFC-regex`). Stages 1 to 4 done: module
+Status: plan, 2026-12-16 (branch `RFC-regex`). Stages 1 to 5 done: module
 `re.abnf` (grammars, registry), the regex-syntax printer in `re.printer`,
 `abnf_re`, `(?&ID:rule)` in the parser, the data of RFC 3986, 5234, 3629
-(octets), 3987 and 8259, case folding by grammar, grammars of octets in byte
-mode (results under Stages).
+(octets), 3987, 8259, 4647, 5322 and 9110, case folding by grammar, grammars
+of octets in byte mode, imports of prose references (results under Stages).
 When the work is done, fold the design, the decisions and the open work into a
 summary document (`doc/abnf-grammars.md`, plus a section of
 `doc/parabix-regex.md` for the syntax) and remove this plan (see CLAUDE.md,
@@ -102,11 +102,14 @@ fixes, below) and from later RFCs, which have their own numbers.
   per line (`#` comments):
   - `alphabet codepoints|octets` (default codepoints);
   - `import RFCmmmm rule ...`: rules used from another grammar, by the same
-    names. The RFC 5234 Appendix B.1 core rules are imported implicitly by
-    every grammar;
-  - to come: dialect extensions (RFC 9110 §5.6.1 `#rule` lists), and
-    definitions replacing `<prose-val>` rules (a prose rule without one is
-    unavailable, "defined in prose").
+    names, or `local=rule`, by another name (`uri-host=host`, RFC 9110). A
+    rule the grammar defines by a prose value alone (RFC 9110: `port =
+    <port, see [URI], Section 3.2.3>`) and the manifest imports is the rule
+    imported; a prose rule not imported is unavailable ("defined in
+    prose"), and an imported rule defined in ABNF is an error. The RFC 5234
+    Appendix B.1 core rules are imported implicitly by every grammar;
+  - to come: dialect extensions (RFC 9110 §5.6.1 `#rule` lists, for RFCs
+    without a collected grammar with the lists expanded).
 - `UPSTREAM.md` (written by the script): for each file its RFC, sections,
   source, SHA-256 of the source text and date of retrieval.
 - Installed as `<datadir>/parabix/abnf` (runtime component); found by
@@ -207,9 +210,10 @@ syntax has no notation for a byte (open question).
   prose); print a rule's translation; `--self-test` runs case tables in the
   tool's source (ctest `abnf_re_test`).
 - **greptest cases** (`QA/greptest.xml`) from the RFCs' own examples: URIs of
-  RFC 3986 §1.1.2 (done), IPv6 forms (done, in all three index modes), and to
-  come IPv6 forms of RFC 4291 §2.2 and addresses of RFC 5322 Appendix A
-  (where available). The errors (unknown grammar or rule, unavailable rule)
+  RFC 3986 §1.1.2 (done), IPv6 forms (done, in all three index modes), RFC
+  3629, 8259, 3987, 9110 and 5322 (done, stages 4 and 5). (RFC 4291 has no
+  ABNF: its address forms are prose; RFC 5322 Appendix A's addresses use
+  `CFWS`, unavailable.) The errors (unknown grammar or rule, unavailable rule)
   are checked by hand: greptest has no error cases.
 - **Case folding**: `icgrep -i -x '(?&RFC3986:scheme)'` matches `HTTP` and not
   `Kttp` (KELVIN SIGN) or `ſftp` (LONG S) (done, greptest, all three
@@ -274,7 +278,31 @@ syntax has no notation for a byte (open question).
      checking the code-unit alphabet); greptest 382 cases, 0 failures (well-
      formed data only: greptest data files are UTF-8 text).
 5. More grammars: RFC 4291, RFC 5322 (to measure how much self-embedding
-   leaves unavailable), RFC 9110 (imports, `#rule`).
+   leaves unavailable), RFC 9110 (imports, `#rule`). **Done**, but for RFC
+   4291, which has no ABNF (its address text forms are prose; RFC 3986's
+   `IPv6address` covers them).
+   - RFC 5322 (§3.2.1–3.6.8, §4.1–4.5.8): 133 rules, 99 unavailable, all
+     through the one cycle `ccontent → comment → ccontent` (nested comments)
+     by way of `CFWS`: `addr-spec`, `mailbox`, `date-time`, `msg-id` and the
+     header fields. Available: the lexical rules (`atext`, `dot-atom-text`,
+     `quoted-pair`, `unstructured`, `FWS`, the `obs-` texts).
+   - RFC 9110 (Appendix A, with the `#rule` lists expanded, so no dialect
+     extension was needed): 142 rules, 8 unavailable: `comment → comment`
+     (`Server`, `User-Agent`, `Via`), `mailbox` from RFC 5322 (`From`), and
+     `language-tag`, a prose reference to RFC 5646 (`Content-Language`),
+     which is not imported: published September 2009, under the Trust Legal
+     Provisions 1.0 to 4.0, which the import script does not handle yet.
+     Its manifest imports nine rules of RFC 3986 (`uri-host=host` renamed),
+     `mailbox` of RFC 5322 and `language-range` of RFC 4647 (§2.1, 2 rules).
+   - The import script: `sources.txt` lines beginning with white space
+     continue the headings of the line before.
+   - icgrep, checked against GNU grep (`-P`), in the three index modes:
+     RFC 9110 `HTTP-date` (the three date forms; case-sensitive day names,
+     folded by `-i`), `Host` (the imported, renamed `uri-host`),
+     `Content-Type`; RFC 5322 `dot-atom-text`.
+   - Tests: `abnf_re --self-test` 80 cases (8 new registry cases: prose
+     references imported, renamed, unavailable through an import, the
+     errors); greptest 390 cases, 0 failures.
 6. Documentation: `doc/abnf-grammars.md`, `doc/parabix-regex.md` section with
    examples checked by `regex_doc_test`; this plan removed.
 
@@ -282,8 +310,14 @@ syntax has no notation for a byte (open question).
 
 - **Depth-bounded self-embedding.** Whether to offer an explicit, opt-in
   approximation to depth N (an option such as `--grammar-nesting-depth=N`, or
-  a form in the reference itself), given how much of RFC 5322 depends on
-  `CFWS`. Not by default in any case.
+  a form in the reference itself). Stage 5 measured the need: in RFC 5322,
+  99 of 133 rules are unavailable through the single cycle of nested
+  comments, and in RFC 9110 `Server`, `User-Agent` and `Via` through its own
+  `comment`; JSON's `value` (RFC 8259) is the other kind. Not by default in
+  any case.
+- **The Trust Legal Provisions 1.0 to 4.0** (RFCs of November 2008 to March
+  2015, e.g. RFC 5646 `Language-Tag`, used by RFC 9110): the import script's
+  next licence regime.
 - **Usefulness when searching.** Many rules match almost anything unanchored
   (`URI` matches any `word:`, because `path-empty` is allowed), and rules
   containing `CRLF` cannot match in line mode. The documentation will say that

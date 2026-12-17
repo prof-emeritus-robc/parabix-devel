@@ -191,6 +191,18 @@ static const std::vector<RegistryTestCase> registryTestCases = {
      "error: A: line 1: x: quoted string without its closing quote; line 2: rule x defined again (first on line 1); use =/ to add alternatives"},
     {{{"A", "x = \"a\"", ""}}, "C", "x", "no grammar C"},
     {{{"rfc1", "x = \"a\"", ""}}, "Rfc1", "X", "[Aa]"},
+    // A rule defined by a prose reference and imported is the rule imported
+    // (RFC 9110); local=remote imports remote by the name local.
+    {{{"A", "x = \"a\"", ""}, {"B", "x = <x, see [A]>\ny = x \"!\"", "import A x"}}, "B", "x", "(?&A:x)"},
+    {{{"A", "x = \"a\"", ""}, {"B", "x = <x, see [A]>\ny = x \"!\"", "import A x"}}, "B", "y", "(?&B:x)!"},
+    {{{"A", "h = \"a\"", ""}, {"B", "host = <h, see [A]>\ny = host", "import A host=h"}}, "B", "host", "(?&A:h)"},
+    {{{"A", "h = \"a\"", ""}, {"B", "y = host", "import A host=h"}}, "B", "y", "(?&A:h)"},
+    {{{"A", "p = \"(\" p \")\"", ""}, {"B", "p = <p, see [A]>\ny = p", "import A p"}}, "B", "y",
+     "unavailable: depends on B:p: depends on A:p: recursion p → p is neither left- nor right-linear"},
+    {{{"A", "x = \"a\"", ""}, {"B", "x = \"b\"", "import A x"}}, "B", "x",
+     "error: B: line 1: rule x is imported (from A), but defined here other than by a prose value"},
+    {{{"A", "x = \"a\"", ""}, {"B", "x = <x>", "import A x=y"}}, "B", "x", "error: B: imports y, not a rule of A"},
+    {{{"A", "x = \"a\"", ""}, {"B", "w = <w, see [C]>", "import A x"}}, "B", "w", "unavailable: defined in prose: <w, see [C]>"},
 };
 
 static unsigned runRegistryTests() {

@@ -450,7 +450,21 @@ void GrammarParser::parse(const std::string & text) {
     for (auto & rule : mGrammar.mRules) {
         std::vector<RE *> & alts = alternatives[rule.get()];
         rule->body = (alts.size() == 1) ? alts.front() : Alt::Create(alts.begin(), alts.end());
+        //  An imported rule that the grammar defines by a prose value alone
+        //  (port = <port, see [URI], Section 3.2.3>, RFC 9110) is the rule
+        //  imported; one that it defines in ABNF is an error.
+        const auto i = mGrammar.mImports.find(lowerCase(rule->spelling));
+        if (i == mGrammar.mImports.end()) continue;
+        const Name * const prose = llvm::dyn_cast<Name>(rule->body);
+        if (prose == nullptr || prose->getNamespace() != "abnf-prose") {
+            mErrors.push_back(ParseError{rule->line, "rule " + rule->spelling + " is imported (from " +
+                                         i->second.grammar->id() + "), but defined here other than by a prose value"});
+            continue;
+        }
+        rule->body = i->second.rule->name;
+        mGrammar.mImported.emplace(i->second.rule->name, i->second);
     }
+    if (!mErrors.empty()) throw ParseErrors(std::move(mErrors));
 }
 
 std::unique_ptr<Grammar> Grammar::build(const std::string & id, const std::string & text, const TerminalAlphabet alphabet,

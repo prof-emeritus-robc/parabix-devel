@@ -125,10 +125,14 @@ const Grammar * GrammarRegistry::grammar(const std::string & name) {
             if (other->alphabet() != m.alphabet) {
                 throw GrammarError(id + ": imports from " + from.first + ", whose alphabet differs");
             }
-            for (const std::string & rule : from.second) {
+            for (const std::string & item : from.second) {
+                //  local=remote: the rule remote, by the name local.
+                const size_t eq = item.find('=');
+                const std::string local = item.substr(0, eq);
+                const std::string rule = (eq == std::string::npos) ? item : item.substr(eq + 1);
                 const Rule * r = other->lookup(rule);
                 if (r == nullptr) throw GrammarError(id + ": imports " + rule + ", not a rule of " + from.first);
-                imports[lowerCase(rule)] = Import{other, r};
+                imports[lowerCase(local)] = Import{other, r};
             }
         }
         std::unique_ptr<Grammar> loaded;

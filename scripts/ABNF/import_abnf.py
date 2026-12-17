@@ -71,14 +71,24 @@ RULE_START = re.compile(r'^(\s*)[A-Za-z][A-Za-z0-9-]*\s*=')
 
 
 def read_sources():
+    """The RFCs and their headings; a line that begins with white space
+    continues the headings of the line before."""
     sources = {}
+    last = None
     with open(SOURCES) as f:
         for line in f:
+            continued = line[:1].isspace()
             line = line.split('#', 1)[0].strip()
             if not line:
                 continue
             fields = shlex.split(line)
-            sources[fields[0]] = fields[1:]
+            if continued:
+                if last is None:
+                    sys.exit(f'error: {SOURCES}: a continuation line before the first RFC')
+                sources[last].extend(fields)
+            else:
+                last = fields[0]
+                sources[last] = fields[1:]
     return sources
 
 

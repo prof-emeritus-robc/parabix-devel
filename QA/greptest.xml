@@ -1798,4 +1798,45 @@ mailto:josé@example.com
 <grepcase regexp="(?&amp;RFC3987:IRI)" datafile="rfc3987_iris" flags="-x" greplines="2 3 4 6 8 9"/>
 <grepcase regexp="(?&amp;RFC3987:IRI)" datafile="rfc3987_iris" flags="-x -UnicodeIndexing" greplines="2 3 4 6 8 9"/>
 <grepcase regexp="(?&amp;RFC3987:IRI)" datafile="rfc3987_iris" flags="-x -UnicodeIndexing -UnicodeBasisMode" greplines="2 3 4 6 8 9"/>
+<!-- RFC 9110 (HTTP): the rules it takes from RFC 3986 by prose references (Host: uri-host is
+     RFC 3986 host) are imported by its manifest; day names are case-sensitive (%x), folded by -i. -->
+<datafile id="rfc9110_dates">
+Sun, 06 Nov 1994 08:49:37 GMT
+Sunday, 06-Nov-94 08:49:37 GMT
+Sun Nov  6 08:49:37 1994
+Sun, 6 Nov 1994 08:49:37 GMT
+sun, 06 Nov 1994 08:49:37 GMT
+Sun, 06 Nov 1994 08:49:37 UTC
+</datafile>
+<grepcase regexp="(?&amp;RFC9110:HTTP-date)" datafile="rfc9110_dates" flags="-x" greplines="2 3 4"/>
+<grepcase regexp="(?&amp;RFC9110:HTTP-date)" datafile="rfc9110_dates" flags="-x -i" greplines="2 3 4 6"/>
+<grepcase regexp="(?&amp;RFC9110:HTTP-date)" datafile="rfc9110_dates" flags="-x -UnicodeIndexing -UnicodeBasisMode" greplines="2 3 4"/>
+<datafile id="rfc9110_hosts">
+example.com:8080
+[::1]:443
+例え.jp
+host:port
+192.168.0.1
+EXAMPLE.com:
+</datafile>
+<grepcase regexp="(?&amp;RFC9110:Host)" datafile="rfc9110_hosts" flags="-x" greplines="1 2 3 6 7"/>
+<grepcase regexp="(?&amp;RFC9110:Host)" datafile="rfc9110_hosts" flags="-x -UnicodeIndexing" greplines="1 2 3 6 7"/>
+<datafile id="rfc9110_content_types">
+text/html; charset=&quot;utf-8&quot;
+text/html;charset=utf-8
+text html
+application/vnd.api+json
+text/html; charset=
+multipart/form-data; boundary=&quot;a b&quot;
+</datafile>
+<grepcase regexp="(?&amp;RFC9110:Content-Type)" datafile="rfc9110_content_types" flags="-x" greplines="2 3 5 7"/>
+<grepcase regexp="(?&amp;RFC9110:Content-Type)" datafile="rfc9110_content_types" flags="-x -UnicodeIndexing -UnicodeBasisMode" greplines="2 3 5 7"/>
+<!-- RFC 5322: its lexical rules (comments make most others unavailable). -->
+<datafile id="rfc5322_atoms">
+john.doe
+.john
+john..doe
+a!#$%&amp;*+/=?^_`{|}~-b
+</datafile>
+<grepcase regexp="(?&amp;RFC5322:dot-atom-text)" datafile="rfc5322_atoms" flags="-x" greplines="2 5"/>
 </greptest>

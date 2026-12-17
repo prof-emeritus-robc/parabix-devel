@@ -23,7 +23,11 @@
 //  RFC states in prose:
 //      alphabet codepoints|octets      the terminal values (default codepoints)
 //      import RFCmmmm rule ...         rules used from another grammar, by
-//                                      the same names
+//                                      the same names, or local=rule: the
+//                                      rule by the name local (uri-host=host)
+//  An imported rule may be defined in the grammar by a prose value alone (the
+//  reference of RFC 9110: port = <port, see [URI], Section 3.2.3>): it is then
+//  the rule imported.
 //  (# begins a comment).  Grammars are loaded when first asked for, with the
 //  grammars they import from.  IDs and rule names are case-insensitive.
 

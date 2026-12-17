@@ -358,6 +358,25 @@ void PipelineCompiler::normalCompletionCheck(KernelBuilder & b) {
     } else {
         terminationSignal = mIsFinalInvocationPhi; assert (terminationSignal);
     }
+    if (LLVM_UNLIKELY(mDelayedPreInvocationRelease != nullptr)) {
+        // writeKernelCall delayed the release of the pre-invocation lock, expecting to loop again, but the kernel
+        // leaves its loop: release the lock now unless it terminates (mKernelTerminated releases it then).
+        // Otherwise the kernel's next invocation waits for it forever.
+        assert (mAllowDataParallelExecution && mKernelMustTerminateExplicitly);
+        BasicBlock * const releasePreInvocationLock = b.CreateBasicBlock(prefix + "_releaseDelayedPreInvocationLock", mKernelTerminated);
+        BasicBlock * const afterRelease = b.CreateBasicBlock(prefix + "_afterDelayedPreInvocationLock", mKernelTerminated);
+        Value * const release = b.CreateAnd(mDelayedPreInvocationRelease, b.CreateIsNull(terminationSignal));
+        b.CreateUnlikelyCondBr(release, releasePreInvocationLock, afterRelease);
+
+        b.SetInsertPoint(releasePreInvocationLock);
+        if (LLVM_LIKELY(!mKernelIsInternallySynchronized)) {
+            writeInternalProcessedAndProducedItemCounts(b, false);
+        }
+        releaseSynchronizationLock(b, mKernelId, SYNC_LOCK_PRE_INVOCATION, mSegNo);
+        b.CreateBr(afterRelease);
+
+        b.SetInsertPoint(afterRelease);
+    }
     if (LLVM_UNLIKELY(mAllowDataParallelExecution)) {
         acquireSynchronizationLockWithTimingInstrumentation(b, mKernelId, SYNC_LOCK_POST_INVOCATION, mSegNo);
     }

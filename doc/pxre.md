@@ -118,7 +118,10 @@ no backtracking.
 - Bounded repetitions `X{m,n}` are compiled in one of three ways:
   - in about log₂(n) steps, when X has a fixed length or a characteristic
     subexpression: characters that occur exactly once in every match of X,
-    such as `b` in `b[ac]?`, or the first character `[ac]` of `ab|c`;
+    such as `b` in `b[ac]?`, or the first character `[ac]` of `ab|c`; with a
+    characteristic subexpression and a bound of 64 or more, the steps count
+    its occurrences, with the text filtered down to them
+    ([re-modes.md](re-modes.md) §1.1);
   - by expanding the bound in groups otherwise;
   - by plain expansion for bounds of at most 2.
 - A permutation phrase of k terms is compiled in size quadratic in k, not
@@ -152,7 +155,7 @@ the following costs:
 - **Very large bounds.** On a body of fixed length or with a characteristic
   subexpression, a bound is compiled in about log₂(n) steps, so compilation
   time hardly grows with it: `a{100}` and `a{1000000}` both compile cold in
-  under 0.1 s, and `(ab|c){10000}` in 0.15 s. The storage grows in
+  under 0.1 s, and `(ab|c){10000}` in 0.12 s. The storage grows in
   proportion to the bound: each step keeps a buffer of the positions it
   advances over, a few bits per unit of the bound in all. Otherwise the bound
   is expanded, and compilation grows at least in proportion to it:

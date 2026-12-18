@@ -1855,4 +1855,8 @@ acacacacacacacacacacacacacacacacacacacacacacacacacacacacacacacacacacacacacacacac
 <grepcase regexp="(b|ac){8400}" datafile="long_bounded_reps" flags="-UnicodeIndexing" greplines="4 6"/>
 <grepcase regexp="(b|ac){8400}" datafile="long_bounded_reps" flags="-UnicodeIndexing -UnicodeBasisMode" greplines="4 6"/>
 <grepcase regexp="^(b|ac){8399}$" datafile="long_bounded_reps" greplines="2 3 5"/>
+<grepcase regexp="(b|ac){8400}" datafile="long_bounded_reps" flags="-filtered-rep-threshold=0" greplines="4 6"/>
+<grepcase regexp="(b[ac]?){8400}" datafile="long_bounded_reps" flags="-filtered-rep-threshold=0 -UnicodeIndexing" greplines="4"/>
+<grepcase regexp="(b|ac){16799}" datafile="long_bounded_reps" grepcount="0"/>
+<grepcase regexp="(b|ac){100,8399}$" datafile="long_bounded_reps" greplines="2 3 4 5 6"/>
 </greptest>

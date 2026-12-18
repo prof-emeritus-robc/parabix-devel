@@ -619,7 +619,28 @@ static CC * definedCC(RE * re) {
     return nullptr;
 }
 
+// An RE with its Strings as the Seqs of their CCs (as they are compiled).
+static RE * stringsAsSeqs(RE * re) {
+    if (String * s = dyn_cast<String>(re)) {
+        std::vector<RE *> ccs;
+        for (const char32_t c : *s) ccs.push_back(makeCC(c));
+        return makeSeq(ccs.begin(), ccs.end());
+    } else if (Seq * s = dyn_cast<Seq>(re)) {
+        std::vector<RE *> items;
+        for (RE * e : *s) items.push_back(stringsAsSeqs(e));
+        return makeSeq(items.begin(), items.end());
+    } else if (Alt * a = dyn_cast<Alt>(re)) {
+        std::vector<RE *> items;
+        for (RE * e : *a) items.push_back(stringsAsSeqs(e));
+        return makeAlt(items.begin(), items.end());
+    } else if (Rep * r = dyn_cast<Rep>(re)) {
+        return makeRep(stringsAsSeqs(r->getRE()), r->getLB(), r->getUB());
+    }
+    return re;
+}
+
 bool CharacteristicSubexpressionAnalysis(RE * repeated, RE * &E1, RE * &C, RE * &E2) {
+    repeated = stringsAsSeqs(repeated);
     // The search for occurrences of C compares CCs, which is meaningful only
     // within one alphabet (e.g. not between a Unicode CC, the definition of a
     // name for a CC of characters of several UTF-8 lengths, and UTF-8 code

@@ -60,6 +60,13 @@ static cl::opt<int, true>
                          cl::desc("Minimum number of nonempty elements between inserted if short-circuit tests"),
                          cl::cat(codegen::RE_EngineOptions));
 
+unsigned FilteredRepetitionThreshold;
+static cl::opt<unsigned, true>
+    FilteredRepetitionThresholdOption("filtered-rep-threshold", cl::location(FilteredRepetitionThreshold), cl::init(64),
+                                      cl::desc("The bound from which a repetition with a characteristic subexpression "
+                                               "is bounded in the positions of its matches (0: never)"),
+                                      cl::cat(codegen::RE_EngineOptions));
+
 unsigned ReverseRegionLimit;
 static cl::opt<unsigned, true>
     ReverseRegionLimitOption("reverse-region-limit", cl::location(ReverseRegionLimit), cl::init(1000),

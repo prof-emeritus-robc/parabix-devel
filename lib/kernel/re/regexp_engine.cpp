@@ -1992,6 +1992,128 @@ void RE_PipelineBuilder::compileExternal(Name * n) {
     }
 }
 
+FilteredRepetitionKernel::FilteredRepetitionKernel(LLVMTypeSystemInterface & ts, int lb, int ub,
+                                                   StreamSet * start, StreamSet * step, StreamSet * result)
+: PabloKernel(ts, "FilteredRepetition_" + std::to_string(lb) + "_" +
+                  ((ub == Rep::UNBOUNDED_REP) ? std::string("inf") : std::to_string(ub)),
+              {Binding{"start", start}, Binding{"step", step}},
+              {Binding{"result", result}})
+, mLB(lb), mUB(ub) {
+}
+
+void FilteredRepetitionKernel::generatePabloMethod() {
+    PabloBuilder pb(getEntryScope());
+    PabloAST * const start = getInputStreamSet("start")[0];
+    PabloAST * const step = getInputStreamSet("step")[0];
+    PabloAST * atLB = start;
+    if (mLB > 1) {
+        // The ends of runs of lb-1 steps, by doubling: run marks the ends of
+        // runs of j steps.
+        const int n = mLB - 1;
+        PabloAST * run = step;
+        for (int j = 1; j < n; ) {
+            const int i = std::min(j, n - j);
+            j += i;
+            run = pb.createAnd(run, pb.createAdvance(run, i), "steps" + std::to_string(j));
+        }
+        atLB = pb.createAnd(pb.createAdvance(start, n), run, "atLB");
+    }
+    PabloAST * result = atLB;
+    if (mUB != mLB) {
+        // The steps from atLB, through marked steps only: a run of masked
+        // positions from a position of atLB (MatchStar also marks the position
+        // after the run, which is not one).
+        PabloAST * masked = pb.createOr(step, atLB);
+        if (mUB != Rep::UNBOUNDED_REP) {
+            // At most ub-lb steps from a position of atLB.
+            const int n = mUB - mLB;
+            PabloAST * within = pb.createOr(atLB, pb.createAdvance(atLB, 1), "within1");
+            int i = 1;
+            while ((i * 2) < n) {
+                within = pb.createOr(within, pb.createAdvance(within, i));
+                i *= 2;
+            }
+            if (i < n) within = pb.createOr(within, pb.createAdvance(within, n - i));
+            masked = pb.createAnd(masked, within, "masked");
+        }
+        result = pb.createAnd(pb.createMatchStar(atLB, masked), masked, "bounded");
+    }
+    writeOutputStreamSet("result", std::vector<PabloAST *>{result});
+}
+
+// An RE of CCs (and names defined as CCs) only: compiled to marks at the
+// last code units of its matches.
+static bool onlyCCs(RE * re) {
+    if (isa<CC>(re)) return true;
+    if (Name * n = dyn_cast<Name>(re)) return n->getDefinition() && isa<CC>(n->getDefinition());
+    if (Seq * s = dyn_cast<Seq>(re)) {
+        if (s->empty()) return false;
+        for (RE * e : *s) if (!onlyCCs(e)) return false;
+        return true;
+    }
+    if (Alt * a = dyn_cast<Alt>(re)) {
+        if (a->empty()) return false;
+        for (RE * e : *a) if (!onlyCCs(e)) return false;
+        return true;
+    }
+    return false;
+}
+
+RE * RE_PipelineBuilder::filterRepetitions(RE * re) {
+    if ((re::FilteredRepetitionThreshold == 0) || AlgorithmOptionIsSet(DisableLog2BoundedRepetition)) return re;
+    std::vector<RE *> items;
+    if (Seq * s = dyn_cast<Seq>(re)) {
+        items.assign(s->begin(), s->end());
+    } else {
+        items.push_back(re);
+    }
+    const int threshold = static_cast<int>(re::FilteredRepetitionThreshold);
+    for (unsigned k = items.size(); k-- > 0; ) {
+        Rep * const rep = dyn_cast<Rep>(items[k]);
+        if (rep == nullptr) continue;
+        const int lb = rep->getLB();
+        const int ub = rep->getUB();
+        if (lb < 1) continue;
+        if (((ub == Rep::UNBOUNDED_REP) ? lb : ub) < threshold) continue;
+        RE * const R = rep->getRE();
+        // A repetition of single code units is bounded with ordinary advances
+        // by the RE compiler.
+        const auto lengths = getLengthRange(R, mCtxt.mCodeUnitAlphabet);
+        if ((lengths.first == 1) && (lengths.second == 1)) continue;
+        RE * E1; RE * C; RE * E2;
+        if (!CharacteristicSubexpressionAnalysis(R, E1, C, E2) || !onlyCCs(C)) continue;
+        // The ends of the matches of an RE (at the last code units of C).
+        auto ends = [&](RE * e) {
+            prepareExternals(e);
+            StreamSet * const s = mPB.CreateStreamSet(1);
+            mPB.CreateKernelFamilyCall<RE_Kernel>(mCtxt, e, s);
+            return s;
+        };
+        auto filtered = [&](StreamSet * mask, StreamSet * s) {
+            StreamSet * const f = mPB.CreateStreamSet(1);
+            FilterByMask(mPB, mask, s, f);
+            return f;
+        };
+        RE * const P = makeSeq(items.begin(), items.begin() + k);
+        StreamSet * const occurrences = ends(C);
+        StreamSet * const start = ends(filterRepetitions(makeSeq({P, E1, C})));
+        StreamSet * const step = ends(makeSeq({C, E2, E1, C}));
+        StreamSet * const bounded = mPB.CreateStreamSet(1);
+        mPB.CreateKernelCall<FilteredRepetitionKernel>(lb, ub, filtered(occurrences, start), filtered(occurrences, step), bounded);
+        StreamSet * const spread = mPB.CreateStreamSet(1);
+        SpreadByMask(mPB, occurrences, bounded, spread);
+        RE * const defn = makeSeq({P, makeRep(R, lb - 1, (ub == Rep::UNBOUNDED_REP) ? ub : ub - 1), E1, C});
+        const std::string name = "FilteredRep_" + Kernel::getStringHash(Printer_RE::PrintRE(defn));
+        if (mCtxt.mExternals.count(name) == 0) {
+            addExternal(name, ExternalStream{ExternalStreamKind::EndIndexed, 0, getLengthRange(defn, mCtxt.mCodeUnitAlphabet), spread});
+        }
+        std::vector<RE *> rest{makeName(name, defn), E2};
+        rest.insert(rest.end(), items.begin() + k + 1, items.end());
+        return makeSeq(rest.begin(), rest.end());
+    }
+    return re;
+}
+
 RE_PipelineBuilder::MatchStarts RE_PipelineBuilder::matchStartPipeline(RE * re) {
     const auto r = getLengthRange(re, mCtxt.mLengthAlphabet);
     Name * prefName = nullptr;
@@ -2189,6 +2311,7 @@ void RE_PipelineBuilder::matchSearchPipeline(const PreparedRE & prepared, Stream
     ensurePrepared(re);
     mRE = applyModePasses(re, RE_Goal::MatchEnds);
     mRE = processReferences(mRE);
+    mRE = filterRepetitions(mRE);
     prepareExternals(mRE);
     mPB.CreateKernelFamilyCall<RE_Kernel>(mCtxt, mRE, results);
 }

@@ -39,12 +39,49 @@ the overall flow.
    `ReversedLookaheadNamer` for those matched by reversal), references.
 5. **Compilation**: `RE_Kernel` → `RE_Compiler`, forward marker propagation; a
    mark sits at the last code unit of a match (or one past it, `grepOffset`).
+   For the MatchEnds goal, a large bounded repetition in the main sequence is
+   first bounded in a space of its own (`filterRepetitions`, §1.1).
 6. **Goal-specific stages**: spans, starts, selection and replacement (§3).
 
 Unsupported constructs are found by `checkPreconditions` before any kernel is
 built, and reported (`preconditionReport`); the pipeline methods treat a
 failure as fatal, and clients such as xlit check first and choose another
 implementation.
+
+### 1.1 Bounded repetitions
+
+`RE_Compiler::compileRep` bounds `R{m,n}` in about log₂ n steps when R is a
+single code unit (ordinary advances), a single character in an indexed mode
+(advances indexed by the characters), or has a *characteristic subexpression*
+C, R = E1 C E2 (`CharacteristicSubexpressionAnalysis`): C occurs once in every
+iteration and twice in R R, so the matches of C E2 E1 C link consecutive
+occurrences of C, one iteration each. C is a class, a sequence of classes
+within R, or, for an alternation whose alternatives begin with classes found
+nowhere else in them, the union of those classes (`(ab|c)`: `[ac]`, with
+E2 = `(?<=a)b|(?<=c)`). Within one kernel, the steps are advances indexed by
+the occurrences of C; others are expanded.
+
+For the MatchEnds goal (`matchSearchPipeline`), `filterRepetitions` takes the
+last repetition of the main sequence `P R{m,n} S` with such a C (m ≥ 1, not a
+single code unit) whose bound (n, or m if unbounded) is at least
+`--filtered-rep-threshold` (default 64; 0 turns it off, as does
+`-DisableLog2BoundedRepetition`), and bounds it in the positions of the
+occurrences of C:
+
+- three `RE_Kernel`s mark the ends of C, of P E1 C (the start, with P
+  transformed in turn) and of C E2 E1 C (the steps), at the last code units of
+  C (C is made of classes only, so no mark is at a next character);
+- `FilterByMask` by the occurrences of C leaves one position per occurrence,
+  where `FilteredRepetitionKernel` counts with ordinary advances: the starts
+  advanced m−1 and ANDed with the runs of m−1 steps (by doubling), then a
+  `MatchStar` through the steps within n−m of them;
+- `SpreadByMask` returns the result to the text as the `FilteredRep_` external
+  X of P R{m−1,n−1} E1 C, a variable-length first element, and the RE becomes
+  X E2 S.
+
+The steps join occurrences only within a region, so the counts in the filtered
+space do not cross region boundaries. The other goals, and repetitions within
+other constructs, keep the indexed advances of `compileRep`.
 
 ## 2. Indexing modes
 

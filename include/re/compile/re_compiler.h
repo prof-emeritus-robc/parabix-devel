@@ -200,5 +200,13 @@ private:
     std::map<std::string, StringClassStreams>       mStringClassMap;
 };
 
+
+// A characteristic subexpression C of a repeated RE R = E1 C E2: C occurs
+// exactly once in each iteration of R, and twice in R R (so that a match of
+// C E2 E1 C joins two consecutive occurrences).  C is a CC, a sequence of CCs
+// within R, or, for an alternation whose alternatives begin with CCs that
+// occur nowhere else in them, the alternation of those CCs.
+bool CharacteristicSubexpressionAnalysis(RE * repeated, RE * &E1, RE * &C, RE * &E2);
+
 }
 

@@ -39,6 +39,13 @@ bool LLVM_READONLY UnicodeLevel2IsSet();
 
 extern int IfInsertionGap;
 
+// The bound (the lower bound, or a finite upper bound) from which a bounded
+// repetition with a characteristic subexpression C, an element of the main
+// sequence of an RE matched for its ends, is bounded in the positions of the
+// matches of C (filtered by them) with ordinary advances, rather than with
+// advances indexed by them: --filtered-rep-threshold (0: never).
+extern unsigned FilteredRepetitionThreshold;
+
 // The maximum length of a region (between barriers) reversed by the regular
 // expression engine (see kernel::RegionReversal): --reverse-region-limit.
 extern unsigned ReverseRegionLimit;

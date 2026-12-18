@@ -336,6 +336,30 @@ private:
     re::RE * mRE;
 };
 
+//
+// The bounding of a repetition R{lb,ub} (lb >= 1, ub possibly unbounded) with
+// a characteristic subexpression C, R = E1 C E2, in the positions of the
+// matches of C (see RE_PipelineBuilder::filterRepetitions): with the streams
+// filtered by the matches of C, one position per occurrence of C,
+//   - start marks the occurrences of C ending P E1 C, for the RE P before
+//     the repetition (the first iteration, but for E2);
+//   - step marks the occurrences of C ending C E2 E1 C, joined to the
+//     occurrence before by an iteration.
+// The result marks the occurrences of C that end P R{lb-1,ub-1} E1 C:
+// those lb-1 steps after a start, the steps between all marked, and at most
+// ub-1 steps.  Ordinary advances count the occurrences.
+//
+class FilteredRepetitionKernel : public pablo::PabloKernel {
+public:
+    FilteredRepetitionKernel(LLVMTypeSystemInterface & ts, int lb, int ub,
+                             kernel::StreamSet * start, kernel::StreamSet * step, kernel::StreamSet * result);
+protected:
+    void generatePabloMethod() override;
+private:
+    const int mLB;
+    const int mUB;
+};
+
 class FixedDistanceMatchesKernel : public pablo::PabloKernel {
 public:
     FixedDistanceMatchesKernel(LLVMTypeSystemInterface & ts, unsigned distance, unsigned length,
@@ -771,6 +795,14 @@ protected:
     void prepareExternals(re::RE * re);
 
     void compileExternal(re::Name * name);
+
+    // An RE whose main sequence P R{lb,ub} S has a repetition with a
+    // characteristic subexpression C (R = E1 C E2) and a bound of at least
+    // re::FilteredRepetitionThreshold, as X E2 S: X is an external for
+    // P R{lb-1,ub-1} E1 C, bounded by FilteredRepetitionKernel in the
+    // positions of the matches of C (the last such repetition; P is
+    // transformed in turn).  The RE is returned as it is otherwise.
+    re::RE * filterRepetitions(re::RE * re);
 
     void compileProperty(re::PropertyExpression * pe);
 

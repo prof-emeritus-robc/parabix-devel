@@ -42,6 +42,12 @@ FILES = {
  # A match, then 3 MB of lines with no prefix (::) of a unique-prefix span:
  # the shifted ends must not lag the colorizer by more than a line.
  'gap.txt': '1\n' + ('b' * 127 + '\n') * 24000,
+ # Large bounded repetitions R{n} filtered by their characteristic class
+ # (doc/re-modes.md §1.1): the spans from the first and last occurrences of
+ # the class in each match; a line crossing a scan stride; the last line
+ # ending with a match (its last occurrences are the last of the file).
+ 'rep.txt': 'x' + 'bbd' * 12 + 'y\n' + 'acb' * 30 + 'q' + 'b' * 80 + '\n' + 'z' * 1500 + 'ac' * 700 + 'zz\n'
+            + 'q' + 'abc' * 40 + 'ab' * 30 + 'q' + 'bc' * 10 + '\n' + 'bdb' * 9 + '\n',
 }
 
 # (arguments, standard output, exit status)
@@ -91,6 +97,12 @@ CASES = [
     (['-o', '-n', 'x+(?<=yxx)abcq', 'perm.txt'], b'2:xxabcq\n', 0),
     (['-o', '-n', 'x+(a|bcd|b{1,2})q', 'star.txt'], b'1:xxxaq\n1:xbcdq\n2:xxbbq\n2:xbq\n', 0),
     (['-o', '-n', 'x+aq|y+bq|x+bcdq', 'star.txt'], b'1:xxxaq\n1:yybq\n1:xbcdq\n', 0),
+    (['-filtered-rep-threshold=16', '-o', '-n', '(b|bd){17}', 'rep.txt'],
+     b'1:' + b'bbd' * 12 + b'\n2:' + b'b' * 80 + b'\n5:' + b'bdb' * 9 + b'\n', 0),
+    (['-o', '-n', '(b|ac){70}', 'rep.txt'], b'2:' + b'b' * 80 + b'\n3:' + b'ac' * 700 + b'\n', 0),
+    (['-o', '-n', '(a?bc?){64}', 'rep.txt'], b'2:' + b'b' * 80 + b'\n4:' + b'abc' * 40 + b'ab' * 30 + b'\n', 0),
+    (['--colors=always', '(a?bc?){64}q', 'rep.txt'],
+     b'q' + b'abc' * 6 + b'\x1b[01;31m\x1b[K' + b'abc' * 34 + b'ab' * 30 + b'q\x1b[m' + b'bc' * 10 + b'\n', 0),
     (['-o', '--colors=always', 'beta', 'c.txt'], b'\x1b[01;31m\x1b[Kbeta\x1b[m\x1b[K\n\x1b[01;31m\x1b[Kbeta\x1b[m\x1b[K\n\x1b[01;31m\x1b[Kbeta\x1b[m\x1b[K\n\x1b[01;31m\x1b[Kbeta\x1b[m\x1b[K\n', 0),
     (['-b', 'foo', 'a.txt'], b'0:foo bar foo\n17:x foo\n38:foofoo end\n49:last foo\n', 0),  # union: foofoo
     (['-b', '-n', 'beta', 'c.txt'], b'1:0:alpha beta gamma\n3:30:\xce\xb2eta \xce\xa9mega \xc3\xbcn\xc3\xafcode beta\n8:66:beta at start and end beta\n', 0),

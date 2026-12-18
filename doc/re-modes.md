@@ -86,7 +86,8 @@ occurrences of C:
 The steps join occurrences only within a region, so the counts in the filtered
 space do not cross region boundaries. The starts and spans are then found from
 these ends by the strategies of §4, which analyze the RE as it was (the
-external stands only in the kernel of the ends). Repetitions within other
+external stands only in the kernel of the ends); for `P R{n} S`, the spans
+are found in the filtered positions themselves (§4, filtered repetitions). Repetitions within other
 constructs, and in the kernels of externals, lookahead chains and string
 classes, keep the indexed advances of `compileRep`.
 
@@ -104,7 +105,8 @@ made (`regexp_engine.cpp`):
   rejected before it; the alternatives with none (`UnsupportedStarts`);
 - `planMatchSpans` and `planSpan` (`SpanPlan`): the span algorithm of each
   alternative of the RE as factored for spans, whether its spans are exact
-  (else partial, and why), and the ends plans it needs;
+  (else partial, and why), and the ends plans it needs; where the factored
+  spans would be partial, the filtered repetition of the whole RE (§4);
 - `re::repetitionForm`: the form in which `compileRep` compiles each
   repetition (expansion for small bounds, log₂ over code units, characters
   or a characteristic subexpression, or expansion in groups), with why the
@@ -221,10 +223,10 @@ an alternative with none may be split by `variableAltPromotion`):
 7. **reversal** (`reversedStarts`): the ends of the matches of `reverse(R)` in the
    reversed regions, reversed back (§5).
 
-**Spans** (`spanFactoring`, `getSpan` per alternative): named fixed spans
+**Spans** (`planSpan`, `getSpan` per alternative): named fixed spans
 (`FixedMatchSpansKernel`), chains (`chainSpans`, `ChainCoverage`), unique prefixes
-(`LongestSpan`), length classes, prefix-closed extensions, else a minimum-length
-approximation (partial spans). The spans of a repetition `X{m,n}` are those of
+(`LongestSpan`), length classes, prefix-closed extensions, filtered
+repetitions, else a minimum-length approximation (partial spans). The spans of a repetition `X{m,n}` are those of
 `X{m}` (for an alternative of the whole RE only: the argument, that windows of
 `m` repetitions cover each match, fails within a sequence).
 Alternatives that share their items up to and including their last star,
@@ -249,6 +251,29 @@ a suffix that is not nullable. A general `X` would need the farthest end of `X`
 from each end of `B`, e.g. as the spans of `(?<=B)X′` with `X′` the nonempty
 matches of `X`. A fill from each end of `B` to the next end of `B X` is wrong:
 every end of `B` is itself an end of `B X`.
+
+A **filtered repetition** (`planFilteredRepetitionSpans`,
+`filteredRepetitionSpans`) spans `P R{n} S` where the ends filter `R{n}` by
+the occurrences of C (§1.1), with `P E1 C` and `E2 S` each bounded with at
+most 16 lengths in code units. Each match holds n occurrences of C, one per
+iteration, and its last is that of a match of X `E2 S` (X the `FilteredRep_`
+external): the ends of X `S_k`, for each length class `S_k` of `E2 S`, shifted
+back by k. In the filtered positions, the first occurrence of each match is
+the last shifted back by n−1 (`ShiftBack`, a lookahead), and an occurrence
+is followed by another within the match exactly when a first lies at most
+n−2 before it (`FilteredReachKernel`, advances by doubling). The text from
+each such occurrence to the next is in the match (`JoinedOccurrenceSpans`),
+and so are the classes of `P E1 C` ending at a first occurrence and the
+classes `S_k` after a last one. The same set as a reach from the lasts,
+shifted back, would lose the occurrences whose reach runs past the last
+occurrence of the input. The strategy is tried within the factored form where
+a unique prefix has variable length or nothing else applies, and on the whole
+RE where the factored spans are partial, since factoring for spans can hide
+the characteristic subexpression (`(a?bc?){n}` becomes a repetition of an
+alternation of strings). So far, `R{n}` only: for `R{m,n}` the first
+occurrence of a match is m−1 to n−1 before its last, and the span needs the
+farthest first for each last. The starts of the matches are not yet found
+this way.
 
 **Lookaheads.** Zero-width and one-character bodies are compiled inline.
 Longer bodies become named externals: fixed length (read with Pablo
@@ -424,6 +449,9 @@ ordinary character ([pxre.md](pxre.md) §6.6).
 
 ## 10. Open work
 
+- **Filtered repetitions:** spans of `R{m,n}` with m < n (the farthest first
+  occurrence for each last); starts from the first occurrences (the classes of
+  `P E1 C` ending at them, shifted back), as a strategy of `planMatchStarts`.
 - **Reversal:** a word-at-a-time `RegionReversal` (its fixed cost now exceeds that
   of the stream count); meeting in the middle beyond capture walks (backward
   matching of a suffix from the ends, for boundaries after items that are not

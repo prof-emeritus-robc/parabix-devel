@@ -387,6 +387,33 @@ private:
     const int mUB;
 };
 
+//
+// The positions within k positions after a marked one (k >= 0): reach marks
+// p if some position of marks lies in [p - k, p].  (In the positions of the
+// occurrences of a characteristic subexpression, see FilteredRepetitionKernel.)
+//
+class FilteredReachKernel : public pablo::PabloKernel {
+public:
+    FilteredReachKernel(LLVMTypeSystemInterface & ts, unsigned k, kernel::StreamSet * marks, kernel::StreamSet * reach);
+protected:
+    void generatePabloMethod() override;
+private:
+    const unsigned mK;
+};
+
+//
+// The text from just after each marked occurrence of a characteristic
+// subexpression to the next occurrence, inclusive: marks at the last code
+// units of occurrences (a subset of occurrences), each followed by another.
+//
+class JoinedOccurrenceSpans : public pablo::PabloKernel {
+public:
+    JoinedOccurrenceSpans(LLVMTypeSystemInterface & ts, kernel::StreamSet * marks, kernel::StreamSet * occurrences,
+                          kernel::StreamSet * spans);
+protected:
+    void generatePabloMethod() override;
+};
+
 class FixedDistanceMatchesKernel : public pablo::PabloKernel {
 public:
     FixedDistanceMatchesKernel(LLVMTypeSystemInterface & ts, unsigned distance, unsigned length,
@@ -826,6 +853,8 @@ protected:
     // the ends of P R{lb-1,ub-1} E1 C, bounded by FilteredRepetitionKernel in
     // the positions of the occurrences of C.
     void filteredRepetition(const EndsPlan & plan);
+    // The occurrences of C of each filtered repetition made (by the name of X).
+    std::map<std::string, kernel::StreamSet *> mFilteredOccurrences;
 
     // The ends of the matches of an RE (its marks, see grepOffset), as
     // planned (see EndsPlan: with a large repetition of its main sequence
@@ -923,6 +952,9 @@ protected:
     // its matches of each length (see lengthClasses), each a fixed-length RE,
     // with positions of code units.
     void lengthClassSpans(const SpanPlan & plan, kernel::StreamSet * spans);
+
+    // The spans of the matches of P R{n} S, R filtered (see SpanPlan).
+    void filteredRepetitionSpans(const SpanPlan & plan, kernel::StreamSet * spans);
 
     // The basis bits of the code units (transposed from a byte stream if
     // needed), for CC kernels.  With a multiplexed context, the basis of

@@ -2041,6 +2041,44 @@ void FilteredRepetitionKernel::generatePabloMethod() {
     writeOutputStreamSet("result", std::vector<PabloAST *>{result});
 }
 
+FilteredReachKernel::FilteredReachKernel(LLVMTypeSystemInterface & ts, unsigned k, StreamSet * marks, StreamSet * reach)
+: PabloKernel(ts, "FilteredReach_" + std::to_string(k), {Binding{"marks", marks}}, {Binding{"reach", reach}}), mK(k) {
+}
+
+void FilteredReachKernel::generatePabloMethod() {
+    PabloBuilder pb(getEntryScope());
+    PabloAST * const marks = getInputStreamSet("marks")[0];
+    PabloAST * reach = marks;
+    if (mK > 0) {
+        // Doubling: within covers the distances [0, i].
+        reach = pb.createOr(marks, pb.createAdvance(marks, 1), "within1");
+        unsigned i = 1;
+        while ((i * 2) < mK) {
+            reach = pb.createOr(reach, pb.createAdvance(reach, i));
+            i *= 2;
+        }
+        if (i < mK) reach = pb.createOr(reach, pb.createAdvance(reach, mK - i));
+    }
+    writeOutputStreamSet("reach", std::vector<PabloAST *>{reach});
+}
+
+JoinedOccurrenceSpans::JoinedOccurrenceSpans(LLVMTypeSystemInterface & ts, StreamSet * marks, StreamSet * occurrences,
+                                             StreamSet * spans)
+: PabloKernel(ts, "JoinedOccurrenceSpans", {Binding{"marks", marks}, Binding{"occurrences", occurrences}},
+              {Binding{"spans", spans}}) {
+}
+
+void JoinedOccurrenceSpans::generatePabloMethod() {
+    PabloBuilder pb(getEntryScope());
+    PabloAST * const marks = getInputStreamSet("marks")[0];
+    PabloAST * const occurrences = getInputStreamSet("occurrences")[0];
+    // From the position after each mark through the positions before the next
+    // occurrence, and that occurrence (MatchStar stops just after the run).
+    PabloAST * const after = pb.createAdvance(marks, 1);
+    PabloAST * const spans = pb.createMatchStar(after, pb.createNot(occurrences), "joined");
+    writeOutputStreamSet("spans", std::vector<PabloAST *>{pb.createInFile(spans)});
+}
+
 // An RE of CCs (and names defined as CCs) only: compiled to marks at the
 // last code units of its matches.
 static bool onlyCCs(RE * re) {
@@ -2236,6 +2274,7 @@ void RE_PipelineBuilder::filteredRepetition(const EndsPlan & plan) {
     SpreadByMask(mPB, occurrences, bounded, spread);
     RE * const defn = plan.filtered->getDefinition();
     addExternal(name, ExternalStream{ExternalStreamKind::EndIndexed, 0, getLengthRange(defn, mCtxt.mCodeUnitAlphabet), spread});
+    mFilteredOccurrences.emplace(name, occurrences);
 }
 
 void RE_PipelineBuilder::compileMatchEnds(const EndsPlan & plan, StreamSet * ends) {
@@ -2253,9 +2292,12 @@ void RE_PipelineBuilder::compileMatchEnds(const EndsPlan & plan, StreamSet * end
 // with a shared star merged as chains); External (a name: its fixed-length
 // spans); Chain (chainSpans); UniquePrefix (uniquePrefixSpans); LengthClasses
 // (lengthClassSpans); NullableExtension (the spans of the base, parts[0], with
-// the ends); MinimumLength (the shortest length before each end).  exact:
+// the ends); FilteredRepetition (P R{n} S with R filtered, see
+// filteredRepetitionSpans); MinimumLength (the shortest length before each
+// end).  exact:
 // whether the spans are those of the matches (else partial, and why).
-enum class SpanStrategy {LengthClasses, Factored, Alternatives, External, Chain, UniquePrefix, NullableExtension, MinimumLength};
+enum class SpanStrategy {LengthClasses, Factored, Alternatives, External, Chain, UniquePrefix, NullableExtension,
+                         FilteredRepetition, MinimumLength};
 
 struct SpanPlan {
     SpanStrategy strategy = SpanStrategy::MinimumLength;
@@ -2270,6 +2312,10 @@ struct SpanPlan {
     Name * prefixName = nullptr;                         // UniquePrefix
     RE * split = nullptr;                                // UniquePrefix: Seq[prefixName, suffix]
     RE * base = nullptr;                                 // NullableExtension
+    // FilteredRepetition: the ends (with R filtered), the length classes (in
+    // code units) of P E1 C (classes) and of the ends of X S_k for the
+    // classes S_k of E2 S (suffixClasses).
+    std::map<int, std::pair<RE *, EndsPlan>> suffixClasses;
 };
 
 // An RE with the names of the repetitions of string classes among the
@@ -2678,9 +2724,13 @@ void RE_PipelineBuilder::matchSpanPipeline(const PreparedRE & prepared, StreamSe
                                      + Printer_RE::PrintRE(partial.front().first));
         }
     }
-    prepareExternals(plan.spanRE);
     StreamSet * const spanned = (mCtxt.mIndexStream != nullptr) ? mPB.CreateStreamSet(1) : spans;
-    getSpan(plan.parts.front(), spanned);
+    if (plan.strategy == SpanStrategy::Factored) {
+        prepareExternals(plan.spanRE);
+        getSpan(plan.parts.front(), spanned);
+    } else {
+        getSpan(plan, spanned);  // FilteredRepetition
+    }
     if (mCtxt.mIndexStream != nullptr) {
         mPB.CreateKernelCall<CharacterSpans>(spanned, mCtxt.mIndexStream, spans);
     }
@@ -2728,6 +2778,9 @@ void RE_PipelineBuilder::getSpan(const SpanPlan & plan, StreamSet * spans) {
         break;
     case SpanStrategy::NullableExtension:
         nullableExtensionSpans(plan, spans);
+        break;
+    case SpanStrategy::FilteredRepetition:
+        filteredRepetitionSpans(plan, spans);
         break;
     case SpanStrategy::MinimumLength: {
             RE * const re = plan.re;
@@ -2876,6 +2929,78 @@ void RE_PipelineBuilder::uniquePrefixSpans(const SpanPlan & plan, StreamSet * sp
         mPB.captureBitstream("endBack", endBack);
     }
     mPB.CreateKernelCall<LongestSpan>(pfxLgth + pfxOffset - 1, grepOffset(split, mCtxt.mIndexStream != nullptr), pfxStrm, endBack, matchEnd, spans);
+}
+
+void RE_PipelineBuilder::filteredRepetitionSpans(const SpanPlan & plan, StreamSet * spans) {
+    const EndsPlan & ends = plan.ends;
+    filteredRepetition(ends);
+    StreamSet * const occurrences = mFilteredOccurrences.at(ends.filtered->getFullName());
+    const unsigned n = static_cast<unsigned>(ends.rep->getLB());
+    std::vector<StreamSet *> allSpans;
+    // The last occurrences of the matches, and the spans after them.
+    std::vector<StreamSet *> lasts;
+    for (const auto & c : plan.suffixClasses) {
+        StreamSet * const xsEnds = mPB.CreateStreamSet(1);
+        compileMatchEnds(c.second.second, xsEnds);
+        if (c.first == 0) {
+            lasts.push_back(xsEnds);
+            continue;
+        }
+        StreamSet * const last = mPB.CreateStreamSet(1);
+        mPB.CreateKernelCall<ShiftBack>(xsEnds, last, c.first);
+        lasts.push_back(last);
+        StreamSet * const span = mPB.CreateStreamSet(1);
+        mPB.CreateKernelCall<FixedMatchSpansKernel>(c.first, 0, xsEnds, span);
+        allSpans.push_back(span);
+    }
+    StreamSet * last = lasts.front();
+    if (lasts.size() > 1) {
+        last = mPB.CreateStreamSet(1);
+        mPB.CreateKernelCall<StreamsMerge>(lasts, last);
+    }
+    // In the positions of the occurrences: the first occurrences (n - 1
+    // before a last), and those joined to the next (a last within n - 1
+    // after, that is, a first within n - 2 before: reached forward from the
+    // firsts, as a reach from the lasts shifted back would lose the
+    // positions past the last occurrence of the stream).
+    StreamSet * const lastF = mPB.CreateStreamSet(1);
+    FilterByMask(mPB, occurrences, last, lastF);
+    StreamSet * firstF = lastF;
+    StreamSet * joinedF = nullptr;
+    if (n > 1) {
+        firstF = mPB.CreateStreamSet(1);
+        mPB.CreateKernelCall<ShiftBack>(lastF, firstF, n - 1);
+        joinedF = mPB.CreateStreamSet(1);
+        mPB.CreateKernelCall<FilteredReachKernel>(n - 2, firstF, joinedF);
+    }
+    StreamSet * const first = mPB.CreateStreamSet(1);
+    SpreadByMask(mPB, occurrences, firstF, first);
+    if (joinedF) {
+        StreamSet * const joined = mPB.CreateStreamSet(1);
+        SpreadByMask(mPB, occurrences, joinedF, joined);
+        StreamSet * const span = mPB.CreateStreamSet(1);
+        mPB.CreateKernelCall<JoinedOccurrenceSpans>(joined, occurrences, span);
+        allSpans.push_back(span);
+    }
+    // The spans of P E1 C, ending at the first occurrences.
+    for (const auto & c : plan.classes) {
+        StreamSet * const classEnds = mPB.CreateStreamSet(1);
+        compileMatchEnds(c.second.second, classEnds);
+        StreamSet * const atFirst = mPB.CreateStreamSet(1);
+        AndCombine(mPB, classEnds, first, atFirst);
+        StreamSet * const span = mPB.CreateStreamSet(1);
+        mPB.CreateKernelCall<FixedMatchSpansKernel>(c.first, 0, atFirst, span);
+        allSpans.push_back(span);
+    }
+    if (allSpans.size() == 1) {
+        mPB.CreateKernelCall<StreamSelect>(spans, Select(allSpans.front(), {0}));
+    } else {
+        mPB.CreateKernelCall<StreamsMerge>(allSpans, spans);
+    }
+    if (LLVM_UNLIKELY(codegen::EnableIllustrator)) {
+        mPB.captureBitstream("filteredFirst", first);
+        mPB.captureBitstream("filteredSpans", spans);
+    }
 }
 
 void RE_PipelineBuilder::nullableExtensionSpans(const SpanPlan & plan, StreamSet * spans) {
@@ -4030,6 +4155,57 @@ static RE * spanFactoringOf(RE * re, const cc::Alphabet * lengthAlphabet, const 
 // exact if the prefix has a fixed length in code units, or (in the UTF-8
 // indexed mode, the spans completed to whole characters, see CharacterSpans)
 // is one character; a nullable extension is exact if its base is.
+// The spans of P R{n} S, R = E1 C E2 filtered (see EndsPlan), from the
+// occurrences of C: the last occurrences of matches are those of X followed
+// by a match of E2 S, for each class S_k of E2 S of k code units (the ends of
+// X S_k shifted back by k); in the positions of the occurrences, the first
+// occurrence of a match is n - 1 before its last, and an occurrence is
+// joined to the next within a match if a last occurrence is within n - 1
+// after it.  The spans are those of the classes of P E1 C ending at first
+// occurrences, the text from each joined occurrence to the next, and those of
+// the classes S_k (k > 0) of the ends of X S_k.  This requires the classes:
+// P E1 C and E2 S bounded with at most LengthClassLimit lengths in code
+// units, and the end of each X S_k marked at its last code unit.
+static bool planFilteredRepetitionSpans(RE * re, const cc::Alphabet * codeUnitAlphabet, SpanPlan & plan,
+                                        std::string & why) {
+    const EndsPlan ends = planEnds(re, codeUnitAlphabet);
+    if (ends.rep == nullptr) {
+        why = "no filtered repetition";
+        if (!ends.notFiltered.empty()) why += " (" + ends.notFiltered.front().second + ")";
+        return false;
+    }
+    if (ends.rep->getLB() != ends.rep->getUB()) {
+        why = "the repetition has a range of counts (so far, R{n} only)";
+        return false;
+    }
+    LengthClasses startClasses;
+    if (!lengthClasses(ends.start->re, codeUnitAlphabet, LengthClassLimit, startClasses)) {
+        why = "P E1 C is not bounded with at most " + std::to_string(LengthClassLimit) + " lengths in code units";
+        return false;
+    }
+    RE * suffix = makeSeq();
+    if (Seq * const seq = dyn_cast<Seq>(ends.compiled)) suffix = makeSeq(seq->begin() + 1, seq->end());
+    LengthClasses suffixClasses;
+    if (!lengthClasses(suffix, codeUnitAlphabet, LengthClassLimit, suffixClasses)) {
+        why = "E2 S is not bounded with at most " + std::to_string(LengthClassLimit) + " lengths in code units";
+        return false;
+    }
+    for (const auto & c : suffixClasses) {
+        RE * const xs = makeSeq({ends.filtered, c.second});
+        if (grepOffset(xs, false) != 0) {
+            why = "the end of a match is marked after it (a trailing lookahead)";
+            return false;
+        }
+        plan.suffixClasses.emplace(c.first, std::make_pair(xs, planEnds(xs, codeUnitAlphabet)));
+    }
+    for (const auto & c : startClasses) {
+        plan.classes.emplace(c.first, std::make_pair(c.second, planEnds(c.second, codeUnitAlphabet)));
+    }
+    plan.strategy = SpanStrategy::FilteredRepetition;
+    plan.ends = ends;
+    return true;
+}
+
 static SpanPlan planSpan(RE * re, const cc::Alphabet * lengthAlphabet, const cc::Alphabet * codeUnitAlphabet) {
     const bool indexed = (lengthAlphabet == &cc::Unicode) && (codeUnitAlphabet == &cc::UTF8);
     SpanPlan plan;
@@ -4079,6 +4255,14 @@ static SpanPlan planSpan(RE * re, const cc::Alphabet * lengthAlphabet, const cc:
         const auto units = getLengthRange(prefix, codeUnitAlphabet);
         if (!(units.first == units.second) &&
                 !(indexed && (getLengthRange(prefix, &cc::Unicode) == std::make_pair(1, 1)))) {
+            SpanPlan filtered;
+            filtered.re = re;
+            std::string why;
+            if (planFilteredRepetitionSpans(re, codeUnitAlphabet, filtered, why)) {
+                filtered.rejected.push_back("a unique prefix: " + Printer_RE::PrintRE(prefix) +
+                                            " is of variable length in code units (partial spans)");
+                return filtered;
+            }
             plan.exact = false;
             plan.partial = "partial spans: a unique prefix of variable length in code units";
         }
@@ -4112,6 +4296,11 @@ static SpanPlan planSpan(RE * re, const cc::Alphabet * lengthAlphabet, const cc:
         return plan;
     }
     plan.rejected.push_back("a nullable extension: no prefix-closed nullable suffix after a nonempty base");
+    if (!fixedPositions(re)) {
+        std::string why;
+        if (planFilteredRepetitionSpans(re, codeUnitAlphabet, plan, why)) return plan;
+        plan.rejected.push_back("a filtered repetition: " + why);
+    }
     plan.strategy = SpanStrategy::MinimumLength;
     plan.ends = planEnds(re, codeUnitAlphabet);
     if (!fixedPositions(re)) {
@@ -4146,6 +4335,19 @@ static SpanPlan planMatchSpans(RE * re, RE * unnamed, const cc::Alphabet * lengt
     plan.spanRE = spanFactoringOf(unnamed, lengthAlphabet, codeUnitAlphabet);
     plan.parts.push_back(planSpan(plan.spanRE, lengthAlphabet, codeUnitAlphabet));
     plan.exact = plan.parts.front().exact;
+    if (!plan.exact) {
+        // Factoring for spans may hide a characteristic subexpression
+        // ((a?bc?){n} becomes a repetition of an alternation of strings).
+        SpanPlan filtered;
+        filtered.re = re;
+        std::string why;
+        if (planFilteredRepetitionSpans(re, codeUnitAlphabet, filtered, why)) {
+            filtered.rejected = plan.rejected;
+            filtered.rejected.push_back("factored for spans: partial spans");
+            return filtered;
+        }
+        plan.rejected.push_back("a filtered repetition: " + why);
+    }
     return plan;
 }
 
@@ -4163,6 +4365,7 @@ static const char * spanStrategyName(SpanStrategy s) {
         case SpanStrategy::Chain: return "a lookahead chain";
         case SpanStrategy::UniquePrefix: return "a unique prefix";
         case SpanStrategy::NullableExtension: return "a nullable extension";
+        case SpanStrategy::FilteredRepetition: return "a filtered repetition";
         case SpanStrategy::MinimumLength: return "the minimum length before each end";
     }
     return "";
@@ -4190,6 +4393,17 @@ static RE_Decision spanDecision(const SpanPlan & plan, const cc::Alphabet * code
     case SpanStrategy::NullableExtension:
     case SpanStrategy::MinimumLength:
         d.parts.push_back(endsDecision(plan.ends, codeUnitAlphabet, indexingAlphabet));
+        break;
+    case SpanStrategy::FilteredRepetition:
+        d.parts.push_back(endsDecision(plan.ends, codeUnitAlphabet, indexingAlphabet));
+        for (const auto & c : plan.classes) {
+            d.parts.push_back(endsDecision(c.second.second, codeUnitAlphabet, indexingAlphabet,
+                                           "ends of P E1 C of length " + std::to_string(c.first)));
+        }
+        for (const auto & c : plan.suffixClasses) {
+            d.parts.push_back(endsDecision(c.second.second, codeUnitAlphabet, indexingAlphabet,
+                                           "ends of X E2 S of suffix length " + std::to_string(c.first)));
+        }
         break;
     default:
         break;

@@ -128,6 +128,7 @@ public:
 protected:
     RE * transformRep(Rep * r) override {
         //  A possessive repetition matches the empty string only if no repetition is possible.
+        if (r->getUB() == 0) return makeSeq();      //  x{0}: only the empty string
         if (r->getLB() > 0 || r->getKind() == Rep::Kind::Possessive) return r;
         return makeAlt({makeSeq(), makeRep(r->getRE(), 1, r->getUB())});
     }

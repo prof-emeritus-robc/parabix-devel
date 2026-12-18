@@ -39,6 +39,9 @@ FILES = {
  'star.txt': 'zxxxaq yybq xbcdq\nxxbbq xbq ybcdq\n',
  # An RE with no span algorithm (RFC 3986 host=reg-name;).
  'host.txt': 'x host=ab%41c; y\nnone\n',
+ # A match, then 3 MB of lines with no prefix (::) of a unique-prefix span:
+ # the shifted ends must not lag the colorizer by more than a line.
+ 'gap.txt': '1\n' + ('b' * 127 + '\n') * 24000,
 }
 
 # (arguments, standard output, exit status)
@@ -77,6 +80,7 @@ CASES = [
     # Coloring accepts partial spans: the minimum match length (7) before each end.
     (['--colors=always', 'host=(%[0-9A-Fa-f]{2}|[!$&-.0-9;=A-Z_a-z~])+;', 'host.txt'],
      b'x host=\x1b[01;31m\x1b[Kab%41c;\x1b[m y\n', 0),
+    (['--colors=always', '::([0-9a-f]{1,4}:){5}|1', 'gap.txt'], b'\x1b[01;31m\x1b[K1\x1b[m\n', 0),
     (['-o', '-n', '-b', 'EnableCycleCounter[^"]{0,200}', 'ext.txt'],
      b'1:2:EnableCycleCounter xyz\n2:28:EnableCycleCounter\n2:49:EnableCycleCounter z\n3:70:EnableCycleCounter'
      + b'x' * 190 + b'EnableCycleCounter' + b'y' * 200 + b'\n', 0),  # union: the second extension continues the first
@@ -110,7 +114,12 @@ def main():
             with open(os.path.join(tmp, name), 'wb') as f:
                 f.write(text.encode('utf-8'))
         for args, want, status in CASES:
-            run = subprocess.run([icgrep] + args, capture_output=True, cwd=tmp)
+            try:
+                run = subprocess.run([icgrep] + args, capture_output=True, cwd=tmp, timeout=60)
+            except subprocess.TimeoutExpired:
+                failures += 1
+                print('FAIL icgrep %s: no result in 60 s' % ' '.join(args))
+                continue
             if (run.stdout, run.returncode) != (want, status):
                 failures += 1
                 print('FAIL icgrep %s:\n  want %r (exit %d)\n  got  %r (exit %d)\n%s'

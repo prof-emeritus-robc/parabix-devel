@@ -18,7 +18,9 @@ class Name : public RE {
 public:
     enum NameFlags {
         None = 0,
-        External = 1
+        External = 1,
+        // A rule of a grammar, (?&ns:rule) (doc/abnf-grammars.md §3.1).
+        GrammarRule = 2
     };
     static inline bool classof(const RE * re) {
         return re->getClassTypeId() == ClassTypeId::Name;
@@ -36,6 +38,12 @@ public:
     }
     bool isExternal() const {
         return (mFlags & NameFlags::External) != 0;
+    }
+    void setGrammarRule() {
+        mFlags |= NameFlags::GrammarRule;
+    }
+    bool isGrammarRule() const {
+        return (mFlags & NameFlags::GrammarRule) != 0;
     }
     bool operator<(const Name & other) const;
     bool operator<(const CC & other) const;

@@ -1663,4 +1663,180 @@ abc
 <grepcase regexp="abc" datafile="binary_nul" flags="-a --binary-files=without-match -c" greplines="1 3"/>
 <grepcase regexp="abc" datafile="binary_nul" flags="-aI -c" greplines="1 3"/>
 <grepcase regexp="abc" datafile="binary_nul" flags="-Ia -n" greplines="1 3"/>
+
+<!-- Grammar rules (?&ID:rule): the ABNF of RFC 3986 (doc/abnf-grammars.md).  URIs of RFC 3986 §1.1.2 and others (lines 2-11), then invalid ones (12-19). -->
+<datafile id="rfc3986_uris">
+ftp://ftp.is.co.za/rfc/rfc1808.txt
+http://www.ietf.org/rfc/rfc2396.txt
+ldap://[2001:db8::7]/c=GB?objectClass?one
+mailto:John.Doe@example.com
+news:comp.infosystems.www.servers.unix
+tel:+1-816-555-1212
+telnet://192.0.2.16:80/
+urn:oasis:names:specification:docbook:dtd:xml:4.1.2
+http://[v7.fe80::a+en1]/x#frag
+foo://user:pw@[::ffff:192.0.2.128]:8042/over/there?name=ferret#nose
+1http://x
+http://a b
+http://[1:2:3:4:5:6:7:8:9]/
+http://[1::2::3]/
+http://%zz/
+http://[::256.1.1.1]/
+://x
+http://x#a#b
+</datafile>
+<datafile id="rfc3986_ipv6">
+2001:db8::7
+1:2:3:4:5:6:7:8
+::
+::ffff:192.0.2.128
+1::
+1:2:3:4:5:6:7::
+1:2:3:4:5:6:7:8:9
+1::2::3
+::256.1.1.1
+12345::
+:1:2
+</datafile>
+<datafile id="rfc3986_hosts">
+host=192.0.2.16 and host=[::1]x
+host=256.1.1.1
+host=[1::2::3]
+</datafile>
+<datafile id="zero_repetition">
+a
+x
+xc
+xb
+</datafile>
+<grepcase regexp="(?&amp;RFC3986:URI)" datafile="rfc3986_uris" flags="-x" greplines="2 3 4 5 6 7 8 9 10 11"/>
+<grepcase regexp="(?&amp;rfc3986:uri)" datafile="rfc3986_uris" flags="-x -c" greplines="2 3 4 5 6 7 8 9 10 11"/>
+<grepcase regexp="(?&amp;RFC3986:IPv6address)" datafile="rfc3986_ipv6" flags="-x" greplines="2 3 4 5 6 7"/>
+<grepcase regexp="(?&amp;RFC3986:IPv6address)" datafile="rfc3986_ipv6" flags="-x -UnicodeIndexing" greplines="2 3 4 5 6 7"/>
+<grepcase regexp="(?&amp;RFC3986:IPv6address)" datafile="rfc3986_ipv6" flags="-x -UnicodeIndexing -UnicodeBasisMode" greplines="2 3 4 5 6 7"/>
+<grepcase regexp="host=(?:(?&amp;RFC3986:IPv4address)|\[(?&amp;RFC3986:IPv6address)\])(?![0-9])" datafile="rfc3986_hosts" greplines="2"/>
+<!-- A repetition of at most 0 times in an alternation matches the empty string. -->
+<grepcase regexp="a|b{0}" datafile="zero_repetition" greplines="1 2 3 4 5"/>
+<grepcase regexp="^x(?:b{0}|c)$" datafile="zero_repetition" greplines="3 4"/>
+<grepcase regexp="^x(?:b{0}+|c)$" datafile="zero_repetition" greplines="3 4"/>
+<grepcase regexp="^(?:a|b{0})$" datafile="zero_repetition" flags="-x" greplines="1 2"/>
+<!-- Case-insensitive mode folds a grammar rule by the grammar's folding: ASCII for ABNF, so the
+     KELVIN SIGN (line 5) and LONG S (line 6) are not case partners of k and s within it
+     (doc/abnf-grammars.md §3.2); outside it, Unicode folding applies. -->
+<datafile id="rfc3986_schemes">
+HTTP
+http
+Http
+Kttp
+ſftp
+1http
+</datafile>
+<grepcase regexp="(?&amp;RFC3986:scheme)" datafile="rfc3986_schemes" flags="-x" greplines="2 3 4"/>
+<grepcase regexp="(?&amp;RFC3986:scheme)" datafile="rfc3986_schemes" flags="-x -i" greplines="2 3 4"/>
+<grepcase regexp="(?&amp;RFC3986:scheme)" datafile="rfc3986_schemes" flags="-x -i -UnicodeIndexing" greplines="2 3 4"/>
+<grepcase regexp="(?&amp;RFC3986:scheme)" datafile="rfc3986_schemes" flags="-x -i -UnicodeIndexing -UnicodeBasisMode" greplines="2 3 4"/>
+<grepcase regexp="[a-z][a-z0-9+.-]*" datafile="rfc3986_schemes" flags="-x -i" greplines="2 3 4 5 6"/>
+<grepcase regexp="(?i)k?(?&amp;RFC3986:scheme)" datafile="rfc3986_schemes" flags="-x" greplines="2 3 4 5"/>
+<!-- RFC 3629 is a grammar of octets (its manifest): its rules are matched over the bytes of the
+     input, in byte mode, with ASCII and other characters of fixed UTF-8 length (doc/abnf-grammars.md §3.3). -->
+<datafile id="rfc3629_utf8">
+abc
+é
+€
+😀
+aéc
+ࠀ�𐀀􏿿
+</datafile>
+<grepcase regexp="(?&amp;RFC3629:UTF8-octets)" datafile="rfc3629_utf8" flags="-x" greplines="1 2 3 4 5 6 7"/>
+<grepcase regexp="(?&amp;RFC3629:UTF8-2)" datafile="rfc3629_utf8" greplines="3 6"/>
+<grepcase regexp="(?&amp;RFC3629:UTF8-3)" datafile="rfc3629_utf8" flags="-x" greplines="4"/>
+<grepcase regexp="(?&amp;RFC3629:UTF8-4)" datafile="rfc3629_utf8" flags="-x" greplines="5"/>
+<grepcase regexp="(?&amp;RFC3629:UTF8-3){2}(?&amp;RFC3629:UTF8-4){2}" datafile="rfc3629_utf8" flags="-x" greplines="7"/>
+<grepcase regexp="a(?&amp;RFC3629:UTF8-char)c" datafile="rfc3629_utf8" greplines="2 6"/>
+<grepcase regexp="A(?&amp;RFC3629:UTF8-2)C" datafile="rfc3629_utf8" flags="-i" greplines="6"/>
+<grepcase regexp="é(?&amp;RFC3629:UTF8-1)" datafile="rfc3629_utf8" greplines="6"/>
+<!-- RFC 8259 (JSON) and RFC 3987 (IRIs): grammars of code points, up to U+10FFFF. -->
+<datafile id="rfc8259_numbers">
+0
+-0
+12
+012
+1.5e10
+1.
+.5
+-1E+2
+1e
++1
+</datafile>
+<grepcase regexp="(?&amp;RFC8259:number)" datafile="rfc8259_numbers" flags="-x" greplines="2 3 4 6 9"/>
+<grepcase regexp="(?&amp;RFC8259:number)" datafile="rfc8259_numbers" flags="-x -UnicodeIndexing" greplines="2 3 4 6 9"/>
+<grepcase regexp="(?&amp;RFC8259:number)" datafile="rfc8259_numbers" flags="-x -UnicodeIndexing -UnicodeBasisMode" greplines="2 3 4 6 9"/>
+<datafile id="rfc8259_strings">
+"abc"
+"a\"b"
+"\u00e9"
+"\x"
+"tab	here"
+"é😀"
+"\uZZZZ"
+"\/"
+"é\n"
+</datafile>
+<grepcase regexp="(?&amp;RFC8259:string)" datafile="rfc8259_strings" flags="-x" greplines="2 3 4 7 9 10"/>
+<grepcase regexp="(?&amp;RFC8259:string)" datafile="rfc8259_strings" flags="-x -UnicodeIndexing" greplines="2 3 4 7 9 10"/>
+<grepcase regexp="(?&amp;RFC8259:string)" datafile="rfc8259_strings" flags="-x -UnicodeIndexing -UnicodeBasisMode" greplines="2 3 4 7 9 10"/>
+<datafile id="rfc3987_iris">
+http://例え.テスト/パス
+http://example.com/ü?q=ü#ü
+http://[::1]/
+not an iri
+http://x/?
+http://x/
+urn:isbn:0451450523
+mailto:josé@example.com
+</datafile>
+<grepcase regexp="(?&amp;RFC3987:IRI)" datafile="rfc3987_iris" flags="-x" greplines="2 3 4 6 8 9"/>
+<grepcase regexp="(?&amp;RFC3987:IRI)" datafile="rfc3987_iris" flags="-x -UnicodeIndexing" greplines="2 3 4 6 8 9"/>
+<grepcase regexp="(?&amp;RFC3987:IRI)" datafile="rfc3987_iris" flags="-x -UnicodeIndexing -UnicodeBasisMode" greplines="2 3 4 6 8 9"/>
+<!-- RFC 9110 (HTTP): the rules it takes from RFC 3986 by prose references (Host: uri-host is
+     RFC 3986 host) are imported by its manifest; day names are case-sensitive (%x), folded by -i. -->
+<datafile id="rfc9110_dates">
+Sun, 06 Nov 1994 08:49:37 GMT
+Sunday, 06-Nov-94 08:49:37 GMT
+Sun Nov  6 08:49:37 1994
+Sun, 6 Nov 1994 08:49:37 GMT
+sun, 06 Nov 1994 08:49:37 GMT
+Sun, 06 Nov 1994 08:49:37 UTC
+</datafile>
+<grepcase regexp="(?&amp;RFC9110:HTTP-date)" datafile="rfc9110_dates" flags="-x" greplines="2 3 4"/>
+<grepcase regexp="(?&amp;RFC9110:HTTP-date)" datafile="rfc9110_dates" flags="-x -i" greplines="2 3 4 6"/>
+<grepcase regexp="(?&amp;RFC9110:HTTP-date)" datafile="rfc9110_dates" flags="-x -UnicodeIndexing -UnicodeBasisMode" greplines="2 3 4"/>
+<datafile id="rfc9110_hosts">
+example.com:8080
+[::1]:443
+例え.jp
+host:port
+192.168.0.1
+EXAMPLE.com:
+</datafile>
+<grepcase regexp="(?&amp;RFC9110:Host)" datafile="rfc9110_hosts" flags="-x" greplines="1 2 3 6 7"/>
+<grepcase regexp="(?&amp;RFC9110:Host)" datafile="rfc9110_hosts" flags="-x -UnicodeIndexing" greplines="1 2 3 6 7"/>
+<datafile id="rfc9110_content_types">
+text/html; charset=&quot;utf-8&quot;
+text/html;charset=utf-8
+text html
+application/vnd.api+json
+text/html; charset=
+multipart/form-data; boundary=&quot;a b&quot;
+</datafile>
+<grepcase regexp="(?&amp;RFC9110:Content-Type)" datafile="rfc9110_content_types" flags="-x" greplines="2 3 5 7"/>
+<grepcase regexp="(?&amp;RFC9110:Content-Type)" datafile="rfc9110_content_types" flags="-x -UnicodeIndexing -UnicodeBasisMode" greplines="2 3 5 7"/>
+<!-- RFC 5322: its lexical rules (comments make most others unavailable). -->
+<datafile id="rfc5322_atoms">
+john.doe
+.john
+john..doe
+a!#$%&amp;*+/=?^_`{|}~-b
+</datafile>
+<grepcase regexp="(?&amp;RFC5322:dot-atom-text)" datafile="rfc5322_atoms" flags="-x" greplines="2 5"/>
 </greptest>

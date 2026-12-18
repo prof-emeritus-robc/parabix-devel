@@ -1,29 +1,42 @@
 #!/bin/sh
 #
-#  Git pre-push hook: only CLDR imports may be pushed to cldr-upstream.
+#  Git pre-push hook: only imports may be pushed to the upstream branches.
 #
-#  cldr-upstream holds only pristine imports made by scripts/CLDR/import_cldr.sh
-#  (see third_party/cldr/UPSTREAM.md).  A push that updates it is refused unless
-#  every new commit is an import: a single-parent commit whose subject begins
-#  with "Import CLDR " and which changes only files in third_party/cldr.
-#  Deleting the branch and rewinding it are refused too.  Pushes of other
-#  branches are not checked.
+#  Each upstream branch holds only the pristine imports of its import script:
+#
+#    branch          commit subject begins   files                  made by
+#    cldr-upstream   "Import CLDR "          third_party/cldr       scripts/CLDR/import_cldr.sh
+#    abnf-upstream   "Import IETF ABNF: "    third_party/ietf-abnf  scripts/ABNF/import_abnf.py
+#
+#  (see third_party/cldr/UPSTREAM.md and third_party/ietf-abnf/UPSTREAM.md).
+#  A push that updates one of them is refused unless every new commit is an
+#  import: a single-parent commit whose subject begins as above and which
+#  changes only files in the branch's directory.  Deleting the branch and
+#  rewinding it are refused too.  Pushes of other branches are not checked.
 #
 #  Install in a clone (the hooks of a clone are shared by its worktrees):
 #      ln -s "$(git rev-parse --show-toplevel)/scripts/CLDR/pre-push" \
 #            "$(git rev-parse --git-common-dir)/hooks/pre-push"
+#  The hook run is this file as it is in the branch checked out: in a branch
+#  whose copy lacks abnf-upstream above, it guards only cldr-upstream.
 #
-#  The GitHub ruleset CLDRUpstreamProtection is the backstop for clones without
-#  the hook, and for git push --no-verify.
+#  The GitHub rulesets CLDRUpstreamProtection (id 29414540) and
+#  ABNFUpstreamProtection (id 29752305) are the backstop for clones without the
+#  hook, and for git push --no-verify.
 
 remote=$1
 status=0
 failures=0
+refused=""
 
 fail() {
     failures=$((failures + 1))
     if [ $failures -le 10 ]; then echo "pre-push: $*" >&2; fi
     status=1
+    case " $refused " in
+        *" $branch "*) ;;
+        *) refused="$refused $branch" ;;
+    esac
 }
 
 is_zero() {
@@ -32,20 +45,26 @@ is_zero() {
 }
 
 while read -r local_ref local_sha remote_ref remote_sha; do
-    [ "$remote_ref" = refs/heads/cldr-upstream ] || continue
+    case $remote_ref in
+        refs/heads/cldr-upstream)
+            branch=cldr-upstream; prefix="Import CLDR "; dir=third_party/cldr; what="a CLDR import" ;;
+        refs/heads/abnf-upstream)
+            branch=abnf-upstream; prefix="Import IETF ABNF: "; dir=third_party/ietf-abnf; what="an ABNF import" ;;
+        *) continue ;;
+    esac
     if is_zero "$local_sha"; then
-        fail "refusing to delete cldr-upstream on $remote"
+        fail "refusing to delete $branch on $remote"
         continue
     fi
     if is_zero "$remote_sha"; then
         commits=$(git rev-list "$local_sha" --not --remotes="$remote")
     else
         if ! git cat-file -e "$remote_sha^{commit}" 2>/dev/null; then
-            fail "cldr-upstream on $remote is at $remote_sha, which is not here: fetch first"
+            fail "$branch on $remote is at $remote_sha, which is not here: fetch first"
             continue
         fi
         if ! git merge-base --is-ancestor "$remote_sha" "$local_sha"; then
-            fail "refusing to rewind cldr-upstream on $remote ($local_ref does not contain $remote_sha)"
+            fail "refusing to rewind $branch on $remote ($local_ref does not contain $remote_sha)"
             continue
         fi
         commits=$(git rev-list "$remote_sha..$local_sha")
@@ -55,15 +74,15 @@ while read -r local_ref local_sha remote_ref remote_sha; do
         subject=$(git log -1 --format=%s "$c")
         parents=$(git log -1 --format=%p "$c")
         case $parents in
-            *" "*) fail "$short is a merge, not a CLDR import: $subject"; continue ;;
+            *" "*) fail "$short is a merge, not $what: $subject"; continue ;;
         esac
         case $subject in
-            "Import CLDR "*) ;;
-            *) fail "$short is not a CLDR import: $subject"; continue ;;
+            "$prefix"*) ;;
+            *) fail "$short is not $what: $subject"; continue ;;
         esac
-        outside=$(git diff-tree --no-commit-id --name-only -r "$c" -- . ':!third_party/cldr')
+        outside=$(git diff-tree --no-commit-id --name-only -r "$c" -- . ":!$dir")
         if [ -n "$outside" ]; then
-            fail "$short changes files outside third_party/cldr: $(echo $outside)"
+            fail "$short changes files outside $dir: $(echo $outside)"
         fi
     done
 done
@@ -72,7 +91,16 @@ if [ $status -ne 0 ]; then
     if [ $failures -gt 10 ]; then
         echo "pre-push: ... and $((failures - 10)) more" >&2
     fi
-    echo "pre-push: cldr-upstream holds only imports made by scripts/CLDR/import_cldr.sh;" >&2
-    echo "pre-push: see third_party/cldr/UPSTREAM.md.  Nothing was pushed." >&2
+    for b in $refused; do
+        case $b in
+            cldr-upstream)
+                echo "pre-push: cldr-upstream holds only imports made by scripts/CLDR/import_cldr.sh;" >&2
+                echo "pre-push: see third_party/cldr/UPSTREAM.md." >&2 ;;
+            abnf-upstream)
+                echo "pre-push: abnf-upstream holds only imports made by scripts/ABNF/import_abnf.py;" >&2
+                echo "pre-push: see third_party/ietf-abnf/UPSTREAM.md." >&2 ;;
+        esac
+    done
+    echo "pre-push: Nothing was pushed." >&2
 fi
 exit $status

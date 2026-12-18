@@ -1,0 +1,8 @@
+# RFC 9110 (HTTP Semantics), Appendix A: the rules it uses from other RFCs
+# are defined there by prose references (port = <port, see [URI], Section
+# 3.2.3>), which these imports resolve.  Language-Tag (RFC 5646) is not
+# imported yet: it stays a prose reference (unavailable).
+import RFC3986 URI-reference absolute-URI authority path-abempty port query
+import RFC3986 relative-part segment uri-host=host
+import RFC5322 mailbox
+import RFC4647 language-range

@@ -22,6 +22,8 @@
 #   lib/libparabix.so.0.9            the Parabix library (.0.9.dylib on macOS)
 #   libexec/parabix/cachejanitord    the object cache cleanup daemon
 #   share/parabix/pablo/             pablo sources read by tools at run time
+#   share/parabix/abnf/              the ABNF grammars of RFCs, for
+#                                    (?&RFCnnnn:rule) (third_party/ietf-abnf)
 #   share/parabix/cldr/              the CLDR transforms read by xlit and
 #                                    ldml_trules (third_party/cldr: LICENSE,
 #                                    UPSTREAM.md, common/transforms)
@@ -57,7 +59,7 @@ set(PARABIX_TOOLS_DEFAULT
     gb18030 nfc nfd nfkd u32u16 u32u8 u8u16 x8u16)
 # The dev set: developer tools and demonstrations.
 set(PARABIX_TOOLS_DEV
-    ldml_trules xch)
+    abnf_re ldml_trules xch)
 # Tools reading pablo sources at run time: installed for a user only (not
 # for all users, who would all depend on files that one may change), and
 # only by name, in no set.  (None at present: json, xml and ztf1 moved to
@@ -123,6 +125,7 @@ set(PARABIX_OWNED_DIRS
     ${CMAKE_INSTALL_DATADIR}/parabix/cldr/common/transforms
     ${CMAKE_INSTALL_DATADIR}/parabix/cldr/common
     ${CMAKE_INSTALL_DATADIR}/parabix/cldr
+    ${CMAKE_INSTALL_DATADIR}/parabix/abnf
     ${PARABIX_RECORD_DIR}
     ${CMAKE_INSTALL_DATADIR}/parabix
     ${CMAKE_INSTALL_DOCDIR}/doc
@@ -186,6 +189,17 @@ install(FILES
     COMPONENT runtime)
 install(DIRECTORY ${PROJECT_SOURCE_DIR}/third_party/cldr/common/transforms
     DESTINATION ${CMAKE_INSTALL_DATADIR}/parabix/cldr/common
+    COMPONENT runtime)
+# The ABNF grammars of the RFCs, read by the regular expression parser for
+# (?&RFCnnnn:rule) (doc/abnf-grammars.md §1).
+install(DIRECTORY ${PROJECT_SOURCE_DIR}/third_party/ietf-abnf/
+    DESTINATION ${CMAKE_INSTALL_DATADIR}/parabix/abnf
+    COMPONENT runtime)
+# Their licence (the terms of the IETF for code extracted from RFCs), with
+# the documents, as CLDR's.
+install(FILES ${PROJECT_SOURCE_DIR}/third_party/ietf-abnf/LICENSE.md
+    DESTINATION ${CMAKE_INSTALL_DOCDIR}
+    RENAME IETF-ABNF-LICENSE.md
     COMPONENT runtime)
 install(FILES ${PROJECT_BINARY_DIR}/ParabixUninstall.cmake
     DESTINATION ${CMAKE_INSTALL_DATADIR}/parabix

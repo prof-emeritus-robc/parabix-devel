@@ -1,0 +1,15 @@
+# The ABNF imported into third_party/ietf-abnf by scripts/ABNF/import_abnf.py:
+# an RFC number, then the headings of its sections holding the ABNF, as they
+# begin the heading line of the RFC text.  A line that begins with white space
+# continues the headings of the line before.
+3986    "Appendix A."
+5234    "4." "B.1."
+3629    "4."
+3987    "2.2."
+8259    "2." "3." "4." "5." "6." "7."
+4647    "2.1."
+5322    "3.2.1." "3.2.2." "3.2.3." "3.2.4." "3.2.5." "3.3." "3.4." "3.4.1." "3.5."
+        "3.6." "3.6.1." "3.6.2." "3.6.3." "3.6.4." "3.6.5." "3.6.6." "3.6.7." "3.6.8."
+        "4.1." "4.2." "4.3." "4.4." "4.5." "4.5.1." "4.5.2." "4.5.3." "4.5.4." "4.5.5."
+        "4.5.6." "4.5.7." "4.5.8."
+9110    "Appendix A."

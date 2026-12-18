@@ -7,6 +7,7 @@ parabix_add_module(
 NAME
     re.transforms
 SRC
+    inline_grammar_rules.cpp
     name_intro.cpp
     name_lookaheads.cpp
     re_minimizer.cpp

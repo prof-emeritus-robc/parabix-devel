@@ -4,6 +4,7 @@
  */
 
 #include <re/parse/parser.h>
+#include <re/abnf/abnf_registry.h>
 
 #include <sstream>
 #include <string>
@@ -265,6 +266,8 @@ RE * RE_Parser::parse_group() {
             group_expr = makeAtomicGroup(parse_alt());
         } else if (accept('|')) {
             group_expr = parse_branch_reset_group();
+        } else if (accept('&')) {
+            group_expr = parse_grammar_rule();
         } else if (atany("-dimsxgK")) { // mode switches
             bool closing_paren_parsed;
             group_expr = parse_mode_group(closing_paren_parsed);
@@ -283,6 +286,37 @@ RE * RE_Parser::parse_group() {
     return group_expr;
 }
     
+RE * RE_Parser::parse_grammar_rule() {
+    auto isIDChar = [](char c) {return std::isalnum(static_cast<unsigned char>(c)) || c == '-' || c == '_' || c == '.';};
+    const auto begin = mCursor.pos();
+    while (mCursor.more() && isIDChar(*mCursor)) ++mCursor;
+    const std::string id(begin, mCursor.pos());
+    if (id.empty() || !accept(':')) {
+        ParseFailure("A grammar rule is written (?&ID:rule), e.g. (?&RFC3986:URI); (?&name) is not supported.");
+    }
+    const auto ruleBegin = mCursor.pos();
+    while (mCursor.more() && (std::isalnum(static_cast<unsigned char>(*mCursor)) || *mCursor == '-')) ++mCursor;
+    const std::string ruleName(ruleBegin, mCursor.pos());
+    if (ruleName.empty()) ParseFailure("A grammar rule name is missing in (?&" + id + ":).");
+    abnf::GrammarRegistry & registry = abnf::GrammarRegistry::global();
+    const abnf::Grammar * grammar = nullptr;
+    try {
+        grammar = registry.grammar(id);
+    } catch (const abnf::GrammarError & e) {
+        ParseFailure(std::string("Grammar ") + e.what());
+    }
+    if (grammar == nullptr) {
+        ParseFailure("Unknown grammar " + id + " in (?&" + id + ":" + ruleName + ")" +
+                     (registry.directory().empty() ? std::string(" (no grammar directory)") : " (grammar directory " + registry.directory() + ")"));
+    }
+    const abnf::Rule * rule = grammar->lookup(ruleName);
+    if (rule == nullptr) ParseFailure("No rule " + ruleName + " in the grammar " + grammar->id() + ".");
+    if (rule->status == abnf::Rule::Status::Unavailable) {
+        ParseFailure("The rule " + grammar->fullName(*rule) + " is unavailable: " + rule->reason + ".");
+    }
+    return rule->name;
+}
+
 RE * RE_Parser::parse_lookahead_body() {
     const auto capturesBefore = mCaptureGroupCount;
     RE * asserted = parse_alt();

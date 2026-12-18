@@ -16,6 +16,7 @@ SRC
     Prosite_parser.cpp
     replacement_parser.cpp
 DEPS
+    re.abnf
     re.adt
     re.analysis
     unicode.data

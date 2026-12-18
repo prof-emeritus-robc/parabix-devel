@@ -20,14 +20,15 @@ backtracking, or where a uniform rule serves better, PXRE makes its own design
 choices, summarized below and gathered in §8.1. PXRE also has features that
 other regular expression engines lack (§7):
 
-- **radical wildcards**: `人` matches every ideograph with the radical 人 (§7.2);
 - **permutation expressions**: `\A{x|y|z}` matches the terms in any order (§7.1);
 - **property references**: `(\p{bpt=o})…\p{bpb=\1}` matches the bracket that
   pairs with the captured one (§5);
 - **named RFC regexes**: `(?&RFC3986:URI)` matches a rule of an RFC's ABNF
   grammar (§7.5);
-- property boundaries (`\b{script}`, §7.4) and expressions as property
-  values (`\p{name=/AIRPLANE/}`, §6.3).
+- **property boundaries**: `\b{script}` separates two scripts (§7.4);
+- **expressions as property values**: `\p{name=/AIRPLANE/}` matches every
+  character whose name holds AIRPLANE (§6.3);
+- **radical wildcards**: `人` matches every ideograph with the radical 人 (§7.2).
 
 **Design choices in brief.**
 
@@ -35,12 +36,6 @@ other regular expression engines lack (§7):
   super-linear time are restricted or refused: back-references must be of
   fixed length at a fixed distance (§5), and atomic groups, recursion and
   conditionals are not part of PXRE (§8.1).
-- **Uniform escaping.** The metacharacters `\ . ^ $ | ? * + ( ) [ {` always
-  have their special meaning when written bare, and a backslash makes any of
-  them, or any other ASCII punctuation character, literal. In particular `{`
-  never stands for itself: `\{` is the brace, and `a{` is an error. A
-  backslash before a letter must form a PXRE escape: `\z` is an error, not
-  `z` (§3.1).
 - **Matching within regions.** Each tool divides its input into match
   regions: icgrep's lines (or NUL-terminated records with `-z`), grepcsv's
   fields. A match never crosses the boundary of a region, `^` and `$` are the
@@ -49,6 +44,12 @@ other regular expression engines lack (§7):
 - **Matching finds matches, not paths.** Lazy and possessive quantifiers are
   accepted, but which regions match does not depend on an order of trying
   alternatives (§3.5).
+- **Uniform escaping.** The metacharacters `\ . ^ $ | ? * + ( ) [ {` always
+  have their special meaning when written bare, and a backslash makes any of
+  them, or any other ASCII punctuation character, literal. In particular `{`
+  never stands for itself: `\{` is the brace, and `a{` is an error. A
+  backslash before a letter must form a PXRE escape: `\z` is an error, not
+  `z` (§3.1).
 - **Locale independence.** The meaning of an expression is given by Unicode
   data alone, never by a locale (§3.3, §6).
 
@@ -288,9 +289,6 @@ Some escapes have a PXRE meaning of their own, or none:
 - `\N` takes braces (`\N{name}`); it is never "any character but newline".
   `.` matches any character of the region, and `[^\n]` excludes a line break
   where a region can hold one.
-- There is no `\Q…\E`: metacharacters are quoted one by one with a
-  backslash, and a whole pattern is taken literally with `-F` (§2).
-
 
 | Pattern | Flags | Text | Result |
 |---|---|---|---|
@@ -318,9 +316,9 @@ expression:
   239 radicals. The radicals are the 214 Kangxi radicals and 25 simplified
   ones. Each has a character in the Kangxi Radicals block (U+2F00–U+2FD5) or
   the CJK Radicals Supplement (U+2E80–U+2EFF), and a unified ideograph that is
-  the same radical (一 U+4E00, 人 U+4EBA, 水 U+6C34, 见 U+89C1, …). This lets a radical
-  wildcard be typed with a standard input method: `人` finds 人 and also 仁, 他
-  and 你.
+  the same radical (一 U+4E00, 人 U+4EBA, 水 U+6C34, 见 U+89C1, …). This lets
+  a radical wildcard be typed with a standard input method: `人` finds 人 and
+  also 仁, 他 and 你.
 
 The same forms match either kind exactly:
 
@@ -445,8 +443,8 @@ group of their own: `(?i:…)`.
 | `x` | extended: white space is ignored and `#` starts a comment to the end of the line (outside bracket expressions; `\ ` or `[ ]` is a space) |
 | `s` | not a PXRE flag: an error ("Unsupported mode flag"). `.` already matches every character of the match region, line breaks within the region included, so `(?s)` would add nothing. |
 
-The options `-w` (whole words), `-x` (whole lines) and `-v` (select non-matching
-lines) apply to the whole expression.
+The icgrep options `-w` (whole words), `-x` (whole lines) and `-v` (select
+non-matching lines) apply to the whole expression.
 
 | Pattern | Flags | Text | Result |
 |---|---|---|---|
@@ -518,8 +516,7 @@ The reference is then a comparison with the text a fixed number of characters
 back, so it costs one stream operation per position. Other references are
 refused with the message "a back reference must be to a capture of fixed length
 at a fixed distance": general back-references make matching NP-complete, and
-PXRE keeps its linear-time guarantee instead. A limitation: named captures and
-references (`(?<n>…)`, `\k<n>`) are not yet supported.
+PXRE keeps its linear-time guarantee instead.
 
 | Pattern | Flags | Text | Result |
 |---|---|---|---|
@@ -539,7 +536,8 @@ property `prop` equals the value for the character captured by group n.
 character, at a fixed distance. The property must be enumerated (Script,
 General_Category, Bidi_Paired_Bracket_Type, …) or map code points to code
 points (Bidi_Paired_Bracket, Bidi_Mirroring_Glyph, Simple_Lowercase_Mapping,
-…). Properties with string or numeric values, such as `lc` or `nv`, are
+…). Properties with string or numeric values, such as `lc` or `nv`, and the
+multi-valued properties (Script_Extensions, Identifier_Type, §6.1) are
 refused.
 
 Property references express constraints that a back-reference cannot:
@@ -572,8 +570,14 @@ The negations are `\P{prop=value}` and `\p{prop!=value}`.
 - **Bare values:** a General_Category or Script value can be given alone
   (`\p{Lu}`, `\p{Greek}`).
 - **Special names:** `\p{Any}`, `\p{ASCII}` and `\p{Assigned}`.
-- `\p{L&}`, a Perl spelling, is not accepted; `\p{LC}` (Cased_Letter), the
-  UCD's own name, is.
+- **Multi-valued properties:** Script_Extensions and Identifier_Type map a
+  character to a set of values, and `\p{prop=value}` matches the characters
+  whose set holds the value: ƍ (U+018D) is both `\p{ID_Type=Technical}` and
+  `\p{ID_Type=Obsolete}`.
+- **Identifier properties of UTS #39:** Identifier_Status (`ID_Status`:
+  `Allowed`, `Restricted`) and Identifier_Type (`ID_Type`), from the files
+  `IdentifierStatus.txt` and `IdentifierType.txt` of the Unicode security
+  data.
 
 **Values compared with another property or the code point.**
 `\p{prop1=@prop2@}` matches the characters whose values of the two properties
@@ -585,8 +589,7 @@ whose value matches the expression `re` (§6.3).
 
 **Unsupported properties.** The Unihan properties (`kTotalStrokes`, …) are not
 supported, as UTS #18 permits; the radical sets of Unihan are available as
-radical wildcards (§7.2). A limitation: Identifier_Status and Identifier_Type
-are not available.
+radical wildcards (§7.2).
 
 | Pattern | Flags | Text | Result |
 |---|---|---|---|
@@ -598,6 +601,12 @@ are not available.
 | `\P{Assigned}` | | ⟨U+0378⟩ | match |
 | `\p{nv=12}` | | `Ⅻ` | match |
 | `\p{Extended_Pictographic}` | | `😀` | match |
+| `\p{Identifier_Status=Allowed}` | | `a` | match |
+| `\p{ID_Status=Allowed}` | | `ĸ` | no match |
+| `\p{ID_Type=Obsolete}` | | `ĸ` | match |
+| `\p{ID_Type=Technical}` | | `ƍ` | match |
+| `\p{ID_Type=Obsolete}` | | `ƍ` | match |
+| `\p{ID_Type=Not_Character}` | | ⟨U+0378⟩ | match |
 | `\p{scf=@identity@}` | | `A` | no match |
 | `\p{slc!=@lc@}` | | `İ` | match |
 | `\p{L&}` | | `a` | error |
@@ -610,12 +619,13 @@ are not available.
   a word boundary under the UAX #29 word rules.
 - In **grapheme mode** `(?g)`, `.` matches a whole cluster, as `\X` does, and
   each literal, range or bracket expression must end at a cluster boundary:
-  `(?g)e` does not match the `e` of `e`⟨U+0301⟩ (`e` and U+0301 COMBINING ACUTE ACCENT). Classes written as properties
-  (`\w`, `\p{L}`) are not given a boundary.
+  `(?g)e` does not match the `e` of `e`⟨U+0301⟩ (`e` and U+0301 COMBINING
+  ACUTE ACCENT). Classes written as properties (`\w`, `\p{L}`) are not given
+  a boundary.
 
 A limitation: `\b{l}` and `\b{s}` (the line and sentence breaks of UAX #14 and
-UAX #29) are not provided. `\b{lb}` and `\b{sb}` are boundaries where the Line_Break or
-Sentence_Break value changes (§7.4), not break opportunities.
+UAX #29) are not provided. `\b{lb}` and `\b{sb}` are boundaries where the
+Line_Break or Sentence_Break value changes (§7.4), not break opportunities.
 
 | Pattern | Flags | Text | Result |
 |---|---|---|---|
@@ -759,9 +769,8 @@ The regions of the tools:
   contents without the enclosing quotes. A quoted field can hold line breaks:
   in the field `"ab⏎cd"`, `b.c` and `b\nc` match, `^cd` does not.
 
-PXRE has no `\R` (a limitation, §8.2); `\n` and
-classes such as `[\n\r\x{85}\x{2028}\x{2029}]` match the line breaks within
-a region.
+PXRE has no `\R` (§8.1); classes such as `[\n\r\x{85}\x{2028}\x{2029}]`
+match the line breaks within a region.
 
 **Input.**
 
@@ -783,7 +792,7 @@ Level 1 (C1):
 | RL1.3 Subtraction and Intersection | met | `[…&&…]`, `[…--…]` (no symmetric difference) |
 | RL1.4 Simple Word Boundaries | met | `\b` by `\w`, which includes marks (never separated from their base) and ZWJ/ZWNJ |
 | RL1.5 Simple Loose Matches | met | simple case folding; literals, ranges and bracket expressions are closed under case, property classes are not (§6.4) |
-| RL1.6 Line Boundaries | met with `--unicode-lines` | no `\R` |
+| RL1.6 Line Boundaries | met with `--unicode-lines` | lines end at every line break of RL1.6, CRLF as one (§6.6); no `\R` |
 | RL1.7 Supplementary Code Points | met | code points, never code units |
 
 Level 2 (C2):
@@ -796,10 +805,10 @@ Level 2 (C2):
 | RL2.4 Default Case Conversion | not applicable | no case conversion is offered; matching uses simple folding (§6.4) |
 | RL2.5 Name Properties | partial | `\N{name}` with aliases and algorithmic names, `\p{name=…}`, `\p{Name_Alias=…}`, all with loose matching; unknown names are errors; no named sequences or code point labels |
 | RL2.6 Wildcards in Property Values | met | `\p{prop=/re/}` with the full syntax; `\p{prop1=@prop2@}` |
-| RL2.7 Full Properties | partial | all the code point properties except Identifier_Status and Identifier_Type; no properties of strings (Basic_Emoji, RGI_Emoji, …) |
+| RL2.7 Full Properties | partial | all the code point properties; no properties of strings (Basic_Emoji, RGI_Emoji, …) |
 
-Level 3 was retracted from UTS #18. The optional properties of §2.8 are
-partly provided: `identity` is, and Named_Sequence and the others are not.
+The optional properties of UTS #18 §2.8 are partly provided: `identity` is,
+and Named_Sequence and the others are not.
 
 ## 7. PXRE extensions
 
@@ -962,7 +971,7 @@ rules of one, as regular expressions. How they are translated:
 
 ## 8. Design choices and limitations
 
-### 8.1 Design choices
+### 8.1 Differences from PCRE
 
 These PCRE constructs are not part of PXRE, by design. Most cannot be matched
 in O(m·n) time (§1); the others make no sense for matching within regions
@@ -977,7 +986,7 @@ in O(m·n) time (§1); the others make no sense for matching within regions
 | callouts, backtracking control verbs | not provided; they control a backtracking search |
 | `\K` (reset the start of the match), `\G` (the end of the previous match) | not provided; they assume a search that proceeds one match after another, while PXRE matches all positions at once (`\K` and `\G` are errors, §3.1) |
 | `{` as a literal character | an error unless escaped: `\{` (§3.1) |
-| `\Q…\E` | not provided; escape each metacharacter, or use `-F` (§3.1) |
+| `\Q…\E` | not provided; escape each metacharacter (§3.1), or use `-F` (§2) |
 | `\A`, `\z`, `\Z` as anchors | `^` and `$` are the start and end of the match region; `\A` is the permutation operator (§7.1) |
 | `\N` as "any character but newline" | `[^\n]`; `\N` takes a name (§6.3) |
 | `(?s)` | an error; `.` matches every character of the region, line breaks within it included |
@@ -986,20 +995,19 @@ in O(m·n) time (§1); the others make no sense for matching within regions
 | `[[=e=]]`, `[[.ch.]]` (locale collation) | errors; canonical and compatibility equivalence by `--U2` and `(?K)` (§6.5) |
 | symmetric difference `~~` | not an operator; `&&` and `--` (§3.3) |
 | `\p{L&}` | `\p{LC}` (§6.1) |
-| full case folding (`(?i)ss` matching `ß`) | simple case folding (§6.4) |
+| named captures and references (`(?<n>…)`, `\k<n>`) | errors; numbered captures and references (§5) |
+| `\h` (horizontal space) and `\R` (any line break) | errors; explicit classes such as `[\t\p{Zs}]` and `\r\n\|[\n\v\f\r\x{85}\x{2028}\x{2029}]` (§6.6) |
+| `\q{…}` strings in classes | an error; an alternation of the class and the strings: `[a-c]\|ch` for `[a-c\q{ch}]` |
 
 ### 8.2 Limitations
 
-These are not yet supported, or behave in a way that should change:
+See §6.7 for the limitations of PXRE with respect to UTS #18. Other
+limitations are noted where they arise: back-references into a branch reset
+group (§3.5), captures inside lookarounds (§4) and the line and sentence
+breaks `\b{l}` and `\b{s}` (§6.2).
 
-- named captures and references (`(?<n>…)`, `\k<n>`);
-- `\h` (horizontal space) and `\R` (any line break);
-- `\q{…}` strings in classes;
-- properties of strings (Basic_Emoji, RGI_Emoji, …);
-- Identifier_Status and Identifier_Type;
-- `\b{l}` and `\b{s}`, the line and sentence breaks;
-- back-references into a branch reset group;
-- captures inside lookarounds.
+References to unambiguous captures of variable length or distance are not
+presently supported, but potentially could be.
 
 Lookaheads that fit none of the forward strategies are matched by reversing
 each match region, which is limited to regions of at most `--reverse-region-limit`

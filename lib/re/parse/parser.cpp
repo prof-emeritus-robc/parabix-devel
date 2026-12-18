@@ -884,6 +884,18 @@ codepoint_t RE_Parser::parse_escaped_codepoint() {
             }
             return parse_literal_codepoint();
         }
+        else if (static_cast<unsigned char>(*mCursor) >= 0x80 && !fByteMode) {
+            // A backslash before a radical character makes it stand for
+            // itself rather than its radical set (doc/pxre.md §3.2).  Any
+            // other non-ASCII character may not be escaped.
+            Cursor start = mCursor;
+            const codepoint_t cp = parse_utf8_codepoint();
+            if (UCD::getRadicalSet(cp) == nullptr) {
+                mCursor = start;
+                ParseFailure("Illegal escape sequence");
+            }
+            return cp;
+        }
         else if ((*mCursor < 0x20) || (*mCursor >= 0x7F))
             ParseFailure("Illegal escape sequence");
         else return static_cast<codepoint_t>(*mCursor++);

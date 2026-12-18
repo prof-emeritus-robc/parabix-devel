@@ -258,8 +258,9 @@ are `\ . ^ $ | ? * + ( ) [ {`. PXRE treats them uniformly:
   escape is an error ("Undefined escape sequence"), inside a bracket
   expression or out, so a PCRE escape that PXRE does not provide (`\z`, `\h`,
   `\R`, `\K`, `\k<n>`, …) is refused, never read as a letter. A backslash
-  before a non-ASCII character is an error too ("Illegal escape sequence"). Radical characters are matched exactly by
-  other means (§3.2).
+  before a non-ASCII character is an error too ("Illegal escape sequence"),
+  except before a radical character: `\一` is the character 一 itself, not
+  its radical set (§3.2).
 
 | Pattern | Flags | Text | Result |
 |---|---|---|---|
@@ -328,7 +329,7 @@ The same forms match either kind exactly:
 | bare | wildcard | wildcard |
 | in a bracket expression | `[.]` | `[一]` |
 | by code point | `\x{2E}`, `\u{2E}` | `\x{4E00}`, `\u{4E00}` |
-| backslash | `\.` | not accepted: `\一` is an error |
+| backslash | `\.` | `\一` |
 | fixed strings | `-F` | `-F` |
 
 | Pattern | Flags | Text | Result |
@@ -338,6 +339,10 @@ The same forms match either kind exactly:
 | `人` | | `仁` | match |
 | `一` | | `丁` | match |
 | `[一]` | | `丁` | no match |
+| `\一` | | `丁` | no match |
+| `\一` | | `一` | match |
+| `[\一]` | | `一` | match |
+| `\丁` | | `丁` | error |
 | `\u{4E00}` | | `丁` | no match |
 | `[^一]` | | `丁` | match |
 | `\u{2F00}` | | `丁` | no match |

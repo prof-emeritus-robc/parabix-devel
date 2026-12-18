@@ -891,6 +891,11 @@ Value * CarryManager::indexedAdvanceCarryInCarryOut(kernel::KernelBuilder & b, c
                 // All ones summary for now.
                 b.CreateStore(b.allOnes(), b.CreateGEP(mCurrentFrameType,  mCurrentFrame, {ZERO, SF, b.getInt32(i)}));
             }
+            // The enclosing If or While must be entered while this advance
+            // holds bits: its count of index positions (IndexedAdvancePosition)
+            // misses the index positions of the blocks in which the body is
+            // skipped.  All ones, as its own summary.
+            addToCarryOutSummary(b, b.allOnes());
         }
         return result;
     }

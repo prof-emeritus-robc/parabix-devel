@@ -117,7 +117,8 @@ no backtracking.
   is bounded by the block size, not by the text.
 - Bounded repetitions `X{m,n}` are compiled in one of three ways:
   - in about log₂(n) steps, when X has a fixed length or a characteristic
-    subexpression;
+    subexpression: characters that occur exactly once in every match of X,
+    such as `b` in `b[ac]?`, or the first character `[ac]` of `ab|c`;
   - by expanding the bound in groups otherwise;
   - by plain expansion for bounds of at most 2.
 - A permutation phrase of k terms is compiled in size quadratic in k, not
@@ -148,9 +149,15 @@ the following costs:
 - **Property values given by expressions** (`\p{name=/…/}`, §6.3) are
   evaluated by a nested search over the property's value list, once per
   compilation. The cost depends on the list, not on the text.
-- **Very large bounds** cost compilation time and carry storage in
-  proportion to the bound: `a{100000}` compiles, keeping 100000 positions of
-  history. Inverted bounds (`a{3,2}`) are refused.
+- **Very large bounds.** On a body of fixed length or with a characteristic
+  subexpression, a bound is compiled in about log₂(n) steps, so compilation
+  time hardly grows with it: `a{100}` and `a{1000000}` both compile cold in
+  under 0.1 s, and `(ab|c){10000}` in 0.15 s. The storage grows in
+  proportion to the bound: each step keeps a buffer of the positions it
+  advances over, a few bits per unit of the bound in all. Otherwise the bound
+  is expanded, and compilation grows at least in proportion to it:
+  `(ab|ba){100}` compiled cold in 0.16 s, `(ab|ba){1000}` in 1.85 s, using
+  390 MB. Inverted bounds (`a{3,2}`) are refused.
 
 ## 2. Syntaxes
 

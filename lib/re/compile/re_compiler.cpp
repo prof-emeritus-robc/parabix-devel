@@ -612,6 +612,13 @@ static void collectAlphabets(RE * re, std::set<const cc::Alphabet *> & alphabets
     }
 }
 
+// The CC of an RE that is a CC or a Name defined as a CC; otherwise null.
+static CC * definedCC(RE * re) {
+    if (CC * cc = dyn_cast<CC>(re)) return cc;
+    if (Name * n = dyn_cast<Name>(re)) return dyn_cast_or_null<CC>(n->getDefinition());
+    return nullptr;
+}
+
 bool CharacteristicSubexpressionAnalysis(RE * repeated, RE * &E1, RE * &C, RE * &E2) {
     // The search for occurrences of C compares CCs, which is meaningful only
     // within one alphabet (e.g. not between a Unicode CC, the definition of a
@@ -661,6 +668,45 @@ bool CharacteristicSubexpressionAnalysis(RE * repeated, RE * &E1, RE * &C, RE * 
             i = j+1;
         }
         return false;
+    }
+    if (Alt * alt = dyn_cast<Alt>(repeated)) {
+        // An alternation C1 T1 | C2 T2 | ... whose alternatives each begin with
+        // a character class Ci: F, the union of the Ci, is characteristic if
+        // it occurs in no Ti.  Each iteration then holds exactly one F, its
+        // first character, and a single class cannot straddle two iterations.
+        // The continuation after F is that of the alternatives whose first
+        // class holds the character matched:
+        //     E1 = (), C = (C1|C2|...), E2 = (?<=C1)T1 | (?<=C2)T2 | ...
+        std::vector<RE *> firsts;
+        std::vector<RE *> rests;
+        CC * F = nullptr;
+        for (RE * a : *alt) {
+            RE * first = a;
+            RE * rest = makeSeq();
+            if (Seq * s = dyn_cast<Seq>(a)) {
+                if (s->empty()) return false;
+                first = s->front();
+                rest = makeSeq(s->begin() + 1, s->end());
+            }
+            CC * cc = definedCC(first);
+            if (cc == nullptr) return false;
+            F = (F == nullptr) ? cc : makeCC(F, cc);
+            firsts.push_back(first);
+            rests.push_back(rest);
+        }
+        if (F == nullptr) return false;
+        std::vector<CC *> F_seq{F};
+        for (RE * rest : rests) {
+            if (CC_Sequence_Search(F_seq, rest) != 0) return false;
+        }
+        std::vector<RE *> continuations;
+        for (unsigned i = 0; i < firsts.size(); i++) {
+            continuations.push_back(makeSeq({makeLookBehindAssertion(firsts[i]), rests[i]}));
+        }
+        E1 = makeSeq();
+        C = makeAlt(firsts.begin(), firsts.end());
+        E2 = makeAlt(continuations.begin(), continuations.end());
+        return true;
     }
     return false;
 }

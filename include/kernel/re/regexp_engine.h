@@ -804,6 +804,13 @@ protected:
     // transformed in turn).  The RE is returned as it is otherwise.
     re::RE * filterRepetitions(re::RE * re);
 
+    // The ends of the matches of an RE (its marks, see grepOffset), with its
+    // large repetitions bounded by filterRepetitions: for every goal, the
+    // kernels that mark the ends of the matches of the RE or of a part of it
+    // that begins a match (its alternatives, length classes, a unique prefix
+    // with its suffix), before the starts or spans are found from them.
+    void compileMatchEnds(re::RE * re, kernel::StreamSet * ends);
+
     void compileProperty(re::PropertyExpression * pe);
 
     void getSpan(re::RE * re, kernel::StreamSet * spans);

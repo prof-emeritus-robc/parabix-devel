@@ -39,8 +39,9 @@ the overall flow.
    `ReversedLookaheadNamer` for those matched by reversal), references.
 5. **Compilation**: `RE_Kernel` → `RE_Compiler`, forward marker propagation; a
    mark sits at the last code unit of a match (or one past it, `grepOffset`).
-   For the MatchEnds goal, a large bounded repetition in the main sequence is
-   first bounded in a space of its own (`filterRepetitions`, §1.1).
+   The kernels that mark the ends of matches (`compileMatchEnds`, for every
+   goal) first bound a large repetition of the main sequence in a space of its
+   own (`filterRepetitions`, §1.1).
 6. **Goal-specific stages**: spans, starts, selection and replacement (§3).
 
 Unsupported constructs are found by `checkPreconditions` before any kernel is
@@ -61,8 +62,11 @@ nowhere else in them, the union of those classes (`(ab|c)`: `[ac]`, with
 E2 = `(?<=a)b|(?<=c)`). Within one kernel, the steps are advances indexed by
 the occurrences of C; others are expanded.
 
-For the MatchEnds goal (`matchSearchPipeline`), `filterRepetitions` takes the
-last repetition of the main sequence `P R{m,n} S` with such a C (m ≥ 1, not a
+Where the ends of the matches of an RE are marked (`compileMatchEnds`: for
+MatchEnds, the RE; for MatchSpans and MatchStarts, the RE and the parts that
+their strategies match to their ends, length classes or a unique prefix with
+its suffix; for SearchReplace, the ends selected), `filterRepetitions` takes
+the last repetition of the main sequence `P R{m,n} S` with such a C (m ≥ 1, not a
 single code unit) whose bound (n, or m if unbounded) is at least
 `--filtered-rep-threshold` (default 64; 0 turns it off, as does
 `-DisableLog2BoundedRepetition`), and bounds it in the positions of the
@@ -80,8 +84,11 @@ occurrences of C:
   X E2 S.
 
 The steps join occurrences only within a region, so the counts in the filtered
-space do not cross region boundaries. The other goals, and repetitions within
-other constructs, keep the indexed advances of `compileRep`.
+space do not cross region boundaries. The starts and spans are then found from
+these ends by the strategies of §4, which analyze the RE as it was (the
+external stands only in the kernel of the ends). Repetitions within other
+constructs, and in the kernels of externals, lookahead chains and string
+classes, keep the indexed advances of `compileRep`.
 
 ## 2. Indexing modes
 

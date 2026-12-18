@@ -2059,6 +2059,12 @@ static bool onlyCCs(RE * re) {
     return false;
 }
 
+void RE_PipelineBuilder::compileMatchEnds(RE * re, StreamSet * ends) {
+    RE * const filtered = filterRepetitions(re);
+    prepareExternals(filtered);
+    mPB.CreateKernelFamilyCall<RE_Kernel>(mCtxt, filtered, ends);
+}
+
 RE * RE_PipelineBuilder::filterRepetitions(RE * re) {
     if ((re::FilteredRepetitionThreshold == 0) || AlgorithmOptionIsSet(DisableLog2BoundedRepetition)) return re;
     std::vector<RE *> items;
@@ -2302,7 +2308,7 @@ void RE_PipelineBuilder::matchSearchPipeline(RE * re, StreamSet * results) {
     mRE = applyModePasses(re, RE_Goal::MatchEnds);
     mRE = processReferences(mRE);
     prepareExternals(mRE);
-    mPB.CreateKernelFamilyCall<RE_Kernel>(mCtxt, mRE, results);
+    compileMatchEnds(mRE, results);
 }
 
 void RE_PipelineBuilder::matchSearchPipeline(const PreparedRE & prepared, StreamSet * results) {
@@ -2311,9 +2317,8 @@ void RE_PipelineBuilder::matchSearchPipeline(const PreparedRE & prepared, Stream
     ensurePrepared(re);
     mRE = applyModePasses(re, RE_Goal::MatchEnds);
     mRE = processReferences(mRE);
-    mRE = filterRepetitions(mRE);
     prepareExternals(mRE);
-    mPB.CreateKernelFamilyCall<RE_Kernel>(mCtxt, mRE, results);
+    compileMatchEnds(mRE, results);
 }
 
 void RE_PipelineBuilder::usePrepared(const PreparedRE & prepared) {
@@ -2439,7 +2444,7 @@ void RE_PipelineBuilder::matchSpanPipeline(const PreparedRE & prepared, StreamSe
         for (const auto & c : classes) {
             prepareExternals(c.second);
             StreamSet * const matchEnd = (classes.size() == 1) ? matches : mPB.CreateStreamSet(1);
-            mPB.CreateKernelFamilyCall<RE_Kernel>(mCtxt, c.second, matchEnd);
+            compileMatchEnds(c.second, matchEnd);
             StreamSet * const span = (classes.size() == 1) ? spans : mPB.CreateStreamSet(1);
             mPB.CreateKernelCall<FixedMatchSpansKernel>(c.first, grepOffset(c.second, false), matchEnd, span);
             if (LLVM_UNLIKELY(codegen::EnableIllustrator)) {
@@ -2456,7 +2461,7 @@ void RE_PipelineBuilder::matchSpanPipeline(const PreparedRE & prepared, StreamSe
         }
         return;
     }
-    mPB.CreateKernelFamilyCall<RE_Kernel>(mCtxt, mRE, matches);
+    compileMatchEnds(mRE, matches);
     // The spans are the union of the extents of the nonempty matches,
     // computed for the alternatives of a factored form of the RE (see
     // partialSpanAlternatives: those with no span algorithm have partial
@@ -2517,7 +2522,7 @@ void RE_PipelineBuilder::getSpan(RE * re, StreamSet * spans) {
     } else if (!uniquePrefixSpans(re, spans) && !lengthClassSpans(re, spans) && !nullableExtensionSpans(re, spans)) {
         prepareExternals(re);
         StreamSet * matchEnd = mPB.CreateStreamSet(1);
-        mPB.CreateKernelFamilyCall<RE_Kernel>(mCtxt, re, matchEnd);
+        compileMatchEnds(re, matchEnd);
         auto minlgth = getLengthRange(re, mCtxt.mLengthAlphabet).first;
         auto offset = grepOffset(re, mCtxt.mIndexStream != nullptr);
         mPB.CreateKernelCall<FixedMatchSpansKernel>(minlgth, offset, matchEnd, spans);
@@ -2651,7 +2656,7 @@ bool RE_PipelineBuilder::uniquePrefixSpans(RE * re, StreamSet * spans) {
     RE * const split = makeSeq({pfxName, suffix});
     prepareExternals(suffix);
     StreamSet * const matchEnd = mPB.CreateStreamSet(1);
-    mPB.CreateKernelFamilyCall<RE_Kernel>(mCtxt, split, matchEnd);
+    compileMatchEnds(split, matchEnd);
     StreamSet * const endBack = uniquePrefixEndsBack(pfxStrm, matchEnd);
     if (LLVM_UNLIKELY(codegen::EnableIllustrator)) {
         mPB.captureBitstream("pfxStrm", pfxStrm);
@@ -2668,7 +2673,7 @@ bool RE_PipelineBuilder::nullableExtensionSpans(RE * re, StreamSet * spans) {
     }
     prepareExternals(re);
     StreamSet * const matchEnd = mPB.CreateStreamSet(1);
-    mPB.CreateKernelFamilyCall<RE_Kernel>(mCtxt, re, matchEnd);
+    compileMatchEnds(re, matchEnd);
     StreamSet * const baseSpans = mPB.CreateStreamSet(1);
     getSpan(base, baseSpans);
     OrCombine(mPB, baseSpans, matchEnd, spans);
@@ -2788,7 +2793,7 @@ bool RE_PipelineBuilder::lengthClassSpans(RE * re, StreamSet * spans) {
     for (const auto & c : classes) {
         prepareExternals(c.second);
         StreamSet * const matchEnd = mPB.CreateStreamSet(1);
-        mPB.CreateKernelFamilyCall<RE_Kernel>(mCtxt, c.second, matchEnd);
+        compileMatchEnds(c.second, matchEnd);
         StreamSet * const span = (classes.size() == 1) ? spans : mPB.CreateStreamSet(1);
         mPB.CreateKernelCall<FixedMatchSpansKernel>(c.first, grepOffset(c.second, mCtxt.mIndexStream != nullptr), matchEnd, span);
         if (LLVM_UNLIKELY(codegen::EnableIllustrator)) {
@@ -3516,10 +3521,10 @@ void RE_PipelineBuilder::fixedLengthStarts(RE * re, int length, StreamSet * out)
     const int shift = std::max(0, length - 1 + static_cast<int>(grepOffset(re)));
     prepareExternals(re);
     if (shift == 0) {
-        mPB.CreateKernelFamilyCall<RE_Kernel>(mCtxt, re, out);
+        compileMatchEnds(re, out);
     } else {
         StreamSet * const ends = mPB.CreateStreamSet(1);
-        mPB.CreateKernelFamilyCall<RE_Kernel>(mCtxt, re, ends);
+        compileMatchEnds(re, ends);
         mPB.CreateKernelCall<ShiftBack>(ends, out, shift);
     }
 }
@@ -3554,7 +3559,7 @@ void RE_PipelineBuilder::alternativeStarts(const MatchStartsAlternative & a, Str
         StreamSet * const pfxStrm = fp->second.extStream;
         const int shift = fp->second.lgthRange.first - 1 + static_cast<int>(fp->second.offset);
         StreamSet * const matchEnd = mPB.CreateStreamSet(1);
-        mPB.CreateKernelFamilyCall<RE_Kernel>(mCtxt, makeSeq({pfxName, a.suffix}), matchEnd);
+        compileMatchEnds(makeSeq({pfxName, a.suffix}), matchEnd);
         StreamSet * const endsBack = uniquePrefixEndsBack(pfxStrm, matchEnd);
         const bool last = (shift <= 0) && a.lookbehinds.empty();
         StreamSet * const atPrefix = last ? out : mPB.CreateStreamSet(1);
@@ -4985,7 +4990,7 @@ RE_PipelineBuilder::SelectedMatches RE_PipelineBuilder::selectMatches(const Prep
     StreamSet * const starts = mPB.CreateStreamSet(1);
     compileStarts(mRE, starts);
     StreamSet * ends = mPB.CreateStreamSet(1);
-    mPB.CreateKernelFamilyCall<RE_Kernel>(mCtxt, mRE, ends);
+    compileMatchEnds(mRE, ends);
     if (const unsigned offset = grepOffset(mRE)) {
         StreamSet * const shifted = mPB.CreateStreamSet(1);
         mPB.CreateKernelCall<ShiftBack>(ends, shifted, offset);

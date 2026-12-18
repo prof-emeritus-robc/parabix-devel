@@ -872,9 +872,15 @@ codepoint_t RE_Parser::parse_escaped_codepoint() {
         return parse_hex_codepoint(8,8);  // ICU compatibility
     } else {
         if (((*mCursor >= 'A') && (*mCursor <= 'Z')) || ((*mCursor >= 'a') && (*mCursor <= 'z'))){
-            //Escape unknown letter will be parse as normal letter
+            // In PXRE a backslash makes punctuation literal; before a letter
+            // it must form an escape (doc/pxre.md §3.1), so that a PCRE escape
+            // PXRE lacks (\z, \h, \R, \K, ...) is refused, not read as a
+            // letter.  The other syntaxes take an unknown escaped letter as
+            // the letter.
+            if (mReSyntax == RE_Syntax::PXRE) {
+                ParseFailure(std::string("Undefined escape sequence \\") + *mCursor + ": a backslash before a letter must form an escape.");
+            }
             return parse_literal_codepoint();
-            //ParseFailure("Undefined or unsupported escape sequence");
         }
         else if ((*mCursor < 0x20) || (*mCursor >= 0x7F))
             ParseFailure("Illegal escape sequence");

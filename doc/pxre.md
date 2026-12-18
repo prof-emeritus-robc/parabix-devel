@@ -38,7 +38,9 @@ other regular expression engines lack (§7):
 - **Uniform escaping.** The metacharacters `\ . ^ $ | ? * + ( ) [ {` always
   have their special meaning when written bare, and a backslash makes any of
   them, or any other ASCII punctuation character, literal. In particular `{`
-  never stands for itself: `\{` is the brace, and `a{` is an error (§3.1).
+  never stands for itself: `\{` is the brace, and `a{` is an error. A
+  backslash before a letter must form a PXRE escape: `\z` is an error, not
+  `z` (§3.1).
 - **Matching within regions.** Each tool divides its input into match
   regions: icgrep's lines (or NUL-terminated records with `-z`), grepcsv's
   fields. A match never crosses the boundary of a region, `^` and `$` are the
@@ -238,8 +240,11 @@ are `\ . ^ $ | ? * + ( ) [ {`. PXRE treats them uniformly:
   closing brackets is good practice, though a bare `}` or `]` outside a
   bracket expression is the character itself.
 - **A backslash before a letter or digit is an escape** with a meaning of its
-  own (below, §3.3, §5); a backslash before a non-ASCII character is an error
-  ("Illegal escape sequence"). Radical characters are matched exactly by
+  own (below, §3.3, §5). A backslash before a letter that forms no PXRE
+  escape is an error ("Undefined escape sequence"), inside a bracket
+  expression or out, so a PCRE escape that PXRE does not provide (`\z`, `\h`,
+  `\R`, `\K`, `\k<n>`, …) is refused, never read as a letter. A backslash
+  before a non-ASCII character is an error too ("Illegal escape sequence"). Radical characters are matched exactly by
   other means (§3.2).
 
 | Pattern | Flags | Text | Result |
@@ -271,10 +276,6 @@ Some escapes have a PXRE meaning of their own, or none:
 - There is no `\Q…\E`: metacharacters are quoted one by one with a
   backslash, and a whole pattern is taken literally with `-F` (§2).
 
-**A limitation:** an escaped letter that has no meaning is taken as the
-letter (`\y` is `y`), where it should be an error. Several PCRE escapes that
-PXRE does not provide are therefore matched as letters instead of being
-refused: `\z`, `\Z`, `\G`, `\h`, `\R` and `\K` (§8.2).
 
 | Pattern | Flags | Text | Result |
 |---|---|---|---|
@@ -283,8 +284,10 @@ refused: `\z`, `\Z`, `\G`, `\h`, `\R` and `\K` (§8.2).
 | `\x{1F600}` | | `😀` | match |
 | `Å` | | `Å` | match |
 | `\o{17040}` | | `Ḡ` | match |
-| `\y` | | `y` | match |
-| `abc\z` | | `abc` | no match |
+| `\y` | | `y` | error |
+| `[\y]` | | `y` | error |
+| `abc\z` | | `abc` | error |
+| `\y` | `-E` | `y` | match |
 
 ### 3.2 Wildcards and precise matching: `.` and the radicals
 
@@ -737,7 +740,7 @@ The regions of the tools:
   contents without the enclosing quotes. A quoted field can hold line breaks:
   in the field `"ab⏎cd"`, `b.c` and `b\nc` match, `^cd` does not.
 
-PXRE has no `\R` (a limitation: `\R` is taken as `R`, §3.1); `\n` and
+PXRE has no `\R` (a limitation, §8.2); `\n` and
 classes such as `[\n\r\x{85}\x{2028}\x{2029}]` match the line breaks within
 a region.
 
@@ -953,7 +956,7 @@ in O(m·n) time (§1); the others make no sense for matching within regions
 | recursion `(?R)`, `(?1)`, subroutine calls `(?&name)` | an error; named RFC regexes (§7.5) are calls of a kind, limited to regular rules |
 | conditionals `(?(1)…\|…)` | an error |
 | callouts, backtracking control verbs | not provided; they control a backtracking search |
-| `\K` (reset the start of the match), `\G` (the end of the previous match) | not provided; they assume a search that proceeds one match after another, while PXRE matches all positions at once (`\K` and `\G` are taken as letters, §8.2) |
+| `\K` (reset the start of the match), `\G` (the end of the previous match) | not provided; they assume a search that proceeds one match after another, while PXRE matches all positions at once (`\K` and `\G` are errors, §3.1) |
 | `{` as a literal character | an error unless escaped: `\{` (§3.1) |
 | `\Q…\E` | not provided; escape each metacharacter, or use `-F` (§3.1) |
 | `\A`, `\z`, `\Z` as anchors | `^` and `$` are the start and end of the match region; `\A` is the permutation operator (§7.1) |
@@ -970,8 +973,6 @@ in O(m·n) time (§1); the others make no sense for matching within regions
 
 These are not yet supported, or behave in a way that should change:
 
-- an escaped letter without a meaning is taken as the letter instead of
-  being an error, so `\z`, `\Z`, `\G`, `\h`, `\R` and `\K` match letters (§3.1);
 - named captures and references (`(?<n>…)`, `\k<n>`);
 - `\h` (horizontal space) and `\R` (any line break);
 - `\q{…}` strings in classes;

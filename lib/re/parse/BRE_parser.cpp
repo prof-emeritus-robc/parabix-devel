@@ -31,9 +31,27 @@ RE * BRE_Parser::parse_seq() {
     std::vector<RE *> seq;
     if (!mCursor.more() || at("\\|") || at("\\)")) return Seq::Create();
     for (;;) {
-        RE * re = parse_next_item();
-        if (re == nullptr) {
-            break;
+        // A quantifier with nothing before it to repeat stands for itself:
+        // * at the start of the expression, of a group \( or an alternative
+        // \|, or after a leading ^ (POSIX), and likewise \? \+ and \{ (as
+        // GNU grep takes them).
+        const bool leading = seq.empty() || ((seq.size() == 1) && llvm::isa<Start>(seq[0]));
+        RE * re = nullptr;
+        if (leading && accept('*')) {
+            re = createCC('*');
+        } else if (leading && (at("\\?") || at("\\+") || at("\\{"))) {
+            get1();  // the backslash
+            re = createCC(static_cast<codepoint_t>(get1()));
+        } else {
+            re = parse_next_item();
+            if (re == nullptr) {
+                break;
+            }
+            if (seq.empty() && llvm::isa<Start>(re)) {
+                // A leading ^ is an anchor, never repeated.
+                seq.push_back(re);
+                continue;
+            }
         }
         re = extend_item(re);
         seq.push_back(re);

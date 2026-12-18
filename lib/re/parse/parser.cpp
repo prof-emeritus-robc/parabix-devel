@@ -78,11 +78,13 @@ RE * RE_Parser::parse(const std::string & regular_expression, ModeFlagSet initia
     if (re == nullptr) {
         parser->ParseFailure("An unexpected parsing error occurred!");
     }
-    if ((syntax == RE_Syntax::PXRE) && parser->mCursor.more()) {
+    if (((syntax == RE_Syntax::PXRE) || (syntax == RE_Syntax::ERE)) && parser->mCursor.more()) {
         // parse_seq stops at a quantifier with nothing before it to repeat
         // (at the start of the expression or of an alternative).  In PXRE
         // the quantifier characters, { included, never stand for themselves
-        // unescaped (doc/pxre.md §3.1).
+        // unescaped (doc/pxre.md §3.1); in ERE, where POSIX leaves such a
+        // quantifier undefined, it is an error too (§2).  (BRE takes it as
+        // the character, in BRE_Parser::parse_seq.)
         const char c = *parser->mCursor;
         parser->ParseFailure(std::string("Quantifier ") + c + " has nothing to repeat; write \\" + c + " for the character " + c + ".");
     }

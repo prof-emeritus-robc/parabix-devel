@@ -182,6 +182,10 @@ in GNU grep. ERE differs from GNU grep in these ways:
   errors, since they depend on a locale (§3.3).
 - `a{1`, which GNU grep takes literally, is an error: as in PXRE, `{` after
   an item always begins a bound.
+- A quantifier (`*`, `+`, `?`, `{`) with nothing to repeat, at the start of
+  the expression, of a group or of an alternative, is an error. POSIX leaves
+  it undefined (§9.4.3 of the Base Definitions of POSIX.1-2024); GNU grep
+  warns and ignores it, and takes a `{` that begins no bound literally.
 
 | Pattern | Flags | Text | Result |
 |---|---|---|---|
@@ -190,12 +194,17 @@ in GNU grep. ERE differs from GNU grep in these ways:
 | `(foo)\1` | `-E` | `foofoo` | match |
 | `\w+` | `-E` | `ab` | match |
 | `\<-` | `-E` | `a -` | no match |
+| `*a` | `-E` | `*a` | error |
+| `x\|+a` | `-E` | `+a` | error |
+| `\*a` | `-E` | `*a` | match |
 
 **BRE (`-G`).** In BRE, `\(…\)`, `\{m,n\}` and `\|` are the grouping,
 repetition and alternation operators, and `\+` and `\?` are the GNU
-extensions; `+`, `?`, `{` and `|` stand for themselves. A limitation: a `*` at
-the start of an expression (`^*a`) should be literal, as POSIX specifies, but
-is not taken so.
+extensions; `+`, `?`, `{` and `|` stand for themselves. A `*` with nothing to
+repeat stands for itself: at the start of the expression, of a group `\(` or
+of an alternative `\|`, or after a leading `^` (POSIX.1-2024, Base
+Definitions §9.3.3). A leading `\?`, `\+` or `\{` is likewise the character,
+as in GNU grep.
 
 | Pattern | Flags | Text | Result |
 |---|---|---|---|
@@ -204,6 +213,11 @@ is not taken so.
 | `fo\+` | `-G` | `foo` | match |
 | `a\\|b` | `-G` | `xb` | match |
 | `a+` | `-G` | `aa` | no match |
+| `*a` | `-G` | `*a` | match |
+| `^*a` | `-G` | `*a` | match |
+| `\(*a\)` | `-G` | `*a` | match |
+| `x\\|*a` | `-G` | `*a` | match |
+| `\{1\}a` | `-G` | `{1}a` | match |
 
 **Fixed strings (`-F`)** match literally: `.` is not a wildcard, and a radical
 character is not a wildcard either (§3.2).
@@ -980,9 +994,7 @@ These are not yet supported, or behave in a way that should change:
 - Identifier_Status and Identifier_Type;
 - `\b{l}` and `\b{s}`, the line and sentence breaks;
 - back-references into a branch reset group;
-- captures inside lookarounds;
-- in BRE (`-G`), a `*` at the start of an expression is not taken literally
-  (§2).
+- captures inside lookarounds.
 
 Lookaheads that fit none of the forward strategies are matched by reversing
 each match region, which is limited to regions of at most `--reverse-region-limit`

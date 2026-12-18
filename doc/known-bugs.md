@@ -62,17 +62,6 @@ An entry is removed when its bug is fixed; the fixing commit says so.
   *Last confirmed:* 2026-12-13, build23 at `282d15093` and a build of
   `ad0a0e79f` (before the Boost replacements).
 
-## Regular expressions
-
-- **In ERE (`-E`) and BRE (`-G`), a quantifier at the start of an expression
-  or of an alternative drops the rest of the pattern.** The parser stops at
-  the quantifier and the remaining text is ignored, so the expression matches
-  the empty string: `printf 'abc\n' | icgrep -c -E '*zzz'` gives 1, as do
-  `x|*zzz` and `{zzz`. GNU grep takes a leading `*` in ERE literally. PXRE
-  reports an error for this case ("Quantifier * has nothing to repeat",
-  `lib/re/parse/parser.cpp`, `RE_Parser::parse`); the POSIX syntaxes need a
-  literal `*` or an error. *Last confirmed:* 2026-12-17, build22.
-
 ## xlit
 
 - **`--capture-strings=0` within a global filter adds a gemination mark in

@@ -11,7 +11,7 @@ icgrep 'host=(?&RFC3986:host);'
 grepcsv --field-match --regex='(?&RFC3986:IPv4address)' ...
 ```
 
-The syntax, with checked examples, is in [parabix-regex.md §7.5](parabix-regex.md).
+The syntax, with checked examples, is in [pxre.md §7.5](pxre.md).
 This document describes the data (§1), the translation of a grammar (§2), the
 use of its rules in regular expressions (§3), the tool `abnf_re` and the tests
 (§4), what the grammars give (§5), and the open work (§6).
@@ -189,8 +189,8 @@ tests add grammars as text (`addGrammar`).
 ### 3.1 Parsing and inlining
 
 `RE_Parser::parse_grammar_rule` reads `(?&ID:rule)` (after `(?&` in
-`parse_group`) and returns the rule's Name. A bare `(?&name)` stays reserved
-for PCRE's named-group calls. An unknown grammar or rule, an unavailable rule
+`parse_group`) and returns the rule's Name. A bare `(?&name)`, PCRE's named-group
+call, is an error (recursion is not part of PXRE, pxre.md §8.1). An unknown grammar or rule, an unavailable rule
 (with its reason) and a grammar error are parse errors.
 
 Grammar Names do not stay in the AST: the passes treat a Name as a leaf (a
@@ -283,7 +283,7 @@ Tests:
   U+017F, RFC 3629, 8259, 3987, 9110 and 5322, in the three index modes where
   they apply. Its data files are UTF-8 text, so ill-formed input for RFC 3629
   was checked by hand, against GNU grep in the C locale.
-- The examples of parabix-regex.md §7.5 (ctest `regex_doc_test`), errors
+- The examples of pxre.md §7.5 (ctest `regex_doc_test`), errors
   included.
 
 The results were checked against GNU grep's PCRE mode with the patterns

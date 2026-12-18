@@ -117,11 +117,11 @@ Searches are by field contents: enclosing quote characters, the spaces outside
 them and internal quote escapes are ignored. For example, `--regex='"hi"'` matches the field
 `"says ""hi"""`, whose contents are `says "hi"`.
 
-The regular expression support includes an extensive set of features of the
-Parabix regular expression engine, based on those of PCRE, together with those
-of [Unicode Technical Standard #18](https://www.unicode.org/reports/tr18/) and
-Parabix extended regular expressions for permutations, property reference and
-radical wildcards; see [README-icgrep.md](README-icgrep.md).
+The regular expressions are those of PXRE, the syntax of the Parabix regular
+expression engine: many features of PCRE, those of
+[Unicode Technical Standard #18](https://www.unicode.org/reports/tr18/), and
+the PXRE extensions for permutations, property references, radical wildcards
+and named RFC regexes; see [doc/pxre.md](doc/pxre.md).
 
 ## csv2json
 

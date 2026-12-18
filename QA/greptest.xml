@@ -1161,7 +1161,7 @@ xzwy
 <grepcase regexp="\A{x|y&lt;z|w}" datafile="permuted" greplines="1 3 4 7 9 10"/>
 
 <!-- Permutation terms that are suffix-disjoint concatenations of character
-     classes (doc/parabix-regex.md §7.1): a term inside another or across
+     classes (doc/pxre.md §7.1): a term inside another or across
      others, classes, -i (with U+212A KELVIN SIGN), multibyte terms in each
      indexing mode, and ordered terms. -->
 <datafile id="permuted_classes">axax

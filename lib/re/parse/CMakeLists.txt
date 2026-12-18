@@ -12,7 +12,7 @@ SRC
     fixed_string_parser.cpp
     GLOB_parser.cpp
     parser.cpp
-    PCRE_parser.cpp
+    PXRE_parser.cpp
     Prosite_parser.cpp
     replacement_parser.cpp
 DEPS

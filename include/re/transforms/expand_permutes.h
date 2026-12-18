@@ -6,7 +6,7 @@ namespace re {
 
 class RE;
 
-//  Expand the permutation phrases of an RE (doc/parabix-regex.md §7.1); a
+//  Expand the permutation phrases of an RE (doc/pxre.md §7.1); a
 //  phrase whose terms are not suffix-disjoint concatenations of character
 //  classes is reported as an error.
 RE * expandPermutes(RE * re);

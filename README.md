@@ -9,7 +9,8 @@
 Parabix is a framework for high-performance streaming text processing.  It transposes
 text into *parallel bit streams*, one bit per input character, processes them with SIMD
 instructions over several threads, and compiles each program into machine code with LLVM
-when it runs.  Its tools include `icgrep`, a fast Unicode regular expression search, and
+when it runs.  Its tools include `icgrep`, a fast Unicode regular expression search using
+PXRE, the Parabix regular expressions ([doc/pxre.md](doc/pxre.md)), and
 `xlit`, which applies the Unicode CLDR transforms with results that agree with ICU's,
 usually many times faster.
 

@@ -3,7 +3,7 @@
 #  Part of the Parabix Project, under the Open Software License 3.0.
 #  SPDX-License-Identifier: OSL-3.0
 #
-# regex_doc_examples.py: check the examples of doc/parabix-regex.md.
+# regex_doc_examples.py: check the examples of doc/pxre.md.
 #
 # Usage: python3 QA/regex_doc_examples.py <icgrep> [--doc FILE] [-v] [-- icgrep options]
 #
@@ -91,7 +91,7 @@ def run(icgrep, extra, pat, flags, text):
 def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("icgrep")
-    ap.add_argument("--doc", default=os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "doc", "parabix-regex.md"))
+    ap.add_argument("--doc", default=os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "doc", "pxre.md"))
     ap.add_argument("-v", action="store_true", help="list every example")
     ap.add_argument("extra", nargs="*", help="options passed to icgrep (after --)")
     a = ap.parse_args()

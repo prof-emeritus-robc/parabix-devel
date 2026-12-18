@@ -14,7 +14,7 @@ namespace re {
 
 // The terms of a permutation phrase (one per top-level term, or one per term
 // of an ordered group a<b, as flattened by the caller) must be suffix-disjoint
-// concatenations of character classes (doc/parabix-regex.md §7.1):
+// concatenations of character classes (doc/pxre.md §7.1):
 //  - each term is a nonempty sequence of character classes (a string, a
 //    class, a sequence of them, or a fixed repetition of one);
 //  - for any two terms t and u with |t| <= |u|, no string matches t and also

@@ -14,7 +14,7 @@
 #include <llvm/Support/ErrorHandling.h>
 #include <llvm/Support/raw_ostream.h>
 #include <re/parse/parser_helper.h>
-#include <re/parse/PCRE_parser.h>
+#include <re/parse/PXRE_parser.h>
 #include <re/parse/ERE_parser.h>
 #include <re/parse/BRE_parser.h>
 #include <re/parse/GLOB_parser.h>
@@ -36,8 +36,8 @@ RE * RE_Parser::parse(const std::string & regular_expression, ModeFlagSet initia
 
     std::unique_ptr<RE_Parser> parser = nullptr;
     switch (syntax) {
-        case RE_Syntax::PCRE:
-            parser = std::make_unique<PCRE_Parser>(regular_expression);
+        case RE_Syntax::PXRE:
+            parser = std::make_unique<PXRE_Parser>(regular_expression);
             break;
         case RE_Syntax::ERE:
             parser = std::make_unique<ERE_Parser>(regular_expression);
@@ -77,6 +77,14 @@ RE * RE_Parser::parse(const std::string & regular_expression, ModeFlagSet initia
     RE * re = parser->parse_RE();
     if (re == nullptr) {
         parser->ParseFailure("An unexpected parsing error occurred!");
+    }
+    if ((syntax == RE_Syntax::PXRE) && parser->mCursor.more()) {
+        // parse_seq stops at a quantifier with nothing before it to repeat
+        // (at the start of the expression or of an alternative).  In PXRE
+        // the quantifier characters, { included, never stand for themselves
+        // unescaped (doc/pxre.md §3.1).
+        const char c = *parser->mCursor;
+        parser->ParseFailure(std::string("Quantifier ") + c + " has nothing to repeat; write \\" + c + " for the character " + c + ".");
     }
     return re;
 }
@@ -668,7 +676,7 @@ RE * RE_Parser::parseNamePatternExpression(){
     // A name (letters, digits, spaces, hyphens, underscores) is looked up among
     // the names, name aliases and algorithmic names, under loose matching, and
     // must exist.  Anything else is an expression matched against whole names
-    // (doc/parabix-regex.md §6.3).
+    // (doc/pxre.md §6.3).
     {
         auto start = mCursor;
         std::string name;
@@ -946,7 +954,7 @@ RE_Parser::RE_Parser(const std::string & regular_expression)
 , mGroupsOpen(0)
 , mCursor(regular_expression)
 , mCaptureGroupCount(0)
-, mReSyntax(RE_Syntax::PCRE) {
+, mReSyntax(RE_Syntax::PXRE) {
 
 }
 

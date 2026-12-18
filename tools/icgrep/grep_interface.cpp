@@ -26,12 +26,12 @@ namespace argv {
  *  A.  Regular expression syntax, interpretation and processing.
  */
 
-// Regular expression syntax: (default PCRE). A single enum cl::opt can't
+// Regular expression syntax: (default PXRE, doc/pxre.md). A single enum cl::opt can't
 // use cl::Grouping (it has no one-character ArgStr of its own), so each
 // one-character spelling is its own cl::opt with a callback that sets
 // RegexpSyntax, and the longer spellings are plain (non-Grouping) aliases
 // or options of their own.
-re::RE_Syntax RegexpSyntax = re::RE_Syntax::PCRE;
+re::RE_Syntax RegexpSyntax = re::RE_Syntax::PXRE;
 
 static cl::opt<bool> ExtendedRegexpOption("E", cl::desc("Posix extended regular expression (ERE) syntax"),
     cl::cat(re::RE_Options), cl::Grouping,
@@ -48,10 +48,13 @@ static cl::opt<bool> BasicRegexpOption("G", cl::desc("Posix basic regular expres
     cl::callback([](const bool &) { RegexpSyntax = re::RE_Syntax::BRE; }));
 static cl::alias BasicRegexpAlias("basic-regexp", cl::desc("Alias for -G"), cl::aliasopt(BasicRegexpOption));
 
-static cl::opt<bool> PerlRegexpOption("P", cl::desc("Perl-compatible regular expression (PCRE) syntax"),
+// -P and --perl-regexp, the spellings of GNU grep, select PXRE, the Parabix
+// syntax in the Perl style; --PXRE names it directly.
+static cl::opt<bool> PerlRegexpOption("P", cl::desc("PXRE syntax, the Parabix regular expressions in the Perl style (the default)"),
     cl::cat(re::RE_Options), cl::Grouping,
-    cl::callback([](const bool &) { RegexpSyntax = re::RE_Syntax::PCRE; }));
+    cl::callback([](const bool &) { RegexpSyntax = re::RE_Syntax::PXRE; }));
 static cl::alias PerlRegexpAlias("perl-regexp", cl::desc("Alias for -P"), cl::aliasopt(PerlRegexpOption));
+static cl::alias PXRESyntaxAlias("PXRE", cl::desc("Alias for -P"), cl::aliasopt(PerlRegexpOption));
 
 static cl::opt<bool> GlobSyntaxOption("GLOB", cl::desc("Posix GLOB syntax for file name patterns"), cl::cat(re::RE_Options),
     cl::callback([](const bool &) { RegexpSyntax = re::RE_Syntax::FileGLOB; }));

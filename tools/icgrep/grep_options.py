@@ -17,7 +17,7 @@ GrepOptions = [[boolean, "i", "ignore-case", "Ignore case distinctions in the pa
                   #[boolean, "F", "fixed-strings", "Interpret patterns as fixed strings, separated by newlines", "RE_Options"],
                   #[boolean, "G", "basic-regexp", "Interpret pattern using Posix basic regular expression (BRE) syntax", "RE_Options"],
                   #[boolean, "E", "extended-regexp", "Interpret pattern using Posix extended regular expression (ERE) syntax", "RE_Options"],
-                  #[boolean, "P", "perl-regexp", "Interpret pattern using Perl-compatible regular expression (PCRE) syntax", "RE_Options"],
+                  #[boolean, "P", "perl-regexp", "Interpret pattern using PXRE syntax (Parabix regular expressions, Perl style)", "RE_Options"],
                   #[boolean, "", "PROSITE", "Interpret pattern using PROSITE protein pattern syntax", "RE_Options"],
 
                   [boolean, "r", "recursive", "Recursively process files within directories, (but follow only top-level symlinks unless -R).", "Input_Options"],

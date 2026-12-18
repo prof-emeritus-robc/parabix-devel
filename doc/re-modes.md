@@ -31,7 +31,7 @@ the overall flow.
 4. **Mode passes** (`applyModePasses`, one `ModeTransformation` shared with the
    precondition check): `expandPermutes` (with the pieces of a permutation,
    groups of terms of one length, as `PermD_` externals of fixed length, see
-   `doc/parabix-regex.md` §7.1), the RE passes again for the length
+   `doc/pxre.md` §7.1), the RE passes again for the length
    alphabet, externals for properties (`PropertyExternalizer`) and mixed-length
    classes (`VariableLengthCCNamer`), `toUTF8` for UTF-8 code units (and for
    the definitions of the `PermD_` pieces), string
@@ -318,11 +318,13 @@ one shared reversal, roughly halve the cycles. `RegionReversal` dominates, about
 ## 8. Regions
 
 Matches, lookarounds and anchors are confined to match regions given by start and
-follow streams (`RE_context::matchStarts`, `matchFollows`; icgrep's lines, xlit's
-`--lines`): every class, `.` and external is intersected with the region span
-`SpanUpTo(starts, follows)`, and `^`/`$` are the region start and follow; the
-lookahead chain kernels and region reversal take the follows as barriers. Nothing
-crosses a line break in any mode, with `-z` or `--unicode-lines`.
+follow streams (`RE_context::matchStarts`, `matchFollows`; icgrep's lines or, with
+`-z`, NUL-terminated records, grepcsv's fields, xlit's `--lines`): every class, `.`
+and external is intersected with the region span `SpanUpTo(starts, follows)`, and
+`^`/`$` are the region start and follow; the lookahead chain kernels and region
+reversal take the follows as barriers. Nothing crosses a region boundary in any
+mode; a line break inside a region (with `-z`, or in a quoted grepcsv field) is an
+ordinary character ([pxre.md](pxre.md) §6.6).
 
 ## 9. Known gaps
 

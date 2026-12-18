@@ -12,7 +12,7 @@ namespace re {
 class RE;
 
 //  Printing an RE in the syntax of the Parabix regular expression parser (the
-//  default PCRE-based syntax of icgrep), so that the text reparses to an
+//  default PXRE syntax of icgrep), so that the text reparses to an
 //  equivalent RE.  Printer_RE (re_printer.h) prints the AST for debugging; this
 //  printer gives the pattern a user would write.
 //

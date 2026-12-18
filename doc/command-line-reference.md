@@ -1187,15 +1187,16 @@ Shared options shown by `--help`: Input and Output Options, Execution Options, O
 These options control regular expression parsing and interpretation.
 
 ```text
-  Regular expression syntax: (default PCRE)
+  Regular expression syntax: (default PXRE)
       -E               - Posix extended regular expression (ERE) syntax
       -F               - Fixed strings, separated by newlines
       -G               - Posix basic regular expression (BRE) syntax
-      -P               - Perl-compatible regular expression (PCRE) syntax
+      -P               - PXRE syntax, the Parabix regular expressions in the Perl style (the default)
       --extended-regexp - Alias for -E
       --fixed-strings   - Alias for -F
       --basic-regexp    - Alias for -G
       --perl-regexp     - Alias for -P
+      --PXRE            - Alias for -P
       --GLOB            - Posix GLOB syntax for file name patterns
       --PROSITE         - PROSITE protein patterns syntax
   -e <string>        - Regular expression

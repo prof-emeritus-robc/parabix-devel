@@ -15,7 +15,7 @@ namespace re { class Name; class Capture; class Reference;}
 
 namespace re {
 
-enum RE_Syntax {FixedStrings, BRE, ERE, FileGLOB, GrepGLOB, GitGLOB, PCRE, PROSITE};
+enum RE_Syntax {FixedStrings, BRE, ERE, FileGLOB, GrepGLOB, GitGLOB, PXRE, PROSITE};
 
 enum ModeFlagType : unsigned {
     DEFAULT_MODE = 0,
@@ -33,7 +33,7 @@ using ModeFlagSet = unsigned;
 class RE_Parser {
 public:
 
-    static RE * parse(const std::string &input_string, ModeFlagSet initialFlag = DEFAULT_MODE, RE_Syntax syntax = RE_Syntax::PCRE, bool ByteMode = false);
+    static RE * parse(const std::string &input_string, ModeFlagSet initialFlag = DEFAULT_MODE, RE_Syntax syntax = RE_Syntax::PXRE, bool ByteMode = false);
 
 protected:
 

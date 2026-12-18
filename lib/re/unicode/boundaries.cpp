@@ -399,7 +399,7 @@ const static std::map<RE_TokenizerKind, std::string> PreTokenizerPatterns =
 RE * generateRE_TokenizerRule(RE_TokenizerKind k) {
     auto f = PreTokenizerPatterns.find(k);
     auto & pat = f->second;
-    RE * r = re::RE_Parser::parse(pat, re::DEFAULT_MODE, re::RE_Syntax::PCRE, false);
+    RE * r = re::RE_Parser::parse(pat, re::DEFAULT_MODE, re::RE_Syntax::PXRE, false);
     if (!r) {
         llvm::errs() << "Error: failed to parse Sequence[Whitespace,Punctuation] pattern.\n";
         return nullptr;

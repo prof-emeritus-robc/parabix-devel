@@ -13,7 +13,7 @@ using namespace llvm;
 namespace re {
 
 //
-//  A permutation phrase of k terms t1, ..., tk (doc/parabix-regex.md §7.1),
+//  A permutation phrase of k terms t1, ..., tk (doc/pxre.md §7.1),
 //  with the terms of an ordered group a<b counted separately, is matched as
 //
 //      D{k} (?<= t1 D{0,k-1}) ... (?<= tk D{0,k-1})

@@ -1,9 +1,9 @@
 # icgrep
 
-icgrep is a very fast regular expression search program, particularly for complex regular expressions. It is also a very capable engine, supporting most common regular expression syntax and many useful command line options.
+icgrep is a very fast regular expression search program, particularly for complex regular expressions. Its default syntax is PXRE (Parabix RE): regular expressions in the Perl style, matched by bitwise data parallelism without backtracking, with many of the features of PCRE and modern Unicode regular expressions and many useful command line options.
 
 ### Usage
-icgrep offers substantial Unicode support, aiming at the Level 1 requirements of UTS #18, the Unicode Technical Standard for regular expressions, and much of Level 2. Matching time is linear in the input: no expression can make it exponential. [doc/parabix-regex.md](doc/parabix-regex.md) describes the syntax, the conformance to UTS #18 requirement by requirement, the Parabix extensions (permutation phrases, radical wildcards, property references) and the known gaps.
+icgrep offers substantial Unicode support, aiming at the Level 1 requirements of UTS #18, the Unicode Technical Standard for regular expressions, and much of Level 2. Matching time is linear in the input: no expression can make it exponential, so PXRE is not open to ReDoS attacks. [doc/pxre.md](doc/pxre.md) describes the PXRE syntax and its design choices, the conformance to UTS #18 requirement by requirement, the PXRE extensions (radical wildcards, permutation expressions, property references, named RFC regexes) and the limitations. `-E`, `-G` and `-F` select the POSIX syntaxes and fixed strings instead.
 
 ##### Regex matching
 

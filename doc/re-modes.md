@@ -120,10 +120,19 @@ decisions of `planRE` (`RE_Plan::decisions`, `RE_Decision`: subject,
 strategy, construct, the strategies rejected and why, and the decisions within
 it). `-ShowPlan` prints the decisions of each pipeline as it is built: its
 mode and goal, then its ends, starts or spans, with the repetitions of each
-RE kernel. The externals (lookaheads, properties, classes) are still decided
-as they are compiled (`compileExternal`), and the plans of a search and
-replace beyond its starts and ends (`planCaptureWalk`, `planReferences`) are
-not yet decisions of the plan.
+RE kernel, and the lookaheads named as externals.
+
+- `planLookahead` (`LookaheadPlan`): for each lookahead of more than zero
+  length named by `LookAheadNamer` or `ReversedLookaheadNamer`, the strategy
+  for the starts of the matches of its asserted RE (fixed length, a unique
+  prefix, a lookahead chain, or reversal), carried out by `compileExternal`
+  and `lookaheadStarts`; `lookaheadDecisions` reports them, nested ones
+  included, after the decisions of the goal.
+
+The other externals (properties, classes) are still decided as they are
+compiled (`compileExternal`), and the plans of a search and replace beyond its
+starts and ends (`planCaptureWalk`, `planReferences`) are not yet decisions of
+the plan.
 
 ## 2. Indexing modes
 

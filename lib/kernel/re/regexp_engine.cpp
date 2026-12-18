@@ -1908,6 +1908,77 @@ protected:
     }
 };
 
+// The plan of a lookahead named as an external (by LookAheadNamer or
+// ReversedLookaheadNamer), of a nonzero maximum length: the starts of the
+// matches of its asserted RE, by the first strategy that applies:
+//   Reversal:     named for it (LArev_, see reversedStarts);
+//   FixedLength:  the ends of the asserted RE (offset by its length);
+//   UniquePrefix: the asserted RE begins with a named unique prefix of fixed
+//                 length (see uniquePrefixEndsBack);
+//   Chain:        a lookahead chain (parseLookaheadChain, chainMatchStarts),
+//                 with Unicode code units.
+// (The ends of the asserted RE are those of one RE kernel.)
+enum class LookaheadStrategy {Reversal, FixedLength, UniquePrefix, Chain};
+
+struct LookaheadPlan {
+    Name * name = nullptr;
+    Assertion * assertion = nullptr;
+    RE * asserted = nullptr;
+    bool negated = false;
+    std::pair<int, int> length;
+    LookaheadStrategy strategy = LookaheadStrategy::FixedLength;
+    Name * prefixName = nullptr;                // UniquePrefix
+    std::vector<LookaheadSegment> segments;     // Chain
+    // Why the strategy does not apply (a chain that does not parse), if so.
+    std::string unsupported;
+    std::vector<std::string> rejected;
+};
+
+// Is the name that of a lookahead whose starts are found (see LookaheadPlan)?
+static bool isLookaheadExternal(Name * n, const cc::Alphabet * lengthAlphabet) {
+    Assertion * const a = dyn_cast_or_null<Assertion>(n->getDefinition());
+    if ((a == nullptr) || (a->getKind() != Assertion::Kind::LookAhead)) return false;
+    if (n->getFullName().compare(0, ReversedLookaheadPrefix.size(), ReversedLookaheadPrefix) == 0) return true;
+    return getLengthRange(a->getAsserted(), lengthAlphabet).second > 0;
+}
+
+static LookaheadPlan planLookahead(Name * n, const cc::Alphabet * lengthAlphabet, const cc::Alphabet * codeUnitAlphabet) {
+    LookaheadPlan plan;
+    plan.name = n;
+    plan.assertion = cast<Assertion>(n->getDefinition());
+    plan.asserted = plan.assertion->getAsserted();
+    plan.negated = (plan.assertion->getSense() == Assertion::Sense::Negative);
+    plan.length = getLengthRange(plan.asserted, lengthAlphabet);
+    const auto & r = plan.length;
+    const std::string lengths = std::to_string(r.first) + " to " +
+                                ((r.second == INT_MAX) ? std::string("unbounded") : std::to_string(r.second));
+    if (n->getFullName().compare(0, ReversedLookaheadPrefix.size(), ReversedLookaheadPrefix) == 0) {
+        plan.strategy = LookaheadStrategy::Reversal;
+        plan.rejected.push_back("fixed length: of lengths " + lengths);
+        plan.rejected.push_back("a unique prefix or a lookahead chain (see ReversedLookaheadNamer)");
+        return plan;
+    }
+    if (r.first == r.second) {
+        plan.strategy = LookaheadStrategy::FixedLength;
+        return plan;
+    }
+    plan.rejected.push_back("fixed length: of lengths " + lengths);
+    if (Name * const prefix = dyn_cast_or_null<Name>(startsPrefix(plan.asserted))) {
+        plan.strategy = LookaheadStrategy::UniquePrefix;
+        plan.prefixName = prefix;
+        if (getLengthRange(prefix, lengthAlphabet).first != getLengthRange(prefix, lengthAlphabet).second) {
+            plan.unsupported = "Expecting a fixed length unique prefix";
+        }
+        return plan;
+    }
+    plan.rejected.push_back("a unique prefix: none named");
+    plan.strategy = LookaheadStrategy::Chain;
+    if ((codeUnitAlphabet != &cc::Unicode) || !parseLookaheadChain(plan.asserted, lengthAlphabet, plan.segments)) {
+        plan.unsupported = "Unsupported lookahead assertion: " + Printer_RE::PrintRE(plan.asserted);
+    }
+    return plan;
+}
+
 void RE_PipelineBuilder::compileExternal(Name * n) {
     auto name = n->getFullName();
     auto f = mCtxt.mExternals.find(name);
@@ -1940,10 +2011,13 @@ void RE_PipelineBuilder::compileExternal(Name * n) {
             llvm::report_fatal_error("RE_PipelineBuilder: a negative lookahead of variable length within a text mask");
         }
     }
-    if (name.compare(0, ReversedLookaheadPrefix.size(), ReversedLookaheadPrefix) == 0) {
+    const bool lookahead = isLookaheadExternal(n, mCtxt.mLengthAlphabet);
+    const LookaheadPlan plan = lookahead ? planLookahead(n, mCtxt.mLengthAlphabet, mCtxt.mCodeUnitAlphabet)
+                                         : LookaheadPlan{};
+    if (lookahead && (plan.strategy == LookaheadStrategy::Reversal)) {
         // A lookahead matched by reversal (see ReversedLookaheadNamer): the
         // starts of the matches of its asserted RE, at their first characters.
-        Assertion * const a = cast<Assertion>(defn);
+        Assertion * const a = plan.assertion;
         StreamSet * const starts = mPB.CreateStreamSet(1);
         reversedStarts(a->getAsserted(), starts);
         const auto r = getLengthRange(a->getAsserted(), mCtxt.mLengthAlphabet);
@@ -1956,21 +2030,12 @@ void RE_PipelineBuilder::compileExternal(Name * n) {
     // a single RE_Kernel can be used.   However, for lookahead
     // assertions (other than zero-width ones), the starts of the matches
     // of the asserted expression are needed (see matchStartPipeline).
-    Assertion * const la = dyn_cast<Assertion>(defn);
-    const bool lookahead = la && (la->getKind() == Assertion::Kind::LookAhead) &&
-                           (getLengthRange(la->getAsserted(), mCtxt.mLengthAlphabet).second > 0);
     //  Need to compile this defn.   Make sure all referenced externals
     //  are compiled first: for a lookahead chain, those of the kernels of its
     //  segments, as they are made (see chainMatchStarts), as the chain may
     //  not use the others (the guards of its string classes, assertions
     //  before the end of the text).
-    bool chain = false;
-    if (lookahead) {
-        const auto r = getLengthRange(la->getAsserted(), mCtxt.mLengthAlphabet);
-        const Seq * const seq = dyn_cast<Seq>(la->getAsserted());
-        const Name * const front = (seq && !seq->empty()) ? dyn_cast<Name>(seq->front()) : nullptr;
-        chain = (r.first != r.second) && !(front && isUniquePrefixName(front));
-    }
+    const bool chain = lookahead && (plan.strategy == LookaheadStrategy::Chain);
     if (!chain) prepareExternals(defn);
     unsigned offset = grepOffset(defn, mCtxt.mIndexStream != nullptr);
     if (!lookahead) {
@@ -1996,11 +2061,10 @@ void RE_PipelineBuilder::compileExternal(Name * n) {
         // either sense; negative lookaheads are negated where the stream is
         // read, so that they also hold for positions whose lookahead extends
         // past the end of the data.  The sense is part of the RE_Kernel signature.
-        Assertion * a = llvm::cast<Assertion>(defn);
-        RE * asserted = a->getAsserted();
-        const bool negated = (a->getSense() == Assertion::Sense::Negative);
-        auto r = getLengthRange(asserted, mCtxt.mLengthAlphabet);
-        MatchStarts starts = matchStartPipeline(asserted);
+        RE * asserted = plan.asserted;
+        const bool negated = plan.negated;
+        const auto r = plan.length;
+        MatchStarts starts = lookaheadStarts(plan);
         // In the UTF-8 indexed mode, the offset counts the positions of the RE
         // as compiled: a code unit for each of its UTF-8 classes, but a
         // character for each of its classes of characters of several UTF-8
@@ -2506,6 +2570,54 @@ static const cc::Alphabet * indexingAlphabetOf(const cc::Alphabet * lengthAlphab
     return ((lengthAlphabet == &cc::Unicode) && (codeUnitAlphabet == &cc::UTF8)) ? &cc::Unicode : nullptr;
 }
 
+static const char * lookaheadStrategyName(LookaheadStrategy s) {
+    switch (s) {
+        case LookaheadStrategy::Reversal: return "by reversal";
+        case LookaheadStrategy::FixedLength: return "fixed length";
+        case LookaheadStrategy::UniquePrefix: return "a unique prefix";
+        case LookaheadStrategy::Chain: return "a lookahead chain";
+    }
+    return "";
+}
+
+// The decisions for the lookaheads of an RE named as externals (see
+// LookaheadPlan), within the definitions of its names too, by name.
+static std::vector<RE_Decision> lookaheadDecisions(RE * re, const cc::Alphabet * lengthAlphabet,
+                                                   const cc::Alphabet * codeUnitAlphabet) {
+    std::map<std::string, Name *> names;
+    std::vector<RE *> pending{re};
+    while (!pending.empty()) {
+        RE * const e = pending.back();
+        pending.pop_back();
+        std::set<Name *> found;
+        re::gatherNames(e, found);
+        for (Name * n : found) {
+            if (names.emplace(n->getFullName(), n).second && n->getDefinition()) pending.push_back(n->getDefinition());
+        }
+    }
+    const cc::Alphabet * const indexingAlphabet = indexingAlphabetOf(lengthAlphabet, codeUnitAlphabet);
+    std::vector<RE_Decision> decisions;
+    for (const auto & entry : names) {
+        Name * const n = entry.second;
+        if (!isLookaheadExternal(n, lengthAlphabet)) continue;
+        const LookaheadPlan plan = planLookahead(n, lengthAlphabet, codeUnitAlphabet);
+        RE_Decision d;
+        d.subject = plan.negated ? "negative lookahead" : "lookahead";
+        d.construct = plan.assertion;
+        d.strategy = plan.unsupported.empty() ? lookaheadStrategyName(plan.strategy) : "";
+        if (plan.strategy == LookaheadStrategy::UniquePrefix) d.note = "prefix " + Printer_RE::PrintRE(plan.prefixName);
+        d.rejected = plan.rejected;
+        if (!plan.unsupported.empty()) d.rejected.push_back(plan.unsupported);
+        if ((plan.strategy == LookaheadStrategy::FixedLength) || (plan.strategy == LookaheadStrategy::UniquePrefix)) {
+            EndsPlan ends;
+            ends.re = ends.compiled = plan.asserted;
+            d.parts.push_back(endsDecision(ends, codeUnitAlphabet, indexingAlphabet));
+        }
+        decisions.push_back(d);
+    }
+    return decisions;
+}
+
 static RE_Decision modeDecision(const cc::Alphabet * lengthAlphabet, const cc::Alphabet * codeUnitAlphabet, RE_Goal goal) {
     RE_Decision d;
     d.subject = std::string("mode (goal ") + goalName(goal) + ")";
@@ -2520,6 +2632,11 @@ void RE_PipelineBuilder::showPlan(RE_Goal goal, const std::vector<RE_Decision> &
     if (!PrintOptionIsSet(ShowPlan)) return;
     std::vector<RE_Decision> all{modeDecision(mCtxt.mLengthAlphabet, mCtxt.mCodeUnitAlphabet, goal)};
     all.insert(all.end(), decisions.begin(), decisions.end());
+    if (mRE) {
+        for (const RE_Decision & d : lookaheadDecisions(mRE, mCtxt.mLengthAlphabet, mCtxt.mCodeUnitAlphabet)) {
+            all.push_back(d);
+        }
+    }
     llvm::errs() << decisionReport(all);
 }
 
@@ -2537,25 +2654,21 @@ std::string decisionReport(const std::vector<RE_Decision> & decisions, unsigned 
     return report;
 }
 
-RE_PipelineBuilder::MatchStarts RE_PipelineBuilder::matchStartPipeline(RE * re) {
-    const auto r = getLengthRange(re, mCtxt.mLengthAlphabet);
-    Name * prefName = nullptr;
-    if (Seq * const seq = dyn_cast<Seq>(re)) {
-        Name * const front = seq->empty() ? nullptr : dyn_cast<Name>(seq->front());
-        if (front && isUniquePrefixName(front)) prefName = front;
+RE_PipelineBuilder::MatchStarts RE_PipelineBuilder::lookaheadStarts(const LookaheadPlan & plan) {
+    RE * const re = plan.asserted;
+    const auto r = plan.length;
+    if (!plan.unsupported.empty()) {
+        llvm::report_fatal_error(llvm::StringRef(plan.unsupported));
     }
-    if ((r.first != r.second) && (prefName == nullptr)) {
+    if (plan.strategy == LookaheadStrategy::Chain) {
         // A lookahead chain, compiled with one position per character.
-        std::vector<LookaheadSegment> segments;
-        if ((mCtxt.mCodeUnitAlphabet != &cc::Unicode) || !parseLookaheadChain(re, mCtxt.mLengthAlphabet, segments)) {
-            llvm::report_fatal_error(llvm::StringRef("Unsupported lookahead assertion: ") + Printer_RE::PrintRE(re));
-        }
-        return MatchStarts{chainMatchStarts(segments), 1};
+        return MatchStarts{chainMatchStarts(plan.segments), 1};
     }
+    Name * const prefName = plan.prefixName;
     prepareExternals(re);
     StreamSet * const ends = mPB.CreateStreamSet(1);
     mPB.CreateKernelFamilyCall<RE_Kernel>(mCtxt, re, ends);
-    if (r.first == r.second) {
+    if (plan.strategy == LookaheadStrategy::FixedLength) {
         // Fixed length: the ends are the starts, offset by the length.
         return MatchStarts{ends, static_cast<unsigned>(r.second)};
     }
@@ -2567,11 +2680,7 @@ RE_PipelineBuilder::MatchStarts RE_PipelineBuilder::matchStartPipeline(RE * re) 
     StreamSet * const endsBack = uniquePrefixEndsBack(prefStrm, ends);
     StreamSet * const starts = mPB.CreateStreamSet(1);
     AndCombine(mPB, prefStrm, endsBack, starts);
-    const auto pfxRange = getLengthRange(prefName, mCtxt.mLengthAlphabet);
-    if (pfxRange.first != pfxRange.second) {
-        llvm::report_fatal_error("Expecting a fixed length unique prefix");
-    }
-    return MatchStarts{starts, static_cast<unsigned>(pfxRange.first)};
+    return MatchStarts{starts, static_cast<unsigned>(getLengthRange(prefName, mCtxt.mLengthAlphabet).first)};
 }
 
 //
@@ -4889,6 +4998,19 @@ std::vector<PreconditionFailure> ModeTransformation::failures(RE * transformed, 
             mDecisions = {d};
         } else {
             forward.push_back(PreconditionFailure{goal, mSource, "and no starts by reversal: " + reason});
+        }
+    }
+    // The lookaheads named as externals, and those left unsupported.
+    if (!mStartsByReversal) {
+        for (const RE_Decision & d : lookaheadDecisions(transformed, mLengthAlphabet, mCodeUnitAlphabet)) {
+            mDecisions.push_back(d);
+        }
+        for (const auto & u : LA.mUnsupported) {
+            RE_Decision d;
+            d.subject = "lookahead";
+            d.construct = u.first;
+            d.rejected.push_back(u.second);
+            mDecisions.push_back(d);
         }
     }
     failures.insert(failures.end(), forward.begin(), forward.end());

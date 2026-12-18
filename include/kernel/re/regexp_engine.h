@@ -18,6 +18,7 @@ namespace re { struct LookaheadSegment; struct CaptureWalk; }
 struct ChainForm;
 struct MatchStartsAlternative;
 struct EndsPlan;
+struct LookaheadPlan;
 struct SpanPlan;
 namespace cc { class Alphabet; class MultiplexedAlphabet; }
 namespace kernel { class PipelineBuilder; }
@@ -928,7 +929,9 @@ protected:
         kernel::StreamSet * stream;
         unsigned offset;
     };
-    MatchStarts matchStartPipeline(re::RE * re);
+    // The starts of the matches of the asserted RE of a lookahead (see
+    // LookaheadPlan), other than by reversal.
+    MatchStarts lookaheadStarts(const LookaheadPlan & plan);
 
     // The streams used for a segment of a lookahead chain by chainMatchStarts,
     // as needed for the coverage of its matches (see ChainCoverage).
@@ -1070,7 +1073,7 @@ protected:
 private:
     kernel::PipelineBuilder & mPB;
     RE_CompilerContext mCtxt;
-    re::RE * mRE;
+    re::RE * mRE = nullptr;
 
     bool mHaveSourceContext;
     RE_context mSourceContext;

@@ -148,6 +148,12 @@ Byte mode is also ruled out:
 - for the MatchStarts and SearchAndReplace goals, unless every alternative has a
   fixed UTF-8 length, length classes in code units, or (for starts) a unique
   prefix of fixed length in code units, and matches at least one character;
+- where partial spans are accepted (`RE_ModeOptions::partialSpans`, set for
+  colouring) and the RE has a character beyond ASCII and some span of it would
+  be partial in byte mode (`byteModePartialSpans`): partial spans are counted
+  in code units there, and the shortest match before an end may begin within a
+  character (`é(éa|b){3,17}` on `xébéaéay`). In the other modes they are counted
+  in characters and extended to whole characters (`CharacterSpans`);
 - by `-UnicodeIndexing` (`unicodeIndexingOverride`).
 
 So `-UnicodeIndexing` alone usually gives the UTF-8 indexed mode, and

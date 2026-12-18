@@ -1112,6 +1112,27 @@ bool hasReplacementCharClass(RE * re) {
     return classes.mFound;
 }
 
+// Does the RE (including its assertions and the definitions of names) have a
+// CC or string with a character beyond ASCII (of more than one UTF-8 code unit)?
+struct NonASCIIClasses final : public RE_Inspector {
+    NonASCIIClasses() : RE_Inspector(NameProcessingMode::ProcessDefinition, InspectionMode::IgnoreNonUnique) {}
+    void inspectCC(CC * cc) override {
+        if ((cc->getAlphabet() == &cc::Unicode) && !cc->empty() && (cc->max_codepoint() > 0x7F)) mFound = true;
+    }
+    void inspectString(re::String * s) override {
+        for (const char32_t c : *s) {
+            if (c > 0x7F) mFound = true;
+        }
+    }
+    bool mFound = false;
+};
+
+bool hasNonASCIIClass(RE * re) {
+    NonASCIIClasses classes;
+    classes.inspectRE(re);
+    return classes.mFound;
+}
+
 // Whether ill-formed UTF-8 input is characters U+FFFD (as it is up to the
 // first error with Abort), rather than dropped.  (Of no effect where the input
 // is well-formed: see RE_ModeOptions::wellFormedInput.)
@@ -1123,6 +1144,10 @@ bool replacedUTF8Errors() {
 // Whether the starts of the matches of an RE (in UTF-8 code units) are found
 // by its unique prefix (see startsStrategy).
 static bool byteUniquePrefixStarts(RE * re);
+
+// Whether some spans of the matches of an RE are partial in byte mode (see
+// planMatchSpans).
+static bool byteModePartialSpans(RE * re, const RE_ModeOptions & opts);
 
 bool RE_WellFormedInputByDefault = false;
 
@@ -1215,6 +1240,16 @@ static RE_Mode determineMode(RE * re, const RE_ModeOptions & opts, std::string &
                         "in code units");
             }
         }
+    }
+    // Partial spans (where accepted, as for colouring) are computed in code
+    // units in byte mode, and may begin or end within a character; in the
+    // UTF-8 indexed mode, they are computed in characters and extended to
+    // whole characters (CharacterSpans).
+    // (Partial spans are accepted only where spans are computed, whatever the
+    // goal the RE is prepared for: grep colors the lines of MatchEnds.)
+    if (useFixedUTF8 && opts.partialSpans && hasNonASCIIClass(re) &&
+            byteModePartialSpans(re, opts)) {
+        exclude("its spans are partial, and partial spans in code units may split a character");
     }
     if (useFixedUTF8) {
         mode.lengthAlphabet = &cc::UTF8;
@@ -4891,6 +4926,17 @@ static std::vector<PreconditionFailure> modeFailures(const PreparedRE & prepared
     std::vector<PreconditionFailure> failures = M.failures(transformed, prepared.options.goal);
     byReversal = M.mStartsByReversal;
     return failures;
+}
+
+static bool byteModePartialSpans(RE * re, const RE_ModeOptions & opts) {
+    QuietREPrinting quiet;
+    ModeTransformation M(&cc::UTF8, &cc::UTF8);
+    M.mAllowReversal = opts.reversal;
+    M.mPartialSpans = false;
+    for (const PreconditionFailure & f : M.failures(M.transform(re, RE_Goal::MatchSpans), RE_Goal::MatchSpans)) {
+        if (f.reason.find("partial spans") != std::string::npos) return true;
+    }
+    return false;
 }
 
 namespace {

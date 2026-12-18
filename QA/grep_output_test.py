@@ -42,6 +42,9 @@ FILES = {
  # A match, then 3 MB of lines with no prefix (::) of a unique-prefix span:
  # the shifted ends must not lag the colorizer by more than a line.
  'gap.txt': '1\n' + ('b' * 127 + '\n') * 24000,
+ # A partial span (the minimum length, 5 code units) that in byte mode would
+ # begin within a character: byte mode is not used.
+ 'split.txt': 'x\xe9b\xe9a\xe9ay\n',
  # Large bounded repetitions R{n} filtered by their characteristic class
  # (doc/re-modes.md §1.1): the spans from the first and last occurrences of
  # the class in each match; a line crossing a scan stride; the last line
@@ -87,6 +90,8 @@ CASES = [
     # Coloring accepts partial spans: the minimum match length (7) before each end.
     (['--colors=always', 'host=(%[0-9A-Fa-f]{2}|[!$&-.0-9;=A-Z_a-z~])+;', 'host.txt'],
      b'x host=\x1b[01;31m\x1b[Kab%41c;\x1b[m y\n', 0),
+    (['-filtered-rep-threshold=0', '--colors=always', '\xe9(\xe9a|b){3,17}', 'split.txt'],
+     'x\xe9b\x1b[01;31m\x1b[K\xe9a\xe9a\x1b[my\n'.encode('utf-8'), 0),
     (['--colors=always', '::([0-9a-f]{1,4}:){5}|1', 'gap.txt'], b'\x1b[01;31m\x1b[K1\x1b[m\n', 0),
     (['-o', '-n', '-b', 'EnableCycleCounter[^"]{0,200}', 'ext.txt'],
      b'1:2:EnableCycleCounter xyz\n2:28:EnableCycleCounter\n2:49:EnableCycleCounter z\n3:70:EnableCycleCounter'

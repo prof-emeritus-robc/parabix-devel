@@ -113,6 +113,12 @@ CASES = [
     (['-filtered-rep-threshold=16', '-o', '-n', '(b|bd){10,40}', 'rep.txt'],
      b'1:' + b'bbd' * 12 + b'\n2:' + b'b' * 80 + b'\n5:' + b'b' * 25 + b'\n5:' + b'b' * 40 + b'\n6:' + b'bdb' * 9 + b'\n', 0),
     (['-o', '-n', '(b|ac){64,100}', 'rep.txt'], b'2:' + b'b' * 80 + b'\n3:' + b'ac' * 700 + b'\n', 0),
+    # The starts of the matches from the first occurrences of C: search and
+    # replace, and lookaheads (in place of reversal).
+    (['-filtered-rep-threshold=16', '--replace=<>', '(b|ac){20,30}y', 'rep.txt'],
+     b'x<> ' + b'b' * 10 + b'<> x' + b'ac' * 5 + b'<> x<>\n', 0),
+    (['-filtered-rep-threshold=16', '-o', '-n', '-b', 'x(?=(?:b|ac){20,30}y)', 'rep.txt'], b'5:3317:x\n5:3460:x\n', 0),
+    (['-filtered-rep-threshold=16', '-o', '-n', '-b', 'x(?!(?:b|ac){20,30}y)', 'rep.txt'], b'1:0:x\n5:3387:x\n', 0),
     (['-o', '-n', '(b|ac){70}', 'rep.txt'], b'2:' + b'b' * 80 + b'\n3:' + b'ac' * 700 + b'\n', 0),
     (['-o', '-n', '(a?bc?){64}', 'rep.txt'], b'2:' + b'b' * 80 + b'\n4:' + b'abc' * 40 + b'ab' * 30 + b'\n', 0),
     (['--colors=always', '(a?bc?){64}q', 'rep.txt'],

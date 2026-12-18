@@ -1144,6 +1144,9 @@ bool replacedUTF8Errors() {
 // Whether the starts of the matches of an RE (in UTF-8 code units) are found
 // by its unique prefix (see startsStrategy).
 static bool byteUniquePrefixStarts(RE * re);
+// Whether the starts of the matches of an RE (in UTF-8 code units) are found
+// by its filtered repetition (see startsStrategy).
+static bool byteFilteredRepetitionStarts(RE * re);
 
 // Whether some spans of the matches of an RE are partial in byte mode (see
 // planMatchSpans).
@@ -1235,7 +1238,8 @@ static RE_Mode determineMode(RE * re, const RE_ModeOptions & opts, std::string &
                 exclude("the starts of its matches are needed, and an alternative may match the empty string");
             } else if ((range.first != range.second) &&
                     !lengthClasses(expandBoundedReps(toUTF8(a), &cc::UTF8), &cc::UTF8, LengthClassLimit, classes) &&
-                    !((opts.goal == RE_Goal::MatchStarts) && byteUniquePrefixStarts(toUTF8(a)))) {
+                    !((opts.goal == RE_Goal::MatchStarts) && byteUniquePrefixStarts(toUTF8(a))) &&
+                    !byteFilteredRepetitionStarts(toUTF8(a))) {
                 exclude("the starts of its matches are needed, and an alternative has no strategy for them "
                         "in code units");
             }
@@ -1908,6 +1912,15 @@ protected:
     }
 };
 
+struct SpanPlan;
+// Whether P R{m,n} S has spans (and starts) found from its filtered
+// repetition, and the plan (see planFilteredRepetitionSpans).
+static bool planFilteredRepetitionSpans(RE * re, const cc::Alphabet * codeUnitAlphabet, SpanPlan & plan,
+                                        std::string & why);
+// The decisions within a filtered repetition plan (see spanDecision).
+static void filteredRepetitionParts(const SpanPlan & plan, const cc::Alphabet * codeUnitAlphabet,
+                                    const cc::Alphabet * indexingAlphabet, std::vector<RE_Decision> & parts);
+
 // The plan of a lookahead named as an external (by LookAheadNamer or
 // ReversedLookaheadNamer), of a nonzero maximum length: the starts of the
 // matches of its asserted RE, by the first strategy that applies:
@@ -1918,7 +1931,9 @@ protected:
 //   Chain:        a lookahead chain (parseLookaheadChain, chainMatchStarts),
 //                 with Unicode code units.
 // (The ends of the asserted RE are those of one RE kernel.)
-enum class LookaheadStrategy {Reversal, FixedLength, UniquePrefix, Chain};
+//   FilteredRepetition: (in place of reversal) P R{m,n} S with R filtered
+//                 (see filteredRepetitionStarts).
+enum class LookaheadStrategy {Reversal, FixedLength, UniquePrefix, Chain, FilteredRepetition};
 
 struct LookaheadPlan {
     Name * name = nullptr;
@@ -1929,6 +1944,7 @@ struct LookaheadPlan {
     LookaheadStrategy strategy = LookaheadStrategy::FixedLength;
     Name * prefixName = nullptr;                // UniquePrefix
     std::vector<LookaheadSegment> segments;     // Chain
+    std::shared_ptr<SpanPlan> filtered;         // FilteredRepetition
     // Why the strategy does not apply (a chain that does not parse), if so.
     std::string unsupported;
     std::vector<std::string> rejected;
@@ -1942,7 +1958,9 @@ static bool isLookaheadExternal(Name * n, const cc::Alphabet * lengthAlphabet) {
     return getLengthRange(a->getAsserted(), lengthAlphabet).second > 0;
 }
 
-static LookaheadPlan planLookahead(Name * n, const cc::Alphabet * lengthAlphabet, const cc::Alphabet * codeUnitAlphabet) {
+static LookaheadPlan planLookahead(Name * n, const cc::Alphabet * lengthAlphabet, const cc::Alphabet * codeUnitAlphabet);
+
+static LookaheadPlan planLookaheadDefinition(Name * n, const cc::Alphabet * lengthAlphabet, const cc::Alphabet * codeUnitAlphabet) {
     LookaheadPlan plan;
     plan.name = n;
     plan.assertion = cast<Assertion>(n->getDefinition());
@@ -1956,7 +1974,7 @@ static LookaheadPlan planLookahead(Name * n, const cc::Alphabet * lengthAlphabet
         plan.strategy = LookaheadStrategy::Reversal;
         plan.rejected.push_back("fixed length: of lengths " + lengths);
         plan.rejected.push_back("a unique prefix or a lookahead chain (see ReversedLookaheadNamer)");
-        return plan;
+        return plan;  // (a filtered repetition is tried first, see planLookahead)
     }
     if (r.first == r.second) {
         plan.strategy = LookaheadStrategy::FixedLength;
@@ -2576,6 +2594,7 @@ static const char * lookaheadStrategyName(LookaheadStrategy s) {
         case LookaheadStrategy::FixedLength: return "fixed length";
         case LookaheadStrategy::UniquePrefix: return "a unique prefix";
         case LookaheadStrategy::Chain: return "a lookahead chain";
+        case LookaheadStrategy::FilteredRepetition: return "a filtered repetition";
     }
     return "";
 }
@@ -2612,6 +2631,8 @@ static std::vector<RE_Decision> lookaheadDecisions(RE * re, const cc::Alphabet *
             EndsPlan ends;
             ends.re = ends.compiled = plan.asserted;
             d.parts.push_back(endsDecision(ends, codeUnitAlphabet, indexingAlphabet));
+        } else if (plan.strategy == LookaheadStrategy::FilteredRepetition) {
+            filteredRepetitionParts(*plan.filtered, codeUnitAlphabet, indexingAlphabet, d.parts);
         }
         decisions.push_back(d);
     }
@@ -2663,6 +2684,13 @@ RE_PipelineBuilder::MatchStarts RE_PipelineBuilder::lookaheadStarts(const Lookah
     if (plan.strategy == LookaheadStrategy::Chain) {
         // A lookahead chain, compiled with one position per character.
         return MatchStarts{chainMatchStarts(plan.segments), 1};
+    }
+    if (plan.strategy == LookaheadStrategy::FilteredRepetition) {
+        // Marked at the first code units of the matches.
+        prepareExternals(re);
+        StreamSet * const starts = mPB.CreateStreamSet(1);
+        filteredRepetitionStarts(*plan.filtered, starts);
+        return MatchStarts{starts, 1};
     }
     Name * const prefName = plan.prefixName;
     prepareExternals(re);
@@ -3208,15 +3236,66 @@ void RE_PipelineBuilder::uniquePrefixSpans(const SpanPlan & plan, StreamSet * sp
     mPB.CreateKernelCall<LongestSpan>(pfxLgth + pfxOffset - 1, grepOffset(split, mCtxt.mIndexStream != nullptr), pfxStrm, endBack, matchEnd, spans);
 }
 
+void RE_PipelineBuilder::filteredRepetitionStarts(const SpanPlan & plan, StreamSet * starts) {
+    FilteredMatchStreams fm = filteredMatchStreams(plan, false);
+    std::vector<StreamSet *> classStarts;
+    for (const auto & c : plan.classes) {
+        RE * const cls = c.second.first;
+        StreamSet * const classEnds = mPB.CreateStreamSet(1);
+        compileMatchEnds(c.second.second, classEnds);
+        const int shift = std::max(0, c.first - 1 + static_cast<int>(grepOffset(cls)));
+        StreamSet * const atFirst = ((shift == 0) && (plan.classes.size() == 1)) ? starts : mPB.CreateStreamSet(1);
+        AndCombine(mPB, classEnds, fm.first, atFirst);
+        StreamSet * s = atFirst;
+        if (shift > 0) {
+            s = (plan.classes.size() == 1) ? starts : mPB.CreateStreamSet(1);
+            mPB.CreateKernelCall<ShiftBack>(atFirst, s, shift);
+        }
+        classStarts.push_back(s);
+    }
+    if (classStarts.size() > 1) {
+        mPB.CreateKernelCall<StreamsMerge>(classStarts, starts);
+    }
+}
+
 void RE_PipelineBuilder::filteredRepetitionSpans(const SpanPlan & plan, StreamSet * spans) {
+    FilteredMatchStreams fm = filteredMatchStreams(plan, true);
+    std::vector<StreamSet *> allSpans = fm.suffixSpans;
+    if (fm.joined) {
+        StreamSet * const span = mPB.CreateStreamSet(1);
+        mPB.CreateKernelCall<JoinedOccurrenceSpans>(fm.joined, fm.occurrences, span);
+        allSpans.push_back(span);
+    }
+    // The spans of P E1 C, ending at the first occurrences.
+    for (const auto & c : plan.classes) {
+        StreamSet * const classEnds = mPB.CreateStreamSet(1);
+        compileMatchEnds(c.second.second, classEnds);
+        StreamSet * const atFirst = mPB.CreateStreamSet(1);
+        AndCombine(mPB, classEnds, fm.first, atFirst);
+        StreamSet * const span = mPB.CreateStreamSet(1);
+        mPB.CreateKernelCall<FixedMatchSpansKernel>(c.first, 0, atFirst, span);
+        allSpans.push_back(span);
+    }
+    if (allSpans.size() == 1) {
+        mPB.CreateKernelCall<StreamSelect>(spans, Select(allSpans.front(), {0}));
+    } else {
+        mPB.CreateKernelCall<StreamsMerge>(allSpans, spans);
+    }
+    if (LLVM_UNLIKELY(codegen::EnableIllustrator)) {
+        mPB.captureBitstream("filteredFirst", fm.first);
+        mPB.captureBitstream("filteredSpans", spans);
+    }
+}
+
+RE_PipelineBuilder::FilteredMatchStreams RE_PipelineBuilder::filteredMatchStreams(const SpanPlan & plan, bool spans) {
+    FilteredMatchStreams fm;
     const EndsPlan & ends = plan.ends;
     filteredRepetition(ends);
     const FilteredStreams & fs = mFilteredStreams.at(ends.filtered->getFullName());
     StreamSet * const occurrences = fs.occurrences;
     const unsigned m = static_cast<unsigned>(ends.rep->getLB());
     const unsigned n = static_cast<unsigned>(ends.rep->getUB());
-    std::vector<StreamSet *> allSpans;
-    // The last occurrences of the matches, and the spans after them.
+    // The last occurrences of the matches, and (for spans) the spans after them.
     std::vector<StreamSet *> lasts;
     for (const auto & c : plan.suffixClasses) {
         StreamSet * const xsEnds = mPB.CreateStreamSet(1);
@@ -3228,9 +3307,11 @@ void RE_PipelineBuilder::filteredRepetitionSpans(const SpanPlan & plan, StreamSe
         StreamSet * const last = mPB.CreateStreamSet(1);
         mPB.CreateKernelCall<ShiftBack>(xsEnds, last, c.first);
         lasts.push_back(last);
-        StreamSet * const span = mPB.CreateStreamSet(1);
-        mPB.CreateKernelCall<FixedMatchSpansKernel>(c.first, 0, xsEnds, span);
-        allSpans.push_back(span);
+        if (spans) {
+            StreamSet * const span = mPB.CreateStreamSet(1);
+            mPB.CreateKernelCall<FixedMatchSpansKernel>(c.first, 0, xsEnds, span);
+            fm.suffixSpans.push_back(span);
+        }
     }
     StreamSet * last = lasts.front();
     if (lasts.size() > 1) {
@@ -3273,34 +3354,14 @@ void RE_PipelineBuilder::filteredRepetitionSpans(const SpanPlan & plan, StreamSe
     StreamSet * const firstF = mPB.CreateStreamSet(1);
     StreamSet * const joinedF = mPB.CreateStreamSet(1);
     mPB.CreateKernelCall<FilteredRangeKernel>(ranges, fs.start, lastF, rangeEnds, reach, cont, firstF, joinedF);
-    StreamSet * const first = mPB.CreateStreamSet(1);
-    SpreadByMask(mPB, occurrences, firstF, first);
-    if (n > 1) {
-        StreamSet * const joined = mPB.CreateStreamSet(1);
-        SpreadByMask(mPB, occurrences, joinedF, joined);
-        StreamSet * const span = mPB.CreateStreamSet(1);
-        mPB.CreateKernelCall<JoinedOccurrenceSpans>(joined, occurrences, span);
-        allSpans.push_back(span);
+    fm.occurrences = occurrences;
+    fm.first = mPB.CreateStreamSet(1);
+    SpreadByMask(mPB, occurrences, firstF, fm.first);
+    if (spans && (n > 1)) {
+        fm.joined = mPB.CreateStreamSet(1);
+        SpreadByMask(mPB, occurrences, joinedF, fm.joined);
     }
-    // The spans of P E1 C, ending at the first occurrences.
-    for (const auto & c : plan.classes) {
-        StreamSet * const classEnds = mPB.CreateStreamSet(1);
-        compileMatchEnds(c.second.second, classEnds);
-        StreamSet * const atFirst = mPB.CreateStreamSet(1);
-        AndCombine(mPB, classEnds, first, atFirst);
-        StreamSet * const span = mPB.CreateStreamSet(1);
-        mPB.CreateKernelCall<FixedMatchSpansKernel>(c.first, 0, atFirst, span);
-        allSpans.push_back(span);
-    }
-    if (allSpans.size() == 1) {
-        mPB.CreateKernelCall<StreamSelect>(spans, Select(allSpans.front(), {0}));
-    } else {
-        mPB.CreateKernelCall<StreamsMerge>(allSpans, spans);
-    }
-    if (LLVM_UNLIKELY(codegen::EnableIllustrator)) {
-        mPB.captureBitstream("filteredFirst", first);
-        mPB.captureBitstream("filteredSpans", spans);
-    }
+    return fm;
 }
 
 void RE_PipelineBuilder::nullableExtensionSpans(const SpanPlan & plan, StreamSet * spans) {
@@ -3739,7 +3800,10 @@ void RE_PipelineBuilder::chainSpans(RE * re, StreamSet * spans) {
 //   Chain:        a lookahead chain with final stars (parseChainForm), with
 //                 Unicode code units.
 //
-enum class StartsStrategy {FixedLength, UniquePrefix, LengthClasses, Chain};
+//   FilteredRepetition: P R{m,n} S with R filtered (planFilteredRepetitionSpans):
+//                 the classes of P E1 C ending at the first occurrences of C
+//                 in the matches (filteredRepetitionStarts), shifted back.
+enum class StartsStrategy {FixedLength, UniquePrefix, LengthClasses, FilteredRepetition, Chain};
 
 struct MatchStartsAlternative {
     RE * re = nullptr;
@@ -3750,6 +3814,7 @@ struct MatchStartsAlternative {
     Name * prefixName = nullptr;        // UniquePrefix
     std::map<int, RE *> classes;        // LengthClasses: by length
     ChainForm chain;                    // Chain
+    std::shared_ptr<SpanPlan> filtered; // FilteredRepetition
     // The ends of the matches: of the RE (FixedLength), of the prefix name
     // with the suffix (UniquePrefix), of each class (LengthClasses).
     EndsPlan ends;
@@ -3807,6 +3872,17 @@ static bool startsStrategy(RE * re, const cc::Alphabet * lengthAlphabet, const c
         return true;
     }
     a.rejected.push_back("length classes: unbounded, or more than " + std::to_string(LengthClassLimit) + " lengths");
+    {
+        auto filtered = std::make_shared<SpanPlan>();
+        filtered->re = re;
+        std::string why;
+        if (planFilteredRepetitionSpans(re, codeUnitAlphabet, *filtered, why)) {
+            a.strategy = StartsStrategy::FilteredRepetition;
+            a.filtered = filtered;
+            return true;
+        }
+        a.rejected.push_back("a filtered repetition: " + why);
+    }
     if (codeUnitAlphabet != &cc::Unicode) {
         a.rejected.push_back("a lookahead chain: requires Unicode code units (full Unicode indexing)");
     } else if (parseChainForm(re, lengthAlphabet, a.chain)) {
@@ -3821,6 +3897,11 @@ static bool startsStrategy(RE * re, const cc::Alphabet * lengthAlphabet, const c
 static bool byteUniquePrefixStarts(RE * re) {
     MatchStartsAlternative a;
     return startsStrategy(re, &cc::UTF8, &cc::UTF8, a) && (a.strategy == StartsStrategy::UniquePrefix);
+}
+
+static bool byteFilteredRepetitionStarts(RE * re) {
+    MatchStartsAlternative a;
+    return startsStrategy(re, &cc::UTF8, &cc::UTF8, a) && (a.strategy == StartsStrategy::FilteredRepetition);
 }
 
 // The strategies of the alternatives of an RE as compiled, and the
@@ -3886,6 +3967,7 @@ static const char * startsStrategyName(StartsStrategy s) {
         case StartsStrategy::UniquePrefix: return "a unique prefix";
         case StartsStrategy::LengthClasses: return "length classes";
         case StartsStrategy::Chain: return "a lookahead chain";
+        case StartsStrategy::FilteredRepetition: return "a filtered repetition";
     }
     return "";
 }
@@ -3911,6 +3993,8 @@ static std::vector<RE_Decision> startsDecisions(const std::vector<MatchStartsAlt
                 d.parts.push_back(endsDecision(c.second, codeUnitAlphabet, indexingAlphabet,
                                                "ends of the length " + std::to_string(c.first)));
             }
+        } else if (a.strategy == StartsStrategy::FilteredRepetition) {
+            filteredRepetitionParts(*a.filtered, codeUnitAlphabet, indexingAlphabet, d.parts);
         }
         decisions.push_back(std::move(d));
     }
@@ -4288,6 +4372,9 @@ void RE_PipelineBuilder::alternativeStarts(const MatchStartsAlternative & a, Str
             mPB.CreateKernelFamilyCall<RE_Kernel>(mCtxt, makeSeq(a.lookbehinds.begin(), a.lookbehinds.end()), holds);
             AndCombine(mPB, starts, holds, out);
         }
+    } else if (a.strategy == StartsStrategy::FilteredRepetition) {
+        prepareExternals(a.re);
+        filteredRepetitionStarts(*a.filtered, out);
     } else {
         std::vector<ChainStepStreams> rec;
         std::vector<ChainCoverage::Final> finalSteps;
@@ -4506,6 +4593,37 @@ static bool planFilteredRepetitionSpans(RE * re, const cc::Alphabet * codeUnitAl
     return true;
 }
 
+static void filteredRepetitionParts(const SpanPlan & plan, const cc::Alphabet * codeUnitAlphabet,
+                                    const cc::Alphabet * indexingAlphabet, std::vector<RE_Decision> & parts) {
+    parts.push_back(endsDecision(plan.ends, codeUnitAlphabet, indexingAlphabet));
+    for (const auto & c : plan.classes) {
+        parts.push_back(endsDecision(c.second.second, codeUnitAlphabet, indexingAlphabet,
+                                     "ends of P E1 C of length " + std::to_string(c.first)));
+    }
+    for (const auto & c : plan.suffixClasses) {
+        parts.push_back(endsDecision(c.second.second, codeUnitAlphabet, indexingAlphabet,
+                                     "ends of X E2 S of suffix length " + std::to_string(c.first)));
+    }
+}
+
+// A lookahead named for reversal is matched by its filtered repetition
+// instead, where that applies.
+static LookaheadPlan planLookahead(Name * n, const cc::Alphabet * lengthAlphabet, const cc::Alphabet * codeUnitAlphabet) {
+    LookaheadPlan plan = planLookaheadDefinition(n, lengthAlphabet, codeUnitAlphabet);
+    if (plan.strategy == LookaheadStrategy::Reversal) {
+        auto filtered = std::make_shared<SpanPlan>();
+        filtered->re = plan.asserted;
+        std::string why;
+        if (planFilteredRepetitionSpans(plan.asserted, codeUnitAlphabet, *filtered, why)) {
+            plan.strategy = LookaheadStrategy::FilteredRepetition;
+            plan.filtered = filtered;
+        } else {
+            plan.rejected.push_back("a filtered repetition: " + why);
+        }
+    }
+    return plan;
+}
+
 static SpanPlan planSpan(RE * re, const cc::Alphabet * lengthAlphabet, const cc::Alphabet * codeUnitAlphabet) {
     const bool indexed = (lengthAlphabet == &cc::Unicode) && (codeUnitAlphabet == &cc::UTF8);
     SpanPlan plan;
@@ -4695,15 +4813,7 @@ static RE_Decision spanDecision(const SpanPlan & plan, const cc::Alphabet * code
         d.parts.push_back(endsDecision(plan.ends, codeUnitAlphabet, indexingAlphabet));
         break;
     case SpanStrategy::FilteredRepetition:
-        d.parts.push_back(endsDecision(plan.ends, codeUnitAlphabet, indexingAlphabet));
-        for (const auto & c : plan.classes) {
-            d.parts.push_back(endsDecision(c.second.second, codeUnitAlphabet, indexingAlphabet,
-                                           "ends of P E1 C of length " + std::to_string(c.first)));
-        }
-        for (const auto & c : plan.suffixClasses) {
-            d.parts.push_back(endsDecision(c.second.second, codeUnitAlphabet, indexingAlphabet,
-                                           "ends of X E2 S of suffix length " + std::to_string(c.first)));
-        }
+        filteredRepetitionParts(plan, codeUnitAlphabet, indexingAlphabet, d.parts);
         break;
     default:
         break;

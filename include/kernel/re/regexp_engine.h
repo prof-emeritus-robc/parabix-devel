@@ -1000,6 +1000,19 @@ protected:
     // with positions of code units.
     void lengthClassSpans(const SpanPlan & plan, kernel::StreamSet * spans);
 
+    // The first occurrences of C in the matches of P R{m,n} S, R filtered
+    // (see SpanPlan), in the text, with (spans) the occurrences joined to the
+    // next and the spans of the classes of E2 S after the last occurrences.
+    struct FilteredMatchStreams {
+        kernel::StreamSet * occurrences = nullptr;
+        kernel::StreamSet * first = nullptr;
+        kernel::StreamSet * joined = nullptr;
+        std::vector<kernel::StreamSet *> suffixSpans;
+    };
+    FilteredMatchStreams filteredMatchStreams(const SpanPlan & plan, bool spans);
+    // The starts of the matches of P R{m,n} S, R filtered: the classes of
+    // P E1 C ending at the first occurrences, shifted back.
+    void filteredRepetitionStarts(const SpanPlan & plan, kernel::StreamSet * starts);
     // The spans of the matches of P R{m,n} S, R filtered (see SpanPlan).
     void filteredRepetitionSpans(const SpanPlan & plan, kernel::StreamSet * spans);
 

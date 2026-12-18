@@ -125,7 +125,8 @@ RE kernel, and the lookaheads named as externals.
 - `planLookahead` (`LookaheadPlan`): for each lookahead of more than zero
   length named by `LookAheadNamer` or `ReversedLookaheadNamer`, the strategy
   for the starts of the matches of its asserted RE (fixed length, a unique
-  prefix, a lookahead chain, or reversal), carried out by `compileExternal`
+  prefix, a lookahead chain, a filtered repetition in place of reversal, or
+  reversal), carried out by `compileExternal`
   and `lookaheadStarts`; `lookaheadDecisions` reports them, nested ones
   included, after the decisions of the goal.
 
@@ -155,8 +156,9 @@ Byte mode is also ruled out:
 - for lookahead chains (compiled one position per character) and lookaheads that
   `ByteModeLookaheads` rejects;
 - for the MatchStarts and SearchAndReplace goals, unless every alternative has a
-  fixed UTF-8 length, length classes in code units, or (for starts) a unique
-  prefix of fixed length in code units, and matches at least one character;
+  fixed UTF-8 length, length classes in code units, a filtered repetition
+  (§4), or (for starts) a unique prefix of fixed length in code units, and
+  matches at least one character;
 - where partial spans are accepted (`RE_ModeOptions::partialSpans`, set for
   colouring) and the RE has a character beyond ASCII and some span of it would
   be partial in byte mode (`byteModePartialSpans`): partial spans are counted
@@ -229,14 +231,18 @@ an alternative with none may be split by `variableAltPromotion`):
    (`uniquePrefixEndsBack`); in byte mode too;
 5. **length classes** (`lengthClasses`, at most 16 lengths): each class's ends
    shifted back by its length;
-6. **lookahead chain** (`parseLookaheadChain`, `chainFormStarts`): `B* C D* E …`
+6. **filtered repetition** (`planFilteredRepetitionSpans`,
+   `filteredRepetitionStarts`): `P R{m,n} S` as for its spans (below): the
+   classes of `P E1 C` ending at the first occurrences of C in the matches,
+   each shifted back by its length; in code units, so in byte mode too;
+7. **lookahead chain** (`parseLookaheadChain`, `chainFormStarts`): `B* C D* E …`
    with each star run maximal, right to left; full Unicode indexing; a fixed
    segment may contain lookbehinds of any length, since its ends are compiled
    over the whole text (`x+\A{a|bc}q`, whose permutation expands with
    lookbehinds; `x+a(?<=xa)bcq`); as parsed by `parseChainForm` (starts
    and spans), a fixed segment may also have up to 16 lengths, matched as its
    length classes (`x+(a|bcd)q`);
-7. **reversal** (`reversedStarts`): the ends of the matches of `reverse(R)` in the
+8. **reversal** (`reversedStarts`): the ends of the matches of `reverse(R)` in the
    reversed regions, reversed back (§5).
 
 **Spans** (`planSpan`, `getSpan` per alternative): named fixed spans
@@ -303,14 +309,17 @@ within the factored form where a unique prefix has variable length or nothing
 else applies, and on the whole RE where the factored spans are partial, since
 factoring for spans can hide the characteristic subexpression (`(a?bc?){n}`
 becomes a repetition of an alternation of strings). Not covered: unbounded
-`R{m,}`. The starts of the matches are not yet found this way.
+`R{m,}`. The same first occurrences give the starts of the matches (strategy 6
+above), for MatchStarts, search and replace and lookaheads.
 
 **Lookaheads.** Zero-width and one-character bodies are compiled inline.
 Longer bodies become named externals: fixed length (read with Pablo
 `Lookahead(k)`, which works in code units, so not in the UTF-8 indexed mode),
 unique prefix (`IndexedShiftBack`), chains, string-class repetitions
 (`(s1|s2|…){lb,}`, `StringClassRep`), and otherwise by reversal
-(`LArev_…`). Negative lookaheads store the positive stream and negate it where
+(`LArev_…`), except that a lookahead named for reversal whose body is a
+filtered repetition (`(?=(?:b|ac){64,200}x)`) is matched forward by its
+first occurrences instead (`planLookahead`). Negative lookaheads store the positive stream and negate it where
 it is read. Lookbehinds are compiled inline with no length limit.
 
 ## 5. Region reversal
@@ -479,9 +488,9 @@ ordinary character ([pxre.md](pxre.md) §6.6).
 
 ## 10. Open work
 
-- **Filtered repetitions:** spans of unbounded `R{m,}`; starts from the first
-  occurrences (the classes of `P E1 C` ending at them, shifted back), as a
-  strategy of `planMatchStarts`.
+- **Filtered repetitions:** spans and starts of unbounded `R{m,}`; lookaheads
+  left unsupported by `LookAheadNamer` where reversal is off (xlit) are not
+  yet tried as filtered repetitions, as the namers run before the plan.
 - **Reversal:** a word-at-a-time `RegionReversal` (its fixed cost now exceeds that
   of the stream count); meeting in the middle beyond capture walks (backward
   matching of a suffix from the ends, for boundaries after items that are not

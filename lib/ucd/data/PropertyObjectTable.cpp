@@ -14,7 +14,7 @@
 
 namespace UCD {
 
-  const std::array<PropertyObject *, 167> property_object_table = {{
+  const std::array<PropertyObject *, 169> property_object_table = {{
     get_IDENTITY_PropertyObject(),
     new UnsupportedPropertyObject(cjkAccountingNumeric, PropertyObject::ClassTypeId::NumericProperty),
     new UnsupportedPropertyObject(cjkOtherNumeric, PropertyObject::ClassTypeId::NumericProperty),
@@ -181,7 +181,9 @@ namespace UCD {
     get_WORD_PropertyObject(),
     get_GRAPH_PropertyObject(),
     get_G_PropertyObject(),
-    get_W_PropertyObject()  }};
+    get_W_PropertyObject(),
+    get_ID_STATUS_PropertyObject(),
+    get_ID_TYPE_PropertyObject()  }};
 
 PropertyObject * getPropertyObject(property_t property_code) {
     return property_object_table[property_code];

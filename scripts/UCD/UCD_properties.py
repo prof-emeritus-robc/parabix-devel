@@ -271,6 +271,34 @@ def emit_enumerated_property(f, property_code, independent_prop_values, prop_val
     f.write("\n        }};"
             "\n    }\n")
 
+#  A multi-valued property with values of its own (Identifier_Type): the names
+#  of its values are those of value_object, an EnumeratedPropertyObject with
+#  the same sets, which is not itself a property of the property table.
+def emit_multivalued_property(f, property_code, prop_values, value_map):
+    p = property_code.upper()
+    f.write("  namespace %s_ns {\n" % p)
+    for v in prop_values:
+        rgs = uset_to_range_list(value_map[v])
+        f.write("\n    /* Code Point Ranges for %s" % v)
+        if len(rgs) >= 4: f.write("\n")
+        f.write("    " + cformat.multiline_fill(['[%04x, %04x]' % (lo, hi) for (lo, hi) in rgs], ',', 4))
+        f.write(" */\n    ")
+        f.write(value_map[v].generate(v.lower() + "_Set", 4))
+    set_list = cformat.multiline_fill(['&%s_Set' % v.lower() for v in prop_values], ',', 8)
+    f.write("    static EnumeratedPropertyObject value_object\n")
+    f.write("        {%s,\n" % property_code)
+    f.write("        %i,\n" % len(prop_values))
+    f.write("        std::move(%s_ns::enum_names),\n" % p)
+    f.write("        std::move(%s_ns::value_names),\n" % p)
+    f.write("        std::move(%s_ns::aliases),{\n" % p)
+    f.write("        " + set_list)
+    f.write("\n        }};\n")
+    f.write("    static ExtensionPropertyObject property_object\n")
+    f.write("        {%s,\n" % property_code)
+    f.write("        &value_object,{\n")
+    f.write("        " + set_list)
+    f.write("\n        }};\n    }\n")
+
 def emit_boundary_property(f, property_code):
     s = string.Template(r"""    namespace ${prop_enum_up}_ns {
         static BoundaryPropertyObject property_object(${prop_enum});
@@ -488,7 +516,7 @@ class UCD_generator():
 
     def generate_PropertyValueAliases(self):
         f = cformat.open_header_file_for_write('PropertyValueAliases')
-        cformat.write_imports(f, ['<ucd/data/PropertyAliases.h>', "<cstdint>", "<vector>", "<unordered_map>", "<string>"])
+        cformat.write_imports(f, ["<cstdint>", "<vector>", "<unordered_map>", "<string>"])
         f.write("namespace UCD {\n")
         #  Generate the aliases for all Binary properties.
         enum_text = cformat.multiline_fill(['N', 'Y'], ',', 12)
@@ -500,6 +528,8 @@ class UCD_generator():
         #
         for p in self.property_enum_name_list:
             po = self.property_object_map[p]
+            if isinstance(po, ExtensionPropertyObject) and po.value_object != None:
+                po = po.value_object
             if isinstance(po, EnumeratedPropertyObject):
                 ordered_enum_list = po.property_value_list
                 enum_text = cformat.multiline_fill(ordered_enum_list, ',', 12)
@@ -537,6 +567,10 @@ class UCD_generator():
             independent_prop_values = property_object.independent_prop_values
             emit_enumerated_property(f, property_code, independent_prop_values, prop_values, property_object.value_map)
             print("%s: %s bytes" % (property_object.getPropertyFullName(), sum([property_object.value_map[v].bytes() for v in property_object.value_map.keys()])))
+        elif isinstance(property_object, ExtensionPropertyObject) and property_object.value_object != None:
+            prop_values = property_object.property_value_list
+            emit_multivalued_property(f, property_code, prop_values, property_object.value_map)
+            print("%s: %s bytes" % (property_object.getPropertyFullName(), sum([property_object.value_map[v].bytes() for v in prop_values])))
         elif isinstance(property_object, CodePointPropertyObject):
             emit_codepoint_property(f, property_code, property_object.null_str_set, property_object.reflexive_set, property_object.cp_value_map)
         elif isinstance(property_object, StringPropertyObject):
@@ -714,7 +748,8 @@ class UCD_generator():
 
     def generate_PropertyObjectTable(self):
         f = cformat.open_header_file_for_write('PropertyObjectTable')
-        cformat.write_imports(f, ['<ucd/data/PropertyObjects.h>', '"PropertyAliases.h"'])
+        cformat.write_imports(f, ['"PropertyAliases.h"'])
+        f.write("namespace UCD { class PropertyObject; }\n")
         f.write("\nnamespace UCD {\n")
         for p in self.property_enum_name_list:
             if p in self.supported_props:
@@ -722,7 +757,7 @@ class UCD_generator():
         f.write("\nPropertyObject * getPropertyObject(property_t property_code);\n}\n")
         cformat.close_header_file(f)
         f = cformat.open_cpp_file_for_write('PropertyObjectTable')
-        cformat.write_imports(f, ['<ucd/data/PropertyObjectTable.h>', '<array>'])
+        cformat.write_imports(f, ['<ucd/data/PropertyObjectTable.h>', '<ucd/data/PropertyObjects.h>', '<array>'])
         f.write("\nnamespace UCD {\n")
         objlist = []
         self.supported_props.append('g')
@@ -969,6 +1004,10 @@ def UCD_main():
     #
         # Binary properties from PropList.txt
     ucd.generate_multisection_properties_file('emoji/emoji-data')
+    #
+    # Identifier_Status and Identifier_Type of UTS #39
+    ucd.generate_property_value_file('security/IdentifierStatus', 'ID_Status')
+    ucd.generate_property_value_file('security/IdentifierType', 'ID_Type')
 
     #
     ucd.generate_PropertyValueAliases()

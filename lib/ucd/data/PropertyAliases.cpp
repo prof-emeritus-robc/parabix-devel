@@ -42,7 +42,7 @@ namespace UCD {
         "WSpace", "XIDC", "XIDS", "XO_NFC", "XO_NFD", "XO_NFKC", "XO_NFKD",
         "emoji", "emojipresentation", "emojimodifier", "emojimodifierbase",
         "emojicomponent", "extendedpictographic", "alnum", "xdigit",
-        "blank", "print", "word", "graph", "g", "w"};
+        "blank", "print", "word", "graph", "g", "w", "ID_Status", "ID_Type"};
     const static std::vector<std::string> property_full_name = {
         "Identity", "kAccountingNumeric", "kOtherNumeric",
         "kPrimaryNumeric", "Numeric_Value", "Bidi_Mirroring_Glyph",
@@ -95,7 +95,8 @@ namespace UCD {
         "XID_Start", "Expands_On_NFC", "Expands_On_NFD", "Expands_On_NFKC",
         "Expands_On_NFKD", "Emoji", "Emoji_Presentation", "Emoji_Modifier",
         "Emoji_Modifier_Base", "Emoji_Component", "Extended_Pictographic",
-        "alnum", "xdigit", "blank", "print", "word", "graph", "g", "w"};
+        "alnum", "xdigit", "blank", "print", "word", "graph", "g", "w",
+        "Identifier_Status", "Identifier_Type"};
     static std::unordered_map<std::string, int> alias_map {{
         {"age", age}, {"ahex", AHex}, {"alnum", alnum}, {"alpha", Alpha},
         {"alphabetic", Alpha}, {"asciihexdigit", AHex}, {"bc", bc},
@@ -154,10 +155,12 @@ namespace UCD {
         {"hexdigit", Hex}, {"hst", hst}, {"hyphen", Hyphen}, {"idc", IDC},
         {"idcompatmathcontinue", ID_Compat_Math_Continue},
         {"idcompatmathstart", ID_Compat_Math_Start}, {"idcontinue", IDC},
+        {"identifierstatus", ID_Status}, {"identifiertype", ID_Type},
         {"identity", identity}, {"ideo", Ideo}, {"ideographic", Ideo},
         {"ids", IDS}, {"idsb", IDSB}, {"idsbinaryoperator", IDSB},
-        {"idst", IDST}, {"idstart", IDS}, {"idstrinaryoperator", IDST},
-        {"idsu", IDSU}, {"idsunaryoperator", IDSU}, {"incb", InCB},
+        {"idst", IDST}, {"idstart", IDS}, {"idstatus", ID_Status},
+        {"idstrinaryoperator", IDST}, {"idsu", IDSU},
+        {"idsunaryoperator", IDSU}, {"idtype", ID_Type}, {"incb", InCB},
         {"indicconjunctbreak", InCB}, {"indicpositionalcategory", InPC},
         {"indicsyllabiccategory", InSC}, {"inpc", InPC}, {"insc", InSC},
         {"isc", isc}, {"isocomment", isc}, {"jamoshortname", JSN},

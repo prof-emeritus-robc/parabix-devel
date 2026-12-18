@@ -961,6 +961,34 @@ namespace UCD {
         const static std::vector<std::string> aliases = {{
             }};
     }
+
+    namespace ID_STATUS_ns {
+        enum value_t {
+            Restricted, Allowed};
+        const static std::vector<std::string> enum_names = {
+            "Restricted", "Allowed"};
+        const static std::vector<std::string> value_names = {
+            "Restricted", "Allowed"};
+        const static std::vector<std::string> aliases = {{
+            }};
+    }
+
+    namespace ID_TYPE_ns {
+        enum value_t {
+            Not_Character, Deprecated, Default_Ignorable, Not_NFKC, Not_XID,
+            Exclusion, Obsolete, Technical, Uncommon_Use, Limited_Use,
+            Inclusion, Recommended};
+        const static std::vector<std::string> enum_names = {
+            "Not_Character", "Deprecated", "Default_Ignorable", "Not_NFKC",
+            "Not_XID", "Exclusion", "Obsolete", "Technical", "Uncommon_Use",
+            "Limited_Use", "Inclusion", "Recommended"};
+        const static std::vector<std::string> value_names = {
+            "Not_Character", "Deprecated", "Default_Ignorable", "Not_NFKC",
+            "Not_XID", "Exclusion", "Obsolete", "Technical", "Uncommon_Use",
+            "Limited_Use", "Inclusion", "Recommended"};
+        const static std::vector<std::string> aliases = {{
+            }};
+    }
 }
 
 #endif

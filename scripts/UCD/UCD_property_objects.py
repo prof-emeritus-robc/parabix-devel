@@ -185,15 +185,34 @@ class NumericPropertyObject(PropertyObject):
         self.NaN_set = uset_union(self.NaN_set, uset_complement(explicitly_defined_cps))
 
 
+#
+#  A property mapping each code point to a set of enumerated values.  The
+#  values are either those of a single-valued base property (Script_Extensions,
+#  whose base is Script, setBaseProperty), or values of its own
+#  (Identifier_Type, setValues), whose names are kept in value_object, an
+#  EnumeratedPropertyObject.  A code point not listed in the data then has
+#  the default value.
+#
 class ExtensionPropertyObject(PropertyObject):
     def __init__(self):
         PropertyObject.__init__(self)
         self.value_map = {}
+        self.base_property = None
+        self.value_object = None
 
     def setBaseProperty(self, property_obj):
         self.base_property = property_obj
         for p in property_obj.property_value_list:
             self.value_map[p] = empty_uset()
+
+    def setValues(self, values):
+        self.value_object = EnumeratedPropertyObject()
+        self.value_object.setID(self.property_code, self.full_name)
+        self.value_object.setAliases([])
+        for v in values:
+            self.value_object.addPropertyValue(v, v, [])
+            self.value_map[v] = empty_uset()
+        self.property_value_list = self.value_object.property_value_list
 
     def getPropertyKind(self): return "Extension"
 
@@ -201,12 +220,20 @@ class ExtensionPropertyObject(PropertyObject):
         newset = range_uset(cp_lo, cp_hi)
         base_items = base_item_list.split()
         for e in base_items:
+            if not e in self.value_map:
+                raise Exception("Unknown value %s for property %s" % (e, self.full_name))
             self.value_map[e] = uset_union(self.value_map[e], newset)
 
     def finalizeProperty(self):
         explicitly_defined_cps = empty_uset()
         for k in self.value_map.keys():
             explicitly_defined_cps = uset_union(explicitly_defined_cps, self.value_map[k])
+        if self.base_property == None:
+            dflt = self.default_value
+            if not dflt in self.value_map:
+                raise Exception("Erroneous default value %s for property %s" % (dflt, self.full_name))
+            self.value_map[dflt] = uset_union(self.value_map[dflt], uset_complement(explicitly_defined_cps))
+            return
         # set <script> default
         for k in self.base_property.value_map.keys():
             base_set = self.base_property.value_map[k]

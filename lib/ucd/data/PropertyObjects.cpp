@@ -201,18 +201,17 @@ int EnumeratedPropertyObject::GetPropertyValueEnumCode(const std::string & value
     return valit->second;
 }
 
+EnumeratedPropertyObject * ExtensionPropertyObject::getValueObject() const {
+    if (value_names) return value_names;
+    return cast<EnumeratedPropertyObject>(getPropertyObject(base_property));
+}
+
 PropertyObject::iterator ExtensionPropertyObject::begin() const {
-    if (const auto * obj = dyn_cast<EnumeratedPropertyObject>(getPropertyObject(base_property))) {
-        return obj->begin();
-    }
-    report_fatal_error("Iterators unsupported for this type of PropertyObject.");
+    return getValueObject()->begin();
 }
 
 PropertyObject::iterator ExtensionPropertyObject::end() const {
-    if (const auto * obj = dyn_cast<EnumeratedPropertyObject>(getPropertyObject(base_property))) {
-        return obj->end();
-    }
-    report_fatal_error("Iterators unsupported for this type of PropertyObject.");
+    return getValueObject()->end();
 }
 
 const UnicodeSet ExtensionPropertyObject::GetCodepointSet(const std::string & value_spec) {
@@ -227,7 +226,7 @@ const UnicodeSet ExtensionPropertyObject::GetCodepointSetMatchingPattern(re::RE 
     AlignedAllocator<char, 64> alloc;
     std::vector<std::string> accumulatedValues;
 
-    UCD::EnumeratedPropertyObject * baseObj = llvm::cast<UCD::EnumeratedPropertyObject>(getPropertyObject(base_property));
+    UCD::EnumeratedPropertyObject * baseObj = getValueObject();
 
     const std::string & str = baseObj->GetPropertyValueGrepString();
     const unsigned segmentSize = 8;
@@ -254,11 +253,11 @@ const UnicodeSet & ExtensionPropertyObject::GetCodepointSet(const int property_e
 }
 
 int ExtensionPropertyObject::GetPropertyValueEnumCode(const std::string & value_spec) {
-    return cast<EnumeratedPropertyObject>(getPropertyObject(base_property))->GetPropertyValueEnumCode(value_spec);
+    return getValueObject()->GetPropertyValueEnumCode(value_spec);
 }
 
 const std::string & ExtensionPropertyObject::GetPropertyValueGrepString() {
-    return getPropertyObject(base_property)->GetPropertyValueGrepString();
+    return getValueObject()->GetPropertyValueGrepString();
 }
 
 const UnicodeSet BinaryPropertyObject::GetCodepointSet(const std::string & value_spec) {

@@ -28,6 +28,8 @@ SRC
     Equivalence.cpp
     GraphemeBreakProperty.cpp
     HangulSyllableType.cpp
+    IdentifierStatus.cpp
+    IdentifierType.cpp
     Identity.cpp
     IndicPositionalCategory.cpp
     IndicSyllabicCategory.cpp

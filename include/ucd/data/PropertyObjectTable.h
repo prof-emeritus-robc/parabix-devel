@@ -136,6 +136,8 @@ PropertyObject * get_BLANK_PropertyObject();
 PropertyObject * get_PRINT_PropertyObject();
 PropertyObject * get_WORD_PropertyObject();
 PropertyObject * get_GRAPH_PropertyObject();
+PropertyObject * get_ID_STATUS_PropertyObject();
+PropertyObject * get_ID_TYPE_PropertyObject();
 
 PropertyObject * getPropertyObject(property_t property_code);
 }

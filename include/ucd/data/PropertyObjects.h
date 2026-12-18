@@ -152,13 +152,27 @@ public:
         return false;
     }
 
+    // A property mapping each code point to a set of values: the values of a
+    // single-valued base property (Script_Extensions, whose base is Script),
+    // or values of its own (Identifier_Type), named by valueNames, an object
+    // outside the property table with the same sets.
     ExtensionPropertyObject(UCD::property_t p,
                             UCD::property_t base,
                             const std::vector<const UnicodeSet *> && sets)
     : PropertyObject(p, ClassTypeId::ExtensionProperty)
     , base_property(base)
+    , value_names(nullptr)
     , property_value_sets(sets) {
 
+    }
+
+    ExtensionPropertyObject(UCD::property_t p,
+                            EnumeratedPropertyObject * valueNames,
+                            const std::vector<const UnicodeSet *> && sets)
+    : PropertyObject(p, ClassTypeId::ExtensionProperty)
+    , base_property(UCD::Undefined)
+    , value_names(valueNames)
+    , property_value_sets(sets) {
 
     }
 
@@ -173,7 +187,9 @@ public:
     const UnicodeSet GetCodepointSetMatchingPattern(re::RE * pattern, GrepLinesFunctionType) override;
 
 private:
+    EnumeratedPropertyObject * getValueObject() const;
     const property_t base_property;
+    EnumeratedPropertyObject * const value_names;
     const std::vector<const UnicodeSet *> property_value_sets;
 };
 

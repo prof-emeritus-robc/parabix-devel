@@ -8,6 +8,7 @@
 #
 #
 import UCD_config
+import os.path
 from UCD_property_objects import *
 
 # The Unicode Consortium's ReadMe.txt wording -- and where it wraps -- has
@@ -55,6 +56,12 @@ Emoji_Properties = ["Emoji", "Emoji_Presentation", "Emoji_Modifier", "Emoji_Modi
 Compatibility_Properties = ["alnum", "xdigit", "blank", "print", "word", "graph"]
 # Grapheme Cluster Break and Word Boundary properties
 Boundary_Properties = ["g", "w"]
+# Properties of UTS #39 (Unicode Security Mechanisms), from the security data
+# files (security/ in the UCD source directory, from
+# https://www.unicode.org/Public/<version>/security/).  They are not in
+# PropertyAliases.txt: the name, short name, values and default of each are
+# read from the header comments of its file (parse_UTS39_header).
+UTS39_Property_Files = ["security/IdentifierStatus", "security/IdentifierType"]
 Codepoint_Properties = ["suc", "slc", "stc", "scf", "bmg", "bpb"]
 Overridden_Properties = ["uc", "lc", "tc", "cf"]
 
@@ -114,11 +121,78 @@ def parse_PropertyAlias_txt():
         property_object_map[prop_code] = BoundaryPropertyObject()
         property_object_map[prop_code].setID(prop_code, p)
         property_object_map[prop_code].setAliases([])
+    for pfile in UTS39_Property_Files:
+        (full_name, short_name, values, multi_valued) = parse_UTS39_header(pfile + '.txt')
+        property_enum_name_list.append(short_name)
+        if multi_valued:
+            po = ExtensionPropertyObject()
+        else:
+            po = EnumeratedPropertyObject()
+        po.setID(short_name, full_name)
+        po.setAliases([])
+        if multi_valued:
+            po.setValues(values)
+        else:
+            for v in values: po.addPropertyValue(v, v, [])
+        property_object_map[short_name] = po
     for p in Overridden_Properties:
         property_object_map[p].setBaseObject(property_object_map['s' + p])
 
     return (property_enum_name_list, property_object_map)
 
+
+#
+#  The header comments of the UTS #39 data files define their properties for
+#  regular expressions, for example (IdentifierType.txt):
+#
+#  # For the purpose of regular expressions, the property Identifier_Type is defined as
+#  # mapping each code point to a set of enumerated values.
+#  # The short name of Identifier_Type is ID_Type.
+#  # The possible values are:
+#  #   Not_Character, Deprecated, Default_Ignorable, Not_NFKC, Not_XID,
+#  #   Exclusion, Obsolete, Technical, Uncommon_Use, Limited_Use, Inclusion, Recommended
+#  # The short name of each value is the same as its long name.
+#
+#  parse_UTS39_header(pfile) returns (full_name, short_name, values, multi_valued),
+#  multi_valued being true for a property that maps a code point to a set of values.
+#  The default value is given by the @missing line of the file, read with the data.
+#
+UTS39_definition_regexp = re.compile(r"^#\s*For the purpose of regular expressions, the property ([A-Za-z_]+) is defined as")
+UTS39_multi_valued_regexp = re.compile(r"^#\s*mapping each code point to a set of enumerated values")
+UTS39_short_name_regexp = re.compile(r"^#\s*The short name of ([A-Za-z_]+) is ([A-Za-z_]+)\.")
+UTS39_values_regexp = re.compile(r"^#\s*The possible values are:")
+UTS39_value_list_regexp = re.compile(r"^#\s*([A-Za-z_]+(?:\s*,\s*[A-Za-z_]+)*)\s*,?\s*$")
+
+def parse_UTS39_header(pfile):
+    path = UCD_config.UCD_src_dir + "/" + pfile
+    if not os.path.exists(path):
+        raise Exception("%s is missing: copy it from https://www.unicode.org/Public/%s/%s" % (path, UCD_config.UCD_version_string, pfile))
+    (full_name, short_name, values, multi_valued) = (None, None, [], False)
+    lines = open(path).readlines()
+    i = 0
+    while i < len(lines):
+        t = lines[i]
+        i += 1
+        m = UTS39_definition_regexp.match(t)
+        if m:
+            full_name = m.group(1)
+            # The kind of property follows, on the next line.
+            multi_valued = (i < len(lines)) and (UTS39_multi_valued_regexp.match(lines[i]) is not None)
+            continue
+        m = UTS39_short_name_regexp.match(t)
+        if m and m.group(1) == full_name:
+            short_name = m.group(2)
+            continue
+        if UTS39_values_regexp.match(t):
+            while i < len(lines):
+                m = UTS39_value_list_regexp.match(lines[i])
+                if not m: break
+                values += [v.strip() for v in m.group(1).split(',')]
+                i += 1
+        if not UCD_skip.match(t): break   # the end of the header
+    if full_name == None or short_name == None or values == []:
+        raise Exception("%s: no property definition found in the header comments" % path)
+    return (full_name, short_name, values, multi_valued)
 
 #
 #  Property Default Value Specifications

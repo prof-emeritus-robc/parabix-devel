@@ -34,7 +34,7 @@ namespace UCD {
         XIDC, XIDS, XO_NFC, XO_NFD, XO_NFKC, XO_NFKD, emoji,
         emojipresentation, emojimodifier, emojimodifierbase, emojicomponent,
         extendedpictographic, alnum, xdigit, blank, print, word, graph, g,
-        w,
+        w, ID_Status, ID_Type,
         Undefined = -1};
     const std::string & getPropertyEnumName(const property_t);
     const std::string & getPropertyFullName(const property_t);

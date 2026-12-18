@@ -258,7 +258,7 @@ are `\ . ^ $ | ? * + ( ) [ {`. PXRE treats them uniformly:
   own (below, §3.3, §5). A backslash before a letter that forms no PXRE
   escape is an error ("Undefined escape sequence"), inside a bracket
   expression or out, so a PCRE escape that PXRE does not provide (`\z`, `\h`,
-  `\R`, `\K`, `\k<n>`, …) is refused, never read as a letter. A backslash
+  `\K`, `\k<n>`, …) is refused, never read as a letter. A backslash
   before a non-ASCII character is an error too ("Illegal escape sequence"),
   except before a radical character: `\一` is the character 一 itself, not
   its radical set (§3.2).
@@ -289,6 +289,7 @@ Some escapes have a PXRE meaning of their own, or none:
 - `\N` takes braces (`\N{name}`); it is never "any character but newline".
   `.` matches any character of the region, and `[^\n]` excludes a line break
   where a region can hold one.
+- `\R` matches any line break (§6.6).
 
 | Pattern | Flags | Text | Result |
 |---|---|---|---|
@@ -769,8 +770,25 @@ The regions of the tools:
   contents without the enclosing quotes. A quoted field can hold line breaks:
   in the field `"ab⏎cd"`, `b.c` and `b\nc` match, `^cd` does not.
 
-PXRE has no `\R` (§8.1); classes such as `[\n\r\x{85}\x{2028}\x{2029}]`
-match the line breaks within a region.
+**`\R`** matches any line break within a region: CRLF, or one of LF, VT, FF,
+CR, NEL, LS and PS, as UTS #18 RL1.6 recommends. It is
+`\r\n|\r(?!\n)|[\n\v\f\x{85}\x{2028}\x{2029}]`: a CRLF is matched whole and
+never split, so `\R\n` does not match CRLF, as in PCRE, where `\R` is atomic.
+`\R` can match two characters, so it is an error in a bracket expression.
+Where lines are the regions, LF never occurs within one, but the other line
+breaks do (CR alone, VT, FF, NEL, LS, PS) unless `--unicode-lines` is given.
+In the `-z` rows below, the LF that ends the text stays in the region, so a
+text ending in ⟨U+000D⟩ ends in CRLF.
+
+| Pattern | Flags | Text | Result |
+|---|---|---|---|
+| `a\Rb` | | `a`⟨U+000D⟩`b` | match |
+| `a\Rb` | | `a`⟨U+2028⟩`b` | match |
+| `a\Rb` | | `axb` | no match |
+| `a\R$` | `-z` | `a`⟨U+000D⟩ | match |
+| `a\R\n` | `-z` | `a`⟨U+000D⟩ | no match |
+| `a\R{2}$` | `-z` | `a`⟨U+000D⟩ | no match |
+| `[\R]` | | `a` | error |
 
 **Input.**
 
@@ -792,7 +810,7 @@ Level 1 (C1):
 | RL1.3 Subtraction and Intersection | met | `[…&&…]`, `[…--…]` (no symmetric difference) |
 | RL1.4 Simple Word Boundaries | met | `\b` by `\w`, which includes marks (never separated from their base) and ZWJ/ZWNJ |
 | RL1.5 Simple Loose Matches | met | simple case folding; literals, ranges and bracket expressions are closed under case, property classes are not (§6.4) |
-| RL1.6 Line Boundaries | met with `--unicode-lines` | lines end at every line break of RL1.6, CRLF as one (§6.6); no `\R` |
+| RL1.6 Line Boundaries | met with `--unicode-lines` | lines end at every line break of RL1.6, CRLF as one; `\R` matches any of them (§6.6) |
 | RL1.7 Supplementary Code Points | met | code points, never code units |
 
 Level 2 (C2):
@@ -996,7 +1014,7 @@ in O(m·n) time (§1); the others make no sense for matching within regions
 | symmetric difference `~~` | not an operator; `&&` and `--` (§3.3) |
 | `\p{L&}` | `\p{LC}` (§6.1) |
 | named captures and references (`(?<n>…)`, `\k<n>`) | errors; numbered captures and references (§5) |
-| `\h` (horizontal space) and `\R` (any line break) | errors; explicit classes such as `[\t\p{Zs}]` and `\r\n\|[\n\v\f\r\x{85}\x{2028}\x{2029}]` (§6.6) |
+| `\h` (horizontal space) | an error; an explicit class such as `[\t\p{Zs}]` |
 | `\q{…}` strings in classes | an error; an alternation of the class and the strings: `[a-c]\|ch` for `[a-c\q{ch}]` |
 
 ### 8.2 Limitations

@@ -486,6 +486,15 @@ RE * RE_Parser::parseEscapedSet() {
             return re;
         case 'A':
             return parse_permute();
+        case 'R': {
+            // \R, any line break, with CR LF as one and never split
+            // (UTS #18 RL1.6, doc/pxre.md §6.6):
+            //     \r\n | \r(?!\n) | [\n\v\f\x{85}\x{2028}\x{2029}]
+            RE * const CR = makeCC(0x0D);
+            RE * const LF = makeCC(0x0A);
+            RE * const single = makeCC({{0x0A, 0x0C}, {0x85, 0x85}, {0x2028, 0x2029}}, &cc::Unicode);
+            return makeAlt({makeSeq({CR, LF}), makeSeq({CR, makeNegativeLookAheadAssertion(LF)}), single});
+        }
         case '<':
             return makeWordBegin();
         case '>':
@@ -751,6 +760,9 @@ RE * RE_Parser::parse_bracketed_items () {
             else if (accept('|')) items.push_back(parse_permute_class());
             else items.push_back(parse_extended_bracket_expression());
         } else if (accept('\\')) {
+            if (at('R') && isSetEscapeChar('R')) {
+                ParseFailure("\\R is not allowed in a bracket expression: it can match two characters (CR LF).");
+            }
             if (at('N') || !isSetEscapeChar(*mCursor)) items.push_back(range_extend(parse_escaped_char_item()));
             else items.push_back(parseEscapedSet());
         } else {

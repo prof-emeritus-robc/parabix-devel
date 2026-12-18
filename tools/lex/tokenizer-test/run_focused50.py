@@ -223,6 +223,8 @@ def main():
     p.add_argument("--threads", default="1,4")
     p.add_argument("--rounds", type=int, default=3)
     p.add_argument("--iters", type=int, default=5)
+    p.add_argument("--inputs", default="", help="comma list of input file paths (default: the ten files of "
+                   "thesis/eval/inputs50); each input is named by its file name without .txt")
     p.add_argument("--only", default="", help="comma list of input names")
     p.add_argument("--skip-checks", action="store_true")
     p.add_argument("--widths", default="native", help="correctness block widths: native, or e.g. 512,256,128 on x86")
@@ -233,6 +235,10 @@ def main():
     p.add_argument("--round", type=int, default=0, help=argparse.SUPPRESS)
     a = p.parse_args()
     a.output = a.output.resolve(); a.tokenizer = a.tokenizer.resolve()
+    if a.inputs:
+        chosen = {Path(x).stem: Path(x).resolve() for x in a.inputs.split(",") if x}
+        INPUTS.clear()
+        INPUTS.update(chosen)
     if a.worker:
         print(json.dumps(worker(a)))
         return
@@ -268,7 +274,7 @@ def main():
         stem = f"{name}_t{thread}_r{round_no}" if kind == "bench" else f"{name}"
         cmd = [sys.executable, __file__, "--worker", kind, "--name", name, "--thread", str(thread),
                "--round", str(round_no), "--iters", str(a.iters), "--tokenizer", str(a.tokenizer),
-               "--output", str(a.output), "--widths", a.widths, "--id-threads", a.id_threads]
+               "--output", str(a.output), "--widths", a.widths, "--id-threads", a.id_threads, "--inputs", a.inputs]
         r = subprocess.run(cmd, capture_output=True, text=True)
         (a.output / (stem + ".log")).write_text(r.stdout + "\n" + r.stderr)
         if r.returncode:

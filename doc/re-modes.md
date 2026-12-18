@@ -87,7 +87,8 @@ The steps join occurrences only within a region, so the counts in the filtered
 space do not cross region boundaries. The starts and spans are then found from
 these ends by the strategies of §4, which analyze the RE as it was (the
 external stands only in the kernel of the ends); for `P R{n} S`, the spans
-are found in the filtered positions themselves (§4, filtered repetitions). Repetitions within other
+and `P R{m,n} S` with n bounded, the spans are found in the filtered positions
+themselves (§4, filtered repetitions). Repetitions within other
 constructs, and in the kernels of externals, lookahead chains and string
 classes, keep the indexed advances of `compileRep`.
 
@@ -253,27 +254,41 @@ matches of `X`. A fill from each end of `B` to the next end of `B X` is wrong:
 every end of `B` is itself an end of `B X`.
 
 A **filtered repetition** (`planFilteredRepetitionSpans`,
-`filteredRepetitionSpans`) spans `P R{n} S` where the ends filter `R{n}` by
-the occurrences of C (§1.1), with `P E1 C` and `E2 S` each bounded with at
-most 16 lengths in code units. Each match holds n occurrences of C, one per
-iteration, and its last is that of a match of X `E2 S` (X the `FilteredRep_`
-external): the ends of X `S_k`, for each length class `S_k` of `E2 S`, shifted
-back by k. In the filtered positions, the first occurrence of each match is
-the last shifted back by n−1 (`ShiftBack`, a lookahead), and an occurrence
-is followed by another within the match exactly when a first lies at most
-n−2 before it (`FilteredReachKernel`, advances by doubling). The text from
-each such occurrence to the next is in the match (`JoinedOccurrenceSpans`),
-and so are the classes of `P E1 C` ending at a first occurrence and the
-classes `S_k` after a last one. The same set as a reach from the lasts,
-shifted back, would lose the occurrences whose reach runs past the last
-occurrence of the input. The strategy is tried within the factored form where
-a unique prefix has variable length or nothing else applies, and on the whole
-RE where the factored spans are partial, since factoring for spans can hide
-the characteristic subexpression (`(a?bc?){n}` becomes a repetition of an
-alternation of strings). So far, `R{n}` only: for `R{m,n}` the first
-occurrence of a match is m−1 to n−1 before its last, and the span needs the
-farthest first for each last. The starts of the matches are not yet found
-this way.
+`filteredRepetitionSpans`) spans `P R{m,n} S` (n bounded) where the ends
+filter `R{m,n}` by the occurrences of C (§1.1), with `P E1 C` and `E2 S` each
+bounded with at most 16 lengths in code units. A match of k iterations holds
+k occurrences of C, one per iteration; its *last* is that of a match of X
+`E2 S` (X the `FilteredRep_` external): the ends of X `S_k`, for each length
+class `S_k` of `E2 S`, shifted back by k. In the filtered positions, the
+counts split into sub-ranges [a,b] with b ≤ 2a−1 (`[m,2m−1]`, `[2m,4m−1]`, …,
+about log₂(n/m)), and for each (`FilteredRangeKernel`):
+
+- the lasts of the matches of a count in [a,b] are the lasts ANDed with a
+  `FilteredRepetitionKernel` of bounds a,b over the same filtered starts and
+  steps;
+- the *firsts*: for a = b, those lasts shifted back by a−1; else the starts
+  with a last from a−1 to b−1 after them, the steps between all present. This
+  window looks ahead, and a reach computed forward and shifted back would lose
+  the positions whose reach runs past the last occurrence of the input, so it
+  is computed by doubling with lookaheads of real data: `FilteredBackReachStep`
+  carries the lasts within 2^k after each position (the steps between
+  continuous) and the runs of 2^k steps, about log₂ n kernels shared by the
+  sub-ranges, and the window [a−1,b−1] combines two of each;
+- the *joined* occurrences, those followed by another within a match: each
+  occurrence of a match but the last lies within a−2 after its first, or
+  within a−1 before its last (otherwise the match would have at least 2a > b
+  occurrences). So the joined occurrences are the forward reaches of a−2 from
+  the firsts and from the lasts shifted back by a−1, with no pairing of firsts
+  and lasts. For a = b, the second is the first.
+
+The text from each joined occurrence to the next is in a match
+(`JoinedOccurrenceSpans`), and so are the classes of `P E1 C` ending at a
+first occurrence and the classes `S_k` after a last one. The strategy is tried
+within the factored form where a unique prefix has variable length or nothing
+else applies, and on the whole RE where the factored spans are partial, since
+factoring for spans can hide the characteristic subexpression (`(a?bc?){n}`
+becomes a repetition of an alternation of strings). Not covered: unbounded
+`R{m,}`. The starts of the matches are not yet found this way.
 
 **Lookaheads.** Zero-width and one-character bodies are compiled inline.
 Longer bodies become named externals: fixed length (read with Pablo
@@ -449,9 +464,9 @@ ordinary character ([pxre.md](pxre.md) §6.6).
 
 ## 10. Open work
 
-- **Filtered repetitions:** spans of `R{m,n}` with m < n (the farthest first
-  occurrence for each last); starts from the first occurrences (the classes of
-  `P E1 C` ending at them, shifted back), as a strategy of `planMatchStarts`.
+- **Filtered repetitions:** spans of unbounded `R{m,}`; starts from the first
+  occurrences (the classes of `P E1 C` ending at them, shifted back), as a
+  strategy of `planMatchStarts`.
 - **Reversal:** a word-at-a-time `RegionReversal` (its fixed cost now exceeds that
   of the stream count); meeting in the middle beyond capture walks (backward
   matching of a suffix from the ends, for boundaries after items that are not

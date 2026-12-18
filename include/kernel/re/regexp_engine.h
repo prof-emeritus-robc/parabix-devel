@@ -402,6 +402,44 @@ private:
 };
 
 //
+// One doubling step of a backward window over the occurrences, d = 2^k:
+// given reach (a position of targets within [p, p + d - 1], the steps
+// between continuous) and cont (the d steps after p all present), gives them
+// for 2d.  Level 0: reach = the targets, cont = the steps shifted back by 1.
+//
+class FilteredBackReachStep : public pablo::PabloKernel {
+public:
+    FilteredBackReachStep(LLVMTypeSystemInterface & ts, unsigned d, kernel::StreamSet * reach, kernel::StreamSet * cont,
+                          kernel::StreamSet * reach2, kernel::StreamSet * cont2);
+protected:
+    void generatePabloMethod() override;
+private:
+    const unsigned mD;
+};
+
+//
+// The first occurrences of the matches of P R{m,n} S, and the occurrences
+// joined to the next within a match, for the sub-ranges [a,b] (b <= 2a - 1)
+// of [m,n] (see filteredRepetitionSpans).  Inputs: the starts (ends of P E1 C),
+// the lasts (the last occurrences of the matches of the whole range), for
+// each sub-range other than [m,n] its bounded ends (FilteredRepetitionKernel),
+// and if some a < b, the levels of FilteredBackReachStep over the lasts.
+//
+class FilteredRangeKernel : public pablo::PabloKernel {
+public:
+    FilteredRangeKernel(LLVMTypeSystemInterface & ts, std::vector<std::pair<unsigned, unsigned>> ranges,
+                        kernel::StreamSet * starts, kernel::StreamSet * lasts,
+                        std::vector<kernel::StreamSet *> rangeEnds,
+                        std::vector<kernel::StreamSet *> reach, std::vector<kernel::StreamSet *> cont,
+                        kernel::StreamSet * firsts, kernel::StreamSet * joined);
+protected:
+    void generatePabloMethod() override;
+private:
+    const std::vector<std::pair<unsigned, unsigned>> mRanges;
+    const unsigned mLevels;
+};
+
+//
 // The text from just after each marked occurrence of a characteristic
 // subexpression to the next occurrence, inclusive: marks at the last code
 // units of occurrences (a subset of occurrences), each followed by another.
@@ -853,8 +891,14 @@ protected:
     // the ends of P R{lb-1,ub-1} E1 C, bounded by FilteredRepetitionKernel in
     // the positions of the occurrences of C.
     void filteredRepetition(const EndsPlan & plan);
-    // The occurrences of C of each filtered repetition made (by the name of X).
-    std::map<std::string, kernel::StreamSet *> mFilteredOccurrences;
+    // The occurrences of C of each filtered repetition made (by the name of
+    // X), and the starts and steps filtered by them.
+    struct FilteredStreams {
+        kernel::StreamSet * occurrences;
+        kernel::StreamSet * start;
+        kernel::StreamSet * step;
+    };
+    std::map<std::string, FilteredStreams> mFilteredStreams;
 
     // The ends of the matches of an RE (its marks, see grepOffset), as
     // planned (see EndsPlan: with a large repetition of its main sequence
@@ -953,7 +997,7 @@ protected:
     // with positions of code units.
     void lengthClassSpans(const SpanPlan & plan, kernel::StreamSet * spans);
 
-    // The spans of the matches of P R{n} S, R filtered (see SpanPlan).
+    // The spans of the matches of P R{m,n} S, R filtered (see SpanPlan).
     void filteredRepetitionSpans(const SpanPlan & plan, kernel::StreamSet * spans);
 
     // The basis bits of the code units (transposed from a byte stream if

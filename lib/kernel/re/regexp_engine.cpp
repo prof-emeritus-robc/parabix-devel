@@ -2062,6 +2062,138 @@ void FilteredReachKernel::generatePabloMethod() {
     writeOutputStreamSet("reach", std::vector<PabloAST *>{reach});
 }
 
+FilteredBackReachStep::FilteredBackReachStep(LLVMTypeSystemInterface & ts, unsigned d, StreamSet * reach,
+                                             StreamSet * cont, StreamSet * reach2, StreamSet * cont2)
+: PabloKernel(ts, "FilteredBackReach_" + std::to_string(d),
+              {Binding{"reach", reach, FixedRate(1), LookAhead(d)}, Binding{"cont", cont, FixedRate(1), LookAhead(d)}},
+              {Binding{"reach2", reach2}, Binding{"cont2", cont2}}), mD(d) {
+}
+
+void FilteredBackReachStep::generatePabloMethod() {
+    PabloBuilder pb(getEntryScope());
+    PabloAST * const reach = getInputStreamSet("reach")[0];
+    PabloAST * const cont = getInputStreamSet("cont")[0];
+    PabloAST * const reach2 = pb.createOr(reach, pb.createAnd(cont, pb.createLookahead(reach, mD)), "reach2");
+    PabloAST * const cont2 = pb.createAnd(cont, pb.createLookahead(cont, mD), "cont2");
+    writeOutputStreamSet("reach2", std::vector<PabloAST *>{reach2});
+    writeOutputStreamSet("cont2", std::vector<PabloAST *>{cont2});
+}
+
+static unsigned floorLog2(unsigned x) {
+    unsigned k = 0;
+    while ((2u << k) <= x) k++;
+    return k;
+}
+
+static std::string rangesName(const std::vector<std::pair<unsigned, unsigned>> & ranges) {
+    std::string name;
+    for (const auto & r : ranges) name += "_" + std::to_string(r.first) + "-" + std::to_string(r.second);
+    return name;
+}
+
+static Bindings filteredRangeInputs(const std::vector<std::pair<unsigned, unsigned>> & ranges, StreamSet * starts,
+                                    StreamSet * lasts, const std::vector<StreamSet *> & rangeEnds,
+                                    const std::vector<StreamSet *> & reach, const std::vector<StreamSet *> & cont) {
+    const unsigned la = ranges.back().second;
+    Bindings inputs;
+    inputs.emplace_back("starts", starts);
+    inputs.emplace_back("lasts", lasts, FixedRate(1), LookAhead(la));
+    for (unsigned i = 0; i < rangeEnds.size(); i++) {
+        inputs.emplace_back("rangeEnds" + std::to_string(i), rangeEnds[i], FixedRate(1), LookAhead(la));
+    }
+    for (unsigned k = 0; k < reach.size(); k++) {
+        inputs.emplace_back("reach" + std::to_string(k), reach[k], FixedRate(1), LookAhead(la));
+        inputs.emplace_back("cont" + std::to_string(k), cont[k], FixedRate(1), LookAhead(la));
+    }
+    return inputs;
+}
+
+FilteredRangeKernel::FilteredRangeKernel(LLVMTypeSystemInterface & ts, std::vector<std::pair<unsigned, unsigned>> ranges,
+                                         StreamSet * starts, StreamSet * lasts, std::vector<StreamSet *> rangeEnds,
+                                         std::vector<StreamSet *> reach, std::vector<StreamSet *> cont,
+                                         StreamSet * firsts, StreamSet * joined)
+: PabloKernel(ts, "FilteredRange" + rangesName(ranges) + "_e" + std::to_string(rangeEnds.size()) +
+                  "_l" + std::to_string(reach.size()),
+              filteredRangeInputs(ranges, starts, lasts, rangeEnds, reach, cont),
+              {Binding{"firsts", firsts}, Binding{"joined", joined}})
+, mRanges(std::move(ranges)), mLevels(reach.size()) {
+    assert(rangeEnds.size() + 1 >= mRanges.size());
+}
+
+void FilteredRangeKernel::generatePabloMethod() {
+    PabloBuilder pb(getEntryScope());
+    PabloAST * const starts = getInputStreamSet("starts")[0];
+    PabloAST * const lasts = getInputStreamSet("lasts")[0];
+    std::vector<PabloAST *> reach, cont;
+    for (unsigned k = 0; k < mLevels; k++) {
+        reach.push_back(getInputStreamSet("reach" + std::to_string(k))[0]);
+        cont.push_back(getInputStreamSet("cont" + std::to_string(k))[0]);
+    }
+    auto ahead = [&](PabloAST * s, unsigned o) -> PabloAST * {
+        return (o == 0) ? s : pb.createLookahead(s, o);
+    };
+    // The s steps after position p + o all present.
+    auto contAt = [&](unsigned o, unsigned s) -> PabloAST * {
+        if (s == 0) return pb.createOnes();
+        const unsigned k = floorLog2(s);
+        PabloAST * c = ahead(cont[k], o);
+        if (s > (1u << k)) c = pb.createAnd(c, ahead(cont[k], o + s - (1u << k)));
+        return c;
+    };
+    // A last within [p + o, p + o + w], the steps between continuous.
+    auto reachAt = [&](unsigned o, unsigned w) -> PabloAST * {
+        const unsigned k = floorLog2(w + 1);
+        PabloAST * r = ahead(reach[k], o);
+        const unsigned t = w + 1 - (1u << k);
+        if (t > 0) r = pb.createOr(r, pb.createAnd(contAt(o, t), ahead(reach[k], o + t)));
+        return r;
+    };
+    // Forward: the positions within k after a marked one.
+    auto within = [&](PabloAST * marks, unsigned k) -> PabloAST * {
+        if (k == 0) return marks;
+        PabloAST * r = pb.createOr(marks, pb.createAdvance(marks, 1));
+        unsigned i = 1;
+        while ((i * 2) < k) {
+            r = pb.createOr(r, pb.createAdvance(r, i));
+            i *= 2;
+        }
+        if (i < k) r = pb.createOr(r, pb.createAdvance(r, k - i));
+        return r;
+    };
+    PabloAST * firsts = pb.createZeroes();
+    PabloAST * joined = pb.createZeroes();
+    for (unsigned i = 0; i < mRanges.size(); i++) {
+        const unsigned a = mRanges[i].first;
+        const unsigned b = mRanges[i].second;
+        // The lasts of the matches of a count in [a,b].
+        auto lastsAt = [&](unsigned o) -> PabloAST * {
+            PabloAST * l = ahead(lasts, o);
+            if (mRanges.size() > 1) {
+                l = pb.createAnd(l, ahead(getInputStreamSet("rangeEnds" + std::to_string(i))[0], o));
+            }
+            return l;
+        };
+        PabloAST * f = nullptr;
+        if (a == b) {
+            f = lastsAt(a - 1);
+        } else {
+            // A start with a last of the whole range from a - 1 to b - 1 after
+            // it, the steps between continuous: a match of a count in [a,b].
+            f = pb.createAnd(starts, pb.createAnd(contAt(0, a - 1), reachAt(a - 1, b - a)));
+        }
+        firsts = pb.createOr(firsts, f);
+        if (a >= 2) {
+            // Within a match of a count in [a,b] (b <= 2a - 1), each
+            // occurrence but the last is within a - 2 after a first, or within
+            // a - 1 before a last.
+            joined = pb.createOr(joined, within(f, a - 2));
+            if (a != b) joined = pb.createOr(joined, within(lastsAt(a - 1), a - 2));
+        }
+    }
+    writeOutputStreamSet("firsts", std::vector<PabloAST *>{firsts});
+    writeOutputStreamSet("joined", std::vector<PabloAST *>{joined});
+}
+
 JoinedOccurrenceSpans::JoinedOccurrenceSpans(LLVMTypeSystemInterface & ts, StreamSet * marks, StreamSet * occurrences,
                                              StreamSet * spans)
 : PabloKernel(ts, "JoinedOccurrenceSpans", {Binding{"marks", marks}, Binding{"occurrences", occurrences}},
@@ -2268,13 +2400,14 @@ void RE_PipelineBuilder::filteredRepetition(const EndsPlan & plan) {
     compileMatchEnds(*plan.start, start);
     StreamSet * const step = ends(plan.step);
     StreamSet * const bounded = mPB.CreateStreamSet(1);
-    mPB.CreateKernelCall<FilteredRepetitionKernel>(plan.rep->getLB(), plan.rep->getUB(), filtered(occurrences, start),
-                                                   filtered(occurrences, step), bounded);
+    StreamSet * const startF = filtered(occurrences, start);
+    StreamSet * const stepF = filtered(occurrences, step);
+    mPB.CreateKernelCall<FilteredRepetitionKernel>(plan.rep->getLB(), plan.rep->getUB(), startF, stepF, bounded);
     StreamSet * const spread = mPB.CreateStreamSet(1);
     SpreadByMask(mPB, occurrences, bounded, spread);
     RE * const defn = plan.filtered->getDefinition();
     addExternal(name, ExternalStream{ExternalStreamKind::EndIndexed, 0, getLengthRange(defn, mCtxt.mCodeUnitAlphabet), spread});
-    mFilteredOccurrences.emplace(name, occurrences);
+    mFilteredStreams.emplace(name, FilteredStreams{occurrences, startF, stepF});
 }
 
 void RE_PipelineBuilder::compileMatchEnds(const EndsPlan & plan, StreamSet * ends) {
@@ -2934,8 +3067,10 @@ void RE_PipelineBuilder::uniquePrefixSpans(const SpanPlan & plan, StreamSet * sp
 void RE_PipelineBuilder::filteredRepetitionSpans(const SpanPlan & plan, StreamSet * spans) {
     const EndsPlan & ends = plan.ends;
     filteredRepetition(ends);
-    StreamSet * const occurrences = mFilteredOccurrences.at(ends.filtered->getFullName());
-    const unsigned n = static_cast<unsigned>(ends.rep->getLB());
+    const FilteredStreams & fs = mFilteredStreams.at(ends.filtered->getFullName());
+    StreamSet * const occurrences = fs.occurrences;
+    const unsigned m = static_cast<unsigned>(ends.rep->getLB());
+    const unsigned n = static_cast<unsigned>(ends.rep->getUB());
     std::vector<StreamSet *> allSpans;
     // The last occurrences of the matches, and the spans after them.
     std::vector<StreamSet *> lasts;
@@ -2958,24 +3093,45 @@ void RE_PipelineBuilder::filteredRepetitionSpans(const SpanPlan & plan, StreamSe
         last = mPB.CreateStreamSet(1);
         mPB.CreateKernelCall<StreamsMerge>(lasts, last);
     }
-    // In the positions of the occurrences: the first occurrences (n - 1
-    // before a last), and those joined to the next (a last within n - 1
-    // after, that is, a first within n - 2 before: reached forward from the
-    // firsts, as a reach from the lasts shifted back would lose the
-    // positions past the last occurrence of the stream).
+    // In the positions of the occurrences, for the sub-ranges [a,b] of [m,n]
+    // with b <= 2a - 1: the first occurrences of the matches, and those
+    // joined to the next within a match (FilteredRangeKernel).
     StreamSet * const lastF = mPB.CreateStreamSet(1);
     FilterByMask(mPB, occurrences, last, lastF);
-    StreamSet * firstF = lastF;
-    StreamSet * joinedF = nullptr;
-    if (n > 1) {
-        firstF = mPB.CreateStreamSet(1);
-        mPB.CreateKernelCall<ShiftBack>(lastF, firstF, n - 1);
-        joinedF = mPB.CreateStreamSet(1);
-        mPB.CreateKernelCall<FilteredReachKernel>(n - 2, firstF, joinedF);
+    std::vector<std::pair<unsigned, unsigned>> ranges;
+    for (unsigned a = m; a <= n; ) {
+        const unsigned b = std::min(2 * a - 1, n);
+        ranges.emplace_back(a, b);
+        a = b + 1;
     }
+    std::vector<StreamSet *> rangeEnds;
+    if (ranges.size() > 1) {
+        for (const auto & r : ranges) {
+            StreamSet * const e = mPB.CreateStreamSet(1);
+            mPB.CreateKernelCall<FilteredRepetitionKernel>(r.first, r.second, fs.start, fs.step, e);
+            rangeEnds.push_back(e);
+        }
+    }
+    std::vector<StreamSet *> reach, cont;
+    if (m != n) {
+        reach.push_back(lastF);
+        StreamSet * const cont0 = mPB.CreateStreamSet(1);
+        mPB.CreateKernelCall<ShiftBack>(fs.step, cont0, 1);
+        cont.push_back(cont0);
+        for (unsigned d = 1; (2 * d) <= n; d *= 2) {
+            StreamSet * const r2 = mPB.CreateStreamSet(1);
+            StreamSet * const c2 = mPB.CreateStreamSet(1);
+            mPB.CreateKernelCall<FilteredBackReachStep>(d, reach.back(), cont.back(), r2, c2);
+            reach.push_back(r2);
+            cont.push_back(c2);
+        }
+    }
+    StreamSet * const firstF = mPB.CreateStreamSet(1);
+    StreamSet * const joinedF = mPB.CreateStreamSet(1);
+    mPB.CreateKernelCall<FilteredRangeKernel>(ranges, fs.start, lastF, rangeEnds, reach, cont, firstF, joinedF);
     StreamSet * const first = mPB.CreateStreamSet(1);
     SpreadByMask(mPB, occurrences, firstF, first);
-    if (joinedF) {
+    if (n > 1) {
         StreamSet * const joined = mPB.CreateStreamSet(1);
         SpreadByMask(mPB, occurrences, joinedF, joined);
         StreamSet * const span = mPB.CreateStreamSet(1);
@@ -4174,8 +4330,8 @@ static bool planFilteredRepetitionSpans(RE * re, const cc::Alphabet * codeUnitAl
         if (!ends.notFiltered.empty()) why += " (" + ends.notFiltered.front().second + ")";
         return false;
     }
-    if (ends.rep->getLB() != ends.rep->getUB()) {
-        why = "the repetition has a range of counts (so far, R{n} only)";
+    if (ends.rep->getUB() == Rep::UNBOUNDED_REP) {
+        why = "the repetition is unbounded";
         return false;
     }
     LengthClasses startClasses;

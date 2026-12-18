@@ -47,7 +47,8 @@ FILES = {
  # the class in each match; a line crossing a scan stride; the last line
  # ending with a match (its last occurrences are the last of the file).
  'rep.txt': 'x' + 'bbd' * 12 + 'y\n' + 'acb' * 30 + 'q' + 'b' * 80 + '\n' + 'z' * 1500 + 'ac' * 700 + 'zz\n'
-            + 'q' + 'abc' * 40 + 'ab' * 30 + 'q' + 'bc' * 10 + '\n' + 'bdb' * 9 + '\n',
+            + 'q' + 'abc' * 40 + 'ab' * 30 + 'q' + 'bc' * 10 + '\n'
+            + 'x' + 'b' * 25 + 'y ' + 'b' * 40 + 'y x' + 'ac' * 35 + 'y x' + 'ac' * 30 + 'y\n' + 'bdb' * 9 + '\n',
 }
 
 # (arguments, standard output, exit status)
@@ -98,7 +99,15 @@ CASES = [
     (['-o', '-n', 'x+(a|bcd|b{1,2})q', 'star.txt'], b'1:xxxaq\n1:xbcdq\n2:xxbbq\n2:xbq\n', 0),
     (['-o', '-n', 'x+aq|y+bq|x+bcdq', 'star.txt'], b'1:xxxaq\n1:yybq\n1:xbcdq\n', 0),
     (['-filtered-rep-threshold=16', '-o', '-n', '(b|bd){17}', 'rep.txt'],
-     b'1:' + b'bbd' * 12 + b'\n2:' + b'b' * 80 + b'\n5:' + b'bdb' * 9 + b'\n', 0),
+     b'1:' + b'bbd' * 12 + b'\n2:' + b'b' * 80 + b'\n5:' + b'b' * 25 + b'\n5:' + b'b' * 40 + b'\n6:' + b'bdb' * 9 + b'\n', 0),
+    # R{m,n}: the counts of the matches in sub-ranges [a,b], b <= 2a - 1.
+    (['-filtered-rep-threshold=16', '-o', '-n', 'x(b|ac){20,30}y', 'rep.txt'],
+     b'5:x' + b'b' * 25 + b'y\n5:x' + b'ac' * 30 + b'y\n', 0),
+    (['-filtered-rep-threshold=16', '-o', '-n', '(b|ac){20,30}y', 'rep.txt'],
+     b'5:' + b'b' * 25 + b'y\n5:' + b'b' * 30 + b'y\n5:' + b'ac' * 30 + b'y\n5:' + b'ac' * 30 + b'y\n', 0),
+    (['-filtered-rep-threshold=16', '-o', '-n', '(b|bd){10,40}', 'rep.txt'],
+     b'1:' + b'bbd' * 12 + b'\n2:' + b'b' * 80 + b'\n5:' + b'b' * 25 + b'\n5:' + b'b' * 40 + b'\n6:' + b'bdb' * 9 + b'\n', 0),
+    (['-o', '-n', '(b|ac){64,100}', 'rep.txt'], b'2:' + b'b' * 80 + b'\n3:' + b'ac' * 700 + b'\n', 0),
     (['-o', '-n', '(b|ac){70}', 'rep.txt'], b'2:' + b'b' * 80 + b'\n3:' + b'ac' * 700 + b'\n', 0),
     (['-o', '-n', '(a?bc?){64}', 'rep.txt'], b'2:' + b'b' * 80 + b'\n4:' + b'abc' * 40 + b'ab' * 30 + b'\n', 0),
     (['--colors=always', '(a?bc?){64}q', 'rep.txt'],

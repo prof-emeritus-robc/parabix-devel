@@ -17,6 +17,8 @@ namespace kernel { class StreamSet; }
 namespace re { struct LookaheadSegment; struct CaptureWalk; }
 struct ChainForm;
 struct MatchStartsAlternative;
+struct EndsPlan;
+struct SpanPlan;
 namespace cc { class Alphabet; class MultiplexedAlphabet; }
 namespace kernel { class PipelineBuilder; }
 
@@ -215,6 +217,28 @@ std::vector<PreconditionFailure> checkPreconditions(const PreparedRE & prepared,
 //     for the MatchSpans goal, the alternatives with no span algorithm,
 //     unless RE_ModeOptions::partialSpans).
 //
+//
+// A decision of the plan of the engine (see RE_Plan::decisions, and -ShowPlan,
+// which prints the plans of the pipelines built): what is decided (subject:
+// "ends", "starts", "spans", "repetition", ...), for which construct, the
+// strategy chosen ("" if none applies; note adds what it is applied to, or
+// why its result is partial), the strategies tried before it or instead of
+// it, each with why it does not apply (rejected), and the decisions within
+// it (parts).  The pipeline methods carry out the plan as made: the reports
+// of the preconditions (see checkPreconditions) are those of its decisions.
+//
+struct RE_Decision {
+    std::string subject;
+    re::RE * construct = nullptr;
+    std::string strategy;
+    std::string note;
+    std::vector<std::string> rejected;
+    std::vector<RE_Decision> parts;
+};
+
+// The decisions, one per line, indented by their depth.
+std::string decisionReport(const std::vector<RE_Decision> & decisions, unsigned depth = 0);
+
 struct RE_Plan {
     const cc::Alphabet * lengthAlphabet = nullptr;
     const cc::Alphabet * codeUnitAlphabet = nullptr;
@@ -222,6 +246,9 @@ struct RE_Plan {
     unsigned matchOffset = 0;
     bool startsByReversal = false;
     std::vector<PreconditionFailure> failures;
+    // The decisions for the goal (see RE_Decision): the mode, then the ends,
+    // starts or spans of the matches, the repetitions as compiled within them.
+    std::vector<RE_Decision> decisions;
     bool feasible() const {return failures.empty();}
     // "byte", "UTF-8 indexed" or "Unicode indexed".
     std::string modeName() const;
@@ -339,7 +366,7 @@ private:
 //
 // The bounding of a repetition R{lb,ub} (lb >= 1, ub possibly unbounded) with
 // a characteristic subexpression C, R = E1 C E2, in the positions of the
-// matches of C (see RE_PipelineBuilder::filterRepetitions): with the streams
+// matches of C (see EndsPlan in regexp_engine.cpp): with the streams
 // filtered by the matches of C, one position per occurrence of C,
 //   - start marks the occurrences of C ending P E1 C, for the RE P before
 //     the repetition (the first iteration, but for E2);
@@ -788,7 +815,6 @@ protected:
     // failure is fatal.
     re::RE * applyModePasses(re::RE * re, re::RE_Goal goal);
 
-    re::RE * spanFactoring(re::RE * re);
 
     re::RE * processReferences(re::RE * re);
 
@@ -796,24 +822,26 @@ protected:
 
     void compileExternal(re::Name * name);
 
-    // An RE whose main sequence P R{lb,ub} S has a repetition with a
-    // characteristic subexpression C (R = E1 C E2) and a bound of at least
-    // re::FilteredRepetitionThreshold, as X E2 S: X is an external for
-    // P R{lb-1,ub-1} E1 C, bounded by FilteredRepetitionKernel in the
-    // positions of the matches of C (the last such repetition; P is
-    // transformed in turn).  The RE is returned as it is otherwise.
-    re::RE * filterRepetitions(re::RE * re);
+    // The external X of a filtered repetition of an ends plan (see EndsPlan):
+    // the ends of P R{lb-1,ub-1} E1 C, bounded by FilteredRepetitionKernel in
+    // the positions of the occurrences of C.
+    void filteredRepetition(const EndsPlan & plan);
 
-    // The ends of the matches of an RE (its marks, see grepOffset), with its
-    // large repetitions bounded by filterRepetitions: for every goal, the
-    // kernels that mark the ends of the matches of the RE or of a part of it
-    // that begins a match (its alternatives, length classes, a unique prefix
-    // with its suffix), before the starts or spans are found from them.
-    void compileMatchEnds(re::RE * re, kernel::StreamSet * ends);
+    // The ends of the matches of an RE (its marks, see grepOffset), as
+    // planned (see EndsPlan: with a large repetition of its main sequence
+    // filtered): for every goal, the kernels that mark the ends of the
+    // matches of the RE or of a part of it that begins a match (its
+    // alternatives, length classes, a unique prefix with its suffix), before
+    // the starts or spans are found from them.
+    void compileMatchEnds(const EndsPlan & plan, kernel::StreamSet * ends);
+
+    // With -ShowPlan, the decisions of a pipeline (see RE_Decision).
+    void showPlan(re::RE_Goal goal, const std::vector<RE_Decision> & decisions);
 
     void compileProperty(re::PropertyExpression * pe);
 
-    void getSpan(re::RE * re, kernel::StreamSet * spans);
+    // The spans of the matches of an RE as factored for spans, as planned.
+    void getSpan(const SpanPlan & plan, kernel::StreamSet * spans);
 
     // The starts of the matches of a prepared RE (with its externals
     // compiled): stream marks, for each start position s of a match, the
@@ -858,7 +886,7 @@ protected:
 
     // The starts of the matches of a prepared RE as compiled (after the mode
     // passes, see matchStartsPipeline).
-    void compileStarts(re::RE * re, kernel::StreamSet * starts);
+    void compileStarts(const std::vector<MatchStartsAlternative> & plan, kernel::StreamSet * starts);
     // The starts of the matches of an RE (prepared with the MatchStarts goal)
     // by reversal: the ends of the matches of the reversed RE in the regions
     // reversed in place (kernel::RegionReversal, with the region follows and
@@ -873,31 +901,28 @@ protected:
     void alternativeStarts(const MatchStartsAlternative & a, kernel::StreamSet * out);
 
     // The starts of the matches of an RE of fixed length (in code units).
-    void fixedLengthStarts(re::RE * re, int length, kernel::StreamSet * out);
+    void fixedLengthStarts(re::RE * re, int length, const EndsPlan & ends, kernel::StreamSet * out);
 
     // The spans of the matches of an RE that is a chain (with no star
     // segment required), possibly followed by final stars, each of a class
     // or of a string class (with a lower bound of 1 only for the first; the
-    // chain may then be empty).  Returns false if the RE is not of this
-    // form, or positions are not code units.
-    bool chainSpans(re::RE * re, kernel::StreamSet * spans);
+    // chain may then be empty), with positions of code units.
+    void chainSpans(re::RE * re, kernel::StreamSet * spans);
 
     // The spans of the matches of an RE with a unique prefix (see
     // ParseUniquePrefix), from each match of the prefix that begins a match
-    // to the longest end before the next (LongestSpan).  Returns false if
-    // the RE has no unique prefix.
-    bool uniquePrefixSpans(re::RE * re, kernel::StreamSet * spans);
+    // to the longest end before the next (LongestSpan).
+    void uniquePrefixSpans(const SpanPlan & plan, kernel::StreamSet * spans);
 
     // The spans of the matches of a sequence B X whose maximal nullable suffix
     // X is prefix-closed (see prefixClosedExtension), as the spans of B with
-    // the ends of B X.  Returns false if the RE is not of this form.
-    bool nullableExtensionSpans(re::RE * re, kernel::StreamSet * spans);
+    // the ends of B X.
+    void nullableExtensionSpans(const SpanPlan & plan, kernel::StreamSet * spans);
 
     // The spans of the matches of a bounded RE, as the union of the spans of
-    // its matches of each length (see lengthClasses), each a fixed-length RE.
-    // Returns false if the RE has no such classes, or positions are not code
-    // units.
-    bool lengthClassSpans(re::RE * re, kernel::StreamSet * spans);
+    // its matches of each length (see lengthClasses), each a fixed-length RE,
+    // with positions of code units.
+    void lengthClassSpans(const SpanPlan & plan, kernel::StreamSet * spans);
 
     // The basis bits of the code units (transposed from a byte stream if
     // needed), for CC kernels.  With a multiplexed context, the basis of

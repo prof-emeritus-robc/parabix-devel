@@ -41,13 +41,13 @@ the overall flow.
    mark sits at the last code unit of a match (or one past it, `grepOffset`).
    The kernels that mark the ends of matches (`compileMatchEnds`, for every
    goal) first bound a large repetition of the main sequence in a space of its
-   own (`filterRepetitions`, §1.1).
+   own (`EndsPlan`, §1.1).
 6. **Goal-specific stages**: spans, starts, selection and replacement (§3).
 
-Unsupported constructs are found by `checkPreconditions` before any kernel is
-built, and reported (`preconditionReport`); the pipeline methods treat a
-failure as fatal, and clients such as xlit check first and choose another
-implementation.
+The strategies of stages 5 and 6 are decided by a plan (§1.2) before any
+kernel is built. Unsupported constructs are found by `checkPreconditions`, and
+reported (`preconditionReport`); the pipeline methods treat a failure as fatal,
+and clients such as xlit check first and choose another implementation.
 
 ### 1.1 Bounded repetitions
 
@@ -65,8 +65,8 @@ the occurrences of C; others are expanded.
 Where the ends of the matches of an RE are marked (`compileMatchEnds`: for
 MatchEnds, the RE; for MatchSpans and MatchStarts, the RE and the parts that
 their strategies match to their ends, length classes or a unique prefix with
-its suffix; for SearchReplace, the ends selected), `filterRepetitions` takes
-the last repetition of the main sequence `P R{m,n} S` with such a C (m ≥ 1, not a
+its suffix; for SearchReplace, the ends selected), the plan of the ends
+(`planEnds`) takes the last repetition of the main sequence `P R{m,n} S` with such a C (m ≥ 1, not a
 single code unit) whose bound (n, or m if unbounded) is at least
 `--filtered-rep-threshold` (default 64; 0 turns it off, as does
 `-DisableLog2BoundedRepetition`), and bounds it in the positions of the
@@ -89,6 +89,38 @@ these ends by the strategies of §4, which analyze the RE as it was (the
 external stands only in the kernel of the ends). Repetitions within other
 constructs, and in the kernels of externals, lookahead chains and string
 classes, keep the indexed advances of `compileRep`.
+
+### 1.2 The plan
+
+After the mode passes, the strategies are decided from the RE as compiled,
+without building kernels, and the pipeline methods carry out the decisions as
+made (`regexp_engine.cpp`):
+
+- `planEnds` (`EndsPlan`): the ends of an RE, with a filtered repetition
+  (§1.1) or as one `RE_Kernel`, and the large repetitions not filtered, with
+  why;
+- `planMatchStarts` (`MatchStartsAlternative`): for each alternative, the
+  starts strategy (§4), with the ends plans it needs, and the strategies
+  rejected before it; the alternatives with none (`UnsupportedStarts`);
+- `planMatchSpans` and `planSpan` (`SpanPlan`): the span algorithm of each
+  alternative of the RE as factored for spans, whether its spans are exact
+  (else partial, and why), and the ends plans it needs;
+- `re::repetitionForm`: the form in which `compileRep` compiles each
+  repetition (expansion for small bounds, log₂ over code units, characters
+  or a characteristic subexpression, or expansion in groups), with why the
+  log₂ forms do not apply; `compileRep` itself follows it.
+
+The same planning functions give the precondition failures
+(`ModeTransformation::failures`: a starts alternative with no strategy, a
+partial span, each with the reasons its strategies were rejected) and the
+decisions of `planRE` (`RE_Plan::decisions`, `RE_Decision`: subject,
+strategy, construct, the strategies rejected and why, and the decisions within
+it). `-ShowPlan` prints the decisions of each pipeline as it is built: its
+mode and goal, then its ends, starts or spans, with the repetitions of each
+RE kernel. The externals (lookaheads, properties, classes) are still decided
+as they are compiled (`compileExternal`), and the plans of a search and
+replace beyond its starts and ends (`planCaptureWalk`, `planReferences`) are
+not yet decisions of the plan.
 
 ## 2. Indexing modes
 

@@ -22,7 +22,9 @@ static cl::alias IgnoreCaseAlias("ignore-case", cl::desc("Alias for -i"), cl::al
 static cl::bits<RE_PrintFlags>
     PrintOptions(cl::desc("Regular expression passes to print"),
                  cl::values(clEnumVal(ShowREs, "Show parsed regular expressions and transformations that change them"),
-                            clEnumVal(ShowAllREs, "Print all regular expression passes")), cl::cat(codegen::JIT_InfoOptions));
+                            clEnumVal(ShowAllREs, "Print all regular expression passes"),
+                            clEnumVal(ShowPlan, "Show the plan of the regular expression engine for each pipeline: "
+                                      "the strategies chosen, and why others do not apply")), cl::cat(codegen::JIT_InfoOptions));
 
 static cl::bits<RE_AlgorithmFlags>
     AlgorithmOptions(cl::values(clEnumVal(DisableLog2BoundedRepetition, "disable log2 optimizations for bounded repetition of bytes"),

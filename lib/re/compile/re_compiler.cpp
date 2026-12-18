@@ -639,7 +639,11 @@ static RE * stringsAsSeqs(RE * re) {
     return re;
 }
 
-bool CharacteristicSubexpressionAnalysis(RE * repeated, RE * &E1, RE * &C, RE * &E2) {
+bool CharacteristicSubexpressionAnalysis(RE * repeated, RE * &E1, RE * &C, RE * &E2, std::string * why) {
+    auto fail = [&](const char * reason) {
+        if (why) *why = reason;
+        return false;
+    };
     repeated = stringsAsSeqs(repeated);
     // The search for occurrences of C compares CCs, which is meaningful only
     // within one alphabet (e.g. not between a Unicode CC, the definition of a
@@ -647,7 +651,7 @@ bool CharacteristicSubexpressionAnalysis(RE * repeated, RE * &E1, RE * &C, RE * 
     // unit CCs).
     std::set<const cc::Alphabet *> alphabets;
     collectAlphabets(repeated, alphabets);
-    if (alphabets.size() > 1) return false;
+    if (alphabets.size() > 1) return fail("classes of more than one alphabet");
     if (isa<CC>(repeated)) {
         E1 = makeSeq();
         E2 = makeSeq();
@@ -688,7 +692,7 @@ bool CharacteristicSubexpressionAnalysis(RE * repeated, RE * &E1, RE * &C, RE * 
             }
             i = j+1;
         }
-        return false;
+        return fail("no sequence of classes occurs exactly once in each iteration");
     }
     if (Alt * alt = dyn_cast<Alt>(repeated)) {
         // An alternation C1 T1 | C2 T2 | ... whose alternatives each begin with
@@ -705,20 +709,22 @@ bool CharacteristicSubexpressionAnalysis(RE * repeated, RE * &E1, RE * &C, RE * 
             RE * first = a;
             RE * rest = makeSeq();
             if (Seq * s = dyn_cast<Seq>(a)) {
-                if (s->empty()) return false;
+                if (s->empty()) return fail("an alternative is empty");
                 first = s->front();
                 rest = makeSeq(s->begin() + 1, s->end());
             }
             CC * cc = definedCC(first);
-            if (cc == nullptr) return false;
+            if (cc == nullptr) return fail("an alternative does not begin with a class");
             F = (F == nullptr) ? cc : makeCC(F, cc);
             firsts.push_back(first);
             rests.push_back(rest);
         }
-        if (F == nullptr) return false;
+        if (F == nullptr) return fail("an empty alternation");
         std::vector<CC *> F_seq{F};
         for (RE * rest : rests) {
-            if (CC_Sequence_Search(F_seq, rest) != 0) return false;
+            if (CC_Sequence_Search(F_seq, rest) != 0) {
+                return fail("the classes beginning the alternatives also occur after them");
+            }
         }
         std::vector<RE *> continuations;
         for (unsigned i = 0; i < firsts.size(); i++) {
@@ -729,12 +735,50 @@ bool CharacteristicSubexpressionAnalysis(RE * repeated, RE * &E1, RE * &C, RE * 
         E2 = makeAlt(continuations.begin(), continuations.end());
         return true;
     }
-    return false;
+    return fail("not a class, a sequence or an alternation");
+}
+
+const char * repetitionFormName(RepetitionForm form) {
+    switch (form) {
+        case RepetitionForm::SmallExpansion: return "expansion (small bounds)";
+        case RepetitionForm::CodeUnitLog2: return "log2 of code units";
+        case RepetitionForm::IndexedLog2: return "log2 of characters (indexed advances)";
+        case RepetitionForm::CharacteristicLog2: return "log2 by a characteristic subexpression (indexed advances)";
+        case RepetitionForm::Expansion: return "expansion (in groups)";
+    }
+    return "";
+}
+
+RepetitionForm repetitionForm(int lb, int ub, RE * repeated, const cc::Alphabet * codeUnitAlphabet,
+                              const cc::Alphabet * indexingAlphabet, std::vector<std::string> & rejected) {
+    if (((lb <= 2) && (ub == Rep::UNBOUNDED_REP)) || ((ub != Rep::UNBOUNDED_REP) && (ub <= 2))) {
+        return RepetitionForm::SmallExpansion;
+    }
+    // (A lower bound of 0 is compiled as the alternative of a lower bound of 1.)
+    if (AlgorithmOptionIsSet(DisableLog2BoundedRepetition)) {
+        rejected.push_back("log2: disabled (-DisableLog2BoundedRepetition)");
+        return RepetitionForm::Expansion;
+    }
+    const auto lengths = getLengthRange(repeated, codeUnitAlphabet);
+    if ((lengths.first == 1) && (lengths.second == 1)) return RepetitionForm::CodeUnitLog2;
+    rejected.push_back("log2 of code units: not a single code unit");
+    if (indexingAlphabet) {
+        const auto chars = getLengthRange(repeated, indexingAlphabet);
+        if ((chars.first == 1) && (chars.second == 1)) return RepetitionForm::IndexedLog2;
+        rejected.push_back("log2 of characters: not a single character");
+    }
+    RE * E1; RE * C; RE * E2;
+    std::string why;
+    if (CharacteristicSubexpressionAnalysis(repeated, E1, C, E2, &why)) return RepetitionForm::CharacteristicLog2;
+    rejected.push_back("log2 by a characteristic subexpression: " + why);
+    return RepetitionForm::Expansion;
 }
 
 Marker RE_Block_Compiler::compileRep(int lb, int ub, RE * repeated, Marker marker) {
+    // The form is that of the plan of the engine (see repetitionForm).
+    std::vector<std::string> rejected;
+    const RepetitionForm form = repetitionForm(lb, ub, repeated, mMain.mCodeUnitAlphabet, mMain.mIndexingAlphabet, rejected);
     // Always handle cases with small lower bound and no upper bound by expansion.
-    //llvm::errs() << "compileRep(" << Printer_RE::PrintRE(repeated) << ", " << lb << ", " << ub << ")\n";
     if ((lb <= 2) && (ub == Rep::UNBOUNDED_REP)) {
         Marker at_lb = expandLowerBound(repeated, lb, marker, IfInsertionGap);
         return processUnboundedRep(repeated, at_lb);
@@ -751,13 +795,10 @@ Marker RE_Block_Compiler::compileRep(int lb, int ub, RE * repeated, Marker marke
         AlignMarkers(marker, at_least_one);
         return Marker(mPB.createOr(marker.stream(), at_least_one.stream(), "none_or_1+"), at_least_one.position());
     }
-    if (LLVM_LIKELY(!AlgorithmOptionIsSet(DisableLog2BoundedRepetition))) {
-        // Check for a regular expression that satisfies on of the special conditions that
-        // allow implementation using the log2 technique.
+    if (form != RepetitionForm::Expansion) {
         auto lengths = getLengthRange(repeated, mMain.mCodeUnitAlphabet);
-        //llvm::errs() << "getLengthRange(repeated, mMain.mCodeUnitAlphabet) = " << lengths.first << ", " << lengths.second << "\n";
         int rpt = lb;
-        if ((lengths.first == 1) && (lengths.second == 1)) {
+        if (form == RepetitionForm::CodeUnitLog2) {
             PabloAST * cc = compile(repeated).stream();
             if (lb > 0) {
                 PabloAST * cc_lb = consecutive_matches(cc, 1, rpt, lengths.first, nullptr, IfInsertionGap);
@@ -786,10 +827,8 @@ Marker RE_Block_Compiler::compileRep(int lb, int ub, RE * repeated, Marker marke
             }
             return marker;
         }
-        if (mMain.mIndexingAlphabet) {
-            auto lengths = getLengthRange(repeated, mMain.mIndexingAlphabet);
-            //llvm::errs() << "getLengthRange(repeated, getIndexingAlphabet) = " << lengths.first << ", " << lengths.second << "\n";
-            if ((lengths.first == 1) && (lengths.second == 1)) {
+        if (form == RepetitionForm::IndexedLog2) {
+            {
                 PabloAST * cc = compile(repeated).stream();
                 PabloAST * cursor = marker.stream();
                 if (marker.position() != Position::AtEnd) {
@@ -822,7 +861,7 @@ Marker RE_Block_Compiler::compileRep(int lb, int ub, RE * repeated, Marker marke
         RE * C;
         RE * E1;
         RE * E2;
-        if (CharacteristicSubexpressionAnalysis(repeated, E1, C, E2)) {
+        if ((form == RepetitionForm::CharacteristicLog2) && CharacteristicSubexpressionAnalysis(repeated, E1, C, E2)) {
             //llvm::errs() << "E1 = " << Printer_RE::PrintRE(E1) << "\n";
             //llvm::errs() << "C = " << Printer_RE::PrintRE(C) << "\n";
             //llvm::errs() << "E2 = " << Printer_RE::PrintRE(E2) << "\n";

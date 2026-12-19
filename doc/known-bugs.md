@@ -62,6 +62,19 @@ An entry is removed when its bug is fixed; the fixing commit says so.
   *Last confirmed:* 2026-12-13, build23 at `282d15093` and a build of
   `ad0a0e79f` (before the Boost replacements).
 
+## Regular expression engine
+
+- **The kernel of `\b{g}` has a name that varies between runs.** With
+  `icgrep -PrintPipelineGraph -c '\b{g}x' <file>`, the RE kernel of the
+  grapheme boundary (`RE-R!4x1:...`, compiled over the multiplexed classes
+  `b_mpx_*`) is named `RE-R!4x1:1321a91b...` in some runs and
+  `RE-R!4x1:9d7e2a28...` in others, about equally often, with the same
+  output. Something in building that RE (probably the multiplexed partition
+  of its classes) depends on the order of pointers. Each name gets its own
+  object-cache entry, so a run may recompile a kernel that is already cached.
+  Found 2026-12-18 while comparing pipeline graphs; it is in `8b499c508`.
+  *Last confirmed:* 2026-12-18.
+
 ## xlit
 
 - **`--capture-strings=0` within a global filter adds a gemination mark in

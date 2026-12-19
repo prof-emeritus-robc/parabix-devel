@@ -120,20 +120,31 @@ decisions of `planRE` (`RE_Plan::decisions`, `RE_Decision`: subject,
 strategy, construct, the strategies rejected and why, and the decisions within
 it). `-ShowPlan` prints the decisions of each pipeline as it is built: its
 mode and goal, then its ends, starts or spans, with the repetitions of each
-RE kernel, and the lookaheads named as externals.
+RE kernel, the captures and references of a search and replace, and the
+externals.
 
 - `planLookahead` (`LookaheadPlan`): for each lookahead of more than zero
   length named by `LookAheadNamer` or `ReversedLookaheadNamer`, the strategy
   for the starts of the matches of its asserted RE (fixed length, a unique
   prefix, a lookahead chain, a filtered repetition in place of reversal, or
   reversal), carried out by `compileExternal`
-  and `lookaheadStarts`; `lookaheadDecisions` reports them, nested ones
-  included, after the decisions of the goal.
-
-The other externals (properties, classes) are still decided as they are
-compiled (`compileExternal`), and the plans of a search and replace beyond its
-starts and ends (`planCaptureWalk`, `planReferences`) are not yet decisions of
-the plan.
+  and `lookaheadStarts`;
+- `planExternal` (`ExternalPlan`): for each name read by the RE compiler as a
+  stream of its own, how it is computed: given by the client, a class of
+  characters of several UTF-8 lengths or a string class (named by the mode
+  passes and computed in `applyModePasses`), a filtered repetition (§1.1), a
+  back reference at a fixed distance (`processReferences`), a codepoint or
+  boundary property (`compileProperty`), a lookahead (`LookaheadPlan`), or
+  else the ends of one RE kernel (zero width, of fixed length, or
+  end-indexed); `compileExternal` follows it, and `externalDecisions` reports
+  the externals, nested ones included, after the decisions of the goal;
+- `SearchReplacePlan` (§6): the replacement as literal pieces around
+  references, the capture walk for the captures referred to
+  (`re::planCaptureWalk`) and the captures moved back (`planReferences`),
+  each with why it does not apply; the preconditions of a search and replace,
+  its `-ShowPlan` decisions (the steps of the walk, the boundaries of each
+  capture, the rotations) and `replaceMatches` and `captureSpansPipeline`
+  all use it.
 
 ## 2. Indexing modes
 

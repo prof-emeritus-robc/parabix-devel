@@ -1997,6 +1997,95 @@ static LookaheadPlan planLookaheadDefinition(Name * n, const cc::Alphabet * leng
     return plan;
 }
 
+// The plan of an external: a name read by the RE compiler as a stream of
+// its own (see ExternalStream), computed by the first that applies:
+//   Client:      given by the client (no definition, see
+//                RE_context::externals);
+//   Class:       a class named by VariableLengthCCNamer (of characters of
+//                several UTF-8 lengths), by CharClassesKernel (see
+//                applyModePasses);
+//   StringClass: a repetition of a string class named by StringClassRepNamer:
+//                the fill, starts and ends of the class (StringClassKernel);
+//   FilteredRepetition: a repetition filtered by the occurrences of its
+//                characteristic subexpression (see filteredRepetition and
+//                planEnds);
+//   Reference:   a back reference to a capture of fixed length at a fixed
+//                distance (see processReferences);
+//   Property, Boundary: a codepoint property (of length 1) or a boundary
+//                property (zero width), see compileProperty;
+//   Lookahead:   a lookahead of nonzero maximum length (see LookaheadPlan);
+//   Kernel:      the ends of the definition by one RE kernel: zero width, of
+//                fixed length (counted in characters in the UTF-8 indexed
+//                mode, see fixedCharacters) or end-indexed.
+// (The externals of Class, StringClass, FilteredRepetition and Reference are
+// computed before they are read; if not, they are computed as by Kernel.)
+enum class ExternalStrategy {Client, Class, StringClass, FilteredRepetition, Reference, Property, Boundary, Lookahead,
+                             Kernel};
+
+static const std::string FilteredRepetitionPrefix = "FilteredRep_";
+
+// The names of the externals computed by the mode passes (see applyModePasses).
+struct ModeExternals {
+    std::set<std::string> classes;
+    std::set<std::string> stringClasses;
+};
+
+struct ExternalPlan {
+    Name * name = nullptr;
+    ExternalStrategy strategy = ExternalStrategy::Kernel;
+    LookaheadPlan lookahead;                // Lookahead
+    // Kernel (and the strategies computed before): the lengths of the
+    // matches (in code units, or in characters), and the offset of the marks.
+    std::pair<int, int> length{0, 0};
+    bool characters = false;
+    unsigned offset = 0;
+};
+
+// indexed: with an index stream (the UTF-8 indexed mode).
+static ExternalPlan planExternal(Name * n, const ModeExternals & named, const cc::Alphabet * lengthAlphabet,
+                                 const cc::Alphabet * codeUnitAlphabet, bool indexed) {
+    ExternalPlan plan;
+    plan.name = n;
+    RE * const defn = n->getDefinition();
+    if (defn == nullptr) {
+        plan.strategy = ExternalStrategy::Client;
+        return plan;
+    }
+    const std::string name = n->getFullName();
+    if (PropertyExpression * pe = dyn_cast<PropertyExpression>(defn)) {
+        plan.strategy = (pe->getKind() == PropertyExpression::Kind::Codepoint) ? ExternalStrategy::Property
+                                                                              : ExternalStrategy::Boundary;
+        plan.length = (plan.strategy == ExternalStrategy::Property) ? std::make_pair(1, 1) : std::make_pair(0, 0);
+        return plan;
+    }
+    if (isLookaheadExternal(n, lengthAlphabet)) {
+        plan.strategy = ExternalStrategy::Lookahead;
+        plan.lookahead = planLookahead(n, lengthAlphabet, codeUnitAlphabet);
+        plan.length = plan.lookahead.length;
+        return plan;
+    }
+    if (named.classes.count(name)) {
+        plan.strategy = ExternalStrategy::Class;
+    } else if (named.stringClasses.count(name)) {
+        plan.strategy = ExternalStrategy::StringClass;
+    } else if (name.compare(0, FilteredRepetitionPrefix.size(), FilteredRepetitionPrefix) == 0) {
+        plan.strategy = ExternalStrategy::FilteredRepetition;
+    } else if (isa<Reference>(defn)) {
+        plan.strategy = ExternalStrategy::Reference;
+    }
+    plan.offset = grepOffset(defn, indexed);
+    plan.length = getLengthRange(defn, codeUnitAlphabet);
+    const auto & r = plan.length;
+    if ((r.first == r.second) && (r.second > 1) && (codeUnitAlphabet == &cc::UTF8) && indexed) {
+        const int characters = fixedCharacters(defn);
+        if (characters > 0) {
+            plan.length = std::make_pair(characters, characters);
+            plan.characters = true;
+        }
+    }
+    return plan;
+}
+
 void RE_PipelineBuilder::compileExternal(Name * n) {
     auto name = n->getFullName();
     auto f = mCtxt.mExternals.find(name);
@@ -2007,10 +2096,6 @@ void RE_PipelineBuilder::compileExternal(Name * n) {
     RE * defn = n->getDefinition();
     if (defn == nullptr) {
         llvm::report_fatal_error("RE_PipelineBuilder: Name is undefined.");
-    }
-    if (PropertyExpression * pe = dyn_cast<PropertyExpression>(defn)) {
-        compileProperty(pe);
-        return;
     }
     //  A positive lookaround is a context, compiled without the text mask (see
     //  RE_context::textMask); the starts of a negative lookahead of variable
@@ -2029,25 +2114,28 @@ void RE_PipelineBuilder::compileExternal(Name * n) {
             llvm::report_fatal_error("RE_PipelineBuilder: a negative lookahead of variable length within a text mask");
         }
     }
-    const bool lookahead = isLookaheadExternal(n, mCtxt.mLengthAlphabet);
-    const LookaheadPlan plan = lookahead ? planLookahead(n, mCtxt.mLengthAlphabet, mCtxt.mCodeUnitAlphabet)
-                                         : LookaheadPlan{};
+    const ModeExternals named{mNamedClasses, mNamedStringClasses};
+    const ExternalPlan ext = planExternal(n, named, mCtxt.mLengthAlphabet, mCtxt.mCodeUnitAlphabet,
+                                          mCtxt.mIndexStream != nullptr);
+    if ((ext.strategy == ExternalStrategy::Property) || (ext.strategy == ExternalStrategy::Boundary)) {
+        compileProperty(cast<PropertyExpression>(defn));
+        return;
+    }
+    const bool lookahead = (ext.strategy == ExternalStrategy::Lookahead);
+    const LookaheadPlan & plan = ext.lookahead;
     if (lookahead && (plan.strategy == LookaheadStrategy::Reversal)) {
         // A lookahead matched by reversal (see ReversedLookaheadNamer): the
         // starts of the matches of its asserted RE, at their first characters.
-        Assertion * const a = plan.assertion;
         StreamSet * const starts = mPB.CreateStreamSet(1);
-        reversedStarts(a->getAsserted(), starts);
-        const auto r = getLengthRange(a->getAsserted(), mCtxt.mLengthAlphabet);
-        addExternal(name, ExternalStream{ExternalStreamKind::StartIndexed, 1, r, starts,
-                                         a->getSense() == Assertion::Sense::Negative});
+        reversedStarts(plan.asserted, starts);
+        addExternal(name, ExternalStream{ExternalStreamKind::StartIndexed, 1, plan.length, starts, plan.negated});
         return;
     }
     //
     // The defining expression can now be compiled.  In most cases,
     // a single RE_Kernel can be used.   However, for lookahead
     // assertions (other than zero-width ones), the starts of the matches
-    // of the asserted expression are needed (see matchStartPipeline).
+    // of the asserted expression are needed (see lookaheadStarts).
     //  Need to compile this defn.   Make sure all referenced externals
     //  are compiled first: for a lookahead chain, those of the kernels of its
     //  segments, as they are made (see chainMatchStarts), as the chain may
@@ -2055,24 +2143,17 @@ void RE_PipelineBuilder::compileExternal(Name * n) {
     //  before the end of the text).
     const bool chain = lookahead && (plan.strategy == LookaheadStrategy::Chain);
     if (!chain) prepareExternals(defn);
-    unsigned offset = grepOffset(defn, mCtxt.mIndexStream != nullptr);
     if (!lookahead) {
         // Not a lookahead; compile using a single kernel call.
         StreamSet * extStrm = mPB.CreateStreamSet(1);
         mPB.CreateKernelFamilyCall<RE_Kernel>(mCtxt, defn, extStrm);
-        auto r = getLengthRange(defn, mCtxt.mCodeUnitAlphabet);
-        // In the UTF-8 indexed mode, the RE compiler counts the length of a
-        // fixed-length external in characters (index positions).
-        if ((r.first == r.second) && (r.second > 1) && (mCtxt.mCodeUnitAlphabet == &cc::UTF8) && (mCtxt.mIndexStream != nullptr)) {
-            const int characters = fixedCharacters(defn);
-            if (characters > 0) r = std::make_pair(characters, characters);
-        }
+        const auto r = ext.length;
         if (r.second == 0) {
             addExternal(name, ExternalStream{ExternalStreamKind::ZeroWidth, 1, r, extStrm});
         } else if (r.first == r.second) {
-            addExternal(name, ExternalStream{ExternalStreamKind::FixedLength, offset, r, extStrm});
+            addExternal(name, ExternalStream{ExternalStreamKind::FixedLength, ext.offset, r, extStrm});
         } else {
-            addExternal(name, ExternalStream{ExternalStreamKind::EndIndexed, offset, r, extStrm});
+            addExternal(name, ExternalStream{ExternalStreamKind::EndIndexed, ext.offset, r, extStrm});
         }
     } else {
         // The external stream marks where the positive lookahead holds, for
@@ -2423,7 +2504,7 @@ static EndsPlan planEnds(RE * re, const cc::Alphabet * codeUnitAlphabet) {
         plan.E1 = E1;
         plan.E2 = E2;
         plan.step = makeSeq({C, E2, E1, C});
-        plan.filtered = makeName("FilteredRep_" + Kernel::getStringHash(Printer_RE::PrintRE(defn)), defn);
+        plan.filtered = makeName(FilteredRepetitionPrefix + Kernel::getStringHash(Printer_RE::PrintRE(defn)), defn);
         plan.start = std::make_shared<EndsPlan>(planEnds(makeSeq({P, E1, C}), codeUnitAlphabet));
         std::vector<RE *> rest{plan.filtered, E2};
         rest.insert(rest.end(), items.begin() + k + 1, items.end());
@@ -2599,10 +2680,67 @@ static const char * lookaheadStrategyName(LookaheadStrategy s) {
     return "";
 }
 
-// The decisions for the lookaheads of an RE named as externals (see
-// LookaheadPlan), within the definitions of its names too, by name.
-static std::vector<RE_Decision> lookaheadDecisions(RE * re, const cc::Alphabet * lengthAlphabet,
-                                                   const cc::Alphabet * codeUnitAlphabet) {
+// The decision for a lookahead named as an external (see LookaheadPlan).
+static RE_Decision lookaheadDecision(const LookaheadPlan & plan, const cc::Alphabet * codeUnitAlphabet,
+                                     const cc::Alphabet * indexingAlphabet) {
+    RE_Decision d;
+    d.subject = plan.negated ? "negative lookahead" : "lookahead";
+    d.construct = plan.assertion;
+    d.strategy = plan.unsupported.empty() ? lookaheadStrategyName(plan.strategy) : "";
+    if (plan.strategy == LookaheadStrategy::UniquePrefix) d.note = "prefix " + Printer_RE::PrintRE(plan.prefixName);
+    d.rejected = plan.rejected;
+    if (!plan.unsupported.empty()) d.rejected.push_back(plan.unsupported);
+    if ((plan.strategy == LookaheadStrategy::FixedLength) || (plan.strategy == LookaheadStrategy::UniquePrefix)) {
+        EndsPlan ends;
+        ends.re = ends.compiled = plan.asserted;
+        d.parts.push_back(endsDecision(ends, codeUnitAlphabet, indexingAlphabet));
+    } else if (plan.strategy == LookaheadStrategy::FilteredRepetition) {
+        filteredRepetitionParts(*plan.filtered, codeUnitAlphabet, indexingAlphabet, d.parts);
+    }
+    return d;
+}
+
+static std::string lengthsName(std::pair<int, int> r) {
+    if (r.first == r.second) return "length " + std::to_string(r.first);
+    return "lengths " + std::to_string(r.first) + " to " +
+           ((r.second == INT_MAX) ? std::string("unbounded") : std::to_string(r.second));
+}
+
+// The decision for an external (see ExternalPlan).
+static RE_Decision externalDecision(const ExternalPlan & plan, const cc::Alphabet * codeUnitAlphabet,
+                                    const cc::Alphabet * indexingAlphabet) {
+    if (plan.strategy == ExternalStrategy::Lookahead) {
+        return lookaheadDecision(plan.lookahead, codeUnitAlphabet, indexingAlphabet);
+    }
+    RE_Decision d;
+    d.subject = "external";
+    d.construct = plan.name;
+    switch (plan.strategy) {
+        case ExternalStrategy::Client: d.strategy = "given by the client"; break;
+        case ExternalStrategy::Class: d.strategy = "a class of characters of several UTF-8 lengths"; break;
+        case ExternalStrategy::StringClass: d.strategy = "the fill, starts and ends of a string class"; break;
+        case ExternalStrategy::FilteredRepetition: d.strategy = "a filtered repetition (see the ends)"; break;
+        case ExternalStrategy::Reference: d.strategy = "a reference at a fixed distance"; break;
+        case ExternalStrategy::Property: d.strategy = "a codepoint property"; break;
+        case ExternalStrategy::Boundary: d.strategy = "a boundary property"; break;
+        case ExternalStrategy::Lookahead: break;
+        case ExternalStrategy::Kernel:
+            d.strategy = "an RE kernel";
+            if (plan.length.second == 0) {
+                d.note = "zero width";
+            } else {
+                d.note = lengthsName(plan.length) + (plan.characters ? " characters" : "");
+            }
+            break;
+    }
+    return d;
+}
+
+// The decisions for the externals of an RE (see ExternalPlan), within the
+// definitions of its names too, by name.
+static std::vector<RE_Decision> externalDecisions(RE * re, const ModeExternals & named,
+                                                  const cc::Alphabet * lengthAlphabet,
+                                                  const cc::Alphabet * codeUnitAlphabet) {
     std::map<std::string, Name *> names;
     std::vector<RE *> pending{re};
     while (!pending.empty()) {
@@ -2617,24 +2755,9 @@ static std::vector<RE_Decision> lookaheadDecisions(RE * re, const cc::Alphabet *
     const cc::Alphabet * const indexingAlphabet = indexingAlphabetOf(lengthAlphabet, codeUnitAlphabet);
     std::vector<RE_Decision> decisions;
     for (const auto & entry : names) {
-        Name * const n = entry.second;
-        if (!isLookaheadExternal(n, lengthAlphabet)) continue;
-        const LookaheadPlan plan = planLookahead(n, lengthAlphabet, codeUnitAlphabet);
-        RE_Decision d;
-        d.subject = plan.negated ? "negative lookahead" : "lookahead";
-        d.construct = plan.assertion;
-        d.strategy = plan.unsupported.empty() ? lookaheadStrategyName(plan.strategy) : "";
-        if (plan.strategy == LookaheadStrategy::UniquePrefix) d.note = "prefix " + Printer_RE::PrintRE(plan.prefixName);
-        d.rejected = plan.rejected;
-        if (!plan.unsupported.empty()) d.rejected.push_back(plan.unsupported);
-        if ((plan.strategy == LookaheadStrategy::FixedLength) || (plan.strategy == LookaheadStrategy::UniquePrefix)) {
-            EndsPlan ends;
-            ends.re = ends.compiled = plan.asserted;
-            d.parts.push_back(endsDecision(ends, codeUnitAlphabet, indexingAlphabet));
-        } else if (plan.strategy == LookaheadStrategy::FilteredRepetition) {
-            filteredRepetitionParts(*plan.filtered, codeUnitAlphabet, indexingAlphabet, d.parts);
-        }
-        decisions.push_back(d);
+        const ExternalPlan plan = planExternal(entry.second, named, lengthAlphabet, codeUnitAlphabet,
+                                               indexingAlphabet != nullptr);
+        decisions.push_back(externalDecision(plan, codeUnitAlphabet, indexingAlphabet));
     }
     return decisions;
 }
@@ -2654,7 +2777,8 @@ void RE_PipelineBuilder::showPlan(RE_Goal goal, const std::vector<RE_Decision> &
     std::vector<RE_Decision> all{modeDecision(mCtxt.mLengthAlphabet, mCtxt.mCodeUnitAlphabet, goal)};
     all.insert(all.end(), decisions.begin(), decisions.end());
     if (mRE) {
-        for (const RE_Decision & d : lookaheadDecisions(mRE, mCtxt.mLengthAlphabet, mCtxt.mCodeUnitAlphabet)) {
+        const ModeExternals named{mNamedClasses, mNamedStringClasses};
+        for (const RE_Decision & d : externalDecisions(mRE, named, mCtxt.mLengthAlphabet, mCtxt.mCodeUnitAlphabet)) {
             all.push_back(d);
         }
     }
@@ -5110,9 +5234,12 @@ std::vector<PreconditionFailure> ModeTransformation::failures(RE * transformed, 
             forward.push_back(PreconditionFailure{goal, mSource, "and no starts by reversal: " + reason});
         }
     }
-    // The lookaheads named as externals, and those left unsupported.
+    // The externals (with the lookaheads among them), and the lookaheads left unsupported.
     if (!mStartsByReversal) {
-        for (const RE_Decision & d : lookaheadDecisions(transformed, mLengthAlphabet, mCodeUnitAlphabet)) {
+        ModeExternals named;
+        for (const auto & m : CCnamer.mNameMap) named.classes.insert(m.first);
+        for (const auto & m : SCnamer.mStrings) named.stringClasses.insert(m.first);
+        for (const RE_Decision & d : externalDecisions(transformed, named, mLengthAlphabet, mCodeUnitAlphabet)) {
             mDecisions.push_back(d);
         }
         for (const auto & u : LA.mUnsupported) {
@@ -5967,6 +6094,110 @@ bool planReferences(const PreparedSearchReplace & sr, const std::vector<std::str
     return true;
 }
 
+// The plan of a search and replace beyond the starts and ends of its matches
+// (doc/re-modes.md §6): the replacement as literal pieces around references
+// (replacementPieces, if it is such a sequence: pieced), the capture walk
+// that finds the boundaries of the captures referred to (re::planCaptureWalk,
+// if there are references to captures of the search pattern: walked, else
+// the construct and why not), and the captures moved back (planReferences,
+// once walked: rotated, else why not).  For captureSpansPipeline, the walk
+// for the captures requested.
+struct SearchReplacePlan {
+    bool pieced = false;
+    std::vector<std::u32string> pieces;
+    std::vector<std::string> references;
+    bool walked = false;
+    re::CaptureWalk walk;
+    RE * walkConstruct = nullptr;
+    std::string walkReason;
+    bool rotated = false;
+    ReferencePlan rotations;
+    std::string rotationReason;
+};
+
+static void planWalk(const PreparedSearchReplace & sr, SearchReplacePlan & plan) {
+    plan.walked = planCaptureWalk(sr.search.re, plan.references, plan.walk, plan.walkConstruct, plan.walkReason,
+                                  sr.search.options.reversal);
+}
+
+static SearchReplacePlan planSearchReplace(const PreparedSearchReplace & sr) {
+    SearchReplacePlan plan;
+    if (sr.replacement == nullptr) return plan;
+    plan.pieced = replacementPieces(sr, plan.pieces, plan.references);
+    if (!plan.pieced || plan.references.empty() || !unresolvedReferences(sr.replacement, sr.search.re).empty()) {
+        return plan;
+    }
+    planWalk(sr, plan);
+    if (plan.walked) plan.rotated = planReferences(sr, plan.references, plan.walk, plan.rotations, plan.rotationReason);
+    return plan;
+}
+
+static SearchReplacePlan planCaptureSpans(const PreparedSearchReplace & sr, const std::vector<std::string> & captures) {
+    SearchReplacePlan plan;
+    plan.references = captures;
+    planWalk(sr, plan);
+    return plan;
+}
+
+// The decisions of a search and replace plan (see SearchReplacePlan): the
+// capture walk, with the boundaries of each capture, then the references.
+static std::vector<RE_Decision> searchReplaceDecisions(const SearchReplacePlan & plan, RE * search, bool references) {
+    std::vector<RE_Decision> decisions;
+    if (plan.references.empty()) return decisions;
+    RE_Decision w;
+    w.subject = "capture walk";
+    w.construct = plan.walked ? search : plan.walkConstruct;
+    if (!plan.walked) {
+        w.rejected.push_back(plan.walkReason);
+        decisions.push_back(w);
+        return decisions;
+    }
+    const re::CaptureWalk & walk = plan.walk;
+    w.strategy = walk.hasBackward() ? "forward and backward (by reversal)" : "forward";
+    auto steps = [](const std::vector<re::CaptureWalk::Step> & s) {
+        std::string text;
+        for (const re::CaptureWalk::Step & step : s) {
+            if (!text.empty()) text += ", ";
+            text += step.run ? "the run of " + Printer_RE::PrintRE(step.run) : std::to_string(step.length);
+        }
+        return text.empty() ? std::string("none") : text;
+    };
+    w.note = "steps " + steps(walk.steps);
+    if (walk.hasBackward()) w.note += "; back steps " + steps(walk.backSteps);
+    auto boundary = [](const re::CaptureWalk::Boundary & b) {
+        if (b.fromEnd) return std::to_string(b.at) + " before the follow of the match";
+        if (b.backward) return "after " + std::to_string(b.at) + " back steps from the last character";
+        return "after " + std::to_string(b.at) + " steps";
+    };
+    for (size_t j = 0; j < walk.captures.size(); j++) {
+        RE_Decision c;
+        c.subject = "capture " + plan.references[j];
+        c.strategy = "start " + boundary(walk.captures[j].start) + ", follow " + boundary(walk.captures[j].follow);
+        w.parts.push_back(c);
+    }
+    decisions.push_back(w);
+    if (!references) return decisions;
+    RE_Decision r;
+    r.subject = "references";
+    if (!plan.rotated) {
+        r.rejected.push_back(plan.rotationReason);
+    } else if (plan.rotations.rotations.empty()) {
+        r.strategy = "the captures kept in place";
+    } else {
+        r.strategy = "captures moved back by rotation";
+        for (const Rotation & rot : plan.rotations.rotations) {
+            RE_Decision m;
+            m.subject = "rotation";
+            m.strategy = "capture " + plan.references[rot.moved] + " before capture " + plan.references[rot.destination];
+            m.note = "length " + std::to_string(rot.length) +
+                     (rot.multiplexed() ? ", multiplexed in " + std::to_string(rot.bits) + " bits" : ", the basis carried");
+            r.parts.push_back(m);
+        }
+    }
+    decisions.push_back(r);
+    return decisions;
+}
+
 // The preconditions of a search and replace other than those of the search
 // pattern as compiled (see ModeTransformation::failures).
 std::vector<PreconditionFailure> searchReplaceFailures(const PreparedSearchReplace & sr) {
@@ -5990,22 +6221,15 @@ std::vector<PreconditionFailure> searchReplaceFailures(const PreparedSearchRepla
     for (Reference * r : unresolved) {
         failures.push_back(PreconditionFailure{goal, r, "a reference to a capture that the search pattern does not have"});
     }
-    std::vector<std::u32string> pieces;
-    std::vector<std::string> references;
-    if (!replacementPieces(sr, pieces, references)) {
+    const SearchReplacePlan plan = planSearchReplace(sr);
+    if (!plan.pieced) {
         failures.push_back(PreconditionFailure{goal, sr.replacement,
                            "the replacement is not a sequence of literal characters and references"});
-    } else if (!references.empty() && unresolved.empty()) {
-        re::CaptureWalk walk;
-        RE * construct = nullptr;
-        std::string reason;
-        if (!planCaptureWalk(search, references, walk, construct, reason, sr.search.options.reversal)) {
-            failures.push_back(PreconditionFailure{goal, construct, reason});
-        } else {
-            ReferencePlan plan;
-            if (!planReferences(sr, references, walk, plan, reason)) {
-                failures.push_back(PreconditionFailure{goal, sr.replacement, reason});
-            }
+    } else if (!plan.references.empty() && unresolved.empty()) {
+        if (!plan.walked) {
+            failures.push_back(PreconditionFailure{goal, plan.walkConstruct, plan.walkReason});
+        } else if (!plan.rotated) {
+            failures.push_back(PreconditionFailure{goal, sr.replacement, plan.rotationReason});
         }
         if ((sr.search.mode.lengthAlphabet != &cc::Unicode) || (sr.search.mode.indexAlphabet != &cc::Unicode)) {
             failures.push_back(PreconditionFailure{goal, sr.replacement,
@@ -6054,7 +6278,8 @@ std::vector<PreconditionFailure> checkPreconditions(const PreparedSearchReplace 
     return failures;
 }
 
-RE_PipelineBuilder::SelectedMatches RE_PipelineBuilder::selectMatches(const PreparedSearchReplace & sr, bool extendText) {
+RE_PipelineBuilder::SelectedMatches RE_PipelineBuilder::selectMatches(const PreparedSearchReplace & sr, bool extendText,
+                                                                      const std::vector<RE_Decision> & captureDecisions) {
     usePrepared(sr.search);
     mExtendText = extendText;
     RE * re = sr.search.re;
@@ -6072,6 +6297,7 @@ RE_PipelineBuilder::SelectedMatches RE_PipelineBuilder::selectMatches(const Prep
     const cc::Alphabet * const indexing = indexingAlphabetOf(mCtxt.mLengthAlphabet, mCtxt.mCodeUnitAlphabet);
     std::vector<RE_Decision> decisions = startsDecisions(plan, unsupported, mCtxt.mCodeUnitAlphabet, indexing);
     decisions.push_back(endsDecision(endsPlan, mCtxt.mCodeUnitAlphabet, indexing));
+    decisions.insert(decisions.end(), captureDecisions.begin(), captureDecisions.end());
     showPlan(RE_Goal::SearchReplace, decisions);
     StreamSet * const starts = mPB.CreateStreamSet(1);
     compileStarts(plan, starts);
@@ -6143,14 +6369,12 @@ void RE_PipelineBuilder::captureSpansPipeline(const PreparedSearchReplace & sr, 
         llvm::report_fatal_error("captureSpansPipeline: the search pattern must be prepared with prepareSearchReplace");
     }
     reportFailures(searchReplaceFailures(sr));
-    re::CaptureWalk walk;
-    RE * construct = nullptr;
-    std::string reason;
-    if (!planCaptureWalk(sr.search.re, captures, walk, construct, reason, sr.search.options.reversal)) {
-        reportFailures({PreconditionFailure{RE_Goal::SearchReplace, construct, reason}});
+    const SearchReplacePlan plan = planCaptureSpans(sr, captures);
+    if (!plan.walked) {
+        reportFailures({PreconditionFailure{RE_Goal::SearchReplace, plan.walkConstruct, plan.walkReason}});
     }
-    const SelectedMatches m = selectMatches(sr, true);
-    StreamSet * const marks = captureBoundaries(walk, m, sr.search.re);
+    const SelectedMatches m = selectMatches(sr, true, searchReplaceDecisions(plan, sr.search.re, false));
+    StreamSet * const marks = captureBoundaries(plan.walk, m, sr.search.re);
     mPB.CreateKernelCall<CaptureSpans>(marks, spans);
 }
 
@@ -6163,27 +6387,18 @@ RE_PipelineBuilder::ReplacedText RE_PipelineBuilder::replaceMatches(const Prepar
     reportFailures(searchReplaceFailures(sr));
     // The replacement: literal pieces around references to captures, in the
     // order of the captures (see the preconditions).
-    std::vector<std::u32string> pieces;
-    std::vector<std::string> references;
-    replacementPieces(sr, pieces, references);
-    const unsigned n = references.size();
-    re::CaptureWalk walk;
-    if (n > 0) {
-        RE * construct = nullptr;
-        std::string reason;
-        planCaptureWalk(sr.search.re, references, walk, construct, reason, sr.search.options.reversal);
-    }
-    // The captures moved back (see ReferencePlan).
-    ReferencePlan plan;
-    if (n > 0) {
-        std::string reason;
-        planReferences(sr, references, walk, plan, reason);
-    }
+    // The captures, found by the walk, and those moved back (see
+    // SearchReplacePlan).
+    const SearchReplacePlan srPlan = planSearchReplace(sr);
+    const std::vector<std::u32string> & pieces = srPlan.pieces;
+    const unsigned n = srPlan.references.size();
+    const re::CaptureWalk & walk = srPlan.walk;
+    const ReferencePlan & plan = srPlan.rotations;
     // With references, a piece may be inserted before the follow of a
     // match, which must be a position of the text: without match regions,
     // the text is extended by one.
     mNeedsCodepoints = true;
-    SelectedMatches m = selectMatches(sr, n > 0);
+    SelectedMatches m = selectMatches(sr, n > 0, searchReplaceDecisions(srPlan, sr.search.re, true));
     if (!mTextExtended && (mCtxt.mCodeUnitAlphabet == &cc::Unicode) && (mCtxt.mMultiplexed == nullptr)) {
         // The positions kept are those of the code units: the streams of the
         // matches may have a position after the text (where a lookahead was
@@ -6436,12 +6651,14 @@ RE * RE_PipelineBuilder::applyModePasses(RE * re, RE_Goal goal) {
             ccStrm = withErrors;
         }
         addExternal(m.first, ExternalStream{ExternalStreamKind::FixedLength, 0, {1, 1}, ccStrm});
+        mNamedClasses.insert(m.first);
     }
 
     for (auto & m : M.SCnamer.mStrings) {
         StreamSet * fillStartsEnds = mPB.CreateStreamSet(3);
         mPB.CreateKernelCall<StringClassKernel>(codeUnitStrings(m.second), codeUnitBasis(), fillStartsEnds);
         addExternal(m.first, ExternalStream{ExternalStreamKind::StringClassRep, 0, {0, 0}, fillStartsEnds});
+        mNamedStringClasses.insert(m.first);
     }
 
     return xfrmedRE;

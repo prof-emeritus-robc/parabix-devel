@@ -7,6 +7,7 @@
 #include <kernel/streamutils/position_map.h>
 #include <kernel/core/streamset.h>
 #include <map>
+#include <set>
 #include <string>
 #include <vector>
 #include <re/transforms/name_intro.h>
@@ -1060,7 +1061,9 @@ protected:
         kernel::StreamSet * covered = nullptr;
         kernel::StreamSet * keep = nullptr;
     };
-    SelectedMatches selectMatches(const PreparedSearchReplace & sr, bool extendText);
+    // (captureDecisions: those of the captures and references, for -ShowPlan.)
+    SelectedMatches selectMatches(const PreparedSearchReplace & sr, bool extendText,
+                                  const std::vector<RE_Decision> & captureDecisions = {});
 
     // The starts and follows of the captures of a walk in the selected
     // matches of the search pattern (two streams per capture), with Unicode
@@ -1087,6 +1090,10 @@ private:
     kernel::PipelineBuilder & mPB;
     RE_CompilerContext mCtxt;
     re::RE * mRE = nullptr;
+    // The names of the externals computed by the mode passes: the classes
+    // and the string classes (see applyModePasses and ExternalPlan).
+    std::set<std::string> mNamedClasses;
+    std::set<std::string> mNamedStringClasses;
 
     bool mHaveSourceContext;
     RE_context mSourceContext;

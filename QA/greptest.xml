@@ -1568,6 +1568,27 @@ e
 <!-- (?K) without -U2: compatibility equivalence within the group. -->
 <grepcase regexp="(?K)XII" datafile="modes_permutes_gc" greplines="9"/>
 <grepcase regexp="(?K:Ⅻ)" datafile="modes_permutes_gc" grepcount="1"/>
+<!-- -U2: canonical equivalence of a cluster with marks of several
+     combining classes, in precomposed forms whose marks are not adjacent in
+     NFD (U+00E1 U+0323) or that precede a mark of another class (U+1EA1
+     U+0301), and the nonstarter decomposition U+0344 = U+0308 U+0301. -->
+<datafile id="canonical_equivalence">ạ́
+ạ́
+ạ́
+ạ́
+ợ́
+ợ́
+ǘ
+ǘ
+á
+ạ
+</datafile>
+<grepcase regexp="^ạ́$" datafile="canonical_equivalence" flags="--U2" greplines="1 2 3 4"/>
+<grepcase regexp="^ạ́$" datafile="canonical_equivalence" flags="--U2" greplines="1 2 3 4"/>
+<grepcase regexp="^ạ́$" datafile="canonical_equivalence" flags="--U2" greplines="1 2 3 4"/>
+<grepcase regexp="^ợ́$" datafile="canonical_equivalence" flags="--U2" greplines="5 6"/>
+<grepcase regexp="^ǘ$" datafile="canonical_equivalence" flags="--U2" greplines="7 8"/>
+<grepcase regexp="^ǘ$" datafile="canonical_equivalence" flags="--U2" greplines="7 8"/>
 <!-- Advances of 64 or more blocks (16K positions on 256-bit blocks) once
      failed to compile ("Cannot select"); only the compilation is checked. -->
 <grepcase regexp="a{20000}" datafile="modes_permutes_gc" grepcount="0"/>

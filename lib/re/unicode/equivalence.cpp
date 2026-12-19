@@ -230,7 +230,7 @@ void ClusterMatchTransformer::getMatches(const Trie * t, std::u32string NFD_stri
     if (t->branches.empty() || pos == NFD_string.size()) return;
     codepoint_t cp = NFD_string[pos];
     // If we have skipped any marks but now find a starter, matching fails.
-    if (skip && (combining_class[cp] == 0)) return;
+    if (skip && (combining_class[pos] == 0)) return;
     auto f = t->branches.find(cp);
     // If we didn't find the codepoint, check for a caseless match.
     if ((f == t->branches.end()) && hasOption(mOptions, UCD::Caseless)) {
@@ -280,7 +280,6 @@ void ClusterMatchTransformer::getMatches(const Trie * t, std::u32string NFD_stri
     
 
 RE * markCoverageExpression(std::u32string s, std::vector<unsigned> & combining_class, unsigned pos, std::vector<std::pair<unsigned, codepoint_t>> & precomposed_coverage) {
-    CC * starter = makeCC(s[pos], &cc::Unicode);
     CC * all_starters = makeCC(s[pos], &cc::Unicode);
     for (auto & a : precomposed_coverage) {
         all_starters->insert(a.second);
@@ -322,11 +321,20 @@ RE * markCoverageExpression(std::u32string s, std::vector<unsigned> & combining_
             if (combining_classCC->contains(0xF80)) combining_classCC->insert(0xF81);
         }
         RE * markStar = makeRep(subtractCC(allMarksCC, combining_classCC), 0, Rep::UNBOUNDED_REP);
+        // The starters of the marks of this CCC: the starter itself, and the
+        // precomposed characters covering only marks of other CCCs (ạ for
+        // U+0301 in a U+0323 U+0301).
+        CC * cccStarters = makeCC(s[pos], &cc::Unicode);
+        for (auto & a : precomposed_coverage) {
+            bool coversThisCCC = false;
+            for (auto & b : precomposed_coverage) {
+                if ((b.second == a.second) && (combining_class[b.first] == theCCC)) coversThisCCC = true;
+            }
+            if (!coversThisCCC) cccStarters->insert(a.second);
+        }
         std::vector<RE *> mark_terms;
-        //if (exactCoverageMode) {
-            mark_terms.push_back(starter);
-            mark_terms.push_back(markStar);
-        //}
+        mark_terms.push_back(cccStarters);
+        mark_terms.push_back(markStar);
         RE * pre308 = nullptr;
         do {
             CC * theMark = makeCC(s[i], &cc::Unicode);
@@ -445,8 +453,16 @@ RE * ClusterMatchTransformer::addEquivalents(std::u32string NFD_string) {
                 unsigned last_cluster_pos = matches[k].second.back();
                 prefixTerms[last_cluster_pos].push_back(makeSeq({prefixRE, precomposedCC}));
             }
+            RE * beforePrevious = nullptr;   // the prefix before position j - 1
             for (unsigned j = i; j <= i + markCount; j++) {
+                RE * const before = prefixRE;
                 prefixTerms[j].push_back(makeSeq({prefixRE, makeCC(NFD_string[j], &cc::Unicode)}));
+                // The nonstarter decomposition 0344 = 0308 0301 (both of ccc
+                // 230; see markCoverageExpression for clusters of several CCCs).
+                if ((j > i) && (NFD_string[j - 1] == 0x308) && (NFD_string[j] == 0x301)) {
+                    prefixTerms[j].push_back(makeSeq({beforePrevious, makeCC(0x344, &cc::Unicode)}));
+                }
+                beforePrevious = before;
                 prefixRE = makeAlt(prefixTerms[j].begin(), prefixTerms[j].end());
             }
         }

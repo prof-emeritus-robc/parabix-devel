@@ -1589,6 +1589,27 @@ ǘ
 <grepcase regexp="^ợ́$" datafile="canonical_equivalence" flags="--U2" greplines="5 6"/>
 <grepcase regexp="^ǘ$" datafile="canonical_equivalence" flags="--U2" greplines="7 8"/>
 <grepcase regexp="^ǘ$" datafile="canonical_equivalence" flags="--U2" greplines="7 8"/>
+<!-- Lookaheads of one character followed by a boundary (in grapheme mode,
+     (?=x\b{g})): the character at the next position, the boundary read one
+     position ahead; and fixed-length bodies ending with a boundary. -->
+<datafile id="grapheme_lookahead">ex
+éx
+ab
+ab́
+abc
+ab́c
+ba
+xe
+</datafile>
+<grepcase regexp="(?g)e(?=x)" datafile="grapheme_lookahead" greplines="1"/>
+<grepcase regexp="(?g)a(?=b)" datafile="grapheme_lookahead" greplines="3 5"/>
+<grepcase regexp="(?g)a(?=b\u{301})" datafile="grapheme_lookahead" greplines="4 6"/>
+<grepcase regexp="(?g)a(?=bc)" datafile="grapheme_lookahead" greplines="5"/>
+<grepcase regexp="(?g)e(?!x)" datafile="grapheme_lookahead" greplines="8"/>
+<grepcase regexp="a(?=b\B{g})" datafile="grapheme_lookahead" greplines="4 6"/>
+<grepcase regexp="a(?!b\b{g})" datafile="grapheme_lookahead" greplines="4 6 7"/>
+<grepcase regexp="(?g)(?&lt;=a)b(?=c)" datafile="grapheme_lookahead" greplines="5"/>
+<grepcase regexp="(?g)\X(?=c)" datafile="grapheme_lookahead" greplines="5 6"/>
 <!-- Advances of 64 or more blocks (16K positions on 256-bit blocks) once
      failed to compile ("Cannot select"); only the compilation is checked. -->
 <grepcase regexp="a{20000}" datafile="modes_permutes_gc" grepcount="0"/>

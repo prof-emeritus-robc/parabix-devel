@@ -60,6 +60,7 @@ private:
     Marker compileAlt(Alt * alt, Marker base);
     Marker compileAssertion(Assertion * a, Marker marker);
     Marker compileAssertionBody(Assertion * a, Marker marker);
+    Marker compileOneCharacterLookahead(RE * asserted);
     Marker compileRep(int LB, int UB, RE * repeated, Marker marker);
     Marker compileDiff(Diff * diff, Marker marker);
     Marker compileIntersect(Intersect * x, Marker marker);
@@ -463,6 +464,46 @@ Marker RE_Block_Compiler::compileAssertion(Assertion * const a, Marker marker) {
     return result;
 }
 
+// The body of a lookahead of one character, matched everywhere: a marker at
+// that character (Position::AtEnd) where possible.  A body that ends with
+// zero-width externals after its character (in grapheme mode, x\b{g}), or
+// their complements (\B{g}, Diff(Seq[], name)), has its matches after the
+// character; the character is compiled alone, and each external, marked
+// offset positions after the character, is read that far ahead (an external
+// is an input of the kernel, given the lookahead by RE_Kernel, see
+// LookaheadTrailingNames).  Positions are code units (no indexing alphabet).
+Marker RE_Block_Compiler::compileOneCharacterLookahead(RE * asserted) {
+    Seq * const seq = dyn_cast<Seq>(asserted);
+    if ((seq == nullptr) || mMain.mIndexingAlphabet) return compile(asserted);
+    auto last = seq->end();
+    std::vector<std::pair<RE_Compiler::ExternalStream, bool>> trailing;    // (external, complemented)
+    while (last != seq->begin()) {
+        Name * n = dyn_cast<Name>(*(last - 1));
+        bool complemented = false;
+        if (const Diff * const d = dyn_cast<Diff>(*(last - 1))) {
+            if (isEmptySeq(d->getLH())) {
+                n = dyn_cast<Name>(d->getRH());
+                complemented = true;
+            }
+        }
+        if (n == nullptr) break;
+        auto f = mMain.mExternalNameMap.find(n->getFullName());
+        if ((f == mMain.mExternalNameMap.end()) || f->second.fromFirst() || (f->second.maxLength() != 0)) break;
+        trailing.emplace_back(f->second, complemented);
+        --last;
+    }
+    if (trailing.empty() || (last == seq->begin())) return compile(asserted);
+    Marker m = compile(makeSeq(seq->begin(), last));
+    if (m.position() != Position::AtEnd) return compile(asserted);
+    PabloAST * la = m.stream();
+    for (auto & t : trailing) {
+        PabloAST * e = t.first.stream();
+        if (t.first.offset() > 0) e = mPB.createLookahead(e, t.first.offset());
+        la = t.second ? mPB.createAnd(la, mPB.createNot(e)) : mPB.createAnd(la, e);
+    }
+    return Marker(la, Position::AtEnd);
+}
+
 Marker RE_Block_Compiler::compileAssertionBody(Assertion * const a, Marker marker) {
     RE * asserted = a->getAsserted();
     if (a->getKind() == Assertion::Kind::LookBehind) {
@@ -507,9 +548,8 @@ Marker RE_Block_Compiler::compileAssertionBody(Assertion * const a, Marker marke
         }
         return Marker(mPB.createAnd(marker.stream(), la, "lookahead"), marker.position());
     }
-    Marker lookahead = compile(asserted);
+    Marker lookahead = (lengths.second == 1) ? compileOneCharacterLookahead(asserted) : compile(asserted);
     if (LLVM_LIKELY((lengths.second == 1) && (lookahead.position() == Position::AtEnd))) {
-        Marker lookahead = compile(asserted);
         PabloAST * la = lookahead.stream();
         if (a->getSense() == Assertion::Sense::Negative) {
             la = mPB.createNot(la);
@@ -559,7 +599,6 @@ Marker RE_Block_Compiler::compileAssertionBody(Assertion * const a, Marker marke
             }
         }
     }
-    llvm::errs() << "lengths.second = " << lengths.second << "\n";
     UnsupportedRE("Unsupported lookahead assertion:" + Printer_RE::PrintRE(a));
 }
 

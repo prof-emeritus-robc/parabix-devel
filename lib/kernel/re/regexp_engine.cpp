@@ -243,6 +243,34 @@ static unsigned round_up_to_blocksize(int lgth) {
     return lookahead_blocks * codegen::BlockSize;
 }
 
+// The names that end the body of a lookahead after its characters, or whose
+// complements do (in grapheme mode, the boundary of (?=x\b{g})): the RE compiler reads such a
+// zero-width external ahead of the character of a lookahead of one character
+// (see RE_Block_Compiler::compileOneCharacterLookahead), so its input needs a
+// lookahead.  (Names are not followed into their definitions: those are
+// compiled in kernels of their own.)
+class LookaheadTrailingNames final : public RE_Inspector {
+public:
+    LookaheadTrailingNames() : RE_Inspector(NameProcessingMode::None, InspectionMode::TraverseNonUnique) {}
+    std::set<std::string> names;
+protected:
+    void inspectAssertion(Assertion * a) override {
+        if (a->getKind() == Assertion::Kind::LookAhead) {
+            if (Seq * const seq = dyn_cast<Seq>(a->getAsserted())) {
+                for (auto i = seq->end(); i != seq->begin(); --i) {
+                    RE * e = *(i - 1);
+                    if (const Diff * const d = dyn_cast<Diff>(e)) {
+                        if (isEmptySeq(d->getLH())) e = d->getRH();    // a complement (\B{g})
+                    }
+                    if (!isa<Name>(e)) break;
+                    names.insert(cast<Name>(e)->getFullName());
+                }
+            }
+        }
+        RE_Inspector::inspectAssertion(a);
+    }
+};
+
 // TODO:  limit the alphabets and externals to those in the RE top-level
 Bindings RE_Kernel::makeInputBindings(RE_CompilerContext & ctxt, RE * re) {
     std::set<std::string> localExternals;
@@ -270,6 +298,8 @@ Bindings RE_Kernel::makeInputBindings(RE_CompilerContext & ctxt, RE * re) {
             externalBindings.emplace_back(alphaName + "_basis", a.second);
         }
     }
+    LookaheadTrailingNames trailing;
+    trailing.inspectRE(re);
     std::vector<std::string> externalList;
     for (const auto & e : ctxt.mExternals) {
         auto name = e.first;
@@ -279,6 +309,9 @@ Bindings RE_Kernel::makeInputBindings(RE_CompilerContext & ctxt, RE * re) {
             if (ext.kind == StartIndexed) {
                 unsigned blk_ahead = round_up_to_blocksize(ext.offset);
                 externalBindings.emplace_back(name, ext.extStream, FixedRate(), LookAhead(blk_ahead));
+            } else if (trailing.names.count(name) && (ext.lgthRange.second == 0) && (ext.offset > 0)) {
+                // Read ahead by offset positions (see LookaheadTrailingNames).
+                externalBindings.emplace_back(name, ext.extStream, FixedRate(), LookAhead(round_up_to_blocksize(ext.offset)));
             } else {
                 externalBindings.emplace_back(name, ext.extStream);
             }
@@ -2933,8 +2966,10 @@ RE_PipelineBuilder::MatchStarts RE_PipelineBuilder::lookaheadStarts(const Lookah
     StreamSet * const ends = mPB.CreateStreamSet(1);
     mPB.CreateKernelFamilyCall<RE_Kernel>(mCtxt, re, ends);
     if (plan.strategy == LookaheadStrategy::FixedLength) {
-        // Fixed length: the ends are the starts, offset by the length.
-        return MatchStarts{ends, static_cast<unsigned>(r.second)};
+        // Fixed length: the ends are the starts, offset by the length (and
+        // by the offset of the ends of a body that ends with a boundary,
+        // x\b{g}, see grepOffset).
+        return MatchStarts{ends, static_cast<unsigned>(r.second) + grepOffset(re, mCtxt.mIndexStream != nullptr)};
     }
     // A unique prefix: the ends are shifted back to the matches of the prefix
     // that begin them.

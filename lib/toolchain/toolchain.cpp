@@ -12,6 +12,11 @@
 #include <llvm/Support/Path.h>
 #include <llvm/TargetParser/Host.h>
 #include <llvm/Support/raw_ostream.h>
+#include <llvm/Support/ErrorHandling.h>
+#include <llvm/Support/Signals.h>
+#include <llvm/ADT/SmallVector.h>
+#include <unistd.h>
+#include <cstdio>
 #include <llvm/ADT/StringRef.h>
 #include <llvm/ADT/StringExtras.h>
 #include <boost/interprocess/mapped_region.hpp>
@@ -669,7 +674,34 @@ static void reportRepeatedOptions(const std::vector<std::string> & testFlagArgs,
     exit(errorExitCode);
 }
 
+static const char * FatalErrorPrefix = "LLVM ERROR: ";
+static int FatalErrorExitCode = 1;
+
+void SetFatalErrorReporting(const char * prefix, int exitCode) {
+    FatalErrorPrefix = prefix;
+    FatalErrorExitCode = exitCode;
+}
+
+static void parabixFatalErrorHandler(void *, const char * message, bool) {
+    SmallVector<char, 128> buffer;
+    raw_svector_ostream OS(buffer);
+    OS << FatalErrorPrefix << message << "\n";
+    const auto text = OS.str();
+    ssize_t written = ::write(2, text.data(), text.size());
+    (void)written; // If something went wrong, we deliberately just give up.
+    // Remove the files registered with RemoveFileOnSignal.
+    sys::RunInterruptHandlers();
+    outs().flush();
+    std::fflush(nullptr);
+    std::_Exit(FatalErrorExitCode);
+}
+
 void ParseCommandLineOptions(int argc, const char * const *argv, std::initializer_list<const OptionCategory *> categories, StringRef overview, int errorExitCode) {
+    static bool fatalErrorHandlerInstalled = false;
+    if (!fatalErrorHandlerInstalled) {
+        install_fatal_error_handler(&parabixFatalErrorHandler);
+        fatalErrorHandlerInstalled = true;
+    }
     AddParabixVersionPrinter();
 
     codegen::ProgramName = argv[0];

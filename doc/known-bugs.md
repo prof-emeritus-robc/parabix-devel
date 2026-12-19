@@ -97,7 +97,7 @@ An entry is removed when its bug is fixed; the fixing commit says so.
 - **`--capture-strings=0` cannot build d0-morse-t-am-Ethi in mixed modes**
   (issue
   [#51](https://github.com/prof-emeritus-robc/parabix-devel/issues/51)).
-  `printf 'ት' | xlit --capture-strings=0 d0-morse-t-am-Ethi` aborts with
+  `printf 'ት' | xlit --capture-strings=0 d0-morse-t-am-Ethi` stops with
   `LLVM ERROR: xlit: a hybrid group with the external xlitFilterRunEnd`;
   the default gives `- .`, as does `--mixed-modes=0`. *Last confirmed:*
   2026-12-04 with build22's xlit (tester anomaly `9f5fc06ae1`).

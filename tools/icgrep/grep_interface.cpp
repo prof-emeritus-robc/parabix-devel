@@ -221,30 +221,13 @@ static cl::opt<ColoringType, true> Color("colors", cl::desc("Set colorization of
                                             clEnumValN(neverColor,  "never", "Disable colorization")));
 static cl::alias ColorAlias("colours", cl::desc("Alias for -color"), cl::aliasopt(Color));
 
-//
-// Handler for errors reported through llvm::report_fatal_error.  Report
-// and signal error the InternalFailure exit code.
-//
-static void icgrep_error_handler(void *UserData, const char * Message, bool GenCrashDiag) {
-    // Modified from LLVM's internal report_fatal_error logic.
-    SmallVector<char, 64> Buffer;
-    raw_svector_ostream OS(Buffer);
-    OS << "icgrep ERROR: " << Message << "\n";
-    const auto MessageStr = OS.str();
-    ssize_t written = ::write(2, MessageStr.data(), MessageStr.size());
-    (void)written; // If something went wrong, we deliberately just give up.
-    // Run the interrupt handlers to make sure any special cleanups get done, in
-    // particular that we remove files registered with RemoveFileOnSignal.
-    llvm::sys::RunInterruptHandlers();
-    exit(InternalFailureCode);
-}
 
 // --mmap and --output (toolchain/toolio.h)
 static toolio::RegisterInputOptions InputOutputInputOptions;
 static toolio::RegisterOutputOptions InputOutputOutputOptions;
 
 void InitializeCommandLineInterface(int argc, char *argv[]) {
-    llvm::install_fatal_error_handler(&icgrep_error_handler);
+    codegen::SetFatalErrorReporting("icgrep ERROR: ", InternalFailureCode);
     codegen::ParseCommandLineOptions(argc, argv, {&re::RE_Options, &Input_Options, &Output_Options, &argv::File_Select_Options, &toolio::InputOutputOptions, &codegen::InputErrorOptions}, "", UsageErrorCode);
     
     // As in GNU grep, -a is --binary-files=text and -I is --binary-files=without-match,

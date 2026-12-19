@@ -422,26 +422,11 @@ std::vector<unsigned> getColumnArgs(std::vector<std::string> & headers, bool any
 // Handler for errors reported through llvm::report_fatal_error.  Report
 // and signal error the InternalFailure exit code.
 //
-static void csv_error_handler(void *UserData,
-							  const char * Message,
-							  bool GenCrashDiag) {
-    // Modified from LLVM's internal report_fatal_error logic.
-    SmallVector<char, 64> Buffer;
-    raw_svector_ostream OS(Buffer);
-    OS << "Parabix csv error: " << Message << "\n";
-    const auto MessageStr = OS.str();
-    ssize_t written = ::write(2, MessageStr.data(), MessageStr.size());
-    (void)written; // If something went wrong, we deliberately just give up.
-    // Run the interrupt handlers to make sure any special cleanups get done, in
-    // particular that we remove files registered with RemoveFileOnSignal.
-    llvm::sys::RunInterruptHandlers();
-    exit(InternalFailureCode);
-}
 
 const char32_t TAB = U'\t';
 
 void InitializeCommandLineInterface(int argc, char *argv[], bool columnSelection, bool inputErrors) {
-    llvm::install_fatal_error_handler(&csv_error_handler);
+    codegen::SetFatalErrorReporting("Parabix csv error: ", InternalFailureCode);
     static CSVOptions opts;
     Registered = &opts;
     if (columnSelection) {

@@ -208,6 +208,15 @@ extern size_t DynamicMultithreadingPeriod;
 // user tier; see toolchain/option_category.h); overview: shown by --help.
 void ParseCommandLineOptions(int argc, const char *const *argv, std::initializer_list<const OptionCategory *> categories = {}, llvm::StringRef overview = "", int errorExitCode = 1);
 
+// A fatal error (llvm::report_fatal_error, UnsupportedRE, ...) is reported on
+// stderr after prefix, and ends the program with exitCode (by default
+// "LLVM ERROR: " and 1).  ParseCommandLineOptions installs the handler; a tool
+// with its own prefix or code calls this first.  The program ends without
+// running static destructors (std::_Exit, after flushing the output): the
+// error may come from a JIT compile worker while the others still run, and
+// they would use what exit() destroys (a mutex: "mutex lock failed").
+void SetFatalErrorReporting(const char * prefix, int exitCode);
+
 void AddParabixVersionPrinter();
 // The Parabix lines of --version (revision, Unicode version, target), for a
 // tool that sets a version printer of its own (cl::SetVersionPrinter, after

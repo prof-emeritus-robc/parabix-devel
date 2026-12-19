@@ -1146,7 +1146,7 @@ bool replacedUTF8Errors() {
 static bool byteUniquePrefixStarts(RE * re);
 // Whether the starts of the matches of an RE (in UTF-8 code units) are found
 // by its filtered repetition (see startsStrategy).
-static bool byteFilteredRepetitionStarts(RE * re);
+static bool byteFilteredRepetitionStarts(RE * re, bool reversal);
 
 // Whether some spans of the matches of an RE are partial in byte mode (see
 // planMatchSpans).
@@ -1239,7 +1239,7 @@ static RE_Mode determineMode(RE * re, const RE_ModeOptions & opts, std::string &
             } else if ((range.first != range.second) &&
                     !lengthClasses(expandBoundedReps(toUTF8(a), &cc::UTF8), &cc::UTF8, LengthClassLimit, classes) &&
                     !((opts.goal == RE_Goal::MatchStarts) && byteUniquePrefixStarts(toUTF8(a))) &&
-                    !byteFilteredRepetitionStarts(toUTF8(a))) {
+                    !byteFilteredRepetitionStarts(toUTF8(a), opts.reversal)) {
                 exclude("the starts of its matches are needed, and an alternative has no strategy for them "
                         "in code units");
             }
@@ -1915,8 +1915,8 @@ protected:
 struct SpanPlan;
 // Whether P R{m,n} S has spans (and starts) found from its filtered
 // repetition, and the plan (see planFilteredRepetitionSpans).
-static bool planFilteredRepetitionSpans(RE * re, const cc::Alphabet * codeUnitAlphabet, SpanPlan & plan,
-                                        std::string & why);
+static bool planFilteredRepetitionSpans(RE * re, const cc::Alphabet * codeUnitAlphabet, bool reversal,
+                                        SpanPlan & plan, std::string & why);
 // The decisions within a filtered repetition plan (see spanDecision).
 static void filteredRepetitionParts(const SpanPlan & plan, const cc::Alphabet * codeUnitAlphabet,
                                     const cc::Alphabet * indexingAlphabet, std::vector<RE_Decision> & parts);
@@ -2409,6 +2409,118 @@ void JoinedOccurrenceSpans::generatePabloMethod() {
     writeOutputStreamSet("spans", std::vector<PabloAST *>{pb.createInFile(spans)});
 }
 
+// The occurrences from which a last occurrence is reached through linked
+// occurrences (P R{m,} S, see filteredMatchStreams), in the positions of the
+// occurrences: an unbounded reach back, by region reversal.  The barriers
+// are the lasts and the occurrences not linked to the one before (no step):
+// a region between two barriers has no last, and all its occurrences are
+// linked, so all of them reach a last, or none: they do if the barrier after
+// the region is a linked last.  FilteredLastRegions marks the barriers, and
+// the final occurrence of each region followed by a linked last; reversed,
+// the mark is at the first occurrence of the region, from which
+// FilteredLastReach fills the region (with the lasts).  (A barrier that is
+// not a last reaches a last if the next occurrence is linked and does.)
+class FilteredLastRegions final : public pablo::PabloKernel {
+public:
+    FilteredLastRegions(LLVMTypeSystemInterface & ts, StreamSet * lasts, StreamSet * step, StreamSet * barriers,
+                        StreamSet * marks)
+    : PabloKernel(ts, "FilteredLastRegions",
+                  {Binding{"lasts", lasts, FixedRate(1), LookAhead(1)}, Binding{"step", step, FixedRate(1), LookAhead(1)}},
+                  {Binding{"barriers", barriers}, Binding{"marks", marks}}) {}
+protected:
+    void generatePabloMethod() override {
+        PabloBuilder pb(getEntryScope());
+        PabloAST * const lasts = getInputStreamSet("lasts")[0];
+        PabloAST * const step = getInputStreamSet("step")[0];
+        PabloAST * const barriers = pb.createInFile(pb.createOr(lasts, pb.createNot(step)));
+        PabloAST * const linkedLast = pb.createAnd(pb.createLookahead(lasts, 1), pb.createLookahead(step, 1));
+        PabloAST * const marks = pb.createAnd(pb.createInFile(pb.createNot(barriers)), linkedLast);
+        writeOutputStreamSet("barriers", std::vector<PabloAST *>{barriers});
+        writeOutputStreamSet("marks", std::vector<PabloAST *>{marks});
+    }
+};
+
+class FilteredLastReach final : public pablo::PabloKernel {
+public:
+    FilteredLastReach(LLVMTypeSystemInterface & ts, StreamSet * barriers, StreamSet * reversed, StreamSet * lasts,
+                      StreamSet * reach)
+    : PabloKernel(ts, "FilteredLastReach",
+                  {Binding{"barriers", barriers}, Binding{"reversed", reversed}, Binding{"lasts", lasts}},
+                  {Binding{"reach", reach}}) {}
+protected:
+    void generatePabloMethod() override {
+        PabloBuilder pb(getEntryScope());
+        PabloAST * const barriers = getInputStreamSet("barriers")[0];
+        PabloAST * const reversed = getInputStreamSet("reversed")[0];
+        PabloAST * const lasts = getInputStreamSet("lasts")[0];
+        PabloAST * const interior = pb.createInFile(pb.createNot(barriers));
+        // (MatchStar also marks the barrier after the region.)
+        PabloAST * const fill = pb.createAnd(pb.createMatchStar(pb.createAnd(reversed, interior), interior), interior);
+        writeOutputStreamSet("reach", std::vector<PabloAST *>{pb.createOr(fill, lasts)});
+    }
+};
+
+// The first occurrences of the matches of P R{m,} S, and those joined to the
+// next within a match (see filteredMatchStreams), in the positions of the
+// occurrences, given the starts, the steps, the occurrences from which a last
+// is reached (reach, but for the barriers that are not lasts: see
+// FilteredLastReach) and the runs of 2^k steps (cont, as for
+// FilteredRangeKernel).  A first: a start with the m - 1 steps after it, and
+// a last reached from the occurrence m - 1 after it.  Joined: an occurrence
+// reached from a start through steps, whose next occurrence is linked and
+// reaches a last.  (Any last of a run is m - 1 or more after the first start
+// of the run, so a match runs from it to the last.)
+class FilteredUnboundedKernel final : public pablo::PabloKernel {
+public:
+    FilteredUnboundedKernel(LLVMTypeSystemInterface & ts, unsigned m, StreamSet * starts, StreamSet * step,
+                            StreamSet * reach, std::vector<StreamSet *> cont, StreamSet * firsts, StreamSet * joined)
+    : PabloKernel(ts, "FilteredUnbounded_" + std::to_string(m) + "_l" + std::to_string(cont.size()),
+                  [&] {
+                      Bindings inputs{Binding{"starts", starts},
+                                      Binding{"step", step, FixedRate(1), LookAhead(std::max(m, 2u))},
+                                      Binding{"reach", reach, FixedRate(1), LookAhead(std::max(m, 2u))}};
+                      for (unsigned k = 0; k < cont.size(); k++) {
+                          inputs.emplace_back("cont" + std::to_string(k), cont[k], FixedRate(1), LookAhead(m));
+                      }
+                      return inputs;
+                  }(),
+                  {Binding{"firsts", firsts}, Binding{"joined", joined}}),
+      mM(m), mLevels(cont.size()) {}
+protected:
+    void generatePabloMethod() override {
+        PabloBuilder pb(getEntryScope());
+        PabloAST * const starts = getInputStreamSet("starts")[0];
+        PabloAST * const step = getInputStreamSet("step")[0];
+        PabloAST * const reach = getInputStreamSet("reach")[0];
+        std::vector<PabloAST *> cont;
+        for (unsigned k = 0; k < mLevels; k++) cont.push_back(getInputStreamSet("cont" + std::to_string(k))[0]);
+        auto ahead = [&](PabloAST * s, unsigned o) -> PabloAST * {
+            return (o == 0) ? s : pb.createLookahead(s, o);
+        };
+        // The s steps after position p all present.
+        auto contAt = [&](unsigned s) -> PabloAST * {
+            if (s == 0) return pb.createOnes();
+            const unsigned k = floorLog2(s);
+            PabloAST * c = cont[k];
+            if (s > (1u << k)) c = pb.createAnd(c, ahead(cont[k], s - (1u << k)));
+            return c;
+        };
+        // A last reached from position p + o.
+        auto reachAt = [&](unsigned o) -> PabloAST * {
+            return pb.createOr(ahead(reach, o), pb.createAnd(ahead(step, o + 1), ahead(reach, o + 1)));
+        };
+        PabloAST * const firsts = pb.createAnd(starts, pb.createAnd(contAt(mM - 1), reachAt(mM - 1)), "firsts");
+        PabloAST * const linked = pb.createOr(step, starts);
+        PabloAST * const fromStart = pb.createAnd(pb.createMatchStar(starts, linked), linked, "fromStart");
+        PabloAST * const joined = pb.createAnd(fromStart, pb.createAnd(ahead(step, 1), reachAt(1)), "joined");
+        writeOutputStreamSet("firsts", std::vector<PabloAST *>{firsts});
+        writeOutputStreamSet("joined", std::vector<PabloAST *>{joined});
+    }
+private:
+    const unsigned mM;
+    const unsigned mLevels;
+};
+
 // An RE of CCs (and names defined as CCs) only: compiled to marks at the
 // last code units of its matches.
 static bool onlyCCs(RE * re) {
@@ -2657,7 +2769,7 @@ static RE * stringClassRepDefinitions(const ExternalNameMap & externals, RE * re
 // of the repetitions of string classes replaced by their definitions (see
 // spanFactoringOf).
 static SpanPlan planMatchSpans(RE * re, RE * unnamed, const cc::Alphabet * lengthAlphabet,
-                               const cc::Alphabet * codeUnitAlphabet);
+                               const cc::Alphabet * codeUnitAlphabet, bool reversal);
 static RE_Decision spanDecision(const SpanPlan & plan, const cc::Alphabet * codeUnitAlphabet,
                                 const cc::Alphabet * indexingAlphabet);
 // The alternatives of a plan whose spans are partial, and why.
@@ -3115,7 +3227,7 @@ void RE_PipelineBuilder::matchSpanPipeline(const PreparedRE & prepared, StreamSe
     // the matches of one length may overlap, and InclusiveSpan pairs each
     // start with the next end only; z{3} on zzzz.)
     RE * const unnamed = stringClassRepDefinitions(mCtxt.mExternals, mRE);
-    const SpanPlan plan = planMatchSpans(mRE, unnamed, mCtxt.mLengthAlphabet, mCtxt.mCodeUnitAlphabet);
+    const SpanPlan plan = planMatchSpans(mRE, unnamed, mCtxt.mLengthAlphabet, mCtxt.mCodeUnitAlphabet, mModeOptions.reversal);
     const cc::Alphabet * const indexing = indexingAlphabetOf(mCtxt.mLengthAlphabet, mCtxt.mCodeUnitAlphabet);
     showPlan(RE_Goal::MatchSpans, {spanDecision(plan, mCtxt.mCodeUnitAlphabet, indexing)});
     if (plan.strategy == SpanStrategy::LengthClasses) {
@@ -3442,11 +3554,47 @@ RE_PipelineBuilder::FilteredMatchStreams RE_PipelineBuilder::filteredMatchStream
         last = mPB.CreateStreamSet(1);
         mPB.CreateKernelCall<StreamsMerge>(lasts, last);
     }
+    StreamSet * const lastF = mPB.CreateStreamSet(1);
+    FilterByMask(mPB, occurrences, last, lastF);
+    fm.occurrences = occurrences;
+    if (ends.rep->getUB() == Rep::UNBOUNDED_REP) {
+        // R{m,}: the occurrences from which a last is reached, by region
+        // reversal (see FilteredLastRegions), and the runs of steps for m - 1.
+        StreamSet * const barriers = mPB.CreateStreamSet(1);
+        StreamSet * const marks = mPB.CreateStreamSet(1);
+        mPB.CreateKernelCall<FilteredLastRegions>(lastF, fs.step, barriers, marks);
+        StreamSet * const reversed = mPB.CreateStreamSet(1);
+        mPB.CreateKernelCall<RegionReversal>(barriers, marks, reversed, ReverseRegionLimit);
+        StreamSet * const reachF = mPB.CreateStreamSet(1);
+        mPB.CreateKernelCall<FilteredLastReach>(barriers, reversed, lastF, reachF);
+        std::vector<StreamSet *> cont;
+        if (m > 1) {
+            StreamSet * reach = lastF;
+            StreamSet * const cont0 = mPB.CreateStreamSet(1);
+            mPB.CreateKernelCall<ShiftBack>(fs.step, cont0, 1);
+            cont.push_back(cont0);
+            for (unsigned d = 1; (2 * d) <= (m - 1); d *= 2) {
+                StreamSet * const r2 = mPB.CreateStreamSet(1);
+                StreamSet * const c2 = mPB.CreateStreamSet(1);
+                mPB.CreateKernelCall<FilteredBackReachStep>(d, reach, cont.back(), r2, c2);
+                reach = r2;
+                cont.push_back(c2);
+            }
+        }
+        StreamSet * const firstF = mPB.CreateStreamSet(1);
+        StreamSet * const joinedF = mPB.CreateStreamSet(1);
+        mPB.CreateKernelCall<FilteredUnboundedKernel>(m, fs.start, fs.step, reachF, cont, firstF, joinedF);
+        fm.first = mPB.CreateStreamSet(1);
+        SpreadByMask(mPB, occurrences, firstF, fm.first);
+        if (spans) {
+            fm.joined = mPB.CreateStreamSet(1);
+            SpreadByMask(mPB, occurrences, joinedF, fm.joined);
+        }
+        return fm;
+    }
     // In the positions of the occurrences, for the sub-ranges [a,b] of [m,n]
     // with b <= 2a - 1: the first occurrences of the matches, and those
     // joined to the next within a match (FilteredRangeKernel).
-    StreamSet * const lastF = mPB.CreateStreamSet(1);
-    FilterByMask(mPB, occurrences, last, lastF);
     std::vector<std::pair<unsigned, unsigned>> ranges;
     for (unsigned a = m; a <= n; ) {
         const unsigned b = std::min(2 * a - 1, n);
@@ -3478,7 +3626,6 @@ RE_PipelineBuilder::FilteredMatchStreams RE_PipelineBuilder::filteredMatchStream
     StreamSet * const firstF = mPB.CreateStreamSet(1);
     StreamSet * const joinedF = mPB.CreateStreamSet(1);
     mPB.CreateKernelCall<FilteredRangeKernel>(ranges, fs.start, lastF, rangeEnds, reach, cont, firstF, joinedF);
-    fm.occurrences = occurrences;
     fm.first = mPB.CreateStreamSet(1);
     SpreadByMask(mPB, occurrences, firstF, fm.first);
     if (spans && (n > 1)) {
@@ -3954,7 +4101,7 @@ struct UnsupportedStarts {
 };
 
 static bool startsStrategy(RE * re, const cc::Alphabet * lengthAlphabet, const cc::Alphabet * codeUnitAlphabet,
-                           MatchStartsAlternative & a) {
+                           bool reversal, MatchStartsAlternative & a) {
     a.re = re;
     const auto range = getLengthRange(re, lengthAlphabet);
     if ((range.first == range.second) && (range.first != INT_MAX)) {
@@ -3996,36 +4143,44 @@ static bool startsStrategy(RE * re, const cc::Alphabet * lengthAlphabet, const c
         return true;
     }
     a.rejected.push_back("length classes: unbounded, or more than " + std::to_string(LengthClassLimit) + " lengths");
-    {
-        auto filtered = std::make_shared<SpanPlan>();
-        filtered->re = re;
-        std::string why;
-        if (planFilteredRepetitionSpans(re, codeUnitAlphabet, *filtered, why)) {
-            a.strategy = StartsStrategy::FilteredRepetition;
-            a.filtered = filtered;
-            return true;
-        }
-        a.rejected.push_back("a filtered repetition: " + why);
+    // (The filtered repetition of an unbounded R{m,} needs region reversal,
+    // and is tried after a lookahead chain, which does not.)
+    auto filtered = std::make_shared<SpanPlan>();
+    filtered->re = re;
+    std::string why;
+    const bool isFiltered = planFilteredRepetitionSpans(re, codeUnitAlphabet, reversal, *filtered, why);
+    const bool byReversal = isFiltered && (filtered->ends.rep->getUB() == Rep::UNBOUNDED_REP);
+    if (isFiltered && !byReversal) {
+        a.strategy = StartsStrategy::FilteredRepetition;
+        a.filtered = filtered;
+        return true;
     }
+    if (!isFiltered) a.rejected.push_back("a filtered repetition: " + why);
     if (codeUnitAlphabet != &cc::Unicode) {
         a.rejected.push_back("a lookahead chain: requires Unicode code units (full Unicode indexing)");
     } else if (parseChainForm(re, lengthAlphabet, a.chain)) {
         a.strategy = StartsStrategy::Chain;
+        if (byReversal) a.rejected.push_back("a filtered repetition: tried after a lookahead chain (unbounded, by region reversal)");
         return true;
     } else {
         a.rejected.push_back("a lookahead chain: not a chain with final stars");
+    }
+    if (byReversal) {
+        a.strategy = StartsStrategy::FilteredRepetition;
+        a.filtered = filtered;
+        return true;
     }
     return false;
 }
 
 static bool byteUniquePrefixStarts(RE * re) {
     MatchStartsAlternative a;
-    return startsStrategy(re, &cc::UTF8, &cc::UTF8, a) && (a.strategy == StartsStrategy::UniquePrefix);
+    return startsStrategy(re, &cc::UTF8, &cc::UTF8, false, a) && (a.strategy == StartsStrategy::UniquePrefix);
 }
 
-static bool byteFilteredRepetitionStarts(RE * re) {
+static bool byteFilteredRepetitionStarts(RE * re, bool reversal) {
     MatchStartsAlternative a;
-    return startsStrategy(re, &cc::UTF8, &cc::UTF8, a) && (a.strategy == StartsStrategy::FilteredRepetition);
+    return startsStrategy(re, &cc::UTF8, &cc::UTF8, reversal, a) && (a.strategy == StartsStrategy::FilteredRepetition);
 }
 
 // The strategies of the alternatives of an RE as compiled, and the
@@ -4033,7 +4188,7 @@ static bool byteFilteredRepetitionStarts(RE * re) {
 // its variable-length alternations (as for spans, see spanFactoringOf), if each
 // of the alternatives so formed has one.
 static void planMatchStarts(RE * re, const cc::Alphabet * lengthAlphabet, const cc::Alphabet * codeUnitAlphabet,
-                            std::vector<MatchStartsAlternative> & plan, std::vector<UnsupportedStarts> & unsupported) {
+                            bool reversal, std::vector<MatchStartsAlternative> & plan, std::vector<UnsupportedStarts> & unsupported) {
     std::vector<RE *> alts;
     if (Alt * const alt = dyn_cast<Alt>(re)) {
         alts.assign(alt->begin(), alt->end());
@@ -4051,7 +4206,7 @@ static void planMatchStarts(RE * re, const cc::Alphabet * lengthAlphabet, const 
     const size_t limit = 32;
     for (RE * r : alts) {
         MatchStartsAlternative a;
-        if (startsStrategy(r, lengthAlphabet, codeUnitAlphabet, a)) {
+        if (startsStrategy(r, lengthAlphabet, codeUnitAlphabet, reversal, a)) {
             plan.push_back(std::move(a));
             continue;
         }
@@ -4068,7 +4223,7 @@ static void planMatchStarts(RE * re, const cc::Alphabet * lengthAlphabet, const 
         } else {
             for (RE * p : *cast<Alt>(promoted)) {
                 MatchStartsAlternative pa;
-                if (!startsStrategy(p, lengthAlphabet, codeUnitAlphabet, pa)) {
+                if (!startsStrategy(p, lengthAlphabet, codeUnitAlphabet, reversal, pa)) {
                     supported = false;
                     a.rejected.push_back("the alternatives of its variable-length alternations: none for " +
                                          Printer_RE::PrintRE(p));
@@ -4180,7 +4335,7 @@ void RE_PipelineBuilder::matchStartsPipeline(const PreparedRE & prepared, Stream
     mRE = processReferences(mRE);
     std::vector<MatchStartsAlternative> plan;
     std::vector<UnsupportedStarts> unsupported;
-    planMatchStarts(mRE, mCtxt.mLengthAlphabet, mCtxt.mCodeUnitAlphabet, plan, unsupported);
+    planMatchStarts(mRE, mCtxt.mLengthAlphabet, mCtxt.mCodeUnitAlphabet, mModeOptions.reversal, plan, unsupported);
     showPlan(RE_Goal::MatchStarts, startsDecisions(plan, unsupported, mCtxt.mCodeUnitAlphabet,
                                                    indexingAlphabetOf(mCtxt.mLengthAlphabet, mCtxt.mCodeUnitAlphabet)));
     // (The preconditions have been checked by applyModePasses.)
@@ -4656,6 +4811,43 @@ static RE * spanFactoringOf(RE * re, const cc::Alphabet * lengthAlphabet, const 
     return xfrmedRE;
 }
 
+// The RE with each R{m} (or R, for m = 1) of its main sequence followed by a
+// star of a string class of the same strings (StringClassRepNamer's form of
+// R{m,}) as R{m,}.
+static RE * rejoinRepetitionStars(RE * re) {
+    Seq * const seq = dyn_cast<Seq>(re);
+    if (seq == nullptr) return re;
+    const MemoizerComparator less;
+    auto same = [&](RE * a, RE * b) {return !less(a, b) && !less(b, a);};
+    std::vector<RE *> items;
+    bool changed = false;
+    for (unsigned i = 0; i < seq->size(); i++) {
+        RE * const item = (*seq)[i];
+        if (i + 1 < seq->size()) {
+            Rep * const star = dyn_cast<Rep>((*seq)[i + 1]);
+            Name * const n = star ? dyn_cast<Name>(star->getRE()) : nullptr;
+            RE * const d = n ? n->getDefinition() : nullptr;
+            if (d && (star->getLB() == 0) && (star->getUB() == Rep::UNBOUNDED_REP)) {
+                Rep * const rep = dyn_cast<Rep>(item);
+                RE * joined = nullptr;
+                if (rep && (rep->getLB() == rep->getUB()) && same(d, rep->getRE())) {
+                    joined = makeRep(rep->getRE(), rep->getLB(), Rep::UNBOUNDED_REP);
+                } else if (same(d, item)) {
+                    joined = makeRep(item, 1, Rep::UNBOUNDED_REP);
+                }
+                if (joined) {
+                    items.push_back(joined);
+                    i++;
+                    changed = true;
+                    continue;
+                }
+            }
+        }
+        items.push_back(item);
+    }
+    return changed ? makeSeq(items.begin(), items.end()) : re;
+}
+
 // The plan for the spans of an RE as factored for spans (see spanFactoringOf),
 // by alternative, as getSpan computes them.  Exact: an external (a name) or an
 // alternative with no other span algorithm (FixedMatchSpansKernel), spanned
@@ -4676,17 +4868,23 @@ static RE * spanFactoringOf(RE * re, const cc::Alphabet * lengthAlphabet, const 
 // occurrences, the text from each joined occurrence to the next, and those of
 // the classes S_k (k > 0) of the ends of X S_k.  This requires the classes:
 // P E1 C and E2 S bounded with at most LengthClassLimit lengths in code
-// units, and the end of each X S_k marked at its last code unit.
-static bool planFilteredRepetitionSpans(RE * re, const cc::Alphabet * codeUnitAlphabet, SpanPlan & plan,
-                                        std::string & why) {
-    const EndsPlan ends = planEnds(re, codeUnitAlphabet);
+// units, and the end of each X S_k marked at its last code unit.  For
+// P R{m,} S (as StringClassRepNamer leaves it, R{m} followed by a star of
+// the string class R, rejoined), the first occurrences and those joined to
+// the next need the occurrences from which a last is reached through linked
+// occurrences, an unbounded reach back, found by region reversal in the
+// positions of the occurrences (see filteredMatchStreams): only if reversal
+// is allowed.
+static bool planFilteredRepetitionSpans(RE * re, const cc::Alphabet * codeUnitAlphabet, bool reversal,
+                                        SpanPlan & plan, std::string & why) {
+    const EndsPlan ends = planEnds(rejoinRepetitionStars(re), codeUnitAlphabet);
     if (ends.rep == nullptr) {
         why = "no filtered repetition";
         if (!ends.notFiltered.empty()) why += " (" + ends.notFiltered.front().second + ")";
         return false;
     }
-    if (ends.rep->getUB() == Rep::UNBOUNDED_REP) {
-        why = "the repetition is unbounded";
+    if ((ends.rep->getUB() == Rep::UNBOUNDED_REP) && !reversal) {
+        why = "the repetition is unbounded, and its matches would need region reversal (not allowed)";
         return false;
     }
     LengthClasses startClasses;
@@ -4720,6 +4918,13 @@ static bool planFilteredRepetitionSpans(RE * re, const cc::Alphabet * codeUnitAl
 static void filteredRepetitionParts(const SpanPlan & plan, const cc::Alphabet * codeUnitAlphabet,
                                     const cc::Alphabet * indexingAlphabet, std::vector<RE_Decision> & parts) {
     parts.push_back(endsDecision(plan.ends, codeUnitAlphabet, indexingAlphabet));
+    if (plan.ends.rep->getUB() == Rep::UNBOUNDED_REP) {
+        RE_Decision d;
+        d.subject = "occurrences reaching a last";
+        d.strategy = "by region reversal in the positions of the occurrences";
+        d.note = "regions of at most " + std::to_string(ReverseRegionLimit) + " occurrences";
+        parts.push_back(d);
+    }
     for (const auto & c : plan.classes) {
         parts.push_back(endsDecision(c.second.second, codeUnitAlphabet, indexingAlphabet,
                                      "ends of P E1 C of length " + std::to_string(c.first)));
@@ -4738,7 +4943,7 @@ static LookaheadPlan planLookahead(Name * n, const cc::Alphabet * lengthAlphabet
         auto filtered = std::make_shared<SpanPlan>();
         filtered->re = plan.asserted;
         std::string why;
-        if (planFilteredRepetitionSpans(plan.asserted, codeUnitAlphabet, *filtered, why)) {
+        if (planFilteredRepetitionSpans(plan.asserted, codeUnitAlphabet, true, *filtered, why)) {
             plan.strategy = LookaheadStrategy::FilteredRepetition;
             plan.filtered = filtered;
         } else {
@@ -4748,7 +4953,8 @@ static LookaheadPlan planLookahead(Name * n, const cc::Alphabet * lengthAlphabet
     return plan;
 }
 
-static SpanPlan planSpan(RE * re, const cc::Alphabet * lengthAlphabet, const cc::Alphabet * codeUnitAlphabet) {
+static SpanPlan planSpan(RE * re, const cc::Alphabet * lengthAlphabet, const cc::Alphabet * codeUnitAlphabet,
+                         bool reversal) {
     const bool indexed = (lengthAlphabet == &cc::Unicode) && (codeUnitAlphabet == &cc::UTF8);
     SpanPlan plan;
     plan.re = re;
@@ -4761,10 +4967,10 @@ static SpanPlan planSpan(RE * re, const cc::Alphabet * lengthAlphabet, const cc:
         // (Chains are compiled with one position per code unit.)
         const std::vector<RE *> alts = indexed ? std::vector<RE *>(a->begin(), a->end())
                                                : mergeSharedStarAlternatives(a, lengthAlphabet);
-        if (alts.size() == 1) return planSpan(alts.front(), lengthAlphabet, codeUnitAlphabet);
+        if (alts.size() == 1) return planSpan(alts.front(), lengthAlphabet, codeUnitAlphabet, reversal);
         plan.strategy = SpanStrategy::Alternatives;
         for (RE * e : alts) {
-            plan.parts.push_back(planSpan(e, lengthAlphabet, codeUnitAlphabet));
+            plan.parts.push_back(planSpan(e, lengthAlphabet, codeUnitAlphabet, reversal));
             plan.exact = plan.exact && plan.parts.back().exact;
         }
         return plan;
@@ -4800,7 +5006,7 @@ static SpanPlan planSpan(RE * re, const cc::Alphabet * lengthAlphabet, const cc:
             SpanPlan filtered;
             filtered.re = re;
             std::string why;
-            if (planFilteredRepetitionSpans(re, codeUnitAlphabet, filtered, why)) {
+            if (planFilteredRepetitionSpans(re, codeUnitAlphabet, reversal, filtered, why)) {
                 filtered.rejected.push_back("a unique prefix: " + Printer_RE::PrintRE(prefix) +
                                             " is of variable length in code units (partial spans)");
                 return filtered;
@@ -4833,14 +5039,14 @@ static SpanPlan planSpan(RE * re, const cc::Alphabet * lengthAlphabet, const cc:
         plan.strategy = SpanStrategy::NullableExtension;
         plan.ends = planEnds(re, codeUnitAlphabet);
         plan.base = base;
-        plan.parts.push_back(planSpan(base, lengthAlphabet, codeUnitAlphabet));
+        plan.parts.push_back(planSpan(base, lengthAlphabet, codeUnitAlphabet, reversal));
         plan.exact = plan.parts.front().exact;
         return plan;
     }
     plan.rejected.push_back("a nullable extension: no prefix-closed nullable suffix after a nonempty base");
     if (!fixedPositions(re)) {
         std::string why;
-        if (planFilteredRepetitionSpans(re, codeUnitAlphabet, plan, why)) return plan;
+        if (planFilteredRepetitionSpans(re, codeUnitAlphabet, reversal, plan, why)) return plan;
         plan.rejected.push_back("a filtered repetition: " + why);
     }
     plan.strategy = SpanStrategy::MinimumLength;
@@ -4855,7 +5061,7 @@ static SpanPlan planSpan(RE * re, const cc::Alphabet * lengthAlphabet, const cc:
 }
 
 static SpanPlan planMatchSpans(RE * re, RE * unnamed, const cc::Alphabet * lengthAlphabet,
-                               const cc::Alphabet * codeUnitAlphabet) {
+                               const cc::Alphabet * codeUnitAlphabet, bool reversal) {
     const bool indexed = (lengthAlphabet == &cc::Unicode) && (codeUnitAlphabet == &cc::UTF8);
     SpanPlan plan;
     plan.re = re;
@@ -4875,7 +5081,7 @@ static SpanPlan planMatchSpans(RE * re, RE * unnamed, const cc::Alphabet * lengt
     plan.strategy = SpanStrategy::Factored;
     plan.ends = planEnds(re, codeUnitAlphabet);
     plan.spanRE = spanFactoringOf(unnamed, lengthAlphabet, codeUnitAlphabet);
-    plan.parts.push_back(planSpan(plan.spanRE, lengthAlphabet, codeUnitAlphabet));
+    plan.parts.push_back(planSpan(plan.spanRE, lengthAlphabet, codeUnitAlphabet, reversal));
     plan.exact = plan.parts.front().exact;
     if (!plan.exact) {
         // Factoring for spans may hide a characteristic subexpression
@@ -4883,7 +5089,7 @@ static SpanPlan planMatchSpans(RE * re, RE * unnamed, const cc::Alphabet * lengt
         SpanPlan filtered;
         filtered.re = re;
         std::string why;
-        if (planFilteredRepetitionSpans(re, codeUnitAlphabet, filtered, why)) {
+        if (planFilteredRepetitionSpans(re, codeUnitAlphabet, reversal, filtered, why)) {
             filtered.rejected = plan.rejected;
             filtered.rejected.push_back("factored for spans: partial spans");
             return filtered;
@@ -5190,7 +5396,7 @@ std::vector<PreconditionFailure> ModeTransformation::failures(RE * transformed, 
     if ((goal == RE_Goal::MatchStarts) || (goal == RE_Goal::SearchReplace)) {
         std::vector<MatchStartsAlternative> plan;
         std::vector<UnsupportedStarts> unsupported;
-        planMatchStarts(fixedRefs, mLengthAlphabet, mCodeUnitAlphabet, plan, unsupported);
+        planMatchStarts(fixedRefs, mLengthAlphabet, mCodeUnitAlphabet, mAllowReversal, plan, unsupported);
         mDecisions = startsDecisions(plan, unsupported, mCodeUnitAlphabet, indexingAlphabetOf(mLengthAlphabet, mCodeUnitAlphabet));
         for (const UnsupportedStarts & u : unsupported) {
             std::string reason = "no strategy for the starts of the matches: not ";
@@ -5202,7 +5408,7 @@ std::vector<PreconditionFailure> ModeTransformation::failures(RE * transformed, 
     // the RE as factored for them.
     if (goal == RE_Goal::MatchSpans) {
         RE * const unnamed = StringClassRepSubstitution(SCnamer.mStrings).transformRE(fixedRefs);
-        const SpanPlan plan = planMatchSpans(fixedRefs, unnamed, mLengthAlphabet, mCodeUnitAlphabet);
+        const SpanPlan plan = planMatchSpans(fixedRefs, unnamed, mLengthAlphabet, mCodeUnitAlphabet, mAllowReversal);
         mDecisions = {spanDecision(plan, mCodeUnitAlphabet, indexingAlphabetOf(mLengthAlphabet, mCodeUnitAlphabet))};
         if (!mPartialSpans) {
             std::vector<std::pair<RE *, std::string>> partial;
@@ -6290,7 +6496,7 @@ RE_PipelineBuilder::SelectedMatches RE_PipelineBuilder::selectMatches(const Prep
     // The starts of the matches, and their ends (last positions).
     std::vector<MatchStartsAlternative> plan;
     std::vector<UnsupportedStarts> unsupported;
-    planMatchStarts(mRE, mCtxt.mLengthAlphabet, mCtxt.mCodeUnitAlphabet, plan, unsupported);
+    planMatchStarts(mRE, mCtxt.mLengthAlphabet, mCtxt.mCodeUnitAlphabet, mModeOptions.reversal, plan, unsupported);
     // (The preconditions have been checked by applyModePasses.)
     assert(unsupported.empty());
     const EndsPlan endsPlan = planEnds(mRE, mCtxt.mCodeUnitAlphabet);

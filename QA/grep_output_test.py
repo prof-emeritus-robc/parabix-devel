@@ -119,6 +119,14 @@ CASES = [
      b'x<> ' + b'b' * 10 + b'<> x' + b'ac' * 5 + b'<> x<>\n', 0),
     (['-filtered-rep-threshold=16', '-o', '-n', '-b', 'x(?=(?:b|ac){20,30}y)', 'rep.txt'], b'5:3317:x\n5:3460:x\n', 0),
     (['-filtered-rep-threshold=16', '-o', '-n', '-b', 'x(?!(?:b|ac){20,30}y)', 'rep.txt'], b'1:0:x\n5:3387:x\n', 0),
+    # R{m,}: the occurrences reaching a last occurrence, by region reversal in
+    # the positions of the occurrences.
+    (['-o', '-n', '(b|ac){64,}z', 'rep.txt'], b'3:' + b'ac' * 700 + b'z\n', 0),
+    (['-filtered-rep-threshold=16', '-o', '-n', '(b|ac){20,}y', 'rep.txt'],
+     b'5:' + b'b' * 25 + b'y\n5:' + b'b' * 40 + b'y\n5:' + b'ac' * 35 + b'y\n5:' + b'ac' * 30 + b'y\n', 0),
+    (['-filtered-rep-threshold=16', '--replace=<>', '(b|ac){20,}y', 'rep.txt'], b'x<> <> x<> x<>\n', 0),
+    (['-filtered-rep-threshold=16', '-o', '-n', '-b', 'x(?=(?:b|ac){20,}y)', 'rep.txt'],
+     b'5:3317:x\n5:3387:x\n5:3460:x\n', 0),
     (['-o', '-n', '(b|ac){70}', 'rep.txt'], b'2:' + b'b' * 80 + b'\n3:' + b'ac' * 700 + b'\n', 0),
     (['-o', '-n', '(a?bc?){64}', 'rep.txt'], b'2:' + b'b' * 80 + b'\n4:' + b'abc' * 40 + b'ab' * 30 + b'\n', 0),
     (['--colors=always', '(a?bc?){64}q', 'rep.txt'],

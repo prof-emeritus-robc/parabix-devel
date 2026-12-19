@@ -6,15 +6,15 @@
 // Versions of boost prior to 1.66 could not directly use the small_vector as a flat set's
 // backing buffer. Fall back to the original flat_set.
 
-template <typename T, unsigned /* N */>
-using SmallFlatSet = boost::container::flat_set<T, std::less<T>>;
+template <typename T, unsigned /* N */, typename Compare = std::less<T>>
+using SmallFlatSet = boost::container::flat_set<T, Compare>;
 
 #else
 
 #include <boost/container/small_vector.hpp>
 
-template <typename T, unsigned N>
-using SmallFlatSet = boost::container::flat_set<T, std::less<T>, boost::container::small_vector<T, N>>;
+template <typename T, unsigned N, typename Compare = std::less<T>>
+using SmallFlatSet = boost::container::flat_set<T, Compare, boost::container::small_vector<T, N>>;
 
 #endif
 

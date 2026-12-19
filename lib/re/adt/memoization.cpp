@@ -116,10 +116,8 @@ static bool lessThan(const Diff * const lh, const Diff * const rh) {
         return true;
     } else if (compare(rh->getLH(), lh->getLH())) {
         return false;
-    } else if (compare(lh->getRH(), rh->getRH())) {
-        return true;
     } else {
-        return !compare(rh->getRH(), lh->getRH());
+        return compare(lh->getRH(), rh->getRH());
     }
 }
 
@@ -128,10 +126,8 @@ static bool lessThan(const Range * const lh, const Range * const rh) {
         return true;
     } else if (compare(rh->getLo(), lh->getLo())) {
         return false;
-    } else if (compare(lh->getHi(), rh->getHi())) {
-        return true;
     } else {
-        return !compare(rh->getHi(), lh->getHi());
+        return compare(lh->getHi(), rh->getHi());
     }
 }
 
@@ -140,10 +136,8 @@ static bool lessThan(const Intersect * const lh, const Intersect * const rh) {
         return true;
     } else if (compare(rh->getLH(), lh->getLH())) {
         return false;
-    } else if (compare(lh->getRH(), rh->getRH())) {
-        return true;
     } else {
-        return !compare(rh->getRH(), lh->getRH());
+        return compare(lh->getRH(), rh->getRH());
     }
 }
 
@@ -201,6 +195,13 @@ static bool lessThan(const Interleavable * const lh, const Interleavable * const
 }
 
 
+// Alphabets by name, then (alphabets of one name) by identity.
+static bool lessThan(const cc::Alphabet * const lh, const cc::Alphabet * const rh) {
+    if (lh == rh) return false;
+    if (lh->getName() != rh->getName()) return lh->getName() < rh->getName();
+    return std::less<const cc::Alphabet *>()(lh, rh);
+}
+
 static bool compare(const RE * const lh, const RE * const rh) {
     using Type = RE::ClassTypeId;
     assert (lh && rh);
@@ -215,8 +216,7 @@ static bool compare(const RE * const lh, const RE * const rh) {
         case Type::Seq:
             return lessThan(cast<Seq>(lh), cast<Seq>(rh));
         case Type::Any:
-            // (Alphabets are compared by identity.)
-            return std::less<const cc::Alphabet *>()(cast<Any>(lh)->getAlphabet(), cast<Any>(rh)->getAlphabet());
+            return lessThan(cast<Any>(lh)->getAlphabet(), cast<Any>(rh)->getAlphabet());
         case Type::End: case Type::Start:
             return false;
         case Type::Assertion:
@@ -224,7 +224,7 @@ static bool compare(const RE * const lh, const RE * const rh) {
         case Type::CC: {
             const int c = cast<CC>(lh)->compare(*cast<CC>(rh));
             if (c != 0) return c < 0;
-            return std::less<const cc::Alphabet *>()(cast<CC>(lh)->getAlphabet(), cast<CC>(rh)->getAlphabet());
+            return lessThan(cast<CC>(lh)->getAlphabet(), cast<CC>(rh)->getAlphabet());
         }
         case Type::Name:
             return lessThan(cast<Name>(lh), cast<Name>(rh));

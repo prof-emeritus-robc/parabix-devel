@@ -9,13 +9,18 @@
 #include <re/analysis/re_inspector.h>
 #include <re/transforms/re_memoizing_transformer.h>
 
+#include <re/adt/memoization.h>
 #include <util/small_flat_set.hpp>
 
 using namespace llvm;
 
 namespace re {
 
-using Set = SmallFlatSet<RE *, 16>;
+// The alternatives of an alternation, in the structural order of the
+// memoizer: the order of an alternation then does not depend on the
+// addresses of its alternatives (which vary between runs, and would vary the
+// names of the kernels compiled from it).
+using Set = SmallFlatSet<RE *, 16, MemoizerComparator>;
 using List = std::vector<RE *>;
 
 struct RE_Simplifier final : public RE_MemoizingTransformer {

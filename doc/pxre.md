@@ -23,12 +23,13 @@ other regular expression engines lack (§7):
 - **permutation expressions**: `\A{x|y|z}` matches the terms in any order (§7.1);
 - **property references**: `(\p{bpt=o})…\p{bpb=\1}` matches the bracket that
   pairs with the captured one (§5);
-- **named RFC regexes**: `(?&RFC3986:URI)` matches a rule of an RFC's ABNF
-  grammar (§7.5);
-- **property boundaries**: `\b{script}` separates two scripts (§7.4);
 - **expressions as property values**: `\p{name=/AIRPLANE/}` matches every
   character whose name holds AIRPLANE (§6.3);
-- **radical wildcards**: `人` matches every ideograph with the radical 人 (§7.2).
+- **property boundaries**: `\b{script}` separates two scripts (§7.3);
+- **compatibility equivalence**: `(?K)fi` matches `ﬁ` (§6.5);
+- **radical wildcards**: `人` matches every ideograph with the radical 人 (§7.4);
+- **named RFC regexes**: `(?&RFC3986:URI)` matches a rule of an RFC's ABNF
+  grammar (§7.5).
 
 **Design choices in brief.**
 
@@ -400,7 +401,7 @@ bracket expressions, POSIX classes `[:name:]`, and property classes `\p{…}`.
 - `\b` and `\B` test for a word boundary, by `\w`.
 - `\b{g}` `\B{g}` and `\b{w}` `\B{w}` are the grapheme cluster and word
   boundaries of UAX #29 (§6.2).
-- `\b{prop}` is a boundary of a property's value (§7.4).
+- `\b{prop}` is a boundary of a property's value (§7.3).
 
 | Pattern | Flags | Text | Result |
 |---|---|---|---|
@@ -600,7 +601,7 @@ whose value matches the expression `re` (§6.3).
 
 **Unsupported properties.** The Unihan properties (`kTotalStrokes`, …) are not
 supported, as UTS #18 permits; the radical sets of Unihan are available as
-radical wildcards (§7.2).
+radical wildcards (§7.4).
 
 | Pattern | Flags | Text | Result |
 |---|---|---|---|
@@ -629,14 +630,18 @@ radical wildcards (§7.2).
 - `\b{g}` and `\B{g}` test for a cluster boundary, and `\b{w}` and `\B{w}` for
   a word boundary under the UAX #29 word rules.
 - In **grapheme mode** `(?g)`, `.` matches a whole cluster, as `\X` does, and
-  each literal, range or bracket expression must end at a cluster boundary:
-  `(?g)e` does not match the `e` of `e`⟨U+0301⟩ (`e` and U+0301 COMBINING
-  ACUTE ACCENT). Classes written as properties (`\w`, `\p{L}`) are not given
-  a boundary.
+  each literal, range, bracket expression or property class (`\w`, `\p{L}`)
+  matches whole clusters only: it must begin and end at cluster boundaries,
+  as a match never begins or ends within a UTF-8 character. `(?g)e` does not
+  match the `e` of `e`⟨U+0301⟩ (`e` and U+0301 COMBINING ACUTE ACCENT), and
+  `(?g)\u{301}` and `(?g)\p{Mn}` do not match its accent: a mark is never
+  matched apart from its base. A class matches a cluster of one character:
+  `(?g)\w` matches `é` (U+00E9) but not `e`⟨U+0301⟩, which `.` and
+  `(?g)e\u{301}` match.
 
 A limitation: `\b{l}` and `\b{s}` (the line and sentence breaks of UAX #14 and
 UAX #29) are not provided. `\b{lb}` and `\b{sb}` are boundaries where the
-Line_Break or Sentence_Break value changes (§7.4), not break opportunities.
+Line_Break or Sentence_Break value changes (§7.3), not break opportunities.
 
 | Pattern | Flags | Text | Result |
 |---|---|---|---|
@@ -647,6 +652,9 @@ Line_Break or Sentence_Break value changes (§7.4), not break opportunities.
 | `^\u{AC00}\B{g}\u{0308}\b{g}\u{1F1E6}\b{g}$` | | `가`⟨U+0308 U+1F1E6⟩ | match |
 | `(?g)e` | | `e`⟨U+0301⟩ | no match |
 | `(?g)^.$` | | `e`⟨U+0301⟩ | match |
+| `(?g)\u{301}` | | `e`⟨U+0301⟩ | no match |
+| `(?g)\p{Mn}` | | `e`⟨U+0301⟩ | no match |
+| `(?g)e\u{301}` | | `e`⟨U+0301⟩ | match |
 | `a\b{w}1` | | `a1` | no match |
 | `\b{l}` | | `a b` | error |
 
@@ -827,7 +835,7 @@ Level 2 (C2):
 
 | Requirement | Status | How |
 |---|---|---|
-| RL2.1 Canonical Equivalents | partial | `--U2`, and compatibility equivalence by `(?K)` (§6.5); no requirement sentence in UTS #18 |
+| RL2.1 Canonical Equivalents | met | full matching under canonical equivalence with `--U2` (§6.5) |
 | RL2.2 Extended Grapheme Clusters and Character Classes with Strings | partial | `\X`, `\b{g}`, `\B{g}`, grapheme mode; no `\q{…}` and no properties of strings |
 | RL2.3 Default Word Boundaries | met | `\b{w}` |
 | RL2.4 Default Case Conversion | not applicable | no case conversion is offered; matching uses simple folding (§6.4) |
@@ -907,23 +915,13 @@ These features are not found in other regular expression engines.
 | `^\A{ab\|b}$` | | `bab` | error |
 | `^\A{[ab]\|[bc]\|a}$` | | `acc` | error |
 
-### 7.2 Radical wildcards
-
-A bare radical character matches all the ideographs with that radical (§3.2).
-The sets come from the Unihan `kRSUnicode` field: the ideographs listed under
-the radical. A simplified form of a radical (`'` in `kRSUnicode`) has its own
-set, reached by the radical characters that `CJKRadicals.txt` gives for that
-form. The non-Chinese forms (`''`, `'''`) are left out. The sets are generated
-by `scripts/UCD/Unihan_parser.py` into `lib/ucd/data/RadicalSets.cpp`. `(?i)` does
-not change them.
-
-### 7.3 Property references and expressions as values
+### 7.2 Property references and expressions as values
 
 Property references `\p{prop=\n}` (§5) and expressions as property values
 `\p{prop=/re/}`, `\p{prop=@prop2@}` (§6.1, §6.3) are PXRE extensions;
 UTS #18 RL2.6 describes the last two.
 
-### 7.4 Boundaries of a property
+### 7.3 Boundaries of a property
 
 `\b{prop}` holds between two characters whose values of `prop` differ, and at
 the start or end of a line next to any character. `\B{prop}` is its complement.
@@ -937,6 +935,16 @@ and the other side is not.
 | `α\B{sc}b` | | `αb` | no match |
 | `1\b{gc}\x{E9}` | | `1é` | match |
 | `\b{script=hira}a` | | `ひa` | match |
+
+### 7.4 Radical wildcards
+
+A bare radical character matches all the ideographs with that radical (§3.2).
+The sets come from the Unihan `kRSUnicode` field: the ideographs listed under
+the radical. A simplified form of a radical (`'` in `kRSUnicode`) has its own
+set, reached by the radical characters that `CJKRadicals.txt` gives for that
+form. The non-Chinese forms (`''`, `'''`) are left out. The sets are generated
+by `scripts/UCD/Unihan_parser.py` into `lib/ucd/data/RadicalSets.cpp`. `(?i)` does
+not change them.
 
 ### 7.5 Named RFC regexes: the grammar rules of RFCs
 

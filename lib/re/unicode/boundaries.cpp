@@ -20,8 +20,11 @@
 /*
  Unicode Technical Standard #18 defines grapheme cluster mode, signified by the (?g) switch.
  The mode is defined in terms of the assertion of grapheme cluster boundary assertions \b{g}
- after every atomic literal.
- 
+ after every atomic literal.  PXRE asserts them before each literal as well (as a match
+ never begins within a UTF-8 character): each literal, run of single characters, character
+ class (property classes included), range or `.` matches whole clusters only, so that a
+ mark is never matched apart from its base (doc/pxre.md §6.2).
+
  resolveGraphemeMode transforms a regular expression to perform the required insertion of
  grapheme cluster boundaries, and the elimination of grapheme cluster mode groups.
 
@@ -58,10 +61,15 @@ public:
     mGCB(makeBoundaryExpression("g"))
     {}
     
+    // An item between cluster boundaries.
+    RE * wholeClusters(RE * r) {
+        return makeSeq({mGCB, r, mGCB});
+    }
+
     RE * transformName(Name * n) override {
         if (mGraphemeMode && (n->getName() == ".")) {
             RE * nonGCB = makeDiff(makeSeq({}), mGCB);
-            return makeSeq({makeAny(), makeRep(makeSeq({nonGCB, makeAny()}), 0, Rep::UNBOUNDED_REP), mGCB});
+            return wholeClusters(makeSeq({makeAny(), makeRep(makeSeq({nonGCB, makeAny()}), 0, Rep::UNBOUNDED_REP)}));
         }
         return n;
     }
@@ -70,25 +78,32 @@ public:
     RE * transformAny(Any * a) override {
         if (mGraphemeMode) {
             RE * nonGCB = makeDiff(makeSeq({}), mGCB);
-            return makeSeq({a, makeRep(makeSeq({nonGCB, a}), 0, Rep::UNBOUNDED_REP), mGCB});
+            return wholeClusters(makeSeq({a, makeRep(makeSeq({nonGCB, a}), 0, Rep::UNBOUNDED_REP)}));
         }
         return a;
     }
 
     RE * transformCC(CC * cc) override {
-        if (mGraphemeMode) return makeSeq({cc, mGCB});
+        if (mGraphemeMode) return wholeClusters(cc);
         return cc;
     }
-    
+
     RE * transformRange(Range * rg) override {
-        if (mGraphemeMode) return makeSeq({rg, mGCB});
+        if (mGraphemeMode) return wholeClusters(rg);
         return rg;
     }
-    
+
     // A String is the Seq of its singleton CCs: single chars.
     RE * transformString(String * s) override {
-        if (mGraphemeMode && !s->empty()) return makeSeq({s, mGCB});
+        if (mGraphemeMode && !s->empty()) return wholeClusters(s);
         return s;
+    }
+
+    // Property classes (\w, \p{L}) match whole clusters too; boundary
+    // properties (\b{w}, \b{script}) are left as they are.
+    RE * transformPropertyExpression(PropertyExpression * pe) override {
+        if (mGraphemeMode && (pe->getKind() == PropertyExpression::Kind::Codepoint)) return wholeClusters(pe);
+        return pe;
     }
     
     RE * transformGroup(Group * g) override {
@@ -120,6 +135,11 @@ public:
                 list.push_back(mGCB);
                 changed = true;
             }
+            if (!afterSingleChar && mGraphemeMode && atSingleChar) {
+                // A run of single characters begins at a boundary too.
+                list.push_back(mGCB);
+                changed = true;
+            }
             if (isa<CC>(*i) || isa<String>(*i)) {
                 list.push_back(*i);
             } else {
@@ -134,7 +154,16 @@ public:
             changed = true;
         }
         if (!changed) return seq;
-        return makeSeq(list.begin(), list.end());
+        // Adjacent items share the boundary between them.
+        RE * const r = makeSeq(list.begin(), list.end());
+        Seq * const flat = dyn_cast<Seq>(r);
+        if (flat == nullptr) return r;
+        std::vector<RE *> items;
+        for (RE * e : *flat) {
+            if ((e == mGCB) && !items.empty() && (items.back() == mGCB)) continue;
+            items.push_back(e);
+        }
+        return makeSeq(items.begin(), items.end());
     }
 
 private:

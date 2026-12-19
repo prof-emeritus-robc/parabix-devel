@@ -1610,6 +1610,23 @@ xe
 <grepcase regexp="a(?!b\b{g})" datafile="grapheme_lookahead" greplines="4 6 7"/>
 <grepcase regexp="(?g)(?&lt;=a)b(?=c)" datafile="grapheme_lookahead" greplines="5"/>
 <grepcase regexp="(?g)\X(?=c)" datafile="grapheme_lookahead" greplines="5 6"/>
+<!-- Grapheme mode: literals, ranges, classes and property classes match whole
+     clusters (a boundary before and after), so a mark is not matched apart
+     from its base. -->
+<datafile id="grapheme_whole">é
+é
+́x
+ab́c
+abc
+</datafile>
+<grepcase regexp="(?g)\u{301}" datafile="grapheme_whole" greplines="3"/>
+<grepcase regexp="(?g)\p{Mn}" datafile="grapheme_whole" greplines="3"/>
+<grepcase regexp="(?g)[\u{300}-\u{36f}]" datafile="grapheme_whole" greplines="3"/>
+<grepcase regexp="(?g)e\u{301}" datafile="grapheme_whole" greplines="1"/>
+<grepcase regexp="(?g)^\w$" datafile="grapheme_whole" greplines="2"/>
+<grepcase regexp="(?g)b" datafile="grapheme_whole" greplines="5"/>
+<grepcase regexp="(?g)b\u{301}" datafile="grapheme_whole" greplines="4"/>
+<grepcase regexp="(?g)(?&lt;=\u{301})c" datafile="grapheme_whole" grepcount="0" flags="-c"/>
 <!-- Advances of 64 or more blocks (16K positions on 256-bit blocks) once
      failed to compile ("Cannot select"); only the compilation is checked. -->
 <grepcase regexp="a{20000}" datafile="modes_permutes_gc" grepcount="0"/>

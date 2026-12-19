@@ -388,6 +388,15 @@ Unicode indexing): reversing code units would reverse the bytes of a character.
   reversed regions' edges; the first and last characters of each line are
   reversed with the same barriers (`ForwardAnchorMarks`, `ReversedAnchors`) and
   the reversed RE's anchors become zero-width externals (`^rev`, `$rev`).
+- **Boundaries:** the rules of `\b{g}` and `\b{w}` are not symmetric (no break
+  before an Extend character), so they are not computed from the reversed text.
+  Each is computed forward, shifted back by one position (a boundary before the
+  character at q is marked at q − 1, the last character before it) and reversed
+  with the regions; there it marks the boundary before the character it lands on,
+  and is the backward pass's external of the same name. A barrier keeps its own
+  bit, which is the boundary at the far edge of the region it follows, not at the
+  edge its reversed region ends at; both hold at a line break, so an RE with
+  boundaries takes only the region follows as barriers.
 
 Uses:
 
@@ -547,8 +556,7 @@ ordinary character ([pxre.md](pxre.md) §6.6).
   runs); what region limit suits streaming, and whole-text reversal for
   memory-mapped inputs.
 - **Multiplexing:** fold the `\b{g}`/`\b{w}` classes and property externals into
-  the main partition (and settle boundaries under reversal: computed forward and
-  reversed, as their rules are not symmetric); a code assignment that keeps the
+  the main partition (reversal needs the boundaries computed forward, §5); a code assignment that keeps the
   basis CCs coarse and each CC's codes contiguous, with a cost model choosing
   multiplexed codes or 21 bits; one partition per pipeline or per RE, and split
   partitions; byte-mode multiplexing where `byteTestsWithinLimit` fails, only if

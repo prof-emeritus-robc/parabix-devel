@@ -473,11 +473,30 @@ Marker RE_Block_Compiler::compileAssertion(Assertion * const a, Marker marker) {
 // is an input of the kernel, given the lookahead by RE_Kernel, see
 // LookaheadTrailingNames).  Positions are code units (no indexing alphabet).
 Marker RE_Block_Compiler::compileOneCharacterLookahead(RE * asserted) {
+    if (mMain.mIndexingAlphabet) return compile(asserted);
+    // The alternatives of an alternation, each at its character.
+    if (Alt * const alt = dyn_cast<Alt>(asserted)) {
+        PabloAST * u = nullptr;
+        for (RE * e : *alt) {
+            Marker m = compileOneCharacterLookahead(e);
+            if (m.position() != Position::AtEnd) return compile(asserted);
+            u = u ? mPB.createOr(u, m.stream()) : m.stream();
+        }
+        if (u) return Marker(u, Position::AtEnd);
+        return compile(asserted);
+    }
     Seq * const seq = dyn_cast<Seq>(asserted);
-    if ((seq == nullptr) || mMain.mIndexingAlphabet) return compile(asserted);
+    if (seq == nullptr) return compile(asserted);
     auto last = seq->end();
-    std::vector<std::pair<RE_Compiler::ExternalStream, bool>> trailing;    // (external, complemented)
+    // The conditions at the character of the trailing zero-width items: the
+    // externals (or their complements) and the end of the region ($).
+    std::vector<PabloAST *> trailing;
     while (last != seq->begin()) {
+        if (isa<End>(*(last - 1))) {
+            trailing.push_back(mPB.createLookahead(mMain.mRegionFollow, 1));
+            --last;
+            continue;
+        }
         Name * n = dyn_cast<Name>(*(last - 1));
         bool complemented = false;
         if (const Diff * const d = dyn_cast<Diff>(*(last - 1))) {
@@ -489,18 +508,27 @@ Marker RE_Block_Compiler::compileOneCharacterLookahead(RE * asserted) {
         if (n == nullptr) break;
         auto f = mMain.mExternalNameMap.find(n->getFullName());
         if ((f == mMain.mExternalNameMap.end()) || f->second.fromFirst() || (f->second.maxLength() != 0)) break;
-        trailing.emplace_back(f->second, complemented);
+        PabloAST * e = f->second.stream();
+        if (f->second.offset() > 0) e = mPB.createLookahead(e, f->second.offset());
+        trailing.push_back(complemented ? mPB.createNot(e) : e);
         --last;
     }
-    if (trailing.empty() || (last == seq->begin())) return compile(asserted);
-    Marker m = compile(makeSeq(seq->begin(), last));
+    if (trailing.empty()) {
+        // (The last item itself may end with such externals: an alternation
+        // of whole clusters, (?g)[bc].)
+        if (seq->size() < 2) return compile(asserted);
+        Marker m = compileOneCharacterLookahead(seq->back());
+        if (m.position() != Position::AtEnd) return compile(asserted);
+        Marker before = compile(makeSeq(seq->begin(), seq->end() - 1));
+        if (before.position() != Position::AtNextChar) return compile(asserted);
+        // The items before the character are zero-width, at its position.
+        return Marker(mPB.createAnd(before.stream(), m.stream()), Position::AtEnd);
+    }
+    if (last == seq->begin()) return compile(asserted);
+    Marker m = compileOneCharacterLookahead(makeSeq(seq->begin(), last));
     if (m.position() != Position::AtEnd) return compile(asserted);
     PabloAST * la = m.stream();
-    for (auto & t : trailing) {
-        PabloAST * e = t.first.stream();
-        if (t.first.offset() > 0) e = mPB.createLookahead(e, t.first.offset());
-        la = t.second ? mPB.createAnd(la, mPB.createNot(e)) : mPB.createAnd(la, e);
-    }
+    for (PabloAST * e : trailing) la = mPB.createAnd(la, e);
     return Marker(la, Position::AtEnd);
 }
 
@@ -1072,11 +1100,31 @@ Marker RE_Block_Compiler::processUnboundedRep(RE * const repeated, Marker marker
             return Marker(mPB.createOr(base, after, "strclass_star"), Position::AtNextChar);
         }
     }
+    // A body ending with zero-width items, (P A)*, as (empty | P (A P)* A):
+    // the repetition then ends with a character, and is a MatchStar when P is
+    // of one code unit (a loop instead would accumulate the positions of P
+    // over the iterations of an enclosing loop, which a Diff in that loop
+    // does not see: (?g)[^ ] reversed).
+    if (Seq * const seq = dyn_cast<Seq>(repeated)) {
+        auto split = seq->end();
+        while ((split != seq->begin()) && (getLengthRange(*(split - 1), mMain.mCodeUnitAlphabet).second == 0)) --split;
+        if ((split != seq->end()) && (split != seq->begin())) {
+            RE * const P = makeSeq(seq->begin(), split);
+            RE * const A = makeSeq(split, seq->end());
+            RE * const rotated = makeSeq({P, makeRep(makeSeq({A, P}), 0, Rep::UNBOUNDED_REP), A});
+            Marker m = process(rotated, Marker(base, Position::AtNextChar));
+            return Marker(mPB.createOr(base, NextCharacter(m, mPB), "rotated_star"), Position::AtNextChar);
+        }
+    }
     if (LLVM_LIKELY(!AlgorithmOptionIsSet(DisableMatchStar))) {
         auto lengths = getLengthRange(repeated, mMain.mCodeUnitAlphabet);
         //llvm::errs() << "getLengthRange(repeated, mMain.mCodeUnitAlphabet) = " << lengths.first << ", " << lengths.second << "\n";
-        if ((lengths.first == 1) && (lengths.second == 1)) {
-            PabloAST * mask = compile(repeated).stream();
+        // (A body of one code unit whose matches end at it: one ending with
+        // a zero-width assertion, b\B{g} or b(?=b), has them after it, and is
+        // repeated by the loop below.)
+        Marker body = ((lengths.first == 1) && (lengths.second == 1)) ? compile(repeated) : Marker(nullptr);
+        if (body.stream() && (body.position() == Position::AtEnd)) {
+            PabloAST * mask = body.stream();
             mask = mPB.createOr(mask, mPB.createNot(mMain.mIndexStream));
             // The post position character may land on the initial byte of a multi-byte character. Combine them with the masked range.
             PabloAST * unbounded = mPB.createMatchStar(base, mask, "unbounded");
@@ -1085,8 +1133,9 @@ Marker RE_Block_Compiler::processUnboundedRep(RE * const repeated, Marker marker
         if (mMain.mIndexingAlphabet) {
             auto lengths = getLengthRange(repeated, mMain.mIndexingAlphabet);
             //llvm::errs() << "getLengthRange(repeated, getIndexingAlphabet) = " << lengths.first << ", " << lengths.second << "\n";
-            if ((lengths.first == 1) && (lengths.second == 1)) {
-                PabloAST * mask = compile(repeated).stream();
+            Marker body = ((lengths.first == 1) && (lengths.second == 1)) ? compile(repeated) : Marker(nullptr);
+            if (body.stream() && (body.position() == Position::AtEnd)) {
+                PabloAST * mask = body.stream();
                 mask = mPB.createOr(mask, mPB.createNot(mMain.mIndexStream));
                 PabloAST * unbounded = mPB.createMatchStar(base, mask);
                 return Marker(mPB.createAnd(unbounded, mMain.mIndexStream, "unbounded"), Position::AtNextChar);

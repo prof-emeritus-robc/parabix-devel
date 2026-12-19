@@ -255,19 +255,28 @@ public:
     std::set<std::string> names;
 protected:
     void inspectAssertion(Assertion * a) override {
-        if (a->getKind() == Assertion::Kind::LookAhead) {
-            if (Seq * const seq = dyn_cast<Seq>(a->getAsserted())) {
-                for (auto i = seq->end(); i != seq->begin(); --i) {
-                    RE * e = *(i - 1);
-                    if (const Diff * const d = dyn_cast<Diff>(e)) {
-                        if (isEmptySeq(d->getLH())) e = d->getRH();    // a complement (\B{g})
-                    }
-                    if (!isa<Name>(e)) break;
-                    names.insert(cast<Name>(e)->getFullName());
-                }
-            }
-        }
+        if (a->getKind() == Assertion::Kind::LookAhead) trailing(a->getAsserted());
         RE_Inspector::inspectAssertion(a);
+    }
+private:
+    // The names at the end of x, and within its last item before them (the
+    // alternatives of an alternation, (?g)[bc]).
+    void trailing(RE * x) {
+        if (Alt * const alt = dyn_cast<Alt>(x)) {
+            for (RE * e : *alt) trailing(e);
+        } else if (Seq * const seq = dyn_cast<Seq>(x)) {
+            auto i = seq->end();
+            for (; i != seq->begin(); --i) {
+                RE * e = *(i - 1);
+                if (isa<End>(e)) continue;
+                if (const Diff * const d = dyn_cast<Diff>(e)) {
+                    if (isEmptySeq(d->getLH())) e = d->getRH();    // a complement (\B{g})
+                }
+                if (!isa<Name>(e)) break;
+                names.insert(cast<Name>(e)->getFullName());
+            }
+            if (i != seq->begin()) trailing(*(i - 1));
+        }
     }
 };
 
@@ -4389,7 +4398,29 @@ void RE_PipelineBuilder::matchStartsPipeline(const PreparedRE & prepared, Stream
     compileStarts(plan, starts);
 }
 
+// The boundary properties of an RE (\b{g}, \b{w}, \b{script}), by name.
+class BoundaryPropertyGatherer final : public RE_Inspector {
+public:
+    BoundaryPropertyGatherer() : RE_Inspector(NameProcessingMode::ProcessDefinition, InspectionMode::TraverseNonUnique) {}
+    std::map<std::string, PropertyExpression *> properties;
+protected:
+    void inspectPropertyExpression(PropertyExpression * pe) override {
+        if (pe->getKind() == PropertyExpression::Kind::Boundary) properties.emplace(pe->getFullName(), pe);
+    }
+};
+
+static std::map<std::string, PropertyExpression *> boundaryProperties(RE * re) {
+    BoundaryPropertyGatherer g;
+    g.inspectRE(re);
+    return g.properties;
+}
+
 StreamSet * RE_PipelineBuilder::reversalBarriers(RE * re) {
+    // An RE with boundary properties is reversed in the match regions alone
+    // (lines): the boundaries it is given are those of the text, reversed
+    // (see reversedStarts), and at the edges of a region, which are line
+    // breaks, every boundary holds.
+    if (mCtxt.mMatchFollows && !boundaryProperties(re).empty()) return mCtxt.mMatchFollows;
     // The characters that no match of the RE (or assertion within it) can reach.
     UCD::UnicodeSet matchable;
     re::CC * barrierChars = re::makeCC(&cc::Unicode);
@@ -4553,6 +4584,23 @@ void RE_PipelineBuilder::reversedStarts(RE * re, StreamSet * starts) {
         }
         forwardStreams.push_back(lbEnds);
     }
+    // The boundary properties of the reversed RE (\b{g}, \b{w}): those of the
+    // text, not of the reversed text (their rules are not symmetric: no break
+    // before a mark, a break after it).  A boundary between positions q - 1
+    // and q is marked at q; reversed, it is between the reversed positions of
+    // q and q - 1, marked at that of q - 1: the stream is shifted back by one
+    // position, and reversed with the text.  (At the far edge of a region,
+    // its barrier, a line break, keeps its bit: a boundary, as the one before
+    // the region; see reversalBarriers.)
+    std::vector<std::string> boundaryNames;
+    for (const auto & b : boundaryProperties(reversed.re)) {
+        StreamSet * const forward = mPB.CreateStreamSet(1);
+        UnicodePropertyLogic(mPB, b.second, mCtxt.mCodeUnitStream, mCtxt.mIndexStream, forward);
+        StreamSet * const back = mPB.CreateStreamSet(1);
+        mPB.CreateKernelCall<ShiftBack>(forward, back, 1);
+        forwardStreams.push_back(back);
+        boundaryNames.push_back("\\b{" + b.first + "}");
+    }
     // Reversed, and taken apart again in the order given.
     std::vector<StreamSet *> reversedStreams;
     if (forwardStreams.size() == 1) {
@@ -4595,6 +4643,10 @@ void RE_PipelineBuilder::reversedStarts(RE * re, StreamSet * starts) {
         backward.addExternal(lb.first->getFullName(),
                              ExternalStream{ExternalStreamKind::StartIndexed, 1, getLengthRange(asserted, &cc::Unicode),
                                             marks, lb.second->getSense() == Assertion::Sense::Negative});
+    }
+    for (const auto & name : boundaryNames) {
+        StreamSet * const marks = extendedExternal(reversedStreams[next++]);
+        backward.addExternal(name, ExternalStream{ExternalStreamKind::ZeroWidth, 1, {0, 0}, marks});
     }
     StreamSet * ends = mPB.CreateStreamSet(1);
     backward.matchSearchPipeline(reversed, ends);

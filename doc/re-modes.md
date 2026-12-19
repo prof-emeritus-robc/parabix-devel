@@ -346,7 +346,13 @@ after reaches a last, and the joined occurrences those reached from a start
 whose next occurrence is linked and reaches a last. A region may have at most
 `--reverse-region-limit` occurrences: a run of more linked occurrences with
 no last among them is a run-time error (`(b|ac){64,}y` on a line of 2000
-`b`), and the error's position counts occurrences, not text. The strategy
+`b`), and the error's position counts occurrences, not text. For colouring,
+which accepts partial spans (`RE_ModeOptions::partialSpans`), it is not an
+error: a longer region has only its final L occurrences reversed
+(`RegionOverflow::Truncate`), so only they are found to reach a last. The
+occurrences found are then a subset of those in a match: a match of more
+than L linked occurrences is coloured from its final L or so, and the other
+spans stay exact. (`-o` needs exact spans, and keeps the error.) The strategy
 is planned only where reversal is allowed (`RE_ModeOptions::reversal`; not
 for xlit).
 
@@ -372,7 +378,9 @@ Unicode indexing): reversing code units would reverse the bytes of a character.
 - **Region limit:** at most L positions (`--reverse-region-limit`, default 1000).
   The kernel has fixed rates, a lookahead of L positions, and the open part of a
   region in its state, so it streams with bounded buffers. A longer region is a
-  run-time error naming the option.
+  run-time error naming the option, or (`RegionOverflow::Truncate`, for a client
+  that can use the end of a region in place of the whole) has only its final L
+  positions reversed, as a region of their own, and 0 before them.
 - **Barriers:** the region follows (line breaks), and for reversal only the
   characters no CC of the RE (or its assertions) can match
   (`matchableCodepoints`), which narrows long lines to the limit.

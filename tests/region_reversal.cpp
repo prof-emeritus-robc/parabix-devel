@@ -37,8 +37,10 @@ using namespace kernel;
 static codegen::OptionCategory regionReversalOptions("region_reversal Options", "region_reversal options.");
 static cl::opt<std::string> inputFile(cl::Positional, cl::desc("<input file>"), cl::Required, cl::cat(regionReversalOptions));
 static cl::opt<std::string> barrierChars("b", cl::desc("Characters that are barriers between regions (UTF-8)"),
-                                         cl::cat(regionReversalOptions));
+                                                cl::cat(regionReversalOptions));
 static cl::opt<bool> noRegions("noregions", cl::desc("Line breaks are not barriers"), cl::cat(regionReversalOptions));
+static cl::opt<bool> truncateRegions("truncate", cl::desc("Regions over the limit: only their final positions reversed"),
+                                     cl::cat(regionReversalOptions));
 
 typedef void (*RegionReversalFunctionType)(uint32_t fd);
 
@@ -74,7 +76,8 @@ int main(int argc, char * argv[]) {
     StreamSet * const barrierMarks = P.CreateStreamSet(1, 1);
     P.CreateKernelCall<CharClassesKernel>(std::vector<re::CC *>{barriers}, u21, barrierMarks);
     StreamSet * const reversed = P.CreateStreamSet(21, 1);
-    P.CreateKernelCall<RegionReversal>(barrierMarks, u21, reversed, re::ReverseRegionLimit);
+    P.CreateKernelCall<RegionReversal>(barrierMarks, u21, reversed, re::ReverseRegionLimit,
+                                       truncateRegions ? RegionOverflow::Truncate : RegionOverflow::Fatal);
     StreamSet * const u8basis = P.CreateStreamSet(8, 1);
     U21_to_UTF8(P, reversed, u8basis);
     StreamSet * const out = P.CreateStreamSet(1, 8);

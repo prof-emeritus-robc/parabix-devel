@@ -332,6 +332,8 @@ void GrepEngine::initRE(re::RE * re) {
             llvm::report_fatal_error(llvm::StringRef("-o: the matched text cannot be determined:\n") +
                                      preconditionReport(failures));
         }
+        //  (With --colors too: the spans computed are exact.)
+        mPreparedRE.options.partialSpans = false;
     }
 }
 

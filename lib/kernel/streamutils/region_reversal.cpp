@@ -47,12 +47,19 @@ struct StreamWords {
 // The regions of the items [0, items) of an invocation (relative to its
 // processed position base), reversed into reversed: the region open at its
 // start began m = *pendingLength positions before it, and its bits are in
-// pending; positions [items, items + ahead) are available beyond (none on the
+// pending; positions [items, items + limit) are available beyond (none on the
 // final invocation, whose items end the text).  The region open at the end
 // of the items, if any, is kept in pending for the next invocation.
+//
+// A region of more than limit positions is a fatal error, or (truncate) only
+// its final limit positions are reversed, as a region of their own; the
+// positions before them are 0.  Those final positions are within the
+// lookahead of each of them, and *overflowing says that such a region is open
+// at the end of the items, with its last (at most limit) positions pending.
 extern "C" void parabix_reverse_regions(uint64_t * source, uint64_t * barriers, uint64_t * reversed, uint64_t * pending,
-                                        uint64_t * pendingLength, uint64_t streams, uint64_t blockWidth, uint64_t items,
-                                        uint64_t isFinal, uint64_t limit, uint64_t base) {
+                                        uint64_t * pendingLength, uint64_t * overflowing, uint64_t streams,
+                                        uint64_t blockWidth, uint64_t items, uint64_t isFinal, uint64_t limit,
+                                        uint64_t base, uint64_t truncate) {
     const uint64_t wordsPerBlock = blockWidth / 64;
     const StreamWords src{source, streams, wordsPerBlock};
     const StreamWords bar{barriers, 1, wordsPerBlock};
@@ -60,8 +67,9 @@ extern "C" void parabix_reverse_regions(uint64_t * source, uint64_t * barriers, 
     const uint64_t W = pendingWords(static_cast<unsigned>(limit));
     const int64_t m = static_cast<int64_t>(*pendingLength);
     const int64_t n = static_cast<int64_t>(items);
+    const int64_t L = static_cast<int64_t>(limit);
     // The end of the positions available (relative to base).
-    const int64_t end = isFinal ? n : n + static_cast<int64_t>(limit);
+    const int64_t end = isFinal ? n : n + L;
     auto bit = [&](uint64_t j, int64_t r) -> bool {
         if (r < 0) {
             const uint64_t i = static_cast<uint64_t>(r + m);
@@ -73,64 +81,76 @@ extern "C" void parabix_reverse_regions(uint64_t * source, uint64_t * barriers, 
         return (r >= 0) && bar.bit(0, static_cast<uint64_t>(r));
     };
     std::memset(reversed, 0, ((items + blockWidth - 1) / blockWidth) * streams * (blockWidth / 8));
-    int64_t open = -1, openFollow = 0;     // the region open at the end of the items
+    // An overlong region open at the start of the items (its pending
+    // positions are its last ones).
+    bool continuing = (*overflowing != 0);
+    int64_t keepFrom = n;               // the pending positions for the next invocation: [keepFrom, n)
+    bool keepOverflowing = false;
     for (int64_t cur = -m; cur < n; ) {
-        if (isBarrier(cur)) {
+        if (!continuing && isBarrier(cur)) {
             for (uint64_t j = 0; j < streams; j++) {
                 if (bit(j, cur)) out.set(j, static_cast<uint64_t>(cur));
             }
             cur++;
             continue;
         }
-        const int64_t s = cur;
+        int64_t s = cur;
         int64_t f = s;
-        while ((f < end) && !isBarrier(f)) {
-            f++;
-            if (static_cast<uint64_t>(f - s) > limit) {
+        while ((f < end) && !isBarrier(f)) f++;
+        // (A region of at most limit positions ends within the lookahead: a
+        // region open at the start of the items was found to, s >= -m >= -L.)
+        if (continuing || (f - s > L)) {
+            if (!truncate) {
                 report_fatal_error(StringRef("RegionReversal: a region (between barriers) of more than ") +
                                    std::to_string(limit) + " positions, from position " +
                                    std::to_string(static_cast<int64_t>(base) + s) +
                                    " (see --reverse-region-limit)");
             }
+            if ((f == end) && !isFinal) {
+                // Its final positions are all beyond the items (f - L >= n).
+                keepFrom = std::max(s, n - L);
+                keepOverflowing = true;
+                break;
+            }
+            // Its final limit positions (those pending reach back far enough).
+            s = std::max(s, f - L);
         }
-        if ((f == end) && !isFinal) {
-            report_fatal_error("RegionReversal: a region beyond the lookahead (see --reverse-region-limit)");
-        }
+        continuing = false;
         for (int64_t i = std::max<int64_t>(s, 0); i < std::min(f, n); i++) {
             for (uint64_t j = 0; j < streams; j++) {
                 if (bit(j, s + f - 1 - i)) out.set(j, static_cast<uint64_t>(i));
             }
         }
-        if (f > n) {
-            open = s;
-            openFollow = f;
-        }
+        if (f > n) keepFrom = s;
         cur = f;
     }
-    // The region open at the end of the items: [open, n), for the next invocation.
+    // The region open at the end of the items: [keepFrom, n), for the next invocation.
     uint64_t kept = 0;
-    if (!isFinal && (open >= -m) && (open < n) && (openFollow > n)) {
-        kept = static_cast<uint64_t>(n - open);
+    if (!isFinal && (keepFrom < n)) {
+        kept = static_cast<uint64_t>(n - keepFrom);
         std::vector<uint64_t> next(streams * W, 0);
         for (uint64_t j = 0; j < streams; j++) {
             for (uint64_t i = 0; i < kept; i++) {
-                if (bit(j, open + static_cast<int64_t>(i))) next[j * W + i / 64] |= uint64_t(1) << (i % 64);
+                if (bit(j, keepFrom + static_cast<int64_t>(i))) next[j * W + i / 64] |= uint64_t(1) << (i % 64);
             }
         }
         std::memcpy(pending, next.data(), next.size() * sizeof(uint64_t));
     }
     *pendingLength = kept;
+    *overflowing = (!isFinal && keepOverflowing) ? 1 : 0;
 }
 
 RegionReversal::RegionReversal(LLVMTypeSystemInterface & ts, StreamSet * Barriers, StreamSet * Source,
-                               StreamSet * Reversed, unsigned limit)
-: MultiBlockKernel(ts, "RegionReversal" + std::to_string(Source->getNumElements()) + "_" + std::to_string(limit),
+                               StreamSet * Reversed, unsigned limit, RegionOverflow overflow)
+: MultiBlockKernel(ts, "RegionReversal" + std::to_string(Source->getNumElements()) + "_" + std::to_string(limit) +
+                       (overflow == RegionOverflow::Truncate ? "_t" : ""),
                    {Binding{"Barriers", Barriers, FixedRate(1), LookAhead(limit)},
                     Binding{"Source", Source, FixedRate(1), LookAhead(limit)}},
                    {Binding{"Reversed", Reversed}}, {}, {},
                    {InternalScalar{ArrayType::get(ts.getInt64Ty(), Source->getNumElements() * pendingWords(limit)), "pending"},
-                    InternalScalar{ts.getInt64Ty(), "pendingLength"}}),
-  mStreams(Source->getNumElements()), mLimit(limit) {
+                    InternalScalar{ts.getInt64Ty(), "pendingLength"},
+                    InternalScalar{ts.getInt64Ty(), "overflowing"}}),
+  mStreams(Source->getNumElements()), mLimit(limit), mOverflow(overflow) {
     if (limit == 0) report_fatal_error("RegionReversal: the region limit must be positive");
     if (Reversed->getNumElements() != mStreams) report_fatal_error("RegionReversal: the result must have the streams of the source");
     setStride(ts.getBitBlockWidth());
@@ -154,8 +174,10 @@ void RegionReversal::generateMultiBlockLogic(KernelBuilder & b, Value * const nu
                   b.getOutputStreamBlockPtr("Reversed", b.getInt32(0)),
                   b.getScalarFieldPtr("pending").first,
                   b.getScalarFieldPtr("pendingLength").first,
+                  b.getScalarFieldPtr("overflowing").first,
                   b.getInt64(mStreams), b.getInt64(b.getBitBlockWidth()), items,
-                  toI64(isFinal), b.getInt64(mLimit), toI64(b.getProcessedItemCount("Source"))});
+                  toI64(isFinal), b.getInt64(mLimit), toI64(b.getProcessedItemCount("Source")),
+                  b.getInt64(mOverflow == RegionOverflow::Truncate ? 1 : 0)});
 }
 
 }

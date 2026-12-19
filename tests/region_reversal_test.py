@@ -5,7 +5,9 @@
 #  Regions reversed in place (kernel::RegionReversal, see region_reversal.cpp),
 #  compared with Python: each maximal run of characters other than barriers
 #  (line breaks, unless -noregions, and the characters given by -b) reversed.
-#  Regions longer than --reverse-region-limit must be reported as errors.
+#  Regions longer than --reverse-region-limit must be reported as errors, or
+#  (-truncate) have only their final limit characters reversed, the characters
+#  before them becoming U+0000.
 
 import os
 import random
@@ -38,23 +40,39 @@ def long_text():
     return "\n".join(lines) + "\n"
 
 
-def expected(text, barriers):
+def expected(text, barriers, truncate=None):
     out, region = [], []
+    def flush():
+        if truncate is not None and len(region) > truncate:
+            out.extend("\0" * (len(region) - truncate))
+            out.extend(reversed(region[len(region) - truncate:]))
+        else:
+            out.extend(reversed(region))
     for c in text:
         if c in barriers:
-            out.extend(reversed(region))
+            flush()
             region = []
             out.append(c)
         else:
             region.append(c)
-    out.extend(reversed(region))
+    flush()
     return "".join(out)
+
+
+def overlong_text():
+    # Regions of up to 20000 characters (across segments), and short ones.
+    rng = random.Random(5)
+    alphabet = "abcdefghijklmnopqrstuvwxyzéψ日𝔘"
+    lines = []
+    for n in (20000, 3, 1001, 1000, 999, 0, 5000, 2047, 2048, 7):
+        lines.append("".join(rng.choice(alphabet) for _ in range(n)))
+    return "\n".join(lines)
 
 
 def main():
     binary = sys.argv[1]
-    texts = {"short": SHORT, "long": long_text(), "toolong": "x" * 1200 + "\nab\n"}
-    # (text, -b, -noregions, limit, an expected error)
+    texts = {"short": SHORT, "long": long_text(), "toolong": "x" * 1200 + "\nab\n", "overlong": overlong_text()}
+    # (text, -b, -noregions, limit, an expected error[, -truncate])
     cases = [
         ("short", "", False, None, None),
         ("short", " ,;", False, None, None),
@@ -65,6 +83,12 @@ def main():
         ("toolong", "", False, None, "reverse-region-limit"),
         ("toolong", "", False, 1200, None),
         ("long", "", False, 500, "reverse-region-limit"),
+        ("toolong", "", False, None, None, True),
+        ("long", "", False, 500, None, True),
+        ("long", " ", True, 64, None, True),
+        ("overlong", "", False, None, None, True),
+        ("overlong", "", False, 300, None, True),
+        ("overlong", "", False, 1500, None, True),
     ]
     failures = 0
     with tempfile.TemporaryDirectory() as tmp:
@@ -74,8 +98,10 @@ def main():
             with open(paths[name], "w", encoding="utf-8") as f:
                 f.write(text)
         argvs = []
-        for name, b, noregions, limit, _ in cases:
+        for name, b, noregions, limit, _, *truncate in cases:
             argv = [binary, paths[name]]
+            if truncate:
+                argv.append("-truncate")
             if b:
                 argv.append("-b=" + b)
             if noregions:
@@ -85,15 +111,16 @@ def main():
             argvs.append(argv)
         with ThreadPoolExecutor(max_workers=3) as pool:
             runs = list(pool.map(lambda argv: subprocess.run(argv, capture_output=True), argvs))
-        for (name, b, noregions, limit, error), run in zip(cases, runs):
-            label = "%s -b=%r%s limit %s" % (name, b, " -noregions" if noregions else "", limit)
+        for (name, b, noregions, limit, error, *truncate), run in zip(cases, runs):
+            label = "%s -b=%r%s limit %s%s" % (name, b, " -noregions" if noregions else "", limit,
+                                                " -truncate" if truncate else "")
             if error:
                 if run.returncode == 0 or error not in run.stderr.decode("utf-8", "replace"):
                     failures += 1
                     print("FAIL %s: expected an error with %r, got exit %d" % (label, error, run.returncode))
                 continue
             barriers = set(b) | (set() if noregions else {"\n"})
-            want = expected(texts[name], barriers)
+            want = expected(texts[name], barriers, (1000 if limit is None else limit) if truncate else None)
             got = run.stdout.decode("utf-8", "replace")
             if run.returncode != 0 or got != want:
                 failures += 1

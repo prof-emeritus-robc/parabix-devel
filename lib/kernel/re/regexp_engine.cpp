@@ -3563,8 +3563,17 @@ RE_PipelineBuilder::FilteredMatchStreams RE_PipelineBuilder::filteredMatchStream
         StreamSet * const barriers = mPB.CreateStreamSet(1);
         StreamSet * const marks = mPB.CreateStreamSet(1);
         mPB.CreateKernelCall<FilteredLastRegions>(lastF, fs.step, barriers, marks);
+        // Where partial spans are accepted (colouring), a region of more than
+        // the limit is not a runtime error: only its final limit occurrences
+        // are reversed (RegionOverflow::Truncate), so only they are found to
+        // reach the last after it.  The occurrences found to reach a last are
+        // then a subset of those that do, and the spans cover the part of
+        // each such match in its final limit occurrences (an approximation,
+        // never beyond the matches).
+        const RegionOverflow overflow = (spans && mModeOptions.partialSpans) ? RegionOverflow::Truncate
+                                                                             : RegionOverflow::Fatal;
         StreamSet * const reversed = mPB.CreateStreamSet(1);
-        mPB.CreateKernelCall<RegionReversal>(barriers, marks, reversed, ReverseRegionLimit);
+        mPB.CreateKernelCall<RegionReversal>(barriers, marks, reversed, ReverseRegionLimit, overflow);
         StreamSet * const reachF = mPB.CreateStreamSet(1);
         mPB.CreateKernelCall<FilteredLastReach>(barriers, reversed, lastF, reachF);
         std::vector<StreamSet *> cont;

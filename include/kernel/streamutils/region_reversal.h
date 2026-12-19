@@ -22,18 +22,24 @@ namespace kernel {
 // (at most limit positions of each stream) in its state.  A longer region is
 // a fatal error at run time, naming the option --reverse-region-limit (see
 // re::ReverseRegionLimit), which gives the limit of the regular expression
-// engine's reversals.
+// engine's reversals; or (RegionOverflow::Truncate) only its final limit
+// positions are reversed, as a region of their own, and the positions before
+// them are 0: for a client that can use the end of a region in place of the
+// whole (an approximation).
 //
+enum class RegionOverflow {Fatal, Truncate};
+
 class RegionReversal final : public MultiBlockKernel {
 public:
     RegionReversal(LLVMTypeSystemInterface & ts, StreamSet * Barriers, StreamSet * Source, StreamSet * Reversed,
-                   unsigned limit);
+                   unsigned limit, RegionOverflow overflow = RegionOverflow::Fatal);
 protected:
     void linkExternalMethods(KernelBuilder & b) override;
     void generateMultiBlockLogic(KernelBuilder & b, llvm::Value * const numOfStrides) override;
 private:
     const unsigned mStreams;
     const unsigned mLimit;
+    const RegionOverflow mOverflow;
 };
 
 }

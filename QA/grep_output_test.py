@@ -27,6 +27,7 @@ FILES = {
  'long.txt': 'SEG' + 'x' * 4200 + '\n' + 'x' * 2100 + 'SEG' + 'x' * 2100 + 'SEG\nshort SEG\n',
  # Overlapping matches of a fixed-length RE.
  'zz.txt': 'zzzz\n' + 'z' * 3000 + '\n',
+ 'run.txt': 'b' * 1100 + '\n' + 'b' * 1500 + 'y\n' + 'b' * 100 + 'y\n',
  # A nullable, prefix-closed extension of a string (B[^"]{0,200}): a quote
  # right after B, a match of B within the extension of another.
  'ext.txt': 'a EnableCycleCounter xyz" b\nEnableCycleCounter"q EnableCycleCounter z\n'
@@ -127,6 +128,11 @@ CASES = [
     (['-filtered-rep-threshold=16', '--replace=<>', '(b|ac){20,}y', 'rep.txt'], b'x<> <> x<> x<>\n', 0),
     (['-filtered-rep-threshold=16', '-o', '-n', '-b', 'x(?=(?:b|ac){20,}y)', 'rep.txt'],
      b'5:3317:x\n5:3387:x\n5:3460:x\n', 0),
+    # Colouring R{m,} with runs of more than --reverse-region-limit linked
+    # occurrences: no error; a run with no last is not a match, and the match
+    # of 1500 occurrences is coloured from its final 1000 or so (partial).
+    (['--colors=always', '(b|ac){64,}y', 'run.txt'],
+     b'b' * 435 + b'\x1b[01;31m\x1b[K' + b'b' * 1065 + b'y\x1b[m\n\x1b[01;31m\x1b[K' + b'b' * 100 + b'y\x1b[m\n', 0),
     (['-o', '-n', '(b|ac){70}', 'rep.txt'], b'2:' + b'b' * 80 + b'\n3:' + b'ac' * 700 + b'\n', 0),
     (['-o', '-n', '(a?bc?){64}', 'rep.txt'], b'2:' + b'b' * 80 + b'\n4:' + b'abc' * 40 + b'ab' * 30 + b'\n', 0),
     (['--colors=always', '(a?bc?){64}q', 'rep.txt'],

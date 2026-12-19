@@ -637,7 +637,10 @@ radical wildcards (§7.4).
   `(?g)\u{301}` and `(?g)\p{Mn}` do not match its accent: a mark is never
   matched apart from its base. A class matches a cluster of one character:
   `(?g)\w` matches `é` (U+00E9) but not `e`⟨U+0301⟩, which `.` and
-  `(?g)e\u{301}` match.
+  `(?g)e\u{301}` match. A negated class matches every cluster of more than
+  one character as well (`(?g)[^x]` matches `e`⟨U+0301⟩), and `&&` and `--`
+  act on both parts: `(?g)[a-z&&[^x]]` is `(?g)[a-wyz]`, and
+  `(?g)[[^x]&&[^q]]` is `(?g)[^xq]`.
 
 A limitation: `\b{l}` and `\b{s}` (the line and sentence breaks of UAX #14 and
 UAX #29) are not provided. `\b{lb}` and `\b{sb}` are boundaries where the
@@ -655,6 +658,9 @@ Line_Break or Sentence_Break value changes (§7.3), not break opportunities.
 | `(?g)\u{301}` | | `e`⟨U+0301⟩ | no match |
 | `(?g)\p{Mn}` | | `e`⟨U+0301⟩ | no match |
 | `(?g)e\u{301}` | | `e`⟨U+0301⟩ | match |
+| `(?g)^[^x]$` | | `e`⟨U+0301⟩ | match |
+| `(?g)^[a-z&&[^x]]$` | | `e`⟨U+0301⟩ | no match |
+| `(?g)^[[^x]&&[^q]]$` | | `e`⟨U+0301⟩ | match |
 | `a\b{w}1` | | `a1` | no match |
 | `\b{l}` | | `a b` | error |
 

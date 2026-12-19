@@ -106,6 +106,71 @@ public:
         return pe;
     }
     
+    // The set operations of classes, [a-z&&[^x]] and [^a-z--x]: in grapheme
+    // mode a class is a set of clusters, those of one code point in a set S
+    // and, for a negated class (or `.`), every cluster of more than one.  As
+    // (S, multi), the operations act on each part: the result is the whole
+    // clusters of S, with multi every cluster but those of one code point
+    // outside S.  (Matched as separate sets of clusters, the operands of an
+    // intersection need not have the same lengths.)
+    bool classOperand(RE * re, RE *& S, bool & multi) {
+        if (isa<CC>(re) || isa<Range>(re)) {
+            S = re; multi = false; return true;
+        } else if (const PropertyExpression * pe = dyn_cast<PropertyExpression>(re)) {
+            if (pe->getKind() != PropertyExpression::Kind::Codepoint) return false;
+            S = re; multi = false; return true;
+        } else if (isa<Any>(re) || (isa<Name>(re) && (cast<Name>(re)->getName() == "."))) {
+            S = makeAny(); multi = true; return true;
+        } else if (Alt * alt = dyn_cast<Alt>(re)) {
+            if (alt->empty()) return false;
+            std::vector<RE *> sets;
+            multi = false;
+            for (RE * e : *alt) {
+                RE * es; bool em;
+                if (!classOperand(e, es, em)) return false;
+                sets.push_back(es);
+                multi = multi || em;
+            }
+            S = makeAlt(sets.begin(), sets.end());
+            return true;
+        } else if (Diff * d = dyn_cast<Diff>(re)) {
+            RE * ls, * rs; bool lm, rm;
+            if (!classOperand(d->getLH(), ls, lm) || !classOperand(d->getRH(), rs, rm)) return false;
+            S = makeDiff(ls, rs); multi = lm && !rm; return true;
+        } else if (Intersect * x = dyn_cast<Intersect>(re)) {
+            RE * ls, * rs; bool lm, rm;
+            if (!classOperand(x->getLH(), ls, lm) || !classOperand(x->getRH(), rs, rm)) return false;
+            S = makeIntersect(ls, rs); multi = lm && rm; return true;
+        }
+        return false;
+    }
+
+    RE * classOfClusters(RE * re) {
+        RE * S; bool multi;
+        if (!classOperand(re, S, multi)) return nullptr;
+        if (!multi) return wholeClusters(S);
+        // (Every cluster but those of one code point outside S: [^x] is S = . -- x.)
+        RE * outside = makeDiff(makeAny(), S);
+        if (const Diff * d = dyn_cast<Diff>(S)) {
+            if (isa<Any>(d->getLH())) outside = d->getRH();
+        }
+        return makeDiff(transformAny(makeAny()), wholeClusters(outside));
+    }
+
+    RE * transformDiff(Diff * d) override {
+        if (mGraphemeMode) {
+            if (RE * c = classOfClusters(d)) return c;
+        }
+        return RE_Transformer::transformDiff(d);
+    }
+
+    RE * transformIntersect(Intersect * x) override {
+        if (mGraphemeMode) {
+            if (RE * c = classOfClusters(x)) return c;
+        }
+        return RE_Transformer::transformIntersect(x);
+    }
+
     RE * transformGroup(Group * g) override {
         if (g->getMode() == Group::Mode::GraphemeMode) {
             RE * r = g->getRE();

@@ -115,14 +115,6 @@ An entry is removed when its bug is fixed; the fixing commit says so.
 
 ## xlit
 
-- **Bopo-Latn in UTF-8 mode writes NUL bytes after the end of its output.**
-  `printf 'ㄙ' | xlit Bopo-Latn` writes `s ī 00 00` (`printf 'ㄙㄙ\n'`: `sīsī\n`
-  and two NULs); with `--utf8-mode=0`, `sī`. On the 20 MB input of the survey
-  (`gen-Latn-Bopo-from-nat-en.txt`), three NULs after the final CR LF. Found by
-  the survey of 2026-12-20 (`tools/ldml/xlit_config_survey.py`). *Last
-  confirmed:* 2026-12-20, build23 and the installed xlit of 2026-12-16, on one
-  and four threads.
-
 - **am_FONIPA-am gives different outputs in UTF-8 and Unicode modes.** On
   `tʼːʷaː` (U+0074 U+02BC U+02D0 U+02B7 U+0061 U+02D0), UTF-8 mode writes
   U+1327 U+135E and `--utf8-mode=0` U+1327 U+135D: 1977 of the 170622 lines

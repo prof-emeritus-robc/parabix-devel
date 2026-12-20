@@ -48,6 +48,12 @@ FILTERED_CASES = [
     ("ㄓㄨㄥ ㄨㄣˊ hao3", "zhōng wén hao3"),
     ("nü3ㄌㄩˋ", "nü3lǜ"),
 ]
+# The whole output is compared (with the end of the text after the last line,
+# and a text of one character without a line feed): a pass after the first
+# kept the position after the text as a character U+0000, at the end of the
+# output, when the text had characters of several code units (the end of the
+# text left at the code units in the engine's Unicode indexing).
+FILTERED_WHOLE = [("ㄙ", "sī"), ("ㄙㄙ\n", "sīsī\n")]
 
 
 def plan(xlit):
@@ -167,6 +173,15 @@ def main():
             if i >= len(got) or got[i] != expected:
                 failures += 1
                 print("FAIL %s %r:\n  got:      %r\n  expected: %r" % (FILTERED, source, got[i] if i < len(got) else None, expected))
+        whole = "".join(e + "\n" for _, e in FILTERED_CASES)
+        if run.stdout.decode("utf-8") != whole:
+            failures += 1
+            print("FAIL %s: the whole output %r, expected %r" % (FILTERED, run.stdout.decode("utf-8")[-80:], whole[-80:]))
+        for source, expected in FILTERED_WHOLE:
+            run = subprocess.run([xlit, FILTERED], input=source.encode("utf-8"), capture_output=True)
+            if run.returncode != 0 or run.stdout != expected.encode("utf-8"):
+                failures += 1
+                print("FAIL %s %r: exit %d, got %r, expected %r" % (FILTERED, source, run.returncode, run.stdout, expected))
     if failures:
         sys.exit(1)
     print("xlit_shape_groups_test: all tests passed")

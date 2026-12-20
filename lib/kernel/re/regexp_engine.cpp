@@ -1839,6 +1839,22 @@ void RE_PipelineBuilder::ensurePrepared(RE *& re) {
         mFinalMatchStarts = newStarts;
         mFinalMatchFollows = newFollows;
     }
+
+    // The position after the text, which the selection of the matches drops
+    // (selectMatches), at the characters too.  (Left at the code units, it
+    // marked a position past the characters of a text with a character of
+    // several code units: the position after the text was kept, a character
+    // U+0000 at the end of the result; xlit's search and replace passes within
+    // a filter, doc/known-bugs.md, Bopo-Latn.)
+    if (mTextExtended && mTextEnd) {
+        if (matchStarts && (mTextEnd == matchFollows)) {
+            mTextEnd = mFinalMatchFollows;
+        } else {
+            StreamSet * const end = mPB.CreateStreamSet(1, 1);
+            FilterByMask(mPB, mU8Index, mTextEnd, end);
+            mTextEnd = end;
+        }
+    }
 }
 
 void RE_PipelineBuilder::addExternal(std::string extName, ExternalStream s) {

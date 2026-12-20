@@ -74,6 +74,12 @@ the plan cannot take as they are into shapes it can, each giving ICU's result:
 | `DisambiguateOrder` | rules made exclusive by contexts, so that no two match at the same position and "the earliest rule wins" holds without ordering at run time |
 | `AnalyzeNormalizationSteps`, `RemoveUnreachableRules` | a normalization step omitted where the next normalizes again or the rules after it cannot tell (`--normalization-peephole`, `--unobserved-normalization`); rules that cannot match after a normalization dropped (`--remove-unreachable-rules`) |
 
+Sets with strings have the value of `re::SetWithStrings` (union, `&`, `-` on
+the strings too; a complement drops them), shared with icgrep. The properties
+of strings of Unicode Emoji 18.0 (`[:RGI_Emoji:]`, `\p{Basic_Emoji}`, …, as in
+ICU since 70) are parsed as a Name defined by the property's set with strings,
+as a variable is, and printed as `[:rgiemoji:]`.
+
 ICU's matching, which the passes and the kernels follow:
 
 - **Possessive.** Quantifiers and optional items take what they can and never
@@ -847,6 +853,14 @@ normalization than on their own groups; canonical ordering sorts with
 Deva-Latn from 398 to 290 kernels.
 
 ## 11. Open work
+
+- **Large sets with strings** (`[:RGI_Emoji:]`, 2,770 strings): a rule whose
+  text is the set compiles and matches ICU 79 (checked on `emoji-test.txt`), but
+  a before context of 675 strings (`'(' } [:RGI_Emoji_Modifier_Sequence:]`)
+  compiles for minutes (LLVM InstCombine on the RE kernel); the set with a
+  difference, an intersection or a complement in the text, and Basic_Emoji with
+  RGI_Emoji_ZWJ_Sequence in one group ("pairs of rules remain order dependent"),
+  are not implementable yet.
 
 - **UTF-8 mode for the rest** (§3): captures moved or reversed, insertion rules,
   several subgroups, the

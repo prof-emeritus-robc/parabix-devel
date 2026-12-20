@@ -117,6 +117,14 @@ void appendCCBody(std::string & s, const CC * cc) {
 
 std::string printSet(const RE * re);
 
+//  A variable reference, $name; a property of strings is a Name named as
+//  written, "[:rgiemoji:]" (see RuleTextParser::stringPropertySet).
+static std::string variableText(const Name * n) {
+    const std::string & name = n->getName();
+    if (name.compare(0, 2, "[:") == 0) return name;
+    return "$" + name;
+}
+
 std::string printProperty(const PropertyExpression * pe, const bool negated) {
     std::string s = negated ? "[:^" : "[:";
     s += pe->getPropertyIdentifier();
@@ -158,7 +166,7 @@ std::string printSetBody(const RE * re) {
         }
         s += "}";
     } else if (const Name * n = dyn_cast<Name>(re)) {
-        s += "$" + n->getName();
+        s += variableText(n);
     } else {
         s += printSet(re);
     }
@@ -172,7 +180,7 @@ std::string printSet(const RE * re) {
     } else if (isa<Any>(re)) {
         return "[:any:]";
     } else if (const Name * n = dyn_cast<Name>(re)) {
-        return "$" + n->getName();
+        return variableText(n);
     } else if (const Diff * d = dyn_cast<Diff>(re)) {
         if (isa<Any>(d->getLH())) {
             // The complement of a set excluding the text boundary.  ([:^X:] includes
@@ -253,7 +261,7 @@ std::string printItem(const RE * re) {
         if (isFunctionCall(re)) {
             return "&" + n->getName() + "(" + printSequence(n->getDefinition()) + ")";
         }
-        return "$" + n->getName();
+        return variableText(n);
     } else if (const Capture * c = dyn_cast<Capture>(re)) {
         return "(" + printSequence(c->getCapturedRE()) + ")";
     } else if (const Reference * r = dyn_cast<Reference>(re)) {

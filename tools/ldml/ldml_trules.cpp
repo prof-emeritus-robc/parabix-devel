@@ -299,6 +299,12 @@ static const TestCase testCases[] = {
     {"$pi = \\u03C0 ; $pi < p ; $pi <> p ;", "$pi = π ;\n$pi ← p ;\n$pi ↔ p ;\n"},
     {"[:Lowercase:] { '-' → ;", "[:lowercase:] { \\- → ;\n"},
     {"[:Lowercase:] { '-' } [:Uppercase:] → ;", "[:lowercase:] { \\- } [:uppercase:] → ;\n"},
+    // Properties of strings (UTS #18 RL2.7): Names defined by their sets with
+    // strings, printed as properties.
+    {"[:RGI_Emoji:] → E ;", "[:rgiemoji:] → E ;\n"},
+    {"\\p{RGI_Emoji_Flag_Sequence} { x → ;", "[:rgiemojiflagsequence:] { x → ;\n"},
+    {"[[:Basic_Emoji:]-[:Emoji_Presentation:]] → x ;", "[[:basicemoji:]-[:emojipresentation:]] → x ;\n"},
+    {"$e = [:Emoji_Keycap_Sequence:] ; $e → k ;", "$e = [:emojikeycapsequence:] ;\n$e → k ;\n"},
     {"[[:Lowercase:]$] {'-' → ;", "[[:lowercase:]$] { \\- → ;\n"},
     // A negated property includes the text boundary, as [^...] does (ICU's sets
     // include U+FFFF for the boundary): [^[:X:]] is printed as [:^X:], and the

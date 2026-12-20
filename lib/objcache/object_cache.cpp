@@ -69,6 +69,20 @@ static void emitTrace(const std::string & text) {
 // shape a kernel's code (or the build configuration) invalidates that kernel's
 // entry, and no other.  An --object-cache-salt adds a further component,
 // giving experiments their own entries.
+//  The name of the files of a module (before the extension): the cache prefix
+//  and the module identifier, the kernel name; a name too long for a file
+//  (with the extension and the suffix of a temporary file, within 255 bytes)
+//  keeps its beginning, and a hash of the whole identifier in place of the
+//  rest.  (The signature in the .kernel file is checked on loading.)  E.g. the
+//  RE kernel of xlit for '(' } [:RGI_Emoji:] > E.
+static std::string cacheFileStem(const std::string & prefix, const std::string & moduleId) {
+    constexpr size_t MaxStem = 255 - sizeof(KERNEL_FILE_EXTENSION) - sizeof(".tmp-%%%%%%");
+    if (prefix.size() + moduleId.size() <= MaxStem) return prefix + moduleId;
+    const std::string hash = toHex(SHA1::hash(arrayRefFromStringRef(moduleId)), true);
+    const size_t keep = (MaxStem > prefix.size() + hash.size() + 1) ? MaxStem - prefix.size() - hash.size() - 1 : 0;
+    return prefix + moduleId.substr(0, keep) + "~" + hash;
+}
+
 static const std::string & cachePrefix() {
     static const std::string prefix = [] {
         std::string p = "parabix-";
@@ -303,8 +317,7 @@ ParabixObjectCache::LoadResult ParabixObjectCache::lookupCachedObjectFileIn(cons
                                                                             raw_ostream & trace) noexcept {
     const char * const where = system ? " (system cache)" : "";
     Path fileName(dir);
-    sys::path::append(fileName, cachePrefix());
-    fileName.append(moduleId);
+    sys::path::append(fileName, cacheFileStem(cachePrefix(), moduleId));
     fileName.append(KERNEL_FILE_EXTENSION);
     if (LLVM_UNLIKELY(system && sys::fs::exists(fileName) && !isTrustedSystemCacheFile(fileName.c_str()))) {
         if (LLVM_UNLIKELY(codegen::TraceObjectCache)) {
@@ -631,8 +644,7 @@ void ParabixObjectCache::saveCachedObjectFile(const Module & M, llvm::MemoryBuff
     const auto & moduleId = M.getModuleIdentifier();
 
     Path objectName(mCachePath);
-    sys::path::append(objectName, cachePrefix());
-    objectName.append(moduleId);
+    sys::path::append(objectName, cacheFileStem(cachePrefix(), moduleId));
     objectName.append(OBJECT_FILE_EXTENSION);
 
     writeCacheFileAtomically(objectName, [&](raw_fd_ostream & out) {

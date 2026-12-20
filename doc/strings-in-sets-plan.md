@@ -220,10 +220,14 @@ with ICU 79. Phase 3 is done in icgrep:
   `\p{RGI_Emoji}` compiles in about 2 s, against more than 20 min unfactored.
   This may make phase 4 unnecessary for icgrep.
 
-Open in phase 3: xlit. Its parser takes `[:RGI_Emoji:]` as an unknown property
-(any character), where ICU 79 matches the strings. The parser keeps trees as
-written, for printing, so the set should be a definition (a Name), not an
-expansion in place. Also open: the emoji-test.txt corpus check.
+Phase 3 in xlit: a property of strings is a Name defined by its set with
+strings, printed as `[:rgiemoji:]`. Rules whose text is the set match ICU 79
+(the uconv with the fix of ICU-22413) on `emoji-test.txt`. Still open (see
+`doc/xlit.md` §11): large sets in before contexts (minutes of compile time) and
+in set operations in a text. Grapheme mode decides statically whether a string
+is a single cluster (agreeing with `\X` on GraphemeBreakTest.txt), so
+(?g)[^\p{RGI_Emoji}] compiles in seconds. Object cache: kernel names too long
+for a file name are shortened with a hash.
 
 ## 7. Decisions (taken 2026-12-19)
 

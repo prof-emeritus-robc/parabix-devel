@@ -10,6 +10,8 @@
 #include <re/adt/re_utility.h>
 #include <ldml/transform_rules_printer.h>
 #include "charset_analysis.h"
+#include <re/adt/set_with_strings.h>
+#include <ucd/data/string_properties.h>
 
 using namespace llvm;
 using namespace re;
@@ -267,6 +269,7 @@ private:
     RE * parseSet();
     RE * parseBracketSet();
     RE * parsePropertySet(const char32_t closer, bool negated);
+    RE * stringPropertySet(const std::u32string & written);
     RE * parseSetString();
     std::u32string parseEscape();
     char32_t parseEscapedChar();
@@ -950,6 +953,20 @@ RE * RuleTextParser::parseSet() {
     ParseFailure("Expected a UnicodeSet");
 }
 
+//  A property of strings ([:RGI_Emoji:], UTS #18 RL2.7): a Name defined by its
+//  set with strings, as a variable is, named "[:rgiemoji:]" (the canonical name
+//  as other properties are printed, and not the name of any variable).  As in
+//  ICU since 70.
+RE * RuleTextParser::stringPropertySet(const std::u32string & written) {
+    const std::string ident = canonicalizePropertyName(written);
+    UCD::UnicodeSet chars;
+    std::vector<std::u32string> strings;
+    UCD::getStringProperty(ident, chars, strings);
+    SetWithStrings value(chars);
+    for (const std::u32string & t : strings) value.insert(t);
+    return makeName("[:" + ident + ":]", makeSetRE(value));
+}
+
 //  The contents of [:prop:] or \p{prop} after the opening delimiters, with
 //  forms "value", "prop=value", "prop≠value".
 RE * RuleTextParser::parsePropertySet(const char32_t closer, bool negated) {
@@ -975,7 +992,11 @@ RE * RuleTextParser::parsePropertySet(const char32_t closer, bool negated) {
     if (split == std::u32string::npos) {
         const std::string ident = canonicalizePropertyName(content);
         if (ident.empty()) ParseFailure("Empty property expression");
-        prop = (ident == "any") ? static_cast<RE *>(makeAny()) : makePropertyExpression(ident);
+        if (UCD::isStringProperty(ident)) {
+            prop = stringPropertySet(trim(content));
+        } else {
+            prop = (ident == "any") ? static_cast<RE *>(makeAny()) : makePropertyExpression(ident);
+        }
     } else {
         const std::string ident = canonicalizePropertyName(content.substr(0, split));
         const std::u32string value = trim(content.substr(valueStart));

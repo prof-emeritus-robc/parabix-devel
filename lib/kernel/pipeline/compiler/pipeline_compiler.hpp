@@ -535,6 +535,7 @@ public:
     void updateThreadLocalMemoryLoopExitPhiNodes(KernelBuilder & b);
     void updateThreadLocalMemoryAtInsufficentIOPhiNodes(KernelBuilder & b);
     void updateThreadLocalMemoryAfterTerminationPhiNodes(KernelBuilder & b);
+    void updateThreadLocalMemoryTerminationPhiNodes(KernelBuilder & b, const bool atLoopEntry);
     void copyThreadLocalOffsetsToInOutReplacements(const size_t streamSet);
     void allocateThreadLocalMemoryForMaximumNumOfStrides(KernelBuilder & b, Value * const maximumNumOfStrides, Value * const nonCountableNumOfStrides);
     void remapThreadLocalBufferMemory(KernelBuilder & b);
@@ -784,6 +785,8 @@ protected:
     FixedVector<PHINode *>                      mThreadLocalEndOffsetAtEntryPhi;
     FixedVector<PHINode *>                      mThreadLocalStartOffsetAtExitPhi;
     FixedVector<PHINode *>                      mThreadLocalEndOffsetAtExitPhi;
+    FixedVector<PHINode *>                      mThreadLocalStartOffsetAtTerminationPhi;
+    FixedVector<PHINode *>                      mThreadLocalEndOffsetAtTerminationPhi;
 
     BitVector                                   mIsStatelessKernel;
     BitVector                                   mIsInternallySynchronized;
@@ -831,6 +834,7 @@ protected:
     Value *                                     mInitiallyTerminated = nullptr;
     PHINode *                                   mThreadLocalStreamSetBaseAddressAtEntryPhi = nullptr;
     PHINode *                                   mThreadLocalStreamSetBaseAddressAtExitPhi = nullptr;
+    PHINode *                                   mThreadLocalStreamSetBaseAddressAtTerminationPhi = nullptr;
     PHINode *                                   mCurrentNumOfStridesAtLoopEntryPhi = nullptr;
     PHINode *                                   mCurrentNumOfStridesAtTerminationPhi = nullptr;
     Value *                                     mUpdatedNumOfStrides = nullptr;
@@ -1080,6 +1084,8 @@ inline PipelineCompiler::PipelineCompiler(PipelineKernel * const pipelineKernel,
 , mThreadLocalEndOffsetAtEntryPhi(FirstStreamSet, LastStreamSet + PartitionCount + 1)
 , mThreadLocalStartOffsetAtExitPhi(FirstStreamSet, LastStreamSet + PartitionCount + 1)
 , mThreadLocalEndOffsetAtExitPhi(FirstStreamSet, LastStreamSet + PartitionCount + 1)
+, mThreadLocalStartOffsetAtTerminationPhi(FirstStreamSet, LastStreamSet + PartitionCount + 1)
+, mThreadLocalEndOffsetAtTerminationPhi(FirstStreamSet, LastStreamSet + PartitionCount + 1)
 
 , mIsStatelessKernel(PipelineOutput - PipelineInput + 1)
 , mIsInternallySynchronized(PipelineOutput - PipelineInput + 1)

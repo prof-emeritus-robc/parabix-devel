@@ -404,6 +404,7 @@ void PipelineCompiler::normalCompletionCheck(KernelBuilder & b) {
         mFinalPartialStrideFixedRateRemainderAtTerminationPhi->addIncoming(mFinalPartialStrideFixedRateRemainderPhi, exitBlock);
         mFinalPartitionSegmentAtLoopExitPhi->addIncoming(b.getFalse(), exitBlock);
         updateThreadLocalMemoryLoopExitPhiNodes(b);
+        updateThreadLocalMemoryTerminationPhiNodes(b, false);
     }
     b.CreateUnlikelyCondBr(isFinal, mKernelTerminated, mKernelLoopExit);
     for (const auto e : make_iterator_range(in_edges(mKernelId, mBufferGraph))) {

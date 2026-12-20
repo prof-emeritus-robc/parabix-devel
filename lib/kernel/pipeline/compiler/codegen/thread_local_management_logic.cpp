@@ -137,7 +137,13 @@ void PipelineCompiler::initializeThreadLocalMemoryPhiNodes(KernelBuilder & b) {
 
         mThreadLocalStartOffsetAtExitPhi[streamSet] = PHINode::Create(sizeTy, 2, prefix + "_threadLocalStartOffsetAtLoopExit", mKernelLoopExit);
         mThreadLocalEndOffsetAtExitPhi[streamSet] = PHINode::Create(sizeTy, 2, prefix + "_threadLocalEndOffsetAtLoopExit", mKernelLoopExit);
+        mThreadLocalStartOffsetAtTerminationPhi[streamSet] = PHINode::Create(sizeTy, 2, prefix + "_threadLocalStartOffsetAtTermination", mKernelTerminated);
+        mThreadLocalEndOffsetAtTerminationPhi[streamSet] = PHINode::Create(sizeTy, 2, prefix + "_threadLocalEndOffsetAtTermination", mKernelTerminated);
     }
+    // The terminated block is entered both after the kernel call (with the layout that the call
+    // used) and, on a termination propagated from the consumers, from the loop entry, before
+    // allocateThreadLocalMemoryForMaximumNumOfStrides (with the layout at loop entry).
+    mThreadLocalStreamSetBaseAddressAtTerminationPhi = PHINode::Create(int8PtrTy, 2, prefix + "_threadLocalBaseAddressAtTermination", mKernelTerminated);
 
 }
 
@@ -199,15 +205,34 @@ void PipelineCompiler::updateThreadLocalMemoryAtInsufficentIOPhiNodes(KernelBuil
 }
 
 /** ------------------------------------------------------------------------------------------------------------- *
+ * @brief updateThreadLocalMemoryTerminationPhiNodes
+ *
+ * On a branch to the terminated block: the layout at loop entry (a termination propagated from the consumers,
+ * before the thread-local memory is laid out for the strides) or the current one (after the kernel call).
+ ** ------------------------------------------------------------------------------------------------------------- */
+void PipelineCompiler::updateThreadLocalMemoryTerminationPhiNodes(KernelBuilder & b, const bool atLoopEntry) {
+    assert (mIsPartitionRoot);
+    BasicBlock * const exitBlock = b.GetInsertBlock();
+    mThreadLocalStreamSetBaseAddressAtTerminationPhi->addIncoming(
+        atLoopEntry ? mThreadLocalStreamSetBaseAddressAtEntryPhi : mThreadLocalStreamSetBaseAddress, exitBlock);
+    for (auto streamSet : mIsThreadLocalStreamSet) {
+        mThreadLocalStartOffsetAtTerminationPhi[streamSet]->addIncoming(
+            atLoopEntry ? mThreadLocalStartOffsetAtEntryPhi[streamSet] : mThreadLocalStartOffset[streamSet], exitBlock);
+        mThreadLocalEndOffsetAtTerminationPhi[streamSet]->addIncoming(
+            atLoopEntry ? mThreadLocalEndOffsetAtEntryPhi[streamSet] : mThreadLocalEndOffset[streamSet], exitBlock);
+    }
+}
+
+/** ------------------------------------------------------------------------------------------------------------- *
  * @brief updateThreadLocalMemoryAfterTermination
  ** ------------------------------------------------------------------------------------------------------------- */
 void PipelineCompiler::updateThreadLocalMemoryAfterTerminationPhiNodes(KernelBuilder & b) {
     BasicBlock * const exitBlock = b.GetInsertBlock();
-    mThreadLocalStreamSetBaseAddressAtExitPhi->addIncoming(mThreadLocalStreamSetBaseAddress, exitBlock);
+    mThreadLocalStreamSetBaseAddressAtExitPhi->addIncoming(mThreadLocalStreamSetBaseAddressAtTerminationPhi, exitBlock);
     for (auto streamSet : mIsThreadLocalStreamSet) {
-        mThreadLocalStartOffsetAtExitPhi[streamSet]->addIncoming(mThreadLocalStartOffset[streamSet], exitBlock);
+        mThreadLocalStartOffsetAtExitPhi[streamSet]->addIncoming(mThreadLocalStartOffsetAtTerminationPhi[streamSet], exitBlock);
         mThreadLocalStartOffset[streamSet] = mThreadLocalStartOffsetAtExitPhi[streamSet];
-        mThreadLocalEndOffsetAtExitPhi[streamSet]->addIncoming(mThreadLocalEndOffset[streamSet], exitBlock);
+        mThreadLocalEndOffsetAtExitPhi[streamSet]->addIncoming(mThreadLocalEndOffsetAtTerminationPhi[streamSet], exitBlock);
         mThreadLocalEndOffset[streamSet] = mThreadLocalEndOffsetAtExitPhi[streamSet];
         copyThreadLocalOffsetsToInOutReplacements(streamSet);
     }

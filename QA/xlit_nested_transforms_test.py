@@ -1,0 +1,89 @@
+#
+#  Part of the Parabix Project, under the Open Software License 3.0.
+#  SPDX-License-Identifier: OSL-3.0
+#
+#  xlit --nested-transforms (doc/nested-transforms-plan.md): each transform
+#  invoked by a :: rule applied as a nested pipeline must give the output of
+#  the inline plan of Unicode mode (--utf8-mode=0) on the inputs of the CLDR
+#  test data.  The nested runs verify their IR (-VerifyIR, with an object
+#  cache of their own, as cached kernels are not verified).  The transforms:
+#    - Latin-Hangul: Latin-ConjoiningJamo nested in it, and nested in turn
+#      within cs_FONIPA-ko (ko-t-cs-fonipa); a partition root of its pipeline
+#      whose consumers propagate their termination took the loop exit's
+#      thread-local layout from the kernel call it skipped (an instruction
+#      not dominating its uses; LLVM's register allocator crashed on it).
+#    - Devanagari-Bengali: a filter, then two nested transforms, the masks
+#      passed from one to the next (the heap overrun of a managed output taken
+#      for a thread-local buffer, and the hang of a kernel with only Greedy
+#      inputs, in nested_pipeline_outputs_test.py).
+#    - InterIndic-Bengali: insertions and deletions within the nested pipeline.
+#  By default only Devanagari-Bengali, within the time of a test with a cold
+#  object cache (a cold nested compile of Latin-Hangul takes about 10 s); with
+#  --extended-testing, all four, then every file of the CLDR test data.
+#
+#  xlit_nested_transforms_test.py <xlit binary> [--extended-testing]
+
+import os
+import subprocess
+import sys
+import tempfile
+
+from xlit_test_mode import EXTENDED
+
+CASES = [("Latin-Hangul", "ko-t-cs-fonipa.txt"),
+         ("ko-t-cs-fonipa", "ko-t-cs-fonipa.txt"),
+         ("Devanagari-Bengali", "und-Beng-t-und-deva.txt"),
+         ("InterIndic-Bengali", None)]
+
+
+def main():
+    if len(sys.argv) != 2:
+        print("usage: xlit_nested_transforms_test.py <xlit binary> [--extended-testing]")
+        return 2
+    xlit = sys.argv[1]
+    test_data = os.path.join(os.environ.get("PARABIX_CLDR_DIR") or
+                             os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "third_party", "cldr"),
+                             "common", "testData", "transforms")
+    cases = [c for c in CASES if c[0] == "Devanagari-Bengali"]
+    if EXTENDED:
+        cases = CASES + [(f[:-4], f) for f in sorted(os.listdir(test_data)) if f.endswith(".txt")]
+    failures = 0
+    with tempfile.TemporaryDirectory() as tmp:
+        cache = "-object-cache-dir=" + os.path.join(tmp, "cache")
+        for name, data in cases:
+            path = os.path.join(tmp, "input.txt")
+            if data is None:
+                # InterIndic text: the Devanagari inputs restated in InterIndic.
+                src = os.path.join(test_data, "und-Beng-t-und-deva.txt")
+                with open(src, encoding="utf-8") as f:
+                    lines = [l.split("\t")[0] for l in f if "\t" in l and not l.startswith("#")]
+                r = subprocess.run([xlit, "--utf8-mode=0", "Devanagari-InterIndic"],
+                                   input="\n".join(lines).encode("utf-8") + b"\n", capture_output=True)
+                text = r.stdout
+            else:
+                with open(os.path.join(test_data, data), encoding="utf-8") as f:
+                    text = "".join(l.split("\t")[0] + "\n" for l in f
+                                   if "\t" in l and not l.startswith("#")).encode("utf-8")
+            with open(path, "wb") as f:
+                f.write(text)
+            inline = subprocess.run([xlit, "--utf8-mode=0", name, path], capture_output=True)
+            if inline.returncode != 0:
+                print("FAIL: %s: the inline plan exits with %d" % (name, inline.returncode))
+                failures += 1
+                continue
+            nested = subprocess.run([xlit, cache, "-VerifyIR", "--nested-transforms", name, path],
+                                    capture_output=True)
+            if nested.returncode != 0 or nested.stdout != inline.stdout:
+                a = inline.stdout.split(b"\n")
+                b = nested.stdout.split(b"\n")
+                differ = sum(1 for i in range(max(len(a), len(b)))
+                             if (a[i] if i < len(a) else None) != (b[i] if i < len(b) else None))
+                print("FAIL: %s: exit %d, %d lines differ from the inline plan %s" % (
+                    name, nested.returncode, differ, nested.stderr.decode("utf-8", "replace")[-300:]))
+                failures += 1
+    print("%d transforms: %d failed" % (len(cases), failures))
+    return 1 if failures else 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())

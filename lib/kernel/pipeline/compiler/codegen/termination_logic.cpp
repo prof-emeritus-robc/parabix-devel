@@ -135,6 +135,7 @@ void PipelineCompiler::signalAbnormalTermination(KernelBuilder & b) {
     if (mIsPartitionRoot) {
 //        mPotentialSegmentLengthAtTerminationPhi->addIncoming(mPotentialSegmentLength, exitBlock);
         mFinalPartialStrideFixedRateRemainderAtTerminationPhi->addIncoming(mFinalPartialStrideFixedRateRemainderPhi, exitBlock);
+        updateThreadLocalMemoryTerminationPhiNodes(b, false);
     }
 }
 
@@ -237,6 +238,7 @@ void PipelineCompiler::checkPropagatedTerminationSignals(KernelBuilder & b) {
         mCurrentNumOfStridesAtTerminationPhi->addIncoming(mCurrentNumOfStridesAtLoopEntryPhi, entryPoint);
         if (mIsPartitionRoot) {
             mFinalPartialStrideFixedRateRemainderAtTerminationPhi->addIncoming(b.getSize(0), entryPoint);
+            updateThreadLocalMemoryTerminationPhiNodes(b, true);
         }
 
         for (const auto e : make_iterator_range(in_edges(mKernelId, mBufferGraph))) {

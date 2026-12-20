@@ -123,6 +123,18 @@ and deletions) and Devanagari-InterIndic under a filter, each nested alone,
 give the inline output on one and four threads, and so does Devanagari-Bengali
 (a filter, then the two nested), clean under Guard Malloc since the fixes below.
 
+Over the CLDR test data (2026-12-20): of the 290 test files, 203 nest at
+least one transform, none falls back to applying one inline, and all 290 give
+the output of the inline plan, with the IR of both verified (`-VerifyIR`, a
+fresh object cache). `QA/xlit_nested_transforms_test.py` checks
+Devanagari-Bengali by default and, with `--extended-testing`, Latin-Hangul,
+ko-t-cs-fonipa, InterIndic-Bengali and every test file.
+
+Warm, a nested plan can cost more than the inline one: Latin-Hangul on the
+104 lines of ko-t-cs-fonipa takes 0.9 s nested against 0.12 s inline
+(Devanagari-Bengali: 0.10 s both). This may be problem 5; to be measured with
+`--time-phases`.
+
 Framework problems found with it, each reproduced with
 `tests/nested_pipeline_outputs -delete` (deletions in the nested pipeline,
 by `FilterByMask`):
@@ -157,11 +169,18 @@ by `FilterByMask`):
     that segment with nothing to take, while the producer of another input
     could close only in a later segment. Such a kernel is now in its final
     segment only once all its inputs are closed (`checkForSufficientInputData`).
+- *Invalid IR for a nested transform within a nested one* (ko-t-cs-fonipa and
+  ko-t-cs crashed in LLVM's register allocator; Latin-Hangul alone gave
+  invalid IR without crashing). A partition root whose consumers propagate
+  their termination enters its terminated block from the loop entry too,
+  before the thread-local memory is laid out for its strides, but the loop
+  exit took the layout made for the kernel call. The terminated block now has
+  phis of the thread-local base address and offsets, fed on each edge
+  (`updateThreadLocalMemoryTerminationPhiNodes`).
 
 ## Steps
 
-1. Check `--nested-transforms` against the inline plan over the
-   transform test data and the large inputs, look again for problem 1, and
-   measure problem 5 with `--time-phases` on warm runs.
+1. Check `--nested-transforms` on the large inputs, look again for problem 1,
+   and measure problem 5 (the warm cost above) with `--time-phases`.
 2. Decide how nested pipelines should declare their inputs (above), and fold
    what remains true into `doc/xlit.md` and the framework's documents.

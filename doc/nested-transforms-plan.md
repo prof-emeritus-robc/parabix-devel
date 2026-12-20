@@ -99,9 +99,11 @@ Found with the reproduction and fixed (2026-12-20):
 `xlit --nested-transforms` (`RulePipelineBuilder::nestedTransform`) applies
 each transform invoked by a `:: Name;` rule, other than a built-in one, as a
 nested pipeline made with the run-time `CreatePipeline`; `--nested-transforms-trace`
-reports each one, nested or inline and why. It works in Unicode mode only
-(UTF-8 mode has a builder of its own), so it implies `--utf8-mode=0`, and it
-is compared with the inline plan of Unicode mode.
+reports each one, nested or inline and why. It works in both modes, each
+compared with the inline plan of its own mode: `RulePipelineBuilder::nestedTransform`
+in Unicode mode, `UTF8PipelineBuilder::nestedTransform` in UTF-8 mode (with
+the 8 basis streams of the UTF-8 code units and the masks as UTF-8 masks
+crossing the boundary; the nested builder makes its own Unicode segments).
 
 - What crosses the boundary are streams: the text, and the `apply` and
   `bounds` streams of each mask in effect (the regions of line mode are masks
@@ -169,6 +171,16 @@ by `FilterByMask`):
     that segment with nothing to take, while the producer of another input
     could close only in a later segment. Such a kernel is now in its final
     segment only once all its inputs are closed (`checkForSufficientInputData`).
+- *A UTF-8 character split by the end of the input given* (UTF-8 mode: in
+  Devanagari-Bengali, one character in about every 1024 bytes left
+  unconverted). A kernel within a nested pipeline reading a pipeline input
+  with `LookAhead(3)` (the character classes of UTF-8 mode, marked at the
+  first byte) had its lookahead cleared, as if the calling pipeline applied
+  it; but the caller applies none to a `Greedy` input, so the kernel
+  classified a character split by the end of the bytes given without its
+  last bytes. The consumers of a `Greedy` input of a nested pipeline now keep
+  their lookahead (`PipelineAnalysis`, buffer analysis): they hold back the
+  bytes they cannot yet read past, which the `Deferred()` input returns.
 - *Invalid IR for a nested transform within a nested one* (ko-t-cs-fonipa and
   ko-t-cs crashed in LLVM's register allocator; Latin-Hangul alone gave
   invalid IR without crashing). A partition root whose consumers propagate

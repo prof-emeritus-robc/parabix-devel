@@ -4,8 +4,8 @@
 #
 #  xlit --nested-transforms (doc/nested-transforms-plan.md): each transform
 #  invoked by a :: rule applied as a nested pipeline must give the output of
-#  the inline plan of Unicode mode (--utf8-mode=0) on the inputs of the CLDR
-#  test data.  The nested runs verify their IR (-VerifyIR, with an object
+#  the inline plan of the same mode, UTF-8 (the default) or Unicode
+#  (--utf8-mode=0), on the inputs of the CLDR test data.  The nested runs verify their IR (-VerifyIR, with an object
 #  cache of their own, as cached kernels are not verified).  The transforms:
 #    - Latin-Hangul: Latin-ConjoiningJamo nested in it, and nested in turn
 #      within cs_FONIPA-ko (ko-t-cs-fonipa); a partition root of its pipeline
@@ -17,9 +17,14 @@
 #      for a thread-local buffer, and the hang of a kernel with only Greedy
 #      inputs, in nested_pipeline_outputs_test.py).
 #    - InterIndic-Bengali: insertions and deletions within the nested pipeline.
-#  By default only Devanagari-Bengali, within the time of a test with a cold
+#  In UTF-8 mode, Devanagari-Bengali lost the conversion of a character split
+#  by the end of the bytes given to the nested pipeline (its LookAhead(3)
+#  input taken as met by the calling pipeline, which applies no lookahead to a
+#  Greedy input).
+#  By default only Devanagari-Bengali in UTF-8 mode, within the time of a test with a cold
 #  object cache (a cold nested compile of Latin-Hangul takes about 10 s); with
-#  --extended-testing, all four, then every file of the CLDR test data.
+#  --extended-testing, all four, then every file of the CLDR test data, in
+#  both modes.
 #
 #  xlit_nested_transforms_test.py <xlit binary> [--extended-testing]
 
@@ -47,7 +52,11 @@ def main():
     cases = [c for c in CASES if c[0] == "Devanagari-Bengali"]
     if EXTENDED:
         cases = CASES + [(f[:-4], f) for f in sorted(os.listdir(test_data)) if f.endswith(".txt")]
+    modes = [("UTF-8", [])]
+    if EXTENDED:
+        modes.append(("Unicode", ["--utf8-mode=0"]))
     failures = 0
+    runs = 0
     with tempfile.TemporaryDirectory() as tmp:
         cache = "-object-cache-dir=" + os.path.join(tmp, "cache")
         for name, data in cases:
@@ -66,22 +75,24 @@ def main():
                                    if "\t" in l and not l.startswith("#")).encode("utf-8")
             with open(path, "wb") as f:
                 f.write(text)
-            inline = subprocess.run([xlit, "--utf8-mode=0", name, path], capture_output=True)
-            if inline.returncode != 0:
-                print("FAIL: %s: the inline plan exits with %d" % (name, inline.returncode))
-                failures += 1
-                continue
-            nested = subprocess.run([xlit, cache, "-VerifyIR", "--nested-transforms", name, path],
-                                    capture_output=True)
-            if nested.returncode != 0 or nested.stdout != inline.stdout:
-                a = inline.stdout.split(b"\n")
-                b = nested.stdout.split(b"\n")
-                differ = sum(1 for i in range(max(len(a), len(b)))
-                             if (a[i] if i < len(a) else None) != (b[i] if i < len(b) else None))
-                print("FAIL: %s: exit %d, %d lines differ from the inline plan %s" % (
-                    name, nested.returncode, differ, nested.stderr.decode("utf-8", "replace")[-300:]))
-                failures += 1
-    print("%d transforms: %d failed" % (len(cases), failures))
+            for mode, flags in modes:
+                runs += 1
+                inline = subprocess.run([xlit] + flags + [name, path], capture_output=True)
+                if inline.returncode != 0:
+                    print("FAIL: %s (%s mode): the inline plan exits with %d" % (name, mode, inline.returncode))
+                    failures += 1
+                    continue
+                nested = subprocess.run([xlit, cache, "-VerifyIR", "--nested-transforms"] + flags + [name, path],
+                                        capture_output=True)
+                if nested.returncode != 0 or nested.stdout != inline.stdout:
+                    a = inline.stdout.split(b"\n")
+                    b = nested.stdout.split(b"\n")
+                    differ = sum(1 for i in range(max(len(a), len(b)))
+                                 if (a[i] if i < len(a) else None) != (b[i] if i < len(b) else None))
+                    print("FAIL: %s (%s mode): exit %d, %d lines differ from the inline plan %s" % (
+                        name, mode, nested.returncode, differ, nested.stderr.decode("utf-8", "replace")[-300:]))
+                    failures += 1
+    print("%d runs (%d transforms, %d modes): %d failed" % (runs, len(cases), len(modes), failures))
     return 1 if failures else 0
 
 

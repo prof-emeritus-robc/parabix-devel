@@ -173,7 +173,7 @@ static cl::opt<std::string> RulesFile("rules-file", cl::desc("File of LDML trans
 static cl::opt<bool> NestedTransforms("nested-transforms",
     cl::desc("Apply each transform invoked by a :: Name; rule (not a built-in one) as a nested pipeline kernel, cached "
              "as a unit, so that a new composition of cached transforms compiles only its own pipeline (a prototype: "
-             "issue #31, doc/nested-transforms-plan.md; in Unicode mode only, so it implies --utf8-mode=0)"),
+             "issue #31, doc/nested-transforms-plan.md; in UTF-8 and Unicode modes)"),
     cl::init(false), cl::cat(XlitStrategyOptions));
 static cl::opt<bool> NestedTransformsTrace("nested-transforms-trace",
     cl::desc("With --nested-transforms, report on stderr each transform invoked: nested (with its streams in), or "
@@ -17430,7 +17430,9 @@ private:
 public:
     //  The static-loop groups of the groups applied (see RulePipelineBuilder::staticLoopGroups).
     std::vector<std::string> staticLoopGroups() const {
-        return mUnicode ? mUnicode->staticLoopGroups() : std::vector<std::string>{};
+        std::vector<std::string> groups = mUnicode ? mUnicode->staticLoopGroups() : std::vector<std::string>{};
+        groups.insert(groups.end(), mNestedStaticLoopGroups.begin(), mNestedStaticLoopGroups.end());
+        return groups;
     }
 private:
     RulePipelineBuilder & unicode() {
@@ -17555,6 +17557,13 @@ private:
     TransformAnalyzer & mAnalyzer;
     std::vector<std::pair<size_t, size_t>> * mGroupCounts;
     unsigned mDepth = 0;
+    //  --nested-transforms (see RulePipelineBuilder::nestedTransform).
+    std::string notNested(const ldml::TransformEntry * entry) const;
+    StreamSet * nestedTransform(const ldml::TransformEntry * entry, StreamSet * Basis);
+    std::vector<std::unique_ptr<ProgramBuilder>> mNestedPipelines;
+    std::vector<std::unique_ptr<UTF8PipelineBuilder>> mNestedBuilders;
+    std::vector<std::string> mNestedStaticLoopGroups;
+    bool mApplyInline = false;
 };
 
 //  The hybrid of UTF-8 mode (doc/xlit.md §3, option C;
@@ -17836,6 +17845,16 @@ static std::string shapesInFilterProblem(const ldml::TransformRegistry & registr
 }
 
 StreamSet * UTF8PipelineBuilder::transform(const ldml::TransformEntry * entry, StreamSet * Basis) {
+    const bool applyInline = mApplyInline;
+    mApplyInline = false;
+    if (NestedTransforms && mDepth > 0 && !applyInline) {
+        const std::string why = notNested(entry);
+        if (NestedTransformsTrace && !entry->isBuiltIn()) {
+            llvm::errs() << "nested transforms: " << entry->canonicalName << ": " << (why.empty() ? "nested" : "inline: " + why)
+                         << " (UTF-8 mode)\n";
+        }
+        if (why.empty()) return nestedTransform(entry, Basis);
+    }
     if (entry->isBuiltIn()) {
         if (MixedModes && !utf8BuiltIn(entry->canonicalName) && !mNativeThaiBreak) return unicodeTransform(entry, Basis);
         return builtIn(entry->canonicalName, Basis);
@@ -17858,6 +17877,95 @@ StreamSet * UTF8PipelineBuilder::transform(const ldml::TransformEntry * entry, S
     //  (A transform not by the regular plan, in Unicode mode as a whole.)
     if (MixedModes && !a.implementable) return unicodeTransform(entry, Basis);
     return applyAnalysis(entry->canonicalName, a, Basis);
+}
+
+//  --nested-transforms in UTF-8 mode: as in Unicode mode (see RulePipelineBuilder::
+//  nestedTransform), with the UTF-8 code units (the 8 basis streams) and the masks
+//  as UTF-8 masks (a bit at every byte of a character) crossing the boundary.  The
+//  inner builder applies the transform as this one would, in UTF-8 mode with its
+//  Unicode segments; its streams of the calling pipeline (the edges of the regions)
+//  it makes again in its own.  A transform invoked after runs deleted by prefix
+//  runs (which its first step may read) is applied inline, as are built-in ones.
+std::string UTF8PipelineBuilder::notNested(const ldml::TransformEntry * entry) const {
+    if (entry->isBuiltIn()) return "built-in";
+    if (mDeletedRunEnds || mDeletedRunAfter || mNextDeletedRunEnds || mNextDeletedRunAfter) return "after deleted runs";
+    return "";
+}
+
+StreamSet * UTF8PipelineBuilder::nestedTransform(const ldml::TransformEntry * entry, StreamSet * Basis) {
+    std::vector<StreamSet *> in{Basis};
+    std::map<StreamSet *, unsigned> inIndex;
+    auto addIn = [&](StreamSet * s) {
+        if (s && inIndex.emplace(s, static_cast<unsigned>(in.size())).second) in.push_back(s);
+    };
+    const std::vector<TransformMask> masks = mMasks.release();
+    for (const TransformMask & m : masks) {
+        addIn(m.apply);
+        addIn(m.bounds);
+    }
+    std::vector<StreamSet *> out{mP.CreateStreamSet(Basis->getNumElements())};
+    for (const TransformMask & m : masks) {
+        out.push_back(mP.CreateStreamSet(1));
+        if (m.bounds) out.push_back(mP.CreateStreamSet(1));
+    }
+    PipelineConfig config;
+    //  (Greedy and deferred, as in Unicode mode.)
+    for (size_t i = 0; i < in.size(); i++) {
+        if (i == 0) {
+            config.InputStreamSets.emplace_back("Basis", in[i], GreedyRate(1), Deferred());
+        } else {
+            config.InputStreamSets.emplace_back("M" + std::to_string(i), in[i], GreedyRate(), Deferred());
+        }
+    }
+    for (size_t i = 0; i < out.size(); i++) {
+        config.OutputStreamSets.emplace_back(i == 0 ? std::string("Out") : "MOut" + std::to_string(i), out[i], UnknownRate(), ManagedBuffer());
+    }
+    config.Attributes.addAttribute(InternallySynchronized());
+    mNestedPipelines.push_back(std::make_unique<ProgramBuilder>(CreatePipeline(mP.getDriver(), std::move(config))));
+    ProgramBuilder & N = *mNestedPipelines.back();
+    mNestedBuilders.push_back(std::make_unique<UTF8PipelineBuilder>(N, mRegistry, mAnalyzer, mGroupCounts));
+    UTF8PipelineBuilder & inner = *mNestedBuilders.back();
+    std::vector<TransformMask> innerMasks = masks;
+    for (TransformMask & m : innerMasks) {
+        m.apply = N.getInputStreamSet(inIndex.at(m.apply));
+        if (m.bounds) m.bounds = N.getInputStreamSet(inIndex.at(m.bounds));
+    }
+    inner.mMasks.restore(std::move(innerMasks));
+    inner.mFrames = mFrames;
+    inner.mBounded = mBounded;
+    inner.mInvokedWithFilter = mInvokedWithFilter;
+    inner.mNativeThaiBreak = mNativeThaiBreak;
+    inner.mDepth = mDepth;
+    inner.mGroupLabel = mGroupLabel;
+    inner.mSegments = mSegments;
+    inner.mApplyInline = true;
+    StreamSet * const result = inner.transform(entry, N.getInputStreamSet(0));
+    const std::vector<TransformMask> resultMasks = inner.mMasks.release();
+    if (LLVM_UNLIKELY(resultMasks.size() != masks.size() || inner.mNextDeletedRunEnds || inner.mNextDeletedRunAfter)) {
+        llvm::report_fatal_error(llvm::StringRef("xlit --nested-transforms: ") + entry->canonicalName
+                                 + " changed the builder's state beyond its masks (UTF-8 mode)");
+    }
+    mSegments = inner.mSegments;
+    for (const std::string & g : inner.staticLoopGroups()) mNestedStaticLoopGroups.push_back(g);
+    auto copy = [&](StreamSet * from, unsigned i) {
+        std::vector<unsigned> all(from->getNumElements());
+        for (unsigned k = 0; k < all.size(); k++) all[k] = k;
+        N.CreateKernelCall<StreamSelect>(N.getOutputStreamSet(i), Select(from, all));
+    };
+    copy(result, 0);
+    std::vector<TransformMask> outerMasks = masks;
+    unsigned o = 1;
+    for (size_t i = 0; i < masks.size(); i++) {
+        copy(resultMasks[i].apply, o);
+        outerMasks[i].apply = out[o++];
+        if (masks[i].bounds) {
+            copy(resultMasks[i].bounds, o);
+            outerMasks[i].bounds = out[o++];
+        }
+    }
+    mP.AddKernelCall(N.makeKernel());
+    mMasks.restore(std::move(outerMasks));
+    return out[0];
 }
 
 //  A transform applied by its shape groups (as by RulePipelineBuilder::
@@ -24217,8 +24325,6 @@ static int run(int argc, char *argv[]) {
     //  so the RE engine matches well-formed UTF-8 only.
     RE_WellFormedInputByDefault = true;
     if (TimePhases) xlit::enablePhaseTiming();
-    //  (The prototype nests the transforms of Unicode mode: RulePipelineBuilder.)
-    if (NestedTransforms) UTF8Mode = false;
 
     ldml::TransformRegistry registry;
     SelectionRegistry = &registry;

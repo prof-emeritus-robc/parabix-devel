@@ -517,9 +517,20 @@ void PipelineAnalysis::generateInitialBufferGraph(KernelBuilder & b) {
             BufferPortType::CanModifySegmentLength :
             (BufferPortType::CanModifySegmentLength | BufferPortType::InputMustAlwaysBeFullyConsumed);
 
+        // A Greedy input is given all the items available: the outer pipeline applies no lookahead
+        // to it (only to the strides of fixed rates), so the consumers keep their own and hold back
+        // the items they cannot yet read past, which a Deferred input returns to the caller as not
+        // processed. (Cleared, a UTF-8 character split by the end of the items given was classified
+        // without its last bytes: xlit --nested-transforms in UTF-8 mode. A Greedy input that is not
+        // Deferred keeps the rule below: the items held back would be taken as processed.)
+        const bool greedyNestedInput = IsNestedPipeline && inPort.getRate().isGreedy() && inPort.isDeferred();
+
         for (const auto cons : make_iterator_range(out_edges(streamSet, mBufferGraph))) {
             auto & consPort = mBufferGraph[cons];
             consPort.Flags |= ioFlag;
+            if (LLVM_UNLIKELY(greedyNestedInput)) {
+                continue;
+            }
             if (LLVM_UNLIKELY(consPort.LookAhead > inPort.LookAhead)) {
                 const Binding & binding = consPort.Binding;
                 if (LLVM_LIKELY(isAddressable(binding) || !IsNestedPipeline)) {

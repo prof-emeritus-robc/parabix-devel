@@ -5,13 +5,15 @@
 #
 # Checks the output of nested_pipeline_outputs (each input byte repeated k times by a nested
 # pipeline kernel) against a reference computed here, for the declarations of the nested output
-# (unknown, bounded or fixed rate; managed or not) and of the nested pipeline (internally
-# synchronized or not).  On one thread every variant runs, with and without a copy kernel
-# after the expansion inside the nested pipeline; on four threads, only the variants without
-# the copy kernel: a dynamic buffer between two kernels of a nested pipeline that several
-# threads run at once is open work (doc/known-bugs.md, "Nested pipelines").  The fixed rate
-# case on four threads crashed when the nested pipeline took its output buffer, which the outer
-# pipeline owns, for its own.
+# (unknown, bounded or fixed rate; managed or not) and of the nested pipeline (declared
+# internally synchronized or not), with and without a copy kernel after the expansion inside the
+# nested pipeline, on one thread and on four.  Cases that failed before their fixes (issue #31):
+#   - the fixed rate on four threads crashed: the nested pipeline took its output buffer, which
+#     the outer pipeline owns, for its own;
+#   - without -sync, the nested pipeline compiled as a main program, with threads of its own;
+#   - variable rates on four threads with the copy kernel wrote zeros without end or released a
+#     buffer twice: the outer pipeline ran the internally synchronized nested pipeline
+#     data-parallel, and its produced count went backwards.
 #
 # usage: nested_pipeline_outputs_test.py <path to nested_pipeline_outputs> [-v]
 
@@ -31,14 +33,14 @@ def main():
         return 2
     program = args[0]
     rng = random.Random(31)
-    data = bytes(rng.choice(b"abcdefghij") for _ in range(100003))
+    data = bytes(rng.choice(b"abcdefghij") for _ in range(400003))
     cases = []
-    for k in [8]:
+    for k in [6]:
         cases.append((k, ["-nested=false", "-thread-num=1"]))
         for v in VARIANTS:
-            cases.append((k, v + ["-thread-num=1"]))
-            cases.append((k, v + ["-thread-num=1", "-copy=false"]))
-            cases.append((k, v + ["-thread-num=4", "-copy=false"]))
+            for copy in [[], ["-copy=false"]]:
+                cases.append((k, v + copy + ["-thread-num=1"]))
+                cases.append((k, v + copy + ["-thread-num=4"]))
     failures = 0
     with tempfile.TemporaryDirectory() as tmp:
         path = os.path.join(tmp, "input.txt")

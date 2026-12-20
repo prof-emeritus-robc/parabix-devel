@@ -277,6 +277,23 @@ Kernel * PipelineBuilder::makeKernel() {
         }
         sig << mTarget->getStride();
 
+        // The attributes of the pipeline and the rates, attributes and types of its own
+        // bindings shape its code: the rate of a nested pipeline's output decides who owns
+        // its buffer and how its item counts are returned. Pipelines that differ in them
+        // must not share a cache entry.
+        sig << 'A';
+        mTarget->getAttributes().print(sig);
+        auto printBindings = [&](const char code, const Bindings & bindings) {
+            for (const Binding & binding : bindings) {
+                sig << code;
+                binding.print(mTarget, sig);
+            }
+        };
+        printBindings('i', mTarget->mInputStreamSets);
+        printBindings('o', mTarget->mOutputStreamSets);
+        printBindings('j', mTarget->mInputScalars);
+        printBindings('p', mTarget->mOutputScalars);
+
         for (unsigned i = 0; i < numOfKernels; ++i) {
             const auto & K = kernels[i];
             auto obj = K.Object;

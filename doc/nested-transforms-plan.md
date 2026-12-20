@@ -17,7 +17,8 @@ for its output and for the pipeline. Its ctest entry,
 1. *An intermittent crash on a cold compile, in `PipelineCompiler::getReference`
    via `calculateNumOfLinearItems`.* Not reproduced yet.
 2. *A crash at the end of a long input with variable-rate outputs.* Not
-   reproduced with the test. It may be problem 4 or the race below.
+   reproduced with the test. It may be problem 4, or the variable-rate
+   outputs on several threads below (both fixed).
 3. *No output for an expansion by 8.* Not reproduced: k = 8 gives the right
    output, up to 8.8 MB.
 4. *A compile-time crash in `setConsumedItemCount` (from
@@ -43,29 +44,36 @@ for its output and for the pipeline. Its ctest entry,
    time.* xlit needs a nested pipeline whose bindings (the masks, the
    streams of a transform) are known only at run time. Open.
 
-The race found with the reproduction is in `doc/known-bugs.md` ("Nested
-pipelines"). Several threads run the segments of a nested pipeline at once,
-and when a dynamic buffer between two of its kernels grows, its released
-buffers are sometimes released twice.
+Found with the reproduction and fixed (2026-12-20):
+
+- *Variable-rate outputs on several threads.* `ALLOW_INTERNALLY_SYNCHRONIZED_KERNELS_TO_BE_DATA_PARALLEL`
+  let the outer pipeline run every internally synchronized kernel data-parallel,
+  whatever its rates. A data-parallel kernel starts its next segment from the
+  item counts that the outer pipeline computes before the call, which only fixed
+  rates allow. With an unknown-rate output, a later segment got the counts of an
+  earlier one: the produced count went backwards, and stdout then wrote zeros
+  without end, or a grown buffer was released twice. `isKernelStateFree` now
+  requires the same rates of an internally synchronized kernel as of any other.
+  A nested pipeline with fixed rates still runs data-parallel; with a variable
+  rate it runs one segment at a time.
+- *Cache key.* A nested pipeline's signature did not include its own attributes
+  or the rates, attributes and types of its own bindings, so variants that
+  differed only in those shared a cache entry. `PipelineBuilder::makeKernel` now
+  adds them.
 
 ## Steps
 
-1. Fix the race on a dynamic buffer inside a nested pipeline (known-bugs). Find
-   which call sites release the buffers: the producer's
-   `freePendingDeletions`, the expansion, or the nested pipeline's own
-   prologue. Then compare their locking with the same buffer in a main
-   pipeline, where the inline reference passes. Then add the four-thread
-   variants with the copy kernel to `nested_pipeline_outputs_test`.
-2. Fix `-TraceDynamicBuffers` with a nested pipeline on several threads.
-   Before step 4 it crashed in `allocateOwnedBuffers` at compile time; check
-   it again now.
-3. Make the nested path of `ProgramBuilder` cheap (problem 5): keep
+1. Fix `-TraceDynamicBuffers` with a nested pipeline on several threads. It
+   crashed in `allocateOwnedBuffers` at compile time while nested pipelines
+   compiled as main programs. Since that fix it writes invalid IR (a crash in
+   the bitcode writer, `CPUDriverCompiler::splitOutComputeChunks`).
+2. Make the nested path of `ProgramBuilder` cheap (problem 5): keep
    `generateUncachedKernels` and the thread-count scalars for the program.
    Then measure the load of a cached nested pipeline again.
-4. A run-time form of `CreatePipeline` (problem 6): the input and output
+3. A run-time form of `CreatePipeline` (problem 6): the input and output
    bindings given as vectors of `Binding`. The templated form would build on
    it.
-5. The prototype of the issue: `xlit --nested-transforms`, one nested pipeline
+4. The prototype of the issue: `xlit --nested-transforms`, one nested pipeline
    per `:: Name;` transform. Check its outputs against the inline plan over
    the transform test data and the large inputs. Look again for problems 1
    and 2 here.

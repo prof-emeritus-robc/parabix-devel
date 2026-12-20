@@ -225,6 +225,7 @@ bool PipelineCommonGraphFunctions::isKernelStateFree(KernelBuilder & b, const si
     }
 
     bool notStatefree = kernelObj->getNumOfNestedKernelFamilyCalls() > 0;
+    bool internallySynchronized = false;
 
     for (const Attribute & attr : kernelObj->getAttributes()) {
         switch (attr.getKind()) {
@@ -238,7 +239,11 @@ bool PipelineCommonGraphFunctions::isKernelStateFree(KernelBuilder & b, const si
                 notStatefree = true;
                 break;
             #ifdef ALLOW_INTERNALLY_SYNCHRONIZED_KERNELS_TO_BE_DATA_PARALLEL
+            // An internally synchronized kernel keeps its own state safe, but the pipeline must
+            // still know its item counts before invoking it: see the rates checked below.
             case AttrId::InternallySynchronized:
+                internallySynchronized = true;
+                break;
             #endif
             case AttrId::Statefree:
                 return true;
@@ -246,7 +251,7 @@ bool PipelineCommonGraphFunctions::isKernelStateFree(KernelBuilder & b, const si
         }
     }
 
-    if (notStatefree) {
+    if (notStatefree && !internallySynchronized) {
         return false;
     }
 
@@ -285,6 +290,15 @@ bool PipelineCommonGraphFunctions::isKernelStateFree(KernelBuilder & b, const si
         if (p.isDeferred() || p.isManaged() || p.LookBehind > 0) {
             return false;
         }
+    }
+    // A data-parallel kernel starts its next segment before this one ends, from the item counts
+    // the pipeline computes for this segment before invoking it, which only the fixed rates
+    // (and PartialSum inputs) checked above allow. An internally synchronized kernel with a
+    // variable rate, such as a nested pipeline with an UnknownRate output, would have the
+    // counts of an earlier segment returned for a later one, and they would go backwards
+    // (issue #31).
+    if (internallySynchronized) {
+        return true;
     }
     if (LLVM_UNLIKELY(isKernelFamilyCall(kernel))) {
         // Even if this kernel object has no mutable scalars, we cannot determine whether a different kernel

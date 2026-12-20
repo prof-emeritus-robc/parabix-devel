@@ -62,6 +62,34 @@ An entry is removed when its bug is fixed; the fixing commit says so.
   *Last confirmed:* 2026-12-13, build23 at `282d15093` and a build of
   `ad0a0e79f` (before the Boost replacements).
 
+- **`-CarryMode=BitBlock`: an `If` whose only carries are those of a
+  non-carry-collapsing `While` tests the loop's bookkeeping as its summary.**
+  `CarryManager::analyse` (`lib/pablo/compiler/carry_manager.cpp`) gives such
+  an `If` a summary borrowed from its first nested scope. The state of a loop
+  with `setRegular(false)` is `{capacity, last incoming carry iteration,
+  carry state pointer}` (`NestedCapacity`, `LastIncomingCarryLoopIteration`,
+  `NestedCarryState`), so `readCarryInSummary` loads a whole BitBlock from
+  `NestedCapacity`: the two counts with 128-bit blocks, and also the pointer
+  and 8 bytes beyond the struct with 256-bit blocks. The capacity is nonzero
+  once the loop has allocated its carry states, so the `If` is entered in
+  every later block. No carry is lost, as the pending-carry count is among
+  the bits read, but the `If` is never skipped and the load overreads. The
+  default compressed carry manager gives an `If` holding a `While` an explicit
+  summary and is not affected; no kernel has such an `If` now (the only
+  non-regular loop, `kernel/util/nesting.cpp`, is at the top level).
+  Reproduction: a Pablo kernel with `pb.createIf(c, ib)`, where `ib` holds only
+  `ib.createWhile(pending, wb)` with `setRegular(false)` and an `Advance` in
+  `wb`, compiled with `-CarryMode=BitBlock -ShowUnoptimizedIR`: the If's test
+  loads `<2 x i64>` through `getelementptr { i64, i64, ptr }, …, i32 0, i32 0`
+  (the output is that of the default mode). *Probable fix:* in `analyse`, do
+  not borrow from a non-carry-collapsing nested scope: give the `If` an
+  explicit summary (as for two or more carries), into which the loop's
+  carry-out accumulator is combined on leaving it, or else test
+  `LastIncomingCarryLoopIteration != 0` for the borrowed summary. (The fix of
+  summaries borrowed from regular loops, read at the loop selector, applies
+  only where the borrowed element is a carry pack.) *Last confirmed:*
+  2026-12-20, build23 (a temporary probe kernel).
+
 ## Regular expressions
 
 - **`\b{g}` lacks rule GB9c (Indic conjunct breaks).** The grapheme cluster

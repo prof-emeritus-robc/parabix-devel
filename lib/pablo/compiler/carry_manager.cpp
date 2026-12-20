@@ -1109,6 +1109,8 @@ Value * CarryManager::readCarryInSummary(kernel::KernelBuilder & b) const {
             assert (frameTy->getStructNumElements() > 0);
             frameTy = frameTy->getStructElementType(0);
         }
+        // (A non-carry-collapsing loop's first element is its capacity, not a
+        // carry pack: see doc/known-bugs.md, Pablo.)
         borrowedFromLoopPack = mCarryInfo->summaryInLoopPack() && frameTy->isArrayTy();
     }
     SmallVector<Value *, 16> indices(count + 1);

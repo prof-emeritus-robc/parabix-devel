@@ -16,6 +16,7 @@ SRC
     re_rep.cpp
     memoization.cpp
     re_utility.cpp
+    set_with_strings.cpp
     alphabet/alphabet.cpp
     alphabet/multiplex_CCs.cpp
 DEPS

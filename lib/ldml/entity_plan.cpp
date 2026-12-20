@@ -74,25 +74,7 @@ bool fixedString(const RE * re, std::u32string & out) {
 }
 
 std::set<std::u32string> setStrings(const RE * re) {
-    std::set<std::u32string> strings;
-    if (const Alt * alt = dyn_cast<Alt>(re)) {
-        for (const RE * a : *alt) {
-            const std::set<std::u32string> s = setStrings(a);
-            strings.insert(s.begin(), s.end());
-        }
-    } else if (const Seq * seq = dyn_cast<Seq>(re)) {
-        std::u32string str;
-        if (seq->size() > 1 && fixedString(seq, str)) strings.insert(str);
-    } else if (const Diff * d = dyn_cast<Diff>(re)) {
-        strings = setStrings(d->getLH());
-        for (const std::u32string & str : setStrings(d->getRH())) strings.erase(str);
-    } else if (const Intersect * x = dyn_cast<Intersect>(re)) {
-        const std::set<std::u32string> r = setStrings(x->getRH());
-        for (const std::u32string & str : setStrings(x->getLH())) if (r.count(str)) strings.insert(str);
-    } else if (const Name * n = dyn_cast<Name>(re)) {
-        if (!isFunctionCall(n) && n->getDefinition()) strings = setStrings(n->getDefinition());
-    }
-    return strings;
+    return CharSetAnalysis::stringsOf(re);
 }
 
 void collectProperties(const RE * re, std::vector<const PropertyExpression *> & props) {

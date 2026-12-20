@@ -28,3 +28,9 @@ Generating UCD data files.
    Jamo.txt, UnicodeData.txt and PropList.txt.  With --check, it only reports whether
    the files are up to date.  A new name pattern prefix gets a derived NameKind name
    (with a warning); add it to KnownKindNames in the script to choose the name.
+
+8. python3 string_properties.py
+   Writes EmojiSequences.cpp (the properties of strings of UTS #51: Basic_Emoji,
+   the RGI_Emoji_* sequences) from emoji-sequences.txt and emoji-zwj-sequences.txt,
+   which are published in Public/<version>/emoji/ (not in the ucd directory) and
+   must be placed in the emoji subdirectory of the UCD_src_dir.  Copy it to lib/ucd/data.

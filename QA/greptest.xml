@@ -1627,6 +1627,61 @@ abc
 <grepcase regexp="(?g)b" datafile="grapheme_whole" greplines="5"/>
 <grepcase regexp="(?g)b\u{301}" datafile="grapheme_whole" greplines="4"/>
 <grepcase regexp="(?g)(?&lt;=\u{301})c" datafile="grapheme_whole" grepcount="0" flags="-c"/>
+<datafile id="class_strings">a
+x
+c
+h
+ch
+x̣
+x̣y
+é
+ab
+b́c
+é
+q
+chx̣
+b́
+sch
+CH
+
+</datafile>
+<grepcase regexp="^[a-c\q{ch}]$" datafile="class_strings" greplines="1 3 5"/>
+<grepcase regexp="^[\q{ch|sch}x]$" datafile="class_strings" greplines="2 5 15"/>
+<grepcase regexp="^[[a-z\q{ch}]--\q{ch}]$" datafile="class_strings" greplines="1 2 3 4 12"/>
+<grepcase regexp="^[[a-z\q{ch|ab}]&amp;&amp;[\q{ab}b]]$" datafile="class_strings" greplines="9"/>
+<grepcase regexp="^[^a-c\q{ch}]$" datafile="class_strings" greplines="2 4 11 12"/>
+<grepcase regexp="^[\q{}a]$" datafile="class_strings" greplines="1 17"/>
+<grepcase regexp="^[\q{ch}]$" datafile="class_strings" greplines="5 16" flags="-i"/>
+<grepcase regexp="^[\q{x\u{323}}]$" datafile="class_strings" greplines="6"/>
+<grepcase regexp="^[\q{\u{e9}}]$" datafile="class_strings" greplines="8 11" flags="--U2"/>
+<grepcase regexp="^(?g)[^a\q{x\u{323}}]$" datafile="class_strings" greplines="2 3 4 8 11 12 14"/>
+<grepcase regexp="^(?g)[\q{ch}--x]$" datafile="class_strings" greplines="5"/>
+<grepcase regexp="^(?g)[[^a]--[^\q{x\u{323}}]]$" datafile="class_strings" greplines="6"/>
+<grepcase regexp="^(?g)[\q{x\u{323}|ch}--[^a]]$" datafile="class_strings" greplines="5"/>
+<grepcase regexp="^(?g)[^[^a]--\q{x\u{323}}]$" datafile="class_strings" greplines="1 6"/>
+<grepcase regexp="^(?g)[x[^c\q{b\u{301}}]]$" datafile="class_strings" greplines="1 2 4 6 8 11 12"/>
+<datafile id="string_properties">🇨🇦
+🇨
+👨‍👩‍👧
+1️⃣
+😀
+☺
+☺️
+a
+👍🏽
+é
+</datafile>
+<grepcase regexp="^\p{RGI_Emoji}$" datafile="string_properties" greplines="1 3 4 5 7 9"/>
+<grepcase regexp="^\P{RGI_Emoji}$" datafile="string_properties" greplines="2 6 8"/>
+<grepcase regexp="^[\p{RGI_Emoji}--\p{RGI_Emoji_Flag_Sequence}]$" datafile="string_properties" greplines="3 4 5 7 9"/>
+<grepcase regexp="^\p{Emoji_Keycap_Sequence}$" datafile="string_properties" greplines="4"/>
+<grepcase regexp="^\p{RGI_Emoji_Modifier_Sequence}$" datafile="string_properties" greplines="9"/>
+<grepcase regexp="^\p{Basic_Emoji}$" datafile="string_properties" greplines="5 7"/>
+<grepcase regexp="^[[:RGI_Emoji_ZWJ_Sequence:]]$" datafile="string_properties" greplines="3"/>
+<grepcase regexp="\p{RGI_Emoji_Flag_Sequence}" datafile="string_properties" greplines="1"/>
+<grepcase regexp="^\p{RGI_Emoji}$" datafile="string_properties" greplines="1 3 4 5 7 9" flags="-UnicodeBasisMode"/>
+<grepcase regexp="^(?g)\p{RGI_Emoji}$" datafile="string_properties" greplines="1 3 4 5 7 9"/>
+<grepcase regexp="^(?g)[^\p{RGI_Emoji}]$" datafile="string_properties" greplines="2 6 8 10"/>
 <datafile id="grapheme_set_operations">a
 x
 b́

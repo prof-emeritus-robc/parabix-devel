@@ -1,6 +1,7 @@
 #include <re/unicode/boundaries.h>
 
 #include <re/adt/adt.h>
+#include <re/adt/set_with_strings.h>
 #include <re/adt/re_name.h>
 #include <re/parse/parser.h>
 #include <re/printer/re_printer.h>
@@ -12,6 +13,9 @@
 #include <ucd/data/PropertyObjectTable.h>
 
 #include <vector>                  // for vector, allocator
+#include <map>
+#include <set>
+#include <string>
 #include <llvm/Support/Casting.h>  // for dyn_cast, isa
 #include <llvm/Support/ErrorHandling.h>
 #include <llvm/Support/raw_ostream.h>
@@ -106,55 +110,237 @@ public:
         return pe;
     }
     
-    // The set operations of classes, [a-z&&[^x]] and [^a-z--x]: in grapheme
-    // mode a class is a set of clusters, those of one code point in a set S
-    // and, for a negated class (or `.`), every cluster of more than one.  As
-    // (S, multi), the operations act on each part: the result is the whole
-    // clusters of S, with multi every cluster but those of one code point
-    // outside S.  (Matched as separate sets of clusters, the operands of an
-    // intersection need not have the same lengths.)
-    bool classOperand(RE * re, RE *& S, bool & multi) {
+    // The set operations of classes, [a-z&&[^x]], [^a-z--x], [^a\q{x\u{323}}]:
+    // in grapheme mode a class is a set of clusters (doc/strings-in-sets-plan.md
+    // §3, §7), with these parts:
+    //   S      a set of code points (an expression), their clusters of one;
+    //   I      strings (\q{...}), each matched as whole clusters where it is a
+    //          single cluster (WhereOne), where it is not (WhereNotOne), or both;
+    //   multi  every cluster of more than one code point, except those of E;
+    //   E      strings excluded from multi (matched where a string is a single
+    //          cluster, so that the exclusion is exact).
+    // A negated class or `.` has multi; its complement is the complement among
+    // clusters, which leaves out the strings of the class that are clusters.
+    // Whether a string is a single cluster is left to the matching, so that the
+    // operations are exact without segmenting strings.  (Matched as separate
+    // sets of clusters, the operands of an intersection need not have the same
+    // lengths.)
+    enum : unsigned {WhereOne = 1, WhereNotOne = 2};
+    struct ClusterSet {
+        RE * S = nullptr;
+        std::map<std::u32string, unsigned> I;
+        bool multi = false;
+        std::set<std::u32string> E;
+        // Where a string is a member (through I, or as a cluster of multi).
+        unsigned where(const std::u32string & t) const {
+            auto f = I.find(t);
+            unsigned w = (f == I.end()) ? 0 : f->second;
+            if (multi && !E.count(t)) w |= WhereOne;
+            return w;
+        }
+    };
+
+    static bool isEmptyClass(const RE * re) {return isa<CC>(re) && cast<CC>(re)->empty();}
+    static RE * unionOf(RE * a, RE * b) {
+        if (isEmptyClass(a)) return b;
+        if (isEmptyClass(b)) return a;
+        return makeAlt({a, b});
+    }
+    static RE * intersectionOf(RE * a, RE * b) {
+        if (isa<Any>(a)) return b;
+        if (isa<Any>(b)) return a;
+        if (isEmptyClass(a)) return a;
+        if (isEmptyClass(b)) return b;
+        return makeIntersect(a, b);
+    }
+    static RE * complementOf(RE * a) {
+        if (const Diff * d = dyn_cast<Diff>(a)) {
+            if (isa<Any>(d->getLH())) return d->getRH();
+        }
+        if (isa<Any>(a)) return makeCC(&cc::Unicode);
+        if (isEmptyClass(a)) return makeAny();
+        return makeDiff(makeAny(), a);
+    }
+    static RE * differenceOf(RE * a, RE * b) {
+        if (isEmptyClass(a) || isEmptyClass(b)) return a;
+        return intersectionOf(a, complementOf(b));
+    }
+    static void addString(std::map<std::u32string, unsigned> & I, const std::u32string & t, unsigned w) {
+        if (t.empty()) w &= WhereNotOne;    // the empty string is never a cluster
+        if (w) I[t] |= w;
+    }
+
+    static ClusterSet clusterUnion(const ClusterSet & a, const ClusterSet & b) {
+        ClusterSet r;
+        r.S = unionOf(a.S, b.S);
+        r.I = a.I;
+        for (const auto & t : b.I) addString(r.I, t.first, t.second);
+        r.multi = a.multi || b.multi;
+        if (a.multi && b.multi) {
+            for (const auto & e : a.E) if (b.E.count(e)) r.E.insert(e);
+        } else if (a.multi) {
+            r.E = a.E;
+        } else if (b.multi) {
+            r.E = b.E;
+        }
+        return r;
+    }
+
+    static ClusterSet clusterIntersection(const ClusterSet & a, const ClusterSet & b) {
+        ClusterSet r;
+        r.S = intersectionOf(a.S, b.S);
+        r.multi = a.multi && b.multi;
+        if (r.multi) {
+            r.E = a.E;
+            r.E.insert(b.E.begin(), b.E.end());
+        }
+        for (const auto & t : a.I) addString(r.I, t.first, a.where(t.first) & b.where(t.first));
+        for (const auto & t : b.I) addString(r.I, t.first, a.where(t.first) & b.where(t.first));
+        return r;
+    }
+
+    static ClusterSet clusterDifference(const ClusterSet & a, const ClusterSet & b) {
+        ClusterSet r;
+        r.S = differenceOf(a.S, b.S);
+        for (const auto & t : a.I) addString(r.I, t.first, a.where(t.first) & ~b.where(t.first));
+        if (a.multi && !b.multi) {
+            r.multi = true;
+            r.E = a.E;
+            for (const auto & t : b.I) if (t.second & WhereOne) r.E.insert(t.first);
+        } else if (a.multi && b.multi) {
+            // The clusters b excludes and a does not.
+            for (const auto & e : b.E) {
+                if (!a.E.count(e)) addString(r.I, e, WhereOne & ~b.where(e));
+            }
+        }
+        return r;
+    }
+
+    static ClusterSet clusterComplement(const ClusterSet & a) {
+        ClusterSet r;
+        r.S = complementOf(a.S);
+        if (a.multi) {
+            // The excluded strings, where they are clusters not otherwise members.
+            for (const auto & e : a.E) addString(r.I, e, WhereOne & ~a.where(e));
+        } else {
+            r.multi = true;
+            for (const auto & t : a.I) if (t.second & WhereOne) r.E.insert(t.first);
+        }
+        return r;
+    }
+
+    // The string of a Seq of CCs of single code points.
+    static bool literalString(const RE * re, std::u32string & s) {
+        const Seq * const seq = dyn_cast<Seq>(re);
+        if (seq == nullptr) return false;
+        for (const RE * e : *seq) {
+            const CC * const cc = dyn_cast<CC>(e);
+            if ((cc == nullptr) || cc->empty() || (cc->min_codepoint() != cc->max_codepoint())) return false;
+            s.push_back(static_cast<char32_t>(cc->min_codepoint()));
+        }
+        return true;
+    }
+
+    bool classOperand(RE * re, ClusterSet & v) {
+        std::u32string str;
         if (isa<CC>(re) || isa<Range>(re)) {
-            S = re; multi = false; return true;
+            v = ClusterSet(); v.S = re; return true;
         } else if (const PropertyExpression * pe = dyn_cast<PropertyExpression>(re)) {
             if (pe->getKind() != PropertyExpression::Kind::Codepoint) return false;
-            S = re; multi = false; return true;
+            v = ClusterSet(); v.S = re; return true;
         } else if (isa<Any>(re) || (isa<Name>(re) && (cast<Name>(re)->getName() == "."))) {
-            S = makeAny(); multi = true; return true;
+            v = ClusterSet(); v.S = makeAny(); v.multi = true; return true;
+        } else if (literalString(re, str)) {
+            v = ClusterSet();
+            if (str.size() == 1) {
+                v.S = makeCC(static_cast<codepoint_t>(str[0]), &cc::Unicode);
+            } else {
+                v.S = makeCC(&cc::Unicode);
+                addString(v.I, str, WhereOne | WhereNotOne);
+            }
+            return true;
         } else if (Alt * alt = dyn_cast<Alt>(re)) {
             if (alt->empty()) return false;
-            std::vector<RE *> sets;
-            multi = false;
+            ClusterSet u;
+            u.S = makeCC(&cc::Unicode);
             for (RE * e : *alt) {
-                RE * es; bool em;
-                if (!classOperand(e, es, em)) return false;
-                sets.push_back(es);
-                multi = multi || em;
+                ClusterSet ev;
+                if (!classOperand(e, ev)) return false;
+                u = clusterUnion(u, ev);
             }
-            S = makeAlt(sets.begin(), sets.end());
+            v = std::move(u);
             return true;
         } else if (Diff * d = dyn_cast<Diff>(re)) {
-            RE * ls, * rs; bool lm, rm;
-            if (!classOperand(d->getLH(), ls, lm) || !classOperand(d->getRH(), rs, rm)) return false;
-            S = makeDiff(ls, rs); multi = lm && !rm; return true;
+            ClusterSet l, r;
+            if (!classOperand(d->getLH(), l) || !classOperand(d->getRH(), r)) return false;
+            // (Diff(Any, x) is the complement: every cluster but those of x.)
+            v = isa<Any>(d->getLH()) ? clusterComplement(r) : clusterDifference(l, r);
+            return true;
         } else if (Intersect * x = dyn_cast<Intersect>(re)) {
-            RE * ls, * rs; bool lm, rm;
-            if (!classOperand(x->getLH(), ls, lm) || !classOperand(x->getRH(), rs, rm)) return false;
-            S = makeIntersect(ls, rs); multi = lm && rm; return true;
+            ClusterSet l, r;
+            if (!classOperand(x->getLH(), l) || !classOperand(x->getRH(), r)) return false;
+            v = clusterIntersection(l, r);
+            return true;
         }
         return false;
     }
 
-    RE * classOfClusters(RE * re) {
-        RE * S; bool multi;
-        if (!classOperand(re, S, multi)) return nullptr;
-        if (!multi) return wholeClusters(S);
-        // (Every cluster but those of one code point outside S: [^x] is S = . -- x.)
-        RE * outside = makeDiff(makeAny(), S);
-        if (const Diff * d = dyn_cast<Diff>(S)) {
-            if (isa<Any>(d->getLH())) outside = d->getRH();
+    RE * stringRE(const std::u32string & s) {
+        std::vector<RE *> cs;
+        for (const char32_t c : s) cs.push_back(makeCC(static_cast<codepoint_t>(c), &cc::Unicode));
+        return makeSeq(cs.begin(), cs.end());
+    }
+
+    // A string where it is a single cluster: no boundary within it.
+    RE * oneCluster(const std::u32string & s) {
+        RE * nonGCB = makeDiff(makeSeq({}), mGCB);
+        std::vector<RE *> items{mGCB};
+        for (size_t i = 0; i < s.size(); i++) {
+            if (i > 0) items.push_back(nonGCB);
+            items.push_back(makeCC(static_cast<codepoint_t>(s[i]), &cc::Unicode));
         }
-        return makeDiff(transformAny(makeAny()), wholeClusters(outside));
+        items.push_back(mGCB);
+        return makeSeq(items.begin(), items.end());
+    }
+
+    RE * classOfClusters(RE * re) {
+        ClusterSet v;
+        if (!classOperand(re, v)) return nullptr;
+        std::vector<RE *> alts;
+        // The members matched as whole clusters share one pair of boundaries,
+        // so that an alternation of many strings stays one (and its common
+        // prefixes can be factored: \p{RGI_Emoji}).
+        std::vector<RE *> whole;
+        for (const auto & t : v.I) {
+            if (t.second == (WhereOne | WhereNotOne)) {
+                whole.push_back(stringRE(t.first));
+            } else if (t.second == WhereOne) {
+                alts.push_back(oneCluster(t.first));
+            } else if (t.second == WhereNotOne) {
+                // (Of the same length: the difference of their ends is exact.)
+                alts.push_back(t.first.empty() ? wholeClusters(stringRE(t.first))
+                                               : makeDiff(wholeClusters(stringRE(t.first)), oneCluster(t.first)));
+            }
+        }
+        if (v.multi) {
+            // Every cluster but those of one code point outside S, and those of E.
+            std::vector<RE *> excluded{wholeClusters(complementOf(v.S))};
+            for (const auto & e : v.E) {
+                if (e.size() >= 2) excluded.push_back(oneCluster(e));
+            }
+            RE * const ex = (excluded.size() == 1) ? excluded.front() : makeAlt(excluded.begin(), excluded.end());
+            alts.push_back(makeDiff(transformAny(makeAny()), ex));
+        } else if (!isEmptyClass(v.S)) {
+            whole.push_back(v.S);
+        }
+        if (whole.size() == 1) {
+            alts.push_back(wholeClusters(whole.front()));
+        } else if (whole.size() > 1) {
+            alts.push_back(wholeClusters(makeAlt(whole.begin(), whole.end())));
+        }
+        if (alts.empty()) return makeCC(&cc::Unicode);
+        if (alts.size() == 1) return alts.front();
+        return makeAlt(alts.begin(), alts.end());
     }
 
     RE * transformDiff(Diff * d) override {
@@ -162,6 +348,14 @@ public:
             if (RE * c = classOfClusters(d)) return c;
         }
         return RE_Transformer::transformDiff(d);
+    }
+
+    // A class with strings outside a bracket expression (\p{RGI_Emoji}).
+    RE * transformAlt(Alt * a) override {
+        if (mGraphemeMode && holdsSetStrings(a)) {
+            if (RE * c = classOfClusters(a)) return c;
+        }
+        return RE_Transformer::transformAlt(a);
     }
 
     RE * transformIntersect(Intersect * x) override {

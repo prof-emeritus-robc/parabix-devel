@@ -18,6 +18,8 @@ SRC
     DerivedBinaryProperties.cpp
     DerivedCombiningClass.cpp
     DerivedCoreProperties.cpp
+    EmojiSequences.cpp
+    string_properties.cpp
     DerivedDecompositionType.cpp
     DerivedGeneralCategory.cpp
     DerivedJoiningGroup.cpp

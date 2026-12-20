@@ -9,6 +9,9 @@
 #pragma once
 
 #include <map>
+#include <set>
+#include <string>
+#include <re/adt/set_with_strings.h>
 #include <ucd/core/unicode_set.h>
 
 namespace re { class RE; class PropertyExpression; }
@@ -25,6 +28,15 @@ public:
     // if !stringChars, and the text boundary is excluded.  Unknown properties
     // are treated as all codepoints.
     UCD::UnicodeSet setOf(const re::RE * re, bool stringChars = true);
+    // The value of a set expression with its strings (re::SetWithStrings:
+    // doc/strings-in-sets-plan.md §3), the text boundary excluded; unknown
+    // properties and variables are all codepoints.  False if re is not a set
+    // expression.
+    bool valueOf(const re::RE * re, re::SetWithStrings & value);
+    // The strings (of two or more characters) of a set, through alternations,
+    // differences, intersections and variables ([aeiou{ü}], [$vowel-[ae]]);
+    // none for anything else.
+    static std::set<std::u32string> stringsOf(const re::RE * re);
     // Is the RE a UnicodeSet, possibly with strings (possibly through variables)?
     static bool isSet(const re::RE * re);
     static bool isSetExpression(const re::RE * re);

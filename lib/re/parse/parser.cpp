@@ -4,6 +4,8 @@
  */
 
 #include <re/parse/parser.h>
+#include <re/adt/set_with_strings.h>
+#include <ucd/data/string_properties.h>
 #include <re/abnf/abnf_registry.h>
 
 #include <sstream>
@@ -465,15 +467,12 @@ RE * RE_Parser::parseEscapedSet() {
             re = PropertyExpression::Create(PropertyExpression::Kind::Codepoint, "word");
             return complemented ? makeComplement(re) : re;
         case 'q':
-            require('{');
-            ParseFailure("Literal grapheme cluster expressions not yet supported.");
-            require('}');
-            return complemented ? makeComplement(re) : re;
+            ParseFailure("\\q{...} (strings of a class) is allowed only within a bracket expression.");
         case 'p':
             require('{');
             re = parsePropertyExpression(PropertyExpression::Kind::Codepoint);
             require('}');
-            return complemented ? makeComplement(re) : re;
+            return complemented ? classWithStrings(makeComplement(re)) : re;
         case 'X': {
             // \X is equivalent to ".+?\b{g}"; proceed the minimal number of characters (but at least one)
             // to get to the next extended grapheme cluster boundary.
@@ -576,7 +575,20 @@ RE * RE_Parser::parsePropertyExpression(PropertyExpression::Kind k) {
     std::string prop = canonicalize(start, prop_end);
     while (accept(' ') || accept('\t')) {/* skip whitespace, do nothing */}
     if (at('}') || at(":]")) {
+        // A property of strings (\p{RGI_Emoji}): its class, the alternation of
+        // its strings and of its single code points (doc/strings-in-sets-plan.md
+        // §5.3).
+        if ((k == PropertyExpression::Kind::Codepoint) && UCD::isStringProperty(prop)) {
+            UCD::UnicodeSet chars;
+            std::vector<std::u32string> list;
+            UCD::getStringProperty(prop, chars, list);
+            const std::set<std::u32string> strings(list.begin(), list.end());
+            return makeStringsAlt(strings, chars.empty() ? nullptr : makeCC(chars, &cc::Unicode));
+        }
         return PropertyExpression::Create(k, prop);
+    }
+    if ((k == PropertyExpression::Kind::Codepoint) && UCD::isStringProperty(prop)) {
+        ParseFailure("\\p{" + std::string(start, prop_end) + "} is a property of strings, which takes no value.");
     }
     PropertyExpression::Operator op = PropertyExpression::Operator::Eq;
     if (accept("!=")) {
@@ -743,8 +755,44 @@ RE * RE_Parser::parse_extended_bracket_expression () {
         else have_new_expr = false;
     }
     require(']');
-    if (negated) return makeComplement(t1);
-    else return t1;
+    return classWithStrings(negated ? makeComplement(t1) : t1);
+}
+
+// A class with strings (\q{...}, \p{RGI_Emoji}), as the alternation of its
+// strings and of its single code points (doc/strings-in-sets-plan.md §3,
+// §5.2); in grapheme mode, left for resolveGraphemeMode, whose complement is
+// among clusters.  Any other class as it is.
+RE * RE_Parser::classWithStrings(RE * cls) {
+    if (((fModeFlagSet & GRAPHEME_CLUSTER_MODE) == 0) && holdsSetStrings(cls)) {
+        std::set<std::u32string> strings;
+        RE * const chars = separateStrings(cls, strings);
+        return makeStringsAlt(strings, chars);
+    }
+    return cls;
+}
+
+// After "\q" within a bracket expression: {lit|lit|...}, one or more literal
+// strings (UTS #18 §2.2.1), as an alternation of their Seqs of CCs (Seq[] for
+// the empty string).
+RE * RE_Parser::parse_class_strings() {
+    require('{');
+    std::vector<RE *> strings;
+    std::vector<RE *> chars;
+    for (;;) {
+        if (!mCursor.more()) ParseFailure("Unterminated \\q{...}");
+        if (accept('}')) break;
+        if (accept('|')) {
+            strings.push_back(makeSeq(chars.begin(), chars.end()));
+            chars.clear();
+        } else if (accept('\\')) {
+            if (at('N')) ParseFailure("\\N{...} is not supported within \\q{...}: use \\x{...}");
+            chars.push_back(createCC(parse_escaped_codepoint()));
+        } else {
+            chars.push_back(createCC(parse_literal_codepoint()));
+        }
+    }
+    strings.push_back(makeSeq(chars.begin(), chars.end()));
+    return makeAlt(strings.begin(), strings.end());
 }
 
 // Parsing items within a bracket expression.
@@ -760,6 +808,10 @@ RE * RE_Parser::parse_bracketed_items () {
             else if (accept('|')) items.push_back(parse_permute_class());
             else items.push_back(parse_extended_bracket_expression());
         } else if (accept('\\')) {
+            if (accept('q')) {
+                items.push_back(parse_class_strings());
+                continue;
+            }
             if (at('R') && isSetEscapeChar('R')) {
                 ParseFailure("\\R is not allowed in a bracket expression: it can match two characters (CR LF).");
             }

@@ -59,7 +59,82 @@ UCD::UnicodeSet CharSetAnalysis::propertySet(const PropertyExpression * pe) {
     return result;
 }
 
+//  The node types re::evaluateSet takes.
+static bool setNode(const RE * re) {
+    return isa<CC>(re) || isa<Range>(re) || isa<Any>(re) || isa<Alt>(re) || isa<Seq>(re) ||
+           isa<Diff>(re) || isa<Intersect>(re) || isa<Name>(re);
+}
+
+bool CharSetAnalysis::valueOf(const RE * re, SetWithStrings & value) {
+    return evaluateSet(re, value, [this](const RE * e, SetWithStrings & v) {
+        if (isBoundary(e)) {
+            v = SetWithStrings();
+            return true;
+        } else if (const PropertyExpression * pe = dyn_cast<PropertyExpression>(e)) {
+            v = SetWithStrings(propertySet(pe));
+            return true;
+        } else if (const Name * n = dyn_cast<Name>(e)) {
+            if (isFunctionCall(n) || (n->getDefinition() == nullptr)) {
+                v = SetWithStrings(AllCodepoints);
+                return true;
+            }
+            return false;
+        } else if (!setNode(e)) {
+            v = SetWithStrings(AllCodepoints);
+            return true;
+        }
+        return false;
+    });
+}
+
+std::set<std::u32string> CharSetAnalysis::stringsOf(const RE * re) {
+    // Properties, the text boundary, and whatever is not a set have no strings;
+    // nor has a sequence that is not one string (of single characters,
+    // through variables), within a set.
+    std::function<bool (const RE *, SetWithStrings &)> leaf;
+    leaf = [&leaf](const RE * e, SetWithStrings & v) {
+        if (isBoundary(e) || isa<PropertyExpression>(e)) {
+            v = SetWithStrings();
+            return true;
+        } else if (const Name * n = dyn_cast<Name>(e)) {
+            if (isFunctionCall(n) || (n->getDefinition() == nullptr)) {
+                v = SetWithStrings();
+                return true;
+            }
+            return false;
+        } else if (const Seq * seq = dyn_cast<Seq>(e)) {
+            std::u32string str;
+            for (const RE * item : *seq) {
+                SetWithStrings m;
+                const bool single = evaluateSet(item, m, leaf) &&
+                    (((m.chars.count() == 1) && m.strings.empty()) || (m.chars.empty() && (m.strings.size() == 1)));
+                if (!single) {
+                    v = SetWithStrings();
+                    return true;
+                }
+                if (m.strings.empty()) str.push_back(static_cast<char32_t>(m.chars.front().first));
+                else str += *m.strings.begin();
+            }
+            v = SetWithStrings();
+            v.insert(str);
+            return true;
+        } else if (!setNode(e)) {
+            v = SetWithStrings();
+            return true;
+        }
+        return false;
+    };
+    SetWithStrings value;
+    if (!evaluateSet(re, value, leaf)) return {};
+    return value.strings;
+}
+
 UCD::UnicodeSet CharSetAnalysis::setOf(const RE * re, bool stringChars) {
+    // Exact, with the strings of sets (a sequence alone is not a set).
+    if (!isa<Seq>(re)) {
+        SetWithStrings v;
+        if (valueOf(re, v)) return stringChars ? v.involvedChars() : v.chars;
+    }
     if (const CC * cc = dyn_cast<CC>(re)) return *cc;
     if (const PropertyExpression * pe = dyn_cast<PropertyExpression>(re)) return propertySet(pe);
     if (isa<Any>(re)) return AllCodepoints;

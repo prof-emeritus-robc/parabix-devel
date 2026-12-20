@@ -220,6 +220,8 @@ protected:
 
     RE * parse_extended_bracket_expression();
     RE * parse_bracketed_items();
+    RE * parse_class_strings();
+    RE * classWithStrings(RE * cls);
     RE * range_extend(RE * e1);
     
     RE * parse_equivalence_class();

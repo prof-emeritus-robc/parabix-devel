@@ -122,30 +122,7 @@ re::Capture * captureNamed(const ConversionRule * rule, const std::string & name
 // The strings (of two or more characters) of a set, through alternations,
 // differences, intersections and variables.
 std::set<std::u32string> setStrings(const re::RE * r) {
-    std::set<std::u32string> strings;
-    if (const re::Alt * const alt = dyn_cast<re::Alt>(r)) {
-        for (const re::RE * a : *alt) {
-            const std::set<std::u32string> s = setStrings(a);
-            strings.insert(s.begin(), s.end());
-        }
-    } else if (const re::Seq * const seq = dyn_cast<re::Seq>(r)) {
-        std::u32string str;
-        for (const re::RE * e : *seq) {
-            const re::CC * const cc = dyn_cast<re::CC>(e);
-            if ((cc == nullptr) || cc->empty() || (cc->min_codepoint() != cc->max_codepoint())) return strings;
-            str.push_back(cc->min_codepoint());
-        }
-        if (str.size() > 1) strings.insert(str);
-    } else if (const re::Diff * const d = dyn_cast<re::Diff>(r)) {
-        strings = setStrings(d->getLH());
-        for (const std::u32string & str : setStrings(d->getRH())) strings.erase(str);
-    } else if (const re::Intersect * const x = dyn_cast<re::Intersect>(r)) {
-        const std::set<std::u32string> rh = setStrings(x->getRH());
-        for (const std::u32string & str : setStrings(x->getLH())) if (rh.count(str)) strings.insert(str);
-    } else if (const re::Name * const n = dyn_cast<re::Name>(r)) {
-        if (!isFunctionCall(n) && n->getDefinition()) strings = setStrings(n->getDefinition());
-    }
-    return strings;
+    return CharSetAnalysis::stringsOf(r);
 }
 
 // A pattern with its sets made plain for the engine: a set with strings

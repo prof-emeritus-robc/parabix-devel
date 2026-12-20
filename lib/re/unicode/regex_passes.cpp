@@ -10,6 +10,7 @@
 #include <re/analysis/validation.h>
 #include <re/transforms/name_lookaheads.h>
 #include <re/analysis/re_analysis.h>
+#include <re/analysis/re_inspector.h>
 #include <re/transforms/re_minimizer.h>
 #include <re/transforms/re_simplifier.h>
 #include <re/transforms/re_star_normal.h>
@@ -30,6 +31,7 @@
 #include <re/toolchain/toolchain.h>
 #include <toolchain/toolchain.h>
 #include <re/printer/re_printer.h>
+#include <algorithm>
 #include <functional>
 #include <vector>
 
@@ -140,13 +142,43 @@ RE * resolveModesAndExternalSymbols(RE * r, GrepLinesFunctionType grep, RE_Goal 
     return applyPasses(r, goal, passes);
 }
 
+//  Whether re has an alternation of many strings (Seqs of CCs), such as the
+//  class of a property of strings (\p{RGI_Emoji}).  Compiled separately, its
+//  strings give a Pablo program whose optimization takes time growing faster
+//  than their number (8 s for the 675 of RGI_Emoji_Modifier_Sequence); with
+//  their common prefixes and suffixes factored by the minimizer, under a
+//  second for the 3,972 of RGI_Emoji (doc/strings-in-sets-plan.md §5.3).
+struct LargeStringAltFinder final : public RE_Inspector {
+    static constexpr unsigned Threshold = 32;
+    bool found = false;
+    LargeStringAltFinder() : RE_Inspector(NameProcessingMode::ProcessDefinition) {}
+    void inspectAlt(Alt * alt) override {
+        unsigned strings = 0;
+        for (RE * e : *alt) {
+            if (const Seq * seq = dyn_cast<Seq>(e)) {
+                if ((seq->size() > 1) && std::all_of(seq->begin(), seq->end(), [](const RE * x) {return isa<CC>(x);})) {
+                    strings++;
+                }
+            }
+        }
+        if (strings >= Threshold) found = true;
+        RE_Inspector::inspectAlt(alt);
+    }
+};
+
+static bool hasLargeStringAlt(RE * re) {
+    LargeStringAltFinder f;
+    f.inspectRE(re);
+    return f.found;
+}
+
 RE * regular_expression_passes(RE * re, const cc::Alphabet * lengthAlpha, RE_Goal goal) {
     //Optimization passes to simplify the AST.
     const std::vector<RE_Pass> passes = {
         {"standardizeAssertions", AllGoals, [lengthAlpha](RE * r) {return standardizeAssertions(r, lengthAlpha);}},
         {"convertToStarNormalForm", AllButSearchReplace, [](RE * r) {return convertToStarNormalForm(r);}},
         {"minimizeRE", AllButSearchReplace, [](RE * r) {
-            if (codegen::OptLevel > CodeGenOptLevel::Less) {
+            if ((codegen::OptLevel > CodeGenOptLevel::Less) || hasLargeStringAlt(r)) {
                 return minimizeRE(r);
             }
             return simplifyRE(r);}},

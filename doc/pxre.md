@@ -370,6 +370,15 @@ bracket expressions, POSIX classes `[:name:]`, and property classes `\p{…}`.
 - **Set operations:** `&&` gives the intersection and `--` the difference:
   `[\p{L}&&\p{Greek}]`, `[a-z--[aeiou]]`, the operators of UTS #18 RL1.3.
   PXRE has no symmetric difference operator: `~` is taken literally.
+- **Strings:** `\q{…}` adds strings to a class (UTS #18 RL2.2):
+  `[a-z\q{ch|ll}]` matches `ch` and `ll` as well as single letters, as the
+  alternation `ch|ll|[a-z]` does. A literal holds characters and code point
+  escapes (`\x{…}`, `\u{…}`, but not `\N{…}`), and `\q{}` is the empty string.
+  `&&` and `--` act on the strings as on the characters, and a complement
+  `[^…]` is the code point complement of UTS #18, which drops the strings.
+  `\q` outside a bracket expression is an error. Under `-i` each string
+  matches case-insensitively, after the set operations:
+  `[[a-z\q{ch}]--\q{ch}]` matches neither `ch` nor `CH`.
 - **`]` and `-`:** `]` first in the expression, and `-` first or last, stand
   for themselves: `[]]`, `[-]`, `[]^-]`.
 - **Class escapes**, inside or outside a bracket expression:
@@ -390,6 +399,12 @@ bracket expressions, POSIX classes `[:name:]`, and property classes `\p{…}`.
 | `[\p{L}--\p{Ll}]` | | `abc` | no match |
 | `[\p{L}&&\p{Greek}]` | | `xσ` | match |
 | `[a-z--[aeiou]]{3}` | | `strength` | match |
+| `^[a-c\q{ch\|sch}]$` | | `sch` | match |
+| `^[[a-z\q{ch}]--\q{ch}]$` | | `ch` | no match |
+| `^[[a-z\q{ch\|ab}]&&[\q{ab}b]]+$` | | `abb` | match |
+| `^[^a\q{ch}]$` | | `ch` | no match |
+| `^[\q{ch}]$` | `-i` | `Ch` | match |
+| `\q{ch}` | | `ch` | error |
 | `[[:alpha:]]+\d` | | `x1` | match |
 
 ### 3.4 Anchors and boundaries
@@ -590,6 +605,16 @@ The negations are `\P{prop=value}` and `\p{prop!=value}`.
   `Allowed`, `Restricted`) and Identifier_Type (`ID_Type`), from the files
   `IdentifierStatus.txt` and `IdentifierType.txt` of the Unicode security
   data.
+- **Properties of strings** (UTS #18 RL2.7, UTS #51): `\p{Basic_Emoji}`,
+  `\p{Emoji_Keycap_Sequence}`, `\p{RGI_Emoji_Flag_Sequence}`,
+  `\p{RGI_Emoji_Tag_Sequence}`, `\p{RGI_Emoji_Modifier_Sequence}`,
+  `\p{RGI_Emoji_ZWJ_Sequence}` and `\p{RGI_Emoji}`, their union (3,972
+  members, 2,770 of them sequences), from the Unicode Emoji 18.0 data. Each is
+  a class with strings (§3.3): it matches its sequences as well as its single
+  code points, in bracket expressions and set operations too
+  (`[\p{RGI_Emoji}--\p{RGI_Emoji_Flag_Sequence}]`). They take no value
+  (`\p{RGI_Emoji=Yes}` is an error), and `\P{RGI_Emoji}` and
+  `[^\p{RGI_Emoji}]` are code point complements, without the sequences.
 
 **Values compared with another property or the code point.**
 `\p{prop1=@prop2@}` matches the characters whose values of the two properties
@@ -613,6 +638,13 @@ radical wildcards (§7.4).
 | `\P{Assigned}` | | ⟨U+0378⟩ | match |
 | `\p{nv=12}` | | `Ⅻ` | match |
 | `\p{Extended_Pictographic}` | | `😀` | match |
+| `^\p{RGI_Emoji}$` | | ⟨U+1F1E8 U+1F1E6⟩ | match |
+| `^\p{RGI_Emoji}$` | | ⟨U+1F468 U+200D U+1F469 U+200D U+1F467⟩ | match |
+| `^\p{RGI_Emoji_Flag_Sequence}$` | | ⟨U+1F1E8⟩ | no match |
+| `^\P{RGI_Emoji}$` | | ⟨U+1F1E8 U+1F1E6⟩ | no match |
+| `^[\p{RGI_Emoji}--\p{RGI_Emoji_Flag_Sequence}]$` | | ⟨U+1F1E8 U+1F1E6⟩ | no match |
+| `^(?g)[^\p{RGI_Emoji_Flag_Sequence}]$` | | `e`⟨U+0301⟩ | match |
+| `\p{RGI_Emoji=Yes}` | | `a` | error |
 | `\p{Identifier_Status=Allowed}` | | `a` | match |
 | `\p{ID_Status=Allowed}` | | `ĸ` | no match |
 | `\p{ID_Type=Obsolete}` | | `ĸ` | match |
@@ -640,7 +672,11 @@ radical wildcards (§7.4).
   `(?g)e\u{301}` match. A negated class matches every cluster of more than
   one character as well (`(?g)[^x]` matches `e`⟨U+0301⟩), and `&&` and `--`
   act on both parts: `(?g)[a-z&&[^x]]` is `(?g)[a-wyz]`, and
-  `(?g)[[^x]&&[^q]]` is `(?g)[^xq]`.
+  `(?g)[[^x]&&[^q]]` is `(?g)[^xq]`. A string of a class (`\q{…}`, §3.3)
+  matches as whole clusters, and the complement of a class is the complement
+  among clusters, which leaves out the strings of the class that are
+  clusters: `(?g)[^a\q{x\u{323}}]` matches every cluster but `a` and
+  `x`⟨U+0323⟩.
 
 A limitation: `\b{l}` and `\b{s}` (the line and sentence breaks of UAX #14 and
 UAX #29) are not provided. `\b{lb}` and `\b{sb}` are boundaries where the
@@ -661,6 +697,10 @@ Line_Break or Sentence_Break value changes (§7.3), not break opportunities.
 | `(?g)^[^x]$` | | `e`⟨U+0301⟩ | match |
 | `(?g)^[a-z&&[^x]]$` | | `e`⟨U+0301⟩ | no match |
 | `(?g)^[[^x]&&[^q]]$` | | `e`⟨U+0301⟩ | match |
+| `(?g)^[\q{ch}x]$` | | `ch` | match |
+| `(?g)^[^a\q{x\u{323}}]$` | | `x`⟨U+0323⟩ | no match |
+| `(?g)^[\q{x\u{323}}--[^a]]$` | | `x`⟨U+0323⟩ | no match |
+| `(?g)^[\q{ch}--[^a]]$` | | `ch` | match |
 | `a\b{w}1` | | `a1` | no match |
 | `\b{l}` | | `a b` | error |
 
@@ -842,12 +882,12 @@ Level 2 (C2):
 | Requirement | Status | How |
 |---|---|---|
 | RL2.1 Canonical Equivalents | met | full matching under canonical equivalence with `--U2` (§6.5) |
-| RL2.2 Extended Grapheme Clusters and Character Classes with Strings | partial | `\X`, `\b{g}`, `\B{g}`, grapheme mode; no `\q{…}` and no properties of strings |
+| RL2.2 Extended Grapheme Clusters and Character Classes with Strings | met | `\X`, `\b{g}`, `\B{g}`, grapheme mode, `\q{…}` (§3.3); properties of strings: RL2.7 |
 | RL2.3 Default Word Boundaries | met | `\b{w}` |
 | RL2.4 Default Case Conversion | not applicable | no case conversion is offered; matching uses simple folding (§6.4) |
 | RL2.5 Name Properties | partial | `\N{name}` with aliases and algorithmic names, `\p{name=…}`, `\p{Name_Alias=…}`, all with loose matching; unknown names are errors; no named sequences or code point labels |
 | RL2.6 Wildcards in Property Values | met | `\p{prop=/re/}` with the full syntax; `\p{prop1=@prop2@}` |
-| RL2.7 Full Properties | partial | all the code point properties; no properties of strings (Basic_Emoji, RGI_Emoji, …) |
+| RL2.7 Full Properties | met | all the code point properties and the properties of strings of UTS #51 (§6.1) |
 
 The optional properties of UTS #18 §2.8 are partly provided: `identity` is,
 and Named_Sequence and the others are not.
@@ -1039,7 +1079,6 @@ in O(m·n) time (§1); the others make no sense for matching within regions
 | `\p{L&}` | `\p{LC}` (§6.1) |
 | named captures and references (`(?<n>…)`, `\k<n>`) | errors; numbered captures and references (§5) |
 | `\h` (horizontal space) | an error; an explicit class such as `[\t\p{Zs}]` |
-| `\q{…}` strings in classes | an error; an alternation of the class and the strings: `[a-c]\|ch` for `[a-c\q{ch}]` |
 
 ### 8.2 Limitations
 

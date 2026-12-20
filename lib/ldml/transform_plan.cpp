@@ -2720,25 +2720,7 @@ StringRuleOverlaps analyzeStringRuleOverlaps(const TransformStep & step) {
 //  [$vowel-[ae]], through alternations, differences, intersections and
 //  variables.
 static std::set<std::u32string> setStrings(const re::RE * re) {
-    std::set<std::u32string> strings;
-    if (const re::Alt * alt = dyn_cast<re::Alt>(re)) {
-        for (const re::RE * a : *alt) {
-            const std::set<std::u32string> s = setStrings(a);
-            strings.insert(s.begin(), s.end());
-        }
-    } else if (const re::Seq * seq = dyn_cast<re::Seq>(re)) {
-        std::u32string str;
-        if (seq->size() > 1 && fixedString(seq, str)) strings.insert(str);
-    } else if (const re::Diff * d = dyn_cast<re::Diff>(re)) {
-        strings = setStrings(d->getLH());
-        for (const std::u32string & str : setStrings(d->getRH())) strings.erase(str);
-    } else if (const re::Intersect * x = dyn_cast<re::Intersect>(re)) {
-        const std::set<std::u32string> r = setStrings(x->getRH());
-        for (const std::u32string & str : setStrings(x->getLH())) if (r.count(str)) strings.insert(str);
-    } else if (const re::Name * n = dyn_cast<re::Name>(re)) {
-        if (!isFunctionCall(n) && n->getDefinition()) strings = setStrings(n->getDefinition());
-    }
-    return strings;
+    return CharSetAnalysis::stringsOf(re);
 }
 
 static re::RE * expandContext(re::RE * re, const std::map<unsigned, UCD::UnicodeSet> & insertions,

@@ -1284,6 +1284,11 @@ static const EliminationTestCase partitionTestCases[] = {
     {"$d = [{ab}{cd}] ; $v = [x y $d] ; $v → 1 ;", "# group 1: rules 1-3\n# literal characters: 1 a b c d\n$v = [xy] ;\n"},
     {"$a = [ab] ; $s = [{xy}{zw}] ; $m = [$a $s c] ; $m → 1 ;",
      "# group 1: rules 1-4\n# literal characters: 1 w x y z\n$m = [a-c] ;\n"},
+    // Differences and complements of sets with strings (re::SetWithStrings):
+    // a difference keeps the strings the subtrahend lacks ("ab" and its b), and
+    // a complement drops them, as ICU's ([^b{ab}] has a).
+    {"$v = [[a{ab}]-[b]] ; $v → 1 ;", "# group 1: rules 1-2\n# literal characters: 1 b\n$v = a ;\n"},
+    {"$v = [x [[a-c]-[^b{ab}]]] ; $v → 1 ;", "# group 1: rules 1-2\n# literal characters: 1\n$v = [bx] ;\n"},
     // Groups are partitioned separately; filter and transform rules are excluded.
     {"[ab] → 1 ; :: [a-c] Upper ; [ab] → 2 ;",
      "# group 1: rules 1-1\n# literal characters: 1\n# group 2: rules 3-3\n# literal characters: 2\n"},

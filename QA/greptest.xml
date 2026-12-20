@@ -1986,6 +1986,16 @@ multipart/form-data; boundary=&quot;a b&quot;
 </datafile>
 <grepcase regexp="(?&amp;RFC9110:Content-Type)" datafile="rfc9110_content_types" flags="-x" greplines="2 3 5 7"/>
 <grepcase regexp="(?&amp;RFC9110:Content-Type)" datafile="rfc9110_content_types" flags="-x -UnicodeIndexing -UnicodeBasisMode" greplines="2 3 5 7"/>
+<grepcase regexp="(?&amp;RFC9110:Content-Type)" datafile="rfc9110_content_types" flags="-x -CarryMode=BitBlock" greplines="2 3 5 7"/>
+<!-- A While within an If whose only carries are the loop's: in -CarryMode=BitBlock
+     the If borrows the loop's carry summary, read at the loop selector; the
+     quoted string crosses offset 128. -->
+<datafile id="bitblock_loop_summary">
+xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx
+multipart/form-data; boundary=&quot;a b&quot;
+</datafile>
+<grepcase regexp="[a-z-]+/[a-z-]+(?: *; *[a-z]+=&quot;[ a-z]*&quot;)*" datafile="bitblock_loop_summary" flags="-x -CarryMode=BitBlock" greplines="3"/>
+<grepcase regexp="[a-z-]+/[a-z-]+(?: *; *[a-z]+=&quot;[ a-z]*&quot;)*" datafile="bitblock_loop_summary" flags="-x" greplines="3"/>
 <!-- RFC 5322: its lexical rules (comments make most others unavailable). -->
 <datafile id="rfc5322_atoms">
 john.doe

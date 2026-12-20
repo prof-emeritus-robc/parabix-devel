@@ -1100,6 +1100,7 @@ void CarryManager::setNextCarryOut(kernel::KernelBuilder & b, Value * carryOut) 
 Value * CarryManager::readCarryInSummary(kernel::KernelBuilder & b) const {
     assert (mCarryInfo->hasSummary());
     unsigned count = 2;
+    bool borrowedFromLoopPack = false;
     if (LLVM_UNLIKELY(mCarryInfo->hasBorrowedSummary())) {
         Type * frameTy = mCurrentFrameType;
         count = 1;
@@ -1108,11 +1109,15 @@ Value * CarryManager::readCarryInSummary(kernel::KernelBuilder & b) const {
             assert (frameTy->getStructNumElements() > 0);
             frameTy = frameTy->getStructElementType(0);
         }
+        borrowedFromLoopPack = mCarryInfo->summaryInLoopPack() && frameTy->isArrayTy();
     }
     SmallVector<Value *, 16> indices(count + 1);
     Constant * const ZERO = b.getInt32(0);
     std::fill(indices.begin(), indices.end(), ZERO);
-    if (mLoopDepth != 0) {
+    // (A summary borrowed from a loop's scope by an If outside the loop is in
+    // the loop's carry pack too, where the loop wrote it at the selector of
+    // this block.)
+    if (mLoopDepth != 0 || borrowedFromLoopPack) {
         indices[count] = mLoopSelector;
     }
     Value * const ptr = b.CreateGEP(mCurrentFrameType,  mCurrentFrame, indices);
@@ -1215,7 +1220,12 @@ StructType * CarryManager::analyse(kernel::KernelBuilder & b, const PabloBlock *
     const auto carryScopeIndex = mCarryScopes++;
     Type * const carryPackType = ArrayType::get(carryTy, ((loopDepth == 0) ? 1 : 2));
     std::vector<Type *> state;
+    // The carry scope of the first element of state, if a nested scope.
+    int firstNestedScope = -1;
     for (const Statement * stmt : *scope) {
+        if (LLVM_UNLIKELY(state.empty() && (isa<If>(stmt) || isa<While>(stmt)))) {
+            firstNestedScope = static_cast<int>(mCarryScopes);
+        }
         if (LLVM_UNLIKELY(isa<Advance>(stmt) || isa<IndexedAdvance>(stmt))) {
             int64_t amount;
             if (LLVM_LIKELY(isa<Advance>(stmt))) {
@@ -1293,6 +1303,13 @@ StructType * CarryManager::analyse(kernel::KernelBuilder & b, const PabloBlock *
         assert (isDynamicallyAllocatedType(carryState));
     }
     cd.setSummaryKind(summaryKind);
+    // A borrowed summary is the first carry of the nested scope: in a loop's
+    // carry pack (read at the loop selector) if that scope's summary is.
+    bool inLoopPack = loopDepth > 0;
+    if (cd.hasBorrowedSummary() && firstNestedScope >= 0) {
+        inLoopPack |= mCarryMetadata[firstNestedScope].summaryInLoopPack();
+    }
+    cd.setSummaryInLoopPack(inLoopPack);
     assert (carryState);
     return carryState;
 }

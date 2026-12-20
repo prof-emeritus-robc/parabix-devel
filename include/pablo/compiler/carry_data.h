@@ -62,12 +62,23 @@ public:
     llvm::StructType * getNestedCarryStateType() const {
         return mNestedCarryStateType;
     }
-    
+    //  Whether the summary is in the carry pack of a loop, which has a carry
+    //  for each value of the loop selector: the scope is within a loop, or
+    //  borrows its summary from a scope that is (an If whose only carries are
+    //  those of a While).
+    bool summaryInLoopPack() const {
+        return mSummaryInLoopPack;
+    }
+    void setSummaryInLoopPack(const bool value) {
+        mSummaryInLoopPack = value;
+    }
+
 private:
 
     SummaryKind         mSummaryKind = NoSummary;
     llvm::Type *        mSummarySize = nullptr;
     llvm::StructType *  mNestedCarryStateType = nullptr;
+    bool                mSummaryInLoopPack = false;
 };
 
 

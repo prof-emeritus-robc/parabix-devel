@@ -190,9 +190,23 @@ by `FilterByMask`):
   phis of the thread-local base address and offsets, fed on each edge
   (`updateThreadLocalMemoryTerminationPhiNodes`).
 
+Survey of 2026-12-20 (`tools/ldml/xlit_config_survey.py`, 452 transforms
+on their 20 MB inputs; results in `~/xlit-config-survey-2026-12-20`): nested
+and inline outputs are identical in both modes. 229 transforms nest at least
+one transform. Over those, nested against inline (geometric means): cold 1.17
+(UTF-8) and 1.10 (Unicode); run 1.05 and 1.07 on one thread, 1.87 and 1.65 on
+four, as a nested pipeline with variable rates runs one segment at a time
+(see "Variable-rate outputs on several threads"); warm 8.6 and 1.4, inflated
+by two bugs that made the second run compile again: the UTF-8 compiler set
+the global `-InitialTest` while compiling a kernel, renaming the kernels made
+after it (fixed in `lib/ucd/utf/utf_compiler.cpp`), and a family kernel's
+name in a signature depends on whether it was compiled yet (open,
+`doc/known-bugs.md`).
+
 ## Steps
 
-1. Check `--nested-transforms` on the large inputs, look again for problem 1,
-   and measure problem 5 (the warm cost above) with `--time-phases`.
+1. Fix the family names of signatures (`doc/known-bugs.md`), then measure the
+   warm times of the nested configurations again (problem 5), and the cost on
+   four threads of nested pipelines run one segment at a time.
 2. Decide how nested pipelines should declare their inputs (above), and fold
    what remains true into `doc/xlit.md` and the framework's documents.

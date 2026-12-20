@@ -43,6 +43,23 @@ An entry is removed when its bug is fixed; the fixing commit says so.
   bytes of the test's input (`-deferred-input` gives the right output).
   *Last confirmed:* 2026-12-20, build23.
 
+- **A family kernel's name in a pipeline's signature depends on whether it was
+  compiled yet.** `Kernel::getFamilyName` (`lib/kernel/core/kernel.cpp`), which
+  lists a family call in the signature of the pipeline calling it, includes
+  whether the kernel has shared and thread-local state types, and these are
+  known only once the kernel is generated or loaded from the cache. A
+  signature made earlier says it has none. The pipeline's code does depend on
+  them (`addFamilyKernelProperties`), so its cache entry may be filed under the
+  name of a stateless family; and the name of a pipeline made while compile
+  threads are at work depends on their timing. With `xlit --nested-transforms`
+  (UTF-8 mode), whose nested pipelines are compiled before the calling one is
+  made, a cold run names the top-level pipeline after the `RE_Kernel` family
+  calls without state, and the next run, which loads them, with it: the second
+  run compiles the top-level pipeline again. Reproduction: `xlit
+  -object-cache-dir=<empty> -trace-object-cache --nested-transforms ky-am
+  QA/xlit/TestData/corpora/pool-ky.txt.line`, twice (the second writes a cache
+  file, the third none). *Last confirmed:* 2026-12-20, build23.
+
 ## Pablo
 
 - **`While` loops cannot recompute their state** (issue
@@ -97,6 +114,23 @@ An entry is removed when its bug is fixed; the fixing commit says so.
   2026-12-20, build23 (a temporary probe kernel).
 
 ## xlit
+
+- **Bopo-Latn in UTF-8 mode writes NUL bytes after the end of its output.**
+  `printf 'ㄙ' | xlit Bopo-Latn` writes `s ī 00 00` (`printf 'ㄙㄙ\n'`: `sīsī\n`
+  and two NULs); with `--utf8-mode=0`, `sī`. On the 20 MB input of the survey
+  (`gen-Latn-Bopo-from-nat-en.txt`), three NULs after the final CR LF. Found by
+  the survey of 2026-12-20 (`tools/ldml/xlit_config_survey.py`). *Last
+  confirmed:* 2026-12-20, build23 and the installed xlit of 2026-12-16, on one
+  and four threads.
+
+- **am_FONIPA-am gives different outputs in UTF-8 and Unicode modes.** On
+  `tʼːʷaː` (U+0074 U+02BC U+02D0 U+02B7 U+0061 U+02D0), UTF-8 mode writes
+  U+1327 U+135E and `--utf8-mode=0` U+1327 U+135D: 1977 of the 170622 lines
+  of the survey's input (`pool-am_FONIPA.txt`) differ. ICU4C, ICU4J and uconv
+  give the output of UTF-8 mode (the comparison of 2026-12-14); the backward
+  rule at line 672 of am-am_FONIPA.xml (`$1 \u135D ← ($IPA_CONSONANT ː [w]?
+  $IPA_VOWEL ː);`) may call for U+135D; which mode is wrong is not settled.
+  *Last confirmed:* 2026-12-20, build23.
 
 - **`--capture-strings=0` within a global filter adds a gemination mark in
   am_FONIPA-am** (issue

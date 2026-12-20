@@ -710,10 +710,16 @@ void U8_Compiler::createInitialHierarchy(CC_List & ccs) {
         for (unsigned k = TwoByte; k <= FourByte; k++) {
             pfx_count += mSeqData[k].byte1CC->count();
         }
-        if ((InitialTest == InitialTestMode::PrefixCC) && (pfx_count > PrefixTestMax)) {
-            InitialTest = InitialTestMode::NonASCII;
+        //  (The choice for these classes only: the option itself is read by every kernel's
+        //  name, UTF::kernelAnnotation, and by the kernels compiled after this one. Set here,
+        //  it renamed the kernels built after a compile, so a cold run cached entries that the
+        //  next run did not look up: xlit --nested-transforms, whose nested pipelines compile
+        //  before the calling pipeline's kernels are all made.)
+        InitialTestMode initialTest = InitialTest;
+        if ((initialTest == InitialTestMode::PrefixCC) && (pfx_count > PrefixTestMax)) {
+            initialTest = InitialTestMode::NonASCII;
         }
-        if (InitialTest == InitialTestMode::NonASCII) {
+        if (initialTest == InitialTestMode::NonASCII) {
             re::CC * nonASCII = re::makeCC(0x80, 0xFF, &Byte);
             PabloAST * nonASCII_test = combineAnd(mMask, mCodeUnitCompiler[0]->compileCC(nonASCII, mPB), mPB);
             auto nested = mPB.createScope();
@@ -726,19 +732,19 @@ void U8_Compiler::createInitialHierarchy(CC_List & ccs) {
             codepoint_t test_max = mEncoder.maxCodePointWithCommonCodeUnits(actual_subrange.hi, 1);
             Range testRange{test_min, test_max};
             PabloAST * rangeTest = nullptr;
-            if (InitialTest == InitialTestMode::RangeCC) {
+            if (initialTest == InitialTestMode::RangeCC) {
                 unsigned lo_prefix = mEncoder.nthCodeUnit(actual_subrange.lo, 1);
                 unsigned hi_prefix = mEncoder.nthCodeUnit(actual_subrange.hi, 1);
                 re::CC * prefix_range_CC = re::makeCC(lo_prefix, hi_prefix, &Byte);
                 rangeTest = combineAnd(mMask, compilePrefix(prefix_range_CC, mPB), mPB);
-            } else { // InitialTest == InitialTestMode::PrefixCC
+            } else { // initialTest == InitialTestMode::PrefixCC
                 preparePrefixTests(mPB);
                 rangeTest = mSeqData[TwoByte].combinedTest;
             }
             auto nested = mPB.createScope();
             //  (The body works at every code unit of the sequences: see coverSequence.)
             mPB.createIf(coverSequence(rangeTest, 1, 1, mEncoder.encoded_length(actual_subrange.hi), mPB), nested);
-            if (InitialTest == InitialTestMode::RangeCC) {
+            if (initialTest == InitialTestMode::RangeCC) {
                 preparePrefixTests(nested);
             }
             EnclosingInfo multibyteInfo(testRange, rangeTest);

@@ -15,8 +15,11 @@
 // -copy=false).  With
 // -nested=false, the same kernels are called in the outer pipeline (the
 // reference).  -managed and -sync choose ManagedBuffer() for the output and
-// InternallySynchronized() for the nested pipeline.  nested_pipeline_outputs_test.py
-// checks the outputs.
+// InternallySynchronized() for the nested pipeline.  -stages=n then copies the
+// bytes through n more nested pipelines (inline with -nested=false) of
+// -stage-kernels distinct kernels each: the warm runs of the two compare the cost
+// of loading cached nested pipelines.  nested_pipeline_outputs_test.py checks the
+// outputs.
 
 #include <toolchain/toolchain.h>
 #include <kernel/pipeline/driver/cpudriver.h>
@@ -44,6 +47,10 @@ static cl::opt<bool> Managed("managed", cl::desc("Declare the nested output Mana
 static cl::opt<bool> Fixed("fixed", cl::desc("Declare the nested output FixedRate(expand)"), cl::init(false), cl::cat(testOptions));
 static cl::opt<bool> Copy("copy", cl::desc("Write the nested output by a copy kernel after the expansion"), cl::init(true), cl::cat(testOptions));
 static cl::opt<bool> Sync("sync", cl::desc("Declare the nested pipeline InternallySynchronized()"), cl::init(true), cl::cat(testOptions));
+static cl::opt<unsigned> Stages("stages", cl::desc("Then copy the bytes through this many more nested pipelines (inline with -nested=false), "
+                                "each of -stage-kernels distinct copy kernels: to measure the cost of nested pipelines"),
+                                cl::init(0), cl::cat(testOptions));
+static cl::opt<unsigned> StageKernels("stage-kernels", cl::desc("The number of copy kernels of each -stages pipeline"), cl::init(4), cl::cat(testOptions));
 
 static cl::opt<bool> Trace("trace-expansions", cl::desc("Report each invocation of an expansion kernel (thread, k, entry/exit, processed) on stderr"), cl::init(false), cl::cat(testOptions));
 
@@ -55,8 +62,8 @@ extern "C" void nested_pipeline_outputs_trace(const uint64_t k, const uint64_t e
 //  Each byte of the input, k times.
 class ExpandBytes final : public MultiBlockKernel {
 public:
-    ExpandBytes(LLVMTypeSystemInterface & ts, StreamSet * const input, StreamSet * const output, const unsigned k)
-    : MultiBlockKernel(ts, "ExpandBytes" + std::to_string(k) + (Trace ? "T" : ""),
+    ExpandBytes(LLVMTypeSystemInterface & ts, StreamSet * const input, StreamSet * const output, const unsigned k, const std::string & tag = "")
+    : MultiBlockKernel(ts, "ExpandBytes" + std::to_string(k) + (Trace ? "T" : "") + tag,
                        {Binding{"input", input}},
                        {Binding{"output", output, FixedRate(k)}},
                        {}, {}, {})
@@ -144,7 +151,27 @@ static TestFunctionType generatePipeline(CPUDriver & driver) {
         P.CreateKernelCall<ExpandBytes>(bytes, inner, Expand);
         P.CreateKernelCall<ExpandBytes>(inner, expanded, 1);
     }
-    P.CreateKernelCall<StdOutKernel>(expanded);
+    //  (Each kernel of the stages has a name of its own, so that the cache holds one object for each.)
+    StreamSet * text = expanded;
+    for (unsigned i = 0; i < Stages; ++i) {
+        StreamSet * const out = P.CreateStreamSet(1, 8);
+        auto chain = [&](auto && B, StreamSet * in, StreamSet * const result) {
+            for (unsigned j = 0; j < StageKernels; ++j) {
+                StreamSet * const next = (j + 1 == StageKernels) ? result : B.CreateStreamSet(1, 8);
+                B.template CreateKernelCall<ExpandBytes>(in, next, 1, "_" + std::to_string(i) + "_" + std::to_string(j));
+                in = next;
+            }
+        };
+        if (Nested) {
+            auto N = CreatePipeline(driver, Input<streamset_t>{"in", text}, Output<streamset_t>{"out", out}, InternallySynchronized());
+            chain(N, N.getInputStreamSet(0), N.getOutputStreamSet(0));
+            P.AddKernelCall(N.makeKernel());
+        } else {
+            chain(P, text, out);
+        }
+        text = out;
+    }
+    P.CreateKernelCall<StdOutKernel>(text);
     return P.compile();
 }
 

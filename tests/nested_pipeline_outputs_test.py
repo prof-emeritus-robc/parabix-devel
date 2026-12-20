@@ -48,6 +48,9 @@ def main():
         # writes on stderr is not checked.
         for v in [[], ["-fixed"], ["-managed=false"]]:
             cases.append((k, v + ["-TraceDynamicBuffers", "-thread-num=4"]))
+        # A chain of nested pipelines after the first (-stages, written to measure their cost).
+        for n in [["-nested=false"], []]:
+            cases.append((k, n + ["-stages=3", "-stage-kernels=2", "-thread-num=4"]))
     failures = 0
     with tempfile.TemporaryDirectory() as tmp:
         path = os.path.join(tmp, "input.txt")

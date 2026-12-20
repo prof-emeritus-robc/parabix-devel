@@ -36,10 +36,19 @@ for its output and for the pipeline. Its ctest entry,
      allocation multiplied a null expected size). `ProgramBuilder::makeKernel`,
      the nested path, now adds the attribute, and `compile` makes the program
      kernel.
-5. *Loading a cached nested pipeline costs about 0.26 s.*
-   `ProgramBuilder::makeKernel` calls `generateUncachedKernels` for every
-   nested pipeline, as for the program, and adds the program's command-line
-   scalars (the thread counts) as inputs. Open.
+5. *Loading a cached nested pipeline costs about 0.26 s.* Not reproduced in
+   the framework (2026-12-20). `tests/nested_pipeline_outputs -stages=20
+   -stage-kernels=10` chains 21 nested pipelines of 200 distinct kernels in
+   all: warm, it runs in 20 ms against 18 ms for the same kernels inline
+   (`-nested=false`), about 0.1 ms per nested pipeline. Cold, the nested form
+   compiles faster (0.74 s against 1.38 s), as its pipelines are compiled in
+   parallel. The suspected cause, a `generateUncachedKernels` call for each
+   nested pipeline, adds a barrier between groups of cache loads in the
+   compile queue, but a cached kernel loads in tens of microseconds. So the
+   prototype's cost lies in xlit's own work for each nested transform, or in
+   the framework of a8bc19e0d; `xlit --time-phases` should place it (step 2).
+   Forty cold compiles of the same program (`-ForcePipelineRecompilation`,
+   one and four threads) did not reproduce problem 1 either.
 6. *`CreatePipeline` takes the number of input and output streams at compile
    time.* xlit needs a nested pipeline whose bindings (the masks, the
    streams of a transform) are known only at run time. Open.
@@ -73,13 +82,10 @@ Found with the reproduction and fixed (2026-12-20):
 
 ## Steps
 
-1. Make the nested path of `ProgramBuilder` cheap (problem 5): keep
-   `generateUncachedKernels` and the thread-count scalars for the program.
-   Then measure the load of a cached nested pipeline again.
-2. A run-time form of `CreatePipeline` (problem 6): the input and output
+1. A run-time form of `CreatePipeline` (problem 6): the input and output
    bindings given as vectors of `Binding`. The templated form would build on
    it.
-3. The prototype of the issue: `xlit --nested-transforms`, one nested pipeline
+2. The prototype of the issue: `xlit --nested-transforms`, one nested pipeline
    per `:: Name;` transform. Check its outputs against the inline plan over
-   the transform test data and the large inputs. Look again for problems 1
-   and 2 here.
+   the transform test data and the large inputs. Look again for problems 1,
+   2 and 5 here (for problem 5, with `--time-phases` on warm runs).

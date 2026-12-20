@@ -669,6 +669,11 @@ void PipelineAnalysis::identifyOwnedBuffers() {
             bn.Type |= BufferType::External;
             if (LLVM_LIKELY(!IsNestedPipeline)) {
                 bn.Type |= BufferType::Returned;
+            } else if (!Kernel::isLocalBuffer(bp.Binding).any()) {
+                // The outer pipeline owns this buffer and passes only its address and
+                // writable space (KernelCompiler: an ExternalBuffer), so the nested pipeline
+                // must neither allocate nor release it.
+                bn.Type |= BufferType::Unowned;
             }
             assert (bn.Locality != BufferLocality::ConstantShared);
             bn.Locality = BufferLocality::GloballyShared;

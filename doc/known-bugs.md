@@ -20,13 +20,20 @@ An entry is removed when its bug is fixed; the fixing commit says so.
   unchanged since 2026-08 (`a40319baf`). There is no standalone reproduction
   yet.
 
-- **Nested pipelines with variable-rate outputs** (issue
+- **Nested pipelines: a dynamic buffer between kernels of a nested pipeline
+  that several threads run at once** (issue
   [#31](https://github.com/prof-emeritus-robc/parabix-devel/issues/31)). A
-  pipeline kernel whose outputs have `UnknownRate()` and `ManagedBuffer()`
-  needs `InternallySynchronized()`, or every run segfaults in
-  `PipelineCompiler::allocateOwnedBuffers`. The issue lists the remaining
-  problems, found with a prototype of `xlit --nested-transforms` (not
-  committed). *Last confirmed:* 2026-10-26 (the issue); not re-checked.
+  nested pipeline is internally synchronized, so the threads of the outer
+  pipeline run its segments concurrently. When a buffer between two of its
+  kernels has to grow, about one run in ten either stops with "circular
+  buffer released twice" (`release_circular_buffer`,
+  `lib/kernel/core/streamset.cpp`) or hangs. A log of mappings and releases
+  showed the buffer grown on one thread, grown again on a second thread, and
+  then the original released by both. Without the buffer between the
+  kernels (`-copy=false`), 30 of 30 runs passed; on one thread every run
+  passes. Reproduction: `tests/bin/nested_pipeline_outputs -thread-num=4
+  -expand=8 <file of about 1 MB>` (with or without `-fixed`), repeated 15
+  times. *Last confirmed:* 2026-12-20, build23.
 
 - **`--dynamic-multithreading` generates broken IR for every pipeline.** With
   `--VerifyIR` the verifier reports a phi (`%nextCheckPhi`, in `PipelineLoop`)

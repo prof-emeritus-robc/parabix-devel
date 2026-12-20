@@ -19,7 +19,7 @@ namespace kernel {
  * @brief compile()
  ** ------------------------------------------------------------------------------------------------------------- */
 void * ProgramBuilder::compile() {
-    Kernel * const kernel = makeKernel();
+    Kernel * const kernel = makeProgramKernel();
     if (LLVM_UNLIKELY(kernel == nullptr)) {
         report_fatal_error("Main pipeline contains no kernels nor function calls.");
     }
@@ -40,6 +40,20 @@ void * ProgramBuilder::compileKernel(Kernel * const kernel) {
  * @brief makeKernel
  ** ------------------------------------------------------------------------------------------------------------- */
 Kernel * ProgramBuilder::makeKernel() {
+    // A pipeline compiles as nested only if it is internally synchronized
+    // (PipelineAnalysis::IsNestedPipeline). Without the attribute, a pipeline called by
+    // another would compile as a main program: with threads of its own, which run its
+    // kernels concurrently, and with returned output buffers (issue #31).
+    if (!mTarget->hasAttribute(AttrId::InternallySynchronized)) {
+        setExternallySynchronized(true);
+    }
+    return makeProgramKernel();
+}
+
+/** ------------------------------------------------------------------------------------------------------------- *
+ * @brief makeProgramKernel
+ ** ------------------------------------------------------------------------------------------------------------- */
+Kernel * ProgramBuilder::makeProgramKernel() {
     if (codegen::EnableDynamicMultithreading) {
         ADD_CL_SCALAR(MINIMUM_NUM_OF_THREADS, MinThreadCount);
         ADD_CL_SCALAR(MAXIMUM_NUM_OF_THREADS, MaxThreadCount);

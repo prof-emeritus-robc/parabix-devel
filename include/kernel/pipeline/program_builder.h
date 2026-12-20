@@ -15,13 +15,17 @@ class ProgramBuilder : public PipelineBuilder {
     friend class ::BaseDriver;
 public:
 
+    //  Compiles the pipeline as the main program.
     void * compile();
 
+    //  Makes the pipeline a kernel to be called by another pipeline (a nested pipeline).
     Kernel * makeKernel() override;
 
     ProgramBuilder(BaseDriver & driver, PipelineKernel * const kernel);
 
 private:
+
+    Kernel * makeProgramKernel();
 
     void * compileKernel(Kernel * const kernel);
 };

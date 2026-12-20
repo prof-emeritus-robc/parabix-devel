@@ -64,6 +64,13 @@ add_test(NAME provisional_lookahead_test
     WORKING_DIRECTORY ${CMAKE_CURRENT_SOURCE_DIR}
     COMMAND python3 ${CMAKE_CURRENT_SOURCE_DIR}/provisional_lookahead_test.py ${TEST_BIN_DIR}/provisional_lookahead)
 
+# Nested pipelines with outputs longer than their inputs (issue #31), checked with a reference
+parabix_add_executable(NAME nested_pipeline_outputs SRC nested_pipeline_outputs.cpp
+                       DEPS kernel.io kernel.pipeline toolchain)
+add_test(NAME nested_pipeline_outputs_test
+    WORKING_DIRECTORY ${CMAKE_CURRENT_SOURCE_DIR}
+    COMMAND python3 ${CMAKE_CURRENT_SOURCE_DIR}/nested_pipeline_outputs_test.py ${TEST_BIN_DIR}/nested_pipeline_outputs)
+
 # LocalCarries: compare rebuilt and stored carries of an advance chain with a reference
 parabix_add_executable(NAME local_carries SRC local_carries.cpp
                        DEPS pablo.compiler kernel.basis kernel.io kernel.pipeline toolchain)

@@ -692,6 +692,11 @@ public:
     // Whether rule L is replaced (by the pieces, possibly none if L is
     // masked by its earlier rules), given its earlier overlapping rules.
     bool disambiguate(ConversionRule * L, const std::vector<ConversionRule *> & earlier, std::vector<Rule *> & pieces);
+    //  An after context ending with alternatives (as ExpandFiniteTexts writes
+    //  them: s } ([$] | \u200D ([$] | [^➡]) | [^\u200D]) where a longer string
+    //  of the set begins with s) is the union of the rules for its paths, each
+    //  disambiguated as a rule of its own (they have L's text and result).
+    bool disambiguatePaths(ConversionRule * L, const std::vector<ConversionRule *> & earlier, std::vector<Rule *> & pieces);
     //  The earlier rules of the last disambiguate left to priority (see
     //  DisambiguationStats::prioritized).
     const std::vector<const ConversionRule *> & prioritized() const {return mPrioritized;}
@@ -851,6 +856,7 @@ private:
     const bool mRuns;
     NFAArena mArena;                // the automata of an analysis (see NFA)
     std::vector<const ConversionRule *> mPrioritized;
+    bool mSplittingPaths = false;
     CharSetAnalysis mAnalysis;
     RuleOverlapAnalysis mOverlaps;
     std::vector<LItem> mAfter;      // the items of L following its position: its key, then its after context
@@ -1811,7 +1817,94 @@ bool Disambiguator::exploreSides(const std::vector<Earlier> & rules, std::vector
     return ok;
 }
 
+//  The paths of an after context: an alternation (other than a set) is the
+//  paths of its alternatives, and a sequence ending with one, its items
+//  followed by each of them; false beyond limit paths.
+static bool contextPaths(RE * re, std::vector<std::vector<RE *>> & out, size_t limit) {
+    if (Alt * alt = dyn_cast<Alt>(re); alt && !CharSetAnalysis::isSet(alt)) {
+        for (RE * a : *alt) {
+            if (!contextPaths(a, out, limit)) return false;
+        }
+        return true;
+    } else if (Seq * seq = dyn_cast<Seq>(re); seq && !seq->empty()) {
+        Alt * last = dyn_cast<Alt>(seq->back());
+        if (last && !CharSetAnalysis::isSet(last)) {
+            std::vector<std::vector<RE *>> tails;
+            if (!contextPaths(last, tails, limit)) return false;
+            for (std::vector<RE *> & t : tails) {
+                std::vector<RE *> p(seq->begin(), seq->end() - 1);
+                p.insert(p.end(), t.begin(), t.end());
+                out.push_back(std::move(p));
+                if (out.size() > limit) return false;
+            }
+            return true;
+        }
+        out.emplace_back(seq->begin(), seq->end());
+    } else {
+        out.push_back({re});
+    }
+    return out.size() <= limit;
+}
+
+bool Disambiguator::disambiguatePaths(ConversionRule * L, const std::vector<ConversionRule *> & earlier, std::vector<Rule *> & pieces) {
+    const RuleSide * src = L->getLeftSide();
+    std::vector<std::vector<RE *>> paths;
+    if (!contextPaths(src->getAfterContext(), paths, 64)) return false;
+    //  A set of characters and the text boundary ending a path, [^x$], is
+    //  the path ending with the characters and the path ending with [$].
+    std::vector<std::vector<RE *>> split;
+    for (std::vector<RE *> & p : paths) {
+        RE * const last = p.back();
+        std::vector<std::vector<codepoint_t>> strings;
+        if (CharSetAnalysis::isSet(last) && hasBoundary(last) && !isBoundaryItem(last)) {
+            collectSetStrings(last, strings);
+            if (strings.empty()) {
+                const UCD::UnicodeSet chars = mAnalysis.setOf(last, false);
+                if (!chars.empty()) {
+                    p.back() = charPart(last, chars);
+                    split.push_back(p);
+                }
+                p.back() = makeBoundarySet(false);
+            }
+        }
+        split.push_back(std::move(p));
+    }
+    paths = std::move(split);
+    if ((paths.size() < 2) || (paths.size() > 64)) return false;
+    mSplittingPaths = true;
+    std::vector<const ConversionRule *> prioritized;
+    std::vector<Rule *> all;
+    bool ok = true;
+    for (const std::vector<RE *> & p : paths) {
+        RE * const after = (p.size() == 1) ? p.front() : makeSeq(p.begin(), p.end());
+        RuleSide * const side = RuleSide::Create(src->getBeforeContext(), src->getText(), false, nullptr, 0, after);
+        ConversionRule * const P = makeConversionRule(side, Direction::Forward, L->getRightSide());
+        std::vector<Rule *> q;
+        if (!disambiguate(P, earlier, q)) {
+            if (mPrioritized.empty()) {
+                ok = false;
+                break;
+            }
+            q = {P};
+        }
+        all.insert(all.end(), q.begin(), q.end());
+        for (const ConversionRule * e : mPrioritized) {
+            if (std::find(prioritized.begin(), prioritized.end(), e) == prioritized.end()) prioritized.push_back(e);
+        }
+    }
+    mSplittingPaths = false;
+    mPrioritized = std::move(prioritized);
+    if (ok) pieces = std::move(all);
+    return ok;
+}
+
 bool Disambiguator::disambiguate(ConversionRule * L, const std::vector<ConversionRule *> & earlier, std::vector<Rule *> & pieces) {
+    if (!mSplittingPaths && (L->getDirection() == Direction::Forward) && L->getLeftSide()->hasAfterContext()) {
+        const DisambiguationStats before = mStats;
+        if (disambiguatePaths(L, earlier, pieces) && (mStats.pairsUnresolved == before.pairsUnresolved)) return true;
+        mStats = before;
+        mPrioritized.clear();
+    }
     //  (The automata of this analysis are released when it ends.)
     ScratchScope scope{mArena};
     mPrioritized.clear();
@@ -2171,21 +2264,24 @@ std::vector<Rule *> AlternativeSplitter::split(const ConversionRule * r, std::ve
     if (!collect(src->getBeforeContext(), false, before)) return {};
     if (!collect(src->getText(), true, following)) return {};
     if (!collect(src->getAfterContext(), false, following)) return {};
-    bool any = false;
+    size_t split = 0;
     size_t combinations = 1;
     for (size_t i = 0; i < before.size(); i++) {
         if (!splittable(before[i].re)) continue;
         if (!alternatives(before[i], true, i == 0)) return {};
-        any = true;
+        split++;
         combinations *= before[i].alternatives.size();
     }
     for (size_t i = 0; i < following.size(); i++) {
         if (!splittable(following[i].re)) continue;
         if (!alternatives(following[i], false, i + 1 == following.size())) return {};
-        any = true;
+        split++;
         combinations *= following[i].alternatives.size();
     }
-    if (!any || combinations > 64) return {};
+    // The rules are the product of the alternatives of the sets split: few
+    // for several sets, as many as the members of one set (a property of
+    // strings: [:RGI_Emoji_ZWJ_Sequence:], 1,614 strings).
+    if ((split == 0) || (combinations > ((split == 1) ? 4096 : 64))) return {};
     // The combinations of alternatives, in order of preference.
     std::vector<Leaf *> leaves;
     for (Leaf & l : following) leaves.push_back(&l);

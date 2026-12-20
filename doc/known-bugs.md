@@ -75,6 +75,17 @@ An entry is removed when its bug is fixed; the fixing commit says so.
   ⟨U+0915 U+094D U+0924⟩ (क्त) gives `icgrep -c '^\X$'` 0, not 1. *Last
   confirmed:* 2026-12-19, build23 and the installed icgrep of 2026-12-16.
 
+- **`-CarryMode=BitBlock` misses a match across a block boundary in
+  `(?&RFC9110:media-type)`.** A file of a line of 100 `x` and the line
+  `multipart/form-data; boundary="a b"` gives `icgrep -x -c
+  '(?&RFC9110:media-type)' FILE` 1, but 0 with `-CarryMode=BitBlock`. It
+  fails for 92 to 107 `x` (the quoted string crossing offset 128) and not
+  for 91 or 108; simpler patterns of the same line (`m[a-z/-]+;
+  *b[a-z]+="a b"`) match in both modes. The greptest case
+  `(?&RFC9110:Content-Type)` on `testfiles/rfc9110_content_types` fails the
+  same way when the suite runs with `TEST_FLAGS=-CarryMode=BitBlock`.
+  *Last confirmed:* 2026-12-19, build23 and build21.
+
 ## xlit
 
 - **`--capture-strings=0` within a global filter adds a gemination mark in

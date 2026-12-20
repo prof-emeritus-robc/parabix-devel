@@ -78,7 +78,15 @@ Sets with strings have the value of `re::SetWithStrings` (union, `&`, `-` on
 the strings too; a complement drops them), shared with icgrep. The properties
 of strings of Unicode Emoji 18.0 (`[:RGI_Emoji:]`, `\p{Basic_Emoji}`, …, as in
 ICU since 70) are parsed as a Name defined by the property's set with strings,
-as a variable is, and printed as `[:rgiemoji:]`.
+as a variable is, and printed as `[:rgiemoji:]`. The texts and contexts of
+differences and intersections are expanded with their strings exactly
+(`Expander::alternatives`). Where the strings of a later rule begin with others
+of its set, `ExpandFiniteTexts` writes their after contexts as alternatives
+excluding the longer strings; `DisambiguateOrder` takes such a context path by
+path (a set with `[$]` ending a path as two paths), and splits a single set
+of up to 4,096 members (64 for the product of several) into rules for its
+strings. An after context of many strings is one lookahead for each length of
+its strings (`AssertionStandardizer`), not one for each string.
 
 ICU's matching, which the passes and the kernels follow:
 
@@ -854,13 +862,13 @@ Deva-Latn from 398 to 290 kernels.
 
 ## 11. Open work
 
-- **Large sets with strings** (`[:RGI_Emoji:]`, 2,770 strings): a rule whose
-  text is the set compiles and matches ICU 79 (checked on `emoji-test.txt`), but
-  a before context of 675 strings (`'(' } [:RGI_Emoji_Modifier_Sequence:]`)
-  compiles for minutes (LLVM InstCombine on the RE kernel); the set with a
-  difference, an intersection or a complement in the text, and Basic_Emoji with
-  RGI_Emoji_ZWJ_Sequence in one group ("pairs of rules remain order dependent"),
-  are not implementable yet.
+- **Large sets with strings** (`[:RGI_Emoji:]`, 2,770 strings): texts, after
+  contexts (`'(' } [:RGI_Emoji_Modifier_Sequence:]`), differences,
+  intersections, complements and Basic_Emoji with RGI_Emoji_ZWJ_Sequence in one
+  group match ICU 79 on `emoji-test.txt`, each in a few seconds at most. A
+  before context of all of `[:RGI_Emoji:]` also matches, but takes 11.5 s
+  cold (0.4 s for `[:RGI_Emoji_Modifier_Sequence:]`); the cost of several such
+  rules in one transform is not yet known.
 
 - **UTF-8 mode for the rest** (§3): captures moved or reversed, insertion rules,
   several subgroups, the

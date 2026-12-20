@@ -37,10 +37,10 @@ static bool hasStrings(const re::RE * re) {
     } else if (const re::Name * name = dyn_cast<re::Name>(re)) {
         if (isFunctionCall(name) || name->getDefinition() == nullptr) return true;
         return hasStrings(name->getDefinition());
-    } else if (const re::Diff * diff = dyn_cast<re::Diff>(re)) {
-        return hasStrings(diff->getLH()) || hasStrings(diff->getRH());
-    } else if (const re::Intersect * x = dyn_cast<re::Intersect>(re)) {
-        return hasStrings(x->getLH()) || hasStrings(x->getRH());
+    } else if (isa<re::Diff>(re) || isa<re::Intersect>(re)) {
+        // The strings of the value, exactly ([[:RGI_Emoji:]&[:Emoji_Presentation:]]
+        // has none).
+        return !CharSetAnalysis::stringsOf(re).empty();
     }
     return isa<re::Capture>(re) || isa<re::Reference>(re) || isa<re::Rep>(re);
 }

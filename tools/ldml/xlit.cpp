@@ -1768,7 +1768,12 @@ TransformAnalysis TransformAnalyzer::analyzeRules(const std::vector<ldml::Rule *
         //  The bit changes of the subgroups of a group are combined, assuming that
         //  no two rules of a group may apply at the same position.
         if (dstats.overlapsAfter > 0) {
-            a.problems.push_back(std::to_string(dstats.overlapsAfter) + " pairs of rules remain order dependent");
+            std::string why;
+            for (const auto & r : dstats.unresolvedReasons) {
+                why += (why.empty() ? " (" : "; ") + r.first + ": " + std::to_string(r.second);
+            }
+            if (!why.empty()) why += ")";
+            a.problems.push_back(std::to_string(dstats.overlapsAfter) + " pairs of rules remain order dependent" + why);
         }
         for (const ldml::TransformStep & step : a.plan.steps) {
             if (step.kind != ldml::TransformStep::Kind::Transform) continue;

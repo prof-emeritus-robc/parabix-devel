@@ -952,6 +952,11 @@ add_test(
   COMMAND python3 xlit_context_strings_test.py ${BIN_DIR}/xlit)
 
 add_test(
+  NAME xlit_set_strings_test
+  WORKING_DIRECTORY ${QA_DIR}
+  COMMAND python3 xlit_set_strings_test.py ${BIN_DIR}/xlit)
+
+add_test(
   NAME xlit_text_anchors_test
   WORKING_DIRECTORY ${QA_DIR}
   COMMAND python3 xlit_text_anchors_test.py ${BIN_DIR}/xlit)

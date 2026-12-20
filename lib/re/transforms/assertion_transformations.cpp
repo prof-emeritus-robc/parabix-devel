@@ -6,6 +6,7 @@
 #include <re/transforms/assertion_transformations.h>
 
 #include <llvm/Support/Casting.h>
+#include <map>
 #include <vector>
 #include <re/adt/adt.h>
 #include <re/analysis/nullable.h>
@@ -63,12 +64,35 @@ public:
             // positive lookaheads, or a negative lookahead of alternatives
             // to a sequence of negative lookaheads of each alternative
             // (each must be false).
+            // The alternatives of one fixed length (of two or more) share one
+            // lookahead, itself of fixed length: an after context of a set of
+            // many strings ([:RGI_Emoji_Flag_Sequence:]: 259 strings of length 2)
+            // is one external, not one per string.
             if (Alt * alt = dyn_cast<Alt>(asserted)) {
                 std::vector<RE *> alt_lookaheads;
+                std::map<int, std::vector<RE *>> byLength;
+                std::vector<int> lengthOrder;
                 for (auto e : *alt) {
                     RE * distributed = distributeNestedLookahead(e, aSense);
-                    alt_lookaheads.push_back(distributed ? distributed : makeAssertion(e, aKind, aSense));
+                    if (distributed) {
+                        alt_lookaheads.push_back(distributed);
+                        continue;
+                    }
+                    const auto range = getLengthRange(e, mLengthAlphabet);
+                    if ((range.first == range.second) && (range.first >= 2)) {
+                        auto & group = byLength[range.first];
+                        if (group.empty()) lengthOrder.push_back(range.first);
+                        group.push_back(e);
+                    } else {
+                        alt_lookaheads.push_back(makeAssertion(e, aKind, aSense));
+                    }
                 }
+                for (const int k : lengthOrder) {
+                    const auto & group = byLength[k];
+                    RE * const body = (group.size() == 1) ? group.front() : makeAlt(group.begin(), group.end());
+                    alt_lookaheads.push_back(makeAssertion(body, aKind, aSense));
+                }
+                if (alt_lookaheads.size() == 1) return alt_lookaheads.front();
                 if (aSense == Assertion::Sense::Positive) {
                     return makeAlt(alt_lookaheads.begin(), alt_lookaheads.end());
                 } else {

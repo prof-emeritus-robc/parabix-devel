@@ -111,13 +111,14 @@ bool Expander::alternatives(const RE * re, UCD::UnicodeSet & chars, std::set<std
     } else if (const Name * n = dyn_cast<Name>(re)) {
         return !isFunctionCall(n) && n->getDefinition() && alternatives(n->getDefinition(), chars, strings);
     } else if (CharSetAnalysis::isSetExpression(re)) {
-        //  Strings within differences or intersections are not supported.
-        if (const Diff * d = dyn_cast<Diff>(re)) {
-            UCD::UnicodeSet c;
-            std::set<std::u32string> s;
-            if (!alternatives(d->getLH(), c, s) || !s.empty()) return false;
+        //  Differences and intersections, with their strings exactly (the
+        //  operations of re::SetWithStrings: [[:RGI_Emoji:]-[:Basic_Emoji:]]).
+        re::SetWithStrings v;
+        if (!mSets.valueOf(re, v)) return false;
+        chars = chars + v.chars;
+        for (const std::u32string & t : v.strings) {
+            if (!t.empty()) strings.insert(t);
         }
-        chars = chars + mSets.setOf(re, false);
         return true;
     }
     return false;

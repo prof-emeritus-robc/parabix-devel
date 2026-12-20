@@ -223,8 +223,11 @@ with ICU 79. Phase 3 is done in icgrep:
 Phase 3 in xlit: a property of strings is a Name defined by its set with
 strings, printed as `[:rgiemoji:]`. Rules whose text is the set match ICU 79
 (the uconv with the fix of ICU-22413) on `emoji-test.txt`. Still open (see
-`doc/xlit.md` §11): large sets in before contexts (minutes of compile time) and
-in set operations in a text. Grapheme mode decides statically whether a string
+`doc/xlit.md` §11): the compile time of a before context of all of RGI_Emoji
+(11.5 s cold, matching ICU). After contexts of large sets
+(one lookahead per length), differences and intersections with strings in
+texts, and Basic_Emoji with RGI_Emoji_ZWJ_Sequence in one group now match ICU
+79 too (`QA/xlit_set_strings_test.py`). Grapheme mode decides statically whether a string
 is a single cluster (agreeing with `\X` on GraphemeBreakTest.txt), so
 (?g)[^\p{RGI_Emoji}] compiles in seconds. Object cache: kernel names too long
 for a file name are shortened with a hash.

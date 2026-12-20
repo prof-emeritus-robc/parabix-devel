@@ -523,7 +523,60 @@ reversal take the follows as barriers. Nothing crosses a region boundary in any
 mode; a line break inside a region (with `-z`, or in a quoted grepcsv field) is an
 ordinary character ([pxre.md](pxre.md) §6.6).
 
-## 9. Known gaps
+## 9. Sets with strings
+
+A class may hold strings: `\q{…}` (UTS #18 RL2.2) and the properties of
+strings of UTS #51 (RL2.7) in icgrep, `{…}` and `[:RGI_Emoji:]` in xlit's
+UnicodeSets ([pxre.md](pxre.md) §3.3, §6.1; [xlit.md](xlit.md) §2). Both tools
+give a set the value of `re::SetWithStrings` (`include/re/adt/set_with_strings.h`):
+a pair (C, T) of code points and strings (of length 0 or 2 or more).
+
+| Operation | Value |
+|---|---|
+| union | (C₁ ∪ C₂, T₁ ∪ T₂) |
+| intersection `&&`, `&` | (C₁ ∩ C₂, T₁ ∩ T₂) |
+| difference `--`, `-` | (C₁ ∖ C₂, T₁ ∖ T₂) |
+| complement `[^…]`, `\P{…}`, `[:^…:]` | (ℙ ∖ C, ∅) |
+| property of strings | (its single characters, its strings) |
+
+The complement is the code point complement of UTS #18 (Annex D) and of
+ICU, which drops the strings; the optional full complement `[!!…]` and
+symmetric difference `~~` are not provided. ICU 79's UnicodeSet agrees on 150
+random set expressions with strings and 15 operations on properties of strings
+(2026-12-19). The tools differ only in the member chosen where several match:
+icgrep matches the alternation of the members, xlit the longest, possessively.
+
+- **Parsing** (icgrep, `classWithStrings` in `lib/re/parse/parser.cpp`): before
+  properties are resolved, `separateStrings` takes the class apart: its strings,
+  computed exactly by the operations above, and an expression of its single code
+  points whose leaves (CCs, ranges, properties) stay as written. The class
+  becomes `makeStringsAlt`: the strings, longest first, then that expression. A
+  property of strings is its value (`UCD::getStringProperty`), and `\q` outside
+  a class is an error. Under `-i`, each string is matched case-insensitively,
+  as a literal.
+- **Data:** `scripts/UCD/string_properties.py` generates
+  `lib/ucd/data/EmojiSequences.cpp` from the emoji 18.0 files of the UCD in use;
+  RGI_Emoji, the union of the six others, is formed by the lookup
+  (`string_properties.cpp`). RGI_Emoji_Qualification and the optional
+  Named_Sequence (UTS #18 §2.8) are not provided.
+- **Compilation:** the alternation is compiled as literals, in every mode. An
+  alternation of 32 or more strings goes through `minimizeRE` at every
+  optimization level (`LargeStringAltFinder`, `regex_passes.cpp`), which
+  factors common prefixes and suffixes: `\p{RGI_Emoji}` (2,770 strings)
+  compiles in about 2 s, against more than 20 min unfactored. A lookahead of an
+  alternation is one lookahead per fixed length of its alternatives
+  (`AssertionStandardizer`), not one per alternative.
+- **Grapheme mode:** a class is a set of clusters (`ClusterSet`,
+  `lib/re/unicode/boundaries.cpp`): its code points, its strings, whether it
+  holds every cluster of several code points, and the strings excluded.
+  Whether a string is a single cluster, given a boundary before it, is decided
+  from the string (`singleClusterAfterBoundary`, which follows the rules of
+  `\b{g}`), so the members that are whole clusters share one pair of
+  boundaries. A complement leaves out the class's strings that are single
+  clusters, so that `(?g)[^a\q{x̣}]` is the complement among clusters.
+  `(?g)[^\p{RGI_Emoji}]` compiles in about 5 s.
+
+## 10. Known gaps
 
 - **UTF-8 indexed mode:** no lookaheads of more than one character (Pablo
   `Lookahead` counts code units); not used for MatchStarts or SearchReplace.
@@ -543,7 +596,7 @@ ordinary character ([pxre.md](pxre.md) §6.6).
 - **Multiplexing:** not for references, properties compiled from code points,
   boundaries, or replacement text.
 
-## 10. Open work
+## 11. Open work
 
 - **Filtered repetitions:** `R{m,}` without reversal (xlit), and without the
   region limit (a bounded reach back by doubling, exact within its bound,
@@ -569,10 +622,15 @@ ordinary character ([pxre.md](pxre.md) §6.6).
   (generalizing xlit's `LeftmostMatches`); moved and copied captures (swaps by
   region reversal, as xlit does); for xlit, groups of several rules (one
   replacement per alternative), and functions applied to `captureSpans`.
+- **Sets with strings:** one shared kernel for large sets (an all-members mode
+  of `kernel::StringSetKernel`, with an external of a stream per length,
+  matched from a marker as the union over k of `IndexedAdvance(m ∧ S_k, k)`)
+  has not been needed since the minimizer handles RGI_Emoji; it would be the
+  next step if the compile time of larger sets matters.
 - **Descriptions:** `-UnicodeIndexing` says "Enable CC multiplexing and Unicode
   indexing" (multiplexing is `--re-multiplex`), and `-UnicodeBasisMode` has a typo.
 
-## 11. Tests
+## 12. Tests
 
 `re_preconditions_test` (preconditions of every goal, no pipeline compiled),
 `match_starts_test` (strategies against Python's `re` at each position, including

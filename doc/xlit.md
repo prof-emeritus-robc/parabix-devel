@@ -75,7 +75,8 @@ the plan cannot take as they are into shapes it can, each giving ICU's result:
 | `AnalyzeNormalizationSteps`, `RemoveUnreachableRules` | a normalization step omitted where the next normalizes again or the rules after it cannot tell (`--normalization-peephole`, `--unobserved-normalization`); rules that cannot match after a normalization dropped (`--remove-unreachable-rules`) |
 
 Sets with strings have the value of `re::SetWithStrings` (union, `&`, `-` on
-the strings too; a complement drops them), shared with icgrep. The properties
+the strings too; a complement drops them), shared with icgrep
+([re-modes.md](re-modes.md) §9), and `CharSetAnalysis::valueOf` gives it. The properties
 of strings of Unicode Emoji 18.0 (`[:RGI_Emoji:]`, `\p{Basic_Emoji}`, …, as in
 ICU since 70) are parsed as a Name defined by the property's set with strings,
 as a variable is, and printed as `[:rgiemoji:]`. The texts and contexts of
@@ -500,7 +501,9 @@ plan** (`ldml::planEntityGroups`, `include/ldml/entity_plan.h`;
   consumer moves by bounded Advances and Lookaheads, so kernels keep
   LocalCarries;
 - unions of string sets, and complements and intersections of pure sets and
-  properties, derived in the consumer.
+  properties, derived in the consumer. A set with both strings and properties
+  (`[[:Lu:]{ch}]`) is a string set of its value, the properties as their code
+  points.
 
 The group's logic (`EntityMatch`) matches each rule at its start through these
 streams (items possessive, so one path and one length), gives priority by rule

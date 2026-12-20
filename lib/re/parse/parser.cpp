@@ -576,8 +576,8 @@ RE * RE_Parser::parsePropertyExpression(PropertyExpression::Kind k) {
     while (accept(' ') || accept('\t')) {/* skip whitespace, do nothing */}
     if (at('}') || at(":]")) {
         // A property of strings (\p{RGI_Emoji}): its class, the alternation of
-        // its strings and of its single code points (doc/strings-in-sets-plan.md
-        // §5.3).
+        // its strings and of its single code points (doc/re-modes.md
+        // §9).
         if ((k == PropertyExpression::Kind::Codepoint) && UCD::isStringProperty(prop)) {
             UCD::UnicodeSet chars;
             std::vector<std::u32string> list;
@@ -759,8 +759,7 @@ RE * RE_Parser::parse_extended_bracket_expression () {
 }
 
 // A class with strings (\q{...}, \p{RGI_Emoji}), as the alternation of its
-// strings and of its single code points (doc/strings-in-sets-plan.md §3,
-// §5.2); in grapheme mode, left for resolveGraphemeMode, whose complement is
+// strings and of its single code points (doc/re-modes.md §9); in grapheme mode, left for resolveGraphemeMode, whose complement is
 // among clusters.  Any other class as it is.
 RE * RE_Parser::classWithStrings(RE * cls) {
     if (((fModeFlagSet & GRAPHEME_CLUSTER_MODE) == 0) && holdsSetStrings(cls)) {

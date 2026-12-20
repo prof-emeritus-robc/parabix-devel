@@ -29,7 +29,7 @@ public:
     // are treated as all codepoints.
     UCD::UnicodeSet setOf(const re::RE * re, bool stringChars = true);
     // The value of a set expression with its strings (re::SetWithStrings:
-    // doc/strings-in-sets-plan.md §3), the text boundary excluded; unknown
+    // doc/re-modes.md §9), the text boundary excluded; unknown
     // properties and variables are all codepoints.  False if re is not a set
     // expression.
     bool valueOf(const re::RE * re, re::SetWithStrings & value);

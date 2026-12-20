@@ -212,8 +212,15 @@ size_t GroupPlanner::entityOf(const RE * re, std::string & problem) {
     const std::set<std::u32string> strings = setStrings(re);
     if (!props.empty()) {
         if (!strings.empty()) {
-            problem = "a set with strings and properties: " + text;
-            return NoEntity;
+            //  A set with strings and properties ([[:Lu:]{ch}], [:RGI_Emoji:]
+            //  with a property): a set with strings of its value, the
+            //  properties as their code points.
+            re::SetWithStrings v;
+            if (!mSets.valueOf(re, v)) {
+                problem = "a set with strings and properties: " + text;
+                return NoEntity;
+            }
+            return contentEntity(std::move(v.chars), std::move(v.strings), boundary, re, text, name);
         }
         if (const PropertyExpression * pe = dyn_cast<PropertyExpression>(body)) {
             Entity e;

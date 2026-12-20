@@ -6,7 +6,7 @@
 //  Sets with strings: the value of a character class that may hold strings,
 //  as UTS #18 §2.2.1 defines it ([a-z\q{ch}], \p{RGI_Emoji}) and as ICU's
 //  UnicodeSet has it ([a-z{ch}] in LDML transform rules).  One meaning for
-//  icgrep and xlit (doc/strings-in-sets-plan.md §3):
+//  icgrep and xlit (doc/re-modes.md §9):
 //
 //    union          (C1 | C2, T1 | T2)
 //    intersection   (C1 & C2, T1 & T2)
@@ -73,7 +73,7 @@ bool evaluateSet(const RE * re, SetWithStrings & value, const SetLeafResolver & 
 RE * makeSetRE(const SetWithStrings & value, const cc::Alphabet * alphabet = nullptr);
 
 //  A class expression taken apart symbolically, before its classes are
-//  resolved (icgrep's parser, doc/strings-in-sets-plan.md §5.2): its strings,
+//  resolved (icgrep's parser, doc/re-modes.md §9): its strings,
 //  computed exactly by the operations above, and the expression of its single
 //  code points, in which the leaves that are not strings (CCs, ranges,
 //  properties, names) stay as they are and the strings are removed.  A Seq of

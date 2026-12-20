@@ -112,8 +112,8 @@ public:
     }
     
     // The set operations of classes, [a-z&&[^x]], [^a-z--x], [^a\q{x\u{323}}]:
-    // in grapheme mode a class is a set of clusters (doc/strings-in-sets-plan.md
-    // §3, §7), with these parts:
+    // in grapheme mode a class is a set of clusters (doc/re-modes.md §9),
+    // with these parts:
     //   S      a set of code points (an expression), their clusters of one;
     //   I      strings (\q{...}), each matched as whole clusters where it is a
     //          single cluster (WhereOne), where it is not (WhereNotOne), or both;

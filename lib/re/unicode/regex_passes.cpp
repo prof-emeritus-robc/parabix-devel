@@ -147,7 +147,7 @@ RE * resolveModesAndExternalSymbols(RE * r, GrepLinesFunctionType grep, RE_Goal 
 //  strings give a Pablo program whose optimization takes time growing faster
 //  than their number (8 s for the 675 of RGI_Emoji_Modifier_Sequence); with
 //  their common prefixes and suffixes factored by the minimizer, under a
-//  second for the 3,972 of RGI_Emoji (doc/strings-in-sets-plan.md §5.3).
+//  second for the 3,972 of RGI_Emoji (doc/re-modes.md §9).
 struct LargeStringAltFinder final : public RE_Inspector {
     static constexpr unsigned Threshold = 32;
     bool found = false;

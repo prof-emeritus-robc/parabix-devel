@@ -295,17 +295,21 @@ public:
 
     // Whether s (of two or more code points) is a single extended grapheme
     // cluster where a cluster begins with it: no boundary within it, by the
-    // rules of \b{g} (generateGraphemeClusterBoundaryRule: UAX #29 GB3-GB9b,
-    // GB11, GB12-GB13; not GB9c).  With a boundary before s, the boundaries
-    // within it depend on s alone: a rule reaching back past the start of s
-    // (GB9, GB9b, GB11, the parity of GB12-GB13) would deny that boundary.
+    // rules of \b{g} (generateGraphemeClusterBoundaryRule: UAX #29 GB3-GB9c,
+    // GB11, GB12-GB13).  With a boundary before s, the boundaries within it
+    // depend on s alone: a rule reaching back past the start of s (GB9, GB9b,
+    // GB9c, GB11, the parity of GB12-GB13) would deny that boundary.
     static bool singleClusterAfterBoundary(const std::u32string & s) {
         if (s.size() < 2) return s.size() == 1;
         using namespace UCD;
         static UCD::EnumeratedPropertyObject * const gcbObj = cast<UCD::EnumeratedPropertyObject>(UCD::getPropertyObject(UCD::GCB));
         static const UCD::UnicodeSet extPict = cast<UCD::BinaryPropertyObject>(UCD::getPropertyObject(UCD::extendedpictographic))->GetCodepointSet(UCD::Binary_ns::Y);
-        std::vector<unsigned> g;
-        for (const char32_t c : s) g.push_back(gcbObj->GetEnumerationValue(static_cast<codepoint_t>(c)));
+        static UCD::EnumeratedPropertyObject * const incbObj = cast<UCD::EnumeratedPropertyObject>(UCD::getPropertyObject(UCD::InCB));
+        std::vector<unsigned> g, incb;
+        for (const char32_t c : s) {
+            g.push_back(gcbObj->GetEnumerationValue(static_cast<codepoint_t>(c)));
+            incb.push_back(incbObj->GetEnumerationValue(static_cast<codepoint_t>(c)));
+        }
         auto control = [](unsigned v) {return (v == GCB_ns::CN) || (v == GCB_ns::CR) || (v == GCB_ns::LF);};
         for (size_t i = 1; i < s.size(); i++) {
             const unsigned a = g[i - 1], b = g[i];
@@ -322,6 +326,11 @@ public:
                 joined = true;                                                          // GB8
             } else if ((b == GCB_ns::EX) || (b == GCB_ns::ZWJ) || (b == GCB_ns::SM) || (a == GCB_ns::PP)) {
                 joined = true;                                                          // GB9, GB9a, GB9b
+            } else if (incb[i] == INCB_ns::Consonant) {
+                // GB9c (Unicode 18.0): Linker Extend* before.
+                size_t j = i;
+                while ((j > 0) && (incb[j - 1] == INCB_ns::Extend)) j--;
+                joined = (j > 0) && (incb[j - 1] == INCB_ns::Linker);
             } else if ((a == GCB_ns::ZWJ) && extPict.contains(static_cast<codepoint_t>(s[i]))) {
                 // GB11: ExtPict Extend* ZWJ before.
                 size_t j = i - 1;
@@ -530,7 +539,13 @@ RE * generateGraphemeClusterBoundaryRule(bool extendedGraphemeClusters) {
         RE * GCB_Prepend = makePropertyExpression("gcb", "pp");
         RE * GCX_9a = makeSeq({notBehind(GCB_Control_CR_LF), Ahead(GCB_SpacingMark)});
         RE * GCX_9b = makeSeq({Behind(GCB_Prepend), notAhead(GCB_Control_CR_LF)});
-        GCX_9 = makeAlt({GCX_9, GCX_9a, GCX_9b});
+        // GB9c (UAX #29 revision 49, Unicode 18.0):
+        // \p{InCB=Linker} \p{InCB=Extend}* × \p{InCB=Consonant}.
+        RE * InCB_Consonant = makePropertyExpression("InCB", "Consonant");
+        RE * linked = makeSeq({makePropertyExpression("InCB", "Linker"),
+                               makeRep(makePropertyExpression("InCB", "Extend"), 0, Rep::UNBOUNDED_REP)});
+        RE * GCX_9c = makeSeq({Behind(linked), Ahead(InCB_Consonant)});
+        GCX_9 = makeAlt({GCX_9, GCX_9a, GCX_9b, GCX_9c});
     }
 
     RE * ExtendedPictographic = makePropertyExpression("Extended_Pictographic");

@@ -657,8 +657,10 @@ radical wildcards (§7.4).
 
 ### 6.2 Grapheme clusters and boundaries
 
-- `\X` matches one extended grapheme cluster (UAX #29). It is `.` followed by
-  the shortest run of characters up to the next `\b{g}`.
+- `\X` matches one extended grapheme cluster (UAX #29, revision 49 for
+  Unicode 18.0, including GB9c: a consonant after a linker and its extenders,
+  `\p{InCB=Linker} \p{InCB=Extend}* × \p{InCB=Consonant}`). It is `.` followed
+  by the shortest run of characters up to the next `\b{g}`.
 - `\b{g}` and `\B{g}` test for a cluster boundary, and `\b{w}` and `\B{w}` for
   a word boundary under the UAX #29 word rules.
 - In **grapheme mode** `(?g)`, `.` matches a whole cluster, as `\X` does, and

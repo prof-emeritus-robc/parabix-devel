@@ -1682,6 +1682,21 @@ é
 <grepcase regexp="^\p{RGI_Emoji}$" datafile="string_properties" greplines="1 3 4 5 7 9" flags="-UnicodeBasisMode"/>
 <grepcase regexp="^(?g)\p{RGI_Emoji}$" datafile="string_properties" greplines="1 3 4 5 7 9"/>
 <grepcase regexp="^(?g)[^\p{RGI_Emoji}]$" datafile="string_properties" greplines="2 6 8 10"/>
+<!-- GB9c (UAX #29 revision 49, Unicode 18.0): Linker Extend* × Consonant
+     (InCB); lines 6 and 8 have a break. -->
+<datafile id="grapheme_conjuncts">&#x0915;&#x094D;&#x0924;
+&#x094D;&#x0915;
+&#x0061;&#x094D;&#x0924;
+&#x1CF5;&#x0915;
+&#x1B05;&#x1B44;&#x1B33;&#x1B03;
+&#x0915;&#x0924;
+&#x0915;&#x094D;&#x0308;&#x0924;
+&#x0915;&#x094D;&#x0020;&#x0924;
+</datafile>
+<grepcase regexp="^\X$" datafile="grapheme_conjuncts" greplines="1 2 3 4 5 7"/>
+<grepcase regexp="^\X$" datafile="grapheme_conjuncts" flags="-UnicodeIndexing" greplines="1 2 3 4 5 7"/>
+<grepcase regexp="(?g)^[\q{\u{915}\u{94D}\u{924}}]$" datafile="grapheme_conjuncts" greplines="1"/>
+<grepcase regexp="(?g)^[^a\q{\u{915}\u{94D}\u{924}}]$" datafile="grapheme_conjuncts" greplines="2 3 4 5 7"/>
 <datafile id="grapheme_set_operations">a
 x
 b́

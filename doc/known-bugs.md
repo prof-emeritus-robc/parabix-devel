@@ -29,6 +29,20 @@ An entry is removed when its bug is fixed; the fixing commit says so.
   fresh `--object-cache-dir`. *Last confirmed:* 2026-12-07, build23 (LLVM 23)
   and the installed xlit of 2026-12-06.
 
+- **A nested pipeline with fixed-rate inputs can lose input.** The calling
+  pipeline takes the items it gives a kernel with fixed-rate inputs as
+  processed. A nested pipeline's partitions may need more input per stride
+  than a stride of the pipeline kernel (after `FilterByMask`, a partition
+  stride of 256 bytes against 128), and process none of a shorter non-final
+  chunk; the caller then moves past it, and the nested pipeline reads the
+  positions again from memory no longer holding them (zeros). Workaround:
+  declare the nested pipeline's inputs `GreedyRate(1)` (and `GreedyRate()`
+  after the first), `Deferred()`, as grep's nested colorization pipeline
+  does: it then returns the items it processed. Reproduction:
+  `tests/bin/nested_pipeline_outputs -delete -runtime <file>` on the first 200
+  bytes of the test's input (`-deferred-input` gives the right output).
+  *Last confirmed:* 2026-12-20, build23.
+
 ## Pablo
 
 - **`While` loops cannot recompute their state** (issue

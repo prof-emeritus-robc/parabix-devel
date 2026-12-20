@@ -1245,6 +1245,17 @@ void PipelineAnalysis::updateInterPartitionThreadLocalBuffers() {
             continue;
         }
 
+        // A managed output lives in memory its kernel allocates and keeps across segments, not in
+        // the thread-local memory, and its kernel needs the consumed count to reuse it. (It is
+        // marked unowned only later, by identifyOwnedBuffers.) Kept thread-local when its
+        // consumers were in the producer's partition (a nested pipeline's UnknownRate,
+        // ManagedBuffer output read by a Greedy, Deferred input), it was given a thread-local
+        // slot of size 0 and no consumed count, and the heap was overrun.
+        if (LLVM_UNLIKELY(mBufferGraph[in_edge(streamSet, mBufferGraph)].isManaged())) {
+            bn.Locality = BufferLocality::GloballyShared;
+            continue;
+        }
+
         const auto producer = parent(streamSet, mBufferGraph);
         const auto partId = KernelPartitionId[producer];
         // A BoundedRate output of a kernel with a FixedRate Deferred input may be written for input

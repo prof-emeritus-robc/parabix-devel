@@ -8,6 +8,9 @@
 #include <llvm/ExecutionEngine/ExecutionEngine.h>  // for EngineBuilder
 #include <llvm/ExecutionEngine/RTDyldMemoryManager.h>
 #include <llvm/ExecutionEngine/Orc/LLJIT.h>
+#if LLVM_VERSION_INTEGER >= LLVM_VERSION_CODE(22, 0, 0)
+#include <llvm/ExecutionEngine/Orc/BacktraceTools.h>
+#endif
 #include <llvm/ExecutionEngine/SectionMemoryManager.h>
 #include <llvm/ExecutionEngine/Orc/ObjectFileInterface.h>
 #include <llvm/ExecutionEngine/JITLink/JITLinkMemoryManager.h>
@@ -74,6 +77,23 @@ inline void setModuleTargetTriple(ModulePtr && M, const Triple & T) {
     M->setTargetTriple(T.getTriple());
     #endif
 }
+
+// -jit-symbol-map=<file>: the JIT code carries no debug information, so a debugger's
+// backtrace shows its frames as bare addresses; this writes each linked symbol's address
+// to the file, for naming them afterwards (LLVM's SymbolTableDumpPlugin, from LLVM 22).
+static void addJITSymbolMapPlugin(ObjectLinkingLayer & layer) {
+    if (codegen::JITSymbolMapFile.empty()) return;
+    #if LLVM_VERSION_INTEGER >= LLVM_VERSION_CODE(22, 0, 0)
+    auto plugin = SymbolTableDumpPlugin::Create(codegen::JITSymbolMapFile);
+    if (!plugin) {
+        report_fatal_error(Twine("-jit-symbol-map: ") + toString(plugin.takeError()));
+    }
+    layer.addPlugin(std::move(*plugin));
+    #else
+    report_fatal_error("-jit-symbol-map needs LLVM 22 or later");
+    #endif
+}
+
 
 // TODO: if a task dependency system exists, we could split the task of state identification from codegen but
 // could not guarantee that the same thread/context would process it. Most kernel state types are defined fully
@@ -1710,6 +1730,7 @@ OrcJITBackend::OrcJITBackend(CPUDriver & driver)
             ? std::make_unique<ObjectLinkingLayer>(ES, mCPUDriverCompiler->getJITMemoryManager())
             : std::make_unique<ObjectLinkingLayer>(ES, cantFail(jitlink::InProcessMemoryManager::Create()));
         objLinker->setAutoClaimResponsibilityForObjectSymbols(true);
+        addJITSymbolMapPlugin(*objLinker);
         return objLinker;
     });
     #elif LLVM_VERSION_INTEGER >= LLVM_VERSION_CODE(21, 0, 0)
@@ -1718,6 +1739,7 @@ OrcJITBackend::OrcJITBackend(CPUDriver & driver)
             ? std::make_unique<ObjectLinkingLayer>(ES, mCPUDriverCompiler->getJITMemoryManager())
             : std::make_unique<ObjectLinkingLayer>(ES, cantFail(jitlink::InProcessMemoryManager::Create()));
         objLinker->setAutoClaimResponsibilityForObjectSymbols(true);
+        addJITSymbolMapPlugin(*objLinker);
         return objLinker;
     });
     #else
@@ -1726,6 +1748,7 @@ OrcJITBackend::OrcJITBackend(CPUDriver & driver)
             ? std::make_unique<ObjectLinkingLayer>(ES, mCPUDriverCompiler->getJITMemoryManager())
             : std::make_unique<ObjectLinkingLayer>(ES, cantFail(jitlink::InProcessMemoryManager::Create()));
         objLinker->setAutoClaimResponsibilityForObjectSymbols(true);
+        addJITSymbolMapPlugin(*objLinker);
         return objLinker;
     });
     #endif

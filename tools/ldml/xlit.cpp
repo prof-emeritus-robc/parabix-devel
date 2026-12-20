@@ -170,6 +170,15 @@ static cl::opt<std::string> TransformsDir("transforms-dir", cl::desc("Directory 
 static cl::opt<std::string> RulesFile("rules-file", cl::desc("File of LDML transform rules (plain tRule text) to parse and compile, applied "
                                                               "in place of a named transform"),
                                       cl::init(""), cl::cat(XlitOptions));
+static cl::opt<bool> NestedTransforms("nested-transforms",
+    cl::desc("Apply each transform invoked by a :: Name; rule (not a built-in one) as a nested pipeline kernel, cached "
+             "as a unit, so that a new composition of cached transforms compiles only its own pipeline (a prototype: "
+             "issue #31, doc/nested-transforms-plan.md; in Unicode mode only, so it implies --utf8-mode=0)"),
+    cl::init(false), cl::cat(XlitStrategyOptions));
+static cl::opt<bool> NestedTransformsTrace("nested-transforms-trace",
+    cl::desc("With --nested-transforms, report on stderr each transform invoked: nested (with its streams in), or "
+             "inline and why"),
+    cl::init(false), cl::cat(XlitDiagnosticOptions));
 static cl::opt<bool> TimePhases("time-phases",
     cl::desc("Report on stderr where the time of the run goes: the phases of the run (loading the registry, analyzing "
              "each transform and its passes, building the pipeline, compiling it, running it) and the work of the "
@@ -13138,6 +13147,16 @@ private:
     Staged localCharacterMapping(StreamSet * U21, const std::vector<std::pair<unsigned, UCD::UnicodeSet>> & lengths,
                                  const std::function<StreamSet * (StreamSet *)> & map);
     StreamSet * builtIn(const std::string & name, StreamSet * U21);
+    //  --nested-transforms: the transform as a nested pipeline kernel, or (with the
+    //  reason) why not.
+    std::string notNested(const ldml::TransformEntry * entry) const;
+    StreamSet * nestedTransform(const ldml::TransformEntry * entry, StreamSet * U21);
+    //  (The nested pipelines and their builders, kept until the program is compiled:
+    //  their kernels may refer to the builders' state.)
+    std::vector<std::unique_ptr<ProgramBuilder>> mNestedPipelines;
+    std::vector<std::unique_ptr<RulePipelineBuilder>> mNestedBuilders;
+    //  The builder of a nested transform applies that transform itself inline (once).
+    bool mApplyInline = false;
     StreamSet * normalization(const std::string & name, StreamSet * U21);
     Staged maskedNormalization(const std::string & name, StreamSet * U21, StreamSet * selection = nullptr);
     StreamSet * canonicalOrder(const UCD::UnicodeSet & scope, StreamSet * U21);
@@ -19395,6 +19414,15 @@ static TransformFunctionType generateUTF8Pipeline(CPUDriver & driver, const ldml
 }
 
 StreamSet * RulePipelineBuilder::transform(const ldml::TransformEntry * entry, StreamSet * U21) {
+    const bool applyInline = mApplyInline;
+    mApplyInline = false;
+    if (NestedTransforms && mDepth > 0 && !applyInline) {
+        const std::string why = notNested(entry);
+        if (NestedTransformsTrace && !entry->isBuiltIn()) {
+            llvm::errs() << "nested transforms: " << entry->canonicalName << ": " << (why.empty() ? "nested" : "inline: " + why) << "\n";
+        }
+        if (why.empty()) return nestedTransform(entry, U21);
+    }
     if (entry->isBuiltIn()) return builtIn(entry->canonicalName, U21);
     //  (The label of the transform for the names of kernels, while it is applied.)
     struct Label {
@@ -19428,6 +19456,106 @@ StreamSet * RulePipelineBuilder::transform(const ldml::TransformEntry * entry, S
     U21 = applyAnalysis(a, U21);
     mShapeChoice = outer;
     return U21;
+}
+
+//  --nested-transforms (issue #31, doc/nested-transforms-plan.md): a transform
+//  invoked by a :: Name; rule, applied by a nested pipeline kernel of its own.
+//  What crosses the boundary are streams: the text and the masks in effect (the
+//  apply and bounds streams of each), returned kept in step; the nested
+//  pipeline's outputs have an unknown rate, as the transform may insert and
+//  delete positions.  The other state of the builder is set by transform for
+//  the transform applied, or saved and restored around it by applyAnalysis
+//  (the runs deleted by the step before), or lives within a conversion group;
+//  a transform invoked while a stream of that state is in effect is applied
+//  inline.  Built-in transforms are applied inline: mostly a kernel or two of
+//  the library, they may also be omitted (NormalizationFrames).
+std::string RulePipelineBuilder::notNested(const ldml::TransformEntry * entry) const {
+    if (entry->isBuiltIn()) return "built-in";
+    if (mBytes) return "UTF-8 mode (the hybrid)";
+    if (mDeletedRunEnds || mDeletedRunAfter) return "after deleted runs";
+    if (mRegionsOverride) return "within a stage on other positions";
+    if (mFrontLetterMask) return "within front-letter revisits";
+    return "";
+}
+
+StreamSet * RulePipelineBuilder::nestedTransform(const ldml::TransformEntry * entry, StreamSet * U21) {
+    //  The streams in: the text, then each distinct stream of the masks (a stream set
+    //  may be given to only one input of a pipeline).  The streams out: the text, then
+    //  the apply and bounds streams of each mask.
+    std::vector<StreamSet *> in{U21};
+    std::map<StreamSet *, unsigned> inIndex;
+    auto addIn = [&](StreamSet * s) {
+        if (s && inIndex.emplace(s, static_cast<unsigned>(in.size())).second) in.push_back(s);
+    };
+    const std::vector<TransformMask> masks = mMasks.release();
+    for (const TransformMask & m : masks) {
+        addIn(m.apply);
+        addIn(m.bounds);
+    }
+    std::vector<StreamSet *> out{mP.CreateStreamSet(U21->getNumElements())};
+    for (const TransformMask & m : masks) {
+        out.push_back(mP.CreateStreamSet(1));
+        if (m.bounds) out.push_back(mP.CreateStreamSet(1));
+    }
+    PipelineConfig config;
+    //  (Greedy and deferred: the nested pipeline returns the items it processed.  Its
+    //  partitions may need more input than a stride of the pipeline kernel, and with
+    //  fixed rates the calling pipeline would take the items given as processed.)
+    for (size_t i = 0; i < in.size(); i++) {
+        if (i == 0) {
+            config.InputStreamSets.emplace_back("U21", in[i], GreedyRate(1), Deferred());
+        } else {
+            config.InputStreamSets.emplace_back("M" + std::to_string(i), in[i], GreedyRate(), Deferred());
+        }
+    }
+    for (size_t i = 0; i < out.size(); i++) {
+        config.OutputStreamSets.emplace_back(i == 0 ? std::string("Out") : "MOut" + std::to_string(i), out[i], UnknownRate(), ManagedBuffer());
+    }
+    config.Attributes.addAttribute(InternallySynchronized());
+    mNestedPipelines.push_back(std::make_unique<ProgramBuilder>(CreatePipeline(mP.getDriver(), std::move(config))));
+    ProgramBuilder & N = *mNestedPipelines.back();
+    mNestedBuilders.push_back(std::make_unique<RulePipelineBuilder>(N, mRegistry, mAnalyzer, mFrames));
+    RulePipelineBuilder & inner = *mNestedBuilders.back();
+    std::vector<TransformMask> innerMasks = masks;
+    for (TransformMask & m : innerMasks) {
+        m.apply = N.getInputStreamSet(inIndex.at(m.apply));
+        if (m.bounds) m.bounds = N.getInputStreamSet(inIndex.at(m.bounds));
+    }
+    inner.mMasks.restore(std::move(innerMasks));
+    inner.mInvokedWithFilter = mInvokedWithFilter;
+    inner.mNativeThaiBreak = mNativeThaiBreak;
+    inner.mBoundRegions = mBoundRegions;
+    inner.mDepth = mDepth;
+    inner.mTransformLabel = mTransformLabel;
+    inner.mGroupLabel = mGroupLabel;
+    inner.mApplyInline = true;
+    StreamSet * const result = inner.transform(entry, N.getInputStreamSet(0));
+    const std::vector<TransformMask> resultMasks = inner.mMasks.release();
+    if (LLVM_UNLIKELY(resultMasks.size() != masks.size() || inner.mNextDeletedRunEnds || inner.mNextDeletedRunAfter)) {
+        llvm::report_fatal_error(llvm::StringRef("xlit --nested-transforms: ") + entry->canonicalName
+                                 + " changed the builder's state beyond its masks");
+    }
+    mStaticLoopGroups.insert(mStaticLoopGroups.end(), inner.mStaticLoopGroups.begin(), inner.mStaticLoopGroups.end());
+    //  (The results copied to the outputs.)
+    auto copy = [&](StreamSet * from, unsigned i) {
+        std::vector<unsigned> all(from->getNumElements());
+        for (unsigned k = 0; k < all.size(); k++) all[k] = k;
+        N.CreateKernelCall<StreamSelect>(N.getOutputStreamSet(i), Select(from, all));
+    };
+    copy(result, 0);
+    std::vector<TransformMask> outerMasks = masks;
+    unsigned o = 1;
+    for (size_t i = 0; i < masks.size(); i++) {
+        copy(resultMasks[i].apply, o);
+        outerMasks[i].apply = out[o++];
+        if (masks[i].bounds) {
+            copy(resultMasks[i].bounds, o);
+            outerMasks[i].bounds = out[o++];
+        }
+    }
+    mP.AddKernelCall(N.makeKernel());
+    mMasks.restore(std::move(outerMasks));
+    return out[0];
 }
 
 //  A transform applied by its shape group plans (see --apply-shape-groups):
@@ -24089,6 +24217,8 @@ static int run(int argc, char *argv[]) {
     //  so the RE engine matches well-formed UTF-8 only.
     RE_WellFormedInputByDefault = true;
     if (TimePhases) xlit::enablePhaseTiming();
+    //  (The prototype nests the transforms of Unicode mode: RulePipelineBuilder.)
+    if (NestedTransforms) UTF8Mode = false;
 
     ldml::TransformRegistry registry;
     SelectionRegistry = &registry;

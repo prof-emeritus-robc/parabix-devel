@@ -1235,7 +1235,16 @@ void PipelineCompiler::checkForSufficientInputData(KernelBuilder & b, const Buff
 
     if (LLVM_LIKELY(mIsPartitionRoot)) { // && !port.isZeroExtended()
         if (mAnyClosed) {
-            mAnyClosed = b.CreateOr(mAnyClosed, closed);
+            // Inputs at related rates end together, so the first to close starts the final segment.
+            // Greedy inputs need not: a kernel whose inputs are all Greedy (a nested pipeline's) is in
+            // its final segment only once all of them are closed. With any one, it was given one
+            // stride after another in the same segment, with no input to take, while the producer of
+            // another could close only in a later segment (doc/known-bugs.md, nested pipelines).
+            if (LLVM_UNLIKELY(!hasAtLeastOneNonGreedyInput())) {
+                mAnyClosed = b.CreateAnd(mAnyClosed, closed);
+            } else {
+                mAnyClosed = b.CreateOr(mAnyClosed, closed);
+            }
         } else {
             mAnyClosed = closed;
         }

@@ -346,6 +346,13 @@ static cl::opt<bool, true> UpdateObjectCacheOption("update-object-cache", cl::lo
 static cl::opt<bool, true> EnableModuleInlinerOption("enable-kernel-module-inliner", cl::location(EnableModuleInliner), cl::init(false),
                                                    cl::desc("Run a whole-module inliner pass over each kernel's IR before object generation."), cl::cat(CodeGenOptions));
 
+std::string JITSymbolMapFile;
+static cl::opt<std::string, true> JITSymbolMapFileOption("jit-symbol-map", cl::location(JITSymbolMapFile), cl::init(""),
+                                                   cl::desc("Write the address, size and name of each symbol of the JIT-linked code "
+                                                            "(compiled or loaded from the object cache) to this file, to name the "
+                                                            "frames of JIT code in a debugger's backtrace (they carry no debug information)."),
+                                                   cl::cat(CodeGenOptions));
+
 static cl::opt<bool, true> TraceObjectCacheOption("trace-object-cache", cl::location(TraceObjectCache), cl::init(false),
                                                    cl::desc("Trace object cache retrieval."), cl::cat(ObjectCacheOptions));
 

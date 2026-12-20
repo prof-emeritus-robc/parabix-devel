@@ -451,8 +451,11 @@ void PipelineCompiler::zeroInputAfterFinalItemCount(KernelBuilder & b,
 
         const auto ic = port.Maximum * StrideStepLength[mKernelId];
         assert (ic.denominator() == 1);
-        assert (ic.numerator() > 0);
-        const auto minimumSize = round_up_to<size_t>(ic.numerator(), blockWidth);
+        // A Greedy input has no maximum (0): its kernel reads the items accessible to it, which
+        // the copy covers (to end), so the least segment is a block. (A Greedy input of a managed
+        // buffer is masked: a nested pipeline's UnknownRate, ManagedBuffer output read by another.)
+        assert (ic.numerator() > 0 || port.getRate().isGreedy());
+        const auto minimumSize = round_up_to<size_t>(std::max<size_t>(ic.numerator(), 1), blockWidth);
         ConstantInt * const itemsPerSegment = b.getSize(minimumSize);
 
         args[1] = itemsPerSegment;

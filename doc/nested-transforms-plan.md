@@ -16,9 +16,9 @@ for its output and for the pipeline. Its ctest entry,
 
 1. *An intermittent crash on a cold compile, in `PipelineCompiler::getReference`
    via `calculateNumOfLinearItems`.* Not reproduced yet.
-2. *A crash at the end of a long input with variable-rate outputs.* Not
-   reproduced with the test. It may be problem 4, or the variable-rate
-   outputs on several threads below (both fixed).
+2. *A crash at the end of a long input with variable-rate outputs.* With the
+   prototype below, the end of the output was lost, and the heap was overrun
+   with several deferred inputs (both fixed); see "The prototype".
 3. *No output for an expansion by 8.* Not reproduced: k = 8 gives the right
    output, up to 8.8 MB.
 4. *A compile-time crash in `setConsumedItemCount` (from
@@ -94,9 +94,74 @@ Found with the reproduction and fixed (2026-12-20):
   and a null one was passed. Such an output is now traced like a
   `ManagedBuffer()` output.
 
+## The prototype (2026-12-20)
+
+`xlit --nested-transforms` (`RulePipelineBuilder::nestedTransform`) applies
+each transform invoked by a `:: Name;` rule, other than a built-in one, as a
+nested pipeline made with the run-time `CreatePipeline`; `--nested-transforms-trace`
+reports each one, nested or inline and why. It works in Unicode mode only
+(UTF-8 mode has a builder of its own), so it implies `--utf8-mode=0`, and it
+is compared with the inline plan of Unicode mode.
+
+- What crosses the boundary are streams: the text, and the `apply` and
+  `bounds` streams of each mask in effect (the regions of line mode are masks
+  too), each distinct stream once (one stream set may be given to only one
+  input), returned kept in step. The outputs are `UnknownRate(),
+  ManagedBuffer()`; the inputs `GreedyRate(1)` (the text) or `GreedyRate()`
+  (the masks), `Deferred()` (see below).
+- The other state of the builder is set by `transform` for the transform
+  applied, saved and restored around it by `applyAnalysis` (the runs deleted
+  by the step before), or lives within a conversion group. A transform invoked
+  while a stream of that state is in effect (runs deleted before it, the
+  hybrid's bytes, a stage on other positions, front-letter revisits) is
+  applied inline, as are built-in transforms. The nested builder shares the
+  normalization frames and applies its transform inline; the transforms that
+  transform invokes are nested in turn.
+
+Results: `:: Devanagari-InterIndic;`, `:: InterIndic-Bengali;` (insertions
+and deletions) and Devanagari-InterIndic under a filter, each nested alone,
+give the inline output on one and four threads, and so does Devanagari-Bengali
+(a filter, then the two nested), clean under Guard Malloc since the fixes below.
+
+Framework problems found with it, each reproduced with
+`tests/nested_pipeline_outputs -delete` (deletions in the nested pipeline,
+by `FilterByMask`):
+
+- *The end of the output lost* (problem 2 of the issue, or close to it).
+  Fixed: the calling pipeline took a nested pipeline's final invocation as its
+  termination, before the partitions after a variable-rate one had run their
+  final strides. `ProgramBuilder::makeKernel` now makes a nested pipeline
+  `MustExplicitlyTerminate()`: the caller invokes it again until its sink
+  partitions have terminated.
+- *Input lost with fixed-rate inputs* (`doc/known-bugs.md`): a nested
+  pipeline's partitions may need more input than a stride of the pipeline
+  kernel, and the caller takes what it gives as processed. Declaring the
+  inputs `GreedyRate`, `Deferred()`, as grep's nested colorization pipeline
+  does, avoids it. Open: the framework could make that the rule for nested
+  pipelines, or give the pipeline kernel the stride its partitions need.
+  `UnknownRate()` inputs on a nested pipeline overflow the stack in a compile
+  thread, and `BoundedRate(0, 1)` inputs hang.
+- *A heap overrun with several deferred inputs, and a hang on inputs over
+  about 10 KB.* Fixed, in two parts (found with the debug build, Guard Malloc
+  and `-jit-symbol-map`, which names the frames of JIT code):
+  - A managed output read in its producer's partition (an `UnknownRate(),
+    ManagedBuffer()` output of one nested pipeline read by the `Greedy`,
+    `Deferred()` input of the next) kept the default thread-local locality:
+    it was given a thread-local slot of size 0, and no consumed count.
+    `updateInterPartitionThreadLocalBuffers` now makes every managed output
+    globally shared. Its consumer's greedy input is then masked
+    (`zeroInputAfterFinalItemCount`), which sized the copy from the port's
+    maximum, 0 for a greedy rate; the least size is now a block.
+  - A kernel whose inputs are all `Greedy` took the first input to close for
+    the start of its final segment, and was then called again and again in
+    that segment with nothing to take, while the producer of another input
+    could close only in a later segment. Such a kernel is now in its final
+    segment only once all its inputs are closed (`checkForSufficientInputData`).
+
 ## Steps
 
-1. The prototype of the issue: `xlit --nested-transforms`, one nested pipeline
-   per `:: Name;` transform. Check its outputs against the inline plan over
-   the transform test data and the large inputs. Look again for problems 1,
-   2 and 5 here (for problem 5, with `--time-phases` on warm runs).
+1. Check `--nested-transforms` against the inline plan over the
+   transform test data and the large inputs, look again for problem 1, and
+   measure problem 5 with `--time-phases` on warm runs.
+2. Decide how nested pipelines should declare their inputs (above), and fold
+   what remains true into `doc/xlit.md` and the framework's documents.

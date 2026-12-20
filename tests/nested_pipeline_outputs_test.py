@@ -19,6 +19,12 @@
 #     unknown-rate output without ManagedBuffer() was not traced, and a null callback was passed.
 #   - two inputs of a nested pipeline given one stream set: the error report indexed the kernels
 #     with the pipeline's input vertex, and crashed (the test now gives each a stream set).
+#   - -delete lost the end of the output: the calling pipeline took the nested pipeline's final
+#     invocation as its termination, before its partitions after the deletion had finished.
+#   - -stage-deferred overran the heap: a managed output read in its producer's partition was
+#     taken for a thread-local buffer (a slot of size 0, no consumed count); then, on inputs over
+#     about 10 KB, it hung: a kernel with only Greedy inputs took the first to close for its final
+#     segment, and was called again and again in that segment, before the others could close.
 #
 # usage: nested_pipeline_outputs_test.py <path to nested_pipeline_outputs> [-v]
 
@@ -60,13 +66,26 @@ def main():
         for n in [["-nested=false"], ["-runtime"]]:
             cases.append((k, n + ["-stages=3", "-stage-kernels=2", "-stage-extra=2", "-thread-num=4"]))
         cases.append((k, ["-runtime", "-stages=3", "-stage-kernels=2", "-stage-extra=2", "-stage-unknown", "-thread-num=4"]))
+        # Deletions in the nested pipeline (FilterByMask), with its input declared GreedyRate(1),
+        # Deferred() (with a fixed-rate input, the data is lost: doc/known-bugs.md).
+        for v in [[], ["-copy=false"], ["-bounded"], ["-managed=false"]]:
+            for t in ["-thread-num=1", "-thread-num=4"]:
+                cases.append((k, v + ["-delete", "-runtime", "-deferred-input", t]))
+        cases.append((k, ["-delete", "-nested=false", "-thread-num=4"]))
+        # Chains of nested pipelines with several Greedy, Deferred inputs and UnknownRate,
+        # ManagedBuffer outputs (xlit --nested-transforms: the text and the masks).
+        for t in ["-thread-num=1", "-thread-num=4"]:
+            cases.append((k, ["-runtime", "-stages=2", "-stage-extra=1", "-stage-unknown", "-stage-deferred", t]))
+            cases.append((k, ["-runtime", "-stages=3", "-stage-extra=2", "-stage-unknown", "-stage-deferred",
+                              "-delete", "-deferred-input", t]))
     failures = 0
     with tempfile.TemporaryDirectory() as tmp:
         path = os.path.join(tmp, "input.txt")
         with open(path, "wb") as f:
             f.write(data)
         for k, flags in cases:
-            expected = bytes(c for c in data for _ in range(k))
+            deleted = ord("a") if "-delete" in flags else -1
+            expected = bytes(c for c in data for _ in range(k) if c != deleted)
             cmd = [program, "-expand=%d" % k] + flags + [path]
             try:
                 r = subprocess.run(cmd, capture_output=True, timeout=60)

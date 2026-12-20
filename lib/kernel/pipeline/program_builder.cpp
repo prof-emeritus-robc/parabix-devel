@@ -47,6 +47,16 @@ Kernel * ProgramBuilder::makeKernel() {
     if (!mTarget->hasAttribute(AttrId::InternallySynchronized)) {
         setExternallySynchronized(true);
     }
+    // A nested pipeline may not finish in its final invocation: a partition after one whose
+    // output rate is variable (e.g. after a deletion, FilterByMask) runs its final partial
+    // stride only once it sees that partition terminated, in a later iteration. The calling
+    // pipeline takes a kernel's final invocation as its termination unless the kernel must
+    // terminate explicitly, and the nested pipeline would lose the end of its output
+    // (issue #31). Its termination signal (hasPipelineTerminated) tells the caller when
+    // its sink partitions have terminated.
+    if (!mTarget->hasAttribute(AttrId::MustExplicitlyTerminate)) {
+        mTarget->addAttribute(MustExplicitlyTerminate());
+    }
     return makeProgramKernel();
 }
 

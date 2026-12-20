@@ -66,7 +66,7 @@ add_test(NAME provisional_lookahead_test
 
 # Nested pipelines with outputs longer than their inputs (issue #31), checked with a reference
 parabix_add_executable(NAME nested_pipeline_outputs SRC nested_pipeline_outputs.cpp
-                       DEPS kernel.io kernel.pipeline toolchain)
+                       DEPS kernel.io kernel.pipeline kernel.basis kernel.streamutils toolchain)
 add_test(NAME nested_pipeline_outputs_test
     WORKING_DIRECTORY ${CMAKE_CURRENT_SOURCE_DIR}
     COMMAND python3 ${CMAKE_CURRENT_SOURCE_DIR}/nested_pipeline_outputs_test.py ${TEST_BIN_DIR}/nested_pipeline_outputs)

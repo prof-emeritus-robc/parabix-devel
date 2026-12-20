@@ -30,6 +30,9 @@
 #include <kernel/io/stdout_kernel.h>
 #include <kernel/core/kernel_builder.h>
 #include <kernel/pipeline/program_builder.h>
+#include <kernel/basis/s2p_kernel.h>
+#include <kernel/basis/p2s_kernel.h>
+#include <kernel/streamutils/deletion.h>
 #include <llvm/Support/CommandLine.h>
 #include <iostream>
 #include <fcntl.h>
@@ -54,18 +57,26 @@ static cl::opt<unsigned> Stages("stages", cl::desc("Then copy the bytes through 
                                 "each of -stage-kernels distinct copy kernels: to measure the cost of nested pipelines"),
                                 cl::init(0), cl::cat(testOptions));
 static cl::opt<unsigned> StageKernels("stage-kernels", cl::desc("The number of copy kernels of each -stages pipeline"), cl::init(4), cl::cat(testOptions));
+static cl::opt<bool> Delete("delete", cl::desc("Then delete each byte 'a' of the expanded bytes (S2P, FilterByMask, P2S), in "
+                            "the nested pipeline (inline with -nested=false)"), cl::init(false), cl::cat(testOptions));
+static cl::opt<bool> DeferredInput("deferred-input", cl::desc("With -runtime, declare the input of the expansion pipeline GreedyRate(1), "
+                                   "Deferred(): it returns the items it processed (as it must, with -delete)"),
+                                  cl::init(false), cl::cat(testOptions));
 static cl::opt<bool> Runtime("runtime", cl::desc("Make the nested pipelines with the run-time form of CreatePipeline (a PipelineConfig)"),
                              cl::init(false), cl::cat(testOptions));
 static cl::opt<bool> StageUnknown("stage-unknown", cl::desc("Declare the outputs of the -stages pipelines UnknownRate(), ManagedBuffer() "
                                   "(with -runtime)"), cl::init(false), cl::cat(testOptions));
+static cl::opt<bool> StageDeferred("stage-deferred", cl::desc("Declare the inputs of the -stages pipelines GreedyRate(1) (the "
+                                   "first) or GreedyRate(), and Deferred() (with -runtime)"), cl::init(false), cl::cat(testOptions));
 static cl::opt<unsigned> StageExtra("stage-extra", cl::desc("Each -stages pipeline also copies this many more streams, each a copy of the "
                                     "text (with -runtime or -nested=false); the last of them is written"), cl::init(0), cl::cat(testOptions));
 
 static cl::opt<bool> Trace("trace-expansions", cl::desc("Report each invocation of an expansion kernel (thread, k, entry/exit, processed) on stderr"), cl::init(false), cl::cat(testOptions));
 
-extern "C" void nested_pipeline_outputs_trace(const uint64_t k, const uint64_t exit, const uint64_t processed, const uint64_t n) {
-    fprintf(stderr, "%s t=%p k=%llu processed=%llu n=%llu\n", exit ? "EXIT " : "ENTER", (void *)pthread_self(),
-            (unsigned long long)k, (unsigned long long)processed, (unsigned long long)n);
+extern "C" void nested_pipeline_outputs_trace(const uint64_t k, const uint64_t exit, const uint64_t processed, const uint64_t n,
+                                              const uint64_t produced, const uint8_t * out) {
+    fprintf(stderr, "%s t=%p k=%llu processed=%llu n=%llu produced=%llu out=%p out[0]=%d\n", exit ? "EXIT " : "ENTER", (void *)pthread_self(),
+            (unsigned long long)k, (unsigned long long)processed, (unsigned long long)n, (unsigned long long)produced, (const void *)out, out[0]);
 }
 
 //  Each byte of the input, k times.
@@ -90,9 +101,10 @@ protected:
         auto trace = [&](const unsigned exit) {
             if (Trace) {
                 Type * const i64 = b.getInt64Ty();
-                FunctionType * const fTy = FunctionType::get(b.getVoidTy(), {i64, i64, i64, i64}, false);
+                FunctionType * const fTy = FunctionType::get(b.getVoidTy(), {i64, i64, i64, i64, i64, b.getInt8PtrTy()}, false);
                 Function * const f = b.LinkFunction("nested_pipeline_outputs_trace", fTy, (void *)nested_pipeline_outputs_trace);
-                b.CreateCall(fTy, f, {b.getInt64(mK), b.getInt64(exit), b.CreateZExtOrTrunc(processed, i64), b.CreateZExtOrTrunc(n, i64)});
+                b.CreateCall(fTy, f, {b.getInt64(mK), b.getInt64(exit), b.CreateZExtOrTrunc(processed, i64), b.CreateZExtOrTrunc(n, i64),
+                                      b.CreateZExtOrTrunc(produced, i64), b.CreatePointerCast(out, b.getInt8PtrTy())});
             }
         };
         trace(0);
@@ -115,6 +127,51 @@ private:
     const unsigned mK;
 };
 
+//  The positions of the bytes other than 'a', as a bit stream.
+class NotByteA final : public MultiBlockKernel {
+public:
+    NotByteA(LLVMTypeSystemInterface & ts, StreamSet * const bytes, StreamSet * const mask)
+    : MultiBlockKernel(ts, "NotByteA", {Binding{"bytes", bytes}}, {Binding{"mask", mask}}, {}, {}, {}) {}
+protected:
+    void generateMultiBlockLogic(KernelBuilder & b, Value * const numOfStrides) override {
+        BasicBlock * const entry = b.GetInsertBlock();
+        BasicBlock * const loop = b.CreateBasicBlock("loop");
+        BasicBlock * const exit = b.CreateBasicBlock("exit");
+        Value * const processed = b.getProcessedItemCount("bytes");
+        Value * const in = b.getRawInputPointer("bytes", processed);
+        Value * const out = b.CreatePointerCast(b.getRawOutputPointer("mask", processed), b.getInt8PtrTy());
+        //  (A stride is a block: a whole number of bytes of the mask.)
+        Value * const n = b.CreateUDiv(b.CreateMul(numOfStrides, b.getSize(getStride())), b.getSize(8));
+        b.CreateCondBr(b.CreateICmpEQ(n, b.getSize(0)), exit, loop);
+        b.SetInsertPoint(loop);
+        PHINode * const j = b.CreatePHI(b.getSizeTy(), 2);
+        j->addIncoming(b.getSize(0), entry);
+        Value * bits = b.getInt8(0);
+        for (unsigned k = 0; k < 8; ++k) {
+            Value * const c = b.CreateLoad(b.getInt8Ty(), b.CreateGEP(b.getInt8Ty(), in, b.CreateAdd(b.CreateMul(j, b.getSize(8)), b.getSize(k))));
+            Value * const keep = b.CreateZExt(b.CreateICmpNE(c, b.getInt8('a')), b.getInt8Ty());
+            bits = b.CreateOr(bits, b.CreateShl(keep, k));
+        }
+        b.CreateStore(bits, b.CreateGEP(b.getInt8Ty(), out, j));
+        Value * const next = b.CreateAdd(j, b.getSize(1));
+        j->addIncoming(next, b.GetInsertBlock());
+        b.CreateCondBr(b.CreateICmpULT(next, n), loop, exit);
+        b.SetInsertPoint(exit);
+    }
+};
+
+//  The bytes other than 'a' of bytes, in result.
+template <typename Builder>
+static void deleteByteA(Builder & B, StreamSet * const bytes, StreamSet * const result) {
+    StreamSet * const basis = B.CreateStreamSet(8, 1);
+    B.template CreateKernelCall<S2PKernel>(bytes, basis);
+    StreamSet * const mask = B.CreateStreamSet(1, 1);
+    B.template CreateKernelCall<NotByteA>(bytes, mask);
+    StreamSet * const filtered = B.CreateStreamSet(8, 1);
+    FilterByMask(B, mask, basis, filtered);
+    B.template CreateKernelCall<P2SKernel>(filtered, result);
+}
+
 typedef void (*TestFunctionType)(uint32_t fd);
 
 static TestFunctionType generatePipeline(CPUDriver & driver) {
@@ -125,7 +182,13 @@ static TestFunctionType generatePipeline(CPUDriver & driver) {
     StreamSet * const expanded = P.CreateStreamSet(1, 8);
     if (Nested) {
         auto build = [&](auto && N) {
-            if (Copy) {
+            if (Delete) {
+                StreamSet * const inner = N.CreateStreamSet(1, 8);
+                N.template CreateKernelCall<ExpandBytes>(N.getInputStreamSet(0), inner, Expand);
+                StreamSet * const kept = Copy ? N.CreateStreamSet(1, 8) : N.getOutputStreamSet(0);
+                deleteByteA(N, inner, kept);
+                if (Copy) N.template CreateKernelCall<ExpandBytes>(kept, N.getOutputStreamSet(0), 1);
+            } else if (Copy) {
                 StreamSet * const inner = N.CreateStreamSet(1, 8);
                 N.template CreateKernelCall<ExpandBytes>(N.getInputStreamSet(0), inner, Expand);
                 N.template CreateKernelCall<ExpandBytes>(inner, N.getOutputStreamSet(0), 1);
@@ -145,7 +208,11 @@ static TestFunctionType generatePipeline(CPUDriver & driver) {
         };
         if (Runtime) {
             PipelineConfig config;
-            config.InputStreamSets.emplace_back("in", bytes);
+            if (DeferredInput) {
+                config.InputStreamSets.emplace_back("in", bytes, GreedyRate(1), Deferred());
+            } else {
+                config.InputStreamSets.emplace_back("in", bytes);
+            }
             if (Fixed) {
                 config.OutputStreamSets.emplace_back("out", expanded, FixedRate(static_cast<unsigned>(Expand)));
             } else {
@@ -176,7 +243,11 @@ static TestFunctionType generatePipeline(CPUDriver & driver) {
     } else {
         StreamSet * const inner = P.CreateStreamSet(1, 8);
         P.CreateKernelCall<ExpandBytes>(bytes, inner, Expand);
-        P.CreateKernelCall<ExpandBytes>(inner, expanded, 1);
+        if (Delete) {
+            deleteByteA(P, inner, expanded);
+        } else {
+            P.CreateKernelCall<ExpandBytes>(inner, expanded, 1);
+        }
     }
     //  (Each kernel of the stages has a name of its own, so that the cache holds one object for each.)
     //  (Stream 0 is the text, and streams 1 to -stage-extra its copies.)
@@ -210,7 +281,11 @@ static TestFunctionType generatePipeline(CPUDriver & driver) {
             if (Runtime) {
                 PipelineConfig config;
                 for (unsigned s = 0; s < text.size(); ++s) {
-                    config.InputStreamSets.emplace_back("in" + std::to_string(s), text[s]);
+                    if (StageDeferred) {
+                        config.InputStreamSets.emplace_back("in" + std::to_string(s), text[s], s == 0 ? GreedyRate(1) : GreedyRate(), Deferred());
+                    } else {
+                        config.InputStreamSets.emplace_back("in" + std::to_string(s), text[s]);
+                    }
                     if (StageUnknown) {
                         config.OutputStreamSets.emplace_back("out" + std::to_string(s), out[s], UnknownRate(), ManagedBuffer());
                     } else {

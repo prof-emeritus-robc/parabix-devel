@@ -232,6 +232,11 @@ public:
         return *mDriver.getMainBuilder();
     }
 
+    //  (For a nested pipeline made while building this one: CreatePipeline(getDriver(), ...).)
+    BaseDriver & getDriver() {
+        return mDriver;
+    }
+
 protected:
 
     PipelineBuilder(BaseDriver & driver, PipelineKernel * const kernel);

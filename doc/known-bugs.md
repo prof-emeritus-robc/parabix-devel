@@ -62,6 +62,19 @@ An entry is removed when its bug is fixed; the fixing commit says so.
   *Last confirmed:* 2026-12-13, build23 at `282d15093` and a build of
   `ad0a0e79f` (before the Boost replacements).
 
+## Regular expressions
+
+- **`\b{g}` lacks rule GB9c (Indic conjunct breaks).** The grapheme cluster
+  boundaries (`generateGraphemeClusterBoundaryRule`,
+  `lib/re/unicode/boundaries.cpp`) apply UAX #29 without GB9c (Unicode 15.1),
+  so a cluster is broken before the consonant after a virama. The same holds
+  for `\X`, grapheme mode and the static test of single clusters there
+  (`singleClusterAfterBoundary`), which follows `\b{g}`. Of the 628 multi-code
+  point test strings of `GraphemeBreakTest.txt` (18.0) without NUL, CR or LF,
+  19 differ, all Indic conjuncts. Reproduction: the line
+  ⟨U+0915 U+094D U+0924⟩ (क्त) gives `icgrep -c '^\X$'` 0, not 1. *Last
+  confirmed:* 2026-12-19, build23 and the installed icgrep of 2026-12-16.
+
 ## xlit
 
 - **`--capture-strings=0` within a global filter adds a gemination mark in

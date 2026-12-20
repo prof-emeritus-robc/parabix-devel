@@ -13,6 +13,7 @@
 #include <ucd/data/PropertyObjectTable.h>
 
 #include <vector>                  // for vector, allocator
+#include <algorithm>
 #include <map>
 #include <set>
 #include <string>
@@ -121,8 +122,9 @@ public:
     //          cluster, so that the exclusion is exact).
     // A negated class or `.` has multi; its complement is the complement among
     // clusters, which leaves out the strings of the class that are clusters.
-    // Whether a string is a single cluster is left to the matching, so that the
-    // operations are exact without segmenting strings.  (Matched as separate
+    // Whether a string is a single cluster where it begins one is known from the
+    // string (singleClusterAfterBoundary), so that the strings are matched as
+    // whole clusters, factored as plain strings.  (Matched as separate
     // sets of clusters, the operands of an intersection need not have the same
     // lengths.)
     enum : unsigned {WhereOne = 1, WhereNotOne = 2};
@@ -291,16 +293,51 @@ public:
         return makeSeq(cs.begin(), cs.end());
     }
 
-    // A string where it is a single cluster: no boundary within it.
-    RE * oneCluster(const std::u32string & s) {
-        RE * nonGCB = makeDiff(makeSeq({}), mGCB);
-        std::vector<RE *> items{mGCB};
-        for (size_t i = 0; i < s.size(); i++) {
-            if (i > 0) items.push_back(nonGCB);
-            items.push_back(makeCC(static_cast<codepoint_t>(s[i]), &cc::Unicode));
+    // Whether s (of two or more code points) is a single extended grapheme
+    // cluster where a cluster begins with it: no boundary within it, by the
+    // rules of \b{g} (generateGraphemeClusterBoundaryRule: UAX #29 GB3-GB9b,
+    // GB11, GB12-GB13; not GB9c).  With a boundary before s, the boundaries
+    // within it depend on s alone: a rule reaching back past the start of s
+    // (GB9, GB9b, GB11, the parity of GB12-GB13) would deny that boundary.
+    static bool singleClusterAfterBoundary(const std::u32string & s) {
+        if (s.size() < 2) return s.size() == 1;
+        using namespace UCD;
+        static UCD::EnumeratedPropertyObject * const gcbObj = cast<UCD::EnumeratedPropertyObject>(UCD::getPropertyObject(UCD::GCB));
+        static const UCD::UnicodeSet extPict = cast<UCD::BinaryPropertyObject>(UCD::getPropertyObject(UCD::extendedpictographic))->GetCodepointSet(UCD::Binary_ns::Y);
+        std::vector<unsigned> g;
+        for (const char32_t c : s) g.push_back(gcbObj->GetEnumerationValue(static_cast<codepoint_t>(c)));
+        auto control = [](unsigned v) {return (v == GCB_ns::CN) || (v == GCB_ns::CR) || (v == GCB_ns::LF);};
+        for (size_t i = 1; i < s.size(); i++) {
+            const unsigned a = g[i - 1], b = g[i];
+            bool joined;
+            if ((a == GCB_ns::CR) && (b == GCB_ns::LF)) {
+                joined = true;                                                          // GB3
+            } else if (control(a) || control(b)) {
+                joined = false;                                                         // GB4, GB5
+            } else if ((a == GCB_ns::L) && ((b == GCB_ns::L) || (b == GCB_ns::V) || (b == GCB_ns::LV) || (b == GCB_ns::LVT))) {
+                joined = true;                                                          // GB6
+            } else if (((a == GCB_ns::LV) || (a == GCB_ns::V)) && ((b == GCB_ns::V) || (b == GCB_ns::T))) {
+                joined = true;                                                          // GB7
+            } else if (((a == GCB_ns::LVT) || (a == GCB_ns::T)) && (b == GCB_ns::T)) {
+                joined = true;                                                          // GB8
+            } else if ((b == GCB_ns::EX) || (b == GCB_ns::ZWJ) || (b == GCB_ns::SM) || (a == GCB_ns::PP)) {
+                joined = true;                                                          // GB9, GB9a, GB9b
+            } else if ((a == GCB_ns::ZWJ) && extPict.contains(static_cast<codepoint_t>(s[i]))) {
+                // GB11: ExtPict Extend* ZWJ before.
+                size_t j = i - 1;
+                while ((j > 0) && (g[j - 1] == GCB_ns::EX)) j--;
+                joined = (j > 0) && extPict.contains(static_cast<codepoint_t>(s[j - 1]));
+            } else if ((a == GCB_ns::RI) && (b == GCB_ns::RI)) {
+                // GB12, GB13: an odd number of RI before.
+                size_t n = 0;
+                for (size_t j = i; (j > 0) && (g[j - 1] == GCB_ns::RI); j--) n++;
+                joined = (n % 2) == 1;
+            } else {
+                joined = false;                                                         // GB999
+            }
+            if (!joined) return false;
         }
-        items.push_back(mGCB);
-        return makeSeq(items.begin(), items.end());
+        return true;
     }
 
     RE * classOfClusters(RE * re) {
@@ -310,26 +347,29 @@ public:
         // The members matched as whole clusters share one pair of boundaries,
         // so that an alternation of many strings stays one (and its common
         // prefixes can be factored: \p{RGI_Emoji}).
+        // Whether a string is a single cluster is known from the string alone
+        // (see singleClusterAfterBoundary), so each is matched as whole
+        // clusters, or not at all.
         std::vector<RE *> whole;
         for (const auto & t : v.I) {
-            if (t.second == (WhereOne | WhereNotOne)) {
-                whole.push_back(stringRE(t.first));
-            } else if (t.second == WhereOne) {
-                alts.push_back(oneCluster(t.first));
-            } else if (t.second == WhereNotOne) {
-                // (Of the same length: the difference of their ends is exact.)
-                alts.push_back(t.first.empty() ? wholeClusters(stringRE(t.first))
-                                               : makeDiff(wholeClusters(stringRE(t.first)), oneCluster(t.first)));
-            }
+            const bool one = singleClusterAfterBoundary(t.first);
+            if (t.second & (one ? WhereOne : WhereNotOne)) whole.push_back(stringRE(t.first));
         }
         if (v.multi) {
-            // Every cluster but those of one code point outside S, and those of E.
-            std::vector<RE *> excluded{wholeClusters(complementOf(v.S))};
+            // Every cluster but those of one code point outside S, and those of
+            // E.  (A single cluster that ends where one of E does is the same
+            // cluster: the difference of the ends is exact.)
+            std::vector<RE *> excluded;
+            if (!isEmptyClass(complementOf(v.S))) excluded.push_back(complementOf(v.S));
             for (const auto & e : v.E) {
-                if (e.size() >= 2) excluded.push_back(oneCluster(e));
+                if ((e.size() >= 2) && singleClusterAfterBoundary(e)) excluded.push_back(stringRE(e));
             }
-            RE * const ex = (excluded.size() == 1) ? excluded.front() : makeAlt(excluded.begin(), excluded.end());
-            alts.push_back(makeDiff(transformAny(makeAny()), ex));
+            if (excluded.empty()) {
+                alts.push_back(transformAny(makeAny()));
+            } else {
+                RE * const ex = (excluded.size() == 1) ? excluded.front() : makeAlt(excluded.begin(), excluded.end());
+                alts.push_back(makeDiff(transformAny(makeAny()), wholeClusters(ex)));
+            }
         } else if (!isEmptyClass(v.S)) {
             whole.push_back(v.S);
         }

@@ -2792,6 +2792,10 @@ struct SpanPlan {
     std::vector<std::string> rejected;
     std::vector<SpanPlan> parts;
     std::map<int, std::pair<RE *, EndsPlan>> classes;   // LengthClasses: by length
+    // LengthClasses: the class of the empty matches, if any: matches (for the
+    // lines selected) without spans.
+    RE * emptyClass = nullptr;
+    EndsPlan emptyEnds;
     EndsPlan ends;                                       // Factored, UniquePrefix, NullableExtension, MinimumLength
     RE * spanRE = nullptr;                               // Factored
     Name * prefixName = nullptr;                         // UniquePrefix
@@ -3276,9 +3280,17 @@ void RE_PipelineBuilder::matchSpanPipeline(const PreparedRE & prepared, StreamSe
     showPlan(RE_Goal::MatchSpans, {spanDecision(plan, mCtxt.mCodeUnitAlphabet, indexing)});
     if (plan.strategy == SpanStrategy::LengthClasses) {
         std::vector<StreamSet *> allEnds, allSpans;
+        // The empty matches select their lines, with nothing to color
+        // (a|b{0}: every line).
+        if (plan.emptyClass) {
+            StreamSet * const emptyEnd = mPB.CreateStreamSet(1);
+            compileMatchEnds(plan.emptyEnds, emptyEnd);
+            allEnds.push_back(emptyEnd);
+        }
+        const bool oneEnds = (plan.classes.size() == 1) && (plan.emptyClass == nullptr);
         for (const auto & c : plan.classes) {
             RE * const cls = c.second.first;
-            StreamSet * const matchEnd = (plan.classes.size() == 1) ? matches : mPB.CreateStreamSet(1);
+            StreamSet * const matchEnd = oneEnds ? matches : mPB.CreateStreamSet(1);
             compileMatchEnds(c.second.second, matchEnd);
             StreamSet * const span = (plan.classes.size() == 1) ? spans : mPB.CreateStreamSet(1);
             mPB.CreateKernelCall<FixedMatchSpansKernel>(c.first, grepOffset(cls, false), matchEnd, span);
@@ -5163,9 +5175,18 @@ static SpanPlan planMatchSpans(RE * re, RE * unnamed, const cc::Alphabet * lengt
     plan.re = re;
     LengthClasses classes;
     if (!indexed && lengthClasses(re, lengthAlphabet, LengthClassLimit, classes)) {
-        classes.erase(0);
+        RE * empty = nullptr;
+        const auto e = classes.find(0);
+        if (e != classes.end()) {
+            empty = e->second;
+            classes.erase(e);
+        }
         if (!classes.empty()) {
             plan.strategy = SpanStrategy::LengthClasses;
+            if (empty) {
+                plan.emptyClass = empty;
+                plan.emptyEnds = planEnds(empty, codeUnitAlphabet);
+            }
             for (const auto & c : classes) {
                 plan.classes.emplace(c.first, std::make_pair(c.second, planEnds(c.second, codeUnitAlphabet)));
             }
@@ -5225,6 +5246,10 @@ static RE_Decision spanDecision(const SpanPlan & plan, const cc::Alphabet * code
     d.rejected = plan.rejected;
     switch (plan.strategy) {
     case SpanStrategy::LengthClasses:
+        if (plan.emptyClass) {
+            d.parts.push_back(endsDecision(plan.emptyEnds, codeUnitAlphabet, indexingAlphabet,
+                                           "ends of the empty matches (no spans)"));
+        }
         for (const auto & c : plan.classes) {
             d.parts.push_back(endsDecision(c.second.second, codeUnitAlphabet, indexingAlphabet,
                                            "ends of the length " + std::to_string(c.first)));

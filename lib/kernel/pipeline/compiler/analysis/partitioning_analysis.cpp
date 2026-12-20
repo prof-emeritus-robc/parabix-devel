@@ -1972,11 +1972,16 @@ void PipelineAnalysis::identifyProvisionalStrideKernels() {
             for (const auto e : make_iterator_range(in_edges(kernel, mBufferGraph))) {
                 const BufferPort & port = mBufferGraph[e];
                 const auto la = std::max<unsigned>(port.LookAhead, 0u);
-                if (isRoot) {
+                // An input produced in another partition is complete for this one, as
+                // the inputs of the root are: the chain begins with its lookahead.  (As
+                // the partitioning has it: a provisional kernel whose rate set is that
+                // of the root, e.g. a second kernel reading the root's inputs, starts a
+                // chain of its own, which its consumers may join.)
+                const auto producer = isRoot ? 0 : parent(source(e, mBufferGraph), mBufferGraph);
+                if (isRoot || KernelPartitionId[producer] != partitionId) {
                     chain = std::max(chain, la);
                 } else {
-                    const auto producer = parent(source(e, mBufferGraph), mBufferGraph);
-                    if (KernelPartitionId[producer] != partitionId || !ProvisionalStrideKernel.test(producer)) {
+                    if (!ProvisionalStrideKernel.test(producer)) {
                         active = false;
                         break;
                     }

@@ -14,6 +14,9 @@
 #   - variable rates on four threads with the copy kernel wrote zeros without end or released a
 #     buffer twice: the outer pipeline ran the internally synchronized nested pipeline
 #     data-parallel, and its produced count went backwards.
+#   - -TraceDynamicBuffers wrote invalid IR: the outer pipeline passed the expansion callback to
+#     a nested pipeline only for a managed output, and a pipeline kernel always expects it; an
+#     unknown-rate output without ManagedBuffer() was not traced, and a null callback was passed.
 #
 # usage: nested_pipeline_outputs_test.py <path to nested_pipeline_outputs> [-v]
 
@@ -41,6 +44,10 @@ def main():
             for copy in [[], ["-copy=false"]]:
                 cases.append((k, v + copy + ["-thread-num=1"]))
                 cases.append((k, v + copy + ["-thread-num=4"]))
+        # -TraceDynamicBuffers adds arguments to each kernel's segment function; the history it
+        # writes on stderr is not checked.
+        for v in [[], ["-fixed"], ["-managed=false"]]:
+            cases.append((k, v + ["-TraceDynamicBuffers", "-thread-num=4"]))
     failures = 0
     with tempfile.TemporaryDirectory() as tmp:
         path = os.path.join(tmp, "input.txt")

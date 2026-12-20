@@ -60,20 +60,26 @@ Found with the reproduction and fixed (2026-12-20):
   or the rates, attributes and types of its own bindings, so variants that
   differed only in those shared a cache entry. `PipelineBuilder::makeKernel` now
   adds them.
+- *`-TraceDynamicBuffers`.* A kernel that manages stream sets of its own
+  (`KernelFlags::HasInternallyManagedStreamSet`, which every pipeline kernel
+  has) declares the expansion callback and the pipeline handle as arguments
+  of its segment function. The outer pipeline passed them only to a kernel
+  with a managed output port, so a nested pipeline with a fixed-rate output
+  got two arguments too few. The caller now tests the same flag. Also, an
+  unknown-rate output without `ManagedBuffer()` is managed, but its buffer
+  had no expansion history: with no port to trace, no callback was generated
+  and a null one was passed. Such an output is now traced like a
+  `ManagedBuffer()` output.
 
 ## Steps
 
-1. Fix `-TraceDynamicBuffers` with a nested pipeline on several threads. It
-   crashed in `allocateOwnedBuffers` at compile time while nested pipelines
-   compiled as main programs. Since that fix it writes invalid IR (a crash in
-   the bitcode writer, `CPUDriverCompiler::splitOutComputeChunks`).
-2. Make the nested path of `ProgramBuilder` cheap (problem 5): keep
+1. Make the nested path of `ProgramBuilder` cheap (problem 5): keep
    `generateUncachedKernels` and the thread-count scalars for the program.
    Then measure the load of a cached nested pipeline again.
-3. A run-time form of `CreatePipeline` (problem 6): the input and output
+2. A run-time form of `CreatePipeline` (problem 6): the input and output
    bindings given as vectors of `Binding`. The templated form would build on
    it.
-4. The prototype of the issue: `xlit --nested-transforms`, one nested pipeline
+3. The prototype of the issue: `xlit --nested-transforms`, one nested pipeline
    per `:: Name;` transform. Check its outputs against the inline plan over
    the transform test data and the large inputs. Look again for problems 1
    and 2 here.

@@ -518,8 +518,6 @@ void PipelineCompiler::buildKernelCallArgumentList(KernelBuilder & b, ArgVec & a
         }
     }
 
-    bool hasManagedOutput = false;
-
     for (unsigned i = 0; i < numOfOutputs; ++i) {
         const auto port = getOutput(mKernelId, StreamSetPort(PortType::Output, i));
         const BufferPort & rt = mBufferGraph[port];
@@ -554,7 +552,6 @@ void PipelineCompiler::buildKernelCallArgumentList(KernelBuilder & b, ArgVec & a
             #endif
             addNextArg(ptr);
             mReturnedOutputVirtualBaseAddressPtr[rt.Port] = ptr;
-            hasManagedOutput = true;
         } else {
             vba = getVirtualBaseAddress(b, rt, bn, produced, bn.isNonThreadLocal(), true);
             mOutputVirtualBaseAddress[rt.Port] = vba;
@@ -612,7 +609,10 @@ void PipelineCompiler::buildKernelCallArgumentList(KernelBuilder & b, ArgVec & a
         }
     }
 
-    if (LLVM_UNLIKELY(mTraceDynamicBuffers && hasManagedOutput)) {
+    // The kernel declares these when it manages stream sets of its own (KernelFlags::
+    // HasInternallyManagedStreamSet: every pipeline kernel does), whether or not any of its
+    // outputs is managed.
+    if (LLVM_UNLIKELY(mTraceDynamicBuffers && (mKernel->getKernelFlags() & Kernel::KernelFlags::HasInternallyManagedStreamSet))) {
         assert (mBufferExpansionFunction);
         addNextArg(mBufferExpansionFunction);
         addNextArg(getHandle());

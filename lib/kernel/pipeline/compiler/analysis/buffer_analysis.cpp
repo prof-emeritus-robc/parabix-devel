@@ -137,6 +137,11 @@ void PipelineAnalysis::generateInitialBufferGraph(KernelBuilder & b) {
             }
 
             BufferNode & bn = mBufferGraph[streamSet];
+            // An output of unknown rate is managed by its kernel, as with ManagedBuffer()
+            // (Kernel::isLocalBuffer), and its expansions are traced likewise.
+            if (LLVM_UNLIKELY(rate.isUnknown() && port.Type == PortType::Output)) {
+                bn.Type |= traceDynamicBufferFlag;
+            }
 
             unsigned maxAdd = 0;
             unsigned maxTruncate = 0;

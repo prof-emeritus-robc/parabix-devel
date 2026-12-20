@@ -51,7 +51,18 @@ for its output and for the pipeline. Its ctest entry,
    one and four threads) did not reproduce problem 1 either.
 6. *`CreatePipeline` takes the number of input and output streams at compile
    time.* xlit needs a nested pipeline whose bindings (the masks, the
-   streams of a transform) are known only at run time. Open.
+   streams of a transform) are known only at run time. Done (2026-12-20):
+   `CreatePipeline(driver, PipelineConfig)` takes the bindings as vectors of
+   `Binding` (with their rates and attributes), the pipeline's attributes and
+   an optional signature, and returns a `ProgramBuilder`; the typed form
+   collects the same `PipelineConfig` from its arguments and makes its kernel
+   with the same function (`ProgramBuilder::makePipelineKernel`), so the two
+   forms give the same kernel and share its cache entry. One stream set may
+   be given to only one input of a pipeline: two masks that are the same
+   stream set must be passed once. `nested_pipeline_outputs -runtime` builds
+   its nested pipelines this way, and `-stage-extra=m` gives each stage m
+   more streams in and out (with `-stage-unknown`, all `UnknownRate(),
+   ManagedBuffer()`, as xlit's text and masks would be).
 
 Found with the reproduction and fixed (2026-12-20):
 
@@ -69,6 +80,9 @@ Found with the reproduction and fixed (2026-12-20):
   or the rates, attributes and types of its own bindings, so variants that
   differed only in those shared a cache entry. `PipelineBuilder::makeKernel` now
   adds them.
+- *Two inputs of a pipeline given one stream set.* `PipelineBuilder::makeKernel`
+  detects it, but its error report took the pipeline's input vertex for a
+  kernel and crashed. It now reports the input.
 - *`-TraceDynamicBuffers`.* A kernel that manages stream sets of its own
   (`KernelFlags::HasInternallyManagedStreamSet`, which every pipeline kernel
   has) declares the expansion callback and the pipeline handle as arguments
@@ -82,10 +96,7 @@ Found with the reproduction and fixed (2026-12-20):
 
 ## Steps
 
-1. A run-time form of `CreatePipeline` (problem 6): the input and output
-   bindings given as vectors of `Binding`. The templated form would build on
-   it.
-2. The prototype of the issue: `xlit --nested-transforms`, one nested pipeline
+1. The prototype of the issue: `xlit --nested-transforms`, one nested pipeline
    per `:: Name;` transform. Check its outputs against the inline plan over
    the transform test data and the large inputs. Look again for problems 1,
    2 and 5 here (for problem 5, with `--time-phases` on warm runs).

@@ -18,8 +18,11 @@
 // InternallySynchronized() for the nested pipeline.  -stages=n then copies the
 // bytes through n more nested pipelines (inline with -nested=false) of
 // -stage-kernels distinct kernels each: the warm runs of the two compare the cost
-// of loading cached nested pipelines.  nested_pipeline_outputs_test.py checks the
-// outputs.
+// of loading cached nested pipelines.  -runtime makes the nested pipelines with
+// the run-time form of CreatePipeline, and -stage-extra=m then gives each stage m
+// more streams in and out, copies of the text (the last is written);
+// -stage-unknown declares their outputs UnknownRate(), ManagedBuffer().
+// nested_pipeline_outputs_test.py checks the outputs.
 
 #include <toolchain/toolchain.h>
 #include <kernel/pipeline/driver/cpudriver.h>
@@ -51,6 +54,12 @@ static cl::opt<unsigned> Stages("stages", cl::desc("Then copy the bytes through 
                                 "each of -stage-kernels distinct copy kernels: to measure the cost of nested pipelines"),
                                 cl::init(0), cl::cat(testOptions));
 static cl::opt<unsigned> StageKernels("stage-kernels", cl::desc("The number of copy kernels of each -stages pipeline"), cl::init(4), cl::cat(testOptions));
+static cl::opt<bool> Runtime("runtime", cl::desc("Make the nested pipelines with the run-time form of CreatePipeline (a PipelineConfig)"),
+                             cl::init(false), cl::cat(testOptions));
+static cl::opt<bool> StageUnknown("stage-unknown", cl::desc("Declare the outputs of the -stages pipelines UnknownRate(), ManagedBuffer() "
+                                  "(with -runtime)"), cl::init(false), cl::cat(testOptions));
+static cl::opt<unsigned> StageExtra("stage-extra", cl::desc("Each -stages pipeline also copies this many more streams, each a copy of the "
+                                    "text (with -runtime or -nested=false); the last of them is written"), cl::init(0), cl::cat(testOptions));
 
 static cl::opt<bool> Trace("trace-expansions", cl::desc("Report each invocation of an expansion kernel (thread, k, entry/exit, processed) on stderr"), cl::init(false), cl::cat(testOptions));
 
@@ -125,7 +134,8 @@ static TestFunctionType generatePipeline(CPUDriver & driver) {
             }
             P.AddKernelCall(N.makeKernel());
         };
-        //  (The rate and the attributes of a binding are template arguments.)
+        //  (The rate and the attributes of a binding are template arguments of the typed
+        //  form, and values of the run-time form.)
         auto withOutput = [&](auto out) {
             if (Sync) {
                 build(CreatePipeline(driver, Input<streamset_t>{"in", bytes}, out, InternallySynchronized()));
@@ -133,7 +143,24 @@ static TestFunctionType generatePipeline(CPUDriver & driver) {
                 build(CreatePipeline(driver, Input<streamset_t>{"in", bytes}, out));
             }
         };
-        if (Fixed) {
+        if (Runtime) {
+            PipelineConfig config;
+            config.InputStreamSets.emplace_back("in", bytes);
+            if (Fixed) {
+                config.OutputStreamSets.emplace_back("out", expanded, FixedRate(static_cast<unsigned>(Expand)));
+            } else {
+                const ProcessingRate rate = Bounded ? BoundedRate(0, Expand) : UnknownRate();
+                if (Managed) {
+                    config.OutputStreamSets.emplace_back("out", expanded, rate, ManagedBuffer());
+                } else {
+                    config.OutputStreamSets.emplace_back("out", expanded, rate);
+                }
+            }
+            if (Sync) {
+                config.Attributes.addAttribute(InternallySynchronized());
+            }
+            build(CreatePipeline(driver, std::move(config)));
+        } else if (Fixed) {
             withOutput(Output<streamset_t>{"out", expanded, FixedRate(static_cast<unsigned>(Expand))});
         } else if (Bounded) {
             if (Managed) {
@@ -152,26 +179,57 @@ static TestFunctionType generatePipeline(CPUDriver & driver) {
         P.CreateKernelCall<ExpandBytes>(inner, expanded, 1);
     }
     //  (Each kernel of the stages has a name of its own, so that the cache holds one object for each.)
-    StreamSet * text = expanded;
+    //  (Stream 0 is the text, and streams 1 to -stage-extra its copies.)
+    if (StageExtra > 0 && Nested && !Runtime) {
+        std::cerr << "Error: -stage-extra needs -runtime or -nested=false\n";
+        exit(1);
+    }
+    //  (A stream set may be given to only one input of a pipeline: each copy is a stream set of its own.)
+    std::vector<StreamSet *> text(1 + StageExtra, expanded);
+    for (unsigned s = 1; s < text.size(); ++s) {
+        text[s] = P.CreateStreamSet(1, 8);
+        P.CreateKernelCall<ExpandBytes>(expanded, text[s], 1, "_x" + std::to_string(s));
+    }
     for (unsigned i = 0; i < Stages; ++i) {
-        StreamSet * const out = P.CreateStreamSet(1, 8);
-        auto chain = [&](auto && B, StreamSet * in, StreamSet * const result) {
+        std::vector<StreamSet *> out(text.size());
+        for (auto & o : out) o = P.CreateStreamSet(1, 8);
+        auto chain = [&](auto && B, StreamSet * in, StreamSet * const result, const unsigned s) {
             for (unsigned j = 0; j < StageKernels; ++j) {
                 StreamSet * const next = (j + 1 == StageKernels) ? result : B.CreateStreamSet(1, 8);
-                B.template CreateKernelCall<ExpandBytes>(in, next, 1, "_" + std::to_string(i) + "_" + std::to_string(j));
+                B.template CreateKernelCall<ExpandBytes>(in, next, 1, "_" + std::to_string(i) + "_" + std::to_string(j) + (s ? "_" + std::to_string(s) : ""));
                 in = next;
             }
         };
         if (Nested) {
-            auto N = CreatePipeline(driver, Input<streamset_t>{"in", text}, Output<streamset_t>{"out", out}, InternallySynchronized());
-            chain(N, N.getInputStreamSet(0), N.getOutputStreamSet(0));
-            P.AddKernelCall(N.makeKernel());
+            auto copyAll = [&](auto && N) {
+                for (unsigned s = 0; s < text.size(); ++s) {
+                    chain(N, N.getInputStreamSet(s), N.getOutputStreamSet(s), s);
+                }
+                P.AddKernelCall(N.makeKernel());
+            };
+            if (Runtime) {
+                PipelineConfig config;
+                for (unsigned s = 0; s < text.size(); ++s) {
+                    config.InputStreamSets.emplace_back("in" + std::to_string(s), text[s]);
+                    if (StageUnknown) {
+                        config.OutputStreamSets.emplace_back("out" + std::to_string(s), out[s], UnknownRate(), ManagedBuffer());
+                    } else {
+                        config.OutputStreamSets.emplace_back("out" + std::to_string(s), out[s]);
+                    }
+                }
+                config.Attributes.addAttribute(InternallySynchronized());
+                copyAll(CreatePipeline(driver, std::move(config)));
+            } else {
+                copyAll(CreatePipeline(driver, Input<streamset_t>{"in0", text[0]}, Output<streamset_t>{"out0", out[0]}, InternallySynchronized()));
+            }
         } else {
-            chain(P, text, out);
+            for (unsigned s = 0; s < text.size(); ++s) {
+                chain(P, text[s], out[s], s);
+            }
         }
         text = out;
     }
-    P.CreateKernelCall<StdOutKernel>(text);
+    P.CreateKernelCall<StdOutKernel>(text.back());
     return P.compile();
 }
 

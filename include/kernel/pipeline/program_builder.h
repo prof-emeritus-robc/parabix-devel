@@ -8,6 +8,18 @@ namespace kernel { class StreamSetPtr; }
 
 namespace kernel {
 
+//  The bindings, attributes and optional signature of a pipeline: what the templated
+//  CreatePipeline collects from its arguments, or what the run-time CreatePipeline takes
+//  directly when the bindings are known only at run time.
+struct PipelineConfig {
+    std::string Signature;
+    Bindings InputScalars;
+    Bindings OutputScalars;
+    Bindings InputStreamSets;
+    Bindings OutputStreamSets;
+    AttributeSet Attributes;
+};
+
 /** ------------------------------------------------------------------------------------------------------------- *
  * @brief ProgramBuilder
  ** ------------------------------------------------------------------------------------------------------------- */
@@ -22,6 +34,9 @@ public:
     Kernel * makeKernel() override;
 
     ProgramBuilder(BaseDriver & driver, PipelineKernel * const kernel);
+
+    //  The pipeline kernel of a configuration (used by both forms of CreatePipeline).
+    static PipelineKernel * makePipelineKernel(BaseDriver & driver, PipelineConfig && config);
 
 private:
 
@@ -265,15 +280,6 @@ struct extract_args<Output<streamset_t>, Rest...> {
     static constexpr auto OutputStreamSetCount = extract_args<Rest...>::OutputStreamSetCount + 1;
 };
 
-struct PipelineConfig {
-    std::string Signature;
-    Bindings InputScalars;
-    Bindings OutputScalars;
-    Bindings InputStreamSets;
-    Bindings OutputStreamSets;
-    AttributeSet Attributes;
-};
-
 } /* end of anonymous namespace */
 
 /** ------------------------------------------------------------------------------------------------------------- *
@@ -388,13 +394,7 @@ private:
         assert (config.InputStreamSets.size() == inputStreamSetCount);
         assert (config.OutputStreamSets.size() == outputStreamSetCount);
 
-        PipelineKernel * const pipeline =
-            new PipelineKernel(*driver.getMainBuilder(),
-                               std::move(config.Signature),
-                               std::move(config.Attributes),
-                               std::move(config.InputStreamSets), std::move(config.OutputStreamSets),
-                               std::move(config.InputScalars), std::move(config.OutputScalars));
-        return pipeline;
+        return ProgramBuilder::makePipelineKernel(driver, std::move(config));
     }
 
 };
@@ -450,6 +450,19 @@ TypedProgramBuilder<Args...> CreatePipeline(::BaseDriver & driver, Args... args)
     "Program I/O orderings must be ordered in <Signature??, <Input StreamSet>*, <Output StreamSet>*, <Input Scalar>*, <Output Scalar>*, <Pipeline Attribute>*.");
     return TypedProgramBuilder<Args...>{driver, std::forward<Args>(args)...};
 }
+
+//  The run-time form: a pipeline whose bindings are given as vectors of Binding, so that
+//  their numbers need not be known at C++ compile time (e.g. a nested pipeline with one
+//  input and one output per mask in effect; issue #31). Each stream set binding and input
+//  scalar binding names its stream set or scalar, which must exist (for a nested pipeline,
+//  those of the outer pipeline: P.CreateStreamSet); an output scalar binding may give only
+//  its type, and then gets a scalar of its own. One stream set or scalar may be given to only
+//  one input of a pipeline. The bindings of each vector are in the order of the pipeline's
+//  ports (getInputStreamSet(i), ...). compile() returns the main function untyped: the
+//  caller casts it to <output scalars>(<input stream sets>, <output stream sets>,
+//  <input scalars>), as the typed form declares it. For a nested pipeline, call
+//  makeKernel() and add the kernel to the outer pipeline (AddKernelCall).
+ProgramBuilder CreatePipeline(::BaseDriver & driver, PipelineConfig config);
 
 }
 

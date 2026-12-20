@@ -17,6 +17,8 @@
 #   - -TraceDynamicBuffers wrote invalid IR: the outer pipeline passed the expansion callback to
 #     a nested pipeline only for a managed output, and a pipeline kernel always expects it; an
 #     unknown-rate output without ManagedBuffer() was not traced, and a null callback was passed.
+#   - two inputs of a nested pipeline given one stream set: the error report indexed the kernels
+#     with the pipeline's input vertex, and crashed (the test now gives each a stream set).
 #
 # usage: nested_pipeline_outputs_test.py <path to nested_pipeline_outputs> [-v]
 
@@ -51,6 +53,13 @@ def main():
         # A chain of nested pipelines after the first (-stages, written to measure their cost).
         for n in [["-nested=false"], []]:
             cases.append((k, n + ["-stages=3", "-stage-kernels=2", "-thread-num=4"]))
+        # The run-time form of CreatePipeline (a PipelineConfig), with every output declaration,
+        # and with nested pipelines of several streams in and out (-stage-extra).
+        for v in VARIANTS:
+            cases.append((k, v + ["-runtime", "-thread-num=4"]))
+        for n in [["-nested=false"], ["-runtime"]]:
+            cases.append((k, n + ["-stages=3", "-stage-kernels=2", "-stage-extra=2", "-thread-num=4"]))
+        cases.append((k, ["-runtime", "-stages=3", "-stage-kernels=2", "-stage-extra=2", "-stage-unknown", "-thread-num=4"]))
     failures = 0
     with tempfile.TemporaryDirectory() as tmp:
         path = os.path.join(tmp, "input.txt")

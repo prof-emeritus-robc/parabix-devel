@@ -74,4 +74,40 @@ ProgramBuilder::ProgramBuilder(BaseDriver & driver, PipelineKernel * const kerne
     mIsProgram = true;
 }
 
+/** ------------------------------------------------------------------------------------------------------------- *
+ * @brief makePipelineKernel
+ ** ------------------------------------------------------------------------------------------------------------- */
+PipelineKernel * ProgramBuilder::makePipelineKernel(BaseDriver & driver, PipelineConfig && config) {
+    // An output scalar given only its type (by the run-time form) gets a scalar of its own.
+    for (Binding & binding : config.OutputScalars) {
+        if (binding.getRelationship() == nullptr && binding.getType()) {
+            binding.setRelationship(driver.CreateScalar(binding.getType()));
+        }
+    }
+    return new PipelineKernel(*driver.getMainBuilder(),
+                              std::move(config.Signature),
+                              std::move(config.Attributes),
+                              std::move(config.InputStreamSets), std::move(config.OutputStreamSets),
+                              std::move(config.InputScalars), std::move(config.OutputScalars));
+}
+
+/** ------------------------------------------------------------------------------------------------------------- *
+ * @brief CreatePipeline (the run-time form)
+ ** ------------------------------------------------------------------------------------------------------------- */
+ProgramBuilder CreatePipeline(BaseDriver & driver, PipelineConfig config) {
+    auto check = [](const Bindings & bindings, const char * kind) {
+        for (const Binding & binding : bindings) {
+            if (LLVM_UNLIKELY(binding.getRelationship() == nullptr)) {
+                report_fatal_error(Twine("CreatePipeline: ") + kind + " " + binding.getName() + " has no stream set or scalar");
+            }
+        }
+    };
+    check(config.InputStreamSets, "input stream set");
+    check(config.OutputStreamSets, "output stream set");
+    check(config.InputScalars, "input scalar");
+    PipelineKernel * const kernel = ProgramBuilder::makePipelineKernel(driver, std::move(config));
+    check(kernel->getOutputScalarBindings(), "output scalar");
+    return ProgramBuilder(driver, kernel);
+}
+
 }

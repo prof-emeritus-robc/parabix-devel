@@ -351,6 +351,11 @@ Kernel * PipelineBuilder::makeKernel() {
                     SmallVector<char, 256> tmp;
                     raw_svector_ostream out(tmp);
                     const auto existingProducer = target(out_edge(f->second, G), G);
+                    if (LLVM_UNLIKELY(existingProducer == pipelineInput && producer == pipelineInput)) {
+                        out << "input " << bindings[i].getName() << " of the pipeline is given the stream set "
+                               "or scalar of another of its inputs";
+                        report_fatal_error(StringRef(out.str()));
+                    }
                     out << bindings[i].getName() << " is ";
                     if (LLVM_UNLIKELY(existingProducer == pipelineInput)) {
                         out << "an input to the pipeline";

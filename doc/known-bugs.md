@@ -115,15 +115,6 @@ An entry is removed when its bug is fixed; the fixing commit says so.
 
 ## xlit
 
-- **am_FONIPA-am gives different outputs in UTF-8 and Unicode modes.** On
-  `tʼːʷaː` (U+0074 U+02BC U+02D0 U+02B7 U+0061 U+02D0), UTF-8 mode writes
-  U+1327 U+135E and `--utf8-mode=0` U+1327 U+135D: 1977 of the 170622 lines
-  of the survey's input (`pool-am_FONIPA.txt`) differ. ICU4C, ICU4J and uconv
-  give the output of UTF-8 mode (the comparison of 2026-12-14); the backward
-  rule at line 672 of am-am_FONIPA.xml (`$1 \u135D ← ($IPA_CONSONANT ː [w]?
-  $IPA_VOWEL ː);`) may call for U+135D; which mode is wrong is not settled.
-  *Last confirmed:* 2026-12-20, build23.
-
 - **`--capture-strings=0` within a global filter adds a gemination mark in
   am_FONIPA-am** (issue
   [#49](https://github.com/prof-emeritus-robc/parabix-devel/issues/49)). The

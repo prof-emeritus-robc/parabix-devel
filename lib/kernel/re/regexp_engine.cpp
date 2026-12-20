@@ -2144,6 +2144,23 @@ static ExternalPlan planExternal(Name * n, const ModeExternals & named, const cc
     return plan;
 }
 
+// The minimum length of a compiled external in code units, the positions of
+// its stream and of the spans and starts computed from it.  In the UTF-8
+// indexed mode, planExternal records the length of an external fixed in code
+// units and of several characters in characters, as the RE compiler steps it
+// (an Advance by the index), not in code units (tʼːwa: 5 characters, 7 bytes;
+// xlit's hybrid spans of am_FONIPA-am, a span of 5 bytes lost the t).
+int RE_PipelineBuilder::externalCodeUnits(Name * n) const {
+    auto f = mCtxt.mExternals.find(n->getFullName());
+    assert(f != mCtxt.mExternals.end());
+    RE * const defn = n->getDefinition();
+    if ((mCtxt.mIndexStream != nullptr) && (defn != nullptr)) {
+        const auto units = getLengthRange(defn, mCtxt.mCodeUnitAlphabet);
+        if (units.first == units.second) return units.first;
+    }
+    return f->second.lgthRange.first;
+}
+
 void RE_PipelineBuilder::compileExternal(Name * n) {
     auto name = n->getFullName();
     auto f = mCtxt.mExternals.find(name);
@@ -3368,7 +3385,7 @@ void RE_PipelineBuilder::getSpan(const SpanPlan & plan, StreamSet * spans) {
             auto f = mCtxt.mExternals.find(name);
             assert(f != mCtxt.mExternals.end());
             auto matchEnd = f->second.extStream;
-            auto minlgth = f->second.lgthRange.first;
+            const unsigned minlgth = externalCodeUnits(cast<Name>(plan.re));
             auto endOffset = f->second.offset;
             mPB.CreateKernelCall<FixedMatchSpansKernel>(minlgth, endOffset, matchEnd, spans);
             if (LLVM_UNLIKELY(codegen::EnableIllustrator)) {
@@ -3530,7 +3547,7 @@ void RE_PipelineBuilder::uniquePrefixSpans(const SpanPlan & plan, StreamSet * sp
     auto fp = mCtxt.mExternals.find(pfxName->getFullName());
     assert(fp != mCtxt.mExternals.end());
     StreamSet * const pfxStrm = fp->second.extStream;
-    const auto pfxLgth = fp->second.lgthRange.first;
+    const auto pfxLgth = externalCodeUnits(pfxName);
     const auto pfxOffset = fp->second.offset;
     RE * const split = plan.split;
     prepareExternals(split);
@@ -4756,7 +4773,7 @@ void RE_PipelineBuilder::alternativeStarts(const MatchStartsAlternative & a, Str
         auto fp = mCtxt.mExternals.find(pfxName->getFullName());
         assert(fp != mCtxt.mExternals.end());
         StreamSet * const pfxStrm = fp->second.extStream;
-        const int shift = fp->second.lgthRange.first - 1 + static_cast<int>(fp->second.offset);
+        const int shift = externalCodeUnits(pfxName) - 1 + static_cast<int>(fp->second.offset);
         StreamSet * const matchEnd = mPB.CreateStreamSet(1);
         compileMatchEnds(a.ends, matchEnd);
         StreamSet * const endsBack = uniquePrefixEndsBack(pfxStrm, matchEnd);

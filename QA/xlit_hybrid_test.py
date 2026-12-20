@@ -14,7 +14,10 @@
 #  that overlap both ways), string rules with runs (the run deleted), and
 #  rules with captures (selected with string rules; text replaced after a
 #  capture, inserted before and after one, the captured characters kept), with
-#  --lines.  The rule sets are applied
+#  --lines; and a capture of a set of strings of 1, 2 and 4 characters (1 to 7
+#  bytes), whose engine spans in the UTF-8 indexed mode took an alternative of
+#  fixed length (tʼːwa, 7 bytes) for its length in characters (5), and lost the
+#  t (am_FONIPA-am, U+135E for U+135D).  The rule sets are applied
 #  in turn as the groups of one transform (:: Null ; between them); with
 #  --extended-testing also each on its own, and also as a text.
 #
@@ -34,17 +37,21 @@ RULES = {
     "sequential": "ab → ξ ;\nbξ → 中 ;\nξa → d ;\nξ { c → ж ;\n",
     "runs": "aé+ → ж ;\nb ξ+ → 中 ;\nc → 😀 ;\n",
     "captures": "\\. a → ʔa ;\n([aé] ː?) ̯ } [aéξ] → $1 w ;\n(b+) y → ξ $1 中 ;\nx (d) → $1 😀 ;\n",
+    "spans": "$L = [{tʼ}{d͡ʒʼ}zʒ] ;\n($L) ːwa → $1 wa😀 ;\n(aː) → $1 中 ;\n",
 }
 ALPHABET = "abcdéqxyξж中😀 .̯ː"
-#  (By default, some of the rule sets chained, which keeps the test within its time.)
-DEFAULT = ("strings", "sequential", "captures")
+#  (Lines for "spans", whose texts the random lines seldom hold.)
+SPAN_LINES = ["tʼːwaː", "d͡ʒʼːwaː", "zːwaː ʒːwaːtʼːwa", "tʼːwːwaːz"]
+#  (By default, some of the rule sets chained, which keeps the test within its time;
+#  "spans" first, as "strings" deletes d.)
+DEFAULT = ("spans", "strings", "sequential", "captures")
 RULE_SETS = {"all": "\n:: Null ;\n".join(RULES[name] for name in DEFAULT)}
 
 
 def main():
     xlit = sys.argv[1]
     rnd = random.Random(7)
-    text = "\n".join("".join(rnd.choice(ALPHABET) for _ in range(rnd.randint(0, 40))) for _ in range(80)) + "\n"
+    text = "\n".join(["".join(rnd.choice(ALPHABET) for _ in range(rnd.randint(0, 40))) for _ in range(80)] + SPAN_LINES) + "\n"
     failures = 0
     with tempfile.TemporaryDirectory() as tmp:
         path = os.path.join(tmp, "input.txt")

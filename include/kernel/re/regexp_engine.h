@@ -888,6 +888,9 @@ protected:
     void prepareExternals(re::RE * re);
 
     void compileExternal(re::Name * name);
+    // The minimum length of a compiled external in code units, the positions of
+    // its stream (see externalCodeUnits).
+    int externalCodeUnits(re::Name * name) const;
 
     // The external X of a filtered repetition of an ends plan (see EndsPlan):
     // the ends of P R{lb-1,ub-1} E1 C, bounded by FilteredRepetitionKernel in

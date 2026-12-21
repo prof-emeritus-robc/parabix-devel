@@ -19,6 +19,10 @@ void CPUDriver::generateUncachedKernels() {
     mBackend->generateUncachedKernels();
 }
 
+void CPUDriver::waitForKernelDeclarations() {
+    mBackend->waitForKernelDeclarations();
+}
+
 void * CPUDriver::finalizeObject(kernel::Kernel * const pipeline) {
     return mBackend->finalizeObject(pipeline);
 }

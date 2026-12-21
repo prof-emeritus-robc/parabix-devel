@@ -47,6 +47,9 @@ for its output and for the pipeline. Its ctest entry,
    compile queue, but a cached kernel loads in tens of microseconds. So the
    prototype's cost lies in xlit's own work for each nested transform, or in
    the framework of a8bc19e0d; `xlit --time-phases` should place it (step 2).
+   Resolved (2026-12-20): the "warm" runs compiled again, from the two bugs
+   of the survey below; with both fixed, Latin-Hangul on ko-t-cs-fonipa takes
+   0.12 s warm nested and inline.
    Forty cold compiles of the same program (`-ForcePipelineRecompilation`,
    one and four threads) did not reproduce problem 1 either.
 6. *`CreatePipeline` takes the number of input and output streams at compile
@@ -134,8 +137,8 @@ ko-t-cs-fonipa, InterIndic-Bengali and every test file.
 
 Warm, a nested plan can cost more than the inline one: Latin-Hangul on the
 104 lines of ko-t-cs-fonipa takes 0.9 s nested against 0.12 s inline
-(Devanagari-Bengali: 0.10 s both). This may be problem 5; to be measured with
-`--time-phases`.
+(Devanagari-Bengali: 0.10 s both). This was problem 5: the second run
+compiled again (see the survey below); now 0.12 s both.
 
 Framework problems found with it, each reproduced with
 `tests/nested_pipeline_outputs -delete` (deletions in the nested pipeline,
@@ -200,13 +203,18 @@ four, as a nested pipeline with variable rates runs one segment at a time
 by two bugs that made the second run compile again: the UTF-8 compiler set
 the global `-InitialTest` while compiling a kernel, renaming the kernels made
 after it (fixed in `lib/ucd/utf/utf_compiler.cpp`), and a family kernel's
-name in a signature depends on whether it was compiled yet (open,
-`doc/known-bugs.md`).
+name in a pipeline's signature depended on whether the compile threads had
+declared the kernel yet (`Kernel::getFamilyName` includes its state flags; the
+pipeline builder now waits for the kernels it has queued,
+`BaseDriver::waitForKernelDeclarations`, before it lists the family calls).
+Measured again after both fixes on 10 transforms
+(`~/xlit-config-survey-2026-12-20-warm-sample`), the nested warm times equal
+the inline ones in both modes (ky-am 0.26 s against 7.68 s, Hani-Latn 1.49 s
+against 61.5 s, it-ja in Unicode mode 0.16 s against 1.29 s).
 
 ## Steps
 
-1. Fix the family names of signatures (`doc/known-bugs.md`), then measure the
-   warm times of the nested configurations again (problem 5), and the cost on
-   four threads of nested pipelines run one segment at a time.
+1. Measure the cost on four threads of nested pipelines run one segment at a
+   time.
 2. Decide how nested pipelines should declare their inputs (above), and fold
    what remains true into `doc/xlit.md` and the framework's documents.

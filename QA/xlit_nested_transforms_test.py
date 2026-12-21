@@ -21,6 +21,8 @@
 #  by the end of the bytes given to the nested pipeline (its LookAhead(3)
 #  input taken as met by the calling pipeline, which applies no lookahead to a
 #  Greedy input).
+#  A second nested run must compile nothing (the name of a family call in a
+#  pipeline's signature depended on whether its kernel was declared yet).
 #  By default only Devanagari-Bengali in UTF-8 mode, within the time of a test with a cold
 #  object cache (a cold nested compile of Latin-Hangul takes about 10 s); with
 #  --extended-testing, all four, then every file of the CLDR test data, in
@@ -91,6 +93,18 @@ def main():
                                  if (a[i] if i < len(a) else None) != (b[i] if i < len(b) else None))
                     print("FAIL: %s (%s mode): exit %d, %d lines differ from the inline plan %s" % (
                         name, mode, nested.returncode, differ, nested.stderr.decode("utf-8", "replace")[-300:]))
+                    failures += 1
+                    continue
+                # The second run finds every kernel and pipeline in the cache (a
+                # family call's name in a pipeline's signature depended on whether
+                # the compile threads had declared the kernel yet: the top-level
+                # pipeline was compiled again).
+                again = subprocess.run([xlit, cache, "-VerifyIR", "-trace-object-cache", "--nested-transforms"]
+                                       + flags + [name, path], capture_output=True)
+                wrote = [l for l in again.stderr.decode("utf-8", "replace").split("\n") if l.startswith("Wrote")]
+                if again.returncode != 0 or again.stdout != inline.stdout or wrote:
+                    print("FAIL: %s (%s mode): the second nested run exits with %d, compiles %d objects again: %s" % (
+                        name, mode, again.returncode, len(wrote), "; ".join(wrote[:3])))
                     failures += 1
     print("%d runs (%d transforms, %d modes): %d failed" % (runs, len(cases), len(modes), failures))
     return 1 if failures else 0

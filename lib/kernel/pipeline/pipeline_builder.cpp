@@ -337,6 +337,13 @@ Kernel * PipelineBuilder::makeKernel() {
         }
 
         if (numOfNestedKernelFamilyCalls) {
+            // The family names include whether the kernels have state, known only
+            // once they are declared (Kernel::getFamilyName): without the wait, the
+            // signature depended on whether the compile threads had declared them
+            // yet, and the pipeline could be cached under the name of a stateless
+            // family (xlit --nested-transforms compiled its top-level pipeline again
+            // on the second run).
+            mDriver.waitForKernelDeclarations();
             sig << '\n';
             mTarget->recursivelyListFamilyKernels(sig);
         }
@@ -687,6 +694,11 @@ Kernel * OptimizationBranchBuilder::makeKernel() {
     mAllZeroBranch->setExternallySynchronized(true);
     Kernel * const allZero = mAllZeroBranch->makeKernel();
     if (allZero) mDriver.addKernel(allZero);
+
+    // (The family names of the branches depend on their state types, known once
+    // they are declared: see PipelineBuilder::makeKernel.)
+    mDriver.generateUncachedKernels();
+    mDriver.waitForKernelDeclarations();
 
     std::string name;
     raw_string_ostream out(name);

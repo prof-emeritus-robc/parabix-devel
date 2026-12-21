@@ -30,6 +30,8 @@ public:
 
     void generateUncachedKernels() override;
 
+    void waitForKernelDeclarations() override;
+
     void * finalizeObject(kernel::Kernel * const pk) override;
 
     llvm::Function * LinkFunction(llvm::StringRef unmangledName, llvm::FunctionType * functionType, void * functionPointer) override;

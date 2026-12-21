@@ -19,6 +19,10 @@ public:
 
     virtual void generateUncachedKernels() = 0;
 
+    // (See BaseDriver::waitForKernelDeclarations; a backend that declares the
+    // kernels within generateUncachedKernels need not wait.)
+    virtual void waitForKernelDeclarations() {}
+
     virtual void * finalizeObject(kernel::Kernel * pipeline) = 0;
 
     virtual llvm::Function * LinkFunction(llvm::StringRef unmangledName, llvm::FunctionType * functionType, void * functionPointer) = 0;

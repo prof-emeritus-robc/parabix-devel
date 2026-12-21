@@ -42,6 +42,12 @@ public:
 
     virtual void generateUncachedKernels() = 0;
 
+    // Waits until the kernels given to generateUncachedKernels are declared
+    // (loaded from the cache or their state types constructed), so that their
+    // state types are known: a family call's name in the signature of the
+    // pipeline calling it depends on them (Kernel::getFamilyName).
+    virtual void waitForKernelDeclarations() {}
+
     virtual void * finalizeObject(kernel::Kernel * pipeline) = 0;
 
     virtual ~BaseDriver();

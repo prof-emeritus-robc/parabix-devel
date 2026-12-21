@@ -43,23 +43,6 @@ An entry is removed when its bug is fixed; the fixing commit says so.
   bytes of the test's input (`-deferred-input` gives the right output).
   *Last confirmed:* 2026-12-20, build23.
 
-- **A family kernel's name in a pipeline's signature depends on whether it was
-  compiled yet.** `Kernel::getFamilyName` (`lib/kernel/core/kernel.cpp`), which
-  lists a family call in the signature of the pipeline calling it, includes
-  whether the kernel has shared and thread-local state types, and these are
-  known only once the kernel is generated or loaded from the cache. A
-  signature made earlier says it has none. The pipeline's code does depend on
-  them (`addFamilyKernelProperties`), so its cache entry may be filed under the
-  name of a stateless family; and the name of a pipeline made while compile
-  threads are at work depends on their timing. With `xlit --nested-transforms`
-  (UTF-8 mode), whose nested pipelines are compiled before the calling one is
-  made, a cold run names the top-level pipeline after the `RE_Kernel` family
-  calls without state, and the next run, which loads them, with it: the second
-  run compiles the top-level pipeline again. Reproduction: `xlit
-  -object-cache-dir=<empty> -trace-object-cache --nested-transforms ky-am
-  QA/xlit/TestData/corpora/pool-ky.txt.line`, twice (the second writes a cache
-  file, the third none). *Last confirmed:* 2026-12-20, build23.
-
 ## Pablo
 
 - **`While` loops cannot recompute their state** (issue

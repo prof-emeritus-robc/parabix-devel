@@ -786,6 +786,11 @@ public:
         WorkQueue.pushTask(level, S);
     }
 
+    // Waits until every task queued is done (the worker pool keeps running).
+    void waitForQueuedTasks() {
+        WorkQueue.waitForDrain();
+    }
+
     void * waitUntilCompleted(Kernel * const Target) {
 
         // Drain currently-pending work but leave the worker pool running: this may be
@@ -1800,6 +1805,10 @@ void OrcJITBackend::generateUncachedKernels() {
 
     mDriver.mUncachedKernel.clear();
 
+}
+
+void OrcJITBackend::waitForKernelDeclarations() {
+    mCPUDriverCompiler->waitForQueuedTasks();
 }
 
 void * OrcJITBackend::finalizeObject(kernel::Kernel * const pk) {

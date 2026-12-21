@@ -219,6 +219,7 @@ against 61.5 s, it-ja in Unicode mode 0.16 s against 1.29 s).
 ## Steps
 
 1. Measure the cost on four threads of nested pipelines run one segment at a
-   time.
+   time. Done (2026-12-21): `doc/working/nested-transforms-summary.md`, with
+   the compile and run-time issues behind the remaining costs.
 2. Decide how nested pipelines should declare their inputs (above), and fold
    what remains true into `doc/xlit.md` and the framework's documents.

@@ -207,6 +207,10 @@ name in a pipeline's signature depended on whether the compile threads had
 declared the kernel yet (`Kernel::getFamilyName` includes its state flags; the
 pipeline builder now waits for the kernels it has queued,
 `BaseDriver::waitForKernelDeclarations`, before it lists the family calls).
+The wait costs no measurable cold time: the compile threads do the same work,
+and the main thread would wait for it later anyway (A/B on cold compiles,
+alternated, 2 or 3 runs each: medians within ±4% on 7 xlit cases and 1.02 on
+greptest, outputs identical; `~/family-wait-ab-2026-12-20`).
 Measured again after both fixes on 10 transforms
 (`~/xlit-config-survey-2026-12-20-warm-sample`), the nested warm times equal
 the inline ones in both modes (ky-am 0.26 s against 7.68 s, Hani-Latn 1.49 s

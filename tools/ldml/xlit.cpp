@@ -884,12 +884,20 @@ public:
         const ldml::TransformRule * transform = nullptr;
         ldml::ShapeGroupPlan plan;
         //  The passes as prepared for the engine, and their failures; a
-        //  character map planned as rules (see ldml::planTransform).
+        //  character map planned as rules (see ldml::planTransform).  Outside
+        //  a filter, a pass is prepared with the mode the engine chooses for
+        //  it (on a source of UTF-8: byte mode, or the UTF-8 indexed mode, or
+        //  full Unicode indexing), with full Unicode indexing only where the
+        //  engine does not accept it on UTF-8 otherwise (see
+        //  TransformAnalyzer::shapeGroups).
         std::vector<PreparedSearchReplace> prepared;
         std::vector<std::vector<PreconditionFailure>> failures;
-        //  What the engine does not support for the passes within a filter,
-        //  where the text of their matches is restricted to it (see
-        //  RE_context::textMask and textMaskFailures).
+        //  The passes as prepared within a filter, with full Unicode indexing
+        //  (which the engine requires for a text mask on a source of UTF-8,
+        //  see RE_context::textMask), and what the engine does not support
+        //  for them there, where the text of their matches is restricted to
+        //  the filter (see textMaskFailures).
+        std::vector<PreparedSearchReplace> preparedInFilter;
         std::vector<std::vector<PreconditionFailure>> failuresInFilter;
         bool appliesInFilter() const {
             for (const auto & fs : failuresInFilter) if (!fs.empty()) return false;
@@ -1126,6 +1134,7 @@ std::vector<TransformAnalyzer::ShapeStep> TransformAnalyzer::shapeGroups(const l
         for (const ldml::ShapePass & p : step.plan.passes) {
             if (p.map) {
                 step.prepared.emplace_back();
+                step.preparedInFilter.emplace_back();
                 std::vector<ldml::Rule *> rules;
                 for (const ldml::ConversionRule * r : p.rules) rules.push_back(const_cast<ldml::ConversionRule *>(r));
                 step.maps.push_back(ldml::planTransform(rules));
@@ -1137,12 +1146,19 @@ std::vector<TransformAnalyzer::ShapeStep> TransformAnalyzer::shapeGroups(const l
                 }
                 continue;
             }
+            //  (Without reversal: the regions of xlit are matched forward.)
             RE_ModeOptions opts;
-            opts.forceUnicodeIndexing = true;
             opts.reversal = false;
-            step.prepared.push_back(prepareSearchReplace(p.search, p.replacement, opts));
+            opts.forceUnicodeIndexing = true;
+            step.preparedInFilter.push_back(prepareSearchReplace(p.search, p.replacement, opts));
+            step.failuresInFilter.push_back(textMaskFailures(step.preparedInFilter.back()));
+            opts.forceUnicodeIndexing = false;
+            PreparedSearchReplace own = prepareSearchReplace(p.search, p.replacement, opts);
+            if ((own.search.mode.indexAlphabet != &cc::Unicode) && !checkPreconditions(own, &cc::UTF8).empty()) {
+                own = step.preparedInFilter.back();
+            }
+            step.prepared.push_back(own);
             step.failures.push_back(checkPreconditions(step.prepared.back(), &cc::Unicode));
-            step.failuresInFilter.push_back(textMaskFailures(step.prepared.back()));
             step.maps.emplace_back();
         }
         std::vector<ldml::Rule *> markRules;
@@ -1283,8 +1299,11 @@ static bool printShapeStep(const TransformAnalyzer::ShapeStep & step) {
         toolio::out() << "      search: " << (search.empty() ? "(no syntax: " + reason + ")" : search) << "\n";
         toolio::out() << "      replacement: " << ldml::replacementSyntax(p.replacement) << "\n";
         const std::vector<PreconditionFailure> & failures = step.failures[i];
+        const RE_Mode & mode = step.prepared[i].search.mode;
+        const char * const modeName = (mode.indexAlphabet == &cc::Unicode) ? "Unicode indexed"
+                                    : (mode.lengthAlphabet == &cc::UTF8) ? "byte" : "UTF-8 indexed";
         if (failures.empty()) {
-            toolio::out() << "      engine: accepted\n";
+            toolio::out() << "      engine: accepted (on UTF-8, " << modeName << ")\n";
         } else {
             all = false;
             for (const PreconditionFailure & f : failures) toolio::out() << "      engine: not accepted: " << f.reason << "\n";
@@ -17821,7 +17840,7 @@ static std::string shapesInFilterProblem(const ldml::TransformRegistry & registr
             if (step.plan.passes[i].map) continue;
             const std::string pass = "pass " + std::to_string(i + 1) + ", " + step.plan.passes[i].shape + ": ";
             if (!step.failuresInFilter[i].empty()) return pass + step.failuresInFilter[i].front().reason;
-            if (step.prepared[i].search.mode.indexAlphabet != &cc::Unicode) return pass + "without full Unicode indexing";
+            if (step.preparedInFilter[i].search.mode.indexAlphabet != &cc::Unicode) return pass + "without full Unicode indexing";
         }
         return "";
     };
@@ -17986,8 +18005,9 @@ StreamSet * UTF8PipelineBuilder::applyShapeGroups(const TransformAnalyzer::Shape
 //  The passes of a conversion group planned by shapes (as by RulePipelineBuilder::
 //  applyShapeStep), in UTF-8 mode:
 //    - Outside filters, a pass the engine matches with full Unicode indexing
-//      (every pass with a reference to a capture, and every pass as prepared
-//      now, see TransformAnalyzer::shapeGroups) needs the codepoints: each run
+//      (a pass with a reference to a capture, or one the engine does not
+//      accept on UTF-8 otherwise, see TransformAnalyzer::shapeGroups) needs
+//      the codepoints: each run
 //      of such passes is applied to the codepoints decoded once, as in Unicode
 //      mode, and the result encoded to UTF-8 once.
 //    - Within a filter (or the regions), each pass is a search and replace of
@@ -18024,7 +18044,7 @@ StreamSet * UTF8PipelineBuilder::applyShapeStep(const TransformAnalyzer::ShapeSt
             RE_PipelineBuilder engine(mP, context);
             StreamSet * const result = mP.CreateStreamSet(8);
             PositionMap positions;
-            engine.searchReplaceCodeUnitsPipeline(step.prepared[i], result, &positions);
+            engine.searchReplaceCodeUnitsPipeline(step.preparedInFilter[i], result, &positions);
             mMasks.keepInStep(positions);
             Basis = result;
         } else if (step.prepared[i].search.mode.indexAlphabet == &cc::Unicode) {
@@ -19713,7 +19733,7 @@ StreamSet * RulePipelineBuilder::applyShapeStep(const TransformAnalyzer::ShapeSt
             //  (Every match lies within each mask: the text the engine inserts is
             //  within them.  The masks kept in step by its position map.)
             PositionMap positions;
-            engine.searchReplaceCodeUnitsPipeline(step.prepared[i], result, &positions);
+            engine.searchReplaceCodeUnitsPipeline(step.preparedInFilter[i], result, &positions);
             mMasks.keepInStep(positions);
         }
         if (ShapePhaseBoundaries) mP.InsertPhaseBoundary();

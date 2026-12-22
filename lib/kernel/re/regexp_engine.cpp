@@ -1129,7 +1129,11 @@ struct ByteModeLookaheads : public RE_Validator {
     bool validateAssertion(const Assertion * a) override {
         if (a->getKind() == Assertion::Kind::LookAhead) {
             const auto range = getLengthRange(a->getAsserted(), &cc::Unicode);
-            if ((range.first != range.second) && !hasUniquePrefix(toUTF8(a->getAsserted()))) {
+            // (A prefix unique before a bounded suffix also gives the starts
+            // in code units, see LookAheadNamer.)
+            unsigned prefixEnd, suffixStart;
+            if ((range.first != range.second) && !hasUniquePrefix(toUTF8(a->getAsserted())) &&
+                    !parsePrefixBeforeSuffix(toUTF8(a->getAsserted()), &cc::UTF8, false, true, prefixEnd, suffixStart)) {
                 return false;
             }
         }
@@ -1363,6 +1367,9 @@ static bool byteUniquePrefixStarts(RE * re);
 // Whether the starts of the matches of an RE (in UTF-8 code units) are found
 // by its filtered repetition (see startsStrategy).
 static bool byteFilteredRepetitionStarts(RE * re, bool reversal);
+// Whether the starts of the matches of an RE (in UTF-8 code units) are found
+// by a prefix unique before a bounded suffix (see startsStrategy).
+static bool bytePrefixBeforeSuffixStarts(RE * re);
 
 // Whether some spans of the matches of an RE are partial in byte mode (see
 // planMatchSpans).
@@ -1458,6 +1465,7 @@ static RE_Mode determineMode(RE * re, const RE_ModeOptions & opts, std::string &
             } else if ((range.first != range.second) &&
                     !lengthClasses(expandBoundedReps(toUTF8(a), &cc::UTF8), &cc::UTF8, LengthClassLimit, classes) &&
                     !((opts.goal == RE_Goal::MatchStarts) && byteUniquePrefixStarts(toUTF8(a))) &&
+                    !((opts.goal == RE_Goal::MatchStarts) && bytePrefixBeforeSuffixStarts(toUTF8(a))) &&
                     !byteFilteredRepetitionStarts(toUTF8(a), opts.reversal)) {
                 exclude("the starts of its matches are needed, and an alternative has no strategy for them "
                         "in code units");
@@ -2414,6 +2422,15 @@ struct SpanPlan;
 // repetition, and the plan (see planFilteredRepetitionSpans).
 static bool planFilteredRepetitionSpans(RE * re, const cc::Alphabet * codeUnitAlphabet, bool reversal,
                                         SpanPlan & plan, std::string & why);
+// Whether P Y S has spans (and starts) found from the ends of P Y, P unique in
+// P Y (see parsePrefixBeforeSuffix), and the plan (fixedUnits: P of a fixed
+// length in code units also in the UTF-8 indexed mode, for starts).
+static bool planPrefixBeforeSuffixSpans(RE * re, const cc::Alphabet * codeUnitAlphabet, bool indexed,
+                                        SpanPlan & plan, std::string & why, bool fixedUnits);
+// The note and the decisions within a plan of a prefix unique before the
+// suffix (see spanDecision).
+static void prefixBeforeSuffixParts(const SpanPlan & plan, const cc::Alphabet * codeUnitAlphabet,
+                                    const cc::Alphabet * indexingAlphabet, RE_Decision & d);
 // The decisions within a filtered repetition plan (see spanDecision).
 static void filteredRepetitionParts(const SpanPlan & plan, const cc::Alphabet * codeUnitAlphabet,
                                     const cc::Alphabet * indexingAlphabet, std::vector<RE_Decision> & parts);
@@ -2432,7 +2449,10 @@ static void filteredRepetitionParts(const SpanPlan & plan, const cc::Alphabet * 
 //                 (see filteredRepetitionStarts).
 //   UnicodeIndexed: (the UTF-8 indexed mode) named for it (LAuni_, see
 //                 unicodeIndexedStarts).
-enum class LookaheadStrategy {Reversal, FixedLength, UniquePrefix, Chain, FilteredRepetition, UnicodeIndexed};
+//   PrefixBeforeSuffix: named for it (LApys_, see LookAheadNamer): P Y S, P
+//                 unique in P Y (see prefixBeforeSuffixStarts).
+enum class LookaheadStrategy {Reversal, FixedLength, UniquePrefix, Chain, FilteredRepetition, UnicodeIndexed,
+                              PrefixBeforeSuffix};
 
 struct LookaheadPlan {
     Name * name = nullptr;
@@ -2444,7 +2464,7 @@ struct LookaheadPlan {
     Name * prefixName = nullptr;                // UniquePrefix
     std::vector<LookaheadSegment> segments;     // Chain
     std::vector<CodeUnitChainStep> codeUnitSteps;   // Chain, on the code units (the UTF-8 indexed mode)
-    std::shared_ptr<SpanPlan> filtered;         // FilteredRepetition
+    std::shared_ptr<SpanPlan> filtered;         // FilteredRepetition, PrefixBeforeSuffix (its plan)
     // Why the strategy does not apply (a chain that does not parse), if so.
     std::string unsupported;
     std::vector<std::string> rejected;
@@ -2483,6 +2503,20 @@ static LookaheadPlan planLookaheadDefinition(Name * n, const cc::Alphabet * leng
         plan.rejected.push_back("fixed length: of lengths " + lengths);
         plan.rejected.push_back("a unique prefix or a lookahead chain (see ReversedLookaheadNamer)");
         return plan;  // (a filtered repetition is tried first, see planLookahead)
+    }
+    if (n->getFullName().compare(0, LookaheadPrefixSuffixPrefix.size(), LookaheadPrefixSuffixPrefix) == 0) {
+        plan.strategy = LookaheadStrategy::PrefixBeforeSuffix;
+        plan.rejected.push_back("fixed length: of lengths " + lengths);
+        plan.rejected.push_back("a unique prefix: none of a fixed length");
+        auto pys = std::make_shared<SpanPlan>();
+        const bool indexed = (lengthAlphabet == &cc::Unicode) && (codeUnitAlphabet == &cc::UTF8);
+        std::string why;
+        if (planPrefixBeforeSuffixSpans(plan.asserted, codeUnitAlphabet, indexed, *pys, why, true)) {
+            plan.filtered = pys;
+        } else {
+            plan.unsupported = "a prefix unique before the suffix: " + why;
+        }
+        return plan;
     }
     if ((n->getFullName().compare(0, CodeUnitChainPrefix.size(), CodeUnitChainPrefix) == 0) &&
             parseCodeUnitChain(plan.asserted, plan.codeUnitSteps)) {
@@ -3338,6 +3372,7 @@ static const char * lookaheadStrategyName(LookaheadStrategy s) {
         case LookaheadStrategy::Chain: return "a lookahead chain";
         case LookaheadStrategy::FilteredRepetition: return "a filtered repetition";
         case LookaheadStrategy::UnicodeIndexed: return "with full Unicode indexing, by a pipeline of its own";
+        case LookaheadStrategy::PrefixBeforeSuffix: return "a prefix unique before the suffix";
     }
     return "";
 }
@@ -3359,6 +3394,8 @@ static RE_Decision lookaheadDecision(const LookaheadPlan & plan, const cc::Alpha
         d.parts.push_back(endsDecision(ends, codeUnitAlphabet, indexingAlphabet));
     } else if (plan.strategy == LookaheadStrategy::FilteredRepetition) {
         filteredRepetitionParts(*plan.filtered, codeUnitAlphabet, indexingAlphabet, d.parts);
+    } else if ((plan.strategy == LookaheadStrategy::PrefixBeforeSuffix) && plan.filtered) {
+        prefixBeforeSuffixParts(*plan.filtered, codeUnitAlphabet, indexingAlphabet, d);
     }
     return d;
 }
@@ -3481,6 +3518,13 @@ RE_PipelineBuilder::MatchStarts RE_PipelineBuilder::lookaheadStarts(const Lookah
         prepareExternals(re);
         StreamSet * const starts = mPB.CreateStreamSet(1);
         filteredRepetitionStarts(*plan.filtered, starts);
+        return MatchStarts{starts, 1};
+    }
+    if (plan.strategy == LookaheadStrategy::PrefixBeforeSuffix) {
+        // Marked at the first code units of the matches (P is of a fixed
+        // length in code units).
+        StreamSet * const starts = mPB.CreateStreamSet(1);
+        prefixBeforeSuffixStarts(*plan.filtered, starts);
         return MatchStarts{starts, 1};
     }
     Name * const prefName = plan.prefixName;
@@ -4091,17 +4135,10 @@ void RE_PipelineBuilder::uniquePrefixSpans(const SpanPlan & plan, StreamSet * sp
     mPB.CreateKernelCall<LongestSpan>(pfxLgth + pfxOffset - 1, endOffset, pfxStrm, endBack, matchEnd, spans, atPrefix);
 }
 
-void RE_PipelineBuilder::prefixBeforeSuffixSpans(const SpanPlan & plan, StreamSet * spans) {
-    Name * const pfxName = plan.prefixName;
-    compileExternal(pfxName);
-    auto fp = mCtxt.mExternals.find(pfxName->getFullName());
-    assert(fp != mCtxt.mExternals.end());
-    StreamSet * const pfxStrm = fp->second.extStream;
-    const auto pfxLgth = externalCodeUnits(pfxName);
-    const auto pfxOffset = fp->second.offset;
+StreamSet * RE_PipelineBuilder::prefixYEnds(const SpanPlan & plan, std::vector<StreamSet *> * suffixSpans) {
     // The ends of P Y in the matches, at their last code units: the ends of
-    // P Y S_k shifted back by k, with the spans of the S_k after them.
-    std::vector<StreamSet *> yEnds, allSpans;
+    // P Y S_k shifted back by k (with the spans of the S_k after them).
+    std::vector<StreamSet *> yEnds;
     for (const auto & c : plan.suffixClasses) {
         prepareExternals(c.second.first);
         StreamSet * const xsEnds = mPB.CreateStreamSet(1);
@@ -4113,15 +4150,28 @@ void RE_PipelineBuilder::prefixBeforeSuffixSpans(const SpanPlan & plan, StreamSe
         StreamSet * const back = mPB.CreateStreamSet(1);
         mPB.CreateKernelCall<ShiftBack>(xsEnds, back, c.first);
         yEnds.push_back(back);
-        StreamSet * const span = mPB.CreateStreamSet(1);
-        mPB.CreateKernelCall<FixedMatchSpansKernel>(c.first, 0, xsEnds, span);
-        allSpans.push_back(span);
+        if (suffixSpans) {
+            StreamSet * const span = mPB.CreateStreamSet(1);
+            mPB.CreateKernelCall<FixedMatchSpansKernel>(c.first, 0, xsEnds, span);
+            suffixSpans->push_back(span);
+        }
     }
-    StreamSet * yEnd = yEnds.front();
-    if (yEnds.size() > 1) {
-        yEnd = mPB.CreateStreamSet(1);
-        mPB.CreateKernelCall<StreamsMerge>(yEnds, yEnd);
-    }
+    if (yEnds.size() == 1) return yEnds.front();
+    StreamSet * const yEnd = mPB.CreateStreamSet(1);
+    mPB.CreateKernelCall<StreamsMerge>(yEnds, yEnd);
+    return yEnd;
+}
+
+void RE_PipelineBuilder::prefixBeforeSuffixSpans(const SpanPlan & plan, StreamSet * spans) {
+    Name * const pfxName = plan.prefixName;
+    compileExternal(pfxName);
+    auto fp = mCtxt.mExternals.find(pfxName->getFullName());
+    assert(fp != mCtxt.mExternals.end());
+    StreamSet * const pfxStrm = fp->second.extStream;
+    const auto pfxLgth = externalCodeUnits(pfxName);
+    const auto pfxOffset = fp->second.offset;
+    std::vector<StreamSet *> allSpans;
+    StreamSet * const yEnd = prefixYEnds(plan, &allSpans);
     // P ends nowhere in a match after its own P, up to the end of Y, and Y
     // is not empty: each end of P Y is shifted back to an end of P Y of the
     // same P, or to that P.
@@ -4136,6 +4186,23 @@ void RE_PipelineBuilder::prefixBeforeSuffixSpans(const SpanPlan & plan, StreamSe
     if (allSpans.empty()) return;
     allSpans.push_back(pySpan);
     mPB.CreateKernelCall<StreamsMerge>(allSpans, spans);
+}
+
+void RE_PipelineBuilder::prefixBeforeSuffixStarts(const SpanPlan & plan, StreamSet * starts) {
+    Name * const pfxName = plan.prefixName;
+    compileExternal(pfxName);
+    auto fp = mCtxt.mExternals.find(pfxName->getFullName());
+    assert(fp != mCtxt.mExternals.end());
+    StreamSet * const pfxStrm = fp->second.extStream;
+    // (P is of a fixed length in code units, see planPrefixBeforeSuffixSpans.)
+    const int shift = externalCodeUnits(pfxName) - 1 + static_cast<int>(fp->second.offset);
+    // The matches of P reached from the ends of P Y begin the matches.
+    StreamSet * const endBack = uniquePrefixEndsBack(pfxStrm, prefixYEnds(plan, nullptr));
+    StreamSet * const atPrefix = (shift <= 0) ? starts : mPB.CreateStreamSet(1);
+    AndCombine(mPB, pfxStrm, endBack, atPrefix);
+    if (shift > 0) {
+        mPB.CreateKernelCall<ShiftBack>(atPrefix, starts, shift);
+    }
 }
 
 void RE_PipelineBuilder::filteredRepetitionStarts(const SpanPlan & plan, StreamSet * starts) {
@@ -4750,7 +4817,10 @@ void RE_PipelineBuilder::chainSpans(RE * re, StreamSet * spans) {
 //   FilteredRepetition: P R{m,n} S with R filtered (planFilteredRepetitionSpans):
 //                 the classes of P E1 C ending at the first occurrences of C
 //                 in the matches (filteredRepetitionStarts), shifted back.
-enum class StartsStrategy {FixedLength, UniquePrefix, LengthClasses, FilteredRepetition, Chain};
+//   PrefixBeforeSuffix: P Y S, P unique in P Y (parsePrefixBeforeSuffix):
+//                 the matches of P reached from the ends of P Y
+//                 (prefixBeforeSuffixStarts), shifted back.
+enum class StartsStrategy {FixedLength, UniquePrefix, LengthClasses, FilteredRepetition, PrefixBeforeSuffix, Chain};
 
 struct MatchStartsAlternative {
     RE * re = nullptr;
@@ -4761,7 +4831,7 @@ struct MatchStartsAlternative {
     Name * prefixName = nullptr;        // UniquePrefix
     std::map<int, RE *> classes;        // LengthClasses: by length
     ChainForm chain;                    // Chain
-    std::shared_ptr<SpanPlan> filtered; // FilteredRepetition
+    std::shared_ptr<SpanPlan> filtered; // FilteredRepetition, PrefixBeforeSuffix (its plan)
     // The ends of the matches: of the RE (FixedLength), of the prefix name
     // with the suffix (UniquePrefix), of each class (LengthClasses).
     EndsPlan ends;
@@ -4834,6 +4904,17 @@ static bool startsStrategy(RE * re, const cc::Alphabet * lengthAlphabet, const c
         return true;
     }
     if (!isFiltered) a.rejected.push_back("a filtered repetition: " + why);
+    // (Before a lookahead chain, which needs Unicode code units, and a
+    // filtered repetition by region reversal.)
+    auto pys = std::make_shared<SpanPlan>();
+    const bool indexed = (lengthAlphabet == &cc::Unicode) && (codeUnitAlphabet == &cc::UTF8);
+    if (planPrefixBeforeSuffixSpans(re, codeUnitAlphabet, indexed, *pys, why, true)) {
+        a.strategy = StartsStrategy::PrefixBeforeSuffix;
+        a.filtered = pys;
+        if (byReversal) a.rejected.push_back("a filtered repetition: tried after a prefix unique before the suffix (unbounded, by region reversal)");
+        return true;
+    }
+    a.rejected.push_back("a prefix unique before the suffix: " + why);
     if (codeUnitAlphabet != &cc::Unicode) {
         a.rejected.push_back("a lookahead chain: requires Unicode code units (full Unicode indexing)");
     } else if (parseChainForm(re, lengthAlphabet, a.chain)) {
@@ -4854,6 +4935,11 @@ static bool startsStrategy(RE * re, const cc::Alphabet * lengthAlphabet, const c
 static bool byteUniquePrefixStarts(RE * re) {
     MatchStartsAlternative a;
     return startsStrategy(re, &cc::UTF8, &cc::UTF8, false, a) && (a.strategy == StartsStrategy::UniquePrefix);
+}
+
+static bool bytePrefixBeforeSuffixStarts(RE * re) {
+    MatchStartsAlternative a;
+    return startsStrategy(re, &cc::UTF8, &cc::UTF8, false, a) && (a.strategy == StartsStrategy::PrefixBeforeSuffix);
 }
 
 static bool byteFilteredRepetitionStarts(RE * re, bool reversal) {
@@ -4925,6 +5011,7 @@ static const char * startsStrategyName(StartsStrategy s) {
         case StartsStrategy::LengthClasses: return "length classes";
         case StartsStrategy::Chain: return "a lookahead chain";
         case StartsStrategy::FilteredRepetition: return "a filtered repetition";
+        case StartsStrategy::PrefixBeforeSuffix: return "a prefix unique before the suffix";
     }
     return "";
 }
@@ -4952,6 +5039,8 @@ static std::vector<RE_Decision> startsDecisions(const std::vector<MatchStartsAlt
             }
         } else if (a.strategy == StartsStrategy::FilteredRepetition) {
             filteredRepetitionParts(*a.filtered, codeUnitAlphabet, indexingAlphabet, d.parts);
+        } else if (a.strategy == StartsStrategy::PrefixBeforeSuffix) {
+            prefixBeforeSuffixParts(*a.filtered, codeUnitAlphabet, indexingAlphabet, d);
         }
         decisions.push_back(std::move(d));
     }
@@ -5392,6 +5481,8 @@ void RE_PipelineBuilder::alternativeStarts(const MatchStartsAlternative & a, Str
     } else if (a.strategy == StartsStrategy::FilteredRepetition) {
         prepareExternals(a.re);
         filteredRepetitionStarts(*a.filtered, out);
+    } else if (a.strategy == StartsStrategy::PrefixBeforeSuffix) {
+        prefixBeforeSuffixStarts(*a.filtered, out);
     } else {
         std::vector<ChainStepStreams> rec;
         std::vector<ChainCoverage::Final> finalSteps;
@@ -5653,6 +5744,15 @@ static bool planFilteredRepetitionSpans(RE * re, const cc::Alphabet * codeUnitAl
     return true;
 }
 
+static void prefixBeforeSuffixParts(const SpanPlan & plan, const cc::Alphabet * codeUnitAlphabet,
+                                    const cc::Alphabet * indexingAlphabet, RE_Decision & d) {
+    d.note = "P = " + Printer_RE::PrintRE(plan.prefixName->getDefinition()) + ", Y = " + Printer_RE::PrintRE(plan.split);
+    for (const auto & c : plan.suffixClasses) {
+        d.parts.push_back(endsDecision(c.second.second, codeUnitAlphabet, indexingAlphabet,
+                                       "ends of P Y S of suffix length " + std::to_string(c.first)));
+    }
+}
+
 static void filteredRepetitionParts(const SpanPlan & plan, const cc::Alphabet * codeUnitAlphabet,
                                     const cc::Alphabet * indexingAlphabet, std::vector<RE_Decision> & parts) {
     parts.push_back(endsDecision(plan.ends, codeUnitAlphabet, indexingAlphabet));
@@ -5706,75 +5806,26 @@ static LookaheadPlan planLookahead(Name * n, const cc::Alphabet * lengthAlphabet
 // The split chosen: for each prefix of classes, the shortest Y with a
 // bounded suffix.
 static bool planPrefixBeforeSuffixSpans(RE * re, const cc::Alphabet * codeUnitAlphabet, bool indexed,
-                                        SpanPlan & plan, std::string & why) {
-    Seq * const seq = dyn_cast<Seq>(re);
-    if ((seq == nullptr) || (seq->size() < 2)) {
-        why = "not a sequence";
-        return false;
+                                        SpanPlan & plan, std::string & why, bool fixedUnits) {
+    unsigned i = 0, j = 0;
+    if (!parsePrefixBeforeSuffix(re, codeUnitAlphabet, indexed, fixedUnits, i, j, &why)) return false;
+    Seq * const seq = cast<Seq>(re);
+    LengthClasses suffixClasses;
+    lengthClasses(makeSeq(seq->begin() + j, seq->end()), codeUnitAlphabet, LengthClassLimit, suffixClasses);
+    std::map<int, std::pair<RE *, EndsPlan>> classes;
+    for (const auto & c : suffixClasses) {
+        std::vector<RE *> items(seq->begin(), seq->begin() + j);
+        items.push_back(c.second);
+        RE * const xs = makeSeq(items.begin(), items.end());
+        classes.emplace(c.first, std::make_pair(xs, planEnds(xs, codeUnitAlphabet)));
     }
-    const unsigned size = seq->size();
-    // The longest bounded suffix: from item first on.
-    unsigned first = size;
-    while (first > 1) {
-        LengthClasses c;
-        if (!lengthClasses(makeSeq(seq->begin() + first - 1, seq->end()), codeUnitAlphabet, LengthClassLimit, c)) break;
-        first--;
-    }
-    std::vector<CC *> prefixCCs;
-    for (unsigned i = 1; i < size; i++) {
-        CC * const cc = resolveCharClass((*seq)[i - 1]);
-        if (cc == nullptr) {
-            why = prefixCCs.empty() ? "it does not begin with a class" : "no prefix of classes is unique before the suffix";
-            return false;
-        }
-        prefixCCs.push_back(cc);
-        RE * const prefix = makeSeq(seq->begin(), seq->begin() + i);
-        const auto pfxUnits = getLengthRange(prefix, codeUnitAlphabet);
-        if ((pfxUnits.first != pfxUnits.second) && !(indexed && (i == 1))) {
-            why = "no prefix of classes of a fixed length in code units is unique before the suffix";
-            return false;
-        }
-        // The shortest nonempty Y after the prefix with a bounded suffix.
-        unsigned j = std::max(first, i + 1);
-        while ((j < size) && (getLengthRange(makeSeq(seq->begin() + i, seq->begin() + j), codeUnitAlphabet).first == 0)) j++;
-        if (getLengthRange(makeSeq(seq->begin() + i, seq->begin() + j), codeUnitAlphabet).first == 0) continue;
-        if (indexed) {
-            // In the UTF-8 indexed mode (an RE of UTF-8 code units), the
-            // prefix ends with a character: Y begins with no continuation byte.
-            CC * const yFirst = firstCharClass(makeSeq(seq->begin() + i, seq->begin() + j));
-            if ((yFirst == nullptr) ||
-                ((yFirst->getAlphabet() == &cc::UTF8) && !intersectCC(yFirst, makeCC(0x80, 0xBF, &cc::UTF8))->empty())) {
-                continue;
-            }
-        }
-        if (CC_Sequence_Search(prefixCCs, makeSeq(seq->begin() + 1, seq->begin() + j)) != 0) continue;
-        LengthClasses suffixClasses;
-        if (!lengthClasses(makeSeq(seq->begin() + j, seq->end()), codeUnitAlphabet, LengthClassLimit, suffixClasses)) continue;
-        std::map<int, std::pair<RE *, EndsPlan>> classes;
-        bool marked = true;
-        for (const auto & c : suffixClasses) {
-            std::vector<RE *> items(seq->begin(), seq->begin() + j);
-            items.push_back(c.second);
-            RE * const xs = makeSeq(items.begin(), items.end());
-            if (grepOffset(xs, false) != 0) {
-                marked = false;
-                break;
-            }
-            classes.emplace(c.first, std::make_pair(xs, planEnds(xs, codeUnitAlphabet)));
-        }
-        if (!marked) {
-            why = "the end of a match is marked after it (a trailing lookahead)";
-            return false;
-        }
-        plan.strategy = SpanStrategy::PrefixBeforeSuffix;
-        plan.prefixName = makeUniquePrefixName(prefix);
-        plan.split = makeSeq(seq->begin() + i, seq->begin() + j);   // Y (for the plan)
-        plan.suffixClasses = std::move(classes);
-        plan.ends = planEnds(re, codeUnitAlphabet);
-        return true;
-    }
-    why = "no prefix of classes is unique before the suffix";
-    return false;
+    plan.re = re;
+    plan.strategy = SpanStrategy::PrefixBeforeSuffix;
+    plan.prefixName = makeUniquePrefixName(makeSeq(seq->begin(), seq->begin() + i));
+    plan.split = makeSeq(seq->begin() + i, seq->begin() + j);   // Y (for the plan)
+    plan.suffixClasses = std::move(classes);
+    plan.ends = planEnds(re, codeUnitAlphabet);
+    return true;
 }
 
 static SpanPlan planSpan(RE * re, const cc::Alphabet * lengthAlphabet, const cc::Alphabet * codeUnitAlphabet,
@@ -5875,7 +5926,7 @@ static SpanPlan planSpan(RE * re, const cc::Alphabet * lengthAlphabet, const cc:
         std::string why;
         if (planFilteredRepetitionSpans(re, codeUnitAlphabet, reversal, plan, why)) return plan;
         plan.rejected.push_back("a filtered repetition: " + why);
-        if (planPrefixBeforeSuffixSpans(re, codeUnitAlphabet, indexed, plan, why)) return plan;
+        if (planPrefixBeforeSuffixSpans(re, codeUnitAlphabet, indexed, plan, why, false)) return plan;
         plan.rejected.push_back("a prefix unique before the suffix: " + why);
     }
     plan.strategy = SpanStrategy::MinimumLength;
@@ -5990,12 +6041,8 @@ static RE_Decision spanDecision(const SpanPlan & plan, const cc::Alphabet * code
         filteredRepetitionParts(plan, codeUnitAlphabet, indexingAlphabet, d.parts);
         break;
     case SpanStrategy::PrefixBeforeSuffix:
-        d.note = "P = " + Printer_RE::PrintRE(plan.prefixName->getDefinition()) + ", Y = " + Printer_RE::PrintRE(plan.split);
         d.parts.push_back(endsDecision(plan.ends, codeUnitAlphabet, indexingAlphabet));
-        for (const auto & c : plan.suffixClasses) {
-            d.parts.push_back(endsDecision(c.second.second, codeUnitAlphabet, indexingAlphabet,
-                                           "ends of P Y S of suffix length " + std::to_string(c.first)));
-        }
+        prefixBeforeSuffixParts(plan, codeUnitAlphabet, indexingAlphabet, d);
         break;
     default:
         break;
@@ -6156,7 +6203,7 @@ RE * ReversedLookaheadNamer::transformAssertion(Assertion * a) {
 struct ModeTransformation {
     ModeTransformation(const cc::Alphabet * lengthAlphabet, const cc::Alphabet * codeUnitAlphabet)
     : mLengthAlphabet(lengthAlphabet), mCodeUnitAlphabet(codeUnitAlphabet),
-      SCnamer(codeUnitAlphabet), LA(*lengthAlphabet) {}
+      SCnamer(codeUnitAlphabet), LA(*lengthAlphabet, 1, codeUnitAlphabet) {}
 
     RE * transform(RE * re, RE_Goal goal);
 

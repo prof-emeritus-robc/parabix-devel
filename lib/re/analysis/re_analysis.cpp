@@ -1496,4 +1496,63 @@ bool matchEndsUnique(const RE * re) {
     return true;
 }
 
+
+bool parsePrefixBeforeSuffix(RE * re, const cc::Alphabet * codeUnitAlphabet, const bool indexed, const bool fixedUnits,
+                             unsigned & prefixEnd, unsigned & suffixStart, std::string * why) {
+    auto fail = [&](const char * reason) {
+        if (why) *why = reason;
+        return false;
+    };
+    Seq * const seq = dyn_cast<Seq>(re);
+    if ((seq == nullptr) || (seq->size() < 2)) return fail("not a sequence");
+    const unsigned size = seq->size();
+    // The longest bounded suffix: from item first on.
+    unsigned first = size;
+    while (first > 1) {
+        LengthClasses c;
+        if (!lengthClasses(makeSeq(seq->begin() + first - 1, seq->end()), codeUnitAlphabet, LengthClassLimit, c)) break;
+        first--;
+    }
+    std::vector<CC *> prefixCCs;
+    for (unsigned i = 1; i < size; i++) {
+        CC * const cc = resolveCharClass((*seq)[i - 1]);
+        if (cc == nullptr) {
+            return fail(prefixCCs.empty() ? "it does not begin with a class" : "no prefix of classes is unique before the suffix");
+        }
+        prefixCCs.push_back(cc);
+        const auto pfxUnits = getLengthRange(makeSeq(seq->begin(), seq->begin() + i), codeUnitAlphabet);
+        if ((pfxUnits.first != pfxUnits.second) && !(indexed && !fixedUnits && (i == 1))) {
+            return fail("no prefix of classes of a fixed length in code units is unique before the suffix");
+        }
+        // The shortest nonempty Y after the prefix with a bounded suffix.
+        unsigned j = std::max(first, i + 1);
+        while ((j < size) && (getLengthRange(makeSeq(seq->begin() + i, seq->begin() + j), codeUnitAlphabet).first == 0)) j++;
+        RE * const Y = makeSeq(seq->begin() + i, seq->begin() + j);
+        if (getLengthRange(Y, codeUnitAlphabet).first == 0) continue;
+        if (indexed) {
+            // In the UTF-8 indexed mode (an RE of UTF-8 code units), the
+            // prefix ends with a character: Y begins with no continuation byte.
+            CC * const yFirst = firstCharClass(Y);
+            if ((yFirst == nullptr) ||
+                ((yFirst->getAlphabet() == &cc::UTF8) && !intersectCC(yFirst, makeCC(0x80, 0xBF, &cc::UTF8))->empty())) {
+                continue;
+            }
+        }
+        if (CC_Sequence_Search(prefixCCs, makeSeq(seq->begin() + 1, seq->begin() + j)) != 0) continue;
+        LengthClasses suffixClasses;
+        if (!lengthClasses(makeSeq(seq->begin() + j, seq->end()), codeUnitAlphabet, LengthClassLimit, suffixClasses)) continue;
+        for (const auto & c : suffixClasses) {
+            std::vector<RE *> items(seq->begin(), seq->begin() + j);
+            items.push_back(c.second);
+            if (grepOffset(makeSeq(items.begin(), items.end()), false) != 0) {
+                return fail("the end of a match is marked after it (a trailing lookahead)");
+            }
+        }
+        prefixEnd = i;
+        suffixStart = j;
+        return true;
+    }
+    return fail("no prefix of classes is unique before the suffix");
+}
+
 }

@@ -334,15 +334,21 @@ an alternative with none may be split by `variableAltPromotion`):
    spans (below): the classes of `P E1 C` ending at the first occurrences of C
    in the matches, each shifted back by its length; in code units, so in byte
    mode too; for `R{m,}`, which needs region reversal, only after a lookahead
-   chain (7) fails;
-7. **lookahead chain** (`parseLookaheadChain`, `chainFormStarts`): `B* C D* E …`
+   chain (8) fails;
+7. **prefix unique before a bounded suffix** (`parsePrefixBeforeSuffix`,
+   `prefixBeforeSuffixStarts`): `P Y S` as for its spans (below), with P of a
+   fixed length in code units: the matches of P reached from the ends of `P Y`,
+   shifted back by the length of P; in code units, so in byte mode too (for
+   MatchStarts, as for a unique prefix); before a filtered repetition by region
+   reversal;
+8. **lookahead chain** (`parseLookaheadChain`, `chainFormStarts`): `B* C D* E …`
    with each star run maximal, right to left; full Unicode indexing; a fixed
    segment may contain lookbehinds of any length, since its ends are compiled
    over the whole text (`x+\A{a|bc}q`, whose permutation expands with
    lookbehinds; `x+a(?<=xa)bcq`); as parsed by `parseChainForm` (starts
    and spans), a fixed segment may also have up to 16 lengths, matched as its
    length classes (`x+(a|bcd)q`);
-8. **reversal** (`reversedStarts`): the ends of the matches of `reverse(R)` in the
+9. **reversal** (`reversedStarts`): the ends of the matches of `reverse(R)` in the
    reversed regions, reversed back (§5).
 
 **Spans** (`planSpan`, `getSpan` per alternative): named fixed spans
@@ -444,6 +450,21 @@ matches. Not covered:
 - an RE beginning with the repetition (`[ab]{3,70}c`), whose starts depend on
   the upper bound, not on a prefix;
 - a prefix that is not made of classes, or that begins with an assertion.
+
+The same split gives the starts (strategy 7 above) and the lookaheads. The
+matches of P reached from the ends of `P Y` by the shift back are the P's that
+begin matches; shifted back by the length of P (fixed in code units, also in
+the UTF-8 indexed mode), they are the starts, with no `LongestSpan`. A
+lookahead whose asserted RE has no unique prefix of fixed length but splits
+so is named `LApys_` by `LookAheadNamer` (given the code unit alphabet), which
+leaves it to no reversal: its starts are marked at their first code units
+(offset 1). `ByteModeLookaheads` admits it, so `x(?=c[ab]{3,70}c)` stays in
+byte mode, and there is no region limit (`x(?=c[ab]{3,7000}c)` over a run of
+2400 code units, which reversal refused). In the UTF-8 indexed mode such a
+lookahead of several code-unit lengths still needs one position per character
+(`UnicodeLookaheadNamer`), and its own pipeline finds its starts by the
+strategy above. Search and replace still requires that no match ends within
+another (`c[ab]{3,70}c` is refused: two matches may share a `c`).
 
 An **unbounded** `P R{m,} S` (as `StringClassRepNamer` leaves it, `R{m}`
 followed by a star of the string class `R`, rejoined by

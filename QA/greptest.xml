@@ -2103,4 +2103,26 @@ cababc
 <grepcase regexp="b(?!^[ab]{1,9}c)" datafile="start_prefix" greplines="4 5 6 7 8 9 10 11 12"/>
 <grepcase regexp="(?=^c(?:ab|ba){1,7}c)c" datafile="start_prefix" greplines="12"/>
 <grepcase regexp="(?=^[ab]{0,70}c)[abc]" datafile="start_prefix" flags="-UnicodeIndexing" greplines="2 3 4 5 6 9 10 12"/>
+
+<!-- Lookaheads of P Y S with P unique in P Y (a prefix unique before a bounded
+     suffix, named LApys_): no reversal, so no region limit (a run of 1400
+     code units), and byte mode. -->
+<datafile id="prefix_before_suffix_lookaheads">
+xcababc
+xcabc
+dcababbac dcbabac
+qcabqqabc qcqc
+bcababcc bcabc
+xcababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababc
+xcababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababd
+jcababcdx
+bcq
+</datafile>
+<grepcase regexp="x(?=c[ab]{3,70}c)" datafile="prefix_before_suffix_lookaheads" greplines="2"/>
+<grepcase regexp="x(?=c[ab]{3,7000}c)" datafile="prefix_before_suffix_lookaheads" greplines="2 7"/>
+<grepcase regexp="d(?=c(?:ab|ba){2,7}c)" datafile="prefix_before_suffix_lookaheads" greplines="4"/>
+<grepcase regexp="q(?=c(?:ab|q){2,40}c)" datafile="prefix_before_suffix_lookaheads" greplines="5"/>
+<grepcase regexp="b(?!c(?:ab|ba){1,5}c)c" datafile="prefix_before_suffix_lookaheads" greplines="2 3 5 6 7 9 10"/>
+<grepcase regexp="x(?=c[ab]{3,7000}c)" datafile="prefix_before_suffix_lookaheads" flags="-UnicodeIndexing" greplines="2 7"/>
+<grepcase regexp="d(?=c(?:ab|ba){2,7}c)" datafile="prefix_before_suffix_lookaheads" flags="-UnicodeIndexing -UnicodeBasisMode" greplines="4"/>
 </greptest>

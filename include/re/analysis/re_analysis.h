@@ -1,6 +1,7 @@
 #pragma once
 
 #include <map>
+#include <string>
 #include <utility>
 #include <vector>
 namespace re { class RE; class Name; class CC; class Capture; class Reference; class Assertion;}
@@ -63,6 +64,20 @@ using LengthClasses = std::map<int, RE *>;
 bool lengthClasses(RE * re, const cc::Alphabet * alphabet, unsigned limit, LengthClasses & classes);
 // The limit on the number of length classes of an RE.
 const unsigned LengthClassLimit = 16;
+
+// A split of a sequence re into P Y S (doc/re-modes.md §3, a prefix unique
+// before a bounded suffix): P, the items before prefixEnd, are classes of a
+// fixed length in code units (or, for spans in the UTF-8 indexed mode,
+// unless fixedUnits, one character); Y, the items from prefixEnd before
+// suffixStart, matches at least one code unit (in the UTF-8 indexed mode,
+// indexed, beginning with a character); S, the rest, has at most
+// LengthClassLimit lengths in code units, and each P Y S_k is marked at its
+// last code unit (grepOffset 0); P is unique in P Y (CC_Sequence_Search finds
+// P nowhere in the rest of P followed by Y).  So no match of P ends within a
+// match after its own P, up to the end of Y.  For each prefix of classes,
+// the shortest Y with a bounded suffix.  If none, why (if given).
+bool parsePrefixBeforeSuffix(RE * re, const cc::Alphabet * codeUnitAlphabet, bool indexed, bool fixedUnits,
+                             unsigned & prefixEnd, unsigned & suffixStart, std::string * why = nullptr);
 
 // A segment of a lookahead chain: X{lb,} for a character class X (star),
 // a fixed-length RE of at least one character, or the end of the text (End,

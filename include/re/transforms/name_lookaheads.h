@@ -20,17 +20,31 @@ namespace re {
 /* Transform a regular expression r so that all lookahead
    assertions of length more than maxLookahead are transformed into
    names to be externally defined.  Lookaheads that cannot be compiled are
-   left in place and recorded in mUnsupported, with the reasons. */
+   left in place and recorded in mUnsupported, with the reasons.  Given the
+   code unit alphabet, a lookahead of variable length with no unique prefix
+   whose asserted RE is a P Y S with P unique in P Y (see
+   parsePrefixBeforeSuffix) is named with LookaheadPrefixSuffixPrefix. */
 class LookAheadNamer final : public NameIntroduction {
 public:
-    LookAheadNamer(const cc::Alphabet & alpha = cc::Unicode, unsigned maxLookahead = 1) : 
-         NameIntroduction("LookAheadNamer"), mAlphabet(alpha), mMaxLookahead(maxLookahead) {}
+    LookAheadNamer(const cc::Alphabet & alpha = cc::Unicode, unsigned maxLookahead = 1,
+                   const cc::Alphabet * codeUnitAlphabet = nullptr) :
+         NameIntroduction("LookAheadNamer"), mAlphabet(alpha), mMaxLookahead(maxLookahead),
+         mCodeUnitAlphabet(codeUnitAlphabet) {}
     RE * transformAssertion (Assertion * a) override;
     std::vector<std::pair<Assertion *, std::string>> mUnsupported;
 private:
+   // The name of a lookahead (asserting x) whose starts are found from a
+   // prefix unique before a bounded suffix, or nullptr.
+   RE * prefixBeforeSuffixName(Assertion * a, RE * x);
    const cc::Alphabet & mAlphabet;
    const unsigned mMaxLookahead;
+   const cc::Alphabet * const mCodeUnitAlphabet;
 };
+
+/*  Lookaheads whose starts are found from a prefix unique before a bounded
+    suffix (see RE_PipelineBuilder::prefixBeforeSuffixStarts) are named by the
+    LookAheadNamer with this prefix. */
+const std::string LookaheadPrefixSuffixPrefix = "LApys_";
 
 /*  Lookaheads compiled as lookahead chains (see parseLookaheadChain) are
     named by the LookAheadNamer with this prefix. */

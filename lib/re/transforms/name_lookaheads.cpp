@@ -15,6 +15,15 @@ using namespace llvm;
 
 namespace re {
 
+RE * LookAheadNamer::prefixBeforeSuffixName(Assertion * a, RE * x) {
+    if (mCodeUnitAlphabet == nullptr) return nullptr;
+    const bool indexed = (&mAlphabet == &cc::Unicode) && (mCodeUnitAlphabet == &cc::UTF8);
+    unsigned prefixEnd, suffixStart;
+    if (!parsePrefixBeforeSuffix(x, mCodeUnitAlphabet, indexed, true, prefixEnd, suffixStart)) return nullptr;
+    RE * const a1 = (x == a->getAsserted()) ? a : makeAssertion(x, a->getKind(), a->getSense());
+    return createName(LookaheadPrefixSuffixPrefix + kernel::Kernel::getStringHash(Printer_RE::PrintRE(a1)), a1);
+}
+
 RE * LookAheadNamer::transformAssertion (Assertion * a) {
     RE * x0 = a->getAsserted();
     RE * x = transform(x0);
@@ -36,12 +45,14 @@ RE * LookAheadNamer::transformAssertion (Assertion * a) {
             RE * prefix, * suffix;
             std::tie(prefix, suffix) = ParseUniquePrefix(x);
             if (isEmptySeq(prefix) || isEmptySeq(suffix)) {
+                if (RE * const n = prefixBeforeSuffixName(a, x)) return n;
                 mUnsupported.emplace_back(a, "a lookahead of variable length must have a unique prefix "
                                              "or be a lookahead chain");
                 return (x == x0) ? a : makeAssertion(x, a->getKind(), a->getSense());
             }
             const auto pfxRange = getLengthRange(prefix, &mAlphabet);
             if (pfxRange.first != pfxRange.second) {
+                if (RE * const n = prefixBeforeSuffixName(a, x)) return n;
                 mUnsupported.emplace_back(a, "the unique prefix of a lookahead must have a fixed length");
                 return (x == x0) ? a : makeAssertion(x, a->getKind(), a->getSense());
             }

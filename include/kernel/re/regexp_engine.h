@@ -1021,6 +1021,12 @@ protected:
     // planPrefixBeforeSuffixSpans): those of P Y as for a unique prefix, from
     // the ends of P Y S_k shifted back, and those of the classes S_k.
     void prefixBeforeSuffixSpans(const SpanPlan & plan, kernel::StreamSet * spans);
+    // The starts of the matches of P Y S (as for its spans), at their first
+    // code units: the matches of P reached from the ends of P Y, shifted back.
+    void prefixBeforeSuffixStarts(const SpanPlan & plan, kernel::StreamSet * starts);
+    // The ends of P Y in the matches of P Y S (the ends of P Y S_k shifted back
+    // by k), with (if given) the spans of the S_k.
+    kernel::StreamSet * prefixYEnds(const SpanPlan & plan, std::vector<kernel::StreamSet *> * suffixSpans);
 
     // The spans of the matches of a sequence B X whose maximal nullable suffix
     // X is prefix-closed (see prefixClosedExtension), as the spans of B with

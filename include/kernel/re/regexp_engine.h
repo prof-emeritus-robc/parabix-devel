@@ -1017,6 +1017,11 @@ protected:
     // to the longest end before the next (LongestSpan).
     void uniquePrefixSpans(const SpanPlan & plan, kernel::StreamSet * spans);
 
+    // The spans of the matches of P Y S, P unique in P Y (see
+    // planPrefixBeforeSuffixSpans): those of P Y as for a unique prefix, from
+    // the ends of P Y S_k shifted back, and those of the classes S_k.
+    void prefixBeforeSuffixSpans(const SpanPlan & plan, kernel::StreamSet * spans);
+
     // The spans of the matches of a sequence B X whose maximal nullable suffix
     // X is prefix-closed (see prefixClosedExtension), as the spans of B with
     // the ends of B X.

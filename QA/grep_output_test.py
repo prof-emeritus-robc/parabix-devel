@@ -50,6 +50,11 @@ FILES = {
  # (doc/re-modes.md §1.1): the spans from the first and last occurrences of
  # the class in each match; a line crossing a scan stride; the last line
  # ending with a match (its last occurrences are the last of the file).
+ # A prefix unique before a bounded suffix (P Y S, P unique in P Y: c[ab]{3,9}c,
+ # P = c, S = c): matches sharing a c, a run crossing a scan stride, a
+ # suffix of two lengths, a prefix of two code units (UTF-8 indexed mode).
+ 'pre.txt': 'cababcbabac cbac\n' + 'c' + 'ab' * 1200 + 'c' + 'ba' * 3 + 'cd\n' + 'xcabcababbac cqqabcq\n'
+            + '\u0436\u00e9a\u0061\u00e9\u0436a\u00e9\u0436\u0436\n',
  'rep.txt': 'x' + 'bbd' * 12 + 'y\n' + 'acb' * 30 + 'q' + 'b' * 80 + '\n' + 'z' * 1500 + 'ac' * 700 + 'zz\n'
             + 'q' + 'abc' * 40 + 'ab' * 30 + 'q' + 'bc' * 10 + '\n'
             + 'x' + 'b' * 25 + 'y ' + 'b' * 40 + 'y x' + 'ac' * 35 + 'y x' + 'ac' * 30 + 'y\n' + 'bdb' * 9 + '\n',
@@ -137,6 +142,13 @@ CASES = [
     (['-o', '-n', '(a?bc?){64}', 'rep.txt'], b'2:' + b'b' * 80 + b'\n4:' + b'abc' * 40 + b'ab' * 30 + b'\n', 0),
     (['--colors=always', '(a?bc?){64}q', 'rep.txt'],
      b'q' + b'abc' * 6 + b'\x1b[01;31m\x1b[K' + b'abc' * 34 + b'ab' * 30 + b'q\x1b[m' + b'bc' * 10 + b'\n', 0),
+    (['-o', '-n', 'c[ab]{3,9}c', 'pre.txt'], b'1:cababcbabac\n2:cbababac\n3:cababbac\n', 0),  # union: cababcbabac
+    (['-o', '-n', 'c(ab|ba){2,3}c', 'pre.txt'], b'1:cababcbabac\n2:cbababac\n3:cababbac\n', 0),  # union: cababcbabac
+    (['-o', '-n', 'c(ab|q){2,40}c', 'pre.txt'], b'1:cababc\n3:cqqabc\n', 0),
+    (['-o', '-n', 'c[ab]{3,}cd?', 'pre.txt'],
+     b'1:cababcbabac\n2:c' + b'ab' * 1200 + b'cbababacd\n3:cababbac\n', 0),  # union: the two matches of line 2
+    (['-UnicodeIndexing', '-o', '-n', '\u0436(\u00e9a|a\u00e9){2,6}\u0436', 'pre.txt'],
+     '4:\u0436\u00e9aa\u00e9\u0436\n'.encode('utf-8'), 0),
     (['-o', '--colors=always', 'beta', 'c.txt'], b'\x1b[01;31m\x1b[Kbeta\x1b[m\x1b[K\n\x1b[01;31m\x1b[Kbeta\x1b[m\x1b[K\n\x1b[01;31m\x1b[Kbeta\x1b[m\x1b[K\n\x1b[01;31m\x1b[Kbeta\x1b[m\x1b[K\n', 0),
     (['-b', 'foo', 'a.txt'], b'0:foo bar foo\n17:x foo\n38:foofoo end\n49:last foo\n', 0),  # union: foofoo
     (['-b', '-n', 'beta', 'c.txt'], b'1:0:alpha beta gamma\n3:30:\xce\xb2eta \xce\xa9mega \xc3\xbcn\xc3\xafcode beta\n8:66:beta at start and end beta\n', 0),

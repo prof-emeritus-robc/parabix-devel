@@ -342,7 +342,8 @@ an alternative with none may be split by `variableAltPromotion`):
 **Spans** (`planSpan`, `getSpan` per alternative): named fixed spans
 (`FixedMatchSpansKernel`), chains (`chainSpans`, `ChainCoverage`), unique prefixes
 (`LongestSpan`), length classes, prefix-closed extensions, filtered
-repetitions, else a minimum-length approximation (partial spans). The spans of a repetition `X{m,n}` are those of
+repetitions, prefixes unique before a bounded suffix, else a minimum-length
+approximation (partial spans). The spans of a repetition `X{m,n}` are those of
 `X{m}` (for an alternative of the whole RE only: the argument, that windows of
 `m` repetitions cover each match, fails within a sequence).
 Alternatives that share their items up to and including their last star,
@@ -405,6 +406,38 @@ factoring for spans can hide the characteristic subexpression (`(a?bc?){n}`
 becomes a repetition of an alternation of strings). The same first
 occurrences give the starts of the matches (strategy 6 above), for
 MatchStarts, search and replace and lookaheads.
+
+A **prefix unique before a bounded suffix** (`planPrefixBeforeSuffixSpans`,
+`prefixBeforeSuffixSpans`) spans a sequence `P Y S` that has no other exact
+strategy. It is tried last, before the minimum length. The conditions:
+
+- P is a prefix of classes of a fixed length in code units (or, in the UTF-8
+  indexed mode, one character);
+- Y matches at least one code unit, and in the UTF-8 indexed mode it begins
+  with a character, not a continuation byte;
+- S is bounded with at most 16 lengths in code units, and the ends of each
+  `P Y S_k` are marked at their last code units (no trailing lookahead);
+- P is unique in `P Y`: `CC_Sequence_Search` finds P nowhere in the rest of
+  P followed by Y.
+
+For example, in `c[ab]{3,70}c` or `c(ab|ba){3,7}c`, P = `c` and S = `c`. The
+`c` of S may occur again; it is excluded from Y. The split chosen, for each
+prefix of classes, is the shortest Y with a bounded suffix.
+
+Then no match of P ends inside a match after its own P, up to the end of Y,
+and every end of Y lies after its P. So the ends of `P Y` in the matches (the
+ends of `P Y S_k` shifted back by k) are spanned as for a unique prefix. An
+`IndexedShiftBack` over the matches of P and those ends moves each end to the
+previous end of the same P, or to that P, and `LongestSpan` spans from each
+P reached to the longest end after it. The spans of the classes `S_k` are
+added to these. Matches that overlap or touch (`cababcbabac` for
+`c[ab]{3,9}c`, sharing the middle `c`) give one span, as the union of the
+matches. Not covered:
+
+- a repetition whose body holds the prefix (`c(abc|bca|cab){2,5}c`);
+- an RE beginning with the repetition (`[ab]{3,70}c`), whose starts depend on
+  the upper bound, not on a prefix;
+- a prefix that is not made of classes, or that begins with an assertion.
 
 An **unbounded** `P R{m,} S` (as `StringClassRepNamer` leaves it, `R{m}`
 followed by a star of the string class `R`, rejoined by

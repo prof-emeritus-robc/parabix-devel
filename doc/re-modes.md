@@ -320,7 +320,13 @@ an alternative with none may be split by `variableAltPromotion`):
 3. **fixed length**: the ends shifted back;
 4. **unique prefix** (`ParseUniquePrefix`): a prefix of fixed length and a suffix
    that is not nullable; the ends shifted back along the prefix
-   (`uniquePrefixEndsBack`); in byte mode too;
+   (`uniquePrefixEndsBack`); in byte mode too. `^` (Start) is a unique prefix
+   of length 0, marked at the first code unit of the line (external offset 1,
+   so a lookahead's starts are offset by the prefix length plus 1). The end
+   of a match of one code unit there (`c` for `^[ab]{0,70}c`) is at its own
+   prefix, which the shift back would pass, so such ends are kept as starts
+   and only the others are shifted, as for the spans of a unique prefix with
+   an index;
 5. **length classes** (`lengthClasses`, at most 16 lengths): each class's ends
    shifted back by its length;
 6. **filtered repetition** (`planFilteredRepetitionSpans`,

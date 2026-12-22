@@ -3498,10 +3498,27 @@ RE_PipelineBuilder::MatchStarts RE_PipelineBuilder::lookaheadStarts(const Lookah
     auto f = mCtxt.mExternals.find(prefName->getFullName());
     assert(f != mCtxt.mExternals.end());
     StreamSet * const prefStrm = f->second.extStream;
-    StreamSet * const endsBack = uniquePrefixEndsBack(prefStrm, ends);
+    StreamSet * endsBack = nullptr;
+    if (isa<Start>(prefName->getDefinition()) && (grepOffset(re, mCtxt.mIndexStream != nullptr) == 0)) {
+        // ^ is marked at the first code unit of a line (offset 1): the end
+        // of a match of one character there is at its own prefix, which the
+        // shift back would pass; such ends are kept (see alternativeStarts).
+        StreamSet * const ownPrefix = mPB.CreateStreamSet(1);
+        AndCombine(mPB, ends, prefStrm, ownPrefix);
+        StreamSet * const others = mPB.CreateStreamSet(1);
+        XorCombine(mPB, ends, ownPrefix, others);
+        StreamSet * const back = uniquePrefixEndsBack(prefStrm, ends, others);
+        endsBack = mPB.CreateStreamSet(1);
+        OrCombine(mPB, back, ownPrefix, endsBack);
+    } else {
+        endsBack = uniquePrefixEndsBack(prefStrm, ends);
+    }
     StreamSet * const starts = mPB.CreateStreamSet(1);
     AndCombine(mPB, prefStrm, endsBack, starts);
-    return MatchStarts{starts, static_cast<unsigned>(getLengthRange(prefName, mCtxt.mLengthAlphabet).first)};
+    // The prefix is marked at its last code unit, plus the offset of its
+    // marks (1 for ^, at the first code unit of the match).
+    return MatchStarts{starts, static_cast<unsigned>(getLengthRange(prefName, mCtxt.mLengthAlphabet).first) +
+                               f->second.offset};
 }
 
 //
@@ -4785,7 +4802,9 @@ static bool startsStrategy(RE * re, const cc::Alphabet * lengthAlphabet, const c
         a.rejected.push_back("a unique prefix: the suffix after it is nullable");
     } else {
         const auto pfxRange = getLengthRange(prefix, lengthAlphabet);
-        if ((pfxRange.first == pfxRange.second) && (pfxRange.first > 0)) {
+        // (^, Start, is a unique prefix of length 0, marked at the first
+        // code unit of the line: see alternativeStarts.)
+        if ((pfxRange.first == pfxRange.second) && ((pfxRange.first > 0) || isa<Start>(prefix))) {
             a.strategy = StartsStrategy::UniquePrefix;
             a.lookbehinds.assign(elems.begin(), lookbehindEnd);
             a.prefix = prefix;
@@ -4794,7 +4813,7 @@ static bool startsStrategy(RE * re, const cc::Alphabet * lengthAlphabet, const c
             a.ends = planEnds(makeSeq({a.prefixName, suffix}), codeUnitAlphabet);
             return true;
         }
-        a.rejected.push_back("a unique prefix: " + Printer_RE::PrintRE(prefix) + " is not of a fixed nonzero length");
+        a.rejected.push_back("a unique prefix: " + Printer_RE::PrintRE(prefix) + " is not of a fixed nonzero length, or ^");
     }
     if (lengthClasses(expandBoundedReps(re, lengthAlphabet), lengthAlphabet, LengthClassLimit, a.classes)) {
         a.strategy = StartsStrategy::LengthClasses;
@@ -5337,7 +5356,24 @@ void RE_PipelineBuilder::alternativeStarts(const MatchStartsAlternative & a, Str
         const int shift = externalCodeUnits(pfxName) - 1 + static_cast<int>(fp->second.offset);
         StreamSet * const matchEnd = mPB.CreateStreamSet(1);
         compileMatchEnds(a.ends, matchEnd);
-        StreamSet * const endsBack = uniquePrefixEndsBack(pfxStrm, matchEnd);
+        // With ^ (marked at the first code unit of a line), the end of a
+        // match of one code unit, marked at its last, is at its own prefix,
+        // which the shift back (to the position before) would pass: such ends
+        // are starts, and the others are shifted (as for the spans of a
+        // unique prefix with an index, see uniquePrefixSpans).
+        StreamSet * ownPrefix = nullptr;
+        StreamSet * endsBack = nullptr;
+        if (isa<Start>(a.prefix) && (grepOffset(a.ends.compiled) == 0)) {
+            ownPrefix = mPB.CreateStreamSet(1);
+            AndCombine(mPB, matchEnd, pfxStrm, ownPrefix);
+            StreamSet * const others = mPB.CreateStreamSet(1);
+            XorCombine(mPB, matchEnd, ownPrefix, others);
+            StreamSet * const back = uniquePrefixEndsBack(pfxStrm, matchEnd, others);
+            endsBack = mPB.CreateStreamSet(1);
+            OrCombine(mPB, back, ownPrefix, endsBack);
+        } else {
+            endsBack = uniquePrefixEndsBack(pfxStrm, matchEnd);
+        }
         const bool last = (shift <= 0) && a.lookbehinds.empty();
         StreamSet * const atPrefix = last ? out : mPB.CreateStreamSet(1);
         AndCombine(mPB, pfxStrm, endsBack, atPrefix);

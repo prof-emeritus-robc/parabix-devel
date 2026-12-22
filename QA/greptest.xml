@@ -2080,4 +2080,27 @@ caéaééaaééaéac
 <grepcase regexp="c(?:éa|aé){3,5}c" datafile="fixed_length_reps" greplines="22 23"/>
 <grepcase regexp="c(?:éa|aé){3,5}c" datafile="fixed_length_reps" flags="-UnicodeIndexing" greplines="22 23"/>
 <grepcase regexp="c(?:abc|bca|cab){2,4}c" datafile="fixed_length_reps" flags="--max-fixed-repetition-length=2" greplines="11 12 13 14"/>
+
+<!-- ^ (Start) as the unique prefix of a lookahead: the starts are marked at
+     the first code unit of the line (offset 1), and a match of one character
+     ends at its own prefix (c for (?=^[ab]{0,70}c)). -->
+<datafile id="start_prefix">
+c
+ac
+abc
+babac
+abababababc
+abd
+b
+cab
+abcabc
+xababc
+cababc
+</datafile>
+<grepcase regexp="(?=^[ab]{3,70}c)a" datafile="start_prefix" greplines="6"/>
+<grepcase regexp="(?=^[ab]{0,70}c)[abc]" datafile="start_prefix" greplines="2 3 4 5 6 9 10 12"/>
+<grepcase regexp="(?=^(?:ab|ba){0,9}c)." datafile="start_prefix" greplines="2 4 5 6 9 10 12"/>
+<grepcase regexp="b(?!^[ab]{1,9}c)" datafile="start_prefix" greplines="4 5 6 7 8 9 10 11 12"/>
+<grepcase regexp="(?=^c(?:ab|ba){1,7}c)c" datafile="start_prefix" greplines="12"/>
+<grepcase regexp="(?=^[ab]{0,70}c)[abc]" datafile="start_prefix" flags="-UnicodeIndexing" greplines="2 3 4 5 6 9 10 12"/>
 </greptest>

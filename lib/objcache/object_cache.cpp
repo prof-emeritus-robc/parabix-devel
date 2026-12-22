@@ -228,8 +228,9 @@ static const char * optLevelName(const unsigned level) {
 /** ------------------------------------------------------------------------------------------------------------- *
  * @brief loadCachedObjectFile
  ** ------------------------------------------------------------------------------------------------------------- */
-ParabixObjectCache::LoadResult ParabixObjectCache::loadCachedObjectFile(kernel::KernelBuilder & builder, kernel::Kernel * kernel) noexcept {
-    return lookupCachedObjectFile(builder, kernel, builder.getContext());
+ParabixObjectCache::LoadResult ParabixObjectCache::loadCachedObjectFile(kernel::KernelBuilder & builder, kernel::Kernel * kernel,
+                                                                        const bool acceptBundles) noexcept {
+    return lookupCachedObjectFile(builder, kernel, builder.getContext(), acceptBundles);
 }
 
 /** ------------------------------------------------------------------------------------------------------------- *
@@ -237,7 +238,8 @@ ParabixObjectCache::LoadResult ParabixObjectCache::loadCachedObjectFile(kernel::
  *
  * Finds the entry for the kernel, parsing its .kernel file into C.
  ** ------------------------------------------------------------------------------------------------------------- */
-ParabixObjectCache::LoadResult ParabixObjectCache::lookupCachedObjectFile(kernel::KernelBuilder & builder, kernel::Kernel * kernel, LLVMContext & C) noexcept {
+ParabixObjectCache::LoadResult ParabixObjectCache::lookupCachedObjectFile(kernel::KernelBuilder & builder, kernel::Kernel * kernel, LLVMContext & C,
+                                                                          const bool acceptBundles) noexcept {
 
     // No lock: see the header.  The trace of the lookup is collected and written in one piece.
     std::string traceText;
@@ -257,9 +259,9 @@ ParabixObjectCache::LoadResult ParabixObjectCache::lookupCachedObjectFile(kernel
         traceSourceTag(kernel, trace);
     }
     // The user's cache first, then the system-wide one
-    auto result = lookupCachedObjectFileIn(mCachePath, false, moduleId, kernel, C, trace);
+    auto result = lookupCachedObjectFileIn(mCachePath, false, acceptBundles, moduleId, kernel, C, trace);
     if (result.second == nullptr && !mSystemCachePath.empty()) {
-        result = lookupCachedObjectFileIn(mSystemCachePath, true, moduleId, kernel, C, trace);
+        result = lookupCachedObjectFileIn(mSystemCachePath, true, acceptBundles, moduleId, kernel, C, trace);
     }
     emitTrace(trace.str());
     return result;
@@ -312,7 +314,8 @@ static bool isTrustedSystemCacheDir(const StringRef dir) {
  * Finds the entry for the kernel in the cache directory DIR: the user's, or the system-wide one (SYSTEM), which
  * is only read.
  ** ------------------------------------------------------------------------------------------------------------- */
-ParabixObjectCache::LoadResult ParabixObjectCache::lookupCachedObjectFileIn(const Path & dir, const bool system, const std::string & moduleId,
+ParabixObjectCache::LoadResult ParabixObjectCache::lookupCachedObjectFileIn(const Path & dir, const bool system, const bool acceptBundles,
+                                                                            const std::string & moduleId,
                                                                             kernel::Kernel * kernel, LLVMContext & C,
                                                                             raw_ostream & trace) noexcept {
     const char * const where = system ? " (system cache)" : "";
@@ -324,6 +327,18 @@ ParabixObjectCache::LoadResult ParabixObjectCache::lookupCachedObjectFileIn(cons
             trace << "Untrusted cache file (owner or permissions): " << fileName << "\n";
         }
         return LoadResult{nullptr, nullptr};
+    }
+    if (LLVM_UNLIKELY(!acceptBundles)) {
+        Path objectName(fileName);
+        sys::path::replace_extension(objectName, OBJECT_FILE_EXTENSION);
+        auto objectBuffer = MemoryBuffer::getFile(objectName.c_str(), false, false, false);
+        if (objectBuffer && isObjectBundle((*objectBuffer)->getMemBufferRef())) {
+            if (LLVM_UNLIKELY(codegen::TraceObjectCache)) {
+                trace << "Object bundle not loaded (one object per module)" << where << ": " << moduleId
+                      << KERNEL_FILE_EXTENSION << "\n";
+            }
+            return LoadResult{nullptr, nullptr};
+        }
     }
     auto kernelBuffer = MemoryBuffer::getFile(fileName, false, false, false);
     if (kernelBuffer) {

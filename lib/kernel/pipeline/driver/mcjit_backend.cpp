@@ -174,10 +174,9 @@ void MCJITBackend::generateUncachedKernels() {
         } else if (mDriver.mObjectCache && Target->isCachable()) {
             std::unique_ptr<MemoryBuffer> cached;
             std::unique_ptr<Module> cachedModule;
-            std::tie(cached, cachedModule) = mDriver.mObjectCache->loadCachedObjectFile(builder, Target);
-            if (cachedModule && ParabixObjectCache::isObjectBundle(cached->getMemBufferRef())) {
-                cachedModule.reset(); // (as above)
-            }
+            // (A bundle, as above, is not loaded: the types of its .kernel file would be
+            // those of the kernel compiled anew, found by name.)
+            std::tie(cached, cachedModule) = mDriver.mObjectCache->loadCachedObjectFile(builder, Target, false);
             if (cachedModule) {
                 M = cachedModule.release();
                 M->setTargetTriple(mDriver.mMainModule->getTargetTriple());

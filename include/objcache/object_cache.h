@@ -54,7 +54,11 @@ public:
 
     using Path = llvm::SmallString<128>;
 
-    LoadResult loadCachedObjectFile(kernel::KernelBuilder & builder, kernel::Kernel * kernel) noexcept;
+    // With acceptBundles false (MCJIT, which takes one object per module), an entry
+    // that is an object bundle is not loaded: its .kernel file is not parsed, so that
+    // none of its types (the state types of the kernel, named after it) are left in
+    // the context of the kernel compiled anew.
+    LoadResult loadCachedObjectFile(kernel::KernelBuilder & builder, kernel::Kernel * kernel, bool acceptBundles = true) noexcept;
 
     // -VerifyCache: on a cache hit the driver regenerates the kernel's IR anyway and
     // compares a hash of it with the one recorded in the .kernel file when the entry
@@ -98,8 +102,9 @@ protected:
     void saveCacheSettings() noexcept;
 
 private:
-    LoadResult lookupCachedObjectFile(kernel::KernelBuilder & builder, kernel::Kernel * kernel, llvm::LLVMContext & C) noexcept;
-    LoadResult lookupCachedObjectFileIn(const Path & dir, bool system, const std::string & moduleId,
+    LoadResult lookupCachedObjectFile(kernel::KernelBuilder & builder, kernel::Kernel * kernel, llvm::LLVMContext & C,
+                                      bool acceptBundles = true) noexcept;
+    LoadResult lookupCachedObjectFileIn(const Path & dir, bool system, bool acceptBundles, const std::string & moduleId,
                                         kernel::Kernel * kernel, llvm::LLVMContext & C, llvm::raw_ostream & trace) noexcept;
     void initiateCacheCleanUp() noexcept;
     bool requiresCacheCleanUp() noexcept;

@@ -141,12 +141,26 @@ stateVector_t ccSequenceSearchObject::search_from_state(RE * re, stateVector_t v
     } else if (const CC * cc = dyn_cast<CC>(re)) {
         stateVector_t CC_matches = 0;
         for (unsigned i = 0; i < mCCseq.size(); i++) {
+            // A class of another alphabet (a class of characters, e.g. a
+            // property or a class of several UTF-8 lengths named in the UTF-8
+            // indexed mode, against UTF-8 code units) matches units of another
+            // size: its occurrences are unknown.
+            if (cc->getAlphabet() != mCCseq[i]->getAlphabet()) {
+                fail();
+                return v;
+            }
             CC_matches |= static_cast<stateVector_t>(cc->intersects(*mCCseq[i])) << i;
         }
         return advance(CC_matches, v);
     } else if (const String * s = dyn_cast<String>(re)) {
         // The Seq of its singleton CCs.
         for (const char32_t c : *s) {
+            // (The characters of a String are code points: beyond ASCII, not
+            // single code units of a sequence of UTF-8 classes.)
+            if ((c > 0x7F) && (mCCseq.front()->getAlphabet() != &cc::Unicode)) {
+                fail();
+                return v;
+            }
             stateVector_t CC_matches = 0;
             for (unsigned i = 0; i < mCCseq.size(); i++) {
                 CC_matches |= static_cast<stateVector_t>(mCCseq[i]->contains(c)) << i;

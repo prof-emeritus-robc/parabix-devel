@@ -152,7 +152,7 @@ externals.
 | mode | length alphabet / index alphabet | positions | when |
 |---|---|---|---|
 | **Byte mode** (fixed UTF-8) | UTF-8 / UTF-8 | code units | every CC has one UTF-8 length (`validateFixedUTF8`), no property references, and none of the exclusions below; with few CCs and no references the CCs are compiled on the bytes, without S2P (`byteCClimit`) |
-| **UTF-8 indexed** | Unicode / UTF-8 | code units, characters stepped by `UTF8_index` (`IndexedAdvance`) | not byte mode, goal MatchEnds or MatchSpans, no references, no `\b{g}`, lookaheads of at most one character, no `unicodeBasisOverride` (`-UnicodeBasisMode`), no colorization, no `-Unicode-lines` (`forceUnicodeIndexing`) |
+| **UTF-8 indexed** | Unicode / UTF-8 | code units, characters stepped by `UTF8_index` (`IndexedAdvance`) | not byte mode, goal MatchEnds or MatchSpans, no references, no lookahead of more than one character whose body has several UTF-8 lengths, no lookahead with a boundary, exact spans where spans are computed, no `unicodeBasisOverride` (`-UnicodeBasisMode`), no `-Unicode-lines` (`forceUnicodeIndexing`) |
 | **Unicode indexed** | Unicode / Unicode | characters (a basis per character, compressed by `FilterByMask`; results spread back to the bytes) | otherwise: the fallback |
 
 Byte mode is also ruled out:
@@ -178,6 +178,32 @@ Byte mode is also ruled out:
   character (`é(éa|b){3,17}` on `xébéaéay`). In the other modes they are counted
   in characters and extended to whole characters (`CharacterSpans`);
 - by `-UnicodeIndexing` (`unicodeIndexingOverride`).
+
+The UTF-8 indexed mode, where byte mode does not apply:
+
+- **Lookaheads** (`UTF8IndexedLookaheads`): a lookahead of at most one
+  character is compiled inline, stepping along `UTF8_index`; a longer one whose
+  body has one UTF-8 length (`\w(?=ab)`, `.(?=é😀)`) is an external read with
+  Pablo `Lookahead` over code units (the offset counts code units, see
+  `compileExternal`). A longer one of several UTF-8 lengths (`.(?=.b)`,
+  `.(?=[éa]b)`), or one with a boundary (`a(?=b\b{g})`, any lookahead in
+  grapheme mode), needs full Unicode indexing.
+- **Boundaries** (`\b{g}`, `\b{w}`) are computed by a pipeline of their own
+  for the UTF-8 index (`UnicodePropertyLogic`; `\b{w}`, whose rules look two
+  characters ahead, filters to one position per character there and spreads
+  its result back), so they do not rule the mode out; the lookaheads of their
+  definitions are not those of the RE.
+- **Spans** (the MatchSpans goal, and where a client computes spans of an RE
+  prepared for another goal, `RE_ModeOptions::spansComputed` or
+  `partialSpans`: icgrep's `-o` and colouring): only if every span is exact in
+  the UTF-8 indexed mode (`utf8IndexedSpanFailures`); some span algorithms
+  count one position per code unit. A span there is of whole characters: the
+  code units of each character whose last code unit is in it
+  (`CharacterSpans`), and the ends of a match marked at the next character
+  (after a final boundary or one-character lookahead, `a\b`, `\w(?!x)`) are
+  moved to the first code unit of that character before the fixed-length span
+  kernels count back from them (`nextCodeUnitEnds`). The span of an external
+  of one character is exact, whatever its UTF-8 length (`\w+`).
 
 So `-UnicodeIndexing` alone usually gives the UTF-8 indexed mode, and
 `-UnicodeBasisMode` rules out the UTF-8 indexed mode, so the two together force
@@ -578,8 +604,11 @@ icgrep matches the alternation of the members, xlit the longest, possessively.
 
 ## 10. Known gaps
 
-- **UTF-8 indexed mode:** no lookaheads of more than one character (Pablo
-  `Lookahead` counts code units); not used for MatchStarts or SearchReplace.
+- **UTF-8 indexed mode:** no lookaheads of more than one character of several
+  UTF-8 lengths (Pablo `Lookahead` counts code units), nor with boundaries;
+  spans that are not exact there (`é\w*`, whose unique prefix is not unique
+  over code units, `[^ ]{3}`) fall back to full Unicode indexing; not used for
+  MatchStarts or SearchReplace.
 - **Reversal:** regions longer than `--reverse-region-limit` are an error, so
   clients with unbounded regions (xlit without `--lines`) turn it off and keep the
   forward strategies only; a lookahead whose body refers to `Start` (an `End` of

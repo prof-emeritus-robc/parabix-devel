@@ -276,12 +276,7 @@ void GrepEngine::initRE(re::RE * re) {
     // Unicode properties, and simplifying it) and determines its mode
     // (byte / UTF8-indexed / full Unicode); grep_engine just supplies the
     // reasons specific to it, and uses the prepared RE for its own analysis.
-    // Unicode record-break mode always forces full Unicode indexing, just as
-    // before. Coloring doesn't force full indexing outright (a fixed-UTF8 RE
-    // still gets plain byte mode); it only rules out the cheaper UTF8-indexed
-    // optimization once we're past that -- the same role UnicodeBasisMode
-    // plays -- so it's folded in there rather than given its own concept in
-    // the engine's API.
+    // Unicode record-break mode always forces full Unicode indexing.
     //  -o: the matched text is written, not the lines (colored with --colors);
     //  with -v, nothing is.
     if (mOnlyMatching) {
@@ -292,12 +287,14 @@ void GrepEngine::initRE(re::RE * re) {
     RE_ModeOptions opts;
     opts.forceUnicodeIndexing = (mGrepRecordBreak == GrepRecordBreakKind::Unicode);
     opts.unicodeIndexingOverride = UnicodeIndexing;
-    //  (-o likewise: the spans of more REs are exact with a Unicode basis.)
-    opts.unicodeBasisOverride = UnicodeBasisMode || mColoring || (mOnlyMatching && !mOnlyMatchingSilent);
+    //  (Coloring and -o compute spans: the engine keeps the UTF-8 indexed
+    //  mode for them only where their spans are exact in it.)
+    opts.unicodeBasisOverride = UnicodeBasisMode;
     opts.byteCClimit = ByteCClimit;
     // (Coloring accepts partial spans, where no span algorithm applies to the
     // RE: the shortest matches ending at each end are colored.)
     opts.partialSpans = mColoring;
+    opts.spansComputed = mColoring || (mOnlyMatching && !mOnlyMatchingSilent);
     if (mReplacement) {
         // The engine replaces the matches; the lines are printed uncolored.
         mColoring = false;

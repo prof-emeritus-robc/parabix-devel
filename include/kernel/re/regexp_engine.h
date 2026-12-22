@@ -131,6 +131,11 @@ struct RE_ModeOptions {
     // part of a longer match (e.g. enough for coloring).  Without it, such an
     // RE fails the preconditions of the goal.
     bool partialSpans = false;
+    // Whether the client computes the spans of the matches of an RE prepared
+    // for another goal (grep's -o and colouring, of the lines of MatchEnds):
+    // the mode is then chosen for the spans as well (see determineMode).
+    // (Implied by partialSpans.)
+    bool spansComputed = false;
     // Whether the text matched is well-formed UTF-8 (its ill-formed input already
     // replaced, dropped or cut off by the client): codegen::UTF8Errors is then
     // ignored (no full Unicode indexing for dropped input, no U+FFFD for the
@@ -1050,6 +1055,11 @@ protected:
     // preceding position of P or of an end.  Marked at a match of P, it
     // identifies those that begin matches of the RE.
     kernel::StreamSet * uniquePrefixEndsBack(kernel::StreamSet * prefix, kernel::StreamSet * ends);
+    // In the UTF-8 indexed mode, the ends of matches marked at the next
+    // character (offset 1, see re::grepOffset), at its last code unit, moved
+    // to its first code unit, where the offset is one code unit, as the span
+    // kernels count it; otherwise the ends as they are.
+    kernel::StreamSet * nextCodeUnitEnds(kernel::StreamSet * ends, unsigned offset);
 
     // Use the mode and options of a prepared RE.
     void usePrepared(const PreparedRE & prepared);

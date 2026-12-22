@@ -1127,6 +1127,57 @@ struct ByteModeLookaheads : public RE_Validator {
 };
 
 namespace {
+// Whether an RE has a boundary property (\b{g}, \b{w}, ...).
+struct BoundaryFinder final : public RE_Inspector {
+    BoundaryFinder() : RE_Inspector(NameProcessingMode::ProcessDefinition, InspectionMode::IgnoreNonUnique) {}
+    void inspectPropertyExpression(PropertyExpression * pe) override {
+        if (pe->getKind() == PropertyExpression::Kind::Boundary) mFound = true;
+    }
+    bool mFound = false;
+};
+
+bool hasBoundary(RE * re) {
+    BoundaryFinder finder;
+    finder.inspectRE(re);
+    return finder.mFound;
+}
+
+// The lookaheads that the UTF-8 indexed mode does not match: those of more
+// than one character whose asserted RE has several UTF-8 lengths.  One of a
+// single UTF-8 length is read with Pablo Lookahead over its code units (the
+// offset of its external counts them, see compileExternal); one of at most
+// one character is compiled inline, stepping along the UTF-8 index.
+struct UTF8IndexedLookaheads final : public RE_Inspector {
+    UTF8IndexedLookaheads() : RE_Inspector(NameProcessingMode::ProcessDefinition, InspectionMode::IgnoreNonUnique) {}
+    void inspectAssertion(Assertion * a) override {
+        if (a->getKind() == Assertion::Kind::LookAhead) {
+            RE * const asserted = a->getAsserted();
+            if (getLengthRange(asserted, &cc::Unicode).second > 1) {
+                const auto units = getLengthRange(asserted, &cc::UTF8);
+                if (units.first != units.second) mFound = true;
+            }
+            // A lookahead with a boundary (as of a character followed by a
+            // boundary, a(?=b\b{g}), or any lookahead in grapheme mode) is
+            // compiled with one position per character.
+            if (hasBoundary(asserted)) mFound = true;
+        }
+        RE_Inspector::inspectAssertion(a);
+    }
+    // A boundary (\b{g}, \b{w}) is computed by a pipeline of its own, in the
+    // positions it needs (see UnicodePropertyLogic): its lookaheads are not
+    // those of the RE.
+    void inspectPropertyExpression(PropertyExpression * pe) override {
+        if (pe->getKind() != PropertyExpression::Kind::Boundary) RE_Inspector::inspectPropertyExpression(pe);
+    }
+    bool mFound = false;
+};
+
+bool hasVariableUTF8Lookahead(RE * re) {
+    UTF8IndexedLookaheads inspector;
+    inspector.inspectRE(re);
+    return inspector.mFound;
+}
+
 // Small bounded repetitions written out as alternations (BoundedRepExpander).
 RE * expandBoundedReps(RE * re, const cc::Alphabet * lengthAlphabet);
 }
@@ -1193,6 +1244,9 @@ static bool byteFilteredRepetitionStarts(RE * re, bool reversal);
 // Whether some spans of the matches of an RE are partial in byte mode (see
 // planMatchSpans).
 static bool byteModePartialSpans(RE * re, const RE_ModeOptions & opts);
+// Whether the spans of the matches of an RE fail the preconditions of the
+// MatchSpans goal in the UTF-8 indexed mode (are partial, or not computed).
+static bool utf8IndexedSpanFailures(RE * re, const RE_ModeOptions & opts);
 
 bool RE_WellFormedInputByDefault = false;
 
@@ -1304,11 +1358,21 @@ static RE_Mode determineMode(RE * re, const RE_ModeOptions & opts, std::string &
         mode.lengthAlphabet = &cc::Unicode;
         // Determine whether UTF8-indexed or Unicode-indexed streams will
         // be used for regular expression processing.
+        // (Boundaries are computed for the UTF-8 index, see
+        // UnicodePropertyLogic; lookaheads of one UTF-8 length are read
+        // over code units, see UTF8IndexedLookaheads.)
         bool useIndexedUTF8 = !codeUnitGoal && !opts.unicodeBasisOverride
                                     && !hasReference(re)
                                     && !opts.forceUnicodeIndexing
-                                    && !hasGraphemeClusterBoundary(re)
-                                    && (maxLookaheadLength(re, &cc::Unicode) <= 1);
+                                    && !hasVariableUTF8Lookahead(re);
+        // Where spans are computed (see above), some span algorithms count
+        // one position per code unit and do not apply in the UTF-8 indexed
+        // mode (prefix-closed extensions, filtered repetitions): it is used
+        // only if every span is exact there.
+        if (useIndexedUTF8 && ((opts.goal == RE_Goal::MatchSpans) || opts.spansComputed || opts.partialSpans) &&
+                utf8IndexedSpanFailures(re, opts)) {
+            useIndexedUTF8 = false;
+        }
         if (useIndexedUTF8) {
             mode.indexAlphabet = &cc::UTF8;
         } else {
@@ -1969,6 +2033,13 @@ protected:
         writeOutputStreamSet("firsts", std::vector<PabloAST *>{pb.createAnd(firsts, result)});
     }
 };
+
+StreamSet * RE_PipelineBuilder::nextCodeUnitEnds(StreamSet * ends, unsigned offset) {
+    if ((offset == 0) || (mCtxt.mIndexStream == nullptr) || (mCtxt.mCodeUnitAlphabet != &cc::UTF8)) return ends;
+    StreamSet * const firsts = mPB.CreateStreamSet(1);
+    mPB.CreateKernelCall<FirstCodeUnits>(ends, mCtxt.mIndexStream, firsts);
+    return firsts;
+}
 
 struct SpanPlan;
 // Whether P R{m,n} S has spans (and starts) found from its filtered
@@ -3263,13 +3334,15 @@ static bool prefixClosedExtension(RE * re, const cc::Alphabet * lengthAlphabet, 
     return true;
 }
 
-// The spans of an RE compiled in the UTF-8 indexed mode, completed to whole
-// characters: the code units of a character before a code unit of a span (a
-// span may begin at the last code unit of a character, see uniquePrefixSpans).
+// The spans of an RE compiled in the UTF-8 indexed mode, as whole characters:
+// the code units of each character whose last code unit is in a span.  (A span
+// may begin at the last code unit of a character, see uniquePrefixSpans, and a
+// span up to an end marked at the next character, at its last code unit, may
+// hold the code units before it, see LongestSpan.)
 class CharacterSpans final : public pablo::PabloKernel {
 public:
     CharacterSpans(LLVMTypeSystemInterface & ts, StreamSet * Spans, StreamSet * Index, StreamSet * Completed)
-    : PabloKernel(ts, "CharacterSpans",
+    : PabloKernel(ts, "CharacterSpansAtLastCodeUnits",
                   {Binding{"spans", Spans, FixedRate(1), LookAhead(3)}, Binding{"index", Index, FixedRate(1), LookAhead(3)}},
                   {Binding{"completed", Completed}}) {}
 protected:
@@ -3277,12 +3350,13 @@ protected:
         PabloBuilder pb(getEntryScope());
         PabloAST * const spans = getInputStreamSet("spans")[0];
         PabloAST * const index = getInputStreamSet("index")[0];
-        // (A code unit k before one of a span, with no last code unit of a
-        // character from it to there.)
-        PabloAST * completed = spans;
+        // (A code unit k before the last code unit of its character, which
+        // is in a span: no last code unit from it up to there.)
+        PabloAST * completed = pb.createAnd(spans, index);
         PabloAST * within = pb.createNot(index);
         for (unsigned k = 1; k <= 3; ++k) {
-            completed = pb.createOr(completed, pb.createAnd(within, pb.createLookahead(spans, k)));
+            completed = pb.createOr(completed, pb.createAnd(within, pb.createAnd(pb.createLookahead(index, k),
+                                                                                   pb.createLookahead(spans, k))));
             within = pb.createAnd(within, pb.createNot(pb.createLookahead(index, k)));
         }
         writeOutputStreamSet("completed", std::vector<PabloAST *>{pb.createInFile(completed)});
@@ -3387,7 +3461,7 @@ void RE_PipelineBuilder::getSpan(const SpanPlan & plan, StreamSet * spans) {
             auto matchEnd = f->second.extStream;
             const unsigned minlgth = externalCodeUnits(cast<Name>(plan.re));
             auto endOffset = f->second.offset;
-            mPB.CreateKernelCall<FixedMatchSpansKernel>(minlgth, endOffset, matchEnd, spans);
+            mPB.CreateKernelCall<FixedMatchSpansKernel>(minlgth, endOffset, nextCodeUnitEnds(matchEnd, endOffset), spans);
             if (LLVM_UNLIKELY(codegen::EnableIllustrator)) {
                 auto spanName = name + "Span";
                 mPB.captureBitstream(spanName, spans);
@@ -3419,7 +3493,7 @@ void RE_PipelineBuilder::getSpan(const SpanPlan & plan, StreamSet * spans) {
             compileMatchEnds(plan.ends, matchEnd);
             auto minlgth = getLengthRange(re, mCtxt.mLengthAlphabet).first;
             auto offset = grepOffset(re, mCtxt.mIndexStream != nullptr);
-            mPB.CreateKernelCall<FixedMatchSpansKernel>(minlgth, offset, matchEnd, spans);
+            mPB.CreateKernelCall<FixedMatchSpansKernel>(minlgth, offset, nextCodeUnitEnds(matchEnd, offset), spans);
             if (LLVM_UNLIKELY(codegen::EnableIllustrator)) {
                 auto spanName = "minlen" + std::to_string(minlgth + offset);
                 mPB.captureBitstream(spanName, spans);
@@ -3851,7 +3925,8 @@ void RE_PipelineBuilder::lengthClassSpans(const SpanPlan & plan, StreamSet * spa
         StreamSet * const matchEnd = mPB.CreateStreamSet(1);
         compileMatchEnds(c.second.second, matchEnd);
         StreamSet * const span = (plan.classes.size() == 1) ? spans : mPB.CreateStreamSet(1);
-        mPB.CreateKernelCall<FixedMatchSpansKernel>(c.first, grepOffset(cls, mCtxt.mIndexStream != nullptr), matchEnd, span);
+        const unsigned offset = grepOffset(cls, mCtxt.mIndexStream != nullptr);
+        mPB.CreateKernelCall<FixedMatchSpansKernel>(c.first, offset, nextCodeUnitEnds(matchEnd, offset), span);
         if (LLVM_UNLIKELY(codegen::EnableIllustrator)) {
             mPB.captureBitstream("lengthClass" + std::to_string(c.first), span);
         }
@@ -5118,7 +5193,10 @@ static SpanPlan planSpan(RE * re, const cc::Alphabet * lengthAlphabet, const cc:
     }
     if (isa<Name>(re)) {
         plan.strategy = SpanStrategy::External;
-        if (!fixedPositions(re)) {
+        // (In the UTF-8 indexed mode, the span of one character, of any UTF-8
+        // length, is its last code unit, completed by CharacterSpans.)
+        const bool oneCharacter = indexed && (getLengthRange(re, lengthAlphabet) == std::make_pair(1, 1));
+        if (!fixedPositions(re) && !oneCharacter) {
             plan.exact = false;
             plan.partial = "partial spans: an external of variable length in code units";
         }
@@ -5656,6 +5734,14 @@ static bool byteModePartialSpans(RE * re, const RE_ModeOptions & opts) {
         if (f.reason.find("partial spans") != std::string::npos) return true;
     }
     return false;
+}
+
+static bool utf8IndexedSpanFailures(RE * re, const RE_ModeOptions & opts) {
+    QuietREPrinting quiet;
+    ModeTransformation M(&cc::Unicode, &cc::UTF8);
+    M.mAllowReversal = opts.reversal;
+    M.mPartialSpans = false;
+    return !M.failures(M.transform(re, RE_Goal::MatchSpans), RE_Goal::MatchSpans).empty();
 }
 
 namespace {

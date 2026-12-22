@@ -81,6 +81,10 @@ def main():
                     args.append("-noregions")
                 run = subprocess.run(args + [path], capture_output=True)
                 want = expected(group, regions)
+                # (On UTF-8 code units, the output ends with the text: the
+                # position after it, unmarked, may be missing.)
+                if len(run.stdout) + 1 == len(want) and want[-1] == 0:
+                    want = want[:-1]
                 if run.returncode != 0 or run.stdout != want:
                     failures += 1
                     print("FAIL %s%s: exit %d %s" % (group, "" if regions else " (no regions)", run.returncode,

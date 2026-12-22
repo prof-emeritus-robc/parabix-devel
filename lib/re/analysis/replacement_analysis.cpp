@@ -690,14 +690,17 @@ bool planPathsWalk(const std::vector<std::vector<WalkItem>> & paths, const std::
         }
     }
     std::vector<std::vector<int>> suffix(B), back(B);
-    std::vector<std::vector<long>> prefixMin(B);
+    std::vector<std::vector<long>> prefixMin(B), prefixMax(B);
     std::vector<std::vector<CaptureWalk::Step>> backSteps(B);
     for (size_t b = 0; b < B; b++) {
         suffix[b] = fixedSuffixes(paths[b]);
         prefixMin[b].assign(paths[b].size() + 1, 0);
+        prefixMax[b].assign(paths[b].size() + 1, 0);
         for (size_t i = 0; i < paths[b].size(); i++) {
-            const long lgth = (paths[b][i].mark >= 0) ? 0 : getLengthRange(paths[b][i].re, &cc::Unicode).first;
-            prefixMin[b][i + 1] = std::min<long>(prefixMin[b][i] + lgth, INT_MAX);
+            const auto range = (paths[b][i].mark >= 0) ? std::make_pair(0, 0) : getLengthRange(paths[b][i].re, &cc::Unicode);
+            prefixMin[b][i + 1] = std::min<long>(prefixMin[b][i] + range.first, INT_MAX);
+            prefixMax[b][i + 1] = ((range.second == INT_MAX) || (prefixMax[b][i] == INT_MAX))
+                                  ? INT_MAX : std::min<long>(prefixMax[b][i] + range.second, INT_MAX);
         }
         if (backward) backWalk(paths[b], back[b], backSteps[b]);
     }
@@ -716,13 +719,14 @@ bool planPathsWalk(const std::vector<std::vector<WalkItem>> & paths, const std::
         CaptureWalk::Boundary boundary;
         if (forward) forward = segmentSteps(paths, from, to, walk.steps);
         bool fromEnd = true, walkBack = sameBack;
-        long least = LONG_MAX, leastAfter = LONG_MAX;
+        long least = LONG_MAX, leastAfter = LONG_MAX, most = 0;
         for (size_t b = 0; b < B; b++) {
             const size_t i = at[b][k];
             leastAfter = std::min(leastAfter, prefixMin[b].back() - prefixMin[b][i]);
             fromEnd = fromEnd && (suffix[b][i + 1] >= 0) && (suffix[b][i + 1] == suffix[0][at[0][k] + 1]);
             walkBack = walkBack && (back[b][i] >= 0) && (back[b][i] == back[0][at[0][k]]) && (prefixMin[b][i] > 0);
             least = std::min(least, prefixMin[b][i]);
+            most = std::max(most, prefixMax[b][i]);
         }
         if (forward) {
             boundary.at = walk.steps.size();
@@ -742,6 +746,7 @@ bool planPathsWalk(const std::vector<std::vector<WalkItem>> & paths, const std::
             found[j].start = boundary;
             found[j].open = at[0][k];
             found[j].prefixMinLength = static_cast<int>(least);
+            found[j].prefixMaxLength = static_cast<int>(std::min<long>(most, INT_MAX));
         } else {
             found[j].follow = boundary;
             found[j].close = at[0][k];
@@ -789,6 +794,8 @@ bool captureCharacterSets(RE * search, const std::string & name, std::vector<UCD
     return true;
 }
 
+const std::string WholeMatchName = "\\0";
+
 std::vector<Reference *> unresolvedReferences(RE * replacement, RE * search) {
     const auto captures = capturesByName(search);
     std::vector<RE *> items;
@@ -796,7 +803,7 @@ std::vector<Reference *> unresolvedReferences(RE * replacement, RE * search) {
     std::vector<Reference *> unresolved;
     for (RE * item : items) {
         if (Reference * const r = dyn_cast<Reference>(item)) {
-            if (captures.count(r->getName()) == 0) unresolved.push_back(r);
+            if ((captures.count(r->getName()) == 0) && (r->getName() != WholeMatchName)) unresolved.push_back(r);
         }
     }
     return unresolved;
@@ -852,6 +859,12 @@ std::pair<int, int> replacementLengthRange(RE * replacement, RE * search, const 
             continue;
         }
         const auto f = captures.find(cast<Reference>(item)->getName());
+        if ((f == captures.end()) && (cast<Reference>(item)->getName() == WholeMatchName)) {
+            const auto range = getLengthRange(search, alphabet);
+            lo += range.first;
+            hi += range.second;
+            continue;
+        }
         if (f == captures.end()) return std::make_pair(0, INT_MAX);
         // (The range of all the captures of the name.)
         auto range = getLengthRange(f->second.front(), alphabet);
@@ -923,6 +936,7 @@ bool planCaptureWalk(RE * search, const std::vector<std::string> & captures, Cap
     std::vector<bool> seen(names.size(), false);
     bool forward = true;
     long prefixMin = 0;
+    long prefixMax = 0;     // (INT_MAX: unbounded)
     long totalMin = 0;
     for (const WalkItem & item : items) {
         if (item.mark < 0) totalMin += getLengthRange(item.re, &cc::Unicode).first;
@@ -952,6 +966,7 @@ bool planCaptureWalk(RE * search, const std::vector<std::string> & captures, Cap
                 found[j].start = b;
                 found[j].open = i;
                 found[j].prefixMinLength = static_cast<int>(std::min<long>(prefixMin, INT_MAX));
+                found[j].prefixMaxLength = static_cast<int>(std::min<long>(prefixMax, INT_MAX));
                 seen[j] = true;
             } else {
                 found[j].follow = b;
@@ -962,6 +977,7 @@ bool planCaptureWalk(RE * search, const std::vector<std::string> & captures, Cap
         }
         const auto range = getLengthRange(r, &cc::Unicode);
         prefixMin += range.first;
+        prefixMax = ((range.second == INT_MAX) || (prefixMax == INT_MAX)) ? INT_MAX : std::min<long>(prefixMax + range.second, INT_MAX);
         if (!forward || zeroWidthItem(r)) continue;
         if (range.first == range.second) {
             if (range.first > 0) walk.steps.push_back(CaptureWalk::Step{range.first, nullptr});

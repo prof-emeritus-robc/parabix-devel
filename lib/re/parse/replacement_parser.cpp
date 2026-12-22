@@ -64,6 +64,12 @@ RE * parseReplacement(const std::string & text, RE * search, std::string & error
             auto f = captures.find("\\" + id);
             if (f == captures.end()) f = captures.find(id);
             if (f != captures.end()) capture = f->second;
+            // ($0: the whole match, unless the search pattern has a capture
+            // of that number.)
+            if ((capture == nullptr) && (id == "0")) {
+                items.push_back(makeReference(WholeMatchName, makeCapture(WholeMatchName, search), 0));
+                return true;
+            }
         } else {
             auto f = captures.find(id);
             if (f != captures.end()) capture = f->second;

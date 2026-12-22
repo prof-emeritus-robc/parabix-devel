@@ -70,6 +70,41 @@ private:
     const unsigned mCount;
 };
 
+//  Spans on UTF-8 code units (starts and follows at the first code units of
+//  characters, coverage at all of them) at the last code units of their
+//  characters, as with full Unicode indexing spread by the index.
+class LastCodeUnits final : public pablo::PabloKernel {
+public:
+    LastCodeUnits(LLVMTypeSystemInterface & ts, StreamSet * Spans, StreamSet * Basis, StreamSet * Out)
+    : pablo::PabloKernel(ts, "LastCodeUnits" + std::to_string(Spans->getNumElements()),
+                         {Binding{"spans", Spans}, Binding{"basis", Basis, FixedRate(1), LookAhead(1)}},
+                         {Binding{"out", Out}}) {}
+protected:
+    void generatePabloMethod() override {
+        pablo::PabloBuilder pb(getEntryScope());
+        const std::vector<pablo::PabloAST *> spans = getInputStreamSet("spans");
+        const std::vector<pablo::PabloAST *> basis = getInputStreamSet("basis");
+        pablo::PabloAST * const cont = pb.createAnd(basis[7], pb.createNot(basis[6]));
+        pablo::PabloAST * const nextCont = pb.createAnd(pb.createLookahead(basis[7], 1), pb.createNot(pb.createLookahead(basis[6], 1)));
+        pablo::PabloAST * const last = pb.createNot(nextCont);
+        std::vector<pablo::PabloAST *> out;
+        for (unsigned i = 0; i < spans.size(); i++) {
+            if (i % 3 == 1) {
+                out.push_back(pb.createAnd(spans[i], last));
+                continue;
+            }
+            pablo::PabloAST * y = spans[i];
+            pablo::PabloAST * r = pb.createAnd(y, last);
+            for (unsigned k = 1; k <= 3; k++) {
+                y = pb.createAnd(pb.createAdvance(y, 1), cont);
+                r = pb.createOr(r, pb.createAnd(y, last));
+            }
+            out.push_back(r);
+        }
+        writeOutputStreamSet("out", out);
+    }
+};
+
 int main(int argc, char * argv[]) {
     codegen::ParseCommandLineOptions(argc, argv, {&captureSpansOptions, codegen::codegen_flags()});
     if ((patterns.size() > 2) || (patterns.size() != captureNumbers.size())) {
@@ -107,7 +142,11 @@ int main(int argc, char * argv[]) {
         StreamSet * spans = P.CreateStreamSet(3);
         engine.captureSpansPipeline(sr, {"\\" + std::to_string(captureNumbers[k])}, spans);
         StreamSet * const spread = P.CreateStreamSet(3);
-        SpreadByMask(P, engine.getU8Index(), spans, spread);
+        if (engine.usesUnicodeIndexing()) {
+            SpreadByMask(P, engine.getU8Index(), spans, spread);
+        } else {
+            P.CreateKernelCall<LastCodeUnits>(spans, basis, spread);
+        }
         results.push_back(spread);
     }
     StreamSet * const marks = P.CreateStreamSet(8, 1);

@@ -185,8 +185,8 @@ static cl::alias OnlyMatchingAlias("only-matching", cl::desc("Alias for -o"), cl
 std::string ReplaceFlag;
 bool ReplaceFlagSet;
 static cl::opt<std::string, true> ReplaceOption("replace", cl::location(ReplaceFlag), cl::value_desc("replacement"),
-    cl::desc("Print each matching line with its matches replaced: $n, ${n} or \\n for capture n "
-             "(so far, captures of one string only), $$ for $, \\\\ for \\, \\t, \\x{HH...}."),
+    cl::desc("Print each matching line with its matches replaced: $n, ${n} or \\n for capture n, "
+             "$0 for the whole match, $$ for $, \\\\ for \\, \\t, \\x{HH...}."),
     cl::cat(Output_Options));
 
 std::string LabelFlag;

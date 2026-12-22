@@ -31,6 +31,8 @@ class RE;
 //   any other character, literally.
 // The capture numbered n is the capture named "\n" (as the RE parser names
 // them) or, failing that, the capture named "n" (as LDML rules name them).
+// $0 and ${0}, failing such a capture, are the whole match (a reference named
+// re::WholeMatchName).
 //
 // Returns nullptr, with a message in error, if the replacement is malformed
 // or refers to a capture that the search pattern does not have.

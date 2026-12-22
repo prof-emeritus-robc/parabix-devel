@@ -6,6 +6,9 @@
 #include <kernel/pipeline/driver/cpudriver.h>
 #include <kernel/pipeline/program_builder.h>
 #include <kernel/scan/scanmatchgen.h>
+#include <kernel/streamutils/sorting.h>
+#include <kernel/streamutils/run_index.h>
+#include <pablo/bixnum/bixnum.h>
 #include <kernel/streamutils/sentinel.h>
 #include <re/cc/cc_kernel.h>
 #include <kernel/pipeline/pipeline_builder.h>
@@ -1550,21 +1553,30 @@ PreparedRE prepareRE(RE * re, const RE_ModeOptions & opts) {
     return prepareFor(re, opts, nullptr);
 }
 
+bool utf8References(const PreparedSearchReplace & sr);
+
 PreparedSearchReplace prepareSearchReplace(RE * search, RE * replacement, const RE_ModeOptions & opts) {
     RE_ModeOptions o = opts;
     o.goal = RE_Goal::SearchReplace;
-    // Captured text is kept with full Unicode indexing (the boundaries of
-    // captures are found by walks over characters, see re::CaptureWalk), for
-    // references that are not folded into literals.
-    std::vector<re::ReplacementItem> items;
-    if (replacement && foldReplacement(replacement, search, items)) {
-        for (const re::ReplacementItem & item : items) {
-            if (item.reference) o.forceUnicodeIndexing = true;
-        }
-    }
     PreparedSearchReplace sr;
     sr.search = prepareFor(search, o, replacement);
     sr.replacement = replacement;
+    // References to captures (not folded into literals) whose boundaries are
+    // found by a walk back from the end of the match (see re::CaptureWalk)
+    // need full Unicode indexing; forward walks are also made on UTF-8 code
+    // units (see RE_PipelineBuilder::captureBoundaries).
+    // So do captures moved back by rotation, which are otherwise assembled by
+    // sorting each match: full Unicode indexing, unless the search is not
+    // supported with it (as the starts of some searches, found on the code
+    // units only).  (A search prepared on UTF-8 code units has a source of
+    // UTF-8.)
+    if (!o.forceUnicodeIndexing && (sr.search.mode.indexAlphabet != &cc::Unicode) && !utf8References(sr)) {
+        o.forceUnicodeIndexing = true;
+        PreparedSearchReplace forced;
+        forced.search = prepareFor(search, o, replacement);
+        forced.replacement = replacement;
+        if (checkPreconditions(forced, &cc::UTF8).empty() || !checkPreconditions(sr, &cc::UTF8).empty()) sr = forced;
+    }
     return sr;
 }
 
@@ -6888,19 +6900,50 @@ private:
     const std::vector<re::CaptureWalk::Step> mSteps;
 };
 
+// The characters of UTF-8 code units (Basis), at their first code units
+// (Firsts: the code units other than continuation bytes), and the ends of
+// matches (at the last code units of their last characters) moved to the
+// first code units of those characters (EndFirsts).
+class UTF8CharacterView final : public pablo::PabloKernel {
+public:
+    UTF8CharacterView(LLVMTypeSystemInterface & ts, StreamSet * Basis, StreamSet * Ends, StreamSet * Firsts,
+                      StreamSet * EndFirsts)
+    : PabloKernel(ts, "UTF8CharacterView",
+                  {Binding{"Basis", Basis, FixedRate(1), LookAhead(3)}, Binding{"Ends", Ends, FixedRate(1), LookAhead(3)}},
+                  {Binding{"Firsts", Firsts}, Binding{"EndFirsts", EndFirsts}}) {}
+protected:
+    void generatePabloMethod() override {
+        PabloBuilder pb(getEntryScope());
+        const std::vector<PabloAST *> basis = getInputStreamSet("Basis");
+        PabloAST * const ends = getInputStreamSet("Ends")[0];
+        PabloAST * const firsts = pb.createNot(pb.createAnd(basis[7], pb.createNot(basis[6])));
+        PabloAST * result = pb.createAnd(firsts, ends);
+        PabloAST * within = firsts;
+        for (unsigned k = 1; k <= 3; k++) {
+            within = pb.createAnd(within, pb.createAnd(pb.createLookahead(basis[7], k), pb.createNot(pb.createLookahead(basis[6], k))));
+            result = pb.createOr(result, pb.createAnd(within, pb.createLookahead(ends, k)));
+        }
+        writeOutputStreamSet("Firsts", std::vector<PabloAST *>{firsts});
+        writeOutputStreamSet("EndFirsts", std::vector<PabloAST *>{result});
+    }
+};
+
 // The boundaries of captures in the selected matches (see re::CaptureWalk),
 // over Unicode code units (Basis): for each capture, its start and its follow
 // (Marks, two streams per capture).  Starts: the selected starts; Ends: the
 // ends of the matches, of which those of the selected ones are Covered;
 // Backward: the cursors of the walk back (see BackwardWalk) reversed back, at
 // the characters before the boundaries, if the walk has backward boundaries.
+// With classes, Basis is instead the class of each run of the walk's steps,
+// in order (on UTF-8 code units, at the characters: see RE_PipelineBuilder::
+// captureBoundaries).
 class CaptureBoundaries final : public pablo::PabloKernel {
 public:
     CaptureBoundaries(LLVMTypeSystemInterface & ts, const re::CaptureWalk & walk, StreamSet * Basis,
                       StreamSet * Starts, StreamSet * Ends, StreamSet * Covered, StreamSet * Backward,
-                      StreamSet * Marks)
-    : PabloKernel(ts, "CaptureBoundaries_" + std::to_string(Basis->getNumElements()) + "_" +
-                      getStringHash(captureWalkSignature(walk)),
+                      StreamSet * Marks, bool classes = false)
+    : PabloKernel(ts, std::string(classes ? "CaptureBoundariesC_" : "CaptureBoundaries_") +
+                      std::to_string(Basis->getNumElements()) + "_" + getStringHash(captureWalkSignature(walk)),
                   [&] {
                       Bindings inputs{Binding{"Basis", Basis}, Binding{"Starts", Starts},
                                       Binding{"Ends", Ends, FixedRate(1), LookAhead(captureWalkLookahead(walk))},
@@ -6909,18 +6952,21 @@ public:
                       return inputs;
                   }(),
                   {Binding{"Marks", Marks}}),
-      mWalk(walk), mHasBackward(Backward != nullptr) {}
+      mWalk(walk), mHasBackward(Backward != nullptr), mClasses(classes) {}
 protected:
     void generatePabloMethod() override {
         PabloBuilder pb(getEntryScope());
-        cc::Parabix_CC_Compiler_Builder ccc(getInputStreamSet("Basis"));
+        const std::vector<PabloAST *> basis = getInputStreamSet("Basis");
+        cc::Parabix_CC_Compiler_Builder ccc(basis);
         PabloAST * const ends = getInputStreamSet("Ends")[0];
         PabloAST * const covered = getInputStreamSet("Covered")[0];
         // The cursor after each step of the walk from the starts.
         std::vector<PabloAST *> at{getInputStreamSet("Starts")[0]};
+        unsigned run = 0;
         for (const re::CaptureWalk::Step & step : mWalk.steps) {
             if (step.run) {
-                at.push_back(pb.createScanThru(at.back(), pb.createAnd(ccc.compileCC(step.run, pb), covered)));
+                PabloAST * const cls = mClasses ? basis[run++] : ccc.compileCC(step.run, pb);
+                at.push_back(pb.createScanThru(at.back(), pb.createAnd(cls, covered)));
             } else {
                 at.push_back(pb.createAdvance(at.back(), step.length));
             }
@@ -6946,6 +6992,7 @@ protected:
 private:
     const re::CaptureWalk mWalk;
     const bool mHasBackward;
+    const bool mClasses;
 };
 
 // The positions from the start S of a capture to the position before its
@@ -6998,10 +7045,15 @@ struct Rotation {
     std::vector<unsigned> shifted;      // the references of the captures rotated forward
     std::vector<std::vector<UCD::codepoint_t>> chars;   // empty: the basis is carried
     unsigned bits = 0;
+    //  A region move (as xlit's MoveRegions): the capture moved of any length,
+    //  by moving the region from the start of the destination to the start
+    //  of the capture moved (of at most MaxMovedRegion positions) after it
+    //  (see RE_PipelineBuilder::moveRegion); length and advance unused.
+    bool region = false;
     bool multiplexed() const {return !chars.empty();}
     std::string signature() const {
         std::string s = std::to_string(destination) + "_" + std::to_string(moved) + "_" + std::to_string(length) + "_" +
-                        std::to_string(advance) + "_";
+                        std::to_string(advance) + (region ? "_r" : "") + "_";
         for (unsigned x : shifted) s += std::to_string(x) + ",";
         if (multiplexed()) {
             std::string c;
@@ -7162,6 +7214,106 @@ private:
     const bool mBack;
 };
 
+// A region move (Rotation::region, as xlit's MoveRegions): given the
+// starts and follows of the captures (Marks), the region from the start of
+// the destination up to the start of the capture moved (X), the capture moved
+// (J, from its start, JStart, to its last position, JEnd), and the starts and
+// coverage of the captures that move (those shifted and the capture moved, in
+// that order: Data, two streams each).
+class RegionMovePrepare final : public pablo::PabloKernel {
+public:
+    RegionMovePrepare(LLVMTypeSystemInterface & ts, const Rotation & r, StreamSet * Marks,
+                      StreamSet * X, StreamSet * JStart, StreamSet * J, StreamSet * JEnd, StreamSet * Data)
+    : PabloKernel(ts, "RegionMovePrepare" + std::to_string(Marks->getNumElements()) + "_" + r.signature(),
+                  {Binding{"Marks", Marks, FixedRate(1), LookAhead(1)}},
+                  {Binding{"X", X}, Binding{"JStart", JStart}, Binding{"J", J}, Binding{"JEnd", JEnd}, Binding{"Data", Data}}),
+      mRotation(r) {}
+protected:
+    void generatePabloMethod() override {
+        PabloBuilder pb(getEntryScope());
+        const std::vector<PabloAST *> marks = getInputStreamSet("Marks");
+        const unsigned d = mRotation.destination, m = mRotation.moved;
+        PabloAST * const jStart = marks[2 * m];
+        PabloAST * const x = pb.createIntrinsicCall(pablo::Intrinsic::SpanUpTo, {marks[2 * d], jStart});
+        PabloAST * const j = captureCoverage(pb, jStart, marks[2 * m + 1]);
+        PabloAST * const jEnd = pb.createAnd(j, pb.createLookahead(marks[2 * m + 1], 1));
+        std::vector<PabloAST *> data;
+        std::vector<unsigned> moving(mRotation.shifted);
+        moving.push_back(m);
+        for (unsigned c : moving) {
+            data.push_back(marks[2 * c]);
+            data.push_back(captureCoverage(pb, marks[2 * c], marks[2 * c + 1]));
+        }
+        writeOutputStreamSet("X", std::vector<PabloAST *>{x});
+        writeOutputStreamSet("JStart", std::vector<PabloAST *>{jStart});
+        writeOutputStreamSet("J", std::vector<PabloAST *>{j});
+        writeOutputStreamSet("JEnd", std::vector<PabloAST *>{jEnd});
+        writeOutputStreamSet("Data", data);
+    }
+private:
+    const Rotation mRotation;
+};
+
+// The number of positions of each region X (given its run index, Index) at
+// the last position of the capture J after it (as xlit's MoveCounts).
+class RegionMoveCounts final : public pablo::PabloKernel {
+public:
+    RegionMoveCounts(LLVMTypeSystemInterface & ts, StreamSet * X, StreamSet * Index, StreamSet * JStart, StreamSet * J,
+                     StreamSet * JEnd, StreamSet * Counts)
+    : PabloKernel(ts, "RegionMoveCounts" + std::to_string(Index->getNumElements()),
+                  {Binding{"X", X}, Binding{"Index", Index}, Binding{"JStart", JStart, FixedRate(1), LookAhead(1)},
+                   Binding{"J", J}, Binding{"JEnd", JEnd}},
+                  {Binding{"Counts", Counts}}) {}
+protected:
+    void generatePabloMethod() override {
+        PabloBuilder pb(getEntryScope());
+        BixNumCompiler bnc(pb);
+        PabloAST * const x = getInputStreamSet("X")[0];
+        PabloAST * const j = getInputStreamSet("J")[0];
+        PabloAST * const jEnd = getInputStreamSet("JEnd")[0];
+        PabloAST * const xLast = pb.createAnd(x, pb.createLookahead(getInputStreamSet("JStart")[0], 1));
+        const BixNum index = getInputStreamSet("Index");
+        // The length of the region at its last position, carried through J.
+        BixNum length = bnc.AddModular(bnc.ZeroExtend(index, index.size() + 1), 1);
+        std::vector<PabloAST *> counts;
+        for (unsigned b = 0; b < length.size(); b++) {
+            PabloAST * const bit = pb.createAnd(length[b], xLast);
+            counts.push_back(pb.createAnd(pb.createMatchStar(pb.createAdvance(bit, 1), j), jEnd));
+        }
+        writeOutputStreamSet("Counts", counts);
+    }
+};
+
+// The marks of the captures after a region move: those that moved (their
+// starts and coverage moved with the text, Data, see RegionMovePrepare), with
+// follows after their coverage (or at a start of the same capture, in the
+// next match), and the others as they were.
+class RegionMoveMarks final : public pablo::PabloKernel {
+public:
+    RegionMoveMarks(LLVMTypeSystemInterface & ts, const Rotation & r, StreamSet * Marks, StreamSet * Data, StreamSet * Moved)
+    : PabloKernel(ts, "RegionMoveMarks" + std::to_string(Marks->getNumElements()) + "_" + r.signature(),
+                  {Binding{"Marks", Marks}, Binding{"Data", Data}}, {Binding{"Moved", Moved}}),
+      mRotation(r) {}
+protected:
+    void generatePabloMethod() override {
+        PabloBuilder pb(getEntryScope());
+        std::vector<PabloAST *> marks = getInputStreamSet("Marks");
+        const std::vector<PabloAST *> data = getInputStreamSet("Data");
+        std::vector<unsigned> moving(mRotation.shifted);
+        moving.push_back(mRotation.moved);
+        for (unsigned k = 0; k < moving.size(); k++) {
+            PabloAST * const start = data[2 * k];
+            PabloAST * const covered = data[2 * k + 1];
+            PabloAST * const after = pb.createAdvance(covered, 1);
+            marks[2 * moving[k]] = start;
+            marks[2 * moving[k] + 1] = pb.createAnd(after, pb.createOr(pb.createNot(covered), start));
+        }
+        writeOutputStreamSet("Moved", marks);
+    }
+private:
+    const Rotation mRotation;
+};
+
 // A literal piece of a replacement, inserted before an anchor of a match: its
 // start, its follow (the position after its last code unit), or the start of
 // a capture, possibly only where that is (or is not) the follow of the match.
@@ -7291,6 +7443,150 @@ private:
     const unsigned mSize;
 };
 
+// The references of a replacement assembled by sorting each match (see
+// RE_PipelineBuilder::replaceMatches): for n references and S code units of
+// the literal pieces, the positions inserted before each position of a
+// selected match, n - 1 (for the copies of its text, one per reference), and
+// before its start also S + 1 (a separator, then the code units of the
+// pieces), as Counts; and the properties of each position (Props): whether it
+// is in a selected match, its start, kept outside the matches (Keep), and
+// within the text referred to by each reference j (the capture of
+// Capture[j], whose starts and follows are Marks[2c] and Marks[2c + 1], or
+// the whole match, -1).
+class ReferenceLayout final : public pablo::PabloKernel {
+public:
+    ReferenceLayout(LLVMTypeSystemInterface & ts, const std::vector<int> & capture, unsigned size,
+                    StreamSet * Selected, StreamSet * Covered, StreamSet * Keep, StreamSet * Marks,
+                    StreamSet * Props, StreamSet * Counts)
+    : PabloKernel(ts, "ReferenceLayout" + std::to_string(size) + "_" + std::to_string(Marks ? Marks->getNumElements() : 0) + "_" + [&] {
+                      std::string sig;
+                      for (const int c : capture) sig += std::to_string(c) + ",";
+                      return sig;
+                  }(),
+                  [&] {
+                      Bindings inputs{Binding{"Selected", Selected}, Binding{"Covered", Covered}, Binding{"Keep", Keep}};
+                      if (Marks) inputs.emplace_back("Marks", Marks);
+                      return inputs;
+                  }(),
+                  {Binding{"Props", Props}, Binding{"Counts", Counts}}),
+      mCapture(capture), mSize(size), mHasMarks(Marks != nullptr) {}
+protected:
+    void generatePabloMethod() override {
+        PabloBuilder pb(getEntryScope());
+        PabloAST * const selected = getInputStreamSet("Selected")[0];
+        PabloAST * const covered = getInputStreamSet("Covered")[0];
+        std::vector<PabloAST *> marks;
+        if (mHasMarks) marks = getInputStreamSet("Marks");
+        std::vector<PabloAST *> props{covered, selected, getInputStreamSet("Keep")[0]};
+        for (const int c : mCapture) {
+            props.push_back((c < 0) ? covered : pb.createAnd(captureCoverage(pb, marks[2 * c], marks[2 * c + 1]), covered));
+        }
+        writeOutputStreamSet("Props", props);
+        const unsigned n = mCapture.size();
+        const unsigned atStart = n + mSize, inMatch = n - 1;
+        PabloAST * const rest = pb.createAnd(covered, pb.createNot(selected));
+        std::vector<PabloAST *> counts;
+        for (unsigned b = 0; b < getOutputStreamSet(1)->getNumElements(); b++) {
+            PabloAST * bit = pb.createZeroes();
+            if ((atStart >> b) & 1) bit = pb.createOr(bit, selected);
+            if ((inMatch >> b) & 1) bit = pb.createOr(bit, rest);
+            counts.push_back(bit);
+        }
+        writeOutputStreamSet("Counts", counts);
+    }
+private:
+    const std::vector<int> mCapture;
+    const unsigned mSize;
+    const bool mHasMarks;
+};
+
+// The positions of the matches laid out by ReferenceLayout (Orig: the
+// positions of the text, spread; Text and Props, spread), as the items to
+// sort: before each position p of a match, the copies of its text for the
+// references 0 to n - 2 (p itself is the copy for reference n - 1), each kept
+// if the text referred to has p, with the key 2j + 1; before the start of a
+// match, the separator (Sep, kept, in no run) and the code units of the
+// pieces, each with its key (2j for piece j).  The positions outside the
+// matches kept as Keep says.  Runs: the positions to sort, those of the
+// matches kept (an item at distance d before the next position of the text
+// belongs to that position).
+class ReferenceExpand final : public pablo::PabloKernel {
+public:
+    ReferenceExpand(LLVMTypeSystemInterface & ts, unsigned n, const std::vector<std::pair<unsigned, unsigned>> & units,
+                    StreamSet * Text, StreamSet * Orig, StreamSet * Props,
+                    StreamSet * Out, StreamSet * Keys, StreamSet * Kept, StreamSet * Runs, StreamSet * Sep)
+    : PabloKernel(ts, "ReferenceExpand" + std::to_string(Text->getNumElements()) + "_" + std::to_string(n) + "_" +
+                      std::to_string(Keys->getNumElements()) + "_" + [&] {
+                          std::string sig;
+                          for (const auto & u : units) sig += std::to_string(u.first) + ":" + std::to_string(u.second) + ",";
+                          return getStringHash(sig);
+                      }(),
+                  {Binding{"Text", Text, FixedRate(1), LookAhead(n + units.size())},
+                   Binding{"Orig", Orig, FixedRate(1), LookAhead(n + units.size())},
+                   Binding{"Props", Props, FixedRate(1), LookAhead(n + units.size())}},
+                  {Binding{"Out", Out}, Binding{"Keys", Keys}, Binding{"Kept", Kept}, Binding{"Runs", Runs},
+                   Binding{"Sep", Sep}}),
+      mN(n), mUnits(units) {}
+protected:
+    void generatePabloMethod() override {
+        PabloBuilder pb(getEntryScope());
+        const std::vector<PabloAST *> text = getInputStreamSet("Text");
+        PabloAST * const orig = getInputStreamSet("Orig")[0];
+        const std::vector<PabloAST *> props = getInputStreamSet("Props");
+        const unsigned n = mN, S = mUnits.size(), D = n + S;
+        auto ahead = [&](PabloAST * x, unsigned d) {return (d == 0) ? x : pb.createLookahead(x, d);};
+        // at[d]: the next position of the text is d positions ahead.
+        std::vector<PabloAST *> at(D + 1);
+        at[0] = orig;
+        PabloAST * between = pb.createOnes();
+        for (unsigned d = 1; d <= D; d++) {
+            between = pb.createAnd(between, pb.createNot(ahead(orig, d - 1)));
+            at[d] = pb.createAnd(between, ahead(orig, d));
+        }
+        std::vector<PabloAST *> out(text.size(), pb.createZeroes());
+        std::vector<PabloAST *> keys(getOutputStreamSet(1)->getNumElements(), pb.createZeroes());
+        PabloAST * kept = pb.createZeroes();
+        PabloAST * runs = pb.createZeroes();
+        auto item = [&](PabloAST * where, unsigned key) {
+            runs = pb.createOr(runs, where);
+            kept = pb.createOr(kept, where);
+            for (unsigned b = 0; b < keys.size(); b++) {
+                if ((key >> b) & 1) keys[b] = pb.createOr(keys[b], where);
+            }
+        };
+        // The copies of the text of a match (d = 0: the position itself).
+        for (unsigned d = 0; d < n; d++) {
+            const unsigned j = n - 1 - d;
+            PabloAST * const copy = pb.createAnd(at[d], ahead(props[0], d));
+            for (unsigned b = 0; b < text.size(); b++) out[b] = pb.createOr(out[b], pb.createAnd(copy, ahead(text[b], d)));
+            item(pb.createAnd(copy, ahead(props[3 + j], d)), 2 * j + 1);
+        }
+        // The positions outside the matches.
+        PabloAST * const outside = pb.createAnd(orig, pb.createNot(props[0]));
+        for (unsigned b = 0; b < text.size(); b++) out[b] = pb.createOr(out[b], pb.createAnd(outside, text[b]));
+        kept = pb.createOr(kept, pb.createAnd(outside, props[2]));
+        // The code units of the pieces, before the start of a match.
+        for (unsigned o = 0; o < S; o++) {
+            const unsigned d = n + S - 1 - o;
+            PabloAST * const unit = pb.createAnd(at[d], ahead(props[1], d));
+            for (unsigned b = 0; b < text.size(); b++) {
+                if ((mUnits[o].first >> b) & 1) out[b] = pb.createOr(out[b], unit);
+            }
+            item(unit, mUnits[o].second);
+        }
+        PabloAST * const sep = pb.createAnd(at[D], ahead(props[1], D));
+        kept = pb.createOr(kept, sep);
+        writeOutputStreamSet("Out", out);
+        writeOutputStreamSet("Keys", keys);
+        writeOutputStreamSet("Kept", std::vector<PabloAST *>{kept});
+        writeOutputStreamSet("Runs", std::vector<PabloAST *>{runs});
+        writeOutputStreamSet("Sep", std::vector<PabloAST *>{sep});
+    }
+private:
+    const unsigned mN;
+    const std::vector<std::pair<unsigned, unsigned>> mUnits;
+};
+
 // The replacement as literal pieces around the references that are not
 // folded (n references, between n + 1 pieces), or false if it is not a
 // sequence of literal characters and references.
@@ -7311,6 +7607,10 @@ bool replacementPieces(const PreparedSearchReplace & sr, std::vector<std::u32str
     return true;
 }
 
+// (The longest region moved after a capture, see Rotation::region: the run
+// index of its positions, RunIndex, has at most 6 bits.)
+constexpr int MaxMovedRegion = 64;
+
 // The references of a replacement (as given by replacementPieces), as kept
 // in place or moved back.  The captures kept are in the order of the search
 // pattern.  A capture moved has a fixed length L (on every path of the search
@@ -7324,7 +7624,12 @@ bool replacementPieces(const PreparedSearchReplace & sr, std::vector<std::u32str
 // (see RotationPrepare): first forward by A = min(L, 1 + the least length of
 // the match after it), into the match and its follow, then back to L - A
 // positions before the destination, which must have that many characters of
-// the match before it (with L = 1, none).  The
+// the match before it (with L = 1, none).  Otherwise, a capture moved of any
+// length is moved by a region move (Rotation::region): the region from the
+// start of its destination to its own start (at most MaxMovedRegion
+// characters long in every match) is moved after it; every capture of the
+// region and the capture moved must be nonempty (their starts move with
+// their first characters).  The
 // references must be to distinct captures, not within one another.  Of the
 // choices of the captures kept, the one keeping the most.
 struct ReferencePlan {
@@ -7360,29 +7665,33 @@ bool planReferences(const PreparedSearchReplace & sr, const std::vector<std::str
     const uint64_t all = (n >= 64) ? ~uint64_t{0} : ((uint64_t{1} << n) - 1);
     if (inOrder(all)) return true;
     const std::string unsupported =
-        "the references must be to captures in their order in the search pattern, but for captures of fixed "
-        "lengths moved back, each referred to just before a capture kept in place that precedes it, over "
-        "disjoint regions, with enough characters of the match around them (as many before the destination "
-        "and after the capture moved, but one, as the capture has): other reorderings of captured text are "
-        "not yet supported";
+        "the references must be to captures in their order in the search pattern, but for captures moved "
+        "back, each referred to just before a capture kept in place that precedes it, over disjoint regions: "
+        "of fixed lengths, with enough characters of the match around them (as many before the destination "
+        "and after the capture moved, but one, as the capture has), or else nonempty, as the captures they "
+        "pass, over regions of at most 64 characters";
     if (n > 16) {
         reason = unsupported;
         return false;
     }
-    // The fixed lengths of the captures (-1: variable).
+    // The fixed lengths of the captures (-1: variable), and whether they are
+    // nonempty.
     const auto captures = re::allCapturesByName(sr.search.re);
     std::vector<int> fixed(n, -1);
+    std::vector<bool> nonempty(n, false);
     for (size_t a = 0; a < n; a++) {
         const auto f = captures.find(references[a]);
         if (f == captures.end()) continue;
         int lgth = -1;
-        bool same = true;
+        bool same = true, full = true;
         for (Capture * const cap : f->second) {
             const auto range = getLengthRange(cap, &cc::Unicode);
             if (lgth < 0) lgth = range.first;
             same = same && (range.first == range.second) && (range.first == lgth);
+            full = full && (range.first > 0);
         }
         if (same) fixed[a] = lgth;
+        nonempty[a] = full;
     }
     // The rotations for a set of references kept, if they apply.
     auto rotationsFor = [&](uint64_t kept, std::vector<Rotation> & rotations) {
@@ -7395,16 +7704,28 @@ bool planReferences(const PreparedSearchReplace & sr, const std::vector<std::str
         std::vector<bool> touched(n, false);
         for (unsigned a = 0; a < n; a++) {
             if ((kept >> a) & 1) continue;
-            if (fixed[a] < 0) return false;
             unsigned d = a + 1;
             while ((d < n) && (((kept >> d) & 1) == 0)) d++;
             if ((d == n) || !before(d, a)) return false;
             // F goes forward by A (through the positions after it in the
             // match, and its follow), then back to Length - A positions before
             // the destination, in the match.
-            const int A = std::min(fixed[a], 1 + c[a].suffixMinLength);
-            if (c[d].prefixMinLength < fixed[a] - A) return false;
-            rotations.push_back(Rotation{a, d, static_cast<unsigned>(fixed[a]), static_cast<unsigned>(A), {}});
+            if (fixed[a] >= 0) {
+                const int A = std::min(fixed[a], 1 + c[a].suffixMinLength);
+                if (c[d].prefixMinLength >= fixed[a] - A) {
+                    rotations.push_back(Rotation{a, d, static_cast<unsigned>(fixed[a]), static_cast<unsigned>(A), {}});
+                    continue;
+                }
+            }
+            // Else by a region move: the region bounded, its captures and
+            // the capture moved nonempty (checked with the shifted captures
+            // below).
+            if ((c[a].prefixMaxLength == INT_MAX) || (c[a].prefixMaxLength - c[d].prefixMinLength > MaxMovedRegion)) {
+                return false;
+            }
+            Rotation r{a, d, 0, 0, {}};
+            r.region = true;
+            rotations.push_back(r);
         }
         // Applied in the order of the text, over disjoint regions.
         std::sort(rotations.begin(), rotations.end(),
@@ -7417,6 +7738,10 @@ bool planReferences(const PreparedSearchReplace & sr, const std::vector<std::str
                 touched[order[k]] = true;
             }
             r.shifted.assign(order.begin() + from, order.begin() + to);
+            if (r.region) {
+                if (!nonempty[r.moved]) return false;
+                for (unsigned x : r.shifted) if (!nonempty[x]) return false;
+            }
             order.erase(order.begin() + to);
             order.insert(order.begin() + from, r.moved);
         }
@@ -7441,6 +7766,7 @@ bool planReferences(const PreparedSearchReplace & sr, const std::vector<std::str
     }
     // The captures moved carried multiplexed, where their sets are small.
     for (Rotation & r : plan.rotations) {
+        if (r.region) continue;
         std::vector<UCD::UnicodeSet> sets;
         if (!re::captureCharacterSets(sr.search.re, references[r.moved], sets) || (sets.size() != r.length)) continue;
         std::vector<std::vector<UCD::codepoint_t>> chars;
@@ -7468,12 +7794,19 @@ bool planReferences(const PreparedSearchReplace & sr, const std::vector<std::str
 // that finds the boundaries of the captures referred to (re::planCaptureWalk,
 // if there are references to captures of the search pattern: walked, else
 // the construct and why not), and the captures moved back (planReferences,
-// once walked: rotated, else why not).  For captureSpansPipeline, the walk
-// for the captures requested.
+// once walked: rotated, else why not), or else the references assembled by
+// sorting each match (sorted: copies of captured text, any order, captures
+// within others, and the whole match, re::WholeMatchName; see
+// RE_PipelineBuilder::sortReferences).  The walk is over the distinct
+// captures referred to (names), other than the whole match: the capture of
+// reference j is names[capture[j]], or the whole match (-1).  For
+// captureSpansPipeline, the walk for the captures requested.
 struct SearchReplacePlan {
     bool pieced = false;
     std::vector<std::u32string> pieces;
     std::vector<std::string> references;
+    std::vector<std::string> names;
+    std::vector<int> capture;
     bool walked = false;
     re::CaptureWalk walk;
     RE * walkConstruct = nullptr;
@@ -7481,10 +7814,20 @@ struct SearchReplacePlan {
     bool rotated = false;
     ReferencePlan rotations;
     std::string rotationReason;
+    bool sorted = false;
+    bool rotationsOnUTF8 = false;       // rotations planned, sorted on UTF-8 code units
 };
 
+// (The sort keys of the pieces and references of a match: piece j, 2j, and
+// reference j, 2j + 1; at most MaxSortedReferences references.)
+constexpr unsigned MaxSortedReferences = 31;
+
 static void planWalk(const PreparedSearchReplace & sr, SearchReplacePlan & plan) {
-    plan.walked = planCaptureWalk(sr.search.re, plan.references, plan.walk, plan.walkConstruct, plan.walkReason,
+    if (plan.names.empty()) {
+        plan.walked = true;
+        return;
+    }
+    plan.walked = planCaptureWalk(sr.search.re, plan.names, plan.walk, plan.walkConstruct, plan.walkReason,
                                   sr.search.options.reversal);
 }
 
@@ -7495,14 +7838,61 @@ static SearchReplacePlan planSearchReplace(const PreparedSearchReplace & sr) {
     if (!plan.pieced || plan.references.empty() || !unresolvedReferences(sr.replacement, sr.search.re).empty()) {
         return plan;
     }
+    for (const std::string & name : plan.references) {
+        if (name == re::WholeMatchName) {
+            plan.capture.push_back(-1);
+            continue;
+        }
+        const auto f = std::find(plan.names.begin(), plan.names.end(), name);
+        plan.capture.push_back(static_cast<int>(f - plan.names.begin()));
+        if (f == plan.names.end()) plan.names.push_back(name);
+    }
     planWalk(sr, plan);
-    if (plan.walked) plan.rotated = planReferences(sr, plan.references, plan.walk, plan.rotations, plan.rotationReason);
+    if (!plan.walked) return plan;
+    // (In place, or by rotation, where each reference is to a capture of its
+    // own: the walk's captures are those of the references.)
+    if (plan.names == plan.references) {
+        plan.rotated = planReferences(sr, plan.references, plan.walk, plan.rotations, plan.rotationReason);
+    } else {
+        plan.rotationReason = "copies of captured text, or the whole match";
+    }
+    // (On UTF-8 code units, the captures are not moved by rotation, whose
+    // lengths are in code units: the references are assembled by sorting.)
+    // (Where the client forces no mode, prepareSearchReplace then chooses
+    // full Unicode indexing, see utf8References.)
+    if (plan.rotated && !plan.rotations.rotations.empty() && (sr.search.mode.indexAlphabet == &cc::UTF8)) {
+        plan.rotated = false;
+        plan.rotationsOnUTF8 = true;
+        plan.rotationReason = "captures moved back, on UTF-8 code units";
+    }
+    if (!plan.rotated) {
+        if (plan.references.size() <= MaxSortedReferences) {
+            plan.sorted = true;
+        } else {
+            plan.rotationReason += "; assembled by sorting, at most " + std::to_string(MaxSortedReferences) + " references";
+        }
+    }
     return plan;
 }
+
+}
+
+// Whether the references of a search and replace prepared on UTF-8 code units
+// are made there: captures found by a forward walk (see RE_PipelineBuilder::
+// captureBoundaries), and not moved back by rotation (which moves characters:
+// full Unicode indexing; the plan on UTF-8 code units would sort them).
+bool utf8References(const PreparedSearchReplace & sr) {
+    const SearchReplacePlan plan = planSearchReplace(sr);
+    if (plan.walked && plan.walk.hasBackward()) return false;
+    return !plan.rotationsOnUTF8;
+}
+
+namespace {
 
 static SearchReplacePlan planCaptureSpans(const PreparedSearchReplace & sr, const std::vector<std::string> & captures) {
     SearchReplacePlan plan;
     plan.references = captures;
+    plan.names = captures;
     planWalk(sr, plan);
     return plan;
 }
@@ -7514,6 +7904,7 @@ static std::vector<RE_Decision> searchReplaceDecisions(const SearchReplacePlan &
     if (plan.references.empty()) return decisions;
     RE_Decision w;
     w.subject = "capture walk";
+    if (plan.names.empty()) w.strategy = "none (the whole match)";
     w.construct = plan.walked ? search : plan.walkConstruct;
     if (!plan.walked) {
         w.rejected.push_back(plan.walkReason);
@@ -7521,33 +7912,38 @@ static std::vector<RE_Decision> searchReplaceDecisions(const SearchReplacePlan &
         return decisions;
     }
     const re::CaptureWalk & walk = plan.walk;
-    w.strategy = walk.hasBackward() ? "forward and backward (by reversal)" : "forward";
-    auto steps = [](const std::vector<re::CaptureWalk::Step> & s) {
-        std::string text;
-        for (const re::CaptureWalk::Step & step : s) {
-            if (!text.empty()) text += ", ";
-            text += step.run ? "the run of " + Printer_RE::PrintRE(step.run) : std::to_string(step.length);
+    if (!plan.names.empty()) {
+        w.strategy = walk.hasBackward() ? "forward and backward (by reversal)" : "forward";
+        auto steps = [](const std::vector<re::CaptureWalk::Step> & s) {
+            std::string text;
+            for (const re::CaptureWalk::Step & step : s) {
+                if (!text.empty()) text += ", ";
+                text += step.run ? "the run of " + Printer_RE::PrintRE(step.run) : std::to_string(step.length);
+            }
+            return text.empty() ? std::string("none") : text;
+        };
+        w.note = "steps " + steps(walk.steps);
+        if (walk.hasBackward()) w.note += "; back steps " + steps(walk.backSteps);
+        auto boundary = [](const re::CaptureWalk::Boundary & b) {
+            if (b.fromEnd) return std::to_string(b.at) + " before the follow of the match";
+            if (b.backward) return "after " + std::to_string(b.at) + " back steps from the last character";
+            return "after " + std::to_string(b.at) + " steps";
+        };
+        for (size_t j = 0; j < walk.captures.size(); j++) {
+            RE_Decision c;
+            c.subject = "capture " + plan.names[j];
+            c.strategy = "start " + boundary(walk.captures[j].start) + ", follow " + boundary(walk.captures[j].follow);
+            w.parts.push_back(c);
         }
-        return text.empty() ? std::string("none") : text;
-    };
-    w.note = "steps " + steps(walk.steps);
-    if (walk.hasBackward()) w.note += "; back steps " + steps(walk.backSteps);
-    auto boundary = [](const re::CaptureWalk::Boundary & b) {
-        if (b.fromEnd) return std::to_string(b.at) + " before the follow of the match";
-        if (b.backward) return "after " + std::to_string(b.at) + " back steps from the last character";
-        return "after " + std::to_string(b.at) + " steps";
-    };
-    for (size_t j = 0; j < walk.captures.size(); j++) {
-        RE_Decision c;
-        c.subject = "capture " + plan.references[j];
-        c.strategy = "start " + boundary(walk.captures[j].start) + ", follow " + boundary(walk.captures[j].follow);
-        w.parts.push_back(c);
     }
     decisions.push_back(w);
     if (!references) return decisions;
     RE_Decision r;
     r.subject = "references";
-    if (!plan.rotated) {
+    if (plan.sorted) {
+        r.strategy = "assembled by sorting each match";
+        r.note = plan.rotationReason;
+    } else if (!plan.rotated) {
         r.rejected.push_back(plan.rotationReason);
     } else if (plan.rotations.rotations.empty()) {
         r.strategy = "the captures kept in place";
@@ -7557,7 +7953,8 @@ static std::vector<RE_Decision> searchReplaceDecisions(const SearchReplacePlan &
             RE_Decision m;
             m.subject = "rotation";
             m.strategy = "capture " + plan.references[rot.moved] + " before capture " + plan.references[rot.destination];
-            m.note = "length " + std::to_string(rot.length) +
+            m.note = rot.region ? std::string("a region move (of at most " + std::to_string(MaxMovedRegion) + " characters)")
+                   : "length " + std::to_string(rot.length) +
                      (rot.multiplexed() ? ", multiplexed in " + std::to_string(rot.bits) + " bits" : ", the basis carried");
             r.parts.push_back(m);
         }
@@ -7596,12 +7993,13 @@ std::vector<PreconditionFailure> searchReplaceFailures(const PreparedSearchRepla
     } else if (!plan.references.empty() && unresolved.empty()) {
         if (!plan.walked) {
             failures.push_back(PreconditionFailure{goal, plan.walkConstruct, plan.walkReason});
-        } else if (!plan.rotated) {
+        } else if (!plan.rotated && !plan.sorted) {
             failures.push_back(PreconditionFailure{goal, sr.replacement, plan.rotationReason});
         }
-        if ((sr.search.mode.lengthAlphabet != &cc::Unicode) || (sr.search.mode.indexAlphabet != &cc::Unicode)) {
+        if ((sr.search.mode.indexAlphabet != &cc::Unicode) && plan.walked && plan.walk.hasBackward()) {
             failures.push_back(PreconditionFailure{goal, sr.replacement,
-                               "references to captures require full Unicode indexing (see prepareSearchReplace)"});
+                               "references to captures found by a walk back from the end of the match require full "
+                               "Unicode indexing (see prepareSearchReplace)"});
         }
     }
     return failures;
@@ -7720,6 +8118,42 @@ RE_PipelineBuilder::SelectedMatches RE_PipelineBuilder::selectMatches(const Prep
 }
 
 StreamSet * RE_PipelineBuilder::captureBoundaries(const re::CaptureWalk & walk, const SelectedMatches & m, RE * search) {
+    // On UTF-8 code units (byte mode or the UTF-8 indexed mode): the walk
+    // over the characters, at their first code units (the starts of the
+    // selected matches are first code units, their ends last code units:
+    // moved to the first code units of their characters), with the classes of
+    // its runs at the first code units of their characters; the boundaries
+    // spread back to the first code units.  A forward walk only (see
+    // utf8References).
+    if ((mCtxt.mCodeUnitAlphabet == &cc::UTF8) && (mCtxt.mMultiplexed == nullptr)) {
+        if (walk.hasBackward()) {
+            llvm::report_fatal_error("the boundaries of captures by a walk back on UTF-8 code units require full Unicode indexing");
+        }
+        StreamSet * const basis = codeUnitBasis();
+        StreamSet * const firsts = mPB.CreateStreamSet(1);
+        StreamSet * const endFirsts = mPB.CreateStreamSet(1);
+        mPB.CreateKernelCall<UTF8CharacterView>(basis, m.ends, firsts, endFirsts);
+        auto atCharacters = [&](StreamSet * s) {
+            StreamSet * const c = mPB.CreateStreamSet(s->getNumElements());
+            FilterByMask(mPB, firsts, s, c);
+            return c;
+        };
+        std::vector<re::CC *> runs;
+        for (const re::CaptureWalk::Step & step : walk.steps) if (step.run) runs.push_back(step.run);
+        StreamSet * const starts = atCharacters(m.selected);
+        StreamSet * classes = starts;      // (unused without runs)
+        if (!runs.empty()) {
+            StreamSet * const codeUnitClasses = mPB.CreateStreamSet(runs.size());
+            mPB.CreateKernelCall<CharClassesKernel>(runs, basis, codeUnitClasses, pablo::BitMovementMode::LookAhead);
+            classes = atCharacters(codeUnitClasses);
+        }
+        StreamSet * const charMarks = mPB.CreateStreamSet(2 * walk.captures.size());
+        mPB.CreateKernelCall<CaptureBoundaries>(walk, classes, starts, atCharacters(endFirsts), atCharacters(m.covered),
+                                                nullptr, charMarks, true);
+        StreamSet * const marks = mPB.CreateStreamSet(2 * walk.captures.size());
+        SpreadByMask(mPB, firsts, charMarks, marks);
+        return marks;
+    }
     if (mCtxt.mCodeUnitAlphabet != &cc::Unicode) {
         llvm::report_fatal_error("the boundaries of captures require full Unicode indexing (see prepareSearchReplace)");
     }
@@ -7813,7 +8247,8 @@ RE_PipelineBuilder::ReplacedText RE_PipelineBuilder::replaceMatches(const Prepar
     if ((follows || replaced) && (mCtxt.mMatchFollows == nullptr)) {
         llvm::report_fatal_error("searchReplacePipeline: the follows of the result require match regions");
     }
-    StreamSet * marks = (n > 0) ? captureBoundaries(walk, m, sr.search.re) : nullptr;
+    // (None for the whole match alone.)
+    StreamSet * marks = !walk.captures.empty() ? captureBoundaries(walk, m, sr.search.re) : nullptr;
     const bool utf8 = (mCtxt.mCodeUnitAlphabet == &cc::UTF8);
     StreamSet * text = utf8 ? codeUnitBasis() : mCtxt.mCodeUnitStream;
     // The changes to the positions of the source (see
@@ -7833,11 +8268,49 @@ RE_PipelineBuilder::ReplacedText RE_PipelineBuilder::replaceMatches(const Prepar
     if (positions && (mSourceContext.encoding == &cc::UTF8) && mUsesUnicodeIndexing) {
         positions->remove(mU8Index);
     }
+    if (srPlan.sorted) return sortReferences(pieces, srPlan.capture, m, marks, text, follows, replaced, result, positions);
     // The captures moved back rotated into place, in each selected match
     // (within the match: its coverage and the positions kept outside the
     // matches are unchanged), with the marks of the captures after the
     // rotation: the references are then in the order of the captures.
     for (const Rotation & r : plan.rotations) {
+        // A region move: the region taken out (FilterByMask) and put into as
+        // many positions inserted after the capture moved (InsertionSpreadMask,
+        // MergeByMask), with the starts and coverage of the captures that move.
+        if (r.region) {
+            StreamSet * const x = mPB.CreateStreamSet(1);
+            StreamSet * const jStart = mPB.CreateStreamSet(1);
+            StreamSet * const j = mPB.CreateStreamSet(1);
+            StreamSet * const jEnd = mPB.CreateStreamSet(1);
+            StreamSet * const data = mPB.CreateStreamSet(2 * (r.shifted.size() + 1));
+            mPB.CreateKernelCall<RegionMovePrepare>(r, marks, x, jStart, j, jEnd, data);
+            StreamSet * const index = mPB.CreateStreamSet(6);
+            mPB.CreateKernelCall<RunIndex>(x, index);
+            StreamSet * const counts = mPB.CreateStreamSet(7);
+            mPB.CreateKernelCall<RegionMoveCounts>(x, index, jStart, j, jEnd, counts);
+            StreamSet * const rest = mPB.CreateStreamSet(1);
+            Invert(mPB, x, rest);
+            StreamSet * const restCounts = mPB.CreateStreamSet(7);
+            FilterByMask(mPB, rest, counts, restCounts);
+            StreamSet * const spreadMask = mPB.CreateStreamSet(1);
+            InsertionSpreadMask(mPB, restCounts, spreadMask, kernel::InsertPosition::After);
+            StreamSet * const inserted = mPB.CreateStreamSet(1);
+            Invert(mPB, spreadMask, inserted);
+            auto move = [&](StreamSet * s) {
+                StreamSet * const extracted = mPB.CreateStreamSet(s->getNumElements());
+                FilterByMask(mPB, x, s, extracted);
+                StreamSet * const others = mPB.CreateStreamSet(s->getNumElements());
+                FilterByMask(mPB, rest, s, others);
+                StreamSet * const merged = mPB.CreateStreamSet(s->getNumElements());
+                MergeByMask(mPB, inserted, extracted, others, merged);
+                return merged;
+            };
+            text = move(text);
+            StreamSet * const movedMarks = mPB.CreateStreamSet(marks->getNumElements());
+            mPB.CreateKernelCall<RegionMoveMarks>(r, marks, move(data), movedMarks);
+            marks = movedMarks;
+            continue;
+        }
         // The streams carried back: the basis bits of the text, or the codes
         // of the characters (none if each position has one character).
         const unsigned carried = r.multiplexed() ? r.bits : text->getNumElements();
@@ -7965,6 +8438,91 @@ RE_PipelineBuilder::ReplacedText RE_PipelineBuilder::replaceMatches(const Prepar
     if (positions) positions->remove(keep);
     if (resultFollows) r.follows = filtered(resultFollows, nullptr);
     if (resultReplaced) r.replaced = filtered(resultReplaced, nullptr);
+    return r;
+}
+
+// The references assembled by sorting each selected match (SearchReplacePlan::
+// sorted): before each position of a match, a copy of its text for each
+// reference but the last (the position itself), and before its start, a
+// separator and the code units of the literal pieces (ReferenceLayout).  The
+// copies within the text referred to by their references are kept, each with
+// the key 2j + 1 for reference j, and the code units of piece j with the key
+// 2j (ReferenceExpand).  Each match, a run of the positions kept (between
+// separators), is sorted stably by the keys (SortRuns): the text of each
+// reference is then in its place, in order, after its piece.  The separators
+// are deleted.  (Copies, any order of the references, captures within
+// others, the whole match.)
+RE_PipelineBuilder::ReplacedText RE_PipelineBuilder::sortReferences(const std::vector<std::u32string> & pieces,
+                                                                    const std::vector<int> & capture,
+                                                                    const SelectedMatches & m, StreamSet * marks,
+                                                                    StreamSet * text, bool follows, bool replaced,
+                                                                    StreamSet * result, kernel::PositionMap * positions) {
+    const bool utf8 = (mCtxt.mCodeUnitAlphabet == &cc::UTF8);
+    const unsigned n = capture.size();
+    std::vector<std::pair<unsigned, unsigned>> units;     // (code unit, key)
+    for (unsigned j = 0; j <= n; j++) {
+        if (utf8) {
+            for (const char c : toUTF8String(pieces[j])) units.emplace_back(static_cast<unsigned char>(c), 2 * j);
+        } else {
+            for (const char32_t c : pieces[j]) units.emplace_back(static_cast<unsigned>(c), 2 * j);
+        }
+    }
+    const unsigned S = units.size();
+    auto bitsOf = [](unsigned v) {unsigned b = 0; while ((v >> b) != 0) b++; return std::max(b, 1u);};
+    StreamSet * const props = mPB.CreateStreamSet(3 + n);
+    StreamSet * const counts = mPB.CreateStreamSet(bitsOf(n + S));
+    mPB.CreateKernelCall<ReferenceLayout>(capture, S, m.selected, m.covered, m.keep, marks, props, counts);
+    StreamSet * const spreadMask = mPB.CreateStreamSet(1);
+    InsertionSpreadMask(mPB, counts, spreadMask, kernel::InsertPosition::Before);
+    auto spread = [&](StreamSet * s) {
+        StreamSet * const x = mPB.CreateStreamSet(s->getNumElements());
+        SpreadByMask(mPB, spreadMask, s, x);
+        return x;
+    };
+    auto filter = [&](StreamSet * mask, StreamSet * s, StreamSet * f = nullptr) {
+        if (f == nullptr) f = mPB.CreateStreamSet(s->getNumElements());
+        FilterByMask(mPB, mask, s, f);
+        return f;
+    };
+    // (The text inserted lies within the matches replaced.)
+    if (positions) positions->insert(spreadMask, kernel::PositionMap::Inserted::In);
+    StreamSet * out = mPB.CreateStreamSet(text->getNumElements());
+    StreamSet * keys = mPB.CreateStreamSet(bitsOf(2 * n));
+    StreamSet * const kept = mPB.CreateStreamSet(1);
+    StreamSet * runs = mPB.CreateStreamSet(1);
+    StreamSet * sep = mPB.CreateStreamSet(1);
+    mPB.CreateKernelCall<ReferenceExpand>(n, units, spread(text), spreadMask, spread(props), out, keys, kept, runs, sep);
+    if (LLVM_UNLIKELY(codegen::EnableIllustrator)) {
+        if (marks) mPB.captureBixNum("srCaptureMarks", marks);
+        mPB.captureBixNum("srSortKeys", keys);
+        mPB.captureBitstream("srSortRuns", runs);
+    }
+    StreamSet * resultFollows = follows ? mCtxt.mMatchFollows : nullptr;
+    StreamSet * resultReplaced = nullptr;
+    if (replaced) {
+        resultReplaced = mPB.CreateStreamSet(1);
+        mPB.CreateKernelCall<MatchedLinesKernel>(m.selected, mCtxt.mMatchFollows, resultReplaced);
+    }
+    if (resultFollows) resultFollows = filter(kept, spread(resultFollows));
+    if (resultReplaced) resultReplaced = filter(kept, spread(resultReplaced));
+    out = filter(kept, out);
+    keys = filter(kept, keys);
+    runs = filter(kept, runs);
+    sep = filter(kept, sep);
+    if (positions) positions->remove(kept);
+    StreamSet * const sorted = mPB.CreateStreamSet(text->getNumElements());
+    SortRuns(mPB, runs, keys, out, sorted);
+    StreamSet * const notSep = mPB.CreateStreamSet(1);
+    Invert(mPB, sep, notSep);
+    if (result && (result->getNumElements() != text->getNumElements())) {
+        llvm::report_fatal_error("searchReplaceCodeUnitsPipeline: the result must have the basis bits of the code units "
+                                 "of the source (8 for UTF-8, 21 for Unicode)");
+    }
+    ReplacedText r;
+    r.text = filter(notSep, sorted, result);
+    if (positions) positions->remove(notSep);
+    if (resultFollows) r.follows = filter(notSep, resultFollows);
+    if (resultReplaced) r.replaced = filter(notSep, resultReplaced);
     return r;
 }
 

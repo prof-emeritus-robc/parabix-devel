@@ -567,7 +567,14 @@ For each conversion group, the first plan that applies:
   boundary of a run or an unterminated last region; `EngineSource`), and
   the hybrid; a group none of them takes puts its step in a Unicode segment.
   The engine prepares a group in its own mode (byte mode, the UTF-8 indexed
-  mode, or full Unicode indexing, which references to captures need).
+  mode, or full Unicode indexing, which references to captures need only where
+  a capture is found by a walk back from the end of the match).
+
+The engine takes a group of a single string rule or MultipleCaptureMultipleReplacement
+rule; with captures referred to out of order (reversed or moved sets), the
+result as written (`writtenOrder`, `writtenResults`), whose references the
+engine assembles by sorting each match ([re-modes.md](re-modes.md) §6), in place
+of `SwapBack` and `MoveRegions`.
 
 Shape groups are chosen per segment, by kernel count, before any of these.
 

@@ -98,6 +98,21 @@ An entry is removed when its bug is fixed; the fixing commit says so.
 
 ## xlit
 
+- **A region moved after a capture of more than 64 characters is corrupted.**
+  A MultipleCaptureMultipleReplacement set with a capture moved back
+  (`MultipleCaptureMultipleReplacementSet::moved`) moves the region before it
+  by `MoveRegions` and `MoveCounts` (`tools/ldml/xlit.cpp`), which count its
+  positions with a `RunIndex` of 6 bits: a region of more than 64 positions
+  is moved by its length modulo 64, and the text around it is lost. The plan
+  does not bound the region. Reproduction: the rule
+  `'#' ([a-z]+) ([0-9]+) ';' > $2 $1 ';' ;` in a rules file, with
+  `--disable-engine-search-replace` (a group of this rule alone is otherwise
+  applied by the engine, which is correct), on lines `#` + 65 or more `a` +
+  `12;`: `#` + 65 `a` + `12;` gives `12a;` (uconv: `12` + 65 `a` + `;`). Groups
+  of several rules have no engine path. The engine's region moves
+  (`Rotation::region`, `doc/re-modes.md` §6) are bounded to 64 characters and
+  sort longer ones. *Last confirmed:* 2026-12-22, build23.
+
 - **`--capture-strings=0` within a global filter adds a gemination mark in
   am_FONIPA-am** (issue
   [#49](https://github.com/prof-emeritus-robc/parabix-devel/issues/49)). The

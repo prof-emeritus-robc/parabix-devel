@@ -47,6 +47,11 @@ bool captureCharacterSets(RE * search, const std::string & name, std::vector<UCD
 // not have (a precondition of search and replace: there must be none).
 std::vector<Reference *> unresolvedReferences(RE * replacement, RE * search);
 
+// The name of a reference to the whole match ($0 in a replacement, see
+// parseReplacement), where the search pattern has no capture of that number:
+// "\\0", which the RE parser never gives a capture.
+extern const std::string WholeMatchName;
+
 // An item of a replacement: a literal string, or a reference to a capture.
 struct ReplacementItem {
     std::u32string literal;             // if reference is nullptr
@@ -120,6 +125,7 @@ struct CaptureWalk {
         unsigned open = 0;          // the positions of the capture among the items of the
         unsigned close = 0;         // search pattern (for the order of captures)
         int prefixMinLength = 0;    // the minimum length of the match before the capture
+        int prefixMaxLength = 0;    // the maximum length (INT_MAX: unbounded)
         int suffixMinLength = 0;    // the minimum length of the match after the capture
     };
     std::vector<Step> steps;

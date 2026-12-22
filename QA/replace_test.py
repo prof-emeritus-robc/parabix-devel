@@ -7,7 +7,13 @@
 #  Python replacement is a template, with \1 for a capture).  The
 #  search patterns accepted are those whose replaced matches do not depend on
 #  the matching conventions, for which Python's agree.  Patterns that are not
-#  supported must be reported as errors.
+#  supported must be reported as errors.  Each case runs in the mode the
+#  engine chooses (on UTF-8 code units, where the captures are found by a
+#  forward walk) and with full Unicode indexing (-UnicodeIndexing
+#  -UnicodeBasisMode), where the references of some cases must be assembled
+#  by sorting each match (-ShowPlan): copies of captured text, other orders,
+#  captures within others, and $0 (the whole match).  (On UTF-8 code units,
+#  the captures moved back by rotation are also sorted.)
 #
 #  replace_test.py <icgrep binary>
 
@@ -78,7 +84,44 @@ CASES = [
     ("([0-9])([a-z]+)([0-9]);", "$1$3$2;", "([0-9])([a-z]+)([0-9]);", "\\1\\3\\2;"),
     ("(?|(a)([0-9]+)|(é)([0-9]))([;-])", "$1$3$2", "(?:(a)([0-9]+)|(é)([0-9]))([;-])",
      lambda m: "%s%s%s" % (reset(m, 2)[0], m.group(5), reset(m, 2)[1])),
+    # Assembled by sorting each match (see SORTED): copies, other orders,
+    # captures within others, the whole match.
+    ('([a-z]+)@([a-z]+)\\.', '$2$1', '([a-z]+)@([a-z]+)\\.', '\\2\\1'),
+    ('([a-z]+)@', '$1$1', '([a-z]+)@', '\\1\\1'),
+    ('([a-z])([0-9])', '<$1$1|$2>', '([a-z])([0-9])', '<\\1\\1|\\2>'),
+    ('([a-z])([0-9])', '[$2|$1|$2]', '([a-z])([0-9])', '[\\2|\\1|\\2]'),
+    ('(([a-z])[0-9])', '$2-$1', '(([a-z])[0-9])', '\\2-\\1'),    # a capture within another
+    ('(([a-z]+)([0-9]+));', '$3$2:$1', '(([a-z]+)([0-9]+));', '\\3\\2:\\1'),
+    ('[0-9]', '<$0>', '[0-9]', '<\\g<0>>'),
+    ('[a-zé]+@', '$0$0', '[a-zé]+@', '\\g<0>\\g<0>'),
+    ('#([a-z0-9]*);', '${0}=$1', '#([a-z0-9]*);', '\\g<0>=\\1'),
+    ('(?<=a)[0-9]', '<$0$0>', '(?<=a)[0-9]', '<\\g<0>\\g<0>>'),
+    ('(?<![a-z])([a-z]+)([st])$', '$2-$1$2', '(?<![a-z])([a-z]+)([st])$', '\\2-\\1\\2'),     # at the end of the text
+    ('@([a-z]+)(?![a-z])', '$1@$1', '@([a-z]+)(?![a-z])', '\\1@\\1'),
+    ('(é)([0-9]+);', '${2}x${1}y$2', '(é)([0-9]+);', '\\2x\\1y\\2'),
+    ('([a-z0-9]*[a-z])(\\d+)-([a-z]+);', '$3.$1.$2.$0', '([a-z0-9]*[a-z])([0-9]+)-([a-z]+);', '\\3.\\1.\\2.\\g<0>'),    # by reversal
 ]
+SORTED_CASES = 14
+
+# The cases whose references are assembled by sorting each match.
+SORTED = {(c[0], c[1]) for c in CASES[-SORTED_CASES:]}
+
+# Captures of variable lengths moved back by a region move (the region from
+# the start of the destination to the start of the capture moved, of at most
+# 64 characters, moved after it), with full Unicode indexing in either run.
+REGION_MOVES = [
+    ("#([a-z]{1,3})([0-9]+);", "$2$1"),
+    ("#([a-z]{1,3})([0-9]+);", "<$2|$1>"),
+    ("#([a-z]{1,2})([0-9])([a-z0-9]+);", "$1$3$2"),
+    ("#([a-z]{1,2})([0-9])([a-z0-9]+);", "[$1:$3:$2]"),
+    ("#([a-z]{1,2})([0-9])([a-z0-9]+);", "$3$1$2"),
+]
+CASES += [(p, r, p, re.sub(r"\$(\d)", r"\\\1", r)) for (p, r) in REGION_MOVES]
+REGION = set(REGION_MOVES)
+# Cases on UTF-8 code units (byte mode or the UTF-8 indexed mode), with their
+# references (a forward walk).
+ON_UTF8 = {("(c)a(t)", "$1-$2"), ("([a-z])([0-9])", "<$1$1|$2>"), ("([a-z])([0-9])", "[$2|$1|$2]"),
+           ("(([a-z])[0-9])", "$2-$1"), ("[0-9]", "<$0>"), ("(é)([0-9]+);", "${2}x${1}y$2")}
 
 
 def reset(m, n):
@@ -94,10 +137,8 @@ REJECTED = [
     ("\\d+", "N", "may end within another"),
     ("ab|abc", "X", "may end within another"),
     ("x*", "X", "empty string"),
+    ("([a-z]+)([0-9]{2})(?![0-9])", "$2$1", "may end within another"),
     ("(a)b", "$2", "No capture 2"),
-    ("([a-z]+)@([a-z]+)\\.", "$2$1", "in their order"),
-    ("([a-z]+)@", "$1$1", "referred to once"),
-    ("([a-z]+)([0-9]{2})(?![0-9])", "$2$1", "not yet supported"),  # no characters around to move through
     ("(?:(a)|b)c", "$1", "no unique binding"),
     ("(?|(a)|b)c", "$1", "no unique binding"),
     ("(?|([a-z]+)([a-z]+)@|(#)([0-9]);)", "$1", "is not found"),
@@ -128,14 +169,31 @@ def main():
         def run_all(argvs):
             with ThreadPoolExecutor(max_workers=3) as pool:
                 return list(pool.map(lambda argv: subprocess.run(argv, capture_output=True), argvs))
-        runs = run_all([[icgrep, "--colors=never", "--replace=" + c[1], c[0], path] for c in CASES])
-        for (pattern, replacement, py_pattern, py_replacement), run in zip(CASES, runs):
+        FULL = ["-UnicodeIndexing", "-UnicodeBasisMode"]
+        runs = run_all([[icgrep, "--colors=never", "-ShowPlan"] + mode + ["--replace=" + c[1], c[0], path]
+                        for mode in ([], FULL) for c in CASES])
+        for k, run in enumerate(runs):
+            full = k >= len(CASES)
+            pattern, replacement, py_pattern, py_replacement = CASES[k % len(CASES)]
             got = run.stdout.decode("utf-8", "replace")
             want = expected(py_pattern, py_replacement)
+            plan = run.stderr.decode("utf-8", "replace")
+            if ((pattern, replacement) in REGION) and (("a region move" not in plan)
+                                                       or ("mode (goal SearchReplace): Unicode indexed" not in plan)):
+                failures += 1
+                print("FAIL s/%s/%s/: not a region move with full Unicode indexing" % (pattern, replacement))
+            if full and (("references: assembled by sorting each match" in plan) != ((pattern, replacement) in SORTED)):
+                failures += 1
+                print("FAIL s/%s/%s/: %s by sorting" % (pattern, replacement,
+                                                         "not" if (pattern, replacement) in SORTED else "unexpectedly"))
+            if not full and ((pattern, replacement) in ON_UTF8) and ("mode (goal SearchReplace): Unicode indexed" in plan):
+                failures += 1
+                print("FAIL s/%s/%s/: Unicode indexed" % (pattern, replacement))
             if run.returncode not in (0, 1) or got != want:
                 failures += 1
-                print("FAIL s/%s/%s/: exit %d\n  got:      %r\n  expected: %r\n%s"
-                      % (pattern, replacement, run.returncode, got, want, run.stderr.decode()[:300]))
+                print("FAIL s/%s/%s/%s: exit %d\n  got:      %r\n  expected: %r\n%s"
+                      % (pattern, replacement, " (full Unicode indexing)" if full else "", run.returncode, got, want,
+                         run.stderr.decode()[-300:]))
         runs = run_all([[icgrep, "--replace=" + r[1], r[0], path] for r in REJECTED])
         for (pattern, replacement, message), run in zip(REJECTED, runs):
             if run.returncode in (0, 1) or message not in run.stderr.decode("utf-8", "replace"):
@@ -149,10 +207,13 @@ def main():
             f.write("\n".join(long_lines) + "\n")
         for argv, (py_pattern, py_replacement) in [
                 (["--replace=$2-$1", "#([a-z0-9]*)([0-9]);"], ("#([a-z0-9]*)([0-9]);", "\\2-\\1")),
-                (["--replace=$2$1", "#([a-z0-9]*)([^ #a-z0-9])"], ("#([a-z0-9]*)([^ #a-z0-9])", "\\2\\1"))]:
+                (["--replace=$2$1", "#([a-z0-9]*)([^ #a-z0-9])"], ("#([a-z0-9]*)([^ #a-z0-9])", "\\2\\1")),
+                (["--replace=$1<$0>$1", "#([a-z0-9]*)[0-9];"], ("#([a-z0-9]*)[0-9];", "\\1<\\g<0>>\\1")),
+                (["--replace=$2$1$2", "#([a-z0-9]*)([0-9]);"], ("#([a-z0-9]*)([0-9]);", "\\2\\1\\2")),
+                (["--replace=$2$1", "#([a-z])([a-z0-9]*[0-9])!"], ("#([a-z])([a-z0-9]*[0-9])!", "\\2\\1"))]:   # a region move
             rx = re.compile(py_pattern)
             want = "".join(rx.sub(py_replacement, l) + "\n" for l in long_lines if rx.search(l))
-            for extra in ([], ["-segment-size=2"]):
+            for extra in ([], ["-segment-size=2"], FULL):
                 run = subprocess.run([icgrep, "--colors=never"] + argv + [long_path] + extra, capture_output=True)
                 if run.stdout.decode("utf-8", "replace") != want:
                     failures += 1

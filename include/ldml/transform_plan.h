@@ -295,6 +295,13 @@ struct MultipleCaptureMultipleReplacementSet {
     bool moved = false;
     unsigned moveFirst = 0;
     unsigned moveCapture = 0;
+    //  The result as written (of the first rule): the captures referred to,
+    //  in order (0-based), and the texts around the references (k + 1),
+    //  before the planning of a reversed or moved set (for the search and
+    //  replace of the regular expression engine, see engineSearchReplace in
+    //  xlit).
+    std::vector<unsigned> writtenOrder;
+    std::vector<std::u32string> writtenResults;
     //  The characters of the region (of B1, B2 and R1), which may be in either
     //  order where a rule of the group sees the converted text: every set of
     //  the before contexts of the group must contain all of them or none.

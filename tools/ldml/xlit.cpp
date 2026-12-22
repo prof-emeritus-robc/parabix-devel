@@ -4897,8 +4897,9 @@ static void captureContextProblems(const ldml::TransformStep & step, std::vector
 }
 
 //  A conversion group of a single rule, a string rule or a
-//  MultipleCaptureMultipleReplacement rule referring to its captures in order
-//  (T0 (B1) T1 ... (Bk) Tk → R0 $1 R1 ... $k Rk), may be applied by the search
+//  MultipleCaptureMultipleReplacement rule (T0 (B1) T1 ... (Bk) Tk → R0 $1 R1
+//  ... $k Rk, or with its captures referred to out of order, reversed or
+//  moved, which the engine moves by sorting each match), may be applied by the search
 //  and replace of the regular expression engine (see RE_PipelineBuilder::
 //  searchReplaceCodeUnitsPipeline), if its preconditions hold.  It then
 //  replaces the matches that ICU applies: with no match ending within another
@@ -4938,21 +4939,29 @@ static bool engineSearchReplace(const ldml::TransformStep & step, PreparedSearch
     } else {
         const ldml::MultipleCaptureMultipleReplacementSet & set = step.captureReplacements.front();
         if (set.rules.size() != 1) return false;
-        if (set.reversed || set.moved) {
-            if (reason) *reason = "captures referred to out of order";
-            return false;
-        }
         engineBefore = set.engineBefore;
         engineAfter = set.engineAfter;
         text(set.rules.front().first);
-        literal(set.rules.front().firstReplacement);
+        std::vector<re::Capture *> captures;
         for (size_t i = 0; i < set.captures.size(); i++) {
-            re::Capture * const capture = re::makeCapture(std::to_string(i + 1),
-                ldml::possessiveCapture(ldml::expandedContext(set.captures[i], none, DeletionMark)));
-            items.push_back(capture);
+            captures.push_back(re::makeCapture(std::to_string(i + 1),
+                ldml::possessiveCapture(ldml::expandedContext(set.captures[i], none, DeletionMark))));
+            items.push_back(captures.back());
             text(set.texts[i]);
+        }
+        //  The references in the order written (captures referred to out of
+        //  order: the engine moves them, see RE_PipelineBuilder::
+        //  sortReferences), or as planned, in order.
+        const bool written = (set.reversed || set.moved);
+        if (written && (set.writtenResults.size() != captures.size() + 1 || set.writtenOrder.size() != captures.size())) {
+            if (reason) *reason = "captures referred to out of order";
+            return false;
+        }
+        literal(written ? set.writtenResults[0] : set.rules.front().firstReplacement);
+        for (size_t t = 0; t < captures.size(); t++) {
+            re::Capture * const capture = captures[written ? set.writtenOrder[t] : t];
             result.push_back(re::makeReference(capture->getName(), capture, 0));
-            literal(set.results[i]);
+            literal(written ? set.writtenResults[t + 1] : set.results[t]);
         }
     }
     if (engineBefore) {

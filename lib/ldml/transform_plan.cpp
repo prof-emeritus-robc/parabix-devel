@@ -567,6 +567,8 @@ static bool multipleCaptureMultipleReplacement(const ConversionRule * c, Multipl
         }
     }
     if (results.size() != k + 1) return false;
+    set.writtenOrder.assign(order.begin(), order.end());
+    set.writtenResults = results;
     //  Captures referred to in order, but for one capture j referred to before
     //  captures i to j - 1 (see MultipleCaptureMultipleReplacementSet::moved):
     //  planned in order, the text Q_i before $j and Q_(i+1) between $j and $i

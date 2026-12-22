@@ -1138,6 +1138,14 @@ protected:
     };
     ReplacedText replaceMatches(const PreparedSearchReplace & sr, bool follows, bool replaced,
                                 kernel::StreamSet * result, kernel::PositionMap * positions = nullptr);
+    // The references of a replacement assembled by sorting each match (n
+    // references, between the n + 1 literal pieces; capture[j], the capture
+    // of reference j in marks, or -1 for the whole match), from the text of
+    // the code units.
+    ReplacedText sortReferences(const std::vector<std::u32string> & pieces, const std::vector<int> & capture,
+                                const SelectedMatches & m, kernel::StreamSet * marks, kernel::StreamSet * text,
+                                bool follows, bool replaced, kernel::StreamSet * result,
+                                kernel::PositionMap * positions);
 
     // Mode determination + source preparation, run once before compiling.
     void ensurePrepared(re::RE *& re);

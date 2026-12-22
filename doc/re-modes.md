@@ -278,8 +278,9 @@ The UTF-8 indexed mode, where byte mode does not apply:
   search and replace marked at the next character are moved back a character
   (`IndexedShiftBack`). The selection, the deletion of the matches and the
   insertion of the replacement are by position, as in byte mode. References
-  to captures still need full Unicode indexing (capture walks step over
-  characters).
+  to captures found by a forward capture walk are made on the code units too,
+  in byte mode as well (§6); a walk back from the end of the match still needs
+  full Unicode indexing.
 - **Unique prefixes** end where a character does (`prefixToCharacter`): an
   external at the start of an RE is matched at the last code units of
   characters (`mMatchable`), so a prefix ending within a character (the
@@ -622,16 +623,52 @@ sequential selection and are rejected.
 **Replacement** (`re::parseReplacement`, `re/parse/replacement_parser.h`):
 literal characters and references to the captures of the search pattern: `$n`,
 `${n}`, `${name}`, `\n`, `$$`, `\$`, `\\`, the usual escapes, `\xHH`, `\x{H…}`.
-Capture n is the capture named `"\n"` (the RE parser's) or `"n"` (LDML's).
-`$0`/`$&` are not supported. Analyses: unresolved references (a precondition),
+Capture n is the capture named `"\n"` (the RE parser's, numbered by opening
+parenthesis, as in PCRE) or `"n"` (LDML's). `$0` and `${0}` are the whole match
+(`re::WholeMatchName`), unless the pattern has a capture of that number; `$&` is
+not supported. Analyses: unresolved references (a precondition),
 `foldReplacement` (a reference to a capture of one string folded into a literal),
-`replacementLengthRange`. References must be in the order of their captures,
-each once and not nested.
+`replacementLengthRange`. References may be in any order, repeated, to captures
+within others, and to the whole match (`SearchReplacePlan`).
 
-**Assembly:** the referenced captures stay in place and the rest of each selected
-match is deleted; the literal pieces are inserted before anchors (the piece before
-reference j before its capture's start, the last before the match's follow) by one
-insertion pass of all the slots (`ReplacementAnchors`, `FillSlots`). In byte mode
+**Assembly**, by the first of these that applies:
+- **in place:** references to distinct captures, not nested, in their order:
+  the referenced captures stay in place and the rest of each selected match is
+  deleted; the literal pieces are inserted before anchors (the piece before
+  reference j before its capture's start, the last before the match's follow)
+  by one insertion pass of all the slots (`ReplacementAnchors`, `FillSlots`);
+- **rotation** (`planReferences`, full Unicode indexing only): captures moved
+  back just before a capture kept in place, over disjoint regions, then as in
+  place. A capture of fixed length with enough characters of the match around
+  it is rotated through them (`RotationPrepare`, `RotationMerge`). Otherwise,
+  if the capture moved and those it passes are nonempty and the region from
+  the start of its destination to its own start has at most 64 characters in
+  every match, by a **region move** (`Rotation::region`, xlit's `MoveRegions`):
+  the region is taken out (`FilterByMask`) and put into as many positions
+  inserted after the capture (its length counted by `RunIndex` and
+  `RegionMoveCounts`, `InsertionSpreadMask`, `MergeByMask`), the starts and
+  coverage of the captures moving with the text (`RegionMovePrepare`,
+  `RegionMoveMarks`). A plan with rotations is prepared with full Unicode
+  indexing (`utf8References`), unless the search is not supported with it
+  (some starts are found on the code units only);
+- **sorting each match** (`sortReferences`; at most 31 references): any other
+  replacement. Before each position of a selected match, a copy of its code
+  unit for each reference but the last (the position itself), and before its
+  start a separator and the code units of the pieces (`ReferenceLayout`, one
+  insertion pass). A copy is kept where the text referred to by its reference
+  has the position, with the key 2j + 1 for reference j, and the code units of
+  piece j have the key 2j (`ReferenceExpand`). Each match is then a run of
+  positions between separators, sorted stably by the keys (`SortRuns`), and
+  the separators are deleted. On UTF-8 code units (where full Unicode indexing
+  does not support the search) the captures moved back are sorted too.
+
+The **capture walk** is over characters. With full Unicode indexing it is
+made on the code points; on UTF-8 code units (byte mode or the UTF-8 indexed
+mode) a forward walk is made at the first code units of the characters, with
+the streams of the matches and the classes of its runs filtered to them and the
+boundaries spread back (`UTF8CharacterView`), so references no longer force
+full Unicode indexing (`prepareSearchReplace` forces it only for a walk back
+and for rotations, `utf8References`). In byte mode
 the basis bits are the result; with Unicode indexing the code points are encoded
 (or, with `searchReplaceCodeUnitsPipeline`, given as the source's code units:
 21-bit for xlit's code points, UTF-8 bytes otherwise). A **text mask** restricts the
@@ -647,8 +684,8 @@ after the text (where a lookahead was tested, `a(?=b)`), which is not kept.
 
 **Clients:** icgrep `--replace=REPL` (matching lines with their matches replaced,
 as ripgrep; files one at a time) and `-o` (spans); xlit applies a conversion group
-of a single string rule or MultipleCaptureMultipleReplacement rule by the engine
-when its preconditions hold (`engineSearchReplace`, `--disable-engine-search-replace`;
+of a single string rule or MultipleCaptureMultipleReplacement rule (also with its
+captures referred to out of order) by the engine when its preconditions hold (`engineSearchReplace`, `--disable-engine-search-replace`;
 see [xlit.md](xlit.md) §5.7).
 
 ## 7. Multiplexed alphabets

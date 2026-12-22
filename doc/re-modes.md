@@ -186,7 +186,24 @@ The UTF-8 indexed mode, where byte mode does not apply:
   body has one UTF-8 length (`\w(?=ab)`, `.(?=é😀)`) is an external read with
   Pablo `Lookahead` over code units (the offset counts code units, see
   `compileExternal`). A longer one of several UTF-8 lengths (`.(?=.b)`,
-  `x(?=.*1)`), or one with a boundary, needs one position per character: it is
+  `x(?=.*1)`), or one with a boundary, needs one position per character. If
+  its body is a lookahead chain of classes (`parseCodeUnitChain`: stars of
+  classes, `[\x{300}-\x{36f}]* a`, `.*1`, lower bounds up to 4, sequences of
+  classes (`.{2}の`), one-character lookaheads (`[a-z]*(?![a-z])`) and the end
+  of the text; no strings of several characters), it is matched on the code
+  units instead: named
+  `LAcu_` + a hash before the passes, and computed by `codeUnitChainStarts`.
+  A run of characters of a class is the run of their code units
+  (`UTF8ClassFill`, from the class at the first code units, by
+  `CharClassesKernel`'s LookAhead mode, through the next index position; a
+  class with U+FFFD is the complement of the fill of its complement, so that
+  ill-formed subparts are in it), so the kernels of the chains with one
+  position per character (`StarLookaheadIndex`, `StarLookaheadSpans`,
+  `StringClassStarIndex`, `StringClassStarSpans`) apply to the code units; a
+  character step marks the last code units of its class followed by the rest,
+  moved to their first (not at a region follow), one-character lookaheads hold
+  where their classes' fills do (`ChainAssertionEnd`), and the rest after each
+  step is kept at first code units. Otherwise it is
   named `LAuni_` + a hash before the passes (`UnicodeLookaheadNamer`) and its
   starts are found by a pipeline of its own with full Unicode indexing
   (`unicodeIndexedStarts`: the MatchStarts goal of the asserted RE, over the
@@ -627,7 +644,8 @@ icgrep matches the alternation of the members, xlit the longest, possessively.
 ## 10. Known gaps
 
 - **UTF-8 indexed mode:** lookaheads of more than one character of several
-  UTF-8 lengths (Pablo `Lookahead` counts code units), or with boundaries, are
+  UTF-8 lengths (Pablo `Lookahead` counts code units), or with boundaries, that
+  are not chains of classes on the code units (`LAcu_`) are
   matched by pipelines of their own with Unicode indexing, except those matched
   by reversal, with references, or of one character with a boundary, which
   need Unicode indexing throughout;

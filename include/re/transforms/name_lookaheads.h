@@ -47,6 +47,12 @@ const std::string ReversedLookaheadPrefix = "LArev_";
     RE_PipelineBuilder::unicodeIndexedStarts). */
 const std::string UnicodeLookaheadPrefix = "LAuni_";
 
+/*  Lookaheads of the UTF-8 indexed mode that need one position per character
+    but are chains matched on the code units (see parseCodeUnitChain in
+    regexp_engine.cpp) are named with this prefix, before the other passes, so
+    that their definitions are planned as written (in Unicode classes). */
+const std::string CodeUnitChainPrefix = "LAcu_";
+
 /*  Lookbehinds of an RE matched by reversal that are matched forward, as
     externals of the backward pass (see RE_PipelineBuilder::reversedStarts),
     are named with this prefix. */

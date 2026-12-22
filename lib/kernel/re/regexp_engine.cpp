@@ -1136,6 +1136,21 @@ struct ByteModeLookaheads : public RE_Validator {
     }
 };
 
+// The steps of a lookahead chain matched on the code units in the UTF-8
+// indexed mode (see codeUnitChainStarts), from the left: a star of a class
+// (lb 0; a lower bound is that many character steps before it), a star of a
+// class not disjoint from the rest (a string class of one-character strings,
+// lb <= 1), a character of a class, the end of the text, or one-character
+// lookaheads.
+struct CodeUnitChainStep {
+    enum class Kind {Star, StringStar, Character, End, Assertions} kind;
+    CC * cc = nullptr;
+    int lb = 0;     // StringStar
+    // Assertions: one-character lookaheads (?=Y) or (?!Y), all holding at the
+    // first code unit of the next character (see ChainAssertionEnd).
+    std::vector<std::pair<CC *, bool>> assertions = {};     // (Y, negated)
+};
+
 namespace {
 // Whether an RE has a boundary property (\b{g}, \b{w}, ...).
 struct BoundaryFinder final : public RE_Inspector {
@@ -1165,6 +1180,90 @@ bool needsCharacterPositions(Assertion * a) {
     return hasBoundary(asserted);
 }
 
+// The classes of a fixed segment of a chain: a sequence of classes, of its
+// length, or false.
+static bool fixedClasses(RE * re, std::vector<CC *> & classes) {
+    if (Seq * const seq = dyn_cast<Seq>(re)) {
+        for (RE * e : *seq) if (!fixedClasses(e, classes)) return false;
+        return true;
+    }
+    if (Name * const n = dyn_cast<Name>(re)) {
+        if (n->getDefinition() && fixedClasses(n->getDefinition(), classes)) return true;
+    }
+    if (Rep * const rep = dyn_cast<Rep>(re)) {
+        if ((rep->getLB() != rep->getUB()) || (rep->getLB() > 8)) return false;
+        for (int i = 0; i < rep->getLB(); ++i) if (!fixedClasses(rep->getRE(), classes)) return false;
+        return true;
+    }
+    // (A class as an Any, an alternation, a difference or an intersection of
+    // classes, as written.)
+    CC * const cc = isa<Name>(re) ? nullptr : resolveCharClass(re);
+    if ((cc == nullptr) || (cc->getAlphabet() != &cc::Unicode)) return false;
+    classes.push_back(cc);
+    return true;
+}
+
+// Whether the body of a lookahead is a chain (parseLookaheadChain) of stars
+// of classes (or of one-character strings), sequences of classes and the end
+// of the text, matched on the code units, as the steps: a run of characters
+// of a class is a run of their code units, and a character is matched at its
+// last code unit, with the rest of the chain at the next (see
+// codeUnitChainStarts).
+static bool parseCodeUnitChain(RE * body, std::vector<CodeUnitChainStep> & steps) {
+    std::vector<LookaheadSegment> segments;
+    if (!parseLookaheadChain(body, &cc::Unicode, segments, false)) return false;
+    steps.clear();
+    using Kind = CodeUnitChainStep::Kind;
+    for (const LookaheadSegment & seg : segments) {
+        if (!seg.lengths.empty()) return false;
+        if (seg.assertion) {
+            CodeUnitChainStep step{Kind::Assertions};
+            for (Assertion * la : seg.assertions) {
+                std::vector<CC *> classes;
+                if (!fixedClasses(la->getAsserted(), classes) || (classes.size() != 1)) return false;
+                step.assertions.emplace_back(classes[0], la->getSense() == Assertion::Sense::Negative);
+            }
+            steps.push_back(std::move(step));
+        } else if (seg.end) {
+            steps.push_back({Kind::End});
+        } else if (seg.star) {
+            if ((seg.cc == nullptr) || (seg.cc->getAlphabet() != &cc::Unicode) || !seg.guards.empty()) return false;
+            if (seg.strings.empty()) {
+                if (seg.lb > 4) return false;
+                for (int i = 0; i < seg.lb; ++i) steps.push_back({Kind::Character, seg.cc});
+                steps.push_back({Kind::Star, seg.cc});
+            } else {
+                for (const auto & str : seg.strings) if (str.size() != 1) return false;
+                if (seg.lb > 1) return false;
+                steps.push_back({Kind::StringStar, seg.cc, seg.lb});
+            }
+        } else {
+            // (A fixed segment may end with End, see parseLookaheadChain.)
+            RE * fixed = seg.re;
+            bool end = false;
+            if (Seq * const seq = dyn_cast<Seq>(fixed)) {
+                if (!seq->empty() && isa<End>(seq->back())) {
+                    fixed = makeSeq(seq->begin(), seq->end() - 1);
+                    end = true;
+                }
+            }
+            std::vector<CC *> classes;
+            if (!fixedClasses(fixed, classes) || (static_cast<int>(classes.size()) != seg.length)) return false;
+            for (CC * cc : classes) steps.push_back({Kind::Character, cc});
+            if (end) steps.push_back({Kind::End});
+        }
+    }
+    return !steps.empty();
+}
+
+// Whether a lookahead that needs one position per character is matched on
+// the code units in the UTF-8 indexed mode (see parseCodeUnitChain).
+bool codeUnitChainLookahead(Assertion * a) {
+    if ((a->getKind() != Assertion::Kind::LookAhead) || !needsCharacterPositions(a)) return false;
+    std::vector<CodeUnitChainStep> steps;
+    return parseCodeUnitChain(a->getAsserted(), steps);
+}
+
 // Whether a lookahead that needs one position per character is matched, in
 // the UTF-8 indexed mode, by a pipeline of its own (see UnicodeLookaheadNamer).
 bool unicodeIndexedLookahead(Assertion * a);
@@ -1178,10 +1277,10 @@ struct UTF8IndexedLookaheads final : public RE_Inspector {
     UTF8IndexedLookaheads() : RE_Inspector(NameProcessingMode::ProcessDefinition, InspectionMode::IgnoreNonUnique) {}
     void inspectAssertion(Assertion * a) override {
         if ((a->getKind() == Assertion::Kind::LookAhead) && needsCharacterPositions(a)) {
-            // Matched by a pipeline of its own with full Unicode indexing, if
-            // it can be (see UnicodeLookaheadNamer), with the lookaheads
-            // within it.
-            if (unicodeIndexedLookahead(a)) return;
+            // Matched on the code units (a chain, see parseCodeUnitChain), or
+            // by a pipeline of its own with full Unicode indexing, if it can
+            // be (see UnicodeLookaheadNamer), with the lookaheads within it.
+            if (codeUnitChainLookahead(a) || unicodeIndexedLookahead(a)) return;
             mFound = true;
         }
         RE_Inspector::inspectAssertion(a);
@@ -2073,6 +2172,203 @@ protected:
     }
 };
 
+// The code units of the characters of a class, given the class marked at the
+// first code units of its characters and the index of their last code units:
+// from each first code unit through the next index position.  complement: the
+// code units of the characters not marked (where the marked class is the
+// complement of the class, without U+FFFD, so that the code units of each
+// maximal ill-formed subpart of the input, U+FFFD, are those of the class).
+class UTF8ClassFill final : public pablo::PabloKernel {
+public:
+    UTF8ClassFill(LLVMTypeSystemInterface & ts, StreamSet * Firsts, StreamSet * Index, StreamSet * Fill, bool complement)
+    : PabloKernel(ts, std::string("UTF8ClassFill") + (complement ? "_c" : ""),
+                  {Binding{"firsts", Firsts}, Binding{"index", Index}}, {Binding{"fill", Fill}}),
+      mComplement(complement) {}
+protected:
+    void generatePabloMethod() override {
+        PabloBuilder pb(getEntryScope());
+        PabloAST * const firsts = getInputStreamSet("firsts")[0];
+        PabloAST * const notIndex = pb.createNot(getInputStreamSet("index")[0]);
+        // (A character of several code units: its first code unit is not an
+        // index position, and MatchStar reaches its last.)
+        PabloAST * fill = pb.createOr(firsts, pb.createMatchStar(pb.createAnd(firsts, notIndex), notIndex));
+        if (mComplement) fill = pb.createInFile(pb.createNot(fill));
+        writeOutputStreamSet("fill", std::vector<PabloAST *>{fill});
+    }
+private:
+    const bool mComplement;
+};
+
+// A character step of a lookahead chain on the code units: the last code
+// units of the characters of the class (its fill at the index positions)
+// followed by a position of H (if given).
+class CodeUnitChainCharacter final : public pablo::PabloKernel {
+public:
+    CodeUnitChainCharacter(LLVMTypeSystemInterface & ts, StreamSet * Fill, StreamSet * Index, StreamSet * H, StreamSet * Lasts)
+    : PabloKernel(ts, std::string("CodeUnitChainCharacter") + (H ? "_H" : ""),
+                  [&] {
+                      Bindings inputs{Binding{"fill", Fill}, Binding{"index", Index}};
+                      if (H) inputs.emplace_back("H", H, FixedRate(1), LookAhead(1));
+                      return inputs;
+                  }(),
+                  {Binding{"lasts", Lasts}}),
+      mHasH(H != nullptr) {}
+protected:
+    void generatePabloMethod() override {
+        PabloBuilder pb(getEntryScope());
+        PabloAST * lasts = pb.createAnd(getInputStreamSet("fill")[0], getInputStreamSet("index")[0]);
+        if (mHasH) lasts = pb.createAnd(lasts, pb.createLookahead(getInputStreamSet("H")[0], 1));
+        writeOutputStreamSet("lasts", std::vector<PabloAST *>{lasts});
+    }
+private:
+    const bool mHasH;
+};
+
+// The fill, starts and ends of a class of one-character strings on the code
+// units (see StringClassStarIndex): the code units of its characters, outside
+// the region follows, their first and their last code units.
+class CodeUnitFillStartsEnds final : public pablo::PabloKernel {
+public:
+    CodeUnitFillStartsEnds(LLVMTypeSystemInterface & ts, StreamSet * Fill, StreamSet * Index, StreamSet * follows, StreamSet * FSE)
+    : PabloKernel(ts, std::string("CodeUnitFillStartsEnds") + (follows ? "_f" : ""),
+                  [&] {
+                      Bindings inputs{Binding{"fill", Fill}, Binding{"index", Index}};
+                      if (follows) inputs.emplace_back("follows", follows);
+                      return inputs;
+                  }(),
+                  {Binding{"fillStartsEnds", FSE}}),
+      mHasFollows(follows != nullptr) {}
+protected:
+    void generatePabloMethod() override {
+        PabloBuilder pb(getEntryScope());
+        PabloAST * fill = getInputStreamSet("fill")[0];
+        if (mHasFollows) fill = pb.createAnd(fill, pb.createNot(getInputStreamSet("follows")[0]));
+        PabloAST * const index = getInputStreamSet("index")[0];
+        PabloAST * const charStarts = pb.createInFile(pb.createNot(pb.createAdvance(pb.createNot(index), 1)));
+        writeOutputStreamSet("fillStartsEnds", std::vector<PabloAST *>{fill, pb.createAnd(fill, charStarts), pb.createAnd(fill, index)});
+    }
+private:
+    const bool mHasFollows;
+};
+
+// The positions of a stream at the first code units of characters (or, with
+// no stream, all of them), other than those of excluded (if given).
+class AtCharacterStarts final : public pablo::PabloKernel {
+public:
+    AtCharacterStarts(LLVMTypeSystemInterface & ts, StreamSet * Marks, StreamSet * Index, StreamSet * Result,
+                      StreamSet * Excluded = nullptr)
+    : PabloKernel(ts, std::string("AtCharacterStarts") + (Marks ? "" : "_all") + (Excluded ? "_x" : ""),
+                  [&] {
+                      Bindings inputs{Binding{"index", Index}};
+                      if (Marks) inputs.emplace_back("marks", Marks);
+                      if (Excluded) inputs.emplace_back("excluded", Excluded);
+                      return inputs;
+                  }(),
+                  {Binding{"result", Result}}),
+      mHasMarks(Marks != nullptr), mHasExcluded(Excluded != nullptr) {}
+protected:
+    void generatePabloMethod() override {
+        PabloBuilder pb(getEntryScope());
+        PabloAST * const index = getInputStreamSet("index")[0];
+        PabloAST * result = pb.createInFile(pb.createNot(pb.createAdvance(pb.createNot(index), 1)));
+        if (mHasMarks) result = pb.createAnd(result, getInputStreamSet("marks")[0]);
+        if (mHasExcluded) result = pb.createAnd(result, pb.createNot(getInputStreamSet("excluded")[0]));
+        writeOutputStreamSet("result", std::vector<PabloAST *>{result});
+    }
+private:
+    const bool mHasMarks;
+    const bool mHasExcluded;
+};
+
+StreamSet * RE_PipelineBuilder::codeUnitClassFill(CC * cc) {
+    // A class with U+FFFD is the complement of the fill of its complement
+    // (without U+FFFD): each maximal ill-formed subpart of the input is the
+    // character U+FFFD (see UTF8_index).
+    const bool complement = cc->contains(0xFFFD);
+    CC * const marked = complement ? makeCC(UCD::UnicodeSet(0, UCD::UNICODE_MAX) - *cc, &cc::Unicode) : cc;
+    StreamSet * const firsts = mPB.CreateStreamSet(1);
+    mPB.CreateKernelFamilyCall<CharClassesKernel>(std::vector<CC *>{marked}, codeUnitBasis(), firsts, pablo::BitMovementMode::LookAhead);
+    StreamSet * const fill = mPB.CreateStreamSet(1);
+    mPB.CreateKernelCall<UTF8ClassFill>(firsts, mCtxt.mIndexStream, fill, complement);
+    return fill;
+}
+
+StreamSet * RE_PipelineBuilder::codeUnitChainStarts(const std::vector<CodeUnitChainStep> & steps) {
+    using Kind = CodeUnitChainStep::Kind;
+    StreamSet * const index = mCtxt.mIndexStream;
+    StreamSet * const follows = mCtxt.mMatchFollows;
+    StreamSet * H = nullptr;    // where the rest of the chain holds, at first code units (nullptr: everywhere)
+    for (auto step = steps.rbegin(); step != steps.rend(); ++step) {
+        if (step->kind == Kind::End) {
+            if (follows == nullptr) {
+                llvm::report_fatal_error("A lookahead ending with the end of the text requires match regions");
+            }
+            H = follows;
+            continue;
+        }
+        if (step->kind == Kind::Assertions) {
+            // (The fill of a class at the first code unit of a character: the
+            // character is of the class.)
+            std::vector<StreamSet *> classes;
+            std::vector<bool> negated;
+            for (const auto & a : step->assertions) {
+                classes.push_back(codeUnitClassFill(a.first));
+                negated.push_back(a.second);
+            }
+            StreamSet * const holds = mPB.CreateStreamSet(1);
+            mPB.CreateKernelCall<ChainAssertionEnd>(classes, negated, follows, H, holds);
+            H = mPB.CreateStreamSet(1);
+            mPB.CreateKernelCall<AtCharacterStarts>(holds, index, H);
+            continue;
+        }
+        StreamSet * const fill = codeUnitClassFill(step->cc);
+        if (step->kind == Kind::Character) {
+            // (Not a character at a region follow: a match lies within its region.)
+            StreamSet * const lasts = mPB.CreateStreamSet(1);
+            mPB.CreateKernelCall<CodeUnitChainCharacter>(fill, index, H, lasts);
+            StreamSet * const firsts = mPB.CreateStreamSet(1);
+            mPB.CreateKernelCall<FirstCodeUnits>(lasts, index, firsts);
+            if (follows) {
+                H = mPB.CreateStreamSet(1);
+                mPB.CreateKernelCall<AtCharacterStarts>(firsts, index, H, follows);
+            } else {
+                H = firsts;
+            }
+            continue;
+        }
+        if (H == nullptr) continue;     // (a star with nothing after it holds everywhere)
+        StreamSet * result = mPB.CreateStreamSet(1);
+        if (step->kind == Kind::Star) {
+            // A run of the class (disjoint from the rest), as in chainMatchStarts.
+            StreamSet * const runIndex = mPB.CreateStreamSet(1);
+            mPB.CreateKernelCall<StarLookaheadIndex>(fill, follows, runIndex);
+            StreamSet * const runStarts = mPB.CreateStreamSet(1);
+            mPB.CreateKernelCall<IndexedShiftBack>(runIndex, H, runStarts);
+            mPB.CreateKernelCall<StarLookaheadSpans>(0, fill, follows, runStarts, H, result);
+        } else {
+            // A class of one-character strings (see StringClassStarIndex).
+            StreamSet * const fse = mPB.CreateStreamSet(3);
+            mPB.CreateKernelCall<CodeUnitFillStartsEnds>(fill, index, follows, fse);
+            StreamSet * const starIndex = mPB.CreateStreamSet(1);
+            StreamSet * const good = mPB.CreateStreamSet(1);
+            mPB.CreateKernelCall<StringClassStarIndex>(fse, H, follows, starIndex, good);
+            StreamSet * const goodNext = mPB.CreateStreamSet(1);
+            mPB.CreateKernelCall<IndexedShiftBack>(starIndex, good, goodNext);
+            mPB.CreateKernelCall<StringClassStarSpans>(step->lb, fse, H, starIndex, goodNext, result);
+        }
+        H = mPB.CreateStreamSet(1);
+        mPB.CreateKernelCall<AtCharacterStarts>(result, index, H);
+    }
+    if (H == nullptr) {
+        H = mPB.CreateStreamSet(1);
+        mPB.CreateKernelCall<AtCharacterStarts>(nullptr, index, H);
+    }
+    if (LLVM_UNLIKELY(codegen::EnableIllustrator)) {
+        mPB.captureBitstream("codeUnitChainStarts", H);
+    }
+    return H;
+}
+
 StreamSet * RE_PipelineBuilder::unicodeIndexedStarts(RE * re) {
     if ((mCtxt.mCodeUnitAlphabet != &cc::UTF8) || (mU8Index == nullptr)) {
         llvm::report_fatal_error("unicodeIndexedStarts: for the UTF-8 indexed mode only");
@@ -2146,6 +2442,7 @@ struct LookaheadPlan {
     LookaheadStrategy strategy = LookaheadStrategy::FixedLength;
     Name * prefixName = nullptr;                // UniquePrefix
     std::vector<LookaheadSegment> segments;     // Chain
+    std::vector<CodeUnitChainStep> codeUnitSteps;   // Chain, on the code units (the UTF-8 indexed mode)
     std::shared_ptr<SpanPlan> filtered;         // FilteredRepetition
     // Why the strategy does not apply (a chain that does not parse), if so.
     std::string unsupported;
@@ -2158,6 +2455,7 @@ static bool isLookaheadExternal(Name * n, const cc::Alphabet * lengthAlphabet) {
     if ((a == nullptr) || (a->getKind() != Assertion::Kind::LookAhead)) return false;
     if (n->getFullName().compare(0, ReversedLookaheadPrefix.size(), ReversedLookaheadPrefix) == 0) return true;
     if (n->getFullName().compare(0, UnicodeLookaheadPrefix.size(), UnicodeLookaheadPrefix) == 0) return true;
+    if (n->getFullName().compare(0, CodeUnitChainPrefix.size(), CodeUnitChainPrefix) == 0) return true;
     return getLengthRange(a->getAsserted(), lengthAlphabet).second > 0;
 }
 
@@ -2184,6 +2482,15 @@ static LookaheadPlan planLookaheadDefinition(Name * n, const cc::Alphabet * leng
         plan.rejected.push_back("fixed length: of lengths " + lengths);
         plan.rejected.push_back("a unique prefix or a lookahead chain (see ReversedLookaheadNamer)");
         return plan;  // (a filtered repetition is tried first, see planLookahead)
+    }
+    if ((n->getFullName().compare(0, CodeUnitChainPrefix.size(), CodeUnitChainPrefix) == 0) &&
+            parseCodeUnitChain(plan.asserted, plan.codeUnitSteps)) {
+        // The UTF-8 indexed mode: a chain on the code units (named as written,
+        // see UnicodeLookaheadNamer).
+        plan.rejected.push_back("fixed length or a unique prefix: one position per character is needed "
+                                "(of lengths " + lengths + " in characters)");
+        plan.strategy = LookaheadStrategy::Chain;
+        return plan;
     }
     if (r.first == r.second) {
         plan.strategy = LookaheadStrategy::FixedLength;
@@ -2408,8 +2715,9 @@ void RE_PipelineBuilder::compileExternal(Name * n) {
         RE * const measured = (r.first == r.second) ? asserted : startsPrefix(asserted);
         const int characters = measured ? fixedCharacters(measured) : -1;
         const auto units = measured ? getLengthRange(measured, &cc::UTF8) : std::make_pair(0, 0);
+        // (The starts of a chain on the code units are at first code units.)
         if ((mCtxt.mLengthAlphabet == &cc::Unicode) && (mCtxt.mCodeUnitAlphabet == &cc::UTF8) && (mCtxt.mIndexStream != nullptr)
-                && (units.first != units.second) && (characters > 0)) {
+                && (units.first != units.second) && (characters > 0) && plan.codeUnitSteps.empty()) {
             StreamSet * marks = starts.stream;
             for (int k = 1; k < characters; ++k) {
                 StreamSet * const shifted = mPB.CreateStreamSet(1);
@@ -3038,6 +3346,7 @@ static RE_Decision lookaheadDecision(const LookaheadPlan & plan, const cc::Alpha
     d.subject = plan.negated ? "negative lookahead" : "lookahead";
     d.construct = plan.assertion;
     d.strategy = plan.unsupported.empty() ? lookaheadStrategyName(plan.strategy) : "";
+    if (plan.unsupported.empty() && !plan.codeUnitSteps.empty()) d.strategy = "a lookahead chain on the code units";
     if (plan.strategy == LookaheadStrategy::UniquePrefix) d.note = "prefix " + Printer_RE::PrintRE(plan.prefixName);
     d.rejected = plan.rejected;
     if (!plan.unsupported.empty()) d.rejected.push_back(plan.unsupported);
@@ -3155,6 +3464,10 @@ RE_PipelineBuilder::MatchStarts RE_PipelineBuilder::lookaheadStarts(const Lookah
     const auto r = plan.length;
     if (!plan.unsupported.empty()) {
         llvm::report_fatal_error(llvm::StringRef(plan.unsupported));
+    }
+    if ((plan.strategy == LookaheadStrategy::Chain) && !plan.codeUnitSteps.empty()) {
+        // A lookahead chain on the code units, at the first code units.
+        return MatchStarts{codeUnitChainStarts(plan.codeUnitSteps), 1};
     }
     if (plan.strategy == LookaheadStrategy::Chain) {
         // A lookahead chain, compiled with one position per character.
@@ -5567,17 +5880,26 @@ std::vector<PreconditionFailure> forwardFailures(RE * re, const cc::Alphabet * l
 // computed by RE_PipelineBuilder::unicodeIndexedStarts, and the main RE stays
 // in the UTF-8 indexed mode.  Lookaheads within them are left to that
 // pipeline.
+// Whether the starts of the matches of an RE are not found with full Unicode
+// indexing and no reversal (see unicodeIndexedStarts).
+static bool unicodeStartsFailures(RE * re);
+
 bool unicodeIndexedLookahead(Assertion * a) {
     if ((a->getKind() != Assertion::Kind::LookAhead) || !needsCharacterPositions(a)) return false;
+    if (codeUnitChainLookahead(a)) return false;    // (matched on the code units)
     if (getLengthRange(a->getAsserted(), &cc::Unicode).second <= 1) return false;
     if (hasReference(a->getAsserted())) return false;
-    QuietREPrinting quiet;
-    return forwardFailures(a, &cc::Unicode, &cc::Unicode).empty();
+    // (As unicodeIndexedStarts compiles it: the starts of the matches of the
+    // asserted RE, with full Unicode indexing and no reversal.)
+    return !unicodeStartsFailures(a->getAsserted());
 }
 
 struct UnicodeLookaheadNamer final : public NameIntroduction {
     UnicodeLookaheadNamer() : NameIntroduction("UnicodeLookaheadNamer") {}
     RE * transformAssertion(Assertion * a) override {
+        if (codeUnitChainLookahead(a)) {
+            return createName(CodeUnitChainPrefix + kernel::Kernel::getStringHash(Printer_RE::PrintRE(a)), a);
+        }
         if (unicodeIndexedLookahead(a)) {
             return createName(UnicodeLookaheadPrefix + kernel::Kernel::getStringHash(Printer_RE::PrintRE(a)), a);
         }
@@ -5684,7 +6006,8 @@ RE * ModeTransformation::transform(RE * re, RE_Goal goal) {
     mSource = re;
     if (goal == RE_Goal::SearchReplace) re = removeUnneededCaptures(re);
     // In the UTF-8 indexed mode, lookaheads that need one position per
-    // character are named first, and matched by pipelines of their own.
+    // character are named first: chains matched on the code units, and the
+    // others matched by pipelines of their own.
     if ((mLengthAlphabet == &cc::Unicode) && (mCodeUnitAlphabet == &cc::UTF8)) {
         UnicodeLookaheadNamer ULA;
         re = ULA.transformRE(re);
@@ -5887,6 +6210,16 @@ static bool byteModePartialSpans(RE * re, const RE_ModeOptions & opts) {
         if (f.reason.find("partial spans") != std::string::npos) return true;
     }
     return false;
+}
+
+namespace {
+static bool unicodeStartsFailures(RE * re) {
+    QuietREPrinting quiet;
+    ModeTransformation M(&cc::Unicode, &cc::Unicode);
+    M.mAllowReversal = false;
+    RE * const compiled = M.transform(re, RE_Goal::MatchStarts);
+    return !M.failures(compiled, RE_Goal::MatchStarts).empty();
+}
 }
 
 static bool utf8IndexedSpanFailures(RE * re, const RE_ModeOptions & opts) {

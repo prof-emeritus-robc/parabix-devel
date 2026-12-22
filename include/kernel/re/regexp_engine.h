@@ -20,6 +20,7 @@ struct ChainForm;
 struct MatchStartsAlternative;
 struct EndsPlan;
 struct LookaheadPlan;
+struct CodeUnitChainStep;
 struct SpanPlan;
 namespace cc { class Alphabet; class MultiplexedAlphabet; }
 namespace kernel { class PipelineBuilder; }
@@ -988,6 +989,12 @@ protected:
     // and match regions, and moved to the first code units of the characters
     // that begin the matches (read as a StartIndexed external of offset 1).
     kernel::StreamSet * unicodeIndexedStarts(re::RE * re);
+    // In the UTF-8 indexed mode, the starts of the matches of a lookahead chain
+    // on the code units (see parseCodeUnitChain), at the first code units of
+    // their characters (offset 1), and the code units of the characters of a
+    // class.
+    kernel::StreamSet * codeUnitChainStarts(const std::vector<CodeUnitChainStep> & steps);
+    kernel::StreamSet * codeUnitClassFill(re::CC * cc);
     // The barriers of the regions of a reversal for the matches of an RE:
     // the region follows, and the characters that the RE (including its
     // assertions) cannot match.

@@ -62,6 +62,17 @@ bool isRepeatableStringClass(const std::vector<std::vector<CC *>> & strings);
 // limit classes at any step.
 using LengthClasses = std::map<int, RE *>;
 bool lengthClasses(RE * re, const cc::Alphabet * alphabet, unsigned limit, LengthClasses & classes);
+
+// The length range in characters of an RE as compiled for the UTF-8 indexed
+// mode (doc/re-modes.md §2): its classes of one UTF-8 length are sequences of
+// classes of UTF-8 code units (toUTF8), of which a class of continuation bytes
+// (0x80-0xBF) is part of the character it follows (length 0) and any other
+// is the first code unit of a character (length 1); a class of characters (an
+// external of several UTF-8 lengths, a property) is one character.
+std::pair<int, int> getCharacterLengthRange(const RE * re);
+// As lengthClasses, with the lengths in characters of an RE as compiled for
+// the UTF-8 indexed mode (getCharacterLengthRange).
+bool characterLengthClasses(RE * re, unsigned limit, LengthClasses & classes);
 // The limit on the number of length classes of an RE.
 const unsigned LengthClassLimit = 16;
 

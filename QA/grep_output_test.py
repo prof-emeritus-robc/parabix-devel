@@ -62,6 +62,10 @@ FILES = {
  # unique before a bounded suffix): the starts from the matches of P reached
  # from the ends of P Y; a lookahead over a run of more than the reversal limit.
  'pys.txt': 'cababcd cabqcd\ncqcd cabqqcd xcababababcdcabcd\nnone\n' + 'xc' + 'ab' * 700 + 'c\n',
+ # Search and replace and spans in the UTF-8 indexed mode: starts of fixed
+ # length and length classes counted in characters, a unique prefix extended
+ # to a whole character (é, whose first code unit is unique on the code units).
+ 'u8sr.txt': 'aébéxabyé€aa\nжqжxbqжé€yd\nxéaxd€€жd q€éж\nnone\n',
  'rep.txt': 'x' + 'bbd' * 12 + 'y\n' + 'acb' * 30 + 'q' + 'b' * 80 + '\n' + 'z' * 1500 + 'ac' * 700 + 'zz\n'
             + 'q' + 'abc' * 40 + 'ab' * 30 + 'q' + 'bc' * 10 + '\n'
             + 'x' + 'b' * 25 + 'y ' + 'b' * 40 + 'y x' + 'ac' * 35 + 'y x' + 'ac' * 30 + 'y\n' + 'bdb' * 9 + '\n',
@@ -163,6 +167,18 @@ CASES = [
     (['--replace=<>', 'c(ab|q){2,40}cd', 'pys.txt'], b'<> <>\ncqcd <> x<>cabcd\n', 0),
     (['--replace=<>', 'xc[ab]{2,30}cd', 'pys.txt'], b'cqcd cabqqcd <>cabcd\n', 0),
     (['-o', '-n', '-b', 'x(?=c[ab]{3,7000}c)', 'pys.txt'], b'2:28:x\n4:51:x\n', 0),
+    (['--replace=<>', '[aé](?![bé])', 'u8sr.txt'], b'a\xc3\xa9b<>xaby<>\xe2\x82\xac<><>\n\xd0\xb6q\xd0\xb6xbq\xd0\xb6<>\xe2\x82\xacyd\nx<><>xd\xe2\x82\xac\xe2\x82\xac\xd0\xb6d q\xe2\x82\xac<>\xd0\xb6\n', 0),
+    (['-UnicodeIndexing', '--replace=<>', '[aé](?![bé])', 'u8sr.txt'], b'a\xc3\xa9b<>xaby<>\xe2\x82\xac<><>\n\xd0\xb6q\xd0\xb6xbq\xd0\xb6<>\xe2\x82\xacyd\nx<><>xd\xe2\x82\xac\xe2\x82\xac\xd0\xb6d q\xe2\x82\xac<>\xd0\xb6\n', 0),
+    (['--replace=<>', '€[aé]{2}|ж[bx€]{1,2}q', 'u8sr.txt'], b'a\xc3\xa9b\xc3\xa9xaby\xc3\xa9<>\n\xd0\xb6q<>\xd0\xb6\xc3\xa9\xe2\x82\xacyd\n', 0),
+    (['-UnicodeIndexing', '--replace=<>', '€[aé]{2}|ж[bx€]{1,2}q', 'u8sr.txt'], b'a\xc3\xa9b\xc3\xa9xaby\xc3\xa9<>\n\xd0\xb6q<>\xd0\xb6\xc3\xa9\xe2\x82\xacyd\n', 0),
+    (['--replace=<>', 'éx[ab]*y', 'u8sr.txt'], b'a\xc3\xa9b<>\xc3\xa9\xe2\x82\xacaa\n', 0),
+    (['-UnicodeIndexing', '--replace=<>', 'éx[ab]*y', 'u8sr.txt'], b'a\xc3\xa9b<>\xc3\xa9\xe2\x82\xacaa\n', 0),
+    (['--replace=<>', '(?:[aé]|€€)[xж]{0,2}d', 'u8sr.txt'], b'x\xc3\xa9<><> q\xe2\x82\xac\xc3\xa9\xd0\xb6\n', 0),
+    (['-UnicodeIndexing', '--replace=<>', '(?:[aé]|€€)[xж]{0,2}d', 'u8sr.txt'], b'x\xc3\xa9<><> q\xe2\x82\xac\xc3\xa9\xd0\xb6\n', 0),
+    (['-o', 'éx[ab]*y', 'u8sr.txt'], b'\xc3\xa9xaby\n', 0),
+    (['-UnicodeIndexing', '-o', 'éx[ab]*y', 'u8sr.txt'], b'\xc3\xa9xaby\n', 0),
+    (['-o', 'q[éж€]{2}', 'u8sr.txt'], b'q\xd0\xb6\xc3\xa9\nq\xe2\x82\xac\xc3\xa9\n', 0),
+    (['-UnicodeIndexing', '-o', 'q[éж€]{2}', 'u8sr.txt'], b'q\xd0\xb6\xc3\xa9\nq\xe2\x82\xac\xc3\xa9\n', 0),
     (['-o', '--colors=always', 'beta', 'c.txt'], b'\x1b[01;31m\x1b[Kbeta\x1b[m\x1b[K\n\x1b[01;31m\x1b[Kbeta\x1b[m\x1b[K\n\x1b[01;31m\x1b[Kbeta\x1b[m\x1b[K\n\x1b[01;31m\x1b[Kbeta\x1b[m\x1b[K\n', 0),
     (['-b', 'foo', 'a.txt'], b'0:foo bar foo\n17:x foo\n38:foofoo end\n49:last foo\n', 0),  # union: foofoo
     (['-b', '-n', 'beta', 'c.txt'], b'1:0:alpha beta gamma\n3:30:\xce\xb2eta \xce\xa9mega \xc3\xbcn\xc3\xafcode beta\n8:66:beta at start and end beta\n', 0),

@@ -950,9 +950,68 @@ static bool holdsAtEnd(RE * r) {
     return false;
 }
 
+static std::pair<int, int> addLengths(std::pair<int, int> a, std::pair<int, int> b) {
+    a.first = (b.first < (INT_MAX - a.first)) ? a.first + b.first : INT_MAX;
+    a.second = (b.second < (INT_MAX - a.second)) ? a.second + b.second : INT_MAX;
+    return a;
+}
+
+std::pair<int, int> getCharacterLengthRange(const RE * re) {
+    if (const Alt * alt = dyn_cast<Alt>(re)) {
+        std::pair<int, int> range = std::make_pair(INT_MAX, 0);
+        for (const RE * a : *alt) {
+            const auto r = getCharacterLengthRange(a);
+            range.first = std::min(range.first, r.first);
+            range.second = std::max(range.second, r.second);
+        }
+        return range;
+    } else if (const Seq * seq = dyn_cast<Seq>(re)) {
+        std::pair<int, int> range = std::make_pair(0, 0);
+        for (const RE * e : *seq) range = addLengths(range, getCharacterLengthRange(e));
+        return range;
+    } else if (const Rep * rep = dyn_cast<Rep>(re)) {
+        auto range = getCharacterLengthRange(rep->getRE());
+        const auto times = [](int n, int k) {
+            if (k == 0) return 0;
+            return ((k == Rep::UNBOUNDED_REP) || (n == INT_MAX) || (n > INT_MAX / k)) ? INT_MAX : n * k;
+        };
+        return std::make_pair(times(range.first, rep->getLB()), times(range.second, rep->getUB()));
+    } else if (const CC * cc = dyn_cast<CC>(re)) {
+        if (cc->getAlphabet() != &cc::UTF8) return getLengthRange(cc, &cc::Unicode);
+        if (cc->empty()) return std::make_pair(1, 1);
+        // (A class of code units: of continuation bytes, of others, or of both.)
+        const bool continuation = cc->intersects(UCD::UnicodeSet(0x80, 0xBF));
+        const bool other = cc->intersects(UCD::UnicodeSet(0x00, 0x7F)) || cc->intersects(UCD::UnicodeSet(0xC0, 0xFF));
+        return std::make_pair(other && !continuation ? 1 : 0, other ? 1 : 0);
+    } else if (const Name * n = dyn_cast<Name>(re)) {
+        if (n->getDefinition()) return getCharacterLengthRange(n->getDefinition());
+    } else if (const Capture * c = dyn_cast<Capture>(re)) {
+        return getCharacterLengthRange(c->getCapturedRE());
+    } else if (const Diff * diff = dyn_cast<Diff>(re)) {
+        return getCharacterLengthRange(diff->getLH());
+    } else if (const Intersect * x = dyn_cast<Intersect>(re)) {
+        const auto r1 = getCharacterLengthRange(x->getLH());
+        const auto r2 = getCharacterLengthRange(x->getRH());
+        return std::make_pair(std::max(r1.first, r2.first), std::min(r1.second, r2.second));
+    }
+    return getLengthRange(re, &cc::Unicode);
+}
+
+template <typename Length>
+static bool lengthClassesBy(RE * re, const Length & length, unsigned limit, LengthClasses & classes);
+
 bool lengthClasses(RE * re, const cc::Alphabet * alphabet, unsigned limit, LengthClasses & classes) {
+    return lengthClassesBy(re, [alphabet](const RE * r) {return getLengthRange(r, alphabet);}, limit, classes);
+}
+
+bool characterLengthClasses(RE * re, unsigned limit, LengthClasses & classes) {
+    return lengthClassesBy(re, [](const RE * r) {return getCharacterLengthRange(r);}, limit, classes);
+}
+
+template <typename Length>
+static bool lengthClassesBy(RE * re, const Length & length, unsigned limit, LengthClasses & classes) {
     classes.clear();
-    const auto range = getLengthRange(re, alphabet);
+    const auto range = length(re);
     if (range.first == range.second) {
         if (range.first == INT_MAX) return false;
         classes.emplace(range.first, re);
@@ -970,14 +1029,14 @@ bool lengthClasses(RE * re, const cc::Alphabet * alphabet, unsigned limit, Lengt
     if (Alt * const alt = dyn_cast<Alt>(re)) {
         for (RE * e : *alt) {
             LengthClasses E;
-            if (!lengthClasses(e, alphabet, limit, E)) return false;
+            if (!lengthClassesBy(e, length, limit, E)) return false;
             for (const auto & c : E) add(classes, c.first, c.second);
         }
     } else if (Seq * const seq = dyn_cast<Seq>(re)) {
         classes.emplace(0, makeSeq());
         for (RE * e : *seq) {
             LengthClasses E;
-            if (!lengthClasses(e, alphabet, limit, E)) return false;
+            if (!lengthClassesBy(e, length, limit, E)) return false;
             LengthClasses next;
             for (const auto & a : classes) {
                 for (const auto & b : E) add(next, a.first + b.first, makeSeq({a.second, b.second}));
@@ -987,11 +1046,11 @@ bool lengthClasses(RE * re, const cc::Alphabet * alphabet, unsigned limit, Lengt
         }
     } else if (Rep * const rep = dyn_cast<Rep>(re)) {
         if ((rep->getLB() != 0) || (rep->getUB() != 1)) return false;
-        if (!lengthClasses(rep->getRE(), alphabet, limit, classes)) return false;
+        if (!lengthClassesBy(rep->getRE(), length, limit, classes)) return false;
         add(classes, 0, makeSeq());
     } else if (Name * const n = dyn_cast<Name>(re)) {
         if (n->getDefinition() == nullptr) return false;
-        return lengthClasses(n->getDefinition(), alphabet, limit, classes);
+        return lengthClassesBy(n->getDefinition(), length, limit, classes);
     } else {
         return false;
     }

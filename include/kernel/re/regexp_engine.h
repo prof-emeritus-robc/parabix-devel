@@ -1006,6 +1006,15 @@ protected:
     // The starts of the matches of an RE of fixed length (in code units).
     void fixedLengthStarts(re::RE * re, int length, const EndsPlan & ends, kernel::StreamSet * out);
 
+    // In the UTF-8 indexed mode: marks at the last code units of characters,
+    // each moved back by its number of characters (along the index), then to
+    // the first code unit of the character reached (see characterStarts).
+    void characterStarts(const std::vector<std::pair<unsigned, kernel::StreamSet *>> & marks, kernel::StreamSet * out);
+    // In the UTF-8 indexed mode: the last code units of the characters of
+    // matches of k characters, given their ends at the last code units of
+    // their last characters (see lengthClassSpans).
+    void characterSpanMarks(const std::vector<std::pair<unsigned, kernel::StreamSet *>> & ends, kernel::StreamSet * out);
+
     // The spans of the matches of an RE that is a chain (with no star
     // segment required), possibly followed by final stars, each of a class
     // or of a string class (with a lower bound of 1 only for the first; the

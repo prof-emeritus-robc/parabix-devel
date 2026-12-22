@@ -167,7 +167,7 @@ externals.
 | mode | length alphabet / index alphabet | positions | when |
 |---|---|---|---|
 | **Byte mode** (fixed UTF-8) | UTF-8 / UTF-8 | code units | every CC has one UTF-8 length (`validateFixedUTF8`), no property references, and none of the exclusions below; with few CCs and no references the CCs are compiled on the bytes, without S2P (`byteCClimit`) |
-| **UTF-8 indexed** | Unicode / UTF-8 | code units, characters stepped by `UTF8_index` (`IndexedAdvance`) | not byte mode, goal MatchEnds or MatchSpans, no references, each lookahead of more than one character whose body has several UTF-8 lengths, or with a boundary, matched by a Unicode-indexed pipeline of its own (`LAuni_`, below), exact spans where spans are computed, no `unicodeBasisOverride` (`-UnicodeBasisMode`), no `-Unicode-lines` (`forceUnicodeIndexing`) |
+| **UTF-8 indexed** | Unicode / UTF-8 | code units, characters stepped by `UTF8_index` (`IndexedAdvance`) | not byte mode, no references, for MatchStarts and SearchReplace a forward strategy for the starts of every alternative there (`utf8IndexedStartsFailures`, below), each lookahead of more than one character whose body has several UTF-8 lengths, or with a boundary, matched by a Unicode-indexed pipeline of its own (`LAuni_`, below), exact spans where spans are computed, no `unicodeBasisOverride` (`-UnicodeBasisMode`), no `-Unicode-lines` (`forceUnicodeIndexing`) |
 | **Unicode indexed** | Unicode / Unicode | characters (a basis per character, compressed by `FilterByMask`; results spread back to the bytes) | otherwise: the fallback |
 
 Byte mode is also ruled out:
@@ -259,11 +259,37 @@ The UTF-8 indexed mode, where byte mode does not apply:
   where the compiler leaves the marker at the first code unit (the `Start` of
   `^\p{L}`).
 
+- **Starts** (the MatchStarts and SearchReplace goals): marked at the first
+  code units of the matches, as in byte mode, so that a client reads them as
+  it reads those of byte mode (`usesUnicodeIndexing()` is false). The mode is
+  used where every alternative has a forward strategy for its starts there
+  (`utf8IndexedStartsFailures`: no starts by reversal, which would reverse the
+  code units of characters): fixed length and length classes in characters
+  (`getCharacterLengthRange`, `characterLengthClasses`: a class of
+  continuation bytes is part of the character before it, a named class of
+  several UTF-8 lengths is one character), their ends moved back along the
+  index and then to the first code units of the characters reached
+  (`characterStarts`: `IndexedShiftBack` from the furthest, the ends of each
+  length joined as they are reached, then `FirstCodeUnits`); a unique prefix,
+  shifted back in code units where it has a fixed length in them, otherwise
+  in characters, not after lookbehinds; a prefix unique before a bounded
+  suffix. Filtered repetitions (one position per code unit) and lookahead
+  chains (one position per character) are not used there. The ends of a
+  search and replace marked at the next character are moved back a character
+  (`IndexedShiftBack`). The selection, the deletion of the matches and the
+  insertion of the replacement are by position, as in byte mode. References
+  to captures still need full Unicode indexing (capture walks step over
+  characters).
+- **Unique prefixes** end where a character does (`prefixToCharacter`): an
+  external at the start of an RE is matched at the last code units of
+  characters (`mMatchable`), so a prefix ending within a character (the
+  first code unit of `é`, as `ParseUniquePrefix` may give on the code units)
+  matched nowhere (`-UnicodeIndexing -o 'éx[ab]*y'` found no spans). It is
+  extended over the continuation bytes that begin the suffix.
+
 So `-UnicodeIndexing` alone usually gives the UTF-8 indexed mode, and
 `-UnicodeBasisMode` rules out the UTF-8 indexed mode, so the two together force
-Unicode indexing. The MatchStarts and SearchAndReplace goals never use the UTF-8
-indexed mode: starts, shifts by a length, capture boundaries and replacement
-counts would all have to be measured along `UTF8_index`.
+Unicode indexing.
 
 Mode passes can still break a mode's precondition after the mode is chosen (a
 simplification merging `(?:é|b)` into a mixed-length class after byte mode was
@@ -317,7 +343,8 @@ an alternative with none may be split by `variableAltPromotion`):
 1. strip a leading lookbehind (it filters the starts) and fold a trailing
    lookahead into the body;
 2. `removeNullableSuffix`;
-3. **fixed length**: the ends shifted back;
+3. **fixed length**: the ends shifted back (in the UTF-8 indexed mode, by
+   characters, §2);
 4. **unique prefix** (`ParseUniquePrefix`): a prefix of fixed length and a suffix
    that is not nullable; the ends shifted back along the prefix
    (`uniquePrefixEndsBack`); in byte mode too. `^` (Start) is a unique prefix
@@ -328,7 +355,8 @@ an alternative with none may be split by `variableAltPromotion`):
    and only the others are shifted, as for the spans of a unique prefix with
    an index;
 5. **length classes** (`lengthClasses`, at most 16 lengths): each class's ends
-   shifted back by its length;
+   shifted back by its length (in the UTF-8 indexed mode, lengths in
+   characters, `characterLengthClasses`, §2);
 6. **filtered repetition** (`planFilteredRepetitionSpans`,
    `filteredRepetitionStarts`): `P R{m,n} S` and `P R{m,} S` as for their
    spans (below): the classes of `P E1 C` ending at the first occurrences of C
@@ -353,7 +381,10 @@ an alternative with none may be split by `variableAltPromotion`):
 
 **Spans** (`planSpan`, `getSpan` per alternative): named fixed spans
 (`FixedMatchSpansKernel`), chains (`chainSpans`, `ChainCoverage`), unique prefixes
-(`LongestSpan`), length classes, prefix-closed extensions, filtered
+(`LongestSpan`), length classes (in the UTF-8 indexed mode, in characters:
+the last code units of the characters of each match, the ends moved back
+along the index, `characterSpanMarks`, completed by `CharacterSpans`),
+prefix-closed extensions, filtered
 repetitions, prefixes unique before a bounded suffix, else a minimum-length
 approximation (partial spans). The spans of a repetition `X{m,n}` are those of
 `X{m}` (for an alternative of the whole RE only: the argument, that windows of
@@ -725,8 +756,10 @@ icgrep matches the alternation of the members, xlit the longest, possessively.
   by reversal, with references, or of one character with a boundary, which
   need Unicode indexing throughout;
   spans that are not exact there (`é\w*`, whose unique prefix is not unique
-  over code units, `[^ ]{3}`) fall back to full Unicode indexing; not used for
-  MatchStarts or SearchReplace.
+  over code units) fall back to full Unicode indexing; for MatchStarts and
+  SearchReplace, alternatives with no forward strategy for their starts there
+  (a lookahead chain, a filtered repetition, a unique prefix after
+  lookbehinds) and references to captures.
 - **Reversal:** regions longer than `--reverse-region-limit` are an error, so
   clients with unbounded regions (xlit without `--lines`) turn it off and keep the
   forward strategies only; a lookahead whose body refers to `Start` (an `End` of
@@ -764,9 +797,10 @@ icgrep matches the alternation of the members, xlit the longest, possessively.
 - **Modes:** confine the other parts that need Unicode indexing to pipelines
   of their own, as the `LAuni_` lookaheads are: lookaheads matched by
   reversal (a nested pipeline whose text may be extended), the spans that are
-  not exact in the UTF-8 indexed mode, and back-references; revisit the UTF-8 indexed default for MatchEnds and the "byte or
-  full Unicode only" rule for the code-unit goals once multiplexed indexing is
-  cheap; the UTF-8 indexed mode for the new goals; `removeNullablePrefix` for
+  not exact in the UTF-8 indexed mode, and back-references; revisit the UTF-8 indexed default for MatchEnds once multiplexed indexing
+  is cheap; lookahead chains on the code units (`codeUnitChainStarts`) as a
+  starts strategy of the code-unit goals, in byte mode and in the UTF-8
+  indexed mode; `removeNullablePrefix` for
   MatchEnds.
 - **Search and replace:** sequential leftmost selection of overlapping matches
   (generalizing xlit's `LeftmostMatches`); moved and copied captures (swaps by

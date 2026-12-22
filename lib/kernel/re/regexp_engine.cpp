@@ -1377,6 +1377,7 @@ static bool byteModePartialSpans(RE * re, const RE_ModeOptions & opts);
 // Whether the spans of the matches of an RE fail the preconditions of the
 // MatchSpans goal in the UTF-8 indexed mode (are partial, or not computed).
 static bool utf8IndexedSpanFailures(RE * re, const RE_ModeOptions & opts);
+static bool utf8IndexedStartsFailures(RE * re, const RE_ModeOptions & opts);
 
 bool RE_WellFormedInputByDefault = false;
 
@@ -1445,8 +1446,9 @@ static RE_Mode determineMode(RE * re, const RE_ModeOptions & opts, std::string &
     // classes in UTF-8 code units (shifted back from their ends), or (for the
     // starts) with a unique prefix of fixed length in code units (the ends
     // shifted back to it), which match at least one character (an empty match
-    // would be found at every byte), and otherwise with full Unicode
-    // indexing, never the UTF-8 indexed mode.
+    // would be found at every byte), and otherwise in the UTF-8 indexed mode
+    // where every alternative has a strategy there (see startsStrategy), or
+    // with full Unicode indexing.
     const bool codeUnitGoal = (opts.goal == RE_Goal::MatchStarts) || (opts.goal == RE_Goal::SearchReplace);
     if (useFixedUTF8 && codeUnitGoal) {
         std::vector<RE *> alts;
@@ -1492,10 +1494,16 @@ static RE_Mode determineMode(RE * re, const RE_ModeOptions & opts, std::string &
         // (Boundaries are computed for the UTF-8 index, see
         // UnicodePropertyLogic; lookaheads of one UTF-8 length are read
         // over code units, see UTF8IndexedLookaheads.)
-        bool useIndexedUTF8 = !codeUnitGoal && !opts.unicodeBasisOverride
+        bool useIndexedUTF8 = !opts.unicodeBasisOverride
                                     && !hasReference(re)
                                     && !opts.forceUnicodeIndexing
                                     && !hasVariableUTF8Lookahead(re);
+        // The starts of the matches (MatchStarts, SearchReplace) are found in
+        // the UTF-8 indexed mode only if every alternative has a forward
+        // strategy for them there.
+        if (useIndexedUTF8 && codeUnitGoal && utf8IndexedStartsFailures(re, opts)) {
+            useIndexedUTF8 = false;
+        }
         // Where spans are computed (see above), some span algorithms count
         // one position per code unit and do not apply in the UTF-8 indexed
         // mode (prefix-closed extensions, filtered repetitions): it is used
@@ -2415,6 +2423,29 @@ StreamSet * RE_PipelineBuilder::nextCodeUnitEnds(StreamSet * ends, unsigned offs
     StreamSet * const firsts = mPB.CreateStreamSet(1);
     mPB.CreateKernelCall<FirstCodeUnits>(ends, mCtxt.mIndexStream, firsts);
     return firsts;
+}
+
+// In the UTF-8 indexed mode, a unique prefix (ParseUniquePrefix) ends where
+// a character does: an external at the start of an RE is matched at the last
+// code units of characters (RE_Block_Compiler::compileName, mMatchable), so a
+// prefix ending within a character (the first code unit of é) would match
+// nowhere.  The prefix is extended over the continuation bytes that begin the
+// suffix (a longer prefix is unique too); the suffix may become empty.
+static bool isContinuationClass(RE * re) {
+    const CC * const cc = dyn_cast<CC>(re);
+    return cc && (cc->getAlphabet() == &cc::UTF8) && !cc->empty() &&
+           (cc->min_codepoint() >= 0x80) && (cc->max_codepoint() <= 0xBF);
+}
+
+static void prefixToCharacter(RE *& prefix, RE *& suffix) {
+    std::vector<RE *> p, s;
+    if (Seq * const ps = dyn_cast<Seq>(prefix)) p.assign(ps->begin(), ps->end()); else p.push_back(prefix);
+    if (Seq * const ss = dyn_cast<Seq>(suffix)) s.assign(ss->begin(), ss->end()); else s.push_back(suffix);
+    size_t k = 0;
+    while ((k < s.size()) && isContinuationClass(s[k])) p.push_back(s[k++]);
+    if (k == 0) return;
+    prefix = makeSeq(p.begin(), p.end());
+    suffix = makeSeq(s.begin() + k, s.end());
 }
 
 struct SpanPlan;
@@ -3868,22 +3899,38 @@ void RE_PipelineBuilder::matchSpanPipeline(const PreparedRE & prepared, StreamSe
             allEnds.push_back(emptyEnd);
         }
         const bool oneEnds = (plan.classes.size() == 1) && (plan.emptyClass == nullptr);
+        // (In the UTF-8 indexed mode, lengths in characters, see lengthClassSpans.)
+        const bool indexed = (mCtxt.mIndexStream != nullptr);
+        std::vector<std::pair<unsigned, StreamSet *>> characterEnds;
         for (const auto & c : plan.classes) {
             RE * const cls = c.second.first;
             StreamSet * const matchEnd = oneEnds ? matches : mPB.CreateStreamSet(1);
             compileMatchEnds(c.second.second, matchEnd);
+            allEnds.push_back(matchEnd);
+            if (indexed) {
+                StreamSet * end = matchEnd;
+                if (grepOffset(cls, true) > 0) {
+                    end = mPB.CreateStreamSet(1);
+                    mPB.CreateKernelCall<IndexedShiftBack>(mCtxt.mIndexStream, matchEnd, end);
+                }
+                characterEnds.emplace_back(static_cast<unsigned>(c.first), end);
+                continue;
+            }
             StreamSet * const span = (plan.classes.size() == 1) ? spans : mPB.CreateStreamSet(1);
             mPB.CreateKernelCall<FixedMatchSpansKernel>(c.first, grepOffset(cls, false), matchEnd, span);
             if (LLVM_UNLIKELY(codegen::EnableIllustrator)) {
                 mPB.captureBitstream("lengthClass" + std::to_string(c.first), span);
             }
-            allEnds.push_back(matchEnd);
             allSpans.push_back(span);
         }
         if (allEnds.size() > 1) {
             mPB.CreateKernelCall<StreamsMerge>(allEnds, matches);
         }
-        if (allSpans.size() > 1) {
+        if (indexed) {
+            StreamSet * const marks = mPB.CreateStreamSet(1);
+            characterSpanMarks(characterEnds, marks);
+            mPB.CreateKernelCall<CharacterSpans>(marks, mCtxt.mIndexStream, spans);
+        } else if (allSpans.size() > 1) {
             mPB.CreateKernelCall<StreamsMerge>(allSpans, spans);
         }
         return;
@@ -4487,7 +4534,57 @@ bool isLookbehind(RE * r) {
 }
 }
 
+void RE_PipelineBuilder::characterSpanMarks(const std::vector<std::pair<unsigned, StreamSet *>> & ends, StreamSet * out) {
+    // From the furthest: the ends moved back one character at a time, with
+    // those of each length joined as they are reached; each stream so formed
+    // marks the last code units of the characters at that distance from the
+    // starts.
+    unsigned furthest = 0;
+    for (const auto & e : ends) furthest = std::max(furthest, e.first);
+    StreamSet * moved = nullptr;
+    std::vector<StreamSet *> marks;
+    for (unsigned k = furthest; k > 0; --k) {
+        if (moved) {
+            StreamSet * const back = mPB.CreateStreamSet(1);
+            mPB.CreateKernelCall<IndexedShiftBack>(mCtxt.mIndexStream, moved, back);
+            moved = back;
+        }
+        for (const auto & e : ends) {
+            if (e.first != k) continue;
+            if (moved == nullptr) {
+                moved = e.second;
+            } else {
+                StreamSet * const both = mPB.CreateStreamSet(1);
+                OrCombine(mPB, moved, e.second, both);
+                moved = both;
+            }
+        }
+        if (moved) marks.push_back(moved);
+    }
+    mPB.CreateKernelCall<StreamsMerge>(marks, out);
+}
+
 void RE_PipelineBuilder::lengthClassSpans(const SpanPlan & plan, StreamSet * spans) {
+    if (mCtxt.mIndexStream != nullptr) {
+        // The UTF-8 indexed mode: lengths in characters, the ends at the last
+        // code units (those of a match marked at the next character moved
+        // back to its own), and the spans of the last code units of the
+        // characters, completed by CharacterSpans.
+        std::vector<std::pair<unsigned, StreamSet *>> ends;
+        for (const auto & c : plan.classes) {
+            prepareExternals(c.second.first);
+            StreamSet * matchEnd = mPB.CreateStreamSet(1);
+            compileMatchEnds(c.second.second, matchEnd);
+            if (grepOffset(c.second.first, true) > 0) {
+                StreamSet * const back = mPB.CreateStreamSet(1);
+                mPB.CreateKernelCall<IndexedShiftBack>(mCtxt.mIndexStream, matchEnd, back);
+                matchEnd = back;
+            }
+            ends.emplace_back(static_cast<unsigned>(c.first), matchEnd);
+        }
+        characterSpanMarks(ends, spans);
+        return;
+    }
     std::vector<StreamSet *> allSpans;
     for (const auto & c : plan.classes) {
         RE * const cls = c.second.first;
@@ -4804,6 +4901,13 @@ void RE_PipelineBuilder::chainSpans(RE * re, StreamSet * spans) {
 // compiled (see RE_PipelineBuilder::matchStartsPipeline):
 //   FixedLength:  the ends of the matches, shifted back by the length (and
 //                 the offset of the marks after the ends);
+//   (In the UTF-8 indexed mode, the lengths of FixedLength and LengthClasses
+//   are in characters (getCharacterLengthRange), and the ends are moved back
+//   along the index, then to the first code units of the characters reached,
+//   see characterStarts; a unique prefix of variable length in code units
+//   likewise.  Filtered repetitions, which count one position per code unit,
+//   and lookahead chains, compiled with one position per character, are not
+//   used; nor are starts by reversal.)
 //   UniquePrefix: after any lookbehinds at its start, a prefix of fixed length
 //                 that can match nowhere else within a match (ParseUniquePrefix),
 //                 followed by a suffix that is not nullable: the matches of the
@@ -4832,6 +4936,11 @@ struct MatchStartsAlternative {
     std::map<int, RE *> classes;        // LengthClasses: by length
     ChainForm chain;                    // Chain
     std::shared_ptr<SpanPlan> filtered; // FilteredRepetition, PrefixBeforeSuffix (its plan)
+    int length = 0;                     // FixedLength (in characters in the UTF-8 indexed mode)
+    // UniquePrefix in the UTF-8 indexed mode: the prefix is of variable length
+    // in code units, and of prefixCharacters characters.
+    bool prefixByCharacters = false;
+    int prefixCharacters = 0;
     // The ends of the matches: of the RE (FixedLength), of the prefix name
     // with the suffix (UniquePrefix), of each class (LengthClasses).
     EndsPlan ends;
@@ -4846,12 +4955,21 @@ struct UnsupportedStarts {
     std::vector<std::string> rejected;
 };
 
+// Does an RE as compiled for the UTF-8 indexed mode begin at the first code
+// unit of a character (its first class is not one of continuation bytes)?
+static bool beginsAtCharacter(RE * re) {
+    CC * const first = firstCharClass(re);
+    return first && !((first->getAlphabet() == &cc::UTF8) && first->intersects(UCD::UnicodeSet(0x80, 0xBF)));
+}
+
 static bool startsStrategy(RE * re, const cc::Alphabet * lengthAlphabet, const cc::Alphabet * codeUnitAlphabet,
                            bool reversal, MatchStartsAlternative & a) {
     a.re = re;
-    const auto range = getLengthRange(re, lengthAlphabet);
-    if ((range.first == range.second) && (range.first != INT_MAX)) {
+    const bool indexed = (lengthAlphabet == &cc::Unicode) && (codeUnitAlphabet == &cc::UTF8);
+    const auto range = indexed ? getCharacterLengthRange(re) : getLengthRange(re, lengthAlphabet);
+    if ((range.first == range.second) && (range.first != INT_MAX) && (!indexed || (range.first > 0))) {
         a.strategy = StartsStrategy::FixedLength;
+        a.length = range.first;
         a.ends = planEnds(re, codeUnitAlphabet);
         return true;
     }
@@ -4866,15 +4984,30 @@ static bool startsStrategy(RE * re, const cc::Alphabet * lengthAlphabet, const c
     const auto lookbehindEnd = std::find_if_not(elems.begin(), elems.end(), isLookbehind);
     RE * prefix, * suffix;
     std::tie(prefix, suffix) = ParseUniquePrefix(makeSeq(lookbehindEnd, elems.end()));
+    if (indexed && !isEmptySeq(prefix)) prefixToCharacter(prefix, suffix);
     if (isEmptySeq(prefix) || isEmptySeq(suffix)) {
         a.rejected.push_back("a unique prefix: none, followed by a nonempty suffix");
     } else if (isNullable(suffix)) {
         a.rejected.push_back("a unique prefix: the suffix after it is nullable");
     } else {
-        const auto pfxRange = getLengthRange(prefix, lengthAlphabet);
+        auto pfxRange = getLengthRange(prefix, lengthAlphabet);
+        if (indexed && !isa<Start>(prefix)) {
+            // (In code units, shifted back as in byte mode, or else in
+            // characters, from a prefix that ends where a character does.)
+            pfxRange = getLengthRange(prefix, &cc::UTF8);
+            const auto chars = getCharacterLengthRange(prefix);
+            if ((pfxRange.first != pfxRange.second) && (chars.first == chars.second) && (chars.first > 0) &&
+                    beginsAtCharacter(suffix)) {
+                a.prefixByCharacters = true;
+                a.prefixCharacters = chars.first;
+                pfxRange = chars;
+            }
+        }
         // (^, Start, is a unique prefix of length 0, marked at the first
         // code unit of the line: see alternativeStarts.)
-        if ((pfxRange.first == pfxRange.second) && ((pfxRange.first > 0) || isa<Start>(prefix))) {
+        if (indexed && (lookbehindEnd != elems.begin())) {
+            a.rejected.push_back("a unique prefix: after lookbehinds (not in the UTF-8 indexed mode)");
+        } else if ((pfxRange.first == pfxRange.second) && ((pfxRange.first > 0) || isa<Start>(prefix))) {
             a.strategy = StartsStrategy::UniquePrefix;
             a.lookbehinds.assign(elems.begin(), lookbehindEnd);
             a.prefix = prefix;
@@ -4882,21 +5015,30 @@ static bool startsStrategy(RE * re, const cc::Alphabet * lengthAlphabet, const c
             a.prefixName = makeUniquePrefixName(prefix);
             a.ends = planEnds(makeSeq({a.prefixName, suffix}), codeUnitAlphabet);
             return true;
+        } else {
+            a.prefixByCharacters = false;
+            a.rejected.push_back("a unique prefix: " + Printer_RE::PrintRE(prefix) + " is not of a fixed nonzero length, or ^");
         }
-        a.rejected.push_back("a unique prefix: " + Printer_RE::PrintRE(prefix) + " is not of a fixed nonzero length, or ^");
     }
-    if (lengthClasses(expandBoundedReps(re, lengthAlphabet), lengthAlphabet, LengthClassLimit, a.classes)) {
-        a.strategy = StartsStrategy::LengthClasses;
-        for (const auto & c : a.classes) a.classEnds.emplace(c.first, planEnds(c.second, codeUnitAlphabet));
-        return true;
+    {
+        RE * const expanded = expandBoundedReps(re, lengthAlphabet);
+        const bool classes = indexed ? characterLengthClasses(expanded, LengthClassLimit, a.classes)
+                                     : lengthClasses(expanded, lengthAlphabet, LengthClassLimit, a.classes);
+        if (classes && !(indexed && a.classes.count(0))) {
+            a.strategy = StartsStrategy::LengthClasses;
+            for (const auto & c : a.classes) a.classEnds.emplace(c.first, planEnds(c.second, codeUnitAlphabet));
+            return true;
+        }
+        a.classes.clear();
+        a.rejected.push_back(classes ? "length classes: a class of empty matches (in characters, in the UTF-8 indexed mode)"
+                                     : "length classes: unbounded, or more than " + std::to_string(LengthClassLimit) + " lengths");
     }
-    a.rejected.push_back("length classes: unbounded, or more than " + std::to_string(LengthClassLimit) + " lengths");
     // (The filtered repetition of an unbounded R{m,} needs region reversal,
     // and is tried after a lookahead chain, which does not.)
     auto filtered = std::make_shared<SpanPlan>();
     filtered->re = re;
-    std::string why;
-    const bool isFiltered = planFilteredRepetitionSpans(re, codeUnitAlphabet, reversal, *filtered, why);
+    std::string why = "it counts one position per code unit (not in the UTF-8 indexed mode)";
+    const bool isFiltered = !indexed && planFilteredRepetitionSpans(re, codeUnitAlphabet, reversal, *filtered, why);
     const bool byReversal = isFiltered && (filtered->ends.rep->getUB() == Rep::UNBOUNDED_REP);
     if (isFiltered && !byReversal) {
         a.strategy = StartsStrategy::FilteredRepetition;
@@ -4907,7 +5049,6 @@ static bool startsStrategy(RE * re, const cc::Alphabet * lengthAlphabet, const c
     // (Before a lookahead chain, which needs Unicode code units, and a
     // filtered repetition by region reversal.)
     auto pys = std::make_shared<SpanPlan>();
-    const bool indexed = (lengthAlphabet == &cc::Unicode) && (codeUnitAlphabet == &cc::UTF8);
     if (planPrefixBeforeSuffixSpans(re, codeUnitAlphabet, indexed, *pys, why, true)) {
         a.strategy = StartsStrategy::PrefixBeforeSuffix;
         a.filtered = pys;
@@ -5414,12 +5555,55 @@ void RE_PipelineBuilder::fixedLengthStarts(RE * re, int length, const EndsPlan &
     }
 }
 
+void RE_PipelineBuilder::characterStarts(const std::vector<std::pair<unsigned, StreamSet *>> & marks, StreamSet * out) {
+    // From the furthest: the marks moved back one character at a time, with
+    // those of each number of characters joined as they are reached.
+    unsigned furthest = 0;
+    for (const auto & m : marks) furthest = std::max(furthest, m.first);
+    StreamSet * moved = nullptr;
+    for (unsigned k = furthest + 1; k-- > 0; ) {
+        if (moved) {
+            StreamSet * const back = mPB.CreateStreamSet(1);
+            mPB.CreateKernelCall<IndexedShiftBack>(mCtxt.mIndexStream, moved, back);
+            moved = back;
+        }
+        for (const auto & m : marks) {
+            if (m.first != k) continue;
+            if (moved == nullptr) {
+                moved = m.second;
+            } else {
+                StreamSet * const both = mPB.CreateStreamSet(1);
+                OrCombine(mPB, moved, m.second, both);
+                moved = both;
+            }
+        }
+    }
+    mPB.CreateKernelCall<FirstCodeUnits>(moved, mCtxt.mIndexStream, out);
+}
+
 void RE_PipelineBuilder::alternativeStarts(const MatchStartsAlternative & a, StreamSet * out) {
-    // Code units are positions: the starts are marked in code units.
-    assert(mCtxt.mIndexStream == nullptr);
-    if (a.strategy == StartsStrategy::FixedLength) {
+    // Code units are positions: the starts are marked at the first code units.
+    // (In the UTF-8 indexed mode, the ends are marked at the last code units
+    // of characters, those after a match at the next character, and lengths
+    // in characters are counted along the index, see characterStarts.)
+    const bool indexed = (mCtxt.mIndexStream != nullptr);
+    if (indexed && ((a.strategy == StartsStrategy::FixedLength) || (a.strategy == StartsStrategy::LengthClasses))) {
+        std::vector<std::pair<unsigned, StreamSet *>> marks;
+        auto add = [&](RE * r, int length, const EndsPlan & ends) {
+            prepareExternals(r);
+            StreamSet * const e = mPB.CreateStreamSet(1);
+            compileMatchEnds(ends, e);
+            marks.emplace_back(static_cast<unsigned>(length - 1) + grepOffset(r, true), e);
+        };
+        if (a.strategy == StartsStrategy::FixedLength) {
+            add(a.re, a.length, a.ends);
+        } else {
+            for (const auto & c : a.classes) add(c.second, c.first, a.classEnds.at(c.first));
+        }
+        characterStarts(marks, out);
+    } else if (a.strategy == StartsStrategy::FixedLength) {
         prepareExternals(a.re);
-        fixedLengthStarts(a.re, getLengthRange(a.re, mCtxt.mLengthAlphabet).first, a.ends, out);
+        fixedLengthStarts(a.re, a.length, a.ends, out);
     } else if (a.strategy == StartsStrategy::LengthClasses) {
         std::vector<StreamSet *> classStarts;
         for (const auto & c : a.classes) {
@@ -5442,9 +5626,18 @@ void RE_PipelineBuilder::alternativeStarts(const MatchStartsAlternative & a, Str
         auto fp = mCtxt.mExternals.find(pfxName->getFullName());
         assert(fp != mCtxt.mExternals.end());
         StreamSet * const pfxStrm = fp->second.extStream;
-        const int shift = externalCodeUnits(pfxName) - 1 + static_cast<int>(fp->second.offset);
-        StreamSet * const matchEnd = mPB.CreateStreamSet(1);
+        const int shift = a.prefixByCharacters ? 0 : externalCodeUnits(pfxName) - 1 + static_cast<int>(fp->second.offset);
+        if (a.prefixByCharacters && (fp->second.offset != 0)) {
+            llvm::report_fatal_error("alternativeStarts: a unique prefix in characters marked after its end");
+        }
+        StreamSet * matchEnd = mPB.CreateStreamSet(1);
         compileMatchEnds(a.ends, matchEnd);
+        // (In the UTF-8 indexed mode, the ends after the matches, at the next
+        // characters, at their first code units: an end at the last code unit
+        // of a character of several code units that begins the next match
+        // would be past the prefix of that match, see uniquePrefixSpans.)
+        const unsigned endOffset = grepOffset(a.ends.compiled, indexed);
+        if (indexed && !isa<Start>(a.prefix)) matchEnd = nextCodeUnitEnds(matchEnd, endOffset);
         // With ^ (marked at the first code unit of a line), the end of a
         // match of one code unit, marked at its last, is at its own prefix,
         // which the shift back (to the position before) would pass: such ends
@@ -5452,7 +5645,7 @@ void RE_PipelineBuilder::alternativeStarts(const MatchStartsAlternative & a, Str
         // unique prefix with an index, see uniquePrefixSpans).
         StreamSet * ownPrefix = nullptr;
         StreamSet * endsBack = nullptr;
-        if (isa<Start>(a.prefix) && (grepOffset(a.ends.compiled) == 0)) {
+        if (isa<Start>(a.prefix) && (endOffset == 0)) {
             ownPrefix = mPB.CreateStreamSet(1);
             AndCombine(mPB, matchEnd, pfxStrm, ownPrefix);
             StreamSet * const others = mPB.CreateStreamSet(1);
@@ -5463,10 +5656,15 @@ void RE_PipelineBuilder::alternativeStarts(const MatchStartsAlternative & a, Str
         } else {
             endsBack = uniquePrefixEndsBack(pfxStrm, matchEnd);
         }
-        const bool last = (shift <= 0) && a.lookbehinds.empty();
+        const bool last = (shift <= 0) && a.lookbehinds.empty() && !a.prefixByCharacters;
         StreamSet * const atPrefix = last ? out : mPB.CreateStreamSet(1);
         AndCombine(mPB, pfxStrm, endsBack, atPrefix);
         StreamSet * starts = atPrefix;
+        if (a.prefixByCharacters) {
+            // (The lookbehinds are not, see startsStrategy.)
+            characterStarts({{static_cast<unsigned>(a.prefixCharacters - 1), atPrefix}}, out);
+            return;
+        }
         if (shift > 0) {
             starts = a.lookbehinds.empty() ? out : mPB.CreateStreamSet(1);
             mPB.CreateKernelCall<ShiftBack>(atPrefix, starts, shift);
@@ -5873,6 +6071,7 @@ static SpanPlan planSpan(RE * re, const cc::Alphabet * lengthAlphabet, const cc:
     }
     RE * prefix, * suffix;
     std::tie(prefix, suffix) = ParseUniquePrefix(re);
+    if (indexed && !isEmptySeq(prefix)) prefixToCharacter(prefix, suffix);
     if (!isEmptySeq(prefix) && !isEmptySeq(suffix)) {
         plan.strategy = SpanStrategy::UniquePrefix;
         plan.prefixName = makeUniquePrefixName(prefix);
@@ -5895,11 +6094,12 @@ static SpanPlan planSpan(RE * re, const cc::Alphabet * lengthAlphabet, const cc:
         return plan;
     }
     plan.rejected.push_back("a unique prefix: none, followed by a nonempty suffix");
-    if (indexed) {
-        plan.rejected.push_back("length classes: lengths are counted in code units");
-    } else {
+    {
+        // (In the UTF-8 indexed mode, of lengths in characters, see
+        // characterSpanMarks.)
         LengthClasses classes;
-        if (lengthClasses(re, lengthAlphabet, LengthClassLimit, classes)) {
+        if (indexed ? characterLengthClasses(re, LengthClassLimit, classes)
+                    : lengthClasses(re, lengthAlphabet, LengthClassLimit, classes)) {
             // Empty matches have no spans.
             classes.erase(0);
             if (!classes.empty()) {
@@ -5947,7 +6147,8 @@ static SpanPlan planMatchSpans(RE * re, RE * unnamed, const cc::Alphabet * lengt
     SpanPlan plan;
     plan.re = re;
     LengthClasses classes;
-    if (!indexed && lengthClasses(re, lengthAlphabet, LengthClassLimit, classes)) {
+    if (indexed ? characterLengthClasses(re, LengthClassLimit, classes)
+                : lengthClasses(re, lengthAlphabet, LengthClassLimit, classes)) {
         RE * empty = nullptr;
         const auto e = classes.find(0);
         if (e != classes.end()) {
@@ -5966,8 +6167,7 @@ static SpanPlan planMatchSpans(RE * re, RE * unnamed, const cc::Alphabet * lengt
             return plan;
         }
     }
-    plan.rejected.push_back(indexed ? "length classes: lengths are counted in code units"
-                                    : "length classes: unbounded, or more than " + std::to_string(LengthClassLimit) + " lengths");
+    plan.rejected.push_back("length classes: unbounded, or more than " + std::to_string(LengthClassLimit) + " lengths");
     plan.strategy = SpanStrategy::Factored;
     plan.ends = planEnds(re, codeUnitAlphabet);
     plan.spanRE = spanFactoringOf(unnamed, lengthAlphabet, codeUnitAlphabet);
@@ -6454,6 +6654,15 @@ static bool unicodeStartsFailures(RE * re) {
     RE * const compiled = M.transform(re, RE_Goal::MatchStarts);
     return !M.failures(compiled, RE_Goal::MatchStarts).empty();
 }
+}
+
+static bool utf8IndexedStartsFailures(RE * re, const RE_ModeOptions & opts) {
+    QuietREPrinting quiet;
+    ModeTransformation M(&cc::Unicode, &cc::UTF8);
+    M.mAllowReversal = opts.reversal;
+    M.mAcceptStartsByReversal = false;
+    M.mPartialSpans = false;
+    return !M.failures(M.transform(re, opts.goal), opts.goal).empty();
 }
 
 static bool utf8IndexedSpanFailures(RE * re, const RE_ModeOptions & opts) {
@@ -7469,9 +7678,16 @@ RE_PipelineBuilder::SelectedMatches RE_PipelineBuilder::selectMatches(const Prep
     compileStarts(plan, starts);
     StreamSet * ends = mPB.CreateStreamSet(1);
     compileMatchEnds(endsPlan, ends);
-    if (const unsigned offset = grepOffset(mRE)) {
+    // (In the UTF-8 indexed mode, the ends of matches marked at the next
+    // character are moved back a character, to the last code unit of their
+    // own.)
+    if (const unsigned offset = grepOffset(mRE, mCtxt.mIndexStream != nullptr)) {
         StreamSet * const shifted = mPB.CreateStreamSet(1);
-        mPB.CreateKernelCall<ShiftBack>(ends, shifted, offset);
+        if (mCtxt.mIndexStream != nullptr) {
+            mPB.CreateKernelCall<IndexedShiftBack>(mCtxt.mIndexStream, ends, shifted);
+        } else {
+            mPB.CreateKernelCall<ShiftBack>(ends, shifted, offset);
+        }
         ends = shifted;
     }
     SelectedMatches m;

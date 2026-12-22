@@ -770,7 +770,11 @@ struct RelationshipGraphBuilder {
                                     break;
                                 }
 
-                                RemappedStreamSets.emplace(cast<StreamSet>(a), cast<StreamSet>(b));
+                                // (Only stream sets are remapped for the buffers; a
+                                // scalar output is replaced by its edges below.)
+                                if (node.Type == RelationshipNode::IsBinding) {
+                                    RemappedStreamSets.emplace(cast<StreamSet>(a), cast<StreamSet>(b));
+                                }
 
                                 struct EdgeReplacement {
                                     ProgramGraph::vertex_descriptor Source;
@@ -787,6 +791,11 @@ struct RelationshipGraphBuilder {
 
                                 for (const auto e : make_iterator_range(out_edges(original, G))) {
                                     const auto t = target(e, G);
+                                    if (node.Type == RelationshipNode::IsScalar) {
+                                        // A scalar is read by its consumers directly.
+                                        toCopy.emplace_back(replacement, t, G[e]);
+                                        continue;
+                                    }
                                     assert (G[t].Type == RelationshipNode::IsBinding);
                                     assert (G[e].Reason != ReasonType::Reference);
                                     assert (in_degree(t, G) == 1 || in_degree(t, G) == 2);

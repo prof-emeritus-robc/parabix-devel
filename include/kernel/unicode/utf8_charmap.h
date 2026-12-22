@@ -62,7 +62,9 @@ StreamSet * UTF8_CharMapPipeline(PipelineBuilder & P, const UTF8_CharMap & map, 
 //  before it, and the part after inserted after it.  Positions as for
 //  UTF8_CharMapPipeline (the bytes inserted before a character in its run,
 //  PositionMap::Inserted::InheritNext).
-constexpr char32_t UTF8_SelectorKept = 0xFDD1;     // (a noncharacter)
+//  (A surrogate, which a string of characters cannot have: a noncharacter, as
+//  transform rules use them, would be taken for the mark.)
+constexpr char32_t UTF8_SelectorKept = 0xD801;
 StreamSet * UTF8_SelectorPipeline(PipelineBuilder & P, const std::vector<std::u32string> & strings, StreamSet * Basis,
                                   StreamSet * Selectors, PositionMap * Positions = nullptr);
 

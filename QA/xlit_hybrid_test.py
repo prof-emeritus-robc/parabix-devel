@@ -38,6 +38,9 @@ RULES = {
     "runs": "aé+ → ж ;\nb ξ+ → 中 ;\nc → 😀 ;\n",
     "captures": "\\. a → ʔa ;\n([aé] ː?) ̯ } [aéξ] → $1 w ;\n(b+) y → ξ $1 中 ;\nx (d) → $1 😀 ;\n",
     "spans": "$L = [{tʼ}{d͡ʒʼ}zʒ] ;\n($L) ːwa → $1 wa😀 ;\n(aː) → $1 中 ;\n",
+    #  (A noncharacter of the rules before a kept capture, as Han-Latin/Names'
+    #  $startOfHanMarker, which xlit's kept mark once was, then made visible.)
+    "marker": "[^中ж] { ([中ж]) → \\uFDD1 $1 ;\n:: Null ;\n\\uFDD1 → '<' ;\n",
 }
 ALPHABET = "abcdéqxyξж中😀 .̯ː"
 #  (Lines for "spans", whose texts the random lines seldom hold.)
@@ -45,7 +48,10 @@ SPAN_LINES = ["tʼːwaː", "d͡ʒʼːwaː", "zːwaː ʒːwaːtʼːwa", "tʼːwː
 #  (By default, some of the rule sets chained, which keeps the test within its time;
 #  "spans" first, as "strings" deletes d.)
 DEFAULT = ("spans", "strings", "sequential", "captures")
-RULE_SETS = {"all": "\n:: Null ;\n".join(RULES[name] for name in DEFAULT)}
+RULE_SETS = {"all": "\n:: Null ;\n".join(RULES[name] for name in DEFAULT), "marker": RULES["marker"]}
+#  (The rule sets given to the hybrid with the engine and shape groups off,
+#  which would otherwise apply them.)
+FORCED = {"marker": ["--disable-engine-search-replace", "--apply-shape-groups=0"]}
 
 
 def main():
@@ -66,7 +72,8 @@ def main():
             for lines in (([], ["--lines"]) if extended else (["--lines"],)):
                 args = lines + ["--rules-file=" + rp, path]
                 expected = subprocess.run([xlit, "--utf8-mode=0"] + args, capture_output=True)
-                hybrid = subprocess.run([xlit, "--hybrid-groups", "--divcode-groups=0", "--check-utf8-masks"] + args,
+                hybrid = subprocess.run([xlit, "--hybrid-groups", "--divcode-groups=0", "--check-utf8-masks"] +
+                                        FORCED.get(name, []) + args,
                                         capture_output=True)
                 label = name + (" --lines" if lines else "")
                 if expected.returncode != 0 or hybrid.returncode != 0 or expected.stdout != hybrid.stdout:

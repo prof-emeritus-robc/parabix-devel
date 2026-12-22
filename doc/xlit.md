@@ -174,7 +174,11 @@ What runs on code units:
   becomes, `FusedRulesConfig::absolute`) instead of XOR changes, and the
   selectors are spread back to the first bytes and applied on the bytes
   (`UTF8_SelectorPipeline`). A kept captured character with text around it is a
-  selector with `UTF8_SelectorKept`. A rule replacing a character by itself writes
+  selector with `UTF8_SelectorKept`. That mark and the plans' kept and deleted
+  marks (`ldml::StringRuleKept`, `StringRuleDeleted`) are surrogates, which rule
+  text cannot hold (the parser joins an escaped surrogate pair and refuses a lone
+  surrogate): a noncharacter would be taken for a mark, as Han-Latin/Names'
+  `$startOfHanMarker` (U+FDD1) once was. A rule replacing a character by itself writes
   no selector (an XOR of 0 in Unicode mode, but a selector would combine with
   another rule's).
 - **Built-ins** on bytes: the normalizations (Any-FCD and Any-FCC included), case maps (Any-Lower, Any-Upper,

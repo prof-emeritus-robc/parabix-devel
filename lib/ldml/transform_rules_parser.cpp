@@ -272,6 +272,7 @@ private:
     RE * stringPropertySet(const std::u32string & written);
     RE * parseSetString();
     std::u32string parseEscape();
+    std::u32string parseEscapeUnits(bool hexOnly = false);
     char32_t parseEscapedChar();
     char32_t parseHex(unsigned minDigits, unsigned maxDigits);
     void parseQuotedString(std::u32string & s);
@@ -865,7 +866,44 @@ char32_t RuleTextParser::parseEscapedChar() {
 }
 
 // After "\".   Escapes \x{h h ...} may denote multiple codepoints.
+// Surrogates: a high surrogate followed by a low one, escaped (\uD83D\uDE00,
+// or within one \x{...}), is the supplementary character they encode, as ICU
+// reads them; a surrogate otherwise is an error, as in the text of the rules
+// (xlit's marks are surrogates, see ldml::StringRuleKept).
 std::u32string RuleTextParser::parseEscape() {
+    std::u32string chars = parseEscapeUnits();
+    std::u32string out;
+    for (size_t i = 0; i < chars.size(); i++) {
+        const char32_t c = chars[i];
+        if (c >= 0xD800 && c <= 0xDBFF) {
+            char32_t low = 0;
+            if (i + 1 < chars.size()) {
+                low = chars[i + 1];
+                if (low >= 0xDC00 && low <= 0xDFFF) i++; else low = 0;
+            } else if (at("\\u")) {
+                const size_t save = mPos;
+                mPos += 2;
+                const std::u32string next = parseEscapeUnits(true);
+                if (next.size() == 1 && next[0] >= 0xDC00 && next[0] <= 0xDFFF) low = next[0]; else mPos = save;
+            }
+            if (low == 0) ParseFailure("A high surrogate escaped without a low surrogate after it");
+            out.push_back(0x10000 + ((c - 0xD800) << 10) + (low - 0xDC00));
+        } else if (c >= 0xDC00 && c <= 0xDFFF) {
+            ParseFailure("A low surrogate escaped without a high surrogate before it");
+        } else {
+            out.push_back(c);
+        }
+    }
+    return out;
+}
+
+// The code points of an escape, surrogates as they are (see parseEscape);
+// hexOnly: \u only (after it), for the low surrogate of a pair.
+std::u32string RuleTextParser::parseEscapeUnits(bool hexOnly) {
+    if (hexOnly) {
+        if (!more() || !isHexDigit(cur())) return std::u32string();
+        return std::u32string(1, parseHex(4, 4));
+    }
     if (!more()) ParseFailure("Incomplete escape sequence");
     if (accept("x{")) {
         std::u32string chars;

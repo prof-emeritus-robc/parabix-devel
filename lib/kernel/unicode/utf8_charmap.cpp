@@ -275,7 +275,7 @@ private:
 
 //  The selector values of the strings that keep the character (see
 //  UTF8_SelectorKept), whose UTF-8 begins with these bytes.
-static const std::string KeptPrefix = "\xEF\xB7\x91";
+static const std::string KeptPrefix = "\xED\xA0\x81";
 static bool keptString(const std::string & str) {return str.compare(0, KeptPrefix.size(), KeptPrefix) == 0;}
 
 //  The positions with a selector (a number other than 0) that replaces the

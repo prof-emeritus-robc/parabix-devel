@@ -294,6 +294,16 @@ static const TestCase testCases[] = {
     {"[\\012] → x ;", "\\u000A → x ;\n"},
     {"\\103 → x ;", "103 → x ;\n"},
     {"[\\103] → x ;", "[013] → x ;\n"},
+    // Surrogates escaped: a high one then a low one is the supplementary
+    // character (as ICU reads them, \uD83D\uDE00 is U+1F600); otherwise an
+    // error (xlit's marks are surrogates, ldml::StringRuleKept).
+    {"\\uD83D\\uDE00 → x ;", "\U0001F600 → x ;\n"},
+    {"a → \\x{D83D DE00 62} ;", "a → \U0001F600b ;\n"},
+    {"[\\uD83D\\uDE00] → x ;", "\U0001F600 → x ;\n"},
+    {"a → \\uD801 ;", nullptr},
+    {"a → \\uDE00 ;", nullptr},
+    {"a → \\uD83D b ;", nullptr},
+    {"[\\uD800-\\uDBFF] → x ;", nullptr},
     {"$pi = \\u03C0 ; $pi → p ; $pi ← p ; $pi ↔ p ; {$pi} ↔ {p} ;",
      "$pi = π ;\n$pi → p ;\n$pi ← p ;\n$pi ↔ p ;\n$pi ↔ p ;\n"},
     {"$pi = \\u03C0 ; $pi < p ; $pi <> p ;", "$pi = π ;\n$pi ← p ;\n$pi ↔ p ;\n"},

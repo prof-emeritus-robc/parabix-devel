@@ -115,7 +115,9 @@ struct StringRule {
     bool kept = false;
 };
 
-constexpr UCD::codepoint_t StringRuleKept = 0xFDD1;     // (a noncharacter)
+// (Surrogates, which the text of rules cannot have: a noncharacter, as rules
+// use them, would be taken for a mark, as Han-Latin/Names' \uFDD1.)
+constexpr UCD::codepoint_t StringRuleKept = 0xD801;
 constexpr UCD::codepoint_t StringRuleDeleted = 0xD800;  // (the deletion mark of xlit)
 
 // A MultipleCaptureMultipleReplacement rule: a conversion rule

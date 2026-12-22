@@ -252,8 +252,15 @@ void PipelineAnalysis::calculatePartialSumStepFactors(KernelBuilder & b) {
                 const bool popCountRef = refProducerObj && refProducerObj->getTypeId() == Kernel::TypeId::PopCountKernel;
                 const auto ratio = popCountRef ? (refInputRate.Minimum / refOutputRate.Minimum) : refInputRate.Minimum;
                 assert (ratio.denominator() == 1 && ratio.numerator() > 0);
-                assert (!edge(streamSet, kernel, G).second);
-                add_edge(streamSet, kernel, ratio.numerator(), G);
+                //  (Several ports of the kernel may have partial sums of the same
+                //  reference, e.g. an input and an output: one step, read by the
+                //  reference, see getPopCountStepSize.)
+                const auto existing = edge(streamSet, kernel, G);
+                if (existing.second) {
+                    assert (G[existing.first] == ratio.numerator());
+                } else {
+                    add_edge(streamSet, kernel, ratio.numerator(), G);
+                }
             }
         };
 

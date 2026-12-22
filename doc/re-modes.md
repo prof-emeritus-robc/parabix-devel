@@ -661,6 +661,34 @@ within others, and to the whole match (`SearchReplacePlan`).
   positions between separators, sorted stably by the keys (`SortRuns`), and
   the separators are deleted. On UTF-8 code units (where full Unicode indexing
   does not support the search) the captures moved back are sorted too.
+- **rearranging each match** (`rearrangeReferences`, only with
+  `--capture-replace=rearrange`, in every mode): references to distinct,
+  nonempty captures not within one another, in any order. Each selected match
+  becomes a record of DataRearrangementKernel (as in cutcsv): an empty field,
+  then the captures in their order in the text. A separator is inserted
+  before the start of each capture, for the piece before it in the
+  replacement, and a record separator before the follow of the last capture,
+  for the last piece; the rest of the match is deleted (`RearrangeLayout`,
+  `RearrangeUnits`). As the captures are nonempty, at most two separators
+  fall before one position (the record separator of a match, then the first
+  separator of the next). The records are extracted as code units of 32 bits
+  (`P2S21Kernel`; the code of a separator's piece, 0x100 + t on UTF-8 or
+  0x110000 + t with Unicode indexing, marks it) and rearranged to the order of
+  the references; the separators keep their places, so a record keeps its
+  length and is merged back where it was (`MergeByMask`). Each separator is
+  then replaced by its piece (`RearrangePieceCounts`, `RearrangePieces`). The
+  copies of sorting, and with them the n-fold expansion of each match, are
+  not needed; the whole match, copies, nested captures, captures that may be
+  empty and a position map (xlit's masks) fall back to sorting. (With 16-bit
+  code units on UTF-8, `P2S16Kernel` followed by `S2P_PabloKernel` corrupts
+  the text, hence 32 bits.)
+
+`--capture-replace` (`re::CaptureReplace`) chooses the strategy: `auto` (the
+default) the first of in place, rotation and sorting that applies; `sort`
+sorting wherever it applies; `rearrange` rearranging wherever it applies. A
+strategy that does not apply falls back to `auto`, and `-ShowPlan` says why.
+Neither `sort` nor `rearrange` needs full Unicode indexing, so they keep the
+engine's own mode where `auto` would force it for a rotation.
 
 The **capture walk** is over characters. With full Unicode indexing it is
 made on the code points; on UTF-8 code units (byte mode or the UTF-8 indexed

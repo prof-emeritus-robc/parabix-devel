@@ -6,6 +6,7 @@
 #include <kernel/pipeline/driver/cpudriver.h>
 #include <kernel/pipeline/program_builder.h>
 #include <kernel/scan/scanmatchgen.h>
+#include <kernel/scan/data_rearrangement.h>
 #include <kernel/streamutils/sorting.h>
 #include <kernel/streamutils/run_index.h>
 #include <pablo/bixnum/bixnum.h>
@@ -7587,6 +7588,212 @@ private:
     const std::vector<std::pair<unsigned, unsigned>> mUnits;
 };
 
+// The records of the matches for their rearrangement (see RE_PipelineBuilder::
+// rearrangeReferences): before the start of the capture of rank t in the text
+// (Marks[2 TextOrder[t]]), a separator for piece t, and before the follow of
+// the last (Marks[2 TextOrder[n - 1] + 1]), the record separator, for piece n
+// (Counts: 1 or 2, a record separator then a separator); Props: within a
+// capture, kept outside the matches (Covered, Keep), and the piece of the
+// separator just before the position (Code).
+class RearrangeLayout final : public pablo::PabloKernel {
+public:
+    RearrangeLayout(LLVMTypeSystemInterface & ts, const std::vector<int> & textOrder,
+                    StreamSet * Covered, StreamSet * Keep, StreamSet * Marks, StreamSet * Props, StreamSet * Counts)
+    : PabloKernel(ts, "RearrangeLayout" + std::to_string(Props->getNumElements()) + "_" + [&] {
+                      std::string sig;
+                      for (const int c : textOrder) sig += std::to_string(c) + ",";
+                      return sig;
+                  }(),
+                  {Binding{"Covered", Covered}, Binding{"Keep", Keep}, Binding{"Marks", Marks}},
+                  {Binding{"Props", Props}, Binding{"Counts", Counts}}),
+      mTextOrder(textOrder) {}
+protected:
+    void generatePabloMethod() override {
+        PabloBuilder pb(getEntryScope());
+        PabloAST * const covered = getInputStreamSet("Covered")[0];
+        const std::vector<PabloAST *> marks = getInputStreamSet("Marks");
+        const unsigned n = mTextOrder.size();
+        const unsigned codeBits = getOutputStreamSet(0)->getNumElements() - 2;
+        PabloAST * inCapture = pb.createZeroes();
+        PabloAST * starts = pb.createZeroes();
+        std::vector<PabloAST *> code(codeBits, pb.createZeroes());
+        for (unsigned t = 0; t < n; t++) {
+            const unsigned c = mTextOrder[t];
+            PabloAST * const start = marks[2 * c];
+            inCapture = pb.createOr(inCapture, captureCoverage(pb, start, marks[2 * c + 1]));
+            starts = pb.createOr(starts, start);
+            for (unsigned b = 0; b < codeBits; b++) {
+                if ((t >> b) & 1) code[b] = pb.createOr(code[b], start);
+            }
+        }
+        // (A record separator alone: piece n.)
+        for (unsigned b = 0; b < codeBits; b++) {
+            if ((n >> b) & 1) code[b] = pb.createOr(code[b], pb.createNot(starts));
+        }
+        PabloAST * const recordEnd = marks[2 * mTextOrder[n - 1] + 1];
+        std::vector<PabloAST *> props{pb.createAnd(inCapture, covered),
+                                      pb.createAnd(getInputStreamSet("Keep")[0], pb.createNot(covered))};
+        props.insert(props.end(), code.begin(), code.end());
+        writeOutputStreamSet("Props", props);
+        writeOutputStreamSet("Counts", std::vector<PabloAST *>{pb.createXor(starts, recordEnd), pb.createAnd(starts, recordEnd)});
+    }
+private:
+    const std::vector<int> mTextOrder;
+};
+
+// The code units of the records laid out by RearrangeLayout (Orig: the
+// positions of the text, spread; Text and Props, spread), with a separator at
+// each position inserted (Seps): for piece t, the code unit 0x100 + t of UTF-8
+// (9 bits) or 0x110000 + t of Unicode (21 bits) (Units).  Rec: the positions
+// of the records (the captures and the separators); Kept: those and the
+// positions kept outside the matches.
+class RearrangeUnits final : public pablo::PabloKernel {
+public:
+    RearrangeUnits(LLVMTypeSystemInterface & ts, unsigned n, StreamSet * Orig, StreamSet * Text, StreamSet * Props,
+                   StreamSet * Units, StreamSet * Seps, StreamSet * Rec, StreamSet * Kept)
+    : PabloKernel(ts, "RearrangeUnits" + std::to_string(Text->getNumElements()) + "_" + std::to_string(n) + "_" +
+                      std::to_string(Props->getNumElements()),
+                  {Binding{"Orig", Orig, FixedRate(1), LookAhead(2)}, Binding{"Text", Text},
+                   Binding{"Props", Props, FixedRate(1), LookAhead(1)}},
+                  {Binding{"Units", Units}, Binding{"Seps", Seps}, Binding{"Rec", Rec}, Binding{"Kept", Kept}}),
+      mN(n) {}
+protected:
+    void generatePabloMethod() override {
+        PabloBuilder pb(getEntryScope());
+        PabloAST * const orig = getInputStreamSet("Orig")[0];
+        const std::vector<PabloAST *> text = getInputStreamSet("Text");
+        const std::vector<PabloAST *> props = getInputStreamSet("Props");
+        const unsigned codeBits = props.size() - 2;
+        PabloAST * const slot = pb.createNot(orig);
+        // The separator just before a position, and the one before it (a
+        // record separator).
+        PabloAST * const last = pb.createAnd(slot, pb.createLookahead(orig, 1));
+        PabloAST * const first = pb.createAnd(slot, pb.createNot(last));
+        std::vector<PabloAST *> code(16, pb.createZeroes());
+        for (unsigned b = 0; b < codeBits; b++) code[b] = pb.createAnd(last, pb.createLookahead(props[2 + b], 1));
+        for (unsigned b = 0; b < 16; b++) {
+            if ((mN >> b) & 1) code[b] = pb.createOr(code[b], first);
+        }
+        const bool utf8 = (text.size() == 8);
+        std::vector<PabloAST *> units(utf8 ? 9 : 21);
+        for (unsigned b = 0; b < units.size(); b++) {
+            PabloAST * u = (b < text.size()) ? pb.createAnd(orig, text[b]) : pb.createZeroes();
+            if (b < 16) u = pb.createOr(u, code[b]);
+            if (utf8 ? (b == 8) : ((b == 16) || (b == 20))) u = pb.createOr(u, slot);
+            units[b] = u;
+        }
+        PabloAST * const rec = pb.createOr(slot, props[0]);
+        writeOutputStreamSet("Units", units);
+        writeOutputStreamSet("Seps", std::vector<PabloAST *>{slot});
+        writeOutputStreamSet("Rec", std::vector<PabloAST *>{rec});
+        writeOutputStreamSet("Kept", std::vector<PabloAST *>{pb.createOr(rec, pb.createAnd(orig, props[1]))});
+    }
+private:
+    const unsigned mN;
+};
+
+// The separators of the records rearranged (Units, see RearrangeUnits): the
+// number of code units of the piece of each (Counts), and the separators with
+// their codes (SepCode: the separators, then the bits of the codes).
+class RearrangePieceCounts final : public pablo::PabloKernel {
+public:
+    RearrangePieceCounts(LLVMTypeSystemInterface & ts, const std::vector<unsigned> & lengths, StreamSet * Units,
+                         StreamSet * Counts, StreamSet * SepCode)
+    : PabloKernel(ts, "RearrangePieceCounts" + std::to_string(Units->getNumElements()) + "_" + [&] {
+                      std::string sig;
+                      for (const unsigned l : lengths) sig += std::to_string(l) + ",";
+                      return sig;
+                  }(),
+                  {Binding{"Units", Units}}, {Binding{"Counts", Counts}, Binding{"SepCode", SepCode}}),
+      mLengths(lengths) {}
+protected:
+    void generatePabloMethod() override {
+        PabloBuilder pb(getEntryScope());
+        BixNumCompiler bnc(pb);
+        const std::vector<PabloAST *> units = getInputStreamSet("Units");
+        const bool utf8 = (units.size() == 9);
+        PabloAST * const sep = utf8 ? units[8] : pb.createAnd(units[16], units[20]);
+        const BixNum code(units.begin(), units.begin() + (utf8 ? 8 : 16));
+        std::vector<PabloAST *> counts(getOutputStreamSet(0)->getNumElements(), pb.createZeroes());
+        for (unsigned t = 0; t < mLengths.size(); t++) {
+            if (mLengths[t] == 0) continue;
+            PabloAST * const is = pb.createAnd(sep, bnc.EQ(code, t));
+            for (unsigned b = 0; b < counts.size(); b++) {
+                if ((mLengths[t] >> b) & 1) counts[b] = pb.createOr(counts[b], is);
+            }
+        }
+        writeOutputStreamSet("Counts", counts);
+        std::vector<PabloAST *> sepCode{sep};
+        for (unsigned b = 0; b + 1 < getOutputStreamSet(1)->getNumElements(); b++) sepCode.push_back(pb.createAnd(sep, code[b]));
+        writeOutputStreamSet("SepCode", sepCode);
+    }
+private:
+    const std::vector<unsigned> mLengths;
+};
+
+// The pieces written before the separators of the records rearranged (Orig:
+// the positions of Units, spread; Units and SepCode, see RearrangePieceCounts,
+// spread), as the code units of the text (Out); Kept: the positions other
+// than the separators.
+class RearrangePieces final : public pablo::PabloKernel {
+public:
+    RearrangePieces(LLVMTypeSystemInterface & ts, const std::vector<std::vector<unsigned>> & pieces, unsigned maxLength,
+                    StreamSet * Orig, StreamSet * Units, StreamSet * SepCode, StreamSet * Out, StreamSet * Kept)
+    : PabloKernel(ts, "RearrangePieces" + std::to_string(Units->getNumElements()) + "_" +
+                      std::to_string(SepCode->getNumElements()) + "_" + [&] {
+                      std::string sig;
+                      for (const auto & piece : pieces) {
+                          for (const unsigned u : piece) sig += std::to_string(u) + ",";
+                          sig += ";";
+                      }
+                      return getStringHash(sig);
+                  }(),
+                  {Binding{"Orig", Orig, FixedRate(1), LookAhead(std::max(maxLength, 1u))}, Binding{"Units", Units},
+                   Binding{"SepCode", SepCode, FixedRate(1), LookAhead(std::max(maxLength, 1u))}},
+                  {Binding{"Out", Out}, Binding{"Kept", Kept}}),
+      mPieces(pieces), mMax(maxLength) {}
+protected:
+    void generatePabloMethod() override {
+        PabloBuilder pb(getEntryScope());
+        BixNumCompiler bnc(pb);
+        PabloAST * const orig = getInputStreamSet("Orig")[0];
+        const std::vector<PabloAST *> units = getInputStreamSet("Units");
+        const bool utf8 = (units.size() == 9);
+        const unsigned width = utf8 ? 8 : 21;
+        const std::vector<PabloAST *> sepCode = getInputStreamSet("SepCode");
+        PabloAST * const sep = sepCode[0];
+        std::vector<PabloAST *> out(width);
+        PabloAST * const text = pb.createAnd(orig, pb.createNot(sep));
+        for (unsigned b = 0; b < width; b++) out[b] = pb.createAnd(text, units[b]);
+        // at[d]: the next position of Units is d positions ahead.
+        std::vector<PabloAST *> at(mMax + 1);
+        PabloAST * between = pb.createOnes();
+        for (unsigned d = 1; d <= mMax; d++) {
+            between = pb.createAnd(between, pb.createNot((d == 1) ? orig : pb.createLookahead(orig, d - 1)));
+            at[d] = pb.createAnd(between, pb.createLookahead(orig, d));
+        }
+        for (unsigned t = 0; t < mPieces.size(); t++) {
+            const unsigned L = mPieces[t].size();
+            if (L == 0) continue;
+            for (unsigned d = 1; d <= L; d++) {
+                BixNum code;
+                for (unsigned b = 1; b < sepCode.size(); b++) code.push_back(pb.createLookahead(sepCode[b], d));
+                PabloAST * const is = pb.createAnd(pb.createLookahead(sep, d), bnc.EQ(code, t));
+                PabloAST * const unit = pb.createAnd(at[d], is);
+                const unsigned value = mPieces[t][L - d];
+                for (unsigned b = 0; b < width; b++) {
+                    if ((value >> b) & 1) out[b] = pb.createOr(out[b], unit);
+                }
+            }
+        }
+        writeOutputStreamSet("Out", out);
+        writeOutputStreamSet("Kept", std::vector<PabloAST *>{pb.createOr(text, pb.createNot(orig))});
+    }
+private:
+    const std::vector<std::vector<unsigned>> mPieces;
+    const unsigned mMax;
+};
+
 // The replacement as literal pieces around the references that are not
 // folded (n references, between n + 1 pieces), or false if it is not a
 // sequence of literal characters and references.
@@ -7816,6 +8023,14 @@ struct SearchReplacePlan {
     std::string rotationReason;
     bool sorted = false;
     bool rotationsOnUTF8 = false;       // rotations planned, sorted on UTF-8 code units
+    // Rearranged (--capture-replace=rearrange, see RE_PipelineBuilder::
+    // rearrangeReferences): the field order of each record (1: the empty
+    // field before the captures; 2 + r: the capture of rank r in the text),
+    // and the walk's captures in their order in the text.
+    bool rearranged = false;
+    std::vector<unsigned> fieldOrder;
+    std::vector<int> textOrder;
+    std::string rearrangeReason;
 };
 
 // (The sort keys of the pieces and references of a match: piece j, 2j, and
@@ -7829,6 +8044,53 @@ static void planWalk(const PreparedSearchReplace & sr, SearchReplacePlan & plan)
     }
     plan.walked = planCaptureWalk(sr.search.re, plan.names, plan.walk, plan.walkConstruct, plan.walkReason,
                                   sr.search.options.reversal);
+}
+
+// Whether the references of a plan may be assembled by rearranging the
+// captures of each match as the fields of a record (see RE_PipelineBuilder::
+// rearrangeReferences): each reference to a capture of its own (no copies,
+// not the whole match), the captures not within one another and nonempty
+// (in each match, the start of each capture and the follow of the last are
+// then distinct positions, as are those of different matches, but for the
+// follow of the last capture of a match at the start of the next).
+static bool planRearrangement(const PreparedSearchReplace & sr, SearchReplacePlan & plan) {
+    const size_t n = plan.references.size();
+    if (plan.names != plan.references) {
+        plan.rearrangeReason = "copies of captured text, or the whole match";
+        return false;
+    }
+    if (n > MaxSortedReferences) {
+        plan.rearrangeReason = "more than " + std::to_string(MaxSortedReferences) + " references";
+        return false;
+    }
+    const auto captures = re::allCapturesByName(sr.search.re);
+    for (const std::string & name : plan.names) {
+        const auto f = captures.find(name);
+        bool nonempty = (f != captures.end());
+        if (nonempty) {
+            for (Capture * const cap : f->second) nonempty = nonempty && (getLengthRange(cap, &cc::Unicode).first > 0);
+        }
+        if (!nonempty) {
+            plan.rearrangeReason = "capture " + name + " may be empty";
+            return false;
+        }
+    }
+    const std::vector<re::CaptureWalk::CaptureBoundaries> & c = plan.walk.captures;
+    std::vector<int> order(n);
+    for (size_t j = 0; j < n; j++) order[j] = static_cast<int>(j);
+    std::sort(order.begin(), order.end(), [&](int a, int b) {return c[a].open < c[b].open;});
+    for (size_t r = 1; r < n; r++) {
+        if (c[order[r - 1]].close > c[order[r]].open) {
+            plan.rearrangeReason = "a capture within another";
+            return false;
+        }
+    }
+    std::vector<unsigned> rank(n);
+    for (size_t r = 0; r < n; r++) rank[order[r]] = static_cast<unsigned>(r);
+    plan.textOrder = order;
+    plan.fieldOrder.assign(1, 1);
+    for (size_t j = 0; j < n; j++) plan.fieldOrder.push_back(2 + rank[j]);
+    return true;
 }
 
 static SearchReplacePlan planSearchReplace(const PreparedSearchReplace & sr) {
@@ -7849,6 +8111,17 @@ static SearchReplacePlan planSearchReplace(const PreparedSearchReplace & sr) {
     }
     planWalk(sr, plan);
     if (!plan.walked) return plan;
+    // The strategy chosen by --capture-replace, where it applies.
+    const bool rearrangeable = planRearrangement(sr, plan);
+    if ((re::CaptureReplace == re::CaptureReplaceMode::Rearrange) && rearrangeable) {
+        plan.rearranged = true;
+        return plan;
+    }
+    if ((re::CaptureReplace == re::CaptureReplaceMode::Sort) && (plan.references.size() <= MaxSortedReferences)) {
+        plan.sorted = true;
+        plan.rotationReason = "--capture-replace=sort";
+        return plan;
+    }
     // (In place, or by rotation, where each reference is to a capture of its
     // own: the walk's captures are those of the references.)
     if (plan.names == plan.references) {
@@ -7940,9 +8213,15 @@ static std::vector<RE_Decision> searchReplaceDecisions(const SearchReplacePlan &
     if (!references) return decisions;
     RE_Decision r;
     r.subject = "references";
-    if (plan.sorted) {
+    if (plan.rearranged) {
+        r.strategy = "assembled by rearranging the captures of each match as the fields of a record";
+        std::string order;
+        for (const unsigned f : plan.fieldOrder) order += (order.empty() ? "" : ",") + std::to_string(f);
+        r.note = "fields " + order + " of " + std::to_string(plan.fieldOrder.size());
+    } else if (plan.sorted) {
         r.strategy = "assembled by sorting each match";
         r.note = plan.rotationReason;
+        if (re::CaptureReplace == re::CaptureReplaceMode::Rearrange) r.note += "; not rearranged: " + plan.rearrangeReason;
     } else if (!plan.rotated) {
         r.rejected.push_back(plan.rotationReason);
     } else if (plan.rotations.rotations.empty()) {
@@ -7993,7 +8272,7 @@ std::vector<PreconditionFailure> searchReplaceFailures(const PreparedSearchRepla
     } else if (!plan.references.empty() && unresolved.empty()) {
         if (!plan.walked) {
             failures.push_back(PreconditionFailure{goal, plan.walkConstruct, plan.walkReason});
-        } else if (!plan.rotated && !plan.sorted) {
+        } else if (!plan.rotated && !plan.sorted && !plan.rearranged) {
             failures.push_back(PreconditionFailure{goal, sr.replacement, plan.rotationReason});
         }
         if ((sr.search.mode.indexAlphabet != &cc::Unicode) && plan.walked && plan.walk.hasBackward()) {
@@ -8268,7 +8547,12 @@ RE_PipelineBuilder::ReplacedText RE_PipelineBuilder::replaceMatches(const Prepar
     if (positions && (mSourceContext.encoding == &cc::UTF8) && mUsesUnicodeIndexing) {
         positions->remove(mU8Index);
     }
-    if (srPlan.sorted) return sortReferences(pieces, srPlan.capture, m, marks, text, follows, replaced, result, positions);
+    if (srPlan.rearranged && (positions == nullptr)) {
+        return rearrangeReferences(pieces, srPlan.fieldOrder, srPlan.textOrder, m, marks, text, follows, replaced, result);
+    }
+    if (srPlan.sorted || srPlan.rearranged) {
+        return sortReferences(pieces, srPlan.capture, m, marks, text, follows, replaced, result, positions);
+    }
     // The captures moved back rotated into place, in each selected match
     // (within the match: its coverage and the positions kept outside the
     // matches are unchanged), with the marks of the captures after the
@@ -8523,6 +8807,126 @@ RE_PipelineBuilder::ReplacedText RE_PipelineBuilder::sortReferences(const std::v
     if (positions) positions->remove(notSep);
     if (resultFollows) r.follows = filter(notSep, resultFollows);
     if (resultReplaced) r.replaced = filter(notSep, resultReplaced);
+    return r;
+}
+
+// The references assembled by rearranging the captures of each selected
+// match as the fields of a record (SearchReplacePlan::rearranged, --capture-
+// replace=rearrange): a separator is inserted before the start of each
+// capture (for the piece before it in the replacement), and a record
+// separator before the follow of the last capture in the text (for the last
+// piece), RearrangeLayout and RearrangeUnits; the text of the matches outside
+// the captures is deleted.  The records (an empty field, then the captures in
+// their order in the text) are extracted, as code units of 32 bits, with the code of the piece at each separator, and their
+// fields put in the order of the references (DataRearrangementKernel, as in
+// cutcsv: the separators keep their places, and the lengths of the records).
+// The records rearranged are merged back with the text outside the matches,
+// and each separator replaced by its piece (RearrangePieceCounts,
+// RearrangePieces).  (No copies, nor the whole match; no position map.)
+RE_PipelineBuilder::ReplacedText RE_PipelineBuilder::rearrangeReferences(const std::vector<std::u32string> & pieces,
+                                                                         const std::vector<unsigned> & fieldOrder,
+                                                                         const std::vector<int> & textOrder,
+                                                                         const SelectedMatches & m, StreamSet * marks,
+                                                                         StreamSet * text, bool follows, bool replaced,
+                                                                         StreamSet * result) {
+    const bool utf8 = (mCtxt.mCodeUnitAlphabet == &cc::UTF8);
+    const unsigned n = textOrder.size();
+    auto bitsOf = [](unsigned v) {unsigned b = 0; while ((v >> b) != 0) b++; return std::max(b, 1u);};
+    auto filter = [&](StreamSet * mask, StreamSet * s) {
+        StreamSet * const f = mPB.CreateStreamSet(s->getNumElements());
+        FilterByMask(mPB, mask, s, f);
+        return f;
+    };
+    auto spreadBy = [&](StreamSet * mask, StreamSet * s) {
+        StreamSet * const x = mPB.CreateStreamSet(s->getNumElements());
+        SpreadByMask(mPB, mask, s, x);
+        return x;
+    };
+    // The records, and the text outside the matches.
+    StreamSet * const props = mPB.CreateStreamSet(2 + bitsOf(n));
+    StreamSet * const counts = mPB.CreateStreamSet(2);
+    mPB.CreateKernelCall<RearrangeLayout>(textOrder, m.covered, m.keep, marks, props, counts);
+    StreamSet * const spreadMask = mPB.CreateStreamSet(1);
+    InsertionSpreadMask(mPB, counts, spreadMask, kernel::InsertPosition::Before);
+    const unsigned unitBits = utf8 ? 9 : 21;
+    StreamSet * units = mPB.CreateStreamSet(unitBits);
+    StreamSet * seps = mPB.CreateStreamSet(1);
+    StreamSet * rec = mPB.CreateStreamSet(1);
+    StreamSet * const kept = mPB.CreateStreamSet(1);
+    mPB.CreateKernelCall<RearrangeUnits>(n, spreadMask, spreadBy(spreadMask, text), spreadBy(spreadMask, props),
+                                         units, seps, rec, kept);
+    StreamSet * resultFollows = nullptr;
+    StreamSet * resultReplaced = nullptr;
+    if (follows) resultFollows = filter(kept, spreadBy(spreadMask, mCtxt.mMatchFollows));
+    if (replaced) {
+        StreamSet * const r = mPB.CreateStreamSet(1);
+        mPB.CreateKernelCall<MatchedLinesKernel>(m.selected, mCtxt.mMatchFollows, r);
+        resultReplaced = filter(kept, spreadBy(spreadMask, r));
+    }
+    units = filter(kept, units);
+    seps = filter(kept, seps);
+    rec = filter(kept, rec);
+    // The records rearranged.
+    StreamSet * const recUnits = filter(rec, units);
+    StreamSet * const recSeps = filter(rec, seps);
+    // (Code units of 32 bits for UTF-8 too: with 16 bits, P2S16Kernel then
+    // S2P_PabloKernel corrupt the text.)
+    StreamSet * const packed = mPB.CreateStreamSet(1, 32);
+    mPB.CreateKernelCall<P2S21Kernel>(recUnits, packed);
+    StreamSet * const rearranged = mPB.CreateStreamSet(1, 32);
+    mPB.CreateKernelCall<DataRearrangementKernel>(n + 1, fieldOrder, recSeps, packed, rearranged);
+    StreamSet * recOut = mPB.CreateStreamSet(unitBits);
+    if (utf8) {
+        StreamSet * const bits = mPB.CreateStreamSet(21);
+        mPB.CreateKernelCall<S2P_21Kernel>(rearranged, bits);
+        std::vector<unsigned> low(9);
+        for (unsigned b = 0; b < 9; b++) low[b] = b;
+        mPB.CreateKernelCall<StreamSelect>(recOut, Select(bits, low));
+    } else {
+        mPB.CreateKernelCall<S2P_21Kernel>(rearranged, recOut);
+    }
+    StreamSet * const notRec = mPB.CreateStreamSet(1);
+    Invert(mPB, rec, notRec);
+    StreamSet * const merged = mPB.CreateStreamSet(unitBits);
+    MergeByMask(mPB, rec, recOut, filter(notRec, units), merged);
+    if (LLVM_UNLIKELY(codegen::EnableIllustrator)) {
+        mPB.captureBitstream("srRecords", rec);
+        mPB.captureBitstream("srSeparators", seps);
+    }
+    // The separators replaced by their pieces.
+    std::vector<std::vector<unsigned>> pieceUnits(n + 1);
+    std::vector<unsigned> lengths(n + 1);
+    unsigned maxLength = 0;
+    for (unsigned t = 0; t <= n; t++) {
+        if (utf8) {
+            for (const char c : toUTF8String(pieces[t])) pieceUnits[t].push_back(static_cast<unsigned char>(c));
+        } else {
+            for (const char32_t c : pieces[t]) pieceUnits[t].push_back(static_cast<unsigned>(c));
+        }
+        lengths[t] = pieceUnits[t].size();
+        maxLength = std::max(maxLength, lengths[t]);
+    }
+    // (Without pieces, no position is inserted.)
+    StreamSet * const pieceCounts = mPB.CreateStreamSet(bitsOf(maxLength));
+    StreamSet * const sepCode = mPB.CreateStreamSet(1 + bitsOf(n));
+    mPB.CreateKernelCall<RearrangePieceCounts>(lengths, merged, pieceCounts, sepCode);
+    StreamSet * const orig2 = mPB.CreateStreamSet(1);
+    InsertionSpreadMask(mPB, pieceCounts, orig2, kernel::InsertPosition::Before);
+    StreamSet * const out = mPB.CreateStreamSet(utf8 ? 8 : 21);
+    StreamSet * const kept2 = mPB.CreateStreamSet(1);
+    mPB.CreateKernelCall<RearrangePieces>(pieceUnits, maxLength, orig2, spreadBy(orig2, merged), spreadBy(orig2, sepCode),
+                                          out, kept2);
+    if (resultFollows) resultFollows = spreadBy(orig2, resultFollows);
+    if (resultReplaced) resultReplaced = spreadBy(orig2, resultReplaced);
+    if (result && (result->getNumElements() != text->getNumElements())) {
+        llvm::report_fatal_error("searchReplaceCodeUnitsPipeline: the result must have the basis bits of the code units "
+                                 "of the source (8 for UTF-8, 21 for Unicode)");
+    }
+    ReplacedText r;
+    r.text = result ? result : mPB.CreateStreamSet(out->getNumElements());
+    FilterByMask(mPB, kept2, out, r.text);
+    if (resultFollows) r.follows = filter(kept2, resultFollows);
+    if (resultReplaced) r.replaced = filter(kept2, resultReplaced);
     return r;
 }
 

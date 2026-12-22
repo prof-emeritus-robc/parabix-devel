@@ -118,6 +118,24 @@ REGION_MOVES = [
 ]
 CASES += [(p, r, p, re.sub(r"\$(\d)", r"\\\1", r)) for (p, r) in REGION_MOVES]
 REGION = set(REGION_MOVES)
+# The cases assembled by sorting with --capture-replace=sort: all with
+# references (but those of captures folded into literals).
+SORT_FORCED = ({(c[0], c[1]) for c in CASES[[c[0] for c in CASES].index("([a-z]+)@"):]}
+               - {("(c)a(t)", "$1-$2"), ("c(a)(t)", "$1$1")})
+# The cases rearranged with --capture-replace=rearrange: references to
+# distinct, nonempty captures not within one another (not those that may be
+# empty, copies, the whole match, nesting).
+REARRANGED = {
+    ("([a-z]+)@", "<$1>"), ("([a-z]+)@([a-z]+)\\.", "[$1|$2]"), ("([a-zé]+)@([a-zè]+)\\.", "$1/$2"),
+    ("([a-z])(?![x])", "${1}q"), ("([a-z0-9]*[a-z])\\d+;", "<$1>"), ("x[a-z0-9]*([a-z]\\d+);", "[$1]"),
+    ("([a-z0-9]*[a-z])(\\d+)-([a-z]+);", "$1.$2.$3"), ("([a-z0-9é]*é)\\d+;", "<$1>"), ("(?|(a)(b)|(c)(d))", "[$1|$2]"),
+    ("(?|([a-z]+)@|#([a-z0-9]+);)", "<$1>"), ("(?|(é)([0-9]+)|([a-z]{2})([0-9]+));", "<$1|$2>"),
+    ("([a-z]+)@([a-z])$", "$2$1"), ("([a-z]+)([0-9]);", "$2$1"), ("(f)([a-z]+)@([a-z]{3})\\.", "$1$3$2."),
+    ("([0-9])([a-z]+)([0-9]);", "$1$3$2;"), ("(?|(a)([0-9]+)|(é)([0-9]))([;-])", "$1$3$2"),
+    ("([a-z]+)@([a-z]+)\\.", "$2$1"), ("#([a-z]{1,3})([0-9]+);", "$2$1"), ("#([a-z]{1,3})([0-9]+);", "<$2|$1>"),
+    ("#([a-z]{1,2})([0-9])([a-z0-9]+);", "$1$3$2"), ("#([a-z]{1,2})([0-9])([a-z0-9]+);", "[$1:$3:$2]"),
+    ("#([a-z]{1,2})([0-9])([a-z0-9]+);", "$3$1$2"),
+}
 # Cases on UTF-8 code units (byte mode or the UTF-8 indexed mode), with their
 # references (a forward walk).
 ON_UTF8 = {("(c)a(t)", "$1-$2"), ("([a-z])([0-9])", "<$1$1|$2>"), ("([a-z])([0-9])", "[$2|$1|$2]"),
@@ -172,6 +190,27 @@ def main():
         FULL = ["-UnicodeIndexing", "-UnicodeBasisMode"]
         runs = run_all([[icgrep, "--colors=never", "-ShowPlan"] + mode + ["--replace=" + c[1], c[0], path]
                         for mode in ([], FULL) for c in CASES])
+        # The strategies chosen by --capture-replace (sort, rearrange), where
+        # they apply: the same results.  Rearranged: the references to
+        # distinct, nonempty captures not within one another.
+        for strategy, marker, cases in (("sort", "assembled by sorting each match", SORT_FORCED),
+                                        ("rearrange", "by rearranging the captures", REARRANGED)):
+            forced = run_all([[icgrep, "--colors=never", "-ShowPlan", "--capture-replace=" + strategy] + mode +
+                              ["--replace=" + c[1], c[0], path] for mode in ([], FULL) for c in CASES])
+            for k, run in enumerate(forced):
+                pattern, replacement, py_pattern, py_replacement = CASES[k % len(CASES)]
+                got = run.stdout.decode("utf-8", "replace")
+                plan = run.stderr.decode("utf-8", "replace")
+                where = "--capture-replace=%s%s" % (strategy, " (full Unicode indexing)" if k >= len(CASES) else "")
+                if (marker in plan) != ((pattern, replacement) in cases):
+                    failures += 1
+                    print("FAIL s/%s/%s/ %s: %s" % (pattern, replacement, where,
+                                                     "not applied" if (pattern, replacement) in cases else "applied"))
+                if run.returncode not in (0, 1) or got != expected(py_pattern, py_replacement):
+                    failures += 1
+                    print("FAIL s/%s/%s/ %s: exit %d\n  got:      %r\n  expected: %r\n%s"
+                          % (pattern, replacement, where, run.returncode, got, expected(py_pattern, py_replacement),
+                             plan[-300:]))
         for k, run in enumerate(runs):
             full = k >= len(CASES)
             pattern, replacement, py_pattern, py_replacement = CASES[k % len(CASES)]

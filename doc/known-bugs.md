@@ -43,6 +43,18 @@ An entry is removed when its bug is fixed; the fixing commit says so.
   bytes of the test's input (`-deferred-input` gives the right output).
   *Last confirmed:* 2026-12-20, build23.
 
+- **`S2P_PabloKernel` corrupts code units wider than 8 bits.** Transposing
+  16-bit code units to 16 bit streams with `S2P_PabloKernel`
+  (`lib/kernel/basis/s2p_kernel.cpp`; elsewhere used only for bytes, under
+  `-PabloTransposition`) gives wrong bits from the 65th item on: a round trip
+  of a file read as bytes (`S2PKernel`, then `P2S16Kernel` of the 8 streams
+  with the high byte zero, `S2P_PabloKernel` to 16 streams, the low 8 selected,
+  `P2SKernel`) differs from its input from byte 65 (any input of more than 64
+  bytes; build23, Apple M3, 128-bit blocks), with a fresh object cache.
+  `P2S16Kernel` is checked by `u8u16_test`. Found 2026-12-22 by the engine's
+  rearrangement of references, which uses 32-bit units for UTF-8 instead
+  (`P2S21Kernel`, `S2P_21Kernel`). *Last confirmed:* 2026-12-22, build23.
+
 ## Pablo
 
 - **`While` loops cannot recompute their state** (issue

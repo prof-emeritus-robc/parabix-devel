@@ -85,6 +85,19 @@ static cl::opt<unsigned, true>
                                       "cannot match, and line breaks) that it reverses to match backward"),
                              cl::cat(codegen::RE_EngineOptions));
 
+CaptureReplaceMode CaptureReplace;
+static cl::opt<CaptureReplaceMode, true>
+    CaptureReplaceOption("capture-replace", cl::location(CaptureReplace), cl::init(CaptureReplaceMode::Auto),
+                         cl::desc("How a search and replace assembles the references to captures of its replacement"),
+                         cl::values(clEnumValN(CaptureReplaceMode::Auto, "auto", "in place, by rotation, else by "
+                                               "sorting each match (default)"),
+                                    clEnumValN(CaptureReplaceMode::Sort, "sort", "by sorting each match, wherever "
+                                               "that applies"),
+                                    clEnumValN(CaptureReplaceMode::Rearrange, "rearrange", "by rearranging the "
+                                               "captures of each match as the fields of a record, wherever that "
+                                               "applies")),
+                         cl::cat(codegen::RE_EngineOptions));
+
 MultiplexMode Multiplexing;
 static cl::opt<MultiplexMode, true>
     MultiplexingOption("re-multiplex", cl::location(Multiplexing), cl::init(MultiplexMode::Auto),

@@ -1142,6 +1142,10 @@ protected:
     // references, between the n + 1 literal pieces; capture[j], the capture
     // of reference j in marks, or -1 for the whole match), from the text of
     // the code units.
+    ReplacedText rearrangeReferences(const std::vector<std::u32string> & pieces, const std::vector<unsigned> & fieldOrder,
+                                     const std::vector<int> & textOrder, const SelectedMatches & m,
+                                     kernel::StreamSet * marks, kernel::StreamSet * text, bool follows, bool replaced,
+                                     kernel::StreamSet * result);
     ReplacedText sortReferences(const std::vector<std::u32string> & pieces, const std::vector<int> & capture,
                                 const SelectedMatches & m, kernel::StreamSet * marks, kernel::StreamSet * text,
                                 bool follows, bool replaced, kernel::StreamSet * result,

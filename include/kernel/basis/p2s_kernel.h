@@ -64,6 +64,7 @@ private:
     void generateDoBlockMethod(KernelBuilder & b) override;
 };
 
+// (At most 21 basis bit streams: those missing are zero.)
 class P2S21Kernel final : public BlockOrientedKernel {
 public:
     P2S21Kernel(LLVMTypeSystemInterface & ts, StreamSet * u21bits, StreamSet * u32stream, cc::ByteNumbering = cc::ByteNumbering::LittleEndian);

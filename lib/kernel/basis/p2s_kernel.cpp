@@ -264,11 +264,15 @@ Binding{"extractionMask", extractionMask}},
 
 void P2S21Kernel::generateDoBlockMethod(KernelBuilder & b) {
     Value * zeroes = b.allZeroes();
+    // (Fewer than 21 input streams: the others are zero.)
+    const unsigned count = getInputStreamSet(0)->getNumElements();
+    auto load = [&](unsigned idx) {
+        return (idx < count) ? b.loadInputStreamBlock("basisBits", b.getInt32(idx)) : zeroes;
+    };
     Value * bits23_16[8];
 
     for (unsigned j = 0; j < 5; ++j) {
-        const unsigned idx = j + 16;
-        bits23_16[j] = b.loadInputStreamBlock("basisBits", b.getInt32(idx));
+        bits23_16[j] = load(j + 16);
     }
     bits23_16[5] = zeroes;
     bits23_16[6] = zeroes;
@@ -278,15 +282,14 @@ void P2S21Kernel::generateDoBlockMethod(KernelBuilder & b) {
 
     Value * bits15_8[8];
     for (unsigned j = 0; j < 8; ++j) {
-        const unsigned idx = j + 8;
-        bits15_8[j] = b.loadInputStreamBlock("basisBits", b.getInt32(idx));
+        bits15_8[j] = load(j + 8);
     }
     Value * byte1[8];
     p2s(b, bits15_8, byte1);
 
     Value * bits7_0[8];
     for (unsigned j = 0; j < 8; ++j) {
-        bits7_0[j] = b.loadInputStreamBlock("basisBits", b.getInt32(j));
+        bits7_0[j] = load(j);
     }
     Value * byte0[8];
     p2s(b, bits7_0, byte0);
@@ -319,7 +322,8 @@ void P2S21Kernel::generateDoBlockMethod(KernelBuilder & b) {
 }
 
 P2S21Kernel::P2S21Kernel(LLVMTypeSystemInterface & ts, StreamSet *u21bits, StreamSet *u32stream, cc::ByteNumbering numbering)
-: BlockOrientedKernel(ts, "p2s_21" + cc::numberingSuffix(numbering),
+: BlockOrientedKernel(ts, "p2s_21" + std::string(u21bits->getNumElements() == 21 ? "" : "_" + std::to_string(u21bits->getNumElements())) +
+                         cc::numberingSuffix(numbering),
 {Binding{"basisBits", u21bits}},
 {Binding{"u32stream", u32stream}},
 {}, {}, {}), mByteNumbering(numbering) {

@@ -2039,4 +2039,45 @@ acacacacacacacacacacacacacacacacacacacacacacacacacacacacacacacacacacacacacacacac
 <grepcase regexp="(b[ac]?){8400}" datafile="long_bounded_reps" flags="-filtered-rep-threshold=0 -UnicodeIndexing" greplines="4"/>
 <grepcase regexp="(b|ac){16799}" datafile="long_bounded_reps" grepcount="0"/>
 <grepcase regexp="(b|ac){100,8399}$" datafile="long_bounded_reps" greplines="2 3 4 5 6"/>
+
+<!-- Bounded repetitions of an RE of a fixed length N of 2 to
+     -max-fixed-repetition-length code units without a characteristic
+     subexpression (log2 steps by positions modulo N): N = 2, 3 (EveryNth),
+     5, and a UTF-8 length of 3, at varied offsets. -->
+<datafile id="fixed_length_reps">
+cabc
+cabbac
+xcbaababbabac
+xycababbababaabc
+cababbaababababc
+xyzcbaabbabababababaabbaabababbac
+xcabbababababababaabbaabbaabbaabc
+xyzwcabbabaababbabaabbaabbaababbababaabababbababaababbaabababababbababaababbababaabbac
+cbcac
+xcbcacabc
+xycbcacabcabcabc
+ccababccabcabbcac
+xcbcacabcabcababcbcabcabcacabbcacabbcaabcbcacabbcaabcbcacabcabcababcabccabcabbcabcabcacabbcac
+caaabbc
+xycbbbbbaabbbc
+xcbbbaaaaabbbbbaac
+xyzcbbbaabbbbbbbbbbaabbbc
+xyzwcbbbbbaaabbaaabbbbbbbaabbabbbbbaabbac
+cbbbbbbbbbbaaabbbbbbbbbbbbaabbbbbbaabbbaac
+céaaéc
+écéaaééac
+xcaééaaééaéac
+caéaééaaééaéac
+</datafile>
+<grepcase regexp="c(?:ab|ba){2,5}c" datafile="fixed_length_reps" greplines="3 4 13 14"/>
+<grepcase regexp="c(?:ab|ba){6,14}c" datafile="fixed_length_reps" greplines="5 6 7"/>
+<grepcase regexp="c(?:ab|ba){3,}c" datafile="fixed_length_reps" greplines="4 5 6 7 8 9"/>
+<grepcase regexp="c(?:ab|ba){7}c" datafile="fixed_length_reps" greplines="6"/>
+<grepcase regexp="c(?:abc|bca|cab){2,4}c" datafile="fixed_length_reps" greplines="11 12 13 14"/>
+<grepcase regexp="c(?:abc|bca|cab){5,}c" datafile="fixed_length_reps" greplines="13 14"/>
+<grepcase regexp="c(?:bbbaa|aabba|bbbbb|aabbb|aaabb){2,3}c" datafile="fixed_length_reps" greplines="16 17"/>
+<grepcase regexp="c(?:bbbaa|aabba|bbbbb|aabbb|aaabb){4,7}c" datafile="fixed_length_reps" greplines="18 19"/>
+<grepcase regexp="c(?:éa|aé){3,5}c" datafile="fixed_length_reps" greplines="22 23"/>
+<grepcase regexp="c(?:éa|aé){3,5}c" datafile="fixed_length_reps" flags="-UnicodeIndexing" greplines="22 23"/>
+<grepcase regexp="c(?:abc|bca|cab){2,4}c" datafile="fixed_length_reps" flags="--max-fixed-repetition-length=2" greplines="11 12 13 14"/>
 </greptest>

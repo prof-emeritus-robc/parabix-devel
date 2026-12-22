@@ -69,6 +69,15 @@ static cl::opt<unsigned, true>
                                                "is bounded in the positions of its matches (0: never)"),
                                       cl::cat(codegen::RE_EngineOptions));
 
+const unsigned DefaultMaxFixedRepetitionLength = 8;
+unsigned MaxFixedRepetitionLength;
+static cl::opt<unsigned, true>
+    MaxFixedRepetitionLengthOption("max-fixed-repetition-length", cl::location(MaxFixedRepetitionLength),
+                                   cl::init(DefaultMaxFixedRepetitionLength),
+                                   cl::desc("The largest fixed length of a repeated expression without a characteristic "
+                                            "subexpression bounded in log2 steps by positions modulo its length"),
+                                   cl::cat(codegen::RE_EngineOptions));
+
 unsigned ReverseRegionLimit;
 static cl::opt<unsigned, true>
     ReverseRegionLimitOption("reverse-region-limit", cl::location(ReverseRegionLimit), cl::init(1000),
@@ -103,6 +112,9 @@ std::string AnnotateWithREflags(std::string name) {
     }
     if (IfInsertionGap != DefaultIfInsertionGap) {
         name += "+ifGap="+std::to_string(IfInsertionGap);
+    }
+    if (MaxFixedRepetitionLength != DefaultMaxFixedRepetitionLength) {
+        name += "+fixedRep="+std::to_string(MaxFixedRepetitionLength);
     }
     return name;
 }

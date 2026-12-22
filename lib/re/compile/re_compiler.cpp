@@ -66,6 +66,8 @@ private:
     Marker compileIntersect(Intersect * x, Marker marker);
     pablo::PabloAST * consecutive_matches(pablo::PabloAST * repeated_j, int j, int repeat_count, const int match_length, pablo::PabloAST * indexStream, int ifGap);
     pablo::PabloAST * reachable(pablo::PabloAST * repeated, int length, int repeat_count, pablo::PabloAST * indexStream);
+    const std::vector<pablo::PabloAST *> & residueStreams(unsigned N);
+    Marker compileFixedLengthRep(int lb, int ub, RE * repeated, int N, Marker marker);
     std::pair<int, int> lengthRange(RE * regexp);
     Marker expandLowerBound(RE * repeated,  int lb, Marker marker, int ifGroupSize);
     Marker processUnboundedRep(RE * repeated, Marker marker);
@@ -811,6 +813,7 @@ const char * repetitionFormName(RepetitionForm form) {
         case RepetitionForm::CodeUnitLog2: return "log2 of code units";
         case RepetitionForm::IndexedLog2: return "log2 of characters (indexed advances)";
         case RepetitionForm::CharacteristicLog2: return "log2 by a characteristic subexpression (indexed advances)";
+        case RepetitionForm::FixedLengthLog2: return "log2 of a fixed length N (advances by N, by positions modulo N)";
         case RepetitionForm::Expansion: return "expansion (in groups)";
     }
     return "";
@@ -838,6 +841,14 @@ RepetitionForm repetitionForm(int lb, int ub, RE * repeated, const cc::Alphabet 
     std::string why;
     if (CharacteristicSubexpressionAnalysis(repeated, E1, C, E2, &why)) return RepetitionForm::CharacteristicLog2;
     rejected.push_back("log2 by a characteristic subexpression: " + why);
+    if ((lengths.first != lengths.second) || (lengths.first < 2)) {
+        rejected.push_back("log2 of a fixed length: not of a fixed length of at least 2 code units");
+    } else if (lengths.first > static_cast<int>(MaxFixedRepetitionLength)) {
+        rejected.push_back("log2 of a fixed length: " + std::to_string(lengths.first) +
+                           " code units, more than --max-fixed-repetition-length");
+    } else {
+        return RepetitionForm::FixedLengthLog2;
+    }
     return RepetitionForm::Expansion;
 }
 
@@ -966,6 +977,9 @@ Marker RE_Block_Compiler::compileRep(int lb, int ub, RE * repeated, Marker marke
             PabloAST * bounded = mPB.createAnd(mPB.createMatchStar(at_lb, fill), masked, "bounded");
             return process(E2, Marker(bounded));
         }
+        if (form == RepetitionForm::FixedLengthLog2) {
+            return compileFixedLengthRep(lb, ub, repeated, lengths.first, marker);
+        }
     }
     if (lb > 0) {
         marker = expandLowerBound(repeated, lb, marker, IfInsertionGap);
@@ -976,6 +990,98 @@ Marker RE_Block_Compiler::compileRep(int lb, int ub, RE * repeated, Marker marke
         marker = expandUpperBound(repeated, ub - lb, marker, IfInsertionGap);
     }
     return marker;
+}
+
+//
+//  The positions of each residue modulo N (N >= 2), in the entry scope (an
+//  EveryNth counts across blocks, so it must see every block).  For N a power
+//  of 2 of at most 64, repeating patterns; otherwise the advances of every
+//  Nth position, from the first.
+//
+const std::vector<PabloAST *> & RE_Block_Compiler::residueStreams(const unsigned N) {
+    auto f = mMain.mResidueStreams.find(N);
+    if (f != mMain.mResidueStreams.end()) return f->second;
+    PabloBuilder entry(mMain.mEntryScope);
+    std::vector<PabloAST *> residues;
+    const std::string mod = "mod" + std::to_string(N);
+    if (((N & (N - 1)) == 0) && (N <= 64)) {
+        const unsigned width = std::max(N, 8u);
+        for (unsigned m = 0; m < N; m++) {
+            uint64_t pattern = 0;
+            for (unsigned k = m; k < width; k += N) pattern |= uint64_t{1} << k;
+            residues.push_back(entry.createRepeat(1, entry.getInteger(static_cast<int64_t>(pattern), width),
+                                                  "residue" + std::to_string(m) + mod));
+        }
+    } else {
+        PabloAST * const r0 = entry.createEveryNth(entry.createOnes(), entry.getInteger(N), "residue0" + mod);
+        residues.push_back(r0);
+        for (unsigned m = 1; m < N; m++) {
+            residues.push_back(entry.createAdvance(r0, m, "residue" + std::to_string(m) + mod));
+        }
+    }
+    return mMain.mResidueStreams.emplace(N, std::move(residues)).first->second;
+}
+
+//
+//  R{lb,ub} for R of a fixed length of N code units (N >= 2, lb >= 1, ub > 2),
+//  with no characteristic subexpression.  Consecutive matches of R end N code
+//  units apart, so the iterations from a cursor are steps of N within the
+//  positions of the residue of the cursor modulo N: the lower bound as for a
+//  single code unit, with advances by N; the upper bound by a MatchStar for
+//  each residue separately, through the positions of the other residues.
+//
+Marker RE_Block_Compiler::compileFixedLengthRep(const int lb, const int ub, RE * const repeated, const int N, Marker marker) {
+    // The ends of the matches of R everywhere, and of the first iteration
+    // (from any position convention of the marker).
+    Marker ends = compileEverywhere(repeated, Position::AtNextCodeUnit);
+    Marker first = process(repeated, marker);
+    if ((ends.position() == Position::AtNextChar) || (first.position() == Position::AtNextChar)) {
+        // (Not reached for an R ending with a character.)
+        Marker m = expandLowerBound(repeated, lb - 1, first, IfInsertionGap);
+        if (ub == Rep::UNBOUNDED_REP) return processUnboundedRep(repeated, m);
+        return expandUpperBound(repeated, ub - lb, m, IfInsertionGap);
+    }
+    // The two in one convention (the ends aligned in the entry scope, where
+    // the computations of the ends alone are placed: they do not depend on
+    // the marker).
+    PabloBuilder entry(mMain.mEntryScope);
+    RE_Block_Compiler entryCompiler(mMain, entry);
+    PabloAST * E = ends.stream();
+    PabloAST * at_lb = first.stream();
+    if ((ends.position() == Position::AtEnd) && (first.position() == Position::AtNextCodeUnit)) {
+        E = entry.createAdvance(E, 1, "ends");
+    } else if ((ends.position() == Position::AtNextCodeUnit) && (first.position() == Position::AtEnd)) {
+        at_lb = mPB.createAdvance(at_lb, 1, "first");
+    }
+    const Position p = (ends.position() == first.position()) ? first.position() : Position::AtNextCodeUnit;
+    if (lb > 1) {
+        // The ends of lb - 1 consecutive matches.
+        PabloAST * const E_lb = entryCompiler.consecutive_matches(E, 1, lb - 1, N, nullptr, IfInsertionGap);
+        PabloAST * const fwd = mPB.createAdvance(at_lb, N * (lb - 1), "marker_fwd");
+        at_lb = mPB.createAnd(fwd, E_lb, "lowerbound");
+    }
+    if (ub == Rep::UNBOUNDED_REP) {
+        return processUnboundedRep(repeated, Marker(at_lb, p));
+    }
+    if (ub == lb) {
+        return Marker(at_lb, p);
+    }
+    // The ends within ub - lb steps of N from a cursor (of its residue).
+    PabloAST * const upperLimitMask = reachable(at_lb, N, ub - lb, nullptr);
+    PabloAST * const masked = mPB.createAnd(E, upperLimitMask, "masked");
+    PabloAST * bounded = nullptr;
+    const auto & residues = residueStreams(N);
+    for (int m = 0; m < N; m++) {
+        const std::string r = std::to_string(m);
+        PabloAST * const cursor = mPB.createAnd(at_lb, residues[m], "cursor_r" + r);
+        PabloAST * const maskedHere = mPB.createAnd(masked, residues[m], "masked_r" + r);
+        // The run continues through the positions of the other residues; it
+        // ends at the first position of this residue that is not masked.
+        PabloAST * const fill = mPB.createOr(maskedHere, mPB.createNot(residues[m]), "fill_r" + r);
+        PabloAST * const run = mPB.createAnd(mPB.createMatchStar(cursor, fill), maskedHere, "bounded_r" + r);
+        bounded = (bounded == nullptr) ? run : mPB.createOr(bounded, run, "bounded");
+    }
+    return Marker(bounded, p);
 }
 
 /*

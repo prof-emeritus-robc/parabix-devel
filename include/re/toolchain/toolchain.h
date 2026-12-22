@@ -46,6 +46,12 @@ extern int IfInsertionGap;
 // advances indexed by them: --filtered-rep-threshold (0: never).
 extern unsigned FilteredRepetitionThreshold;
 
+// The largest fixed length N (in code units) of a repeated RE without a
+// characteristic subexpression that is bounded in about log2 steps, separately
+// for the positions of each residue modulo N, with advances by N:
+// --max-fixed-repetition-length (0 or 1: never).
+extern unsigned MaxFixedRepetitionLength;
+
 // The maximum length of a region (between barriers) reversed by the regular
 // expression engine (see kernel::RegionReversal): --reverse-region-limit.
 extern unsigned ReverseRegionLimit;

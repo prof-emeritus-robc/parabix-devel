@@ -60,7 +60,22 @@ occurrences of C, one iteration each. C is a class, a sequence of classes
 within R, or, for an alternation whose alternatives begin with classes found
 nowhere else in them, the union of those classes (`(ab|c)`: `[ac]`, with
 E2 = `(?<=a)b|(?<=c)`). Within one kernel, the steps are advances indexed by
-the occurrences of C; others are expanded.
+the occurrences of C.
+
+Failing those, an R of a fixed length of N code units, 2 ≤ N ≤
+`--max-fixed-repetition-length` (default 8), is bounded by the positions
+modulo N (`compileFixedLengthRep`, `(ab|ba){m,n}`). Consecutive matches of R
+end N code units apart, so the iterations from a cursor stay in its residue
+class. The lower bound is the first iteration advanced by N(m−1), ANDed with
+the ends of m−1 consecutive matches (doubling, advances by N). For the upper
+bound, the ends within n−m steps of N are masked, and each residue class r
+gets its own MatchStar: it starts from the cursors of class r and runs through
+the positions of the other classes, so it stops at the first position of
+class r that is not a masked end. The N results are ORed. The classes are
+repeating patterns for N a power of 2 (`0x55`/`0xAA` for N = 2), and otherwise
+`EveryNth(Ones, N)` and its advances by 1 to N−1. Both are computed in the
+entry scope, since an EveryNth counts across blocks. Other repetitions are
+expanded.
 
 Where the ends of the matches of an RE are marked (`compileMatchEnds`: for
 MatchEnds, the RE; for MatchSpans and MatchStarts, the RE and the parts that

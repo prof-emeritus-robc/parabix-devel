@@ -143,6 +143,14 @@ add_test(NAME capture_spans_multiplexed_test
     COMMAND python3 ${CMAKE_CURRENT_SOURCE_DIR}/capture_spans_test.py ${TEST_BIN_DIR}/capture_spans)
 set_tests_properties(capture_spans_multiplexed_test PROPERTIES ENVIRONMENT "TEST_FLAGS=--re-multiplex=force")
 
+# A search and replace within a text mask on UTF-8, in byte mode against full
+# Unicode indexing
+parabix_add_executable(NAME masked_replace SRC masked_replace.cpp
+                       DEPS kernel.re kernel.basis kernel.io kernel.pipeline kernel.streamutils kernel.util re.parse toolchain)
+add_test(NAME masked_replace_test
+    WORKING_DIRECTORY ${CMAKE_CURRENT_SOURCE_DIR}
+    COMMAND python3 ${CMAKE_CURRENT_SOURCE_DIR}/masked_replace_test.py ${TEST_BIN_DIR}/masked_replace)
+
 # Regions reversed in place (kernel::RegionReversal), checked with Python
 parabix_add_executable(NAME region_reversal SRC region_reversal.cpp
                        DEPS kernel.basis kernel.io kernel.pipeline kernel.streamutils kernel.unicode re.toolchain toolchain)

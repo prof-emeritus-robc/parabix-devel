@@ -539,7 +539,10 @@ deleted characters. Each **segment** (the groups between two `::` rules) uses
 whichever plan builds fewer kernels (counted in a pipeline that is built, not
 compiled), where both plans have the same transform rules and no filters. Within
 a filter, the filter is the engine's text mask (`RE_context::textMask`): a match
-lies within the filter while its contexts see the whole text. A transform the
+lies within the filter while its contexts see the whole text. In UTF-8 mode a
+pass runs in byte mode within a filter where the engine prepares it so, and
+otherwise with full Unicode indexing (`ShapeStep::preparedInFilter`); outside
+filters, in the mode the engine chooses. A transform the
 regular plan cannot implement is applied by its shape groups if they are
 implementable. `--shape-groups` prints the plan.
 

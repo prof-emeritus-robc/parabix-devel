@@ -1885,9 +1885,13 @@ void RE_PipelineBuilder::ensurePrepared(RE *& re) {
 
     RE_Mode mode = mHaveMode ? mMode : determineREMode(re, mModeOptions);
 
-    if ((mode.indexAlphabet == &cc::UTF8) && mSourceContext.textMask) {
-        llvm::report_fatal_error("RE_PipelineBuilder: a text mask on a source of UTF-8 requires full Unicode indexing "
-                                 "(RE_ModeOptions::forceUnicodeIndexing)");
+    // A text mask on a source of UTF-8 has the same bit at every code unit
+    // of a character: in byte mode, where the code units matched are those
+    // of whole characters, it applies to them as given; in the UTF-8 indexed
+    // mode, not yet.
+    if ((mode.indexAlphabet == &cc::UTF8) && (mode.lengthAlphabet != &cc::UTF8) && mSourceContext.textMask) {
+        llvm::report_fatal_error("RE_PipelineBuilder: a text mask on a source of UTF-8 requires byte mode or full "
+                                 "Unicode indexing (RE_ModeOptions::forceUnicodeIndexing)");
     }
     if (mode.indexAlphabet == &cc::UTF8) {
         // A source of bytes whose regions are followed by the position after
@@ -1930,6 +1934,15 @@ void RE_PipelineBuilder::ensurePrepared(RE *& re) {
                 mPB.captureBitstream("mU8index", mU8Index);
             }
             mCtxt.setIndexingContext(&cc::Unicode, mU8Index);
+        }
+        // The text mask, at the code units (extended as the text is).
+        if (StreamSet * mask = mSourceContext.textMask) {
+            if (mTextExtended) {
+                StreamSet * const extended = mPB.CreateStreamSet(1, 1);
+                mPB.CreateKernelCall<ExtendByOne>(mask, extended);
+                mask = extended;
+            }
+            mCtxt.setTextMask(mask);
         }
         mFinalMatchStarts = matchStarts;
         mFinalMatchFollows = matchFollows;
@@ -7627,7 +7640,16 @@ std::vector<PreconditionFailure> textMaskFailures(const PreparedSearchReplace & 
     std::vector<PreconditionFailure> failures;
     const RE_Goal goal = sr.search.options.goal;
     QuietREPrinting quiet;
-    ModeTransformation M(&cc::Unicode, &cc::Unicode);
+    // (In the mode of the search: full Unicode indexing, or byte mode, whose
+    // lengths are in code units.)
+    const RE_Mode & mode = sr.search.mode;
+    const bool byteMode = (mode.lengthAlphabet == &cc::UTF8) && (mode.indexAlphabet == &cc::UTF8);
+    const cc::Alphabet * const lengths = byteMode ? static_cast<const cc::Alphabet *>(&cc::UTF8) : &cc::Unicode;
+    if (!byteMode && (mode.indexAlphabet == &cc::UTF8)) {
+        failures.push_back(PreconditionFailure{goal, sr.search.re, "the UTF-8 indexed mode, within a text mask"});
+        return failures;
+    }
+    ModeTransformation M(lengths, lengths);
     M.mAllowReversal = sr.search.options.reversal;
     RE * const transformed = M.transform(sr.search.re, goal);
     if (!M.failures(transformed, goal).empty()) return failures;   // (reported by checkPreconditions)
@@ -7639,7 +7661,7 @@ std::vector<PreconditionFailure> textMaskFailures(const PreparedSearchReplace & 
     for (re::Name * n : names) {
         const Assertion * const a = dyn_cast_or_null<Assertion>(n->getDefinition());
         if (!a || (a->getSense() != Assertion::Sense::Negative) || (a->getKind() != Assertion::Kind::LookAhead)) continue;
-        const auto r = getLengthRange(a->getAsserted(), &cc::Unicode);
+        const auto r = getLengthRange(a->getAsserted(), lengths);
         if (r.first != r.second) {
             failures.push_back(PreconditionFailure{goal, n, "a negative lookahead of variable length, within a text mask"});
         }
@@ -7781,12 +7803,20 @@ RE_PipelineBuilder::ReplacedText RE_PipelineBuilder::replaceMatches(const Prepar
     // the text is extended by one.
     mNeedsCodepoints = true;
     SelectedMatches m = selectMatches(sr, n > 0, searchReplaceDecisions(srPlan, sr.search.re, true));
-    if (!mTextExtended && (mCtxt.mCodeUnitAlphabet == &cc::Unicode) && (mCtxt.mMultiplexed == nullptr)) {
+    const bool utf8Units = (mCtxt.mCodeUnitAlphabet == &cc::UTF8);
+    if (!mTextExtended && (utf8Units || (mCtxt.mCodeUnitAlphabet == &cc::Unicode)) && (mCtxt.mMultiplexed == nullptr)) {
         // The positions kept are those of the code units: the streams of the
         // matches may have a position after the text (where a lookahead was
-        // tested), which is not a code unit to keep.
-        StreamSet * const units = mPB.CreateStreamSet(1);
-        compileClasses(std::vector<re::CC *>{makeCC(0, UCD::UNICODE_MAX, &cc::Unicode)}, units, mCtxt.mCodeUnitStream);
+        // tested, a(?=b)), which is not a code unit to keep.
+        // (For UTF-8, the positions other than the one after the text.)
+        StreamSet * units = mPB.CreateStreamSet(1);
+        if (utf8Units) {
+            StreamSet * const end = mPB.CreateStreamSet(1, 1);
+            mPB.CreateKernelCall<EndOfTextMark>(mCtxt.mCodeUnitStream, end);
+            Invert(mPB, end, units);
+        } else {
+            compileClasses(std::vector<re::CC *>{makeCC(0, UCD::UNICODE_MAX, &cc::Unicode)}, units, mCtxt.mCodeUnitStream);
+        }
         StreamSet * const keep = mPB.CreateStreamSet(1);
         AndCombine(mPB, m.keep, units, keep);
         m.keep = keep;

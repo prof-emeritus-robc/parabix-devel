@@ -892,9 +892,10 @@ public:
         //  TransformAnalyzer::shapeGroups).
         std::vector<PreparedSearchReplace> prepared;
         std::vector<std::vector<PreconditionFailure>> failures;
-        //  The passes as prepared within a filter, with full Unicode indexing
-        //  (which the engine requires for a text mask on a source of UTF-8,
-        //  see RE_context::textMask), and what the engine does not support
+        //  The passes as prepared within a filter: as outside it in byte mode,
+        //  otherwise with full Unicode indexing (the engine accepts a text mask
+        //  on a source of UTF-8 in those modes, see RE_context::textMask), and
+        //  what the engine does not support
         //  for them there, where the text of their matches is restricted to
         //  the filter (see textMaskFailures).
         std::vector<PreparedSearchReplace> preparedInFilter;
@@ -1150,13 +1151,15 @@ std::vector<TransformAnalyzer::ShapeStep> TransformAnalyzer::shapeGroups(const l
             RE_ModeOptions opts;
             opts.reversal = false;
             opts.forceUnicodeIndexing = true;
-            step.preparedInFilter.push_back(prepareSearchReplace(p.search, p.replacement, opts));
-            step.failuresInFilter.push_back(textMaskFailures(step.preparedInFilter.back()));
+            const PreparedSearchReplace indexed = prepareSearchReplace(p.search, p.replacement, opts);
             opts.forceUnicodeIndexing = false;
             PreparedSearchReplace own = prepareSearchReplace(p.search, p.replacement, opts);
             if ((own.search.mode.indexAlphabet != &cc::Unicode) && !checkPreconditions(own, &cc::UTF8).empty()) {
-                own = step.preparedInFilter.back();
+                own = indexed;
             }
+            const bool byteMode = (own.search.mode.lengthAlphabet == &cc::UTF8);
+            step.preparedInFilter.push_back((byteMode && textMaskFailures(own).empty()) ? own : indexed);
+            step.failuresInFilter.push_back(textMaskFailures(step.preparedInFilter.back()));
             step.prepared.push_back(own);
             step.failures.push_back(checkPreconditions(step.prepared.back(), &cc::Unicode));
             step.maps.emplace_back();
@@ -1307,6 +1310,10 @@ static bool printShapeStep(const TransformAnalyzer::ShapeStep & step) {
         } else {
             all = false;
             for (const PreconditionFailure & f : failures) toolio::out() << "      engine: not accepted: " << f.reason << "\n";
+        }
+        if (step.failuresInFilter[i].empty()) {
+            const bool byte = (step.preparedInFilter[i].search.mode.lengthAlphabet == &cc::UTF8);
+            toolio::out() << "      engine, within a filter: accepted (on UTF-8, " << (byte ? "byte" : "Unicode indexed") << ")\n";
         }
         for (const PreconditionFailure & f : step.failuresInFilter[i]) {
             toolio::out() << "      engine, within a filter: not accepted: " << f.reason << "\n";
@@ -17830,9 +17837,9 @@ static std::string utf8ShapesProblem(const ldml::TransformRegistry & registry, T
 
 //  Why the shape groups applied to a transform cannot be applied within a
 //  filter, or "": a pass whose text mask the engine does not support (see
-//  textMaskFailures), as in Unicode mode, or that it does not match with full
-//  Unicode indexing (which the engine requires for a text mask on a source of
-//  UTF-8).
+//  textMaskFailures), as in Unicode mode, or that it matches in the UTF-8
+//  indexed mode (the engine accepts a text mask on a source of UTF-8 in byte
+//  mode or with full Unicode indexing only).
 static std::string shapesInFilterProblem(const ldml::TransformRegistry & registry, TransformAnalyzer & analyzer,
                                          const ldml::TransformEntry * entry) {
     auto stepProblem = [](const TransformAnalyzer::ShapeStep & step) -> std::string {
@@ -17840,7 +17847,10 @@ static std::string shapesInFilterProblem(const ldml::TransformRegistry & registr
             if (step.plan.passes[i].map) continue;
             const std::string pass = "pass " + std::to_string(i + 1) + ", " + step.plan.passes[i].shape + ": ";
             if (!step.failuresInFilter[i].empty()) return pass + step.failuresInFilter[i].front().reason;
-            if (step.preparedInFilter[i].search.mode.indexAlphabet != &cc::Unicode) return pass + "without full Unicode indexing";
+            const RE_Mode & mode = step.preparedInFilter[i].search.mode;
+            if ((mode.indexAlphabet != &cc::Unicode) && (mode.lengthAlphabet != &cc::UTF8)) {
+                return pass + "in the UTF-8 indexed mode";
+            }
         }
         return "";
     };

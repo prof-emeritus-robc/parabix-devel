@@ -637,8 +637,13 @@ the basis bits are the result; with Unicode indexing the code points are encoded
 21-bit for xlit's code points, UTF-8 bytes otherwise). A **text mask** restricts the
 matches to positions within it while lookarounds see the whole text (xlit's
 filters, `RE_context::textMask`); not with starts by reversal or negative
-lookaheads of variable length (`textMaskFailures`). The result's position map is
-returned for the client's other streams.
+lookaheads of variable length (`textMaskFailures`). On a source of UTF-8 the
+mask has the same bit at every code unit of a character, so in byte mode it
+applies to the code units as given; with full Unicode indexing it is compressed
+to the characters; the UTF-8 indexed mode does not support it yet. The result's
+position map is returned for the client's other streams. Without match regions
+or an extended text, the streams of the matches may still mark the position
+after the text (where a lookahead was tested, `a(?=b)`), which is not kept.
 
 **Clients:** icgrep `--replace=REPL` (matching lines with their matches replaced,
 as ripgrep; files one at a time) and `-o` (spans); xlit applies a conversion group
@@ -772,7 +777,7 @@ icgrep matches the alternation of the members, xlit the longest, possessively.
   leftmost-first, lazy, empty matches), no moved or copied captures (`$2$1`,
   `$1$1`), no whole-match reference.
 - **Text masks:** not with starts by reversal or negative lookaheads of variable
-  length.
+  length, nor in the UTF-8 indexed mode on a source of UTF-8.
 - **Multiplexing:** not for references, properties compiled from code points,
   boundaries, or replacement text.
 

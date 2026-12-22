@@ -96,6 +96,18 @@ An entry is removed when its bug is fixed; the fixing commit says so.
   only where the borrowed element is a carry pack.) *Last confirmed:*
   2026-12-20, build23 (a temporary probe kernel).
 
+## Regular expression engine
+
+- **A search and replace with full Unicode indexing writes U+0000 after an
+  unterminated last line.** On a UTF-8 source with match regions whose last
+  line has no line feed (`UnterminatedLineAtEOF::Add1`, with
+  `RE_context::followsPastText`), `searchReplaceCodeUnitsPipeline` with full
+  Unicode indexing writes the position after the text as a character U+0000.
+  Byte mode does not. Reproduction: `printf 'ab|ab\nxab' > t.txt; tests/bin/masked_replace
+  -force-unicode-indexing -nomask -lines -e ab -r '<>' -mask '[^|]' t.txt | xxd`
+  ends `3e00`. xlit passes no regions to the engine on UTF-8, and icgrep's
+  `--replace` is not affected. *Last confirmed:* 2026-12-22, build23.
+
 ## xlit
 
 - **`--capture-strings=0` within a global filter adds a gemination mark in

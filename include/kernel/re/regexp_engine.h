@@ -79,9 +79,9 @@ struct RE_context {
     //  of a multiplexed alphabet of it) only.
     std::vector<std::pair<std::string, ExternalStream>> externals = {};
     //  The positions the text of a match may cover (for a source of Unicode,
-    //  or of UTF-8 with full Unicode indexing, see RE_ModeOptions::
-    //  forceUnicodeIndexing, where the bit of a character is the same at each
-    //  of its code units): the characters a pattern matches, other
+    //  or of UTF-8 in byte mode or with full Unicode indexing, see
+    //  RE_ModeOptions::forceUnicodeIndexing, where the bit of a character is
+    //  the same at each of its code units): the characters a pattern matches, other
     //  than those of its positive lookarounds (its contexts, which match the
     //  whole source), must be at positions of textMask, as if the source were
     //  divided into the runs of textMask, with the rest of the source as their
@@ -298,6 +298,9 @@ PreparedSearchReplace prepareSearchReplace(re::RE * search, re::RE * replacement
 // support, beyond its preconditions: starts of matches found by reversal or by
 // a lookahead chain with a string class, and negative lookaheads of variable
 // length (whose starts are found by kernels other than the RE compiler's).
+// On a source of UTF-8, the search must be in byte mode (the text mask
+// applies to the code units of whole characters) or have full Unicode
+// indexing (RE_ModeOptions::forceUnicodeIndexing); not the UTF-8 indexed mode.
 std::vector<PreconditionFailure> textMaskFailures(const PreparedSearchReplace & sr);
 
 std::vector<PreconditionFailure> checkPreconditions(const PreparedSearchReplace & sr,
@@ -830,9 +833,9 @@ public:
     // fixed length, a unique prefix (after lookbehinds), length classes (a
     // bounded RE) or a lookahead chain; a trailing lookahead of variable length
     // is matched as part of it, and a nullable suffix is removed.  The RE must be prepared with the
-    // MatchStarts goal, which selects byte mode or full Unicode indexing (never
-    // the UTF-8 indexed mode): in full Unicode indexing, the marks are at the
-    // positions of characters (see usesUnicodeIndexing and getU8Index).
+    // MatchStarts goal: in byte mode and in the UTF-8 indexed mode, the marks
+    // are at the first code units of the matches; in full Unicode indexing, at
+    // the positions of characters (see usesUnicodeIndexing and getU8Index).
     void matchStartsPipeline(re::RE * re, kernel::StreamSet * starts);
     void matchStartsPipeline(const PreparedRE & re, kernel::StreamSet * starts);
 

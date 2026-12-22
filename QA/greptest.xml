@@ -1239,6 +1239,19 @@ a你a坏
 <grepcase regexp="(😀)\1" datafile="unicode_multichar_backref" greplines="11"/>
 <grepcase regexp="(a你)\1" datafile="unicode_multichar_backref" greplines="13"/>
 
+<!-- Nested captures are numbered by their opening parentheses (the outer one first). -->
+<datafile id="nested_capture_backref">b1b
+b1b1
+b1
+ab1a
+bab
+</datafile>
+<grepcase regexp="(([a-z])[0-9])\2" datafile="nested_capture_backref" greplines="1 2"/>
+<grepcase regexp="^(([a-z])[0-9])\1$" datafile="nested_capture_backref" greplines="2"/>
+<grepcase regexp="((a)(b))\3\2" datafile="nested_capture_backref" grepcount="0"/>
+<grepcase regexp="(b(a))\1" datafile="nested_capture_backref" grepcount="0"/>
+<grepcase regexp="(b(a))?b" datafile="nested_capture_backref" greplines="1 2 3 4 5"/>
+
 <!-- Script boundaries \b{script}: a boundary wherever the Script value changes,
      and at the start and end of a line. -->
 <datafile id="script_boundary">

@@ -339,9 +339,11 @@ RE * RE_Parser::parse_lookahead_body() {
 }
 
 RE * RE_Parser::parse_capture_body() {
-    RE * captured = parse_alt();
+    // (Numbered by its opening parenthesis, as in PCRE and POSIX: before the
+    // captures within it.)
     mCaptureGroupCount++;
     std::string captureName = "\\" + std::to_string(mCaptureGroupCount);
+    RE * captured = parse_alt();
     Capture * capture  = Capture::Create(captureName, captured);
     mCaptureMap.emplace(captureName, std::make_pair(capture, 0));
     if (mBranchResetDepth > 0) mBranchResetCaptures.insert(captureName);

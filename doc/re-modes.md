@@ -152,7 +152,7 @@ externals.
 | mode | length alphabet / index alphabet | positions | when |
 |---|---|---|---|
 | **Byte mode** (fixed UTF-8) | UTF-8 / UTF-8 | code units | every CC has one UTF-8 length (`validateFixedUTF8`), no property references, and none of the exclusions below; with few CCs and no references the CCs are compiled on the bytes, without S2P (`byteCClimit`) |
-| **UTF-8 indexed** | Unicode / UTF-8 | code units, characters stepped by `UTF8_index` (`IndexedAdvance`) | not byte mode, goal MatchEnds or MatchSpans, no references, no lookahead of more than one character whose body has several UTF-8 lengths, no lookahead with a boundary, exact spans where spans are computed, no `unicodeBasisOverride` (`-UnicodeBasisMode`), no `-Unicode-lines` (`forceUnicodeIndexing`) |
+| **UTF-8 indexed** | Unicode / UTF-8 | code units, characters stepped by `UTF8_index` (`IndexedAdvance`) | not byte mode, goal MatchEnds or MatchSpans, no references, each lookahead of more than one character whose body has several UTF-8 lengths, or with a boundary, matched by a Unicode-indexed pipeline of its own (`LAuni_`, below), exact spans where spans are computed, no `unicodeBasisOverride` (`-UnicodeBasisMode`), no `-Unicode-lines` (`forceUnicodeIndexing`) |
 | **Unicode indexed** | Unicode / Unicode | characters (a basis per character, compressed by `FilterByMask`; results spread back to the bytes) | otherwise: the fallback |
 
 Byte mode is also ruled out:
@@ -186,8 +186,20 @@ The UTF-8 indexed mode, where byte mode does not apply:
   body has one UTF-8 length (`\w(?=ab)`, `.(?=é😀)`) is an external read with
   Pablo `Lookahead` over code units (the offset counts code units, see
   `compileExternal`). A longer one of several UTF-8 lengths (`.(?=.b)`,
-  `.(?=[éa]b)`), or one with a boundary (`a(?=b\b{g})`, any lookahead in
-  grapheme mode), needs full Unicode indexing.
+  `x(?=.*1)`), or one with a boundary, needs one position per character: it is
+  named `LAuni_` + a hash before the passes (`UnicodeLookaheadNamer`) and its
+  starts are found by a pipeline of its own with full Unicode indexing
+  (`unicodeIndexedStarts`: the MatchStarts goal of the asserted RE, over the
+  same basis, index and regions, with the lookaheads within it), spread back
+  by the index and moved to the first code units of the characters
+  (`FirstCodeUnits`), and read as a StartIndexed external of offset 1. The rest
+  of the RE stays UTF-8 indexed, so a property or class outside the lookahead
+  is computed on the UTF-8 basis, and only the lookahead's body is decoded (or
+  multiplexed). It applies only where a forward strategy finds the starts with
+  Unicode indexing (`unicodeIndexedLookahead`): a lookahead matched by
+  reversal (`中(?=.{0,3}x)`, whose pipeline may extend the text), a body with
+  a reference, or a lookahead of at most one character with a boundary
+  (`.(?=.\b{g})`) still needs full Unicode indexing for the whole RE.
 - **Boundaries** (`\b{g}`, `\b{w}`) are computed by a pipeline of their own
   for the UTF-8 index (`UnicodePropertyLogic`; `\b{w}`, whose rules look two
   characters ahead, filters to one position per character there and spreads
@@ -202,8 +214,18 @@ The UTF-8 indexed mode, where byte mode does not apply:
   (`CharacterSpans`), and the ends of a match marked at the next character
   (after a final boundary or one-character lookahead, `a\b`, `\w(?!x)`) are
   moved to the first code unit of that character before the fixed-length span
-  kernels count back from them (`nextCodeUnitEnds`). The span of an external
-  of one character is exact, whatever its UTF-8 length (`\w+`).
+  kernels count back from them, or the unique prefix strategy shifts them back
+  (`nextCodeUnitEnds`). The span of an external of one character is exact,
+  whatever its UTF-8 length (`\w+`). The unique prefix strategy keeps in place
+  an end at its own prefix (a match ending at the last code unit of a
+  zero-width suffix, `\p{L}$`), which the shift back would pass. A span
+  pipeline extends the text by the position after it where the client's
+  regions are followed by it (`followsPastText`, icgrep's lines), so that an
+  end after the last character of an unterminated line has a position. The
+  RE kernel marks a match ending at the next character at that character's
+  last code unit (`RE_Compiler::compileRE`), as its consumers read it, also
+  where the compiler leaves the marker at the first code unit (the `Start` of
+  `^\p{L}`).
 
 So `-UnicodeIndexing` alone usually gives the UTF-8 indexed mode, and
 `-UnicodeBasisMode` rules out the UTF-8 indexed mode, so the two together force
@@ -604,8 +626,11 @@ icgrep matches the alternation of the members, xlit the longest, possessively.
 
 ## 10. Known gaps
 
-- **UTF-8 indexed mode:** no lookaheads of more than one character of several
-  UTF-8 lengths (Pablo `Lookahead` counts code units), nor with boundaries;
+- **UTF-8 indexed mode:** lookaheads of more than one character of several
+  UTF-8 lengths (Pablo `Lookahead` counts code units), or with boundaries, are
+  matched by pipelines of their own with Unicode indexing, except those matched
+  by reversal, with references, or of one character with a boundary, which
+  need Unicode indexing throughout;
   spans that are not exact there (`é\w*`, whose unique prefix is not unique
   over code units, `[^ ]{3}`) fall back to full Unicode indexing; not used for
   MatchStarts or SearchReplace.
@@ -643,7 +668,10 @@ icgrep matches the alternation of the members, xlit the longest, possessively.
   multiplexed codes or 21 bits; one partition per pipeline or per RE, and split
   partitions; byte-mode multiplexing where `byteTestsWithinLimit` fails, only if
   measured to gain.
-- **Modes:** revisit the UTF-8 indexed default for MatchEnds and the "byte or
+- **Modes:** confine the other parts that need Unicode indexing to pipelines
+  of their own, as the `LAuni_` lookaheads are: lookaheads matched by
+  reversal (a nested pipeline whose text may be extended), the spans that are
+  not exact in the UTF-8 indexed mode, and back-references; revisit the UTF-8 indexed default for MatchEnds and the "byte or
   full Unicode only" rule for the code-unit goals once multiplexed indexing is
   cheap; the UTF-8 indexed mode for the new goals; `removeNullablePrefix` for
   MatchEnds.

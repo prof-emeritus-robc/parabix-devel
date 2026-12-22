@@ -555,7 +555,10 @@ void LongestSpan::generatePabloMethod() {
     PabloAST * pfxStrm = getInputStreamSet("pfxStrm")[0];
     PabloAST * endBack = getInputStreamSet("endBack")[0];
     PabloAST * matchEnd = getInputStreamSet("matchEnd")[0];
-    PabloAST * pfxStart = pb.createAnd(pb.createLookahead(pfxStrm, mPfxOffset), pb.createLookahead(endBack, mPfxOffset));
+    // (Lookahead reads input streams only.)
+    PabloAST * starting = pb.createLookahead(endBack, mPfxOffset);
+    if (mAtPrefix) starting = pb.createOr(starting, pb.createLookahead(getInputStreamSet("atPrefix")[0], mPfxOffset));
+    PabloAST * pfxStart = pb.createAnd(pb.createLookahead(pfxStrm, mPfxOffset), starting);
     PabloAST * longestEnd = pb.createAnd(matchEnd, pb.createNot(endBack));
     PabloAST * spans = nullptr;
     if (mEndOffset > 0) {
@@ -571,15 +574,22 @@ void LongestSpan::generatePabloMethod() {
     writeOutputStreamSet("spans", std::vector<PabloAST*>{spans});
 }
 
+static Bindings longestSpanInputs(unsigned pfxOffset, StreamSet * pfxStrm, StreamSet * endBack, StreamSet * matchEnd,
+                                  StreamSet * atPrefix) {
+    Bindings inputs{Binding{"pfxStrm", pfxStrm, FixedRate(1), LookAhead(pfxOffset)},
+                    Binding{"endBack", endBack, FixedRate(1), LookAhead(pfxOffset)},
+                    Binding{"matchEnd", matchEnd}};
+    if (atPrefix) inputs.emplace_back("atPrefix", atPrefix, FixedRate(1), LookAhead(pfxOffset));
+    return inputs;
+}
+
 LongestSpan::LongestSpan (LLVMTypeSystemInterface & ts, unsigned pfxOffset, unsigned endOffset, 
-    StreamSet * pfxStrm, StreamSet * endBack, StreamSet * matchEnd, StreamSet * spans)
-: PabloKernel(ts, "LongestSpan_" + std::to_string(pfxOffset) + ":" + std::to_string(endOffset),
+    StreamSet * pfxStrm, StreamSet * endBack, StreamSet * matchEnd, StreamSet * spans, StreamSet * atPrefix)
+: PabloKernel(ts, "LongestSpan_" + std::to_string(pfxOffset) + ":" + std::to_string(endOffset) + (atPrefix ? ":atPrefix" : ""),
 // inputs
-{Binding{"pfxStrm", pfxStrm, FixedRate(1), LookAhead(pfxOffset)},
- Binding{"endBack", endBack, FixedRate(1), LookAhead(pfxOffset)},
- Binding{"matchEnd", matchEnd}},
+longestSpanInputs(pfxOffset, pfxStrm, endBack, matchEnd, atPrefix),
 // output
-{Binding{"spans", spans}}), mPfxOffset(pfxOffset),  mEndOffset(endOffset) {
+{Binding{"spans", spans}}), mPfxOffset(pfxOffset),  mEndOffset(endOffset), mAtPrefix(atPrefix != nullptr) {
 
 }
 
@@ -1142,6 +1152,23 @@ bool hasBoundary(RE * re) {
     return finder.mFound;
 }
 
+// Whether a lookahead needs one position per character: one of more than one
+// character whose asserted RE has several UTF-8 lengths, or one with a
+// boundary (as of a character followed by a boundary, a(?=b\b{g}), or any
+// lookahead in grapheme mode).
+bool needsCharacterPositions(Assertion * a) {
+    RE * const asserted = a->getAsserted();
+    if (getLengthRange(asserted, &cc::Unicode).second > 1) {
+        const auto units = getLengthRange(asserted, &cc::UTF8);
+        if (units.first != units.second) return true;
+    }
+    return hasBoundary(asserted);
+}
+
+// Whether a lookahead that needs one position per character is matched, in
+// the UTF-8 indexed mode, by a pipeline of its own (see UnicodeLookaheadNamer).
+bool unicodeIndexedLookahead(Assertion * a);
+
 // The lookaheads that the UTF-8 indexed mode does not match: those of more
 // than one character whose asserted RE has several UTF-8 lengths.  One of a
 // single UTF-8 length is read with Pablo Lookahead over its code units (the
@@ -1150,16 +1177,12 @@ bool hasBoundary(RE * re) {
 struct UTF8IndexedLookaheads final : public RE_Inspector {
     UTF8IndexedLookaheads() : RE_Inspector(NameProcessingMode::ProcessDefinition, InspectionMode::IgnoreNonUnique) {}
     void inspectAssertion(Assertion * a) override {
-        if (a->getKind() == Assertion::Kind::LookAhead) {
-            RE * const asserted = a->getAsserted();
-            if (getLengthRange(asserted, &cc::Unicode).second > 1) {
-                const auto units = getLengthRange(asserted, &cc::UTF8);
-                if (units.first != units.second) mFound = true;
-            }
-            // A lookahead with a boundary (as of a character followed by a
-            // boundary, a(?=b\b{g}), or any lookahead in grapheme mode) is
-            // compiled with one position per character.
-            if (hasBoundary(asserted)) mFound = true;
+        if ((a->getKind() == Assertion::Kind::LookAhead) && needsCharacterPositions(a)) {
+            // Matched by a pipeline of its own with full Unicode indexing, if
+            // it can be (see UnicodeLookaheadNamer), with the lookaheads
+            // within it.
+            if (unicodeIndexedLookahead(a)) return;
+            mFound = true;
         }
         RE_Inspector::inspectAssertion(a);
     }
@@ -1751,14 +1774,30 @@ void RE_PipelineBuilder::ensurePrepared(RE *& re) {
                                  "(RE_ModeOptions::forceUnicodeIndexing)");
     }
     if (mode.indexAlphabet == &cc::UTF8) {
+        // A source of bytes whose regions are followed by the position after
+        // the text, which a span pipeline of the UTF-8 indexed mode needs (see
+        // matchSpanPipeline): the text is extended after transposition.
+        const bool extendBasis = !mTextExtended && matchStarts && mSourceContext.followsPastText && mExtendText &&
+                                 (source->getFieldWidth() == 8) && (mode.lengthAlphabet == &cc::Unicode);
         if ((source->getNumElements() == 1) &&
-            ((mode.lengthAlphabet == &cc::Unicode) || hasReference(re) || !byteTestsWithinLimit(re, mModeOptions.byteCClimit))) {
+            (extendBasis || (mode.lengthAlphabet == &cc::Unicode) || hasReference(re) || !byteTestsWithinLimit(re, mModeOptions.byteCClimit))) {
             StreamSet * basis = mPB.CreateStreamSet(8, 1);
             Selected_S2P(mPB, source, basis);
             source = basis;
             if (LLVM_UNLIKELY(codegen::EnableIllustrator)) {
                 mPB.captureBixNum("basis", basis);
             }
+        }
+        if (extendBasis && (source->getFieldWidth() == 1)) {
+            StreamSet * const extended = mPB.CreateStreamSet(source->getNumElements(), 1);
+            mPB.CreateKernelCall<ExtendByOne>(source, extended);
+            StreamSet * const starts = mPB.CreateStreamSet(1, 1);
+            mPB.CreateKernelCall<ExtendByOne>(matchStarts, starts);
+            mTextEnd = mPB.CreateStreamSet(1, 1);
+            mPB.CreateKernelCall<EndOfTextMark>(source, mTextEnd);
+            mTextExtended = true;
+            matchStarts = starts;
+            source = extended;
         }
         mCtxt.setCodeUnitContext(&cc::UTF8, source);
         if (matchStarts) {
@@ -2034,6 +2073,38 @@ protected:
     }
 };
 
+StreamSet * RE_PipelineBuilder::unicodeIndexedStarts(RE * re) {
+    if ((mCtxt.mCodeUnitAlphabet != &cc::UTF8) || (mU8Index == nullptr)) {
+        llvm::report_fatal_error("unicodeIndexedStarts: for the UTF-8 indexed mode only");
+    }
+    // The same text (as extended, if it is), basis, index and match regions:
+    // its positions are the characters of this one, so that its starts are
+    // spread back by the index.
+    RE_context context{&cc::UTF8, mCtxt.mCodeUnitStream, mFinalMatchStarts, mFinalMatchFollows};
+    RE_PipelineBuilder nested(mPB, context);
+    nested.setU8IndexHint(mU8Index);
+    RE_ModeOptions opts = mModeOptions;
+    opts.goal = RE_Goal::MatchStarts;
+    opts.forceUnicodeIndexing = true;
+    opts.reversal = false;  // (see UnicodeLookaheadNamer)
+    opts.partialSpans = false;
+    opts.spansComputed = false;
+    PreparedRE prepared;
+    prepared.re = re;
+    prepared.mode = RE_Mode{&cc::Unicode, &cc::Unicode};
+    prepared.options = opts;
+    StreamSet * const charStarts = mPB.CreateStreamSet(1);
+    nested.matchStartsPipeline(prepared, charStarts);
+    StreamSet * const atLast = mPB.CreateStreamSet(1);
+    SpreadByMask(mPB, mU8Index, charStarts, atLast);
+    StreamSet * const firsts = mPB.CreateStreamSet(1);
+    mPB.CreateKernelCall<FirstCodeUnits>(atLast, mU8Index, firsts);
+    if (LLVM_UNLIKELY(codegen::EnableIllustrator)) {
+        mPB.captureBitstream("unicodeIndexedStarts", firsts);
+    }
+    return firsts;
+}
+
 StreamSet * RE_PipelineBuilder::nextCodeUnitEnds(StreamSet * ends, unsigned offset) {
     if ((offset == 0) || (mCtxt.mIndexStream == nullptr) || (mCtxt.mCodeUnitAlphabet != &cc::UTF8)) return ends;
     StreamSet * const firsts = mPB.CreateStreamSet(1);
@@ -2062,7 +2133,9 @@ static void filteredRepetitionParts(const SpanPlan & plan, const cc::Alphabet * 
 // (The ends of the asserted RE are those of one RE kernel.)
 //   FilteredRepetition: (in place of reversal) P R{m,n} S with R filtered
 //                 (see filteredRepetitionStarts).
-enum class LookaheadStrategy {Reversal, FixedLength, UniquePrefix, Chain, FilteredRepetition};
+//   UnicodeIndexed: (the UTF-8 indexed mode) named for it (LAuni_, see
+//                 unicodeIndexedStarts).
+enum class LookaheadStrategy {Reversal, FixedLength, UniquePrefix, Chain, FilteredRepetition, UnicodeIndexed};
 
 struct LookaheadPlan {
     Name * name = nullptr;
@@ -2084,6 +2157,7 @@ static bool isLookaheadExternal(Name * n, const cc::Alphabet * lengthAlphabet) {
     Assertion * const a = dyn_cast_or_null<Assertion>(n->getDefinition());
     if ((a == nullptr) || (a->getKind() != Assertion::Kind::LookAhead)) return false;
     if (n->getFullName().compare(0, ReversedLookaheadPrefix.size(), ReversedLookaheadPrefix) == 0) return true;
+    if (n->getFullName().compare(0, UnicodeLookaheadPrefix.size(), UnicodeLookaheadPrefix) == 0) return true;
     return getLengthRange(a->getAsserted(), lengthAlphabet).second > 0;
 }
 
@@ -2099,6 +2173,12 @@ static LookaheadPlan planLookaheadDefinition(Name * n, const cc::Alphabet * leng
     const auto & r = plan.length;
     const std::string lengths = std::to_string(r.first) + " to " +
                                 ((r.second == INT_MAX) ? std::string("unbounded") : std::to_string(r.second));
+    if (n->getFullName().compare(0, UnicodeLookaheadPrefix.size(), UnicodeLookaheadPrefix) == 0) {
+        plan.strategy = LookaheadStrategy::UnicodeIndexed;
+        plan.rejected.push_back("the UTF-8 indexed mode: one position per character is needed "
+                                "(of lengths " + lengths + " in characters, see UnicodeLookaheadNamer)");
+        return plan;
+    }
     if (n->getFullName().compare(0, ReversedLookaheadPrefix.size(), ReversedLookaheadPrefix) == 0) {
         plan.strategy = LookaheadStrategy::Reversal;
         plan.rejected.push_back("fixed length: of lengths " + lengths);
@@ -2269,6 +2349,14 @@ void RE_PipelineBuilder::compileExternal(Name * n) {
     }
     const bool lookahead = (ext.strategy == ExternalStrategy::Lookahead);
     const LookaheadPlan & plan = ext.lookahead;
+    if (lookahead && (plan.strategy == LookaheadStrategy::UnicodeIndexed)) {
+        // A lookahead of the UTF-8 indexed mode that needs one position per
+        // character: the starts of the matches of its asserted RE, at the
+        // first code units of their first characters.
+        StreamSet * const starts = unicodeIndexedStarts(plan.asserted);
+        addExternal(name, ExternalStream{ExternalStreamKind::StartIndexed, 1, plan.length, starts, plan.negated});
+        return;
+    }
     if (lookahead && (plan.strategy == LookaheadStrategy::Reversal)) {
         // A lookahead matched by reversal (see ReversedLookaheadNamer): the
         // starts of the matches of its asserted RE, at their first characters.
@@ -2938,6 +3026,7 @@ static const char * lookaheadStrategyName(LookaheadStrategy s) {
         case LookaheadStrategy::UniquePrefix: return "a unique prefix";
         case LookaheadStrategy::Chain: return "a lookahead chain";
         case LookaheadStrategy::FilteredRepetition: return "a filtered repetition";
+        case LookaheadStrategy::UnicodeIndexed: return "with full Unicode indexing, by a pipeline of its own";
     }
     return "";
 }
@@ -3222,7 +3311,7 @@ StreamSet * RE_PipelineBuilder::chainMatchStarts(const std::vector<LookaheadSegm
     return H;
 }
 
-StreamSet * RE_PipelineBuilder::uniquePrefixEndsBack(StreamSet * prefix, StreamSet * ends) {
+StreamSet * RE_PipelineBuilder::uniquePrefixEndsBack(StreamSet * prefix, StreamSet * ends, StreamSet * moved) {
     // An indexed shift back over the positions of the prefix and the ends moves
     // each end to the position of the preceding prefix (or end).
     StreamSet * mask = mPB.CreateStreamSet(1);
@@ -3237,7 +3326,7 @@ StreamSet * RE_PipelineBuilder::uniquePrefixEndsBack(StreamSet * prefix, StreamS
         mask = bounded;
     }
     StreamSet * const endsBack = mPB.CreateStreamSet(1);
-    mPB.CreateKernelCall<IndexedShiftBack>(mask, ends, endsBack);
+    mPB.CreateKernelCall<IndexedShiftBack>(mask, moved ? moved : ends, endsBack);
     return endsBack;
 }
 
@@ -3366,6 +3455,13 @@ protected:
 void RE_PipelineBuilder::matchSpanPipeline(const PreparedRE & prepared, StreamSet * matches, StreamSet * spans) {
     usePrepared(prepared);
     RE * re = prepared.re;
+    // In the UTF-8 indexed mode, the ends after the matches (at the next
+    // characters) of a match at the end of the text are at the position after
+    // it, which the text then needs (with Unicode indexing, the index of the
+    // characters has it).
+    if (mHaveMode && (mMode.lengthAlphabet == &cc::Unicode) && (mMode.indexAlphabet == &cc::UTF8)) {
+        mExtendText = true;
+    }
     ensurePrepared(re);
     mRE = applyModePasses(re, RE_Goal::MatchSpans);
     mRE = processReferences(mRE);
@@ -3625,14 +3721,38 @@ void RE_PipelineBuilder::uniquePrefixSpans(const SpanPlan & plan, StreamSet * sp
     const auto pfxOffset = fp->second.offset;
     RE * const split = plan.split;
     prepareExternals(split);
-    StreamSet * const matchEnd = mPB.CreateStreamSet(1);
+    StreamSet * matchEnd = mPB.CreateStreamSet(1);
     compileMatchEnds(plan.ends, matchEnd);
-    StreamSet * const endBack = uniquePrefixEndsBack(pfxStrm, matchEnd);
+    const unsigned endOffset = grepOffset(split, mCtxt.mIndexStream != nullptr);
+    StreamSet * endBack = nullptr;
+    StreamSet * atPrefix = nullptr;
+    if ((endOffset == 0) && (mCtxt.mIndexStream != nullptr)) {
+        // With an index, ends at the last code units of the matches, after a
+        // suffix that may be zero-width (as of \p{L}$, or a lookahead read as
+        // an external), may be at their own prefixes (the prefix is unique),
+        // which the shift back (to the position before) would pass: they are
+        // kept in place, and the others shifted.  (Not the ends moved to the
+        // next code units: the text may have no position after its last.)
+        atPrefix = mPB.CreateStreamSet(1);
+        AndCombine(mPB, matchEnd, pfxStrm, atPrefix);
+        StreamSet * const others = mPB.CreateStreamSet(1);
+        XorCombine(mPB, matchEnd, atPrefix, others);
+        endBack = uniquePrefixEndsBack(pfxStrm, matchEnd, others);
+    } else {
+        // Ends after the matches, at the next characters, are at their first
+        // code units (see nextCodeUnitEnds): an end at the last code unit of
+        // a character of several code units that begins the next match would
+        // be past the prefix of that match.
+        matchEnd = nextCodeUnitEnds(matchEnd, endOffset);
+        endBack = uniquePrefixEndsBack(pfxStrm, matchEnd);
+    }
     if (LLVM_UNLIKELY(codegen::EnableIllustrator)) {
         mPB.captureBitstream("pfxStrm", pfxStrm);
         mPB.captureBitstream("endBack", endBack);
+        mPB.captureBitstream("matchEnd", matchEnd);
+        if (atPrefix) mPB.captureBitstream("endsAtPrefix", atPrefix);
     }
-    mPB.CreateKernelCall<LongestSpan>(pfxLgth + pfxOffset - 1, grepOffset(split, mCtxt.mIndexStream != nullptr), pfxStrm, endBack, matchEnd, spans);
+    mPB.CreateKernelCall<LongestSpan>(pfxLgth + pfxOffset - 1, endOffset, pfxStrm, endBack, matchEnd, spans, atPrefix);
 }
 
 void RE_PipelineBuilder::filteredRepetitionStarts(const SpanPlan & plan, StreamSet * starts) {
@@ -5438,6 +5558,33 @@ struct ReversedLookaheadNamer final : public NameIntroduction {
 std::vector<PreconditionFailure> forwardFailures(RE * re, const cc::Alphabet * lengthAlphabet,
                                                  const cc::Alphabet * codeUnitAlphabet);
 
+// In the UTF-8 indexed mode, the lookaheads that need one position per
+// character (needsCharacterPositions), of more than one character (one of a
+// single character is compiled in place, see re::grepOffset), whose starts a
+// forward strategy finds with full Unicode indexing (not reversal, which may
+// extend the text of its pipeline), named UnicodeLookaheadPrefix + a hash,
+// with the lookahead as its definition, before the passes: the external is
+// computed by RE_PipelineBuilder::unicodeIndexedStarts, and the main RE stays
+// in the UTF-8 indexed mode.  Lookaheads within them are left to that
+// pipeline.
+bool unicodeIndexedLookahead(Assertion * a) {
+    if ((a->getKind() != Assertion::Kind::LookAhead) || !needsCharacterPositions(a)) return false;
+    if (getLengthRange(a->getAsserted(), &cc::Unicode).second <= 1) return false;
+    if (hasReference(a->getAsserted())) return false;
+    QuietREPrinting quiet;
+    return forwardFailures(a, &cc::Unicode, &cc::Unicode).empty();
+}
+
+struct UnicodeLookaheadNamer final : public NameIntroduction {
+    UnicodeLookaheadNamer() : NameIntroduction("UnicodeLookaheadNamer") {}
+    RE * transformAssertion(Assertion * a) override {
+        if (unicodeIndexedLookahead(a)) {
+            return createName(UnicodeLookaheadPrefix + kernel::Kernel::getStringHash(Printer_RE::PrintRE(a)), a);
+        }
+        return RE_Transformer::transformAssertion(a);
+    }
+};
+
 // The lookbehinds of an RE whose starts are found by reversal (see
 // RE_PipelineBuilder::reversedStarts) that are matched forward, as externals
 // of the backward pass.  In the reversed RE, a lookbehind (?<=B) is the
@@ -5536,6 +5683,12 @@ RE * ModeTransformation::transform(RE * re, RE_Goal goal) {
     // computed without them.
     mSource = re;
     if (goal == RE_Goal::SearchReplace) re = removeUnneededCaptures(re);
+    // In the UTF-8 indexed mode, lookaheads that need one position per
+    // character are named first, and matched by pipelines of their own.
+    if ((mLengthAlphabet == &cc::Unicode) && (mCodeUnitAlphabet == &cc::UTF8)) {
+        UnicodeLookaheadNamer ULA;
+        re = ULA.transformRE(re);
+    }
     // Lookaheads without a forward strategy, matched by reversal, are named
     // before the passes, which leave the names as they are.
     if (mAllowReversal) {

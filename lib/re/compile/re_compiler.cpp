@@ -1271,7 +1271,15 @@ void RE_Compiler::addPrecompiled(std::string precompiledName, ExternalStream pre
 Marker RE_Compiler::compileRE(RE * const re) {
     pablo::PabloBuilder mPB(mEntryScope);
     RE_Block_Compiler blockCompiler(*this, mPB);
-    return blockCompiler.process(re, Marker(mIndexStream, Position::AtNextChar));
+    Marker m = blockCompiler.process(re, Marker(mIndexStream, Position::AtNextChar));
+    if (mIndexingAlphabet && (m.position() == Position::AtNextCodeUnit)) {
+        // With an index, a match ending at the next character (of offset 1,
+        // see re::grepOffset) is marked at its last code unit, as the
+        // consumers of the matches and of externals read it (a marker at
+        // the first code unit, as of the Start of ^\p{L}, is moved there).
+        return Marker(ScanToIndex(m.stream(), mIndexStream, mPB), Position::AtNextChar);
+    }
+    return m;
 }
 
 Marker RE_Compiler::compileRE(RE * const re, Marker initialMarkers) {

@@ -16,17 +16,20 @@ import tempfile
 from concurrent.futures import ThreadPoolExecutor
 
 # More than 256 single-character CCs (codes of more than 8 streams), in a
-# lookahead by reversal (with full Unicode indexing).
+# lookahead (matched with full Unicode indexing, by a pipeline of its own:
+# its decision is reported, the rest of the RE is UTF-8 indexed).
 WIDE = "x(?=(?:" + "|".join(f"\\x{{{0x100 + 2 * i:X}}}\\x{{{0x1000 + 2 * i:X}}}" for i in range(300)) + ")+d)"
 
 # (pattern, flags, a part of the decision reported)
 CASES = [
-    ("x(?=(?:ab|c)+d)", ["--re-multiplex=auto"], "Multiplexed: 6 codes, 3 streams"),
+    ("x(?=(?:ab|c)+d)", ["--re-multiplex=auto"], "Multiplexed: 5 codes, 3 streams"),
     ("x(?=(?:ab|c)+d)", ["--re-multiplex=auto", "--multiplexed-stream-limit=2"],
      "Not multiplexed: its codes need 3 streams, more than 2"),
     ("x(?=(?:ab|c)+d)", ["--re-multiplex=off"], "Not multiplexed: multiplexing is off"),
     ("(a)(?=[^q]*q)\\1", ["--re-multiplex=auto"], "Not multiplexed: the reference"),
-    ("\\p{Greek}x(?=(?:ab|c)+d)", ["--re-multiplex=auto"], "Not multiplexed: the property"),
+    ("x(?=(?:\\p{Greek}b|c)+d)", ["--re-multiplex=auto"], "Not multiplexed: the property"),
+    # The property is outside the lookahead, in the UTF-8 indexed RE.
+    ("\\p{Greek}x(?=(?:ab|c)+d)", ["--re-multiplex=auto"], "Multiplexed: 5 codes, 3 streams"),
     (WIDE, ["--re-multiplex=auto"], "Not multiplexed: its codes need 10 streams, more than 8"),
     (WIDE, ["--re-multiplex=force"], "Multiplexed: "),
 ]

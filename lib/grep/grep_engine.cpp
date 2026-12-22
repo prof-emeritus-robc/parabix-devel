@@ -973,7 +973,13 @@ void EmitMatchesEngine::grepPipeline(kernel::PipelineBuilder & P, StreamSet * By
         return;
     }
     grepPrologue(P, ByteStream);
-    RE_PipelineBuilder RE_PB(P, RE_context{&cc::UTF8, mSource, mMatchStarts, mLineBreakStream});
+    // The line breaks are made with UnterminatedLineAtEOF::Add1: an
+    // unterminated last line is followed by the position after the text, at
+    // which the spans of the UTF-8 indexed mode may end (see
+    // RE_PipelineBuilder::matchSpanPipeline).
+    RE_context context{&cc::UTF8, mSource, mMatchStarts, mLineBreakStream};
+    context.followsPastText = true;
+    RE_PipelineBuilder RE_PB(P, context);
     if (mU8index) {
         RE_PB.setU8IndexHint(mU8index);
     } else {

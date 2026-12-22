@@ -40,6 +40,13 @@ const std::string LookaheadChainPrefix = "LAchain_";
     are named with this prefix, before the other passes. */
 const std::string ReversedLookaheadPrefix = "LArev_";
 
+/*  Lookaheads of the UTF-8 indexed mode whose starts need one position per
+    character (of more than one character, of several UTF-8 lengths or with a
+    boundary) are named with this prefix, before the other passes, and
+    computed by a pipeline of their own with full Unicode indexing (see
+    RE_PipelineBuilder::unicodeIndexedStarts). */
+const std::string UnicodeLookaheadPrefix = "LAuni_";
+
 /*  Lookbehinds of an RE matched by reversal that are matched forward, as
     externals of the backward pass (see RE_PipelineBuilder::reversedStarts),
     are named with this prefix. */

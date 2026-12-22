@@ -493,16 +493,21 @@ protected:
     unsigned mOffset;
 };
 
+// The spans of the matches of an RE with a unique prefix (see
+// RE_PipelineBuilder::uniquePrefixSpans).  If given, atPrefix marks the ends
+// (of offset 0) at their own prefixes (after a zero-width suffix), which are
+// not shifted back, and endBack the shifts of the other ends.
 class LongestSpan : public pablo::PabloKernel {
 public:
     LongestSpan(LLVMTypeSystemInterface & ts, unsigned pfxOffset, unsigned endOffset, 
                 kernel::StreamSet * pfxStrm, kernel:: StreamSet * endBack, kernel::StreamSet * matchEnd,
-                kernel::StreamSet * spans);
+                kernel::StreamSet * spans, kernel::StreamSet * atPrefix = nullptr);
 protected:
     void generatePabloMethod() override;
 private:
     unsigned mPfxOffset;
     unsigned mEndOffset;
+    bool mAtPrefix;
 };
 
 //
@@ -977,6 +982,12 @@ protected:
     // reversed in place (kernel::RegionReversal, with the region follows and
     // the characters the RE cannot match as barriers), reversed back.
     void reversedStarts(re::RE * re, kernel::StreamSet * starts);
+    // In the UTF-8 indexed mode, the starts of the matches of an RE (the body
+    // of a lookahead named UnicodeLookaheadPrefix) computed by a pipeline of
+    // its own with full Unicode indexing, over the same UTF-8 basis, index
+    // and match regions, and moved to the first code units of the characters
+    // that begin the matches (read as a StartIndexed external of offset 1).
+    kernel::StreamSet * unicodeIndexedStarts(re::RE * re);
     // The barriers of the regions of a reversal for the matches of an RE:
     // the region follows, and the characters that the RE (including its
     // assertions) cannot match.
@@ -1053,8 +1064,10 @@ protected:
     // For the matches of an RE Seq[P, S] with a named unique prefix P (see
     // matchStartPipeline), marked at their ends: the ends shifted back to the
     // preceding position of P or of an end.  Marked at a match of P, it
-    // identifies those that begin matches of the RE.
-    kernel::StreamSet * uniquePrefixEndsBack(kernel::StreamSet * prefix, kernel::StreamSet * ends);
+    // identifies those that begin matches of the RE.  If given, only the ends
+    // of moved (a subset of the ends) are shifted.
+    kernel::StreamSet * uniquePrefixEndsBack(kernel::StreamSet * prefix, kernel::StreamSet * ends,
+                                             kernel::StreamSet * moved = nullptr);
     // In the UTF-8 indexed mode, the ends of matches marked at the next
     // character (offset 1, see re::grepOffset), at its last code unit, moved
     // to its first code unit, where the offset is one code unit, as the span

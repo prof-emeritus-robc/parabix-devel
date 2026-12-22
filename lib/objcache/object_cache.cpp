@@ -346,6 +346,19 @@ ParabixObjectCache::LoadResult ParabixObjectCache::lookupCachedObjectFileIn(cons
         if (LLVM_LIKELY(loadedFile)) {
 
             std::unique_ptr<Module> H{std::move(*loadedFile)};
+            // An entry not used (of another signature, compiled at lower levels, without
+            // its object, ...) leaves the named struct types of its module in C, the
+            // context in which the kernel is then compiled, which finds its state types
+            // by name (Kernel::constructStateTypes): those of the entry (of the levels it
+            // was compiled at) would be taken for its own.  The parse created all of the
+            // module's identified types (the reader renames a type whose name is taken),
+            // so their names are released.
+            struct TypeNameRelease {
+                Module * module;
+                ~TypeNameRelease() {
+                    if (module) for (StructType * t : module->getIdentifiedStructTypes()) t->setName("");
+                }
+            } release{H.get()};
 
             if (LLVM_UNLIKELY(kernel->hasSignature())) {
                 const MDString * const sig = kernel::Kernel::readSignatureFromModule(H.get());
@@ -425,6 +438,7 @@ ParabixObjectCache::LoadResult ParabixObjectCache::lookupCachedObjectFileIn(cons
                     }
                 }
 
+                release.module = nullptr;
                 return std::make_pair(std::move(obj), std::move(H));
             }
         } else if (LLVM_UNLIKELY(codegen::TraceObjectCache)) {

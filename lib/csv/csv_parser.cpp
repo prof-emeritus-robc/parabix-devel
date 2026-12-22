@@ -293,7 +293,7 @@ protected:
         std::vector<PabloAST *> csvMarks = getInputStreamSet("csvCCs");
         PabloAST * fieldEnds = pb.createOr3(pb.createLookahead(csvMarks[markComma], mDelimiterLength),
                                             pb.createLookahead(csvMarks[markCR], 1), pb.createLookahead(csvMarks[markLF], 1));
-        PabloAST * closeEnds = pb.createOr(fieldEnds, pb.createLookahead(getInputStreamVar("goodStarts"), 1));
+        PabloAST * closeEnds = pb.createOr(fieldEnds, pb.createLookahead(goodStarts, 1));
         writeOutputStreamSet("outerSpaces", std::vector<PabloAST *>{outer});
         writeOutputStreamSet("fieldCloses", std::vector<PabloAST *>{pb.createAnd(closes, closeEnds)});
     }

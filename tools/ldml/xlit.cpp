@@ -1850,7 +1850,12 @@ static std::string printRanges(const UCD::UnicodeSet & set) {
 }
 
 static void printBeforeContextNotes(const ldml::TransformStep & step);
-static bool engineSearchReplace(const ldml::TransformStep & step, PreparedSearchReplace * sr = nullptr, std::string * reason = nullptr);
+//  The source a group is applied to by the engine's search and replace (see
+//  engineSearchReplace): the codepoints (Unicode mode), or the UTF-8 code
+//  units, outside a filter or within one (a text mask).
+enum class EngineSource {Unicode, UTF8, UTF8Masked};
+static bool engineSearchReplace(const ldml::TransformStep & step, PreparedSearchReplace * sr = nullptr, std::string * reason = nullptr,
+                                EngineSource source = EngineSource::Unicode);
 
 //  The plan of a transform: its problems, filter and steps.  With a choice
 //  of plans for its segments (see TransformAnalyzer::ShapeChoice, with
@@ -1936,7 +1941,14 @@ static void printPlan(const std::string & label, const TransformAnalysis & a,
                      << step.stringRules.size() << " string rules\n";
         std::string notByEngine;
         if (engineSearchReplace(step, nullptr, &notByEngine)) {
-            toolio::out() << "    applied by the search and replace of the regular expression engine (where no filter applies)\n";
+            //  (In UTF-8 mode, where neither a character map nor DivCode
+            //  applies, see UTF8PipelineBuilder::conversionGroup.)
+            std::string utf8;
+            const bool own = engineSearchReplace(step, nullptr, nullptr, EngineSource::UTF8);
+            const bool masked = engineSearchReplace(step, nullptr, nullptr, EngineSource::UTF8Masked);
+            utf8 = own ? (masked ? "; in UTF-8 mode, within filters too" : "; in UTF-8 mode, outside filters") : "; not in UTF-8 mode";
+            toolio::out() << "    applied by the search and replace of the regular expression engine (in Unicode mode, where no "
+                             "filter applies" << utf8 << ")\n";
         } else if (!notByEngine.empty()) {
             toolio::out() << "    not applied by the search and replace of the regular expression engine: " << notByEngine << "\n";
         }
@@ -4898,7 +4910,8 @@ static void captureContextProblems(const ldml::TransformStep & step, std::vector
 //  kernels.  The search and replace of the rule, if sr is given; for a group
 //  of a single rule that is not applied by the engine, the reason, if reason
 //  is given.
-static bool engineSearchReplace(const ldml::TransformStep & step, PreparedSearchReplace * sr, std::string * reason) {
+static bool engineSearchReplace(const ldml::TransformStep & step, PreparedSearchReplace * sr, std::string * reason,
+                                EngineSource source) {
     if (DisableEngineSearchReplace) return false;
     if (!step.subgroups.empty() || !step.insertions.empty() || !step.deferred.empty() || !step.copyCaptures.empty()) return false;
     if (step.stringRules.size() + step.captureReplacements.size() != 1) return false;
@@ -4955,12 +4968,41 @@ static bool engineSearchReplace(const ldml::TransformStep & step, PreparedSearch
         items.push_back(re::makeLookAheadAssertion(
             ldml::possessiveContext(ldml::expandedContext(engineAfter, none, DeletionMark), true)));
     }
+    //  On the codepoints, the mode does not matter (full Unicode indexing).
+    //  On the UTF-8 code units, the mode the engine chooses (byte mode, the
+    //  UTF-8 indexed mode or full Unicode indexing), or full Unicode indexing
+    //  where the engine does not accept it otherwise; within a filter, byte
+    //  mode or full Unicode indexing, as the engine accepts a text mask (see
+    //  textMaskFailures).
     RE_ModeOptions opts;
     opts.forceUnicodeIndexing = true;
     opts.reversal = false;      //  (see engineOptions)
-    PreparedSearchReplace prepared = prepareSearchReplace(re::makeSeq(items.begin(), items.end()),
-                                                          re::makeSeq(result.begin(), result.end()), opts);
-    const std::vector<PreconditionFailure> failures = checkPreconditions(prepared, &cc::Unicode);
+    re::RE * const search = re::makeSeq(items.begin(), items.end());
+    re::RE * const replacement = re::makeSeq(result.begin(), result.end());
+    PreparedSearchReplace prepared = prepareSearchReplace(search, replacement, opts);
+    const cc::Alphabet * encoding = &cc::Unicode;
+    if (source != EngineSource::Unicode) {
+        encoding = &cc::UTF8;
+        opts.forceUnicodeIndexing = false;
+        PreparedSearchReplace own = prepareSearchReplace(search, replacement, opts);
+        const bool byteMode = (own.search.mode.lengthAlphabet == &cc::UTF8);
+        const bool accepted = (source == EngineSource::UTF8Masked)
+                              ? (byteMode && textMaskFailures(own).empty())
+                              : ((own.search.mode.indexAlphabet == &cc::Unicode) || checkPreconditions(own, &cc::UTF8).empty());
+        if (accepted) prepared = own;
+    }
+    std::vector<PreconditionFailure> failures = checkPreconditions(prepared, encoding);
+    if (source == EngineSource::UTF8Masked) {
+        for (PreconditionFailure & f : textMaskFailures(prepared)) failures.push_back(std::move(f));
+        //  (Within a filter, the text boundary [$] is the boundary of the
+        //  filter's run, which a text mask does not give; within the regions,
+        //  the end of an unterminated last region is after the text, which
+        //  the edges of the regions do not mark.)
+        if (re::hasAnchorAnywhere(search)) {
+            failures.push_back(PreconditionFailure{re::RE_Goal::SearchReplace, search,
+                                                   "a text boundary, within a filter or the regions"});
+        }
+    }
     if (!failures.empty()) {
         if (reason) {
             //  (The reasons, without the constructs, which may be long.)
@@ -17738,9 +17780,14 @@ static std::string utf8StepProblem(const ldml::TransformRegistry & registry, Tra
     if (utf8CharMap(step, map, why)) return "";
     //  (The hybrid bounds its contexts by the regions, as the fused kernels do.)
     const bool hybrid = HybridGroups && hybridProblem(step).empty();
-    if (bounded && !groupLineBound(step)) return hybrid ? "" : "a group whose contexts are bounded by the lines";
+    //  (A group of a single rule by the engine's search and replace, see
+    //  UTF8PipelineBuilder::conversionGroup: within a filter or the regions
+    //  too, as the step may be, its contexts bounded by the regions.)
+    const bool engine = engineSearchReplace(step, nullptr, nullptr, EngineSource::UTF8) &&
+                        engineSearchReplace(step, nullptr, nullptr, EngineSource::UTF8Masked);
+    if (bounded && !groupLineBound(step)) return (hybrid || engine) ? "" : "a group whose contexts are bounded by the lines";
     if (DivCodeGroups && divCodeApplies(utf8DivCodePlan(step))) return "";
-    if (hybrid) return "";
+    if (hybrid || engine) return "";
     //  (With --hybrid-groups, why the hybrid does not apply either.)
     return "a conversion group with " + why + (HybridGroups ? "; hybrid: " + hybridProblem(step) : std::string());
 }
@@ -18771,6 +18818,33 @@ StreamSet * UTF8PipelineBuilder::conversionGroup(const ldml::TransformStep & ste
         //  A group with string rules, by its DivCode plan on the UTF-8 code units.
         const ldml::DivCodePlan plan = marks ? ldml::DivCodePlan() : utf8DivCodePlan(step);
         if (marks || (mBounded && !groupLineBound(step)) || !DivCodeGroups || !divCodeApplies(plan)) {
+            //  A group of a single rule, by the search and replace of the
+            //  regular expression engine on the code units, as in Unicode mode
+            //  (RulePipelineBuilder::conversionGroup): not with blocking marks;
+            //  contexts bounded by the regions, by the engine's match regions
+            //  (as in utf8Applies); within a filter or the regions, with the
+            //  active mask as its text mask (the text of a match within it,
+            //  its contexts seeing the whole text, or the region), the masks
+            //  kept in step by its position map.
+            StreamSet * const mask = mMasks.active();
+            PreparedSearchReplace sr;
+            if (!marks && engineSearchReplace(step, &sr, nullptr, mask ? EngineSource::UTF8Masked : EngineSource::UTF8)) {
+                std::pair<StreamSet *, StreamSet *> regions{nullptr, nullptr};
+                if (mBounded && !groupLineBound(step)) regions = regionEdges();
+                RE_context context{&cc::UTF8, Basis, regions.first, regions.second};
+                context.textMask = mask;
+                RE_PipelineBuilder engine(mP, context);
+                StreamSet * const result = mP.CreateStreamSet(8);
+                if (mask) {
+                    PositionMap positions;
+                    engine.searchReplaceCodeUnitsPipeline(sr, result, &positions);
+                    mMasks.keepInStep(positions);
+                } else {
+                    engine.searchReplaceCodeUnitsPipeline(sr, result);
+                }
+                if (count && mGroupCounts && groupRules(step) > 0) mGroupCounts->push_back({groupRules(step), mP.getNumOfKernelCalls() - kernels});
+                return result;
+            }
             if (!HybridGroups || !hybridProblem(step).empty()) llvm::report_fatal_error(llvm::StringRef("xlit: not in UTF-8 mode: ") + reason);
             Basis = hybridGroup(step, Basis);
             if (count && mGroupCounts && groupRules(step) > 0) mGroupCounts->push_back({groupRules(step), mP.getNumOfKernelCalls() - kernels});

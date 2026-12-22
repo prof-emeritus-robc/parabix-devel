@@ -1170,6 +1170,13 @@ private:
     bool mTextExtended = false;
     // The position the text is extended by, if it is.
     kernel::StreamSet * mTextEnd = nullptr;
+    // With full Unicode indexing of a source of UTF-8 whose index is made
+    // with the line breaks (setLineBreakStream, UnterminatedLineAtEOF::Add1):
+    // the character the index adds after the text when its last line is
+    // unterminated (a U+0000 of the codepoints), which a search and replace
+    // drops, as it drops mTextEnd (see selectMatches).
+    kernel::StreamSet * mIndexEnd = nullptr;
+    bool mIndexExtended = false;
     // Extend the text without match regions in any case (see ensurePrepared).
     bool mExtendText = false;
     // The pipeline needs the codepoints of the text (the text of a

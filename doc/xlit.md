@@ -559,8 +559,15 @@ For each conversion group, the first plan that applies:
   the regular plan (with the class layer where its criterion holds).
 - **UTF-8 mode** (`UTF8PipelineBuilder`): the entity plan as a hybrid group
   (`entityHybridGroup`), a character map, DivCode (not for a group whose contexts
-  must be bounded by the regions), and the hybrid; a group none of them takes
-  puts its step in a Unicode segment.
+  must be bounded by the regions), the regular expression engine's search and
+  replace on the code units (not with blocking marks; contexts bounded by the
+  regions by the engine's match regions; within a filter or the regions, with
+  the active mask as its text mask, where the engine accepts it: byte mode or
+  full Unicode indexing, and no text boundary `[$]`, which there is the
+  boundary of a run or an unterminated last region; `EngineSource`), and
+  the hybrid; a group none of them takes puts its step in a Unicode segment.
+  The engine prepares a group in its own mode (byte mode, the UTF-8 indexed
+  mode, or full Unicode indexing, which references to captures need).
 
 Shape groups are chosen per segment, by kernel count, before any of these.
 

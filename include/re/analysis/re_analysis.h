@@ -188,6 +188,10 @@ bool hasEndAnchor(const RE * r);
 // Returns true if the given RE has at least one
 // alternative requiring a match to the end anchor "$".
 bool anyEndAnchor(const RE * r);
+
+// Whether the RE has Start or End anchors anywhere (including within
+// assertions and the definitions of names).
+bool hasAnchorAnywhere(const RE * re);
     
     
 // The offset of the match marker produced by RE_Block_Compiler after the last

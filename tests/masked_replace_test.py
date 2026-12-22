@@ -46,7 +46,7 @@ def text():
     lines = []
     for n in range(300):
         lines.append("".join(rnd.choice(ALPHABET) for _ in range(rnd.randint(0, 40))))
-    return "\n".join(lines) + "\n" + "abéxж|ab"      # no line feed at the end (but with -lines)
+    return "\n".join(lines) + "\n" + "abéxж|ab"      # no line feed at the end
 
 
 def reference(pattern, replacement, mask, data, lines):
@@ -67,10 +67,10 @@ def reference(pattern, replacement, mask, data, lines):
 
 def main():
     binary = sys.argv[1]
-    # (With -lines, the text ends with a line feed: with full Unicode indexing,
-    # the follow of an unterminated last line, after the text, is written as a
-    # character U+0000.)
-    texts = {False: text(), True: text() + "\n"}
+    # (With -lines, also a text ending with a line feed.  With full Unicode
+    # indexing, the index made with the line breaks has a character after an
+    # unterminated last line, once written as U+0000.)
+    texts = {False: text(), True: text()}
     failures = 0
     cases = 0
     with tempfile.TemporaryDirectory() as tmp:
@@ -81,8 +81,12 @@ def main():
                 f.write(data)
         for pattern, replacement in PATTERNS:
             for mask in MASKS:
-                for lines in (False, True):
-                    data, path = texts[lines], paths[lines]
+                for lines, terminated in ((False, False), (True, False), (True, True)):
+                    data = texts[lines] + ("\n" if terminated else "")
+                    path = paths[lines] + (".lf" if terminated else "")
+                    if terminated and not os.path.exists(path):
+                        with open(path, "w", encoding="utf-8") as f:
+                            f.write(data)
                     args = ["-e", pattern, "-r", replacement, "-mask", mask] + (["-lines"] if lines else [])
                     own = subprocess.run([binary] + args + [path], capture_output=True)
                     full = subprocess.run([binary, "-force-unicode-indexing"] + args + [path], capture_output=True)

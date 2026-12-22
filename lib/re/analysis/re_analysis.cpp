@@ -567,6 +567,32 @@ public:
     bool validateEnd(const End * e) override {return false;}
 };
 
+// Does the RE have Start or End anchors anywhere (including within
+// assertions and the definitions of names)?
+bool hasAnchorAnywhere(const RE * re) {
+    if (isa<Start>(re) || isa<End>(re)) return true;
+    if (const Seq * seq = dyn_cast<Seq>(re)) {
+        for (const RE * e : *seq) if (hasAnchorAnywhere(e)) return true;
+    } else if (const Alt * alt = dyn_cast<Alt>(re)) {
+        for (const RE * e : *alt) if (hasAnchorAnywhere(e)) return true;
+    } else if (const Rep * rep = dyn_cast<Rep>(re)) {
+        return hasAnchorAnywhere(rep->getRE());
+    } else if (const Assertion * a = dyn_cast<Assertion>(re)) {
+        return hasAnchorAnywhere(a->getAsserted());
+    } else if (const Diff * d = dyn_cast<Diff>(re)) {
+        return hasAnchorAnywhere(d->getLH()) || hasAnchorAnywhere(d->getRH());
+    } else if (const Intersect * x = dyn_cast<Intersect>(re)) {
+        return hasAnchorAnywhere(x->getLH()) || hasAnchorAnywhere(x->getRH());
+    } else if (const Capture * c = dyn_cast<Capture>(re)) {
+        return hasAnchorAnywhere(c->getCapturedRE());
+    } else if (const Group * g = dyn_cast<Group>(re)) {
+        return hasAnchorAnywhere(g->getRE());
+    } else if (const Name * n = dyn_cast<Name>(re)) {
+        return n->getDefinition() && hasAnchorAnywhere(n->getDefinition());
+    }
+    return false;
+}
+
 bool anyEndAnchor(const RE * re) {
     return !EndFreeValidator().validateRE(re);
 }

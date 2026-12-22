@@ -1706,31 +1706,6 @@ static bool hasEndAnywhere(const RE * re) {
     return false;
 }
 
-// Does the RE have Start or End anchors anywhere (including within
-// assertions and the definitions of names)?
-static bool hasAnchorAnywhere(const RE * re) {
-    if (isa<Start>(re) || isa<End>(re)) return true;
-    if (const Seq * seq = dyn_cast<Seq>(re)) {
-        for (const RE * e : *seq) if (hasAnchorAnywhere(e)) return true;
-    } else if (const Alt * alt = dyn_cast<Alt>(re)) {
-        for (const RE * e : *alt) if (hasAnchorAnywhere(e)) return true;
-    } else if (const Rep * rep = dyn_cast<Rep>(re)) {
-        return hasAnchorAnywhere(rep->getRE());
-    } else if (const Assertion * a = dyn_cast<Assertion>(re)) {
-        return hasAnchorAnywhere(a->getAsserted());
-    } else if (const Diff * d = dyn_cast<Diff>(re)) {
-        return hasAnchorAnywhere(d->getLH()) || hasAnchorAnywhere(d->getRH());
-    } else if (const re::Intersect * x = dyn_cast<re::Intersect>(re)) {
-        return hasAnchorAnywhere(x->getLH()) || hasAnchorAnywhere(x->getRH());
-    } else if (const Capture * c = dyn_cast<Capture>(re)) {
-        return hasAnchorAnywhere(c->getCapturedRE());
-    } else if (const Group * g = dyn_cast<Group>(re)) {
-        return hasAnchorAnywhere(g->getRE());
-    } else if (const Name * n = dyn_cast<Name>(re)) {
-        return n->getDefinition() && hasAnchorAnywhere(n->getDefinition());
-    }
-    return false;
-}
 
 namespace {
 // The bits of a code at the marked positions, and of the classes elsewhere.
@@ -1967,6 +1942,11 @@ void RE_PipelineBuilder::ensurePrepared(RE *& re) {
     if (LLVM_UNLIKELY(codegen::EnableIllustrator)) {
         mPB.captureBitstream("mU8index", mU8Index);
     }
+    // (An index made with the line breaks has the position after the text
+    // where the last line is unterminated, which a search and replace drops:
+    // see selectMatches.  Not where the text is extended, whose end is
+    // mTextEnd.)
+    mIndexExtended = (mLineBreakHint != nullptr) && (mU8IndexHint == nullptr) && !mTextExtended;
 
     // The code units: the codes of a multiplexed alphabet of the CCs of the
     // RE (including those of its assertions and the definitions of names),
@@ -7717,7 +7697,16 @@ RE_PipelineBuilder::SelectedMatches RE_PipelineBuilder::selectMatches(const Prep
     m.selected = mPB.CreateStreamSet(1);
     m.covered = mPB.CreateStreamSet(1);
     m.keep = mPB.CreateStreamSet(1);
-    StreamSet * const drop = mTextExtended ? mTextEnd : nullptr;
+    // (The character after an unterminated last line that the index made with
+    // the line breaks has, at the characters; made here, as a kernel whose
+    // output is not read breaks the pipeline.)
+    if (mIndexExtended && (mIndexEnd == nullptr)) {
+        StreamSet * const end = mPB.CreateStreamSet(1, 1);
+        mPB.CreateKernelCall<EndOfTextMark>(mSourceContext.source, end);
+        mIndexEnd = mPB.CreateStreamSet(1, 1);
+        FilterByMask(mPB, mU8Index, end, mIndexEnd);
+    }
+    StreamSet * const drop = mTextExtended ? mTextEnd : mIndexEnd;
     mPB.CreateKernelCall<LeftmostMatchSelection>(starts, ends, drop, m.selected, m.covered, m.keep);
 
     if (LLVM_UNLIKELY(codegen::EnableIllustrator)) {

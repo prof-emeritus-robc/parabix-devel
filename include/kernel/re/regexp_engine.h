@@ -852,23 +852,26 @@ public:
     void searchReplacePipeline(const PreparedSearchReplace & sr, kernel::StreamSet * output,
                                kernel::StreamSet * follows = nullptr, kernel::StreamSet * replaced = nullptr);
 
-    // The text with the matches replaced, as for searchReplacePipeline, but
-    // as the basis bits of the code units of the source (codeUnits: 8 streams
-    // for UTF-8, 21 for a source of Unicode codepoints, see RE_context).
-    // With positions, the changes from the positions of the source to those
-    // of the result are added to it (see kernel::PositionMap), by which the
-    // client keeps its other streams of the source in step: the position after
-    // the text if the engine extends it (outside the matches), the text the
-    // replacements insert (within the matches replaced: Inserted::In), and the
-    // positions deleted.  A stream of the client's that is 1 throughout every
-    // match replaced (as the mask of a filter the matches lie in) is 1 at the
-    // text inserted.  For a source of UTF-8 with full Unicode indexing, the
-    // matches are replaced in the codepoints decoded from it and the result
-    // encoded to UTF-8; positions are then those of the code units, given the
-    // same bit at every code unit of a character (the code units of a
-    // character are mapped to its final code unit, and the code units before
-    // the final one of a character of the result inserted with its bit).
-    void searchReplaceCodeUnitsPipeline(const PreparedSearchReplace & sr, kernel::StreamSet * codeUnits,
+    // The text with the matches replaced, as for searchReplacePipeline, in
+    // the form the client creates result in: the bytes of UTF-8 (<1 x i8>),
+    // the basis bits of UTF-8 (8 streams), or those of codepoints (21
+    // streams; not from a search on UTF-8 code units).  With positions, the
+    // changes from the positions of the source to those of the result are
+    // added to it (see kernel::PositionMap), by which the client keeps its
+    // other streams of the source in step: the position after the text if the
+    // engine extends it (outside the matches), the text the replacements
+    // insert (within the matches replaced: Inserted::In), and the positions
+    // deleted.  The text of a match may also be permuted within it (the
+    // references assembled by sorting or rearranging), so the client's streams
+    // must be constant over each match replaced (as the mask of a filter the
+    // matches lie in, which is then 1 at the text inserted).  Where the
+    // matches are replaced in codepoints (a source of codepoints, or one of
+    // UTF-8 with full Unicode indexing: the codepoints decoded from it, its
+    // code units mapped to its characters at their final code units, given the
+    // same bit at every code unit of a character) and the result is UTF-8,
+    // it is encoded, and the code units before the final one of each
+    // character of the result are inserted with its bit.
+    void searchReplaceCodeUnitsPipeline(const PreparedSearchReplace & sr, kernel::StreamSet * result,
                                         kernel::PositionMap * positions = nullptr);
 
     // The captures named (see re::capturesByName) in the matches replaced by
@@ -1130,17 +1133,21 @@ protected:
     // as the basis bits of the code units of the source (written to
     // result, if given), and, if requested, the region follows of the
     // result and those of the regions with a replacement, at the positions
-    // of the code units.  With bytes given, a strategy may write the result
-    // there as the bytes of UTF-8 instead, and return no text, with the
-    // follows at the positions of the bytes (rearrangeReferences).
+    // of the code units.  With result, the text in its form (see
+    // searchReplaceCodeUnitsPipeline: text is then result), and the follows at
+    // the positions of its units.
     struct ReplacedText {
         kernel::StreamSet * text = nullptr;
         kernel::StreamSet * follows = nullptr;
         kernel::StreamSet * replaced = nullptr;
     };
     ReplacedText replaceMatches(const PreparedSearchReplace & sr, bool follows, bool replaced,
-                                kernel::StreamSet * result, kernel::PositionMap * positions = nullptr,
-                                kernel::StreamSet * bytes = nullptr);
+                                kernel::StreamSet * result, kernel::PositionMap * positions = nullptr);
+    // The same, in the code units of the search (target: written where it is
+    // their basis bits, or where the rearrangement writes UTF-8; text, the
+    // code units otherwise).
+    ReplacedText replaceMatchesInCodeUnits(const PreparedSearchReplace & sr, bool follows, bool replaced,
+                                           kernel::StreamSet * target, kernel::PositionMap * positions);
     // The references of a replacement assembled by rearranging the captures
     // of each match as the regions of a record (n references, between the
     // n + 1 literal pieces; the capture of reference j is j in marks, and
@@ -1149,7 +1156,7 @@ protected:
     ReplacedText rearrangeReferences(const std::vector<std::u32string> & pieces, const std::vector<unsigned> & regionOrder,
                                      const SelectedMatches & m, kernel::StreamSet * marks, kernel::StreamSet * text,
                                      bool follows, bool replaced, kernel::StreamSet * result,
-                                     kernel::StreamSet * bytes);
+                                     kernel::StreamSet * utf8Out, kernel::PositionMap * positions);
     // The references of a replacement assembled by sorting each match (n
     // references, between the n + 1 literal pieces; capture[j], the capture
     // of reference j in marks, or -1 for the whole match), from the text of

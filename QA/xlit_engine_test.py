@@ -11,7 +11,9 @@
 #  (--disable-engine-search-replace), and that with the references assembled by
 #  rearranging the captures of each match (--capture-replace=rearrange, on the
 #  code points: 32-bit code units; references out of order, with a capture of
-#  multibyte characters).
+#  multibyte characters).  A rule under a filter (:: [^k] ;) is applied within
+#  the runs of the filter (re.sub of each run), with the changes to the
+#  positions kept for the mask of the filter (PositionMap).
 #
 #  xlit_engine_test.py <xlit binary> [--extended-testing]
 
@@ -25,13 +27,15 @@ from xlit_test_mode import EXTENDED
 
 TEXT = "abx cd abc. abcd #ab-1; #k-23; #-4; cdcd #ké-2;#é-5;\nx#a-9;\n"
 
-# (LDML rule, Python pattern, Python replacement template)
+# (LDML rule, Python pattern, Python replacement template[, character the filter
+# leaves out])
 CASES = [
     (r"([a-z]) } [^x] → $1 q ;", r"([a-z])(?!x)", r"\1q"),                 # a capture, adjacent matches
     (r"cd → ;", r"cd", r""),                                                 # a string rule, deleted
     (r"a { bc } [^a-z] → XY ;", r"(?<=a)bc(?![a-z])", r"XY"),               # a string rule with contexts
     (r"\# ([a-z]+) \- ([0-9]) \; → $1 \= $2 ;", r"#([a-z]+)-([0-9]);", r"\1=\2"),   # two captures
     (r"\# ([a-zé]+) \- ([0-9]) \; → $2 \= $1 ;", r"#([a-zé]+)-([0-9]);", r"\2=\1"),  # out of order
+    (r"\# ([a-zé]+) \- ([0-9]) \; → $2 \= $1 ;", r"#([a-zé]+)-([0-9]);", r"\2=\1", "k"),  # in a filter
 ]
 
 
@@ -43,18 +47,21 @@ def main():
         with open(text, "w", encoding="utf-8") as f:
             f.write(TEXT)
         argvs = []
-        for i, (rule, _, _) in enumerate(CASES):
+        for i, (rule, *rest) in enumerate(CASES):
             rules = os.path.join(tmp, "rules%d.txt" % i)
             with open(rules, "w", encoding="utf-8") as f:
-                f.write(rule + "\n")
+                f.write((":: [^%s] ;\n" % rest[2] if len(rest) > 2 else "") + rule + "\n")
             argvs.append([xlit, "--plan", "--capture-strings=0", "--rules-file=" + rules])
             argvs.append([xlit, "--capture-strings=0", "--rules-file=" + rules, text])
             argvs.append([xlit, "--capture-strings=0", "--disable-engine-search-replace", "--rules-file=" + rules, text])
             argvs.append([xlit, "--capture-strings=0", "--capture-replace=rearrange", "--rules-file=" + rules, text])
         runs = [subprocess.run(argv, capture_output=True) for argv in argvs]
-        for i, (rule, pattern, replacement) in enumerate(CASES):
+        for i, (rule, pattern, replacement, *excluded) in enumerate(CASES):
             plan, engine, kernels, rearranged = runs[4 * i: 4 * i + 4]
-            want = re.sub(pattern, replacement, TEXT)
+            if excluded:
+                want = excluded[0].join(re.sub(pattern, replacement, run) for run in TEXT.split(excluded[0]))
+            else:
+                want = re.sub(pattern, replacement, TEXT)
             if b"applied by the search and replace of the regular expression engine" not in plan.stdout:
                 failures += 1
                 print("FAIL %s: not planned for the engine\n%s" % (rule, plan.stdout.decode("utf-8", "replace")))

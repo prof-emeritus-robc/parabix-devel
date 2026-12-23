@@ -305,7 +305,7 @@ picked was such a bug). Check any new pass against all three modes.
 | **MatchEnds** | a mark at (or `grepOffset` after) the last code unit of every match | `matchSearchPipeline` |
 | **MatchSpans** | the union of the positions of all nonempty matches | `matchSpanPipeline` (icgrep `--colors`, `-o`) |
 | **MatchStarts** | a mark at the first code unit of every match (offset 0; the first character with Unicode indexing) | `matchStartsPipeline` |
-| **SearchReplace** | the text with the matches of a search pattern replaced | `prepareSearchReplace`, `searchReplacePipeline` (UTF-8 bytes), `searchReplaceCodeUnitsPipeline` (the source's code units), `captureSpansPipeline` (start, coverage and follow of named captures) |
+| **SearchReplace** | the text with the matches of a search pattern replaced | `prepareSearchReplace`, `searchReplacePipeline` (UTF-8 bytes), `searchReplaceCodeUnitsPipeline` (the result in the shape the client creates: UTF-8 bytes, or the basis bits of UTF-8 or of code points), `captureSpansPipeline` (start, coverage and follow of named captures) |
 
 The internal `StartIndexed` convention (start plus an offset along the index
 stream) stays for externals.
@@ -676,25 +676,27 @@ within others, and to the whole match (`SearchReplacePlan`).
   reference 0, piece 1, ..., the last piece. The kernel moves code units
   (bytes on UTF-8, `P2SKernel`; 32 bits with Unicode code units,
   `P2S21Kernel`) and writes the text outside the regions too, in place: a
-  record keeps its place and length, so no merge is needed. Where the bytes
-  of the result are wanted (icgrep: `searchReplacePipeline` passes its output
-  to `replaceMatches`, and no basis bits are returned), the kernel writes them
-  itself: on UTF-8 code units directly; with Unicode code units the kept text
-  is first encoded in UTF-8 (`U21_to_UTF8`, which also gives the masks of the
-  first and final bytes of the characters), the starts and follows of the
-  regions are spread to the first bytes of their characters, and the regions
-  are rearranged as bytes (a record keeps its length in bytes too); the
-  follows of the result are spread to the final bytes. Otherwise (xlit's
-  results) the code units are transposed back (`S2PKernel`, or `S2P_21Kernel`
-  from 32 bits).
+  record keeps its place and length, so no merge is needed. Where the result
+  is UTF-8 (its bytes, as icgrep's output, or its basis bits, as xlit's in
+  UTF-8 mode), the kernel writes the bytes itself: on UTF-8 code units
+  directly; with Unicode code units the kept text is first encoded in UTF-8
+  (`U21_to_UTF8`, which also gives the masks of the first and final bytes of
+  the characters), the starts and follows of the regions are spread to the
+  first bytes of their characters, and the regions are rearranged as bytes (a
+  record keeps its length in bytes too); the follows of the result, and the
+  changes to the positions, are at the final bytes. Basis bits are then one
+  `S2PKernel`; a result of code points is transposed back from 32 bits
+  (`S2P_21Kernel`). The position map records the pieces inserted (within the
+  matches) and the text deleted, as for sorting; the permutation within each
+  match is not recorded, so a client's stream must be constant over each
+  match (xlit's filter masks are: the matches lie within the filter).
   Without the deleted text, the follow of a region is the position after a run
   of the regions or the start of the region just after it (`RegionFollows`:
   regions are nonempty, and adjacent ones share a position, the follow of one
   and the start of the next), so no separator marks a region, and the text
   needs no code units wider than its own. The copies of sorting, and with them
   the n-fold expansion of each match, are not needed; the whole match, copies,
-  nested captures, captures that may be empty and a position map (xlit's
-  masks) fall back to sorting.
+  nested captures and captures that may be empty fall back to sorting.
 
 `--capture-replace` (`re::CaptureReplace`) chooses the strategy: `auto` (the
 default) the first of in place, rotation and sorting that applies; `sort`
@@ -710,9 +712,12 @@ the streams of the matches and the classes of its runs filtered to them and the
 boundaries spread back (`UTF8CharacterView`), so references no longer force
 full Unicode indexing (`prepareSearchReplace` forces it only for a walk back
 and for rotations, `utf8References`). In byte mode
-the basis bits are the result; with Unicode indexing the code points are encoded
-(or, with `searchReplaceCodeUnitsPipeline`, given as the source's code units:
-21-bit for xlit's code points, UTF-8 bytes otherwise). A **text mask** restricts the
+the basis bits are the result; with Unicode indexing the code points are encoded.
+`searchReplaceCodeUnitsPipeline` gives the result in the shape of the stream set
+the client creates (`replaceMatches`): UTF-8 bytes (`<1 x i8>`), the basis bits
+of UTF-8 (8 streams), or those of code points (21; not from a search on UTF-8
+code units); a result of UTF-8 from code points is encoded, its position map
+inserting the code units before the final one of each character with its bit. A **text mask** restricts the
 matches to positions within it while lookarounds see the whole text (xlit's
 filters, `RE_context::textMask`); not with starts by reversal or negative
 lookaheads of variable length (`textMaskFailures`). On a source of UTF-8 the

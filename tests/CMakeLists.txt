@@ -79,6 +79,13 @@ add_test(NAME local_carries_test
     WORKING_DIRECTORY ${CMAKE_CURRENT_SOURCE_DIR}
     COMMAND python3 ${CMAKE_CURRENT_SOURCE_DIR}/local_carries_test.py ${TEST_BIN_DIR}/local_carries)
 
+# A finite-state scan (BlockPrefixMaps, BlockEntryScan) checked with a reference
+parabix_add_executable(NAME state_scan SRC state_scan.cpp
+                       DEPS pablo.compiler kernel.basis kernel.io kernel.pipeline kernel.streamutils toolchain)
+add_test(NAME state_scan_test
+    WORKING_DIRECTORY ${CMAKE_CURRENT_SOURCE_DIR}
+    COMMAND python3 ${CMAKE_CURRENT_SOURCE_DIR}/state_scan_test.py ${TEST_BIN_DIR}/state_scan)
+
 # Clearing of a wide stream's output past its final produced item, checked with a reference
 parabix_add_executable(NAME unwritten_wide_output SRC unwritten_wide_output.cpp
                        DEPS kernel.io kernel.pipeline toolchain)

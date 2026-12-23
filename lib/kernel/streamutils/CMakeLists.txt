@@ -19,6 +19,7 @@ SRC
     run_replace.cpp
     sentinel.cpp
     sorting.cpp
+    state_scan.cpp
     stream_select.cpp
     stream_shift.cpp
     streams_merge.cpp

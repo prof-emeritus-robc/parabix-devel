@@ -94,8 +94,8 @@ static cl::opt<CaptureReplaceMode, true>
                                     clEnumValN(CaptureReplaceMode::Sort, "sort", "by sorting each match, wherever "
                                                "that applies"),
                                     clEnumValN(CaptureReplaceMode::Rearrange, "rearrange", "by rearranging the "
-                                               "captures of each match as the fields of a record, wherever that "
-                                               "applies")),
+                                               "captures of each match as the regions of a record, wherever "
+                                               "that applies")),
                          cl::cat(codegen::RE_EngineOptions));
 
 MultiplexMode Multiplexing;

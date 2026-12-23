@@ -663,25 +663,32 @@ within others, and to the whole match (`SearchReplacePlan`).
   does not support the search) the captures moved back are sorted too.
 - **rearranging each match** (`rearrangeReferences`, only with
   `--capture-replace=rearrange`, in every mode): references to distinct,
-  nonempty captures not within one another, in any order. Each selected match
-  becomes a record of DataRearrangementKernel (as in cutcsv): an empty field,
-  then the captures in their order in the text. A separator is inserted
-  before the start of each capture, for the piece before it in the
-  replacement, and a record separator before the follow of the last capture,
-  for the last piece; the rest of the match is deleted (`RearrangeLayout`,
-  `RearrangeUnits`). As the captures are nonempty, at most two separators
-  fall before one position (the record separator of a match, then the first
-  separator of the next). The records are extracted as code units of 32 bits
-  (`P2S21Kernel`; the code of a separator's piece, 0x100 + t on UTF-8 or
-  0x110000 + t with Unicode indexing, marks it) and rearranged to the order of
-  the references; the separators keep their places, so a record keeps its
-  length and is merged back where it was (`MergeByMask`). Each separator is
-  then replaced by its piece (`RearrangePieceCounts`, `RearrangePieces`). The
-  copies of sorting, and with them the n-fold expansion of each match, are
-  not needed; the whole match, copies, nested captures, captures that may be
-  empty and a position map (xlit's masks) fall back to sorting. (With 16-bit
-  code units on UTF-8, `P2S16Kernel` followed by `S2P_PabloKernel` corrupts
-  the text, hence 32 bits.)
+  nonempty captures not within one another, in any order. The capture of each
+  reference is a region of RegionRearrangementKernel (a copy of cutcsv's
+  DataRearrangementKernel, for regions marked by two bit streams, their starts
+  and their follows, rather than fields between separators), and the regions
+  of a match form a record. The pieces of the replacement are inserted with
+  the captures, within their regions: piece j before the start of the capture
+  of reference j, and the last piece after the end of the capture of the last
+  reference (before the piece of a capture starting there); the rest of the
+  match is deleted (`RegionLayout`, `RegionExpand`, one insertion pass). With
+  the regions put in the order of the references, a match reads piece 0,
+  reference 0, piece 1, ..., the last piece. The kernel moves code units
+  (bytes on UTF-8, `P2SKernel`; 32 bits with Unicode code units,
+  `P2S21Kernel`) and writes the text outside the regions too, in place: a
+  record keeps its place and length, so no merge is needed. On UTF-8 its bytes
+  are icgrep's output itself (`searchReplacePipeline` passes the output to
+  `replaceMatches`, and no basis bits are returned); otherwise they are
+  transposed back (`S2PKernel`, or `S2P_21Kernel` and then the UTF-8 encoding
+  of the code points).
+  Without the deleted text, the follow of a region is the position after a run
+  of the regions or the start of the region just after it (`RegionFollows`:
+  regions are nonempty, and adjacent ones share a position, the follow of one
+  and the start of the next), so no separator marks a region, and the text
+  needs no code units wider than its own. The copies of sorting, and with them
+  the n-fold expansion of each match, are not needed; the whole match, copies,
+  nested captures, captures that may be empty and a position map (xlit's
+  masks) fall back to sorting.
 
 `--capture-replace` (`re::CaptureReplace`) chooses the strategy: `auto` (the
 default) the first of in place, rotation and sorting that applies; `sort`

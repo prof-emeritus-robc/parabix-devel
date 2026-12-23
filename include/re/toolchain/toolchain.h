@@ -72,7 +72,8 @@ extern unsigned MultiplexedStreamLimit;
 // doc/re-modes.md §6): --capture-replace.  Auto (the default): in place, by
 // rotation, else by sorting each match; Sort: by sorting each match wherever
 // it applies; Rearrange: by rearranging the captures of each match as the
-// fields of a record (kernel::DataRearrangementKernel) wherever that applies.
+// regions of a record (kernel::RegionRearrangementKernel) wherever that
+// applies.
 // (Where the strategy chosen does not apply, as Auto.)
 enum class CaptureReplaceMode {Auto, Sort, Rearrange};
 extern CaptureReplaceMode CaptureReplace;

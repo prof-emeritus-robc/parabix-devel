@@ -1130,22 +1130,30 @@ protected:
     // as the basis bits of the code units of the source (written to
     // result, if given), and, if requested, the region follows of the
     // result and those of the regions with a replacement, at the positions
-    // of the code units.
+    // of the code units.  With bytes given (UTF-8 code units), a strategy
+    // may write the result there as bytes instead, and return no text
+    // (rearrangeReferences).
     struct ReplacedText {
         kernel::StreamSet * text = nullptr;
         kernel::StreamSet * follows = nullptr;
         kernel::StreamSet * replaced = nullptr;
     };
     ReplacedText replaceMatches(const PreparedSearchReplace & sr, bool follows, bool replaced,
-                                kernel::StreamSet * result, kernel::PositionMap * positions = nullptr);
+                                kernel::StreamSet * result, kernel::PositionMap * positions = nullptr,
+                                kernel::StreamSet * bytes = nullptr);
+    // The references of a replacement assembled by rearranging the captures
+    // of each match as the regions of a record (n references, between the
+    // n + 1 literal pieces; the capture of reference j is j in marks, and
+    // regionOrder[j] - 1 its rank in the text), from the text of the code
+    // units.
+    ReplacedText rearrangeReferences(const std::vector<std::u32string> & pieces, const std::vector<unsigned> & regionOrder,
+                                     const SelectedMatches & m, kernel::StreamSet * marks, kernel::StreamSet * text,
+                                     bool follows, bool replaced, kernel::StreamSet * result,
+                                     kernel::StreamSet * bytes);
     // The references of a replacement assembled by sorting each match (n
     // references, between the n + 1 literal pieces; capture[j], the capture
     // of reference j in marks, or -1 for the whole match), from the text of
     // the code units.
-    ReplacedText rearrangeReferences(const std::vector<std::u32string> & pieces, const std::vector<unsigned> & fieldOrder,
-                                     const std::vector<int> & textOrder, const SelectedMatches & m,
-                                     kernel::StreamSet * marks, kernel::StreamSet * text, bool follows, bool replaced,
-                                     kernel::StreamSet * result);
     ReplacedText sortReferences(const std::vector<std::u32string> & pieces, const std::vector<int> & capture,
                                 const SelectedMatches & m, kernel::StreamSet * marks, kernel::StreamSet * text,
                                 bool follows, bool replaced, kernel::StreamSet * result,

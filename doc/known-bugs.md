@@ -52,8 +52,9 @@ An entry is removed when its bug is fixed; the fixing commit says so.
   `P2SKernel`) differs from its input from byte 65 (any input of more than 64
   bytes; build23, Apple M3, 128-bit blocks), with a fresh object cache.
   `P2S16Kernel` is checked by `u8u16_test`. Found 2026-12-22 by the engine's
-  rearrangement of references, which uses 32-bit units for UTF-8 instead
-  (`P2S21Kernel`, `S2P_21Kernel`). *Last confirmed:* 2026-12-22, build23.
+  rearrangement of references (which then used 32-bit units for UTF-8; it
+  now moves bytes, `RegionRearrangementKernel`). *Last confirmed:* 2026-12-22,
+  build23.
 
 ## Pablo
 

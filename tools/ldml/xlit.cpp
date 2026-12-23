@@ -89,6 +89,7 @@
 #include <kernel/streamutils/pdep_kernel.h>
 #include <kernel/streamutils/position_map.h>
 #include <kernel/streamutils/sorting.h>
+#include <kernel/streamutils/state_scan.h>
 #include <kernel/streamutils/stream_shift.h>
 #include <kernel/streamutils/run_index.h>
 #include <kernel/streamutils/stream_select.h>
@@ -460,6 +461,22 @@ static cl::opt<bool> FusedLoopSplit("fused-loop-split",
     cl::desc("Split a correction kernel whose While loop has consumers into a loop kernel and a post kernel "
              "(default on; 0 for one kernel)"),
     cl::init(true), cl::cat(XlitStrategyOptions));
+//  A correction kernel as a loop kernel writing its state (FusedState::loopState)
+//  and a given-state kernel (FusedRulesConfig::loopPart 3) deciding every rule
+//  from it, with no While loop: a check of the given-state kernel, whose outputs
+//  must be those of the correction kernel.
+static cl::opt<bool> FusedLoopGivenState("fused-loop-given-state",
+    cl::desc("Apply a correction kernel's decisions in a given-state kernel from the state of a loop kernel (testing)"),
+    cl::init(false), cl::Hidden, cl::cat(XlitStrategyOptions));
+//  A correction kernel as a finite-state scan (the scan prototype, see
+//  ScanStates): a transition kernel (FusedRulesConfig::loopPart 4) giving the
+//  state after each position for each state before it, the scan of the
+//  transitions (kernel::BlockPrefixMaps, kernel::BlockEntryScan), the state
+//  decoded as a loop kernel gives it (ScanStateDecode), and the given-state
+//  kernel (loopPart 3) from it.
+static cl::opt<bool> FusedLoopScan("fused-loop-scan",
+    cl::desc("Apply an eligible correction kernel as a finite-state scan of its states (prototype)"),
+    cl::init(false), cl::Hidden, cl::cat(XlitStrategyOptions));
 //  In a correction kernel's While loop, the value of an item computed without
 //  the classes of converted subgroups whose outcomes cannot change it (see
 //  relevantClasses; doc/xlit.md §5.2).
@@ -5528,7 +5545,11 @@ struct FusedRulesConfig {
     //  than the consumers, see loopConsumers), writing the loop's state
     //  (FusedState::loopState, see LoopStateLayout); 2, the post kernel (the
     //  consumers' decisions, the subgroups' final decisions and their results),
-    //  reading it.
+    //  reading it; 3, a given-state kernel: the setup and the decisions of every
+    //  rule, once, from the state given (LoopState, as a loop kernel writes it),
+    //  and their results, with no While loop (see --fused-loop-given-state); 4, a
+    //  transition kernel: for each state before a position, the state after it
+    //  (see ScanStates, --fused-loop-scan), for a given-state kernel after the scan.
     unsigned loopPart = 0;
 };
 
@@ -6405,13 +6426,14 @@ static ConsumerOrder consumerOrder(const FusedRulesConfig & c, const LoopConsume
 //  text's length; 0: none, and no LocalCarries attribute is needed).  Other
 //  than a correction kernel, a kernel matches fixed sequences of sets (Advances
 //  only), unless a string rule deletes the run following its text (a
-//  MatchStar; not in a matching kernel).  A correction kernel: only a post kernel (see
-//  FusedRulesConfig::loopPart), with no While loop of its consumers and no
-//  selection of a rule overlapping itself (MatchStar).
+//  MatchStar; not in a matching kernel).  A correction kernel: only a post,
+//  given-state or transition kernel (see FusedRulesConfig::loopPart), with no
+//  While loop of its consumers and no selection of a rule overlapping itself
+//  (MatchStar).
 static std::string localCarriesBlocker(const FusedRulesConfig & c, unsigned & extent) {
     extent = 0;
     if (c.correction) {
-        if (c.loopPart != 2) return "correction loop";
+        if (c.loopPart < 2) return "correction loop";
         for (const FusedRulesConfig::Selection & sel : c.selection) if (sel.selfOverlapping) return "self-overlap selection";
         if (!consumerOrder(c, loopConsumers(c)).iterated.empty()) return "consumer loop";
     }
@@ -6437,6 +6459,14 @@ static std::string localCarriesBlocker(const FusedRulesConfig & c, unsigned & ex
     return "";
 }
 
+//  Whether a correction kernel can be applied by a given-state kernel
+//  (FusedRulesConfig::loopPart 3): no static classes, insertion rules or run items.
+static bool givenStateEligible(const FusedRulesConfig & c) {
+    if (!c.staticClasses.empty() || !c.insertions.empty()) return false;
+    for (const ResolvedItem & item : resolvedItems(c)) if (item.run) return false;
+    return true;
+}
+
 //  The streams of a loop kernel's state, for its post kernel (see
 //  FusedRulesConfig::loopPart): K, known in and known out, by item, polarity
 //  (out, in) and distance; the union of known-applied positions and the
@@ -6456,6 +6486,120 @@ struct LoopStateLayout {
     unsigned within() const {return kCount + 2 * sets;}
     unsigned width() const {return within() + 1;}
 };
+
+//  The states of a correction kernel as a finite-state scan (--fused-loop-scan,
+//  doc/xlit.md §5.2):
+//  before each position, the items of the character before it in the converted
+//  text (K, known in or known out: every item of depth 1, so the last character
+//  only; a vector of the items in, kvecs, the first the start of the text), and
+//  the rest of a match applied before it that covers it (pending, by class: the
+//  outcomes of its remaining offsets, each deleted, the position's own
+//  character, or a character of the items of a vector).  The states: a pair
+//  (v, p) for each vector v and each pending class p of deleted outcomes only
+//  (p 0, none, the first: state 0 is the start of the text), and a single state
+//  (any, p) for each other class p, after which v is overwritten.
+//  Eligible (ok): a given-state kernel (givenStateEligible) with no consumers,
+//  items of depth 1 and string rules with no runs.
+struct ScanStates {
+    static constexpr int Deleted = -1;
+    static constexpr int Own = -2;
+    bool ok = false;
+    std::vector<std::vector<bool>> kvecs;
+    std::vector<std::vector<int>> pending;              // [0]: none
+    std::map<std::vector<int>, unsigned> classOf;
+    std::map<std::pair<size_t, unsigned>, unsigned> pendingOf;     // (rule, offset >= 1)
+    std::vector<int> vOfState;                          // -1: any
+    std::vector<unsigned> pOfState;
+    std::vector<std::vector<unsigned>> stateOfVP;       // [p][v]
+    unsigned numStates = 0;
+    unsigned codeBits = 0;
+    //  (v < 0: any, for a class whose vector is overwritten.)
+    unsigned state(int v, unsigned p) const {return stateOfVP[p][v < 0 ? 0 : static_cast<unsigned>(v)];}
+    bool vMatters(unsigned p) const {
+        for (int t : pending[p]) if (t != Deleted) return false;
+        return true;
+    }
+    std::string key() const {
+        std::string k;
+        for (const auto & v : kvecs) { k += "v"; for (bool b : v) k += b ? "1" : "0"; }
+        for (const auto & q : pending) { k += "p"; for (int t : q) k += std::to_string(t) + ","; }
+        return k;
+    }
+};
+
+static ScanStates scanStates(const FusedRulesConfig & c) {
+    ScanStates ss;
+    if (!c.resolve || !c.correction || c.matchOnly || !givenStateEligible(c)) return ss;
+    if (loopConsumers(c).any()) return ss;
+    const std::vector<ResolvedItem> items = resolvedItems(c);
+    for (const ResolvedItem & item : items) if (item.depth != 1 || item.run) return ss;
+    const std::vector<bool> loopRule = loopStringRules(c);
+    for (size_t r = 0; r < c.strings.size(); r++) if (loopRule[r] && (!c.strings[r].run.empty() || !c.strings[r].runStrings.empty())) return ss;
+    auto vecIndex = [&](const std::vector<bool> & v) {
+        const size_t i = std::find(ss.kvecs.begin(), ss.kvecs.end(), v) - ss.kvecs.begin();
+        if (i == ss.kvecs.size()) ss.kvecs.push_back(v);
+        return static_cast<int>(i);
+    };
+    std::vector<bool> start;
+    for (const ResolvedItem & item : items) start.push_back(item.boundary);
+    vecIndex(start);
+    std::vector<UCD::UnicodeSet> regions{UCD::UnicodeSet(0, 0x10FFFF)};
+    for (const ResolvedItem & item : items) {
+        std::vector<UCD::UnicodeSet> next;
+        for (const UCD::UnicodeSet & g : regions) {
+            UCD::UnicodeSet a = g & item.chars, b = g - item.chars;
+            if (!a.empty()) next.push_back(a);
+            if (!b.empty()) next.push_back(b);
+        }
+        regions.swap(next);
+    }
+    auto vecOf = [&](UCD::codepoint_t ch) {
+        std::vector<bool> v;
+        for (const ResolvedItem & item : items) v.push_back(item.chars.contains(ch));
+        return v;
+    };
+    for (const UCD::UnicodeSet & g : regions) vecIndex(vecOf(g.front().first));
+    ss.pending.push_back({});
+    ss.classOf[{}] = 0;
+    for (size_t r = 0; r < c.strings.size(); r++) {
+        if (!loopRule[r]) continue;
+        const FusedStringRule & rule = c.strings[r];
+        const unsigned n = static_cast<unsigned>(rule.text.size()), m = static_cast<unsigned>(rule.replacement.size());
+        //  (The result at each offset, as the loop's covers have it.)
+        std::vector<int> tokens;
+        for (unsigned o = 1; o < n; o++) {
+            std::u32string result;
+            if (o < m) result = o + 1 < n ? rule.replacement.substr(o, 1) : rule.replacement.substr(o);
+            if (!result.empty() && result[0] == static_cast<char32_t>(ldml::StringRuleDeleted)) result.erase(0, 1);
+            result = selectedText(c, result);
+            if (result.empty()) tokens.push_back(ScanStates::Deleted);
+            else if (result.back() == static_cast<char32_t>(ldml::StringRuleKept)) tokens.push_back(ScanStates::Own);
+            else tokens.push_back(vecIndex(vecOf(static_cast<UCD::codepoint_t>(result.back()))));
+        }
+        for (unsigned o = 1; o < n; o++) {
+            const std::vector<int> rest(tokens.begin() + (o - 1), tokens.end());
+            const auto f = ss.classOf.emplace(rest, static_cast<unsigned>(ss.pending.size()));
+            if (f.second) ss.pending.push_back(rest);
+            ss.pendingOf[{r, o}] = f.first->second;
+        }
+    }
+    for (unsigned q = 0; q < ss.pending.size(); q++) {
+        ss.stateOfVP.emplace_back();
+        const bool each = ss.vMatters(q);
+        for (unsigned v = 0; v < ss.kvecs.size(); v++) {
+            if (each || v == 0) {
+                ss.vOfState.push_back(each ? static_cast<int>(v) : -1);
+                ss.pOfState.push_back(q);
+            }
+            ss.stateOfVP.back().push_back(static_cast<unsigned>(ss.vOfState.size() - 1));
+        }
+    }
+    ss.numStates = static_cast<unsigned>(ss.vOfState.size());
+    ss.codeBits = 1;
+    while ((1u << ss.codeBits) < ss.numStates) ss.codeBits++;
+    ss.ok = true;
+    return ss;
+}
 
 //  Of the characters of the mappings of a subgroup: those whose replacements
 //  have a length (0: deleted), and of these, those whose replacements have a
@@ -7482,6 +7626,43 @@ private:
     const std::string mSignature;
 };
 
+//  The state before each position of a correction kernel's scan (see
+//  ScanStates), from the code of the state after each position (the state
+//  before the first, 0): K and the positions within the matches applied, as a
+//  loop kernel gives them (LoopStateLayout, with no cover sets).
+class ScanStateDecode final : public pablo::PabloKernel {
+public:
+    ScanStateDecode(LLVMTypeSystemInterface & ts, const ScanStates & ss, unsigned width, StreamSet * StateAfter, StreamSet * LoopState)
+    : PabloKernel(ts, "ScanStateDecode_" + getStringHash(ss.key() + "w" + std::to_string(width)),
+                  {Binding{"StateAfter", StateAfter}}, {Binding{"LoopState", LoopState}})
+    , mStates(ss), mWidth(width) {}
+protected:
+    void generatePabloMethod() override {
+        PabloBuilder pb(getEntryScope());
+        PabloAST * const zeroes = pb.createZeroes();
+        std::vector<PabloAST *> before;
+        for (PabloAST * b : getInputStreamSet("StateAfter")) before.push_back(pb.createAdvance(b, 1));
+        const size_t items = mStates.kvecs[0].size();
+        std::vector<PabloAST *> out(mWidth, zeroes);
+        for (unsigned i = 0; i < mStates.numStates; i++) {
+            PabloAST * at = pb.createOnes();
+            for (unsigned k = 0; k < before.size(); k++) at = pb.createAnd(at, ((i >> k) & 1) ? before[k] : pb.createNot(before[k]));
+            //  (K: by item, known out then known in; not given in a state whose
+            //  vector does not matter, within a match.)
+            const int vi = mStates.vOfState[i];
+            for (size_t x = 0; vi >= 0 && x < items; x++) {
+                PabloAST *& o = out[2 * x + (mStates.kvecs[static_cast<unsigned>(vi)][x] ? 1 : 0)];
+                o = pb.createOr(o, at);
+            }
+            if (mStates.pOfState[i] != 0) out[mWidth - 1] = pb.createOr(out[mWidth - 1], at);
+        }
+        writeOutputStreamSet("LoopState", out);
+    }
+private:
+    const ScanStates mStates;
+    const unsigned mWidth;
+};
+
 //  The fused kernel of a chunk of the rules of a conversion group (see above),
 //  given the classes of fusedClassSets in Classes.  Out holds the stream sets
 //  for its outputs, as given by FusedLayout.
@@ -7571,7 +7752,7 @@ private:
                 b.emplace_back("SpansIn", in.spans);
                 b.emplace_back("StartsIn", in.starts);
             }
-            if (c.loopPart == 2) b.emplace_back("LoopState", in.loopState);
+            if (c.loopPart == 2 || c.loopPart == 3) b.emplace_back("LoopState", in.loopState);
         }
         return b;
     }
@@ -7579,6 +7760,11 @@ private:
         Bindings b;
         if (c.matchOnly) {
             b.emplace_back("Firsts", Firsts);
+            return b;
+        }
+        //  (A transition kernel: only its transitions, see ScanStates.)
+        if (c.loopPart == 4) {
+            b.emplace_back("Maps", out.loopState);
             return b;
         }
         for (unsigned i = 0; i < l.changePositions; i++) b.emplace_back("Changes" + std::to_string(i), out.changes[i]);
@@ -8834,7 +9020,15 @@ void FusedRules::generatePabloMethod() {
             const std::vector<bool> & consumer = lc.consumer;
             const unsigned part = mConfig.loopPart;
             std::vector<PabloAST *> loopState;
-            if (part == 2) loopState = getInputStreamSet("LoopState");
+            //  (A given-state kernel, part 3: as a post kernel, the state given; every
+            //  rule decided once from it.)
+            const bool given = part == 3;
+            if (part == 2 || given) loopState = getInputStreamSet("LoopState");
+            //  (A transition kernel, part 4: the loop body for each state with no
+            //  match pending, K constant, see ScanStates.)
+            const bool scan = part == 4;
+            const ScanStates scanSt = scan ? scanStates(mConfig) : ScanStates();
+            if (scan && !scanSt.ok) llvm::report_fatal_error("xlit: a transition kernel of a correction kernel not eligible");
             const LoopStateLayout loopLayout(mConfig, lc);
             std::vector<size_t> convStrings;
             std::vector<PabloAST *> candS(numEntries, nullptr);
@@ -9200,14 +9394,15 @@ void FusedRules::generatePabloMethod() {
             //  character, against which the insertion rules match their before
             //  contexts, see FusedInsertion); without them, C is Y.
             struct ItemVars {
-                std::vector<Var *> Y[2], C[2], K[2];      // [0]: known out, [1]: known in
+                std::vector<Var *> Y[2], C[2];            // [0]: known out, [1]: known in
+                std::vector<PabloAST *> K[2];             // (Vars, other than in a transition kernel)
                 Var * Thru = nullptr;
                 PabloAST * thru0 = nullptr;
             };
             std::vector<ItemVars> vars(items.size());
             unsigned varCount = 0;
             //  (A post kernel: K as the loop kernel ended it, in LoopState; no loop.)
-            for (size_t x = 0; part == 2 && x < items.size(); x++) {
+            for (size_t x = 0; (part == 2 || given) && x < items.size(); x++) {
                 for (int in = 0; in <= 1; in++) {
                     for (unsigned j = 1; j <= items[x].depth; j++) {
                         const std::string suffix = std::to_string(varCount);
@@ -9217,7 +9412,15 @@ void FusedRules::generatePabloMethod() {
                     }
                 }
             }
-            for (size_t x = 0; part != 2 && x < items.size(); x++) {
+            for (size_t x = 0; scan && x < items.size(); x++) {
+                for (int in = 0; in <= 1; in++) {
+                    const std::string suffix = std::to_string(varCount++);
+                    vars[x].K[in].push_back(zeroes);
+                    vars[x].Y[in].push_back(pb.createVar("Y" + suffix, zeroes));
+                    vars[x].C[in].push_back(vars[x].Y[in].back());
+                }
+            }
+            for (size_t x = 0; part < 2 && x < items.size(); x++) {
                 const ResolvedItem & item = items[x];
                 PabloAST * over1 = del0;
                 if (item.run) {
@@ -9338,7 +9541,7 @@ void FusedRules::generatePabloMethod() {
                 }
             }
             //  (--fused-statement-report: the analysis of loopConsumers.)
-            if (LLVM_UNLIKELY(attr.on) && part != 2) {
+            if (LLVM_UNLIKELY(attr.on) && part < 2) {
                 std::string out;
                 raw_string_ostream os(out);
                 os << getName() << ": step 2: of " << lc.loopRules << " string rules decided in the loop, " << lc.passA
@@ -9396,12 +9599,20 @@ void FusedRules::generatePabloMethod() {
                 //  kernel, those decided by the loop kernel as LoopState gives them.)
                 PabloAST * within = zeroes;
                 PabloAST * notWithin = ones;
-                if (part == 2 && lc.coverSetOf[r] >= 0) {
+                //  (A given-state kernel: a consumer as in a post kernel; any other
+                //  rule from the positions within the matches applied, after their
+                //  first positions, as given.  The loop kernel decides only the
+                //  rules that are not consumers, see consumer.)
+                const bool post = part == 2 || (given && consumer[r]);
+                if (post && lc.coverSetOf[r] >= 0) {
                     within = loopState[loopLayout.covered(static_cast<unsigned>(lc.coverSetOf[r]))];
                     notWithin = loopState[loopLayout.clear(static_cast<unsigned>(lc.coverSetOf[r]))];
+                } else if (given && !post) {
+                    within = loopState[loopLayout.within()];
+                    notWithin = ib.createNot(within);
                 }
-                for (size_t p : convStrings) {
-                    if (part == 2 && !consumer[p]) continue;
+                for (size_t p : given && !post ? std::vector<size_t>{} : convStrings) {
+                    if (post && !consumer[p]) continue;
                     for (size_t k : coversOf[p]) {
                         const StringCover & sc = covers[k];
                         if (!mayBegin(r, p, sc)) continue;
@@ -9521,6 +9732,12 @@ void FusedRules::generatePabloMethod() {
                 for (size_t k = 0; k < covers.size(); k++) {
                     covT[k] = covers[k].offset == 0 ? static_cast<PabloAST *>(DT[covers[k].rule]) : covers[k].T;
                     covF[k] = coverF[k];
+                    //  (A transition kernel, with no match pending: none of a
+                    //  cover after a first position applies.)
+                    if (scan && covers[k].offset > 0) {
+                        covT[k] = zeroes;
+                        covF[k] = ones;
+                    }
                 }
                 if (progress) b.createAssign(decided, zeroes);
                 std::map<std::pair<std::string, bool>, PabloAST *> contextMemo;
@@ -9543,397 +9760,530 @@ void FusedRules::generatePabloMethod() {
                     if (updateCovers(r)) updateRun(b, r, progress, covT, covF);
                 }
             };
-            //  (Not in a post kernel: the loop kernel's.)
-            PabloBuilder wb = pb.createScope();
-            if (part != 2) {
-                attr.startLoop(wb.getPabloBlock());
-                attr.mark("subgroup decisions");
-            }
-            if (part != 2) {
-                //  Where a subgroup of each class is known to apply (TC), and where
-                //  every one is known not to or is not a candidate (RC).
-                //  (Only for the classes that bear on an item or on the deletions,
-                //  or with run items, which read every class: see settled.)
-                std::vector<PabloAST *> TC(numClasses), RC(numClasses);
-                bool runItems = false;
-                for (const ResolvedItem & item : items) runItems |= item.run;
-                for (size_t c = 0; c < numClasses; c++) {
-                    TC[c] = zeroes;
-                    RC[c] = ones;
-                    bool used = runItems || deletionRelevant[c];
-                    for (const auto & byItem : relevant[c]) for (bool r : byItem) used |= r;
-                    if (!used) continue;
-                    for (size_t g : classes[c]) {
-                        TC[c] = wb.createOr(TC[c], known(wb, g, true));
-                        RC[c] = wb.createAnd(RC[c], wb.createOr(notCand[g], known(wb, g, false)));
-                    }
-                }
-                //  The string rules decided in the loop, in the order of their
-                //  selection (each after the rules preceding it): a candidate is known
-                //  to apply where its before context (if converted) is known to hold
-                //  and every match decided in the loop that may cover it (see
-                //  mayBeginWithin) is known not to apply, and known not to apply where
-                //  its before context is known not to hold or such a match is known to
-                //  apply.  (A match of a rule after it, or of itself, as decided in the
-                //  previous iteration: a run of a rule overlapping itself takes an
-                //  iteration for each of its candidates.)  Then at each offset of their texts, where a
-                //  match is known to apply (covT) or none is (covF).  (The decisions
-                //  and those shifted to the offsets are accumulated: the carries of
-                //  the previous block reach the first iteration only.)
-                //  covT and covF are Vars, assigned where its rule is decided (see
-                //  decideRules).  A rule decided before this one in the iteration has
-                //  them as just decided, one after it (or itself) as in the previous
-                //  iteration.  (Reading the Vars, rather than building expressions
-                //  over them again, keeps the builder from reusing an expression built
-                //  before an assignment.)
-                //  (Not the consumers: see consumer.)
-                std::vector<size_t> loopDecided;
-                for (size_t r : convStrings) if (!consumer[r]) loopDecided.push_back(r);
-                std::vector<PabloAST *> covT, covF;
-                decideRules(wb, loopDecided, true, [](size_t) {return true;}, covT, covF);
-                PabloAST * const decisionProgress = decided;
-                //  The positions known to have a value: where a string match covering
-                //  them is known to apply, with the value of its result there (given by
-                //  valueOf), or with their own value (own) where every match that may
-                //  cover them is known not to apply or has the same value.
-                attr.mark("values and outcomes (deletions)");
-                //  The covers are grouped by their value (in the order of first
-                //  appearance), and each group's union of covT (positions covered by a
-                //  match known to apply) and intersection of covF (known not to be) is
-                //  built once in the iteration and shared by every call with the same
-                //  group (doc/xlit.md §5.2): the item values and
-                //  the deletions mostly group the covers alike, with few values each.
-                std::vector<size_t> distinctCoverValues;    // (--fused-statement-report)
-                std::map<std::vector<size_t>, PabloAST *> coveredUnion, clearIntersection;
-                auto withStrings = [&](PabloAST * own, const std::function<PabloAST *(size_t)> & valueOf) {
-                    std::vector<std::pair<PabloAST *, std::vector<size_t>>> groups;
-                    std::map<PabloAST *, size_t> groupOf;
-                    for (size_t k = 0; k < covers.size(); k++) {
-                        //  (Not the consumers' covers: where one applies, the outcome
-                        //  it replaces has its value, see consumer.)
-                        if (consumer[covers[k].rule]) continue;
-                        PabloAST * const v = valueOf(k);
-                        const auto f = groupOf.emplace(v, groups.size());
-                        if (f.second) groups.emplace_back(v, std::vector<size_t>{});
-                        groups[f.first->second].second.push_back(k);
-                    }
-                    if (LLVM_UNLIKELY(attr.on)) distinctCoverValues.push_back(groups.size());
-                    PabloAST * any = zeroes;
-                    PabloAST * all = own;
-                    for (const auto & g : groups) {
-                        PabloAST * const v = g.first;
-                        if (v != zeroes) {
-                            PabloAST *& u = coveredUnion[g.second];
-                            if (!u) {
-                                u = zeroes;
-                                for (size_t k : g.second) u = wb.createOr(u, covT[k]);
-                            }
-                            any = wb.createOr(any, wb.createAnd(u, v));
-                        }
-                        if (v != ones) {
-                            PabloAST *& c = clearIntersection[g.second];
-                            if (!c) {
-                                c = ones;
-                                for (size_t k : g.second) c = wb.createAnd(c, covF[k]);
-                            }
-                            all = wb.createAnd(all, wb.createOr(c, v));
-                        }
-                    }
-                    return wb.createOr(any, all);
-                };
-                auto constant = [&](bool v) -> PabloAST * {return v ? ones : zeroes;};
-                //  The value of item x at distance j for the result w of a string match
-                //  at the position: its characters, the first possibly the position's
-                //  own (StringRuleKept); shorter than j, the item before it; passed
-                //  over by a run item, as before it.  (A deleted position: as the
-                //  position before it.)
-                auto resultValue = [&](const std::u32string & w, size_t x, unsigned j, int in) -> PabloAST * {
-                    const std::vector<Var *> & K = vars[x].K[in];
-                    const unsigned l = static_cast<unsigned>(w.size());
-                    if (l < j) return K[j - l - 1];
-                    const ResolvedItem & item = items[x];
-                    const int top = static_cast<int>(l - j);
-                    auto ownIn = [&](const UCD::UnicodeSet & set, bool want) -> PabloAST * {
-                        PabloAST * const c = classAt(0, set);
-                        return want ? c : wb.createAnd(inText, wb.createNot(c));
-                    };
-                    if (!item.run) {
-                        if (w[top] == ldml::StringRuleKept) return ownIn(item.chars, in == 1);
-                        return constant(item.chars.contains(static_cast<UCD::codepoint_t>(w[top])) == (in == 1));
-                    }
-                    for (int i = top; i >= 0; i--) {
-                        if (w[i] == ldml::StringRuleKept) {
-                            //  (Only the first: the position's own character.)
-                            PabloAST * const inT = classAt(0, item.chars);
-                            PabloAST * const stop = wb.createAnd(wb.createNot(inT), ownIn(item.beyond, in == 1));
-                            return wb.createOr(wb.createAnd(inText, stop), wb.createAnd(inT, K[0]));
-                        }
-                        const UCD::codepoint_t c = static_cast<UCD::codepoint_t>(w[i]);
-                        if (!item.chars.contains(c)) return constant(item.beyond.contains(c) == (in == 1));
-                    }
-                    return K[0];
-                };
-                //  Whether a run item passes over all of a non-empty result w.
-                auto resultThrough = [&](const std::u32string & w, size_t x) -> PabloAST * {
-                    if (w.empty()) return zeroes;
-                    PabloAST * v = ones;
-                    for (char32_t ch : w) {
-                        if (ch == ldml::StringRuleKept) {
-                            v = wb.createAnd(v, classAt(0, items[x].chars));
-                        } else if (!items[x].chars.contains(static_cast<UCD::codepoint_t>(ch))) {
-                            return zeroes;
-                        }
-                    }
-                    return v;
-                };
-                //  The positions known to have an outcome: of the subgroup that
-                //  applies, or of all the possible ones (given for each class, and
-                //  for the base; a class not given, nullptr, does not bear on it,
-                //  see relevantClasses).
-                auto settled = [&](const std::vector<PabloAST *> & byClass, PabloAST * base) {
-                    PabloAST * any = zeroes;
-                    PabloAST * all = base;
-                    for (size_t c = 0; c < numClasses; c++) {
-                        if (byClass[c] == nullptr) continue;
-                        any = wb.createOr(any, wb.createAnd(TC[c], byClass[c]));
-                        all = wb.createAnd(all, wb.createOr(RC[c], byClass[c]));
-                    }
-                    return wb.createOr(any, all);
-                };
-                //  The outcomes of each class, of its literal mappings and of its case
-                //  mapping (outside their characters).
-                std::vector<SubgroupOutcomes> outcomesOf;
-                std::vector<PabloAST *> notLiteral;
-                for (size_t c = 0; c < numClasses; c++) {
-                    outcomesOf.push_back(subgroupOutcomes(mConfig, mConfig.subgroups[classes[c].front()]));
-                    const SubgroupOutcomes & o = outcomesOf.back();
-                    notLiteral.push_back(o.caseMap < 0 ? nullptr : o.literalAll.empty() ? ones : wb.createNot(classAt(0, o.literalAll)));
-                }
-                auto lengthClass = [&](size_t c, unsigned l) -> PabloAST * {
-                    const SubgroupOutcomes & o = outcomesOf[c];
-                    PabloAST * v = classAt(0, mappingLengthChars(o.literal, l));
-                    if (o.caseMap >= 0) v = wb.createOr(v, wb.createAnd(notLiteral[c], classAt(0, caseMapLengthChars(o.caseMap, l))));
-                    return v;
-                };
-                auto itemClass = [&](size_t c, size_t x, unsigned l, unsigned j, int outcome) -> PabloAST * {
-                    const SubgroupOutcomes & o = outcomesOf[c];
-                    PabloAST * v = classAt(0, mappingItemChars(o.literal, items[x], l, j, outcome));
-                    if (o.caseMap >= 0) v = wb.createOr(v, wb.createAnd(notLiteral[c], classAt(0, caseMapItemChars(o.caseMap, items[x], l, j, outcome))));
-                    return v;
-                };
-                //  The positions known to be deleted.
-                std::vector<PabloAST *> cDel(numClasses);
-                for (size_t c = 0; c < numClasses; c++) {
-                    cDel[c] = deletionRelevant[c] ? classAt(0, mappingLengthChars(outcomesOf[c].literal, 0)) : nullptr;
-                }
-                PabloAST * const delChar = withStrings(wb.createOr(settled(cDel, baseDeleted), staticDeleted), [&](size_t k) {
-                    return covers[k].stat ? staticModel(covers[k]).deleted : constant(covers[k].result.empty());
-                });
-                //  The positions known to be passed over by each run item.
-                std::vector<PabloAST *> thru(items.size(), nullptr);
-                for (size_t x = 0; x < items.size(); x++) {
-                    if (!items[x].run) continue;
-                    std::vector<PabloAST *> cThru(numClasses);
-                    for (size_t c = 0; c < numClasses; c++) {
-                        PabloAST * t = zeroes;
-                        for (unsigned l : outcomesOf[c].lengths) {
-                            if (l >= 1) t = wb.createOr(t, itemClass(c, x, l, 1, 2));
-                        }
-                        cThru[c] = t;
-                    }
-                    thru[x] = withStrings(settled(cThru, baseThrough(x)), [&](size_t k) {
-                        return covers[k].stat ? modelThrough(staticModel(covers[k]), x) : resultThrough(covers[k].result, x);
-                    });
-                }
-                //  The outcome of the subgroups of class c for item x at distance j,
-                //  known in (in) or known out (!in).
-                auto outcomeOf = [&](size_t c, size_t x, unsigned j, int in) -> PabloAST * {
-                    const std::vector<Var *> & K = vars[x].K[in];
-                    PabloAST * v = zeroes;
-                    for (unsigned l : outcomesOf[c].lengths) {
-                        PabloAST * w;
-                        if (l >= j) {
-                            w = itemClass(c, x, l, j, in);
-                            if (items[x].run) w = wb.createOr(w, wb.createAnd(itemClass(c, x, l, j, 2), K[0]));
-                        } else {
-                            w = wb.createAnd(lengthClass(c, l), K[j - l - 1]);
-                        }
-                        v = wb.createOr(v, w);
-                    }
-                    return v;
-                };
-                attr.mark("state update");
-                std::vector<std::pair<Var *, PabloAST *>> newY;
-                if (LLVM_UNLIKELY(attr.on)) {
-                    unsigned values = 0;
-                    for (const ResolvedItem & item : items) values += 2 * item.depth;
-                    size_t pairs = 0, bearing = 0;
-                    for (const auto & byItem : relevant) {
-                        for (const auto & byDistance : byItem) {
-                            pairs += byDistance.size();
-                            bearing += std::count(byDistance.begin(), byDistance.end(), true);
-                        }
-                    }
-                    errs() << getName() << ": " << items.size() << " resolved items, " << values << " item values (item, "
-                           << "known in or out, distance), " << covers.size() << " string covers, " << numClasses
-                           << " subgroup classes; " << bearing << " of the " << pairs
-                           << " (class, item, distance) bearing on the item (see relevantClasses)\n";
-                }
-                for (size_t x = 0; x < items.size(); x++) {
-                    attr.mark("state update: item values", static_cast<long>(-2 - static_cast<long>(x)));
-                    for (int in = 0; in <= 1; in++) {
-                        const std::vector<Var *> & K = vars[x].K[in];
-                        const std::vector<PabloAST *> k(K.begin(), K.end());
-                        for (unsigned j = 1; j <= items[x].depth; j++) {
-                            //  The base outcome (a deleted position: the item before it;
-                            //  a run item passing over at distance 1: as before it).
-                            PabloAST * base = wb.createOr(baseValue(wb, x, j, in, k), wb.createAnd(baseDeleted, K[j - 1]));
-                            if (items[x].run && j == 1) base = wb.createOr(base, wb.createAnd(baseThrough(x), K[0]));
-                            std::vector<PabloAST *> byClass(numClasses, nullptr);
-                            for (size_t c = 0; c < numClasses; c++) {
-                                if (relevant[c][x][j - 1]) byClass[c] = outcomeOf(c, x, j, in);
-                            }
-                            auto stringValue = [&](size_t q) -> PabloAST * {
-                                if (!covers[q].stat) return resultValue(covers[q].result, x, j, in);
-                                //  (As the base: deleted, the item before it; passed over by
-                                //  a run item at distance 1, as before it.)
-                                OutcomeModel & md = staticModel(covers[q]);
-                                PabloAST * v = wb.createOr(modelValue(md, wb, x, j, in, k), wb.createAnd(md.deleted, K[j - 1]));
-                                if (items[x].run && j == 1) v = wb.createOr(v, wb.createAnd(modelThrough(md, x), K[0]));
-                                return v;
-                            };
-                            PabloAST * value = withStrings(settled(byClass, base), stringValue);
-                            //  (At the positions with a static value, that value.)
-                            const StaticStreams & ss = staticStreams[x][j - 1];
-                            if (ss.at) {
-                                PabloAST * v = ss.in[in];
-                                for (const auto & b : ss.before) v = wb.createOr(v, wb.createAnd(b.second, K[b.first - 1]));
-                                value = wb.createOr(wb.createAnd(value, wb.createNot(ss.at)), v);
-                            }
-                            Var * const C = vars[x].C[in][j - 1];
-                            newY.emplace_back(C, wb.createOr(C, value));
-                        }
-                    }
-                }
-                if (LLVM_UNLIKELY(attr.on)) {
-                    errs() << getName() << ": distinct values of the " << covers.size() << " covers, by item value:";
-                    for (size_t n : distinctCoverValues) errs() << " " << n;
-                    errs() << "\n";
-                }
-                attr.mark("state update: deletions and K");
-                PabloAST * del = delChar;
-                if (numIns) {
-                    //  The insertion rules, decided on the characters' outcomes; then
-                    //  the full outcomes: the text inserted by the rule that applies,
-                    //  after the character's outcome, or the character's outcome where
-                    //  none does; or where every possible one agrees.
-                    std::vector<std::vector<PabloAST *>> newC[2];
-                    for (int in = 0; in <= 1; in++) newC[in].resize(items.size());
-                    {
-                        size_t a = 0;
-                        for (size_t x = 0; x < items.size(); x++) {
-                            for (int in = 0; in <= 1; in++) {
-                                for (unsigned j = 1; j <= items[x].depth; j++) newC[in][x].push_back(newY[a++].second);
-                            }
-                        }
-                    }
-                    for (const auto & c : newY) wb.createAssign(c.first, c.second);
-                    auto cOf = [&](size_t x, int in, unsigned d) {return newC[in][x][d - 1];};
-                    std::vector<PabloAST *> insT(numIns), insF(numIns), applies(numIns);
-                    PabloAST * noneBefore = ones;
-                    for (size_t i = 0; i < numIns; i++) {
-                        insT[i] = insKnown(wb, i, true, cOf);
-                        insF[i] = insKnown(wb, i, false, cOf);
-                        applies[i] = wb.createAnd(insT[i], noneBefore);
-                        noneBefore = wb.createAnd(noneBefore, insF[i]);
-                    }
-                    //  By the texts inserted: where a rule inserting it applies, and
-                    //  where every such rule is known not to.
-                    std::vector<std::u32string> texts;
-                    std::vector<PabloAST *> textApplies, textF;
-                    for (size_t i = 0; i < numIns; i++) {
-                        const std::u32string & t = mConfig.insertions[i].text;
-                        const size_t n = std::find(texts.begin(), texts.end(), t) - texts.begin();
-                        if (n == texts.size()) {
-                            texts.push_back(t);
-                            textApplies.push_back(zeroes);
-                            textF.push_back(ones);
-                        }
-                        textApplies[n] = wb.createOr(textApplies[n], applies[i]);
-                        textF[n] = wb.createAnd(textF[n], insF[i]);
-                    }
-                    //  The value of text n for item x at distance j.
-                    auto insValue = [&](size_t n, size_t x, unsigned j, int in) -> PabloAST * {
-                        const std::u32string & t = texts[n];
-                        const unsigned m = static_cast<unsigned>(t.size());
-                        if (j > m) return newC[in][x][j - m - 1];
-                        const int o = replacementOutcome(t, items[x], j);
-                        return o == 2 ? newC[in][x][0] : (o == in ? ones : zeroes);
-                    };
-                    newY.clear();
+            //  (A transition kernel: its transitions, by state before the position
+            //  and bit of the code of the state after it; the loop body once for
+            //  each vector of K, with no match pending, in an If on the text.)
+            const unsigned scanW = scanSt.codeBits;
+            std::vector<Var *> scanMaps;
+            for (unsigned i = 0; i < scanSt.numStates * scanW; i++) scanMaps.push_back(pb.createVar("Map" + std::to_string(i), zeroes));
+            const unsigned bodyCopies = scan ? static_cast<unsigned>(scanSt.kvecs.size()) : 1;
+            for (unsigned sv = 0; sv < bodyCopies; sv++) {
+                if (scan) {
+                    attr.mark("transitions: state", static_cast<long>(sv));
                     for (size_t x = 0; x < items.size(); x++) {
-                        for (int in = 0; in <= 1; in++) {
-                            for (unsigned j = 1; j <= items[x].depth; j++) {
-                                PabloAST * applied = zeroes;
-                                PabloAST * all = newC[in][x][j - 1];
-                                for (size_t n = 0; n < texts.size(); n++) {
-                                    PabloAST * const v = insValue(n, x, j, in);
-                                    applied = wb.createOr(applied, wb.createAnd(textApplies[n], v));
-                                    all = wb.createAnd(all, wb.createOr(textF[n], v));
-                                }
-                                Var * const Y = vars[x].Y[in][j - 1];
-                                newY.emplace_back(Y, wb.createOr(Y, wb.createOr(applied, all)));
-                            }
+                        vars[x].K[1][0] = scanSt.kvecs[sv][x] ? ones : zeroes;
+                        vars[x].K[0][0] = scanSt.kvecs[sv][x] ? zeroes : ones;
+                        for (int in = 0; in <= 1; in++) pb.createAssign(vars[x].Y[in][0], zeroes);
+                    }
+                    for (size_t r : convStrings) {
+                        pb.createAssign(DT[r], zeroes);
+                        pb.createAssign(DF[r], zeroes);
+                    }
+                    pb.createAssign(KDel, del0);
+                }
+                //  (Not in a post kernel: the loop kernel's.)
+                PabloBuilder wb = pb.createScope();
+                if (part < 2) {
+                    attr.startLoop(wb.getPabloBlock());
+                    attr.mark("subgroup decisions");
+                }
+                if (part < 2 || scan) {
+                    //  Where a subgroup of each class is known to apply (TC), and where
+                    //  every one is known not to or is not a candidate (RC).
+                    //  (Only for the classes that bear on an item or on the deletions,
+                    //  or with run items, which read every class: see settled.)
+                    std::vector<PabloAST *> TC(numClasses), RC(numClasses);
+                    bool runItems = false;
+                    for (const ResolvedItem & item : items) runItems |= item.run;
+                    for (size_t c = 0; c < numClasses; c++) {
+                        TC[c] = zeroes;
+                        RC[c] = ones;
+                        bool used = runItems || deletionRelevant[c];
+                        for (const auto & byItem : relevant[c]) for (bool r : byItem) used |= r;
+                        if (!used) continue;
+                        for (size_t g : classes[c]) {
+                            TC[c] = wb.createOr(TC[c], known(wb, g, true));
+                            RC[c] = wb.createAnd(RC[c], wb.createOr(notCand[g], known(wb, g, false)));
                         }
                     }
-                    //  Deleted, or passed over by a run item: the character's outcome
-                    //  so, and no text inserted (or a text all in the item's set).
-                    del = wb.createAnd(delChar, noneBefore);
+                    //  The string rules decided in the loop, in the order of their
+                    //  selection (each after the rules preceding it): a candidate is known
+                    //  to apply where its before context (if converted) is known to hold
+                    //  and every match decided in the loop that may cover it (see
+                    //  mayBeginWithin) is known not to apply, and known not to apply where
+                    //  its before context is known not to hold or such a match is known to
+                    //  apply.  (A match of a rule after it, or of itself, as decided in the
+                    //  previous iteration: a run of a rule overlapping itself takes an
+                    //  iteration for each of its candidates.)  Then at each offset of their texts, where a
+                    //  match is known to apply (covT) or none is (covF).  (The decisions
+                    //  and those shifted to the offsets are accumulated: the carries of
+                    //  the previous block reach the first iteration only.)
+                    //  covT and covF are Vars, assigned where its rule is decided (see
+                    //  decideRules).  A rule decided before this one in the iteration has
+                    //  them as just decided, one after it (or itself) as in the previous
+                    //  iteration.  (Reading the Vars, rather than building expressions
+                    //  over them again, keeps the builder from reusing an expression built
+                    //  before an assignment.)
+                    //  (Not the consumers: see consumer.)
+                    std::vector<size_t> loopDecided;
+                    for (size_t r : convStrings) if (!consumer[r]) loopDecided.push_back(r);
+                    std::vector<PabloAST *> covT, covF;
+                    decideRules(wb, loopDecided, !scan, [&](size_t) {return !scan;}, covT, covF);
+                    //  (A transition kernel: the covers at the first positions as just
+                    //  decided, the covers not updated.)
+                    for (size_t k = 0; scan && k < covers.size(); k++) {
+                        if (covers[k].offset != 0) continue;
+                        covT[k] = DT[covers[k].rule];
+                        covF[k] = wb.createOr(covers[k].notCand, DF[covers[k].rule]);
+                    }
+                    PabloAST * const decisionProgress = decided;
+                    //  The positions known to have a value: where a string match covering
+                    //  them is known to apply, with the value of its result there (given by
+                    //  valueOf), or with their own value (own) where every match that may
+                    //  cover them is known not to apply or has the same value.
+                    attr.mark("values and outcomes (deletions)");
+                    //  The covers are grouped by their value (in the order of first
+                    //  appearance), and each group's union of covT (positions covered by a
+                    //  match known to apply) and intersection of covF (known not to be) is
+                    //  built once in the iteration and shared by every call with the same
+                    //  group (doc/xlit.md §5.2): the item values and
+                    //  the deletions mostly group the covers alike, with few values each.
+                    std::vector<size_t> distinctCoverValues;    // (--fused-statement-report)
+                    std::map<std::vector<size_t>, PabloAST *> coveredUnion, clearIntersection;
+                    auto withStrings = [&](PabloAST * own, const std::function<PabloAST *(size_t)> & valueOf) {
+                        std::vector<std::pair<PabloAST *, std::vector<size_t>>> groups;
+                        std::map<PabloAST *, size_t> groupOf;
+                        for (size_t k = 0; k < covers.size(); k++) {
+                            //  (Not the consumers' covers: where one applies, the outcome
+                            //  it replaces has its value, see consumer.)
+                            if (consumer[covers[k].rule]) continue;
+                            PabloAST * const v = valueOf(k);
+                            const auto f = groupOf.emplace(v, groups.size());
+                            if (f.second) groups.emplace_back(v, std::vector<size_t>{});
+                            groups[f.first->second].second.push_back(k);
+                        }
+                        if (LLVM_UNLIKELY(attr.on)) distinctCoverValues.push_back(groups.size());
+                        PabloAST * any = zeroes;
+                        PabloAST * all = own;
+                        for (const auto & g : groups) {
+                            PabloAST * const v = g.first;
+                            if (v != zeroes) {
+                                PabloAST *& u = coveredUnion[g.second];
+                                if (!u) {
+                                    u = zeroes;
+                                    for (size_t k : g.second) u = wb.createOr(u, covT[k]);
+                                }
+                                any = wb.createOr(any, wb.createAnd(u, v));
+                            }
+                            if (v != ones) {
+                                PabloAST *& c = clearIntersection[g.second];
+                                if (!c) {
+                                    c = ones;
+                                    for (size_t k : g.second) c = wb.createAnd(c, covF[k]);
+                                }
+                                all = wb.createAnd(all, wb.createOr(c, v));
+                            }
+                        }
+                        return wb.createOr(any, all);
+                    };
+                    auto constant = [&](bool v) -> PabloAST * {return v ? ones : zeroes;};
+                    //  The value of item x at distance j for the result w of a string match
+                    //  at the position: its characters, the first possibly the position's
+                    //  own (StringRuleKept); shorter than j, the item before it; passed
+                    //  over by a run item, as before it.  (A deleted position: as the
+                    //  position before it.)
+                    auto resultValue = [&](const std::u32string & w, size_t x, unsigned j, int in) -> PabloAST * {
+                        const std::vector<PabloAST *> & K = vars[x].K[in];
+                        const unsigned l = static_cast<unsigned>(w.size());
+                        if (l < j) return K[j - l - 1];
+                        const ResolvedItem & item = items[x];
+                        const int top = static_cast<int>(l - j);
+                        auto ownIn = [&](const UCD::UnicodeSet & set, bool want) -> PabloAST * {
+                            PabloAST * const c = classAt(0, set);
+                            return want ? c : wb.createAnd(inText, wb.createNot(c));
+                        };
+                        if (!item.run) {
+                            if (w[top] == ldml::StringRuleKept) return ownIn(item.chars, in == 1);
+                            return constant(item.chars.contains(static_cast<UCD::codepoint_t>(w[top])) == (in == 1));
+                        }
+                        for (int i = top; i >= 0; i--) {
+                            if (w[i] == ldml::StringRuleKept) {
+                                //  (Only the first: the position's own character.)
+                                PabloAST * const inT = classAt(0, item.chars);
+                                PabloAST * const stop = wb.createAnd(wb.createNot(inT), ownIn(item.beyond, in == 1));
+                                return wb.createOr(wb.createAnd(inText, stop), wb.createAnd(inT, K[0]));
+                            }
+                            const UCD::codepoint_t c = static_cast<UCD::codepoint_t>(w[i]);
+                            if (!item.chars.contains(c)) return constant(item.beyond.contains(c) == (in == 1));
+                        }
+                        return K[0];
+                    };
+                    //  Whether a run item passes over all of a non-empty result w.
+                    auto resultThrough = [&](const std::u32string & w, size_t x) -> PabloAST * {
+                        if (w.empty()) return zeroes;
+                        PabloAST * v = ones;
+                        for (char32_t ch : w) {
+                            if (ch == ldml::StringRuleKept) {
+                                v = wb.createAnd(v, classAt(0, items[x].chars));
+                            } else if (!items[x].chars.contains(static_cast<UCD::codepoint_t>(ch))) {
+                                return zeroes;
+                            }
+                        }
+                        return v;
+                    };
+                    //  The positions known to have an outcome: of the subgroup that
+                    //  applies, or of all the possible ones (given for each class, and
+                    //  for the base; a class not given, nullptr, does not bear on it,
+                    //  see relevantClasses).
+                    auto settled = [&](const std::vector<PabloAST *> & byClass, PabloAST * base) {
+                        PabloAST * any = zeroes;
+                        PabloAST * all = base;
+                        for (size_t c = 0; c < numClasses; c++) {
+                            if (byClass[c] == nullptr) continue;
+                            any = wb.createOr(any, wb.createAnd(TC[c], byClass[c]));
+                            all = wb.createAnd(all, wb.createOr(RC[c], byClass[c]));
+                        }
+                        return wb.createOr(any, all);
+                    };
+                    //  The outcomes of each class, of its literal mappings and of its case
+                    //  mapping (outside their characters).
+                    std::vector<SubgroupOutcomes> outcomesOf;
+                    std::vector<PabloAST *> notLiteral;
+                    for (size_t c = 0; c < numClasses; c++) {
+                        outcomesOf.push_back(subgroupOutcomes(mConfig, mConfig.subgroups[classes[c].front()]));
+                        const SubgroupOutcomes & o = outcomesOf.back();
+                        notLiteral.push_back(o.caseMap < 0 ? nullptr : o.literalAll.empty() ? ones : wb.createNot(classAt(0, o.literalAll)));
+                    }
+                    auto lengthClass = [&](size_t c, unsigned l) -> PabloAST * {
+                        const SubgroupOutcomes & o = outcomesOf[c];
+                        PabloAST * v = classAt(0, mappingLengthChars(o.literal, l));
+                        if (o.caseMap >= 0) v = wb.createOr(v, wb.createAnd(notLiteral[c], classAt(0, caseMapLengthChars(o.caseMap, l))));
+                        return v;
+                    };
+                    auto itemClass = [&](size_t c, size_t x, unsigned l, unsigned j, int outcome) -> PabloAST * {
+                        const SubgroupOutcomes & o = outcomesOf[c];
+                        PabloAST * v = classAt(0, mappingItemChars(o.literal, items[x], l, j, outcome));
+                        if (o.caseMap >= 0) v = wb.createOr(v, wb.createAnd(notLiteral[c], classAt(0, caseMapItemChars(o.caseMap, items[x], l, j, outcome))));
+                        return v;
+                    };
+                    //  The positions known to be deleted.
+                    std::vector<PabloAST *> cDel(numClasses);
+                    for (size_t c = 0; c < numClasses; c++) {
+                        cDel[c] = deletionRelevant[c] ? classAt(0, mappingLengthChars(outcomesOf[c].literal, 0)) : nullptr;
+                    }
+                    PabloAST * const delChar = withStrings(wb.createOr(settled(cDel, baseDeleted), staticDeleted), [&](size_t k) {
+                        return covers[k].stat ? staticModel(covers[k]).deleted : constant(covers[k].result.empty());
+                    });
+                    //  The positions known to be passed over by each run item.
+                    std::vector<PabloAST *> thru(items.size(), nullptr);
                     for (size_t x = 0; x < items.size(); x++) {
                         if (!items[x].run) continue;
-                        PabloAST * ok = ones;
+                        std::vector<PabloAST *> cThru(numClasses);
+                        for (size_t c = 0; c < numClasses; c++) {
+                            PabloAST * t = zeroes;
+                            for (unsigned l : outcomesOf[c].lengths) {
+                                if (l >= 1) t = wb.createOr(t, itemClass(c, x, l, 1, 2));
+                            }
+                            cThru[c] = t;
+                        }
+                        thru[x] = withStrings(settled(cThru, baseThrough(x)), [&](size_t k) {
+                            return covers[k].stat ? modelThrough(staticModel(covers[k]), x) : resultThrough(covers[k].result, x);
+                        });
+                    }
+                    //  The outcome of the subgroups of class c for item x at distance j,
+                    //  known in (in) or known out (!in).
+                    auto outcomeOf = [&](size_t c, size_t x, unsigned j, int in) -> PabloAST * {
+                        const std::vector<PabloAST *> & K = vars[x].K[in];
+                        PabloAST * v = zeroes;
+                        for (unsigned l : outcomesOf[c].lengths) {
+                            PabloAST * w;
+                            if (l >= j) {
+                                w = itemClass(c, x, l, j, in);
+                                if (items[x].run) w = wb.createOr(w, wb.createAnd(itemClass(c, x, l, j, 2), K[0]));
+                            } else {
+                                w = wb.createAnd(lengthClass(c, l), K[j - l - 1]);
+                            }
+                            v = wb.createOr(v, w);
+                        }
+                        return v;
+                    };
+                    attr.mark("state update");
+                    std::vector<std::pair<Var *, PabloAST *>> newY;
+                    if (LLVM_UNLIKELY(attr.on)) {
+                        unsigned values = 0;
+                        for (const ResolvedItem & item : items) values += 2 * item.depth;
+                        size_t pairs = 0, bearing = 0;
+                        for (const auto & byItem : relevant) {
+                            for (const auto & byDistance : byItem) {
+                                pairs += byDistance.size();
+                                bearing += std::count(byDistance.begin(), byDistance.end(), true);
+                            }
+                        }
+                        errs() << getName() << ": " << items.size() << " resolved items, " << values << " item values (item, "
+                               << "known in or out, distance), " << covers.size() << " string covers, " << numClasses
+                               << " subgroup classes; " << bearing << " of the " << pairs
+                               << " (class, item, distance) bearing on the item (see relevantClasses)\n";
+                    }
+                    for (size_t x = 0; x < items.size(); x++) {
+                        attr.mark("state update: item values", static_cast<long>(-2 - static_cast<long>(x)));
+                        for (int in = 0; in <= 1; in++) {
+                            const std::vector<PabloAST *> & K = vars[x].K[in];
+                            const std::vector<PabloAST *> k(K.begin(), K.end());
+                            for (unsigned j = 1; j <= items[x].depth; j++) {
+                                //  The base outcome (a deleted position: the item before it;
+                                //  a run item passing over at distance 1: as before it).
+                                PabloAST * base = wb.createOr(baseValue(wb, x, j, in, k), wb.createAnd(baseDeleted, K[j - 1]));
+                                if (items[x].run && j == 1) base = wb.createOr(base, wb.createAnd(baseThrough(x), K[0]));
+                                std::vector<PabloAST *> byClass(numClasses, nullptr);
+                                for (size_t c = 0; c < numClasses; c++) {
+                                    if (relevant[c][x][j - 1]) byClass[c] = outcomeOf(c, x, j, in);
+                                }
+                                auto stringValue = [&](size_t q) -> PabloAST * {
+                                    if (!covers[q].stat) return resultValue(covers[q].result, x, j, in);
+                                    //  (As the base: deleted, the item before it; passed over by
+                                    //  a run item at distance 1, as before it.)
+                                    OutcomeModel & md = staticModel(covers[q]);
+                                    PabloAST * v = wb.createOr(modelValue(md, wb, x, j, in, k), wb.createAnd(md.deleted, K[j - 1]));
+                                    if (items[x].run && j == 1) v = wb.createOr(v, wb.createAnd(modelThrough(md, x), K[0]));
+                                    return v;
+                                };
+                                PabloAST * value = withStrings(settled(byClass, base), stringValue);
+                                //  (At the positions with a static value, that value.)
+                                const StaticStreams & ss = staticStreams[x][j - 1];
+                                if (ss.at) {
+                                    PabloAST * v = ss.in[in];
+                                    for (const auto & b : ss.before) v = wb.createOr(v, wb.createAnd(b.second, K[b.first - 1]));
+                                    value = wb.createOr(wb.createAnd(value, wb.createNot(ss.at)), v);
+                                }
+                                Var * const C = vars[x].C[in][j - 1];
+                                newY.emplace_back(C, wb.createOr(C, value));
+                            }
+                        }
+                    }
+                    if (LLVM_UNLIKELY(attr.on)) {
+                        errs() << getName() << ": distinct values of the " << covers.size() << " covers, by item value:";
+                        for (size_t n : distinctCoverValues) errs() << " " << n;
+                        errs() << "\n";
+                    }
+                    attr.mark("state update: deletions and K");
+                    PabloAST * del = delChar;
+                    if (numIns) {
+                        //  The insertion rules, decided on the characters' outcomes; then
+                        //  the full outcomes: the text inserted by the rule that applies,
+                        //  after the character's outcome, or the character's outcome where
+                        //  none does; or where every possible one agrees.
+                        std::vector<std::vector<PabloAST *>> newC[2];
+                        for (int in = 0; in <= 1; in++) newC[in].resize(items.size());
+                        {
+                            size_t a = 0;
+                            for (size_t x = 0; x < items.size(); x++) {
+                                for (int in = 0; in <= 1; in++) {
+                                    for (unsigned j = 1; j <= items[x].depth; j++) newC[in][x].push_back(newY[a++].second);
+                                }
+                            }
+                        }
+                        for (const auto & c : newY) wb.createAssign(c.first, c.second);
+                        auto cOf = [&](size_t x, int in, unsigned d) {return newC[in][x][d - 1];};
+                        std::vector<PabloAST *> insT(numIns), insF(numIns), applies(numIns);
+                        PabloAST * noneBefore = ones;
+                        for (size_t i = 0; i < numIns; i++) {
+                            insT[i] = insKnown(wb, i, true, cOf);
+                            insF[i] = insKnown(wb, i, false, cOf);
+                            applies[i] = wb.createAnd(insT[i], noneBefore);
+                            noneBefore = wb.createAnd(noneBefore, insF[i]);
+                        }
+                        //  By the texts inserted: where a rule inserting it applies, and
+                        //  where every such rule is known not to.
+                        std::vector<std::u32string> texts;
+                        std::vector<PabloAST *> textApplies, textF;
                         for (size_t i = 0; i < numIns; i++) {
                             const std::u32string & t = mConfig.insertions[i].text;
-                            if (t.empty() || replacementOutcome(t, items[x], 1) != 2) ok = wb.createAnd(ok, insF[i]);
+                            const size_t n = std::find(texts.begin(), texts.end(), t) - texts.begin();
+                            if (n == texts.size()) {
+                                texts.push_back(t);
+                                textApplies.push_back(zeroes);
+                                textF.push_back(ones);
+                            }
+                            textApplies[n] = wb.createOr(textApplies[n], applies[i]);
+                            textF[n] = wb.createAnd(textF[n], insF[i]);
                         }
-                        thru[x] = wb.createAnd(wb.createOr(thru[x], delChar), ok);
-                    }
-                }
-                del = wb.createOr(KDel, del);
-                wb.createAssign(KDel, del);
-                for (size_t x = 0; x < items.size(); x++) {
-                    if (!items[x].run) continue;
-                    thru[x] = wb.createOr(vars[x].Thru, thru[x]);
-                    wb.createAssign(vars[x].Thru, thru[x]);
-                }
-                for (const auto & a : newY) wb.createAssign(a.first, a.second);
-                //  K[1] and K[0] from the new state, through the deleted positions
-                //  (and those a run item passes over).
-                PabloAST * progress = zeroes;
-                size_t a = 0;
-                for (size_t x = 0; x < items.size(); x++) {
-                    for (int in = 0; in <= 1; in++) {
-                        for (unsigned j = 1; j <= items[x].depth; j++) {
-                            Var * const K = vars[x].K[in][j - 1];
-                            PabloAST * const y = newY[a++].second;
-                            PabloAST * const over = (items[x].run && j == 1) ? wb.createOr(del, thru[x]) : del;
-                            PabloAST * back = wb.createAdvance(y, 1);
-                            if (previousInRegion) back = wb.createAnd(back, previousInRegion);
-                            PabloAST * const src = wb.createOr(wb.createOr(back, startOf(items[x], in)), K);
-                            PabloAST * const kk = wb.createOr(K, wb.createMatchStar(src, over));
-                            progress = wb.createOr(progress, wb.createAnd(kk, wb.createNot(K)));
-                            wb.createAssign(K, kk);
+                        //  The value of text n for item x at distance j.
+                        auto insValue = [&](size_t n, size_t x, unsigned j, int in) -> PabloAST * {
+                            const std::u32string & t = texts[n];
+                            const unsigned m = static_cast<unsigned>(t.size());
+                            if (j > m) return newC[in][x][j - m - 1];
+                            const int o = replacementOutcome(t, items[x], j);
+                            return o == 2 ? newC[in][x][0] : (o == in ? ones : zeroes);
+                        };
+                        newY.clear();
+                        for (size_t x = 0; x < items.size(); x++) {
+                            for (int in = 0; in <= 1; in++) {
+                                for (unsigned j = 1; j <= items[x].depth; j++) {
+                                    PabloAST * applied = zeroes;
+                                    PabloAST * all = newC[in][x][j - 1];
+                                    for (size_t n = 0; n < texts.size(); n++) {
+                                        PabloAST * const v = insValue(n, x, j, in);
+                                        applied = wb.createOr(applied, wb.createAnd(textApplies[n], v));
+                                        all = wb.createAnd(all, wb.createOr(textF[n], v));
+                                    }
+                                    Var * const Y = vars[x].Y[in][j - 1];
+                                    newY.emplace_back(Y, wb.createOr(Y, wb.createOr(applied, all)));
+                                }
+                            }
+                        }
+                        //  Deleted, or passed over by a run item: the character's outcome
+                        //  so, and no text inserted (or a text all in the item's set).
+                        del = wb.createAnd(delChar, noneBefore);
+                        for (size_t x = 0; x < items.size(); x++) {
+                            if (!items[x].run) continue;
+                            PabloAST * ok = ones;
+                            for (size_t i = 0; i < numIns; i++) {
+                                const std::u32string & t = mConfig.insertions[i].text;
+                                if (t.empty() || replacementOutcome(t, items[x], 1) != 2) ok = wb.createAnd(ok, insF[i]);
+                            }
+                            thru[x] = wb.createAnd(wb.createOr(thru[x], delChar), ok);
                         }
                     }
+                    del = wb.createOr(KDel, del);
+                    wb.createAssign(KDel, del);
+                    for (size_t x = 0; x < items.size(); x++) {
+                        if (!items[x].run) continue;
+                        thru[x] = wb.createOr(vars[x].Thru, thru[x]);
+                        wb.createAssign(vars[x].Thru, thru[x]);
+                    }
+                    for (const auto & a : newY) wb.createAssign(a.first, a.second);
+                    if (scan) {
+                        //  The state after the position: the items of its outcome (of
+                        //  the character before it if deleted), and the rest of the
+                        //  match applied at it.
+                        attr.mark("transitions: codes");
+                        const unsigned nK = static_cast<unsigned>(scanSt.kvecs.size());
+                        std::vector<PabloAST *> nextIn(items.size());
+                        PabloAST * const kept = wb.createNot(del);
+                        for (size_t x = 0, a = 0; x < items.size(); x++, a += 2) {
+                            PabloAST * const y = newY[a + 1].second;
+                            nextIn[x] = wb.createOr(wb.createAnd(del, vars[x].K[1][0]), wb.createAnd(kept, y));
+                        }
+                        std::vector<PabloAST *> isV(nK);
+                        for (unsigned v = 0; v < nK; v++) {
+                            PabloAST * m = ones;
+                            for (size_t x = 0; x < items.size(); x++) {
+                                m = wb.createAnd(m, scanSt.kvecs[v][x] ? nextIn[x] : wb.createNot(nextIn[x]));
+                            }
+                            isV[v] = m;
+                        }
+                        std::vector<PabloAST *> isP(scanSt.pending.size(), zeroes);
+                        PabloAST * anyP = zeroes;
+                        for (const auto & e : scanSt.pendingOf) {
+                            if (e.first.second != 1) continue;
+                            isP[e.second] = wb.createOr(isP[e.second], DT[e.first.first]);
+                            anyP = wb.createOr(anyP, DT[e.first.first]);
+                        }
+                        isP[0] = wb.createNot(anyP);
+                        std::vector<PabloAST *> bits(scanW, zeroes);
+                        for (unsigned q = 0; q < scanSt.pending.size(); q++) {
+                            const bool each = scanSt.vMatters(q);
+                            for (unsigned v = 0; v < (each ? nK : 1); v++) {
+                                const unsigned code = scanSt.state(each ? static_cast<int>(v) : -1, q);
+                                if (code == 0) continue;
+                                PabloAST * const ind = each ? wb.createAnd(isV[v], isP[q]) : isP[q];
+                                for (unsigned k = 0; k < scanW; k++) if ((code >> k) & 1) bits[k] = wb.createOr(bits[k], ind);
+                            }
+                        }
+                        const unsigned i = scanSt.state(sv, 0);
+                        for (unsigned k = 0; k < scanW; k++) wb.createAssign(scanMaps[i * scanW + k], bits[k]);
+                    }
+                    //  K[1] and K[0] from the new state, through the deleted positions
+                    //  (and those a run item passes over).
+                    PabloAST * progress = zeroes;
+                    size_t a = 0;
+                    for (size_t x = 0; !scan && x < items.size(); x++) {
+                        for (int in = 0; in <= 1; in++) {
+                            for (unsigned j = 1; j <= items[x].depth; j++) {
+                                Var * const K = cast<Var>(vars[x].K[in][j - 1]);
+                                PabloAST * const y = newY[a++].second;
+                                PabloAST * const over = (items[x].run && j == 1) ? wb.createOr(del, thru[x]) : del;
+                                PabloAST * back = wb.createAdvance(y, 1);
+                                if (previousInRegion) back = wb.createAnd(back, previousInRegion);
+                                PabloAST * const src = wb.createOr(wb.createOr(back, startOf(items[x], in)), K);
+                                PabloAST * const kk = wb.createOr(K, wb.createMatchStar(src, over));
+                                progress = wb.createOr(progress, wb.createAnd(kk, wb.createNot(K)));
+                                wb.createAssign(K, kk);
+                            }
+                        }
+                    }
+                    //  (New decisions count as progress: a run of candidates of a rule
+                    //  overlapping itself may be decided without changing any item.)
+                    if (!scan) wb.createAssign(Progress, wb.createOr(progress, decisionProgress));
                 }
-                //  (New decisions count as progress: a run of candidates of a rule
-                //  overlapping itself may be decided without changing any item.)
-                wb.createAssign(Progress, wb.createOr(progress, decisionProgress));
+                if (part < 2) {
+                    attr.endLoop();
+                    pb.createWhile(Progress, wb);
+                    attr.whileCreated();
+                }
+                if (scan) pb.createIf(inText, wb);
             }
-            if (part != 2) {
-                attr.endLoop();
-                pb.createWhile(Progress, wb);
-                attr.whileCreated();
+            if (scan) {
+                //  The states with a match pending: its outcome at the position
+                //  (deleted: the items before it), and the rest of it.
+                attr.mark("transitions: pending");
+                const unsigned nK = static_cast<unsigned>(scanSt.kvecs.size());
+                std::vector<PabloAST *> ownV(nK, nullptr);
+                auto own = [&](unsigned v) {
+                    if (!ownV[v]) {
+                        PabloAST * m = inText;
+                        for (size_t x = 0; x < items.size(); x++) {
+                            PabloAST * const c = classAt(0, items[x].chars);
+                            m = pb.createAnd(m, scanSt.kvecs[v][x] ? c : pb.createNot(c));
+                        }
+                        ownV[v] = m;
+                    }
+                    return ownV[v];
+                };
+                for (unsigned i = 0; i < scanSt.numStates; i++) {
+                    const unsigned q = scanSt.pOfState[i];
+                    if (q == 0) continue;
+                    const int v = scanSt.vOfState[i];
+                    const std::vector<int> & t = scanSt.pending[q];
+                    const unsigned next = scanSt.classOf.at(std::vector<int>(t.begin() + 1, t.end()));
+                    std::vector<PabloAST *> bits(scanW, zeroes);
+                    if (t[0] == ScanStates::Own) {
+                        for (unsigned u = 0; u < nK; u++) {
+                            const unsigned code = scanSt.state(static_cast<int>(u), next);
+                            for (unsigned k = 0; k < scanW; k++) if ((code >> k) & 1) bits[k] = pb.createOr(bits[k], own(u));
+                        }
+                    } else {
+                        const int u = t[0] == ScanStates::Deleted ? v : t[0];
+                        const unsigned code = scanSt.state(u, next);
+                        for (unsigned k = 0; k < scanW; k++) if ((code >> k) & 1) bits[k] = inText;
+                    }
+                    for (unsigned k = 0; k < scanW; k++) pb.createAssign(scanMaps[i * scanW + k], bits[k]);
+                }
+                std::vector<PabloAST *> maps;
+                for (Var * m : scanMaps) maps.push_back(mConfig.region ? pb.createAnd(m, inText) : static_cast<PabloAST *>(m));
+                writeOutputStreamSet("Maps", maps);
+                if (LLVM_UNLIKELY(attr.on)) {
+                    errs() << getName() << ": transitions of " << scanSt.numStates << " states (" << nK << " item vectors, "
+                           << scanSt.pending.size() << " pending classes:";
+                    for (const auto & q : scanSt.pending) {
+                        errs() << " [";
+                        for (int t : q) errs() << (t == ScanStates::Deleted ? "D" : t == ScanStates::Own ? "O" : std::to_string(t));
+                        errs() << "]";
+                    }
+                    errs() << "), " << scanW << " code bits\n";
+                    attr.mark("end");
+                    reportStatements(&attr);
+                }
+                return;
+            }
+            //  A given-state kernel: every string rule of the loop decided once, from
+            //  K and the positions within the matches applied, as given.
+            if (given) {
+                attr.mark("given-state decisions");
+                std::vector<size_t> once;
+                for (size_t r : convStrings) if (!consumer[r]) once.push_back(r);
+                std::vector<PabloAST *> covT, covF;
+                decideRules(pb, once, false, [](size_t) {return false;}, covT, covF);
             }
             //  The consumers, decided after the loop from its final state (see
             //  consumerOrder).  (In a loop kernel, the post kernel's.)
@@ -9994,7 +10344,7 @@ void FusedRules::generatePabloMethod() {
                 unsigned i = 0;
                 for (size_t x = 0; x < items.size(); x++) {
                     for (int in = 0; in <= 1; in++) {
-                        for (Var * K : vars[x].K[in]) out[loopLayout.k(i++)] = K;
+                        for (PabloAST * K : vars[x].K[in]) out[loopLayout.k(i++)] = K;
                     }
                 }
                 for (unsigned set = 0; set < lc.coverSets.size(); set++) {
@@ -10115,7 +10465,8 @@ void FusedRules::reportClassLayer() const {
     size_t maxLeaf = 0;
     for (const auto & l : leaves) maxLeaf = std::max(maxLeaf, l.second);
     const char * kind = mConfig.matchOnly ? "match" : !mConfig.correction ? "regular"
-                        : mConfig.loopPart == 1 ? "loop" : mConfig.loopPart == 2 ? "post" : "correction";
+                        : mConfig.loopPart == 1 ? "loop" : mConfig.loopPart == 2 ? "post" : mConfig.loopPart == 3 ? "given" : mConfig.loopPart == 4 ? "scan transitions"
+                        : "correction";
     errs() << "{\"kernel\": \"" << getName() << "\", \"kind\": \"" << kind << "\", \"absolute\": "
            << (mConfig.absolute ? "true" : "false") << ", \"coded\": " << (mConfig.classCodes.empty() ? "false" : "true")
            << ", \"layered\": " << (!mConfig.classBlocks.empty() && classLayerCriterion(mConfig) ? "true" : "false")
@@ -13405,6 +13756,49 @@ private:
                           StreamSet * mask, StreamSet * allowed, const FusedState & in, const FusedState & out,
                           StreamSet * firsts) {
         PipelineBuilder & P = mP;
+        if (FusedLoopScan && config.loopPart == 0) {
+            const ScanStates ss = scanStates(config);
+            if (ss.ok) {
+                const unsigned N = ss.numStates, w = ss.codeBits;
+                const unsigned width = LoopStateLayout(config, loopConsumers(config)).width();
+                FusedRulesConfig apply = config;
+                config.loopPart = 4;
+                apply.loopPart = 3;
+                FusedState transitions;
+                transitions.loopState = P.CreateStreamSet(N * w);
+                P.CreateKernelCall<FusedRules>(std::move(config), U21, classes, inText, mask, allowed, in, transitions, firsts);
+                StreamSet * const prefix = P.CreateStreamSet(N * w);
+                P.CreateKernelCall<kernel::BlockPrefixMaps>(N, w, transitions.loopState, prefix);
+                StreamSet * const after = P.CreateStreamSet(w);
+                P.CreateKernelCall<kernel::BlockEntryScan>(N, w, prefix, after);
+                FusedState given = in;
+                given.loopState = P.CreateStreamSet(width);
+                P.CreateKernelCall<ScanStateDecode>(ss, width, after, given.loopState);
+                P.CreateKernelCall<FusedRules>(std::move(apply), U21, classes, inText, mask, allowed, given, out, firsts);
+                return;
+            }
+        }
+        if (FusedLoopGivenState && config.resolve && !config.matchOnly && config.loopPart == 0 && givenStateEligible(config)) {
+            const LoopConsumers lc = loopConsumers(config);
+            //  (The loop kernel's results are not used: the given-state kernel's are.)
+            FusedState mid;
+            for (StreamSet * s : out.changes) mid.changes.push_back(s ? P.CreateStreamSet(21) : nullptr);
+            for (const auto & k : out.insertions) mid.insertions[k.first] = P.CreateStreamSet(1);
+            for (const auto & k : out.marks) mid.marks[k.first] = P.CreateStreamSet(1);
+            if (config.coverage) {
+                mid.spans = P.CreateStreamSet(1);
+                mid.starts = P.CreateStreamSet(1);
+            }
+            mid.loopState = P.CreateStreamSet(LoopStateLayout(config, lc).width());
+            FusedRulesConfig apply = config;
+            config.loopPart = 1;
+            apply.loopPart = 3;
+            P.CreateKernelCall<FusedRules>(std::move(config), U21, classes, inText, mask, allowed, in, mid, firsts);
+            FusedState given = in;
+            given.loopState = mid.loopState;
+            P.CreateKernelCall<FusedRules>(std::move(apply), U21, classes, inText, mask, allowed, given, out, firsts);
+            return;
+        }
         if (!FusedLoopSplit || !config.resolve || config.matchOnly || config.loopPart != 0) {
             P.CreateKernelCall<FusedRules>(std::move(config), U21, classes, inText, mask, allowed, in, out, firsts);
             return;

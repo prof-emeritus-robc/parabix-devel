@@ -396,6 +396,38 @@ itself):
   instead of 0.77 s with 1. Hang-Latn and Jamo-Latn gain 15–25%. No other
   transform's kernels change. The remaining iterations come from the items at
   distances 2 and 3, whose values pass through `K` one distance per iteration.
+- **Finite-state scan** (`--fused-loop-scan`, off by default, a prototype): a
+  correction kernel whose final state is small becomes four kernels with no
+  While loop. The state before a position (`ScanStates`) is the items of the
+  converted character before it, which needs every item at depth 1. It also
+  holds the rest of a match applied before the position, classed by the
+  outcomes of its remaining offsets: deleted, the position's own character, or a
+  constant. The items of the character before are kept only while every
+  remaining offset is deleted.
+  1. A transition kernel (`loopPart` 4) gives, at each position, the code of the
+     state after it for each state before it. It builds the loop body once for
+     each item vector with K constant and no match pending. The pending states'
+     transitions are fixed when the kernel is built, except for the "own
+     character" outcome.
+  2. `kernel::BlockPrefixMaps` composes these maps within each block, in
+     log₂(block width) doubling steps (LocalCarries).
+  3. `kernel::BlockEntryScan`, the only serial kernel, carries the state from
+     block to block.
+  4. `ScanStateDecode` restates the state as `LoopState`, and a given-state
+     kernel (`loopPart` 3; checked alone with `--fused-loop-given-state`) decides
+     every rule once from it. Consumers it decides as a post kernel does.
+
+  It is limited to kernels with no consumers, run items, rule runs, insertion
+  rules or static classes. On QA/xlit/TestData it applies to the Latin-Hangul
+  kernel of cs-ko, cs_FONIPA-ko, Latn-Jamo, Latn-Hang and Latin-ConjoiningJamo
+  (13 states, 4 code bits) and to blt-blt_FONIPA (2 states), with the same
+  outputs. With 4 threads, cs-ko takes 0.65 s instead of 2.91 s in UTF-8 mode
+  (cs_FONIPA-ko removes the spaces, so the loop's iterations follow whole
+  lines), Latin-ConjoiningJamo 0.25 s instead of 0.67 s, Latn-Jamo 0.40 s
+  instead of 0.75 s and Latn-Hang 0.62 s instead of 0.78 s. The composition
+  costs about states² × code bits per step: before the states whose items are
+  overwritten were merged, 21 states (5 bits) made it as costly as the loop on
+  inputs of short words.
 - **Rule Ifs** (`--fused-rule-ifs`): each string rule decided in the loop within an
   If on its candidates, its cover setup too.
 - **Insertion rules** in such a group insert after the converted text of their
@@ -921,7 +953,10 @@ Deva-Latn from 398 to 290 kernels.
 - **LocalCarries for correction loops**: their dependencies are unbounded by
   their semantics (chains of converted contexts, deleted runs, self-overlap
   chains), so they serialize segments; a static bound on a group's chains, or
-  speculative execution with a serial fallback, would be needed. The post kernels
+  speculative execution with a serial fallback, would be needed. The
+  finite-state scan (§5.2) removes the loop where the states are few. It could
+  be extended to items deeper than one character, consumers and runs, and could
+  share a decoding tree among the codes in `BlockPrefixMaps`. The post kernels
   of consumer loops and self-overlap selection, and applying run kernels, could
   move their unbounded part to kernels of their own.
 - **Class layer and entity plans:** timing of the layered correction kernels, a

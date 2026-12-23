@@ -16,9 +16,10 @@
 //  start, coverage and follow of capture N of a search and replace
 //  (captureSpansPipeline).
 //
-//  Output: a byte for each character position of the results, whose bit i
-//  marks a difference of the results of pattern i over the two bases, and
-//  bit 4 + i a result of pattern i over the Unicode basis.
+//  Output: a byte for each character position of the results and for the
+//  position after the text, whose bit i marks a difference of the results of
+//  pattern i over the two bases, and bit 4 + i a result of pattern i over the
+//  Unicode basis.
 
 #include <kernel/basis/p2s_kernel.h>
 #include <kernel/basis/s2p_kernel.h>
@@ -58,16 +59,22 @@ static cl::opt<bool> noRegions("noregions", cl::desc("The text as a whole, witho
 typedef void (*MultiplexedEngineFunctionType)(uint32_t fd);
 
 //  For each pattern, the differences of its results over the two bases (any
-//  stream), and its results over the Unicode basis, as 8 streams.
+//  stream), and its results over the Unicode basis, as 8 streams, over the
+//  positions of the extent (the text and the position after it).  The results
+//  of an RE that refers to the end of a text without match regions have that
+//  position (the engine extends the text by it, see ensurePrepared), others
+//  not: each is zero-extended to the extent, so that a result there is not
+//  cut off by the shorter results of the other patterns.
 class CompareResults final : public pablo::PabloKernel {
 public:
-    CompareResults(LLVMTypeSystemInterface & ts, const std::vector<StreamSet *> & unicode,
+    CompareResults(LLVMTypeSystemInterface & ts, StreamSet * extent, const std::vector<StreamSet *> & unicode,
                    const std::vector<StreamSet *> & multiplexed, StreamSet * packed)
     : pablo::PabloKernel(ts, "CompareResults" + signature(unicode), [&] {
           Bindings inputs;
+          inputs.emplace_back("extent", extent, FixedRate(1), Principal());
           for (unsigned i = 0; i < unicode.size(); i++) {
-              inputs.emplace_back("u" + std::to_string(i), unicode[i]);
-              inputs.emplace_back("m" + std::to_string(i), multiplexed[i]);
+              inputs.emplace_back("u" + std::to_string(i), unicode[i], FixedRate(1), ZeroExtended());
+              inputs.emplace_back("m" + std::to_string(i), multiplexed[i], FixedRate(1), ZeroExtended());
           }
           return inputs;
       }(), {Binding{"packed", packed}}), mCount(unicode.size()) {}
@@ -183,8 +190,10 @@ int main(int argc, char * argv[]) {
             (multiplexed ? multiplexedResults : unicodeResults).push_back(results);
         }
     }
+    StreamSet * const extent = P.CreateStreamSet(21);
+    P.CreateKernelCall<ExtendByOne>(u21, extent);
     StreamSet * const marks = P.CreateStreamSet(8, 1);
-    P.CreateKernelCall<CompareResults>(unicodeResults, multiplexedResults, marks);
+    P.CreateKernelCall<CompareResults>(extent, unicodeResults, multiplexedResults, marks);
     StreamSet * const out = P.CreateStreamSet(1, 8);
     P.CreateKernelCall<P2SKernel>(marks, out);
     P.CreateKernelCall<StdOutKernel>(out);

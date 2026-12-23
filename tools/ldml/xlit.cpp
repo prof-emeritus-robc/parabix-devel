@@ -2802,7 +2802,11 @@ struct StartRule {
 
 //  The results at the first positions of the matches of a chunk of the static
 //  rules (Firsts, a stream per rule), ORed with those of the chunks before (In,
-//  if given), as laid out by StartLayout.
+//  if given), as laid out by StartLayout.  With In, the layout is updated in
+//  place (Out is an InOut binding of In): only the streams the chunk's rules
+//  set are written, and only in the blocks where one of them matches.  (With
+//  -DisableInOutAttributes, Out is a stream set of its own and every stream is
+//  written.)
 class StartResults final : public pablo::PabloKernel {
 public:
     StartResults(LLVMTypeSystemInterface & ts, const StartLayout & layout, const std::vector<StartRule> & rules, bool absolute,
@@ -2813,14 +2817,44 @@ public:
                       if (In) inputs.emplace_back("In", In);
                       return inputs;
                   }(),
-                  {Binding{"Out", Out}}),
+                  {In ? Binding{"Out", Out, FixedRate(), InOut("In")} : Binding{"Out", Out}}),
       mLayout(layout), mRules(rules), mAbsolute(absolute), mHasIn(In != nullptr) {}
 protected:
     void generatePabloMethod() override {
         PabloBuilder pb(getEntryScope());
         const std::vector<PabloAST *> firsts = getInputStreamSet("Firsts");
-        std::vector<PabloAST *> out = mHasIn ? getInputStreamSet("In") : std::vector<PabloAST *>(mLayout.width(), pb.createZeroes());
-        auto add = [&](unsigned i, PabloAST * f) {out[i] = pb.createOr(out[i], f);};
+        const bool inPlace = mHasIn && !codegen::DebugOptionIsSet(codegen::DisableInOutAttributes);
+        if (!inPlace) {
+            std::vector<PabloAST *> out = mHasIn ? getInputStreamSet("In") : std::vector<PabloAST *>(mLayout.width(), pb.createZeroes());
+            const std::vector<PabloAST *> set = chunkBits(pb, firsts);
+            for (unsigned i = 0; i < mLayout.width(); i++) {
+                if (set[i]) out[i] = pb.createOr(out[i], set[i]);
+            }
+            writeOutputStreamSet("Out", out);
+            return;
+        }
+        //  In place: within an If on any first position of the chunk, the bits
+        //  of the chunk ORed into the streams they set.
+        std::vector<PabloAST *> any(firsts);
+        while (any.size() > 1) {
+            std::vector<PabloAST *> next;
+            for (size_t i = 0; i + 1 < any.size(); i += 2) next.push_back(pb.createOr(any[i], any[i + 1]));
+            if (any.size() % 2) next.push_back(any.back());
+            any.swap(next);
+        }
+        PabloBuilder body = pb.createScope();
+        pb.createIf(any[0], body);
+        const std::vector<PabloAST *> in = getInputStreamSet("In");
+        const std::vector<PabloAST *> set = chunkBits(body, firsts);
+        Var * const outVar = getOutputStreamVar("Out");
+        for (unsigned i = 0; i < mLayout.width(); i++) {
+            if (set[i]) body.createAssign(body.createExtract(outVar, body.getInteger(i)), body.createOr(in[i], set[i]));
+        }
+    }
+    //  The bits the chunk's rules set, by layout stream (nullptr: none).
+    std::vector<PabloAST *> chunkBits(PabloBuilder & pb, const std::vector<PabloAST *> & firsts) const {
+        std::vector<PabloAST *> set(mLayout.width(), nullptr);
+        auto add = [&](unsigned i, PabloAST * f) {set[i] = set[i] ? pb.createOr(set[i], f) : f;};
         for (size_t r = 0; r < mRules.size(); r++) {
             const StartRule & rule = mRules[r];
             PabloAST * const f = firsts[r];
@@ -2844,11 +2878,11 @@ protected:
                 add(mLayout.insert(k), f);
             }
         }
-        writeOutputStreamSet("Out", out);
+        return set;
     }
 private:
     static std::string signature(const StartLayout & layout, const std::vector<StartRule> & rules, bool absolute, bool in) {
-        std::string s = layout.signature() + (absolute ? "A" : "X") + (in ? "I" : "");
+        std::string s = layout.signature() + (absolute ? "A" : "X") + (in ? "IO" : "");
         for (const StartRule & r : rules) {
             s += "|" + std::to_string(r.length) + ":";
             for (char32_t c : r.replacement) s += std::to_string(c) + ",";

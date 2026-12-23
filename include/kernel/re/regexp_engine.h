@@ -871,8 +871,12 @@ public:
     // same bit at every code unit of a character) and the result is UTF-8,
     // it is encoded, and the code units before the final one of each
     // character of the result are inserted with its bit.
-    void searchReplaceCodeUnitsPipeline(const PreparedSearchReplace & sr, kernel::StreamSet * result,
-                                        kernel::PositionMap * positions = nullptr);
+    // Returns the bytes of UTF-8 of the result where the engine makes them as
+    // well (rearranged references), else nullptr: the client may read them
+    // instead of encoding or transposing the result (the kernels of either
+    // form are removed from the pipeline unless their output is read).
+    kernel::StreamSet * searchReplaceCodeUnitsPipeline(const PreparedSearchReplace & sr, kernel::StreamSet * result,
+                                                       kernel::PositionMap * positions = nullptr);
 
     // The captures named (see re::capturesByName) in the matches replaced by
     // searchReplacePipeline, for clients that transform captured text
@@ -1140,6 +1144,9 @@ protected:
         kernel::StreamSet * text = nullptr;
         kernel::StreamSet * follows = nullptr;
         kernel::StreamSet * replaced = nullptr;
+        // The bytes of UTF-8 of the text, where they are made too (see
+        // searchReplaceCodeUnitsPipeline).
+        kernel::StreamSet * bytes = nullptr;
     };
     ReplacedText replaceMatches(const PreparedSearchReplace & sr, bool follows, bool replaced,
                                 kernel::StreamSet * result, kernel::PositionMap * positions = nullptr);

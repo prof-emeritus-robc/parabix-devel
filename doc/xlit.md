@@ -578,7 +578,15 @@ The engine takes a group of a single string rule or MultipleCaptureMultipleRepla
 rule; with captures referred to out of order (reversed or moved sets), the
 result as written (`writtenOrder`, `writtenResults`), whose references the
 engine assembles by sorting each match ([re-modes.md](re-modes.md) §6), in place
-of `SwapBack` and `MoveRegions`.
+of `SwapBack` and `MoveRegions` (or, with `--capture-replace=rearrange`, by
+rearranging the captures of each match, within filters too). xlit asks the
+engine for its result in the form the next step takes (`searchReplaceCodeUnitsPipeline`:
+UTF-8 basis bits for the last of a run of passes on the codepoints in UTF-8
+mode, so the engine encodes it). Where the engine makes the bytes of UTF-8 of
+its result as well (rearranged references), `pairBytes` records them as the
+result's other form (`BytesOf`, and `UTF8_Of` for codepoints): an engine group
+whose result is the output then writes the output bytes itself, and the
+kernels of the forms no kernel reads are removed from the pipeline.
 
 Shape groups are chosen per segment, by kernel count, before any of these.
 

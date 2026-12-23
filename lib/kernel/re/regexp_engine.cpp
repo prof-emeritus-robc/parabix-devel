@@ -8463,9 +8463,13 @@ RE_PipelineBuilder::ReplacedText RE_PipelineBuilder::replaceMatches(const Prepar
         if (r.follows) r.follows = toBytes(r.follows);
         if (r.replaced) r.replaced = toBytes(r.replaced);
         if (positions) positions->insert(u8final, kernel::PositionMap::Inserted::InheritNext, 3);
-        if (bytesOut) mPB.CreateKernelCall<P2SKernel>(u8basis, result);
+        if (bytesOut) {
+            mPB.CreateKernelCall<P2SKernel>(u8basis, result);
+            r.bytes = result;
+        }
     } else if ((r.text->getNumElements() == 8) && bytesOut) {
         mPB.CreateKernelCall<P2SKernel>(r.text, result);
+        r.bytes = result;
     } else {
         llvm::report_fatal_error("searchReplaceCodeUnitsPipeline: a result of codepoints from UTF-8 code units is not "
                                  "supported");
@@ -8888,13 +8892,13 @@ RE_PipelineBuilder::ReplacedText RE_PipelineBuilder::rearrangeReferences(const s
     if (positions) positions->remove(kept);
     StreamSet * const regionFollows = mPB.CreateStreamSet(1);
     mPB.CreateKernelCall<RegionFollows>(rec, starts, regionFollows);
-    // With Unicode code units and UTF-8 wanted (its bytes, or their basis
-    // bits): the text encoded in UTF-8, the starts and follows of the regions
-    // spread to the first bytes of their characters, and the regions
-    // rearranged as bytes, in place (each record keeps its place and length in
-    // bytes too).  The follows of the result, and the changes to the
-    // positions, at the final bytes of the characters.
-    if (!utf8 && utf8Out) {
+    // With Unicode code units, the regions rearranged as UTF-8 bytes (u8out):
+    // the text encoded in UTF-8, the starts and follows of the regions spread
+    // to the first bytes of their characters, and the regions rearranged as
+    // bytes, in place (each record keeps its place and length in bytes too).
+    // As the result (asResult), the follows of the result and the changes to
+    // the positions at the final bytes of the characters.
+    auto rearrangeBytes = [&](StreamSet * u8out, bool asResult) {
         StreamSet * const u8basis = mPB.CreateStreamSet(8);
         StreamSet * const u8initial = mPB.CreateStreamSet(1);
         StreamSet * const u8final = mPB.CreateStreamSet(1);
@@ -8906,20 +8910,28 @@ RE_PipelineBuilder::ReplacedText RE_PipelineBuilder::rearrangeReferences(const s
         };
         StreamSet * const u8starts = toBytes(u8initial, starts);
         StreamSet * const u8follows = toBytes(u8initial, regionFollows);
-        if (r.follows) r.follows = toBytes(u8final, r.follows);
-        if (r.replaced) r.replaced = toBytes(u8final, r.replaced);
-        if (positions) positions->insert(u8final, kernel::PositionMap::Inserted::InheritNext, 3);
+        if (asResult) {
+            if (r.follows) r.follows = toBytes(u8final, r.follows);
+            if (r.replaced) r.replaced = toBytes(u8final, r.replaced);
+            if (positions) positions->insert(u8final, kernel::PositionMap::Inserted::InheritNext, 3);
+        }
         StreamSet * const u8units = mPB.CreateStreamSet(1, 8);
         mPB.CreateKernelCall<P2SKernel>(u8basis, u8units);
-        const bool bytesOut = (utf8Out->getFieldWidth() == 8);
-        StreamSet * const u8out = bytesOut ? utf8Out : mPB.CreateStreamSet(1, 8);
         mPB.CreateKernelCall<RegionRearrangementKernel>(n, regionOrder, u8starts, u8follows, u8units, u8out, true);
-        if (!bytesOut) mPB.CreateKernelCall<S2PKernel>(u8out, utf8Out);
-        if (LLVM_UNLIKELY(codegen::EnableIllustrator)) {
+        if (asResult && LLVM_UNLIKELY(codegen::EnableIllustrator)) {
             mPB.captureBitstream("srRegionStarts", u8starts);
             mPB.captureBitstream("srRegionFollows", u8follows);
         }
+    };
+    // With Unicode code units and UTF-8 wanted (its bytes, or their basis
+    // bits): the regions rearranged as bytes.
+    if (!utf8 && utf8Out) {
+        const bool bytesOut = (utf8Out->getFieldWidth() == 8);
+        StreamSet * const u8out = bytesOut ? utf8Out : mPB.CreateStreamSet(1, 8);
+        rearrangeBytes(u8out, true);
+        if (!bytesOut) mPB.CreateKernelCall<S2PKernel>(u8out, utf8Out);
         r.text = utf8Out;
+        r.bytes = u8out;
         return r;
     }
     // The regions of each match rearranged in place, as the code units (bytes,
@@ -8938,6 +8950,7 @@ RE_PipelineBuilder::ReplacedText RE_PipelineBuilder::rearrangeReferences(const s
         mPB.captureBitstream("srRegionStarts", starts);
         mPB.captureBitstream("srRegionFollows", regionFollows);
     }
+    if (utf8) r.bytes = rearranged;
     if (utf8 && utf8Out) {
         r.text = utf8Out;
         return r;
@@ -8947,6 +8960,10 @@ RE_PipelineBuilder::ReplacedText RE_PipelineBuilder::rearrangeReferences(const s
         mPB.CreateKernelCall<S2PKernel>(rearranged, r.text);
     } else {
         mPB.CreateKernelCall<S2P_21Kernel>(rearranged, r.text);
+        // (Also the bytes of UTF-8, built only to be removed from the pipeline
+        // unless the client reads them, see searchReplaceCodeUnitsPipeline.)
+        r.bytes = mPB.CreateStreamSet(1, 8);
+        rearrangeBytes(r.bytes, false);
     }
     return r;
 }
@@ -8959,13 +8976,13 @@ void RE_PipelineBuilder::searchReplacePipeline(const PreparedSearchReplace & sr,
     if (replaced) mPB.CreateKernelCall<StreamSelect>(replaced, Select(r.replaced, {0}));
 }
 
-void RE_PipelineBuilder::searchReplaceCodeUnitsPipeline(const PreparedSearchReplace & sr, StreamSet * result,
-                                                        kernel::PositionMap * positions) {
+StreamSet * RE_PipelineBuilder::searchReplaceCodeUnitsPipeline(const PreparedSearchReplace & sr, StreamSet * result,
+                                                               kernel::PositionMap * positions) {
     // (A source of UTF-8 with full Unicode indexing: the matches are replaced
     // in the codepoints decoded from it, its code units mapped to its
     // characters, at their final code units, see replaceMatchesInCodeUnits;
     // a result of UTF-8 is then encoded, see replaceMatches.)
-    replaceMatches(sr, false, false, result, positions);
+    return replaceMatches(sr, false, false, result, positions).bytes;
 }
 
 RE * RE_PipelineBuilder::applyModePasses(RE * re, RE_Goal goal) {

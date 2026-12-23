@@ -685,11 +685,36 @@ static StreamSet * U21_Of(PipelineBuilder & P, StreamSet * BasisBits) {
     return U21;
 }
 
+//  The UTF-8 basis bits of codepoints, where a step gave them as well (see
+//  pairBytes).
+static std::map<StreamSet *, StreamSet *> & utf8Form() {
+    static std::map<StreamSet *, StreamSet *> forms;
+    return forms;
+}
+
 static StreamSet * UTF8_Of(PipelineBuilder & P, StreamSet * U21) {
+    const auto f = utf8Form().find(U21);
+    if (f != utf8Form().end()) return f->second;
     StreamSet * const U8_Basis = P.CreateStreamSet(8, 1);
     U21_to_UTF8(P, U21, U8_Basis);
     SHOW_BIXNUM(U8_Basis);
     return U8_Basis;
+}
+
+//  The bytes of UTF-8 of a text (basis bits of UTF-8, or codepoints), from a
+//  step that makes them as well (the search and replace of the engine, see
+//  RE_PipelineBuilder::searchReplaceCodeUnitsPipeline; none: nullptr): its other
+//  form (BytesOf), or the UTF-8 basis bits of its codepoints those of the bytes
+//  (UTF8_Of).  The kernels of a form no kernel reads are removed from the
+//  pipeline, so the bytes cost nothing unless used (as the output).
+static void pairBytes(PipelineBuilder & P, StreamSet * text, StreamSet * bytes) {
+    if (bytes == nullptr) return;
+    if (text->getNumElements() == 21) {
+        utf8Form().emplace(text, BasisOf(P, bytes));
+        return;
+    }
+    otherForm().emplace(text, bytes);
+    otherForm().emplace(bytes, text);
 }
 
 //  The focused-transform options (-focus-filter, -reintegrate, ...) for the
@@ -14925,7 +14950,7 @@ Staged RulePipelineBuilder::conversionGroup(const ldml::TransformStep & step, St
     if (!mBytes && !activeMask() && !mDeletedRunEnds && engineSearchReplace(step, &sr)) {
         RE_PipelineBuilder engine(mP, RE_context{&cc::Unicode, U21});
         StreamSet * const result = mP.CreateStreamSet(21);
-        engine.searchReplaceCodeUnitsPipeline(sr, result);
+        pairBytes(mP, result, engine.searchReplaceCodeUnitsPipeline(sr, result));
         return result;
     }
     //  Within a mask, a context-free, single-character mapping is applied
@@ -18110,20 +18135,30 @@ StreamSet * UTF8PipelineBuilder::applyShapeStep(const TransformAnalyzer::ShapeSt
             RE_PipelineBuilder engine(mP, context);
             StreamSet * const result = mP.CreateStreamSet(8);
             PositionMap positions;
-            engine.searchReplaceCodeUnitsPipeline(step.preparedInFilter[i], result, &positions);
+            pairBytes(mP, result, engine.searchReplaceCodeUnitsPipeline(step.preparedInFilter[i], result, &positions));
             mMasks.keepInStep(positions);
             Basis = result;
         } else if (step.prepared[i].search.mode.indexAlphabet == &cc::Unicode) {
+            //  (The last pass of a run of them gives its result in UTF-8: the
+            //  engine encodes it, see searchReplaceCodeUnitsPipeline.)
+            const size_t j = i + 1;
+            const bool last = (j == step.plan.passes.size()) || step.plan.passes[j].map ||
+                              (step.prepared[j].search.mode.indexAlphabet != &cc::Unicode);
             if (U21 == nullptr) U21 = U21_Of(mP, Basis);
             RE_PipelineBuilder engine(mP, RE_context{&cc::Unicode, U21});
-            StreamSet * const result = mP.CreateStreamSet(21);
-            engine.searchReplaceCodeUnitsPipeline(step.prepared[i], result);
-            U21 = result;
+            StreamSet * const result = mP.CreateStreamSet(last ? 8 : 21);
+            pairBytes(mP, result, engine.searchReplaceCodeUnitsPipeline(step.prepared[i], result));
+            if (last) {
+                Basis = result;
+                U21 = nullptr;
+            } else {
+                U21 = result;
+            }
         } else {
             Basis = encoded();
             RE_PipelineBuilder engine(mP, RE_context{&cc::UTF8, Basis});
             StreamSet * const result = mP.CreateStreamSet(8);
-            engine.searchReplaceCodeUnitsPipeline(step.prepared[i], result);
+            pairBytes(mP, result, engine.searchReplaceCodeUnitsPipeline(step.prepared[i], result));
             Basis = result;
         }
         if (ShapePhaseBoundaries) mP.InsertPhaseBoundary();
@@ -18846,10 +18881,10 @@ StreamSet * UTF8PipelineBuilder::conversionGroup(const ldml::TransformStep & ste
                 StreamSet * const result = mP.CreateStreamSet(8);
                 if (mask) {
                     PositionMap positions;
-                    engine.searchReplaceCodeUnitsPipeline(sr, result, &positions);
+                    pairBytes(mP, result, engine.searchReplaceCodeUnitsPipeline(sr, result, &positions));
                     mMasks.keepInStep(positions);
                 } else {
-                    engine.searchReplaceCodeUnitsPipeline(sr, result);
+                    pairBytes(mP, result, engine.searchReplaceCodeUnitsPipeline(sr, result));
                 }
                 if (count && mGroupCounts && groupRules(step) > 0) mGroupCounts->push_back({groupRules(step), mP.getNumOfKernelCalls() - kernels});
                 return result;
@@ -19821,12 +19856,12 @@ StreamSet * RulePipelineBuilder::applyShapeStep(const TransformAnalyzer::ShapeSt
         RE_PipelineBuilder engine(mP, context);
         StreamSet * const result = mP.CreateStreamSet(21);
         if (!mask) {
-            engine.searchReplaceCodeUnitsPipeline(step.prepared[i], result);
+            pairBytes(mP, result, engine.searchReplaceCodeUnitsPipeline(step.prepared[i], result));
         } else {
             //  (Every match lies within each mask: the text the engine inserts is
             //  within them.  The masks kept in step by its position map.)
             PositionMap positions;
-            engine.searchReplaceCodeUnitsPipeline(step.preparedInFilter[i], result, &positions);
+            pairBytes(mP, result, engine.searchReplaceCodeUnitsPipeline(step.preparedInFilter[i], result, &positions));
             mMasks.keepInStep(positions);
         }
         if (ShapePhaseBoundaries) mP.InsertPhaseBoundary();

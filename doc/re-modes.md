@@ -901,8 +901,9 @@ icgrep matches the alternation of the members, xlit the longest, possessively.
   the second region's first character.
 - **Search and replace:** no overlapping matches that end apart (sequential
   selection), no semantics for patterns failing U1–U3 (leftmost-longest,
-  leftmost-first, lazy, empty matches), no moved or copied captures (`$2$1`,
-  `$1$1`), no whole-match reference.
+  leftmost-first, lazy, empty matches). Moved, copied and nested captures and
+  the whole match (`$2$1`, `$1$1`, `$0`) are assembled by sorting each match
+  (§6), with an n-fold expansion of the match for n references.
 - **Text masks:** not with starts by reversal or negative lookaheads of variable
   length, nor in the UTF-8 indexed mode on a source of UTF-8.
 - **Multiplexing:** not for references, properties compiled from code points,

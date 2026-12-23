@@ -3428,11 +3428,13 @@ void RE_PipelineBuilder::compileMatchEnds(const EndsPlan & plan, StreamSet * end
 // (lengthClassSpans); NullableExtension (the spans of the base, parts[0], with
 // the ends); FilteredRepetition (P R{n} S with R filtered, see
 // filteredRepetitionSpans); PrefixBeforeSuffix (P Y S with P unique in P Y,
-// see prefixBeforeSuffixSpans); MinimumLength (the shortest length before
-// each end).  exact:
+// see prefixBeforeSuffixSpans); LeadingStar (C{lb,} E: the spans of E,
+// parts[0], with the positions of the runs of C before its starts, see
+// leadingStarSpans); MinimumLength (the shortest length before each end).
+// exact:
 // whether the spans are those of the matches (else partial, and why).
 enum class SpanStrategy {LengthClasses, Factored, Alternatives, External, Chain, UniquePrefix, NullableExtension,
-                         FilteredRepetition, PrefixBeforeSuffix, MinimumLength};
+                         FilteredRepetition, PrefixBeforeSuffix, LeadingStar, MinimumLength};
 
 struct SpanPlan {
     SpanStrategy strategy = SpanStrategy::MinimumLength;
@@ -3456,6 +3458,8 @@ struct SpanPlan {
     // classes S_k of E2 S (suffixClasses).  PrefixBeforeSuffix: the ends of
     // P Y S_k for the classes S_k of S (suffixClasses), and prefixName (P).
     std::map<int, std::pair<RE *, EndsPlan>> suffixClasses;
+    // LeadingStar: the plan of the starts of the RE (StartsStrategy::LeadingStar).
+    std::shared_ptr<MatchStartsAlternative> leadingStar;
 };
 
 // An RE with the names of the repetitions of string classes among the
@@ -4091,6 +4095,19 @@ void RE_PipelineBuilder::getSpan(const SpanPlan & plan, StreamSet * spans) {
         break;
     case SpanStrategy::PrefixBeforeSuffix:
         prefixBeforeSuffixSpans(plan, spans);
+        break;
+    case SpanStrategy::LeadingStar: {
+            // The spans of E, with the positions of the runs of C before them.
+            StreamSet * const starts = mPB.CreateStreamSet(1);
+            StreamSet * const runs = leadingStarStarts(*plan.leadingStar, starts, true);
+            StreamSet * const restSpans = mPB.CreateStreamSet(1);
+            getSpan(plan.parts.front(), restSpans);
+            OrCombine(mPB, runs, restSpans, spans);
+            if (LLVM_UNLIKELY(codegen::EnableIllustrator)) {
+                mPB.captureBitstream("leadingStarRuns", runs);
+                mPB.captureBitstream("leadingStarRestSpans", restSpans);
+            }
+        }
         break;
     case SpanStrategy::MinimumLength: {
             RE * const re = plan.re;
@@ -5878,7 +5895,7 @@ void RE_PipelineBuilder::alternativeStarts(const MatchStartsAlternative & a, Str
     }
 }
 
-void RE_PipelineBuilder::leadingStarStarts(const MatchStartsAlternative & a, StreamSet * out) {
+StreamSet * RE_PipelineBuilder::leadingStarStarts(const MatchStartsAlternative & a, StreamSet * out, bool runCoverage) {
     // (In the UTF-8 indexed mode, the starts of E are at first code units,
     // and the class is filled over the code units of its characters.)
     StreamSet * const index = mCtxt.mIndexStream;
@@ -5900,6 +5917,13 @@ void RE_PipelineBuilder::leadingStarStarts(const MatchStartsAlternative & a, Str
     const bool last = a.lookbehinds.empty() && (lb == 0) && (index == nullptr);
     StreamSet * starts = last ? out : mPB.CreateStreamSet(1);
     mPB.CreateKernelCall<LeadingStarStarts>(lb, B, follows, H, Q, starts);
+    // The positions of the runs within the matches (for spans, without a
+    // lower bound or lookbehinds, see leadingStarSpans): the starts of C* E,
+    // on every code unit.
+    if (runCoverage && ((a.starLB != 0) || !a.lookbehinds.empty())) {
+        llvm::report_fatal_error("leadingStarStarts: the coverage of a star with a lower bound or lookbehinds");
+    }
+    StreamSet * const coverage = runCoverage ? starts : nullptr;
     if (LLVM_UNLIKELY(codegen::EnableIllustrator)) {
         mPB.captureBitstream("leadingStarH", H);
         mPB.captureBitstream("leadingStarB", B);
@@ -5920,7 +5944,7 @@ void RE_PipelineBuilder::leadingStarStarts(const MatchStartsAlternative & a, Str
             firsts = (i + 1 == a.starLB) ? out : mPB.CreateStreamSet(1);
             mPB.CreateKernelCall<AtCharacterStarts>(stepped, index, firsts, follows);
         }
-        return;
+        return coverage;
     }
     if (lb > 0) {
         StreamSet * const back = a.lookbehinds.empty() ? out : mPB.CreateStreamSet(1);
@@ -5935,6 +5959,7 @@ void RE_PipelineBuilder::leadingStarStarts(const MatchStartsAlternative & a, Str
         mPB.CreateKernelFamilyCall<RE_Kernel>(mCtxt, makeSeq(a.lookbehinds.begin(), a.lookbehinds.end()), holds);
         AndCombine(mPB, starts, holds, out);
     }
+    return coverage;
 }
 
 namespace {
@@ -6276,6 +6301,52 @@ static bool planPrefixBeforeSuffixSpans(RE * re, const cc::Alphabet * codeUnitAl
 }
 
 static SpanPlan planSpan(RE * re, const cc::Alphabet * lengthAlphabet, const cc::Alphabet * codeUnitAlphabet,
+                         bool reversal);
+
+// The spans of a leading star C* E (see leadingStarStrategy), with E of exact
+// spans: a position within the run of C of a match is a start of C* E (the
+// rest of the run, then E), and every match of E is a match of C* E, so the
+// spans are those of E with the starts of C* E (see leadingStarSpans).
+// C{lb,} E is C* E' with E' = C{lb} E (lb copies of C).  (Not after
+// lookbehinds: the matches of E would not all be matches of the RE.)
+static bool leadingStarSpans(RE * re, const cc::Alphabet * lengthAlphabet, const cc::Alphabet * codeUnitAlphabet,
+                             bool reversal, SpanPlan & plan, std::string & why) {
+    std::vector<RE *> elems;
+    if (Seq * const seq = dyn_cast<Seq>(re)) {
+        elems.assign(seq->begin(), seq->end());
+    } else {
+        elems.push_back(re);
+    }
+    if (!elems.empty() && isLookbehind(elems.front())) {
+        why = "after lookbehinds (the matches of the rest would not all be matches)";
+        return false;
+    }
+    if (!elems.empty()) {
+        if (Rep * const rep = dyn_cast<Rep>(elems.front())) {
+            if ((rep->getUB() == Rep::UNBOUNDED_REP) && (rep->getLB() > 0) && (rep->getLB() <= 4)) {
+                std::vector<RE *> rewritten{makeRep(rep->getRE(), 0, Rep::UNBOUNDED_REP)};
+                rewritten.insert(rewritten.end(), rep->getLB(), rep->getRE());
+                rewritten.insert(rewritten.end(), elems.begin() + 1, elems.end());
+                elems = std::move(rewritten);
+            }
+        }
+    }
+    auto a = std::make_shared<MatchStartsAlternative>();
+    a->re = re;
+    if (!leadingStarStrategy(elems, elems.cbegin(), lengthAlphabet, codeUnitAlphabet, reversal, *a, why)) return false;
+    assert((a->starLB == 0) && a->lookbehinds.empty());
+    SpanPlan rest = planSpan(a->rest->re, lengthAlphabet, codeUnitAlphabet, reversal);
+    if (!rest.exact) {
+        why = "the spans of the rest, " + Printer_RE::PrintRE(a->rest->re) + ", are partial";
+        return false;
+    }
+    plan.strategy = SpanStrategy::LeadingStar;
+    plan.leadingStar = a;
+    plan.parts.push_back(std::move(rest));
+    return true;
+}
+
+static SpanPlan planSpan(RE * re, const cc::Alphabet * lengthAlphabet, const cc::Alphabet * codeUnitAlphabet,
                          bool reversal) {
     const bool indexed = (lengthAlphabet == &cc::Unicode) && (codeUnitAlphabet == &cc::UTF8);
     SpanPlan plan;
@@ -6373,10 +6444,24 @@ static SpanPlan planSpan(RE * re, const cc::Alphabet * lengthAlphabet, const cc:
     plan.rejected.push_back("a nullable extension: no prefix-closed nullable suffix after a nonempty base");
     if (!fixedPositions(re)) {
         std::string why;
-        if (planFilteredRepetitionSpans(re, codeUnitAlphabet, reversal, plan, why)) return plan;
-        plan.rejected.push_back("a filtered repetition: " + why);
+        // (A filtered repetition by region reversal is tried after a leading
+        // star, which needs none.)
+        SpanPlan filtered = plan;
+        const bool isFiltered = planFilteredRepetitionSpans(re, codeUnitAlphabet, reversal, filtered, why);
+        const bool byReversal = isFiltered && (filtered.ends.rep->getUB() == Rep::UNBOUNDED_REP);
+        if (isFiltered && !byReversal) return filtered;
+        if (!isFiltered) plan.rejected.push_back("a filtered repetition: " + why);
         if (planPrefixBeforeSuffixSpans(re, codeUnitAlphabet, indexed, plan, why, false)) return plan;
         plan.rejected.push_back("a prefix unique before the suffix: " + why);
+        if (leadingStarSpans(re, lengthAlphabet, codeUnitAlphabet, reversal, plan, why)) {
+            if (byReversal) plan.rejected.push_back("a filtered repetition: tried after a leading star (unbounded, by region reversal)");
+            return plan;
+        }
+        plan.rejected.push_back("a leading star: " + why);
+        if (byReversal) {
+            filtered.rejected = plan.rejected;
+            return filtered;
+        }
     }
     plan.strategy = SpanStrategy::MinimumLength;
     plan.ends = planEnds(re, codeUnitAlphabet);
@@ -6385,6 +6470,7 @@ static SpanPlan planSpan(RE * re, const cc::Alphabet * lengthAlphabet, const cc:
         plan.partial = "no span algorithm (partial spans): not of fixed length in code units, without a unique prefix "
                        "of fixed length, not bounded with at most " + std::to_string(LengthClassLimit) + " lengths, "
                        "without a prefix unique before a bounded suffix, "
+                       "not a leading star before a rest of exact spans, "
                        "and not a lookahead chain (one position per code unit)";
     }
     return plan;
@@ -6454,6 +6540,7 @@ static const char * spanStrategyName(SpanStrategy s) {
         case SpanStrategy::NullableExtension: return "a nullable extension";
         case SpanStrategy::FilteredRepetition: return "a filtered repetition";
         case SpanStrategy::PrefixBeforeSuffix: return "a prefix unique before the suffix";
+        case SpanStrategy::LeadingStar: return "a leading star";
         case SpanStrategy::MinimumLength: return "the minimum length before each end";
     }
     return "";
@@ -6492,6 +6579,18 @@ static RE_Decision spanDecision(const SpanPlan & plan, const cc::Alphabet * code
     case SpanStrategy::PrefixBeforeSuffix:
         d.parts.push_back(endsDecision(plan.ends, codeUnitAlphabet, indexingAlphabet));
         prefixBeforeSuffixParts(plan, codeUnitAlphabet, indexingAlphabet, d);
+        break;
+    case SpanStrategy::LeadingStar: {
+            const MatchStartsAlternative & a = *plan.leadingStar;
+            d.note = "star of " + Printer_RE::PrintRE(a.starCC) + ((a.starLB > 0) ? ", at least " + std::to_string(a.starLB) : "");
+            // (The starts of the rest, before its spans in parts.)
+            RE_Decision rd;
+            rd.subject = "starts";
+            rd.construct = a.rest->re;
+            rd.strategy = startsStrategyName(a.rest->strategy);
+            rd.rejected = a.rest->rejected;
+            d.parts.push_back(std::move(rd));
+        }
         break;
     default:
         break;

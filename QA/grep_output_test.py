@@ -38,6 +38,11 @@ FILES = {
  'perm.txt': 'zxxxabcq zxbcaq xxbcq\nxxaxbcq yxxabcq\nxxxbcq xxxbcxq abcq xq\nxxbcaaq\n',
  # Alternatives sharing a star, with rests of several lengths (one chain).
  'star.txt': 'zxxxaq yybq xbcdq\nxxbbq xbq ybcdq\n',
+ # A leading star before a rest with spans of its own (doc/re-modes.md §4,
+ # strategy 9: x*k[a-c]{1,40}z, a unique prefix after the star): starts of the
+ # rest within the runs of the class ([ak]*k...), a lower bound, a class of
+ # several UTF-8 lengths (the UTF-8 indexed mode), a run crossing a scan stride.
+ 'lstar.txt': 'zxxkabz xkcz kbz\nakakabz kkbz aakbz\nxéxkbcz ékaz\n' + 'x' * 2500 + 'kabz\nnone\n',
  # An RE with no span algorithm (RFC 3986 host=reg-name;).
  'host.txt': 'x host=ab%41c; y\nnone\n',
  # A match, then 3 MB of lines with no prefix (::) of a unique-prefix span:
@@ -120,6 +125,15 @@ CASES = [
     (['-o', '-n', 'x+(?<=yxx)abcq', 'perm.txt'], b'2:xxabcq\n', 0),
     (['-o', '-n', 'x+(a|bcd|b{1,2})q', 'star.txt'], b'1:xxxaq\n1:xbcdq\n2:xxbbq\n2:xbq\n', 0),
     (['-o', '-n', 'x+aq|y+bq|x+bcdq', 'star.txt'], b'1:xxxaq\n1:yybq\n1:xbcdq\n', 0),
+    (['-o', '-n', 'x*k[a-c]{1,40}z', 'lstar.txt'],
+     b'1:xxkabz\n1:xkcz\n1:kbz\n2:kabz\n2:kbz\n2:kbz\n3:xkbcz\n3:kaz\n4:' + b'x' * 2500 + b'kabz\n', 0),
+    (['-o', '-n', '[ak]*k[a-c]{1,9}z', 'lstar.txt'],
+     b'1:kabz\n1:kcz\n1:kbz\n2:akakabz\n2:kkbz\n2:aakbz\n3:kbcz\n3:kaz\n4:kabz\n', 0),
+    (['-o', '-n', 'x{2,}k[a-c]{1,9}z', 'lstar.txt'], b'1:xxkabz\n4:' + b'x' * 2500 + b'kabz\n', 0),
+    (['-o', '-n', '[a-zé]*k[a-c]{1,9}z', 'lstar.txt'],
+     b'1:zxxkabz\n1:xkcz\n1:kbz\n2:akakabz\n2:kkbz\n2:aakbz\n3:x\xc3\xa9xkbcz\n3:\xc3\xa9kaz\n4:' + b'x' * 2500 + b'kabz\n', 0),
+    (['-o', '-n', '\\w*k[ab]{1,2}z', 'lstar.txt'],
+     b'1:zxxkabz\n1:kbz\n2:akakabz\n2:kkbz\n2:aakbz\n3:\xc3\xa9kaz\n4:' + b'x' * 2500 + b'kabz\n', 0),
     (['-filtered-rep-threshold=16', '-o', '-n', '(b|bd){17}', 'rep.txt'],
      b'1:' + b'bbd' * 12 + b'\n2:' + b'b' * 80 + b'\n5:' + b'b' * 25 + b'\n5:' + b'b' * 40 + b'\n6:' + b'bdb' * 9 + b'\n', 0),
     # R{m,n}: the counts of the matches in sub-ranges [a,b], b <= 2a - 1.

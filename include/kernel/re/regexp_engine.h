@@ -1022,7 +1022,11 @@ protected:
     // The starts of the matches of a leading star C{lb,} E: the starts of
     // E extended back through the runs of C (LeadingStarIndex,
     // IndexedShiftBack, LeadingStarStarts), then lb characters of C back.
-    void leadingStarStarts(const MatchStartsAlternative & a, kernel::StreamSet * out);
+    // With runCoverage (no lower bound, no lookbehinds: see
+    // leadingStarSpans), also the positions of the runs of C within the
+    // matches, the starts of C* E on every code unit, which it returns.
+    kernel::StreamSet * leadingStarStarts(const MatchStartsAlternative & a, kernel::StreamSet * out,
+                                          bool runCoverage = false);
 
     // The starts of the matches of an RE of fixed length (in code units).
     void fixedLengthStarts(re::RE * re, int length, const EndsPlan & ends, kernel::StreamSet * out);

@@ -413,8 +413,8 @@ an alternative with none may be split by `variableAltPromotion`):
 the last code units of the characters of each match, the ends moved back
 along the index, `characterSpanMarks`, completed by `CharacterSpans`),
 prefix-closed extensions, filtered
-repetitions, prefixes unique before a bounded suffix, else a minimum-length
-approximation (partial spans). The spans of a repetition `X{m,n}` are those of
+repetitions, prefixes unique before a bounded suffix, leading stars, else a
+minimum-length approximation (partial spans). The spans of a repetition `X{m,n}` are those of
 `X{m}` (for an alternative of the whole RE only: the argument, that windows of
 `m` repetitions cover each match, fails within a sequence).
 Alternatives that share their items up to and including their last star,
@@ -439,6 +439,23 @@ a suffix that is not nullable. A general `X` would need the farthest end of `X`
 from each end of `B`, e.g. as the spans of `(?<=B)X′` with `X′` the nonempty
 matches of `X`. A fill from each end of `B` to the next end of `B X` is wrong:
 every end of `B` is itself an end of `B X`.
+
+A **leading star** (`leadingStarSpans`, `SpanStrategy::LeadingStar`) spans
+`C* E` where the starts have a leading star (strategy 9 above) and E has
+exact spans of its own. Every position in the run of C of a match is itself a
+start of `C* E` (the rest of the run, then the same E), and every match of E
+is a match of `C* E`, so the spans are the spans of E together with the
+starts of `C* E` (`leadingStarStarts` with its run coverage, on every code
+unit of the characters of C in the UTF-8 indexed mode, completed by
+`CharacterSpans`). `C{lb,} E` is spanned as `C* E′` with `E′ = C{lb} E` (lb
+copies of C), whose starts and spans must then have strategies of their own
+(`x{2,}k[a-c]{1,9}z`: the unique prefix `xxk`). It is tried after a prefix
+unique before a bounded suffix, and before a filtered repetition by region
+reversal: `x*k[a-c]{1,40}z`, `[a-zé]*k[a-c]{1,9}z`, and `\w*ing` in the UTF-8
+indexed mode (a chain needs one position per code unit). Not covered: a
+lookbehind before the star (E would need it too: not every match of E would
+be a match), and `C{lb,} D* E` with lb > 0 (`C{lb} D* E` begins with no
+star).
 
 A **filtered repetition** (`planFilteredRepetitionSpans`,
 `filteredRepetitionSpans`) spans `P R{m,n} S` (n bounded) where the ends

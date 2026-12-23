@@ -1019,6 +1019,11 @@ protected:
     // The starts of the matches of an alternative (see matchStartsPipeline).
     void alternativeStarts(const MatchStartsAlternative & a, kernel::StreamSet * out);
 
+    // The starts of the matches of a leading star C{lb,} E: the starts of
+    // E extended back through the runs of C (LeadingStarIndex,
+    // IndexedShiftBack, LeadingStarStarts), then lb characters of C back.
+    void leadingStarStarts(const MatchStartsAlternative & a, kernel::StreamSet * out);
+
     // The starts of the matches of an RE of fixed length (in code units).
     void fixedLengthStarts(re::RE * re, int length, const EndsPlan & ends, kernel::StreamSet * out);
 

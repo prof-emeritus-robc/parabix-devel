@@ -184,8 +184,10 @@ Byte mode is also ruled out:
   `ByteModeLookaheads` rejects;
 - for the MatchStarts and SearchAndReplace goals, unless every alternative has a
   fixed UTF-8 length, length classes in code units, a filtered repetition
-  (§4), or (for starts) a unique prefix of fixed length in code units, and
-  matches at least one character;
+  (§4), or (for starts) a unique prefix of fixed length in code units, a
+  prefix unique before a bounded suffix, or a leading star of a class of ASCII
+  characters before a rest with one of these (§4, strategy 9), and matches at
+  least one character;
 - where partial spans are accepted (`RE_ModeOptions::partialSpans`, set for
   colouring) and the RE has a character beyond ASCII and some span of it would
   be partial in byte mode (`byteModePartialSpans`): partial spans are counted
@@ -273,7 +275,9 @@ The UTF-8 indexed mode, where byte mode does not apply:
   length joined as they are reached, then `FirstCodeUnits`); a unique prefix,
   shifted back in code units where it has a fixed length in them, otherwise
   in characters, not after lookbehinds; a prefix unique before a bounded
-  suffix. Filtered repetitions (one position per code unit) and lookahead
+  suffix; a leading star of any class (its fill over the code units of its
+  characters, `codeUnitClassFill`), not after lookbehinds, before a rest with
+  one of these. Filtered repetitions (one position per code unit) and lookahead
   chains (one position per character) are not used there. The ends of a
   search and replace marked at the next character are moved back a character
   (`IndexedShiftBack`). The selection, the deletion of the matches and the
@@ -377,7 +381,30 @@ an alternative with none may be split by `variableAltPromotion`):
    lookbehinds; `x+a(?<=xa)bcq`); as parsed by `parseChainForm` (starts
    and spans), a fixed segment may also have up to 16 lengths, matched as its
    length classes (`x+(a|bcd)q`);
-9. **reversal** (`reversedStarts`): the ends of the matches of `reverse(R)` in the
+9. **leading star** (`leadingStarStrategy`, `leadingStarStarts`): after any
+   lookbehinds (not in the UTF-8 indexed mode), `C{lb,} E` with C a class
+   (of ASCII characters in byte mode; filled over the code units of its
+   characters in the UTF-8 indexed mode), lb at most 4 and E not nullable,
+   with a forward strategy of its own (any of these, so `C* D* E` too). A
+   position p starts a match of `C* E` if and only if some start s ≥ p of E
+   has the positions from p to s in C, so no start is paired with an end. With
+   B′ the positions of C other than region follows and H the starts of E,
+   the starts of E preceded by B′ (Hp) are shifted back (`IndexedShiftBack`)
+   along the run starts of B′ together with Hp (`LeadingStarIndex`), each to
+   the start of its run or to the start of E before it in that run; a
+   MatchStar from there through B′, stopping at a position of Hp that is not
+   itself a shifted position, marks the starts between (`LeadingStarStarts`).
+   The starts of E can lie within the runs of C (C and the first characters
+   of E need not be disjoint, unlike the stars of a chain). The lower bound
+   is lb positions of B′ before the start, shifted back by lb (in the UTF-8
+   indexed mode, lb character steps, as in `codeUnitChainStarts`). Tried after
+   a lookahead chain, which it extends to any rest with a strategy, in byte
+   mode and the UTF-8 indexed mode too: `x*k(a?bc?){4}z` (a unique prefix
+   after the star), `[xy]*(ab|cde)[0-9]{5}z` (length classes), `\w*ing`.
+   Not covered: a class of several code units in byte mode, or of one UTF-8
+   length beyond ASCII in the UTF-8 indexed mode (`é+…`, compiled as a
+   sequence of code units, not a class), which use Unicode indexing;
+10. **reversal** (`reversedStarts`): the ends of the matches of `reverse(R)` in the
    reversed regions, reversed back (§5).
 
 **Spans** (`planSpan`, `getSpan` per alternative): named fixed spans

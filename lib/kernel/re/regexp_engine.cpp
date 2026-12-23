@@ -1,5 +1,6 @@
 #include <kernel/re/regexp_engine.h>
 #include <kernel/core/kernel.h>
+#include <functional>
 #include <kernel/core/kernel_builder.h>
 #include <kernel/core/streamset.h>
 #include <kernel/io/source_kernel.h>
@@ -1374,6 +1375,7 @@ static bool byteFilteredRepetitionStarts(RE * re, bool reversal);
 // Whether the starts of the matches of an RE (in UTF-8 code units) are found
 // by a prefix unique before a bounded suffix (see startsStrategy).
 static bool bytePrefixBeforeSuffixStarts(RE * re);
+static bool byteLeadingStarStarts(RE * re, bool reversal);
 
 // Whether some spans of the matches of an RE are partial in byte mode (see
 // planMatchSpans).
@@ -1449,7 +1451,9 @@ static RE_Mode determineMode(RE * re, const RE_ModeOptions & opts, std::string &
     // units: in byte mode only for alternatives of fixed length or with length
     // classes in UTF-8 code units (shifted back from their ends), or (for the
     // starts) with a unique prefix of fixed length in code units (the ends
-    // shifted back to it), which match at least one character (an empty match
+    // shifted back to it), a prefix unique before a bounded suffix, or a
+    // leading star of ASCII characters before a rest with one of these (see
+    // leadingStarStrategy), which match at least one character (an empty match
     // would be found at every byte), and otherwise in the UTF-8 indexed mode
     // where every alternative has a strategy there (see startsStrategy), or
     // with full Unicode indexing.
@@ -1472,6 +1476,7 @@ static RE_Mode determineMode(RE * re, const RE_ModeOptions & opts, std::string &
                     !lengthClasses(expandBoundedReps(toUTF8(a), &cc::UTF8), &cc::UTF8, LengthClassLimit, classes) &&
                     !((opts.goal == RE_Goal::MatchStarts) && byteUniquePrefixStarts(toUTF8(a))) &&
                     !((opts.goal == RE_Goal::MatchStarts) && bytePrefixBeforeSuffixStarts(toUTF8(a))) &&
+                    !((opts.goal == RE_Goal::MatchStarts) && byteLeadingStarStarts(toUTF8(a), opts.reversal)) &&
                     !byteFilteredRepetitionStarts(toUTF8(a), opts.reversal)) {
                 exclude("the starts of its matches are needed, and an alternative has no strategy for them "
                         "in code units");
@@ -2301,6 +2306,78 @@ protected:
 private:
     const bool mHasMarks;
     const bool mHasExcluded;
+};
+
+// The leading star of C{lb,} E (StartsStrategy::LeadingStar, see
+// leadingStarStarts).  With B' the positions of C other than region follows
+// and H the starts of the matches of E, Hp marks the starts of E preceded by
+// a position of B' (those that the star extends back), and index the first
+// position of each run of B' together with Hp.  Shifting Hp back along the
+// index (IndexedShiftBack) moves each such start to the start of its run of
+// B', or to the start of E before it within that run.
+class LeadingStarIndex final : public pablo::PabloKernel {
+public:
+    LeadingStarIndex(LLVMTypeSystemInterface & ts, StreamSet * B, StreamSet * breaks, StreamSet * H,
+                     StreamSet * index, StreamSet * Hp)
+    : PabloKernel(ts, std::string("LeadingStarIndex") + (breaks ? "_br" : ""),
+                  [&] {
+                      Bindings inputs{Binding{"B", B}, Binding{"H", H}};
+                      if (breaks) inputs.emplace_back("breaks", breaks);
+                      return inputs;
+                  }(),
+                  {Binding{"index", index}, Binding{"Hp", Hp}}),
+      mHasBreaks(breaks != nullptr) {}
+protected:
+    void generatePabloMethod() override {
+        PabloBuilder pb(getEntryScope());
+        PabloAST * Bp = getInputStreamSet("B")[0];
+        if (mHasBreaks) Bp = pb.createAnd(Bp, pb.createNot(getInputStreamSet("breaks")[0]));
+        PabloAST * const afterB = pb.createAdvance(Bp, 1);
+        PabloAST * const Hp = pb.createAnd(getInputStreamSet("H")[0], afterB);
+        PabloAST * const runStarts = pb.createAnd(Bp, pb.createNot(afterB));
+        writeOutputStreamSet("index", std::vector<PabloAST *>{pb.createOr(runStarts, Hp)});
+        writeOutputStreamSet("Hp", std::vector<PabloAST *>{Hp});
+    }
+private:
+    const bool mHasBreaks;
+};
+
+// The starts of C* E: the starts of E (H), and the positions from each
+// position of Q (Hp moved back, see LeadingStarIndex) through the start of E
+// it was moved from.  From Q, a MatchStar through B' stops at the first start
+// of E preceded by B' that is not itself a position of Q (a start of E that
+// is in Q begins the extension of a later one, through which the MatchStar
+// continues): each position reached is followed by positions of B' up to a
+// start of E.  For C{lb,} E with lb > 0, those of them preceded by lb
+// positions of B', to be shifted back by lb (one position per character).
+class LeadingStarStarts final : public pablo::PabloKernel {
+public:
+    LeadingStarStarts(LLVMTypeSystemInterface & ts, unsigned lb, StreamSet * B, StreamSet * breaks, StreamSet * H,
+                      StreamSet * Q, StreamSet * starts)
+    : PabloKernel(ts, "LeadingStarStarts" + std::to_string(lb) + (breaks ? "_br" : ""),
+                  [&] {
+                      Bindings inputs{Binding{"B", B}, Binding{"H", H}, Binding{"Q", Q}};
+                      if (breaks) inputs.emplace_back("breaks", breaks);
+                      return inputs;
+                  }(),
+                  {Binding{"starts", starts}}),
+      mLB(lb), mHasBreaks(breaks != nullptr) {}
+protected:
+    void generatePabloMethod() override {
+        PabloBuilder pb(getEntryScope());
+        PabloAST * Bp = getInputStreamSet("B")[0];
+        if (mHasBreaks) Bp = pb.createAnd(Bp, pb.createNot(getInputStreamSet("breaks")[0]));
+        PabloAST * const H = getInputStreamSet("H")[0];
+        PabloAST * const Q = getInputStreamSet("Q")[0];
+        PabloAST * const Hp = pb.createAnd(H, pb.createAdvance(Bp, 1));
+        PabloAST * const through = pb.createAnd(Bp, pb.createOr(pb.createNot(Hp), Q));
+        PabloAST * starts = pb.createOr(H, pb.createMatchStar(Q, through));
+        for (unsigned i = 1; i <= mLB; ++i) starts = pb.createAnd(starts, pb.createAdvance(Bp, i));
+        writeOutputStreamSet("starts", std::vector<PabloAST *>{starts});
+    }
+private:
+    const unsigned mLB;
+    const bool mHasBreaks;
 };
 
 StreamSet * RE_PipelineBuilder::codeUnitClassFill(CC * cc) {
@@ -4930,18 +5007,30 @@ void RE_PipelineBuilder::chainSpans(RE * re, StreamSet * spans) {
 //   PrefixBeforeSuffix: P Y S, P unique in P Y (parsePrefixBeforeSuffix):
 //                 the matches of P reached from the ends of P Y
 //                 (prefixBeforeSuffixStarts), shifted back.
-enum class StartsStrategy {FixedLength, UniquePrefix, LengthClasses, FilteredRepetition, PrefixBeforeSuffix, Chain};
+//   LeadingStar:  after any lookbehinds at its start (not in the UTF-8
+//                 indexed mode), C{lb,} E with C a class (of one code unit,
+//                 in byte mode) and E not nullable, with a strategy of its
+//                 own: the starts of E extended back through the runs of C
+//                 (leadingStarStarts).
+enum class StartsStrategy {FixedLength, UniquePrefix, LengthClasses, FilteredRepetition, PrefixBeforeSuffix, Chain,
+                           LeadingStar};
 
 struct MatchStartsAlternative {
     RE * re = nullptr;
     StartsStrategy strategy = StartsStrategy::FixedLength;
-    std::vector<RE *> lookbehinds;      // UniquePrefix
+    std::vector<RE *> lookbehinds;      // UniquePrefix, LeadingStar
     RE * prefix = nullptr;              // UniquePrefix
     RE * suffix = nullptr;              // UniquePrefix
     Name * prefixName = nullptr;        // UniquePrefix
     std::map<int, RE *> classes;        // LengthClasses: by length
     ChainForm chain;                    // Chain
     std::shared_ptr<SpanPlan> filtered; // FilteredRepetition, PrefixBeforeSuffix (its plan)
+    // LeadingStar: the star C{starLB,} (its RE and class, compiled as the
+    // mode needs it, see leadingStarClass) and the plan of the rest, E.
+    RE * starRE = nullptr;
+    CC * starCC = nullptr;
+    int starLB = 0;
+    std::shared_ptr<MatchStartsAlternative> rest;
     int length = 0;                     // FixedLength (in characters in the UTF-8 indexed mode)
     // UniquePrefix in the UTF-8 indexed mode: the prefix is of variable length
     // in code units, and of prefixCharacters characters.
@@ -4966,6 +5055,81 @@ struct UnsupportedStarts {
 static bool beginsAtCharacter(RE * re) {
     CC * const first = firstCharClass(re);
     return first && !((first->getAlphabet() == &cc::UTF8) && first->intersects(UCD::UnicodeSet(0x80, 0xBF)));
+}
+
+static bool startsStrategy(RE * re, const cc::Alphabet * lengthAlphabet, const cc::Alphabet * codeUnitAlphabet,
+                           bool reversal, MatchStartsAlternative & a);
+
+// The class of the star of a leading star (StartsStrategy::LeadingStar), as
+// compiled in the mode: with Unicode code units, any class (one position per
+// character); in the UTF-8 indexed mode, any class, as a class of Unicode
+// (whose fill marks the code units of its characters, see codeUnitClassFill);
+// in byte mode, a class of ASCII characters (one code unit each), as a class
+// of UTF-8 code units.  Else nullptr, and why.
+static CC * leadingStarClass(RE * body, const cc::Alphabet * lengthAlphabet, const cc::Alphabet * codeUnitAlphabet,
+                             std::string & why) {
+    CC * const cc = resolveCharClass(body);
+    if ((cc == nullptr) || cc->empty()) {
+        why = "the repetition is not of a class";
+        return nullptr;
+    }
+    if (codeUnitAlphabet == &cc::Unicode) return cc;
+    const bool ascii = cc->subset(UCD::UnicodeSet(0, 0x7F));
+    const bool indexed = (lengthAlphabet == &cc::Unicode);
+    if (cc->getAlphabet() == &cc::Unicode) {
+        if (indexed) return cc;
+        if (ascii) return makeCC(UCD::UnicodeSet(*cc), &cc::UTF8);
+    } else if ((cc->getAlphabet() == &cc::UTF8) && ascii) {
+        return indexed ? makeCC(UCD::UnicodeSet(*cc), &cc::Unicode) : cc;
+    }
+    why = indexed ? "the repetition is not of a class of characters"
+                  : "the repetition is not of a class of one code unit (in byte mode)";
+    return nullptr;
+}
+
+// A leading star (StartsStrategy::LeadingStar): after any lookbehinds,
+// C{lb,} E (lb at most 4) with E not nullable and with a strategy of its own
+// for its starts.
+static bool leadingStarStrategy(const std::vector<RE *> & elems, std::vector<RE *>::const_iterator lookbehindEnd,
+                                const cc::Alphabet * lengthAlphabet, const cc::Alphabet * codeUnitAlphabet,
+                                bool reversal, MatchStartsAlternative & a, std::string & why) {
+    const bool indexed = (lengthAlphabet == &cc::Unicode) && (codeUnitAlphabet == &cc::UTF8);
+    if (lookbehindEnd == elems.end()) {
+        why = "none";
+        return false;
+    }
+    const Rep * const rep = dyn_cast<Rep>(*lookbehindEnd);
+    if ((rep == nullptr) || (rep->getUB() != Rep::UNBOUNDED_REP)) {
+        why = "the RE does not begin with an unbounded repetition";
+        return false;
+    }
+    if (rep->getLB() > 4) {
+        why = "a lower bound of more than 4";
+        return false;
+    }
+    if (indexed && (lookbehindEnd != elems.begin())) {
+        why = "after lookbehinds (not in the UTF-8 indexed mode)";
+        return false;
+    }
+    RE * const rest = makeSeq(lookbehindEnd + 1, elems.end());
+    if (isEmptySeq(rest) || isNullable(rest)) {
+        why = "the rest after it is nullable";
+        return false;
+    }
+    CC * const cc = leadingStarClass(rep->getRE(), lengthAlphabet, codeUnitAlphabet, why);
+    if (cc == nullptr) return false;
+    auto restPlan = std::make_shared<MatchStartsAlternative>();
+    if (!startsStrategy(rest, lengthAlphabet, codeUnitAlphabet, reversal, *restPlan)) {
+        why = "no strategy for the starts of the rest, " + Printer_RE::PrintRE(rest);
+        return false;
+    }
+    a.strategy = StartsStrategy::LeadingStar;
+    a.lookbehinds.assign(elems.cbegin(), lookbehindEnd);
+    a.starRE = rep->getRE();
+    a.starCC = cc;
+    a.starLB = rep->getLB();
+    a.rest = restPlan;
+    return true;
 }
 
 static bool startsStrategy(RE * re, const cc::Alphabet * lengthAlphabet, const cc::Alphabet * codeUnitAlphabet,
@@ -5071,6 +5235,14 @@ static bool startsStrategy(RE * re, const cc::Alphabet * lengthAlphabet, const c
     } else {
         a.rejected.push_back("a lookahead chain: not a chain with final stars");
     }
+    {
+        std::string whyStar;
+        if (leadingStarStrategy(elems, lookbehindEnd, lengthAlphabet, codeUnitAlphabet, reversal, a, whyStar)) {
+            if (byReversal) a.rejected.push_back("a filtered repetition: tried after a leading star (unbounded, by region reversal)");
+            return true;
+        }
+        a.rejected.push_back("a leading star: " + whyStar);
+    }
     if (byReversal) {
         a.strategy = StartsStrategy::FilteredRepetition;
         a.filtered = filtered;
@@ -5087,6 +5259,11 @@ static bool byteUniquePrefixStarts(RE * re) {
 static bool bytePrefixBeforeSuffixStarts(RE * re) {
     MatchStartsAlternative a;
     return startsStrategy(re, &cc::UTF8, &cc::UTF8, false, a) && (a.strategy == StartsStrategy::PrefixBeforeSuffix);
+}
+
+static bool byteLeadingStarStarts(RE * re, bool reversal) {
+    MatchStartsAlternative a;
+    return startsStrategy(re, &cc::UTF8, &cc::UTF8, reversal, a) && (a.strategy == StartsStrategy::LeadingStar);
 }
 
 static bool byteFilteredRepetitionStarts(RE * re, bool reversal) {
@@ -5159,6 +5336,7 @@ static const char * startsStrategyName(StartsStrategy s) {
         case StartsStrategy::Chain: return "a lookahead chain";
         case StartsStrategy::FilteredRepetition: return "a filtered repetition";
         case StartsStrategy::PrefixBeforeSuffix: return "a prefix unique before the suffix";
+        case StartsStrategy::LeadingStar: return "a leading star";
     }
     return "";
 }
@@ -5168,7 +5346,7 @@ static std::vector<RE_Decision> startsDecisions(const std::vector<MatchStartsAlt
                                                 const std::vector<UnsupportedStarts> & unsupported,
                                                 const cc::Alphabet * codeUnitAlphabet, const cc::Alphabet * indexingAlphabet) {
     std::vector<RE_Decision> decisions;
-    for (const MatchStartsAlternative & a : plan) {
+    std::function<RE_Decision(const MatchStartsAlternative &)> decide = [&](const MatchStartsAlternative & a) {
         RE_Decision d;
         d.subject = "starts";
         d.construct = a.re;
@@ -5188,9 +5366,13 @@ static std::vector<RE_Decision> startsDecisions(const std::vector<MatchStartsAlt
             filteredRepetitionParts(*a.filtered, codeUnitAlphabet, indexingAlphabet, d.parts);
         } else if (a.strategy == StartsStrategy::PrefixBeforeSuffix) {
             prefixBeforeSuffixParts(*a.filtered, codeUnitAlphabet, indexingAlphabet, d);
+        } else if (a.strategy == StartsStrategy::LeadingStar) {
+            d.note = "star of " + Printer_RE::PrintRE(a.starCC) + ((a.starLB > 0) ? ", at least " + std::to_string(a.starLB) : "");
+            d.parts.push_back(decide(*a.rest));
         }
-        decisions.push_back(std::move(d));
-    }
+        return d;
+    };
+    for (const MatchStartsAlternative & a : plan) decisions.push_back(decide(a));
     for (const UnsupportedStarts & u : unsupported) {
         RE_Decision d;
         d.subject = "starts";
@@ -5687,10 +5869,71 @@ void RE_PipelineBuilder::alternativeStarts(const MatchStartsAlternative & a, Str
         filteredRepetitionStarts(*a.filtered, out);
     } else if (a.strategy == StartsStrategy::PrefixBeforeSuffix) {
         prefixBeforeSuffixStarts(*a.filtered, out);
+    } else if (a.strategy == StartsStrategy::LeadingStar) {
+        leadingStarStarts(a, out);
     } else {
         std::vector<ChainStepStreams> rec;
         std::vector<ChainCoverage::Final> finalSteps;
         chainFormStarts(a.chain, rec, finalSteps, out);
+    }
+}
+
+void RE_PipelineBuilder::leadingStarStarts(const MatchStartsAlternative & a, StreamSet * out) {
+    // (In the UTF-8 indexed mode, the starts of E are at first code units,
+    // and the class is filled over the code units of its characters.)
+    StreamSet * const index = mCtxt.mIndexStream;
+    StreamSet * const follows = mCtxt.mMatchFollows;
+    StreamSet * const H = mPB.CreateStreamSet(1);
+    alternativeStarts(*a.rest, H);
+    // (With Unicode code units, the class may be an external, a property,
+    // whose kernel is used, see classStream.)
+    StreamSet * const B = index ? codeUnitClassFill(a.starCC)
+                                : classStream((mCtxt.mCodeUnitAlphabet == &cc::Unicode) ? a.starRE : a.starCC, a.starCC);
+    StreamSet * const runIndex = mPB.CreateStreamSet(1);
+    StreamSet * const Hp = mPB.CreateStreamSet(1);
+    mPB.CreateKernelCall<LeadingStarIndex>(B, follows, H, runIndex, Hp);
+    StreamSet * const Q = mPB.CreateStreamSet(1);
+    mPB.CreateKernelCall<IndexedShiftBack>(runIndex, Hp, Q);
+    // One position per character outside the UTF-8 indexed mode: the lower
+    // bound is counted there, and shifted back by afterwards.
+    const unsigned lb = index ? 0 : static_cast<unsigned>(a.starLB);
+    const bool last = a.lookbehinds.empty() && (lb == 0) && (index == nullptr);
+    StreamSet * starts = last ? out : mPB.CreateStreamSet(1);
+    mPB.CreateKernelCall<LeadingStarStarts>(lb, B, follows, H, Q, starts);
+    if (LLVM_UNLIKELY(codegen::EnableIllustrator)) {
+        mPB.captureBitstream("leadingStarH", H);
+        mPB.captureBitstream("leadingStarB", B);
+        mPB.captureBitstream("leadingStarQ", Q);
+        mPB.captureBitstream("leadingStarStarts", starts);
+    }
+    if (index) {
+        // At the first code units of characters, then each of the lb
+        // characters of C before them (as the character steps of
+        // codeUnitChainStarts).
+        StreamSet * firsts = (a.starLB == 0) ? out : mPB.CreateStreamSet(1);
+        mPB.CreateKernelCall<AtCharacterStarts>(starts, index, firsts);
+        for (int i = 0; i < a.starLB; ++i) {
+            StreamSet * const lasts = mPB.CreateStreamSet(1);
+            mPB.CreateKernelCall<CodeUnitChainCharacter>(B, index, firsts, lasts);
+            StreamSet * const stepped = mPB.CreateStreamSet(1);
+            mPB.CreateKernelCall<FirstCodeUnits>(lasts, index, stepped);
+            firsts = (i + 1 == a.starLB) ? out : mPB.CreateStreamSet(1);
+            mPB.CreateKernelCall<AtCharacterStarts>(stepped, index, firsts, follows);
+        }
+        return;
+    }
+    if (lb > 0) {
+        StreamSet * const back = a.lookbehinds.empty() ? out : mPB.CreateStreamSet(1);
+        mPB.CreateKernelCall<ShiftBack>(starts, back, lb);
+        starts = back;
+    }
+    if (!a.lookbehinds.empty()) {
+        // The lookbehinds, compiled as a zero-width RE, are marked at the
+        // positions where they hold (see the unique prefix, alternativeStarts).
+        for (RE * lbRE : a.lookbehinds) prepareExternals(lbRE);
+        StreamSet * const holds = mPB.CreateStreamSet(1);
+        mPB.CreateKernelFamilyCall<RE_Kernel>(mCtxt, makeSeq(a.lookbehinds.begin(), a.lookbehinds.end()), holds);
+        AndCombine(mPB, starts, holds, out);
     }
 }
 

@@ -106,6 +106,42 @@ GROUPS = [
 ]
 
 
+# Leading stars, C{lb,} E with E of a strategy of its own (StartsStrategy::
+# LeadingStar): starts of E within the runs of C (C and the first characters
+# of E not disjoint), several in a run, lower bounds, nested stars, a
+# lookbehind, a class with line breaks (a run that ends a line), in byte mode,
+# the UTF-8 indexed mode and with Unicode indexing.
+LEADING_STAR_TEXT = (
+    "xxkbbz xkabcbz kbbz xxk bbz\n"
+    "aakabbcbz akakbbz kakbbz kkbbz\n"
+    "\u00e9\u00e9xkbbz \u00e9\u00e9kbbz x\u00e9kbbz \u00e9xkbbz\n"
+    "qxxkbbz yxykbbz xyxykbbz qkbbz\n"
+    "xx\n"
+    "kbbz x\n"
+    "xkbbz\n"
+)
+
+LEADING_STAR_GROUPS = [
+    [
+        ("x*k(?:a?bc?){2}z", "x*k(?:a?bc?){2}z"),
+        ("x+k(?:a?bc?){2}z", "x+k(?:a?bc?){2}z"),
+        ("x{2,}k(?:a?bc?){2}z", "x{2,}k(?:a?bc?){2}z"),
+        ("[ak]*k(?:a?bc?){2}z", "[ak]*k(?:a?bc?){2}z"),
+        ("x*y*k(?:a?bc?){2}z", "x*y*k(?:a?bc?){2}z"),
+        ("(?<=q)x*k(?:a?bc?){2}z", "(?<=q)x*k(?:a?bc?){2}z"),
+        ("[ka]*(?:kb|kab)bz", "[ka]*(?:kb|kab)bz"),
+        ("[^ ]*k(?:a?bc?){2}z", "[^ ]*k(?:a?bc?){2}z"),
+    ],
+    [
+        ("[a-z\u00e9]*k(?:a?bc?){2}z", "[a-z\u00e9]*k(?:a?bc?){2}z"),
+        ("\u00e9+k(?:a?bc?){2}z", "\u00e9+k(?:a?bc?){2}z"),
+        ("\\w*kbbz", "\\w*kbbz"),
+        ("[a-z\u00e9]{2,}kbbz", "[a-z\u00e9]{2,}kbbz"),
+        ("\\s*k(?:a?bc?){2}z", "\\s*k(?:a?bc?){2}z"),
+    ],
+]
+
+
 # Without match regions (-noregions): the text as a whole, ending without a
 # line break, so that a region between barriers ends at the end of the text.
 NOREGIONS_TEXT = "xabc xbc\nxac xaac\nzbbc qc xbc"
@@ -154,7 +190,9 @@ def main():
     tool = sys.argv[1]
     with tempfile.TemporaryDirectory() as tmp:
         failures = 0
-        runs = [(group, TEXT, True) for group in GROUPS] + [(group, NOREGIONS_TEXT, False) for group in NOREGIONS_GROUPS]
+        runs = ([(group, TEXT, True) for group in GROUPS] +
+                [(group, LEADING_STAR_TEXT, True) for group in LEADING_STAR_GROUPS] +
+                [(group, NOREGIONS_TEXT, False) for group in NOREGIONS_GROUPS])
         for n, (group, text, regions) in enumerate(runs):
             path = os.path.join(tmp, "input%d.txt" % n)
             with open(path, "w", encoding="utf-8") as f:

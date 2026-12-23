@@ -8769,9 +8769,11 @@ RE_PipelineBuilder::ReplacedText RE_PipelineBuilder::sortReferences(const std::v
 // (RegionRearrangementKernel, on the code units: bytes, or 32 bits for
 // Unicode): piece 0, reference 0, piece 1, ..., the last piece.  The kernel
 // writes the text outside the regions too (in place), so the result is its
-// output, transposed, or on UTF-8 the bytes themselves (bytes, if given: the
-// text is then not returned).  (No copies, nor the whole match; no position
-// map.)
+// output, transposed.  With bytes given, the result is written there as the
+// bytes of UTF-8 (with Unicode code units, the kept text encoded first and the
+// regions rearranged on its bytes), the text is not returned, and its follows
+// are at the positions of the bytes.  (No copies, nor the whole match; no
+// position map.)
 RE_PipelineBuilder::ReplacedText RE_PipelineBuilder::rearrangeReferences(const std::vector<std::u32string> & pieces,
                                                                          const std::vector<unsigned> & regionOrder,
                                                                          const SelectedMatches & m, StreamSet * marks,
@@ -8832,6 +8834,34 @@ RE_PipelineBuilder::ReplacedText RE_PipelineBuilder::rearrangeReferences(const s
     starts = filter(kept, starts);
     StreamSet * const regionFollows = mPB.CreateStreamSet(1);
     mPB.CreateKernelCall<RegionFollows>(rec, starts, regionFollows);
+    // With Unicode code units and the bytes of the result wanted: the text
+    // encoded in UTF-8, the starts and follows of the regions spread to the
+    // first bytes of their characters, and the regions rearranged as bytes,
+    // in place (each record keeps its place and length in bytes too).  The
+    // follows of the result at the final bytes of their characters.
+    if (!utf8 && bytes) {
+        StreamSet * const u8basis = mPB.CreateStreamSet(8);
+        StreamSet * const u8initial = mPB.CreateStreamSet(1);
+        StreamSet * const u8final = mPB.CreateStreamSet(1);
+        U21_to_UTF8(mPB, out, u8basis, u8initial, u8final);
+        auto toBytes = [&](StreamSet * mask, StreamSet * s) {
+            StreamSet * const x = mPB.CreateStreamSet(1);
+            SpreadByMask(mPB, mask, s, x);
+            return x;
+        };
+        StreamSet * const u8starts = toBytes(u8initial, starts);
+        StreamSet * const u8follows = toBytes(u8initial, regionFollows);
+        if (r.follows) r.follows = toBytes(u8final, r.follows);
+        if (r.replaced) r.replaced = toBytes(u8final, r.replaced);
+        StreamSet * const u8units = mPB.CreateStreamSet(1, 8);
+        mPB.CreateKernelCall<P2SKernel>(u8basis, u8units);
+        mPB.CreateKernelCall<RegionRearrangementKernel>(n, regionOrder, u8starts, u8follows, u8units, bytes, true);
+        if (LLVM_UNLIKELY(codegen::EnableIllustrator)) {
+            mPB.captureBitstream("srRegionStarts", u8starts);
+            mPB.captureBitstream("srRegionFollows", u8follows);
+        }
+        return r;
+    }
     // The regions of each match rearranged in place, as the code units (bytes,
     // or 32 bits for Unicode): the whole text, each record keeping its place
     // and length.  On UTF-8, the bytes may be the result (bytes, given).
@@ -8864,9 +8894,10 @@ void RE_PipelineBuilder::searchReplacePipeline(const PreparedSearchReplace & sr,
     // the output itself: then no text is returned.  The code units are known
     // once the search is prepared, within replaceMatches.)
     ReplacedText r = replaceMatches(sr, follows != nullptr, replaced != nullptr, nullptr, nullptr, output);
-    // The result in UTF-8 code units, and its follows at their positions.
+    // The result in UTF-8 code units, and its follows at their positions
+    // (already, with the bytes written).
     StreamSet * u8basis = r.text;
-    if (mCtxt.mCodeUnitAlphabet != &cc::UTF8) {
+    if (u8basis && (mCtxt.mCodeUnitAlphabet != &cc::UTF8)) {
         u8basis = mPB.CreateStreamSet(8);
         U21_to_UTF8(mPB, r.text, u8basis);
         if (follows || replaced) {

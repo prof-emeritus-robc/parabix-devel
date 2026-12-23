@@ -676,11 +676,17 @@ within others, and to the whole match (`SearchReplacePlan`).
   reference 0, piece 1, ..., the last piece. The kernel moves code units
   (bytes on UTF-8, `P2SKernel`; 32 bits with Unicode code units,
   `P2S21Kernel`) and writes the text outside the regions too, in place: a
-  record keeps its place and length, so no merge is needed. On UTF-8 its bytes
-  are icgrep's output itself (`searchReplacePipeline` passes the output to
-  `replaceMatches`, and no basis bits are returned); otherwise they are
-  transposed back (`S2PKernel`, or `S2P_21Kernel` and then the UTF-8 encoding
-  of the code points).
+  record keeps its place and length, so no merge is needed. Where the bytes
+  of the result are wanted (icgrep: `searchReplacePipeline` passes its output
+  to `replaceMatches`, and no basis bits are returned), the kernel writes them
+  itself: on UTF-8 code units directly; with Unicode code units the kept text
+  is first encoded in UTF-8 (`U21_to_UTF8`, which also gives the masks of the
+  first and final bytes of the characters), the starts and follows of the
+  regions are spread to the first bytes of their characters, and the regions
+  are rearranged as bytes (a record keeps its length in bytes too); the
+  follows of the result are spread to the final bytes. Otherwise (xlit's
+  results) the code units are transposed back (`S2PKernel`, or `S2P_21Kernel`
+  from 32 bits).
   Without the deleted text, the follow of a region is the position after a run
   of the regions or the start of the region just after it (`RegionFollows`:
   regions are nonempty, and adjacent ones share a position, the follow of one

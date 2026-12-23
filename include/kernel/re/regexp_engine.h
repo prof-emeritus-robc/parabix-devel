@@ -1130,9 +1130,9 @@ protected:
     // as the basis bits of the code units of the source (written to
     // result, if given), and, if requested, the region follows of the
     // result and those of the regions with a replacement, at the positions
-    // of the code units.  With bytes given (UTF-8 code units), a strategy
-    // may write the result there as bytes instead, and return no text
-    // (rearrangeReferences).
+    // of the code units.  With bytes given, a strategy may write the result
+    // there as the bytes of UTF-8 instead, and return no text, with the
+    // follows at the positions of the bytes (rearrangeReferences).
     struct ReplacedText {
         kernel::StreamSet * text = nullptr;
         kernel::StreamSet * follows = nullptr;

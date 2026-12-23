@@ -20,11 +20,13 @@ using namespace kernel;
 using namespace llvm;
 
 void U21_to_UTF8(PipelineBuilder & P, StreamSet * U21, StreamSet * U8) {
+    U21_to_UTF8(P, U21, U8, P.CreateStreamSet(), P.CreateStreamSet());
+}
+
+void U21_to_UTF8(PipelineBuilder & P, StreamSet * U21, StreamSet * U8, StreamSet * u8initial, StreamSet * u8final) {
 
     // Buffers for calculated deposit masks.
     StreamSet * const u8fieldMask = P.CreateStreamSet();
-    StreamSet * const u8final = P.CreateStreamSet();
-    StreamSet * const u8initial = P.CreateStreamSet();
     StreamSet * const u8mask12_17 = P.CreateStreamSet();
     StreamSet * const u8mask6_11 = P.CreateStreamSet();
 

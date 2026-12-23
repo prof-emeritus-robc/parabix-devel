@@ -20,6 +20,13 @@ namespace kernel { class KernelBuilder; }
 
 void U21_to_UTF8(kernel::PipelineBuilder & P, kernel::StreamSet * U21, kernel::StreamSet * U8);
 
+// The same, also giving the masks of the first and the final UTF-8 byte of
+// each character (u8initial, u8final: one bit stream each, created by the
+// caller), the spread masks of the streams of the characters to the byte
+// positions of their first or final bytes.
+void U21_to_UTF8(kernel::PipelineBuilder & P, kernel::StreamSet * U21, kernel::StreamSet * U8,
+                 kernel::StreamSet * u8initial, kernel::StreamSet * u8final);
+
 //
 // UTF-8 encoding requires one to four bytes per Unicode character.
 // To generate UTF-8 encoded output from sets of basis bit streams

@@ -587,6 +587,15 @@ its result as well (rearranged references), `pairBytes` records them as the
 result's other form (`BytesOf`, and `UTF8_Of` for codepoints): an engine group
 whose result is the output then writes the output bytes itself, and the
 kernels of the forms no kernel reads are removed from the pipeline.
+`--plan` names the strategy of an engine group with references ("references
+assembled by in place | rotation | sorting | rearrangement", with the UTF-8
+mode's where it differs; `re::referencesStrategy`). Of the 425 CLDR transforms
+(2026-12), four have such a group: Han-Latin/Names, cy-cy_FONIPA and
+vec-vec_FONIPA in place, Thai-ThaiLogical by rotation; all four may be
+rearranged. On their 20 MB corpora (4 threads, outputs identical), in place
+and rotation were the fastest, rearrangement within 1–4% of them (equal for
+Thai-ThaiLogical in UTF-8 mode), and sorting up to 1.9× slower (Thai-ThaiLogical
+in UTF-8 mode). The default (`auto`) is unchanged.
 
 Shape groups are chosen per segment, by kernel count, before any of these.
 

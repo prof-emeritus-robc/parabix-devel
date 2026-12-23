@@ -281,6 +281,12 @@ struct PreparedSearchReplace {
 PreparedSearchReplace prepareSearchReplace(re::RE * search, re::RE * replacement,
                                            const RE_ModeOptions & opts = RE_ModeOptions{});
 
+// How a search and replace assembles the references to captures of its
+// replacement (re::CaptureReplace applied): "in place", "rotation", "sorting",
+// "rearrangement", or "" (no references, or a replacement the engine does not
+// assemble).  For a client's plans (xlit --plan).
+std::string referencesStrategy(const PreparedSearchReplace & sr);
+
 // The preconditions of a search and replace: those of the search pattern
 // (each alternative must have a strategy for the starts of its matches, see
 // matchStartsPipeline); the search pattern must not match the empty string,

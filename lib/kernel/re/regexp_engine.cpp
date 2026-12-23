@@ -8098,6 +8098,14 @@ static SearchReplacePlan planSearchReplace(const PreparedSearchReplace & sr) {
 
 }
 
+std::string referencesStrategy(const PreparedSearchReplace & sr) {
+    const SearchReplacePlan plan = planSearchReplace(sr);
+    if (plan.rearranged) return "rearrangement";
+    if (plan.sorted) return "sorting";
+    if (plan.rotated) return plan.rotations.rotations.empty() ? "in place" : "rotation";
+    return "";
+}
+
 // Whether the references of a search and replace prepared on UTF-8 code units
 // are made there: captures found by a forward walk (see RE_PipelineBuilder::
 // captureBoundaries), and not moved back by rotation (which moves characters:

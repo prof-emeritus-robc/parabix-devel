@@ -1965,15 +1965,26 @@ static void printPlan(const std::string & label, const TransformAnalysis & a,
         toolio::out() << "  conversion group: " << step.subgroups.size() << " subgroups, "
                      << step.stringRules.size() << " string rules\n";
         std::string notByEngine;
-        if (engineSearchReplace(step, nullptr, &notByEngine)) {
+        PreparedSearchReplace unicodeSR;
+        if (engineSearchReplace(step, &unicodeSR, &notByEngine)) {
             //  (In UTF-8 mode, where neither a character map nor DivCode
             //  applies, see UTF8PipelineBuilder::conversionGroup.)
             std::string utf8;
-            const bool own = engineSearchReplace(step, nullptr, nullptr, EngineSource::UTF8);
+            PreparedSearchReplace utf8SR;
+            const bool own = engineSearchReplace(step, &utf8SR, nullptr, EngineSource::UTF8);
             const bool masked = engineSearchReplace(step, nullptr, nullptr, EngineSource::UTF8Masked);
             utf8 = own ? (masked ? "; in UTF-8 mode, within filters too" : "; in UTF-8 mode, outside filters") : "; not in UTF-8 mode";
             toolio::out() << "    applied by the search and replace of the regular expression engine (in Unicode mode, where no "
                              "filter applies" << utf8 << ")\n";
+            //  How the engine assembles the references of the replacement
+            //  (--capture-replace), in each mode where it differs.
+            const std::string unicodeRefs = referencesStrategy(unicodeSR);
+            const std::string utf8Refs = own ? referencesStrategy(utf8SR) : unicodeRefs;
+            if (!unicodeRefs.empty() || !utf8Refs.empty()) {
+                toolio::out() << "    references assembled by " << (unicodeRefs.empty() ? "none" : unicodeRefs);
+                if (utf8Refs != unicodeRefs) toolio::out() << " (in UTF-8 mode, " << (utf8Refs.empty() ? "none" : utf8Refs) << ")";
+                toolio::out() << "\n";
+            }
         } else if (!notByEngine.empty()) {
             toolio::out() << "    not applied by the search and replace of the regular expression engine: " << notByEngine << "\n";
         }

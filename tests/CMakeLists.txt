@@ -94,6 +94,13 @@ add_test(NAME unwritten_wide_output_test
     WORKING_DIRECTORY ${CMAKE_CURRENT_SOURCE_DIR}
     COMMAND python3 ${CMAKE_CURRENT_SOURCE_DIR}/unwritten_wide_output_test.py ${TEST_BIN_DIR}/unwritten_wide_output)
 
+# A kernel reading from a partition that advances in larger steps than its own, checked with a reference
+parabix_add_executable(NAME partition_lag SRC partition_lag.cpp
+                       DEPS grep pablo.compiler kernel.basis kernel.io kernel.pipeline kernel.streamutils toolchain)
+add_test(NAME partition_lag_test
+    WORKING_DIRECTORY ${CMAKE_CURRENT_SOURCE_DIR}
+    COMMAND python3 ${CMAKE_CURRENT_SOURCE_DIR}/partition_lag_test.py ${TEST_BIN_DIR}/partition_lag)
+
 # The preconditions of the regular expression engine and the passes of its goals (no pipeline compiled)
 parabix_add_executable(NAME re_preconditions SRC re_preconditions.cpp
                        DEPS kernel.re re.parse re.unicode toolchain)

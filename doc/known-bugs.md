@@ -43,23 +43,6 @@ An entry is removed when its bug is fixed; the fixing commit says so.
   bytes of the test's input (`-deferred-input` gives the right output).
   *Last confirmed:* 2026-12-20, build23.
 
-- **A kernel behind the root of its partition loses its last full strides.** A
-  kernel of a partition runs at most as many strides as the root of the partition,
-  so one whose inputs were short for a segment stays behind it. When the root
-  finishes, such a kernel is called once for all its remaining items, as a final
-  call of 0 full strides: it writes one block, but all the items are counted as
-  produced, and the blocks not written keep what their circular buffer held (the
-  data of 131,072 positions before). In a trace (`PRINT_DEBUG_MESSAGES`, one
-  thread), `StringClassStarIndex` had 325 items left at blocks of 128 (`accessible =
-  325`, `numOfStrides = 2`, `isFinal = 3`, `executing = 0`), its partition's root 69.
-  Found 2026-12-24 with a filter that selected the match regions to reverse
-  for a lookahead (`FilterByMask` by the region follows, `SpreadByMask` by the
-  starts, then `FilterByMask` of the text): the lookahead chains of the same RE
-  were wrong in the last lines of the text. The filter was not kept, and no
-  existing pipeline is known to be affected, so there is no standalone reproduction.
-  *Last confirmed:* 2026-12-24, build23 (LLVM 23) and debug-build (LLVM 22),
-  Apple M3; no assert of the pipeline compiler fails.
-
 - **`S2P_PabloKernel` corrupts code units wider than 8 bits.** Transposing
   16-bit code units to 16 bit streams with `S2P_PabloKernel`
   (`lib/kernel/basis/s2p_kernel.cpp`; elsewhere used only for bytes, under

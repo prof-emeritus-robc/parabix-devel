@@ -411,8 +411,7 @@ The region-with-F-windows variant needs no staging. Everything stays in one
 streaming pipeline (Rx, mask, filter, `RegionReversal`, spread). It is the
 first deliverable (§6, step 1).
 
-**Option:** `--reversal-filter=none|windows` (`regions` once its pipeline bug is
-fixed, §6 step 1).
+**Option:** `--reversal-filter=none|windows` (`regions` was left out, §6 step 1).
 
 **Mask M in pass F.** Pass F needs M to spread B's result. It recomputes M
 with the same kernels (object cache hits), rather than stashing N/8 more
@@ -467,8 +466,9 @@ change touches, no speed runs without permission.
    - B↑ is the fixed-length prefix or first characters of each alternative, without
      chains.
    - **F-regions are not offered.** They gave right results except in the last
-     lines of a text, by a bug of the pipeline compiler (`known-bugs.md`, "A kernel
-     behind the root of its partition"). The mask was: the unmatched follows of Rx,
+     lines of a text, by a bug of the pipeline compiler, since fixed
+     (`PipelineAnalysis::addRequiredPartitionRoots`), with which their fuzz cases
+     are right. They can be added again. The mask was: the unmatched follows of Rx,
      filtered by the follows, spread by the starts, and the regions of the
      others. `re::relaxLookaheads` (Rx) remains, with its tests.
 2. **Passes F0/B/F for icgrep.**

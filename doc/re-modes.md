@@ -952,9 +952,7 @@ icgrep matches the alternation of the members, xlit the longest, possessively.
   `LookAheadNamer` where reversal is off (xlit) are not yet tried as filtered
   repetitions, as the namers run before the plan.
 - **Reversal:** selecting whole match regions by a relaxed RE
-  (`re::relaxLookaheads`), which waits on a pipeline bug
-  ([known-bugs.md](known-bugs.md), "A kernel behind the root of its partition");
-  meeting in the middle beyond capture walks (backward
+  (`re::relaxLookaheads`, not yet used by the engine); meeting in the middle beyond capture walks (backward
   matching of a suffix from the ends, for boundaries after items that are not
   runs); what region limit suits streaming, and whole-text reversal for
   memory-mapped inputs.

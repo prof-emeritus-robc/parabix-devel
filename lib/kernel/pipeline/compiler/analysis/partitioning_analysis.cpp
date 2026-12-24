@@ -297,7 +297,8 @@ PartitionGraph PipelineAnalysis::generatePartitionGraph() {
                 }
             }
 
-            if (LLVM_UNLIKELY(node.Kernel == mPipelineKernel || in_degree(i, G) == 0)) {
+            if (LLVM_UNLIKELY(node.Kernel == mPipelineKernel || in_degree(i, G) == 0 ||
+                              RequiredPartitionRoots.count(u) != 0)) {
                 hasInputRateChange = true;
                 goto found_rate_change;
             }
@@ -2041,6 +2042,230 @@ void PipelineAnalysis::identifyProvisionalStrideKernels() {
             }
         }
     }
+}
+
+/** ------------------------------------------------------------------------------------------------------------- *
+ * @brief addRequiredPartitionRoots
+ *
+ * A kernel that is not the root of its partition executes the strides of the root, and never more: one whose
+ * input falls short of them stays behind, and when the root finishes, its last full strides are lost. The rate
+ * sets of generatePartitionGraph group kernels whose inputs derive from the same streams at fixed rates, but
+ * the items available of two such streams also depend on the partitions they came through. A partition with
+ * kernels of unlike strides advances in steps of several strides of its root (e.g., 512 items where a popcount
+ * of 512 items shares the partition of a kernel with a stride of 128), and so do the streams it produces.
+ *
+ * Determine, for each input a kernel reads from another partition, how many items of each stream of unknown
+ * length (one produced at a rate that is not fixed) are needed upstream for T steps of its partition. If this is
+ * ever more than the root needs for T steps, record the kernel as a required partition root. The needs repeat
+ * with a period, the least number of steps after which every partition upstream is at a step boundary.
+ *
+ * Returns true if there are new required roots, for which the program must be partitioned again.
+ ** ------------------------------------------------------------------------------------------------------------- */
+bool PipelineAnalysis::addRequiredPartitionRoots(const PartitionGraph & P) {
+
+    // A period this long does not occur with the strides in use; the check is then of its first steps only.
+    constexpr size_t MaxPeriod = 4096;
+
+    struct Input {
+        unsigned StreamSet;
+        Rational ItemsPerStep;
+        size_t LookAhead;
+    };
+
+    struct Output {
+        unsigned Partition;
+        Rational ItemsPerStep;
+        bool Known; // produced in lockstep with the strides of its partition
+    };
+
+    using Needs = flat_map<size_t, Rational>;
+
+    const auto numOfPartitions = num_vertices(P);
+
+    flat_map<unsigned, std::vector<Input>> inputs;
+    flat_map<unsigned, Output> outputs;
+    // whether the strides of a partition depend on more than its fixed rate inputs
+    std::vector<bool> hasOwnRate(numOfPartitions, false);
+
+    for (unsigned partitionId = 0; partitionId < numOfPartitions; ++partitionId) {
+        const PartitionData & N = P[partitionId];
+        for (unsigned i = 0; i < N.Kernels.size(); ++i) {
+            const auto kernel = N.Kernels[i];
+            const Kernel * const kernelObj = Relationships[kernel].Kernel;
+            const Rational strideLength{kernelObj->getStride() * N.Repetitions[i]};
+
+            bool known = (kernelObj != mPipelineKernel);
+            bool ownRate = !known;
+            if (LLVM_LIKELY(known)) {
+                for (const Attribute & attr : kernelObj->getAttributes()) {
+                    switch (attr.getKind()) {
+                        case AttrId::InternallySynchronized:
+                            ownRate = true;
+                        case AttrId::CanTerminateEarly:
+                        case AttrId::MayFatallyTerminate:
+                        case AttrId::MustExplicitlyTerminate:
+                            known = false;
+                        default: break;
+                    }
+                }
+            }
+
+            auto & In = inputs[kernel];
+            bool hasPrincipal = false;
+            bool hasInput = false;
+
+            addKernelRelationshipsInReferenceOrdering(kernel, Relationships,
+                [&](const PortType type, const unsigned binding, const unsigned streamSet) {
+                    const auto r = Relationships[streamSet].Relationship;
+                    if (LLVM_UNLIKELY(!isa<StreamSet>(r) && !isa<TruncatedStreamSet>(r))) {
+                        return;
+                    }
+                    const Binding & bind = Relationships[binding].Binding;
+                    const ProcessingRate & rate = bind.getRate();
+                    bool lockstep = rate.isFixed();
+                    if (type == PortType::Input) {
+                        hasInput = true;
+                        if (bind.hasAttribute(AttrId::ZeroExtended)) {
+                            return;
+                        }
+                        if (bind.hasAttribute(AttrId::Add) || bind.hasAttribute(AttrId::BlockSize)) {
+                            lockstep = false;
+                        }
+                        if (lockstep) {
+                            const size_t lookAhead = bind.hasLookahead() ? bind.getLookahead() : 0;
+                            const Input input{streamSet, rate.getRate() * strideLength, lookAhead};
+                            if (LLVM_UNLIKELY(bind.isPrincipal())) {
+                                // only the principal input limits the strides
+                                hasPrincipal = true;
+                                In.assign(1, input);
+                            } else if (LLVM_LIKELY(!hasPrincipal)) {
+                                In.push_back(input);
+                            }
+                        } else {
+                            ownRate = true;
+                        }
+                    } else {
+                        for (const Attribute & attr : bind.getAttributes()) {
+                            switch (attr.getKind()) {
+                                case AttrId::Add:
+                                case AttrId::AddCarry:
+                                case AttrId::Delayed:
+                                case AttrId::Deferred:
+                                case AttrId::BlockSize:
+                                    lockstep = false;
+                                default: break;
+                            }
+                        }
+                        lockstep &= known;
+                        outputs.emplace(streamSet, Output{partitionId, lockstep ? rate.getRate() * strideLength : Rational{0}, lockstep});
+                    }
+                }
+            );
+            if (i == 0) {
+                hasOwnRate[partitionId] = ownRate || !hasInput;
+            }
+        }
+    }
+
+    auto isExternal = [&](const Input & input, const unsigned partitionId) {
+        const auto f = outputs.find(input.StreamSet);
+        return f == outputs.end() || f->second.Partition != partitionId;
+    };
+
+    // The number of steps after which the partition, and each partition upstream of it, is at a step boundary.
+    std::vector<size_t> period(numOfPartitions, 1);
+
+    auto extendPeriod = [&](const size_t current, const Input & input) -> size_t {
+        const auto f = outputs.find(input.StreamSet);
+        if (f == outputs.end() || !f->second.Known) {
+            return boost::lcm<size_t>(current, input.ItemsPerStep.denominator());
+        }
+        const Output & O = f->second;
+        const Rational r = (O.ItemsPerStep * Rational{period[O.Partition]}) / input.ItemsPerStep;
+        return std::min<size_t>(boost::lcm<size_t>(current, r.numerator()), MaxPeriod);
+    };
+
+    std::vector<std::map<size_t, Needs>> known(numOfPartitions);
+
+    std::function<const Needs &(unsigned, size_t)> partitionNeeds;
+
+    auto addNeeds = [&](Needs & needs, const Input & input, const size_t steps) {
+        const Rational items = input.ItemsPerStep * Rational{steps} + Rational{input.LookAhead};
+        auto require = [&](const size_t id, const Rational & amount) {
+            const auto f = needs.emplace(id, amount);
+            if (!f.second && f.first->second < amount) {
+                f.first->second = amount;
+            }
+        };
+        const auto f = outputs.find(input.StreamSet);
+        if (f == outputs.end() || !f->second.Known) {
+            require(numOfPartitions + input.StreamSet, items);
+        } else {
+            const Output & O = f->second;
+            const Rational s = items / O.ItemsPerStep;
+            const size_t producerSteps = (s.numerator() + s.denominator() - 1) / s.denominator();
+            for (const auto & n : partitionNeeds(O.Partition, producerSteps)) {
+                require(n.first, n.second);
+            }
+        }
+    };
+
+    partitionNeeds = [&](const unsigned partitionId, const size_t steps) -> const Needs & {
+        auto & K = known[partitionId];
+        const auto f = K.find(steps);
+        if (f != K.end()) {
+            return f->second;
+        }
+        Needs needs;
+        if (hasOwnRate[partitionId]) {
+            needs.emplace(partitionId, Rational{steps});
+        }
+        for (const Input & input : inputs[P[partitionId].Kernels[0]]) {
+            if (isExternal(input, partitionId)) {
+                addNeeds(needs, input, steps);
+            }
+        }
+        return K.emplace(steps, std::move(needs)).first->second;
+    };
+
+    const auto initialCount = RequiredPartitionRoots.size();
+
+    // (The partitions are in topological order, so the periods upstream are known.)
+    for (unsigned partitionId = 0; partitionId < numOfPartitions; ++partitionId) {
+        const auto & kernels = P[partitionId].Kernels;
+        for (const Input & input : inputs[kernels[0]]) {
+            if (isExternal(input, partitionId)) {
+                period[partitionId] = extendPeriod(period[partitionId], input);
+            }
+        }
+        for (unsigned i = 1; i < kernels.size(); ++i) {
+            for (const Input & input : inputs[kernels[i]]) {
+                if (!isExternal(input, partitionId)) {
+                    continue;
+                }
+                const auto limit = extendPeriod(period[partitionId], input);
+                bool sufficient = true;
+                for (size_t steps = 1; sufficient && steps <= limit; ++steps) {
+                    Needs needs;
+                    addNeeds(needs, input, steps);
+                    const Needs & rootNeeds = partitionNeeds(partitionId, steps);
+                    for (const auto & n : needs) {
+                        const auto f = rootNeeds.find(n.first);
+                        if (f == rootNeeds.end() || f->second < n.second) {
+                            sufficient = false;
+                            break;
+                        }
+                    }
+                }
+                if (!sufficient) {
+                    RequiredPartitionRoots.insert(kernels[i]);
+                    break;
+                }
+            }
+        }
+    }
+
+    return RequiredPartitionRoots.size() != initialCount;
 }
 
 } // end of namespace kernel

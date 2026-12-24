@@ -38,6 +38,13 @@ public:
 
         P.computeIntraPartitionRepetitionVectors(initialGraph);
 
+        // The strides of the kernels in a partition are those of its root. If another kernel of
+        // it could run out of input before the root does, it must be a partition root itself.
+        while (P.addRequiredPartitionRoots(initialGraph)) {
+            initialGraph = P.generatePartitionGraph();
+            P.computeIntraPartitionRepetitionVectors(initialGraph);
+        }
+
         P.simpleSchedulePartitionedProgram(initialGraph, rng);
 
         // Construct the Stream and Scalar graphs
@@ -149,6 +156,8 @@ private:
 
     // partitioning analysis
     PartitionGraph generatePartitionGraph();
+
+    bool addRequiredPartitionRoots(const PartitionGraph & P);
 
     PartitionGraph identifyKernelPartitions();
 
@@ -273,6 +282,7 @@ public:
     Kernels                         mKernels;
     ProgramGraph                    Relationships;
     KernelPartitionIds              PartitionIds;
+    flat_set<ProgramGraph::vertex_descriptor> RequiredPartitionRoots;
     std::vector<size_t>             PartitionPhaseBoundaries;
     flat_map<size_t, size_t>        KernelPhaseId;
 

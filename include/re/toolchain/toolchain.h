@@ -67,11 +67,14 @@ enum class ReversalFilterMode {None, Regions, Windows};
 extern ReversalFilterMode ReversalFilter;
 
 // How the text is reversed for the lookaheads matched by reversal: --reversal.
-// Region (the default): each region in place, within ReverseRegionLimit; Whole:
-// the whole text, in passes over it before the search, with no limit of length,
-// where the client provides them (grep::GrepEngine; see ReversalStages),
-// and otherwise as Region.
-enum class ReversalMethodMode {Region, Whole};
+// Region: each region in place, within ReverseRegionLimit; Whole: the whole
+// text, in passes over it before the search, with no limit of length, where the
+// client provides them (grep::GrepEngine; see ReversalStages), and otherwise as
+// Region; Auto (the default): Region, and Whole for a text with a region too long
+// for it, if the client can search the text again (icgrep), or else Whole; but
+// Region alone if the memory for the text could be more than the limit (see
+// ReversalStages::withinMemory).
+enum class ReversalMethodMode {Auto, Region, Whole};
 extern ReversalMethodMode ReversalMethod;
 
 // The memory for each of the streams kept between these passes, in bytes:

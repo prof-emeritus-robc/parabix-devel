@@ -27,19 +27,30 @@ namespace kernel {
 // them are 0: for a client that can use the end of a region in place of the
 // whole (an approximation).
 //
+// Or, given a callback object (a SignallingObject), a longer region is reported
+// to it, once, by RegionOverflowSignal, and Reversed is 0 from the items of that
+// invocation on: for a client that then discards the results of the pipeline.
+//
 enum class RegionOverflow {Fatal, Truncate};
+
+constexpr unsigned RegionOverflowSignal = 1;
 
 class RegionReversal final : public MultiBlockKernel {
 public:
     RegionReversal(LLVMTypeSystemInterface & ts, StreamSet * Barriers, StreamSet * Source, StreamSet * Reversed,
                    unsigned limit, RegionOverflow overflow = RegionOverflow::Fatal);
+    RegionReversal(LLVMTypeSystemInterface & ts, StreamSet * Barriers, StreamSet * Source, StreamSet * Reversed,
+                   unsigned limit, Scalar * callbackObject);
 protected:
     void linkExternalMethods(KernelBuilder & b) override;
     void generateMultiBlockLogic(KernelBuilder & b, llvm::Value * const numOfStrides) override;
 private:
+    RegionReversal(LLVMTypeSystemInterface & ts, StreamSet * Barriers, StreamSet * Source, StreamSet * Reversed,
+                   unsigned limit, RegionOverflow overflow, Scalar * callbackObject);
     const unsigned mStreams;
     const unsigned mLimit;
     const RegionOverflow mOverflow;
+    const bool mSignals;
 };
 
 }

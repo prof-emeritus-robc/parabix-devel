@@ -98,19 +98,21 @@ static cl::opt<ReversalFilterMode, true>
 
 ReversalMethodMode ReversalMethod;
 static cl::opt<ReversalMethodMode, true>
-    ReversalMethodOption("reversal", cl::location(ReversalMethod), cl::init(ReversalMethodMode::Region),
+    ReversalMethodOption("reversal", cl::location(ReversalMethod), cl::init(ReversalMethodMode::Auto),
                          cl::desc("How the text is reversed for the lookaheads of a regular expression matched backward"),
-                         cl::values(clEnumValN(ReversalMethodMode::Region, "region", "each region in place, within "
-                                               "--reverse-region-limit (default)"),
+                         cl::values(clEnumValN(ReversalMethodMode::Auto, "auto", "region, then whole for a text with a longer "
+                                               "region (default)"),
+                                    clEnumValN(ReversalMethodMode::Region, "region", "each region in place, within "
+                                               "--reverse-region-limit"),
                                     clEnumValN(ReversalMethodMode::Whole, "whole", "the whole text, in passes before "
-                                               "the search, with no limit of length (icgrep)")),
+                                               "the search, with no limit of length (icgrep, grepcsv)")),
                          cl::cat(codegen::RE_EngineOptions));
 
 uint64_t WholeTextReversalLimit;
 static cl::opt<uint64_t, true>
     WholeTextReversalLimitOption("whole-text-reversal-limit", cl::location(WholeTextReversalLimit), cl::init(0),
                                  cl::desc("Maximum memory, in bytes, for the streams of a text kept by "
-                                          "--reversal=whole (0: half of the physical memory)"),
+                                          "whole-text reversal (0: half of the physical memory)"),
                                  cl::value_desc("bytes"), cl::cat(codegen::RE_EngineOptions));
 
 CaptureReplaceMode CaptureReplace;

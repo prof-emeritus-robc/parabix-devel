@@ -34,7 +34,8 @@ extern unsigned ByteCClimit;
 
 enum class GrepRecordBreakKind {Null, LF, Unicode};
 
-enum GrepSignal : unsigned {BinaryFile};
+// (RegionOverflow: kernel::RegionOverflowSignal)
+enum GrepSignal : unsigned {BinaryFile, RegionOverflow};
 
 class GrepCallBackObject : public kernel::SignallingObject {
 public:
@@ -42,8 +43,12 @@ public:
     virtual ~GrepCallBackObject() {}
     virtual void handle_signal(unsigned signal);
     bool binaryFileSignalled() {return mBinaryFile;}
+    // The text has a region too long for region reversal: the results are to
+    // be discarded (see GrepEngine::searchAllFiles).
+    bool regionOverflowSignalled() const {return mRegionOverflow;}
 private:
     bool mBinaryFile;
+    std::atomic<bool> mRegionOverflow{false};   // (read while the pipeline runs)
 };
 
 class MatchAccumulator : public GrepCallBackObject {
@@ -70,7 +75,9 @@ extern "C" void set_batch_line_number_wrapper(MatchAccumulator *accum_addr, size
 class EmitMatch;
 
 class GrepEngine {
-    enum class FileStatus {Pending, GrepComplete, PrintComplete};
+    // Deferred: to be searched with whole-text reversal, once every other group
+    // was searched with region reversal (see searchAllFiles).
+    enum class FileStatus {Pending, Deferred, GrepComplete, PrintComplete};
     typedef uint64_t (*GrepFunctionType)(uint32_t useMMap, uint32_t fileDescriptor, GrepCallBackObject &, size_t maxCount);
     typedef uint64_t (*GrepBatchFunctionType)(const char * buffer, size_t length, EmitMatch &, size_t maxCount);
     // With whole-text reversal (see ReversalStages): the forward pass, and the
@@ -137,9 +144,14 @@ protected:
     // Its hints; and, in a pipeline with the results of whole-text reversal,
     // these (see reversalCodeGen).
     void setSourceHints(RE_PipelineBuilder & RE_PB);
-    // Whole-text reversal (--reversal=whole), if the RE needs it: compiles the
-    // passes before the search, before the main pipeline is built.
+    // Whole-text reversal, if the RE needs it: compiles the passes before the
+    // search, before the main pipeline is built.  With --reversal=auto, region
+    // reversal is tried first, if all of the inputs can be read again.
     void reversalCodeGen();
+    bool inputsRereadable() const;
+    void searchFileGroups();
+    // The size of the largest file group (of its files that have a size).
+    uint64_t largestTextBytes() const;
     // Runs them on a text: the results, the positions to read of them, and
     // the mask by which they are spread (if ReversalStages::filtered).
     void runReversalStages(const char * buffer, size_t length, kernel::ReversalResults & results) const;
@@ -195,6 +207,8 @@ protected:
     GrepBatchFunctionType mBatchMethod;
     std::unique_ptr<ReversalStages> mReversalStages;    // null: region reversal, or none
     bool mReadsReversalResults = false;                 // in the pipeline being built
+    bool mRegionFirst = false;      // region reversal, with whole-text reversal if a region is too long
+    std::atomic<bool> mWholeTextNeeded{false};          // (one was)
     StashFunctionType mStashMethod = nullptr;
     StagedGrepFunctionType mStagedMainMethod = nullptr;
     StagedBatchFunctionType mStagedBatchMethod = nullptr;

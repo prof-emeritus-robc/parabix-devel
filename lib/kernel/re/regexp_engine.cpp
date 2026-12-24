@@ -5991,10 +5991,11 @@ void RE_PipelineBuilder::reversedStarts(RE * re, StreamSet * starts, Name * look
         }
     }
     StreamSet * const reversedAll = mPB.CreateStreamSet(all->getNumElements());
-    mPB.CreateKernelCall<RegionReversal>(barriers, all, reversedAll, ReverseRegionLimit);
+    mPB.CreateKernelCall<RegionReversal>(barriers, all, reversedAll, ReverseRegionLimit, mOverflowHandler);
     const std::vector<StreamSet *> reversedStreams = parts(reversedAll, forwardStreams);
     StreamSet * const reversedText = reversedStreams[0];
     RE_PipelineBuilder backward(mPB, RE_context{codeUnitEncoding(), reversedText, regionStarts, regionFollows});
+    backward.signalRegionOverflow(mOverflowHandler);
     unsigned next = 1;
     if (anchored) {
         StreamSet * const reversedMarks = reversedStreams[next++];
@@ -6041,7 +6042,7 @@ void RE_PipelineBuilder::reversedStarts(RE * re, StreamSet * starts, Name * look
     }
     if (mask) {
         StreamSet * const filteredStarts = mPB.CreateStreamSet(1);
-        mPB.CreateKernelCall<RegionReversal>(barriers, ends, filteredStarts, ReverseRegionLimit);
+        mPB.CreateKernelCall<RegionReversal>(barriers, ends, filteredStarts, ReverseRegionLimit, mOverflowHandler);
         SpreadByMask(mPB, mask, filteredStarts, starts);
         if (LLVM_UNLIKELY(codegen::EnableIllustrator)) {
             mPB.captureBitstream("filteredBarriers", barriers);
@@ -6049,7 +6050,7 @@ void RE_PipelineBuilder::reversedStarts(RE * re, StreamSet * starts, Name * look
             mPB.captureBitstream("lookaheadStarts", starts);
         }
     } else {
-        mPB.CreateKernelCall<RegionReversal>(barriers, ends, starts, ReverseRegionLimit);
+        mPB.CreateKernelCall<RegionReversal>(barriers, ends, starts, ReverseRegionLimit, mOverflowHandler);
     }
     if (LLVM_UNLIKELY(codegen::EnableIllustrator)) {
         mPB.captureBitstream("reversalBarriers", barriers);
@@ -6252,6 +6253,20 @@ bool ReversalStages::needed(const PreparedRE & prepared) {
     ReversedLookaheadGatherer g(plan.lengthAlphabet, plan.codeUnitAlphabet);
     g.inspectRE(plan.compiled);
     return !g.mLookaheads.empty();
+}
+
+bool ReversalStages::selected(const PreparedRE & prepared, uint64_t textBytes) {
+    if (ReversalMethod == ReversalMethodMode::Region) return false;
+    return ((ReversalMethod == ReversalMethodMode::Whole) || withinMemory(textBytes)) && needed(prepared);
+}
+
+bool ReversalStages::withinMemory(uint64_t textBytes) {
+    // The text, the stash (at most a position for each byte, in the bits of
+    // a character and a few marks), its growth, and the results: up to 9.6
+    // bytes for each byte of the text, as measured.
+    constexpr uint64_t MemoryPerTextByte = 10;
+    const uint64_t limit = memoryLimit();
+    return (limit == 0) || (textBytes <= limit / MemoryPerTextByte);
 }
 
 uint64_t ReversalStages::memoryLimit() {

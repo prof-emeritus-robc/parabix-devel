@@ -5,6 +5,7 @@
 
 #include <cstdio>
 #include <fcntl.h>
+#include <sys/stat.h>
 #include <iostream>
 #include <string>
 #include <vector>
@@ -140,7 +141,7 @@ void CSVHeaderLine::generatePabloMethod() {
 
 typedef void (*CSVFunctionType)(uint32_t useMMap, uint32_t fd, uint32_t outputFD);
 
-//  With whole-text reversal (--reversal=whole, see ReversalStages): the forward
+//  With whole-text reversal (--reversal=auto or whole, see ReversalStages): the forward
 //  pass, and the main pipeline, over the input in memory.
 typedef void (*CSVStashFunctionType)(const char * buffer, size_t length, StashBuffer & stash, StashBuffer & windows);
 typedef void (*CSVStagedFunctionType)(const char * buffer, size_t length, uint32_t outputFD, const uint8_t * lookaheads,
@@ -335,6 +336,12 @@ static bool stagedSearch(CPUDriver & driver, const toolio::Input & in, const std
     return true;
 }
 
+//  The size of the input, or 0 if it is not a file.
+static uint64_t inputBytes(const int fd) {
+    struct stat st;
+    return ((fstat(fd, &st) == 0) && S_ISREG(st.st_mode)) ? st.st_size : 0;
+}
+
 int main(int argc, char *argv[]) {
     llvm_shutdown_obj shutdown;
     csv::InitializeCommandLineInterface(argc, argv);
@@ -353,7 +360,7 @@ int main(int argc, char *argv[]) {
     //  Build and compile the Parabix pipeline by calling the Pipeline function above.
     const bool headerInInput = csv::HeaderSpec.empty();
     const PreparedRE searchRE = prepareRE(csvRE(re::RE_Parser::parse(Regex)));
-    const bool staged = (re::ReversalMethod == re::ReversalMethodMode::Whole) && ReversalStages::needed(searchRE);
+    const bool staged = ReversalStages::selected(searchRE, inputBytes(in.fd));
     CSVFunctionType fn = staged ? nullptr : generatePipeline(driver, colNos, searchRE, headerInInput);
     //  The compiled function "fn" can now be used.  It takes whether to map
     //  the input, and the input and output file descriptors.

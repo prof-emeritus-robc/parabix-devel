@@ -8,6 +8,7 @@
 #include <atomic>
 #include <cstring>
 #include <errno.h>
+#include <algorithm>
 #include <fcntl.h>
 #include <iostream>
 #include <sched.h>
@@ -38,6 +39,7 @@
 #include <re/unicode/resolve_properties.h>
 #include <kernel/unicode/utf8_decoder.h>
 #include <kernel/util/linebreak_kernel.h>
+#include <kernel/streamutils/region_reversal.h>
 #include <kernel/streamutils/streams_merge.h>
 #include <kernel/streamutils/stream_select.h>
 #include <kernel/streamutils/stream_shift.h>
@@ -107,6 +109,9 @@ const auto ENCODING_BITS = 8;
 void GrepCallBackObject::handle_signal(unsigned s) {
     if (static_cast<GrepSignal>(s) == GrepSignal::BinaryFile) {
         mBinaryFile = true;
+    } else if (static_cast<GrepSignal>(s) == GrepSignal::RegionOverflow) {
+        static_assert(static_cast<unsigned>(GrepSignal::RegionOverflow) == kernel::RegionOverflowSignal);
+        mRegionOverflow = true;
     } else {
         llvm::report_fatal_error("Unknown GrepSignal");
     }
@@ -114,6 +119,8 @@ void GrepCallBackObject::handle_signal(unsigned s) {
 
 extern "C" void accumulate_match_wrapper(MatchAccumulator * accum_addr, const size_t lineNum, char * line_start, char * line_end) {
     assert ("passed a null accumulator" && accum_addr);
+    // (The results are to be discarded.)
+    if (accum_addr->regionOverflowSignalled()) return;
     accum_addr->accumulate_match(lineNum, line_start, line_end);
 }
 
@@ -538,11 +545,43 @@ void GrepEngine::setSourceHints(RE_PipelineBuilder & RE_PB) {
     }
     if (mReadsReversalResults) {
         RE_PB.useReversalStages(*mReversalStages);
+    } else if (mRegionFirst) {
+        RE_PB.signalRegionOverflow(RE_PB.getPipelineBuilder().getInputScalar("callbackObject"));
     }
 }
 
+uint64_t GrepEngine::largestTextBytes() const {
+    uint64_t largest = 0;
+    for (const auto & group : mFileGroups) {
+        uint64_t bytes = 0;
+        for (const std::string & fileName : group) {
+            struct stat st;
+            const int rc = (fileName == "-") ? fstat(STDIN_FILENO, &st) : stat(fileName.c_str(), &st);
+            if ((rc == 0) && S_ISREG(st.st_mode)) bytes += st.st_size;
+        }
+        largest = std::max(largest, bytes);
+    }
+    return largest;
+}
+
+bool GrepEngine::inputsRereadable() const {
+    for (const auto & group : mFileGroups) {
+        for (const std::string & fileName : group) {
+            // (A file that cannot be read is reported when it is opened.)
+            struct stat st;
+            if ((fileName == "-") || ((stat(fileName.c_str(), &st) == 0) && !S_ISREG(st.st_mode))) return false;
+        }
+    }
+    return true;
+}
+
 void GrepEngine::reversalCodeGen() {
-    if ((re::ReversalMethod != re::ReversalMethodMode::Whole) || !ReversalStages::needed(mPreparedRE)) return;
+    mRegionFirst = false;
+    if (!ReversalStages::selected(mPreparedRE, largestTextBytes() * codegen::TaskThreads)) return;
+    if ((re::ReversalMethod == re::ReversalMethodMode::Auto) && !mWholeTextNeeded && inputsRereadable()) {
+        mRegionFirst = true;
+        return;
+    }
     mReversalStages = std::make_unique<ReversalStages>();
     auto P = CreatePipeline(mGrepDriver,
                             Input<const char *>{"buffer"}, Input<size_t>{"length"},
@@ -1248,6 +1287,10 @@ void EmitMatchesEngine::grepCodeGen() {
     mBatchMethod = P.compile();
 }
 
+// Set by doGrep, for the group of files it searches in this thread: a region
+// was too long, and the results are incomplete.
+static thread_local bool RegionOverflowed = false;
+
 uint64_t GrepEngine::doGrep(const std::vector<std::string> & fileNames, std::ostringstream & strm, std::ostringstream & msgs) {
     auto f = mMainMethod;
     uint64_t resultTotal = 0;
@@ -1274,6 +1317,10 @@ uint64_t GrepEngine::doGrep(const std::vector<std::string> & fileNames, std::ost
             grepResult = f(useMMap, fileDescriptor, handler, mMaxCount);
         }
         if (fileDescriptor != STDIN_FILENO) close(fileDescriptor);
+        if (handler.regionOverflowSignalled()) {
+            RegionOverflowed = true;
+            return 0;
+        }
         if (codegen::UTF8Errors == codegen::UTF8ErrorMode::Abort) {
             AlignedFileBuffer buf;
             buf.load(fileName, canMMap(fileName));
@@ -1328,7 +1375,11 @@ bool EmitMatchesEngine::detectsBinaryByNull() const {
 
 uint64_t EmitMatchesEngine::doGrep(const std::vector<std::string> & fileNames, std::ostringstream & strm, std::ostringstream & msgs) {
     auto f = [this](const char * buffer, size_t length, EmitMatch & accum, size_t maxCount) {
-        if (!mReversalStages) return mBatchMethod(buffer, length, accum, maxCount);
+        if (!mReversalStages) {
+            const uint64_t result = mBatchMethod(buffer, length, accum, maxCount);
+            if (accum.regionOverflowSignalled()) RegionOverflowed = true;
+            return result;
+        }
         ReversalResults r;
         runReversalStages(buffer, length, r);
         return mStagedBatchMethod(buffer, length, accum, maxCount, r.lookaheads.data(), r.positions,
@@ -1417,6 +1468,7 @@ uint64_t EmitMatchesEngine::doGrep(const std::vector<std::string> & fileNames, s
             f(accum.mBatchBuffer, bytes_read, target, maxCount);
         }
         buf.release();
+        if (RegionOverflowed) return 0;
         if (binary_file) {
             if (probe.mLineCount == 0) return 0;
             msgs << "icgrep: " << fileLabel(fileNames[0]) << ": binary file matches\n";
@@ -1501,6 +1553,7 @@ uint64_t EmitMatchesEngine::doGrep(const std::vector<std::string> & fileNames, s
         f(accum.mBatchBuffer, cumulativeSize, accum, mMaxCount);
     }
     alloc.deallocate(accum.mBatchBuffer, 0);
+    if (RegionOverflowed) return 0;
     if (filesExamined < fileNames.size()) {
         //llvm::errs() << "filesExamined " << filesExamined << "\n";
         std::vector<std::string> remainingFileNames(fileNames.size() - filesExamined);
@@ -1570,7 +1623,20 @@ int32_t GrepEngine::openFile(const std::string & fileName, std::ostringstream & 
 // parallel approach.
 
 bool GrepEngine::searchAllFiles() {
+    searchFileGroups();
+    if (mWholeTextNeeded && !((mEngineKind == EngineKind::QuietMode) && grepMatchFound)) {
+        // Region reversal was tried first, and a region was too long.  The
+        // groups deferred are searched with whole-text reversal, compiled now
+        // that no other thread runs.
+        grepCodeGen();
+        std::replace(mFileStatus.begin(), mFileStatus.end(), FileStatus::Deferred, FileStatus::Pending);
+        mNextFileToGrep = 0;
+        searchFileGroups();
+    }
+    return grepMatchFound;
+}
 
+void GrepEngine::searchFileGroups() {
     std::vector<std::thread> threads;
     threads.reserve(codegen::TaskThreads - 1);
 
@@ -1582,7 +1648,6 @@ bool GrepEngine::searchAllFiles() {
     for (auto & t : threads) {
         t.join();
     }
-    return grepMatchFound;
 }
 
 void GrepEngine::printFileGroup(unsigned i) {
@@ -1609,10 +1674,24 @@ void GrepEngine::DoGrepThreadMethod() {
     unsigned fileIdx = mNextFileToGrep++;
     while (fileIdx < mFileGroups.size()) {
 
-        const auto grepResult = doGrep(mFileGroups[fileIdx], mResultStrs[fileIdx], mMessageStrs[fileIdx]);
-        mFileStatus[fileIdx] = FileStatus::GrepComplete;
-        if (grepResult > 0) {
-            grepMatchFound = true;
+        const bool searched = (mFileStatus[fileIdx] == FileStatus::GrepComplete) || (mFileStatus[fileIdx] == FileStatus::PrintComplete);
+        if (mRegionFirst && mWholeTextNeeded) {
+            // (Others of the files are likely to have such regions too.)
+            mFileStatus[fileIdx] = FileStatus::Deferred;
+        } else if (!searched) {
+            RegionOverflowed = false;
+            const auto grepResult = doGrep(mFileGroups[fileIdx], mResultStrs[fileIdx], mMessageStrs[fileIdx]);
+            if (RegionOverflowed) {
+                mResultStrs[fileIdx].str("");
+                mMessageStrs[fileIdx].str("");
+                mWholeTextNeeded = true;
+                mFileStatus[fileIdx] = FileStatus::Deferred;
+            } else {
+                mFileStatus[fileIdx] = FileStatus::GrepComplete;
+                if (grepResult > 0) {
+                    grepMatchFound = true;
+                }
+            }
         }
         if ((mEngineKind == EngineKind::QuietMode) && grepMatchFound) {
             return;
@@ -1631,6 +1710,8 @@ void GrepEngine::DoGrepThreadMethod() {
         const bool readyToPrint = (mFileStatus[mNextFileToPrint] == FileStatus::GrepComplete);
         if (readyToPrint) {
             printFileGroup(mNextFileToPrint++);
+        } else if (mFileStatus[mNextFileToPrint] == FileStatus::Deferred) {
+            return;
         } else {
             sched_yield();
         }

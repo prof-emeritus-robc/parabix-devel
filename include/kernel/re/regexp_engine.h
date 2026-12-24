@@ -827,6 +827,13 @@ class ReversalStages {
 public:
     // Whether an RE prepared for a source of UTF-8 has such lookaheads.
     static bool needed(const PreparedRE & prepared);
+    // Whether a client uses these stages for an RE prepared for a source of
+    // UTF-8: if needed, as --reversal says.  With auto, unless the passes over
+    // texts of textBytes bytes in all (the texts held at one time; 0 if not
+    // known, as for a pipe) could need more than memoryLimit() for all of it.
+    static bool selected(const PreparedRE & prepared, uint64_t textBytes);
+    // Whether the memory for such texts is within memoryLimit().
+    static bool withinMemory(uint64_t textBytes);
     // Compiles the backward pass, after the forward pass has been built.
     void compile(BaseDriver & driver);
     // The backward pass for a text of the forward pass (whose stash is
@@ -921,6 +928,11 @@ public:
     // (The main pipeline has the input scalars lookaheads, positions, windows
     // and windowPositions, given from a kernel::ReversalResults.)
     void useReversalStages(const ReversalStages & stages);
+    // A region too long for region reversal (--reverse-region-limit) is
+    // reported to a callback object (an input scalar of the pipeline), by the
+    // signal kernel::RegionOverflowSignal, and not as a fatal error: the client
+    // then discards the results of the pipeline.
+    void signalRegionOverflow(kernel::Scalar * callbackObject) {mOverflowHandler = callbackObject;}
 
     // With the RE_context constructor, an RE as parsed is first prepared
     // (prepareRE); with a hand-built RE_CompilerContext, the RE is compiled
@@ -1321,6 +1333,7 @@ private:
     std::vector<std::string> mFilteredLookaheads;
     const ReversalStages * mReversalStages = nullptr;
     kernel::StreamSet * mReversalResults = nullptr;
+    kernel::Scalar * mOverflowHandler = nullptr;
     void compileTestedEnds(kernel::StreamSet * ends);
     // The names of the externals computed by the mode passes: the classes
     // and the string classes (see applyModePasses and ExternalPlan).

@@ -135,8 +135,10 @@ super-linear or NP-hard, and they are restricted or refused:
   distance (§5). General back-references make matching NP-complete.
 - **Lookaheads** must fit one of the forward strategies, or else are matched by
   reversing the parts of each match region in which they are tested (§6.6).
-  Reversal is limited to parts of at most `--reverse-region-limit` characters
-  (default 1000); a longer one is a run-time error naming the option
+  Parts of at most `--reverse-region-limit` characters (default 1000) are
+  reversed as the text streams. For longer ones, icgrep reverses the whole text,
+  held in memory, with no limit of length (grepcsv does so for all of them); for
+  a text too large for that, or with `--reversal=region`, they are a run-time error naming the option
   ([re-modes.md](re-modes.md) §5).
 - **Atomic groups, recursion, conditionals and callouts** are not part of
   PXRE (§8.1).
@@ -1095,6 +1097,7 @@ References to unambiguous captures of variable length or distance are not
 presently supported, but potentially could be.
 
 Lookaheads that fit none of the forward strategies are matched by reversing
-the text from where they are tested, which is limited to at most
-`--reverse-region-limit` characters (§4); compilation time, unlike matching time, is not linear in
-the size of an expression (§1).
+the text. More than `--reverse-region-limit` characters from where they are tested
+take several times the size of the text in memory, and are refused for a text too
+large for that (§1); compilation time, unlike matching time, is not linear in the
+size of an expression (§1).

@@ -1614,8 +1614,9 @@ These options choose among strategies for compiling regular expressions (doc/re-
   --re-num=<int>                      - Number of regular expressions processed by each kernel.
   --reversal=<value>                  - How the text is reversed for the lookaheads of a
                                         regular expression matched backward
-    =region                           -   each region in place, within --reverse-region-limit (default)
-    =whole                            -   the whole text, in passes before the search, with no limit of length (icgrep)
+    =auto                             -   region, then whole for a text with a longer region (default)
+    =region                           -   each region in place, within --reverse-region-limit
+    =whole                            -   the whole text, in passes before the search, with no limit of length (icgrep, grepcsv)
   --reversal-filter=<value>           - The text reversed for the lookaheads of a regular
                                         expression matched backward
     =none                             -   all of the text
@@ -1631,7 +1632,7 @@ These options choose among strategies for compiling regular expressions (doc/re-
   --UseByteFilterByMask               - Use ByteFilterByMask.
   --UseNestedColourizationPipeline    - Use a nested pipeline for colourization.
   --whole-text-reversal-limit=<bytes> - Maximum memory, in bytes, for the streams of a text kept
-                                        by --reversal=whole (0: half of the physical memory)
+                                        by whole-text reversal (0: half of the physical memory)
   --UsePhaseForColourization          - Use independent phase for colourization
 ```
 

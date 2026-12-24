@@ -662,10 +662,10 @@ of matches only, without references, and where the relaxed RE has a forward
 strategy; otherwise all of the text is reversed. The region limit applies to the
 regions kept.
 
-**Whole-text reversal** (`--reversal=whole`; the default is `region`, all of the
-above) has no limit of length. icgrep loads the text into memory, and runs passes
-over it before the search (`ReversalStages`; used where the plan has an `LArev_`
-lookahead):
+**Whole-text reversal** (`--reversal=whole`) has no limit of length; all of the
+above is `--reversal=region`. The default, `auto`, uses both (below). icgrep loads
+the text into memory, and runs passes over it before the search (`ReversalStages`;
+used where the plan has an `LArev_` lookahead):
 
 1. **Forward** (`RE_PipelineBuilder::reversalStash`, after icgrep's own source
    preparation, so the positions are those of the search): the code units, the
@@ -695,6 +695,38 @@ its other hard lookaheads are taken to hold where these tests are computed
 The stash is freed after the backward pass. It takes one bit per character for
 each stream, and more than `--whole-text-reversal-limit` bytes (default: half of
 the physical memory) is an error.
+
+**`--reversal=auto`**, the default, in icgrep: region reversal first, and
+whole-text reversal for the files that have a region too long for it.
+`RegionReversal` then reports the region to the callback object of the pipeline
+(`RegionOverflowSignal`, `RE_PipelineBuilder::signalRegionOverflow`) in place of
+the fatal error, and its results are 0 from there on. The pipeline runs to its
+end, without lines being written; the results of the group of files, which are
+held until it was searched, are discarded, and the group is deferred, as are the
+groups not yet searched. When no thread is searching any more, the pipelines with
+whole-text reversal are compiled, once, and the deferred groups are searched again
+(`GrepEngine::searchAllFiles`), so that nothing is compiled while a pipeline runs,
+and only a search that needs these pipelines pays for them.
+
+Two cases are decided before any code is generated. If an input cannot be read
+again (the standard input, a pipe), whole-text reversal is used from the start:
+the input is read to its end, and exceeding the memory limit is an error. If
+whole-text reversal could need too much memory (`ReversalStages::withinMemory`:
+ten times the largest group of files searched together, for each of the threads
+that search files, is more than `--whole-text-reversal-limit`), region reversal is
+used alone, and a region too long is an error. grepcsv, which writes its output as
+it runs, does not try region reversal first: it uses whole-text reversal within
+that memory.
+
+Measured with 4 threads on an M3, on wiki text of 54 and 195 MB: with no region
+too long (three REs), `auto` takes the time and memory of region reversal,
+0.04–0.21 s and mostly about 50 MB, against 0.06–0.22 s and 4 to 5 times the size
+of the text for whole-text reversal with windows. With a region too long, it takes
+0.05–0.23 s more than whole-text reversal alone (0.56 s to 0.74 s for
+`\p{Lu}(?=(?:\p{Ll}*n)*\p{P})`), wherever that region is, as the first pipeline is
+not stopped there. The factor of ten is from the highest peak seen, 9.6 times the
+size of the text, with `--reversal-filter=none`. `windows` was never slower than
+`regions`, and remains the default filter.
 
 A hard lookahead that the backward pass has in turn (in a lookbehind within the
 body of another one) is matched by stages of the backward pass (`mNested`), to any
@@ -968,7 +1000,7 @@ icgrep matches the alternation of the members, xlit the longest, possessively.
   lookbehinds) and references to captures.
 - **Reversal:** regions (for lookaheads, the windows of regions that are
   reversed, §5) longer than `--reverse-region-limit` are an error, except for the
-  lookaheads that icgrep matches with `--reversal=whole`, so other
+  lookaheads that icgrep and grepcsv match by whole-text reversal, so other
   clients with unbounded regions (xlit without `--lines`) turn it off and keep the
   forward strategies only; a lookahead whose body refers to `Start` (an `End` of
   the reversed RE) within a lookahead is not reversed.
@@ -991,10 +1023,17 @@ icgrep matches the alternation of the members, xlit the longest, possessively.
   `LookAheadNamer` where reversal is off (xlit) are not yet tried as filtered
   repetitions, as the namers run before the plan.
 - **Reversal:** windows within the regions selected by a relaxed RE (the two
-  filters combined); meeting in the middle beyond capture walks (backward
+  filters combined); stopping a pipeline at a region too long, before the text is
+  searched again (§5); meeting in the middle beyond capture walks (backward
   matching of a suffix from the ends, for boundaries after items that are not
-  runs); what region limit suits streaming, and whole-text reversal for
-  memory-mapped inputs.
+  runs); what region limit suits streaming. Spans from the starts found backward
+  and the ends found forward, which `-o`, `--colors` and `--replace` lack for REs
+  without a span strategy (`(?:a*b)*c`): the starts by reversal exist, without
+  whole-text stages, but each has to be paired with its end where matches overlap.
+  Whole-text reversal for xlit: the text of a step is the result of the steps
+  before it, so each step with a hard lookahead would divide the transform into
+  passes; no transform is known to need it. `ReversedStashSource` is serial,
+  though it is a function of block addresses only.
 - **Multiplexing:** fold the `\b{g}`/`\b{w}` classes and property externals into
   the main partition (reversal needs the boundaries computed forward, §5); a code assignment that keeps the
   basis CCs coarse and each CC's codes contiguous, with a cost model choosing

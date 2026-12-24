@@ -241,10 +241,12 @@ void DetermineNFC_WorkSelection(PipelineBuilder & P, StreamSet * U8_Basis, Strea
 // only its characters change, no character composes with or moves across one
 // outside it, and those are unchanged (as with barrier substitution).
 // OutputMask, if given, receives the mask over TransformedBasis.
+// ExpansionMaskOut, if given, receives the spread mask of the working space (0 at
+// the positions inserted).
 void NFC_Transform(PipelineBuilder & P, StreamSet * U8_Basis, StreamSet * TransformedBasis,
                    StreamSet * ValidWorkMask, StreamSet * WorkMask = nullptr,
                    StreamSet * Mask = nullptr, StreamSet * OutputMask = nullptr,
-                   NormalizationInput mode = NormalizationInput::Any);
+                   NormalizationInput mode = NormalizationInput::Any, StreamSet * ExpansionMaskOut = nullptr);
 
 // The placement of the transformed work regions in the output, given the
 // ValidWorkMask from NFC_Transform of the work regions.

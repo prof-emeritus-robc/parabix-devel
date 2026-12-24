@@ -62,6 +62,14 @@ nowhere else in them, the union of those classes (`(ab|c)`: `[ac]`, with
 E2 = `(?<=a)b|(?<=c)`). Within one kernel, the steps are advances indexed by
 the occurrences of C.
 
+The marks of a single character R that ends with a zero-width item (`[ab](?!b)`,
+`[ab]\b`, `a|b(?!b)`) are after it, at the next character; its iterations are
+stepped there (`compileRepEndingAfter`). With UTF-8 indexing, a marker at the next
+character is on its final code unit, from which a C that is only part of a
+character (the first byte of `é` in `(?:a|éb)`) cannot be matched: the first
+iteration is then compiled apart, and the form is not used if an iteration can
+itself leave its marker at the next character (`a|é(?!b)`).
+
 Failing those, an R of a fixed length of N code units, 2 ≤ N ≤
 `--max-fixed-repetition-length` (default 8), is bounded by the positions
 modulo N (`compileFixedLengthRep`, `(ab|ba){m,n}`). Consecutive matches of R

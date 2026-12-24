@@ -126,6 +126,15 @@ An entry is removed when its bug is fixed; the fixing commit says so.
   only where the borrowed element is a carry pack.) *Last confirmed:*
   2026-12-20, build23 (a temporary probe kernel).
 
+## Regular expressions
+
+- **A lookahead over a bounded repetition of mixed UTF-8 lengths is refused.**
+  `icgrep 'x(?=(?:ab|éx){3}x)'` stops with "a lookahead of variable length must have
+  a unique prefix or be a lookahead chain", but matches with `-UnicodeIndexing`: the
+  body has a fixed length in characters, not in UTF-8 code units, and the mode
+  chosen by default cannot match it. *Last confirmed:* 2026-12-24, build23 and
+  the installed icgrep of the same date.
+
 ## xlit
 
 - **A region moved after a capture of more than 64 characters is corrupted.**

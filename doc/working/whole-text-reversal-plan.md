@@ -93,12 +93,16 @@ recursively. Depth 1 (F0, B, F) covers every current test.
 
 ### 3.2 Reading a stash reversed: `ReversedStashSource`
 
+**Implemented** (`include/kernel/streamutils/reversed_stash.h`, test
+`tests/test_reversed_stash.cpp`; not yet used by a client).
 `ReversedStashSource` is a source kernel. Its scalar inputs are the stash
-pointer and the number of positions N′, and the stream count k is fixed when
-the kernel is built. It is generated in LLVM IR with the IDISA builder, so
-that each target can use its own native instructions.
+pointer and the number of positions N′; the stream count k and the order of
+the stash are fixed when the kernel is built. It is generated in LLVM IR with
+the IDISA builder, so that each target can use its own native instructions.
 
-Pass F reads B's output with the same kernel, so it gets it in forward order.
+- `StashOrder::Text`: pass B reads F0's stash; M positions are produced.
+- `StashOrder::Reversed`: pass F reads B's output, and gets its N′ positions
+  in forward order.
 
 **Alignment by padding.** The stash is written padded to M = N′ rounded up to
 the block width BW, and reversal maps p ↦ M − 1 − p. Output block b of
@@ -106,10 +110,15 @@ stream j is then the reversal of input block (M/BW − 1 − b) of stream j. No
 block straddles two input blocks, so there is no funnel shift by N′ mod BW.
 
 The M − N′ padding positions come first in the reversed text:
-- they are 0 in every stream, and they lie before the first reversed region
-  start, so no region holds them;
-- reversing B's result back puts them at the end, and the kernel's produced
-  count stops at N′.
+- the kernel makes them 0 in every stream, whatever the stash has after
+  position N′, so F0 need not clear the end of its last block. They lie before
+  the first reversed region start, so no region holds them;
+- reversing B's result back puts them at the end; the kernel's produced
+  count stops at N′, and the rest of the last block is 0.
+
+A `Reversed` stash is read as M positions. A bit that B has at position M (its
+text is extended by one, §3.3) is not read: B must place its result within the
+M positions.
 
 This requires explicit region marks, which every reversal client has: a text
 without regions gets one region (§3.3).
@@ -138,11 +147,11 @@ A C++ compiler can reach these only through intrinsics for one target. IDISA
 picks them per target from one kernel definition.
 
 **Shape of the kernel:**
-- A `MultiBlockKernel` with no stream inputs and a `FixedRate` output. The
-  stash is read through the pointer scalar, as `MemorySourceKernel` with
-  `inPlace` does.
-- It sets its produced count and terminates when it reaches N′.
-- Its name encodes k, as the object cache requires.
+- A `SegmentOrientedKernel` with no stream inputs, a `FixedRate` output in a
+  buffer of the pipeline, and a stride of one block. The stash is read through
+  the pointer scalar, at any alignment.
+- It sets its produced count and terminates at the end of the stash.
+- Its name encodes k and the order, as the object cache requires.
 - Each output block depends only on its address, so the kernel could be data
   parallel (difficulty 6).
 
@@ -173,19 +182,17 @@ picks them per target from one kernel definition.
      machine.
 3. **Cross-lane byte reversal on AVX2** is handled by LLVM's lowering of the
    constant shuffle (difficulty 1), not by `mvmd_shuffle`.
-4. **Block width varies by target and by `-BlockSize`.** The padding M, the
-   block addresses and the stash layout all depend on BW. F0 and B are built
-   in the same process with the same BW, so they agree. The object cache must
-   also keep the kernels of different BWs apart: check that BW (or the target
-   features) is in the cache key, or put it in the kernel name.
-5. **The stash's memory layout must be as assumed.**
-   - A `ReturnedBuffer` output (`StreamSetPtr`) must be linear, with block 0
-     at the base and k streams per block in turn.
-   - It must be padded to a whole block; `MemorySourceKernel`'s comment
-     shows this is not automatic.
-   - These are to be verified, or enforced by having F0 write the stash
-     through a kernel of our own into a buffer `ReversalStages` allocates
-     (aligned to 64 bytes, padded to BW).
+4. **Block width varies by target and by `-BlockSize`** (settled). The padding
+   M, the block addresses and the stash layout all depend on BW. F0 and B are
+   built in the same process with the same BW, so they agree, and the IDISA
+   builder's name in the cache key keeps the kernels of different BWs apart.
+5. **The stash's memory layout** (settled for N′ > 0). A `ReturnedBuffer`
+   output is linear, with block 0 at the base and k streams per block in turn,
+   and is readable to the end of its last block: the test writes a stash with
+   one pipeline, reverses it with a second and restores it with a third. For
+   an empty text, `-EnableAsserts` reports a write by `S2PKernel` to a
+   returned buffer of capacity 0. Guard Malloc finds no overrun, but the
+   client should skip the passes for an empty input.
 6. **Data parallelism.** The kernel is a pure function of block addresses, so
    segments could be reversed by several threads.
    - Declaring a source kernel stateless needs care: the BPE pretokenizer bug
@@ -214,13 +221,12 @@ picks them per target from one kernel definition.
    remainder by masked funnel shifts. Step 1 rewrites it word-at-a-time in C
    first; an IDISA version is a later option.
 
-**Tests** for this kernel:
-- `idisa_test` (`QA/IDISA_test`) cases for `simd_bitreverse` at fw 8, 64 and
-  BW, on each target available;
-- a kernel test of `ReversedStashSource` against a C++ reference, for k = 1,
-  3, 8 and 21, for N′ of 0, 1, BW − 1, BW and BW + 1, and with each native
-  path forced off;
-- the same test under `-thread-num=4` if difficulty 6 is ever lifted.
+**Tests.** `test_reversed_stash` compares both orders with a reference that
+reverses bit by bit, for k = 1, 3, 8 and 21 and lengths about the boundaries of
+blocks and segments (0 included), with random bits in the padding, and checks
+the three passes of difficulty 5. It passes on the M3 at blocks of 64 to 512
+positions. On x86, run it with `--cpu-features=-gfni` as well. If difficulty 6
+is ever lifted, add `-thread-num=4`.
 
 ### 3.3 Regions, anchors and the end of the text after reversal
 

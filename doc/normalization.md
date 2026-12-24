@@ -46,6 +46,7 @@ Older tool-specific names remain as aliases, so that existing scripts keep worki
 | `-fill-run-gaps=N` | 0 | add gaps of at most N unchanged bytes between work regions to the work |
 | `-NoFocus` | off | transform the whole text |
 | `-focus-layers=` | none | a pipeline phase boundary after the given stages (`focus`, `filter`, `placement`, `transform`) |
+| `-focus-flush-MiB=N` | 0 (off) | flush the focused stream with ballast at most once per N MiB of source after sparse work (§6); `-focus-flush-MiB=4` is an interval of 4 × 2^20 = 4194304 bytes |
 
 Aliases: nfd's `-ByteMerging`, `-ByteReplace`, `-RunFilter`, `-RunMerge`,
 `-RunReplace`; nfc's `-ByteFiltering` (`-focus-filter=byte`) and `-UseLayers`
@@ -444,6 +445,57 @@ Two other approaches were rejected without a prototype:
   transform and be found again after a transform that changes lengths.
 - **Partial strides** in mid-stream would break the block-aligned processed
   counts and the carries of Pablo kernels.
+
+### Flushing a sparse focused stage: `-focus-flush-MiB`
+
+The stride cap spreads the drain but does not remove the hold-back.
+`-focus-flush-MiB=N` (off by default) removes most of it for NFD and NFC by
+completing the focused stages' strides with *ballast*, text that goes through the
+transform and is then dropped.
+
+- **When.** `FlushWindowKernel` watches the work mask. At the start of each
+  interval of N MiB of source (N × 2^20 bytes: `-focus-flush-MiB=4` is an interval
+  of 4194304 bytes), it flushes if work has come since the last flush and the
+  interval before held fewer than `-focus-flush-threshold` work bytes (65536).
+  Denser work fills the strides by itself.
+- **What.** The flush takes whole blocks from the interval's start until they hold
+  `-focus-flush-chars` characters outside the work (2560: the 2048-item stride of
+  the compress and expand kernels in the 21-bit domain, plus lookahead).
+  `BallastKernel` keeps their bytes outside the work, trimmed to whole UTF-8
+  characters, and they join the work mask for the filter only.
+- **Why the transform needs no change.** The ballast holds only characters
+  outside the work: starters of ccc 0 that neither decompose nor compose with
+  anything, the same property that lets the work regions sit next to each other
+  in the focused stream. The transform leaves the ballast as it is.
+- **Removal.** A mask of the work over the focused stream is carried through the
+  transform: for NFC, `ExpandFilter` of `NFC_Transform`'s expansion mask
+  (`ExpansionMaskOut`, with room inserted only within the work), which also gives
+  the valid mask of the work alone for placement; for NFD, the work placement
+  computed again over the focused stream. `RunFilter` (bit reintegration:
+  FilterByMask) removes the ballast from the transformed bytes. Placement and the
+  unchanged bytes use the original work mask, so the output is the same.
+
+Unlike the "focus flush" above, the ballast is not needed by reintegration, so
+its own tail held back in the focused stages delays nothing after them.
+
+Measured 2026-12-24 on a 4-core Intel Xeon (2.3 GHz, AVX-512), 100 MB inputs,
+best of 7 with interleaved runs; outputs identical:
+
+- **nfc on Chinese** (`zhwikibooks` ×5): 0.442 s → 0.366 s at 1 thread, 0.353 s →
+  0.303 s at 4 (interval 4 MiB); peak RSS 633 MB → 307 MB. On 20 MB, the share of
+  the output produced after the source's last segment fell from 66.2% to 15.4%,
+  and the unchanged-byte `RunFilter` from 338 M to 69 M cycles, as its buffer no
+  longer grows.
+- **nfc on dense text** (generated German-, Vietnamese- and Korean-like text):
+  within noise (±3–8%).
+- **nfd on Chinese:** peak RSS 223 MB → 110 MB, time unchanged. On dense text it
+  is 7–33% slower, from the second placement over the focused stream; filtering
+  the source placement's insertion and deletion counts into the focused stream
+  would make it cheaper.
+- An interval of 1 MiB measured about the same as 4 MiB.
+
+The flush applies to `FocusedTransform::build` for NFD and NFC; NFKD and the
+masked routes (`NFD_Masked`, `NFC_Masked`) do not flush.
 
 ## 7. Performance
 

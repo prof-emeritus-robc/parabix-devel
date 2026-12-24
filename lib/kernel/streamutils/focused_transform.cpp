@@ -61,9 +61,10 @@ static cl::list<FocusStage> FocusLayersOption("focus-layers", cl::CommaSeparated
                clEnumValN(FocusStage::Transform, "transform", "after the transform")),
     cl::cat(FocusOptionCategory));
 
-static cl::opt<unsigned> FocusFlushOption("focus-flush", cl::init(0),
-    cl::desc("Flush the focused stream with ballast once per this many source bytes after work (0: off)"),
-    cl::cat(FocusOptionCategory));
+static cl::opt<unsigned> FocusFlushMiBOption("focus-flush-MiB", cl::init(0),
+    cl::desc("Flush the focused stream with ballast at most once per this many MiB of source after sparse work "
+             "(0: off; doc/normalization.md, section 6)"),
+    cl::value_desc("MiB"), cl::cat(FocusOptionCategory));
 
 static cl::opt<unsigned> FocusFlushThresholdOption("focus-flush-threshold", cl::init(65536),
     cl::desc("Flush only after an interval with fewer work bytes than this"),
@@ -84,7 +85,10 @@ FocusOptions FocusOptions::fromCommandLine() {
     options.UnmodifiedFilter = UnmodifiedFilterOption;
     options.FillRunGaps = FillRunGapsOption;
     options.Focus = !NoFocusOption;
-    options.FlushInterval = FocusFlushOption;
+    if (FocusFlushMiBOption > 4095) {
+        llvm::report_fatal_error("-focus-flush-MiB must be at most 4095");
+    }
+    options.FlushInterval = FocusFlushMiBOption * (1u << 20);
     options.FlushChars = FocusFlushCharsOption;
     options.FlushThreshold = FocusFlushThresholdOption;
     for (const auto stage : FocusLayersOption) {
@@ -243,7 +247,7 @@ StreamSet * FocusedTransform::build(PipelineBuilder & P, StreamSet * sourceBytes
     if (flushes()) {
         //  The work with its ballast filtered and transformed within the mask of the
         //  work; the ballast removed from the result by the output mask.
-        if (sourceBasis == nullptr) llvm::report_fatal_error("-focus-flush needs the source basis");
+        if (sourceBasis == nullptr) llvm::report_fatal_error("-focus-flush-MiB needs the source basis");
         StreamSet * const ballastMask = ballast(P, mOptions, sourceBasis, workMask);
         StreamSet * const paddedWork = P.CreateStreamSet(1, 1);
         OrCombine(P, workMask, ballastMask, paddedWork);

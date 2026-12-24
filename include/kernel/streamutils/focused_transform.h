@@ -81,7 +81,7 @@ struct FocusOptions {
     // removed after it.  The ballast completes the strides of the focused stages,
     // so that reintegration need not wait for later work or the end of the input.
     // Only for transforms that take a mask (see setMaskedTransform).
-    unsigned FlushInterval = 0;
+    unsigned FlushInterval = 0;          // in source items (-focus-flush-MiB: MiB * 2^20)
     unsigned FlushChars = 2560;
     unsigned FlushThreshold = 65536;    // no flush after an interval with this much work
 

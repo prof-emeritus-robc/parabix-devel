@@ -782,7 +782,8 @@ OperationIndexEntry allOperations[] = {
                              } else {
                                  shifted = b.CreateShl(p.opr[0], i * 2 - (p.fw - 1));
                              }
-                             shifted = b.CreateAnd(shifted, uint64_t(1) << i);
+                             // (bit i as an APInt: fields may be wider than 64 bits)
+                             shifted = b.CreateAnd(shifted, ConstantInt::get(b.getContext(), APInt::getOneBitSet(p.fw, i)));
                              if (accum) {
                                  accum = b.CreateOr(accum, shifted);
                              } else {

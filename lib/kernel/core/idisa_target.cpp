@@ -132,6 +132,9 @@ KernelBuilder * GetIDISA_Builder(llvm::LLVMContext & C, const StringMap<bool> & 
         ADD_IF_FOUND(AVX512_VBMI2, "avx512vbmi2");
         ADD_IF_FOUND(AVX512_VPOPCNTDQ, "avx512vpopcntdq");
     }
+    // GFNI has SSE (128-bit), VEX (with AVX) and EVEX (with AVX-512F) forms;
+    // each builder uses the widths its instruction set has.
+    ADD_IF_FOUND(GFNI, "gfni");
     // AVX512BW builder can only be used for BlockSize multiples of 512
     if (codegen::BlockSize >= 512 && HasAVX512F) {
         return new KernelBuilderImpl<IDISA_AVX512F_Builder>(C, featureSet, codegen::BlockSize, codegen::LaneWidth);

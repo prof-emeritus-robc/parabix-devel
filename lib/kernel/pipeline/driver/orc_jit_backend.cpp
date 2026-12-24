@@ -1683,8 +1683,11 @@ OrcJITBackend::OrcJITBackend(CPUDriver & driver)
     StringMap<bool> features;
     sys::getHostCPUFeatures(features);
     #else
-    const StringMap<bool> features = sys::getHostCPUFeatures();
+    StringMap<bool> features = sys::getHostCPUFeatures();
     #endif
+    // --cpu-features applies to the target and the IDISA builder alike, so
+    // that a feature turned off (-gfni) is used by neither.
+    codegen::ApplyCPUFeatureOptions(features);
 
     // The features the host lacks are disabled as well: a CPU name implies
     // features of its own, which a virtual machine may not provide (e.g.,

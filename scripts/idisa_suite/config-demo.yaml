@@ -123,6 +123,38 @@ modes:
   block-size: 512
   extra-args: [--BlockSize=512]
 
+# The same builders with their native paths turned off (--cpu-features applies
+# to the IDISA builder and the JIT target alike): GFNI (simd_bitreverse at
+# fw 8, and the bytes of wider fields), AVX512-VBMI (vpermb).  On a host
+# without GFNI, the modes above already take the paths without it.  For
+# simd_bitreverse, test the field widths up to the block, e.g.
+#   python3 idisa_suite.py sse2,sse2-nogfni,ssse3,ssse3-nogfni,avx2,avx2-nogfni,avx-512,avx-512-nogfni,avx-512-novbmi \
+#       simd_bitreverse 1,2,4,8,16,32,64,128,256,512
+- name: sse2-nogfni
+  exerciser-path: build/bin/idisa_exerciser
+  block-size: 128
+  extra-args: [--BlockSize=128, "--cpu-features=-avx,-avx2,-avx512f,-ssse3,-gfni"]
+
+- name: ssse3-nogfni
+  exerciser-path: build/bin/idisa_exerciser
+  block-size: 128
+  extra-args: [--BlockSize=128, "--cpu-features=-avx,-avx2,-avx512f,-gfni"]
+
+- name: avx2-nogfni
+  exerciser-path: build/bin/idisa_exerciser
+  block-size: 256
+  extra-args: [--BlockSize=256, "--cpu-features=-avx512f,-gfni"]
+
+- name: avx-512-nogfni
+  exerciser-path: build/bin/idisa_exerciser
+  block-size: 512
+  extra-args: [--BlockSize=512, "--cpu-features=-gfni"]
+
+- name: avx-512-novbmi
+  exerciser-path: build/bin/idisa_exerciser
+  block-size: 512
+  extra-args: [--BlockSize=512, "--cpu-features=-gfni,-avx512vbmi,-avx512vbmi2"]
+
 - name: i64
   exerciser-path: build/bin/idisa_exerciser
   block-size: 64

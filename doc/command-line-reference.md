@@ -1538,6 +1538,7 @@ These options control how kernel code is generated and compiled.
   --compile-threads=<integer>          - Maximum number of threads used for JIT compilation (0: the
                                          usable CPUs, at most 8).
   --cpu-features[=<attrs>]               - Comma delimited list of CPU features to enable or disable
+                                           (+gfni,-avx512f): for the JIT target and the IDISA builder
   --enable-kernel-module-inliner       - Run a whole-module inliner pass over each kernel's IR
                                          before object generation.
   --i64-builder                        - Force fallback (scalar) path even at larger bit block size

@@ -165,7 +165,9 @@ Value* IDISA_ARM_Builder::simd_popcount(unsigned fw, Value * a) {
 }
 
 Value * IDISA_ARM_Builder::simd_bitreverse(unsigned fw, Value * a) {
-    if ((fw >= 8) && (fw <= 64) && (getVectorBitWidth(a) == ARM_width)) {
+    // RBIT (with REV16/32/64 for wider fields); LLVM splits a vector of
+    // several 128-bit registers.
+    if ((fw >= 8) && (fw <= 64) && (getVectorBitWidth(a) % ARM_width == 0)) {
         Value * a_ = fwCast(fw, a);
         Function * func = Intrinsic::getOrInsertDeclaration(getModule(), Intrinsic::bitreverse, a_->getType());
         return CreateCall(func->getFunctionType(), func, a_);

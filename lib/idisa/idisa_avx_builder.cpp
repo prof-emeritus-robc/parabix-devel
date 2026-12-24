@@ -117,6 +117,11 @@ Value * IDISA_AVX_Builder::CreatePdeposit(Value * bits, Value * mask, const Twin
     return IDISA_Builder::CreatePdeposit(mask, bits, Name);
 }
 
+// (AVX implies SSSE3: see IDISA_SSE2_Builder::x86_simd_bitreverse.)
+Value * IDISA_AVX_Builder::simd_bitreverse(unsigned fw, Value * a) {
+    return x86_simd_bitreverse(fw, a, true);
+}
+
 std::string IDISA_AVX2_Builder::getBuilderUniqueName() {
     return mBitBlockWidth != AVX_width ? "AVX2_" + std::to_string(mBitBlockWidth) : "AVX2";
 }

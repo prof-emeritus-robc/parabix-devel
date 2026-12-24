@@ -25,6 +25,7 @@ public:
     llvm::Value * CreateZeroHiBitsFrom(llvm::Value * bits, llvm::Value * pos, const llvm::Twine Name = "") override;
     llvm::Value * CreatePextract(llvm::Value * v, llvm::Value * mask, const llvm::Twine Name = "") override;
     llvm::Value * CreatePdeposit(llvm::Value * v, llvm::Value * mask, const llvm::Twine Name = "") override;
+    llvm::Value * simd_bitreverse(unsigned fw, llvm::Value * a) override;
 
     ~IDISA_AVX_Builder() override {}
 

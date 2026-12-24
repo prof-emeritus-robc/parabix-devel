@@ -809,6 +809,10 @@ void matchingRecords(kernel::PipelineBuilder & P, re::RE * re,
 //      and matches the reversed REs of all these lookaheads.
 //   3. The main pipeline reads the starts found, reversed back, instead of
 //      reversing each region in place: RE_PipelineBuilder::useReversalStages.
+// Unless --reversal-filter=none, the stash is filtered to the parts of the text
+// in which one of the lookaheads is tested (see RE_PipelineBuilder::
+// reversalMask); the forward pass then also stashes the mask of these parts, by
+// which the main pipeline spreads the results.
 // The lookaheads are those of the RE itself.  One within a lookbehind or
 // within another lookahead that is matched by reversal is not, and is matched
 // by region reversal (with its limit) in the passes above.
@@ -822,10 +826,12 @@ public:
     void compile(BaseDriver & driver);
     // The backward pass for a text of the forward pass (whose stash is
     // released): the results for the main pipeline, and the number of positions
-    // of the text to read of them (the results have those of the padding too).
+    // of the stash to read of them (the results have those of the padding too).
     size_t run(kernel::StashBuffer & stash, kernel::StashBuffer & results) const;
     // The number of streams of the results.
     unsigned resultStreams() const {return mBodies.size();}
+    // Whether the stash is filtered, and the results are to be spread by the mask.
+    bool filtered() const {return mFiltered;}
     // The limit of the memory of a stash (re::WholeTextReversalLimit), in bytes.
     static uint64_t memoryLimit();
 private:
@@ -845,6 +851,14 @@ private:
     unsigned mCodeUnits = 0;
     unsigned mLookbehinds = 0;
     unsigned mBoundaries = 0;
+    // A filtered stash has the ends of its windows in place of the marks of
+    // the regions, and these after them only if a reversed RE has anchors.
+    bool mFiltered = false;
+    bool mAnchored = false;
+    // The RE compiled in the forward pass (printed), if the results are found
+    // only where it tests its lookaheads: they are for the ends of its matches.
+    std::string mTestingRE;
+    unsigned stashStreams() const;
     typedef void (*BackwardFunction)(const uint8_t * stash, size_t positions, kernel::StashBuffer & results);
     BackwardFunction mBackward = nullptr;
 };
@@ -880,8 +894,11 @@ public:
     // Whole-text reversal (see ReversalStages): the stash of the forward pass
     // for the lookaheads of a prepared RE, which are recorded in stages; and,
     // in the main pipeline, the results of the backward pass, used for the
-    // lookaheads recorded.
-    kernel::StreamSet * reversalStash(const PreparedRE & prepared, ReversalStages & stages);
+    // lookaheads recorded.  windows: the mask of the text by which the stash is
+    // filtered, or null (see ReversalStages::filtered).  endsOnly: whether the
+    // main pipeline finds only the ends of the matches of the RE.
+    kernel::StreamSet * reversalStash(const PreparedRE & prepared, ReversalStages & stages, kernel::StreamSet * & windows,
+                                      bool endsOnly);
     void useReversalStages(const ReversalStages & stages, kernel::StreamSet * results) {
         mReversalStages = &stages;
         mReversalResults = results;
@@ -1074,6 +1091,11 @@ protected:
     // position before the first one at which the lookahead is tested.
     // regions: whether the parts are whole match regions.
     kernel::StreamSet * reversalMask(re::Name * lookahead, kernel::StreamSet * barriers, bool before, bool & regions);
+    // These for each of the lookaheads (their asserted REs by name) of the RE
+    // stashed by the forward pass of whole-text reversal (one for all of them,
+    // if whole regions), or none to stash all of the text.
+    std::vector<kernel::StreamSet *> stashMasks(const std::map<std::string, re::RE *> & lookaheads, bool endsOnly,
+                                                ReversalStages & stages);
     // In the UTF-8 indexed mode, the starts of the matches of an RE (the body
     // of a lookahead named UnicodeLookaheadPrefix) computed by a pipeline of
     // its own with full Unicode indexing, over the same UTF-8 basis, index
@@ -1275,6 +1297,7 @@ private:
     // the lookaheads whose starts are found only where these RE test them.
     re::RE * mNamedRE = nullptr;
     re::RE * mTestingRE = nullptr;
+    bool mStashing = false;     // (in stashMasks)
     std::vector<std::string> mFilteredLookaheads;
     const ReversalStages * mReversalStages = nullptr;
     kernel::StreamSet * mReversalResults = nullptr;

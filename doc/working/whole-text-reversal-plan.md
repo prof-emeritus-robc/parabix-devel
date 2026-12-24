@@ -1,6 +1,6 @@
 # Plan: whole-text reversal for arbitrary lookaheads, with prefiltering
 
-Working plan (2026-12-24; steps 1 and 2 are done, see §6). When the work is done, fold what remains true into
+Working plan (2026-12-24; steps 1 to 3 are done, see §6). When the work is done, fold what remains true into
 `re-modes.md` §4–5 and §10–11 and `pxre.md` §1 and §4, then remove this file.
 
 ## 1. The problem
@@ -491,6 +491,13 @@ change touches, no speed runs without permission.
    - The limit is checked as the stash is written, for each stash.
    - `--reversal=auto` waits for step 5; the default is `region`.
 3. **Whole-text reversal with F-windows:** the stash holds only the windows.
+
+   **Done** (2026-12-24; `re-modes.md` §5), with these differences:
+   - One mask for all the hard lookaheads (§4.2, union), since they share the
+     stash; `--reversal-filter=regions` applies too.
+   - The forward pass stashes the mask (N/8 bytes) rather than the search
+     recomputing it (§4.3): the two cannot then differ, and the kernels of the
+     tests are compiled and run once.
 4. **Other users of reversal:**
    - starts by reversal (MatchStarts, for `-o`, `--colors`, `--replace`);
    - capture walks back (`re-modes.md` §6);

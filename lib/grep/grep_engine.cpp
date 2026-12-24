@@ -537,9 +537,16 @@ void GrepEngine::setSourceHints(kernel::PipelineBuilder & P, RE_PipelineBuilder 
         RE_PB.setLineBreakStream(mLineBreakStream);
     }
     if (mReadsReversalResults) {
-        StreamSet * const results = P.CreateStreamSet(mReversalStages->resultStreams(), 1);
+        StreamSet * results = P.CreateStreamSet(mReversalStages->resultStreams(), 1);
         P.CreateKernelCall<ReversedStashSource>(P.getInputScalar("lookaheads"), P.getInputScalar("positions"),
                                                 results, StashOrder::Reversed);
+        if (mReversalStages->filtered()) {
+            StreamSet * const windows = P.CreateStreamSet(1, 1);
+            P.CreateKernelCall<MemorySourceKernel>(P.getInputScalar("windows"), P.getInputScalar("windowPositions"), windows);
+            StreamSet * const spread = P.CreateStreamSet(mReversalStages->resultStreams(), 1);
+            SpreadByMask(P, windows, results, spread);
+            results = spread;
+        }
         RE_PB.useReversalStages(*mReversalStages, results);
     }
 }
@@ -549,28 +556,44 @@ void GrepEngine::reversalCodeGen() {
     mReversalStages = std::make_unique<ReversalStages>();
     auto P = CreatePipeline(mGrepDriver,
                             Input<const char *>{"buffer"}, Input<size_t>{"length"},
-                            Input<GrepCallBackObject &>{"callbackObject"}, Input<StashBuffer &>{"stash"});
+                            Input<GrepCallBackObject &>{"callbackObject"}, Input<StashBuffer &>{"stash"},
+                            Input<StashBuffer &>{"windows"});
     StreamSet * const ByteStream = P.CreateStreamSet(1, ENCODING_BITS);
     P.CreateKernelCall<MemorySourceKernel>(P.getInputScalar("buffer"), P.getInputScalar("length"), ByteStream);
     // (The source is made as in the main pipeline: the positions are the same.)
     grepPrologue(P, ByteStream);
     RE_PipelineBuilder RE_PB(P, sourceContext());
     setSourceHints(P, RE_PB);
-    StreamSet * const stash = RE_PB.reversalStash(mPreparedRE, *mReversalStages);
+    StreamSet * windows = nullptr;
+    const bool endsOnly = !mReplacement && !mColoring && (!mOnlyMatching || mOnlyMatchingSilent);
+    StreamSet * const stash = RE_PB.reversalStash(mPreparedRE, *mReversalStages, windows, endsOnly);
     P.CreateKernelCall<StashSink>(P.getInputScalar("stash"), stash);
+    if (windows) P.CreateKernelCall<StashSink>(P.getInputScalar("windows"), windows);
     mStashMethod = P.compile();
     mReversalStages->compile(mGrepDriver);
     mReadsReversalResults = true;
 }
 
-size_t GrepEngine::runReversalStages(const char * buffer, size_t length, StashBuffer & results) const {
+struct GrepEngine::ReversalResults {
+    StashBuffer lookaheads;
+    size_t positions = 0;
+    StashBuffer windows;
+    // (The source of the mask is not to be null, for an empty text.)
+    const uint8_t * mask() const {
+        static const uint8_t none = 0;
+        return windows.data() ? windows.data() : &none;
+    }
+};
+
+void GrepEngine::runReversalStages(const char * buffer, size_t length, ReversalResults & results) const {
     // (An empty text has no positions to reverse.)
-    if (length == 0) return 0;
-    // (The characters are at most the bytes, and one position after them.)
-    StashBuffer stash(ReversalStages::memoryLimit(), length + 1);
+    if (length == 0) return;
+    // (The characters are at most the bytes, and one position after them.  The
+    // size of a filtered stash is not known.)
+    StashBuffer stash(ReversalStages::memoryLimit(), mReversalStages->filtered() ? 0 : length + 1);
     GrepCallBackObject handler;     // (the main pipeline reports a binary file)
-    mStashMethod(buffer, length, handler, stash);
-    return mReversalStages->run(stash, results);
+    mStashMethod(buffer, length, handler, stash, results.windows);
+    results.positions = mReversalStages->run(stash, results.lookaheads);
 }
 
 void GrepEngine::grepCodeGen() {
@@ -581,6 +604,7 @@ void GrepEngine::grepCodeGen() {
                                 Input<const char *>{"buffer"}, Input<size_t>{"length"},
                                 Input<GrepCallBackObject &>{"callbackObject"}, Input<size_t>{"maxCount"},
                                 Input<const uint8_t *>{"lookaheads"}, Input<size_t>{"positions"},
+                                Input<const uint8_t *>{"windows"}, Input<size_t>{"windowPositions"},
                                 Output<uint64_t>{"countResult"});
         StreamSet * const ByteStream = P.CreateStreamSet(1, ENCODING_BITS);
         P.CreateKernelCall<MemorySourceKernel>(P.getInputScalar("buffer"), P.getInputScalar("length"), ByteStream);
@@ -1221,6 +1245,7 @@ void EmitMatchesEngine::grepCodeGen() {
                                 Input<const char*>{"buffer"}, Input<size_t>{"length"},
                                 Input<EmitMatch &>{"callbackObject"}, Input<size_t>{"maxCount"},
                                 Input<const uint8_t *>{"lookaheads"}, Input<size_t>{"positions"},
+                                Input<const uint8_t *>{"windows"}, Input<size_t>{"windowPositions"},
                                 Output<uint64_t>{"countResult"});
         StreamSet * const InternalBytes = P.CreateStreamSet(1, 8);
         P.CreateKernelCall<MemorySourceKernel>(P.getInputScalar("buffer"), P.getInputScalar("length"), InternalBytes);
@@ -1259,10 +1284,11 @@ uint64_t GrepEngine::doGrep(const std::vector<std::string> & fileNames, std::ost
             // is read to its end.)
             AlignedFileBuffer text;
             if (text.load(fileDescriptor, useMMap)) {
-                StashBuffer lookaheads;
-                const size_t positions = runReversalStages(text.getBuf(), text.getBufSize(), lookaheads);
+                ReversalResults r;
+                runReversalStages(text.getBuf(), text.getBufSize(), r);
                 grepResult = mStagedMainMethod(text.getBuf(), text.getBufSize(), handler, mMaxCount,
-                                               lookaheads.data(), positions);
+                                               r.lookaheads.data(), r.positions,
+                                               r.mask(), r.windows.positions());
             }
             text.release();
         } else {
@@ -1324,9 +1350,10 @@ bool EmitMatchesEngine::detectsBinaryByNull() const {
 uint64_t EmitMatchesEngine::doGrep(const std::vector<std::string> & fileNames, std::ostringstream & strm, std::ostringstream & msgs) {
     auto f = [this](const char * buffer, size_t length, EmitMatch & accum, size_t maxCount) {
         if (!mReversalStages) return mBatchMethod(buffer, length, accum, maxCount);
-        StashBuffer lookaheads;
-        const size_t positions = runReversalStages(buffer, length, lookaheads);
-        return mStagedBatchMethod(buffer, length, accum, maxCount, lookaheads.data(), positions);
+        ReversalResults r;
+        runReversalStages(buffer, length, r);
+        return mStagedBatchMethod(buffer, length, accum, maxCount, r.lookaheads.data(), r.positions,
+                                  r.mask(), r.windows.positions());
     };
     // With a replacement, the positions of the result are not those of the
     // text: files are processed one at a time (not as a batch).

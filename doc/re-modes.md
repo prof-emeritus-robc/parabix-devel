@@ -698,9 +698,21 @@ lookahead):
 3. **The search**, which reads the starts found, reversed back, as the `LArev_`
    externals.
 
+With `--reversal-filter=windows` (the default) or `regions`, the stash holds only
+the union of the parts of the text selected as above for each of the lookaheads
+(`stashMasks`, `StashWindows`); with a lookahead that cannot be filtered, all of
+the text. The regions of the filtered text are the runs of these parts, divided
+at the region follows (`WindowStash`, `ReversedWindows`): the last position of
+one is at or after the barrier of each lookahead tested in it. The anchors are the
+marks of the text, stashed only if a reversed body has any. The forward pass also
+stashes the mask, one bit per character, by which the search spreads the starts.
+Starts found from the tests of the RE (the ends goal) are used only for that RE;
+its other hard lookaheads are taken to hold where these tests are computed
+(`HardLookaheadEraser`).
+
 The stash is freed after the backward pass. It takes one bit per character for
 each stream, and more than `--whole-text-reversal-limit` bytes (default: half of
-the physical memory) is an error. `--reversal-filter` does not apply yet.
+the physical memory) is an error.
 Reversal elsewhere is still by region, with its limit: a hard lookahead within a
 lookbehind or within the body of another one, starts by reversal, capture walks
 back, `R{m,}`, and clients other than icgrep.

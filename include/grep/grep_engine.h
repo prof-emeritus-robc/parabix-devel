@@ -76,11 +76,14 @@ class GrepEngine {
     // With whole-text reversal (see ReversalStages): the forward pass, and the
     // main pipelines, which read the text from memory, and the starts of the
     // lookaheads found by the backward pass.
-    typedef void (*StashFunctionType)(const char * buffer, size_t length, GrepCallBackObject &, kernel::StashBuffer &);
+    typedef void (*StashFunctionType)(const char * buffer, size_t length, GrepCallBackObject &, kernel::StashBuffer & stash,
+                                      kernel::StashBuffer & windows);
     typedef uint64_t (*StagedGrepFunctionType)(const char * buffer, size_t length, GrepCallBackObject &, size_t maxCount,
-                                               const uint8_t * lookaheads, size_t positions);
+                                               const uint8_t * lookaheads, size_t positions,
+                                               const uint8_t * windows, size_t windowPositions);
     typedef uint64_t (*StagedBatchFunctionType)(const char * buffer, size_t length, EmitMatch &, size_t maxCount,
-                                                const uint8_t * lookaheads, size_t positions);
+                                                const uint8_t * lookaheads, size_t positions,
+                                               const uint8_t * windows, size_t windowPositions);
 public:
 
     enum class EngineKind {QuietMode, MatchOnly, CountOnly, CountAll, EmitMatches};
@@ -137,8 +140,10 @@ protected:
     // Whole-text reversal (--reversal=whole), if the RE needs it: compiles the
     // passes before the search, before the main pipeline is built.
     void reversalCodeGen();
-    // Runs them on a text: the results, and the positions to read of them.
-    size_t runReversalStages(const char * buffer, size_t length, kernel::StashBuffer & results) const;
+    // Runs them on a text: the results, the positions to read of them, and
+    // the mask by which they are spread (if ReversalStages::filtered).
+    struct ReversalResults;
+    void runReversalStages(const char * buffer, size_t length, ReversalResults & results) const;
     kernel::StreamSet * initialMatches(RE_PipelineBuilder & RE_PB, kernel::StreamSet * Source);
     kernel::StreamSet * matchedLines(kernel::PipelineBuilder & P, kernel::StreamSet * matches, kernel::StreamSet * linebreaks);
     kernel::StreamSet * applyMatchLimit(kernel::PipelineBuilder & P, kernel::StreamSet * matched, bool zeroAfterN = false);

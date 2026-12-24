@@ -77,6 +77,11 @@ PATTERNS = [
     "x(?=.*(?:a*b)*c)",
     # anchored
     "^a(?=(?:a*b)*c$)",
+    # several, whose windows overlap or adjoin, with different barriers, and
+    # a lookbehind that ends at the last position of another's window
+    "x?(?=(?:a*b)*c)[ab]?(?=(?:b*a)*x)[ab]*",
+    "(?:a(?=(?:a*b)*c)|b(?!(?:b*a)*x$)|c(?=(?<=[bc]c)(?:c*a)*d))",
+    "(?:x(?=(?:a*b)*c)|(?=(?<=c)(?:x*a)*b)[xa])",
     # a bounded repetition of the lookahead's prefix
     "(?:ab){2}(?=(?:a*b)*c)",
 ]
@@ -114,12 +119,15 @@ def random_text():
 
 
 FILTERS = ("none", "regions", "windows")
-# The ways to reverse the text: region reversal with each filter, and whole.
-METHODS = FILTERS + ("whole",)
+# The ways to reverse the text: region and whole-text reversal, with each filter.
+WHOLE = tuple("whole-" + f for f in FILTERS)
+METHODS = FILTERS + WHOLE
 
 
 def options(method):
-    return ["--reversal=whole"] if method == "whole" else ["--reversal-filter=" + method]
+    if method.startswith("whole-"):
+        return ["--reversal=whole", "--reversal-filter=" + method[len("whole-"):]]
+    return ["--reversal-filter=" + method]
 
 
 # Texts whose starts and ends, unterminated lines, blocks and lengths matter to
@@ -152,20 +160,21 @@ def main():
             cases.append((p, p, "records", ["-z"], f, None))
     for i, (p, t, filters) in enumerate(LONG):
         texts["long%d" % i] = t
-        for f in filters + ("whole",):
+        for f in filters + WHOLE:
             cases.append((p, p, "long%d" % i, [], f, None))
     for i, (p, t, message, filters) in enumerate(REJECTED):
         texts["rejected%d" % i] = t
         for f in filters:
             cases.append((p, p, "rejected%d" % i, [], f, message))
-        cases.append((p, p, "rejected%d" % i, [], "whole", None))
-        cases.append((p, p, "rejected%d" % i, ["--whole-text-reversal-limit=100"], "whole", "--whole-text-reversal-limit"))
+        for f in WHOLE:
+            cases.append((p, p, "rejected%d" % i, [], f, None))
+        cases.append((p, p, "rejected%d" % i, ["--whole-text-reversal-limit=100"], "whole-none", "--whole-text-reversal-limit"))
     for i, t in enumerate(EDGE_TEXTS):
         texts["edge%d" % i] = t
         for k, p in enumerate(EDGE_PATTERNS):
             if (i + k) % 3 == 0 or i == len(EDGE_TEXTS) - 1:
                 p, python = p if isinstance(p, tuple) else (p, p)
-                cases.append((p, python, "edge%d" % i, [], "whole", None))
+                cases.append((p, python, "edge%d" % i, [], WHOLE[(i + k) // 3 % 3], None))
     failures = 0
     with tempfile.TemporaryDirectory() as tmp:
         for name, t in texts.items():

@@ -131,6 +131,7 @@ KernelBuilder * GetIDISA_Builder(llvm::LLVMContext & C, const StringMap<bool> & 
         ADD_IF_FOUND(AVX512_VBMI, "avx512vbmi");
         ADD_IF_FOUND(AVX512_VBMI2, "avx512vbmi2");
         ADD_IF_FOUND(AVX512_VPOPCNTDQ, "avx512vpopcntdq");
+        ADD_IF_FOUND(AVX512_BITALG, "avx512bitalg");
     }
     // GFNI has SSE (128-bit), VEX (with AVX) and EVEX (with AVX-512F) forms;
     // each builder uses the widths its instruction set has.

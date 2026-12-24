@@ -92,9 +92,28 @@ public:
     llvm::Value * simd_if(unsigned fw, llvm::Value * cond, llvm::Value * a, llvm::Value * b) override;
     llvm::Value * simd_ternary(unsigned char mask, llvm::Value * a, llvm::Value * b, llvm::Value * c) override;
     std::pair<llvm::Value *, llvm::Value *> bitblock_advance(llvm::Value * a, llvm::Value * shiftin, unsigned shift) override;
+    std::vector<llvm::Value *> simd_pext(unsigned fw, std::vector<llvm::Value *> v, llvm::Value * extract_mask, unsigned maskUses = 0) override;
+    llvm::Value * simd_pdep(unsigned fw, llvm::Value * v, llvm::Value * deposit_mask) override;
+    std::vector<llvm::Value *> simd_pdep(unsigned fw, std::vector<llvm::Value *> v, llvm::Value * deposit_mask, unsigned maskUses = 0) override;
+    using IDISA_Builder::simd_pext;
+    bool preferScalarPext(unsigned fw, unsigned valueCount) const override;
+    bool preferScalarPdep(unsigned fw, unsigned valueCount) const override;
 
     ~IDISA_AVX512F_Builder() override {
     }
+
+private:
+    // The moves within bytes of simd_pext and simd_pdep, from the mask alone.
+    struct ByteMoves {
+        llvm::Value * source[3];    // the bits that pext moves right by 1, 2, 4, before each move
+        llvm::Value * target[3];    // the same bits after the move
+        llvm::Value * packed;       // the mask after the moves: the low popcount bits of each byte
+    };
+    ByteMoves pextByteMoves(llvm::Value * mask);
+    llvm::Value * popcountOfLowHalves(unsigned fw, llvm::Value * mask, llvm::Value * bytePopcounts);
+    bool hasVectorPext(unsigned fw, llvm::Value * v) const;
+    bool hasFastVectorPext() const;
+    bool useVectorPext(unsigned fw, llvm::Value * mask, unsigned maskUses) const;
 
 };
 

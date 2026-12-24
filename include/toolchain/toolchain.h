@@ -100,6 +100,7 @@ enum class Feature : size_t {
     AVX512_VBMI,
     AVX512_VBMI2,
     AVX512_VPOPCNTDQ,
+    AVX512_BITALG,
     // ---------------
     GFNI,       // Galois field instructions (vgf2p8affineqb): SSE, VEX and EVEX forms
     // ---------------

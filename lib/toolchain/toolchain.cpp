@@ -117,6 +117,7 @@ FeatureSet MapFeatureNames(llvm::StringMap<bool> const &namedFeatures) {
         {"avx512vbmi", Feature::AVX512_VBMI},
         {"avx512vbmi2", Feature::AVX512_VBMI2},
         {"avx512vpopcntdq", Feature::AVX512_VPOPCNTDQ},
+        {"avx512bitalg", Feature::AVX512_BITALG},
         {"gfni", Feature::GFNI},
 #elif defined(PARABIX_ARM_TARGET)
         {"sve", Feature::SVE},

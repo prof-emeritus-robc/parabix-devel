@@ -167,6 +167,14 @@ add_test(NAME region_reversal_test
     WORKING_DIRECTORY ${CMAKE_CURRENT_SOURCE_DIR}
     COMMAND python3 ${CMAKE_CURRENT_SOURCE_DIR}/region_reversal_test.py ${TEST_BIN_DIR}/region_reversal)
 
+# FilterByMask, SpreadByMask and MergeByMask, for the CPU features that select
+# different implementations of simd_pext and simd_pdep, checked with Python
+parabix_add_executable(NAME filter_spread_merge SRC filter_spread_merge.cpp
+                       DEPS kernel.basis kernel.bitwise kernel.io kernel.pipeline kernel.streamutils toolchain)
+add_test(NAME filter_spread_merge_test
+    WORKING_DIRECTORY ${CMAKE_CURRENT_SOURCE_DIR}
+    COMMAND python3 ${CMAKE_CURRENT_SOURCE_DIR}/filter_spread_merge_test.py ${TEST_BIN_DIR}/filter_spread_merge)
+
 # Character classes on UTF-8 bytes (kernel::CharClassesKernel), checked with Python
 # StringSet kernels: the longest matches of sets with strings, compared with a reference
 parabix_add_executable(NAME string_set SRC string_set.cpp

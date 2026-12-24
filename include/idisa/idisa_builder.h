@@ -43,6 +43,7 @@ enum class Feature : size_t {
     AVX512_VBMI,
     AVX512_VBMI2,
     AVX512_VPOPCNTDQ,
+    AVX512_BITALG,
     // ---------------
     GFNI,
     // ---------------
@@ -195,6 +196,11 @@ public:
     // by the calls as common subexpressions in one basic block.
     virtual std::vector<llvm::Value *> simd_pdep(unsigned fw, std::vector<llvm::Value *> v, llvm::Value * deposit_mask, unsigned maskUses = 0);
     virtual llvm::Value * CreatePdeposit(llvm::Value * v, llvm::Value * mask, const llvm::Twine Name = "");
+    // Whether a kernel that writes the results of simd_pext or simd_pdep of valueCount
+    // values (streams) under one mask to memory should use CreatePextract or
+    // CreatePdeposit on each field, storing each result field by itself, instead.
+    virtual bool preferScalarPext(unsigned fw, unsigned valueCount) const { return false; }
+    virtual bool preferScalarPdep(unsigned fw, unsigned valueCount) const { return false; }
     // The prefix XOR of each field: bit i is the XOR of bits 0..i of its field.
     virtual llvm::Value * simd_prefix_xor(unsigned fw, llvm::Value * a);
     // The move masks of simd_pext and simd_pdep: everything that depends on the mask alone.

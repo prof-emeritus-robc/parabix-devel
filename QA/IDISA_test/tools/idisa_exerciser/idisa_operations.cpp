@@ -1092,7 +1092,7 @@ OperationIndexEntry allOperations[] = {
                          Value *expected = zeroConst;
                          Value *out_bit = oneConst;
                          for (unsigned i = 0; i < p.fw; i++) {
-                             Value *i_bit = b.getIntN(p.fw, 1LL << i);
+                             Value *i_bit = ConstantInt::get(b.getContext(), APInt::getOneBitSet(p.fw, i));  // (fields may exceed 64 bits)
                              Value *operand_i_isSet = b.CreateICmpEQ(b.CreateAnd(p.opr[0], i_bit), i_bit);
                              Value *mask_i_isSet = b.CreateICmpEQ(b.CreateAnd(p.opr[1], i_bit), i_bit);
                              expected = b.CreateSelect(b.CreateAnd(operand_i_isSet, mask_i_isSet),
@@ -1114,7 +1114,7 @@ OperationIndexEntry allOperations[] = {
                          for (unsigned i = 0; i < p.fw; i++) {
                              expected = b.CreateOr(
                                  b.CreateAnd(p.opr[1], b.CreateShl(b.CreateAnd(p.opr[0], select_bit), shft)), expected);
-                             Value *i_bit = b.getIntN(p.fw, 1LL << i);
+                             Value *i_bit = ConstantInt::get(b.getContext(), APInt::getOneBitSet(p.fw, i));  // (fields may exceed 64 bits)
                              Value *mask_i_isSet = b.CreateICmpEQ(b.CreateAnd(p.opr[1], i_bit), i_bit);
                              select_bit = b.CreateSelect(mask_i_isSet, b.CreateAdd(select_bit, select_bit), select_bit);
                              shft = b.CreateSelect(mask_i_isSet, shft, b.CreateAdd(shft, oneConst));

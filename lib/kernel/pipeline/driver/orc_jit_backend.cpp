@@ -1835,6 +1835,9 @@ void * OrcJITBackend::finalizeObject(kernel::Kernel * const pk) {
             mDriver.mPreservedKernel.emplace_back(kernel.release());
         }
     } else {
+        // (Kernels preserved by earlier compiles, before the client turned this off,
+        // may be in AlreadyCompiled too: see below.)
+        mCPUDriverCompiler->preserveDedupedKernels(mDriver.mPreservedKernel);
         mDriver.mPreservedKernel.clear();
     }
 

@@ -200,6 +200,12 @@ no_static_max:
             const auto streamSet = target(e, mBufferGraph);
             Value * const produced = mCurrentProducedItemCountPhi[port.Port];
             Value * required = mLinearOutputItemsPhi[port.Port];
+            if (port.isFixed()) {
+                // The final stride has fewer output items, or none (where the input ends at a
+                // stride boundary), but the kernel may write whole blocks for it: a full
+                // buffer must be expanded then too.
+                required = b.CreateUMax(required, getOutputStrideLength(b, port, "reserve"));
+            }
             if (LLVM_UNLIKELY(isProvisionalStrideKernel())) {
                 // the provisional stride writes one stride past the full strides
                 required = b.CreateAdd(required, b.getSize(mKernel->getStride()));

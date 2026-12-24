@@ -6,7 +6,9 @@
 #  of the text (see ReversedLookaheadNamer and RE_PipelineBuilder::
 #  reversedStarts): the lines that icgrep selects, compared with Python's re
 #  on random lines.  Lookaheads that reversal does not support, and regions
-#  longer than --reverse-region-limit, must be reported as errors.
+#  longer than --reverse-region-limit, must be reported as errors.  Each case is
+#  run with each --reversal-filter (the text reversed: all of it, or the windows
+#  from the positions where the lookaheads are tested), which must agree.
 #
 #  reversed_lookahead_test.py <icgrep binary>
 
@@ -37,11 +39,61 @@ PATTERNS = [
     "x(?![a-d]*(?:ab|c)+$)",
     # a negative lookbehind within (a negative lookahead of the reversed RE)
     "x(?=(?:a*b)*(?<!a)c)",
+    # lookbehinds at the start of a body, which read before the window (one of
+    # one character, one of two, and a word boundary)
+    "x(?=(?<=ax)(?:a*b)*c)",
+    "x(?!(?<!bx)(?:a*b)*c)",
+    r"[a-c](?=\b(?: |a*b)*c)",
+    # lookbehinds and a boundary after a part that may be empty: they then hold
+    # or not by the character before the window
+    "x(?=(?:a*b)*(?<=x)c)",
+    "x(?=(?:a*b)*(?<=[ax]x)c)",
+    "x(?=(?:a*b)*(?<!x)c)",
+    "x(?!(?:a*b)*(?<!x)c)",
+    (r"x(?=(?:a*b)*\b{g}c)", "x(?=(?:a*b)*c)"),
+    # a lookbehind or a boundary first in the repeated part: at the start of a
+    # window, it depends on the character before
+    "x(?=(?:(?<=[xb])a*b)+c)",
+    "x(?=(?:(?<!x)a*b)+c)",
+    "x(?=(?:(?<![ab]x)a*b)+c)",
+    "x(?!(?:(?<=[xb])a*b)+c)",
+    (r"x(?=(?:\b{g}a*b)+c)", "x(?=(?:a*b)+c)"),
+    # the lookahead tested before a repeated part, in a repetition, in an
+    # alternation, and first in the RE
+    "(?:[ab](?=(?:a*b)*c))+x?b",
+    "(?:x|ab(?!(?:a*b)*c)|foo)a",
+    "(?=(?:a*b)*c)[ab]+",
+    # two of them, one tested after the other, and one within a lookahead, a
+    # negative lookahead and a lookbehind
+    "x(?=(?:a*b)*c)[ab]*b(?!(?:c*a)*d)",
+    "a(?=b(?=(?:a*b)*c))",
+    "a(?!b(?=(?:a*b)*c))",
+    "(?<=x(?!(?:a*b)*c))[a-d]",
+    # alternatives with different beginnings, and none
+    "x(?=(?:a*b)*c|foo(?:a*b)*d|(?:b*a)*x)",
+    "x(?!(?:a*b)*c|bar)",
+    "x(?=.*(?:a*b)*c)",
+    # anchored
+    "^a(?=(?:a*b)*c$)",
+    # a bounded repetition of the lookahead's prefix
+    "(?:ab){2}(?=(?:a*b)*c)",
+]
+
+# Cases with regions longer than the limit, but windows within it: (pattern,
+# text, the filters that must match as Python does).
+_FILL = "yz " * 700
+LONG = [
+    ("x(?=(?:a*b)*c)", _FILL + "xaabbc" + _FILL + "\nxab\n" + _FILL + "xaab\n", ("none", "windows")),
+    ("x(?=[^x]*(?:ab|c)+$)", _FILL + "xaabc\n" + _FILL + "xabd\nxabc\n", ("windows",)),
+    ("q(?![a-z ]*(?:ab|c)+d)", _FILL + "qaabcd\n" + _FILL + "qabd" + "\nqabc\n" + _FILL + "\n", ("windows",)),
+    ("^x(?=[a-z ]*(?:ab|c)+d)", _FILL + "xabcd\nxabcd\nyabcd\n", ("windows",)),
+    ("q(?=(?<=zq)[a-z ]*(?:ab|c)+d)", _FILL + "zqabcd\n" + _FILL + "yqabcd\nzqcd\n", ("windows",)),
 ]
 
 # (pattern, text, a part of the expected error)
 REJECTED = [
     ("x(?=(?:a*b)*c)", "x" + "ab" * 800 + "c\n", "reverse-region-limit"),
+
 ]
 
 
@@ -55,38 +107,67 @@ def random_text():
     return "".join(l + "\n" for l in lines)
 
 
+FILTERS = ("none", "windows")
+
+
 def main():
     icgrep = sys.argv[1]
-    text = random_text()
+    texts = {"random": random_text()}
+    # (Without the final line break, and as records of -z.)
+    texts["unterminated"] = texts["random"] + "xaabbc"
+    texts["records"] = texts["random"].replace("\n", "\0")
+    cases = []      # (pattern, equivalent, text, flags, filter, expected error)
+    for p in PATTERNS:
+        p, python = p if isinstance(p, tuple) else (p, p)
+        for f in FILTERS:
+            cases.append((p, python, "random", [], f, None))
+    for p in ("x(?=(?:a*b)*c)", "x(?=(?:a*b)*c$)", "x(?!(?:a*b)*c)", "x(?=(?<=ax)(?:a*b)*c)"):
+        for f in FILTERS:
+            cases.append((p, p, "unterminated", [], f, None))
+            cases.append((p, p, "records", ["-z"], f, None))
+    for i, (p, t, filters) in enumerate(LONG):
+        texts["long%d" % i] = t
+        for f in filters:
+            cases.append((p, p, "long%d" % i, [], f, None))
+    for i, (p, t, message) in enumerate(REJECTED):
+        texts["rejected%d" % i] = t
+        for f in FILTERS:
+            cases.append((p, p, "rejected%d" % i, [], f, message))
     failures = 0
     with tempfile.TemporaryDirectory() as tmp:
-        path = os.path.join(tmp, "input.txt")
-        with open(path, "w", encoding="utf-8") as f:
-            f.write(text)
-        patterns = [p if isinstance(p, tuple) else (p, p) for p in PATTERNS]
-        argvs = [[icgrep, "--colors=never", p, path] for p, _ in patterns]
-        rejected = []
-        for i, (p, t, _) in enumerate(REJECTED):
-            rpath = os.path.join(tmp, "rejected%d.txt" % i)
-            with open(rpath, "w", encoding="utf-8") as f:
+        for name, t in texts.items():
+            with open(os.path.join(tmp, name), "w", encoding="utf-8", newline="") as f:
                 f.write(t)
-            argvs.append([icgrep, p, rpath])
+
+        def run_case(case):
+            p, _, name, flags, f, _ = case
+            argv = [icgrep, "--colors=never", "--reversal-filter=" + f] + flags + [p, os.path.join(tmp, name)]
+            return subprocess.run(argv, capture_output=True)
+
         with ThreadPoolExecutor(max_workers=3) as pool:
-            runs = list(pool.map(lambda argv: subprocess.run(argv, capture_output=True), argvs))
-        for (p, python), run in zip(patterns, runs):
-            rx = re.compile(python)
-            want = "".join(l + "\n" for l in text.split("\n")[:-1] if rx.search(l))
+            runs = list(pool.map(run_case, cases))
+        for (p, python, name, flags, f, message), run in zip(cases, runs):
+            label = "%s (%s, --reversal-filter=%s)" % (p, name, f)
             got = run.stdout.decode("utf-8", "replace")
+            stderr = run.stderr.decode("utf-8", "replace")
+            if message:
+                if run.returncode in (0, 1) or message not in stderr:
+                    failures += 1
+                    print("FAIL %s: expected an error with %r, got exit %d: %s"
+                          % (label, message, run.returncode, stderr[:300]))
+                continue
+            rx = re.compile(python)
+            end = "\0" if flags else "\n"
+            lines = texts[name].split(end)
+            if lines[-1] == "":
+                lines.pop()
+            want = "".join(l + end for l in lines if rx.search(l))
             if run.returncode not in (0, 1) or got != want:
                 failures += 1
                 print("FAIL %s: exit %d, %d lines, expected %d\n%s"
-                      % (p, run.returncode, got.count("\n"), want.count("\n"), run.stderr.decode()[:300]))
-        for (p, _, message), run in zip(REJECTED, runs[len(PATTERNS):]):
-            if run.returncode in (0, 1) or message not in run.stderr.decode("utf-8", "replace"):
-                failures += 1
-                print("FAIL %s: expected an error with %r, got exit %d: %s"
-                      % (p, message, run.returncode, run.stderr.decode()[:300]))
+                      % (label, run.returncode, got.count(end), want.count(end), stderr[:300]))
     if failures:
+        print("%d of %d cases failed" % (failures, len(cases)))
         sys.exit(1)
     print("reversed_lookahead_test: all tests passed")
 

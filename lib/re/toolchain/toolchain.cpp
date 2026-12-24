@@ -85,6 +85,15 @@ static cl::opt<unsigned, true>
                                       "cannot match, and line breaks) that it reverses to match backward"),
                              cl::cat(codegen::RE_EngineOptions));
 
+ReversalFilterMode ReversalFilter;
+static cl::opt<ReversalFilterMode, true>
+    ReversalFilterOption("reversal-filter", cl::location(ReversalFilter), cl::init(ReversalFilterMode::Windows),
+                         cl::desc("The text reversed for the lookaheads of a regular expression matched backward"),
+                         cl::values(clEnumValN(ReversalFilterMode::None, "none", "all of the text"),
+                                    clEnumValN(ReversalFilterMode::Windows, "windows", "from the positions where the "
+                                               "lookaheads are tested (default)")),
+                         cl::cat(codegen::RE_EngineOptions));
+
 CaptureReplaceMode CaptureReplace;
 static cl::opt<CaptureReplaceMode, true>
     CaptureReplaceOption("capture-replace", cl::location(CaptureReplace), cl::init(CaptureReplaceMode::Auto),

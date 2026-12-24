@@ -56,6 +56,13 @@ extern unsigned MaxFixedRepetitionLength;
 // expression engine (see kernel::RegionReversal): --reverse-region-limit.
 extern unsigned ReverseRegionLimit;
 
+// The part of the text that is reversed for a lookahead matched by reversal:
+// --reversal-filter.  None: all of it; Windows (the default): the text from
+// each position at which the lookahead may be tested, up to a character its
+// body cannot match.  (ReverseRegionLimit then applies to these windows.)
+enum class ReversalFilterMode {None, Windows};
+extern ReversalFilterMode ReversalFilter;
+
 // Whether the regular expression engine matches over the codes of a
 // multiplexed alphabet of the CCs of an RE, rather than the 21-bit Unicode
 // basis, with full Unicode indexing (see RE_PipelineBuilder::ensurePrepared):

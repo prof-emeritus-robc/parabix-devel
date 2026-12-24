@@ -1,6 +1,6 @@
 # Plan: whole-text reversal for arbitrary lookaheads, with prefiltering
 
-Working plan (2026-12-24). When the work is done, fold what remains true into
+Working plan (2026-12-24; step 1 is done, see §6). When the work is done, fold what remains true into
 `re-modes.md` §4–5 and §10–11 and `pxre.md` §1 and §4, then remove this file.
 
 ## 1. The problem
@@ -26,8 +26,8 @@ This has two limits:
      text without `--lines` is one region;
    - the barriers of characters no class can match (`reversalBarriers`) only
      soften the limit.
-2. **Cost.** `parabix_reverse_regions` moves one bit at a time. Its fixed cost
-   dominates the reversal pipelines (about 6,100 thousand cycles per kernel
+2. **Cost.** `parabix_reverse_regions` moved one bit at a time (before step 1). Its
+   fixed cost dominated the reversal pipelines (about 6,100 thousand cycles per kernel
    plus 830 per stream on 65 MB, `re-modes.md` §7). Every position of every
    region is reversed, even where no match of the RE can test the lookahead.
 
@@ -411,7 +411,8 @@ The region-with-F-windows variant needs no staging. Everything stays in one
 streaming pipeline (Rx, mask, filter, `RegionReversal`, spread). It is the
 first deliverable (§6, step 1).
 
-**Option:** `--reversal-filter=none|regions|windows`.
+**Option:** `--reversal-filter=none|windows` (`regions` once its pipeline bug is
+fixed, §6 step 1).
 
 **Mask M in pass F.** Pass F needs M to spread B's result. It recomputes M
 with the same kernels (object cache hits), rather than stashing N/8 more
@@ -454,6 +455,22 @@ change touches, no speed runs without permission.
    - All in one pipeline, with no staging. This removes the limit for every
      line whose windows fit it, and cuts reversal cost by the filtered
      fraction.
+
+   **Done** (2026-12-24; `re-modes.md` §5), with these differences:
+   - One mask per hard lookahead, not a union: each has its own barriers.
+   - A window keeps its final barrier, so windows stay apart once filtered,
+     and no run-end mark is needed.
+   - All lookbehinds of a body are matched forward, and its window begins one
+     position earlier, since filtering removes the characters before it.
+   - The part of Rx before h is used for the ends of matches only; for other
+     goals, B↑ alone gives the windows.
+   - B↑ is the fixed-length prefix or first characters of each alternative, without
+     chains.
+   - **F-regions are not offered.** They gave right results except in the last
+     lines of a text, by a bug of the pipeline compiler (`known-bugs.md`, "A kernel
+     behind the root of its partition"). The mask was: the unmatched follows of Rx,
+     filtered by the follows, spread by the starts, and the regions of the
+     others. `re::relaxLookaheads` (Rx) remains, with its tests.
 2. **Passes F0/B/F for icgrep.**
    - `planReversalPasses`, `ReversalStages` and `ReversedStashSource`;
    - reversed starts and follows, and the extension (§3.3);

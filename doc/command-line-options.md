@@ -91,7 +91,7 @@ Developer tier (in this order):
 | Pipeline and Threading Options | `-DisableThreadLocalStreamSets -DisableCacheAlignedKernelStructs -DisableInOutAttributes`, buffers, phases, thread-local streamsets, dynamic multithreading, `--max-task-threads --scan-blocks` |
 | Code Generation Options | `-DisableIndirectBranch`, optimization levels, `--cpu-features --BlockSize --i64-builder --compile-threads --use-mcjit`, the JIT memory manager |
 | Pablo Compiler Options | Pablo passes, `-CarryMode -LocalCarries -ProvisionalLookAheadStride` |
-| Regular Expression Engine Options | modes and strategies of `doc/re-modes.md`: `-UnicodeIndexing -UnicodeBasisMode --re-multiplex --reverse-region-limit --if-insertion-gap --byte-CC-limit …` |
+| Regular Expression Engine Options | modes and strategies of `doc/re-modes.md`: `-UnicodeIndexing -UnicodeBasisMode --re-multiplex --reversal-filter --reverse-region-limit --if-insertion-gap --byte-CC-limit …` |
 | Character Class and UTF Compiler Options | `--ccc-type`, the UTF compiler's cost model and partitioning |
 | Stream Kernel Options | implementations of S2P, FilterByMask, PDEP/spread, sorting, character-class kernels |
 | Normalization Options | `--u8-bit-movement` (NFD/NFKD kernels) |

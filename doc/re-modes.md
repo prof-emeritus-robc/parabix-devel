@@ -597,6 +597,8 @@ Unicode indexing): reversing code units would reverse the bytes of a character.
   run-time error naming the option, or (`RegionOverflow::Truncate`, for a client
   that can use the end of a region in place of the whole) has only its final L
   positions reversed, as a region of their own, and 0 before them.
+- **By words:** the barriers are found by scanning words of their stream, and
+  each word of the result is the bit reversal of 64 consecutive source bits.
 - **Barriers:** the region follows (line breaks), and for reversal only the
   characters no CC of the RE (or its assertions) can match
   (`matchableCodepoints`), which narrows long lines to the limit.
@@ -623,6 +625,7 @@ Uses:
   (`foo(?![a-z]*bar)`, `x(?=(?:ab|c)+d)`, `x(?=(?:a*b)*c)`), as `LArev_` externals.
   Lookaheads within them, and lookbehinds that become lookaheads of the reversed
   RE, are compiled backward, by nested reversal where needed.
+  Only the windows in which they are tested are reversed (below).
 - **Lookbehinds matched forward** (`ForwardLookbehindNamer`, `LBfwd_`): a
   lookbehind of an RE matched by reversal is a lookahead of the reversed RE; its
   ends are computed forward and reversed with the same regions, as externals of
@@ -635,6 +638,29 @@ The streams of the forward pass that the backward pass needs (the code units,
 the anchor marks, the lookbehind ends) share one `RegionReversal` of their
 concatenation. `RE_ModeOptions::reversal` turns reversal off: xlit does, since a
 text without `--lines` is one region of any length.
+
+**Windows** (`--reversal-filter=windows`, the default; `none` reverses all of the
+text). The value of an `LArev_` lookahead matters only where the RE tests it, and
+its body reads only up to the next barrier. `reversalMask` marks the windows:
+
+- **The tests** are the positions after the matches of the part of the RE before
+  the lookahead (`re::lookaheadReach`, from the RE as compiled), where the body
+  can begin (`re::fixedPrefixes`: for each alternative, its items of fixed length,
+  else the class of its first characters). The first condition is used only for
+  the ends of matches (`compileTestedEnds`), whose kernels are exact for any value
+  of the lookahead where it is not tested; the streams made with it are not kept
+  for other REs. The second alone is used for the other goals (`-o`, colours,
+  replacement): outside it the lookahead has no match.
+- **A window** runs from a test up to and including the next barrier, so that the
+  windows remain separate regions once filtered. If the body has lookbehinds or
+  boundaries, it begins one position earlier, where their marks for the test are.
+- **The backward pass** runs on the streams filtered by the mask (`FilterByMask`),
+  with the filtered barriers as region follows, and its result is spread back
+  (`SpreadByMask`). Anchors come from the marks of the whole text. All lookbehinds
+  of the body are matched forward (`LBfwd_`), as the characters before a window
+  are not in it; a body with one that cannot be is reversed without windows.
+- **The region limit** then applies to a window: a line of any length is matched
+  if each of its windows is within the limit.
 
 ## 6. Search and replace
 
@@ -892,7 +918,8 @@ icgrep matches the alternation of the members, xlit the longest, possessively.
   SearchReplace, alternatives with no forward strategy for their starts there
   (a lookahead chain, a filtered repetition, a unique prefix after
   lookbehinds) and references to captures.
-- **Reversal:** regions longer than `--reverse-region-limit` are an error, so
+- **Reversal:** regions (for lookaheads, the windows of regions that are
+  reversed, §5) longer than `--reverse-region-limit` are an error, so
   clients with unbounded regions (xlit without `--lines`) turn it off and keep the
   forward strategies only; a lookahead whose body refers to `Start` (an `End` of
   the reversed RE) within a lookahead is not reversed.
@@ -916,8 +943,10 @@ icgrep matches the alternation of the members, xlit the longest, possessively.
   would need a way to report the rest); lookaheads left unsupported by
   `LookAheadNamer` where reversal is off (xlit) are not yet tried as filtered
   repetitions, as the namers run before the plan.
-- **Reversal:** a word-at-a-time `RegionReversal` (its fixed cost now exceeds that
-  of the stream count); meeting in the middle beyond capture walks (backward
+- **Reversal:** selecting whole match regions by a relaxed RE
+  (`re::relaxLookaheads`), which waits on a pipeline bug
+  ([known-bugs.md](known-bugs.md), "A kernel behind the root of its partition");
+  meeting in the middle beyond capture walks (backward
   matching of a suffix from the ends, for boundaries after items that are not
   runs); what region limit suits streaming, and whole-text reversal for
   memory-mapped inputs.

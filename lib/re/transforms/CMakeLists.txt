@@ -18,6 +18,7 @@ SRC
     re_memoizing_transformer.cpp
     re_transformer.cpp
     reference_transform.cpp
+    relax_lookaheads.cpp
     remove_nullable.cpp
     resolve_diffs.cpp
     resolve_possessive.cpp

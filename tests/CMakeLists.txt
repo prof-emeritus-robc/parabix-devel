@@ -97,6 +97,13 @@ add_test(NAME unwritten_wide_output_test
 # The preconditions of the regular expression engine and the passes of its goals (no pipeline compiled)
 parabix_add_executable(NAME re_preconditions SRC re_preconditions.cpp
                        DEPS kernel.re re.parse re.unicode toolchain)
+# Relaxed lookaheads (re::relaxLookaheads) and where lookaheads are tested (no pipeline compiled)
+parabix_add_executable(NAME re_relax_lookaheads SRC re_relax_lookaheads.cpp
+                       DEPS kernel.re re.parse re.transforms re.unicode toolchain)
+add_test(NAME re_relax_lookaheads_test
+    WORKING_DIRECTORY ${TEST_BIN_DIR}
+    COMMAND ./re_relax_lookaheads)
+
 add_test(NAME re_preconditions_test
     WORKING_DIRECTORY ${TEST_BIN_DIR}
     COMMAND ./re_preconditions)

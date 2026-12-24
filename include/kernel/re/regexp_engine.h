@@ -998,7 +998,16 @@ protected:
     // by reversal: the ends of the matches of the reversed RE in the regions
     // reversed in place (kernel::RegionReversal, with the region follows and
     // the characters the RE cannot match as barriers), reversed back.
-    void reversedStarts(re::RE * re, kernel::StreamSet * starts);
+    // For a lookahead (its name), only the part of the text in which it is
+    // tested is reversed (see reversalMask), and the starts are those within it.
+    void reversedStarts(re::RE * re, kernel::StreamSet * starts, re::Name * lookahead = nullptr);
+    // The positions of the text to reverse for a lookahead matched by reversal
+    // (see re::ReversalFilter), given the barriers of its reversal, or nullptr
+    // for all of them: windows, each from a position at which the lookahead may
+    // be tested up to and including the next barrier.  Elsewhere, the value of
+    // the lookahead does not matter to the matches.  before: whether a window
+    // is also to have the position before.
+    kernel::StreamSet * reversalMask(re::Name * lookahead, kernel::StreamSet * barriers, bool before);
     // In the UTF-8 indexed mode, the starts of the matches of an RE (the body
     // of a lookahead named UnicodeLookaheadPrefix) computed by a pipeline of
     // its own with full Unicode indexing, over the same UTF-8 basis, index
@@ -1195,6 +1204,11 @@ private:
     kernel::PipelineBuilder & mPB;
     RE_CompilerContext mCtxt;
     re::RE * mRE = nullptr;
+    // The RE as compiled, while the ends of its matches are (see reversalMask),
+    // and the lookaheads whose starts are found only where it tests them.
+    re::RE * mTestingRE = nullptr;
+    std::vector<std::string> mFilteredLookaheads;
+    void compileTestedEnds(kernel::StreamSet * ends);
     // The names of the externals computed by the mode passes: the classes
     // and the string classes (see applyModePasses and ExternalPlan).
     std::set<std::string> mNamedClasses;

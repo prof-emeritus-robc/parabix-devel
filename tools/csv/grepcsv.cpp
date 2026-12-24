@@ -212,7 +212,9 @@ CSVFunctionType generatePipeline(CPUDriver & driver, const std::vector<unsigned>
                                      regionStarts, regionFollows);
 
     StreamSet * Matches = P.CreateStreamSet(1);
-    RE_PipelineBuilder RE_PB(P, RE_context{sourceEncoding, BasisBits, regionStarts, regionFollows});
+    RE_context context{sourceEncoding, BasisBits, regionStarts, regionFollows};
+    context.separateRegions = true;
+    RE_PipelineBuilder RE_PB(P, context);
     RE_PB.matchSearchPipeline(searchRE, Matches);
 
     StreamSet * MatchedLineEnds = P.CreateStreamSet(1, 1);

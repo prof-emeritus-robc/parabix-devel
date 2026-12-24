@@ -1783,6 +1783,22 @@ struct CodepointNeeds final : public RE_Inspector {
 };
 }
 
+namespace {
+// The starts of regions of UTF-8, at the first code units of characters, moved
+// to the final code units of these characters (the index).
+class StartsAtFinalUnits final : public pablo::PabloKernel {
+public:
+    StartsAtFinalUnits(LLVMTypeSystemInterface & ts, StreamSet * Starts, StreamSet * Index, StreamSet * Moved)
+    : PabloKernel(ts, "StartsAtFinalUnits", {Binding{"Starts", Starts}, Binding{"Index", Index}}, {Binding{"Moved", Moved}}) {}
+protected:
+    void generatePabloMethod() override {
+        PabloBuilder pb(getEntryScope());
+        PabloAST * const notFinal = pb.createInFile(pb.createNot(getInputStreamSet("Index")[0]));
+        writeOutputStreamSet("Moved", std::vector<PabloAST *>{pb.createScanThru(getInputStreamSet("Starts")[0], notFinal)});
+    }
+};
+}
+
 void RE_PipelineBuilder::ensurePrepared(RE *& re) {
     if (mPrepared) return;
     mPrepared = true;
@@ -2066,8 +2082,15 @@ void RE_PipelineBuilder::ensurePrepared(RE *& re) {
         if (LLVM_UNLIKELY(codegen::EnableIllustrator)) {
             mPB.captureBitstream("mU21_LB", newFollows);
         }
+        // (Regions that do not follow one another keep their own starts.)
         StreamSet * newStarts = mPB.CreateStreamSet(1, 1);
-        mPB.CreateKernelCall<LineStartsKernel>(newFollows, newStarts);
+        if (mSourceContext.separateRegions) {
+            StreamSet * const atFinal = mPB.CreateStreamSet(1, 1);
+            mPB.CreateKernelCall<StartsAtFinalUnits>(matchStarts, mU8Index, atFinal);
+            FilterByMask(mPB, mU8Index, atFinal, newStarts);
+        } else {
+            mPB.CreateKernelCall<LineStartsKernel>(newFollows, newStarts);
+        }
         mCtxt.setMatchRegions(newStarts, newFollows);
         mFinalMatchStarts = newStarts;
         mFinalMatchFollows = newFollows;

@@ -104,6 +104,11 @@ struct RE_context {
     //  mTextExtended): otherwise the kernels made over the text (the index of
     //  UTF-8 characters, the runs of a repetition, ...) do not reach it.
     bool followsPastText = false;
+    //  Whether the match regions are separate parts of the text (the selected
+    //  fields of grepcsv), rather than each beginning after the follow of the
+    //  one before it (lines): their starts are then kept with a source of UTF-8
+    //  decoded, rather than made from the follows.
+    bool separateRegions = false;
 };
 
 // The default of RE_ModeOptions::wellFormedInput: set by a client that makes all

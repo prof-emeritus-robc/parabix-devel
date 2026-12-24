@@ -100,6 +100,9 @@ enum class Feature : size_t {
     AVX512_VBMI,
     AVX512_VBMI2,
     AVX512_VPOPCNTDQ,
+    AVX512_BITALG,
+    // ---------------
+    GFNI,       // Galois field instructions (vgf2p8affineqb): SSE, VEX and EVEX forms
     // ---------------
     SVE,
     // ---------------
@@ -117,6 +120,10 @@ static inline unsigned HostSVEBitWidth() {
 #endif
 
 llvm::StringMap<bool> GetFeatureNames();
+// The changes of --cpu-features ("+gfni,-avx512f"), applied to a map of
+// feature names: the features of the host as the JIT targets and the IDISA
+// builder see them, so that a feature turned off is used by neither.
+void ApplyCPUFeatureOptions(llvm::StringMap<bool> & features);
 FeatureSet MapFeatureNames(llvm::StringMap<bool> const &namedFeatures);
 unsigned DefaultBlockSizeForFeatures(const FeatureSet &featureSet);
 

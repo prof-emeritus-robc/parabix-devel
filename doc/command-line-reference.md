@@ -1538,6 +1538,7 @@ These options control how kernel code is generated and compiled.
   --compile-threads=<integer>          - Maximum number of threads used for JIT compilation (0: the
                                          usable CPUs, at most 8).
   --cpu-features[=<attrs>]               - Comma delimited list of CPU features to enable or disable
+                                           (+gfni,-avx512f): for the JIT target and the IDISA builder
   --enable-kernel-module-inliner       - Run a whole-module inliner pass over each kernel's IR
                                          before object generation.
   --i64-builder                        - Force fallback (scalar) path even at larger bit block size
@@ -1611,6 +1612,16 @@ These options choose among strategies for compiling regular expressions (doc/re-
     =auto                             -   where the regular expression allows it and its codes need at most --multiplexed-stream-limit streams (default)
     =force                            -   wherever the regular expression allows it
   --re-num=<int>                      - Number of regular expressions processed by each kernel.
+  --reversal=<value>                  - How the text is reversed for the lookaheads of a
+                                        regular expression matched backward
+    =auto                             -   region, then whole for a text with a longer region (default)
+    =region                           -   each region in place, within --reverse-region-limit
+    =whole                            -   the whole text, in passes before the search, with no limit of length (icgrep, grepcsv)
+  --reversal-filter=<value>           - The text reversed for the lookaheads of a regular
+                                        expression matched backward
+    =none                             -   all of the text
+    =regions                          -   the lines that match with these lookaheads relaxed
+    =windows                          -   from the positions where the lookaheads are tested (default)
   --reverse-region-limit=<uint>       - Maximum length of the regions (between characters the
                                         regular expression cannot match, and line breaks) that it
                                         reverses to match backward
@@ -1620,6 +1631,8 @@ These options choose among strategies for compiling regular expressions (doc/re-
   --UnicodeIndexing                   - Enable CC multiplexing and Unicode indexing.
   --UseByteFilterByMask               - Use ByteFilterByMask.
   --UseNestedColourizationPipeline    - Use a nested pipeline for colourization.
+  --whole-text-reversal-limit=<bytes> - Maximum memory, in bytes, for the streams of a text kept
+                                        by whole-text reversal (0: half of the physical memory)
   --UsePhaseForColourization          - Use independent phase for colourization
 ```
 

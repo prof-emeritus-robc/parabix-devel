@@ -505,7 +505,29 @@ class GenericOpConfig : public BaseOpConfig {
         Params params;
 
         fillParams(b, operands, params);
-        Value *result = mTestF(b, *this, params);
+        Value *result = nullptr;
+        constexpr bool vectorResult = (Typing == ExpectedType::fieldVector) || (Typing == ExpectedType::bitBlock);
+        if (vectorResult && ((BenchRepeat > 1) || (BenchChains > 1))) {
+            // Chains of applications, for timing (see BenchRepeat).
+            Type * const oprTy = params.opr[0]->getType();
+            for (unsigned j = 0; j < BenchChains; ++j) {
+                Params p = params;
+                Value * const start = b.CreateBitCast(b.simd_fill(64, b.getInt64(0x9E3779B97F4A7C15ULL * (j + 1))), oprTy);
+                p.opr[0] = b.CreateXor(p.opr[0], start);
+                Value * x = nullptr;
+                for (unsigned k = 0; k < BenchRepeat; ++k) {
+                    x = mTestF(b, *this, p);
+                    Value * const next = b.CreateBitCast(x, oprTy);
+                    for (unsigned i = 1; !BenchSharedOperands && (i < size(p.opr)); ++i) {
+                        p.opr[i] = b.CreateXor(p.opr[i], b.CreateBitCast(next, p.opr[i]->getType()));
+                    }
+                    p.opr[0] = next;
+                }
+                result = result ? b.CreateXor(result, b.CreateBitCast(x, result->getType())) : x;
+            }
+        } else {
+            result = mTestF(b, *this, params);
+        }
 // Initially I wanted to be kind of picky about the types we get back, but LLVM has this habit of widening
 // vector of i2 and i4 to vector of i8, and so we can't actually return the "correct" vector type most of the
 // time.
@@ -782,7 +804,8 @@ OperationIndexEntry allOperations[] = {
                              } else {
                                  shifted = b.CreateShl(p.opr[0], i * 2 - (p.fw - 1));
                              }
-                             shifted = b.CreateAnd(shifted, uint64_t(1) << i);
+                             // (bit i as an APInt: fields may be wider than 64 bits)
+                             shifted = b.CreateAnd(shifted, ConstantInt::get(b.getContext(), APInt::getOneBitSet(p.fw, i)));
                              if (accum) {
                                  accum = b.CreateOr(accum, shifted);
                              } else {
@@ -1091,7 +1114,7 @@ OperationIndexEntry allOperations[] = {
                          Value *expected = zeroConst;
                          Value *out_bit = oneConst;
                          for (unsigned i = 0; i < p.fw; i++) {
-                             Value *i_bit = b.getIntN(p.fw, 1LL << i);
+                             Value *i_bit = ConstantInt::get(b.getContext(), APInt::getOneBitSet(p.fw, i));  // (fields may exceed 64 bits)
                              Value *operand_i_isSet = b.CreateICmpEQ(b.CreateAnd(p.opr[0], i_bit), i_bit);
                              Value *mask_i_isSet = b.CreateICmpEQ(b.CreateAnd(p.opr[1], i_bit), i_bit);
                              expected = b.CreateSelect(b.CreateAnd(operand_i_isSet, mask_i_isSet),
@@ -1113,7 +1136,46 @@ OperationIndexEntry allOperations[] = {
                          for (unsigned i = 0; i < p.fw; i++) {
                              expected = b.CreateOr(
                                  b.CreateAnd(p.opr[1], b.CreateShl(b.CreateAnd(p.opr[0], select_bit), shft)), expected);
-                             Value *i_bit = b.getIntN(p.fw, 1LL << i);
+                             Value *i_bit = ConstantInt::get(b.getContext(), APInt::getOneBitSet(p.fw, i));  // (fields may exceed 64 bits)
+                             Value *mask_i_isSet = b.CreateICmpEQ(b.CreateAnd(p.opr[1], i_bit), i_bit);
+                             select_bit = b.CreateSelect(mask_i_isSet, b.CreateAdd(select_bit, select_bit), select_bit);
+                             shft = b.CreateSelect(mask_i_isSet, shft, b.CreateAdd(shft, oneConst));
+                         }
+                         return expected;
+                     }>(),
+    scalarCheckEntry<BinaryOpConfig, ExpectedType::fieldVector, "simd_pext_vec", "x0, x1", "simd_pext of two values together (~x0, x0), the result for x0",
+                     [](KernelBuilder &b, const BinaryOpConfig &c, const BinaryOpConfig::Params &p) {
+                         return b.simd_pext(p.fw, std::vector<Value *>{b.simd_not(p.opr[0]), p.opr[0]}, p.opr[1])[1];
+                     },
+                     [](KernelBuilder &b, const BinaryOpConfig &c, const BinaryOpConfig::Params &p) {
+                         Constant *zeroConst = b.getIntN(p.fw, 0);
+                         Constant *oneConst = b.getIntN(p.fw, 1);
+                         Value *expected = zeroConst;
+                         Value *out_bit = oneConst;
+                         for (unsigned i = 0; i < p.fw; i++) {
+                             Value *i_bit = ConstantInt::get(b.getContext(), APInt::getOneBitSet(p.fw, i));  // (fields may exceed 64 bits)
+                             Value *operand_i_isSet = b.CreateICmpEQ(b.CreateAnd(p.opr[0], i_bit), i_bit);
+                             Value *mask_i_isSet = b.CreateICmpEQ(b.CreateAnd(p.opr[1], i_bit), i_bit);
+                             expected = b.CreateSelect(b.CreateAnd(operand_i_isSet, mask_i_isSet),
+                                                       b.CreateOr(expected, out_bit), expected);
+                             out_bit = b.CreateSelect(mask_i_isSet, b.CreateAdd(out_bit, out_bit), out_bit);
+                         }
+                         return expected;
+                     }>(),
+    scalarCheckEntry<BinaryOpConfig, ExpectedType::fieldVector, "simd_pdep_vec", "x0, x1", "simd_pdep of two values together (~x0, x0), the result for x0",
+                     [](KernelBuilder &b, const BinaryOpConfig &c, const BinaryOpConfig::Params &p) {
+                         return b.simd_pdep(p.fw, std::vector<Value *>{b.simd_not(p.opr[0]), p.opr[0]}, p.opr[1])[1];
+                     },
+                     [](KernelBuilder &b, const BinaryOpConfig &c, const BinaryOpConfig::Params &p) {
+                         Constant *zeroConst = ConstantInt::getNullValue(p.fTy);
+                         Constant *oneConst = ConstantInt::get(p.fTy, 1);
+                         Value *expected = zeroConst;
+                         Value *shft = zeroConst;
+                         Value *select_bit = oneConst;
+                         for (unsigned i = 0; i < p.fw; i++) {
+                             expected = b.CreateOr(
+                                 b.CreateAnd(p.opr[1], b.CreateShl(b.CreateAnd(p.opr[0], select_bit), shft)), expected);
+                             Value *i_bit = ConstantInt::get(b.getContext(), APInt::getOneBitSet(p.fw, i));  // (fields may exceed 64 bits)
                              Value *mask_i_isSet = b.CreateICmpEQ(b.CreateAnd(p.opr[1], i_bit), i_bit);
                              select_bit = b.CreateSelect(mask_i_isSet, b.CreateAdd(select_bit, select_bit), select_bit);
                              shft = b.CreateSelect(mask_i_isSet, shft, b.CreateAdd(shft, oneConst));

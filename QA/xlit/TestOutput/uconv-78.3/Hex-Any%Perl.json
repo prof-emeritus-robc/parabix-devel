@@ -13,10 +13,24 @@
    "input_file": "QA/xlit/TestData/corpora/gen-Any-Hex%Perl-from-nat-mix1.txt",
    "sha": "3683a45beb0ab5f9",
    "bytes": 4258083,
-   "timings": 1,
-   "min_time": 0.22672774991951883,
+   "timings": 4,
+   "times": [
+    [
+     0.22674979199655354,
+     "2026-12-24 00:47:06"
+    ],
+    [
+     0.21244004182517529,
+     "2026-12-24 03:19:40"
+    ],
+    [
+     0.22594491601921618,
+     "2026-12-24 03:52:57"
+    ]
+   ],
+   "min_time": 0.21244004182517529,
    "tool_path": "/opt/homebrew/opt/icu4c@78/bin/uconv",
-   "when": "2026-12-04 07:39:17"
+   "when": "2026-12-24 03:52:57"
   }
  ]
 }

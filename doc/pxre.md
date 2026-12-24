@@ -134,9 +134,12 @@ super-linear or NP-hard, and they are restricted or refused:
 - **Back-references** must refer to a capture of fixed length at a fixed
   distance (§5). General back-references make matching NP-complete.
 - **Lookaheads** must fit one of the forward strategies, or else are matched by
-  reversing each match region (§6.6). Reversal is limited to regions of at most
-  `--reverse-region-limit` characters (default 1000); a longer region is a
-  run-time error naming the option ([re-modes.md](re-modes.md) §5).
+  reversing the parts of each match region in which they are tested (§6.6).
+  Parts of at most `--reverse-region-limit` characters (default 1000) are
+  reversed as the text streams. For longer ones, icgrep reverses the whole text,
+  held in memory, with no limit of length (grepcsv does so for all of them); for
+  a text too large for that, or with `--reversal=region`, they are a run-time error naming the option
+  ([re-modes.md](re-modes.md) §5).
 - **Atomic groups, recursion, conditionals and callouts** are not part of
   PXRE (§8.1).
 
@@ -509,8 +512,9 @@ A longer body uses the first of these strategies that applies
 2. a unique prefix of fixed length;
 3. a chain of maximal runs (`B* C D* E …`);
 4. a repetition of a class of strings;
-5. matching backward over the reversed match region, for regions of at most
-   `--reverse-region-limit` characters.
+5. matching backward over the reversed text, from each position where the
+   lookahead is tested to the next character that it cannot match (or the end of
+   the match region), for at most `--reverse-region-limit` characters.
 
 Some strategies require positions to be characters (full Unicode indexing),
 which costs more than UTF-8 indexing. A lookahead whose body refers to `^`
@@ -1093,6 +1097,7 @@ References to unambiguous captures of variable length or distance are not
 presently supported, but potentially could be.
 
 Lookaheads that fit none of the forward strategies are matched by reversing
-each match region, which is limited to regions of at most `--reverse-region-limit`
-characters (§4); compilation time, unlike matching time, is not linear in
-the size of an expression (§1).
+the text. More than `--reverse-region-limit` characters from where they are tested
+take several times the size of the text in memory, and are refused for a text too
+large for that (§1); compilation time, unlike matching time, is not linear in the
+size of an expression (§1).

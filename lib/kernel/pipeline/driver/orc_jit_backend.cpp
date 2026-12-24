@@ -745,6 +745,8 @@ public:
                 }
 
                 const uint64_t taskStart = CompileStatistics::now();
+                // (Once its task is counted as done, the kernel may be freed by the main thread.)
+                const std::string taskName(toExecute.Target->getName());
                 switch (toExecute.TypeId) {
                     case CPUDriverTaskType::Declaration:
                         assert (taskIndex != std::numeric_limits<size_t>::max());
@@ -763,7 +765,7 @@ public:
                         WorkQueue.decrementTaskFlightCount(taskIndex);
                         break;
                 }
-                compileStatistics().recordTask(taskStart, CompileStatistics::now(), toExecute.Target->getName(), taskIndex);
+                compileStatistics().recordTask(taskStart, CompileStatistics::now(), taskName, taskIndex);
 
             } else {
                 return;
@@ -1683,8 +1685,11 @@ OrcJITBackend::OrcJITBackend(CPUDriver & driver)
     StringMap<bool> features;
     sys::getHostCPUFeatures(features);
     #else
-    const StringMap<bool> features = sys::getHostCPUFeatures();
+    StringMap<bool> features = sys::getHostCPUFeatures();
     #endif
+    // --cpu-features applies to the target and the IDISA builder alike, so
+    // that a feature turned off (-gfni) is used by neither.
+    codegen::ApplyCPUFeatureOptions(features);
 
     // The features the host lacks are disabled as well: a CPU name implies
     // features of its own, which a virtual machine may not provide (e.g.,
@@ -1830,6 +1835,9 @@ void * OrcJITBackend::finalizeObject(kernel::Kernel * const pk) {
             mDriver.mPreservedKernel.emplace_back(kernel.release());
         }
     } else {
+        // (Kernels preserved by earlier compiles, before the client turned this off,
+        // may be in AlreadyCompiled too: see below.)
+        mCPUDriverCompiler->preserveDedupedKernels(mDriver.mPreservedKernel);
         mDriver.mPreservedKernel.clear();
     }
 

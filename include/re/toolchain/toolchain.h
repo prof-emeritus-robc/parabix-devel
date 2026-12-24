@@ -5,6 +5,7 @@
 
 #pragma once
 
+#include <cstdint>
 #include <string>
 #include <llvm/Support/Compiler.h>
 
@@ -55,6 +56,30 @@ extern unsigned MaxFixedRepetitionLength;
 // The maximum length of a region (between barriers) reversed by the regular
 // expression engine (see kernel::RegionReversal): --reverse-region-limit.
 extern unsigned ReverseRegionLimit;
+
+// The part of the text that is reversed for a lookahead matched by reversal:
+// --reversal-filter.  None: all of it; Regions: the match regions (lines) in
+// which the RE matches with its hard lookaheads relaxed (see
+// re::relaxLookaheads); Windows (the default): the text from each position at
+// which the lookahead may be tested, up to a character its body cannot match.
+// (ReverseRegionLimit then applies to the regions of that part.)
+enum class ReversalFilterMode {None, Regions, Windows};
+extern ReversalFilterMode ReversalFilter;
+
+// How the text is reversed for the lookaheads matched by reversal: --reversal.
+// Region: each region in place, within ReverseRegionLimit; Whole: the whole
+// text, in passes over it before the search, with no limit of length, where the
+// client provides them (grep::GrepEngine; see ReversalStages), and otherwise as
+// Region; Auto (the default): Region, and Whole for a text with a region too long
+// for it, if the client can search the text again (icgrep), or else Whole; but
+// Region alone if the memory for the text could be more than the limit (see
+// ReversalStages::withinMemory).
+enum class ReversalMethodMode {Auto, Region, Whole};
+extern ReversalMethodMode ReversalMethod;
+
+// The memory for each of the streams kept between these passes, in bytes:
+// --whole-text-reversal-limit (0: half of the physical memory).
+extern uint64_t WholeTextReversalLimit;
 
 // Whether the regular expression engine matches over the codes of a
 // multiplexed alphabet of the CCs of an RE, rather than the 21-bit Unicode

@@ -72,7 +72,11 @@ llvm::StringMap<bool> GetFeatureNames() {
 #else
     features = sys::getHostCPUFeatures();
 #endif
+    ApplyCPUFeatureOptions(features);
+    return features;
+}
 
+void ApplyCPUFeatureOptions(llvm::StringMap<bool> & features) {
     // Parse a list of feature options basically like "mattrs", comma-separated +X or -X strings, adding them to the map
     // with true/false depending on whether they are +/-. That is, "+sse,-bmi" would map to "sse"=true, "bmi"=false.
     if (!CPUFeatureOptions.empty()) {
@@ -89,8 +93,6 @@ llvm::StringMap<bool> GetFeatureNames() {
             }
         }
     }
-
-    return features;
 }
 
 FeatureSet MapFeatureNames(llvm::StringMap<bool> const &namedFeatures) {
@@ -115,6 +117,8 @@ FeatureSet MapFeatureNames(llvm::StringMap<bool> const &namedFeatures) {
         {"avx512vbmi", Feature::AVX512_VBMI},
         {"avx512vbmi2", Feature::AVX512_VBMI2},
         {"avx512vpopcntdq", Feature::AVX512_VPOPCNTDQ},
+        {"avx512bitalg", Feature::AVX512_BITALG},
+        {"gfni", Feature::GFNI},
 #elif defined(PARABIX_ARM_TARGET)
         {"sve", Feature::SVE},
         {"sve2", Feature::SVE2},
@@ -273,7 +277,7 @@ static cl::opt<std::string, true> optDoubleStreamSetSizeOptions("double-streamse
 
 std::string CPUFeatureOptions = "";
 static cl::opt<std::string, true> optCPUFeatureOptions("cpu-features", cl::location(CPUFeatureOptions), cl::ValueOptional,
-  cl::desc("Comma delimited list of CPU features to enable or disable"),
+  cl::desc("Comma delimited list of CPU features to enable or disable (+gfni,-avx512f): for the JIT target and the IDISA builder"),
   cl::value_desc("attrs"), cl::cat(CodeGenOptions));
 
 bool UseI64Builder = false;

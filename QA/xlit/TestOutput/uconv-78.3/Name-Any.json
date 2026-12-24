@@ -13,10 +13,24 @@
    "input_file": "QA/xlit/TestData/corpora/gen-Any-Name-from-nat-mix1.txt",
    "sha": "78de5c23843ecd3a",
    "bytes": 1177603,
-   "timings": 1,
-   "min_time": 2.0996356660034508,
+   "timings": 4,
+   "times": [
+    [
+     2.110332333948463,
+     "2026-12-24 00:46:49"
+    ],
+    [
+     1.9574472079984844,
+     "2026-12-24 03:19:30"
+    ],
+    [
+     2.0942504999693483,
+     "2026-12-24 03:52:46"
+    ]
+   ],
+   "min_time": 1.9574472079984844,
    "tool_path": "/opt/homebrew/opt/icu4c@78/bin/uconv",
-   "when": "2026-12-04 07:03:52"
+   "when": "2026-12-24 03:52:46"
   }
  ]
 }

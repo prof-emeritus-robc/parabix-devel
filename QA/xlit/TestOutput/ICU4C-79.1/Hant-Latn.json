@@ -14,8 +14,8 @@
    "timings": 1,
    "times": [],
    "min_time": 41.87088833400048,
-   "tool_path": "/usr/local/bin/xlit",
-   "when": "2026-12-12 03:06:25"
+   "tool_path": "/Users/cameron/xlit-icu-comparison-2026-12-24/classes/ICU4CRun",
+   "when": "2026-12-24 04:40:28"
   },
   {
    "tool": "icu4c",

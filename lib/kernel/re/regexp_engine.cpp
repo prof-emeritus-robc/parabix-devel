@@ -41,6 +41,8 @@
 #include <re/analysis/collect_ccs.h>
 #include <re/transforms/re_reverse.h>
 #include <kernel/streamutils/region_reversal.h>
+#include <kernel/streamutils/reversed_stash.h>
+#include <unistd.h>
 #include <ucd/core/unicode_set.h>
 #include <re/analysis/re_name_gather.h>
 #include <re/analysis/re_inspector.h>
@@ -63,6 +65,7 @@
 #include <re/cc/cc_compiler_target.h>
 #include <re/compile/re_compiler.h>
 #include <re/transforms/name_intro.h>
+#include <re/transforms/relax_lookaheads.h>
 #include <ucd/data/PropertyObjects.h>
 #include <ucd/data/PropertyObjectTable.h>
 #include <ucd/utf/utf_compiler.h>
@@ -1567,12 +1570,8 @@ PreparedSearchReplace prepareSearchReplace(RE * search, RE * replacement, const 
     PreparedSearchReplace sr;
     sr.search = prepareFor(search, o, replacement);
     sr.replacement = replacement;
-    // References to captures (not folded into literals) whose boundaries are
-    // found by a walk back from the end of the match (see re::CaptureWalk)
-    // need full Unicode indexing; forward walks are also made on UTF-8 code
-    // units (see RE_PipelineBuilder::captureBoundaries).
-    // So do captures moved back by rotation, which are otherwise assembled by
-    // sorting each match: full Unicode indexing, unless the search is not
+    // Captures moved back by rotation, which are otherwise assembled by
+    // sorting each match, need full Unicode indexing, unless the search is not
     // supported with it (as the starts of some searches, found on the code
     // units only).  (A search prepared on UTF-8 code units has a source of
     // UTF-8.)
@@ -1777,6 +1776,22 @@ struct CodepointNeeds final : public RE_Inspector {
         if (mReason.empty()) mReason = reason;
     }
     std::string mReason;
+};
+}
+
+namespace {
+// The starts of regions of UTF-8, at the first code units of characters, moved
+// to the final code units of these characters (the index).
+class StartsAtFinalUnits final : public pablo::PabloKernel {
+public:
+    StartsAtFinalUnits(LLVMTypeSystemInterface & ts, StreamSet * Starts, StreamSet * Index, StreamSet * Moved)
+    : PabloKernel(ts, "StartsAtFinalUnits", {Binding{"Starts", Starts}, Binding{"Index", Index}}, {Binding{"Moved", Moved}}) {}
+protected:
+    void generatePabloMethod() override {
+        PabloBuilder pb(getEntryScope());
+        PabloAST * const notFinal = pb.createInFile(pb.createNot(getInputStreamSet("Index")[0]));
+        writeOutputStreamSet("Moved", std::vector<PabloAST *>{pb.createScanThru(getInputStreamSet("Starts")[0], notFinal)});
+    }
 };
 }
 
@@ -2063,8 +2078,15 @@ void RE_PipelineBuilder::ensurePrepared(RE *& re) {
         if (LLVM_UNLIKELY(codegen::EnableIllustrator)) {
             mPB.captureBitstream("mU21_LB", newFollows);
         }
+        // (Regions that do not follow one another keep their own starts.)
         StreamSet * newStarts = mPB.CreateStreamSet(1, 1);
-        mPB.CreateKernelCall<LineStartsKernel>(newFollows, newStarts);
+        if (mSourceContext.separateRegions) {
+            StreamSet * const atFinal = mPB.CreateStreamSet(1, 1);
+            mPB.CreateKernelCall<StartsAtFinalUnits>(matchStarts, mU8Index, atFinal);
+            FilterByMask(mPB, mU8Index, atFinal, newStarts);
+        } else {
+            mPB.CreateKernelCall<LineStartsKernel>(newFollows, newStarts);
+        }
         mCtxt.setMatchRegions(newStarts, newFollows);
         mFinalMatchStarts = newStarts;
         mFinalMatchFollows = newFollows;
@@ -2534,7 +2556,7 @@ static void prefixToCharacter(RE *& prefix, RE *& suffix) {
 struct SpanPlan;
 // Whether P R{m,n} S has spans (and starts) found from its filtered
 // repetition, and the plan (see planFilteredRepetitionSpans).
-static bool planFilteredRepetitionSpans(RE * re, const cc::Alphabet * codeUnitAlphabet, bool reversal,
+static bool planFilteredRepetitionSpans(RE * re, const cc::Alphabet * codeUnitAlphabet,
                                         SpanPlan & plan, std::string & why);
 // Whether P Y S has spans (and starts) found from the ends of P Y, P unique in
 // P Y (see parsePrefixBeforeSuffix), and the plan (fixedUnits: P of a fixed
@@ -2816,8 +2838,24 @@ void RE_PipelineBuilder::compileExternal(Name * n) {
     if (lookahead && (plan.strategy == LookaheadStrategy::Reversal)) {
         // A lookahead matched by reversal (see ReversedLookaheadNamer): the
         // starts of the matches of its asserted RE, at their first characters.
-        StreamSet * const starts = mPB.CreateStreamSet(1);
-        reversedStarts(plan.asserted, starts);
+        // (Found already by whole-text reversal, see ReversalStages.)
+        StreamSet * starts = nullptr;
+        if (mReversalStages) {
+            const auto & bodies = mReversalStages->mBodies;
+            // (Starts found only where an RE tests its lookaheads are for the
+            // ends of that RE, see reversalMask.)
+            const bool tested = !mReversalStages->mTestingRE.empty();
+            const bool usable = !tested || (mTestingRE && (Printer_RE::PrintRE(mTestingRE) == mReversalStages->mTestingRE));
+            for (unsigned i = 0; usable && (i < bodies.size()); ++i) {
+                if (bodies[i].name == name) starts = streamutils::Select(mPB, mReversalResults, std::vector<uint32_t>{i});
+            }
+        }
+        if (starts == nullptr) {
+            starts = mPB.CreateStreamSet(1);
+            reversedStarts(plan.asserted, starts, n);
+        } else if (!mReversalStages->mTestingRE.empty()) {
+            mFilteredLookaheads.push_back(name);
+        }
         addExternal(name, ExternalStream{ExternalStreamKind::StartIndexed, 1, plan.length, starts, plan.negated});
         return;
     }
@@ -3102,60 +3140,32 @@ void JoinedOccurrenceSpans::generatePabloMethod() {
 
 // The occurrences from which a last occurrence is reached through linked
 // occurrences (P R{m,} S, see filteredMatchStreams), in the positions of the
-// occurrences: an unbounded reach back, by region reversal.  The barriers
-// are the lasts and the occurrences not linked to the one before (no step):
-// a region between two barriers has no last, and all its occurrences are
-// linked, so all of them reach a last, or none: they do if the barrier after
-// the region is a linked last.  FilteredLastRegions marks the barriers, and
-// the final occurrence of each region followed by a linked last; reversed,
-// the mark is at the first occurrence of the region, from which
-// FilteredLastReach fills the region (with the lasts).  (A barrier that is
-// not a last reaches a last if the next occurrence is linked and does.)
-class FilteredLastRegions final : public pablo::PabloKernel {
+// occurrences: an unbounded reach back.  An occurrence that is not a last
+// reaches one if the next is linked to it (a step) and is a last or reaches one:
+// it is before a run of linked occurrences that are not lasts (run) up to a
+// linked last (linked).  The starts of these runs that a linked last follows
+// are found as those of the lookahead of a star, run* linked (see
+// StarLookaheadIndex and StarLookaheadSpans).
+class FilteredLastRuns final : public pablo::PabloKernel {
 public:
-    FilteredLastRegions(LLVMTypeSystemInterface & ts, StreamSet * lasts, StreamSet * step, StreamSet * barriers,
-                        StreamSet * marks)
-    : PabloKernel(ts, "FilteredLastRegions",
-                  {Binding{"lasts", lasts, FixedRate(1), LookAhead(1)}, Binding{"step", step, FixedRate(1), LookAhead(1)}},
-                  {Binding{"barriers", barriers}, Binding{"marks", marks}}) {}
+    FilteredLastRuns(LLVMTypeSystemInterface & ts, StreamSet * lasts, StreamSet * step, StreamSet * run, StreamSet * linked)
+    : PabloKernel(ts, "FilteredLastRuns", {Binding{"lasts", lasts}, Binding{"step", step}},
+                  {Binding{"run", run}, Binding{"linked", linked}}) {}
 protected:
     void generatePabloMethod() override {
         PabloBuilder pb(getEntryScope());
         PabloAST * const lasts = getInputStreamSet("lasts")[0];
         PabloAST * const step = getInputStreamSet("step")[0];
-        PabloAST * const barriers = pb.createInFile(pb.createOr(lasts, pb.createNot(step)));
-        PabloAST * const linkedLast = pb.createAnd(pb.createLookahead(lasts, 1), pb.createLookahead(step, 1));
-        PabloAST * const marks = pb.createAnd(pb.createInFile(pb.createNot(barriers)), linkedLast);
-        writeOutputStreamSet("barriers", std::vector<PabloAST *>{barriers});
-        writeOutputStreamSet("marks", std::vector<PabloAST *>{marks});
-    }
-};
-
-class FilteredLastReach final : public pablo::PabloKernel {
-public:
-    FilteredLastReach(LLVMTypeSystemInterface & ts, StreamSet * barriers, StreamSet * reversed, StreamSet * lasts,
-                      StreamSet * reach)
-    : PabloKernel(ts, "FilteredLastReach",
-                  {Binding{"barriers", barriers}, Binding{"reversed", reversed}, Binding{"lasts", lasts}},
-                  {Binding{"reach", reach}}) {}
-protected:
-    void generatePabloMethod() override {
-        PabloBuilder pb(getEntryScope());
-        PabloAST * const barriers = getInputStreamSet("barriers")[0];
-        PabloAST * const reversed = getInputStreamSet("reversed")[0];
-        PabloAST * const lasts = getInputStreamSet("lasts")[0];
-        PabloAST * const interior = pb.createInFile(pb.createNot(barriers));
-        // (MatchStar also marks the barrier after the region.)
-        PabloAST * const fill = pb.createAnd(pb.createMatchStar(pb.createAnd(reversed, interior), interior), interior);
-        writeOutputStreamSet("reach", std::vector<PabloAST *>{pb.createOr(fill, lasts)});
+        writeOutputStreamSet("run", std::vector<PabloAST *>{pb.createAnd(step, pb.createNot(lasts))});
+        writeOutputStreamSet("linked", std::vector<PabloAST *>{pb.createAnd(step, lasts)});
     }
 };
 
 // The first occurrences of the matches of P R{m,} S, and those joined to the
 // next within a match (see filteredMatchStreams), in the positions of the
 // occurrences, given the starts, the steps, the occurrences from which a last
-// is reached (reach, but for the barriers that are not lasts: see
-// FilteredLastReach) and the runs of 2^k steps (cont, as for
+// is reached (reach, but for those not linked to the one before, and not
+// lasts: see FilteredLastRuns) and the runs of 2^k steps (cont, as for
 // FilteredRangeKernel).  A first: a start with the m - 1 steps after it, and
 // a last reached from the occurrence m - 1 after it.  Joined: an occurrence
 // reached from a start through steps, whose next occurrence is linked and
@@ -3825,6 +3835,21 @@ StreamSet * RE_PipelineBuilder::uniquePrefixEndsBack(StreamSet * prefix, StreamS
     return endsBack;
 }
 
+// The ends of the matches of mRE.  Its lookaheads matched by reversal are read
+// only by the kernels made here, which agree with mRE for any value of these
+// streams where mRE does not test them (see reversalMask); the streams are not
+// kept for other REs, which may test them elsewhere.
+void RE_PipelineBuilder::compileTestedEnds(StreamSet * ends) {
+    mTestingRE = mRE;
+    prepareExternals(mRE);
+    const EndsPlan plan = planEnds(mRE, mCtxt.mCodeUnitAlphabet);
+    showPlan(RE_Goal::MatchEnds, {endsDecision(plan, mCtxt.mCodeUnitAlphabet, indexingAlphabetOf(mCtxt.mLengthAlphabet, mCtxt.mCodeUnitAlphabet))});
+    compileMatchEnds(plan, ends);
+    mTestingRE = nullptr;
+    for (const std::string & name : mFilteredLookaheads) mCtxt.mExternals.erase(name);
+    mFilteredLookaheads.clear();
+}
+
 void RE_PipelineBuilder::matchSearchPipeline(RE * re, StreamSet * results) {
     if (mHaveSourceContext) {
         matchSearchPipeline(::prepareRE(re, mModeOptions), results);
@@ -3833,10 +3858,7 @@ void RE_PipelineBuilder::matchSearchPipeline(RE * re, StreamSet * results) {
     // A hand-built RE_CompilerContext: the RE is compiled as given.
     mRE = applyModePasses(re, RE_Goal::MatchEnds);
     mRE = processReferences(mRE);
-    prepareExternals(mRE);
-    const EndsPlan plan = planEnds(mRE, mCtxt.mCodeUnitAlphabet);
-    showPlan(RE_Goal::MatchEnds, {endsDecision(plan, mCtxt.mCodeUnitAlphabet, indexingAlphabetOf(mCtxt.mLengthAlphabet, mCtxt.mCodeUnitAlphabet))});
-    compileMatchEnds(plan, results);
+    compileTestedEnds(results);
 }
 
 void RE_PipelineBuilder::matchSearchPipeline(const PreparedRE & prepared, StreamSet * results) {
@@ -3845,10 +3867,7 @@ void RE_PipelineBuilder::matchSearchPipeline(const PreparedRE & prepared, Stream
     ensurePrepared(re);
     mRE = applyModePasses(re, RE_Goal::MatchEnds);
     mRE = processReferences(mRE);
-    prepareExternals(mRE);
-    const EndsPlan plan = planEnds(mRE, mCtxt.mCodeUnitAlphabet);
-    showPlan(RE_Goal::MatchEnds, {endsDecision(plan, mCtxt.mCodeUnitAlphabet, indexingAlphabetOf(mCtxt.mLengthAlphabet, mCtxt.mCodeUnitAlphabet))});
-    compileMatchEnds(plan, results);
+    compileTestedEnds(results);
 }
 
 void RE_PipelineBuilder::usePrepared(const PreparedRE & prepared) {
@@ -4438,24 +4457,19 @@ RE_PipelineBuilder::FilteredMatchStreams RE_PipelineBuilder::filteredMatchStream
     FilterByMask(mPB, occurrences, last, lastF);
     fm.occurrences = occurrences;
     if (ends.rep->getUB() == Rep::UNBOUNDED_REP) {
-        // R{m,}: the occurrences from which a last is reached, by region
-        // reversal (see FilteredLastRegions), and the runs of steps for m - 1.
-        StreamSet * const barriers = mPB.CreateStreamSet(1);
-        StreamSet * const marks = mPB.CreateStreamSet(1);
-        mPB.CreateKernelCall<FilteredLastRegions>(lastF, fs.step, barriers, marks);
-        // Where partial spans are accepted (colouring), a region of more than
-        // the limit is not a runtime error: only its final limit occurrences
-        // are reversed (RegionOverflow::Truncate), so only they are found to
-        // reach the last after it.  The occurrences found to reach a last are
-        // then a subset of those that do, and the spans cover the part of
-        // each such match in its final limit occurrences (an approximation,
-        // never beyond the matches).
-        const RegionOverflow overflow = (spans && mModeOptions.partialSpans) ? RegionOverflow::Truncate
-                                                                             : RegionOverflow::Fatal;
-        StreamSet * const reversed = mPB.CreateStreamSet(1);
-        mPB.CreateKernelCall<RegionReversal>(barriers, marks, reversed, ReverseRegionLimit, overflow);
+        // R{m,}: the occurrences from which a last is reached (see
+        // FilteredLastRuns), and the runs of steps for m - 1.
+        StreamSet * const run = mPB.CreateStreamSet(1);
+        StreamSet * const linked = mPB.CreateStreamSet(1);
+        mPB.CreateKernelCall<FilteredLastRuns>(lastF, fs.step, run, linked);
+        StreamSet * const runIndex = mPB.CreateStreamSet(1);
+        mPB.CreateKernelCall<StarLookaheadIndex>(run, nullptr, runIndex);
+        StreamSet * const runStarts = mPB.CreateStreamSet(1);
+        mPB.CreateKernelCall<IndexedShiftBack>(runIndex, linked, runStarts);
+        StreamSet * const reachLinked = mPB.CreateStreamSet(1);
+        mPB.CreateKernelCall<StarLookaheadSpans>(0, run, nullptr, runStarts, linked, reachLinked);
         StreamSet * const reachF = mPB.CreateStreamSet(1);
-        mPB.CreateKernelCall<FilteredLastReach>(barriers, reversed, lastF, reachF);
+        mPB.CreateKernelCall<StreamsMerge>(std::vector<StreamSet *>{reachLinked, lastF}, reachF);
         std::vector<StreamSet *> cont;
         if (m > 1) {
             StreamSet * reach = lastF;
@@ -5220,26 +5234,26 @@ static bool startsStrategy(RE * re, const cc::Alphabet * lengthAlphabet, const c
         a.rejected.push_back(classes ? "length classes: a class of empty matches (in characters, in the UTF-8 indexed mode)"
                                      : "length classes: unbounded, or more than " + std::to_string(LengthClassLimit) + " lengths");
     }
-    // (The filtered repetition of an unbounded R{m,} needs region reversal,
-    // and is tried after a lookahead chain, which does not.)
+    // (The filtered repetition of an unbounded R{m,} is tried after a lookahead
+    // chain.)
     auto filtered = std::make_shared<SpanPlan>();
     filtered->re = re;
     std::string why = "it counts one position per code unit (not in the UTF-8 indexed mode)";
-    const bool isFiltered = !indexed && planFilteredRepetitionSpans(re, codeUnitAlphabet, reversal, *filtered, why);
-    const bool byReversal = isFiltered && (filtered->ends.rep->getUB() == Rep::UNBOUNDED_REP);
-    if (isFiltered && !byReversal) {
+    const bool isFiltered = !indexed && planFilteredRepetitionSpans(re, codeUnitAlphabet, *filtered, why);
+    const bool unbounded = isFiltered && (filtered->ends.rep->getUB() == Rep::UNBOUNDED_REP);
+    if (isFiltered && !unbounded) {
         a.strategy = StartsStrategy::FilteredRepetition;
         a.filtered = filtered;
         return true;
     }
     if (!isFiltered) a.rejected.push_back("a filtered repetition: " + why);
     // (Before a lookahead chain, which needs Unicode code units, and a
-    // filtered repetition by region reversal.)
+    // unbounded filtered repetition.)
     auto pys = std::make_shared<SpanPlan>();
     if (planPrefixBeforeSuffixSpans(re, codeUnitAlphabet, indexed, *pys, why, true)) {
         a.strategy = StartsStrategy::PrefixBeforeSuffix;
         a.filtered = pys;
-        if (byReversal) a.rejected.push_back("a filtered repetition: tried after a prefix unique before the suffix (unbounded, by region reversal)");
+        if (unbounded) a.rejected.push_back("a filtered repetition: tried after a prefix unique before the suffix (unbounded)");
         return true;
     }
     a.rejected.push_back("a prefix unique before the suffix: " + why);
@@ -5247,7 +5261,7 @@ static bool startsStrategy(RE * re, const cc::Alphabet * lengthAlphabet, const c
         a.rejected.push_back("a lookahead chain: requires Unicode code units (full Unicode indexing)");
     } else if (parseChainForm(re, lengthAlphabet, a.chain)) {
         a.strategy = StartsStrategy::Chain;
-        if (byReversal) a.rejected.push_back("a filtered repetition: tried after a lookahead chain (unbounded, by region reversal)");
+        if (unbounded) a.rejected.push_back("a filtered repetition: tried after a lookahead chain (unbounded)");
         return true;
     } else {
         a.rejected.push_back("a lookahead chain: not a chain with final stars");
@@ -5255,12 +5269,12 @@ static bool startsStrategy(RE * re, const cc::Alphabet * lengthAlphabet, const c
     {
         std::string whyStar;
         if (leadingStarStrategy(elems, lookbehindEnd, lengthAlphabet, codeUnitAlphabet, reversal, a, whyStar)) {
-            if (byReversal) a.rejected.push_back("a filtered repetition: tried after a leading star (unbounded, by region reversal)");
+            if (unbounded) a.rejected.push_back("a filtered repetition: tried after a leading star (unbounded)");
             return true;
         }
         a.rejected.push_back("a leading star: " + whyStar);
     }
-    if (byReversal) {
+    if (unbounded) {
         a.strategy = StartsStrategy::FilteredRepetition;
         a.filtered = filtered;
         return true;
@@ -5415,7 +5429,9 @@ static std::vector<PreconditionFailure> modeFailures(const PreparedRE & prepared
                                                      bool & byReversal);
 
 namespace {
-RE * nameForwardLookbehinds(RE * re, std::vector<std::pair<Name *, Assertion *>> & lookbehinds);
+RE * nameForwardLookbehinds(RE * re, std::vector<std::pair<Name *, Assertion *>> & lookbehinds, bool all = false);
+std::vector<PreconditionFailure> forwardFailures(RE * re, const cc::Alphabet * lengthAlphabet,
+                                                 const cc::Alphabet * codeUnitAlphabet);
 }
 
 void RE_PipelineBuilder::matchStartsPipeline(const PreparedRE & prepared, StreamSet * starts) {
@@ -5587,11 +5603,272 @@ protected:
 };
 }
 
-void RE_PipelineBuilder::reversedStarts(RE * re, StreamSet * starts) {
+namespace {
+// The positions at which a lookahead may be tested and hold: after the matches
+// of the RE before it (Reached, marked offset positions after the last
+// character of a match), and where a simple approximation of it holds
+// (Simple); not at barriers, which its matches cannot begin at.
+class LookaheadTests final : public pablo::PabloKernel {
+public:
+    LookaheadTests(LLVMTypeSystemInterface & ts, StreamSet * Reached, unsigned offset, StreamSet * Simple,
+                   StreamSet * Barriers, StreamSet * Tests)
+    : PabloKernel(ts, "LookaheadTests" + (Reached ? "_r" + std::to_string(offset) : std::string()) + (Simple ? "_s" : ""),
+                  inputs(Reached, Simple, Barriers), {Binding{"Tests", Tests}})
+    , mReached(Reached != nullptr), mSimple(Simple != nullptr), mOffset(offset) {}
+protected:
+    static Bindings inputs(StreamSet * Reached, StreamSet * Simple, StreamSet * Barriers) {
+        Bindings b{Binding{"Barriers", Barriers}};
+        if (Reached) b.push_back(Binding{"Reached", Reached});
+        if (Simple) b.push_back(Binding{"Simple", Simple});
+        return b;
+    }
+    void generatePabloMethod() override {
+        PabloBuilder pb(getEntryScope());
+        PabloAST * tests = pb.createNot(getInputStreamSet("Barriers")[0]);
+        if (mReached) {
+            PabloAST * reached = getInputStreamSet("Reached")[0];
+            if (mOffset == 0) reached = pb.createAdvance(reached, 1);
+            tests = pb.createAnd(tests, reached);
+        }
+        if (mSimple) tests = pb.createAnd(tests, getInputStreamSet("Simple")[0]);
+        writeOutputStreamSet("Tests", std::vector<PabloAST *>{tests});
+    }
+private:
+    const bool mReached;
+    const bool mSimple;
+    const unsigned mOffset;
+};
+
+// The windows from the tests of a lookahead (from the position before them,
+// if it is not a barrier, with before), each up to and including the next
+// barrier.
+class ReversalWindows final : public pablo::PabloKernel {
+public:
+    ReversalWindows(LLVMTypeSystemInterface & ts, StreamSet * Tests, StreamSet * Barriers, bool before, StreamSet * Mask)
+    : PabloKernel(ts, std::string("ReversalWindows") + (before ? "_before" : ""),
+                  {before ? Binding{"Tests", Tests, FixedRate(1), LookAhead(1)} : Binding{"Tests", Tests},
+                   Binding{"Barriers", Barriers}},
+                  {Binding{"Mask", Mask}})
+    , mBefore(before) {}
+protected:
+    void generatePabloMethod() override {
+        PabloBuilder pb(getEntryScope());
+        PabloAST * first = getInputStreamSet("Tests")[0];
+        PabloAST * const notBarrier = pb.createNot(getInputStreamSet("Barriers")[0]);
+        if (mBefore) first = pb.createOr(first, pb.createAnd(pb.createLookahead(first, 1), notBarrier));
+        writeOutputStreamSet("Mask", std::vector<PabloAST *>{pb.createInFile(pb.createMatchStar(first, notBarrier))});
+    }
+private:
+    const bool mBefore;
+};
+
+// The lookaheads of an RE as compiled that are matched by reversal (see
+// ReversedLookaheadNamer), other than those within others.
+struct ReversedLookaheadGatherer final : public RE_Inspector {
+    ReversedLookaheadGatherer(const cc::Alphabet * lengthAlphabet, const cc::Alphabet * codeUnitAlphabet)
+    : RE_Inspector(NameProcessingMode::ProcessDefinition, InspectionMode::TraverseNonUnique),
+      mLengthAlphabet(lengthAlphabet), mCodeUnitAlphabet(codeUnitAlphabet) {}
+    void inspectName(Name * n) override {
+        const std::string name = n->getFullName();
+        if (name.compare(0, ReversedLookaheadPrefix.size(), ReversedLookaheadPrefix) != 0) {
+            RE_Inspector::inspectName(n);
+            return;
+        }
+        const LookaheadPlan plan = planLookahead(n, mLengthAlphabet, mCodeUnitAlphabet);
+        if (plan.strategy == LookaheadStrategy::Reversal) mLookaheads.emplace(name, plan.asserted);
+    }
+    const cc::Alphabet * const mLengthAlphabet;
+    const cc::Alphabet * const mCodeUnitAlphabet;
+    std::map<std::string, RE *> mLookaheads;
+};
+
+// An RE with its hard lookaheads (names, see ReversedLookaheadNamer) omitted:
+// its matches are also those with any value of them.
+struct HardLookaheadEraser final : public RE_Transformer {
+    HardLookaheadEraser() : RE_Transformer("HardLookaheadEraser") {}
+    RE * transformName(Name * n) override {
+        if (n->getFullName().compare(0, ReversedLookaheadPrefix.size(), ReversedLookaheadPrefix) == 0) return makeSeq();
+        return n;
+    }
+    // (Within an assertion, which may be negative, they are kept.)
+    RE * transformAssertion(Assertion * a) override {return a;}
+};
+
+// The follows of the match regions without a match, given those with one.
+class UnmatchedFollows final : public pablo::PabloKernel {
+public:
+    UnmatchedFollows(LLVMTypeSystemInterface & ts, StreamSet * Follows, StreamSet * Matched, StreamSet * Unmatched)
+    : PabloKernel(ts, "UnmatchedFollows", {Binding{"Follows", Follows}, Binding{"Matched", Matched}},
+                  {Binding{"Unmatched", Unmatched}}) {}
+protected:
+    void generatePabloMethod() override {
+        PabloBuilder pb(getEntryScope());
+        writeOutputStreamSet("Unmatched", std::vector<PabloAST *>{
+            pb.createAnd(getInputStreamSet("Follows")[0], pb.createNot(getInputStreamSet("Matched")[0]))});
+    }
+};
+
+// The match regions (with their follows) other than those of the starts given.
+class OtherRegions final : public pablo::PabloKernel {
+public:
+    OtherRegions(LLVMTypeSystemInterface & ts, StreamSet * Starts, StreamSet * Follows, StreamSet * Mask)
+    : PabloKernel(ts, "OtherRegions", {Binding{"Starts", Starts}, Binding{"Follows", Follows}},
+                  {Binding{"Mask", Mask}}) {}
+protected:
+    void generatePabloMethod() override {
+        PabloBuilder pb(getEntryScope());
+        PabloAST * const within = pb.createMatchStar(getInputStreamSet("Starts")[0],
+                                                     pb.createNot(getInputStreamSet("Follows")[0]));
+        writeOutputStreamSet("Mask", std::vector<PabloAST *>{pb.createInFile(pb.createNot(within))});
+    }
+};
+
+// Whether an RE has a lookbehind other than within the
+// names of ForwardLookbehindNamer (and the boundary properties).
+struct LookbehindFinder final : public RE_Inspector {
+    LookbehindFinder() : RE_Inspector(NameProcessingMode::None) {}
+    void inspectAssertion(Assertion * a) override {
+        if (a->getKind() == Assertion::Kind::LookBehind) mFound = true;
+        else RE_Inspector::inspectAssertion(a);
+    }
+    void inspectName(Name * n) override {
+        if (n->getFullName().compare(0, ForwardLookbehindPrefix.size(), ForwardLookbehindPrefix) == 0) return;
+        if (n->getDefinition() && !isa<PropertyExpression>(n->getDefinition())) inspect(n->getDefinition());
+    }
+    bool mFound = false;
+};
+}
+
+StreamSet * RE_PipelineBuilder::reversalMask(Name * lookahead, StreamSet * barriers, bool before, bool & regions) {
+    regions = false;
+    if (ReversalFilter == ReversalFilterMode::None) return nullptr;
+    RE_ModeOptions opts;
+    opts.goal = RE_Goal::MatchEnds;
+    opts.forceUnicodeIndexing = true;
+    opts.reversal = false;
+    auto forward = [](RE * re) { return forwardFailures(re, &cc::Unicode, &cc::Unicode).empty(); };
+    // The ends of an RE in the text, by a pipeline of its own.
+    auto endsOf = [&](const PreparedRE & prepared) {
+        StreamSet * const ends = mPB.CreateStreamSet(1);
+        RE_PipelineBuilder engine(mPB, RE_context{codeUnitEncoding(), mCtxt.mCodeUnitStream, mCtxt.mMatchStarts,
+                                                  mCtxt.mMatchFollows});
+        engine.matchSearchPipeline(prepared, ends);
+        return ends;
+    };
+    if (ReversalFilter == ReversalFilterMode::Regions) {
+        if ((mTestingRE == nullptr) || (mNamedRE == nullptr) || (mCtxt.mMatchFollows == nullptr) ||
+            hasReference(mNamedRE)) return nullptr;
+        RE * const relaxed = relaxLookaheads(mNamedRE, forward);
+        if ((relaxed == nullptr) || !forward(relaxed)) return nullptr;
+        StreamSet * const ends = endsOf(prepareRE(relaxed, opts));
+        StreamSet * const matched = mPB.CreateStreamSet(1);
+        mPB.CreateKernelCall<MatchedLinesKernel>(ends, mCtxt.mMatchFollows, matched);
+        StreamSet * const unmatched = mPB.CreateStreamSet(1);
+        mPB.CreateKernelCall<UnmatchedFollows>(mCtxt.mMatchFollows, matched, unmatched);
+        // From the follows of the regions to their starts.  (A last region
+        // without a follow is not known to be unmatched.)
+        StreamSet * const byRegion = mPB.CreateStreamSet(1);
+        FilterByMask(mPB, mCtxt.mMatchFollows, unmatched, byRegion);
+        StreamSet * const starts = mPB.CreateStreamSet(1);
+        SpreadByMask(mPB, mCtxt.mMatchStarts, byRegion, starts, 0, true);
+        StreamSet * const mask = mPB.CreateStreamSet(1);
+        mPB.CreateKernelCall<OtherRegions>(starts, mCtxt.mMatchFollows, mask);
+        if (LLVM_UNLIKELY(codegen::EnableIllustrator)) {
+            mPB.captureBitstream("unmatchedStarts", starts);
+            mPB.captureBitstream("reversalMask", mask);
+        }
+        mFilteredLookaheads.push_back(lookahead->getFullName());
+        regions = true;
+        return mask;
+    }
+    // Where the matches of the RE reach the lookahead.
+    StreamSet * reached = nullptr;
+    unsigned offset = 1;
+    RE * reach = mTestingRE ? lookaheadReach(mTestingRE, lookahead->getFullName()) : nullptr;
+    if (reach && mStashing) {
+        // (The forward pass of whole-text reversal does not have the values of
+        // the other hard lookaheads.)
+        HardLookaheadEraser eraser;
+        reach = eraser.transformRE(reach);
+        ReversedLookaheadGatherer g(mCtxt.mLengthAlphabet, mCtxt.mCodeUnitAlphabet);
+        g.inspectRE(reach);
+        if (!g.mLookaheads.empty()) reach = nullptr;
+    }
+    if (reach) {
+        reached = mPB.CreateStreamSet(1);
+        const EndsPlan plan = planEnds(reach, mCtxt.mCodeUnitAlphabet);
+        offset = grepOffset(plan.compiled);
+        compileMatchEnds(plan, reached);
+        mFilteredLookaheads.push_back(lookahead->getFullName());
+    }
+    // Where its body may begin: elsewhere, it has no match (for either sense).
+    StreamSet * simple = nullptr;
+    std::map<int, std::vector<RE *>> byLength;
+    for (const FixedPrefix & p : fixedPrefixes(cast<Assertion>(lookahead->getDefinition())->getAsserted())) {
+        byLength[p.length].push_back(p.re);
+    }
+    std::vector<std::pair<int, PreparedRE>> prefixes;
+    bool compiled = true;
+    for (const auto & p : byLength) {
+        RE * const re = (p.second.size() == 1) ? p.second.front() : makeAlt(p.second.begin(), p.second.end());
+        if (!forward(re)) compiled = false;
+        else prefixes.emplace_back(p.first, prepareRE(re, opts));
+    }
+    if (compiled && !prefixes.empty()) {
+        std::vector<StreamSet *> starts;
+        for (const auto & p : prefixes) {
+            StreamSet * marks = endsOf(p.second);
+            if (const unsigned back = p.second.grepOffset() + p.first - 1) {
+                StreamSet * const shifted = mPB.CreateStreamSet(1);
+                mPB.CreateKernelCall<ShiftBack>(marks, shifted, back);
+                marks = shifted;
+            }
+            starts.push_back(marks);
+        }
+        simple = starts.front();
+        if (starts.size() > 1) {
+            simple = mPB.CreateStreamSet(1);
+            mPB.CreateKernelCall<StreamsMerge>(starts, simple);
+        }
+    }
+    if ((reached == nullptr) && (simple == nullptr)) return nullptr;
+    StreamSet * const tests = mPB.CreateStreamSet(1);
+    mPB.CreateKernelCall<LookaheadTests>(reached, offset, simple, barriers, tests);
+    StreamSet * const mask = mPB.CreateStreamSet(1);
+    mPB.CreateKernelCall<ReversalWindows>(tests, barriers, before, mask);
+    if (LLVM_UNLIKELY(codegen::EnableIllustrator)) {
+        mPB.captureBitstream("reversalTests", tests);
+        mPB.captureBitstream("reversalMask", mask);
+    }
+    return mask;
+}
+
+std::vector<StreamSet *> RE_PipelineBuilder::forwardLookbehindEnds(const std::vector<std::pair<Name *, Assertion *>> & lookbehinds) {
+    RE_ModeOptions opts;
+    opts.goal = RE_Goal::MatchEnds;
+    opts.forceUnicodeIndexing = true;
+    std::vector<StreamSet *> allEnds;
+    for (const auto & lb : lookbehinds) {
+        const PreparedRE prepared = prepareRE(lb.second->getAsserted(), opts);
+        RE_PipelineBuilder forward(mPB, RE_context{codeUnitEncoding(), mCtxt.mCodeUnitStream, mCtxt.mMatchStarts,
+                                                   mCtxt.mMatchFollows});
+        StreamSet * lbEnds = mPB.CreateStreamSet(1);
+        forward.matchSearchPipeline(prepared, lbEnds);
+        if (const unsigned offset = prepared.grepOffset()) {
+            StreamSet * const shifted = mPB.CreateStreamSet(1);
+            mPB.CreateKernelCall<ShiftBack>(lbEnds, shifted, offset);
+            lbEnds = shifted;
+        }
+        allEnds.push_back(lbEnds);
+    }
+    return allEnds;
+}
+
+void RE_PipelineBuilder::reversedStarts(RE * re, StreamSet * starts, Name * lookahead) {
     if (mCtxt.mCodeUnitAlphabet != &cc::Unicode) {
         llvm::report_fatal_error("the starts of matches by reversal require full Unicode indexing");
     }
-    StreamSet * const barriers = reversalBarriers(re);
+    StreamSet * barriers = reversalBarriers(re);
     RE_ModeOptions opts;
     opts.goal = RE_Goal::MatchEnds;
     opts.forceUnicodeIndexing = true;
@@ -5599,8 +5876,31 @@ void RE_PipelineBuilder::reversedStarts(RE * re, StreamSet * starts) {
     // their asserted REs, at their last characters, reversed, mark the
     // characters where their lookaheads in the reversed RE hold.
     std::vector<std::pair<Name *, Assertion *>> lookbehinds;
-    RE * const named = nameForwardLookbehinds(re, lookbehinds);
+    RE * named = nameForwardLookbehinds(re, lookbehinds);
     PreparedRE reversed = prepareRE(reverse(named), opts);
+    // For a lookahead, the text may be filtered to the parts in which it is
+    // tested (see reversalMask), each ended by a barrier, and the backward pass
+    // then runs in the positions of the filtered text.  All the lookbehinds
+    // are then matched forward, in the whole text; their marks (and those of
+    // boundaries) before the first position tested are at the position before.
+    StreamSet * mask = nullptr;
+    bool wholeRegions = false;
+    if (lookahead && (ReversalFilter != ReversalFilterMode::None) && !hasReference(re)) {
+        std::vector<std::pair<Name *, Assertion *>> allLookbehinds;
+        RE * const allNamed = nameForwardLookbehinds(re, allLookbehinds, true);
+        const PreparedRE allReversed = prepareRE(reverse(allNamed), opts);
+        LookbehindFinder finder;
+        finder.inspectRE(allNamed);
+        if (!finder.mFound && checkPreconditions(allReversed, &cc::Unicode).empty()) {
+            const bool before = !allLookbehinds.empty() || !boundaryProperties(allReversed.re).empty();
+            mask = reversalMask(lookahead, barriers, before, wholeRegions);
+            if (mask) {
+                lookbehinds = std::move(allLookbehinds);
+                named = allNamed;
+                reversed = allReversed;
+            }
+        }
+    }
     // Without match regions, the reversed text is extended by one position
     // (and made one region) if the reversed RE refers to its end: for a
     // negative lookahead (a negative lookbehind of the RE), which holds at
@@ -5631,19 +5931,7 @@ void RE_PipelineBuilder::reversedStarts(RE * re, StreamSet * starts) {
         mPB.CreateKernelCall<ForwardAnchorMarks>(mCtxt.mMatchStarts, mCtxt.mMatchFollows, barriers, marks);
         forwardStreams.push_back(marks);
     }
-    for (const auto & lb : lookbehinds) {
-        const PreparedRE prepared = prepareRE(lb.second->getAsserted(), opts);
-        RE_PipelineBuilder forward(mPB, RE_context{codeUnitEncoding(), mCtxt.mCodeUnitStream, mCtxt.mMatchStarts,
-                                                   mCtxt.mMatchFollows});
-        StreamSet * lbEnds = mPB.CreateStreamSet(1);
-        forward.matchSearchPipeline(prepared, lbEnds);
-        if (const unsigned offset = prepared.grepOffset()) {
-            StreamSet * const shifted = mPB.CreateStreamSet(1);
-            mPB.CreateKernelCall<ShiftBack>(lbEnds, shifted, offset);
-            lbEnds = shifted;
-        }
-        forwardStreams.push_back(lbEnds);
-    }
+    for (StreamSet * lbEnds : forwardLookbehindEnds(lookbehinds)) forwardStreams.push_back(lbEnds);
     // The boundary properties of the reversed RE (\b{g}, \b{w}): those of the
     // text, not of the reversed text (their rules are not symmetric: no break
     // before a mark, a break after it).  A boundary between positions q - 1
@@ -5661,32 +5949,59 @@ void RE_PipelineBuilder::reversedStarts(RE * re, StreamSet * starts) {
         forwardStreams.push_back(back);
         boundaryNames.push_back("\\b{" + b.first + "}");
     }
-    // Reversed, and taken apart again in the order given.
-    std::vector<StreamSet *> reversedStreams;
-    if (forwardStreams.size() == 1) {
-        StreamSet * const reversedText = mPB.CreateStreamSet(mCtxt.mCodeUnitStream->getNumElements());
-        mPB.CreateKernelCall<RegionReversal>(barriers, mCtxt.mCodeUnitStream, reversedText, ReverseRegionLimit);
-        reversedStreams.push_back(reversedText);
-    } else {
-        StreamSet * const all = streamutils::Select(mPB, forwardStreams);
-        StreamSet * const reversedAll = mPB.CreateStreamSet(all->getNumElements());
-        mPB.CreateKernelCall<RegionReversal>(barriers, all, reversedAll, ReverseRegionLimit);
+    // The streams taken apart again, in the order given.
+    auto parts = [&](StreamSet * all, const std::vector<StreamSet *> & streams) {
+        if (streams.size() == 1) return std::vector<StreamSet *>{all};
+        std::vector<StreamSet *> separate;
         uint32_t first = 0;
-        for (StreamSet * f : forwardStreams) {
+        for (StreamSet * f : streams) {
             std::vector<uint32_t> indices;
             for (uint32_t i = 0; i < f->getNumElements(); i++) indices.push_back(first + i);
-            reversedStreams.push_back(streamutils::Select(mPB, reversedAll, indices));
+            separate.push_back(streamutils::Select(mPB, all, indices));
             first += f->getNumElements();
         }
+        return separate;
+    };
+    // The match regions, those of the anchors (of the text) and the barriers of
+    // the text reversed.
+    StreamSet * regionStarts = mCtxt.mMatchStarts;
+    StreamSet * regionFollows = mCtxt.mMatchFollows;
+    StreamSet * anchorStarts = regionStarts;
+    StreamSet * anchorFollows = regionFollows;
+    StreamSet * const textBarriers = barriers;
+    StreamSet * all = (forwardStreams.size() == 1) ? forwardStreams[0] : streamutils::Select(mPB, forwardStreams);
+    if (mask) {
+        StreamSet * const filtered = mPB.CreateStreamSet(all->getNumElements());
+        FilterByMask(mPB, mask, all, filtered);
+        all = filtered;
+        auto filteredMarks = [&](StreamSet * s) {
+            StreamSet * const f = mPB.CreateStreamSet(1);
+            FilterByMask(mPB, mask, s, f);
+            return f;
+        };
+        barriers = filteredMarks(textBarriers);
+        if (regionFollows) {
+            if (wholeRegions || anchored) anchorFollows = filteredMarks(regionFollows);
+            if (anchored) anchorStarts = filteredMarks(regionStarts);
+            // The windows are the regions of the filtered text (the follow of
+            // a region is not in it, unless a window ends there).
+            regionFollows = wholeRegions ? anchorFollows : barriers;
+            regionStarts = mPB.CreateStreamSet(1);
+            mPB.CreateKernelCall<LineStartsKernel>(regionFollows, regionStarts);
+        }
     }
+    StreamSet * const reversedAll = mPB.CreateStreamSet(all->getNumElements());
+    mPB.CreateKernelCall<RegionReversal>(barriers, all, reversedAll, ReverseRegionLimit, mOverflowHandler);
+    const std::vector<StreamSet *> reversedStreams = parts(reversedAll, forwardStreams);
     StreamSet * const reversedText = reversedStreams[0];
-    RE_PipelineBuilder backward(mPB, RE_context{codeUnitEncoding(), reversedText, mCtxt.mMatchStarts, mCtxt.mMatchFollows});
+    RE_PipelineBuilder backward(mPB, RE_context{codeUnitEncoding(), reversedText, regionStarts, regionFollows});
+    backward.signalRegionOverflow(mOverflowHandler);
     unsigned next = 1;
     if (anchored) {
         StreamSet * const reversedMarks = reversedStreams[next++];
         StreamSet * const reversedStart = mPB.CreateStreamSet(1);
         StreamSet * const reversedEnd = mPB.CreateStreamSet(1);
-        mPB.CreateKernelCall<ReversedAnchors>(reversedMarks, mCtxt.mMatchStarts, mCtxt.mMatchFollows, barriers,
+        mPB.CreateKernelCall<ReversedAnchors>(reversedMarks, anchorStarts, anchorFollows, barriers,
                                               reversedStart, reversedEnd);
         ReversedAnchorNamer anchors;
         reversed.re = anchors.transformRE(reversed.re);
@@ -5719,17 +6034,530 @@ void RE_PipelineBuilder::reversedStarts(RE * re, StreamSet * starts) {
     if (extended) {
         // (A match marked at the extension, past the last character, is at
         // that character once shifted back by the offset.)
-        StreamSet * const mask = mPB.CreateStreamSet(1);
-        mPB.CreateKernelCall<TextPositionsMask>(reversedText, mask);
+        StreamSet * const textMask = mPB.CreateStreamSet(1);
+        mPB.CreateKernelCall<TextPositionsMask>(reversedText, textMask);
         StreamSet * const inText = mPB.CreateStreamSet(1);
-        FilterByMask(mPB, mask, ends, inText);
+        FilterByMask(mPB, textMask, ends, inText);
         ends = inText;
     }
-    mPB.CreateKernelCall<RegionReversal>(barriers, ends, starts, ReverseRegionLimit);
+    if (mask) {
+        StreamSet * const filteredStarts = mPB.CreateStreamSet(1);
+        mPB.CreateKernelCall<RegionReversal>(barriers, ends, filteredStarts, ReverseRegionLimit, mOverflowHandler);
+        SpreadByMask(mPB, mask, filteredStarts, starts);
+        if (LLVM_UNLIKELY(codegen::EnableIllustrator)) {
+            mPB.captureBitstream("filteredBarriers", barriers);
+            mPB.captureBitstream("filteredStarts", filteredStarts);
+            mPB.captureBitstream("lookaheadStarts", starts);
+        }
+    } else {
+        mPB.CreateKernelCall<RegionReversal>(barriers, ends, starts, ReverseRegionLimit, mOverflowHandler);
+    }
     if (LLVM_UNLIKELY(codegen::EnableIllustrator)) {
         mPB.captureBitstream("reversalBarriers", barriers);
         mPB.captureBitstream("reversedEnds", ends);
     }
+}
+
+namespace {
+// The streams of the stash of whole-text reversal (see ReversalStages), from
+// those of the text: the code units, the region starts, the region follows,
+// the ends of the lookbehinds and the boundaries, in this order.  The text is
+// extended by one position, at which an unterminated last region has its
+// follow, and the boundary at the end of the text its mark.  (The characters of
+// icgrep have that position already, with both: see mIndexExtended.)
+class ReversalStash final : public pablo::PabloKernel {
+public:
+    ReversalStash(LLVMTypeSystemInterface & ts, StreamSet * Text, unsigned codeUnits, unsigned boundaries, StreamSet * Stash)
+    : PabloKernel(ts, "ReversalStash" + std::to_string(Text->getNumElements()) + "_" + std::to_string(codeUnits) +
+                      "_" + std::to_string(boundaries),
+                  {Binding{"Text", Text}}, {Binding{"Stash", Stash, FixedRate(), Add1()}})
+    , mCodeUnits(codeUnits), mBoundaries(boundaries) {}
+protected:
+    void generatePabloMethod() override {
+        PabloBuilder pb(getEntryScope());
+        std::vector<PabloAST *> streams = getInputStreamSet("Text");
+        PabloAST * const atEnd = pb.createAtEOF(pb.createOnes());
+        PabloAST * const inText = pb.createNot(atEnd);
+        for (PabloAST * & s : streams) s = pb.createAnd(s, inText);
+        PabloAST * & follows = streams[mCodeUnits + 1];
+        PabloAST * const open = pb.createMatchStar(streams[mCodeUnits], pb.createNot(follows));
+        follows = pb.createOr(follows, pb.createAnd(atEnd, open));
+        for (unsigned i = streams.size() - mBoundaries; i < streams.size(); ++i) {
+            streams[i] = pb.createOr(streams[i], atEnd);
+        }
+        writeOutputStreamSet("Stash", streams);
+    }
+private:
+    const unsigned mCodeUnits;
+    const unsigned mBoundaries;
+};
+
+// The windows of the text to stash (see reversalMask), for a text extended by
+// one position (see ReversalStash), which is in a window: the follow of an
+// unterminated last region.
+class StashWindows final : public pablo::PabloKernel {
+public:
+    StashWindows(LLVMTypeSystemInterface & ts, std::vector<StreamSet *> masks, StreamSet * Windows)
+    : PabloKernel(ts, "StashWindows" + std::to_string(masks.size()), inputs(masks),
+                  {Binding{"Windows", Windows, FixedRate(), Add1()}})
+    , mMasks(masks.size()) {}
+protected:
+    static Bindings inputs(const std::vector<StreamSet *> & masks) {
+        Bindings b;
+        for (unsigned i = 0; i < masks.size(); ++i) b.push_back(Binding{"Mask" + std::to_string(i), masks[i]});
+        return b;
+    }
+    void generatePabloMethod() override {
+        PabloBuilder pb(getEntryScope());
+        PabloAST * windows = pb.createZeroes();
+        for (unsigned i = 0; i < mMasks; ++i) {
+            windows = pb.createOr(windows, getInputStreamSet("Mask" + std::to_string(i))[0]);
+        }
+        PabloAST * const atEnd = pb.createAtEOF(pb.createOnes());
+        windows = pb.createOr(pb.createAnd(windows, pb.createNot(atEnd)), atEnd);
+        writeOutputStreamSet("Windows", std::vector<PabloAST *>{windows});
+    }
+private:
+    const unsigned mMasks;
+};
+
+// The streams of the stash of ReversalStash to be filtered to windows: the code
+// units, the ends of the windows, the region starts and follows (only for a
+// reversed RE with anchors), the ends of the lookbehinds and the boundaries.
+// The windows are the regions of the filtered text: the last position of each
+// run of windows ends one, as does each region follow in a run.  Neither is in
+// a match of a lookahead from a position at which it is tested: its own window
+// reaches a barrier (a follow, or a character it cannot match), at that
+// position or before it.  A lookbehind that ends there is for a position
+// that is not in the window (else there would be no end), and is not to be
+// read for the window that follows it in the filtered text.
+class WindowStash final : public pablo::PabloKernel {
+public:
+    WindowStash(LLVMTypeSystemInterface & ts, StreamSet * Stash, StreamSet * Windows, unsigned codeUnits,
+                unsigned boundaries, bool anchored, StreamSet * Filterable)
+    : PabloKernel(ts, "WindowStash" + std::to_string(Stash->getNumElements()) + "_" + std::to_string(codeUnits) +
+                      "_" + std::to_string(boundaries) + (anchored ? "_a" : ""),
+                  {Binding{"Stash", Stash}, Binding{"Windows", Windows, FixedRate(), LookAhead(1)}},
+                  {Binding{"Filterable", Filterable}})
+    , mCodeUnits(codeUnits), mBoundaries(boundaries), mAnchored(anchored) {}
+protected:
+    void generatePabloMethod() override {
+        PabloBuilder pb(getEntryScope());
+        const std::vector<PabloAST *> stash = getInputStreamSet("Stash");
+        PabloAST * const windows = getInputStreamSet("Windows")[0];
+        PabloAST * const last = pb.createNot(pb.createLookahead(windows, 1));
+        PabloAST * const ends = pb.createAnd(windows, pb.createOr(last, stash[mCodeUnits + 1]));
+        std::vector<PabloAST *> streams(stash.begin(), stash.begin() + mCodeUnits);
+        streams.push_back(ends);
+        if (mAnchored) {
+            streams.push_back(stash[mCodeUnits]);
+            streams.push_back(stash[mCodeUnits + 1]);
+        }
+        for (unsigned i = mCodeUnits + 2; i < stash.size(); ++i) {
+            const bool lookbehind = i < (stash.size() - mBoundaries);
+            streams.push_back(lookbehind ? pb.createAnd(stash[i], pb.createNot(ends)) : stash[i]);
+        }
+        writeOutputStreamSet("Filterable", streams);
+    }
+private:
+    const unsigned mCodeUnits;
+    const unsigned mBoundaries;
+    const bool mAnchored;
+};
+
+// The streams of the backward pass, from the filtered streams of WindowStash
+// read in reverse order: the code units, the starts and the follows of the
+// windows reversed, where the Start and the End of the reversed RE hold (if
+// anchored), the ends of the lookbehinds and the boundaries.  A window begins
+// after the end of the one before it, so its follow is the position of that end
+// (or the position after the text, as in ReversedRegions).
+class ReversedWindows final : public pablo::PabloKernel {
+public:
+    ReversedWindows(LLVMTypeSystemInterface & ts, StreamSet * Stash, unsigned codeUnits, unsigned boundaries,
+                    bool anchored, StreamSet * Text)
+    : PabloKernel(ts, "ReversedWindows" + std::to_string(Stash->getNumElements()) + "_" + std::to_string(codeUnits) +
+                      "_" + std::to_string(boundaries) + (anchored ? "_a" : ""),
+                  {Binding{"Stash", Stash}}, {Binding{"Text", Text, FixedRate(), Add1()}})
+    , mCodeUnits(codeUnits), mBoundaries(boundaries), mAnchored(anchored) {}
+protected:
+    void generatePabloMethod() override {
+        PabloBuilder pb(getEntryScope());
+        std::vector<PabloAST *> stash = getInputStreamSet("Stash");
+        PabloAST * const atEnd = pb.createAtEOF(pb.createOnes());
+        PabloAST * const inText = pb.createNot(atEnd);
+        for (PabloAST * & s : stash) s = pb.createAnd(s, inText);
+        std::vector<PabloAST *> streams(stash.begin(), stash.begin() + mCodeUnits);
+        PabloAST * const ends = stash[mCodeUnits];
+        PabloAST * const starts = pb.createAdvance(ends, 1);
+        streams.push_back(starts);
+        // (The first end in this order, that of the position the text was
+        // extended by, is not the follow of a window: the follows are to be
+        // paired with the starts.)
+        PabloAST * const started = pb.createMatchStar(starts, pb.createOnes());
+        streams.push_back(pb.createOr(pb.createAnd(ends, started), atEnd));
+        unsigned next = mCodeUnits + 1;
+        if (mAnchored) {
+            streams.push_back(pb.createAdvance(stash[next + 1], 1));
+            streams.push_back(pb.createAdvance(stash[next], 1));
+            next += 2;
+        }
+        for (; next < stash.size(); ++next) {
+            const bool boundary = next >= (stash.size() - mBoundaries);
+            streams.push_back(boundary ? pb.createAdvance(stash[next], 1) : stash[next]);
+        }
+        writeOutputStreamSet("Text", streams);
+    }
+private:
+    const unsigned mCodeUnits;
+    const unsigned mBoundaries;
+    const bool mAnchored;
+};
+
+// The streams of the backward pass, from the stash of ReversalStash read in
+// reverse order, in the same order.  The region [s, f) of the text is, with
+// p' the position of p in the reversed text, [f' + 1, s' + 1): its start is one
+// after the follow reversed, and its follow one after the start reversed (for
+// the first region, the position after the reversed text, which is extended by
+// it).  The boundary between q - 1 and q, marked at q, is marked at the
+// reversed position of q - 1, which is one after that of q.
+class ReversedRegions final : public pablo::PabloKernel {
+public:
+    ReversedRegions(LLVMTypeSystemInterface & ts, StreamSet * Stash, unsigned codeUnits, unsigned boundaries, StreamSet * Text)
+    : PabloKernel(ts, "ReversedRegions" + std::to_string(Stash->getNumElements()) + "_" + std::to_string(codeUnits) +
+                      "_" + std::to_string(boundaries),
+                  {Binding{"Stash", Stash}}, {Binding{"Text", Text, FixedRate(), Add1()}})
+    , mCodeUnits(codeUnits), mBoundaries(boundaries) {}
+protected:
+    void generatePabloMethod() override {
+        PabloBuilder pb(getEntryScope());
+        std::vector<PabloAST *> streams = getInputStreamSet("Stash");
+        PabloAST * const inText = pb.createNot(pb.createAtEOF(pb.createOnes()));
+        for (PabloAST * & s : streams) s = pb.createAnd(s, inText);
+        PabloAST * const starts = streams[mCodeUnits];
+        streams[mCodeUnits] = pb.createAdvance(streams[mCodeUnits + 1], 1);
+        streams[mCodeUnits + 1] = pb.createAdvance(starts, 1);
+        for (unsigned i = streams.size() - mBoundaries; i < streams.size(); ++i) {
+            streams[i] = pb.createAdvance(streams[i], 1);
+        }
+        writeOutputStreamSet("Text", streams);
+    }
+private:
+    const unsigned mCodeUnits;
+    const unsigned mBoundaries;
+};
+}
+
+bool ReversalStages::needed(const PreparedRE & prepared) {
+    const RE_Plan plan = planRE(prepared);
+    if (!plan.feasible() || (plan.compiled == nullptr) || (plan.codeUnitAlphabet != &cc::Unicode)) return false;
+    ReversedLookaheadGatherer g(plan.lengthAlphabet, plan.codeUnitAlphabet);
+    g.inspectRE(plan.compiled);
+    return !g.mLookaheads.empty();
+}
+
+bool ReversalStages::selected(const PreparedRE & prepared, uint64_t textBytes) {
+    if (ReversalMethod == ReversalMethodMode::Region) return false;
+    return ((ReversalMethod == ReversalMethodMode::Whole) || withinMemory(textBytes)) && needed(prepared);
+}
+
+bool ReversalStages::withinMemory(uint64_t textBytes) {
+    // The text, the stash (at most a position for each byte, in the bits of
+    // a character and a few marks), its growth, and the results: up to 9.6
+    // bytes for each byte of the text, as measured.
+    constexpr uint64_t MemoryPerTextByte = 10;
+    const uint64_t limit = memoryLimit();
+    return (limit == 0) || (textBytes <= limit / MemoryPerTextByte);
+}
+
+uint64_t ReversalStages::memoryLimit() {
+    if (WholeTextReversalLimit != 0) return WholeTextReversalLimit;
+    const long pages = sysconf(_SC_PHYS_PAGES);
+    const long pageSize = sysconf(_SC_PAGESIZE);
+    if ((pages <= 0) || (pageSize <= 0)) return 0;
+    return static_cast<uint64_t>(pages) * static_cast<uint64_t>(pageSize) / 2;
+}
+
+void RE_PipelineBuilder::useReversalStages(const ReversalStages & stages) {
+    StreamSet * results = mPB.CreateStreamSet(stages.resultStreams(), 1);
+    mPB.CreateKernelCall<ReversedStashSource>(mPB.getInputScalar("lookaheads"), mPB.getInputScalar("positions"),
+                                              results, StashOrder::Reversed);
+    if (stages.mFiltered) {
+        StreamSet * const windows = mPB.CreateStreamSet(1, 1);
+        mPB.CreateKernelCall<MemorySourceKernel>(mPB.getInputScalar("windows"), mPB.getInputScalar("windowPositions"), windows);
+        StreamSet * const spread = mPB.CreateStreamSet(stages.resultStreams(), 1);
+        SpreadByMask(mPB, windows, results, spread);
+        results = spread;
+    }
+    mReversalStages = &stages;
+    mReversalResults = results;
+}
+
+StreamSet * RE_PipelineBuilder::reversalStash(const PreparedRE & prepared, ReversalStages & stages, StreamSet * & windows, bool endsOnly) {
+    usePrepared(prepared);
+    RE * re = prepared.re;
+    ensurePrepared(re);
+    mRE = applyModePasses(re, prepared.options.goal);
+    if ((mCtxt.mCodeUnitAlphabet != &cc::Unicode) || (mCtxt.mMatchStarts == nullptr) || (mCtxt.mMatchFollows == nullptr)) {
+        llvm::report_fatal_error("whole-text reversal requires full Unicode indexing and match regions");
+    }
+    ReversedLookaheadGatherer g(mCtxt.mLengthAlphabet, mCtxt.mCodeUnitAlphabet);
+    g.inspectRE(mRE);
+    RE_ModeOptions opts;
+    opts.goal = RE_Goal::MatchEnds;
+    opts.forceUnicodeIndexing = true;
+    std::vector<StreamSet *> streams{mCtxt.mCodeUnitStream, mCtxt.mMatchStarts, mCtxt.mMatchFollows};
+    std::vector<StreamSet *> boundaries;
+    std::vector<RE_Decision> decisions;
+    stages.mEncoding = codeUnitEncoding();
+    stages.mCodeUnits = mCtxt.mCodeUnitStream->getNumElements();
+    const std::vector<StreamSet *> masks = stashMasks(g.mLookaheads, endsOnly, stages);
+    windows = nullptr;
+    stages.mFiltered = !masks.empty();
+    for (const auto & lookahead : g.mLookaheads) {
+        ReversalStages::Body body;
+        body.name = lookahead.first;
+        RE * const named = nameForwardLookbehinds(lookahead.second, body.lookbehinds, stages.mFiltered);
+        body.reversed = prepareRE(reverse(named), opts);
+        if (stages.mFiltered && hasAnchorAnywhere(body.reversed.re)) stages.mAnchored = true;
+        for (StreamSet * lbEnds : forwardLookbehindEnds(body.lookbehinds)) streams.push_back(lbEnds);
+        stages.mLookbehinds += body.lookbehinds.size();
+        // The boundaries are those of the text (see reversedStarts).
+        for (const auto & b : boundaryProperties(body.reversed.re)) {
+            StreamSet * const forward = mPB.CreateStreamSet(1);
+            UnicodePropertyLogic(mPB, b.second, mCtxt.mCodeUnitStream, mCtxt.mIndexStream, forward);
+            boundaries.push_back(forward);
+            body.boundaries.push_back("\\b{" + b.first + "}");
+        }
+        stages.mBoundaries += body.boundaries.size();
+        RE_Decision d;
+        d.subject = "starts of the lookahead";
+        d.construct = lookahead.second;
+        d.strategy = "by whole-text reversal";
+        if (stages.mFiltered) d.strategy += (ReversalFilter == ReversalFilterMode::Regions) ? " (of regions)" : " (of windows)";
+        decisions.push_back(std::move(d));
+        stages.mBodies.push_back(std::move(body));
+    }
+    streams.insert(streams.end(), boundaries.begin(), boundaries.end());
+    if (PrintOptionIsSet(ShowPlan)) llvm::errs() << decisionReport(decisions);
+    StreamSet * const text = streamutils::Select(mPB, streams);
+    StreamSet * const stash = mPB.CreateStreamSet(text->getNumElements(), 1);
+    mPB.CreateKernelCall<ReversalStash>(text, stages.mCodeUnits, stages.mBoundaries, stash);
+    if (!stages.mFiltered) return stash;
+    windows = mPB.CreateStreamSet(1);
+    mPB.CreateKernelCall<StashWindows>(masks, windows);
+    StreamSet * const filterable = mPB.CreateStreamSet(stages.stashStreams());
+    mPB.CreateKernelCall<WindowStash>(stash, windows, stages.mCodeUnits, stages.mBoundaries, stages.mAnchored, filterable);
+    StreamSet * const filtered = mPB.CreateStreamSet(stages.stashStreams());
+    FilterByMask(mPB, windows, filterable, filtered);
+    if (LLVM_UNLIKELY(codegen::EnableIllustrator)) {
+        mPB.captureBitstream("stashWindows", windows);
+    }
+    return filtered;
+}
+
+std::vector<StreamSet *> RE_PipelineBuilder::stashMasks(const std::map<std::string, RE *> & lookaheads, bool endsOnly,
+                                                        ReversalStages & stages) {
+    if (ReversalFilter == ReversalFilterMode::None) return {};
+    RE_ModeOptions opts;
+    opts.goal = RE_Goal::MatchEnds;
+    opts.forceUnicodeIndexing = true;
+    // (As for reversedStarts: the lookbehinds must all be matched forward.)
+    std::map<std::string, bool> before;
+    for (const auto & lookahead : lookaheads) {
+        if (hasReference(lookahead.second)) return {};
+        // (The anchors of the lookaheads of the backward pass that are matched
+        // by reversal in turn are the edges of its regions: not windows.)
+        std::vector<std::pair<Name *, Assertion *>> some;
+        if (ReversalStages::needed(prepareRE(reverse(nameForwardLookbehinds(lookahead.second, some)), opts))) return {};
+        std::vector<std::pair<Name *, Assertion *>> lookbehinds;
+        RE * const named = nameForwardLookbehinds(lookahead.second, lookbehinds, true);
+        LookbehindFinder finder;
+        finder.inspectRE(named);
+        if (finder.mFound || !checkPreconditions(prepareRE(reverse(named), opts), &cc::Unicode).empty()) return {};
+        // (A boundary before the first position tested is marked at that
+        // position in the stash, see ReversedWindows.)
+        before.emplace(lookahead.first, !lookbehinds.empty());
+    }
+    mStashing = true;
+    if (endsOnly) mTestingRE = mRE;
+    std::vector<StreamSet *> masks;
+    for (const auto & lookahead : lookaheads) {
+        bool regions = false;
+        Name * const name = makeName(lookahead.first, makeAssertion(lookahead.second, Assertion::Kind::LookAhead,
+                                                                    Assertion::Sense::Positive));
+        StreamSet * const mask = reversalMask(name, reversalBarriers(lookahead.second), before[lookahead.first], regions);
+        if (mask == nullptr) {
+            masks.clear();
+            break;
+        }
+        masks.push_back(mask);
+        if (regions) break;     // (the same for all of them)
+    }
+    if (!masks.empty() && !mFilteredLookaheads.empty()) stages.mTestingRE = Printer_RE::PrintRE(mRE);
+    mFilteredLookaheads.clear();
+    mTestingRE = nullptr;
+    mStashing = false;
+    return masks;
+}
+
+unsigned ReversalStages::stashStreams() const {
+    const unsigned marks = mFiltered ? (mAnchored ? 3 : 1) : 2;
+    return mCodeUnits + marks + mLookbehinds + mBoundaries;
+}
+
+void ReversalStages::compile(BaseDriver & driver) {
+    // The lookaheads of the reversed REs that are matched by reversal in turn:
+    // by stages of the backward pass (a text like any other), which its
+    // pipeline then reads the results of.
+    std::vector<RE *> nested;
+    for (const Body & body : mBodies) if (needed(body.reversed)) nested.push_back(body.reversed.re);
+    if (nested.empty()) {
+        auto P = CreatePipeline(driver, Input<const uint8_t *>{"stash"}, Input<size_t>{"stashPositions"},
+                                Input<StashBuffer &>{"results"});
+        backwardPipeline(P);
+        mBackward = P.compile();
+        return;
+    }
+    mNested = std::make_unique<ReversalStages>();
+    {
+        auto P = CreatePipeline(driver, Input<const uint8_t *>{"stash"}, Input<size_t>{"stashPositions"},
+                                Input<StashBuffer &>{"nestedStash"}, Input<StashBuffer &>{"nestedWindows"});
+        const std::vector<RE_context> contexts = backwardContexts(P);
+        RE_context context = contexts.front();
+        PreparedRE all = mBodies.front().reversed;
+        all.re = (nested.size() == 1) ? nested.front() : makeAlt(nested.begin(), nested.end());
+        std::set<std::string> names;
+        context.externals.clear();
+        for (const RE_context & c : contexts) {
+            for (const auto & e : c.externals) if (names.insert(e.first).second) context.externals.push_back(e);
+        }
+        RE_PipelineBuilder forward(P, context);
+        StreamSet * windows = nullptr;
+        StreamSet * const stash = forward.reversalStash(all, *mNested, windows, nested.size() == 1);
+        P.CreateKernelCall<StashSink>(P.getInputScalar("nestedStash"), stash);
+        if (windows) P.CreateKernelCall<StashSink>(P.getInputScalar("nestedWindows"), windows);
+        mNestedForward = P.compile();
+    }
+    mNested->compile(driver);
+    auto P = CreatePipeline(driver, Input<const uint8_t *>{"stash"}, Input<size_t>{"stashPositions"},
+                            Input<StashBuffer &>{"results"}, Input<const uint8_t *>{"lookaheads"}, Input<size_t>{"positions"},
+                            Input<const uint8_t *>{"windows"}, Input<size_t>{"windowPositions"});
+    backwardPipeline(P);
+    mStagedBackward = P.compile();
+}
+
+// The text of the backward pass, from the stash, and its regions, with the
+// externals of each of the reversed REs.
+std::vector<RE_context> ReversalStages::backwardContexts(PipelineBuilder & P) const {
+    StreamSet * const reversed = P.CreateStreamSet(stashStreams(), 1);
+    P.CreateKernelCall<ReversedStashSource>(P.getInputScalar("stash"), P.getInputScalar("stashPositions"), reversed, StashOrder::Text);
+    StreamSet * const text = P.CreateStreamSet(stashStreams() + (mFiltered ? 1 : 0), 1);
+    if (mFiltered) {
+        P.CreateKernelCall<ReversedWindows>(reversed, mCodeUnits, mBoundaries, mAnchored, text);
+    } else {
+        P.CreateKernelCall<ReversedRegions>(reversed, mCodeUnits, mBoundaries, text);
+    }
+    auto part = [&](unsigned first, unsigned count) {
+        std::vector<uint32_t> indices;
+        for (unsigned i = 0; i < count; ++i) indices.push_back(first + i);
+        return streamutils::Select(P, text, indices);
+    };
+    StreamSet * const codeUnits = part(0, mCodeUnits);
+    StreamSet * const starts = part(mCodeUnits, 1);
+    StreamSet * const follows = part(mCodeUnits + 1, 1);
+    if (LLVM_UNLIKELY(codegen::EnableIllustrator)) {
+        P.captureBitstream("reversedRegionStarts", starts);
+        P.captureBitstream("reversedRegionFollows", follows);
+    }
+    // (The anchors are those of the text, not of its windows.)
+    StreamSet * const reversedStart = mAnchored ? part(mCodeUnits + 2, 1) : nullptr;
+    StreamSet * const reversedEnd = mAnchored ? part(mCodeUnits + 3, 1) : nullptr;
+    unsigned nextLookbehind = mCodeUnits + (mAnchored ? 4 : 2);
+    unsigned nextBoundary = nextLookbehind + mLookbehinds;
+    std::vector<RE_context> contexts;
+    for (const Body & body : mBodies) {
+        RE_context context{mEncoding, codeUnits, starts, follows};
+        for (const auto & lb : body.lookbehinds) {
+            context.externals.emplace_back(lb.first->getFullName(),
+                                           ExternalStream{ExternalStreamKind::StartIndexed, 1,
+                                                          getLengthRange(lb.second->getAsserted(), &cc::Unicode),
+                                                          part(nextLookbehind++, 1),
+                                                          lb.second->getSense() == Assertion::Sense::Negative});
+        }
+        for (const auto & name : body.boundaries) {
+            context.externals.emplace_back(name, ExternalStream{ExternalStreamKind::ZeroWidth, 1, {0, 0}, part(nextBoundary++, 1)});
+        }
+        if (mFiltered) {
+            ReversedAnchorNamer anchors;
+            anchors.transformRE(body.reversed.re);
+            if (anchors.mStart) {
+                context.externals.emplace_back(ReversedStartName, ExternalStream{ExternalStreamKind::ZeroWidth, 1, {0, 0}, reversedStart});
+            }
+            if (anchors.mEnd) {
+                context.externals.emplace_back(ReversedEndName, ExternalStream{ExternalStreamKind::ZeroWidth, 1, {0, 0}, reversedEnd});
+            }
+        }
+        contexts.push_back(context);
+    }
+    return contexts;
+}
+
+void ReversalStages::backwardPipeline(PipelineBuilder & P) const {
+    const std::vector<RE_context> contexts = backwardContexts(P);
+    std::vector<StreamSet *> results;
+    // (The results of the nested stages have one source.)
+    StreamSet * nestedResults = nullptr;
+    for (size_t i = 0; i < mBodies.size(); ++i) {
+        const Body & body = mBodies[i];
+        PreparedRE backwardRE = body.reversed;
+        if (mFiltered) {
+            ReversedAnchorNamer anchors;
+            backwardRE.re = anchors.transformRE(backwardRE.re);
+        }
+        RE_PipelineBuilder backward(P, contexts[i]);
+        if (mNested && needed(body.reversed)) {
+            if (nestedResults) {
+                backward.mReversalStages = mNested.get();
+                backward.mReversalResults = nestedResults;
+            } else {
+                backward.useReversalStages(*mNested);
+                nestedResults = backward.mReversalResults;
+            }
+        }
+        StreamSet * ends = P.CreateStreamSet(1);
+        backward.matchSearchPipeline(backwardRE, ends);
+        if (const unsigned offset = body.reversed.grepOffset()) {
+            StreamSet * const shifted = P.CreateStreamSet(1);
+            P.CreateKernelCall<ShiftBack>(ends, shifted, offset);
+            ends = shifted;
+        }
+        if (LLVM_UNLIKELY(codegen::EnableIllustrator)) {
+            P.captureBitstream("reversedEnds", ends);
+        }
+        results.push_back(ends);
+    }
+    P.CreateKernelCall<StashSink>(P.getInputScalar("results"), (results.size() == 1) ? results[0] : streamutils::Select(P, results));
+}
+
+size_t ReversalStages::run(StashBuffer & stash, StashBuffer & results) const {
+    const size_t positions = stash.positions();
+    if (positions == 0) return 0;
+    if (mNested) {
+        ReversalResults nested;
+        StashBuffer nestedStash(memoryLimit());
+        mNestedForward(stash.data(), positions, nestedStash, nested.windows);
+        nested.positions = mNested->run(nestedStash, nested.lookaheads);
+        mStagedBackward(stash.data(), positions, results, nested.lookaheads.data(), nested.positions,
+                        nested.mask(), nested.windows.positions());
+    } else {
+        mBackward(stash.data(), positions, results);
+    }
+    // (The main pipeline reads as many blocks as the stash had.)
+    if (results.positions() < positions) {
+        llvm::report_fatal_error("whole-text reversal: the backward pass is shorter than the text");
+    }
+    stash.release();
+    return positions;
 }
 
 void RE_PipelineBuilder::compileStarts(const std::vector<MatchStartsAlternative> & plan, StreamSet * starts) {
@@ -6176,16 +7004,12 @@ static RE * rejoinRepetitionStars(RE * re) {
 // occurrences, an unbounded reach back, found by region reversal in the
 // positions of the occurrences (see filteredMatchStreams): only if reversal
 // is allowed.
-static bool planFilteredRepetitionSpans(RE * re, const cc::Alphabet * codeUnitAlphabet, bool reversal,
+static bool planFilteredRepetitionSpans(RE * re, const cc::Alphabet * codeUnitAlphabet,
                                         SpanPlan & plan, std::string & why) {
     const EndsPlan ends = planEnds(rejoinRepetitionStars(re), codeUnitAlphabet);
     if (ends.rep == nullptr) {
         why = "no filtered repetition";
         if (!ends.notFiltered.empty()) why += " (" + ends.notFiltered.front().second + ")";
-        return false;
-    }
-    if ((ends.rep->getUB() == Rep::UNBOUNDED_REP) && !reversal) {
-        why = "the repetition is unbounded, and its matches would need region reversal (not allowed)";
         return false;
     }
     LengthClasses startClasses;
@@ -6231,8 +7055,7 @@ static void filteredRepetitionParts(const SpanPlan & plan, const cc::Alphabet * 
     if (plan.ends.rep->getUB() == Rep::UNBOUNDED_REP) {
         RE_Decision d;
         d.subject = "occurrences reaching a last";
-        d.strategy = "by region reversal in the positions of the occurrences";
-        d.note = "regions of at most " + std::to_string(ReverseRegionLimit) + " occurrences";
+        d.strategy = "by the lookahead of a star in the positions of the occurrences";
         parts.push_back(d);
     }
     for (const auto & c : plan.classes) {
@@ -6253,7 +7076,7 @@ static LookaheadPlan planLookahead(Name * n, const cc::Alphabet * lengthAlphabet
         auto filtered = std::make_shared<SpanPlan>();
         filtered->re = plan.asserted;
         std::string why;
-        if (planFilteredRepetitionSpans(plan.asserted, codeUnitAlphabet, true, *filtered, why)) {
+        if (planFilteredRepetitionSpans(plan.asserted, codeUnitAlphabet, *filtered, why)) {
             plan.strategy = LookaheadStrategy::FilteredRepetition;
             plan.filtered = filtered;
         } else {
@@ -6403,7 +7226,7 @@ static SpanPlan planSpan(RE * re, const cc::Alphabet * lengthAlphabet, const cc:
             SpanPlan filtered;
             filtered.re = re;
             std::string why;
-            if (planFilteredRepetitionSpans(re, codeUnitAlphabet, reversal, filtered, why)) {
+            if (planFilteredRepetitionSpans(re, codeUnitAlphabet, filtered, why)) {
                 filtered.rejected.push_back("a unique prefix: " + Printer_RE::PrintRE(prefix) +
                                             " is of variable length in code units (partial spans)");
                 return filtered;
@@ -6447,18 +7270,18 @@ static SpanPlan planSpan(RE * re, const cc::Alphabet * lengthAlphabet, const cc:
         // (A filtered repetition by region reversal is tried after a leading
         // star, which needs none.)
         SpanPlan filtered = plan;
-        const bool isFiltered = planFilteredRepetitionSpans(re, codeUnitAlphabet, reversal, filtered, why);
-        const bool byReversal = isFiltered && (filtered.ends.rep->getUB() == Rep::UNBOUNDED_REP);
-        if (isFiltered && !byReversal) return filtered;
+        const bool isFiltered = planFilteredRepetitionSpans(re, codeUnitAlphabet, filtered, why);
+        const bool unbounded = isFiltered && (filtered.ends.rep->getUB() == Rep::UNBOUNDED_REP);
+        if (isFiltered && !unbounded) return filtered;
         if (!isFiltered) plan.rejected.push_back("a filtered repetition: " + why);
         if (planPrefixBeforeSuffixSpans(re, codeUnitAlphabet, indexed, plan, why, false)) return plan;
         plan.rejected.push_back("a prefix unique before the suffix: " + why);
         if (leadingStarSpans(re, lengthAlphabet, codeUnitAlphabet, reversal, plan, why)) {
-            if (byReversal) plan.rejected.push_back("a filtered repetition: tried after a leading star (unbounded, by region reversal)");
+            if (unbounded) plan.rejected.push_back("a filtered repetition: tried after a leading star (unbounded)");
             return plan;
         }
         plan.rejected.push_back("a leading star: " + why);
-        if (byReversal) {
+        if (unbounded) {
             filtered.rejected = plan.rejected;
             return filtered;
         }
@@ -6514,7 +7337,7 @@ static SpanPlan planMatchSpans(RE * re, RE * unnamed, const cc::Alphabet * lengt
         SpanPlan filtered;
         filtered.re = re;
         std::string why;
-        if (planFilteredRepetitionSpans(re, codeUnitAlphabet, reversal, filtered, why)) {
+        if (planFilteredRepetitionSpans(re, codeUnitAlphabet, filtered, why)) {
             filtered.rejected = plan.rejected;
             filtered.rejected.push_back("factored for spans: partial spans");
             return filtered;
@@ -6702,8 +7525,11 @@ struct UnicodeLookaheadNamer final : public NameIntroduction {
 // refers to the end of the text, which the reversed regions need for its
 // matches at their ends, see matchStartsPipeline).
 struct ForwardLookbehindNamer final : public NameIntroduction {
-    ForwardLookbehindNamer() : NameIntroduction("ForwardLookbehindNamer") {}
+    // all: also those whose lookaheads have a forward strategy, for a text
+    // reversed in part, which may not have the characters before it.
+    ForwardLookbehindNamer(bool all) : NameIntroduction("ForwardLookbehindNamer"), mAll(all) {}
     RE * transformAssertion(Assertion * a) override;
+    const bool mAll;
     std::vector<std::pair<Name *, Assertion *>> mLookbehinds;
 };
 
@@ -6712,7 +7538,7 @@ RE * ForwardLookbehindNamer::transformAssertion(Assertion * a) {
         RE * const asserted = a->getAsserted();
         RE * const lookahead = makeAssertion(reverse(asserted), Assertion::Kind::LookAhead, a->getSense());
         if ((getLengthRange(asserted, &cc::Unicode).first > 0) && !hasEndAnchorAnywhere(asserted) &&
-            !forwardFailures(lookahead, &cc::Unicode, &cc::Unicode).empty() &&
+            (mAll || !forwardFailures(lookahead, &cc::Unicode, &cc::Unicode).empty()) &&
             forwardFailures(asserted, &cc::Unicode, &cc::Unicode).empty()) {
             const std::string name = ForwardLookbehindPrefix + kernel::Kernel::getStringHash(Printer_RE::PrintRE(a));
             const bool named = mNameMap.count(name) != 0;
@@ -6726,8 +7552,8 @@ RE * ForwardLookbehindNamer::transformAssertion(Assertion * a) {
 
 // The RE with the lookbehinds matched forward named (see
 // ForwardLookbehindNamer), and these lookbehinds.
-RE * nameForwardLookbehinds(RE * re, std::vector<std::pair<Name *, Assertion *>> & lookbehinds) {
-    ForwardLookbehindNamer namer;
+RE * nameForwardLookbehinds(RE * re, std::vector<std::pair<Name *, Assertion *>> & lookbehinds, bool all) {
+    ForwardLookbehindNamer namer(all);
     RE * const named = namer.transformRE(re);
     lookbehinds = std::move(namer.mLookbehinds);
     return named;
@@ -6760,6 +7586,8 @@ struct ModeTransformation {
 
     const cc::Alphabet * const mLengthAlphabet;
     const cc::Alphabet * const mCodeUnitAlphabet;
+    // The RE with its hard lookaheads named (see relaxLookaheads).
+    RE * mNamed = nullptr;
     // The RE before the transformations, and whether the starts of its
     // matches (the MatchStarts goal) are found by reversal (see failures).
     RE * mSource = nullptr;
@@ -6801,6 +7629,7 @@ RE * ModeTransformation::transform(RE * re, RE_Goal goal) {
         re = RLA.transformRE(re);
         mLookaheadsNotReversed = std::move(RLA.mNotReversed);
     }
+    mNamed = re;
     RE * xfrmedRE = expandPermutes(re);
     xfrmedRE = regular_expression_passes(xfrmedRE, mLengthAlphabet, goal);
     xfrmedRE = PE.transformRE(xfrmedRE);
@@ -7182,65 +8011,100 @@ unsigned captureWalkLookahead(const re::CaptureWalk & walk) {
     return la;
 }
 
-// The streams of the walk back from the ends of the selected matches (see
-// re::CaptureWalk::backSteps), to be reversed (see RE_PipelineBuilder::
-// captureBoundaries), over Unicode code units (Basis): the last characters
-// of the selected matches, the positions covered by them, and the class of
-// each run of the walk.
-class BackwardWalkStreams final : public pablo::PabloKernel {
+// The class of each run of the walk back from the ends of the selected matches
+// (see re::CaptureWalk::backSteps), over Unicode code units (Basis).
+class BackwardWalkClasses final : public pablo::PabloKernel {
 public:
-    BackwardWalkStreams(LLVMTypeSystemInterface & ts, const re::CaptureWalk & walk, StreamSet * Basis,
-                        StreamSet * Ends, StreamSet * Covered, StreamSet * Streams)
-    : PabloKernel(ts, "BackwardWalkStreams_" + std::to_string(Basis->getNumElements()) + "_" +
+    BackwardWalkClasses(LLVMTypeSystemInterface & ts, const re::CaptureWalk & walk, StreamSet * Basis, StreamSet * Classes)
+    : PabloKernel(ts, "BackwardWalkClasses_" + std::to_string(Basis->getNumElements()) + "_" +
                       getStringHash(walkStepsSignature(walk.backSteps)),
-                  {Binding{"Basis", Basis}, Binding{"Ends", Ends}, Binding{"Covered", Covered}},
-                  {Binding{"Streams", Streams}}),
+                  {Binding{"Basis", Basis}}, {Binding{"Classes", Classes}}),
       mSteps(walk.backSteps) {}
 protected:
     void generatePabloMethod() override {
         PabloBuilder pb(getEntryScope());
         cc::Parabix_CC_Compiler_Builder ccc(getInputStreamSet("Basis"));
-        PabloAST * const covered = getInputStreamSet("Covered")[0];
-        std::vector<PabloAST *> streams{pb.createAnd(getInputStreamSet("Ends")[0], covered), covered};
+        std::vector<PabloAST *> classes;
         for (const re::CaptureWalk::Step & step : mSteps) {
-            if (step.run) streams.push_back(ccc.compileCC(step.run, pb));
+            if (step.run) classes.push_back(ccc.compileCC(step.run, pb));
         }
-        writeOutputStreamSet("Streams", streams);
+        writeOutputStreamSet("Classes", classes);
     }
 private:
     const std::vector<re::CaptureWalk::Step> mSteps;
 };
 
-// The walk back from the ends of the selected matches, as a forward walk in
-// the reversed regions (Reversed: the streams of BackwardWalkStreams,
-// reversed), from their last characters: the cursor after each prefix of
-// the steps (Cursors, one stream more than the steps).  After k characters,
-// the cursor is at the reversed position of the character before the
-// boundary k characters back from the follow of the match.
-class BackwardWalk final : public pablo::PabloKernel {
+// A part of the walk back from the ends of the selected matches (see
+// RE_PipelineBuilder::backwardWalk): steps of fixed lengths, up to a run of a
+// class or the end of the walk.  The cursor of each match is at first at A and
+// B (the ends of the matches, and the positions covered by the selected ones),
+// or, after a run, at A or B (the cursors moved over it, and those not in it).
+// Cursors: the cursor before the steps and after each.  Then, with a run of
+// the class of stream run of Classes: the cursors on the class (Moved), those
+// not on it (Stay), and the index along which the former are shifted back to
+// the character before the run: the positions not of the class, and the
+// cursors.  (There is such a character in the match, not of the class, as the
+// run is maximal and the items before it are not nullable; and the match has no
+// other cursor, so it is the index position before that of the cursor.)
+class BackwardWalkPart final : public pablo::PabloKernel {
 public:
-    BackwardWalk(LLVMTypeSystemInterface & ts, const re::CaptureWalk & walk, StreamSet * Reversed, StreamSet * Cursors)
-    : PabloKernel(ts, "BackwardWalk_" + getStringHash(walkStepsSignature(walk.backSteps)),
-                  {Binding{"Reversed", Reversed}}, {Binding{"Cursors", Cursors}}),
-      mSteps(walk.backSteps) {}
+    BackwardWalkPart(LLVMTypeSystemInterface & ts, bool first, const std::vector<unsigned> & lengths,
+                     StreamSet * A, StreamSet * B, StreamSet * Cursors)
+    : PabloKernel(ts, name(first, lengths),
+                  {Binding{"A", A, FixedRate(1), LookAhead(total(lengths))},
+                   Binding{"B", B, FixedRate(1), LookAhead(total(lengths))}},
+                  {Binding{"Cursors", Cursors}}),
+      mFirst(first), mLengths(lengths) {}
+    BackwardWalkPart(LLVMTypeSystemInterface & ts, bool first, const std::vector<unsigned> & lengths,
+                     StreamSet * A, StreamSet * B, StreamSet * Cursors, unsigned run, StreamSet * Classes,
+                     StreamSet * Index, StreamSet * Moved, StreamSet * Stay)
+    : PabloKernel(ts, name(first, lengths) + "_r" + std::to_string(run) + "of" + std::to_string(Classes->getNumElements()),
+                  {Binding{"A", A, FixedRate(1), LookAhead(total(lengths))},
+                   Binding{"B", B, FixedRate(1), LookAhead(total(lengths))},
+                   Binding{"Classes", Classes}},
+                  {Binding{"Cursors", Cursors}, Binding{"Index", Index}, Binding{"Moved", Moved}, Binding{"Stay", Stay}}),
+      mFirst(first), mLengths(lengths), mHasRun(true), mRun(run) {}
 protected:
+    static unsigned total(const std::vector<unsigned> & lengths) {
+        unsigned n = 0;
+        for (const unsigned l : lengths) n += l;
+        return n;
+    }
+    static std::string name(bool first, const std::vector<unsigned> & lengths) {
+        std::string s = first ? "BackwardWalkPart_first" : "BackwardWalkPart";
+        for (const unsigned l : lengths) s += "_" + std::to_string(l);
+        return s;
+    }
     void generatePabloMethod() override {
         PabloBuilder pb(getEntryScope());
-        const std::vector<PabloAST *> reversed = getInputStreamSet("Reversed");
-        PabloAST * const covered = reversed[1];
-        std::vector<PabloAST *> at{reversed[0]};
-        unsigned run = 2;
-        for (const re::CaptureWalk::Step & step : mSteps) {
-            if (step.run) {
-                at.push_back(pb.createScanThru(at.back(), pb.createAnd(reversed[run++], covered)));
-            } else {
-                at.push_back(pb.createAdvance(at.back(), step.length));
-            }
+        PabloAST * const A = getInputStreamSet("A")[0];
+        PabloAST * const B = getInputStreamSet("B")[0];
+        auto cursorAt = [&](unsigned back) -> PabloAST * {
+            PabloAST * const a = back ? pb.createLookahead(A, back) : A;
+            PabloAST * const b = back ? pb.createLookahead(B, back) : B;
+            return mFirst ? pb.createAnd(a, b) : pb.createOr(a, b);
+        };
+        unsigned back = 0;
+        std::vector<PabloAST *> cursors{cursorAt(0)};
+        for (const unsigned l : mLengths) {
+            back += l;
+            cursors.push_back(cursorAt(back));
         }
-        writeOutputStreamSet("Cursors", at);
+        writeOutputStreamSet("Cursors", cursors);
+        if (mHasRun) {
+            PabloAST * const X = getInputStreamSet("Classes")[mRun];
+            PabloAST * const cursor = cursors.back();
+            PabloAST * const notX = pb.createNot(X);
+            writeOutputStreamSet("Index", std::vector<PabloAST *>{pb.createOr(notX, cursor)});
+            writeOutputStreamSet("Moved", std::vector<PabloAST *>{pb.createAnd(cursor, X)});
+            writeOutputStreamSet("Stay", std::vector<PabloAST *>{pb.createAnd(cursor, notX)});
+        }
     }
 private:
-    const std::vector<re::CaptureWalk::Step> mSteps;
+    const bool mFirst;
+    const std::vector<unsigned> mLengths;
+    const bool mHasRun = false;
+    const unsigned mRun = 0;
 };
 
 // The characters of UTF-8 code units (Basis), at their first code units
@@ -7275,8 +8139,9 @@ protected:
 // over Unicode code units (Basis): for each capture, its start and its follow
 // (Marks, two streams per capture).  Starts: the selected starts; Ends: the
 // ends of the matches, of which those of the selected ones are Covered;
-// Backward: the cursors of the walk back (see BackwardWalk) reversed back, at
-// the characters before the boundaries, if the walk has backward boundaries.
+// Backward: the cursors of the walk back (see RE_PipelineBuilder::
+// backwardWalk), at the characters before the boundaries, if the walk has
+// backward boundaries.
 // With classes, Basis is instead the class of each run of the walk's steps,
 // in order (on UTF-8 code units, at the characters: see RE_PipelineBuilder::
 // captureBoundaries).
@@ -8334,8 +9199,7 @@ static void planWalk(const PreparedSearchReplace & sr, SearchReplacePlan & plan)
         plan.walked = true;
         return;
     }
-    plan.walked = planCaptureWalk(sr.search.re, plan.names, plan.walk, plan.walkConstruct, plan.walkReason,
-                                  sr.search.options.reversal);
+    plan.walked = planCaptureWalk(sr.search.re, plan.names, plan.walk, plan.walkConstruct, plan.walkReason);
 }
 
 // Whether the references of a plan may be assembled by rearranging the
@@ -8449,12 +9313,10 @@ std::string referencesStrategy(const PreparedSearchReplace & sr) {
 }
 
 // Whether the references of a search and replace prepared on UTF-8 code units
-// are made there: captures found by a forward walk (see RE_PipelineBuilder::
-// captureBoundaries), and not moved back by rotation (which moves characters:
+// are made there (see RE_PipelineBuilder::captureBoundaries): not those moved back by rotation (which moves characters:
 // full Unicode indexing; the plan on UTF-8 code units would sort them).
 bool utf8References(const PreparedSearchReplace & sr) {
     const SearchReplacePlan plan = planSearchReplace(sr);
-    if (plan.walked && plan.walk.hasBackward()) return false;
     return !plan.rotationsOnUTF8;
 }
 
@@ -8484,7 +9346,7 @@ static std::vector<RE_Decision> searchReplaceDecisions(const SearchReplacePlan &
     }
     const re::CaptureWalk & walk = plan.walk;
     if (!plan.names.empty()) {
-        w.strategy = walk.hasBackward() ? "forward and backward (by reversal)" : "forward";
+        w.strategy = walk.hasBackward() ? "forward and backward" : "forward";
         auto steps = [](const std::vector<re::CaptureWalk::Step> & s) {
             std::string text;
             for (const re::CaptureWalk::Step & step : s) {
@@ -8572,11 +9434,6 @@ std::vector<PreconditionFailure> searchReplaceFailures(const PreparedSearchRepla
             failures.push_back(PreconditionFailure{goal, plan.walkConstruct, plan.walkReason});
         } else if (!plan.rotated && !plan.sorted && !plan.rearranged) {
             failures.push_back(PreconditionFailure{goal, sr.replacement, plan.rotationReason});
-        }
-        if ((sr.search.mode.indexAlphabet != &cc::Unicode) && plan.walked && plan.walk.hasBackward()) {
-            failures.push_back(PreconditionFailure{goal, sr.replacement,
-                               "references to captures found by a walk back from the end of the match require full "
-                               "Unicode indexing (see prepareSearchReplace)"});
         }
     }
     return failures;
@@ -8694,18 +9551,59 @@ RE_PipelineBuilder::SelectedMatches RE_PipelineBuilder::selectMatches(const Prep
     return m;
 }
 
-StreamSet * RE_PipelineBuilder::captureBoundaries(const re::CaptureWalk & walk, const SelectedMatches & m, RE * search) {
+// The boundaries found by the walk back from the ends of the matches: the
+// cursor of the walk in each selected match, from its last character, before
+// the steps and after each (a stream each).  After k characters, it is at the
+// character before the boundary k characters back from the follow of the match
+// (a character of the match, as the items before a backward boundary are not
+// nullable).  A step over a run of a class shifts it back by one position of an
+// index (see BackwardWalkPart), so a run may have any length.  Ends, Covered,
+// Classes: over the characters.
+StreamSet * RE_PipelineBuilder::backwardWalk(const re::CaptureWalk & walk, StreamSet * ends, StreamSet * covered,
+                                             StreamSet * classes) {
+    // (The steps after the last boundary found are not made.)
+    unsigned last = 0;
+    for (const re::CaptureWalk::CaptureBoundaries & c : walk.captures) {
+        if (c.start.backward) last = std::max(last, c.start.at);
+        if (c.follow.backward) last = std::max(last, c.follow.at);
+    }
+    std::vector<StreamSet *> parts;
+    StreamSet * A = ends;
+    StreamSet * B = covered;
+    unsigned run = 0;
+    for (unsigned i = 0; ; i++) {
+        const bool first = (run == 0);
+        std::vector<unsigned> lengths;
+        for (; (i < last) && !walk.backSteps[i].run; i++) lengths.push_back(walk.backSteps[i].length);
+        StreamSet * const cursors = mPB.CreateStreamSet(lengths.size() + 1);
+        parts.push_back(cursors);
+        if (i == last) {
+            mPB.CreateKernelCall<BackwardWalkPart>(first, lengths, A, B, cursors);
+            break;
+        }
+        StreamSet * const index = mPB.CreateStreamSet(1);
+        StreamSet * const moved = mPB.CreateStreamSet(1);
+        StreamSet * const stay = mPB.CreateStreamSet(1);
+        mPB.CreateKernelCall<BackwardWalkPart>(first, lengths, A, B, cursors, run++, classes, index, moved, stay);
+        A = mPB.CreateStreamSet(1);
+        mPB.CreateKernelCall<IndexedShiftBack>(index, moved, A);
+        B = stay;
+    }
+    StreamSet * const cursors = (parts.size() == 1) ? parts[0] : streamutils::Select(mPB, parts);
+    if (LLVM_UNLIKELY(codegen::EnableIllustrator)) {
+        mPB.captureBixNum("srBackwardCursors", cursors);
+    }
+    return cursors;
+}
+
+StreamSet * RE_PipelineBuilder::captureBoundaries(const re::CaptureWalk & walk, const SelectedMatches & m) {
     // On UTF-8 code units (byte mode or the UTF-8 indexed mode): the walk
     // over the characters, at their first code units (the starts of the
     // selected matches are first code units, their ends last code units:
     // moved to the first code units of their characters), with the classes of
     // its runs at the first code units of their characters; the boundaries
-    // spread back to the first code units.  A forward walk only (see
-    // utf8References).
+    // spread back to the first code units.
     if ((mCtxt.mCodeUnitAlphabet == &cc::UTF8) && (mCtxt.mMultiplexed == nullptr)) {
-        if (walk.hasBackward()) {
-            llvm::report_fatal_error("the boundaries of captures by a walk back on UTF-8 code units require full Unicode indexing");
-        }
         StreamSet * const basis = codeUnitBasis();
         StreamSet * const firsts = mPB.CreateStreamSet(1);
         StreamSet * const endFirsts = mPB.CreateStreamSet(1);
@@ -8715,18 +9613,21 @@ StreamSet * RE_PipelineBuilder::captureBoundaries(const re::CaptureWalk & walk, 
             FilterByMask(mPB, firsts, s, c);
             return c;
         };
-        std::vector<re::CC *> runs;
-        for (const re::CaptureWalk::Step & step : walk.steps) if (step.run) runs.push_back(step.run);
         StreamSet * const starts = atCharacters(m.selected);
-        StreamSet * classes = starts;      // (unused without runs)
-        if (!runs.empty()) {
+        StreamSet * const ends = atCharacters(endFirsts);
+        StreamSet * const covered = atCharacters(m.covered);
+        auto runClasses = [&](const std::vector<re::CaptureWalk::Step> & steps) {
+            std::vector<re::CC *> runs;
+            for (const re::CaptureWalk::Step & step : steps) if (step.run) runs.push_back(step.run);
+            if (runs.empty()) return starts;      // (unused without runs)
             StreamSet * const codeUnitClasses = mPB.CreateStreamSet(runs.size());
             mPB.CreateKernelCall<CharClassesKernel>(runs, basis, codeUnitClasses, pablo::BitMovementMode::LookAhead);
-            classes = atCharacters(codeUnitClasses);
-        }
+            return atCharacters(codeUnitClasses);
+        };
+        StreamSet * const classes = runClasses(walk.steps);
+        StreamSet * const backward = walk.hasBackward() ? backwardWalk(walk, ends, covered, runClasses(walk.backSteps)) : nullptr;
         StreamSet * const charMarks = mPB.CreateStreamSet(2 * walk.captures.size());
-        mPB.CreateKernelCall<CaptureBoundaries>(walk, classes, starts, atCharacters(endFirsts), atCharacters(m.covered),
-                                                nullptr, charMarks, true);
+        mPB.CreateKernelCall<CaptureBoundaries>(walk, classes, starts, ends, covered, backward, charMarks, true);
         StreamSet * const marks = mPB.CreateStreamSet(2 * walk.captures.size());
         SpreadByMask(mPB, firsts, charMarks, marks);
         return marks;
@@ -8738,28 +9639,16 @@ StreamSet * RE_PipelineBuilder::captureBoundaries(const re::CaptureWalk & walk, 
     re::CaptureWalk codeUnitWalk = walk;
     for (re::CaptureWalk::Step & step : codeUnitWalk.steps) if (step.run) step.run = codeUnitCC(step.run);
     for (re::CaptureWalk::Step & step : codeUnitWalk.backSteps) if (step.run) step.run = codeUnitCC(step.run);
-    // The boundaries found by the walk back from the ends of the matches:
-    // a forward walk in the regions reversed in place (whose barriers no
-    // match crosses), from the last characters of the selected matches.
-    // The cursor at the reversed position of the character before each
-    // boundary (a character of the match, as the items before a backward
-    // boundary are not nullable) is reversed back to that character.
     StreamSet * backward = nullptr;
     if (walk.hasBackward()) {
         unsigned runs = 0;
         for (const re::CaptureWalk::Step & step : walk.backSteps) if (step.run) runs++;
-        StreamSet * const barriers = reversalBarriers(search);
-        StreamSet * const streams = mPB.CreateStreamSet(2 + runs);
-        mPB.CreateKernelCall<BackwardWalkStreams>(codeUnitWalk, mCtxt.mCodeUnitStream, m.ends, m.covered, streams);
-        StreamSet * const reversed = mPB.CreateStreamSet(2 + runs);
-        mPB.CreateKernelCall<RegionReversal>(barriers, streams, reversed, ReverseRegionLimit);
-        StreamSet * const cursors = mPB.CreateStreamSet(walk.backSteps.size() + 1);
-        mPB.CreateKernelCall<BackwardWalk>(walk, reversed, cursors);
-        backward = mPB.CreateStreamSet(walk.backSteps.size() + 1);
-        mPB.CreateKernelCall<RegionReversal>(barriers, cursors, backward, ReverseRegionLimit);
-        if (LLVM_UNLIKELY(codegen::EnableIllustrator)) {
-            mPB.captureBixNum("srBackwardCursors", backward);
+        StreamSet * classes = m.ends;      // (unused without runs)
+        if (runs) {
+            classes = mPB.CreateStreamSet(runs);
+            mPB.CreateKernelCall<BackwardWalkClasses>(codeUnitWalk, mCtxt.mCodeUnitStream, classes);
         }
+        backward = backwardWalk(walk, m.ends, m.covered, classes);
     }
     StreamSet * const marks = mPB.CreateStreamSet(2 * walk.captures.size());
     mPB.CreateKernelCall<CaptureBoundaries>(codeUnitWalk, mCtxt.mCodeUnitStream, m.selected, m.ends, m.covered, backward,
@@ -8778,7 +9667,7 @@ void RE_PipelineBuilder::captureSpansPipeline(const PreparedSearchReplace & sr, 
         reportFailures({PreconditionFailure{RE_Goal::SearchReplace, plan.walkConstruct, plan.walkReason}});
     }
     const SelectedMatches m = selectMatches(sr, true, searchReplaceDecisions(plan, sr.search.re, false));
-    StreamSet * const marks = captureBoundaries(plan.walk, m, sr.search.re);
+    StreamSet * const marks = captureBoundaries(plan.walk, m);
     mPB.CreateKernelCall<CaptureSpans>(marks, spans);
 }
 
@@ -8872,7 +9761,7 @@ RE_PipelineBuilder::ReplacedText RE_PipelineBuilder::replaceMatchesInCodeUnits(c
         llvm::report_fatal_error("searchReplacePipeline: the follows of the result require match regions");
     }
     // (None for the whole match alone.)
-    StreamSet * marks = !walk.captures.empty() ? captureBoundaries(walk, m, sr.search.re) : nullptr;
+    StreamSet * marks = !walk.captures.empty() ? captureBoundaries(walk, m) : nullptr;
     const bool utf8 = (mCtxt.mCodeUnitAlphabet == &cc::UTF8);
     StreamSet * text = utf8 ? codeUnitBasis() : mCtxt.mCodeUnitStream;
     // The result wanted (see replaceMatches): the basis bits of the code
@@ -8910,7 +9799,13 @@ RE_PipelineBuilder::ReplacedText RE_PipelineBuilder::replaceMatchesInCodeUnits(c
     // (within the match: its coverage and the positions kept outside the
     // matches are unchanged), with the marks of the captures after the
     // rotation: the references are then in the order of the captures.
+    // The minimum length of the match before each capture: after a rotation, the
+    // capture moved has that of its destination, and is before those shifted.
+    std::vector<int> prefixMin;
+    for (const re::CaptureWalk::CaptureBoundaries & c : walk.captures) prefixMin.push_back(c.prefixMinLength);
     for (const Rotation & r : plan.rotations) {
+        prefixMin[r.moved] = prefixMin[r.destination];
+        for (const unsigned x : r.shifted) prefixMin[x] += r.region ? 1 : r.length;     // (a region move: nonempty)
         // A region move: the region taken out (FilterByMask) and put into as
         // many positions inserted after the capture moved (InsertionSpreadMask,
         // MergeByMask), with the starts and coverage of the captures that move.
@@ -8973,8 +9868,8 @@ RE_PipelineBuilder::ReplacedText RE_PipelineBuilder::replaceMatchesInCodeUnits(c
     // match that it follows, then those of the match that it is in: they are
     // given slots in that order, and a block of all the slots is inserted
     // before each anchor, of which only the pieces anchored there are kept.
-    // The start of a capture whose prefix in the search pattern is not
-    // nullable is never the start of a match: if it is the follow of a match,
+    // The start of a capture whose prefix in the match (after the rotations)
+    // is not nullable is never the start of a match: if it is the follow of a match,
     // it is that of its own match.  (The start of a capture whose prefix is
     // nullable may be the start of its match, and the follow of the previous
     // match: its pieces are inserted after those of the previous match.)
@@ -8994,7 +9889,7 @@ RE_PipelineBuilder::ReplacedText RE_PipelineBuilder::replaceMatchesInCodeUnits(c
         if (pieces[j].empty()) continue;
         const std::vector<unsigned> units = codeUnits(pieces[j]);
         if (j < n) {
-            if (walk.captures[j].prefixMinLength > 0) {
+            if (prefixMin[j] > 0) {
                 followSlots.push_back(ReplacementSlot{Anchor::CaptureStart, j, When::AtFollow, units});
                 inMatchSlots.push_back(ReplacementSlot{Anchor::CaptureStart, j, When::NotAtFollow, units});
             } else {
@@ -9343,6 +10238,7 @@ RE * RE_PipelineBuilder::applyModePasses(RE * re, RE_Goal goal) {
     M.mAcceptStartsByReversal = false;
     M.mPartialSpans = mModeOptions.partialSpans;
     RE * const xfrmedRE = M.transform(re, goal);
+    mNamedRE = M.mNamed;
     const std::vector<PreconditionFailure> failures = M.failures(xfrmedRE, goal);
     if (!failures.empty()) {
         llvm::report_fatal_error(llvm::StringRef("Regular expression engine preconditions not met:\n") +

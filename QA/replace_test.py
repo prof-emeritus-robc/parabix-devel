@@ -34,7 +34,7 @@ TEXT = (
     "\n"
     "a@ b@c @@x @ab@\n"
     "@. a@. @b. #ab12; #9; #x7;\n"
-    "ab12; x9z77; abc1;; 7a7; q1a22;b3; é5é12; a1-bc; zz9q12-ab; x7a3;\n"
+    "ab12; x9z77; abc1;; 7a7; q1a22;b3; é5é12; a1-bc; zz9q12-ab; x7a3; a7;b8;cd9;é1;2;\n"
     "last line without a line break cat"
 )
 
@@ -62,8 +62,9 @@ CASES = [
     ("#([a-z0-9]*)([0-9]);", "$1.${2}", "#([a-z0-9]*)([0-9]);", "\\1.\\2"),
     ("c(a)(t)", "$1$1", "c(a)(t)", "\\1\\1"),
     ("([a-z])(?![x])", "${1}q", "([a-z])(?![x])", "\\1q"),       # adjacent matches, each a capture
-    # Boundaries found by a walk back from the end of the match (by reversal).
+    # Boundaries found by a walk back from the end of the match.
     ("([a-z0-9]*[a-z])\\d+;", "<$1>", "([a-z0-9]*[a-z])[0-9]+;", "<\\1>"),
+    ("([a-z0-9]*[a-z])[0-9]+;", "{$1}", "([a-z0-9]*[a-z])[0-9]+;", "{\\1}"),      # on UTF-8 code units
     ("x[a-z0-9]*([a-z]\\d+);", "[$1]", "x[a-z0-9]*([a-z][0-9]+);", "[\\1]"),
     ("([a-z0-9]*[a-z])(\\d+)-([a-z]+);", "$1.$2.$3", "([a-z0-9]*[a-z])([0-9]+)-([a-z]+);", "\\1.\\2.\\3"),
     ("([a-z0-9é]*é)\\d+;", "<$1>", "([a-z0-9é]*é)[0-9]+;", "<\\1>"),
@@ -77,6 +78,8 @@ CASES = [
     # Captures of fixed lengths moved back (rotated over the captures before them).
     ("([a-z]+)@([a-z])$", "$2$1", "([a-z]+)@([a-z])$", "\\2\\1"),                    # carried multiplexed
     ("([a-z]+)([0-9]);", "$2$1", "([a-z]+)([0-9]);", "\\2\\1"),                      # to the start of the match
+    ("([a-z]+)([0-9]);", "<$2|$1>", "([a-z]+)([0-9]);", "<\\2|\\1>"),                 # adjacent matches, with pieces
+    ("([a-z]*)([0-9])", "<$2|$1>", "([a-z]*)([0-9])", "<\\2|\\1>"),                   # the capture passed may be empty
     ("(f)([a-z]+)@([a-z]{3})\\.", "$1$3$2.", "(f)([a-z]+)@([a-z]{3})\\.", "\\1\\3\\2."),  # three characters
     ("#([a-z0-9]*)([0-9]{2});", "$2/$1", "#([a-z0-9]*)([0-9]{2});", "\\2/\\1"),      # two characters
     ("#([a-z0-9]*)([^ #a-z0-9])", "$2$1", "#([a-z0-9]*)([^ #a-z0-9])", "\\2\\1"),    # the basis carried
@@ -127,6 +130,7 @@ SORT_FORCED = ({(c[0], c[1]) for c in CASES[[c[0] for c in CASES].index("([a-z]+
 # distinct, nonempty captures not within one another (not those that may be
 # empty, copies, the whole match, nesting).
 REARRANGED = {
+    ("([a-z0-9]*[a-z])[0-9]+;", "{$1}"), ("([a-z]+)([0-9]);", "<$2|$1>"),
     ("([a-z]+)@", "<$1>"), ("([a-z]+)@([a-z]+)\\.", "[$1|$2]"), ("([a-zé]+)@([a-zè]+)\\.", "$1/$2"),
     ("([a-z])(?![x])", "${1}q"), ("([a-z0-9]*[a-z])\\d+;", "<$1>"), ("x[a-z0-9]*([a-z]\\d+);", "[$1]"),
     ("([a-z0-9]*[a-z])(\\d+)-([a-z]+);", "$1.$2.$3"), ("([a-z0-9é]*é)\\d+;", "<$1>"), ("(?|(a)(b)|(c)(d))", "[$1|$2]"),
@@ -139,7 +143,7 @@ REARRANGED = {
 }
 # Cases on UTF-8 code units (byte mode or the UTF-8 indexed mode), with their
 # references (a forward walk).
-ON_UTF8 = {("(c)a(t)", "$1-$2"), ("([a-z])([0-9])", "<$1$1|$2>"), ("([a-z])([0-9])", "[$2|$1|$2]"),
+ON_UTF8 = {("([a-z0-9]*[a-z])[0-9]+;", "{$1}"), ("(c)a(t)", "$1-$2"), ("([a-z])([0-9])", "<$1$1|$2>"), ("([a-z])([0-9])", "[$2|$1|$2]"),
            ("(([a-z])[0-9])", "$2-$1"), ("[0-9]", "<$0>"), ("(é)([0-9]+);", "${2}x${1}y$2")}
 
 
@@ -243,6 +247,7 @@ def main():
         # Captures moved back over long distances (across blocks and segments).
         long_path = os.path.join(tmp, "long.txt")
         long_lines = ["#" + "ab1" * k + "4; #x" + "c2" * (k // 3) + "!" for k in (0, 1, 21, 22, 700, 5000, 30000)]
+        long_lines += ["#a1b" + "7" * k + "-" + "é" * (k // 2) + "z;b" + "5" * k + ";#q9-w;" for k in (1, 63, 64, 1000, 5000, 70000)]
         with open(long_path, "w", encoding="utf-8") as f:
             f.write("\n".join(long_lines) + "\n")
         for argv, (py_pattern, py_replacement) in [
@@ -250,6 +255,10 @@ def main():
                 (["--replace=$2$1", "#([a-z0-9]*)([^ #a-z0-9])"], ("#([a-z0-9]*)([^ #a-z0-9])", "\\2\\1")),
                 (["--replace=$1<$0>$1", "#([a-z0-9]*)[0-9];"], ("#([a-z0-9]*)[0-9];", "\\1<\\g<0>>\\1")),
                 (["--replace=$2$1$2", "#([a-z0-9]*)([0-9]);"], ("#([a-z0-9]*)([0-9]);", "\\2\\1\\2")),
+                # (Walks back over runs of a class of any length.)
+                (["--replace=<$1>", "([a-z0-9]*[a-z])\\d+;"], ("([a-z0-9]*[a-z])[0-9]+;", "<\\1>")),
+                (["--replace=$1.$2.$3", "#([a-z0-9]*[a-z])(\\d+)-([a-zé]+);"],
+                 ("#([a-z0-9]*[a-z])([0-9]+)-([a-zé]+);", "\\1.\\2.\\3")),
                 (["--replace=$2$1", "#([a-z])([a-z0-9]*[0-9])!"], ("#([a-z])([a-z0-9]*[0-9])!", "\\2\\1"))]:   # a region move
             rx = re.compile(py_pattern)
             want = "".join(rx.sub(py_replacement, l) + "\n" for l in long_lines if rx.search(l))

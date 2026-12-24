@@ -549,13 +549,17 @@ Value * IDISA_Builder::simd_slli(unsigned fw, Value * a, unsigned shift) {
         }
         if (subFieldShift == 0) return fieldShifted;
         Value * extendedShift = simd_slli(MAX_NATIVE_SIMD_SHIFT, fieldShifted, subFieldShift);
-        if (fw - fullFieldShift < MAX_NATIVE_SIMD_SHIFT) {
-            // No additional bits to combined
+        if ((fullFieldShift + 1) * MAX_NATIVE_SIMD_SHIFT >= fw) {
+            // No additional bits to combine
             return extendedShift;
         }
+        // The bits that cross a lane boundary within the field, from the lane
+        // fullFieldShift + 1 away; the mask keeps those of other fields out.
         Value * overShifted = mvmd_slli(MAX_NATIVE_SIMD_SHIFT, a, fullFieldShift + 1);
+        Constant * overMask = Constant::getIntegerValue(getIntNTy(fw),
+            APInt::getSplat(vectorWidth, APInt::getHighBitsSet(fw, fw - (fullFieldShift + 1) * MAX_NATIVE_SIMD_SHIFT)));
         unsigned backShift = MAX_NATIVE_SIMD_SHIFT - subFieldShift;
-        Value * backShifted = simd_srli(MAX_NATIVE_SIMD_SHIFT, overShifted, backShift);
+        Value * backShifted = simd_srli(MAX_NATIVE_SIMD_SHIFT, simd_and(overShifted, overMask), backShift);
         return simd_or(extendedShift, backShifted);
     }
     if (fw < MIN_NATIVE_SIMD_SHIFT) {
@@ -582,13 +586,17 @@ Value * IDISA_Builder::simd_srli(unsigned fw, Value * a, unsigned shift) {
         }
         if (subFieldShift == 0) return fieldShifted;
         Value * extendedShift = simd_srli(MAX_NATIVE_SIMD_SHIFT, fieldShifted, subFieldShift);
-        if (fw - fullFieldShift < MAX_NATIVE_SIMD_SHIFT) {
-            // No additional bits to combined
+        if ((fullFieldShift + 1) * MAX_NATIVE_SIMD_SHIFT >= fw) {
+            // No additional bits to combine
             return extendedShift;
         }
+        // The bits that cross a lane boundary within the field, from the lane
+        // fullFieldShift + 1 away; the mask keeps those of other fields out.
         Value * overShifted = mvmd_srli(MAX_NATIVE_SIMD_SHIFT, a, fullFieldShift + 1);
+        Constant * overMask = Constant::getIntegerValue(getIntNTy(fw),
+            APInt::getSplat(vectorWidth, APInt::getLowBitsSet(fw, fw - (fullFieldShift + 1) * MAX_NATIVE_SIMD_SHIFT)));
         unsigned backShift = MAX_NATIVE_SIMD_SHIFT - subFieldShift;
-        Value * backShifted = simd_slli(MAX_NATIVE_SIMD_SHIFT, overShifted, backShift);
+        Value * backShifted = simd_slli(MAX_NATIVE_SIMD_SHIFT, simd_and(overShifted, overMask), backShift);
         return simd_or(extendedShift, backShifted);
     }
     if (fw < MIN_NATIVE_SIMD_SHIFT) {
@@ -682,25 +690,120 @@ Value * IDISA_Builder::simd_rotr(unsigned fw, Value * v, Value * rotates) {
     return simd_or(fwd, back);
 }
 
-std::vector<Value *> IDISA_Builder::simd_pext(unsigned fieldwidth, std::vector<Value *> v, Value * extract_mask) {
-    Value * delcounts = CreateNot(extract_mask);  // initially deletion counts per 1-bit field
+// simd_pext and simd_pdep of a single value: by deletion counts.  Field width
+// by field width, the bits of each half field move by the number of mask 0s
+// below them in the field, found by adding the counts of the half fields.
+static std::vector<Value *> pext_by_deletion_counts(IDISA_Builder & b, unsigned fieldwidth, std::vector<Value *> v, Value * extract_mask) {
+    Value * delcounts = b.CreateNot(extract_mask);  // initially deletion counts per 1-bit field
     std::vector<Value *> w(v.size());
     for (unsigned i = 0; i < v.size(); i++) {
-        w[i] = simd_and(extract_mask, v[i]);
+        w[i] = b.simd_and(extract_mask, v[i]);
     }
     for (unsigned fw = 2; fw < fieldwidth; fw = fw * 2) {
-        Value * shift_fwd_amts = simd_srli(fw, simd_select_lo(fw*2, delcounts), fw/2);
-        Value * shift_back_amts = simd_select_lo(fw, simd_select_hi(fw*2, delcounts));
+        Value * shift_fwd_amts = b.simd_srli(fw, b.simd_select_lo(fw*2, delcounts), fw/2);
+        Value * shift_back_amts = b.simd_select_lo(fw, b.simd_select_hi(fw*2, delcounts));
         for (unsigned i = 0; i < v.size(); i++) {
-            w[i] = simd_or(simd_sllv(fw, simd_select_lo(fw*2, w[i]), shift_fwd_amts),
-                           simd_srlv(fw, simd_select_hi(fw*2, w[i]), shift_back_amts));
+            w[i] = b.simd_or(b.simd_sllv(fw, b.simd_select_lo(fw*2, w[i]), shift_fwd_amts),
+                           b.simd_srlv(fw, b.simd_select_hi(fw*2, w[i]), shift_back_amts));
         }
-        delcounts = simd_add(fw, simd_select_lo(fw, delcounts), simd_srli(fw, delcounts, fw/2));
+        delcounts = b.simd_add(fw, b.simd_select_lo(fw, delcounts), b.simd_srli(fw, delcounts, fw/2));
     }
     // Now shift back all fw fields.
-    Value * shift_back_amts = simd_select_lo(fieldwidth, delcounts);
+    Value * shift_back_amts = b.simd_select_lo(fieldwidth, delcounts);
     for (unsigned i = 0; i < v.size(); i++) {
-        w[i] = simd_srlv(fieldwidth, w[i], shift_back_amts);
+        w[i] = b.simd_srlv(fieldwidth, w[i], shift_back_amts);
+    }
+    return w;
+}
+
+static Value * pdep_by_deletion_counts(IDISA_Builder & b, unsigned fieldwidth, Value * v, Value * deposit_mask) {
+    // simd_pdep is implemented by reversing the process of simd_pext.
+    // First determine the deletion counts necessary for each stage of the process.
+    std::vector<Value *> delcounts;
+    delcounts.push_back(b.simd_not(deposit_mask)); // initially deletion counts per 1-bit field
+    for (unsigned fw = 2; fw < fieldwidth; fw = fw * 2) {
+        delcounts.push_back(b.simd_add(fw, b.simd_select_lo(fw, delcounts.back()), b.simd_srli(fw, delcounts.back(), fw/2)));
+    }
+    //
+    // Now reverse the pext process.  First reverse the final shift_back.
+    Value * pext_shift_back_amts = b.simd_select_lo(fieldwidth, delcounts.back());
+    Value * w = b.simd_sllv(fieldwidth, v, pext_shift_back_amts);
+    //
+    // No work through the smaller field widths.
+    for (unsigned fw = fieldwidth/2; fw >= 2; fw = fw/2) {
+        delcounts.pop_back();
+        Value * pext_shift_fwd_amts = b.simd_srli(fw, b.simd_select_lo(fw * 2, delcounts.back()), fw/2);
+        Value * pext_shift_back_amts = b.simd_select_lo(fw, b.simd_select_hi(fw*2, delcounts.back()));
+        w = b.simd_or(b.simd_srlv(fw, b.simd_select_lo(fw * 2, w), pext_shift_fwd_amts),
+                    b.simd_sllv(fw, b.simd_select_hi(fw * 2, w), pext_shift_back_amts));
+    }
+    return b.simd_and(w, deposit_mask);
+}
+
+// simd_pext and simd_pdep by the compress and expand algorithms of Hacker's
+// Delight (2nd ed., §7-4 and §7-5).  All that depends on the mask alone, the
+// log2(fw) move masks, is computed first; for each value, step i then moves the
+// bits of move mask i right (pext) or left (pdep) by 2^i, with a fixed shift and
+// a bit select.  The move masks cost log2(fw) prefix XORs, more than the
+// deletion counts, and each value then costs less than by deletion counts: the
+// vector forms of simd_pext and simd_pdep use this algorithm for a mask applied
+// to two or more values (the streams of a stream set; or a value's pext and
+// then pdep, as IndexedShiftBack's), and deletion counts for one.
+Value * IDISA_Builder::simd_prefix_xor(unsigned fw, Value * a) {
+    Value * p = a;
+    for (unsigned t = 1; t < fw; t *= 2) {
+        p = simd_xor(p, simd_slli(fw, p, t));
+    }
+    return p;
+}
+
+// x shifted by s < fw within each field of width fw, except that bits may
+// cross into the neighbouring field: only for bits that are masked to their
+// own field afterwards, as the moving bits of pext and pdep are.  Fields of 64
+// bits or less are shifted within 64-bit lanes, wider ones across them.
+static Value * shiftUnmasked(IDISA_Builder & b, unsigned fw, Value * x, unsigned s, bool left) {
+    constexpr unsigned L = 64;
+    const unsigned q = (fw <= L) ? 0 : s / L;
+    const unsigned r = (fw <= L) ? s : s % L;
+    Value * near = b.fwCast(L, x);
+    if (q > 0) near = b.fwCast(L, left ? b.mvmd_slli(L, x, q) : b.mvmd_srli(L, x, q));
+    if (r == 0) return near;
+    near = left ? b.CreateShl(near, r) : b.CreateLShr(near, r);
+    if (fw <= L) return near;
+    Value * far = b.fwCast(L, left ? b.mvmd_slli(L, x, q + 1) : b.mvmd_srli(L, x, q + 1));
+    far = left ? b.CreateLShr(far, L - r) : b.CreateShl(far, L - r);
+    return b.simd_or(near, far);
+}
+
+std::vector<Value *> IDISA_Builder::simd_pext_move_masks(unsigned fw, Value * mask) {
+    std::vector<Value *> mv;
+    Value * m = fwCast(fw, mask);
+    // mk: the bits that have a 0 of the mask to their right that is yet to be deleted.
+    Value * mk = simd_slli(fw, simd_not(m), 1);
+    for (unsigned s = 1; s < fw; s *= 2) {
+        // mp: the parity of the number of 0s to the right, by a prefix XOR.
+        Value * const mp = simd_prefix_xor(fw, mk);
+        // The bits that move s to the right; each has at least s positions of
+        // its field to its right.
+        Value * const v = simd_and(mp, m);
+        mv.push_back(v);
+        m = simd_or(simd_xor(m, v), shiftUnmasked(*this, fw, v, s, false));
+        mk = simd_and(mk, simd_not(mp));
+    }
+    return mv;
+}
+
+std::vector<Value *> IDISA_Builder::simd_pext(unsigned fieldwidth, std::vector<Value *> v, Value * extract_mask, unsigned maskUses) {
+    if (std::max<size_t>(maskUses, v.size()) < 2) return pext_by_deletion_counts(*this, fieldwidth, v, extract_mask);
+    const std::vector<Value *> mv = simd_pext_move_masks(fieldwidth, extract_mask);
+    std::vector<Value *> w(v.size());
+    for (unsigned i = 0; i < v.size(); i++) {
+        Value * x = simd_and(v[i], extract_mask);
+        for (unsigned j = 0, s = 1; j < mv.size(); j++, s *= 2) {
+            Value * const t = simd_and(x, mv[j]);
+            x = simd_or(simd_xor(x, t), shiftUnmasked(*this, fieldwidth, t, s, false));
+        }
+        w[i] = fwCast(fieldwidth, x);
     }
     return w;
 }
@@ -716,27 +819,27 @@ Value * IDISA_Builder::CreatePextract(Value * v, Value * mask, const Twine Name)
 }
 
 Value * IDISA_Builder::simd_pdep(unsigned fieldwidth, Value * v, Value * deposit_mask) {
-    // simd_pdep is implemented by reversing the process of simd_pext.
-    // First determine the deletion counts necessary for each stage of the process.
-    std::vector<Value *> delcounts;
-    delcounts.push_back(simd_not(deposit_mask)); // initially deletion counts per 1-bit field
-    for (unsigned fw = 2; fw < fieldwidth; fw = fw * 2) {
-        delcounts.push_back(simd_add(fw, simd_select_lo(fw, delcounts.back()), simd_srli(fw, delcounts.back(), fw/2)));
+    return pdep_by_deletion_counts(*this, fieldwidth, v, deposit_mask);
+}
+
+std::vector<Value *> IDISA_Builder::simd_pdep(unsigned fieldwidth, std::vector<Value *> v, Value * deposit_mask, unsigned maskUses) {
+    std::vector<Value *> w(v.size());
+    if (std::max<size_t>(maskUses, v.size()) < 2) {
+        for (unsigned i = 0; i < v.size(); i++) {
+            w[i] = simd_pdep(fieldwidth, v[i], deposit_mask);
+        }
+        return w;
     }
-    //
-    // Now reverse the pext process.  First reverse the final shift_back.
-    Value * pext_shift_back_amts = simd_select_lo(fieldwidth, delcounts.back());
-    Value * w = simd_sllv(fieldwidth, v, pext_shift_back_amts);
-    //
-    // No work through the smaller field widths.
-    for (unsigned fw = fieldwidth/2; fw >= 2; fw = fw/2) {
-        delcounts.pop_back();
-        Value * pext_shift_fwd_amts = simd_srli(fw, simd_select_lo(fw * 2, delcounts.back()), fw/2);
-        Value * pext_shift_back_amts = simd_select_lo(fw, simd_select_hi(fw*2, delcounts.back()));
-        w = simd_or(simd_srlv(fw, simd_select_lo(fw * 2, w), pext_shift_fwd_amts),
-                    simd_sllv(fw, simd_select_hi(fw * 2, w), pext_shift_back_amts));
+    const std::vector<Value *> mv = simd_pext_move_masks(fieldwidth, deposit_mask);
+    for (unsigned i = 0; i < v.size(); i++) {
+        Value * x = v[i];
+        for (unsigned j = mv.size(); j-- > 0; ) {
+            Value * const t = shiftUnmasked(*this, fieldwidth, x, 1U << j, true);
+            x = simd_or(simd_and(x, simd_not(mv[j])), simd_and(t, mv[j]));
+        }
+        w[i] = fwCast(fieldwidth, simd_and(x, deposit_mask));
     }
-    return simd_and(w, deposit_mask);
+    return w;
 }
 
 Value * IDISA_Builder::CreatePdeposit(Value * v, Value * mask, const Twine Name) {

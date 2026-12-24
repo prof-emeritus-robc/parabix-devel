@@ -289,12 +289,18 @@ void IndexedShiftBack::generateMultiBlockLogic(KernelBuilder & b, Value * const 
     Value * const indexBlock = b.loadInputStreamBlock("indexStream", sz_ZERO, inputBlockNo);
     Value * const indexBitCount = b.simd_popcount(sw.width, indexBitBlock);
     Value * const packedHighIndexPosition = b.simd_sub(sw.width, indexBitCount, b.simd_fill(sw.width, b.CreateZExtOrTrunc(sz_ONE, sw.Ty)));
+    // The index block is the mask of a pext and a pdep of each marker stream: all
+    // of them are given together, with the number of uses, so that the mask's
+    // own work is done once (idisa_builder.cpp, simd_pext_move_masks).
+    const unsigned indexMaskUses = 2 * mNumMarkerStreams;
+    std::vector<Value *> markerBlock(mNumMarkerStreams);
     for (unsigned i = 0; i < mNumMarkerStreams; i++) {
-        Value * const markerBlock = b.loadInputStreamBlock("markerStream", b.getSize(i), inputBlockNo);
-        //b.CallPrintRegister("markerBlock", markerBlock);
-        //  Pack the existing markers of each scanword corresponding to index positions.
-        Value * const packedMarkers = b.simd_pext(sw.width, markerBlock, indexBlock);
-        //b.CallPrintRegister("packedMarkers", packedMarkers);
+        markerBlock[i] = b.loadInputStreamBlock("markerStream", b.getSize(i), inputBlockNo);
+    }
+    //  Pack the existing markers of each scanword corresponding to index positions.
+    const std::vector<Value *> packedMarkers = b.simd_pext(sw.width, markerBlock, indexBlock, indexMaskUses);
+    std::vector<Value *> newPackedMarkers(mNumMarkerStreams);
+    for (unsigned i = 0; i < mNumMarkerStreams; i++) {
         //  Identify the scanwords in this block that will receive new high markers.
         Value * const newHighMarkerGroup = b.CreateTrunc(highMarkerPhi[i], b.getIntNTy(b.getBitBlockWidth()/sw.width));
         // Align the new high markers in their scanwords.
@@ -303,11 +309,11 @@ void IndexedShiftBack::generateMultiBlockLogic(KernelBuilder & b, Value * const 
         // Move them into position
         Value * const newMarkersInPackedPosition = b.simd_sllv(sw.width, spreadHighMarkers, packedHighIndexPosition);
         //b.CallPrintRegister("newMarkersInPackedPosition", newMarkersInPackedPosition);
-        Value * const newPackedMarkers = b.simd_or(b.simd_srli(sw.width, packedMarkers, 1), newMarkersInPackedPosition);
-        //b.CallPrintRegister("newPackedMarkers", newPackedMarkers);
-        Value * const shiftedMarkers = b.simd_pdep(sw.width, newPackedMarkers, indexBlock);
-        //b.CallPrintRegister("shiftedMarkers", shiftedMarkers);
-        b.storeOutputStreamBlock("shiftResults", b.getSize(i), outputBlock, shiftedMarkers);
+        newPackedMarkers[i] = b.simd_or(b.simd_srli(sw.width, packedMarkers[i], 1), newMarkersInPackedPosition);
+    }
+    const std::vector<Value *> shiftedMarkers = b.simd_pdep(sw.width, newPackedMarkers, indexBlock, indexMaskUses);
+    for (unsigned i = 0; i < mNumMarkerStreams; i++) {
+        b.storeOutputStreamBlock("shiftResults", b.getSize(i), outputBlock, shiftedMarkers[i]);
         Value * const nextHighMarkerPhi = b.CreateLShr(highMarkerPhi[i], sw.WORDS_PER_BLOCK);
         highMarkerPhi[i]->addIncoming(nextHighMarkerPhi, strideLoop);
     }

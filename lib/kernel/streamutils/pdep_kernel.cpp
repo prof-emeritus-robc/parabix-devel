@@ -1074,6 +1074,8 @@ void StreamMergeKernel::generateMultiBlockLogic(KernelBuilder & b, llvm::Value *
     // Now load and process source streams.
     SmallVector<Value *, 16> sourceData1(mSelectedStreamCount);
     SmallVector<Value *, 16> sourceData2(mSelectedStreamCount);
+    std::vector<Value *> expanded1(mSelectedStreamCount);
+    std::vector<Value *> expanded2(mSelectedStreamCount);
     for (unsigned i = 0; i < mSelectedStreamCount; i++) {
         Constant * const streamIndex = ConstantInt::get(streamBase->getType(), i);
         Value * const streamOffset = b.CreateAdd(streamBase, streamIndex);
@@ -1084,18 +1086,20 @@ void StreamMergeKernel::generateMultiBlockLogic(KernelBuilder & b, llvm::Value *
         Value * full_source_block1 = b.CreateOr(A1, B1, "toExpand1");
         Value * C1 = b.simd_srlv(mFieldWidth, b.mvmd_shuffle(mFieldWidth, full_source_block1, source_field_lo1), source_shift_lo1);
         Value * D1 = b.simd_sllv(mFieldWidth, b.mvmd_shuffle(mFieldWidth, full_source_block1, source_field_hi1), source_shift_hi1);
-        Value * expanded1 = b.bitCast(b.CreateOr(C1, D1, "expanded1"));
+        expanded1[i] = b.bitCast(b.CreateOr(C1, D1, "expanded1"));
 
         Value * A2 = b.simd_srlv(mFieldWidth, b.mvmd_dsll(mFieldWidth, sourceData2[i], pendingDataPhi2[i], field_offset_lo2), bit_offset2);
         Value * B2 = b.simd_sllv(mFieldWidth, b.mvmd_dsll(mFieldWidth, sourceData2[i], pendingDataPhi2[i], field_offset_hi2), shift_fwd2);
         Value * full_source_block2 = b.CreateOr(A2, B2, "toExpand1");
         Value * C2 = b.simd_srlv(mFieldWidth, b.mvmd_shuffle(mFieldWidth, full_source_block2, source_field_lo2), source_shift_lo2);
         Value * D2 = b.simd_sllv(mFieldWidth, b.mvmd_shuffle(mFieldWidth, full_source_block2, source_field_hi2), source_shift_hi2);
-        Value * expanded2 = b.bitCast(b.CreateOr(C2, D2, "expanded2"));
-
-        Value * toMerge1 = b.simd_pdep(mFieldWidth, expanded1, mask1);
-        Value * toMerge2 = b.simd_pdep(mFieldWidth, expanded2, mask2);
-        Value * merged=b.CreateOr(toMerge1,toMerge2);//combine 2 inputs using bitwise OR
+        expanded2[i] = b.bitCast(b.CreateOr(C2, D2, "expanded2"));
+    }
+    // (all streams together, so that each mask's own work is done once: idisa_builder.cpp)
+    const std::vector<Value *> toMerge1 = b.simd_pdep(mFieldWidth, expanded1, mask1);
+    const std::vector<Value *> toMerge2 = b.simd_pdep(mFieldWidth, expanded2, mask2);
+    for (unsigned i = 0; i < mSelectedStreamCount; i++) {
+        Value * const merged = b.CreateOr(toMerge1[i], toMerge2[i]);    // combine 2 inputs using bitwise OR
         b.storeOutputStreamBlock("mergedStreamSet", b.getInt32(i), blockNoPhi, merged);
     }
     //
@@ -1156,10 +1160,31 @@ void FieldDepositKernel::generateMultiBlockLogic(KernelBuilder & b, llvm::Value 
     }
     b.CreateBr(blockDone);
     b.SetInsertPoint(generalBlock);
+    std::vector<Value *> input(mStreamCount);
     for (unsigned j = 0; j < mStreamCount; ++j) {
-        Value * input = b.loadInputStreamBlock("inputStreamSet", b.getInt32(j), blockOffsetPhi);
-        Value * output = b.simd_pdep(mFieldWidth, input, depositMask);
-        b.storeOutputStreamBlock("outputStreamSet", b.getInt32(j), blockOffsetPhi, output);
+        input[j] = b.loadInputStreamBlock("inputStreamSet", b.getInt32(j), blockOffsetPhi);
+    }
+    if (b.preferScalarPdep(mFieldWidth, mStreamCount)) {
+        // Each field by itself, from memory to memory (a vector is not assembled from the results).
+        Type * const fieldTy = b.getIntNTy(mFieldWidth);
+        const unsigned fieldsPerBlock = b.getBitBlockWidth()/mFieldWidth;
+        std::vector<Value *> mask(fieldsPerBlock);
+        for (unsigned i = 0; i < fieldsPerBlock; i++) {
+            mask[i] = b.mvmd_extract(mFieldWidth, depositMask, i);
+        }
+        for (unsigned j = 0; j < mStreamCount; ++j) {
+            Value * const outputPtr = b.getOutputStreamBlockPtr("outputStreamSet", b.getInt32(j), blockOffsetPhi);
+            for (unsigned i = 0; i < fieldsPerBlock; i++) {
+                Value * const deposited = b.CreatePdeposit(b.mvmd_extract(mFieldWidth, input[j], i), mask[i]);
+                b.CreateStore(deposited, b.CreateGEP(fieldTy, outputPtr, b.getInt32(i)));
+            }
+        }
+    } else {
+        // (together, so that the mask's own work is done once: idisa_builder.cpp)
+        const std::vector<Value *> output = b.simd_pdep(mFieldWidth, input, depositMask);
+        for (unsigned j = 0; j < mStreamCount; ++j) {
+            b.storeOutputStreamBlock("outputStreamSet", b.getInt32(j), blockOffsetPhi, output[j]);
+        }
     }
     b.CreateBr(blockDone);
     b.SetInsertPoint(blockDone);
@@ -1282,11 +1307,14 @@ void UnitInsertionSpreadMaskKernel::generateDoBlockMethod(KernelBuilder & b) {
     }
     for (unsigned blk = 0; blk < 2; blk++) {
         extract_mask[blk] = b.fwCast(pack_width, extract_mask[blk]);
-        Value * extracted = b.simd_pext(pack_width, mask01, extract_mask[blk]);
+        // (the packs are used one by one: with BMI2, not assembled into a vector)
+        const bool scalarPext = b.preferScalarPext(pack_width, 1);
+        Value * extracted = scalarPext ? nullptr : b.simd_pext(pack_width, mask01, extract_mask[blk]);
         for (unsigned i = 0; i < packs_per_block; i++) {
             Value * pack_mask = b.CreateExtractElement(extract_mask[blk], i);
             Value * newbits = b.CreatePopcount(pack_mask);
-            Value * spread_pack = b.CreateExtractElement(extracted, i);
+            Value * spread_pack = scalarPext ? b.CreatePextract(b.mvmd_extract(pack_width, mask01, i), pack_mask)
+                                             : b.CreateExtractElement(extracted, i);
             pending = b.CreateOr(pending, b.CreateShl(spread_pack, offset));
             // We may have filled the pack; write it out in case we move on.
             b.CreateStore(pending, spread_mask_pack_ptr);

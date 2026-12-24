@@ -62,6 +62,14 @@ nowhere else in them, the union of those classes (`(ab|c)`: `[ac]`, with
 E2 = `(?<=a)b|(?<=c)`). Within one kernel, the steps are advances indexed by
 the occurrences of C.
 
+The marks of a single character R that ends with a zero-width item (`[ab](?!b)`,
+`[ab]\b`, `a|b(?!b)`) are after it, at the next character; its iterations are
+stepped there (`compileRepEndingAfter`). With UTF-8 indexing, a marker at the next
+character is on its final code unit, from which a C that is only part of a
+character (the first byte of `é` in `(?:a|éb)`) cannot be matched: the first
+iteration is then compiled apart, and the form is not used if an iteration can
+itself leave its marker at the next character (`a|é(?!b)`).
+
 Failing those, an R of a fixed length of N code units, 2 ≤ N ≤
 `--max-fixed-repetition-length` (default 8), is bounded by the positions
 modulo N (`compileFixedLengthRep`, `(ab|ba){m,n}`). Consecutive matches of R
@@ -103,8 +111,8 @@ space do not cross region boundaries. The starts and spans are then found from
 these ends by the strategies of §4, which analyze the RE as it was (the
 external stands only in the kernel of the ends); for `P R{n} S`, the spans
 and `P R{m,n} S` with n bounded, the spans are found in the filtered positions
-themselves (§4, filtered repetitions), and for `P R{m,} S` with the
-help of region reversal. Repetitions within other
+themselves (§4, filtered repetitions), and for `P R{m,} S`
+with the lookahead of a star. Repetitions within other
 constructs, and in the kernels of externals, lookahead chains and string
 classes, keep the indexed advances of `compileRep`.
 
@@ -282,9 +290,8 @@ The UTF-8 indexed mode, where byte mode does not apply:
   search and replace marked at the next character are moved back a character
   (`IndexedShiftBack`). The selection, the deletion of the matches and the
   insertion of the replacement are by position, as in byte mode. References
-  to captures found by a forward capture walk are made on the code units too,
-  in byte mode as well (§6); a walk back from the end of the match still needs
-  full Unicode indexing.
+  to captures found by a capture walk are made on the code units too, in byte
+  mode as well (§6).
 - **Unique prefixes** end where a character does (`prefixToCharacter`): an
   external at the start of an RE is matched at the last code units of
   characters (`mMatchable`), so a prefix ending within a character (the
@@ -366,14 +373,14 @@ an alternative with none may be split by `variableAltPromotion`):
    `filteredRepetitionStarts`): `P R{m,n} S` and `P R{m,} S` as for their
    spans (below): the classes of `P E1 C` ending at the first occurrences of C
    in the matches, each shifted back by its length; in code units, so in byte
-   mode too; for `R{m,}`, which needs region reversal, only after a lookahead
+   mode too; for an unbounded `R{m,}`, only after a lookahead
    chain (8) fails;
 7. **prefix unique before a bounded suffix** (`parsePrefixBeforeSuffix`,
    `prefixBeforeSuffixStarts`): `P Y S` as for its spans (below), with P of a
    fixed length in code units: the matches of P reached from the ends of `P Y`,
    shifted back by the length of P; in code units, so in byte mode too (for
-   MatchStarts, as for a unique prefix); before a filtered repetition by region
-   reversal;
+   MatchStarts, as for a unique prefix); before an unbounded filtered
+   repetition;
 8. **lookahead chain** (`parseLookaheadChain`, `chainFormStarts`): `B* C D* E …`
    with each star run maximal, right to left; full Unicode indexing; a fixed
    segment may contain lookbehinds of any length, since its ends are compiled
@@ -549,28 +556,14 @@ holds the occurrences from its first to its last, all linked by steps. Any
 last of a run of linked occurrences is m−1 or more after the first start of
 the run (the ends X say so), so an occurrence is in a match if it is reached
 from a start through steps (forward, `MatchStar`) and reaches a last through
-steps (backward). The reach back is unbounded; it is found by region reversal
-in the filtered positions (`FilteredLastRegions`, `RegionReversal`,
-`FilteredLastReach`). The barriers are the lasts and the occurrences without
-a step, so every region has no last and all its occurrences linked: all of
-them reach a last, or none, as the barrier after the region is a linked last
-or not. A mark at the final occurrence of each region followed by a linked
-last, reversed, lands at its first occurrence, from which a `MatchStar`
-fills the region, with no reversal back. Then (`FilteredUnboundedKernel`):
+steps (backward). The reach back is unbounded; an occurrence that is not a
+last reaches one through a run of linked occurrences that are not lasts, up to a
+linked last: the lookahead of a star in the filtered positions
+(`FilteredLastRuns`, `StarLookaheadIndex`, `IndexedShiftBack`,
+`StarLookaheadSpans`), with no reversal and no limit. Then (`FilteredUnboundedKernel`):
 the firsts are the starts with m−1 steps after them whose occurrence m−1
 after reaches a last, and the joined occurrences those reached from a start
-whose next occurrence is linked and reaches a last. A region may have at most
-`--reverse-region-limit` occurrences: a run of more linked occurrences with
-no last among them is a run-time error (`(b|ac){64,}y` on a line of 2000
-`b`), and the error's position counts occurrences, not text. For colouring,
-which accepts partial spans (`RE_ModeOptions::partialSpans`), it is not an
-error: a longer region has only its final L occurrences reversed
-(`RegionOverflow::Truncate`), so only they are found to reach a last. The
-occurrences found are then a subset of those in a match: a match of more
-than L linked occurrences is coloured from its final L or so, and the other
-spans stay exact. (`-o` needs exact spans, and keeps the error.) The strategy
-is planned only where reversal is allowed (`RE_ModeOptions::reversal`; not
-for xlit).
+whose next occurrence is linked and reaches a last.
 
 **Lookaheads.** Zero-width and one-character bodies are compiled inline.
 Longer bodies become named externals: fixed length (read with Pablo
@@ -597,6 +590,8 @@ Unicode indexing): reversing code units would reverse the bytes of a character.
   run-time error naming the option, or (`RegionOverflow::Truncate`, for a client
   that can use the end of a region in place of the whole) has only its final L
   positions reversed, as a region of their own, and 0 before them.
+- **By words:** the barriers are found by scanning words of their stream, and
+  each word of the result is the bit reversal of 64 consecutive source bits.
 - **Barriers:** the region follows (line breaks), and for reversal only the
   characters no CC of the RE (or its assertions) can match
   (`matchableCodepoints`), which narrows long lines to the limit.
@@ -617,17 +612,15 @@ Unicode indexing): reversing code units would reverse the bytes of a character.
 Uses:
 
 - **MatchStarts strategy 8**, after the cheaper ones.
-- **Unbounded filtered repetitions** `P R{m,} S` (§4): the reach back to the
-  last occurrences, in the positions of the occurrences of C.
 - **General lookaheads** `(?=R)`/`(?!R)` with no forward strategy
   (`foo(?![a-z]*bar)`, `x(?=(?:ab|c)+d)`, `x(?=(?:a*b)*c)`), as `LArev_` externals.
   Lookaheads within them, and lookbehinds that become lookaheads of the reversed
   RE, are compiled backward, by nested reversal where needed.
+  Only the windows in which they are tested are reversed (below).
 - **Lookbehinds matched forward** (`ForwardLookbehindNamer`, `LBfwd_`): a
   lookbehind of an RE matched by reversal is a lookahead of the reversed RE; its
   ends are computed forward and reversed with the same regions, as externals of
   the backward pass, so neither direction needs a lookahead strategy.
-- **Capture boundaries by a walk back** from the match ends (§6).
 - Without match regions, the backward pass alone extends its text by one position
   for negative lookbehinds (`ExtendByOne`, `TextPositionsMask`).
 
@@ -635,6 +628,115 @@ The streams of the forward pass that the backward pass needs (the code units,
 the anchor marks, the lookbehind ends) share one `RegionReversal` of their
 concatenation. `RE_ModeOptions::reversal` turns reversal off: xlit does, since a
 text without `--lines` is one region of any length.
+
+**Windows** (`--reversal-filter=windows`, the default; `none` reverses all of the
+text). The value of an `LArev_` lookahead matters only where the RE tests it, and
+its body reads only up to the next barrier. `reversalMask` marks the windows:
+
+- **The tests** are the positions after the matches of the part of the RE before
+  the lookahead (`re::lookaheadReach`, from the RE as compiled), where the body
+  can begin (`re::fixedPrefixes`: for each alternative, its items of fixed length,
+  else the class of its first characters). The first condition is used only for
+  the ends of matches (`compileTestedEnds`), whose kernels are exact for any value
+  of the lookahead where it is not tested; the streams made with it are not kept
+  for other REs. The second alone is used for the other goals (`-o`, colours,
+  replacement): outside it the lookahead has no match.
+- **A window** runs from a test up to and including the next barrier, so that the
+  windows remain separate regions once filtered. If the body has lookbehinds or
+  boundaries, it begins one position earlier, where their marks for the test are.
+- **The backward pass** runs on the streams filtered by the mask (`FilterByMask`),
+  with the filtered barriers as region follows, and its result is spread back
+  (`SpreadByMask`). Anchors come from the marks of the whole text. All lookbehinds
+  of the body are matched forward (`LBfwd_`), as the characters before a window
+  are not in it; a body with one that cannot be is reversed without windows.
+- **The region limit** then applies to a window: a line of any length is matched
+  if each of its windows is within the limit.
+
+**Regions** (`--reversal-filter=regions`): only the match regions (lines) in which
+the RE matches with its hard lookaheads relaxed (`re::relaxLookaheads`: a condition
+that holds wherever the lookahead does) are reversed, whole; no other region has a
+match. The mask is made from the regions known to have none (`UnmatchedFollows`,
+moved from the follows to the starts of the regions by a filter and a spread, then
+`OtherRegions`), so a last region without a follow is kept. It is used for the ends
+of matches only, without references, and where the relaxed RE has a forward
+strategy; otherwise all of the text is reversed. The region limit applies to the
+regions kept.
+
+**Whole-text reversal** (`--reversal=whole`) has no limit of length; all of the
+above is `--reversal=region`. The default, `auto`, uses both (below). icgrep loads
+the text into memory, and runs passes over it before the search (`ReversalStages`;
+used where the plan has an `LArev_` lookahead):
+
+1. **Forward** (`RE_PipelineBuilder::reversalStash`, after icgrep's own source
+   preparation, so the positions are those of the search): the code units, the
+   region starts and follows, the ends of the `LBfwd_` lookbehinds and the `\b{g}`,
+   `\b{w}` streams, written to memory (`StashSink`, `StashBuffer`). The text is
+   extended by one position (`ReversalStash`), which holds the follow and the
+   boundary of an unterminated last line.
+2. **Backward** (`ReversalStages::compile`): the stash read in reverse order
+   (`ReversedStashSource`), and the reversed bodies of all the lookaheads matched
+   in it. The region [s, f) becomes [f' + 1, s' + 1) (`ReversedRegions`), so there
+   are no barriers, and `^` and `$` need no externals.
+3. **The search**, which reads the starts found, reversed back, as the `LArev_`
+   externals.
+
+With `--reversal-filter=windows` (the default) or `regions`, the stash holds only
+the union of the parts of the text selected as above for each of the lookaheads
+(`stashMasks`, `StashWindows`); with a lookahead that cannot be filtered, all of
+the text. The regions of the filtered text are the runs of these parts, divided
+at the region follows (`WindowStash`, `ReversedWindows`): the last position of
+one is at or after the barrier of each lookahead tested in it. The anchors are the
+marks of the text, stashed only if a reversed body has any. The forward pass also
+stashes the mask, one bit per character, by which the search spreads the starts.
+Starts found from the tests of the RE (the ends goal) are used only for that RE;
+its other hard lookaheads are taken to hold where these tests are computed
+(`HardLookaheadEraser`).
+
+The stash is freed after the backward pass. It takes one bit per character for
+each stream, and more than `--whole-text-reversal-limit` bytes (default: half of
+the physical memory) is an error.
+
+**`--reversal=auto`**, the default, in icgrep: region reversal first, and
+whole-text reversal for the files that have a region too long for it.
+`RegionReversal` then reports the region to the callback object of the pipeline
+(`RegionOverflowSignal`, `RE_PipelineBuilder::signalRegionOverflow`) in place of
+the fatal error, and its results are 0 from there on. The pipeline runs to its
+end, without lines being written; the results of the group of files, which are
+held until it was searched, are discarded, and the group is deferred, as are the
+groups not yet searched. When no thread is searching any more, the pipelines with
+whole-text reversal are compiled, once, and the deferred groups are searched again
+(`GrepEngine::searchAllFiles`), so that nothing is compiled while a pipeline runs,
+and only a search that needs these pipelines pays for them.
+
+Two cases are decided before any code is generated. If an input cannot be read
+again (the standard input, a pipe), whole-text reversal is used from the start:
+the input is read to its end, and exceeding the memory limit is an error. If
+whole-text reversal could need too much memory (`ReversalStages::withinMemory`:
+ten times the largest group of files searched together, for each of the threads
+that search files, is more than `--whole-text-reversal-limit`), region reversal is
+used alone, and a region too long is an error. grepcsv, which writes its output as
+it runs, does not try region reversal first: it uses whole-text reversal within
+that memory.
+
+Measured with 4 threads on an M3, on wiki text of 54 and 195 MB: with no region
+too long (three REs), `auto` takes the time and memory of region reversal,
+0.04–0.21 s and mostly about 50 MB, against 0.06–0.22 s and 4 to 5 times the size
+of the text for whole-text reversal with windows. With a region too long, it takes
+0.05–0.23 s more than whole-text reversal alone (0.56 s to 0.74 s for
+`\p{Lu}(?=(?:\p{Ll}*n)*\p{P})`), wherever that region is, as the first pipeline is
+not stopped there. The factor of ten is from the highest peak seen, 9.6 times the
+size of the text, with `--reversal-filter=none`. `windows` was never slower than
+`regions`, and remains the default filter.
+
+A hard lookahead that the backward pass has in turn (in a lookbehind within the
+body of another one) is matched by stages of the backward pass (`mNested`), to any
+depth; the outer stash is then not filtered, as the anchors within the nested
+lookahead are the edges of its regions. icgrep and grepcsv have these stages. In
+grepcsv the regions are the selected fields, which do not follow one another
+(`RE_context::separateRegions`).
+
+Reversal is still by region, with its limit, for starts by reversal
+(`matchStartsPipeline`; no tool uses them); xlit has no reversal.
 
 ## 6. Search and replace
 
@@ -652,8 +754,12 @@ empty matches, capture binding) gives the same result:
   **capture walk** (`re::planCaptureWalk`): forward from the match start over
   items of fixed length or maximal runs of a class (the characters that can follow
   are not of the class, or a negative lookahead or `End` follows), or back from
-  the match end likewise (`CaptureWalk::backSteps`, by reversal: the walk is
-  forward in the reversed regions, with only the derived streams reversed).
+  the match end likewise (`CaptureWalk::backSteps`), after a prefix that is not
+  nullable. The walk back needs no reversal (`backwardWalk`): each match has one
+  cursor, and a maximal run of the class X is preceded in the match by a
+  character not of X, so a step over the run is a shift back by one position
+  (`IndexedShiftBack`) of the index of the positions not of X and the cursors. A
+  run may have any length, and xlit has these walks too.
   Forward and backward walks meet in the middle.
 
 **Selection.** If no match can end within another other than at its end
@@ -751,11 +857,11 @@ engine's own mode where `auto` would force it for a rotation.
 
 The **capture walk** is over characters. With full Unicode indexing it is
 made on the code points; on UTF-8 code units (byte mode or the UTF-8 indexed
-mode) a forward walk is made at the first code units of the characters, with
+mode) it is made at the first code units of the characters, with
 the streams of the matches and the classes of its runs filtered to them and the
 boundaries spread back (`UTF8CharacterView`), so references no longer force
-full Unicode indexing (`prepareSearchReplace` forces it only for a walk back
-and for rotations, `utf8References`). In byte mode
+full Unicode indexing (`prepareSearchReplace` forces it only for
+rotations, `utf8References`). In byte mode
 the basis bits are the result; with Unicode indexing the code points are encoded.
 `searchReplaceCodeUnitsPipeline` gives the result in the shape of the stream set
 the client creates (`replaceMatches`): UTF-8 bytes (`<1 x i8>`), the basis bits
@@ -892,7 +998,9 @@ icgrep matches the alternation of the members, xlit the longest, possessively.
   SearchReplace, alternatives with no forward strategy for their starts there
   (a lookahead chain, a filtered repetition, a unique prefix after
   lookbehinds) and references to captures.
-- **Reversal:** regions longer than `--reverse-region-limit` are an error, so
+- **Reversal:** regions (for lookaheads, the windows of regions that are
+  reversed, §5) longer than `--reverse-region-limit` are an error, except for the
+  lookaheads that icgrep and grepcsv match by whole-text reversal, so other
   clients with unbounded regions (xlit without `--lines`) turn it off and keep the
   forward strategies only; a lookahead whose body refers to `Start` (an `End` of
   the reversed RE) within a lookahead is not reversed.
@@ -911,16 +1019,21 @@ icgrep matches the alternation of the members, xlit the longest, possessively.
 
 ## 11. Open work
 
-- **Filtered repetitions:** `R{m,}` without reversal (xlit), and without the
-  region limit (a bounded reach back by doubling, exact within its bound,
-  would need a way to report the rest); lookaheads left unsupported by
+- **Filtered repetitions:** lookaheads left unsupported by
   `LookAheadNamer` where reversal is off (xlit) are not yet tried as filtered
   repetitions, as the namers run before the plan.
-- **Reversal:** a word-at-a-time `RegionReversal` (its fixed cost now exceeds that
-  of the stream count); meeting in the middle beyond capture walks (backward
+- **Reversal:** windows within the regions selected by a relaxed RE (the two
+  filters combined); stopping a pipeline at a region too long, before the text is
+  searched again (§5); meeting in the middle beyond capture walks (backward
   matching of a suffix from the ends, for boundaries after items that are not
-  runs); what region limit suits streaming, and whole-text reversal for
-  memory-mapped inputs.
+  runs); what region limit suits streaming. Spans from the starts found backward
+  and the ends found forward, which `-o`, `--colors` and `--replace` lack for REs
+  without a span strategy (`(?:a*b)*c`): the starts by reversal exist, without
+  whole-text stages, but each has to be paired with its end where matches overlap.
+  Whole-text reversal for xlit: the text of a step is the result of the steps
+  before it, so each step with a hard lookahead would divide the transform into
+  passes; no transform is known to need it. `ReversedStashSource` is serial,
+  though it is a function of block addresses only.
 - **Multiplexing:** fold the `\b{g}`/`\b{w}` classes and property externals into
   the main partition (reversal needs the boundaries computed forward, §5); a code assignment that keeps the
   basis CCs coarse and each CC's codes contiguous, with a cost model choosing

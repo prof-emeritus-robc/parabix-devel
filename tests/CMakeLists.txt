@@ -46,6 +46,7 @@ parabix_add_kernel_test(test_emptystreamset kernel.basis kernel.streamutils)
 parabix_add_kernel_test(test_truncatedstreamset kernel.io)
 parabix_add_kernel_test(test_sorting kernel.streamutils)
 parabix_add_kernel_test(test_cumulative_sum kernel.streamutils)
+parabix_add_kernel_test(test_reversed_stash kernel.streamutils kernel.basis kernel.io)
 parabix_add_kernel_test(test_name_writers kernel.unicode kernel.basis kernel.streamutils unicode.algo)
 parabix_add_kernel_test(test_name_escapes kernel.unicode.names kernel.basis)
 parabix_add_kernel_test(test_name_any_fast kernel.unicode.names kernel.basis kernel.streamutils unicode.algo)
@@ -93,9 +94,23 @@ add_test(NAME unwritten_wide_output_test
     WORKING_DIRECTORY ${CMAKE_CURRENT_SOURCE_DIR}
     COMMAND python3 ${CMAKE_CURRENT_SOURCE_DIR}/unwritten_wide_output_test.py ${TEST_BIN_DIR}/unwritten_wide_output)
 
+# A kernel reading from a partition that advances in larger steps than its own, checked with a reference
+parabix_add_executable(NAME partition_lag SRC partition_lag.cpp
+                       DEPS grep pablo.compiler kernel.basis kernel.io kernel.pipeline kernel.streamutils toolchain)
+add_test(NAME partition_lag_test
+    WORKING_DIRECTORY ${CMAKE_CURRENT_SOURCE_DIR}
+    COMMAND python3 ${CMAKE_CURRENT_SOURCE_DIR}/partition_lag_test.py ${TEST_BIN_DIR}/partition_lag)
+
 # The preconditions of the regular expression engine and the passes of its goals (no pipeline compiled)
 parabix_add_executable(NAME re_preconditions SRC re_preconditions.cpp
                        DEPS kernel.re re.parse re.unicode toolchain)
+# Relaxed lookaheads (re::relaxLookaheads) and where lookaheads are tested (no pipeline compiled)
+parabix_add_executable(NAME re_relax_lookaheads SRC re_relax_lookaheads.cpp
+                       DEPS kernel.re re.parse re.transforms re.unicode toolchain)
+add_test(NAME re_relax_lookaheads_test
+    WORKING_DIRECTORY ${TEST_BIN_DIR}
+    COMMAND ./re_relax_lookaheads)
+
 add_test(NAME re_preconditions_test
     WORKING_DIRECTORY ${TEST_BIN_DIR}
     COMMAND ./re_preconditions)
@@ -165,6 +180,14 @@ parabix_add_executable(NAME region_reversal SRC region_reversal.cpp
 add_test(NAME region_reversal_test
     WORKING_DIRECTORY ${CMAKE_CURRENT_SOURCE_DIR}
     COMMAND python3 ${CMAKE_CURRENT_SOURCE_DIR}/region_reversal_test.py ${TEST_BIN_DIR}/region_reversal)
+
+# FilterByMask, SpreadByMask and MergeByMask, for the CPU features that select
+# different implementations of simd_pext and simd_pdep, checked with Python
+parabix_add_executable(NAME filter_spread_merge SRC filter_spread_merge.cpp
+                       DEPS kernel.basis kernel.bitwise kernel.io kernel.pipeline kernel.streamutils toolchain)
+add_test(NAME filter_spread_merge_test
+    WORKING_DIRECTORY ${CMAKE_CURRENT_SOURCE_DIR}
+    COMMAND python3 ${CMAKE_CURRENT_SOURCE_DIR}/filter_spread_merge_test.py ${TEST_BIN_DIR}/filter_spread_merge)
 
 # Character classes on UTF-8 bytes (kernel::CharClassesKernel), checked with Python
 # StringSet kernels: the longest matches of sets with strings, compared with a reference

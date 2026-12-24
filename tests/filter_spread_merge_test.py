@@ -1,0 +1,93 @@
+#  Part of the Parabix Project, under the Open Software License 3.0.
+#  SPDX-License-Identifier: OSL-3.0
+#
+#  Compares filter_spread_merge with a reference, for numbers of streams and
+#  CPU features that select different implementations of simd_pext and simd_pdep.
+#
+#  usage: filter_spread_merge_test.py <filter_spread_merge program>
+
+import os
+import platform
+import random
+import subprocess
+import sys
+import tempfile
+
+program = sys.argv[1]
+rng = random.Random(1)
+SIZE = 40000
+
+
+def masks():
+    """Low bits of the mask bytes: densities, runs of all 0s and all 1s."""
+    for density in (0.02, 0.5, 0.9, 0.999):
+        yield 'density %s' % density, [True] + [rng.random() < density for _ in range(SIZE - 2)] + [True]
+    # (The first and the last position are 1s: IndexedShiftBack does not handle a first or
+    # a final block without index positions.)
+    runs = [True]
+    while len(runs) < SIZE:
+        runs += [rng.random() < rng.choice((0, 0.5, 1))] * rng.choice((1, 7, 64, 65, 512, 700))
+    yield 'runs', runs[:SIZE - 1] + [True]
+    yield 'all', [True] * SIZE
+    yield 'none', [False] * SIZE
+
+
+def host_features():
+    try:
+        with open('/proc/cpuinfo') as f:
+            for line in f:
+                if line.startswith('flags'):
+                    return line.split()
+    except OSError:
+        pass
+    return []
+
+
+feature_sets = [[]]
+if 'avx512bw' in host_features() and platform.machine() == 'x86_64':
+    # (of the newest CPUs, then Cannon Lake, then Skylake; each with and without BMI2)
+    cannonlake = ['-gfni', '-avx512vbmi2', '-avx512vpopcntdq', '-avx512bitalg']
+    skylake = cannonlake + ['-avx512vbmi']
+    # and 256-bit blocks
+    feature_sets += [['--BlockSize=256'], ['-bmi2'], cannonlake, cannonlake + ['-bmi2'], skylake, skylake + ['-bmi2']]
+
+failures = 0
+runs = 0
+with tempfile.TemporaryDirectory() as tmp:
+    data = bytes(rng.randrange(256) for _ in range(SIZE))
+    data_file = os.path.join(tmp, 'data')
+    with open(data_file, 'wb') as f:
+        f.write(data)
+    for name, bits in masks():
+        mask_file = os.path.join(tmp, 'mask')
+        with open(mask_file, 'wb') as f:
+            f.write(bytes(rng.randrange(128) * 2 + b for b in bits))
+        for n in (1, 3, 8, 16):
+            low = data if n >= 8 else bytes(c & ((1 << n) - 1) for c in data)
+            ones = [i for i in range(SIZE) if bits[i]]
+            shifted = bytearray(SIZE)
+            for to, source in zip(ones, ones[1:]):
+                shifted[to] = low[source]
+            expected = {
+                'shiftback': bytes(shifted),
+                'filter': bytes(c for c, b in zip(low, bits) if b),
+                'spread': bytes(c if b else 0 for c, b in zip(low, bits)),
+                'merge': low,
+            }
+            for features in feature_sets:
+                for op, fw in [(op, 64) for op in expected] + ([('spread', 16), ('spread', 32)] if n == 3 else []):
+                    for fused in (('block', 'none') if op == 'filter' else ('block',)):
+                        cmd = [program, op, data_file, mask_file, '-n=%d' % n, '--filter-by-mask-fused=' + fused,
+                               '-fw=%d' % fw, '--enable-object-cache=0']
+                        if features and features[0].startswith('--'):
+                            cmd += features
+                        elif features:
+                            cmd.append('--cpu-features=' + ','.join(features))
+                        r = subprocess.run(cmd, stdout=subprocess.PIPE, stderr=subprocess.PIPE)
+                        runs += 1
+                        if r.returncode != 0 or r.stdout != expected[op]:
+                            failures += 1
+                            print('FAIL (exit %d): mask %s: %s' % (r.returncode, name, ' '.join(cmd)))
+                            print(r.stderr.decode(errors='replace')[:500])
+print('%d runs, %d failures' % (runs, failures))
+sys.exit(1 if failures else 0)

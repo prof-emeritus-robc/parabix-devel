@@ -124,7 +124,7 @@ int main(int argc, char * argv[]) {
             {"([a-z])+@", "$1", false},              // a capture within a repetition
             {"#([a-z0-9]*)([0-9]+);", "$1", false},  // the end of the capture is not found
             {"([a-z0-9]*[a-z])\\d+;", "<$1>", true},    // the end of the capture by a walk back
-            {"([a-z0-9]*[a-z])\\d+;", "<$1>", false, false},  // (by reversal)
+            {"([a-z0-9]*[a-z])\\d+;", "<$1>", true, false},     // (without reversal)
         };
         for (const SearchReplaceCase & c : cases) {
             RE * const search = RE_Parser::parse(c.search);

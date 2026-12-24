@@ -19,6 +19,7 @@
 #include <llvm/Bitcode/BitcodeWriter.h>
 #include <llvm/IR/Verifier.h>
 #include <llvm/ADT/STLFunctionalExtras.h>
+#include <cctype>
 #include <llvm/ADT/StringExtras.h>
 #include <llvm/Support/SHA1.h>
 #include <llvm/Support/xxhash.h>
@@ -88,6 +89,19 @@ static const std::string & cachePrefix() {
         std::string p = "parabix-";
         if (!codegen::ObjectCacheSalt.empty()) {
             p += "salt-" + codegen::ObjectCacheSalt + "_";
+        }
+        // --cpu-features changes the code the builders and the JIT target
+        // generate, but not the kernel names: such entries are kept apart
+        // ("+gfni,-avx512f" becomes "cpu-pgfni.mavx512f_").
+        if (!codegen::CPUFeatureOptions.empty()) {
+            std::string f;
+            for (const char c : codegen::CPUFeatureOptions) {
+                if (c == '+') f += 'p';
+                else if (c == '-') f += 'm';
+                else if (c == ',') f += '.';
+                else if (isalnum(static_cast<unsigned char>(c)) || (c == '_') || (c == '.')) f += c;
+            }
+            p += "cpu-" + f + "_";
         }
         if (LLVM_UNLIKELY(codegen::TraceObjectCache)) {
             emitTrace("Object cache prefix: " + p + "\n");

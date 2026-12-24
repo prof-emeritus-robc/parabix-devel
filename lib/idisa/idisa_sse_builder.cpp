@@ -181,7 +181,7 @@ Value * IDISA_SSE2_Builder::mvmd_shuffle(unsigned fw, Value * a, Value * index_v
     return IDISA_Builder::mvmd_shuffle(fw, a, index_vector, mode);
 }
     
-std::vector<Value *> IDISA_SSE2_Builder::simd_pext(unsigned fw, std::vector<Value *> v, Value * extract_mask) {
+std::vector<Value *> IDISA_SSE2_Builder::simd_pext(unsigned fw, std::vector<Value *> v, Value * extract_mask, unsigned maskUses) {
     if ((getVectorBitWidth(v[0]) == SSE_width) && (fw > 8)) {
         std::vector<Value *> w = v;
         w.push_back(extract_mask); // Compress the masks as well.
@@ -194,7 +194,53 @@ std::vector<Value *> IDISA_SSE2_Builder::simd_pext(unsigned fw, std::vector<Valu
         }
         return c;
     }
-    return IDISA_SSE_Builder::simd_pext(fw, v, extract_mask);
+    return IDISA_SSE_Builder::simd_pext(fw, v, extract_mask, maskUses);
+}
+
+//  Bit reversal on x86.  The bits within each byte are reversed by GFNI where
+//  IDISA has the feature: vgf2p8affineqb with the matrix 0x8040201008040201
+//  (bit i of each result byte is the parity of x AND byte 7 - i of the matrix,
+//  that is, bit 7 - i of x), one instruction, in the widths the builder's
+//  instruction set has (128 bits with SSE, 256 with AVX, 512 with AVX-512F).
+//  Otherwise, with pshufb, by LLVM's bitreverse of bytes, which LLVM lowers to
+//  two PSHUFB lookups of nibbles (or to GFNI itself, for a vector wider than
+//  the builder's).  Wider fields then reverse their bytes by a constant shuffle
+//  (IDISA_Builder::simd_bitreverse), which LLVM lowers to PSHUFB, VPERMQ or,
+//  with AVX512-VBMI, VPERMB.
+Value * IDISA_SSE2_Builder::x86_simd_bitreverse(unsigned fw, Value * a, bool pshufb) {
+    if (fw == 8) {
+        const unsigned width = getVectorBitWidth(a);
+        const bool gfni = hasFeature(Feature::GFNI);
+        if (gfni) {
+            Intrinsic::ID id = Intrinsic::not_intrinsic;
+            if (width == 128) {
+                id = Intrinsic::x86_vgf2p8affineqb_128;
+            } else if ((width == 256) && (mNativeBitBlockWidth >= 256)) {
+                id = Intrinsic::x86_vgf2p8affineqb_256;
+            } else if ((width == 512) && (mNativeBitBlockWidth >= 512)) {
+                id = Intrinsic::x86_vgf2p8affineqb_512;
+            }
+            if (id != Intrinsic::not_intrinsic) {
+                Value * const matrix = fwCast(8, getSplat(width / 64, getInt64(0x8040201008040201ULL)));
+                Function * const f = Intrinsic::getOrInsertDeclaration(getModule(), id);
+                return CreateCall(f->getFunctionType(), f, {fwCast(8, a), matrix, getInt8(0)});
+            }
+        }
+        if (pshufb || gfni) {
+            Value * const a8 = fwCast(8, a);
+            Function * const f = Intrinsic::getOrInsertDeclaration(getModule(), Intrinsic::bitreverse, a8->getType());
+            return CreateCall(f->getFunctionType(), f, a8);
+        }
+    }
+    return IDISA_Builder::simd_bitreverse(fw, a);
+}
+
+Value * IDISA_SSE2_Builder::simd_bitreverse(unsigned fw, Value * a) {
+    return x86_simd_bitreverse(fw, a, false);
+}
+
+Value * IDISA_SSSE3_Builder::simd_bitreverse(unsigned fw, Value * a) {
+    return x86_simd_bitreverse(fw, a, true);
 }
 
 Value * IDISA_SSSE3_Builder::esimd_mergeh(unsigned fw, Value * a, Value * b) {

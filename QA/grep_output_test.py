@@ -150,19 +150,18 @@ CASES = [
      b'x<> ' + b'b' * 10 + b'<> x' + b'ac' * 5 + b'<> x<>\n', 0),
     (['-filtered-rep-threshold=16', '-o', '-n', '-b', 'x(?=(?:b|ac){20,30}y)', 'rep.txt'], b'5:3317:x\n5:3460:x\n', 0),
     (['-filtered-rep-threshold=16', '-o', '-n', '-b', 'x(?!(?:b|ac){20,30}y)', 'rep.txt'], b'1:0:x\n5:3387:x\n', 0),
-    # R{m,}: the occurrences reaching a last occurrence, by region reversal in
-    # the positions of the occurrences.
+    # R{m,}: the occurrences reaching a last occurrence, through any number.
     (['-o', '-n', '(b|ac){64,}z', 'rep.txt'], b'3:' + b'ac' * 700 + b'z\n', 0),
     (['-filtered-rep-threshold=16', '-o', '-n', '(b|ac){20,}y', 'rep.txt'],
      b'5:' + b'b' * 25 + b'y\n5:' + b'b' * 40 + b'y\n5:' + b'ac' * 35 + b'y\n5:' + b'ac' * 30 + b'y\n', 0),
     (['-filtered-rep-threshold=16', '--replace=<>', '(b|ac){20,}y', 'rep.txt'], b'x<> <> x<> x<>\n', 0),
     (['-filtered-rep-threshold=16', '-o', '-n', '-b', 'x(?=(?:b|ac){20,}y)', 'rep.txt'],
      b'5:3317:x\n5:3387:x\n5:3460:x\n', 0),
-    # Colouring R{m,} with runs of more than --reverse-region-limit linked
-    # occurrences: no error; a run with no last is not a match, and the match
-    # of 1500 occurrences is coloured from its final 1000 or so (partial).
+    # R{m,} with a run of 1500 linked occurrences (there is no limit); a run
+    # with no last is not a match.
+    (['-o', '(b|ac){64,}y', 'run.txt'], b'b' * 1500 + b'y\n' + b'b' * 100 + b'y\n', 0),
     (['--colors=always', '(b|ac){64,}y', 'run.txt'],
-     b'b' * 435 + b'\x1b[01;31m\x1b[K' + b'b' * 1065 + b'y\x1b[m\n\x1b[01;31m\x1b[K' + b'b' * 100 + b'y\x1b[m\n', 0),
+     b'\x1b[01;31m\x1b[K' + b'b' * 1500 + b'y\x1b[m\n\x1b[01;31m\x1b[K' + b'b' * 100 + b'y\x1b[m\n', 0),
     (['-o', '-n', '(b|ac){70}', 'rep.txt'], b'2:' + b'b' * 80 + b'\n3:' + b'ac' * 700 + b'\n', 0),
     (['-o', '-n', '(a?bc?){64}', 'rep.txt'], b'2:' + b'b' * 80 + b'\n4:' + b'abc' * 40 + b'ab' * 30 + b'\n', 0),
     (['--colors=always', '(a?bc?){64}q', 'rep.txt'],

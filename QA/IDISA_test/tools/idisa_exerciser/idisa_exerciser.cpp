@@ -49,6 +49,27 @@ cl::opt<unsigned> DropWorstCount("drop-worst", cl::init(0), cl::value_desc("runs
 
 cl::opt<bool> ReportTiming("time-run", cl::desc("Report pipeline compilation and kernel execution time."),
                            cl::init(false), cl::cat(ExerciserFlags));
+// Timing an operation itself, not the pipeline around it: each block applies
+// the operation K times in each of J independent chains (J for the
+// instruction-level parallelism of independent calls, 1 for latency).  Each
+// result is the next first operand and is XORed into the other operands, so
+// that nothing derived from them (a pext mask, say) can be hoisted out of the
+// chain, unless --bench-shared-operands keeps them fixed (one mask for many
+// streams, so that mask-only work is shared); the chains start from different
+// first operands and are XORed together at the end.  The results are not those of the operation: with
+// either option above 1, --disable-checks is required.
+cl::opt<unsigned> BenchRepeat("bench-repeat", cl::init(1), cl::value_desc("K"),
+                              cl::desc("Apply the operation K times per block, in a chain (for timing the operation; needs --disable-checks)."),
+                              cl::cat(ExerciserFlags));
+cl::opt<unsigned> BenchChains("bench-chains", cl::init(1), cl::value_desc("J"),
+                              cl::desc("With --bench-repeat, J independent chains per block."),
+                              cl::cat(ExerciserFlags));
+
+cl::opt<bool> BenchSharedOperands("bench-shared-operands", cl::init(false),
+                                   cl::desc("With --bench-repeat, keep the operands after the first fixed within a block, so that "
+                                            "all applications share them (one pext mask for many streams)."),
+                                   cl::cat(ExerciserFlags));
+
 cl::alias ReportTimingAlias("timing", cl::desc("Alias for --time-run"), cl::aliasopt(ReportTiming), cl::Hidden);
 
 int main(int argc, char *argv[]) {
@@ -67,6 +88,15 @@ int main(int argc, char *argv[]) {
     // out which builder was used for compilation
     codegen::EnableObjectCache = false;
     codegen::EnablePipelineObjectCache = false;
+
+    if (((BenchRepeat > 1) || (BenchChains > 1)) && !DisableChecks) {
+        BenchRepeat.error("--bench-repeat and --bench-chains change the results: give --disable-checks");
+        return 2;
+    }
+    if ((BenchRepeat == 0) || (BenchChains == 0)) {
+        BenchRepeat.error("--bench-repeat and --bench-chains must be positive");
+        return 2;
+    }
 
     unique_ptr<OperationConfig> operationConfig;
 

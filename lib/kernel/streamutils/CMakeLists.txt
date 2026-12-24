@@ -15,6 +15,7 @@ SRC
     pdep_kernel.cpp
     position_map.cpp
     region_reversal.cpp
+    reversed_stash.cpp
     run_index.cpp
     run_replace.cpp
     sentinel.cpp

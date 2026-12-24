@@ -43,8 +43,13 @@ public:
     llvm::Value * hsimd_packus(unsigned fw, llvm::Value * a, llvm::Value * b) override;
     llvm::Value * mvmd_shuffle(unsigned fw, llvm::Value * data_table, llvm::Value * index_vector,
                                ShuffleMode m = ShuffleMode::TruncateIndex) override;
-    virtual std::vector<llvm::Value *> simd_pext(unsigned fw, std::vector<llvm::Value *>, llvm::Value * extract_mask) override;
+    virtual std::vector<llvm::Value *> simd_pext(unsigned fw, std::vector<llvm::Value *>, llvm::Value * extract_mask, unsigned maskUses = 0) override;
+    llvm::Value * simd_bitreverse(unsigned fw, llvm::Value * a) override;
     ~IDISA_SSE2_Builder() {}
+protected:
+    // simd_bitreverse for the x86 builders: GFNI where IDISA has the feature,
+    // else PSHUFB nibble tables (by LLVM's bitreverse) where pshufb is true.
+    llvm::Value * x86_simd_bitreverse(unsigned fw, llvm::Value * a, bool pshufb);
 };
 
 class IDISA_SSSE3_Builder : public IDISA_SSE2_Builder {
@@ -64,6 +69,7 @@ public:
                                ShuffleMode m = ShuffleMode::TruncateIndex) override;
     llvm::Value * mvmd_compress(unsigned fw, llvm::Value * a, llvm::Value * select_mask) override;
     llvm::Value * mvmd_expand(unsigned fw, llvm::Value * a, llvm::Value * select_mask) override;
+    llvm::Value * simd_bitreverse(unsigned fw, llvm::Value * a) override;
     ~IDISA_SSSE3_Builder() {}
 
 };

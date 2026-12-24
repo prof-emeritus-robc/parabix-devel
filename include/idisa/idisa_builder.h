@@ -43,6 +43,9 @@ enum class Feature : size_t {
     AVX512_VBMI,
     AVX512_VBMI2,
     AVX512_VPOPCNTDQ,
+    AVX512_BITALG,
+    // ---------------
+    GFNI,
     // ---------------
     __Count
 };
@@ -182,11 +185,26 @@ public:
     virtual llvm::Value * simd_rotl(unsigned fw, llvm::Value * a, llvm::Value * rotates);
     virtual llvm::Value * simd_rotr(unsigned fw, llvm::Value * a, llvm::Value * rotates);
 
-    virtual std::vector<llvm::Value *> simd_pext(unsigned fw, std::vector<llvm::Value *>, llvm::Value * extract_mask);
+    virtual std::vector<llvm::Value *> simd_pext(unsigned fw, std::vector<llvm::Value *>, llvm::Value * extract_mask, unsigned maskUses = 0);
     llvm::Value * simd_pext(unsigned fw, llvm::Value * v, llvm::Value * extract_mask);
     virtual llvm::Value * CreatePextract(llvm::Value * v, llvm::Value * mask, const llvm::Twine Name = "");
     virtual llvm::Value * simd_pdep(unsigned fw, llvm::Value * v, llvm::Value * deposit_mask);
+    // simd_pext and simd_pdep of several values under one mask: give them together
+    // (the mask's own work is then done once, by a different algorithm).  maskUses
+    // is the number of values the caller applies the mask to in all, by simd_pext
+    // and simd_pdep (if more than these values); the mask's work is then shared
+    // by the calls as common subexpressions in one basic block.
+    virtual std::vector<llvm::Value *> simd_pdep(unsigned fw, std::vector<llvm::Value *> v, llvm::Value * deposit_mask, unsigned maskUses = 0);
     virtual llvm::Value * CreatePdeposit(llvm::Value * v, llvm::Value * mask, const llvm::Twine Name = "");
+    // Whether a kernel that writes the results of simd_pext or simd_pdep of valueCount
+    // values (streams) under one mask to memory should use CreatePextract or
+    // CreatePdeposit on each field, storing each result field by itself, instead.
+    virtual bool preferScalarPext(unsigned fw, unsigned valueCount) const { return false; }
+    virtual bool preferScalarPdep(unsigned fw, unsigned valueCount) const { return false; }
+    // The prefix XOR of each field: bit i is the XOR of bits 0..i of its field.
+    virtual llvm::Value * simd_prefix_xor(unsigned fw, llvm::Value * a);
+    // The move masks of simd_pext and simd_pdep: everything that depends on the mask alone.
+    std::vector<llvm::Value *> simd_pext_move_masks(unsigned fw, llvm::Value * mask);
     virtual llvm::Value * simd_any(unsigned fw, llvm::Value * a);
     virtual llvm::Value * simd_popcount(unsigned fw, llvm::Value * a);
     virtual llvm::Value * hsimd_partial_sum(unsigned fw, llvm::Value * a);

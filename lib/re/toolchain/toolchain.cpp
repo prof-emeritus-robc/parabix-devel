@@ -85,6 +85,36 @@ static cl::opt<unsigned, true>
                                       "cannot match, and line breaks) that it reverses to match backward"),
                              cl::cat(codegen::RE_EngineOptions));
 
+ReversalFilterMode ReversalFilter;
+static cl::opt<ReversalFilterMode, true>
+    ReversalFilterOption("reversal-filter", cl::location(ReversalFilter), cl::init(ReversalFilterMode::Windows),
+                         cl::desc("The text reversed for the lookaheads of a regular expression matched backward"),
+                         cl::values(clEnumValN(ReversalFilterMode::None, "none", "all of the text"),
+                                    clEnumValN(ReversalFilterMode::Regions, "regions", "the lines that match with "
+                                               "these lookaheads relaxed"),
+                                    clEnumValN(ReversalFilterMode::Windows, "windows", "from the positions where the "
+                                               "lookaheads are tested (default)")),
+                         cl::cat(codegen::RE_EngineOptions));
+
+ReversalMethodMode ReversalMethod;
+static cl::opt<ReversalMethodMode, true>
+    ReversalMethodOption("reversal", cl::location(ReversalMethod), cl::init(ReversalMethodMode::Auto),
+                         cl::desc("How the text is reversed for the lookaheads of a regular expression matched backward"),
+                         cl::values(clEnumValN(ReversalMethodMode::Auto, "auto", "region, then whole for a text with a longer "
+                                               "region (default)"),
+                                    clEnumValN(ReversalMethodMode::Region, "region", "each region in place, within "
+                                               "--reverse-region-limit"),
+                                    clEnumValN(ReversalMethodMode::Whole, "whole", "the whole text, in passes before "
+                                               "the search, with no limit of length (icgrep, grepcsv)")),
+                         cl::cat(codegen::RE_EngineOptions));
+
+uint64_t WholeTextReversalLimit;
+static cl::opt<uint64_t, true>
+    WholeTextReversalLimitOption("whole-text-reversal-limit", cl::location(WholeTextReversalLimit), cl::init(0),
+                                 cl::desc("Maximum memory, in bytes, for the streams of a text kept by "
+                                          "whole-text reversal (0: half of the physical memory)"),
+                                 cl::value_desc("bytes"), cl::cat(codegen::RE_EngineOptions));
+
 CaptureReplaceMode CaptureReplace;
 static cl::opt<CaptureReplaceMode, true>
     CaptureReplaceOption("capture-replace", cl::location(CaptureReplace), cl::init(CaptureReplaceMode::Auto),

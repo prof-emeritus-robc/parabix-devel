@@ -284,29 +284,23 @@ void FieldCompressKernel::generateMultiBlockLogic(KernelBuilder & b, llvm::Value
     b.CreateBr(blockDone);
     b.SetInsertPoint(generalBlock);
 
-    if (b.hasFeature(IDISA::Feature::AVX_BMI2)) {
-        Type * fieldTy = b.getIntNTy(mFW);
+    if (b.preferScalarPext(mFW, input.size())) {
+        // Each field by itself, from memory to memory (a vector is not assembled from the results).
+        Type * const fieldTy = b.getIntNTy(mFW);
         const unsigned fieldsPerBlock = b.getBitBlockWidth()/mFW;
-        Value * extractionMask = b.fwCast(mFW, maskVec[0]);
         std::vector<Value *> mask(fieldsPerBlock);
         for (unsigned i = 0; i < fieldsPerBlock; i++) {
-            mask[i] = b.CreateExtractElement(extractionMask, b.getInt32(i));
+            mask[i] = b.mvmd_extract(mFW, maskVec[0], i);
         }
         for (unsigned j = 0; j < input.size(); ++j) {
-            Value * fieldVec = b.fwCast(mFW, input[j]);
-            Value * output = UndefValue::get(extractionMask->getType());
+            Value * const outputPtr = b.getOutputStreamBlockPtr("outputStreamSet", b.getInt32(j), blockOffsetPhi);
             for (unsigned i = 0; i < fieldsPerBlock; i++) {
-                Value * field = b.CreateExtractElement(fieldVec, b.getInt32(i));
-                Value * compressed = b.CreatePextract(field, mask[i]);
-                // Pextract is returning 32-bit integers but fieldTy is 16 bit?
-                compressed = b.CreateZExtOrTrunc(compressed, fieldTy);
-                output = b.CreateInsertElement(output, compressed, b.getInt32(i));
+                Value * const compressed = b.CreatePextract(b.mvmd_extract(mFW, input[j], i), mask[i]);
+                b.CreateStore(compressed, b.CreateGEP(fieldTy, outputPtr, b.getInt32(i)));
             }
-            output = b.CreateBitCast(output, b.getBitBlockType());
-            b.storeOutputStreamBlock("outputStreamSet", b.getInt32(j), blockOffsetPhi, output);
         }
     } else {
-        std::vector<Value *> output = b.simd_pext(mFW, input, maskVec[0]);
+        const std::vector<Value *> output = b.simd_pext(mFW, input, maskVec[0]);
         for (unsigned j = 0; j < output.size(); ++j) {
             b.storeOutputStreamBlock("outputStreamSet", b.getInt32(j), blockOffsetPhi, output[j]);
         }
@@ -587,10 +581,8 @@ void StreamCompressKernel::generateMultiBlockLogic(KernelBuilder & b, llvm::Valu
                 b.CreateCondBr(b.bitblock_any(b.simd_not(maskBlock[blk])), extractBlock, extractDone);
                 b.SetInsertPoint(extractBlock);
             }
-            SmallVector<Value *, 16> extracted(mStreamCount);
-            for (unsigned i = 0; i < mStreamCount; i++) {
-                extracted[i] = b.simd_pext(mFW, sourceBlock[i], maskBlock[blk]);
-            }
+            // (together, so that the mask's own work is done once: idisa_builder.cpp)
+            std::vector<Value *> extracted = b.simd_pext(mFW, std::vector<Value *>(sourceBlock.begin(), sourceBlock.end()), maskBlock[blk]);
             if (mCheckEachBlock) {
                 for (unsigned i = 0; i < mStreamCount; i++) {
                     extracted[i] = b.CreateBitCast(extracted[i], sourceBlock[i]->getType());
@@ -605,7 +597,7 @@ void StreamCompressKernel::generateMultiBlockLogic(KernelBuilder & b, llvm::Valu
                     sourceBlock[i] = phi;
                 }
             } else {
-                sourceBlock = extracted;
+                sourceBlock.assign(extracted.begin(), extracted.end());
             }
         }
         // Now separate the bits of each field into ones that go into the current field
@@ -1526,11 +1518,10 @@ void FilterByMaskKernel::generateMultiBlockLogic(KernelBuilder & kb, llvm::Value
         mask[i] = kb.CreateExtractElement(extractionMask, kb.getInt32(i));
     }
     std::vector<Value *> input = streamutils::loadInputSelectionsBlock(kb, mInputOps, strideBlockIndex);
+    if (!Use_BMI_PEXT) {
+        input = kb.simd_pext(mFW, input, extractionMask);
+    }
     for (unsigned j = 0; j < input.size(); ++j) {
-        if (!Use_BMI_PEXT) {
-            input[j] = kb.simd_pext(mFW, input[j], extractionMask);
-        }
-
         input[j] = kb.fwCast(mFW, input[j]);
     }
     Value * const newItemCounts = kb.simd_popcount(mFW, extractionMask);

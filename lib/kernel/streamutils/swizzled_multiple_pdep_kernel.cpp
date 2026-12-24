@@ -135,8 +135,10 @@ void SwizzledMultiplePDEPkernel::generateMultiBlockLogic(KernelBuilder & b, Valu
         // Apply PDEP to each element of the combined swizzle using the current PDEP mask
         Value * const mask = b.CreateExtractElement(selectors, i);
         Value * const usedShift = b.simd_fill(pdepWidth, required);
+        // (all stream sets together, so that the mask's own work is done once: idisa_builder.cpp)
+        const std::vector<Value *> results = b.simd_pdep(pdepWidth, std::vector<Value *>(bufferArray.begin(), bufferArray.end()), b.simd_fill(pdepWidth, mask));
         for (unsigned iStreamSetIndex = 0; iStreamSetIndex < mNumberOfStreamSet; iStreamSetIndex++) {
-            Value* result = b.simd_pdep(pdepWidth, bufferArray[iStreamSetIndex], b.simd_fill(pdepWidth, mask));
+            Value * const result = results[iStreamSetIndex];
             // Store the result
             Value * const outputStreamPtr = b.getOutputStreamBlockPtr("output" + std::to_string(iStreamSetIndex), b.getSize(i), strideIndex);
             b.CreateBlockAlignedStore(result, outputStreamPtr);

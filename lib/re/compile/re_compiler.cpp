@@ -68,6 +68,7 @@ private:
     pablo::PabloAST * reachable(pablo::PabloAST * repeated, int length, int repeat_count, pablo::PabloAST * indexStream);
     const std::vector<pablo::PabloAST *> & residueStreams(unsigned N);
     Marker compileFixedLengthRep(int lb, int ub, RE * repeated, int N, Marker marker);
+    Marker compileRepEndingAfter(int lb, int ub, RE * repeated, Marker ends, Marker marker);
     std::pair<int, int> lengthRange(RE * regexp);
     Marker expandLowerBound(RE * repeated,  int lb, Marker marker, int ifGroupSize);
     Marker processUnboundedRep(RE * repeated, Marker marker);
@@ -807,6 +808,34 @@ bool CharacteristicSubexpressionAnalysis(RE * repeated, RE * &E1, RE * &C, RE * 
     return fail("not a class, a sequence or an alternation");
 }
 
+// Whether C, a characteristic subexpression, has part of the UTF-8 code units of
+// a character only (the first, \xC3, of (?:a|\xC3\xA9)).  With an indexing
+// alphabet, C is then not matched from a marker at the next character, which
+// is at its final code unit (see codeUnitCharacterSpan).
+static bool splitsCharacter(RE * C, const cc::Alphabet * indexingAlphabet) {
+    if (indexingAlphabet == nullptr) return false;
+    auto single = [](RE * re) {
+        const CC * const cc = definedCC(re);
+        return cc && ((cc->getAlphabet() != &cc::UTF8) || isUTF8EncodedCharacter(cc));
+    };
+    if (single(C)) return false;
+    if (Alt * alt = dyn_cast<Alt>(C)) {
+        return !std::all_of(alt->begin(), alt->end(), single);
+    }
+    if (Seq * seq = dyn_cast<Seq>(C)) {
+        for (auto i = seq->begin(); i != seq->end(); ) {
+            auto j = i + 1;
+            if (!single(*i)) {
+                while ((j != seq->end()) && !isUTF8EncodedCharacter(makeSeq(i, j))) ++j;
+                if (!isUTF8EncodedCharacter(makeSeq(i, j))) return true;
+            }
+            i = j;
+        }
+        return false;
+    }
+    return true;
+}
+
 const char * repetitionFormName(RepetitionForm form) {
     switch (form) {
         case RepetitionForm::SmallExpansion: return "expansion (small bounds)";
@@ -839,7 +868,14 @@ RepetitionForm repetitionForm(int lb, int ub, RE * repeated, const cc::Alphabet 
     }
     RE * E1; RE * C; RE * E2;
     std::string why;
-    if (CharacteristicSubexpressionAnalysis(repeated, E1, C, E2, &why)) return RepetitionForm::CharacteristicLog2;
+    if (CharacteristicSubexpressionAnalysis(repeated, E1, C, E2, &why)) {
+        // (The marker before C in an iteration after the first: that of a
+        // match of C E2 E1.)
+        if (!splitsCharacter(C, indexingAlphabet) || (grepOffset(makeSeq({C, E2, E1}), true) == 0)) {
+            return RepetitionForm::CharacteristicLog2;
+        }
+        why = "part of a character, which may follow a zero-width item";
+    }
     rejected.push_back("log2 by a characteristic subexpression: " + why);
     if ((lengths.first != lengths.second) || (lengths.first < 2)) {
         rejected.push_back("log2 of a fixed length: not of a fixed length of at least 2 code units");
@@ -876,8 +912,16 @@ Marker RE_Block_Compiler::compileRep(int lb, int ub, RE * repeated, Marker marke
     if (form != RepetitionForm::Expansion) {
         auto lengths = getLengthRange(repeated, mMain.mCodeUnitAlphabet);
         int rpt = lb;
+        // The matches of a single character everywhere.  They are marked at
+        // the character, unless the RE ends with a zero-width item (b(?=b),
+        // b\b{g}, a|b(?!b)): then after it, at the next character.
+        const bool oneCharacter = (form == RepetitionForm::CodeUnitLog2) || (form == RepetitionForm::IndexedLog2);
+        Marker single = oneCharacter ? compile(repeated) : Marker(nullptr);
+        if (oneCharacter && (single.position() != Position::AtEnd)) {
+            return compileRepEndingAfter(lb, ub, repeated, single, marker);
+        }
         if (form == RepetitionForm::CodeUnitLog2) {
-            PabloAST * cc = compile(repeated).stream();
+            PabloAST * cc = single.stream();
             if (lb > 0) {
                 PabloAST * cc_lb = consecutive_matches(cc, 1, rpt, lengths.first, nullptr, IfInsertionGap);
                 auto lb_lgth = lengths.first * rpt;
@@ -907,7 +951,7 @@ Marker RE_Block_Compiler::compileRep(int lb, int ub, RE * repeated, Marker marke
         }
         if (form == RepetitionForm::IndexedLog2) {
             {
-                PabloAST * cc = compile(repeated).stream();
+                PabloAST * cc = single.stream();
                 PabloAST * cursor = marker.stream();
                 if (marker.position() != Position::AtEnd) {
                     cursor = mPB.createAnd(cc, NextCharacter(marker, mPB));
@@ -943,6 +987,12 @@ Marker RE_Block_Compiler::compileRep(int lb, int ub, RE * repeated, Marker marke
             //llvm::errs() << "E1 = " << Printer_RE::PrintRE(E1) << "\n";
             //llvm::errs() << "C = " << Printer_RE::PrintRE(C) << "\n";
             //llvm::errs() << "E2 = " << Printer_RE::PrintRE(E2) << "\n";
+            if ((marker.position() == Position::AtNextChar) && splitsCharacter(C, mMain.mIndexingAlphabet)) {
+                // The first iteration apart, by whole characters, ends at a
+                // character (see repetitionForm), from which C is matched.
+                Marker first = process(repeated, marker);
+                return compileRep(lb - 1, (ub == Rep::UNBOUNDED_REP) ? ub : ub - 1, repeated, first);
+            }
             // Process an initial half iteration upto and including a match to C.
             Marker M1 = process(E1, marker);
             Marker half_mark = process(C, M1);
@@ -990,6 +1040,40 @@ Marker RE_Block_Compiler::compileRep(int lb, int ub, RE * repeated, Marker marke
         marker = expandUpperBound(repeated, ub - lb, marker, IfInsertionGap);
     }
     return marker;
+}
+
+//
+//  R{lb,ub} for R of a single character (lb >= 1), whose matches (everywhere:
+//  ends) are marked after the character, as R ends with a zero-width item.  All
+//  the marks are taken at the next character (its final code unit), where the
+//  ends of consecutive matches are one index position apart.
+//
+Marker RE_Block_Compiler::compileRepEndingAfter(const int lb, const int ub, RE * const repeated, Marker ends, Marker marker) {
+    PabloAST * const index = mMain.mIndexStream;
+    // (The ends do not depend on the marker: see compileEverywhere.)
+    PabloBuilder entry(mMain.mEntryScope);
+    RE_Block_Compiler entryCompiler(mMain, entry);
+    PabloAST * const E = entryCompiler.NextCharacter(ends, entry);
+    // The first iteration, from any position convention of the marker.
+    PabloAST * at_lb = NextCharacter(process(repeated, marker), mPB);
+    if (lb > 1) {
+        PabloAST * const E_lb = entryCompiler.consecutive_matches(E, 1, lb - 1, 1, index, IfInsertionGap);
+        PabloAST * const fwd = mPB.createIndexedAdvance(at_lb, index, lb - 1);
+        at_lb = mPB.createAnd(fwd, E_lb, "lowerbound");
+    }
+    if (ub == Rep::UNBOUNDED_REP) {
+        return processUnboundedRep(repeated, Marker(at_lb, Position::AtNextChar));
+    }
+    if (ub == lb) {
+        return Marker(at_lb, Position::AtNextChar);
+    }
+    // The run of ends within the limit, through the code units before each
+    // index position (as in the indexed case of compileRep).
+    PabloAST * const upperLimitMask = reachable(at_lb, 1, ub - lb, index);
+    PabloAST * const masked = mPB.createAnd(E, upperLimitMask, "masked");
+    PabloAST * const fill = mPB.createOr(masked, mPB.createNot(index), "fill");
+    PabloAST * const bounded = mPB.createAnd(mPB.createMatchStar(at_lb, fill), masked, "bounded");
+    return Marker(bounded, Position::AtNextChar);
 }
 
 //

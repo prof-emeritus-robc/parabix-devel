@@ -195,6 +195,9 @@ void IdisaBinaryOpTestKernel::generateMultiBlockLogic(KernelBuilder & b, llvm::V
         result = b.mvmd_expand(mTestFw, operand1, scalarMask);
     } else if (mIdisaOperation == "mvmd_dslli") {
         result = b.mvmd_dslli(mTestFw, operand1, operand2, mImmediateShift);
+    } else if (mIdisaOperation == "simd_bitreverse") {
+        // A unary operation: operand 2 is read but unused.
+        result = b.simd_bitreverse(mTestFw, operand1);
     } else {
         llvm::report_fatal_error(llvm::StringRef("Binary operation ") + mIdisaOperation + " is unknown to the IdisaBinaryOpTestKernel kernel.");
     }
@@ -361,6 +364,13 @@ void IdisaBinaryOpCheckKernel::generateDoBlockMethod(KernelBuilder & b) {
                     expected = b.CreateShl(operand1, operand2);
                 } else if (mIdisaOperation == "simd_srlv") {
                     expected = b.CreateLShr(operand1, operand2);
+                } else if (mIdisaOperation == "simd_bitreverse") {
+                    // A bit at a time, for fields of any width up to the block.
+                    expected = ConstantInt::getNullValue(fwTy);
+                    for (unsigned k = 0; k < mTestFw; k++) {
+                        Value * bit = b.CreateAnd(b.CreateLShr(operand1, k), ConstantInt::get(fwTy, 1));
+                        expected = b.CreateOr(expected, b.CreateShl(bit, mTestFw - 1 - k));
+                    }
                 } else if (mIdisaOperation == "simd_pext") {
                     Constant * zeroConst = ConstantInt::getNullValue(fwTy);
                     Constant * oneConst = ConstantInt::get(fwTy, 1);

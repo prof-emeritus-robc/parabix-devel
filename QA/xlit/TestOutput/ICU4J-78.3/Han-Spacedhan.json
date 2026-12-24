@@ -12,9 +12,10 @@
    "sha": "9a7d3f5af0b258dd",
    "bytes": 23725603,
    "timings": 1,
+   "times": [],
    "min_time": 2.669964833999984,
    "tool_path": "/Users/cameron/icu4j/icu4j-78.3.jar",
-   "when": "2026-12-11 02:20:29"
+   "when": "2026-12-24 04:39:35"
   },
   {
    "tool": "icu4j",

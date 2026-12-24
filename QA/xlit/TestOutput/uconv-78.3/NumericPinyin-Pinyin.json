@@ -13,10 +13,24 @@
    "input_file": "QA/xlit/TestData/corpora/gen-Latin-NumericPinyin-from-gen-Han-Latin-from-nat-zh.txt",
    "sha": "371e5b6f60d887ac",
    "bytes": 22944961,
-   "timings": 1,
-   "min_time": 0.3453342909924686,
+   "timings": 4,
+   "times": [
+    [
+     0.29958979203365743,
+     "2026-12-24 01:21:34"
+    ],
+    [
+     0.2826396250165999,
+     "2026-12-24 03:30:05"
+    ],
+    [
+     0.2817175420932472,
+     "2026-12-24 04:03:20"
+    ]
+   ],
+   "min_time": 0.2817175420932472,
    "tool_path": "/opt/homebrew/opt/icu4c@78/bin/uconv",
-   "when": "2026-12-04 08:41:56"
+   "when": "2026-12-24 04:03:20"
   }
  ]
 }

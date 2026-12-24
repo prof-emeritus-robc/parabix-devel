@@ -13,10 +13,24 @@
    "input_file": "QA/xlit/TestData/corpora/gen-Deva-InterIndic-from-pool-Deva.txt",
    "sha": "5427df6675fc4cc8",
    "bytes": 19991894,
-   "timings": 1,
-   "min_time": 0.5844964169664308,
+   "timings": 4,
+   "times": [
+    [
+     0.5772139579057693,
+     "2026-12-24 01:05:53"
+    ],
+    [
+     0.5219895001500845,
+     "2026-12-24 03:25:29"
+    ],
+    [
+     0.523118041921407,
+     "2026-12-24 03:58:45"
+    ]
+   ],
+   "min_time": 0.5219895001500845,
    "tool_path": "/opt/homebrew/opt/icu4c@78/bin/uconv",
-   "when": "2026-12-07 17:09:32"
+   "when": "2026-12-24 03:58:45"
   }
  ]
 }

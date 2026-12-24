@@ -13,10 +13,24 @@
    "input_file": "QA/xlit/TestData/corpora/gen-Han-Spacedhan-from-nat-zh.txt",
    "sha": "b1f0b853831beb46",
    "bytes": 38281594,
-   "timings": 1,
-   "min_time": 0.9189176670042798,
+   "timings": 4,
+   "times": [
+    [
+     0.8738040840253234,
+     "2026-12-24 01:01:19"
+    ],
+    [
+     0.8718856249470264,
+     "2026-12-24 03:23:56"
+    ],
+    [
+     0.8646127500105649,
+     "2026-12-24 03:57:12"
+    ]
+   ],
+   "min_time": 0.8646127500105649,
    "tool_path": "/opt/homebrew/opt/icu4c@78/bin/uconv",
-   "when": "2026-12-11 02:20:40"
+   "when": "2026-12-24 04:39:43"
   }
  ]
 }

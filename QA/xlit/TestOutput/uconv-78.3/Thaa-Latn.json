@@ -13,10 +13,24 @@
    "input_file": "QA/xlit/TestData/corpora/gen-Latn-Thaa-from-nat-en.txt",
    "sha": "e04a9bf66c8d79bc",
    "bytes": 9125141,
-   "timings": 1,
-   "min_time": 0.8363226660294458,
+   "timings": 4,
+   "times": [
+    [
+     0.7791720409877598,
+     "2026-12-24 01:26:36"
+    ],
+    [
+     0.7772926248144358,
+     "2026-12-24 03:31:08"
+    ],
+    [
+     0.7859599578659981,
+     "2026-12-24 04:04:23"
+    ]
+   ],
+   "min_time": 0.7772926248144358,
    "tool_path": "/opt/homebrew/opt/icu4c@78/bin/uconv",
-   "when": "2026-12-04 08:49:09"
+   "when": "2026-12-24 04:04:23"
   }
  ]
 }

@@ -13,10 +13,24 @@
    "input_file": "QA/xlit/TestData/corpora/gen-Latn-Geor-from-nat-en.txt",
    "sha": "45bf5fe6b3f56e9e",
    "bytes": 8614324,
-   "timings": 1,
-   "min_time": 0.31952966598328203,
+   "timings": 4,
+   "times": [
+    [
+     0.2977549999486655,
+     "2026-12-24 00:51:52"
+    ],
+    [
+     0.2792017920874059,
+     "2026-12-24 03:20:56"
+    ],
+    [
+     0.2757460419088602,
+     "2026-12-24 03:54:13"
+    ]
+   ],
+   "min_time": 0.2757460419088602,
    "tool_path": "/opt/homebrew/opt/icu4c@78/bin/uconv",
-   "when": "2026-12-04 07:46:50"
+   "when": "2026-12-24 03:54:13"
   }
  ]
 }

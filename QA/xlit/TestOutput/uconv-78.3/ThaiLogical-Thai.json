@@ -13,10 +13,24 @@
    "input_file": "QA/xlit/TestData/corpora/gen-Thai-ThaiLogical-from-nat-th.txt",
    "sha": "0a7fc355a8a993e9",
    "bytes": 19856914,
-   "timings": 1,
-   "min_time": 0.5432892909739166,
+   "timings": 4,
+   "times": [
+    [
+     0.4856399998534471,
+     "2026-12-24 01:26:52"
+    ],
+    [
+     0.47899779211729765,
+     "2026-12-24 03:31:12"
+    ],
+    [
+     0.4804124580696225,
+     "2026-12-24 04:04:27"
+    ]
+   ],
+   "min_time": 0.47899779211729765,
    "tool_path": "/opt/homebrew/opt/icu4c@78/bin/uconv",
-   "when": "2026-12-04 08:49:34"
+   "when": "2026-12-24 04:04:27"
   }
  ]
 }

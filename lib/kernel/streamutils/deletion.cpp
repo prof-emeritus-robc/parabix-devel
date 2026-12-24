@@ -587,10 +587,8 @@ void StreamCompressKernel::generateMultiBlockLogic(KernelBuilder & b, llvm::Valu
                 b.CreateCondBr(b.bitblock_any(b.simd_not(maskBlock[blk])), extractBlock, extractDone);
                 b.SetInsertPoint(extractBlock);
             }
-            SmallVector<Value *, 16> extracted(mStreamCount);
-            for (unsigned i = 0; i < mStreamCount; i++) {
-                extracted[i] = b.simd_pext(mFW, sourceBlock[i], maskBlock[blk]);
-            }
+            // (together, so that the mask's own work is done once: idisa_builder.cpp)
+            std::vector<Value *> extracted = b.simd_pext(mFW, std::vector<Value *>(sourceBlock.begin(), sourceBlock.end()), maskBlock[blk]);
             if (mCheckEachBlock) {
                 for (unsigned i = 0; i < mStreamCount; i++) {
                     extracted[i] = b.CreateBitCast(extracted[i], sourceBlock[i]->getType());
@@ -605,7 +603,7 @@ void StreamCompressKernel::generateMultiBlockLogic(KernelBuilder & b, llvm::Valu
                     sourceBlock[i] = phi;
                 }
             } else {
-                sourceBlock = extracted;
+                sourceBlock.assign(extracted.begin(), extracted.end());
             }
         }
         // Now separate the bits of each field into ones that go into the current field
@@ -1526,11 +1524,10 @@ void FilterByMaskKernel::generateMultiBlockLogic(KernelBuilder & kb, llvm::Value
         mask[i] = kb.CreateExtractElement(extractionMask, kb.getInt32(i));
     }
     std::vector<Value *> input = streamutils::loadInputSelectionsBlock(kb, mInputOps, strideBlockIndex);
+    if (!Use_BMI_PEXT) {
+        input = kb.simd_pext(mFW, input, extractionMask);
+    }
     for (unsigned j = 0; j < input.size(); ++j) {
-        if (!Use_BMI_PEXT) {
-            input[j] = kb.simd_pext(mFW, input[j], extractionMask);
-        }
-
         input[j] = kb.fwCast(mFW, input[j]);
     }
     Value * const newItemCounts = kb.simd_popcount(mFW, extractionMask);

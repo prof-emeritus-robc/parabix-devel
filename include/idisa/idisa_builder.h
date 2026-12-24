@@ -188,7 +188,14 @@ public:
     llvm::Value * simd_pext(unsigned fw, llvm::Value * v, llvm::Value * extract_mask);
     virtual llvm::Value * CreatePextract(llvm::Value * v, llvm::Value * mask, const llvm::Twine Name = "");
     virtual llvm::Value * simd_pdep(unsigned fw, llvm::Value * v, llvm::Value * deposit_mask);
+    // simd_pext and simd_pdep of several values under one mask: give them together
+    // (the mask's own work is then done once, by a different algorithm).
+    virtual std::vector<llvm::Value *> simd_pdep(unsigned fw, std::vector<llvm::Value *> v, llvm::Value * deposit_mask);
     virtual llvm::Value * CreatePdeposit(llvm::Value * v, llvm::Value * mask, const llvm::Twine Name = "");
+    // The prefix XOR of each field: bit i is the XOR of bits 0..i of its field.
+    virtual llvm::Value * simd_prefix_xor(unsigned fw, llvm::Value * a);
+    // The move masks of simd_pext and simd_pdep: everything that depends on the mask alone.
+    std::vector<llvm::Value *> simd_pext_move_masks(unsigned fw, llvm::Value * mask);
     virtual llvm::Value * simd_any(unsigned fw, llvm::Value * a);
     virtual llvm::Value * simd_popcount(unsigned fw, llvm::Value * a);
     virtual llvm::Value * hsimd_partial_sum(unsigned fw, llvm::Value * a);

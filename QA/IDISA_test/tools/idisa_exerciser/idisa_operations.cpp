@@ -1143,6 +1143,45 @@ OperationIndexEntry allOperations[] = {
                          }
                          return expected;
                      }>(),
+    scalarCheckEntry<BinaryOpConfig, ExpectedType::fieldVector, "simd_pext_vec", "x0, x1", "simd_pext of two values together (~x0, x0), the result for x0",
+                     [](KernelBuilder &b, const BinaryOpConfig &c, const BinaryOpConfig::Params &p) {
+                         return b.simd_pext(p.fw, std::vector<Value *>{b.simd_not(p.opr[0]), p.opr[0]}, p.opr[1])[1];
+                     },
+                     [](KernelBuilder &b, const BinaryOpConfig &c, const BinaryOpConfig::Params &p) {
+                         Constant *zeroConst = b.getIntN(p.fw, 0);
+                         Constant *oneConst = b.getIntN(p.fw, 1);
+                         Value *expected = zeroConst;
+                         Value *out_bit = oneConst;
+                         for (unsigned i = 0; i < p.fw; i++) {
+                             Value *i_bit = ConstantInt::get(b.getContext(), APInt::getOneBitSet(p.fw, i));  // (fields may exceed 64 bits)
+                             Value *operand_i_isSet = b.CreateICmpEQ(b.CreateAnd(p.opr[0], i_bit), i_bit);
+                             Value *mask_i_isSet = b.CreateICmpEQ(b.CreateAnd(p.opr[1], i_bit), i_bit);
+                             expected = b.CreateSelect(b.CreateAnd(operand_i_isSet, mask_i_isSet),
+                                                       b.CreateOr(expected, out_bit), expected);
+                             out_bit = b.CreateSelect(mask_i_isSet, b.CreateAdd(out_bit, out_bit), out_bit);
+                         }
+                         return expected;
+                     }>(),
+    scalarCheckEntry<BinaryOpConfig, ExpectedType::fieldVector, "simd_pdep_vec", "x0, x1", "simd_pdep of two values together (~x0, x0), the result for x0",
+                     [](KernelBuilder &b, const BinaryOpConfig &c, const BinaryOpConfig::Params &p) {
+                         return b.simd_pdep(p.fw, std::vector<Value *>{b.simd_not(p.opr[0]), p.opr[0]}, p.opr[1])[1];
+                     },
+                     [](KernelBuilder &b, const BinaryOpConfig &c, const BinaryOpConfig::Params &p) {
+                         Constant *zeroConst = ConstantInt::getNullValue(p.fTy);
+                         Constant *oneConst = ConstantInt::get(p.fTy, 1);
+                         Value *expected = zeroConst;
+                         Value *shft = zeroConst;
+                         Value *select_bit = oneConst;
+                         for (unsigned i = 0; i < p.fw; i++) {
+                             expected = b.CreateOr(
+                                 b.CreateAnd(p.opr[1], b.CreateShl(b.CreateAnd(p.opr[0], select_bit), shft)), expected);
+                             Value *i_bit = ConstantInt::get(b.getContext(), APInt::getOneBitSet(p.fw, i));  // (fields may exceed 64 bits)
+                             Value *mask_i_isSet = b.CreateICmpEQ(b.CreateAnd(p.opr[1], i_bit), i_bit);
+                             select_bit = b.CreateSelect(mask_i_isSet, b.CreateAdd(select_bit, select_bit), select_bit);
+                             shft = b.CreateSelect(mask_i_isSet, shft, b.CreateAdd(shft, oneConst));
+                         }
+                         return expected;
+                     }>(),
     horizontalStoreCheckEntry<BinaryOpConfig, ExpectedType::fieldVector, "esimd_mergeh", "x0, x1", "",
                               [](KernelBuilder &b, const BinaryOpConfig &c, const BinaryOpConfig::Params &p) {
                                   return b.esimd_mergeh(p.fw, p.opr[0], p.opr[1]);

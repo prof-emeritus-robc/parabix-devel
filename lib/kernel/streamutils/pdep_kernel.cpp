@@ -1156,10 +1156,14 @@ void FieldDepositKernel::generateMultiBlockLogic(KernelBuilder & b, llvm::Value 
     }
     b.CreateBr(blockDone);
     b.SetInsertPoint(generalBlock);
+    std::vector<Value *> input(mStreamCount);
     for (unsigned j = 0; j < mStreamCount; ++j) {
-        Value * input = b.loadInputStreamBlock("inputStreamSet", b.getInt32(j), blockOffsetPhi);
-        Value * output = b.simd_pdep(mFieldWidth, input, depositMask);
-        b.storeOutputStreamBlock("outputStreamSet", b.getInt32(j), blockOffsetPhi, output);
+        input[j] = b.loadInputStreamBlock("inputStreamSet", b.getInt32(j), blockOffsetPhi);
+    }
+    // (together, so that the mask's own work is done once: idisa_builder.cpp)
+    const std::vector<Value *> output = b.simd_pdep(mFieldWidth, input, depositMask);
+    for (unsigned j = 0; j < mStreamCount; ++j) {
+        b.storeOutputStreamBlock("outputStreamSet", b.getInt32(j), blockOffsetPhi, output[j]);
     }
     b.CreateBr(blockDone);
     b.SetInsertPoint(blockDone);

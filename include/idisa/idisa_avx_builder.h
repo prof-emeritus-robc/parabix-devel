@@ -59,6 +59,8 @@ public:
                                ShuffleMode m = ShuffleMode::TruncateIndex) override;
     std::vector<llvm::Value *> simd_pext(unsigned fw, std::vector<llvm::Value *> v, llvm::Value * extract_mask) override;
     llvm::Value * simd_pdep(unsigned fw, llvm::Value * v, llvm::Value * deposit_mask) override;
+    std::vector<llvm::Value *> simd_pdep(unsigned fw, std::vector<llvm::Value *> v, llvm::Value * deposit_mask) override;
+    using IDISA_Builder::simd_pext;
 
     ~IDISA_AVX2_Builder() override {}
 };

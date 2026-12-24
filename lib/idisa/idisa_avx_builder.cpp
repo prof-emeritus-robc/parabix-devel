@@ -371,6 +371,17 @@ Value * IDISA_AVX2_Builder::simd_pdep(unsigned fieldwidth, Value * v, Value * de
     return IDISA_Builder::simd_pdep(fieldwidth, v, deposit_mask);
 }
 
+std::vector<Value *> IDISA_AVX2_Builder::simd_pdep(unsigned fieldwidth, std::vector<Value *> v, Value * deposit_mask) {
+    if (hasFeature(Feature::AVX_BMI2)) {
+        std::vector<Value *> w(v.size());
+        for (unsigned i = 0; i < v.size(); i++) {
+            w[i] = simd_pdep(fieldwidth, v[i], deposit_mask);
+        }
+        return w;
+    }
+    return IDISA_Builder::simd_pdep(fieldwidth, v, deposit_mask);
+}
+
 std::pair<Value *, Value *> IDISA_AVX2_Builder::bitblock_indexed_advance(Value * strm, Value * index_strm, Value * shiftIn, unsigned shiftAmount) {
     const unsigned bitWidth = getSizeTy()->getBitWidth();
     if (hasFeature(Feature::AVX_BMI2) && ((bitWidth == 64) || (bitWidth == 32))) {

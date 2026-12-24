@@ -164,6 +164,20 @@ Value* IDISA_ARM_Builder::simd_popcount(unsigned fw, Value * a) {
     }
 }
 
+// A prefix XOR is a carry-less multiplication by all 1s: PMUL for bytes, PMULL
+// for 32- and 64-bit fields (and 128-bit ones, from 64-bit products).  For 16
+// bits the products take longer than the four shifts.
+Value * IDISA_ARM_Builder::simd_prefix_xor(unsigned fw, Value * a) {
+#if LLVM_VERSION_INTEGER >= LLVM_VERSION_CODE(23, 0, 0)
+    if ((fw == 8) || (fw == 32) || (fw == 64) || (fw == 128)) {
+        Value * const v = fwCast(fw, a);
+        Function * const f = Intrinsic::getOrInsertDeclaration(getModule(), Intrinsic::clmul, v->getType());
+        return CreateCall(f->getFunctionType(), f, {v, Constant::getAllOnesValue(v->getType())});
+    }
+#endif
+    return IDISA_Builder::simd_prefix_xor(fw, a);
+}
+
 Value * IDISA_ARM_Builder::simd_bitreverse(unsigned fw, Value * a) {
     // RBIT (with REV16/32/64 for wider fields); LLVM splits a vector of
     // several 128-bit registers.

@@ -1261,7 +1261,9 @@ protected:
     // The starts and follows of the captures of a walk in the selected
     // matches of the search pattern (two streams per capture), with Unicode
     // code units.
-    kernel::StreamSet * captureBoundaries(const re::CaptureWalk & walk, const SelectedMatches & m, re::RE * search);
+    kernel::StreamSet * captureBoundaries(const re::CaptureWalk & walk, const SelectedMatches & m);
+    kernel::StreamSet * backwardWalk(const re::CaptureWalk & walk, kernel::StreamSet * ends, kernel::StreamSet * covered,
+                                     kernel::StreamSet * classes);
 
     // The text with the selected matches replaced (see searchReplacePipeline),
     // as the basis bits of the code units of the source (written to

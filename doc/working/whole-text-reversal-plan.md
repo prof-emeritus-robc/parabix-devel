@@ -516,13 +516,15 @@ change touches, no speed runs without permission.
      lines, so that the columns not selected were searched too (fixed:
      `RE_context::separateRegions`).
 
+   - capture walks back: no longer use reversal either. A step back over a maximal
+     run of a class is a shift back by one position of an index (the positions not
+     of the class, and the cursors, one per match), so there are no extra passes
+     and no limit; also for xlit and on UTF-8 code units.
+
    **Open:**
    - starts by reversal: `-o`, `--colors` and `--replace` do not use them (they
      refuse such REs, or find partial spans), so there is no client to serve before
      a span strategy is made from them;
-   - capture walks back: their input is the selected matches, so they need passes
-     after the starts and ends are found (forward, backward, main), or a stash of
-     the walk's streams alone;
    - xlit: the text of a step is the result of the steps before it, so each step
      with a hard lookahead would divide the transform into passes.
 5. **Defaults.** Measure across the corpora and settle `--reversal=auto` and

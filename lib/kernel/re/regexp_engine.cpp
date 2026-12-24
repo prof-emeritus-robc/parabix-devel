@@ -1570,12 +1570,8 @@ PreparedSearchReplace prepareSearchReplace(RE * search, RE * replacement, const 
     PreparedSearchReplace sr;
     sr.search = prepareFor(search, o, replacement);
     sr.replacement = replacement;
-    // References to captures (not folded into literals) whose boundaries are
-    // found by a walk back from the end of the match (see re::CaptureWalk)
-    // need full Unicode indexing; forward walks are also made on UTF-8 code
-    // units (see RE_PipelineBuilder::captureBoundaries).
-    // So do captures moved back by rotation, which are otherwise assembled by
-    // sorting each match: full Unicode indexing, unless the search is not
+    // Captures moved back by rotation, which are otherwise assembled by
+    // sorting each match, need full Unicode indexing, unless the search is not
     // supported with it (as the starts of some searches, found on the code
     // units only).  (A search prepared on UTF-8 code units has a source of
     // UTF-8.)
@@ -8000,65 +7996,100 @@ unsigned captureWalkLookahead(const re::CaptureWalk & walk) {
     return la;
 }
 
-// The streams of the walk back from the ends of the selected matches (see
-// re::CaptureWalk::backSteps), to be reversed (see RE_PipelineBuilder::
-// captureBoundaries), over Unicode code units (Basis): the last characters
-// of the selected matches, the positions covered by them, and the class of
-// each run of the walk.
-class BackwardWalkStreams final : public pablo::PabloKernel {
+// The class of each run of the walk back from the ends of the selected matches
+// (see re::CaptureWalk::backSteps), over Unicode code units (Basis).
+class BackwardWalkClasses final : public pablo::PabloKernel {
 public:
-    BackwardWalkStreams(LLVMTypeSystemInterface & ts, const re::CaptureWalk & walk, StreamSet * Basis,
-                        StreamSet * Ends, StreamSet * Covered, StreamSet * Streams)
-    : PabloKernel(ts, "BackwardWalkStreams_" + std::to_string(Basis->getNumElements()) + "_" +
+    BackwardWalkClasses(LLVMTypeSystemInterface & ts, const re::CaptureWalk & walk, StreamSet * Basis, StreamSet * Classes)
+    : PabloKernel(ts, "BackwardWalkClasses_" + std::to_string(Basis->getNumElements()) + "_" +
                       getStringHash(walkStepsSignature(walk.backSteps)),
-                  {Binding{"Basis", Basis}, Binding{"Ends", Ends}, Binding{"Covered", Covered}},
-                  {Binding{"Streams", Streams}}),
+                  {Binding{"Basis", Basis}}, {Binding{"Classes", Classes}}),
       mSteps(walk.backSteps) {}
 protected:
     void generatePabloMethod() override {
         PabloBuilder pb(getEntryScope());
         cc::Parabix_CC_Compiler_Builder ccc(getInputStreamSet("Basis"));
-        PabloAST * const covered = getInputStreamSet("Covered")[0];
-        std::vector<PabloAST *> streams{pb.createAnd(getInputStreamSet("Ends")[0], covered), covered};
+        std::vector<PabloAST *> classes;
         for (const re::CaptureWalk::Step & step : mSteps) {
-            if (step.run) streams.push_back(ccc.compileCC(step.run, pb));
+            if (step.run) classes.push_back(ccc.compileCC(step.run, pb));
         }
-        writeOutputStreamSet("Streams", streams);
+        writeOutputStreamSet("Classes", classes);
     }
 private:
     const std::vector<re::CaptureWalk::Step> mSteps;
 };
 
-// The walk back from the ends of the selected matches, as a forward walk in
-// the reversed regions (Reversed: the streams of BackwardWalkStreams,
-// reversed), from their last characters: the cursor after each prefix of
-// the steps (Cursors, one stream more than the steps).  After k characters,
-// the cursor is at the reversed position of the character before the
-// boundary k characters back from the follow of the match.
-class BackwardWalk final : public pablo::PabloKernel {
+// A part of the walk back from the ends of the selected matches (see
+// RE_PipelineBuilder::backwardWalk): steps of fixed lengths, up to a run of a
+// class or the end of the walk.  The cursor of each match is at first at A and
+// B (the ends of the matches, and the positions covered by the selected ones),
+// or, after a run, at A or B (the cursors moved over it, and those not in it).
+// Cursors: the cursor before the steps and after each.  Then, with a run of
+// the class of stream run of Classes: the cursors on the class (Moved), those
+// not on it (Stay), and the index along which the former are shifted back to
+// the character before the run: the positions not of the class, and the
+// cursors.  (There is such a character in the match, not of the class, as the
+// run is maximal and the items before it are not nullable; and the match has no
+// other cursor, so it is the index position before that of the cursor.)
+class BackwardWalkPart final : public pablo::PabloKernel {
 public:
-    BackwardWalk(LLVMTypeSystemInterface & ts, const re::CaptureWalk & walk, StreamSet * Reversed, StreamSet * Cursors)
-    : PabloKernel(ts, "BackwardWalk_" + getStringHash(walkStepsSignature(walk.backSteps)),
-                  {Binding{"Reversed", Reversed}}, {Binding{"Cursors", Cursors}}),
-      mSteps(walk.backSteps) {}
+    BackwardWalkPart(LLVMTypeSystemInterface & ts, bool first, const std::vector<unsigned> & lengths,
+                     StreamSet * A, StreamSet * B, StreamSet * Cursors)
+    : PabloKernel(ts, name(first, lengths),
+                  {Binding{"A", A, FixedRate(1), LookAhead(total(lengths))},
+                   Binding{"B", B, FixedRate(1), LookAhead(total(lengths))}},
+                  {Binding{"Cursors", Cursors}}),
+      mFirst(first), mLengths(lengths) {}
+    BackwardWalkPart(LLVMTypeSystemInterface & ts, bool first, const std::vector<unsigned> & lengths,
+                     StreamSet * A, StreamSet * B, StreamSet * Cursors, unsigned run, StreamSet * Classes,
+                     StreamSet * Index, StreamSet * Moved, StreamSet * Stay)
+    : PabloKernel(ts, name(first, lengths) + "_r" + std::to_string(run) + "of" + std::to_string(Classes->getNumElements()),
+                  {Binding{"A", A, FixedRate(1), LookAhead(total(lengths))},
+                   Binding{"B", B, FixedRate(1), LookAhead(total(lengths))},
+                   Binding{"Classes", Classes}},
+                  {Binding{"Cursors", Cursors}, Binding{"Index", Index}, Binding{"Moved", Moved}, Binding{"Stay", Stay}}),
+      mFirst(first), mLengths(lengths), mHasRun(true), mRun(run) {}
 protected:
+    static unsigned total(const std::vector<unsigned> & lengths) {
+        unsigned n = 0;
+        for (const unsigned l : lengths) n += l;
+        return n;
+    }
+    static std::string name(bool first, const std::vector<unsigned> & lengths) {
+        std::string s = first ? "BackwardWalkPart_first" : "BackwardWalkPart";
+        for (const unsigned l : lengths) s += "_" + std::to_string(l);
+        return s;
+    }
     void generatePabloMethod() override {
         PabloBuilder pb(getEntryScope());
-        const std::vector<PabloAST *> reversed = getInputStreamSet("Reversed");
-        PabloAST * const covered = reversed[1];
-        std::vector<PabloAST *> at{reversed[0]};
-        unsigned run = 2;
-        for (const re::CaptureWalk::Step & step : mSteps) {
-            if (step.run) {
-                at.push_back(pb.createScanThru(at.back(), pb.createAnd(reversed[run++], covered)));
-            } else {
-                at.push_back(pb.createAdvance(at.back(), step.length));
-            }
+        PabloAST * const A = getInputStreamSet("A")[0];
+        PabloAST * const B = getInputStreamSet("B")[0];
+        auto cursorAt = [&](unsigned back) -> PabloAST * {
+            PabloAST * const a = back ? pb.createLookahead(A, back) : A;
+            PabloAST * const b = back ? pb.createLookahead(B, back) : B;
+            return mFirst ? pb.createAnd(a, b) : pb.createOr(a, b);
+        };
+        unsigned back = 0;
+        std::vector<PabloAST *> cursors{cursorAt(0)};
+        for (const unsigned l : mLengths) {
+            back += l;
+            cursors.push_back(cursorAt(back));
         }
-        writeOutputStreamSet("Cursors", at);
+        writeOutputStreamSet("Cursors", cursors);
+        if (mHasRun) {
+            PabloAST * const X = getInputStreamSet("Classes")[mRun];
+            PabloAST * const cursor = cursors.back();
+            PabloAST * const notX = pb.createNot(X);
+            writeOutputStreamSet("Index", std::vector<PabloAST *>{pb.createOr(notX, cursor)});
+            writeOutputStreamSet("Moved", std::vector<PabloAST *>{pb.createAnd(cursor, X)});
+            writeOutputStreamSet("Stay", std::vector<PabloAST *>{pb.createAnd(cursor, notX)});
+        }
     }
 private:
-    const std::vector<re::CaptureWalk::Step> mSteps;
+    const bool mFirst;
+    const std::vector<unsigned> mLengths;
+    const bool mHasRun = false;
+    const unsigned mRun = 0;
 };
 
 // The characters of UTF-8 code units (Basis), at their first code units
@@ -8093,8 +8124,9 @@ protected:
 // over Unicode code units (Basis): for each capture, its start and its follow
 // (Marks, two streams per capture).  Starts: the selected starts; Ends: the
 // ends of the matches, of which those of the selected ones are Covered;
-// Backward: the cursors of the walk back (see BackwardWalk) reversed back, at
-// the characters before the boundaries, if the walk has backward boundaries.
+// Backward: the cursors of the walk back (see RE_PipelineBuilder::
+// backwardWalk), at the characters before the boundaries, if the walk has
+// backward boundaries.
 // With classes, Basis is instead the class of each run of the walk's steps,
 // in order (on UTF-8 code units, at the characters: see RE_PipelineBuilder::
 // captureBoundaries).
@@ -9152,8 +9184,7 @@ static void planWalk(const PreparedSearchReplace & sr, SearchReplacePlan & plan)
         plan.walked = true;
         return;
     }
-    plan.walked = planCaptureWalk(sr.search.re, plan.names, plan.walk, plan.walkConstruct, plan.walkReason,
-                                  sr.search.options.reversal);
+    plan.walked = planCaptureWalk(sr.search.re, plan.names, plan.walk, plan.walkConstruct, plan.walkReason);
 }
 
 // Whether the references of a plan may be assembled by rearranging the
@@ -9267,12 +9298,10 @@ std::string referencesStrategy(const PreparedSearchReplace & sr) {
 }
 
 // Whether the references of a search and replace prepared on UTF-8 code units
-// are made there: captures found by a forward walk (see RE_PipelineBuilder::
-// captureBoundaries), and not moved back by rotation (which moves characters:
+// are made there (see RE_PipelineBuilder::captureBoundaries): not those moved back by rotation (which moves characters:
 // full Unicode indexing; the plan on UTF-8 code units would sort them).
 bool utf8References(const PreparedSearchReplace & sr) {
     const SearchReplacePlan plan = planSearchReplace(sr);
-    if (plan.walked && plan.walk.hasBackward()) return false;
     return !plan.rotationsOnUTF8;
 }
 
@@ -9302,7 +9331,7 @@ static std::vector<RE_Decision> searchReplaceDecisions(const SearchReplacePlan &
     }
     const re::CaptureWalk & walk = plan.walk;
     if (!plan.names.empty()) {
-        w.strategy = walk.hasBackward() ? "forward and backward (by reversal)" : "forward";
+        w.strategy = walk.hasBackward() ? "forward and backward" : "forward";
         auto steps = [](const std::vector<re::CaptureWalk::Step> & s) {
             std::string text;
             for (const re::CaptureWalk::Step & step : s) {
@@ -9390,11 +9419,6 @@ std::vector<PreconditionFailure> searchReplaceFailures(const PreparedSearchRepla
             failures.push_back(PreconditionFailure{goal, plan.walkConstruct, plan.walkReason});
         } else if (!plan.rotated && !plan.sorted && !plan.rearranged) {
             failures.push_back(PreconditionFailure{goal, sr.replacement, plan.rotationReason});
-        }
-        if ((sr.search.mode.indexAlphabet != &cc::Unicode) && plan.walked && plan.walk.hasBackward()) {
-            failures.push_back(PreconditionFailure{goal, sr.replacement,
-                               "references to captures found by a walk back from the end of the match require full "
-                               "Unicode indexing (see prepareSearchReplace)"});
         }
     }
     return failures;
@@ -9512,18 +9536,59 @@ RE_PipelineBuilder::SelectedMatches RE_PipelineBuilder::selectMatches(const Prep
     return m;
 }
 
-StreamSet * RE_PipelineBuilder::captureBoundaries(const re::CaptureWalk & walk, const SelectedMatches & m, RE * search) {
+// The boundaries found by the walk back from the ends of the matches: the
+// cursor of the walk in each selected match, from its last character, before
+// the steps and after each (a stream each).  After k characters, it is at the
+// character before the boundary k characters back from the follow of the match
+// (a character of the match, as the items before a backward boundary are not
+// nullable).  A step over a run of a class shifts it back by one position of an
+// index (see BackwardWalkPart), so a run may have any length.  Ends, Covered,
+// Classes: over the characters.
+StreamSet * RE_PipelineBuilder::backwardWalk(const re::CaptureWalk & walk, StreamSet * ends, StreamSet * covered,
+                                             StreamSet * classes) {
+    // (The steps after the last boundary found are not made.)
+    unsigned last = 0;
+    for (const re::CaptureWalk::CaptureBoundaries & c : walk.captures) {
+        if (c.start.backward) last = std::max(last, c.start.at);
+        if (c.follow.backward) last = std::max(last, c.follow.at);
+    }
+    std::vector<StreamSet *> parts;
+    StreamSet * A = ends;
+    StreamSet * B = covered;
+    unsigned run = 0;
+    for (unsigned i = 0; ; i++) {
+        const bool first = (run == 0);
+        std::vector<unsigned> lengths;
+        for (; (i < last) && !walk.backSteps[i].run; i++) lengths.push_back(walk.backSteps[i].length);
+        StreamSet * const cursors = mPB.CreateStreamSet(lengths.size() + 1);
+        parts.push_back(cursors);
+        if (i == last) {
+            mPB.CreateKernelCall<BackwardWalkPart>(first, lengths, A, B, cursors);
+            break;
+        }
+        StreamSet * const index = mPB.CreateStreamSet(1);
+        StreamSet * const moved = mPB.CreateStreamSet(1);
+        StreamSet * const stay = mPB.CreateStreamSet(1);
+        mPB.CreateKernelCall<BackwardWalkPart>(first, lengths, A, B, cursors, run++, classes, index, moved, stay);
+        A = mPB.CreateStreamSet(1);
+        mPB.CreateKernelCall<IndexedShiftBack>(index, moved, A);
+        B = stay;
+    }
+    StreamSet * const cursors = (parts.size() == 1) ? parts[0] : streamutils::Select(mPB, parts);
+    if (LLVM_UNLIKELY(codegen::EnableIllustrator)) {
+        mPB.captureBixNum("srBackwardCursors", cursors);
+    }
+    return cursors;
+}
+
+StreamSet * RE_PipelineBuilder::captureBoundaries(const re::CaptureWalk & walk, const SelectedMatches & m) {
     // On UTF-8 code units (byte mode or the UTF-8 indexed mode): the walk
     // over the characters, at their first code units (the starts of the
     // selected matches are first code units, their ends last code units:
     // moved to the first code units of their characters), with the classes of
     // its runs at the first code units of their characters; the boundaries
-    // spread back to the first code units.  A forward walk only (see
-    // utf8References).
+    // spread back to the first code units.
     if ((mCtxt.mCodeUnitAlphabet == &cc::UTF8) && (mCtxt.mMultiplexed == nullptr)) {
-        if (walk.hasBackward()) {
-            llvm::report_fatal_error("the boundaries of captures by a walk back on UTF-8 code units require full Unicode indexing");
-        }
         StreamSet * const basis = codeUnitBasis();
         StreamSet * const firsts = mPB.CreateStreamSet(1);
         StreamSet * const endFirsts = mPB.CreateStreamSet(1);
@@ -9533,18 +9598,21 @@ StreamSet * RE_PipelineBuilder::captureBoundaries(const re::CaptureWalk & walk, 
             FilterByMask(mPB, firsts, s, c);
             return c;
         };
-        std::vector<re::CC *> runs;
-        for (const re::CaptureWalk::Step & step : walk.steps) if (step.run) runs.push_back(step.run);
         StreamSet * const starts = atCharacters(m.selected);
-        StreamSet * classes = starts;      // (unused without runs)
-        if (!runs.empty()) {
+        StreamSet * const ends = atCharacters(endFirsts);
+        StreamSet * const covered = atCharacters(m.covered);
+        auto runClasses = [&](const std::vector<re::CaptureWalk::Step> & steps) {
+            std::vector<re::CC *> runs;
+            for (const re::CaptureWalk::Step & step : steps) if (step.run) runs.push_back(step.run);
+            if (runs.empty()) return starts;      // (unused without runs)
             StreamSet * const codeUnitClasses = mPB.CreateStreamSet(runs.size());
             mPB.CreateKernelCall<CharClassesKernel>(runs, basis, codeUnitClasses, pablo::BitMovementMode::LookAhead);
-            classes = atCharacters(codeUnitClasses);
-        }
+            return atCharacters(codeUnitClasses);
+        };
+        StreamSet * const classes = runClasses(walk.steps);
+        StreamSet * const backward = walk.hasBackward() ? backwardWalk(walk, ends, covered, runClasses(walk.backSteps)) : nullptr;
         StreamSet * const charMarks = mPB.CreateStreamSet(2 * walk.captures.size());
-        mPB.CreateKernelCall<CaptureBoundaries>(walk, classes, starts, atCharacters(endFirsts), atCharacters(m.covered),
-                                                nullptr, charMarks, true);
+        mPB.CreateKernelCall<CaptureBoundaries>(walk, classes, starts, ends, covered, backward, charMarks, true);
         StreamSet * const marks = mPB.CreateStreamSet(2 * walk.captures.size());
         SpreadByMask(mPB, firsts, charMarks, marks);
         return marks;
@@ -9556,28 +9624,16 @@ StreamSet * RE_PipelineBuilder::captureBoundaries(const re::CaptureWalk & walk, 
     re::CaptureWalk codeUnitWalk = walk;
     for (re::CaptureWalk::Step & step : codeUnitWalk.steps) if (step.run) step.run = codeUnitCC(step.run);
     for (re::CaptureWalk::Step & step : codeUnitWalk.backSteps) if (step.run) step.run = codeUnitCC(step.run);
-    // The boundaries found by the walk back from the ends of the matches:
-    // a forward walk in the regions reversed in place (whose barriers no
-    // match crosses), from the last characters of the selected matches.
-    // The cursor at the reversed position of the character before each
-    // boundary (a character of the match, as the items before a backward
-    // boundary are not nullable) is reversed back to that character.
     StreamSet * backward = nullptr;
     if (walk.hasBackward()) {
         unsigned runs = 0;
         for (const re::CaptureWalk::Step & step : walk.backSteps) if (step.run) runs++;
-        StreamSet * const barriers = reversalBarriers(search);
-        StreamSet * const streams = mPB.CreateStreamSet(2 + runs);
-        mPB.CreateKernelCall<BackwardWalkStreams>(codeUnitWalk, mCtxt.mCodeUnitStream, m.ends, m.covered, streams);
-        StreamSet * const reversed = mPB.CreateStreamSet(2 + runs);
-        mPB.CreateKernelCall<RegionReversal>(barriers, streams, reversed, ReverseRegionLimit);
-        StreamSet * const cursors = mPB.CreateStreamSet(walk.backSteps.size() + 1);
-        mPB.CreateKernelCall<BackwardWalk>(walk, reversed, cursors);
-        backward = mPB.CreateStreamSet(walk.backSteps.size() + 1);
-        mPB.CreateKernelCall<RegionReversal>(barriers, cursors, backward, ReverseRegionLimit);
-        if (LLVM_UNLIKELY(codegen::EnableIllustrator)) {
-            mPB.captureBixNum("srBackwardCursors", backward);
+        StreamSet * classes = m.ends;      // (unused without runs)
+        if (runs) {
+            classes = mPB.CreateStreamSet(runs);
+            mPB.CreateKernelCall<BackwardWalkClasses>(codeUnitWalk, mCtxt.mCodeUnitStream, classes);
         }
+        backward = backwardWalk(walk, m.ends, m.covered, classes);
     }
     StreamSet * const marks = mPB.CreateStreamSet(2 * walk.captures.size());
     mPB.CreateKernelCall<CaptureBoundaries>(codeUnitWalk, mCtxt.mCodeUnitStream, m.selected, m.ends, m.covered, backward,
@@ -9596,7 +9652,7 @@ void RE_PipelineBuilder::captureSpansPipeline(const PreparedSearchReplace & sr, 
         reportFailures({PreconditionFailure{RE_Goal::SearchReplace, plan.walkConstruct, plan.walkReason}});
     }
     const SelectedMatches m = selectMatches(sr, true, searchReplaceDecisions(plan, sr.search.re, false));
-    StreamSet * const marks = captureBoundaries(plan.walk, m, sr.search.re);
+    StreamSet * const marks = captureBoundaries(plan.walk, m);
     mPB.CreateKernelCall<CaptureSpans>(marks, spans);
 }
 
@@ -9690,7 +9746,7 @@ RE_PipelineBuilder::ReplacedText RE_PipelineBuilder::replaceMatchesInCodeUnits(c
         llvm::report_fatal_error("searchReplacePipeline: the follows of the result require match regions");
     }
     // (None for the whole match alone.)
-    StreamSet * marks = !walk.captures.empty() ? captureBoundaries(walk, m, sr.search.re) : nullptr;
+    StreamSet * marks = !walk.captures.empty() ? captureBoundaries(walk, m) : nullptr;
     const bool utf8 = (mCtxt.mCodeUnitAlphabet == &cc::UTF8);
     StreamSet * text = utf8 ? codeUnitBasis() : mCtxt.mCodeUnitStream;
     // The result wanted (see replaceMatches): the basis bits of the code

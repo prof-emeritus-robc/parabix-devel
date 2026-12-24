@@ -424,12 +424,11 @@ void backWalk(const std::vector<WalkItem> & items, std::vector<int> & back, std:
     }
 }
 
-std::string boundaryNotFound(bool open, bool backward) {
+std::string boundaryNotFound(bool open) {
     return std::string("the ") + (open ? "start" : "end") + " of the capture is not found from the "
            "start of the match (by fixed lengths and maximal runs of a class), nor at a fixed "
            "length from its end" +
-           (backward ? ", nor by a walk back from its end after a prefix that is not nullable"
-                     : " (and the walk back from its end, by reversal, is not allowed)");
+           ", nor by a walk back from its end after a prefix that is not nullable";
 }
 
 //
@@ -646,7 +645,7 @@ bool sameSteps(const std::vector<CaptureWalk::Step> & a, const std::vector<Captu
 // found (open and close as on the first path).
 bool planPathsWalk(const std::vector<std::vector<WalkItem>> & paths, const std::vector<std::string> & names,
                    RE * search, CaptureWalk & walk, std::vector<CaptureWalk::CaptureBoundaries> & found,
-                   RE *& construct, std::string & reason, bool backward) {
+                   RE *& construct, std::string & reason) {
     const size_t B = paths.size();
     const int marks = static_cast<int>(2 * names.size());
     // The positions of the marks on each path, in their order on the first.
@@ -702,9 +701,9 @@ bool planPathsWalk(const std::vector<std::vector<WalkItem>> & paths, const std::
             prefixMax[b][i + 1] = ((range.second == INT_MAX) || (prefixMax[b][i] == INT_MAX))
                                   ? INT_MAX : std::min<long>(prefixMax[b][i] + range.second, INT_MAX);
         }
-        if (backward) backWalk(paths[b], back[b], backSteps[b]);
+        backWalk(paths[b], back[b], backSteps[b]);
     }
-    bool sameBack = backward;
+    bool sameBack = true;
     for (size_t b = 1; sameBack && (b < B); b++) sameBack = sameSteps(backSteps[b], backSteps[0]);
     if (sameBack) walk.backSteps = backSteps[0];
     bool forward = true;
@@ -738,7 +737,7 @@ bool planPathsWalk(const std::vector<std::vector<WalkItem>> & paths, const std::
             boundary.at = back[0][at[0][k]];
         } else {
             construct = paths[0][at[0][k]].re;
-            reason = boundaryNotFound(open, backward) + ", in the same way on every path through the "
+            reason = boundaryNotFound(open) + ", in the same way on every path through the "
                      "alternations of the search pattern";
             return false;
         }
@@ -902,7 +901,7 @@ std::string toUTF8String(const std::u32string & s) {
 }
 
 bool planCaptureWalk(RE * search, const std::vector<std::string> & captures, CaptureWalk & walk,
-                     RE *& construct, std::string & reason, bool backward) {
+                     RE *& construct, std::string & reason) {
     walk = CaptureWalk{};
     std::map<std::string, unsigned> wanted;
     std::vector<std::string> names;
@@ -921,7 +920,7 @@ bool planCaptureWalk(RE * search, const std::vector<std::string> & captures, Cap
             paths.assign(1, std::vector<WalkItem>{});
             if (!expandPaths(search, wanted, false, paths, construct, reason)) return false;
         }
-        if (!planPathsWalk(paths, names, search, walk, found, construct, reason, backward)) return false;
+        if (!planPathsWalk(paths, names, search, walk, found, construct, reason)) return false;
         for (const std::string & c : captures) {
             walk.captures.push_back(found[wanted[c]]);
         }
@@ -932,7 +931,7 @@ bool planCaptureWalk(RE * search, const std::vector<std::string> & captures, Cap
     // The walk back from the last character of the match: the number of its
     // steps after the items from each marker on (or -1 where it stops).
     std::vector<int> back(n, -1);
-    if (backward) backWalk(items, back, walk.backSteps);
+    backWalk(items, back, walk.backSteps);
     std::vector<bool> seen(names.size(), false);
     bool forward = true;
     long prefixMin = 0;
@@ -959,7 +958,7 @@ bool planCaptureWalk(RE * search, const std::vector<std::string> & captures, Cap
                 b.at = back[i];
             } else {
                 construct = r;
-                reason = boundaryNotFound(open, backward);
+                reason = boundaryNotFound(open);
                 return false;
             }
             if (open) {

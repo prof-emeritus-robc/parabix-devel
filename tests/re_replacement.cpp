@@ -171,9 +171,8 @@ int main(int argc, char * argv[]) {
         struct WalkCase {
             const char * search;
             std::vector<std::string> captures;
-            const char * expected;      // the steps (and the steps back, if backward), then the
+            const char * expected;      // the steps (and the steps back, if there are any used), then the
                                         // boundaries; or nullptr: no walk
-            bool backward = false;      // walks back from the end of the match allowed
         };
         const WalkCase cases[] = {
             {"([a-z]+)@([a-z]+)\\.", {"\\1", "\\2"}, "r,1,r,1 | F0 F1 | F2 F3"},
@@ -195,13 +194,12 @@ int main(int argc, char * argv[]) {
             {"(?|(a)|b)c", {"\\1"}, nullptr},                                // unset on one path
             {"(?|(a)(b)|(c))(d)", {"\\2"}, nullptr},                         // \2 unset on one path
             // Walks back from the end of the match (W: after the steps back).
-            {"([a-z0-9]*[a-z])\\d+;", {"\\1"}, nullptr},
-            {"([a-z0-9]*[a-z])\\d+;", {"\\1"}, " < 1,r,1 | F0 W2", true},
-            {"x[a-z0-9]*([a-z]\\d+);", {"\\1"}, "1 < 1,r,1 | W3 B1", true},
+            {"([a-z0-9]*[a-z])\\d+;", {"\\1"}, " < 1,r,1 | F0 W2"},
+            {"x[a-z0-9]*([a-z]\\d+);", {"\\1"}, "1 < 1,r,1 | W3 B1"},
             {"([a-z0-9]*[a-z])(\\d+)-([a-z]+);", {"\\1", "\\2", "\\3"},
-             " < 1,r,1,r,1 | F0 W4 | W4 W3 | W2 B1", true},
-            {"([a-z0-9]*[a-z])[a-z0-9]+;", {"\\1"}, nullptr, true},     // the run back is not maximal
-            {"[a-z0-9]*([a-z]\\d+);", {"\\1"}, nullptr, true},        // a nullable prefix
+             " < 1,r,1,r,1 | F0 W4 | W4 W3 | W2 B1"},
+            {"([a-z0-9]*[a-z])[a-z0-9]+;", {"\\1"}, nullptr},     // the run back is not maximal
+            {"[a-z0-9]*([a-z]\\d+);", {"\\1"}, nullptr},        // a nullable prefix
         };
         for (const WalkCase & c : cases) {
             // The search pattern as prepared for the replacement of the captures.
@@ -214,7 +212,7 @@ int main(int argc, char * argv[]) {
             CaptureWalk walk;
             RE * construct = nullptr;
             std::string reason;
-            const bool ok = planCaptureWalk(search, c.captures, walk, construct, reason, c.backward);
+            const bool ok = planCaptureWalk(search, c.captures, walk, construct, reason);
             std::string got;
             if (ok) {
                 auto steps = [&](const std::vector<CaptureWalk::Step> & v) {
@@ -226,7 +224,7 @@ int main(int argc, char * argv[]) {
                     return (b.fromEnd ? "B" : b.backward ? "W" : "F") + std::to_string(b.at);
                 };
                 steps(walk.steps);
-                if (c.backward) {
+                if (walk.hasBackward()) {
                     got += " < ";
                     steps(walk.backSteps);
                 }

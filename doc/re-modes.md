@@ -290,9 +290,8 @@ The UTF-8 indexed mode, where byte mode does not apply:
   search and replace marked at the next character are moved back a character
   (`IndexedShiftBack`). The selection, the deletion of the matches and the
   insertion of the replacement are by position, as in byte mode. References
-  to captures found by a forward capture walk are made on the code units too,
-  in byte mode as well (§6); a walk back from the end of the match still needs
-  full Unicode indexing.
+  to captures found by a capture walk are made on the code units too, in byte
+  mode as well (§6).
 - **Unique prefixes** end where a character does (`prefixToCharacter`): an
   external at the start of an RE is matched at the last code units of
   characters (`mMatchable`), so a prefix ending within a character (the
@@ -622,7 +621,6 @@ Uses:
   lookbehind of an RE matched by reversal is a lookahead of the reversed RE; its
   ends are computed forward and reversed with the same regions, as externals of
   the backward pass, so neither direction needs a lookahead strategy.
-- **Capture boundaries by a walk back** from the match ends (§6).
 - Without match regions, the backward pass alone extends its text by one position
   for negative lookbehinds (`ExtendByOne`, `TextPositionsMask`).
 
@@ -706,8 +704,7 @@ grepcsv the regions are the selected fields, which do not follow one another
 (`RE_context::separateRegions`).
 
 Reversal is still by region, with its limit, for starts by reversal
-(`matchStartsPipeline`; no tool uses them) and capture walks back (§6); xlit has no
-reversal.
+(`matchStartsPipeline`; no tool uses them); xlit has no reversal.
 
 ## 6. Search and replace
 
@@ -725,8 +722,12 @@ empty matches, capture binding) gives the same result:
   **capture walk** (`re::planCaptureWalk`): forward from the match start over
   items of fixed length or maximal runs of a class (the characters that can follow
   are not of the class, or a negative lookahead or `End` follows), or back from
-  the match end likewise (`CaptureWalk::backSteps`, by reversal: the walk is
-  forward in the reversed regions, with only the derived streams reversed).
+  the match end likewise (`CaptureWalk::backSteps`), after a prefix that is not
+  nullable. The walk back needs no reversal (`backwardWalk`): each match has one
+  cursor, and a maximal run of the class X is preceded in the match by a
+  character not of X, so a step over the run is a shift back by one position
+  (`IndexedShiftBack`) of the index of the positions not of X and the cursors. A
+  run may have any length, and xlit has these walks too.
   Forward and backward walks meet in the middle.
 
 **Selection.** If no match can end within another other than at its end
@@ -824,11 +825,11 @@ engine's own mode where `auto` would force it for a rotation.
 
 The **capture walk** is over characters. With full Unicode indexing it is
 made on the code points; on UTF-8 code units (byte mode or the UTF-8 indexed
-mode) a forward walk is made at the first code units of the characters, with
+mode) it is made at the first code units of the characters, with
 the streams of the matches and the classes of its runs filtered to them and the
 boundaries spread back (`UTF8CharacterView`), so references no longer force
-full Unicode indexing (`prepareSearchReplace` forces it only for a walk back
-and for rotations, `utf8References`). In byte mode
+full Unicode indexing (`prepareSearchReplace` forces it only for
+rotations, `utf8References`). In byte mode
 the basis bits are the result; with Unicode indexing the code points are encoded.
 `searchReplaceCodeUnitsPipeline` gives the result in the shape of the stream set
 the client creates (`replaceMatches`): UTF-8 bytes (`<1 x i8>`), the basis bits

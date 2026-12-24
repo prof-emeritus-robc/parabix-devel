@@ -92,14 +92,13 @@ std::string toUTF8String(const std::u32string & s);
 //     match;
 //   - or back from the follow of the match (the position after its last
 //     character), when the items after the boundary have a fixed length;
-//   - or, if backward walks are allowed, by a walk back from the last
+//   - or by a walk back from the last
 //     character of the match, over the items after the boundary taken in
 //     reverse, each of fixed length or a run of a class X that is maximal
 //     backward (the characters that can precede it within the match are not
 //     of X, or it is preceded by (?<!Y) for Y including X), when the items
-//     before the boundary are not nullable.  The walk is a forward walk in
-//     the reversed regions of the text (see RE_PipelineBuilder::
-//     captureBoundaries): meeting the forward walk in the middle.
+//     before the boundary are not nullable.  (See RE_PipelineBuilder::
+//     backwardWalk.)  It meets the forward walk in the middle.
 // A capture within an alternation is on every path if each alternative binds
 // a capture of its name (as the alternatives of a branch reset group (?|...)
 // do).  The walk is then planned for the paths of the search pattern through
@@ -141,10 +140,8 @@ struct CaptureWalk {
 
 // The walk for the captures named (by capture name, see capturesByName) in
 // the search pattern as prepared.  Returns false if a capture has no unique
-// boundaries found this way, with the construct and the reason.  Walks back
-// from the end of the match are planned only if backward (they need the
-// reversal of the regions of the text, see RE_ModeOptions::reversal).
+// boundaries found this way, with the construct and the reason.
 bool planCaptureWalk(RE * search, const std::vector<std::string> & captures, CaptureWalk & walk,
-                     RE *& construct, std::string & reason, bool backward = false);
+                     RE *& construct, std::string & reason);
 
 }

@@ -549,13 +549,17 @@ Value * IDISA_Builder::simd_slli(unsigned fw, Value * a, unsigned shift) {
         }
         if (subFieldShift == 0) return fieldShifted;
         Value * extendedShift = simd_slli(MAX_NATIVE_SIMD_SHIFT, fieldShifted, subFieldShift);
-        if (fw - fullFieldShift < MAX_NATIVE_SIMD_SHIFT) {
-            // No additional bits to combined
+        if ((fullFieldShift + 1) * MAX_NATIVE_SIMD_SHIFT >= fw) {
+            // No additional bits to combine
             return extendedShift;
         }
+        // The bits that cross a lane boundary within the field, from the lane
+        // fullFieldShift + 1 away; the mask keeps those of other fields out.
         Value * overShifted = mvmd_slli(MAX_NATIVE_SIMD_SHIFT, a, fullFieldShift + 1);
+        Constant * overMask = Constant::getIntegerValue(getIntNTy(fw),
+            APInt::getSplat(vectorWidth, APInt::getHighBitsSet(fw, fw - (fullFieldShift + 1) * MAX_NATIVE_SIMD_SHIFT)));
         unsigned backShift = MAX_NATIVE_SIMD_SHIFT - subFieldShift;
-        Value * backShifted = simd_srli(MAX_NATIVE_SIMD_SHIFT, overShifted, backShift);
+        Value * backShifted = simd_srli(MAX_NATIVE_SIMD_SHIFT, simd_and(overShifted, overMask), backShift);
         return simd_or(extendedShift, backShifted);
     }
     if (fw < MIN_NATIVE_SIMD_SHIFT) {
@@ -582,13 +586,17 @@ Value * IDISA_Builder::simd_srli(unsigned fw, Value * a, unsigned shift) {
         }
         if (subFieldShift == 0) return fieldShifted;
         Value * extendedShift = simd_srli(MAX_NATIVE_SIMD_SHIFT, fieldShifted, subFieldShift);
-        if (fw - fullFieldShift < MAX_NATIVE_SIMD_SHIFT) {
-            // No additional bits to combined
+        if ((fullFieldShift + 1) * MAX_NATIVE_SIMD_SHIFT >= fw) {
+            // No additional bits to combine
             return extendedShift;
         }
+        // The bits that cross a lane boundary within the field, from the lane
+        // fullFieldShift + 1 away; the mask keeps those of other fields out.
         Value * overShifted = mvmd_srli(MAX_NATIVE_SIMD_SHIFT, a, fullFieldShift + 1);
+        Constant * overMask = Constant::getIntegerValue(getIntNTy(fw),
+            APInt::getSplat(vectorWidth, APInt::getLowBitsSet(fw, fw - (fullFieldShift + 1) * MAX_NATIVE_SIMD_SHIFT)));
         unsigned backShift = MAX_NATIVE_SIMD_SHIFT - subFieldShift;
-        Value * backShifted = simd_slli(MAX_NATIVE_SIMD_SHIFT, overShifted, backShift);
+        Value * backShifted = simd_slli(MAX_NATIVE_SIMD_SHIFT, simd_and(overShifted, overMask), backShift);
         return simd_or(extendedShift, backShifted);
     }
     if (fw < MIN_NATIVE_SIMD_SHIFT) {

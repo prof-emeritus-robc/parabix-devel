@@ -90,7 +90,7 @@ Value * IDISA_AVX_Builder::CreatePextract(Value * bits, Value * mask, const Twin
             return CreateTrunc(r, bits->getType());
         }
     }
-    return IDISA_Builder::CreatePextract(mask, bits, Name);
+    return IDISA_Builder::CreatePextract(bits, mask, Name);
 }
 
 Value * IDISA_AVX_Builder::CreatePdeposit(Value * bits, Value * mask, const Twine Name) {
@@ -114,7 +114,7 @@ Value * IDISA_AVX_Builder::CreatePdeposit(Value * bits, Value * mask, const Twin
             return CreateTrunc(r, bits->getType());
         }
     }
-    return IDISA_Builder::CreatePdeposit(mask, bits, Name);
+    return IDISA_Builder::CreatePdeposit(bits, mask, Name);
 }
 
 // (AVX implies SSSE3: see IDISA_SSE2_Builder::x86_simd_bitreverse.)

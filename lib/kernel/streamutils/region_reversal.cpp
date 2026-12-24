@@ -138,7 +138,7 @@ extern "C" void parabix_reverse_regions(uint64_t * source, uint64_t * barriers, 
                 report_fatal_error(StringRef("RegionReversal: a region (between barriers) of more than ") +
                                    std::to_string(limit) + " positions, from position " +
                                    std::to_string(static_cast<int64_t>(base) + s) + " of the text reversed" +
-                                   " (see --reverse-region-limit)");
+                                   " (see --reverse-region-limit; icgrep has no limit with --reversal=whole)");
             }
             if ((f == end) && !isFinal) {
                 // Its final positions are all beyond the items (f - L >= n).

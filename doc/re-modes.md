@@ -680,6 +680,31 @@ of matches only, without references, and where the relaxed RE has a forward
 strategy; otherwise all of the text is reversed. The region limit applies to the
 regions kept.
 
+**Whole-text reversal** (`--reversal=whole`; the default is `region`, all of the
+above) has no limit of length. icgrep loads the text into memory, and runs passes
+over it before the search (`ReversalStages`; used where the plan has an `LArev_`
+lookahead):
+
+1. **Forward** (`RE_PipelineBuilder::reversalStash`, after icgrep's own source
+   preparation, so the positions are those of the search): the code units, the
+   region starts and follows, the ends of the `LBfwd_` lookbehinds and the `\b{g}`,
+   `\b{w}` streams, written to memory (`StashSink`, `StashBuffer`). The text is
+   extended by one position (`ReversalStash`), which holds the follow and the
+   boundary of an unterminated last line.
+2. **Backward** (`ReversalStages::compile`): the stash read in reverse order
+   (`ReversedStashSource`), and the reversed bodies of all the lookaheads matched
+   in it. The region [s, f) becomes [f' + 1, s' + 1) (`ReversedRegions`), so there
+   are no barriers, and `^` and `$` need no externals.
+3. **The search**, which reads the starts found, reversed back, as the `LArev_`
+   externals.
+
+The stash is freed after the backward pass. It takes one bit per character for
+each stream, and more than `--whole-text-reversal-limit` bytes (default: half of
+the physical memory) is an error. `--reversal-filter` does not apply yet.
+Reversal elsewhere is still by region, with its limit: a hard lookahead within a
+lookbehind or within the body of another one, starts by reversal, capture walks
+back, `R{m,}`, and clients other than icgrep.
+
 ## 6. Search and replace
 
 The engine's search and replace is limited to **unambiguous** search patterns,
@@ -937,7 +962,8 @@ icgrep matches the alternation of the members, xlit the longest, possessively.
   (a lookahead chain, a filtered repetition, a unique prefix after
   lookbehinds) and references to captures.
 - **Reversal:** regions (for lookaheads, the windows of regions that are
-  reversed, §5) longer than `--reverse-region-limit` are an error, so
+  reversed, §5) longer than `--reverse-region-limit` are an error, except for the
+  lookaheads that icgrep matches with `--reversal=whole`, so other
   clients with unbounded regions (xlit without `--lines`) turn it off and keep the
   forward strategies only; a lookahead whose body refers to `Start` (an `End` of
   the reversed RE) within a lookahead is not reversed.

@@ -96,6 +96,23 @@ static cl::opt<ReversalFilterMode, true>
                                                "lookaheads are tested (default)")),
                          cl::cat(codegen::RE_EngineOptions));
 
+ReversalMethodMode ReversalMethod;
+static cl::opt<ReversalMethodMode, true>
+    ReversalMethodOption("reversal", cl::location(ReversalMethod), cl::init(ReversalMethodMode::Region),
+                         cl::desc("How the text is reversed for the lookaheads of a regular expression matched backward"),
+                         cl::values(clEnumValN(ReversalMethodMode::Region, "region", "each region in place, within "
+                                               "--reverse-region-limit (default)"),
+                                    clEnumValN(ReversalMethodMode::Whole, "whole", "the whole text, in passes before "
+                                               "the search, with no limit of length (icgrep)")),
+                         cl::cat(codegen::RE_EngineOptions));
+
+uint64_t WholeTextReversalLimit;
+static cl::opt<uint64_t, true>
+    WholeTextReversalLimitOption("whole-text-reversal-limit", cl::location(WholeTextReversalLimit), cl::init(0),
+                                 cl::desc("Maximum memory, in bytes, for the streams of a text kept by "
+                                          "--reversal=whole (0: half of the physical memory)"),
+                                 cl::value_desc("bytes"), cl::cat(codegen::RE_EngineOptions));
+
 CaptureReplaceMode CaptureReplace;
 static cl::opt<CaptureReplaceMode, true>
     CaptureReplaceOption("capture-replace", cl::location(CaptureReplace), cl::init(CaptureReplaceMode::Auto),

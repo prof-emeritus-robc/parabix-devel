@@ -1612,6 +1612,10 @@ These options choose among strategies for compiling regular expressions (doc/re-
     =auto                             -   where the regular expression allows it and its codes need at most --multiplexed-stream-limit streams (default)
     =force                            -   wherever the regular expression allows it
   --re-num=<int>                      - Number of regular expressions processed by each kernel.
+  --reversal=<value>                  - How the text is reversed for the lookaheads of a
+                                        regular expression matched backward
+    =region                           -   each region in place, within --reverse-region-limit (default)
+    =whole                            -   the whole text, in passes before the search, with no limit of length (icgrep)
   --reversal-filter=<value>           - The text reversed for the lookaheads of a regular
                                         expression matched backward
     =none                             -   all of the text
@@ -1626,6 +1630,8 @@ These options choose among strategies for compiling regular expressions (doc/re-
   --UnicodeIndexing                   - Enable CC multiplexing and Unicode indexing.
   --UseByteFilterByMask               - Use ByteFilterByMask.
   --UseNestedColourizationPipeline    - Use a nested pipeline for colourization.
+  --whole-text-reversal-limit=<bytes> - Maximum memory, in bytes, for the streams of a text kept
+                                        by --reversal=whole (0: half of the physical memory)
   --UsePhaseForColourization          - Use independent phase for colourization
 ```
 

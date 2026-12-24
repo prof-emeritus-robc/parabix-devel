@@ -7,6 +7,8 @@
 
 #include <kernel/core/kernel_builder.h>
 #include <llvm/Support/ErrorHandling.h>
+#include <algorithm>
+#include <cstring>
 #include <string>
 
 using namespace llvm;
@@ -103,6 +105,62 @@ void ReversedStashSource::generateDoSegmentMethod(KernelBuilder & b) {
     b.CreateBr(segmentDone);
 
     b.SetInsertPoint(segmentDone);
+}
+
+void StashBuffer::append(const uint8_t * blocks, size_t streams, size_t blockWidth, size_t first, size_t items) {
+    if (items == 0) return;
+    const size_t blockBytes = streams * (blockWidth / 8);
+    const size_t offset = (first / blockWidth) * blockBytes;
+    const size_t end = offset + ((items + blockWidth - 1) / blockWidth) * blockBytes;
+    if ((mLimit != 0) && (end > mLimit)) {
+        report_fatal_error(StringRef("whole-text reversal: the text needs more than ") + std::to_string(mLimit) +
+                           " bytes of memory for the streams reversed (see --whole-text-reversal-limit;"
+                           " or --reversal=region)");
+    }
+    if (end > mCapacity) {
+        const size_t expected = ((mExpected + blockWidth - 1) / blockWidth) * blockBytes;
+        const size_t capacity = std::max(end, (mCapacity == 0) ? expected : 2 * mCapacity);
+        uint8_t * const data = static_cast<uint8_t *>(std::realloc(mData.get(), capacity));
+        if (data == nullptr) report_fatal_error("whole-text reversal: out of memory");
+        mData.release();
+        mData.reset(data);
+        mCapacity = capacity;
+    }
+    std::memcpy(mData.get() + offset, blocks, end - offset);
+    mPositions = first + items;
+}
+
+extern "C" void parabix_stash_append(StashBuffer * buffer, const uint8_t * blocks, uint64_t streams, uint64_t blockWidth,
+                                     uint64_t first, uint64_t items) {
+    buffer->append(blocks, streams, blockWidth, first, items);
+}
+
+StashSink::StashSink(LLVMTypeSystemInterface & ts, Scalar * buffer, StreamSet * Source)
+: SegmentOrientedKernel(ts, "StashSink" + std::to_string(Source->getNumElements()),
+{Binding{"Source", Source}},
+{},
+{Binding{"buffer", buffer}},
+{},
+{})
+, mStreams(Source->getNumElements()) {
+    if (Source->getFieldWidth() != 1) {
+        report_fatal_error("StashSink: the source must be bit streams");
+    }
+    addAttribute(SideEffecting());
+}
+
+void StashSink::linkExternalMethods(KernelBuilder & b) {
+    b.LinkFunction("parabix_stash_append", parabix_stash_append);
+}
+
+void StashSink::generateDoSegmentMethod(KernelBuilder & b) {
+    Function * const append = b.getModule()->getFunction("parabix_stash_append");
+    auto toI64 = [&](Value * v) {return b.CreateZExtOrTrunc(v, b.getInt64Ty());};
+    auto arg = [&](unsigned i, Value * v) {return b.CreatePointerCast(v, append->getFunctionType()->getParamType(i));};
+    b.CreateCall(append->getFunctionType(), append,
+                 {arg(0, b.getScalarField("buffer")), arg(1, b.getInputStreamBlockPtr("Source", b.getInt32(0))),
+                  b.getInt64(mStreams), b.getInt64(b.getBitBlockWidth()),
+                  toI64(b.getProcessedItemCount("Source")), toI64(b.getAccessibleItemCount("Source"))});
 }
 
 }

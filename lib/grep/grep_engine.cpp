@@ -44,6 +44,8 @@
 #include <kernel/streamutils/string_insert.h>
 #include <kernel/scan/scanmatchgen.h>
 #include <kernel/streamutils/until_n.h>
+#include <kernel/streamutils/reversed_stash.h>
+#include <re/toolchain/toolchain.h>
 #include <kernel/streamutils/sentinel.h>
 #include <kernel/streamutils/run_index.h>
 #include <kernel/streamutils/deletion.h>
@@ -453,12 +455,8 @@ StreamSet * GrepEngine::applyMatchLimit(kernel::PipelineBuilder & P, StreamSet *
 
 StreamSet * GrepEngine::grepPipeline(kernel::PipelineBuilder & P, StreamSet * InputStream) {
     grepPrologue(P, InputStream);
-    RE_PipelineBuilder RE_PB(P, RE_context{&cc::UTF8, mSource, mMatchStarts, mLineBreakStream});
-    if (mU8index) {
-        RE_PB.setU8IndexHint(mU8index);
-    } else {
-        RE_PB.setLineBreakStream(mLineBreakStream);
-    }
+    RE_PipelineBuilder RE_PB(P, sourceContext());
+    setSourceHints(P, RE_PB);
     StreamSet * Matches = initialMatches(RE_PB, InputStream);
     mU8index = RE_PB.getU8Index();
     StreamSet * lbs = RE_PB.getMatchFollows();
@@ -531,8 +529,65 @@ protected:
 };
 }
 
+void GrepEngine::setSourceHints(kernel::PipelineBuilder & P, RE_PipelineBuilder & RE_PB) {
+    // (A search and replace makes its own index, see selectMatches.)
+    if (mU8index && !mReplacement) {
+        RE_PB.setU8IndexHint(mU8index);
+    } else {
+        RE_PB.setLineBreakStream(mLineBreakStream);
+    }
+    if (mReadsReversalResults) {
+        StreamSet * const results = P.CreateStreamSet(mReversalStages->resultStreams(), 1);
+        P.CreateKernelCall<ReversedStashSource>(P.getInputScalar("lookaheads"), P.getInputScalar("positions"),
+                                                results, StashOrder::Reversed);
+        RE_PB.useReversalStages(*mReversalStages, results);
+    }
+}
+
+void GrepEngine::reversalCodeGen() {
+    if ((re::ReversalMethod != re::ReversalMethodMode::Whole) || !ReversalStages::needed(mPreparedRE)) return;
+    mReversalStages = std::make_unique<ReversalStages>();
+    auto P = CreatePipeline(mGrepDriver,
+                            Input<const char *>{"buffer"}, Input<size_t>{"length"},
+                            Input<GrepCallBackObject &>{"callbackObject"}, Input<StashBuffer &>{"stash"});
+    StreamSet * const ByteStream = P.CreateStreamSet(1, ENCODING_BITS);
+    P.CreateKernelCall<MemorySourceKernel>(P.getInputScalar("buffer"), P.getInputScalar("length"), ByteStream);
+    // (The source is made as in the main pipeline: the positions are the same.)
+    grepPrologue(P, ByteStream);
+    RE_PipelineBuilder RE_PB(P, sourceContext());
+    setSourceHints(P, RE_PB);
+    StreamSet * const stash = RE_PB.reversalStash(mPreparedRE, *mReversalStages);
+    P.CreateKernelCall<StashSink>(P.getInputScalar("stash"), stash);
+    mStashMethod = P.compile();
+    mReversalStages->compile(mGrepDriver);
+    mReadsReversalResults = true;
+}
+
+size_t GrepEngine::runReversalStages(const char * buffer, size_t length, StashBuffer & results) const {
+    // (An empty text has no positions to reverse.)
+    if (length == 0) return 0;
+    // (The characters are at most the bytes, and one position after them.)
+    StashBuffer stash(ReversalStages::memoryLimit(), length + 1);
+    GrepCallBackObject handler;     // (the main pipeline reports a binary file)
+    mStashMethod(buffer, length, handler, stash);
+    return mReversalStages->run(stash, results);
+}
+
 void GrepEngine::grepCodeGen() {
 
+    reversalCodeGen();
+    if (mReversalStages) {
+        auto P = CreatePipeline(mGrepDriver,
+                                Input<const char *>{"buffer"}, Input<size_t>{"length"},
+                                Input<GrepCallBackObject &>{"callbackObject"}, Input<size_t>{"maxCount"},
+                                Input<const uint8_t *>{"lookaheads"}, Input<size_t>{"positions"},
+                                Output<uint64_t>{"countResult"});
+        StreamSet * const ByteStream = P.CreateStreamSet(1, ENCODING_BITS);
+        P.CreateKernelCall<MemorySourceKernel>(P.getInputScalar("buffer"), P.getInputScalar("length"), ByteStream);
+        countPipeline(P, ByteStream);
+        mStagedMainMethod = P.compile();
+        return;
+    }
     auto P = CreatePipeline(mGrepDriver,
                             Input<uint32_t>{"useMMap"}, Input<uint32_t>{"fileDescriptor"},
                             Input<GrepCallBackObject &>{"callbackObject"}, Input<size_t>{"maxCount"},
@@ -542,6 +597,11 @@ void GrepEngine::grepCodeGen() {
     Scalar * const fileDescriptor = P.getInputScalar("fileDescriptor");
     StreamSet * const ByteStream = P.CreateStreamSet(1, ENCODING_BITS);
     P.CreateKernelCall<FDSourceKernel>(useMMap, fileDescriptor, ByteStream);
+    countPipeline(P, ByteStream);
+    mMainMethod = P.compile();
+}
+
+void GrepEngine::countPipeline(kernel::PipelineBuilder & P, StreamSet * ByteStream) {
     StreamSet * Matches = grepPipeline(P, ByteStream);
     if (codegen::UTF8Errors == codegen::UTF8ErrorMode::Abort) {
         StreamSet * const basis = P.CreateStreamSet(ENCODING_BITS, 1);
@@ -555,7 +615,6 @@ void GrepEngine::grepCodeGen() {
         Matches = before;
     }
     P.CreateKernelCall<PopcountKernel>(Matches, P.getOutputScalar("countResult"));
-    mMainMethod = P.compile();
 }
 
 //
@@ -944,8 +1003,8 @@ void GrepEngine::applyColorization(PipelineBuilder & P,
 
 void EmitMatchesEngine::replacePipeline(kernel::PipelineBuilder & P, StreamSet * ByteStream) {
     grepPrologue(P, ByteStream);
-    RE_PipelineBuilder RE_PB(P, RE_context{&cc::UTF8, mSource, mMatchStarts, mLineBreakStream});
-    RE_PB.setLineBreakStream(mLineBreakStream);
+    RE_PipelineBuilder RE_PB(P, sourceContext());
+    setSourceHints(P, RE_PB);
     // The text with the matches replaced, its line breaks, and the breaks of
     // the lines in which matches were replaced (doGrep terminates the text).
     StreamSet * const Replaced = P.CreateStreamSet(1, 8);
@@ -977,14 +1036,10 @@ void EmitMatchesEngine::grepPipeline(kernel::PipelineBuilder & P, StreamSet * By
     // unterminated last line is followed by the position after the text, at
     // which the spans of the UTF-8 indexed mode may end (see
     // RE_PipelineBuilder::matchSpanPipeline).
-    RE_context context{&cc::UTF8, mSource, mMatchStarts, mLineBreakStream};
+    RE_context context = sourceContext();
     context.followsPastText = true;
     RE_PipelineBuilder RE_PB(P, context);
-    if (mU8index) {
-        RE_PB.setU8IndexHint(mU8index);
-    } else {
-        RE_PB.setLineBreakStream(mLineBreakStream);
-    }
+    setSourceHints(P, RE_PB);
 
     //  -o: the spans of the matches, reported by the line scan (see below).
     const bool onlyMatchingSpans = mOnlyMatching && !mOnlyMatchingSilent;
@@ -1160,6 +1215,20 @@ void EmitMatchesEngine::grepPipeline(kernel::PipelineBuilder & P, StreamSet * By
 
 void EmitMatchesEngine::grepCodeGen() {
 
+    reversalCodeGen();
+    if (mReversalStages) {
+        auto P = CreatePipeline(mGrepDriver,
+                                Input<const char*>{"buffer"}, Input<size_t>{"length"},
+                                Input<EmitMatch &>{"callbackObject"}, Input<size_t>{"maxCount"},
+                                Input<const uint8_t *>{"lookaheads"}, Input<size_t>{"positions"},
+                                Output<uint64_t>{"countResult"});
+        StreamSet * const InternalBytes = P.CreateStreamSet(1, 8);
+        P.CreateKernelCall<MemorySourceKernel>(P.getInputScalar("buffer"), P.getInputScalar("length"), InternalBytes);
+        grepPipeline(P, InternalBytes);
+        P.setOutputScalar("countResult", P.CreateConstant(P.getInt64(0)));
+        mStagedBatchMethod = P.compile();
+        return;
+    }
     auto P = CreatePipeline(mGrepDriver,
                             Input<const char*>{"buffer"}, Input<size_t>{"length"},
                             Input<EmitMatch &>{"callbackObject"}, Input<size_t>{"maxCount"},
@@ -1184,7 +1253,21 @@ uint64_t GrepEngine::doGrep(const std::vector<std::string> & fileNames, std::ost
         bool useMMap = mPreferMMap && canMMap(fileName) && (fileNames.size() == 1);
         int32_t fileDescriptor = openFile(fileName, msgs);
         if (fileDescriptor == -1) return 0;
-        uint64_t grepResult = f(useMMap, fileDescriptor, handler, mMaxCount);
+        uint64_t grepResult = 0;
+        if (mReversalStages) {
+            // (The passes read the whole text, once loaded: the standard input
+            // is read to its end.)
+            AlignedFileBuffer text;
+            if (text.load(fileDescriptor, useMMap)) {
+                StashBuffer lookaheads;
+                const size_t positions = runReversalStages(text.getBuf(), text.getBufSize(), lookaheads);
+                grepResult = mStagedMainMethod(text.getBuf(), text.getBufSize(), handler, mMaxCount,
+                                               lookaheads.data(), positions);
+            }
+            text.release();
+        } else {
+            grepResult = f(useMMap, fileDescriptor, handler, mMaxCount);
+        }
         if (fileDescriptor != STDIN_FILENO) close(fileDescriptor);
         if (codegen::UTF8Errors == codegen::UTF8ErrorMode::Abort) {
             AlignedFileBuffer buf;
@@ -1239,7 +1322,12 @@ bool EmitMatchesEngine::detectsBinaryByNull() const {
 }
 
 uint64_t EmitMatchesEngine::doGrep(const std::vector<std::string> & fileNames, std::ostringstream & strm, std::ostringstream & msgs) {
-    auto f = mBatchMethod;
+    auto f = [this](const char * buffer, size_t length, EmitMatch & accum, size_t maxCount) {
+        if (!mReversalStages) return mBatchMethod(buffer, length, accum, maxCount);
+        StashBuffer lookaheads;
+        const size_t positions = runReversalStages(buffer, length, lookaheads);
+        return mStagedBatchMethod(buffer, length, accum, maxCount, lookaheads.data(), positions);
+    };
     // With a replacement, the positions of the result are not those of the
     // text: files are processed one at a time (not as a batch).
     if (mReplacement && (fileNames.size() > 1)) {

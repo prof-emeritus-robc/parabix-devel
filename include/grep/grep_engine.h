@@ -10,6 +10,7 @@
 #include <vector>
 #include <sstream>
 #include <atomic>
+#include <memory>
 #include <set>
 #include <thread>
 #include <filesystem>
@@ -72,6 +73,14 @@ class GrepEngine {
     enum class FileStatus {Pending, GrepComplete, PrintComplete};
     typedef uint64_t (*GrepFunctionType)(uint32_t useMMap, uint32_t fileDescriptor, GrepCallBackObject &, size_t maxCount);
     typedef uint64_t (*GrepBatchFunctionType)(const char * buffer, size_t length, EmitMatch &, size_t maxCount);
+    // With whole-text reversal (see ReversalStages): the forward pass, and the
+    // main pipelines, which read the text from memory, and the starts of the
+    // lookaheads found by the backward pass.
+    typedef void (*StashFunctionType)(const char * buffer, size_t length, GrepCallBackObject &, kernel::StashBuffer &);
+    typedef uint64_t (*StagedGrepFunctionType)(const char * buffer, size_t length, GrepCallBackObject &, size_t maxCount,
+                                               const uint8_t * lookaheads, size_t positions);
+    typedef uint64_t (*StagedBatchFunctionType)(const char * buffer, size_t length, EmitMatch &, size_t maxCount,
+                                                const uint8_t * lookaheads, size_t positions);
 public:
 
     enum class EngineKind {QuietMode, MatchOnly, CountOnly, CountAll, EmitMatches};
@@ -120,10 +129,22 @@ protected:
     // Implement any required checking/processing of null characters, determine the
     // basis streams, line break stream and the U8 index stream (if required).
     void grepPrologue(kernel::PipelineBuilder & P, kernel::StreamSet * SourceStream);
+    // The regular expression engine on the source made by grepPrologue.
+    RE_context sourceContext() const {return RE_context{&cc::UTF8, mSource, mMatchStarts, mLineBreakStream};}
+    // Its hints; and, in a pipeline with the results of whole-text reversal,
+    // these (see reversalCodeGen).
+    void setSourceHints(kernel::PipelineBuilder & P, RE_PipelineBuilder & RE_PB);
+    // Whole-text reversal (--reversal=whole), if the RE needs it: compiles the
+    // passes before the search, before the main pipeline is built.
+    void reversalCodeGen();
+    // Runs them on a text: the results, and the positions to read of them.
+    size_t runReversalStages(const char * buffer, size_t length, kernel::StashBuffer & results) const;
     kernel::StreamSet * initialMatches(RE_PipelineBuilder & RE_PB, kernel::StreamSet * Source);
     kernel::StreamSet * matchedLines(kernel::PipelineBuilder & P, kernel::StreamSet * matches, kernel::StreamSet * linebreaks);
     kernel::StreamSet * applyMatchLimit(kernel::PipelineBuilder & P, kernel::StreamSet * matched, bool zeroAfterN = false);
     kernel::StreamSet * grepPipeline(kernel::PipelineBuilder & P, kernel::StreamSet * Source);
+    // The pipeline after its source, counting the matches (countResult).
+    void countPipeline(kernel::PipelineBuilder & P, kernel::StreamSet * ByteStream);
     // Searches a group of files: the results go to strm, and the messages
     // (files that cannot be read, binary files) to msgs, for the standard
     // error.
@@ -168,6 +189,11 @@ protected:
     GrepFunctionType mMainMethod;
     size_t mBatchSize;
     GrepBatchFunctionType mBatchMethod;
+    std::unique_ptr<ReversalStages> mReversalStages;    // null: region reversal, or none
+    bool mReadsReversalResults = false;                 // in the pipeline being built
+    StashFunctionType mStashMethod = nullptr;
+    StagedGrepFunctionType mStagedMainMethod = nullptr;
+    StagedBatchFunctionType mStagedBatchMethod = nullptr;
 
     std::atomic<unsigned> mNextFileToGrep;
     std::atomic<unsigned> mNextFileToPrint;

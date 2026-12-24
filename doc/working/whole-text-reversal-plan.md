@@ -1,6 +1,6 @@
 # Plan: whole-text reversal for arbitrary lookaheads, with prefiltering
 
-Working plan (2026-12-24; step 1 is done, see §6). When the work is done, fold what remains true into
+Working plan (2026-12-24; steps 1 and 2 are done, see §6). When the work is done, fold what remains true into
 `re-modes.md` §4–5 and §10–11 and `pxre.md` §1 and §4, then remove this file.
 
 ## 1. The problem
@@ -94,7 +94,7 @@ recursively. Depth 1 (F0, B, F) covers every current test.
 ### 3.2 Reading a stash reversed: `ReversedStashSource`
 
 **Implemented** (`include/kernel/streamutils/reversed_stash.h`, test
-`tests/test_reversed_stash.cpp`; not yet used by a client).
+`tests/test_reversed_stash.cpp`; used by icgrep, §6 step 2).
 `ReversedStashSource` is a source kernel. Its scalar inputs are the stash
 pointer and the number of positions N′; the stream count k and the order of
 the stash are fixed when the kernel is built. It is generated in LLVM IR with
@@ -474,6 +474,22 @@ change touches, no speed runs without permission.
    - reversed starts and follows, and the extension (§3.3);
    - inputs loaded once, with `MemorySourceKernel` in the main pipeline;
    - `--reversal=whole`, `--whole-text-reversal-limit`.
+
+   **Done** (2026-12-24; `re-modes.md` §5), with these differences:
+   - No separate planner: `ReversalStages::needed` reads the plan of the RE
+     (`planRE`), and the forward pass records the lookaheads it stashes for,
+     which the search looks up by name (one not recorded is matched by region
+     reversal).
+   - The stashes are written by a kernel (`StashSink`) rather than as
+     `ReturnedBuffer` outputs, whose number of streams would have to be known
+     before the pipeline is built, and which could not check the limit.
+   - The text is extended by one position in both passes (§3.3), so that the
+     follow of an unterminated last line, and the boundaries at both ends of the
+     text, have positions.
+   - Lookaheads in the RE of `-o`, `--colors` and `--replace` are served too; the
+     other uses of reversal are those of step 4.
+   - The limit is checked as the stash is written, for each stash.
+   - `--reversal=auto` waits for step 5; the default is `region`.
 3. **Whole-text reversal with F-windows:** the stash holds only the windows.
 4. **Other users of reversal:**
    - starts by reversal (MatchStarts, for `-o`, `--colors`, `--replace`);

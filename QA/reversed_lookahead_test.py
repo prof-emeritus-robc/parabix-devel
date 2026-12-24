@@ -9,7 +9,8 @@
 #  longer than --reverse-region-limit, must be reported as errors.  Each case is
 #  run with each --reversal-filter (the text reversed: all of it, the lines that
 #  match with these lookaheads relaxed, or the windows from the positions where
-#  they are tested), which must agree.
+#  they are tested), and with --reversal=whole (the whole text, in passes before
+#  the search, with no limit of length), which must agree.
 #
 #  reversed_lookahead_test.py <icgrep binary>
 
@@ -113,6 +114,25 @@ def random_text():
 
 
 FILTERS = ("none", "regions", "windows")
+# The ways to reverse the text: region reversal with each filter, and whole.
+METHODS = FILTERS + ("whole",)
+
+
+def options(method):
+    return ["--reversal=whole"] if method == "whole" else ["--reversal-filter=" + method]
+
+
+# Texts whose starts and ends, unterminated lines, blocks and lengths matter to
+# whole-text reversal, and patterns that refer to these edges: (pattern,
+# equivalent in Python).
+EDGE_PATTERNS = [
+    "x(?=(?:a*b)*c)", "x(?!(?:a*b)*c)", "x(?=(?:a*b)*c$)", "x(?!(?:a*b)*c$)", "x(?=(?:a*b)*[^ab])", "x(?!(?:a*b)*[^ab])",
+    "x(?=(?:a*b)*(?:c|$))", "^(?=(?:a*b)*c$)", "(?!(?:a*b)*c)[abcx]", "(?=(?<!b)(?:a*b)*c)[abc]",
+    "(?!(?<!b)(?:a*b)*c)[abcx]", (r"(?=\b{g}(?:a*b)*c)[abc]", "(?=(?:a*b)*c)[abc]"),
+    (r"x(?=(?:a*b)*c\b{g})", "x(?=(?:a*b)*c)"),
+]
+EDGE_TEXTS = ["x", "xc", "abc", "abc\n", "\n\n", "xab", "x\nc", "\nxc", "éxabc"] + [
+    ("x" + "ab" * 200)[:n - 1] + "c" for n in (64, 127, 128, 129, 256, 257)] + ["xc\nx" + "ab" * 5000 + "c\nxab"]
 
 
 def main():
@@ -124,20 +144,28 @@ def main():
     cases = []      # (pattern, equivalent, text, flags, filter, expected error)
     for p in PATTERNS:
         p, python = p if isinstance(p, tuple) else (p, p)
-        for f in FILTERS:
+        for f in METHODS:
             cases.append((p, python, "random", [], f, None))
     for p in ("x(?=(?:a*b)*c)", "x(?=(?:a*b)*c$)", "x(?!(?:a*b)*c)", "x(?=(?<=ax)(?:a*b)*c)"):
-        for f in FILTERS:
+        for f in METHODS:
             cases.append((p, p, "unterminated", [], f, None))
             cases.append((p, p, "records", ["-z"], f, None))
     for i, (p, t, filters) in enumerate(LONG):
         texts["long%d" % i] = t
-        for f in filters:
+        for f in filters + ("whole",):
             cases.append((p, p, "long%d" % i, [], f, None))
     for i, (p, t, message, filters) in enumerate(REJECTED):
         texts["rejected%d" % i] = t
         for f in filters:
             cases.append((p, p, "rejected%d" % i, [], f, message))
+        cases.append((p, p, "rejected%d" % i, [], "whole", None))
+        cases.append((p, p, "rejected%d" % i, ["--whole-text-reversal-limit=100"], "whole", "--whole-text-reversal-limit"))
+    for i, t in enumerate(EDGE_TEXTS):
+        texts["edge%d" % i] = t
+        for k, p in enumerate(EDGE_PATTERNS):
+            if (i + k) % 3 == 0 or i == len(EDGE_TEXTS) - 1:
+                p, python = p if isinstance(p, tuple) else (p, p)
+                cases.append((p, python, "edge%d" % i, [], "whole", None))
     failures = 0
     with tempfile.TemporaryDirectory() as tmp:
         for name, t in texts.items():
@@ -146,13 +174,13 @@ def main():
 
         def run_case(case):
             p, _, name, flags, f, _ = case
-            argv = [icgrep, "--colors=never", "--reversal-filter=" + f] + flags + [p, os.path.join(tmp, name)]
+            argv = [icgrep, "--colors=never"] + options(f) + flags + [p, os.path.join(tmp, name)]
             return subprocess.run(argv, capture_output=True)
 
         with ThreadPoolExecutor(max_workers=3) as pool:
             runs = list(pool.map(run_case, cases))
         for (p, python, name, flags, f, message), run in zip(cases, runs):
-            label = "%s (%s, --reversal-filter=%s)" % (p, name, f)
+            label = "%s (%s, %s)" % (p, name, " ".join(options(f)))
             got = run.stdout.decode("utf-8", "replace")
             stderr = run.stderr.decode("utf-8", "replace")
             if message:
@@ -162,7 +190,7 @@ def main():
                           % (label, message, run.returncode, stderr[:300]))
                 continue
             rx = re.compile(python)
-            end = "\0" if flags else "\n"
+            end = "\0" if "-z" in flags else "\n"
             lines = texts[name].split(end)
             if lines[-1] == "":
                 lines.pop()
@@ -171,6 +199,28 @@ def main():
                 failures += 1
                 print("FAIL %s: exit %d, %d lines, expected %d\n%s"
                       % (label, run.returncode, got.count(end), want.count(end), stderr[:300]))
+        # Files searched in several threads, found by a recursive search (whose
+        # own pipelines are compiled before those of the RE), and read from a
+        # pipe, for the output modes: as with region reversal.
+        many = os.path.join(tmp, "many")
+        os.mkdir(many)
+        rng = random.Random(8)
+        lines = texts["random"].split("\n")
+        for i in range(24):
+            with open(os.path.join(many, "f%d" % i), "w", encoding="utf-8", newline="") as f:
+                f.write("\n".join(rng.sample(lines, rng.randrange(0, 200))))
+        with open(os.path.join(many, "f0"), "rb") as f:
+            piped = f.read()
+        for args in (["-r", "-c"], ["-r", "-n"], ["-r", "-l"], ["-c"], ["-n"], ["-o"], ["-v"], ["-m", "3"], ["--colors=always"],
+                     ["--replace=Y"]):
+            recursive = args[0] == "-r"
+            runs = [subprocess.run([icgrep, "--reversal=" + m] + args + ["x(?=(?:a*b)*c)"] +
+                                   ([many] if recursive else []), input=None if recursive else piped, capture_output=True)
+                    for m in ("region", "whole")]
+            if (runs[0].returncode != 0) or (runs[0].returncode, runs[0].stdout) != (runs[1].returncode, runs[1].stdout):
+                failures += 1
+                print("FAIL %s: --reversal=whole differs from region (exit %d, %d): %s"
+                      % (" ".join(args), runs[1].returncode, runs[0].returncode, runs[1].stderr[:300]))
     if failures:
         print("%d of %d cases failed" % (failures, len(cases)))
         sys.exit(1)

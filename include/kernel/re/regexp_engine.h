@@ -23,7 +23,8 @@ struct LookaheadPlan;
 struct CodeUnitChainStep;
 struct SpanPlan;
 namespace cc { class Alphabet; class MultiplexedAlphabet; }
-namespace kernel { class PipelineBuilder; }
+namespace kernel { class PipelineBuilder; class StashBuffer; }
+class BaseDriver;
 
 using Alphabets = std::vector<std::pair<const cc::Alphabet *, kernel::StreamSet *>>;
 
@@ -797,6 +798,57 @@ void matchingRecords(kernel::PipelineBuilder & P, re::RE * re,
                      kernel::StreamSet * breaks, kernel::StreamSet * matchStarts,
                      kernel::StreamSet * records);
 
+//
+// Whole-text reversal (re::ReversalMethodMode::Whole): the lookaheads of an RE
+// matched by reversal, computed in passes over the whole text that run before
+// the pipeline of the client, with no limit of the length of its regions.
+//   1. A forward pass (a pipeline of the client, whose source and match regions
+//      are made as those of its main pipeline) stashes the streams that the
+//      backward pass reads: RE_PipelineBuilder::reversalStash.
+//   2. The backward pass reads the stash reversed (kernel::ReversedStashSource)
+//      and matches the reversed REs of all these lookaheads.
+//   3. The main pipeline reads the starts found, reversed back, instead of
+//      reversing each region in place: RE_PipelineBuilder::useReversalStages.
+// The lookaheads are those of the RE itself.  One within a lookbehind or
+// within another lookahead that is matched by reversal is not, and is matched
+// by region reversal (with its limit) in the passes above.
+//
+class ReversalStages {
+    friend class RE_PipelineBuilder;
+public:
+    // Whether an RE prepared for a source of UTF-8 has such lookaheads.
+    static bool needed(const PreparedRE & prepared);
+    // Compiles the backward pass, after the forward pass has been built.
+    void compile(BaseDriver & driver);
+    // The backward pass for a text of the forward pass (whose stash is
+    // released): the results for the main pipeline, and the number of positions
+    // of the text to read of them (the results have those of the padding too).
+    size_t run(kernel::StashBuffer & stash, kernel::StashBuffer & results) const;
+    // The number of streams of the results.
+    unsigned resultStreams() const {return mBodies.size();}
+    // The limit of the memory of a stash (re::WholeTextReversalLimit), in bytes.
+    static uint64_t memoryLimit();
+private:
+    // A lookahead: its name (as an external of the main pipeline), the
+    // reversed RE of its body, and the externals of that RE: the lookbehinds
+    // matched forward and the boundary properties, which follow the code
+    // units and the marks of the regions in the stash, first the lookbehinds
+    // of all of the lookaheads.
+    struct Body {
+        std::string name;
+        PreparedRE reversed;
+        std::vector<std::pair<re::Name *, re::Assertion *>> lookbehinds;
+        std::vector<std::string> boundaries;
+    };
+    std::vector<Body> mBodies;
+    const cc::Alphabet * mEncoding = nullptr;
+    unsigned mCodeUnits = 0;
+    unsigned mLookbehinds = 0;
+    unsigned mBoundaries = 0;
+    typedef void (*BackwardFunction)(const uint8_t * stash, size_t positions, kernel::StashBuffer & results);
+    BackwardFunction mBackward = nullptr;
+};
+
 class RE_PipelineBuilder {
 public:
     RE_PipelineBuilder(kernel::PipelineBuilder & P, RE_CompilerContext & ctxt) :
@@ -824,6 +876,16 @@ public:
     kernel::StreamSet * getU8Index() const {return mU8Index;}
     kernel::StreamSet * getMatchStarts() const {return mFinalMatchStarts;}
     kernel::StreamSet * getMatchFollows() const {return mFinalMatchFollows;}
+
+    // Whole-text reversal (see ReversalStages): the stash of the forward pass
+    // for the lookaheads of a prepared RE, which are recorded in stages; and,
+    // in the main pipeline, the results of the backward pass, used for the
+    // lookaheads recorded.
+    kernel::StreamSet * reversalStash(const PreparedRE & prepared, ReversalStages & stages);
+    void useReversalStages(const ReversalStages & stages, kernel::StreamSet * results) {
+        mReversalStages = &stages;
+        mReversalResults = results;
+    }
 
     // With the RE_context constructor, an RE as parsed is first prepared
     // (prepareRE); with a hand-built RE_CompilerContext, the RE is compiled
@@ -1001,6 +1063,9 @@ protected:
     // For a lookahead (its name), only the part of the text in which it is
     // tested is reversed (see reversalMask), and the starts are those within it.
     void reversedStarts(re::RE * re, kernel::StreamSet * starts, re::Name * lookahead = nullptr);
+    // The ends of the lookbehinds of an RE matched forward for the reversed RE
+    // (see ForwardLookbehindNamer), at their last characters.
+    std::vector<kernel::StreamSet *> forwardLookbehindEnds(const std::vector<std::pair<re::Name *, re::Assertion *>> & lookbehinds);
     // The positions of the text to reverse for a lookahead matched by reversal
     // (see re::ReversalFilter), given the barriers of its reversal, or nullptr
     // for all of them: whole parts of regions, from any position up to and
@@ -1211,6 +1276,8 @@ private:
     re::RE * mNamedRE = nullptr;
     re::RE * mTestingRE = nullptr;
     std::vector<std::string> mFilteredLookaheads;
+    const ReversalStages * mReversalStages = nullptr;
+    kernel::StreamSet * mReversalResults = nullptr;
     void compileTestedEnds(kernel::StreamSet * ends);
     // The names of the externals computed by the mode passes: the classes
     // and the string classes (see applyModePasses and ExternalPlan).

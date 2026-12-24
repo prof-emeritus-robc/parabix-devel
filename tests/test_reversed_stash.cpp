@@ -10,6 +10,8 @@
 //      unaligned address, with random bits in its padding too.
 //    - The passes of whole-text reversal: a stash written by one pipeline (a
 //      ReturnedBuffer output) is reversed by a second and restored by a third.
+//    - The same with stashes written by StashSink to a StashBuffer, which grows
+//      unless its size was expected.
 
 #include <kernel/core/kernel_builder.h>
 #include <kernel/core/streamsetptr.h>
@@ -46,6 +48,27 @@ static StashFunction stashPipeline(CPUDriver & driver) {
     StreamSet * const bytes = P.CreateStreamSet(1, 8);
     P.CreateKernelCall<MemorySourceKernel>(P.getInputScalar("text"), P.getInputScalar("length"), bytes);
     P.CreateKernelCall<S2PKernel>(bytes, P.getOutputStreamSet("basis"));
+    return P.compile();
+}
+
+typedef void (*StashSinkFunction)(const uint8_t * text, size_t length, StashBuffer &);
+typedef void (*ReversalSinkFunction)(const uint8_t * stash, size_t positions, StashBuffer &);
+
+static StashSinkFunction stashSinkPipeline(CPUDriver & driver) {
+    auto P = CreatePipeline(driver, Input<const uint8_t *>("text"), Input<size_t>("length"), Input<StashBuffer &>("buffer"));
+    StreamSet * const bytes = P.CreateStreamSet(1, 8);
+    P.CreateKernelCall<MemorySourceKernel>(P.getInputScalar("text"), P.getInputScalar("length"), bytes);
+    StreamSet * const basis = P.CreateStreamSet(8);
+    P.CreateKernelCall<S2PKernel>(bytes, basis);
+    P.CreateKernelCall<StashSink>(P.getInputScalar("buffer"), basis);
+    return P.compile();
+}
+
+static ReversalSinkFunction reversalSinkPipeline(CPUDriver & driver) {
+    auto P = CreatePipeline(driver, Input<const uint8_t *>("stash"), Input<size_t>("positions"), Input<StashBuffer &>("buffer"));
+    StreamSet * const reversed = P.CreateStreamSet(8);
+    P.CreateKernelCall<ReversedStashSource>(P.getInputScalar("stash"), P.getInputScalar("positions"), reversed, StashOrder::Text);
+    P.CreateKernelCall<StashSink>(P.getInputScalar("buffer"), reversed);
     return P.compile();
 }
 
@@ -105,6 +128,31 @@ static bool checkPasses(StashFunction stash, ReversalFunction reverse, ReversalF
     return true;
 }
 
+static bool checkSinks(StashSinkFunction stash, ReversalSinkFunction reverse, ReversalFunction restore, size_t N,
+                       size_t expected, std::mt19937_64 & rng) {
+    std::vector<uint8_t> text(N + 1);
+    for (uint8_t & byte : text) byte = rng();
+    StashBuffer basis(0, expected), reversed(0, expected);
+    stash(text.data(), N, basis);
+    reverse(basis.data(), basis.positions(), reversed);
+    StreamSetPtr restored;
+    restore(restored, reversed.data(), basis.positions());
+    const size_t M = (N + BW - 1) / BW * BW;
+    if (basis.positions() != N || reversed.positions() != M || restored.length() != N) {
+        errs() << "test_reversed_stash: sinks, " << N << " positions: stashes of " << basis.positions() << " and "
+               << reversed.positions() << " positions, " << restored.length() << " restored\n";
+        return false;
+    }
+    for (size_t p = 0; p < N; ++p) {
+        for (size_t j = 0; j < 8; ++j) {
+            const bool bit = (text[p] >> j) & 1;
+            if (bitAt(basis.data(), 8, j, p) != bit) return failed("StashSink", 8, N, j, p);
+            if (bitAt(restored.data<8>(), 8, j, p) != bit) return failed("sinks", 8, N, j, p);
+        }
+    }
+    return true;
+}
+
 int main(int argc, char * argv[]) {
     codegen::ParseCommandLineOptions(argc, argv, {});
     CPUDriver driver("test_reversed_stash");
@@ -122,6 +170,13 @@ int main(int argc, char * argv[]) {
     const auto reverse = reversalPipeline(driver, 8, StashOrder::Text);
     const auto restore = reversalPipeline(driver, 8, StashOrder::Reversed);
     for (const size_t N : lengths) ok = checkPasses(stash, reverse, restore, N, rng) && ok;
+    const auto stashSink = stashSinkPipeline(driver);
+    const auto reversalSink = reversalSinkPipeline(driver);
+    for (const size_t N : lengths) {
+        if (N == 0) continue;   // (a client skips the passes for an empty text)
+        ok = checkSinks(stashSink, reversalSink, restore, N, 0, rng) && ok;
+        ok = checkSinks(stashSink, reversalSink, restore, N, N, rng) && ok;
+    }
     if (ok) outs() << "test_reversed_stash: all tests passed (blocks of " << BW << " positions)\n";
     return ok ? 0 : 1;
 }

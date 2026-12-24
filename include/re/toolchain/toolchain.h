@@ -5,6 +5,7 @@
 
 #pragma once
 
+#include <cstdint>
 #include <string>
 #include <llvm/Support/Compiler.h>
 
@@ -64,6 +65,18 @@ extern unsigned ReverseRegionLimit;
 // (ReverseRegionLimit then applies to the regions of that part.)
 enum class ReversalFilterMode {None, Regions, Windows};
 extern ReversalFilterMode ReversalFilter;
+
+// How the text is reversed for the lookaheads matched by reversal: --reversal.
+// Region (the default): each region in place, within ReverseRegionLimit; Whole:
+// the whole text, in passes over it before the search, with no limit of length,
+// where the client provides them (grep::GrepEngine; see ReversalStages),
+// and otherwise as Region.
+enum class ReversalMethodMode {Region, Whole};
+extern ReversalMethodMode ReversalMethod;
+
+// The memory for each of the streams kept between these passes, in bytes:
+// --whole-text-reversal-limit (0: half of the physical memory).
+extern uint64_t WholeTextReversalLimit;
 
 // Whether the regular expression engine matches over the codes of a
 // multiplexed alphabet of the CCs of an RE, rather than the 21-bit Unicode

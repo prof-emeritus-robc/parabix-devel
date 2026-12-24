@@ -6,6 +6,9 @@
 #pragma once
 
 #include <kernel/core/kernel.h>
+#include <cstdint>
+#include <cstdlib>
+#include <memory>
 
 namespace kernel {
 
@@ -44,6 +47,44 @@ private:
     llvm::Value * outputPositions(KernelBuilder & b) const;
     const unsigned mStreams;
     const StashOrder mOrder;
+};
+
+//
+// StashBuffer: the memory of a stash of any length, written by StashSink and
+// read by ReversedStashSource.  A stash of more than limit bytes (0: no limit)
+// is a runtime error, which names the option --whole-text-reversal-limit.
+//
+class StashBuffer {
+public:
+    // expected: a bound of the number of positions, if known (the memory is
+    // allocated once; the part not written is not used).
+    explicit StashBuffer(uint64_t limit = 0, size_t expected = 0) : mLimit(limit), mExpected(expected) {}
+    const uint8_t * data() const {return mData.get();}
+    size_t positions() const {return mPositions;}
+    void release() {mData.reset(); mCapacity = 0; mPositions = 0;}
+    // Blocks of streams streams, from that of the position first.
+    void append(const uint8_t * blocks, size_t streams, size_t blockWidth, size_t first, size_t items);
+private:
+    struct Free {void operator()(uint8_t * p) const {std::free(p);}};
+    std::unique_ptr<uint8_t, Free> mData;
+    size_t mCapacity = 0;
+    size_t mPositions = 0;
+    const uint64_t mLimit;
+    const size_t mExpected;
+};
+
+//
+// StashSink: writes bit streams to a StashBuffer (the scalar buffer, its
+// address), as the stash that ReversedStashSource reads.
+//
+class StashSink final : public SegmentOrientedKernel {
+public:
+    StashSink(LLVMTypeSystemInterface & ts, Scalar * buffer, StreamSet * Source);
+    void linkExternalMethods(KernelBuilder & b) override;
+protected:
+    void generateDoSegmentMethod(KernelBuilder & b) override;
+private:
+    const unsigned mStreams;
 };
 
 }

@@ -34,7 +34,7 @@ TEXT = (
     "\n"
     "a@ b@c @@x @ab@\n"
     "@. a@. @b. #ab12; #9; #x7;\n"
-    "ab12; x9z77; abc1;; 7a7; q1a22;b3; é5é12; a1-bc; zz9q12-ab; x7a3;\n"
+    "ab12; x9z77; abc1;; 7a7; q1a22;b3; é5é12; a1-bc; zz9q12-ab; x7a3; a7;b8;cd9;é1;2;\n"
     "last line without a line break cat"
 )
 
@@ -78,6 +78,8 @@ CASES = [
     # Captures of fixed lengths moved back (rotated over the captures before them).
     ("([a-z]+)@([a-z])$", "$2$1", "([a-z]+)@([a-z])$", "\\2\\1"),                    # carried multiplexed
     ("([a-z]+)([0-9]);", "$2$1", "([a-z]+)([0-9]);", "\\2\\1"),                      # to the start of the match
+    ("([a-z]+)([0-9]);", "<$2|$1>", "([a-z]+)([0-9]);", "<\\2|\\1>"),                 # adjacent matches, with pieces
+    ("([a-z]*)([0-9])", "<$2|$1>", "([a-z]*)([0-9])", "<\\2|\\1>"),                   # the capture passed may be empty
     ("(f)([a-z]+)@([a-z]{3})\\.", "$1$3$2.", "(f)([a-z]+)@([a-z]{3})\\.", "\\1\\3\\2."),  # three characters
     ("#([a-z0-9]*)([0-9]{2});", "$2/$1", "#([a-z0-9]*)([0-9]{2});", "\\2/\\1"),      # two characters
     ("#([a-z0-9]*)([^ #a-z0-9])", "$2$1", "#([a-z0-9]*)([^ #a-z0-9])", "\\2\\1"),    # the basis carried
@@ -128,7 +130,7 @@ SORT_FORCED = ({(c[0], c[1]) for c in CASES[[c[0] for c in CASES].index("([a-z]+
 # distinct, nonempty captures not within one another (not those that may be
 # empty, copies, the whole match, nesting).
 REARRANGED = {
-    ("([a-z0-9]*[a-z])[0-9]+;", "{$1}"),
+    ("([a-z0-9]*[a-z])[0-9]+;", "{$1}"), ("([a-z]+)([0-9]);", "<$2|$1>"),
     ("([a-z]+)@", "<$1>"), ("([a-z]+)@([a-z]+)\\.", "[$1|$2]"), ("([a-zé]+)@([a-zè]+)\\.", "$1/$2"),
     ("([a-z])(?![x])", "${1}q"), ("([a-z0-9]*[a-z])\\d+;", "<$1>"), ("x[a-z0-9]*([a-z]\\d+);", "[$1]"),
     ("([a-z0-9]*[a-z])(\\d+)-([a-z]+);", "$1.$2.$3"), ("([a-z0-9é]*é)\\d+;", "<$1>"), ("(?|(a)(b)|(c)(d))", "[$1|$2]"),

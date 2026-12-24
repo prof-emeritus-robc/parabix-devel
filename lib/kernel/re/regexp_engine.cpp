@@ -9784,7 +9784,13 @@ RE_PipelineBuilder::ReplacedText RE_PipelineBuilder::replaceMatchesInCodeUnits(c
     // (within the match: its coverage and the positions kept outside the
     // matches are unchanged), with the marks of the captures after the
     // rotation: the references are then in the order of the captures.
+    // The minimum length of the match before each capture: after a rotation, the
+    // capture moved has that of its destination, and is before those shifted.
+    std::vector<int> prefixMin;
+    for (const re::CaptureWalk::CaptureBoundaries & c : walk.captures) prefixMin.push_back(c.prefixMinLength);
     for (const Rotation & r : plan.rotations) {
+        prefixMin[r.moved] = prefixMin[r.destination];
+        for (const unsigned x : r.shifted) prefixMin[x] += r.region ? 1 : r.length;     // (a region move: nonempty)
         // A region move: the region taken out (FilterByMask) and put into as
         // many positions inserted after the capture moved (InsertionSpreadMask,
         // MergeByMask), with the starts and coverage of the captures that move.
@@ -9847,8 +9853,8 @@ RE_PipelineBuilder::ReplacedText RE_PipelineBuilder::replaceMatchesInCodeUnits(c
     // match that it follows, then those of the match that it is in: they are
     // given slots in that order, and a block of all the slots is inserted
     // before each anchor, of which only the pieces anchored there are kept.
-    // The start of a capture whose prefix in the search pattern is not
-    // nullable is never the start of a match: if it is the follow of a match,
+    // The start of a capture whose prefix in the match (after the rotations)
+    // is not nullable is never the start of a match: if it is the follow of a match,
     // it is that of its own match.  (The start of a capture whose prefix is
     // nullable may be the start of its match, and the follow of the previous
     // match: its pieces are inserted after those of the previous match.)
@@ -9868,7 +9874,7 @@ RE_PipelineBuilder::ReplacedText RE_PipelineBuilder::replaceMatchesInCodeUnits(c
         if (pieces[j].empty()) continue;
         const std::vector<unsigned> units = codeUnits(pieces[j]);
         if (j < n) {
-            if (walk.captures[j].prefixMinLength > 0) {
+            if (prefixMin[j] > 0) {
                 followSlots.push_back(ReplacementSlot{Anchor::CaptureStart, j, When::AtFollow, units});
                 inMatchSlots.push_back(ReplacementSlot{Anchor::CaptureStart, j, When::NotAtFollow, units});
             } else {

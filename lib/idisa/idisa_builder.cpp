@@ -746,9 +746,9 @@ static Value * pdep_by_deletion_counts(IDISA_Builder & b, unsigned fieldwidth, V
 // bits of move mask i right (pext) or left (pdep) by 2^i, with a fixed shift and
 // a bit select.  The move masks cost log2(fw) prefix XORs, more than the
 // deletion counts, and each value then costs less than by deletion counts: the
-// vector forms of simd_pext and simd_pdep use this algorithm for two or more
-// values (the streams of a stream set, under one mask), and deletion counts for
-// one.
+// vector forms of simd_pext and simd_pdep use this algorithm for a mask applied
+// to two or more values (the streams of a stream set; or a value's pext and
+// then pdep, as IndexedShiftBack's), and deletion counts for one.
 Value * IDISA_Builder::simd_prefix_xor(unsigned fw, Value * a) {
     Value * p = a;
     for (unsigned t = 1; t < fw; t *= 2) {
@@ -793,8 +793,8 @@ std::vector<Value *> IDISA_Builder::simd_pext_move_masks(unsigned fw, Value * ma
     return mv;
 }
 
-std::vector<Value *> IDISA_Builder::simd_pext(unsigned fieldwidth, std::vector<Value *> v, Value * extract_mask) {
-    if (v.size() < 2) return pext_by_deletion_counts(*this, fieldwidth, v, extract_mask);
+std::vector<Value *> IDISA_Builder::simd_pext(unsigned fieldwidth, std::vector<Value *> v, Value * extract_mask, unsigned maskUses) {
+    if (std::max<size_t>(maskUses, v.size()) < 2) return pext_by_deletion_counts(*this, fieldwidth, v, extract_mask);
     const std::vector<Value *> mv = simd_pext_move_masks(fieldwidth, extract_mask);
     std::vector<Value *> w(v.size());
     for (unsigned i = 0; i < v.size(); i++) {
@@ -822,9 +822,9 @@ Value * IDISA_Builder::simd_pdep(unsigned fieldwidth, Value * v, Value * deposit
     return pdep_by_deletion_counts(*this, fieldwidth, v, deposit_mask);
 }
 
-std::vector<Value *> IDISA_Builder::simd_pdep(unsigned fieldwidth, std::vector<Value *> v, Value * deposit_mask) {
+std::vector<Value *> IDISA_Builder::simd_pdep(unsigned fieldwidth, std::vector<Value *> v, Value * deposit_mask, unsigned maskUses) {
     std::vector<Value *> w(v.size());
-    if (v.size() < 2) {
+    if (std::max<size_t>(maskUses, v.size()) < 2) {
         for (unsigned i = 0; i < v.size(); i++) {
             w[i] = simd_pdep(fieldwidth, v[i], deposit_mask);
         }

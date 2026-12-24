@@ -181,7 +181,7 @@ Value * IDISA_SSE2_Builder::mvmd_shuffle(unsigned fw, Value * a, Value * index_v
     return IDISA_Builder::mvmd_shuffle(fw, a, index_vector, mode);
 }
     
-std::vector<Value *> IDISA_SSE2_Builder::simd_pext(unsigned fw, std::vector<Value *> v, Value * extract_mask) {
+std::vector<Value *> IDISA_SSE2_Builder::simd_pext(unsigned fw, std::vector<Value *> v, Value * extract_mask, unsigned maskUses) {
     if ((getVectorBitWidth(v[0]) == SSE_width) && (fw > 8)) {
         std::vector<Value *> w = v;
         w.push_back(extract_mask); // Compress the masks as well.
@@ -194,7 +194,7 @@ std::vector<Value *> IDISA_SSE2_Builder::simd_pext(unsigned fw, std::vector<Valu
         }
         return c;
     }
-    return IDISA_SSE_Builder::simd_pext(fw, v, extract_mask);
+    return IDISA_SSE_Builder::simd_pext(fw, v, extract_mask, maskUses);
 }
 
 //  Bit reversal on x86.  The bits within each byte are reversed by GFNI where

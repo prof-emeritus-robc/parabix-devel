@@ -354,7 +354,7 @@ std::pair<Value *, Value *> IDISA_AVX2_Builder::bitblock_advance(Value * a, Valu
     return IDISA_SSE2_Builder::bitblock_advance(a, shiftin, shift);
 }
 
-std::vector<Value *> IDISA_AVX2_Builder::simd_pext(unsigned fieldwidth, std::vector<Value *> v, Value * extract_mask) {
+std::vector<Value *> IDISA_AVX2_Builder::simd_pext(unsigned fieldwidth, std::vector<Value *> v, Value * extract_mask, unsigned maskUses) {
     if (hasFeature(Feature::AVX_BMI2)) {
         const auto n = getVectorBitWidth(v[0]) / fieldwidth;
         std::vector<Value *> mask(n);
@@ -373,7 +373,7 @@ std::vector<Value *> IDISA_AVX2_Builder::simd_pext(unsigned fieldwidth, std::vec
         }
         return w;
     }
-    return IDISA_Builder::simd_pext(fieldwidth, v, extract_mask);
+    return IDISA_Builder::simd_pext(fieldwidth, v, extract_mask, maskUses);
 }
 
 Value * IDISA_AVX2_Builder::simd_pdep(unsigned fieldwidth, Value * v, Value * deposit_mask) {
@@ -391,7 +391,7 @@ Value * IDISA_AVX2_Builder::simd_pdep(unsigned fieldwidth, Value * v, Value * de
     return IDISA_Builder::simd_pdep(fieldwidth, v, deposit_mask);
 }
 
-std::vector<Value *> IDISA_AVX2_Builder::simd_pdep(unsigned fieldwidth, std::vector<Value *> v, Value * deposit_mask) {
+std::vector<Value *> IDISA_AVX2_Builder::simd_pdep(unsigned fieldwidth, std::vector<Value *> v, Value * deposit_mask, unsigned maskUses) {
     if (hasFeature(Feature::AVX_BMI2)) {
         std::vector<Value *> w(v.size());
         for (unsigned i = 0; i < v.size(); i++) {
@@ -399,7 +399,7 @@ std::vector<Value *> IDISA_AVX2_Builder::simd_pdep(unsigned fieldwidth, std::vec
         }
         return w;
     }
-    return IDISA_Builder::simd_pdep(fieldwidth, v, deposit_mask);
+    return IDISA_Builder::simd_pdep(fieldwidth, v, deposit_mask, maskUses);
 }
 
 std::pair<Value *, Value *> IDISA_AVX2_Builder::bitblock_indexed_advance(Value * strm, Value * index_strm, Value * shiftIn, unsigned shiftAmount) {

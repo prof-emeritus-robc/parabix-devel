@@ -43,7 +43,7 @@ public:
     llvm::Value * hsimd_packus(unsigned fw, llvm::Value * a, llvm::Value * b) override;
     llvm::Value * mvmd_shuffle(unsigned fw, llvm::Value * data_table, llvm::Value * index_vector,
                                ShuffleMode m = ShuffleMode::TruncateIndex) override;
-    virtual std::vector<llvm::Value *> simd_pext(unsigned fw, std::vector<llvm::Value *>, llvm::Value * extract_mask) override;
+    virtual std::vector<llvm::Value *> simd_pext(unsigned fw, std::vector<llvm::Value *>, llvm::Value * extract_mask, unsigned maskUses = 0) override;
     llvm::Value * simd_bitreverse(unsigned fw, llvm::Value * a) override;
     ~IDISA_SSE2_Builder() {}
 protected:

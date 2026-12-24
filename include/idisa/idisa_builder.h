@@ -184,13 +184,16 @@ public:
     virtual llvm::Value * simd_rotl(unsigned fw, llvm::Value * a, llvm::Value * rotates);
     virtual llvm::Value * simd_rotr(unsigned fw, llvm::Value * a, llvm::Value * rotates);
 
-    virtual std::vector<llvm::Value *> simd_pext(unsigned fw, std::vector<llvm::Value *>, llvm::Value * extract_mask);
+    virtual std::vector<llvm::Value *> simd_pext(unsigned fw, std::vector<llvm::Value *>, llvm::Value * extract_mask, unsigned maskUses = 0);
     llvm::Value * simd_pext(unsigned fw, llvm::Value * v, llvm::Value * extract_mask);
     virtual llvm::Value * CreatePextract(llvm::Value * v, llvm::Value * mask, const llvm::Twine Name = "");
     virtual llvm::Value * simd_pdep(unsigned fw, llvm::Value * v, llvm::Value * deposit_mask);
     // simd_pext and simd_pdep of several values under one mask: give them together
-    // (the mask's own work is then done once, by a different algorithm).
-    virtual std::vector<llvm::Value *> simd_pdep(unsigned fw, std::vector<llvm::Value *> v, llvm::Value * deposit_mask);
+    // (the mask's own work is then done once, by a different algorithm).  maskUses
+    // is the number of values the caller applies the mask to in all, by simd_pext
+    // and simd_pdep (if more than these values); the mask's work is then shared
+    // by the calls as common subexpressions in one basic block.
+    virtual std::vector<llvm::Value *> simd_pdep(unsigned fw, std::vector<llvm::Value *> v, llvm::Value * deposit_mask, unsigned maskUses = 0);
     virtual llvm::Value * CreatePdeposit(llvm::Value * v, llvm::Value * mask, const llvm::Twine Name = "");
     // The prefix XOR of each field: bit i is the XOR of bits 0..i of its field.
     virtual llvm::Value * simd_prefix_xor(unsigned fw, llvm::Value * a);

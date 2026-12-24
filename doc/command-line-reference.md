@@ -1615,6 +1615,7 @@ These options choose among strategies for compiling regular expressions (doc/re-
   --reversal-filter=<value>           - The text reversed for the lookaheads of a regular
                                         expression matched backward
     =none                             -   all of the text
+    =regions                          -   the lines that match with these lookaheads relaxed
     =windows                          -   from the positions where the lookaheads are tested (default)
   --reverse-region-limit=<uint>       - Maximum length of the regions (between characters the
                                         regular expression cannot match, and line breaks) that it

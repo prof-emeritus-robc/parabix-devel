@@ -7,8 +7,9 @@
 #  reversedStarts): the lines that icgrep selects, compared with Python's re
 #  on random lines.  Lookaheads that reversal does not support, and regions
 #  longer than --reverse-region-limit, must be reported as errors.  Each case is
-#  run with each --reversal-filter (the text reversed: all of it, or the windows
-#  from the positions where the lookaheads are tested), which must agree.
+#  run with each --reversal-filter (the text reversed: all of it, the lines that
+#  match with these lookaheads relaxed, or the windows from the positions where
+#  they are tested), which must agree.
 #
 #  reversed_lookahead_test.py <icgrep binary>
 
@@ -79,21 +80,25 @@ PATTERNS = [
     "(?:ab){2}(?=(?:a*b)*c)",
 ]
 
-# Cases with regions longer than the limit, but windows within it: (pattern,
-# text, the filters that must match as Python does).
+# Cases with regions longer than the limit, but windows within it (or, with
+# --reversal-filter=regions, only in lines that cannot match): (pattern, text,
+# the filters that must match as Python does).
 _FILL = "yz " * 700
 LONG = [
-    ("x(?=(?:a*b)*c)", _FILL + "xaabbc" + _FILL + "\nxab\n" + _FILL + "xaab\n", ("none", "windows")),
-    ("x(?=[^x]*(?:ab|c)+$)", _FILL + "xaabc\n" + _FILL + "xabd\nxabc\n", ("windows",)),
-    ("q(?![a-z ]*(?:ab|c)+d)", _FILL + "qaabcd\n" + _FILL + "qabd" + "\nqabc\n" + _FILL + "\n", ("windows",)),
-    ("^x(?=[a-z ]*(?:ab|c)+d)", _FILL + "xabcd\nxabcd\nyabcd\n", ("windows",)),
-    ("q(?=(?<=zq)[a-z ]*(?:ab|c)+d)", _FILL + "zqabcd\n" + _FILL + "yqabcd\nzqcd\n", ("windows",)),
+    ("x(?=(?:a*b)*c)", _FILL + "xaabbc" + _FILL + "\nxab\n" + _FILL + "xaab\n", ("none", "regions", "windows")),
+    ("x(?=[^x]*(?:a*b)*c$)", _FILL + "xaabc\n" + _FILL + "xabd\nxabc\n", ("windows",)),
+    ("q(?![a-z ]*(?:a*b)*cd)", _FILL + "qaabcd\n" + _FILL + "qabd" + "\nqabc\n" + _FILL + "\n", ("windows",)),
+    # (the long line does not begin with x: it cannot match)
+    ("^x(?=[a-z ]*(?:a*b)*cd)", _FILL + "abcd\nxabcd\nyabcd\nxabd\nxb\n", ("regions", "windows")),
+    ("^x(?=[a-z ]*(?:a*b)*cd)", _FILL + "xabcd\nxabcd\nyabcd\n", ("windows",)),
+    ("q(?=(?<=zq)[a-z ]*(?:a*b)*cd)", _FILL + "zqabcd\n" + _FILL + "yqabcd\nzqcd\n", ("windows",)),
 ]
 
-# (pattern, text, a part of the expected error)
+# (pattern, text, part of the error message, the filters that must report it)
 REJECTED = [
-    ("x(?=(?:a*b)*c)", "x" + "ab" * 800 + "c\n", "reverse-region-limit"),
-
+    ("x(?=(?:a*b)*c)", "x" + "ab" * 800 + "c\n", "reverse-region-limit", ("none", "regions", "windows")),
+    ("^x(?=[a-z ]*(?:a*b)*cd)", _FILL + "abcd\nxabcd\n", "reverse-region-limit", ("none",)),
+    ("x(?=[a-z ]*(?:a*b)*cd)", "x" + _FILL + "abcd\n", "reverse-region-limit", ("none", "regions", "windows")),
 ]
 
 
@@ -107,7 +112,7 @@ def random_text():
     return "".join(l + "\n" for l in lines)
 
 
-FILTERS = ("none", "windows")
+FILTERS = ("none", "regions", "windows")
 
 
 def main():
@@ -129,9 +134,9 @@ def main():
         texts["long%d" % i] = t
         for f in filters:
             cases.append((p, p, "long%d" % i, [], f, None))
-    for i, (p, t, message) in enumerate(REJECTED):
+    for i, (p, t, message, filters) in enumerate(REJECTED):
         texts["rejected%d" % i] = t
-        for f in FILTERS:
+        for f in filters:
             cases.append((p, p, "rejected%d" % i, [], f, message))
     failures = 0
     with tempfile.TemporaryDirectory() as tmp:

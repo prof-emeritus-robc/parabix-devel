@@ -670,6 +670,16 @@ its body reads only up to the next barrier. `reversalMask` marks the windows:
 - **The region limit** then applies to a window: a line of any length is matched
   if each of its windows is within the limit.
 
+**Regions** (`--reversal-filter=regions`): only the match regions (lines) in which
+the RE matches with its hard lookaheads relaxed (`re::relaxLookaheads`: a condition
+that holds wherever the lookahead does) are reversed, whole; no other region has a
+match. The mask is made from the regions known to have none (`UnmatchedFollows`,
+moved from the follows to the starts of the regions by a filter and a spread, then
+`OtherRegions`), so a last region without a follow is kept. It is used for the ends
+of matches only, without references, and where the relaxed RE has a forward
+strategy; otherwise all of the text is reversed. The region limit applies to the
+regions kept.
+
 ## 6. Search and replace
 
 The engine's search and replace is limited to **unambiguous** search patterns,
@@ -951,8 +961,8 @@ icgrep matches the alternation of the members, xlit the longest, possessively.
   would need a way to report the rest); lookaheads left unsupported by
   `LookAheadNamer` where reversal is off (xlit) are not yet tried as filtered
   repetitions, as the namers run before the plan.
-- **Reversal:** selecting whole match regions by a relaxed RE
-  (`re::relaxLookaheads`, not yet used by the engine); meeting in the middle beyond capture walks (backward
+- **Reversal:** windows within the regions selected by a relaxed RE (the two
+  filters combined); meeting in the middle beyond capture walks (backward
   matching of a suffix from the ends, for boundaries after items that are not
   runs); what region limit suits streaming, and whole-text reversal for
   memory-mapped inputs.

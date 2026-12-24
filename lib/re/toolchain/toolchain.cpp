@@ -90,6 +90,8 @@ static cl::opt<ReversalFilterMode, true>
     ReversalFilterOption("reversal-filter", cl::location(ReversalFilter), cl::init(ReversalFilterMode::Windows),
                          cl::desc("The text reversed for the lookaheads of a regular expression matched backward"),
                          cl::values(clEnumValN(ReversalFilterMode::None, "none", "all of the text"),
+                                    clEnumValN(ReversalFilterMode::Regions, "regions", "the lines that match with "
+                                               "these lookaheads relaxed"),
                                     clEnumValN(ReversalFilterMode::Windows, "windows", "from the positions where the "
                                                "lookaheads are tested (default)")),
                          cl::cat(codegen::RE_EngineOptions));

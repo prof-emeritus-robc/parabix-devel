@@ -57,10 +57,12 @@ extern unsigned MaxFixedRepetitionLength;
 extern unsigned ReverseRegionLimit;
 
 // The part of the text that is reversed for a lookahead matched by reversal:
-// --reversal-filter.  None: all of it; Windows (the default): the text from
-// each position at which the lookahead may be tested, up to a character its
-// body cannot match.  (ReverseRegionLimit then applies to these windows.)
-enum class ReversalFilterMode {None, Windows};
+// --reversal-filter.  None: all of it; Regions: the match regions (lines) in
+// which the RE matches with its hard lookaheads relaxed (see
+// re::relaxLookaheads); Windows (the default): the text from each position at
+// which the lookahead may be tested, up to a character its body cannot match.
+// (ReverseRegionLimit then applies to the regions of that part.)
+enum class ReversalFilterMode {None, Regions, Windows};
 extern ReversalFilterMode ReversalFilter;
 
 // Whether the regular expression engine matches over the codes of a

@@ -5658,6 +5658,35 @@ private:
     const bool mBefore;
 };
 
+// The follows of the match regions without a match, given those with one.
+class UnmatchedFollows final : public pablo::PabloKernel {
+public:
+    UnmatchedFollows(LLVMTypeSystemInterface & ts, StreamSet * Follows, StreamSet * Matched, StreamSet * Unmatched)
+    : PabloKernel(ts, "UnmatchedFollows", {Binding{"Follows", Follows}, Binding{"Matched", Matched}},
+                  {Binding{"Unmatched", Unmatched}}) {}
+protected:
+    void generatePabloMethod() override {
+        PabloBuilder pb(getEntryScope());
+        writeOutputStreamSet("Unmatched", std::vector<PabloAST *>{
+            pb.createAnd(getInputStreamSet("Follows")[0], pb.createNot(getInputStreamSet("Matched")[0]))});
+    }
+};
+
+// The match regions (with their follows) other than those of the starts given.
+class OtherRegions final : public pablo::PabloKernel {
+public:
+    OtherRegions(LLVMTypeSystemInterface & ts, StreamSet * Starts, StreamSet * Follows, StreamSet * Mask)
+    : PabloKernel(ts, "OtherRegions", {Binding{"Starts", Starts}, Binding{"Follows", Follows}},
+                  {Binding{"Mask", Mask}}) {}
+protected:
+    void generatePabloMethod() override {
+        PabloBuilder pb(getEntryScope());
+        PabloAST * const within = pb.createMatchStar(getInputStreamSet("Starts")[0],
+                                                     pb.createNot(getInputStreamSet("Follows")[0]));
+        writeOutputStreamSet("Mask", std::vector<PabloAST *>{pb.createInFile(pb.createNot(within))});
+    }
+};
+
 // Whether an RE has a lookbehind other than within the
 // names of ForwardLookbehindNamer (and the boundary properties).
 struct LookbehindFinder final : public RE_Inspector {
@@ -5674,7 +5703,8 @@ struct LookbehindFinder final : public RE_Inspector {
 };
 }
 
-StreamSet * RE_PipelineBuilder::reversalMask(Name * lookahead, StreamSet * barriers, bool before) {
+StreamSet * RE_PipelineBuilder::reversalMask(Name * lookahead, StreamSet * barriers, bool before, bool & regions) {
+    regions = false;
     if (ReversalFilter == ReversalFilterMode::None) return nullptr;
     RE_ModeOptions opts;
     opts.goal = RE_Goal::MatchEnds;
@@ -5689,6 +5719,32 @@ StreamSet * RE_PipelineBuilder::reversalMask(Name * lookahead, StreamSet * barri
         engine.matchSearchPipeline(prepared, ends);
         return ends;
     };
+    if (ReversalFilter == ReversalFilterMode::Regions) {
+        if ((mTestingRE == nullptr) || (mNamedRE == nullptr) || (mCtxt.mMatchFollows == nullptr) ||
+            hasReference(mNamedRE)) return nullptr;
+        RE * const relaxed = relaxLookaheads(mNamedRE, forward);
+        if ((relaxed == nullptr) || !forward(relaxed)) return nullptr;
+        StreamSet * const ends = endsOf(prepareRE(relaxed, opts));
+        StreamSet * const matched = mPB.CreateStreamSet(1);
+        mPB.CreateKernelCall<MatchedLinesKernel>(ends, mCtxt.mMatchFollows, matched);
+        StreamSet * const unmatched = mPB.CreateStreamSet(1);
+        mPB.CreateKernelCall<UnmatchedFollows>(mCtxt.mMatchFollows, matched, unmatched);
+        // From the follows of the regions to their starts.  (A last region
+        // without a follow is not known to be unmatched.)
+        StreamSet * const byRegion = mPB.CreateStreamSet(1);
+        FilterByMask(mPB, mCtxt.mMatchFollows, unmatched, byRegion);
+        StreamSet * const starts = mPB.CreateStreamSet(1);
+        SpreadByMask(mPB, mCtxt.mMatchStarts, byRegion, starts, 0, true);
+        StreamSet * const mask = mPB.CreateStreamSet(1);
+        mPB.CreateKernelCall<OtherRegions>(starts, mCtxt.mMatchFollows, mask);
+        if (LLVM_UNLIKELY(codegen::EnableIllustrator)) {
+            mPB.captureBitstream("unmatchedStarts", starts);
+            mPB.captureBitstream("reversalMask", mask);
+        }
+        mFilteredLookaheads.push_back(lookahead->getFullName());
+        regions = true;
+        return mask;
+    }
     // Where the matches of the RE reach the lookahead.
     StreamSet * reached = nullptr;
     unsigned offset = 1;
@@ -5761,6 +5817,7 @@ void RE_PipelineBuilder::reversedStarts(RE * re, StreamSet * starts, Name * look
     // are then matched forward, in the whole text; their marks (and those of
     // boundaries) before the first position tested are at the position before.
     StreamSet * mask = nullptr;
+    bool wholeRegions = false;
     if (lookahead && (ReversalFilter != ReversalFilterMode::None) && !hasReference(re)) {
         std::vector<std::pair<Name *, Assertion *>> allLookbehinds;
         RE * const allNamed = nameForwardLookbehinds(re, allLookbehinds, true);
@@ -5769,7 +5826,7 @@ void RE_PipelineBuilder::reversedStarts(RE * re, StreamSet * starts, Name * look
         finder.inspectRE(allNamed);
         if (!finder.mFound && checkPreconditions(allReversed, &cc::Unicode).empty()) {
             const bool before = !allLookbehinds.empty() || !boundaryProperties(allReversed.re).empty();
-            mask = reversalMask(lookahead, barriers, before);
+            mask = reversalMask(lookahead, barriers, before, wholeRegions);
             if (mask) {
                 lookbehinds = std::move(allLookbehinds);
                 named = allNamed;
@@ -5869,13 +5926,11 @@ void RE_PipelineBuilder::reversedStarts(RE * re, StreamSet * starts, Name * look
         };
         barriers = filteredMarks(textBarriers);
         if (regionFollows) {
-            if (anchored) {
-                anchorFollows = filteredMarks(regionFollows);
-                anchorStarts = filteredMarks(regionStarts);
-            }
+            if (wholeRegions || anchored) anchorFollows = filteredMarks(regionFollows);
+            if (anchored) anchorStarts = filteredMarks(regionStarts);
             // The windows are the regions of the filtered text (the follow of
             // a region is not in it, unless a window ends there).
-            regionFollows = barriers;
+            regionFollows = wholeRegions ? anchorFollows : barriers;
             regionStarts = mPB.CreateStreamSet(1);
             mPB.CreateKernelCall<LineStartsKernel>(regionFollows, regionStarts);
         }
@@ -5934,6 +5989,7 @@ void RE_PipelineBuilder::reversedStarts(RE * re, StreamSet * starts, Name * look
         mPB.CreateKernelCall<RegionReversal>(barriers, ends, filteredStarts, ReverseRegionLimit);
         SpreadByMask(mPB, mask, filteredStarts, starts);
         if (LLVM_UNLIKELY(codegen::EnableIllustrator)) {
+            mPB.captureBitstream("filteredBarriers", barriers);
             mPB.captureBitstream("filteredStarts", filteredStarts);
             mPB.captureBitstream("lookaheadStarts", starts);
         }
@@ -6977,6 +7033,8 @@ struct ModeTransformation {
 
     const cc::Alphabet * const mLengthAlphabet;
     const cc::Alphabet * const mCodeUnitAlphabet;
+    // The RE with its hard lookaheads named (see relaxLookaheads).
+    RE * mNamed = nullptr;
     // The RE before the transformations, and whether the starts of its
     // matches (the MatchStarts goal) are found by reversal (see failures).
     RE * mSource = nullptr;
@@ -7018,6 +7076,7 @@ RE * ModeTransformation::transform(RE * re, RE_Goal goal) {
         re = RLA.transformRE(re);
         mLookaheadsNotReversed = std::move(RLA.mNotReversed);
     }
+    mNamed = re;
     RE * xfrmedRE = expandPermutes(re);
     xfrmedRE = regular_expression_passes(xfrmedRE, mLengthAlphabet, goal);
     xfrmedRE = PE.transformRE(xfrmedRE);
@@ -9560,6 +9619,7 @@ RE * RE_PipelineBuilder::applyModePasses(RE * re, RE_Goal goal) {
     M.mAcceptStartsByReversal = false;
     M.mPartialSpans = mModeOptions.partialSpans;
     RE * const xfrmedRE = M.transform(re, goal);
+    mNamedRE = M.mNamed;
     const std::vector<PreconditionFailure> failures = M.failures(xfrmedRE, goal);
     if (!failures.empty()) {
         llvm::report_fatal_error(llvm::StringRef("Regular expression engine preconditions not met:\n") +

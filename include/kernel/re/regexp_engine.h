@@ -1003,11 +1003,12 @@ protected:
     void reversedStarts(re::RE * re, kernel::StreamSet * starts, re::Name * lookahead = nullptr);
     // The positions of the text to reverse for a lookahead matched by reversal
     // (see re::ReversalFilter), given the barriers of its reversal, or nullptr
-    // for all of them: windows, each from a position at which the lookahead may
-    // be tested up to and including the next barrier.  Elsewhere, the value of
-    // the lookahead does not matter to the matches.  before: whether a window
-    // is also to have the position before.
-    kernel::StreamSet * reversalMask(re::Name * lookahead, kernel::StreamSet * barriers, bool before);
+    // for all of them: whole parts of regions, from any position up to and
+    // including the next barrier.  Elsewhere, the value of the lookahead does
+    // not matter to the matches.  before: whether a part is also to have the
+    // position before the first one at which the lookahead is tested.
+    // regions: whether the parts are whole match regions.
+    kernel::StreamSet * reversalMask(re::Name * lookahead, kernel::StreamSet * barriers, bool before, bool & regions);
     // In the UTF-8 indexed mode, the starts of the matches of an RE (the body
     // of a lookahead named UnicodeLookaheadPrefix) computed by a pipeline of
     // its own with full Unicode indexing, over the same UTF-8 basis, index
@@ -1204,8 +1205,10 @@ private:
     kernel::PipelineBuilder & mPB;
     RE_CompilerContext mCtxt;
     re::RE * mRE = nullptr;
-    // The RE as compiled, while the ends of its matches are (see reversalMask),
-    // and the lookaheads whose starts are found only where it tests them.
+    // The RE with its hard lookaheads named (see ReversedLookaheadNamer) and
+    // as compiled, while the ends of its matches are (see reversalMask), and
+    // the lookaheads whose starts are found only where these RE test them.
+    re::RE * mNamedRE = nullptr;
     re::RE * mTestingRE = nullptr;
     std::vector<std::string> mFilteredLookaheads;
     void compileTestedEnds(kernel::StreamSet * ends);

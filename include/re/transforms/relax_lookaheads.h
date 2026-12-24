@@ -38,8 +38,8 @@ std::vector<FixedPrefix> fixedPrefixes(RE * B);
 // of its body; one that must be strengthened, the alternatives of its body
 // that have a forward strategy (forward(lookahead)).  Null if a hard
 // lookahead is within the definition of another name.
-// (Not yet used by the engine: a match region without a match of Rx need not be
-// reversed, see doc/re-modes.md §11.)
+// (A match region without a match of Rx need not be reversed: see
+// --reversal-filter=regions, doc/re-modes.md §5.)
 RE * relaxLookaheads(RE * re, const std::function<bool(RE *)> & forward);
 
 // An RE whose matches end wherever the hard lookahead of a name is tested by a

@@ -505,7 +505,29 @@ class GenericOpConfig : public BaseOpConfig {
         Params params;
 
         fillParams(b, operands, params);
-        Value *result = mTestF(b, *this, params);
+        Value *result = nullptr;
+        constexpr bool vectorResult = (Typing == ExpectedType::fieldVector) || (Typing == ExpectedType::bitBlock);
+        if (vectorResult && ((BenchRepeat > 1) || (BenchChains > 1))) {
+            // Chains of applications, for timing (see BenchRepeat).
+            Type * const oprTy = params.opr[0]->getType();
+            for (unsigned j = 0; j < BenchChains; ++j) {
+                Params p = params;
+                Value * const start = b.CreateBitCast(b.simd_fill(64, b.getInt64(0x9E3779B97F4A7C15ULL * (j + 1))), oprTy);
+                p.opr[0] = b.CreateXor(p.opr[0], start);
+                Value * x = nullptr;
+                for (unsigned k = 0; k < BenchRepeat; ++k) {
+                    x = mTestF(b, *this, p);
+                    Value * const next = b.CreateBitCast(x, oprTy);
+                    for (unsigned i = 1; !BenchSharedOperands && (i < size(p.opr)); ++i) {
+                        p.opr[i] = b.CreateXor(p.opr[i], b.CreateBitCast(next, p.opr[i]->getType()));
+                    }
+                    p.opr[0] = next;
+                }
+                result = result ? b.CreateXor(result, b.CreateBitCast(x, result->getType())) : x;
+            }
+        } else {
+            result = mTestF(b, *this, params);
+        }
 // Initially I wanted to be kind of picky about the types we get back, but LLVM has this habit of widening
 // vector of i2 and i4 to vector of i8, and so we can't actually return the "correct" vector type most of the
 // time.

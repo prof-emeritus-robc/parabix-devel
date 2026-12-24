@@ -50,3 +50,6 @@ extern llvm::cl::opt<unsigned> RepeatCount;
 extern llvm::cl::opt<unsigned> DropBestCount;
 extern llvm::cl::opt<unsigned> DropWorstCount;
 extern llvm::cl::opt<bool> ReportTiming;
+extern llvm::cl::opt<unsigned> BenchRepeat;
+extern llvm::cl::opt<unsigned> BenchChains;
+extern llvm::cl::opt<bool> BenchSharedOperands;

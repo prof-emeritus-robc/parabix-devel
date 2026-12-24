@@ -456,7 +456,7 @@ StreamSet * GrepEngine::applyMatchLimit(kernel::PipelineBuilder & P, StreamSet *
 StreamSet * GrepEngine::grepPipeline(kernel::PipelineBuilder & P, StreamSet * InputStream) {
     grepPrologue(P, InputStream);
     RE_PipelineBuilder RE_PB(P, sourceContext());
-    setSourceHints(P, RE_PB);
+    setSourceHints(RE_PB);
     StreamSet * Matches = initialMatches(RE_PB, InputStream);
     mU8index = RE_PB.getU8Index();
     StreamSet * lbs = RE_PB.getMatchFollows();
@@ -529,7 +529,7 @@ protected:
 };
 }
 
-void GrepEngine::setSourceHints(kernel::PipelineBuilder & P, RE_PipelineBuilder & RE_PB) {
+void GrepEngine::setSourceHints(RE_PipelineBuilder & RE_PB) {
     // (A search and replace makes its own index, see selectMatches.)
     if (mU8index && !mReplacement) {
         RE_PB.setU8IndexHint(mU8index);
@@ -537,17 +537,7 @@ void GrepEngine::setSourceHints(kernel::PipelineBuilder & P, RE_PipelineBuilder 
         RE_PB.setLineBreakStream(mLineBreakStream);
     }
     if (mReadsReversalResults) {
-        StreamSet * results = P.CreateStreamSet(mReversalStages->resultStreams(), 1);
-        P.CreateKernelCall<ReversedStashSource>(P.getInputScalar("lookaheads"), P.getInputScalar("positions"),
-                                                results, StashOrder::Reversed);
-        if (mReversalStages->filtered()) {
-            StreamSet * const windows = P.CreateStreamSet(1, 1);
-            P.CreateKernelCall<MemorySourceKernel>(P.getInputScalar("windows"), P.getInputScalar("windowPositions"), windows);
-            StreamSet * const spread = P.CreateStreamSet(mReversalStages->resultStreams(), 1);
-            SpreadByMask(P, windows, results, spread);
-            results = spread;
-        }
-        RE_PB.useReversalStages(*mReversalStages, results);
+        RE_PB.useReversalStages(*mReversalStages);
     }
 }
 
@@ -563,7 +553,7 @@ void GrepEngine::reversalCodeGen() {
     // (The source is made as in the main pipeline: the positions are the same.)
     grepPrologue(P, ByteStream);
     RE_PipelineBuilder RE_PB(P, sourceContext());
-    setSourceHints(P, RE_PB);
+    setSourceHints(RE_PB);
     StreamSet * windows = nullptr;
     const bool endsOnly = !mReplacement && !mColoring && (!mOnlyMatching || mOnlyMatchingSilent);
     StreamSet * const stash = RE_PB.reversalStash(mPreparedRE, *mReversalStages, windows, endsOnly);
@@ -573,17 +563,6 @@ void GrepEngine::reversalCodeGen() {
     mReversalStages->compile(mGrepDriver);
     mReadsReversalResults = true;
 }
-
-struct GrepEngine::ReversalResults {
-    StashBuffer lookaheads;
-    size_t positions = 0;
-    StashBuffer windows;
-    // (The source of the mask is not to be null, for an empty text.)
-    const uint8_t * mask() const {
-        static const uint8_t none = 0;
-        return windows.data() ? windows.data() : &none;
-    }
-};
 
 void GrepEngine::runReversalStages(const char * buffer, size_t length, ReversalResults & results) const {
     // (An empty text has no positions to reverse.)
@@ -1028,7 +1007,7 @@ void GrepEngine::applyColorization(PipelineBuilder & P,
 void EmitMatchesEngine::replacePipeline(kernel::PipelineBuilder & P, StreamSet * ByteStream) {
     grepPrologue(P, ByteStream);
     RE_PipelineBuilder RE_PB(P, sourceContext());
-    setSourceHints(P, RE_PB);
+    setSourceHints(RE_PB);
     // The text with the matches replaced, its line breaks, and the breaks of
     // the lines in which matches were replaced (doGrep terminates the text).
     StreamSet * const Replaced = P.CreateStreamSet(1, 8);
@@ -1063,7 +1042,7 @@ void EmitMatchesEngine::grepPipeline(kernel::PipelineBuilder & P, StreamSet * By
     RE_context context = sourceContext();
     context.followsPastText = true;
     RE_PipelineBuilder RE_PB(P, context);
-    setSourceHints(P, RE_PB);
+    setSourceHints(RE_PB);
 
     //  -o: the spans of the matches, reported by the line scan (see below).
     const bool onlyMatchingSpans = mOnlyMatching && !mOnlyMatchingSilent;

@@ -136,14 +136,13 @@ protected:
     RE_context sourceContext() const {return RE_context{&cc::UTF8, mSource, mMatchStarts, mLineBreakStream};}
     // Its hints; and, in a pipeline with the results of whole-text reversal,
     // these (see reversalCodeGen).
-    void setSourceHints(kernel::PipelineBuilder & P, RE_PipelineBuilder & RE_PB);
+    void setSourceHints(RE_PipelineBuilder & RE_PB);
     // Whole-text reversal (--reversal=whole), if the RE needs it: compiles the
     // passes before the search, before the main pipeline is built.
     void reversalCodeGen();
     // Runs them on a text: the results, the positions to read of them, and
     // the mask by which they are spread (if ReversalStages::filtered).
-    struct ReversalResults;
-    void runReversalStages(const char * buffer, size_t length, ReversalResults & results) const;
+    void runReversalStages(const char * buffer, size_t length, kernel::ReversalResults & results) const;
     kernel::StreamSet * initialMatches(RE_PipelineBuilder & RE_PB, kernel::StreamSet * Source);
     kernel::StreamSet * matchedLines(kernel::PipelineBuilder & P, kernel::StreamSet * matches, kernel::StreamSet * linebreaks);
     kernel::StreamSet * applyMatchLimit(kernel::PipelineBuilder & P, kernel::StreamSet * matched, bool zeroAfterN = false);

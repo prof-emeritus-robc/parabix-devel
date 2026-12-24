@@ -111,8 +111,8 @@ space do not cross region boundaries. The starts and spans are then found from
 these ends by the strategies of §4, which analyze the RE as it was (the
 external stands only in the kernel of the ends); for `P R{n} S`, the spans
 and `P R{m,n} S` with n bounded, the spans are found in the filtered positions
-themselves (§4, filtered repetitions), and for `P R{m,} S` with the
-help of region reversal. Repetitions within other
+themselves (§4, filtered repetitions), and for `P R{m,} S`
+with the lookahead of a star. Repetitions within other
 constructs, and in the kernels of externals, lookahead chains and string
 classes, keep the indexed advances of `compileRep`.
 
@@ -374,14 +374,14 @@ an alternative with none may be split by `variableAltPromotion`):
    `filteredRepetitionStarts`): `P R{m,n} S` and `P R{m,} S` as for their
    spans (below): the classes of `P E1 C` ending at the first occurrences of C
    in the matches, each shifted back by its length; in code units, so in byte
-   mode too; for `R{m,}`, which needs region reversal, only after a lookahead
+   mode too; for an unbounded `R{m,}`, only after a lookahead
    chain (8) fails;
 7. **prefix unique before a bounded suffix** (`parsePrefixBeforeSuffix`,
    `prefixBeforeSuffixStarts`): `P Y S` as for its spans (below), with P of a
    fixed length in code units: the matches of P reached from the ends of `P Y`,
    shifted back by the length of P; in code units, so in byte mode too (for
-   MatchStarts, as for a unique prefix); before a filtered repetition by region
-   reversal;
+   MatchStarts, as for a unique prefix); before an unbounded filtered
+   repetition;
 8. **lookahead chain** (`parseLookaheadChain`, `chainFormStarts`): `B* C D* E …`
    with each star run maximal, right to left; full Unicode indexing; a fixed
    segment may contain lookbehinds of any length, since its ends are compiled
@@ -557,28 +557,14 @@ holds the occurrences from its first to its last, all linked by steps. Any
 last of a run of linked occurrences is m−1 or more after the first start of
 the run (the ends X say so), so an occurrence is in a match if it is reached
 from a start through steps (forward, `MatchStar`) and reaches a last through
-steps (backward). The reach back is unbounded; it is found by region reversal
-in the filtered positions (`FilteredLastRegions`, `RegionReversal`,
-`FilteredLastReach`). The barriers are the lasts and the occurrences without
-a step, so every region has no last and all its occurrences linked: all of
-them reach a last, or none, as the barrier after the region is a linked last
-or not. A mark at the final occurrence of each region followed by a linked
-last, reversed, lands at its first occurrence, from which a `MatchStar`
-fills the region, with no reversal back. Then (`FilteredUnboundedKernel`):
+steps (backward). The reach back is unbounded; an occurrence that is not a
+last reaches one through a run of linked occurrences that are not lasts, up to a
+linked last: the lookahead of a star in the filtered positions
+(`FilteredLastRuns`, `StarLookaheadIndex`, `IndexedShiftBack`,
+`StarLookaheadSpans`), with no reversal and no limit. Then (`FilteredUnboundedKernel`):
 the firsts are the starts with m−1 steps after them whose occurrence m−1
 after reaches a last, and the joined occurrences those reached from a start
-whose next occurrence is linked and reaches a last. A region may have at most
-`--reverse-region-limit` occurrences: a run of more linked occurrences with
-no last among them is a run-time error (`(b|ac){64,}y` on a line of 2000
-`b`), and the error's position counts occurrences, not text. For colouring,
-which accepts partial spans (`RE_ModeOptions::partialSpans`), it is not an
-error: a longer region has only its final L occurrences reversed
-(`RegionOverflow::Truncate`), so only they are found to reach a last. The
-occurrences found are then a subset of those in a match: a match of more
-than L linked occurrences is coloured from its final L or so, and the other
-spans stay exact. (`-o` needs exact spans, and keeps the error.) The strategy
-is planned only where reversal is allowed (`RE_ModeOptions::reversal`; not
-for xlit).
+whose next occurrence is linked and reaches a last.
 
 **Lookaheads.** Zero-width and one-character bodies are compiled inline.
 Longer bodies become named externals: fixed length (read with Pablo
@@ -627,8 +613,6 @@ Unicode indexing): reversing code units would reverse the bytes of a character.
 Uses:
 
 - **MatchStarts strategy 8**, after the cheaper ones.
-- **Unbounded filtered repetitions** `P R{m,} S` (§4): the reach back to the
-  last occurrences, in the positions of the occurrences of C.
 - **General lookaheads** `(?=R)`/`(?!R)` with no forward strategy
   (`foo(?![a-z]*bar)`, `x(?=(?:ab|c)+d)`, `x(?=(?:a*b)*c)`), as `LArev_` externals.
   Lookaheads within them, and lookbehinds that become lookaheads of the reversed
@@ -713,9 +697,17 @@ its other hard lookaheads are taken to hold where these tests are computed
 The stash is freed after the backward pass. It takes one bit per character for
 each stream, and more than `--whole-text-reversal-limit` bytes (default: half of
 the physical memory) is an error.
-Reversal elsewhere is still by region, with its limit: a hard lookahead within a
-lookbehind or within the body of another one, starts by reversal, capture walks
-back, `R{m,}`, and clients other than icgrep.
+
+A hard lookahead that the backward pass has in turn (in a lookbehind within the
+body of another one) is matched by stages of the backward pass (`mNested`), to any
+depth; the outer stash is then not filtered, as the anchors within the nested
+lookahead are the edges of its regions. icgrep and grepcsv have these stages. In
+grepcsv the regions are the selected fields, which do not follow one another
+(`RE_context::separateRegions`).
+
+Reversal is still by region, with its limit, for starts by reversal
+(`matchStartsPipeline`; no tool uses them) and capture walks back (§6); xlit has no
+reversal.
 
 ## 6. Search and replace
 
@@ -994,9 +986,7 @@ icgrep matches the alternation of the members, xlit the longest, possessively.
 
 ## 11. Open work
 
-- **Filtered repetitions:** `R{m,}` without reversal (xlit), and without the
-  region limit (a bounded reach back by doubling, exact within its bound,
-  would need a way to report the rest); lookaheads left unsupported by
+- **Filtered repetitions:** lookaheads left unsupported by
   `LookAheadNamer` where reversal is off (xlit) are not yet tried as filtered
   repetitions, as the namers run before the plan.
 - **Reversal:** windows within the regions selected by a relaxed RE (the two

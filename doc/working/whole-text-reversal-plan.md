@@ -1,6 +1,6 @@
 # Plan: whole-text reversal for arbitrary lookaheads, with prefiltering
 
-Working plan (2026-12-24; steps 1 to 3 are done, see §6). When the work is done, fold what remains true into
+Working plan (2026-12-24; steps 1 to 3 are done, and step 4 in part, see §6). When the work is done, fold what remains true into
 `re-modes.md` §4–5 and §10–11 and `pxre.md` §1 and §4, then remove this file.
 
 ## 1. The problem
@@ -505,6 +505,26 @@ change touches, no speed runs without permission.
    - grepcsv, where fields are long;
    - xlit, for texts without `--lines`, where reversal is now off;
    - nesting of more than one level (§3.1).
+
+   **Done** (2026-12-24; `re-modes.md` §4–5):
+   - `R{m,}`: no longer uses reversal at all. The reach back to a last occurrence
+     is the lookahead of a star over the occurrences, which streams without a
+     limit, for xlit too, and the spans of colouring are exact.
+   - nesting: the backward pass has stages of its own.
+   - grepcsv: `--reversal=whole` loads the input. This found that the region starts
+     of a UTF-8 source with full Unicode indexing were made from the follows, as for
+     lines, so that the columns not selected were searched too (fixed:
+     `RE_context::separateRegions`).
+
+   **Open:**
+   - starts by reversal: `-o`, `--colors` and `--replace` do not use them (they
+     refuse such REs, or find partial spans), so there is no client to serve before
+     a span strategy is made from them;
+   - capture walks back: their input is the selected matches, so they need passes
+     after the starts and ends are found (forward, backward, main), or a stash of
+     the walk's streams alone;
+   - xlit: the text of a step is the result of the steps before it, so each step
+     with a hard lookahead would divide the transform into passes.
 5. **Defaults.** Measure across the corpora and settle `--reversal=auto` and
    the default filter. Per the adoption policy, a mode is not dropped because
    one configuration is slower; `auto` is decided on correctness and memory

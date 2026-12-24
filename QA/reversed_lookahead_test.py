@@ -162,6 +162,14 @@ def main():
         texts["long%d" % i] = t
         for f in filters + WHOLE:
             cases.append((p, p, "long%d" % i, [], f, None))
+    # A lookahead matched by reversal within a lookbehind of another one (for
+    # whole-text reversal, by stages of the backward pass): each line has one x.
+    texts["nested"] = "x" + "ab" * 900 + "c\nxabd\nabc\nx" + "aab" * 700 + "d\nxabbcab\nabxb\nxc\n"
+    for p, python in (("x(?=[abc]*(?<=x(?=(?:a*b)*c)(?:a*b)*)c)", "x(?=(?:a*b)*c)"),
+                      ("x(?=[abc]*(?<=x(?!(?:a*b)*d)(?:a*b)*)c)", "x(?=(?:a*b)*c)"),
+                      ("x(?![abc]*(?<=x(?=(?:a*b)*c)(?:a*b)*)c)", "x(?!(?:a*b)*c)")):
+        for f in WHOLE:
+            cases.append((p, python, "nested", [], f, None))
     for i, (p, t, message, filters) in enumerate(REJECTED):
         texts["rejected%d" % i] = t
         for f in filters:
@@ -230,6 +238,26 @@ def main():
                 failures += 1
                 print("FAIL %s: --reversal=whole differs from region (exit %d, %d): %s"
                       % (" ".join(args), runs[1].returncode, runs[0].returncode, runs[1].stderr[:300]))
+        # grepcsv (built with icgrep): fields longer than the region limit, one
+        # with line breaks, and records without a match in the column.
+        grepcsv = os.path.join(os.path.dirname(icgrep), "grepcsv")
+        if os.path.exists(grepcsv):
+            rows = ["id,text,other"] + [
+                "%d,%s,%s" % (i, f, g) for i, (f, g) in enumerate([
+                    ("x" + "ab" * 900 + "c", "q"), ("xab", "xabc"), ("xé" + "ab" * 3, "xc"), ('"xab,c"', "q"), ('"q\nxabbc"', ""),
+                    ('"x' + "ab" * 900 + '\nc"', "xc"), ("", ""), ("éxabc", "é"), ("x" + "aab" * 700 + "d", "xabc")])]
+            want = [rows[i] for i in (0, 1, 5, 8)]
+            path = os.path.join(tmp, "t.csv")
+            for final in ("\n", ""):
+                with open(path, "w", encoding="utf-8", newline="") as f:
+                    f.write("\n".join(rows) + final)
+                for flags in ([], ["--u21"], ["--reversal-filter=none"], ["--reversal-filter=regions"]):
+                    run = subprocess.run([grepcsv, "--reversal=whole", "--keep-header", "--columns=2",
+                                          "--regex=x(?=(?:a*b)*c)"] + flags + [path], capture_output=True)
+                    got = run.stdout.decode("utf-8", "replace")
+                    if run.returncode != 0 or got.rstrip("\n") != "\n".join(want):
+                        failures += 1
+                        print("FAIL grepcsv %s: exit %d, %r %s" % (" ".join(flags), run.returncode, got[-200:], run.stderr[:300]))
     if failures:
         print("%d of %d cases failed" % (failures, len(cases)))
         sys.exit(1)

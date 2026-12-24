@@ -2560,7 +2560,7 @@ static void prefixToCharacter(RE *& prefix, RE *& suffix) {
 struct SpanPlan;
 // Whether P R{m,n} S has spans (and starts) found from its filtered
 // repetition, and the plan (see planFilteredRepetitionSpans).
-static bool planFilteredRepetitionSpans(RE * re, const cc::Alphabet * codeUnitAlphabet, bool reversal,
+static bool planFilteredRepetitionSpans(RE * re, const cc::Alphabet * codeUnitAlphabet,
                                         SpanPlan & plan, std::string & why);
 // Whether P Y S has spans (and starts) found from the ends of P Y, P unique in
 // P Y (see parsePrefixBeforeSuffix), and the plan (fixedUnits: P of a fixed
@@ -3144,60 +3144,32 @@ void JoinedOccurrenceSpans::generatePabloMethod() {
 
 // The occurrences from which a last occurrence is reached through linked
 // occurrences (P R{m,} S, see filteredMatchStreams), in the positions of the
-// occurrences: an unbounded reach back, by region reversal.  The barriers
-// are the lasts and the occurrences not linked to the one before (no step):
-// a region between two barriers has no last, and all its occurrences are
-// linked, so all of them reach a last, or none: they do if the barrier after
-// the region is a linked last.  FilteredLastRegions marks the barriers, and
-// the final occurrence of each region followed by a linked last; reversed,
-// the mark is at the first occurrence of the region, from which
-// FilteredLastReach fills the region (with the lasts).  (A barrier that is
-// not a last reaches a last if the next occurrence is linked and does.)
-class FilteredLastRegions final : public pablo::PabloKernel {
+// occurrences: an unbounded reach back.  An occurrence that is not a last
+// reaches one if the next is linked to it (a step) and is a last or reaches one:
+// it is before a run of linked occurrences that are not lasts (run) up to a
+// linked last (linked).  The starts of these runs that a linked last follows
+// are found as those of the lookahead of a star, run* linked (see
+// StarLookaheadIndex and StarLookaheadSpans).
+class FilteredLastRuns final : public pablo::PabloKernel {
 public:
-    FilteredLastRegions(LLVMTypeSystemInterface & ts, StreamSet * lasts, StreamSet * step, StreamSet * barriers,
-                        StreamSet * marks)
-    : PabloKernel(ts, "FilteredLastRegions",
-                  {Binding{"lasts", lasts, FixedRate(1), LookAhead(1)}, Binding{"step", step, FixedRate(1), LookAhead(1)}},
-                  {Binding{"barriers", barriers}, Binding{"marks", marks}}) {}
+    FilteredLastRuns(LLVMTypeSystemInterface & ts, StreamSet * lasts, StreamSet * step, StreamSet * run, StreamSet * linked)
+    : PabloKernel(ts, "FilteredLastRuns", {Binding{"lasts", lasts}, Binding{"step", step}},
+                  {Binding{"run", run}, Binding{"linked", linked}}) {}
 protected:
     void generatePabloMethod() override {
         PabloBuilder pb(getEntryScope());
         PabloAST * const lasts = getInputStreamSet("lasts")[0];
         PabloAST * const step = getInputStreamSet("step")[0];
-        PabloAST * const barriers = pb.createInFile(pb.createOr(lasts, pb.createNot(step)));
-        PabloAST * const linkedLast = pb.createAnd(pb.createLookahead(lasts, 1), pb.createLookahead(step, 1));
-        PabloAST * const marks = pb.createAnd(pb.createInFile(pb.createNot(barriers)), linkedLast);
-        writeOutputStreamSet("barriers", std::vector<PabloAST *>{barriers});
-        writeOutputStreamSet("marks", std::vector<PabloAST *>{marks});
-    }
-};
-
-class FilteredLastReach final : public pablo::PabloKernel {
-public:
-    FilteredLastReach(LLVMTypeSystemInterface & ts, StreamSet * barriers, StreamSet * reversed, StreamSet * lasts,
-                      StreamSet * reach)
-    : PabloKernel(ts, "FilteredLastReach",
-                  {Binding{"barriers", barriers}, Binding{"reversed", reversed}, Binding{"lasts", lasts}},
-                  {Binding{"reach", reach}}) {}
-protected:
-    void generatePabloMethod() override {
-        PabloBuilder pb(getEntryScope());
-        PabloAST * const barriers = getInputStreamSet("barriers")[0];
-        PabloAST * const reversed = getInputStreamSet("reversed")[0];
-        PabloAST * const lasts = getInputStreamSet("lasts")[0];
-        PabloAST * const interior = pb.createInFile(pb.createNot(barriers));
-        // (MatchStar also marks the barrier after the region.)
-        PabloAST * const fill = pb.createAnd(pb.createMatchStar(pb.createAnd(reversed, interior), interior), interior);
-        writeOutputStreamSet("reach", std::vector<PabloAST *>{pb.createOr(fill, lasts)});
+        writeOutputStreamSet("run", std::vector<PabloAST *>{pb.createAnd(step, pb.createNot(lasts))});
+        writeOutputStreamSet("linked", std::vector<PabloAST *>{pb.createAnd(step, lasts)});
     }
 };
 
 // The first occurrences of the matches of P R{m,} S, and those joined to the
 // next within a match (see filteredMatchStreams), in the positions of the
 // occurrences, given the starts, the steps, the occurrences from which a last
-// is reached (reach, but for the barriers that are not lasts: see
-// FilteredLastReach) and the runs of 2^k steps (cont, as for
+// is reached (reach, but for those not linked to the one before, and not
+// lasts: see FilteredLastRuns) and the runs of 2^k steps (cont, as for
 // FilteredRangeKernel).  A first: a start with the m - 1 steps after it, and
 // a last reached from the occurrence m - 1 after it.  Joined: an occurrence
 // reached from a start through steps, whose next occurrence is linked and
@@ -4489,24 +4461,19 @@ RE_PipelineBuilder::FilteredMatchStreams RE_PipelineBuilder::filteredMatchStream
     FilterByMask(mPB, occurrences, last, lastF);
     fm.occurrences = occurrences;
     if (ends.rep->getUB() == Rep::UNBOUNDED_REP) {
-        // R{m,}: the occurrences from which a last is reached, by region
-        // reversal (see FilteredLastRegions), and the runs of steps for m - 1.
-        StreamSet * const barriers = mPB.CreateStreamSet(1);
-        StreamSet * const marks = mPB.CreateStreamSet(1);
-        mPB.CreateKernelCall<FilteredLastRegions>(lastF, fs.step, barriers, marks);
-        // Where partial spans are accepted (colouring), a region of more than
-        // the limit is not a runtime error: only its final limit occurrences
-        // are reversed (RegionOverflow::Truncate), so only they are found to
-        // reach the last after it.  The occurrences found to reach a last are
-        // then a subset of those that do, and the spans cover the part of
-        // each such match in its final limit occurrences (an approximation,
-        // never beyond the matches).
-        const RegionOverflow overflow = (spans && mModeOptions.partialSpans) ? RegionOverflow::Truncate
-                                                                             : RegionOverflow::Fatal;
-        StreamSet * const reversed = mPB.CreateStreamSet(1);
-        mPB.CreateKernelCall<RegionReversal>(barriers, marks, reversed, ReverseRegionLimit, overflow);
+        // R{m,}: the occurrences from which a last is reached (see
+        // FilteredLastRuns), and the runs of steps for m - 1.
+        StreamSet * const run = mPB.CreateStreamSet(1);
+        StreamSet * const linked = mPB.CreateStreamSet(1);
+        mPB.CreateKernelCall<FilteredLastRuns>(lastF, fs.step, run, linked);
+        StreamSet * const runIndex = mPB.CreateStreamSet(1);
+        mPB.CreateKernelCall<StarLookaheadIndex>(run, nullptr, runIndex);
+        StreamSet * const runStarts = mPB.CreateStreamSet(1);
+        mPB.CreateKernelCall<IndexedShiftBack>(runIndex, linked, runStarts);
+        StreamSet * const reachLinked = mPB.CreateStreamSet(1);
+        mPB.CreateKernelCall<StarLookaheadSpans>(0, run, nullptr, runStarts, linked, reachLinked);
         StreamSet * const reachF = mPB.CreateStreamSet(1);
-        mPB.CreateKernelCall<FilteredLastReach>(barriers, reversed, lastF, reachF);
+        mPB.CreateKernelCall<StreamsMerge>(std::vector<StreamSet *>{reachLinked, lastF}, reachF);
         std::vector<StreamSet *> cont;
         if (m > 1) {
             StreamSet * reach = lastF;
@@ -5271,26 +5238,26 @@ static bool startsStrategy(RE * re, const cc::Alphabet * lengthAlphabet, const c
         a.rejected.push_back(classes ? "length classes: a class of empty matches (in characters, in the UTF-8 indexed mode)"
                                      : "length classes: unbounded, or more than " + std::to_string(LengthClassLimit) + " lengths");
     }
-    // (The filtered repetition of an unbounded R{m,} needs region reversal,
-    // and is tried after a lookahead chain, which does not.)
+    // (The filtered repetition of an unbounded R{m,} is tried after a lookahead
+    // chain.)
     auto filtered = std::make_shared<SpanPlan>();
     filtered->re = re;
     std::string why = "it counts one position per code unit (not in the UTF-8 indexed mode)";
-    const bool isFiltered = !indexed && planFilteredRepetitionSpans(re, codeUnitAlphabet, reversal, *filtered, why);
-    const bool byReversal = isFiltered && (filtered->ends.rep->getUB() == Rep::UNBOUNDED_REP);
-    if (isFiltered && !byReversal) {
+    const bool isFiltered = !indexed && planFilteredRepetitionSpans(re, codeUnitAlphabet, *filtered, why);
+    const bool unbounded = isFiltered && (filtered->ends.rep->getUB() == Rep::UNBOUNDED_REP);
+    if (isFiltered && !unbounded) {
         a.strategy = StartsStrategy::FilteredRepetition;
         a.filtered = filtered;
         return true;
     }
     if (!isFiltered) a.rejected.push_back("a filtered repetition: " + why);
     // (Before a lookahead chain, which needs Unicode code units, and a
-    // filtered repetition by region reversal.)
+    // unbounded filtered repetition.)
     auto pys = std::make_shared<SpanPlan>();
     if (planPrefixBeforeSuffixSpans(re, codeUnitAlphabet, indexed, *pys, why, true)) {
         a.strategy = StartsStrategy::PrefixBeforeSuffix;
         a.filtered = pys;
-        if (byReversal) a.rejected.push_back("a filtered repetition: tried after a prefix unique before the suffix (unbounded, by region reversal)");
+        if (unbounded) a.rejected.push_back("a filtered repetition: tried after a prefix unique before the suffix (unbounded)");
         return true;
     }
     a.rejected.push_back("a prefix unique before the suffix: " + why);
@@ -5298,7 +5265,7 @@ static bool startsStrategy(RE * re, const cc::Alphabet * lengthAlphabet, const c
         a.rejected.push_back("a lookahead chain: requires Unicode code units (full Unicode indexing)");
     } else if (parseChainForm(re, lengthAlphabet, a.chain)) {
         a.strategy = StartsStrategy::Chain;
-        if (byReversal) a.rejected.push_back("a filtered repetition: tried after a lookahead chain (unbounded, by region reversal)");
+        if (unbounded) a.rejected.push_back("a filtered repetition: tried after a lookahead chain (unbounded)");
         return true;
     } else {
         a.rejected.push_back("a lookahead chain: not a chain with final stars");
@@ -5306,12 +5273,12 @@ static bool startsStrategy(RE * re, const cc::Alphabet * lengthAlphabet, const c
     {
         std::string whyStar;
         if (leadingStarStrategy(elems, lookbehindEnd, lengthAlphabet, codeUnitAlphabet, reversal, a, whyStar)) {
-            if (byReversal) a.rejected.push_back("a filtered repetition: tried after a leading star (unbounded, by region reversal)");
+            if (unbounded) a.rejected.push_back("a filtered repetition: tried after a leading star (unbounded)");
             return true;
         }
         a.rejected.push_back("a leading star: " + whyStar);
     }
-    if (byReversal) {
+    if (unbounded) {
         a.strategy = StartsStrategy::FilteredRepetition;
         a.filtered = filtered;
         return true;
@@ -6116,7 +6083,8 @@ protected:
         PabloAST * const inText = pb.createNot(atEnd);
         for (PabloAST * & s : streams) s = pb.createAnd(s, inText);
         PabloAST * & follows = streams[mCodeUnits + 1];
-        follows = pb.createOr(follows, pb.createAnd(atEnd, pb.createNot(pb.createAdvance(follows, 1))));
+        PabloAST * const open = pb.createMatchStar(streams[mCodeUnits], pb.createNot(follows));
+        follows = pb.createOr(follows, pb.createAnd(atEnd, open));
         for (unsigned i = streams.size() - mBoundaries; i < streams.size(); ++i) {
             streams[i] = pb.createOr(streams[i], atEnd);
         }
@@ -6298,6 +6266,21 @@ uint64_t ReversalStages::memoryLimit() {
     return static_cast<uint64_t>(pages) * static_cast<uint64_t>(pageSize) / 2;
 }
 
+void RE_PipelineBuilder::useReversalStages(const ReversalStages & stages) {
+    StreamSet * results = mPB.CreateStreamSet(stages.resultStreams(), 1);
+    mPB.CreateKernelCall<ReversedStashSource>(mPB.getInputScalar("lookaheads"), mPB.getInputScalar("positions"),
+                                              results, StashOrder::Reversed);
+    if (stages.mFiltered) {
+        StreamSet * const windows = mPB.CreateStreamSet(1, 1);
+        mPB.CreateKernelCall<MemorySourceKernel>(mPB.getInputScalar("windows"), mPB.getInputScalar("windowPositions"), windows);
+        StreamSet * const spread = mPB.CreateStreamSet(stages.resultStreams(), 1);
+        SpreadByMask(mPB, windows, results, spread);
+        results = spread;
+    }
+    mReversalStages = &stages;
+    mReversalResults = results;
+}
+
 StreamSet * RE_PipelineBuilder::reversalStash(const PreparedRE & prepared, ReversalStages & stages, StreamSet * & windows, bool endsOnly) {
     usePrepared(prepared);
     RE * re = prepared.re;
@@ -6371,6 +6354,10 @@ std::vector<StreamSet *> RE_PipelineBuilder::stashMasks(const std::map<std::stri
     std::map<std::string, bool> before;
     for (const auto & lookahead : lookaheads) {
         if (hasReference(lookahead.second)) return {};
+        // (The anchors of the lookaheads of the backward pass that are matched
+        // by reversal in turn are the edges of its regions: not windows.)
+        std::vector<std::pair<Name *, Assertion *>> some;
+        if (ReversalStages::needed(prepareRE(reverse(nameForwardLookbehinds(lookahead.second, some)), opts))) return {};
         std::vector<std::pair<Name *, Assertion *>> lookbehinds;
         RE * const named = nameForwardLookbehinds(lookahead.second, lookbehinds, true);
         LookbehindFinder finder;
@@ -6408,9 +6395,51 @@ unsigned ReversalStages::stashStreams() const {
 }
 
 void ReversalStages::compile(BaseDriver & driver) {
-    auto P = CreatePipeline(driver, Input<const uint8_t *>{"stash"}, Input<size_t>{"positions"}, Input<StashBuffer &>{"results"});
+    // The lookaheads of the reversed REs that are matched by reversal in turn:
+    // by stages of the backward pass (a text like any other), which its
+    // pipeline then reads the results of.
+    std::vector<RE *> nested;
+    for (const Body & body : mBodies) if (needed(body.reversed)) nested.push_back(body.reversed.re);
+    if (nested.empty()) {
+        auto P = CreatePipeline(driver, Input<const uint8_t *>{"stash"}, Input<size_t>{"stashPositions"},
+                                Input<StashBuffer &>{"results"});
+        backwardPipeline(P);
+        mBackward = P.compile();
+        return;
+    }
+    mNested = std::make_unique<ReversalStages>();
+    {
+        auto P = CreatePipeline(driver, Input<const uint8_t *>{"stash"}, Input<size_t>{"stashPositions"},
+                                Input<StashBuffer &>{"nestedStash"}, Input<StashBuffer &>{"nestedWindows"});
+        const std::vector<RE_context> contexts = backwardContexts(P);
+        RE_context context = contexts.front();
+        PreparedRE all = mBodies.front().reversed;
+        all.re = (nested.size() == 1) ? nested.front() : makeAlt(nested.begin(), nested.end());
+        std::set<std::string> names;
+        context.externals.clear();
+        for (const RE_context & c : contexts) {
+            for (const auto & e : c.externals) if (names.insert(e.first).second) context.externals.push_back(e);
+        }
+        RE_PipelineBuilder forward(P, context);
+        StreamSet * windows = nullptr;
+        StreamSet * const stash = forward.reversalStash(all, *mNested, windows, nested.size() == 1);
+        P.CreateKernelCall<StashSink>(P.getInputScalar("nestedStash"), stash);
+        if (windows) P.CreateKernelCall<StashSink>(P.getInputScalar("nestedWindows"), windows);
+        mNestedForward = P.compile();
+    }
+    mNested->compile(driver);
+    auto P = CreatePipeline(driver, Input<const uint8_t *>{"stash"}, Input<size_t>{"stashPositions"},
+                            Input<StashBuffer &>{"results"}, Input<const uint8_t *>{"lookaheads"}, Input<size_t>{"positions"},
+                            Input<const uint8_t *>{"windows"}, Input<size_t>{"windowPositions"});
+    backwardPipeline(P);
+    mStagedBackward = P.compile();
+}
+
+// The text of the backward pass, from the stash, and its regions, with the
+// externals of each of the reversed REs.
+std::vector<RE_context> ReversalStages::backwardContexts(PipelineBuilder & P) const {
     StreamSet * const reversed = P.CreateStreamSet(stashStreams(), 1);
-    P.CreateKernelCall<ReversedStashSource>(P.getInputScalar("stash"), P.getInputScalar("positions"), reversed, StashOrder::Text);
+    P.CreateKernelCall<ReversedStashSource>(P.getInputScalar("stash"), P.getInputScalar("stashPositions"), reversed, StashOrder::Text);
     StreamSet * const text = P.CreateStreamSet(stashStreams() + (mFiltered ? 1 : 0), 1);
     if (mFiltered) {
         P.CreateKernelCall<ReversedWindows>(reversed, mCodeUnits, mBoundaries, mAnchored, text);
@@ -6434,7 +6463,7 @@ void ReversalStages::compile(BaseDriver & driver) {
     StreamSet * const reversedEnd = mAnchored ? part(mCodeUnits + 3, 1) : nullptr;
     unsigned nextLookbehind = mCodeUnits + (mAnchored ? 4 : 2);
     unsigned nextBoundary = nextLookbehind + mLookbehinds;
-    std::vector<StreamSet *> results;
+    std::vector<RE_context> contexts;
     for (const Body & body : mBodies) {
         RE_context context{mEncoding, codeUnits, starts, follows};
         for (const auto & lb : body.lookbehinds) {
@@ -6447,10 +6476,9 @@ void ReversalStages::compile(BaseDriver & driver) {
         for (const auto & name : body.boundaries) {
             context.externals.emplace_back(name, ExternalStream{ExternalStreamKind::ZeroWidth, 1, {0, 0}, part(nextBoundary++, 1)});
         }
-        PreparedRE backwardRE = body.reversed;
         if (mFiltered) {
             ReversedAnchorNamer anchors;
-            backwardRE.re = anchors.transformRE(backwardRE.re);
+            anchors.transformRE(body.reversed.re);
             if (anchors.mStart) {
                 context.externals.emplace_back(ReversedStartName, ExternalStream{ExternalStreamKind::ZeroWidth, 1, {0, 0}, reversedStart});
             }
@@ -6458,7 +6486,33 @@ void ReversalStages::compile(BaseDriver & driver) {
                 context.externals.emplace_back(ReversedEndName, ExternalStream{ExternalStreamKind::ZeroWidth, 1, {0, 0}, reversedEnd});
             }
         }
-        RE_PipelineBuilder backward(P, context);
+        contexts.push_back(context);
+    }
+    return contexts;
+}
+
+void ReversalStages::backwardPipeline(PipelineBuilder & P) const {
+    const std::vector<RE_context> contexts = backwardContexts(P);
+    std::vector<StreamSet *> results;
+    // (The results of the nested stages have one source.)
+    StreamSet * nestedResults = nullptr;
+    for (size_t i = 0; i < mBodies.size(); ++i) {
+        const Body & body = mBodies[i];
+        PreparedRE backwardRE = body.reversed;
+        if (mFiltered) {
+            ReversedAnchorNamer anchors;
+            backwardRE.re = anchors.transformRE(backwardRE.re);
+        }
+        RE_PipelineBuilder backward(P, contexts[i]);
+        if (mNested && needed(body.reversed)) {
+            if (nestedResults) {
+                backward.mReversalStages = mNested.get();
+                backward.mReversalResults = nestedResults;
+            } else {
+                backward.useReversalStages(*mNested);
+                nestedResults = backward.mReversalResults;
+            }
+        }
         StreamSet * ends = P.CreateStreamSet(1);
         backward.matchSearchPipeline(backwardRE, ends);
         if (const unsigned offset = body.reversed.grepOffset()) {
@@ -6472,13 +6526,21 @@ void ReversalStages::compile(BaseDriver & driver) {
         results.push_back(ends);
     }
     P.CreateKernelCall<StashSink>(P.getInputScalar("results"), (results.size() == 1) ? results[0] : streamutils::Select(P, results));
-    mBackward = P.compile();
 }
 
 size_t ReversalStages::run(StashBuffer & stash, StashBuffer & results) const {
     const size_t positions = stash.positions();
     if (positions == 0) return 0;
-    mBackward(stash.data(), positions, results);
+    if (mNested) {
+        ReversalResults nested;
+        StashBuffer nestedStash(memoryLimit());
+        mNestedForward(stash.data(), positions, nestedStash, nested.windows);
+        nested.positions = mNested->run(nestedStash, nested.lookaheads);
+        mStagedBackward(stash.data(), positions, results, nested.lookaheads.data(), nested.positions,
+                        nested.mask(), nested.windows.positions());
+    } else {
+        mBackward(stash.data(), positions, results);
+    }
     // (The main pipeline reads as many blocks as the stash had.)
     if (results.positions() < positions) {
         llvm::report_fatal_error("whole-text reversal: the backward pass is shorter than the text");
@@ -6931,16 +6993,12 @@ static RE * rejoinRepetitionStars(RE * re) {
 // occurrences, an unbounded reach back, found by region reversal in the
 // positions of the occurrences (see filteredMatchStreams): only if reversal
 // is allowed.
-static bool planFilteredRepetitionSpans(RE * re, const cc::Alphabet * codeUnitAlphabet, bool reversal,
+static bool planFilteredRepetitionSpans(RE * re, const cc::Alphabet * codeUnitAlphabet,
                                         SpanPlan & plan, std::string & why) {
     const EndsPlan ends = planEnds(rejoinRepetitionStars(re), codeUnitAlphabet);
     if (ends.rep == nullptr) {
         why = "no filtered repetition";
         if (!ends.notFiltered.empty()) why += " (" + ends.notFiltered.front().second + ")";
-        return false;
-    }
-    if ((ends.rep->getUB() == Rep::UNBOUNDED_REP) && !reversal) {
-        why = "the repetition is unbounded, and its matches would need region reversal (not allowed)";
         return false;
     }
     LengthClasses startClasses;
@@ -6986,8 +7044,7 @@ static void filteredRepetitionParts(const SpanPlan & plan, const cc::Alphabet * 
     if (plan.ends.rep->getUB() == Rep::UNBOUNDED_REP) {
         RE_Decision d;
         d.subject = "occurrences reaching a last";
-        d.strategy = "by region reversal in the positions of the occurrences";
-        d.note = "regions of at most " + std::to_string(ReverseRegionLimit) + " occurrences";
+        d.strategy = "by the lookahead of a star in the positions of the occurrences";
         parts.push_back(d);
     }
     for (const auto & c : plan.classes) {
@@ -7008,7 +7065,7 @@ static LookaheadPlan planLookahead(Name * n, const cc::Alphabet * lengthAlphabet
         auto filtered = std::make_shared<SpanPlan>();
         filtered->re = plan.asserted;
         std::string why;
-        if (planFilteredRepetitionSpans(plan.asserted, codeUnitAlphabet, true, *filtered, why)) {
+        if (planFilteredRepetitionSpans(plan.asserted, codeUnitAlphabet, *filtered, why)) {
             plan.strategy = LookaheadStrategy::FilteredRepetition;
             plan.filtered = filtered;
         } else {
@@ -7158,7 +7215,7 @@ static SpanPlan planSpan(RE * re, const cc::Alphabet * lengthAlphabet, const cc:
             SpanPlan filtered;
             filtered.re = re;
             std::string why;
-            if (planFilteredRepetitionSpans(re, codeUnitAlphabet, reversal, filtered, why)) {
+            if (planFilteredRepetitionSpans(re, codeUnitAlphabet, filtered, why)) {
                 filtered.rejected.push_back("a unique prefix: " + Printer_RE::PrintRE(prefix) +
                                             " is of variable length in code units (partial spans)");
                 return filtered;
@@ -7202,18 +7259,18 @@ static SpanPlan planSpan(RE * re, const cc::Alphabet * lengthAlphabet, const cc:
         // (A filtered repetition by region reversal is tried after a leading
         // star, which needs none.)
         SpanPlan filtered = plan;
-        const bool isFiltered = planFilteredRepetitionSpans(re, codeUnitAlphabet, reversal, filtered, why);
-        const bool byReversal = isFiltered && (filtered.ends.rep->getUB() == Rep::UNBOUNDED_REP);
-        if (isFiltered && !byReversal) return filtered;
+        const bool isFiltered = planFilteredRepetitionSpans(re, codeUnitAlphabet, filtered, why);
+        const bool unbounded = isFiltered && (filtered.ends.rep->getUB() == Rep::UNBOUNDED_REP);
+        if (isFiltered && !unbounded) return filtered;
         if (!isFiltered) plan.rejected.push_back("a filtered repetition: " + why);
         if (planPrefixBeforeSuffixSpans(re, codeUnitAlphabet, indexed, plan, why, false)) return plan;
         plan.rejected.push_back("a prefix unique before the suffix: " + why);
         if (leadingStarSpans(re, lengthAlphabet, codeUnitAlphabet, reversal, plan, why)) {
-            if (byReversal) plan.rejected.push_back("a filtered repetition: tried after a leading star (unbounded, by region reversal)");
+            if (unbounded) plan.rejected.push_back("a filtered repetition: tried after a leading star (unbounded)");
             return plan;
         }
         plan.rejected.push_back("a leading star: " + why);
-        if (byReversal) {
+        if (unbounded) {
             filtered.rejected = plan.rejected;
             return filtered;
         }
@@ -7269,7 +7326,7 @@ static SpanPlan planMatchSpans(RE * re, RE * unnamed, const cc::Alphabet * lengt
         SpanPlan filtered;
         filtered.re = re;
         std::string why;
-        if (planFilteredRepetitionSpans(re, codeUnitAlphabet, reversal, filtered, why)) {
+        if (planFilteredRepetitionSpans(re, codeUnitAlphabet, filtered, why)) {
             filtered.rejected = plan.rejected;
             filtered.rejected.push_back("factored for spans: partial spans");
             return filtered;

@@ -23,7 +23,7 @@ struct LookaheadPlan;
 struct CodeUnitChainStep;
 struct SpanPlan;
 namespace cc { class Alphabet; class MultiplexedAlphabet; }
-namespace kernel { class PipelineBuilder; class StashBuffer; }
+namespace kernel { class PipelineBuilder; class StashBuffer; struct ReversalResults; }
 class BaseDriver;
 
 using Alphabets = std::vector<std::pair<const cc::Alphabet *, kernel::StreamSet *>>;
@@ -818,9 +818,9 @@ void matchingRecords(kernel::PipelineBuilder & P, re::RE * re,
 // in which one of the lookaheads is tested (see RE_PipelineBuilder::
 // reversalMask); the forward pass then also stashes the mask of these parts, by
 // which the main pipeline spreads the results.
-// The lookaheads are those of the RE itself.  One within a lookbehind or
-// within another lookahead that is matched by reversal is not, and is matched
-// by region reversal (with its limit) in the passes above.
+// The lookaheads of the backward pass that are matched by reversal in turn (of
+// a lookbehind within a lookahead that is reversed, itself with such a
+// lookahead) are computed by stages of its own (mNested), to any depth.
 //
 class ReversalStages {
     friend class RE_PipelineBuilder;
@@ -866,9 +866,23 @@ private:
     unsigned stashStreams() const;
     typedef void (*BackwardFunction)(const uint8_t * stash, size_t positions, kernel::StashBuffer & results);
     BackwardFunction mBackward = nullptr;
+    // With reversed REs that have such lookaheads in turn: the stages of the
+    // backward pass for them, their forward pass (which reads the stash of this
+    // one), and the backward pass that reads their results.
+    std::unique_ptr<ReversalStages> mNested;
+    typedef void (*NestedForwardFunction)(const uint8_t * stash, size_t positions, kernel::StashBuffer & nestedStash,
+                                          kernel::StashBuffer & nestedWindows);
+    typedef void (*StagedBackwardFunction)(const uint8_t * stash, size_t positions, kernel::StashBuffer & results,
+                                           const uint8_t * lookaheads, size_t lookaheadPositions,
+                                           const uint8_t * windows, size_t windowPositions);
+    NestedForwardFunction mNestedForward = nullptr;
+    StagedBackwardFunction mStagedBackward = nullptr;
+    std::vector<RE_context> backwardContexts(kernel::PipelineBuilder & P) const;
+    void backwardPipeline(kernel::PipelineBuilder & P) const;
 };
 
 class RE_PipelineBuilder {
+    friend class ReversalStages;
 public:
     RE_PipelineBuilder(kernel::PipelineBuilder & P, RE_CompilerContext & ctxt) :
         mPB(P), mCtxt(ctxt),
@@ -904,10 +918,9 @@ public:
     // main pipeline finds only the ends of the matches of the RE.
     kernel::StreamSet * reversalStash(const PreparedRE & prepared, ReversalStages & stages, kernel::StreamSet * & windows,
                                       bool endsOnly);
-    void useReversalStages(const ReversalStages & stages, kernel::StreamSet * results) {
-        mReversalStages = &stages;
-        mReversalResults = results;
-    }
+    // (The main pipeline has the input scalars lookaheads, positions, windows
+    // and windowPositions, given from a kernel::ReversalResults.)
+    void useReversalStages(const ReversalStages & stages);
 
     // With the RE_context constructor, an RE as parsed is first prepared
     // (prepareRE); with a hand-built RE_CompilerContext, the RE is compiled

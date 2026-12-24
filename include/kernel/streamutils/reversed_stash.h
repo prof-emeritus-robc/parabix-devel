@@ -73,6 +73,21 @@ private:
     const size_t mExpected;
 };
 
+// The results of whole-text reversal for the main pipeline of a client (see
+// ReversalStages in kernel/re/regexp_engine.h): the starts of the lookaheads,
+// with the number of positions to read of them, and the mask by which they are
+// spread, if the stash was filtered.
+struct ReversalResults {
+    StashBuffer lookaheads;
+    size_t positions = 0;
+    StashBuffer windows;
+    // (The source of the mask is not to be null, for an empty text.)
+    const uint8_t * mask() const {
+        static const uint8_t none = 0;
+        return windows.data() ? windows.data() : &none;
+    }
+};
+
 //
 // StashSink: writes bit streams to a StashBuffer (the scalar buffer, its
 // address), as the stash that ReversedStashSource reads.

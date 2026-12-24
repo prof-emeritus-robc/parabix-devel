@@ -31,6 +31,7 @@
 #include <kernel/basis/s2p_kernel.h>
 #include <kernel/io/source_kernel.h>
 #include <kernel/io/stdout_kernel.h>
+#include <kernel/streamutils/reversed_stash.h>
 #include <kernel/re/regexp_engine.h>
 #include <kernel/unicode/utf8_support.h>
 #include <kernel/unicode/utf8_decoder.h>
@@ -38,6 +39,8 @@
 #include <re/cc/cc_compiler.h>
 #include <toolchain/toolchain.h>
 #include <toolchain/toolio.h>
+#include <toolchain/fileutil.h>
+#include <re/toolchain/toolchain.h>
 #include <kernel/pipeline/driver/cpudriver.h>
 #include <re/analysis/re_analysis.h>
 #include <re/unicode/regex_passes.h>
@@ -137,20 +140,28 @@ void CSVHeaderLine::generatePabloMethod() {
 
 typedef void (*CSVFunctionType)(uint32_t useMMap, uint32_t fd, uint32_t outputFD);
 
-//  headerInInput: the first line of the input is the header line.
-CSVFunctionType generatePipeline(CPUDriver & driver, const std::vector<unsigned> & colNos, bool headerInInput) {
+//  With whole-text reversal (--reversal=whole, see ReversalStages): the forward
+//  pass, and the main pipeline, over the input in memory.
+typedef void (*CSVStashFunctionType)(const char * buffer, size_t length, StashBuffer & stash, StashBuffer & windows);
+typedef void (*CSVStagedFunctionType)(const char * buffer, size_t length, uint32_t outputFD, const uint8_t * lookaheads,
+                                      size_t positions, const uint8_t * windows, size_t windowPositions);
 
-    // A Parabix program is build as a set of kernel calls called a pipeline.
-    // A pipeline is construction using a Parabix driver object.
-    auto P = CreatePipeline(driver, Input<uint32_t>{"useMMap"}, Input<uint32_t>{"inputFileDecriptor"}, Input<uint32_t>{"outputFD"});
-    //  The program will use a file descriptor as an input.
-    Scalar * fileDescriptor = P.getInputScalar("inputFileDecriptor");
-    // File data from mmap
-    StreamSet * ByteStream = P.CreateStreamSet(1, 8);
-    //  FDSourceKernel is a Parabix Kernel that produces a stream of bytes
-    //  from a file descriptor, mapping the file into memory or reading it.
-    P.CreateKernelCall<FDSourceKernel>(P.getInputScalar("useMMap"), fileDescriptor, ByteStream);
+//  The input parsed, and the regions (of the fields selected) to search.
+struct CSVSource {
+    const cc::Alphabet * sourceEncoding = &cc::UTF8;
+    StreamSet * basis = nullptr;
+    StreamSet * u8index = nullptr;      // of a source decoded
+    StreamSet * recordSeparators = nullptr;
+    StreamSet * regionStarts = nullptr;
+    StreamSet * regionFollows = nullptr;
+    RE_context context() const {
+        RE_context c{sourceEncoding, basis, regionStarts, regionFollows};
+        c.separateRegions = true;
+        return c;
+    }
+};
 
+static CSVSource parseCSV(PipelineBuilder & P, StreamSet * ByteStream, const std::vector<unsigned> & colNos) {
     //  The Parabix basis bits representation is created by the Parabix S2P kernel.
     //  S2P stands for serial-to-parallel.
     StreamSet * BasisBits = P.CreateStreamSet(8);
@@ -159,8 +170,6 @@ CSVFunctionType generatePipeline(CPUDriver & driver, const std::vector<unsigned>
     SHOW_BIXNUM(BasisBits);
 
     UTF_Encoder u8_encoder(8);
-
-    re::RE * searchRE = csvRE(re::RE_Parser::parse(Regex));
 
     StreamSet * u8index = nullptr;
 
@@ -211,10 +220,20 @@ CSVFunctionType generatePipeline(CPUDriver & driver, const std::vector<unsigned>
     P.CreateKernelCall<RegexRegions>(csvCCs, fieldStarts, fieldFollows, Selected, parser.getOuterSpaces(), parser.getFieldCloses(),
                                      regionStarts, regionFollows);
 
+    return CSVSource{sourceEncoding, BasisBits, u8index, recordSeparators, regionStarts, regionFollows};
+}
+
+//  The search, and the output of the records selected.
+//  headerInInput: the first line of the input is the header line.
+//  stages: whole-text reversal, whose results the pipeline reads, or null.
+static void searchPipeline(PipelineBuilder & P, StreamSet * ByteStream, const std::vector<unsigned> & colNos,
+                           const PreparedRE & searchRE, bool headerInInput, const ReversalStages * stages) {
+    const CSVSource source = parseCSV(P, ByteStream, colNos);
+    StreamSet * const recordSeparators = source.recordSeparators;
+    StreamSet * const u8index = source.u8index;
     StreamSet * Matches = P.CreateStreamSet(1);
-    RE_context context{sourceEncoding, BasisBits, regionStarts, regionFollows};
-    context.separateRegions = true;
-    RE_PipelineBuilder RE_PB(P, context);
+    RE_PipelineBuilder RE_PB(P, source.context());
+    if (stages) RE_PB.useReversalStages(*stages);
     RE_PB.matchSearchPipeline(searchRE, Matches);
 
     StreamSet * MatchedLineEnds = P.CreateStreamSet(1, 1);
@@ -256,7 +275,64 @@ CSVFunctionType generatePipeline(CPUDriver & driver, const std::vector<unsigned>
     SHOW_BYTES(Filtered);
     //  The StdOut kernel writes a byte stream to standard output.
     P.CreateKernelCall<FDSinkKernel>(P.getInputScalar("outputFD"), Filtered);
+}
+
+CSVFunctionType generatePipeline(CPUDriver & driver, const std::vector<unsigned> & colNos, const PreparedRE & searchRE,
+                                 bool headerInInput) {
+    // A Parabix program is build as a set of kernel calls called a pipeline.
+    // A pipeline is construction using a Parabix driver object.
+    auto P = CreatePipeline(driver, Input<uint32_t>{"useMMap"}, Input<uint32_t>{"inputFileDecriptor"}, Input<uint32_t>{"outputFD"});
+    // File data from mmap
+    StreamSet * ByteStream = P.CreateStreamSet(1, 8);
+    //  FDSourceKernel is a Parabix Kernel that produces a stream of bytes
+    //  from a file descriptor, mapping the file into memory or reading it.
+    P.CreateKernelCall<FDSourceKernel>(P.getInputScalar("useMMap"), P.getInputScalar("inputFileDecriptor"), ByteStream);
+    searchPipeline(P, ByteStream, colNos, searchRE, headerInInput, nullptr);
     return P.compile();
+}
+
+//  The search with whole-text reversal: the input is loaded, and the passes of
+//  the reversal are run over it before the main pipeline.
+static bool stagedSearch(CPUDriver & driver, const toolio::Input & in, const std::vector<unsigned> & colNos,
+                         const PreparedRE & searchRE, bool headerInInput) {
+    ReversalStages stages;
+    CSVStashFunctionType stashFn = nullptr;
+    {
+        auto P = CreatePipeline(driver, Input<const char *>{"buffer"}, Input<size_t>{"length"},
+                                Input<StashBuffer &>{"stash"}, Input<StashBuffer &>{"windowMask"});
+        StreamSet * const ByteStream = P.CreateStreamSet(1, 8);
+        P.CreateKernelCall<MemorySourceKernel>(P.getInputScalar("buffer"), P.getInputScalar("length"), ByteStream);
+        RE_PipelineBuilder RE_PB(P, parseCSV(P, ByteStream, colNos).context());
+        StreamSet * windows = nullptr;
+        StreamSet * const stash = RE_PB.reversalStash(searchRE, stages, windows, true);
+        P.CreateKernelCall<StashSink>(P.getInputScalar("stash"), stash);
+        if (windows) P.CreateKernelCall<StashSink>(P.getInputScalar("windowMask"), windows);
+        stashFn = P.compile();
+    }
+    stages.compile(driver);
+    auto P = CreatePipeline(driver, Input<const char *>{"buffer"}, Input<size_t>{"length"}, Input<uint32_t>{"outputFD"},
+                            Input<const uint8_t *>{"lookaheads"}, Input<size_t>{"positions"},
+                            Input<const uint8_t *>{"windows"}, Input<size_t>{"windowPositions"});
+    StreamSet * const ByteStream = P.CreateStreamSet(1, 8);
+    P.CreateKernelCall<MemorySourceKernel>(P.getInputScalar("buffer"), P.getInputScalar("length"), ByteStream);
+    searchPipeline(P, ByteStream, colNos, searchRE, headerInInput, &stages);
+    const CSVStagedFunctionType fn = P.compile();
+
+    AlignedFileBuffer text;
+    if (!text.load(in.fd, in.useMMap)) {
+        llvm::errs() << "grepcsv: the input cannot be read\n";
+        return false;
+    }
+    if (text.getBufSize() > 0) {
+        ReversalResults results;
+        StashBuffer stash(ReversalStages::memoryLimit());
+        stashFn(text.getBuf(), text.getBufSize(), stash, results.windows);
+        results.positions = stages.run(stash, results.lookaheads);
+        fn(text.getBuf(), text.getBufSize(), toolio::outputFD(), results.lookaheads.data(), results.positions,
+           results.mask(), results.windows.positions());
+    }
+    text.release();
+    return true;
 }
 
 int main(int argc, char *argv[]) {
@@ -276,7 +352,9 @@ int main(int argc, char *argv[]) {
     CPUDriver driver("csv_function");
     //  Build and compile the Parabix pipeline by calling the Pipeline function above.
     const bool headerInInput = csv::HeaderSpec.empty();
-    CSVFunctionType fn = generatePipeline(driver, colNos, headerInInput);
+    const PreparedRE searchRE = prepareRE(csvRE(re::RE_Parser::parse(Regex)));
+    const bool staged = (re::ReversalMethod == re::ReversalMethodMode::Whole) && ReversalStages::needed(searchRE);
+    CSVFunctionType fn = staged ? nullptr : generatePipeline(driver, colNos, searchRE, headerInInput);
     //  The compiled function "fn" can now be used.  It takes whether to map
     //  the input, and the input and output file descriptors.
     if (KeepHeader && !headerInInput) {
@@ -284,7 +362,12 @@ int main(int argc, char *argv[]) {
         toolio::out() << csv::headerSpecLine();
         toolio::out().flush();
     }
-    fn(in.useMMap, in.fd, toolio::outputFD());
+    bool searched = true;
+    if (staged) {
+        searched = stagedSearch(driver, in, colNos, searchRE, headerInInput);
+    } else {
+        fn(in.useMMap, in.fd, toolio::outputFD());
+    }
     toolio::closeInput(in);
-    return toolio::finishOutput() ? csv::SuccessExitCode : csv::InternalFailureCode;
+    return (toolio::finishOutput() && searched) ? csv::SuccessExitCode : csv::InternalFailureCode;
 }

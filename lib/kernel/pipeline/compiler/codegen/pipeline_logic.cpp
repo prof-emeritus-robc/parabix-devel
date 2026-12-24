@@ -215,7 +215,7 @@ void PipelineCompiler::addInternalKernelProperties(KernelBuilder & b, const unsi
     mTarget->addInternalScalar(sizeTy, name + LOGICAL_SEGMENT_SUFFIX[syncLockType], groupId);
     addConsumerKernelProperties(b, kernelId);
 
-    const auto isStateFree = allowDataParallelExecution & !isInternallySynchronized;
+    const auto isStateFree = allowDataParallelExecution;
 
     for (const auto e : make_iterator_range(in_edges(kernelId, mBufferGraph))) {
         const BufferPort & br = mBufferGraph[e];

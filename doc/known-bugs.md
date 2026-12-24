@@ -43,16 +43,6 @@ An entry is removed when its bug is fixed; the fixing commit says so.
   bytes of the test's input (`-deferred-input` gives the right output).
   *Last confirmed:* 2026-12-20, build23.
 
-- **A chain of nested pipelines on four threads rarely runs past its end.**
-  `tests/bin/nested_pipeline_outputs -expand=6 -runtime -stages=3
-  -stage-kernels=2 -stage-extra=2 -thread-num=4 <file>` on the test's input
-  (400,003 bytes) writes more than its 2,400,018 bytes, then crashes
-  (exit -11, after 2,424,832 or 2,464,768 bytes), or does not end, with its
-  threads writing on. About 1 run in 1,650, with six runs at a time (Apple M3);
-  none in 150 one at a time. Not from `07d804ed5` (the buffer space of a final
-  stride): with the pipeline library built without it, three runs did not end.
-  The cause is not known. *Last confirmed:* 2026-12-24, build23 (`7b3f7eb70`).
-
 - **`S2P_PabloKernel` corrupts code units wider than 8 bits.** Transposing
   16-bit code units to 16 bit streams with `S2P_PabloKernel`
   (`lib/kernel/basis/s2p_kernel.cpp`; elsewhere used only for bytes, under

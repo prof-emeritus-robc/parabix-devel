@@ -25,6 +25,10 @@
 #     taken for a thread-local buffer (a slot of size 0, no consumed count); then, on inputs over
 #     about 10 KB, it hung: a kernel with only Greedy inputs took the first to close for its final
 #     segment, and was called again and again in that segment, before the others could close.
+#   - with fixed rates only, segments were processed twice or the output overrun, rarely: the
+#     outer pipeline runs the nested pipeline data-parallel, and let the next thread in before
+#     it had written the item counts from which that thread starts (-segment-size=1 made it
+#     frequent; each case is run several times).
 #
 # usage: nested_pipeline_outputs_test.py <path to nested_pipeline_outputs> [-v]
 
@@ -78,6 +82,10 @@ def main():
             cases.append((k, ["-runtime", "-stages=2", "-stage-extra=1", "-stage-unknown", "-stage-deferred", t]))
             cases.append((k, ["-runtime", "-stages=3", "-stage-extra=2", "-stage-unknown", "-stage-deferred",
                               "-delete", "-deferred-input", t]))
+        # Short segments, for the races between the threads that run a nested pipeline.
+        for v in [["-stages=3", "-stage-kernels=2"], ["-stages=1", "-stage-kernels=1"], ["-stages=1", "-stage-kernels=2", "-fixed"]]:
+            for t in ["-thread-num=2", "-thread-num=4"]:
+                cases += [(k, ["-runtime"] + v + ["-stage-extra=2", "-segment-size=1", t])] * 5
     failures = 0
     with tempfile.TemporaryDirectory() as tmp:
         path = os.path.join(tmp, "input.txt")

@@ -57,10 +57,10 @@ void PipelineCompiler::writeKernelCall(KernelBuilder & b) {
         b.CreateUnlikelyCondBr(delayReleaseOfPreInvocationLock, resumeKernelExecution, releaseSyncLock);
 
         b.SetInsertPoint(releaseSyncLock);
-        if (LLVM_LIKELY(!mKernelIsInternallySynchronized)) {
-            updateProcessedAndProducedItemCounts(b, nullptr);
-            writeInternalProcessedAndProducedItemCounts(b, false);
-        }
+        // The next segment starts from these counts once the lock is released, before this
+        // invocation returns: for an internally synchronized kernel (a nested pipeline) too.
+        updateProcessedAndProducedItemCounts(b, nullptr);
+        writeInternalProcessedAndProducedItemCounts(b, false);
         releaseSynchronizationLock(b, mKernelId, SYNC_LOCK_PRE_INVOCATION, mSegNo);
         b.CreateBr(resumeKernelExecution);
 

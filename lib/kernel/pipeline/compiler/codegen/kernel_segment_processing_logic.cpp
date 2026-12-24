@@ -214,7 +214,7 @@ void PipelineCompiler::executeKernel(KernelBuilder & b) {
     splatMultiStepPartialSumValues(b);
     clearUnwrittenOutputData(b);
 
-    if (LLVM_UNLIKELY(mAllowDataParallelExecution && !mKernelIsInternallySynchronized)) {
+    if (LLVM_UNLIKELY(mAllowDataParallelExecution)) {
         writeInternalProcessedAndProducedItemCounts(b, true);
     }
     if (HasTerminationSignal.test(mKernelId)) {
@@ -369,9 +369,7 @@ void PipelineCompiler::normalCompletionCheck(KernelBuilder & b) {
         b.CreateUnlikelyCondBr(release, releasePreInvocationLock, afterRelease);
 
         b.SetInsertPoint(releasePreInvocationLock);
-        if (LLVM_LIKELY(!mKernelIsInternallySynchronized)) {
-            writeInternalProcessedAndProducedItemCounts(b, false);
-        }
+        writeInternalProcessedAndProducedItemCounts(b, false);
         releaseSynchronizationLock(b, mKernelId, SYNC_LOCK_PRE_INVOCATION, mSegNo);
         b.CreateBr(afterRelease);
 
@@ -640,23 +638,21 @@ void PipelineCompiler::initializeKernelLoopExitPhis(KernelBuilder & b) {
  ** ------------------------------------------------------------------------------------------------------------- */
 void PipelineCompiler::releasePreInvocationLockAtInsufficientIO(KernelBuilder & b) {
     assert (mAllowDataParallelExecution);
-    if (LLVM_LIKELY(!mKernelIsInternallySynchronized)) {
-        for (const auto e : make_iterator_range(in_edges(mKernelId, mBufferGraph))) {
-            const BufferPort & br = mBufferGraph[e];
-            if (LLVM_UNLIKELY(br.isRelative())) {
-                continue;
-            }
-            assert (mProcessedItemCountPtr[br.Port]);
-            b.CreateAlignedStore(mAlreadyProcessedPhi[br.Port], mProcessedItemCountPtr[br.Port], SizeTyABIAlignment);
+    for (const auto e : make_iterator_range(in_edges(mKernelId, mBufferGraph))) {
+        const BufferPort & br = mBufferGraph[e];
+        if (LLVM_UNLIKELY(br.isRelative())) {
+            continue;
         }
-        for (const auto e : make_iterator_range(out_edges(mKernelId, mBufferGraph))) {
-            const BufferPort & br = mBufferGraph[e];
-            if (LLVM_UNLIKELY(br.isRelative())) {
-                continue;
-            }
-            assert (mProducedItemCountPtr[br.Port]);
-            b.CreateAlignedStore(mAlreadyProducedPhi[br.Port], mProducedItemCountPtr[br.Port], SizeTyABIAlignment);
+        assert (mProcessedItemCountPtr[br.Port]);
+        b.CreateAlignedStore(mAlreadyProcessedPhi[br.Port], mProcessedItemCountPtr[br.Port], SizeTyABIAlignment);
+    }
+    for (const auto e : make_iterator_range(out_edges(mKernelId, mBufferGraph))) {
+        const BufferPort & br = mBufferGraph[e];
+        if (LLVM_UNLIKELY(br.isRelative())) {
+            continue;
         }
+        assert (mProducedItemCountPtr[br.Port]);
+        b.CreateAlignedStore(mAlreadyProducedPhi[br.Port], mProducedItemCountPtr[br.Port], SizeTyABIAlignment);
     }
     releaseSynchronizationLock(b, mKernelId, SYNC_LOCK_PRE_INVOCATION, mSegNo);
     acquireSynchronizationLockWithTimingInstrumentation(b, mKernelId, SYNC_LOCK_POST_INVOCATION, mSegNo);

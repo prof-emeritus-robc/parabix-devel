@@ -745,6 +745,8 @@ public:
                 }
 
                 const uint64_t taskStart = CompileStatistics::now();
+                // (Once its task is counted as done, the kernel may be freed by the main thread.)
+                const std::string taskName(toExecute.Target->getName());
                 switch (toExecute.TypeId) {
                     case CPUDriverTaskType::Declaration:
                         assert (taskIndex != std::numeric_limits<size_t>::max());
@@ -763,7 +765,7 @@ public:
                         WorkQueue.decrementTaskFlightCount(taskIndex);
                         break;
                 }
-                compileStatistics().recordTask(taskStart, CompileStatistics::now(), toExecute.Target->getName(), taskIndex);
+                compileStatistics().recordTask(taskStart, CompileStatistics::now(), taskName, taskIndex);
 
             } else {
                 return;

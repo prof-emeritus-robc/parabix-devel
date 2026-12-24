@@ -475,9 +475,12 @@ void PipelineCompiler::generateAllocateSharedInternalStreamSetsMethod(KernelBuil
             }
         }
         if (bufferScaling) {
-            expectedSourceOutputSize = b.CreateCeilUDivRational(bufferScaling, b.getBitBlockWidth());
+            // Where the length is a multiple of the block width, the final block of
+            // the kernels is an empty one, for which they write a whole block of
+            // output also: a returned buffer needs the space for it.
+            expectedSourceOutputSize = b.CreateAdd(b.CreateUDiv(bufferScaling, b.getSize(b.getBitBlockWidth())), b.getSize(1));
             // A source with no estimate (e.g., a pipe with no data waiting yet) expects 0
-            Value * const noEstimate = b.CreateIsNull(expectedSourceOutputSize);
+            Value * const noEstimate = b.CreateIsNull(bufferScaling);
             expectedSourceOutputSize = b.CreateSelect(noEstimate, segmentSize, expectedSourceOutputSize);
         } else {
             expectedSourceOutputSize = segmentSize;

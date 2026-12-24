@@ -8,6 +8,7 @@
 #include <toolchain/toolchain.h>
 #include <llvm/Support/raw_ostream.h>
 #include <llvm/IR/Intrinsics.h>
+#include <llvm/IR/Module.h>
 #include <llvm/IR/IntrinsicsX86.h>
 #include <sstream>
 #include <llvm/TargetParser/Host.h>
@@ -69,16 +70,35 @@ Value * IDISA_AVX_Builder::CreateZeroHiBitsFrom(Value * bits, Value * pos, const
     return CBuilder::CreateZeroHiBitsFrom(bits, pos, Name);
 }
 
+// The BMI2 PEXT and PDEP of 32- or 64-bit integers: llvm.x86.bmi.pext/pdep up
+// to LLVM 22; LLVM 23 removed those for the generic llvm.pext and llvm.pdep,
+// which select PEXT and PDEP when the target has BMI2.
+static Function * bmiPext(Module * m, unsigned width) {
+#if LLVM_VERSION_INTEGER >= LLVM_VERSION_CODE(23, 0, 0)
+    return Intrinsic::getOrInsertDeclaration(m, Intrinsic::pext, {IntegerType::get(m->getContext(), width)});
+#else
+    return Intrinsic::getOrInsertDeclaration(m, (width == 64) ? Intrinsic::x86_bmi_pext_64 : Intrinsic::x86_bmi_pext_32);
+#endif
+}
+
+static Function * bmiPdep(Module * m, unsigned width) {
+#if LLVM_VERSION_INTEGER >= LLVM_VERSION_CODE(23, 0, 0)
+    return Intrinsic::getOrInsertDeclaration(m, Intrinsic::pdep, {IntegerType::get(m->getContext(), width)});
+#else
+    return Intrinsic::getOrInsertDeclaration(m, (width == 64) ? Intrinsic::x86_bmi_pdep_64 : Intrinsic::x86_bmi_pdep_32);
+#endif
+}
+
 Value * IDISA_AVX_Builder::CreatePextract(Value * bits, Value * mask, const Twine Name) {
     if (hasFeature(Feature::AVX_BMI2)) {
         Type * Ty = bits->getType();
         unsigned width = Ty->getPrimitiveSizeInBits();
         if (width == 64) {
-            Function * pext64 = Intrinsic::getOrInsertDeclaration(getModule(), Intrinsic::x86_bmi_pext_64);
+            Function * pext64 = bmiPext(getModule(), 64);
             return CreateCall(pext64->getFunctionType(), pext64, {bits, mask}, Name);
         }
         if (width <= 32) {
-            Function * pext32 = Intrinsic::getOrInsertDeclaration(getModule(), Intrinsic::x86_bmi_pext_32);
+            Function * pext32 = bmiPext(getModule(), 32);
             if (width < 32) {
                 assert (bits->getType()->getIntegerBitWidth() <= 32);
                 bits = CreateZExt(bits, getInt32Ty());
@@ -98,11 +118,11 @@ Value * IDISA_AVX_Builder::CreatePdeposit(Value * bits, Value * mask, const Twin
         Type * Ty = bits->getType();
         unsigned width = Ty->getPrimitiveSizeInBits();
         if (width == 64) {
-            Function * pdep64 = Intrinsic::getOrInsertDeclaration(getModule(), Intrinsic::x86_bmi_pdep_64);
+            Function * pdep64 = bmiPdep(getModule(), 64);
             return CreateCall(pdep64->getFunctionType(), pdep64, {bits, mask}, Name);
         }
         if (width <= 32) {
-            Function * pdep32 = Intrinsic::getOrInsertDeclaration(getModule(), Intrinsic::x86_bmi_pdep_32);
+            Function * pdep32 = bmiPdep(getModule(), 32);
             if (width < 32) {
                 assert (bits->getType()->getIntegerBitWidth() <= 32);
                 bits = CreateZExt(bits, getInt32Ty());
@@ -385,10 +405,10 @@ std::vector<Value *> IDISA_AVX2_Builder::simd_pdep(unsigned fieldwidth, std::vec
 std::pair<Value *, Value *> IDISA_AVX2_Builder::bitblock_indexed_advance(Value * strm, Value * index_strm, Value * shiftIn, unsigned shiftAmount) {
     const unsigned bitWidth = getSizeTy()->getBitWidth();
     if (hasFeature(Feature::AVX_BMI2) && ((bitWidth == 64) || (bitWidth == 32))) {
-        Function * PEXT_f = (bitWidth == 64) ? Intrinsic::getOrInsertDeclaration(getModule(), Intrinsic::x86_bmi_pext_64)
-                                          : Intrinsic::getOrInsertDeclaration(getModule(), Intrinsic::x86_bmi_pext_32);
-        Function * PDEP_f = (bitWidth == 64) ? Intrinsic::getOrInsertDeclaration(getModule(), Intrinsic::x86_bmi_pdep_64)
-                                          : Intrinsic::getOrInsertDeclaration(getModule(), Intrinsic::x86_bmi_pdep_32);
+        Function * PEXT_f = (bitWidth == 64) ? bmiPext(getModule(), 64)
+                                          : bmiPext(getModule(), 32);
+        Function * PDEP_f = (bitWidth == 64) ? bmiPdep(getModule(), 64)
+                                          : bmiPdep(getModule(), 32);
         Function * const popcount = Intrinsic::getOrInsertDeclaration(getModule(), Intrinsic::ctpop, getSizeTy());
         Type * iBitBlock = getIntNTy(getBitBlockWidth());
         Value * shiftVal = getSize(shiftAmount);
@@ -586,7 +606,7 @@ llvm::Value * IDISA_AVX2_Builder::mvmd_shuffle2(unsigned fw, llvm::Value * table
 Value * IDISA_AVX2_Builder::mvmd_compress(unsigned fw, Value * a, Value * select_mask) {
     if (hasFeature(Feature::AVX_BMI2) && (getVectorBitWidth(a) == AVX_width)) {
         if (fw == 64) {
-            Function * PDEP_func = Intrinsic::getOrInsertDeclaration(getModule(), Intrinsic::x86_bmi_pdep_32);
+            Function * PDEP_func = bmiPdep(getModule(), 32);
             Value * mask = CreateZExtOrTrunc(select_mask, getInt32Ty());
             Value * mask32 = CreateMul(CreateCall(PDEP_func->getFunctionType(), PDEP_func, {mask, getInt32(0x55)}), getInt32(3));
             Value * result = fwCast(fw, mvmd_compress(32, fwCast(32, a), CreateTrunc(mask32, getInt8Ty())));
@@ -596,8 +616,8 @@ Value * IDISA_AVX2_Builder::mvmd_compress(unsigned fw, Value * a, Value * select
             Type * v8xi32Ty = FixedVectorType::get(getInt32Ty(), 8);
             Type * v8xi1Ty = FixedVectorType::get(getInt1Ty(), 8);
             Constant * mask0000000Fsplaat = getSplat(8, ConstantInt::get(getInt32Ty(), 0xF));
-            Function * PEXT_func = Intrinsic::getOrInsertDeclaration(getModule(), Intrinsic::x86_bmi_pext_32);
-            Function * PDEP_func = Intrinsic::getOrInsertDeclaration(getModule(), Intrinsic::x86_bmi_pdep_32);
+            Function * PEXT_func = bmiPext(getModule(), 32);
+            Function * PDEP_func = bmiPdep(getModule(), 32);
             Function * const popcount_func = Intrinsic::getOrInsertDeclaration(getModule(), Intrinsic::ctpop, getInt32Ty());
             // First duplicate each mask bit to select 4-bit fields
             Value * mask = CreateZExtOrTrunc(select_mask, getInt32Ty());
@@ -637,10 +657,10 @@ Value * IDISA_AVX2_Builder::mvmd_compress(unsigned fw, Value * a, Value * select
             // Step 2: Use PEXT instruction to select only the bixnum values for the bytes to be selected
             Function * pextFunc = nullptr;
             if (LLVM_LIKELY(fieldCount == 64)) {
-                pextFunc = Intrinsic::getOrInsertDeclaration(getModule(), Intrinsic::x86_bmi_pext_64);
+                pextFunc = bmiPext(getModule(), 64);
             } else {
                 assert (fieldCount <= 32);
-                pextFunc = Intrinsic::getOrInsertDeclaration(getModule(), Intrinsic::x86_bmi_pext_32);
+                pextFunc = bmiPext(getModule(), 32);
                 if (LLVM_UNLIKELY(fieldCount < 32)) {
                     assert (select_mask->getType()->getIntegerBitWidth() <= 32);
                     select_mask = CreateZExt(select_mask, getInt32Ty());
@@ -702,10 +722,10 @@ Value * IDISA_AVX2_Builder::mvmd_expand(unsigned fw, Value * a, Value * select_m
 
              Function * pdepFunc = nullptr;
              if (LLVM_LIKELY(fieldCount == 64)) {
-                 pdepFunc = Intrinsic::getOrInsertDeclaration(getModule(), Intrinsic::x86_bmi_pdep_64);
+                 pdepFunc = bmiPdep(getModule(), 64);
              } else {
                  assert (fieldCount <= 32);
-                 pdepFunc = Intrinsic::getOrInsertDeclaration(getModule(), Intrinsic::x86_bmi_pdep_32);
+                 pdepFunc = bmiPdep(getModule(), 32);
                  if (LLVM_UNLIKELY(fieldCount < 32)) {
                      assert (select_mask->getType()->getIntegerBitWidth() <= 32);
                      select_mask = CreateZExt(select_mask, getInt32Ty());
@@ -988,10 +1008,10 @@ Value * IDISA_AVX512F_Builder::mvmd_compress(unsigned fw, Value * a, Value * sel
                 // Step 2: Use PEXT instruction to select only the bixnum values for the bytes to be selected
                 Function * pextFunc = nullptr;
                 if (LLVM_LIKELY(fieldCount == 64)) {
-                    pextFunc = Intrinsic::getOrInsertDeclaration(getModule(), Intrinsic::x86_bmi_pext_64);
+                    pextFunc = bmiPext(getModule(), 64);
                 } else {
                     assert (fieldCount <= 32);
-                    pextFunc = Intrinsic::getOrInsertDeclaration(getModule(), Intrinsic::x86_bmi_pext_32);
+                    pextFunc = bmiPext(getModule(), 32);
                     if (LLVM_UNLIKELY(fieldCount < 32)) {
                         mask = CreateZExt(mask, getInt32Ty());
                     }
@@ -1071,10 +1091,10 @@ Value * IDISA_AVX512F_Builder::mvmd_expand(unsigned fw, Value * a, Value * selec
 
             Function * pdepFunc = nullptr;
             if (LLVM_LIKELY(fieldCount == 64)) {
-                pdepFunc = Intrinsic::getOrInsertDeclaration(getModule(), Intrinsic::x86_bmi_pdep_64);
+                pdepFunc = bmiPdep(getModule(), 64);
             } else {
                 assert (fieldCount <= 32);
-                pdepFunc = Intrinsic::getOrInsertDeclaration(getModule(), Intrinsic::x86_bmi_pdep_32);
+                pdepFunc = bmiPdep(getModule(), 32);
                 if (LLVM_UNLIKELY(fieldCount < 32)) {
                     mask = CreateZExt(mask, getInt32Ty());
                 }

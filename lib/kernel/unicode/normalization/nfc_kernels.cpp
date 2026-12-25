@@ -29,7 +29,7 @@
 #include <re/cc/cc_compiler_target.h>
 #include <kernel/unicode/charclasses.h>
 #include <kernel/unicode/UCD_property_kernel.h>
-#include <kernel/streamutils/deletion.h>
+#include <kernel/streamutils/filterbymask.h>
 #include <kernel/streamutils/pdep_kernel.h>
 #include <kernel/streamutils/sorting.h>
 #include <kernel/bitwise/bixlogic.h>

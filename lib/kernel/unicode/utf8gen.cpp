@@ -5,7 +5,7 @@
 
 #include <kernel/unicode/utf8gen.h>
 #include <kernel/pipeline/pipeline_builder.h>
-#include <kernel/streamutils/deletion.h>
+#include <kernel/streamutils/filterbymask.h>
 #include <kernel/streamutils/pdep_kernel.h>
 
 #include <llvm/IR/DerivedTypes.h>

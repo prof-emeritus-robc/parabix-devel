@@ -8,7 +8,7 @@
 #include <kernel/basis/p2s_kernel.h>
 #include <kernel/pipeline/pipeline_builder.h>
 #include <kernel/streamutils/collapse.h>
-#include <kernel/streamutils/deletion.h>
+#include <kernel/streamutils/filterbymask.h>
 
 namespace kernel {
 namespace streamutils {

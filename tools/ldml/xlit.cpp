@@ -85,7 +85,7 @@
 #include <kernel/io/source_kernel.h>
 #include <kernel/io/stdout_kernel.h>
 #include <kernel/scan/scan.h>
-#include <kernel/streamutils/deletion.h>
+#include <kernel/streamutils/filterbymask.h>
 #include <kernel/streamutils/pdep_kernel.h>
 #include <kernel/streamutils/position_map.h>
 #include <kernel/streamutils/sorting.h>

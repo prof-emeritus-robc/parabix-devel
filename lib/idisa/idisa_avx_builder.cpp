@@ -1391,7 +1391,7 @@ Value * IDISA_AVX512F_Builder::simd_ternary(unsigned char mask, Value * a, Value
 // stored by itself (for kernels that write the results to memory: see
 // preferScalarPext and preferScalarPdep).  For narrower fields PEXT and PDEP take
 // twice as long for each halving of the field width, and the vector algorithm is
-// always used.  The limits are from the kernels of deletion.cpp and
+// always used.  The limits are from the kernels of filterbymask.cpp and
 // pdep_kernel.cpp (tests/filter_spread_merge.cpp, -EnableCycleCounter) on
 // Sapphire Rapids, with LLVM 18 and 23, for 1 to 16 streams; the features of older
 // CPUs were given by --cpu-features.  The operations by themselves, in core

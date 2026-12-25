@@ -3,7 +3,7 @@
  *  SPDX-License-Identifier: OSL-3.0
  */
 #include <kernel/streamutils/pdep_kernel.h>
-#include <kernel/streamutils/deletion.h>
+#include <kernel/streamutils/filterbymask.h>
 
 #include <llvm/IR/Intrinsics.h>
 #include <llvm/IR/Module.h>

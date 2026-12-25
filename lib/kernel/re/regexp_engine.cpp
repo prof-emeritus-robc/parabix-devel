@@ -19,7 +19,7 @@
 #include <kernel/unicode/utf8gen.h>
 #include <re/analysis/replacement_analysis.h>
 #include <kernel/bitwise/bixlogic.h>
-#include <kernel/streamutils/deletion.h>
+#include <kernel/streamutils/filterbymask.h>
 #include <kernel/streamutils/pdep_kernel.h>
 #include <kernel/streamutils/stream_select.h>
 #include <kernel/streamutils/stream_shift.h>

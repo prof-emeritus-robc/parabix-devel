@@ -7,7 +7,7 @@
 #include <kernel/core/relationship.h>
 #include <kernel/basis/s2p_kernel.h>
 #include <kernel/basis/p2s_kernel.h>
-#include <kernel/streamutils/deletion.h>
+#include <kernel/streamutils/filterbymask.h>
 #include <kernel/streamutils/stream_select.h>
 #include "audio/stream_manipulation.h"
 #include <llvm/IR/Intrinsics.h>

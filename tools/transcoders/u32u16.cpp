@@ -7,7 +7,7 @@
 #include <re/cc/cc_compiler.h>                        // for CC_Compiler
 #include <re/alphabet/alphabet.h>
 #include <kernel/unicode/utf16gen.h>
-#include <kernel/streamutils/deletion.h>                      // for DeletionKernel
+#include <kernel/streamutils/filterbymask.h>                      // for DeletionKernel
 #include <kernel/io/source_kernel.h>
 #include <kernel/basis/p2s_kernel.h>                    // for P2S16KernelWithCom...
 #include <kernel/basis/s2p_kernel.h>                    // for S2PKernel

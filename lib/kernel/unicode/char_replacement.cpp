@@ -6,7 +6,7 @@
 #include <kernel/unicode/char_replacement.h>
 #include <llvm/Support/raw_ostream.h>
 #include <kernel/core/kernel_builder.h>
-#include <kernel/streamutils/deletion.h>
+#include <kernel/streamutils/filterbymask.h>
 #include <kernel/streamutils/pdep_kernel.h>
 #include <kernel/streamutils/stream_shift.h>
 #include <kernel/unicode/charclasses.h>

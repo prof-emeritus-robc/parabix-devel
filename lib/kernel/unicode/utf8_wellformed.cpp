@@ -9,7 +9,7 @@
 #include <kernel/core/kernel_builder.h>
 #include <kernel/scan/span_replace.h>
 #include <kernel/pipeline/pipeline_builder.h>
-#include <kernel/streamutils/deletion.h>
+#include <kernel/streamutils/filterbymask.h>
 #include <kernel/streamutils/pdep_kernel.h>
 #include <kernel/streamutils/stream_select.h>
 #include <kernel/streamutils/until_n.h>

@@ -185,7 +185,7 @@ void IdisaBinaryOpTestKernel::generateMultiBlockLogic(KernelBuilder & b, llvm::V
     } else if (mIdisaOperation == "mvmd_shuffle") {
         result = b.mvmd_shuffle(mTestFw, operand1, operand2, ShuffleIndex);
     } else if (mIdisaOperation == "mvmd_compress") {
-        // Real callers (e.g. deletion.cpp) pass a scalar bitmask built with
+        // Real callers (e.g. filterbymask.cpp) pass a scalar bitmask built with
         // hsimd_signmask, not a raw data block. Derive a realistic one from
         // operand2 here so this test actually matches production usage.
         Value * scalarMask = b.hsimd_signmask(mTestFw, operand2);

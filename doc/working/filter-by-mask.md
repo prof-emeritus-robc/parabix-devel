@@ -1,0 +1,227 @@
+# Plan: one FilterByMask interface with modes chosen from the mask
+
+Status: 2026-12-25, in progress on the branch `filter-by-mask-refactoring`, from `2d0be577`. `deletion.h` and `deletion.cpp` are now `filterbymask.h` and `filterbymask.cpp`. Every mode stays selectable until it has been measured on AVX-512, AVX2 and NEON; no default changes before that. When the work is done, fold the conclusions into a summary document and remove this plan.
+
+## Summary
+
+- **Interface.** `FilterByMask` takes one mask, a list of inputs and a list of outputs. All bit streams under that mask go through one kernel. The present signature stays as a wrapper, so existing calls need no change.
+- **The transition count works as a selector.** Within a 64-bit word it gives the number of runs of 1s exactly. With 8 streams, extracting run by run saved 16–26% on AVX-512 and about 20–37% without BMI2 on masks with few runs. With 1 stream it is often slower, so the choice must also depend on the number of streams.
+- **A second mode should come first.** After the first deletion the output is misaligned, and today’s copy path never applies again until it happens to realign. Copying all-ones strides with a shift saved 41–45% at 1 deletion in 10,000.
+- **Extraction is the smaller part of the cost.** Leaving it out entirely saves only about 30% on AVX-512 with 8 streams. The rest is moving fields across the block, so larger gains need modes that avoid both steps.
+- **About 1,000 of the 1,898 lines of `deletion.cpp` are unused** and can go.
+- **Stateless filtering** of bit streams is possible: pending bits stay in the output, and segments then run in parallel. The word shared by two segments is what needs care.
+- **Two defects** in the byte path were confirmed by test and should be fixed first.
+
+## What is there now
+
+| Code | Used by | Proposal |
+| --- | --- | --- |
+| `StreamCompressKernel`, fused | `FilterByMask` of bit streams (default) | Becomes the one bit-stream kernel |
+| `StreamCompressKernel`, not fused | `gb18030`, `u32u16`, `utf8gen` directly, on fields already compressed | Keep, as an option of the same kernel |
+| `FieldCompressKernel` | `u8u16` directly; `-filter-by-mask-fused=none` | Keep: compressing within fields is an operation of its own |
+| `ElemFilterKernel` | Bytes and wider, one stream (default) | Keep, extended to several streams |
+| `ByteFilterByMaskKernel` | Bytes and wider, with an offset or unequal counts | Keep until `ElemFilterKernel` covers it, then compare |
+| `RunFilterKernel` (`run_replace.cpp`) | Focused transforms, bytes only | Reach it through `FilterByMask` as a mode |
+| `FilterByMaskKernel` | Nothing | Remove |
+| `DeletionKernel`, `DeleteByPEXTkernel`, `SwizzledDeleteByPEXTkernel`, `SwizzledBitstreamCompressByCount` | Nothing | Remove |
+| The `#if 0` two-iterator `StreamCompressKernel` | Nothing | Remove; its idea returns as the run-copy mode |
+
+The fused kernel already chooses at run time: copy a stride (aligned, all 1s), skip a stride (all 0s), or run the general path, in which each block is extracted only if its mask deletes something. The new modes extend this.
+
+### Defects to fix first
+
+1. **Several byte streams are filtered wrongly.** With equal input and output counts, `FilterByMask` picks `ElemFilterKernel`, which processes only stream 0. Tests with 2 and 3 streams of i8, i16 and i32 fail at 256- and 512-bit blocks; i64 also fails at 512. All pass with `--ElemFilter=0`. I did not check whether any caller has such a set.
+2. **i64 elements at 256-bit blocks abort** in `ElemFilterKernel`: `hsimd_signmask: Unsupported field width: 4`.
+3. **`FilterByMaskKernel` appears to write past its streams** when their number is not a multiple of the fields per block: its store loops do not stop at the stream count. This is from reading only. It is harmless while unused, and a reason not to revive the kernel as it stands.
+
+The existing test missed the first two because it calls `ByteFilterByMaskKernel` directly rather than `FilterByMask`.
+
+## The interface
+
+```cpp
+enum class FilterMode { Auto, Pext, Runs };
+
+struct FilterByMaskOptions {
+    FilterMode mode = FilterMode::Auto;
+    unsigned fieldWidth = 64;
+    bool inputsFieldCompressed = false;   // gb18030, u32u16, utf8gen
+};
+
+// outputs[i] receives the selected positions of inputs[i]
+void FilterByMask(PipelineBuilder & P, StreamSet * mask,
+                  std::vector<StreamSet *> inputs,
+                  std::vector<StreamSet *> outputs,
+                  FilterByMaskOptions options = {});
+
+// the general form: one selection for each output
+void FilterByMask(PipelineBuilder & P, StreamSet * mask,
+                  SelectOperationList inputs,
+                  std::vector<StreamSet *> outputs,
+                  FilterByMaskOptions options = {});
+
+// the present signature, now a wrapper
+void FilterByMask(PipelineBuilder & P, StreamSet * mask,
+                  StreamSet * inputs, StreamSet * outputs,
+                  unsigned streamOffset = 0, unsigned extractionFieldWidth = 64);
+```
+
+- **Inputs and outputs pair up**, with the stream counts of each pair checked. Concatenating all inputs and splitting them over the outputs would also work, but would let a wrong count pass unnoticed.
+- **`SelectOperationList` replaces `streamOffset`** and also covers gathering one output from several sets. The wrapper turns an offset into `Select(inputs, Range(offset, offset + n))`.
+- **The mask stays a one-element `StreamSet`.** The output rate is `PopcountOf(mask)`, which needs a real stream. A mask given as a selection would first be materialized by `StreamSelect`.
+- **Field widths may differ between pairs.** The function groups them: all bit streams in one kernel, and one kernel for each wider element width.
+- **Rates.** The first output is `PopcountOf(mask)`, the others `RateEqualTo` the first, as `SwizzledDeleteByPEXTkernel` declares its outputs.
+- **Kernel names** must encode the element count of every set, the selections, the options and the thresholds. `genSignature` already does this for selections.
+
+### What merging calls saves
+
+A text scan found 193 call sites in `lib`, `tools` and `research`. Of these, 83 fall into 37 groups of nearby calls with the same mask, typically a 21-bit basis and then a one-bit mask. Merging every group would remove up to 46 kernels; some calls are conditional or mix bytes with bits, so the real number is lower.
+
+The random-mask timings suggest a cost per 512 positions of about 39 + 15N cycles for N streams on AVX-512, and 102 + 49N without BMI2. By that estimate, adding a one-bit stream to an existing filter costs about 15 cycles instead of 54, or 49 instead of 151. This is a two-point fit, not a measurement of merged kernels.
+
+**Limit:** two calls cannot be merged if an input of the second depends on an output of the first, or if they are in different pipeline phases. So merging is done at the call sites, not automatically.
+
+## Counting transitions
+
+For a 64-bit mask word `m`:
+
+```
+t    = popcount(m ^ (m << 1))
+runs = (t + 1) / 2
+```
+
+The shift brings in a 0, so every run of 1s contributes its start, and its end unless it reaches bit 63. The number of runs within the word is therefore exact. Only the sum over words is approximate: a run that crosses a word boundary is counted once in each word.
+
+This is a better selector than the density of the mask. It is small for sparse masks, for nearly full ones and for long runs, while density recognizes only the first two.
+
+Two uses need two aggregates:
+
+- **The maximum over the fields of a block** decides whether run-by-run extraction pays, since a SIMD step handles one run in every field at once.
+- **The sum over a stride** decides whether copying whole runs pays, since that costs one step per run.
+
+Without a vector popcount, `(m & (m + (m & -m))) == 0` tests for at most one run in four operations. It is worth comparing on AVX2 and NEON.
+
+## The modes
+
+| Mode | Chosen when | Work | Status |
+| --- | --- | --- | --- |
+| Skip | Stride all 0s | None | Exists |
+| Copy | Stride all 1s, output aligned | Load and store | Exists |
+| **Shift-copy** | Stride all 1s, output not aligned | One shift across the block for each stream | Prototyped |
+| Unchanged block | Block all 1s in a mixed stride | Field movement only | Exists |
+| **Run extraction** | Every field has at most R runs | AND, shift, OR per run and stream, then field movement | Prototyped |
+| PEXT or move masks | Otherwise | As now, chosen by the IDISA builder | Exists |
+| **Run copy** | Few runs in the whole stride | Copy each run directly, with neither extraction nor field movement | To be tried |
+
+The features of the CPU and the number of streams fix the candidate modes and R when the kernel is generated. The mask then chooses among them at run time.
+
+### Measurements
+
+Median kernel cycles per 512 mask positions, 8 streams, 15 interleaved runs, 8 MB of data, one thread, Sapphire Rapids virtual machine, LLVM 18. The current kernel was timed twice as a check on noise; the two medians differed by up to about 5% on AVX-512 and 15% without BMI2. *No extraction* is a ceiling: it gives wrong output.
+
+**AVX-512**
+
+| Mask | Current | R = 1 | R = 2 | Shift-copy | No extraction |
+| --- | --- | --- | --- | --- | --- |
+| Random, half 1s | 161 / 163 | 162 | 169 | 162 | 113 |
+| Runs, mean 32 | 164 / 160 | 164 | 158 | 166 | 113 |
+| Runs, mean 128 | 161 / 164 | 147 | 136 | 167 | 114 |
+| Runs, mean 512 | 158 / 159 | 130 | 140 | 162 | 111 |
+| Runs, mean 4096 | 108 / 106 | 96 | 103 | 90 | 92 |
+| 1 in 100 deleted | 167 / 169 | 169 | 165 | 170 | 118 |
+| 1 in 1,000 deleted | 141 / 140 | 142 | 137 | 138 | 118 |
+| 1 in 10,000 deleted | 127 / 123 | 119 | 127 | **75** | 116 |
+| 1 in 100 kept | 172 / 164 | 169 | 150 | 180 | 120 |
+| Lines, 1 in 10 kept | 157 / 152 | **116** | 130 | 155 | 112 |
+
+**AVX2 without BMI2** (feature flags off on the same machine)
+
+| Mask | Current | R = 1 | R = 2 | Shift-copy | No extraction |
+| --- | --- | --- | --- | --- | --- |
+| Random, half 1s | 491 / 480 | 493 | 522 | 446 | 266 |
+| Runs, mean 32 | 465 / 511 | 456 | 521 | 510 | 291 |
+| Runs, mean 128 | 426 / 467 | 343 | 345 | 410 | 296 |
+| Runs, mean 512 | 376 / 378 | 292 | 289 | 361 | 226 |
+| Runs, mean 4096 | 206 / 236 | 181 | 186 | 158 | 164 |
+| 1 in 100 deleted | 491 / 427 | 444 | 406 | 438 | 232 |
+| 1 in 1,000 deleted | 285 / 281 | 279 | 274 | 249 | 228 |
+| 1 in 10,000 deleted | 244 / 225 | 243 | 234 | **133** | 232 |
+| 1 in 100 kept | 407 / 404 | 359 | 321 | 416 | 211 |
+| Lines, 1 in 10 kept | 363 / 338 | **230** | 250 | 345 | 177 |
+
+What follows from them:
+
+- **Shift-copy** is the simplest and clearest gain for nearly full masks. At 1 deletion in 1,000 it barely helps, because few 2048-bit strides are all 1s. Testing each block instead should extend it to such masks.
+- **Run extraction** suits filtered lines and other long runs. Neither R wins everywhere, so the second step should run only when some field has a second run.
+- **R = 4 has shown no gain yet.** An earlier, noisier sweep gave little gain on AVX-512 and losses with AVX2 and BMI2.
+- **With 1 stream**, R = 1 still helped on lines (52 to 39 on AVX-512, 141 to 110 without BMI2), but cost up to about 20% on several other masks without BMI2.
+- **With AVX2 and BMI2**, gains in that first sweep were small and mixed. This needs measuring again on a quiet machine.
+- **Run copy** is the only mode that could go below the no-extraction column on lines and long runs.
+
+Not measured: ARM, AMD, and complete tools. Earlier commits took their figures on an Apple M3, where PEXT does not exist, so the M3 needs its own thresholds.
+
+## Stateless filtering
+
+Today the bit-stream kernel keeps the last, partly filled block of each output stream in its state (`pendingOutputBlock_i`), so its segments run one after another. The aim is to leave those bits in the output buffer and to run segments in parallel.
+
+**What the pipeline gives already.** For a kernel with the `Statefree` attribute, segments start in order, under a lock held only until their item counts are known. The counts of a `PopcountOf` output come from the partial sums of the mask, so each segment knows where its output starts before it runs. The bodies then run in parallel, and a second lock orders the completions. `RunFilterKernel` works this way for bytes.
+
+**Why bits are harder.** A segment's output can end inside a word, and the next segment's begins there. Three things in the present kernel are unsafe in parallel:
+
+- it writes the unfinished block again and again, with 0s after the pending bits, over bits another segment may have written;
+- it would read the partial block while the previous segment may still be writing it;
+- nothing clears the old contents of a reused buffer beyond the produced position, so a plain OR is not enough.
+
+### Stage 1: state in the output, still serial
+
+At the start of a segment, load the output block at the produced position, clear the bits from that position on, and use it as the pending data. The masking is what the `TODO` in `StreamCompressKernel` calls for. `ByteFilterByMaskKernel` already reloads its pending data in this way.
+
+A prototype gave correct output in 84 runs at 4 threads and 54 at 1. Marking the same kernel `Statefree`, with nothing else changed, gave wrong output in 13 of 30 runs at 4 threads: the races above are real, and the test must run with several threads. This stage removes one block of state per stream but does not make segments parallel.
+
+### Stage 2: parallel segments
+
+Each segment starts with empty pending data and writes only bits that it owns:
+
+- **Words wholly within its output** are written plainly.
+- **The first and last word**, which may be shared, are merged atomically: an AND that clears the segment's own bits, then an OR that sets them. As each bit has one owner, the order of the segments does not matter, and stale bits need no clearing beforehand.
+- **The first and last block** are therefore built in local memory and stored word by word at the end. The segment must know its last block in advance, from the popcount of its mask.
+
+The alternative is to merge the first block after the completion lock is taken, with ordinary loads and stores. It avoids atomics but needs a new hook in the pipeline, so it is the fallback.
+
+**Cost.** At most four atomic operations per stream and segment, plus the count of the segment's mask. Short segments and many streams are the worst case.
+
+**What to measure:** cycles at 1 thread against the present kernel; wall time and the share of time waiting for locks at 2, 4 and 8 threads; and the scaling ceiling from `QA/stage_report.py`. For bytes, `-unmodified-filter=run` raised the ceiling of `nfc` on German from 4× to 10× at equal wall time, so a higher ceiling alone does not show a gain.
+
+**What to test:** segments that produce less than a word, so that several share one; `-segment-size=1`; buffers that wrap or expand; and outputs that end exactly on a word or block.
+
+## Steps
+
+Each step is a separate commit, pushed with the tests passing. A mode is not dropped or made a default on the results of one platform.
+
+1. **Test and fix.** `test_bytefilterandspread` calls `FilterByMask`, with 1–3 streams of each width. The byte dispatch is corrected. `filter_spread_merge` takes up to 21 streams.
+2. **Remove the unused kernels** and the `#if 0` block.
+3. **Add the vector interface**, with the present signature as a wrapper.
+4. **Merge call groups** under one mask. Compare whole tools, since merging can also change buffer sizes and partitions.
+5. **Add shift-copy**, by stride and by block.
+6. **Add run extraction**, selected by the transition count, with separate limits for AVX-512, AVX2 and NEON.
+7. **Add run copy** for bit streams, selected by the sum of transitions over a stride. For bytes, make `RunFilterKernel` selectable through `FilterByMask`.
+8. **Add stateless filtering**, stage 1 and then stage 2.
+9. **Finish.** One option selects the modes; a benchmark script produces the same table on every platform; the documentation is updated. The defaults and the removal of modes that do not pay are decided from those tables.
+
+### Criteria for the final choice
+
+- Output equals the reference for every mask, stream count, block size and CPU feature set in the test, including `-segment-size=1`.
+- At least 10% fewer cycles on the masks a mode is meant for, and no more than 3% extra on any other, on a quiet machine.
+- Acceptable code size and compile time: each mode adds a copy of the per-stream code, and `xlit` compiles hundreds of kernels.
+
+## Risks
+
+- **Unpredictable branches.** A mask that alternates between modes from block to block may mispredict. If so, decide by stride.
+- **Serial execution.** Until stateless filtering is in place, segments of the bit-stream kernel run in order, and a larger merged kernel could become the bottleneck at several threads. Check at 4 threads in step 4.
+- **Buffers.** Merged outputs share one kernel, so they are allocated and released together.
+
+## Decisions
+
+- Inputs and outputs are paired.
+- The unused kernels are deleted.
+- Limits are separate for each instruction set, starting with AVX-512, AVX2 and NEON.
+- Decisions that a mode does not pay wait until all modes are in place and all platforms are measured.

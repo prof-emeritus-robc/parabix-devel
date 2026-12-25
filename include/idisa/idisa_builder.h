@@ -22,7 +22,7 @@ extern std::string IDISA_Experiment;
 //   a  long add and subtract with mask registers (AVX-512)
 //   p  hsimd_packh/packl(16) by VPACKUSWB and VPERMQ (AVX-512BW)
 //   t  S2P and P2S by GFNI and VPERMB (AVX-512, needs GFNI and AVX512_VBMI)
-//   u  single-instruction and 64-bit field variable shuffles (AVX-512, AVX2, NEON)
+//   u  single-instruction and 64-bit field variable shuffles (AVX-512, AVX2; always on for NEON)
 inline bool IDISA_Exp(char c) { return IDISA_Experiment.find(c) != std::string::npos; }
 
 using FixedVectorType = llvm::FixedVectorType;

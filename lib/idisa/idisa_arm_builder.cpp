@@ -190,8 +190,9 @@ Value * IDISA_ARM_Builder::simd_bitreverse(unsigned fw, Value * a) {
 }
 
 Value * IDISA_ARM_Builder::mvmd_shuffle(unsigned fw, Value * data_table, Value * index_vector, ShuffleMode mode) {
-    if (IDISA_Exp('u') && getVectorBitWidth(data_table) == ARM_width && fw == 64 && mode == ShuffleMode::TruncateIndex) {
-        // cmtst, two dups and a bsl
+    if (getVectorBitWidth(data_table) == ARM_width && fw == 64 && mode == ShuffleMode::TruncateIndex) {
+        // A test of the index bit, two dups and a bsl.  (From extracts at variable
+        // indexes, LLVM stores the table on the stack and loads each field.)
         Value * t = fwCast(64, data_table);
         Value * odd = CreateICmpNE(CreateAnd(fwCast(64, index_vector), getSplat(2, getInt64(1))), Constant::getNullValue(t->getType()));
         return CreateSelect(odd, CreateShuffleVector(t, ArrayRef<int>{1, 1}), CreateShuffleVector(t, ArrayRef<int>{0, 0}));
@@ -215,7 +216,7 @@ Value * IDISA_ARM_Builder::mvmd_shuffle(unsigned fw, Value * data_table, Value *
 }
 
 Value * IDISA_ARM_Builder::mvmd_shuffle2(unsigned fw, Value * table0, Value * table1, Value * index_vector, ShuffleMode mode) {
-    if (IDISA_Exp('u') && getVectorBitWidth(table0) == ARM_width && fw == 64 && mode == ShuffleMode::TruncateIndex) {
+    if (getVectorBitWidth(table0) == ARM_width && fw == 64 && mode == ShuffleMode::TruncateIndex) {
         // byte indexes 8*i + (0..7) for a two-register tbl
         SmallVector<int, 16> low(16);
         for (unsigned i = 0; i < 16; i++) low[i] = (i / 8) * 8;
@@ -233,7 +234,7 @@ Value * IDISA_ARM_Builder::mvmd_shuffle2(unsigned fw, Value * table0, Value * ta
             index_vector = simd_and(index_vector, getSplat(fieldCount, fieldMask));
         } else if (mode == ShuffleMode::ZeroOnHighIndexBit) {
             // Preserve high bit for zeroing, but clear others.
-            Constant * fieldMask = ConstantInt::get(getIntNTy(fw), (1<<(fw-1)) + fieldCount - 1);
+            Constant * fieldMask = ConstantInt::get(getIntNTy(fw), (1<<(fw-1)) + 2*fieldCount - 1);
             index_vector = simd_and(index_vector, getSplat(fieldCount, fieldMask));
         }        
         Value * rslt = CreateCall(shuf8Func->getFunctionType(), shuf8Func, {fwCast(8, table0), fwCast(8, table1), fwCast(8, index_vector)});

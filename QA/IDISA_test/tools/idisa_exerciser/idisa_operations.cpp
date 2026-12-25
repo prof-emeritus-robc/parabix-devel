@@ -1402,6 +1402,44 @@ OperationIndexEntry allOperations[] = {
                      }
                      return expectedBlock;
                  }>(),
+    genericEntry<TernaryOpConfig, ExpectedType::fieldVector, "mvmd_shuffle2", "x0, x1, x2",
+                 "y[i] <- (x0, x1)[x2[i] mod 2vl]",
+                 [](KernelBuilder &b, const TernaryOpConfig &c, const TernaryOpConfig::Params &p) {
+                     return b.mvmd_shuffle2(p.fw, p.opr[0], p.opr[1], p.opr[2], IDISA::ShuffleMode::TruncateIndex);
+                 },
+                 [](KernelBuilder &b, const TernaryOpConfig &c, const TernaryOpConfig::Params &p) {
+                     Value *expectedBlock = Constant::getNullValue(p.vTy);
+                     for (unsigned i = 0; i < p.fn; i++) {
+                         Value *idx = b.CreateAnd(b.CreateZExtOrTrunc(SafeExtractElement(b, p.fw, p.opr[2], i), p.i64Ty), 2 * p.fn - 1);
+                         Value *inFirst = b.CreateICmpULT(idx, b.getInt64(p.fn));
+                         Value *sub = b.CreateAnd(idx, p.fn - 1);
+                         Value *elt = b.CreateSelect(inFirst, SafeExtractElement(b, p.fw, p.opr[0], sub),
+                                                     SafeExtractElement(b, p.fw, p.opr[1], sub));
+                         expectedBlock = SafeInsertElement(b, p.fw, expectedBlock, elt, i);
+                     }
+                     return expectedBlock;
+                 }>(),
+    genericEntry<TernaryOpConfig, ExpectedType::fieldVector, "mvmd_dsll", "x0, x1, x2",
+                 "y[i] <- (x1, x0)[i + vl - x2[0] mod (vl+1)]",
+                 [](KernelBuilder &b, const TernaryOpConfig &c, const TernaryOpConfig::Params &p) {
+                     Value *s = b.CreateZExtOrTrunc(SafeExtractElement(b, p.fw, p.opr[2], uint64_t(0)), p.i64Ty);
+                     Value *shift = b.CreateZExtOrTrunc(b.CreateURem(s, b.getInt64(p.fn + 1)), p.fTy);
+                     return b.mvmd_dsll(p.fw, p.opr[0], p.opr[1], shift);
+                 },
+                 [](KernelBuilder &b, const TernaryOpConfig &c, const TernaryOpConfig::Params &p) {
+                     Value *s = b.CreateZExtOrTrunc(SafeExtractElement(b, p.fw, p.opr[2], uint64_t(0)), p.i64Ty);
+                     Value *shift = b.CreateURem(s, b.getInt64(p.fn + 1));
+                     Value *expectedBlock = Constant::getNullValue(p.vTy);
+                     for (unsigned i = 0; i < p.fn; i++) {
+                         Value *idx = b.CreateSub(b.getInt64(i + p.fn), shift);
+                         Value *inFirst = b.CreateICmpULT(idx, b.getInt64(p.fn));
+                         Value *sub = b.CreateAnd(idx, p.fn - 1);
+                         Value *elt = b.CreateSelect(inFirst, SafeExtractElement(b, p.fw, p.opr[1], sub),
+                                                     SafeExtractElement(b, p.fw, p.opr[0], sub));
+                         expectedBlock = SafeInsertElement(b, p.fw, expectedBlock, elt, i);
+                     }
+                     return expectedBlock;
+                 }>(),
     genericEntry<BinaryOpConfig, ExpectedType::fieldVector, "mvmd_shuffle", "x0, x1", "y[i] <- x0[x1[i] mod vl]",
                  [](KernelBuilder &b, const BinaryOpConfig &c, const BinaryOpConfig::Params &p) {
                      return b.mvmd_shuffle(p.fw, p.opr[0], p.opr[1], IDISA::ShuffleMode::TruncateIndex);
@@ -1728,11 +1766,6 @@ OperationIndexEntry allOperations[] = {
     llvm::Value *hsimd_packl_in_lanes(unsigned lanes, unsigned fw, llvm::Value *a, llvm::Value *b)
 
     llvm::Value *hsimd_signmask(unsigned fw, llvm::Value *a)
-
-    llvm::Value *mvmd_dsll(unsigned fw, llvm::Value *a, llvm::Value *b, llvm::Value *shift)
-
-    llvm::Value *mvmd_shuffle2(unsigned fw, llvm::Value *table0, llvm::Value *table1, llvm::Value *index_vector,
-                               ShuffleMode m = ShuffleMode::TruncateIndex)
 */
 
 static string supportedOpsString = []() {

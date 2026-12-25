@@ -253,7 +253,8 @@ void GrepEngine::initFileResult(const std::vector<std::filesystem::path> & paths
     const unsigned n = paths.size();
     mResultStrs.resize(n);
     mMessageStrs.resize(n);
-    mFileStatus.resize(n, FileStatus::Pending);
+    mFileStatus = std::vector<std::atomic<FileStatus>>(n);
+    for (auto & status : mFileStatus) status = FileStatus::Pending;
     mInputPaths = paths;
     //  (With -m, each file in a group of its own: the count is per file, and a
     //  batch of files is one text to the pipeline.)
@@ -1629,7 +1630,9 @@ bool GrepEngine::searchAllFiles() {
         // groups deferred are searched with whole-text reversal, compiled now
         // that no other thread runs.
         grepCodeGen();
-        std::replace(mFileStatus.begin(), mFileStatus.end(), FileStatus::Deferred, FileStatus::Pending);
+        for (auto & status : mFileStatus) {
+            if (status == FileStatus::Deferred) status = FileStatus::Pending;
+        }
         mNextFileToGrep = 0;
         searchFileGroups();
     }

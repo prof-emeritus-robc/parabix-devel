@@ -13,6 +13,10 @@
 #  the search, with no limit of length), which must agree; --reversal=auto, the
 #  default, is region reversal, and whole-text reversal where a region is too long.
 #
+#  A failure is also written in full (the commands, and all of their output) to a
+#  file of its own, <build>/test-failures/reversed_lookahead_test-<time>-<pid>.log,
+#  which no later run overwrites, as `ctest --rerun-failed` does LastTest.log.
+#
 #  reversed_lookahead_test.py <icgrep binary>
 
 import os
@@ -21,6 +25,8 @@ import re
 import subprocess
 import sys
 import tempfile
+import time
+import traceback
 from concurrent.futures import ThreadPoolExecutor
 
 # Each pattern is given to icgrep and to Python, or as (icgrep, Python) where
@@ -146,8 +152,49 @@ EDGE_TEXTS = ["x", "xc", "abc", "abc\n", "\n\n", "xab", "x\nc", "\nxc", "éxabc"
     ("x" + "ab" * 200)[:n - 1] + "c" for n in (64, 127, 128, 129, 256, 257)] + ["xc\nx" + "ab" * 5000 + "c\nxab"]
 
 
+class FailureLog:
+    """Prints the failures, and saves them with the whole output of their runs."""
+    def __init__(self, icgrep):
+        # The build directory of <build>/bin/icgrep; the temporary directory for
+        # an installed icgrep.
+        build = os.path.dirname(os.path.dirname(os.path.abspath(icgrep)))
+        if not os.path.exists(os.path.join(build, "CMakeCache.txt")):
+            build = tempfile.gettempdir()
+        self.path = os.path.join(build, "test-failures", "reversed_lookahead_test-%s-%d.log"
+                                 % (time.strftime("%Y%m%d-%H%M%S"), os.getpid()))
+        self.count = 0
+
+    def save(self, text):
+        os.makedirs(os.path.dirname(self.path), exist_ok=True)
+        with open(self.path, "a", encoding="utf-8") as f:
+            f.write(text)
+
+    def fail(self, message, runs, want=None):
+        self.count += 1
+        print(message)
+        record = ["%s\n%s\nTEST_FLAGS=%s\n" % ("=" * 78, message, os.environ.get("TEST_FLAGS", ""))]
+        for run in runs:
+            record.append("--- %r\nexit %d\nstdout: %r\nstderr: %r\n" % (run.args, run.returncode, run.stdout, run.stderr))
+        if want is not None:
+            record.append("--- expected stdout: %r\n" % want)
+        self.save("".join(record))
+
+
 def main():
-    icgrep = sys.argv[1]
+    log = FailureLog(sys.argv[1])
+    try:
+        run_tests(sys.argv[1], log)
+    except Exception:
+        log.save(traceback.format_exc())
+        print("The error is saved in " + log.path)
+        raise
+    if log.count:
+        print("The failures are saved in " + log.path)
+        sys.exit(1)
+    print("reversed_lookahead_test: all tests passed")
+
+
+def run_tests(icgrep, log):
     texts = {"random": random_text()}
     # (Without the final line break, and as records of -z.)
     texts["unterminated"] = texts["random"] + "xaabbc"
@@ -191,7 +238,6 @@ def main():
             if (i + k) % 3 == 0 or i == len(EDGE_TEXTS) - 1:
                 p, python = p if isinstance(p, tuple) else (p, p)
                 cases.append((p, python, "edge%d" % i, [], WHOLE[(i + k) // 3 % 3], None))
-    failures = 0
     with tempfile.TemporaryDirectory() as tmp:
         for name, t in texts.items():
             with open(os.path.join(tmp, name), "w", encoding="utf-8", newline="") as f:
@@ -210,9 +256,8 @@ def main():
             stderr = run.stderr.decode("utf-8", "replace")
             if message:
                 if run.returncode in (0, 1) or message not in stderr:
-                    failures += 1
-                    print("FAIL %s: expected an error with %r, got exit %d: %s"
-                          % (label, message, run.returncode, stderr[:300]))
+                    log.fail("FAIL %s: expected an error with %r, got exit %d: %s"
+                             % (label, message, run.returncode, stderr[:300]), [run])
                 continue
             rx = re.compile(python)
             end = "\0" if "-z" in flags else "\n"
@@ -221,9 +266,8 @@ def main():
                 lines.pop()
             want = "".join(l + end for l in lines if rx.search(l))
             if run.returncode not in (0, 1) or got != want:
-                failures += 1
-                print("FAIL %s: exit %d, %d lines, expected %d\n%s"
-                      % (label, run.returncode, got.count(end), want.count(end), stderr[:300]))
+                log.fail("FAIL %s: exit %d, %d lines, expected %d\n%s"
+                         % (label, run.returncode, got.count(end), want.count(end), stderr[:300]), [run], want)
         # Files searched in several threads, found by a recursive search (whose
         # own pipelines are compiled before those of the RE), and read from a
         # pipe, for the output modes: as with region reversal.
@@ -243,9 +287,8 @@ def main():
                                    ([many] if recursive else []), input=None if recursive else piped, capture_output=True)
                     for m in ("region", "whole", "auto")]
             if (runs[0].returncode != 0) or any((r.returncode, r.stdout) != (runs[0].returncode, runs[0].stdout) for r in runs):
-                failures += 1
-                print("FAIL %s: --reversal=whole or auto differs from region (exit %d, %d): %s"
-                      % (" ".join(args), runs[1].returncode, runs[0].returncode, runs[1].stderr[:300]))
+                log.fail("FAIL %s: --reversal=whole or auto differs from region (exit %d, %d): %s"
+                         % (" ".join(args), runs[1].returncode, runs[0].returncode, runs[1].stderr[:300]), runs)
         # With auto, a region too long in some of the files: region reversal is
         # tried first, and the results are those of whole-text reversal, in the
         # order of the files, whatever the number of files searched at a time.
@@ -263,9 +306,9 @@ def main():
                 runs = [subprocess.run([icgrep] + m + args + [p] + files, capture_output=True)
                         for m in (["--reversal=whole"], [])]
                 if (runs[0].returncode not in (0, 1)) or any((r.returncode, r.stdout, r.stderr) != (runs[0].returncode, runs[0].stdout, runs[0].stderr) for r in runs):
-                    failures += 1
-                    print("FAIL %s %s: --reversal=auto differs from whole (exit %d, %d): %s"
-                          % (" ".join(args), p, runs[1].returncode, runs[0].returncode, (runs[1].stderr or runs[0].stderr)[:300]))
+                    log.fail("FAIL %s %s: --reversal=auto differs from whole (exit %d, %d): %s"
+                             % (" ".join(args), p, runs[1].returncode, runs[0].returncode,
+                                (runs[1].stderr or runs[0].stderr)[:300]), runs)
         # grepcsv (built with icgrep): fields longer than the region limit, one
         # with line breaks, and records without a match in the column.
         grepcsv = os.path.join(os.path.dirname(icgrep), "grepcsv")
@@ -284,12 +327,8 @@ def main():
                                           "--regex=x(?=(?:a*b)*c)"] + flags + [path], capture_output=True)
                     got = run.stdout.decode("utf-8", "replace")
                     if run.returncode != 0 or got.rstrip("\n") != "\n".join(want):
-                        failures += 1
-                        print("FAIL grepcsv %s: exit %d, %r %s" % (" ".join(flags), run.returncode, got[-200:], run.stderr[:300]))
-    if failures:
-        print("%d of %d cases failed" % (failures, len(cases)))
-        sys.exit(1)
-    print("reversed_lookahead_test: all tests passed")
+                        log.fail("FAIL grepcsv %s: exit %d, %r %s"
+                                 % (" ".join(flags), run.returncode, got[-200:], run.stderr[:300]), [run], "\n".join(want))
 
 
 if __name__ == "__main__":

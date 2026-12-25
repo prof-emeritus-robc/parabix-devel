@@ -219,8 +219,11 @@ protected:
     std::vector<std::vector<std::string>> mFileGroups;
     std::vector<std::ostringstream> mResultStrs;
     std::vector<std::ostringstream> mMessageStrs;
-    std::vector<FileStatus> mFileStatus;
-    bool grepMatchFound;
+    // Set by the thread that searched the group, once its results and messages
+    // are complete, and polled by the thread that prints them: atomic, so that
+    // they are visible to it with the status.
+    std::vector<std::atomic<FileStatus>> mFileStatus;
+    std::atomic<bool> grepMatchFound;
     std::atomic<bool> mFileErrorFound{false};
     GrepRecordBreakKind mGrepRecordBreak;
 

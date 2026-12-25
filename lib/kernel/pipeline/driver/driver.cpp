@@ -26,6 +26,8 @@
 #include <llvm/Analysis/TargetTransformInfo.h>
 
 #include <llvm/IR/Dominators.h>
+#include <llvm/IR/IRBuilder.h>
+#include <llvm/IR/MDBuilder.h>
 #include <llvm/IR/PassManager.h>
 #include <llvm/IR/LegacyPassManager.h>
 
@@ -207,6 +209,67 @@ private:
 
 
 /** ------------------------------------------------------------------------------------------------------------- *
+ * @brief AssertionBranchPass
+ *
+ * CBuilder::CreateAssert writes a call of the module's assert function, to which it passes the condition and
+ * the arguments of the message. This replaces each by a branch on the condition to a block of its own, never
+ * expected to be entered, that makes the call and does not return.
+ *
+ * The code between assertions is then in short blocks and without calls, which would end the lifetime of every
+ * value in a vector register and could, for all that the optimizer knows, write any memory. (Thousands of calls
+ * in one block also made the code generator of LLVM 23 overflow its stack.) As the condition is known to hold
+ * after the branch, GVN removes later assertions of the same condition.
+ *
+ * CreateAssert cannot write the branch itself: its callers hold on to the block they are in, e.g. as the
+ * incoming block of a PHI node.
+ ** ------------------------------------------------------------------------------------------------------------- */
+struct AssertionBranchPass : public PassInfoMixin<AssertionBranchPass> {
+
+    PreservedAnalyses run(Function & F, FunctionAnalysisManager &) {
+        Function * const assertFunc = F.getParent()->getFunction("assert");
+        if (assertFunc == nullptr || assertFunc == &F) {
+            return PreservedAnalyses::all();
+        }
+        SmallVector<CallInst *, 64> calls;
+        for (BasicBlock & BB : F) {
+            for (Instruction & I : BB) {
+                if (CallInst * const ci = dyn_cast<CallInst>(&I)) {
+                    if (ci->getCalledFunction() == assertFunc) {
+                        calls.push_back(ci);
+                    }
+                }
+            }
+        }
+        if (calls.empty()) {
+            return PreservedAnalyses::all();
+        }
+        LLVMContext & C = F.getContext();
+        MDNode * const unlikely = MDBuilder(C).createBranchWeights(1U << 20, 1);
+        // From the last call of a block to the first, so that each split moves only the
+        // instructions up to the next one.
+        for (CallInst * const ci : reverse(calls)) {
+            Value * const condition = ci->getArgOperand(0);
+            BasicBlock * const BB = ci->getParent();
+            BasicBlock * const passed = BB->splitBasicBlock(std::next(ci->getIterator()), "assert_passed");
+            BasicBlock * const failed = BasicBlock::Create(C, "assert_failed", &F);
+            BB->getTerminator()->eraseFromParent();
+            ci->removeFromParent();
+            IRBuilder<> builder(BB);
+            builder.CreateCondBr(condition, passed, failed, unlikely);
+            builder.SetInsertPoint(failed);
+            builder.Insert(ci);
+            ci->setArgOperand(0, builder.getFalse());
+            ci->addFnAttr(llvm::Attribute::Cold);
+            ci->setDoesNotReturn();
+            builder.CreateUnreachable();
+        }
+        return PreservedAnalyses::none();
+    }
+
+    static bool isRequired() { return true; }
+};
+
+/** ------------------------------------------------------------------------------------------------------------- *
  * @brief FilteredPrintFunctionPass
  ** ------------------------------------------------------------------------------------------------------------- */
 class FilteredPrintFunctionPass : public PrintFunctionPass {
@@ -335,6 +398,9 @@ void BaseDriver::runAllOptimizationPasses(KernelBuilder & b,
     }
     if (LLVM_UNLIKELY(!codegen::TraceOption.empty())) {
         FPM.addPass(TracePass(b));
+    }
+    if (LLVM_UNLIKELY(codegen::AnyAssertionOptionIsSet())) {
+        FPM.addPass(AssertionBranchPass());
     }
     if (codegen::EnableModuleInliner) {
         MPM.addPass(ModuleInlinerPass());

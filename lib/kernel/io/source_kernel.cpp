@@ -52,6 +52,10 @@ void MMapSourceKernel::generateInitializeMethod(KernelBuilder & b, const unsigne
 
     b.SetInsertPoint(nonEmptyFile);
     Value * const fileBuffer = b.CreateFileSourceMMap(fd, fileSize);
+    // (kept for freeBuffer: fileItems doesn't count a partial code unit at the
+    // end of the file, which may be on a page of its own)
+    Value * const mappedBytes = b.CreateFileSourceMMapSize(fileSize);
+    b.setScalarField("mappedBytes", mappedBytes);
     b.setScalarField("buffer", fileBuffer);
     b.setBaseAddress("sourceBuffer", fileBuffer);
     Value * fileItems = fileSize;
@@ -63,15 +67,16 @@ void MMapSourceKernel::generateInitializeMethod(KernelBuilder & b, const unsigne
     if (LLVM_UNLIKELY(codegen::AssertionIsEnabled(codegen::StreamAsserts))) {
         // (as for MemorySourceKernel: the limit for the checks of memory accesses, with the zeroed page after
         // the file, which the lookahead of a kernel may read)
-        capacity = b.CreateUDiv(b.CreateFileSourceMMapSize(fileSize), b.getSize(codeUnitWidth / 8));
+        capacity = b.CreateUDiv(mappedBytes, b.getSize(codeUnitWidth / 8));
     }
     b.setCapacity("sourceBuffer", capacity);
     b.CreateBr(exit);
 
     b.SetInsertPoint(emptyFile);
     const auto pageSize = CBuilder::PageSize;
-    // (the size freeBuffer releases for the fileItems below)
-    Value * const emptyFilePtr = b.CreateAnonymousMMap(b.CreateFileSourceMMapSize(b.getSize(pageSize)));
+    Value * const emptyMappedBytes = b.CreateFileSourceMMapSize(b.getSize(pageSize));
+    Value * const emptyFilePtr = b.CreateAnonymousMMap(emptyMappedBytes);
+    b.setScalarField("mappedBytes", emptyMappedBytes);
     b.setScalarField("buffer", emptyFilePtr);
     b.setBaseAddress("sourceBuffer", emptyFilePtr);
     b.setScalarField("fileItems", b.getSize(pageSize * 8 / codeUnitWidth));
@@ -158,16 +163,13 @@ void MMapSourceKernel::generateDoSegmentMethod(KernelBuilder & b, const unsigned
     b.CreateCall(MAdviseFunc, args);
 
 }
-void MMapSourceKernel::freeBuffer(KernelBuilder & b, const unsigned codeUnitWidth) {
-    Value * const fileItems = b.getScalarField("fileItems");
-    Constant * const CODE_UNIT_BYTES = b.getSize(codeUnitWidth / 8);
-    Value * const fileSize = b.CreateMul(fileItems, CODE_UNIT_BYTES);
+void MMapSourceKernel::freeBuffer(KernelBuilder & b) {
     Module * const m = b.getModule();
     Function * MUnmapFunc = m->getFunction("munmap");
     assert (MUnmapFunc);
     FixedArray<Value *, 2> args;
     args[0] = b.getBaseAddress("sourceBuffer");
-    args[1] = b.CreateFileSourceMMapSize(fileSize);
+    args[1] = b.getScalarField("mappedBytes");
     b.CreateCall(MUnmapFunc, args);
 }
 
@@ -354,7 +356,7 @@ void FDSourceKernel::generateFinalizeMethod(KernelBuilder & b) {
     Value * const useMMap = b.CreateIsNotNull(b.getScalarField("useMMap"));
     b.CreateCondBr(useMMap, finalizeMMap, finalizeDone);
     b.SetInsertPoint(finalizeMMap);
-    MMapSourceKernel::freeBuffer(b, mCodeUnitWidth);
+    MMapSourceKernel::freeBuffer(b);
     b.CreateBr(finalizeDone);
     b.SetInsertPoint(finalizeDone);
 }
@@ -518,6 +520,7 @@ MMapSourceKernel::MMapSourceKernel(LLVMTypeSystemInterface & ts, Scalar * const 
 , mCodeUnitWidth(outputStream->getFieldWidth()) {
     PointerType * const codeUnitPtrTy =  PointerType::getUnqual(ts.getContext());
     addInternalScalar(codeUnitPtrTy, "buffer");
+    addInternalScalar(ts.getSizeTy(), "mappedBytes");
     addAttribute(MustExplicitlyTerminate());
     addAttribute(SideEffecting());
     setStride(1);
@@ -559,6 +562,7 @@ FDSourceKernel::FDSourceKernel(LLVMTypeSystemInterface & ts, Scalar * const useM
 , mCodeUnitWidth(outputStream->getFieldWidth()) {
     PointerType * const codeUnitPtrTy =  PointerType::getUnqual(ts.getContext());
     addInternalScalar(codeUnitPtrTy, "buffer");
+    addInternalScalar(ts.getSizeTy(), "mappedBytes");
     addAttribute(MustExplicitlyTerminate());
     addAttribute(SideEffecting());
     setStride(1);

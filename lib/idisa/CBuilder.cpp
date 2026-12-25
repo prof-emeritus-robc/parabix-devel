@@ -650,7 +650,7 @@ Value * CBuilder::CreateMMap(Value * const addr, Value * size, Value * const pro
     if (LLVM_UNLIKELY(codegen::DebugOptionIsSet(codegen::EnableAsserts))) {
         auto & DL = m->getDataLayout();
         IntegerType * const intTy = getIntPtrTy(DL);
-        Value * success = CreateICmpNE(CreatePtrToInt(addr, intTy), ConstantInt::get(intTy, (uint64_t)MAP_FAILED));
+        Value * success = CreateICmpNE(CreatePtrToInt(ptr, intTy), ConstantInt::get(intTy, (uint64_t)MAP_FAILED));
         CreateAssert(success, "CreateMMap: mmap failed to allocate memory");
     }
     return ptr;
@@ -759,7 +759,7 @@ Value * CBuilder::CreateMRemap(Value * addr, Value * oldSize, Value * newSize) {
         ConstantInt * const flags = ConstantInt::get(intTy, MREMAP_MAYMOVE);
         ptr = CreateCall(fty, fMRemap, {addr, oldSize, newSize, flags});
         if (LLVM_UNLIKELY(codegen::DebugOptionIsSet(codegen::EnableAsserts))) {
-            Value * success = CreateICmpNE(CreatePtrToInt(addr, intTy), ConstantInt::getAllOnesValue(intTy)); // MAP_FAILED = -1
+            Value * success = CreateICmpNE(CreatePtrToInt(ptr, intTy), ConstantInt::getAllOnesValue(intTy)); // MAP_FAILED = -1
             CreateAssert(success, "CreateMRemap: mremap failed to allocate memory");
         }
     } else { // no OS mremap support

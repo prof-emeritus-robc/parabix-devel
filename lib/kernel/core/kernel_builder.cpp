@@ -177,7 +177,7 @@ Value * KernelBuilder::loadInputStreamBlock(const StringRef name, Value * const 
     assert ("buffer is not accessible in this context!" && buf->getHandle());
     Value * const ptr = buf->getStreamBlockPtr(*this, buf->getBaseAddress(*this), streamIndex, blockIndex);
     VectorType * const blockTy = getBitBlockType();
-    if (LLVM_UNLIKELY(codegen::DebugOptionIsSet(codegen::EnableStreamSetAsserts, codegen::EnableAsserts))) {
+    if (LLVM_UNLIKELY(codegen::AssertionIsEnabled(codegen::StreamAsserts))) {
         Value * const count = buf->getStreamSetCount(*this);
         Value * const index = CreateZExtOrTrunc(streamIndex, count->getType());
         Value * const sanityCheck = CreateICmpULT(index, count);
@@ -212,7 +212,7 @@ Value * KernelBuilder::loadInputStreamPack(const StringRef name, Value * const s
     assert ("buffer is not accessible in this context!" && buf->getHandle());
     Value * const ptr = buf->getStreamPackPtr(*this, buf->getBaseAddress(*this), streamIndex, blockIndex, packIndex);
     VectorType * const blockTy = getBitBlockType();
-    if (LLVM_UNLIKELY(codegen::DebugOptionIsSet(codegen::EnableStreamSetAsserts, codegen::EnableAsserts))) {
+    if (LLVM_UNLIKELY(codegen::AssertionIsEnabled(codegen::StreamAsserts))) {
         Value * const count = buf->getStreamSetCount(*this);
         Value * const index = CreateZExtOrTrunc(streamIndex, count->getType());
         Value * const sanityCheck = CreateICmpULT(index, count);
@@ -284,7 +284,7 @@ StoreInst * KernelBuilder::storeOutputStreamBlock(const StringRef name, Value * 
     assert ("buffer is not accessible in this context!" && buf->getHandle());
     Value * const ptr = buf->getStreamBlockPtr(*this, buf->getBaseAddress(*this), streamIndex, blockIndex);
     VectorType * const blockTy = getBitBlockType();
-    if (LLVM_UNLIKELY(codegen::DebugOptionIsSet(codegen::EnableStreamSetAsserts, codegen::EnableAsserts))) {
+    if (LLVM_UNLIKELY(codegen::AssertionIsEnabled(codegen::StreamAsserts))) {
         Value * const count = buf->getStreamSetCount(*this);
         Value * const index = CreateZExtOrTrunc(streamIndex, count->getType());
         Value * const sanityCheck = CreateICmpULT(index, count);
@@ -319,7 +319,7 @@ StoreInst * KernelBuilder::storeOutputStreamPack(const StringRef name, Value * s
     assert ("buffer is not accessible in this context!" && buf->getHandle());
     Value * const ptr = buf->getStreamPackPtr(*this, buf->getBaseAddress(*this), streamIndex, blockIndex, packIndex);
     VectorType * const blockTy = getBitBlockType();
-    if (LLVM_UNLIKELY(codegen::DebugOptionIsSet(codegen::EnableStreamSetAsserts, codegen::EnableAsserts))) {
+    if (LLVM_UNLIKELY(codegen::AssertionIsEnabled(codegen::StreamAsserts))) {
         Value * const count = buf->getStreamSetCount(*this);
         Value * const index = CreateZExtOrTrunc(streamIndex, count->getType());
         Value * const sanityCheck = CreateICmpULT(index, count);
@@ -343,7 +343,7 @@ Value * KernelBuilder::getOutputStreamSetCount(const StringRef name) {
 
 Value * KernelBuilder::getRawInputPointer(const StringRef name, Value * absolutePosition) {
     const StreamSetBuffer * const buf = COMPILER->getInputStreamSetBuffer(name);
-    if (LLVM_UNLIKELY(codegen::DebugOptionIsSet(codegen::EnableStreamSetAsserts, codegen::EnableAsserts))) {
+    if (LLVM_UNLIKELY(codegen::AssertionIsEnabled(codegen::StreamAsserts))) {
         Value * const sanityCheck = CreateICmpEQ(buf->getStreamSetCount(*this), getSize(1));
         CreateAssert(sanityCheck, "stream index must be explicit");
     }
@@ -360,7 +360,7 @@ Value * KernelBuilder::readRawInputPointer(Type * ty, const StringRef name, Valu
     const StreamSetBuffer * const buf = COMPILER->getInputStreamSetBuffer(binding.Index);
     Value * ptr = buf->getRawItemPointer(*this, getSize(0), absolutePosition);
     auto & dl = getModule()->getDataLayout();
-    if (LLVM_UNLIKELY(codegen::DebugOptionIsSet(codegen::EnableStreamSetAsserts, codegen::EnableAsserts))) {
+    if (LLVM_UNLIKELY(codegen::AssertionIsEnabled(codegen::StreamAsserts))) {
         Value * const sanityCheck = CreateICmpEQ(buf->getStreamSetCount(*this), getSize(1));
         CreateAssert(sanityCheck, "stream index must be explicit");
         Value * startPtr = COMPILER->getProcessedInputItemsPtr(binding.Index);
@@ -391,7 +391,7 @@ Value * KernelBuilder::readRawInputPointer(Type * ty, const StringRef name, Valu
     const StreamSetBuffer * const buf = COMPILER->getInputStreamSetBuffer(binding.Index);
     auto & dl = getModule()->getDataLayout();
     Value * ptr = buf->getRawItemPointer(*this, streamIndex, absolutePosition);
-    if (LLVM_UNLIKELY(codegen::DebugOptionIsSet(codegen::EnableStreamSetAsserts, codegen::EnableAsserts))) {
+    if (LLVM_UNLIKELY(codegen::AssertionIsEnabled(codegen::StreamAsserts))) {
         Value * const count = buf->getStreamSetCount(*this);
         Value * const index = CreateZExtOrTrunc(streamIndex, count->getType());
         Value * const sanityCheck = CreateICmpULT(index, count);
@@ -424,7 +424,7 @@ Value * KernelBuilder::readRawInputPointer(Type * ty, const StringRef name, Valu
 
 Value * KernelBuilder::getRawOutputPointer(const StringRef name, Value * absolutePosition) {
     const StreamSetBuffer * const buf = COMPILER->getOutputStreamSetBuffer(name);
-    if (LLVM_UNLIKELY(codegen::DebugOptionIsSet(codegen::EnableStreamSetAsserts, codegen::EnableAsserts))) {
+    if (LLVM_UNLIKELY(codegen::AssertionIsEnabled(codegen::StreamAsserts))) {
         Value * const sanityCheck = CreateICmpEQ(buf->getStreamSetCount(*this), getSize(1));
         CreateAssert(sanityCheck, "stream index must be explicit");
     }
@@ -442,7 +442,7 @@ Value * KernelBuilder::writeRawOutputPointer(const StringRef name, Value * absol
     Value * ptr = buf->getRawItemPointer(*this, getSize(0), absolutePosition);
     Type * const ty = value->getType();
     auto & dl = getModule()->getDataLayout();
-    if (LLVM_UNLIKELY(codegen::DebugOptionIsSet(codegen::EnableStreamSetAsserts, codegen::EnableAsserts))) {
+    if (LLVM_UNLIKELY(codegen::AssertionIsEnabled(codegen::StreamAsserts))) {
         Value * const sanityCheck = CreateICmpEQ(buf->getStreamSetCount(*this), getSize(1));
         CreateAssert(sanityCheck, "stream index must be explicit");
         Value * const startPtr = COMPILER->getProducedOutputItemsPtr(binding.Index); assert (startPtr);
@@ -462,7 +462,7 @@ Value * KernelBuilder::writeRawOutputPointer(const StringRef name, Value * const
     Value * ptr = buf->getRawItemPointer(*this, streamIndex, absolutePosition);
     Type * const ty = value->getType();
     auto & dl = getModule()->getDataLayout();
-    if (LLVM_UNLIKELY(codegen::DebugOptionIsSet(codegen::EnableStreamSetAsserts, codegen::EnableAsserts))) {
+    if (LLVM_UNLIKELY(codegen::AssertionIsEnabled(codegen::StreamAsserts))) {
         Value * const count = buf->getStreamSetCount(*this);
         Value * const index = CreateZExtOrTrunc(streamIndex, count->getType());
         Value * const sanityCheck = CreateICmpULT(index, count);
@@ -982,7 +982,7 @@ KernelBuilder::AddressableValue KernelBuilder::makeAddressableValue(Type * type,
         if (from && to) {
             av.From = from;
             av.To = to;
-            if (LLVM_UNLIKELY(codegen::DebugOptionIsSet(codegen::EnableAsserts))) {
+            if (LLVM_UNLIKELY(codegen::AssertionIsEnabled(codegen::ValueAsserts))) {
                 CreateAssert(CreateICmpULT(av.To, getSize(R.numerator() * rowCount)), "from/to distance exceeds value size");
             }
         } else if (from || to) {

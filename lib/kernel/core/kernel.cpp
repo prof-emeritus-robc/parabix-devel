@@ -807,7 +807,7 @@ Function * Kernel::addInitializeDeclaration(KernelBuilder & b, GlobalValue::Link
     Function * initFunc = m->getFunction(funcName);
     if (LLVM_LIKELY(initFunc == nullptr)) {
         InitArgTypes params;
-        const auto ea = codegen::DebugOptionIsSet(codegen::EnableAsserts);
+        const auto ea = codegen::AssertionIsEnabled(codegen::KernelAsserts);
 
         IntegerType * const sizeTy = b.getSizeTy();
         if (LLVM_UNLIKELY(ea)) {
@@ -944,7 +944,7 @@ Function * Kernel::addInitializeThreadLocalDeclaration(KernelBuilder & b, Global
         func->setCallingConv(CallingConv::C);
         func->setVisibility(GlobalValue::DefaultVisibility);
         func->setDoesNotRecurse();
-        if (LLVM_UNLIKELY(codegen::DebugOptionIsSet(codegen::EnableAsserts))) {
+        if (LLVM_UNLIKELY(codegen::AssertionIsEnabled(codegen::KernelAsserts))) {
             func->setUWTableKind(UWTableKind::Default);
         }
 
@@ -1009,7 +1009,7 @@ Function * Kernel::addAllocateSharedInternalStreamSetsDeclaration(KernelBuilder 
             func->setCallingConv(CallingConv::C);
             func->setVisibility(GlobalValue::DefaultVisibility);
             func->setDoesNotRecurse();
-            if (LLVM_UNLIKELY(codegen::DebugOptionIsSet(codegen::EnableAsserts))) {
+            if (LLVM_UNLIKELY(codegen::AssertionIsEnabled(codegen::KernelAsserts))) {
                 func->setUWTableKind(UWTableKind::Default);
             }
 
@@ -1091,7 +1091,7 @@ Function * Kernel::addAllocateThreadLocalInternalStreamSetsDeclaration(KernelBui
             func->setCallingConv(CallingConv::C);
             func->setVisibility(GlobalValue::DefaultVisibility);
             func->setDoesNotRecurse();
-            if (LLVM_UNLIKELY(codegen::DebugOptionIsSet(codegen::EnableAsserts))) {
+            if (LLVM_UNLIKELY(codegen::AssertionIsEnabled(codegen::KernelAsserts))) {
                 func->setUWTableKind(UWTableKind::Default);
             }
             auto arg = func->arg_begin();
@@ -1168,7 +1168,7 @@ std::vector<Type *> Kernel::getDoSegmentFields(KernelBuilder & b) const {
     }
 
 
-    const auto checkStreamSet = codegen::DebugOptionIsSet(codegen::EnableAsserts, codegen::EnableStreamSetAsserts);
+    const auto checkStreamSet = codegen::AssertionIsEnabled(codegen::StreamAsserts);
 
     for (unsigned i = 0; i < n; ++i) {
         const Binding & input = mInputStreamSets[i];
@@ -1262,7 +1262,7 @@ Function * Kernel::addDoSegmentDeclaration(KernelBuilder & b, GlobalValue::Linka
         doSegment->setCallingConv(CallingConv::C);
         doSegment->setVisibility(GlobalValue::DefaultVisibility);
         doSegment->setDoesNotRecurse();
-        if (LLVM_UNLIKELY(codegen::DebugOptionIsSet(codegen::EnableAsserts))) {
+        if (LLVM_UNLIKELY(codegen::AssertionIsEnabled(codegen::KernelAsserts))) {
             doSegment->setUWTableKind(UWTableKind::Default);
         }
         auto arg = doSegment->arg_begin();
@@ -1302,7 +1302,7 @@ Function * Kernel::addDoSegmentDeclaration(KernelBuilder & b, GlobalValue::Linka
             #endif
         }
 
-        const auto checkStreamSet = codegen::DebugOptionIsSet(codegen::EnableAsserts, codegen::EnableStreamSetAsserts);
+        const auto checkStreamSet = codegen::AssertionIsEnabled(codegen::StreamAsserts);
 
         for (unsigned i = 0; i < mInputStreamSets.size(); ++i) {
             const Binding & input = mInputStreamSets[i];
@@ -1407,7 +1407,7 @@ Function * Kernel::addFinalizeThreadLocalDeclaration(KernelBuilder & b, GlobalVa
         func->setCallingConv(CallingConv::C);
         func->setVisibility(GlobalValue::DefaultVisibility);
         func->setDoesNotRecurse();
-        if (LLVM_UNLIKELY(codegen::DebugOptionIsSet(codegen::EnableAsserts))) {
+        if (LLVM_UNLIKELY(codegen::AssertionIsEnabled(codegen::KernelAsserts))) {
             func->setUWTableKind(UWTableKind::Default);
         }
 
@@ -1484,7 +1484,7 @@ Function * Kernel::addFinalizeDeclaration(KernelBuilder & b, GlobalValue::Linkag
         terminateFunc->setCallingConv(CallingConv::C);
         terminateFunc->setVisibility(GlobalValue::DefaultVisibility);
         terminateFunc->setDoesNotRecurse();
-        if (LLVM_UNLIKELY(codegen::DebugOptionIsSet(codegen::EnableAsserts))) {
+        if (LLVM_UNLIKELY(codegen::AssertionIsEnabled(codegen::KernelAsserts))) {
             terminateFunc->setUWTableKind(UWTableKind::Default);
         }
 
@@ -1577,7 +1577,7 @@ Value * Kernel::constructFamilyKernels(KernelBuilder & b, InitArgs & hostArgs, P
         initArgs.push_back(value);
     };
 
-    if (LLVM_UNLIKELY(codegen::DebugOptionIsSet(codegen::EnableAsserts))) {
+    if (LLVM_UNLIKELY(codegen::AssertionIsEnabled(codegen::KernelAsserts))) {
         Constant * sharedStateTySize = nullptr;
         if (mSharedStateType) {
             sharedStateTySize = b.getTypeSize(mSharedStateType);
@@ -1646,7 +1646,7 @@ Value * Kernel::constructFamilyKernels(KernelBuilder & b, InitArgs & hostArgs, P
     hostArgs.reserve(7);
 
     auto addHostArg = [&](Value * ptr) {
-        if (LLVM_UNLIKELY(codegen::DebugOptionIsSet(codegen::EnableAsserts))) {
+        if (LLVM_UNLIKELY(codegen::AssertionIsEnabled(codegen::KernelAsserts))) {
             b.CreateAssert(ptr, "constructFamilyKernels cannot pass a null value to pipeline");
         }
         hostArgs.push_back(ptr);
@@ -1866,17 +1866,26 @@ std::string Kernel::getSourceTag() const {
  ** ------------------------------------------------------------------------------------------------------------- */
 /* static */ std::string Kernel::annotateKernelNameWithDebugFlags(const TypeId id, const unsigned flags, std::string && name) {
     raw_string_ostream buffer(name);
-    if (LLVM_UNLIKELY(codegen::DebugOptionIsSet(codegen::EnableAsserts))) {
-        buffer << "_EA";
-    } else {
-        if (LLVM_UNLIKELY(id == TypeId::Pipeline || id == TypeId::PopCountKernel)) {
-            // TODO: look into cleaner method for this
-            if (LLVM_UNLIKELY(codegen::DebugOptionIsSet(codegen::EnablePipelineAsserts))) {
-                buffer << "_EP";
+    // The assertions compiled into the kernel: "_EA" for all cases, else "_A" and a letter for each.
+    // Those of pipelines do not change the code of other kernels.
+    if (LLVM_UNLIKELY(codegen::AnyAssertionOptionIsSet())) {
+        constexpr std::array<char, codegen::AssertionCaseCount> letters{{'p', 's', 'k', 'v', 'y', 'a', 'l'}};
+        const bool compilesPipelineAsserts =
+            id == TypeId::Pipeline || id == TypeId::OptimizationBranch || id == TypeId::PopCountKernel;
+        std::string cases;
+        bool all = true;
+        for (unsigned i = 0; i < codegen::AssertionCaseCount; ++i) {
+            const auto assertion = static_cast<codegen::AssertionCase>(i);
+            if (!codegen::AssertionIsEnabled(assertion)) {
+                all = false;
+            } else if (assertion != codegen::PipelineAsserts || compilesPipelineAsserts) {
+                cases += letters[i];
             }
         }
-        if (LLVM_UNLIKELY(codegen::DebugOptionIsSet(codegen::EnableStreamSetAsserts))) {
-            buffer << "_ES";
+        if (all) {
+            buffer << "_EA";
+        } else if (!cases.empty()) {
+            buffer << "_A" << cases;
         }
     }
     if (LLVM_UNLIKELY(codegen::DebugOptionIsSet(codegen::EnableMProtect))) {

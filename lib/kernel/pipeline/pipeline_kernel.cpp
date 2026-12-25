@@ -805,7 +805,7 @@ Function * PipelineKernel::addOrDeclareMainFunction(KernelBuilder & b, const Mai
         FixedArray<Value *, 2> fields;
         fields[0] = i32_ZERO;
 
-        const auto checkStreamSet = codegen::DebugOptionIsSet(codegen::EnableAsserts, codegen::EnableStreamSetAsserts);
+        const auto checkStreamSet = codegen::AssertionIsEnabled(codegen::StreamAsserts);
 
         for (auto i = mInputStreamSets.size(); i--; ) {
             Value * const streamSetArg = nextArg();
@@ -1009,8 +1009,7 @@ Function * PipelineKernel::addOrDeclareMainFunction(KernelBuilder & b, const Mai
     }
 
     PHINode * successPhi = nullptr;
-    if (LLVM_UNLIKELY(codegen::DebugOptionIsSet(codegen::EnableAsserts) ||
-                      codegen::DebugOptionIsSet(codegen::EnablePipelineAsserts))) {
+    if (LLVM_UNLIKELY(codegen::AnyAssertionOptionIsSet())) {
         BasicBlock * const handleCatch = b.CreateBasicBlock("");
         BasicBlock * const handleDeallocation = b.CreateBasicBlock("");
 

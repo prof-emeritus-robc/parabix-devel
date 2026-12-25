@@ -448,6 +448,9 @@ public:
 
     void CheckAddress(llvm::Value * const Ptr, llvm::Value * const Size, llvm::Constant * const Name);
 
+    // Assert that Ptr is a multiple of Align.
+    void CheckAlignment(llvm::Value * const Ptr, const unsigned Align, const char * const Function, const llvm::Twine Name = "");
+
     static llvm::Type * convertTypeToLLVMContext(llvm::LLVMContext & C, llvm::Type * type);
 
     static llvm::Value * convertValueToLLVMContext(llvm::Module * M, llvm::Value * value);

@@ -141,7 +141,7 @@ void UntilNkernel::generateMultiBlockLogic(KernelBuilder & b, llvm::Value * cons
 
     // we've seen N non-zero items; determine the position of our items and clear any subsequent markers
     b.SetInsertPoint(seenNOrMore);
-    if (LLVM_UNLIKELY(codegen::DebugOptionIsSet(codegen::EnableAsserts))) {
+    if (LLVM_UNLIKELY(codegen::AssertionIsEnabled(codegen::KernelAsserts))) {
         b.CreateAssert(b.CreateICmpUGT(N, observed), "N must be greater than observed count!");
     }
     Value * const bitsToFind = b.CreateSub(N, observed);
@@ -181,7 +181,7 @@ void UntilNkernel::generateMultiBlockLogic(KernelBuilder & b, llvm::Value * cons
         positionOfNthItem = b.CreateShl(blockIndex2, log2BlockWidth);
         positionOfNthItem = b.CreateAdd(positionOfNthItem, b.CreateAdd(blockOffset, ONE));
         positionOfNthItem = b.CreateAdd(positionOfNthItem, priorProducedItemCount);
-        if (LLVM_UNLIKELY(codegen::DebugOptionIsSet(codegen::EnableAsserts))) {
+        if (LLVM_UNLIKELY(codegen::AssertionIsEnabled(codegen::KernelAsserts))) {
             Value * const availableBits = b.getAvailableItemCount("bits");
             Value * const positionLessThanAvail = b.CreateICmpULT(positionOfNthItem, availableBits);
             b.CreateAssert(positionLessThanAvail, "position of n-th item exceeds available items!");

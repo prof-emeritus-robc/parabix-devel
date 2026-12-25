@@ -58,7 +58,7 @@ generate_function:
     FunctionType * funcTy = FunctionType::get(b.getVoidTy(), paramTypes, false);
 
     Function * const f = Function::Create(funcTy, Function::InternalLinkage, name.str(), m);
-    if (LLVM_UNLIKELY(codegen::DebugOptionIsSet(codegen::EnableAsserts))) {
+    if (LLVM_UNLIKELY(codegen::AssertionIsEnabled(codegen::PipelineAsserts))) {
         f->setUWTableKind(UWTableKind::Default);
     }
 

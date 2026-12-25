@@ -52,6 +52,21 @@ enum DebugFlags {
     DebugFlagSentinel
 };
 
+// The assertions compiled into the generated code, by what they check (--asserts).
+enum AssertionCase {
+    PipelineAsserts,    // item counts, synchronization, termination and buffer growth of pipelines
+    StreamAsserts,      // stream indices, and accesses within the memory of a stream set
+    KernelAsserts,      // the state objects of kernels, and conditions of particular kernels
+    ValueAsserts,       // divisors, shift amounts, bit positions, and vector element indices
+    SystemAsserts,      // allocation, mapping, and block memory and I/O calls (memcpy, read, ...)
+    AddressAsserts,     // the pointer of each load and store: not null, and within its stack object
+    AlignAsserts,       // the pointer of each aligned load and store: aligned
+    AssertionCaseCount,
+    // groups of cases, only for the command line
+    DefaultAsserts = AssertionCaseCount,    // all but AddressAsserts and AlignAsserts
+    AllAsserts
+};
+
 enum StatisticsFlags {
     EnableCycleCounter,
     GenerateTransferredItemCountHistogram,
@@ -138,6 +153,11 @@ bool LLVM_READONLY StatisticsOptionIsSet(const StatisticsFlags flag);
 bool LLVM_READONLY AnyDebugOptionIsSet();
 
 bool LLVM_READONLY AnyAssertionOptionIsSet();
+
+// Whether the generated code is to have the assertions of a case: by --asserts, by
+// -EnableAsserts (all cases), -EnablePipelineAsserts or -EnableStreamSetAsserts.  The cases
+// hold for the whole program: some change the signatures of the kernel functions.
+bool LLVM_READONLY AssertionIsEnabled(const AssertionCase assertion);
 
 // Options for generating IR or ASM to files
 const std::string OmittedOption = ".";

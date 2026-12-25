@@ -73,6 +73,13 @@ add_test(NAME nested_pipeline_outputs_test
     WORKING_DIRECTORY ${CMAKE_CURRENT_SOURCE_DIR}
     COMMAND python3 ${CMAKE_CURRENT_SOURCE_DIR}/nested_pipeline_outputs_test.py ${TEST_BIN_DIR}/nested_pipeline_outputs)
 
+# The cases of --asserts: each reports the fault it is for
+parabix_add_executable(NAME assertion_cases SRC assertion_cases.cpp
+                       DEPS kernel.io kernel.pipeline toolchain)
+add_test(NAME assertion_cases_test
+    WORKING_DIRECTORY ${CMAKE_CURRENT_SOURCE_DIR}
+    COMMAND python3 ${CMAKE_CURRENT_SOURCE_DIR}/assertion_cases_test.py ${TEST_BIN_DIR}/assertion_cases)
+
 # LocalCarries: compare rebuilt and stored carries of an advance chain with a reference
 parabix_add_executable(NAME local_carries SRC local_carries.cpp
                        DEPS pablo.compiler kernel.basis kernel.io kernel.pipeline toolchain)

@@ -1442,12 +1442,23 @@ These options add checks to the generated code, or change it to help find errors
 
 ```text
   Checks and debugging aids
-      --EnableAsserts          - Enable built-in Parabix framework asserts in all generated IR.
-      --EnableStreamSetAsserts - Enable built-in Parabix framework asserts for streamset I/O IR.
-      --EnablePipelineAsserts  - Enable built-in Parabix framework asserts in generated pipeline IR.
+      --EnableAsserts          - Enable all assertions in the generated code (--asserts=all).
+      --EnableStreamSetAsserts - Enable the assertions on streamset I/O (--asserts=streams).
+      --EnablePipelineAsserts  - Enable the assertions of pipelines (--asserts=pipeline).
       --EnableMProtect         - Use mprotect to cause a write fault when erroneously overwriting kernel state / stream space.
       --VerifyIR               - Run the IR verification pass.
       --SerializeThreads       - Force segment threads to run sequentially.
+  --asserts=<value>         - Assertions to compile into the generated code (a comma-separated
+                              list):
+    =pipeline               -   item counts, synchronization, termination and buffer growth
+    =streams                -   stream indices, and accesses within stream set memory
+    =kernels                -   kernel state objects, and conditions of particular kernels
+    =values                 -   divisors, shift amounts, bit positions and vector element indices
+    =system                 -   allocation, mapping, and block memory and I/O calls
+    =address                -   null pointers and stack bounds, at each load and store
+    =align                  -   alignment, at each aligned load and store
+    =default                -   all of these but address and align
+    =all                    -   all of these (as -EnableAsserts)
   --CheckWhileProgress      - Check that each iteration of a Pablo While (within a block) advances
                               the lowest bit of its condition beyond the previous iteration's (the
                               first iteration is not compared with the entry condition), failing

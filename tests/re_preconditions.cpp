@@ -44,6 +44,13 @@ const PreconditionCase Cases[] = {
     {"x(?=[a-c]*(?<=c(?:a*b)*)d)", RE_Goal::MatchEnds, &cc::UTF8, true}, // reversal, a lookbehind matched forward
     {"(a)\\1", RE_Goal::MatchEnds, &cc::UTF8, true},               // fixed back reference
     {"(a+)\\1", RE_Goal::MatchEnds, &cc::UTF8, false},             // variable capture
+    {"(a)y(?:xx\\1)+", RE_Goal::MatchEnds, &cc::UTF8, false},       // at another distance when repeated
+    {"(a)(?:x\\1)+", RE_Goal::MatchEnds, &cc::UTF8, true},          // at the distance of the previous one
+    {"(?:(a)|b)\\1", RE_Goal::MatchEnds, &cc::UTF8, false},        // capture in one alternative
+    {"x(?=([a-c])\\1)", RE_Goal::MatchEnds, &cc::UTF8, true},      // within a lookahead of fixed length
+    {"x(?=(?:a*b)*([a-c])\\1*c)", RE_Goal::MatchEnds, &cc::UTF8, true}, // within one matched by reversal
+    {"x(?=(?:a*b)*(?:(a)|b)\\1)", RE_Goal::MatchEnds, &cc::UTF8, false},
+    {"x(?=(?:a*b)*([a-c]+)\\1)", RE_Goal::MatchEnds, &cc::UTF8, false},
     {"abc", RE_Goal::MatchSpans, &cc::UTF8, true},
     {"abc", RE_Goal::MatchStarts, &cc::UTF8, true},                // fixed length (byte mode)
     {"(?<=a)q[a-z]*u", RE_Goal::MatchStarts, &cc::UTF8, true},     // unique prefix

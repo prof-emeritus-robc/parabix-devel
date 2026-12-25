@@ -2231,4 +2231,71 @@ aa
 <grepcase regexp="(?&lt;=(\w)\1)b" datafile="lookaround_captures" greplines="3 5"/>
 <grepcase regexp="(?&lt;=(\w)\1)b" datafile="lookaround_captures" flags="-UnicodeIndexing -UnicodeBasisMode" greplines="3 5"/>
 <grepcase regexp="(?&lt;=(\w)\1)b" datafile="lookaround_captures" flags="--reversal=whole" greplines="3 5"/>
+<datafile id="lookaround_references">xababc
+xaac
+aab
+xabbc
+xaabbc
+xc
+xééc
+xéac
+aa
+xaca
+xabcc
+xβγ
+xaβ
+ayxxaxxa
+xaabac
+</datafile>
+<grepcase regexp="x(?=(\w)\1)" datafile="lookaround_references" greplines="2 5 7 15"/>
+<grepcase regexp="x(?=(\w)\1)" datafile="lookaround_references" flags="--reversal=whole" greplines="2 5 7 15"/>
+<grepcase regexp="x(?=(\w)\1)" datafile="lookaround_references" flags="--reversal=region --reversal-filter=none" greplines="2 5 7 15"/>
+<grepcase regexp="x(?!(\w)\1)" datafile="lookaround_references" greplines="1 4 6 8 10 11 12 13 14"/>
+<grepcase regexp="x(?!(\w)\1)" datafile="lookaround_references" flags="--reversal=whole" greplines="1 4 6 8 10 11 12 13 14"/>
+<grepcase regexp="x(?!(\w)\1)" datafile="lookaround_references" flags="--reversal=region --reversal-filter=none" greplines="1 4 6 8 10 11 12 13 14"/>
+<grepcase regexp="^(?=\w*(\w)\1)" datafile="lookaround_references" greplines="2 3 4 5 7 9 11 14 15"/>
+<grepcase regexp="^(?=\w*(\w)\1)" datafile="lookaround_references" flags="--reversal=whole" greplines="2 3 4 5 7 9 11 14 15"/>
+<grepcase regexp="^(?=\w*(\w)\1)" datafile="lookaround_references" flags="--reversal=region --reversal-filter=none" greplines="2 3 4 5 7 9 11 14 15"/>
+<grepcase regexp="^(?!.*(\w)\1)" datafile="lookaround_references" greplines="1 6 8 10 12 13"/>
+<grepcase regexp="^(?!.*(\w)\1)" datafile="lookaround_references" flags="--reversal=whole" greplines="1 6 8 10 12 13"/>
+<grepcase regexp="^(?!.*(\w)\1)" datafile="lookaround_references" flags="--reversal=region --reversal-filter=none" greplines="1 6 8 10 12 13"/>
+<grepcase regexp="x(?=(\w)\1*c)" datafile="lookaround_references" greplines="2 7 10"/>
+<grepcase regexp="x(?=(\w)\1*c)" datafile="lookaround_references" flags="--reversal=whole" greplines="2 7 10"/>
+<grepcase regexp="x(?=(\w)\1*c)" datafile="lookaround_references" flags="--reversal=region --reversal-filter=none" greplines="2 7 10"/>
+<grepcase regexp="x(?=(a)(b)\1\2)" datafile="lookaround_references" greplines="1"/>
+<grepcase regexp="x(?=(a)(b)\1\2)" datafile="lookaround_references" flags="--reversal=whole" greplines="1"/>
+<grepcase regexp="x(?=(a)(b)\1\2)" datafile="lookaround_references" flags="--reversal=region --reversal-filter=none" greplines="1"/>
+<grepcase regexp="x(?=(?:a*b)*(\w)\1)" datafile="lookaround_references" greplines="2 5 7 11 15"/>
+<grepcase regexp="x(?=(?:a*b)*(\w)\1)" datafile="lookaround_references" flags="--reversal=whole" greplines="2 5 7 11 15"/>
+<grepcase regexp="x(?=(?:a*b)*(\w)\1)" datafile="lookaround_references" flags="--reversal=region --reversal-filter=none" greplines="2 5 7 11 15"/>
+<grepcase regexp="x(?!(?:a*b)*(\w)\1)" datafile="lookaround_references" greplines="1 4 6 8 10 12 13 14"/>
+<grepcase regexp="x(?!(?:a*b)*(\w)\1)" datafile="lookaround_references" flags="--reversal=whole" greplines="1 4 6 8 10 12 13 14"/>
+<grepcase regexp="x(?!(?:a*b)*(\w)\1)" datafile="lookaround_references" flags="--reversal=region --reversal-filter=none" greplines="1 4 6 8 10 12 13 14"/>
+<grepcase regexp="x(?=(?:a*b)*(\w)\1*c$)" datafile="lookaround_references" greplines="2 4 5 7 11 15"/>
+<grepcase regexp="x(?=(?:a*b)*(\w)\1*c$)" datafile="lookaround_references" flags="--reversal=whole" greplines="2 4 5 7 11 15"/>
+<grepcase regexp="x(?=(?:a*b)*(\w)\1*c$)" datafile="lookaround_references" flags="--reversal=region --reversal-filter=none" greplines="2 4 5 7 11 15"/>
+<grepcase regexp="x(?=(?:a*b)*(?=(\w)\1)\w)" datafile="lookaround_references" greplines="2 5 7 11 15"/>
+<grepcase regexp="x(?=(?:a*b)*(?=(\w)\1)\w)" datafile="lookaround_references" flags="--reversal=whole" greplines="2 5 7 11 15"/>
+<grepcase regexp="x(?=(?:a*b)*(?=(\w)\1)\w)" datafile="lookaround_references" flags="--reversal=region --reversal-filter=none" greplines="2 5 7 11 15"/>
+<grepcase regexp="x(?=(?:(\w)\1)+c)" datafile="lookaround_references" greplines="2 5 7"/>
+<grepcase regexp="x(?=(?:(\w)\1)+c)" datafile="lookaround_references" flags="--reversal=whole" greplines="2 5 7"/>
+<grepcase regexp="x(?=(?:(\w)\1)+c)" datafile="lookaround_references" flags="--reversal=region --reversal-filter=none" greplines="2 5 7"/>
+<grepcase regexp="(\w)\1(?=(\w)\2)" datafile="lookaround_references" greplines="5"/>
+<grepcase regexp="(\w)\1(?=(\w)\2)" datafile="lookaround_references" flags="--reversal=whole" greplines="5"/>
+<grepcase regexp="(\w)\1(?=(\w)\2)" datafile="lookaround_references" flags="--reversal=region --reversal-filter=none" greplines="5"/>
+<grepcase regexp="x(?=(?:a*b)*(\w)(?&lt;!(\w)\2)\1)" datafile="lookaround_references" greplines="2 5 7 11 15"/>
+<grepcase regexp="x(?=(?:a*b)*(\w)(?&lt;!(\w)\2)\1)" datafile="lookaround_references" flags="--reversal=whole" greplines="2 5 7 11 15"/>
+<grepcase regexp="x(?=(?:a*b)*(\w)(?&lt;!(\w)\2)\1)" datafile="lookaround_references" flags="--reversal=region --reversal-filter=none" greplines="2 5 7 11 15"/>
+<grepcase regexp="((a)b)\2" datafile="lookaround_references" greplines="1 15"/>
+<grepcase regexp="((a)b)\2" datafile="lookaround_references" flags="--reversal=whole" greplines="1 15"/>
+<grepcase regexp="((a)b)\2" datafile="lookaround_references" flags="--reversal=region --reversal-filter=none" greplines="1 15"/>
+<grepcase regexp="(\w)(?:\1\1)*c" datafile="lookaround_references" greplines="1 2 4 5 6 7 8 10 11 15"/>
+<grepcase regexp="(\w)(?:\1\1)*c" datafile="lookaround_references" flags="--reversal=whole" greplines="1 2 4 5 6 7 8 10 11 15"/>
+<grepcase regexp="(\w)(?:\1\1)*c" datafile="lookaround_references" flags="--reversal=region --reversal-filter=none" greplines="1 2 4 5 6 7 8 10 11 15"/>
+<grepcase regexp="x(?=(\w)\p{script=\1})" datafile="lookaround_references" greplines="1 2 4 5 7 8 10 11 12 14 15"/>
+<grepcase regexp="x(?=(\w)\p{script=\1})" datafile="lookaround_references" flags="--reversal=whole" greplines="1 2 4 5 7 8 10 11 12 14 15"/>
+<grepcase regexp="x(?=(\w)\p{script=\1})" datafile="lookaround_references" flags="--reversal=region --reversal-filter=none" greplines="1 2 4 5 7 8 10 11 12 14 15"/>
+<grepcase regexp="x(?=(?:a*b)*(\w)\p{script=\1})" datafile="lookaround_references" greplines="1 2 4 5 7 8 10 11 12 14 15"/>
+<grepcase regexp="x(?=(?:a*b)*(\w)\p{script=\1})" datafile="lookaround_references" flags="--reversal=whole" greplines="1 2 4 5 7 8 10 11 12 14 15"/>
+<grepcase regexp="x(?=(?:a*b)*(\w)\p{script=\1})" datafile="lookaround_references" flags="--reversal=region --reversal-filter=none" greplines="1 2 4 5 7 8 10 11 12 14 15"/>
 </greptest>

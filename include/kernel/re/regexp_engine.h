@@ -11,6 +11,7 @@
 #include <string>
 #include <vector>
 #include <re/transforms/name_intro.h>
+#include <re/transforms/reference_transform.h>
 #include <re/adt/adt.h>
 #include <re/unicode/regex_passes.h>
 #include <pablo/pablo.h>
@@ -1019,7 +1020,8 @@ protected:
     re::RE * applyModePasses(re::RE * re, re::RE_Goal goal);
 
 
-    re::RE * processReferences(re::RE * re);
+    // The external of a back reference named by the mode passes.
+    void compileReference(re::Name * n);
 
     void prepareExternals(re::RE * re);
 
@@ -1339,6 +1341,8 @@ private:
     // and the string classes (see applyModePasses and ExternalPlan).
     std::set<std::string> mNamedClasses;
     std::set<std::string> mNamedStringClasses;
+    // The references named (see re::FixedReferenceTransformer).
+    std::map<std::string, re::FixedReferenceTransformer::Compared> mReferences;
 
     bool mHaveSourceContext;
     RE_context mSourceContext;

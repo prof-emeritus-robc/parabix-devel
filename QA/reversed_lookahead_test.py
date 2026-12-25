@@ -43,6 +43,12 @@ PATTERNS = [
     # forward strategy as a lookahead of the reversed RE), with an equivalent
     # for Python
     ("x(?=[a-c]*(?<=c(?:a*b)*)d)", "x(?=[a-c]*c(?:a*b)*d)"),
+    # back references: exchanged with their captures in the reversed RE, or, in
+    # an optional or a repeated part, restated by lookbehinds
+    r"x(?=(?:a*b)*([a-c])\1)",
+    r"x(?!(?:a*b)*([a-c])\1)",
+    r"x(?=(?:a*b)*([a-c])\1*c)",
+    r"x(?=(?:a*b)*([a-c])([a-c])(?:\1|d)\2)",
     # anchored (the end of the line, in the regions between barriers reversed)
     "x(?=(?:a*b)*c$)",
     "x(?![a-d]*(?:ab|c)+$)",

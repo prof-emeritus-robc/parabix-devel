@@ -217,7 +217,8 @@ CC * resolveToCC(RE * r) {
     } else if (Capture * c = dyn_cast<Capture>(r)) {
         return resolveToCC(c->getCapturedRE());
     } else if (Reference * ref = dyn_cast<Reference>(r)) {
-        return resolveToCC(ref->getCapture());
+        // (A property reference matches other characters than its capture.)
+        return (ref->getReferencedProperty() == UCD::identity) ? resolveToCC(ref->getCapture()) : nullptr;
     }
     return nullptr;
 }
@@ -401,6 +402,10 @@ struct ReferenceFree : public RE_Validator {
     bool validateReference(const Reference * ref) override {
         return false;
     }
+    // (A property reference, \p{script=\1}, is resolved to its Reference.)
+    bool validatePropertyExpression(const PropertyExpression * pe) override {
+        return !isa_and_nonnull<Reference>(pe->getResolvedRE());
+    }
 };
 
 bool hasReference(const RE * r) {
@@ -423,8 +428,10 @@ struct PropertyReferenceFree : public RE_Validator {
     PropertyReferenceFree() : RE_Validator("PropertyReferenceFree") {}
 
     bool validateReference(const Reference * ref) override {
-        UCD::property_t p = ref->getReferencedProperty();
-        return p != UCD::identity;
+        return ref->getReferencedProperty() == UCD::identity;
+    }
+    bool validatePropertyExpression(const PropertyExpression * pe) override {
+        return !isa_and_nonnull<Reference>(pe->getResolvedRE());
     }
 };
 
@@ -744,7 +751,18 @@ unsigned grepOffset(const RE * re, bool indexedUTF8) {
     return offsetFrom(re, 1, indexedUTF8);
 }
 
+// Is the RE a back reference (named, perhaps), which does not match every
+// character of the class of its capture?
+static bool isReference(const RE * r) {
+    while (const Name * n = dyn_cast<Name>(r)) {
+        r = n->getDefinition();
+        if (r == nullptr) return false;
+    }
+    return isa<Reference>(r);
+}
+
 CC * resolveCharClass(RE * r) {
+    if (isReference(r)) return nullptr;
     if (CC * cc = resolveToCC(r)) return cc;
     if (const Any * a = dyn_cast<Any>(r)) {
         return makeCC(0, UCD::UNICODE_MAX, a->getAlphabet());

@@ -1431,7 +1431,7 @@ static RE_Mode determineMode(RE * re, const RE_ModeOptions & opts, std::string &
                                            "in a replacement, or the tool)");
     if (!validateFixedUTF8(re)) exclude("it has a class of characters of several UTF-8 lengths, a property, "
                                         "a name or `.`");
-    if (hasPropertyReference(re)) exclude("it has a property reference");
+    if (hasReference(re)) exclude("it has a back reference");
     // A CC of U+FFFD matches each maximal ill-formed subpart of the input, of
     // 1 to 3 code units.
     if (useFixedUTF8 && !opts.wellFormedInput && replacedUTF8Errors() && hasReplacementCharClass(re)) {
@@ -2672,14 +2672,14 @@ static LookaheadPlan planLookaheadDefinition(Name * n, const cc::Alphabet * leng
 //                characteristic subexpression (see filteredRepetition and
 //                planEnds);
 //   Reference:   a back reference to a capture of fixed length at a fixed
-//                distance (see processReferences);
+//                distance (see compileReference);
 //   Property, Boundary: a codepoint property (of length 1) or a boundary
 //                property (zero width), see compileProperty;
 //   Lookahead:   a lookahead of nonzero maximum length (see LookaheadPlan);
 //   Kernel:      the ends of the definition by one RE kernel: zero width, of
 //                fixed length (counted in characters in the UTF-8 indexed
 //                mode, see fixedCharacters) or end-indexed.
-// (The externals of Class, StringClass, FilteredRepetition and Reference are
+// (The externals of Class, StringClass and FilteredRepetition are
 // computed before they are read; if not, they are computed as by Kernel.)
 enum class ExternalStrategy {Client, Class, StringClass, FilteredRepetition, Reference, Property, Boundary, Lookahead,
                              Kernel};
@@ -2798,6 +2798,10 @@ void RE_PipelineBuilder::compileExternal(Name * n) {
                                           mCtxt.mIndexStream != nullptr);
     if ((ext.strategy == ExternalStrategy::Property) || (ext.strategy == ExternalStrategy::Boundary)) {
         compileProperty(cast<PropertyExpression>(defn));
+        return;
+    }
+    if (ext.strategy == ExternalStrategy::Reference) {
+        compileReference(n);
         return;
     }
     const bool lookahead = (ext.strategy == ExternalStrategy::Lookahead);
@@ -3832,7 +3836,6 @@ void RE_PipelineBuilder::matchSearchPipeline(RE * re, StreamSet * results) {
     }
     // A hand-built RE_CompilerContext: the RE is compiled as given.
     mRE = applyModePasses(re, RE_Goal::MatchEnds);
-    mRE = processReferences(mRE);
     compileTestedEnds(results);
 }
 
@@ -3841,7 +3844,6 @@ void RE_PipelineBuilder::matchSearchPipeline(const PreparedRE & prepared, Stream
     RE * re = prepared.re;
     ensurePrepared(re);
     mRE = applyModePasses(re, RE_Goal::MatchEnds);
-    mRE = processReferences(mRE);
     compileTestedEnds(results);
 }
 
@@ -3953,7 +3955,6 @@ void RE_PipelineBuilder::matchSpanPipeline(const PreparedRE & prepared, StreamSe
     }
     ensurePrepared(re);
     mRE = applyModePasses(re, RE_Goal::MatchSpans);
-    mRE = processReferences(mRE);
     prepareExternals(mRE);
     // The plan (see SpanPlan).  LengthClasses: a fixed-length RE, or an
     // alternation of fixed-length branches, grouped by length, as for icgrep's
@@ -5436,7 +5437,6 @@ void RE_PipelineBuilder::matchStartsPipeline(const PreparedRE & prepared, Stream
     }
     ensurePrepared(re);
     mRE = applyModePasses(re, RE_Goal::MatchStarts);
-    mRE = processReferences(mRE);
     std::vector<MatchStartsAlternative> plan;
     std::vector<UnsupportedStarts> unsupported;
     planMatchStarts(mRE, mCtxt.mLengthAlphabet, mCtxt.mCodeUnitAlphabet, mModeOptions.reversal, plan, unsupported);
@@ -7398,6 +7398,26 @@ static RE_Decision spanDecision(const SpanPlan & plan, const cc::Alphabet * code
 }
 
 namespace {
+// The back references of an RE, including those within the definitions of
+// its names, other than the names of the references compiled as externals,
+// and of the lookarounds matched by pipelines of their own, from the
+// references (by reversal, and forward for it).
+struct ReferenceGatherer final : public RE_Inspector {
+    ReferenceGatherer(const std::map<std::string, RE *> & compiled)
+    : RE_Inspector(NameProcessingMode::ProcessDefinition), mCompiled(compiled) {}
+    void inspectName(Name * n) override {
+        const std::string name = n->getFullName();
+        if (name.compare(0, ReversedLookaheadPrefix.size(), ReversedLookaheadPrefix) == 0) return;
+        if (name.compare(0, ForwardLookbehindPrefix.size(), ForwardLookbehindPrefix) == 0) return;
+        if (mCompiled.count(name) == 0) RE_Inspector::inspectName(n);
+    }
+    void inspectReference(Reference * r) override {
+        mReferences.push_back(r);
+    }
+    const std::map<std::string, RE *> & mCompiled;
+    std::vector<Reference *> mReferences;
+};
+
 // Why the starts of the matches of an RE (prepared with the MatchStarts goal)
 // cannot be found by reversal (see RE_PipelineBuilder::reversedStarts), or ""
 // if they can: as the ends of the matches of the reversed RE in the reversed
@@ -7411,6 +7431,17 @@ namespace {
 std::string reversalFailure(RE * re, const cc::Alphabet * codeUnitAlphabet) {
     if (codeUnitAlphabet != &cc::Unicode) return "it requires full Unicode indexing";
     if (getLengthRange(re, &cc::Unicode).first == 0) return "the RE can match the empty string";
+    // (Before the exchange of references and captures: in (?:(a)|b)\1, the
+    // reversed RE would have the capture that some matches do not have.)
+    if (hasReference(re)) {
+        const re::ReferenceInfo refInfo = re::buildReferenceInfo(re);
+        re::FixedReferenceTransformer FRT(refInfo, cc::Unicode);
+        ReferenceGatherer refs(FRT.mNameMap);
+        refs.inspectRE(FRT.transformRE(re));
+        if (!refs.mReferences.empty()) {
+            return "a back reference must be to a capture of fixed length at a fixed distance";
+        }
+    }
     std::vector<std::pair<Name *, Assertion *>> lookbehinds;
     RE * const named = nameForwardLookbehinds(re, lookbehinds);
     RE_ModeOptions opts;
@@ -7506,7 +7537,7 @@ RE * ForwardLookbehindNamer::transformAssertion(Assertion * a) {
         RE * const asserted = a->getAsserted();
         RE * const lookahead = makeAssertion(reverse(asserted), Assertion::Kind::LookAhead, a->getSense());
         if ((getLengthRange(asserted, &cc::Unicode).first > 0) && !hasEndAnchorAnywhere(asserted) &&
-            (mAll || !forwardFailures(lookahead, &cc::Unicode, &cc::Unicode).empty()) &&
+            (mAll || hasPropertyReference(asserted) || !forwardFailures(lookahead, &cc::Unicode, &cc::Unicode).empty()) &&
             forwardFailures(asserted, &cc::Unicode, &cc::Unicode).empty()) {
             const std::string name = ForwardLookbehindPrefix + kernel::Kernel::getStringHash(Printer_RE::PrintRE(a));
             const bool named = mNameMap.count(name) != 0;
@@ -7519,10 +7550,11 @@ RE * ForwardLookbehindNamer::transformAssertion(Assertion * a) {
 }
 
 // The RE with the lookbehinds matched forward named (see
-// ForwardLookbehindNamer), and these lookbehinds.
+// ForwardLookbehindNamer), and these lookbehinds: those of the references
+// restated for reversal among them.
 RE * nameForwardLookbehinds(RE * re, std::vector<std::pair<Name *, Assertion *>> & lookbehinds, bool all) {
     ForwardLookbehindNamer namer(all);
-    RE * const named = namer.transformRE(re);
+    RE * const named = namer.transformRE(restateReferencesForReversal(re));
     lookbehinds = std::move(namer.mLookbehinds);
     return named;
 }
@@ -7569,6 +7601,9 @@ struct ModeTransformation {
     // The decisions of the plan for the goal (see failures).
     std::vector<RE_Decision> mDecisions;
     std::vector<std::pair<Assertion *, std::string>> mLookaheadsNotReversed;
+    // The references named (see FixedReferenceTransformer).
+    std::map<std::string, RE *> mReferenceNames;
+    std::map<std::string, re::FixedReferenceTransformer::Compared> mReferences;
     UCD::PropertyExternalizer PE;
     // (CCs of U+FFFD are named too: they also match ill-formed input, unless the
     // input is well-formed, see applyModePasses.)
@@ -7598,6 +7633,16 @@ RE * ModeTransformation::transform(RE * re, RE_Goal goal) {
         mLookaheadsNotReversed = std::move(RLA.mNotReversed);
     }
     mNamed = re;
+    // References to captures of fixed length at a fixed distance are named, so
+    // that the passes and the strategies (those of the lookaheads that have
+    // them, too) take them as externals; the captures are then not needed.
+    if (hasReference(re)) {
+        const re::ReferenceInfo refInfo = re::buildReferenceInfo(re);
+        re::FixedReferenceTransformer FRT(refInfo, *mLengthAlphabet);
+        re = removeUnneededCaptures(FRT.transformRE(re));
+        mReferenceNames = std::move(FRT.mNameMap);
+        mReferences = std::move(FRT.mCompared);
+    }
     RE * xfrmedRE = expandPermutes(re);
     xfrmedRE = regular_expression_passes(xfrmedRE, mLengthAlphabet, goal);
     xfrmedRE = PE.transformRE(xfrmedRE);
@@ -7619,23 +7664,7 @@ RE * ModeTransformation::transform(RE * re, RE_Goal goal) {
     return xfrmedRE;
 }
 
-// The back references of an RE, including those within the definitions of
-// its names, other than the names of the references compiled as externals.
-struct ReferenceGatherer final : public RE_Inspector {
-    ReferenceGatherer(const std::map<std::string, RE *> & compiled)
-    : RE_Inspector(NameProcessingMode::ProcessDefinition), mCompiled(compiled) {}
-    void inspectName(Name * n) override {
-        if (mCompiled.count(n->getFullName()) == 0) RE_Inspector::inspectName(n);
-    }
-    void inspectReference(Reference * r) override {
-        mReferences.push_back(r);
-    }
-    const std::map<std::string, RE *> & mCompiled;
-    std::vector<Reference *> mReferences;
-};
-
 std::vector<PreconditionFailure> ModeTransformation::failures(RE * transformed, RE_Goal goal) {
-    // The transformations here only check the RE (processReferences applies them).
     QuietREPrinting quiet;
     std::vector<PreconditionFailure> failures;
     // The failures of the forward strategies for the starts of the matches:
@@ -7658,13 +7687,10 @@ std::vector<PreconditionFailure> ModeTransformation::failures(RE * transformed, 
             }
         }
     }
-    // Back references (see RE_PipelineBuilder::processReferences): those to a
+    // Back references (see RE_PipelineBuilder::compileReference): those to a
     // capture of fixed length at a fixed distance are compiled as externals,
     // for enumerated and codepoint properties; others are not supported.
-    re::ReferenceInfo refInfo = re::buildReferenceInfo(transformed);
-    re::FixedReferenceTransformer FRT(refInfo, *mLengthAlphabet);
-    RE * const fixedRefs = FRT.transformRE(transformed);
-    for (const auto & m : FRT.mNameMap) {
+    for (const auto & m : mReferenceNames) {
         re::Reference * ref = cast<re::Reference>(m.second);
         UCD::PropertyObject * propObj = UCD::getPropertyObject(ref->getReferencedProperty());
         if (!isa<UCD::EnumeratedPropertyObject>(propObj) && !isa<UCD::CodePointPropertyObject>(propObj)) {
@@ -7672,8 +7698,8 @@ std::vector<PreconditionFailure> ModeTransformation::failures(RE * transformed, 
                                "a property reference must be to an enumerated or codepoint property"});
         }
     }
-    ReferenceGatherer refs(FRT.mNameMap);
-    refs.inspectRE(fixedRefs);
+    ReferenceGatherer refs(mReferenceNames);
+    refs.inspectRE(transformed);
     for (Reference * r : refs.mReferences) {
         failures.push_back(PreconditionFailure{goal, r,
                            "a back reference must be to a capture of fixed length at a fixed distance"});
@@ -7683,7 +7709,7 @@ std::vector<PreconditionFailure> ModeTransformation::failures(RE * transformed, 
     if ((goal == RE_Goal::MatchStarts) || (goal == RE_Goal::SearchReplace)) {
         std::vector<MatchStartsAlternative> plan;
         std::vector<UnsupportedStarts> unsupported;
-        planMatchStarts(fixedRefs, mLengthAlphabet, mCodeUnitAlphabet, mAllowReversal, plan, unsupported);
+        planMatchStarts(transformed, mLengthAlphabet, mCodeUnitAlphabet, mAllowReversal, plan, unsupported);
         mDecisions = startsDecisions(plan, unsupported, mCodeUnitAlphabet, indexingAlphabetOf(mLengthAlphabet, mCodeUnitAlphabet));
         for (const UnsupportedStarts & u : unsupported) {
             std::string reason = "no strategy for the starts of the matches: not ";
@@ -7694,8 +7720,8 @@ std::vector<PreconditionFailure> ModeTransformation::failures(RE * transformed, 
     // The spans of the matches (see RE_PipelineBuilder::matchSpanPipeline), of
     // the RE as factored for them.
     if (goal == RE_Goal::MatchSpans) {
-        RE * const unnamed = StringClassRepSubstitution(SCnamer.mStrings).transformRE(fixedRefs);
-        const SpanPlan plan = planMatchSpans(fixedRefs, unnamed, mLengthAlphabet, mCodeUnitAlphabet, mAllowReversal);
+        RE * const unnamed = StringClassRepSubstitution(SCnamer.mStrings).transformRE(transformed);
+        const SpanPlan plan = planMatchSpans(transformed, unnamed, mLengthAlphabet, mCodeUnitAlphabet, mAllowReversal);
         mDecisions = {spanDecision(plan, mCodeUnitAlphabet, indexingAlphabetOf(mLengthAlphabet, mCodeUnitAlphabet))};
         if (!mPartialSpans) {
             std::vector<std::pair<RE *, std::string>> partial;
@@ -7704,10 +7730,10 @@ std::vector<PreconditionFailure> ModeTransformation::failures(RE * transformed, 
         }
     }
     if (goal == RE_Goal::MatchEnds) {
-        mDecisions = {endsDecision(planEnds(fixedRefs, mCodeUnitAlphabet), mCodeUnitAlphabet,
+        mDecisions = {endsDecision(planEnds(transformed, mCodeUnitAlphabet), mCodeUnitAlphabet,
                                    indexingAlphabetOf(mLengthAlphabet, mCodeUnitAlphabet))};
     } else if (goal == RE_Goal::SearchReplace) {
-        mDecisions.push_back(endsDecision(planEnds(fixedRefs, mCodeUnitAlphabet), mCodeUnitAlphabet,
+        mDecisions.push_back(endsDecision(planEnds(transformed, mCodeUnitAlphabet), mCodeUnitAlphabet,
                                           indexingAlphabetOf(mLengthAlphabet, mCodeUnitAlphabet)));
     }
     if (!forward.empty() && (goal == RE_Goal::MatchStarts) && mAllowReversal && mAcceptStartsByReversal) {
@@ -9462,7 +9488,6 @@ RE_PipelineBuilder::SelectedMatches RE_PipelineBuilder::selectMatches(const Prep
     RE * re = sr.search.re;
     ensurePrepared(re);
     mRE = applyModePasses(re, RE_Goal::SearchReplace);
-    mRE = processReferences(mRE);
     prepareExternals(mRE);
     // The starts of the matches, and their ends (last positions).
     std::vector<MatchStartsAlternative> plan;
@@ -10207,6 +10232,7 @@ RE * RE_PipelineBuilder::applyModePasses(RE * re, RE_Goal goal) {
     M.mPartialSpans = mModeOptions.partialSpans;
     RE * const xfrmedRE = M.transform(re, goal);
     mNamedRE = M.mNamed;
+    mReferences.insert(M.mReferences.begin(), M.mReferences.end());
     const std::vector<PreconditionFailure> failures = M.failures(xfrmedRE, goal);
     if (!failures.empty()) {
         llvm::report_fatal_error(llvm::StringRef("Regular expression engine preconditions not met:\n") +
@@ -10246,48 +10272,36 @@ RE * RE_PipelineBuilder::applyModePasses(RE * re, RE_Goal goal) {
     return xfrmedRE;
 }
 
-RE * RE_PipelineBuilder::processReferences(RE * re) {
-    re::ReferenceInfo mRefInfo = re::buildReferenceInfo(re);
-    if (!mRefInfo.twixtREs.empty()) {
-        if (mCtxt.mMultiplexed) {
-            llvm::report_fatal_error("RE_PipelineBuilder: references compare codepoints, not with a multiplexed basis");
-        }
-        re::FixedReferenceTransformer FRT(mRefInfo, *mCtxt.mLengthAlphabet);
-        RE * xfrmed = FRT.transformRE(re);
-        for (auto m : FRT.mNameMap) {
-            auto name = m.first;
-            re::Reference * ref = cast<re::Reference>(m.second);
-            UCD::property_t p = ref->getReferencedProperty();
-            std::string instanceName = ref->getInstanceName();
-            unsigned captureLen = static_cast<unsigned>(getLengthRange(ref->getCapture(), mCtxt.mLengthAlphabet).first);
-            auto mapping = mRefInfo.twixtREs.find(instanceName);
-            auto twixtLen = getLengthRange(mapping->second, mCtxt.mLengthAlphabet).first;
-            auto dist = captureLen + twixtLen;
-            UCD::PropertyObject * propObj = UCD::getPropertyObject(p);
-            if (auto * obj = dyn_cast<UCD::EnumeratedPropertyObject>(propObj)) {
-                std::string extName = UCD::getPropertyFullName(p) + "_basis";
-                std::vector<UCD::UnicodeSet> & bases = obj->GetEnumerationBasisSets();
-                std::vector<re::CC *> ccs;
-                for (auto & b : bases) ccs.push_back(makeCC(b, &cc::Unicode));
-                StreamSet * propertyBasis = mPB.CreateStreamSet(ccs.size());
-                mPB.CreateKernelFamilyCall<CharClassesKernel>(ccs, mCtxt.mCodeUnitStream, propertyBasis);
-                StreamSet * distStrm = mPB.CreateStreamSet(1);
-                mPB.CreateKernelCall<FixedDistanceMatchesKernel>(dist, captureLen, propertyBasis, distStrm);
-                addExternal(name, ExternalStream{ExternalStreamKind::FixedLength, 0u, {1, 1}, distStrm});
-            } else if (isa<UCD::CodePointPropertyObject>(propObj)) {
-                // Identity or other codepoint properties
-                StreamSet * distStrm = mPB.CreateStreamSet(1);
-                mPB.CreateKernelCall<CodePointMatchKernel>(p, dist, captureLen, mCtxt.mCodeUnitStream, distStrm);
-                addExternal(name, ExternalStream{ExternalStreamKind::FixedLength, 0u, {captureLen, captureLen}, distStrm});
-            } else {
-                llvm::report_fatal_error("Property reference must be an enumerated or codepoint property.");
-            }
-        }
-        return xfrmed;
+void RE_PipelineBuilder::compileReference(Name * n) {
+    if (mCtxt.mMultiplexed) {
+        llvm::report_fatal_error("RE_PipelineBuilder: references compare codepoints, not with a multiplexed basis");
     }
-    return re;
+    const std::string name = n->getFullName();
+    const auto f = mReferences.find(name);
+    if (f == mReferences.end()) {
+        llvm::report_fatal_error("RE_PipelineBuilder: a reference that was not named by the mode passes: " + llvm::StringRef(name));
+    }
+    const UCD::property_t p = f->second.property;
+    const unsigned dist = f->second.distance;
+    const unsigned captureLen = f->second.length;
+    UCD::PropertyObject * propObj = UCD::getPropertyObject(p);
+    StreamSet * distStrm = mPB.CreateStreamSet(1);
+    if (auto * obj = dyn_cast<UCD::EnumeratedPropertyObject>(propObj)) {
+        std::vector<UCD::UnicodeSet> & bases = obj->GetEnumerationBasisSets();
+        std::vector<re::CC *> ccs;
+        for (auto & b : bases) ccs.push_back(makeCC(b, &cc::Unicode));
+        StreamSet * propertyBasis = mPB.CreateStreamSet(ccs.size());
+        mPB.CreateKernelFamilyCall<CharClassesKernel>(ccs, mCtxt.mCodeUnitStream, propertyBasis);
+        mPB.CreateKernelCall<FixedDistanceMatchesKernel>(dist, captureLen, propertyBasis, distStrm);
+        addExternal(name, ExternalStream{ExternalStreamKind::FixedLength, 0u, {1, 1}, distStrm});
+    } else if (isa<UCD::CodePointPropertyObject>(propObj)) {
+        // Identity or other codepoint properties
+        mPB.CreateKernelCall<CodePointMatchKernel>(p, dist, captureLen, mCtxt.mCodeUnitStream, distStrm);
+        addExternal(name, ExternalStream{ExternalStreamKind::FixedLength, 0u, {captureLen, captureLen}, distStrm});
+    } else {
+        llvm::report_fatal_error("Property reference must be an enumerated or codepoint property.");
+    }
 }
-
 
 void UnicodePropertyLogic(PipelineBuilder & P, PropertyExpression * pe,
                           StreamSet * BasisBits, StreamSet * PropertyStream) {

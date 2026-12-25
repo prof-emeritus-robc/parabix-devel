@@ -46,7 +46,7 @@ Older tool-specific names remain as aliases, so that existing scripts keep worki
 | `-fill-run-gaps=N` | 0 | add gaps of at most N unchanged bytes between work regions to the work |
 | `-NoFocus` | off | transform the whole text |
 | `-focus-layers=` | none | a pipeline phase boundary after the given stages (`focus`, `filter`, `placement`, `transform`) |
-| `-focus-flush-MiB=N` | 1 for `nfc`, otherwise 0 (off) | flush the focused stream with ballast at most once per N MiB of source after sparse work (§6); `-focus-flush-MiB=4` is an interval of 4 × 2^20 = 4194304 bytes |
+| `-focus-flush-MiB=N` | 1 for `nfc` and xlit's Any-NFC, otherwise 0 (off) | flush the focused stream with ballast at most once per N MiB of source after sparse work (§6); `-focus-flush-MiB=4` is an interval of 4 × 2^20 = 4194304 bytes |
 
 Aliases: nfd's `-ByteMerging`, `-ByteReplace`, `-RunFilter`, `-RunMerge`,
 `-RunReplace`; nfc's `-ByteFiltering` (`-focus-filter=byte`) and `-UseLayers`
@@ -449,7 +449,7 @@ Two other approaches were rejected without a prototype:
 ### Flushing a sparse focused stage: `-focus-flush-MiB`
 
 The stride cap spreads the drain but does not remove the hold-back.
-`-focus-flush-MiB=N` (by default 1 for the `nfc` tool, off elsewhere) removes most of it for NFD and NFC by
+`-focus-flush-MiB=N` (by default 1 for the `nfc` tool and xlit's Any-NFC, off elsewhere) removes most of it for NFD and NFC by
 completing the focused stages' strides with *ballast*, text that goes through the
 transform and is then dropped.
 
@@ -528,8 +528,24 @@ off (best of 5 for nfc, 3 for nfd):
 
 So the `nfc` tool flushes by default, once per MiB (as fast as once per 4 MiB, with
 less memory); `-focus-flush-MiB=0` turns it off. It stays off for nfd, which would
-first need a cheaper placement of the work over the focused stream, and for xlit's
-normal forms, where it has not been measured.
+first need a cheaper placement of the work over the focused stream.
+
+xlit's normal forms, measured the same way (1 MiB against off, best of 5; identical
+outputs):
+
+| form | text | 1 thread | 4 threads | peak footprint |
+|---|---|---|---|---|
+| Any-NFC | Chinese, Japanese, Korean, German | 2–4% faster | 4–6% faster | 244–289 → 59–119 MB |
+| Any-NFC | Arabic | 6% slower | 4% slower | 53–57 → 43–49 MB |
+| Any-NFKC | Chinese | 2% faster | 3% faster | 231–269 → 65–68 MB |
+| Any-NFKC | Japanese, Korean, German, Arabic | 2–4% slower | 3–4% slower | little change |
+| Any-NFD | Chinese, Japanese, German, Arabic | 6–8% slower | 4–7% slower | little or no gain |
+| Any-NFD | Korean | 23% slower | 22% slower | no gain |
+
+So xlit flushes by default for Any-NFC given as the whole transform, and not for the
+other forms or for NFC within a rule transform (Any-Accents on German: 5–8% slower;
+on Chinese the time is unchanged, with much less memory). Of Any-NFKC only the NFC
+stage can flush; Any-NFKD, Any-FCC and Any-FCD do not flush at all.
 
 The flush applies to `FocusedTransform::build` for NFD and NFC; NFKD and the
 masked routes (`NFD_Masked`, `NFC_Masked`) do not flush.

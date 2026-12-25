@@ -63,7 +63,7 @@ static cl::list<FocusStage> FocusLayersOption("focus-layers", cl::CommaSeparated
 
 static cl::opt<unsigned> FocusFlushMiBOption("focus-flush-MiB", cl::init(0),
     cl::desc("Flush the focused stream with ballast at most once per this many MiB of source after sparse work "
-             "(0: off; default: 1 for nfc, otherwise 0; doc/normalization.md, section 6)"),
+             "(0: off; default: 1 for nfc and xlit's Any-NFC, otherwise 0; doc/normalization.md, section 6)"),
     cl::value_desc("MiB"), cl::cat(FocusOptionCategory));
 
 static cl::opt<unsigned> FocusFlushThresholdOption("focus-flush-threshold", cl::init(65536),

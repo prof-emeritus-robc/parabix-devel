@@ -736,8 +736,8 @@ static void pairBytes(PipelineBuilder & P, StreamSet * text, StreamSet * bytes) 
 
 //  The focused-transform options (-focus-filter, -reintegrate, ...) for the
 //  normalization forms.
-static FocusOptions NormalizationFocusOptions() {
-    return FocusOptions::fromCommandLine();
+static FocusOptions NormalizationFocusOptions(const unsigned defaultFlushMiB = 0) {
+    return FocusOptions::fromCommandLine(defaultFlushMiB);
 }
 
 //  NFD and NFKD, focused, as in the nfd and nfkd tools.
@@ -749,9 +749,10 @@ static StreamSet * NFKD_Bytes(PipelineBuilder & P, NFD_PipelineBuilder & NFD_bui
     return NFKD_FocusedTransform(NFD_builder, NormalizationFocusOptions()).build(P, ByteStream, BasisBits);
 }
 
-//  NFC, focused, as in the nfc tool.
+//  NFC, focused, as in the nfc tool, with the flush on by default (it is off for
+//  the other forms and within rule transforms: doc/normalization.md, section 6).
 static StreamSet * NFC_Bytes(PipelineBuilder & P, StreamSet * ByteStream, StreamSet * BasisBits) {
-    return NFC_FocusedTransform(NormalizationFocusOptions()).build(P, ByteStream, BasisBits);
+    return NFC_FocusedTransform(NormalizationFocusOptions(1)).build(P, ByteStream, BasisBits);
 }
 
 //  Full case mapping by a string override property (lc, uc or tc), as in

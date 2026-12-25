@@ -1726,8 +1726,8 @@ Implementations of the filter and reintegration stages of focused transforms.
   --focus-flush-chars=<uint>  - The characters of ballast of each flush (at least the stride of the
                                 focused stages and their lookahead; default: 2560)
   --focus-flush-MiB=<MiB>     - Flush the focused stream with ballast at most once per this many MiB
-                                of source after sparse work (0: off; default: 1 for nfc, otherwise 0;
-                                doc/normalization.md, section 6)
+                                of source after sparse work (0: off; default: 1 for nfc and xlit's
+                                Any-NFC, otherwise 0; doc/normalization.md, section 6)
   --focus-flush-threshold=<uint> - Flush only after an interval with fewer work bytes than this
                                 (default: 65536)
   --focus-layers=<value>      - Place a pipeline phase boundary after each of the given stages:

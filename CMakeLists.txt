@@ -1202,7 +1202,7 @@ add_test(
   COMMAND python3 u32u8_test.py "${BIN_DIR}/u32u8")
 
 # A few critical combinations of nfd/nfc/nfkd with pipeline and focus modes,
-# kept under one second; `make nfd_test`/`make nfc_test` run the fuller tests.
+# about 3 seconds with a warm object cache; `make nfd_test`/`make nfc_test` run the fuller tests.
 add_test(
   NAME normalization_test
   WORKING_DIRECTORY ${QA_DIR}

@@ -26,8 +26,8 @@
 #    The text, from focus/focus_modes_test.py (which runs every focus mode), uses
 #    only characters whose normalization is stable across Unicode versions.
 #  - flush: a generated text of over 3 MiB with sparse work, so that the focused
-#    stream is flushed with ballast (-focus-flush-MiB, by default 1 for nfc), in
-#    several focus modes, checked against unicodedata.normalize.
+#    stream is flushed with ballast (-focus-flush-MiB, by default 1 for nfc
+#    and xlit's Any-NFC), in several focus modes, checked against unicodedata.normalize.
 #
 # The fuller tests remain available to run by hand: `make nfd_test`, `make nfc_test`
 # and focus/focus_modes_test.py.
@@ -85,6 +85,8 @@ FLUSH_CASES = [
     ('nfc', ['-focus-filter=byte', '-reintegrate=byte-replace', '-unmodified-filter=byte']),
     ('nfc', ['-reintegrate=byte-spread', '-fill-run-gaps=3', '-focus-layers=filter,transform']),
     ('nfd', ['-focus-flush-MiB=1'] + FOCUS_COMMON),
+    ('xlit', ['Any-NFC', '--thread-num=4']),
+    ('xlit', ['Any-NFC'] + FOCUS_COMMON),
 ]
 
 
@@ -110,7 +112,7 @@ def flush_text():
     return ''.join(parts)
 
 
-FORM = {'nfd': 'NFD', 'nfc': 'NFC', 'nfkd': 'NFKD'}
+FORM = {'nfd': 'NFD', 'nfc': 'NFC', 'nfkd': 'NFKD', 'xlit': 'NFC'}
 
 # (--mask ranges, the characters of the set): everything but the marks of
 # class 220 (U+0316..U+0333), or but the Latin capitals.

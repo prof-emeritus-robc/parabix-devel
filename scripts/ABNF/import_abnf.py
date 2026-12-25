@@ -24,6 +24,16 @@
 #  comment begins prose (a note, a paragraph between groups of rules), which
 #  is removed up to the next rule.  Runs of blank lines become one.
 #
+#  Extraction from the v3 XML RFC (https://www.rfc-editor.org/rfc/rfcN.xml),
+#  for an RFC whose line of sources.txt gives the word xml in place of
+#  headings, optionally followed by headings to restrict it to those sections:
+#  the <sourcecode type="abnf"> (and <artwork type="abnf">) blocks, as
+#  abnf_xml.py's header comment says.  scripts/ABNF/scan_xml_abnf.py finds the
+#  RFCs whose v3 XML holds ABNF and adds them to sources.txt.
+#
+#  With $ABNF_CACHE set to a directory, the RFCs are read from it, and those
+#  not there yet are fetched into it (as scan_xml_abnf.py --cache does).
+#
 #  Licence (third_party/ietf-abnf/LICENSE.md, written from LICENSE below):
 #  each RFC is subject to the copyright policy in force when it was published.
 #  The script finds it from the RFC's date and copyright statement, and begins
@@ -60,7 +70,11 @@ import re
 import shlex
 import subprocess
 import sys
+import time
 import urllib.request
+
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+import abnf_xml
 
 DEST = 'third_party/ietf-abnf'
 URL = 'https://www.rfc-editor.org/rfc/rfc{}.txt'
@@ -92,9 +106,50 @@ def read_sources():
     return sources
 
 
+USER_AGENT = 'parabix-abnf-import/1.0 (+https://github.com/prof-emeritus-robc/parabix-devel)'
+
+
+def fetch_url(url, cache=None, delay=1.0):
+    """The bytes of url, from the cache directory if it is there (fetched
+    into it if not), waiting delay seconds after each fetch."""
+    if cache is None:
+        cache = os.environ.get('ABNF_CACHE')
+    path = os.path.join(cache, url.rsplit('/', 1)[-1]) if cache else None
+    if path and os.path.exists(path):
+        with open(path, 'rb') as f:
+            return f.read()
+    request = urllib.request.Request(url, headers={'User-Agent': USER_AGENT})
+    with urllib.request.urlopen(request, timeout=60) as response:
+        data = response.read()
+    if path:
+        os.makedirs(cache, exist_ok=True)
+        with open(path + '.part', 'wb') as f:
+            f.write(data)
+        os.replace(path + '.part', path)
+    time.sleep(delay)
+    return data
+
+
 def fetch(number):
-    with urllib.request.urlopen(URL.format(number)) as response:
-        return response.read().decode('utf-8')
+    return fetch_url(URL.format(number)).decode('utf-8')
+
+
+def tlp5_notice(year, number):
+    """The notice of a file extracted from an RFC under the Trust Legal
+    Provisions 5.0: the legend of Section 6.d and the attribution of 4.d."""
+    return [f'; Copyright (c) {year} IETF Trust and the persons identified as authors of',
+            '; the code.  All rights reserved.',
+            ';',
+            '; Redistribution and use in source and binary forms, with or without',
+            '; modification, is permitted pursuant to, and subject to the license terms',
+            '; contained in, the Revised BSD License set forth in Section 4.c of the IETF',
+            "; Trust's Legal Provisions Relating to IETF Documents",
+            '; (https://trustee.ietf.org/license-info).',
+            ';',
+            f'; This code was derived from IETF RFC {number}.  Please reproduce this note if',
+            '; possible.',
+            '; (The legend of Section 6.d and the attribution of Section 4.d of the Trust',
+            '; Legal Provisions 5.0; see LICENSE.md.)']
 
 
 MONTHS = ['January', 'February', 'March', 'April', 'May', 'June', 'July',
@@ -133,19 +188,7 @@ def copyright_terms(text, number):
         pre5378 = re.search(r'This document may contain material from IETF Documents or IETF\s+'
                             r'Contributions published or made publicly available before November\s+10, 2008',
                             text) is not None
-        notice = [f'; Copyright (c) {year} IETF Trust and the persons identified as authors of',
-                  '; the code.  All rights reserved.',
-                  ';',
-                  '; Redistribution and use in source and binary forms, with or without',
-                  '; modification, is permitted pursuant to, and subject to the license terms',
-                  '; contained in, the Revised BSD License set forth in Section 4.c of the IETF',
-                  "; Trust's Legal Provisions Relating to IETF Documents",
-                  '; (https://trustee.ietf.org/license-info).',
-                  ';',
-                  f'; This code was derived from IETF RFC {number}.  Please reproduce this note if',
-                  '; possible.',
-                  '; (The legend of Section 6.d and the attribution of Section 4.d of the Trust',
-                  '; Legal Provisions 5.0; see LICENSE.md.)']
+        notice = tlp5_notice(year, number)
         return {'published': published[2], 'statement': f'Copyright (c) {year} IETF Trust and the authors',
                 'policy': 'Trust Legal Provisions 5.0' + (' (pre-5378 material disclaimer)' if pre5378 else ''),
                 'notice': notice}
@@ -232,7 +275,8 @@ def extract_section(text, heading, number):
 LICENSE = '''# Licence of the ABNF extracted from RFCs
 
 The files `rfcNNNN.abnf` of this directory are extracts of RFCs: their ABNF,
-with page breaks, prose and indentation removed (`scripts/ABNF/import_abnf.py`).
+with page breaks, prose and indentation removed, or their ABNF blocks
+(`scripts/ABNF/import_abnf.py`).
 Parabix's own licence (OSL-3.0) does not apply to them: their terms are those
 of the IETF for code included in its documents, as below.  This file records
 the basis on which they are distributed, with its sources; it is not legal
@@ -344,9 +388,13 @@ at one that does, on its first page.
 UPSTREAM = '''# ABNF imported from RFCs
 
 This directory holds the ABNF of RFCs, extracted from the plain-text RFCs of
-the RFC Editor by `scripts/ABNF/import_abnf.py` (whose header comment says
-how), one file per RFC: `rfcNNNN.abnf`.  The RFCs and their sections are those
-of `scripts/ABNF/sources.txt`.  Their licence: `LICENSE.md`.
+the RFC Editor, or from their v3 XML (Sections `XML`: the
+`<sourcecode type="abnf">` blocks, `scripts/ABNF/abnf_xml.py`), by
+`scripts/ABNF/import_abnf.py` (whose header comment says how), one file per
+RFC: `rfcNNNN.abnf`.  The RFCs and their sections are those of
+`scripts/ABNF/sources.txt`; `scripts/ABNF/xml-scan.tsv` records the v3 XML
+RFCs scanned for ABNF (`scripts/ABNF/scan_xml_abnf.py`).  Their licence:
+`LICENSE.md`.
 
 | File | RFC | Sections | Source | SHA-256 of the source | Retrieved |
 |---|---|---|---|---|---|
@@ -444,18 +492,32 @@ def main():
     rows = read_rows(upstream)
     licence_rows = read_rows(licence)
     for n in numbers:
-        text = fetch(n)
-        sha = hashlib.sha256(text.encode('utf-8')).hexdigest()
-        terms = copyright_terms(text, n)
-        out = terms['notice'] + ['']
-        for heading in sources[n]:
-            out.append(f'; RFC {n}, section {heading}')
-            out.extend(extract_section(text, heading, n))
-            out.append('')
+        if sources[n][:1] == ['xml']:
+            url = abnf_xml.URL.format(n)
+            data = fetch_url(url)
+            sha = hashlib.sha256(data).hexdigest()
+            try:
+                root = abnf_xml.parse(data)
+                terms = abnf_xml.copyright_terms(root, n, tlp5_notice)
+                abnf, _ = abnf_xml.extract(root, n, sources[n][1:])
+            except abnf_xml.ExtractError as e:
+                sys.exit(f'error: RFC {n}: {e}')
+            out = terms['notice'] + [''] + abnf + ['']
+            sections = 'XML' + ''.join(f' `{h}`' for h in sources[n][1:])
+        else:
+            url = URL.format(n)
+            text = fetch(n)
+            sha = hashlib.sha256(text.encode('utf-8')).hexdigest()
+            terms = copyright_terms(text, n)
+            out = terms['notice'] + ['']
+            for heading in sources[n]:
+                out.append(f'; RFC {n}, section {heading}')
+                out.extend(extract_section(text, heading, n))
+                out.append('')
+            sections = ' '.join(f'`{h}`' for h in sources[n])
         with open(os.path.join(dest, f'rfc{n}.abnf'), 'w') as f:
             f.write('\n'.join(out))
-        sections = ' '.join(f'`{h}`' for h in sources[n])
-        rows[n] = f'| `rfc{n}.abnf` | {n} | {sections} | {URL.format(n)} | `{sha[:16]}` | {today} |'
+        rows[n] = f'| `rfc{n}.abnf` | {n} | {sections} | {url} | `{sha[:16]}` | {today} |'
         licence_rows[n] = (f'| `rfc{n}.abnf` | {n} | {terms["published"]} | {terms["statement"]} | '
                            f'{terms["policy"]} |')
     with open(upstream, 'w') as f:
@@ -463,7 +525,12 @@ def main():
     with open(licence, 'w') as f:
         f.write(LICENSE.format(rows='\n'.join(licence_rows[k] for k in sorted(licence_rows, key=int))))
     subprocess.run(['git', '-C', wt, 'add', '--', DEST], check=True)
-    message = 'Import IETF ABNF: ' + ', '.join(f'RFC {n} ({" ".join(sources[n])})' for n in numbers)
+    def described(n):
+        return 'XML' + ''.join(' ' + h for h in sources[n][1:]) if sources[n][:1] == ['xml'] else ' '.join(sources[n])
+    message = 'Import IETF ABNF: ' + ', '.join(f'RFC {n} ({described(n)})' for n in numbers)
+    if len(message) > 200:
+        message = (f'Import IETF ABNF: {len(numbers)} RFCs\n\n' +
+                   '\n'.join(f'RFC {n} ({described(n)})' for n in numbers))
     subprocess.run(['git', '-C', wt, 'commit', '-q', '-m', message], check=True)
     print(message)
 

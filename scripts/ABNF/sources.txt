@@ -1,7 +1,10 @@
 # The ABNF imported into third_party/ietf-abnf by scripts/ABNF/import_abnf.py:
 # an RFC number, then the headings of its sections holding the ABNF, as they
 # begin the heading line of the RFC text.  A line that begins with white space
-# continues the headings of the line before.
+# continues the headings of the line before.  The word xml in place of the
+# headings takes the ABNF of the RFC's v3 XML (its <sourcecode type="abnf">
+# blocks, scripts/ABNF/abnf_xml.py): all of it, or that of the sections whose
+# headings follow the word; scripts/ABNF/scan_xml_abnf.py adds those lines.
 3986    "Appendix A."
 5234    "4." "B.1."
 3629    "4."

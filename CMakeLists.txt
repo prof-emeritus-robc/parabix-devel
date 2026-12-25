@@ -871,6 +871,12 @@ add_test(
   COMMAND ${BIN_DIR}/abnf_re --rule=RFC3986:host RFC5322)
 set_tests_properties(abnf_re_rule_grammar_test PROPERTIES WILL_FAIL TRUE)
 
+# The extraction of ABNF from v3 XML RFCs (scripts/ABNF/abnf_xml.py), its
+# grammars parsed by abnf_re.
+add_test(
+  NAME abnf_xml_extract_test
+  COMMAND python3 -I ${PROJECT_SOURCE_DIR}/scripts/ABNF/test_abnf_xml.py --abnf-re ${BIN_DIR}/abnf_re)
+
 add_test(
   NAME xlit_engine_test
   WORKING_DIRECTORY ${QA_DIR}

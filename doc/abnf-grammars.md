@@ -28,7 +28,7 @@ errata (local fixes, §1.2) and from later RFCs, which have their own numbers.
 
 | File | Written by | Content |
 |---|---|---|
-| `rfcNNNN.abnf` | `scripts/ABNF/import_abnf.py` | the ABNF of RFC NNNN, extracted from its plain-text form, with the notice its licence requires |
+| `rfcNNNN.abnf` | `scripts/ABNF/import_abnf.py` | the ABNF of RFC NNNN, extracted from its plain-text form or its v3 XML, with the notice its licence requires |
 | `UPSTREAM.md` | the import script | for each file: its RFC, sections, source, SHA-256 of the source, date of retrieval; the branches and their guards |
 | `LICENSE.md` | the import script | the licence of the extracts (§1.3) |
 | `rfcNNNN.manifest` | the development branches | what the RFC states in prose and the extract cannot carry (§1.4) |
@@ -69,13 +69,35 @@ The data is kept as the CLDR data is (CLAUDE.md, LDML transform rules):
   keep everything but imports off `abnf-upstream`. The ruleset is disabled
   for the push of an import only (`UPSTREAM.md`, Updating).
 
-Extraction (the script's header comment): a section runs from its heading to
+Extraction from the plain text (the script's header comment): a section runs from its heading to
 the next heading in column 0, without page headers, footers and form feeds.
 The ABNF begins at the first line that begins a rule; lines indented less are
 prose; the rest is dedented. A rule continues on lines that begin with white
 space (RFC 5234 §3.1), so a dedented line in column 0 that neither begins a
 rule nor is a comment begins prose (RFC 3629's closing note, the paragraphs
 between groups of rules of RFC 3987), removed up to the next rule.
+
+Extraction from the v3 XML (RFC 7991; the RFC Editor publishes the prepared
+XML of every RFC it published in that format, from RFC 8650, as
+`rfcNNNN.xml`), for an RFC whose line of `sources.txt` says `xml`
+(`scripts/ABNF/abnf_xml.py`, whose header comment says how): the XML marks
+its code, so no headings are needed. The ABNF is the text of its
+`<sourcecode type="abnf">` blocks (and `<artwork type="abnf">`), entities and
+CDATA resolved by the XML parser, each block dedented, after a comment naming
+its section (`; RFC 8941, section 3.1.`); `xml "3."` takes only section 3 and
+its subsections. RFCs repeat rules (where they are discussed, and in a
+collected appendix), and the parser rejects a rule defined twice with `=`:
+when one section defines every rule (RFC 9110's Appendix A), only it is
+taken; otherwise a rule defined again is left out, as a comment saying so,
+with its other definition kept as comments when it differs.
+
+`scripts/ABNF/scan_xml_abnf.py` finds the RFCs to import: those of the RFC
+Editor's index with v3 XML, fetched once each (with a pause, and kept in a
+cache directory that the import can read, `$ABNF_CACHE`), each checked for
+ABNF, for its terms and (with `--abnf-re`) for loading with `abnf_re`. It
+records each RFC's outcome in `scripts/ABNF/xml-scan.tsv` (ABNF, no ABNF,
+not v3, refused, error; the rules, the repeats left out, and whether the
+grammar loads) and adds the RFCs with ABNF to `sources.txt` as `NNNN xml`.
 
 ### 1.3 Licence
 
@@ -285,6 +307,10 @@ Tests:
   was checked by hand, against GNU grep in the C locale.
 - The examples of pxre.md §7.5 (ctest `regex_doc_test`), errors
   included.
+- `scripts/ABNF/test_abnf_xml.py` (ctest `abnf_xml_extract_test`): the
+  extraction from v3 XML (sections, entities and CDATA, `<artwork>`,
+  collected appendices, repeated rules, terms, the index of the scan), and a
+  grammar so extracted parsed by `abnf_re`.
 
 The results were checked against GNU grep's PCRE mode with the patterns
 `abnf_re --inline` prints.
@@ -325,8 +351,9 @@ dominates: nested comments.
   printing in byte mode) would fix it.
 - **Ill-formed UTF-8 in greptest**: a binary data file (or an escape for
   bytes) would let the RFC 3629 cases cover it.
-- **Extraction from v3 XML RFCs** (`<sourcecode type="abnf">`, RFC 8650 on),
-  for RFCs whose text form the script reads badly.
+- **Manifests for the v3 XML grammars.** Most of them use rules of other
+  RFCs (`OWS`, `token`, `URI` of RFC 9110 or RFC 3986) without defining them,
+  so the rules using those are unavailable until a manifest imports them.
 - **An independent check**: strings generated from the ABNF by a separate
   tool (e.g. `abnfgen`) matched with `icgrep -x`, and mutations of them
   checked against a second ABNF implementation.

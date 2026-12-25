@@ -439,7 +439,14 @@ void MemorySourceKernel::generateInitializeMethod(KernelBuilder & b) {
     b.CreateMemZero(paddingStart, b.CreateSub(allocBytes, fileBytes), 1);
     b.setScalarField("buffer", ownedBuffer);
     b.setBaseAddress("sourceBuffer", ownedBuffer);
-    b.setCapacity("sourceBuffer", capacity);
+    Value * ownedCapacity = capacity;
+    if (LLVM_UNLIKELY(codegen::DebugOptionIsSet(codegen::EnableStreamSetAsserts, codegen::EnableAsserts))) {
+        // The checks of memory accesses take the capacity as the limit of the buffer: include the zeroed
+        // overflow, which kernels with LookAhead read in their final stride.
+        Constant * const blockBytes = b.getTypeSize(b.getOutputStreamSetBuffer("sourceBuffer")->getType(b));
+        ownedCapacity = b.CreateMul(b.CreateUDiv(allocBytes, blockBytes), b.getSize(b.getBitBlockWidth()));
+    }
+    b.setCapacity("sourceBuffer", ownedCapacity);
     if (copyDone) {
         b.CreateBr(copyDone);
         b.SetInsertPoint(copyDone);

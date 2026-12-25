@@ -21,10 +21,8 @@ SIZE = 40000
 def masks():
     """Low bits of the mask bytes: densities, runs of all 0s and all 1s."""
     for density in (0.02, 0.5, 0.9, 0.999):
-        yield 'density %s' % density, [True] + [rng.random() < density for _ in range(SIZE - 2)] + [True]
-    # (The first and the last position are 1s: IndexedShiftBack does not handle a first or
-    # a final block without index positions.)
-    runs = [True]
+        yield 'density %s' % density, [rng.random() < density for _ in range(SIZE)]
+    runs = []
     while len(runs) < SIZE:
         runs += [rng.random() < rng.choice((0, 0.5, 1))] * rng.choice((1, 7, 64, 65, 512, 700))
     yield 'runs', runs[:SIZE - 1] + [True]

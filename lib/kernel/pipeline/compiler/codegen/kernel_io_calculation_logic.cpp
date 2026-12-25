@@ -1262,7 +1262,10 @@ void PipelineCompiler::checkForSufficientInputData(KernelBuilder & b, const Buff
         if (LLVM_UNLIKELY(port.getRate().isGreedy())) {
             mExhaustedInputPort[inputPort] = closed;
         } else {
-            mExhaustedInputPort[inputPort] = isExhausted;
+            // (The lookahead, past the end of a closed input, is not waited for: with less than a stride
+            // and its lookahead left, the kernel is still given a full stride before its final one, and
+            // a nested pipeline told then that its input is exhausted would end before the final one.)
+            mExhaustedInputPort[inputPort] = b.CreateAnd(closed, b.CreateICmpULT(accessible, strideLength));
         }
         assert (mExhaustedInputPort[inputPort]);
     }
@@ -2024,7 +2027,9 @@ void PipelineCompiler::calculateFinalItemCounts(KernelBuilder & b,
                 assert (rate.isFixed());
                 const auto factor = rate.getRate() / mFixedRateLCM;
                 Value * calculated = b.CreateCeilUMulRational(minFixedRateFactor, factor);
-                const auto k = std::max(port.Add, port.LookAhead);
+                // (A nested pipeline takes this count as the items available to it: the lookahead,
+                // past the end of the input, is not part of them.)
+                const auto k = mKernelIsInternallySynchronized ? port.Add : std::max(port.Add, port.LookAhead);
 
                 // ... but ensure that it reflects whether it was produced with an
                 // Add/Truncate attributed rate.

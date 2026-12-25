@@ -25,6 +25,11 @@
 #     taken for a thread-local buffer (a slot of size 0, no consumed count); then, on inputs over
 #     about 10 KB, it hung: a kernel with only Greedy inputs took the first to close for its final
 #     segment, and was called again and again in that segment, before the others could close.
+#   - a nested pipeline with fixed-rate inputs lost input: the outer pipeline took the items it
+#     gave as processed, but a partition of the nested pipeline may need more per stride (-delete,
+#     -wide) or lookahead (-ahead), and left some.  The nested inputs are now made Deferred, and
+#     fixed-rate outputs too.  With lookahead, a nested pipeline was also given items past the end
+#     of the input, and told that its input had ended a stride too early.
 #   - with fixed rates only, segments were processed twice or the output overrun, rarely: the
 #     outer pipeline runs the nested pipeline data-parallel, and let the next thread in before
 #     it had written the item counts from which that thread starts (-segment-size=1 made it
@@ -71,10 +76,12 @@ def main():
             cases.append((k, n + ["-stages=3", "-stage-kernels=2", "-stage-extra=2", "-thread-num=4"]))
         cases.append((k, ["-runtime", "-stages=3", "-stage-kernels=2", "-stage-extra=2", "-stage-unknown", "-thread-num=4"]))
         # Deletions in the nested pipeline (FilterByMask), with its input declared GreedyRate(1),
-        # Deferred() (with a fixed-rate input, the data is lost: doc/known-bugs.md).
+        # Deferred(), or with a fixed-rate input (made Deferred by ProgramBuilder::makeKernel).
         for v in [[], ["-copy=false"], ["-bounded"], ["-managed=false"]]:
             for t in ["-thread-num=1", "-thread-num=4"]:
                 cases.append((k, v + ["-delete", "-runtime", "-deferred-input", t]))
+                cases.append((k, v + ["-delete", "-runtime", t]))
+                cases.append((k, v + ["-delete", t]))
         cases.append((k, ["-delete", "-nested=false", "-thread-num=4"]))
         # Chains of nested pipelines with several Greedy, Deferred inputs and UnknownRate,
         # ManagedBuffer outputs (xlit --nested-transforms: the text and the masks).
@@ -86,14 +93,29 @@ def main():
         for v in [["-stages=3", "-stage-kernels=2"], ["-stages=1", "-stage-kernels=1"], ["-stages=1", "-stage-kernels=2", "-fixed"]]:
             for t in ["-thread-num=2", "-thread-num=4"]:
                 cases += [(k, ["-runtime"] + v + ["-stage-extra=2", "-segment-size=1", t])] * 5
+        # Nested pipelines that process less of a fixed-rate input than they are given: a kernel with
+        # a stride of several blocks, or lookahead.  The lengths leave partial strides at the end.
+        for size in [0, 1, 136, 200, 300, 1000, 4097, 5000, 40001]:
+            for v in [["-delete"], ["-wide=4"], ["-wide=4", "-fixed"], ["-ahead=70"], ["-ahead=70", "-fixed"],
+                      ["-ahead=70", "-delete"], ["-wide=3", "-ahead=70"], ["-wide=3", "-ahead=70", "-delete"]]:
+                for t in [["-thread-num=1", "-segment-size=1"], ["-thread-num=2"]]:
+                    for block in ["-BlockSize=128", "-BlockSize=256"]:
+                        cases.append((k, v + t + [block], size))
     failures = 0
     with tempfile.TemporaryDirectory() as tmp:
-        path = os.path.join(tmp, "input.txt")
-        with open(path, "wb") as f:
-            f.write(data)
-        for k, flags in cases:
+        paths = {}
+        for case in cases:
+            k, flags = case[:2]
+            size = case[2] if len(case) > 2 else len(data)
+            if size not in paths:
+                paths[size] = os.path.join(tmp, "input%d.txt" % size)
+                with open(paths[size], "wb") as f:
+                    f.write(data[:size])
+            path = paths[size]
             deleted = ord("a") if "-delete" in flags else -1
-            expected = bytes(c for c in data for _ in range(k) if c != deleted)
+            ahead = max([int(f[7:]) for f in flags if f.startswith("-ahead=")] + [0])
+            text = data[ahead:size] + bytes(min(ahead, size))
+            expected = bytes(c for c in text for _ in range(k) if c != deleted)
             cmd = [program, "-expand=%d" % k] + flags + [path]
             try:
                 r = subprocess.run(cmd, capture_output=True, timeout=60)

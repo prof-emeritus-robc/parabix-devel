@@ -71,6 +71,11 @@ static cl::opt<bool> StageDeferred("stage-deferred", cl::desc("Declare the input
 static cl::opt<unsigned> StageExtra("stage-extra", cl::desc("Each -stages pipeline also copies this many more streams, each a copy of the "
                                     "text (with -runtime or -nested=false); the last of them is written"), cl::init(0), cl::cat(testOptions));
 
+static cl::opt<unsigned> WideStride("wide", cl::desc("First copy the bytes by a kernel with a stride of this many blocks, in the "
+                                    "nested pipeline (inline with -nested=false)"), cl::init(0), cl::cat(testOptions));
+static cl::opt<unsigned> Ahead("ahead", cl::desc("First replace each byte by the one this many positions ahead (NUL past the end), by a "
+                               "kernel with LookAhead, in the nested pipeline (inline with -nested=false)"), cl::init(0), cl::cat(testOptions));
+
 static cl::opt<bool> Trace("trace-expansions", cl::desc("Report each invocation of an expansion kernel (thread, k, entry/exit, processed) on stderr"), cl::init(false), cl::cat(testOptions));
 
 extern "C" void nested_pipeline_outputs_trace(const uint64_t k, const uint64_t exit, const uint64_t processed, const uint64_t n,
@@ -127,6 +132,40 @@ private:
     const unsigned mK;
 };
 
+//  Each byte of the input replaced by the one ahead positions on, by strides of strideBlocks blocks.
+class CopyBytesAhead final : public MultiBlockKernel {
+public:
+    CopyBytesAhead(LLVMTypeSystemInterface & ts, StreamSet * const input, StreamSet * const output, const unsigned strideBlocks, const unsigned ahead)
+    : MultiBlockKernel(ts, "CopyBytesAhead" + std::to_string(strideBlocks) + "_" + std::to_string(ahead),
+                       {ahead ? Binding{"input", input, FixedRate(1), LookAhead(ahead)} : Binding{"input", input}},
+                       {Binding{"output", output}},
+                       {}, {}, {})
+    , mAhead(ahead) {
+        setStride(ts.getBitBlockWidth() * strideBlocks);
+    }
+protected:
+    void generateMultiBlockLogic(KernelBuilder & b, Value * const numOfStrides) override {
+        BasicBlock * const entry = b.GetInsertBlock();
+        BasicBlock * const loop = b.CreateBasicBlock("loop");
+        BasicBlock * const exit = b.CreateBasicBlock("exit");
+        Value * const in = b.getRawInputPointer("input", b.getProcessedItemCount("input"));
+        Value * const out = b.getRawOutputPointer("output", b.getProducedItemCount("output"));
+        Value * const n = b.CreateMul(numOfStrides, b.getSize(getStride()));
+        b.CreateCondBr(b.CreateICmpEQ(n, b.getSize(0)), exit, loop);
+        b.SetInsertPoint(loop);
+        PHINode * const i = b.CreatePHI(b.getSizeTy(), 2);
+        i->addIncoming(b.getSize(0), entry);
+        Value * const c = b.CreateLoad(b.getInt8Ty(), b.CreateGEP(b.getInt8Ty(), in, b.CreateAdd(i, b.getSize(mAhead))));
+        b.CreateStore(c, b.CreateGEP(b.getInt8Ty(), out, i));
+        Value * const next = b.CreateAdd(i, b.getSize(1));
+        i->addIncoming(next, b.GetInsertBlock());
+        b.CreateCondBr(b.CreateICmpULT(next, n), loop, exit);
+        b.SetInsertPoint(exit);
+    }
+private:
+    const unsigned mAhead;
+};
+
 //  The positions of the bytes other than 'a', as a bit stream.
 class NotByteA final : public MultiBlockKernel {
 public:
@@ -172,6 +211,15 @@ static void deleteByteA(Builder & B, StreamSet * const bytes, StreamSet * const 
     B.template CreateKernelCall<P2SKernel>(filtered, result);
 }
 
+//  The bytes to expand: with -wide or -ahead, copied by CopyBytesAhead.
+template <typename Builder>
+static StreamSet * prepareBytes(Builder & B, StreamSet * const bytes) {
+    if (WideStride == 0 && Ahead == 0) return bytes;
+    StreamSet * const copied = B.CreateStreamSet(1, 8);
+    B.template CreateKernelCall<CopyBytesAhead>(bytes, copied, std::max<unsigned>(WideStride, 1), Ahead);
+    return copied;
+}
+
 typedef void (*TestFunctionType)(uint32_t fd);
 
 static TestFunctionType generatePipeline(CPUDriver & driver) {
@@ -182,18 +230,19 @@ static TestFunctionType generatePipeline(CPUDriver & driver) {
     StreamSet * const expanded = P.CreateStreamSet(1, 8);
     if (Nested) {
         auto build = [&](auto && N) {
+            StreamSet * const text = prepareBytes(N, N.getInputStreamSet(0));
             if (Delete) {
                 StreamSet * const inner = N.CreateStreamSet(1, 8);
-                N.template CreateKernelCall<ExpandBytes>(N.getInputStreamSet(0), inner, Expand);
+                N.template CreateKernelCall<ExpandBytes>(text, inner, Expand);
                 StreamSet * const kept = Copy ? N.CreateStreamSet(1, 8) : N.getOutputStreamSet(0);
                 deleteByteA(N, inner, kept);
                 if (Copy) N.template CreateKernelCall<ExpandBytes>(kept, N.getOutputStreamSet(0), 1);
             } else if (Copy) {
                 StreamSet * const inner = N.CreateStreamSet(1, 8);
-                N.template CreateKernelCall<ExpandBytes>(N.getInputStreamSet(0), inner, Expand);
+                N.template CreateKernelCall<ExpandBytes>(text, inner, Expand);
                 N.template CreateKernelCall<ExpandBytes>(inner, N.getOutputStreamSet(0), 1);
             } else {
-                N.template CreateKernelCall<ExpandBytes>(N.getInputStreamSet(0), N.getOutputStreamSet(0), Expand);
+                N.template CreateKernelCall<ExpandBytes>(text, N.getOutputStreamSet(0), Expand);
             }
             P.AddKernelCall(N.makeKernel());
         };
@@ -242,7 +291,7 @@ static TestFunctionType generatePipeline(CPUDriver & driver) {
         }
     } else {
         StreamSet * const inner = P.CreateStreamSet(1, 8);
-        P.CreateKernelCall<ExpandBytes>(bytes, inner, Expand);
+        P.CreateKernelCall<ExpandBytes>(prepareBytes(P, bytes), inner, Expand);
         if (Delete) {
             deleteByteA(P, inner, expanded);
         } else {

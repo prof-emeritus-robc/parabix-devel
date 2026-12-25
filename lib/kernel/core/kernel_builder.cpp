@@ -180,8 +180,8 @@ Value * KernelBuilder::loadInputStreamBlock(const StringRef name, Value * const 
     if (LLVM_UNLIKELY(codegen::DebugOptionIsSet(codegen::EnableStreamSetAsserts, codegen::EnableAsserts))) {
         Value * const count = buf->getStreamSetCount(*this);
         Value * const index = CreateZExtOrTrunc(streamIndex, count->getType());
-        Value * const sanityCheck = CreateICmpULE(index, count);
-        CreateAssert(sanityCheck, "stream index exceeds stream set count");
+        Value * const sanityCheck = CreateICmpULT(index, count);
+        CreateAssert(sanityCheck, "out-of-bounds stream access: %i of %i", index, count);
         Value * const start = CreateRoundDownRational(processed, bw);
         Value * const end = buf->getCapacity(*this);
         buf->assertAccessIsWithinStreamSetMemory(*this, GetString(name), ptr, getTypeSize(DL, blockTy), start, end);
@@ -215,8 +215,8 @@ Value * KernelBuilder::loadInputStreamPack(const StringRef name, Value * const s
     if (LLVM_UNLIKELY(codegen::DebugOptionIsSet(codegen::EnableStreamSetAsserts, codegen::EnableAsserts))) {
         Value * const count = buf->getStreamSetCount(*this);
         Value * const index = CreateZExtOrTrunc(streamIndex, count->getType());
-        Value * const sanityCheck = CreateICmpULE(index, count);
-        CreateAssert(sanityCheck, "stream index exceeds stream set count");
+        Value * const sanityCheck = CreateICmpULT(index, count);
+        CreateAssert(sanityCheck, "out-of-bounds stream access: %i of %i", index, count);
         Value * const start = CreateRoundDownRational(processed, bw);
         Value * const end = buf->getCapacity(*this);
         buf->assertAccessIsWithinStreamSetMemory(*this, GetString(name), ptr, getTypeSize(DL, blockTy), start, end);
@@ -287,8 +287,8 @@ StoreInst * KernelBuilder::storeOutputStreamBlock(const StringRef name, Value * 
     if (LLVM_UNLIKELY(codegen::DebugOptionIsSet(codegen::EnableStreamSetAsserts, codegen::EnableAsserts))) {
         Value * const count = buf->getStreamSetCount(*this);
         Value * const index = CreateZExtOrTrunc(streamIndex, count->getType());
-        Value * const sanityCheck = CreateICmpULE(index, count);
-        CreateAssert(sanityCheck, "stream index exceeds stream set count");
+        Value * const sanityCheck = CreateICmpULT(index, count);
+        CreateAssert(sanityCheck, "out-of-bounds stream access: %i of %i", index, count);
         Value * const start = CreateRoundDownRational(produced, getBitBlockWidth());
         Value * const end = buf->getCapacity(*this);
         buf->assertAccessIsWithinStreamSetMemory(*this, GetString(name), ptr, getTypeSize(DL, blockTy), start, end);
@@ -322,8 +322,8 @@ StoreInst * KernelBuilder::storeOutputStreamPack(const StringRef name, Value * s
     if (LLVM_UNLIKELY(codegen::DebugOptionIsSet(codegen::EnableStreamSetAsserts, codegen::EnableAsserts))) {
         Value * const count = buf->getStreamSetCount(*this);
         Value * const index = CreateZExtOrTrunc(streamIndex, count->getType());
-        Value * const sanityCheck = CreateICmpULE(index, count);
-        CreateAssert(sanityCheck, "stream index exceeds stream set count");
+        Value * const sanityCheck = CreateICmpULT(index, count);
+        CreateAssert(sanityCheck, "out-of-bounds stream access: %i of %i", index, count);
         Value * const start = CreateRoundDownRational(produced, getBitBlockWidth());
         Value * const end = buf->getCapacity(*this);
         buf->assertAccessIsWithinStreamSetMemory(*this, GetString(name), ptr, getTypeSize(DL, blockTy), start, end);
@@ -394,8 +394,8 @@ Value * KernelBuilder::readRawInputPointer(Type * ty, const StringRef name, Valu
     if (LLVM_UNLIKELY(codegen::DebugOptionIsSet(codegen::EnableStreamSetAsserts, codegen::EnableAsserts))) {
         Value * const count = buf->getStreamSetCount(*this);
         Value * const index = CreateZExtOrTrunc(streamIndex, count->getType());
-        Value * const sanityCheck = CreateICmpULE(index, count);
-        CreateAssert(sanityCheck, "stream index exceeds stream set count");
+        Value * const sanityCheck = CreateICmpULT(index, count);
+        CreateAssert(sanityCheck, "out-of-bounds stream access: %i of %i", index, count);
         Value * const startPtr = COMPILER->getProcessedInputItemsPtr(binding.Index);
         Value * const start = CreateAlignedLoad(getSizeTy(), startPtr, dl.getABITypeAlign(getSizeTy()).value());
         Value * const end = buf->getCapacity(*this);
@@ -465,8 +465,8 @@ Value * KernelBuilder::writeRawOutputPointer(const StringRef name, Value * const
     if (LLVM_UNLIKELY(codegen::DebugOptionIsSet(codegen::EnableStreamSetAsserts, codegen::EnableAsserts))) {
         Value * const count = buf->getStreamSetCount(*this);
         Value * const index = CreateZExtOrTrunc(streamIndex, count->getType());
-        Value * const sanityCheck = CreateICmpULE(index, count);
-        CreateAssert(sanityCheck, "stream index exceeds stream set count");
+        Value * const sanityCheck = CreateICmpULT(index, count);
+        CreateAssert(sanityCheck, "out-of-bounds stream access: %i of %i", index, count);
         Value * const startPtr = COMPILER->getProducedOutputItemsPtr(binding.Index); assert (startPtr);
         Value * const start = CreateAlignedLoad(getSizeTy(), startPtr, dl.getABITypeAlign(getSizeTy()).value());
         Value * const end = buf->getCapacity(*this);

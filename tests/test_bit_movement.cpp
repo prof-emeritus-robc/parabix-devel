@@ -114,6 +114,32 @@ TEST_CASE(longindexedshiftback, longindexStrm, longmarker, longbakmarker) {
     AssertEQ(P, Result, Input<2>(T));
 }
 
+//  The first index position is some blocks into the stream.  A marker there (as in
+//  the first marker stream) has no index position to move to and is lost: it must
+//  not appear at position 0.  (With -EnableAsserts, this is an assertion failure.)
+auto lateindexStrm = BinaryStreamSet({".{1500}1011.{1600}11"});
+auto latemarker =    BinaryStreamSet({".{1500}1001.{1600}01",
+                                      ".{1500}0010.{1600}10"});
+auto latebakmarker = BinaryStreamSet({".{1500}0010.{1600}10",
+                                      ".{1500}1001.{1600}00"});
+
+TEST_CASE(indexedshiftback_lost_bit, lateindexStrm, latemarker, latebakmarker) {
+    auto Result = P.CreateStreamSet(2);
+    P.CreateKernelCall<IndexedShiftBack>(Input<0>(T), Input<1>(T), Result);
+    AssertEQ(P, Result, Input<2>(T));
+}
+
+//  Position 0 is an index position: the marker of the next one moves there.
+auto zeroindexStrm = BinaryStreamSet({"1.{1500}11.{1600}1"});
+auto zeromarker =    BinaryStreamSet({"0.{1500}11.{1600}0"});
+auto zerobakmarker = BinaryStreamSet({"1.{1500}10.{1600}0"});
+
+TEST_CASE(indexedshiftback_to_zero, zeroindexStrm, zeromarker, zerobakmarker) {
+    auto Result = P.CreateStreamSet(1);
+    P.CreateKernelCall<IndexedShiftBack>(Input<0>(T), Input<1>(T), Result);
+    AssertEQ(P, Result, Input<2>(T));
+}
+
 // A repeating mask: 2 positions inserted before each group of 4 items.  The
 // output ends immediately after the last item, here within the third group.
 auto repeat_spread_partial_i = BinaryStreamSet({"1101000011"});
@@ -256,6 +282,8 @@ RUN_TESTS(
           CASE(indexedadvance1),
           CASE(indexedshiftback1),
           CASE(longindexedshiftback),
+          CASE(indexedshiftback_lost_bit),
+          CASE(indexedshiftback_to_zero),
           CASE(repeat_spread_partial),
           CASE(repeat_spread_long),
           CASE(repeat_spread_after),

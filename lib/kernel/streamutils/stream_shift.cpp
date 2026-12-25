@@ -6,6 +6,7 @@
 #include <kernel/streamutils/stream_shift.h>
 #include <pablo/pablo.h>
 #include <kernel/core/kernel_builder.h>
+#include <toolchain/toolchain.h>
 
 using namespace llvm;
 using namespace pablo;
@@ -109,6 +110,8 @@ IndexedShiftBack::IndexedShiftBack(LLVMTypeSystemInterface & ts, StreamSet * ind
 {Binding{"shiftResults", shifted, FixedRate(1), Deferred()}},
 {}, {}, {}), mNumMarkerStreams(markers->getNumElements()) {
         //setStride(std::min(ts.getBitBlockWidth() * strideBlocks, SIZE_T_BITS * SIZE_T_BITS));
+        // Nonzero once there has been an index position (which may be position 0).
+        addInternalScalar(ts.getSizeTy(), "priorIndexSeen");
     }
 
 struct ScanWordParameters {
@@ -169,6 +172,7 @@ void IndexedShiftBack::generateMultiBlockLogic(KernelBuilder & b, Value * const 
     Value * const initialOutputBlock = b.CreateUDiv(initialOutputPos, sz_BLOCKWIDTH);
     Value * const producedBlockOffset = b.CreateSub(initialInputBlock, initialOutputBlock);
     Value * const avail = b.getAvailableItemCount("markerStream");
+    Value * const initialIndexSeen = b.getScalarField("priorIndexSeen");
     b.CreateBr(stridePrologue);
 
     b.SetInsertPoint(stridePrologue);
@@ -176,6 +180,8 @@ void IndexedShiftBack::generateMultiBlockLogic(KernelBuilder & b, Value * const 
     strideNo->addIncoming(sz_ZERO, entryBlock);
     PHINode * const confirmedOutputPosition = b.CreatePHI(sizeTy, 2);
     confirmedOutputPosition->addIncoming(initialOutputPos, entryBlock);
+    PHINode * const priorIndexSeen = b.CreatePHI(sizeTy, 2);
+    priorIndexSeen->addIncoming(initialIndexSeen, entryBlock);
     Value * const stridePos = b.CreateAdd(initialInputPos, b.CreateMul(strideNo, sz_STRIDE));
     Value * const strideBlockOffset = b.CreateMul(strideNo, sz_BLOCKS_PER_STRIDE);
     Value * const nextStrideNo = b.CreateAdd(strideNo, sz_ONE);
@@ -231,6 +237,7 @@ void IndexedShiftBack::generateMultiBlockLogic(KernelBuilder & b, Value * const 
     Value * const bitPosition = b.bitblock_set_bit(outputOffset);
     Value * const priorOutputBlock = b.CreateUDiv(confirmedOutputPosition, sz_BLOCKWIDTH);
     Value * const outputBlockOffset = b.CreateSub(priorOutputBlock, initialOutputBlock);
+    Value * const hasPriorIndex = b.CreateIsNotNull(priorIndexSeen);
     //  Find the low markers of nonempty scan words.
     std::vector<Value *> highMarkerMask(mNumMarkerStreams);
     std::vector<Value *> updated(mNumMarkerStreams);
@@ -245,11 +252,16 @@ void IndexedShiftBack::generateMultiBlockLogic(KernelBuilder & b, Value * const 
         //
         //  If there is a marker at the lowest index position in this stride,
         //  extract it to deposit at the recorded previous output position, if any.
+        //  At the first index position of the stream, there is none: the marker is
+        //  discarded, and no output has been written before.
         Value * const lowIndexPositionMarker = b.CreateTrunc(extractedLowMarkers, b.getInt1Ty());
+        if (LLVM_UNLIKELY(codegen::DebugOptionIsSet(codegen::EnableAsserts))) {
+            b.CreateAssert(b.CreateOr(hasPriorIndex, b.CreateNot(lowIndexPositionMarker)), "IndexedShiftBack loses a bit");
+        }
         Value * const bitToUpdate = b.CreateSelect(lowIndexPositionMarker, bitPosition, b.allZeroes());
         Value * const priorWrittenPtr = b.getOutputStreamBlockPtr("shiftResults", b.getSize(i), outputBlockOffset);
         Value * const priorWritten = b.CreateBlockAlignedLoad(blockTy, priorWrittenPtr);
-        updated[i] = b.simd_or(bitToUpdate, priorWritten);
+        updated[i] = b.CreateSelect(hasPriorIndex, b.simd_or(bitToUpdate, priorWritten), b.allZeroes());
     }
     Value * const inputBlock = b.CreateAdd(initialInputBlock, strideBlockOffset);
     Value * const catchupBlocks = b.CreateSub(inputBlock, priorOutputBlock);
@@ -336,17 +348,23 @@ void IndexedShiftBack::generateMultiBlockLogic(KernelBuilder & b, Value * const 
     
     strideNo->addIncoming(nextStrideNo, strideFinalize);
     confirmedOutputPosition->addIncoming(finalIndexPosition, strideFinalize);
+    priorIndexSeen->addIncoming(sz_ONE, strideFinalize);
     b.CreateCondBr(b.CreateICmpNE(nextStrideNo, numOfStrides), stridePrologue, stridesDone);
     
     b.SetInsertPoint(emptyStride);
     strideNo->addIncoming(nextStrideNo, emptyStride);
     confirmedOutputPosition->addIncoming(confirmedOutputPosition, emptyStride);
+    priorIndexSeen->addIncoming(priorIndexSeen, emptyStride);
     b.CreateCondBr(b.CreateICmpNE(nextStrideNo, numOfStrides), stridePrologue, stridesDone);
 
     b.SetInsertPoint(stridesDone);
     PHINode * const producedItemPosition = b.CreatePHI(sizeTy, 2);
     producedItemPosition->addIncoming(finalIndexPosition, strideFinalize);
     producedItemPosition->addIncoming(confirmedOutputPosition, emptyStride);
+    PHINode * const indexSeen = b.CreatePHI(sizeTy, 2);
+    indexSeen->addIncoming(sz_ONE, strideFinalize);
+    indexSeen->addIncoming(priorIndexSeen, emptyStride);
+    b.setScalarField("priorIndexSeen", indexSeen);
     // The produced item position must be the location of the final index
     // or the previously confirmed output position until processing the final
     // stride.

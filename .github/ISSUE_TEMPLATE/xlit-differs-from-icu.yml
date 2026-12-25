@@ -33,7 +33,7 @@ body:
     id: icu-output
     attributes:
       label: ICU's or uconv's output
-      description: "How it was produced: `xlit --use-ICU='.*'`, `uconv -x`, or ICU's API (and from which language)"
+      description: "How it was produced: `uconv -x`, or ICU's API (and from which language)"
       render: text
     validations:
       required: true

@@ -2200,4 +2200,35 @@ xabé
 <grepcase regexp="x(?=(?:ab|é){2})" datafile="lookahead_utf8_lengths" greplines="1 2 8"/>
 <grepcase regexp="x(?=(?:ab|é){2})" datafile="lookahead_utf8_lengths" flags="-UnicodeIndexing" greplines="1 2 8"/>
 <grepcase regexp="x(?=(?:ab|é){2})" datafile="lookahead_utf8_lengths" flags="-UnicodeIndexing -UnicodeBasisMode" greplines="1 2 8"/>
+<datafile id="lookaround_captures">xababc
+xabac
+aab
+abb
+aabb
+xc
+xéabc
+bb
+aa
+</datafile>
+<grepcase regexp="x(?=(ab)*c)" datafile="lookaround_captures" greplines="1 6"/>
+<grepcase regexp="x(?=(ab)*c)" datafile="lookaround_captures" flags="-UnicodeIndexing -UnicodeBasisMode" greplines="1 6"/>
+<grepcase regexp="x(?=(ab)*c)" datafile="lookaround_captures" flags="--reversal=whole" greplines="1 6"/>
+<grepcase regexp="^x(?!(a*b)*c)" datafile="lookaround_captures" greplines="2 7"/>
+<grepcase regexp="^x(?!(a*b)*c)" datafile="lookaround_captures" flags="-UnicodeIndexing -UnicodeBasisMode" greplines="2 7"/>
+<grepcase regexp="^x(?!(a*b)*c)" datafile="lookaround_captures" flags="--reversal=whole" greplines="2 7"/>
+<grepcase regexp="(?=(a))(b|a)\2" datafile="lookaround_captures" greplines="3 5 9"/>
+<grepcase regexp="(?=(a))(b|a)\2" datafile="lookaround_captures" flags="-UnicodeIndexing -UnicodeBasisMode" greplines="3 5 9"/>
+<grepcase regexp="(?=(a))(b|a)\2" datafile="lookaround_captures" flags="--reversal=whole" greplines="3 5 9"/>
+<grepcase regexp="(?&lt;=(a))(b)\2" datafile="lookaround_captures" greplines="4 5"/>
+<grepcase regexp="(?&lt;=(a))(b)\2" datafile="lookaround_captures" flags="-UnicodeIndexing -UnicodeBasisMode" greplines="4 5"/>
+<grepcase regexp="(?&lt;=(a))(b)\2" datafile="lookaround_captures" flags="--reversal=whole" greplines="4 5"/>
+<grepcase regexp="(?=(?=(a))(a))(\w)\3" datafile="lookaround_captures" greplines="3 5 9"/>
+<grepcase regexp="(?=(?=(a))(a))(\w)\3" datafile="lookaround_captures" flags="-UnicodeIndexing -UnicodeBasisMode" greplines="3 5 9"/>
+<grepcase regexp="(?=(?=(a))(a))(\w)\3" datafile="lookaround_captures" flags="--reversal=whole" greplines="3 5 9"/>
+<grepcase regexp="(?!(a))(\w)\2" datafile="lookaround_captures" greplines="4 5 8"/>
+<grepcase regexp="(?!(a))(\w)\2" datafile="lookaround_captures" flags="-UnicodeIndexing -UnicodeBasisMode" greplines="4 5 8"/>
+<grepcase regexp="(?!(a))(\w)\2" datafile="lookaround_captures" flags="--reversal=whole" greplines="4 5 8"/>
+<grepcase regexp="(?&lt;=(\w)\1)b" datafile="lookaround_captures" greplines="3 5"/>
+<grepcase regexp="(?&lt;=(\w)\1)b" datafile="lookaround_captures" flags="-UnicodeIndexing -UnicodeBasisMode" greplines="3 5"/>
+<grepcase regexp="(?&lt;=(\w)\1)b" datafile="lookaround_captures" flags="--reversal=whole" greplines="3 5"/>
 </greptest>

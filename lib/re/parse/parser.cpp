@@ -259,19 +259,19 @@ RE * RE_Parser::parse_group() {
         } else if (accept(':')) { // Non-capturing paren
             group_expr = parse_alt();
         } else if (accept('=')) { // positive look ahead
-            group_expr = Assertion::Create(parse_lookahead_body(),
+            group_expr = Assertion::Create(parse_lookaround_body(),
                                            Assertion::Kind::LookAhead,
                                            Assertion::Sense::Positive);
         } else if (accept('!')) { // negative look ahead
-            group_expr = Assertion::Create(parse_lookahead_body(),
+            group_expr = Assertion::Create(parse_lookaround_body(),
                                            Assertion::Kind::LookAhead,
                                            Assertion::Sense::Negative);
         } else if (accept("<=")) { // positive look behind
-            group_expr = Assertion::Create(parse_alt(),
+            group_expr = Assertion::Create(parse_lookaround_body(),
                                            Assertion::Kind::LookBehind,
                                            Assertion::Sense::Positive);
         } else if (accept("<!")) { // negative look behind
-            group_expr = Assertion::Create(parse_alt(),
+            group_expr = Assertion::Create(parse_lookaround_body(),
                                            Assertion::Kind::LookBehind,
                                            Assertion::Sense::Negative);
         } else if (accept('>')) {
@@ -329,12 +329,10 @@ RE * RE_Parser::parse_grammar_rule() {
     return rule->name;
 }
 
-RE * RE_Parser::parse_lookahead_body() {
-    const auto capturesBefore = mCaptureGroupCount;
-    RE * asserted = parse_alt();
-    if (mCaptureGroupCount != capturesBefore) {
-        ParseFailure("Capture groups inside lookahead assertions are not supported.");
-    }
+RE * RE_Parser::parse_lookaround_body() {
+    mLookaroundScopes.push_back(++mLookaroundCount);
+    RE * const asserted = parse_alt();
+    mLookaroundScopes.pop_back();
     return asserted;
 }
 
@@ -346,6 +344,7 @@ RE * RE_Parser::parse_capture_body() {
     RE * captured = parse_alt();
     Capture * capture  = Capture::Create(captureName, captured);
     mCaptureMap.emplace(captureName, std::make_pair(capture, 0));
+    mCaptureScopes.emplace(captureName, mLookaroundScopes.back());
     if (mBranchResetDepth > 0) mBranchResetCaptures.insert(captureName);
     return capture;
 }
@@ -358,6 +357,12 @@ Reference * RE_Parser::parse_back_reference() {
     }
     auto f = mCaptureMap.find(backref);
     if (f != mCaptureMap.end()) {
+        const unsigned scope = mCaptureScopes[backref];
+        if (scope != mLookaroundScopes.back()) {
+            const bool enclosing = std::find(mLookaroundScopes.begin(), mLookaroundScopes.end(), scope) != mLookaroundScopes.end();
+            ParseFailure("Back reference " + backref + (enclosing ? " within a lookaround to a capture outside it is not supported."
+                                                                  : " to a capture within a lookaround is not supported from outside it."));
+        }
         Capture * captured = f->second.first;
         unsigned instanceCount = f->second.second;
         //llvm::errs() << "instanceCount:" << instanceCount << "\n";

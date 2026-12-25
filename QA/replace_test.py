@@ -120,6 +120,10 @@ REGION_MOVES = [
     ("#([a-z]{1,2})([0-9])([a-z0-9]+);", "[$1:$3:$2]"),
     ("#([a-z]{1,2})([0-9])([a-z0-9]+);", "$3$1$2"),
 ]
+# Captures within lookarounds, which the replacement does not refer to: they are
+# counted in the numbers of the others.
+CASES += [("([a-z]+)@(?=([a-z]))", "<$1>", "([a-z]+)@(?=([a-z]))", "<\\1>"),
+          ("(?<=(#))([a-z])([0-9])", "$2.$3", "(?<=(#))([a-z])([0-9])", "\\2.\\3")]
 CASES += [(p, r, p, re.sub(r"\$(\d)", r"\\\1", r)) for (p, r) in REGION_MOVES]
 REGION = set(REGION_MOVES)
 # The cases assembled by sorting with --capture-replace=sort: all with
@@ -130,6 +134,7 @@ SORT_FORCED = ({(c[0], c[1]) for c in CASES[[c[0] for c in CASES].index("([a-z]+
 # distinct, nonempty captures not within one another (not those that may be
 # empty, copies, the whole match, nesting).
 REARRANGED = {
+    ("([a-z]+)@(?=([a-z]))", "<$1>"), ("(?<=(#))([a-z])([0-9])", "$2.$3"),
     ("([a-z0-9]*[a-z])[0-9]+;", "{$1}"), ("([a-z]+)([0-9]);", "<$2|$1>"),
     ("([a-z]+)@", "<$1>"), ("([a-z]+)@([a-z]+)\\.", "[$1|$2]"), ("([a-zé]+)@([a-zè]+)\\.", "$1/$2"),
     ("([a-z])(?![x])", "${1}q"), ("([a-z0-9]*[a-z])\\d+;", "<$1>"), ("x[a-z0-9]*([a-z]\\d+);", "[$1]"),
@@ -162,6 +167,10 @@ REJECTED = [
     ("x*", "X", "empty string"),
     ("([a-z]+)([0-9]{2})(?![0-9])", "$2$1", "may end within another"),
     ("(a)b", "$2", "No capture 2"),
+    # (A lookaround is a scope of its own.)
+    ("a(?=(b))", "$1", "Capture 1 is within a lookaround"),
+    ("(?<=(a))(b)", "${1}$2", "Capture 1 is within a lookaround"),
+    ("(a)(?!(?:b(c)))", "\\2", "Capture 2 is within a lookaround"),
     ("(?:(a)|b)c", "$1", "no unique binding"),
     ("(?|(a)|b)c", "$1", "no unique binding"),
     ("(?|([a-z]+)([a-z]+)@|(#)([0-9]);)", "$1", "is not found"),

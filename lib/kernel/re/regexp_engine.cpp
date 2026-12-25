@@ -1130,13 +1130,15 @@ void StarLookaheadSpans::generatePabloMethod() {
 
 // In byte mode, a variable-length lookahead is compiled by the unique prefix
 // method on UTF-8 code units, which can fail where it succeeds on characters
-// (e.g. the prefix [éÉ] is an alternation of code unit sequences).
+// (e.g. the prefix [éÉ] is an alternation of code unit sequences).  The length
+// is that in code units, as LookAheadNamer measures it there: a body of a fixed
+// number of characters, such as (?:ab|éx){3}, may have several.
 struct ByteModeLookaheads : public RE_Validator {
     ByteModeLookaheads() : RE_Validator("ByteModeLookaheads") {}
 
     bool validateAssertion(const Assertion * a) override {
         if (a->getKind() == Assertion::Kind::LookAhead) {
-            const auto range = getLengthRange(a->getAsserted(), &cc::Unicode);
+            const auto range = getLengthRange(a->getAsserted(), &cc::UTF8);
             // (A prefix unique before a bounded suffix also gives the starts
             // in code units, see LookAheadNamer.)
             unsigned prefixEnd, suffixStart;

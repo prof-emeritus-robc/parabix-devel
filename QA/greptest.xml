@@ -2176,4 +2176,28 @@ aaéx
 <grepcase regexp="(?:ሴx){1,3}a" datafile="rep_ending_after" greplines="10"/>
 <grepcase regexp="(?:ሴx){1,3}a" datafile="rep_ending_after" flags="-UnicodeIndexing" greplines="10"/>
 <grepcase regexp="(?:ሴx){1,3}a" datafile="rep_ending_after" flags="-UnicodeIndexing -UnicodeBasisMode" greplines="10"/>
+<datafile id="lookahead_utf8_lengths">xabéxabx
+xabéxab
+éxéxéxx
+xéxéxéxx
+xab
+xéc
+xabc
+xabé
+</datafile>
+<grepcase regexp="x(?=(?:ab|éx){3}x)" datafile="lookahead_utf8_lengths" greplines="1 4"/>
+<grepcase regexp="x(?=(?:ab|éx){3}x)" datafile="lookahead_utf8_lengths" flags="-UnicodeIndexing" greplines="1 4"/>
+<grepcase regexp="x(?=(?:ab|éx){3}x)" datafile="lookahead_utf8_lengths" flags="-UnicodeIndexing -UnicodeBasisMode" greplines="1 4"/>
+<grepcase regexp="^x(?!(?:ab|éx){3}x)" datafile="lookahead_utf8_lengths" greplines="2 5 6 7 8"/>
+<grepcase regexp="^x(?!(?:ab|éx){3}x)" datafile="lookahead_utf8_lengths" flags="-UnicodeIndexing" greplines="2 5 6 7 8"/>
+<grepcase regexp="^x(?!(?:ab|éx){3}x)" datafile="lookahead_utf8_lengths" flags="-UnicodeIndexing -UnicodeBasisMode" greplines="2 5 6 7 8"/>
+<grepcase regexp="x(?=(?:ab|éx){2})" datafile="lookahead_utf8_lengths" greplines="1 2 3 4"/>
+<grepcase regexp="x(?=(?:ab|éx){2})" datafile="lookahead_utf8_lengths" flags="-UnicodeIndexing" greplines="1 2 3 4"/>
+<grepcase regexp="x(?=(?:ab|éx){2})" datafile="lookahead_utf8_lengths" flags="-UnicodeIndexing -UnicodeBasisMode" greplines="1 2 3 4"/>
+<grepcase regexp="x(?=(?:ab|é)c)" datafile="lookahead_utf8_lengths" greplines="6 7"/>
+<grepcase regexp="x(?=(?:ab|é)c)" datafile="lookahead_utf8_lengths" flags="-UnicodeIndexing" greplines="6 7"/>
+<grepcase regexp="x(?=(?:ab|é)c)" datafile="lookahead_utf8_lengths" flags="-UnicodeIndexing -UnicodeBasisMode" greplines="6 7"/>
+<grepcase regexp="x(?=(?:ab|é){2})" datafile="lookahead_utf8_lengths" greplines="1 2 8"/>
+<grepcase regexp="x(?=(?:ab|é){2})" datafile="lookahead_utf8_lengths" flags="-UnicodeIndexing" greplines="1 2 8"/>
+<grepcase regexp="x(?=(?:ab|é){2})" datafile="lookahead_utf8_lengths" flags="-UnicodeIndexing -UnicodeBasisMode" greplines="1 2 8"/>
 </greptest>

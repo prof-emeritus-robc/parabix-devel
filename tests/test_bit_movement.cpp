@@ -140,6 +140,28 @@ TEST_CASE(indexedshiftback_to_zero, zeroindexStrm, zeromarker, zerobakmarker) {
     AssertEQ(P, Result, Input<2>(T));
 }
 
+//  No index position in the last blocks: the output there is all 0s, and not what
+//  the buffer held before (the index is long enough for its space to be reused).
+auto earlyindexStrm = BinaryStreamSet({"1{35000}.{5000}"});
+auto earlymarker =    BinaryStreamSet({"1{40000}", "0{34999}1{5001}"});
+auto earlybakmarker = BinaryStreamSet({"1{34999}.{5001}", "0{34998}1.{5001}"});
+
+TEST_CASE(indexedshiftback_empty_end, earlyindexStrm, earlymarker, earlybakmarker) {
+    auto Result = P.CreateStreamSet(2);
+    P.CreateKernelCall<IndexedShiftBack>(Input<0>(T), Input<1>(T), Result);
+    AssertEQ(P, Result, Input<2>(T));
+}
+
+//  No index position at all.
+auto noindexStrm = BinaryStreamSet({".{40000}"});
+auto nomarker =    BinaryStreamSet({"1{40000}"});
+
+TEST_CASE(indexedshiftback_no_index, noindexStrm, nomarker) {
+    auto Result = P.CreateStreamSet(1);
+    P.CreateKernelCall<IndexedShiftBack>(Input<0>(T), Input<1>(T), Result);
+    AssertEQ(P, Result, Input<0>(T));
+}
+
 // A repeating mask: 2 positions inserted before each group of 4 items.  The
 // output ends immediately after the last item, here within the third group.
 auto repeat_spread_partial_i = BinaryStreamSet({"1101000011"});
@@ -284,6 +306,8 @@ RUN_TESTS(
           CASE(longindexedshiftback),
           CASE(indexedshiftback_lost_bit),
           CASE(indexedshiftback_to_zero),
+          CASE(indexedshiftback_empty_end),
+          CASE(indexedshiftback_no_index),
           CASE(repeat_spread_partial),
           CASE(repeat_spread_long),
           CASE(repeat_spread_after),

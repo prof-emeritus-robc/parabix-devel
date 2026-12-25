@@ -165,6 +165,8 @@ void IndexedShiftBack::generateMultiBlockLogic(KernelBuilder & b, Value * const 
     BasicBlock * const strideFinalize = b.CreateBasicBlock("strideFinalize");
     BasicBlock * const emptyStride = b.CreateBasicBlock("emptyStride");
     BasicBlock * const stridesDone = b.CreateBasicBlock("stridesDone");
+    BasicBlock * const clearToEndLoop = b.CreateBasicBlock("clearToEndLoop");
+    BasicBlock * const shiftBackExit = b.CreateBasicBlock("shiftBackExit");
 
     Value * const initialInputPos = b.getProcessedItemCount("markerStream");
     Value * const initialOutputPos = b.getProducedItemCount("shiftResults");
@@ -370,6 +372,28 @@ void IndexedShiftBack::generateMultiBlockLogic(KernelBuilder & b, Value * const 
     // stride.
     Value * finalProduced = b.CreateSelect(b.isFinal(), avail, producedItemPosition);
     //b.CallPrintInt("ISB produced items", finalProduced);
+    // The output of the empty strides after the final index position has not been
+    // written: at the end of the stream, clear the blocks after that of the final
+    // index position (all of them, if there has not been one).
+    Value * const finalIndexBlock = b.CreateUDiv(producedItemPosition, sz_BLOCKWIDTH);
+    Value * const clearFrom = b.CreateSelect(b.CreateIsNotNull(indexSeen), b.CreateAdd(finalIndexBlock, sz_ONE), initialOutputBlock);
+    Value * const clearTo = b.CreateUDiv(b.CreateAdd(avail, b.getSize(b.getBitBlockWidth() - 1)), sz_BLOCKWIDTH);
+    Value * const mustClear = b.CreateAnd(b.isFinal(), b.CreateICmpULT(clearFrom, clearTo));
+    b.CreateUnlikelyCondBr(mustClear, clearToEndLoop, shiftBackExit);
+
+    b.SetInsertPoint(clearToEndLoop);
+    PHINode * const clearBlock = b.CreatePHI(sizeTy, 2);
+    clearBlock->addIncoming(clearFrom, stridesDone);
+    Value * const clearOffset = b.CreateSub(clearBlock, initialOutputBlock);
+    for (unsigned i = 0; i < mNumMarkerStreams; i++) {
+        b.storeOutputStreamBlock("shiftResults", b.getSize(i), clearOffset, b.allZeroes());
+    }
+    Value * const nextClearBlock = b.CreateAdd(clearBlock, sz_ONE);
+    clearBlock->addIncoming(nextClearBlock, clearToEndLoop);
+    b.CreateCondBr(b.CreateICmpULT(nextClearBlock, clearTo), clearToEndLoop, shiftBackExit);
+
+    b.SetInsertPoint(shiftBackExit);
+    // (last, as the block offsets above are from the initial produced item count)
     b.setProducedItemCount("shiftResults", finalProduced);
 }
 

@@ -1599,6 +1599,13 @@ These options choose among strategies for compiling regular expressions (doc/re-
                                         short-circuit tests
   --match-coordinates=<int>           - Enable experimental MatchCoordinates kernels with a given
                                         number of blocks per stride
+  --max-fixed-repetition-length=<uint> - The largest fixed length of a repeated expression without a
+                                         characteristic subexpression bounded in log2 steps by
+                                         positions modulo its length (greater lengths: by doubling)
+  --max-repetition-expansion=<uint>    - The largest number of copies made of an expression by
+                                         bounded repetitions that are neither of a fixed length nor
+                                         with a characteristic subexpression (nested ones multiply);
+                                         more is an error (0: no limit)
   --maxlimit-termination-mode=<value> - Method of pipeline termination when -m=maxlimit is reached.
     =report                           -   halt pipeline after maxlimit using truncated streamset
     =terminate                        -   halt pipeline after maxlimit using streamset copy

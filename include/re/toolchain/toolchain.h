@@ -50,8 +50,16 @@ extern unsigned FilteredRepetitionThreshold;
 // The largest fixed length N (in code units) of a repeated RE without a
 // characteristic subexpression that is bounded in about log2 steps, separately
 // for the positions of each residue modulo N, with advances by N:
-// --max-fixed-repetition-length (0 or 1: never).
+// --max-fixed-repetition-length (0 or 1: never).  Greater lengths are bounded in
+// about log2 steps by doubling.
 extern unsigned MaxFixedRepetitionLength;
+
+// The largest number of copies of an RE that bounded repetitions may be
+// expanded to (--max-repetition-expansion; 0: no limit).  Those of a fixed
+// length or with a characteristic subexpression are not expanded; nested
+// expansions multiply.  An RE beyond it is refused, so that a short RE cannot
+// take unbounded time and memory to compile (doc/pxre.md §8.3).
+extern unsigned MaxRepetitionExpansion;
 
 // The maximum length of a region (between barriers) reversed by the regular
 // expression engine (see kernel::RegionReversal): --reverse-region-limit.

@@ -1405,6 +1405,10 @@ static bool hasCodeUnitCC(const RE * re) {
     return !CodeUnitFree().validateRE(re);
 }
 
+// Whether the RE, transformed for the UTF-8 code units, with the length alphabet
+// given, has a bounded repetition beyond --max-repetition-expansion.
+static bool expandsTooFar(RE * re, const cc::Alphabet * lengthAlphabet, const RE_ModeOptions & opts);
+
 // The mode of an RE, and (notByteMode) why byte mode is not used, if it is not.
 static RE_Mode determineMode(RE * re, const RE_ModeOptions & opts, std::string & notByteMode) {
     RE_Mode mode;
@@ -1432,6 +1436,10 @@ static RE_Mode determineMode(RE * re, const RE_ModeOptions & opts, std::string &
     if (!validateFixedUTF8(re)) exclude("it has a class of characters of several UTF-8 lengths, a property, "
                                         "a name or `.`");
     if (hasReference(re)) exclude("it has a back reference");
+    // (A repetition of a fixed length in characters may vary in code units.)
+    if (useFixedUTF8 && expandsTooFar(re, &cc::UTF8, opts)) {
+        exclude("it has a bounded repetition expanded too far on code units");
+    }
     // A CC of U+FFFD matches each maximal ill-formed subpart of the input, of
     // 1 to 3 code units.
     if (useFixedUTF8 && !opts.wellFormedInput && replacedUTF8Errors() && hasReplacementCharClass(re)) {
@@ -1524,6 +1532,9 @@ static RE_Mode determineMode(RE * re, const RE_ModeOptions & opts, std::string &
         // only if every span is exact there.
         if (useIndexedUTF8 && ((opts.goal == RE_Goal::MatchSpans) || opts.spansComputed || opts.partialSpans) &&
                 utf8IndexedSpanFailures(re, opts)) {
+            useIndexedUTF8 = false;
+        }
+        if (useIndexedUTF8 && expandsTooFar(re, &cc::Unicode, opts)) {
             useIndexedUTF8 = false;
         }
         if (useIndexedUTF8) {
@@ -3337,6 +3348,65 @@ static void repetitionDecisions(RE * re, const cc::Alphabet * codeUnitAlphabet, 
         repetitionDecisions(x->getRH(), codeUnitAlphabet, indexingAlphabet, decisions);
     }
 }
+
+// The repetitions of an RE, as compiled for the alphabets given, that expand it
+// beyond --max-repetition-expansion: each with the number of copies made of its
+// body, which is its bound times the copies made of the repetition itself.
+// Those of a fixed length or with a characteristic subexpression, bounded in
+// log2 steps (see re::repetitionForm), or that would be for a bound above 2,
+// do not add to the copies.
+class RepetitionExpansions final {
+public:
+    RepetitionExpansions(const cc::Alphabet * codeUnitAlphabet, const cc::Alphabet * indexingAlphabet)
+    : mCodeUnitAlphabet(codeUnitAlphabet), mIndexingAlphabet(indexingAlphabet) {}
+
+    std::vector<std::pair<Rep *, uint64_t>> mExceeding;
+
+    void gather(RE * re, uint64_t copies = 1) {
+        if (MaxRepetitionExpansion == 0) return;
+        if (Rep * const rep = dyn_cast<Rep>(re)) {
+            std::vector<std::string> rejected;
+            const int bound = (rep->getUB() == Rep::UNBOUNDED_REP) ? rep->getLB() : rep->getUB();
+            if ((bound > 1) && (repetitionForm(std::max(bound, 3), std::max(bound, 3), rep->getRE(), mCodeUnitAlphabet,
+                                               mIndexingAlphabet, rejected) == RepetitionForm::Expansion)) {
+                copies *= static_cast<uint64_t>(bound);
+                if (copies > MaxRepetitionExpansion) {
+                    mExceeding.emplace_back(rep, copies);
+                    return;
+                }
+            }
+            gather(rep->getRE(), copies);
+        } else if (Seq * const seq = dyn_cast<Seq>(re)) {
+            for (RE * e : *seq) gather(e, copies);
+        } else if (Alt * const alt = dyn_cast<Alt>(re)) {
+            for (RE * e : *alt) gather(e, copies);
+        } else if (Capture * const c = dyn_cast<Capture>(re)) {
+            gather(c->getCapturedRE(), copies);
+        } else if (Group * const g = dyn_cast<Group>(re)) {
+            gather(g->getRE(), copies);
+        } else if (Assertion * const a = dyn_cast<Assertion>(re)) {
+            gather(a->getAsserted(), copies);
+        } else if (Diff * const d = dyn_cast<Diff>(re)) {
+            gather(d->getLH(), copies);
+            gather(d->getRH(), copies);
+        } else if (re::Intersect * const x = dyn_cast<re::Intersect>(re)) {
+            gather(x->getLH(), copies);
+            gather(x->getRH(), copies);
+        } else if (Name * const n = dyn_cast<Name>(re)) {
+            // An external, compiled once; those with pipelines of their own
+            // are checked with their own modes.
+            const std::string name = n->getFullName();
+            for (const std::string & prefix : {ReversedLookaheadPrefix, ForwardLookbehindPrefix, UnicodeLookaheadPrefix}) {
+                if (name.compare(0, prefix.size(), prefix) == 0) return;
+            }
+            if (n->getDefinition() && mSeen.insert(name).second) gather(n->getDefinition());
+        }
+    }
+private:
+    const cc::Alphabet * const mCodeUnitAlphabet;
+    const cc::Alphabet * const mIndexingAlphabet;
+    std::set<std::string> mSeen;
+};
 
 static RE_Decision endsDecision(const EndsPlan & plan, const cc::Alphabet * codeUnitAlphabet,
                                 const cc::Alphabet * indexingAlphabet, std::string subject = "ends") {
@@ -7704,6 +7774,15 @@ std::vector<PreconditionFailure> ModeTransformation::failures(RE * transformed, 
         failures.push_back(PreconditionFailure{goal, r,
                            "a back reference must be to a capture of fixed length at a fixed distance"});
     }
+    // Bounded repetitions expanded too far.
+    RepetitionExpansions expansions(mCodeUnitAlphabet, indexingAlphabetOf(mLengthAlphabet, mCodeUnitAlphabet));
+    expansions.gather(transformed);
+    for (const auto & x : expansions.mExceeding) {
+        failures.push_back(PreconditionFailure{goal, x.first,
+                           "a bounded repetition neither of a fixed length nor with a characteristic subexpression "
+                           "is expanded, here to " + std::to_string(x.second) + " copies of its body in all, more than "
+                           "--max-repetition-expansion=" + std::to_string(MaxRepetitionExpansion)});
+    }
     // The starts of the matches of each alternative (see matchStartsPipeline),
     // of the RE as compiled.
     if ((goal == RE_Goal::MatchStarts) || (goal == RE_Goal::SearchReplace)) {
@@ -7825,6 +7904,35 @@ static bool unicodeStartsFailures(RE * re) {
     RE * const compiled = M.transform(re, RE_Goal::MatchStarts);
     return !M.failures(compiled, RE_Goal::MatchStarts).empty();
 }
+}
+
+// Whether the bounds of nested repetitions multiply beyond the limit, whatever
+// the form in which they are compiled.
+struct LargeBoundFinder final : public RE_Inspector {
+    LargeBoundFinder() : RE_Inspector(NameProcessingMode::ProcessDefinition, InspectionMode::TraverseNonUnique) {}
+    void inspectRep(Rep * rep) override {
+        const uint64_t saved = mCopies;
+        const int bound = (rep->getUB() == Rep::UNBOUNDED_REP) ? rep->getLB() : rep->getUB();
+        if (bound > 1) mCopies *= static_cast<uint64_t>(bound);
+        if (mCopies > MaxRepetitionExpansion) mFound = true;
+        if (!mFound) RE_Inspector::inspectRep(rep);
+        mCopies = saved;
+    }
+    uint64_t mCopies = 1;
+    bool mFound = false;
+};
+
+static bool expandsTooFar(RE * re, const cc::Alphabet * lengthAlphabet, const RE_ModeOptions & opts) {
+    if (MaxRepetitionExpansion == 0) return false;
+    LargeBoundFinder large;
+    large.inspectRE(re);
+    if (!large.mFound) return false;
+    QuietREPrinting quiet;
+    ModeTransformation M(lengthAlphabet, &cc::UTF8);
+    M.mAllowReversal = opts.reversal;
+    RepetitionExpansions x(&cc::UTF8, indexingAlphabetOf(lengthAlphabet, &cc::UTF8));
+    x.gather(M.transform(re, opts.goal));
+    return !x.mExceeding.empty();
 }
 
 static bool utf8IndexedStartsFailures(RE * re, const RE_ModeOptions & opts) {

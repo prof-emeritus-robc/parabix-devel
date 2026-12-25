@@ -51,6 +51,13 @@ const PreconditionCase Cases[] = {
     {"x(?=(?:a*b)*([a-c])\\1*c)", RE_Goal::MatchEnds, &cc::UTF8, true}, // within one matched by reversal
     {"x(?=(?:a*b)*(?:(a)|b)\\1)", RE_Goal::MatchEnds, &cc::UTF8, false},
     {"x(?=(?:a*b)*([a-c]+)\\1)", RE_Goal::MatchEnds, &cc::UTF8, false},
+    {"(?:ab|bcd|ba){10}", RE_Goal::MatchEnds, &cc::UTF8, true},      // expanded, to the limit
+    {"(?:ab|bcd|ba){11}", RE_Goal::MatchEnds, &cc::UTF8, false},     // beyond it
+    {"(?:(?:ab|bcd|ba){4}c?){3}", RE_Goal::MatchEnds, &cc::UTF8, false}, // nested: 12 copies
+    {"(?:ab|ba){1000}", RE_Goal::MatchEnds, &cc::UTF8, true},        // of a fixed length
+    {"(?:abcdefghi|ihgfedcba){3,1000}", RE_Goal::MatchEnds, &cc::UTF8, true},
+    {"(?:\\w+,){2,1000}", RE_Goal::MatchEnds, &cc::UTF8, true},      // with a characteristic subexpression
+    {"(?:[^,]*,){11}", RE_Goal::MatchEnds, &cc::UTF8, true},
     {"abc", RE_Goal::MatchSpans, &cc::UTF8, true},
     {"abc", RE_Goal::MatchStarts, &cc::UTF8, true},                // fixed length (byte mode)
     {"(?<=a)q[a-z]*u", RE_Goal::MatchStarts, &cc::UTF8, true},     // unique prefix

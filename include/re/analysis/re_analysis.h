@@ -27,6 +27,12 @@ unsigned maxLookaheadLength(const RE * re, const cc::Alphabet * lengthAlphabet);
 // character classes (Any, Alt, Diff, Intersect), or nullptr.
 CC * resolveCharClass(RE * r);
 
+// The class of the characters that r matches, if r is an RE of exactly one
+// character: a CC, a codepoint property, a name of one, or an alternation,
+// a difference ([^,]) or an intersection of such REs; otherwise nullptr.  (UTF-8 CCs of ASCII
+// characters are combined with Unicode CCs as Unicode CCs.)
+CC * exactCharClass(RE * r);
+
 // The class of characters that can begin a match of r (which matches at
 // least one character), or nullptr if it cannot be determined.
 CC * firstCharClass(RE * r);

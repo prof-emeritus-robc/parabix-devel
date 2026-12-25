@@ -75,8 +75,17 @@ static cl::opt<unsigned, true>
     MaxFixedRepetitionLengthOption("max-fixed-repetition-length", cl::location(MaxFixedRepetitionLength),
                                    cl::init(DefaultMaxFixedRepetitionLength),
                                    cl::desc("The largest fixed length of a repeated expression without a characteristic "
-                                            "subexpression bounded in log2 steps by positions modulo its length"),
+                                            "subexpression bounded in log2 steps by positions modulo its length "
+                                            "(greater lengths: by doubling)"),
                                    cl::cat(codegen::RE_EngineOptions));
+
+unsigned MaxRepetitionExpansion;
+static cl::opt<unsigned, true>
+    MaxRepetitionExpansionOption("max-repetition-expansion", cl::location(MaxRepetitionExpansion), cl::init(10),
+                                 cl::desc("The largest number of copies made of an expression by bounded repetitions "
+                                          "that are neither of a fixed length nor with a characteristic subexpression "
+                                          "(nested ones multiply); more is an error (0: no limit)"),
+                                 cl::cat(codegen::RE_EngineOptions));
 
 unsigned ReverseRegionLimit;
 static cl::opt<unsigned, true>

@@ -1,4 +1,5 @@
 #include <re/analysis/cc_sequence_search.h>
+#include <re/analysis/re_analysis.h>
 #include <re/adt/adt.h>
 #include <re/printer/re_printer.h>
 #include <llvm/Support/raw_ostream.h>
@@ -127,9 +128,11 @@ stateVector_t ccSequenceSearchObject::search_from_state(RE * re, stateVector_t v
         fail();
         return v;
     } else if (const Diff * diff = dyn_cast<Diff>(re)) {
+        if (CC * const cc = exactCharClass(re)) return search_from_state(cc, v);
         // A difference matches a subset of its left operand.
         return search_from_state(diff->getLH(), v);
     } else if (const Intersect * ix = dyn_cast<Intersect>(re)) {
+        if (CC * const cc = exactCharClass(re)) return search_from_state(cc, v);
         // An intersection matches a subset of either operand.
         return search_from_state(ix->getLH(), v);
     } else if (isa<Start>(re)) {

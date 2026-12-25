@@ -217,12 +217,14 @@ bool CharacteristicSubexpressionAnalysis(RE * repeated, RE * &E1, RE * &C, RE * 
 // (a lower bound of 0 as the alternative of 1) in about log2 steps over single
 // code units (ordinary advances), single characters (indexed advances, with
 // an indexing alphabet), or the occurrences of a characteristic subexpression
-// (advances indexed by them), or, failing those, a fixed length N of 2 to
-// --max-fixed-repetition-length code units (ordinary advances by N, for the
-// positions of each residue modulo N separately); otherwise expanded in
-// groups.  rejected: why
-// the log2 forms tried do not apply.
-enum class RepetitionForm {SmallExpansion, CodeUnitLog2, IndexedLog2, CharacteristicLog2, FixedLengthLog2, Expansion};
+// (advances indexed by them), or, failing those, a fixed length of N >= 2 code
+// units (ordinary advances by N; the upper bound for the positions of each
+// residue modulo N separately, or, for N above --max-fixed-repetition-length,
+// by doubling); otherwise expanded in groups (the engine limits the copies, see
+// --max-repetition-expansion).  An R of zero width is matched once.
+// rejected: why the log2 forms tried do not apply.
+enum class RepetitionForm {SmallExpansion, CodeUnitLog2, IndexedLog2, CharacteristicLog2, FixedLengthLog2, Expansion,
+                           ZeroWidth};
 RepetitionForm repetitionForm(int lb, int ub, RE * repeated, const cc::Alphabet * codeUnitAlphabet,
                               const cc::Alphabet * indexingAlphabet, std::vector<std::string> & rejected);
 const char * repetitionFormName(RepetitionForm form);

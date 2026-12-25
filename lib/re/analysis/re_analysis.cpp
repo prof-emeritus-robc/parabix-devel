@@ -751,6 +751,56 @@ unsigned grepOffset(const RE * re, bool indexedUTF8) {
     return offsetFrom(re, 1, indexedUTF8);
 }
 
+CC * exactCharClass(RE * r) {
+    if (r == nullptr) return nullptr;
+    if (CC * cc = dyn_cast<CC>(r)) return cc;
+    if (const Any * a = dyn_cast<Any>(r)) return makeCC(0, UCD::UNICODE_MAX, a->getAlphabet());
+    if (PropertyExpression * pe = dyn_cast<PropertyExpression>(r)) {
+        return (pe->getKind() == PropertyExpression::Kind::Codepoint) ? exactCharClass(pe->getResolvedRE()) : nullptr;
+    }
+    if (Name * n = dyn_cast<Name>(r)) return exactCharClass(n->getDefinition());
+    // Two classes in one alphabet, if they can be.
+    auto alike = [](CC * & a, CC * & b) {
+        if ((a == nullptr) || (b == nullptr)) return false;
+        if (a->getAlphabet() == b->getAlphabet()) return true;
+        for (CC ** c : {&a, &b}) {
+            if ((*c)->getAlphabet() == &cc::Unicode) continue;
+            if (((*c)->getAlphabet() != &cc::UTF8) || (*c)->empty() || ((*c)->max_codepoint() > 0x7F)) return false;
+            *c = makeCC(static_cast<const UCD::UnicodeSet &>(**c), &cc::Unicode);
+        }
+        return true;
+    };
+    if (Alt * alt = dyn_cast<Alt>(r)) {
+        CC * u = nullptr;
+        for (RE * e : *alt) {
+            CC * c = exactCharClass(e);
+            if (u == nullptr) {
+                u = c;
+                if (u == nullptr) return nullptr;
+            } else {
+                if (!alike(u, c)) return nullptr;
+                u = makeCC(u, c);
+            }
+        }
+        return u;
+    }
+    RE * lh = nullptr;
+    RE * rh = nullptr;
+    if (Diff * d = dyn_cast<Diff>(r)) {
+        lh = d->getLH();
+        rh = d->getRH();
+    } else if (Intersect * x = dyn_cast<Intersect>(r)) {
+        lh = x->getLH();
+        rh = x->getRH();
+    } else {
+        return nullptr;
+    }
+    CC * a = exactCharClass(lh);
+    CC * b = exactCharClass(rh);
+    if (!alike(a, b)) return nullptr;
+    return isa<Diff>(r) ? subtractCC(a, b) : intersectCC(a, b);
+}
+
 // Is the RE a back reference (named, perhaps), which does not match every
 // character of the class of its capture?
 static bool isReference(const RE * r) {

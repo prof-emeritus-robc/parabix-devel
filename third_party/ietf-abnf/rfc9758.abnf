@@ -1,0 +1,34 @@
+; Copyright (c) 2025 IETF Trust and the persons identified as authors of
+; the code.  All rights reserved.
+;
+; Redistribution and use in source and binary forms, with or without
+; modification, is permitted pursuant to, and subject to the license terms
+; contained in, the Revised BSD License set forth in Section 4.c of the IETF
+; Trust's Legal Provisions Relating to IETF Documents
+; (https://trustee.ietf.org/license-info).
+;
+; This code was derived from IETF RFC 9758.  Please reproduce this note if
+; possible.
+; (The legend of Section 6.d and the attribution of Section 4.d of the Trust
+; Legal Provisions 5.0; see LICENSE.md.)
+
+; RFC 9758, section 4.1.
+ipn-uri = "ipn:" ipn-hier-part
+
+ipn-hier-part = fqnn "." service-number
+
+fqnn = "!" / allocator-part
+
+allocator-part = [allocator-identifier "."] node-number
+
+allocator-identifier = number
+
+node-number = number
+
+service-number = number
+
+number = "0" / non-zero-number
+
+non-zero-number = (%x31-39 *DIGIT)
+
+DIGIT = %x30-39

@@ -1,0 +1,43 @@
+; Copyright (c) 2024 IETF Trust and the persons identified as authors of
+; the code.  All rights reserved.
+;
+; Redistribution and use in source and binary forms, with or without
+; modification, is permitted pursuant to, and subject to the license terms
+; contained in, the Revised BSD License set forth in Section 4.c of the IETF
+; Trust's Legal Provisions Relating to IETF Documents
+; (https://trustee.ietf.org/license-info).
+;
+; This code was derived from IETF RFC 9555.  Please reproduce this note if
+; possible.
+; (The legend of Section 6.d and the attribution of Section 4.d of the Trust
+; Legal Provisions 5.0; see LICENSE.md.)
+
+; RFC 9555, section 3.2.1.
+jsprop = "JSPROP" jsprop-param ":" TEXT
+
+jsprop-param  = *(
+            ; The following are REQUIRED and MUST NOT
+            ; occur more than once
+            ( ";" jsptr-param ) /    ; see next section
+            ( ";" "VALUE" "=" "TEXT")
+            ;
+            ; The following is OPTIONAL
+            ; and MAY occur more than once.
+            ;
+            (";" other-param)
+            ;
+            )
+
+; RFC 9555, section 3.3.1.
+jscomps-param      = "JSCOMPS" "=" DQUOTE [jscomps-entry-sep ] ";"
+                                   jscomps-entrylist DQUOTE
+
+jscomps-entrylist  = jscomps-entry *(";" jscomps-entry)
+jscomps-entry      = jscomps-entry-pos / jscomps-entry-sep
+jscomps-entry-pos  = 1*DIGIT [ "," 1*DIGIT ]
+jscomps-entry-sep  = "s" "," jscomps-entry-verb
+jscomps-entry-verb = *QSAFE-CHAR ; encode according to RFC 6868
+
+; RFC 9555, section 3.3.2.
+jsptr-param  = "JSPTR" "=" param-value
+             ; also see param-value in RFC 6350, Section 3.3

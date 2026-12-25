@@ -1,0 +1,140 @@
+; Copyright (c) 2026 IETF Trust and the persons identified as authors of
+; the code.  All rights reserved.
+;
+; Redistribution and use in source and binary forms, with or without
+; modification, is permitted pursuant to, and subject to the license terms
+; contained in, the Revised BSD License set forth in Section 4.c of the IETF
+; Trust's Legal Provisions Relating to IETF Documents
+; (https://trustee.ietf.org/license-info).
+;
+; This code was derived from IETF RFC 10051.  Please reproduce this note if
+; possible.
+; (The legend of Section 6.d and the attribution of Section 4.d of the Trust
+; Legal Provisions 5.0; see LICENSE.md.)
+
+; RFC 10051, section 8.
+; Addition of VSTATUS as a valid component for VEVENT
+eventc     = "BEGIN" ":" "VEVENT" CRLF
+             eventprop *alarmc *participantc *locationc
+                 *resourcec *statusc
+             "END" ":" "VEVENT" CRLF
+
+; Addition of VSTATUS as a valid component for VTODO
+todoc      = "BEGIN" ":" "VTODO" CRLF
+             todoprop *alarmc *participantc *locationc
+                 *resourcec *statusc
+             "END" ":" "VTODO" CRLF
+
+; Addition of properties ESTIMATED-DURATION and TASK-MODE to VTODO
+todoprop =/ est-duration /
+            task-mode
+
+; Addition of VSTATUS as a valid component for VJOURNAL
+journalc   = "BEGIN" ":" "VJOURNAL" CRLF
+              jourprop *statusc
+              "END" ":" "VJOURNAL" CRLF
+
+; Addition of VSTATUS as a valid component for VFREEBUSY
+freebusyc  = "BEGIN" ":" "VFREEBUSY" CRLF
+             fbprop *participantc *locationc *resourcec *statusc
+             "END" ":" "VFREEBUSY" CRLF
+
+; Addition of VSTATUS as a valid component for PARTICIPANT
+participantc = "BEGIN" ":" "PARTICIPANT" CRLF
+               partprop *locationc *resourcec
+               *statusc
+               "END" ":" "PARTICIPANT" CRLF
+
+; Addition of properties PERCENT-COMPLETE and REASON to PARTICIPANT
+partprop =/ percent / ; OPTIONAL but MUST NOT occur more than once.
+            reason    ; OPTIONAL but MUST NOT occur more than once.
+
+; RFC 10051, section 9.1.
+partstat-todo    = ("NEEDS-ACTION"    ; To-do needs action
+                 / "ACCEPTED"         ; To-do accepted
+                 / "DECLINED"         ; To-do declined
+                 / "TENTATIVE"        ; To-do tentatively
+                                      ; accepted
+                 / "DELEGATED"        ; To-do delegated
+                 / "COMPLETED"        ; To-do completed
+                                      ; COMPLETED property has
+                                      ; DATE-TIME completed
+                 / "IN-PROCESS"       ; To-do in process of
+                                      ; being completed
+                 / "FAILED"           ; To-do cannot be
+                                      ; completed
+                 / x-name             ; Experimental status
+                 / iana-token)        ; Other IANA-registered
+                                      ; status
+; These are the participation statuses for a "VTODO".
+; Default is NEEDS-ACTION.
+
+; RFC 10051, section 10.1.
+est-duration  = "ESTIMATED-DURATION" durparam ":" dur-value CRLF
+                ;consisting of a positive duration of time.
+
+durparam      = *(";" other-param)
+
+; RFC 10051, section 10.2.
+reason      = "REASON" reasonparam ":" uri CRLF
+
+reasonparam = *(";" other-param)
+
+; RFC 10051, section 10.3.
+substate         = "SUBSTATE" substateparam ":" substatevalue CRLF
+
+substateparam    = *(";" other-param)
+
+substatevalue    = ("OK"        ; everything is fine (the default)
+                  / "ERROR"     ; something is wrong (REASON
+                  ;               explains why)
+                  / "SUSPENDED" ; waiting on some other task to
+                  ;               complete or availability of a
+                  ;               resource (REASON explains why)
+                  / iana-token) ; other IANA-registered type
+
+; RFC 10051, section 10.4.
+task-mode   = "TASK-MODE" taskmodeparam ":"
+                 ("AUTOMATIC-COMPLETION"
+                 / "AUTOMATIC-FAILURE"
+                 / "AUTOMATIC"
+                 / "SERVER"
+                 / "CLIENT"
+                 / iana-token) CRLF
+
+taskmodeparam      = *(";" other-param)
+
+; RFC 10051, section 11.2.
+statvalue-todo  = "NEEDS-ACTION" ; To-do needs action.
+                / "COMPLETED"    ; To-do completed.
+                / "IN-PROCESS"   ; To-do in process of.
+                / "CANCELLED"    ; To-do was cancelled.
+                / "PENDING"      ; A to-do has been
+                                 ;   created and accepted, but
+                                 ;   has not yet started.
+                / "FAILED"       ; To-do has failed.
+; Extended status values for "VTODO" calendar component.
+
+; RFC 10051, section 12.1.
+statusc      = "BEGIN" ":" "VSTATUS" CRLF
+               statusprop
+               "END" ":" "VSTATUS" CRLF
+
+statusprop   = *(
+             ;
+             ; The following is REQUIRED,
+             ; but MUST NOT occur more than once.
+             ;
+             status /
+             ;
+             ; The following are OPTIONAL,
+             ; but MUST NOT occur more than once.
+             ;
+             description / dtstamp / reason / substate / summary /
+             ;
+             ; The following are OPTIONAL,
+             ; and MAY occur more than once.
+             ;
+             comment / styleddescription / iana-prop
+             ;
+             )

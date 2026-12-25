@@ -1,7 +1,8 @@
 # Licence of the ABNF extracted from RFCs
 
 The files `rfcNNNN.abnf` of this directory are extracts of RFCs: their ABNF,
-with page breaks, prose and indentation removed (`scripts/ABNF/import_abnf.py`).
+with page breaks, prose and indentation removed, or their ABNF blocks
+(`scripts/ABNF/import_abnf.py`).
 Parabix's own licence (OSL-3.0) does not apply to them: their terms are those
 of the IETF for code included in its documents, as below.  This file records
 the basis on which they are distributed, with its sources; it is not legal
@@ -34,7 +35,109 @@ publication").  Each file begins with the notice its policy requires.
 | `rfc5234.abnf` | 5234 | January 2008 | Copyright (C) The IETF Trust (2008) | RFC 3978, as updated by RFC 4748 |
 | `rfc5322.abnf` | 5322 | October 2008 | Copyright (C) The IETF Trust (2008) | RFC 3978, as updated by RFC 4748 |
 | `rfc8259.abnf` | 8259 | December 2017 | Copyright (c) 2017 IETF Trust and the authors | Trust Legal Provisions 5.0 (pre-5378 material disclaimer) |
+| `rfc8657.abnf` | 8657 | November 2019 | Copyright (c) 2019 IETF Trust and the authors | Trust Legal Provisions 5.0 |
+| `rfc8659.abnf` | 8659 | November 2019 | Copyright (c) 2019 IETF Trust and the authors | Trust Legal Provisions 5.0 |
+| `rfc8673.abnf` | 8673 | November 2019 | Copyright (c) 2019 IETF Trust and the authors | Trust Legal Provisions 5.0 |
+| `rfc8689.abnf` | 8689 | November 2019 | Copyright (c) 2019 IETF Trust and the authors | Trust Legal Provisions 5.0 |
+| `rfc8723.abnf` | 8723 | April 2020 | Copyright (c) 2020 IETF Trust and the authors | Trust Legal Provisions 5.0 |
+| `rfc8760.abnf` | 8760 | March 2020 | Copyright (c) 2020 IETF Trust and the authors | Trust Legal Provisions 5.0 (pre-5378 material disclaimer) |
+| `rfc8787.abnf` | 8787 | May 2020 | Copyright (c) 2020 IETF Trust and the authors | Trust Legal Provisions 5.0 |
+| `rfc8794.abnf` | 8794 | July 2020 | Copyright (c) 2020 IETF Trust and the authors | Trust Legal Provisions 5.0 |
+| `rfc8802.abnf` | 8802 | July 2020 | Copyright (c) 2020 IETF Trust and the authors | Trust Legal Provisions 5.0 |
+| `rfc8807.abnf` | 8807 | August 2020 | Copyright (c) 2020 IETF Trust and the authors | Trust Legal Provisions 5.0 |
+| `rfc8827.abnf` | 8827 | January 2021 | Copyright (c) 2021 IETF Trust and the authors | Trust Legal Provisions 5.0 (pre-5378 material disclaimer) |
+| `rfc8830.abnf` | 8830 | January 2021 | Copyright (c) 2021 IETF Trust and the authors | Trust Legal Provisions 5.0 |
+| `rfc8839.abnf` | 8839 | January 2021 | Copyright (c) 2021 IETF Trust and the authors | Trust Legal Provisions 5.0 (pre-5378 material disclaimer) |
+| `rfc8840.abnf` | 8840 | January 2021 | Copyright (c) 2021 IETF Trust and the authors | Trust Legal Provisions 5.0 |
+| `rfc8841.abnf` | 8841 | January 2021 | Copyright (c) 2021 IETF Trust and the authors | Trust Legal Provisions 5.0 |
+| `rfc8842.abnf` | 8842 | January 2021 | Copyright (c) 2021 IETF Trust and the authors | Trust Legal Provisions 5.0 |
+| `rfc8851.abnf` | 8851 | January 2021 | Copyright (c) 2021 IETF Trust and the authors | Trust Legal Provisions 5.0 |
+| `rfc8853.abnf` | 8853 | January 2021 | Copyright (c) 2021 IETF Trust and the authors | Trust Legal Provisions 5.0 |
+| `rfc8855.abnf` | 8855 | January 2021 | Copyright (c) 2021 IETF Trust and the authors | Trust Legal Provisions 5.0 |
+| `rfc8856.abnf` | 8856 | January 2021 | Copyright (c) 2021 IETF Trust and the authors | Trust Legal Provisions 5.0 |
+| `rfc8864.abnf` | 8864 | January 2021 | Copyright (c) 2021 IETF Trust and the authors | Trust Legal Provisions 5.0 |
+| `rfc8866.abnf` | 8866 | January 2021 | Copyright (c) 2021 IETF Trust and the authors | Trust Legal Provisions 5.0 (pre-5378 material disclaimer) |
+| `rfc8870.abnf` | 8870 | January 2021 | Copyright (c) 2021 IETF Trust and the authors | Trust Legal Provisions 5.0 |
+| `rfc8876.abnf` | 8876 | September 2020 | Copyright (c) 2020 IETF Trust and the authors | Trust Legal Provisions 5.0 |
+| `rfc8888.abnf` | 8888 | January 2021 | Copyright (c) 2021 IETF Trust and the authors | Trust Legal Provisions 5.0 |
+| `rfc8894.abnf` | 8894 | September 2020 | Copyright (c) 2020 IETF Trust and the authors | Trust Legal Provisions 5.0 (pre-5378 material disclaimer) |
+| `rfc8898.abnf` | 8898 | September 2020 | Copyright (c) 2020 IETF Trust and the authors | Trust Legal Provisions 5.0 |
+| `rfc8905.abnf` | 8905 | October 2020 | Copyright (c) 2020 IETF Trust and the authors | Trust Legal Provisions 5.0 |
+| `rfc8941.abnf` | 8941 | February 2021 | Copyright (c) 2021 IETF Trust and the authors | Trust Legal Provisions 5.0 |
+| `rfc8942.abnf` | 8942 | February 2021 | Copyright (c) 2021 IETF Trust and the authors | Trust Legal Provisions 5.0 |
+| `rfc8959.abnf` | 8959 | January 2021 | Copyright (c) 2021 IETF Trust and the authors | Trust Legal Provisions 5.0 |
+| `rfc8970.abnf` | 8970 | December 2020 | Copyright (c) 2020 IETF Trust and the authors | Trust Legal Provisions 5.0 |
+| `rfc8977.abnf` | 8977 | January 2021 | Copyright (c) 2021 IETF Trust and the authors | Trust Legal Provisions 5.0 |
+| `rfc8984.abnf` | 8984 | July 2021 | Copyright (c) 2021 IETF Trust and the authors | Trust Legal Provisions 5.0 |
+| `rfc8994.abnf` | 8994 | May 2021 | Copyright (c) 2021 IETF Trust and the authors | Trust Legal Provisions 5.0 |
+| `rfc9039.abnf` | 9039 | June 2021 | Copyright (c) 2021 IETF Trust and the authors | Trust Legal Provisions 5.0 |
+| `rfc9042.abnf` | 9042 | June 2021 | Copyright (c) 2021 IETF Trust and the authors | Trust Legal Provisions 5.0 |
+| `rfc9051.abnf` | 9051 | August 2021 | Copyright (c) 2021 IETF Trust and the authors | Trust Legal Provisions 5.0 (pre-5378 material disclaimer) |
+| `rfc9057.abnf` | 9057 | June 2021 | Copyright (c) 2021 IETF Trust and the authors | Trust Legal Provisions 5.0 |
+| `rfc9073.abnf` | 9073 | August 2021 | Copyright (c) 2021 IETF Trust and the authors | Trust Legal Provisions 5.0 |
+| `rfc9074.abnf` | 9074 | August 2021 | Copyright (c) 2021 IETF Trust and the authors | Trust Legal Provisions 5.0 |
+| `rfc9078.abnf` | 9078 | August 2021 | Copyright (c) 2021 IETF Trust and the authors | Trust Legal Provisions 5.0 |
+| `rfc9091.abnf` | 9091 | July 2021 | Copyright (c) 2021 IETF Trust and the authors | Trust Legal Provisions 5.0 |
 | `rfc9110.abnf` | 9110 | June 2022 | Copyright (c) 2022 IETF Trust and the authors | Trust Legal Provisions 5.0 (pre-5378 material disclaimer) |
+| `rfc9111.abnf` | 9111 | June 2022 | Copyright (c) 2022 IETF Trust and the authors | Trust Legal Provisions 5.0 (pre-5378 material disclaimer) |
+| `rfc9112.abnf` | 9112 | June 2022 | Copyright (c) 2022 IETF Trust and the authors | Trust Legal Provisions 5.0 (pre-5378 material disclaimer) |
+| `rfc9116.abnf` | 9116 | April 2022 | Copyright (c) 2022 IETF Trust and the authors | Trust Legal Provisions 5.0 |
+| `rfc9163.abnf` | 9163 | June 2022 | Copyright (c) 2022 IETF Trust and the authors | Trust Legal Provisions 5.0 |
+| `rfc9165.abnf` | 9165 | December 2021 | Copyright (c) 2021 IETF Trust and the authors | Trust Legal Provisions 5.0 |
+| `rfc9171.abnf` | 9171 | January 2022 | Copyright (c) 2022 IETF Trust and the authors | Trust Legal Provisions 5.0 |
+| `rfc9193.abnf` | 9193 | June 2022 | Copyright (c) 2022 IETF Trust and the authors | Trust Legal Provisions 5.0 |
+| `rfc9208.abnf` | 9208 | March 2022 | Copyright (c) 2022 IETF Trust and the authors | Trust Legal Provisions 5.0 (pre-5378 material disclaimer) |
+| `rfc9253.abnf` | 9253 | August 2022 | Copyright (c) 2022 IETF Trust and the authors | Trust Legal Provisions 5.0 |
+| `rfc9254.abnf` | 9254 | July 2022 | Copyright (c) 2022 IETF Trust and the authors | Trust Legal Provisions 5.0 |
+| `rfc9271.abnf` | 9271 | August 2022 | Copyright (c) 2022 IETF Trust and the authors | Trust Legal Provisions 5.0 |
+| `rfc9309.abnf` | 9309 | September 2022 | Copyright (c) 2022 IETF Trust and the authors | Trust Legal Provisions 5.0 |
+| `rfc9394.abnf` | 9394 | June 2023 | Copyright (c) 2023 IETF Trust and the authors | Trust Legal Provisions 5.0 (pre-5378 material disclaimer) |
+| `rfc9399.abnf` | 9399 | May 2023 | Copyright (c) 2023 IETF Trust and the authors | Trust Legal Provisions 5.0 |
+| `rfc9402.abnf` | 9402 | April 2023 | Copyright (c) 2023 IETF Trust and the authors | Trust Legal Provisions 5.0 |
+| `rfc9421.abnf` | 9421 | February 2024 | Copyright (c) 2024 IETF Trust and the authors | Trust Legal Provisions 5.0 |
+| `rfc9422.abnf` | 9422 | February 2024 | Copyright (c) 2024 IETF Trust and the authors | Trust Legal Provisions 5.0 |
+| `rfc9449.abnf` | 9449 | September 2023 | Copyright (c) 2023 IETF Trust and the authors | Trust Legal Provisions 5.0 |
+| `rfc9460.abnf` | 9460 | November 2023 | Copyright (c) 2023 IETF Trust and the authors | Trust Legal Provisions 5.0 |
+| `rfc9477.abnf` | 9477 | September 2023 | Copyright (c) 2023 IETF Trust and the authors | Trust Legal Provisions 5.0 |
+| `rfc9484.abnf` | 9484 | October 2023 | Copyright (c) 2023 IETF Trust and the authors | Trust Legal Provisions 5.0 |
+| `rfc9485.abnf` | 9485 | October 2023 | Copyright (c) 2023 IETF Trust and the authors | Trust Legal Provisions 5.0 |
+| `rfc9495.abnf` | 9495 | October 2023 | Copyright (c) 2023 IETF Trust and the authors | Trust Legal Provisions 5.0 |
+| `rfc9517.abnf` | 9517 | January 2024 | Copyright (c) 2024 IETF Trust and the authors | Trust Legal Provisions 5.0 |
+| `rfc9535.abnf` | 9535 | February 2024 | Copyright (c) 2024 IETF Trust and the authors | Trust Legal Provisions 5.0 |
+| `rfc9553.abnf` | 9553 | May 2024 | Copyright (c) 2024 IETF Trust and the authors | Trust Legal Provisions 5.0 |
+| `rfc9554.abnf` | 9554 | May 2024 | Copyright (c) 2024 IETF Trust and the authors | Trust Legal Provisions 5.0 (pre-5378 material disclaimer) |
+| `rfc9555.abnf` | 9555 | May 2024 | Copyright (c) 2024 IETF Trust and the authors | Trust Legal Provisions 5.0 (pre-5378 material disclaimer) |
+| `rfc9557.abnf` | 9557 | April 2024 | Copyright (c) 2024 IETF Trust and the authors | Trust Legal Provisions 5.0 |
+| `rfc9562.abnf` | 9562 | May 2024 | Copyright (c) 2024 IETF Trust and the authors | Trust Legal Provisions 5.0 |
+| `rfc9585.abnf` | 9585 | May 2024 | Copyright (c) 2024 IETF Trust and the authors | Trust Legal Provisions 5.0 |
+| `rfc9586.abnf` | 9586 | May 2024 | Copyright (c) 2024 IETF Trust and the authors | Trust Legal Provisions 5.0 (pre-5378 material disclaimer) |
+| `rfc9590.abnf` | 9590 | May 2024 | Copyright (c) 2024 IETF Trust and the authors | Trust Legal Provisions 5.0 |
+| `rfc9627.abnf` | 9627 | March 2025 | Copyright (c) 2025 IETF Trust and the authors | Trust Legal Provisions 5.0 |
+| `rfc9649.abnf` | 9649 | November 2024 | Copyright (c) 2024 IETF Trust and the authors | Trust Legal Provisions 5.0 |
+| `rfc9651.abnf` | 9651 | September 2024 | Copyright (c) 2024 IETF Trust and the authors | Trust Legal Provisions 5.0 |
+| `rfc9676.abnf` | 9676 | May 2025 | Copyright (c) 2025 IETF Trust and the authors | Trust Legal Provisions 5.0 |
+| `rfc9682.abnf` | 9682 | November 2024 | Copyright (c) 2024 IETF Trust and the authors | Trust Legal Provisions 5.0 |
+| `rfc9698.abnf` | 9698 | January 2025 | Copyright (c) 2025 IETF Trust and the authors | Trust Legal Provisions 5.0 |
+| `rfc9711.abnf` | 9711 | April 2025 | Copyright (c) 2025 IETF Trust and the authors | Trust Legal Provisions 5.0 |
+| `rfc9729.abnf` | 9729 | February 2025 | Copyright (c) 2025 IETF Trust and the authors | Trust Legal Provisions 5.0 |
+| `rfc9738.abnf` | 9738 | March 2025 | Copyright (c) 2025 IETF Trust and the authors | Trust Legal Provisions 5.0 (pre-5378 material disclaimer) |
+| `rfc9755.abnf` | 9755 | March 2025 | Copyright (c) 2025 IETF Trust and the authors | Trust Legal Provisions 5.0 |
+| `rfc9758.abnf` | 9758 | May 2025 | Copyright (c) 2025 IETF Trust and the authors | Trust Legal Provisions 5.0 |
+| `rfc9788.abnf` | 9788 | August 2025 | Copyright (c) 2025 IETF Trust and the authors | Trust Legal Provisions 5.0 |
+| `rfc9804.abnf` | 9804 | June 2025 | Copyright (c) 2025 IETF Trust and the authors | Trust Legal Provisions 5.0 |
+| `rfc9828.abnf` | 9828 | August 2025 | Copyright (c) 2025 IETF Trust and the authors | Trust Legal Provisions 5.0 |
+| `rfc9839.abnf` | 9839 | August 2025 | Copyright (c) 2025 IETF Trust and the authors | Trust Legal Provisions 5.0 |
+| `rfc9901.abnf` | 9901 | November 2025 | Copyright (c) 2025 IETF Trust and the authors | Trust Legal Provisions 5.0 |
+| `rfc9953.abnf` | 9953 | March 2026 | Copyright (c) 2026 IETF Trust and the authors | Trust Legal Provisions 5.0 |
+| `rfc9989.abnf` | 9989 | May 2026 | Copyright (c) 2026 IETF Trust and the authors | Trust Legal Provisions 5.0 |
+| `rfc9990.abnf` | 9990 | May 2026 | Copyright (c) 2026 IETF Trust and the authors | Trust Legal Provisions 5.0 |
+| `rfc9991.abnf` | 9991 | May 2026 | Copyright (c) 2026 IETF Trust and the authors | Trust Legal Provisions 5.0 |
+| `rfc10022.abnf` | 10022 | July 2026 | Copyright (c) 2026 IETF Trust and the authors | Trust Legal Provisions 5.0 |
+| `rfc10023.abnf` | 10023 | July 2026 | Copyright (c) 2026 IETF Trust and the authors | Trust Legal Provisions 5.0 |
+| `rfc10034.abnf` | 10034 | August 2026 | Copyright (c) 2026 IETF Trust and the authors | Trust Legal Provisions 5.0 |
+| `rfc10050.abnf` | 10050 | September 2026 | Copyright (c) 2026 IETF Trust and the authors | Trust Legal Provisions 5.0 |
+| `rfc10051.abnf` | 10051 | October 2026 | Copyright (c) 2026 IETF Trust and the authors | Trust Legal Provisions 5.0 |
+| `rfc10080.abnf` | 10080 | October 2026 | Copyright (c) 2026 IETF Trust and the authors | Trust Legal Provisions 5.0 |
 
 ### RFC 2026 (October 1996 to January 2004)
 

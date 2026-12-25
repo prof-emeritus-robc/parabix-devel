@@ -1,0 +1,26 @@
+; Copyright (c) 2021 IETF Trust and the persons identified as authors of
+; the code.  All rights reserved.
+;
+; Redistribution and use in source and binary forms, with or without
+; modification, is permitted pursuant to, and subject to the license terms
+; contained in, the Revised BSD License set forth in Section 4.c of the IETF
+; Trust's Legal Provisions Relating to IETF Documents
+; (https://trustee.ietf.org/license-info).
+;
+; This code was derived from IETF RFC 8977.  Please reproduce this note if
+; possible.
+; (The legend of Section 6.d and the attribution of Section 4.d of the Trust
+; Legal Provisions 5.0; see LICENSE.md.)
+
+; RFC 8977, section 2.2.
+count = "count=" ( trueValue / falseValue )
+trueValue = ("true" / "yes" / "1")
+falseValue = ("false" / "no" / "0")
+
+; RFC 8977, section 2.3.
+sort = "sort=" sortItem *( "," sortItem )
+sortItem = property-ref [":" ( "a" / "d" ) ]
+property-ref = ALPHA *( ALPHA / DIGIT / "_" )
+
+; RFC 8977, section 2.4.
+cursor = "cursor=" 1*( ALPHA / DIGIT / "/" / "=" / "-" / "_" )

@@ -1697,33 +1697,6 @@ static bool hasEndAnchorAnywhere(const RE * re) {
     return false;
 }
 
-// Does the RE have End anchors anywhere (including within assertions and
-// the definitions of names)?
-static bool hasEndAnywhere(const RE * re) {
-    if (isa<End>(re)) return true;
-    if (const Seq * seq = dyn_cast<Seq>(re)) {
-        for (const RE * e : *seq) if (hasEndAnywhere(e)) return true;
-    } else if (const Alt * alt = dyn_cast<Alt>(re)) {
-        for (const RE * e : *alt) if (hasEndAnywhere(e)) return true;
-    } else if (const Rep * rep = dyn_cast<Rep>(re)) {
-        return hasEndAnywhere(rep->getRE());
-    } else if (const Assertion * a = dyn_cast<Assertion>(re)) {
-        return hasEndAnywhere(a->getAsserted());
-    } else if (const Diff * d = dyn_cast<Diff>(re)) {
-        return hasEndAnywhere(d->getLH()) || hasEndAnywhere(d->getRH());
-    } else if (const re::Intersect * x = dyn_cast<re::Intersect>(re)) {
-        return hasEndAnywhere(x->getLH()) || hasEndAnywhere(x->getRH());
-    } else if (const Capture * c = dyn_cast<Capture>(re)) {
-        return hasEndAnywhere(c->getCapturedRE());
-    } else if (const Group * g = dyn_cast<Group>(re)) {
-        return hasEndAnywhere(g->getRE());
-    } else if (const Name * n = dyn_cast<Name>(re)) {
-        return n->getDefinition() && hasEndAnywhere(n->getDefinition());
-    }
-    return false;
-}
-
-
 namespace {
 // The bits of a code at the marked positions, and of the classes elsewhere.
 class CodeAtMarks final : public pablo::PabloKernel {
@@ -7430,21 +7403,14 @@ namespace {
 // position a character).  The RE must not match the empty string (an empty
 // match is between positions, which reversal does not map to a start).  Its
 // anchors are those of the regions of the text, reversed (see
-// ReversedAnchors), which requires match regions: unless extensible (the
-// text of the reversal may be extended and given its own region, see
-// matchStartsPipeline), the RE must not have a Start anchor (an End anchor
-// of the reversed RE, for which the text would not be extended).  (A
-// reversed RE that refers to the end of the text otherwise, by a negative
-// lookahead, extends the reversed text alone, see reversedStarts.)
-std::string reversalFailure(RE * re, const cc::Alphabet * codeUnitAlphabet, bool extensible = true) {
+// ReversedAnchors), which requires match regions.  (A reversed RE that
+// refers to the end of the text otherwise, by a negative lookahead, extends
+// the reversed text alone, see reversedStarts.)
+std::string reversalFailure(RE * re, const cc::Alphabet * codeUnitAlphabet) {
     if (codeUnitAlphabet != &cc::Unicode) return "it requires full Unicode indexing";
     if (getLengthRange(re, &cc::Unicode).first == 0) return "the RE can match the empty string";
     std::vector<std::pair<Name *, Assertion *>> lookbehinds;
     RE * const named = nameForwardLookbehinds(re, lookbehinds);
-    if (!extensible && hasEndAnywhere(reverse(named))) {
-        return "the reversed RE has an End anchor (a Start anchor of the RE), which requires the text to be "
-               "extended, and given its own region";
-    }
     RE_ModeOptions opts;
     opts.goal = RE_Goal::MatchEnds;
     opts.forceUnicodeIndexing = true;
@@ -7457,7 +7423,7 @@ std::string reversalFailure(RE * re, const cc::Alphabet * codeUnitAlphabet, bool
 }
 
 // The lookaheads of an RE that no forward strategy compiles, and whose starts
-// reversal finds (see reversalFailure, without extending the text), named
+// reversal finds (see reversalFailure), named
 // ReversedLookaheadPrefix + a hash, with the lookahead as its definition: the
 // external is computed by RE_PipelineBuilder::reversedStarts (see
 // compileExternal).  Lookaheads within them are left to the reversed RE.
@@ -7561,7 +7527,7 @@ RE * nameForwardLookbehinds(RE * re, std::vector<std::pair<Name *, Assertion *>>
 
 RE * ReversedLookaheadNamer::transformAssertion(Assertion * a) {
     if ((a->getKind() == Assertion::Kind::LookAhead) && !forwardFailures(a, mLengthAlphabet, mCodeUnitAlphabet).empty()) {
-        const std::string reason = reversalFailure(a->getAsserted(), mCodeUnitAlphabet, false);
+        const std::string reason = reversalFailure(a->getAsserted(), mCodeUnitAlphabet);
         if (reason.empty()) {
             return createName(ReversedLookaheadPrefix + kernel::Kernel::getStringHash(Printer_RE::PrintRE(a)), a);
         }

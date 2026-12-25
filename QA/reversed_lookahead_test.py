@@ -89,6 +89,14 @@ PATTERNS = [
     "x?(?=(?:a*b)*c)[ab]?(?=(?:b*a)*x)[ab]*",
     "(?:a(?=(?:a*b)*c)|b(?!(?:b*a)*x$)|c(?=(?<=[bc]c)(?:c*a)*d))",
     "(?:x(?=(?:a*b)*c)|(?=(?<=c)(?:x*a)*b)[xa])",
+    # the start of the line within the body, in an alternation, in lookarounds
+    # and first: the end of the reversed region
+    (r"(?=(?:[a-z]*b ?)*(?<=^|\s)(?:foo|c)).", r"(?=(?:[a-z]*b ?)*(?<!\S)(?:foo|c))."),
+    (r"^(?!(?:[a-z]*b ?)*(?<=^|\s)(?:foo|c))", r"^(?!(?:[a-z]*b ?)*(?<!\S)(?:foo|c))"),
+    r"(?=(?:a*b)*(?:^|\s|b)c).",
+    "(?=(?:a*b)*(?<!^)c).",
+    "(?=(?:a*b)*(?=(?:b*a)*(?:x|^c))c).",
+    "(?=^(?:a*b)*(?:^|b)c).",
     # a bounded repetition of the lookahead's prefix
     "(?:ab){2}(?=(?:a*b)*c)",
 ]

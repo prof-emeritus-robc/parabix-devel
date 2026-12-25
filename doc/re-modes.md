@@ -1002,8 +1002,7 @@ icgrep matches the alternation of the members, xlit the longest, possessively.
   reversed, §5) longer than `--reverse-region-limit` are an error, except for the
   lookaheads that icgrep and grepcsv match by whole-text reversal, so other
   clients with unbounded regions (xlit without `--lines`) turn it off and keep the
-  forward strategies only; a lookahead whose body refers to `Start` (an `End` of
-  the reversed RE) within a lookahead is not reversed.
+  forward strategies only.
 - **Adjacent regions** (one region's follow on the next one's start) are not
   separated: their spans merge, and the chain kernels and reversal would exclude
   the second region's first character.

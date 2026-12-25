@@ -8,7 +8,7 @@ Status: 2026-12-25, in progress on the branch `filter-by-mask-refactoring`, from
 - **The transition count works as a selector.** Within a 64-bit word it gives the number of runs of 1s exactly. With 8 streams, extracting run by run saved 16–26% on AVX-512 and about 20–37% without BMI2 on masks with few runs. With 1 stream it is often slower, so the choice must also depend on the number of streams.
 - **A second mode should come first.** After the first deletion the output is misaligned, and today’s copy path never applies again until it happens to realign. Copying all-ones strides with a shift saved 41–45% at 1 deletion in 10,000.
 - **Extraction is the smaller part of the cost.** Leaving it out entirely saves only about 30% on AVX-512 with 8 streams. The rest is moving fields across the block, so larger gains need modes that avoid both steps.
-- **About 1,000 of the 1,898 lines of `deletion.cpp` are unused** and can go.
+- **About 1,000 of the 1,898 lines of `deletion.cpp` were unused** and have been removed.
 - **Stateless filtering** of bit streams is possible: pending bits stay in the output, and segments then run in parallel. The word shared by two segments is what needs care.
 - **Two defects** in the byte path were confirmed by test and should be fixed first.
 

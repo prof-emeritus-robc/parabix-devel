@@ -102,13 +102,23 @@ void IndexedAdvance::generatePabloMethod() {
 const unsigned BITS_PER_BYTE = 8;
 const unsigned SIZE_T_BITS = sizeof(size_t) * BITS_PER_BYTE;
 
-IndexedShiftBack::IndexedShiftBack(LLVMTypeSystemInterface & ts, StreamSet * index, StreamSet * markers, StreamSet * shifted)
-    : MultiBlockKernel(ts, "IndexedShiftBack" + markers->shapeString(),
+//  (The generated code differs only with -EnableAsserts, and so does the name.)
+static std::string indexedShiftBackName(StreamSet * markers, IndexedShiftBack::FirstMarker firstMarker) {
+    std::string name = "IndexedShiftBack" + markers->shapeString();
+    if (LLVM_UNLIKELY(codegen::DebugOptionIsSet(codegen::EnableAsserts)) && (firstMarker == IndexedShiftBack::FirstMarker::MayBeLost)) {
+        name += "_mayLose";
+    }
+    return name;
+}
+
+IndexedShiftBack::IndexedShiftBack(LLVMTypeSystemInterface & ts, StreamSet * index, StreamSet * markers, StreamSet * shifted,
+                                   FirstMarker firstMarker)
+    : MultiBlockKernel(ts, indexedShiftBackName(markers, firstMarker),
 // inputs
 {Binding{"indexStream", index}, Binding{"markerStream", markers}},
 // outputs
 {Binding{"shiftResults", shifted, FixedRate(1), Deferred()}},
-{}, {}, {}), mNumMarkerStreams(markers->getNumElements()) {
+{}, {}, {}), mAssertNoLostBit(firstMarker == FirstMarker::Asserted), mNumMarkerStreams(markers->getNumElements()) {
         //setStride(std::min(ts.getBitBlockWidth() * strideBlocks, SIZE_T_BITS * SIZE_T_BITS));
         // Nonzero once there has been an index position (which may be position 0).
         addInternalScalar(ts.getSizeTy(), "priorIndexSeen");
@@ -257,7 +267,7 @@ void IndexedShiftBack::generateMultiBlockLogic(KernelBuilder & b, Value * const 
         //  At the first index position of the stream, there is none: the marker is
         //  discarded, and no output has been written before.
         Value * const lowIndexPositionMarker = b.CreateTrunc(extractedLowMarkers, b.getInt1Ty());
-        if (LLVM_UNLIKELY(codegen::DebugOptionIsSet(codegen::EnableAsserts))) {
+        if (LLVM_UNLIKELY(mAssertNoLostBit && codegen::DebugOptionIsSet(codegen::EnableAsserts))) {
             b.CreateAssert(b.CreateOr(hasPriorIndex, b.CreateNot(lowIndexPositionMarker)), "IndexedShiftBack loses a bit");
         }
         Value * const bitToUpdate = b.CreateSelect(lowIndexPositionMarker, bitPosition, b.allZeroes());

@@ -84,12 +84,18 @@ protected:
 //  shifted in to the last index position.  All positions not marked by one bits in the index
 //  stream are zeroed out.
 //
+//  Where markers may be at the first index position and need not be moved from
+//  there, FirstMarker::MayBeLost omits the assertion.  The result is the same.
+//
 class IndexedShiftBack final : public MultiBlockKernel {
 public:
+    enum class FirstMarker {Asserted, MayBeLost};
     IndexedShiftBack(LLVMTypeSystemInterface & ts,
-                     StreamSet * index, StreamSet * markers, StreamSet * shifted);
+                     StreamSet * index, StreamSet * markers, StreamSet * shifted,
+                     FirstMarker firstMarker = FirstMarker::Asserted);
 private:
     void generateMultiBlockLogic(KernelBuilder & b, llvm::Value * const numOfStrides) override;
+    const bool mAssertNoLostBit;
     unsigned mNumMarkerStreams;
 };
 

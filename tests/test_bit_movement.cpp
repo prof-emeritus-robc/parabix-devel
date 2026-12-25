@@ -129,6 +129,13 @@ TEST_CASE(indexedshiftback_lost_bit, lateindexStrm, latemarker, latebakmarker) {
     AssertEQ(P, Result, Input<2>(T));
 }
 
+//  The same, where the marker may be lost: no assertion failure with -EnableAsserts.
+TEST_CASE(indexedshiftback_may_lose_bit, lateindexStrm, latemarker, latebakmarker) {
+    auto Result = P.CreateStreamSet(2);
+    P.CreateKernelCall<IndexedShiftBack>(Input<0>(T), Input<1>(T), Result, IndexedShiftBack::FirstMarker::MayBeLost);
+    AssertEQ(P, Result, Input<2>(T));
+}
+
 //  Position 0 is an index position: the marker of the next one moves there.
 auto zeroindexStrm = BinaryStreamSet({"1.{1500}11.{1600}1"});
 auto zeromarker =    BinaryStreamSet({"0.{1500}11.{1600}0"});
@@ -305,6 +312,7 @@ RUN_TESTS(
           CASE(indexedshiftback1),
           CASE(longindexedshiftback),
           CASE(indexedshiftback_lost_bit),
+          CASE(indexedshiftback_may_lose_bit),
           CASE(indexedshiftback_to_zero),
           CASE(indexedshiftback_empty_end),
           CASE(indexedshiftback_no_index),

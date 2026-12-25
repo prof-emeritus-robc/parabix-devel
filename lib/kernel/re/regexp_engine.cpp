@@ -2451,7 +2451,7 @@ StreamSet * RE_PipelineBuilder::codeUnitChainStarts(const std::vector<CodeUnitCh
             StreamSet * const runIndex = mPB.CreateStreamSet(1);
             mPB.CreateKernelCall<StarLookaheadIndex>(fill, follows, runIndex);
             StreamSet * const runStarts = mPB.CreateStreamSet(1);
-            mPB.CreateKernelCall<IndexedShiftBack>(runIndex, H, runStarts);
+            mPB.CreateKernelCall<IndexedShiftBack>(runIndex, H, runStarts, IndexedShiftBack::FirstMarker::MayBeLost);
             mPB.CreateKernelCall<StarLookaheadSpans>(0, fill, follows, runStarts, H, result);
         } else {
             // A class of one-character strings (see StringClassStarIndex).
@@ -3857,7 +3857,9 @@ StreamSet * RE_PipelineBuilder::chainMatchStarts(const std::vector<LookaheadSegm
         StreamSet * const index = mPB.CreateStreamSet(1);
         mPB.CreateKernelCall<StarLookaheadIndex>(Bstrm, mCtxt.mMatchFollows, index);
         StreamSet * const runStarts = mPB.CreateStreamSet(1);
-        mPB.CreateKernelCall<IndexedShiftBack>(index, H, runStarts);
+        // (A position of H at the beginning of the text has no run before it to be
+        // moved to, and StarLookaheadSpans reads it from H.)
+        mPB.CreateKernelCall<IndexedShiftBack>(index, H, runStarts, IndexedShiftBack::FirstMarker::MayBeLost);
         StreamSet * const spans = mPB.CreateStreamSet(1);
         mPB.CreateKernelCall<StarLookaheadSpans>(seg->lb, Bstrm, mCtxt.mMatchFollows, runStarts, H, spans);
         H = spans;

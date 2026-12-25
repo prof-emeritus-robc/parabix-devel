@@ -872,6 +872,11 @@ add_test(
 set_tests_properties(abnf_re_rule_grammar_test PROPERTIES WILL_FAIL TRUE)
 
 add_test(
+  NAME start_of_text_asserts_test
+  WORKING_DIRECTORY ${QA_DIR}
+  COMMAND python3 start_of_text_asserts_test.py ${BIN_DIR})
+
+add_test(
   NAME xlit_engine_test
   WORKING_DIRECTORY ${QA_DIR}
   COMMAND python3 xlit_engine_test.py ${BIN_DIR}/xlit)

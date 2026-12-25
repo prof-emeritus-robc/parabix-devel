@@ -10,6 +10,14 @@ icgrep offers substantial Unicode support, aiming at the Level 1 requirements of
 Normal usage to find lines in a file `f` matching a regular expression `r` is:
 `icgrep r f`
 
+##### Lines and records
+
+A match never crosses the end of a line, and `^` and `$` match at the start and end of each line.
+
+- By default, lines end at LF. Any other character, CR included, is part of a line, as in GNU grep: in a file with CRLF line ends, `b$` does not match a line that ends in `b`, but `b\r?$` does.
+- With `--unicode-lines`, lines end at any of LF, VT, FF, CR, NEL, LS, PS and CRLF (one line break), which meets UTS #18 RL1.6.
+- With `-z`, the input is divided into records that end at NUL, in place of lines. A record can hold LF, which `.`, `\n` and `\s` then match, while `^` and `$` match only at the start and end of the record.
+
 ##### Counting matching lines
 To produce a count of matching lines only, use the flag `-c` such as below:
 `icgrep -c r f`

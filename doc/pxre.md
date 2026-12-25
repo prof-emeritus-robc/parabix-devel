@@ -1,9 +1,8 @@
 # PXRE: Parabix regular expressions
 
 PXRE (Parabix RE) is the regular expression syntax and semantics of the
-Parabix regular expression engine. It is the default syntax of icgrep, grepcsv
-and the other tools built on the engine, chosen by `-P` (or `--PXRE`) when
-another syntax has been selected. icgrep is used for the examples.
+Parabix regular expression engine. It is the default syntax of the tools built
+on the engine.
 
 PXRE implements regular expressions by **bitwise data parallelism**: an
 expression is compiled to operations on bit streams, with one bit for each
@@ -37,10 +36,9 @@ other regular expression engines lack (§7):
   super-linear time are restricted or refused: back-references must be of
   fixed length at a fixed distance (§5), and atomic groups, recursion and
   conditionals are not part of PXRE (§8.1).
-- **Matching within regions.** Each tool divides its input into match
-  regions: icgrep's lines (or NUL-terminated records with `-z`), grepcsv's
-  fields. A match never crosses the boundary of a region, `^` and `$` are the
-  start and end of the region, and `.` matches any character within it, so
+- **Matching within regions.** The input is divided into match regions, such as
+  lines, records or fields. A match never crosses the boundary of a region, `^`
+  and `$` are the start and end of the region, and `.` matches any character within it, so
   the flags that concern multi-line matching are unneeded (§3.4, §3.6, §6.6).
 - **Matching finds matches, not paths.** Lazy and possessive quantifiers are
   accepted, but which regions match does not depend on an order of trying
@@ -73,7 +71,7 @@ icgrep (`-o`, `--colors`, context lines) are described in
 The Unicode data is from Unicode 18.0.0 (`scripts/UCD/UCD_config.py`). The
 conformance statements in §6 refer to UTS #18 revision 25 (2025-01-16).
 
-**Examples.** Each example is a row with four columns:
+**Examples.** icgrep is used for the examples. Each is a row with four columns:
 
 - **Pattern**: the expression.
 - **Flags**: icgrep options, if any.
@@ -100,10 +98,10 @@ on backtracking matchers ("ReDoS") therefore do not apply:
 | `^(a+)+$` | | `aaaaaaaaaaaaaaaaaaaaaaaaaaaaaa!` | no match |
 | `^(\w+\s?)*$` | | `a a a a a a a a a a a a a a a a a a a a a a a a a a a!` | no match |
 | `^(a\|aa)*c` | | `aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa` | no match |
-| `(.*a){12}b` | | `aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa` | no match |
+| `(.*a){10}b` | | `aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa` | no match |
 
 On 20,000 lines like the first two rows, GNU grep's PCRE mode stops with
-"exceeded PCRE's backtracking limit". icgrep answers in about 10 ms once the
+"exceeded PCRE's backtracking limit". PXRE answers in about 10 ms once the
 expression is compiled.
 
 **How.** An expression is compiled to operations on bit streams, with one bit
@@ -116,15 +114,10 @@ no backtracking.
 - Other unbounded repetitions are loops that add newly reached positions until
   none are added. Each pass adds at least one position, so the number of passes
   is bounded by the block size, not by the text.
-- Bounded repetitions `X{m,n}` are compiled in one of three ways:
-  - in about log₂(n) steps, when X has a fixed length or a characteristic
-    subexpression: characters that occur exactly once in every match of X,
-    such as `b` in `b[ac]?`, or the first character `[ac]` of `ab|c`; with a
-    characteristic subexpression and a bound of 64 or more, the steps count
-    its occurrences, with the text filtered down to them
-    ([re-modes.md](re-modes.md) §1.1);
-  - by expanding the bound in groups otherwise;
-  - by plain expansion for bounds of at most 2.
+- Bounded repetitions `X{m,n}` are counted in about log₂(n) steps when X has a
+  fixed length, or a characteristic subexpression: characters that occur exactly
+  once in every match of X, such as the comma of `[^,]*,`. Otherwise X is
+  copied n times, and n is limited (§8.3).
 - A permutation phrase of k terms is compiled in size quadratic in k, not
   k! (§7.1).
 
@@ -133,38 +126,15 @@ super-linear or NP-hard, and they are restricted or refused:
 
 - **Back-references** must refer to a capture of fixed length at a fixed
   distance (§5). General back-references make matching NP-complete.
-- **Lookaheads** must fit one of the forward strategies, or else are matched by
-  reversing the parts of each match region in which they are tested (§6.6).
-  Parts of at most `--reverse-region-limit` characters (default 1000) are
-  reversed as the text streams. For longer ones, icgrep reverses the whole text,
-  held in memory, with no limit of length (grepcsv does so for all of them); for
-  a text too large for that, or with `--reversal=region`, they are a run-time error naming the option
-  ([re-modes.md](re-modes.md) §5).
+- **Lookaheads** may have almost any body (§4), in linear time, but some need the
+  whole text in memory (§8.3).
+- **Bounded repetitions** that have to be expanded are limited to 10 copies (§8.3),
+  so that a short expression cannot stand for a very large one.
 - **Atomic groups, recursion, conditionals and callouts** are not part of
   PXRE (§8.1).
 
-**Costs outside matching.** The guarantee covers matching. It does not cover
-the following costs:
-
-- **Compilation.** An expression is compiled to machine code when it is first
-  used. The result is cached in `~/.parabix/objcache`, so the cost is paid once
-  per expression ([using-the-tools.md](using-the-tools.md)). A cold compilation
-  takes from tens of milliseconds to a few seconds. Large bounds on a body of
-  variable length cost the most: `(\w{2,100}\s){2,100}!` took 10.6 s to compile
-  cold and 0.01 s warm. A service that compiles expressions supplied by its
-  users should limit their size, or the bounds of their repetitions.
-- **Property values given by expressions** (`\p{name=/…/}`, §6.3) are
-  evaluated by a nested search over the property's value list, once per
-  compilation. The cost depends on the list, not on the text.
-- **Very large bounds.** On a body of fixed length or with a characteristic
-  subexpression, a bound is compiled in about log₂(n) steps, so compilation
-  time hardly grows with it: `a{100}` and `a{1000000}` both compile cold in
-  under 0.1 s, and `(ab|c){10000}` in 0.12 s. The storage grows in
-  proportion to the bound: each step keeps a buffer of the positions it
-  advances over, a few bits per unit of the bound in all. Otherwise the bound
-  is expanded, and compilation grows at least in proportion to it:
-  `(ab|ba){100}` compiled cold in 0.16 s, `(ab|ba){1000}` in 1.85 s, using
-  390 MB. Inverted bounds (`a{3,2}`) are refused.
+The guarantee covers matching. The costs of compiling an expression, and of the
+memory that a few lookaheads need, are described in §8.3.
 
 ## 2. Syntaxes
 
@@ -323,9 +293,8 @@ Two kinds of character are wildcards when they are written bare in an
 expression:
 
 - **`.`** matches any character (a code point) of the match region (§6.6).
-  In icgrep's default mode the regions are lines, so `.` never matches the
-  line break that ends one; with `-z`, or in a quoted grepcsv field, it
-  matches a line break within the region.
+  Where the regions are lines, `.` never matches the line break that ends one;
+  in a region that holds line breaks, it matches them.
 - **A radical character** matches every ideograph with that radical. The
   radical characters are the 478 listed in `CJKRadicals.txt`: two for each of
   239 radicals. The radicals are the 214 Kangxi radicals and 25 simplified
@@ -412,10 +381,9 @@ bracket expressions, POSIX classes `[:name:]`, and property classes `\p{…}`.
 
 ### 3.4 Anchors and boundaries
 
-- `^` and `$` are the start and end of the match region (§6.6): in icgrep's
-  default mode, of a line. A match never crosses the boundary of a region, so
-  `(?m)` is accepted and has no effect. Within a region that holds line breaks
-  (with `-z`, or in a grepcsv field), `^` and `$` do not match at them.
+- `^` and `$` are the start and end of the match region (§6.6). A match never
+  crosses the boundary of a region, so `(?m)` is accepted and has no effect.
+  Within a region that holds line breaks, `^` and `$` do not match at them.
 - `\b` and `\B` test for a word boundary, by `\w`.
 - `\b{g}` `\B{g}` and `\b{w}` `\B{w}` are the grapheme cluster and word
   boundaries of UAX #29 (§6.2).
@@ -440,8 +408,8 @@ bracket expressions, POSIX classes `[:name:]`, and property classes `\p{…}`.
 - **Quantifiers:** `*` `+` `?` `{m}` `{m,}` `{m,n}` `{,n}`.
   - Lazy forms (`*?`, `{m,n}?`) are accepted. Since PXRE considers all the
     ways of matching at once, rather than trying them in order, they select
-    the same regions as the greedy forms and differ only in the spans written
-    by `-o` and `--colors`.
+    the same regions as the greedy forms and differ only in the spans of
+    the matches.
   - Possessive forms (`*+`, `++`, `?+`, `{m,n}+`) take the longest repetition,
     with no backtracking into it: `X*+` is compiled as `X*(?!X)`.
   - A lower bound greater than the upper bound is an error.
@@ -473,9 +441,6 @@ group of their own: `(?i:…)`.
 | `x` | extended: white space is ignored and `#` starts a comment to the end of the line (outside bracket expressions; `\ ` or `[ ]` is a space) |
 | `s` | not a PXRE flag: an error ("Unsupported mode flag"). `.` already matches every character of the match region, line breaks within the region included, so `(?s)` would add nothing. |
 
-The icgrep options `-w` (whole words), `-x` (whole lines) and `-v` (select
-non-matching lines) apply to the whole expression.
-
 | Pattern | Flags | Text | Result |
 |---|---|---|---|
 | `(?i)abc` | | `ABC` | match |
@@ -496,47 +461,88 @@ non-matching lines) apply to the whole expression.
 | `(?<=R)` | lookbehind: R matches ending here |
 | `(?<!R)` | negative lookbehind |
 
-The body of a lookaround can be any expression without captures, including
-other lookarounds. A limitation: captures inside lookarounds, and
-back-references into or out of them, are errors.
+The body of a lookaround can be any expression, including other lookarounds to
+any depth. PCRE requires the body of a lookbehind to be of bounded length; PXRE
+does not. In a lookahead, unbounded repetitions may be nested or overlap, as in
+`(?:[^"]*"[^"]*")*[^"]*$` (an even number of quotes to the end). Matching stays
+linear in the text for all of them; those that the engine has to match backward
+have limits for very long lines and texts (§8.3). How each kind of lookaround is
+matched is described in [re-modes.md](re-modes.md) §4 and §5.
 
-**Lookbehinds** have no length limit: unlike PCRE, which requires a bounded
-body, PXRE accepts any lookbehind. A lookbehind is compiled forward, in the
-same pass as the rest of the expression.
+**Captures and references.** Each lookaround body is a scope of its own:
 
-**Lookaheads.** A lookahead of zero width or one character is compiled inline.
-A longer body uses the first of these strategies that applies
-([re-modes.md](re-modes.md) §4):
+- A back-reference or property reference (§5) within a lookaround must be to a
+  capture in the same body. A nested lookaround is another scope.
+- A reference outside a lookaround, or in the replacement of a search and
+  replace, cannot be to a capture within one.
+- A capture without a reference is an ordinary group. It still counts in the
+  numbering of captures: in `(?=(a))(b)\2`, `\2` refers to `(b)`.
 
-1. a fixed length;
-2. a unique prefix of fixed length;
-3. a chain of maximal runs (`B* C D* E …`);
-4. a repetition of a class of strings;
-5. matching backward over the reversed text, from each position where the
-   lookahead is tested to the next character that it cannot match (or the end of
-   the match region), for at most `--reverse-region-limit` characters.
-
-Some strategies require positions to be characters (full Unicode indexing),
-which costs more than UTF-8 indexing. A lookahead whose body refers to `^`
-within a nested lookahead cannot be reversed.
+These lookaheads find a name before a parenthesis, a name
+that begins with `foo` but is not that of a function call, a file name without the extension
+`exe` or `dll`, and a password of at least 8 characters with a digit and letters of
+both cases:
 
 | Pattern | Flags | Text | Result |
 |---|---|---|---|
-| `foo(?=ba[rz])` | | `foobaz` | match |
-| `foo(?!bar)` | | `foobar` | no match |
-| `foo(?![a-z]*r)` | | `foobaz` | match |
-| `x(?=(?:9)+y)` | | `x99y` | match |
-| `^(?=.*bar)(?!.*baz).*foo` | | `foo bar` | match |
-| `a(?=b*(?!c)[a-z]\d)` | | `abbd1` | match |
-| `(?<=\$)\d+` | | `price: $100` | match |
-| `(?<=\$\d*)0` | | `price: $100` | match |
-| `(?<=(?:ab\|c)+)ab` | | `cabab` | match |
-| `(?<=(?<!ə)[ʃk])j` | | `kj` | match |
-| `(?<!x)1` | | `x1` | no match |
-| `(?<=😀(?=[é😀][é😀]))` | | `😀é😀` | match |
-| `(\w)(?=\w*\1)` | | `abca` | error |
+| `\w+(?=\()` | | `print(x)` | match |
+| `\bfoo(?!\w*\()` | | `foo = 1` | match |
+| `\bfoo(?!\w*\()` | | `foobar(1)` | no match |
+| `\w+\.(?!exe\b\|dll\b)\w+$` | | `setup.txt` | match |
+| `\w+\.(?!exe\b\|dll\b)\w+$` | | `setup.exe` | no match |
+| `^(?=.*\d)(?=.*[a-z])(?=.*[A-Z]).{8,}$` | | `Passw0rd` | match |
+| `^(?=.*\d)(?=.*[a-z])(?=.*[A-Z]).{8,}$` | | `password` | no match |
 
-The second and third lookbehinds have unbounded bodies; PCRE refuses them.
+The bodies of these have nested repetitions. They find a comma that is not within quotes, a digit
+that a thousands separator should follow, a quote that opens a string with escapes
+(`\"`) and a closing quote, a host name outside a domain, and a line with a field that
+begins with `foo` after fields that end in a digit:
+
+| Pattern | Flags | Text | Result |
+|---|---|---|---|
+| `,(?=(?:[^"]*"[^"]*")*[^"]*$)` | | `"a,b",c` | match |
+| `,(?=(?:[^"]*"[^"]*")*[^"]*$)` | | `"a,b"` | no match |
+| `\d(?=(?:\d{3})+$)` | | `1234567` | match |
+| `\d(?=(?:\d{3})+$)` | | `123` | no match |
+| `"(?=(?:[^"\\]\|\\.)*")` | | `"a\"b"` | match |
+| `"(?=(?:[^"\\]\|\\.)*")` | | `"a\"b` | no match |
+| `^(?!(?:[\w-]+\.)*example\.com$)[\w.-]+$` | | `www.example.org` | match |
+| `^(?!(?:[\w-]+\.)*example\.com$)[\w.-]+$` | | `www.example.com` | no match |
+| `^(?=(?:\w*\d\s?)*(?<=^\|\s)foo)` | | `a1 b2 foo` | match |
+| `^(?=(?:\w*\d\s?)*(?<=^\|\s)foo)` | | `a1b2foo` | no match |
+
+The lookbehinds below find an amount in dollars, but not in US dollars; an amount
+with cents, by a lookahead within the lookbehind; a year that is not part of a longer
+number; text indented by a multiple of two spaces; and `good` after any number of
+`very `. The last two have unbounded bodies, which PCRE refuses.
+
+| Pattern | Flags | Text | Result |
+|---|---|---|---|
+| `(?<=(?<!US)\$)\d+` | | `price: $20` | match |
+| `(?<=(?<!US)\$)\d+` | | `price: US$20` | no match |
+| `(?<=\$(?=\d+\.\d\d\b))\d+` | | `$12.50` | match |
+| `(?<=\$(?=\d+\.\d\d\b))\d+` | | `$12` | no match |
+| `(?<!\d)\d{4}(?!\d)` | | `in 2026` | match |
+| `(?<!\d)\d{4}(?!\d)` | | `no. 12026` | no match |
+| `(?<=^(?:  )*)\S` | | `    x = 1` | match |
+| `(?<=^(?:  )*)\S` | | `   x` | no match |
+| `(?<=(?:very )+)good` | | `very very good` | match |
+
+References within a lookaround find a word with a doubled letter, a line with none,
+and a word that follows a doubled word. The last rows cross the edge of a
+lookaround, which is an error.
+
+| Pattern | Flags | Text | Result |
+|---|---|---|---|
+| `\b(?=\w*(\w)\1)\w+` | | `a letter` | match |
+| `\b(?=\w*(\w)\1)\w+` | | `a word` | no match |
+| `^(?!.*(\w)\1)` | | `a word` | match |
+| `^(?!.*(\w)\1)` | | `a letter` | no match |
+| `(?<=\b(\w{3}) \1 )\w+` | | `the the cat` | match |
+| `,(?=([^"]*"[^"]*")*[^"]*$)` | | `"a,b",c` | match |
+| `(?=(\w))\w(\w)\2` | | `abb` | match |
+| `(\w)(?=\1)` | | `aa` | error |
+| `(?=(\w))\w\1` | | `aa` | error |
 
 ## 5. Back-references and property references
 
@@ -544,8 +550,11 @@ The second and third lookbehinds have unbounded bodies; PCRE refuses them.
 to a capture of **fixed length at a fixed distance** before the reference:
 every path from the capture's start to the reference must have the same length.
 The reference is then a comparison with the text a fixed number of characters
-back, so it costs one stream operation per position. Other references are
-refused with the message "a back reference must be to a capture of fixed length
+back, so it costs one stream operation per position. A reference that is repeated
+after its capture must be at that distance each time, or follow another reference
+that is: `(\w)(?:-\1)+` is accepted, `(\w)=(?:-\1)+` is not. A capture and its
+references must be in the same lookaround body, or outside lookarounds (§4). Other
+references are refused with the message "a back reference must be to a capture of fixed length
 at a fixed distance": general back-references make matching NP-complete, and
 PXRE keeps its linear-time guarantee instead.
 
@@ -560,6 +569,26 @@ PXRE keeps its linear-time guarantee instead.
 | `(\w+)\1` | | `abab` | error |
 | `(a\|bc)\1` | | `aa` | error |
 | `^(\w)\w*\1$` | | `deed` | error |
+| `^(\w)(?:-\1)+$` | | `a-a-a` | match |
+| `^(\w)=(?:-\1)+$` | | `a=-a-a` | error |
+
+**With `-i` or `(?i)`,** a back-reference still compares the characters themselves:
+`(?i)(\w)\1` matches `aa` and `AA`, but not `aA`, which PCRE matches. This is by
+design: a reference is to the text captured, not to a pattern, and the caseless
+comparison is available as a property reference. `\p{scf=\1}` (Simple_Case_Folding)
+matches a character with the same simple case fold as the one captured, in
+either case, with or without `-i`. It is for one character, so a longer capture
+needs one capture and one property reference for each of its characters.
+
+| Pattern | Flags | Text | Result |
+|---|---|---|---|
+| `(?i)(\w)\1` | | `AA` | match |
+| `(?i)(\w)\1` | | `aA` | no match |
+| `(\w)\p{scf=\1}` | | `aA` | match |
+| `(\w)\p{scf=\1}` | | `aa` | match |
+| `(\w)\p{scf=\1}` | | `ab` | no match |
+| `(\w)\p{scf=\1}` | | `σς` | match |
+| `^(\w)(\w)-\p{scf=\1}\p{scf=\2}$` | | `ab-AB` | match |
 
 **A property reference** `\p{prop=\n}` matches a character whose value of
 property `prop` equals the value for the character captured by group n.
@@ -575,7 +604,7 @@ Property references express constraints that a back-reference cannot:
 
 - "the next letter is in the same script" (`\b(\w)\p{script=\1}`);
 - "the closing bracket that pairs with this one" (`(\p{bpt=o})…\p{bpb=\1}`);
-- "the same letter in the other case" (`(\p{L})\p{scf=\1}`).
+- "the same letter, in either case" (`(\p{L})\p{scf=\1}`).
 
 | Pattern | Flags | Text | Result |
 |---|---|---|---|
@@ -776,6 +805,8 @@ character with the same simple case fold.
   under case. Property classes keep their meaning: `\p{Lu}` with `-i` matches
   only uppercase letters, as in PCRE, since a property names a set of
   characters, not a spelling.
+- **Back-references** compare the characters themselves, also with `-i`;
+  `\p{scf=\1}` compares them by case folding (§5).
 - **Grammar rules** (§7.5) fold by their grammar's own folding, ASCII for
   the RFC grammars: `(?i)(?&RFC3986:scheme)` does not match `ſftp` (U+017F
   LONG S for `s`).
@@ -824,21 +855,11 @@ defines. Every match, lookaround and anchor is confined to one region:
 - `^` and `$` are the start and end of the region;
 - `.`, and any class, match any character within the region, including a
   line break when the region holds one;
-- `-x` (icgrep) and `--field-match` (grepcsv) require the whole region to be
-  matched.
+- `^(?:R)$` requires the whole region to match R.
 
-The regions of the tools:
-
-- **icgrep, by default:** lines. Lines end at LF, and a CRLF pair is one line
-  break; any other character, CR alone included, is part of a line.
-  - With `--unicode-lines`, lines end at any of LF, VT, FF, CR, NEL, LS, PS and
-    CRLF, which meets UTS #18 RL1.6.
-  - With `-z` (null-delimited mode), the regions end at NUL: a region can hold
-    LF, which `.`, `\n` and `\s` then match, while `^` and `$` match only at
-    its start and end.
-- **grepcsv:** each selected field of each row is a region of its own, its
-  contents without the enclosing quotes. A quoted field can hold line breaks:
-  in the field `"ab⏎cd"`, `b.c` and `b\nc` match, `^cd` does not.
+A region may be a line, a NUL-terminated record or a field. The tool that uses
+the engine defines them: see [README-icgrep.md](../README-icgrep.md) and
+[README-csv.md](../README-csv.md).
 
 **`\R`** matches any line break within a region: CRLF, or one of LF, VT, FF,
 CR, NEL, LS and PS, as UTS #18 RL1.6 recommends. It is
@@ -846,9 +867,9 @@ CR, NEL, LS and PS, as UTS #18 RL1.6 recommends. It is
 never split, so `\R\n` does not match CRLF, as in PCRE, where `\R` is atomic.
 `\R` can match two characters, so it is an error in a bracket expression.
 Where lines are the regions, LF never occurs within one, but the other line
-breaks do (CR alone, VT, FF, NEL, LS, PS) unless `--unicode-lines` is given.
-In the `-z` rows below, the LF that ends the text stays in the region, so a
-text ending in ⟨U+000D⟩ ends in CRLF.
+breaks do (CR alone, VT, FF, NEL, LS, PS), unless the regions end at them too.
+In the rows below with the flag `-z`, the text is one region, which can hold LF:
+the LF that ends the text stays in it, so a text ending in ⟨U+000D⟩ ends in CRLF.
 
 | Pattern | Flags | Text | Result |
 |---|---|---|---|
@@ -1028,10 +1049,10 @@ rules of one, as regular expressions. How they are translated:
 - **Octets.** RFC 3629 is a grammar of bytes: its rules match the bytes of
   the input, ill-formed UTF-8 included, and a pattern using them must be
   matched in byte mode. With `.`, a class of characters of several UTF-8
-  lengths or `-UnicodeIndexing`, it is an error that says so.
+  lengths or full Unicode indexing, it is an error that says so.
 - **Whole tokens.** A rule describes a whole token, and many match almost
   anything unanchored (`URI` matches `see: here`, as a scheme and an empty
-  path). Use them with `-x`, grepcsv fields or explicit delimiters.
+  path). Use them with `^…$` or explicit delimiters.
 
 | Pattern | Flags | Text | Result |
 |---|---|---|---|
@@ -1068,6 +1089,9 @@ in O(m·n) time (§1); the others make no sense for matching within regions
 | Construct | In PXRE |
 |---|---|
 | general back-references (to captures of variable length or distance) | an error; references to captures of fixed length at a fixed distance, and property references, are provided (§5) |
+| references to a capture across the edge of a lookaround (`(?=(a))\1`, `(a)(?=\1)`) | an error; each lookaround body is a scope of its own (§4) |
+| caseless back-references under `(?i)` | a back-reference compares the characters themselves; `\p{scf=\1}` compares them caselessly (§5) |
+| bounded repetitions of any expression | limited to 10 copies for those that have to be expanded, which protects against expressions that are costly to compile (§8.3) |
 | atomic groups `(?>…)` | an error ("Atomic grouping not supported"); possessive quantifiers are provided (§3.5) |
 | recursion `(?R)`, `(?1)`, subroutine calls `(?&name)` | an error; named RFC regexes (§7.5) are calls of a kind, limited to regular rules |
 | conditionals `(?(1)…\|…)` | an error |
@@ -1090,14 +1114,56 @@ in O(m·n) time (§1); the others make no sense for matching within regions
 
 See §6.7 for the limitations of PXRE with respect to UTS #18. Other
 limitations are noted where they arise: back-references into a branch reset
-group (§3.5), captures inside lookarounds (§4) and the line and sentence
-breaks `\b{l}` and `\b{s}` (§6.2).
+group (§3.5), and the line and sentence breaks `\b{l}` and `\b{s}` (§6.2).
 
 References to unambiguous captures of variable length or distance are not
 presently supported, but potentially could be.
 
-Lookaheads that fit none of the forward strategies are matched by reversing
-the text. More than `--reverse-region-limit` characters from where they are tested
-take several times the size of the text in memory, and are refused for a text too
-large for that (§1); compilation time, unlike matching time, is not linear in the
-size of an expression (§1).
+### 8.3 Implementation limits
+
+**Expansion of bounded repetitions.** `X{m,n}` is counted in about log₂(n) steps
+when X has a fixed length, or a characteristic subexpression (§1); n can then be
+very large. Any other X is copied n times (m times for `X{m,}`), and the copies of
+nested repetitions multiply: 12 for `(?:(?:ab|bcd|ba){4}c?){3}`. More than
+**10 copies** is an error. This is a design decision. Without it, an expression of a
+few dozen characters could expand to millions of copies, which would make
+compilation, rather than matching, the target of a denial-of-service attack.
+`--max-repetition-expansion` sets another limit (0 for none), where the expressions
+can be trusted.
+
+| Pattern | Flags | Text | Result |
+|---|---|---|---|
+| `^(?:[^,]*,){11}` | | `1,2,3,4,5,6,7,8,9,10,11,12` | match |
+| `^(?:\w+\s){2,1000}end` | | `to the end` | match |
+| `^(?:ab\|ba){3,1000}$` | | `abbaab` | match |
+| `^(?:ab\|bcd\|ba){3,10}$` | | `abbcdba` | match |
+| `^(?:ab\|bcd\|ba){3,11}$` | | `abbcdba` | error |
+| `^(?:ab\|bcd\|ba){3,11}$` | `--max-repetition-expansion=11` | `abbcdba` | match |
+| `^(?:(?:ab\|bcd\|ba){4}c?){3}$` | | `abababab` | error |
+
+**Compile time.** An expression is compiled to machine code before it is matched.
+On an Apple M3, that takes about 0.1 s for most expressions, and up to about 0.7 s
+for those with several Unicode properties. The code is kept in a cache, so later
+uses of the same expression start without this cost. Compile time grows with the
+size of the expression after expansion, and nested repetitions add to it:
+
+- Each level of nested unbounded repetitions of groups at least doubles the
+  work, as in `(((a+b)+c)+d)+` (three levels): about 0.3 s for six levels, 1 s for
+  eight and 7.5 s for ten.
+- The limit on expansion does not cover these. A service that accepts
+  expressions from others should also limit their length or the time taken to
+  compile them.
+
+**Large texts.** Matching reads the text as it streams, in memory that does not
+grow with it. The exception is a lookahead that has to be matched backward,
+such as `,(?=(?:[^"]*"[^"]*")*[^"]*$)`: one that is neither of a fixed length, nor
+begins with something that cannot recur in it, nor has another form that can be
+matched forward ([re-modes.md](re-modes.md) §4).
+
+- The part of the text that is matched backward goes from the position tested to
+  the next character that the body cannot match, or the end of the line or other
+  match region (§6.6). Parts of up to 1000 characters (`--reverse-region-limit`) are
+  matched as the text streams.
+- For longer parts, the whole text is held in memory, with up to about ten times
+  its size in all. If that would exceed `--whole-text-reversal-limit` (by default,
+  half of the physical memory), the search is refused with an error.

@@ -117,6 +117,11 @@ Searches are by field contents: enclosing quote characters, the spaces outside
 them and internal quote escapes are ignored. For example, `--regex='"hi"'` matches the field
 `"says ""hi"""`, whose contents are `says "hi"`.
 
+Each selected field of each row is searched on its own: a match never crosses
+from one field to another, and `^` and `$` match at the start and end of the
+field. A quoted field can hold line breaks, which are characters like any other:
+in the field `"ab⏎cd"`, `b.c` and `b\nc` match, and `^cd` does not.
+
 The regular expressions are those of PXRE, the syntax of the Parabix regular
 expression engine: many features of PCRE, those of
 [Unicode Technical Standard #18](https://www.unicode.org/reports/tr18/), and

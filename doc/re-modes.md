@@ -70,6 +70,11 @@ character (the first byte of `é` in `(?:a|éb)`) cannot be matched: the first
 iteration is then compiled apart, and the form is not used if an iteration can
 itself leave its marker at the next character (`a|é(?!b)`).
 
+The classes compared to find C are those of properties (`\w+\s`), negated classes
+(`[^,]*,`) and names too (`re::exactCharClass`). In the UTF-8 indexed mode, where they
+are of characters and other classes are of code units, the latter are compared
+as characters if they are ASCII (`\w+,`).
+
 Failing those, an R of a fixed length of N code units, 2 ≤ N ≤
 `--max-fixed-repetition-length` (default 8), is bounded by the positions
 modulo N (`compileFixedLengthRep`, `(ab|ba){m,n}`). Consecutive matches of R
@@ -82,8 +87,21 @@ the positions of the other classes, so it stops at the first position of
 class r that is not a masked end. The N results are ORed. The classes are
 repeating patterns for N a power of 2 (`0x55`/`0xAA` for N = 2), and otherwise
 `EveryNth(Ones, N)` and its advances by 1 to N−1. Both are computed in the
-entry scope, since an EveryNth counts across blocks. Other repetitions are
-expanded.
+entry scope, since an EveryNth counts across blocks. For a greater N, the upper
+bound is by doubling the steps: the positions reached in at most 2i steps are
+those reached in at most i, and those i steps after them at the ends of i
+consecutive matches. An R of zero width is matched once.
+
+Other repetitions are expanded, up to `--max-repetition-expansion` copies (default
+10; 0 for no limit; `RepetitionExpansions`, a precondition). The bounds of nested
+expansions multiply; those of repetitions counted in log₂ steps do not count, nor
+do bounds of 1 or 2 on bodies that would be. A body that is counted with full
+Unicode indexing only (`(?:éa|ab){20}`, of a fixed length in characters but not in
+code units; `(?:é*\s){20}`) excludes the UTF-8 modes if it would exceed the limit
+there (`expandsTooFar`). The limit bounds the copies made for bounded
+repetitions only: the loop of an unbounded one of more than a class compiles its body
+twice, so nested ones (`((a+b)+c)+`) double the work at each level, and
+the log₂ forms compile their bodies more than once too.
 
 Where the ends of the matches of an RE are marked (`compileMatchEnds`: for
 MatchEnds, the RE; for MatchSpans and MatchStarts, the RE and the parts that
@@ -157,7 +175,7 @@ externals.
   stream of its own, how it is computed: given by the client, a class of
   characters of several UTF-8 lengths or a string class (named by the mode
   passes and computed in `applyModePasses`), a filtered repetition (§1.1), a
-  back reference at a fixed distance (`processReferences`), a codepoint or
+  back reference at a fixed distance (`compileReference`), a codepoint or
   boundary property (`compileProperty`), a lookahead (`LookaheadPlan`), or
   else the ends of one RE kernel (zero width, of fixed length, or
   end-indexed); `compileExternal` follows it, and `externalDecisions` reports
@@ -174,7 +192,7 @@ externals.
 
 | mode | length alphabet / index alphabet | positions | when |
 |---|---|---|---|
-| **Byte mode** (fixed UTF-8) | UTF-8 / UTF-8 | code units | every CC has one UTF-8 length (`validateFixedUTF8`), no property references, and none of the exclusions below; with few CCs and no references the CCs are compiled on the bytes, without S2P (`byteCClimit`) |
+| **Byte mode** (fixed UTF-8) | UTF-8 / UTF-8 | code units | every CC has one UTF-8 length (`validateFixedUTF8`), no references, and none of the exclusions below; with few CCs the CCs are compiled on the bytes, without S2P (`byteCClimit`) |
 | **UTF-8 indexed** | Unicode / UTF-8 | code units, characters stepped by `UTF8_index` (`IndexedAdvance`) | not byte mode, no references, for MatchStarts and SearchReplace a forward strategy for the starts of every alternative there (`utf8IndexedStartsFailures`, below), each lookahead of more than one character whose body has several UTF-8 lengths, or with a boundary, matched by a Unicode-indexed pipeline of its own (`LAuni_`, below), exact spans where spans are computed, no `unicodeBasisOverride` (`-UnicodeBasisMode`), no `-Unicode-lines` (`forceUnicodeIndexing`) |
 | **Unicode indexed** | Unicode / Unicode | characters (a basis per character, compressed by `FilterByMask`; results spread back to the bytes) | otherwise: the fallback |
 
@@ -190,6 +208,8 @@ Byte mode is also ruled out:
   inside a multibyte character);
 - for lookahead chains (compiled one position per character) and lookaheads that
   `ByteModeLookaheads` rejects;
+- where a bounded repetition would be expanded beyond `--max-repetition-expansion`
+  there (`expandsTooFar`, §1.1), which also rules out the UTF-8 indexed mode;
 - for the MatchStarts and SearchAndReplace goals, unless every alternative has a
   fixed UTF-8 length, length classes in code units, a filtered repetition
   (§4), or (for starts) a unique prefix of fixed length in code units, a
@@ -413,6 +433,49 @@ an alternative with none may be split by `variableAltPromotion`):
    sequence of code units, not a class), which use Unicode indexing;
 10. **reversal** (`reversedStarts`): the ends of the matches of `reverse(R)` in the
    reversed regions, reversed back (§5).
+
+**Lookaheads.** A lookahead of zero width or one character is compiled inline. A
+longer body is an external, by the first of these that applies (`LookAheadNamer`,
+`ReversedLookaheadNamer`, `planLookahead`):
+
+1. a fixed length;
+2. a unique prefix of fixed length;
+3. a chain of maximal runs (`B* C D* E …`);
+4. a repetition of a class of strings;
+5. a unique prefix before a suffix of bounded length (`"\w{3,20}"`), or a
+   repetition counted by a characteristic subexpression (§1.1);
+6. matching backward over the reversed text (§5), for any other body, such as
+   `(?:[^"]*"[^"]*")*[^"]*$`, in which unbounded repetitions are nested or overlap.
+
+Strategies 1 to 5 read the text forward, as it streams, with no limit of length.
+Some need one position per character (full Unicode indexing), which costs more
+than UTF-8 indexing; the last always does. It reverses only the parts of the text in
+which the lookahead is tested, from each such position to the next character that
+the body cannot match, or the end of the region: by region, for parts up to
+`--reverse-region-limit`, or in passes over the whole text in memory. Lookbehinds
+of any length are compiled forward, in the same pass as the rest.
+
+**References.** A back-reference to a capture of length n at a fixed distance d is
+the external `<property>_dist_<d>_<n>` (`FixedReferenceTransformer`): the n characters
+that end at a position compared with those that end d before. They are named before
+the mode passes, and the captures then removed, so that the strategies above take
+a reference as they take any external, and prefixes and chains do not pass
+over one (`resolveCharClass`). The distance is that of `buildReferenceInfo`:
+
+- the capture is matched by every match that reaches the reference (not in an
+  alternative only, `(?:(a)|b)\1`);
+- a reference repeated after its capture is at the distance of the first
+  repetition. That serves for the others if the text there is matched by another
+  reference to the same capture, as in `(\w)(?:x\1)+` (`checkRepeatedReferences`).
+
+Each lookaround body is a scope for captures: the parser refuses a reference to a
+capture of another scope (`mLookaroundScopes`), and unreferenced captures become
+groups (`removeUnneededCaptures`). For matching backward, `reverse` exchanges a
+capture with its references, which is right only if every match of the scope has
+both. Other references, and property references, are first restated by lookbehinds
+(`restateReferencesForReversal`): `\1` as `.(?<=(.)\1)` for n = d = 1, which are
+matched forward (`LBfwd_`, §5). A body with references is reversed without windows,
+so its region limit applies to whole regions.
 
 **Spans** (`planSpan`, `getSpan` per alternative): named fixed spans
 (`FixedMatchSpansKernel`), chains (`chainSpans`, `ChainCoverage`), unique prefixes

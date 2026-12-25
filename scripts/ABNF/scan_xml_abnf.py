@@ -4,7 +4,7 @@
 #                   [--delay SECONDS] [--abnf-re PATH] [--no-sources] [rfc ...]
 #
 #  Finds the RFCs published in the v3 XML format whose XML holds ABNF
-#  (<sourcecode type="abnf">, abnf_xml.py), records the outcome for each in
+#  (<sourcecode type="abnf"> or type="abnf9110", abnf_xml.py), records the outcome for each in
 #  scripts/ABNF/xml-scan.tsv, and adds each RFC with ABNF to
 #  scripts/ABNF/sources.txt as "N xml" (unless it is there already, or
 #  --no-sources), for import_abnf.py to import on abnf-upstream.  Run it on a
@@ -44,7 +44,7 @@ import import_abnf
 
 INDEX_URL = 'https://www.rfc-editor.org/rfc-index.xml'
 SCAN = os.path.join(HERE, 'xml-scan.tsv')
-COLUMNS = ['rfc', 'outcome', 'blocks', 'rules', 'duplicates', 'conflicts', 'collected',
+COLUMNS = ['rfc', 'outcome', 'blocks', 'list-blocks', 'rules', 'duplicates', 'conflicts', 'collected',
            'grammar', 'rules-unavailable', 'detail']
 FIRST_V3 = 8650
 
@@ -76,10 +76,10 @@ def check_grammar(abnf_re, number, lines):
             f.write('\n'.join(lines) + '\n')
         r = subprocess.run([abnf_re, path], capture_output=True, text=True, timeout=120)
     if r.returncode != 0:
-        msg = ' '.join((r.stderr or r.stdout).split())
+        msg = ' '.join((r.stderr or r.stdout).replace(path + ':', 'line ').split())
         return 'error: ' + msg[:300], ''
-    unavailable = sum(1 for l in r.stdout.split('\n') if re.match(r'^\S+ = unavailable: ', l))
-    return 'loads', str(unavailable)
+    m = re.search(r'^# \S+: (\d+) rules, (\d+) unavailable$', r.stdout, re.M)
+    return 'loads', m.group(2) if m else ''
 
 
 def read_scan():
@@ -130,6 +130,7 @@ def scan_one(n, cache, delay, abnf_re):
         row.update(outcome='refused', detail=str(e))
         return row
     row.update(outcome='abnf', blocks=summary['blocks'], rules=summary['rules'],
+               **{'list-blocks': summary['list-blocks']},
                duplicates=summary['duplicates'], conflicts=summary['conflicts'],
                collected=summary['collected'] or '', detail=terms['policy'])
     if abnf_re:

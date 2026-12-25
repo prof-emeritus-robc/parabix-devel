@@ -118,6 +118,19 @@ class Extraction(unittest.TestCase):
         lines, _ = extract(xml)
         self.assertEqual(lines, ['; RFC 9999, section 2.', 'a = "x"', '    / "y"'])
 
+    def test_abnf9110_lists(self):
+        xml = rfc(section('section-5', 'Fields', code('Vary = #( "*" / field-name )', type='abnf9110')
+                          + code('field-name = token')))
+        lines, summary = extract(xml)
+        self.assertEqual(lines, [
+            '; RFC 9999, section 5. (ABNF with the list extension of RFC 9110, Section 5.6.1)',
+            'Vary = #( "*" / field-name )', '',
+            '; RFC 9999, section 5.', 'field-name = token'])
+        self.assertEqual((summary['blocks'], summary['list-blocks']), (2, 1))
+        xml = rfc(section('section-5', 'Routing', code('&lt;path&gt; ::= &lt;hop&gt;', type='rbnf')))
+        with self.assertRaisesRegex(abnf_xml.ExtractError, 'no ABNF'):
+            extract(xml)
+
     def test_collected_appendix(self):
         xml = rfc(section('section-4', 'Fields', code('a = b ", " b\nb = 1*ALPHA')),
                   back=section('section-appendix.a', 'Collected ABNF',

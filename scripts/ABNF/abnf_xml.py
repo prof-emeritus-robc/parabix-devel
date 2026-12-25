@@ -6,7 +6,9 @@
 #  the v3 format (from RFC 8650, December 2019):
 #  https://www.rfc-editor.org/rfc/rfcN.xml.  Its code is marked by element:
 #  <sourcecode type="abnf"> (and the older <artwork type="abnf">) holds ABNF,
-#  as text, entities and CDATA sections resolved by the XML parser.  So, unlike
+#  as text, entities and CDATA sections resolved by the XML parser, and
+#  type="abnf9110" ABNF with the list extension of RFC 9110, Section 5.6.1
+#  (1#element), which the grammar parser does not read yet.  So, unlike
 #  the plain text, the XML needs no headings: by default all the ABNF of the
 #  RFC is taken, or that of the sections given ("3.1.", "Appendix A."; a
 #  section includes its subsections).
@@ -15,6 +17,8 @@
 #  (and <CODE BEGINS> and <CODE ENDS> lines, should a block carry them in its
 #  text), and preceded by a comment naming its section:
 #      ; RFC 8941, section 3.1.
+#  (with "(ABNF with the list extension of RFC 9110, Section 5.6.1)" after it
+#  for a block of type abnf9110).
 #  The blocks of an RFC repeat rules: a rule given where it is discussed and
 #  again in a collected appendix, or twice in the text.  The grammar parser
 #  (re/abnf/abnf_grammar.h) rejects a rule defined twice with =, so:
@@ -39,6 +43,9 @@ import textwrap
 import xml.etree.ElementTree as ET
 
 URL = 'https://www.rfc-editor.org/rfc/rfc{}.xml'
+# The types of the blocks taken: ABNF, and ABNF with RFC 9110's lists.
+TYPES = ('abnf', 'abnf9110')
+LIST_NOTE = '(ABNF with the list extension of RFC 9110, Section 5.6.1)'
 
 RULE_START = re.compile(r'^\s*([A-Za-z][A-Za-z0-9-]*)\s*=(/?)')
 CODE_MARKER = re.compile(r'^\s*<CODE (BEGINS|ENDS)>')
@@ -139,7 +146,8 @@ def copyright_terms(root, number, notice_lines):
 
 def blocks(root):
     """The ABNF blocks of the RFC, in document order: (heading, section title,
-    lines).  heading is that of the innermost section holding the block."""
+    lines, type).  heading is that of the innermost section holding the
+    block."""
     found = []
 
     def walk(e, heading, title):
@@ -150,7 +158,8 @@ def blocks(root):
                 heading = h
                 t = next((c for c in e if local(c.tag) == 'name'), None)
                 title = ' '.join(''.join(t.itertext()).split()) if t is not None else ''
-        if name in ('sourcecode', 'artwork') and (e.get('type') or '').strip().lower() == 'abnf':
+        kind = (e.get('type') or '').strip().lower()
+        if name in ('sourcecode', 'artwork') and kind in TYPES:
             text = ''.join(e.itertext()).expandtabs(8)
             lines = [l.rstrip() for l in text.split('\n') if not CODE_MARKER.match(l)]
             lines = textwrap.dedent('\n'.join(lines)).split('\n')
@@ -159,7 +168,7 @@ def blocks(root):
             while lines and not lines[-1].strip():
                 lines.pop()
             if lines:
-                found.append((heading or '?', title or '', lines))
+                found.append((heading or '?', title or '', lines, kind))
             return
         if name == 'boilerplate':
             return
@@ -231,19 +240,19 @@ def extract(root, number, headings=()):
                 raise ExtractError(f'no ABNF in section "{h}"')
         found = chosen
     if not found:
-        raise ExtractError('no ABNF (no <sourcecode type="abnf"> or <artwork type="abnf">)')
-    parsed = [(h, t, split_rules(lines)) for h, t, lines in found]
-    if not any(it[0] == 'rule' for _, _, items in parsed for it in items):
+        raise ExtractError('no ABNF (no <sourcecode> or <artwork> of type abnf or abnf9110)')
+    parsed = [(h, t, split_rules(lines), kind) for h, t, lines, kind in found]
+    if not any(it[0] == 'rule' for _, _, items, _ in parsed for it in items):
         raise ExtractError('its ABNF blocks define no rule')
     sections = []
-    for h, t, _ in parsed:
+    for h, t, _, _ in parsed:
         if (h, t) not in sections:
             sections.append((h, t))
-    all_defined = set().union(*(defined(items, True) for _, _, items in parsed))
+    all_defined = set().union(*(defined(items, True) for _, _, items, _ in parsed))
     collected = None
     if len(sections) > 1:
         whole = [(h, t) for h, t in sections
-                 if defined([it for hh, tt, items in parsed if (hh, tt) == (h, t) for it in items],
+                 if defined([it for hh, tt, items, _ in parsed if (hh, tt) == (h, t) for it in items],
                             True) >= all_defined]
         # One that says it is collected, else the first.
         whole.sort(key=lambda s: 'collected' not in s[1].lower())
@@ -257,13 +266,13 @@ def extract(root, number, headings=()):
     out = []
     seen = {}
     duplicates = conflicts = rules = 0
-    last_heading = None
-    for h, _, items in parsed:
+    last = None
+    for h, _, items, kind in parsed:
         if out:
             out.append('')
-        if h != last_heading:
-            out.append(f'; RFC {number}, section {h}')
-            last_heading = h
+        if (h, kind) != last:
+            out.append(f'; RFC {number}, section {h}' + (' ' + LIST_NOTE if kind == 'abnf9110' else ''))
+            last = (h, kind)
         for kind, name, incremental, lines in items:
             if kind == 'rule' and not incremental:
                 key = name.lower()
@@ -294,6 +303,7 @@ def extract(root, number, headings=()):
     for l in out:
         if l.strip() or (lines and lines[-1].strip()):
             lines.append(l)
-    return lines, {'blocks': sum(1 for _ in parsed), 'rules': rules,
+    return lines, {'blocks': len(parsed), 'rules': rules,
+                   'list-blocks': sum(1 for p in parsed if p[3] == 'abnf9110'),
                    'sections': [h for h, _ in sections], 'collected': collected,
                    'duplicates': duplicates, 'conflicts': conflicts}

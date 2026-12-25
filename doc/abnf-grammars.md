@@ -46,6 +46,15 @@ The grammars:
 | `RFC8259` | JSON | 2 to 7 | code points | 30 | 5 |
 | `RFC9110` | HTTP semantics | Appendix A | code points | 142 | 8 |
 
+These are the grammars taken from the plain text. The 102 RFCs imported from
+their v3 XML (RFC 8657 to RFC 10080; §1.2) are listed, with their rules, the
+rules left unavailable and whether each grammar loads, in
+`scripts/ABNF/xml-scan.tsv`: of 103 with ABNF (RFC 9110 among them, kept from
+its text), 97 load, with 1778 rules, 828 unavailable, mostly through rules of
+other RFCs used without a manifest importing them (`OWS`, `token`); 6 do not,
+their blocks marked ABNF holding other notations (RFC 8802, 9073, 9078,
+9163, 9649, 9676).
+
 The data is installed as `<datadir>/parabix/abnf` (runtime component), with
 `LICENSE.md` among the documents as `IETF-ABNF-LICENSE.md`. The grammar
 directory, `re::abnf::defaultGrammarDirectory()`, is `$PARABIX_ABNF_DIR` if

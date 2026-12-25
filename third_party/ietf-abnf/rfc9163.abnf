@@ -1,0 +1,26 @@
+; Copyright (c) 2022 IETF Trust and the persons identified as authors of
+; the code.  All rights reserved.
+;
+; Redistribution and use in source and binary forms, with or without
+; modification, is permitted pursuant to, and subject to the license terms
+; contained in, the Revised BSD License set forth in Section 4.c of the IETF
+; Trust's Legal Provisions Relating to IETF Documents
+; (https://trustee.ietf.org/license-info).
+;
+; This code was derived from IETF RFC 9163.  Please reproduce this note if
+; possible.
+; (The legend of Section 6.d and the attribution of Section 4.d of the Trust
+; Legal Provisions 5.0; see LICENSE.md.)
+
+; RFC 9163, section 2.1.
+Expect-CT           = 1#expect-ct-directive
+expect-ct-directive = directive-name [ "=" directive-value ]
+directive-name      = token
+directive-value     = token / quoted-string
+
+; RFC 9163, section 2.1.1.
+report-uri-value = (DQUOTE absolute-URI DQUOTE) / absolute-URI
+
+; RFC 9163, section 2.1.3.
+max-age-value = delta-seconds
+delta-seconds = 1*DIGIT

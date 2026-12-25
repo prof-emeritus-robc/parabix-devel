@@ -1,0 +1,26 @@
+; Copyright (c) 2024 IETF Trust and the persons identified as authors of
+; the code.  All rights reserved.
+;
+; Redistribution and use in source and binary forms, with or without
+; modification, is permitted pursuant to, and subject to the license terms
+; contained in, the Revised BSD License set forth in Section 4.c of the IETF
+; Trust's Legal Provisions Relating to IETF Documents
+; (https://trustee.ietf.org/license-info).
+;
+; This code was derived from IETF RFC 9585.  Please reproduce this note if
+; possible.
+; (The legend of Section 6.d and the attribution of Section 4.d of the Trust
+; Legal Provisions 5.0; see LICENSE.md.)
+
+; RFC 9585, section 5.
+inprogress-tag              = quoted / nil
+inprogress-state-unknown    = nil    SP nil
+inprogress-state-counting   = number SP nil
+inprogress-state-known-goal = number SP nz-number
+
+inprogress-state = inprogress-state-unknown
+                 / inprogress-state-counting
+                 / inprogress-state-known-goal
+
+resp-text-code =/ "INPROGRESS" [ SP "(" inprogress-tag SP
+                                        inprogress-state ")" ]

@@ -1,0 +1,133 @@
+; Copyright (c) 2021 IETF Trust and the persons identified as authors of
+; the code.  All rights reserved.
+;
+; Redistribution and use in source and binary forms, with or without
+; modification, is permitted pursuant to, and subject to the license terms
+; contained in, the Revised BSD License set forth in Section 4.c of the IETF
+; Trust's Legal Provisions Relating to IETF Documents
+; (https://trustee.ietf.org/license-info).
+;
+; This code was derived from IETF RFC 8855.  Please reproduce this note if
+; possible.
+; (The legend of Section 6.d and the attribution of Section 4.d of the Trust
+; Legal Provisions 5.0; see LICENSE.md.)
+
+; RFC 8855, section 5.2.14.
+BENEFICIARY-INFORMATION =  BENEFICIARY-INFORMATION-HEADER
+                           [USER-DISPLAY-NAME]
+                           [USER-URI]
+                          *EXTENSION-ATTRIBUTE
+
+; RFC 8855, section 5.2.15.
+FLOOR-REQUEST-INFORMATION =   FLOOR-REQUEST-INFORMATION-HEADER
+                              [OVERALL-REQUEST-STATUS]
+                            1*FLOOR-REQUEST-STATUS
+                              [BENEFICIARY-INFORMATION]
+                              [REQUESTED-BY-INFORMATION]
+                              [PRIORITY]
+                              [PARTICIPANT-PROVIDED-INFO]
+                             *EXTENSION-ATTRIBUTE
+
+; RFC 8855, section 5.2.16.
+REQUESTED-BY-INFORMATION =  REQUESTED-BY-INFORMATION-HEADER
+                            [USER-DISPLAY-NAME]
+                            [USER-URI]
+                           *EXTENSION-ATTRIBUTE
+
+; RFC 8855, section 5.2.17.
+FLOOR-REQUEST-STATUS =  FLOOR-REQUEST-STATUS-HEADER
+                        [REQUEST-STATUS]
+                        [STATUS-INFO]
+                       *EXTENSION-ATTRIBUTE
+
+; RFC 8855, section 5.2.18.
+OVERALL-REQUEST-STATUS =  OVERALL-REQUEST-STATUS-HEADER
+                          [REQUEST-STATUS]
+                          [STATUS-INFO]
+                         *EXTENSION-ATTRIBUTE
+
+; RFC 8855, section 5.3.1.
+FloorRequest =   COMMON-HEADER
+               1*FLOOR-ID
+                 [BENEFICIARY-ID]
+                 [PARTICIPANT-PROVIDED-INFO]
+                 [PRIORITY]
+                *EXTENSION-ATTRIBUTE
+
+; RFC 8855, section 5.3.2.
+FloorRelease =  COMMON-HEADER
+                FLOOR-REQUEST-ID
+               *EXTENSION-ATTRIBUTE
+
+; RFC 8855, section 5.3.3.
+FloorRequestQuery =  COMMON-HEADER
+                     FLOOR-REQUEST-ID
+                    *EXTENSION-ATTRIBUTE
+
+; RFC 8855, section 5.3.4.
+FloorRequestStatus =  COMMON-HEADER
+                      FLOOR-REQUEST-INFORMATION
+                     *EXTENSION-ATTRIBUTE
+
+; RFC 8855, section 5.3.5.
+UserQuery =  COMMON-HEADER
+             [BENEFICIARY-ID]
+            *EXTENSION-ATTRIBUTE
+
+; RFC 8855, section 5.3.6.
+UserStatus =  COMMON-HEADER
+              [BENEFICIARY-INFORMATION]
+             *FLOOR-REQUEST-INFORMATION
+             *EXTENSION-ATTRIBUTE
+
+; RFC 8855, section 5.3.7.
+FloorQuery =  COMMON-HEADER
+             *FLOOR-ID
+             *EXTENSION-ATTRIBUTE
+
+; RFC 8855, section 5.3.8.
+FloorStatus =  COMMON-HEADER
+              *FLOOR-ID
+              *FLOOR-REQUEST-INFORMATION
+              *EXTENSION-ATTRIBUTE
+
+; RFC 8855, section 5.3.9.
+ChairAction =  COMMON-HEADER
+               FLOOR-REQUEST-INFORMATION
+              *EXTENSION-ATTRIBUTE
+
+; RFC 8855, section 5.3.10.
+ChairActionAck =  COMMON-HEADER
+                 *EXTENSION-ATTRIBUTE
+
+; RFC 8855, section 5.3.11.
+Hello =  COMMON-HEADER
+        *EXTENSION-ATTRIBUTE
+
+; RFC 8855, section 5.3.12.
+HelloAck =  COMMON-HEADER
+            SUPPORTED-PRIMITIVES
+            SUPPORTED-ATTRIBUTES
+           *EXTENSION-ATTRIBUTE
+
+; RFC 8855, section 5.3.13.
+Error =  COMMON-HEADER
+         ERROR-CODE
+         [ERROR-INFO]
+        *EXTENSION-ATTRIBUTE
+
+; RFC 8855, section 5.3.14.
+FloorRequestStatusAck =  (COMMON-HEADER)
+                        *EXTENSION-ATTRIBUTE
+
+; RFC 8855, section 5.3.15.
+FloorStatusAck =  (COMMON-HEADER)
+                 *EXTENSION-ATTRIBUTE
+
+; RFC 8855, section 5.3.16.
+Goodbye =  (COMMON-HEADER)
+          *EXTENSION-ATTRIBUTE
+
+; RFC 8855, section 5.3.17.
+GoodbyeAck =  (COMMON-HEADER)
+             *EXTENSION-ATTRIBUTE

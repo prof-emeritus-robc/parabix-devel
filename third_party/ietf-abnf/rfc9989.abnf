@@ -1,0 +1,59 @@
+; Copyright (c) 2026 IETF Trust and the persons identified as authors of
+; the code.  All rights reserved.
+;
+; Redistribution and use in source and binary forms, with or without
+; modification, is permitted pursuant to, and subject to the license terms
+; contained in, the Revised BSD License set forth in Section 4.c of the IETF
+; Trust's Legal Provisions Relating to IETF Documents
+; (https://trustee.ietf.org/license-info).
+;
+; This code was derived from IETF RFC 9989.  Please reproduce this note if
+; possible.
+; (The legend of Section 6.d and the attribution of Section 4.d of the Trust
+; Legal Provisions 5.0; see LICENSE.md.)
+
+; RFC 9989, section 4.8.
+dmarc-uri     = URI
+                ; "URI" is imported from [RFC3986];
+                ; commas (ASCII 0x2C) and exclamation
+                ; points (ASCII 0x21) MUST be
+                ; encoded
+
+obs-dmarc-uri = dmarc-uri obs-dmarc-report-size
+                ; Obsolete syntax, reporters should ignore the
+                ; obs-dmarc-report-size if it is found in a
+                ; DMARC Policy Record.
+
+obs-dmarc-report-size = "!" 1*DIGIT [ "k" / "m" / "g" / "t" ]
+
+dmarc-sep     = *WSP ";" *WSP
+
+equals        = *WSP "=" *WSP
+
+dmarc-record  = dmarc-version *(dmarc-sep dmarc-tag) [dmarc-sep]
+
+dmarc-tag     = 1*ALPHA equals 1*dmarc-value
+
+; any printing characters but semicolon
+dmarc-value   = %x20-3A / %x3C-7E
+
+dmarc-version = "v" equals %s"DMARC1" ; case sensitive
+
+; specialized syntax of DMARC values
+dmarc-request = "none" / "quarantine" / "reject"
+
+dmarc-yorn    = "y" / "n"
+
+dmarc-psd     = "y" / "n" / "u"
+
+dmarc-rors    = "r" / "s"
+
+dmarc-urilist = (dmarc-uri / obs-dmarc-uri)
+                *(*WSP "," *WSP (dmarc-uri / obs-dmarc-uri))
+
+dmarc-fo      = ("0" / "1") *(":" dmarc-afrf)
+              / dmarc-afrf [":" ("0" / "1")] [":" dmarc-afrf]
+              / *(dmarc-afrf ":") ("0" / "1")
+
+dmarc-afrf    = "d" / "s"
+                ; each may appear at most once in dmarc-fo

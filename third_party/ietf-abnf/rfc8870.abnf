@@ -1,0 +1,44 @@
+; Copyright (c) 2021 IETF Trust and the persons identified as authors of
+; the code.  All rights reserved.
+;
+; Redistribution and use in source and binary forms, with or without
+; modification, is permitted pursuant to, and subject to the license terms
+; contained in, the Revised BSD License set forth in Section 4.c of the IETF
+; Trust's Legal Provisions Relating to IETF Documents
+; (https://trustee.ietf.org/license-info).
+;
+; This code was derived from IETF RFC 8870.  Please reproduce this note if
+; possible.
+; (The legend of Section 6.d and the attribution of Section 4.d of the Trust
+; Legal Provisions 5.0; see LICENSE.md.)
+
+; RFC 8870, section 4.1.
+BYTE = %x00-FF
+
+EKTMsgTypeFull = %x02
+EKTMsgTypeShort = %x00
+EKTMsgTypeExtension = %x03-FF ; Message Type %x01 is not available
+                              ; for assignment due to its usage by
+                              ; legacy implementations.
+
+EKTMsgLength = 2BYTE
+
+SRTPMasterKeyLength = BYTE
+SRTPMasterKey = 1*242BYTE
+SSRC = 4BYTE ; SSRC from RTP
+ROC = 4BYTE ; ROC from SRTP for the given SSRC
+
+EKTPlaintext = SRTPMasterKeyLength SRTPMasterKey SSRC ROC
+
+EKTCiphertext = 1*251BYTE ; EKTEncrypt(EKTKey, EKTPlaintext)
+Epoch = 2BYTE
+SPI = 2BYTE
+
+FullEKTField = EKTCiphertext SPI Epoch EKTMsgLength EKTMsgTypeFull
+
+ShortEKTField = EKTMsgTypeShort
+
+ExtensionData = 1*1024BYTE
+ExtensionEKTField = ExtensionData EKTMsgLength EKTMsgTypeExtension
+
+EKTField = FullEKTField / ShortEKTField / ExtensionEKTField

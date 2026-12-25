@@ -58,6 +58,8 @@ static cl::opt<unsigned> optStreamCount("stream-count", cl::desc("Number of stre
 static cl::opt<unsigned> optTrials("trials", cl::desc("Number of tests to execute"), cl::init(10));
 
 
+static cl::opt<bool> optAllFilters("all-filters", cl::desc("Also test FilterByMask with 1 to 3 streams of each field width"), cl::init(true));
+
 static cl::opt<bool> optVerbose("v", cl::desc("Print verbose output"), cl::init(false));
 
 
@@ -266,7 +268,7 @@ uint32_t runTestCase(CPUDriver & driver, const size_t streamCount, const size_t 
     StreamSet * generated = P.CreateStreamSet(streamCount, FieldWidth);
 
     if (mode == Mode::Filter) {
-        P.CreateKernelCall<ByteFilterByMaskKernel>(P.getInputStreamSet(0), P.getInputStreamSet(1), generated);
+        FilterByMask(P, P.getInputStreamSet(1), P.getInputStreamSet(0), generated);
     } else if (mode == Mode::Spread) {
         P.CreateKernelCall<ByteSpreadByMaskKernel>(P.getInputStreamSet(0), P.getInputStreamSet(1), generated);
     }
@@ -373,6 +375,15 @@ int main(int argc, char *argv[]) {
     CPUDriver driver("test");
     std::random_device rd;
     std::default_random_engine rng(rd());
+    if (optAllFilters && optMode != Mode::Spread) {
+        for (size_t fieldWidth = 8; fieldWidth <= 64; fieldWidth *= 2) {
+            for (size_t streamCount = 1; streamCount <= 3; ++streamCount) {
+                if (runTestCase(driver, streamCount, 5000, fieldWidth, Mode::Filter, rng)) {
+                    return -1;
+                }
+            }
+        }
+    }
     for (unsigned rounds = 0; rounds < optTrials; ++rounds) {
         if (runTestCase(driver, rng)) {
             return -1;

@@ -65,7 +65,10 @@ void FilterByMask(PipelineBuilder & P,
         P.CreateKernelCall<StreamCompressKernel>(mask, compressed, outputs, extractionFieldWidth);
     } else {
         Scalar * offset = nullptr;
-        bool useElemFilter = ElemFilter;
+        // ElemFilterKernel is for a single stream (the packs that it writes at any item position
+        // would cross into another stream's block), and needs at least a byte of mask for each pack.
+        const auto elemsPerPack = P.getTypeSystem().getBitBlockWidth() / inputs->getFieldWidth();
+        bool useElemFilter = ElemFilter && (inputs->getNumElements() == 1) && (elemsPerPack >= 8);
         if (streamOffset || inputs->getNumElements() != outputs->getNumElements()) {
             offset = P.CreateConstant(P.getSize(streamOffset));
             useElemFilter = false;

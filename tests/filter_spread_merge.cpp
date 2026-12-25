@@ -43,7 +43,7 @@ static codegen::OptionCategory testOptions("filter_spread_merge Options", "filte
 static cl::opt<std::string> operationName(cl::Positional, cl::desc("<filter, spread, merge or shiftback>"), cl::Required, cl::cat(testOptions));
 static cl::opt<std::string> inputFile(cl::Positional, cl::desc("<input file>"), cl::Required, cl::cat(testOptions));
 static cl::opt<std::string> maskFile(cl::Positional, cl::desc("<mask file>"), cl::Required, cl::cat(testOptions));
-static cl::opt<unsigned> streamCount("n", cl::desc("Number of streams (1 to 16)"), cl::init(8), cl::cat(testOptions));
+static cl::opt<unsigned> streamCount("n", cl::desc("Number of streams (1 to 21)"), cl::init(8), cl::cat(testOptions));
 static cl::opt<unsigned> fieldWidth("fw", cl::desc("Field width of spread"), cl::init(64), cl::cat(testOptions));
 
 typedef void (*TestFunctionType)(uint32_t fd, uint32_t maskfd);
@@ -61,8 +61,8 @@ int main(int argc, char * argv[]) {
         errs() << "filter_spread_merge: unknown operation " << operationName << "\n";
         return 1;
     }
-    if (streamCount < 1 || streamCount > 16) {
-        errs() << "filter_spread_merge: -n must be 1 to 16\n";
+    if (streamCount < 1 || streamCount > 21) {
+        errs() << "filter_spread_merge: -n must be 1 to 21\n";
         return 1;
     }
     CPUDriver driver("filter_spread_merge");
@@ -81,7 +81,8 @@ int main(int argc, char * argv[]) {
     const unsigned n = streamCount;
     StreamSet * const data = P.CreateStreamSet(n);
     SelectOperationList parts{Select(dataBasis, streamutils::Range(0, std::min(n, 8U)))};
-    if (n > 8) parts.push_back(Select(maskBasis, streamutils::Range(0, n - 8)));
+    if (n > 8) parts.push_back(Select(maskBasis, streamutils::Range(0, std::min(n, 16U) - 8)));
+    if (n > 16) parts.push_back(Select(dataBasis, streamutils::Range(0, n - 16)));
     P.CreateKernelCall<StreamSelect>(data, parts);
 
     StreamSet * result = P.CreateStreamSet(n);

@@ -65,7 +65,7 @@ with tempfile.TemporaryDirectory() as tmp:
         mask_file = os.path.join(tmp, 'mask')
         with open(mask_file, 'wb') as f:
             f.write(bytes(rng.randrange(128) * 2 + b for b in bits))
-        for n in (1, 3, 8, 16):
+        for n in (1, 3, 8, 21):
             low = data if n >= 8 else bytes(c & ((1 << n) - 1) for c in data)
             ones = [i for i in range(SIZE) if bits[i]]
             shifted = bytearray(SIZE)

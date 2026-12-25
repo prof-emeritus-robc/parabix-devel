@@ -155,7 +155,7 @@ bool LLVM_READONLY AnyDebugOptionIsSet();
 bool LLVM_READONLY AnyAssertionOptionIsSet();
 
 // Whether the generated code is to have the assertions of a case: by --asserts, by
-// -EnableAsserts (all cases), -EnablePipelineAsserts or -EnableStreamSetAsserts.  The cases
+// -EnableAsserts (the default cases), -EnablePipelineAsserts or -EnableStreamSetAsserts.  The cases
 // hold for the whole program: some change the signatures of the kernel functions.
 bool LLVM_READONLY AssertionIsEnabled(const AssertionCase assertion);
 

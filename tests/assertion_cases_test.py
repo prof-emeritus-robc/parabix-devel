@@ -3,7 +3,7 @@
 #  SPDX-License-Identifier: OSL-3.0
 #
 # The assertions of each case of --asserts report the fault they are for, and only the cases
-# given (or all, with -EnableAsserts) are compiled.  The faults known when the code is generated
+# given (or the default ones, with -EnableAsserts) are compiled.  The faults known when the code is generated
 # ("-constant") must be reported too: only checks known to hold are left out of the code.
 #
 # usage: assertion_cases_test.py <path to assertion_cases>
@@ -35,7 +35,7 @@ def main():
     options += [
         (["--asserts=default"], DEFAULT),
         (["--asserts=all"], CASES),
-        (["-EnableAsserts"], CASES),
+        (["-EnableAsserts"], DEFAULT),
         (["-EnableStreamSetAsserts"], ["streams"]),
         (["-EnablePipelineAsserts"], ["pipeline"]),
         (["--asserts=address,values"], ["address", "values"]),

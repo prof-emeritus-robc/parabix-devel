@@ -166,7 +166,7 @@ JIT_InfoFlags(cl::desc("JIT Info Flags"),
 // The DebugFlags, each in the category of its purpose (DebugOptionIsSet tests them all).
 static cl::bits<DebugFlags>
 CheckFlags(cl::desc("Checks and debugging aids"),
-    cl::values(clEnumVal(EnableAsserts, "Enable all assertions in the generated code (--asserts=all)."),
+    cl::values(clEnumVal(EnableAsserts, "Enable the default assertions in the generated code (--asserts=default)."),
                clEnumVal(EnableStreamSetAsserts, "Enable the assertions on streamset I/O (--asserts=streams)."),
                clEnumVal(EnablePipelineAsserts, "Enable the assertions of pipelines (--asserts=pipeline)."),
                clEnumVal(EnableMProtect, "Use mprotect to cause a write fault when erroneously "
@@ -185,8 +185,8 @@ AssertOption("asserts", cl::CommaSeparated,
                clEnumValN(SystemAsserts, "system", "allocation, mapping, and block memory and I/O calls"),
                clEnumValN(AddressAsserts, "address", "null pointers and stack bounds, at each load and store"),
                clEnumValN(AlignAsserts, "align", "alignment, at each aligned load and store"),
-               clEnumValN(DefaultAsserts, "default", "all of these but address and align"),
-               clEnumValN(AllAsserts, "all", "all of these (as -EnableAsserts)")),
+               clEnumValN(DefaultAsserts, "default", "all of these but address and align (as -EnableAsserts)"),
+               clEnumValN(AllAsserts, "all", "all of these")),
     cl::cat(DebuggingOptions));
 
 static cl::bits<DebugFlags>
@@ -624,19 +624,20 @@ bool LLVM_READONLY AssertionIsEnabled(const AssertionCase assertion) {
     if (LLVM_LIKELY(AssertOption.getBits() == 0 && CheckFlags.getBits() == 0)) {
         return false;
     }
-    if (AssertOption.isSet(assertion) || AssertOption.isSet(AllAsserts) || kernelFlagIsSet(DebugFlags::EnableAsserts)) {
+    if (AssertOption.isSet(assertion) || AssertOption.isSet(AllAsserts)) {
         return true;
     }
+    const bool defaults = AssertOption.isSet(DefaultAsserts) || kernelFlagIsSet(DebugFlags::EnableAsserts);
     switch (assertion) {
         case PipelineAsserts:
-            return AssertOption.isSet(DefaultAsserts) || kernelFlagIsSet(DebugFlags::EnablePipelineAsserts);
+            return defaults || kernelFlagIsSet(DebugFlags::EnablePipelineAsserts);
         case StreamAsserts:
-            return AssertOption.isSet(DefaultAsserts) || kernelFlagIsSet(DebugFlags::EnableStreamSetAsserts);
+            return defaults || kernelFlagIsSet(DebugFlags::EnableStreamSetAsserts);
         case AddressAsserts:
         case AlignAsserts:
             return false;
         default:
-            return AssertOption.isSet(DefaultAsserts);
+            return defaults;
     }
 }
 

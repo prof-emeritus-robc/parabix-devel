@@ -1442,7 +1442,7 @@ These options add checks to the generated code, or change it to help find errors
 
 ```text
   Checks and debugging aids
-      --EnableAsserts          - Enable all assertions in the generated code (--asserts=all).
+      --EnableAsserts          - Enable the default assertions in the generated code (--asserts=default).
       --EnableStreamSetAsserts - Enable the assertions on streamset I/O (--asserts=streams).
       --EnablePipelineAsserts  - Enable the assertions of pipelines (--asserts=pipeline).
       --EnableMProtect         - Use mprotect to cause a write fault when erroneously overwriting kernel state / stream space.
@@ -1457,8 +1457,8 @@ These options add checks to the generated code, or change it to help find errors
     =system                 -   allocation, mapping, and block memory and I/O calls
     =address                -   null pointers and stack bounds, at each load and store
     =align                  -   alignment, at each aligned load and store
-    =default                -   all of these but address and align
-    =all                    -   all of these (as -EnableAsserts)
+    =default                -   all of these but address and align (as -EnableAsserts)
+    =all                    -   all of these
   --CheckWhileProgress      - Check that each iteration of a Pablo While (within a block) advances
                               the lowest bit of its condition beyond the previous iteration's (the
                               first iteration is not compared with the entry condition), failing

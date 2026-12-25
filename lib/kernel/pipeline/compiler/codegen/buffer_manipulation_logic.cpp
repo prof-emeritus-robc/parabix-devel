@@ -706,11 +706,16 @@ void PipelineCompiler::clearUnwrittenOutputData(KernelBuilder & b) {
                     // offset up to the alignment would give an empty range when the produced count is
                     // also a multiple of the alignment, yet a consumer's final stride may still read
                     // the whole aligned unit starting there; so round up from the block after it.
+                    // The end is rounded up from the item position (the block index), as the space
+                    // reserved above is: rounding the offset within the buffer instead would, where
+                    // the capacity is not a multiple of the alignment, clear past the reserved space
+                    // into the unconsumed items of a circular buffer (through its mirrored pages).
                     Value * const isAlignedBlock = b.CreateZExt(b.CreateNot(isPartialBlock), b.getSizeTy());
                     Value * const nextBlockIndex = b.CreateAdd(blockIndex, b.CreateZExt(isPartialBlock, b.getSizeTy()));
                     Value * const nextOffset = buffer->modByCapacity(b, nextBlockIndex);
                     Value * const startPtr = buffer->StreamSetBuffer::getStreamBlockPtr(b, baseAddress, sz_ZERO, nextOffset);
-                    Value * const endOffset = getEndOffset(b.CreateAdd(nextOffset, isAlignedBlock));
+                    Value * const endBlockIndex = getEndOffset(b.CreateAdd(nextBlockIndex, isAlignedBlock));
+                    Value * const endOffset = b.CreateAdd(nextOffset, b.CreateSub(endBlockIndex, nextBlockIndex));
                     Value * const endPtr = buffer->StreamSetBuffer::getStreamBlockPtr(b, baseAddress, sz_ZERO, endOffset);
     //            }
 

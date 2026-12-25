@@ -391,6 +391,8 @@ void StreamCompressKernel::generateMultiBlockLogic(KernelBuilder & b, llvm::Valu
 
     BasicBlock * const segmentLoop = b.CreateBasicBlock("segmentLoop");
     BasicBlock * const fastStride = b.CreateBasicBlock("fastStride");
+    BasicBlock * const checkEmpty = b.CreateBasicBlock("checkEmpty");
+    BasicBlock * const emptyStride = b.CreateBasicBlock("emptyStride");
     BasicBlock * const generalStride = b.CreateBasicBlock("generalStride");
     BasicBlock * const strideDone = b.CreateBasicBlock("strideDone");
     BasicBlock * const segmentDone = b.CreateBasicBlock("segmentDone");
@@ -445,14 +447,23 @@ void StreamCompressKernel::generateMultiBlockLogic(KernelBuilder & b, llvm::Valu
     // The fast path: with no pending items (the output aligned with the input,
     // as when nothing has been deleted) and nothing to delete in the stride
     // (its extraction mask all ones), the stride is copied as it is.
-    {
-        Value * anyDeleted = b.CreateICmpNE(pendingItemsPhi, ConstantInt::get(fwTy, 0));
-        for (unsigned blk = 0; blk < strideBlocks; blk++) {
-            Value * const mask = b.loadInputStreamBlock("extractionMask", ZERO, b.CreateAdd(inputOffsetPhi, b.getSize(blk)));
-            anyDeleted = b.CreateOr(anyDeleted, b.bitblock_any(b.simd_not(mask)));
-        }
-        b.CreateCondBr(anyDeleted, generalStride, fastStride);
+    Value * maskOfAny = nullptr;
+    Value * maskOfAll = nullptr;
+    for (unsigned blk = 0; blk < strideBlocks; blk++) {
+        Value * const mask = b.loadInputStreamBlock("extractionMask", ZERO, b.CreateAdd(inputOffsetPhi, b.getSize(blk)));
+        maskOfAny = blk == 0 ? mask : b.simd_or(maskOfAny, mask);
+        maskOfAll = blk == 0 ? mask : b.simd_and(maskOfAll, mask);
     }
+    Value * const anyPending = b.CreateICmpNE(pendingItemsPhi, ConstantInt::get(fwTy, 0));
+    b.CreateCondBr(b.CreateOr(anyPending, b.bitblock_any(b.simd_not(maskOfAll))), checkEmpty, fastStride);
+    //
+    // The empty path: with nothing selected in the stride (its extraction mask
+    // all zeroes), there is no output, and the pending data stays as it is.
+    b.SetInsertPoint(checkEmpty);
+    b.CreateCondBr(b.bitblock_any(maskOfAny), generalStride, emptyStride);
+    b.SetInsertPoint(emptyStride);
+    Value * const emptyInputOffset = b.CreateAdd(inputOffsetPhi, b.getSize(strideBlocks));
+    b.CreateBr(strideDone);
     b.SetInsertPoint(fastStride);
     for (unsigned blk = 0; blk < strideBlocks; blk++) {
         Value * const in = b.CreateAdd(inputOffsetPhi, b.getSize(blk));
@@ -652,21 +663,26 @@ void StreamCompressKernel::generateMultiBlockLogic(KernelBuilder & b, llvm::Valu
     b.CreateBr(strideDone);
     //
     // Prepare Phi nodes for the next stride: from the fast path (no pending
-    // items, no pending data) or the general one.
+    // items, no pending data), the empty path (all as before the stride) or the
+    // general one.
     //
     b.SetInsertPoint(strideDone);
-    PHINode * const nextPendingItems = b.CreatePHI(fwTy, 2);
+    PHINode * const nextPendingItems = b.CreatePHI(fwTy, 3);
     nextPendingItems->addIncoming(ConstantInt::get(fwTy, 0), fastStride);
+    nextPendingItems->addIncoming(pendingItemsPhi, emptyStride);
     nextPendingItems->addIncoming(pendingItems[strideBlocks], generalStrideEnd);
-    PHINode * const nextInputOffset = b.CreatePHI(sizeTy, 2);
+    PHINode * const nextInputOffset = b.CreatePHI(sizeTy, 3);
     nextInputOffset->addIncoming(fastInputOffset, fastStride);
+    nextInputOffset->addIncoming(emptyInputOffset, emptyStride);
     nextInputOffset->addIncoming(inputOffset[strideBlocks], generalStrideEnd);
-    PHINode * const nextOutputOffset = b.CreatePHI(sizeTy, 2);
+    PHINode * const nextOutputOffset = b.CreatePHI(sizeTy, 3);
     nextOutputOffset->addIncoming(fastOutputOffset, fastStride);
+    nextOutputOffset->addIncoming(outputOffsetPhi, emptyStride);
     nextOutputOffset->addIncoming(outputOffset[strideBlocks], generalStrideEnd);
     for (unsigned i = 0; i < mStreamCount; i++) {
-        PHINode * const next = b.CreatePHI(pendingDataPhi[i]->getType(), 2);
+        PHINode * const next = b.CreatePHI(pendingDataPhi[i]->getType(), 3);
         next->addIncoming(Constant::getNullValue(pendingDataPhi[i]->getType()), fastStride);
+        next->addIncoming(pendingDataPhi[i], emptyStride);
         next->addIncoming(pendingData[i], generalStrideEnd);
         pendingData[i] = next;
     }

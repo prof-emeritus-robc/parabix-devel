@@ -97,6 +97,13 @@ PATTERNS = [
     "(?=(?:a*b)*(?<!^)c).",
     "(?=(?:a*b)*(?=(?:b*a)*(?:x|^c))c).",
     "(?=^(?:a*b)*(?:^|b)c).",
+    # lookbehinds of several characters that begin there, and bodies that may
+    "(?=(?:a*b)*(?<!^ab)c).",
+    "x(?=(?:a*b)*(?<!^xb)c)",
+    "x(?=(?:a*b)*(?<=^xb)c)",
+    "(?=(?<!^x)(?:a*b)*c)[a-x]",
+    "(?!(?:^|x)(?:a*b)*c)[abcx]",
+    "(?=(?:^a|b)(?:a*b)*c)[a-x]",
     # a bounded repetition of the lookahead's prefix
     "(?:ab){2}(?=(?:a*b)*c)",
 ]

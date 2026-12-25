@@ -6499,7 +6499,7 @@ void ReversalStages::backwardPipeline(PipelineBuilder & P) const {
         }
         StreamSet * ends = P.CreateStreamSet(1);
         backward.matchSearchPipeline(backwardRE, ends);
-        if (const unsigned offset = body.reversed.grepOffset()) {
+        if (const unsigned offset = backwardRE.grepOffset()) {   // (with its anchors named)
             StreamSet * const shifted = P.CreateStreamSet(1);
             P.CreateKernelCall<ShiftBack>(ends, shifted, offset);
             ends = shifted;

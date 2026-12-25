@@ -726,6 +726,9 @@ static unsigned offsetFrom(const RE * re, unsigned in, bool indexedUTF8) {
     } else if (const Group * g = dyn_cast<Group>(re)) {
         return offsetFrom(g->getRE(), in, indexedUTF8);
     } else if (const Name * n = dyn_cast<Name>(re)) {
+        //  An End anchor that is named is a zero-width external (that of a
+        //  reversed region), which is matched at the next character.
+        if (n->getDefinition() && isa<End>(n->getDefinition())) return 1;
         return n->getDefinition() ? offsetFrom(n->getDefinition(), in, indexedUTF8) : 0;
     } else if (const Capture * c = dyn_cast<Capture>(re)) {
         return offsetFrom(c->getCapturedRE(), in, indexedUTF8);

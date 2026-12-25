@@ -25,6 +25,8 @@ FAULTS = {
     "stack-constant": ("address", "invalid stack address"),
     "align-variable": ("align", "is misaligned"),
     "align-constant": ("align", "is misaligned"),
+    "align-loop": ("align", "is misaligned"),
+    "align-loop-pointer": ("align", "is misaligned"),
 }
 
 def main():

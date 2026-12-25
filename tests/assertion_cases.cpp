@@ -24,7 +24,7 @@ using namespace kernel;
 
 static codegen::OptionCategory testOptions("assertion_cases Options", "Test options.");
 
-enum class Fault { None, StreamIndex, BitPosition, Overlap, StackVariable, StackConstant, AlignVariable, AlignConstant };
+enum class Fault { None, StreamIndex, BitPosition, Overlap, StackVariable, StackConstant, AlignVariable, AlignConstant, AlignLoop, AlignLoopPointer };
 
 static cl::opt<std::string> inputFile(cl::Positional, cl::desc("<input file>"), cl::Required, cl::cat(testOptions));
 static cl::opt<Fault> FaultOption("fault", cl::desc("The fault"), cl::init(Fault::None), cl::cat(testOptions),
@@ -35,7 +35,9 @@ static cl::opt<Fault> FaultOption("fault", cl::desc("The fault"), cl::init(Fault
                clEnumValN(Fault::StackVariable, "stack-variable", "a load past a stack variable, at a variable index"),
                clEnumValN(Fault::StackConstant, "stack-constant", "a load past a stack variable, at a constant index"),
                clEnumValN(Fault::AlignVariable, "align-variable", "a misaligned load, at a variable index"),
-               clEnumValN(Fault::AlignConstant, "align-constant", "a misaligned load, at a constant index")));
+               clEnumValN(Fault::AlignConstant, "align-constant", "a misaligned load, at a constant index"),
+               clEnumValN(Fault::AlignLoop, "align-loop", "a load misaligned from the second iteration of a loop on, at its index"),
+               clEnumValN(Fault::AlignLoopPointer, "align-loop-pointer", "the same, at a pointer advanced by the loop")));
 
 class FaultKernel final : public SegmentOrientedKernel {
 public:
@@ -88,6 +90,31 @@ protected:
             case Fault::AlignConstant:
                 load(i32, guard, b.getSize(6), 4);
                 break;
+            case Fault::AlignLoop:
+            case Fault::AlignLoopPointer: {
+                // The PHI nodes have only their (aligned) entry values when the load is written.
+                BasicBlock * const entry = b.GetInsertBlock();
+                BasicBlock * const loop = b.CreateBasicBlock("loop");
+                BasicBlock * const exit = b.CreateBasicBlock("exit");
+                b.CreateBr(loop);
+                b.SetInsertPoint(loop);
+                PHINode * const i = b.CreatePHI(b.getSizeTy(), 2);
+                i->addIncoming(b.getSize(0), entry);
+                PHINode * const p = b.CreatePHI(guard->getType(), 2);
+                p->addIncoming(guard, entry);
+                if (mFault == Fault::AlignLoop) {
+                    load(i32, guard, i, 4);
+                } else {
+                    load(i32, p, b.getSize(0), 4);
+                }
+                Value * const next = b.CreateAdd(i, b.getSize(1));
+                BasicBlock * const loopEnd = b.GetInsertBlock();
+                i->addIncoming(next, loopEnd);
+                p->addIncoming(b.CreateGEP(i8, p, b.getSize(1)), loopEnd);
+                b.CreateCondBr(b.CreateICmpULT(next, b.getSize(4)), loop, exit);
+                b.SetInsertPoint(exit);
+                break;
+            }
         }
     }
 private:

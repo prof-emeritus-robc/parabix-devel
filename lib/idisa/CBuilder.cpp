@@ -7,12 +7,12 @@
 #include <kernel/pipeline/driver/driver.h>
 #include <llvm/IR/Mangler.h>
 #include <llvm/IR/Module.h>
+#include <llvm/IR/Operator.h>
 #include <llvm/IR/Constants.h>
 #include <llvm/IR/Intrinsics.h>
 #include <llvm/IR/MDBuilder.h>
 #include <llvm/IR/Metadata.h>
 #include <llvm/IR/Dominators.h>
-#include <llvm/Analysis/ValueTracking.h>
 #include <llvm/Transforms/Utils/Local.h>
 #include <llvm/ADT/DenseSet.h>
 #include <llvm/Support/raw_ostream.h>
@@ -30,6 +30,7 @@
 #include <unistd.h>
 #include <stdio.h>
 #include <filesystem>
+#include <optional>
 #include <boost/format.hpp>
 #include <boost/icl/interval_set.hpp>
 #include <boost/interprocess/mapped_region.hpp>
@@ -1902,10 +1903,28 @@ static inline bool notConstantZeroArraySize(const AllocaInst * const Base) {
 // compile.  A check is dropped only where the pointer is based on an object made by this module
 // (a stack or global variable), whose address, size and alignment are known; not where its
 // validity depends on a pointer given to the function or read from memory.
+//
+// LLVM's own analyses (getUnderlyingObject, getKnownAlignment) cannot be used here: they look
+// through PHI nodes, and that of a loop still lacks its incoming value from the end of the loop
+// when the checks of the loop body are written, so what holds on entry would be taken to hold
+// in every iteration.
 
-static inline bool isBasedOnModuleObject(const Value * const Ptr) {
-    const Value * const object = getUnderlyingObject(Ptr, 0);
-    return isa<AllocaInst>(object) || isa<GlobalVariable>(object);
+// Returns the alignment that Ptr is certain to have if it is computed from a stack or global
+// variable by address calculations alone, whatever their variable indices; otherwise nothing.
+static std::optional<Align> getModuleObjectAlignment(const Value * Ptr, const DataLayout & DL) {
+    Align preserved(Value::MaximumAlignment);
+    for (;;) {
+        if (const auto * const gep = dyn_cast<GEPOperator>(Ptr)) {
+            preserved = std::min(preserved, gep->getMaxPreservedAlignment(DL));
+            Ptr = gep->getPointerOperand();
+        } else if (const auto * const cast = dyn_cast<BitCastOperator>(Ptr)) {
+            Ptr = cast->getOperand(0);
+        } else if (isa<AllocaInst>(Ptr) || isa<GlobalVariable>(Ptr)) {
+            return std::min(preserved, Ptr->getPointerAlignment(DL));
+        } else {
+            return std::nullopt;
+        }
+    }
 }
 
 static bool isWithinStackObject(const Value * const Ptr, const Value * const Size, const AllocaInst * const Base, const DataLayout & DL) {
@@ -1930,7 +1949,11 @@ static bool isWithinStackObject(const Value * const Ptr, const Value * const Siz
 
 void CBuilder::CheckAlignment(Value * const Ptr, const unsigned Align, const char * const Function, const Twine Name) {
     auto & DL = getModule()->getDataLayout();
-    if (Align <= 1 || (isBasedOnModuleObject(Ptr) && getKnownAlignment(Ptr, DL).value() >= Align)) {
+    if (Align <= 1) {
+        return;
+    }
+    const auto known = getModuleObjectAlignment(Ptr, DL);
+    if (known && known->value() >= Align) {
         return;
     }
     IntegerType * const intPtrTy = DL.getIntPtrType(getContext());
@@ -1941,7 +1964,7 @@ void CBuilder::CheckAlignment(Value * const Ptr, const unsigned Align, const cha
 
 void CBuilder::CheckAddress(Value * const Ptr, Value * const Size, Constant * const Name) {
 
-    if (!isBasedOnModuleObject(Ptr)) {
+    if (!getModuleObjectAlignment(Ptr, getModule()->getDataLayout())) {
         __CreateAssert(CreateOr(CreateIsNotNull(Ptr), CreateIsNull(Size)), "%s was given a null address", {Name});
     }
 

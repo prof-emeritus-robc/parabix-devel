@@ -857,7 +857,7 @@ void generateKeyProcessingLoops(KernelBuilder & b,
         Value * keyMarkPos = b.CreateAdd(keyWordPos, keyMarkPosInWord, "keyEndPos");
         Value * const hashValue = b.CreateZExt(b.CreateLoad(b.getInt8Ty(), b.getRawInputPointer("hashValues", keyMarkPos)), sizeTy);
 
-        if (LLVM_UNLIKELY(codegen::DebugOptionIsSet(codegen::EnableAsserts))) {
+        if (LLVM_UNLIKELY(codegen::AssertionIsEnabled(codegen::KernelAsserts))) {
             b.CreateAssert(b.CreateICmpUGE(keyMarkPos, sz_MARK_OFFSET),
                             "keyMarkPos (%d) is less than sz_MARK_OFFSET (%d)", keyMarkPos, sz_MARK_OFFSET);
         }

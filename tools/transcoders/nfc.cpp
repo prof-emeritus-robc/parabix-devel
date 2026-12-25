@@ -81,9 +81,10 @@ static cl::opt<bool> UseLayers("UseLayers", cl::desc("Same as --focus-layers=fil
 #define SHOW_BIXNUM(name) if (codegen::EnableIllustrator) P.captureBixNum(#name, name)
 
 //  The focused-transform options of nfc: the library options with the earlier nfc
-//  options as aliases.
+//  options as aliases, and the flush on by default (doc/normalization.md, section 6).
 static FocusOptions NFC_FocusOptions() {
-    FocusOptions options = FocusOptions::fromCommandLine();
+    const unsigned defaultFlushMiB = 1;
+    FocusOptions options = FocusOptions::fromCommandLine(defaultFlushMiB);
     if (UseLayers) {
         options.addLayerAfter(FocusStage::Filter);
     }

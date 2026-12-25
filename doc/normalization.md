@@ -46,7 +46,7 @@ Older tool-specific names remain as aliases, so that existing scripts keep worki
 | `-fill-run-gaps=N` | 0 | add gaps of at most N unchanged bytes between work regions to the work |
 | `-NoFocus` | off | transform the whole text |
 | `-focus-layers=` | none | a pipeline phase boundary after the given stages (`focus`, `filter`, `placement`, `transform`) |
-| `-focus-flush-MiB=N` | 0 (off) | flush the focused stream with ballast at most once per N MiB of source after sparse work (§6); `-focus-flush-MiB=4` is an interval of 4 × 2^20 = 4194304 bytes |
+| `-focus-flush-MiB=N` | 1 for `nfc`, otherwise 0 (off) | flush the focused stream with ballast at most once per N MiB of source after sparse work (§6); `-focus-flush-MiB=4` is an interval of 4 × 2^20 = 4194304 bytes |
 
 Aliases: nfd's `-ByteMerging`, `-ByteReplace`, `-RunFilter`, `-RunMerge`,
 `-RunReplace`; nfc's `-ByteFiltering` (`-focus-filter=byte`) and `-UseLayers`
@@ -449,7 +449,7 @@ Two other approaches were rejected without a prototype:
 ### Flushing a sparse focused stage: `-focus-flush-MiB`
 
 The stride cap spreads the drain but does not remove the hold-back.
-`-focus-flush-MiB=N` (off by default) removes most of it for NFD and NFC by
+`-focus-flush-MiB=N` (by default 1 for the `nfc` tool, off elsewhere) removes most of it for NFD and NFC by
 completing the focused stages' strides with *ballast*, text that goes through the
 transform and is then dropped.
 
@@ -516,9 +516,20 @@ differs, Python `unicodedata`'s):
   by the padded mask. On Chinese nfc the unchanged-byte `RunFilter` saves only
   6.5 ms (13.2 → 6.7 ms). On Korean nfd the second placement costs about 190 ms.
 
-So the flush stays off by default. It is of use for nfc of sparse text where memory
-or steady output matters, and not for nfd. A cheaper filter of the work mask would
-help most.
+`FilterByMask` of bit streams (`StreamCompressKernel`) has since been given a path for
+strides whose mask is empty, as nearly all are here. The FilterByMask of the work mask
+fell from 8.8 to 0.3 ms per 100 MB on Chinese nfc; on Korean nfd, whose work is in
+nearly every stride, it still takes 8.0 ms. Measured again on the M3, against the flush
+off (best of 5 for nfc, 3 for nfd):
+
+- **nfc on Chinese, Japanese, Korean and German:** 1–3% faster at 1 thread, 6–11%
+  faster at 4; Arabic is 1–3% slower. The memory is as before.
+- **nfd:** still slower: 5–7% on Chinese and German, 20–23% on Korean.
+
+So the `nfc` tool flushes by default, once per MiB (as fast as once per 4 MiB, with
+less memory); `-focus-flush-MiB=0` turns it off. It stays off for nfd, which would
+first need a cheaper placement of the work over the focused stream, and for xlit's
+normal forms, where it has not been measured.
 
 The flush applies to `FocusedTransform::build` for NFD and NFC; NFKD and the
 masked routes (`NFD_Masked`, `NFC_Masked`) do not flush.

@@ -63,7 +63,7 @@ static cl::list<FocusStage> FocusLayersOption("focus-layers", cl::CommaSeparated
 
 static cl::opt<unsigned> FocusFlushMiBOption("focus-flush-MiB", cl::init(0),
     cl::desc("Flush the focused stream with ballast at most once per this many MiB of source after sparse work "
-             "(0: off; doc/normalization.md, section 6)"),
+             "(0: off; default: 1 for nfc, otherwise 0; doc/normalization.md, section 6)"),
     cl::value_desc("MiB"), cl::cat(FocusOptionCategory));
 
 static cl::opt<unsigned> FocusFlushThresholdOption("focus-flush-threshold", cl::init(65536),
@@ -78,17 +78,18 @@ codegen::OptionCategory & FocusedTransformOptions() {
     return FocusOptionCategory;
 }
 
-FocusOptions FocusOptions::fromCommandLine() {
+FocusOptions FocusOptions::fromCommandLine(const unsigned defaultFlushMiB) {
     FocusOptions options;
     options.FocusFilter = FocusFilterOption;
     options.Reintegration = ReintegrationOption;
     options.UnmodifiedFilter = UnmodifiedFilterOption;
     options.FillRunGaps = FillRunGapsOption;
     options.Focus = !NoFocusOption;
-    if (FocusFlushMiBOption > 4095) {
+    const unsigned flushMiB = FocusFlushMiBOption.getNumOccurrences() > 0 ? FocusFlushMiBOption : defaultFlushMiB;
+    if (flushMiB > 4095) {
         llvm::report_fatal_error("-focus-flush-MiB must be at most 4095");
     }
-    options.FlushInterval = FocusFlushMiBOption * (1u << 20);
+    options.FlushInterval = flushMiB * (1u << 20);
     options.FlushChars = FocusFlushCharsOption;
     options.FlushThreshold = FocusFlushThresholdOption;
     for (const auto stage : FocusLayersOption) {

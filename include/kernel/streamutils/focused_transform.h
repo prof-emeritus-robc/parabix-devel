@@ -105,8 +105,9 @@ struct FocusOptions {
     }
 
     // The options given by -NoFocus, -focus-filter, -reintegrate, -unmodified-filter,
-    // -fill-run-gaps and -focus-layers.
-    static FocusOptions fromCommandLine();
+    // -fill-run-gaps, -focus-layers and -focus-flush-MiB; without the last, a flush
+    // interval of defaultFlushMiB (0: off).
+    static FocusOptions fromCommandLine(unsigned defaultFlushMiB = 0);
 };
 
 // The category of the focused-transform command line options, for

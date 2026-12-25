@@ -25,9 +25,12 @@ def masks():
     runs = []
     while len(runs) < SIZE:
         runs += [rng.random() < rng.choice((0, 0.5, 1))] * rng.choice((1, 7, 64, 65, 512, 700))
-    yield 'runs', runs[:SIZE]
-    # no 1s in the first or the last blocks
-    yield 'middle', [5000 < i < SIZE - 5000 and rng.random() < 0.5 for i in range(SIZE)]
+    yield 'runs', runs[:SIZE - 1] + [True]
+    # (whole strides of 0s, after pending data that ends within a field, at a field or at a block)
+    sparse = [True]
+    while len(sparse) < SIZE:
+        sparse += [True] * rng.choice((1, 63, 64, 127, 128, 512, 1000)) + [False] * rng.choice((512, 1500, 2048, 5000))
+    yield 'sparse', sparse[:SIZE - 1] + [True]
     yield 'all', [True] * SIZE
     yield 'none', [False] * SIZE
 
@@ -76,9 +79,12 @@ with tempfile.TemporaryDirectory() as tmp:
             }
             for features in feature_sets:
                 for op, fw in [(op, 64) for op in expected] + ([('spread', 16), ('spread', 32)] if n == 3 else []):
-                    for fused in (('block', 'none') if op == 'filter' else ('block',)):
+                    configurations = [('block', []), ('none', [])] if op == 'filter' else [('block', [])]
+                    if op == 'filter' and name in ('runs', 'sparse'):
+                        configurations.append(('block', ['-segment-size=1']))  # (pending data between segments)
+                    for fused, segment in configurations:
                         cmd = [program, op, data_file, mask_file, '-n=%d' % n, '--filter-by-mask-fused=' + fused,
-                               '-fw=%d' % fw, '--enable-object-cache=0']
+                               '-fw=%d' % fw, '--enable-object-cache=0'] + segment
                         if features and features[0].startswith('--'):
                             cmd += features
                         elif features:

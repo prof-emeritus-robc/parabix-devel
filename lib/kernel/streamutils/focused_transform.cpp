@@ -12,9 +12,12 @@
 #include <kernel/basis/s2p_kernel.h>
 #include <kernel/basis/p2s_kernel.h>
 #include <kernel/bitwise/bixlogic.h>
+#include <kernel/core/kernel_builder.h>
+#include <pablo/pablo.h>
 #include <llvm/Support/CommandLine.h>
 
 using namespace llvm;
+using namespace pablo;
 
 namespace kernel {
 
@@ -58,21 +61,172 @@ static cl::list<FocusStage> FocusLayersOption("focus-layers", cl::CommaSeparated
                clEnumValN(FocusStage::Transform, "transform", "after the transform")),
     cl::cat(FocusOptionCategory));
 
+static cl::opt<unsigned> FocusFlushMiBOption("focus-flush-MiB", cl::init(0),
+    cl::desc("Flush the focused stream with ballast at most once per this many MiB of source after sparse work "
+             "(0: off; default: 1 for nfc and xlit's Any-NFC, otherwise 0; doc/normalization.md, section 6)"),
+    cl::value_desc("MiB"), cl::cat(FocusOptionCategory));
+
+static cl::opt<unsigned> FocusFlushThresholdOption("focus-flush-threshold", cl::init(65536),
+    cl::desc("Flush only after an interval with fewer work bytes than this"),
+    cl::cat(FocusOptionCategory));
+
+static cl::opt<unsigned> FocusFlushCharsOption("focus-flush-chars", cl::init(2560),
+    cl::desc("The characters of ballast of each flush (at least the stride of the focused stages and their lookahead)"),
+    cl::cat(FocusOptionCategory));
+
 codegen::OptionCategory & FocusedTransformOptions() {
     return FocusOptionCategory;
 }
 
-FocusOptions FocusOptions::fromCommandLine() {
+FocusOptions FocusOptions::fromCommandLine(const unsigned defaultFlushMiB) {
     FocusOptions options;
     options.FocusFilter = FocusFilterOption;
     options.Reintegration = ReintegrationOption;
     options.UnmodifiedFilter = UnmodifiedFilterOption;
     options.FillRunGaps = FillRunGapsOption;
     options.Focus = !NoFocusOption;
+    const unsigned flushMiB = FocusFlushMiBOption.getNumOccurrences() > 0 ? FocusFlushMiBOption : defaultFlushMiB;
+    if (flushMiB > 4095) {
+        llvm::report_fatal_error("-focus-flush-MiB must be at most 4095");
+    }
+    options.FlushInterval = flushMiB * (1u << 20);
+    options.FlushChars = FocusFlushCharsOption;
+    options.FlushThreshold = FocusFlushThresholdOption;
     for (const auto stage : FocusLayersOption) {
         options.addLayerAfter(stage);
     }
     return options;
+}
+
+/*  The flush windows of a work mask: from the start of an interval of `interval`
+    positions, where work has come since the last window and the interval before held
+    fewer than `threshold` work positions (denser work fills the strides of the
+    focused stages by itself), whole blocks until they hold `chars` ends of characters
+    outside the work.  One block per stride; the state is the work count of the
+    current interval, whether work is pending, and the characters still to take.  */
+class FlushWindowKernel final : public MultiBlockKernel {
+public:
+    FlushWindowKernel(LLVMTypeSystemInterface & ts, StreamSet * work, StreamSet * ends, StreamSet * window,
+                      unsigned interval, unsigned chars, unsigned threshold)
+    : MultiBlockKernel(ts, "FlushWindow" + std::to_string(interval) + "_" + std::to_string(chars) + "_" + std::to_string(threshold),
+                       {Binding{"work", work}, Binding{"ends", ends}}, {Binding{"window", window}}, {}, {},
+                       {InternalScalar{ts.getSizeTy(), "count"}, InternalScalar{ts.getSizeTy(), "pending"},
+                        InternalScalar{ts.getSizeTy(), "remaining"}})
+    , mInterval(interval), mChars(chars), mThreshold(threshold) {}
+protected:
+    void generateMultiBlockLogic(KernelBuilder & b, Value * const numOfStrides) override {
+        IntegerType * const sizeTy = b.getSizeTy();
+        Constant * const ZERO = b.getSize(0);
+        Constant * const ONE = b.getSize(1);
+        Constant * const BW = b.getSize(b.getBitBlockWidth());
+        Constant * const INTERVAL = b.getSize(mInterval);
+        Constant * const CHARS = b.getSize(mChars);
+        Constant * const THRESHOLD = b.getSize(mThreshold);
+        BasicBlock * const entry = b.GetInsertBlock();
+        BasicBlock * const loop = b.CreateBasicBlock("flushWindowLoop");
+        BasicBlock * const done = b.CreateBasicBlock("flushWindowDone");
+        Value * const base = b.getProcessedItemCount("work");
+        Value * const count0 = b.getScalarField("count");
+        Value * const pending0 = b.getScalarField("pending");
+        Value * const remaining0 = b.getScalarField("remaining");
+        b.CreateBr(loop);
+        b.SetInsertPoint(loop);
+        PHINode * const i = b.CreatePHI(sizeTy, 2);
+        i->addIncoming(ZERO, entry);
+        PHINode * const count = b.CreatePHI(sizeTy, 2);
+        count->addIncoming(count0, entry);
+        PHINode * const pending = b.CreatePHI(sizeTy, 2);
+        pending->addIncoming(pending0, entry);
+        PHINode * const remaining = b.CreatePHI(sizeTy, 2);
+        remaining->addIncoming(remaining0, entry);
+        Value * const pos = b.CreateAdd(base, b.CreateMul(i, BW));
+        Value * const atStart = b.CreateICmpEQ(b.CreateURem(pos, INTERVAL), ZERO);
+        Value * const sparse = b.CreateICmpULT(count, THRESHOLD);
+        Value * const startFlush = b.CreateAnd(atStart, b.CreateAnd(b.CreateICmpNE(pending, ZERO), sparse));
+        Value * const remainingNow = b.CreateSelect(startFlush, CHARS, remaining);
+        Value * const pendingNow = b.CreateSelect(startFlush, ZERO, pending);
+        Value * const countNow = b.CreateSelect(atStart, ZERO, count);
+        Value * const inWindow = b.CreateICmpNE(remainingNow, ZERO);
+        b.storeOutputStreamBlock("window", ZERO, i, b.CreateSelect(inWindow, b.allOnes(), b.allZeroes()));
+        Value * const w = b.loadInputStreamBlock("work", ZERO, i);
+        Value * const e = b.loadInputStreamBlock("ends", ZERO, i);
+        Value * const n = b.CreateZExtOrTrunc(b.bitblock_popcount(w), sizeTy);
+        Value * const taken = b.CreateZExtOrTrunc(b.bitblock_popcount(e), sizeTy);
+        Value * const remainingNext = b.CreateSelect(b.CreateICmpULT(taken, remainingNow), b.CreateSub(remainingNow, taken), ZERO);
+        Value * const countNext = b.CreateAdd(countNow, n);
+        Value * const pendingNext = b.CreateOr(pendingNow, n);
+        Value * const next = b.CreateAdd(i, ONE);
+        i->addIncoming(next, loop);
+        count->addIncoming(countNext, loop);
+        pending->addIncoming(pendingNext, loop);
+        remaining->addIncoming(remainingNext, loop);
+        b.CreateCondBr(b.CreateICmpULT(next, numOfStrides), loop, done);
+        b.SetInsertPoint(done);
+        b.setScalarField("count", countNext);
+        b.setScalarField("pending", pendingNext);
+        b.setScalarField("remaining", remainingNext);
+    }
+private:
+    const unsigned mInterval;
+    const unsigned mChars;
+    const unsigned mThreshold;
+};
+
+/*  The last bytes of the UTF-8 characters outside the work.  */
+class NonWorkEndsKernel final : public PabloKernel {
+public:
+    NonWorkEndsKernel(LLVMTypeSystemInterface & ts, StreamSet * basis, StreamSet * work, StreamSet * ends)
+    : PabloKernel(ts, "FocusNonWorkEnds",
+                  {Binding{"basis", basis, FixedRate(1), LookAhead(1)}, Binding{"work", work}},
+                  {Binding{"ends", ends}}) {}
+protected:
+    void generatePabloMethod() override {
+        PabloBuilder pb(getEntryScope());
+        std::vector<PabloAST *> basis = getInputStreamSet("basis");
+        PabloAST * const work = getInputStreamSet("work")[0];
+        PabloAST * const nextCont = pb.createAnd(pb.createLookahead(basis[7], 1), pb.createNot(pb.createLookahead(basis[6], 1)));
+        PabloAST * const ends = pb.createAnd(pb.createNot(work), pb.createNot(nextCont));
+        pb.createAssign(pb.createExtract(getOutputStreamVar("ends"), pb.getInteger(0)), ends);
+    }
+};
+
+/*  The ballast: the bytes of the window outside the work, trimmed to whole UTF-8
+    characters (the continuation bytes at its start, of a character begun before it,
+    removed; those after its end, of a character it begins, added).  */
+class BallastKernel final : public PabloKernel {
+public:
+    BallastKernel(LLVMTypeSystemInterface & ts, StreamSet * basis, StreamSet * work, StreamSet * window, StreamSet * ballast)
+    : PabloKernel(ts, "FocusBallast",
+                  {Binding{"basis", basis}, Binding{"work", work}, Binding{"window", window}},
+                  {Binding{"ballast", ballast}}) {}
+protected:
+    void generatePabloMethod() override {
+        PabloBuilder pb(getEntryScope());
+        std::vector<PabloAST *> basis = getInputStreamSet("basis");
+        PabloAST * const work = getInputStreamSet("work")[0];
+        PabloAST * const window = getInputStreamSet("window")[0];
+        PabloAST * const cont = pb.createAnd(basis[7], pb.createNot(basis[6]), "cont");
+        PabloAST * B = pb.createAnd(window, pb.createNot(work));
+        for (unsigned k = 0; k < 3; ++k) {
+            // a continuation byte whose byte before is not in the ballast
+            PabloAST * const lead = pb.createAnd(B, pb.createAnd(cont, pb.createNot(pb.createAdvance(B, 1))));
+            B = pb.createAnd(B, pb.createNot(lead));
+        }
+        for (unsigned k = 0; k < 3; ++k) {
+            B = pb.createOr(B, pb.createAnd(pb.createAdvance(B, 1), cont));
+        }
+        pb.createAssign(pb.createExtract(getOutputStreamVar("ballast"), pb.getInteger(0)), B);
+    }
+};
+
+StreamSet * FocusedTransform::ballast(PipelineBuilder & P, const FocusOptions & options, StreamSet * sourceBasis, StreamSet * workMask) {
+    StreamSet * const ends = P.CreateStreamSet(1, 1);
+    P.CreateKernelCall<NonWorkEndsKernel>(sourceBasis, workMask, ends);
+    StreamSet * const window = P.CreateStreamSet(1, 1);
+    P.CreateKernelCall<FlushWindowKernel>(workMask, ends, window, options.FlushInterval, options.FlushChars, options.FlushThreshold);
+    StreamSet * const ballast = P.CreateStreamSet(1, 1);
+    P.CreateKernelCall<BallastKernel>(sourceBasis, workMask, window, ballast);
+    return ballast;
 }
 
 StreamSet * FocusedTransform::build(PipelineBuilder & P, StreamSet * sourceBytes, StreamSet * sourceBasis) const {
@@ -91,6 +245,38 @@ StreamSet * FocusedTransform::build(PipelineBuilder & P, StreamSet * sourceBytes
     };
     StreamSet * const workMask = focus(P, sourceBasis);
     layer(FocusStage::Focus);
+    if (flushes()) {
+        //  The work with its ballast filtered and transformed within the mask of the
+        //  work; the ballast removed from the result by the output mask.
+        if (sourceBasis == nullptr) llvm::report_fatal_error("-focus-flush-MiB needs the source basis");
+        StreamSet * const ballastMask = ballast(P, mOptions, sourceBasis, workMask);
+        StreamSet * const paddedWork = P.CreateStreamSet(1, 1);
+        OrCombine(P, workMask, ballastMask, paddedWork);
+        StreamSet * const focusedBasis = filter(P, sourceBytes, sourceBasis, paddedWork);
+        StreamSet * const focusedMask = P.CreateStreamSet(1, 1);
+        FilterByMask(P, paddedWork, workMask, focusedMask);
+        layer(FocusStage::Filter);
+        P.SetStageLabel("transform");
+        StreamSet * const paddedTransformed = P.CreateStreamSet(8, 1);
+        StreamSet * const outputMask = P.CreateStreamSet(1, 1);
+        StreamSet * placementMask = nullptr;
+        if (placesAfterTransform()) {
+            StreamSet * const validMask = P.CreateStreamSet(1, 1);
+            mMaskedValidatingTransform(P, focusedBasis, focusedMask, paddedTransformed, outputMask, validMask);
+            P.SetStageLabel("transform");
+            layer(FocusStage::Transform);
+            placementMask = validatedPlacement(P, sourceBasis, workMask, validMask);
+            layer(FocusStage::Placement);
+            return reintegrateFlushed(P, workMask, placementMask, sourceBytes, sourceBasis, paddedTransformed, outputMask);
+        }
+        placementMask = placement(P, sourceBasis, workMask);
+        layer(FocusStage::Placement);
+        P.SetStageLabel("transform");
+        mMaskedTransform(P, focusedBasis, focusedMask, paddedTransformed, outputMask);
+        P.SetStageLabel("transform");
+        layer(FocusStage::Transform);
+        return reintegrateFlushed(P, workMask, placementMask, sourceBytes, sourceBasis, paddedTransformed, outputMask);
+    }
     StreamSet * const focusedBasis = filter(P, sourceBytes, sourceBasis, workMask);
     layer(FocusStage::Filter);
     StreamSet * placementMask = nullptr;
@@ -197,6 +383,27 @@ StreamSet * FocusedTransform::reintegrate(PipelineBuilder & P, StreamSet * workM
     return outputBytes;
 }
 
+StreamSet * FocusedTransform::reintegrateFlushed(PipelineBuilder & P, StreamSet * workMask, StreamSet * placementMask,
+                                                 StreamSet * sourceBytes, StreamSet * sourceBasis,
+                                                 StreamSet * paddedTransformedBasis, StreamSet * outputMask) const {
+    //  The ballast removed: from the basis bits for bit reintegration, otherwise from
+    //  the bytes, with RunFilter (the transformed work is in long runs).
+    P.SetStageLabel("reintegrate");
+    StreamSet * const outputBytes = P.CreateStreamSet(1, 8);
+    if (mOptions.Reintegration == ReintegrationMode::Bit) {
+        StreamSet * const transformedBasis = P.CreateStreamSet(8, 1);
+        FilterByMask(P, outputMask, paddedTransformedBasis, transformedBasis);
+        reintegrate(P, workMask, placementMask, sourceBytes, sourceBasis, transformedBasis, outputBytes);
+        return outputBytes;
+    }
+    StreamSet * const paddedBytes = P.CreateStreamSet(1, 8);
+    P.CreateKernelCall<P2SKernel>(paddedTransformedBasis, paddedBytes);
+    StreamSet * const transformedBytes = P.CreateStreamSet(1, 8);
+    RunFilter(P, outputMask, paddedBytes, transformedBytes);
+    reintegrateBytes(P, workMask, placementMask, sourceBytes, transformedBytes, outputBytes);
+    return outputBytes;
+}
+
 void FocusedTransform::reintegrate(PipelineBuilder & P, StreamSet * workMask, StreamSet * placementMask,
                                    StreamSet * sourceBytes, StreamSet * sourceBasis, StreamSet * transformedBasis,
                                    StreamSet * outputBytes) const {
@@ -213,14 +420,24 @@ void FocusedTransform::reintegrate(PipelineBuilder & P, StreamSet * workMask, St
         return;
     }
 
+    StreamSet * const transformedBytes = P.CreateStreamSet(1, 8);
+    P.CreateKernelCall<P2SKernel>(transformedBasis, transformedBytes);
+    reintegrateBytes(P, workMask, placementMask, sourceBytes, transformedBytes, outputBytes, unmodifiedMask);
+}
+
+void FocusedTransform::reintegrateBytes(PipelineBuilder & P, StreamSet * workMask, StreamSet * placementMask,
+                                        StreamSet * sourceBytes, StreamSet * transformedBytes,
+                                        StreamSet * outputBytes, StreamSet * unmodifiedMask) const {
+    if (unmodifiedMask == nullptr) {
+        unmodifiedMask = P.CreateStreamSet(1, 1);
+        Invert(P, workMask, unmodifiedMask);
+    }
     StreamSet * const unmodified = P.CreateStreamSet(1, 8);
     if (mOptions.UnmodifiedFilter == UnmodifiedFilterMode::Run) {
         RunFilter(P, unmodifiedMask, sourceBytes, unmodified);
     } else {
         FilterByMask(P, unmodifiedMask, sourceBytes, unmodified);
     }
-    StreamSet * const transformedBytes = P.CreateStreamSet(1, 8);
-    P.CreateKernelCall<P2SKernel>(transformedBasis, transformedBytes);
 
     if (mOptions.Reintegration == ReintegrationMode::Run) {
         RunMerge(P, placementMask, transformedBytes, unmodified, outputBytes);

@@ -46,6 +46,7 @@ Older tool-specific names remain as aliases, so that existing scripts keep worki
 | `-fill-run-gaps=N` | 0 | add gaps of at most N unchanged bytes between work regions to the work |
 | `-NoFocus` | off | transform the whole text |
 | `-focus-layers=` | none | a pipeline phase boundary after the given stages (`focus`, `filter`, `placement`, `transform`) |
+| `-focus-flush-MiB=N` | 1 for `nfc` and xlit's Any-NFC, otherwise 0 (off) | flush the focused stream with ballast at most once per N MiB of source after sparse work (§6); `-focus-flush-MiB=4` is an interval of 4 × 2^20 = 4194304 bytes |
 
 Aliases: nfd's `-ByteMerging`, `-ByteReplace`, `-RunFilter`, `-RunMerge`,
 `-RunReplace`; nfc's `-ByteFiltering` (`-focus-filter=byte`) and `-UseLayers`
@@ -444,6 +445,110 @@ Two other approaches were rejected without a prototype:
   transform and be found again after a transform that changes lengths.
 - **Partial strides** in mid-stream would break the block-aligned processed
   counts and the carries of Pablo kernels.
+
+### Flushing a sparse focused stage: `-focus-flush-MiB`
+
+The stride cap spreads the drain but does not remove the hold-back.
+`-focus-flush-MiB=N` (by default 1 for the `nfc` tool and xlit's Any-NFC, off elsewhere) removes most of it for NFD and NFC by
+completing the focused stages' strides with *ballast*, text that goes through the
+transform and is then dropped.
+
+- **When.** `FlushWindowKernel` watches the work mask. At the start of each
+  interval of N MiB of source (N × 2^20 bytes: `-focus-flush-MiB=4` is an interval
+  of 4194304 bytes), it flushes if work has come since the last flush and the
+  interval before held fewer than `-focus-flush-threshold` work bytes (65536).
+  Denser work fills the strides by itself.
+- **What.** The flush takes whole blocks from the interval's start until they hold
+  `-focus-flush-chars` characters outside the work (2560: the 2048-item stride of
+  the compress and expand kernels in the 21-bit domain, plus lookahead).
+  `BallastKernel` keeps their bytes outside the work, trimmed to whole UTF-8
+  characters, and they join the work mask for the filter only.
+- **Why the transform needs no change.** The ballast holds only characters
+  outside the work: starters of ccc 0 that neither decompose nor compose with
+  anything, the same property that lets the work regions sit next to each other
+  in the focused stream. The transform leaves the ballast as it is.
+- **Removal.** A mask of the work over the focused stream is carried through the
+  transform: for NFC, `ExpandFilter` of `NFC_Transform`'s expansion mask
+  (`ExpansionMaskOut`, with room inserted only within the work), which also gives
+  the valid mask of the work alone for placement; for NFD, the work placement
+  computed again over the focused stream. `RunFilter` (bit reintegration:
+  FilterByMask) removes the ballast from the transformed bytes. Placement and the
+  unchanged bytes use the original work mask, so the output is the same.
+
+Unlike the "focus flush" above, the ballast is not needed by reintegration, so
+its own tail held back in the focused stages delays nothing after them.
+
+Measured 2026-12-24 on a 4-core Intel Xeon (2.3 GHz, AVX-512), 100 MB inputs,
+best of 7 with interleaved runs; outputs identical:
+
+- **nfc on Chinese** (`zhwikibooks` ×5): 0.442 s → 0.366 s at 1 thread, 0.353 s →
+  0.303 s at 4 (interval 4 MiB); peak RSS 633 MB → 307 MB. On 20 MB, the share of
+  the output produced after the source's last segment fell from 66.2% to 15.4%,
+  and the unchanged-byte `RunFilter` from 338 M to 69 M cycles, as its buffer no
+  longer grows.
+- **nfc on dense text** (generated German-, Vietnamese- and Korean-like text):
+  within noise (±3–8%).
+- **nfd on Chinese:** peak RSS 223 MB → 110 MB, time unchanged. On dense text it
+  is 7–33% slower, from the second placement over the focused stream; filtering
+  the source placement's insertion and deletion counts into the focused stream
+  would make it cheaper.
+- An interval of 1 MiB measured about the same as 4 MiB.
+
+Measured the same day on an Apple M3 (4 performance cores), inputs of 92–113 MB
+(Wikibooks files repeated or cut), output to `/dev/null`, best of 7 (nfc) or 5
+(nfd) with interleaved runs. The outputs are identical with the flush off, at
+1 MiB and at 4 MiB, and equal ICU's (for nfc of decomposed text, where uconv
+differs, Python `unicodedata`'s):
+
+- **nfc on Chinese, Japanese, Korean, Vietnamese and German:** 1–2% slower at 1
+  thread, 2–8% faster at 4 (Chinese at 4 MiB: 249 → 254 ms and 165 → 156 ms).
+  Peak memory footprint at 4 threads 503–578 MB → 242–330 MB (1 MiB).
+- **nfc on Arabic, Thai and fully decomposed Korean and Vietnamese:** from no
+  change to 4% slower, with no memory gain.
+- **Delivery (nfc, Chinese, 1 thread, to a pipe):** 22% of the output had arrived
+  at 90% of the run time without the flush, 82% with it. The first output comes no
+  sooner (about 60 ms).
+- **nfd:** slower on every input, 3–10% on most and 19–24% on Korean; its footprint
+  is only 28–56 MB without the flush.
+- **Interval:** 1 MiB is as fast as 4 MiB and usually needs less memory for nfc.
+- **Costs (1 thread, 4 MiB):** the added kernels take about 15 ms per 100 MB
+  whether or not a flush happens, 8–9 ms of it in the FilterByMask of the work mask
+  by the padded mask. On Chinese nfc the unchanged-byte `RunFilter` saves only
+  6.5 ms (13.2 → 6.7 ms). On Korean nfd the second placement costs about 190 ms.
+
+`FilterByMask` of bit streams (`StreamCompressKernel`) has since been given a path for
+strides whose mask is empty, as nearly all are here. The FilterByMask of the work mask
+fell from 8.8 to 0.3 ms per 100 MB on Chinese nfc; on Korean nfd, whose work is in
+nearly every stride, it still takes 8.0 ms. Measured again on the M3, against the flush
+off (best of 5 for nfc, 3 for nfd):
+
+- **nfc on Chinese, Japanese, Korean and German:** 1–3% faster at 1 thread, 6–11%
+  faster at 4; Arabic is 1–3% slower. The memory is as before.
+- **nfd:** still slower: 5–7% on Chinese and German, 20–23% on Korean.
+
+So the `nfc` tool flushes by default, once per MiB (as fast as once per 4 MiB, with
+less memory); `-focus-flush-MiB=0` turns it off. It stays off for nfd, which would
+first need a cheaper placement of the work over the focused stream.
+
+xlit's normal forms, measured the same way (1 MiB against off, best of 5; identical
+outputs):
+
+| form | text | 1 thread | 4 threads | peak footprint |
+|---|---|---|---|---|
+| Any-NFC | Chinese, Japanese, Korean, German | 2–4% faster | 4–6% faster | 244–289 → 59–119 MB |
+| Any-NFC | Arabic | 6% slower | 4% slower | 53–57 → 43–49 MB |
+| Any-NFKC | Chinese | 2% faster | 3% faster | 231–269 → 65–68 MB |
+| Any-NFKC | Japanese, Korean, German, Arabic | 2–4% slower | 3–4% slower | little change |
+| Any-NFD | Chinese, Japanese, German, Arabic | 6–8% slower | 4–7% slower | little or no gain |
+| Any-NFD | Korean | 23% slower | 22% slower | no gain |
+
+So xlit flushes by default for Any-NFC given as the whole transform, and not for the
+other forms or for NFC within a rule transform (Any-Accents on German: 5–8% slower;
+on Chinese the time is unchanged, with much less memory). Of Any-NFKC only the NFC
+stage can flush; Any-NFKD, Any-FCC and Any-FCD do not flush at all.
+
+The flush applies to `FocusedTransform::build` for NFD and NFC; NFKD and the
+masked routes (`NFD_Masked`, `NFC_Masked`) do not flush.
 
 ## 7. Performance
 

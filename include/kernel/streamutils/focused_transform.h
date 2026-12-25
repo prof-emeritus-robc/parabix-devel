@@ -73,6 +73,17 @@ struct FocusOptions {
     UnmodifiedFilterMode UnmodifiedFilter = UnmodifiedFilterMode::Run;
     unsigned FillRunGaps = 0;
     std::vector<FocusStage> Layers;     // phase boundaries after these stages
+    // Flushing the focused stream (0: off).  At the start of an interval of
+    // FlushInterval source items, if work has come since the last flush and the
+    // interval before held less than FlushThreshold work items, the next FlushChars
+    // characters outside the work (whole blocks of them) join the work as ballast:
+    // they go through the transform, which leaves them as they are, and are
+    // removed after it.  The ballast completes the strides of the focused stages,
+    // so that reintegration need not wait for later work or the end of the input.
+    // Only for transforms that take a mask (see setMaskedTransform).
+    unsigned FlushInterval = 0;          // in source items (-focus-flush-MiB: MiB * 2^20)
+    unsigned FlushChars = 2560;
+    unsigned FlushThreshold = 65536;    // no flush after an interval with this much work
 
     bool layerAfter(FocusStage stage) const {
         for (const auto s : Layers) {
@@ -94,8 +105,9 @@ struct FocusOptions {
     }
 
     // The options given by -NoFocus, -focus-filter, -reintegrate, -unmodified-filter,
-    // -fill-run-gaps and -focus-layers.
-    static FocusOptions fromCommandLine();
+    // -fill-run-gaps, -focus-layers and -focus-flush-MiB; without the last, a flush
+    // interval of defaultFlushMiB (0: off).
+    static FocusOptions fromCommandLine(unsigned defaultFlushMiB = 0);
 };
 
 // The category of the focused-transform command line options, for
@@ -115,6 +127,17 @@ public:
     using ValidatingTransformFunction = std::function<void (PipelineBuilder & P, StreamSet * basis, StreamSet * transformedBasis, StreamSet * validMask)>;
     // basis, work mask, valid mask -> placement mask (over the output bytes)
     using ValidatedPlacementFunction = std::function<void (PipelineBuilder & P, StreamSet * basis, StreamSet * workMask, StreamSet * validMask, StreamSet * placementMask)>;
+    // For flushing (FocusOptions::FlushInterval): the transform of the focused basis,
+    // work and ballast, given the mask of the work over it (1 on the bytes of the
+    // work, 0 on the ballast), with an output mask marking the transformed work.
+    // The ballast is of characters outside the work, which the transform leaves as
+    // they are and which interact with no work (as the work regions do not with each
+    // other), so the transform need not use the mask, only track it.
+    // focused basis, mask -> transformed basis, output mask
+    using MaskedTransformFunction = std::function<void (PipelineBuilder & P, StreamSet * basis, StreamSet * mask, StreamSet * transformedBasis, StreamSet * outputMask)>;
+    // focused basis, mask -> transformed basis, output mask, and the valid mask of
+    // the work alone (the positions of the ballast removed from it)
+    using MaskedValidatingTransformFunction = std::function<void (PipelineBuilder & P, StreamSet * basis, StreamSet * mask, StreamSet * transformedBasis, StreamSet * outputMask, StreamSet * validMask)>;
 
     // Placement from the source.
     FocusedTransform(const FocusOptions & options, FocusFunction focus, PlacementFunction placement, TransformFunction transform)
@@ -125,6 +148,18 @@ public:
     : mOptions(options), mFocus(std::move(focus)), mValidatedPlacement(std::move(placement)), mValidatingTransform(std::move(transform)) {}
 
     const FocusOptions & getOptions() const { return mOptions; }
+
+    void setMaskedTransform(MaskedTransformFunction f) { mMaskedTransform = std::move(f); }
+    void setMaskedValidatingTransform(MaskedValidatingTransformFunction f) { mMaskedValidatingTransform = std::move(f); }
+    // Whether build flushes the focused stream (the options ask for it and the
+    // transform takes a mask).
+    bool flushes() const {
+        return mOptions.Focus && mOptions.FlushInterval > 0 &&
+            (placesAfterTransform() ? static_cast<bool>(mMaskedValidatingTransform) : static_cast<bool>(mMaskedTransform));
+    }
+    // The ballast of a work mask (see FocusOptions::FlushInterval): whole UTF-8
+    // characters outside the work, over the source.
+    static StreamSet * ballast(PipelineBuilder & P, const FocusOptions & options, StreamSet * sourceBasis, StreamSet * workMask);
 
     bool placesAfterTransform() const { return static_cast<bool>(mValidatingTransform); }
 
@@ -156,12 +191,20 @@ public:
                      StreamSet * outputBytes) const;
 
 private:
+    StreamSet * reintegrateFlushed(PipelineBuilder & P, StreamSet * workMask, StreamSet * placementMask,
+                                   StreamSet * sourceBytes, StreamSet * sourceBasis,
+                                   StreamSet * paddedTransformedBasis, StreamSet * outputMask) const;
+    void reintegrateBytes(PipelineBuilder & P, StreamSet * workMask, StreamSet * placementMask,
+                          StreamSet * sourceBytes, StreamSet * transformedBytes,
+                          StreamSet * outputBytes, StreamSet * unmodifiedMask = nullptr) const;
     FocusOptions mOptions;
     FocusFunction mFocus;
     PlacementFunction mPlacement;
     TransformFunction mTransform;
     ValidatedPlacementFunction mValidatedPlacement;
     ValidatingTransformFunction mValidatingTransform;
+    MaskedTransformFunction mMaskedTransform;
+    MaskedValidatingTransformFunction mMaskedValidatingTransform;
 };
 
 }

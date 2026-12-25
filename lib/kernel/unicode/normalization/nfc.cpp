@@ -226,7 +226,8 @@ void DetermineNFC_WorkSelection(PipelineBuilder & P, StreamSet * U8_Basis, Strea
 }
 
 void NFC_Transform(PipelineBuilder & P, StreamSet * U8_Basis, StreamSet * TransformedBasis, StreamSet * ValidWorkMask,
-                   StreamSet * WorkMask, StreamSet * Mask, StreamSet * OutputMask, NormalizationInput mode) {
+                   StreamSet * WorkMask, StreamSet * Mask, StreamSet * OutputMask, NormalizationInput mode,
+                   StreamSet * ExpansionMaskOut) {
     //  (Room only for the characters within the mask.)
     StreamSet * insertionMask = WorkMask;
     if (Mask) {
@@ -241,7 +242,7 @@ void NFC_Transform(PipelineBuilder & P, StreamSet * U8_Basis, StreamSet * Transf
     NFC_InitialInsertion(P, U8_Basis, InsertionBixNum, insertionMask, mode);
     SHOW_BIXNUM(InsertionBixNum);
 
-    StreamSet * const ExpansionMask = P.CreateStreamSet(1, 1);
+    StreamSet * const ExpansionMask = ExpansionMaskOut ? ExpansionMaskOut : P.CreateStreamSet(1, 1);
     InsertionSpreadMask(P, InsertionBixNum, ExpansionMask, kernel::InsertPosition::After);
     SHOW_STREAM(ExpansionMask);
 
@@ -295,7 +296,7 @@ void NFC_WorkPlacement(PipelineBuilder & P, StreamSet * U8_Basis, StreamSet * Wo
 }
 
 FocusedTransform NFC_FocusedTransform(const FocusOptions & options, NormalizationInput mode) {
-    return FocusedTransform(options,
+    FocusedTransform NFC(options,
         [mode](PipelineBuilder & P, StreamSet * basis, StreamSet * workMask) {
             DetermineNFC_WorkSelection(P, basis, workMask, nullptr, mode);
         },
@@ -305,6 +306,22 @@ FocusedTransform NFC_FocusedTransform(const FocusOptions & options, Normalizatio
         [mode](PipelineBuilder & P, StreamSet * basis, StreamSet * transformedBasis, StreamSet * validMask) {
             NFC_Transform(P, basis, transformedBasis, validMask, nullptr, nullptr, nullptr, mode);
         });
+    //  (Flushing: the ballast is of starters that compose with nothing, so the
+    //  transform leaves it as it is (with no room inserted, the mask of the work
+    //  given as its WorkMask); the mask of the work, carried to the working
+    //  space, gives the valid positions of the work alone and the output mask.)
+    NFC.setMaskedValidatingTransform(
+        [mode](PipelineBuilder & P, StreamSet * basis, StreamSet * mask, StreamSet * transformedBasis,
+               StreamSet * outputMask, StreamSet * validMask) {
+            StreamSet * const validAll = P.CreateStreamSet(1, 1);
+            StreamSet * const expansion = P.CreateStreamSet(1, 1);
+            NFC_Transform(P, basis, transformedBasis, validAll, mask, nullptr, nullptr, mode, expansion);
+            StreamSet * const workingMask = P.CreateStreamSet(1, 1);
+            ExpandFilter(P, expansion, mask, workingMask);
+            FilterByMask(P, workingMask, validAll, validMask);
+            FilterByMask(P, validAll, workingMask, outputMask);
+        });
+    return NFC;
 }
 
 //  NFC within a mask (see the declaration): focused, the work regions within

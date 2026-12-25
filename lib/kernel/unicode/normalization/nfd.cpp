@@ -1045,7 +1045,7 @@ StreamSet * NFD_PipelineBuilder::NFD_U21(UCD::DecompositionOptions form, StreamS
 }
 
 FocusedTransform NFD_FocusedTransform(NFD_PipelineBuilder & builder, const FocusOptions & options) {
-    return FocusedTransform(options,
+    FocusedTransform NFD(options,
         [&builder](PipelineBuilder &, StreamSet * basis, StreamSet * workMask) {
             builder.DetermineNFD_WorkSelection(basis, workMask);
         },
@@ -1055,6 +1055,14 @@ FocusedTransform NFD_FocusedTransform(NFD_PipelineBuilder & builder, const Focus
         [&builder](PipelineBuilder &, StreamSet * basis, StreamSet * transformedBasis) {
             builder.NFD_U8_Pipeline(basis, transformedBasis);
         });
+    //  (Flushing: the ballast is of unchanged starters, so the transform leaves it as it
+    //  is, and the placement of the work within the focused stream marks the output.)
+    NFD.setMaskedTransform(
+        [&builder](PipelineBuilder &, StreamSet * basis, StreamSet * mask, StreamSet * transformedBasis, StreamSet * outputMask) {
+            builder.NFD_U8_Pipeline(basis, transformedBasis);
+            builder.ComputeWorkPlacementMask(basis, mask, outputMask);
+        });
+    return NFD;
 }
 
 FocusedTransform NFKD_FocusedTransform(NFD_PipelineBuilder & builder, const FocusOptions & options) {

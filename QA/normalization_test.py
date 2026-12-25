@@ -25,6 +25,9 @@
 #    and nfc, and the alternative focus modes are spread over the three tools.
 #    The text, from focus/focus_modes_test.py (which runs every focus mode), uses
 #    only characters whose normalization is stable across Unicode versions.
+#  - flush: a generated text of over 3 MiB with sparse work, so that the focused
+#    stream is flushed with ballast (-focus-flush-MiB, by default 1 for nfc
+#    and xlit's Any-NFC), in several focus modes, checked against unicodedata.normalize.
 #
 # The fuller tests remain available to run by hand: `make nfd_test`, `make nfc_test`
 # and focus/focus_modes_test.py.
@@ -32,6 +35,7 @@
 # Usage: python3 normalization_test.py <bin directory>
 
 import os
+import random
 import subprocess
 import sys
 import tempfile
@@ -71,7 +75,44 @@ FOCUS_CASES = [
     ('nfc', ['-focus-layers=filter,transform']),
 ]
 
-FORM = {'nfd': 'NFD', 'nfc': 'NFC', 'nfkd': 'NFKD'}
+# (The flush is off by default for nfd.)
+FLUSH_CASES = [
+    ('nfc', ['--thread-num=1']),
+    ('nfc', ['--thread-num=4']),
+    ('nfc', FOCUS_COMMON),
+    ('nfc', ['-focus-flush-MiB=0']),
+    ('nfc', ['-focus-flush-MiB=2', '-focus-filter=bit', '-reintegrate=bit']),
+    ('nfc', ['-focus-filter=byte', '-reintegrate=byte-replace', '-unmodified-filter=byte']),
+    ('nfc', ['-reintegrate=byte-spread', '-fill-run-gaps=3', '-focus-layers=filter,transform']),
+    ('nfd', ['-focus-flush-MiB=1'] + FOCUS_COMMON),
+    ('xlit', ['Any-NFC', '--thread-num=4']),
+    ('xlit', ['Any-NFC'] + FOCUS_COMMON),
+]
+
+
+def flush_text():
+    """Sparse work in unchanged characters of 1 to 4 bytes, with work next to and
+    across the multiples of 1 MiB, where the flushes start."""
+    rng = random.Random(1)
+    work = ['e\u0301', 'A\u030A\u0323', '\u212B', '\u1100\u1161\u11A8', '\uAC00\u11A8', '\u00E9\u0316',
+            '\u0915\u093C', '\u1112\u1161' * 40]
+    fill = ['plain text, ', '\u6F22\u5B57', '\u4E2D\u6587\u3002', '\u0436\u0434\u0430 ', '\U00020000', '\n']
+    MiB = 1 << 20
+    parts = []
+    size = 0
+    while size < 3 * MiB + 100000:
+        to_boundary = MiB - size % MiB
+        piece = ''.join(rng.choice(fill) for _ in range(rng.randrange(1, 400)))
+        if len(piece.encode('utf-8')) >= to_boundary:
+            # up to a boundary, with work that ends before it, crosses it, or starts at it
+            piece = 'x' * max(0, to_boundary - rng.choice((0, 1, 2, 3, 5))) + rng.choice(work) + 'y' * rng.randrange(4)
+        piece += rng.choice(work)
+        parts.append(piece)
+        size += len(piece.encode('utf-8'))
+    return ''.join(parts)
+
+
+FORM = {'nfd': 'NFD', 'nfc': 'NFC', 'nfkd': 'NFKD', 'xlit': 'NFC'}
 
 # (--mask ranges, the characters of the set): everything but the marks of
 # class 220 (U+0316..U+0333), or but the Latin capitals.
@@ -148,6 +189,11 @@ def main():
         for tool, flags in FOCUS_CASES:
             expected = unicodedata.normalize(FORM[tool], text).encode('utf-8')
             cases.append((tool, FOCUS_COMMON + flags, focus_path, expected, 'focus text'))
+        text2 = flush_text()
+        flush_path = os.path.join(tmp, 'flush_text')
+        write(flush_path, text2.encode('utf-8'))
+        for tool, flags in FLUSH_CASES:
+            cases.append((tool, flags, flush_path, unicodedata.normalize(FORM[tool], text2).encode('utf-8'), 'flush text'))
         # NFC on the 21-bit basis (nfc --u21), unmasked.
         for flags in (['--u21'], ['--u21', '-NoFocus']):
             cases.append(('nfc', flags, focus_path, unicodedata.normalize('NFC', text).encode('utf-8'), 'focus text, U21'))

@@ -190,6 +190,12 @@ Value * IDISA_ARM_Builder::simd_bitreverse(unsigned fw, Value * a) {
 }
 
 Value * IDISA_ARM_Builder::mvmd_shuffle(unsigned fw, Value * data_table, Value * index_vector, ShuffleMode mode) {
+    if (IDISA_Exp('u') && getVectorBitWidth(data_table) == ARM_width && fw == 64 && mode == ShuffleMode::TruncateIndex) {
+        // cmtst, two dups and a bsl
+        Value * t = fwCast(64, data_table);
+        Value * odd = CreateICmpNE(CreateAnd(fwCast(64, index_vector), getSplat(2, getInt64(1))), Constant::getNullValue(t->getType()));
+        return CreateSelect(odd, CreateShuffleVector(t, ArrayRef<int>{1, 1}), CreateShuffleVector(t, ArrayRef<int>{0, 0}));
+    }
     auto vec_width = getVectorBitWidth(data_table);
     if (vec_width == mNativeBitBlockWidth && fw == 8) {
         auto fieldCount = vec_width/fw;
@@ -209,6 +215,14 @@ Value * IDISA_ARM_Builder::mvmd_shuffle(unsigned fw, Value * data_table, Value *
 }
 
 Value * IDISA_ARM_Builder::mvmd_shuffle2(unsigned fw, Value * table0, Value * table1, Value * index_vector, ShuffleMode mode) {
+    if (IDISA_Exp('u') && getVectorBitWidth(table0) == ARM_width && fw == 64 && mode == ShuffleMode::TruncateIndex) {
+        // byte indexes 8*i + (0..7) for a two-register tbl
+        SmallVector<int, 16> low(16);
+        for (unsigned i = 0; i < 16; i++) low[i] = (i / 8) * 8;
+        Value * ix = CreateShuffleVector(fwCast(8, index_vector), low);
+        ix = CreateOr(CreateShl(ix, 3), fwCast(8, getSplat(2, getInt64(0x0706050403020100ULL))));
+        return fwCast(64, mvmd_shuffle2(8, table0, table1, ix, mode));
+    }
     auto vec_width = getVectorBitWidth(table0);
     if (vec_width == mNativeBitBlockWidth && fw == 8) {
         auto fieldCount = vec_width/fw;

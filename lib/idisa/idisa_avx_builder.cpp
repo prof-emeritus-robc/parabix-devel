@@ -143,7 +143,7 @@ Value * IDISA_AVX_Builder::simd_bitreverse(unsigned fw, Value * a) {
 }
 
 std::string IDISA_AVX2_Builder::getBuilderUniqueName() {
-    return mBitBlockWidth != AVX_width ? "AVX2_" + std::to_string(mBitBlockWidth) : "AVX2";
+    return (mBitBlockWidth != AVX_width ? "AVX2_" + std::to_string(mBitBlockWidth) : "AVX2") + IDISA::IDISA_Experiment;
 }
 
 Value * IDISA_AVX2_Builder::hsimd_packh(unsigned fw, Value * a, Value * b) {
@@ -545,6 +545,13 @@ Value * IDISA_AVX2_Builder::mvmd_sll(unsigned fw, Value * a, Value * shift, cons
 
 
 Value * IDISA_AVX2_Builder::mvmd_shuffle(unsigned fw, Value * a, Value * index_vector, ShuffleMode mode) {
+    if (IDISA_Exp('u') && getVectorBitWidth(a) == AVX_width && fw == 64 && mode == ShuffleMode::TruncateIndex) {
+        // each 64-bit index as a pair of 32-bit ones, for vpermd (which truncates to 3 bits)
+        Value * twice = CreateShl(fwCast(64, index_vector), 1);
+        Value * ix = CreateShuffleVector(fwCast(32, twice), ArrayRef<int>{0, 0, 2, 2, 4, 4, 6, 6});
+        ix = CreateOr(fwCast(64, ix), getSplat(4, getInt64(0x0000000100000000ULL)));
+        return fwCast(64, mvmd_shuffle(32, a, fwCast(32, ix), mode));
+    }
     if (getVectorBitWidth(a) == AVX_width && (fw == 32)) {
         auto fieldCount = AVX_width/fw;
         // x86_avx2_permd truncates indices to 3 bits, does not zero.
@@ -600,6 +607,13 @@ Value * IDISA_AVX2_Builder::mvmd_shuffle(unsigned fw, Value * a, Value * index_v
 }
 
 llvm::Value * IDISA_AVX2_Builder::mvmd_shuffle2(unsigned fw, llvm::Value * table0, llvm::Value * table1, llvm::Value * index_vector, ShuffleMode mode) {
+    if (IDISA_Exp('u') && getVectorBitWidth(table0) == AVX_width && fw == 64 && mode == ShuffleMode::TruncateIndex) {
+        Value * s0 = mvmd_shuffle(64, table0, index_vector, mode);
+        Value * s1 = mvmd_shuffle(64, table1, index_vector, mode);
+        // bit 2 of the index, moved to the sign bit, selects the table (vblendvpd)
+        Value * sel = CreateICmpSLT(CreateShl(fwCast(64, index_vector), 61), Constant::getNullValue(fwVectorType(64)));
+        return CreateSelect(sel, s1, s0);
+    }
     return IDISA_Builder::mvmd_shuffle2(fw, table0, table1, index_vector, mode);
 }
 
@@ -776,6 +790,9 @@ std::string IDISA_AVX512F_Builder::getBuilderUniqueName() {
 }
 
 Value * IDISA_AVX512F_Builder::hsimd_packh(unsigned fw, Value * a, Value * b) {
+    if (IDISA_Exp('p') && (getVectorBitWidth(a) == AVX512_width) && (fw == 16) && hasFeature(Feature::AVX512_BW)) {
+        return hsimd_packus(16, CreateLShr(fwCast(16, a), 8), CreateLShr(fwCast(16, b), 8));
+    }
     if ((getVectorBitWidth(a) == AVX512_width) && (fw == 16)) {
         a = fwCast(fw, a);
         a = IDISA_Builder::simd_srli(fw, a, fw/2);
@@ -787,6 +804,10 @@ Value * IDISA_AVX512F_Builder::hsimd_packh(unsigned fw, Value * a, Value * b) {
 }
 
 Value * IDISA_AVX512F_Builder::hsimd_packl(unsigned fw, Value * a, Value * b) {
+    if (IDISA_Exp('p') && (getVectorBitWidth(a) == AVX512_width) && (fw == 16) && hasFeature(Feature::AVX512_BW)) {
+        // two port-5 operations (vpackuswb, vpermq) instead of five (2 x vpmovwb, vinserti64x4)
+        return hsimd_packus(16, simd_select_lo(16, a), simd_select_lo(16, b));
+    }
     if ((getVectorBitWidth(a) == AVX512_width) && (fw == 16)) {
 
         const unsigned int field_count = 64;
@@ -872,7 +893,20 @@ Value * IDISA_AVX512F_Builder::mvmd_shuffle(unsigned fw, Value * data_table, Val
     if (getVectorBitWidth(data_table) == AVX512_width) {
         auto fieldCount = AVX512_width/fw;
         Type * fwTy = getIntNTy(fw);
-        Value * shuf = mvmd_shuffle2(fw, data_table, data_table, index_vector, ShuffleMode::TruncateIndex);
+        Value * shuf = nullptr;
+        Intrinsic::ID permId = Intrinsic::not_intrinsic;
+        if (IDISA_Exp('u')) {
+            if (fw == 64) permId = Intrinsic::x86_avx512_permvar_di_512;
+            else if (fw == 32) permId = Intrinsic::x86_avx512_permvar_si_512;
+            else if (fw == 16 && hasFeature(Feature::AVX512_BW)) permId = Intrinsic::x86_avx512_permvar_hi_512;
+            else if (fw == 8 && hasFeature(Feature::AVX512_VBMI)) permId = Intrinsic::x86_avx512_permvar_qi_512;
+        }
+        if (permId != Intrinsic::not_intrinsic) {
+            Function * f = Intrinsic::getOrInsertDeclaration(getModule(), permId);
+            shuf = CreateCall(f->getFunctionType(), f, {fwCast(fw, data_table), fwCast(fw, index_vector)});
+        } else {
+            shuf = mvmd_shuffle2(fw, data_table, data_table, index_vector, ShuffleMode::TruncateIndex);
+        }
         if (mode == ShuffleMode::ZeroOnHighIndexBit) {
             Constant * high_bit = Constant::getIntegerValue(fwTy, APInt::getHighBitsSet(fw, 1));
             Value * enable_shuf = simd_ult(fw, index_vector, getSplat(fieldCount, high_bit));
@@ -988,6 +1022,10 @@ Value * IDISA_AVX512F_Builder::mvmd_compress(unsigned fw, Value * a, Value * sel
             return CreateCall(compressFunc->getFunctionType(), compressFunc, {fwCast(64, a), fwCast(64, allZeroes()), CreateBitCast(mask, maskTy)});
         }
 
+        if (IDISA_Exp('u') && fw == 16 && hasFeature(Feature::AVX512_VBMI2)) {
+            Function * compressFunc = Intrinsic::getOrInsertDeclaration(getModule(), Intrinsic::x86_avx512_mask_compress, fwVectorType(fw));
+            return CreateCall(compressFunc->getFunctionType(), compressFunc, {fwCast(16, a), fwCast(16, allZeroes()), CreateBitCast(mask, FixedVectorType::get(getInt1Ty(), fieldCount))});
+        }
         if (fw == 8) {
             if (hasFeature(Feature::AVX512_VBMI2)){
                 Type * maskTy = FixedVectorType::get(getInt1Ty(), fieldCount);
@@ -1598,6 +1636,41 @@ std::vector<Value *> IDISA_AVX512F_Builder::simd_pdep(unsigned fw, std::vector<V
         r[j] = fwCast(fw, CreateAnd(x, mask));
     }
     return r;
+}
+
+// PROTOTYPE: long-stream addition with AVX-512 mask registers.
+std::pair<Value *, Value *> IDISA_AVX512F_Builder::bitblock_add_with_carry(Value * e1, Value * e2, Value * carryin) {
+    if (IDISA_Exp('a') && getVectorBitWidth(e1) == AVX512_width && carryin->getType()->isIntegerTy()) {
+        Type * const i32 = getInt32Ty();
+        auto toMask = [&](Value * v) { return CreateZExt(CreateBitCast(v, getInt8Ty()), i32); };
+        Value * a = fwCast(64, e1), * b = fwCast(64, e2);
+        Value * sum = CreateAdd(a, b);
+        Value * gen = toMask(CreateICmpULT(sum, b));
+        Value * prop = toMask(CreateICmpEQ(sum, Constant::getAllOnesValue(sum->getType())));
+        Value * c = CreateOr(CreateShl(gen, 1), CreateZExtOrTrunc(carryin, i32));
+        Value * inc = CreateXor(CreateAdd(c, prop), prop);
+        Value * incMask = CreateBitCast(CreateTrunc(inc, getInt8Ty()), FixedVectorType::get(getInt1Ty(), 8));
+        Value * result = CreateSub(sum, CreateSExt(incMask, sum->getType()));
+        return std::make_pair(CreateZExtOrTrunc(CreateLShr(inc, 8), carryin->getType()), bitCast(result));
+    }
+    return IDISA_AVX2_Builder::bitblock_add_with_carry(e1, e2, carryin);
+}
+
+std::pair<Value *, Value *> IDISA_AVX512F_Builder::bitblock_subtract_with_borrow(Value * e1, Value * e2, Value * borrowin) {
+    if (IDISA_Exp('a') && getVectorBitWidth(e1) == AVX512_width && borrowin->getType()->isIntegerTy()) {
+        Type * const i32 = getInt32Ty();
+        auto toMask = [&](Value * v) { return CreateZExt(CreateBitCast(v, getInt8Ty()), i32); };
+        Value * a = fwCast(64, e1), * b = fwCast(64, e2);
+        Value * diff = CreateSub(a, b);
+        Value * gen = toMask(CreateICmpULT(a, b));
+        Value * prop = toMask(CreateICmpEQ(diff, Constant::getNullValue(diff->getType())));
+        Value * c = CreateOr(CreateShl(gen, 1), CreateZExtOrTrunc(borrowin, i32));
+        Value * dec = CreateXor(CreateAdd(c, prop), prop);
+        Value * decMask = CreateBitCast(CreateTrunc(dec, getInt8Ty()), FixedVectorType::get(getInt1Ty(), 8));
+        Value * result = CreateAdd(diff, CreateSExt(decMask, diff->getType()));
+        return std::make_pair(CreateZExtOrTrunc(CreateLShr(dec, 8), borrowin->getType()), bitCast(result));
+    }
+    return IDISA_AVX2_Builder::bitblock_subtract_with_borrow(e1, e2, borrowin);
 }
 
 std::pair<Value *, Value *> IDISA_AVX512F_Builder::bitblock_advance(Value * a, Value * shiftin, unsigned shift) {

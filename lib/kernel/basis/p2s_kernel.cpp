@@ -1,4 +1,5 @@
 #include <kernel/basis/p2s_kernel.h>
+#include <kernel/basis/gfni_transposition.h>
 
 #include <llvm/Support/Compiler.h>
 #include <kernel/core/streamset.h>
@@ -27,6 +28,16 @@ void p2s_step(KernelBuilder & b, Value * p0, Value * p1, Value * hi_mask, unsign
 }
 
 inline void p2s(KernelBuilder & b, Value * p[], Value * s[]) {
+    if (useGFNITransposition(b)) {
+        Value * r[8];
+        for (unsigned i = 0; i < 8; i++) r[i] = b.fwCast(64, p[i]);
+        transpose8x8q(b, r);
+        for (unsigned i = 0; i < 8; i++) {
+            Value * v = constPermB(b, r[i], [](unsigned k) { return ((7 - k % 8) * 8) + k / 8; });
+            s[i] = b.bitCast(gf2p8_transpose8x8(b, v));
+        }
+        return;
+    }
     Value * bit00004444[2];
     Value * bit22226666[2];
     Value * bit11115555[2];

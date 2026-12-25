@@ -4,6 +4,7 @@
  */
 
 #include <kernel/basis/s2p_kernel.h>
+#include <kernel/basis/gfni_transposition.h>
 #include <sstream>
 #include <kernel/core/callback.h>
 #include <kernel/core/kernel_builder.h>
@@ -87,6 +88,18 @@ void s2p_completion_from_pairs(KernelBuilder & b, Value * bitpairs[], Value * ou
 }
 
 void s2p(KernelBuilder & b, Value * input[], Value * output[]) {
+    if (useGFNITransposition(b)) {
+        Value * r[8];
+        for (unsigned i = 0; i < 8; i++) {
+            // bytes of each 8-byte group reversed; bit matrices transposed; bytes j together in qword j
+            Value * v = constPermB(b, input[i], [](unsigned k) { return k ^ 7; });
+            v = gf2p8_transpose8x8(b, v);
+            r[i] = b.fwCast(64, constPermB(b, v, [](unsigned k) { return (k % 8) * 8 + k / 8; }));
+        }
+        transpose8x8q(b, r);
+        for (unsigned i = 0; i < 8; i++) output[i] = b.bitCast(r[i]);
+        return;
+    }
     Value * bitpairs[8];
     s2p_bitpairs(b, input, bitpairs);
     s2p_completion_from_pairs(b, bitpairs, output);

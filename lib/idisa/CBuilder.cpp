@@ -12,6 +12,7 @@
 #include <llvm/IR/MDBuilder.h>
 #include <llvm/IR/Metadata.h>
 #include <llvm/IR/Dominators.h>
+#include <llvm/Analysis/ValueTracking.h>
 #include <llvm/Transforms/Utils/Local.h>
 #include <llvm/ADT/DenseSet.h>
 #include <llvm/Support/raw_ostream.h>
@@ -1896,8 +1897,42 @@ static inline bool notConstantZeroArraySize(const AllocaInst * const Base) {
 }
 
 
+// The checks of a pointer that always hold are not compiled: most loads and stores are of a
+// scalar field or local variable at a fixed offset, and their checks made kernels too large to
+// compile.  A check is dropped only where the pointer is based on an object made by this module
+// (a stack or global variable), whose address, size and alignment are known; not where its
+// validity depends on a pointer given to the function or read from memory.
+
+static inline bool isBasedOnModuleObject(const Value * const Ptr) {
+    const Value * const object = getUnderlyingObject(Ptr, 0);
+    return isa<AllocaInst>(object) || isa<GlobalVariable>(object);
+}
+
+static bool isWithinStackObject(const Value * const Ptr, const Value * const Size, const AllocaInst * const Base, const DataLayout & DL) {
+    const auto * const size = dyn_cast<ConstantInt>(Size);
+    const auto * const count = dyn_cast<ConstantInt>(Base->getArraySize());
+    const auto typeSize = DL.getTypeAllocSize(Base->getAllocatedType());
+    if (size == nullptr || count == nullptr || typeSize.isScalable()) {
+        return false;
+    }
+    APInt offset(DL.getIndexTypeSizeInBits(Ptr->getType()), 0);
+    if (Ptr->stripAndAccumulateConstantOffsets(DL, offset, true) != Base || offset.isNegative()) {
+        return false;
+    }
+    constexpr uint64_t limit = 1ULL << 31;
+    const auto start = offset.getLimitedValue(), n = size->getLimitedValue();
+    const auto elems = count->getLimitedValue(), width = typeSize.getFixedValue();
+    if (start >= limit || n >= limit || elems >= limit || width >= limit) {
+        return false;
+    }
+    return start + n <= elems * width;
+}
+
 void CBuilder::CheckAlignment(Value * const Ptr, const unsigned Align, const char * const Function, const Twine Name) {
     auto & DL = getModule()->getDataLayout();
+    if (Align <= 1 || (isBasedOnModuleObject(Ptr) && getKnownAlignment(Ptr, DL).value() >= Align)) {
+        return;
+    }
     IntegerType * const intPtrTy = DL.getIntPtrType(getContext());
     ConstantInt * const align = ConstantInt::get(intPtrTy, Align);
     Value * const alignmentOffset = CreateURem(CreatePtrToInt(Ptr, intPtrTy), align);
@@ -1906,9 +1941,12 @@ void CBuilder::CheckAlignment(Value * const Ptr, const unsigned Align, const cha
 
 void CBuilder::CheckAddress(Value * const Ptr, Value * const Size, Constant * const Name) {
 
-    __CreateAssert(CreateOr(CreateIsNotNull(Ptr), CreateIsNull(Size)), "%s was given a null address", {Name});
+    if (!isBasedOnModuleObject(Ptr)) {
+        __CreateAssert(CreateOr(CreateIsNotNull(Ptr), CreateIsNull(Size)), "%s was given a null address", {Name});
+    }
 
-    if (AllocaInst * const Base = resolveStackAddress(Ptr)) {
+    AllocaInst * const Base = resolveStackAddress(Ptr);
+    if (Base && !isWithinStackObject(Ptr, Size, Base, getModule()->getDataLayout())) {
         IntegerType * const intPtrTy = getIntPtrTy(getModule()->getDataLayout());
 
         Value * sz = getTypeSize(Base->getAllocatedType(), intPtrTy);

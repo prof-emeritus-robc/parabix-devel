@@ -224,6 +224,7 @@ RegionReversal::RegionReversal(LLVMTypeSystemInterface & ts, StreamSet * Barrier
 
 void RegionReversal::linkExternalMethods(KernelBuilder & b) {
     b.LinkFunction("parabix_reverse_regions", parabix_reverse_regions);
+    Kernel::linkExternalMethods(b);
 }
 
 void RegionReversal::generateMultiBlockLogic(KernelBuilder & b, Value * const numOfStrides) {

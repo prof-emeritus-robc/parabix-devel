@@ -246,6 +246,7 @@ ThaiDictionaryKernel::ThaiDictionaryKernel(LLVMTypeSystemInterface & ts, StreamS
 
 void ThaiDictionaryKernel::linkExternalMethods(KernelBuilder & b) {
     b.LinkFunction("parabix_thai_dictionary", parabix_thai_dictionary);
+    Kernel::linkExternalMethods(b);
 }
 
 void ThaiDictionaryKernel::generateMultiBlockLogic(KernelBuilder & b, Value * const numOfStrides) {

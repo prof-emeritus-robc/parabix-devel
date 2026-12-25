@@ -55,6 +55,7 @@ using IntervalItr = IntervalSet::const_iterator;
 static constexpr unsigned NON_HUGE_PAGE_SIZE = 4096;
 
 static constexpr auto ALIGNED_ALLOC_NAME = "std_aligned_alloc";
+static constexpr auto REPORT_FAILURE_NAME = "__report_failure_v";
 
 #ifdef HAS_ADDRESS_SANITIZER
 #include <llvm/Analysis/AliasAnalysis.h>
@@ -965,9 +966,11 @@ struct __backtrace_data {
     size_t LineNo = 0;
 } __attribute__((packed));
 
-extern "C"
+// (static, as every function given to LinkFunction may be: were it linked only while the code of a
+// kernel is generated, a kernel loaded from the object cache would fail to link on any platform,
+// not only on those where the JIT cannot find it among the symbols of the process.)
 BOOST_NOINLINE
-void __report_failure_v(const char * name, const char * fmt, const __backtrace_data * const trace[], const uint32_t traceLength, va_list & args) {
+static void __report_failure_v(const char * name, const char * fmt, const __backtrace_data * const trace[], const uint32_t traceLength, va_list & args) {
     // colourize the output if and only if stderr is a terminal (and not with
     // NO_COLOR or TERM=dumb)
     const auto colourize = toolio::useColor(toolio::ColorMode::Auto, STDERR_FILENO);
@@ -1182,7 +1185,9 @@ void CBuilder::__CreateAssert(Value * const assertion, const Twine format, std::
 
         FunctionType * const rfTy = FunctionType::get(voidTy, params, false);
 
-        Function * const reportFn = LinkFunction("__report_failure_v", rfTy, reinterpret_cast<void *>(&__report_failure_v));
+        // Linked by LinkAllNecessaryExternalFunctions.
+        Function * const reportFn = m->getFunction(REPORT_FAILURE_NAME); assert (reportFn);
+        assert (reportFn->getFunctionType() == rfTy);
         reportFn->setCallingConv(CallingConv::C);
 
         CreateCall(vaFuncTy, vaStart, vaList);
@@ -2375,6 +2380,8 @@ uintptr_t LLVM_READNONE CBuilder::getAlignOf(const DataLayout & DL, Type * type)
     return align;
 }
 
+// The functions called by the code that this builder writes.  Kernel::linkExternalMethods links them
+// for every kernel, whether its code is generated or loaded from the object cache.
 void CBuilder::LinkAllNecessaryExternalFunctions() {
 
     IntegerType * const sizeTy = getSizeTy();
@@ -2385,6 +2392,16 @@ void CBuilder::LinkAllNecessaryExternalFunctions() {
     FunctionType * fty = FunctionType::get(getVoidPtrTy(), params, false);
     LinkFunction(ALIGNED_ALLOC_NAME, fty, (void*)std::aligned_alloc);
 
+    // (Whatever the options, as some assertions do not depend on them.)
+    PointerType * const int8PtrTy = getInt8PtrTy();
+    FixedArray<Type *, 5> reportParams;
+    reportParams[0] = int8PtrTy;
+    reportParams[1] = int8PtrTy;
+    reportParams[2] = PointerType::getUnqual(getContext());
+    reportParams[3] = getInt32Ty();
+    reportParams[4] = int8PtrTy;
+    FunctionType * const reportTy = FunctionType::get(getVoidTy(), reportParams, false);
+    LinkFunction(REPORT_FAILURE_NAME, reportTy, reinterpret_cast<void *>(&__report_failure_v));
 }
 
 std::string CBuilder::getKernelName() const {

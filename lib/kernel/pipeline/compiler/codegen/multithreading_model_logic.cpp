@@ -1253,6 +1253,8 @@ Value * PipelineCompiler::isProcessThread(KernelBuilder & b, StructType * const 
  ** ------------------------------------------------------------------------------------------------------------- */
 void PipelineCompiler::linkPipelineExternalMethods(KernelBuilder & b) {
 
+    linkDeadlockReport(b);
+
     Type * const voidPtrTy = b.getVoidPtrTy();
     IntegerType * const intTy = IntegerType::getIntNTy(b.getContext(), sizeof(int) * CHAR_BIT);
     IntegerType * const pThreadTy = IntegerType::getIntNTy(b.getContext(), sizeof(pthread_t) * CHAR_BIT);

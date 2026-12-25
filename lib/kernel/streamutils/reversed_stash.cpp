@@ -151,6 +151,7 @@ StashSink::StashSink(LLVMTypeSystemInterface & ts, Scalar * buffer, StreamSet * 
 
 void StashSink::linkExternalMethods(KernelBuilder & b) {
     b.LinkFunction("parabix_stash_append", parabix_stash_append);
+    Kernel::linkExternalMethods(b);
 }
 
 void StashSink::generateDoSegmentMethod(KernelBuilder & b) {

@@ -196,6 +196,7 @@ public:
     void addOptimizationPasses(KernelBuilder & b, Kernel::SelectedOptimizationPasses & passes);
     void bindAdditionalInitializationArguments(KernelBuilder & b, ArgIterator & arg, const ArgIterator & arg_end) override;
     static void linkPipelineExternalMethods(KernelBuilder & b);
+    static void linkDeadlockReport(KernelBuilder & b);
     #ifdef ENABLE_PAPI
     static void linkPAPILibrary(KernelBuilder & b);
     #endif

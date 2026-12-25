@@ -166,13 +166,27 @@ JIT_InfoFlags(cl::desc("JIT Info Flags"),
 // The DebugFlags, each in the category of its purpose (DebugOptionIsSet tests them all).
 static cl::bits<DebugFlags>
 CheckFlags(cl::desc("Checks and debugging aids"),
-    cl::values(clEnumVal(EnableAsserts, "Enable built-in Parabix framework asserts in all generated IR."),
-               clEnumVal(EnableStreamSetAsserts, "Enable built-in Parabix framework asserts for streamset I/O IR."),
-               clEnumVal(EnablePipelineAsserts, "Enable built-in Parabix framework asserts in generated pipeline IR."),
+    cl::values(clEnumVal(EnableAsserts, "Enable the default assertions in the generated code (--asserts=default)."),
+               clEnumVal(EnableStreamSetAsserts, "Enable the assertions on streamset I/O (--asserts=streams)."),
+               clEnumVal(EnablePipelineAsserts, "Enable the assertions of pipelines (--asserts=pipeline)."),
                clEnumVal(EnableMProtect, "Use mprotect to cause a write fault when erroneously "
                                                   "overwriting kernel state / stream space."),
                clEnumVal(VerifyIR, "Run the IR verification pass."),
                clEnumVal(SerializeThreads, "Force segment threads to run sequentially.")),
+    cl::cat(DebuggingOptions));
+
+static cl::bits<AssertionCase>
+AssertOption("asserts", cl::CommaSeparated,
+    cl::desc("Assertions to compile into the generated code (a comma-separated list):"),
+    cl::values(clEnumValN(PipelineAsserts, "pipeline", "item counts, synchronization, termination and buffer growth"),
+               clEnumValN(StreamAsserts, "streams", "stream indices, and accesses within stream set memory"),
+               clEnumValN(KernelAsserts, "kernels", "kernel state objects, and conditions of particular kernels"),
+               clEnumValN(ValueAsserts, "values", "divisors, shift amounts, bit positions and vector element indices"),
+               clEnumValN(SystemAsserts, "system", "allocation, mapping, and block memory and I/O calls"),
+               clEnumValN(AddressAsserts, "address", "null pointers and stack bounds, at each load and store"),
+               clEnumValN(AlignAsserts, "align", "alignment, at each aligned load and store"),
+               clEnumValN(DefaultAsserts, "default", "all of these but address and align (as -EnableAsserts)"),
+               clEnumValN(AllAsserts, "all", "all of these")),
     cl::cat(DebuggingOptions));
 
 static cl::bits<DebugFlags>
@@ -598,15 +612,40 @@ bool LLVM_READONLY AnyDebugOptionIsSet() {
     // must not change that code (as debug options do, e.g. by adding instrumentation).
     const auto kernelFlags = kernelFlagBits() & ~(1u << VerifyCache);
     return (kernelFlags != 0) ||
+           (AssertOption.getBits() != 0) ||
            (JIT_InfoFlags.getBits() != 0) || 
            (StatisticsOptions.getBits() != 0);
 }
 
-bool LLVM_READONLY AnyAssertionOptionIsSet() {
+bool LLVM_READONLY AssertionIsEnabled(const AssertionCase assertion) {
     #ifdef FORCE_ASSERTIONS
     return true;
     #endif
-    return kernelFlagIsSet(DebugFlags::EnableAsserts) || kernelFlagIsSet(DebugFlags::EnableStreamSetAsserts) || kernelFlagIsSet(DebugFlags::EnablePipelineAsserts);
+    if (LLVM_LIKELY(AssertOption.getBits() == 0 && CheckFlags.getBits() == 0)) {
+        return false;
+    }
+    if (AssertOption.isSet(assertion) || AssertOption.isSet(AllAsserts)) {
+        return true;
+    }
+    const bool defaults = AssertOption.isSet(DefaultAsserts) || kernelFlagIsSet(DebugFlags::EnableAsserts);
+    switch (assertion) {
+        case PipelineAsserts:
+            return defaults || kernelFlagIsSet(DebugFlags::EnablePipelineAsserts);
+        case StreamAsserts:
+            return defaults || kernelFlagIsSet(DebugFlags::EnableStreamSetAsserts);
+        case AddressAsserts:
+        case AlignAsserts:
+            return false;
+        default:
+            return defaults;
+    }
+}
+
+bool LLVM_READONLY AnyAssertionOptionIsSet() {
+    for (unsigned i = 0; i < AssertionCaseCount; ++i) {
+        if (AssertionIsEnabled(static_cast<AssertionCase>(i))) return true;
+    }
+    return false;
 }
 
 const char * ProgramName;

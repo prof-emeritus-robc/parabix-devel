@@ -631,7 +631,7 @@ void PopCountKernel::generateMultiBlockLogic(KernelBuilder & b, llvm::Value * co
     #endif
 
     #if !defined(PRINT_POP_COUNTS_TO_STDERR) && !defined(PRINT_POP_COUNTS_TO_STDERR_NO_ADDRESS_DISPLAY)
-    if (codegen::DebugOptionIsSet(codegen::EnablePipelineAsserts)) {
+    if (codegen::AssertionIsEnabled(codegen::PipelineAsserts)) {
     #endif
         BasicBlock * const entry = b.GetInsertBlock();
         BasicBlock * const checkLoop = b.CreateBasicBlock();

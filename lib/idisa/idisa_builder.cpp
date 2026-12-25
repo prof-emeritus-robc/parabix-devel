@@ -461,7 +461,7 @@ Value * IDISA_Builder::mvmd_sll(unsigned fw, Value * a, Value * shift, const boo
         shift = CreateZExtOrTrunc(shift, sizeTy);
     }
     shift = CreateMul(shift, getSize(fw));
-    if (LLVM_UNLIKELY(safe && codegen::DebugOptionIsSet(codegen::EnableAsserts))) {
+    if (LLVM_UNLIKELY(safe && codegen::AssertionIsEnabled(codegen::ValueAsserts))) {
         Value * const inbounds = CreateICmpULT(shift, getSize(vec_width));
         CreateAssert(inbounds, "poison shift value: >= vector width");
     }
@@ -509,7 +509,7 @@ Value * IDISA_Builder::mvmd_srl(unsigned fw, Value * a, Value * shift, const boo
         shift = CreateZExtOrTrunc(shift, sizeTy);
     }
     shift = CreateMul(shift, getSize(fw));
-    if (LLVM_UNLIKELY(safe && codegen::DebugOptionIsSet(codegen::EnableAsserts))) {
+    if (LLVM_UNLIKELY(safe && codegen::AssertionIsEnabled(codegen::ValueAsserts))) {
         Value * const inbounds = CreateICmpULT(shift, getSize(vec_width));
         CreateAssert(inbounds, "poison shift value: >= vector width");
     }
@@ -1590,7 +1590,7 @@ std::pair<Value *, Value *> IDISA_Builder::bitblock_indexed_advance(Value * strm
 
 Value * IDISA_Builder::bitblock_mask_from(Value * const position, const bool safe) {
     Value * const originalPos = CreateZExtOrTrunc(position, getSizeTy());
-    if (LLVM_UNLIKELY(safe && codegen::DebugOptionIsSet(codegen::EnableAsserts))) {
+    if (LLVM_UNLIKELY(safe && codegen::AssertionIsEnabled(codegen::ValueAsserts))) {
         Constant * const BLOCK_WIDTH = getSize(mBitBlockWidth);
         CreateAssert(CreateICmpULT(originalPos, BLOCK_WIDTH), "position exceeds block width");
     }
@@ -1617,7 +1617,7 @@ Value * IDISA_Builder::bitblock_mask_from(Value * const position, const bool saf
 
 Value * IDISA_Builder::bitblock_mask_to(Value * const position, const bool safe) {
     Value * const originalPos = CreateZExtOrTrunc(position, getSizeTy());
-    if (LLVM_UNLIKELY(safe && codegen::DebugOptionIsSet(codegen::EnableAsserts))) {
+    if (LLVM_UNLIKELY(safe && codegen::AssertionIsEnabled(codegen::ValueAsserts))) {
         Constant * const BLOCK_WIDTH = getSize(mBitBlockWidth);
         CreateAssert(CreateICmpULT(originalPos, BLOCK_WIDTH), "position exceeds block width");
     }
@@ -1644,7 +1644,7 @@ Value * IDISA_Builder::bitblock_mask_to(Value * const position, const bool safe)
 
 Value * IDISA_Builder::bitblock_set_bit(Value * const position, const bool safe) {
     Value * const originalPos = CreateZExtOrTrunc(position, getSizeTy());
-    if (LLVM_UNLIKELY(safe && codegen::DebugOptionIsSet(codegen::EnableAsserts))) {
+    if (LLVM_UNLIKELY(safe && codegen::AssertionIsEnabled(codegen::ValueAsserts))) {
         Constant * const BLOCK_WIDTH = getSize(mBitBlockWidth);
         CreateAssert(CreateICmpULT(originalPos, BLOCK_WIDTH), "position exceeds block width");
     }

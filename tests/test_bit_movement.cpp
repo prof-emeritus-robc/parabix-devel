@@ -116,7 +116,7 @@ TEST_CASE(longindexedshiftback, longindexStrm, longmarker, longbakmarker) {
 
 //  The first index position is some blocks into the stream.  A marker there (as in
 //  the first marker stream) has no index position to move to and is lost: it must
-//  not appear at position 0.  (With -EnableAsserts, this is an assertion failure.)
+//  not appear at position 0.  (With --asserts=kernels, this is an assertion failure.)
 auto lateindexStrm = BinaryStreamSet({".{1500}1011.{1600}11"});
 auto latemarker =    BinaryStreamSet({".{1500}1001.{1600}01",
                                       ".{1500}0010.{1600}10"});

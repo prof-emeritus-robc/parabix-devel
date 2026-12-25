@@ -79,7 +79,7 @@ protected:
 //  positions marked by 1 bits in the index stream are shifted backward to
 //  the immediately preceding index position.   The shifted output stream is the
 //  same length as the input stream.   Input stream bits at the first index
-//  position are shifted out and lost (with -EnableAsserts, a one bit there is
+//  position are shifted out and lost (with --asserts=kernels, a one bit there is
 //  an assertion failure: "IndexedShiftBack loses a bit"), while zeroes are
 //  shifted in to the last index position.  All positions not marked by one bits in the index
 //  stream are zeroed out.

@@ -87,7 +87,7 @@ Developer tier (in this order):
 |---|---|
 | Diagnostic Output Options | the code of each stage: `-ShowREs -ShowAllREs -ShowExternals -ShowPablo -ShowOptimizedPablo -ShowIR -ShowUnoptimizedIR -ShowASM -ToShow -ShowCarryExtent -PrintPipelineGraph -PrintKernelSizes -TraceFiles --print-nesting-streams` |
 | Instrumentation Options | `-EnableCycleCounter -TraceCounts -time-kernels -trace` and the other statistics and traces of executed code; `--pablo-count-while-iterations`, the illustrator |
-| Checking and Debugging Options | `-EnableAsserts -EnableStreamSetAsserts -EnablePipelineAsserts -EnableMProtect -VerifyIR -SerializeThreads` (one `cl::bits`), `-CheckWhileProgress -PoisonReusedBuffers --free-bisect-value` |
+| Checking and Debugging Options | `--asserts=<case>,…` (the assertions compiled into the generated code; `-EnableAsserts` is `--asserts=default`: all but `address` and `align`, the checks of each load and store), `-EnableAsserts -EnableStreamSetAsserts -EnablePipelineAsserts -EnableMProtect -VerifyIR -SerializeThreads` (one `cl::bits`), `-CheckWhileProgress -PoisonReusedBuffers --free-bisect-value` |
 | Pipeline and Threading Options | `-DisableThreadLocalStreamSets -DisableCacheAlignedKernelStructs -DisableInOutAttributes`, buffers, phases, thread-local streamsets, dynamic multithreading, `--max-task-threads --scan-blocks` |
 | Code Generation Options | `-DisableIndirectBranch`, optimization levels, `--cpu-features --BlockSize --i64-builder --compile-threads --use-mcjit`, the JIT memory manager |
 | Pablo Compiler Options | Pablo passes, `-CarryMode -LocalCarries -ProvisionalLookAheadStride` |

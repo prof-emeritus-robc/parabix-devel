@@ -60,7 +60,7 @@ void MMapSourceKernel::generateInitializeMethod(KernelBuilder & b, const unsigne
     }
     b.setScalarField("fileItems", fileItems);
     Value * capacity = fileItems;
-    if (LLVM_UNLIKELY(codegen::DebugOptionIsSet(codegen::EnableStreamSetAsserts, codegen::EnableAsserts))) {
+    if (LLVM_UNLIKELY(codegen::AssertionIsEnabled(codegen::StreamAsserts))) {
         // (as for MemorySourceKernel: the limit for the checks of memory accesses, with the zeroed page after
         // the file, which the lookahead of a kernel may read)
         capacity = b.CreateUDiv(b.CreateFileSourceMMapSize(fileSize), b.getSize(codeUnitWidth / 8));
@@ -90,7 +90,7 @@ void MMapSourceKernel::generateDoSegmentMethod(KernelBuilder & b, const unsigned
     BasicBlock * const exit = b.CreateBasicBlock("mmapSourceExit");
 
     Value * const segmentItems = b.getNumOfStrides();
-    if (LLVM_UNLIKELY(codegen::DebugOptionIsSet(codegen::EnableAsserts))) {
+    if (LLVM_UNLIKELY(codegen::AssertionIsEnabled(codegen::KernelAsserts))) {
         b.CreateAssert(b.CreateIsNotNull(segmentItems),
                         "Internal error: %s.numOfStrides cannot be 0", b.GetString("MMapSource"));
     }
@@ -196,7 +196,7 @@ inline IntTy round_up_to(const IntTy x, const IntTy y) {
 void ReadSourceKernel::generateDoSegmentMethod(KernelBuilder & b, const unsigned codeUnitWidth, StringRef readFunction) {
 
     Value * const segmentItems = b.getNumOfStrides();
-    if (LLVM_UNLIKELY(codegen::DebugOptionIsSet(codegen::EnableAsserts))) {
+    if (LLVM_UNLIKELY(codegen::AssertionIsEnabled(codegen::KernelAsserts))) {
         b.CreateAssert(b.CreateIsNotNull(segmentItems),
                         "Internal error: %s.numOfStrides cannot be 0", b.GetString("ReadSource"));
     }
@@ -371,7 +371,7 @@ void FDSourceKernel::linkExternalMethods(KernelBuilder & b) {
 void MemorySourceKernel::generateInitializeMethod(KernelBuilder & b) {
     Value * const fileSource = b.getScalarField("fileSource");
 
-    if (LLVM_UNLIKELY(codegen::DebugOptionIsSet(codegen::EnableAsserts))) {
+    if (LLVM_UNLIKELY(codegen::AssertionIsEnabled(codegen::KernelAsserts))) {
         b.CreateAssert(fileSource, getName() + " fileSource cannot be null");
     }
     Value * const fileItems = b.getScalarField("fileItems");
@@ -447,7 +447,7 @@ void MemorySourceKernel::generateInitializeMethod(KernelBuilder & b) {
     b.setScalarField("buffer", ownedBuffer);
     b.setBaseAddress("sourceBuffer", ownedBuffer);
     Value * ownedCapacity = capacity;
-    if (LLVM_UNLIKELY(codegen::DebugOptionIsSet(codegen::EnableStreamSetAsserts, codegen::EnableAsserts))) {
+    if (LLVM_UNLIKELY(codegen::AssertionIsEnabled(codegen::StreamAsserts))) {
         // The checks of memory accesses take the capacity as the limit of the buffer: include the zeroed
         // overflow, which kernels with LookAhead read in their final stride.
         Constant * const blockBytes = b.getTypeSize(b.getOutputStreamSetBuffer("sourceBuffer")->getType(b));
@@ -464,7 +464,7 @@ void MemorySourceKernel::generateDoSegmentMethod(KernelBuilder & b) {
 
     Value * const numOfStrides = b.getNumOfStrides();
 
-    if (LLVM_UNLIKELY(codegen::DebugOptionIsSet(codegen::EnableAsserts))) {
+    if (LLVM_UNLIKELY(codegen::AssertionIsEnabled(codegen::KernelAsserts))) {
         b.CreateAssert(b.CreateIsNotNull(numOfStrides),
                         "Internal error: %s.numOfStrides cannot be 0", b.GetString(getName()));
     }

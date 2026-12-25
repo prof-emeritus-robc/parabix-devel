@@ -1772,7 +1772,7 @@ void ByteFilterByMaskKernel::generateMultiBlockLogic(KernelBuilder & b, Value * 
         Value * baseStreamIndex = nullptr;
         if (b.hasScalarField("offset")) {
             baseStreamIndex = b.getScalarField("offset");
-            if (DebugOptionIsSet(codegen::EnableAsserts)) {
+            if (AssertionIsEnabled(codegen::KernelAsserts)) {
                 Value * const maxElem = b.CreateAdd(baseStreamIndex, b.getSize(numOutputElements));
                 Value * valid = b.CreateICmpULE(maxElem, b.getSize(numInputElements));
                 b.CreateAssert(valid, "%s: stream index plus output streamset size exceeds input streamset size",

@@ -156,7 +156,7 @@ inline void KernelCompiler::callGenerateInitializeMethod(KernelBuilder & b, Glob
     };
     assert (getHandle() == nullptr);
 
-    const auto ea = codegen::DebugOptionIsSet(codegen::EnableAsserts);
+    const auto ea = codegen::AssertionIsEnabled(codegen::KernelAsserts);
 
     StructType * const sharedStateTy = mTarget->getSharedStateType(b.getContext());
 
@@ -325,7 +325,7 @@ inline void KernelCompiler::callGenerateInitializeThreadLocalMethod(KernelBuilde
     threadLocal->addIncoming(providedState, mEntryPoint);
     threadLocal->addIncoming(allocedState, allocThreadLocal);
 
-    const auto ea = codegen::DebugOptionIsSet(codegen::EnableAsserts);
+    const auto ea = codegen::AssertionIsEnabled(codegen::KernelAsserts);
     if (LLVM_UNLIKELY(ea)) {
         auto & dl = b.getModule()->getDataLayout();
         const auto align = CBuilder::getAlignOf(dl, threadLocalTy);
@@ -454,7 +454,7 @@ void KernelCompiler::setDoSegmentProperties(KernelBuilder & b, const ArrayRef<Va
         return v;
     };
 
-    const auto enableAsserts = codegen::DebugOptionIsSet(codegen::EnableAsserts);
+    const auto enableAsserts = codegen::AssertionIsEnabled(codegen::KernelAsserts);
 
     StructType * sharedStateTy = mTarget->getSharedStateType();
 
@@ -540,7 +540,7 @@ void KernelCompiler::setDoSegmentProperties(KernelBuilder & b, const ArrayRef<Va
 
     const auto numOfInputs = getNumOfStreamInputs();
 
-    const auto checkStreamSet = codegen::DebugOptionIsSet(codegen::EnableAsserts, codegen::EnableStreamSetAsserts);
+    const auto checkStreamSet = codegen::AssertionIsEnabled(codegen::StreamAsserts);
 
     IntegerType * const sizeTy = b.getSizeTy();
     for (unsigned i = 0; i < numOfInputs; i++) {
@@ -804,7 +804,7 @@ std::vector<Value *> KernelCompiler::getDoSegmentProperties(KernelBuilder & b) c
         #endif
     }
 
-    const auto checkStreamSet = codegen::DebugOptionIsSet(codegen::EnableAsserts, codegen::EnableStreamSetAsserts);
+    const auto checkStreamSet = codegen::AssertionIsEnabled(codegen::StreamAsserts);
 
     IntegerType * const sizeTy = b.getSizeTy();
     const auto numOfInputs = getNumOfStreamInputs();
@@ -941,7 +941,7 @@ inline void KernelCompiler::callGenerateDoSegmentMethod(KernelBuilder & b, llvm:
         const auto & buffer = mStreamSetOutputBuffers[i];
         if (mUpdatableOutputBaseVirtualAddressPtr[i]) {
             Value * const baseAddress = buffer->getBaseAddress(b);
-            if (LLVM_UNLIKELY(codegen::DebugOptionIsSet(codegen::EnableAsserts))) {
+            if (LLVM_UNLIKELY(codegen::AssertionIsEnabled(codegen::KernelAsserts))) {
                 SmallVector<char, 256> tmp;
                 raw_svector_ostream out(tmp);
                 const Binding & output = mOutputStreamSets[i];

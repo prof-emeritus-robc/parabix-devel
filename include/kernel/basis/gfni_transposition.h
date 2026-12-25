@@ -20,7 +20,7 @@
 
 namespace kernel {
 
-// PROTOTYPE: 8 x 512-bit transposition with VBMI and GFNI.
+// 8 x 512-bit transposition with VBMI and GFNI.
 inline llvm::Value * gf2p8_transpose8x8(KernelBuilder & b, llvm::Value * v) {
     llvm::Function * f = llvm::Intrinsic::PARABIX_GET_INTRINSIC(b.getModule(), llvm::Intrinsic::x86_vgf2p8affineqb_512);
     llvm::Constant * id = b.getSplat(8, b.getInt64(0x8040201008040201ULL));
@@ -47,7 +47,7 @@ inline void transpose8x8q(KernelBuilder & b, llvm::Value * r[8]) {
 
 // The host (as changed by --cpu-features) must have both VGF2P8AFFINEQB and VPERMB.
 inline bool useGFNITransposition(KernelBuilder & b) {
-    return IDISA::IDISA_Exp('t') && (b.getBitBlockWidth() == 512)
+    return (b.getBitBlockWidth() == 512)
         && b.hasFeature(IDISA::Feature::GFNI) && b.hasFeature(IDISA::Feature::AVX512_VBMI);
 }
 

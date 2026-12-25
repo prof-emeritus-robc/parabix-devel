@@ -545,7 +545,7 @@ Value * IDISA_AVX2_Builder::mvmd_sll(unsigned fw, Value * a, Value * shift, cons
 
 
 Value * IDISA_AVX2_Builder::mvmd_shuffle(unsigned fw, Value * a, Value * index_vector, ShuffleMode mode) {
-    if (IDISA_Exp('u') && getVectorBitWidth(a) == AVX_width && fw == 64 && mode == ShuffleMode::TruncateIndex) {
+    if (getVectorBitWidth(a) == AVX_width && fw == 64 && mode == ShuffleMode::TruncateIndex) {
         // each 64-bit index as a pair of 32-bit ones, for vpermd (which truncates to 3 bits)
         Value * twice = CreateShl(fwCast(64, index_vector), 1);
         Value * ix = CreateShuffleVector(fwCast(32, twice), ArrayRef<int>{0, 0, 2, 2, 4, 4, 6, 6});
@@ -607,7 +607,7 @@ Value * IDISA_AVX2_Builder::mvmd_shuffle(unsigned fw, Value * a, Value * index_v
 }
 
 llvm::Value * IDISA_AVX2_Builder::mvmd_shuffle2(unsigned fw, llvm::Value * table0, llvm::Value * table1, llvm::Value * index_vector, ShuffleMode mode) {
-    if (IDISA_Exp('u') && getVectorBitWidth(table0) == AVX_width && fw == 64 && mode == ShuffleMode::TruncateIndex) {
+    if (getVectorBitWidth(table0) == AVX_width && fw == 64 && mode == ShuffleMode::TruncateIndex) {
         Value * s0 = mvmd_shuffle(64, table0, index_vector, mode);
         Value * s1 = mvmd_shuffle(64, table1, index_vector, mode);
         // bit 2 of the index, moved to the sign bit, selects the table (vblendvpd)
@@ -790,7 +790,7 @@ std::string IDISA_AVX512F_Builder::getBuilderUniqueName() {
 }
 
 Value * IDISA_AVX512F_Builder::hsimd_packh(unsigned fw, Value * a, Value * b) {
-    if (IDISA_Exp('p') && (getVectorBitWidth(a) == AVX512_width) && (fw == 16) && hasFeature(Feature::AVX512_BW)) {
+    if ((getVectorBitWidth(a) == AVX512_width) && (fw == 16) && hasFeature(Feature::AVX512_BW)) {
         return hsimd_packus(16, CreateLShr(fwCast(16, a), 8), CreateLShr(fwCast(16, b), 8));
     }
     if ((getVectorBitWidth(a) == AVX512_width) && (fw == 16)) {
@@ -804,7 +804,7 @@ Value * IDISA_AVX512F_Builder::hsimd_packh(unsigned fw, Value * a, Value * b) {
 }
 
 Value * IDISA_AVX512F_Builder::hsimd_packl(unsigned fw, Value * a, Value * b) {
-    if (IDISA_Exp('p') && (getVectorBitWidth(a) == AVX512_width) && (fw == 16) && hasFeature(Feature::AVX512_BW)) {
+    if ((getVectorBitWidth(a) == AVX512_width) && (fw == 16) && hasFeature(Feature::AVX512_BW)) {
         // two port-5 operations (vpackuswb, vpermq) instead of five (2 x vpmovwb, vinserti64x4)
         return hsimd_packus(16, simd_select_lo(16, a), simd_select_lo(16, b));
     }
@@ -895,12 +895,10 @@ Value * IDISA_AVX512F_Builder::mvmd_shuffle(unsigned fw, Value * data_table, Val
         Type * fwTy = getIntNTy(fw);
         Value * shuf = nullptr;
         Intrinsic::ID permId = Intrinsic::not_intrinsic;
-        if (IDISA_Exp('u')) {
-            if (fw == 64) permId = Intrinsic::x86_avx512_permvar_di_512;
-            else if (fw == 32) permId = Intrinsic::x86_avx512_permvar_si_512;
-            else if (fw == 16 && hasFeature(Feature::AVX512_BW)) permId = Intrinsic::x86_avx512_permvar_hi_512;
-            else if (fw == 8 && hasFeature(Feature::AVX512_VBMI)) permId = Intrinsic::x86_avx512_permvar_qi_512;
-        }
+        if (fw == 64) permId = Intrinsic::x86_avx512_permvar_di_512;
+        else if (fw == 32) permId = Intrinsic::x86_avx512_permvar_si_512;
+        else if (fw == 16 && hasFeature(Feature::AVX512_BW)) permId = Intrinsic::x86_avx512_permvar_hi_512;
+        else if (fw == 8 && hasFeature(Feature::AVX512_VBMI)) permId = Intrinsic::x86_avx512_permvar_qi_512;
         if (permId != Intrinsic::not_intrinsic) {
             Function * f = Intrinsic::getOrInsertDeclaration(getModule(), permId);
             shuf = CreateCall(f->getFunctionType(), f, {fwCast(fw, data_table), fwCast(fw, index_vector)});
@@ -924,7 +922,8 @@ Value * IDISA_AVX512F_Builder::mvmd_shuffle(unsigned fw, Value * data_table, Val
 
 Value * IDISA_AVX512F_Builder::mvmd_shuffle2(unsigned fw, Value * table0, Value * table1, Value * index_vector, ShuffleMode mode) {
     if (getVectorBitWidth(table0) == AVX512_width) {
-        auto fieldCount = 2 * AVX512_width/fw;
+        const unsigned fieldCount = AVX512_width/fw;
+        const unsigned tableSize = 2 * fieldCount;
         Type * fwTy = getIntNTy(fw);
         Function * permuteFunc = nullptr;
         // First consider the family of x86_avx512_vpermi2 intrinsics
@@ -940,65 +939,44 @@ Value * IDISA_AVX512F_Builder::mvmd_shuffle2(unsigned fw, Value * table0, Value 
         if (permuteFunc) {
             Value * shuf = CreateCall(permuteFunc->getFunctionType(), permuteFunc, {fwCast(fw, table0), fwCast(fw, index_vector), fwCast(fw, table1)});
             if (mode == ShuffleMode::ZeroOnHighIndexBit) {
-                Value * enable_shuf = simd_ult(fw, index_vector, getSplat(fieldCount, ConstantInt::get(fwTy, 1<<(fw-1))));
+                Value * enable_shuf = simd_ult(fw, index_vector, getSplat(fieldCount, Constant::getIntegerValue(fwTy, APInt::getHighBitsSet(fw, 1))));
                 return simd_and(shuf, enable_shuf);
             } else if (mode == ShuffleMode::ZeroOnIndexOver) {
-                Value * enable_shuf = simd_ult(fw, index_vector, getSplat(fieldCount, ConstantInt::get(fwTy, fieldCount)));
+                Value * enable_shuf = simd_ult(fw, index_vector, getSplat(fieldCount, ConstantInt::get(fwTy, tableSize)));
                 return simd_and(shuf, enable_shuf);
             }
             return shuf; // if (mode == ShuffleMode::TruncateIndex)
         }
         if (fw == 8 && hasFeature(Feature::AVX512_BW)) {
 
-            // If we have AVX512BW but not AVX512VBMI, we can use 16 bit shuffles to replicate an 8 bit shuffle.
-            // This requires us to split the table look up into a lower and higher "half" table and index vectors
-            // since we need to zero extend each field.
-
-            // Although the tables can be easily zero extended, the indices are a bit trickier since we could have:
-            // <0, 63, 1, 62, ...> as a pattern. Thus we build up both the results from selecting the lower and higher
-            // tables separately then OR them together.
+            // If we have AVX512BW but not AVX512VBMI, look up the bytes of each table, zero
+            // extended to 16-bit fields, by a 16-bit shuffle of 64 fields.  That shuffle uses
+            // only the low 6 bits of an index, and bit 6 selects the table.
 
             VectorType * vty = fwVectorType(8);
-
-            assert (index_vector->getType() == vty);
-
             Constant * const ZEROES = ConstantVector::getNullValue(vty);
-
-            #define ZEXT16L(T) esimd_mergel(8, (T), ZEROES)
-            #define ZEXT16H(T) esimd_mergeh(8, (T), ZEROES)
-
-            Constant * const ALL_64 = getSplat(512 / 8, getInt8(64));
-            Value * const InL = simd_lt(8, index_vector, ALL_64);
-            assert (InL->getType() == vty);
-            Value * IndexVectorL = CreateAnd(index_vector, InL);
-            Value * const InH = CreateNot(InL);
-            Value * IndexVectorH = CreateAnd(CreateSub(index_vector, ALL_64), InH);
-            Value * IndexVector = CreateOr(IndexVectorL, IndexVectorH);
-            Value * const IL = ZEXT16L(IndexVector);
-            Value * const IH = ZEXT16H(IndexVector);
-            auto SelectFromHalfTable = [&](Value * table, Value * Mask) {
-                Value * T0 = ZEXT16L(table);
-                Value * T1 = ZEXT16H(table);
+            Value * const index8 = fwCast(8, index_vector);
+            Value * const IL = esimd_mergel(8, index8, ZEROES);
+            Value * const IH = esimd_mergeh(8, index8, ZEROES);
+            auto SelectFromTable = [&](Value * table) {
+                Value * T0 = esimd_mergel(8, table, ZEROES);
+                Value * T1 = esimd_mergeh(8, table, ZEROES);
                 Value * const A = mvmd_shuffle2(16, T0, T1, IL);
                 Value * const B = mvmd_shuffle2(16, T0, T1, IH);
-                Value * packed = fwCast(8, hsimd_packl(16, A, B));
-                return CreateAnd(packed, Mask);
+                return fwCast(8, hsimd_packl(16, A, B));
             };
-            #undef ZEXT16L
-            #undef ZEXT16H
-
-            Value * const L = SelectFromHalfTable(table0, InL);
-            assert (L->getType() == vty);
-            Value * const H = SelectFromHalfTable(table1, InH);
-
-            assert (H->getType() == vty);
-            Value * shuf = CreateOr(L, H);
+            Value * const fromTable0 = SelectFromTable(table0);
+            Value * shuf = fromTable0;
+            if (table1 != table0) {
+                Value * const second = CreateICmpNE(CreateAnd(index8, getSplat(64, getInt8(64))), ZEROES);
+                shuf = CreateSelect(second, SelectFromTable(table1), fromTable0);
+            }
             if (mode == ShuffleMode::ZeroOnHighIndexBit) {
                 Constant * high_bit = Constant::getIntegerValue(fwTy, APInt::getHighBitsSet(fw, 1));
                 Value * enable_shuf = simd_ult(fw, index_vector, getSplat(fieldCount, high_bit));
                 return simd_and(shuf, enable_shuf);
             } else if (mode == ShuffleMode::ZeroOnIndexOver) {
-                Value * enable_shuf = simd_ult(fw, index_vector, getSplat(fieldCount, ConstantInt::get(fwTy, fieldCount)));
+                Value * enable_shuf = simd_ult(fw, index_vector, getSplat(fieldCount, ConstantInt::get(fwTy, tableSize)));
                 return simd_and(shuf, enable_shuf);
             }
             return shuf; // if (mode == ShuffleMode::TruncateIndex)
@@ -1022,7 +1000,7 @@ Value * IDISA_AVX512F_Builder::mvmd_compress(unsigned fw, Value * a, Value * sel
             return CreateCall(compressFunc->getFunctionType(), compressFunc, {fwCast(64, a), fwCast(64, allZeroes()), CreateBitCast(mask, maskTy)});
         }
 
-        if (IDISA_Exp('u') && fw == 16 && hasFeature(Feature::AVX512_VBMI2)) {
+        if (fw == 16 && hasFeature(Feature::AVX512_VBMI2)) {
             Function * compressFunc = Intrinsic::getOrInsertDeclaration(getModule(), Intrinsic::x86_avx512_mask_compress, fwVectorType(fw));
             return CreateCall(compressFunc->getFunctionType(), compressFunc, {fwCast(16, a), fwCast(16, allZeroes()), CreateBitCast(mask, FixedVectorType::get(getInt1Ty(), fieldCount))});
         }
@@ -1638,9 +1616,10 @@ std::vector<Value *> IDISA_AVX512F_Builder::simd_pdep(unsigned fw, std::vector<V
     return r;
 }
 
-// PROTOTYPE: long-stream addition with AVX-512 mask registers.
+// Long addition: 64-bit sums, with the carries generated by the lanes and those
+// passing through lanes of all ones resolved in general registers by one addition.
 std::pair<Value *, Value *> IDISA_AVX512F_Builder::bitblock_add_with_carry(Value * e1, Value * e2, Value * carryin) {
-    if (IDISA_Exp('a') && getVectorBitWidth(e1) == AVX512_width && carryin->getType()->isIntegerTy()) {
+    if (getVectorBitWidth(e1) == AVX512_width && carryin->getType()->isIntegerTy()) {
         Type * const i32 = getInt32Ty();
         auto toMask = [&](Value * v) { return CreateZExt(CreateBitCast(v, getInt8Ty()), i32); };
         Value * a = fwCast(64, e1), * b = fwCast(64, e2);
@@ -1657,7 +1636,7 @@ std::pair<Value *, Value *> IDISA_AVX512F_Builder::bitblock_add_with_carry(Value
 }
 
 std::pair<Value *, Value *> IDISA_AVX512F_Builder::bitblock_subtract_with_borrow(Value * e1, Value * e2, Value * borrowin) {
-    if (IDISA_Exp('a') && getVectorBitWidth(e1) == AVX512_width && borrowin->getType()->isIntegerTy()) {
+    if (getVectorBitWidth(e1) == AVX512_width && borrowin->getType()->isIntegerTy()) {
         Type * const i32 = getInt32Ty();
         auto toMask = [&](Value * v) { return CreateZExt(CreateBitCast(v, getInt8Ty()), i32); };
         Value * a = fwCast(64, e1), * b = fwCast(64, e2);

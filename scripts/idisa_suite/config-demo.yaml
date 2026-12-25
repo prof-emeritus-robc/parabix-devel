@@ -57,6 +57,10 @@ default:
   - mvmd_shuffle                            #   1, 2, 4 (intentional)
   - mvmd_shuffle:over                       #   1, 2, 4 (intentional)
   - mvmd_shuffle:highbit                    #   1, 2, 4 (intentional)
+  - mvmd_shuffle2                           #   1, 2, 4 (intentional)
+  - mvmd_shuffle2:over                      #   1, 2, 4 (intentional)
+  - mvmd_shuffle2:highbit                   #   1, 2, 4 (intentional)
+  - mvmd_dsll                               #   1, 2, 4 (intentional)
   - mvmd_compress                           #   1, 2, 4 (intentional)
   - mvmd_expand                             #   1, 2, 4 (intentional)
   - simd_and                                #   ok
@@ -70,10 +74,10 @@ default:
   - simd_ternary                            #   ok
   # - bitblock_advance.shiftout               #
   # - bitblock_advance.shifted                #
-  # - bitblock_add_with_carry.sum             #
-  # - bitblock_add_with_carry.carry           #
-  # - bitblock_subtract_with_borrow.diff      #
-  # - bitblock_subtract_with_borrow.borrow    #
+  - bitblock_add_with_carry.sum             #   ok
+  - bitblock_add_with_carry.carry           #   ok
+  - bitblock_subtract_with_borrow.diff      #   ok
+  - bitblock_subtract_with_borrow.borrow    #   ok
   # - bitblock_indexed_advance.shiftout       #
   # - bitblock_indexed_advance.shifted        #
   # field-widths: 8

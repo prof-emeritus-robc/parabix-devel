@@ -730,6 +730,42 @@ template <class ConfigT, class ScalarCheckF> auto wrapScalar(ScalarCheckF &&scal
         });
 }
 
+// Operands of the long additions and subtractions.  A carry crosses a whole 64-bit
+// lane only if its sum is all ones (its difference zero), which hardly occurs in
+// random data: in 3 of 4 lanes, as x2 selects, the second operand is made so.
+struct LongArithmeticOperands {
+    Value *x;
+    Value *y;
+    Value *carryIn;
+
+    LongArithmeticOperands(KernelBuilder &b, Value *x0, Value *x1, Value *x2, bool add) {
+        x = b.bitCast(x0);
+        Value *sel = b.bitCast(x2);
+        Value *propagating = add ? b.CreateNot(x) : x;
+        Value *isSet = b.CreateICmpNE(b.CreateAnd(sel, ConstantInt::get(sel->getType(), 6)),
+                                      Constant::getNullValue(sel->getType()));
+        y = b.CreateSelect(isSet, propagating, b.bitCast(x1));
+        carryIn = b.CreateAnd(b.CreateTrunc(b.CreateExtractElement(sel, uint64_t(0)), b.getInt8Ty()), b.getInt8(1));
+    }
+
+    // Lane by lane, with the carry or borrow in a scalar.
+    Value *expected(KernelBuilder &b, bool add, bool carryOut) const {
+        Value *out = Constant::getNullValue(b.getBitBlockType());
+        Value *carry = b.CreateZExt(carryIn, b.getLaneTy());
+        for (unsigned i = 0; i < b.getBitBlockWidth() / b.getLaneWidth(); ++i) {
+            Value *xi = b.CreateExtractElement(x, i);
+            Value *yi = b.CreateExtractElement(y, i);
+            Value *r1 = add ? b.CreateAdd(xi, yi) : b.CreateSub(xi, yi);
+            Value *r = add ? b.CreateAdd(r1, carry) : b.CreateSub(r1, carry);
+            Value *c1 = add ? b.CreateICmpULT(r1, xi) : b.CreateICmpULT(xi, yi);
+            Value *c2 = add ? b.CreateICmpULT(r, r1) : b.CreateICmpULT(r1, carry);
+            carry = b.CreateZExt(b.CreateOr(c1, c2), b.getLaneTy());
+            if (!carryOut) out = b.CreateInsertElement(out, r, i);
+        }
+        return carryOut ? b.CreateInsertElement(out, carry, uint64_t(0)) : out;
+    }
+};
+
 OperationIndexEntry allOperations[] = {
     scalarCheckEntry<UnaryOpConfig, ExpectedType::fieldVector, "simd_select_hi", "x0", "y[i] <- x[i] & high-half mask",
                      [](KernelBuilder &b, const UnaryOpConfig &c, const UnaryOpConfig::Params &p) {
@@ -1419,6 +1455,44 @@ OperationIndexEntry allOperations[] = {
                      }
                      return expectedBlock;
                  }>(),
+    genericEntry<TernaryOpConfig, ExpectedType::fieldVector, "mvmd_shuffle2:over", "x0, x1, x2",
+                 "y[i] <- (x0, x1)[x2[i]] if x2[i] < 2vl else 0",
+                 [](KernelBuilder &b, const TernaryOpConfig &c, const TernaryOpConfig::Params &p) {
+                     return b.mvmd_shuffle2(p.fw, p.opr[0], p.opr[1], p.opr[2], IDISA::ShuffleMode::ZeroOnIndexOver);
+                 },
+                 [](KernelBuilder &b, const TernaryOpConfig &c, const TernaryOpConfig::Params &p) {
+                     Value *expectedBlock = Constant::getNullValue(p.vTy);
+                     for (unsigned i = 0; i < p.fn; i++) {
+                         Value *idx = b.CreateAnd(b.CreateZExtOrTrunc(SafeExtractElement(b, p.fw, p.opr[2], i), p.i64Ty), 2 * p.fn - 1);
+                         Value *inFirst = b.CreateICmpULT(idx, b.getInt64(p.fn));
+                         Value *sub = b.CreateAnd(idx, p.fn - 1);
+                         Value *elt = b.CreateSelect(inFirst, SafeExtractElement(b, p.fw, p.opr[0], sub),
+                                                     SafeExtractElement(b, p.fw, p.opr[1], sub));
+                         Value *raw = SafeExtractElement(b, p.fw, p.opr[2], i);
+                         elt = b.CreateSelect(b.CreateICmpUGE(raw, ConstantInt::get(p.fTy, 2 * p.fn)), ConstantInt::getNullValue(p.fTy), elt);
+                         expectedBlock = SafeInsertElement(b, p.fw, expectedBlock, elt, i);
+                     }
+                     return expectedBlock;
+                 }>(),
+    genericEntry<TernaryOpConfig, ExpectedType::fieldVector, "mvmd_shuffle2:highbit", "x0, x1, x2",
+                 "y[i] <- 0 if x2[i][fw-1] else (x0, x1)[x2[i] mod 2vl]",
+                 [](KernelBuilder &b, const TernaryOpConfig &c, const TernaryOpConfig::Params &p) {
+                     return b.mvmd_shuffle2(p.fw, p.opr[0], p.opr[1], p.opr[2], IDISA::ShuffleMode::ZeroOnHighIndexBit);
+                 },
+                 [](KernelBuilder &b, const TernaryOpConfig &c, const TernaryOpConfig::Params &p) {
+                     Value *expectedBlock = Constant::getNullValue(p.vTy);
+                     for (unsigned i = 0; i < p.fn; i++) {
+                         Value *idx = b.CreateAnd(b.CreateZExtOrTrunc(SafeExtractElement(b, p.fw, p.opr[2], i), p.i64Ty), 2 * p.fn - 1);
+                         Value *inFirst = b.CreateICmpULT(idx, b.getInt64(p.fn));
+                         Value *sub = b.CreateAnd(idx, p.fn - 1);
+                         Value *elt = b.CreateSelect(inFirst, SafeExtractElement(b, p.fw, p.opr[0], sub),
+                                                     SafeExtractElement(b, p.fw, p.opr[1], sub));
+                         Value *raw = SafeExtractElement(b, p.fw, p.opr[2], i);
+                         elt = b.CreateSelect(b.CreateICmpSLT(raw, ConstantInt::getNullValue(p.fTy)), ConstantInt::getNullValue(p.fTy), elt);
+                         expectedBlock = SafeInsertElement(b, p.fw, expectedBlock, elt, i);
+                     }
+                     return expectedBlock;
+                 }>(),
     genericEntry<TernaryOpConfig, ExpectedType::fieldVector, "mvmd_dsll", "x0, x1, x2",
                  "y[i] <- (x1, x0)[i + vl - x2[0] mod (vl+1)]",
                  [](KernelBuilder &b, const TernaryOpConfig &c, const TernaryOpConfig::Params &p) {
@@ -1579,42 +1653,48 @@ OperationIndexEntry allOperations[] = {
                      return b.CreateICmpNE(merge, b.getIntN(b.getLaneWidth(), 0));
                  }>(),
     genericEntry<TernaryOpConfig, ExpectedType::bitBlock, "bitblock_add_with_carry.sum", "x0, x1, x2",
-                 "y <- x0 + x1 + x2",
+                 "y <- x0 + x1' + x2[0], x1' being x1 with some lanes set to propagate carries",
                  [](KernelBuilder &b, const TernaryOpConfig &c, const TernaryOpConfig::Params &p) {
-                     return b.bitblock_add_with_carry(p.opr[0], p.opr[1], p.opr[2]).first;
+                     LongArithmeticOperands v(b, p.opr[0], p.opr[1], p.opr[2], true);
+                     auto r = b.bitblock_add_with_carry(v.x, v.y, v.carryIn);
+                     return b.bitCast(r.second);
                  },
                  [](KernelBuilder &b, const TernaryOpConfig &c, const TernaryOpConfig::Params &p) {
-                     Type *bbIntTy = b.getIntNTy(b.getBitBlockWidth());
-                     return b.bitCast(b.CreateAdd(
-                         b.CreateAdd(b.CreateBitCast(p.opr[0], bbIntTy), b.CreateBitCast(p.opr[1], bbIntTy)),
-                         b.CreateZExt(p.opr[2], bbIntTy)));
+                     LongArithmeticOperands v(b, p.opr[0], p.opr[1], p.opr[2], true);
+                     return v.expected(b, true, false);
                  }>(),
     genericEntry<TernaryOpConfig, ExpectedType::bitBlock, "bitblock_add_with_carry.carry", "x0, x1, x2",
-                 "y <- (x0 + x1 + x2) >= (1 << bbw)? 1 : 0",
+                 "y <- the carry out of x0 + x1' + x2[0]",
                  [](KernelBuilder &b, const TernaryOpConfig &c, const TernaryOpConfig::Params &p) {
-                     return b.bitblock_add_with_carry(p.opr[0], p.opr[1], p.opr[2]).second;
+                     LongArithmeticOperands v(b, p.opr[0], p.opr[1], p.opr[2], true);
+                     auto r = b.bitblock_add_with_carry(v.x, v.y, v.carryIn);
+                     return b.bitCast(b.CreateZExt(r.first, b.getIntNTy(b.getBitBlockWidth())));
                  },
                  [](KernelBuilder &b, const TernaryOpConfig &c, const TernaryOpConfig::Params &p) {
-                     // TODO implement
-                     return Constant::getNullValue(b.getBitBlockType());
+                     LongArithmeticOperands v(b, p.opr[0], p.opr[1], p.opr[2], true);
+                     return v.expected(b, true, true);
                  }>(),
     genericEntry<TernaryOpConfig, ExpectedType::bitBlock, "bitblock_subtract_with_borrow.diff", "x0, x1, x2",
-                 "y <- x0 - x1 - x2",
+                 "y <- x0 - x1' - x2[0], x1' being x1 with some lanes set to propagate borrows",
                  [](KernelBuilder &b, const TernaryOpConfig &c, const TernaryOpConfig::Params &p) {
-                     return b.bitblock_subtract_with_borrow(p.opr[0], p.opr[1], p.opr[2]).first;
+                     LongArithmeticOperands v(b, p.opr[0], p.opr[1], p.opr[2], false);
+                     auto r = b.bitblock_subtract_with_borrow(v.x, v.y, v.carryIn);
+                     return b.bitCast(r.second);
                  },
                  [](KernelBuilder &b, const TernaryOpConfig &c, const TernaryOpConfig::Params &p) {
-                     // TODO implement
-                     return Constant::getNullValue(b.getBitBlockType());
+                     LongArithmeticOperands v(b, p.opr[0], p.opr[1], p.opr[2], false);
+                     return v.expected(b, false, false);
                  }>(),
     genericEntry<TernaryOpConfig, ExpectedType::bitBlock, "bitblock_subtract_with_borrow.borrow", "x0, x1, x2",
-                 "y <- (x0 - x1 - x2) < (-1 << (bbw - 1)) ? 1 : 0",
+                 "y <- the borrow out of x0 - x1' - x2[0]",
                  [](KernelBuilder &b, const TernaryOpConfig &c, const TernaryOpConfig::Params &p) {
-                     return b.bitblock_subtract_with_borrow(p.opr[0], p.opr[1], p.opr[2]).second;
+                     LongArithmeticOperands v(b, p.opr[0], p.opr[1], p.opr[2], false);
+                     auto r = b.bitblock_subtract_with_borrow(v.x, v.y, v.carryIn);
+                     return b.bitCast(b.CreateZExt(r.first, b.getIntNTy(b.getBitBlockWidth())));
                  },
                  [](KernelBuilder &b, const TernaryOpConfig &c, const TernaryOpConfig::Params &p) {
-                     // TODO implement
-                     return Constant::getNullValue(b.getBitBlockType());
+                     LongArithmeticOperands v(b, p.opr[0], p.opr[1], p.opr[2], false);
+                     return v.expected(b, false, true);
                  }>(),
     genericEntry<ImmedBinOpConfig, ExpectedType::bitBlock, "bitblock_advance.shiftout", "x0, x1, imm", "",
                  [](KernelBuilder &b, const ImmedBinOpConfig &c, const ImmedBinOpConfig::Params &p) {

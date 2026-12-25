@@ -288,7 +288,8 @@ Value * IDISA_SSSE3_Builder::mvmd_shuffle(unsigned fw, Value * data_table, Value
             index_vector = simd_and(index_vector, getSplat(fieldCount, fieldMask));
         } else if (mode == ShuffleMode::ZeroOnIndexOver) {
             Constant * fieldMask = ConstantInt::get(getIntNTy(fw), fieldCount - 1);
-            index_vector = simd_and(index_vector, simd_ugt(fw, index_vector, getSplat(fieldCount, fieldMask)));
+            // PSHUFB selects zero where the high bit of the index is set.
+            index_vector = simd_or(index_vector, simd_ugt(fw, index_vector, getSplat(fieldCount, fieldMask)));
         }
         return CreateCall(shuf8Func->getFunctionType(), shuf8Func, {fwCast(8, data_table), fwCast(8, index_vector)});
     }

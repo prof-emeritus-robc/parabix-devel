@@ -89,10 +89,12 @@ def main():
             cases.append((k, ["-runtime", "-stages=2", "-stage-extra=1", "-stage-unknown", "-stage-deferred", t]))
             cases.append((k, ["-runtime", "-stages=3", "-stage-extra=2", "-stage-unknown", "-stage-deferred",
                               "-delete", "-deferred-input", t]))
-        # Short segments, for the races between the threads that run a nested pipeline.
+        # Short segments, for the races between the threads that run a nested pipeline.  A tenth
+        # of the input: with a segment of one stride the threads hand over thousands of times, and
+        # on a loaded machine (ctest -j on a FreeBSD VM) the whole input took over the 60 s limit.
         for v in [["-stages=3", "-stage-kernels=2"], ["-stages=1", "-stage-kernels=1"], ["-stages=1", "-stage-kernels=2", "-fixed"]]:
             for t in ["-thread-num=2", "-thread-num=4"]:
-                cases += [(k, ["-runtime"] + v + ["-stage-extra=2", "-segment-size=1", t])] * 5
+                cases += [(k, ["-runtime"] + v + ["-stage-extra=2", "-segment-size=1", t], 40001)] * 5
         # Nested pipelines that process less of a fixed-rate input than they are given: a kernel with
         # a stride of several blocks, or lookahead.  The lengths leave partial strides at the end.
         for size in [0, 1, 136, 200, 300, 1000, 4097, 5000, 40001]:

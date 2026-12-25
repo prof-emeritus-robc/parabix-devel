@@ -601,6 +601,11 @@ Value * CBuilder::CreateAnonymousMMap(Value * size, const unsigned flags) {
 #endif
 #endif
 
+Value * CBuilder::CreateFileSourceMMapSize(Value * size) {
+    size = CreateZExtOrTrunc(size, getSizeTy());
+    return CreateAdd(CreateRoundUp(size, getSize(PageSize)), getSize(PageSize));
+}
+
 Value * CBuilder::CreateFileSourceMMap(Value * fd, Value * size) {
     PointerType * const voidPtrTy = getVoidPtrTy();
     IntegerType * const intTy = getInt32Ty();
@@ -609,13 +614,18 @@ Value * CBuilder::CreateFileSourceMMap(Value * fd, Value * size) {
     size = CreateZExtOrTrunc(size, sizeTy);
     ConstantInt * const prot =  ConstantInt::get(intTy, PROT_READ);
     #ifdef HAS_MAP_POPULATE
-    #define MMAP_FLAGS MAP_POPULATE|MAP_NONBLOCK|MAP_PRIVATE
+    #define MMAP_FLAGS (MAP_POPULATE|MAP_NONBLOCK|MAP_PRIVATE)
     #else
     #define MMAP_FLAGS MAP_PRIVATE
     #endif
-    ConstantInt * const flags =  ConstantInt::get(intTy, MMAP_FLAGS);
     Constant * const offset = ConstantInt::get(sizeTy, 0);
-    return CreateMMap(ConstantPointerNull::getNullValue(voidPtrTy), size, prot, flags, fd, offset);
+    // Zeroed pages are mapped first, one more than the file has, and the file is then mapped over them.
+    ConstantInt * const reserveFlags = ConstantInt::get(intTy, MAP_PRIVATE | MAP_ANON | MAP_NORESERVE);
+    ConstantInt * const noFile = ConstantInt::get(intTy, -1ULL);
+    Value * const reserved = CreateMMap(ConstantPointerNull::getNullValue(voidPtrTy), CreateFileSourceMMapSize(size),
+                                        prot, reserveFlags, noFile, offset);
+    ConstantInt * const flags =  ConstantInt::get(intTy, MMAP_FLAGS | MAP_FIXED);
+    return CreateMMap(reserved, size, prot, flags, fd, offset);
 }
 
 Value * CBuilder::CreateMMap(Value * const addr, Value * size, Value * const prot, Value * const flags, Value * const fd, Value * const offset) {

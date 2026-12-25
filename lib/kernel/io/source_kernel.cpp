@@ -59,12 +59,19 @@ void MMapSourceKernel::generateInitializeMethod(KernelBuilder & b, const unsigne
         fileItems = b.CreateUDiv(fileSize, b.getSize(codeUnitWidth / 8));
     }
     b.setScalarField("fileItems", fileItems);
-    b.setCapacity("sourceBuffer", fileItems);
+    Value * capacity = fileItems;
+    if (LLVM_UNLIKELY(codegen::DebugOptionIsSet(codegen::EnableStreamSetAsserts, codegen::EnableAsserts))) {
+        // (as for MemorySourceKernel: the limit for the checks of memory accesses, with the zeroed page after
+        // the file, which the lookahead of a kernel may read)
+        capacity = b.CreateUDiv(b.CreateFileSourceMMapSize(fileSize), b.getSize(codeUnitWidth / 8));
+    }
+    b.setCapacity("sourceBuffer", capacity);
     b.CreateBr(exit);
 
     b.SetInsertPoint(emptyFile);
     const auto pageSize = CBuilder::PageSize;
-    Value * const emptyFilePtr = b.CreateAnonymousMMap(b.getSize(pageSize));
+    // (the size freeBuffer releases for the fileItems below)
+    Value * const emptyFilePtr = b.CreateAnonymousMMap(b.CreateFileSourceMMapSize(b.getSize(pageSize)));
     b.setScalarField("buffer", emptyFilePtr);
     b.setBaseAddress("sourceBuffer", emptyFilePtr);
     b.setScalarField("fileItems", b.getSize(pageSize * 8 / codeUnitWidth));
@@ -160,7 +167,7 @@ void MMapSourceKernel::freeBuffer(KernelBuilder & b, const unsigned codeUnitWidt
     assert (MUnmapFunc);
     FixedArray<Value *, 2> args;
     args[0] = b.getBaseAddress("sourceBuffer");
-    args[1] = fileSize;
+    args[1] = b.CreateFileSourceMMapSize(fileSize);
     b.CreateCall(MUnmapFunc, args);
 }
 

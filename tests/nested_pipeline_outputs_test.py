@@ -65,6 +65,10 @@ def main():
         # writes on stderr is not checked.
         for v in [[], ["-fixed"], ["-managed=false"]]:
             cases.append((k, v + ["-TraceDynamicBuffers", "-thread-num=4"]))
+        # -trace-expansions, twice: the second run loads the kernels from the object cache, where
+        # the trace function was not found while the kernel linked it as its body was generated.
+        for v in [["-nested=false"], []]:
+            cases += [(k, v + ["-trace-expansions", "-thread-num=4"])] * 2
         # A chain of nested pipelines after the first (-stages, written to measure their cost).
         for n in [["-nested=false"], []]:
             cases.append((k, n + ["-stages=3", "-stage-kernels=2", "-thread-num=4"]))

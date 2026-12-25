@@ -78,8 +78,9 @@ static cl::opt<unsigned> Ahead("ahead", cl::desc("First replace each byte by the
 
 static cl::opt<bool> Trace("trace-expansions", cl::desc("Report each invocation of an expansion kernel (thread, k, entry/exit, processed) on stderr"), cl::init(false), cl::cat(testOptions));
 
-extern "C" void nested_pipeline_outputs_trace(const uint64_t k, const uint64_t exit, const uint64_t processed, const uint64_t n,
-                                              const uint64_t produced, const uint8_t * out) {
+//  (static: the JIT can find it only as ExpandBytes links it, not among the symbols of the process.)
+static void nested_pipeline_outputs_trace(const uint64_t k, const uint64_t exit, const uint64_t processed, const uint64_t n,
+                                          const uint64_t produced, const uint8_t * out) {
     fprintf(stderr, "%s t=%p k=%llu processed=%llu n=%llu produced=%llu out=%p out[0]=%d\n", exit ? "EXIT " : "ENTER", (void *)pthread_self(),
             (unsigned long long)k, (unsigned long long)processed, (unsigned long long)n, (unsigned long long)produced, (const void *)out, out[0]);
 }
@@ -94,6 +95,13 @@ public:
                        {}, {}, {})
     , mK(k) {}
 protected:
+    //  (Not in generateMultiBlockLogic, which is not run when the kernel is loaded from the object cache.)
+    void linkExternalMethods(KernelBuilder & b) override {
+        if (Trace) {
+            b.LinkFunction("nested_pipeline_outputs_trace", nested_pipeline_outputs_trace);
+        }
+        MultiBlockKernel::linkExternalMethods(b);
+    }
     void generateMultiBlockLogic(KernelBuilder & b, Value * const numOfStrides) override {
         BasicBlock * const entry = b.GetInsertBlock();
         BasicBlock * const loop = b.CreateBasicBlock("loop");
@@ -106,10 +114,9 @@ protected:
         auto trace = [&](const unsigned exit) {
             if (Trace) {
                 Type * const i64 = b.getInt64Ty();
-                FunctionType * const fTy = FunctionType::get(b.getVoidTy(), {i64, i64, i64, i64, i64, b.getInt8PtrTy()}, false);
-                Function * const f = b.LinkFunction("nested_pipeline_outputs_trace", fTy, (void *)nested_pipeline_outputs_trace);
-                b.CreateCall(fTy, f, {b.getInt64(mK), b.getInt64(exit), b.CreateZExtOrTrunc(processed, i64), b.CreateZExtOrTrunc(n, i64),
-                                      b.CreateZExtOrTrunc(produced, i64), b.CreatePointerCast(out, b.getInt8PtrTy())});
+                Function * const f = b.getModule()->getFunction("nested_pipeline_outputs_trace");
+                b.CreateCall(f->getFunctionType(), f, {b.getInt64(mK), b.getInt64(exit), b.CreateZExtOrTrunc(processed, i64),
+                                                       b.CreateZExtOrTrunc(n, i64), b.CreateZExtOrTrunc(produced, i64), b.CreatePointerCast(out, b.getInt8PtrTy())});
             }
         };
         trace(0);

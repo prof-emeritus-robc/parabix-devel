@@ -494,6 +494,32 @@ best of 7 with interleaved runs; outputs identical:
   would make it cheaper.
 - An interval of 1 MiB measured about the same as 4 MiB.
 
+Measured the same day on an Apple M3 (4 performance cores), inputs of 92–113 MB
+(Wikibooks files repeated or cut), output to `/dev/null`, best of 7 (nfc) or 5
+(nfd) with interleaved runs. The outputs are identical with the flush off, at
+1 MiB and at 4 MiB, and equal ICU's (for nfc of decomposed text, where uconv
+differs, Python `unicodedata`'s):
+
+- **nfc on Chinese, Japanese, Korean, Vietnamese and German:** 1–2% slower at 1
+  thread, 2–8% faster at 4 (Chinese at 4 MiB: 249 → 254 ms and 165 → 156 ms).
+  Peak memory footprint at 4 threads 503–578 MB → 242–330 MB (1 MiB).
+- **nfc on Arabic, Thai and fully decomposed Korean and Vietnamese:** from no
+  change to 4% slower, with no memory gain.
+- **Delivery (nfc, Chinese, 1 thread, to a pipe):** 22% of the output had arrived
+  at 90% of the run time without the flush, 82% with it. The first output comes no
+  sooner (about 60 ms).
+- **nfd:** slower on every input, 3–10% on most and 19–24% on Korean; its footprint
+  is only 28–56 MB without the flush.
+- **Interval:** 1 MiB is as fast as 4 MiB and usually needs less memory for nfc.
+- **Costs (1 thread, 4 MiB):** the added kernels take about 15 ms per 100 MB
+  whether or not a flush happens, 8–9 ms of it in the FilterByMask of the work mask
+  by the padded mask. On Chinese nfc the unchanged-byte `RunFilter` saves only
+  6.5 ms (13.2 → 6.7 ms). On Korean nfd the second placement costs about 190 ms.
+
+So the flush stays off by default. It is of use for nfc of sparse text where memory
+or steady output matters, and not for nfd. A cheaper filter of the work mask would
+help most.
+
 The flush applies to `FocusedTransform::build` for NFD and NFC; NFKD and the
 masked routes (`NFD_Masked`, `NFC_Masked`) do not flush.
 

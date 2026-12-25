@@ -78,9 +78,10 @@ protected:
 //  The index stream marks positions that participate in the shift.  Bits at
 //  positions marked by 1 bits in the index stream are shifted backward to
 //  the immediately preceding index position.   The shifted output stream is the
-//  same length as the input stream.   Input stream bits at the first marker
-//  position are shifted out, while zeroes are shifted in to the last
-//  marker position.  All positions not marked by one bits in the index
+//  same length as the input stream.   Input stream bits at the first index
+//  position are shifted out and lost (with -EnableAsserts, a one bit there is
+//  an assertion failure: "IndexedShiftBack loses a bit"), while zeroes are
+//  shifted in to the last index position.  All positions not marked by one bits in the index
 //  stream are zeroed out.
 //
 class IndexedShiftBack final : public MultiBlockKernel {

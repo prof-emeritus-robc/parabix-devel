@@ -83,26 +83,22 @@ private:
 };
 
 //  How the bit streams of FilterByMask are filtered.  FilterByMask takes them from the options
-//  (-filter-shift-copy, -filter-run-copy, -filter-run-recheck, -filter-shift-parts,
-//  -filter-join, -filter-state, -filter-window).
+//  (-filter-by-mask, doc/filter-by-mask.md).
 struct BitFilterModes {
-    enum class ShiftCopy {None, Window};
-    enum class State {Kernel, Parallel};
     enum class Join {Vector, Words};
     // Extract the selected bits of each field in the kernel itself (parallel extract).
     // Otherwise the sources are already compressed within fields (by FieldCompressKernel).
     bool fuseFieldCompress = true;
     // Copy windows with nothing to delete by a shift when the output is not
     // aligned with the input.
-    ShiftCopy shiftCopy = ShiftCopy::None;
+    bool shiftCopy = false;
     // Copy the runs of 1s one by one, with neither extraction nor the joining of fields, in
     // windows with at most this many runs in 512 positions (0: never).  A run is counted in
     // each block that it crosses.
     unsigned runCopy = 0;
-    // Where the items of the last, partly filled output block are kept between segments: in the
-    // state of the kernel, or in the output itself, with segments processed in parallel, each
-    // writing only its own bits.
-    State state = State::Kernel;
+    // Process the segments in parallel, each writing only its own bits.  Otherwise the items of the
+    // last, partly filled output block are kept in the state of the kernel between segments.
+    bool parallel = false;
     // The number of mask positions for which a mode is chosen: a power of 2, at most MaxWindow.
     // At least a block is taken, and fewer blocks where a segment does not have them.
     unsigned window = 2048;

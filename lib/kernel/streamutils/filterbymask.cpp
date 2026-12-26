@@ -24,45 +24,51 @@ using util::floor_log2;
 using namespace llvm;
 using kernel::BitFilterModes;
 
-using ShiftCopyMode = BitFilterModes::ShiftCopy;
-static cl::opt<ShiftCopyMode> FilterShiftCopyOption("filter-shift-copy", cl::Hidden, cl::init(ShiftCopyMode::None),
-    cl::desc("FilterByMask of bit streams: copying of all-ones parts of the mask by a shift where the output is not aligned (default: window)"),
-    cl::values(clEnumValN(ShiftCopyMode::None, "none", "filtered as other parts"),
-               clEnumValN(ShiftCopyMode::Window, "window", "windows of all ones")),
-    cl::cat(codegen::StreamKernelOptions));
-
-static cl::opt<unsigned> FilterRunCopyOption("filter-run-copy", cl::Hidden, cl::init(0),
-    cl::desc("FilterByMask of bit streams: copy the runs of 1s one by one in windows with at most this many runs in 512 positions (0: never; default: 0 with fewer than 8 streams, otherwise 4, or 8 on NEON)"),
-    cl::cat(codegen::StreamKernelOptions));
-
-static cl::opt<unsigned> FilterRunRecheckOption("filter-run-recheck", cl::Hidden, cl::init(0),
-    cl::desc("FilterByMask of bit streams, with filter-run-copy: after a window with too many runs to copy them one by one, do not count the runs of this many windows (default: 3)"),
-    cl::cat(codegen::StreamKernelOptions));
-
-static cl::opt<unsigned> FilterShiftPartsOption("filter-shift-parts", cl::Hidden, cl::init(0),
-    cl::desc("FilterByMask of bit streams, with filter-run-copy: in windows with few runs, copy stretches of blocks of all ones of at least this many positions by a shift (0: never; default: 512)"),
-    cl::cat(codegen::StreamKernelOptions));
-
-static cl::opt<unsigned> FilterWindowOption("filter-window", cl::Hidden, cl::init(2048),
-    cl::desc("FilterByMask of bit streams: the number of mask positions for which a mode is chosen, 512, 1024, 2048 or 4096; at least a block (default: 4096 with 8 streams or more, otherwise 2048)"),
-    cl::cat(codegen::StreamKernelOptions));
-
 using FilterJoin = BitFilterModes::Join;
-static cl::opt<FilterJoin> FilterJoinOption("filter-join", cl::Hidden, cl::init(FilterJoin::Vector),
-    cl::desc("FilterByMask of bit streams: how the selected bits of the fields are joined (default: words with blocks of up to 256 bits, otherwise vector)"),
-    cl::values(clEnumValN(FilterJoin::Vector, "vector", "a block at a time, by moves of fields"),
-               clEnumValN(FilterJoin::Words, "words", "a 64-bit word at a time, appended to the output")),
+
+// The kernels for one stream of bytes or wider elements.
+enum class ElementFilter {Default, Packs, Compress, Table};
+
+// Settings in place of the choices that FilterByMask makes, for tests and measurements.
+static cl::list<std::string> FilterByMaskSettings("filter-by-mask", cl::Hidden, cl::CommaSeparated, cl::value_desc("setting=value,..."),
+    cl::desc("Settings of FilterByMask in place of those that it chooses, for tests and measurements (doc/filter-by-mask.md).  "
+             "Bit streams: shift-copy=0|1, run-copy=<runs in 512 positions>, recheck=<windows>, shift-parts=<positions>, "
+             "window=<positions>, join=vector|words, parallel=0|1.  Bytes and wider elements: elements=packs|compress|table"),
     cl::cat(codegen::StreamKernelOptions));
 
-using FilterStateMode = BitFilterModes::State;
-static cl::opt<FilterStateMode> FilterStateOption("filter-state", cl::Hidden, cl::init(FilterStateMode::Kernel),
-    cl::desc("FilterByMask of bit streams: where the items of the last, partly filled output block are kept between segments (default: kernel)"),
-    cl::values(clEnumValN(FilterStateMode::Kernel, "kernel", "in the state of the kernel"),
-               clEnumValN(FilterStateMode::Parallel, "parallel", "in the output streams, segments being processed in parallel")),
-    cl::cat(codegen::StreamKernelOptions));
+// Apply the settings given on the command line; later ones override earlier ones.
+static void applySettings(BitFilterModes & modes, ElementFilter & elements) {
+    for (const std::string & setting : FilterByMaskSettings) {
+        const auto parts = StringRef(setting).split('=');
+        const StringRef name = parts.first;
+        const StringRef value = parts.second;
+        unsigned number = 0;
+        const bool isNumber = !value.getAsInteger(10, number);
+        const bool isFlag = isNumber && (number <= 1);
+        if (name == "shift-copy" && isFlag) {
+            modes.shiftCopy = number;
+        } else if (name == "run-copy" && isNumber) {
+            modes.runCopy = number;
+        } else if (name == "recheck" && isNumber) {
+            modes.runRecheck = number;
+        } else if (name == "shift-parts" && isNumber && (number == 0 || isPowerOf2_32(number))) {
+            modes.shiftParts = number;
+        } else if (name == "window" && isNumber && isPowerOf2_32(number) && number <= BitFilterModes::MaxWindow) {
+            modes.window = number;
+        } else if (name == "join" && (value == "vector" || value == "words")) {
+            modes.join = (value == "words") ? FilterJoin::Words : FilterJoin::Vector;
+        } else if (name == "parallel" && isFlag) {
+            modes.parallel = number;
+        } else if (name == "elements" && (value == "packs" || value == "compress" || value == "table")) {
+            elements = (value == "packs") ? ElementFilter::Packs : (value == "compress") ? ElementFilter::Compress : ElementFilter::Table;
+        } else {
+            report_fatal_error(Twine("-filter-by-mask: unknown setting or value: ") + setting);
+        }
+    }
+}
 
-// The modes for a number of bit streams, unless options give others.  They are chosen by the time
-// that they add on some masks and save on others (doc/working/filter-by-mask.md): with 8 streams
+// The modes for a number of bit streams, unless settings give others.  They are chosen by the time
+// that they add on some masks and save on others (doc/filter-by-mask.md): with 8 streams
 // and more, those for few runs of 1s add nearly nothing; with fewer, only the shift-copy of windows
 // with nothing to delete is used.
 static BitFilterModes bitFilterModes(const unsigned blockWidth, const unsigned streamCount, const unsigned fieldWidth, const bool inputsFieldCompressed) {
@@ -77,7 +83,7 @@ static BitFilterModes bitFilterModes(const unsigned blockWidth, const unsigned s
     modes.fuseFieldCompress = !inputsFieldCompressed;
     // (The modes have been measured with 64-bit fields only.)
     if (fieldWidth == 64) {
-        modes.shiftCopy = ShiftCopyMode::Window;
+        modes.shiftCopy = true;
         modes.join = joinWords ? FilterJoin::Words : FilterJoin::Vector;
         if (streamCount >= 8) {
             modes.window = 4096;
@@ -86,18 +92,10 @@ static BitFilterModes bitFilterModes(const unsigned blockWidth, const unsigned s
             modes.shiftParts = 512;
         }
     }
-    auto choose = [](auto & mode, auto & option) {
-        if (option.getNumOccurrences() > 0) mode = option;
-    };
-    choose(modes.shiftCopy, FilterShiftCopyOption);
-    choose(modes.runCopy, FilterRunCopyOption);
-    choose(modes.runRecheck, FilterRunRecheckOption);
-    choose(modes.shiftParts, FilterShiftPartsOption);
-    choose(modes.window, FilterWindowOption);
-    modes.state = FilterStateOption;
+    ElementFilter elements = ElementFilter::Default;
+    applySettings(modes, elements);
     // (With parallel segments, where a block is stored depends on the block.)
-    choose(modes.join, FilterJoinOption);
-    if (fieldWidth != 64 || modes.state == FilterStateMode::Parallel) modes.join = FilterJoin::Vector;
+    if (fieldWidth != 64 || modes.parallel) modes.join = FilterJoin::Vector;
     // Bits already moved within their fields are not at the positions of the mask.
     if (inputsFieldCompressed) modes.runCopy = 0;
     if (modes.runCopy == 0) {
@@ -107,16 +105,25 @@ static BitFilterModes bitFilterModes(const unsigned blockWidth, const unsigned s
     return modes;
 }
 
-static cl::opt<bool> ElemFilter("ElemFilter", cl::desc("Use ElemFilter in place of byte filter by mask"), cl::init(true), cl::cat(codegen::StreamKernelOptions));
-
-static cl::opt<bool> ElemCopyOption("filter-elem-copy", cl::Hidden, cl::init(true),
-    cl::desc("FilterByMask of a stream of bytes or wider elements: copy the elements of a block of the mask of all ones, without compression (default: true)"), cl::cat(codegen::StreamKernelOptions));
-static cl::opt<bool> ElemSmallPacksOption("filter-elem-small-packs", cl::Hidden, cl::init(true),
-    cl::desc("FilterByMask of a stream of elements of which a pack has fewer than 8 (64 bits on AVX2, 32 and 64 bits on NEON): by ElemFilterKernel, which skips the parts of the mask with no 1s (default: true)"), cl::cat(codegen::StreamKernelOptions));
-static cl::opt<bool> ElemTableOption("filter-elem-table", cl::Hidden, cl::init(false),
-    cl::desc("FilterByMask of a stream of 8 or 16-bit elements: compress 8 elements at a time, by a shuffle from a table indexed by a byte of the mask (default: on NEON, and with 256-bit blocks on x86)"), cl::cat(codegen::StreamKernelOptions));
-static cl::opt<bool> RunFilterBytes("filter-bytes-by-runs", cl::Hidden, cl::init(false),
-    cl::desc("FilterByMask of a byte stream by RunFilterKernel, which copies whole runs of bytes"), cl::cat(codegen::StreamKernelOptions));
+// The kernel for one stream of elements.
+static ElementFilter elementFilter(const unsigned blockWidth, const unsigned elemWidth) {
+#ifdef PARABIX_ARM_TARGET
+    const bool table = true;
+#else
+    // (With VBMI2 one instruction compresses a pack of 512 bits.)
+    static const bool hasVBMI2 = codegen::GetFeatureNames().lookup("avx512vbmi2");
+    const bool table = (blockWidth == 256) || ((blockWidth == 512) && !hasVBMI2);
+#endif
+    BitFilterModes modes;
+    ElementFilter elements = ElementFilter::Default;
+    applySettings(modes, elements);
+    if (elements == ElementFilter::Default) {
+        elements = table ? ElementFilter::Table : ElementFilter::Compress;
+    }
+    // (The table is for the bytes of 8 elements in a shuffle of 16.)
+    if (elements == ElementFilter::Table && elemWidth > 16) elements = ElementFilter::Compress;
+    return elements;
+}
 
 namespace kernel {
 
@@ -146,21 +153,13 @@ private:
 
 // FilterByMask of streams of bytes or wider elements: the streams of source from streamOffset on.
 static void filterElementsByMask(PipelineBuilder & P, StreamSet * mask, StreamSet * source, StreamSet * output, unsigned streamOffset) {
-    // ElemFilterKernel is for a single stream (the packs that it writes at any item position
-    // would cross into another stream's block).  It takes a byte of the mask at least at a time.
-    const auto elemsPerPack = P.getTypeSystem().getBitBlockWidth() / source->getFieldWidth();
-#ifdef PARABIX_ARM_TARGET
-    const bool tableByDefault = true;
-#else
-    // (With 512-bit blocks one instruction compresses a pack.)
-    const bool tableByDefault = (P.getTypeSystem().getBitBlockWidth() == 256);
-#endif
-    const bool useTable = (ElemTableOption.getNumOccurrences() > 0) ? ElemTableOption : tableByDefault;
-    if (RunFilterBytes && (source->getNumElements() == 1) && (source->getFieldWidth() == 8)) {
-        RunFilter(P, mask, source, output);
-    } else if (ElemFilter && useTable && (source->getNumElements() == 1) && (source->getFieldWidth() <= 16)) {
+    // Those for a single stream write packs at any item position, which would cross into the block
+    // of another stream.
+    const auto elements = (source->getNumElements() == 1)
+        ? elementFilter(P.getTypeSystem().getBitBlockWidth(), source->getFieldWidth()) : ElementFilter::Packs;
+    if (elements == ElementFilter::Table) {
         P.CreateKernelCall<ElemTableFilterKernel>(mask, source, output);
-    } else if (ElemFilter && (source->getNumElements() == 1) && (elemsPerPack >= 8 || ElemSmallPacksOption)) {
+    } else if (elements == ElementFilter::Compress) {
         P.CreateKernelCall<ElemFilterKernel>(mask, source, output);
     } else {
         Scalar * offset = nullptr;
@@ -338,7 +337,22 @@ void ElemTableFilterKernel::generateMultiBlockLogic(KernelBuilder & b, Value * c
 
     b.SetInsertPoint(compressBlock);
     Value * pos = outputPos;
+    // With 512-bit blocks each half is skipped if nothing is selected in it.
+    constexpr unsigned WordsPerPart = 4;
+    BasicBlock * partEntry = nullptr;
+    BasicBlock * partDone = nullptr;
+    Value * partPos = nullptr;
     for (unsigned k = 0; k < wordsPerBlock; k++) {
+        if ((wordsPerBlock > WordsPerPart) && (k % WordsPerPart == 0)) {
+            Value * any = b.mvmd_extract(64, mask, k);
+            for (unsigned i = 1; i < WordsPerPart; i++) any = b.CreateOr(any, b.mvmd_extract(64, mask, k + i));
+            BasicBlock * const compressPart = b.CreateBasicBlock("compressPart", blockDone);
+            partDone = b.CreateBasicBlock("partDone", blockDone);
+            partEntry = b.GetInsertBlock();
+            partPos = pos;
+            b.CreateCondBr(b.CreateIsNull(any), partDone, compressPart);
+            b.SetInsertPoint(compressPart);
+        }
         Value * const word = b.mvmd_extract(64, mask, k);
         // The number of selected ones in each byte of the word, and then, by the multiplication,
         // in it and the bytes below it: the output positions of the 8 groups do not wait for
@@ -360,6 +374,15 @@ void ElemTableFilterKernel::generateMultiBlockLogic(KernelBuilder & b, Value * c
             storeGroup(b.mvmd_shuffle(8, loadGroup(from), shuffle, shuffleMode), to);
         }
         pos = b.CreateAdd(pos, b.CreateZExtOrTrunc(b.CreateLShr(sums, 56), sizeTy));
+        if (partDone && ((k + 1) % WordsPerPart == 0)) {
+            BasicBlock * const partEnd = b.GetInsertBlock();
+            b.CreateBr(partDone);
+            b.SetInsertPoint(partDone);
+            PHINode * const nextPartPos = b.CreatePHI(sizeTy, 2);
+            nextPartPos->addIncoming(partPos, partEntry);
+            nextPartPos->addIncoming(pos, partEnd);
+            pos = nextPartPos;
+        }
     }
     BasicBlock * const compressEnd = b.GetInsertBlock();
     b.CreateBr(blockDone);
@@ -385,7 +408,7 @@ ElemFilterKernel::ElemFilterKernel(LLVMTypeSystemInterface & ts,
                         raw_string_ostream nm(tmp);
                         nm << "elemFilter";
                         nm << '_' << source->getFieldWidth();
-                        if (ElemCopyOption) nm << "_copy";
+                        nm << "_copy";
                         nm.flush();
                         return tmp;
                     }(),
@@ -442,34 +465,26 @@ void ElemFilterKernel::generateMultiBlockLogic(KernelBuilder & b, llvm::Value * 
     Value * const maskBasePtr = b.getInputStreamBlockPtr("mask", ZERO, blockNoPhi);
     Value * const sourcePackPtr = b.getInputStreamBlockPtr("source", ZERO, blockNoPhi);
 
-    BasicBlock * someSelected = blockAtATimeLoop;
-    BasicBlock * copyDone = nullptr;
-    Value * copiedOutputPos = nullptr;
-    if (ElemCopyOption) {
-        // Nothing to delete: the packs of the block, to any item position.
-        someSelected = b.CreateBasicBlock("someSelected", scanPackLoop);
-        BasicBlock * const copyLoop = b.CreateBasicBlock("copyLoop", packsDone);
-        b.CreateCondBr(b.CreateIsNull(metaMask), packsDone, someSelected);
-        b.SetInsertPoint(someSelected);
-        b.CreateCondBr(b.bitblock_any(b.simd_not(maskVector)), scanPackLoop, copyLoop);
-        b.SetInsertPoint(copyLoop);
-        constexpr unsigned PACKS = 8;
-        PHINode * const packPhi = b.CreatePHI(sizeTy, 2);
-        packPhi->addIncoming(ZERO, someSelected);
-        Value * const copyPtr = b.getRawOutputPointer("filtered", blockOutputPosPhi);
-        for (unsigned i = 0; i < PACKS; i++) {
-            Value * const pack = b.CreateAdd(packPhi, b.getSize(i));
-            Value * const elems = b.CreateLoad(elemVecTy, b.CreateGEP(elemVecTy, sourcePackPtr, pack));
-            b.CreateAlignedStore(elems, b.CreateGEP(elemVecTy, copyPtr, pack), 1);
-        }
-        Value * const nextPack = b.CreateAdd(packPhi, b.getSize(PACKS));
-        packPhi->addIncoming(nextPack, copyLoop);
-        copiedOutputPos = b.CreateAdd(blockOutputPosPhi, b.getSize(b.getBitBlockWidth()));
-        copyDone = copyLoop;
-        b.CreateCondBr(b.CreateICmpNE(nextPack, b.getSize(mElemWidth)), copyLoop, packsDone);
-    } else {
-        b.CreateCondBr(b.CreateIsNull(metaMask), packsDone, scanPackLoop);
+    // Nothing to delete: the packs of the block, to any item position.
+    BasicBlock * const someSelected = b.CreateBasicBlock("someSelected", scanPackLoop);
+    BasicBlock * const copyLoop = b.CreateBasicBlock("copyLoop", packsDone);
+    b.CreateCondBr(b.CreateIsNull(metaMask), packsDone, someSelected);
+    b.SetInsertPoint(someSelected);
+    b.CreateCondBr(b.bitblock_any(b.simd_not(maskVector)), scanPackLoop, copyLoop);
+    b.SetInsertPoint(copyLoop);
+    constexpr unsigned PACKS = 8;
+    PHINode * const packPhi = b.CreatePHI(sizeTy, 2);
+    packPhi->addIncoming(ZERO, someSelected);
+    Value * const copyPtr = b.getRawOutputPointer("filtered", blockOutputPosPhi);
+    for (unsigned i = 0; i < PACKS; i++) {
+        Value * const pack = b.CreateAdd(packPhi, b.getSize(i));
+        Value * const elems = b.CreateLoad(elemVecTy, b.CreateGEP(elemVecTy, sourcePackPtr, pack));
+        b.CreateAlignedStore(elems, b.CreateGEP(elemVecTy, copyPtr, pack), 1);
     }
+    Value * const nextPack = b.CreateAdd(packPhi, b.getSize(PACKS));
+    packPhi->addIncoming(nextPack, copyLoop);
+    Value * const copiedOutputPos = b.CreateAdd(blockOutputPosPhi, b.getSize(b.getBitBlockWidth()));
+    b.CreateCondBr(b.CreateICmpNE(nextPack, b.getSize(mElemWidth)), copyLoop, packsDone);
 
     b.SetInsertPoint(scanPackLoop);
     PHINode * const metaMaskPhi = b.CreatePHI(metaMaskTy, 2);
@@ -502,7 +517,7 @@ void ElemFilterKernel::generateMultiBlockLogic(KernelBuilder & b, llvm::Value * 
     PHINode * const loopEndOutputPosPhi = b.CreatePHI(sizeTy, 2);
     loopEndOutputPosPhi->addIncoming(blockOutputPosPhi, blockAtATimeLoop);
     loopEndOutputPosPhi->addIncoming(newOutputPos, scanPackLoop);
-    if (copyDone) loopEndOutputPosPhi->addIncoming(copiedOutputPos, copyDone);
+    loopEndOutputPosPhi->addIncoming(copiedOutputPos, copyLoop);
 
     BasicBlock * const elemFilterFinal = b.GetInsertBlock();
     blockNoPhi->addIncoming(nextBlock, elemFilterFinal);
@@ -621,12 +636,12 @@ static unsigned totalStreamCount(const std::vector<StreamSet *> & streamSets) {
 static std::string modeSignature(const BitFilterModes & modes) {
     std::string signature;
     if (modes.fuseFieldCompress) signature += "_fused";
-    if (modes.shiftCopy != ShiftCopyMode::None) signature += "_scw";
+    if (modes.shiftCopy) signature += "_scw";
     if (modes.runCopy) signature += "_rc" + std::to_string(modes.runCopy);
     if (modes.runRecheck) signature += "_rr" + std::to_string(modes.runRecheck);
     if (modes.shiftParts) signature += "_sp" + std::to_string(modes.shiftParts);
     if (modes.join == FilterJoin::Words) signature += "_jw";
-    if (modes.state != FilterStateMode::Kernel) signature += "_spar";
+    if (modes.parallel) signature += "_spar";
     return signature;
 }
 
@@ -689,7 +704,7 @@ StreamCompressKernel::StreamCompressKernel(LLVMTypeSystemInterface & ts
             mOutputs.emplace_back(name, j);
         }
     }
-    if (mModes.state == FilterStateMode::Kernel) {
+    if (!mModes.parallel) {
         for (unsigned i = 0; i < mStreamCount; i++) {
             addInternalScalar(ts.getBitBlockType(), "pendingOutputBlock_" + std::to_string(i));
         }
@@ -709,7 +724,7 @@ Value * StreamCompressKernel::outputBlockPtr(KernelBuilder & b, const unsigned s
 // With parallel segments, another segment may be writing to the first block, and to the last one
 // that is not filled: the first is kept for writeOwnBits, and blocks not filled are not stored.
 void StreamCompressKernel::storeOutputBlock(KernelBuilder & b, const unsigned stream, Value * const blockOffset, Value * const value, Value * const complete) {
-    if (mModes.state != FilterStateMode::Parallel) {
+    if (!mModes.parallel) {
         b.storeOutputStreamBlock(mOutputs[stream].first, b.getInt32(mOutputs[stream].second), blockOffset, value);
         return;
     }
@@ -1283,7 +1298,7 @@ std::vector<Value *> StreamCompressKernel::filterWords(KernelBuilder & b, Value 
     // there is a loop over the streams, with their pending words in memory.
     constexpr unsigned MaxStreamsWithoutLoop = 4;
     constexpr unsigned UNROLL = 4;
-    assert (mFW == W && mModes.state != FilterStateMode::Parallel);
+    assert (mFW == W && !mModes.parallel);
     IntegerType * const wordTy = b.getInt64Ty();
     IntegerType * const sizeTy = b.getSizeTy();
     Type * const blockTy = b.getBitBlockType();
@@ -1479,7 +1494,7 @@ void StreamCompressKernel::initialize(KernelBuilder & b) {
 
     // The pending data: the items of the first output block from prior segments.
     SmallVector<Value *, 16> pendingData(mStreamCount);
-    if (mModes.state == FilterStateMode::Kernel) {
+    if (!mModes.parallel) {
         for (unsigned i = 0; i < mStreamCount; i++) {
             pendingData[i] = b.getScalarField("pendingOutputBlock_" + std::to_string(i));
         }
@@ -1533,7 +1548,7 @@ void StreamCompressKernel::strideLogic(KernelBuilder & b, Value * const priorBlo
     // Nothing to delete: copy the blocks as they are where the output is aligned with the input (as
     // when nothing has been deleted), or by a shift.  The number of pending items does not change.
     b.SetInsertPoint(allSelected);
-    BasicBlock * const notAligned = (mModes.shiftCopy == ShiftCopyMode::None) ? notCopied : b.CreateBasicBlock("shiftWindow", notCopied);
+    BasicBlock * const notAligned = !mModes.shiftCopy ? notCopied : b.CreateBasicBlock("shiftWindow", notCopied);
     b.CreateCondBr(b.CreateIsNull(state[PendingItems]), copyWindow, notAligned);
     b.SetInsertPoint(copyWindow);
     forEachBlock(b, blocksToDo, {}, [&](Value * const blk, const std::vector<Value *> &) -> std::vector<Value *> {
@@ -1546,7 +1561,7 @@ void StreamCompressKernel::strideLogic(KernelBuilder & b, Value * const priorBlo
     std::vector<Value *> afterWindow(state);
     afterWindow[OutputOffset] = b.CreateAdd(state[OutputOffset], blocksToDo);
     finish(afterWindow);
-    if (mModes.shiftCopy != ShiftCopyMode::None) {
+    if (mModes.shiftCopy) {
         b.SetInsertPoint(notAligned);
         finish(shiftBlocks(b, priorBlocksDone, blocksToDo, state));
     }
@@ -1632,7 +1647,7 @@ void StreamCompressKernel::finalize(KernelBuilder & b, std::vector<Value *> & fi
     const std::vector<Value *> pendingData(finalState.begin() + PendingData, finalState.begin() + PendingData + mStreamCount);
     BasicBlock * const writePartialData = b.CreateBasicBlock("writePartialData");
     BasicBlock * const segmentExit = b.CreateBasicBlock("segmentExit");
-    if (mModes.state == FilterStateMode::Parallel) {
+    if (mModes.parallel) {
         Value * const lastBlocks = b.CreateAlignedAllocaAtEntryPoint(b.getBitBlockType(), b.getBitBlockWidth() / 8, b.getSize(mStreamCount));
         for (unsigned i = 0; i < mStreamCount; i++) {
             b.CreateBlockAlignedStore(pendingData[i], b.CreateGEP(b.getBitBlockType(), lastBlocks, b.getSize(i)));

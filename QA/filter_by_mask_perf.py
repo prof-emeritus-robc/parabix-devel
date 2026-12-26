@@ -1,9 +1,9 @@
 #  Part of the Parabix Project, under the Open Software License 3.0.
 #  SPDX-License-Identifier: OSL-3.0
 #
-#  Times the modes of FilterByMask (doc/working/filter-by-mask.md) over masks of
+#  Times the modes of FilterByMask (doc/filter-by-mask.md) over masks of
 #  different kinds, with tests/filter_spread_merge, and writes Markdown tables:
-#  the same tables on every platform, for the choice of the default modes.  "current" is
+#  the same tables on every platform, for the choice of the default modes.  "general" is
 #  without the optional modes, and "default" as FilterByMask chooses.
 #
 #      python3 QA/filter_by_mask_perf.py build/tests/bin/filter_spread_merge > results.md
@@ -11,13 +11,13 @@
 #  The figures are the medians, of runs interleaved over the modes, of the count of the
 #  cycle counter in the filter kernels per 512 positions of the mask.  The counter of
 #  ARM is a timer much slower than the CPU clock (24 MHz on an Apple M3), so there the
-#  figures are ticks of it, with two decimals.  "current" is timed twice: the
+#  figures are ticks of it, with two decimals.  "general" is timed twice: the
 #  difference is noise.  Run it on a machine with nothing else running.
 #  "reference" is one fixed case, timed again with every row: where it differs from row to
 #  row the machine ran at another speed (other work, efficiency cores, a lower clock), and
 #  such rows cannot be compared with others.
-#  Every output is compared with that of the current mode.
-#  Under each table are the differences from "current" in the same unit, not in percent: a
+#  Every output is compared with that of the general mode.
+#  Under each table are the differences from "general" in the same unit, not in percent: a
 #  few percent of a slow mask can be more time than a large part of a fast one.
 
 import argparse
@@ -41,71 +41,44 @@ parser.add_argument('--widths', default='', help='instead, one stream of element
 parser.add_argument('--masks', default='', help='only these masks (names separated by semicolons), or "tools" for those modelled on the masks of the tools')
 parser.add_argument('--modes', default='', help='only these modes (comma-separated names)')
 parser.add_argument('--platforms', default='', help='only these feature sets (comma-separated names)')
-parser.add_argument('--threads', default='', help='instead, wall times of the states of the filter for these numbers of threads, e.g. 1,2,4 (at most the number of performance cores)')
+parser.add_argument('--threads', default='', help='instead, wall times with segments one by one and in parallel for these numbers of threads, e.g. 1,2,4 (at most the number of performance cores)')
 args = parser.parse_args()
 N = args.size
 ARM = platform.machine() in ('arm64', 'aarch64')
 UNIT = 'timer ticks' if ARM else 'cycles'
 FIGURE = '%.2f' if ARM else '%.0f'
 
-# The limit of runs in 512 positions for run copy.
-RUNS = 8 if ARM else 4
+# FilterByMask with these settings (doc/filter-by-mask.md).
+def settings(*values):
+    return ['--filter-by-mask=' + ','.join(values)]
 
 
-def bits(shift='none', copy=0, recheck=0, parts=0, window=2048):
-    return ['--filter-shift-copy=' + shift, '--filter-run-copy=%d' % copy, '--filter-run-recheck=%d' % recheck,
-            '--filter-shift-parts=%d' % parts, '--filter-window=%d' % window, '--filter-join=vector']
-
+GENERAL = ['shift-copy=0', 'run-copy=0', 'window=2048']
+FEW = ['shift-copy=1', 'run-copy=0', 'window=2048']
+MANY = ['shift-copy=1', 'run-copy=%d' % (8 if ARM else 4), 'recheck=3', 'shift-parts=512', 'window=4096']
 
 MODES = {
-    # Without any of the optional modes.
-    'current': bits(),
-    'current (again)': bits(),
-    # As FilterByMask chooses by the number of streams.
+    # The general path only.
+    'general': settings(*GENERAL, 'join=vector'),
+    'general (again)': settings(*GENERAL, 'join=vector'),
+    'general words': settings(*GENERAL, 'join=words'),
+    # As FilterByMask chooses, and with one or the other way of joining the bits of the fields.
     'default': [],
-    # The default, with one or the other way of joining the bits of the fields.
+    'default vector': settings('join=vector'),
+    'default words': settings('join=words'),
     # The settings for fewer than 8 streams, and for 8 and more, with any number of streams.
-    'few': bits('window')[:-1] + ['--filter-join=words'],
-    'many': bits('window', RUNS, 3, 512, 4096)[:-1] + ['--filter-join=words'],
-    'default vector': ['--filter-join=vector'],
-    'default words': ['--filter-join=words'],
-    'shift window': bits('window'),
-    # (at most so many runs in 512 positions)
-    'copy 2': bits(copy=2),
-    'copy 4': bits(copy=4),
-    'copy 8': bits(copy=8),
-    'window+copy': bits('window', RUNS),
-    # The number of windows whose runs are not counted, after one with too many.
-    'recheck 3': bits('window', RUNS, 3),
-    'recheck 7': bits('window', RUNS, 7),
-    # The size of the window for which a mode is chosen (otherwise 2048 positions).
-    'window 512': bits('window', RUNS, 3, 0, 512),
-    'window 1024': bits('window', RUNS, 3, 0, 1024),
-    'window 4096': bits('window', RUNS, 3, 0, 4096),
-    # In windows with few runs, shift-copy for stretches of all 1s of at least 512 positions.
-    'parts': bits('window', RUNS, 3, 512),
-    # (the default with 8 streams and more)
-    'full': bits('window', RUNS, 3, 512, 4096),
-    'state parallel': bits() + ['--filter-state=parallel'],
+    'few': settings(*FEW),
+    'many': settings(*MANY),
+    'parallel': settings('parallel=1'),
 }
-def elements(copy=0, small=0, table=0):
-    return ['--filter-elem-copy=%d' % copy, '--filter-elem-small-packs=%d' % small, '--filter-elem-table=%d' % table]
-
 
 BYTE_MODES = {
-    # Without any of the optional modes.
-    'current': elements(),
-    'current (again)': elements(),
-    # As FilterByMask chooses.
+    'general': settings('elements=packs'),
+    'general (again)': settings('elements=packs'),
     'default': [],
-    'by packs': elements() + ['--ElemFilter=0'],
-    'copy blocks': elements(copy=1),
+    'compress': settings('elements=compress'),
     # (for i8 and i16)
-    'table': elements(copy=1, table=1),
-    # (for i64 on AVX2, and i32 and i64 on NEON)
-    'small packs': elements(small=1),
-    'small packs+copy': elements(small=1, copy=1),
-    'by runs': elements() + ['--filter-bytes-by-runs'],
+    'table': settings('elements=table'),
 }
 
 
@@ -186,6 +159,9 @@ def feature_sets():
     sets = {}
     if 'avx512bw' in flags:
         sets['AVX-512'] = []
+        # (as on the first CPUs with AVX-512, without the instructions of Ice Lake)
+        if 'avx512_vbmi2' in flags:
+            sets['AVX-512 without VBMI2'] = ['--cpu-features=-avx512vbmi,-avx512vbmi2,-avx512vpopcntdq,-avx512bitalg,-gfni']
     if 'avx2' in flags:
         off = ['--BlockSize=256'] + (['--cpu-features=' + without] if without else [])
         sets['AVX2'] = off
@@ -240,16 +216,16 @@ def table(op, modes, options, masks, data, reference):
         references.append(statistics.median(reference_times))
         print('| %s | ' % name + ' | '.join(FIGURE % statistics.median(times[m]) for m in modes)
               + ' | ' + FIGURE % references[-1] + ' |', flush=True)
-        if 'current' in modes:
+        if 'general' in modes:
             for m in modes:
-                changes[m].append((statistics.median(times[m]) - statistics.median(times['current']), name))
+                changes[m].append((statistics.median(times[m]) - statistics.median(times['general']), name))
     print()
-    if 'current' in modes:
+    if 'general' in modes:
         signed = FIGURE.replace('%', '%+')
-        print('| Difference from current | Mean of the masks | Most added | Most saved |')
+        print('| Difference from general | Mean of the masks | Most added | Most saved |')
         print('|---|---|---|---|')
         for m in modes:
-            if m != 'current':
+            if m != 'general':
                 worst, best = max(changes[m]), min(changes[m])
                 print('| %s | %s | %s (%s) | %s (%s) |' % (m, signed % statistics.mean(c for c, _ in changes[m]),
                                                            signed % worst[0], worst[1], signed % best[0], best[1]))
@@ -281,7 +257,7 @@ with tempfile.TemporaryDirectory() as tmp:
     for features, options in chosen(feature_sets(), args.platforms).items():
         if args.threads:
             threads = args.threads.split(',')
-            states = ['kernel', 'parallel']
+            states = ['parallel=0', 'parallel=1']
             for n in streams:
                 print('## %s, %d streams: wall ms\n' % (features, n))
                 print('| Mask | ' + ' | '.join('%s, %s' % (s, t) for t in threads for s in states) + ' |')
@@ -291,7 +267,7 @@ with tempfile.TemporaryDirectory() as tmp:
                     expected = None
                     for r in range(args.repeat + 1):  # (the first compiles)
                         for s, t in times:
-                            digest, _, seconds = run('filter', data, mask, options + ['-n=%d' % n, '--filter-state=' + s, '--thread-num=' + t])
+                            digest, _, seconds = run('filter', data, mask, options + ['-n=%d' % n, '--filter-by-mask=' + s, '--thread-num=' + t])
                             expected = expected or digest
                             if digest != expected:
                                 sys.exit('the output of state %s with %s threads differs: %s' % (s, t, name))
@@ -301,8 +277,7 @@ with tempfile.TemporaryDirectory() as tmp:
                 print()
             continue
         for width in [w.strip() for w in args.widths.split(',') if w.strip()]:
-            element_modes = {k: v for k, v in chosen(BYTE_MODES, args.modes).items() if (width == '8' or k != 'by runs')
-                             and (int(width) >= 32 or 'small' not in k) and (int(width) <= 16 or k != 'table')}
+            element_modes = {k: v for k, v in chosen(BYTE_MODES, args.modes).items() if int(width) <= 16 or k != 'table'}
             print('## %s, i%s: %s per 512 positions\n' % (features, width, UNIT))
             table('bytes', element_modes, options + ['-width=' + width], masks, data, reference)
         if args.widths:

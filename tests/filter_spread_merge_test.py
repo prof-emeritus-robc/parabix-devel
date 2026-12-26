@@ -54,24 +54,23 @@ if 'avx512bw' in host_features() and platform.machine() == 'x86_64':
     # and 256-bit blocks
     feature_sets += [['--BlockSize=256'], ['-bmi2'], cannonlake, cannonlake + ['-bmi2'], skylake, skylake + ['-bmi2']]
 
-# The modes of FilterByMask of bit streams (not used by default)
+# FilterByMask of bit streams with settings that it does not choose
+general = '--filter-by-mask=shift-copy=0,run-copy=0'
 filter_modes = [
-    ['--filter-shift-copy=none', '--filter-run-copy=0', '--filter-join=vector'],
-    ['--filter-shift-copy=none', '--filter-run-copy=0', '--filter-join=words'],
-    ['--filter-shift-copy=none', '--filter-run-copy=0', '--filter-join=words', '-segment-size=1', '--thread-num=4'],
-    ['--filter-join=vector'],
-    ['--filter-shift-copy=none', '--filter-run-copy=0', '-segment-size=1'],
-    ['--filter-shift-copy=window'],
-    ['--filter-shift-copy=window', '--filter-run-copy=6', '--filter-run-recheck=3', '--filter-window=512'],
-    ['--filter-shift-copy=window', '--filter-run-copy=6', '--filter-run-recheck=1', '--filter-window=4096'],
-    ['--filter-run-copy=1000', '--filter-window=4096'],
-    ['--filter-shift-copy=window', '--filter-run-copy=8', '--filter-run-recheck=3', '--filter-shift-parts=512'],
-    ['--filter-run-copy=1000', '--filter-shift-parts=1', '--filter-window=4096'],
-    ['--filter-run-copy=1000', '--filter-shift-parts=1024', '--filter-state=parallel', '--thread-num=4', '-segment-size=4096'],
-    ['--filter-run-copy=1000'],
-    ['--filter-state=parallel', '--thread-num=4', '-segment-size=1'],
-    ['--filter-state=parallel', '--thread-num=4', '-segment-size=4096'],
-    ['--filter-state=parallel', '--thread-num=4', '-segment-size=4096', '--filter-run-copy=6'],
+    [general + ',join=vector'],
+    [general + ',join=words'],
+    [general + ',join=words', '-segment-size=1', '--thread-num=4'],
+    [general, '-segment-size=1'],
+    ['--filter-by-mask=join=vector'],
+    ['--filter-by-mask=run-copy=6,recheck=3,shift-parts=0,window=512'],
+    ['--filter-by-mask=run-copy=6,recheck=1,shift-parts=0,window=4096'],
+    ['--filter-by-mask=run-copy=8,recheck=3,shift-parts=512'],
+    ['--filter-by-mask=shift-copy=0,run-copy=1000,shift-parts=0'],
+    ['--filter-by-mask=run-copy=1000,shift-parts=1,window=4096'],
+    ['--filter-by-mask=run-copy=1000,shift-parts=1024,parallel=1', '--thread-num=4', '-segment-size=4096'],
+    ['--filter-by-mask=parallel=1', '--thread-num=4', '-segment-size=1'],
+    ['--filter-by-mask=parallel=1', '--thread-num=4', '-segment-size=4096'],
+    ['--filter-by-mask=parallel=1,run-copy=6', '--thread-num=4', '-segment-size=4096'],
 ]
 
 failures = 0
@@ -111,7 +110,6 @@ with tempfile.TemporaryDirectory() as tmp:
                     if op == 'bytes':
                         if n > 1:  # (the number of streams has no effect)
                             continue
-                        configurations.append(['--filter-bytes-by-runs'])
                     if op in ('filter', 'fields') and name in ('runs', 'sparse'):
                         configurations.append(['-segment-size=1'])  # (pending data between segments)
                     if op == 'filter' and n in (1, 21) and features in ([], ['--BlockSize=256'], ['-bmi2']):
@@ -139,8 +137,9 @@ with tempfile.TemporaryDirectory() as tmp:
             for features in feature_sets:
                 if width == 8 and '-bmi2' in features and '-avx512vbmi2' in features:  # (see above)
                     continue
-                for mode in ([], ['--ElemFilter=0'], ['--filter-elem-copy=0', '--filter-elem-small-packs=0', '--filter-elem-table=0'],
-                             ['--filter-elem-table=0', '-segment-size=1'], ['--filter-elem-table'], ['--filter-elem-table', '-segment-size=1', '--thread-num=4']):
+                for mode in ([], ['--filter-by-mask=elements=packs'], ['--filter-by-mask=elements=compress'],
+                             ['--filter-by-mask=elements=compress', '-segment-size=1'], ['--filter-by-mask=elements=table'],
+                             ['--filter-by-mask=elements=table', '-segment-size=1', '--thread-num=4']):
                     cmd = [program, 'bytes', elements_file, mask_file, '-width=%d' % width, '--enable-object-cache=0'] + mode
                     if features and features[0].startswith('--'):
                         cmd += features

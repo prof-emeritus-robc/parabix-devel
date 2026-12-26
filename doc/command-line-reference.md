@@ -1691,48 +1691,13 @@ These options control the compilation of character classes to bit stream logic.
 These options choose among implementations of the stream utility kernels.
 
 ```text
-  --ElemFilter                     - Use ElemFilter in place of byte filter by mask
   --ElemSpread                     - Use ElemSpreadKernel in place of byte spread by mask
-  --filter-bytes-by-runs           - FilterByMask of a byte stream by RunFilterKernel, which copies
-                                     whole runs of bytes
-  --filter-elem-copy               - FilterByMask of a stream of bytes or wider elements: copy the
-                                     elements of a block of the mask of all ones, without
-                                     compression (default: true)
-  --filter-elem-small-packs        - FilterByMask of a stream of elements of which a pack has fewer
-                                     than 8 (64 bits on AVX2, 32 and 64 bits on NEON): by
-                                     ElemFilterKernel, which skips the parts of the mask with no 1s
-                                     (default: true)
-  --filter-elem-table              - FilterByMask of a stream of 8 or 16-bit elements: compress 8
-                                     elements at a time, by a shuffle from a table indexed by a byte
-                                     of the mask (default: on NEON, and with 256-bit blocks on x86)
-  --filter-join=<value>            - FilterByMask of bit streams: how the selected bits of the
-                                     fields are joined (default: words with blocks of up to 256
-                                     bits, otherwise vector)
-    =vector                        -   a block at a time, by moves of fields
-    =words                         -   a 64-bit word at a time, appended to the output
-  --filter-run-copy=<uint>         - FilterByMask of bit streams: copy the runs of 1s one by one in
-                                     windows with at most this many runs in 512 positions (0: never;
-                                     default: 0 with fewer than 8 streams, otherwise 4, or 8 on
-                                     NEON)
-  --filter-run-recheck=<uint>      - FilterByMask of bit streams, with filter-run-copy: after a
-                                     window with too many runs to copy them one by one, do not count
-                                     the runs of this many windows (default: 3)
-  --filter-shift-copy=<value>      - FilterByMask of bit streams: copying of all-ones parts of the
-                                     mask by a shift where the output is not aligned (default:
-                                     window)
-    =none                          -   filtered as other parts
-    =window                        -   windows of all ones
-  --filter-shift-parts=<uint>      - FilterByMask of bit streams, with filter-run-copy: in windows
-                                     with few runs, copy stretches of blocks of all ones of at least
-                                     this many positions by a shift (0: never; default: 512)
-  --filter-state=<value>           - FilterByMask of bit streams: where the items of the last,
-                                     partly filled output block are kept between segments (default:
-                                     kernel)
-    =kernel                        -   in the state of the kernel
-    =parallel                      -   in the output streams, segments being processed in parallel
-  --filter-window=<uint>           - FilterByMask of bit streams: the number of mask positions for
-                                     which a mode is chosen, 512, 1024, 2048 or 4096; at least a
-                                     block (default: 4096 with 8 streams or more, otherwise 2048)
+  --filter-by-mask=<setting=value,...> - Settings of FilterByMask in place of those that it chooses,
+                                         for tests and measurements (doc/filter-by-mask.md). Bit
+                                         streams: shift-copy=0|1, run-copy=<runs in 512 positions>,
+                                         recheck=<windows>, shift-parts=<positions>,
+                                         window=<positions>, join=vector|words, parallel=0|1. Bytes
+                                         and wider elements: elements=packs|compress|table
   --masked-block-skip              - Compute the streams of the kernels with a mask (class and
                                      property kernels) within an If on the mask, skipping the blocks
                                      without mask bits (default on)

@@ -54,6 +54,12 @@ if 'avx512bw' in host_features() and platform.machine() == 'x86_64':
     # and 256-bit blocks
     feature_sets += [['--BlockSize=256'], ['-bmi2'], cannonlake, cannonlake + ['-bmi2'], skylake, skylake + ['-bmi2']]
 
+# The modes of FilterByMask of bit streams (not used by default)
+filter_modes = [
+    ['--filter-shift-copy=stride'],
+    ['--filter-shift-copy=block', '-segment-size=1'],
+]
+
 failures = 0
 runs = 0
 with tempfile.TemporaryDirectory() as tmp:
@@ -84,6 +90,8 @@ with tempfile.TemporaryDirectory() as tmp:
                     configurations = [('block', []), ('none', [])] if op in ('filter', 'sets') else [('block', [])]
                     if op == 'filter' and name in ('runs', 'sparse'):
                         configurations.append(('block', ['-segment-size=1']))  # (pending data between segments)
+                    if op == 'filter' and n in (1, 21) and features in ([], ['--BlockSize=256'], ['-bmi2']):
+                        configurations += [('block', mode) for mode in filter_modes]
                     for fused, segment in configurations:
                         cmd = [program, op, data_file, mask_file, '-n=%d' % n, '--filter-by-mask-fused=' + fused,
                                '-fw=%d' % fw, '--enable-object-cache=0'] + segment

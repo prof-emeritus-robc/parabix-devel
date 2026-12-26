@@ -80,27 +80,35 @@ private:
 
 };
 
+//  How the bit streams of FilterByMask are filtered.  FilterByMask takes them from the options
+//  (-filter-by-mask-fused, -filter-shift-copy).
+struct BitFilterModes {
+    enum class ShiftCopy {None, Stride, Block};
+    // Extract the selected bits of each field in the kernel itself (parallel extract).
+    // Otherwise the sources are already compressed within fields (by FieldCompressKernel).
+    bool fuseFieldCompress = true;
+    // Extract the bits of a block only where its mask has bits to delete.
+    bool checkEachBlock = true;
+    // Copy strides, or also blocks, with nothing to delete by a shift when the output is not
+    // aligned with the input.
+    ShiftCopy shiftCopy = ShiftCopy::None;
+};
+
 //
 //  The bit streams of FilterByMask: the results of the selections sources, in order, are
 //  compressed by the mask into the streams of the output stream sets, in order.
 //
-//  With fuseFieldCompress, the kernel extracts the selected bits of each field itself
-//  (parallel extract), where a stride has bits to delete.  Otherwise the sources are
-//  already compressed within fields (by FieldCompressKernel).  A stride with nothing to
-//  delete, when the output is aligned as the input is, is copied as it is, so the kernel
-//  copies the text until the first deletion, and from then on filters it.  With
-//  checkEachBlock, a block whose mask is all ones is taken as it is, with no extraction
-//  (as FieldCompressKernel does).
-//  (-filter-by-mask-fused=none|stride|block: how FilterByMask uses it; block is the default.)
+//  A stride with nothing to delete is copied as it is while the output is aligned with the
+//  input, and a stride with nothing selected is skipped.  Otherwise the selected bits of
+//  each field are extracted, and the fields joined.
 class StreamCompressKernel final : public MultiBlockKernel {
 public:
     StreamCompressKernel(LLVMTypeSystemInterface & ts
                          , StreamSet * extractionMask
                          , const SelectOperationList & sources
                          , const std::vector<StreamSet *> & compressedOutputs
-                         , const unsigned FieldWidth = sizeof(size_t) * 8
-                         , const bool fuseFieldCompress = false
-                         , const bool checkEachBlock = false);
+                         , const BitFilterModes & modes = BitFilterModes()
+                         , const unsigned FieldWidth = sizeof(size_t) * 8);
 protected:
     void generateMultiBlockLogic(KernelBuilder & kb, llvm::Value * const numOfBlocks) override;
 private:
@@ -108,8 +116,7 @@ private:
 private:
     const unsigned mFW;
     const unsigned mStreamCount;
-    const bool mCheckEachBlock;
-    const bool mFuseFieldCompress;
+    const BitFilterModes mModes;
     SelectedInputList mSources;
     // The binding and stream index of each output stream.
     std::vector<std::pair<std::string, unsigned>> mOutputs;

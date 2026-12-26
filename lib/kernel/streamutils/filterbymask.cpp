@@ -21,6 +21,7 @@
 using util::floor_log2;
 
 using namespace llvm;
+using kernel::BitFilterModes;
 
 enum class FusedFilterMode { None, Stride, Block };
 static cl::opt<FusedFilterMode> FilterByMaskFusedOption("filter-by-mask-fused", cl::Hidden, cl::init(FusedFilterMode::Block),
@@ -29,6 +30,22 @@ static cl::opt<FusedFilterMode> FilterByMaskFusedOption("filter-by-mask-fused", 
                clEnumValN(FusedFilterMode::Stride, "stride", "FilterByMaskFused: every block of a stride not copied is extracted"),
                clEnumValN(FusedFilterMode::Block, "block", "FilterByMaskFused, checkEachBlock: a block is extracted only where its mask deletes")),
     cl::cat(codegen::StreamKernelOptions));
+
+using ShiftCopyMode = BitFilterModes::ShiftCopy;
+static cl::opt<ShiftCopyMode> FilterShiftCopyOption("filter-shift-copy", cl::Hidden, cl::init(ShiftCopyMode::None),
+    cl::desc("FilterByMask of bit streams: copying of all-ones parts of the mask by a shift where the output is not aligned (default: none)"),
+    cl::values(clEnumValN(ShiftCopyMode::None, "none", "filtered as other strides"),
+               clEnumValN(ShiftCopyMode::Stride, "stride", "strides of all ones"),
+               clEnumValN(ShiftCopyMode::Block, "block", "strides of all ones, and blocks of all ones in other strides")),
+    cl::cat(codegen::StreamKernelOptions));
+
+static BitFilterModes bitFilterModes() {
+    BitFilterModes modes;
+    modes.fuseFieldCompress = (FilterByMaskFusedOption != FusedFilterMode::None);
+    modes.checkEachBlock = (FilterByMaskFusedOption == FusedFilterMode::Block);
+    modes.shiftCopy = FilterShiftCopyOption;
+    return modes;
+}
 
 static cl::opt<bool> ElemFilter("ElemFilter", cl::desc("Use ElemFilter in place of byte filter by mask"), cl::init(true), cl::cat(codegen::StreamKernelOptions));
 
@@ -132,9 +149,11 @@ void FilterSelectionsByMask(PipelineBuilder & P, StreamSet * mask,
         }
     }
     if (bitInputs.empty()) return;
+    BitFilterModes modes = bitFilterModes();
     if (options.inputsFieldCompressed) {
-        P.CreateKernelCall<StreamCompressKernel>(mask, bitInputs, bitOutputs, options.fieldWidth, false);
-    } else if (FilterByMaskFusedOption == FusedFilterMode::None) {
+        modes.fuseFieldCompress = false;
+        P.CreateKernelCall<StreamCompressKernel>(mask, bitInputs, bitOutputs, modes, options.fieldWidth);
+    } else if (!modes.fuseFieldCompress) {
         std::vector<StreamSet *> compressed;
         for (unsigned i = 0; i < bitInputs.size(); i++) {
             compressed.push_back(P.CreateStreamSet(bitOutputs[i]->getNumElements()));
@@ -144,10 +163,9 @@ void FilterSelectionsByMask(PipelineBuilder & P, StreamSet * mask,
         for (StreamSet * const c : compressed) {
             compressedInputs.push_back(Select(c, streamutils::Range(0, c->getNumElements())));
         }
-        P.CreateKernelCall<StreamCompressKernel>(mask, compressedInputs, bitOutputs, options.fieldWidth, false);
+        P.CreateKernelCall<StreamCompressKernel>(mask, compressedInputs, bitOutputs, modes, options.fieldWidth);
     } else {
-        P.CreateKernelCall<StreamCompressKernel>(mask, bitInputs, bitOutputs, options.fieldWidth, true,
-                                                 FilterByMaskFusedOption == FusedFilterMode::Block);
+        P.CreateKernelCall<StreamCompressKernel>(mask, bitInputs, bitOutputs, modes, options.fieldWidth);
     }
 }
 
@@ -359,6 +377,13 @@ static unsigned totalStreamCount(const std::vector<StreamSet *> & streamSets) {
     return n;
 }
 
+static std::string modeSignature(const BitFilterModes & modes) {
+    std::string signature;
+    if (modes.fuseFieldCompress) signature += modes.checkEachBlock ? "_fusedb" : "_fused";
+    if (modes.shiftCopy != ShiftCopyMode::None) signature += (modes.shiftCopy == ShiftCopyMode::Block) ? "_scb" : "_scs";
+    return signature;
+}
+
 static std::string streamCounts(const std::vector<StreamSet *> & streamSets) {
     std::string counts;
     for (const StreamSet * const s : streamSets) counts += "_" + std::to_string(s->getNumElements());
@@ -369,18 +394,16 @@ StreamCompressKernel::StreamCompressKernel(LLVMTypeSystemInterface & ts
                                            , StreamSet * extractionMask
                                            , const SelectOperationList & sources
                                            , const std::vector<StreamSet *> & compressedOutputs
-                                           , const unsigned FieldWidth
-                                           , const bool fuseFieldCompress
-                                           , const bool checkEachBlock)
+                                           , const BitFilterModes & modes
+                                           , const unsigned FieldWidth)
 : MultiBlockKernel(ts, "streamCompress" + std::to_string(FieldWidth) + streamCounts(compressedOutputs)
-                   + (fuseFieldCompress ? (checkEachBlock ? "_fusedb" : "_fused") : "")
+                   + modeSignature(modes)
                    + selectionSignature(sources),
 {Bind("extractionMask", extractionMask, Principal())},
 {}, {}, {}, {})
 , mFW(FieldWidth)
 , mStreamCount(totalStreamCount(compressedOutputs))
-, mCheckEachBlock(fuseFieldCompress && checkEachBlock)
-, mFuseFieldCompress(fuseFieldCompress) {
+, mModes(modes) {
     assert (streamutils::resultStreamCount(sources) == mStreamCount);
     streamutils::InputBindingNames inputBindings;
     std::tie(mSources, inputBindings) = streamutils::mapOperationsToStreamNames(sources);
@@ -408,6 +431,46 @@ StreamCompressKernel::StreamCompressKernel(LLVMTypeSystemInterface & ts
 void StreamCompressKernel::storeOutputBlock(KernelBuilder & b, const unsigned stream, Value * const blockOffset, Value * const value) {
     b.storeOutputStreamBlock(mOutputs[stream].first, b.getInt32(mOutputs[stream].second), blockOffset, value);
 }
+
+// A block shifted left by offset bits: for a block rotated left by the offset, the bits from
+// the offset on belong to the output block with the pending items, and those below it to the next.
+struct BlockRotation {
+    BlockRotation(KernelBuilder & b, const unsigned fw, Value * const offset)
+    : mFW(fw) {
+        const unsigned numFields = b.getBitBlockWidth() / fw;
+        IntegerType * const fwTy = b.getIntNTy(fw);
+        Value * const bits = b.simd_fill(fw, b.CreateAnd(offset, ConstantInt::get(offset->getType(), fw - 1)));
+        Value * const fields = b.simd_fill(fw, b.CreateLShr(offset, ConstantInt::get(offset->getType(), floor_log2(fw))));
+        Constant * const indexMask = b.getSplat(numFields, ConstantInt::get(fwTy, numFields - 1));
+        Constant * const sequence = b.getConstantVectorSequence(fw, 0, numFields - 1, 1);
+        Constant * const one = b.getSplat(numFields, ConstantInt::get(fwTy, 1));
+        mBits = bits;
+        mHighBits = b.simd_sllv(fw, b.allOnes(), bits);
+        Value * const index = b.CreateSub(sequence, b.fwCast(fw, fields));
+        mIndex = b.CreateAnd(index, indexMask);
+        mCarryIndex = b.CreateAnd(b.CreateSub(index, one), indexMask);
+        mCurrent = b.bitblock_mask_from(offset);
+    }
+    Value * rotate(KernelBuilder & b, Value * const block) const {
+        Value * const rotated = b.simd_rotl(mFW, block, mBits);
+        Value * const high = b.simd_and(rotated, mHighBits);
+        Value * const low = b.simd_xor(rotated, high);
+        return b.simd_or(b.mvmd_shuffle(mFW, b.fwCast(mFW, high), mIndex), b.mvmd_shuffle(mFW, b.fwCast(mFW, low), mCarryIndex));
+    }
+    // The bits of the current and the next output block.
+    std::pair<Value *, Value *> split(KernelBuilder & b, Value * const block) const {
+        Value * const rotated = rotate(b, block);
+        Value * const current = b.simd_and(rotated, mCurrent);
+        return std::make_pair(current, b.simd_xor(rotated, current));
+    }
+private:
+    const unsigned mFW;
+    Value * mBits;
+    Value * mHighBits;
+    Value * mIndex;
+    Value * mCarryIndex;
+    Value * mCurrent;
+};
 
 void StreamCompressKernel::generateMultiBlockLogic(KernelBuilder & b, llvm::Value * const numOfStrides) {
     IntegerType * const fwTy = b.getIntNTy(mFW);
@@ -497,6 +560,34 @@ void StreamCompressKernel::generateMultiBlockLogic(KernelBuilder & b, llvm::Valu
     // The empty path: with nothing selected in the stride (its extraction mask
     // all zeroes), there is no output, and the pending data stays as it is.
     b.SetInsertPoint(checkEmpty);
+    // The shifted path: a stride with nothing to delete, with the output not aligned.  The
+    // number of pending items does not change.
+    BasicBlock * shiftStride = nullptr;
+    SmallVector<Value *, 16> shiftPending(mStreamCount);
+    Value * shiftInputOffset = nullptr;
+    Value * shiftOutputOffset = nullptr;
+    if (mModes.shiftCopy != ShiftCopyMode::None) {
+        shiftStride = b.CreateBasicBlock("shiftStride", generalStride);
+        BasicBlock * const notAll = b.CreateBasicBlock("notAll", generalStride);
+        b.CreateCondBr(b.bitblock_any(b.simd_not(maskOfAll)), notAll, shiftStride);
+        b.SetInsertPoint(shiftStride);
+        const BlockRotation rotation(b, mFW, pendingItemsPhi);
+        for (unsigned i = 0; i < mStreamCount; i++) shiftPending[i] = pendingDataPhi[i];
+        for (unsigned blk = 0; blk < strideBlocks; blk++) {
+            const std::vector<Value *> source = streamutils::loadInputSelectionsBlock(b, mSources, b.CreateAdd(inputOffsetPhi, b.getSize(blk)));
+            Value * const out = b.CreateAdd(outputOffsetPhi, b.getSize(blk));
+            for (unsigned i = 0; i < mStreamCount; i++) {
+                const auto parts = rotation.split(b, source[i]);
+                storeOutputBlock(b, i, out, b.simd_or(shiftPending[i], parts.first));
+                shiftPending[i] = b.bitCast(parts.second);
+            }
+        }
+        shiftInputOffset = b.CreateAdd(inputOffsetPhi, b.getSize(strideBlocks));
+        shiftOutputOffset = b.CreateAdd(outputOffsetPhi, b.getSize(strideBlocks));
+        shiftStride = b.GetInsertBlock();
+        b.CreateBr(strideDone);
+        b.SetInsertPoint(notAll);
+    }
     b.CreateCondBr(b.bitblock_any(maskOfAny), generalStride, emptyStride);
     b.SetInsertPoint(emptyStride);
     Value * const emptyInputOffset = b.CreateAdd(inputOffsetPhi, b.getSize(strideBlocks));
@@ -613,12 +704,34 @@ void StreamCompressKernel::generateMultiBlockLogic(KernelBuilder & b, llvm::Valu
         //
         // First load all the stream set blocks and the pending data.
         std::vector<Value *> sourceBlock = streamutils::loadInputSelectionsBlock(b, mSources, inputOffset[blk]);
-        if (mFuseFieldCompress) {
+        // A block with nothing to delete, in a stride with bits to delete.
+        BasicBlock * shiftBlock = nullptr;
+        BasicBlock * blockDone = nullptr;
+        SmallVector<Value *, 16> shiftedPending(mStreamCount);
+        const bool shiftBlocks = (mModes.shiftCopy == ShiftCopyMode::Block);
+        if (shiftBlocks) {
+            shiftBlock = b.CreateBasicBlock("shiftBlock");
+            blockDone = b.CreateBasicBlock("blockDone");
+            BasicBlock * const filterBlock = b.CreateBasicBlock("filterBlock", blockDone);
+            b.CreateCondBr(b.bitblock_any(b.simd_not(maskBlock[blk])), filterBlock, shiftBlock);
+            b.SetInsertPoint(shiftBlock);
+            const BlockRotation rotation(b, mFW, pendingItems[blk]);
+            for (unsigned i = 0; i < mStreamCount; i++) {
+                const auto parts = rotation.split(b, sourceBlock[i]);
+                storeOutputBlock(b, i, outputOffset[blk], b.simd_or(pendingData[i], parts.first));
+                shiftedPending[i] = b.bitCast(parts.second);
+            }
+            shiftBlock = b.GetInsertBlock();
+            b.CreateBr(blockDone);
+            b.SetInsertPoint(filterBlock);
+        }
+        if (mModes.fuseFieldCompress) {
             //  the selected bits of each field, moved to its low end (as FieldCompressKernel does)
             BasicBlock * extractBlock = nullptr;
             BasicBlock * extractDone = nullptr;
             BasicBlock * unchanged = nullptr;
-            if (mCheckEachBlock) {
+            const bool checkEachBlock = mModes.checkEachBlock && !shiftBlocks;
+            if (checkEachBlock) {
                 // (a block with nothing to delete is taken as it is, as FieldCompressKernel's fast path)
                 extractBlock = b.CreateBasicBlock("extractBlock");
                 extractDone = b.CreateBasicBlock("extractDone");
@@ -628,7 +741,7 @@ void StreamCompressKernel::generateMultiBlockLogic(KernelBuilder & b, llvm::Valu
             }
             // (together, so that the mask's own work is done once: idisa_builder.cpp)
             std::vector<Value *> extracted = b.simd_pext(mFW, sourceBlock, maskBlock[blk]);
-            if (mCheckEachBlock) {
+            if (checkEachBlock) {
                 for (unsigned i = 0; i < mStreamCount; i++) {
                     extracted[i] = b.CreateBitCast(extracted[i], sourceBlock[i]->getType());
                 }
@@ -692,6 +805,17 @@ void StreamCompressKernel::generateMultiBlockLogic(KernelBuilder & b, llvm::Valu
         for (unsigned i = 0; i < mStreamCount; i++) {
             pendingData[i] = b.bitCast(b.CreateSelect(doesFit[blk], pendingOutput[i], outputFields[i]));
         }
+        if (shiftBlocks) {
+            BasicBlock * const filterEnd = b.GetInsertBlock();
+            b.CreateBr(blockDone);
+            b.SetInsertPoint(blockDone);
+            for (unsigned i = 0; i < mStreamCount; i++) {
+                PHINode * const phi = b.CreatePHI(pendingData[i]->getType(), 2);
+                phi->addIncoming(shiftedPending[i], shiftBlock);
+                phi->addIncoming(pendingData[i], filterEnd);
+                pendingData[i] = phi;
+            }
+        }
     }
     BasicBlock * const generalStrideEnd = b.GetInsertBlock();
     b.CreateBr(strideDone);
@@ -719,6 +843,14 @@ void StreamCompressKernel::generateMultiBlockLogic(KernelBuilder & b, llvm::Valu
         next->addIncoming(pendingDataPhi[i], emptyStride);
         next->addIncoming(pendingData[i], generalStrideEnd);
         pendingData[i] = next;
+    }
+    if (shiftStride) {
+        nextPendingItems->addIncoming(pendingItemsPhi, shiftStride);
+        nextInputOffset->addIncoming(shiftInputOffset, shiftStride);
+        nextOutputOffset->addIncoming(shiftOutputOffset, shiftStride);
+        for (unsigned i = 0; i < mStreamCount; i++) {
+            cast<PHINode>(pendingData[i])->addIncoming(shiftPending[i], shiftStride);
+        }
     }
     pendingItems[strideBlocks] = nextPendingItems;
     outputOffset[strideBlocks] = nextOutputOffset;

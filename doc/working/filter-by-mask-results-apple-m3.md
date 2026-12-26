@@ -79,6 +79,101 @@ threads are at the end.
 | 1 in 1000 kept | 0.17 | 0.17 | 1.03 | 0.27 |
 | lines, 1 in 10 kept | 0.59 | 0.59 | 1.14 | 0.54 |
 
+## Candidates for the default
+
+Written on 2026-12-26 with only the modes shown, among them shift-copy by stride with run copy,
+which was not timed above.
+
+### NEON, 1 bit streams: timer ticks per 512 positions
+
+| Mask | current | current (again) | shift stride | stride+copy | stride+copy+runs |
+|---|---|---|---|---|---|
+| random, half 1s | 1.01 | 1.01 | 1.01 | 1.15 | 1.15 |
+| 1 in 3 kept | 1.01 | 1.01 | 1.01 | 1.15 | 1.15 |
+| runs, mean 8 | 1.01 | 1.01 | 1.02 | 1.16 | 1.15 |
+| runs, mean 32 | 1.01 | 1.01 | 1.02 | 1.28 | 1.28 |
+| runs, mean 128 | 1.05 | 1.05 | 1.05 | 0.87 | 0.86 |
+| runs, mean 512 | 0.81 | 0.81 | 0.78 | 0.57 | 0.57 |
+| runs, mean 4096 | 0.37 | 0.37 | 0.24 | 0.21 | 0.21 |
+| 1 in 100 deleted | 1.09 | 1.08 | 1.08 | 1.38 | 1.38 |
+| 1 in 1000 deleted | 0.65 | 0.64 | 0.52 | 0.56 | 0.56 |
+| 1 in 10000 deleted | 0.54 | 0.53 | 0.21 | 0.21 | 0.21 |
+| 1 in 100 kept | 0.97 | 0.97 | 0.97 | 0.98 | 0.98 |
+| 1 in 1000 kept | 0.47 | 0.47 | 0.47 | 0.24 | 0.24 |
+| lines, 1 in 10 kept | 0.69 | 0.69 | 0.70 | 0.43 | 0.44 |
+
+### NEON, 2 bit streams: timer ticks per 512 positions
+
+| Mask | current | current (again) | shift stride | stride+copy | stride+copy+runs |
+|---|---|---|---|---|---|
+| random, half 1s | 1.37 | 1.37 | 1.37 | 1.48 | 1.49 |
+| 1 in 3 kept | 1.36 | 1.36 | 1.36 | 1.48 | 1.48 |
+| runs, mean 8 | 1.37 | 1.37 | 1.37 | 1.48 | 1.48 |
+| runs, mean 32 | 1.37 | 1.37 | 1.37 | 1.56 | 1.55 |
+| runs, mean 128 | 1.34 | 1.34 | 1.34 | 0.95 | 0.95 |
+| runs, mean 512 | 1.02 | 1.01 | 0.96 | 0.63 | 0.63 |
+| runs, mean 4096 | 0.46 | 0.46 | 0.31 | 0.26 | 0.25 |
+| 1 in 100 deleted | 1.35 | 1.35 | 1.35 | 1.58 | 1.59 |
+| 1 in 1000 deleted | 0.81 | 0.81 | 0.66 | 0.68 | 0.68 |
+| 1 in 10000 deleted | 0.67 | 0.66 | 0.31 | 0.32 | 0.32 |
+| 1 in 100 kept | 1.28 | 1.28 | 1.28 | 1.06 | 1.06 |
+| 1 in 1000 kept | 0.58 | 0.58 | 0.59 | 0.25 | 0.25 |
+| lines, 1 in 10 kept | 0.88 | 0.88 | 0.88 | 0.45 | 0.45 |
+
+### NEON, 4 bit streams: timer ticks per 512 positions
+
+| Mask | current | current (again) | shift stride | stride+copy | stride+copy+runs |
+|---|---|---|---|---|---|
+| random, half 1s | 2.00 | 2.00 | 2.00 | 2.11 | 2.30 |
+| 1 in 3 kept | 1.99 | 2.02 | 2.02 | 2.15 | 2.29 |
+| runs, mean 8 | 2.00 | 2.01 | 1.98 | 2.12 | 2.29 |
+| runs, mean 32 | 2.00 | 2.00 | 1.99 | 2.13 | 2.20 |
+| runs, mean 128 | 1.93 | 1.92 | 1.92 | 1.16 | 1.16 |
+| runs, mean 512 | 1.42 | 1.42 | 1.37 | 0.76 | 0.76 |
+| runs, mean 4096 | 0.66 | 0.66 | 0.45 | 0.35 | 0.35 |
+| 1 in 100 deleted | 1.91 | 1.91 | 1.91 | 2.08 | 2.21 |
+| 1 in 1000 deleted | 1.20 | 1.20 | 0.99 | 0.93 | 0.93 |
+| 1 in 10000 deleted | 1.01 | 1.01 | 0.52 | 0.51 | 0.51 |
+| 1 in 100 kept | 1.85 | 1.85 | 1.86 | 1.31 | 1.32 |
+| 1 in 1000 kept | 0.82 | 0.81 | 0.83 | 0.28 | 0.28 |
+| lines, 1 in 10 kept | 1.26 | 1.26 | 1.26 | 0.51 | 0.51 |
+
+### NEON, 8 bit streams: timer ticks per 512 positions
+
+| Mask | current | current (again) | shift stride | stride+copy | stride+copy+runs |
+|---|---|---|---|---|---|
+| random, half 1s | 3.66 | 3.67 | 3.69 | 3.86 | 3.93 |
+| 1 in 3 kept | 3.62 | 3.62 | 3.64 | 3.83 | 3.91 |
+| runs, mean 8 | 3.68 | 3.69 | 3.70 | 3.87 | 3.95 |
+| runs, mean 32 | 3.69 | 3.68 | 3.66 | 3.76 | 3.52 |
+| runs, mean 128 | 3.44 | 3.44 | 3.43 | 1.72 | 1.73 |
+| runs, mean 512 | 2.55 | 2.53 | 2.37 | 1.10 | 1.11 |
+| runs, mean 4096 | 1.23 | 1.23 | 0.81 | 0.59 | 0.58 |
+| 1 in 100 deleted | 3.40 | 3.40 | 3.43 | 3.59 | 3.61 |
+| 1 in 1000 deleted | 2.30 | 2.33 | 1.81 | 1.64 | 1.63 |
+| 1 in 10000 deleted | 2.01 | 2.03 | 1.06 | 1.02 | 1.02 |
+| 1 in 100 kept | 3.52 | 3.51 | 3.49 | 2.12 | 2.14 |
+| 1 in 1000 kept | 1.42 | 1.43 | 1.43 | 0.37 | 0.37 |
+| lines, 1 in 10 kept | 2.24 | 2.22 | 2.22 | 0.67 | 0.67 |
+
+### NEON, 21 bit streams: timer ticks per 512 positions
+
+| Mask | current | current (again) | shift stride | stride+copy | stride+copy+runs |
+|---|---|---|---|---|---|
+| random, half 1s | 9.66 | 9.63 | 9.71 | 9.99 | 10.14 |
+| 1 in 3 kept | 9.64 | 9.66 | 9.70 | 9.97 | 10.09 |
+| runs, mean 8 | 9.67 | 9.66 | 9.74 | 10.03 | 10.09 |
+| runs, mean 32 | 9.65 | 9.65 | 9.73 | 9.45 | 8.35 |
+| runs, mean 128 | 9.00 | 8.99 | 8.98 | 4.05 | 4.05 |
+| runs, mean 512 | 6.79 | 6.75 | 6.30 | 2.48 | 2.41 |
+| runs, mean 4096 | 3.62 | 3.62 | 2.18 | 1.44 | 1.45 |
+| 1 in 100 deleted | 8.82 | 8.73 | 8.82 | 8.61 | 8.18 |
+| 1 in 1000 deleted | 6.56 | 6.57 | 4.65 | 3.68 | 3.67 |
+| 1 in 10000 deleted | 6.14 | 6.14 | 2.70 | 2.59 | 2.58 |
+| 1 in 100 kept | 9.29 | 9.28 | 9.34 | 4.92 | 4.80 |
+| 1 in 1000 kept | 3.67 | 3.68 | 3.72 | 0.67 | 0.67 |
+| lines, 1 in 10 kept | 5.88 | 5.86 | 5.95 | 1.32 | 1.32 |
+
 ## Threads
 
 Written with `--threads=1,2,4 --size=64000000`: the least wall time of 9 whole runs, in ms.

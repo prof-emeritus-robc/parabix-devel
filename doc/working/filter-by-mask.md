@@ -154,7 +154,7 @@ Apple M3, LLVM 23, one thread. The figures are ticks of a 24 MHz timer per 512 p
 
 - **Run copy** is the largest gain here too: about 70–80% on filtered lines and at 1 in 1,000 kept, with 8 or 21 streams. On random masks it costs 3–5%, just over the limit in the criteria below. With 1 stream it costs 12% on random masks and about a third when few positions are deleted.
 - **Shift-copy by stride** more than halves the time at 1 in 10,000 deleted, or nearly so with 8 streams, and costs about 1% at worst. **By block** it costs about 20% on random masks with 21 streams, but not with 8.
-- **Run extraction** saves up to about 20% on runs with a mean of 32 and at 1 in 100 deleted, with 21 streams and R = 3, where run copy gains little. With 1 stream it costs up to about 40% on runs with a mean of 32. This supports the present limits in `maxRunsForRunExtraction`: 2 from 4 streams up, and none below.
+- **Run extraction** saves up to about 20% on runs with a mean of 32 and at 1 in 100 deleted, with 21 streams and R = 3, where run copy gains little. With 1 stream it costs up to about 40% on runs with a mean of 32. (This is without run copy; with it, see the proposed defaults.)
 - **All modes together** are the best or nearly so on most masks with 21 streams, at 7% extra on random masks; with 1 stream they cost up to about 50%.
 - **Bytes:** `--ElemFilter=0` is about 20% faster than the current kernel on random masks and up to about 40% faster on short runs, and slower on sparse masks, filtered lines and runs with a mean of 4096. `RunFilterKernel` is faster than the current kernel on runs with a mean of 128 or more, and takes 26 times as long on random masks.
 - **Parallel segments** gain at 4 threads with many streams: with 21 streams, 25% of the wall time of a whole run on random masks and 43% at 1 in 100 kept; with 8 streams at most 17%, and with 1 stream nothing clear. At 1 thread they cost up to 11% of the kernel’s own time and 6% of the wall time, and up to 8% at 2 threads on nearly full masks. State in the output alone gains nothing consistent.
@@ -162,20 +162,32 @@ Apple M3, LLVM 23, one thread. The figures are ticks of a 24 MHz timer per 512 p
 
 ### Proposed defaults
 
-Not set yet. They rest on the M3 and on a virtual machine for x86, and the combination of shift-copy by stride with run copy has not been timed on NEON (the mode "all" has shift-copy by block).
+Not set yet. They rest on the M3 and on a virtual machine for x86.
 
-| Streams | Shift-copy | Run copy | Run extraction |
+| Streams | Shift-copy | Run copy (up to 8 runs a stride) | Run extraction (up to 2 runs a field) |
 | --- | --- | --- | --- |
-| 1 | by stride | off | off |
-| 2 to 7 | by stride | open: see below | off |
-| 8 and more | by stride | up to 8 runs a stride | NEON, and AVX2 without BMI2: up to 2 runs a field; otherwise off |
+| 1 to 3 | by stride | off | off |
+| 4 to 7 | by stride | NEON and AVX-512 | off |
+| 8 and more | by stride | on | AVX2 without BMI2; NEON with many streams (it pays with 21, not with 8) |
 
-- **Shift-copy by stride** alone never costs more than about 3% on NEON, nor clearly more than noise on AVX2. On AVX-512 it costs about 10% with 21 streams, but not when run copy is on too.
+On NEON, shift-copy by stride with run copy against the current mode:
+
+| Streams | Lines, 1 in 10 kept | 1 in 1,000 kept | Random, half 1s | Worst mask |
+| --- | --- | --- | --- | --- |
+| 1 | −38% | −49% | +14% | +27% |
+| 2 | −49% | −57% | +8% | +17% |
+| 4 | −60% | −66% | +5% | +9% |
+| 8 | −70% | −74% | +5% | +6% |
+| 21 | −78% | −82% | +4% | +4% |
+
+The worst masks are runs with a mean of 32 and 1 in 100 deleted with few streams, and random ones with many.
+
+- **Shift-copy by stride** alone never costs more than about 2% on NEON in the timings of the candidates, nor clearly more than noise on AVX2. On AVX-512 it costs about 10% with 21 streams, but not when run copy is on too.
 - **Shift-copy by block** is left out: about 20% extra on random masks with 21 streams on the M3, for a gain mainly at 1 in 1,000 deleted.
-- **Run copy** from 8 streams up saves about 60–80% on filtered lines and at 1 in 1,000 kept. On random masks it costs 3–8%, more than the 3% of the criteria below.
+- **Run copy** from 8 streams up saves about 60–80% on filtered lines and at 1 in 1,000 kept. On its worst masks it costs 4–8%, more than the 3% of the criteria below.
 - **With 2 to 6 streams** the two together save 30–70% on filtered lines, and cost up to 8% on AVX-512 and 7–19% on AVX2 on random masks.
 - **With 1 stream** run copy costs 7–20% on random masks.
-- **Run extraction** adds nothing clear on AVX-512 or on AVX2 with BMI2 once run copy is on. Without PEXT it saves 10–25% on runs with a mean of 32 and at 1 in 100 kept or deleted, with 21 streams.
+- **Run extraction** adds nothing clear on AVX-512 or on AVX2 with BMI2 once run copy is on. On NEON it then saves 12% on runs with a mean of 32 and 5% at 1 in 100 deleted with 21 streams, and costs up to 2% on random masks; with 4 streams it costs up to 9% more and gains nothing, so the present limit in `maxRunsForRunExtraction`, 2 from 4 streams up, is too low a number of streams. On AVX2 without BMI2 it saves about 15–25% on some masks with 21 streams.
 - **Parallel segments** gain only with many streams at 4 threads, so the state would depend on the number of streams and threads. It stays in the kernel by default for now.
 
 ### First measurements, of the prototypes
@@ -273,7 +285,6 @@ Done: steps 1 to 8, and of step 9 the benchmark script and the measurements on N
 8. **Add stateless filtering**: `-filter-state=output` and `=parallel`.
 9. **Finish**, when every platform is measured:
    - run the benchmark on a quiet AVX-512 machine and on an AVX2 machine, with `--threads` up to the number of performance cores (done on an Apple M3, which has 4);
-   - time the modes `stride+copy` and `stride+copy+runs` on the M3;
    - find why 4 threads are often slower than 2 on the M3;
    - set the defaults, for each instruction set and number of streams;
    - remove the modes that do not pay, and replace the options by one;

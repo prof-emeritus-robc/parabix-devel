@@ -57,14 +57,6 @@ static cl::opt<unsigned> FilterShiftPartsOption("filter-shift-parts", cl::Hidden
     cl::desc("FilterByMask of bit streams, with filter-run-copy: in windows with few runs, copy stretches of blocks of all ones of at least this many positions by a shift (default: 0, never)"),
     cl::cat(codegen::StreamKernelOptions));
 
-using FilterUnroll = BitFilterModes::Unroll;
-static cl::opt<FilterUnroll> FilterUnrollOption("filter-unroll", cl::Hidden, cl::init(FilterUnroll::None),
-    cl::desc("FilterByMask of bit streams: loops over the blocks of a window that take 4 blocks at a time (default: none)"),
-    cl::values(clEnumValN(FilterUnroll::None, "none", "none"),
-               clEnumValN(FilterUnroll::Small, "small", "those that look at the mask or copy blocks"),
-               clEnumValN(FilterUnroll::All, "all", "also the one that extracts bits and joins fields")),
-    cl::cat(codegen::StreamKernelOptions));
-
 static cl::opt<unsigned> FilterWindowOption("filter-window", cl::Hidden, cl::init(2048),
     cl::desc("FilterByMask of bit streams: the number of mask positions for which a mode is chosen, 512, 1024, 2048 (default) or 4096; at least a block"),
     cl::cat(codegen::StreamKernelOptions));
@@ -87,7 +79,6 @@ static BitFilterModes bitFilterModes() {
     modes.state = FilterStateOption;
     modes.window = FilterWindowOption;
     modes.shiftParts = modes.runCopy ? FilterShiftPartsOption : 0;
-    modes.unroll = FilterUnrollOption;
     modes.runRecheck = modes.runCopy ? FilterRunRecheckOption : 0;
     return modes;
 }
@@ -433,7 +424,6 @@ static std::string modeSignature(const BitFilterModes & modes) {
     if (modes.runCopy) signature += "_rc" + std::to_string(modes.runCopy);
     if (modes.runRecheck) signature += "_rr" + std::to_string(modes.runRecheck);
     if (modes.shiftParts) signature += "_sp" + std::to_string(modes.shiftParts);
-    if (modes.unroll != FilterUnroll::None) signature += (modes.unroll == FilterUnroll::Small) ? "_us" : "_ua";
     if (modes.state != FilterStateMode::Kernel) signature += (modes.state == FilterStateMode::Output) ? "_so" : "_spar";
     return signature;
 }
@@ -706,66 +696,33 @@ private:
 };
 
 // For each of the n blocks of a window (at least one): state = body(block number, state).
-// With unroll, a loop over groups of that many blocks comes first.
 std::vector<Value *> StreamCompressKernel::forEachBlock(KernelBuilder & b, Value * const n, const std::vector<Value *> & initial,
-                                                        std::function<std::vector<Value *>(Value *, const std::vector<Value *> &)> body,
-                                                        const unsigned unroll) {
+                                                        std::function<std::vector<Value *>(Value *, const std::vector<Value *> &)> body) {
     Constant * const ZERO = b.getSize(0);
     if (mMaxStrideBlocks == 1) return body(ZERO, initial);
-    // A loop from the block number start, of steps of the given number of blocks while there are as
-    // many (at least one step), returning the next block number and the state.
-    auto makeLoop = [&](Value * const start, const std::vector<Value *> & first, const unsigned step, BasicBlock * const done) {
-        BasicBlock * const entry = b.GetInsertBlock();
-        BasicBlock * const loop = b.CreateBasicBlock("blockLoop", done);
-        b.CreateBr(loop);
-        b.SetInsertPoint(loop);
-        PHINode * const blk = b.CreatePHI(b.getSizeTy(), 2);
-        blk->addIncoming(start, entry);
-        std::vector<PHINode *> phi(first.size());
-        for (unsigned i = 0; i < phi.size(); i++) {
-            phi[i] = b.CreatePHI(first[i]->getType(), 2);
-            phi[i]->addIncoming(first[i], entry);
-        }
-        std::vector<Value *> next(phi.begin(), phi.end());
-        for (unsigned k = 0; k < step; k++) {
-            next = body(b.CreateAdd(blk, b.getSize(k)), next);
-            for (unsigned i = 0; i < phi.size(); i++) {
-                if (next[i]->getType() != phi[i]->getType()) next[i] = b.CreateBitCast(next[i], phi[i]->getType());
-            }
-        }
-        BasicBlock * const loopEnd = b.GetInsertBlock();
-        for (unsigned i = 0; i < phi.size(); i++) phi[i]->addIncoming(next[i], loopEnd);
-        Value * const nextBlk = b.CreateAdd(blk, b.getSize(step));
-        blk->addIncoming(nextBlk, loopEnd);
-        b.CreateCondBr(b.CreateICmpULE(b.CreateAdd(nextBlk, b.getSize(step)), n), loop, done);
-        b.SetInsertPoint(done);
-        next.insert(next.begin(), nextBlk);
-        return next;
-    };
-    std::vector<Value *> state(initial);
-    state.insert(state.begin(), ZERO);
-    if (unroll > 1 && unroll <= mMaxStrideBlocks) {
-        BasicBlock * const entry = b.GetInsertBlock();
-        BasicBlock * const groups = b.CreateBasicBlock("blockGroups");
-        BasicBlock * const groupsDone = b.CreateBasicBlock("blockGroupsDone");
-        BasicBlock * const rest = b.CreateBasicBlock("blocksLeft");
-        b.CreateCondBr(b.CreateICmpUGE(n, b.getSize(unroll)), groups, rest);
-        b.SetInsertPoint(groups);
-        const std::vector<Value *> grouped = makeLoop(ZERO, initial, unroll, groupsDone);
-        BasicBlock * const blocksDone = b.CreateBasicBlock("allBlocksDone");
-        b.CreateLikelyCondBr(b.CreateICmpEQ(grouped[0], n), blocksDone, rest);
-        b.SetInsertPoint(rest);
-        const std::vector<Value *> before = mergeStates(b, {{entry, state}, {groupsDone, grouped}});
-        BasicBlock * const restDone = b.CreateBasicBlock("blocksLeftDone", blocksDone);
-        const std::vector<Value *> single = makeLoop(before[0], std::vector<Value *>(before.begin() + 1, before.end()), 1, restDone);
-        b.CreateBr(blocksDone);
-        b.SetInsertPoint(blocksDone);
-        state = mergeStates(b, {{groupsDone, grouped}, {restDone, single}});
-    } else {
-        state = makeLoop(ZERO, initial, 1, b.CreateBasicBlock("blocksDone"));
+    BasicBlock * const entry = b.GetInsertBlock();
+    BasicBlock * const loop = b.CreateBasicBlock("blockLoop");
+    BasicBlock * const done = b.CreateBasicBlock("blocksDone");
+    b.CreateBr(loop);
+    b.SetInsertPoint(loop);
+    PHINode * const blk = b.CreatePHI(b.getSizeTy(), 2);
+    blk->addIncoming(ZERO, entry);
+    std::vector<PHINode *> phi(initial.size());
+    for (unsigned i = 0; i < phi.size(); i++) {
+        phi[i] = b.CreatePHI(initial[i]->getType(), 2);
+        phi[i]->addIncoming(initial[i], entry);
     }
-    state.erase(state.begin());
-    return state;
+    std::vector<Value *> next = body(blk, std::vector<Value *>(phi.begin(), phi.end()));
+    BasicBlock * const loopEnd = b.GetInsertBlock();
+    for (unsigned i = 0; i < phi.size(); i++) {
+        if (next[i]->getType() != phi[i]->getType()) next[i] = b.CreateBitCast(next[i], phi[i]->getType());
+        phi[i]->addIncoming(next[i], loopEnd);
+    }
+    Value * const nextBlk = b.CreateAdd(blk, b.getSize(1));
+    blk->addIncoming(nextBlk, loopEnd);
+    b.CreateCondBr(b.CreateICmpNE(nextBlk, n), loop, done);
+    b.SetInsertPoint(done);
+    return next;
 }
 
 // The boundaries of the runs of 1s of a block of the mask: the first position of each run, and
@@ -904,7 +861,7 @@ std::vector<Value *> StreamCompressKernel::shiftBlocks(KernelBuilder & b, Value 
             next.push_back(b.bitCast(parts.second));
         }
         return next;
-    }, simpleUnroll());
+    });
     std::vector<Value *> shifted{b.CreateAdd(state[OutputOffset], n), state[PendingItems]};
     shifted.insert(shifted.end(), pending.begin(), pending.end());
     return shifted;
@@ -933,7 +890,7 @@ std::vector<Value *> StreamCompressKernel::copyRunsAndShiftParts(KernelBuilder &
         Value * const full = b.CreateNot(b.bitblock_any(b.simd_not(mask)));
         return {b.CreateOr(prior[0], b.CreateShl(b.CreateZExt(full, sizeTy), blk)),
                 b.CreateOr(prior[1], b.CreateShl(b.CreateZExt(b.bitblock_any(mask), sizeTy), blk))};
-    }, simpleUnroll());
+    });
     // Keep only the stretches of at least so many blocks: first their possible starts.
     Value * full = blocks[0];
     const unsigned wanted = blocksOfShiftParts(b);
@@ -1277,7 +1234,7 @@ void StreamCompressKernel::strideLogic(KernelBuilder & b, Value * const priorBlo
         [&](Value * const blk, const std::vector<Value *> & prior) -> std::vector<Value *> {
         Value * const mask = b.fwCast(mFW, b.loadInputStreamBlock("extractionMask", ZERO, b.CreateAdd(priorBlocksDone, blk)));
         return {b.CreateOr(prior[0], mask), b.CreateAnd(prior[1], mask)};
-    }, simpleUnroll());
+    });
 
     BasicBlock * const someSelected = b.CreateBasicBlock("someSelected");
     BasicBlock * const allSelected = b.CreateBasicBlock("allSelected");
@@ -1309,7 +1266,7 @@ void StreamCompressKernel::strideLogic(KernelBuilder & b, Value * const priorBlo
             storeOutputBlock(b, i, b.CreateAdd(state[OutputOffset], blk), source[i]);
         }
         return {};
-    }, simpleUnroll());
+    });
     std::vector<Value *> afterWindow(state);
     afterWindow[OutputOffset] = b.CreateAdd(state[OutputOffset], blocksToDo);
     finish(afterWindow);
@@ -1355,7 +1312,7 @@ void StreamCompressKernel::strideLogic(KernelBuilder & b, Value * const priorBlo
                 next.push_back(b.CreateOr(prior[2], stretch));
             }
             return next;
-        }, simpleUnroll());
+        });
         Value * const runStarts = counts[0];
         // Few runs, for the size of this window (the last of a segment may be small).
         Value * const runs = b.CreateZExtOrTrunc(b.mvmd_extract(mFW, b.hsimd_partial_sum(mFW, runStarts), numFields - 1), sizeTy);
@@ -1379,7 +1336,7 @@ void StreamCompressKernel::strideLogic(KernelBuilder & b, Value * const priorBlo
     }
     finish(forEachBlock(b, blocksToDo, state, [&](Value * const blk, const std::vector<Value *> & prior) {
         return filterBlock(b, b.CreateAdd(priorBlocksDone, blk), prior);
-    }, mModes.unroll == FilterUnroll::All ? 4 : 1));
+    }));
 
     b.SetInsertPoint(windowDone);
     if (mModes.runRecheck) {

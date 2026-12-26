@@ -151,7 +151,7 @@ These are without shift-copy or run copy. The gains come from skipping each empt
 - **With 1 stream** a general cost remains: about 12% on random masks without the optional modes. A block is only 128 bits, so the loop over blocks weighs more. Unrolling it gained nothing on x86 but was not tried on NEON.
 - **Without the optional modes**, sparse masks and lines gain 22–64% here too.
 
-### Shift-copy of parts, and unrolling
+### Shift-copy of parts
 
 `-filter-shift-parts=N` acts on the first of these points. In a window with few runs, stretches of blocks of all 1s of at least N positions are copied by a shift, and only what lies between them run by run. The loop that counts runs also notes whether such a stretch is possible, so that other windows need no test of each block, and windows with many runs none at all.
 
@@ -168,7 +168,19 @@ Cycles per 512 positions on x86, all with a recheck of 3. The 128-bit blocks are
 
 It joins most of the gains of both sizes on 128-bit blocks, helps a little on AVX2 with 8 streams, and does nothing on AVX-512.
 
-`-filter-unroll=small` and `=all` take 4 blocks at a time in the loops over a window. On x86 `small` makes no clear difference, and `all` is much slower with 128-bit blocks and 21 streams (1619 to 2416 cycles on random masks). They remain until they are timed on the M3.
+**On NEON** (M3), with a recheck of 3, timer ticks per 512 positions:
+
+| Mask, streams | Current | 2048 | 512 | 2048 with parts | 4096 with parts |
+| --- | --- | --- | --- | --- | --- |
+| 1 in 1,000 deleted, 8 | 2.30 | 1.94 | 1.75 | 1.72 | 1.70 |
+| 1 in 1,000 deleted, 21 | 6.43 | 4.30 | 3.74 | 3.57 | 3.53 |
+| 1 in 100 kept, 21 | 7.06 | 4.77 | 5.33 | 4.76 | 4.68 |
+| Lines, 1 in 10 kept, 8 | 1.20 | 0.66 | 0.79 | 0.70 | 0.68 |
+| Random, half 1s, 8 | 3.74 | 3.77 | 3.76 | 3.76 | 3.77 |
+
+- **Windows of 4096 with parts** are the best single choice: with 8 and 21 streams at most about 2% over the current mode on any mask. Against 2048 without parts they save 12–18% at 1 in 1,000 deleted, and cost up to 5% with 8 streams on runs with a mean of 128. On x86 they were about as good as 2048 on every CPU, or a little better.
+- **Against the old kernel**, timed on another day, 21 streams are now level, except for 8% more on runs with a mean of 4096. With 8 streams four masks still take 8–31% more, and with 1 stream nearly full masks and very long runs take 29–71% more.
+- **Unrolling** the loops over blocks by 4 was tried and removed. Taking only the small loops so saved 1–2% with 8 and 21 streams on the M3 and up to 6% with 1, and made nothing clearly faster on x86. Taking the main loop too cost 1–7% on the M3 with 21 streams, and about 50% on random masks with 128-bit blocks on x86.
 
 ### Counting runs only where it may pay
 
@@ -236,7 +248,13 @@ Apple M3, LLVM 23, one thread. The figures are ticks of a 24 MHz timer per 512 p
 
 ### Proposed defaults
 
-Not set yet. They rest on the M3 and on a virtual machine for x86, with the kernel as it was before the stride became one block. A recheck interval of 3 is a candidate too, and may let run copy pay with fewer streams.
+Not set yet. With the stride of one block, the proposal is now:
+
+- **NEON, AVX2 and AVX-512 from 8 streams:** shift-copy by window, windows of 4096 positions, run copy (up to 8 runs in 512 positions on NEON, 4 on x86), a recheck of 3 and shift-copied parts of 512.
+- **1 stream:** the same costs 3–6% on random masks on NEON, and about 10% on AVX2, for 23% less on lines on NEON. Shift-copy by window alone is the cautious choice.
+- **2 to 7 streams** have not been timed since the change.
+
+What follows was proposed for the kernel as it was before, with strides of 4 blocks.
 
 | Streams | Shift-copy | Run copy (up to 8 runs a stride) | Run extraction (up to 2 runs a field) |
 | --- | --- | --- | --- |
@@ -359,7 +377,6 @@ Done: steps 1 to 8, and of step 9 the stride of one block, the benchmark script 
 8. **Add stateless filtering**: `-filter-state=output` and `=parallel`.
 9. **Finish**, when every platform is measured:
    - run the benchmark on a quiet AVX-512 machine and on an AVX2 machine, with `--threads` up to the number of performance cores (done on an Apple M3, which has 4);
-   - time `-filter-shift-parts` and `-filter-unroll` on the M3: `--modes 'current,current (again),unroll small,unroll all,recheck 3,window 512,parts,parts 4096,parts+unroll small,parts+unroll all'`;
    - extend the modes to elements of 8 to 64 bits, with i16, i32 and i64 in the benchmark: copy blocks of all 1s directly, and choose run copy for each window;
    - find why 4 threads are often slower than 2 on the M3;
    - set the defaults, for each instruction set and number of streams;

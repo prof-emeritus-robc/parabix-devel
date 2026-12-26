@@ -84,11 +84,10 @@ private:
 
 //  How the bit streams of FilterByMask are filtered.  FilterByMask takes them from the options
 //  (-filter-by-mask-fused, -filter-shift-copy, -filter-max-runs, -filter-run-copy,
-//  -filter-run-recheck, -filter-shift-parts, -filter-unroll, -filter-state, -filter-window).
+//  -filter-run-recheck, -filter-shift-parts, -filter-state, -filter-window).
 struct BitFilterModes {
     enum class ShiftCopy {None, Window, Block};
     enum class State {Kernel, Output, Parallel};
-    enum class Unroll {None, Small, All};
     // Extract the selected bits of each field in the kernel itself (parallel extract).
     // Otherwise the sources are already compressed within fields (by FieldCompressKernel).
     bool fuseFieldCompress = true;
@@ -116,8 +115,6 @@ struct BitFilterModes {
     // With runCopy: in windows with few runs, copy stretches of blocks of all 1s of at least this
     // many positions (a power of 2; at least a block) by a shift (0: never).
     unsigned shiftParts = 0;
-    // The loops over the blocks of a window that take 4 blocks at a time.
-    Unroll unroll = Unroll::None;
     static constexpr unsigned MaxWindow = 4096;
 };
 
@@ -146,9 +143,7 @@ private:
     // The state of the filter: the output block offset, the number of pending items and the
     // pending data of each stream, as the loop variables of MultiStrideKernel.
     using State = std::vector<llvm::Value *>;
-    State forEachBlock(KernelBuilder & b, llvm::Value * n, const State & initial, std::function<State(llvm::Value *, const State &)> body,
-                       unsigned unroll = 1);
-    unsigned simpleUnroll() const {return mModes.unroll == BitFilterModes::Unroll::None ? 1 : 4;}
+    State forEachBlock(KernelBuilder & b, llvm::Value * n, const State & initial, std::function<State(llvm::Value *, const State &)> body);
     static State mergeStates(KernelBuilder & b, const std::vector<std::pair<llvm::BasicBlock *, State>> & results);
     State copyRuns(KernelBuilder & b, llvm::Value * firstBlock, llvm::Value * n, const State & initial);
     State shiftBlocks(KernelBuilder & b, llvm::Value * firstBlock, llvm::Value * n, const State & state);

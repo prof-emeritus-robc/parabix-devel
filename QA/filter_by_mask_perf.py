@@ -76,11 +76,6 @@ MODES = {
     # In windows with few runs, shift-copy for stretches of all 1s of at least 512 positions.
     'parts': PARTS,
     'parts 4096': PARTS + ['--filter-window=4096'],
-    # Loops over the blocks of a window that take 4 at a time.
-    'unroll small': ['--filter-unroll=small'],
-    'unroll all': ['--filter-unroll=all'],
-    'parts+unroll small': PARTS + ['--filter-unroll=small'],
-    'parts+unroll all': PARTS + ['--filter-unroll=all'],
     'state output': ['--filter-state=output'],
     'state parallel': ['--filter-state=parallel'],
 }

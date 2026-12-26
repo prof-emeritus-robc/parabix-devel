@@ -70,16 +70,11 @@ MODES = {
     'default vector': ['--filter-join=vector'],
     'default words': ['--filter-join=words'],
     'shift window': bits('window'),
-    'shift block': bits('block'),
-    'runs 1': bits() + ['--filter-max-runs=1'],
-    'runs 2': bits() + ['--filter-max-runs=2'],
-    'runs 3': bits() + ['--filter-max-runs=3'],
     # (at most so many runs in 512 positions)
     'copy 2': bits(copy=2),
     'copy 4': bits(copy=4),
     'copy 8': bits(copy=8),
     'window+copy': bits('window', RUNS),
-    'window+copy+runs': bits('window', RUNS) + ['--filter-max-runs=-1'],
     # The number of windows whose runs are not counted, after one with too many.
     'recheck 3': bits('window', RUNS, 3),
     'recheck 7': bits('window', RUNS, 7),
@@ -91,7 +86,6 @@ MODES = {
     'parts': bits('window', RUNS, 3, 512),
     # (the default with 8 streams and more)
     'full': bits('window', RUNS, 3, 512, 4096),
-    'state output': bits() + ['--filter-state=output'],
     'state parallel': bits() + ['--filter-state=parallel'],
 }
 BYTE_MODES = {
@@ -278,7 +272,7 @@ with tempfile.TemporaryDirectory() as tmp:
     for features, options in chosen(feature_sets(), args.platforms).items():
         if args.threads:
             threads = args.threads.split(',')
-            states = ['kernel', 'output', 'parallel']
+            states = ['kernel', 'parallel']
             for n in streams:
                 print('## %s, %d streams: wall ms\n' % (features, n))
                 print('| Mask | ' + ' | '.join('%s, %s' % (s, t) for t in threads for s in states) + ' |')

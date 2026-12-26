@@ -83,30 +83,25 @@ private:
 };
 
 //  How the bit streams of FilterByMask are filtered.  FilterByMask takes them from the options
-//  (-filter-by-mask-fused, -filter-shift-copy, -filter-max-runs, -filter-run-copy,
-//  -filter-run-recheck, -filter-shift-parts, -filter-state, -filter-window).
+//  (-filter-shift-copy, -filter-run-copy, -filter-run-recheck, -filter-shift-parts,
+//  -filter-join, -filter-state, -filter-window).
 struct BitFilterModes {
-    enum class ShiftCopy {None, Window, Block};
-    enum class State {Kernel, Output, Parallel};
+    enum class ShiftCopy {None, Window};
+    enum class State {Kernel, Parallel};
     enum class Join {Vector, Words};
     // Extract the selected bits of each field in the kernel itself (parallel extract).
     // Otherwise the sources are already compressed within fields (by FieldCompressKernel).
     bool fuseFieldCompress = true;
-    // Extract the bits of a block only where its mask has bits to delete.
-    bool checkEachBlock = true;
-    // Copy windows, or also blocks, with nothing to delete by a shift when the output is not
+    // Copy windows with nothing to delete by a shift when the output is not
     // aligned with the input.
     ShiftCopy shiftCopy = ShiftCopy::None;
-    // Extract the bits of a block run by run where no field of its mask has more than this
-    // many runs of 1s (0: never; -1: IDISA_Builder::maxRunsForRunExtraction).
-    int maxRuns = 0;
     // Copy the runs of 1s one by one, with neither extraction nor the joining of fields, in
     // windows with at most this many runs in 512 positions (0: never).  A run is counted in
     // each block that it crosses.
     unsigned runCopy = 0;
     // Where the items of the last, partly filled output block are kept between segments: in the
-    // state of the kernel, or in the output itself.  With Parallel, segments are processed in
-    // parallel, each writing only its own bits.
+    // state of the kernel, or in the output itself, with segments processed in parallel, each
+    // writing only its own bits.
     State state = State::Kernel;
     // The number of mask positions for which a mode is chosen: a power of 2, at most MaxWindow.
     // At least a block is taken, and fewer blocks where a segment does not have them.
@@ -157,7 +152,6 @@ private:
     State filterWords(KernelBuilder & b, llvm::Value * firstBlock, llvm::Value * n, const State & initial);
     State filterBlock(KernelBuilder & b, llvm::Value * inputOffset, const State & state);
     State joinFields(KernelBuilder & b, llvm::Value * mask, std::vector<llvm::Value *> sourceBlock, const State & state);
-    std::vector<llvm::Value *> extractFields(KernelBuilder & b, const std::vector<llvm::Value *> & source, llvm::Value * mask);
     llvm::Value * outputBlockPtr(KernelBuilder & b, unsigned stream, llvm::Value * blockOffset);
     void storeOutputBlock(KernelBuilder & b, unsigned stream, llvm::Value * blockOffset, llvm::Value * value, llvm::Value * complete = nullptr);
     void writeOwnBits(KernelBuilder & b, llvm::Value * blocks, llvm::Value * blockOffset, llvm::Value * from, llvm::Value * to);

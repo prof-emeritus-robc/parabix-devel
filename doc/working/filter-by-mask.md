@@ -1,6 +1,6 @@
 # Plan: one FilterByMask interface with modes chosen from the mask
 
-Status: 2026-12-26, in progress on the branch `filter-by-mask-refactoring`, from `2d0be577`. `deletion.h` and `deletion.cpp` are now `filterbymask.h` and `filterbymask.cpp`. The defaults for bit streams are [set](#defaults); every mode stays selectable for now. When the work is done, fold the conclusions into a summary document and remove this plan.
+Status: 2026-12-26, in progress on the branch `filter-by-mask-refactoring`, from `2d0be577`. `deletion.h` and `deletion.cpp` are now `filterbymask.h` and `filterbymask.cpp`. The defaults for bit streams are [set](#defaults). Modes that did not pay on any platform are [removed](#removed). When the work is done, fold the conclusions into a summary document and remove this plan.
 
 ## Summary
 
@@ -19,7 +19,7 @@ Status: 2026-12-26, in progress on the branch `filter-by-mask-refactoring`, from
 | --- | --- | --- |
 | `StreamCompressKernel`, fused | `FilterByMask` of bit streams (default) | Becomes the one bit-stream kernel |
 | `StreamCompressKernel`, not fused | `gb18030`, `u32u16`, `utf8gen` directly, on fields already compressed | Keep, as an option of the same kernel |
-| `FieldCompressKernel` | `u8u16` directly; `-filter-by-mask-fused=none` | Keep: compressing within fields is an operation of its own |
+| `FieldCompressKernel` | `u8u16` directly | Keep: compressing within fields is an operation of its own |
 | `ElemFilterKernel` | Bytes and wider, one stream (default) | Keep, for one stream: a pack written at any position would cross into the next stream's block |
 | `ByteFilterByMaskKernel` | Bytes and wider, with an offset or unequal counts | Keep, for several streams |
 | `RunFilterKernel` (`run_replace.cpp`) | Focused transforms, bytes only | Reach it through `FilterByMask` as a mode |
@@ -107,9 +107,9 @@ Without a vector popcount, `(m & (m + (m & -m))) == 0` tests for at most one run
 | --- | --- | --- | --- |
 | Skip | Window or block all 0s | None | Exists |
 | Copy | Window all 1s, output aligned | Load and store | Exists |
-| **Shift-copy** | Window (or block) all 1s, output not aligned | One rotation of the block for each stream | `-filter-shift-copy` |
+| **Shift-copy** | Window all 1s, or stretches of 1s in a window with few runs; output not aligned | One rotation of the block for each stream | `-filter-shift-copy` |
 | Unchanged block | Block all 1s in a mixed window | Field movement only | Exists |
-| **Run extraction** | Every field has at most R runs | AND, shift, OR per run and stream, then field movement | `-filter-max-runs` |
+| **Run extraction** | Every field has at most R runs | AND, shift, OR per run and stream, then field movement | Removed |
 | PEXT or move masks | Otherwise | As now, chosen by the IDISA builder | Exists |
 | **Run copy** | Few runs in the whole window | One rotation of the block for each run and stream, with neither extraction nor field movement | `-filter-run-copy` |
 
@@ -472,6 +472,16 @@ The alternative is to merge the first block after the completion lock is taken, 
 
 **What to test:** segments that produce less than a word, so that several share one; `-segment-size=1`; buffers that wrap or expand; and outputs that end exactly on a word or block.
 
+## Removed
+
+After the measurements on AVX-512, AVX2 and NEON, on 2026-12-26. The results of these modes stay in the results files.
+
+- **Run extraction** (`-filter-max-runs`): it added little beside run copy, and the join by words made the general path faster than it.
+- **Shift-copy by block** (`-filter-shift-copy=block`): about 20% more on random masks with 21 streams on NEON; shift-copied parts do the same work only where it can pay.
+- **Two kernels** (`-filter-by-mask-fused=none`) and the extraction of every block (`=stride`).
+- **State in the output, serial** (`-filter-state=output`): a step to the parallel state, which stays.
+- **Unrolled loops over a window** (`-filter-unroll`).
+
 ## Steps
 
 Each step is a separate commit, pushed with the tests passing. A mode is not dropped or made a default on the results of one platform.
@@ -492,7 +502,7 @@ Done: steps 1 to 8, and of step 9 the stride of one block, the benchmark script 
    - find why 4 threads are often slower than 2 on the M3;
    - set the defaults for elements of 8 to 64 bits;
    - extraction is now the larger part of the general path: see whether it can be made faster, on NEON above all;
-   - remove the modes that do not pay, and replace the options by one;
+   - replace the options by one;
    - fold the conclusions into a summary document and remove this plan and the results.
 
 ### Criteria for the final choice

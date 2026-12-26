@@ -68,16 +68,10 @@ filter_modes = [
     ['--filter-shift-copy=window', '--filter-run-copy=8', '--filter-run-recheck=3', '--filter-shift-parts=512'],
     ['--filter-run-copy=1000', '--filter-shift-parts=1', '--filter-window=4096'],
     ['--filter-run-copy=1000', '--filter-shift-parts=1024', '--filter-state=parallel', '--thread-num=4', '-segment-size=4096'],
-    ['--filter-shift-copy=block', '-segment-size=1'],
-    ['--filter-max-runs=1'],
-    ['--filter-max-runs=3', '--filter-shift-copy=block'],
-    ['--filter-max-runs=-1'],
     ['--filter-run-copy=1000'],
-    ['--filter-run-copy=6', '--filter-max-runs=2', '--filter-shift-copy=block', '-segment-size=1'],
-    ['--filter-state=output', '-segment-size=1'],
     ['--filter-state=parallel', '--thread-num=4', '-segment-size=1'],
     ['--filter-state=parallel', '--thread-num=4', '-segment-size=4096'],
-    ['--filter-state=parallel', '--thread-num=4', '-segment-size=4096', '--filter-run-copy=6', '--filter-max-runs=2', '--filter-shift-copy=block'],
+    ['--filter-state=parallel', '--thread-num=4', '-segment-size=4096', '--filter-run-copy=6'],
 ]
 
 failures = 0
@@ -100,6 +94,7 @@ with tempfile.TemporaryDirectory() as tmp:
             expected = {
                 'shiftback': bytes(shifted),
                 'filter': bytes(c for c, b in zip(low, bits) if b),
+                'fields': bytes(c for c, b in zip(low, bits) if b),
                 'bytes': bytes(c for c, b in zip(data, bits) if b),
                 'sets': bytes(c for c, b in zip(low, bits) if b),
                 'pairs': bytes(c for c, b in zip(low, bits) if b),
@@ -112,18 +107,17 @@ with tempfile.TemporaryDirectory() as tmp:
                         # (mvmd_compress of bytes uses PEXT where AVX-512 has no VBMI2: no CPU
                         # has AVX512BW without BMI2)
                         continue
-                    configurations = [('block', []), ('none', [])] if op in ('filter', 'sets') else [('block', [])]
+                    configurations = [[]]
                     if op == 'bytes':
                         if n > 1:  # (the number of streams has no effect)
                             continue
-                        configurations.append(('block', ['--filter-bytes-by-runs']))
-                    if op == 'filter' and name in ('runs', 'sparse'):
-                        configurations.append(('block', ['-segment-size=1']))  # (pending data between segments)
+                        configurations.append(['--filter-bytes-by-runs'])
+                    if op in ('filter', 'fields') and name in ('runs', 'sparse'):
+                        configurations.append(['-segment-size=1'])  # (pending data between segments)
                     if op == 'filter' and n in (1, 21) and features in ([], ['--BlockSize=256'], ['-bmi2']):
-                        configurations += [('block', mode) for mode in filter_modes]
-                    for fused, segment in configurations:
-                        cmd = [program, op, data_file, mask_file, '-n=%d' % n, '--filter-by-mask-fused=' + fused,
-                               '-fw=%d' % fw, '--enable-object-cache=0'] + segment
+                        configurations += filter_modes
+                    for segment in configurations:
+                        cmd = [program, op, data_file, mask_file, '-n=%d' % n, '-fw=%d' % fw, '--enable-object-cache=0'] + segment
                         if features and features[0].startswith('--'):
                             cmd += features
                         elif features:

@@ -24,25 +24,11 @@ using util::floor_log2;
 using namespace llvm;
 using kernel::BitFilterModes;
 
-enum class FusedFilterMode { None, Stride, Block };
-static cl::opt<FusedFilterMode> FilterByMaskFusedOption("filter-by-mask-fused", cl::Hidden, cl::init(FusedFilterMode::Block),
-    cl::desc("FilterByMask of bit streams by one kernel or by FieldCompressKernel and StreamCompressKernel (default: block)"),
-    cl::values(clEnumValN(FusedFilterMode::None, "none", "FieldCompressKernel and StreamCompressKernel"),
-               clEnumValN(FusedFilterMode::Stride, "stride", "one kernel; every block not copied or skipped is extracted"),
-               clEnumValN(FusedFilterMode::Block, "block", "one kernel; a block is extracted only where its mask deletes")),
-    cl::cat(codegen::StreamKernelOptions));
-
 using ShiftCopyMode = BitFilterModes::ShiftCopy;
 static cl::opt<ShiftCopyMode> FilterShiftCopyOption("filter-shift-copy", cl::Hidden, cl::init(ShiftCopyMode::None),
     cl::desc("FilterByMask of bit streams: copying of all-ones parts of the mask by a shift where the output is not aligned (default: window)"),
     cl::values(clEnumValN(ShiftCopyMode::None, "none", "filtered as other parts"),
-               clEnumValN(ShiftCopyMode::Window, "window", "windows of all ones"),
-               clEnumValN(ShiftCopyMode::Block, "block", "windows of all ones, and blocks of all ones in other windows")),
-    cl::cat(codegen::StreamKernelOptions));
-
-static cl::opt<int> FilterMaxRunsOption("filter-max-runs", cl::Hidden, cl::init(0),
-    cl::desc("FilterByMask of bit streams: extract the bits of a block run by run where each 64-bit field of its mask has at most this many runs of 1s "
-             "(default: 0, never; -1: as chosen for the CPU and the number of streams)"),
+               clEnumValN(ShiftCopyMode::Window, "window", "windows of all ones")),
     cl::cat(codegen::StreamKernelOptions));
 
 static cl::opt<unsigned> FilterRunCopyOption("filter-run-copy", cl::Hidden, cl::init(0),
@@ -72,7 +58,6 @@ using FilterStateMode = BitFilterModes::State;
 static cl::opt<FilterStateMode> FilterStateOption("filter-state", cl::Hidden, cl::init(FilterStateMode::Kernel),
     cl::desc("FilterByMask of bit streams: where the items of the last, partly filled output block are kept between segments (default: kernel)"),
     cl::values(clEnumValN(FilterStateMode::Kernel, "kernel", "in the state of the kernel"),
-               clEnumValN(FilterStateMode::Output, "output", "in the output streams, read again by the next segment"),
                clEnumValN(FilterStateMode::Parallel, "parallel", "in the output streams, segments being processed in parallel")),
     cl::cat(codegen::StreamKernelOptions));
 
@@ -90,7 +75,6 @@ static BitFilterModes bitFilterModes(const unsigned blockWidth, const unsigned s
     const bool joinWords = (blockWidth <= 256);
     BitFilterModes modes;
     modes.fuseFieldCompress = !inputsFieldCompressed;
-    modes.checkEachBlock = (FilterByMaskFusedOption == FusedFilterMode::Block);
     // (The modes have been measured with 64-bit fields only.)
     if (fieldWidth == 64) {
         modes.shiftCopy = ShiftCopyMode::Window;
@@ -110,7 +94,6 @@ static BitFilterModes bitFilterModes(const unsigned blockWidth, const unsigned s
     choose(modes.runRecheck, FilterRunRecheckOption);
     choose(modes.shiftParts, FilterShiftPartsOption);
     choose(modes.window, FilterWindowOption);
-    modes.maxRuns = FilterMaxRunsOption;
     modes.state = FilterStateOption;
     // (With parallel segments, where a block is stored depends on the block.)
     choose(modes.join, FilterJoinOption);
@@ -237,22 +220,8 @@ void FilterSelectionsByMask(PipelineBuilder & P, StreamSet * mask,
     if (bitInputs.empty()) return;
     unsigned bitStreams = 0;
     for (StreamSet * const output : bitOutputs) bitStreams += output->getNumElements();
-    const bool fuse = !options.inputsFieldCompressed && (FilterByMaskFusedOption != FusedFilterMode::None);
-    const BitFilterModes modes = bitFilterModes(P.getTypeSystem().getBitBlockWidth(), bitStreams, options.fieldWidth, !fuse);
-    if (fuse || options.inputsFieldCompressed) {
-        P.CreateKernelCall<StreamCompressKernel>(mask, bitInputs, bitOutputs, modes, options.fieldWidth);
-    } else {
-        std::vector<StreamSet *> compressed;
-        for (unsigned i = 0; i < bitInputs.size(); i++) {
-            compressed.push_back(P.CreateStreamSet(bitOutputs[i]->getNumElements()));
-            P.CreateKernelCall<FieldCompressKernel>(Select(mask, {0}), SelectOperationList{bitInputs[i]}, compressed[i], options.fieldWidth);
-        }
-        SelectOperationList compressedInputs;
-        for (StreamSet * const c : compressed) {
-            compressedInputs.push_back(Select(c, streamutils::Range(0, c->getNumElements())));
-        }
-        P.CreateKernelCall<StreamCompressKernel>(mask, compressedInputs, bitOutputs, modes, options.fieldWidth);
-    }
+    const BitFilterModes modes = bitFilterModes(P.getTypeSystem().getBitBlockWidth(), bitStreams, options.fieldWidth, options.inputsFieldCompressed);
+    P.CreateKernelCall<StreamCompressKernel>(mask, bitInputs, bitOutputs, modes, options.fieldWidth);
 }
 
 ElemFilterKernel::ElemFilterKernel(LLVMTypeSystemInterface & ts,
@@ -499,14 +468,13 @@ static unsigned totalStreamCount(const std::vector<StreamSet *> & streamSets) {
 
 static std::string modeSignature(const BitFilterModes & modes) {
     std::string signature;
-    if (modes.fuseFieldCompress) signature += modes.checkEachBlock ? "_fusedb" : "_fused";
-    if (modes.shiftCopy != ShiftCopyMode::None) signature += (modes.shiftCopy == ShiftCopyMode::Block) ? "_scb" : "_scw";
-    if (modes.maxRuns != 0) signature += (modes.maxRuns < 0) ? "_ra" : "_r" + std::to_string(modes.maxRuns);
+    if (modes.fuseFieldCompress) signature += "_fused";
+    if (modes.shiftCopy != ShiftCopyMode::None) signature += "_scw";
     if (modes.runCopy) signature += "_rc" + std::to_string(modes.runCopy);
     if (modes.runRecheck) signature += "_rr" + std::to_string(modes.runRecheck);
     if (modes.shiftParts) signature += "_sp" + std::to_string(modes.shiftParts);
     if (modes.join == FilterJoin::Words) signature += "_jw";
-    if (modes.state != FilterStateMode::Kernel) signature += (modes.state == FilterStateMode::Output) ? "_so" : "_spar";
+    if (modes.state != FilterStateMode::Kernel) signature += "_spar";
     return signature;
 }
 
@@ -573,7 +541,7 @@ StreamCompressKernel::StreamCompressKernel(LLVMTypeSystemInterface & ts
         for (unsigned i = 0; i < mStreamCount; i++) {
             addInternalScalar(ts.getBitBlockType(), "pendingOutputBlock_" + std::to_string(i));
         }
-    } else if (mModes.state == FilterStateMode::Parallel) {
+    } else {
         // Each segment writes only its own output bits (see writeOwnBits).
         addAttribute(Statefree());
     }
@@ -657,79 +625,6 @@ void StreamCompressKernel::writeOwnBits(KernelBuilder & b, Value * const blocks,
     b.CreateCondBr(b.CreateICmpULT(next, to), wordLoop, done);
 
     b.SetInsertPoint(done);
-}
-
-// Whether the i1 vector or mask register value v has any bit set.
-static Value * anyField(KernelBuilder & b, Value * const v) {
-    IntegerType * const ty = b.getIntNTy(cast<FixedVectorType>(v->getType())->getNumElements());
-    return b.CreateICmpNE(b.CreateBitCast(v, ty), ConstantInt::get(ty, 0));
-}
-
-// The selected bits of each field, moved to its low end.
-//
-// Where no field of the mask has more than maxRuns runs of 1s, they are moved run by run: each
-// run by one shift, the same for all streams.  The number of runs in a field m is (t + 1)/2,
-// where t = popcount(m ^ (m << 1)) is the number of its transitions: each run has a start, and
-// an end unless it reaches the high end of the field.
-std::vector<Value *> StreamCompressKernel::extractFields(KernelBuilder & b, const std::vector<Value *> & source, Value * const mask) {
-    const unsigned n = source.size();
-    const unsigned maxRuns = (mModes.maxRuns < 0) ? b.maxRunsForRunExtraction(mFW, n) : mModes.maxRuns;
-    if (maxRuns == 0) return b.simd_pext(mFW, source, mask);
-    const unsigned numFields = b.getBitBlockWidth() / mFW;
-    IntegerType * const fwTy = b.getIntNTy(mFW);
-    Type * const vecTy = b.fwVectorType(mFW);
-    auto splat = [&](uint64_t v) { return b.getSplat(numFields, ConstantInt::get(fwTy, v)); };
-    Constant * const zero = Constant::getNullValue(vecTy);
-
-    Value * const m = b.fwCast(mFW, mask);
-    Value * const transitions = b.fwCast(mFW, b.simd_popcount(mFW, b.CreateXor(m, b.CreateShl(m, splat(1)))));
-    BasicBlock * const byRuns = b.CreateBasicBlock("extractByRuns");
-    BasicBlock * const byPext = b.CreateBasicBlock("extractByPext");
-    BasicBlock * const extracted = b.CreateBasicBlock("fieldsExtracted");
-    b.CreateCondBr(anyField(b, b.CreateICmpUGT(transitions, splat(2 * maxRuns))), byPext, byRuns);
-
-    std::vector<PHINode *> result(n);
-    b.SetInsertPoint(extracted);
-    for (unsigned i = 0; i < n; i++) {
-        result[i] = b.CreatePHI(vecTy, maxRuns + 1);
-    }
-
-    b.SetInsertPoint(byPext);
-    const std::vector<Value *> fields = b.simd_pext(mFW, source, mask);
-    for (unsigned i = 0; i < n; i++) {
-        result[i]->addIncoming(b.fwCast(mFW, fields[i]), b.GetInsertBlock());
-    }
-    b.CreateBr(extracted);
-
-    b.SetInsertPoint(byRuns);
-    std::vector<Value *> moved(n, zero);
-    Value * remaining = m;
-    Value * const deleted = b.CreateNot(m);
-    for (unsigned r = 1; ; r++) {
-        // The lowest run of each field: adding its lowest bit carries past its end.
-        Value * const start = b.CreateAnd(remaining, b.CreateSub(zero, remaining));
-        Value * const sum = b.CreateAdd(remaining, start);
-        Value * const run = b.CreateAnd(remaining, b.CreateNot(sum));
-        remaining = b.CreateAnd(remaining, sum);
-        // It moves by the number of 0s below it.  (A field without a run moves nothing, but the
-        // shift must be less than the field width.)
-        Value * const below = b.CreateAnd(deleted, b.CreateSub(start, splat(1)));
-        Value * const shift = b.CreateAnd(b.fwCast(mFW, b.simd_popcount(mFW, below)), splat(mFW - 1));
-        for (unsigned i = 0; i < n; i++) {
-            Value * const bits = b.CreateLShr(b.CreateAnd(b.fwCast(mFW, source[i]), run), shift);
-            moved[i] = (r == 1) ? bits : b.CreateOr(moved[i], bits);
-            result[i]->addIncoming(moved[i], b.GetInsertBlock());
-        }
-        if (r == maxRuns) {
-            b.CreateBr(extracted);
-            break;
-        }
-        BasicBlock * const nextRun = b.CreateBasicBlock("extractNextRun", byPext);
-        b.CreateCondBr(anyField(b, b.CreateICmpNE(remaining, zero)), nextRun, extracted);
-        b.SetInsertPoint(nextRun);
-    }
-    b.SetInsertPoint(extracted);
-    return std::vector<Value *>(result.begin(), result.end());
 }
 
 // A block shifted left by offset bits: for a block rotated left by the offset, the bits from
@@ -1135,35 +1030,25 @@ std::vector<Value *> StreamCompressKernel::joinFields(KernelBuilder & b, Value *
 
     if (mModes.fuseFieldCompress) {
         //  the selected bits of each field, moved to its low end (as FieldCompressKernel does)
-        BasicBlock * extractBlock = nullptr;
-        BasicBlock * extractDone = nullptr;
-        BasicBlock * unchanged = nullptr;
-        const bool checkEachBlock = mModes.checkEachBlock && (mModes.shiftCopy != ShiftCopyMode::Block);
-        if (checkEachBlock) {
-            // (a block with nothing to delete is taken as it is, as FieldCompressKernel's fast path)
-            extractBlock = b.CreateBasicBlock("extractBlock");
-            extractDone = b.CreateBasicBlock("extractDone");
-            unchanged = b.GetInsertBlock();
-            b.CreateCondBr(b.bitblock_any(b.simd_not(mask)), extractBlock, extractDone);
-            b.SetInsertPoint(extractBlock);
-        }
+        // (a block with nothing to delete is taken as it is, as FieldCompressKernel's fast path)
+        BasicBlock * const extractBlock = b.CreateBasicBlock("extractBlock");
+        BasicBlock * const extractDone = b.CreateBasicBlock("extractDone");
+        BasicBlock * const unchanged = b.GetInsertBlock();
+        b.CreateCondBr(b.bitblock_any(b.simd_not(mask)), extractBlock, extractDone);
+        b.SetInsertPoint(extractBlock);
         // (together, so that the mask's own work is done once: idisa_builder.cpp)
-        std::vector<Value *> extracted = extractFields(b, sourceBlock, mask);
-        if (checkEachBlock) {
-            for (unsigned i = 0; i < mStreamCount; i++) {
-                extracted[i] = b.CreateBitCast(extracted[i], sourceBlock[i]->getType());
-            }
-            BasicBlock * const extractEnd = b.GetInsertBlock();
-            b.CreateBr(extractDone);
-            b.SetInsertPoint(extractDone);
-            for (unsigned i = 0; i < mStreamCount; i++) {
-                PHINode * const phi = b.CreatePHI(sourceBlock[i]->getType(), 2);
-                phi->addIncoming(sourceBlock[i], unchanged);
-                phi->addIncoming(extracted[i], extractEnd);
-                sourceBlock[i] = phi;
-            }
-        } else {
-            sourceBlock = extracted;
+        std::vector<Value *> extracted = b.simd_pext(mFW, sourceBlock, mask);
+        for (unsigned i = 0; i < mStreamCount; i++) {
+            extracted[i] = b.CreateBitCast(extracted[i], sourceBlock[i]->getType());
+        }
+        BasicBlock * const extractEnd = b.GetInsertBlock();
+        b.CreateBr(extractDone);
+        b.SetInsertPoint(extractDone);
+        for (unsigned i = 0; i < mStreamCount; i++) {
+            PHINode * const phi = b.CreatePHI(sourceBlock[i]->getType(), 2);
+            phi->addIncoming(sourceBlock[i], unchanged);
+            phi->addIncoming(extracted[i], extractEnd);
+            sourceBlock[i] = phi;
         }
     }
     // Now separate the bits of each field into ones that go into the current field
@@ -1230,22 +1115,6 @@ std::vector<Value *> StreamCompressKernel::filterBlock(KernelBuilder & b, Value 
     b.CreateLikelyCondBr(b.bitblock_any(mask), selected, blockDone);
     b.SetInsertPoint(selected);
     const std::vector<Value *> source = streamutils::loadInputSelectionsBlock(b, mSources, inputOffset);
-    if (mModes.shiftCopy == ShiftCopyMode::Block) {
-        BasicBlock * const shiftBlock = b.CreateBasicBlock("shiftBlock", blockDone);
-        BasicBlock * const joinBlock = b.CreateBasicBlock("joinBlock", blockDone);
-        b.CreateCondBr(b.bitblock_any(b.simd_not(mask)), joinBlock, shiftBlock);
-        b.SetInsertPoint(shiftBlock);
-        const BlockRotation rotation(b, mFW, state[PendingItems]);
-        std::vector<Value *> next{b.CreateAdd(state[OutputOffset], b.getSize(1)), state[PendingItems]};
-        for (unsigned i = 0; i < mStreamCount; i++) {
-            const auto parts = rotation.split(b, source[i]);
-            storeOutputBlock(b, i, state[OutputOffset], b.simd_or(state[PendingData + i], parts.first));
-            next.push_back(b.bitCast(parts.second));
-        }
-        results.emplace_back(b.GetInsertBlock(), next);
-        b.CreateBr(blockDone);
-        b.SetInsertPoint(joinBlock);
-    }
     const std::vector<Value *> joined = joinFields(b, mask, source, state);
     results.emplace_back(b.GetInsertBlock(), joined);
     b.CreateBr(blockDone);
@@ -1401,7 +1270,7 @@ std::vector<Value *> StreamCompressKernel::filterWords(KernelBuilder & b, Value 
         return ifNonZero(b.bitblock_any(mask), prior, [&](std::vector<Value *> words) {
             if (!fromInput) {
                 std::vector<Value *> source = streamutils::loadInputSelectionsBlock(b, mSources, inputOffset);
-                if (mModes.fuseFieldCompress && !scalarPext) source = extractFields(b, source, mask);
+                if (mModes.fuseFieldCompress && !scalarPext) source = b.simd_pext(mFW, source, mask);
                 for (unsigned i = 0; i < mStreamCount; i++) {
                     b.CreateBlockAlignedStore(b.bitCast(source[i]), b.CreateGEP(blockTy, copies, b.getSize(i)));
                 }
@@ -1461,13 +1330,6 @@ void StreamCompressKernel::initialize(KernelBuilder & b) {
     if (mModes.state == FilterStateMode::Kernel) {
         for (unsigned i = 0; i < mStreamCount; i++) {
             pendingData[i] = b.getScalarField("pendingOutputBlock_" + std::to_string(i));
-        }
-    } else if (mModes.state == FilterStateMode::Output) {
-        // (The pipeline does not clear the output beyond the items produced when it reuses a buffer.)
-        Value * const produced = b.CreateNot(b.bitblock_mask_from(pendingItemCount));
-        for (unsigned i = 0; i < mStreamCount; i++) {
-            Value * const block = b.CreateBlockAlignedLoad(b.getBitBlockType(), outputBlockPtr(b, i, ZERO));
-            pendingData[i] = b.bitCast(b.simd_and(block, produced));
         }
     } else {
         // They are left to their own segments (writeOwnBits).
@@ -1549,8 +1411,8 @@ void StreamCompressKernel::strideLogic(KernelBuilder & b, Value * const priorBlo
             b.CreateCondBr(b.CreateIsNull(loopVarPhi.back()), countWindow, uncountedWindow);
             b.SetInsertPoint(countWindow);
         }
-        // The number of runs of 1s within the blocks.  (Not within the fields, as in extractFields:
-        // a long run would count once in each.)
+        // The number of runs of 1s within the blocks.  (Not within the fields: a long
+        // run would count once in each.)
         // For shift-copied parts, also whether there may be a long enough stretch of blocks of all
         // 1s: whether some field is all 1s in two blocks in a row, or a block is, if one is enough.
         Constant * const zeroes = Constant::getNullValue(vecTy);
@@ -1636,10 +1498,8 @@ void StreamCompressKernel::finalize(KernelBuilder & b, std::vector<Value *> & fi
         b.SetInsertPoint(segmentExit);
         return;
     }
-    if (mModes.state == FilterStateMode::Kernel) {
-        for (unsigned i = 0; i < mStreamCount; i++) {
-            b.setScalarField("pendingOutputBlock_" + std::to_string(i), pendingData[i]);
-        }
+    for (unsigned i = 0; i < mStreamCount; i++) {
+        b.setScalarField("pendingOutputBlock_" + std::to_string(i), pendingData[i]);
     }
     // It's possible that we'll perfectly fill the last block of data on the
     // last iteration of the loop. If we arbritarily write the pending data,

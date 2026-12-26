@@ -590,3 +590,137 @@ only, and "many" the default for 8 streams and more, both with the join by words
 | lines, 1 in 100 kept | 0.30 | 0.30 | 0.29 | 2.56 |
 | strings, 1 in 40 deleted | 6.55 | 6.59 | 9.52 | 2.56 |
 | strings, 1 in 400 deleted | 6.51 | 4.79 | 4.76 | 2.55 |
+
+## One stream of elements of 8 to 64 bits
+
+Written on 2026-12-26 at `d14103558`, with `--size 2000000 --widths 8,16,32,64`.  The reference took
+2.25 to 2.58 in every row.
+
+### NEON, i8: timer ticks per 512 positions
+
+| Mask | current | current (again) | by packs | copy blocks | by runs | reference |
+|---|---|---|---|---|---|---|
+| random, half 1s | 1.37 | 1.36 | 1.09 | 1.38 | 32.43 | 2.27 |
+| 1 in 3 kept | 1.32 | 1.32 | 1.08 | 1.32 | 17.04 | 2.26 |
+| runs, mean 8 | 1.72 | 1.74 | 1.09 | 1.76 | 12.32 | 2.26 |
+| runs, mean 32 | 1.60 | 1.62 | 1.08 | 1.62 | 4.69 | 2.26 |
+| runs, mean 128 | 1.42 | 1.41 | 1.07 | 1.31 | 1.27 | 2.25 |
+| runs, mean 512 | 1.07 | 1.08 | 1.10 | 0.62 | 0.50 | 2.27 |
+| runs, mean 4096 | 0.72 | 0.72 | 1.10 | 0.21 | 0.32 | 2.27 |
+| 1 in 100 deleted | 1.37 | 1.39 | 1.11 | 1.38 | 2.66 | 2.26 |
+| 1 in 1000 deleted | 1.42 | 1.42 | 1.13 | 0.47 | 0.63 | 2.27 |
+| 1 in 10000 deleted | 1.37 | 1.37 | 1.06 | 0.33 | 0.48 | 2.27 |
+| 1 in 100 kept | 0.78 | 0.79 | 0.98 | 0.80 | 1.29 | 2.26 |
+| 1 in 1000 kept | 0.16 | 0.16 | 0.95 | 0.16 | 0.26 | 2.27 |
+| lines, 1 in 10 kept | 0.57 | 0.57 | 1.08 | 0.56 | 0.52 | 2.36 |
+| UTF-8, French | 1.41 | 1.39 | 1.10 | 1.39 | 8.27 | 2.33 |
+| UTF-8, Greek | 1.33 | 1.33 | 1.08 | 1.34 | 35.03 | 2.28 |
+| UTF-8, Chinese | 1.30 | 1.33 | 1.08 | 1.32 | 24.88 | 2.38 |
+| errors, 3 in all | 1.29 | 1.29 | 1.04 | 0.31 | 0.46 | 2.38 |
+| lines, 1 in 100 kept | 0.12 | 0.11 | 0.97 | 0.11 | 0.21 | 2.45 |
+| strings, 1 in 40 deleted | 1.48 | 1.46 | 1.18 | 1.52 | 6.70 | 2.41 |
+| strings, 1 in 400 deleted | 1.50 | 1.48 | 1.13 | 0.82 | 0.99 | 2.57 |
+
+| Difference from current | Mean of the masks | Most added | Most saved |
+|---|---|---|---|
+| current (again) | -0.00 | +0.03 (UTF-8, Chinese) | -0.02 (UTF-8, French) |
+| by packs | -0.09 | +0.84 (lines, 1 in 100 kept) | -0.63 (runs, mean 8) |
+| copy blocks | -0.23 | +0.04 (runs, mean 8) | -1.04 (1 in 10000 deleted) |
+| by runs | +6.38 | +33.70 (UTF-8, Greek) | -0.89 (1 in 10000 deleted) |
+
+### NEON, i16: timer ticks per 512 positions
+
+| Mask | current | current (again) | by packs | copy blocks | reference |
+|---|---|---|---|---|---|
+| random, half 1s | 1.55 | 1.55 | 0.89 | 1.54 | 2.56 |
+| 1 in 3 kept | 1.43 | 1.45 | 0.79 | 1.40 | 2.55 |
+| runs, mean 8 | 1.87 | 1.86 | 0.89 | 1.85 | 2.57 |
+| runs, mean 32 | 1.71 | 1.72 | 0.88 | 1.72 | 2.56 |
+| runs, mean 128 | 1.54 | 1.56 | 0.89 | 1.49 | 2.57 |
+| runs, mean 512 | 1.18 | 1.18 | 0.95 | 0.82 | 2.54 |
+| runs, mean 4096 | 0.75 | 0.75 | 0.92 | 0.44 | 2.58 |
+| 1 in 100 deleted | 1.32 | 1.35 | 0.85 | 1.33 | 2.55 |
+| 1 in 1000 deleted | 1.45 | 1.46 | 0.89 | 0.70 | 2.56 |
+| 1 in 10000 deleted | 1.23 | 1.22 | 0.87 | 0.65 | 2.55 |
+| 1 in 100 kept | 0.88 | 0.89 | 0.76 | 0.90 | 2.57 |
+| 1 in 1000 kept | 0.17 | 0.17 | 0.72 | 0.17 | 2.56 |
+| lines, 1 in 10 kept | 0.61 | 0.62 | 0.80 | 0.62 | 2.57 |
+| UTF-8, French | 1.46 | 1.44 | 0.86 | 1.43 | 2.54 |
+| UTF-8, Greek | 1.50 | 1.50 | 0.88 | 1.51 | 2.57 |
+| UTF-8, Chinese | 1.42 | 1.42 | 0.79 | 1.42 | 2.55 |
+| errors, 3 in all | 1.18 | 1.16 | 0.84 | 0.62 | 2.57 |
+| lines, 1 in 100 kept | 0.12 | 0.12 | 0.74 | 0.13 | 2.56 |
+| strings, 1 in 40 deleted | 1.46 | 1.49 | 0.88 | 1.45 | 2.56 |
+| strings, 1 in 400 deleted | 1.39 | 1.40 | 0.91 | 0.91 | 2.57 |
+
+| Difference from current | Mean of the masks | Most added | Most saved |
+|---|---|---|---|
+| current (again) | +0.00 | +0.03 (strings, 1 in 40 deleted) | -0.02 (UTF-8, French) |
+| by packs | -0.36 | +0.62 (lines, 1 in 100 kept) | -0.98 (runs, mean 8) |
+| copy blocks | -0.16 | +0.02 (1 in 100 kept) | -0.75 (1 in 1000 deleted) |
+
+### NEON, i32: timer ticks per 512 positions
+
+| Mask | current | current (again) | by packs | copy blocks | small packs | small packs+copy | reference |
+|---|---|---|---|---|---|---|---|
+| random, half 1s | 2.26 | 2.26 | 2.25 | 2.26 | 2.36 | 2.38 | 2.57 |
+| 1 in 3 kept | 2.24 | 2.26 | 2.26 | 2.27 | 2.25 | 2.29 | 2.57 |
+| runs, mean 8 | 2.30 | 2.30 | 2.30 | 2.30 | 2.49 | 2.51 | 2.56 |
+| runs, mean 32 | 2.31 | 2.31 | 2.30 | 2.30 | 2.18 | 2.18 | 2.57 |
+| runs, mean 128 | 2.36 | 2.36 | 2.36 | 2.35 | 1.98 | 1.80 | 2.57 |
+| runs, mean 512 | 2.49 | 2.50 | 2.49 | 2.50 | 1.60 | 1.11 | 2.57 |
+| runs, mean 4096 | 2.31 | 2.32 | 2.31 | 2.34 | 1.14 | 0.76 | 2.56 |
+| 1 in 100 deleted | 2.25 | 2.26 | 2.26 | 2.27 | 2.06 | 2.06 | 2.56 |
+| 1 in 1000 deleted | 2.58 | 2.55 | 2.55 | 2.59 | 2.47 | 1.47 | 2.58 |
+| 1 in 10000 deleted | 2.32 | 2.35 | 2.34 | 2.31 | 2.17 | 1.42 | 2.57 |
+| 1 in 100 kept | 2.27 | 2.28 | 2.29 | 2.28 | 0.94 | 0.95 | 2.57 |
+| 1 in 1000 kept | 2.10 | 2.09 | 2.10 | 2.10 | 0.18 | 0.18 | 2.56 |
+| lines, 1 in 10 kept | 2.32 | 2.32 | 2.33 | 2.33 | 0.70 | 0.68 | 2.53 |
+| UTF-8, French | 2.21 | 2.20 | 2.21 | 2.20 | 2.06 | 2.10 | 2.57 |
+| UTF-8, Greek | 2.26 | 2.27 | 2.25 | 2.26 | 2.26 | 2.31 | 2.56 |
+| UTF-8, Chinese | 2.24 | 2.23 | 2.23 | 2.22 | 2.25 | 2.29 | 2.56 |
+| errors, 3 in all | 2.26 | 2.30 | 2.29 | 2.30 | 2.09 | 1.38 | 2.55 |
+| lines, 1 in 100 kept | 2.15 | 2.14 | 2.15 | 2.15 | 0.14 | 0.14 | 2.55 |
+| strings, 1 in 40 deleted | 2.20 | 2.21 | 2.20 | 2.19 | 2.07 | 2.07 | 2.56 |
+| strings, 1 in 400 deleted | 2.54 | 2.55 | 2.54 | 2.56 | 2.41 | 1.61 | 2.57 |
+
+| Difference from current | Mean of the masks | Most added | Most saved |
+|---|---|---|---|
+| current (again) | +0.00 | +0.04 (errors, 3 in all) | -0.03 (1 in 1000 deleted) |
+| by packs | +0.00 | +0.03 (errors, 3 in all) | -0.03 (1 in 1000 deleted) |
+| copy blocks | +0.00 | +0.04 (errors, 3 in all) | -0.02 (UTF-8, Chinese) |
+| small packs | -0.51 | +0.19 (runs, mean 8) | -2.01 (lines, 1 in 100 kept) |
+| small packs+copy | -0.71 | +0.21 (runs, mean 8) | -2.01 (lines, 1 in 100 kept) |
+
+### NEON, i64: timer ticks per 512 positions
+
+| Mask | current | current (again) | by packs | copy blocks | small packs | small packs+copy | reference |
+|---|---|---|---|---|---|---|---|
+| random, half 1s | 4.53 | 4.52 | 4.53 | 4.52 | 3.78 | 3.80 | 2.57 |
+| 1 in 3 kept | 4.46 | 4.44 | 4.45 | 4.43 | 3.54 | 3.59 | 2.55 |
+| runs, mean 8 | 4.58 | 4.57 | 4.56 | 4.58 | 3.57 | 3.57 | 2.56 |
+| runs, mean 32 | 4.53 | 4.55 | 4.53 | 4.54 | 2.98 | 2.96 | 2.57 |
+| runs, mean 128 | 4.85 | 4.83 | 4.86 | 4.84 | 2.83 | 2.49 | 2.56 |
+| runs, mean 512 | 4.90 | 4.91 | 4.90 | 4.90 | 2.41 | 1.80 | 2.57 |
+| runs, mean 4096 | 4.38 | 4.39 | 4.38 | 4.38 | 1.76 | 1.36 | 2.55 |
+| 1 in 100 deleted | 4.63 | 4.61 | 4.62 | 4.62 | 3.73 | 3.43 | 2.56 |
+| 1 in 1000 deleted | 4.49 | 4.46 | 4.46 | 4.47 | 3.63 | 2.61 | 2.57 |
+| 1 in 10000 deleted | 4.19 | 4.12 | 4.15 | 4.15 | 3.19 | 2.52 | 2.57 |
+| 1 in 100 kept | 4.48 | 4.50 | 4.49 | 4.52 | 1.04 | 1.04 | 2.55 |
+| 1 in 1000 kept | 4.10 | 4.11 | 4.10 | 4.12 | 0.20 | 0.21 | 2.56 |
+| lines, 1 in 10 kept | 4.41 | 4.41 | 4.42 | 4.43 | 0.84 | 0.85 | 2.57 |
+| UTF-8, French | 4.50 | 4.47 | 4.49 | 4.52 | 3.69 | 3.68 | 2.57 |
+| UTF-8, Greek | 4.29 | 4.26 | 4.23 | 4.28 | 3.51 | 3.53 | 2.56 |
+| UTF-8, Chinese | 4.40 | 4.40 | 4.40 | 4.41 | 3.57 | 3.60 | 2.57 |
+| errors, 3 in all | 4.11 | 4.08 | 4.10 | 4.08 | 3.12 | 2.50 | 2.57 |
+| lines, 1 in 100 kept | 4.21 | 4.23 | 4.24 | 4.24 | 0.17 | 0.17 | 2.57 |
+| strings, 1 in 40 deleted | 4.47 | 4.50 | 4.50 | 4.49 | 3.65 | 3.61 | 2.56 |
+| strings, 1 in 400 deleted | 4.80 | 4.80 | 4.72 | 4.69 | 3.96 | 2.82 | 2.57 |
+
+| Difference from current | Mean of the masks | Most added | Most saved |
+|---|---|---|---|
+| current (again) | -0.01 | +0.03 (strings, 1 in 40 deleted) | -0.06 (1 in 10000 deleted) |
+| by packs | -0.01 | +0.03 (strings, 1 in 40 deleted) | -0.07 (strings, 1 in 400 deleted) |
+| copy blocks | -0.01 | +0.04 (1 in 100 kept) | -0.11 (strings, 1 in 400 deleted) |
+| small packs | -1.71 | -0.75 (random, half 1s) | -4.04 (lines, 1 in 100 kept) |
+| small packs+copy | -1.96 | -0.73 (random, half 1s) | -4.04 (lines, 1 in 100 kept) |

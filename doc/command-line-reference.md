@@ -1693,11 +1693,6 @@ These options choose among implementations of the stream utility kernels.
 ```text
   --ElemFilter                     - Use ElemFilter in place of byte filter by mask
   --ElemSpread                     - Use ElemSpreadKernel in place of byte spread by mask
-  --filter-by-mask-fused=<value>   - FilterByMask of bit streams by one kernel or by
-                                     FieldCompressKernel and StreamCompressKernel (default: block)
-    =none                          -   FieldCompressKernel and StreamCompressKernel
-    =stride                        -   one kernel; every block not copied or skipped is extracted
-    =block                         -   one kernel; a block is extracted only where its mask deletes
   --filter-bytes-by-runs           - FilterByMask of a byte stream by RunFilterKernel, which copies
                                      whole runs of bytes
   --filter-elem-copy               - FilterByMask of a stream of bytes or wider elements: copy the
@@ -1711,10 +1706,6 @@ These options choose among implementations of the stream utility kernels.
                                      bits, otherwise vector)
     =vector                        -   a block at a time, by moves of fields
     =words                         -   a 64-bit word at a time, appended to the output
-  --filter-max-runs=<int>          - FilterByMask of bit streams: extract the bits of a block run by
-                                     run where each 64-bit field of its mask has at most this many
-                                     runs of 1s (default: 0, never; -1: as chosen for the CPU and
-                                     the number of streams)
   --filter-run-copy=<uint>         - FilterByMask of bit streams: copy the runs of 1s one by one in
                                      windows with at most this many runs in 512 positions (0: never;
                                      default: 0 with fewer than 8 streams, otherwise 4, or 8 on
@@ -1727,7 +1718,6 @@ These options choose among implementations of the stream utility kernels.
                                      window)
     =none                          -   filtered as other parts
     =window                        -   windows of all ones
-    =block                         -   windows of all ones, and blocks of all ones in other windows
   --filter-shift-parts=<uint>      - FilterByMask of bit streams, with filter-run-copy: in windows
                                      with few runs, copy stretches of blocks of all ones of at least
                                      this many positions by a shift (0: never; default: 512)
@@ -1735,7 +1725,6 @@ These options choose among implementations of the stream utility kernels.
                                      partly filled output block are kept between segments (default:
                                      kernel)
     =kernel                        -   in the state of the kernel
-    =output                        -   in the output streams, read again by the next segment
     =parallel                      -   in the output streams, segments being processed in parallel
   --filter-window=<uint>           - FilterByMask of bit streams: the number of mask positions for
                                      which a mode is chosen, 512, 1024, 2048 or 4096; at least a

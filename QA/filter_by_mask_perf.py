@@ -12,6 +12,9 @@
 #  ARM is a timer much slower than the CPU clock (24 MHz on an Apple M3), so there the
 #  figures are ticks of it, with two decimals.  "current" is timed twice: the
 #  difference is noise.  Run it on a machine with nothing else running.
+#  "reference" is one fixed case, timed again with every row: where it differs from row to
+#  row the machine ran at another speed (other work, efficiency cores, a lower clock), and
+#  such rows cannot be compared with others.
 #  Every output is compared with that of the current mode.
 
 import argparse
@@ -156,20 +159,28 @@ def cycles(report):
     return total / (N / 512)
 
 
-def table(op, modes, options, masks, data):
-    print('| Mask | ' + ' | '.join(modes) + ' |')
-    print('|---|' + '---|' * len(modes))
+references = []
+
+
+def table(op, modes, options, masks, data, reference):
+    print('| Mask | ' + ' | '.join(modes) + ' | reference |')
+    print('|---|' + '---|' * (len(modes) + 1))
     for name, mask in masks:
         times = {m: [] for m in modes}
         expected = None
+        reference_times = []
         for _ in range(args.repeat):
+            _, report, _ = run('filter', data, reference, ['-n=8', '-EnableCycleCounter', '--thread-num=1'])
+            reference_times.append(cycles(report))
             for mode, mode_options in modes.items():
                 digest, report, _ = run(op, data, mask, options + mode_options + ['-EnableCycleCounter', '--thread-num=1'])
                 expected = expected or digest
                 if digest != expected:
                     sys.exit('the output of mode %s differs: %s' % (mode, name))
                 times[mode].append(cycles(report))
-        print('| %s | ' % name + ' | '.join(FIGURE % statistics.median(times[m]) for m in modes) + ' |', flush=True)
+        references.append(statistics.median(reference_times))
+        print('| %s | ' % name + ' | '.join(FIGURE % statistics.median(times[m]) for m in modes)
+              + ' | ' + FIGURE % references[-1] + ' |', flush=True)
     print()
 
 
@@ -186,6 +197,9 @@ with tempfile.TemporaryDirectory() as tmp:
         with open(path, 'wb') as f:
             f.write(make())
         masks.append((name, path))
+    reference = os.path.join(tmp, 'reference')  # (a random mask)
+    with open(reference, 'wb') as f:
+        f.write(random.Random(2).randbytes(N))
     streams = [int(n) for n in args.streams.split(',')]
     print('# FilterByMask modes on %s, %s CPUs\n' % (platform.processor() or platform.machine(), os.cpu_count()))
     for features, options in chosen(feature_sets(), args.platforms).items():
@@ -212,7 +226,14 @@ with tempfile.TemporaryDirectory() as tmp:
             continue
         for n in streams:
             print('## %s, %d bit streams: %s per 512 positions\n' % (features, n, UNIT))
-            table('filter', chosen(MODES, args.modes), options + ['-n=%d' % n], masks, data)
+            table('filter', chosen(MODES, args.modes), options + ['-n=%d' % n], masks, data, reference)
         if not args.modes:
             print('## %s, bytes: %s per 512 positions\n' % (features, UNIT))
-            table('bytes', BYTE_MODES, options, masks, data)
+            table('bytes', BYTE_MODES, options, masks, data, reference)
+    if references:
+        slow = sum(r > 1.15 * min(references) for r in references)
+        if slow:
+            print('**The machine was not steady:** the reference took over 15%% longer than its fastest in %d of %d rows (%s to %s).'
+                  % (slow, len(references), FIGURE % min(references), FIGURE % max(references)))
+        else:
+            print('The machine was steady: the reference took %s to %s in every row.' % (FIGURE % min(references), FIGURE % max(references)))

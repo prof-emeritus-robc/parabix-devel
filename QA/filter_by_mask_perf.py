@@ -41,22 +41,34 @@ ARM = platform.machine() in ('arm64', 'aarch64')
 UNIT = 'timer ticks' if ARM else 'cycles'
 FIGURE = '%.2f' if ARM else '%.0f'
 
+# The limit of runs in 512 positions for run copy.
+RUNS = 8 if ARM else 4
+CANDIDATE = ['--filter-shift-copy=window', '--filter-run-copy=%d' % RUNS]
+
 MODES = {
     'current': [],
     'current (again)': [],
-    'shift stride': ['--filter-shift-copy=stride'],
+    'shift window': ['--filter-shift-copy=window'],
     'shift block': ['--filter-shift-copy=block'],
     'runs 1': ['--filter-max-runs=1'],
     'runs 2': ['--filter-max-runs=2'],
     'runs 3': ['--filter-max-runs=3'],
+    # (at most so many runs in 512 positions)
+    'copy 2': ['--filter-run-copy=2'],
     'copy 4': ['--filter-run-copy=4'],
     'copy 8': ['--filter-run-copy=8'],
-    'copy 16': ['--filter-run-copy=16'],
-    'all': ['--filter-run-copy=8', '--filter-max-runs=2', '--filter-shift-copy=block'],
-    # The candidates for the default: shift-copy by stride, which is cheap to test for,
-    # before run copy, and run extraction with the limits of the CPU for the other strides.
-    'stride+copy': ['--filter-shift-copy=stride', '--filter-run-copy=8'],
-    'stride+copy+runs': ['--filter-shift-copy=stride', '--filter-run-copy=8', '--filter-max-runs=-1'],
+    'all': ['--filter-run-copy=%d' % RUNS, '--filter-max-runs=2', '--filter-shift-copy=block'],
+    # The candidates for the default: shift-copy by window, which is cheap to test for,
+    # before run copy, and run extraction with the limits of the CPU for the other windows.
+    'window+copy': CANDIDATE,
+    'window+copy+runs': CANDIDATE + ['--filter-max-runs=-1'],
+    # The number of windows whose runs are not counted, after one with too many.
+    'recheck 3': CANDIDATE + ['--filter-run-recheck=3'],
+    'recheck 7': CANDIDATE + ['--filter-run-recheck=7'],
+    # The size of the window for which a mode is chosen (otherwise 2048 positions).
+    'window 512': CANDIDATE + ['--filter-run-recheck=3', '--filter-window=512'],
+    'window 1024': CANDIDATE + ['--filter-run-recheck=3', '--filter-window=1024'],
+    'window 4096': CANDIDATE + ['--filter-run-recheck=3', '--filter-window=4096'],
     'state output': ['--filter-state=output'],
     'state parallel': ['--filter-state=parallel'],
 }

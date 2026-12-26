@@ -1696,7 +1696,7 @@ These options choose among implementations of the stream utility kernels.
   --filter-by-mask-fused=<value>   - FilterByMask of bit streams by one kernel or by
                                      FieldCompressKernel and StreamCompressKernel (default: block)
     =none                          -   FieldCompressKernel and StreamCompressKernel
-    =stride                        -   one kernel; every block of a stride not copied is extracted
+    =stride                        -   one kernel; every block not copied or skipped is extracted
     =block                         -   one kernel; a block is extracted only where its mask deletes
   --filter-bytes-by-runs           - FilterByMask of a byte stream by RunFilterKernel, which copies
                                      whole runs of bytes
@@ -1705,18 +1705,25 @@ These options choose among implementations of the stream utility kernels.
                                      runs of 1s (default: 0, never; -1: as chosen for the CPU and
                                      the number of streams)
   --filter-run-copy=<uint>         - FilterByMask of bit streams: copy the runs of 1s one by one in
-                                     strides with at most this many runs (default: 0, never)
+                                     windows with at most this many runs in 512 positions (default:
+                                     0, never)
+  --filter-run-recheck=<uint>      - FilterByMask of bit streams, with filter-run-copy: after a
+                                     window with too many runs to copy them one by one, do not count
+                                     the runs of this many windows (default: 0)
   --filter-shift-copy=<value>      - FilterByMask of bit streams: copying of all-ones parts of the
                                      mask by a shift where the output is not aligned (default: none)
-    =none                          -   filtered as other strides
-    =stride                        -   strides of all ones
-    =block                         -   strides of all ones, and blocks of all ones in other strides
+    =none                          -   filtered as other parts
+    =window                        -   windows of all ones
+    =block                         -   windows of all ones, and blocks of all ones in other windows
   --filter-state=<value>           - FilterByMask of bit streams: where the items of the last,
                                      partly filled output block are kept between segments (default:
                                      kernel)
     =kernel                        -   in the state of the kernel
     =output                        -   in the output streams, read again by the next segment
     =parallel                      -   in the output streams, segments being processed in parallel
+  --filter-window=<uint>           - FilterByMask of bit streams: the number of mask positions for
+                                     which a mode is chosen, 512, 1024, 2048 (default) or 4096; at
+                                     least a block
   --masked-block-skip              - Compute the streams of the kernels with a mask (class and
                                      property kernels) within an If on the mask, skipping the blocks
                                      without mask bits (default on)

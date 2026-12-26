@@ -1,6 +1,6 @@
 # Plan: one FilterByMask interface with modes chosen from the mask
 
-Status: 2026-12-25, in progress on the branch `filter-by-mask-refactoring`, from `2d0be577`. `deletion.h` and `deletion.cpp` are now `filterbymask.h` and `filterbymask.cpp`. Every mode stays selectable until it has been measured on AVX-512, AVX2 and NEON; no default changes before that. When the work is done, fold the conclusions into a summary document and remove this plan.
+Status: 2026-12-26, in progress on the branch `filter-by-mask-refactoring`, from `2d0be577`. `deletion.h` and `deletion.cpp` are now `filterbymask.h` and `filterbymask.cpp`. Every mode stays selectable until it has been measured on AVX-512, AVX2 and NEON; no default changes before that. When the work is done, fold the conclusions into a summary document and remove this plan.
 
 ## Summary
 
@@ -105,15 +105,54 @@ Without a vector popcount, `(m & (m + (m & -m))) == 0` tests for at most one run
 
 | Mode | Chosen when | Work | Status |
 | --- | --- | --- | --- |
-| Skip | Stride all 0s | None | Exists |
-| Copy | Stride all 1s, output aligned | Load and store | Exists |
-| **Shift-copy** | Stride (or block) all 1s, output not aligned | One rotation of the block for each stream | `-filter-shift-copy` |
-| Unchanged block | Block all 1s in a mixed stride | Field movement only | Exists |
+| Skip | Window or block all 0s | None | Exists |
+| Copy | Window all 1s, output aligned | Load and store | Exists |
+| **Shift-copy** | Window (or block) all 1s, output not aligned | One rotation of the block for each stream | `-filter-shift-copy` |
+| Unchanged block | Block all 1s in a mixed window | Field movement only | Exists |
 | **Run extraction** | Every field has at most R runs | AND, shift, OR per run and stream, then field movement | `-filter-max-runs` |
 | PEXT or move masks | Otherwise | As now, chosen by the IDISA builder | Exists |
-| **Run copy** | Few runs in the whole stride | One rotation of the block for each run and stream, with neither extraction nor field movement | `-filter-run-copy` |
+| **Run copy** | Few runs in the whole window | One rotation of the block for each run and stream, with neither extraction nor field movement | `-filter-run-copy` |
 
 The features of the CPU and the number of streams fix the candidate modes and R when the kernel is generated. The mask then chooses among them at run time.
+
+### Windows
+
+The stride of the kernel is now one block, the default. The kernel was rebuilt on `MultiStrideKernel`, which takes the strides of a call in **windows**: a mode is chosen for the whole mask of a window (`-filter-window`, 2048 positions by default), and a shorter window is taken where a call does not have enough strides.
+
+Until then the stride was 4 blocks and a mode was chosen for each: 512 positions on NEON, 1024 on AVX2 and 2048 on AVX-512. “A stride” in the results below that date from then has this meaning, and a limit of 8 runs a stride was 8, 4 and 2 runs in 512 positions. `-filter-run-copy` now gives the limit in 512 positions, for any block or window size. NEON has not been timed since.
+
+**Old against new kernel**, timed together, cycles per 512 positions, 8 streams, windows of 2048:
+
+| Mask | AVX-512, old | AVX-512, new | AVX2, old | AVX2, new |
+| --- | --- | --- | --- | --- |
+| Random, half 1s | 145 | 142 | 303 | 299 |
+| Runs, mean 4096 | 99 | 72 | 147 | 136 |
+| 1 in 1,000 deleted | 132 | 131 | 239 | 251 |
+| 1 in 1,000 kept | 130 | 80 | 196 | 91 |
+| Lines, 1 in 10 kept | 138 | 98 | 246 | 142 |
+
+These are without shift-copy or run copy. The gains come from skipping each empty block in a mixed window. With 1 stream on AVX2, random masks take about 4–8% more.
+
+- **Size of the window.** Without run copy it makes no clear difference. With it, 512 is the worst nearly everywhere: on AVX-512, where that is one block, the few-runs path starts anew for each. 2048 and 4096 are about equal; 4096 is a little better on lines and sparse masks, and worse on AVX2 at 1 in 10,000 deleted, where more windows hold a deletion.
+- **Waiting for a full stride.** In `nfc` on AVX-512, 29 of 783 segments gave the old kernel nothing to do, and 15 of 784 the new one. The wall times of `csv2json`, `nfc` and `nfd` did not change, at 1 or 2 threads.
+- **Number of strides in a call.** At the default segment size a call has 32 blocks on AVX-512 (16,384 positions). It tells nothing about the mask, so it does not choose a mode. It does bound the window and scale the limit of runs. Leaving out the analysis for very short calls would save little: with one block a call, the filter took 360 cycles without the modes and 374 with them on random masks.
+
+### Counting runs only where it may pay
+
+The cost of run copy on masks that it does not suit is the counting of runs. `-filter-run-recheck=N` leaves out the count for N windows after one with too many runs. Cycles per 512 positions, with 1 and with 8 streams:
+
+| Mask, AVX2 | Shift-copy only | Run copy too | Recheck 3 | Recheck 7 |
+| --- | --- | --- | --- | --- |
+| Random, 1 stream | 99 | 118 | 105 | 104 |
+| 1 in 100 deleted, 1 stream | 103 | 122 | 110 | 107 |
+| Random, 8 streams | 305 | 318 | 309 | 303 |
+| 1 in 100 deleted, 8 streams | 306 | 323 | 310 | 307 |
+| Runs, mean 128, 8 streams | 282 | 210 | 216 | 220 |
+| Lines, 8 streams | 149 | 86 | 88 | 85 |
+
+So most of the cost goes, and nearly all of the gain stays. The most that can be lost is the gain of run copy in N windows after each with many runs.
+
+**A parameter for the user** would mainly serve the same end, so it is not proposed for now. If one is needed, it should describe the runs of the mask rather than its density or distribution: *scattered* (generate no analysis for runs), *long runs* (generate it even with 1 stream), or *unknown*, the default. It would choose the code that is generated, never the correctness of the output. Its remaining uses would be smaller code and the choice with 1 to 3 streams.
 
 ### Results so far
 
@@ -162,7 +201,7 @@ Apple M3, LLVM 23, one thread. The figures are ticks of a 24 MHz timer per 512 p
 
 ### Proposed defaults
 
-Not set yet. They rest on the M3 and on a virtual machine for x86.
+Not set yet. They rest on the M3 and on a virtual machine for x86, with the kernel as it was before the stride became one block. A recheck interval of 3 is a candidate too, and may let run copy pay with fewer streams.
 
 | Streams | Shift-copy | Run copy (up to 8 runs a stride) | Run extraction (up to 2 runs a field) |
 | --- | --- | --- | --- |
@@ -273,7 +312,7 @@ The alternative is to merge the first block after the completion lock is taken, 
 
 Each step is a separate commit, pushed with the tests passing. A mode is not dropped or made a default on the results of one platform.
 
-Done: steps 1 to 8, and of step 9 the benchmark script and the measurements on NEON.
+Done: steps 1 to 8, and of step 9 the stride of one block, the benchmark script and the measurements on NEON before that change.
 
 1. **Test and fix.** `test_bytefilterandspread` calls `FilterByMask`, with 1–3 streams of each width. The byte dispatch is corrected. `filter_spread_merge` takes up to 21 streams.
 2. **Remove the unused kernels** and the `#if 0` block.
@@ -285,6 +324,8 @@ Done: steps 1 to 8, and of step 9 the benchmark script and the measurements on N
 8. **Add stateless filtering**: `-filter-state=output` and `=parallel`.
 9. **Finish**, when every platform is measured:
    - run the benchmark on a quiet AVX-512 machine and on an AVX2 machine, with `--threads` up to the number of performance cores (done on an Apple M3, which has 4);
+   - run it again on the M3, for the stride of one block: `--modes 'current,current (again),shift window,window+copy,recheck 3,recheck 7,window 512,window 1024,window 4096'`;
+   - extend the modes to elements of 8 to 64 bits, with i16, i32 and i64 in the benchmark: copy blocks of all 1s directly, and choose run copy for each window;
    - find why 4 threads are often slower than 2 on the M3;
    - set the defaults, for each instruction set and number of streams;
    - remove the modes that do not pay, and replace the options by one;

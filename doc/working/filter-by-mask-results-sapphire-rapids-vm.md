@@ -508,3 +508,175 @@ two columns "current" differ by about 5% at most in nearly every row.
 | 1 in 100 deleted | 320 | 336 | 322 | 354 |
 | 1 in 10000 deleted | 190 | 184 | 81 | 71 |
 | lines, 1 in 10 kept | 275 | 272 | 273 | 82 |
+
+# Windows, with a stride of one block
+
+Written on 2026-12-26 with `--size 4000000 --repeat 5`, after the bit-stream kernel was rebuilt on
+`MultiStrideKernel`.  All modes from "window+copy" on have shift-copy by window and run copy, here with
+at most 4 runs in 512 positions (above, 8 runs in 4 blocks: 4 in 512 on AVX2, and 2 on AVX-512).
+"recheck 3" and the columns to its right do not count the runs of 3 windows after one with too many.
+The windows are of 2048 positions unless the column says otherwise.  The figures cannot be compared
+with those of the tables above, which were made on other days: see the plan for the old and the new
+kernel timed together.
+
+## AVX-512, 1 bit streams: cycles per 512 positions
+
+| Mask | current | current (again) | shift window | window+copy | recheck 3 | window 512 | window 1024 | window 4096 |
+|---|---|---|---|---|---|---|---|---|
+| random, half 1s | 50 | 51 | 54 | 52 | 52 | 55 | 52 | 50 |
+| 1 in 3 kept | 50 | 48 | 48 | 51 | 52 | 50 | 54 | 48 |
+| runs, mean 8 | 50 | 51 | 49 | 52 | 51 | 54 | 52 | 50 |
+| runs, mean 32 | 53 | 51 | 54 | 56 | 52 | 57 | 55 | 54 |
+| runs, mean 128 | 51 | 51 | 50 | 95 | 96 | 101 | 105 | 92 |
+| runs, mean 512 | 50 | 54 | 50 | 53 | 52 | 59 | 59 | 47 |
+| runs, mean 4096 | 35 | 35 | 28 | 26 | 26 | 27 | 28 | 26 |
+| 1 in 100 deleted | 49 | 53 | 50 | 60 | 51 | 61 | 56 | 50 |
+| 1 in 1000 deleted | 50 | 49 | 48 | 52 | 54 | 54 | 53 | 52 |
+| 1 in 10000 deleted | 43 | 42 | 24 | 25 | 24 | 25 | 24 | 26 |
+| 1 in 100 kept | 46 | 48 | 46 | 63 | 51 | 61 | 56 | 48 |
+| 1 in 1000 kept | 32 | 35 | 32 | 29 | 29 | 39 | 34 | 26 |
+| lines, 1 in 10 kept | 45 | 41 | 40 | 40 | 40 | 51 | 47 | 35 |
+
+## AVX-512, 8 bit streams: cycles per 512 positions
+
+| Mask | current | current (again) | shift window | window+copy | recheck 3 | window 512 | window 1024 | window 4096 |
+|---|---|---|---|---|---|---|---|---|
+| random, half 1s | 146 | 151 | 152 | 149 | 147 | 148 | 148 | 149 |
+| 1 in 3 kept | 148 | 145 | 149 | 148 | 151 | 149 | 143 | 148 |
+| runs, mean 8 | 146 | 152 | 151 | 152 | 155 | 151 | 149 | 154 |
+| runs, mean 32 | 148 | 150 | 150 | 156 | 153 | 149 | 155 | 152 |
+| runs, mean 128 | 144 | 146 | 144 | 148 | 149 | 159 | 150 | 141 |
+| runs, mean 512 | 131 | 123 | 129 | 79 | 77 | 92 | 90 | 72 |
+| runs, mean 4096 | 84 | 86 | 64 | 48 | 44 | 47 | 46 | 49 |
+| 1 in 100 deleted | 166 | 164 | 164 | 157 | 164 | 168 | 172 | 158 |
+| 1 in 1000 deleted | 141 | 136 | 125 | 98 | 108 | 105 | 102 | 102 |
+| 1 in 10000 deleted | 123 | 118 | 75 | 58 | 59 | 63 | 65 | 69 |
+| 1 in 100 kept | 138 | 141 | 149 | 153 | 142 | 154 | 146 | 144 |
+| 1 in 1000 kept | 84 | 82 | 81 | 49 | 48 | 58 | 59 | 46 |
+| lines, 1 in 10 kept | 104 | 102 | 103 | 74 | 65 | 78 | 74 | 61 |
+
+## AVX-512, 21 bit streams: cycles per 512 positions
+
+| Mask | current | current (again) | shift window | window+copy | recheck 3 | window 512 | window 1024 | window 4096 |
+|---|---|---|---|---|---|---|---|---|
+| random, half 1s | 342 | 323 | 331 | 333 | 325 | 332 | 334 | 330 |
+| 1 in 3 kept | 325 | 320 | 317 | 327 | 332 | 327 | 326 | 316 |
+| runs, mean 8 | 330 | 321 | 332 | 325 | 337 | 341 | 331 | 331 |
+| runs, mean 32 | 336 | 342 | 328 | 328 | 326 | 328 | 338 | 327 |
+| runs, mean 128 | 327 | 332 | 344 | 272 | 263 | 284 | 273 | 257 |
+| runs, mean 512 | 264 | 257 | 266 | 130 | 133 | 139 | 132 | 126 |
+| runs, mean 4096 | 156 | 152 | 117 | 76 | 76 | 75 | 79 | 76 |
+| 1 in 100 deleted | 330 | 324 | 345 | 337 | 347 | 341 | 340 | 330 |
+| 1 in 1000 deleted | 276 | 275 | 263 | 170 | 174 | 165 | 177 | 167 |
+| 1 in 10000 deleted | 255 | 247 | 140 | 123 | 131 | 115 | 129 | 124 |
+| 1 in 100 kept | 320 | 319 | 318 | 327 | 323 | 315 | 326 | 320 |
+| 1 in 1000 kept | 144 | 146 | 145 | 67 | 66 | 79 | 77 | 72 |
+| lines, 1 in 10 kept | 208 | 200 | 204 | 98 | 97 | 112 | 100 | 99 |
+
+## AVX2, 1 bit streams: cycles per 512 positions
+
+| Mask | current | current (again) | shift window | window+copy | recheck 3 | window 512 | window 1024 | window 4096 |
+|---|---|---|---|---|---|---|---|---|
+| random, half 1s | 108 | 107 | 106 | 120 | 108 | 117 | 108 | 109 |
+| 1 in 3 kept | 107 | 105 | 99 | 120 | 113 | 112 | 107 | 109 |
+| runs, mean 8 | 120 | 106 | 107 | 131 | 122 | 121 | 119 | 111 |
+| runs, mean 32 | 119 | 112 | 113 | 134 | 119 | 118 | 129 | 116 |
+| runs, mean 128 | 112 | 113 | 108 | 136 | 144 | 153 | 151 | 142 |
+| runs, mean 512 | 96 | 105 | 97 | 87 | 87 | 95 | 88 | 86 |
+| runs, mean 4096 | 64 | 65 | 46 | 44 | 42 | 39 | 39 | 50 |
+| 1 in 100 deleted | 115 | 102 | 103 | 134 | 116 | 124 | 113 | 119 |
+| 1 in 1000 deleted | 107 | 112 | 94 | 101 | 100 | 85 | 90 | 100 |
+| 1 in 10000 deleted | 105 | 106 | 44 | 41 | 43 | 43 | 39 | 54 |
+| 1 in 100 kept | 100 | 98 | 103 | 135 | 105 | 124 | 115 | 117 |
+| 1 in 1000 kept | 49 | 49 | 45 | 51 | 50 | 58 | 52 | 51 |
+| lines, 1 in 10 kept | 69 | 69 | 70 | 72 | 76 | 82 | 80 | 65 |
+
+## AVX2, 8 bit streams: cycles per 512 positions
+
+| Mask | current | current (again) | shift window | window+copy | recheck 3 | window 512 | window 1024 | window 4096 |
+|---|---|---|---|---|---|---|---|---|
+| random, half 1s | 316 | 315 | 310 | 324 | 313 | 314 | 325 | 325 |
+| 1 in 3 kept | 307 | 309 | 302 | 318 | 306 | 314 | 309 | 314 |
+| runs, mean 8 | 310 | 316 | 312 | 341 | 315 | 318 | 315 | 315 |
+| runs, mean 32 | 317 | 314 | 319 | 326 | 311 | 316 | 308 | 307 |
+| runs, mean 128 | 288 | 290 | 295 | 222 | 221 | 249 | 240 | 207 |
+| runs, mean 512 | 224 | 231 | 228 | 143 | 126 | 138 | 136 | 128 |
+| runs, mean 4096 | 141 | 143 | 91 | 76 | 71 | 73 | 69 | 79 |
+| 1 in 100 deleted | 333 | 316 | 320 | 338 | 341 | 325 | 323 | 324 |
+| 1 in 1000 deleted | 259 | 262 | 244 | 177 | 177 | 178 | 168 | 199 |
+| 1 in 10000 deleted | 248 | 247 | 117 | 99 | 104 | 101 | 95 | 118 |
+| 1 in 100 kept | 289 | 305 | 289 | 307 | 289 | 299 | 290 | 289 |
+| 1 in 1000 kept | 100 | 95 | 102 | 71 | 73 | 78 | 71 | 66 |
+| lines, 1 in 10 kept | 155 | 147 | 147 | 91 | 93 | 103 | 95 | 92 |
+
+## AVX2, 21 bit streams: cycles per 512 positions
+
+| Mask | current | current (again) | shift window | window+copy | recheck 3 | window 512 | window 1024 | window 4096 |
+|---|---|---|---|---|---|---|---|---|
+| random, half 1s | 691 | 695 | 693 | 703 | 697 | 686 | 692 | 693 |
+| 1 in 3 kept | 691 | 696 | 692 | 701 | 688 | 674 | 686 | 688 |
+| runs, mean 8 | 709 | 696 | 706 | 724 | 732 | 757 | 730 | 752 |
+| runs, mean 32 | 701 | 728 | 702 | 727 | 691 | 705 | 712 | 696 |
+| runs, mean 128 | 671 | 702 | 666 | 344 | 377 | 424 | 414 | 352 |
+| runs, mean 512 | 463 | 461 | 475 | 198 | 196 | 200 | 186 | 192 |
+| runs, mean 4096 | 288 | 285 | 216 | 125 | 127 | 120 | 122 | 128 |
+| 1 in 100 deleted | 707 | 755 | 713 | 752 | 684 | 691 | 691 | 681 |
+| 1 in 1000 deleted | 549 | 512 | 516 | 285 | 264 | 273 | 255 | 281 |
+| 1 in 10000 deleted | 481 | 473 | 250 | 193 | 198 | 202 | 193 | 207 |
+| 1 in 100 kept | 645 | 634 | 644 | 606 | 619 | 599 | 619 | 646 |
+| 1 in 1000 kept | 185 | 194 | 188 | 81 | 84 | 96 | 83 | 83 |
+| lines, 1 in 10 kept | 304 | 328 | 304 | 129 | 132 | 139 | 135 | 130 |
+
+## AVX2 without BMI2, 1 bit streams: cycles per 512 positions
+
+| Mask | current | current (again) | shift window | window+copy | recheck 3 | window 512 | window 1024 | window 4096 |
+|---|---|---|---|---|---|---|---|---|
+| random, half 1s | 158 | 152 | 152 | 163 | 154 | 154 | 153 | 156 |
+| 1 in 3 kept | 145 | 138 | 146 | 168 | 142 | 160 | 154 | 142 |
+| runs, mean 8 | 142 | 151 | 148 | 164 | 151 | 153 | 160 | 156 |
+| runs, mean 32 | 148 | 155 | 149 | 170 | 165 | 156 | 154 | 165 |
+| runs, mean 128 | 142 | 141 | 149 | 157 | 150 | 164 | 162 | 141 |
+| runs, mean 512 | 114 | 126 | 119 | 89 | 93 | 92 | 94 | 88 |
+| runs, mean 4096 | 71 | 70 | 51 | 43 | 44 | 41 | 43 | 52 |
+| 1 in 100 deleted | 141 | 157 | 152 | 177 | 155 | 167 | 155 | 167 |
+| 1 in 1000 deleted | 121 | 121 | 110 | 96 | 103 | 87 | 96 | 107 |
+| 1 in 10000 deleted | 100 | 107 | 45 | 45 | 44 | 41 | 38 | 51 |
+| 1 in 100 kept | 134 | 139 | 134 | 154 | 148 | 145 | 140 | 142 |
+| 1 in 1000 kept | 54 | 54 | 49 | 49 | 50 | 57 | 50 | 47 |
+| lines, 1 in 10 kept | 81 | 82 | 84 | 66 | 68 | 86 | 75 | 63 |
+
+## AVX2 without BMI2, 8 bit streams: cycles per 512 positions
+
+| Mask | current | current (again) | shift window | window+copy | recheck 3 | window 512 | window 1024 | window 4096 |
+|---|---|---|---|---|---|---|---|---|
+| random, half 1s | 446 | 428 | 430 | 425 | 442 | 460 | 445 | 438 |
+| 1 in 3 kept | 439 | 458 | 418 | 452 | 453 | 447 | 461 | 469 |
+| runs, mean 8 | 462 | 475 | 463 | 440 | 437 | 439 | 449 | 430 |
+| runs, mean 32 | 416 | 457 | 426 | 454 | 436 | 421 | 440 | 446 |
+| runs, mean 128 | 405 | 405 | 381 | 218 | 232 | 279 | 255 | 207 |
+| runs, mean 512 | 258 | 285 | 276 | 135 | 134 | 150 | 145 | 129 |
+| runs, mean 4096 | 156 | 161 | 106 | 75 | 77 | 72 | 74 | 82 |
+| 1 in 100 deleted | 439 | 446 | 432 | 467 | 441 | 447 | 454 | 440 |
+| 1 in 1000 deleted | 305 | 291 | 270 | 174 | 177 | 182 | 179 | 188 |
+| 1 in 10000 deleted | 261 | 269 | 120 | 108 | 106 | 118 | 104 | 118 |
+| 1 in 100 kept | 419 | 420 | 411 | 400 | 408 | 392 | 376 | 410 |
+| 1 in 1000 kept | 131 | 133 | 131 | 70 | 69 | 79 | 71 | 72 |
+| lines, 1 in 10 kept | 203 | 211 | 200 | 106 | 103 | 113 | 105 | 89 |
+
+## AVX2 without BMI2, 21 bit streams: cycles per 512 positions
+
+| Mask | current | current (again) | shift window | window+copy | recheck 3 | window 512 | window 1024 | window 4096 |
+|---|---|---|---|---|---|---|---|---|
+| random, half 1s | 878 | 905 | 937 | 933 | 872 | 922 | 895 | 930 |
+| 1 in 3 kept | 892 | 893 | 929 | 909 | 856 | 838 | 863 | 885 |
+| runs, mean 8 | 895 | 944 | 961 | 861 | 915 | 911 | 913 | 895 |
+| runs, mean 32 | 858 | 885 | 853 | 877 | 851 | 905 | 850 | 884 |
+| runs, mean 128 | 835 | 801 | 776 | 337 | 371 | 458 | 432 | 327 |
+| runs, mean 512 | 511 | 526 | 528 | 198 | 196 | 204 | 196 | 188 |
+| runs, mean 4096 | 315 | 314 | 213 | 131 | 124 | 135 | 121 | 140 |
+| 1 in 100 deleted | 851 | 892 | 902 | 909 | 851 | 850 | 855 | 876 |
+| 1 in 1000 deleted | 602 | 569 | 526 | 295 | 284 | 273 | 273 | 293 |
+| 1 in 10000 deleted | 468 | 483 | 324 | 210 | 213 | 214 | 200 | 219 |
+| 1 in 100 kept | 821 | 814 | 844 | 771 | 795 | 783 | 786 | 822 |
+| 1 in 1000 kept | 243 | 214 | 234 | 84 | 87 | 90 | 83 | 83 |
+| lines, 1 in 10 kept | 368 | 362 | 368 | 131 | 129 | 139 | 132 | 137 |

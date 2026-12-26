@@ -5,6 +5,8 @@
 #pragma once
 
 #include <kernel/core/kernel.h>
+#include <kernel/scan/base.h>
+#include <functional>
 #include <llvm/IR/Value.h>
 #include <kernel/streamutils/stream_select.h>
 
@@ -81,39 +83,47 @@ private:
 };
 
 //  How the bit streams of FilterByMask are filtered.  FilterByMask takes them from the options
-//  (-filter-by-mask-fused, -filter-shift-copy, -filter-max-runs,
-//  -filter-run-copy, -filter-state).
+//  (-filter-by-mask-fused, -filter-shift-copy, -filter-max-runs, -filter-run-copy,
+//  -filter-run-recheck, -filter-state, -filter-window).
 struct BitFilterModes {
-    enum class ShiftCopy {None, Stride, Block};
+    enum class ShiftCopy {None, Window, Block};
     enum class State {Kernel, Output, Parallel};
     // Extract the selected bits of each field in the kernel itself (parallel extract).
     // Otherwise the sources are already compressed within fields (by FieldCompressKernel).
     bool fuseFieldCompress = true;
     // Extract the bits of a block only where its mask has bits to delete.
     bool checkEachBlock = true;
-    // Copy strides, or also blocks, with nothing to delete by a shift when the output is not
+    // Copy windows, or also blocks, with nothing to delete by a shift when the output is not
     // aligned with the input.
     ShiftCopy shiftCopy = ShiftCopy::None;
     // Extract the bits of a block run by run where no field of its mask has more than this
     // many runs of 1s (0: never; -1: IDISA_Builder::maxRunsForRunExtraction).
     int maxRuns = 0;
     // Copy the runs of 1s one by one, with neither extraction nor the joining of fields, in
-    // strides with at most this many runs (0: never).
+    // windows with at most this many runs in 512 positions (0: never).  A run is counted in
+    // each block that it crosses.
     unsigned runCopy = 0;
     // Where the items of the last, partly filled output block are kept between segments: in the
     // state of the kernel, or in the output itself.  With Parallel, segments are processed in
     // parallel, each writing only its own bits.
     State state = State::Kernel;
+    // The number of mask positions for which a mode is chosen: a power of 2, at most MaxWindow.
+    // At least a block is taken, and fewer blocks where a segment does not have them.
+    unsigned window = 2048;
+    // With runCopy: the number of windows whose runs are not counted, after one with too many.
+    unsigned runRecheck = 0;
+    static constexpr unsigned MaxWindow = 4096;
 };
 
 //
 //  The bit streams of FilterByMask: the results of the selections sources, in order, are
 //  compressed by the mask into the streams of the output stream sets, in order.
 //
-//  A stride with nothing to delete is copied as it is while the output is aligned with the
-//  input, and a stride with nothing selected is skipped.  Otherwise the selected bits of
-//  each field are extracted, and the fields joined.
-class StreamCompressKernel final : public MultiBlockKernel {
+//  The stride is a block; the blocks of a segment are taken in windows (MultiStrideKernel).  A
+//  window with nothing to delete is copied as it is while the output is aligned with the
+//  input, and one with nothing selected is skipped.  Otherwise, unless another of the modes
+//  is chosen, the selected bits of each field are extracted, and the fields joined.
+class StreamCompressKernel final : public MultiStrideKernel {
 public:
     StreamCompressKernel(LLVMTypeSystemInterface & ts
                          , StreamSet * extractionMask
@@ -122,16 +132,19 @@ public:
                          , const BitFilterModes & modes = BitFilterModes()
                          , const unsigned FieldWidth = sizeof(size_t) * 8);
 protected:
-    void generateMultiBlockLogic(KernelBuilder & kb, llvm::Value * const numOfBlocks) override;
+    void initialize(KernelBuilder & b) override;
+    void strideLogic(KernelBuilder & b, llvm::Value * priorBlocksDone, llvm::Value * blocksToDo,
+                     std::vector<llvm::PHINode *> loopVarPhi, std::vector<llvm::Value *> & loopVarUpdates) override;
+    void finalize(KernelBuilder & b, std::vector<llvm::Value *> & finalState) override;
 private:
-    // The state between strides.
-    struct FilterState {
-        llvm::Value * inputOffset = nullptr;
-        llvm::Value * outputOffset = nullptr;
-        llvm::Value * pendingItems = nullptr;
-        std::vector<llvm::Value *> pendingData;
-    };
-    FilterState copyRuns(KernelBuilder & b, llvm::Value * boundaries, llvm::Value * nonEmpty, const FilterState & initial);
+    // The state of the filter: the output block offset, the number of pending items and the
+    // pending data of each stream, as the loop variables of MultiStrideKernel.
+    using State = std::vector<llvm::Value *>;
+    State forEachBlock(KernelBuilder & b, llvm::Value * n, const State & initial, std::function<State(llvm::Value *, const State &)> body);
+    static State mergeStates(KernelBuilder & b, const std::vector<std::pair<llvm::BasicBlock *, State>> & results);
+    State copyRuns(KernelBuilder & b, llvm::Value * firstBlock, llvm::Value * n, const State & initial);
+    State filterBlock(KernelBuilder & b, llvm::Value * inputOffset, const State & state);
+    State joinFields(KernelBuilder & b, llvm::Value * mask, std::vector<llvm::Value *> sourceBlock, const State & state);
     std::vector<llvm::Value *> extractFields(KernelBuilder & b, const std::vector<llvm::Value *> & source, llvm::Value * mask);
     llvm::Value * outputBlockPtr(KernelBuilder & b, unsigned stream, llvm::Value * blockOffset);
     void storeOutputBlock(KernelBuilder & b, unsigned stream, llvm::Value * blockOffset, llvm::Value * value, llvm::Value * complete = nullptr);
@@ -145,6 +158,8 @@ private:
     std::vector<std::pair<std::string, unsigned>> mOutputs;
     // With parallel segments: the first output blocks, kept for the end of the segment.
     llvm::Value * mFirstBlocks = nullptr;
+    // The position in its block of the first output item of the segment.
+    llvm::Value * mFirstPosition = nullptr;
 };
 
 class ByteFilterByMaskKernel final : public MultiBlockKernel {

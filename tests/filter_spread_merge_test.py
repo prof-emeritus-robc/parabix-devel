@@ -58,6 +58,9 @@ if 'avx512bw' in host_features() and platform.machine() == 'x86_64':
 filter_modes = [
     ['--filter-shift-copy=stride'],
     ['--filter-shift-copy=block', '-segment-size=1'],
+    ['--filter-max-runs=1'],
+    ['--filter-max-runs=3', '--filter-shift-copy=block'],
+    ['--filter-max-runs=-1'],
 ]
 
 failures = 0

@@ -39,11 +39,17 @@ static cl::opt<ShiftCopyMode> FilterShiftCopyOption("filter-shift-copy", cl::Hid
                clEnumValN(ShiftCopyMode::Block, "block", "strides of all ones, and blocks of all ones in other strides")),
     cl::cat(codegen::StreamKernelOptions));
 
+static cl::opt<int> FilterMaxRunsOption("filter-max-runs", cl::Hidden, cl::init(0),
+    cl::desc("FilterByMask of bit streams: extract the bits of a block run by run where each 64-bit field of its mask has at most this many runs of 1s "
+             "(default: 0, never; -1: as chosen for the CPU and the number of streams)"),
+    cl::cat(codegen::StreamKernelOptions));
+
 static BitFilterModes bitFilterModes() {
     BitFilterModes modes;
     modes.fuseFieldCompress = (FilterByMaskFusedOption != FusedFilterMode::None);
     modes.checkEachBlock = (FilterByMaskFusedOption == FusedFilterMode::Block);
     modes.shiftCopy = FilterShiftCopyOption;
+    modes.maxRuns = FilterMaxRunsOption;
     return modes;
 }
 
@@ -381,6 +387,7 @@ static std::string modeSignature(const BitFilterModes & modes) {
     std::string signature;
     if (modes.fuseFieldCompress) signature += modes.checkEachBlock ? "_fusedb" : "_fused";
     if (modes.shiftCopy != ShiftCopyMode::None) signature += (modes.shiftCopy == ShiftCopyMode::Block) ? "_scb" : "_scs";
+    if (modes.maxRuns != 0) signature += (modes.maxRuns < 0) ? "_ra" : "_r" + std::to_string(modes.maxRuns);
     return signature;
 }
 
@@ -430,6 +437,79 @@ StreamCompressKernel::StreamCompressKernel(LLVMTypeSystemInterface & ts
 
 void StreamCompressKernel::storeOutputBlock(KernelBuilder & b, const unsigned stream, Value * const blockOffset, Value * const value) {
     b.storeOutputStreamBlock(mOutputs[stream].first, b.getInt32(mOutputs[stream].second), blockOffset, value);
+}
+
+// Whether the i1 vector or mask register value v has any bit set.
+static Value * anyField(KernelBuilder & b, Value * const v) {
+    IntegerType * const ty = b.getIntNTy(cast<FixedVectorType>(v->getType())->getNumElements());
+    return b.CreateICmpNE(b.CreateBitCast(v, ty), ConstantInt::get(ty, 0));
+}
+
+// The selected bits of each field, moved to its low end.
+//
+// Where no field of the mask has more than maxRuns runs of 1s, they are moved run by run: each
+// run by one shift, the same for all streams.  The number of runs in a field m is (t + 1)/2,
+// where t = popcount(m ^ (m << 1)) is the number of its transitions: each run has a start, and
+// an end unless it reaches the high end of the field.
+std::vector<Value *> StreamCompressKernel::extractFields(KernelBuilder & b, const std::vector<Value *> & source, Value * const mask) {
+    const unsigned n = source.size();
+    const unsigned maxRuns = (mModes.maxRuns < 0) ? b.maxRunsForRunExtraction(mFW, n) : mModes.maxRuns;
+    if (maxRuns == 0) return b.simd_pext(mFW, source, mask);
+    const unsigned numFields = b.getBitBlockWidth() / mFW;
+    IntegerType * const fwTy = b.getIntNTy(mFW);
+    Type * const vecTy = b.fwVectorType(mFW);
+    auto splat = [&](uint64_t v) { return b.getSplat(numFields, ConstantInt::get(fwTy, v)); };
+    Constant * const zero = Constant::getNullValue(vecTy);
+
+    Value * const m = b.fwCast(mFW, mask);
+    Value * const transitions = b.fwCast(mFW, b.simd_popcount(mFW, b.CreateXor(m, b.CreateShl(m, splat(1)))));
+    BasicBlock * const byRuns = b.CreateBasicBlock("extractByRuns");
+    BasicBlock * const byPext = b.CreateBasicBlock("extractByPext");
+    BasicBlock * const extracted = b.CreateBasicBlock("fieldsExtracted");
+    b.CreateCondBr(anyField(b, b.CreateICmpUGT(transitions, splat(2 * maxRuns))), byPext, byRuns);
+
+    std::vector<PHINode *> result(n);
+    b.SetInsertPoint(extracted);
+    for (unsigned i = 0; i < n; i++) {
+        result[i] = b.CreatePHI(vecTy, maxRuns + 1);
+    }
+
+    b.SetInsertPoint(byPext);
+    const std::vector<Value *> fields = b.simd_pext(mFW, source, mask);
+    for (unsigned i = 0; i < n; i++) {
+        result[i]->addIncoming(b.fwCast(mFW, fields[i]), b.GetInsertBlock());
+    }
+    b.CreateBr(extracted);
+
+    b.SetInsertPoint(byRuns);
+    std::vector<Value *> moved(n, zero);
+    Value * remaining = m;
+    Value * const deleted = b.CreateNot(m);
+    for (unsigned r = 1; ; r++) {
+        // The lowest run of each field: adding its lowest bit carries past its end.
+        Value * const start = b.CreateAnd(remaining, b.CreateSub(zero, remaining));
+        Value * const sum = b.CreateAdd(remaining, start);
+        Value * const run = b.CreateAnd(remaining, b.CreateNot(sum));
+        remaining = b.CreateAnd(remaining, sum);
+        // It moves by the number of 0s below it.  (A field without a run moves nothing, but the
+        // shift must be less than the field width.)
+        Value * const below = b.CreateAnd(deleted, b.CreateSub(start, splat(1)));
+        Value * const shift = b.CreateAnd(b.fwCast(mFW, b.simd_popcount(mFW, below)), splat(mFW - 1));
+        for (unsigned i = 0; i < n; i++) {
+            Value * const bits = b.CreateLShr(b.CreateAnd(b.fwCast(mFW, source[i]), run), shift);
+            moved[i] = (r == 1) ? bits : b.CreateOr(moved[i], bits);
+            result[i]->addIncoming(moved[i], b.GetInsertBlock());
+        }
+        if (r == maxRuns) {
+            b.CreateBr(extracted);
+            break;
+        }
+        BasicBlock * const nextRun = b.CreateBasicBlock("extractNextRun", byPext);
+        b.CreateCondBr(anyField(b, b.CreateICmpNE(remaining, zero)), nextRun, extracted);
+        b.SetInsertPoint(nextRun);
+    }
+    b.SetInsertPoint(extracted);
+    return std::vector<Value *>(result.begin(), result.end());
 }
 
 // A block shifted left by offset bits: for a block rotated left by the offset, the bits from
@@ -740,7 +820,7 @@ void StreamCompressKernel::generateMultiBlockLogic(KernelBuilder & b, llvm::Valu
                 b.SetInsertPoint(extractBlock);
             }
             // (together, so that the mask's own work is done once: idisa_builder.cpp)
-            std::vector<Value *> extracted = b.simd_pext(mFW, sourceBlock, maskBlock[blk]);
+            std::vector<Value *> extracted = extractFields(b, sourceBlock, maskBlock[blk]);
             if (checkEachBlock) {
                 for (unsigned i = 0; i < mStreamCount; i++) {
                     extracted[i] = b.CreateBitCast(extracted[i], sourceBlock[i]->getType());

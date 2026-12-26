@@ -201,6 +201,10 @@ public:
     // CreatePdeposit on each field, storing each result field by itself, instead.
     virtual bool preferScalarPext(unsigned fw, unsigned valueCount) const { return false; }
     virtual bool preferScalarPdep(unsigned fw, unsigned valueCount) const { return false; }
+    // The most runs of 1s in a field of the mask for which a kernel should extract the bits of
+    // valueCount values run by run (an AND, a shift and an OR for each run) rather than by
+    // simd_pext; 0: always simd_pext.  (FilterByMask, filterbymask.cpp.)
+    virtual unsigned maxRunsForRunExtraction(unsigned fw, unsigned valueCount) const { return (valueCount >= 4) ? 2 : 0; }
     // The prefix XOR of each field: bit i is the XOR of bits 0..i of its field.
     virtual llvm::Value * simd_prefix_xor(unsigned fw, llvm::Value * a);
     // The move masks of simd_pext and simd_pdep: everything that depends on the mask alone.

@@ -1430,6 +1430,17 @@ bool IDISA_AVX512F_Builder::preferScalarPext(unsigned fw, unsigned valueCount) c
     return !hasFastVectorPext() || (valueCount <= MaxValuesScalarPextFast);
 }
 
+// (Provisional, from tests/filter_spread_merge.cpp on a virtual machine: to be set from
+// measurements on each of AVX-512, AVX2 and NEON.)
+unsigned IDISA_AVX512F_Builder::maxRunsForRunExtraction(unsigned, unsigned valueCount) const {
+    return (valueCount >= 4) ? 2 : 1;
+}
+
+unsigned IDISA_AVX2_Builder::maxRunsForRunExtraction(unsigned, unsigned valueCount) const {
+    if (hasFeature(Feature::AVX_BMI2)) return (valueCount >= 8) ? 1 : 0;
+    return (valueCount >= 4) ? 2 : 0;
+}
+
 bool IDISA_AVX512F_Builder::preferScalarPdep(unsigned fw, unsigned valueCount) const {
     if (!hasFeature(Feature::AVX_BMI2) || (fw != 64)) return false;
     return valueCount <= (hasFastVectorPext() ? MaxValuesScalarPdepFast : MaxValuesScalarPdepBW);

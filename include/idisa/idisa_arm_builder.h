@@ -33,6 +33,7 @@ public:
     llvm::Value * mvmd_expand(unsigned fw, llvm::Value * a, llvm::Value * select_mask) override;
     llvm::Value * bitblock_any(llvm::Value * a) override;
     llvm::Value * simd_prefix_xor(unsigned fw, llvm::Value * a) override;
+    unsigned maxRunsForRunExtraction(unsigned fw, unsigned valueCount) const override;
     
     ~IDISA_ARM_Builder() {}
     

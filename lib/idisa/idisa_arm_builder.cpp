@@ -307,6 +307,11 @@ Value * IDISA_ARM_Builder::fieldPermute(unsigned fw, Value * a, Value * select_m
     return mvmd_shuffle(8, a, perm, ShuffleMode::ZeroOnIndexOver);
 }
 
+// (Provisional: not yet measured.)
+unsigned IDISA_ARM_Builder::maxRunsForRunExtraction(unsigned, unsigned valueCount) const {
+    return (valueCount >= 4) ? 2 : 0;
+}
+
 Value * IDISA_ARM_Builder::mvmd_compress(unsigned fw, Value * a, Value * select_mask) {
     if (getVectorBitWidth(a) == ARM_width) {
         if (fw == 16 || fw == 32 || fw == 64) {

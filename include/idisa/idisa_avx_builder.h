@@ -61,6 +61,7 @@ public:
     llvm::Value * simd_pdep(unsigned fw, llvm::Value * v, llvm::Value * deposit_mask) override;
     std::vector<llvm::Value *> simd_pdep(unsigned fw, std::vector<llvm::Value *> v, llvm::Value * deposit_mask, unsigned maskUses = 0) override;
     using IDISA_Builder::simd_pext;
+    unsigned maxRunsForRunExtraction(unsigned fw, unsigned valueCount) const override;
 
     ~IDISA_AVX2_Builder() override {}
 };
@@ -99,6 +100,7 @@ public:
     std::vector<llvm::Value *> simd_pdep(unsigned fw, std::vector<llvm::Value *> v, llvm::Value * deposit_mask, unsigned maskUses = 0) override;
     using IDISA_Builder::simd_pext;
     bool preferScalarPext(unsigned fw, unsigned valueCount) const override;
+    unsigned maxRunsForRunExtraction(unsigned fw, unsigned valueCount) const override;
     bool preferScalarPdep(unsigned fw, unsigned valueCount) const override;
 
     ~IDISA_AVX512F_Builder() override {

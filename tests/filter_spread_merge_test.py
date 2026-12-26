@@ -139,8 +139,8 @@ with tempfile.TemporaryDirectory() as tmp:
             for features in feature_sets:
                 if width == 8 and '-bmi2' in features and '-avx512vbmi2' in features:  # (see above)
                     continue
-                for mode in ([], ['--ElemFilter=0'], ['--filter-elem-copy'], ['--filter-elem-small-packs'],
-                             ['--filter-elem-small-packs', '--filter-elem-copy', '-segment-size=1']):
+                for mode in ([], ['--ElemFilter=0'], ['--filter-elem-copy=0', '--filter-elem-small-packs=0', '--filter-elem-table=0'],
+                             ['--filter-elem-table=0', '-segment-size=1'], ['--filter-elem-table'], ['--filter-elem-table', '-segment-size=1', '--thread-num=4']):
                     cmd = [program, 'bytes', elements_file, mask_file, '-width=%d' % width, '--enable-object-cache=0'] + mode
                     if features and features[0].startswith('--'):
                         cmd += features

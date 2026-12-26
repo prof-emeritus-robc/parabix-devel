@@ -1264,3 +1264,140 @@ not steady: compare the columns of a row, not the rows.
 |---|---|---|---|
 | default vector | -14 | +9 (runs, mean 32) | -48 (errors, 3 in all) |
 | default words | -6 | +52 (1 in 100 kept) | -45 (errors, 3 in all) |
+
+# Elements of 8 and 16 bits by a table
+
+Written on 2026-12-26 with `--size 1000000 --repeat 7 --widths 8,16`.  "table" also copies blocks of all 1s.
+The reference varied from 173 to 234.
+
+## AVX-512, i8: cycles per 512 positions
+
+| Mask | current | by packs | copy blocks | table | reference |
+|---|---|---|---|---|---|
+| random, half 1s | 88 | 93 | 87 | 133 | 190 |
+| runs, mean 8 | 75 | 76 | 77 | 116 | 211 |
+| runs, mean 128 | 87 | 79 | 92 | 141 | 195 |
+| 1 in 100 kept | 72 | 56 | 75 | 125 | 186 |
+| 1 in 1000 kept | 37 | 37 | 37 | 70 | 184 |
+| lines, 1 in 10 kept | 61 | 53 | 60 | 106 | 185 |
+| UTF-8, French | 66 | 67 | 66 | 126 | 176 |
+| UTF-8, Greek | 76 | 73 | 74 | 120 | 181 |
+| errors, 3 in all | 89 | 90 | 83 | 90 | 180 |
+| strings, 1 in 40 deleted | 65 | 64 | 63 | 108 | 177 |
+| strings, 1 in 400 deleted | 82 | 81 | 85 | 119 | 173 |
+
+| Difference from current | Mean of the masks | Most added | Most saved |
+|---|---|---|---|
+| by packs | -2 | +5 (random, half 1s) | -16 (1 in 100 kept) |
+| copy blocks | +0 | +5 (runs, mean 128) | -6 (errors, 3 in all) |
+| table | +42 | +60 (UTF-8, French) | +1 (errors, 3 in all) |
+
+## AVX-512, i16: cycles per 512 positions
+
+| Mask | current | by packs | copy blocks | table | reference |
+|---|---|---|---|---|---|
+| random, half 1s | 119 | 120 | 116 | 130 | 183 |
+| runs, mean 8 | 121 | 123 | 122 | 147 | 181 |
+| runs, mean 128 | 82 | 100 | 84 | 129 | 180 |
+| 1 in 100 kept | 49 | 51 | 48 | 107 | 202 |
+| 1 in 1000 kept | 30 | 47 | 31 | 66 | 187 |
+| lines, 1 in 10 kept | 43 | 52 | 45 | 84 | 176 |
+| UTF-8, French | 116 | 114 | 113 | 146 | 179 |
+| UTF-8, Greek | 119 | 127 | 120 | 137 | 175 |
+| errors, 3 in all | 110 | 111 | 112 | 109 | 190 |
+| strings, 1 in 40 deleted | 109 | 112 | 107 | 145 | 189 |
+| strings, 1 in 400 deleted | 105 | 122 | 113 | 142 | 188 |
+
+| Difference from current | Mean of the masks | Most added | Most saved |
+|---|---|---|---|
+| by packs | +7 | +18 (runs, mean 128) | -2 (UTF-8, French) |
+| copy blocks | +1 | +8 (strings, 1 in 400 deleted) | -3 (UTF-8, French) |
+| table | +31 | +58 (1 in 100 kept) | -2 (errors, 3 in all) |
+
+## AVX2, i8: cycles per 512 positions
+
+| Mask | current | by packs | copy blocks | table | reference |
+|---|---|---|---|---|---|
+| random, half 1s | 1045 | 1017 | 1077 | 131 | 190 |
+| runs, mean 8 | 1076 | 1077 | 1127 | 127 | 199 |
+| runs, mean 128 | 347 | 601 | 333 | 114 | 192 |
+| 1 in 100 kept | 338 | 895 | 350 | 108 | 184 |
+| 1 in 1000 kept | 65 | 802 | 64 | 58 | 195 |
+| lines, 1 in 10 kept | 144 | 767 | 151 | 89 | 193 |
+| UTF-8, French | 801 | 769 | 800 | 117 | 179 |
+| UTF-8, Greek | 1040 | 986 | 1070 | 115 | 191 |
+| errors, 3 in all | 218 | 233 | 95 | 87 | 186 |
+| strings, 1 in 40 deleted | 770 | 735 | 771 | 117 | 204 |
+| strings, 1 in 400 deleted | 331 | 280 | 244 | 133 | 188 |
+
+| Difference from current | Mean of the masks | Most added | Most saved |
+|---|---|---|---|
+| by packs | +181 | +737 (1 in 1000 kept) | -54 (UTF-8, Greek) |
+| copy blocks | -8 | +51 (runs, mean 8) | -122 (errors, 3 in all) |
+| table | -452 | -6 (1 in 1000 kept) | -949 (runs, mean 8) |
+
+## AVX2, i16: cycles per 512 positions
+
+| Mask | current | by packs | copy blocks | table | reference |
+|---|---|---|---|---|---|
+| random, half 1s | 1252 | 1292 | 1273 | 141 | 181 |
+| runs, mean 8 | 1297 | 1264 | 1230 | 141 | 213 |
+| runs, mean 128 | 446 | 744 | 467 | 167 | 202 |
+| 1 in 100 kept | 264 | 945 | 272 | 113 | 183 |
+| 1 in 1000 kept | 52 | 892 | 55 | 51 | 192 |
+| lines, 1 in 10 kept | 131 | 851 | 134 | 79 | 194 |
+| UTF-8, French | 1040 | 982 | 1012 | 144 | 208 |
+| UTF-8, Greek | 1274 | 1276 | 1296 | 150 | 200 |
+| errors, 3 in all | 556 | 563 | 119 | 114 | 213 |
+| strings, 1 in 40 deleted | 891 | 893 | 948 | 177 | 229 |
+| strings, 1 in 400 deleted | 598 | 603 | 369 | 137 | 198 |
+
+| Difference from current | Mean of the masks | Most added | Most saved |
+|---|---|---|---|
+| by packs | +228 | +840 (1 in 1000 kept) | -58 (UTF-8, French) |
+| copy blocks | -57 | +57 (strings, 1 in 40 deleted) | -438 (errors, 3 in all) |
+| table | -581 | -1 (1 in 1000 kept) | -1156 (runs, mean 8) |
+
+## AVX2 without BMI2, i8: cycles per 512 positions
+
+| Mask | current | by packs | copy blocks | table | reference |
+|---|---|---|---|---|---|
+| random, half 1s | 777 | 806 | 444 | 131 | 184 |
+| runs, mean 8 | 765 | 799 | 385 | 165 | 197 |
+| runs, mean 128 | 489 | 751 | 255 | 144 | 206 |
+| 1 in 100 kept | 249 | 790 | 159 | 143 | 204 |
+| 1 in 1000 kept | 48 | 809 | 47 | 59 | 234 |
+| lines, 1 in 10 kept | 143 | 764 | 120 | 116 | 205 |
+| UTF-8, French | 776 | 796 | 378 | 153 | 208 |
+| UTF-8, Greek | 734 | 794 | 404 | 117 | 209 |
+| errors, 3 in all | 811 | 837 | 109 | 96 | 196 |
+| strings, 1 in 40 deleted | 774 | 807 | 387 | 120 | 193 |
+| strings, 1 in 400 deleted | 788 | 814 | 257 | 133 | 198 |
+
+| Difference from current | Mean of the masks | Most added | Most saved |
+|---|---|---|---|
+| by packs | +219 | +761 (1 in 1000 kept) | +20 (UTF-8, French) |
+| copy blocks | -310 | -1 (1 in 1000 kept) | -702 (errors, 3 in all) |
+| table | -453 | +11 (1 in 1000 kept) | -715 (errors, 3 in all) |
+
+## AVX2 without BMI2, i16: cycles per 512 positions
+
+| Mask | current | by packs | copy blocks | table | reference |
+|---|---|---|---|---|---|
+| random, half 1s | 648 | 571 | 598 | 141 | 210 |
+| runs, mean 8 | 545 | 599 | 549 | 155 | 190 |
+| runs, mean 128 | 368 | 540 | 348 | 138 | 188 |
+| 1 in 100 kept | 125 | 601 | 120 | 125 | 198 |
+| 1 in 1000 kept | 39 | 558 | 38 | 52 | 195 |
+| lines, 1 in 10 kept | 104 | 576 | 124 | 76 | 211 |
+| UTF-8, French | 618 | 616 | 616 | 144 | 197 |
+| UTF-8, Greek | 628 | 579 | 619 | 143 | 188 |
+| errors, 3 in all | 642 | 572 | 121 | 119 | 184 |
+| strings, 1 in 40 deleted | 615 | 583 | 608 | 146 | 195 |
+| strings, 1 in 400 deleted | 606 | 585 | 336 | 137 | 195 |
+
+| Difference from current | Mean of the masks | Most added | Most saved |
+|---|---|---|---|
+| by packs | +131 | +519 (1 in 1000 kept) | -77 (random, half 1s) |
+| copy blocks | -78 | +20 (lines, 1 in 10 kept) | -522 (errors, 3 in all) |
+| table | -324 | +13 (1 in 1000 kept) | -523 (errors, 3 in all) |

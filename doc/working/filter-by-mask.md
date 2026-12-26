@@ -259,16 +259,15 @@ Cycles per 512 positions on UTF-8 masks (Greek), with the vector join and with w
 
 ### Elements of 8 to 64 bits
 
-`QA/filter_by_mask_perf.py --widths 8,16,32,64` times one stream of elements of each width. Two modes are added to `ElemFilterKernel`, off by default:
+`QA/filter_by_mask_perf.py --widths 8,16,32,64` times one stream of elements of each width. The main use is i8. Times are for 512 positions; UTF-8 is Greek, and lines are with 1 in 10 kept.
 
-- **`-filter-elem-copy`** copies the elements of a block of all 1s without compression. On AVX2, 1 in 1,000 deleted goes from about 565 to 219 cycles per 512 positions for i16, and from 335 to 219 for i32. On AVX-512, which compresses with one instruction, it makes no difference.
-- **`-filter-elem-small-packs`** lets the kernel take elements of which a pack has fewer than 8: i64 on AVX2, i32 and i64 on NEON. Until now they went to `ByteFilterByMaskKernel`, which does not skip the parts of the mask with no 1s. For i64 on AVX2, lines go from about 620 to 125 cycles and 1 in 1,000 kept from about 645 to 47, and no mask is clearly slower.
+- **`-filter-elem-table`** takes 8 elements at a time. A byte of the mask selects a shuffle (`pshufb`, `tbl`) from a table, and the output positions for a 64-bit word of the mask are computed at once, by a multiplication, so that no group waits for the one before. For 8 and 16-bit elements. On AVX2, i8 goes from about 1,040 to 115 cycles on UTF-8 and from 144 to 89 on lines, and i16 from 1,270 to 150 and from 131 to 79. It adds at most 13 cycles on any mask. It is the default with 256-bit blocks. With 512-bit blocks one instruction compresses a pack, and the table is slower by about 40 cycles. On NEON it gives correct output (under emulation), but is not timed yet.
+- **`-filter-elem-copy`** (default) copies the elements of a block of all 1s without compression. On the M3 it adds at most 0.04 ticks for i8 and saves 1.0 on nearly full masks (1.29 to 0.31 for errors). On AVX-512 it makes no difference.
+- **`-filter-elem-small-packs`** (default) lets `ElemFilterKernel` take elements of which a pack has fewer than 8: i64 on AVX2, i32 and i64 on NEON. Until now they went to `ByteFilterByMaskKernel`, which does not skip the parts of the mask with no 1s. On the M3, with the copy of blocks, lines go from 2.32 to 0.68 ticks for i32 and from 4.41 to 0.85 for i64. For i32 it adds up to 0.2 on masks with short runs; for i64 it adds nothing.
 
-Open:
+On the M3 the kernel without any test of the mask (`--ElemFilter=0`) is still faster for i8 on UTF-8, 1.08 against 1.33 ticks, and slower on sparse masks. The table should settle this.
 
-- **Compression of i8 and i16 on AVX2 with BMI2** is slower than the general code used without BMI2: on random masks about 1,020 against 720 cycles for i8, and 1,400 against 600 for i16. For i32 BMI2 is better, 350 against 790. For i8 the general code is slower on nearly full masks, unless their blocks are copied. This is seen on one CPU only, a virtual machine, and `mvmd_compress` has other users, so it is not changed yet.
-- **Without BMI2, i8 with `-filter-elem-copy`** is nearly twice as fast even on random masks, where no block is copied. The loop is the same, so it is a matter of the code that LLVM generates for it; the cause is not known.
-- **Run copy** for elements, and several streams of elements, are still to do.
+Several streams of elements still take `ByteFilterByMaskKernel`.
 
 ### Results so far
 
@@ -498,9 +497,8 @@ Done: steps 1 to 8, and of step 9 the stride of one block, the benchmark script 
 8. **Add stateless filtering**: `-filter-state=output` and `=parallel`.
 9. **Finish**, when every platform is measured:
    - run the benchmark on a quiet AVX-512 machine and on an AVX2 machine, with `--threads` up to the number of performance cores (done on an Apple M3, which has 4);
-   - time elements of 8 to 64 bits on the M3: `--widths 8,16,32,64`; then run copy for them, chosen for each window;
+   - time the table for 8 and 16-bit elements on the M3: `--widths 8,16 --modes 'current,by packs,copy blocks,table'`;
    - find why 4 threads are often slower than 2 on the M3;
-   - set the defaults for elements of 8 to 64 bits;
    - extraction is now the larger part of the general path: see whether it can be made faster, on NEON above all;
    - replace the options by one;
    - fold the conclusions into a summary document and remove this plan and the results.

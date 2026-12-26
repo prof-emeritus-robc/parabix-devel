@@ -88,15 +88,24 @@ MODES = {
     'full': bits('window', RUNS, 3, 512, 4096),
     'state parallel': bits() + ['--filter-state=parallel'],
 }
+def elements(copy=0, small=0, table=0):
+    return ['--filter-elem-copy=%d' % copy, '--filter-elem-small-packs=%d' % small, '--filter-elem-table=%d' % table]
+
+
 BYTE_MODES = {
-    'current': [],
-    'current (again)': [],
-    'by packs': ['--ElemFilter=0'],
-    'copy blocks': ['--filter-elem-copy'],
+    # Without any of the optional modes.
+    'current': elements(),
+    'current (again)': elements(),
+    # As FilterByMask chooses.
+    'default': [],
+    'by packs': elements() + ['--ElemFilter=0'],
+    'copy blocks': elements(copy=1),
+    # (for i8 and i16)
+    'table': elements(copy=1, table=1),
     # (for i64 on AVX2, and i32 and i64 on NEON)
-    'small packs': ['--filter-elem-small-packs'],
-    'small packs+copy': ['--filter-elem-small-packs', '--filter-elem-copy'],
-    'by runs': ['--filter-bytes-by-runs'],
+    'small packs': elements(small=1),
+    'small packs+copy': elements(small=1, copy=1),
+    'by runs': elements() + ['--filter-bytes-by-runs'],
 }
 
 
@@ -198,7 +207,7 @@ def run(op, data, mask, options):
     return hashlib.sha256(r.stdout).digest(), r.stderr.decode(errors='replace'), seconds
 
 
-KERNELS = re.compile(r'^\s*\d+ (streamCompress|fieldCompress|elemFilter|ByteFilterByMask|RunFilter|RunStarts)\S*\s+(\d+)\s+(\d+)')
+KERNELS = re.compile(r'^\s*\d+ (streamCompress|fieldCompress|elemFilter|elemTableFilter|ByteFilterByMask|RunFilter|RunStarts)\S*\s+(\d+)\s+(\d+)')
 
 
 def cycles(report):
@@ -293,7 +302,7 @@ with tempfile.TemporaryDirectory() as tmp:
             continue
         for width in [w.strip() for w in args.widths.split(',') if w.strip()]:
             element_modes = {k: v for k, v in chosen(BYTE_MODES, args.modes).items() if (width == '8' or k != 'by runs')
-                             and (int(width) >= 32 or 'small' not in k)}
+                             and (int(width) >= 32 or 'small' not in k) and (int(width) <= 16 or k != 'table')}
             print('## %s, i%s: %s per 512 positions\n' % (features, width, UNIT))
             table('bytes', element_modes, options + ['-width=' + width], masks, data, reference)
         if args.widths:

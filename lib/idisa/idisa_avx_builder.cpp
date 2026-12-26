@@ -545,6 +545,9 @@ Value * IDISA_AVX2_Builder::mvmd_sll(unsigned fw, Value * a, Value * shift, cons
 
 
 Value * IDISA_AVX2_Builder::mvmd_shuffle(unsigned fw, Value * a, Value * index_vector, ShuffleMode mode) {
+    if (getVectorBitWidth(a) == SSE_width && fw == 8) {
+        return shuffleBytes(a, index_vector, mode);
+    }
     if (getVectorBitWidth(a) == AVX_width && fw == 64 && mode == ShuffleMode::TruncateIndex) {
         // each 64-bit index as a pair of 32-bit ones, for vpermd (which truncates to 3 bits)
         Value * twice = CreateShl(fwCast(64, index_vector), 1);
@@ -890,6 +893,9 @@ Value * IDISA_AVX512F_Builder::mvmd_sll(unsigned fw, Value * a, Value * shift, c
 }
 
 Value * IDISA_AVX512F_Builder::mvmd_shuffle(unsigned fw, Value * data_table, Value * index_vector, ShuffleMode mode) {
+    if (getVectorBitWidth(data_table) == SSE_width && fw == 8) {
+        return shuffleBytes(data_table, index_vector, mode);
+    }
     if (getVectorBitWidth(data_table) == AVX512_width) {
         auto fieldCount = AVX512_width/fw;
         Type * fwTy = getIntNTy(fw);

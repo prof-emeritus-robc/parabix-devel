@@ -1697,10 +1697,14 @@ These options choose among implementations of the stream utility kernels.
                                      whole runs of bytes
   --filter-elem-copy               - FilterByMask of a stream of bytes or wider elements: copy the
                                      elements of a block of the mask of all ones, without
-                                     compression
+                                     compression (default: true)
   --filter-elem-small-packs        - FilterByMask of a stream of elements of which a pack has fewer
                                      than 8 (64 bits on AVX2, 32 and 64 bits on NEON): by
                                      ElemFilterKernel, which skips the parts of the mask with no 1s
+                                     (default: true)
+  --filter-elem-table              - FilterByMask of a stream of 8 or 16-bit elements: compress 8
+                                     elements at a time, by a shuffle from a table indexed by a byte
+                                     of the mask (default: with 256-bit blocks)
   --filter-join=<value>            - FilterByMask of bit streams: how the selected bits of the
                                      fields are joined (default: words with blocks of up to 256
                                      bits, otherwise vector)

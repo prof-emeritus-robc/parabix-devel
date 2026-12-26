@@ -109,10 +109,12 @@ static BitFilterModes bitFilterModes(const unsigned blockWidth, const unsigned s
 
 static cl::opt<bool> ElemFilter("ElemFilter", cl::desc("Use ElemFilter in place of byte filter by mask"), cl::init(true), cl::cat(codegen::StreamKernelOptions));
 
-static cl::opt<bool> ElemCopyOption("filter-elem-copy", cl::Hidden, cl::init(false),
-    cl::desc("FilterByMask of a stream of bytes or wider elements: copy the elements of a block of the mask of all ones, without compression"), cl::cat(codegen::StreamKernelOptions));
-static cl::opt<bool> ElemSmallPacksOption("filter-elem-small-packs", cl::Hidden, cl::init(false),
-    cl::desc("FilterByMask of a stream of elements of which a pack has fewer than 8 (64 bits on AVX2, 32 and 64 bits on NEON): by ElemFilterKernel, which skips the parts of the mask with no 1s"), cl::cat(codegen::StreamKernelOptions));
+static cl::opt<bool> ElemCopyOption("filter-elem-copy", cl::Hidden, cl::init(true),
+    cl::desc("FilterByMask of a stream of bytes or wider elements: copy the elements of a block of the mask of all ones, without compression (default: true)"), cl::cat(codegen::StreamKernelOptions));
+static cl::opt<bool> ElemSmallPacksOption("filter-elem-small-packs", cl::Hidden, cl::init(true),
+    cl::desc("FilterByMask of a stream of elements of which a pack has fewer than 8 (64 bits on AVX2, 32 and 64 bits on NEON): by ElemFilterKernel, which skips the parts of the mask with no 1s (default: true)"), cl::cat(codegen::StreamKernelOptions));
+static cl::opt<bool> ElemTableOption("filter-elem-table", cl::Hidden, cl::init(false),
+    cl::desc("FilterByMask of a stream of 8 or 16-bit elements: compress 8 elements at a time, by a shuffle from a table indexed by a byte of the mask (default: with 256-bit blocks)"), cl::cat(codegen::StreamKernelOptions));
 static cl::opt<bool> RunFilterBytes("filter-bytes-by-runs", cl::Hidden, cl::init(false),
     cl::desc("FilterByMask of a byte stream by RunFilterKernel, which copies whole runs of bytes"), cl::cat(codegen::StreamKernelOptions));
 
@@ -131,13 +133,28 @@ private:
 };
 
 
+// FilterByMask of one stream of 8 or 16-bit elements, 8 elements at a time: a table indexed by a
+// byte of the mask gives the shuffle that moves the selected ones together.
+class ElemTableFilterKernel final  : public MultiBlockKernel {
+public:
+    ElemTableFilterKernel(LLVMTypeSystemInterface & ts, StreamSet * mask, StreamSet * source, StreamSet * filtered);
+protected:
+    void generateMultiBlockLogic(KernelBuilder & kb, llvm::Value * const numOfStrides) override;
+private:
+    const unsigned mElemWidth;
+};
+
 // FilterByMask of streams of bytes or wider elements: the streams of source from streamOffset on.
 static void filterElementsByMask(PipelineBuilder & P, StreamSet * mask, StreamSet * source, StreamSet * output, unsigned streamOffset) {
     // ElemFilterKernel is for a single stream (the packs that it writes at any item position
     // would cross into another stream's block).  It takes a byte of the mask at least at a time.
     const auto elemsPerPack = P.getTypeSystem().getBitBlockWidth() / source->getFieldWidth();
+    // (With 512-bit blocks one instruction compresses a pack.)
+    const bool useTable = (ElemTableOption.getNumOccurrences() > 0) ? ElemTableOption : (P.getTypeSystem().getBitBlockWidth() == 256);
     if (RunFilterBytes && (source->getNumElements() == 1) && (source->getFieldWidth() == 8)) {
         RunFilter(P, mask, source, output);
+    } else if (ElemFilter && useTable && (source->getNumElements() == 1) && (source->getFieldWidth() <= 16)) {
+        P.CreateKernelCall<ElemTableFilterKernel>(mask, source, output);
     } else if (ElemFilter && (source->getNumElements() == 1) && (elemsPerPack >= 8 || ElemSmallPacksOption)) {
         P.CreateKernelCall<ElemFilterKernel>(mask, source, output);
     } else {
@@ -222,6 +239,136 @@ void FilterSelectionsByMask(PipelineBuilder & P, StreamSet * mask,
     for (StreamSet * const output : bitOutputs) bitStreams += output->getNumElements();
     const BitFilterModes modes = bitFilterModes(P.getTypeSystem().getBitBlockWidth(), bitStreams, options.fieldWidth, options.inputsFieldCompressed);
     P.CreateKernelCall<StreamCompressKernel>(mask, bitInputs, bitOutputs, modes, options.fieldWidth);
+}
+
+ElemTableFilterKernel::ElemTableFilterKernel(LLVMTypeSystemInterface & ts, StreamSet * mask, StreamSet * source, StreamSet * filtered)
+: MultiBlockKernel(ts, "elemTableFilter_" + std::to_string(source->getFieldWidth()),
+{Binding("mask", mask, FixedRate(1), Principal()),
+ Binding("source", source)},
+{Binding("filtered", filtered, PopcountOf("mask"), EmptyWriteOverflow())},
+{}, {}, {}),
+mElemWidth(source->getFieldWidth()) {}
+
+// For each byte of a mask, the byte indexes of the selected ones of 8 elements, low ones first.
+static GlobalVariable * elemCompressTable(KernelBuilder & b, const unsigned elemBytes) {
+    Module * const m = b.getModule();
+    const std::string name = "elem_compress_table_" + std::to_string(elemBytes);
+    if (GlobalVariable * const table = m->getNamedGlobal(name)) return table;
+    std::vector<uint8_t> bytes;
+    for (unsigned mask = 0; mask < 256; mask++) {
+        const size_t end = bytes.size() + 8 * elemBytes;
+        for (unsigned i = 0; i < 8; i++) {
+            if ((mask >> i) & 1) {
+                for (unsigned j = 0; j < elemBytes; j++) bytes.push_back(i * elemBytes + j);
+            }
+        }
+        bytes.resize(end, 0x80);   // (0 after them)
+    }
+    Constant * const init = ConstantDataArray::get(b.getContext(), bytes);
+    GlobalVariable * const table = new GlobalVariable(*m, init->getType(), true, GlobalValue::PrivateLinkage, init, name);
+    table->setAlignment(MaybeAlign(64));
+    return table;
+}
+
+void ElemTableFilterKernel::generateMultiBlockLogic(KernelBuilder & b, Value * const numOfStrides) {
+    IntegerType * const sizeTy = b.getSizeTy();
+    IntegerType * const i64Ty = b.getInt64Ty();
+    Type * const i8Ty = b.getInt8Ty();
+    Constant * const ZERO = b.getSize(0);
+    const unsigned elemBytes = mElemWidth / 8;
+    const unsigned groupBytes = 8 * elemBytes;
+    const unsigned wordsPerBlock = b.getBitBlockWidth() / 64;
+    Type * const shuffleTy = FixedVectorType::get(i8Ty, 16);
+    Type * const elemVecTy = b.fwVectorType(mElemWidth);
+    GlobalVariable * const table = elemCompressTable(b, elemBytes);
+    // (The indexes are less than 16, or 0x80 for a 0: the mode that needs nothing more than the shuffle.)
+#ifdef PARABIX_ARM_TARGET
+    const auto shuffleMode = IDISA::ShuffleMode::ZeroOnIndexOver;
+#else
+    const auto shuffleMode = IDISA::ShuffleMode::ZeroOnHighIndexBit;
+#endif
+    auto splat = [&](const uint64_t byte) { return b.getInt64(byte * 0x0101010101010101ULL); };
+    // The bytes of 8 elements, or of their shuffle.
+    auto loadGroup = [&](Value * const ptr) -> Value * {
+        if (elemBytes == 2) return b.CreateAlignedLoad(shuffleTy, ptr, 1);
+        Value * const low = b.CreateAlignedLoad(i64Ty, ptr, 1);
+        return b.CreateBitCast(b.CreateInsertElement(Constant::getNullValue(FixedVectorType::get(i64Ty, 2)), low, b.getInt32(0)), shuffleTy);
+    };
+    auto storeGroup = [&](Value * v, Value * const ptr) {
+        if (elemBytes == 1) v = b.CreateExtractElement(b.CreateBitCast(v, FixedVectorType::get(i64Ty, 2)), b.getInt32(0));
+        b.CreateAlignedStore(v, ptr, 1);
+    };
+
+    BasicBlock * const entry = b.GetInsertBlock();
+    BasicBlock * const blockLoop = b.CreateBasicBlock("blockLoop");
+    BasicBlock * const someSelected = b.CreateBasicBlock("someSelected");
+    BasicBlock * const copyBlock = b.CreateBasicBlock("copyBlock");
+    BasicBlock * const compressBlock = b.CreateBasicBlock("compressBlock");
+    BasicBlock * const blockDone = b.CreateBasicBlock("blockDone");
+    BasicBlock * const done = b.CreateBasicBlock("done");
+    Value * const initialPos = b.getProducedItemCount("filtered");
+    b.CreateBr(blockLoop);
+
+    b.SetInsertPoint(blockLoop);
+    PHINode * const blockNo = b.CreatePHI(sizeTy, 2);
+    blockNo->addIncoming(ZERO, entry);
+    PHINode * const outputPos = b.CreatePHI(sizeTy, 2);
+    outputPos->addIncoming(initialPos, entry);
+    Value * const mask = b.loadInputStreamBlock("mask", ZERO, blockNo);
+    Value * const source = b.getInputStreamBlockPtr("source", ZERO, blockNo);
+    b.CreateCondBr(b.bitblock_any(mask), someSelected, blockDone);
+
+    b.SetInsertPoint(someSelected);
+    b.CreateCondBr(b.bitblock_any(b.simd_not(mask)), compressBlock, copyBlock);
+
+    // Nothing to delete: copy the packs of the block.
+    b.SetInsertPoint(copyBlock);
+    Value * const copyTo = b.getRawOutputPointer("filtered", outputPos);
+    for (unsigned i = 0; i < mElemWidth; i++) {
+        Value * const pack = b.CreateLoad(elemVecTy, b.CreateGEP(elemVecTy, source, b.getInt32(i)));
+        b.CreateAlignedStore(pack, b.CreateGEP(elemVecTy, copyTo, b.getInt32(i)), 1);
+    }
+    Value * const copiedPos = b.CreateAdd(outputPos, b.getSize(b.getBitBlockWidth()));
+    b.CreateBr(blockDone);
+
+    b.SetInsertPoint(compressBlock);
+    Value * pos = outputPos;
+    for (unsigned k = 0; k < wordsPerBlock; k++) {
+        Value * const word = b.mvmd_extract(64, mask, k);
+        // The number of selected ones in each byte of the word, and then, by the multiplication,
+        // in it and the bytes below it: the output positions of the 8 groups do not wait for
+        // each other.  (At most 64, which fits in a byte.)
+        Value * counts = b.CreateSub(word, b.CreateAnd(b.CreateLShr(word, 1), splat(0x55)));
+        counts = b.CreateAdd(b.CreateAnd(counts, splat(0x33)), b.CreateAnd(b.CreateLShr(counts, 2), splat(0x33)));
+        counts = b.CreateAnd(b.CreateAdd(counts, b.CreateLShr(counts, 4)), splat(0x0F));
+        Value * const sums = b.CreateMul(counts, splat(0x01));
+        Value * const wordTo = b.getRawOutputPointer("filtered", pos);
+        for (unsigned g = 0; g < 8; g++) {
+            Value * const byte = b.CreateAnd(b.CreateLShr(word, 8 * g), b.getInt64(0xFF));
+            Value * const from = b.CreateGEP(i8Ty, source, b.getSize((k * 64 + g * 8) * elemBytes));
+            Value * const shuffle = loadGroup(b.CreateGEP(i8Ty, table, b.CreateMul(byte, b.getInt64(groupBytes))));
+            Value * to = wordTo;
+            if (g > 0) {
+                Value * const before = b.CreateAnd(b.CreateLShr(sums, 8 * (g - 1)), b.getInt64(0xFF));
+                to = b.CreateGEP(i8Ty, wordTo, b.CreateMul(before, b.getInt64(elemBytes)));
+            }
+            storeGroup(b.mvmd_shuffle(8, loadGroup(from), shuffle, shuffleMode), to);
+        }
+        pos = b.CreateAdd(pos, b.CreateZExtOrTrunc(b.CreateLShr(sums, 56), sizeTy));
+    }
+    BasicBlock * const compressEnd = b.GetInsertBlock();
+    b.CreateBr(blockDone);
+
+    b.SetInsertPoint(blockDone);
+    PHINode * const nextPos = b.CreatePHI(sizeTy, 3);
+    nextPos->addIncoming(outputPos, blockLoop);
+    nextPos->addIncoming(copiedPos, copyBlock);
+    nextPos->addIncoming(pos, compressEnd);
+    Value * const nextBlock = b.CreateAdd(blockNo, b.getSize(1));
+    blockNo->addIncoming(nextBlock, blockDone);
+    outputPos->addIncoming(nextPos, blockDone);
+    b.CreateCondBr(b.CreateICmpNE(nextBlock, numOfStrides), blockLoop, done);
+    b.SetInsertPoint(done);
 }
 
 ElemFilterKernel::ElemFilterKernel(LLVMTypeSystemInterface & ts,

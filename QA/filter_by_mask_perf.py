@@ -47,6 +47,7 @@ FIGURE = '%.2f' if ARM else '%.0f'
 # The limit of runs in 512 positions for run copy.
 RUNS = 8 if ARM else 4
 CANDIDATE = ['--filter-shift-copy=window', '--filter-run-copy=%d' % RUNS]
+PARTS = CANDIDATE + ['--filter-run-recheck=3', '--filter-shift-parts=512']
 
 MODES = {
     'current': [],
@@ -72,6 +73,14 @@ MODES = {
     'window 512': CANDIDATE + ['--filter-run-recheck=3', '--filter-window=512'],
     'window 1024': CANDIDATE + ['--filter-run-recheck=3', '--filter-window=1024'],
     'window 4096': CANDIDATE + ['--filter-run-recheck=3', '--filter-window=4096'],
+    # In windows with few runs, shift-copy for stretches of all 1s of at least 512 positions.
+    'parts': PARTS,
+    'parts 4096': PARTS + ['--filter-window=4096'],
+    # Loops over the blocks of a window that take 4 at a time.
+    'unroll small': ['--filter-unroll=small'],
+    'unroll all': ['--filter-unroll=all'],
+    'parts+unroll small': PARTS + ['--filter-unroll=small'],
+    'parts+unroll all': PARTS + ['--filter-unroll=all'],
     'state output': ['--filter-state=output'],
     'state parallel': ['--filter-state=parallel'],
 }

@@ -84,10 +84,11 @@ private:
 
 //  How the bit streams of FilterByMask are filtered.  FilterByMask takes them from the options
 //  (-filter-by-mask-fused, -filter-shift-copy, -filter-max-runs, -filter-run-copy,
-//  -filter-run-recheck, -filter-state, -filter-window).
+//  -filter-run-recheck, -filter-shift-parts, -filter-unroll, -filter-state, -filter-window).
 struct BitFilterModes {
     enum class ShiftCopy {None, Window, Block};
     enum class State {Kernel, Output, Parallel};
+    enum class Unroll {None, Small, All};
     // Extract the selected bits of each field in the kernel itself (parallel extract).
     // Otherwise the sources are already compressed within fields (by FieldCompressKernel).
     bool fuseFieldCompress = true;
@@ -112,6 +113,11 @@ struct BitFilterModes {
     unsigned window = 2048;
     // With runCopy: the number of windows whose runs are not counted, after one with too many.
     unsigned runRecheck = 0;
+    // With runCopy: in windows with few runs, copy stretches of blocks of all 1s of at least this
+    // many positions (a power of 2; at least a block) by a shift (0: never).
+    unsigned shiftParts = 0;
+    // The loops over the blocks of a window that take 4 blocks at a time.
+    Unroll unroll = Unroll::None;
     static constexpr unsigned MaxWindow = 4096;
 };
 
@@ -140,9 +146,15 @@ private:
     // The state of the filter: the output block offset, the number of pending items and the
     // pending data of each stream, as the loop variables of MultiStrideKernel.
     using State = std::vector<llvm::Value *>;
-    State forEachBlock(KernelBuilder & b, llvm::Value * n, const State & initial, std::function<State(llvm::Value *, const State &)> body);
+    State forEachBlock(KernelBuilder & b, llvm::Value * n, const State & initial, std::function<State(llvm::Value *, const State &)> body,
+                       unsigned unroll = 1);
+    unsigned simpleUnroll() const {return mModes.unroll == BitFilterModes::Unroll::None ? 1 : 4;}
     static State mergeStates(KernelBuilder & b, const std::vector<std::pair<llvm::BasicBlock *, State>> & results);
     State copyRuns(KernelBuilder & b, llvm::Value * firstBlock, llvm::Value * n, const State & initial);
+    State shiftBlocks(KernelBuilder & b, llvm::Value * firstBlock, llvm::Value * n, const State & state);
+    unsigned blocksOfShiftParts(KernelBuilder & b) const;
+    State copyRunsAndShiftParts(KernelBuilder & b, llvm::Value * firstBlock, llvm::Value * n, llvm::Value * mayHaveParts,
+                                const State & initial);
     State filterBlock(KernelBuilder & b, llvm::Value * inputOffset, const State & state);
     State joinFields(KernelBuilder & b, llvm::Value * mask, std::vector<llvm::Value *> sourceBlock, const State & state);
     std::vector<llvm::Value *> extractFields(KernelBuilder & b, const std::vector<llvm::Value *> & source, llvm::Value * mask);

@@ -151,6 +151,25 @@ These are without shift-copy or run copy. The gains come from skipping each empt
 - **With 1 stream** a general cost remains: about 12% on random masks without the optional modes. A block is only 128 bits, so the loop over blocks weighs more. Unrolling it gained nothing on x86 but was not tried on NEON.
 - **Without the optional modes**, sparse masks and lines gain 22–64% here too.
 
+### Shift-copy of parts, and unrolling
+
+`-filter-shift-parts=N` acts on the first of these points. In a window with few runs, stretches of blocks of all 1s of at least N positions are copied by a shift, and only what lies between them run by run. The loop that counts runs also notes whether such a stretch is possible, so that other windows need no test of each block, and windows with many runs none at all.
+
+Cycles per 512 positions on x86, all with a recheck of 3. The 128-bit blocks are SSE code on the same machine: a stand-in for the block size of NEON, not for its speed.
+
+| Mask | Blocks, streams | Windows of 2048 | Windows of 512 | 2048 with parts of 512 |
+| --- | --- | --- | --- | --- |
+| 1 in 1,000 deleted | 128 bits, 8 | 292 | 235 | 234 |
+| 1 in 1,000 deleted | 128 bits, 21 | 454 | 409 | 401 |
+| Lines, 1 in 10 kept | 128 bits, 8 | 117 | 125 | 124 |
+| 1 in 100 kept | 128 bits, 21 | 506 | 687 | 523 |
+| 1 in 1,000 deleted | AVX2, 8 | 180 | 163 | 163 |
+| 1 in 1,000 deleted | AVX-512, 8 | 98 | 105 | 102 |
+
+It joins most of the gains of both sizes on 128-bit blocks, helps a little on AVX2 with 8 streams, and does nothing on AVX-512.
+
+`-filter-unroll=small` and `=all` take 4 blocks at a time in the loops over a window. On x86 `small` makes no clear difference, and `all` is much slower with 128-bit blocks and 21 streams (1619 to 2416 cycles on random masks). They remain until they are timed on the M3.
+
 ### Counting runs only where it may pay
 
 The cost of run copy on masks that it does not suit is the counting of runs. `-filter-run-recheck=N` leaves out the count for N windows after one with too many runs. Cycles per 512 positions, with 1 and with 8 streams:
@@ -340,7 +359,7 @@ Done: steps 1 to 8, and of step 9 the stride of one block, the benchmark script 
 8. **Add stateless filtering**: `-filter-state=output` and `=parallel`.
 9. **Finish**, when every platform is measured:
    - run the benchmark on a quiet AVX-512 machine and on an AVX2 machine, with `--threads` up to the number of performance cores (done on an Apple M3, which has 4);
-   - copy the all-ones parts of windows with few runs by a shift, and try unrolling the loop over blocks on NEON;
+   - time `-filter-shift-parts` and `-filter-unroll` on the M3: `--modes 'current,current (again),unroll small,unroll all,recheck 3,window 512,parts,parts 4096,parts+unroll small,parts+unroll all'`;
    - extend the modes to elements of 8 to 64 bits, with i16, i32 and i64 in the benchmark: copy blocks of all 1s directly, and choose run copy for each window;
    - find why 4 threads are often slower than 2 on the M3;
    - set the defaults, for each instruction set and number of streams;

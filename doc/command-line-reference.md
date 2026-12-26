@@ -1715,12 +1715,20 @@ These options choose among implementations of the stream utility kernels.
     =none                          -   filtered as other parts
     =window                        -   windows of all ones
     =block                         -   windows of all ones, and blocks of all ones in other windows
+  --filter-shift-parts=<uint>      - FilterByMask of bit streams, with filter-run-copy: in windows
+                                     with few runs, copy stretches of blocks of all ones of at least
+                                     this many positions by a shift (default: 0, never)
   --filter-state=<value>           - FilterByMask of bit streams: where the items of the last,
                                      partly filled output block are kept between segments (default:
                                      kernel)
     =kernel                        -   in the state of the kernel
     =output                        -   in the output streams, read again by the next segment
     =parallel                      -   in the output streams, segments being processed in parallel
+  --filter-unroll=<value>          - FilterByMask of bit streams: loops over the blocks of a window
+                                     that take 4 blocks at a time (default: none)
+    =none                          -   none
+    =small                         -   those that look at the mask or copy blocks
+    =all                           -   also the one that extracts bits and joins fields
   --filter-window=<uint>           - FilterByMask of bit streams: the number of mask positions for
                                      which a mode is chosen, 512, 1024, 2048 (default) or 4096; at
                                      least a block

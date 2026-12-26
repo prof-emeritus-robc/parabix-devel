@@ -632,8 +632,7 @@ gb18030FunctionType generatePipeline(CPUDriver & driver, unsigned encodingBits, 
     StreamSet * const byte2 = P.CreateStreamSet(8);
     StreamSet * const nybble2 = P.CreateStreamSet(4);
 
-    FilterByMask(P, GB_mask1, GB_prefix4, GB_4byte);
-    FilterByMask(P, GB_mask1, BasisBits, byte1);
+    FilterByMask(P, GB_mask1, {GB_prefix4, BasisBits}, {GB_4byte, byte1});
     FilterByMask(P, GB_mask2, BasisBits, nybble1);
     FilterByMask(P, GB_mask3, BasisBits, byte2);
     FilterByMask(P, GB_mask4, BasisBits, nybble2);

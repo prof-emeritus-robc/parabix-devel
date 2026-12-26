@@ -553,13 +553,14 @@ StreamSet * finishMap(PipelineBuilder & P, const Plan & plan, StreamSet * Transl
     if (deletes) {
         SHOW_STREAM(Keep);
         StreamSet * const KeptBasis = P.CreateStreamSet(8);
-        FilterByMask(P, Keep, Basis, KeptBasis);
-        Basis = KeptBasis;
-        if (Inserts) {
+        if (Inserts && inserts) {
             StreamSet * const KeptInserts = P.CreateStreamSet(Inserts->getNumElements());
-            FilterByMask(P, Keep, Inserts, KeptInserts);
+            FilterByMask(P, Keep, {Basis, Inserts}, {KeptBasis, KeptInserts});
             Inserts = KeptInserts;
+        } else {
+            FilterByMask(P, Keep, Basis, KeptBasis);
         }
+        Basis = KeptBasis;
         if (Positions) Positions->remove(Keep);
     }
     if (!inserts) return Basis;

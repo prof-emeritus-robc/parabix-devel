@@ -1421,11 +1421,12 @@ static StreamSet * U21_Transform(PipelineBuilder & P, StreamSet * U21, StreamSet
         return Translated;
     }
     StreamSet * const Compressed = P.CreateStreamSet(21, 1);
-    FilterByMask(P, Valid, Translated, Compressed);
     StreamSet * CompressedMask = nullptr;
     if (WorkingMask && (OutputMask || !decomposed)) {
         CompressedMask = OutputMask ? OutputMask : P.CreateStreamSet(1);
-        FilterByMask(P, Valid, WorkingMask, CompressedMask);
+        FilterByMask(P, Valid, {Translated, WorkingMask}, {Compressed, CompressedMask});
+    } else {
+        FilterByMask(P, Valid, Translated, Compressed);
     }
     //  (From an NFD input, composition leaves the marks that remain in canonical order.)
     if (decomposed) return Compressed;
@@ -1467,11 +1468,12 @@ static StreamSet * U21_Composition(PipelineBuilder & P, StreamSet * U21, StreamS
     P.CreateKernelCall<U21Focus>(Candidates, Work);
     SHOW_STREAM(Work);
     StreamSet * const Focused = P.CreateStreamSet(21, 1);
-    FilterByMask(P, Work, U21, Focused);
     StreamSet * FocusedMask = nullptr;
     if (Mask) {
         FocusedMask = P.CreateStreamSet(1);
-        FilterByMask(P, Work, Mask, FocusedMask);
+        FilterByMask(P, Work, {U21, Mask}, {Focused, FocusedMask});
+    } else {
+        FilterByMask(P, Work, U21, Focused);
     }
     StreamSet * const TransformedMask = OutputMask ? P.CreateStreamSet(1) : nullptr;
     StreamSet * const Transformed = U21_Transform(P, Focused, FocusedMask, TransformedMask, Valid, mode, contiguous);
@@ -1497,14 +1499,15 @@ static StreamSet * U21_Composition(PipelineBuilder & P, StreamSet * U21, StreamS
     StreamSet * const NotWork = P.CreateStreamSet(1);
     P.CreateKernelCall<bixnum::EQ_immediate>(Work, 0, NotWork);
     StreamSet * const Unmodified = P.CreateStreamSet(21, 1);
-    FilterByMask(P, NotWork, U21, Unmodified);
-    StreamSet * const Output = P.CreateStreamSet(21, 1);
-    MergeByMask(P, Placement, Transformed, Unmodified, Output);
     if (OutputMask) {
         StreamSet * const UnmodifiedMask = P.CreateStreamSet(1);
-        FilterByMask(P, NotWork, Mask, UnmodifiedMask);
+        FilterByMask(P, NotWork, {U21, Mask}, {Unmodified, UnmodifiedMask});
         MergeByMask(P, Placement, TransformedMask, UnmodifiedMask, OutputMask);
+    } else {
+        FilterByMask(P, NotWork, U21, Unmodified);
     }
+    StreamSet * const Output = P.CreateStreamSet(21, 1);
+    MergeByMask(P, Placement, Transformed, Unmodified, Output);
     return Output;
 }
 
@@ -1674,11 +1677,12 @@ void FCC_U8Transform(PipelineBuilder & P, NFD_PipelineBuilder & builder, StreamS
     StreamSet * const initial = P.CreateStreamSet(1, 1);
     P.CreateKernelCall<UTF8_InitialMask>(WorkBasis, initial);
     StreamSet * const U21 = P.CreateStreamSet(21, 1);
-    FilterByMask(P, initial, U21_u8, U21);
     StreamSet * Mask21 = nullptr;
     if (WorkMask) {
         Mask21 = P.CreateStreamSet(1, 1);
-        FilterByMask(P, initial, WorkMask, Mask21);
+        FilterByMask(P, initial, {U21_u8, WorkMask}, {U21, Mask21});
+    } else {
+        FilterByMask(P, initial, U21_u8, U21);
     }
     StreamSet * const DecomposedMask = Mask21 ? P.CreateStreamSet(1, 1) : nullptr;
     StreamSet * const NFD = builder.NFD_U21(UCD::DecompositionOptions::NFD, U21, Mask21, DecomposedMask, false);
@@ -1700,8 +1704,11 @@ void FCC_U8Transform(PipelineBuilder & P, NFD_PipelineBuilder & builder, StreamS
     StreamSet * const SlotBytes = P.CreateStreamSet(8, 1);
     StreamSet * const MaskBytes = SlotMask ? P.CreateStreamSet(1, 1) : nullptr;
     P.CreateKernelCall<FCC_SlotUTF8>(SlotU21, SlotValid, SlotMask, SlotBytes, ValidBytes, MaskBytes);
-    FilterByMask(P, ValidBytes, SlotBytes, Transformed);
-    if (OutputMask) FilterByMask(P, ValidBytes, MaskBytes, OutputMask);
+    if (OutputMask) {
+        FilterByMask(P, ValidBytes, {SlotBytes, MaskBytes}, {Transformed, OutputMask});
+    } else {
+        FilterByMask(P, ValidBytes, SlotBytes, Transformed);
+    }
 }
 
 //  The placement of the transformed work: the source expanded by the room of the

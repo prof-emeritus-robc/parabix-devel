@@ -145,9 +145,8 @@ void WellFormedUTF8(PipelineBuilder & P, StreamSet * Basis, StreamSet * Result, 
         return;
     }
     StreamSet * const Kept = P.CreateStreamSet(8);
-    FilterByMask(P, Keep, Repaired, Kept);
     StreamSet * const KeptInserts = P.CreateStreamSet(2);
-    FilterByMask(P, Keep, Inserts, KeptInserts);
+    FilterByMask(P, Keep, {Repaired, Inserts}, {Kept, KeptInserts});
     StreamSet * const SpreadMask = P.CreateStreamSet(1);
     InsertionSpreadMask(P, KeptInserts, SpreadMask, InsertPosition::After);
     StreamSet * const Spread = P.CreateStreamSet(8);

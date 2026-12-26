@@ -744,9 +744,8 @@ void StandardizeCSV(PipelineBuilder & P, StreamSet * basis, codepoint_t quoteCp,
     StreamSet * keepMask = P.CreateStreamSet(1);
     StandardSyntax(P, basis, parser.getQuotedData(), crMask, quoteCp, delimiterCp, translatedBasis, allSyntaxMarks, keepMask);
     StreamSet * filteredBasis = P.CreateStreamSet(8);
-    FilterByMask(P, keepMask, translatedBasis, filteredBasis);
     StreamSet * syntaxMarks = P.CreateStreamSet(2);
-    FilterByMask(P, keepMask, allSyntaxMarks, syntaxMarks);
+    FilterByMask(P, keepMask, {translatedBasis, allSyntaxMarks}, {filteredBasis, syntaxMarks});
     //  The quotes to insert in the standard syntax.  A sentinel position (an
     //  0xFF code unit, marked as a delimiter) ends the data, so that the last
     //  field of an unterminated final record has a follow position.  It is
@@ -781,10 +780,9 @@ void StandardizeCSV(PipelineBuilder & P, StreamSet * basis, codepoint_t quoteCp,
     StreamSet * filledBasis = P.CreateStreamSet(8);
     StreamSet * withoutSentinel = P.CreateStreamSet(1);
     P.CreateKernelCall<CSV_FillQuotes>(expandedBasis, spreadMask, expandedSentinel, filledBasis, withoutSentinel);
-    FilterByMask(P, withoutSentinel, filledBasis, standardBasis);
     StreamSet * expandedSeparators = P.CreateStreamSet(1);
     SpreadByMask(P, spreadMask, filteredSeparators, expandedSeparators);
-    FilterByMask(P, withoutSentinel, expandedSeparators, separators);
+    FilterByMask(P, withoutSentinel, {filledBasis, expandedSeparators}, {standardBasis, separators});
 }
 
 class EmptyFieldsKernel : public PabloKernel {

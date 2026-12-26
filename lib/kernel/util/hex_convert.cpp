@@ -1536,11 +1536,9 @@ void kernel::HexAnyPipeline(PipelineBuilder & P, unsigned forms, StreamSet * U21
     StreamSet * const badEnds = P.CreateStreamSet(1);
     P.CreateKernelCall<HexEscapesKept>(remove, ends, overEnds, overflow, keep, decodedEnds, badEnds, mode);
     StreamSet * const kept = P.CreateStreamSet(21, 1);
-    FilterByMask(P, keep, decoded, kept);
     StreamSet * const keptEnds = P.CreateStreamSet(1);
-    FilterByMask(P, keep, decodedEnds, keptEnds);
     StreamSet * const keptBad = P.CreateStreamSet(1);
-    FilterByMask(P, keep, badEnds, keptBad);
+    FilterByMask(P, keep, {decoded, decodedEnds, badEnds}, {kept, keptEnds, keptBad});
     keeps.push_back(keep);
     StreamSet * const combined = P.CreateStreamSet(21, 1);
     StreamSet * const keep2 = P.CreateStreamSet(1);

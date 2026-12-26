@@ -150,11 +150,12 @@ void NFC_WorkingSpaceTransform(PipelineBuilder & P, StreamSet * ExpansionMask, S
     SHOW_STREAM(ValidWorkMask);
 
     StreamSet * CompressedBasis = decomposed ? TransformedBasis : P.CreateStreamSet(8, 1);
-    FilterByMask(P, ValidWorkMask, TranslatedBasis, CompressedBasis);
     StreamSet * CompressedMask = nullptr;
     if (Mask && (OutputMask || !decomposed)) {
         CompressedMask = OutputMask ? OutputMask : P.CreateStreamSet(1, 1);
-        FilterByMask(P, ValidWorkMask, Mask, CompressedMask);
+        FilterByMask(P, ValidWorkMask, {TranslatedBasis, Mask}, {CompressedBasis, CompressedMask});
+    } else {
+        FilterByMask(P, ValidWorkMask, TranslatedBasis, CompressedBasis);
     }
     //  (From an NFD input, composition leaves the marks that remain in canonical order.)
     if (decomposed) {
@@ -174,7 +175,12 @@ void NFC_WorkingSpaceTransform(PipelineBuilder & P, StreamSet * ExpansionMask, S
     SHOW_STREAM(u8index);
 
     StreamSet * const U21_Basis = P.CreateStreamSet(21, 1);
-    FilterByMask(P, u8index, U21_u8indexed, U21_Basis);
+    StreamSet * const U21_Mask = Mask ? P.CreateStreamSet(1, 1) : nullptr;
+    if (Mask) {
+        FilterByMask(P, u8index, {U21_u8indexed, CompressedMask}, {U21_Basis, U21_Mask});
+    } else {
+        FilterByMask(P, u8index, U21_u8indexed, U21_Basis);
+    }
     SHOW_BIXNUM(U21_Basis);
 
     UCD::EnumeratedPropertyObject * enumObj = cast<UCD::EnumeratedPropertyObject>(UCD::getPropertyObject(UCD::ccc));
@@ -187,8 +193,6 @@ void NFC_WorkingSpaceTransform(PipelineBuilder & P, StreamSet * ExpansionMask, S
     SHOW_STREAM(CCC_NonZero);
     //  (With a mask, a character outside it is a run boundary.)
     if (Mask) {
-        StreamSet * const U21_Mask = P.CreateStreamSet(1, 1);
-        FilterByMask(P, u8index, CompressedMask, U21_Mask);
         StreamSet * const Within = P.CreateStreamSet(1, 1);
         AndCombine(P, CCC_NonZero, U21_Mask, Within);
         CCC_NonZero = Within;

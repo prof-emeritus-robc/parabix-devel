@@ -17455,21 +17455,21 @@ Staged RulePipelineBuilder::conversionGroup(const ldml::TransformStep & step, St
         Invert(P, marks, keep);
         SHOW_STREAM(keep);
         StreamSet * const filtered = P.CreateStreamSet(21);
-        FilterByMask(P, keep, result, filtered);
+        //  (All by one FilterByMask.)
+        std::vector<StreamSet *> toFilter{result};
+        std::vector<StreamSet *> kept{filtered};
+        auto addMarks = [&](StreamSet *& marks) {
+            toFilter.push_back(marks);
+            marks = P.CreateStreamSet(1);
+            kept.push_back(marks);
+        };
+        for (Swap & sw : swaps) addMarks(sw.marks);
+        for (Move & mv : moves) {
+            for (StreamSet ** m : {&mv.startI, &mv.startJ, &mv.endJ}) addMarks(*m);
+        }
+        FilterByMask(P, keep, toFilter, kept);
         result = filtered;
         positionMap.remove(keep);
-        for (Swap & sw : swaps) {
-            StreamSet * const marks = P.CreateStreamSet(1);
-            FilterByMask(P, keep, sw.marks, marks);
-            sw.marks = marks;
-        }
-        for (Move & mv : moves) {
-            for (StreamSet ** m : {&mv.startI, &mv.startJ, &mv.endJ}) {
-                StreamSet * const filtered = P.CreateStreamSet(1);
-                FilterByMask(P, keep, *m, filtered);
-                *m = filtered;
-            }
-        }
     }
     //  The regions reversed (their last characters moved before the others).
     for (const Swap & sw : swaps) {
@@ -17537,9 +17537,8 @@ Staged RulePipelineBuilder::conversionGroup(const ldml::TransformStep & step, St
         StreamSet * const extracted = P.CreateStreamSet(21);
         FilterByMask(P, x, result, extracted);
         StreamSet * const rest = P.CreateStreamSet(21);
-        FilterByMask(P, keepRest, result, rest);
         StreamSet * const restCounts = P.CreateStreamSet(7);
-        FilterByMask(P, keepRest, counts, restCounts);
+        FilterByMask(P, keepRest, {result, counts}, {rest, restCounts});
         StreamSet * const SpreadMask = P.CreateStreamSet(1);
         InsertionSpreadMask(P, restCounts, SpreadMask, kernel::InsertPosition::After);
         StreamSet * const inserted = P.CreateStreamSet(1);
@@ -20414,8 +20413,7 @@ Staged RulePipelineBuilder::frontLettersBegin(const ldml::TransformStep & step, 
     //  The counts, among the roughs taken, then at the starts.
     constexpr unsigned CountBits = 7;
     StreamSet * const K = P.CreateStreamSet(3), * const NF = P.CreateStreamSet(1);
-    FilterByMask(P, Rdel, Dec, K, 2);
-    FilterByMask(P, Rdel, Dec, NF, 5);
+    FilterSelectionsByMask(P, Rdel, {Select(Dec, streamutils::Range(2, 5)), Select(Dec, {5})}, {K, NF});
     StreamSet * const RunIdx = P.CreateStreamSet(6);
     P.CreateKernelCall<RunIndex>(NF, RunIdx, nullptr, RunIndex::Kind::RunOf1, RunIndex::Numbering::RunOnly);
     StreamSet * const Index = P.CreateStreamSet(1), * const Mark = P.CreateStreamSet(CountBits);
@@ -20432,8 +20430,7 @@ Staged RulePipelineBuilder::frontLettersBegin(const ldml::TransformStep & step, 
     StreamSet * const Keep = P.CreateStreamSet(1);
     Invert(P, Rdel, Keep);
     StreamSet * const Kept = P.CreateStreamSet(21), * const KeptCounts = P.CreateStreamSet(CountBits);
-    FilterByMask(P, Keep, Lowered, Kept);
-    FilterByMask(P, Keep, Counts, KeptCounts);
+    FilterByMask(P, Keep, {Lowered, Counts}, {Kept, KeptCounts});
     StreamSet * const SpreadMask = P.CreateStreamSet(1);
     InsertionSpreadMask(P, KeptCounts, SpreadMask, kernel::InsertPosition::Before);
     StreamSet * const Spread = P.CreateStreamSet(21);

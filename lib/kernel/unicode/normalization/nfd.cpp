@@ -883,14 +883,14 @@ void NFD_PipelineBuilder::U8_Decomposition(UCD::DecompositionOptions form, Strea
     SHOW_STREAM(WorkingU8index);
 
     StreamSet * const U21_focus = mPB.CreateStreamSet(21, 1);
-    FilterByMask(mPB, WorkingU8index, U21_u8indexed, U21_focus);
-    SHOW_BIXNUM(U21_focus);
-
     StreamSet * Mask21 = nullptr;
     if (Mask) {
         Mask21 = mPB.CreateStreamSet(1, 1);
-        FilterByMask(mPB, WorkingU8index, Mask, Mask21);
+        FilterByMask(mPB, WorkingU8index, {U21_u8indexed, Mask}, {U21_focus, Mask21});
+    } else {
+        FilterByMask(mPB, WorkingU8index, U21_u8indexed, U21_focus);
     }
+    SHOW_BIXNUM(U21_focus);
     StreamSet * SpreadMask = nullptr;
     StreamSet * const Results = U21_Decomposition(mPB, form, U21_focus, Mask21, &SpreadMask, mHangul);
 
@@ -1002,11 +1002,12 @@ StreamSet * NFD_PipelineBuilder::NFD_U21(UCD::DecompositionOptions form, StreamS
     P.CreateKernelCall<U21_DecompositionFocus>(Candidates, Work);
     SHOW_STREAM(Work);
     StreamSet * const Focused = P.CreateStreamSet(21, 1);
-    FilterByMask(P, Work, U21, Focused);
     StreamSet * FocusedMask = nullptr;
     if (Mask) {
         FocusedMask = P.CreateStreamSet(1, 1);
-        FilterByMask(P, Work, Mask, FocusedMask);
+        FilterByMask(P, Work, {U21, Mask}, {Focused, FocusedMask});
+    } else {
+        FilterByMask(P, Work, U21, Focused);
     }
     StreamSet * FocusedSpread = nullptr;
     StreamSet * const Transformed = U21_Decomposition(P, form, Focused, FocusedMask, &FocusedSpread, mHangul);
@@ -1033,12 +1034,15 @@ StreamSet * NFD_PipelineBuilder::NFD_U21(UCD::DecompositionOptions form, StreamS
     StreamSet * const NotWork = P.CreateStreamSet(1, 1);
     P.CreateKernelCall<bixnum::EQ_immediate>(Work, 0, NotWork);
     StreamSet * const Unmodified = P.CreateStreamSet(21, 1);
-    FilterByMask(P, NotWork, U21, Unmodified);
+    StreamSet * const UnmodifiedMask = OutputMask ? P.CreateStreamSet(1, 1) : nullptr;
+    if (OutputMask) {
+        FilterByMask(P, NotWork, {U21, Mask}, {Unmodified, UnmodifiedMask});
+    } else {
+        FilterByMask(P, NotWork, U21, Unmodified);
+    }
     StreamSet * const Output = P.CreateStreamSet(21, 1);
     MergeByMask(P, Placement, Transformed, Unmodified, Output);
     if (OutputMask) {
-        StreamSet * const UnmodifiedMask = P.CreateStreamSet(1, 1);
-        FilterByMask(P, NotWork, Mask, UnmodifiedMask);
         MergeByMask(P, Placement, DecomposedMask(P, FocusedMask, FocusedSpread), UnmodifiedMask, OutputMask);
     }
     return Output;

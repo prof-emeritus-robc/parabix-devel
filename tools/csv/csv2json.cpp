@@ -563,6 +563,7 @@ CSVFunctionType generatePipeline(CPUDriver & driver, const std::vector<std::stri
     //  of the original quotes and delimiters: the delimiters within the quotes
     //  of a malformed field remain data when its quotes are deleted.
     StreamSet * syntaxMarks = nullptr;
+    StreamSet * unfilteredMarks = nullptr;
     {
         StreamSet * translatedBasis = P.CreateStreamSet(8);
         StreamSet * allSyntaxMarks = P.CreateStreamSet(2);
@@ -573,16 +574,14 @@ CSVFunctionType generatePipeline(CPUDriver & driver, const std::vector<std::stri
         BasisBits = translatedBasis;
         toKeep = keepMask;
         syntaxMarks = P.CreateStreamSet(2);
-        FilterByMask(P, toKeep, allSyntaxMarks, syntaxMarks);
+        unfilteredMarks = allSyntaxMarks;
     }
     //  The malformed fields are strings (a field such as "1"2 is not a number).
     StreamSet * malformedKept = P.CreateStreamSet(1);
     P.CreateKernelCall<FirstKeptPositions>(parser.getMalformedStarts(), toKeep, malformedKept);
     StreamSet * malformedStarts = P.CreateStreamSet(1);
-    FilterByMask(P, toKeep, malformedKept, malformedStarts);
-
     StreamSet * filteredBasis = P.CreateStreamSet(8);
-    FilterByMask(P, toKeep, BasisBits, filteredBasis);
+    FilterByMask(P, toKeep, {unfilteredMarks, malformedKept, BasisBits}, {syntaxMarks, malformedStarts, filteredBasis});
     SHOW_BIXNUM(filteredBasis);
 
     BasisBits = filteredBasis;

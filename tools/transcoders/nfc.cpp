@@ -211,11 +211,12 @@ XfrmFunctionType generate_pipeline(CPUDriver & driver) {
         StreamSet * const u8index = P.CreateStreamSet(1, 1);
         P.CreateKernelCall<UTF8_index>(BasisBits, u8index);
         StreamSet * const U21 = P.CreateStreamSet(21, 1);
-        FilterByMask(P, u8index, U21_u8indexed, U21);
         StreamSet * Mask21 = nullptr;
         if (Mask) {
             Mask21 = P.CreateStreamSet(1, 1);
-            FilterByMask(P, u8index, Mask, Mask21);
+            FilterByMask(P, u8index, {U21_u8indexed, Mask}, {U21, Mask21});
+        } else {
+            FilterByMask(P, u8index, U21_u8indexed, U21);
         }
         StreamSet * const OutputMask = Mask && NFC_MaskSelect != MaskSelect::All ? P.CreateStreamSet(1, 1) : nullptr;
         StreamSet * Result = nullptr;

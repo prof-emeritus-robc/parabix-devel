@@ -28,6 +28,7 @@ comments cite their sections (`doc/xlit.md §5.2`).
 | [xlit.md](xlit.md) | How xlit turns a CLDR transform into a pipeline |
 | [xlit-revisits.md](xlit-revisits.md) | xlit's revisit rules (`X → A \| B`) |
 | [command-line-options.md](command-line-options.md) | How the tools' options are defined, organized and shown |
+| [coverage.md](coverage.md) | Measuring what each test case covers, in the C++ sources and in the generated code |
 | [research_tools.md](research_tools.md) | The research tools in `research/tools` |
 | [working/](working/) | Plans for work under way |
 

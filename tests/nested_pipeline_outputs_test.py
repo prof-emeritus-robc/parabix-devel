@@ -43,6 +43,9 @@ import subprocess
 import sys
 import tempfile
 
+sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "QA"))
+import testcase
+
 VARIANTS = [[], ["-fixed"], ["-bounded"], ["-bounded", "-managed=false"], ["-managed=false"], ["-sync=false"]]
 
 def main():
@@ -124,7 +127,8 @@ def main():
             expected = bytes(c for c in text for _ in range(k) if c != deleted)
             cmd = [program, "-expand=%d" % k] + flags + [path]
             try:
-                r = subprocess.run(cmd, capture_output=True, timeout=60)
+                r = testcase.run(testcase.case_id("nested_pipeline_outputs", flags, size), cmd,
+                                 capture_output=True, timeout=60)
                 ok = r.returncode == 0 and r.stdout == expected
                 detail = "" if ok else "exit %d, %d bytes (expected %d) %s" % (
                     r.returncode, len(r.stdout), len(expected), r.stderr.decode("utf-8", "replace")[:200])

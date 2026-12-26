@@ -1,4 +1,5 @@
 #include <kernel/pipeline/driver/driver.h>
+#include <kernel/pipeline/driver/jit_coverage.h>
 
 #include <optional>
 #include <kernel/core/kernel_builder.h>
@@ -464,6 +465,11 @@ void BaseDriver::runAllOptimizationPasses(KernelBuilder & b,
         } else {
             FPM.addPass(FilteredPrintFunctionPass(*optimizedIROut));
         }
+    }
+
+    // Last, so that the edges are those of the optimized code, and not shown by --ShowIR.
+    if (LLVM_UNLIKELY(!codegen::JITCoverageFile.empty())) {
+        FPM.addPass(JITCoveragePass());
     }
 
     MPM.addPass(createModuleToFunctionPassAdaptor(std::move(FPM)));

@@ -43,6 +43,7 @@ import unicodedata
 
 sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), 'focus'))
 from focus_modes_test import text as focus_text
+import testcase
 
 NORMALIZATION_DIR = 'Normalization'
 
@@ -212,7 +213,8 @@ def main():
                           'focus text, masked'))
         failures = []
         for tool, flags, path, expected, label in cases:
-            result = subprocess.run([os.path.join(bin_dir, tool)] + flags + [path], stdout=subprocess.PIPE)
+            case = testcase.case_id('normalization', [tool] + flags, label.replace(',', '').replace(' ', '_'))
+            result = testcase.run(case, [os.path.join(bin_dir, tool)] + flags + [path], stdout=subprocess.PIPE)
             if result.returncode != 0 or result.stdout != expected:
                 failures.append('%s %s on %s' % (tool, ' '.join(flags) or '(default)', label))
     if failures:

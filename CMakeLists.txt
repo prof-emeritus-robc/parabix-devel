@@ -35,6 +35,13 @@ option(GENERATE_TOOLS "Controls whether or not it generate tools" ON)
 option(USE_LIBBACKTRACE "Allows framework to provide more detailed backtraces in JIT compiled code. Library available from github.com/ianlancetaylor/libbacktrace" OFF)
 option(PARABIX_BUILD_TESTS "Build the kernel tests (tests/) and unit tests (QA/unit-tests)" ON)
 
+option(PARABIX_COVERAGE "Instrument the build for source-based code coverage (Clang; ARTIFACT_MODE=Single); see doc/coverage.md" OFF)
+
+# One library, so that llvm-cov has two images to read for each tool
+if(PARABIX_COVERAGE)
+    set(ARTIFACT_MODE "Single" CACHE STRING "Build framework into a single artifact (Single) or multiple artifacts (Multiple)")
+endif()
+
 # Build Artifact Configuration
 set(ARTIFACT_MODE "Multiple" CACHE STRING "Build framework into a single artifact (Single) or multiple artifacts (Multiple)")
 set(ARTIFACT_TYPE "Shared" CACHE STRING "Build framework as shared (Shared) or static (Static) libraries")
@@ -334,6 +341,20 @@ if (USE_ADDRESS_SANITIZER)
     set(CMAKE_CXX_FLAGS "${CMAKE_CXX_FLAGS} -DHAS_ADDRESS_SANITIZER -fsanitize=address,undefined")
     #link_libraries(-fsanitize=address -shared-libasan)
     #endif()
+endif()
+
+# Source-based coverage: each program writes the counts of its branches to
+# $LLVM_PROFILE_FILE on exit (doc/coverage.md).  Not in CMAKE_CXX_FLAGS, which are
+# part of the source hashes: the code of the kernels generated is the same.
+if (PARABIX_COVERAGE)
+    if (NOT CMAKE_CXX_COMPILER_ID MATCHES "Clang")
+        message(FATAL_ERROR "PARABIX_COVERAGE needs Clang (CC=clang-18 CXX=clang++-18), not ${CMAKE_CXX_COMPILER_ID}")
+    endif()
+    if (NOT ARTIFACT_MODE STREQUAL "Single")
+        message(FATAL_ERROR "PARABIX_COVERAGE needs ARTIFACT_MODE=Single")
+    endif()
+    add_compile_options(-fprofile-instr-generate -fcoverage-mapping)
+    add_link_options(-fprofile-instr-generate)
 endif()
 
 ###   Functions   ###

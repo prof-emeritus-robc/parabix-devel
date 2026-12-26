@@ -320,7 +320,19 @@ Apple M3, LLVM 23, one thread. The figures are ticks of a 24 MHz timer per 512 p
 Set since 2026-12-26, in `bitFilterModes`, by the number of bit streams in the kernel. An option given on the command line overrides its part.
 
 - **8 streams and more:** shift-copy by window, windows of 4096 positions, run copy (up to 8 runs in 512 positions on NEON, 4 on x86), a recheck of 3 and shift-copied parts of 512.
-- **1 to 7 streams:** shift-copy by window, with windows of 2048 positions. On the M3 it adds at most 0.02 ticks with 1, 2 and 4 streams. Whether the setting for 8 streams would be better from 2 or 4 is still to be timed.
+- **1 to 7 streams:** shift-copy by window, with windows of 2048 positions. On the M3 it adds at most 0.02 ticks with 1, 2 and 4 streams. With 2 and 4 streams on AVX2 the setting for 8 streams would add time: see below.
+
+With the join by words, run copy competes with a faster general path, so the limit of 8 streams was timed again on AVX2 (benchmark modes `few` and `many`, cycles per 512 positions):
+
+| Streams | Mean of 10 masks, few | Mean, many | Lines, few → many | Strings, 1 in 400 deleted, few → many |
+| --- | --- | --- | --- | --- |
+| 2 | 75 | 91 | 69 → 67 | 85 → 140 |
+| 4 | 104 | 116 | 84 → 89 | 120 → 165 |
+| 8 | 164 | 165 | 117 → 96 | 203 → 221 |
+| 12 | 226 | 213 | 144 → 113 | 294 → 287 |
+| 21 | 385 | 304 | 226 → 131 | 530 → 368 |
+
+So on AVX2 the two are even at 8, and `many` is better from about 12. The limit stays at 8 until the same is timed on the M3.
 - **Not** for field widths other than 64, which have not been measured. Run copy is never used for inputs already compressed within fields, as their bits are not at the positions of the mask.
 
 `csv2json`, `nfc`, `nfd` and `u8u16` give the same output as before in the same time, within noise. Without cached objects they compile in mostly up to 5% more time.

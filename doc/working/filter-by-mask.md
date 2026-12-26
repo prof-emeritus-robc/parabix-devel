@@ -117,7 +117,7 @@ The features of the CPU and the number of streams fix the candidate modes and R 
 
 ### Results so far
 
-`QA/filter_by_mask_perf.py` times every mode over 13 masks and writes the same tables on every platform. The first tables are in [filter-by-mask-results-sapphire-rapids-vm.md](filter-by-mask-results-sapphire-rapids-vm.md): AVX-512, AVX2, and AVX2 without BMI2, on a virtual machine. **NEON is not measured yet**, and the limits for it in `maxRunsForRunExtraction` are guesses.
+`QA/filter_by_mask_perf.py` times every mode over 13 masks and writes the same tables on every platform. The first tables are in [filter-by-mask-results-sapphire-rapids-vm.md](filter-by-mask-results-sapphire-rapids-vm.md): AVX-512, AVX2, and AVX2 without BMI2, on a virtual machine. NEON is in [filter-by-mask-results-apple-m3.md](filter-by-mask-results-apple-m3.md), on an Apple M3, with wall times at 1, 2 and 4 threads; see [NEON](#neon) below.
 
 Cycles per 512 positions with 21 streams, current mode against run copy with a limit of 8 runs a stride:
 
@@ -133,8 +133,32 @@ Cycles per 512 positions with 21 streams, current mode against run copy with a l
 - **Run copy** gives by far the largest gains, and most of what run extraction and shift-copy give on their own. It uses exact transitions within a block: counting them in each 64-bit word would count one long run once per word.
 - **Shift-copy** remains the best mode when almost nothing is deleted (1 in 10,000), above all with 1 stream.
 - **Run extraction** helps on runs with a mean of 32 to 128, where a stride has too many runs to copy. It costs time with 1 stream on AVX2.
-- **State in the output** costs nothing measurable. **Parallel segments** cost up to about 20% at 1 thread on AVX-512, and less on AVX2; what they gain at several threads is not measured, as the machine has 2 CPUs.
+- **State in the output** costs nothing measurable. **Parallel segments** cost up to about 20% at 1 thread on AVX-512, and less on AVX2; what they gain at several threads is measured only on [NEON](#neon), as this machine has 2 CPUs.
 - **Bytes:** `RunFilterKernel` is faster on AVX2 for runs with a mean of 32 or more, and slower on AVX-512 for nearly every mask. It takes up to 80 times the cycles on random masks, so it needs a selection by the mask.
+
+### NEON
+
+Apple M3, LLVM 23, one thread. The figures are ticks of a 24 MHz timer per 512 positions, so only their ratios can be compared with the tables above.
+
+| Streams | Mask | Current | Shift stride | Shift block | Runs 2 | Copy 8 | All |
+| --- | --- | --- | --- | --- | --- | --- | --- |
+| 21 | Lines, 1 in 10 kept | 5.88 | 5.94 | 6.95 | 4.05 | 1.34 | 1.32 |
+| 21 | Runs, mean 128 | 9.03 | 9.05 | 10.06 | 6.97 | 4.07 | 4.06 |
+| 21 | 1 in 10,000 deleted | 6.15 | 2.69 | 2.65 | 6.21 | 4.09 | 2.57 |
+| 21 | Random, half 1s | 9.74 | 9.81 | 11.71 | 9.92 | 10.24 | 10.44 |
+| 8 | Lines, 1 in 10 kept | 2.31 | 2.31 | 2.32 | 1.55 | 0.72 | 0.74 |
+| 8 | Random, half 1s | 3.72 | 3.73 | 3.71 | 3.85 | 3.85 | 3.95 |
+| 1 | Lines, 1 in 10 kept | 0.75 | 0.76 | 0.77 | 0.60 | 0.47 | 0.47 |
+| 1 | 1 in 1,000 deleted | 0.72 | 0.60 | 0.56 | 0.71 | 0.96 | 0.63 |
+| 1 | Random, half 1s | 1.02 | 1.02 | 1.05 | 1.12 | 1.14 | 1.26 |
+
+- **Run copy** is the largest gain here too: about 70–80% on filtered lines and at 1 in 1,000 kept, with 8 or 21 streams. On random masks it costs 3–5%, just over the limit in the criteria below. With 1 stream it costs 12% on random masks and about a third when few positions are deleted.
+- **Shift-copy by stride** more than halves the time at 1 in 10,000 deleted, or nearly so with 8 streams, and costs about 1% at worst. **By block** it costs about 20% on random masks with 21 streams, but not with 8.
+- **Run extraction** saves up to about 20% on runs with a mean of 32 and at 1 in 100 deleted, with 21 streams and R = 3, where run copy gains little. With 1 stream it costs up to about 40% on runs with a mean of 32. This supports the present limits in `maxRunsForRunExtraction`: 2 from 4 streams up, and none below.
+- **All modes together** are the best or nearly so on most masks with 21 streams, at 7% extra on random masks; with 1 stream they cost up to about 50%.
+- **Bytes:** `--ElemFilter=0` is about 20% faster than the current kernel on random masks and up to about 40% faster on short runs, and slower on sparse masks, filtered lines and runs with a mean of 4096. `RunFilterKernel` is faster than the current kernel on runs with a mean of 128 or more, and takes 26 times as long on random masks.
+- **Parallel segments** gain at 4 threads with many streams: with 21 streams, 25% of the wall time of a whole run on random masks and 43% at 1 in 100 kept; with 8 streams at most 17%, and with 1 stream nothing clear. At 1 thread they cost up to 11% of the kernel’s own time and 6% of the wall time, and up to 8% at 2 threads on nearly full masks. State in the output alone gains nothing consistent.
+- **Four threads are often slower than two** with 1 or 8 streams, mostly on masks that keep much of the data, whatever the state. The cause is not known.
 
 ### First measurements, of the prototypes
 
@@ -179,7 +203,7 @@ What followed from them (superseded where the results above differ):
 - **With AVX2 and BMI2**, gains in that first sweep were small and mixed. This needs measuring again on a quiet machine.
 - **Run copy** is the only mode that could go below the no-extraction column on lines and long runs.
 
-Not measured: ARM, AMD, and complete tools. Earlier commits took their figures on an Apple M3, where PEXT does not exist, so the M3 needs its own thresholds.
+Not measured: AMD and complete tools. PEXT does not exist on the Apple M3, so it needs its own thresholds.
 
 ## Stateless filtering
 
@@ -219,7 +243,7 @@ The alternative is to merge the first block after the completion lock is taken, 
 
 Each step is a separate commit, pushed with the tests passing. A mode is not dropped or made a default on the results of one platform.
 
-Done: steps 1 to 8, and of step 9 the benchmark script.
+Done: steps 1 to 8, and of step 9 the benchmark script and the measurements on NEON.
 
 1. **Test and fix.** `test_bytefilterandspread` calls `FilterByMask`, with 1–3 streams of each width. The byte dispatch is corrected. `filter_spread_merge` takes up to 21 streams.
 2. **Remove the unused kernels** and the `#if 0` block.
@@ -230,7 +254,8 @@ Done: steps 1 to 8, and of step 9 the benchmark script.
 7. **Add run copy** for bit streams. For bytes, `-filter-bytes-by-runs` selects `RunFilterKernel`.
 8. **Add stateless filtering**: `-filter-state=output` and `=parallel`.
 9. **Finish**, when every platform is measured:
-   - run the benchmark on an Apple M3 (NEON), on a quiet AVX-512 machine and on an AVX2 machine, and with `--threads=1,2,4,8` where there are as many cores;
+   - run the benchmark on a quiet AVX-512 machine and on an AVX2 machine, with `--threads=1,2,4,8` where there are as many cores (done on an Apple M3, with 1, 2 and 4 threads);
+   - find why 4 threads are often slower than 2 on the M3;
    - set the defaults, for each instruction set and number of streams;
    - remove the modes that do not pay, and replace the options by one;
    - fold the conclusions into a summary document and remove this plan and the results.

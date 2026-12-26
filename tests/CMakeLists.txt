@@ -101,6 +101,20 @@ add_test(NAME unwritten_wide_output_test
     WORKING_DIRECTORY ${CMAKE_CURRENT_SOURCE_DIR}
     COMMAND python3 ${CMAKE_CURRENT_SOURCE_DIR}/unwritten_wide_output_test.py ${TEST_BIN_DIR}/unwritten_wide_output)
 
+# S2P_PabloKernel (PackL and PackH of Pablo) over code units of 8 to 64 bits, checked with a reference
+parabix_add_executable(NAME s2p_pablo SRC s2p_pablo.cpp
+                       DEPS pablo.compiler kernel.basis kernel.io kernel.pipeline kernel.streamutils toolchain)
+add_test(NAME s2p_pablo_test
+    WORKING_DIRECTORY ${CMAKE_CURRENT_SOURCE_DIR}
+    COMMAND python3 ${CMAKE_CURRENT_SOURCE_DIR}/s2p_pablo_test.py ${TEST_BIN_DIR}/s2p_pablo)
+
+# Pablo operations on streams of 8 to 64 bit items, checked with a reference
+parabix_add_executable(NAME pablo_wide_ops SRC pablo_wide_ops.cpp
+                       DEPS pablo.compiler kernel.basis kernel.io kernel.pipeline toolchain)
+add_test(NAME pablo_wide_ops_test
+    WORKING_DIRECTORY ${CMAKE_CURRENT_SOURCE_DIR}
+    COMMAND python3 ${CMAKE_CURRENT_SOURCE_DIR}/pablo_wide_ops_test.py ${TEST_BIN_DIR}/pablo_wide_ops)
+
 # A kernel reading from a partition that advances in larger steps than its own, checked with a reference
 parabix_add_executable(NAME partition_lag SRC partition_lag.cpp
                        DEPS grep pablo.compiler kernel.basis kernel.io kernel.pipeline kernel.streamutils toolchain)

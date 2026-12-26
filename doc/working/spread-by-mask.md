@@ -1,6 +1,6 @@
 # Working plan: a unified SpreadByMask and MergeByMask
 
-Status: 2026-12-26, in progress on the branch `spreadbymask-refactor`, from `2d0be5777`. Stage 0 is done. The measurements come from a throwaway prototype, which is not on the branch. The companion plan for `FilterByMask` is on `filter-by-mask-refactoring`.
+Status: 2026-12-26, in progress on the branch `spreadbymask-refactor`, which is based on `filter-by-mask-refactoring` at `3e23354f`. Stages 0 and 1 are done. The measurements come from a throwaway prototype, which is not on the branch. The companion plan is [filter-by-mask.md](filter-by-mask.md).
 
 Decided: the integrated kernel chooses run copying or expansion and deposit itself, from the architecture and the mask; in-place (`InOut`) forms are a supported alternative; `FilterByMask` is left to a separate plan.
 
@@ -41,10 +41,10 @@ Points that shape the plan:
 ### Defects and dead code found
 
 1. **Wide `streamOffset` ignored** (fixed in stage 0). `ByteSpreadByMaskKernel` read `baseStreamIndex` only for an assertion; the loads used stream `i`, not `offset + i`. Its name, the object cache key, also left out the number of source streams, on which the code depends.
-2. **Several wide streams gave wrong output** (fixed in stage 0 for spread and merge). `ElemSpreadKernel` was chosen whenever the set sizes matched, but spreads a single stream. `MergeByMask` of several wide streams spreads both sources this way, so it was wrong too. `test_bytefilterandspread` missed this because it calls `ByteSpreadByMaskKernel` directly. **Still open:** `FilterByMask` has the same fault with `ElemFilterKernel` (correct with `--ElemFilter=0`); left to the filter plan. All of these are latent, as the tree creates no such sets.
+2. **Several wide streams gave wrong output** (fixed in stage 0 for spread and merge). `ElemSpreadKernel` was chosen whenever the set sizes matched, but spreads a single stream. `MergeByMask` of several wide streams spreads both sources this way, so it was wrong too. `test_bytefilterandspread` missed this because it calls `ByteSpreadByMaskKernel` directly. `FilterByMask` had the same fault, fixed on the filter branch. All of these were latent, as the tree creates no such sets.
 3. **Swapped arguments.** `InsertionSpreadMask` (`:1399`, `:1406`) passes `false, 0` where the parameters are `streamOffset, zeroExtend`. Harmless, as both are zero.
 4. **`ByteReplaceByMask` is wrong with `-DisableInOutAttributes`.** It skips blocks with an empty mask without copying them, so they are never written. A test with one replacement in 1024 bytes fails with the option and passes without. Only that debugging option is affected; to be fixed in stage 5.
-5. **Dead code.** `PDEPkernel` and `PDEPFieldDepositKernel` are declared and never defined. `ByteCombine`, `SwizzledMultiplePDEPkernel`, `-PreferFieldLoads` and `-PreferFieldStores` have no users.
+5. **Dead code** (removed in stage 1). `PDEPkernel` and `PDEPFieldDepositKernel` were declared and never defined. `ByteCombine`, `SwizzledMultiplePDEPkernel` (with its two files), `-PreferFieldLoads` and `-PreferFieldStores` had no users.
 
 ## 2. Interface
 
@@ -229,6 +229,16 @@ The 3–7 column is interpolated. A limit of 3 or more may pay where pdep is a s
 - **`-spread-mode=auto|separate|inplace|general|realign|runs`** (hidden) forces a mode, for tests and for tuning the limits. `separate` keeps the current two kernels for comparison.
 - **Repeating masks** are known when the pipeline is built, so their mode can be fixed then.
 
+### Common ground with FilterByMask
+
+`FilterByMask` now chooses its modes in the same way, so stages 2 and 3 follow it where they can:
+
+- **Limits.** `spreadLimits` follows `maxRunsForRunExtraction`, which the builders already have for each instruction set. The names and the conventions for the options should match.
+- **Offsets.** Its general form takes a `SelectOperationList` in place of a stream offset, which also gathers one item from several sets. `MaskedItem` should do the same.
+- **Run copy for bits.** Its largest gain, 60–80% on masks with few runs, comes from rotating the block once for each whole run, with neither field movement nor extraction. The spread counterpart, one rotation and one AND for each run and stream, replaces both expansion and deposit. It is a candidate mode for stage 3, chosen by the exact number of transitions in a block or stride. It is not measured for spread. Realign is its case of one run that covers the block.
+- **NEON.** That work is measured on an Apple M3, so the limits here can be too.
+- **No mode is dropped or made the default** until all modes are in place and all platforms are measured. The limits above are therefore starting points.
+
 ### In-place alternative
 
 `FieldDepositKernel` can declare its output `InOut` of the expanded set, and deposit in the expansion's buffer. The expansion handles Empty, Copy and Realign blocks completely; the deposit then touches only mixed blocks.
@@ -327,15 +337,7 @@ The integrated byte kernel sums T over 512 positions (one block, or a stride of 
 
 ## 5. Renaming
 
-One commit with no other change, so that `git log --follow` works:
-
-- `git mv` to `lib/kernel/streamutils/spreadbymask.cpp` and `include/kernel/streamutils/spreadbymask.h`.
-- Update the `#include` in the 42 files that have it, and `lib/kernel/streamutils/CMakeLists.txt`.
-- Update the comment at `idisa_avx_builder.cpp:1395`.
-- Leave `research/tools/lex/tokenizer_files/code_4MB.txt`: it is test data that contains the old text.
-- No forwarding header: every user is in the tree.
-
-The spread mask builders (`UnitInsertionSpreadMask`, `InsertionSpreadMask`) stay in the file. `run_replace.{h,cpp}` keeps `RunFilter`, `RunReplace` and `FillRunGaps`.
+Done in stage 1: `pdep_kernel.{h,cpp}` are now `spreadbymask.{h,cpp}`, with no forwarding header. The spread mask builders (`UnitInsertionSpreadMask`, `InsertionSpreadMask`) stay in the file. `run_replace.{h,cpp}` keeps `RunFilter`, `RunReplace` and `FillRunGaps`.
 
 ## 6. Stages
 
@@ -344,13 +346,13 @@ Each stage is one reviewable change that leaves all tests passing.
 | # | Change | Done when |
 |---|---|---|
 | 0 | **Done.** Fix the two wide-stream bugs of §1 for spread and merge | 7 new cases in `test_bit_movement` fail before and pass after; the 6 related test programs pass |
-| 1 | Rename; then, separately, remove the dead code of §1 | Builds in both `ARTIFACT_MODE`s; no generated kernel changes |
+| 1 | **Done.** Rename; then, separately, remove the dead code of §1 | All targets build, research tools included; the generated IR is the same with and without the dead code |
 | 2 | Interface of §2 over the existing kernels, one kernel call per item; `Unmarked` for the existing cases | Old and new calls give identical outputs |
 | 3 | Integrated bit-stream kernel for vectors of sets, with the modes of §3 chosen per block; `spreadLimits`; the in-place deposit; `-spread-mode` | Not slower than now by more than 5% at N = 1, 2, 4, 8, 16, 21 on any mask class; expansion and deposit interleaved on AVX2 |
 | 4 | Group the calls listed in §3 | Same outputs; the affected tools measured before and after |
 | 5 | Integrated byte merge, choosing pack or run copying per 512 positions; `InPlace` for bytes, with its copying fallback; `RunMerge` and `ByteReplaceByMask` become wrappers | Within 5% of the better of `ElemMerge` and `RunMerge` at every run length of §4; nfd, nfc and xlit corpora measured and recorded in `normalization.md` |
 | 6 | The same for bit-stream merges; `ExpandFilter` becomes a wrapper | As stage 3 |
-| 7 | NEON and SVE limits; SVE feature detection and `BDEP` | Measured on ARM hardware |
+| 7 | NEON limits, measured on the M3 from stage 3 on; SVE feature detection, `BDEP` and limits | Measured on ARM hardware |
 | 8 | Remove replaced kernels; regenerate `command-line-reference.md`; fold this plan into a summary | `separate` mode unused for one release |
 
 Stage 5 depends only on stage 2, so it can go before stages 3 and 4. It may have the largest effect on the normalizers.

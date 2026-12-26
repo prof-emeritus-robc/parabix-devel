@@ -130,16 +130,6 @@ private:
     std::vector<llvm::Value *> mMasks;
 };
 
-class ByteCombine final : public MultiBlockKernel {
-public:
-    ByteCombine(LLVMTypeSystemInterface & ts,
-                StreamSet * const byteStream1,
-                StreamSet * const byteStream2,
-                StreamSet * const outputBytes);
-protected:
-    void generateMultiBlockLogic(KernelBuilder & kb, llvm::Value * const numOfBlocks) override;
-};
-
 /* The following kernels are used by SpreadByMask internally. */
 
 //  Copy a repeating (unbounded) mask, ending it immediately after the 1 bit
@@ -196,25 +186,6 @@ private:
     const unsigned mStreamCount;
 };
 
-
-class PDEPFieldDepositKernel final : public MultiBlockKernel {
-public:
-    PDEPFieldDepositKernel(LLVMTypeSystemInterface & ts, StreamSet * mask, StreamSet * expandedA, StreamSet * outputs, const unsigned fieldWidth = sizeof(size_t) * 8);
-protected:
-    void generateMultiBlockLogic(KernelBuilder & kb, llvm::Value * const numOfStrides) override;
-private:
-    const unsigned mPDEPWidth;
-    const unsigned mStreamCount;
-};
-
-class PDEPkernel final : public MultiBlockKernel {
-public:
-    PDEPkernel(LLVMTypeSystemInterface & ts, const unsigned swizzleFactor = 4, std::string name = "PDEP");
-private:
-    void generateMultiBlockLogic(KernelBuilder & b, llvm::Value * const numOfStrides) final;
-private:
-    const unsigned mSwizzleFactor;
-};
 
 class ByteSpreadByMaskKernel final : public MultiBlockKernel {
 public:

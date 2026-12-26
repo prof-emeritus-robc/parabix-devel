@@ -34,7 +34,7 @@ static cl::opt<FusedFilterMode> FilterByMaskFusedOption("filter-by-mask-fused", 
 
 using ShiftCopyMode = BitFilterModes::ShiftCopy;
 static cl::opt<ShiftCopyMode> FilterShiftCopyOption("filter-shift-copy", cl::Hidden, cl::init(ShiftCopyMode::None),
-    cl::desc("FilterByMask of bit streams: copying of all-ones parts of the mask by a shift where the output is not aligned (default: none)"),
+    cl::desc("FilterByMask of bit streams: copying of all-ones parts of the mask by a shift where the output is not aligned (default: window)"),
     cl::values(clEnumValN(ShiftCopyMode::None, "none", "filtered as other parts"),
                clEnumValN(ShiftCopyMode::Window, "window", "windows of all ones"),
                clEnumValN(ShiftCopyMode::Block, "block", "windows of all ones, and blocks of all ones in other windows")),
@@ -46,19 +46,19 @@ static cl::opt<int> FilterMaxRunsOption("filter-max-runs", cl::Hidden, cl::init(
     cl::cat(codegen::StreamKernelOptions));
 
 static cl::opt<unsigned> FilterRunCopyOption("filter-run-copy", cl::Hidden, cl::init(0),
-    cl::desc("FilterByMask of bit streams: copy the runs of 1s one by one in windows with at most this many runs in 512 positions (default: 0, never)"),
+    cl::desc("FilterByMask of bit streams: copy the runs of 1s one by one in windows with at most this many runs in 512 positions (0: never; default: 0 with fewer than 8 streams, otherwise 4, or 8 on NEON)"),
     cl::cat(codegen::StreamKernelOptions));
 
 static cl::opt<unsigned> FilterRunRecheckOption("filter-run-recheck", cl::Hidden, cl::init(0),
-    cl::desc("FilterByMask of bit streams, with filter-run-copy: after a window with too many runs to copy them one by one, do not count the runs of this many windows (default: 0)"),
+    cl::desc("FilterByMask of bit streams, with filter-run-copy: after a window with too many runs to copy them one by one, do not count the runs of this many windows (default: 3)"),
     cl::cat(codegen::StreamKernelOptions));
 
 static cl::opt<unsigned> FilterShiftPartsOption("filter-shift-parts", cl::Hidden, cl::init(0),
-    cl::desc("FilterByMask of bit streams, with filter-run-copy: in windows with few runs, copy stretches of blocks of all ones of at least this many positions by a shift (default: 0, never)"),
+    cl::desc("FilterByMask of bit streams, with filter-run-copy: in windows with few runs, copy stretches of blocks of all ones of at least this many positions by a shift (0: never; default: 512)"),
     cl::cat(codegen::StreamKernelOptions));
 
 static cl::opt<unsigned> FilterWindowOption("filter-window", cl::Hidden, cl::init(2048),
-    cl::desc("FilterByMask of bit streams: the number of mask positions for which a mode is chosen, 512, 1024, 2048 (default) or 4096; at least a block"),
+    cl::desc("FilterByMask of bit streams: the number of mask positions for which a mode is chosen, 512, 1024, 2048 or 4096; at least a block (default: 4096 with 8 streams or more, otherwise 2048)"),
     cl::cat(codegen::StreamKernelOptions));
 
 using FilterStateMode = BitFilterModes::State;
@@ -69,17 +69,45 @@ static cl::opt<FilterStateMode> FilterStateOption("filter-state", cl::Hidden, cl
                clEnumValN(FilterStateMode::Parallel, "parallel", "in the output streams, segments being processed in parallel")),
     cl::cat(codegen::StreamKernelOptions));
 
-static BitFilterModes bitFilterModes() {
+// The modes for a number of bit streams, unless options give others.  They are chosen by the time
+// that they add on some masks and save on others (doc/working/filter-by-mask.md): with 8 streams
+// and more, those for few runs of 1s add nearly nothing; with fewer, only the shift-copy of windows
+// with nothing to delete is used (2 to 7 streams have not been timed yet).
+static BitFilterModes bitFilterModes(const unsigned streamCount, const unsigned fieldWidth, const bool inputsFieldCompressed) {
+#ifdef PARABIX_ARM_TARGET
+    constexpr unsigned RunsIn512Positions = 8;
+#else
+    constexpr unsigned RunsIn512Positions = 4;
+#endif
     BitFilterModes modes;
-    modes.fuseFieldCompress = (FilterByMaskFusedOption != FusedFilterMode::None);
+    modes.fuseFieldCompress = !inputsFieldCompressed;
     modes.checkEachBlock = (FilterByMaskFusedOption == FusedFilterMode::Block);
-    modes.shiftCopy = FilterShiftCopyOption;
+    // (The modes have been measured with 64-bit fields only.)
+    if (fieldWidth == 64) {
+        modes.shiftCopy = ShiftCopyMode::Window;
+        if (streamCount >= 8) {
+            modes.window = 4096;
+            modes.runCopy = RunsIn512Positions;
+            modes.runRecheck = 3;
+            modes.shiftParts = 512;
+        }
+    }
+    auto choose = [](auto & mode, auto & option) {
+        if (option.getNumOccurrences() > 0) mode = option;
+    };
+    choose(modes.shiftCopy, FilterShiftCopyOption);
+    choose(modes.runCopy, FilterRunCopyOption);
+    choose(modes.runRecheck, FilterRunRecheckOption);
+    choose(modes.shiftParts, FilterShiftPartsOption);
+    choose(modes.window, FilterWindowOption);
     modes.maxRuns = FilterMaxRunsOption;
-    modes.runCopy = FilterRunCopyOption;
     modes.state = FilterStateOption;
-    modes.window = FilterWindowOption;
-    modes.shiftParts = modes.runCopy ? FilterShiftPartsOption : 0;
-    modes.runRecheck = modes.runCopy ? FilterRunRecheckOption : 0;
+    // Bits already moved within their fields are not at the positions of the mask.
+    if (inputsFieldCompressed) modes.runCopy = 0;
+    if (modes.runCopy == 0) {
+        modes.shiftParts = 0;
+        modes.runRecheck = 0;
+    }
     return modes;
 }
 
@@ -194,11 +222,13 @@ void FilterSelectionsByMask(PipelineBuilder & P, StreamSet * mask,
         }
     }
     if (bitInputs.empty()) return;
-    BitFilterModes modes = bitFilterModes();
-    if (options.inputsFieldCompressed) {
-        modes.fuseFieldCompress = false;
+    unsigned bitStreams = 0;
+    for (StreamSet * const output : bitOutputs) bitStreams += output->getNumElements();
+    const bool fuse = !options.inputsFieldCompressed && (FilterByMaskFusedOption != FusedFilterMode::None);
+    const BitFilterModes modes = bitFilterModes(bitStreams, options.fieldWidth, !fuse);
+    if (fuse || options.inputsFieldCompressed) {
         P.CreateKernelCall<StreamCompressKernel>(mask, bitInputs, bitOutputs, modes, options.fieldWidth);
-    } else if (!modes.fuseFieldCompress) {
+    } else {
         std::vector<StreamSet *> compressed;
         for (unsigned i = 0; i < bitInputs.size(); i++) {
             compressed.push_back(P.CreateStreamSet(bitOutputs[i]->getNumElements()));
@@ -209,8 +239,6 @@ void FilterSelectionsByMask(PipelineBuilder & P, StreamSet * mask,
             compressedInputs.push_back(Select(c, streamutils::Range(0, c->getNumElements())));
         }
         P.CreateKernelCall<StreamCompressKernel>(mask, compressedInputs, bitOutputs, modes, options.fieldWidth);
-    } else {
-        P.CreateKernelCall<StreamCompressKernel>(mask, bitInputs, bitOutputs, modes, options.fieldWidth);
     }
 }
 

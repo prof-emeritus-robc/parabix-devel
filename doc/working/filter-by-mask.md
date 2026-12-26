@@ -1,6 +1,6 @@
 # Plan: one FilterByMask interface with modes chosen from the mask
 
-Status: 2026-12-26, in progress on the branch `filter-by-mask-refactoring`, from `2d0be577`. `deletion.h` and `deletion.cpp` are now `filterbymask.h` and `filterbymask.cpp`. Every mode stays selectable until it has been measured on AVX-512, AVX2 and NEON; no default changes before that. When the work is done, fold the conclusions into a summary document and remove this plan.
+Status: 2026-12-26, in progress on the branch `filter-by-mask-refactoring`, from `2d0be577`. `deletion.h` and `deletion.cpp` are now `filterbymask.h` and `filterbymask.cpp`. The defaults for bit streams are [set](#defaults); every mode stays selectable for now. When the work is done, fold the conclusions into a summary document and remove this plan.
 
 ## Summary
 
@@ -279,19 +279,21 @@ Apple M3, LLVM 23, one thread. The figures are ticks of a 24 MHz timer per 512 p
 
 - **Run copy** is the largest gain here too: about 70–80% on filtered lines and at 1 in 1,000 kept, with 8 or 21 streams. On random masks it costs 3–5%. With 1 stream it costs 12% on random masks and about a third when few positions are deleted.
 - **Shift-copy by stride** more than halves the time at 1 in 10,000 deleted, or nearly so with 8 streams, and costs about 1% at worst. **By block** it costs about 20% on random masks with 21 streams, but not with 8.
-- **Run extraction** saves up to about 20% on runs with a mean of 32 and at 1 in 100 deleted, with 21 streams and R = 3, where run copy gains little. With 1 stream it costs up to about 40% on runs with a mean of 32. (This is without run copy; with it, see the proposed defaults.)
+- **Run extraction** saves up to about 20% on runs with a mean of 32 and at 1 in 100 deleted, with 21 streams and R = 3, where run copy gains little. With 1 stream it costs up to about 40% on runs with a mean of 32. (This is without run copy; with it, see [Defaults](#defaults).)
 - **All modes together** are the best or nearly so on most masks with 21 streams, at 7% extra on random masks; with 1 stream they cost up to about 50%.
 - **Bytes:** `--ElemFilter=0` is about 20% faster than the current kernel on random masks and up to about 40% faster on short runs, and slower on sparse masks, filtered lines and runs with a mean of 4096. `RunFilterKernel` is faster than the current kernel on runs with a mean of 128 or more, and takes 26 times as long on random masks.
 - **Parallel segments** gain at 4 threads with many streams: with 21 streams, 25% of the wall time of a whole run on random masks and 43% at 1 in 100 kept; with 8 streams at most 17%, and with 1 stream nothing clear. At 1 thread they cost up to 11% of the kernel’s own time and 6% of the wall time, and up to 8% at 2 threads on nearly full masks. State in the output alone gains nothing consistent.
 - **Four threads are often slower than two** with 1 or 8 streams, mostly on masks that keep much of the data, whatever the state. The cause is not known.
 
-### Proposed defaults
+### Defaults
 
-Not set yet. With the stride of one block, the proposal is now:
+Set since 2026-12-26, in `bitFilterModes`, by the number of bit streams in the kernel. An option given on the command line overrides its part.
 
-- **NEON, AVX2 and AVX-512 from 8 streams:** shift-copy by window, windows of 4096 positions, run copy (up to 8 runs in 512 positions on NEON, 4 on x86), a recheck of 3 and shift-copied parts of 512.
-- **1 stream:** the same costs 3–6% on random masks on NEON, and about 10% on AVX2, for 23% less on lines on NEON. Shift-copy by window alone is the cautious choice.
-- **2 to 7 streams** have not been timed since the change.
+- **8 streams and more:** shift-copy by window, windows of 4096 positions, run copy (up to 8 runs in 512 positions on NEON, 4 on x86), a recheck of 3 and shift-copied parts of 512.
+- **1 to 7 streams:** shift-copy by window, with windows of 2048 positions. For 2 to 7 this is provisional: they have not been timed since the stride became one block.
+- **Not** for field widths other than 64, which have not been measured. Run copy is never used for inputs already compressed within fields, as their bits are not at the positions of the mask.
+
+`csv2json`, `nfc`, `nfd` and `u8u16` give the same output as before in the same time, within noise. Without cached objects they compile in mostly up to 5% more time.
 
 By the time that they add and save, in ticks per 512 positions on the M3 and cycles on x86, against the current mode:
 
@@ -436,7 +438,8 @@ Done: steps 1 to 8, and of step 9 the stride of one block, the benchmark script 
    - run the benchmark on a quiet AVX-512 machine and on an AVX2 machine, with `--threads` up to the number of performance cores (done on an Apple M3, which has 4);
    - time elements of 8 to 64 bits on the M3: `--widths 8,16,32,64`; then run copy for them, chosen for each window;
    - find why 4 threads are often slower than 2 on the M3;
-   - set the defaults, for each instruction set and number of streams;
+   - time 2 to 7 streams, and set the defaults for elements of 8 to 64 bits;
+   - make the general path faster, which takes the most time of all (UTF-8 masks);
    - remove the modes that do not pay, and replace the options by one;
    - fold the conclusions into a summary document and remove this plan and the results.
 

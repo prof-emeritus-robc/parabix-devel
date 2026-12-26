@@ -56,6 +56,8 @@ if 'avx512bw' in host_features() and platform.machine() == 'x86_64':
 
 # The modes of FilterByMask of bit streams (not used by default)
 filter_modes = [
+    ['--filter-shift-copy=none', '--filter-run-copy=0'],
+    ['--filter-shift-copy=none', '--filter-run-copy=0', '-segment-size=1'],
     ['--filter-shift-copy=window'],
     ['--filter-shift-copy=window', '--filter-run-copy=6', '--filter-run-recheck=3', '--filter-window=512'],
     ['--filter-shift-copy=window', '--filter-run-copy=6', '--filter-run-recheck=1', '--filter-window=4096'],

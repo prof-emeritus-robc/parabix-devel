@@ -3,7 +3,8 @@
 #
 #  Times the modes of FilterByMask (doc/working/filter-by-mask.md) over masks of
 #  different kinds, with tests/filter_spread_merge, and writes Markdown tables:
-#  the same tables on every platform, for the choice of the default modes.
+#  the same tables on every platform, for the choice of the default modes.  "current" is
+#  without the optional modes, and "default" as FilterByMask chooses.
 #
 #      python3 QA/filter_by_mask_perf.py build/tests/bin/filter_spread_merge > results.md
 #
@@ -49,39 +50,43 @@ FIGURE = '%.2f' if ARM else '%.0f'
 
 # The limit of runs in 512 positions for run copy.
 RUNS = 8 if ARM else 4
-CANDIDATE = ['--filter-shift-copy=window', '--filter-run-copy=%d' % RUNS]
-PARTS = CANDIDATE + ['--filter-run-recheck=3', '--filter-shift-parts=512']
+
+
+def bits(shift='none', copy=0, recheck=0, parts=0, window=2048):
+    return ['--filter-shift-copy=' + shift, '--filter-run-copy=%d' % copy, '--filter-run-recheck=%d' % recheck,
+            '--filter-shift-parts=%d' % parts, '--filter-window=%d' % window]
+
 
 MODES = {
-    'current': [],
-    'current (again)': [],
-    'shift window': ['--filter-shift-copy=window'],
-    'shift block': ['--filter-shift-copy=block'],
-    'runs 1': ['--filter-max-runs=1'],
-    'runs 2': ['--filter-max-runs=2'],
-    'runs 3': ['--filter-max-runs=3'],
+    # Without any of the optional modes.
+    'current': bits(),
+    'current (again)': bits(),
+    # As FilterByMask chooses by the number of streams.
+    'default': [],
+    'shift window': bits('window'),
+    'shift block': bits('block'),
+    'runs 1': bits() + ['--filter-max-runs=1'],
+    'runs 2': bits() + ['--filter-max-runs=2'],
+    'runs 3': bits() + ['--filter-max-runs=3'],
     # (at most so many runs in 512 positions)
-    'copy 2': ['--filter-run-copy=2'],
-    'copy 4': ['--filter-run-copy=4'],
-    'copy 8': ['--filter-run-copy=8'],
-    'all': ['--filter-run-copy=%d' % RUNS, '--filter-max-runs=2', '--filter-shift-copy=block'],
-    # The candidates for the default: shift-copy by window, which is cheap to test for,
-    # before run copy, and run extraction with the limits of the CPU for the other windows.
-    'window+copy': CANDIDATE,
-    'window+copy+runs': CANDIDATE + ['--filter-max-runs=-1'],
+    'copy 2': bits(copy=2),
+    'copy 4': bits(copy=4),
+    'copy 8': bits(copy=8),
+    'window+copy': bits('window', RUNS),
+    'window+copy+runs': bits('window', RUNS) + ['--filter-max-runs=-1'],
     # The number of windows whose runs are not counted, after one with too many.
-    'recheck 3': CANDIDATE + ['--filter-run-recheck=3'],
-    'recheck 7': CANDIDATE + ['--filter-run-recheck=7'],
+    'recheck 3': bits('window', RUNS, 3),
+    'recheck 7': bits('window', RUNS, 7),
     # The size of the window for which a mode is chosen (otherwise 2048 positions).
-    'window 512': CANDIDATE + ['--filter-run-recheck=3', '--filter-window=512'],
-    'window 1024': CANDIDATE + ['--filter-run-recheck=3', '--filter-window=1024'],
-    'window 4096': CANDIDATE + ['--filter-run-recheck=3', '--filter-window=4096'],
+    'window 512': bits('window', RUNS, 3, 0, 512),
+    'window 1024': bits('window', RUNS, 3, 0, 1024),
+    'window 4096': bits('window', RUNS, 3, 0, 4096),
     # In windows with few runs, shift-copy for stretches of all 1s of at least 512 positions.
-    'parts': PARTS,
-    # (the proposal for 8 streams and more)
-    'full': PARTS + ['--filter-window=4096'],
-    'state output': ['--filter-state=output'],
-    'state parallel': ['--filter-state=parallel'],
+    'parts': bits('window', RUNS, 3, 512),
+    # (the default with 8 streams and more)
+    'full': bits('window', RUNS, 3, 512, 4096),
+    'state output': bits() + ['--filter-state=output'],
+    'state parallel': bits() + ['--filter-state=parallel'],
 }
 BYTE_MODES = {
     'current': [],

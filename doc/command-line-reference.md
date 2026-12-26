@@ -1711,19 +1711,21 @@ These options choose among implementations of the stream utility kernels.
                                      runs of 1s (default: 0, never; -1: as chosen for the CPU and
                                      the number of streams)
   --filter-run-copy=<uint>         - FilterByMask of bit streams: copy the runs of 1s one by one in
-                                     windows with at most this many runs in 512 positions (default:
-                                     0, never)
+                                     windows with at most this many runs in 512 positions (0: never;
+                                     default: 0 with fewer than 8 streams, otherwise 4, or 8 on
+                                     NEON)
   --filter-run-recheck=<uint>      - FilterByMask of bit streams, with filter-run-copy: after a
                                      window with too many runs to copy them one by one, do not count
-                                     the runs of this many windows (default: 0)
+                                     the runs of this many windows (default: 3)
   --filter-shift-copy=<value>      - FilterByMask of bit streams: copying of all-ones parts of the
-                                     mask by a shift where the output is not aligned (default: none)
+                                     mask by a shift where the output is not aligned (default:
+                                     window)
     =none                          -   filtered as other parts
     =window                        -   windows of all ones
     =block                         -   windows of all ones, and blocks of all ones in other windows
   --filter-shift-parts=<uint>      - FilterByMask of bit streams, with filter-run-copy: in windows
                                      with few runs, copy stretches of blocks of all ones of at least
-                                     this many positions by a shift (default: 0, never)
+                                     this many positions by a shift (0: never; default: 512)
   --filter-state=<value>           - FilterByMask of bit streams: where the items of the last,
                                      partly filled output block are kept between segments (default:
                                      kernel)
@@ -1731,8 +1733,8 @@ These options choose among implementations of the stream utility kernels.
     =output                        -   in the output streams, read again by the next segment
     =parallel                      -   in the output streams, segments being processed in parallel
   --filter-window=<uint>           - FilterByMask of bit streams: the number of mask positions for
-                                     which a mode is chosen, 512, 1024, 2048 (default) or 4096; at
-                                     least a block
+                                     which a mode is chosen, 512, 1024, 2048 or 4096; at least a
+                                     block (default: 4096 with 8 streams or more, otherwise 2048)
   --masked-block-skip              - Compute the streams of the kernels with a mask (class and
                                      property kernels) within an If on the mask, skipping the blocks
                                      without mask bits (default on)

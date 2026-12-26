@@ -63,6 +63,10 @@ filter_modes = [
     ['--filter-max-runs=-1'],
     ['--filter-run-copy=1000'],
     ['--filter-run-copy=6', '--filter-max-runs=2', '--filter-shift-copy=block', '-segment-size=1'],
+    ['--filter-state=output', '-segment-size=1'],
+    ['--filter-state=parallel', '--thread-num=4', '-segment-size=1'],
+    ['--filter-state=parallel', '--thread-num=4', '-segment-size=4096'],
+    ['--filter-state=parallel', '--thread-num=4', '-segment-size=4096', '--filter-run-copy=6', '--filter-max-runs=2', '--filter-shift-copy=block'],
 ]
 
 failures = 0

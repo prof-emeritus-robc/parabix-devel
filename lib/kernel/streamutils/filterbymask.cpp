@@ -48,6 +48,14 @@ static cl::opt<unsigned> FilterRunCopyOption("filter-run-copy", cl::Hidden, cl::
     cl::desc("FilterByMask of bit streams: copy the runs of 1s one by one in strides with at most this many runs (default: 0, never)"),
     cl::cat(codegen::StreamKernelOptions));
 
+using FilterStateMode = BitFilterModes::State;
+static cl::opt<FilterStateMode> FilterStateOption("filter-state", cl::Hidden, cl::init(FilterStateMode::Kernel),
+    cl::desc("FilterByMask of bit streams: where the items of the last, partly filled output block are kept between segments (default: kernel)"),
+    cl::values(clEnumValN(FilterStateMode::Kernel, "kernel", "in the state of the kernel"),
+               clEnumValN(FilterStateMode::Output, "output", "in the output streams, read again by the next segment"),
+               clEnumValN(FilterStateMode::Parallel, "parallel", "in the output streams, segments being processed in parallel")),
+    cl::cat(codegen::StreamKernelOptions));
+
 static BitFilterModes bitFilterModes() {
     BitFilterModes modes;
     modes.fuseFieldCompress = (FilterByMaskFusedOption != FusedFilterMode::None);
@@ -55,6 +63,7 @@ static BitFilterModes bitFilterModes() {
     modes.shiftCopy = FilterShiftCopyOption;
     modes.maxRuns = FilterMaxRunsOption;
     modes.runCopy = FilterRunCopyOption;
+    modes.state = FilterStateOption;
     return modes;
 }
 
@@ -394,6 +403,7 @@ static std::string modeSignature(const BitFilterModes & modes) {
     if (modes.shiftCopy != ShiftCopyMode::None) signature += (modes.shiftCopy == ShiftCopyMode::Block) ? "_scb" : "_scs";
     if (modes.maxRuns != 0) signature += (modes.maxRuns < 0) ? "_ra" : "_r" + std::to_string(modes.maxRuns);
     if (modes.runCopy) signature += "_rc" + std::to_string(modes.runCopy);
+    if (modes.state != FilterStateMode::Kernel) signature += (modes.state == FilterStateMode::Output) ? "_so" : "_sp";
     return signature;
 }
 
@@ -435,14 +445,95 @@ StreamCompressKernel::StreamCompressKernel(LLVMTypeSystemInterface & ts
             mOutputs.emplace_back(name, j);
         }
     }
-    for (unsigned i = 0; i < mStreamCount; i++) {
-        addInternalScalar(ts.getBitBlockType(), "pendingOutputBlock_" + std::to_string(i));
+    if (mModes.state == FilterStateMode::Kernel) {
+        for (unsigned i = 0; i < mStreamCount; i++) {
+            addInternalScalar(ts.getBitBlockType(), "pendingOutputBlock_" + std::to_string(i));
+        }
+    } else if (mModes.state == FilterStateMode::Parallel) {
+        // Each segment writes only its own output bits (see writeOwnBits).
+        addAttribute(Statefree());
     }
     setStride(StreamCompressStrideSize * ts.getBitBlockWidth());
 }
 
-void StreamCompressKernel::storeOutputBlock(KernelBuilder & b, const unsigned stream, Value * const blockOffset, Value * const value) {
-    b.storeOutputStreamBlock(mOutputs[stream].first, b.getInt32(mOutputs[stream].second), blockOffset, value);
+Value * StreamCompressKernel::outputBlockPtr(KernelBuilder & b, const unsigned stream, Value * const blockOffset) {
+    return b.getOutputStreamBlockPtr(mOutputs[stream].first, b.getInt32(mOutputs[stream].second), blockOffset);
+}
+
+// Store an output block.  If complete is given and false, the block is not filled yet: it may be
+// stored or not, as it will be again.
+//
+// With parallel segments, another segment may be writing to the first block, and to the last one
+// that is not filled: the first is kept for writeOwnBits, and blocks not filled are not stored.
+void StreamCompressKernel::storeOutputBlock(KernelBuilder & b, const unsigned stream, Value * const blockOffset, Value * const value, Value * const complete) {
+    if (mModes.state != FilterStateMode::Parallel) {
+        b.storeOutputStreamBlock(mOutputs[stream].first, b.getInt32(mOutputs[stream].second), blockOffset, value);
+        return;
+    }
+    Type * const blockTy = b.getBitBlockType();
+    Value * const isFirst = b.CreateIsNull(blockOffset);
+    Value * ptr = b.CreateSelect(isFirst, b.CreateGEP(blockTy, mFirstBlocks, b.getSize(stream)), outputBlockPtr(b, stream, blockOffset));
+    if (complete) {
+        ptr = b.CreateSelect(complete, ptr, b.CreateGEP(blockTy, mFirstBlocks, b.getSize(mStreamCount)));
+    }
+    b.CreateBlockAlignedStore(b.bitCast(value), ptr);
+}
+
+// Write the bits from position from to position to (at most the block width) of an output block
+// of each stream, given in memory, and no others: other threads may be writing those.  A word of
+// which only some bits are written is changed by atomic operations; as each bit is written by one
+// segment, their order does not matter, and the old value of the bits (of a buffer used before)
+// is cleared.
+void StreamCompressKernel::writeOwnBits(KernelBuilder & b, Value * const blocks, Value * const blockOffset, Value * const from, Value * const to) {
+    IntegerType * const sizeTy = b.getSizeTy();
+    const unsigned W = sizeTy->getBitWidth();
+    Type * const blockTy = b.getBitBlockType();
+    Constant * const ONE = b.getSize(1);
+    Constant * const LOG_W = b.getSize(floor_log2(W));
+    Constant * const ALL = ConstantInt::getAllOnesValue(sizeTy);
+
+    BasicBlock * const entry = b.GetInsertBlock();
+    BasicBlock * const wordLoop = b.CreateBasicBlock("ownWord");
+    BasicBlock * const wholeWord = b.CreateBasicBlock("ownWholeWord");
+    BasicBlock * const partOfWord = b.CreateBasicBlock("ownPartOfWord");
+    BasicBlock * const wordDone = b.CreateBasicBlock("ownWordDone");
+    BasicBlock * const done = b.CreateBasicBlock("ownBitsWritten");
+    b.CreateCondBr(b.CreateICmpULT(from, to), wordLoop, done);
+
+    b.SetInsertPoint(wordLoop);
+    PHINode * const position = b.CreatePHI(sizeTy, 2);
+    position->addIncoming(from, entry);
+    Value * const word = b.CreateLShr(position, LOG_W);
+    Value * const low = b.CreateAnd(position, b.getSize(W - 1));
+    Value * const next = b.CreateShl(b.CreateAdd(word, ONE), LOG_W);
+    Value * const toNext = b.CreateSub(b.CreateUMax(next, to), to);  // (less than W, as position < to)
+    Value * const own = b.CreateAnd(b.CreateShl(ALL, low), b.CreateLShr(ALL, toNext));
+    b.CreateCondBr(b.CreateICmpEQ(own, ALL), wholeWord, partOfWord);
+
+    auto forEachStream = [&](std::function<void(Value *, Value *)> write) {
+        for (unsigned i = 0; i < mStreamCount; i++) {
+            Value * const value = b.CreateLoad(sizeTy, b.CreateGEP(sizeTy, b.CreateGEP(blockTy, blocks, b.getSize(i)), word));
+            write(b.CreateGEP(sizeTy, outputBlockPtr(b, i, blockOffset), word), value);
+        }
+    };
+    b.SetInsertPoint(wholeWord);
+    forEachStream([&](Value * const ptr, Value * const value) { b.CreateStore(value, ptr); });
+    b.CreateBr(wordDone);
+
+    b.SetInsertPoint(partOfWord);
+    const MaybeAlign align(W / 8);
+    forEachStream([&](Value * const ptr, Value * const value) {
+        // (The lock that the pipeline releases after the segment orders them for the readers.)
+        b.CreateAtomicRMW(AtomicRMWInst::And, ptr, b.CreateNot(own), align, AtomicOrdering::Monotonic);
+        b.CreateAtomicRMW(AtomicRMWInst::Or, ptr, b.CreateAnd(value, own), align, AtomicOrdering::Monotonic);
+    });
+    b.CreateBr(wordDone);
+
+    b.SetInsertPoint(wordDone);
+    position->addIncoming(next, wordDone);
+    b.CreateCondBr(b.CreateICmpULT(next, to), wordLoop, done);
+
+    b.SetInsertPoint(done);
 }
 
 // Whether the i1 vector or mask register value v has any bit set.
@@ -648,7 +739,7 @@ StreamCompressKernel::FilterState StreamCompressKernel::copyRuns(KernelBuilder &
     for (unsigned i = 0; i < mStreamCount; i++) {
         const auto parts = rotation.split(b, b.simd_and(source[i], run));
         Value * const combined = b.bitCast(b.simd_or(pending[i], parts.first));
-        storeOutputBlock(b, i, outputOffset, combined);
+        storeOutputBlock(b, i, outputOffset, combined, filled);
         pending[i]->addIncoming(b.CreateSelect(filled, b.bitCast(parts.second), combined), b.GetInsertBlock());
     }
     BasicBlock * const loopEnd = b.GetInsertBlock();
@@ -709,13 +800,26 @@ void StreamCompressKernel::generateMultiBlockLogic(KernelBuilder & b, llvm::Valu
     Value * const produced = b.getProducedItemCount("compressedOutput0");
     Value * const pendingItemCount = b.CreateAnd(b.CreateZExtOrTrunc(produced, fwTy), BLOCK_MASK);
 
-    // TODO: we could make this kernel stateless but would have to use "bitblock_mask_to" on the
-    // input to account for the fact the pipeline doesn't zero out output stream data when it
-    // reuses it.
-
+    // The pending data: the items of the first output block from prior segments.
     SmallVector<Value *, 16> pendingData(mStreamCount);
-    for (unsigned i = 0; i < mStreamCount; i++) {
-        pendingData[i] = b.getScalarField("pendingOutputBlock_" + std::to_string(i));
+    if (mModes.state == FilterStateMode::Kernel) {
+        for (unsigned i = 0; i < mStreamCount; i++) {
+            pendingData[i] = b.getScalarField("pendingOutputBlock_" + std::to_string(i));
+        }
+    } else if (mModes.state == FilterStateMode::Output) {
+        // (The pipeline does not clear the output beyond the items produced when it reuses a buffer.)
+        Value * const produced = b.CreateNot(b.bitblock_mask_from(pendingItemCount));
+        for (unsigned i = 0; i < mStreamCount; i++) {
+            Value * const block = b.CreateBlockAlignedLoad(b.getBitBlockType(), outputBlockPtr(b, i, ZERO));
+            pendingData[i] = b.bitCast(b.simd_and(block, produced));
+        }
+    } else {
+        // They are left to their own segments (writeOwnBits).
+        for (unsigned i = 0; i < mStreamCount; i++) {
+            pendingData[i] = Constant::getNullValue(b.getBitBlockType());
+        }
+        // (the first block of each stream, and a block for what is not stored)
+        mFirstBlocks = b.CreateAlignedAllocaAtEntryPoint(b.getBitBlockType(), b.getBitBlockWidth() / 8, b.getSize(mStreamCount + 1));
     }
 
     // (the boundaries of runs for copyRuns, with a block more for its sentinel)
@@ -1042,7 +1146,7 @@ void StreamCompressKernel::generateMultiBlockLogic(KernelBuilder & b, llvm::Valu
         // Write the pendingOutput data to outputStream.
         // Note: this data may be overwritten later, but we avoid branching.
         for (unsigned i = 0; i < mStreamCount; i++) {
-            storeOutputBlock(b, i, outputOffset[blk], pendingOutput[i]);
+            storeOutputBlock(b, i, outputOffset[blk], pendingOutput[i], b.CreateNot(doesFit[blk]));
         }
         for (unsigned i = 0; i < mStreamCount; i++) {
             pendingData[i] = b.bitCast(b.CreateSelect(doesFit[blk], pendingOutput[i], outputFields[i]));
@@ -1116,8 +1220,28 @@ void StreamCompressKernel::generateMultiBlockLogic(KernelBuilder & b, llvm::Valu
     b.CreateCondBr(moreToDo, segmentLoop, segmentDone);
 
     b.SetInsertPoint(segmentDone);
-    for (unsigned i = 0; i < mStreamCount; i++) {
-        b.setScalarField("pendingOutputBlock_" + std::to_string(i), pendingData[i]);
+    if (mModes.state == FilterStateMode::Parallel) {
+        Value * const lastBlocks = b.CreateAlignedAllocaAtEntryPoint(b.getBitBlockType(), b.getBitBlockWidth() / 8, b.getSize(mStreamCount));
+        for (unsigned i = 0; i < mStreamCount; i++) {
+            b.CreateBlockAlignedStore(pendingData[i], b.CreateGEP(b.getBitBlockType(), lastBlocks, b.getSize(i)));
+        }
+        Value * const from = b.CreateZExtOrTrunc(pendingItemCount, sizeTy);
+        Value * const to = b.CreateZExtOrTrunc(pendingItems[strideBlocks], sizeTy);
+        // The first block: filled, or also the last.
+        Value * const onlyOne = b.CreateIsNull(outputOffset[strideBlocks]);
+        writeOwnBits(b, b.CreateSelect(onlyOne, lastBlocks, mFirstBlocks), ZERO, from,
+                     b.CreateSelect(onlyOne, to, b.getSize(b.getBitBlockWidth())));
+        b.CreateCondBr(onlyOne, segmentExit, writePartialData);
+        b.SetInsertPoint(writePartialData);
+        writeOwnBits(b, lastBlocks, outputOffset[strideBlocks], ZERO, to);
+        b.CreateBr(segmentExit);
+        b.SetInsertPoint(segmentExit);
+        return;
+    }
+    if (mModes.state == FilterStateMode::Kernel) {
+        for (unsigned i = 0; i < mStreamCount; i++) {
+            b.setScalarField("pendingOutputBlock_" + std::to_string(i), pendingData[i]);
+        }
     }
     // It's possible that we'll perfectly fill the last block of data on the
     // last iteration of the loop. If we arbritarily write the pending data,

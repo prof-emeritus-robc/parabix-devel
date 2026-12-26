@@ -82,9 +82,10 @@ private:
 
 //  How the bit streams of FilterByMask are filtered.  FilterByMask takes them from the options
 //  (-filter-by-mask-fused, -filter-shift-copy, -filter-max-runs,
-//  -filter-run-copy).
+//  -filter-run-copy, -filter-state).
 struct BitFilterModes {
     enum class ShiftCopy {None, Stride, Block};
+    enum class State {Kernel, Output, Parallel};
     // Extract the selected bits of each field in the kernel itself (parallel extract).
     // Otherwise the sources are already compressed within fields (by FieldCompressKernel).
     bool fuseFieldCompress = true;
@@ -99,6 +100,10 @@ struct BitFilterModes {
     // Copy the runs of 1s one by one, with neither extraction nor the joining of fields, in
     // strides with at most this many runs (0: never).
     unsigned runCopy = 0;
+    // Where the items of the last, partly filled output block are kept between segments: in the
+    // state of the kernel, or in the output itself.  With Parallel, segments are processed in
+    // parallel, each writing only its own bits.
+    State state = State::Kernel;
 };
 
 //
@@ -128,7 +133,9 @@ private:
     };
     FilterState copyRuns(KernelBuilder & b, llvm::Value * boundaries, llvm::Value * nonEmpty, const FilterState & initial);
     std::vector<llvm::Value *> extractFields(KernelBuilder & b, const std::vector<llvm::Value *> & source, llvm::Value * mask);
-    void storeOutputBlock(KernelBuilder & b, unsigned stream, llvm::Value * blockOffset, llvm::Value * value);
+    llvm::Value * outputBlockPtr(KernelBuilder & b, unsigned stream, llvm::Value * blockOffset);
+    void storeOutputBlock(KernelBuilder & b, unsigned stream, llvm::Value * blockOffset, llvm::Value * value, llvm::Value * complete = nullptr);
+    void writeOwnBits(KernelBuilder & b, llvm::Value * blocks, llvm::Value * blockOffset, llvm::Value * from, llvm::Value * to);
 private:
     const unsigned mFW;
     const unsigned mStreamCount;
@@ -136,6 +143,8 @@ private:
     SelectedInputList mSources;
     // The binding and stream index of each output stream.
     std::vector<std::pair<std::string, unsigned>> mOutputs;
+    // With parallel segments: the first output blocks, kept for the end of the segment.
+    llvm::Value * mFirstBlocks = nullptr;
 };
 
 class ByteFilterByMaskKernel final : public MultiBlockKernel {

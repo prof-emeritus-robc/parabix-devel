@@ -2272,6 +2272,14 @@ Value * PipelineCompiler::getPartialSumItemCount(KernelBuilder & b, const Buffer
 
         }
 
+    } else {
+        // One stride: its last partial sum.  (A reference shared with a kernel of a smaller
+        // stride has several for each stride of this one.  With the first of them, a stride
+        // was run with too few items, and the final stride lost the others.)
+        const auto step = getPopCountStepSize(ref);
+        if (step > 1) {
+            position = b.CreateAdd(position, b.getSize(step - 1));
+        }
     }
 
 

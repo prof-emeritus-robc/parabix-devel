@@ -83,11 +83,11 @@ void SpreadByMask(PipelineBuilder & P,
         P.CreateKernelCall<FieldDepositKernel>(mask, expanded, outputs, expansionFieldWidth);
     } else {
         Scalar * offset = nullptr;
-        bool useElemSpread = ElemSpread;
         if (streamOffset || toSpread->getNumElements() != outputs->getNumElements()) {
             offset = P.CreateConstant(P.getSize(streamOffset));
-            useElemSpread = false;
         }
+        //  The ElemSpread kernels spread a single stream.
+        const bool useElemSpread = ElemSpread && offset == nullptr && outputs->getNumElements() == 1;
         if (useElemSpread) {
             if (ShortStrides) {
                 P.CreateKernelCall<ElemSpreadShortStrides>(mask, toSpread, outputs);
@@ -1743,7 +1743,8 @@ ByteSpreadByMaskKernel::ByteSpreadByMaskKernel(LLVMTypeSystemInterface & b, Stre
 : MultiBlockKernel(b, [&]() {
    std::string tmp;
    raw_string_ostream nm(tmp);
-   nm << "ByteSpreadByMask" << output->getNumElements() << 'x' << byteStream->getFieldWidth();
+   //  The number of source streams determines the layout of the source.
+   nm << "ByteSpreadByMask" << byteStream->getNumElements() << ':' << output->getNumElements() << 'x' << byteStream->getFieldWidth();
    if (streamOffset) {
        nm << 'S';
    }
@@ -1850,7 +1851,7 @@ void ByteSpreadByMaskKernel::generateMultiBlockLogic(KernelBuilder & b, Value * 
 
         b.SetInsertPoint(packFinalize);
     } else { // need to access these in a block-by-block manner
-        Value * baseStreamIndex = nullptr;
+        Value * baseStreamIndex = sz_ZERO;
         if (b.hasScalarField("offset")) {
             baseStreamIndex = b.getScalarField("offset");
             if (AssertionIsEnabled(codegen::KernelAsserts)) {
@@ -1866,8 +1867,8 @@ void ByteSpreadByMaskKernel::generateMultiBlockLogic(KernelBuilder & b, Value * 
         Value * initialShift = b.CreateAnd(initPos, FIELDS_PER_BLOCK_MASK);
 
         for (unsigned i = 0; i < numElements; ++i) {
-            Value * streamIndex = b.getSize(i);
-            pending[i] = b.CreateBitCast(b.loadInputStreamPack("byteStream", streamIndex, initialPackIndex, sz_ZERO), dataVecTy);
+            Value * sourceIndex = b.CreateAdd(baseStreamIndex, b.getSize(i));
+            pending[i] = b.CreateBitCast(b.loadInputStreamPack("byteStream", sourceIndex, initialPackIndex, sz_ZERO), dataVecTy);
             pending[i] = b.mvmd_srl(fieldWidth, pending[i], initialShift);
             assert (pending[i]->getType() == dataVecTy);
         }
@@ -1915,6 +1916,7 @@ void ByteSpreadByMaskKernel::generateMultiBlockLogic(KernelBuilder & b, Value * 
         for (unsigned i = 0; i < numElements; ++i) {
 
             Value * streamIndex = b.getSize(i);
+            Value * sourceIndex = b.CreateAdd(baseStreamIndex, streamIndex);
 
             pending[i] = pendingPhi[i];
 
@@ -1935,7 +1937,7 @@ void ByteSpreadByMaskKernel::generateMultiBlockLogic(KernelBuilder & b, Value * 
                     preservePendingData[j] = b.CreateAnd(consumedAllPriorData, canReuseLoadedData);
                 }
 
-                Value * const newData = b.CreateBitCast(b.loadInputStreamPack("byteStream", streamIndex, packIndex[j], blockIndex[j]), dataVecTy);
+                Value * const newData = b.CreateBitCast(b.loadInputStreamPack("byteStream", sourceIndex, packIndex[j], blockIndex[j]), dataVecTy);
 
                 Value * result = b.mvmd_sll(fieldWidth, newData, numberOfUnconsumedDataUnits[j]);
 

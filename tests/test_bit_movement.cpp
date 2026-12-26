@@ -299,6 +299,100 @@ TEST_CASE(swapback_at_end, swapback_at_end_m, swap_src_long, swapback_at_end_e) 
     AssertEQ(P, Result, Input<2>(T));
 }
 
+//  SpreadByMask of sets of byte (or wider) streams: several streams, and streams
+//  selected by an offset.  The long mask has more than one block at every block
+//  size, with blocks of all zeros and of all ones.
+
+auto wide_mask_text = []() {
+    std::string m;
+    for (unsigned i = 0; i < 1700; i++) {
+        const bool mixed = ((i * i + i / 7) % 5) < 2;
+        m.push_back((i >= 1024 && i < 1536) ? '1' : (i >= 512 && i < 1024) ? '0' : mixed ? '1' : '0');
+    }
+    m.back() = '1';
+    return m;
+}();
+
+template <typename T>
+std::vector<T> wide_items(const unsigned stream) {
+    std::vector<T> items;
+    for (const char c : wide_mask_text) {
+        if (c == '1') items.push_back(static_cast<T>(items.size() * (2 * stream + 7) + stream + 1));
+    }
+    return items;
+}
+
+template <typename T>
+std::vector<T> wide_spread(const unsigned stream) {
+    const auto items = wide_items<T>(stream);
+    std::vector<T> spread;
+    unsigned next = 0;
+    for (const char c : wide_mask_text) {
+        spread.push_back(c == '1' ? items[next++] : 0);
+    }
+    return spread;
+}
+
+auto wide_mask = BinaryStream(wide_mask_text.c_str());
+auto wide_source8 = IntStreamSet<uint8_t>({wide_items<uint8_t>(0), wide_items<uint8_t>(1), wide_items<uint8_t>(2)});
+auto wide_all8 = IntStreamSet<uint8_t>({wide_spread<uint8_t>(0), wide_spread<uint8_t>(1), wide_spread<uint8_t>(2)});
+auto wide_last2_8 = IntStreamSet<uint8_t>({wide_spread<uint8_t>(1), wide_spread<uint8_t>(2)});
+auto wide_middle8 = IntStreamSet<uint8_t>({wide_spread<uint8_t>(1)});
+auto wide_source32 = IntStreamSet<uint32_t>({wide_items<uint32_t>(0), wide_items<uint32_t>(1), wide_items<uint32_t>(2)});
+auto wide_all32 = IntStreamSet<uint32_t>({wide_spread<uint32_t>(0), wide_spread<uint32_t>(1), wide_spread<uint32_t>(2)});
+auto wide_last2_32 = IntStreamSet<uint32_t>({wide_spread<uint32_t>(1), wide_spread<uint32_t>(2)});
+
+TEST_CASE(wide_spread_several, wide_mask, wide_source8, wide_all8) {
+    auto Result = P.CreateStreamSet(3, 8);
+    SpreadByMask(P, Input<0>(T), Input<1>(T), Result);
+    AssertEQ(P, Result, Input<2>(T));
+}
+
+TEST_CASE(wide_spread_offset, wide_mask, wide_source8, wide_last2_8) {
+    auto Result = P.CreateStreamSet(2, 8);
+    SpreadByMask(P, Input<0>(T), Input<1>(T), Result, 1);
+    AssertEQ(P, Result, Input<2>(T));
+}
+
+TEST_CASE(wide_spread_offset_one, wide_mask, wide_source8, wide_middle8) {
+    auto Result = P.CreateStreamSet(1, 8);
+    SpreadByMask(P, Input<0>(T), Input<1>(T), Result, 1);
+    AssertEQ(P, Result, Input<2>(T));
+}
+
+TEST_CASE(wide_spread_several32, wide_mask, wide_source32, wide_all32) {
+    auto Result = P.CreateStreamSet(3, 32);
+    SpreadByMask(P, Input<0>(T), Input<1>(T), Result);
+    AssertEQ(P, Result, Input<2>(T));
+}
+
+TEST_CASE(wide_spread_offset32, wide_mask, wide_source32, wide_last2_32) {
+    auto Result = P.CreateStreamSet(2, 32);
+    SpreadByMask(P, Input<0>(T), Input<1>(T), Result, 1);
+    AssertEQ(P, Result, Input<2>(T));
+}
+
+//  Short enough for one pack.
+auto wide_short_mask = BinaryStream("1.11.1");
+auto wide_short_source = IntStreamSet<uint8_t>({{1, 2, 3, 4}, {11, 12, 13, 14}});
+auto wide_short_e = IntStreamSet<uint8_t>({{1, 0, 2, 3, 0, 4}, {11, 0, 12, 13, 0, 14}});
+
+TEST_CASE(wide_spread_several_short, wide_short_mask, wide_short_source, wide_short_e) {
+    auto Result = P.CreateStreamSet(2, 8);
+    SpreadByMask(P, Input<0>(T), Input<1>(T), Result);
+    AssertEQ(P, Result, Input<2>(T));
+}
+
+//  MergeByMask spreads each source of several wide streams.
+auto wide_merge_b = IntStreamSet<uint8_t>({{101, 102}, {111, 112}});
+auto wide_merge_e = IntStreamSet<uint8_t>({{1, 101, 2, 3, 102, 4}, {11, 111, 12, 13, 112, 14}});
+
+TEST_CASE(wide_merge_several, wide_short_mask, wide_short_source, wide_merge_b, wide_merge_e) {
+    auto Result = P.CreateStreamSet(2, 8);
+    MergeByMask(P, Input<0>(T), Input<1>(T), Input<2>(T), Result);
+    AssertEQ(P, Result, Input<3>(T));
+}
+
 RUN_TESTS(
           CASE(insert_before1),
           CASE(insert_after1),
@@ -327,5 +421,12 @@ RUN_TESTS(
           CASE(swapback_cross128),
           CASE(swapback_cross256),
           CASE(swapback_cross512),
-          CASE(swapback_at_end)
+          CASE(swapback_at_end),
+          CASE(wide_spread_several),
+          CASE(wide_spread_offset),
+          CASE(wide_spread_offset_one),
+          CASE(wide_spread_several32),
+          CASE(wide_spread_offset32),
+          CASE(wide_spread_several_short),
+          CASE(wide_merge_several)
 )

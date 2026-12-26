@@ -64,6 +64,9 @@ MODES = {
     # As FilterByMask chooses by the number of streams.
     'default': [],
     # The default, with one or the other way of joining the bits of the fields.
+    # The settings for fewer than 8 streams, and for 8 and more, with any number of streams.
+    'few': bits('window')[:-1] + ['--filter-join=words'],
+    'many': bits('window', RUNS, 3, 512, 4096)[:-1] + ['--filter-join=words'],
     'default vector': ['--filter-join=vector'],
     'default words': ['--filter-join=words'],
     'shift window': bits('window'),

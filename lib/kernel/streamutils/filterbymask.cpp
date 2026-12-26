@@ -63,7 +63,7 @@ static cl::opt<unsigned> FilterWindowOption("filter-window", cl::Hidden, cl::ini
 
 using FilterJoin = BitFilterModes::Join;
 static cl::opt<FilterJoin> FilterJoinOption("filter-join", cl::Hidden, cl::init(FilterJoin::Vector),
-    cl::desc("FilterByMask of bit streams: how the selected bits of the fields are joined (default: words with blocks of up to 256 bits on x86, otherwise vector)"),
+    cl::desc("FilterByMask of bit streams: how the selected bits of the fields are joined (default: words with blocks of up to 256 bits, otherwise vector)"),
     cl::values(clEnumValN(FilterJoin::Vector, "vector", "a block at a time, by moves of fields"),
                clEnumValN(FilterJoin::Words, "words", "a 64-bit word at a time, appended to the output")),
     cl::cat(codegen::StreamKernelOptions));
@@ -79,15 +79,15 @@ static cl::opt<FilterStateMode> FilterStateOption("filter-state", cl::Hidden, cl
 // The modes for a number of bit streams, unless options give others.  They are chosen by the time
 // that they add on some masks and save on others (doc/working/filter-by-mask.md): with 8 streams
 // and more, those for few runs of 1s add nearly nothing; with fewer, only the shift-copy of windows
-// with nothing to delete is used (2 to 7 streams have not been timed yet).
+// with nothing to delete is used.
 static BitFilterModes bitFilterModes(const unsigned blockWidth, const unsigned streamCount, const unsigned fieldWidth, const bool inputsFieldCompressed) {
 #ifdef PARABIX_ARM_TARGET
     constexpr unsigned RunsIn512Positions = 8;
-    const bool joinWords = false;   // (not timed yet)
 #else
     constexpr unsigned RunsIn512Positions = 4;
-    const bool joinWords = (blockWidth <= 256);
 #endif
+    // (With 512-bit blocks the join by words adds more time on sparse masks than it saves on others.)
+    const bool joinWords = (blockWidth <= 256);
     BitFilterModes modes;
     modes.fuseFieldCompress = !inputsFieldCompressed;
     modes.checkEachBlock = (FilterByMaskFusedOption == FusedFilterMode::Block);

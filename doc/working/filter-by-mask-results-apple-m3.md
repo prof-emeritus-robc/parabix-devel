@@ -358,3 +358,104 @@ steady.
 | 1 in 100 kept | 7.06 | 7.05 | 4.77 | 5.33 | 4.76 | 4.68 | 7.01 | 7.19 | 4.88 | 4.88 | 3.62 |
 | 1 in 1000 kept | 1.27 | 1.26 | 0.65 | 0.70 | 0.68 | 0.67 | 1.26 | 1.28 | 0.67 | 0.68 | 3.62 |
 | lines, 1 in 10 kept | 2.86 | 2.87 | 1.27 | 1.37 | 1.29 | 1.28 | 2.85 | 2.91 | 1.29 | 1.31 | 3.62 |
+
+## The join of the fields by words
+
+Written on 2026-12-26 at `8345b3841`, with the default size and repeats and `--masks tools`.  "current"
+has none of the optional modes and joins the fields in vectors; the other two are the defaults with one
+and the other join.  The reference took 3.65 to 3.66 in every row, so the machine was steady.
+
+### NEON, 1 bit streams: timer ticks per 512 positions
+
+| Mask | current | current (again) | default vector | default words | reference |
+|---|---|---|---|---|---|
+| lines, 1 in 10 kept | 0.53 | 0.52 | 0.53 | 0.50 | 3.65 |
+| UTF-8, French | 1.13 | 1.13 | 1.14 | 0.69 | 3.65 |
+| UTF-8, Greek | 1.12 | 1.12 | 1.12 | 0.70 | 3.65 |
+| UTF-8, Chinese | 1.12 | 1.12 | 1.13 | 0.69 | 3.65 |
+| errors, 3 in all | 0.60 | 0.60 | 0.17 | 0.17 | 3.65 |
+| lines, 1 in 100 kept | 0.13 | 0.13 | 0.13 | 0.13 | 3.65 |
+| strings, 1 in 40 deleted | 1.15 | 1.15 | 1.15 | 0.69 | 3.66 |
+| strings, 1 in 400 deleted | 0.99 | 0.99 | 1.00 | 0.69 | 3.66 |
+
+| Difference from current | Mean of the masks | Most added | Most saved |
+|---|---|---|---|
+| current (again) | +0.00 | +0.01 (errors, 3 in all) | -0.00 (strings, 1 in 400 deleted) |
+| default vector | -0.05 | +0.02 (strings, 1 in 400 deleted) | -0.43 (errors, 3 in all) |
+| default words | -0.31 | -0.00 (lines, 1 in 100 kept) | -0.46 (strings, 1 in 40 deleted) |
+
+### NEON, 2 bit streams: timer ticks per 512 positions
+
+| Mask | current | current (again) | default vector | default words | reference |
+|---|---|---|---|---|---|
+| lines, 1 in 10 kept | 0.61 | 0.61 | 0.62 | 0.55 | 3.66 |
+| UTF-8, French | 1.51 | 1.51 | 1.53 | 0.92 | 3.66 |
+| UTF-8, Greek | 1.50 | 1.49 | 1.50 | 0.91 | 3.65 |
+| UTF-8, Chinese | 1.49 | 1.49 | 1.50 | 0.91 | 3.66 |
+| errors, 3 in all | 0.80 | 0.80 | 0.27 | 0.28 | 3.65 |
+| lines, 1 in 100 kept | 0.14 | 0.14 | 0.14 | 0.13 | 3.66 |
+| strings, 1 in 40 deleted | 1.51 | 1.51 | 1.52 | 0.92 | 3.66 |
+| strings, 1 in 400 deleted | 1.24 | 1.25 | 1.24 | 0.91 | 3.65 |
+
+| Difference from current | Mean of the masks | Most added | Most saved |
+|---|---|---|---|
+| current (again) | +0.00 | +0.01 (strings, 1 in 400 deleted) | -0.01 (UTF-8, Greek) |
+| default vector | -0.06 | +0.02 (UTF-8, French) | -0.53 (errors, 3 in all) |
+| default words | -0.41 | -0.01 (lines, 1 in 100 kept) | -0.59 (UTF-8, French) |
+
+### NEON, 4 bit streams: timer ticks per 512 positions
+
+| Mask | current | current (again) | default vector | default words | reference |
+|---|---|---|---|---|---|
+| lines, 1 in 10 kept | 0.80 | 0.80 | 0.80 | 0.69 | 3.66 |
+| UTF-8, French | 2.31 | 2.31 | 2.32 | 1.37 | 3.66 |
+| UTF-8, Greek | 2.31 | 2.30 | 2.29 | 1.36 | 3.66 |
+| UTF-8, Chinese | 2.27 | 2.25 | 2.26 | 1.35 | 3.66 |
+| errors, 3 in all | 1.22 | 1.22 | 0.49 | 0.49 | 3.65 |
+| lines, 1 in 100 kept | 0.16 | 0.16 | 0.16 | 0.15 | 3.66 |
+| strings, 1 in 40 deleted | 2.28 | 2.29 | 2.29 | 1.37 | 3.65 |
+| strings, 1 in 400 deleted | 1.77 | 1.75 | 1.74 | 1.37 | 3.65 |
+
+| Difference from current | Mean of the masks | Most added | Most saved |
+|---|---|---|---|
+| current (again) | -0.00 | +0.01 (strings, 1 in 40 deleted) | -0.02 (strings, 1 in 400 deleted) |
+| default vector | -0.10 | +0.01 (strings, 1 in 40 deleted) | -0.73 (errors, 3 in all) |
+| default words | -0.62 | -0.01 (lines, 1 in 100 kept) | -0.94 (UTF-8, French) |
+
+### NEON, 8 bit streams: timer ticks per 512 positions
+
+| Mask | current | current (again) | default vector | default words | reference |
+|---|---|---|---|---|---|
+| lines, 1 in 10 kept | 1.21 | 1.22 | 0.67 | 0.67 | 3.65 |
+| UTF-8, French | 3.59 | 3.59 | 3.65 | 2.54 | 3.65 |
+| UTF-8, Greek | 3.59 | 3.59 | 3.65 | 2.56 | 3.66 |
+| UTF-8, Chinese | 3.60 | 3.60 | 3.66 | 2.58 | 3.66 |
+| errors, 3 in all | 1.95 | 1.95 | 0.99 | 0.99 | 3.65 |
+| lines, 1 in 100 kept | 0.21 | 0.21 | 0.22 | 0.22 | 3.66 |
+| strings, 1 in 40 deleted | 3.57 | 3.56 | 3.65 | 2.52 | 3.65 |
+| strings, 1 in 400 deleted | 2.71 | 2.72 | 2.24 | 2.24 | 3.66 |
+
+| Difference from current | Mean of the masks | Most added | Most saved |
+|---|---|---|---|
+| current (again) | -0.00 | +0.01 (lines, 1 in 10 kept) | -0.01 (strings, 1 in 40 deleted) |
+| default vector | -0.21 | +0.07 (strings, 1 in 40 deleted) | -0.96 (errors, 3 in all) |
+| default words | -0.77 | +0.01 (lines, 1 in 100 kept) | -1.06 (UTF-8, French) |
+
+### NEON, 21 bit streams: timer ticks per 512 positions
+
+| Mask | current | current (again) | default vector | default words | reference |
+|---|---|---|---|---|---|
+| lines, 1 in 10 kept | 2.87 | 2.88 | 1.29 | 1.29 | 3.66 |
+| UTF-8, French | 9.59 | 9.57 | 9.62 | 6.60 | 3.65 |
+| UTF-8, Greek | 9.59 | 9.60 | 9.63 | 6.69 | 3.66 |
+| UTF-8, Chinese | 9.59 | 9.58 | 9.63 | 6.68 | 3.65 |
+| errors, 3 in all | 5.80 | 5.81 | 2.42 | 2.41 | 3.65 |
+| lines, 1 in 100 kept | 0.40 | 0.39 | 0.29 | 0.30 | 3.65 |
+| strings, 1 in 40 deleted | 9.47 | 9.45 | 9.51 | 6.57 | 3.65 |
+| strings, 1 in 400 deleted | 7.09 | 7.09 | 4.81 | 4.82 | 3.65 |
+
+| Difference from current | Mean of the masks | Most added | Most saved |
+|---|---|---|---|
+| current (again) | -0.00 | +0.01 (errors, 3 in all) | -0.02 (strings, 1 in 40 deleted) |
+| default vector | -0.90 | +0.04 (strings, 1 in 40 deleted) | -3.38 (errors, 3 in all) |
+| default words | -2.38 | -0.10 (lines, 1 in 100 kept) | -3.39 (errors, 3 in all) |

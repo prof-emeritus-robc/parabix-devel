@@ -240,10 +240,20 @@ Cycles per 512 positions on UTF-8 masks (Greek), with the vector join and with w
 | 8 | 346 | 216 | 150 | 168 |
 | 21 | 857 | 576 | 343 | 366 |
 
-- **On AVX2** it saves time with every number of streams, over all masks 32 to 104 cycles on average against the defaults with the vector join, and it adds at most a few cycles on masks where other modes do the work. It is now the default for blocks of up to 256 bits on x86.
+- **On AVX2** it saves time with every number of streams, over all masks 32 to 104 cycles on average against the defaults with the vector join, and it adds at most a few cycles on masks where other modes do the work. It is now the default for blocks of up to 256 bits.
 - **Without BMI2, and with 128-bit blocks**, it was mostly faster too, by up to about 35%, although the bits are then extracted in vectors.
 - **On AVX-512** the vector join has only 8 fields a block for its 3 rounds, and stays the default. With 1 stream words are faster on UTF-8, but 1 in 100 kept goes from 57 to 135 cycles, probably by mispredicted skips of empty words.
-- **On NEON** it has not been timed; the vector join stays the default there until then.
+- **On NEON** (M3) it is the default too. It takes 27–41% less time on every UTF-8 mask and on strings with 1 in 40 deleted, and adds at most 0.01 ticks on any of the masks of the tools:
+
+  | Streams | Greek, vector | Greek, words | Mean of the masks, against the vector join |
+  | --- | --- | --- | --- |
+  | 1 | 1.12 | 0.70 | -0.26 |
+  | 2 | 1.50 | 0.91 | -0.35 |
+  | 4 | 2.29 | 1.36 | -0.52 |
+  | 8 | 3.65 | 2.56 | -0.56 |
+  | 21 | 9.63 | 6.69 | -1.48 |
+
+  With 1 stream this more than makes up for what the stride of one block added (0.12).
 - Not with parallel segments, where the place to store a block depends on the block.
 - An output word is written only if it gets a bit: the block after the output may not be free.
 
@@ -310,7 +320,7 @@ Apple M3, LLVM 23, one thread. The figures are ticks of a 24 MHz timer per 512 p
 Set since 2026-12-26, in `bitFilterModes`, by the number of bit streams in the kernel. An option given on the command line overrides its part.
 
 - **8 streams and more:** shift-copy by window, windows of 4096 positions, run copy (up to 8 runs in 512 positions on NEON, 4 on x86), a recheck of 3 and shift-copied parts of 512.
-- **1 to 7 streams:** shift-copy by window, with windows of 2048 positions. For 2 to 7 this is provisional: they have not been timed since the stride became one block.
+- **1 to 7 streams:** shift-copy by window, with windows of 2048 positions. On the M3 it adds at most 0.02 ticks with 1, 2 and 4 streams. Whether the setting for 8 streams would be better from 2 or 4 is still to be timed.
 - **Not** for field widths other than 64, which have not been measured. Run copy is never used for inputs already compressed within fields, as their bits are not at the positions of the mask.
 
 `csv2json`, `nfc`, `nfd` and `u8u16` give the same output as before in the same time, within noise. Without cached objects they compile in mostly up to 5% more time.
@@ -458,8 +468,7 @@ Done: steps 1 to 8, and of step 9 the stride of one block, the benchmark script 
    - run the benchmark on a quiet AVX-512 machine and on an AVX2 machine, with `--threads` up to the number of performance cores (done on an Apple M3, which has 4);
    - time elements of 8 to 64 bits on the M3: `--widths 8,16,32,64`; then run copy for them, chosen for each window;
    - find why 4 threads are often slower than 2 on the M3;
-   - time 2 to 7 streams, and set the defaults for elements of 8 to 64 bits;
-   - time the join by words on the M3: `--masks tools --streams 1,2,4,8,21 --modes 'current,current (again),default vector,default words'`, and set its default there;
+   - time 2 to 7 streams with the setting for 8 and more (modes `few` and `many`), and set the defaults for elements of 8 to 64 bits;
    - extraction is now the larger part of the general path: see whether it can be made faster, on NEON above all;
    - remove the modes that do not pay, and replace the options by one;
    - fold the conclusions into a summary document and remove this plan and the results.

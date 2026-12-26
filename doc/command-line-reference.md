@@ -1707,8 +1707,8 @@ These options choose among implementations of the stream utility kernels.
                                      than 8 (64 bits on AVX2, 32 and 64 bits on NEON): by
                                      ElemFilterKernel, which skips the parts of the mask with no 1s
   --filter-join=<value>            - FilterByMask of bit streams: how the selected bits of the
-                                     fields are joined (default: words with blocks of up to 256 bits
-                                     on x86, otherwise vector)
+                                     fields are joined (default: words with blocks of up to 256
+                                     bits, otherwise vector)
     =vector                        -   a block at a time, by moves of fields
     =words                         -   a 64-bit word at a time, appended to the output
   --filter-max-runs=<int>          - FilterByMask of bit streams: extract the bits of a block run by

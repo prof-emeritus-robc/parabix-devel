@@ -17,7 +17,7 @@
 #include <kernel/core/kernel_builder.h>
 #include <kernel/pipeline/program_builder.h>
 #include <kernel/streamutils/filterbymask.h>
-#include <kernel/streamutils/pdep_kernel.h>
+#include <kernel/streamutils/spreadbymask.h>
 #include <kernel/streamutils/run_index.h>
 #include <kernel/streamutils/sentinel.h>
 #include <kernel/streamutils/stream_select.h>

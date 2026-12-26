@@ -5,7 +5,7 @@
 
 #include <testing/testing.h>
 #include <kernel/streamutils/filterbymask.h>
-#include <kernel/streamutils/pdep_kernel.h>
+#include <kernel/streamutils/spreadbymask.h>
 #include <kernel/streamutils/stream_shift.h>
 #include <kernel/bitwise/bixlogic.h>
 #include <kernel/pipeline/program_builder.h>

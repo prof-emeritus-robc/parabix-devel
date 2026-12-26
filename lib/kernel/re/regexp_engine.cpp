@@ -20,7 +20,7 @@
 #include <re/analysis/replacement_analysis.h>
 #include <kernel/bitwise/bixlogic.h>
 #include <kernel/streamutils/filterbymask.h>
-#include <kernel/streamutils/pdep_kernel.h>
+#include <kernel/streamutils/spreadbymask.h>
 #include <kernel/streamutils/stream_select.h>
 #include <kernel/streamutils/stream_shift.h>
 #include <kernel/streamutils/streams_merge.h>

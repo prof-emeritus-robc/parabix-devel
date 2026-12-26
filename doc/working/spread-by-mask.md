@@ -19,7 +19,9 @@ Decided: the integrated kernel chooses run copying or expansion and deposit itse
 
 ## 1. What the code does now
 
-`SpreadByMask` (`pdep_kernel.cpp:63`) selects by field width:
+(Line numbers are those of `pdep_kernel.cpp` at `2d0be5777`, now `spreadbymask.cpp`.)
+
+`SpreadByMask` (`:63`) selects by field width:
 
 | Data | Kernels | Tests per block |
 |---|---|---|

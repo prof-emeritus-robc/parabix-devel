@@ -12,7 +12,6 @@ SRC
     extend_length.cpp
     filterbymask.cpp
     focused_transform.cpp
-    pdep_kernel.cpp
     position_map.cpp
     region_reversal.cpp
     reversed_stash.cpp
@@ -20,6 +19,7 @@ SRC
     run_replace.cpp
     sentinel.cpp
     sorting.cpp
+    spreadbymask.cpp
     state_scan.cpp
     stream_select.cpp
     stream_shift.cpp

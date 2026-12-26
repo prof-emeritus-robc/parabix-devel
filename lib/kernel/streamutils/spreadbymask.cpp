@@ -2,7 +2,7 @@
  *  Part of the Parabix Project, under the Open Software License 3.0.
  *  SPDX-License-Identifier: OSL-3.0
  */
-#include <kernel/streamutils/pdep_kernel.h>
+#include <kernel/streamutils/spreadbymask.h>
 #include <kernel/streamutils/filterbymask.h>
 
 #include <llvm/IR/Intrinsics.h>

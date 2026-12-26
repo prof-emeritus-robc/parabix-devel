@@ -24,7 +24,7 @@
 #include <ucd/data/PropertyObjectTable.h>
 #include <kernel/unicode/charclasses.h>
 #include <kernel/unicode/char_replacement.h>
-#include <kernel/streamutils/pdep_kernel.h>
+#include <kernel/streamutils/spreadbymask.h>
 #include <kernel/streamutils/sorting.h>
 #include <kernel/bitwise/bixnum_kernel.h>
 #include <kernel/bitwise/bixlogic.h>

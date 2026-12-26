@@ -10,7 +10,7 @@
 #include <kernel/basis/p2s_kernel.h>
 #include <kernel/io/source_kernel.h>
 #include <kernel/io/stdout_kernel.h>
-#include <kernel/streamutils/pdep_kernel.h>
+#include <kernel/streamutils/spreadbymask.h>
 #include <kernel/core/streamset.h>
 #include <kernel/unicode/utf8_support.h>
 #include <llvm/IR/Function.h>

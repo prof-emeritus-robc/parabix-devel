@@ -8,7 +8,7 @@
 #include <re/cc/cc_compiler_target.h>
 #include <re/adt/re_cc.h>
 #include <kernel/streamutils/filterbymask.h>
-#include <kernel/streamutils/pdep_kernel.h>
+#include <kernel/streamutils/spreadbymask.h>
 #include <kernel/streamutils/sentinel.h>
 #include <kernel/streamutils/stream_shift.h>
 

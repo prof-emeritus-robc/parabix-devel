@@ -51,7 +51,7 @@
 #include <kernel/streamutils/sentinel.h>
 #include <kernel/streamutils/run_index.h>
 #include <kernel/streamutils/filterbymask.h>
-#include <kernel/streamutils/pdep_kernel.h>
+#include <kernel/streamutils/spreadbymask.h>
 #include <kernel/io/stdout_kernel.h>
 #include <pablo/pablo.h>
 #include <re/adt/adt.h>

@@ -459,3 +459,134 @@ and the other join.  The reference took 3.65 to 3.66 in every row, so the machin
 | current (again) | -0.00 | +0.01 (errors, 3 in all) | -0.02 (strings, 1 in 40 deleted) |
 | default vector | -0.90 | +0.04 (strings, 1 in 40 deleted) | -3.38 (errors, 3 in all) |
 | default words | -2.38 | -0.10 (lines, 1 in 100 kept) | -3.39 (errors, 3 in all) |
+
+## The settings for few and for many streams
+
+Written on 2026-12-26 at `df4d46b07`, with the default size and repeats.  "few" is shift-copy by window
+only, and "many" the default for 8 streams and more, both with the join by words.  The reference took
+2.48 to 2.58 in every row, so the machine was steady.
+
+### NEON, 1 bit streams: timer ticks per 512 positions
+
+| Mask | few | many | default vector | reference |
+|---|---|---|---|---|
+| random, half 1s | 0.65 | 0.70 | 1.09 | 2.52 |
+| 1 in 3 kept | 0.66 | 0.70 | 1.08 | 2.52 |
+| runs, mean 8 | 0.67 | 0.71 | 1.09 | 2.53 |
+| runs, mean 32 | 0.78 | 0.81 | 1.11 | 2.53 |
+| runs, mean 128 | 0.89 | 0.88 | 1.15 | 2.54 |
+| runs, mean 512 | 0.67 | 0.63 | 0.76 | 2.56 |
+| runs, mean 4096 | 0.30 | 0.34 | 0.29 | 2.48 |
+| 1 in 100 deleted | 0.69 | 0.76 | 1.26 | 2.57 |
+| 1 in 1000 deleted | 0.65 | 0.71 | 0.74 | 2.57 |
+| 1 in 10000 deleted | 0.29 | 0.30 | 0.29 | 2.57 |
+| 1 in 100 kept | 1.06 | 0.96 | 1.07 | 2.57 |
+| 1 in 1000 kept | 0.28 | 0.32 | 0.29 | 2.57 |
+| lines, 1 in 10 kept | 0.49 | 0.43 | 0.53 | 2.57 |
+| UTF-8, French | 0.69 | 0.74 | 1.13 | 2.57 |
+| UTF-8, Greek | 0.69 | 0.73 | 1.12 | 2.56 |
+| UTF-8, Chinese | 0.69 | 0.73 | 1.12 | 2.57 |
+| errors, 3 in all | 0.13 | 0.13 | 0.13 | 2.57 |
+| lines, 1 in 100 kept | 0.13 | 0.19 | 0.13 | 2.56 |
+| strings, 1 in 40 deleted | 0.69 | 0.74 | 1.15 | 2.56 |
+| strings, 1 in 400 deleted | 0.69 | 0.97 | 1.00 | 2.56 |
+
+### NEON, 4 bit streams: timer ticks per 512 positions
+
+| Mask | few | many | default vector | reference |
+|---|---|---|---|---|
+| random, half 1s | 1.36 | 1.40 | 2.26 | 2.57 |
+| 1 in 3 kept | 1.36 | 1.40 | 2.25 | 2.56 |
+| runs, mean 8 | 1.37 | 1.40 | 2.25 | 2.57 |
+| runs, mean 32 | 1.45 | 1.47 | 2.24 | 2.57 |
+| runs, mean 128 | 1.44 | 1.21 | 1.94 | 2.56 |
+| runs, mean 512 | 1.10 | 0.85 | 1.25 | 2.57 |
+| runs, mean 4096 | 0.54 | 0.52 | 0.54 | 2.56 |
+| 1 in 100 deleted | 1.37 | 1.43 | 2.23 | 2.56 |
+| 1 in 1000 deleted | 1.28 | 1.09 | 1.38 | 2.58 |
+| 1 in 10000 deleted | 0.67 | 0.63 | 0.67 | 2.57 |
+| 1 in 100 kept | 1.50 | 1.37 | 1.82 | 2.57 |
+| 1 in 1000 kept | 0.36 | 0.34 | 0.40 | 2.56 |
+| lines, 1 in 10 kept | 0.68 | 0.50 | 0.80 | 2.56 |
+| UTF-8, French | 1.37 | 1.41 | 2.32 | 2.56 |
+| UTF-8, Greek | 1.36 | 1.39 | 2.28 | 2.57 |
+| UTF-8, Chinese | 1.35 | 1.39 | 2.25 | 2.57 |
+| errors, 3 in all | 0.31 | 0.31 | 0.32 | 2.57 |
+| lines, 1 in 100 kept | 0.15 | 0.20 | 0.16 | 2.57 |
+| strings, 1 in 40 deleted | 1.37 | 1.40 | 2.31 | 2.57 |
+| strings, 1 in 400 deleted | 1.37 | 1.41 | 1.74 | 2.56 |
+
+### NEON, 8 bit streams: timer ticks per 512 positions
+
+| Mask | few | many | default vector | reference |
+|---|---|---|---|---|
+| random, half 1s | 2.54 | 2.57 | 3.66 | 2.56 |
+| 1 in 3 kept | 2.55 | 2.57 | 3.67 | 2.56 |
+| runs, mean 8 | 2.55 | 2.57 | 3.67 | 2.56 |
+| runs, mean 32 | 2.60 | 2.62 | 3.63 | 2.57 |
+| runs, mean 128 | 2.41 | 1.84 | 1.85 | 2.56 |
+| runs, mean 512 | 1.77 | 1.19 | 1.19 | 2.57 |
+| runs, mean 4096 | 0.93 | 0.77 | 0.77 | 2.56 |
+| 1 in 100 deleted | 2.53 | 2.57 | 3.43 | 2.57 |
+| 1 in 1000 deleted | 2.35 | 1.69 | 1.71 | 2.56 |
+| 1 in 10000 deleted | 1.30 | 1.13 | 1.13 | 2.57 |
+| 1 in 100 kept | 2.18 | 2.12 | 2.12 | 2.55 |
+| 1 in 1000 kept | 0.48 | 0.41 | 0.41 | 2.57 |
+| lines, 1 in 10 kept | 0.97 | 0.66 | 0.67 | 2.56 |
+| UTF-8, French | 2.53 | 2.54 | 3.65 | 2.57 |
+| UTF-8, Greek | 2.54 | 2.57 | 3.65 | 2.56 |
+| UTF-8, Chinese | 2.55 | 2.57 | 3.67 | 2.56 |
+| errors, 3 in all | 0.62 | 0.63 | 0.64 | 2.56 |
+| lines, 1 in 100 kept | 0.18 | 0.22 | 0.22 | 2.57 |
+| strings, 1 in 40 deleted | 2.52 | 2.54 | 3.63 | 2.56 |
+| strings, 1 in 400 deleted | 2.50 | 2.24 | 2.23 | 2.56 |
+
+### NEON, 12 bit streams: timer ticks per 512 positions
+
+| Mask | few | many | default vector | reference |
+|---|---|---|---|---|
+| random, half 1s | 3.45 | 3.49 | 5.46 | 2.56 |
+| 1 in 3 kept | 3.46 | 3.49 | 5.43 | 2.56 |
+| runs, mean 8 | 3.46 | 3.48 | 5.48 | 2.55 |
+| runs, mean 32 | 3.50 | 3.50 | 5.42 | 2.56 |
+| runs, mean 128 | 3.13 | 2.60 | 2.62 | 2.56 |
+| runs, mean 512 | 2.43 | 1.57 | 1.57 | 2.57 |
+| runs, mean 4096 | 1.26 | 0.99 | 0.99 | 2.56 |
+| 1 in 100 deleted | 3.44 | 3.52 | 5.04 | 2.57 |
+| 1 in 1000 deleted | 3.19 | 2.30 | 2.30 | 2.56 |
+| 1 in 10000 deleted | 1.85 | 1.61 | 1.62 | 2.56 |
+| 1 in 100 kept | 2.88 | 3.01 | 3.02 | 2.56 |
+| 1 in 1000 kept | 0.59 | 0.50 | 0.50 | 2.57 |
+| lines, 1 in 10 kept | 1.23 | 0.86 | 0.87 | 2.57 |
+| UTF-8, French | 3.45 | 3.47 | 5.66 | 2.56 |
+| UTF-8, Greek | 3.45 | 3.48 | 5.49 | 2.56 |
+| UTF-8, Chinese | 3.46 | 3.50 | 5.46 | 2.56 |
+| errors, 3 in all | 0.90 | 0.91 | 0.92 | 2.57 |
+| lines, 1 in 100 kept | 0.21 | 0.24 | 0.24 | 2.57 |
+| strings, 1 in 40 deleted | 3.44 | 3.47 | 5.60 | 2.56 |
+| strings, 1 in 400 deleted | 3.43 | 2.94 | 2.92 | 2.57 |
+
+### NEON, 21 bit streams: timer ticks per 512 positions
+
+| Mask | few | many | default vector | reference |
+|---|---|---|---|---|
+| random, half 1s | 6.52 | 6.61 | 9.65 | 2.56 |
+| 1 in 3 kept | 6.47 | 6.52 | 9.65 | 2.56 |
+| runs, mean 8 | 6.55 | 6.60 | 9.63 | 2.55 |
+| runs, mean 32 | 6.42 | 6.50 | 9.52 | 2.55 |
+| runs, mean 128 | 5.33 | 4.09 | 4.08 | 2.56 |
+| runs, mean 512 | 4.06 | 2.45 | 2.44 | 2.56 |
+| runs, mean 4096 | 2.19 | 1.55 | 1.54 | 2.55 |
+| 1 in 100 deleted | 6.53 | 6.63 | 8.69 | 2.55 |
+| 1 in 1000 deleted | 6.10 | 3.56 | 3.55 | 2.55 |
+| 1 in 10000 deleted | 3.16 | 2.59 | 2.60 | 2.56 |
+| 1 in 100 kept | 4.31 | 4.77 | 4.77 | 2.55 |
+| 1 in 1000 kept | 0.86 | 0.67 | 0.67 | 2.56 |
+| lines, 1 in 10 kept | 1.88 | 1.29 | 1.28 | 2.55 |
+| UTF-8, French | 6.55 | 6.63 | 9.61 | 2.55 |
+| UTF-8, Greek | 6.56 | 6.62 | 9.65 | 2.56 |
+| UTF-8, Chinese | 6.52 | 6.60 | 9.64 | 2.56 |
+| errors, 3 in all | 1.56 | 1.57 | 1.57 | 2.55 |
+| lines, 1 in 100 kept | 0.30 | 0.30 | 0.29 | 2.56 |
+| strings, 1 in 40 deleted | 6.55 | 6.59 | 9.52 | 2.56 |
+| strings, 1 in 400 deleted | 6.51 | 4.79 | 4.76 | 2.55 |

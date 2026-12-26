@@ -332,7 +332,17 @@ With the join by words, run copy competes with a faster general path, so the lim
 | 12 | 226 | 213 | 144 → 113 | 294 → 287 |
 | 21 | 385 | 314 | 226 → 131 | 530 → 368 |
 
-So on AVX2 the two are even at 8, and `many` is better from about 12. The limit stays at 8 until the same is timed on the M3.
+So on AVX2 the two are even at 8, and `many` is better from about 12. On the M3, `many` against `few`, in ticks per 512 positions:
+
+| Streams | Mean of 20 masks | Mean of the masks of the tools | Most added | Most saved |
+| --- | --- | --- | --- | --- |
+| 1 | +0.03 | +0.06 | 0.28 | 0.10 |
+| 4 | -0.03 | +0.01 | 0.06 | 0.25 |
+| 8 | -0.13 | -0.06 | 0.04 | 0.66 |
+| 12 | -0.16 | -0.09 | 0.13 | 0.89 |
+| 21 | -0.40 | -0.26 | 0.46 | 2.54 |
+
+So 8 is right on the M3 and even on AVX2, and it is the limit everywhere. The one mask on which `many` adds more than 0.1 ticks from 8 streams on is 1 in 100 kept (0.46 of 4.31 with 21 streams): isolated 1s, just within the limit of runs. None of the kinds of masks above is like it. The join by words adds at most 0.01 on any mask on the M3 without run copy.
 - **Not** for field widths other than 64, which have not been measured. Run copy is never used for inputs already compressed within fields, as their bits are not at the positions of the mask.
 
 `csv2json`, `nfc`, `nfd` and `u8u16` give the same output as before in the same time, within noise. Without cached objects they compile in mostly up to 5% more time.
@@ -480,7 +490,7 @@ Done: steps 1 to 8, and of step 9 the stride of one block, the benchmark script 
    - run the benchmark on a quiet AVX-512 machine and on an AVX2 machine, with `--threads` up to the number of performance cores (done on an Apple M3, which has 4);
    - time elements of 8 to 64 bits on the M3: `--widths 8,16,32,64`; then run copy for them, chosen for each window;
    - find why 4 threads are often slower than 2 on the M3;
-   - time 2 to 7 streams with the setting for 8 and more (modes `few` and `many`), and set the defaults for elements of 8 to 64 bits;
+   - set the defaults for elements of 8 to 64 bits;
    - extraction is now the larger part of the general path: see whether it can be made faster, on NEON above all;
    - remove the modes that do not pay, and replace the options by one;
    - fold the conclusions into a summary document and remove this plan and the results.

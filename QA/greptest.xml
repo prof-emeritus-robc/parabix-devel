@@ -2347,4 +2347,10 @@ b,b,b,b,b,b,b,b,b,b,b,b,é
 <grepcase regexp="^(?:\w|,[^\w,]){11,}" datafile="bounded_bodies" greplines="6 7 8 10"/>
 <grepcase regexp="^(?:\w|,[^\w,]){11,}" datafile="bounded_bodies" flags="-UnicodeIndexing" greplines="6 7 8 10"/>
 <grepcase regexp="^(?:\w|,[^\w,]){11,}" datafile="bounded_bodies" flags="-UnicodeIndexing -UnicodeBasisMode" greplines="6 7 8 10"/>
+<datafile id="match_near_eof">ééééé
+aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaz
+bc
+</datafile>
+<grepcase regexp="z" datafile="match_near_eof" flags="-UnicodeIndexing" greplines="2"/>
+<grepcase regexp="z" datafile="match_near_eof" flags="-UnicodeIndexing -UnicodeBasisMode" greplines="2"/>
 </greptest>

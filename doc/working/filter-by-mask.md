@@ -330,7 +330,7 @@ With the join by words, run copy competes with a faster general path, so the lim
 | 4 | 104 | 116 | 84 → 89 | 120 → 165 |
 | 8 | 164 | 165 | 117 → 96 | 203 → 221 |
 | 12 | 226 | 213 | 144 → 113 | 294 → 287 |
-| 21 | 385 | 304 | 226 → 131 | 530 → 368 |
+| 21 | 385 | 314 | 226 → 131 | 530 → 368 |
 
 So on AVX2 the two are even at 8, and `many` is better from about 12. The limit stays at 8 until the same is timed on the M3.
 - **Not** for field widths other than 64, which have not been measured. Run copy is never used for inputs already compressed within fields, as their bits are not at the positions of the mask.

@@ -61,6 +61,13 @@ static cl::opt<unsigned> FilterWindowOption("filter-window", cl::Hidden, cl::ini
     cl::desc("FilterByMask of bit streams: the number of mask positions for which a mode is chosen, 512, 1024, 2048 or 4096; at least a block (default: 4096 with 8 streams or more, otherwise 2048)"),
     cl::cat(codegen::StreamKernelOptions));
 
+using FilterJoin = BitFilterModes::Join;
+static cl::opt<FilterJoin> FilterJoinOption("filter-join", cl::Hidden, cl::init(FilterJoin::Vector),
+    cl::desc("FilterByMask of bit streams: how the selected bits of the fields are joined (default: words with blocks of up to 256 bits on x86, otherwise vector)"),
+    cl::values(clEnumValN(FilterJoin::Vector, "vector", "a block at a time, by moves of fields"),
+               clEnumValN(FilterJoin::Words, "words", "a 64-bit word at a time, appended to the output")),
+    cl::cat(codegen::StreamKernelOptions));
+
 using FilterStateMode = BitFilterModes::State;
 static cl::opt<FilterStateMode> FilterStateOption("filter-state", cl::Hidden, cl::init(FilterStateMode::Kernel),
     cl::desc("FilterByMask of bit streams: where the items of the last, partly filled output block are kept between segments (default: kernel)"),
@@ -73,11 +80,13 @@ static cl::opt<FilterStateMode> FilterStateOption("filter-state", cl::Hidden, cl
 // that they add on some masks and save on others (doc/working/filter-by-mask.md): with 8 streams
 // and more, those for few runs of 1s add nearly nothing; with fewer, only the shift-copy of windows
 // with nothing to delete is used (2 to 7 streams have not been timed yet).
-static BitFilterModes bitFilterModes(const unsigned streamCount, const unsigned fieldWidth, const bool inputsFieldCompressed) {
+static BitFilterModes bitFilterModes(const unsigned blockWidth, const unsigned streamCount, const unsigned fieldWidth, const bool inputsFieldCompressed) {
 #ifdef PARABIX_ARM_TARGET
     constexpr unsigned RunsIn512Positions = 8;
+    const bool joinWords = false;   // (not timed yet)
 #else
     constexpr unsigned RunsIn512Positions = 4;
+    const bool joinWords = (blockWidth <= 256);
 #endif
     BitFilterModes modes;
     modes.fuseFieldCompress = !inputsFieldCompressed;
@@ -85,6 +94,7 @@ static BitFilterModes bitFilterModes(const unsigned streamCount, const unsigned 
     // (The modes have been measured with 64-bit fields only.)
     if (fieldWidth == 64) {
         modes.shiftCopy = ShiftCopyMode::Window;
+        modes.join = joinWords ? FilterJoin::Words : FilterJoin::Vector;
         if (streamCount >= 8) {
             modes.window = 4096;
             modes.runCopy = RunsIn512Positions;
@@ -102,6 +112,9 @@ static BitFilterModes bitFilterModes(const unsigned streamCount, const unsigned 
     choose(modes.window, FilterWindowOption);
     modes.maxRuns = FilterMaxRunsOption;
     modes.state = FilterStateOption;
+    // (With parallel segments, where a block is stored depends on the block.)
+    choose(modes.join, FilterJoinOption);
+    if (fieldWidth != 64 || modes.state == FilterStateMode::Parallel) modes.join = FilterJoin::Vector;
     // Bits already moved within their fields are not at the positions of the mask.
     if (inputsFieldCompressed) modes.runCopy = 0;
     if (modes.runCopy == 0) {
@@ -225,7 +238,7 @@ void FilterSelectionsByMask(PipelineBuilder & P, StreamSet * mask,
     unsigned bitStreams = 0;
     for (StreamSet * const output : bitOutputs) bitStreams += output->getNumElements();
     const bool fuse = !options.inputsFieldCompressed && (FilterByMaskFusedOption != FusedFilterMode::None);
-    const BitFilterModes modes = bitFilterModes(bitStreams, options.fieldWidth, !fuse);
+    const BitFilterModes modes = bitFilterModes(P.getTypeSystem().getBitBlockWidth(), bitStreams, options.fieldWidth, !fuse);
     if (fuse || options.inputsFieldCompressed) {
         P.CreateKernelCall<StreamCompressKernel>(mask, bitInputs, bitOutputs, modes, options.fieldWidth);
     } else {
@@ -492,6 +505,7 @@ static std::string modeSignature(const BitFilterModes & modes) {
     if (modes.runCopy) signature += "_rc" + std::to_string(modes.runCopy);
     if (modes.runRecheck) signature += "_rr" + std::to_string(modes.runRecheck);
     if (modes.shiftParts) signature += "_sp" + std::to_string(modes.shiftParts);
+    if (modes.join == FilterJoin::Words) signature += "_jw";
     if (modes.state != FilterStateMode::Kernel) signature += (modes.state == FilterStateMode::Output) ? "_so" : "_spar";
     return signature;
 }
@@ -1239,6 +1253,186 @@ std::vector<Value *> StreamCompressKernel::filterBlock(KernelBuilder & b, Value 
     return mergeStates(b, results);
 }
 
+// Filter the blocks of a window for which no mode for whole windows was chosen, a word at a time:
+// the selected bits of each word are appended to the output words.  The positions and shifts are
+// computed once for all streams.  The window must have some bit selected.
+std::vector<Value *> StreamCompressKernel::filterWords(KernelBuilder & b, Value * const firstBlock, Value * const n, const std::vector<Value *> & initial) {
+    const unsigned W = 64;
+    // With more streams, straight code would keep more values than there are registers: instead
+    // there is a loop over the streams, with their pending words in memory.
+    constexpr unsigned MaxStreamsWithoutLoop = 4;
+    constexpr unsigned UNROLL = 4;
+    assert (mFW == W && mModes.state != FilterStateMode::Parallel);
+    IntegerType * const wordTy = b.getInt64Ty();
+    IntegerType * const sizeTy = b.getSizeTy();
+    Type * const blockTy = b.getBitBlockType();
+    const unsigned wordsPerBlock = b.getBitBlockWidth() / W;
+    Constant * const ZERO = b.getSize(0);
+    Constant * const ONE = b.getSize(1);
+    Constant * const WORD_MASK = b.getSize(W - 1);
+    Constant * const LOG_W = b.getSize(floor_log2(W));
+    Constant * const LOG_BLOCK = b.getSize(floor_log2(b.getBitBlockWidth()));
+    Constant * const LOG_BLOCK_WORDS = b.getSize(floor_log2(wordsPerBlock));
+    auto outputWordPtr = [&](const unsigned stream, Value * const word) {
+        Value * const block = b.CreateLShr(word, LOG_BLOCK_WORDS);
+        return b.CreateGEP(wordTy, outputBlockPtr(b, stream, block), b.CreateAnd(word, b.getSize(wordsPerBlock - 1)));
+    };
+    const bool scalarPext = mModes.fuseFieldCompress && b.preferScalarPext(W, 1);
+    // Where the words are used one by one, and the sources are streams as they are, each word is
+    // loaded from the input just before its use.  Otherwise it is loaded from a copy of the block.
+    std::vector<std::pair<std::string, unsigned>> inputs;
+    if (scalarPext || !mModes.fuseFieldCompress) {
+        for (const auto & op : mSources) {
+            if (op.operation != __selops::__op::__select) {
+                inputs.clear();
+                break;
+            }
+            for (const auto & binding : op.bindings) {
+                for (const auto index : binding.second) inputs.emplace_back(binding.first, index);
+            }
+        }
+    }
+    const bool fromInput = !inputs.empty();
+    const bool loopOverStreams = mStreamCount > MaxStreamsWithoutLoop;
+    Value * const copies = fromInput ? nullptr : b.CreateAlignedAllocaAtEntryPoint(blockTy, b.getBitBlockWidth() / 8, b.getSize(mStreamCount));
+    Value * const pendingWords = loopOverStreams ? b.CreateAllocaAtEntryPoint(wordTy, b.getSize(mStreamCount)) : nullptr;
+
+    // The stretches of streams that follow each other in both the input and the output: the first
+    // stream of each, and the end.
+    std::vector<unsigned> stretches{0};
+    for (unsigned i = 1; i < mStreamCount; i++) {
+        const bool follows = mOutputs[i].first == mOutputs[i - 1].first && mOutputs[i].second == mOutputs[i - 1].second + 1
+            && (!fromInput || (inputs[i].first == inputs[i - 1].first && inputs[i].second == inputs[i - 1].second + 1));
+        if (!follows) stretches.push_back(i);
+    }
+    stretches.push_back(mStreamCount);
+
+    // The words that are pending go to the output, except for the last, which is kept.
+    Value * const start = b.CreateAdd(b.CreateShl(initial[OutputOffset], LOG_BLOCK), b.CreateZExtOrTrunc(initial[PendingItems], sizeTy));
+    std::vector<Value *> state{start};
+    for (unsigned i = 0; i < mStreamCount; i++) {
+        storeOutputBlock(b, i, initial[OutputOffset], initial[PendingData + i]);
+        Value * const pending = b.CreateLoad(wordTy, outputWordPtr(i, b.CreateLShr(start, LOG_W)));
+        if (loopOverStreams) {
+            b.CreateStore(pending, b.CreateGEP(wordTy, pendingWords, b.getSize(i)));
+        } else {
+            state.push_back(pending);
+        }
+    }
+
+    // Append the word k of a block of each stream.  It must have some bit selected: an output word
+    // is only written if it gets a bit, as the block after the output may not be free.
+    auto appendWord = [&](Value * const mask, Value * const inputOffset, const unsigned k, const std::vector<Value *> & prior) {
+        Value * const position = prior[0];
+        Value * const nextPosition = b.CreateAdd(position, b.CreateZExtOrTrunc(b.CreatePopcount(mask), sizeTy));
+        Value * const shift = b.CreateAnd(position, WORD_MASK);
+        Value * const back = b.CreateXor(shift, WORD_MASK);
+        Value * const outputWord = b.CreateLShr(position, LOG_W);
+        // All 1s if the output word is not filled.
+        Value * const keep = b.CreateSExt(b.CreateICmpEQ(b.CreateLShr(nextPosition, LOG_W), outputWord), wordTy);
+        std::vector<Value *> next{nextPosition};
+        for (unsigned s = 0; s + 1 < stretches.size(); s++) {
+            const unsigned first = stretches[s];
+            const unsigned count = stretches[s + 1] - first;
+            Value * const inputBlock = fromInput ? b.getInputStreamBlockPtr(inputs[first].first, b.getInt32(inputs[first].second), inputOffset)
+                                                 : b.CreateGEP(blockTy, copies, b.getSize(first));
+            Value * const input = b.CreateGEP(wordTy, inputBlock, b.getSize(k));
+            Value * const output = outputWordPtr(first, outputWord);
+            auto appendStream = [&](Value * const stream, Value * const pending) {
+                Value * const word = b.CreateMul(stream, b.getSize(wordsPerBlock));
+                Value * bits = b.CreateLoad(wordTy, b.CreateGEP(wordTy, input, word));
+                if (scalarPext) bits = b.CreatePextract(bits, mask);
+                Value * const joined = b.CreateOr(pending, b.CreateShl(bits, shift));
+                b.CreateStore(joined, b.CreateGEP(wordTy, output, word));
+                // The bits for the next output word: none if this one is not filled.
+                Value * const over = b.CreateLShr(b.CreateLShr(bits, ONE), back);
+                return b.CreateOr(b.CreateAnd(joined, keep), over);
+            };
+            if (!loopOverStreams) {
+                for (unsigned i = 0; i < count; i++) {
+                    next.push_back(appendStream(b.getSize(i), prior[1 + first + i]));
+                }
+                continue;
+            }
+            Value * const pending = b.CreateGEP(wordTy, pendingWords, b.getSize(first));
+            auto appendStreams = [&](Value * const i, const unsigned m) {
+                for (unsigned j = 0; j < m; j++) {
+                    Value * const stream = b.CreateAdd(i, b.getSize(j));
+                    Value * const ptr = b.CreateGEP(wordTy, pending, stream);
+                    b.CreateStore(appendStream(stream, b.CreateLoad(wordTy, ptr)), ptr);
+                }
+            };
+            const unsigned looped = (count >= 2 * UNROLL) ? (count - count % UNROLL) : 0;
+            if (looped) {
+                BasicBlock * const before = b.GetInsertBlock();
+                BasicBlock * const loop = b.CreateBasicBlock("streamLoop");
+                BasicBlock * const after = b.CreateBasicBlock("streamLoopDone");
+                b.CreateBr(loop);
+                b.SetInsertPoint(loop);
+                PHINode * const i = b.CreatePHI(sizeTy, 2);
+                i->addIncoming(ZERO, before);
+                appendStreams(i, UNROLL);
+                Value * const nextI = b.CreateAdd(i, b.getSize(UNROLL));
+                i->addIncoming(nextI, loop);
+                b.CreateCondBr(b.CreateICmpNE(nextI, b.getSize(looped)), loop, after);
+                b.SetInsertPoint(after);
+            }
+            appendStreams(b.getSize(looped), count - looped);
+        }
+        return next;
+    };
+
+    // If a value is not 0: state = body(state).
+    auto ifNonZero = [&](Value * const isNonZero, const std::vector<Value *> & prior, auto body) {
+        BasicBlock * const entry = b.GetInsertBlock();
+        BasicBlock * const some = b.CreateBasicBlock("wordsSelected");
+        BasicBlock * const done = b.CreateBasicBlock("wordsDone");
+        b.CreateLikelyCondBr(isNonZero, some, done);
+        b.SetInsertPoint(some);
+        const std::vector<Value *> next = body(prior);
+        BasicBlock * const someEnd = b.GetInsertBlock();
+        b.CreateBr(done);
+        b.SetInsertPoint(done);
+        return mergeStates(b, {{entry, prior}, {someEnd, next}});
+    };
+    state = forEachBlock(b, n, state, [&](Value * const blk, const std::vector<Value *> & prior) {
+        Value * const inputOffset = b.CreateAdd(firstBlock, blk);
+        Value * const mask = b.loadInputStreamBlock("extractionMask", ZERO, inputOffset);
+        return ifNonZero(b.bitblock_any(mask), prior, [&](std::vector<Value *> words) {
+            if (!fromInput) {
+                std::vector<Value *> source = streamutils::loadInputSelectionsBlock(b, mSources, inputOffset);
+                if (mModes.fuseFieldCompress && !scalarPext) source = extractFields(b, source, mask);
+                for (unsigned i = 0; i < mStreamCount; i++) {
+                    b.CreateBlockAlignedStore(b.bitCast(source[i]), b.CreateGEP(blockTy, copies, b.getSize(i)));
+                }
+            }
+            for (unsigned k = 0; k < wordsPerBlock; k++) {
+                Value * const maskWord = b.mvmd_extract(W, mask, k);
+                words = ifNonZero(b.CreateIsNotNull(maskWord), words, [&](const std::vector<Value *> & before) {
+                    return appendWord(maskWord, inputOffset, k, before);
+                });
+            }
+            return words;
+        });
+    });
+
+    // The pending block again as a vector: of nothing if the last output block is full.
+    Value * const outputOffset = b.CreateLShr(state[0], LOG_BLOCK);
+    Value * const items = b.CreateAnd(state[0], b.getSize(b.getBitBlockWidth() - 1));
+    Value * const noItems = b.CreateIsNull(items);
+    Value * const field = b.CreateLShr(items, LOG_W);
+    Value * const unfilled = b.bitblock_mask_from(items);
+    Value * const scratch = b.CreateAlignedAllocaAtEntryPoint(blockTy, b.getBitBlockWidth() / 8);
+    std::vector<Value *> result{outputOffset, b.CreateZExtOrTrunc(items, b.getIntNTy(mFW))};
+    for (unsigned i = 0; i < mStreamCount; i++) {
+        Value * const pending = loopOverStreams ? b.CreateLoad(wordTy, b.CreateGEP(wordTy, pendingWords, b.getSize(i))) : state[1 + i];
+        Value * const block = b.CreateSelect(noItems, scratch, outputBlockPtr(b, i, outputOffset));
+        b.CreateStore(pending, b.CreateGEP(wordTy, block, field));
+        result.push_back(b.bitCast(b.simd_and(b.CreateBlockAlignedLoad(blockTy, block), b.simd_not(unfilled))));
+    }
+    return result;
+}
+
 // (at the start of a block, whose predecessors are those given)
 std::vector<Value *> StreamCompressKernel::mergeStates(KernelBuilder & b, const std::vector<std::pair<BasicBlock *, std::vector<Value *>>> & results) {
     std::vector<Value *> merged;
@@ -1402,7 +1596,9 @@ void StreamCompressKernel::strideLogic(KernelBuilder & b, Value * const priorBlo
         }
         b.SetInsertPoint(manyRuns);
     }
-    finish(forEachBlock(b, blocksToDo, state, [&](Value * const blk, const std::vector<Value *> & prior) {
+    if (mModes.join == FilterJoin::Words) {
+        finish(filterWords(b, priorBlocksDone, blocksToDo, state));
+    } else finish(forEachBlock(b, blocksToDo, state, [&](Value * const blk, const std::vector<Value *> & prior) {
         return filterBlock(b, b.CreateAdd(priorBlocksDone, blk), prior);
     }));
 

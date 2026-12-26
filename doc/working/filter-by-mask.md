@@ -227,6 +227,26 @@ So most of the cost goes, and nearly all of the gain stays. The most that can be
 - **With 1 stream** only errors gain clearly, by shift-copy: 27 to 17 cycles on AVX-512 and 46 to 22 on AVX2. Run copy costs up to 33 cycles at 1 in 400 deleted.
 - **A hint from the caller**, who usually knows which kind of mask it has, would change little: with 8 streams and more the choice at run time costs about nothing, and with 1 stream shift-copy by window suits every kind.
 
+### The general path: joining by words
+
+The general path extracts the selected bits of each 64-bit field, and then joins the fields. The join in vectors takes a round of field moves for each halving of the block, for every stream, and with PEXT the extracted words must first be put back into a vector. `-filter-join=words` instead appends each extracted word to the output with scalar shifts. The output position and the shifts are computed once for all streams, and words of the mask with no 1s are skipped.
+
+Cycles per 512 positions on UTF-8 masks (Greek), with the vector join and with words:
+
+| Streams | AVX2, vector | AVX2, words | AVX-512, vector | AVX-512, words |
+| --- | --- | --- | --- | --- |
+| 1 | 108 | 55 | 68 | 52 |
+| 4 | 234 | 121 | 98 | 111 |
+| 8 | 346 | 216 | 150 | 168 |
+| 21 | 857 | 576 | 343 | 366 |
+
+- **On AVX2** it saves time with every number of streams, over all masks 32 to 104 cycles on average against the defaults with the vector join, and it adds at most a few cycles on masks where other modes do the work. It is now the default for blocks of up to 256 bits on x86.
+- **Without BMI2, and with 128-bit blocks**, it was mostly faster too, by up to about 35%, although the bits are then extracted in vectors.
+- **On AVX-512** the vector join has only 8 fields a block for its 3 rounds, and stays the default. With 1 stream words are faster on UTF-8, but 1 in 100 kept goes from 57 to 135 cycles, probably by mispredicted skips of empty words.
+- **On NEON** it has not been timed; the vector join stays the default there until then.
+- Not with parallel segments, where the place to store a block depends on the block.
+- An output word is written only if it gets a bit: the block after the output may not be free.
+
 ### Elements of 8 to 64 bits
 
 `QA/filter_by_mask_perf.py --widths 8,16,32,64` times one stream of elements of each width. Two modes are added to `ElemFilterKernel`, off by default:
@@ -439,7 +459,8 @@ Done: steps 1 to 8, and of step 9 the stride of one block, the benchmark script 
    - time elements of 8 to 64 bits on the M3: `--widths 8,16,32,64`; then run copy for them, chosen for each window;
    - find why 4 threads are often slower than 2 on the M3;
    - time 2 to 7 streams, and set the defaults for elements of 8 to 64 bits;
-   - make the general path faster, which takes the most time of all (UTF-8 masks);
+   - time the join by words on the M3: `--masks tools --streams 1,2,4,8,21 --modes 'current,current (again),default vector,default words'`, and set its default there;
+   - extraction is now the larger part of the general path: see whether it can be made faster, on NEON above all;
    - remove the modes that do not pay, and replace the options by one;
    - fold the conclusions into a summary document and remove this plan and the results.
 

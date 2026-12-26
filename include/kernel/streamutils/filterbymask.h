@@ -88,6 +88,7 @@ private:
 struct BitFilterModes {
     enum class ShiftCopy {None, Window, Block};
     enum class State {Kernel, Output, Parallel};
+    enum class Join {Vector, Words};
     // Extract the selected bits of each field in the kernel itself (parallel extract).
     // Otherwise the sources are already compressed within fields (by FieldCompressKernel).
     bool fuseFieldCompress = true;
@@ -115,6 +116,9 @@ struct BitFilterModes {
     // With runCopy: in windows with few runs, copy stretches of blocks of all 1s of at least this
     // many positions (a power of 2; at least a block) by a shift (0: never).
     unsigned shiftParts = 0;
+    // How the selected bits of the 64-bit fields are joined: a block at a time, by moves of fields in
+    // vectors, or a word at a time, appended to the output.
+    Join join = Join::Vector;
     static constexpr unsigned MaxWindow = 4096;
 };
 
@@ -150,6 +154,7 @@ private:
     unsigned blocksOfShiftParts(KernelBuilder & b) const;
     State copyRunsAndShiftParts(KernelBuilder & b, llvm::Value * firstBlock, llvm::Value * n, llvm::Value * mayHaveParts,
                                 const State & initial);
+    State filterWords(KernelBuilder & b, llvm::Value * firstBlock, llvm::Value * n, const State & initial);
     State filterBlock(KernelBuilder & b, llvm::Value * inputOffset, const State & state);
     State joinFields(KernelBuilder & b, llvm::Value * mask, std::vector<llvm::Value *> sourceBlock, const State & state);
     std::vector<llvm::Value *> extractFields(KernelBuilder & b, const std::vector<llvm::Value *> & source, llvm::Value * mask);

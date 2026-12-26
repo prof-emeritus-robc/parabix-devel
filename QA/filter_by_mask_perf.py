@@ -54,7 +54,7 @@ RUNS = 8 if ARM else 4
 
 def bits(shift='none', copy=0, recheck=0, parts=0, window=2048):
     return ['--filter-shift-copy=' + shift, '--filter-run-copy=%d' % copy, '--filter-run-recheck=%d' % recheck,
-            '--filter-shift-parts=%d' % parts, '--filter-window=%d' % window]
+            '--filter-shift-parts=%d' % parts, '--filter-window=%d' % window, '--filter-join=vector']
 
 
 MODES = {
@@ -63,6 +63,9 @@ MODES = {
     'current (again)': bits(),
     # As FilterByMask chooses by the number of streams.
     'default': [],
+    # The default, with one or the other way of joining the bits of the fields.
+    'default vector': ['--filter-join=vector'],
+    'default words': ['--filter-join=words'],
     'shift window': bits('window'),
     'shift block': bits('block'),
     'runs 1': bits() + ['--filter-max-runs=1'],

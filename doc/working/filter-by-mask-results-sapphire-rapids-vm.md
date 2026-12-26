@@ -1042,3 +1042,225 @@ Written on 2026-12-26 with `--size 2000000 --repeat 9 --masks tools`.  "full" wa
 | runs 1 | -5 | +46 (UTF-8, Chinese) | -77 (lines, 1 in 10 kept) |
 | runs 2 | -1 | +39 (UTF-8, French) | -54 (lines, 1 in 10 kept) |
 | full | -85 | +21 (UTF-8, French) | -269 (strings, 1 in 400 deleted) |
+
+# The join of the fields by words
+
+Written on 2026-12-26 with `--size 2000000 --repeat 7`.  "current" has none of the optional modes and joins the fields
+in vectors; the other two are the defaults of that day with one and the other join.  The machine was
+not steady: compare the columns of a row, not the rows.
+
+## AVX2, 1 bit streams: cycles per 512 positions
+
+| Mask | current | default vector | default words | reference |
+|---|---|---|---|---|
+| random, half 1s | 110 | 107 | 65 | 174 |
+| runs, mean 32 | 124 | 114 | 70 | 188 |
+| runs, mean 128 | 126 | 124 | 100 | 173 |
+| runs, mean 512 | 135 | 110 | 85 | 217 |
+| 1 in 1000 deleted | 123 | 110 | 61 | 179 |
+| 1 in 100 kept | 101 | 108 | 110 | 206 |
+| 1 in 1000 kept | 47 | 49 | 49 | 170 |
+| lines, 1 in 10 kept | 76 | 75 | 73 | 171 |
+| UTF-8, French | 112 | 111 | 58 | 167 |
+| UTF-8, Greek | 112 | 108 | 55 | 166 |
+| UTF-8, Chinese | 103 | 102 | 54 | 169 |
+| errors, 3 in all | 74 | 24 | 26 | 166 |
+| strings, 1 in 40 deleted | 104 | 105 | 55 | 173 |
+| strings, 1 in 400 deleted | 122 | 109 | 50 | 163 |
+
+| Difference from current | Mean of the masks | Most added | Most saved |
+|---|---|---|---|
+| default vector | -8 | +8 (1 in 100 kept) | -50 (errors, 3 in all) |
+| default words | -40 | +9 (1 in 100 kept) | -71 (strings, 1 in 400 deleted) |
+
+## AVX2, 2 bit streams: cycles per 512 positions
+
+| Mask | current | default vector | default words | reference |
+|---|---|---|---|---|
+| random, half 1s | 142 | 158 | 84 | 167 |
+| runs, mean 32 | 157 | 160 | 95 | 165 |
+| runs, mean 128 | 152 | 153 | 112 | 173 |
+| runs, mean 512 | 128 | 132 | 93 | 161 |
+| 1 in 1000 deleted | 149 | 145 | 82 | 171 |
+| 1 in 100 kept | 141 | 134 | 116 | 157 |
+| 1 in 1000 kept | 50 | 53 | 48 | 160 |
+| lines, 1 in 10 kept | 83 | 84 | 72 | 169 |
+| UTF-8, French | 165 | 173 | 86 | 170 |
+| UTF-8, Greek | 147 | 152 | 85 | 180 |
+| UTF-8, Chinese | 145 | 143 | 73 | 166 |
+| errors, 3 in all | 110 | 38 | 35 | 180 |
+| strings, 1 in 40 deleted | 150 | 152 | 87 | 171 |
+| strings, 1 in 400 deleted | 142 | 152 | 78 | 176 |
+
+| Difference from current | Mean of the masks | Most added | Most saved |
+|---|---|---|---|
+| default vector | -2 | +15 (random, half 1s) | -72 (errors, 3 in all) |
+| default words | -51 | -1 (1 in 1000 kept) | -80 (UTF-8, French) |
+
+## AVX2, 4 bit streams: cycles per 512 positions
+
+| Mask | current | default vector | default words | reference |
+|---|---|---|---|---|
+| random, half 1s | 225 | 242 | 146 | 172 |
+| runs, mean 32 | 222 | 245 | 149 | 161 |
+| runs, mean 128 | 217 | 218 | 140 | 168 |
+| runs, mean 512 | 173 | 171 | 119 | 169 |
+| 1 in 1000 deleted | 201 | 203 | 127 | 171 |
+| 1 in 100 kept | 214 | 203 | 142 | 157 |
+| 1 in 1000 kept | 82 | 90 | 67 | 169 |
+| lines, 1 in 10 kept | 133 | 124 | 98 | 176 |
+| UTF-8, French | 230 | 236 | 128 | 179 |
+| UTF-8, Greek | 221 | 234 | 121 | 175 |
+| UTF-8, Chinese | 222 | 233 | 141 | 184 |
+| errors, 3 in all | 156 | 59 | 61 | 174 |
+| strings, 1 in 40 deleted | 237 | 224 | 130 | 176 |
+| strings, 1 in 400 deleted | 225 | 205 | 134 | 178 |
+
+| Difference from current | Mean of the masks | Most added | Most saved |
+|---|---|---|---|
+| default vector | -5 | +24 (runs, mean 32) | -97 (errors, 3 in all) |
+| default words | -75 | -15 (1 in 1000 kept) | -107 (strings, 1 in 40 deleted) |
+
+## AVX2, 8 bit streams: cycles per 512 positions
+
+| Mask | current | default vector | default words | reference |
+|---|---|---|---|---|
+| random, half 1s | 348 | 372 | 237 | 199 |
+| runs, mean 32 | 344 | 357 | 231 | 208 |
+| runs, mean 128 | 361 | 303 | 256 | 189 |
+| runs, mean 512 | 251 | 147 | 170 | 197 |
+| 1 in 1000 deleted | 371 | 246 | 220 | 244 |
+| 1 in 100 kept | 337 | 332 | 229 | 192 |
+| 1 in 1000 kept | 118 | 86 | 100 | 197 |
+| lines, 1 in 10 kept | 191 | 120 | 109 | 190 |
+| UTF-8, French | 367 | 330 | 217 | 193 |
+| UTF-8, Greek | 346 | 346 | 216 | 207 |
+| UTF-8, Chinese | 360 | 348 | 233 | 172 |
+| errors, 3 in all | 225 | 124 | 110 | 181 |
+| strings, 1 in 40 deleted | 387 | 441 | 245 | 176 |
+| strings, 1 in 400 deleted | 343 | 266 | 270 | 201 |
+
+| Difference from current | Mean of the masks | Most added | Most saved |
+|---|---|---|---|
+| default vector | -38 | +53 (strings, 1 in 40 deleted) | -124 (1 in 1000 deleted) |
+| default words | -108 | -18 (1 in 1000 kept) | -151 (1 in 1000 deleted) |
+
+## AVX2, 21 bit streams: cycles per 512 positions
+
+| Mask | current | default vector | default words | reference |
+|---|---|---|---|---|
+| random, half 1s | 801 | 820 | 730 | 195 |
+| runs, mean 32 | 762 | 763 | 570 | 199 |
+| runs, mean 128 | 740 | 365 | 342 | 186 |
+| runs, mean 512 | 564 | 211 | 235 | 174 |
+| 1 in 1000 deleted | 700 | 370 | 322 | 222 |
+| 1 in 100 kept | 714 | 685 | 441 | 180 |
+| 1 in 1000 kept | 210 | 109 | 108 | 167 |
+| lines, 1 in 10 kept | 348 | 141 | 148 | 191 |
+| UTF-8, French | 843 | 821 | 741 | 214 |
+| UTF-8, Greek | 819 | 857 | 576 | 194 |
+| UTF-8, Chinese | 788 | 761 | 496 | 171 |
+| errors, 3 in all | 418 | 194 | 194 | 192 |
+| strings, 1 in 40 deleted | 755 | 777 | 524 | 173 |
+| strings, 1 in 400 deleted | 627 | 376 | 372 | 176 |
+
+| Difference from current | Mean of the masks | Most added | Most saved |
+|---|---|---|---|
+| default vector | -131 | +38 (UTF-8, Greek) | -376 (runs, mean 128) |
+| default words | -235 | -71 (random, half 1s) | -399 (runs, mean 128) |
+
+## AVX-512, 1 bit streams: cycles per 512 positions
+
+| Mask | current | default vector | default words | reference |
+|---|---|---|---|---|
+| random, half 1s | 56 | 58 | 70 | 177 |
+| runs, mean 32 | 75 | 69 | 93 | 206 |
+| runs, mean 128 | 76 | 82 | 115 | 221 |
+| runs, mean 512 | 66 | 60 | 94 | 210 |
+| 1 in 1000 deleted | 71 | 64 | 66 | 187 |
+| 1 in 100 kept | 55 | 57 | 135 | 176 |
+| 1 in 1000 kept | 47 | 44 | 47 | 193 |
+| lines, 1 in 10 kept | 59 | 46 | 68 | 225 |
+| UTF-8, French | 57 | 57 | 61 | 182 |
+| UTF-8, Greek | 61 | 68 | 52 | 175 |
+| UTF-8, Chinese | 56 | 53 | 59 | 174 |
+| errors, 3 in all | 36 | 17 | 18 | 173 |
+| strings, 1 in 40 deleted | 55 | 58 | 53 | 175 |
+| strings, 1 in 400 deleted | 52 | 59 | 49 | 164 |
+
+| Difference from current | Mean of the masks | Most added | Most saved |
+|---|---|---|---|
+| default vector | -2 | +7 (UTF-8, Greek) | -19 (errors, 3 in all) |
+| default words | +11 | +80 (1 in 100 kept) | -19 (errors, 3 in all) |
+
+## AVX-512, 2 bit streams: cycles per 512 positions
+
+| Mask | current | default vector | default words | reference |
+|---|---|---|---|---|
+| random, half 1s | 76 | 77 | 80 | 157 |
+| runs, mean 32 | 85 | 79 | 89 | 169 |
+| runs, mean 128 | 78 | 79 | 114 | 170 |
+| runs, mean 512 | 75 | 78 | 92 | 167 |
+| 1 in 1000 deleted | 75 | 73 | 73 | 172 |
+| 1 in 100 kept | 66 | 66 | 128 | 160 |
+| 1 in 1000 kept | 48 | 45 | 47 | 177 |
+| lines, 1 in 10 kept | 55 | 54 | 70 | 172 |
+| UTF-8, French | 73 | 82 | 87 | 183 |
+| UTF-8, Greek | 76 | 82 | 80 | 174 |
+| UTF-8, Chinese | 67 | 69 | 72 | 179 |
+| errors, 3 in all | 53 | 28 | 25 | 164 |
+| strings, 1 in 40 deleted | 78 | 78 | 78 | 169 |
+| strings, 1 in 400 deleted | 72 | 80 | 71 | 173 |
+
+| Difference from current | Mean of the masks | Most added | Most saved |
+|---|---|---|---|
+| default vector | -1 | +9 (strings, 1 in 400 deleted) | -25 (errors, 3 in all) |
+| default words | +9 | +62 (1 in 100 kept) | -27 (errors, 3 in all) |
+
+## AVX-512, 4 bit streams: cycles per 512 positions
+
+| Mask | current | default vector | default words | reference |
+|---|---|---|---|---|
+| random, half 1s | 114 | 110 | 117 | 167 |
+| runs, mean 32 | 118 | 116 | 138 | 171 |
+| runs, mean 128 | 115 | 108 | 144 | 169 |
+| runs, mean 512 | 98 | 95 | 122 | 171 |
+| 1 in 1000 deleted | 118 | 101 | 109 | 173 |
+| 1 in 100 kept | 102 | 100 | 148 | 162 |
+| 1 in 1000 kept | 62 | 69 | 62 | 171 |
+| lines, 1 in 10 kept | 80 | 79 | 83 | 158 |
+| UTF-8, French | 103 | 97 | 106 | 162 |
+| UTF-8, Greek | 103 | 98 | 111 | 176 |
+| UTF-8, Chinese | 103 | 103 | 114 | 169 |
+| errors, 3 in all | 79 | 42 | 41 | 167 |
+| strings, 1 in 40 deleted | 102 | 102 | 111 | 164 |
+| strings, 1 in 400 deleted | 101 | 110 | 123 | 161 |
+
+| Difference from current | Mean of the masks | Most added | Most saved |
+|---|---|---|---|
+| default vector | -5 | +9 (strings, 1 in 400 deleted) | -37 (errors, 3 in all) |
+| default words | +9 | +46 (1 in 100 kept) | -37 (errors, 3 in all) |
+
+## AVX-512, 8 bit streams: cycles per 512 positions
+
+| Mask | current | default vector | default words | reference |
+|---|---|---|---|---|
+| random, half 1s | 166 | 159 | 174 | 171 |
+| runs, mean 32 | 165 | 173 | 181 | 155 |
+| runs, mean 128 | 162 | 170 | 162 | 159 |
+| runs, mean 512 | 128 | 89 | 90 | 164 |
+| 1 in 1000 deleted | 149 | 117 | 113 | 170 |
+| 1 in 100 kept | 146 | 145 | 198 | 154 |
+| 1 in 1000 kept | 81 | 51 | 48 | 161 |
+| lines, 1 in 10 kept | 115 | 78 | 72 | 159 |
+| UTF-8, French | 159 | 163 | 177 | 159 |
+| UTF-8, Greek | 159 | 150 | 168 | 164 |
+| UTF-8, Chinese | 164 | 153 | 157 | 166 |
+| errors, 3 in all | 107 | 60 | 63 | 157 |
+| strings, 1 in 40 deleted | 152 | 151 | 177 | 166 |
+| strings, 1 in 400 deleted | 155 | 153 | 150 | 158 |
+
+| Difference from current | Mean of the masks | Most added | Most saved |
+|---|---|---|---|
+| default vector | -14 | +9 (runs, mean 32) | -48 (errors, 3 in all) |
+| default words | -6 | +52 (1 in 100 kept) | -45 (errors, 3 in all) |

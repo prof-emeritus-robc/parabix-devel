@@ -132,10 +132,15 @@ std::map<unsigned, std::vector<codepoint_t>> byPrefix(const Iterable & cps) {
     return m;
 }
 
-PabloAST * pfxTest(BixNumCompiler & bnc, PabloBuilder & pb, const std::vector<PabloAST *> & Basis, unsigned pfx) {
-    if (pfx == 0) return pb.createNot(Basis[7]);
-    if (pfx <= 0xDF) return pb.createAnd(bnc.UGE(Basis, pfx), bnc.ULE(Basis, pfx | 3));
-    return bnc.EQ(Basis, pfx);
+//  The test of a scope for the characters given (of one prefix code): exactly
+//  their first bytes, compiled as UTF_Compiler compiles its initial test, so that
+//  the simplifier identifies the two, and removes the If of the classes compiled
+//  within the scope.
+PabloAST * pfxTest(PabloBuilder & pb, const std::vector<PabloAST *> & Basis, const std::vector<codepoint_t> & cps) {
+    if (NFC_Tables::prefixCode(cps.front()) == 0) return pb.createNot(Basis[7]);
+    re::CC * firstBytes = re::makeCC(&cc::Byte);
+    for (codepoint_t cp : cps) firstBytes = re::makeCC(firstBytes, re::makeByte(u8_code_unit(cp, 1)));
+    return cc::Parabix_CC_Compiler_Builder(Basis).compileCC(firstBytes, pb);
 }
 
 //  Classes compiled together in a scope (as Uset_Builder's scope compilations):
@@ -321,7 +326,6 @@ public:
 protected:
     void generatePabloMethod() override {
         PabloBuilder pb(getEntryScope());
-        BixNumCompiler bnc(pb);
         PabloAST * const zeroes = pb.createZeroes();
         const std::vector<PabloAST *> Basis = getInputStreamSet("Basis");
         Var * const basisVar = getInputStreamVar("Basis");
@@ -336,7 +340,7 @@ protected:
             std::map<codepoint_t, std::u32string> sub;
             for (codepoint_t cp : r.second) sub[cp] = mMap.at(cp);
             auto b = pb.createScope();
-            pb.createIf(pfxTest(bnc, pb, Basis, pfx), b);
+            pb.createIf(pfxTest(pb, Basis, r.second), b);
             ScopeClasses classes;
             BitXfrms bits;
             bits.add(classes, sub);
@@ -472,7 +476,7 @@ protected:
             const unsigned pfx = r.first;
             const std::vector<codepoint_t> & cp1_list = r.second;
             auto b = pb.createScope();
-            pb.createIf(pfxTest(bnc, pb, Basis, pfx), b);
+            pb.createIf(pfxTest(pb, Basis, cp1_list), b);
             std::vector<PabloAST *> xfrm(8, zeroes);
             PabloAST * del = zeroes;
             //  The seconds, looking ahead past a first character of the prefix's length.
@@ -571,6 +575,13 @@ std::map<unsigned, std::map<codepoint_t, std::vector<codepoint_t>>> passData(uns
     return data;
 }
 
+//  The starters of the marks of a prefix code (see passData).
+std::vector<codepoint_t> startersOf(const std::map<codepoint_t, std::vector<codepoint_t>> & marks) {
+    std::set<codepoint_t> starters;
+    for (const auto & m : marks) starters.insert(m.second.begin(), m.second.end());
+    return std::vector<codepoint_t>(starters.begin(), starters.end());
+}
+
 unsigned markCode(unsigned pass, unsigned pfx, codepoint_t mark) {
     const auto & codes = tables().conditional_mark_codes;
     const auto p = codes.find(pass);
@@ -598,7 +609,6 @@ protected:
     void generatePabloMethod() override {
         auto * cccObj = cast<UCD::EnumeratedPropertyObject>(UCD::getPropertyObject(UCD::ccc));
         PabloBuilder pb(getEntryScope());
-        BixNumCompiler bnc(pb);
         PabloAST * const zeroes = pb.createZeroes();
         const std::vector<PabloAST *> Basis = getInputStreamSet("Basis");
         Var * const basisVar = getInputStreamVar("Basis");
@@ -610,7 +620,7 @@ protected:
         for (const auto & d : passData(mPass)) {
             const unsigned pfx = d.first;
             auto b = pb.createScope();
-            pb.createIf(pfxTest(bnc, pb, Basis, pfx), b);
+            pb.createIf(pfxTest(pb, Basis, startersOf(d.second)), b);
             ScopeClasses classes;
             std::map<codepoint_t, std::array<unsigned, 3>> idx;      // starters, mark, ccc of the mark
             for (const auto & m : d.second) {
@@ -700,7 +710,7 @@ protected:
         for (const auto & d : passData(mPass)) {
             const unsigned pfx = d.first;
             auto b = pb.createScope();
-            pb.createIf(pb.createAnd(pfxTest(bnc, pb, Basis, pfx), markFoundForStarter), b);
+            pb.createIf(pb.createAnd(pfxTest(pb, Basis, startersOf(d.second)), markFoundForStarter), b);
             BixNumCompiler b_bnc(b);
             ScopeClasses classes;
             std::map<codepoint_t, BitXfrms> bits;

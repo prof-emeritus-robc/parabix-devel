@@ -503,10 +503,6 @@ PabloAST * PabloBuilder::createAdd(PabloAST * expr1, PabloAST * expr2) {
 PabloAST * PabloBuilder::createSubtract(PabloAST * expr1, PabloAST * expr2) {
     if (isa<Integer>(expr1) && isa<Integer>(expr2)) {
         return getInteger(cast<Integer>(expr1)->value() - cast<Integer>(expr2)->value());
-    } else if (isa<Integer>(expr1)) {
-        if (cast<Integer>(expr1)->value() == 0) {
-            return expr2;
-        }
     } else if (isa<Integer>(expr2)) {
         if (cast<Integer>(expr2)->value() == 0) {
             return expr1;

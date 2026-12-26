@@ -39,25 +39,22 @@ The existing test missed the first two because it calls `ByteFilterByMaskKernel`
 ## The interface
 
 ```cpp
-enum class FilterMode { Auto, Pext, Runs };
-
 struct FilterByMaskOptions {
-    FilterMode mode = FilterMode::Auto;
     unsigned fieldWidth = 64;
     bool inputsFieldCompressed = false;   // gb18030, u32u16, utf8gen
 };
 
 // outputs[i] receives the selected positions of inputs[i]
 void FilterByMask(PipelineBuilder & P, StreamSet * mask,
-                  std::vector<StreamSet *> inputs,
-                  std::vector<StreamSet *> outputs,
-                  FilterByMaskOptions options = {});
+                  const std::vector<StreamSet *> & inputs,
+                  const std::vector<StreamSet *> & outputs,
+                  const FilterByMaskOptions & options = {});
 
 // the general form: one selection for each output
-void FilterByMask(PipelineBuilder & P, StreamSet * mask,
-                  SelectOperationList inputs,
-                  std::vector<StreamSet *> outputs,
-                  FilterByMaskOptions options = {});
+void FilterSelectionsByMask(PipelineBuilder & P, StreamSet * mask,
+                            const SelectOperationList & inputs,
+                            const std::vector<StreamSet *> & outputs,
+                            const FilterByMaskOptions & options = {});
 
 // the present signature, now a wrapper
 void FilterByMask(PipelineBuilder & P, StreamSet * mask,
@@ -65,12 +62,15 @@ void FilterByMask(PipelineBuilder & P, StreamSet * mask,
                   unsigned streamOffset = 0, unsigned extractionFieldWidth = 64);
 ```
 
+The general form has its own name because `{A, B}` would otherwise be ambiguous: a vector of selections can also be constructed from two pointers, as iterators.
+
 - **Inputs and outputs pair up**, with the stream counts of each pair checked. Concatenating all inputs and splitting them over the outputs would also work, but would let a wrong count pass unnoticed.
 - **`SelectOperationList` replaces `streamOffset`** and also covers gathering one output from several sets. The wrapper turns an offset into `Select(inputs, Range(offset, offset + n))`.
 - **The mask stays a one-element `StreamSet`.** The output rate is `PopcountOf(mask)`, which needs a real stream. A mask given as a selection would first be materialized by `StreamSelect`.
 - **Field widths may differ between pairs.** The function groups them: all bit streams in one kernel, and one kernel for each wider element width.
-- **Rates.** The first output is `PopcountOf(mask)`, the others `RateEqualTo` the first, as `SwizzledDeleteByPEXTkernel` declares its outputs.
-- **Kernel names** must encode the element count of every set, the selections, the options and the thresholds. `genSignature` already does this for selections.
+- **Rates.** Every output is `PopcountOf(mask)`; the pipeline shares one popcount kernel between them.
+- **Kernel names** encode the element count of every set, the selections, the options and the thresholds, and also which selections share a stream set, which `genSignature` does not tell for a list of selections.
+- **Unread outputs are allowed.** This needed a fix in the pipeline, which gave an unread output of variable rate a thread-local buffer and crashed.
 
 ### What merging calls saves
 

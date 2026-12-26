@@ -74,12 +74,14 @@ with tempfile.TemporaryDirectory() as tmp:
             expected = {
                 'shiftback': bytes(shifted),
                 'filter': bytes(c for c, b in zip(low, bits) if b),
+                'sets': bytes(c for c, b in zip(low, bits) if b),
+                'pairs': bytes(c for c, b in zip(low, bits) if b),
                 'spread': bytes(c if b else 0 for c, b in zip(low, bits)),
                 'merge': low,
             }
             for features in feature_sets:
                 for op, fw in [(op, 64) for op in expected] + ([('spread', 16), ('spread', 32)] if n == 3 else []):
-                    configurations = [('block', []), ('none', [])] if op == 'filter' else [('block', [])]
+                    configurations = [('block', []), ('none', [])] if op in ('filter', 'sets') else [('block', [])]
                     if op == 'filter' and name in ('runs', 'sparse'):
                         configurations.append(('block', ['-segment-size=1']))  # (pending data between segments)
                     for fused, segment in configurations:

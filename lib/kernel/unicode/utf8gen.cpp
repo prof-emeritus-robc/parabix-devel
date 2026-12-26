@@ -39,7 +39,7 @@ void U21_to_UTF8(PipelineBuilder & P, StreamSet * U21, StreamSet * U8, StreamSet
     // Calculate the u8final deposit mask.
     StreamSet * const extractionMask = P.CreateStreamSet();
     P.CreateKernelCall<UTF8fieldDepositMask>(U21, u8fieldMask, extractionMask);
-    P.CreateKernelCall<StreamCompressKernel>(extractionMask, u8fieldMask, u8final);
+    FilterFieldCompressedByMask(P, extractionMask, u8fieldMask, u8final);
 
     P.CreateKernelCall<UTF8_DepositMasks>(u8final, u8initial, u8mask12_17, u8mask6_11);
 

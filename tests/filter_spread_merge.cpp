@@ -9,6 +9,9 @@
 //  (filter_spread_merge_test.py) and for timing (-EnableCycleCounter, -n).
 //  The mask is the low bit of each byte of a second file of the same length.
 //      filter:  the bytes at the mask's 1s
+//      sets:    as filter, by one FilterSelectionsByMask with two outputs, one of them of the
+//               other streams in reverse order
+//      pairs:   as filter, by one FilterByMask of a bit stream, the bit streams and the bytes
 //      spread:  the filtered bytes returned to their places, 0 elsewhere
 //      merge:   the bytes at the 1s and at the 0s, filtered and merged again
 //      shiftback: each byte at a 1 moved to the preceding 1 (IndexedShiftBack), 0 elsewhere
@@ -37,10 +40,10 @@
 using namespace llvm;
 using namespace kernel;
 
-enum class Operation { Filter, Spread, Merge, ShiftBack };
+enum class Operation { Filter, Sets, Pairs, Spread, Merge, ShiftBack };
 
 static codegen::OptionCategory testOptions("filter_spread_merge Options", "filter_spread_merge options.");
-static cl::opt<std::string> operationName(cl::Positional, cl::desc("<filter, spread, merge or shiftback>"), cl::Required, cl::cat(testOptions));
+static cl::opt<std::string> operationName(cl::Positional, cl::desc("<filter, sets, pairs, spread, merge or shiftback>"), cl::Required, cl::cat(testOptions));
 static cl::opt<std::string> inputFile(cl::Positional, cl::desc("<input file>"), cl::Required, cl::cat(testOptions));
 static cl::opt<std::string> maskFile(cl::Positional, cl::desc("<mask file>"), cl::Required, cl::cat(testOptions));
 static cl::opt<unsigned> streamCount("n", cl::desc("Number of streams (1 to 21)"), cl::init(8), cl::cat(testOptions));
@@ -53,6 +56,10 @@ int main(int argc, char * argv[]) {
     Operation operation = Operation::Filter;
     if (operationName == "spread") {
         operation = Operation::Spread;
+    } else if (operationName == "sets") {
+        operation = Operation::Sets;
+    } else if (operationName == "pairs") {
+        operation = Operation::Pairs;
     } else if (operationName == "merge") {
         operation = Operation::Merge;
     } else if (operationName == "shiftback") {
@@ -67,11 +74,13 @@ int main(int argc, char * argv[]) {
     }
     CPUDriver driver("filter_spread_merge");
     auto P = CreatePipeline(driver, Input<uint32_t>("fd"), Input<uint32_t>("maskfd"));
+    StreamSet * dataBytes = nullptr;
     auto basisOf = [&](const char * fd) {
         StreamSet * const bytes = P.CreateStreamSet(1, 8);
         P.CreateKernelCall<ReadSourceKernel>(P.getInputScalar(fd), bytes);
         StreamSet * const basis = P.CreateStreamSet(8, 1);
         P.CreateKernelCall<S2PKernel>(bytes, basis);
+        if (dataBytes == nullptr) dataBytes = bytes;
         return basis;
     };
     StreamSet * const dataBasis = basisOf("fd");
@@ -88,6 +97,30 @@ int main(int argc, char * argv[]) {
     StreamSet * result = P.CreateStreamSet(n);
     if (operation == Operation::ShiftBack) {
         P.CreateKernelCall<IndexedShiftBack>(mask, data, result);
+    } else if (operation == Operation::Sets && n > 1) {
+        std::vector<uint32_t> others;
+        for (unsigned i = n - 1; i > 0; i--) others.push_back(i);
+        StreamSet * const first = P.CreateStreamSet(1);
+        StreamSet * const reversed = P.CreateStreamSet(n - 1);
+        FilterSelectionsByMask(P, mask, {Select(data, {0}), Select(data, others)}, {first, reversed});
+        std::vector<uint32_t> back;
+        for (unsigned i = 1; i < n; i++) back.push_back(n - 1 - i);
+        P.CreateKernelCall<StreamSelect>(result, SelectOperationList{Select(first, {0}), Select(reversed, back)});
+    } else if (operation == Operation::Pairs) {
+        // the first stream from the bit stream and the bit streams (every output must be read),
+        // the others of the first 8 from the bytes
+        StreamSet * const bit = P.CreateStreamSet(1);
+        P.CreateKernelCall<StreamSelect>(bit, Select(data, {0}));
+        StreamSet * const filteredBit = P.CreateStreamSet(1);
+        StreamSet * const filteredBytes = P.CreateStreamSet(1, 8);
+        StreamSet * const filteredData = P.CreateStreamSet(n);
+        FilterByMask(P, mask, {bit, dataBytes, data}, {filteredBit, filteredBytes, filteredData});
+        StreamSet * const filteredBasis = P.CreateStreamSet(8);
+        P.CreateKernelCall<S2PKernel>(filteredBytes, filteredBasis);
+        SelectOperationList parts{Merge({{filteredBit, {0}}, {filteredData, {0}}})};
+        if (n > 1) parts.push_back(Select(filteredBasis, streamutils::Range(1, std::min(n, 8U))));
+        if (n > 8) parts.push_back(Select(filteredData, streamutils::Range(8, n)));
+        P.CreateKernelCall<StreamSelect>(result, parts);
     } else {
         FilterByMask(P, mask, data, result);
     }

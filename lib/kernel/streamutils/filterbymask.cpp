@@ -47,43 +47,108 @@ private:
 };
 
 
+// FilterByMask of streams of bytes or wider elements: the streams of source from streamOffset on.
+static void filterElementsByMask(PipelineBuilder & P, StreamSet * mask, StreamSet * source, StreamSet * output, unsigned streamOffset) {
+    // ElemFilterKernel is for a single stream (the packs that it writes at any item position
+    // would cross into another stream's block), and needs at least a byte of mask for each pack.
+    const auto elemsPerPack = P.getTypeSystem().getBitBlockWidth() / source->getFieldWidth();
+    if (ElemFilter && (source->getNumElements() == 1) && (elemsPerPack >= 8)) {
+        P.CreateKernelCall<ElemFilterKernel>(mask, source, output);
+    } else {
+        Scalar * offset = nullptr;
+        if (streamOffset || source->getNumElements() != output->getNumElements()) {
+            offset = P.CreateConstant(P.getSize(streamOffset));
+        }
+        P.CreateKernelCall<ByteFilterByMaskKernel>(source, mask, output, offset);
+    }
+}
+
 void FilterByMask(PipelineBuilder & P,
                   StreamSet * mask, StreamSet * inputs, StreamSet * outputs,
                   unsigned streamOffset,
                   unsigned extractionFieldWidth) {
-    if (inputs->getFieldWidth() == 1 && FilterByMaskFusedOption != FusedFilterMode::None) {
-        FilterByMaskFused(P, mask, inputs, outputs, streamOffset, extractionFieldWidth,
-                          FilterByMaskFusedOption == FusedFilterMode::Block);
-    } else if (inputs->getFieldWidth() < 8) {
-        StreamSet * const compressed = P.CreateStreamSet(outputs->getNumElements());
-        std::vector<uint32_t> output_indices = streamutils::Range(streamOffset, streamOffset + outputs->getNumElements());
-        P.CreateKernelCall<FieldCompressKernel>(Select(mask, {0}), SelectOperationList { Select(inputs, output_indices)}, compressed, extractionFieldWidth);
-        P.CreateKernelCall<StreamCompressKernel>(mask, compressed, outputs, extractionFieldWidth);
-    } else {
-        Scalar * offset = nullptr;
-        // ElemFilterKernel is for a single stream (the packs that it writes at any item position
-        // would cross into another stream's block), and needs at least a byte of mask for each pack.
-        const auto elemsPerPack = P.getTypeSystem().getBitBlockWidth() / inputs->getFieldWidth();
-        bool useElemFilter = ElemFilter && (inputs->getNumElements() == 1) && (elemsPerPack >= 8);
-        if (streamOffset || inputs->getNumElements() != outputs->getNumElements()) {
-            offset = P.CreateConstant(P.getSize(streamOffset));
-            useElemFilter = false;
-        }
-        if (useElemFilter) {
-            P.CreateKernelCall<ElemFilterKernel>(mask, inputs, outputs);
-        } else {
-            P.CreateKernelCall<ByteFilterByMaskKernel>(inputs, mask, outputs, offset);
-        }
-    }
+    FilterByMaskOptions options;
+    options.fieldWidth = extractionFieldWidth;
+    FilterSelectionsByMask(P, mask,
+                           {Select(inputs, streamutils::Range(streamOffset, streamOffset + outputs->getNumElements()))},
+                           {outputs}, options);
 }
 
-void FilterByMaskFused(PipelineBuilder & P,
-                       StreamSet * mask, StreamSet * inputs, StreamSet * outputs,
-                       unsigned streamOffset,
-                       unsigned extractionFieldWidth,
-                       bool checkEachBlock) {
-    assert (inputs->getFieldWidth() == 1 && streamOffset + outputs->getNumElements() <= inputs->getNumElements());
-    P.CreateKernelCall<StreamCompressKernel>(mask, inputs, outputs, extractionFieldWidth, true, streamOffset, checkEachBlock);
+void FilterByMask(PipelineBuilder & P, StreamSet * mask,
+                  const std::vector<StreamSet *> & inputs,
+                  const std::vector<StreamSet *> & outputs,
+                  const FilterByMaskOptions & options) {
+    if (LLVM_UNLIKELY(inputs.size() != outputs.size())) {
+        report_fatal_error("FilterByMask: the inputs and outputs must be given in pairs");
+    }
+    SelectOperationList selections;
+    selections.reserve(inputs.size());
+    for (StreamSet * const input : inputs) {
+        selections.push_back(Select(input, streamutils::Range(0, input->getNumElements())));
+    }
+    FilterSelectionsByMask(P, mask, selections, outputs, options);
+}
+
+void FilterSelectionsByMask(PipelineBuilder & P, StreamSet * mask,
+                            const SelectOperationList & inputs,
+                            const std::vector<StreamSet *> & outputs,
+                            const FilterByMaskOptions & options) {
+    if (LLVM_UNLIKELY(mask->getNumElements() != 1 || mask->getFieldWidth() != 1)) {
+        report_fatal_error("FilterByMask: the mask must be a single bit stream");
+    }
+    if (LLVM_UNLIKELY(inputs.size() != outputs.size())) {
+        report_fatal_error("FilterByMask: the inputs and outputs must be given in pairs");
+    }
+    // The bit streams are filtered together, by one kernel; wider elements pair by pair.
+    SelectOperationList bitInputs;
+    std::vector<StreamSet *> bitOutputs;
+    for (unsigned i = 0; i < inputs.size(); i++) {
+        const SelectOperation & input = inputs[i];
+        StreamSet * const output = outputs[i];
+        const auto fieldWidth = streamutils::resultStreamFieldWidth(input);
+        if (LLVM_UNLIKELY(streamutils::resultStreamCount(input) != output->getNumElements() || fieldWidth != output->getFieldWidth())) {
+            report_fatal_error(StringRef("FilterByMask: the number of streams or the field width of input ") + std::to_string(i) + " is not that of its output");
+        }
+        if (fieldWidth == 1) {
+            bitInputs.push_back(input);
+            bitOutputs.push_back(output);
+            continue;
+        }
+        if (LLVM_UNLIKELY(fieldWidth < 8)) {
+            report_fatal_error("FilterByMask: streams of 2-bit or 4-bit elements are not supported");
+        }
+        // The kernels of wider elements take consecutive streams of one stream set.
+        const auto & indices = input.bindings[0].second;
+        bool consecutive = (input.bindings.size() == 1);
+        for (unsigned k = 1; consecutive && k < indices.size(); k++) {
+            consecutive = (indices[k] == indices[0] + k);
+        }
+        if (consecutive) {
+            filterElementsByMask(P, mask, input.bindings[0].first, output, indices[0]);
+        } else {
+            StreamSet * const selected = P.CreateStreamSet(output->getNumElements(), fieldWidth);
+            P.CreateKernelCall<IStreamSelect>(selected, input);
+            filterElementsByMask(P, mask, selected, output, 0);
+        }
+    }
+    if (bitInputs.empty()) return;
+    if (options.inputsFieldCompressed) {
+        P.CreateKernelCall<StreamCompressKernel>(mask, bitInputs, bitOutputs, options.fieldWidth, false);
+    } else if (FilterByMaskFusedOption == FusedFilterMode::None) {
+        std::vector<StreamSet *> compressed;
+        for (unsigned i = 0; i < bitInputs.size(); i++) {
+            compressed.push_back(P.CreateStreamSet(bitOutputs[i]->getNumElements()));
+            P.CreateKernelCall<FieldCompressKernel>(Select(mask, {0}), SelectOperationList{bitInputs[i]}, compressed[i], options.fieldWidth);
+        }
+        SelectOperationList compressedInputs;
+        for (StreamSet * const c : compressed) {
+            compressedInputs.push_back(Select(c, streamutils::Range(0, c->getNumElements())));
+        }
+        P.CreateKernelCall<StreamCompressKernel>(mask, compressedInputs, bitOutputs, options.fieldWidth, false);
+    } else {
+        P.CreateKernelCall<StreamCompressKernel>(mask, bitInputs, bitOutputs, options.fieldWidth, true,
+                                                 FilterByMaskFusedOption == FusedFilterMode::Block);
+    }
 }
 
 ElemFilterKernel::ElemFilterKernel(LLVMTypeSystemInterface & ts,
@@ -272,34 +337,76 @@ FieldCompressKernel::FieldCompressKernel(LLVMTypeSystemInterface & ts,
 
 constexpr unsigned StreamCompressStrideSize = 4;
 
+// The names of the selections as mapped to the input bindings: unlike genSignature, they tell
+// whether two selections are of the same stream set, on which the bindings depend.
+static std::string selectionSignature(const SelectOperationList & inputs) {
+    SelectedInputList mapped;
+    streamutils::InputBindingNames names;
+    std::tie(mapped, names) = streamutils::mapOperationsToStreamNames(inputs);
+    std::string signature;
+    for (unsigned i = 0; i < inputs.size(); i++) {
+        signature += streamutils::genSignature(inputs[i]);
+        if (inputs.size() > 1) {
+            for (const auto & binding : mapped[i].bindings) signature += "." + binding.first.substr(3);
+        }
+    }
+    return signature;
+}
+
+static unsigned totalStreamCount(const std::vector<StreamSet *> & streamSets) {
+    unsigned n = 0;
+    for (const StreamSet * const s : streamSets) n += s->getNumElements();
+    return n;
+}
+
+static std::string streamCounts(const std::vector<StreamSet *> & streamSets) {
+    std::string counts;
+    for (const StreamSet * const s : streamSets) counts += "_" + std::to_string(s->getNumElements());
+    return counts;
+}
+
 StreamCompressKernel::StreamCompressKernel(LLVMTypeSystemInterface & ts
                                            , StreamSet * extractionMask
-                                           , StreamSet * source
-                                           , StreamSet * compressedOutput
+                                           , const SelectOperationList & sources
+                                           , const std::vector<StreamSet *> & compressedOutputs
                                            , const unsigned FieldWidth
                                            , const bool fuseFieldCompress
-                                           , const unsigned streamOffset
                                            , const bool checkEachBlock)
-: MultiBlockKernel(ts, "streamCompress" + std::to_string(FieldWidth) + "_" + std::to_string(compressedOutput->getNumElements())
+: MultiBlockKernel(ts, "streamCompress" + std::to_string(FieldWidth) + streamCounts(compressedOutputs)
                    + (fuseFieldCompress ? (checkEachBlock ? "_fusedb" : "_fused") : "")
-                   + ((streamOffset || source->getNumElements() != compressedOutput->getNumElements())
-                      ? "_o" + std::to_string(streamOffset) + "of" + std::to_string(source->getNumElements()) : ""),
-{Bind("extractionMask", extractionMask, Principal()),
- Bind("sourceStreamSet", source, ZeroExtended())},
-{Bind("compressedOutput", compressedOutput, PopcountOf("extractionMask"), EmptyWriteOverflow(), MaximumDistribution())},
-{}, {}, {})
+                   + selectionSignature(sources),
+{Bind("extractionMask", extractionMask, Principal())},
+{}, {}, {}, {})
 , mFW(FieldWidth)
-, mStreamCount(compressedOutput->getNumElements())
-, mStreamOffset(streamOffset)
+, mStreamCount(totalStreamCount(compressedOutputs))
 , mCheckEachBlock(fuseFieldCompress && checkEachBlock)
 , mFuseFieldCompress(fuseFieldCompress) {
-    // (without fuseFieldCompress, the source is the output of FieldCompressKernel: its streams are the output's)
-    assert (fuseFieldCompress || (streamOffset == 0 && source->getNumElements() == compressedOutput->getNumElements()));
-    assert (streamOffset + mStreamCount <= source->getNumElements());
+    assert (streamutils::resultStreamCount(sources) == mStreamCount);
+    streamutils::InputBindingNames inputBindings;
+    std::tie(mSources, inputBindings) = streamutils::mapOperationsToStreamNames(sources);
+    for (auto const & kv : inputBindings) {
+        mInputStreamSets.push_back(Bind(kv.second, kv.first, ZeroExtended()));
+    }
+    // All outputs have as many items as the first.
+    for (unsigned i = 0; i < compressedOutputs.size(); i++) {
+        const std::string name = "compressedOutput" + std::to_string(i);
+        if (i == 0) {
+            mOutputStreamSets.push_back(Bind(name, compressedOutputs[i], PopcountOf("extractionMask"), EmptyWriteOverflow(), MaximumDistribution()));
+        } else {
+            mOutputStreamSets.push_back(Bind(name, compressedOutputs[i], PopcountOf("extractionMask"), EmptyWriteOverflow(), MaximumDistribution()));
+        }
+        for (unsigned j = 0; j < compressedOutputs[i]->getNumElements(); j++) {
+            mOutputs.emplace_back(name, j);
+        }
+    }
     for (unsigned i = 0; i < mStreamCount; i++) {
         addInternalScalar(ts.getBitBlockType(), "pendingOutputBlock_" + std::to_string(i));
     }
     setStride(StreamCompressStrideSize * ts.getBitBlockWidth());
+}
+
+void StreamCompressKernel::storeOutputBlock(KernelBuilder & b, const unsigned stream, Value * const blockOffset, Value * const value) {
+    b.storeOutputStreamBlock(mOutputs[stream].first, b.getInt32(mOutputs[stream].second), blockOffset, value);
 }
 
 void StreamCompressKernel::generateMultiBlockLogic(KernelBuilder & b, llvm::Value * const numOfStrides) {
@@ -336,7 +443,7 @@ void StreamCompressKernel::generateMultiBlockLogic(KernelBuilder & b, llvm::Valu
         numOfBlocks = b.CreateShl(numOfStrides, b.getSize(floor_log2(getStride()/b.getBitBlockWidth())));
     }
 
-    Value * const produced = b.getProducedItemCount("compressedOutput");
+    Value * const produced = b.getProducedItemCount("compressedOutput0");
     Value * const pendingItemCount = b.CreateAnd(b.CreateZExtOrTrunc(produced, fwTy), BLOCK_MASK);
 
     // TODO: we could make this kernel stateless but would have to use "bitblock_mask_to" on the
@@ -398,9 +505,9 @@ void StreamCompressKernel::generateMultiBlockLogic(KernelBuilder & b, llvm::Valu
     for (unsigned blk = 0; blk < strideBlocks; blk++) {
         Value * const in = b.CreateAdd(inputOffsetPhi, b.getSize(blk));
         Value * const out = b.CreateAdd(outputOffsetPhi, b.getSize(blk));
+        const std::vector<Value *> source = streamutils::loadInputSelectionsBlock(b, mSources, in);
         for (unsigned i = 0; i < mStreamCount; i++) {
-            b.storeOutputStreamBlock("compressedOutput", b.getInt32(i), out,
-                                     b.loadInputStreamBlock("sourceStreamSet", b.getInt32(mStreamOffset + i), in));
+            storeOutputBlock(b, i, out, source[i]);
         }
     }
     Value * const fastInputOffset = b.CreateAdd(inputOffsetPhi, b.getSize(strideBlocks));
@@ -505,10 +612,7 @@ void StreamCompressKernel::generateMultiBlockLogic(KernelBuilder & b, llvm::Valu
         // Now process the input data block of each stream in the input stream set.
         //
         // First load all the stream set blocks and the pending data.
-        SmallVector<Value *, 16> sourceBlock(mStreamCount);
-        for (unsigned i = 0; i < mStreamCount; i++) {
-            sourceBlock[i] = b.loadInputStreamBlock("sourceStreamSet", b.getInt32(mStreamOffset + i), inputOffset[blk]);
-        }
+        std::vector<Value *> sourceBlock = streamutils::loadInputSelectionsBlock(b, mSources, inputOffset[blk]);
         if (mFuseFieldCompress) {
             //  the selected bits of each field, moved to its low end (as FieldCompressKernel does)
             BasicBlock * extractBlock = nullptr;
@@ -523,7 +627,7 @@ void StreamCompressKernel::generateMultiBlockLogic(KernelBuilder & b, llvm::Valu
                 b.SetInsertPoint(extractBlock);
             }
             // (together, so that the mask's own work is done once: idisa_builder.cpp)
-            std::vector<Value *> extracted = b.simd_pext(mFW, std::vector<Value *>(sourceBlock.begin(), sourceBlock.end()), maskBlock[blk]);
+            std::vector<Value *> extracted = b.simd_pext(mFW, sourceBlock, maskBlock[blk]);
             if (mCheckEachBlock) {
                 for (unsigned i = 0; i < mStreamCount; i++) {
                     extracted[i] = b.CreateBitCast(extracted[i], sourceBlock[i]->getType());
@@ -538,7 +642,7 @@ void StreamCompressKernel::generateMultiBlockLogic(KernelBuilder & b, llvm::Valu
                     sourceBlock[i] = phi;
                 }
             } else {
-                sourceBlock.assign(extracted.begin(), extracted.end());
+                sourceBlock = extracted;
             }
         }
         // Now separate the bits of each field into ones that go into the current field
@@ -583,7 +687,7 @@ void StreamCompressKernel::generateMultiBlockLogic(KernelBuilder & b, llvm::Valu
         // Write the pendingOutput data to outputStream.
         // Note: this data may be overwritten later, but we avoid branching.
         for (unsigned i = 0; i < mStreamCount; i++) {
-            b.storeOutputStreamBlock("compressedOutput", b.getInt32(i), outputOffset[blk], pendingOutput[i]);
+            storeOutputBlock(b, i, outputOffset[blk], pendingOutput[i]);
         }
         for (unsigned i = 0; i < mStreamCount; i++) {
             pendingData[i] = b.bitCast(b.CreateSelect(doesFit[blk], pendingOutput[i], outputFields[i]));
@@ -641,7 +745,7 @@ void StreamCompressKernel::generateMultiBlockLogic(KernelBuilder & b, llvm::Valu
 
     b.SetInsertPoint(writePartialData);
     for (unsigned i = 0; i < mStreamCount; i++) {
-        b.storeOutputStreamBlock("compressedOutput", b.getInt32(i), outputOffset[strideBlocks], pendingData[i]);
+        storeOutputBlock(b, i, outputOffset[strideBlocks], pendingData[i]);
     }
     b.CreateBr(segmentExit);
 

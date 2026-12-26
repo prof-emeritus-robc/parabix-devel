@@ -33,18 +33,37 @@ void FilterByMask(PipelineBuilder & P,
                   unsigned streamOffset = 0,
                   unsigned extractionFieldWidth = 64);
 
-//  FilterByMask of bit streams in one kernel (StreamCompressKernel, fuseFieldCompress):
-//  strides with nothing to delete are copied as they are while the output is aligned
-//  with the input, and otherwise filtered, with no separate field compression kernel.
-//  With checkEachBlock, the bits of a block are extracted only where its mask has bits
-//  to delete, as FieldCompressKernel does (otherwise, every block of a stride that is
-//  not copied).  (-filter-by-mask-fused=stride|block: FilterByMask of bit streams is
-//  done this way; block is the default.)
-void FilterByMaskFused(PipelineBuilder & P,
-                       StreamSet * mask, StreamSet * inputs, StreamSet * outputs,
-                       unsigned streamOffset = 0,
-                       unsigned extractionFieldWidth = 64,
-                       bool checkEachBlock = false);
+struct FilterByMaskOptions {
+    // The field width for extraction, before the fields are joined.
+    unsigned fieldWidth = 64;
+    // The input bit streams are already compressed within fields (their selected bits at the
+    // low end of each field, and 0s above them).
+    bool inputsFieldCompressed = false;
+};
+
+/*  FilterByMask of several stream sets by one mask: outputs[i] is inputs[i] filtered, with
+    the same number of streams and field width.  All the bit streams are filtered by one
+    kernel, which does the work of the mask once: give the stream sets to be filtered by the
+    same mask together where one does not depend on the output of another.  */
+void FilterByMask(PipelineBuilder & P, StreamSet * mask,
+                  const std::vector<StreamSet *> & inputs,
+                  const std::vector<StreamSet *> & outputs,
+                  const FilterByMaskOptions & options = FilterByMaskOptions());
+
+/*  The general form: outputs[i] is the result of the selection inputs[i] (stream_select.h),
+    filtered.  (Not an overload of FilterByMask: {A, B} for two stream sets A and B would then
+    be ambiguous, as a vector can also be constructed from two pointers as iterators.)  */
+void FilterSelectionsByMask(PipelineBuilder & P, StreamSet * mask,
+                            const SelectOperationList & inputs,
+                            const std::vector<StreamSet *> & outputs,
+                            const FilterByMaskOptions & options = FilterByMaskOptions());
+
+//  FilterByMask of bit streams that are already compressed within 64-bit fields.
+inline void FilterFieldCompressedByMask(PipelineBuilder & P, StreamSet * mask, StreamSet * inputs, StreamSet * outputs) {
+    FilterByMaskOptions options;
+    options.inputsFieldCompressed = true;
+    FilterByMask(P, mask, std::vector<StreamSet *>{inputs}, std::vector<StreamSet *>{outputs}, options);
+}
 
 // Compress within fields of size fieldWidth.
 class FieldCompressKernel final : public MultiBlockKernel {
@@ -62,35 +81,38 @@ private:
 };
 
 //
-//  Given streams that are compressed within fields, produced fully
-//  compressed streams.
+//  The bit streams of FilterByMask: the results of the selections sources, in order, are
+//  compressed by the mask into the streams of the output stream sets, in order.
 //
-//  With fuseFieldCompress, the source is not compressed within fields beforehand
-//  (by FieldCompressKernel): the kernel extracts the selected bits of each field
-//  itself (parallel extract), where a stride has bits to delete.  A stride with
-//  none, when the output is aligned as the input is, is copied as it is, so the kernel
-//  copies the text until the first deletion, and from then on filters it.  The
-//  source may then have more streams than the output: those from streamOffset on
-//  are compressed.  With checkEachBlock, a block whose mask is all ones is taken
-//  as it is, with no extraction (as FieldCompressKernel does).
+//  With fuseFieldCompress, the kernel extracts the selected bits of each field itself
+//  (parallel extract), where a stride has bits to delete.  Otherwise the sources are
+//  already compressed within fields (by FieldCompressKernel).  A stride with nothing to
+//  delete, when the output is aligned as the input is, is copied as it is, so the kernel
+//  copies the text until the first deletion, and from then on filters it.  With
+//  checkEachBlock, a block whose mask is all ones is taken as it is, with no extraction
+//  (as FieldCompressKernel does).
+//  (-filter-by-mask-fused=none|stride|block: how FilterByMask uses it; block is the default.)
 class StreamCompressKernel final : public MultiBlockKernel {
 public:
     StreamCompressKernel(LLVMTypeSystemInterface & ts
                          , StreamSet * extractionMask
-                         , StreamSet * source
-                         , StreamSet * compressedOutput
+                         , const SelectOperationList & sources
+                         , const std::vector<StreamSet *> & compressedOutputs
                          , const unsigned FieldWidth = sizeof(size_t) * 8
                          , const bool fuseFieldCompress = false
-                         , const unsigned streamOffset = 0
                          , const bool checkEachBlock = false);
 protected:
     void generateMultiBlockLogic(KernelBuilder & kb, llvm::Value * const numOfBlocks) override;
 private:
+    void storeOutputBlock(KernelBuilder & b, unsigned stream, llvm::Value * blockOffset, llvm::Value * value);
+private:
     const unsigned mFW;
     const unsigned mStreamCount;
-    const unsigned mStreamOffset;
     const bool mCheckEachBlock;
     const bool mFuseFieldCompress;
+    SelectedInputList mSources;
+    // The binding and stream index of each output stream.
+    std::vector<std::pair<std::string, unsigned>> mOutputs;
 };
 
 class ByteFilterByMaskKernel final : public MultiBlockKernel {

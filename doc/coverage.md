@@ -42,6 +42,18 @@ for the process (`jitcov<pid>`) and no other process loads them.
 Edges are named by ordinals, which hold for one build only: don't compare runs of
 different builds.
 
+## Data for the kernels of Unicode data
+
+Most branches of these kernels are Ifs that test for characters of a range in a block, so
+their coverage depends on the text more than on the options.  An If inside another is
+skipped only by a block with a character of the outer range and none of the inner, so a
+text of all characters is not enough: `QA/normalization_data.py` puts each item in a block
+of its own, for runs with `-NoFocus`.  Composition also needs sequences, and the kernels
+finding marks a mark of each range after a starter of each prefix.
+
+Some Ifs can't be skipped: in the NFC kernels, many test the first byte of a character
+within an If that has already tested it.
+
 ## Using it in a test driver
 
 Run each case through `testcase.run` (`QA/testcase.py`) in place of `subprocess.run`, with an

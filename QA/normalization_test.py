@@ -28,6 +28,9 @@
 #  - flush: a generated text of over 3 MiB with sparse work, so that the focused
 #    stream is flushed with ballast (-focus-flush-MiB, by default 1 for nfc
 #    and xlit's Any-NFC), in several focus modes, checked against unicodedata.normalize.
+#  - ranges: a text generated from the Unicode data (normalization_data.py), to enter
+#    and skip the Ifs of the kernels, unfocused and focused, checked against
+#    unicodedata.normalize.
 #
 # The fuller tests remain available to run by hand: `make nfd_test`, `make nfc_test`
 # and focus/focus_modes_test.py.
@@ -43,6 +46,7 @@ import unicodedata
 
 sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), 'focus'))
 from focus_modes_test import text as focus_text
+import normalization_data
 import testcase
 
 NORMALIZATION_DIR = 'Normalization'
@@ -111,6 +115,15 @@ def flush_text():
         parts.append(piece)
         size += len(piece.encode('utf-8'))
     return ''.join(parts)
+
+
+RANGES_CASES = [
+    ('nfc', ['-NoFocus']),
+    ('nfc', []),
+    ('nfd', ['-NoFocus']),
+    ('nfd', []),
+    ('nfkd', ['-NoFocus']),
+]
 
 
 FORM = {'nfd': 'NFD', 'nfc': 'NFC', 'nfkd': 'NFKD', 'xlit': 'NFC'}
@@ -195,6 +208,11 @@ def main():
         write(flush_path, text2.encode('utf-8'))
         for tool, flags in FLUSH_CASES:
             cases.append((tool, flags, flush_path, unicodedata.normalize(FORM[tool], text2).encode('utf-8'), 'flush text'))
+        text3 = normalization_data.text()
+        ranges_path = os.path.join(tmp, 'ranges_text')
+        write(ranges_path, text3.encode('utf-8'))
+        for tool, flags in RANGES_CASES:
+            cases.append((tool, flags, ranges_path, unicodedata.normalize(FORM[tool], text3).encode('utf-8'), 'ranges text'))
         # NFC on the 21-bit basis (nfc --u21), unmasked.
         for flags in (['--u21'], ['--u21', '-NoFocus']):
             cases.append(('nfc', flags, focus_path, unicodedata.normalize('NFC', text).encode('utf-8'), 'focus text, U21'))

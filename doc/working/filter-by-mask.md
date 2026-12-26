@@ -160,6 +160,24 @@ Apple M3, LLVM 23, one thread. The figures are ticks of a 24 MHz timer per 512 p
 - **Parallel segments** gain at 4 threads with many streams: with 21 streams, 25% of the wall time of a whole run on random masks and 43% at 1 in 100 kept; with 8 streams at most 17%, and with 1 stream nothing clear. At 1 thread they cost up to 11% of the kernel’s own time and 6% of the wall time, and up to 8% at 2 threads on nearly full masks. State in the output alone gains nothing consistent.
 - **Four threads are often slower than two** with 1 or 8 streams, mostly on masks that keep much of the data, whatever the state. The cause is not known.
 
+### Proposed defaults
+
+Not set yet. They rest on the M3 and on a virtual machine for x86, and the combination of shift-copy by stride with run copy has not been timed on NEON (the mode "all" has shift-copy by block).
+
+| Streams | Shift-copy | Run copy | Run extraction |
+| --- | --- | --- | --- |
+| 1 | by stride | off | off |
+| 2 to 7 | by stride | open: see below | off |
+| 8 and more | by stride | up to 8 runs a stride | NEON, and AVX2 without BMI2: up to 2 runs a field; otherwise off |
+
+- **Shift-copy by stride** alone never costs more than about 3% on NEON, nor clearly more than noise on AVX2. On AVX-512 it costs about 10% with 21 streams, but not when run copy is on too.
+- **Shift-copy by block** is left out: about 20% extra on random masks with 21 streams on the M3, for a gain mainly at 1 in 1,000 deleted.
+- **Run copy** from 8 streams up saves about 60–80% on filtered lines and at 1 in 1,000 kept. On random masks it costs 3–8%, more than the 3% of the criteria below.
+- **With 2 to 6 streams** the two together save 30–70% on filtered lines, and cost up to 8% on AVX-512 and 7–19% on AVX2 on random masks.
+- **With 1 stream** run copy costs 7–20% on random masks.
+- **Run extraction** adds nothing clear on AVX-512 or on AVX2 with BMI2 once run copy is on. Without PEXT it saves 10–25% on runs with a mean of 32 and at 1 in 100 kept or deleted, with 21 streams.
+- **Parallel segments** gain only with many streams at 4 threads, so the state would depend on the number of streams and threads. It stays in the kernel by default for now.
+
 ### First measurements, of the prototypes
 
 Median kernel cycles per 512 mask positions, 8 streams, 15 interleaved runs, 8 MB of data, one thread, Sapphire Rapids virtual machine, LLVM 18. The current kernel was timed twice as a check on noise; the two medians differed by up to about 5% on AVX-512 and 15% without BMI2. *No extraction* is a ceiling: it gives wrong output.
@@ -254,7 +272,8 @@ Done: steps 1 to 8, and of step 9 the benchmark script and the measurements on N
 7. **Add run copy** for bit streams. For bytes, `-filter-bytes-by-runs` selects `RunFilterKernel`.
 8. **Add stateless filtering**: `-filter-state=output` and `=parallel`.
 9. **Finish**, when every platform is measured:
-   - run the benchmark on a quiet AVX-512 machine and on an AVX2 machine, with `--threads=1,2,4,8` where there are as many cores (done on an Apple M3, with 1, 2 and 4 threads);
+   - run the benchmark on a quiet AVX-512 machine and on an AVX2 machine, with `--threads` up to the number of performance cores (done on an Apple M3, which has 4);
+   - time the modes `stride+copy` and `stride+copy+runs` on the M3;
    - find why 4 threads are often slower than 2 on the M3;
    - set the defaults, for each instruction set and number of streams;
    - remove the modes that do not pay, and replace the options by one;

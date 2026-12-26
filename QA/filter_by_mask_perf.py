@@ -34,7 +34,7 @@ parser.add_argument('--streams', default='1,8,21', help='numbers of streams (def
 parser.add_argument('--masks', default='', help='only these masks (names separated by semicolons)')
 parser.add_argument('--modes', default='', help='only these modes (comma-separated names)')
 parser.add_argument('--platforms', default='', help='only these feature sets (comma-separated names)')
-parser.add_argument('--threads', default='', help='instead, wall times of the states of the filter for these numbers of threads, e.g. 1,2,4,8')
+parser.add_argument('--threads', default='', help='instead, wall times of the states of the filter for these numbers of threads, e.g. 1,2,4 (at most the number of performance cores)')
 args = parser.parse_args()
 N = args.size
 ARM = platform.machine() in ('arm64', 'aarch64')
@@ -53,6 +53,10 @@ MODES = {
     'copy 8': ['--filter-run-copy=8'],
     'copy 16': ['--filter-run-copy=16'],
     'all': ['--filter-run-copy=8', '--filter-max-runs=2', '--filter-shift-copy=block'],
+    # The candidates for the default: shift-copy by stride, which is cheap to test for,
+    # before run copy, and run extraction with the limits of the CPU for the other strides.
+    'stride+copy': ['--filter-shift-copy=stride', '--filter-run-copy=8'],
+    'stride+copy+runs': ['--filter-shift-copy=stride', '--filter-run-copy=8', '--filter-max-runs=-1'],
     'state output': ['--filter-state=output'],
     'state parallel': ['--filter-state=parallel'],
 }

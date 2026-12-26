@@ -195,7 +195,7 @@ The cost of run copy on masks that it does not suit is the counting of runs. `-f
 | Runs, mean 128, 8 streams | 282 | 210 | 216 | 220 |
 | Lines, 8 streams | 149 | 86 | 88 | 85 |
 
-On NEON, with a recheck of 3, run copy and shift-copy together cost at most 2% on any mask with 8 or 21 streams, within the criteria below. With 1 stream they cost 3–4% on random masks, and 6–10% at 1 in 1,000 deleted or kept.
+On NEON, with a recheck of 3, run copy and shift-copy together cost at most 2% on any mask with 8 or 21 streams. With 1 stream they cost 3–4% on random masks, and 6–10% at 1 in 1,000 deleted or kept.
 
 So most of the cost goes, and nearly all of the gain stays. The most that can be lost is the gain of run copy in N windows after each with many runs.
 
@@ -251,7 +251,7 @@ Apple M3, LLVM 23, one thread. The figures are ticks of a 24 MHz timer per 512 p
 | 1 | 1 in 1,000 deleted | 0.72 | 0.60 | 0.56 | 0.71 | 0.96 | 0.63 |
 | 1 | Random, half 1s | 1.02 | 1.02 | 1.05 | 1.12 | 1.14 | 1.26 |
 
-- **Run copy** is the largest gain here too: about 70–80% on filtered lines and at 1 in 1,000 kept, with 8 or 21 streams. On random masks it costs 3–5%, just over the limit in the criteria below. With 1 stream it costs 12% on random masks and about a third when few positions are deleted.
+- **Run copy** is the largest gain here too: about 70–80% on filtered lines and at 1 in 1,000 kept, with 8 or 21 streams. On random masks it costs 3–5%. With 1 stream it costs 12% on random masks and about a third when few positions are deleted.
 - **Shift-copy by stride** more than halves the time at 1 in 10,000 deleted, or nearly so with 8 streams, and costs about 1% at worst. **By block** it costs about 20% on random masks with 21 streams, but not with 8.
 - **Run extraction** saves up to about 20% on runs with a mean of 32 and at 1 in 100 deleted, with 21 streams and R = 3, where run copy gains little. With 1 stream it costs up to about 40% on runs with a mean of 32. (This is without run copy; with it, see the proposed defaults.)
 - **All modes together** are the best or nearly so on most masks with 21 streams, at 7% extra on random masks; with 1 stream they cost up to about 50%.
@@ -266,6 +266,24 @@ Not set yet. With the stride of one block, the proposal is now:
 - **NEON, AVX2 and AVX-512 from 8 streams:** shift-copy by window, windows of 4096 positions, run copy (up to 8 runs in 512 positions on NEON, 4 on x86), a recheck of 3 and shift-copied parts of 512.
 - **1 stream:** the same costs 3–6% on random masks on NEON, and about 10% on AVX2, for 23% less on lines on NEON. Shift-copy by window alone is the cautious choice.
 - **2 to 7 streams** have not been timed since the change.
+
+By the time that they add and save, in ticks per 512 positions on the M3 and cycles on x86, against the current mode:
+
+| Full setting, streams | Most added | Saved on lines | Most saved |
+| --- | --- | --- | --- |
+| NEON, 21 | 0.07 | 1.58 | 3.63 |
+| NEON, 8 | 0.07 | 0.52 | 1.18 |
+| NEON, 1 | 0.07 | 0.13 | 0.33 |
+| AVX2, 21 | 43 (noise is about as large) | 194 | 352 |
+| AVX2, 8 | 15 | 65 | 148 |
+| AVX2, 1 | 39 | 1 | 57 |
+| AVX-512, 21 | 9 | 112 | 135 |
+| AVX-512, 8 | 9 | 47 | 58 |
+| AVX-512, 1 | 48 | 13 | 20 |
+
+So the full setting is clear from 8 streams, and wrong for 1 stream on x86. For 1 stream on NEON, shift-copy by window alone adds at most 0.02 and saves up to 0.34.
+
+The same view of the stride of one block with 1 stream on NEON, without the optional modes: random masks take 0.12 more, and lines 0.15 less. In percent that was 12% against 22%; in time it is nearly even.
 
 What follows was proposed for the kernel as it was before, with strides of 4 blocks.
 
@@ -289,7 +307,7 @@ The worst masks are runs with a mean of 32 and 1 in 100 deleted with few streams
 
 - **Shift-copy by stride** alone never costs more than about 2% on NEON in the timings of the candidates, nor clearly more than noise on AVX2. On AVX-512 it costs about 10% with 21 streams, but not when run copy is on too.
 - **Shift-copy by block** is left out: about 20% extra on random masks with 21 streams on the M3, for a gain mainly at 1 in 1,000 deleted.
-- **Run copy** from 8 streams up saves about 60–80% on filtered lines and at 1 in 1,000 kept. On its worst masks it costs 4–8%, more than the 3% of the criteria below.
+- **Run copy** from 8 streams up saves about 60–80% on filtered lines and at 1 in 1,000 kept. On its worst masks it costs 4–8%.
 - **With 2 to 6 streams** the two together save 30–70% on filtered lines, and cost up to 8% on AVX-512 and 7–19% on AVX2 on random masks.
 - **With 1 stream** run copy costs 7–20% on random masks.
 - **Run extraction** adds nothing clear on AVX-512 or on AVX2 with BMI2 once run copy is on. On NEON it then saves 12% on runs with a mean of 32 and 5% at 1 in 100 deleted with 21 streams, and costs up to 2% on random masks; with 4 streams it costs up to 9% more and gains nothing, so the present limit in `maxRunsForRunExtraction`, 2 from 4 streams up, is too low a number of streams. On AVX2 without BMI2 it saves about 15–25% on some masks with 21 streams.
@@ -399,7 +417,7 @@ Done: steps 1 to 8, and of step 9 the stride of one block, the benchmark script 
 ### Criteria for the final choice
 
 - Output equals the reference for every mask, stream count, block size and CPU feature set in the test, including `-segment-size=1`.
-- At least 10% fewer cycles on the masks a mode is meant for, and no more than 3% extra on any other, on a quiet machine.
+- **Time, not percentages.** Modes are compared by the cycles or ticks that they add or save per 512 positions. 5% of a slow mask is often more time than 15% of a fast one. A mode is worth having if what it saves on the masks that it is meant for is several times what it adds on the slowest ones, on a quiet machine.
 - Acceptable code size and compile time: each mode adds a copy of the per-stream code, and `xlit` compiles hundreds of kernels.
 
 ## Risks

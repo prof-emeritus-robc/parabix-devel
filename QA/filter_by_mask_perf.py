@@ -16,6 +16,8 @@
 #  row the machine ran at another speed (other work, efficiency cores, a lower clock), and
 #  such rows cannot be compared with others.
 #  Every output is compared with that of the current mode.
+#  Under each table are the differences from "current" in the same unit, not in percent: a
+#  few percent of a slow mask can be more time than a large part of a fast one.
 
 import argparse
 import hashlib
@@ -174,6 +176,7 @@ references = []
 def table(op, modes, options, masks, data, reference):
     print('| Mask | ' + ' | '.join(modes) + ' | reference |')
     print('|---|' + '---|' * (len(modes) + 1))
+    changes = {m: [] for m in modes}
     for name, mask in masks:
         times = {m: [] for m in modes}
         expected = None
@@ -190,7 +193,20 @@ def table(op, modes, options, masks, data, reference):
         references.append(statistics.median(reference_times))
         print('| %s | ' % name + ' | '.join(FIGURE % statistics.median(times[m]) for m in modes)
               + ' | ' + FIGURE % references[-1] + ' |', flush=True)
+        if 'current' in modes:
+            for m in modes:
+                changes[m].append((statistics.median(times[m]) - statistics.median(times['current']), name))
     print()
+    if 'current' in modes:
+        signed = FIGURE.replace('%', '%+')
+        print('| Difference from current | Mean of the masks | Most added | Most saved |')
+        print('|---|---|---|---|')
+        for m in modes:
+            if m != 'current':
+                worst, best = max(changes[m]), min(changes[m])
+                print('| %s | %s | %s (%s) | %s (%s) |' % (m, signed % statistics.mean(c for c, _ in changes[m]),
+                                                           signed % worst[0], worst[1], signed % best[0], best[1]))
+        print()
 
 
 with tempfile.TemporaryDirectory() as tmp:

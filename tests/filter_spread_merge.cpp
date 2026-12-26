@@ -12,6 +12,7 @@
 //      sets:    as filter, by one FilterSelectionsByMask with two outputs, one of them of the
 //               other streams in reverse order
 //      pairs:   as filter, by one FilterByMask of a bit stream, the bit streams and the bytes
+//      bytes:   as filter, of the bytes
 //      spread:  the filtered bytes returned to their places, 0 elsewhere
 //      merge:   the bytes at the 1s and at the 0s, filtered and merged again
 //      shiftback: each byte at a 1 moved to the preceding 1 (IndexedShiftBack), 0 elsewhere
@@ -40,10 +41,10 @@
 using namespace llvm;
 using namespace kernel;
 
-enum class Operation { Filter, Sets, Pairs, Spread, Merge, ShiftBack };
+enum class Operation { Filter, Bytes, Sets, Pairs, Spread, Merge, ShiftBack };
 
 static codegen::OptionCategory testOptions("filter_spread_merge Options", "filter_spread_merge options.");
-static cl::opt<std::string> operationName(cl::Positional, cl::desc("<filter, sets, pairs, spread, merge or shiftback>"), cl::Required, cl::cat(testOptions));
+static cl::opt<std::string> operationName(cl::Positional, cl::desc("<filter, bytes, sets, pairs, spread, merge or shiftback>"), cl::Required, cl::cat(testOptions));
 static cl::opt<std::string> inputFile(cl::Positional, cl::desc("<input file>"), cl::Required, cl::cat(testOptions));
 static cl::opt<std::string> maskFile(cl::Positional, cl::desc("<mask file>"), cl::Required, cl::cat(testOptions));
 static cl::opt<unsigned> streamCount("n", cl::desc("Number of streams (1 to 21)"), cl::init(8), cl::cat(testOptions));
@@ -56,6 +57,8 @@ int main(int argc, char * argv[]) {
     Operation operation = Operation::Filter;
     if (operationName == "spread") {
         operation = Operation::Spread;
+    } else if (operationName == "bytes") {
+        operation = Operation::Bytes;
     } else if (operationName == "sets") {
         operation = Operation::Sets;
     } else if (operationName == "pairs") {
@@ -87,6 +90,21 @@ int main(int argc, char * argv[]) {
     StreamSet * const maskBasis = basisOf("maskfd");
     StreamSet * const mask = P.CreateStreamSet(1);
     P.CreateKernelCall<StreamSelect>(mask, Select(maskBasis, {0}));
+    const int fd = open(inputFile.c_str(), O_RDONLY);
+    const int maskfd = open(maskFile.c_str(), O_RDONLY);
+    if (fd < 0 || maskfd < 0) {
+        errs() << "filter_spread_merge: cannot open the input files\n";
+        return 1;
+    }
+    if (operation == Operation::Bytes) {
+        StreamSet * const filteredBytes = P.CreateStreamSet(1, 8);
+        FilterByMask(P, mask, dataBytes, filteredBytes);
+        P.CreateKernelCall<StdOutKernel>(filteredBytes);
+        reinterpret_cast<TestFunctionType>(P.compile())(fd, maskfd);
+        close(fd);
+        close(maskfd);
+        return 0;
+    }
     const unsigned n = streamCount;
     StreamSet * const data = P.CreateStreamSet(n);
     SelectOperationList parts{Select(dataBasis, streamutils::Range(0, std::min(n, 8U)))};
@@ -143,12 +161,6 @@ int main(int argc, char * argv[]) {
     P.CreateKernelCall<P2SKernel>(low8, outputBytes);
     P.CreateKernelCall<StdOutKernel>(outputBytes);
     auto run = reinterpret_cast<TestFunctionType>(P.compile());
-    const int fd = open(inputFile.c_str(), O_RDONLY);
-    const int maskfd = open(maskFile.c_str(), O_RDONLY);
-    if (fd < 0 || maskfd < 0) {
-        errs() << "filter_spread_merge: cannot open the input files\n";
-        return 1;
-    }
     run(fd, maskfd);
     close(fd);
     close(maskfd);

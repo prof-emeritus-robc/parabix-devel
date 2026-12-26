@@ -89,6 +89,7 @@ with tempfile.TemporaryDirectory() as tmp:
             expected = {
                 'shiftback': bytes(shifted),
                 'filter': bytes(c for c, b in zip(low, bits) if b),
+                'bytes': bytes(c for c, b in zip(data, bits) if b),
                 'sets': bytes(c for c, b in zip(low, bits) if b),
                 'pairs': bytes(c for c, b in zip(low, bits) if b),
                 'spread': bytes(c if b else 0 for c, b in zip(low, bits)),
@@ -96,7 +97,15 @@ with tempfile.TemporaryDirectory() as tmp:
             }
             for features in feature_sets:
                 for op, fw in [(op, 64) for op in expected] + ([('spread', 16), ('spread', 32)] if n == 3 else []):
+                    if op in ('bytes', 'pairs') and '-bmi2' in features and '-avx512vbmi2' in features:
+                        # (mvmd_compress of bytes uses PEXT where AVX-512 has no VBMI2: no CPU
+                        # has AVX512BW without BMI2)
+                        continue
                     configurations = [('block', []), ('none', [])] if op in ('filter', 'sets') else [('block', [])]
+                    if op == 'bytes':
+                        if n > 1:  # (the number of streams has no effect)
+                            continue
+                        configurations.append(('block', ['--filter-bytes-by-runs']))
                     if op == 'filter' and name in ('runs', 'sparse'):
                         configurations.append(('block', ['-segment-size=1']))  # (pending data between segments)
                     if op == 'filter' and n in (1, 21) and features in ([], ['--BlockSize=256'], ['-bmi2']):

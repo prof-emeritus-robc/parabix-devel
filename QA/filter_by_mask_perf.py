@@ -1,0 +1,198 @@
+#  Part of the Parabix Project, under the Open Software License 3.0.
+#  SPDX-License-Identifier: OSL-3.0
+#
+#  Times the modes of FilterByMask (doc/working/filter-by-mask.md) over masks of
+#  different kinds, with tests/filter_spread_merge, and writes Markdown tables:
+#  the same tables on every platform, for the choice of the default modes.
+#
+#      python3 QA/filter_by_mask_perf.py build/tests/bin/filter_spread_merge > results.md
+#
+#  The figures are the median cycles of the filter kernels per 512 positions of the
+#  mask, of runs interleaved over the modes.  "current" is timed twice: the
+#  difference is noise.  Run it on a machine with nothing else running.
+#  Every output is compared with that of the current mode.
+
+import argparse
+import hashlib
+import os
+import platform
+import random
+import re
+import statistics
+import subprocess
+import sys
+import tempfile
+import time
+
+parser = argparse.ArgumentParser()
+parser.add_argument('program', help='the program filter_spread_merge')
+parser.add_argument('--size', type=int, default=8000000, help='bytes of data (default: 8000000)')
+parser.add_argument('--repeat', type=int, default=9, help='runs of each case (default: 9)')
+parser.add_argument('--streams', default='1,8,21', help='numbers of streams (default: 1,8,21)')
+parser.add_argument('--masks', default='', help='only these masks (names separated by semicolons)')
+parser.add_argument('--modes', default='', help='only these modes (comma-separated names)')
+parser.add_argument('--platforms', default='', help='only these feature sets (comma-separated names)')
+parser.add_argument('--threads', default='', help='instead, wall times of the states of the filter for these numbers of threads, e.g. 1,2,4,8')
+args = parser.parse_args()
+N = args.size
+
+MODES = {
+    'current': [],
+    'current (again)': [],
+    'shift stride': ['--filter-shift-copy=stride'],
+    'shift block': ['--filter-shift-copy=block'],
+    'runs 1': ['--filter-max-runs=1'],
+    'runs 2': ['--filter-max-runs=2'],
+    'runs 3': ['--filter-max-runs=3'],
+    'copy 4': ['--filter-run-copy=4'],
+    'copy 8': ['--filter-run-copy=8'],
+    'copy 16': ['--filter-run-copy=16'],
+    'all': ['--filter-run-copy=8', '--filter-max-runs=2', '--filter-shift-copy=block'],
+    'state output': ['--filter-state=output'],
+    'state parallel': ['--filter-state=parallel'],
+}
+BYTE_MODES = {
+    'current': [],
+    'current (again)': [],
+    'by packs': ['--ElemFilter=0'],
+    'by runs': ['--filter-bytes-by-runs'],
+}
+
+
+def expo(rng, mean):
+    return max(1, int(rng.expovariate(1 / mean) + 0.5))
+
+
+def make_masks():
+    rng = random.Random(7)
+
+    def runs(ones, zeros):
+        out = bytearray()
+        while len(out) < N:
+            out += b'\1' * expo(rng, ones) + b'\0' * expo(rng, zeros)
+        return bytes(out[:N])
+
+    def lines():
+        out = bytearray()
+        while len(out) < N:
+            out += (b'\1' if rng.random() < 0.1 else b'\0') * rng.randint(20, 120)
+        return bytes(out[:N])
+
+    yield 'random, half 1s', lambda: bytes(rng.getrandbits(1) for _ in range(N))
+    yield '1 in 3 kept', lambda: (b'\0\0\1' * (N // 3 + 1))[:N]
+    for mean in (8, 32, 128, 512, 4096):
+        yield 'runs, mean %d' % mean, lambda mean=mean: runs(mean, mean)
+    for k in (100, 1000, 10000):
+        yield '1 in %d deleted' % k, lambda k=k: runs(k, 1)
+    for k in (100, 1000):
+        yield '1 in %d kept' % k, lambda k=k: runs(1, k)
+    yield 'lines, 1 in 10 kept', lines
+
+
+def feature_sets():
+    machine = platform.machine()
+    if machine in ('arm64', 'aarch64'):
+        return {'NEON': []}
+    flags = ''
+    try:
+        with open('/proc/cpuinfo') as f:
+            flags = next((line for line in f if line.startswith('flags')), '')
+    except OSError:
+        flags = ' avx2 bmi2 '
+    flags = set(flags.split())
+    avx512 = [f for f in ('avx512f', 'avx512vl', 'avx512bw', 'avx512vpopcntdq', 'avx512bitalg') if f in flags]
+    without = ','.join('-' + f for f in avx512)
+    sets = {}
+    if 'avx512bw' in flags:
+        sets['AVX-512'] = []
+    if 'avx2' in flags:
+        off = ['--BlockSize=256'] + (['--cpu-features=' + without] if without else [])
+        sets['AVX2'] = off
+        sets['AVX2 without BMI2'] = ['--BlockSize=256', '--cpu-features=' + ','.join(filter(None, [without, '-bmi2']))]
+    return sets
+
+
+def chosen(table, names):
+    names = [n.strip() for n in names.split(',') if n.strip()]
+    return {k: v for k, v in table.items() if not names or k in names}
+
+
+def run(op, data, mask, options):
+    start = time.perf_counter()
+    r = subprocess.run([args.program, op, data, mask] + options, stdout=subprocess.PIPE, stderr=subprocess.PIPE)
+    seconds = time.perf_counter() - start
+    if r.returncode != 0:
+        sys.exit('failed: %s\n%s' % (options, r.stderr.decode(errors='replace')[:1000]))
+    return hashlib.sha256(r.stdout).digest(), r.stderr.decode(errors='replace'), seconds
+
+
+KERNELS = re.compile(r'^\s*\d+ (streamCompress|fieldCompress|elemFilter|ByteFilterByMask|RunFilter|RunStarts)\S*\s+(\d+)\s+(\d+)')
+
+
+def cycles(report):
+    total = sum(int(m.group(3)) for m in map(KERNELS.match, report.split('\n')) if m)
+    if total == 0:
+        sys.exit('no cycle counts of a filter kernel in:\n' + report[:2000])
+    return total / (N / 512)
+
+
+def table(op, modes, options, masks, data):
+    print('| Mask | ' + ' | '.join(modes) + ' |')
+    print('|---|' + '---|' * len(modes))
+    for name, mask in masks:
+        times = {m: [] for m in modes}
+        expected = None
+        for _ in range(args.repeat):
+            for mode, mode_options in modes.items():
+                digest, report, _ = run(op, data, mask, options + mode_options + ['-EnableCycleCounter', '--thread-num=1'])
+                expected = expected or digest
+                if digest != expected:
+                    sys.exit('the output of mode %s differs: %s' % (mode, name))
+                times[mode].append(cycles(report))
+        print('| %s | ' % name + ' | '.join('%.0f' % statistics.median(times[m]) for m in modes) + ' |', flush=True)
+    print()
+
+
+with tempfile.TemporaryDirectory() as tmp:
+    data = os.path.join(tmp, 'data')
+    with open(data, 'wb') as f:
+        f.write(random.Random(1).randbytes(N))
+    masks = []
+    wanted = [m.strip() for m in args.masks.split(';') if m.strip()]
+    for i, (name, make) in enumerate(make_masks()):
+        if wanted and name not in wanted:
+            continue
+        path = os.path.join(tmp, 'mask%d' % i)
+        with open(path, 'wb') as f:
+            f.write(make())
+        masks.append((name, path))
+    streams = [int(n) for n in args.streams.split(',')]
+    print('# FilterByMask modes on %s, %s CPUs\n' % (platform.processor() or platform.machine(), os.cpu_count()))
+    for features, options in chosen(feature_sets(), args.platforms).items():
+        if args.threads:
+            threads = args.threads.split(',')
+            states = ['kernel', 'output', 'parallel']
+            for n in streams:
+                print('## %s, %d streams: wall ms\n' % (features, n))
+                print('| Mask | ' + ' | '.join('%s, %s' % (s, t) for t in threads for s in states) + ' |')
+                print('|---|' + '---|' * (len(threads) * len(states)))
+                for name, mask in masks:
+                    times = {(s, t): [] for t in threads for s in states}
+                    expected = None
+                    for r in range(args.repeat + 1):  # (the first compiles)
+                        for s, t in times:
+                            digest, _, seconds = run('filter', data, mask, options + ['-n=%d' % n, '--filter-state=' + s, '--thread-num=' + t])
+                            expected = expected or digest
+                            if digest != expected:
+                                sys.exit('the output of state %s with %s threads differs: %s' % (s, t, name))
+                            if r > 0:
+                                times[s, t].append(seconds)
+                    print('| %s | ' % name + ' | '.join('%.1f' % (1000 * min(v)) for v in times.values()) + ' |', flush=True)
+                print()
+            continue
+        for n in streams:
+            print('## %s, %d bit streams\n' % (features, n))
+            table('filter', chosen(MODES, args.modes), options + ['-n=%d' % n], masks, data)
+        if not args.modes:
+            print('## %s, bytes\n' % features)
+            table('bytes', BYTE_MODES, options, masks, data)

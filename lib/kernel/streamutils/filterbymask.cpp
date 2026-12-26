@@ -4,6 +4,7 @@
  */
 
 #include <kernel/streamutils/filterbymask.h>
+#include <kernel/streamutils/run_replace.h>
 
 #include <llvm/IR/Intrinsics.h>
 #include <llvm/Support/raw_ostream.h>
@@ -25,10 +26,10 @@ using kernel::BitFilterModes;
 
 enum class FusedFilterMode { None, Stride, Block };
 static cl::opt<FusedFilterMode> FilterByMaskFusedOption("filter-by-mask-fused", cl::Hidden, cl::init(FusedFilterMode::Block),
-    cl::desc("FilterByMask of bit streams by one kernel (FilterByMaskFused) or by FieldCompressKernel and StreamCompressKernel (default: block)"),
+    cl::desc("FilterByMask of bit streams by one kernel or by FieldCompressKernel and StreamCompressKernel (default: block)"),
     cl::values(clEnumValN(FusedFilterMode::None, "none", "FieldCompressKernel and StreamCompressKernel"),
-               clEnumValN(FusedFilterMode::Stride, "stride", "FilterByMaskFused: every block of a stride not copied is extracted"),
-               clEnumValN(FusedFilterMode::Block, "block", "FilterByMaskFused, checkEachBlock: a block is extracted only where its mask deletes")),
+               clEnumValN(FusedFilterMode::Stride, "stride", "one kernel; every block of a stride not copied is extracted"),
+               clEnumValN(FusedFilterMode::Block, "block", "one kernel; a block is extracted only where its mask deletes")),
     cl::cat(codegen::StreamKernelOptions));
 
 using ShiftCopyMode = BitFilterModes::ShiftCopy;
@@ -69,6 +70,9 @@ static BitFilterModes bitFilterModes() {
 
 static cl::opt<bool> ElemFilter("ElemFilter", cl::desc("Use ElemFilter in place of byte filter by mask"), cl::init(true), cl::cat(codegen::StreamKernelOptions));
 
+static cl::opt<bool> RunFilterBytes("filter-bytes-by-runs", cl::Hidden, cl::init(false),
+    cl::desc("FilterByMask of a byte stream by RunFilterKernel, which copies whole runs of bytes"), cl::cat(codegen::StreamKernelOptions));
+
 namespace kernel {
 
 class ElemFilterKernel final  : public MultiBlockKernel {
@@ -89,7 +93,9 @@ static void filterElementsByMask(PipelineBuilder & P, StreamSet * mask, StreamSe
     // ElemFilterKernel is for a single stream (the packs that it writes at any item position
     // would cross into another stream's block), and needs at least a byte of mask for each pack.
     const auto elemsPerPack = P.getTypeSystem().getBitBlockWidth() / source->getFieldWidth();
-    if (ElemFilter && (source->getNumElements() == 1) && (elemsPerPack >= 8)) {
+    if (RunFilterBytes && (source->getNumElements() == 1) && (source->getFieldWidth() == 8)) {
+        RunFilter(P, mask, source, output);
+    } else if (ElemFilter && (source->getNumElements() == 1) && (elemsPerPack >= 8)) {
         P.CreateKernelCall<ElemFilterKernel>(mask, source, output);
     } else {
         Scalar * offset = nullptr;

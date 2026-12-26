@@ -7,8 +7,10 @@
 #
 #      python3 QA/filter_by_mask_perf.py build/tests/bin/filter_spread_merge > results.md
 #
-#  The figures are the median cycles of the filter kernels per 512 positions of the
-#  mask, of runs interleaved over the modes.  "current" is timed twice: the
+#  The figures are the medians, of runs interleaved over the modes, of the count of the
+#  cycle counter in the filter kernels per 512 positions of the mask.  The counter of
+#  ARM is a timer much slower than the CPU clock (24 MHz on an Apple M3), so there the
+#  figures are ticks of it, with two decimals.  "current" is timed twice: the
 #  difference is noise.  Run it on a machine with nothing else running.
 #  Every output is compared with that of the current mode.
 
@@ -35,6 +37,9 @@ parser.add_argument('--platforms', default='', help='only these feature sets (co
 parser.add_argument('--threads', default='', help='instead, wall times of the states of the filter for these numbers of threads, e.g. 1,2,4,8')
 args = parser.parse_args()
 N = args.size
+ARM = platform.machine() in ('arm64', 'aarch64')
+UNIT = 'timer ticks' if ARM else 'cycles'
+FIGURE = '%.2f' if ARM else '%.0f'
 
 MODES = {
     'current': [],
@@ -90,8 +95,7 @@ def make_masks():
 
 
 def feature_sets():
-    machine = platform.machine()
-    if machine in ('arm64', 'aarch64'):
+    if ARM:
         return {'NEON': []}
     flags = ''
     try:
@@ -149,7 +153,7 @@ def table(op, modes, options, masks, data):
                 if digest != expected:
                     sys.exit('the output of mode %s differs: %s' % (mode, name))
                 times[mode].append(cycles(report))
-        print('| %s | ' % name + ' | '.join('%.0f' % statistics.median(times[m]) for m in modes) + ' |', flush=True)
+        print('| %s | ' % name + ' | '.join(FIGURE % statistics.median(times[m]) for m in modes) + ' |', flush=True)
     print()
 
 
@@ -191,8 +195,8 @@ with tempfile.TemporaryDirectory() as tmp:
                 print()
             continue
         for n in streams:
-            print('## %s, %d bit streams\n' % (features, n))
+            print('## %s, %d bit streams: %s per 512 positions\n' % (features, n, UNIT))
             table('filter', chosen(MODES, args.modes), options + ['-n=%d' % n], masks, data)
         if not args.modes:
-            print('## %s, bytes\n' % features)
+            print('## %s, bytes: %s per 512 positions\n' % (features, UNIT))
             table('bytes', BYTE_MODES, options, masks, data)

@@ -221,6 +221,7 @@ So most of the cost goes, and nearly all of the gain stays. The most that can be
 | Lines, 1 in 10 kept | 228 | 109 | 338 | 132 |
 | Lines, 1 in 100 kept | 58 | 36 | 62 | 45 |
 
+- **The UTF-8 rows are noise.** Timed twice more with 25 repeats, the full setting added 1 and 8 cycles on average to the three UTF-8 masks on AVX-512, and -6 and +9 on AVX2; two runs of the current mode differed as much.
 - **Errors, lines and strings with rare changes** gain from the full setting; for errors shift-copy by window alone gives all of it.
 - **UTF-8 masks and strings with frequent changes** take the most time, and no mode here makes them faster: they take the general path. Run extraction does not help them either. The most time is now to be saved in the general path itself, above all in the joining of fields.
 - **With 1 stream** only errors gain clearly, by shift-copy: 27 to 17 cycles on AVX-512 and 46 to 22 on AVX2. Run copy costs up to 33 cycles at 1 in 400 deleted.

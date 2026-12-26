@@ -107,8 +107,8 @@ int main(int argc, char * argv[]) {
         for (unsigned i = 1; i < n; i++) back.push_back(n - 1 - i);
         P.CreateKernelCall<StreamSelect>(result, SelectOperationList{Select(first, {0}), Select(reversed, back)});
     } else if (operation == Operation::Pairs) {
-        // the first stream from the bit stream and the bit streams (every output must be read),
-        // the others of the first 8 from the bytes
+        // the first stream from the bit stream, the others of the first 8 from the bytes
+        // (the output filteredData is not read unless there are more)
         StreamSet * const bit = P.CreateStreamSet(1);
         P.CreateKernelCall<StreamSelect>(bit, Select(data, {0}));
         StreamSet * const filteredBit = P.CreateStreamSet(1);
@@ -117,7 +117,7 @@ int main(int argc, char * argv[]) {
         FilterByMask(P, mask, {bit, dataBytes, data}, {filteredBit, filteredBytes, filteredData});
         StreamSet * const filteredBasis = P.CreateStreamSet(8);
         P.CreateKernelCall<S2PKernel>(filteredBytes, filteredBasis);
-        SelectOperationList parts{Merge({{filteredBit, {0}}, {filteredData, {0}}})};
+        SelectOperationList parts{Select(filteredBit, {0})};
         if (n > 1) parts.push_back(Select(filteredBasis, streamutils::Range(1, std::min(n, 8U))));
         if (n > 8) parts.push_back(Select(filteredData, streamutils::Range(8, n)));
         P.CreateKernelCall<StreamSelect>(result, parts);

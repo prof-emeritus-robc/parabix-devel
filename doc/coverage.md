@@ -37,6 +37,7 @@ in every run, so the report takes several runs and counts what every run covered
 | host | Outcomes of the branches of the C++ sources, which generate the kernels | Clang's source-based coverage, to `$LLVM_PROFILE_FILE` |
 | jit | Edges out of the branches of the generated code, after optimization | `JITCoveragePass` (`lib/kernel/pipeline/driver/jit_coverage.cpp`), to `$PARABIX_JIT_COVERAGE_FILE` |
 | kernel | The kernels compiled | The same file |
+| pipeline | All of these for the pipeline compiler, its driver and the pipelines | |
 
 `$PARABIX_JIT_COVERAGE_FILE` works with any build, with or without `PARABIX_COVERAGE`.
 The instrumented code holds addresses of the process, so its object cache entries are named
@@ -44,6 +45,20 @@ for the process (`jitcov<pid>`) and no other process loads them.
 
 Edges are named by ordinals, which hold for one build only: don't compare runs of
 different builds.
+
+## Pipelines are covered by their own tests
+
+Every test runs the pipeline compiler, and compiles pipelines of its own, so that nearly
+every case covers some element of one that no other case does.  That is no reason to keep
+the case.  The report has these elements as a layer of their own, `pipeline`, and does not
+count them, except with `--pipeline`, in the tests that are there to cover them:
+`nested_pipeline_outputs_test`, `partition_lag_test`, `provisional_lookahead_test`,
+`unread_family_call`, `test_repeatingstreamset`, `test_truncatedstreamset`,
+`test_emptyprogram`, `test_emptystreamset`, `inout_thread_local`, `nesting_tests`, and
+`normalization_test` for focused pipelines and flushing.
+
+When a test of something else finds a fault in the pipeline compiler, or needs a new
+feature of it, the case for that goes to one of these.
 
 ## Data for the kernels of Unicode data
 

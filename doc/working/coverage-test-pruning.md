@@ -1,15 +1,15 @@
 # Code coverage and test pruning plan for parabix-devel
 
-Status: plan, 2026-12-25. Nothing implemented yet; the pilot measurements are from
-master `43aec9beb`.
+Status: 2026-12-26. Step 1 is done (branch `coverage-measure`, see [coverage.md](../coverage.md));
+the pilot measurements are from master `43aec9beb`.
 
-Measure coverage per case, not per CTest test, on three layers (host branches, edges of the JIT-generated IR, and the kernels compiled), and move a case to a slower extended suite only when greedy set cover over stable, 3-run coverage shows it adds nothing and no safeguard pins it. In the pilot this keeps 137 of the 386 cases of `nested_pipeline_outputs_test`, 41% of its run time.
+Measure coverage per case, not per CTest test, on the host branches, the edges of the JIT-generated IR and the kernels compiled. Then treat tests by kind: give tests of Unicode data kernels better data, and prune only tests that are grids of settings. Pipeline code is covered once, by its own tests, and never counts as a reason to keep a case elsewhere.
 
 - **Tooling:** clang source-based coverage in a separate `ARTIFACT_MODE=Single` build, with the object cache off so generator code is counted.
 - **JIT code:** a small pass in the JIT optimization pipeline records which branch edges of the generated code ran; without it, host coverage keeps only 23 cases and misses most of what differs.
 - **Safeguards:** race repeats, one case per thread count, segment size, block size and input-length class, documented regression cases and error-checking cases are pinned to core; removals are checked by replaying known bugs.
 - **Removed means extended, not deleted:** a manifest marks extended cases; developer machines, macOS, arm64 and FreeBSD run core, linux-x64 runs everything daily, and a weekly job recomputes the split and proposes changes for a person to merge.
-- **First step:** the helper and coverage option on `nested_pipeline_outputs_test` and `normalization_test`, as in the pilot, before touching any other driver.
+- **Status:** step 1 is done. `normalization_test` has better data and keeps all 55 of its cases; `nested_pipeline_outputs_test` is the one to prune.
 
 ## Pilot: nested_pipeline_outputs_test
 
@@ -85,6 +85,32 @@ A case is redundant when every element it covers, on all three layers, is also c
 5. **Fault replay before any removal takes effect.** Build the commits just before known fixes (for example the race fix `e98bd3f22` and the `clearUnwrittenOutputData` fix `d79e1fc`) and check that the core suite still fails there. If it doesn’t, the case that caught it goes back to core and gets pinned.
 6. **Platform code.** Coverage is measured on linux-x64 only, so arm64 lowerings and macOS or FreeBSD paths are not measured. Those platforms run the core suite, plus any case that only they exercise, marked by hand.
 
+## Better data, or fewer cases
+
+Which one a test needs depends on what its cases vary.
+
+| Kind of test | What decides its coverage | What to do |
+| --- | --- | --- |
+| Kernels of Unicode data (normalization, xlit) | The text: most branches test for characters of a range in a block | Improve the data first; prune only what is still redundant |
+| Grids of settings (`nested_pipeline_outputs_test`) | Combinations of options on similar data | Prune by set cover, with the safeguards |
+
+`normalization_test` is the evidence. A text generated from the Unicode data (`QA/normalization_data.py`) puts each item in a block of its own, so that inner Ifs are skipped as well as entered.
+
+- **`nfc`, default mode:** two runs on that text and one on `NF-source` reach 4,105 of the 4,344 edges of the Unicode kernels. The 50 earlier cases reached 3,379.
+- **Thin data makes cases look necessary:** in kernels that also ran on rich text, the cases on small texts alone reached only 21 edges on an M3 and 11 on x86-64. In kernels that never did, they reached 1,005 and 926.
+- **Little left to prune:** 6 of the 55 cases add nothing on either machine, and dropping them would save about 10% of the time. All 55 stay.
+
+## Pipeline code is covered by its own tests
+
+No case of an xlit test, or of any other test that isn’t about pipelines, is kept because it reaches a branch of the pipeline compiler or an edge of a pipeline. Every test compiles pipelines of its own, so by that measure almost every case is unique.
+
+This is safe because the pipeline tests already reach almost all of it. Two cases from each of 63 xlit drivers (110 in all) reached 4,043 branch outcomes in the pipeline C++, and the tests below miss 46 of them.
+
+- **The pipeline tests:** `nested_pipeline_outputs_test`, `partition_lag_test`, `provisional_lookahead_test`, `unread_family_call`, `test_repeatingstreamset`, `test_truncatedstreamset`, `test_emptyprogram`, `test_emptystreamset`, `inout_thread_local` and `nesting_tests`, with `normalization_test` for focused pipelines and flushing.
+- **In the report:** `QA/coverage_report.py` shows pipeline code as a layer of its own and leaves it out of what makes a case unique, except with `--pipeline`, for the tests above.
+- **New faults:** when another test finds a fault in the pipeline compiler, the case for it goes to one of the pipeline tests.
+- **Remaining gap:** the 46 are mostly calls made by a pipeline itself and some long lookahead chains. A unit test for each would close most of it.
+
 ## Keeping removed cases and re-running the analysis
 
 No case is deleted. A removed case moves from the core suite to an extended suite that still runs, just less often.
@@ -100,9 +126,9 @@ No case is deleted. A removed case moves from the core suite to an extended suit
 
 Four steps, each usable on its own; the effort figures are estimates of focused work, not measurements.
 
-1. **Measure (1 to 2 days).** `PARABIX_COVERAGE` CMake option, the JIT edge pass behind its variable, `QA/testcase.py`, and the helper in `nested_pipeline_outputs_test` and `normalization_test`. Output: a per-case report, no change to what runs.
-2. **Cover the big drivers (2 to 3 days).** The helper in greptest, proptest and the xlit drivers; C++ kernel tests counted as one case each. Pins written into the case ids.
+1. **Measure (done).** `PARABIX_COVERAGE` CMake option, the JIT edge pass behind its variable, `QA/testcase.py`, the report, and the helper in `nested_pipeline_outputs_test` and `normalization_test`.
+2. **Prune the grid, improve the xlit data (2 to 3 days).** Set cover and pins for `nested_pipeline_outputs_test`, counting pipeline code. The helper in the xlit drivers, greptest and proptest, not counting it, and richer texts where kernels run only on thin ones. C++ kernel tests count as one case each.
 3. **Weekly job and first manifest (2 days).** The `coverage` CI job with the 3-run intersection, the report, the proposed `QA/test-tiers.json`, and fault replay on 3 to 5 known fixes. A person reviews and merges the first manifest.
 4. **Switch the default (half a day).** `ctest` and the macOS, arm64 and FreeBSD jobs run core; linux-x64 runs all daily; the drift check turns on.
 
-**Machine cost (estimate):** the pilot needed about 0.3 s of instrumented run and 1.5 CPU-seconds of reduction per case per pass. For an estimated 3,000 to 6,000 cases across the suite and 3 passes, that is roughly 3 to 5 hours on one 4-core GitHub runner, under the 6-hour job limit and free for a public repository. Splitting the job by driver into a matrix brings it under an hour of wall time. Disk use is transient: 22 MB of raw profile per case, deleted once reduced to a set.
+**Machine cost:** it depends on the kernels, since every case compiles all of its own. A case took 0.3 s in `nested_pipeline_outputs_test`, 7 s on average in the xlit sample, and 34 s in `normalization_test` on 2 cores (14 s on an M3). An estimated 3,000 to 6,000 cases, 3 times each, are therefore well over the 6-hour limit of one GitHub job, and the job has to be split by driver. Disk use is transient: 23 MB of raw profile per case, deleted once reduced to a set.

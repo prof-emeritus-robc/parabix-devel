@@ -82,6 +82,9 @@ def main():
         for n in [["-nested=false"], ["-runtime"]]:
             cases.append((k, n + ["-stages=3", "-stage-kernels=2", "-stage-extra=2", "-thread-num=4"]))
         cases.append((k, ["-runtime", "-stages=3", "-stage-kernels=2", "-stage-extra=2", "-stage-unknown", "-thread-num=4"]))
+        # -EnableCycleCounter adds code to count the cycles of each kernel; the report on stderr
+        # is not checked.
+        cases.append((k, ["-runtime", "-stages=3", "-stage-kernels=2", "-stage-extra=2", "-EnableCycleCounter", "-thread-num=4"]))
         # Deletions in the nested pipeline (FilterByMask), with its input declared GreedyRate(1),
         # Deferred(), or with a fixed-rate input (made Deferred by ProgramBuilder::makeKernel).
         for v in [[], ["-copy=false"], ["-bounded"], ["-managed=false"]]:

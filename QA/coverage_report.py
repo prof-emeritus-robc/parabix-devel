@@ -11,13 +11,22 @@
 #   host    outcomes of the branches of the C++ sources: (file, line, column, true or false)
 #   jit     edges out of the branches of the generated code: (kernel, function, branch, successor)
 #   kernel  the kernels compiled
+#
+# Pipelines are set apart, as the layer
+#   pipeline  the same of the pipeline compiler and driver (the directories kernel/pipeline),
+#             and of the pipelines compiled
+# since every test runs them.  Covering them is for the tests of pipelines (doc/coverage.md):
+# that no other case covers one of its elements is no reason to keep a case of another test.
+# With --pipeline, for the tests of pipelines, these elements are counted with the others.
+#
 # With several runs, a case's elements are those covered in every run; those covered in only
 # some of its runs are unstable.
 #
 # The raw profiles of a case (tens of MB) are reduced to a compressed list of its elements,
 # <hash>.elements.gz, the first time they are read, and deleted unless --keep-raw is given.
 #
-# usage: coverage_report.py --build <PARABIX_COVERAGE build> [-j N] [--tsv <file>] [--keep-raw] <directory>...
+# usage: coverage_report.py --build <PARABIX_COVERAGE build> [-j N] [--tsv <file>] [--keep-raw] [--pipeline]
+#                           <directory>...
 
 import argparse
 import collections
@@ -32,8 +41,10 @@ import subprocess
 import sys
 import tempfile
 
-LAYERS = {'H': 'host', 'J': 'jit', 'K': 'kernel'}
+LAYERS = {'H': 'host', 'J': 'jit', 'K': 'kernel', 'P': 'pipeline'}
 IGNORED_DIRECTORIES = ('third_party/', 'research/')
+# Files of the pipeline compiler and driver, and pipelines (named by a hash).
+PIPELINE_ELEMENT = re.compile(r'H (lib|include)/kernel/pipeline/|[JK] P[0-9a-f]{38}')
 
 
 def cached(build, name):
@@ -54,6 +65,10 @@ def llvm_tool(build, name):
         if r.returncode == 0:
             return r.stdout.decode('utf-8').strip()
     sys.exit('coverage_report.py: no %s for %s' % (name, compiler))
+
+
+def layer(element):
+    return 'P' if PIPELINE_ELEMENT.match(element) else element[0]
 
 
 class Reducer:
@@ -111,12 +126,14 @@ class Reducer:
         raws = glob.glob(glob.escape(stem) + '-*.profraw')
         jit = stem + '.jit'
         elements = set()
-        if len(raws) != 2:
+        if len(raws) < 2:
             return record, None     # not exited normally: a crash or a time-out
-        # The profile of the library, with the counters of all its code, is the larger.
+        # The profile of the library, with the counters of all its code, is the largest.
         raws.sort(key=os.path.getsize)
-        for raw, image in zip(raws, (record['argv'][0], self.library)):
-            self.host_elements(raw, image, elements)
+        self.host_elements(raws[-1], self.library, elements)
+        # A test program has one more, for the testing library: neither is Parabix code.
+        if len(raws) == 2:
+            self.host_elements(raws[0], record['argv'][0], elements)
         # (no file: the tool compiled no kernel, e.g. for an error in its options)
         if os.path.exists(jit):
             raws.append(jit)
@@ -146,6 +163,8 @@ def main():
     parser.add_argument('-j', type=int, default=os.cpu_count(), help='cases to reduce at a time')
     parser.add_argument('--tsv', help='write the table of cases to this file')
     parser.add_argument('--keep-raw', action='store_true', help='keep the raw profiles')
+    parser.add_argument('--pipeline', action='store_true',
+                        help='count the elements of pipelines that no other case covers with the others')
     parser.add_argument('directories', nargs='+', help='$PARABIX_COVERAGE_DIR of each run')
     args = parser.parse_args()
 
@@ -173,31 +192,40 @@ def main():
     cases_of = collections.Counter(e for s in stable.values() for e in s)
     every = set().union(*reached.values()) if reached else set()
 
+    layer_of = {e: layer(e) for e in every}
     rows = []
     for case in runs:
-        count = collections.Counter(e[0] for e in stable[case])
-        only = collections.Counter(e[0] for e in stable[case] if cases_of[e] == 1)
-        seconds = sorted(r['seconds'] for r in records[case])[len(records[case]) // 2]
-        rows.append((case, seconds, records[case][0]['input_size'], records[case][0]['exit_status'],
-                     count['H'], count['J'], count['K'], len(reached[case]) - len(stable[case]),
-                     only['H'], only['J'], only['K']))
-    rows.sort(key=lambda r: (-(r[8] + r[9] + r[10]), r[0]))
-    if args.tsv:
-        with open(args.tsv, 'w', encoding='utf-8') as f:
-            f.write('\t'.join(['case', 'seconds', 'input_size', 'exit_status', 'host', 'jit', 'kernel', 'unstable',
-                               'only_host', 'only_jit', 'only_kernel']) + '\n')
-            for r in rows:
-                f.write('\t'.join(str(v) for v in r) + '\n')
+        count = collections.Counter(layer_of[e] for e in stable[case])
+        only = collections.Counter(layer_of[e] for e in stable[case] if cases_of[e] == 1)
+        rows.append({'case': case,
+                     'seconds': sorted(r['seconds'] for r in records[case])[len(records[case]) // 2],
+                     'input_size': records[case][0]['input_size'],
+                     'exit_status': records[case][0]['exit_status'],
+                     **{name: count[key] for key, name in LAYERS.items()},
+                     'unstable': len(reached[case]) - len(stable[case]),
+                     **{'only_' + name: only[key] for key, name in LAYERS.items()}})
+    counted = ['only_' + name for name in LAYERS.values() if args.pipeline or name != 'pipeline']
 
-    print('%d cases, %d runs, %.1f s a run' % (len(rows), len(args.directories), sum(r[1] for r in rows)))
+    def alone(row):
+        return sum(row[column] for column in counted)
+
+    rows.sort(key=lambda r: (-alone(r), r['case']))
+    if args.tsv and rows:
+        with open(args.tsv, 'w', encoding='utf-8') as f:
+            f.write('\t'.join(rows[0]) + '\n')
+            for r in rows:
+                f.write('\t'.join(str(v) for v in r.values()) + '\n')
+
+    print('%d cases, %d runs, %.1f s a run' % (len(rows), len(args.directories), sum(r['seconds'] for r in rows)))
     print('%-8s %10s %10s' % ('layer', 'covered', 'unstable'))
-    for key, layer in LAYERS.items():
-        covered = sum(1 for e in cases_of if e[0] == key)
-        print('%-8s %10d %10d' % (layer, covered, sum(1 for e in every if e[0] == key) - covered))
-    alone = [r for r in rows if r[8] + r[9] + r[10]]
-    host_alone = sum(1 for r in rows if r[8])
-    print('%d cases cover an element that no other case covers (%d on the host layer)' % (len(alone), host_alone))
-    print('%d cases reach some element in only some of their runs' % sum(1 for r in rows if r[7]))
+    covered = collections.Counter(layer_of[e] for e in cases_of)
+    total = collections.Counter(layer_of.values())
+    for key, name in LAYERS.items():
+        print('%-8s %10d %10d' % (name, covered[key], total[key] - covered[key]))
+    print('%d cases cover an element that no other case covers%s (%d on the host layer)' % (
+        sum(1 for r in rows if alone(r)), '' if args.pipeline else ', apart from those of pipelines',
+        sum(1 for r in rows if r['only_host'])))
+    print('%d cases reach some element in only some of their runs' % sum(1 for r in rows if r['unstable']))
     for problem in problems:
         print('PROBLEM: ' + problem)
     return 1 if problems else 0

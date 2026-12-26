@@ -1704,7 +1704,7 @@ These options choose among implementations of the stream utility kernels.
                                      (default: true)
   --filter-elem-table              - FilterByMask of a stream of 8 or 16-bit elements: compress 8
                                      elements at a time, by a shuffle from a table indexed by a byte
-                                     of the mask (default: with 256-bit blocks)
+                                     of the mask (default: on NEON, and with 256-bit blocks on x86)
   --filter-join=<value>            - FilterByMask of bit streams: how the selected bits of the
                                      fields are joined (default: words with blocks of up to 256
                                      bits, otherwise vector)

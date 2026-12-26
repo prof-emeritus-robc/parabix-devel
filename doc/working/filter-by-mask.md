@@ -261,11 +261,9 @@ Cycles per 512 positions on UTF-8 masks (Greek), with the vector join and with w
 
 `QA/filter_by_mask_perf.py --widths 8,16,32,64` times one stream of elements of each width. The main use is i8. Times are for 512 positions; UTF-8 is Greek, and lines are with 1 in 10 kept.
 
-- **`-filter-elem-table`** takes 8 elements at a time. A byte of the mask selects a shuffle (`pshufb`, `tbl`) from a table, and the output positions for a 64-bit word of the mask are computed at once, by a multiplication, so that no group waits for the one before. For 8 and 16-bit elements. On AVX2, i8 goes from about 1,040 to 115 cycles on UTF-8 and from 144 to 89 on lines, and i16 from 1,270 to 150 and from 131 to 79. It adds at most 13 cycles on any mask. It is the default with 256-bit blocks. With 512-bit blocks one instruction compresses a pack, and the table is slower by about 40 cycles. On NEON it gives correct output (under emulation), but is not timed yet.
+- **`-filter-elem-table`** takes 8 elements at a time. A byte of the mask selects a shuffle (`pshufb`, `tbl`) from a table, and the output positions for a 64-bit word of the mask are computed at once, by a multiplication, so that no group waits for the one before. For 8 and 16-bit elements. On AVX2, i8 goes from about 1,040 to 115 cycles on UTF-8 and from 144 to 89 on lines, and i16 from 1,270 to 150 and from 131 to 79. It adds at most 13 cycles on any mask. On the M3, i8 goes from 1.43 to 0.50 ticks on UTF-8 and from 0.63 to 0.35 on lines, and i16 from 1.50 to 0.65 and from 0.62 to 0.38; it adds at most 0.02 on any mask, and is faster than the kernel without any test of the mask (`--ElemFilter=0`) on all of them. It is the default on NEON, and with 256-bit blocks on x86. With 512-bit blocks one instruction compresses a pack, and the table is slower by about 40 cycles.
 - **`-filter-elem-copy`** (default) copies the elements of a block of all 1s without compression. On the M3 it adds at most 0.04 ticks for i8 and saves 1.0 on nearly full masks (1.29 to 0.31 for errors). On AVX-512 it makes no difference.
 - **`-filter-elem-small-packs`** (default) lets `ElemFilterKernel` take elements of which a pack has fewer than 8: i64 on AVX2, i32 and i64 on NEON. Until now they went to `ByteFilterByMaskKernel`, which does not skip the parts of the mask with no 1s. On the M3, with the copy of blocks, lines go from 2.32 to 0.68 ticks for i32 and from 4.41 to 0.85 for i64. For i32 it adds up to 0.2 on masks with short runs; for i64 it adds nothing.
-
-On the M3 the kernel without any test of the mask (`--ElemFilter=0`) is still faster for i8 on UTF-8, 1.08 against 1.33 ticks, and slower on sparse masks. The table should settle this.
 
 Several streams of elements still take `ByteFilterByMaskKernel`.
 
@@ -497,7 +495,6 @@ Done: steps 1 to 8, and of step 9 the stride of one block, the benchmark script 
 8. **Add stateless filtering**: `-filter-state=output` and `=parallel`.
 9. **Finish**, when every platform is measured:
    - run the benchmark on a quiet AVX-512 machine and on an AVX2 machine, with `--threads` up to the number of performance cores (done on an Apple M3, which has 4);
-   - time the table for 8 and 16-bit elements on the M3: `--widths 8,16 --modes 'current,by packs,copy blocks,table'`;
    - find why 4 threads are often slower than 2 on the M3;
    - extraction is now the larger part of the general path: see whether it can be made faster, on NEON above all;
    - replace the options by one;

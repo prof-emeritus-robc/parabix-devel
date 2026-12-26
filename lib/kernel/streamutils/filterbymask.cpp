@@ -114,7 +114,7 @@ static cl::opt<bool> ElemCopyOption("filter-elem-copy", cl::Hidden, cl::init(tru
 static cl::opt<bool> ElemSmallPacksOption("filter-elem-small-packs", cl::Hidden, cl::init(true),
     cl::desc("FilterByMask of a stream of elements of which a pack has fewer than 8 (64 bits on AVX2, 32 and 64 bits on NEON): by ElemFilterKernel, which skips the parts of the mask with no 1s (default: true)"), cl::cat(codegen::StreamKernelOptions));
 static cl::opt<bool> ElemTableOption("filter-elem-table", cl::Hidden, cl::init(false),
-    cl::desc("FilterByMask of a stream of 8 or 16-bit elements: compress 8 elements at a time, by a shuffle from a table indexed by a byte of the mask (default: with 256-bit blocks)"), cl::cat(codegen::StreamKernelOptions));
+    cl::desc("FilterByMask of a stream of 8 or 16-bit elements: compress 8 elements at a time, by a shuffle from a table indexed by a byte of the mask (default: on NEON, and with 256-bit blocks on x86)"), cl::cat(codegen::StreamKernelOptions));
 static cl::opt<bool> RunFilterBytes("filter-bytes-by-runs", cl::Hidden, cl::init(false),
     cl::desc("FilterByMask of a byte stream by RunFilterKernel, which copies whole runs of bytes"), cl::cat(codegen::StreamKernelOptions));
 
@@ -149,8 +149,13 @@ static void filterElementsByMask(PipelineBuilder & P, StreamSet * mask, StreamSe
     // ElemFilterKernel is for a single stream (the packs that it writes at any item position
     // would cross into another stream's block).  It takes a byte of the mask at least at a time.
     const auto elemsPerPack = P.getTypeSystem().getBitBlockWidth() / source->getFieldWidth();
+#ifdef PARABIX_ARM_TARGET
+    const bool tableByDefault = true;
+#else
     // (With 512-bit blocks one instruction compresses a pack.)
-    const bool useTable = (ElemTableOption.getNumOccurrences() > 0) ? ElemTableOption : (P.getTypeSystem().getBitBlockWidth() == 256);
+    const bool tableByDefault = (P.getTypeSystem().getBitBlockWidth() == 256);
+#endif
+    const bool useTable = (ElemTableOption.getNumOccurrences() > 0) ? ElemTableOption : tableByDefault;
     if (RunFilterBytes && (source->getNumElements() == 1) && (source->getFieldWidth() == 8)) {
         RunFilter(P, mask, source, output);
     } else if (ElemFilter && useTable && (source->getNumElements() == 1) && (source->getFieldWidth() <= 16)) {

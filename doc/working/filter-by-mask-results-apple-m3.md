@@ -724,3 +724,58 @@ Written on 2026-12-26 at `d14103558`, with `--size 2000000 --widths 8,16,32,64`.
 | copy blocks | -0.01 | +0.04 (1 in 100 kept) | -0.11 (strings, 1 in 400 deleted) |
 | small packs | -1.71 | -0.75 (random, half 1s) | -4.04 (lines, 1 in 100 kept) |
 | small packs+copy | -1.96 | -0.73 (random, half 1s) | -4.04 (lines, 1 in 100 kept) |
+
+## Elements of 8 and 16 bits by a table
+
+Written on 2026-12-26 at `9ab70b890`, with `--size 2000000 --widths 8,16`.  "table" also copies blocks
+of all 1s.  The reference took 2.55 to 2.58 in every row, so the machine was steady.
+
+### NEON, i8, with the table: timer ticks per 512 positions
+
+| Mask | current | by packs | copy blocks | table | reference |
+|---|---|---|---|---|---|
+| random, half 1s | 1.46 | 1.16 | 1.47 | 0.52 | 2.56 |
+| 1 in 3 kept | 1.42 | 1.13 | 1.42 | 0.50 | 2.56 |
+| runs, mean 8 | 1.88 | 1.15 | 1.91 | 0.51 | 2.57 |
+| runs, mean 32 | 1.74 | 1.14 | 1.73 | 0.51 | 2.57 |
+| runs, mean 128 | 1.51 | 1.14 | 1.41 | 0.65 | 2.56 |
+| runs, mean 512 | 1.15 | 1.16 | 0.67 | 0.41 | 2.57 |
+| runs, mean 4096 | 0.78 | 1.17 | 0.22 | 0.18 | 2.55 |
+| 1 in 100 deleted | 1.54 | 1.22 | 1.50 | 0.70 | 2.57 |
+| 1 in 1000 deleted | 1.56 | 1.22 | 0.51 | 0.37 | 2.56 |
+| 1 in 10000 deleted | 1.51 | 1.16 | 0.35 | 0.34 | 2.56 |
+| 1 in 100 kept | 0.90 | 1.13 | 0.92 | 0.59 | 2.57 |
+| 1 in 1000 kept | 0.17 | 1.03 | 0.18 | 0.18 | 2.56 |
+| lines, 1 in 10 kept | 0.63 | 1.16 | 0.61 | 0.35 | 2.58 |
+| UTF-8, French | 1.51 | 1.22 | 1.54 | 0.57 | 2.56 |
+| UTF-8, Greek | 1.43 | 1.14 | 1.44 | 0.50 | 2.56 |
+| UTF-8, Chinese | 1.42 | 1.13 | 1.43 | 0.51 | 2.56 |
+| errors, 3 in all | 1.42 | 1.13 | 0.33 | 0.32 | 2.57 |
+| lines, 1 in 100 kept | 0.12 | 1.11 | 0.13 | 0.10 | 2.56 |
+| strings, 1 in 40 deleted | 1.54 | 1.20 | 1.53 | 0.57 | 2.56 |
+| strings, 1 in 400 deleted | 1.51 | 1.21 | 0.84 | 0.52 | 2.57 |
+
+### NEON, i16, with the table: timer ticks per 512 positions
+
+| Mask | current | by packs | copy blocks | table | reference |
+|---|---|---|---|---|---|
+| random, half 1s | 1.56 | 0.89 | 1.57 | 0.64 | 2.57 |
+| 1 in 3 kept | 1.44 | 0.78 | 1.45 | 0.57 | 2.56 |
+| runs, mean 8 | 1.87 | 0.89 | 1.86 | 0.66 | 2.56 |
+| runs, mean 32 | 1.73 | 0.88 | 1.71 | 0.65 | 2.56 |
+| runs, mean 128 | 1.56 | 0.89 | 1.50 | 0.80 | 2.56 |
+| runs, mean 512 | 1.19 | 0.96 | 0.81 | 0.59 | 2.57 |
+| runs, mean 4096 | 0.76 | 0.93 | 0.43 | 0.40 | 2.57 |
+| 1 in 100 deleted | 1.36 | 0.90 | 1.40 | 0.77 | 2.57 |
+| 1 in 1000 deleted | 1.49 | 0.94 | 0.71 | 0.68 | 2.56 |
+| 1 in 10000 deleted | 1.25 | 0.89 | 0.65 | 0.63 | 2.56 |
+| 1 in 100 kept | 0.89 | 0.76 | 0.90 | 0.62 | 2.56 |
+| 1 in 1000 kept | 0.17 | 0.72 | 0.17 | 0.19 | 2.56 |
+| lines, 1 in 10 kept | 0.62 | 0.79 | 0.61 | 0.38 | 2.56 |
+| UTF-8, French | 1.48 | 0.88 | 1.45 | 0.72 | 2.56 |
+| UTF-8, Greek | 1.50 | 0.88 | 1.53 | 0.65 | 2.56 |
+| UTF-8, Chinese | 1.43 | 0.79 | 1.43 | 0.57 | 2.56 |
+| errors, 3 in all | 1.20 | 0.86 | 0.62 | 0.62 | 2.57 |
+| lines, 1 in 100 kept | 0.12 | 0.74 | 0.13 | 0.10 | 2.56 |
+| strings, 1 in 40 deleted | 1.46 | 0.88 | 1.44 | 0.72 | 2.56 |
+| strings, 1 in 400 deleted | 1.39 | 0.92 | 0.93 | 0.72 | 2.56 |

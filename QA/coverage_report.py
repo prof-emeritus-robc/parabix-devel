@@ -27,23 +27,33 @@ import gzip
 import json
 import os
 import re
+import shutil
 import subprocess
 import sys
 import tempfile
 
 LAYERS = {'H': 'host', 'J': 'jit', 'K': 'kernel'}
-IGNORED_FILES = r'(^|/)(third_party|research)/|^/usr/'
+IGNORED_DIRECTORIES = ('third_party/', 'research/')
+
+
+def cached(build, name):
+    """A variable of the build's CMakeCache.txt."""
+    with open(os.path.join(build, 'CMakeCache.txt'), encoding='utf-8') as f:
+        return re.search('^%s:\\w+=(.*)$' % name, f.read(), re.M).group(1)
 
 
 def llvm_tool(build, name):
-    """The LLVM tool beside the compiler of the build: the profile format is that of its version."""
-    with open(os.path.join(build, 'CMakeCache.txt'), encoding='utf-8') as f:
-        compiler = re.search(r'^CMAKE_CXX_COMPILER:\w+=(.*)$', f.read(), re.M).group(1)
+    """The LLVM tool that comes with the compiler of the build, whose profile format it reads."""
+    compiler = cached(build, 'CMAKE_CXX_COMPILER')
     for path in (os.path.join(os.path.dirname(os.path.realpath(compiler)), name),
                  compiler.replace('clang++', name)):
-        if os.path.exists(path):
+        if path != compiler and os.path.exists(path):
             return path
-    sys.exit('coverage_report.py: no %s beside %s' % (name, compiler))
+    if shutil.which('xcrun'):   # Apple's compiler, run by way of /usr/bin/c++
+        r = subprocess.run(['xcrun', '-f', name], stdout=subprocess.PIPE, stderr=subprocess.DEVNULL)
+        if r.returncode == 0:
+            return r.stdout.decode('utf-8').strip()
+    sys.exit('coverage_report.py: no %s for %s' % (name, compiler))
 
 
 class Reducer:
@@ -52,36 +62,17 @@ class Reducer:
         self.keep_raw = keep_raw
         self.profdata = llvm_tool(build, 'llvm-profdata')
         self.cov = llvm_tool(build, 'llvm-cov')
-        self.readelf = llvm_tool(build, 'llvm-readelf')
-        self.build_ids = {}     # image: its build ID
-        self.source = self.source_dir()
-        for library in glob.glob(os.path.join(self.build, 'lib*', 'libparabix.so')):
-            self.build_id(library)
-
-    def source_dir(self):
-        with open(os.path.join(self.build, 'CMakeCache.txt'), encoding='utf-8') as f:
-            return re.search(r'^CMAKE_HOME_DIRECTORY:\w+=(.*)$', f.read(), re.M).group(1) + '/'
+        self.source = cached(build, 'CMAKE_HOME_DIRECTORY')
+        libraries = [p for ext in ('.so', '.dylib') for p in glob.glob(os.path.join(self.build, 'lib*', 'libparabix' + ext))]
+        if len(libraries) != 1:
+            sys.exit('coverage_report.py: no libparabix in %s: not a PARABIX_COVERAGE build?' % build)
+        self.library = libraries[0]
 
     def output(self, *cmd):
         r = subprocess.run(cmd, stdout=subprocess.PIPE, stderr=subprocess.PIPE)
         if r.returncode != 0:
             raise RuntimeError('%s failed: %s' % (os.path.basename(cmd[0]), r.stderr.decode('utf-8', 'replace').strip()))
         return r.stdout.decode('utf-8', 'replace'), r.stderr.decode('utf-8', 'replace')
-
-    def build_id(self, image):
-        if image not in self.build_ids:
-            m = re.search(r'Build ID: ([0-9a-f]+)', self.output(self.readelf, '-n', image)[0])
-            self.build_ids[image] = m.group(1) if m else None
-        return self.build_ids[image]
-
-    def image_of(self, raw, tool):
-        """The image that wrote a raw profile, or None if it is not the tool or the library."""
-        self.build_id(tool)
-        ids = re.findall(r'^\s*([0-9a-f]{16,})\s*$', self.output(self.profdata, 'show', '--binary-ids', raw)[0], re.M)
-        for image, build_id in list(self.build_ids.items()):
-            if build_id in ids:
-                return image
-        return None
 
     def host_elements(self, raw, image, elements):
         # Each image is read with its own profile alone: an inline function compiled into both
@@ -90,16 +81,20 @@ class Reducer:
             merged = os.path.join(tmp, 'profdata')
             self.output(self.profdata, 'merge', '-sparse', raw, '-o', merged)
             text, warnings = self.output(self.cov, 'export', '-format=text', '-skip-functions', '-skip-expansions',
-                                         '-ignore-filename-regex=' + IGNORED_FILES, '-instr-profile=' + merged, image)
+                                         '-instr-profile=' + merged, image)
         if 'mismatched' in warnings:
             print('coverage_report.py: %s: %s' % (image, warnings.strip()), file=sys.stderr)
         for data in json.loads(text)['data']:
             for source in data['files']:
                 name = source['filename']
-                if name.startswith(self.source):
-                    name = name[len(self.source):]
-                elif name.startswith(self.build + '/'):
-                    name = name[len(self.build) + 1:]
+                for directory in (self.build, self.source):     # (either may be in the other)
+                    if name.startswith(directory + '/'):
+                        name = name[len(directory) + 1:]
+                        break
+                else:
+                    continue    # a header of the system, LLVM or Boost
+                if name.startswith(IGNORED_DIRECTORIES):
+                    continue
                 for b in source.get('branches', []):
                     for count, outcome in ((b[4], 'T'), (b[5], 'F')):
                         if count:
@@ -116,14 +111,12 @@ class Reducer:
         raws = glob.glob(glob.escape(stem) + '-*.profraw')
         jit = stem + '.jit'
         elements = set()
-        found = 0
-        for raw in raws:
-            image = self.image_of(raw, record['argv'][0])
-            if image:
-                found += 1
-                self.host_elements(raw, image, elements)
-        if found < 2:
+        if len(raws) != 2:
             return record, None     # not exited normally: a crash or a time-out
+        # The profile of the library, with the counters of all its code, is the larger.
+        raws.sort(key=os.path.getsize)
+        for raw, image in zip(raws, (record['argv'][0], self.library)):
+            self.host_elements(raw, image, elements)
         # (no file: the tool compiled no kernel, e.g. for an error in its options)
         if os.path.exists(jit):
             raws.append(jit)

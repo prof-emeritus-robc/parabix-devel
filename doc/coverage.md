@@ -16,6 +16,9 @@ done
 python3 QA/coverage_report.py --build build-cov --tsv cases.tsv /tmp/coverage/1 /tmp/coverage/2 /tmp/coverage/3
 ```
 
+`QA/normalization_coverage.sh` does all of this for `normalization_test`, on macOS (with
+Homebrew's LLVM) or Linux, and packs the results.
+
 `PARABIX_COVERAGE` needs Clang and its profile runtime (`libclang-rt-18-dev` on Ubuntu),
 and makes `ARTIFACT_MODE` Single.
 

@@ -129,5 +129,29 @@ with tempfile.TemporaryDirectory() as tmp:
                             failures += 1
                             print('FAIL (exit %d): mask %s: %s' % (r.returncode, name, ' '.join(cmd)))
                             print(r.stderr.decode(errors='replace')[:500])
+        # One stream of bytes or wider elements, one for each position.
+        for width in (8, 16, 32, 64):
+            size = width // 8
+            elements_file = os.path.join(tmp, 'elements')
+            elements = data[:SIZE * size] if size == 1 else bytes(rng.randrange(256) for _ in range(SIZE * size))
+            with open(elements_file, 'wb') as f:
+                f.write(elements)
+            expected_elements = b''.join(elements[i * size:(i + 1) * size] for i in range(SIZE) if bits[i])
+            for features in feature_sets:
+                if width == 8 and '-bmi2' in features and '-avx512vbmi2' in features:  # (see above)
+                    continue
+                for mode in ([], ['--ElemFilter=0'], ['--filter-elem-copy'], ['--filter-elem-small-packs'],
+                             ['--filter-elem-small-packs', '--filter-elem-copy', '-segment-size=1']):
+                    cmd = [program, 'bytes', elements_file, mask_file, '-width=%d' % width, '--enable-object-cache=0'] + mode
+                    if features and features[0].startswith('--'):
+                        cmd += features
+                    elif features:
+                        cmd.append('--cpu-features=' + ','.join(features))
+                    r = subprocess.run(cmd, stdout=subprocess.PIPE, stderr=subprocess.PIPE)
+                    runs += 1
+                    if r.returncode != 0 or r.stdout != expected_elements:
+                        failures += 1
+                        print('FAIL (exit %d): mask %s: %s' % (r.returncode, name, ' '.join(cmd)))
+                        print(r.stderr.decode(errors='replace')[:500])
 print('%d runs, %d failures' % (runs, failures))
 sys.exit(1 if failures else 0)

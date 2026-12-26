@@ -85,6 +85,10 @@ static BitFilterModes bitFilterModes() {
 
 static cl::opt<bool> ElemFilter("ElemFilter", cl::desc("Use ElemFilter in place of byte filter by mask"), cl::init(true), cl::cat(codegen::StreamKernelOptions));
 
+static cl::opt<bool> ElemCopyOption("filter-elem-copy", cl::Hidden, cl::init(false),
+    cl::desc("FilterByMask of a stream of bytes or wider elements: copy the elements of a block of the mask of all ones, without compression"), cl::cat(codegen::StreamKernelOptions));
+static cl::opt<bool> ElemSmallPacksOption("filter-elem-small-packs", cl::Hidden, cl::init(false),
+    cl::desc("FilterByMask of a stream of elements of which a pack has fewer than 8 (64 bits on AVX2, 32 and 64 bits on NEON): by ElemFilterKernel, which skips the parts of the mask with no 1s"), cl::cat(codegen::StreamKernelOptions));
 static cl::opt<bool> RunFilterBytes("filter-bytes-by-runs", cl::Hidden, cl::init(false),
     cl::desc("FilterByMask of a byte stream by RunFilterKernel, which copies whole runs of bytes"), cl::cat(codegen::StreamKernelOptions));
 
@@ -106,11 +110,11 @@ private:
 // FilterByMask of streams of bytes or wider elements: the streams of source from streamOffset on.
 static void filterElementsByMask(PipelineBuilder & P, StreamSet * mask, StreamSet * source, StreamSet * output, unsigned streamOffset) {
     // ElemFilterKernel is for a single stream (the packs that it writes at any item position
-    // would cross into another stream's block), and needs at least a byte of mask for each pack.
+    // would cross into another stream's block).  It takes a byte of the mask at least at a time.
     const auto elemsPerPack = P.getTypeSystem().getBitBlockWidth() / source->getFieldWidth();
     if (RunFilterBytes && (source->getNumElements() == 1) && (source->getFieldWidth() == 8)) {
         RunFilter(P, mask, source, output);
-    } else if (ElemFilter && (source->getNumElements() == 1) && (elemsPerPack >= 8)) {
+    } else if (ElemFilter && (source->getNumElements() == 1) && (elemsPerPack >= 8 || ElemSmallPacksOption)) {
         P.CreateKernelCall<ElemFilterKernel>(mask, source, output);
     } else {
         Scalar * offset = nullptr;
@@ -219,6 +223,7 @@ ElemFilterKernel::ElemFilterKernel(LLVMTypeSystemInterface & ts,
                         raw_string_ostream nm(tmp);
                         nm << "elemFilter";
                         nm << '_' << source->getFieldWidth();
+                        if (ElemCopyOption) nm << "_copy";
                         nm.flush();
                         return tmp;
                     }(),
@@ -229,10 +234,13 @@ ElemFilterKernel::ElemFilterKernel(LLVMTypeSystemInterface & ts,
 
 }
 void ElemFilterKernel::generateMultiBlockLogic(KernelBuilder & b, llvm::Value * const numOfStrides) {
-    const unsigned maskWidth = b.getBitBlockWidth()/mElemWidth;
+    // The mask is taken in units: of a pack, or of a byte for packs of fewer than 8 elements.
+    const unsigned packWidth = b.getBitBlockWidth()/mElemWidth;
+    const unsigned maskWidth = std::max(packWidth, 8U);
+    const unsigned packsPerUnit = maskWidth / packWidth;
     IntegerType * const sizeTy = b.getSizeTy();
     IntegerType * const maskTy = b.getIntNTy(maskWidth);
-    IntegerType * const metaMaskTy = b.getIntNTy(mElemWidth);
+    IntegerType * const metaMaskTy = b.getIntNTy(b.getBitBlockWidth() / maskWidth);
     Type * const elemVecTy = b.fwVectorType(mElemWidth);
 
     Constant * const ZERO = b.getSize(0);
@@ -272,25 +280,56 @@ void ElemFilterKernel::generateMultiBlockLogic(KernelBuilder & b, llvm::Value * 
     Value * const maskBasePtr = b.getInputStreamBlockPtr("mask", ZERO, blockNoPhi);
     Value * const sourcePackPtr = b.getInputStreamBlockPtr("source", ZERO, blockNoPhi);
 
-    b.CreateCondBr(b.CreateIsNull(metaMask), packsDone, scanPackLoop);
+    BasicBlock * someSelected = blockAtATimeLoop;
+    BasicBlock * copyDone = nullptr;
+    Value * copiedOutputPos = nullptr;
+    if (ElemCopyOption) {
+        // Nothing to delete: the packs of the block, to any item position.
+        someSelected = b.CreateBasicBlock("someSelected", scanPackLoop);
+        BasicBlock * const copyLoop = b.CreateBasicBlock("copyLoop", packsDone);
+        b.CreateCondBr(b.CreateIsNull(metaMask), packsDone, someSelected);
+        b.SetInsertPoint(someSelected);
+        b.CreateCondBr(b.bitblock_any(b.simd_not(maskVector)), scanPackLoop, copyLoop);
+        b.SetInsertPoint(copyLoop);
+        constexpr unsigned PACKS = 8;
+        PHINode * const packPhi = b.CreatePHI(sizeTy, 2);
+        packPhi->addIncoming(ZERO, someSelected);
+        Value * const copyPtr = b.getRawOutputPointer("filtered", blockOutputPosPhi);
+        for (unsigned i = 0; i < PACKS; i++) {
+            Value * const pack = b.CreateAdd(packPhi, b.getSize(i));
+            Value * const elems = b.CreateLoad(elemVecTy, b.CreateGEP(elemVecTy, sourcePackPtr, pack));
+            b.CreateAlignedStore(elems, b.CreateGEP(elemVecTy, copyPtr, pack), 1);
+        }
+        Value * const nextPack = b.CreateAdd(packPhi, b.getSize(PACKS));
+        packPhi->addIncoming(nextPack, copyLoop);
+        copiedOutputPos = b.CreateAdd(blockOutputPosPhi, b.getSize(b.getBitBlockWidth()));
+        copyDone = copyLoop;
+        b.CreateCondBr(b.CreateICmpNE(nextPack, b.getSize(mElemWidth)), copyLoop, packsDone);
+    } else {
+        b.CreateCondBr(b.CreateIsNull(metaMask), packsDone, scanPackLoop);
+    }
 
     b.SetInsertPoint(scanPackLoop);
     PHINode * const metaMaskPhi = b.CreatePHI(metaMaskTy, 2);
-    metaMaskPhi->addIncoming(metaMask, blockAtATimeLoop);
+    metaMaskPhi->addIncoming(metaMask, someSelected);
     PHINode * const outputPosPhi = b.CreatePHI(b.getSizeTy(), 2);
-    outputPosPhi->addIncoming(blockOutputPosPhi, blockAtATimeLoop);
+    outputPosPhi->addIncoming(blockOutputPosPhi, someSelected);
 
     Value * const nextNonEmptyMaskNo = b.CreateZExtOrTrunc(b.CreateCountForwardZeroes(metaMaskPhi), sizeTy);
     Value * const mask = b.CreateLoad(maskTy, b.CreateGEP(maskTy, maskBasePtr, nextNonEmptyMaskNo));
-    Value * const maskPopCount = b.CreateZExtOrTrunc(b.CreatePopcount(mask), sizeTy);
-
-    Value * const sourcePtr = b.CreateGEP(elemVecTy, sourcePackPtr, nextNonEmptyMaskNo);
-    Value * const newPack = b.CreateLoad(elemVecTy, sourcePtr);
-    Value * const compressed = b.mvmd_compress(mElemWidth, newPack, mask);
-    Value * const toStorePtr = b.getRawOutputPointer("filtered", outputPosPhi);
-    b.CreateAlignedStore(compressed, toStorePtr, 1);
-
-    Value * newOutputPos = b.CreateAdd(outputPosPhi, maskPopCount);
+    Value * newOutputPos = outputPosPhi;
+    for (unsigned i = 0; i < packsPerUnit; i++) {
+        Value * packMask = mask;
+        Value * packNo = nextNonEmptyMaskNo;
+        if (packsPerUnit > 1) {
+            packMask = b.CreateTrunc(b.CreateLShr(mask, ConstantInt::get(maskTy, i * packWidth)), b.getIntNTy(packWidth));
+            packNo = b.CreateAdd(b.CreateMul(nextNonEmptyMaskNo, b.getSize(packsPerUnit)), b.getSize(i));
+        }
+        Value * const newPack = b.CreateLoad(elemVecTy, b.CreateGEP(elemVecTy, sourcePackPtr, packNo));
+        Value * const compressed = b.mvmd_compress(mElemWidth, newPack, packMask);
+        b.CreateAlignedStore(compressed, b.getRawOutputPointer("filtered", newOutputPos), 1);
+        newOutputPos = b.CreateAdd(newOutputPos, b.CreateZExtOrTrunc(b.CreatePopcount(packMask), sizeTy));
+    }
 
     Value * const nextMetaMask = b.CreateResetLowestBit(metaMaskPhi, "nextMetaMask");
     metaMaskPhi->addIncoming(nextMetaMask, scanPackLoop);
@@ -301,6 +340,7 @@ void ElemFilterKernel::generateMultiBlockLogic(KernelBuilder & b, llvm::Value * 
     PHINode * const loopEndOutputPosPhi = b.CreatePHI(sizeTy, 2);
     loopEndOutputPosPhi->addIncoming(blockOutputPosPhi, blockAtATimeLoop);
     loopEndOutputPosPhi->addIncoming(newOutputPos, scanPackLoop);
+    if (copyDone) loopEndOutputPosPhi->addIncoming(copiedOutputPos, copyDone);
 
     BasicBlock * const elemFilterFinal = b.GetInsertBlock();
     blockNoPhi->addIncoming(nextBlock, elemFilterFinal);

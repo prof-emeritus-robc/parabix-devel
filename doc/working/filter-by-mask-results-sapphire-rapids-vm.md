@@ -680,3 +680,235 @@ kernel timed together.
 | 1 in 100 kept | 821 | 814 | 844 | 771 | 795 | 783 | 786 | 822 |
 | 1 in 1000 kept | 243 | 214 | 234 | 84 | 87 | 90 | 83 | 83 |
 | lines, 1 in 10 kept | 368 | 362 | 368 | 131 | 129 | 139 | 132 | 137 |
+
+# One stream of elements of 8 to 64 bits
+
+Written on 2026-12-26 with `--size 1000000 --repeat 7 --widths 8,16,32,64`, before
+`-filter-elem-small-packs`, whose table follows.  The reference varied from 173 to 221, so small differences mean nothing.
+
+## AVX-512, i8: cycles per 512 positions
+
+| Mask | current | current (again) | by packs | copy blocks | by runs | reference |
+|---|---|---|---|---|---|---|
+| random, half 1s | 110 | 94 | 95 | 99 | 3818 | 197 |
+| 1 in 3 kept | 70 | 68 | 68 | 73 | 2676 | 199 |
+| runs, mean 8 | 87 | 81 | 76 | 74 | 1356 | 221 |
+| runs, mean 32 | 80 | 82 | 80 | 88 | 508 | 195 |
+| runs, mean 128 | 79 | 73 | 67 | 79 | 171 | 187 |
+| runs, mean 512 | 69 | 68 | 64 | 74 | 95 | 174 |
+| runs, mean 4096 | 60 | 57 | 62 | 55 | 78 | 199 |
+| 1 in 100 deleted | 94 | 94 | 92 | 93 | 275 | 183 |
+| 1 in 1000 deleted | 91 | 93 | 85 | 88 | 98 | 184 |
+| 1 in 10000 deleted | 94 | 94 | 91 | 87 | 101 | 180 |
+| 1 in 100 kept | 69 | 72 | 59 | 79 | 200 | 191 |
+| 1 in 1000 kept | 38 | 38 | 39 | 38 | 47 | 203 |
+| lines, 1 in 10 kept | 65 | 68 | 58 | 68 | 87 | 202 |
+
+## AVX-512, i16: cycles per 512 positions
+
+| Mask | current | current (again) | by packs | copy blocks | reference |
+|---|---|---|---|---|---|
+| random, half 1s | 126 | 128 | 128 | 123 | 189 |
+| 1 in 3 kept | 114 | 113 | 117 | 108 | 173 |
+| runs, mean 8 | 136 | 119 | 127 | 126 | 196 |
+| runs, mean 32 | 103 | 96 | 108 | 112 | 211 |
+| runs, mean 128 | 111 | 102 | 115 | 109 | 189 |
+| runs, mean 512 | 93 | 87 | 101 | 89 | 191 |
+| runs, mean 4096 | 85 | 81 | 105 | 86 | 192 |
+| 1 in 100 deleted | 114 | 128 | 124 | 116 | 200 |
+| 1 in 1000 deleted | 114 | 112 | 110 | 115 | 183 |
+| 1 in 10000 deleted | 113 | 115 | 111 | 123 | 175 |
+| 1 in 100 kept | 51 | 50 | 54 | 52 | 193 |
+| 1 in 1000 kept | 32 | 31 | 49 | 31 | 187 |
+| lines, 1 in 10 kept | 49 | 47 | 55 | 48 | 197 |
+
+## AVX-512, i32: cycles per 512 positions
+
+| Mask | current | current (again) | by packs | copy blocks | reference |
+|---|---|---|---|---|---|
+| random, half 1s | 214 | 213 | 235 | 203 | 199 |
+| 1 in 3 kept | 153 | 145 | 170 | 154 | 188 |
+| runs, mean 8 | 211 | 218 | 216 | 200 | 182 |
+| runs, mean 32 | 161 | 152 | 177 | 150 | 195 |
+| runs, mean 128 | 152 | 172 | 188 | 155 | 195 |
+| runs, mean 512 | 137 | 139 | 170 | 157 | 183 |
+| runs, mean 4096 | 129 | 133 | 176 | 138 | 191 |
+| 1 in 100 deleted | 205 | 200 | 186 | 189 | 190 |
+| 1 in 1000 deleted | 204 | 211 | 202 | 201 | 191 |
+| 1 in 10000 deleted | 196 | 205 | 202 | 197 | 188 |
+| 1 in 100 kept | 51 | 52 | 101 | 60 | 178 |
+| 1 in 1000 kept | 31 | 29 | 92 | 30 | 195 |
+| lines, 1 in 10 kept | 58 | 55 | 104 | 52 | 186 |
+
+## AVX-512, i64: cycles per 512 positions
+
+| Mask | current | current (again) | by packs | copy blocks | reference |
+|---|---|---|---|---|---|
+| random, half 1s | 392 | 380 | 379 | 381 | 192 |
+| 1 in 3 kept | 276 | 303 | 302 | 295 | 197 |
+| runs, mean 8 | 335 | 319 | 390 | 348 | 178 |
+| runs, mean 32 | 255 | 240 | 320 | 242 | 194 |
+| runs, mean 128 | 306 | 280 | 348 | 285 | 185 |
+| runs, mean 512 | 266 | 265 | 328 | 269 | 194 |
+| runs, mean 4096 | 237 | 227 | 354 | 255 | 190 |
+| 1 in 100 deleted | 386 | 359 | 385 | 358 | 177 |
+| 1 in 1000 deleted | 369 | 383 | 375 | 361 | 203 |
+| 1 in 10000 deleted | 371 | 369 | 384 | 359 | 196 |
+| 1 in 100 kept | 74 | 72 | 197 | 84 | 193 |
+| 1 in 1000 kept | 41 | 40 | 180 | 40 | 189 |
+| lines, 1 in 10 kept | 78 | 79 | 200 | 84 | 201 |
+
+## AVX2, i8: cycles per 512 positions
+
+| Mask | current | current (again) | by packs | copy blocks | by runs | reference |
+|---|---|---|---|---|---|---|
+| random, half 1s | 1052 | 1123 | 1069 | 1080 | 3901 | 190 |
+| 1 in 3 kept | 1086 | 1074 | 1053 | 1125 | 2524 | 196 |
+| runs, mean 8 | 1054 | 1080 | 1087 | 1055 | 1364 | 193 |
+| runs, mean 32 | 787 | 854 | 913 | 840 | 509 | 205 |
+| runs, mean 128 | 383 | 358 | 679 | 344 | 185 | 194 |
+| runs, mean 512 | 181 | 189 | 583 | 157 | 92 | 187 |
+| runs, mean 4096 | 119 | 132 | 521 | 70 | 78 | 187 |
+| 1 in 100 deleted | 500 | 522 | 455 | 497 | 297 | 187 |
+| 1 in 1000 deleted | 256 | 258 | 220 | 157 | 106 | 186 |
+| 1 in 10000 deleted | 232 | 234 | 216 | 106 | 98 | 188 |
+| 1 in 100 kept | 360 | 350 | 964 | 349 | 259 | 192 |
+| 1 in 1000 kept | 64 | 63 | 819 | 66 | 52 | 198 |
+| lines, 1 in 10 kept | 160 | 180 | 760 | 157 | 85 | 188 |
+
+## AVX2, i16: cycles per 512 positions
+
+| Mask | current | current (again) | by packs | copy blocks | reference |
+|---|---|---|---|---|---|
+| random, half 1s | 1391 | 1364 | 1352 | 1290 | 192 |
+| 1 in 3 kept | 1578 | 1525 | 1452 | 1536 | 202 |
+| runs, mean 8 | 1216 | 1285 | 1253 | 1184 | 196 |
+| runs, mean 32 | 713 | 683 | 966 | 727 | 191 |
+| runs, mean 128 | 417 | 434 | 794 | 422 | 173 |
+| runs, mean 512 | 312 | 305 | 724 | 202 | 184 |
+| runs, mean 4096 | 292 | 286 | 714 | 89 | 184 |
+| 1 in 100 deleted | 709 | 711 | 641 | 682 | 186 |
+| 1 in 1000 deleted | 577 | 553 | 550 | 219 | 190 |
+| 1 in 10000 deleted | 573 | 538 | 518 | 126 | 189 |
+| 1 in 100 kept | 251 | 253 | 950 | 253 | 193 |
+| 1 in 1000 kept | 54 | 51 | 869 | 49 | 195 |
+| lines, 1 in 10 kept | 133 | 132 | 857 | 118 | 190 |
+
+## AVX2, i32: cycles per 512 positions
+
+| Mask | current | current (again) | by packs | copy blocks | reference |
+|---|---|---|---|---|---|
+| random, half 1s | 318 | 307 | 258 | 336 | 204 |
+| 1 in 3 kept | 286 | 285 | 269 | 308 | 182 |
+| runs, mean 8 | 322 | 322 | 273 | 309 | 196 |
+| runs, mean 32 | 245 | 242 | 267 | 233 | 190 |
+| runs, mean 128 | 284 | 244 | 296 | 246 | 197 |
+| runs, mean 512 | 227 | 223 | 264 | 181 | 193 |
+| runs, mean 4096 | 199 | 193 | 273 | 142 | 189 |
+| 1 in 100 deleted | 317 | 328 | 248 | 324 | 181 |
+| 1 in 1000 deleted | 345 | 325 | 301 | 219 | 206 |
+| 1 in 10000 deleted | 321 | 320 | 280 | 199 | 199 |
+| 1 in 100 kept | 76 | 86 | 226 | 88 | 186 |
+| 1 in 1000 kept | 33 | 33 | 232 | 36 | 175 |
+| lines, 1 in 10 kept | 86 | 89 | 221 | 86 | 177 |
+
+## AVX2, i64: cycles per 512 positions
+
+| Mask | current | current (again) | by packs | copy blocks | reference |
+|---|---|---|---|---|---|
+| random, half 1s | 672 | 696 | 710 | 694 | 194 |
+| 1 in 3 kept | 626 | 631 | 653 | 637 | 180 |
+| runs, mean 8 | 722 | 685 | 694 | 725 | 186 |
+| runs, mean 32 | 669 | 701 | 695 | 661 | 174 |
+| runs, mean 128 | 726 | 796 | 746 | 775 | 188 |
+| runs, mean 512 | 725 | 755 | 799 | 773 | 189 |
+| runs, mean 4096 | 750 | 746 | 731 | 731 | 196 |
+| 1 in 100 deleted | 752 | 728 | 770 | 761 | 195 |
+| 1 in 1000 deleted | 742 | 736 | 715 | 757 | 193 |
+| 1 in 10000 deleted | 747 | 795 | 724 | 740 | 192 |
+| 1 in 100 kept | 636 | 627 | 624 | 637 | 185 |
+| 1 in 1000 kept | 628 | 658 | 652 | 653 | 183 |
+| lines, 1 in 10 kept | 671 | 683 | 667 | 675 | 199 |
+
+## AVX2 without BMI2, i8: cycles per 512 positions
+
+| Mask | current | current (again) | by packs | copy blocks | by runs | reference |
+|---|---|---|---|---|---|---|
+| random, half 1s | 719 | 745 | 757 | 401 | 3637 | 181 |
+| 1 in 3 kept | 729 | 704 | 776 | 360 | 2185 | 182 |
+| runs, mean 8 | 750 | 722 | 804 | 367 | 1411 | 188 |
+| runs, mean 32 | 639 | 671 | 821 | 349 | 500 | 175 |
+| runs, mean 128 | 473 | 466 | 750 | 253 | 168 | 179 |
+| runs, mean 512 | 397 | 395 | 759 | 147 | 92 | 189 |
+| runs, mean 4096 | 386 | 394 | 785 | 62 | 77 | 184 |
+| 1 in 100 deleted | 769 | 802 | 788 | 367 | 299 | 200 |
+| 1 in 1000 deleted | 746 | 762 | 832 | 152 | 98 | 196 |
+| 1 in 10000 deleted | 763 | 783 | 823 | 96 | 90 | 185 |
+| 1 in 100 kept | 243 | 276 | 807 | 152 | 216 | 185 |
+| 1 in 1000 kept | 49 | 46 | 843 | 49 | 53 | 207 |
+| lines, 1 in 10 kept | 143 | 142 | 784 | 104 | 87 | 186 |
+
+## AVX2 without BMI2, i16: cycles per 512 positions
+
+| Mask | current | current (again) | by packs | copy blocks | reference |
+|---|---|---|---|---|---|
+| random, half 1s | 599 | 609 | 581 | 609 | 218 |
+| 1 in 3 kept | 622 | 594 | 600 | 597 | 212 |
+| runs, mean 8 | 593 | 584 | 589 | 601 | 184 |
+| runs, mean 32 | 409 | 438 | 569 | 431 | 185 |
+| runs, mean 128 | 379 | 379 | 587 | 356 | 185 |
+| runs, mean 512 | 335 | 345 | 594 | 202 | 190 |
+| runs, mean 4096 | 313 | 324 | 548 | 89 | 190 |
+| 1 in 100 deleted | 615 | 637 | 567 | 565 | 188 |
+| 1 in 1000 deleted | 596 | 598 | 604 | 201 | 190 |
+| 1 in 10000 deleted | 596 | 617 | 584 | 121 | 185 |
+| 1 in 100 kept | 132 | 117 | 538 | 118 | 196 |
+| 1 in 1000 kept | 36 | 35 | 576 | 36 | 185 |
+| lines, 1 in 10 kept | 102 | 98 | 548 | 98 | 188 |
+
+## AVX2 without BMI2, i32: cycles per 512 positions
+
+| Mask | current | current (again) | by packs | copy blocks | reference |
+|---|---|---|---|---|---|
+| random, half 1s | 745 | 798 | 804 | 805 | 188 |
+| 1 in 3 kept | 770 | 782 | 777 | 765 | 189 |
+| runs, mean 8 | 657 | 643 | 783 | 638 | 185 |
+| runs, mean 32 | 523 | 511 | 808 | 539 | 183 |
+| runs, mean 128 | 539 | 510 | 856 | 481 | 200 |
+| runs, mean 512 | 448 | 448 | 811 | 266 | 190 |
+| runs, mean 4096 | 419 | 403 | 787 | 143 | 176 |
+| 1 in 100 deleted | 830 | 805 | 805 | 733 | 184 |
+| 1 in 1000 deleted | 786 | 821 | 826 | 286 | 187 |
+| 1 in 10000 deleted | 765 | 764 | 754 | 203 | 184 |
+| 1 in 100 kept | 103 | 105 | 743 | 102 | 177 |
+| 1 in 1000 kept | 37 | 36 | 748 | 41 | 187 |
+| lines, 1 in 10 kept | 132 | 124 | 704 | 138 | 186 |
+
+## AVX2 without BMI2, i64: cycles per 512 positions
+
+| Mask | current | current (again) | by packs | copy blocks | reference |
+|---|---|---|---|---|---|
+| random, half 1s | 1108 | 1067 | 1103 | 1041 | 184 |
+| 1 in 3 kept | 1059 | 1056 | 1021 | 1098 | 187 |
+| runs, mean 8 | 1135 | 1110 | 1139 | 1122 | 184 |
+| runs, mean 32 | 1152 | 1152 | 1127 | 1102 | 187 |
+| runs, mean 128 | 1276 | 1205 | 1204 | 1211 | 196 |
+| runs, mean 512 | 1224 | 1136 | 1203 | 1222 | 177 |
+| runs, mean 4096 | 1145 | 1138 | 1170 | 1157 | 188 |
+| 1 in 100 deleted | 1168 | 1140 | 1234 | 1277 | 199 |
+| 1 in 1000 deleted | 1162 | 1184 | 1133 | 1241 | 203 |
+| 1 in 10000 deleted | 1195 | 1093 | 1153 | 1109 | 204 |
+| 1 in 100 kept | 1090 | 1130 | 1083 | 1136 | 208 |
+| 1 in 1000 kept | 1055 | 1080 | 1064 | 1083 | 190 |
+| lines, 1 in 10 kept | 1123 | 1144 | 1136 | 1122 | 209 |
+
+## AVX2, i64, with small packs
+
+| Mask | current | copy blocks | small packs | small packs+copy |
+|---|---|---|---|---|
+| random, half 1s | 724 | 664 | 614 | 605 |
+| runs, mean 512 | 704 | 704 | 415 | 318 |
+| 1 in 100 deleted | 745 | 764 | 711 | 688 |
+| 1 in 1000 deleted | 752 | 760 | 661 | 417 |
+| 1 in 1000 kept | 657 | 625 | 47 | 45 |
+| lines, 1 in 10 kept | 630 | 604 | 125 | 127 |

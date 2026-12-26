@@ -1700,6 +1700,12 @@ These options choose among implementations of the stream utility kernels.
     =block                         -   one kernel; a block is extracted only where its mask deletes
   --filter-bytes-by-runs           - FilterByMask of a byte stream by RunFilterKernel, which copies
                                      whole runs of bytes
+  --filter-elem-copy               - FilterByMask of a stream of bytes or wider elements: copy the
+                                     elements of a block of the mask of all ones, without
+                                     compression
+  --filter-elem-small-packs        - FilterByMask of a stream of elements of which a pack has fewer
+                                     than 8 (64 bits on AVX2, 32 and 64 bits on NEON): by
+                                     ElemFilterKernel, which skips the parts of the mask with no 1s
   --filter-max-runs=<int>          - FilterByMask of bit streams: extract the bits of a block run by
                                      run where each 64-bit field of its mask has at most this many
                                      runs of 1s (default: 0, never; -1: as chosen for the CPU and

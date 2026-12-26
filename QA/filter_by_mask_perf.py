@@ -34,6 +34,7 @@ parser.add_argument('program', help='the program filter_spread_merge')
 parser.add_argument('--size', type=int, default=8000000, help='bytes of data (default: 8000000)')
 parser.add_argument('--repeat', type=int, default=9, help='runs of each case (default: 9)')
 parser.add_argument('--streams', default='1,8,21', help='numbers of streams (default: 1,8,21)')
+parser.add_argument('--widths', default='', help='instead, one stream of elements of these widths, e.g. 8,16,32,64')
 parser.add_argument('--masks', default='', help='only these masks (names separated by semicolons)')
 parser.add_argument('--modes', default='', help='only these modes (comma-separated names)')
 parser.add_argument('--platforms', default='', help='only these feature sets (comma-separated names)')
@@ -83,6 +84,10 @@ BYTE_MODES = {
     'current': [],
     'current (again)': [],
     'by packs': ['--ElemFilter=0'],
+    'copy blocks': ['--filter-elem-copy'],
+    # (for i64 on AVX2, and i32 and i64 on NEON)
+    'small packs': ['--filter-elem-small-packs'],
+    'small packs+copy': ['--filter-elem-small-packs', '--filter-elem-copy'],
     'by runs': ['--filter-bytes-by-runs'],
 }
 
@@ -191,7 +196,8 @@ def table(op, modes, options, masks, data, reference):
 with tempfile.TemporaryDirectory() as tmp:
     data = os.path.join(tmp, 'data')
     with open(data, 'wb') as f:
-        f.write(random.Random(1).randbytes(N))
+        # (an element of the greatest width for each position)
+        f.write(random.Random(1).randbytes(N * max([int(w) for w in args.widths.split(',') if w] or [8]) // 8))
     masks = []
     wanted = [m.strip() for m in args.masks.split(';') if m.strip()]
     for i, (name, make) in enumerate(make_masks()):
@@ -227,6 +233,13 @@ with tempfile.TemporaryDirectory() as tmp:
                                 times[s, t].append(seconds)
                     print('| %s | ' % name + ' | '.join('%.1f' % (1000 * min(v)) for v in times.values()) + ' |', flush=True)
                 print()
+            continue
+        for width in [w.strip() for w in args.widths.split(',') if w.strip()]:
+            element_modes = {k: v for k, v in chosen(BYTE_MODES, args.modes).items() if (width == '8' or k != 'by runs')
+                             and (int(width) >= 32 or 'small' not in k)}
+            print('## %s, i%s: %s per 512 positions\n' % (features, width, UNIT))
+            table('bytes', element_modes, options + ['-width=' + width], masks, data, reference)
+        if args.widths:
             continue
         for n in streams:
             print('## %s, %d bit streams: %s per 512 positions\n' % (features, n, UNIT))

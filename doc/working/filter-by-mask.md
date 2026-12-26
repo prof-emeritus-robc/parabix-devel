@@ -201,6 +201,19 @@ So most of the cost goes, and nearly all of the gain stays. The most that can be
 
 **A parameter for the user** would mainly serve the same end, so it is not proposed for now. If one is needed, it should describe the runs of the mask rather than its density or distribution: *scattered* (generate no analysis for runs), *long runs* (generate it even with 1 stream), or *unknown*, the default. It would choose the code that is generated, never the correctness of the output. Its remaining uses would be smaller code and the choice with 1 to 3 streams.
 
+### Elements of 8 to 64 bits
+
+`QA/filter_by_mask_perf.py --widths 8,16,32,64` times one stream of elements of each width. Two modes are added to `ElemFilterKernel`, off by default:
+
+- **`-filter-elem-copy`** copies the elements of a block of all 1s without compression. On AVX2, 1 in 1,000 deleted goes from about 565 to 219 cycles per 512 positions for i16, and from 335 to 219 for i32. On AVX-512, which compresses with one instruction, it makes no difference.
+- **`-filter-elem-small-packs`** lets the kernel take elements of which a pack has fewer than 8: i64 on AVX2, i32 and i64 on NEON. Until now they went to `ByteFilterByMaskKernel`, which does not skip the parts of the mask with no 1s. For i64 on AVX2, lines go from about 620 to 125 cycles and 1 in 1,000 kept from about 645 to 47, and no mask is clearly slower.
+
+Open:
+
+- **Compression of i8 and i16 on AVX2 with BMI2** is slower than the general code used without BMI2: on random masks about 1,020 against 720 cycles for i8, and 1,400 against 600 for i16. For i32 BMI2 is better, 350 against 790. For i8 the general code is slower on nearly full masks, unless their blocks are copied. This is seen on one CPU only, a virtual machine, and `mvmd_compress` has other users, so it is not changed yet.
+- **Without BMI2, i8 with `-filter-elem-copy`** is nearly twice as fast even on random masks, where no block is copied. The loop is the same, so it is a matter of the code that LLVM generates for it; the cause is not known.
+- **Run copy** for elements, and several streams of elements, are still to do.
+
 ### Results so far
 
 `QA/filter_by_mask_perf.py` times every mode over 13 masks and writes the same tables on every platform. The first tables are in [filter-by-mask-results-sapphire-rapids-vm.md](filter-by-mask-results-sapphire-rapids-vm.md): AVX-512, AVX2, and AVX2 without BMI2, on a virtual machine. NEON is in [filter-by-mask-results-apple-m3.md](filter-by-mask-results-apple-m3.md), on an Apple M3, with wall times at 1, 2 and 4 threads; see [NEON](#neon) below.
@@ -377,7 +390,7 @@ Done: steps 1 to 8, and of step 9 the stride of one block, the benchmark script 
 8. **Add stateless filtering**: `-filter-state=output` and `=parallel`.
 9. **Finish**, when every platform is measured:
    - run the benchmark on a quiet AVX-512 machine and on an AVX2 machine, with `--threads` up to the number of performance cores (done on an Apple M3, which has 4);
-   - extend the modes to elements of 8 to 64 bits, with i16, i32 and i64 in the benchmark: copy blocks of all 1s directly, and choose run copy for each window;
+   - time elements of 8 to 64 bits on the M3: `--widths 8,16,32,64`; then run copy for them, chosen for each window;
    - find why 4 threads are often slower than 2 on the M3;
    - set the defaults, for each instruction set and number of streams;
    - remove the modes that do not pay, and replace the options by one;

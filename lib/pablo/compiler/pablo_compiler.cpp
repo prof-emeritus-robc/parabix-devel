@@ -909,17 +909,16 @@ void PabloCompiler::compileStatement(KernelBuilder & b, const Statement * const 
             if (LLVM_LIKELY(result_packs > 1)) {
                 value = b.CreateAllocaAtEntryPoint(ArrayType::get(bt, result_packs));
             }
-            Constant * const ZERO = b.getInt32(0);
-
+            // (The packs are successive blocks: a second GEP index would select a field within a block.)
             for (unsigned i = 0; i < result_packs; ++i) {
-                Value * A = b.CreateLoad(bt, b.CreateGEP(bt, base, {ZERO, b.getInt32(i * 2)}));
-                Value * B = b.CreateLoad(bt, b.CreateGEP(bt, base, {ZERO, b.getInt32(i * 2 + 1)}));
+                Value * A = b.CreateBlockAlignedLoad(bt, b.CreateGEP(bt, base, b.getInt32(i * 2)));
+                Value * B = b.CreateBlockAlignedLoad(bt, b.CreateGEP(bt, base, b.getInt32(i * 2 + 1)));
                 Value * P = b.bitCast(b.hsimd_packh(packWidth, A, B));
                 if (LLVM_UNLIKELY(result_packs == 1)) {
                     value = P;
                     break;
                 }
-                b.CreateStore(P, b.CreateGEP(bt, value, {ZERO, b.getInt32(i)}));
+                b.CreateBlockAlignedStore(P, b.CreateGEP(bt, value, b.getInt32(i)));
             }
         } else if (const PackL * const p = dyn_cast<PackL>(stmt)) {   
             const auto sourceWidth = cast<FixedVectorType>(p->getValue()->getType())->getElementType()->getIntegerBitWidth();
@@ -931,16 +930,15 @@ void PabloCompiler::compileStatement(KernelBuilder & b, const Statement * const 
             if (LLVM_LIKELY(result_packs > 1)) {
                 value = b.CreateAllocaAtEntryPoint(ArrayType::get(bt, result_packs));
             }
-            Constant * const ZERO = b.getInt32(0);
             for (unsigned i = 0; i < result_packs; ++i) {
-                Value * A = b.CreateLoad(bt, b.CreateGEP(bt, base, {ZERO, b.getInt32(i * 2)}));
-                Value * B = b.CreateLoad(bt, b.CreateGEP(bt, base, {ZERO, b.getInt32(i * 2 + 1)}));
+                Value * A = b.CreateBlockAlignedLoad(bt, b.CreateGEP(bt, base, b.getInt32(i * 2)));
+                Value * B = b.CreateBlockAlignedLoad(bt, b.CreateGEP(bt, base, b.getInt32(i * 2 + 1)));
                 Value * P = b.bitCast(b.hsimd_packl(packWidth, A, B));
                 if (LLVM_UNLIKELY(result_packs == 1)) {
                     value = P;
                     break;
                 }
-                b.CreateStore(P, b.CreateGEP(b.getBitBlockType(), value, {ZERO, b.getInt32(i)}));
+                b.CreateBlockAlignedStore(P, b.CreateGEP(bt, value, b.getInt32(i)));
             }
         } else if (const DebugPrint * const d = dyn_cast<DebugPrint>(stmt)) {
           SmallVector<char, 64> tmp;

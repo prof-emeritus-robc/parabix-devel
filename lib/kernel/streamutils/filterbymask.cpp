@@ -44,12 +44,17 @@ static cl::opt<int> FilterMaxRunsOption("filter-max-runs", cl::Hidden, cl::init(
              "(default: 0, never; -1: as chosen for the CPU and the number of streams)"),
     cl::cat(codegen::StreamKernelOptions));
 
+static cl::opt<unsigned> FilterRunCopyOption("filter-run-copy", cl::Hidden, cl::init(0),
+    cl::desc("FilterByMask of bit streams: copy the runs of 1s one by one in strides with at most this many runs (default: 0, never)"),
+    cl::cat(codegen::StreamKernelOptions));
+
 static BitFilterModes bitFilterModes() {
     BitFilterModes modes;
     modes.fuseFieldCompress = (FilterByMaskFusedOption != FusedFilterMode::None);
     modes.checkEachBlock = (FilterByMaskFusedOption == FusedFilterMode::Block);
     modes.shiftCopy = FilterShiftCopyOption;
     modes.maxRuns = FilterMaxRunsOption;
+    modes.runCopy = FilterRunCopyOption;
     return modes;
 }
 
@@ -388,6 +393,7 @@ static std::string modeSignature(const BitFilterModes & modes) {
     if (modes.fuseFieldCompress) signature += modes.checkEachBlock ? "_fusedb" : "_fused";
     if (modes.shiftCopy != ShiftCopyMode::None) signature += (modes.shiftCopy == ShiftCopyMode::Block) ? "_scb" : "_scs";
     if (modes.maxRuns != 0) signature += (modes.maxRuns < 0) ? "_ra" : "_r" + std::to_string(modes.maxRuns);
+    if (modes.runCopy) signature += "_rc" + std::to_string(modes.runCopy);
     return signature;
 }
 
@@ -516,6 +522,11 @@ std::vector<Value *> StreamCompressKernel::extractFields(KernelBuilder & b, cons
 // the offset on belong to the output block with the pending items, and those below it to the next.
 struct BlockRotation {
     BlockRotation(KernelBuilder & b, const unsigned fw, Value * const offset)
+    : BlockRotation(b, fw, offset, offset) {}
+
+    // A rotation by offset, of a block of which the bits then from the position of the pending
+    // items on belong to the current output block.
+    BlockRotation(KernelBuilder & b, const unsigned fw, Value * const offset, Value * const items)
     : mFW(fw) {
         const unsigned numFields = b.getBitBlockWidth() / fw;
         IntegerType * const fwTy = b.getIntNTy(fw);
@@ -529,7 +540,7 @@ struct BlockRotation {
         Value * const index = b.CreateSub(sequence, b.fwCast(fw, fields));
         mIndex = b.CreateAnd(index, indexMask);
         mCarryIndex = b.CreateAnd(b.CreateSub(index, one), indexMask);
-        mCurrent = b.bitblock_mask_from(offset);
+        mCurrent = b.bitblock_mask_from(items);
     }
     Value * rotate(KernelBuilder & b, Value * const block) const {
         Value * const rotated = b.simd_rotl(mFW, block, mBits);
@@ -551,6 +562,115 @@ private:
     Value * mCarryIndex;
     Value * mCurrent;
 };
+
+// Copy the runs of 1s of a stride one by one.  A run that crosses into another block is
+// copied as two.  The boundaries (the first position of each run, and the first after it, within
+// each block) are given in memory, as 64-bit words, and nonEmpty has a bit for each word that is
+// not zero.  boundaries has a further word for a sentinel, a boundary at the end of the stride.
+StreamCompressKernel::FilterState StreamCompressKernel::copyRuns(KernelBuilder & b, Value * const boundaries, Value * const nonEmpty, const FilterState & initial) {
+    IntegerType * const sizeTy = b.getSizeTy();
+    const unsigned W = 64;
+    const unsigned wordsPerBlock = b.getBitBlockWidth() / W;
+    const unsigned words = getStride() / W;
+    assert (sizeTy->getBitWidth() == W && words < W);
+    Constant * const ZERO = b.getSize(0);
+    Constant * const ONE = b.getSize(1);
+    Constant * const LOG_W = b.getSize(floor_log2(W));
+    Constant * const LOG_BLOCK_WORDS = b.getSize(floor_log2(wordsPerBlock));
+    Constant * const BLOCK_WIDTH = b.getSize(b.getBitBlockWidth());
+    Constant * const BLOCK_MASK = b.getSize(b.getBitBlockWidth() - 1);
+    Constant * const LOG_BLOCK = b.getSize(floor_log2(b.getBitBlockWidth()));
+    Constant * const WORDS = b.getSize(words);
+
+    b.CreateStore(ONE, b.CreateGEP(sizeTy, boundaries, WORDS));
+    Value * const withSentinel = b.CreateOr(b.CreateZExtOrTrunc(nonEmpty, sizeTy), b.getSize(1ULL << words));
+    auto wordAt = [&](Value * const index) { return b.CreateLoad(sizeTy, b.CreateGEP(sizeTy, boundaries, index)); };
+    auto lowest = [&](Value * const v) { return b.CreateZExtOrTrunc(b.CreateCountForwardZeroes(v, "", true), sizeTy); };
+    auto dropLowest = [&](Value * const v) { return b.CreateAnd(v, b.CreateSub(v, ONE)); };
+
+    BasicBlock * const entry = b.GetInsertBlock();
+    BasicBlock * const runLoop = b.CreateBasicBlock("runLoop");
+    BasicBlock * const runsDone = b.CreateBasicBlock("runsDone");
+    // (There is at least one run.)
+    Value * const firstIndex = lowest(withSentinel);
+    Value * const firstWord = wordAt(firstIndex);
+    Value * const initialItems = b.CreateZExtOrTrunc(initial.pendingItems, sizeTy);
+    b.CreateBr(runLoop);
+
+    b.SetInsertPoint(runLoop);
+    // The words from that of the next boundary on, its index, and its boundaries not yet taken.
+    PHINode * const remaining = b.CreatePHI(sizeTy, 2);
+    remaining->addIncoming(withSentinel, entry);
+    PHINode * const index = b.CreatePHI(sizeTy, 2);
+    index->addIncoming(firstIndex, entry);
+    PHINode * const word = b.CreatePHI(sizeTy, 2);
+    word->addIncoming(firstWord, entry);
+    PHINode * const items = b.CreatePHI(sizeTy, 2);
+    items->addIncoming(initialItems, entry);
+    PHINode * const outputOffset = b.CreatePHI(sizeTy, 2);
+    outputOffset->addIncoming(initial.outputOffset, entry);
+    SmallVector<PHINode *, 16> pending(mStreamCount);
+    for (unsigned i = 0; i < mStreamCount; i++) {
+        pending[i] = b.CreatePHI(b.getBitBlockType(), 2);
+        pending[i]->addIncoming(b.bitCast(initial.pendingData[i]), entry);
+    }
+    Value * const block = b.CreateLShr(index, LOG_BLOCK_WORDS);
+    Value * const start = b.CreateAdd(b.CreateShl(index, LOG_W), lowest(word));
+    // The next boundary: the end of the run, if it is in the same block.
+    Value * const word1 = dropLowest(word);
+    Value * const sameWord = b.CreateICmpNE(word1, ZERO);
+    Value * const remaining1 = dropLowest(remaining);
+    Value * const nextIndex = lowest(remaining1);
+    Value * const index2 = b.CreateSelect(sameWord, index, nextIndex);
+    Value * const word2 = b.CreateSelect(sameWord, word1, wordAt(nextIndex));
+    Value * const remaining2 = b.CreateSelect(sameWord, remaining, remaining1);
+    Value * const sameBlock = b.CreateICmpEQ(b.CreateLShr(index2, LOG_BLOCK_WORDS), block);
+    Value * const boundary = b.CreateAdd(b.CreateShl(index2, LOG_W), lowest(word2));
+    Value * const blockEnd = b.CreateShl(b.CreateAdd(block, ONE), LOG_BLOCK);
+    Value * const end = b.CreateSelect(sameBlock, boundary, blockEnd);
+    // The start of the next run: the boundary after the end, or the boundary found if that is in
+    // a later block.
+    Value * const word3 = b.CreateSelect(sameBlock, dropLowest(word2), word2);
+    Value * const wordUsed = b.CreateICmpEQ(word3, ZERO);
+    Value * const remaining3 = b.CreateSelect(wordUsed, dropLowest(remaining2), remaining2);
+    Value * const index3 = lowest(remaining3);
+    Value * const nextWord = b.CreateSelect(wordUsed, wordAt(index3), word3);
+
+    Value * const from = b.CreateAnd(start, BLOCK_MASK);
+    Value * const length = b.CreateSub(end, start);
+    // The run is moved to the position after the pending items, by a rotation of its block.
+    const BlockRotation rotation(b, mFW, b.CreateAnd(b.CreateSub(items, from), BLOCK_MASK), items);
+    Value * const last = b.CreateSub(b.CreateAdd(from, length), ONE);
+    Value * const run = b.simd_and(b.bitblock_mask_from(from), b.bitblock_mask_to(last));
+    const std::vector<Value *> source = streamutils::loadInputSelectionsBlock(b, mSources, b.CreateAdd(initial.inputOffset, block));
+    Value * const total = b.CreateAdd(items, length);
+    Value * const filled = b.CreateICmpUGE(total, BLOCK_WIDTH);
+    for (unsigned i = 0; i < mStreamCount; i++) {
+        const auto parts = rotation.split(b, b.simd_and(source[i], run));
+        Value * const combined = b.bitCast(b.simd_or(pending[i], parts.first));
+        storeOutputBlock(b, i, outputOffset, combined);
+        pending[i]->addIncoming(b.CreateSelect(filled, b.bitCast(parts.second), combined), b.GetInsertBlock());
+    }
+    BasicBlock * const loopEnd = b.GetInsertBlock();
+    Value * const nextItems = b.CreateAnd(total, BLOCK_MASK);
+    Value * const nextOutputOffset = b.CreateAdd(outputOffset, b.CreateZExt(filled, sizeTy));
+    remaining->addIncoming(remaining3, loopEnd);
+    index->addIncoming(index3, loopEnd);
+    word->addIncoming(nextWord, loopEnd);
+    items->addIncoming(nextItems, loopEnd);
+    outputOffset->addIncoming(nextOutputOffset, loopEnd);
+    b.CreateCondBr(b.CreateICmpNE(index3, WORDS), runLoop, runsDone);
+
+    b.SetInsertPoint(runsDone);
+    FilterState result;
+    result.inputOffset = b.CreateAdd(initial.inputOffset, b.getSize(getStride() / b.getBitBlockWidth()));
+    result.outputOffset = nextOutputOffset;
+    result.pendingItems = b.CreateZExtOrTrunc(nextItems, b.getIntNTy(mFW));
+    for (unsigned i = 0; i < mStreamCount; i++) {
+        result.pendingData.push_back(pending[i]->getIncomingValueForBlock(loopEnd));
+    }
+    return result;
+}
 
 void StreamCompressKernel::generateMultiBlockLogic(KernelBuilder & b, llvm::Value * const numOfStrides) {
     IntegerType * const fwTy = b.getIntNTy(mFW);
@@ -598,6 +718,8 @@ void StreamCompressKernel::generateMultiBlockLogic(KernelBuilder & b, llvm::Valu
         pendingData[i] = b.getScalarField("pendingOutputBlock_" + std::to_string(i));
     }
 
+    // (the boundaries of runs for copyRuns, with a block more for its sentinel)
+    Value * const boundaryWords = mModes.runCopy ? b.CreateAlignedAllocaAtEntryPoint(b.fwVectorType(mFW), b.getBitBlockWidth() / 8, b.getSize(strideBlocks + 1)) : nullptr;
     BasicBlock * const entry = b.GetInsertBlock();
     b.CreateBr(segmentLoop);
     // Main Loop
@@ -627,10 +749,12 @@ void StreamCompressKernel::generateMultiBlockLogic(KernelBuilder & b, llvm::Valu
     // The fast path: with no pending items (the output aligned with the input,
     // as when nothing has been deleted) and nothing to delete in the stride
     // (its extraction mask all ones), the stride is copied as it is.
+    SmallVector<Value *, 8> strideMask(strideBlocks);
     Value * maskOfAny = nullptr;
     Value * maskOfAll = nullptr;
     for (unsigned blk = 0; blk < strideBlocks; blk++) {
         Value * const mask = b.loadInputStreamBlock("extractionMask", ZERO, b.CreateAdd(inputOffsetPhi, b.getSize(blk)));
+        strideMask[blk] = mask;
         maskOfAny = blk == 0 ? mask : b.simd_or(maskOfAny, mask);
         maskOfAll = blk == 0 ? mask : b.simd_and(maskOfAll, mask);
     }
@@ -668,7 +792,45 @@ void StreamCompressKernel::generateMultiBlockLogic(KernelBuilder & b, llvm::Valu
         b.CreateBr(strideDone);
         b.SetInsertPoint(notAll);
     }
-    b.CreateCondBr(b.bitblock_any(maskOfAny), generalStride, emptyStride);
+    BasicBlock * copyRunsEnd = nullptr;
+    FilterState afterRuns;
+    if (mModes.runCopy == 0) {
+        b.CreateCondBr(b.bitblock_any(maskOfAny), generalStride, emptyStride);
+    } else {
+        // The run copying path: with few runs of 1s in the stride (within each block: not
+        // counted again in each field as in extractFields, or a long run would count as many).
+        BasicBlock * const countRuns = b.CreateBasicBlock("countRuns", generalStride);
+        BasicBlock * const copyRunsBlock = b.CreateBasicBlock("copyRuns", generalStride);
+        b.CreateCondBr(b.bitblock_any(maskOfAny), countRuns, emptyStride);
+        b.SetInsertPoint(countRuns);
+        SmallVector<Value *, 8> boundaries(strideBlocks);
+        Value * starts = nullptr;
+        for (unsigned blk = 0; blk < strideBlocks; blk++) {
+            Value * const m = b.fwCast(mFW, strideMask[blk]);
+            Value * const carry = b.simd_srli(mFW, b.mvmd_slli(mFW, m, 1), mFW - 1);
+            Value * const advanced = b.fwCast(mFW, b.simd_or(b.simd_slli(mFW, m, 1), carry));
+            boundaries[blk] = b.CreateXor(m, advanced);
+            Value * const count = b.fwCast(mFW, b.simd_popcount(mFW, b.CreateAnd(boundaries[blk], m)));
+            starts = (blk == 0) ? count : b.CreateAdd(starts, count);
+        }
+        Value * const runs = b.mvmd_extract(mFW, b.hsimd_partial_sum(mFW, starts), numFields - 1);
+        b.CreateCondBr(b.CreateICmpULE(runs, ConstantInt::get(fwTy, mModes.runCopy)), copyRunsBlock, generalStride);
+        b.SetInsertPoint(copyRunsBlock);
+        Value * nonEmpty = b.getSize(0);
+        for (unsigned blk = 0; blk < strideBlocks; blk++) {
+            b.CreateAlignedStore(boundaries[blk], b.CreateGEP(boundaries[blk]->getType(), boundaryWords, b.getSize(blk)), b.getBitBlockWidth() / 8);
+            Value * const fields = b.CreateBitCast(b.CreateICmpNE(boundaries[blk], zeroSplat), b.getIntNTy(numFields));
+            nonEmpty = b.CreateOr(nonEmpty, b.CreateShl(b.CreateZExtOrTrunc(fields, sizeTy), b.getSize(blk * numFields)));
+        }
+        FilterState state;
+        state.inputOffset = inputOffsetPhi;
+        state.outputOffset = outputOffsetPhi;
+        state.pendingItems = pendingItemsPhi;
+        state.pendingData.assign(pendingDataPhi.begin(), pendingDataPhi.end());
+        afterRuns = copyRuns(b, boundaryWords, nonEmpty, state);
+        copyRunsEnd = b.GetInsertBlock();
+        b.CreateBr(strideDone);
+    }
     b.SetInsertPoint(emptyStride);
     Value * const emptyInputOffset = b.CreateAdd(inputOffsetPhi, b.getSize(strideBlocks));
     b.CreateBr(strideDone);
@@ -930,6 +1092,14 @@ void StreamCompressKernel::generateMultiBlockLogic(KernelBuilder & b, llvm::Valu
         nextOutputOffset->addIncoming(shiftOutputOffset, shiftStride);
         for (unsigned i = 0; i < mStreamCount; i++) {
             cast<PHINode>(pendingData[i])->addIncoming(shiftPending[i], shiftStride);
+        }
+    }
+    if (copyRunsEnd) {
+        nextPendingItems->addIncoming(afterRuns.pendingItems, copyRunsEnd);
+        nextInputOffset->addIncoming(afterRuns.inputOffset, copyRunsEnd);
+        nextOutputOffset->addIncoming(afterRuns.outputOffset, copyRunsEnd);
+        for (unsigned i = 0; i < mStreamCount; i++) {
+            cast<PHINode>(pendingData[i])->addIncoming(b.bitCast(afterRuns.pendingData[i]), copyRunsEnd);
         }
     }
     pendingItems[strideBlocks] = nextPendingItems;

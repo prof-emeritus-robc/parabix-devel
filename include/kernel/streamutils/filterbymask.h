@@ -81,7 +81,8 @@ private:
 };
 
 //  How the bit streams of FilterByMask are filtered.  FilterByMask takes them from the options
-//  (-filter-by-mask-fused, -filter-shift-copy, -filter-max-runs).
+//  (-filter-by-mask-fused, -filter-shift-copy, -filter-max-runs,
+//  -filter-run-copy).
 struct BitFilterModes {
     enum class ShiftCopy {None, Stride, Block};
     // Extract the selected bits of each field in the kernel itself (parallel extract).
@@ -95,6 +96,9 @@ struct BitFilterModes {
     // Extract the bits of a block run by run where no field of its mask has more than this
     // many runs of 1s (0: never; -1: IDISA_Builder::maxRunsForRunExtraction).
     int maxRuns = 0;
+    // Copy the runs of 1s one by one, with neither extraction nor the joining of fields, in
+    // strides with at most this many runs (0: never).
+    unsigned runCopy = 0;
 };
 
 //
@@ -115,6 +119,14 @@ public:
 protected:
     void generateMultiBlockLogic(KernelBuilder & kb, llvm::Value * const numOfBlocks) override;
 private:
+    // The state between strides.
+    struct FilterState {
+        llvm::Value * inputOffset = nullptr;
+        llvm::Value * outputOffset = nullptr;
+        llvm::Value * pendingItems = nullptr;
+        std::vector<llvm::Value *> pendingData;
+    };
+    FilterState copyRuns(KernelBuilder & b, llvm::Value * boundaries, llvm::Value * nonEmpty, const FilterState & initial);
     std::vector<llvm::Value *> extractFields(KernelBuilder & b, const std::vector<llvm::Value *> & source, llvm::Value * mask);
     void storeOutputBlock(KernelBuilder & b, unsigned stream, llvm::Value * blockOffset, llvm::Value * value);
 private:

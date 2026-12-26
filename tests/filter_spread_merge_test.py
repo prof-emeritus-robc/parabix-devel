@@ -61,6 +61,8 @@ filter_modes = [
     ['--filter-max-runs=1'],
     ['--filter-max-runs=3', '--filter-shift-copy=block'],
     ['--filter-max-runs=-1'],
+    ['--filter-run-copy=1000'],
+    ['--filter-run-copy=6', '--filter-max-runs=2', '--filter-shift-copy=block', '-segment-size=1'],
 ]
 
 failures = 0

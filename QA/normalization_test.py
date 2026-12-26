@@ -17,20 +17,21 @@
 #    with --u21, focused and in place, with the output mask's selections), and
 #    likewise nfd and nfkd with --mask (NFD_Masked, and NFD_U21 with
 #    --u21), each run of the characters of a set normalized by itself and the
-#    others unchanged, on the focus text, checked against unicodedata.normalize
+#    others unchanged, on the ranges text, checked against unicodedata.normalize
 #    of each run;
 #  - focus: a generated text mixing sparse and dense work, run with a small
 #    --segment-size so that segment boundaries fall inside work regions, checked
 #    against Python's unicodedata.normalize.  The default focus mode runs for nfd
-#    and nfc, and the alternative focus modes are spread over the three tools.
+#    and nfc, and the alternative focus modes are spread over the two.
 #    The text, from focus/focus_modes_test.py (which runs every focus mode), uses
 #    only characters whose normalization is stable across Unicode versions.
 #  - flush: a generated text of over 3 MiB with sparse work, so that the focused
 #    stream is flushed with ballast (-focus-flush-MiB, by default 1 for nfc
 #    and xlit's Any-NFC), in several focus modes, checked against unicodedata.normalize.
 #  - ranges: a text generated from the Unicode data (normalization_data.py), to enter
-#    and skip the Ifs of the kernels, unfocused and focused, checked against
-#    unicodedata.normalize.
+#    and skip the Ifs of the kernels, with the focus text after it, unfocused and
+#    focused, and with --u21, checked against unicodedata.normalize.  With small
+#    segments, only its dense part.
 #
 # The fuller tests remain available to run by hand: `make nfd_test`, `make nfc_test`
 # and focus/focus_modes_test.py.
@@ -39,6 +40,7 @@
 
 import os
 import random
+import re
 import subprocess
 import sys
 import tempfile
@@ -76,7 +78,6 @@ FOCUS_CASES = [
     ('nfc', []),
     ('nfd', ['-focus-filter=bit', '-reintegrate=bit']),
     ('nfc', ['-focus-filter=byte', '-reintegrate=byte-replace', '-unmodified-filter=byte']),
-    ('nfkd', ['-reintegrate=byte-spread', '-fill-run-gaps=3']),
     ('nfc', ['-focus-layers=filter,transform']),
 ]
 
@@ -123,31 +124,26 @@ RANGES_CASES = [
     ('nfd', ['-NoFocus']),
     ('nfd', []),
     ('nfkd', ['-NoFocus']),
+    ('nfkd', FOCUS_COMMON + ['-reintegrate=byte-spread', '-fill-run-gaps=3']),
 ]
 
 
 FORM = {'nfd': 'NFD', 'nfc': 'NFC', 'nfkd': 'NFKD', 'xlit': 'NFC'}
 
-# (--mask ranges, the characters of the set): everything but the marks of
+# (--mask ranges, the characters outside the set): everything but the marks of
 # class 220 (U+0316..U+0333), or but the Latin capitals.
 MASK_CASES = [
-    ('0-315,334-10ffff', lambda c: not 0x316 <= ord(c) <= 0x333),
-    ('0-40,5b-10ffff', lambda c: not 0x41 <= ord(c) <= 0x5A),
+    ('0-315,334-10ffff', '\u0316-\u0333'),
+    ('0-40,5b-10ffff', 'A-Z'),
 ]
 
 
-def masked(form, text, within, select='all'):
-    out = []
-    i = 0
-    while i < len(text):
-        j = i
-        inside = within(text[i])
-        while j < len(text) and within(text[j]) == inside:
-            j += 1
-        if select == 'all' or (select == 'inside') == inside:
-            out.append(unicodedata.normalize(form, text[i:j]) if inside else text[i:j])
-        i = j
-    return ''.join(out)
+def masked(form, text, outside, select='all'):
+    """The runs within the mask normalized, and those outside it, or either."""
+    runs = re.split('([%s]+)' % outside, text)     # (by turns within and outside)
+    if select != 'outside':
+        runs[::2] = [unicodedata.normalize(form, run) for run in runs[::2]]
+    return ''.join(runs if select == 'all' else runs[::2] if select == 'inside' else runs[1::2])
 
 # (flags, --mask-select) of the masked cases: in place, and focused.
 MASK_MODES = [
@@ -208,27 +204,32 @@ def main():
         write(flush_path, text2.encode('utf-8'))
         for tool, flags in FLUSH_CASES:
             cases.append((tool, flags, flush_path, unicodedata.normalize(FORM[tool], text2).encode('utf-8'), 'flush text'))
-        text3 = normalization_data.text()
-        ranges_path = os.path.join(tmp, 'ranges_text')
-        write(ranges_path, text3.encode('utf-8'))
+        sparse, dense = normalization_data.texts()
+        generated = {'ranges text': sparse + dense + text, 'dense text': dense + text}
+        for label, contents in generated.items():
+            write(os.path.join(tmp, label.replace(' ', '_')), contents.encode('utf-8'))
+
+        def add_generated(tool, flags, normalize, suffix):
+            label = 'dense text' if any('segment-size' in f for f in flags) else 'ranges text'
+            cases.append((tool, flags, os.path.join(tmp, label.replace(' ', '_')),
+                          normalize(generated[label]).encode('utf-8'), label + suffix))
+
         for tool, flags in RANGES_CASES:
-            cases.append((tool, flags, ranges_path, unicodedata.normalize(FORM[tool], text3).encode('utf-8'), 'ranges text'))
+            add_generated(tool, flags, lambda t: unicodedata.normalize(FORM[tool], t), '')
         # NFC on the 21-bit basis (nfc --u21), unmasked.
         for flags in (['--u21'], ['--u21', '-NoFocus']):
-            cases.append(('nfc', flags, focus_path, unicodedata.normalize('NFC', text).encode('utf-8'), 'focus text, U21'))
+            add_generated('nfc', flags, lambda t: unicodedata.normalize('NFC', t), ', U21')
         # NFD and NFKD on the 21-bit basis (--u21), unmasked.
         for tool, flags in (('nfd', ['--u21']), ('nfkd', ['--u21', '-NoFocus'])):
-            cases.append((tool, flags, focus_path, unicodedata.normalize(FORM[tool], text).encode('utf-8'), 'focus text, U21'))
-        for spec, within in MASK_CASES:
+            add_generated(tool, flags, lambda t: unicodedata.normalize(FORM[tool], t), ', U21')
+        for spec, outside in MASK_CASES:
             for flags, select in MASK_MODES:
-                expected = masked('NFC', text, within, select).encode('utf-8')
-                cases.append(('nfc', flags + ['--mask=' + spec, '--mask-select=' + select], focus_path, expected,
-                              'focus text, masked'))
+                add_generated('nfc', flags + ['--mask=' + spec, '--mask-select=' + select],
+                              lambda t: masked('NFC', t, outside, select), ', masked')
         for tool, flags, select, m in DECOMPOSITION_MASK_MODES:
-            spec, within = MASK_CASES[m]
-            expected = masked(FORM[tool], text, within, select).encode('utf-8')
-            cases.append((tool, flags + ['--mask=' + spec, '--mask-select=' + select], focus_path, expected,
-                          'focus text, masked'))
+            spec, outside = MASK_CASES[m]
+            add_generated(tool, flags + ['--mask=' + spec, '--mask-select=' + select],
+                          lambda t: masked(FORM[tool], t, outside, select), ', masked')
         failures = []
         for tool, flags, path, expected, label in cases:
             case = testcase.case_id('normalization', [tool] + flags, label.replace(',', '').replace(' ', '_'))

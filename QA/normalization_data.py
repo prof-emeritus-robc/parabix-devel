@@ -15,8 +15,9 @@
 #    the ranges of the marks again for each prefix of the starters).
 #  - dense_text has the same sequences together, and every character assigned.
 #
-# To be run without focusing (-NoFocus), which would bring the items together again, and
-# with it.
+# The sparse text is to be run without focusing (-NoFocus), which would bring the items
+# together again, and with it.  With small segments, where the time is that of handing them
+# over, the dense text will do.
 #
 # The characters are those that Python's unicodedata has, which gives the output expected.
 # (Normalization is stable for assigned characters.)  Those of later versions of Unicode
@@ -110,6 +111,7 @@ def dense_text(dense):
     return ''.join(''.join(dense[i:i + 6]) + '\n' for i in range(0, len(dense), 6))
 
 
-def text():
+def texts():
+    """The sparse text and the dense text."""
     sparse, dense = sequences()
-    return sparse_text(sparse) + dense_text(dense)
+    return sparse_text(sparse), dense_text(dense)

@@ -9,9 +9,9 @@
 # usage: normalization_coverage.sh <parabix-devel checkout> [<runs, by default 1>]
 #
 # It writes only to $COVERAGE_DIR (by default ~/parabix-coverage): the build, a directory for
-# each run, normalization-cases.tsv and normalization-coverage.tar.gz.  Run again, it goes
-# on from the last complete run.  Set LLVM_PATH if LLVM is not Homebrew's, and CC and CXX to
-# use a compiler other than the default (it must be Clang).
+# each run, normalization-cases.tsv and normalization-coverage.tar.gz.  Run again, it keeps
+# the complete runs of the same commit.  Set LLVM_PATH if LLVM is not Homebrew's, and CC and
+# CXX to use a compiler other than the default (it must be Clang).
 #
 # It uses the coverage_report.py beside it.
 
@@ -60,11 +60,12 @@ for layer in host jit kernel; do
     grep -Eq "^$layer +[1-9]" "$out/check.log" || die "nothing covered on the $layer layer: please send $out/check.log"
 done
 
+commit=$(git -C "$src" rev-parse HEAD)
 dirs=()
 for i in $(seq "$runs"); do
     dir=$out/run$i
     dirs+=("$dir")
-    if [ ! -f "$dir/complete" ]; then
+    if [ "$(cat "$dir/complete" 2> /dev/null)" != "$commit" ]; then
         echo "== run $i of $runs, from $(date +%H:%M)"
         rm -rf "$dir"
         start=$(date +%s)
@@ -72,7 +73,7 @@ for i in $(seq "$runs"); do
         echo "   $(($(date +%s) - start)) s"
         # Reduced after each run: the raw profiles take over 1 GB
         python3 "$report" --build "$build" "$dir" > "$dir/report.log" || die "see $dir/report.log"
-        touch "$dir/complete"
+        echo "$commit" > "$dir/complete"
     fi
 done
 
@@ -80,7 +81,7 @@ echo "== report"
 python3 "$report" --build "$build" --tsv "$out/normalization-cases.tsv" "${dirs[@]}" | tee "$out/report.log"
 {
     uname -msr
-    git -C "$src" rev-parse HEAD
+    echo "$commit"
     grep -E '^(CMAKE_CXX_COMPILER|LLVM_DIR):' "$build/CMakeCache.txt"
     python3 -c 'import unicodedata; print("Unicode", unicodedata.unidata_version)'
 } > "$out/system.txt"

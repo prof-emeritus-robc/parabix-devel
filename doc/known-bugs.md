@@ -29,18 +29,19 @@ An entry is removed when its bug is fixed; the fixing commit says so.
   fresh `--object-cache-dir`. *Last confirmed:* 2026-12-07, build23 (LLVM 23)
   and the installed xlit of 2026-12-06.
 
-- **`S2P_PabloKernel` corrupts code units wider than 8 bits.** Transposing
-  16-bit code units to 16 bit streams with `S2P_PabloKernel`
-  (`lib/kernel/basis/s2p_kernel.cpp`; elsewhere used only for bytes, under
-  `-PabloTransposition`) gives wrong bits from the 65th item on: a round trip
-  of a file read as bytes (`S2PKernel`, then `P2S16Kernel` of the 8 streams
-  with the high byte zero, `S2P_PabloKernel` to 16 streams, the low 8 selected,
-  `P2SKernel`) differs from its input from byte 65 (any input of more than 64
-  bytes; build23, Apple M3, 128-bit blocks), with a fresh object cache.
-  `P2S16Kernel` is checked by `u8u16_test`. Found 2026-12-22 by the engine's
-  rearrangement of references (which then used 32-bit units for UTF-8; it
-  now moves bytes, `RegionRearrangementKernel`). *Last confirmed:* 2026-12-22,
-  build23.
+- **A nested pipeline with fixed-rate inputs can lose input.** The calling
+  pipeline takes the items it gives a kernel with fixed-rate inputs as
+  processed. A nested pipeline's partitions may need more input per stride
+  than a stride of the pipeline kernel (after `FilterByMask`, a partition
+  stride of 256 bytes against 128), and process none of a shorter non-final
+  chunk; the caller then moves past it, and the nested pipeline reads the
+  positions again from memory no longer holding them (zeros). Workaround:
+  declare the nested pipeline's inputs `GreedyRate(1)` (and `GreedyRate()`
+  after the first), `Deferred()`, as grep's nested colorization pipeline
+  does: it then returns the items it processed. Reproduction:
+  `tests/bin/nested_pipeline_outputs -delete -runtime <file>` on the first 200
+  bytes of the test's input (`-deferred-input` gives the right output).
+  *Last confirmed:* 2026-12-20, build23.
 
 ## Pablo
 

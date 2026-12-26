@@ -8,13 +8,15 @@ Decided: the integrated kernel chooses run copying or expansion and deposit itse
 
 - **Interface.** One call takes a mask and a list of (source, output) stream set pairs. The existing signature stays as a wrapper, so the ~140 current calls compile unchanged.
 - **Spread is a merge.** `SpreadByMask`, `ExpandFilter`, `ByteReplaceByMask`, `MergeByMask` and `RunMerge` differ only in what goes at the 0 positions of the mask: a constant, a stream already in place, or a second compacted stream. One interface covers all five.
-- **Fusion alone gains little.** Putting the deposit into the expansion kernel saves at most 13% on mixed masks with 8 streams, and *loses* up to 50% where it drops `FieldDepositKernel`'s all-ones test. The gains come from fusion plus modes chosen per block.
-- **The transition count works, with a stream-count condition.** At 8 streams the mode it selects saves a further 13–23% on masks with sparse insertions on Sapphire Rapids and on AVX2 without BMI2, and nothing on AVX2 with BMI2. All the modes together save 20–38% against the current kernels at 1 insertion per ~600. With 1 stream the count usually costs more than it saves.
+- **The masks of the tools are of two kinds** ([below](#the-masks-that-the-tools-have)). UTF-8 indexing and decompositions take the general path in every block, and no mode chosen by the mask helps them. Rare longer strings and reintegration are mostly empty blocks, blocks of all 1s and long runs, and there the modes save up to about 85%.
+- **The general path matters most, and can probably be faster.** Fetching and depositing each 64-bit word by itself took about 19 cycles per 512 positions with 1 stream and 131 with 8, in a test outside the pipeline. The current kernels take about 98 and 294 on AVX2.
+- **Fusion alone gains nothing on the general path**, and tends to cost time on AVX2 with 16 streams, where it runs out of registers.
+- **Empty and Realign give most of the gain of the modes.** The Runs mode, chosen by the transition count, adds a clear gain without BMI2, about 10% on AVX-512 for some masks, and nothing on AVX2 with BMI2, where it costs time with 1 stream.
 - **The kernel decides, not the caller.** The architecture sets the limits when the kernel is generated; each block's mask is compared with them at run time. The break-even for copying byte runs ranges from about 1–2 transitions per 512 positions (AVX-512 with VBMI2) to about 19 (SSE2).
-- **In place is viable.** Depositing in the expansion's own buffer, with the same tests per block, needs one buffer fewer. With 8 or more streams it is far faster than the current kernels on long runs, and up to about 45% slower than fusion with Runs. On AVX2 with BMI2 and 16 streams, where fusion runs out of registers, it is as good or better on dense masks.
+- **In place is viable.** Depositing in the expansion's own buffer needs one buffer fewer, and gains nearly as much as fusion on the masks that gain. On the others it costs up to about 10% with 8 streams, and more with 1.
 - **Two larger wins come from elsewhere:**
   - Spreading several sets in one call: an added stream costs about 8 cycles per block, a separate call 40–48.
-  - Using the existing `ElemMergeKernel` in place of `RunMerge` for short runs on AVX-512 VBMI2: 91 against 538 cycles at a mean run of 32 bytes.
+  - Merging bytes on AVX-512 with VBMI2: `ElemMergeKernel` takes 96–128 cycles on every mask, `RunMerge` 64 to over 7,000. `RunMerge` is better only where changes are as rare as 1 line in 100 or 1 string in 4,000.
 - **Two bugs with sets of byte (or wider) streams are fixed** in stage 0: `SpreadByMask` ignored a nonzero `streamOffset`, and gave wrong output for a set of several streams.
 
 ## 1. What the code does now
@@ -97,6 +99,84 @@ Rules:
 
 ## 3. Modes for bit streams
 
+### The masks that the tools have
+
+As in the [plan for `FilterByMask`](filter-by-mask.md), the masks to decide by are those of the tools:
+
+- **UTF-8 index:** results by character are spread to one position of each UTF-8 sequence. Many transitions, except in ASCII text.
+- **Decomposition:** a 0 for each mark or jamo inserted.
+- **Strings replaced by longer ones:** a few 0s here and there in long runs of 1s.
+- **Reintegration:** the transformed regions are spread by the placement mask, short runs of 1s or whole lines, and the unmodified text by its inverse.
+
+Synthetic masks of these kinds, in 512-bit blocks:
+
+| Mask | Runs per 512 | Empty | All 1s | At most 2 runs a word | General |
+|---|---:|---:|---:|---:|---:|
+| UTF-8 index, French | 17 | 0% | 0% | 0% | 100% |
+| UTF-8 index, Greek | 235 | 0% | 0% | 0% | 100% |
+| UTF-8 index, Chinese | 161 | 0% | 0% | 0% | 100% |
+| NFD, French | 20 | 0% | 0% | 0% | 100% |
+| NFD, Korean | 181 | 0% | 0% | 0% | 100% |
+| Longer strings, 1 in 40 | 12 | 0% | 0% | 2% | 98% |
+| Longer strings, 1 in 400 | 1.3 | 0% | 29% | 65% | 7% |
+| Longer strings, 1 in 4,000 | 0.1 | 0% | 87% | 13% | 0% |
+| Reintegration, words 1 in 50 | 9 | 0% | 0% | 42% | 58% |
+| Reintegration, words 1 in 500 | 1.0 | 36% | 0% | 64% | 0% |
+| Reintegration, lines 1 in 10 | 0.7 | 42% | 0% | 58% | 0% |
+| Reintegration, lines 1 in 100 | 0.1 | 91% | 0% | 9% | 0% |
+
+The inverse masks, for the unmodified text, have the same number of runs, with "empty" and "all 1s" exchanged. For words 1 in 50 the inverse has more blocks in the general path, 91%.
+
+Cycles per 512 positions with the prototype, 8 streams. Each figure is the median of three runs, each of them a median of 5. The runs differ from each other by 7% typically and by up to 38%, so small differences mean nothing. "Fused" has Empty and Realign, "runs" also the Runs mode:
+
+| Mask | AVX-512: now | in place | fused | runs | AVX2: now | in place | fused | runs |
+|---|---:|---:|---:|---:|---:|---:|---:|---:|
+| UTF-8 index, ASCII | 57 | 50 | 43 | 41 | 70 | 48 | 38 | 45 |
+| UTF-8 index, French | 127 | 136 | 139 | 131 | 295 | 291 | 293 | 308 |
+| UTF-8 index, Greek | 129 | 143 | 136 | 135 | 290 | 295 | 282 | 297 |
+| UTF-8 index, Chinese | 126 | 134 | 127 | 127 | 297 | 286 | 283 | 305 |
+| NFD, French | 129 | 140 | 131 | 129 | 287 | 292 | 287 | 302 |
+| NFD, Vietnamese | 126 | 137 | 133 | 134 | 303 | 292 | 286 | 300 |
+| NFD, Korean | 129 | 139 | 127 | 134 | 290 | 286 | 289 | 297 |
+| Longer strings, 1 in 40 | 129 | 133 | 137 | 131 | 299 | 285 | 298 | 298 |
+| Longer strings, 1 in 400 | 125 | 136 | 118 | 107 | 286 | 256 | 230 | 235 |
+| Longer strings, 1 in 4,000 | 101 | 86 | 68 | 67 | 242 | 152 | 138 | 138 |
+| Reintegration, words 1 in 50 | 125 | 130 | 124 | 123 | 286 | 289 | 284 | 314 |
+| Reintegration, words 1 in 500 | 126 | 113 | 101 | 91 | 293 | 181 | 159 | 159 |
+| Reintegration, lines 1 in 10 | 124 | 106 | 94 | 87 | 292 | 174 | 151 | 155 |
+| Reintegration, lines 1 in 100 | 127 | 53 | 37 | 35 | 300 | 60 | 45 | 47 |
+| Reintegration, words 1 in 50 (unmodified) | 127 | 132 | 127 | 131 | 296 | 287 | 292 | 316 |
+| Reintegration, words 1 in 500 (unmodified) | 127 | 130 | 115 | 100 | 281 | 252 | 227 | 229 |
+| Reintegration, lines 1 in 10 (unmodified) | 130 | 131 | 113 | 100 | 276 | 239 | 217 | 228 |
+| Reintegration, lines 1 in 100 (unmodified) | 105 | 81 | 64 | 65 | 243 | 148 | 135 | 131 |
+
+- **UTF-8 (other than ASCII) and decomposition masks gain nothing** beyond the noise from any mode, with 1, 8 or 16 streams on AVX-512 and AVX2, or with 8 on AVX2 without BMI2. NEON and SVE are not measured.
+- **Without BMI2** Runs does more: with 8 streams, reintegration of 1 word in 500 goes from 488 to 223 with Empty and Realign, and to 157 with Runs.
+- **With 1 stream** Realign and Empty still gain on the rare changes (AVX2: 108 to 58 for strings 1 in 4,000). Runs costs time on AVX2: 104 to 174 for reintegration of 1 word in 50.
+- **At about 1 run per 512 positions or fewer**, as in the last rows, copying whole runs of bits (below, *Common ground*) should do better than Runs. That is not measured yet.
+
+The figures for random masks further on were the first ones. Where they lead to another choice, these decide.
+
+### The general path by words
+
+`-filter-join=words` made the general path of `FilterByMask` faster on AVX2 by handling each extracted word by itself. For spreading there is a simpler form: each word of the mask fetches its source bits directly, with no expansion in vectors at all.
+
+```
+for each 64-bit word k of the mask:
+    for each stream:  out = pdep(funnel_shift(src[pos / 64], src[pos / 64 + 1], pos % 64), k)
+    pos += popcount(k)
+```
+
+Cycles per 512 positions, for UTF-8 French, Greek and Chinese:
+
+| Streams | By words, 256-bit layout | AVX2 now | AVX-512 now |
+|---:|---:|---:|---:|
+| 1 | 19 | 95–100 | 47–48 |
+| 8 | 129–134 | 290–297 | 126–129 |
+| 16 | 355–375 | 442–494 | 209–227 |
+
+The first column is a C loop outside the pipeline, checked against a reference, and the best of 300 passes over data in the cache; the others are medians in the pipeline. So it is a target and not a result. It suggests words for every number of streams on AVX2, and for a few streams on AVX-512. It needs BMI2, or `BDEP` on SVE. It has no branches, so its time does not depend on the mask. Reading the word after the last one needs the source's `EmptyReadOverflow`, which the kernels already have.
+
 The integrated kernel expands and deposits. It handles each block by the first test that holds:
 
 | Mode | Test on the block's mask | Work per stream |
@@ -143,7 +223,7 @@ out   = ((x << s1) & run1) | ((x << s2) & rest)
 
 Only the last line is per stream. The test can come from the same steps: peel once more, and if nothing is left in any field there were at most 2 runs. That replaces the popcount on targets without `VPOPCNTDQ`, and should be compared with the popcount form in stage 3.
 
-### Measurements
+### First measurements, on random masks
 
 Cycles per 512 mask positions, 8 streams, the spread kernels only:
 
@@ -285,6 +365,23 @@ A very large group may exceed the registers or tie together sets with different 
 
 ## 4. Modes for merges and byte streams
 
+Merging bytes with the masks of §3, cycles per 512 positions, medians of 5:
+
+| Mask | AVX-512: `ElemMerge` | `RunMerge` | AVX2: `ElemMerge` | `RunMerge` |
+|---|---:|---:|---:|---:|
+| NFD, French | 122 | 1177 | 701 | 1116 |
+| NFD, Vietnamese | 128 | 6121 | 713 | 6421 |
+| NFD, Korean | 127 | 7287 | 684 | 7498 |
+| Longer strings, 1 in 40 | 113 | 835 | 721 | 1069 |
+| Longer strings, 1 in 400 | 103 | 149 | 672 | 182 |
+| Longer strings, 1 in 4,000 | 96 | 83 | 708 | 76 |
+| Reintegration, words 1 in 50 | 116 | 683 | 724 | 687 |
+| Reintegration, words 1 in 500 | 104 | 137 | 650 | 124 |
+| Reintegration, lines 1 in 10 | 103 | 102 | 634 | 110 |
+| Reintegration, lines 1 in 100 | 116 | 64 | 634 | 65 |
+
+`RunMerge` depends on the number of runs, `ElemMerge` hardly at all. On AVX2 they cross at about 10 runs per 512 positions, on AVX-512 at fewer than 1.
+
 ### Bit streams
 
 `StreamMergeKernel` is the general mode with both polarities. It gains the same tests: all ones copies or realigns `a`, all zeros does so for `b`, and Runs applies to both sides (a field with at most 2 runs of 1s has at most 3 runs of 0s). This is unmeasured, but it has no fast path today, and focused transforms produce exactly the long runs that Realign serves.
@@ -340,7 +437,7 @@ Each stage is one reviewable change that leaves all tests passing.
 | 0 | **Done.** Fix the two wide-stream bugs of §1 for spread and merge | 7 new cases in `test_bit_movement` fail before and pass after; the 6 related test programs pass |
 | 1 | **Done.** Rename; then, separately, remove the dead code of §1 | All targets build, research tools included; the generated IR is the same with and without the dead code |
 | 2 | **Done.** Interface of §2 over the existing kernels, one kernel call per item; `ExpandFilter` and xlit's filling use it | The spread and merge kernels of existing calls have the same IR; new cases in `test_bit_movement`, and the operation `items` in `filter_spread_merge_test` |
-| 3 | Integrated bit-stream kernel for vectors of sets, with the modes of §3 chosen per block; `spreadLimits`; the in-place deposit; `-spread-mode` | Not slower than now by more than 5% at N = 1, 2, 4, 8, 16, 21 on any mask class; expansion and deposit interleaved on AVX2 |
+| 3 | Integrated bit-stream kernel for vectors of sets: (a) the general path by words where BMI2 makes it faster; (b) Empty and Realign per block; (c) the in-place deposit; (d) whole-run copy, and Runs where there is no fast pdep. `spreadLimits` and `-spread-mode` | `QA/spread_by_mask_perf.py`, with the masks of §3: no mask of the tools slower than now by more than its noise at N = 1, 2, 4, 8, 16, 21, on AVX-512, AVX2 with and without BMI2, and NEON |
 | 4 | Group the calls listed in §3 | Same outputs; the affected tools measured before and after |
 | 5 | Integrated byte merge, choosing pack or run copying per 512 positions; `InPlace` for bytes, with its copying fallback; `RunMerge` and `ByteReplaceByMask` become wrappers | Within 5% of the better of `ElemMerge` and `RunMerge` at every run length of §4; nfd, nfc and xlit corpora measured and recorded in `normalization.md` |
 | 6 | The same for bit-stream merges | As stage 3 |
@@ -364,6 +461,7 @@ Correctness on NEON comes from the arm64 and macOS CI jobs. Its limits stay prov
 
 ## 8. Risks
 
+- **Changing kinds of text.** The synthetic masks are uniform. Real text mixes ASCII with other scripts, so masks taken from the tools on the corpora should confirm the choices.
 - **Mispredicted branches.** Masks where about half the blocks qualify are the worst case (1 insertion per ~120). At 8 streams Runs still broke even or better there, except on AVX2 with BMI2, where its limit is 0. If stage 3 misses its 5% limit, decide once per 4-block stride instead of per block.
 - **Code size and compile time.** Up to five copies of the per-stream code. xlit pipelines have hundreds of kernels, so record the cold compile time of one large transform before and after stage 3. Fewer kernels from fusion and grouping should offset it.
 - **Kernel names key the object cache.** A name must encode the set sizes, offsets, kinds of `Unmarked`, fill values, field width, the modes generated and the limits (or the builder's name must determine them).

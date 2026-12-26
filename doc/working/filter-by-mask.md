@@ -201,6 +201,31 @@ So most of the cost goes, and nearly all of the gain stays. The most that can be
 
 **A parameter for the user** would mainly serve the same end, so it is not proposed for now. If one is needed, it should describe the runs of the mask rather than its density or distribution: *scattered* (generate no analysis for runs), *long runs* (generate it even with 1 stream), or *unknown*, the default. It would choose the code that is generated, never the correctness of the output. Its remaining uses would be smaller code and the choice with 1 to 3 streams.
 
+### The masks that the tools have
+
+- **UTF-8 to an index of characters:** many transitions, as one position of each character is kept. ASCII text is all 1s.
+- **Errors:** almost always very long runs of 1s.
+- **Lines:** relatively sparse, in runs as long as the lines.
+- **Strings replaced by shorter ones:** isolated 0s in long runs of 1s.
+
+`--masks tools` times synthetic masks of these kinds. Cycles per 512 positions with 21 streams, where "full" is the proposal for 8 streams and more; repeated runs of the same mode differ by up to about 25:
+
+| Mask | AVX-512, current | AVX-512, full | AVX2, current | AVX2, full |
+| --- | --- | --- | --- | --- |
+| UTF-8, French | 357 | 378 | 762 | 784 |
+| UTF-8, Greek | 356 | 363 | 760 | 710 |
+| UTF-8, Chinese | 330 | 376 | 754 | 703 |
+| Strings, 1 in 40 deleted | 345 | 339 | 720 | 715 |
+| Strings, 1 in 400 deleted | 321 | 258 | 629 | 361 |
+| Errors, 3 in all | 169 | 117 | 255 | 155 |
+| Lines, 1 in 10 kept | 228 | 109 | 338 | 132 |
+| Lines, 1 in 100 kept | 58 | 36 | 62 | 45 |
+
+- **Errors, lines and strings with rare changes** gain from the full setting; for errors shift-copy by window alone gives all of it.
+- **UTF-8 masks and strings with frequent changes** take the most time, and no mode here makes them faster: they take the general path. Run extraction does not help them either. The most time is now to be saved in the general path itself, above all in the joining of fields.
+- **With 1 stream** only errors gain clearly, by shift-copy: 27 to 17 cycles on AVX-512 and 46 to 22 on AVX2. Run copy costs up to 33 cycles at 1 in 400 deleted.
+- **A hint from the caller**, who usually knows which kind of mask it has, would change little: with 8 streams and more the choice at run time costs about nothing, and with 1 stream shift-copy by window suits every kind.
+
 ### Elements of 8 to 64 bits
 
 `QA/filter_by_mask_perf.py --widths 8,16,32,64` times one stream of elements of each width. Two modes are added to `ElemFilterKernel`, off by default:

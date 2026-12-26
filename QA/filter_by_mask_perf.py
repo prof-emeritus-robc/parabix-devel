@@ -37,7 +37,7 @@ parser.add_argument('--size', type=int, default=8000000, help='bytes of data (de
 parser.add_argument('--repeat', type=int, default=9, help='runs of each case (default: 9)')
 parser.add_argument('--streams', default='1,8,21', help='numbers of streams (default: 1,8,21)')
 parser.add_argument('--widths', default='', help='instead, one stream of elements of these widths, e.g. 8,16,32,64')
-parser.add_argument('--masks', default='', help='only these masks (names separated by semicolons)')
+parser.add_argument('--masks', default='', help='only these masks (names separated by semicolons), or "tools" for those modelled on the masks of the tools')
 parser.add_argument('--modes', default='', help='only these modes (comma-separated names)')
 parser.add_argument('--platforms', default='', help='only these feature sets (comma-separated names)')
 parser.add_argument('--threads', default='', help='instead, wall times of the states of the filter for these numbers of threads, e.g. 1,2,4 (at most the number of performance cores)')
@@ -78,7 +78,8 @@ MODES = {
     'window 4096': CANDIDATE + ['--filter-run-recheck=3', '--filter-window=4096'],
     # In windows with few runs, shift-copy for stretches of all 1s of at least 512 positions.
     'parts': PARTS,
-    'parts 4096': PARTS + ['--filter-window=4096'],
+    # (the proposal for 8 streams and more)
+    'full': PARTS + ['--filter-window=4096'],
     'state output': ['--filter-state=output'],
     'state parallel': ['--filter-state=parallel'],
 }
@@ -122,6 +123,38 @@ def make_masks():
     for k in (100, 1000):
         yield '1 in %d kept' % k, lambda k=k: runs(1, k)
     yield 'lines, 1 in 10 kept', lines
+
+    # The masks that the tools have.
+    def characters(lengths):
+        # UTF-8 to an index of characters: one position of each character is kept.
+        def make():
+            out = bytearray()
+            while len(out) < N:
+                for _ in range(max(1, int(rng.gauss(6, 2.5)))):
+                    out += b'\0' * (rng.choice(lengths) - 1) + b'\1'
+                out += b'\1'  # (a space)
+            return bytes(out[:N])
+        return make
+
+    def sparse_lines():
+        out = bytearray()
+        while len(out) < N:
+            out += (b'\1' if rng.random() < 0.01 else b'\0') * rng.randint(20, 120)
+        return bytes(out[:N])
+
+    def errors():
+        out = bytearray(b'\1' * N)
+        for _ in range(3):
+            out[rng.randrange(N)] = 0
+        return bytes(out)
+
+    yield 'UTF-8, French', characters([1] * 24 + [2])
+    yield 'UTF-8, Greek', characters([2])
+    yield 'UTF-8, Chinese', characters([3])
+    yield 'errors, 3 in all', errors
+    yield 'lines, 1 in 100 kept', sparse_lines
+    yield 'strings, 1 in 40 deleted', lambda: runs(40, 1)
+    yield 'strings, 1 in 400 deleted', lambda: runs(400, 1)
 
 
 def feature_sets():
@@ -217,7 +250,10 @@ with tempfile.TemporaryDirectory() as tmp:
     masks = []
     wanted = [m.strip() for m in args.masks.split(';') if m.strip()]
     for i, (name, make) in enumerate(make_masks()):
-        if wanted and name not in wanted:
+        if wanted == ['tools']:
+            if not name.startswith(('UTF-8', 'errors', 'lines', 'strings')):
+                continue
+        elif wanted and name not in wanted:
             continue
         path = os.path.join(tmp, 'mask%d' % i)
         with open(path, 'wb') as f:

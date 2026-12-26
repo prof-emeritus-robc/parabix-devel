@@ -1,6 +1,6 @@
 # Working plan: a unified SpreadByMask and MergeByMask
 
-Status: 2026-12-26, in progress on the branch `spreadbymask-refactor`, which is based on `filter-by-mask-refactoring` at `3e23354f`. Stages 0 and 1 are done. The measurements come from a throwaway prototype, which is not on the branch. The companion plan is [filter-by-mask.md](filter-by-mask.md).
+Status: 2026-12-26, in progress on the branch `spreadbymask-refactor`, which is based on `filter-by-mask-refactoring`. Stages 0 to 2 are done. The measurements come from a throwaway prototype, which is not on the branch. The companion plan is [filter-by-mask.md](filter-by-mask.md).
 
 Decided: the integrated kernel chooses run copying or expansion and deposit itself, from the architecture and the mask; in-place (`InOut`) forms are a supported alternative; `FilterByMask` is left to a separate plan.
 
@@ -48,56 +48,49 @@ Points that shape the plan:
 
 ## 2. Interface
 
+As implemented in `spreadbymask.h`, after the interface of `FilterByMask`:
+
 ```cpp
-// kernel/streamutils/spreadbymask.h
-
-//  What goes at the positions where the mask is 0.
-class Unmarked {
-public:
-    static Unmarked Fill(uint64_t bits = 0);     // constant: bit i for stream i (wide streams: the value)
-    static Unmarked InPlace(StreamSet * s);      // the item of s at the same position; the output replaces s (InOut)
-    static Unmarked Compacted(StreamSet * s);    // the next item of s (PopcountOfNot)
-};
-
-struct MaskedItem {
-    StreamSet * marked;                  // next item at each 1 (PopcountOf)
-    StreamSet * output;                  // its element count gives the streams processed
-    Unmarked    unmarked = Unmarked::Fill(0);
-    unsigned    streamOffset = 0;        // first stream of marked
-    bool        zeroExtend = false;
-};
-
-//  No hint about the mask: the kernel examines it.
-struct SpreadOptions {
-    unsigned fieldWidth = 64;
-    ProcessingRateProbabilityDistribution itemsPerOutputUnit = GammaDistribution(5.0f, 0.1f);
-};
-
-//  The general form.
-void MergeByMask(PipelineBuilder & P, StreamSet * mask,
-                 const std::vector<MaskedItem> & items, const SpreadOptions & = {});
-
-//  Vectors of input and output stream sets: Fill(0) for each pair.
+//  outputs[i] is inputs[i], spread
 void SpreadByMask(PipelineBuilder & P, StreamSet * mask,
-                  const std::vector<StreamSet *> & sources,
-                  const std::vector<StreamSet *> & outputs, const SpreadOptions & = {});
+                  const std::vector<StreamSet *> & inputs,
+                  const std::vector<StreamSet *> & outputs,
+                  const SpreadByMaskOptions & options = SpreadByMaskOptions());
+
+//  What goes at the positions where the mask is 0
+Unmarked::Fill(uint64_t value = 0)   // bit i for bit stream i; the element for wider streams
+Unmarked::InPlace(StreamSet * base)  // the item of base at the same position; the output replaces base (InOut)
+Unmarked::Compacted(StreamSet * s)   // the next item of s
+
+//  marked is a StreamSet * or a SelectOperation
+MaskedItem(marked, StreamSet * output, Unmarked unmarked = Unmarked::Fill(0), bool zeroExtend = false)
+
+//  The general form
+void MergeByMask(PipelineBuilder & P, StreamSet * mask, const std::vector<MaskedItem> & items,
+                 const SpreadByMaskOptions & options = SpreadByMaskOptions());
 ```
+
+There is no hint about the mask: the kernels examine it.
 
 | Existing call | Becomes |
 |---|---|
-| `SpreadByMask(P, m, in, out, ...)` | `{in, out, Fill(0), offset, zeroExtend}` |
-| `ExpandFilter(P, m, f, out)` | `{f, out, Fill(1)}` |
-| Spread, then xlit's `FillInsertedPositions` | `{U21, out, Fill(0xD800)}` |
-| `ByteReplaceByMask(m, toFill, filler, out)` | `{filler, out, InPlace(toFill)}` |
-| `MergeByMask(P, m, a, b, out)`, `RunMerge(P, m, a, b, out)` | `{a, out, Compacted(b)}` |
+| `SpreadByMask(P, m, in, out, offset, zeroExtend)` | `{Select(in, ...), out, Fill(0), zeroExtend}` (a wrapper) |
+| `ExpandFilter(P, m, f, out)` | `{f, out, Fill(1)}` (a wrapper) |
+| Spread, then xlit's `FillInsertedPositions` | `{U21, out, Fill(0xD800)}` (changed; that kernel is removed) |
+| `MergeByMask(P, m, a, b, out)` | `{a, out, Compacted(b)}` (a wrapper) |
+| `ByteReplaceByMask(m, toFill, filler, out)` | `{filler, out, InPlace(toFill)}` (stage 5) |
+| `RunMerge(P, m, a, b, out)` | `{a, out, Compacted(b)}` (stage 5) |
 
 Rules:
 
-- **Grouping.** Items of the same field class (bits, or one wide width) share a kernel; the call splits mixed lists itself.
+- **Grouping.** Each item still has its own kernels. Stage 3 puts the bit streams of a call in one kernel.
 - **Lengths.** Every `marked` set must hold popcount(mask) items, or be `zeroExtend`. The output otherwise ends with the shortest, as now.
 - **Cycles.** A source computed from an output of the same call is a cycle in the pipeline. It must go in a later call; the wrapper cannot detect it early, so document it.
-- **Fill past the end.** `Fill(nonzero)` must not set bits after the last mask position. xlit's version uses `createInFile`; `ExpandFilter`'s does not. The new kernel masks the final block.
-- **`InPlace` replaces, not ORs.** `ByteReplaceByMask` ORs, and relies on zeros at the marked positions. Replacement costs one AND-NOT and removes that precondition. It is also what a `PassThru` `StreamMask` already means (`charclasses.cpp`, `assignMasked`).
+- **Fill past the end.** Nothing is set after the end of the mask. `ExpandFilter` did set bits there before, which a kernel reading past its input could see.
+- **`InPlace` replaces, not ORs.** `ByteReplaceByMask` ORs, and relies on zeros at the marked positions. Replacement is also what a `PassThru` `StreamMask` means (`charclasses.cpp`, `assignMasked`).
+- **One kernel for the 0 positions.** For now `FillUnmarkedPositions` follows the spread, for a constant or in place, in any field width. It writes every block, so it needs no fallback for `-DisableInOutAttributes`. The integrated kernels of stages 3 and 5 take over its work.
+- **Checks.** A wrong count or width of streams, or a selection beyond the streams of the input, is now an error for every call. `zeroExtend` is an error where it was ignored (bytes).
+- **Open: a base that is also made by an identical kernel.** `mapInOutStreamSets` orders the readers of a base before the kernel that replaces it, but runs before `combineDuplicateKernels`. The readers of the other copy of a merged kernel are not ordered, and may see the replaced data. The first version of the test did this by selecting the mask twice. It affects every `InOut` kernel, and should be fixed in the pipeline before `InPlace` is used widely.
 - **Repeating masks** keep `TruncateRepeatingMask`, applied once per call. It takes one source, so all sets must have the same length.
 
 **Checked:** no kernel in the tree has two inputs at `PopcountOf` the same mask, which the vector form needs. A small test kernel with two such byte inputs, fed by different filter kernels, gave the exact output and length in 72 of 72 runs (3 sizes, 6 masks, 1 to 4 threads, `-segment-size=1`, 256- and 512-bit blocks).
@@ -231,10 +224,9 @@ The 3–7 column is interpolated. A limit of 3 or more may pay where pdep is a s
 
 ### Common ground with FilterByMask
 
-`FilterByMask` now chooses its modes in the same way, so stages 2 and 3 follow it where they can:
+`FilterByMask` now chooses its modes in the same way, so stage 3 follows it where it can:
 
 - **Limits.** `spreadLimits` follows `maxRunsForRunExtraction`, which the builders already have for each instruction set. The names and the conventions for the options should match.
-- **Offsets.** Its general form takes a `SelectOperationList` in place of a stream offset, which also gathers one item from several sets. `MaskedItem` should do the same.
 - **Run copy for bits.** Its largest gain, 60–80% on masks with few runs, comes from rotating the block once for each whole run, with neither field movement nor extraction. The spread counterpart, one rotation and one AND for each run and stream, replaces both expansion and deposit. It is a candidate mode for stage 3, chosen by the exact number of transitions in a block or stride. It is not measured for spread. Realign is its case of one run that covers the block.
 - **NEON.** That work is measured on an Apple M3, so the limits here can be too.
 - **No mode is dropped or made the default** until all modes are in place and all platforms are measured. The limits above are therefore starting points.
@@ -347,11 +339,11 @@ Each stage is one reviewable change that leaves all tests passing.
 |---|---|---|
 | 0 | **Done.** Fix the two wide-stream bugs of §1 for spread and merge | 7 new cases in `test_bit_movement` fail before and pass after; the 6 related test programs pass |
 | 1 | **Done.** Rename; then, separately, remove the dead code of §1 | All targets build, research tools included; the generated IR is the same with and without the dead code |
-| 2 | Interface of §2 over the existing kernels, one kernel call per item; `Unmarked` for the existing cases | Old and new calls give identical outputs |
+| 2 | **Done.** Interface of §2 over the existing kernels, one kernel call per item; `ExpandFilter` and xlit's filling use it | The spread and merge kernels of existing calls have the same IR; new cases in `test_bit_movement`, and the operation `items` in `filter_spread_merge_test` |
 | 3 | Integrated bit-stream kernel for vectors of sets, with the modes of §3 chosen per block; `spreadLimits`; the in-place deposit; `-spread-mode` | Not slower than now by more than 5% at N = 1, 2, 4, 8, 16, 21 on any mask class; expansion and deposit interleaved on AVX2 |
 | 4 | Group the calls listed in §3 | Same outputs; the affected tools measured before and after |
 | 5 | Integrated byte merge, choosing pack or run copying per 512 positions; `InPlace` for bytes, with its copying fallback; `RunMerge` and `ByteReplaceByMask` become wrappers | Within 5% of the better of `ElemMerge` and `RunMerge` at every run length of §4; nfd, nfc and xlit corpora measured and recorded in `normalization.md` |
-| 6 | The same for bit-stream merges; `ExpandFilter` becomes a wrapper | As stage 3 |
+| 6 | The same for bit-stream merges | As stage 3 |
 | 7 | NEON limits, measured on the M3 from stage 3 on; SVE feature detection, `BDEP` and limits | Measured on ARM hardware |
 | 8 | Remove replaced kernels; regenerate `command-line-reference.md`; fold this plan into a summary | `separate` mode unused for one release |
 
@@ -364,7 +356,7 @@ Extend `filter_spread_merge_test.py`:
 - **Every `-spread-mode`** against the reference, including `inplace`, with and without `-DisableInOutAttributes`. `auto` alone would leave modes unexercised on the CI machines.
 - **Masks at the limits:** exactly 1, 2 and 3 runs per field; runs ending at bit 63 and starting at bit 0; runs crossing fields and blocks; blocks alternating between modes, so that the pending source block is handed over between every pair of modes.
 - **Vectors:** 1 to 4 sets of different sizes, offsets and `zeroExtend`, from producers with different rates.
-- **`Unmarked`:** each kind; `Fill(1)` with the length checked by inverting the result, as `repeat_spread_partial` does.
+- **`Unmarked`:** each kind is covered by the operation `items`, with short segments, 4 threads and no `InOut`.
 - **Features:** add 128-bit blocks (SSE2 and SSSE3) and 256-bit blocks without BMI2. The script covers 256-bit blocks and no BMI2, but not together. These are where the modes matter most.
 - **Segments:** `-segment-size=1` and several threads for spread and merge, not only filter.
 

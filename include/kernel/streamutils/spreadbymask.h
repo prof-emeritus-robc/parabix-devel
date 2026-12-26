@@ -7,7 +7,9 @@
 #include <kernel/core/kernel.h>
 #include <llvm/IR/Value.h>
 #include <string>
+#include <vector>
 #include <kernel/scan/base.h>
+#include <kernel/streamutils/stream_select.h>
 namespace kernel { class PipelineBuilder; }
 namespace kernel { class Scalar; }
 namespace kernel { class StreamSet; }
@@ -55,11 +57,74 @@ void SpreadByMask(PipelineBuilder & P,
                   unsigned expansionFieldWidth = 64,
                   ProcessingRateProbabilityDistribution itemsPerOutputUnit = GammaDistribution(5.0f, 0.1f));
 
+struct SpreadByMaskOptions {
+    // The field width for expansion, before the bits of each field are deposited.
+    unsigned fieldWidth = 64;
+    ProcessingRateProbabilityDistribution itemsPerOutputUnit = GammaDistribution(5.0f, 0.1f);
+};
+
+/*  SpreadByMask of several stream sets by one mask: outputs[i] is inputs[i] spread, with
+    the same number of streams and field width.  Give the stream sets to be spread by the
+    same mask together where one does not depend on the output of another.  */
+void SpreadByMask(PipelineBuilder & P, StreamSet * mask,
+                  const std::vector<StreamSet *> & inputs,
+                  const std::vector<StreamSet *> & outputs,
+                  const SpreadByMaskOptions & options = SpreadByMaskOptions());
+
+/*  What the output of MergeByMask has at the positions where the mask is 0.  */
+class Unmarked {
+public:
+    enum class Kind {Fill, InPlace, Compacted};
+    /*  A constant.  For bit streams, bit i of value is the bit of stream i (0 for the
+        streams from the 64th on), and nothing is set after the end of the mask.  For wider
+        elements, value is the element, in every stream.  */
+    static Unmarked Fill(uint64_t value = 0) { return Unmarked(Kind::Fill, value, nullptr); }
+    /*  The item of base at the same position.  The output replaces base (an InOut
+        attribute), which is read by the other kernels before that: base can be replaced only
+        once, and no kernel that reads it can depend on the output.  It must also not be the
+        output of a kernel that the pipeline merges with an identical one, unless both outputs
+        are read only before it is replaced (relationship_analysis.cpp orders the readers before
+        it merges the kernels).  */
+    static Unmarked InPlace(StreamSet * base) { return Unmarked(Kind::InPlace, 0, base); }
+    /*  The next item of items, which has one for each 0 bit of the mask.  */
+    static Unmarked Compacted(StreamSet * items) { return Unmarked(Kind::Compacted, 0, items); }
+
+    Kind kind() const { return mKind; }
+    uint64_t value() const { return mValue; }
+    StreamSet * streamSet() const { return mStreamSet; }
+private:
+    Unmarked(Kind kind, uint64_t value, StreamSet * streamSet) : mKind(kind), mValue(value), mStreamSet(streamSet) {}
+    Kind mKind;
+    uint64_t mValue;
+    StreamSet * mStreamSet;
+};
+
+/*  One output of MergeByMask: the next item of marked (a stream set, or a selection of
+    streams: stream_select.h) at each 1 bit of the mask, and unmarked at each 0 bit.  With
+    zeroExtend, marked is extended with 0s as required to match the mask (bit streams only,
+    and not with Compacted).  */
+struct MaskedItem {
+    MaskedItem(StreamSet * marked, StreamSet * output, Unmarked unmarked = Unmarked::Fill(0), bool zeroExtend = false);
+    MaskedItem(SelectOperation marked, StreamSet * output, Unmarked unmarked = Unmarked::Fill(0), bool zeroExtend = false);
+    SelectOperation marked;
+    StreamSet * output;
+    Unmarked unmarked;
+    bool zeroExtend;
+};
+
+/*  The general form of spreading and merging: several outputs by one mask.  SpreadByMask,
+    ExpandFilter and MergeByMask of two stream sets are the cases Fill(0), Fill(1) and
+    Compacted.  A repeating mask cannot be used with Compacted.  */
+void MergeByMask(PipelineBuilder & P, StreamSet * mask, const std::vector<MaskedItem> & items,
+                 const SpreadByMaskOptions & options = SpreadByMaskOptions());
+
 /*   Applying the given spreadmask, spread a filter mask, filling in 1 bits at the
      inserted positions.  */
 void ExpandFilter(PipelineBuilder & P,
                   StreamSet * spreadMask, StreamSet * filter, StreamSet * expanded);
 
+/*   Merge a and b: the next item of a at each 1 bit of the mask, and the next item of b
+     at each 0 bit.  */
 void MergeByMask(PipelineBuilder & P, StreamSet * mask, StreamSet * a, StreamSet *b, StreamSet * merged);
 
 /*  Create a spread mask for inserting a single item into a stream for each position

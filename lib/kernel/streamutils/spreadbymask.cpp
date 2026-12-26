@@ -58,27 +58,17 @@ private:
     const unsigned mElemWidth;
 };
 
-void SpreadByMask(PipelineBuilder & P,
-                  StreamSet * mask, StreamSet * toSpread, StreamSet * outputs,
-                  unsigned streamOffset,
-                  bool zeroExtend,
-                  StreamExpandOptimization opt,
-                  unsigned expansionFieldWidth,
-                  ProcessingRateProbabilityDistribution itemsPerOutputUnit) {
-    if (LLVM_UNLIKELY(isa<RepeatingStreamSet>(mask))) {
-        if (LLVM_UNLIKELY(zeroExtend)) {
-            report_fatal_error("SpreadByMask: a repeating mask cannot be used with zeroExtend");
-        }
-        StreamSet * const truncated = P.CreateStreamSet(1);
-        P.CreateKernelCall<TruncateRepeatingMask>(mask, toSpread, truncated);
-        mask = truncated;
-    }
+//  Spreads the streams of toSpread from streamOffset on, with 0s at the 0 bits of the mask.
+static void spreadStreams(PipelineBuilder & P,
+                          StreamSet * mask, StreamSet * toSpread, StreamSet * outputs,
+                          unsigned streamOffset, bool zeroExtend, StreamExpandOptimization opt,
+                          const SpreadByMaskOptions & options) {
     if (toSpread->getFieldWidth() < 8) {
         unsigned streamCount = outputs->getNumElements();
         StreamSet * const expanded = P.CreateStreamSet(streamCount);
         Scalar * base = P.CreateConstant(P.getSize(streamOffset));
-        P.CreateKernelCall<StreamExpandKernel>(mask, toSpread, expanded, base, zeroExtend, opt, expansionFieldWidth, itemsPerOutputUnit);
-        P.CreateKernelCall<FieldDepositKernel>(mask, expanded, outputs, expansionFieldWidth);
+        P.CreateKernelCall<StreamExpandKernel>(mask, toSpread, expanded, base, zeroExtend, opt, options.fieldWidth, options.itemsPerOutputUnit);
+        P.CreateKernelCall<FieldDepositKernel>(mask, expanded, outputs, options.fieldWidth);
     } else {
         Scalar * offset = nullptr;
         if (streamOffset || toSpread->getNumElements() != outputs->getNumElements()) {
@@ -96,6 +86,195 @@ void SpreadByMask(PipelineBuilder & P,
             P.CreateKernelCall<ByteSpreadByMaskKernel>(toSpread, mask, outputs, offset);
         }
     }
+}
+
+//  Sets the positions of a spread stream set where the mask is 0, which are 0 in it, to a
+//  constant, or to the items of base at the same positions (replacing base).
+class FillUnmarkedPositions final : public BlockOrientedKernel {
+public:
+    FillUnmarkedPositions(LLVMTypeSystemInterface & ts, StreamSet * mask, StreamSet * spread,
+                          uint64_t fill, StreamSet * base, StreamSet * output)
+    : BlockOrientedKernel(ts, [&]() -> std::string {
+                              std::string name = "FillUnmarked" + spread->shapeString();
+                              return name + (base ? std::string("_inPlace") : ("_" + std::to_string(fill)));
+                          }(),
+        {Binding{"mask", mask, FixedRate(1), Principal()}, Binding{"spread", spread}},
+        {}, {}, {},
+        {InternalScalar{ScalarType::NonPersistent, ts.getBitBlockType(), "EOFmask"}})
+    , mFill(fill), mInPlace(base != nullptr) {
+        if (mInPlace) {
+            mInputStreamSets.push_back(Binding{"base", base});
+            mOutputStreamSets.push_back(Binding{"output", output, FixedRate(1), InOut("base")});
+        } else {
+            mOutputStreamSets.push_back(Binding{"output", output});
+        }
+    }
+protected:
+    void generateDoBlockMethod(KernelBuilder & b) override;
+    void generateFinalBlockMethod(KernelBuilder & b, Value * const remainingItems) override {
+        b.setScalarField("EOFmask", b.bitblock_mask_from(remainingItems));
+        RepeatDoBlockLogic(b);
+    }
+private:
+    const uint64_t mFill;
+    const bool mInPlace;
+};
+
+void FillUnmarkedPositions::generateDoBlockMethod(KernelBuilder & b) {
+    const StreamSet * const outputs = getOutputStreamSet(0);
+    const unsigned n = outputs->getNumElements();
+    const unsigned fw = outputs->getFieldWidth();
+    Value * const mask = b.loadInputStreamBlock("mask", b.getInt32(0));
+    Value * const unmarked = b.simd_not(b.simd_or(mask, b.getScalarField("EOFmask")));
+    if (fw == 1) {
+        for (unsigned i = 0; i < n; i++) {
+            Value * result = b.loadInputStreamBlock("spread", b.getInt32(i));
+            if (mInPlace) {
+                result = b.simd_or(result, b.simd_and(b.loadInputStreamBlock("base", b.getInt32(i)), unmarked));
+            } else if ((i < 64) && ((mFill >> i) & 1)) {
+                result = b.simd_or(result, unmarked);
+            }
+            b.storeOutputStreamBlock("output", b.getInt32(i), b.bitCast(result));
+        }
+        return;
+    }
+    //  Each pack has the elements of blockWidth/fw positions.
+    const unsigned elemsPerPack = b.getBitBlockWidth() / fw;
+    Value * const packMasks = b.CreateBitCast(unmarked, FixedVectorType::get(b.getIntNTy(elemsPerPack), fw));
+    Type * const packTy = b.fwVectorType(fw);
+    Value * const fill = b.getSplat(elemsPerPack, b.getIntN(fw, mFill));
+    for (unsigned k = 0; k < fw; k++) {
+        Value * const packMask = b.CreateBitCast(b.CreateExtractElement(packMasks, b.getInt32(k)),
+                                                 FixedVectorType::get(b.getInt1Ty(), elemsPerPack));
+        for (unsigned i = 0; i < n; i++) {
+            Value * const spread = b.CreateBitCast(b.loadInputStreamPack("spread", b.getInt32(i), b.getInt32(k)), packTy);
+            Value * const other = mInPlace ? b.CreateBitCast(b.loadInputStreamPack("base", b.getInt32(i), b.getInt32(k)), packTy) : fill;
+            b.storeOutputStreamPack("output", b.getInt32(i), b.getInt32(k), b.bitCast(b.CreateSelect(packMask, other, spread)));
+        }
+    }
+}
+
+static void mergeStreams(PipelineBuilder & P, StreamSet * mask, StreamSet * a, StreamSet * b, StreamSet * merged,
+                         const SpreadByMaskOptions & options);
+
+static void mergeItemsByMask(PipelineBuilder & P, StreamSet * const mask, const std::vector<MaskedItem> & items,
+                             const SpreadByMaskOptions & options, StreamExpandOptimization opt) {
+    if (LLVM_UNLIKELY(mask->getNumElements() != 1 || mask->getFieldWidth() != 1)) {
+        report_fatal_error("MergeByMask: the mask must be a single bit stream");
+    }
+    const bool repeating = isa<RepeatingStreamSet>(mask);
+    StreamSet * spreadMask = repeating ? nullptr : mask;
+    for (unsigned i = 0; i < items.size(); i++) {
+        const MaskedItem & item = items[i];
+        const auto fail = [&](const char * const problem) {
+            report_fatal_error(StringRef("SpreadByMask or MergeByMask: item " + std::to_string(i) + ": " + problem));
+        };
+        StreamSet * const output = item.output;
+        const unsigned n = output->getNumElements();
+        const auto fieldWidth = streamutils::resultStreamFieldWidth(item.marked);
+        if (LLVM_UNLIKELY(streamutils::resultStreamCount(item.marked) != n || fieldWidth != output->getFieldWidth())) {
+            fail("the number of streams or the field width of the input is not that of its output");
+        }
+        if (LLVM_UNLIKELY(fieldWidth > 1 && fieldWidth < 8)) {
+            fail("streams of 2-bit or 4-bit elements are not supported");
+        }
+        StreamSet * const other = item.unmarked.streamSet();
+        const auto kind = item.unmarked.kind();
+        if (LLVM_UNLIKELY(kind != Unmarked::Kind::Fill && (other->getNumElements() != n || other->getFieldWidth() != fieldWidth))) {
+            fail("the number of streams or the field width of the unmarked items is not that of the output");
+        }
+        if (LLVM_UNLIKELY(item.zeroExtend)) {
+            if (repeating) fail("a repeating mask cannot be used with zeroExtend");
+            if (fieldWidth != 1 || kind == Unmarked::Kind::Compacted) fail("zeroExtend is only for bit streams, and not for merging compacted items");
+        }
+
+        //  The kernels take consecutive streams of one stream set.
+        StreamSet * marked = item.marked.bindings[0].first;
+        const auto & indices = item.marked.bindings[0].second;
+        unsigned offset = indices[0];
+        bool consecutive = (item.marked.operation == __selops::__op::__select) && (item.marked.bindings.size() == 1);
+        for (unsigned k = 0; k < indices.size(); k++) {
+            if (LLVM_UNLIKELY(indices[k] >= marked->getNumElements())) {
+                fail("the input does not have all of the streams selected");
+            }
+            consecutive &= (indices[k] == offset + k);
+        }
+        if (kind == Unmarked::Kind::Compacted) {
+            consecutive &= (marked->getNumElements() == n);
+        }
+        if (!consecutive) {
+            StreamSet * const selected = P.CreateStreamSet(n, fieldWidth);
+            if (fieldWidth == 1) {
+                P.CreateKernelCall<StreamSelect>(selected, item.marked);
+            } else {
+                P.CreateKernelCall<IStreamSelect>(selected, item.marked);
+            }
+            marked = selected;
+            offset = 0;
+        }
+
+        if (kind == Unmarked::Kind::Compacted) {
+            if (LLVM_UNLIKELY(repeating)) fail("a repeating mask cannot be used with compacted unmarked items");
+            mergeStreams(P, mask, marked, other, output, options);
+            continue;
+        }
+        if (spreadMask == nullptr) {
+            spreadMask = P.CreateStreamSet(1);
+            P.CreateKernelCall<TruncateRepeatingMask>(mask, marked, spreadMask);
+        }
+        uint64_t fill = item.unmarked.value();
+        const unsigned fillBits = (fieldWidth == 1) ? n : fieldWidth;
+        if (fillBits < 64) fill &= (uint64_t(1) << fillBits) - 1;
+        if (kind == Unmarked::Kind::Fill && fill == 0) {
+            spreadStreams(P, spreadMask, marked, output, offset, item.zeroExtend, opt, options);
+        } else {
+            StreamSet * const spread = P.CreateStreamSet(n, fieldWidth);
+            spreadStreams(P, spreadMask, marked, spread, offset, item.zeroExtend, opt, options);
+            P.CreateKernelCall<FillUnmarkedPositions>(spreadMask, spread, fill, other, output);
+        }
+    }
+}
+
+MaskedItem::MaskedItem(StreamSet * marked, StreamSet * output, Unmarked unmarked, bool zeroExtend)
+: MaskedItem(Select(marked, streamutils::Range(0, marked->getNumElements())), output, unmarked, zeroExtend) {}
+
+MaskedItem::MaskedItem(SelectOperation marked, StreamSet * output, Unmarked unmarked, bool zeroExtend)
+: marked(std::move(marked)), output(output), unmarked(unmarked), zeroExtend(zeroExtend) {}
+
+void MergeByMask(PipelineBuilder & P, StreamSet * mask, const std::vector<MaskedItem> & items,
+                 const SpreadByMaskOptions & options) {
+    mergeItemsByMask(P, mask, items, options, StreamExpandOptimization::None);
+}
+
+void SpreadByMask(PipelineBuilder & P, StreamSet * mask,
+                  const std::vector<StreamSet *> & inputs,
+                  const std::vector<StreamSet *> & outputs,
+                  const SpreadByMaskOptions & options) {
+    if (LLVM_UNLIKELY(inputs.size() != outputs.size())) {
+        report_fatal_error("SpreadByMask: the inputs and outputs must be given in pairs");
+    }
+    std::vector<MaskedItem> items;
+    items.reserve(inputs.size());
+    for (unsigned i = 0; i < inputs.size(); i++) {
+        items.emplace_back(inputs[i], outputs[i]);
+    }
+    MergeByMask(P, mask, items, options);
+}
+
+void SpreadByMask(PipelineBuilder & P,
+                  StreamSet * mask, StreamSet * toSpread, StreamSet * outputs,
+                  unsigned streamOffset,
+                  bool zeroExtend,
+                  StreamExpandOptimization opt,
+                  unsigned expansionFieldWidth,
+                  ProcessingRateProbabilityDistribution itemsPerOutputUnit) {
+    SpreadByMaskOptions options;
+    options.fieldWidth = expansionFieldWidth;
+    options.itemsPerOutputUnit = itemsPerOutputUnit;
+    mergeItemsByMask(P, mask,
+                     {MaskedItem{Select(toSpread, streamutils::Range(streamOffset, streamOffset + outputs->getNumElements())),
+                                 outputs, Unmarked::Fill(0), zeroExtend}},
+                     options, opt);
 }
 
 TruncateRepeatingMask::TruncateRepeatingMask(LLVMTypeSystemInterface & ts,
@@ -220,35 +399,9 @@ void TruncateRepeatingMask::generateMultiBlockLogic(KernelBuilder & b, Value * c
     b.SetInsertPoint(segmentDone);
 }
 
-//  TODO:  Consider adding toFill parameter to SpreadByMask so that filter expansion
-//  can be implemented by a single SpreadByMask call.
-//  Sets the positions not marked by a spread mask (the inserted positions) in a
-//  spread filter.
-class FillInsertedPositions final : public PabloKernel {
-public:
-    FillInsertedPositions(LLVMTypeSystemInterface & ts, StreamSet * spreadMask, StreamSet * spread, StreamSet * filled)
-    : PabloKernel(ts, "FillInsertedPositions",
-                  {Binding{"spreadMask", spreadMask}, Binding{"spread", spread}},
-                  {Binding{"filled", filled}}) {}
-protected:
-    void generatePabloMethod() override {
-        PabloBuilder pb(getEntryScope());
-        PabloAST * const spreadMask = getInputStreamSet("spreadMask")[0];
-        PabloAST * const spread = getInputStreamSet("spread")[0];
-        pb.createAssign(pb.createExtract(getOutputStreamVar("filled"), pb.getInteger(0)),
-                        pb.createOr(spread, pb.createNot(spreadMask)));
-    }
-};
-
 void ExpandFilter(PipelineBuilder & P,
                   StreamSet * spreadMask, StreamSet * filter, StreamSet * expanded) {
-    StreamSet * initialSpread = P.CreateStreamSet(1, 1);
-    SpreadByMask(P, spreadMask, filter, initialSpread);
-    // One kernel rather than Invert and OrCombine: with two ExpandFilters of the
-    // same spread mask, the Invert is shared, and the consumers of a shared Invert
-    // could read past its output at the end (nfd with -u8-bit-movement=lookahead lost
-    // its output beyond a multiple of 128 bytes).
-    P.CreateKernelCall<FillInsertedPositions>(spreadMask, initialSpread, expanded);
+    MergeByMask(P, spreadMask, {MaskedItem{filter, expanded, Unmarked::Fill(1)}});
 }
 
 class ElemMergeKernel final  : public MultiBlockKernel {
@@ -264,27 +417,21 @@ private:
     const unsigned mElemWidth;
 };
 
-void MergeByMask(PipelineBuilder & P,
-                 StreamSet * mask, StreamSet * a, StreamSet * b, StreamSet * merged) {
+static void mergeStreams(PipelineBuilder & P, StreamSet * mask, StreamSet * a, StreamSet * b, StreamSet * merged,
+                         const SpreadByMaskOptions & options) {
     unsigned elems = merged->getNumElements();
     unsigned fw = merged->getFieldWidth();
-    if ((a->getNumElements() != elems) || (b->getNumElements() != elems)) {
-        llvm::report_fatal_error("MergeByMask called with incompatible element counts");
-    }
-    if ((a->getFieldWidth() != fw) || (b->getFieldWidth() != fw)) {
-        llvm::report_fatal_error("MergeByMask called with incompatible field widths");
-    }
     //  StreamMergeKernel merges bit streams only: streams of wider fields (bytes) are merged
     //  by ElemMergeKernel (a single stream) or by spreading each source (several streams, or
     //  without ElemSpread).
     const bool wideFields = fw >= 8;
     if (SeparatedMergeByMask || (wideFields && !(ElemSpread && elems == 1))) {
         StreamSet * expandedA = P.CreateStreamSet(elems, fw);
-        SpreadByMask(P, mask, a, expandedA);
+        spreadStreams(P, mask, a, expandedA, 0, false, StreamExpandOptimization::None, options);
         StreamSet * inverted = P.CreateStreamSet(1);
         Invert(P, mask, inverted);
         StreamSet * expandedB = P.CreateStreamSet(elems, fw);
-        SpreadByMask(P, inverted, b, expandedB);
+        spreadStreams(P, inverted, b, expandedB, 0, false, StreamExpandOptimization::None, options);
 
         OrCombine(P, expandedA, expandedB, merged);
     } else if (wideFields) {
@@ -292,9 +439,12 @@ void MergeByMask(PipelineBuilder & P,
     } else {
         unsigned streamOffset = 0;
         Scalar * base = P.CreateConstant(P.getSize(streamOffset));
-        int expansionFieldWidth=64;
-        P.CreateKernelCall<StreamMergeKernel>(mask,a,b,merged,base,expansionFieldWidth);
+        P.CreateKernelCall<StreamMergeKernel>(mask, a, b, merged, base, options.fieldWidth);
     }
+}
+
+void MergeByMask(PipelineBuilder & P, StreamSet * mask, StreamSet * a, StreamSet * b, StreamSet * merged) {
+    MergeByMask(P, mask, {MaskedItem{a, merged, Unmarked::Compacted(b)}});
 }
 
 const unsigned StreamExpandStrideSize = 4;

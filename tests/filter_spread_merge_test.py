@@ -87,14 +87,24 @@ with tempfile.TemporaryDirectory() as tmp:
     for name, bits in masks():
         mask_file = os.path.join(tmp, 'mask')
         with open(mask_file, 'wb') as f:
-            f.write(bytes(rng.randrange(128) * 2 + b for b in bits))
+            mask_bytes = bytes(rng.randrange(128) * 2 + b for b in bits)
+            f.write(mask_bytes)
         for n in (1, 3, 8, 21):
             low = data if n >= 8 else bytes(c & ((1 << n) - 1) for c in data)
             ones = [i for i in range(SIZE) if bits[i]]
             shifted = bytearray(SIZE)
             for to, source in zip(ones, ones[1:]):
                 shifted[to] = low[source]
+            # items: d (low) where marked, with 0xA5, the mask byte (rotated) or d itself elsewhere,
+            # and the streams of d in reverse order (0 elsewhere)
+            width = (1 << min(n, 8)) - 1
+            items = bytearray(SIZE)
+            for i, (d, m) in enumerate(zip(data, mask_bytes)):
+                streams = d | m << 8 | (d & 31) << 16  # stream k is bit k
+                reverse = int(format(streams & ((1 << n) - 1), '0%db' % n)[::-1], 2)
+                items[i] = width & (d ^ d ^ d ^ reverse if bits[i] else 0xA5 ^ (m >> 1 | (m & 1) << 7) ^ d)
             expected = {
+                'items': bytes(items),
                 'shiftback': bytes(shifted),
                 'filter': bytes(c for c, b in zip(low, bits) if b),
                 'bytes': bytes(c for c, b in zip(data, bits) if b),
@@ -116,6 +126,11 @@ with tempfile.TemporaryDirectory() as tmp:
                         configurations.append(('block', ['--filter-bytes-by-runs']))
                     if op == 'filter' and name in ('runs', 'sparse'):
                         configurations.append(('block', ['-segment-size=1']))  # (pending data between segments)
+                    if op == 'items' and features == []:
+                        configurations += [('block', ['-segment-size=1']), ('block', ['--thread-num=4', '-segment-size=4096']),
+                                           ('block', ['-DisableInOutAttributes']), ('block', ['--separated-merge-by-mask'])]
+                        if len(feature_sets) > 1:
+                            configurations.append(('block', ['--BlockSize=256', '--cpu-features=-avx512f,-bmi2']))
                     if op == 'filter' and n in (1, 21) and features in ([], ['--BlockSize=256'], ['-bmi2']):
                         configurations += [('block', mode) for mode in filter_modes]
                     for fused, segment in configurations:

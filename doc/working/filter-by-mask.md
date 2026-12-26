@@ -119,7 +119,7 @@ The features of the CPU and the number of streams fix the candidate modes and R 
 
 The stride of the kernel is now one block, the default. The kernel was rebuilt on `MultiStrideKernel`, which takes the strides of a call in **windows**: a mode is chosen for the whole mask of a window (`-filter-window`, 2048 positions by default), and a shorter window is taken where a call does not have enough strides.
 
-Until then the stride was 4 blocks and a mode was chosen for each: 512 positions on NEON, 1024 on AVX2 and 2048 on AVX-512. “A stride” in the results below that date from then has this meaning, and a limit of 8 runs a stride was 8, 4 and 2 runs in 512 positions. `-filter-run-copy` now gives the limit in 512 positions, for any block or window size. NEON has not been timed since.
+Until then the stride was 4 blocks and a mode was chosen for each: 512 positions on NEON, 1024 on AVX2 and 2048 on AVX-512. “A stride” in the results below that date from then has this meaning, and a limit of 8 runs a stride was 8, 4 and 2 runs in 512 positions. `-filter-run-copy` now gives the limit in 512 positions, for any block or window size.
 
 **Old against new kernel**, timed together, cycles per 512 positions, 8 streams, windows of 2048:
 
@@ -137,6 +137,20 @@ These are without shift-copy or run copy. The gains come from skipping each empt
 - **Waiting for a full stride.** In `nfc` on AVX-512, 29 of 783 segments gave the old kernel nothing to do, and 15 of 784 the new one. The wall times of `csv2json`, `nfc` and `nfd` did not change, at 1 or 2 threads.
 - **Number of strides in a call.** At the default segment size a call has 32 blocks on AVX-512 (16,384 positions). It tells nothing about the mask, so it does not choose a mode. It does bound the window and scale the limit of runs. Leaving out the analysis for very short calls would save little: with one block a call, the filter took 360 cycles without the modes and 374 with them on random masks.
 
+**On NEON** (M3) the change is mixed. Old kernel against new, timed on different days, run copy with shift-copy, the new one with a recheck of 3:
+
+| Mask | 1 stream | 8 streams | 21 streams |
+| --- | --- | --- | --- |
+| Random, half 1s | 1.15 → 1.16 | 3.86 → 3.77 | 9.99 → 10.07 |
+| Lines, 1 in 10 kept | 0.43 → 0.44 | 0.67 → 0.69 | 1.32 → 1.30 |
+| Runs, mean 4096 | 0.21 → 0.35 | 0.59 → 0.81 | 1.44 → 1.74 |
+| 1 in 1,000 deleted | 0.56 → 0.83 | 1.64 → 1.94 | 3.68 → 4.50 |
+| 1 in 1,000 deleted, windows of 512 | 0.56 → 0.68 | 1.64 → 1.74 | 3.68 → 3.87 |
+
+- **Nearly full masks and very long runs** take 10–67% longer. With 8 and 21 streams most of this is the size of the window: with 2048 positions fewer windows are all 1s, so fewer are copied by a shift. But windows of 512 cost 8–23% on lines. What is wanted is to choose a mode by 2048 positions, and still copy the parts that are all 1s by a shift, only in windows with few runs, so that random masks do not pay for the test.
+- **With 1 stream** a general cost remains: about 12% on random masks without the optional modes. A block is only 128 bits, so the loop over blocks weighs more. Unrolling it gained nothing on x86 but was not tried on NEON.
+- **Without the optional modes**, sparse masks and lines gain 22–64% here too.
+
 ### Counting runs only where it may pay
 
 The cost of run copy on masks that it does not suit is the counting of runs. `-filter-run-recheck=N` leaves out the count for N windows after one with too many runs. Cycles per 512 positions, with 1 and with 8 streams:
@@ -149,6 +163,8 @@ The cost of run copy on masks that it does not suit is the counting of runs. `-f
 | 1 in 100 deleted, 8 streams | 306 | 323 | 310 | 307 |
 | Runs, mean 128, 8 streams | 282 | 210 | 216 | 220 |
 | Lines, 8 streams | 149 | 86 | 88 | 85 |
+
+On NEON, with a recheck of 3, run copy and shift-copy together cost at most 2% on any mask with 8 or 21 streams, within the criteria below. With 1 stream they cost 3–4% on random masks, and 6–10% at 1 in 1,000 deleted or kept.
 
 So most of the cost goes, and nearly all of the gain stays. The most that can be lost is the gain of run copy in N windows after each with many runs.
 
@@ -312,7 +328,7 @@ The alternative is to merge the first block after the completion lock is taken, 
 
 Each step is a separate commit, pushed with the tests passing. A mode is not dropped or made a default on the results of one platform.
 
-Done: steps 1 to 8, and of step 9 the stride of one block, the benchmark script and the measurements on NEON before that change.
+Done: steps 1 to 8, and of step 9 the stride of one block, the benchmark script and the measurements on NEON.
 
 1. **Test and fix.** `test_bytefilterandspread` calls `FilterByMask`, with 1–3 streams of each width. The byte dispatch is corrected. `filter_spread_merge` takes up to 21 streams.
 2. **Remove the unused kernels** and the `#if 0` block.
@@ -324,7 +340,7 @@ Done: steps 1 to 8, and of step 9 the stride of one block, the benchmark script 
 8. **Add stateless filtering**: `-filter-state=output` and `=parallel`.
 9. **Finish**, when every platform is measured:
    - run the benchmark on a quiet AVX-512 machine and on an AVX2 machine, with `--threads` up to the number of performance cores (done on an Apple M3, which has 4);
-   - run it again on the M3, for the stride of one block: `--modes 'current,current (again),shift window,window+copy,recheck 3,recheck 7,window 512,window 1024,window 4096'`;
+   - copy the all-ones parts of windows with few runs by a shift, and try unrolling the loop over blocks on NEON;
    - extend the modes to elements of 8 to 64 bits, with i16, i32 and i64 in the benchmark: copy blocks of all 1s directly, and choose run copy for each window;
    - find why 4 threads are often slower than 2 on the M3;
    - set the defaults, for each instruction set and number of streams;

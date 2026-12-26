@@ -233,3 +233,66 @@ include start-up and writing the output, so they understate changes in the filte
 | 1 in 100 kept | 96.0 | 94.6 | 97.5 | 71.1 | 70.8 | 61.8 | 73.4 | 76.6 | 41.6 |
 | 1 in 1000 kept | 64.9 | 63.6 | 65.0 | 43.5 | 43.2 | 43.7 | 40.3 | 41.7 | 32.8 |
 | lines, 1 in 10 kept | 80.8 | 82.0 | 84.1 | 54.8 | 54.1 | 53.0 | 51.3 | 53.3 | 40.0 |
+
+## Windows, with a stride of one block
+
+Written on 2026-12-26 with the default size and repeats, after the bit-stream kernel was rebuilt on
+`MultiStrideKernel`.  Modes from "window+copy" on have shift-copy by window and run copy of at most
+8 runs in 512 positions; "recheck 3" and "recheck 7" leave out the count of runs for so many windows after one
+with too many, and the last three columns have a recheck of 3.  Windows are of 2048 positions unless
+the column says otherwise.  The two columns "current" differ by at most about 2%.  An earlier run on
+that day, just after a build, was about 2.5 times slower in most rows and is left out.
+
+### NEON, 1 bit streams: timer ticks per 512 positions
+
+| Mask | current | current (again) | shift window | window+copy | recheck 3 | recheck 7 | window 512 | window 1024 | window 4096 |
+|---|---|---|---|---|---|---|---|---|---|
+| random, half 1s | 1.13 | 1.13 | 1.13 | 1.26 | 1.16 | 1.15 | 1.17 | 1.16 | 1.16 |
+| 1 in 3 kept | 1.13 | 1.14 | 1.14 | 1.26 | 1.18 | 1.15 | 1.17 | 1.17 | 1.18 |
+| runs, mean 8 | 1.13 | 1.13 | 1.14 | 1.26 | 1.18 | 1.16 | 1.18 | 1.17 | 1.18 |
+| runs, mean 32 | 1.14 | 1.14 | 1.14 | 1.29 | 1.18 | 1.16 | 1.23 | 1.20 | 1.17 |
+| runs, mean 128 | 1.18 | 1.18 | 1.18 | 0.85 | 0.85 | 0.84 | 1.05 | 0.92 | 0.80 |
+| runs, mean 512 | 0.77 | 0.77 | 0.79 | 0.65 | 0.64 | 0.64 | 0.71 | 0.68 | 0.61 |
+| runs, mean 4096 | 0.40 | 0.41 | 0.30 | 0.35 | 0.35 | 0.35 | 0.26 | 0.29 | 0.41 |
+| 1 in 100 deleted | 1.26 | 1.27 | 1.28 | 1.40 | 1.27 | 1.25 | 1.35 | 1.30 | 1.27 |
+| 1 in 1000 deleted | 0.78 | 0.78 | 0.75 | 0.84 | 0.83 | 0.82 | 0.68 | 0.77 | 0.85 |
+| 1 in 10000 deleted | 0.63 | 0.63 | 0.29 | 0.32 | 0.32 | 0.32 | 0.26 | 0.27 | 0.40 |
+| 1 in 100 kept | 1.07 | 1.07 | 1.09 | 1.00 | 0.98 | 1.00 | 1.19 | 1.07 | 0.95 |
+| 1 in 1000 kept | 0.29 | 0.29 | 0.30 | 0.32 | 0.32 | 0.32 | 0.32 | 0.32 | 0.31 |
+| lines, 1 in 10 kept | 0.54 | 0.53 | 0.54 | 0.45 | 0.44 | 0.44 | 0.53 | 0.49 | 0.41 |
+
+### NEON, 8 bit streams: timer ticks per 512 positions
+
+| Mask | current | current (again) | shift window | window+copy | recheck 3 | recheck 7 | window 512 | window 1024 | window 4096 |
+|---|---|---|---|---|---|---|---|---|---|
+| random, half 1s | 3.70 | 3.70 | 3.72 | 3.81 | 3.77 | 3.75 | 3.77 | 3.77 | 3.76 |
+| 1 in 3 kept | 3.69 | 3.70 | 3.72 | 3.83 | 3.78 | 3.75 | 3.79 | 3.77 | 3.75 |
+| runs, mean 8 | 3.71 | 3.68 | 3.73 | 3.82 | 3.74 | 3.74 | 3.79 | 3.76 | 3.75 |
+| runs, mean 32 | 3.68 | 3.66 | 3.68 | 3.75 | 3.75 | 3.70 | 3.75 | 3.72 | 3.74 |
+| runs, mean 128 | 3.09 | 3.09 | 3.10 | 1.81 | 1.80 | 1.81 | 1.98 | 1.88 | 1.77 |
+| runs, mean 512 | 1.99 | 1.99 | 1.92 | 1.24 | 1.23 | 1.23 | 1.29 | 1.25 | 1.20 |
+| runs, mean 4096 | 1.16 | 1.15 | 0.88 | 0.80 | 0.81 | 0.81 | 0.69 | 0.74 | 0.89 |
+| 1 in 100 deleted | 3.49 | 3.47 | 3.49 | 3.56 | 3.54 | 3.52 | 3.59 | 3.53 | 3.52 |
+| 1 in 1000 deleted | 2.33 | 2.32 | 2.22 | 1.96 | 1.94 | 1.95 | 1.74 | 1.86 | 1.99 |
+| 1 in 10000 deleted | 2.00 | 2.00 | 1.25 | 1.19 | 1.20 | 1.19 | 1.12 | 1.13 | 1.31 |
+| 1 in 100 kept | 2.89 | 2.90 | 2.91 | 2.16 | 2.18 | 2.19 | 2.45 | 2.29 | 2.13 |
+| 1 in 1000 kept | 0.60 | 0.60 | 0.61 | 0.43 | 0.42 | 0.42 | 0.47 | 0.45 | 0.41 |
+| lines, 1 in 10 kept | 1.23 | 1.24 | 1.22 | 0.69 | 0.69 | 0.68 | 0.82 | 0.73 | 0.65 |
+
+### NEON, 21 bit streams: timer ticks per 512 positions
+
+| Mask | current | current (again) | shift window | window+copy | recheck 3 | recheck 7 | window 512 | window 1024 | window 4096 |
+|---|---|---|---|---|---|---|---|---|---|
+| random, half 1s | 9.97 | 10.01 | 9.96 | 10.05 | 10.07 | 10.05 | 10.07 | 10.02 | 10.00 |
+| 1 in 3 kept | 9.98 | 10.00 | 9.98 | 10.10 | 10.09 | 10.03 | 10.10 | 10.08 | 10.10 |
+| runs, mean 8 | 9.94 | 9.94 | 9.97 | 10.10 | 10.04 | 10.07 | 10.07 | 10.06 | 10.08 |
+| runs, mean 32 | 9.91 | 9.87 | 9.87 | 9.87 | 9.97 | 9.89 | 9.80 | 9.86 | 9.92 |
+| runs, mean 128 | 7.73 | 7.74 | 7.74 | 4.17 | 4.14 | 4.18 | 4.32 | 4.21 | 4.13 |
+| runs, mean 512 | 4.91 | 4.90 | 4.89 | 2.73 | 2.74 | 2.75 | 2.63 | 2.69 | 2.72 |
+| runs, mean 4096 | 3.18 | 3.19 | 2.23 | 1.73 | 1.74 | 1.72 | 1.52 | 1.59 | 1.92 |
+| 1 in 100 deleted | 9.08 | 9.08 | 9.08 | 8.93 | 9.07 | 9.11 | 8.94 | 9.03 | 9.08 |
+| 1 in 1000 deleted | 6.48 | 6.48 | 6.13 | 4.53 | 4.50 | 4.53 | 3.87 | 4.21 | 4.66 |
+| 1 in 10000 deleted | 5.90 | 5.92 | 3.21 | 2.82 | 2.84 | 2.82 | 2.65 | 2.70 | 3.08 |
+| 1 in 100 kept | 7.26 | 7.24 | 7.24 | 5.00 | 5.00 | 5.04 | 5.56 | 5.19 | 4.93 |
+| 1 in 1000 kept | 1.31 | 1.32 | 1.33 | 0.69 | 0.68 | 0.68 | 0.73 | 0.70 | 0.67 |
+| lines, 1 in 10 kept | 2.90 | 2.90 | 2.92 | 1.31 | 1.30 | 1.32 | 1.42 | 1.34 | 1.29 |

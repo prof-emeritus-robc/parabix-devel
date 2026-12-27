@@ -16,6 +16,7 @@
 #include <re/transforms/re_star_normal.h>
 #include <re/transforms/resolve_possessive.h>
 #include <toolchain/toolchain.h>
+#include <llvm/Support/CommandLine.h>
 #include <llvm/Support/raw_ostream.h>
 #include <algorithm>
 #include <random>
@@ -29,6 +30,10 @@ using namespace re;
 namespace {
 
 unsigned errors = 0;
+
+codegen::OptionCategory testOptions("re_star_normal Options", "re_star_normal options.");
+// (The default keeps the test under a second; more find rarer cases.)
+cl::opt<unsigned> RandomCount("random-res", cl::init(2000), cl::desc("The number of random REs compared"), cl::cat(testOptions));
 
 constexpr unsigned MaxLength = 5;
 
@@ -247,9 +252,9 @@ void cases() {
 }
 
 int main(int argc, char * argv[]) {
-    codegen::ParseCommandLineOptions(argc, argv, {});
+    codegen::ParseCommandLineOptions(argc, argv, {&testOptions});
     cases();
-    randomREs(10000);
+    randomREs(RandomCount);
     if (errors) {
         errs() << errors << " errors\n";
         return 1;

@@ -1256,6 +1256,15 @@ void PipelineAnalysis::updateInterPartitionThreadLocalBuffers() {
             continue;
         }
 
+        // An output that no kernel reads has no consumer in another partition to make it shared
+        // (below), but a thread-local buffer holds only what a segment of a fixed rate produces
+        // from its start: a kernel with several outputs of variable rate (FilterByMask of several
+        // stream sets) wrote outside of the buffer of the one not read.
+        if (LLVM_UNLIKELY(out_degree(streamSet, mBufferGraph) == 0 && !mBufferGraph[in_edge(streamSet, mBufferGraph)].getRate().isFixed())) {
+            bn.Locality = BufferLocality::GloballyShared;
+            continue;
+        }
+
         const auto producer = parent(streamSet, mBufferGraph);
         const auto partId = KernelPartitionId[producer];
         // A BoundedRate output of a kernel with a FixedRate Deferred input may be written for input

@@ -6,7 +6,7 @@
 #include <kernel/util/hex_convert.h>
 #include <kernel/core/kernel_builder.h>
 #include <kernel/pipeline/program_builder.h>
-#include <kernel/streamutils/deletion.h>
+#include <kernel/streamutils/filterbymask.h>
 #include <kernel/streamutils/pdep_kernel.h>
 #include <kernel/streamutils/until_n.h>
 #include <llvm/IR/Module.h>
@@ -1536,11 +1536,9 @@ void kernel::HexAnyPipeline(PipelineBuilder & P, unsigned forms, StreamSet * U21
     StreamSet * const badEnds = P.CreateStreamSet(1);
     P.CreateKernelCall<HexEscapesKept>(remove, ends, overEnds, overflow, keep, decodedEnds, badEnds, mode);
     StreamSet * const kept = P.CreateStreamSet(21, 1);
-    FilterByMask(P, keep, decoded, kept);
     StreamSet * const keptEnds = P.CreateStreamSet(1);
-    FilterByMask(P, keep, decodedEnds, keptEnds);
     StreamSet * const keptBad = P.CreateStreamSet(1);
-    FilterByMask(P, keep, badEnds, keptBad);
+    FilterByMask(P, keep, {decoded, decodedEnds, badEnds}, {kept, keptEnds, keptBad});
     keeps.push_back(keep);
     StreamSet * const combined = P.CreateStreamSet(21, 1);
     StreamSet * const keep2 = P.CreateStreamSet(1);

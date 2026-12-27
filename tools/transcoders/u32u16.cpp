@@ -7,7 +7,7 @@
 #include <re/cc/cc_compiler.h>                        // for CC_Compiler
 #include <re/alphabet/alphabet.h>
 #include <kernel/unicode/utf16gen.h>
-#include <kernel/streamutils/deletion.h>                      // for DeletionKernel
+#include <kernel/streamutils/filterbymask.h>                      // for DeletionKernel
 #include <kernel/io/source_kernel.h>
 #include <kernel/basis/p2s_kernel.h>                    // for P2S16KernelWithCom...
 #include <kernel/basis/s2p_kernel.h>                    // for S2PKernel
@@ -82,7 +82,7 @@ u32u16FunctionType u32u16_gen (CPUDriver & driver, cc::ByteNumbering byteNumberi
     // Calculate the u16final deposit mask.
     StreamSet * const extractionMask = P.CreateStreamSet();
     P.CreateKernelCall<UTF16fieldDepositMask>(u32basis, u16fieldMask, extractionMask);
-    P.CreateKernelCall<StreamCompressKernel>(extractionMask, u16fieldMask, u16final);
+    FilterFieldCompressedByMask(P, extractionMask, u16fieldMask, u16final);
     P.CreateKernelCall<UTF16_InitialMask>(u16final, u16initial);
 
     SpreadByMask(P, u16initial, u16_SMP_basis, SMP4_0);

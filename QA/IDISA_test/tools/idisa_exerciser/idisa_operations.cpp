@@ -1568,7 +1568,7 @@ OperationIndexEntry allOperations[] = {
                  }>(),
     genericEntry<BinaryOpConfig, ExpectedType::fieldVector, "mvmd_compress", "x0, x1", "",
                  [](KernelBuilder &b, const BinaryOpConfig &c, const BinaryOpConfig::Params &p) {
-                     // Real callers (e.g. deletion.cpp) pass a scalar bitmask built with
+                     // Real callers (e.g. filterbymask.cpp) pass a scalar bitmask built with
                      // hsimd_signmask, not a raw data block. Derive a realistic one from
                      // p.opr[1] here so this test actually matches production usage.
                      Value *scalarMask = b.hsimd_signmask(p.fw, p.opr[1]);

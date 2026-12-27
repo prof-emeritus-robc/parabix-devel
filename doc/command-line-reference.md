@@ -1691,14 +1691,13 @@ These options control the compilation of character classes to bit stream logic.
 These options choose among implementations of the stream utility kernels.
 
 ```text
-  --ElemFilter                     - Use ElemFilter in place of byte filter by mask
   --ElemSpread                     - Use ElemSpreadKernel in place of byte spread by mask
-  --filter-by-mask-fused=<value>   - FilterByMask of bit streams by one kernel (FilterByMaskFused)
-                                     or by FieldCompressKernel and StreamCompressKernel (default:
-                                     block)
-    =none                          -   FieldCompressKernel and StreamCompressKernel
-    =stride                        -   FilterByMaskFused: every block of a stride not copied is extracted
-    =block                         -   FilterByMaskFused, checkEachBlock: a block is extracted only where its mask deletes
+  --filter-by-mask=<setting=value,...> - Settings of FilterByMask in place of those that it chooses,
+                                         for tests and measurements (doc/filter-by-mask.md). Bit
+                                         streams: shift-copy=0|1, run-copy=<runs in 512 positions>,
+                                         recheck=<windows>, shift-parts=<positions>,
+                                         window=<positions>, join=vector|words, parallel=0|1. Bytes
+                                         and wider elements: elements=packs|compress|table
   --masked-block-skip              - Compute the streams of the kernels with a mask (class and
                                      property kernels) within an If on the mask, skipping the blocks
                                      without mask bits (default on)

@@ -9,7 +9,7 @@
 #include <kernel/scan/line_span_generator.h>
 #include <kernel/scan/line_number_generator.h>
 #include <kernel/streamutils/collapse.h>
-#include <kernel/streamutils/deletion.h>
+#include <kernel/streamutils/filterbymask.h>
 #include <kernel/util/linebreak_kernel.h>
 #include <kernel/unicode/charclasses.h>
 #include <re/adt/re_cc.h>

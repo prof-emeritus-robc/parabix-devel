@@ -27,7 +27,7 @@
 #include <re/transforms/re_multiplex.h>
 #include <kernel/basis/s2p_kernel.h>
 #include <kernel/re/regexp_engine.h>
-#include <kernel/streamutils/deletion.h>
+#include <kernel/streamutils/filterbymask.h>
 #include <kernel/streamutils/pdep_kernel.h>
 #include <kernel/streamutils/stream_select.h>
 #include <kernel/streamutils/stream_shift.h>

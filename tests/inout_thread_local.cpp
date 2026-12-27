@@ -20,7 +20,7 @@
 //  with one thread or several.
 
 #include <testing/testing.h>
-#include <kernel/streamutils/deletion.h>
+#include <kernel/streamutils/filterbymask.h>
 #include <kernel/bitwise/bixlogic.h>
 
 using namespace kernel;

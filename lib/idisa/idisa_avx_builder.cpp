@@ -545,6 +545,9 @@ Value * IDISA_AVX2_Builder::mvmd_sll(unsigned fw, Value * a, Value * shift, cons
 
 
 Value * IDISA_AVX2_Builder::mvmd_shuffle(unsigned fw, Value * a, Value * index_vector, ShuffleMode mode) {
+    if (getVectorBitWidth(a) == SSE_width && fw == 8) {
+        return shuffleBytes(a, index_vector, mode);
+    }
     if (getVectorBitWidth(a) == AVX_width && fw == 64 && mode == ShuffleMode::TruncateIndex) {
         // each 64-bit index as a pair of 32-bit ones, for vpermd (which truncates to 3 bits)
         Value * twice = CreateShl(fwCast(64, index_vector), 1);
@@ -890,6 +893,9 @@ Value * IDISA_AVX512F_Builder::mvmd_sll(unsigned fw, Value * a, Value * shift, c
 }
 
 Value * IDISA_AVX512F_Builder::mvmd_shuffle(unsigned fw, Value * data_table, Value * index_vector, ShuffleMode mode) {
+    if (getVectorBitWidth(data_table) == SSE_width && fw == 8) {
+        return shuffleBytes(data_table, index_vector, mode);
+    }
     if (getVectorBitWidth(data_table) == AVX512_width) {
         auto fieldCount = AVX512_width/fw;
         Type * fwTy = getIntNTy(fw);
@@ -1391,7 +1397,7 @@ Value * IDISA_AVX512F_Builder::simd_ternary(unsigned char mask, Value * a, Value
 // stored by itself (for kernels that write the results to memory: see
 // preferScalarPext and preferScalarPdep).  For narrower fields PEXT and PDEP take
 // twice as long for each halving of the field width, and the vector algorithm is
-// always used.  The limits are from the kernels of deletion.cpp and
+// always used.  The limits are from the kernels of filterbymask.cpp and
 // pdep_kernel.cpp (tests/filter_spread_merge.cpp, -EnableCycleCounter) on
 // Sapphire Rapids, with LLVM 18 and 23, for 1 to 16 streams; the features of older
 // CPUs were given by --cpu-features.  The operations by themselves, in core

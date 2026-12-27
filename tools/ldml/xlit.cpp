@@ -18135,6 +18135,12 @@ static std::string hybridProblem(const ldml::TransformStep & step) {
         re::RE * const p = contextPattern(before, after, {re::makeCC(UCD::UnicodeSet(0, 0x10FFFF), &cc::Unicode)});
         return usesExternal(p, FilterRunEndName);
     };
+    //  (The captures, texts and contexts, as the engine matches them.)
+    for (const ldml::MultipleCaptureMultipleReplacementSet & set : step.captureReplacements) {
+        if (usesExternal(contextPattern(set.engineBefore, set.engineAfter, captureItems(set)), FilterRunEndName)) {
+            return "captures with contexts with xlit's marks";
+        }
+    }
     for (const ldml::StringRule & r : step.stringRules) {
         const size_t n = r.text.size(), m = r.replacement.size();
         for (size_t j = n ? n - 1 : 0; j < m; j++) {

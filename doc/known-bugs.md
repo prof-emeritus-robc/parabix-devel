@@ -143,14 +143,6 @@ An entry is removed when its bug is fixed; the fixing commit says so.
   `1dd0528eee`, `da1754c6db`, `868e943187`, `ffe4dc516f`, `d3ff05bec5` and
   `6e37fb8ee4`.
 
-- **`--capture-strings=0` cannot build d0-morse-t-am-Ethi in mixed modes**
-  (issue
-  [#51](https://github.com/prof-emeritus-robc/parabix-devel/issues/51)).
-  `printf 'ት' | xlit --capture-strings=0 d0-morse-t-am-Ethi` stops with
-  `LLVM ERROR: xlit: a hybrid group with the external xlitFilterRunEnd`;
-  the default gives `- .`, as does `--mixed-modes=0`. *Last confirmed:*
-  2026-12-04 with build22's xlit (tester anomaly `9f5fc06ae1`).
-
 - **A sparse focused stage holds back the rest of the pipeline until the end
   of the input.** In a focused transform (`doc/normalization.md` §1), the
   kernels of the compressed (focused) stream run only on full strides (128 or

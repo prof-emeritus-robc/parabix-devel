@@ -38,7 +38,7 @@ def run(program, args):
 
 
 def program_size(program, regexp, path):
-    return run(program, ['-ShowPablo', '-c', regexp, path]).stderr.count(' = ')
+    return run(program, ['--max-star-height=0', '--max-log2-repetition-steps=0', '-ShowPablo', '-c', regexp, path]).stderr.count(' = ')
 
 
 def match(rng, levels):

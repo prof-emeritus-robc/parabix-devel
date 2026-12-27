@@ -58,6 +58,17 @@ const PreconditionCase Cases[] = {
     {"(?:abcdefghi|ihgfedcba){3,1000}", RE_Goal::MatchEnds, &cc::UTF8, true},
     {"(?:\\w+,){2,1000}", RE_Goal::MatchEnds, &cc::UTF8, true},      // with a characteristic subexpression
     {"(?:[^,]*,){11}", RE_Goal::MatchEnds, &cc::UTF8, true},
+    {"(?:(?:(?:(?:a+b)+c)+d)+e)+", RE_Goal::MatchEnds, &cc::UTF8, true},        // nested, to the limit
+    {"(?:(?:(?:(?:(?:a+b)+c)+d)+e)+f)+", RE_Goal::MatchEnds, &cc::UTF8, false}, // beyond it
+    {"(?:(?:(?:(?:(?:a+b)+c)+d)+e)+f)?", RE_Goal::MatchEnds, &cc::UTF8, true},  // (X? is not a repetition)
+    {"(?:(?:(?:(?:(?:a*b*)*c*)*d*)*e*)*f*)*", RE_Goal::MatchEnds, &cc::UTF8, true}, // simplified to [a-f]*
+    {"x(?=(?:(?:(?:(?:(?:a+b)+c)+d)+e)+f)+g)", RE_Goal::MatchEnds, &cc::UTF8, false}, // within a lookahead
+    {"a{1048576}", RE_Goal::MatchEnds, &cc::UTF8, true},             // 20 log2 steps
+    {"a{1048577}", RE_Goal::MatchEnds, &cc::UTF8, false},
+    {"a{1048577,}", RE_Goal::MatchEnds, &cc::UTF8, false},
+    {"(?:a{1000}b){1000}", RE_Goal::MatchEnds, &cc::UTF8, true},     // nested: 10 and 10 steps
+    {"(?:a{1000}b){1025}", RE_Goal::MatchEnds, &cc::UTF8, false},
+    {"a{1048576}b{1048576}", RE_Goal::MatchEnds, &cc::UTF8, true},   // (not nested)
     {"abc", RE_Goal::MatchSpans, &cc::UTF8, true},
     {"abc", RE_Goal::MatchStarts, &cc::UTF8, true},                // fixed length (byte mode)
     {"(?<=a)q[a-z]*u", RE_Goal::MatchStarts, &cc::UTF8, true},     // unique prefix

@@ -111,6 +111,15 @@ unbounded one goes on by a `MatchStar` through the steps rather than by a loop, 
 bounds of 2 use these forms too where their copies would multiply to 8 or more
 (`SmallExpansionCopies`; fewer copies are faster to match).
 
+Two more limits hold in every mode (`repetitionLimitFailures`, of the RE as prepared,
+before the mode is determined, since that runs the passes again for each mode tried):
+`--max-star-height` (default 5), the nesting depth of repetitions other than X?; and
+`--max-log2-repetition-steps` (default 20), the steps ⌈log₂ n⌉ of the repetitions not
+expanded, added up over nested ones. The latter bounds the distances of the advances,
+for which the kernels hold that length of the stream: bounds somewhere above 16
+million crashed. The definition of a name (a property, not a rule of a grammar,
+which is inlined) is counted apart from its uses.
+
 Where the ends of the matches of an RE are marked (`compileMatchEnds`: for
 MatchEnds, the RE; for MatchSpans and MatchStarts, the RE and the parts that
 their strategies match to their ends, length classes or a unique prefix with

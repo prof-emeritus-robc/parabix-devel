@@ -61,6 +61,17 @@ extern unsigned MaxFixedRepetitionLength;
 // take unbounded time and memory to compile (doc/pxre.md §8.3).
 extern unsigned MaxRepetitionExpansion;
 
+// The largest nesting depth of repetitions (X*, X+ and those with an upper bound over
+// 1, of classes too, but not X?) in an RE after the passes that simplify it
+// (--max-star-height; 0: no limit).  A definition of a name has a depth of its own.
+extern unsigned MaxStarHeight;
+
+// The most steps in which bounded repetitions may be counted, ceil(log2 n) for a bound
+// of n, where the steps of nested ones add up, as their bounds multiply
+// (--max-log2-repetition-steps; 0: no limit).  The steps limit the distance of the
+// advances, for which each kernel holds that length of the stream.
+extern unsigned MaxLog2RepetitionSteps;
+
 // The maximum length of a region (between barriers) reversed by the regular
 // expression engine (see kernel::RegionReversal): --reverse-region-limit.
 extern unsigned ReverseRegionLimit;

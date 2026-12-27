@@ -112,6 +112,7 @@
 #include <re/adt/adt.h>
 #include <re/printer/re_printer.h>
 #include <re/transforms/resolve_possessive.h>
+#include <re/transforms/assertion_transformations.h>
 #include <re/analysis/re_analysis.h>
 #include <re/analysis/collect_ccs.h>
 #include <re/analysis/nullable.h>
@@ -911,6 +912,43 @@ struct TransformAnalysis {
     bool onlyFrontEnd = false;
 };
 
+//  A pattern whose text the engine restricts to a filter (RE_context::textMask),
+//  with the contexts that are the complement of a set in positive form: a
+//  before context (?<![x]) as (?<=^|[^x]), an after context (?![x]) as
+//  (?=[^x]|$).  The engine restricts negative lookarounds to the filter as well
+//  (they may be those of possessive repetitions of the text), but a context
+//  matches the whole text: [^x] does not match an x outside the filter.
+class PositiveContexts final : public re::RE_Transformer {
+public:
+    PositiveContexts() : re::RE_Transformer("PositiveContexts") {}
+protected:
+    re::RE * transformAssertion(re::Assertion * a) override {
+        const auto kind = a->getKind();
+        if (a->getSense() != re::Assertion::Sense::Positive) return a;
+        const bool after = kind == re::Assertion::Kind::LookAhead;
+        std::vector<re::RE *> items;
+        if (re::Seq * const seq = llvm::dyn_cast<re::Seq>(a->getAsserted())) {
+            items.assign(seq->begin(), seq->end());
+        } else {
+            items.push_back(a->getAsserted());
+        }
+        if (items.empty()) return a;
+        re::RE *& edge = after ? items.back() : items.front();
+        re::Assertion * const inner = llvm::dyn_cast<re::Assertion>(edge);
+        if (inner == nullptr || inner->getSense() != re::Assertion::Sense::Negative || inner->getKind() != kind) return a;
+        re::CC * const cc = llvm::dyn_cast<re::CC>(inner->getAsserted());
+        if (cc == nullptr) return a;
+        re::RE * const others = re::makeCC(~static_cast<const UCD::UnicodeSet &>(*cc), &cc::Unicode);
+        edge = re::makeAlt({others, after ? static_cast<re::RE *>(re::makeEnd()) : static_cast<re::RE *>(re::makeStart())});
+        return re::makeAssertion(re::makeSeq(items.begin(), items.end()), kind, re::Assertion::Sense::Positive);
+    }
+};
+
+static re::RE * withPositiveContexts(re::RE * pattern) {
+    PositiveContexts contexts;
+    return contexts.transformRE(pattern);
+}
+
 class TransformAnalyzer {
 public:
     explicit TransformAnalyzer(const ldml::TransformRegistry & registry) : mRegistry(registry) {}
@@ -1197,11 +1235,19 @@ std::vector<TransformAnalyzer::ShapeStep> TransformAnalyzer::shapeGroups(const l
             const PreparedSearchReplace indexed = prepareSearchReplace(p.search, p.replacement, opts);
             opts.forceUnicodeIndexing = false;
             PreparedSearchReplace own = prepareSearchReplace(p.search, p.replacement, opts);
+            //  (Within a filter, its contexts seeing the whole text.)
+            re::RE * const inFilter = withPositiveContexts(p.search);
+            PreparedSearchReplace ownInFilter = own, indexedInFilter = indexed;
+            if (inFilter != p.search) {
+                ownInFilter = prepareSearchReplace(inFilter, p.replacement, opts);
+                opts.forceUnicodeIndexing = true;
+                indexedInFilter = prepareSearchReplace(inFilter, p.replacement, opts);
+            }
             if ((own.search.mode.indexAlphabet != &cc::Unicode) && !checkPreconditions(own, &cc::UTF8).empty()) {
                 own = indexed;
             }
-            const bool byteMode = (own.search.mode.lengthAlphabet == &cc::UTF8);
-            step.preparedInFilter.push_back((byteMode && textMaskFailures(own).empty()) ? own : indexed);
+            const bool byteMode = (ownInFilter.search.mode.lengthAlphabet == &cc::UTF8) && checkPreconditions(ownInFilter, &cc::UTF8).empty();
+            step.preparedInFilter.push_back((byteMode && textMaskFailures(ownInFilter).empty()) ? ownInFilter : indexedInFilter);
             step.failuresInFilter.push_back(textMaskFailures(step.preparedInFilter.back()));
             step.prepared.push_back(own);
             step.failures.push_back(checkPreconditions(step.prepared.back(), &cc::Unicode));
@@ -1895,8 +1941,9 @@ static std::string printRanges(const UCD::UnicodeSet & set) {
 static void printBeforeContextNotes(const ldml::TransformStep & step);
 //  The source a group is applied to by the engine's search and replace (see
 //  engineSearchReplace): the codepoints (Unicode mode), or the UTF-8 code
-//  units, outside a filter or within one (a text mask).
-enum class EngineSource {Unicode, UTF8, UTF8Masked};
+//  units, outside a filter, within the regions, or within a filter (a text
+//  mask).
+enum class EngineSource {Unicode, UTF8, UTF8Masked, UTF8Filtered};
 static bool engineSearchReplace(const ldml::TransformStep & step, PreparedSearchReplace * sr = nullptr, std::string * reason = nullptr,
                                 EngineSource source = EngineSource::Unicode);
 
@@ -1990,7 +2037,8 @@ static void printPlan(const std::string & label, const TransformAnalysis & a,
             std::string utf8;
             PreparedSearchReplace utf8SR;
             const bool own = engineSearchReplace(step, &utf8SR, nullptr, EngineSource::UTF8);
-            const bool masked = engineSearchReplace(step, nullptr, nullptr, EngineSource::UTF8Masked);
+            const bool masked = engineSearchReplace(step, nullptr, nullptr, EngineSource::UTF8Masked) &&
+                                engineSearchReplace(step, nullptr, nullptr, EngineSource::UTF8Filtered);
             utf8 = own ? (masked ? "; in UTF-8 mode, within filters too" : "; in UTF-8 mode, outside filters") : "; not in UTF-8 mode";
             toolio::out() << "    applied by the search and replace of the regular expression engine (in Unicode mode, where no "
                              "filter applies" << utf8 << ")\n";
@@ -2265,6 +2313,8 @@ public:
     const TransformMask & operator[](size_t i) const {return mMasks[i];}
     //  The innermost mask's positions, or nullptr without a filter.
     StreamSet * active() const {return empty() ? nullptr : mMasks.back().apply;}
+    //  The innermost mask's positions if it is that of a filter (text scope), or nullptr.
+    StreamSet * filter() const {return empty() || mMasks.back().scope == ContextScope::Region ? nullptr : mMasks.back().apply;}
     void push(StreamSet * apply, ContextScope scope = ContextScope::Text) {
         mMasks.push_back(TransformMask{apply, MaskKind::PassThru, scope});
         if (scope == ContextScope::Region) mMasks.back().bounds = apply;
@@ -5051,7 +5101,9 @@ static bool engineSearchReplace(const ldml::TransformStep & step, PreparedSearch
     RE_ModeOptions opts;
     opts.forceUnicodeIndexing = true;
     opts.reversal = false;      //  (see engineOptions)
-    re::RE * const search = re::makeSeq(items.begin(), items.end());
+    re::RE * const written = re::makeSeq(items.begin(), items.end());
+    const bool masked = source == EngineSource::UTF8Masked || source == EngineSource::UTF8Filtered;
+    re::RE * const search = source == EngineSource::UTF8Filtered ? withPositiveContexts(written) : written;
     re::RE * const replacement = re::makeSeq(result.begin(), result.end());
     PreparedSearchReplace prepared = prepareSearchReplace(search, replacement, opts);
     const cc::Alphabet * encoding = &cc::Unicode;
@@ -5060,19 +5112,19 @@ static bool engineSearchReplace(const ldml::TransformStep & step, PreparedSearch
         opts.forceUnicodeIndexing = false;
         PreparedSearchReplace own = prepareSearchReplace(search, replacement, opts);
         const bool byteMode = (own.search.mode.lengthAlphabet == &cc::UTF8);
-        const bool accepted = (source == EngineSource::UTF8Masked)
-                              ? (byteMode && textMaskFailures(own).empty())
+        const bool accepted = masked
+                              ? (byteMode && textMaskFailures(own).empty() && checkPreconditions(own, &cc::UTF8).empty())
                               : ((own.search.mode.indexAlphabet == &cc::Unicode) || checkPreconditions(own, &cc::UTF8).empty());
         if (accepted) prepared = own;
     }
     std::vector<PreconditionFailure> failures = checkPreconditions(prepared, encoding);
-    if (source == EngineSource::UTF8Masked) {
+    if (masked) {
         for (PreconditionFailure & f : textMaskFailures(prepared)) failures.push_back(std::move(f));
         //  (Within a filter, the text boundary [$] is the boundary of the
         //  filter's run, which a text mask does not give; within the regions,
         //  the end of an unterminated last region is after the text, which
         //  the edges of the regions do not mark.)
-        if (re::hasAnchorAnywhere(search)) {
+        if (re::hasAnchorAnywhere(written)) {
             failures.push_back(PreconditionFailure{re::RE_Goal::SearchReplace, search,
                                                    "a text boundary, within a filter or the regions"});
         }
@@ -10564,7 +10616,8 @@ static std::vector<std::vector<size_t>> fusedStringChunks(const std::vector<std:
 //  moved): from the start of each match (Starts), the positions of the first
 //  characters of captures i and j and the position after capture j (Marks,
 //  three streams).  The segments are the texts before the captures (of fixed
-//  lengths) and the captures.
+//  lengths) and the captures.  Within a filter (Mask), the captures take only
+//  its characters.
 struct CaptureWalkConfig {
     std::vector<unsigned> textLengths;              // T0 ... Tk
     std::vector<std::vector<WalkItem>> captures;    // B1 ... Bk
@@ -10607,11 +10660,17 @@ struct CaptureWalkConfig {
 
 class CaptureWalk final : public pablo::PabloKernel {
 public:
-    CaptureWalk(LLVMTypeSystemInterface & ts, CaptureWalkConfig config, StreamSet * U21, StreamSet * Starts, StreamSet * Marks)
-    : PabloKernel(ts, "CaptureWalk_" + getStringHash(config.signature()),
-                  {Binding{"U21", U21, FixedRate(1), LookAhead(std::max(1u, config.lookahead()))}, Binding{"Starts", Starts}},
+    CaptureWalk(LLVMTypeSystemInterface & ts, CaptureWalkConfig config, StreamSet * U21, StreamSet * Starts, StreamSet * Mask,
+                StreamSet * Marks)
+    : PabloKernel(ts, "CaptureWalk_" + getStringHash(config.signature()) + (Mask ? "m" : ""),
+                  [&] {
+                      const unsigned ahead = std::max(1u, config.lookahead());
+                      Bindings b{Binding{"U21", U21, FixedRate(1), LookAhead(ahead)}, Binding{"Starts", Starts}};
+                      if (Mask) b.emplace_back("Mask", Mask, FixedRate(1), LookAhead(ahead));
+                      return b;
+                  }(),
                   {Binding{"Marks", Marks}}),
-      mConfig(std::move(config)) {
+      mConfig(std::move(config)), mMasked(Mask != nullptr) {
         //  Without repetitions, the walk advances by fixed lengths.
         unsigned extent = 0;
         for (unsigned t : mConfig.textLengths) extent += t;
@@ -10632,6 +10691,7 @@ protected:
     void generatePabloMethod() override {
         PabloBuilder pb(getEntryScope());
         const std::vector<PabloAST *> basis = getInputStreamSet("U21");
+        PabloAST * const mask = mMasked ? getInputStreamSet("Mask")[0] : nullptr;
         //  (Optional and Star items of the tracked capture look one character
         //  ahead, as the lookahead of U21 provides: at least 1.)
         std::vector<std::unique_ptr<cc::Parabix_CC_Compiler_Builder>> ahead(std::max(1u, mConfig.lookahead()) + 1);
@@ -10641,7 +10701,8 @@ protected:
                 for (unsigned b = 0; b < basis.size(); b++) bits[b] = k ? pb.createLookahead(basis[b], k) : basis[b];
                 ahead[k] = std::make_unique<cc::Parabix_CC_Compiler_Builder>(bits);
             }
-            return ahead[k]->compileCC(re::makeCC(set, &cc::Unicode), pb);
+            PabloAST * const c = ahead[k]->compileCC(re::makeCC(set, &cc::Unicode), pb);
+            return mask ? pb.createAnd(c, k ? pb.createLookahead(mask, k) : mask) : c;
         };
         PabloAST * cursor = getInputStreamSet("Starts")[0];
         PabloAST * startI = nullptr, * startJ = nullptr;
@@ -10705,6 +10766,7 @@ protected:
     }
 private:
     const CaptureWalkConfig mConfig;
+    const bool mMasked;
 };
 
 //  The regions moved (see ldml::MultipleCaptureMultipleReplacementSet::moved),
@@ -13525,6 +13587,7 @@ public:
         StreamSet * basis = nullptr;    // the UTF-8 basis
         StreamSet * index = nullptr;    // the last byte of each character
         std::pair<StreamSet *, StreamSet *> regions{nullptr, nullptr};    // the starts and follows of the regions (bytes)
+        StreamSet * filter = nullptr;   // the filter in effect, if any (all the bytes of its characters)
     };
     //  A group by its entity plan in the hybrid (see entitySelectorGroup).
     //  (The masks given, one position per character, are returned unchanged:
@@ -13666,9 +13729,14 @@ private:
     Staged nameAny(StreamSet * U21);
     StreamSet * wordBoundaries(StreamSet * U21);
     Staged maskedStringOverrides(const std::vector<std::pair<UCD::property_t, StreamSet *>> & overrides, StreamSet * U21);
+    //  (inFilter: the text of a match within a run of the filter in effect, if
+    //  any, its contexts matching the whole text, see restrictToFilter.)
     StreamSet * matchPattern(re::RE * engineBefore, re::RE * engineAfter, const std::vector<re::RE *> & text,
-                             StreamSet * U21, StreamSet ** spans = nullptr);
-    StreamSet * matchStarts(re::RE * engineBefore, re::RE * engineAfter, const std::vector<re::RE *> & text, StreamSet * U21);
+                             StreamSet * U21, StreamSet ** spans = nullptr, bool inFilter = false);
+    StreamSet * matchStarts(re::RE * engineBefore, re::RE * engineAfter, const std::vector<re::RE *> & text, StreamSet * U21,
+                            bool inFilter = false);
+    bool restrictToFilter(re::RE * pattern, const RE_ModeOptions & options, bool contexts, StreamSet * filter,
+                          RE_context & context, PreparedRE & prepared);
     RE_context engineContext(StreamSet * U21, const re::RE * pattern);
     StreamSet * matchPositions(re::RE * engineBefore, re::RE * engineAfter, const std::vector<UCD::UnicodeSet> & text,
                                StreamSet * U21, StreamSet ** spans = nullptr);
@@ -13678,7 +13746,9 @@ private:
     void classKernel(const std::vector<re::CC *> & ccs, StreamSet * U21, StreamSet * out);
     //  The engine's matches of a pattern on the bytes (see selectorGroup), at
     //  the characters' positions: the positions of their last characters.
-    StreamSet * byteMatches(re::RE * pattern, StreamSet ** spans = nullptr);
+    //  (inFilter, contexts: see matchPattern and restrictToFilter; nullptr if the
+    //  engine does not restrict the pattern to the filter on the bytes.)
+    StreamSet * byteMatches(re::RE * pattern, StreamSet ** spans = nullptr, bool inFilter = false, bool contexts = false);
     //  The engine's context on the bytes, with the regions, if any (see RegionEdges).
     RE_context bytesContext() const {
         RE_context context{&cc::UTF8, mBytes->basis, mBytes->regions.first, mBytes->regions.second};
@@ -13697,7 +13767,7 @@ private:
     std::map<StreamSet *, StreamSet *> mBytesU21;
     //  The starts of the matches of a pattern by the engine on the bytes, at the
     //  characters' positions.
-    void byteStarts(re::RE * pattern, StreamSet * starts);
+    bool byteStarts(re::RE * pattern, StreamSet * starts, bool inFilter = false, bool contexts = false);
     //  The selectors of the hybrid (see selectorGroup): the id of a string (from 1).
     char32_t selectorFor(const std::u32string & str) {
         auto f = mSelectorIds.emplace(str, static_cast<unsigned>(mSelectorStrings.size() + 1));
@@ -14679,12 +14749,18 @@ static re::RE * contextPattern(re::RE * engineBefore, re::RE * engineAfter, cons
 
 //  The pattern of matchStarts: the text and the after context, after a
 //  lookbehind of the before context, for the MatchStarts mode (startsOptions),
-//  or, asLookahead, within a lookahead (matched at the starts).
-static re::RE * startsPattern(re::RE * engineBefore, re::RE * engineAfter, const std::vector<re::RE *> & text, bool asLookahead) {
+//  or, asLookahead, within a lookahead (matched at the starts).  With inFilter,
+//  the after context as a lookahead: only the text is within the filter (see
+//  RulePipelineBuilder::restrictToFilter).
+static re::RE * startsPattern(re::RE * engineBefore, re::RE * engineAfter, const std::vector<re::RE *> & text, bool asLookahead,
+                              bool inFilter = false) {
     std::vector<re::RE *> items;
     if (engineBefore) items.push_back(re::makeLookBehindAssertion(possessiveBefore(engineBefore)));
     std::vector<re::RE *> ahead(text.begin(), text.end());
-    if (engineAfter) ahead.push_back(possessiveAfter(engineAfter));
+    if (engineAfter) {
+        re::RE * const after = possessiveAfter(engineAfter);
+        ahead.push_back(inFilter ? re::makeLookAheadAssertion(after) : after);
+    }
     if (asLookahead) {
         items.push_back(re::makeLookAheadAssertion(re::makeSeq(ahead.begin(), ahead.end())));
     } else {
@@ -14803,26 +14879,106 @@ std::string RulePipelineBuilder::engineMatchKey(char mode, StreamSet * U21, cons
     return key + Printer_RE::PrintRE(pattern);
 }
 
+//  A pattern (with contexts, or without) prepared for the engine to match with
+//  its text within the runs of a filter, and the context that restricts it: as
+//  ICU matches a rule within a run, a match that would need a character outside
+//  the filter is none, a repetition ends with the run, and the contexts match
+//  the whole text.  The filter is the engine's text mask (RE_context::textMask);
+//  on a source of UTF-8, with full Unicode indexing where the pattern would be
+//  matched in the UTF-8 indexed mode.  A pattern without contexts for which the
+//  engine does not support a text mask (see textMaskFailures) is matched with the
+//  runs of the filter as match regions.  Returns false for one with contexts:
+//  its text is then restricted by an external (see InFilterName).
+bool RulePipelineBuilder::restrictToFilter(re::RE * pattern, const RE_ModeOptions & options, bool contexts,
+                                           StreamSet * filter, RE_context & context, PreparedRE & prepared) {
+    re::RE * const restricted = withPositiveContexts(pattern);
+    //  (For the starts of matches, the engine finds an after context of variable
+    //  length with the text, which a text mask would restrict.)
+    const bool folded = options.goal == re::RE_Goal::MatchStarts && re::foldTrailingLookaheads(restricted) != restricted;
+    RE_ModeOptions opts = options;
+    for (const bool indexed : {false, true}) {
+        //  (On the codepoints, always with full Unicode indexing.)
+        if (!indexed && context.encoding != &cc::UTF8) continue;
+        opts.forceUnicodeIndexing = options.forceUnicodeIndexing || indexed;
+        prepared = prepareRE(restricted, opts);
+        if (!folded && checkPreconditions(prepared, context.encoding).empty() && textMaskFailures(prepared).empty()) {
+            context.textMask = filter;
+            return true;
+        }
+    }
+    if (contexts) return false;
+    auto & edges = mRegionEdges[filter];
+    if (edges.first == nullptr) {
+        edges.first = mP.CreateStreamSet(1);
+        edges.second = mP.CreateStreamSet(1);
+        mP.CreateKernelCall<RegionEdges>(filter, edges.first, edges.second);
+    }
+    context.matchStarts = edges.first;
+    context.matchFollows = edges.second;
+    context.followsPastText = true;
+    prepared = prepareRE(pattern, options);
+    return true;
+}
+
+//  The text of a pattern with its sets only at the positions of the filter: each
+//  intersected with an external of the engine, the filter.  (The contexts are not
+//  restricted, whatever the engine makes of them; a negative lookaround of a
+//  possessive repetition is, by its set.)
+static const std::string InFilterName = "xlitInFilter";
+class TextInFilter final : public re::RE_Transformer {
+public:
+    TextInFilter() : re::RE_Transformer("TextInFilter") {}
+protected:
+    re::RE * transformCC(re::CC * cc) override {
+        static re::Name * const in = re::makeName(InFilterName, re::makeCC(0, 0x10FFFF, &cc::Unicode));
+        return re::Intersect::Create(cc, in);
+    }
+};
+
+//  (The possessive repetitions of the text are resolved first: resolving them
+//  later would take a set after one for its characters only, without the filter.)
+static std::vector<re::RE *> textInFilter(const std::vector<re::RE *> & text) {
+    TextInFilter T;
+    return {T.transformRE(re::resolvePossessiveQuantifiers(re::makeSeq(text.begin(), text.end())))};
+}
+
 StreamSet * RulePipelineBuilder::matchPattern(re::RE * engineBefore, re::RE * engineAfter, const std::vector<re::RE *> & text,
-                                              StreamSet * U21, StreamSet ** spans) {
+                                              StreamSet * U21, StreamSet ** spans, bool inFilter) {
     re::RE * const pattern = contextPattern(engineBefore, engineAfter, text);
-    const std::string key = engineMatchKey(spans ? 'S' : 'M', U21, pattern);
+    const bool contexts = engineBefore || engineAfter;
+    StreamSet * const filter = inFilter ? mMasks.filter() : nullptr;
+    const std::string key = (filter ? "F" : "") + engineMatchKey(spans ? 'S' : 'M', U21, pattern);
     if (auto f = mEngineMatches.find(key); f != mEngineMatches.end()) {
         if (spans) *spans = f->second.second;
         return f->second.first;
     }
     if (mBytes && !readsDeletedRuns(pattern)) {
-        StreamSet * const matches = byteMatches(pattern, spans);
-        mEngineMatches.emplace(key, std::make_pair(matches, spans ? *spans : nullptr));
-        return matches;
+        if (StreamSet * const matches = byteMatches(pattern, spans, inFilter, contexts)) {
+            mEngineMatches.emplace(key, std::make_pair(matches, spans ? *spans : nullptr));
+            return matches;
+        }
     }
-    //  (In the hybrid, a pattern reading the deleted runs: on its text decoded.)
+    //  (In the hybrid, a pattern reading the deleted runs, or that the engine does
+    //  not restrict to the filter on the bytes: on its text decoded.)
     if (mBytes) U21 = bytesU21();
     //  The engine marks a match at an offset after its last character (e.g. 1
     //  for a pattern ending with a zero-width lookahead): shift the marks back.
-    const PreparedRE prepared = prepareRE(pattern, spans ? spanOptions() : engineOptions());
+    const RE_ModeOptions options = spans ? spanOptions() : engineOptions();
+    RE_context context = engineContext(U21, pattern);
+    PreparedRE prepared;
+    if (filter == nullptr) {
+        prepared = prepareRE(pattern, options);
+    } else if (!restrictToFilter(pattern, options, contexts, filter, context, prepared)) {
+        prepared = prepareRE(contextPattern(engineBefore, engineAfter, textInFilter(text)), options);
+        if (checkPreconditions(prepared, &cc::Unicode).empty()) {
+            context.externals.emplace_back(InFilterName, ExternalStream{ExternalStreamKind::FixedLength, 0, {1, 1}, filter});
+        } else {
+            //  (Contexts the engine does not support with it: not restricted.)
+            prepared = prepareRE(pattern, options);
+        }
+    }
     StreamSet * matches = mP.CreateStreamSet(1);
-    RE_PipelineBuilder engine(mP, engineContext(U21, pattern));
+    RE_PipelineBuilder engine(mP, context);
     if (spans) {
         *spans = mP.CreateStreamSet(1);
         engine.matchSpanPipeline(prepared, matches, *spans);
@@ -14846,39 +15002,61 @@ StreamSet * RulePipelineBuilder::matchPattern(re::RE * engineBefore, re::RE * en
 //  pattern and its after context hold as a lookahead (which the engine marks at
 //  the position it begins).
 StreamSet * RulePipelineBuilder::matchStarts(re::RE * engineBefore, re::RE * engineAfter, const std::vector<re::RE *> & text,
-                                             StreamSet * U21) {
-    const std::string key = engineMatchKey('T', U21, startsPattern(engineBefore, engineAfter, text, false));
+                                             StreamSet * U21, bool inFilter) {
+    const bool contexts = engineBefore || engineAfter;
+    StreamSet * const filter = inFilter ? mMasks.filter() : nullptr;
+    const std::string key = (filter ? "F" : "") + engineMatchKey('T', U21, startsPattern(engineBefore, engineAfter, text, false));
     if (auto f = mEngineMatches.find(key); f != mEngineMatches.end()) return f->second.first;
     StreamSet * const starts = mP.CreateStreamSet(1);
     mEngineMatches.emplace(key, std::make_pair(starts, nullptr));
     //  (In the hybrid, a pattern reading the deleted runs: on its text decoded.)
-    if (mBytes && readsDeletedRuns(startsPattern(engineBefore, engineAfter, text, false))) {
-        U21 = bytesU21();
-    } else if (mBytes) {
+    const bool decoded = mBytes && readsDeletedRuns(startsPattern(engineBefore, engineAfter, text, false));
+    if (mBytes && !decoded) {
         //  (The hybrid, see selectorGroup: the ends of the matches of a text of
         //  single characters, moved back to their first characters; otherwise,
         //  the starts by the engine on the bytes.)
         bool characters = true;
         for (const re::RE * item : text) characters &= llvm::isa<re::CC>(item);
         if (!characters) {
-            byteStarts(startsPattern(engineBefore, engineAfter, text, false), starts);
+            if (byteStarts(startsPattern(engineBefore, engineAfter, text, false, inFilter && mBytes->filter), starts, inFilter, contexts)) {
+                return starts;
+            }
+        } else if (StreamSet * const ends = byteMatches(contextPattern(engineBefore, engineAfter, text), nullptr, inFilter, contexts)) {
+            if (text.size() > 1) {
+                mP.CreateKernelCall<ShiftBack>(ends, starts, static_cast<unsigned>(text.size() - 1));
+            } else {
+                mP.CreateKernelCall<StreamSelect>(starts, Select(ends, {0}));
+            }
             return starts;
         }
-        StreamSet * const ends = byteMatches(contextPattern(engineBefore, engineAfter, text));
-        if (text.size() > 1) {
-            mP.CreateKernelCall<ShiftBack>(ends, starts, static_cast<unsigned>(text.size() - 1));
-        } else {
-            mP.CreateKernelCall<StreamSelect>(starts, Select(ends, {0}));
-        }
-        return starts;
+        //  (Not restricted to the filter on the bytes: on the text decoded too.)
     }
-    RE_PipelineBuilder engine(mP, engineContext(U21, startsPattern(engineBefore, engineAfter, text, false)));
-    const PreparedRE prepared = prepareRE(startsPattern(engineBefore, engineAfter, text, false), startsOptions());
+    if (mBytes) U21 = bytesU21();
+    re::RE * const pattern = startsPattern(engineBefore, engineAfter, text, false, filter != nullptr);
+    RE_context context = engineContext(U21, pattern);
+    std::vector<re::RE *> items = text;
+    PreparedRE prepared;
+    if (filter == nullptr) {
+        prepared = prepareRE(pattern, startsOptions());
+    } else if (!restrictToFilter(pattern, startsOptions(), contexts, filter, context, prepared)) {
+        items = textInFilter(text);
+        prepared = prepareRE(startsPattern(engineBefore, engineAfter, items, false), startsOptions());
+        if (checkPreconditions(prepared, &cc::Unicode).empty()
+                || checkPreconditions(prepareRE(startsPattern(engineBefore, engineAfter, items, true), engineOptions()), &cc::Unicode).empty()) {
+            context.externals.emplace_back(InFilterName, ExternalStream{ExternalStreamKind::FixedLength, 0, {1, 1}, filter});
+        } else {
+            //  (Contexts the engine does not support with it: not restricted, the
+            //  walks of the matches then keeping those within the filter.)
+            items = text;
+            prepared = prepareRE(startsPattern(engineBefore, engineAfter, items, false), startsOptions());
+        }
+    }
+    RE_PipelineBuilder engine(mP, context);
     if (checkPreconditions(prepared, &cc::Unicode).empty()) {
         engine.matchStartsPipeline(prepared, starts);
         return starts;
     }
-    engine.matchSearchPipeline(prepareRE(startsPattern(engineBefore, engineAfter, text, true), engineOptions()), starts);
+    engine.matchSearchPipeline(prepareRE(startsPattern(engineBefore, engineAfter, items, true), engineOptions()), starts);
     return starts;
 }
 
@@ -15071,13 +15249,20 @@ void RulePipelineBuilder::classKernel(const std::vector<re::CC *> & ccs, StreamS
     mP.CreateKernelCall<MergeStreamSets>(chunks, order, out);
 }
 
-StreamSet * RulePipelineBuilder::byteMatches(re::RE * pattern, StreamSet ** spans) {
+StreamSet * RulePipelineBuilder::byteMatches(re::RE * pattern, StreamSet ** spans, bool inFilter, bool contexts) {
     for (const std::string & name : {FilterRunEndName, DeletedRunEndName, NotDeletedRunEndName, DeletedRunAfterName}) {
         if (usesExternal(pattern, name)) llvm::report_fatal_error(llvm::StringRef("xlit: a hybrid group with the external ") + name);
     }
-    const PreparedRE prepared = prepareRE(pattern, spans ? spanOptions() : engineOptions());
+    const RE_ModeOptions options = spans ? spanOptions() : engineOptions();
+    RE_context context = bytesContext();
+    PreparedRE prepared;
+    if (!inFilter || mBytes->filter == nullptr) {
+        prepared = prepareRE(pattern, options);
+    } else if (!restrictToFilter(pattern, options, contexts, mBytes->filter, context, prepared)) {
+        return nullptr;
+    }
     StreamSet * matches = mP.CreateStreamSet(1);
-    RE_PipelineBuilder engine(mP, bytesContext());
+    RE_PipelineBuilder engine(mP, context);
     StreamSet * spanned = nullptr;
     if (spans) {
         spanned = mP.CreateStreamSet(1);
@@ -15122,17 +15307,23 @@ StreamSet * RulePipelineBuilder::byteMatches(re::RE * pattern, StreamSet ** span
 //  The starts of the matches of a pattern by the engine on the bytes (see
 //  selectorGroup), at the characters' positions: marked at their first bytes,
 //  or, with Unicode indexing, at the characters (their last bytes).
-void RulePipelineBuilder::byteStarts(re::RE * pattern, StreamSet * starts) {
+bool RulePipelineBuilder::byteStarts(re::RE * pattern, StreamSet * starts, bool inFilter, bool contexts) {
     for (const std::string & name : {FilterRunEndName, DeletedRunEndName, NotDeletedRunEndName, DeletedRunAfterName}) {
         if (usesExternal(pattern, name)) llvm::report_fatal_error(llvm::StringRef("xlit: a hybrid group with the external ") + name);
     }
-    const PreparedRE prepared = prepareRE(pattern, startsOptions());
+    RE_context context = bytesContext();
+    PreparedRE prepared;
+    if (!inFilter || mBytes->filter == nullptr) {
+        prepared = prepareRE(pattern, startsOptions());
+    } else if (!restrictToFilter(pattern, startsOptions(), contexts, mBytes->filter, context, prepared)) {
+        return false;
+    }
     const std::vector<PreconditionFailure> failures = checkPreconditions(prepared, &cc::UTF8);
     if (!failures.empty()) {
         llvm::report_fatal_error(llvm::StringRef("xlit: a hybrid group with starts the engine cannot find on the bytes: ")
                                  + Printer_RE::PrintRE(pattern));
     }
-    RE_PipelineBuilder engine(mP, bytesContext());
+    RE_PipelineBuilder engine(mP, context);
     StreamSet * marks = mP.CreateStreamSet(1);
     engine.matchStartsPipeline(prepared, marks);
     StreamSet * by = mBytes->index;
@@ -15145,6 +15336,7 @@ void RulePipelineBuilder::byteStarts(re::RE * pattern, StreamSet * starts) {
         mP.CreateKernelCall<UTF8_InitialMask>(mBytes->basis, by);
     }
     FilterByMask(mP, by, marks, starts);
+    return true;
 }
 
 //  A replacement of a text of n characters as selectors (see selectorGroup):
@@ -16001,6 +16193,19 @@ Staged RulePipelineBuilder::conversionGroup(const ldml::TransformStep & step, St
     std::vector<StreamSet *> jointRuns;
     std::vector<unsigned> jointSuffixes;    // (by class, with walkStarts sets)
     std::vector<std::vector<LeftmostMatches::Segment>> jointMore;     // (their further runs)
+    //  Within a filter, the matches of the sets are within its runs: those of the
+    //  engine (see restrictToFilter), and their walks, on the classes within it.
+    StreamSet * const filter = mMasks.filter();
+    //  (Sets with the same classes share their masked streams.)
+    std::vector<std::pair<std::vector<UCD::UnicodeSet>, StreamSet *>> classesInFilter;
+    auto captureClasses = [&](const std::vector<UCD::UnicodeSet> & sets) {
+        if (filter == nullptr) return classes(sets, U21);
+        for (const auto & c : classesInFilter) if (c.first == sets) return c.second;
+        StreamSet * const within = P.CreateStreamSet(sets.size());
+        P.CreateKernelCall<MaskStreams>(classes(sets, U21), filter, within);
+        classesInFilter.emplace_back(sets, within);
+        return within;
+    };
     auto matchCaptures = [&]() {
         capturesMatched = true;
         for (const ldml::MultipleCaptureMultipleReplacementSet & set : step.captureReplacements) {
@@ -16015,7 +16220,7 @@ Staged RulePipelineBuilder::conversionGroup(const ldml::TransformStep & step, St
             CaptureMatches m;
             if (!set.walkStarts) {
                 m.ends = matchPattern(set.engineBefore, set.engineAfter, items, U21,
-                                      (needStarts && !set.singleCharacter) ? &m.spans : nullptr);
+                                      (needStarts && !set.singleCharacter) ? &m.spans : nullptr, true);
             }
             if (!needStarts) {
                 //  (Only the ends are used.)
@@ -16034,7 +16239,7 @@ Staged RulePipelineBuilder::conversionGroup(const ldml::TransformStep & step, St
                         for (const UCD::UnicodeSet & chars : set.texts[i]) lookahead.push_back(re::makeCC(chars, &cc::Unicode));
                     }
                 }
-                StreamSet * all = matchStarts(set.engineBefore, set.engineAfter, lookahead, U21);
+                StreamSet * all = matchStarts(set.engineBefore, set.engineAfter, lookahead, U21, true);
                 if (mask) all = combine(all, mask, false);
                 std::vector<UCD::UnicodeSet> walkSets;
                 auto index = [&](const UCD::UnicodeSet & u) {
@@ -16072,7 +16277,7 @@ Staged RulePipelineBuilder::conversionGroup(const ldml::TransformStep & step, St
                     walk.branches.push_back(b);
                 }
                 if (walkSets.empty()) walkSets.push_back(UCD::UnicodeSet());
-                StreamSet * const walkClasses = classes(walkSets, U21);
+                StreamSet * const walkClasses = captureClasses(walkSets);
                 //  The positions at which the after context matches (where it begins).
                 StreamSet * afterAt = nullptr;
                 if (set.engineAfter) {
@@ -16094,7 +16299,7 @@ Staged RulePipelineBuilder::conversionGroup(const ldml::TransformStep & step, St
                 m.moreOf = moreOf;
                 //  (Where the matches of the sets are selected together, there; see below.)
                 if (!step.captureSelection) {
-                    StreamSet * const runStreams = runs.empty() ? nullptr : classes(runs, U21);
+                    StreamSet * const runStreams = runs.empty() ? nullptr : captureClasses(runs);
                     StreamSet * const selected = P.CreateStreamSet(1);
                     P.CreateKernelCall<LeftmostMatches>(lengths, runSets, branches, runStreams, selected, suffixes, moreOf);
                     StreamSet * const chosen = P.CreateStreamSet(3);
@@ -16135,7 +16340,7 @@ Staged RulePipelineBuilder::conversionGroup(const ldml::TransformStep & step, St
                             for (const UCD::UnicodeSet & chars : set.texts[i]) lookahead.push_back(re::makeCC(chars, &cc::Unicode));
                         }
                     }
-                    m.starts = matchStarts(set.engineBefore, set.engineAfter, lookahead, U21);
+                    m.starts = matchStarts(set.engineBefore, set.engineAfter, lookahead, U21, true);
                 }
             }
             if (m.starts && mask) m.starts = combine(m.starts, mask, false);
@@ -16187,7 +16392,7 @@ Staged RulePipelineBuilder::conversionGroup(const ldml::TransformStep & step, St
                         //  walkStarts), of its length and run.
                         std::vector<int> runIndex;
                         if (!m.runs.empty()) {
-                            StreamSet * const r = classes(m.runs, U21);
+                            StreamSet * const r = captureClasses(m.runs);
                             for (size_t k = 0; k < m.runs.size(); k++) {
                                 StreamSet * const one = P.CreateStreamSet(1);
                                 P.CreateKernelCall<StreamSelect>(one, Select(r, {static_cast<unsigned>(k)}));
@@ -16289,7 +16494,7 @@ Staged RulePipelineBuilder::conversionGroup(const ldml::TransformStep & step, St
                 walk.first = set.moveFirst;
                 walk.moved = set.moveCapture;
                 StreamSet * const marks = P.CreateStreamSet(3);
-                P.CreateKernelCall<CaptureWalk>(std::move(walk), U21, starts, marks);
+                P.CreateKernelCall<CaptureWalk>(std::move(walk), U21, starts, filter, marks);
                 auto select = [&](unsigned k) {
                     StreamSet * const out = P.CreateStreamSet(1);
                     P.CreateKernelCall<StreamSelect>(out, Select(marks, {k}));
@@ -17056,7 +17261,7 @@ Staged RulePipelineBuilder::conversionGroup(const ldml::TransformStep & step, St
                         jointRuns.push_back(nullptr);
                         std::vector<int> runIndex;
                         if (!m.runs.empty()) {
-                            StreamSet * const r = classes(m.runs, U21);
+                            StreamSet * const r = captureClasses(m.runs);
                             for (unsigned k = 0; k < m.runs.size(); k++) {
                                 runIndex.push_back(static_cast<int>(runOrder.size()));
                                 runOrder.emplace_back(runSets.size(), k);
@@ -18236,7 +18441,8 @@ static std::string utf8StepProblem(const ldml::TransformRegistry & registry, Tra
     //  UTF8PipelineBuilder::conversionGroup: within a filter or the regions
     //  too, as the step may be, its contexts bounded by the regions.)
     const bool engine = engineSearchReplace(step, nullptr, nullptr, EngineSource::UTF8) &&
-                        engineSearchReplace(step, nullptr, nullptr, EngineSource::UTF8Masked);
+                        engineSearchReplace(step, nullptr, nullptr, EngineSource::UTF8Masked) &&
+                        engineSearchReplace(step, nullptr, nullptr, EngineSource::UTF8Filtered);
     if (bounded && !groupLineBound(step)) return (hybrid || engine) ? "" : "a group whose contexts are bounded by the lines";
     if (DivCodeGroups && divCodeApplies(utf8DivCodePlan(step))) return "";
     if (hybrid || engine) return "";
@@ -19083,6 +19289,7 @@ static double hybridClassEstimate(const ldml::TransformStep & step) {
 StreamSet * UTF8PipelineBuilder::hybridGroup(const ldml::TransformStep & step, StreamSet * Basis) {
     RulePipelineBuilder::ByteSource bytes;
     bytes.basis = Basis;
+    bytes.filter = mMasks.filter();
     if (mBounded && !groupLineBound(step)) bytes.regions = regionEdges();
     StreamSet * const index = mP.CreateStreamSet(1, 1);
     mP.CreateKernelCall<UTF8_index>(Basis, index);
@@ -19290,7 +19497,8 @@ StreamSet * UTF8PipelineBuilder::conversionGroup(const ldml::TransformStep & ste
             //  kept in step by its position map.
             StreamSet * const mask = mMasks.active();
             PreparedSearchReplace sr;
-            if (!marks && engineSearchReplace(step, &sr, nullptr, mask ? EngineSource::UTF8Masked : EngineSource::UTF8)) {
+            if (!marks && engineSearchReplace(step, &sr, nullptr, mMasks.filter() ? EngineSource::UTF8Filtered
+                                                                        : mask ? EngineSource::UTF8Masked : EngineSource::UTF8)) {
                 std::pair<StreamSet *, StreamSet *> regions{nullptr, nullptr};
                 if (mBounded && !groupLineBound(step)) regions = regionEdges();
                 RE_context context{&cc::UTF8, Basis, regions.first, regions.second};

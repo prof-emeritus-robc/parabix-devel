@@ -9552,22 +9552,22 @@ void reportFailures(const std::vector<PreconditionFailure> & failures) {
 
 }
 
-std::vector<PreconditionFailure> textMaskFailures(const PreparedSearchReplace & sr) {
+std::vector<PreconditionFailure> textMaskFailures(const PreparedRE & search) {
     std::vector<PreconditionFailure> failures;
-    const RE_Goal goal = sr.search.options.goal;
+    const RE_Goal goal = search.options.goal;
     QuietREPrinting quiet;
     // (In the mode of the search: full Unicode indexing, or byte mode, whose
     // lengths are in code units.)
-    const RE_Mode & mode = sr.search.mode;
+    const RE_Mode & mode = search.mode;
     const bool byteMode = (mode.lengthAlphabet == &cc::UTF8) && (mode.indexAlphabet == &cc::UTF8);
     const cc::Alphabet * const lengths = byteMode ? static_cast<const cc::Alphabet *>(&cc::UTF8) : &cc::Unicode;
     if (!byteMode && (mode.indexAlphabet == &cc::UTF8)) {
-        failures.push_back(PreconditionFailure{goal, sr.search.re, "the UTF-8 indexed mode, within a text mask"});
+        failures.push_back(PreconditionFailure{goal, search.re, "the UTF-8 indexed mode, within a text mask"});
         return failures;
     }
     ModeTransformation M(lengths, lengths);
-    M.mAllowReversal = sr.search.options.reversal;
-    RE * const transformed = M.transform(sr.search.re, goal);
+    M.mAllowReversal = search.options.reversal;
+    RE * const transformed = M.transform(search.re, goal);
     if (!M.failures(transformed, goal).empty()) return failures;   // (reported by checkPreconditions)
     if (M.mStartsByReversal) {
         failures.push_back(PreconditionFailure{goal, transformed, "the starts of matches found by reversal, within a text mask"});
@@ -9583,6 +9583,10 @@ std::vector<PreconditionFailure> textMaskFailures(const PreparedSearchReplace & 
         }
     }
     return failures;
+}
+
+std::vector<PreconditionFailure> textMaskFailures(const PreparedSearchReplace & sr) {
+    return textMaskFailures(sr.search);
 }
 
 std::vector<PreconditionFailure> checkPreconditions(const PreparedSearchReplace & sr, const cc::Alphabet * sourceEncoding) {

@@ -113,35 +113,21 @@ An entry is removed when its bug is fixed; the fixing commit says so.
   (`Rotation::region`, `doc/re-modes.md` §6) are bounded to 64 characters and
   sort longer ones. *Last confirmed:* 2026-12-22, build23.
 
-- **`--capture-strings=0` within a global filter adds a gemination mark in
-  am_FONIPA-am** (issue
-  [#49](https://github.com/prof-emeritus-robc/parabix-devel/issues/49)). The
-  regular expression pipeline of a capture rule (am-am_FONIPA.xml line 674,
-  backward: `$1 ፟ ← ($IPA_CONSONANT ː [w]? $IPA_VOWEL?);`) matches
-  across a character outside the filter. With the rules
-
-  ```
-  :: [ .acdefjmoíðȸȹɔɕəɨɸɽɾʂʈʊʐʑʒʣʦʨʷˌ̝̥̪̰̼̊͆βᵐ] ;
-  :: am-t-am-fonipa ;
-  ```
-
-  in a rules file, the input `fːo` (U+0066 U+02D0 U+006F, no final line
-  break) gives `ፍːኦ፟` (U+134D U+02D0 U+12A6 U+135F) with
-  `xlit --capture-strings=0 --rules-file=RULES INPUT`, in Unicode
-  (`--utf8-mode=0`) and UTF-8 mode, at any segment size. With the default
-  `--capture-strings=1` it gives `ፍːኦ`, as ICU does (with the transform
-  named `am_FONIPA-am`). Without the filter, both settings give
-  ICU's `ፎ፟`. Found by the combinatorial tester (anomaly `859c10cfc0`,
-  2026-11-20, in `~/.parabix/tconv-ct`), where it was attributed to
-  `-segment-size=1`. The same fault occurs with `--apply-shape-groups=0` and
-  the default `--capture-strings=1` (am-fonipa-t-am: `ር፝ ` with U+135D
-  outside the filter gives `rːɨ፝ `, ICU `rɨ፝ `), and in Zawgyi-my with
-  `--capture-strings=0` (`ေတ` with `တ` outside the filter gives `တ`, ICU
-  `ေတ`; rule 186 of my-t-my-s0-zawgyi.xml); see the comment on the issue.
-  *Last confirmed:* 2026-12-04 with build22's xlit (built 2026-12-03 from
-  `9daf7b7f0`), as tester anomalies `859c10cfc0`, `509efc16f1`,
-  `1dd0528eee`, `da1754c6db`, `868e943187`, `ffe4dc516f`, `d3ff05bec5` and
-  `6e37fb8ee4`.
+- **Optional and repeated text of a rule sees across an outer filter.** Where
+  a transform is applied within the filter of another (`:: [filter] ;
+  :: transform ;`), the rules whose texts the plan restates with after contexts
+  see the characters outside the filter there, as contexts do, rather than the
+  end of the run: a leading run (`SplitLeadingRuns`: `e+ ([kt]) → $1 e ;` as
+  `e } e+ [kt] → ;` and `e ([kt]) → $1 e ;`) and an optional last item
+  (`ExpandFiniteTexts`: `a k? → X ;` with `a } [^k] → X ;`). A set that is a
+  complement, as the last item of a text, also matches at the end of a run in
+  ICU (`(c [^b]) → $1 2 ;`), and not here. The plan is made without the outer
+  filter. Reproduction: with the rule as a transform of a directory given by
+  `--transforms-dir`, applied by `:: [^k] ; :: transform ;`: `eek` gives `ek`
+  with `--apply-shape-groups=0` (ICU `eek`), `ak` gives `ak` (ICU `Xk`), and
+  `ck` gives `ck` (ICU `c2k`). (Rules with captures matched by the engine are
+  within the filter, `RulePipelineBuilder::restrictToFilter`.) *Last
+  confirmed:* 2026-12-27, a build of LDML with LLVM 18.
 
 - **A sparse focused stage holds back the rest of the pipeline until the end
   of the input.** In a focused transform (`doc/normalization.md` §1), the

@@ -104,6 +104,11 @@ python3 QA/coverage_select.py --build build-cov --share 0.9 --write <directory>.
 It takes all the tests together, so that a case may be left out for what another test
 covers, and prints the time of the core tier for each share of the coverage.
 
+After a change to one driver, collect the coverage of that driver only, and add `--update`:
+the rest of the file is left as it is.  Coverage does not tell apart the instructions chosen
+for the features of a CPU, where no branch depends on them, so a driver that runs its cases
+with several sets of features is to pin one for each (`tests/filter_spread_merge_test.py`).
+
 ## Using it in a test driver
 
 ```python

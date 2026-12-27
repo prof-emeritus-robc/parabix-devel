@@ -99,9 +99,24 @@ spread_modes = [
 ]
 
 
-def run(case, cmd, name, expected):
+# In the core tier: a case of every operation with every mode and set of CPU features, whose
+# instructions may be wrong though no branch tells them apart.  The masks (and the widths of
+# elements) are taken in turn.
+PINNED_MASKS = ('few runs', 'runs', 'density 0.5', 'sparse', 'density 0.9', 'density 0.02', 'density 0.999')
+numbers = {}
+
+
+def number_of(*configuration):
+    return numbers.setdefault(configuration, len(numbers))
+
+
+def pin_of(number, name, pinned_masks=PINNED_MASKS):
+    return 'operation, mode and CPU features' if name == pinned_masks[number % len(pinned_masks)] else None
+
+
+def run(case, cmd, pin, name, expected):
     """Run a case: a report if it fails, or None."""
-    r = testcase.run(case, cmd, stdout=subprocess.PIPE, stderr=subprocess.PIPE)
+    r = testcase.run(case, cmd, pin, stdout=subprocess.PIPE, stderr=subprocess.PIPE)
     if r.returncode == 0 and r.stdout == expected:
         return None
     return 'FAIL (exit %d): mask %s: %s\n%s' % (r.returncode, name, ' '.join(cmd), r.stderr.decode(errors='replace')[:500])
@@ -176,7 +191,14 @@ with tempfile.TemporaryDirectory() as tmp, ThreadPoolExecutor(WORKERS) as pool:
                         case = testcase.case_id('filter_spread_merge', [op] + cmd[4:], name)
                         if not testcase.selected(case):
                             continue
-                        results.append(pool.submit(run, case, cmd, name, expected[op]))
+                        pin = None
+                        # (the most streams that the configuration has)
+                        if n == (1 if op == 'bytes' else 3 if fw != 64 else 8 if op == 'items' and segment in spread_modes else 21):
+                            some = op in ('filter', 'fields') and segment == ['-segment-size=1']
+                            pin = pin_of(number_of(op, fw, *cmd[7:]), name, ('runs', 'sparse') if some else PINNED_MASKS)
+                        if name in ('all', 'none') and n in (1, 21) and features == segment == []:
+                            pin = 'nothing or everything marked'
+                        results.append(pool.submit(run, case, cmd, pin, name, expected[op]))
         # One stream of bytes or wider elements, one for each position.
         for width in (8, 16, 32, 64):
             size = width // 8
@@ -197,7 +219,9 @@ with tempfile.TemporaryDirectory() as tmp, ThreadPoolExecutor(WORKERS) as pool:
                     case = testcase.case_id('filter_spread_merge', ['bytes'] + cmd[4:], name)
                     if not testcase.selected(case):
                         continue
-                    results.append(pool.submit(run, case, cmd, name, expected_elements))
+                    number = number_of('elements', *cmd[6:])
+                    pin = pin_of(number, name) if width == (8, 16, 32, 64)[number % 4] else None
+                    results.append(pool.submit(run, case, cmd, pin, name, expected_elements))
         for result in results:
             runs += 1
             failure = result.result()

@@ -9,7 +9,6 @@ Measure coverage per case, not per CTest test, on the host branches, the edges o
 - **JIT code:** a small pass in the JIT optimization pipeline records which branch edges of the generated code ran; without it, host coverage keeps only 23 cases and misses most of what differs.
 - **Safeguards:** race repeats, one case per thread count, segment size, block size and input-length class, documented regression cases and error-checking cases are pinned to core; removals are checked by replaying known bugs.
 - **Removed means extended, not deleted:** `QA/test-tiers.json` lists the extended tests and cases. `ctest` runs the core tier between steps; the daily run of CI runs everything on linux-x64 and linux-arm64 in turn, and a release on every platform.
-- **To do:** choose the core tier again on linux-x64. The cases of `filter_spread_merge_test` in the first choice had options that are gone, so all of its cases are core until then, and it is the slowest test (25 minutes with AVX-512).
 - **Status:** the core tier is chosen for the whole suite: at first 86 of 148 tests, passing in 7¼ minutes on 2 cores with a cold object cache and 1¾ minutes with a warm one.
 
 ## Pilot: nested_pipeline_outputs_test
@@ -122,7 +121,8 @@ No case is deleted. A removed case moves from the core suite to an extended suit
 - **Selection:** the `testcase.py` helper and `ctest` read `PARABIX_TEST_TIER=core|all` (default `core`). `ctest` shows extended tests as disabled.
 - **Where each tier runs:** `ctest` runs core. The daily CI runs `all` on linux-x64 and linux-arm64 in turn, and core in its other jobs; `release.yml` runs `all` on linux-x64, arm64, macOS and FreeBSD.
 - **What core can miss:** a fault that depends on the length of the input or on timing, not on the branches taken. When the daily run finds one, the case that found it is pinned to core.
-- **Re-running:** `QA/coverage_select.py` makes the selection again from new coverage data, and prints the time for each share of the coverage.
+- **Coverage is not enough for kernels with few branches:** alone, it left out the default mode of `FilterByMask` of bit streams, and 26 of the 64 pairs of operation and CPU features in `filter_spread_merge_test`. That driver pins a case of each operation with each mode and feature set.
+- **Re-running:** `QA/coverage_select.py` makes the selection again from new coverage data, and prints the time for each share of the coverage. With `--update` it does so for some drivers only.
 - **Costs nothing in normal runs:** without `PARABIX_COVERAGE_DIR` the helper is a plain `subprocess.run`, and the JIT pass is only added when its variable is set.
 
 ## Rollout and cost

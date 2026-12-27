@@ -4,7 +4,9 @@
  */
 
 
+#include <algorithm>
 #include <cstdio>
+#include <map>
 #include <vector>
 #include <csv/csv_cmdline.h>
 #include <csv/csv_parser.h>
@@ -42,6 +44,7 @@
 #include <re/unicode/regex_passes.h>
 #include <grep/grep_engine.h>
 #include <grep/grep_kernel.h>
+#include <set>
 #include <string>
 #include <toolchain/toolchain.h>
 #include <toolchain/toolio.h>
@@ -53,6 +56,7 @@
 #include <util/papi_helper.hpp>
 #endif
 #include <util/bit_math.h>
+#include <util/utf_convert.h>
 
 using util::ceil_log2;
 
@@ -66,7 +70,50 @@ using namespace pablo;
 
 static cl::opt<bool> TestDynamicRepeatingFile("dyn", cl::desc("Test Dynamic Repeating StreamSet"), cl::init(true), cl::cat(csv::CSV_Options), cl::Hidden);
 
+static codegen::OptionCategory csv2jsonOptions("csv2json Options", "These options control the JSON output.");
+static cl::opt<unsigned> FieldNameMaxLength("field-name-max-length",
+    cl::desc("Maximum length in characters of JSON field names (default 15): longer names are truncated, and repeated names end in digits"),
+    cl::init(15), cl::cat(csv2jsonOptions));
+
 typedef void (*CSVFunctionType)(uint32_t useMMap, uint32_t fd, uint32_t outputFD);
+
+//  The JSON field names for the given headers: distinct names of at most
+//  maxLength (Unicode) characters.  A longer header is truncated.  A name equal
+//  to another field's is followed by the first of the numbers 1, 2, 3, ... that
+//  makes it distinct, which replaces its final character or characters if there
+//  is no room for it within maxLength.  The first of the fields with a given
+//  header of at most maxLength characters always keeps it, even if a truncated
+//  header before it has the same characters.
+static std::vector<std::string> JSONfieldNames(const std::vector<std::string> & headers, const size_t maxLength) {
+    std::vector<std::u32string> names;
+    std::vector<bool> settled;
+    std::set<std::u32string> used;
+    for (const std::string & header : headers) {
+        std::u32string name = util::utf8ToUTF32(header);
+        const bool fits = name.size() <= maxLength;
+        if (!fits) name.resize(maxLength);
+        settled.push_back(fits && used.insert(name).second);
+        names.push_back(std::move(name));
+    }
+    std::map<std::u32string, unsigned> lastNumber;
+    std::vector<std::string> fieldNames;
+    for (size_t i = 0; i < names.size(); i++) {
+        std::u32string name = names[i];
+        if (!settled[i] && !used.insert(name).second) {
+            unsigned & number = lastNumber[names[i]];
+            do {
+                const std::string digits = std::to_string(++number);
+                if (digits.size() > maxLength) {
+                    report_fatal_error("--field-name-max-length is too small for distinct field names");
+                }
+                name = names[i].substr(0, std::min(names[i].size(), maxLength - digits.size()));
+                name.append(digits.begin(), digits.end());
+            } while (!used.insert(name).second);
+        }
+        fieldNames.push_back(util::utf32ToUTF8(name));
+    }
+    return fieldNames;
+}
 
 //  A field name as a JSON string: '"' and '\\' escaped, and the control
 //  characters (a quoted CSV header may contain line ends) as escapes.
@@ -695,9 +742,12 @@ CSVFunctionType generatePipeline(CPUDriver & driver, const std::vector<std::stri
 
 int main(int argc, char *argv[]) {
     llvm_shutdown_obj shutdown;
-    csv::InitializeCommandLineInterface(argc, argv, /*columnSelection=*/false, /*inputErrors=*/true);
+    csv::InitializeCommandLineInterface(argc, argv, /*columnSelection=*/false, /*inputErrors=*/true, &csv2jsonOptions);
     if (kernel::CheckInputRequested()) {
         return kernel::CheckInput(csv::inputFile);
+    }
+    if (FieldNameMaxLength == 0) {
+        report_fatal_error("--field-name-max-length must be at least 1");
     }
 
     //  The input is read twice (its first line for the headers), so the
@@ -717,7 +767,7 @@ int main(int argc, char *argv[]) {
         return aborted ? kernel::InputErrorsExitCode : csv::SuccessExitCode;
     }
 
-    const auto templateStrs = JSONfieldPrefixes(headers);
+    const auto templateStrs = JSONfieldPrefixes(JSONfieldNames(headers, FieldNameMaxLength));
     std::string templatePrologue = "[\n";
     //  A CPU driver is capable of compiling and running Parabix programs on the CPU.
     CPUDriver driver("csv_function");

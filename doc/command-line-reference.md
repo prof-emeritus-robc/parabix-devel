@@ -45,6 +45,15 @@ Shared options shown by `--help`: Input and Output Options, Execution Options, O
 USAGE: csv2json [options] <input file>
 ```
 
+### csv2json Options
+
+These options control the JSON output.
+
+```text
+  --field-name-max-length=<uint> - Maximum length in characters of JSON field names (default 15):
+                                   longer names are truncated, and repeated names end in digits
+```
+
 Shared options shown by `--help`: CSV Processing Options, Input and Output Options, Input Error Options, Execution Options, Object Cache Options.
 
 ## `cutcsv`

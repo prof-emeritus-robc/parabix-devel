@@ -1,6 +1,6 @@
 # Working plan: a unified SpreadByMask and MergeByMask
 
-Status: 2026-12-26, in progress on the branch `spreadbymask-refactor`, which is based on `filter-by-mask-refactoring`. Stages 0 to 2 are done. The measurements come from a throwaway prototype, which is not on the branch. The companion plan is [filter-by-mask.md](filter-by-mask.md).
+Status: 2026-12-26, in progress on the branch `spreadbymask-refactor`. Stages 0 to 2 are done, and the first part of stage 3: [the integrated kernel](#the-integrated-kernel-bitspreadkernel). Measurements not said to be of it come from a throwaway prototype, which is not on the branch. `FilterByMask` is described in [filter-by-mask.md](../filter-by-mask.md).
 
 Decided: the integrated kernel chooses run copying or expansion and deposit itself, from the architecture and the mask; in-place (`InOut`) forms are a supported alternative; `FilterByMask` is left to a separate plan.
 
@@ -9,7 +9,7 @@ Decided: the integrated kernel chooses run copying or expansion and deposit itse
 - **Interface.** One call takes a mask and a list of (source, output) stream set pairs. The existing signature stays as a wrapper, so the ~140 current calls compile unchanged.
 - **Spread is a merge.** `SpreadByMask`, `ExpandFilter`, `ByteReplaceByMask`, `MergeByMask` and `RunMerge` differ only in what goes at the 0 positions of the mask: a constant, a stream already in place, or a second compacted stream. One interface covers all five.
 - **The masks of the tools are of two kinds** ([below](#the-masks-that-the-tools-have)). UTF-8 indexing and decompositions take the general path in every block, and no mode chosen by the mask helps them. Rare longer strings and reintegration are mostly empty blocks, blocks of all 1s and long runs, and there the modes save up to about 85%.
-- **The general path matters most, and can probably be faster.** Fetching and depositing each 64-bit word by itself took about 19 cycles per 512 positions with 1 stream and 131 with 8, in a test outside the pipeline. The current kernels take about 98 and 294 on AVX2.
+- **The general path matters most, and takes about half the time by words on AVX2.** With 8 streams, about 240 cycles per 512 positions became about 140.
 - **Fusion alone gains nothing on the general path**, and tends to cost time on AVX2 with 16 streams, where it runs out of registers.
 - **Empty and Realign give most of the gain of the modes.** The Runs mode, chosen by the transition count, adds a clear gain without BMI2, about 10% on AVX-512 for some masks, and nothing on AVX2 with BMI2, where it costs time with 1 stream.
 - **The kernel decides, not the caller.** The architecture sets the limits when the kernel is generated; each block's mask is compared with them at run time. The break-even for copying byte runs ranges from about 1–2 transitions per 512 positions (AVX-512 with VBMI2) to about 19 (SSE2).
@@ -101,7 +101,7 @@ Rules:
 
 ### The masks that the tools have
 
-As in the [plan for `FilterByMask`](filter-by-mask.md), the masks to decide by are those of the tools:
+As in the [work on `FilterByMask`](../filter-by-mask.md), the masks to decide by are those of the tools:
 
 - **UTF-8 index:** results by character are spread to one position of each UTF-8 sequence. Many transitions, except in ASCII text.
 - **Decomposition:** a 0 for each mark or jamo inserted.
@@ -159,7 +159,7 @@ The figures for random masks further on were the first ones. Where they lead to 
 
 ### The general path by words
 
-`-filter-join=words` made the general path of `FilterByMask` faster on AVX2 by handling each extracted word by itself. For spreading there is a simpler form: each word of the mask fetches its source bits directly, with no expansion in vectors at all.
+Joining by words (`-filter-by-mask=join=words`) made the general path of `FilterByMask` faster on AVX2 by handling each extracted word by itself. For spreading there is a simpler form: each word of the mask fetches its source bits directly, with no expansion in vectors at all.
 
 ```
 for each 64-bit word k of the mask:
@@ -186,6 +186,45 @@ The integrated kernel expands and deposits. It handles each block by the first t
 | Realign | All ones, source not aligned | One double shift |
 | Runs | At most K runs of 1s in every 64-bit field (T ≤ 2K); K is set by the architecture, 2 in the prototype | Expansion, then K shifts and ANDs |
 | General | Otherwise | Expansion, then `simd_pdep` |
+
+### The integrated kernel (`BitSpreadKernel`)
+
+It spreads the bit streams of all the sets given together, with one test of each block of the mask:
+
+- **All 0s, or all 1s:** 0s are stored, or the source is copied or realigned.
+- **Otherwise, by words** (above) on AVX2 with BMI2. The streams are the outer loop, so that each source word is loaded once. The two shifts must not become a double shift: LLVM made `SHRD` of them, which was slower.
+- **Otherwise, by vectors** on AVX-512, without BMI2 and on other architectures: expansion and deposit in one loop. With 4 or more streams the Runs deposit is used where there is no PDEP (K = 2).
+
+Cycles per 512 positions, before (`-spread-mode=separate`) and now, on a virtual machine with 2 CPUs (Sapphire Rapids). Medians of 5. Two series of the same kernels differ by 3% typically, and by up to 32%:
+
+| Mask | AVX2, 1 stream: before | now | 8 streams: before | now | 16 streams: before | now | AVX-512, 8 streams: before | now | No BMI2, 8 streams: before | now |
+|---|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|
+| UTF-8 index, ASCII | 33 | 20 | 61 | 33 | 146 | 66 | 58 | 35 | 60 | 28 |
+| UTF-8 index, French | 89 | 43 | 254 | 130 | 372 | 215 | 111 | 102 | 404 | 430 |
+| UTF-8 index, Greek | 94 | 40 | 231 | 144 | 365 | 213 | 104 | 118 | 391 | 420 |
+| UTF-8 index, Chinese | 85 | 40 | 238 | 188 | 369 | 355 | 105 | 103 | 402 | 422 |
+| NFD, French | 86 | 36 | 238 | 161 | 368 | 216 | 108 | 97 | 402 | 434 |
+| NFD, Vietnamese | 95 | 40 | 238 | 132 | 370 | 217 | 104 | 91 | 449 | 444 |
+| NFD, Korean | 91 | 61 | 240 | 135 | 387 | 227 | 108 | 96 | 389 | 459 |
+| Longer strings, 1 in 40 | 97 | 43 | 234 | 130 | 402 | 244 | 101 | 94 | 396 | 407 |
+| Longer strings, 1 in 400 | 110 | 59 | 231 | 129 | 347 | 218 | 103 | 82 | 309 | 223 |
+| Longer strings, 1 in 4,000 | 91 | 40 | 199 | 101 | 314 | 174 | 92 | 53 | 214 | 119 |
+| Reintegration, words 1 in 50 | 91 | 42 | 240 | 131 | 394 | 233 | 113 | 100 | 411 | 336 |
+| Reintegration, words 1 in 500 | 87 | 53 | 247 | 120 | 367 | 122 | 111 | 77 | 397 | 146 |
+| Reintegration, lines 1 in 10 | 91 | 41 | 240 | 112 | 369 | 111 | 107 | 76 | 403 | 131 |
+| Reintegration, lines 1 in 100 | 86 | 21 | 241 | 36 | 374 | 53 | 99 | 22 | 413 | 53 |
+| Reintegration, words 1 in 50 (unmodified) | 92 | 50 | 251 | 151 | 369 | 225 | 100 | 95 | 416 | 391 |
+| Reintegration, words 1 in 500 (unmodified) | 103 | 54 | 229 | 160 | 360 | 213 | 102 | 81 | 307 | 183 |
+| Reintegration, lines 1 in 10 (unmodified) | 104 | 52 | 219 | 128 | 337 | 204 | 97 | 79 | 287 | 179 |
+| Reintegration, lines 1 in 100 (unmodified) | 87 | 38 | 197 | 109 | 314 | 168 | 91 | 45 | 218 | 128 |
+
+- **AVX2 without BMI2 loses about 7% on the general path**, and up to 18% (NFD, Korean), where the tests of each block and for runs do not pay. On the masks that they are for, they save up to 87%.
+- **On AVX-512 the general path is as before.** Words took as long as vectors with 1 stream, and longer with 8 and 16. Runs neither gained nor lost overall, so they are off.
+- **Not measured:** NEON, which uses the provisional limits of `IDISA_Builder`; and CPUs on which PDEP is slow (AMD before Zen 3), where words should be avoided. The deposit used before had the same weakness.
+
+A source with `zeroExtend` has a kernel of its own, and is declared `ZeroExtended()`: `test_zero_extended_popcount` covers it. Such a source is needed wherever the mask can have more 1 bits than the source has items. Without it, the pipeline ends the kernel early.
+
+The options `-spread-mode`, `-spread-block-modes` and `-spread-max-runs` are for tests and measurements. `QA/spread_by_mask_perf.py` writes the table.
 
 ### The transition count
 
@@ -437,7 +476,7 @@ Each stage is one reviewable change that leaves all tests passing.
 | 0 | **Done.** Fix the two wide-stream bugs of §1 for spread and merge | 7 new cases in `test_bit_movement` fail before and pass after; the 6 related test programs pass |
 | 1 | **Done.** Rename; then, separately, remove the dead code of §1 | All targets build, research tools included; the generated IR is the same with and without the dead code |
 | 2 | **Done.** Interface of §2 over the existing kernels, one kernel call per item; `ExpandFilter` and xlit's filling use it | The spread and merge kernels of existing calls have the same IR; new cases in `test_bit_movement`, and the operation `items` in `filter_spread_merge_test` |
-| 3 | Integrated bit-stream kernel for vectors of sets: (a) the general path by words where BMI2 makes it faster; (b) Empty and Realign per block; (c) the in-place deposit; (d) whole-run copy, and Runs where there is no fast pdep. `spreadLimits` and `-spread-mode` | `QA/spread_by_mask_perf.py`, with the masks of §3: no mask of the tools slower than now by more than its noise at N = 1, 2, 4, 8, 16, 21, on AVX-512, AVX2 with and without BMI2, and NEON |
+| 3 | Integrated bit-stream kernel for vectors of sets. **Done:** (a) the general path by words where BMI2 makes it faster; (b) Empty and Realign per block; Runs where there is no PDEP; `-spread-mode`. **To do:** (c) the in-place deposit; (d) whole-run copy; limits for NEON | `QA/spread_by_mask_perf.py`, with the masks of §3: no mask of the tools slower than now by more than its noise at N = 1, 2, 4, 8, 16, 21, on AVX-512, AVX2 with and without BMI2, and NEON. Not met without BMI2 on the general path |
 | 4 | Group the calls listed in §3 | Same outputs; the affected tools measured before and after |
 | 5 | Integrated byte merge, choosing pack or run copying per 512 positions; `InPlace` for bytes, with its copying fallback; `RunMerge` and `ByteReplaceByMask` become wrappers | Within 5% of the better of `ElemMerge` and `RunMerge` at every run length of §4; nfd, nfc and xlit corpora measured and recorded in `normalization.md` |
 | 6 | The same for bit-stream merges | As stage 3 |

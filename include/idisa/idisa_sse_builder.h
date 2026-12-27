@@ -24,6 +24,10 @@ public:
     llvm::Value * hsimd_signmask(unsigned fw, llvm::Value * a) override;
     llvm::Value * mvmd_compress(unsigned fw, llvm::Value * a, llvm::Value * select_mask) override;
     ~IDISA_SSE_Builder() {}
+protected:
+    // The byte shuffle of a 128-bit vector (PSHUFB, SSSE3), also for the builders of wider vectors.
+    llvm::Value * shuffleBytes(llvm::Value * data_table, llvm::Value * index_vector, ShuffleMode mode);
+public:
 };
 
 class IDISA_SSE2_Builder : public IDISA_SSE_Builder {

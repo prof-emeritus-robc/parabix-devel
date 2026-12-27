@@ -45,6 +45,15 @@ Shared options shown by `--help`: Input and Output Options, Execution Options, O
 USAGE: csv2json [options] <input file>
 ```
 
+### csv2json Options
+
+These options control the JSON output.
+
+```text
+  --field-name-max-length=<uint> - Maximum length in characters of JSON field names (default 15):
+                                   longer names are truncated, and repeated names end in digits
+```
+
 Shared options shown by `--help`: CSV Processing Options, Input and Output Options, Input Error Options, Execution Options, Object Cache Options.
 
 ## `cutcsv`
@@ -1691,50 +1700,13 @@ These options control the compilation of character classes to bit stream logic.
 These options choose among implementations of the stream utility kernels.
 
 ```text
-  --ElemFilter                     - Use ElemFilter in place of byte filter by mask
   --ElemSpread                     - Use ElemSpreadKernel in place of byte spread by mask
-  --filter-by-mask-fused=<value>   - FilterByMask of bit streams by one kernel or by
-                                     FieldCompressKernel and StreamCompressKernel (default: block)
-    =none                          -   FieldCompressKernel and StreamCompressKernel
-    =stride                        -   one kernel; every block not copied or skipped is extracted
-    =block                         -   one kernel; a block is extracted only where its mask deletes
-  --filter-bytes-by-runs           - FilterByMask of a byte stream by RunFilterKernel, which copies
-                                     whole runs of bytes
-  --filter-elem-copy               - FilterByMask of a stream of bytes or wider elements: copy the
-                                     elements of a block of the mask of all ones, without
-                                     compression
-  --filter-elem-small-packs        - FilterByMask of a stream of elements of which a pack has fewer
-                                     than 8 (64 bits on AVX2, 32 and 64 bits on NEON): by
-                                     ElemFilterKernel, which skips the parts of the mask with no 1s
-  --filter-max-runs=<int>          - FilterByMask of bit streams: extract the bits of a block run by
-                                     run where each 64-bit field of its mask has at most this many
-                                     runs of 1s (default: 0, never; -1: as chosen for the CPU and
-                                     the number of streams)
-  --filter-run-copy=<uint>         - FilterByMask of bit streams: copy the runs of 1s one by one in
-                                     windows with at most this many runs in 512 positions (0: never;
-                                     default: 0 with fewer than 8 streams, otherwise 4, or 8 on
-                                     NEON)
-  --filter-run-recheck=<uint>      - FilterByMask of bit streams, with filter-run-copy: after a
-                                     window with too many runs to copy them one by one, do not count
-                                     the runs of this many windows (default: 3)
-  --filter-shift-copy=<value>      - FilterByMask of bit streams: copying of all-ones parts of the
-                                     mask by a shift where the output is not aligned (default:
-                                     window)
-    =none                          -   filtered as other parts
-    =window                        -   windows of all ones
-    =block                         -   windows of all ones, and blocks of all ones in other windows
-  --filter-shift-parts=<uint>      - FilterByMask of bit streams, with filter-run-copy: in windows
-                                     with few runs, copy stretches of blocks of all ones of at least
-                                     this many positions by a shift (0: never; default: 512)
-  --filter-state=<value>           - FilterByMask of bit streams: where the items of the last,
-                                     partly filled output block are kept between segments (default:
-                                     kernel)
-    =kernel                        -   in the state of the kernel
-    =output                        -   in the output streams, read again by the next segment
-    =parallel                      -   in the output streams, segments being processed in parallel
-  --filter-window=<uint>           - FilterByMask of bit streams: the number of mask positions for
-                                     which a mode is chosen, 512, 1024, 2048 or 4096; at least a
-                                     block (default: 4096 with 8 streams or more, otherwise 2048)
+  --filter-by-mask=<setting=value,...> - Settings of FilterByMask in place of those that it chooses,
+                                         for tests and measurements (doc/filter-by-mask.md). Bit
+                                         streams: shift-copy=0|1, run-copy=<runs in 512 positions>,
+                                         recheck=<windows>, shift-parts=<positions>,
+                                         window=<positions>, join=vector|words, parallel=0|1. Bytes
+                                         and wider elements: elements=packs|compress|table
   --masked-block-skip              - Compute the streams of the kernels with a mask (class and
                                      property kernels) within an If on the mask, skipping the blocks
                                      without mask bits (default on)

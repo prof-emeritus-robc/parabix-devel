@@ -545,6 +545,9 @@ Value * IDISA_AVX2_Builder::mvmd_sll(unsigned fw, Value * a, Value * shift, cons
 
 
 Value * IDISA_AVX2_Builder::mvmd_shuffle(unsigned fw, Value * a, Value * index_vector, ShuffleMode mode) {
+    if (getVectorBitWidth(a) == SSE_width && fw == 8) {
+        return shuffleBytes(a, index_vector, mode);
+    }
     if (getVectorBitWidth(a) == AVX_width && fw == 64 && mode == ShuffleMode::TruncateIndex) {
         // each 64-bit index as a pair of 32-bit ones, for vpermd (which truncates to 3 bits)
         Value * twice = CreateShl(fwCast(64, index_vector), 1);
@@ -890,6 +893,9 @@ Value * IDISA_AVX512F_Builder::mvmd_sll(unsigned fw, Value * a, Value * shift, c
 }
 
 Value * IDISA_AVX512F_Builder::mvmd_shuffle(unsigned fw, Value * data_table, Value * index_vector, ShuffleMode mode) {
+    if (getVectorBitWidth(data_table) == SSE_width && fw == 8) {
+        return shuffleBytes(data_table, index_vector, mode);
+    }
     if (getVectorBitWidth(data_table) == AVX512_width) {
         auto fieldCount = AVX512_width/fw;
         Type * fwTy = getIntNTy(fw);
@@ -1428,17 +1434,6 @@ bool IDISA_AVX512F_Builder::useVectorPext(unsigned fw, Value * mask, unsigned ma
 bool IDISA_AVX512F_Builder::preferScalarPext(unsigned fw, unsigned valueCount) const {
     if (!hasFeature(Feature::AVX_BMI2) || (fw != 64)) return false;
     return !hasFastVectorPext() || (valueCount <= MaxValuesScalarPextFast);
-}
-
-// (Provisional, from tests/filter_spread_merge.cpp on a virtual machine: to be set from
-// measurements on each of AVX-512, AVX2 and NEON.)
-unsigned IDISA_AVX512F_Builder::maxRunsForRunExtraction(unsigned, unsigned valueCount) const {
-    return (valueCount >= 4) ? 2 : 1;
-}
-
-unsigned IDISA_AVX2_Builder::maxRunsForRunExtraction(unsigned, unsigned valueCount) const {
-    if (hasFeature(Feature::AVX_BMI2)) return (valueCount >= 8) ? 1 : 0;
-    return (valueCount >= 4) ? 2 : 0;
 }
 
 // (From tests/filter_spread_merge.cpp on Sapphire Rapids with 1, 8 and 16 streams: see

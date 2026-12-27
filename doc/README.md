@@ -27,6 +27,7 @@ comments cite their sections (`doc/xlit.md §5.2`).
 | [normalization.md](normalization.md) | NFD, NFKD and NFC, and normalization within a mask |
 | [xlit.md](xlit.md) | How xlit turns a CLDR transform into a pipeline |
 | [xlit-revisits.md](xlit-revisits.md) | xlit's revisit rules (`X → A \| B`) |
+| [filter-by-mask.md](filter-by-mask.md) | FilterByMask: filtering streams by a mask, its modes and how they are chosen |
 | [command-line-options.md](command-line-options.md) | How the tools' options are defined, organized and shown |
 | [research_tools.md](research_tools.md) | The research tools in `research/tools` |
 | [working/](working/) | Plans for work under way |

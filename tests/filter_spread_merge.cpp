@@ -12,6 +12,7 @@
 //      sets:    as filter, by one FilterSelectionsByMask with two outputs, one of them of the
 //               other streams in reverse order
 //      pairs:   as filter, by one FilterByMask of a bit stream, the bit streams and the bytes
+//      fields:  as filter, of streams already compressed within the 64-bit fields of the mask
 //      bytes:   as filter, of the bytes, or of elements of -width bits, one for each mask byte
 //      spread:  the filtered bytes returned to their places, 0 elsewhere
 //      merge:   the bytes at the 1s and at the 0s, filtered and merged again
@@ -41,10 +42,10 @@
 using namespace llvm;
 using namespace kernel;
 
-enum class Operation { Filter, Bytes, Sets, Pairs, Spread, Merge, Items, ShiftBack };
+enum class Operation { Filter, Fields, Bytes, Sets, Pairs, Spread, Merge, Items, ShiftBack };
 
 static codegen::OptionCategory testOptions("filter_spread_merge Options", "filter_spread_merge options.");
-static cl::opt<std::string> operationName(cl::Positional, cl::desc("<filter, bytes, sets, pairs, spread, merge, items or shiftback>"), cl::Required, cl::cat(testOptions));
+static cl::opt<std::string> operationName(cl::Positional, cl::desc("<filter, fields, bytes, sets, pairs, spread, merge, items or shiftback>"), cl::Required, cl::cat(testOptions));
 static cl::opt<std::string> inputFile(cl::Positional, cl::desc("<input file>"), cl::Required, cl::cat(testOptions));
 static cl::opt<std::string> maskFile(cl::Positional, cl::desc("<mask file>"), cl::Required, cl::cat(testOptions));
 static cl::opt<unsigned> streamCount("n", cl::desc("Number of streams (1 to 21)"), cl::init(8), cl::cat(testOptions));
@@ -63,6 +64,8 @@ int main(int argc, char * argv[]) {
         operation = Operation::Bytes;
     } else if (operationName == "sets") {
         operation = Operation::Sets;
+    } else if (operationName == "fields") {
+        operation = Operation::Fields;
     } else if (operationName == "pairs") {
         operation = Operation::Pairs;
     } else if (operationName == "items") {
@@ -138,6 +141,12 @@ int main(int argc, char * argv[]) {
         std::vector<uint32_t> back;
         for (unsigned i = 1; i < n; i++) back.push_back(n - 1 - i);
         P.CreateKernelCall<StreamSelect>(result, SelectOperationList{Select(first, {0}), Select(reversed, back)});
+    } else if (operation == Operation::Fields) {
+        StreamSet * const compressed = P.CreateStreamSet(n);
+        P.CreateKernelCall<FieldCompressKernel>(Select(mask, {0}), SelectOperationList{Select(data, streamutils::Range(0, n))}, compressed, 64);
+        StreamSet * const filteredData = P.CreateStreamSet(n);
+        FilterFieldCompressedByMask(P, mask, compressed, filteredData);
+        result = filteredData;
     } else if (operation == Operation::Pairs) {
         // the first stream from the bit stream, the others of the first 8 from the bytes
         // (the output filteredData is not read unless there are more)

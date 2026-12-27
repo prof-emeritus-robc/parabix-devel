@@ -63,27 +63,23 @@ if 'avx512bw' in host_features() and platform.machine() == 'x86_64':
     # and 256-bit blocks
     feature_sets += [['--BlockSize=256'], ['-bmi2'], cannonlake, cannonlake + ['-bmi2'], skylake, skylake + ['-bmi2']]
 
-# The modes of FilterByMask of bit streams (not used by default)
+# FilterByMask of bit streams with settings that it does not choose
+general = '--filter-by-mask=shift-copy=0,run-copy=0'
 filter_modes = [
-    ['--filter-shift-copy=none', '--filter-run-copy=0'],
-    ['--filter-shift-copy=none', '--filter-run-copy=0', '-segment-size=1'],
-    ['--filter-shift-copy=window'],
-    ['--filter-shift-copy=window', '--filter-run-copy=6', '--filter-run-recheck=3', '--filter-window=512'],
-    ['--filter-shift-copy=window', '--filter-run-copy=6', '--filter-run-recheck=1', '--filter-window=4096'],
-    ['--filter-run-copy=1000', '--filter-window=4096'],
-    ['--filter-shift-copy=window', '--filter-run-copy=8', '--filter-run-recheck=3', '--filter-shift-parts=512'],
-    ['--filter-run-copy=1000', '--filter-shift-parts=1', '--filter-window=4096'],
-    ['--filter-run-copy=1000', '--filter-shift-parts=1024', '--filter-state=parallel', '--thread-num=4', '-segment-size=4096'],
-    ['--filter-shift-copy=block', '-segment-size=1'],
-    ['--filter-max-runs=1'],
-    ['--filter-max-runs=3', '--filter-shift-copy=block'],
-    ['--filter-max-runs=-1'],
-    ['--filter-run-copy=1000'],
-    ['--filter-run-copy=6', '--filter-max-runs=2', '--filter-shift-copy=block', '-segment-size=1'],
-    ['--filter-state=output', '-segment-size=1'],
-    ['--filter-state=parallel', '--thread-num=4', '-segment-size=1'],
-    ['--filter-state=parallel', '--thread-num=4', '-segment-size=4096'],
-    ['--filter-state=parallel', '--thread-num=4', '-segment-size=4096', '--filter-run-copy=6', '--filter-max-runs=2', '--filter-shift-copy=block'],
+    [general + ',join=vector'],
+    [general + ',join=words'],
+    [general + ',join=words', '-segment-size=1', '--thread-num=4'],
+    [general, '-segment-size=1'],
+    ['--filter-by-mask=join=vector'],
+    ['--filter-by-mask=run-copy=6,recheck=3,shift-parts=0,window=512'],
+    ['--filter-by-mask=run-copy=6,recheck=1,shift-parts=0,window=4096'],
+    ['--filter-by-mask=run-copy=8,recheck=3,shift-parts=512'],
+    ['--filter-by-mask=shift-copy=0,run-copy=1000,shift-parts=0'],
+    ['--filter-by-mask=run-copy=1000,shift-parts=1,window=4096'],
+    ['--filter-by-mask=run-copy=1000,shift-parts=1024,parallel=1', '--thread-num=4', '-segment-size=4096'],
+    ['--filter-by-mask=parallel=1', '--thread-num=4', '-segment-size=1'],
+    ['--filter-by-mask=parallel=1', '--thread-num=4', '-segment-size=4096'],
+    ['--filter-by-mask=parallel=1,run-copy=6', '--thread-num=4', '-segment-size=4096'],
 ]
 
 # The modes of SpreadByMask of bit streams (some are not used by default)
@@ -127,6 +123,7 @@ with tempfile.TemporaryDirectory() as tmp:
                 'items': bytes(items),
                 'shiftback': bytes(shifted),
                 'filter': bytes(c for c, b in zip(low, bits) if b),
+                'fields': bytes(c for c, b in zip(low, bits) if b),
                 'bytes': bytes(c for c, b in zip(data, bits) if b),
                 'sets': bytes(c for c, b in zip(low, bits) if b),
                 'pairs': bytes(c for c, b in zip(low, bits) if b),
@@ -139,29 +136,27 @@ with tempfile.TemporaryDirectory() as tmp:
                         # (mvmd_compress of bytes uses PEXT where AVX-512 has no VBMI2: no CPU
                         # has AVX512BW without BMI2)
                         continue
-                    configurations = [('block', []), ('none', [])] if op in ('filter', 'sets') else [('block', [])]
+                    configurations = [[]]
                     if op == 'bytes':
                         if n > 1:  # (the number of streams has no effect)
                             continue
-                        configurations.append(('block', ['--filter-bytes-by-runs']))
-                    if op == 'filter' and name in ('runs', 'sparse'):
-                        configurations.append(('block', ['-segment-size=1']))  # (pending data between segments)
+                    if op in ('filter', 'fields') and name in ('runs', 'sparse'):
+                        configurations.append(['-segment-size=1'])  # (pending data between segments)
                     if op == 'items' and features == []:
-                        configurations += [('block', ['-segment-size=1']), ('block', ['--thread-num=4', '-segment-size=4096']),
-                                           ('block', ['-DisableInOutAttributes']), ('block', ['--separated-merge-by-mask'])]
+                        configurations += [['-segment-size=1'], ['--thread-num=4', '-segment-size=4096'],
+                                           ['-DisableInOutAttributes'], ['--separated-merge-by-mask']]
                         if len(feature_sets) > 1:
-                            configurations.append(('block', ['--BlockSize=256', '--cpu-features=-avx512f,-bmi2']))
+                            configurations.append(['--BlockSize=256', '--cpu-features=-avx512f,-bmi2'])
                     if op == 'spread' and fw == 64 and n in (1, 21) and features in ([], ['--BlockSize=256'], ['-bmi2']):
                         # (words need PDEP)
                         pdep = '-bmi2' not in features and platform.machine() == 'x86_64'
-                        configurations += [('block', mode) for mode in spread_modes if pdep or '--spread-mode=words' not in mode]
+                        configurations += [mode for mode in spread_modes if pdep or '--spread-mode=words' not in mode]
                     if op == 'items' and n == 8 and features == []:
-                        configurations += [('block', mode) for mode in spread_modes[:2]]
+                        configurations += spread_modes[:2]
                     if op == 'filter' and n in (1, 21) and features in ([], ['--BlockSize=256'], ['-bmi2']):
-                        configurations += [('block', mode) for mode in filter_modes]
-                    for fused, segment in configurations:
-                        cmd = [program, op, data_file, mask_file, '-n=%d' % n, '--filter-by-mask-fused=' + fused,
-                               '-fw=%d' % fw, '--enable-object-cache=0'] + segment
+                        configurations += filter_modes
+                    for segment in configurations:
+                        cmd = [program, op, data_file, mask_file, '-n=%d' % n, '-fw=%d' % fw, '--enable-object-cache=0'] + segment
                         if features and features[0].startswith('--'):
                             cmd += features
                         elif features:
@@ -183,8 +178,9 @@ with tempfile.TemporaryDirectory() as tmp:
             for features in feature_sets:
                 if width == 8 and '-bmi2' in features and '-avx512vbmi2' in features:  # (see above)
                     continue
-                for mode in ([], ['--ElemFilter=0'], ['--filter-elem-copy'], ['--filter-elem-small-packs'],
-                             ['--filter-elem-small-packs', '--filter-elem-copy', '-segment-size=1']):
+                for mode in ([], ['--filter-by-mask=elements=packs'], ['--filter-by-mask=elements=compress'],
+                             ['--filter-by-mask=elements=compress', '-segment-size=1'], ['--filter-by-mask=elements=table'],
+                             ['--filter-by-mask=elements=table', '-segment-size=1', '--thread-num=4']):
                     cmd = [program, 'bytes', elements_file, mask_file, '-width=%d' % width, '--enable-object-cache=0'] + mode
                     if features and features[0].startswith('--'):
                         cmd += features

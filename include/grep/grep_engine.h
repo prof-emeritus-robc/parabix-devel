@@ -135,7 +135,8 @@ public:
 
 protected:
     bool matchesToEOLrequired();
-    // Whether the results depend only on which lines have a match (-c, -l, -L, -q).
+    // Whether the results depend only on which lines have a match (-c, -l, -L, -q,
+    // and the lines written, unless colored or by -o).
     bool needsOnlyMatchedLines() const;
     // Initial grep set-up.
     // Implement any required checking/processing of null characters, determine the

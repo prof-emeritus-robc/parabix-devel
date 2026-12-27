@@ -274,7 +274,7 @@ bool GrepEngine::matchesToEOLrequired () {
     // may be on the CR of a CRLF.
     if (mGrepRecordBreak == GrepRecordBreakKind::Unicode) return true;
     // The marks may be anywhere in the matched lines, for an anchored RE too.
-    if (mMarksAnywhereInLine) return (mMaxCount != 1) || mInvertMatches;
+    if (mMarksAnywhereInLine) return (mEngineKind == EngineKind::EmitMatches) || (mMaxCount != 1) || mInvertMatches;
     // If all REs are anchored to EOL already, then we can avoid moving them.
     if (mPreparedRE.endAnchored() && (mPreparedRE.grepOffset() > 0)) return false;
     //
@@ -284,6 +284,10 @@ bool GrepEngine::matchesToEOLrequired () {
 }
 
 bool GrepEngine::needsOnlyMatchedLines() const {
+    // The lines written, without the matches in them.
+    if (mEngineKind == EngineKind::EmitMatches) {
+        return !mReplacement && !mColoring && (!mOnlyMatching || mOnlyMatchingSilent);
+    }
     // (With an error of UTF-8 ending the text, the matches that end before it count.)
     return ((mEngineKind == EngineKind::QuietMode) || (mEngineKind == EngineKind::MatchOnly) ||
             (mEngineKind == EngineKind::CountOnly)) && (codegen::UTF8Errors != codegen::UTF8ErrorMode::Abort);
@@ -1108,7 +1112,8 @@ void EmitMatchesEngine::grepPipeline(kernel::PipelineBuilder & P, StreamSet * By
             P.captureBitstream("Matches", Matches);
         }
     } else {
-        RE_PB.matchSearchPipeline(mPreparedRE, Matches);
+        assert (needsOnlyMatchedLines());
+        mMarksAnywhereInLine = RE_PB.matchRegionsPipeline(mPreparedRE, Matches);
         if (LLVM_UNLIKELY(codegen::EnableIllustrator)) {
             P.captureBitstream("Matches", Matches);
         }

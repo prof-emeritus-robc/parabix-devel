@@ -725,7 +725,8 @@ of matches only, without references, and where the relaxed RE has a forward
 strategy; otherwise all of the text is reversed. The region limit applies to the
 regions kept.
 
-**Lines with a match** (`matchRegionsPipeline`; icgrep's `-c`, `-l`, `-L` and `-q`):
+**Lines with a match** (`matchRegionsPipeline`; icgrep's `-c`, `-l`, `-L` and `-q`, and
+the lines it writes, but for `-o` and with colors, which need the matches):
 where only the match regions that have a match are needed, the starts found in the
 reversed text are not reversed back. `P(?=B)S` has a match in a region if and only
 if `(?=B)` holds after some match of `P(?=S)` there, and reversal moves no mark out

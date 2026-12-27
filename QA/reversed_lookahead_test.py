@@ -12,7 +12,8 @@
 #  they are tested), and with --reversal=whole (the whole text, in passes before
 #  the search, with no limit of length), which must agree; --reversal=auto, the
 #  default, is region reversal, and whole-text reversal where a region is too long.  The
-#  lines counted (-c) and the files listed (-l, -L) are also compared: they are
+#  lines counted (-c) or selected (-n, -v, -m, -C), and the files listed (-l, -L),
+#  are also compared, each line in a file of its own: without colors, they are
 #  found without reversing the lookaheads back.
 #
 #  A failure is also written in full (the commands, and all of their output) to a
@@ -118,10 +119,10 @@ PATTERNS = [
     "(?:ab){2}(?=(?:a*b)*c)",
 ]
 
-# More patterns for the selection of lines (-c, -l), where the lookaheads are not
-# reversed back into the text (see planRegionMatches): what follows a lookahead,
-# matched forward, or backward if it has others, and alternatives with the same
-# lookahead, with different ones and with none.
+# More patterns for the selection of lines (written, or by -c or -l), where the
+# lookaheads are not reversed back into the text (see planRegionMatches): what
+# follows a lookahead, matched forward, or backward if it has others, and
+# alternatives with the same lookahead, with different ones and with none.
 LINE_PATTERNS = [
     "x(?=(?:a*b)*c)[ab]*b",
     "x(?=(?:a*b)*c)[ab]*$",
@@ -262,17 +263,37 @@ def test_line_selection(icgrep, log, tmp, texts, cases):
                 f.write(t)
     runs = []       # (case id, label, arguments, expected lines of output or part of the error message)
     names = [f for f, _ in files]
+
+    def written(rx, invert=False, limit=None, context=False):
+        out = []
+        for f, ls in files:
+            found = [n for n, l in enumerate(ls) if (l or len(ls) > 1) and bool(rx.search(l)) != invert][:limit]
+            for n, l in enumerate(ls):
+                if n in found:
+                    out.append("%s:%d:%s" % (f, n + 1, l))
+                elif context and (n - 1 in found or n + 1 in found):
+                    out.append("%s-%d-%s" % (f, n + 1, l))
+        return out
+
     for i, p in enumerate(PATTERNS + EDGE_PATTERNS + LINE_PATTERNS):
         p, python = p if isinstance(p, tuple) else (p, p)
         rx = re.compile(python)
         counts = [(f, sum(1 for l in ls if rx.search(l)), len(ls)) for f, ls in files]
-        # (Each with one of the filters, but all of them for the patterns for this.)
+        # (Each with one of the filters, and some of the outputs, but all of them for the
+        # patterns for this.)
         for k, (args, want) in enumerate(((["-c"], ["%s:%d" % (f, n) for f, n, _ in counts]),
                                           (["-c", "-v"], ["%s:%d" % (f, k - n) for f, n, k in counts]),
                                           (["-l"], [f for f, n, _ in counts if n > 0]),
-                                          (["-L"], [f for f, n, _ in counts if n == 0]))):
+                                          (["-L"], [f for f, n, _ in counts if n == 0]),
+                                          (["-n"], written(rx)),
+                                          (["-n", "-v"], written(rx, invert=True)),
+                                          (["-n", "-m1"], written(rx, limit=1)),
+                                          (["-n", "-C1"], written(rx, context=True)),
+                                          # (With colors, the matches are needed: the lookaheads
+                                          # are reversed back.)
+                                          (["-n", "--colors=always"], written(rx)))):
             line_pattern = i >= len(PATTERNS + EDGE_PATTERNS)
-            if not line_pattern and k not in (0, 1 + i % 3):
+            if not line_pattern and k not in (0, (1, 2, 3, 5, 6, 7)[i % 6], 8 if i % 2 == 0 else 0):
                 continue
             for f in FILTERS if line_pattern and k == 0 else (FILTERS[(i + k) % 3],):
                 flags = options(f) + args + [p]
@@ -293,15 +314,22 @@ def test_line_selection(icgrep, log, tmp, texts, cases):
                      message or [str(count)]))
     # (A pattern may be in two of the lists.)
     runs = [r for r in {r[0]: r for r in runs}.values() if testcase.selected(r[0])]
+    def colors(args):
+        return [] if "--colors=always" in args else ["--colors=never"]
+
     with ThreadPoolExecutor(max_workers=3) as pool:
-        done = list(pool.map(lambda r: testcase.run(r[0], [icgrep, "--colors=never"] + r[2], capture_output=True), runs))
+        done = list(pool.map(lambda r: testcase.run(r[0], [icgrep] + colors(r[2]) + r[2], capture_output=True), runs))
     for (_, p, args, want), run in zip(runs, done):
         label = "%s (%s)" % (p, " ".join(a for a in args if a.startswith("-")))
         stderr = run.stderr.decode("utf-8", "replace")
         if isinstance(want, str):
             if run.returncode in (0, 1) or want not in stderr:
                 log.fail("FAIL %s: expected an error with %r, got exit %d" % (label, want, run.returncode), [run])
-        elif run.returncode not in (0, 1) or sorted(run.stdout.decode("utf-8", "replace").split("\n")[:-1]) != sorted(want):
+            continue
+        # (Without the colors, and the separators of the groups of context lines.)
+        got = re.sub("\x1b\\[[0-9;]*[mK]", "", run.stdout.decode("utf-8", "replace")).split("\n")[:-1]
+        got = [l for l in got if l != "--"]
+        if run.returncode not in (0, 1) or sorted(got) != sorted(want):
             log.fail("FAIL %s: exit %d, not the lines expected: %s" % (label, run.returncode, stderr[:300]), [run], "\n".join(want))
 
 

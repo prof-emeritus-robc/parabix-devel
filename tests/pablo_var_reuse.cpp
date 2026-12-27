@@ -9,7 +9,9 @@
 // PabloBuilder and the Pablo simplifier reuse an earlier statement with the same type
 // and operands. An operand that is a Var may have been assigned a value in between,
 // in the same scope or in the body of an If or While, and then the earlier statement
-// has the value of the expression before the assignment.
+// has the value of the expression before the assignment. In the same way, code motion must
+// not move a statement that reads a Var past an assignment to the Var, nor into a loop
+// that assigns it.
 //
 // Reads a file, transposes it to 8 basis bit streams, applies a Pablo kernel with one
 // case for each output stream, and writes the transposed result to stdout.
@@ -55,6 +57,7 @@ protected:
         PabloAST * const z = in[2];
         PabloAST * const c = in[3];
         PabloAST * const d = in[4];
+        PabloAST * const e = in[5];
         auto write = [&](const unsigned i, PabloAST * const value) {
             pb.createAssign(pb.createExtract(output, pb.getInteger(i)), value);
         };
@@ -115,8 +118,53 @@ protected:
             pb.createWhile(test, body);
             write(4, accum);
         }
-        for (unsigned i = 5; i < 8; ++i) {
-            write(i, pb.createZeroes());
+        // In the cases of code motion, v is first assigned in an If, so that the simplifier
+        // cannot replace it by a value.
+        auto conditionalVar = [&](const std::string & name) {
+            Var * const v = pb.createVar(name, x);
+            PabloBuilder body = pb.createScope();
+            update(body, v, c, 1, z);
+            pb.createIf(c, body);
+            return v;
+        };
+        {   // 5: a statement used only in an If, with an assignment before the If
+            Var * const v = conditionalVar("v5");
+            Var * const w = pb.createVar("w5", pb.createZeroes());
+            PabloAST * const before = pb.createOr(v, y);
+            PabloBuilder body1 = pb.createScope();
+            update(body1, v, d, 2, e);
+            pb.createIf(d, body1);
+            PabloBuilder body2 = pb.createScope();
+            update(body2, w, c, 1, before);
+            // (This use of v keeps the If of d before that of c.)
+            update(body2, w, c, 2, v);
+            pb.createIf(c, body2);
+            write(5, pb.createXor(w, v));
+        }
+        {   // 6: a statement used only in a While that assigns the Var
+            Var * const v = conditionalVar("v6");
+            PabloAST * const allowed = pb.createAnd(v, y);
+            Var * const p = pb.createVar("p6", x);
+            Var * const accum = pb.createVar("accum6", x);
+            PabloBuilder body = pb.createScope();
+            PabloAST * const next = body.createAnd(body.createAdvance(p, 1), allowed);
+            PabloAST * const fresh = body.createAnd(next, body.createNot(accum));
+            body.createAssign(v, body.createOr(v, body.createAdvance(p, 2)));
+            body.createAssign(accum, body.createOr(accum, next));
+            body.createAssign(p, fresh);
+            pb.createWhile(p, body);
+            write(6, pb.createXor(accum, v));
+        }
+        {   // 7: an If that reads the Var, followed by one that assigns it
+            Var * const v = conditionalVar("v7");
+            Var * const w = pb.createVar("w7", pb.createZeroes());
+            PabloBuilder body1 = pb.createScope();
+            update(body1, w, d, 1, v);
+            pb.createIf(d, body1);
+            PabloBuilder body2 = pb.createScope();
+            update(body2, v, c, 2, e);
+            pb.createIf(c, body2);
+            write(7, pb.createXor(w, v));
         }
     }
 };

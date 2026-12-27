@@ -53,16 +53,6 @@ An entry is removed when its bug is fixed; the fixing commit says so.
   must accumulate (known-in / known-out Vars); every loop in the code base
   does. *Last confirmed:* 2026-10-12 (the issue).
 
-- **Code motion moves a statement past an assignment of a Var it reads.**
-  `CodeMotionPass::sinkIfAcceptableTarget` moves a statement past a branch when no
-  statement in between uses its result, without checking whether the branch assigns
-  a Var among its operands. In `a = Or(v, y); if c { v = ... }; b = Or(v, y)`, `a`
-  then has the value of `b`. Default options are affected when the simplifier leaves
-  the Var in place, as after an earlier `If` that assigns it. Moving a statement into
-  a nested scope has no such check either (not tested). Reproduction: remove
-  `-DisableCodeMotion` from `tests/pablo_var_reuse_test.py`. *Last confirmed:*
-  2026-12-27, master `d87696ae0`.
-
 - **The research tool `xml` fails while parsing its Pablo source.** Every run
   of `bin/xml` fails, differently each time, while `xml.pablo`
   (`research/tools/xml`, 19 KB) is lexed and parsed: an uncaught

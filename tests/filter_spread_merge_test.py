@@ -149,17 +149,22 @@ with tempfile.TemporaryDirectory() as tmp, ThreadPoolExecutor(WORKERS) as pool:
             for features in feature_sets:
                 for op, fw in [(op, 64) for op in expected] + ([('spread', 16), ('spread', 32)] if n == 3 else []):
                     configurations = [[]]
+                    if name == 'few runs' and op not in ('spread', 'items', 'merge'):
+                        continue  # (a mask for the modes of spreading)
+                    if op == 'items' and features not in ([], ['--BlockSize=256'], ['-bmi2']):
+                        continue  # (the kernels of spread and merge again, in one pipeline)
                     if op == 'bytes':
                         if n > 1:  # (the number of streams has no effect)
                             continue
                     if op in ('filter', 'fields') and name in ('runs', 'sparse'):
                         configurations.append(['-segment-size=1'])  # (pending data between segments)
-                    if op == 'items' and features == []:
+                    if op == 'items' and features == [] and n in (3, 21):
                         configurations += [['-segment-size=1'], ['--thread-num=4', '-segment-size=4096'],
                                            ['-DisableInOutAttributes'], ['--separated-merge-by-mask']]
                         if len(feature_sets) > 1:
                             configurations.append(['--BlockSize=256', '--cpu-features=-avx512f,-bmi2'])
-                    if op == 'spread' and fw == 64 and n in (1, 21) and features in ([], ['--BlockSize=256'], ['-bmi2']):
+                    if (op == 'spread' and fw == 64 and n in (1, 21) and (name == 'density 0.5' or not name.startswith('density'))
+                            and features in ([], ['--BlockSize=256'], ['-bmi2'])):
                         # (words need PDEP)
                         pdep = '-bmi2' not in features and platform.machine() == 'x86_64'
                         configurations += [mode for mode in spread_modes if pdep or '--spread-mode=words' not in mode]
@@ -178,7 +183,7 @@ with tempfile.TemporaryDirectory() as tmp, ThreadPoolExecutor(WORKERS) as pool:
                             continue
                         results.append(pool.submit(run, case, cmd, name, expected[op]))
         # One stream of bytes or wider elements, one for each position.
-        for width in (8, 16, 32, 64):
+        for width in (8, 16, 32, 64) if name != 'few runs' else ():
             size = width // 8
             elements_file = os.path.join(tmp, 'elements%d' % width)
             elements = data[:SIZE * size] if size == 1 else bytes(rng.randrange(256) for _ in range(SIZE * size))

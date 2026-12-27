@@ -76,7 +76,7 @@ within an If that has already tested it.
 
 ```
 ctest --test-dir build -j4                          # the core tier, between steps
-PARABIX_TEST_TIER=all ctest --test-dir build -j4    # everything: the daily run of CI
+PARABIX_TEST_TIER=all ctest --test-dir build -j4    # everything
 ```
 
 The extended tier, in `QA/test-tiers.json`, is the tests and cases that add little to what
@@ -85,9 +85,12 @@ driver says how many of its cases it left out.  A new test or case is in the cor
 until the next analysis, as is one whose options are changed.
 
 A fault may be found by a case of the extended tier only: one that depends on the length
-of the input, say, and not on the branches taken.  The daily run is for those.  When it
-finds one, the case that did gets a pin in its driver, with the reason, and is run in the
-core tier from then on (`pin`, `QA/testcase.py`).
+of the input, say, and not on the branches taken.  The daily run of CI is for those: it
+runs everything on linux-x64 and linux-arm64 in turn, and the core tier in its other jobs.
+All platforms run everything before a release (`release.yml`), and in a run by hand
+(`gh workflow run ci.yml -f tier=all`).  When one of these finds one, the case that did gets
+a pin in its driver, with the reason, and is run in the core tier from then on (`pin`,
+`QA/testcase.py`).
 
 To choose the tier again, run the tests in a `PARABIX_COVERAGE` build with a
 `$PARABIX_COVERAGE_DIR` for each driver, and `QA/coverage_tests.py` for the tests whose

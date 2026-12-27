@@ -806,6 +806,11 @@ add_test(
   COMMAND python3 abc_test.py ${BIN_DIR}/icgrep)
 
 add_test(
+  NAME nested_repetitions_test
+  WORKING_DIRECTORY ${QA_DIR}
+  COMMAND python3 nested_repetitions_test.py ${BIN_DIR}/icgrep)
+
+add_test(
   NAME replace_test
   WORKING_DIRECTORY ${QA_DIR}
   COMMAND python3 replace_test.py ${BIN_DIR}/icgrep)

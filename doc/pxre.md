@@ -1147,9 +1147,11 @@ for those with several Unicode properties. The code is kept in a cache, so later
 uses of the same expression start without this cost. Compile time grows with the
 size of the expression after expansion, and nested repetitions add to it:
 
-- Each level of nested unbounded repetitions of groups at least doubles the
-  work, as in `(((a+b)+c)+d)+` (three levels): about 0.3 s for six levels, 1 s for
-  eight and 7.5 s for ten.
+- Nested `X*` and `X+`, as in `(((a+b)+c)+d)+`, add only the size of the
+  expression, however deep the nesting.
+- Each level of nested bounded repetitions of groups, and of `X{m,}` with m of at
+  least 2, multiplies the work by two or three, even where they are counted in
+  log₂ steps: ten levels of `X{2,}` take half a minute.
 - The limit on expansion does not cover these. A service that accepts
   expressions from others should also limit their length or the time taken to
   compile them.

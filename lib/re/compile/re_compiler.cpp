@@ -4,6 +4,7 @@
  */
 
 #include <re/compile/re_compiler.h>
+#include <re/analysis/re_inspector.h>
 
 #include <llvm/ADT/STLExtras.h>         // for std::make_unique
 #include <llvm/Support/raw_ostream.h>
@@ -72,7 +73,10 @@ private:
     Marker compileRepEndingAfter(int lb, int ub, RE * repeated, Marker ends, Marker marker);
     std::pair<int, int> lengthRange(RE * regexp);
     Marker expandLowerBound(RE * repeated,  int lb, Marker marker, int ifGroupSize);
-    Marker processUnboundedRep(RE * repeated, Marker marker);
+    //  R* or, if atLeastOne, R+ from the marker.
+    Marker processUnboundedRep(RE * repeated, Marker marker, bool atLeastOne = false);
+    //  R{lb,}, by the expansion of the lower bound.
+    Marker expandUnboundedRep(RE * repeated, int lb, Marker marker);
     Marker expandUpperBound(RE * repeated, int ub, Marker marker, int ifGroupSize);
 
     Marker compileName(Name * name);
@@ -921,8 +925,7 @@ Marker RE_Block_Compiler::compileRep(int lb, int ub, RE * repeated, Marker marke
     const RepetitionForm form = repetitionForm(lb, ub, repeated, mMain.mCodeUnitAlphabet, mMain.mIndexingAlphabet, rejected);
     // Always handle cases with small lower bound and no upper bound by expansion.
     if ((lb <= 2) && (ub == Rep::UNBOUNDED_REP)) {
-        Marker at_lb = expandLowerBound(repeated, lb, marker, IfInsertionGap);
-        return processUnboundedRep(repeated, at_lb);
+        return expandUnboundedRep(repeated, lb, marker);
     }
     // Similarly handle cases with small upper bound by expansion.
     if ((ub != Rep::UNBOUNDED_REP) && (ub <= 2)) {
@@ -1061,12 +1064,13 @@ Marker RE_Block_Compiler::compileRep(int lb, int ub, RE * repeated, Marker marke
             return compileFixedLengthRep(lb, ub, repeated, lengths.first, marker);
         }
     }
+    if (ub == Rep::UNBOUNDED_REP) {
+        return expandUnboundedRep(repeated, lb, marker);
+    }
     if (lb > 0) {
         marker = expandLowerBound(repeated, lb, marker, IfInsertionGap);
     }
-    if (ub == Rep::UNBOUNDED_REP) {
-        marker = processUnboundedRep(repeated, marker);
-    } else if (lb < ub) {
+    if (lb < ub) {
         marker = expandUpperBound(repeated, ub - lb, marker, IfInsertionGap);
     }
     return marker;
@@ -1285,7 +1289,9 @@ Marker RE_Block_Compiler::expandLowerBound(RE * const repeated, const int lb, Ma
     } else if (LLVM_UNLIKELY(lb == 1)) {
         return process(repeated, marker);
     }
-    const auto group = ifGroupSize < lb ? ifGroupSize : lb;
+    // (If-hierarchies are not inserted within unbounded repetitions: see compileSeq. A loop
+    // within the If could not keep its state in the scope of the enclosing loop.)
+    const auto group = ((ifGroupSize < lb) && (mMain.mStarDepth == 0)) ? ifGroupSize : lb;
     for (auto i = 0; i < group; i++) {
         marker = process(repeated, marker);
     }
@@ -1306,7 +1312,8 @@ Marker RE_Block_Compiler::expandUpperBound(RE * const repeated, const int ub, Ma
     if (LLVM_UNLIKELY(ub == 0)) {
         return marker;
     }
-    const auto group = ifGroupSize < ub ? ifGroupSize : ub;
+    // (If-hierarchies are not inserted within unbounded repetitions: see expandLowerBound.)
+    const auto group = ((ifGroupSize < ub) && (mMain.mStarDepth == 0)) ? ifGroupSize : ub;
     for (auto i = 0; i < group; i++) {
         Marker a = process(repeated, marker);
         Marker m = marker;
@@ -1325,7 +1332,54 @@ Marker RE_Block_Compiler::expandUpperBound(RE * const repeated, const int ub, Ma
     return Marker(m1a, m1.position());
 }
 
-Marker RE_Block_Compiler::processUnboundedRep(RE * const repeated, Marker marker) {
+//
+//  Whether an RE has a difference or an intersection with an unbounded repetition in an
+//  operand. In a loop, the matches of such an operand are found over several iterations,
+//  so in any one iteration the other operand may be compared with only some of them.
+//
+class LoopWithinSetOperation final : public RE_Inspector {
+public:
+    LoopWithinSetOperation() : RE_Inspector(NameProcessingMode::ProcessDefinition, InspectionMode::TraverseNonUnique) {}
+    static bool in(RE * re) {
+        LoopWithinSetOperation f;
+        f.inspectRE(re);
+        return f.mFound;
+    }
+protected:
+    void inspectDiff(Diff * d) override {
+        mOperandDepth++;
+        RE_Inspector::inspectDiff(d);
+        mOperandDepth--;
+    }
+    void inspectIntersect(Intersect * x) override {
+        mOperandDepth++;
+        RE_Inspector::inspectIntersect(x);
+        mOperandDepth--;
+    }
+    void inspectRep(Rep * rep) override {
+        if ((mOperandDepth > 0) && (rep->getUB() == Rep::UNBOUNDED_REP)) mFound = true;
+        RE_Inspector::inspectRep(rep);
+    }
+private:
+    unsigned mOperandDepth = 0;
+    bool mFound = false;
+};
+
+//
+//  R{lb,}, as lb - 1 copies of R and R+, whose loop has the only other copy: R+ as R R*
+//  would double the size of the program at each level of nested repetitions.
+//
+Marker RE_Block_Compiler::expandUnboundedRep(RE * const repeated, const int lb, Marker marker) {
+    if (lb == 0) {
+        return processUnboundedRep(repeated, marker);
+    }
+    if (LoopWithinSetOperation::in(repeated)) {
+        return processUnboundedRep(repeated, expandLowerBound(repeated, lb, marker, IfInsertionGap));
+    }
+    return processUnboundedRep(repeated, expandLowerBound(repeated, lb - 1, marker, IfInsertionGap), true);
+}
+
+Marker RE_Block_Compiler::processUnboundedRep(RE * const repeated, Marker marker, const bool atLeastOne) {
     // always use PostPosition markers for unbounded repetition.
     PabloAST * base = NextCharacter(marker, mPB);
     // (A string class matched by the streams of its occurrences, but within
@@ -1334,6 +1388,7 @@ Marker RE_Block_Compiler::processUnboundedRep(RE * const repeated, Marker marker
     if (n && !((mMain.mTextMask != nullptr) && (mMain.mContextDepth == 0) && n->getDefinition())) {
         auto f = mMain.mStringClassMap.find(n->getFullName());
         if (f != mMain.mStringClassMap.end()) {
+            if (atLeastOne) return processUnboundedRep(repeated, process(repeated, marker));
             // A run of occurrences of the string class from base, ending just
             // after the end of an occurrence (or base itself, for no occurrences).
             // With an indexing alphabet, base lies on the final code unit of the
@@ -1365,6 +1420,7 @@ Marker RE_Block_Compiler::processUnboundedRep(RE * const repeated, Marker marker
             RE * const A = makeSeq(split, seq->end());
             RE * const rotated = makeSeq({P, makeRep(makeSeq({A, P}), 0, Rep::UNBOUNDED_REP), A});
             Marker m = process(rotated, Marker(base, Position::AtNextChar));
+            if (atLeastOne) return Marker(NextCharacter(m, mPB), Position::AtNextChar);
             return Marker(mPB.createOr(base, NextCharacter(m, mPB), "rotated_star"), Position::AtNextChar);
         }
     }
@@ -1376,6 +1432,7 @@ Marker RE_Block_Compiler::processUnboundedRep(RE * const repeated, Marker marker
         // repeated by the loop below.)
         Marker body = ((lengths.first == 1) && (lengths.second == 1)) ? compile(repeated) : Marker(nullptr);
         if (body.stream() && (body.position() == Position::AtEnd)) {
+            if (atLeastOne) return processUnboundedRep(repeated, process(repeated, marker));
             PabloAST * mask = body.stream();
             mask = mPB.createOr(mask, mPB.createNot(mMain.mIndexStream));
             // The post position character may land on the initial byte of a multi-byte character. Combine them with the masked range.
@@ -1387,6 +1444,7 @@ Marker RE_Block_Compiler::processUnboundedRep(RE * const repeated, Marker marker
             //llvm::errs() << "getLengthRange(repeated, getIndexingAlphabet) = " << lengths.first << ", " << lengths.second << "\n";
             Marker body = ((lengths.first == 1) && (lengths.second == 1)) ? compile(repeated) : Marker(nullptr);
             if (body.stream() && (body.position() == Position::AtEnd)) {
+                if (atLeastOne) return processUnboundedRep(repeated, process(repeated, marker));
                 PabloAST * mask = body.stream();
                 mask = mPB.createOr(mask, mPB.createNot(mMain.mIndexStream));
                 PabloAST * unbounded = mPB.createMatchStar(base, mask);
@@ -1394,24 +1452,28 @@ Marker RE_Block_Compiler::processUnboundedRep(RE * const repeated, Marker marker
             }
         }
     }
+    // The loops accumulate the ends of the repetitions, including base, the end of none,
+    // unless at least one is required. Then a position of base at which a repetition ends
+    // too is processed twice; the ends still only grow, so the loop terminates.
     if (mMain.mStarDepth > 0){
         PabloBuilder * const outer = mPB.getParent();
         Var * starPending = outer->createVar("pending", outer->createZeroes());
         Var * starAccum = outer->createVar("accum", outer->createZeroes());
         mMain.mStarDepth++;
         PabloAST * m1 = mPB.createOr(base, starPending);
-        PabloAST * m2 = mPB.createOr(base, starAccum);
+        PabloAST * m2 = atLeastOne ? static_cast<PabloAST *>(starAccum) : mPB.createOr(base, starAccum);
         Marker result = process(repeated, Marker(m1, Position::AtNextChar));
         PabloAST * loopComputation = NextCharacter(result, mPB);
         mPB.createAssign(starPending, mPB.createAnd(loopComputation, mPB.createNot(m2)));
         mPB.createAssign(starAccum, mPB.createOr(loopComputation, m2));
         mMain.mWhileTest = mPB.createOr(mMain.mWhileTest, starPending);
         mMain.mStarDepth--;
+        if (atLeastOne) return Marker(starAccum, Position::AtNextChar);
         return Marker(mPB.createOr(base, starAccum, "unbounded"), Position::AtNextChar);
     } else {
         Var * whileTest = mPB.createVar("test", base);
         Var * whilePending = mPB.createVar("pending", base);
-        Var * whileAccum = mPB.createVar("accum", base);
+        Var * whileAccum = mPB.createVar("accum", atLeastOne ? mPB.createZeroes() : base);
         mMain.mWhileTest = mPB.createZeroes();
         auto wb = mPB.createScope();
         RE_Block_Compiler subcompiler(mMain, wb);

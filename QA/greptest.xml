@@ -2374,4 +2374,14 @@ abaabcaaabcaabaaababcaaabcabaababcaabcaaabaabaaabcabcaaababaabcabcaabaaabaabcaaa
 <grepcase regexp="^(?:(?:ab|bcd|ba){4,5})+$" datafile="nested_repetitions" greplines="3 4"/>
 <grepcase regexp="^(?:a+b|(?:ab)*){2,}$" datafile="nested_repetitions" greplines="1 3 4 5"/>
 <grepcase regexp="^x(?:a*){0}$" datafile="nested_repetitions" greplines="6"/>
+<!-- A loop within an expanded repetition of more copies than the if-insertion gap, in a loop. -->
+<datafile id="loop_in_expansion_in_loop">cbcba
+ababcbbacba
+cbcb
+cbcbacbcba
+cba
+</datafile>
+<grepcase regexp="^(?:(?:(?:ab|bca|ba)*(?:c|b)){4}a)*$" datafile="loop_in_expansion_in_loop" greplines="1 2 4"/>
+<grepcase regexp="^(?:(?:(?:ab|bca|ba)*(?:c|b)){4}a)*$" datafile="loop_in_expansion_in_loop" flags="-UnicodeIndexing" greplines="1 2 4"/>
+<grepcase regexp="^(?:(?:(?:ab|bca|ba)*(?:c|b)){4}a)*$" datafile="loop_in_expansion_in_loop" flags="-UnicodeIndexing -UnicodeBasisMode" greplines="1 2 4"/>
 </greptest>

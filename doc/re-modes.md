@@ -98,10 +98,13 @@ expansions multiply; those of repetitions counted in log₂ steps do not count, 
 do bounds of 1 or 2 on bodies that would be. A body that is counted with full
 Unicode indexing only (`(?:éa|ab){20}`, of a fixed length in characters but not in
 code units; `(?:é*\s){20}`) excludes the UTF-8 modes if it would exceed the limit
-there (`expandsTooFar`). The limit bounds the copies made for bounded
-repetitions only: the loop of an unbounded one of more than a class compiles its body
-twice, so nested ones (`((a+b)+c)+`) double the work at each level, and
-the log₂ forms compile their bodies more than once too.
+there (`expandsTooFar`). An unbounded repetition of more than a class is a loop with
+one copy of its body, for X+ as for X* (`expandUnboundedRep`: X{m,} is m−1 copies
+and X+), so nested ones (`((a+b)+c)+`) grow linearly. The exception is a body with a
+difference or intersection that has an unbounded repetition as an operand: its first
+iteration is compiled apart from the loop, where the operand would be incomplete in
+any one iteration. The limit does not count the log₂ forms, which compile their
+bodies more than once and so multiply the work at each level of nesting.
 
 Where the ends of the matches of an RE are marked (`compileMatchEnds`: for
 MatchEnds, the RE; for MatchSpans and MatchStarts, the RE and the parts that

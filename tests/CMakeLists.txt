@@ -218,6 +218,8 @@ parabix_add_executable(NAME filter_spread_merge SRC filter_spread_merge.cpp
 add_test(NAME filter_spread_merge_test
     WORKING_DIRECTORY ${CMAKE_CURRENT_SOURCE_DIR}
     COMMAND python3 ${CMAKE_CURRENT_SOURCE_DIR}/filter_spread_merge_test.py ${TEST_BIN_DIR}/filter_spread_merge)
+# (It runs its cases four at a time.)
+set_tests_properties(filter_spread_merge_test PROPERTIES PROCESSORS 4)
 
 # Character classes on UTF-8 bytes (kernel::CharClassesKernel), checked with Python
 # StringSet kernels: the longest matches of sets with strings, compared with a reference

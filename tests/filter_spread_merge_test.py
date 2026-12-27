@@ -12,6 +12,7 @@ import random
 import subprocess
 import sys
 import tempfile
+from concurrent.futures import ThreadPoolExecutor
 
 sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "QA"))
 import testcase
@@ -19,6 +20,7 @@ import testcase
 program = sys.argv[1]
 rng = random.Random(1)
 SIZE = 40000
+WORKERS = min(4, os.cpu_count() or 1)    # (PROCESSORS of the test in CMakeLists.txt)
 
 
 def masks():
@@ -96,14 +98,25 @@ spread_modes = [
     ['--spread-mode=words', '--spread-block-modes=0', '-segment-size=1'],
 ]
 
+
+def run(case, cmd, name, expected):
+    """Run a case: a report if it fails, or None."""
+    r = testcase.run(case, cmd, stdout=subprocess.PIPE, stderr=subprocess.PIPE)
+    if r.returncode == 0 and r.stdout == expected:
+        return None
+    return 'FAIL (exit %d): mask %s: %s\n%s' % (r.returncode, name, ' '.join(cmd), r.stderr.decode(errors='replace')[:500])
+
+
+# The cases of a mask are run together, while its files exist, and reported in order.
 failures = 0
 runs = 0
-with tempfile.TemporaryDirectory() as tmp:
+with tempfile.TemporaryDirectory() as tmp, ThreadPoolExecutor(WORKERS) as pool:
     data = bytes(rng.randrange(256) for _ in range(SIZE))
     data_file = os.path.join(tmp, 'data')
     with open(data_file, 'wb') as f:
         f.write(data)
     for name, bits in masks():
+        results = []
         mask_file = os.path.join(tmp, 'mask')
         with open(mask_file, 'wb') as f:
             mask_bytes = bytes(rng.randrange(128) * 2 + b for b in bits)
@@ -163,16 +176,11 @@ with tempfile.TemporaryDirectory() as tmp:
                         case = testcase.case_id('filter_spread_merge', [op] + cmd[4:], name)
                         if not testcase.selected(case):
                             continue
-                        r = testcase.run(case, cmd, stdout=subprocess.PIPE, stderr=subprocess.PIPE)
-                        runs += 1
-                        if r.returncode != 0 or r.stdout != expected[op]:
-                            failures += 1
-                            print('FAIL (exit %d): mask %s: %s' % (r.returncode, name, ' '.join(cmd)))
-                            print(r.stderr.decode(errors='replace')[:500])
+                        results.append(pool.submit(run, case, cmd, name, expected[op]))
         # One stream of bytes or wider elements, one for each position.
         for width in (8, 16, 32, 64):
             size = width // 8
-            elements_file = os.path.join(tmp, 'elements')
+            elements_file = os.path.join(tmp, 'elements%d' % width)
             elements = data[:SIZE * size] if size == 1 else bytes(rng.randrange(256) for _ in range(SIZE * size))
             with open(elements_file, 'wb') as f:
                 f.write(elements)
@@ -189,11 +197,12 @@ with tempfile.TemporaryDirectory() as tmp:
                     case = testcase.case_id('filter_spread_merge', ['bytes'] + cmd[4:], name)
                     if not testcase.selected(case):
                         continue
-                    r = testcase.run(case, cmd, stdout=subprocess.PIPE, stderr=subprocess.PIPE)
-                    runs += 1
-                    if r.returncode != 0 or r.stdout != expected_elements:
-                        failures += 1
-                        print('FAIL (exit %d): mask %s: %s' % (r.returncode, name, ' '.join(cmd)))
-                        print(r.stderr.decode(errors='replace')[:500])
+                    results.append(pool.submit(run, case, cmd, name, expected_elements))
+        for result in results:
+            runs += 1
+            failure = result.result()
+            if failure:
+                failures += 1
+                print(failure, flush=True)
 print('%d runs, %d failures%s' % (runs, failures, testcase.left_out()))
 sys.exit(1 if failures else 0)

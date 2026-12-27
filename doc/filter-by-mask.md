@@ -126,7 +126,7 @@ On AVX-512 with 1 stream words are faster here, but slower where 1 position in 1
 
 On AVX2 it was faster on every mask of the tools, by 642 cycles on average for i8 and 786 for i16; on the M3 it adds at most 0.02 ticks on any mask.
 
-With 512-bit blocks and no VBMI2, `ElemFilterKernel` takes 400 cycles for i8 and 612 for i16 on UTF-8 on the W-2102, and the table 252 and 267. The table lost only on lines (175 instead of 118 for i8), as it skipped only whole blocks with no 1s. It now skips each half, which makes the two equal on lines on the virtual machine with VBMI2 turned off. With VBMI2 the table is about 50 cycles slower than `vpcompress`, and is not used.
+With 512-bit blocks and no VBMI2, `ElemFilterKernel` takes 400 cycles for i8 and 612 for i16 on UTF-8 on the W-2102, and the table 252 and 267. The table adds time only on lines (175 instead of 118 for i8). Skipping the halves of a block with no 1s, not only whole blocks, took that to 161, but added about 36 cycles for i8 on UTF-8, so it was not kept. With VBMI2 the table is about 50 cycles slower than `vpcompress`, and is not used.
 
 **Whole tools** (`csv2json`, `nfc`, `nfd`, `u8u16`) took the same time as before, within noise, and up to about 5% more to compile.
 

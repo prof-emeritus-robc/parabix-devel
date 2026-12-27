@@ -337,22 +337,7 @@ void ElemTableFilterKernel::generateMultiBlockLogic(KernelBuilder & b, Value * c
 
     b.SetInsertPoint(compressBlock);
     Value * pos = outputPos;
-    // With 512-bit blocks each half is skipped if nothing is selected in it.
-    constexpr unsigned WordsPerPart = 4;
-    BasicBlock * partEntry = nullptr;
-    BasicBlock * partDone = nullptr;
-    Value * partPos = nullptr;
     for (unsigned k = 0; k < wordsPerBlock; k++) {
-        if ((wordsPerBlock > WordsPerPart) && (k % WordsPerPart == 0)) {
-            Value * any = b.mvmd_extract(64, mask, k);
-            for (unsigned i = 1; i < WordsPerPart; i++) any = b.CreateOr(any, b.mvmd_extract(64, mask, k + i));
-            BasicBlock * const compressPart = b.CreateBasicBlock("compressPart", blockDone);
-            partDone = b.CreateBasicBlock("partDone", blockDone);
-            partEntry = b.GetInsertBlock();
-            partPos = pos;
-            b.CreateCondBr(b.CreateIsNull(any), partDone, compressPart);
-            b.SetInsertPoint(compressPart);
-        }
         Value * const word = b.mvmd_extract(64, mask, k);
         // The number of selected ones in each byte of the word, and then, by the multiplication,
         // in it and the bytes below it: the output positions of the 8 groups do not wait for
@@ -374,15 +359,6 @@ void ElemTableFilterKernel::generateMultiBlockLogic(KernelBuilder & b, Value * c
             storeGroup(b.mvmd_shuffle(8, loadGroup(from), shuffle, shuffleMode), to);
         }
         pos = b.CreateAdd(pos, b.CreateZExtOrTrunc(b.CreateLShr(sums, 56), sizeTy));
-        if (partDone && ((k + 1) % WordsPerPart == 0)) {
-            BasicBlock * const partEnd = b.GetInsertBlock();
-            b.CreateBr(partDone);
-            b.SetInsertPoint(partDone);
-            PHINode * const nextPartPos = b.CreatePHI(sizeTy, 2);
-            nextPartPos->addIncoming(partPos, partEntry);
-            nextPartPos->addIncoming(pos, partEnd);
-            pos = nextPartPos;
-        }
     }
     BasicBlock * const compressEnd = b.GetInsertBlock();
     b.CreateBr(blockDone);

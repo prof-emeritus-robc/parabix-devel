@@ -7,6 +7,7 @@
 #include <pablo/ast/pe_var.h>
 #include <pablo/ast/pablo_intrinsic.h>
 #include <boost/container/flat_set.hpp>
+#include <unordered_map>
 #ifndef NDEBUG
 #include <pablo/compiler/pabloverifier.hpp>
 #endif
@@ -58,6 +59,8 @@ using ScopeSet = SetQueue<PabloBlock *, 32>;
 using UserSet = SetQueue<Statement *, 256>;
 
 using LoopVariants = boost::container::flat_set<const PabloAST *>;
+
+using VarSet = boost::container::flat_set<const Var *>;
 
 struct CodeMotionPassContainer {
 
@@ -131,10 +134,137 @@ struct CodeMotionPassContainer {
     }
 
     /** ------------------------------------------------------------------------------------------------------------- *
+     * @brief mayAlias
+     *
+     * Whether an assignment to one Var may change the value of the other. Extracts name elements of an array: two of
+     * them, not necessarily the same object, name the same element unless their indices are different constants.
+     ** ------------------------------------------------------------------------------------------------------------- */
+    static bool mayAlias(const Var * const a, const Var * const b) {
+        if (a == b) {
+            return true;
+        }
+        if (isa<Extract>(a) && isa<Extract>(b)) {
+            const Extract * const e1 = cast<Extract>(a);
+            const Extract * const e2 = cast<Extract>(b);
+            if (e1->getArray() == e2->getArray()) {
+                return !(isa<Integer>(e1->getIndex()) && isa<Integer>(e2->getIndex()))
+                    || cast<Integer>(e1->getIndex())->value() == cast<Integer>(e2->getIndex())->value();
+            }
+        }
+        const Var * root1 = a;
+        while (isa<Extract>(root1)) {
+            root1 = cast<Extract>(root1)->getArray();
+        }
+        const Var * root2 = b;
+        while (isa<Extract>(root2)) {
+            root2 = cast<Extract>(root2)->getArray();
+        }
+        return root1 == root2;
+    }
+
+    /** ------------------------------------------------------------------------------------------------------------- *
+     * @brief getVarsRead
+     *
+     * Collect the Vars that may be assigned and whose values are read by the statement, or by any within its body.
+     ** ------------------------------------------------------------------------------------------------------------- */
+    static void getVarsRead(const Statement * const stmt, VarSet & reads) {
+        // (The first operand of an Assign is the Var that it writes.)
+        for (unsigned i = isa<Assign>(stmt) ? 1 : 0; i < stmt->getNumOperands(); ++i) {
+            if (const Var * const var = dyn_cast<Var>(stmt->getOperand(i))) {
+                if (!var->isReadOnly()) {
+                    reads.insert(var);
+                }
+            }
+        }
+        if (isa<Branch>(stmt)) {
+            for (const Statement * nested : *cast<Branch>(stmt)->getBody()) {
+                getVarsRead(nested, reads);
+            }
+        }
+    }
+
+    /** ------------------------------------------------------------------------------------------------------------- *
+     * @brief getVarsAssigned
+     *
+     * The Vars assigned in the body of the branch, at any depth. This pass never moves an Assign or a Branch to
+     * another scope, so each set is computed only once.
+     ** ------------------------------------------------------------------------------------------------------------- */
+    const VarSet & getVarsAssigned(const Branch * const br) {
+        const auto f = mAssigned.find(br);
+        if (f != mAssigned.end()) {
+            return f->second;
+        }
+        VarSet assigned;
+        for (const Statement * stmt : *br->getBody()) {
+            if (isa<Assign>(stmt)) {
+                assigned.insert(cast<Assign>(stmt)->getVariable());
+            } else if (isa<Branch>(stmt)) {
+                const VarSet & nested = getVarsAssigned(cast<Branch>(stmt));
+                assigned.insert(nested.begin(), nested.end());
+            }
+        }
+        return mAssigned.emplace(br, std::move(assigned)).first->second;
+    }
+
+    /** ------------------------------------------------------------------------------------------------------------- *
+     * @brief assignsAnyOf
+     *
+     * Whether the statement, or any within its body, assigns one of the given Vars. A statement that reads the Vars
+     * has another value if it is moved past this one.
+     ** ------------------------------------------------------------------------------------------------------------- */
+    bool assignsAnyOf(const Statement * const stmt, const VarSet & reads) {
+        auto isRead = [&](const Var * const assigned) {
+            return std::any_of(reads.begin(), reads.end(), [&](const Var * const var) {
+                return mayAlias(var, assigned);
+            });
+        };
+        if (LLVM_LIKELY(reads.empty())) {
+            return false;
+        }
+        if (isa<Assign>(stmt)) {
+            return isRead(cast<Assign>(stmt)->getVariable());
+        }
+        if (isa<Branch>(stmt)) {
+            const VarSet & assigned = getVarsAssigned(cast<Branch>(stmt));
+            return std::any_of(assigned.begin(), assigned.end(), isRead);
+        }
+        return false;
+    }
+
+    /** ------------------------------------------------------------------------------------------------------------- *
+     * @brief canMoveIntoScope
+     *
+     * Whether a statement of this block that reads the given Vars has the same value at the start of a nested scope:
+     * none of them may be assigned on the way there, nor anywhere within a loop on the way, since the statement would
+     * be evaluated again in each iteration.
+     ** ------------------------------------------------------------------------------------------------------------- */
+    bool canMoveIntoScope(const Statement * const stmt, const PabloBlock * const block, const PabloBlock * scope, const VarSet & reads) {
+        if (LLVM_LIKELY(reads.empty())) {
+            return true;
+        }
+        while (scope != block) {
+            const Branch * const br = scope->getBranch();
+            if (isa<While>(br) && assignsAnyOf(br, reads)) {
+                return false;
+            }
+            scope = br->getParent();
+            const Statement * prior = br->getPrevNode();
+            while (prior && prior != stmt) {
+                if (assignsAnyOf(prior, reads)) {
+                    return false;
+                }
+                prior = prior->getPrevNode();
+            }
+        }
+        return true;
+    }
+
+    /** ------------------------------------------------------------------------------------------------------------- *
      * @brief sinkIfAcceptableTarget
      *
      * Scan through this statement's users to see whether they're all in a nested scope. If not, check whether the
-     * statement can be moved past a branch statement within the same scope.
+     * statement can be moved past a branch statement within the same scope. In either case, the statement must not be
+     * moved past an assignment to a Var that it reads.
      ** ------------------------------------------------------------------------------------------------------------- */
     void sinkIfAcceptableTarget(Statement * const stmt, PabloBlock * const block) {
         assert (mScopes.empty() && mUsers.empty());
@@ -173,11 +303,13 @@ struct CodeMotionPassContainer {
 
                 getInScopeDominatorsOfAllUsers(expr, block);
             }
+            VarSet reads;
+            getVarsRead(stmt, reads);
             Branch * branch = nullptr;
             Statement * temp = stmt;
             for (;;) {
                 temp = temp->getNextNode();
-                if (temp == nullptr || mUsers.count(temp)) {
+                if (temp == nullptr || mUsers.count(temp) || assignsAnyOf(temp, reads)) {
                     if (branch) {
                         // we can move the statement past a branch within its current scope
                         stmt->insertAfter(branch);
@@ -199,7 +331,11 @@ struct CodeMotionPassContainer {
                     break;
                 } else if (temp == block) {
                     // we can move the statement into a nested scope
-                    stmt->insertBefore(scope->front());
+                    VarSet reads;
+                    getVarsRead(stmt, reads);
+                    if (LLVM_LIKELY(canMoveIntoScope(stmt, block, scope, reads))) {
+                        stmt->insertBefore(scope->front());
+                    }
                     break;
                 }
             }
@@ -389,6 +525,7 @@ private:
     UserSet         mUsers;
     LoopVariants    mVariants;
     LoopVariants    mTainted;
+    std::unordered_map<const Branch *, VarSet> mAssigned;
 };
 
 /** ------------------------------------------------------------------------------------------------------------- *

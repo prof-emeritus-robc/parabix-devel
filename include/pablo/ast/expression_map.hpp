@@ -2,12 +2,14 @@
 
 #include <pablo/ast/pabloAST.h>
 #include <pablo/ast/pablo_intrinsic.h>
+#include <pablo/ast/pe_var.h>
 #include <allocator/threadsafe_slaballocator.h>
 #include <llvm/ADT/ArrayRef.h>
 #include <type_traits>
 #include <boost/functional/hash.hpp>
 #include <unordered_map>
 #include <map>
+#include <vector>
 
 namespace pablo {
 
@@ -76,6 +78,34 @@ struct __contains_var_impl<0, Tuple> {
     }
 };
 
+// The Var that is assigned when var is: an Extract is an element of its array.
+inline const Var * __root_var(const Var * var) noexcept {
+    while (const Extract * const e = llvm::dyn_cast<Extract>(var)) {
+        var = e->getArray();
+    }
+    return var;
+}
+
+// Call f with the root Var of each Var (or Extract) among the operands that can be assigned.
+template <typename Functor, typename T>
+inline void __for_each_var(Functor &, const T &) noexcept { }
+
+template <typename Functor>
+inline void __for_each_var(Functor & f, PabloAST * const & expr) noexcept {
+    if (const Var * const var = llvm::dyn_cast<Var>(expr)) {
+        if (!var->isReadOnly()) {
+            f(__root_var(var));
+        }
+    }
+}
+
+template <typename Functor>
+inline void __for_each_var(Functor & f, const llvm::ArrayRef<PabloAST *> & A) noexcept {
+    for (PabloAST * const & a : A) {
+        __for_each_var(f, a);
+    }
+}
+
 } // end of anonymous namespace
 
 class ExpressionTable {
@@ -130,13 +160,35 @@ class ExpressionTable {
         }
 
         void clear() {
+            mKeysOfVar.clear();
             mMap.clear();
+        }
+
+        // Forget the expressions of this map (not of its predecessors) with the given root
+        // Var, or an element of it, as an operand.
+        void invalidate(const Var * const root) noexcept {
+            const auto f = mKeysOfVar.find(root);
+            if (f != mKeysOfVar.end()) {
+                for (const Key & key : f->second) {
+                    mMap.erase(key);
+                }
+                mKeysOfVar.erase(f);
+            }
         }
 
     private:
 
         void insert(Key && key, PabloAST * const object) noexcept {
             __make_byval_impl<std::tuple_size<Key>::value - 1, Key>::doit(key);
+            // (An Extract names an element, whatever its value, so it is not recorded.)
+            if (LLVM_LIKELY(std::get<0>(key) != TypeId::Extract)) {
+                auto record = [&](const Var * const root) {
+                    mKeysOfVar[root].push_back(key);
+                };
+                std::apply([&](const TypeId, const Args &... args) {
+                    (__for_each_var(record, args), ...);
+                }, key);
+            }
             mMap.insert(std::make_pair(std::move(key), object));
         }
 
@@ -170,6 +222,7 @@ class ExpressionTable {
     private:
         const Type * const mPredecessor;
         Map                mMap;
+        std::unordered_map<const Var *, std::vector<Key>> mKeysOfVar;
     };
 
     using UnaryT = FixedArgMap<PabloAST *>;
@@ -283,6 +336,22 @@ public:
             default:
                 return std::make_pair(stmt, true);
         }
+    }
+
+    // An expression with a Var as an operand has the value of the Var where it was written.
+    // Once the Var is assigned another, in this scope or in the body of a branch of it, the
+    // expression is not equal to a later one with the same operands and must not be reused.
+    //
+    // NOTE: only this table forgets them. Expressions of Vars are never taken from the table
+    // of an outer scope (see allow_recursion), but those of an Extract are: a nested scope
+    // should not assign an element of an array and then repeat an outer expression of it.
+    void invalidate(const Var * const var) noexcept {
+        const Var * const root = __root_var(var);
+        mUnary.invalidate(root);
+        mBinary.invalidate(root);
+        mTernary.invalidate(root);
+        mQuaternary.invalidate(root);
+        mIntrinsic.invalidate(root);
     }
 
     void clear() noexcept {

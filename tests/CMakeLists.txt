@@ -89,6 +89,13 @@ add_test(NAME local_carries_test
     WORKING_DIRECTORY ${CMAKE_CURRENT_SOURCE_DIR}
     COMMAND python3 ${CMAKE_CURRENT_SOURCE_DIR}/local_carries_test.py ${TEST_BIN_DIR}/local_carries)
 
+# Expressions of a Var written before and after an assignment to it, checked with a reference
+parabix_add_executable(NAME pablo_var_reuse SRC pablo_var_reuse.cpp
+                       DEPS pablo.compiler kernel.basis kernel.io kernel.pipeline toolchain)
+add_test(NAME pablo_var_reuse_test
+    WORKING_DIRECTORY ${CMAKE_CURRENT_SOURCE_DIR}
+    COMMAND python3 ${CMAKE_CURRENT_SOURCE_DIR}/pablo_var_reuse_test.py ${TEST_BIN_DIR}/pablo_var_reuse)
+
 # A finite-state scan (BlockPrefixMaps, BlockEntryScan) checked with a reference
 parabix_add_executable(NAME state_scan SRC state_scan.cpp
                        DEPS pablo.compiler kernel.basis kernel.io kernel.pipeline kernel.streamutils toolchain)

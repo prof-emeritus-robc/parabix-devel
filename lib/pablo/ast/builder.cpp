@@ -1043,6 +1043,14 @@ PabloAST * PabloBuilder::createIntrinsicCall(Intrinsic intrinsic, llvm::ArrayRef
     return cast<PabloAST>(mExprTable.findIntrinsicOrCall(functor, TypeId::IntrinsicCall, intrinsic, argv));
 }
 
-
+void PabloBuilder::invalidateAssigned(const PabloBlock * const body) {
+    for (const Statement * const stmt : *body) {
+        if (const Assign * const assign = dyn_cast<Assign>(stmt)) {
+            mExprTable.invalidate(assign->getVariable());
+        } else if (const Branch * const branch = dyn_cast<Branch>(stmt)) {
+            invalidateAssigned(branch->getBody());
+        }
+    }
+}
 
 }

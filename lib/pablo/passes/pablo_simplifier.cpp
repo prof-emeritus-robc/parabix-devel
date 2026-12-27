@@ -382,6 +382,12 @@ Statement * evaluateBranch(Branch * const br, ExpressionTable & expressions, Var
         reevaluateRedundancyElimination = true;
     }
 
+    // After the branch, an escaped Var stands for itself again, but with a new value: any
+    // expression of it recorded before the branch must not replace one after it.
+    for (const Var * const var : escaped) {
+        expressions.invalidate(var);
+    }
+
     // Check whether the cost of testing the condition and taking the branch with
     // 100% correct prediction rate exceeds the cost of the body itself
     if (LLVM_LIKELY(isa<If>(br)) && LLVM_UNLIKELY(isTrivial(br->getBody()))) {

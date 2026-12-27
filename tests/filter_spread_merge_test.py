@@ -132,10 +132,6 @@ with tempfile.TemporaryDirectory() as tmp:
             }
             for features in feature_sets:
                 for op, fw in [(op, 64) for op in expected] + ([('spread', 16), ('spread', 32)] if n == 3 else []):
-                    if op in ('bytes', 'pairs') and '-bmi2' in features and '-avx512vbmi2' in features:
-                        # (mvmd_compress of bytes uses PEXT where AVX-512 has no VBMI2: no CPU
-                        # has AVX512BW without BMI2)
-                        continue
                     configurations = [[]]
                     if op == 'bytes':
                         if n > 1:  # (the number of streams has no effect)
@@ -176,8 +172,6 @@ with tempfile.TemporaryDirectory() as tmp:
                 f.write(elements)
             expected_elements = b''.join(elements[i * size:(i + 1) * size] for i in range(SIZE) if bits[i])
             for features in feature_sets:
-                if width == 8 and '-bmi2' in features and '-avx512vbmi2' in features:  # (see above)
-                    continue
                 for mode in ([], ['--filter-by-mask=elements=packs'], ['--filter-by-mask=elements=compress'],
                              ['--filter-by-mask=elements=compress', '-segment-size=1'], ['--filter-by-mask=elements=table'],
                              ['--filter-by-mask=elements=table', '-segment-size=1', '--thread-num=4']):

@@ -1027,32 +1027,18 @@ Value * IDISA_AVX512F_Builder::mvmd_compress(unsigned fw, Value * a, Value * sel
                     0xFFFFFFFF00000000
                 };
 
-                // Step 2: Use PEXT instruction to select only the bixnum values for the bytes to be selected
-                Function * pextFunc = nullptr;
-                if (LLVM_LIKELY(fieldCount == 64)) {
-                    pextFunc = bmiPext(getModule(), 64);
-                } else {
-                    assert (fieldCount <= 32);
-                    pextFunc = bmiPext(getModule(), 32);
-                    if (LLVM_UNLIKELY(fieldCount < 32)) {
-                        mask = CreateZExt(mask, getInt32Ty());
-                    }
-                }
-
-                // Step 2: Use PEXT instruction to select only the bixnum values for the bytes to be selected
+                // Step 2: Use PEXT (or its equivalent without BMI2) to select only the bixnum values
+                // for the bytes to be selected
 
                 Value * permute_vec = nullptr;
                 const auto m = floor_log2(fieldCount);
-                FixedArray<Value *, 2> args;
-                args[1] = select_mask;
-
                 IntegerType * intTy = getIntNTy((fieldCount == 64) ? 64 : 32);
+                mask = CreateZExt(mask, intTy);
 
                 Type * vTy = fwVectorType(fw);
 
                 for (unsigned i = 0; i < m; ++i) {
-                    args[0] = ConstantInt::get(intTy, indices[i]);
-                    Value * const expanded = CreateCall(pextFunc->getFunctionType(), pextFunc, args);
+                    Value * const expanded = CreatePextract(ConstantInt::get(intTy, indices[i]), mask);
                     Value * byteExpanded = esimd_bitspread(AVX512_width, fw, expanded);
                     if (i == 0) {
                         permute_vec = byteExpanded;

@@ -3,12 +3,12 @@
  *  SPDX-License-Identifier: OSL-3.0
  */
 
-#include <kernel/streamutils/deletion.h>                      // for DeletionKernel
+#include <kernel/streamutils/filterbymask.h>                      // for DeletionKernel
 #include <kernel/io/source_kernel.h>
 #include <kernel/basis/p2s_kernel.h>
 #include <kernel/basis/s2p_kernel.h>                    // for S2PKernel
 #include <kernel/io/stdout_kernel.h>                 // for StdOutKernel_
-#include <kernel/streamutils/pdep_kernel.h>
+#include <kernel/streamutils/spreadbymask.h>
 #include <llvm/IR/Function.h>                      // for Function, Function...
 #include <llvm/IR/Module.h>                        // for Module
 #include <llvm/Support/CommandLine.h>              // for ParseCommandLineOp...

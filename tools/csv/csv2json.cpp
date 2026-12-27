@@ -4,7 +4,9 @@
  */
 
 
+#include <algorithm>
 #include <cstdio>
+#include <map>
 #include <vector>
 #include <csv/csv_cmdline.h>
 #include <csv/csv_parser.h>
@@ -16,8 +18,8 @@
 #include <llvm/IR/Module.h>
 #include <kernel/core/kernel_builder.h>
 #include <kernel/pipeline/program_builder.h>
-#include <kernel/streamutils/deletion.h>
-#include <kernel/streamutils/pdep_kernel.h>
+#include <kernel/streamutils/filterbymask.h>
+#include <kernel/streamutils/spreadbymask.h>
 #include <kernel/streamutils/run_index.h>
 #include <kernel/streamutils/sentinel.h>
 #include <kernel/streamutils/stream_select.h>
@@ -42,6 +44,7 @@
 #include <re/unicode/regex_passes.h>
 #include <grep/grep_engine.h>
 #include <grep/grep_kernel.h>
+#include <set>
 #include <string>
 #include <toolchain/toolchain.h>
 #include <toolchain/toolio.h>
@@ -53,6 +56,7 @@
 #include <util/papi_helper.hpp>
 #endif
 #include <util/bit_math.h>
+#include <util/utf_convert.h>
 
 using util::ceil_log2;
 
@@ -66,7 +70,50 @@ using namespace pablo;
 
 static cl::opt<bool> TestDynamicRepeatingFile("dyn", cl::desc("Test Dynamic Repeating StreamSet"), cl::init(true), cl::cat(csv::CSV_Options), cl::Hidden);
 
+static codegen::OptionCategory csv2jsonOptions("csv2json Options", "These options control the JSON output.");
+static cl::opt<unsigned> FieldNameMaxLength("field-name-max-length",
+    cl::desc("Maximum length in characters of JSON field names (default 15): longer names are truncated, and repeated names end in digits"),
+    cl::init(15), cl::cat(csv2jsonOptions));
+
 typedef void (*CSVFunctionType)(uint32_t useMMap, uint32_t fd, uint32_t outputFD);
+
+//  The JSON field names for the given headers: distinct names of at most
+//  maxLength (Unicode) characters.  A longer header is truncated.  A name equal
+//  to another field's is followed by the first of the numbers 1, 2, 3, ... that
+//  makes it distinct, which replaces its final character or characters if there
+//  is no room for it within maxLength.  The first of the fields with a given
+//  header of at most maxLength characters always keeps it, even if a truncated
+//  header before it has the same characters.
+static std::vector<std::string> JSONfieldNames(const std::vector<std::string> & headers, const size_t maxLength) {
+    std::vector<std::u32string> names;
+    std::vector<bool> settled;
+    std::set<std::u32string> used;
+    for (const std::string & header : headers) {
+        std::u32string name = util::utf8ToUTF32(header);
+        const bool fits = name.size() <= maxLength;
+        if (!fits) name.resize(maxLength);
+        settled.push_back(fits && used.insert(name).second);
+        names.push_back(std::move(name));
+    }
+    std::map<std::u32string, unsigned> lastNumber;
+    std::vector<std::string> fieldNames;
+    for (size_t i = 0; i < names.size(); i++) {
+        std::u32string name = names[i];
+        if (!settled[i] && !used.insert(name).second) {
+            unsigned & number = lastNumber[names[i]];
+            do {
+                const std::string digits = std::to_string(++number);
+                if (digits.size() > maxLength) {
+                    report_fatal_error("--field-name-max-length is too small for distinct field names");
+                }
+                name = names[i].substr(0, std::min(names[i].size(), maxLength - digits.size()));
+                name.append(digits.begin(), digits.end());
+            } while (!used.insert(name).second);
+        }
+        fieldNames.push_back(util::utf32ToUTF8(name));
+    }
+    return fieldNames;
+}
 
 //  A field name as a JSON string: '"' and '\\' escaped, and the control
 //  characters (a quoted CSV header may contain line ends) as escapes.
@@ -372,30 +419,8 @@ protected:
     }
 };
 
-//  The input extended by one position, a line feed (sentinel marks it), so
-//  that the final record ends with a line end even if the input does not.
-class AddFinalLF : public PabloKernel {
-public:
-    AddFinalLF(LLVMTypeSystemInterface & ts, StreamSet * basis, StreamSet * extended, StreamSet * sentinel)
-        : PabloKernel(ts, "AddFinalLF",
-                      {Binding{"basis", basis}},
-                      {Binding{"extended", extended, FixedRate(), Add1()},
-                       Binding{"sentinel", sentinel, FixedRate(), Add1()}}) {}
-protected:
-    void generatePabloMethod() override {
-        PabloBuilder pb(getEntryScope());
-        PabloAST * atEOF = pb.createAtEOF(pb.createAdvance(pb.createOnes(), 1));
-        std::vector<PabloAST *> basis = getInputStreamSet("basis");
-        //  LF is 0x0A: bits 1 and 3.
-        basis[1] = pb.createOr(basis[1], atEOF);
-        basis[3] = pb.createOr(basis[3], atEOF);
-        writeOutputStreamSet("extended", basis);
-        writeOutputStreamSet("sentinel", std::vector<PabloAST *>{atEOF});
-    }
-};
-
 //  The line feeds of blank lines (outside quotes): those at the start of the
-//  data or after a line feed or a CRLF.  The sentinel line feed (AddFinalLF)
+//  data or after a line feed or a CRLF.  The sentinel line feed (AddFinalLineFeed)
 //  is one if the input ends with a line feed.
 class BlankLines : public PabloKernel {
 public:
@@ -539,7 +564,7 @@ CSVFunctionType generatePipeline(CPUDriver & driver, const std::vector<std::stri
     //  A final line feed, deleted below (toKeep) if the input has one.
     StreamSet * BasisBits = P.CreateStreamSet(8);
     StreamSet * sentinel = P.CreateStreamSet(1);
-    P.CreateKernelCall<AddFinalLF>(WellFormedBasis, BasisBits, sentinel);
+    csv::AddFinalLineFeed(P, WellFormedBasis, BasisBits, sentinel);
     SHOW_BIXNUM(BasisBits);
 
     csv::CSV_Parser parser(P, csv::QuoteChar, csv::FieldDelimiter);
@@ -563,6 +588,7 @@ CSVFunctionType generatePipeline(CPUDriver & driver, const std::vector<std::stri
     //  of the original quotes and delimiters: the delimiters within the quotes
     //  of a malformed field remain data when its quotes are deleted.
     StreamSet * syntaxMarks = nullptr;
+    StreamSet * unfilteredMarks = nullptr;
     {
         StreamSet * translatedBasis = P.CreateStreamSet(8);
         StreamSet * allSyntaxMarks = P.CreateStreamSet(2);
@@ -573,16 +599,14 @@ CSVFunctionType generatePipeline(CPUDriver & driver, const std::vector<std::stri
         BasisBits = translatedBasis;
         toKeep = keepMask;
         syntaxMarks = P.CreateStreamSet(2);
-        FilterByMask(P, toKeep, allSyntaxMarks, syntaxMarks);
+        unfilteredMarks = allSyntaxMarks;
     }
     //  The malformed fields are strings (a field such as "1"2 is not a number).
     StreamSet * malformedKept = P.CreateStreamSet(1);
     P.CreateKernelCall<FirstKeptPositions>(parser.getMalformedStarts(), toKeep, malformedKept);
     StreamSet * malformedStarts = P.CreateStreamSet(1);
-    FilterByMask(P, toKeep, malformedKept, malformedStarts);
-
     StreamSet * filteredBasis = P.CreateStreamSet(8);
-    FilterByMask(P, toKeep, BasisBits, filteredBasis);
+    FilterByMask(P, toKeep, {unfilteredMarks, malformedKept, BasisBits}, {syntaxMarks, malformedStarts, filteredBasis});
     SHOW_BIXNUM(filteredBasis);
 
     BasisBits = filteredBasis;
@@ -696,9 +720,12 @@ CSVFunctionType generatePipeline(CPUDriver & driver, const std::vector<std::stri
 
 int main(int argc, char *argv[]) {
     llvm_shutdown_obj shutdown;
-    csv::InitializeCommandLineInterface(argc, argv, /*columnSelection=*/false, /*inputErrors=*/true);
+    csv::InitializeCommandLineInterface(argc, argv, /*columnSelection=*/false, /*inputErrors=*/true, &csv2jsonOptions);
     if (kernel::CheckInputRequested()) {
         return kernel::CheckInput(csv::inputFile);
+    }
+    if (FieldNameMaxLength == 0) {
+        report_fatal_error("--field-name-max-length must be at least 1");
     }
 
     //  The input is read twice (its first line for the headers), so the
@@ -718,7 +745,7 @@ int main(int argc, char *argv[]) {
         return aborted ? kernel::InputErrorsExitCode : csv::SuccessExitCode;
     }
 
-    const auto templateStrs = JSONfieldPrefixes(headers);
+    const auto templateStrs = JSONfieldPrefixes(JSONfieldNames(headers, FieldNameMaxLength));
     std::string templatePrologue = "[\n";
     //  A CPU driver is capable of compiling and running Parabix programs on the CPU.
     CPUDriver driver("csv_function");

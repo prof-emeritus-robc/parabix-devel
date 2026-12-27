@@ -12,7 +12,7 @@
 #include <kernel/io/stdout_kernel.h>
 #include <kernel/pipeline/driver/cpudriver.h>
 #include <kernel/pipeline/program_builder.h>
-#include <kernel/streamutils/deletion.h>
+#include <kernel/streamutils/filterbymask.h>
 #include <llvm/Support/raw_ostream.h>
 #include <toolchain/toolchain.h>
 #include <sys/stat.h>

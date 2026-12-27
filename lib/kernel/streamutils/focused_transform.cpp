@@ -6,8 +6,8 @@
 #include <toolchain/option_category.h>
 #include <kernel/streamutils/focused_transform.h>
 #include <kernel/pipeline/pipeline_builder.h>
-#include <kernel/streamutils/deletion.h>
-#include <kernel/streamutils/pdep_kernel.h>
+#include <kernel/streamutils/filterbymask.h>
+#include <kernel/streamutils/spreadbymask.h>
 #include <kernel/streamutils/run_replace.h>
 #include <kernel/basis/s2p_kernel.h>
 #include <kernel/basis/p2s_kernel.h>

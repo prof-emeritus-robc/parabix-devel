@@ -25,7 +25,7 @@
 #include <kernel/pipeline/driver/cpudriver.h>
 #include <kernel/pipeline/program_builder.h>
 #include <kernel/re/regexp_engine.h>
-#include <kernel/streamutils/pdep_kernel.h>
+#include <kernel/streamutils/spreadbymask.h>
 #include <kernel/util/linebreak_kernel.h>
 #include <re/parse/parser.h>
 #include <re/parse/replacement_parser.h>

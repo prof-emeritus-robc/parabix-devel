@@ -114,7 +114,8 @@ Options` (the planning switches of `doc/xlit.md`).
 |---|---|---|
 | `icgrep` | Input, Output | Regular Expression, File Selection, Input and Output, Input Error |
 | `wcount` | `wcount Options` | File Selection, Input and Output |
-| `csv2json`, `cutcsv` | (positional only) | CSV Processing, Input and Output, Input Error |
+| `csv2json` | `csv2json Options` | CSV Processing, Input and Output, Input Error |
+| `cutcsv` | (positional only) | CSV Processing, Input and Output, Input Error |
 | `grepcsv` | (positional only) | CSV Processing, Input and Output |
 | `xlit` | Transform; Transform Diagnostic, Transform Strategy (developer) | Input and Output, Input Error |
 | `nfc`, `nfd`, `nfkd` | `nfc Options`; Implementation, Decomposition Mode (developer) | Input and Output, Input Error |

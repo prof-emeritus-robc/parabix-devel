@@ -34,6 +34,15 @@ def masks():
     while len(sparse) < SIZE:
         sparse += [True] * rng.choice((1, 63, 64, 127, 128, 512, 1000)) + [False] * rng.choice((512, 1500, 2048, 5000))
     yield 'sparse', sparse[:SIZE - 1] + [True]
+    # (1 to 3 runs of 1s in each 64-bit field, some at its ends; blocks of all 0s or all 1s between)
+    few = []
+    while len(few) < SIZE:
+        limit = rng.choice((1, 2, 2, 3))
+        for _ in range(rng.choice((4, 8, 16))):
+            cuts = sorted(rng.sample(range(0, 65), 2 * rng.randint(1, limit)))
+            few += [sum(c <= i for c in cuts) % 2 == 1 for i in range(64)]
+        few += [rng.random() < 0.5] * rng.choice((0, 512, 1024))
+    yield 'few runs', few[:SIZE - 1] + [True]
     yield 'all', [True] * SIZE
     yield 'none', [False] * SIZE
 
@@ -57,6 +66,36 @@ if 'avx512bw' in host_features() and platform.machine() == 'x86_64':
     # and 256-bit blocks
     feature_sets += [['--BlockSize=256'], ['-bmi2'], cannonlake, cannonlake + ['-bmi2'], skylake, skylake + ['-bmi2']]
 
+# FilterByMask of bit streams with settings that it does not choose
+general = '--filter-by-mask=shift-copy=0,run-copy=0'
+filter_modes = [
+    [general + ',join=vector'],
+    [general + ',join=words'],
+    [general + ',join=words', '-segment-size=1', '--thread-num=4'],
+    [general, '-segment-size=1'],
+    ['--filter-by-mask=join=vector'],
+    ['--filter-by-mask=run-copy=6,recheck=3,shift-parts=0,window=512'],
+    ['--filter-by-mask=run-copy=6,recheck=1,shift-parts=0,window=4096'],
+    ['--filter-by-mask=run-copy=8,recheck=3,shift-parts=512'],
+    ['--filter-by-mask=shift-copy=0,run-copy=1000,shift-parts=0'],
+    ['--filter-by-mask=run-copy=1000,shift-parts=1,window=4096'],
+    ['--filter-by-mask=run-copy=1000,shift-parts=1024,parallel=1', '--thread-num=4', '-segment-size=4096'],
+    ['--filter-by-mask=parallel=1', '--thread-num=4', '-segment-size=1'],
+    ['--filter-by-mask=parallel=1', '--thread-num=4', '-segment-size=4096'],
+    ['--filter-by-mask=parallel=1,run-copy=6', '--thread-num=4', '-segment-size=4096'],
+]
+
+# The modes of SpreadByMask of bit streams (some are not used by default)
+spread_modes = [
+    ['--spread-mode=separate'],
+    ['--spread-mode=vector', '--spread-max-runs=0'],
+    ['--spread-mode=vector', '--spread-max-runs=0', '--spread-block-modes=0'],
+    ['--spread-mode=vector', '--spread-max-runs=2', '-segment-size=1'],
+    ['--spread-mode=vector', '--spread-max-runs=2', '--thread-num=4', '-segment-size=4096'],
+    ['--spread-mode=words', '--thread-num=4', '-segment-size=4096'],
+    ['--spread-mode=words', '--spread-block-modes=0', '-segment-size=1'],
+]
+
 failures = 0
 runs = 0
 with tempfile.TemporaryDirectory() as tmp:
@@ -67,27 +106,56 @@ with tempfile.TemporaryDirectory() as tmp:
     for name, bits in masks():
         mask_file = os.path.join(tmp, 'mask')
         with open(mask_file, 'wb') as f:
-            f.write(bytes(rng.randrange(128) * 2 + b for b in bits))
-        for n in (1, 3, 8, 16):
+            mask_bytes = bytes(rng.randrange(128) * 2 + b for b in bits)
+            f.write(mask_bytes)
+        for n in (1, 3, 8, 21):
             low = data if n >= 8 else bytes(c & ((1 << n) - 1) for c in data)
             ones = [i for i in range(SIZE) if bits[i]]
             shifted = bytearray(SIZE)
             for to, source in zip(ones, ones[1:]):
                 shifted[to] = low[source]
+            # items: d (low) where marked, with 0xA5, the mask byte (rotated) or d itself elsewhere,
+            # and the streams of d in reverse order (0 elsewhere)
+            width = (1 << min(n, 8)) - 1
+            items = bytearray(SIZE)
+            for i, (d, m) in enumerate(zip(data, mask_bytes)):
+                streams = d | m << 8 | (d & 31) << 16  # stream k is bit k
+                reverse = int(format(streams & ((1 << n) - 1), '0%db' % n)[::-1], 2)
+                items[i] = width & (d ^ d ^ d ^ reverse if bits[i] else 0xA5 ^ (m >> 1 | (m & 1) << 7) ^ d)
             expected = {
+                'items': bytes(items),
                 'shiftback': bytes(shifted),
                 'filter': bytes(c for c, b in zip(low, bits) if b),
+                'fields': bytes(c for c, b in zip(low, bits) if b),
+                'bytes': bytes(c for c, b in zip(data, bits) if b),
+                'sets': bytes(c for c, b in zip(low, bits) if b),
+                'pairs': bytes(c for c, b in zip(low, bits) if b),
                 'spread': bytes(c if b else 0 for c, b in zip(low, bits)),
                 'merge': low,
             }
             for features in feature_sets:
                 for op, fw in [(op, 64) for op in expected] + ([('spread', 16), ('spread', 32)] if n == 3 else []):
-                    configurations = [('block', []), ('none', [])] if op == 'filter' else [('block', [])]
-                    if op == 'filter' and name in ('runs', 'sparse'):
-                        configurations.append(('block', ['-segment-size=1']))  # (pending data between segments)
-                    for fused, segment in configurations:
-                        cmd = [program, op, data_file, mask_file, '-n=%d' % n, '--filter-by-mask-fused=' + fused,
-                               '-fw=%d' % fw, '--enable-object-cache=0'] + segment
+                    configurations = [[]]
+                    if op == 'bytes':
+                        if n > 1:  # (the number of streams has no effect)
+                            continue
+                    if op in ('filter', 'fields') and name in ('runs', 'sparse'):
+                        configurations.append(['-segment-size=1'])  # (pending data between segments)
+                    if op == 'items' and features == []:
+                        configurations += [['-segment-size=1'], ['--thread-num=4', '-segment-size=4096'],
+                                           ['-DisableInOutAttributes'], ['--separated-merge-by-mask']]
+                        if len(feature_sets) > 1:
+                            configurations.append(['--BlockSize=256', '--cpu-features=-avx512f,-bmi2'])
+                    if op == 'spread' and fw == 64 and n in (1, 21) and features in ([], ['--BlockSize=256'], ['-bmi2']):
+                        # (words need PDEP)
+                        pdep = '-bmi2' not in features and platform.machine() == 'x86_64'
+                        configurations += [mode for mode in spread_modes if pdep or '--spread-mode=words' not in mode]
+                    if op == 'items' and n == 8 and features == []:
+                        configurations += spread_modes[:2]
+                    if op == 'filter' and n in (1, 21) and features in ([], ['--BlockSize=256'], ['-bmi2']):
+                        configurations += filter_modes
+                    for segment in configurations:
+                        cmd = [program, op, data_file, mask_file, '-n=%d' % n, '-fw=%d' % fw, '--enable-object-cache=0'] + segment
                         if features and features[0].startswith('--'):
                             cmd += features
                         elif features:
@@ -101,5 +169,31 @@ with tempfile.TemporaryDirectory() as tmp:
                             failures += 1
                             print('FAIL (exit %d): mask %s: %s' % (r.returncode, name, ' '.join(cmd)))
                             print(r.stderr.decode(errors='replace')[:500])
+        # One stream of bytes or wider elements, one for each position.
+        for width in (8, 16, 32, 64):
+            size = width // 8
+            elements_file = os.path.join(tmp, 'elements')
+            elements = data[:SIZE * size] if size == 1 else bytes(rng.randrange(256) for _ in range(SIZE * size))
+            with open(elements_file, 'wb') as f:
+                f.write(elements)
+            expected_elements = b''.join(elements[i * size:(i + 1) * size] for i in range(SIZE) if bits[i])
+            for features in feature_sets:
+                for mode in ([], ['--filter-by-mask=elements=packs'], ['--filter-by-mask=elements=compress'],
+                             ['--filter-by-mask=elements=compress', '-segment-size=1'], ['--filter-by-mask=elements=table'],
+                             ['--filter-by-mask=elements=table', '-segment-size=1', '--thread-num=4']):
+                    cmd = [program, 'bytes', elements_file, mask_file, '-width=%d' % width, '--enable-object-cache=0'] + mode
+                    if features and features[0].startswith('--'):
+                        cmd += features
+                    elif features:
+                        cmd.append('--cpu-features=' + ','.join(features))
+                    case = testcase.case_id('filter_spread_merge', ['bytes'] + cmd[4:], name)
+                    if not testcase.selected(case):
+                        continue
+                    r = testcase.run(case, cmd, stdout=subprocess.PIPE, stderr=subprocess.PIPE)
+                    runs += 1
+                    if r.returncode != 0 or r.stdout != expected_elements:
+                        failures += 1
+                        print('FAIL (exit %d): mask %s: %s' % (r.returncode, name, ' '.join(cmd)))
+                        print(r.stderr.decode(errors='replace')[:500])
 print('%d runs, %d failures%s' % (runs, failures, testcase.left_out()))
 sys.exit(1 if failures else 0)

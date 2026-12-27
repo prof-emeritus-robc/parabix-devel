@@ -2,8 +2,8 @@
 
 What each case of a test driver covers, where a case is one run of a tool, not one ctest
 test.  The plan this is the first step of, and its reasons, are in
-[working/coverage-test-pruning.md](working/coverage-test-pruning.md).  Nothing here
-changes which cases run.
+[working/coverage-test-pruning.md](working/coverage-test-pruning.md).  Measuring doesn't
+change which cases run; the core tier (below) is chosen from what it finds.
 
 ## Measuring
 
@@ -90,7 +90,8 @@ runs everything on linux-x64 and linux-arm64 in turn, and the core tier in its o
 All platforms run everything before a release (`release.yml`), and in a run by hand
 (`gh workflow run ci.yml -f tier=all`).  When one of these finds one, the case that did gets
 a pin in its driver, with the reason, and is run in the core tier from then on (`pin`,
-`QA/testcase.py`).
+`QA/testcase.py`).  Whole tests are pinned in `PINNED_TESTS` of `QA/coverage_select.py`: those that
+check errors, those of the pipeline compiler and those of the CSV tools.
 
 To choose the tier again, run the tests in a `PARABIX_COVERAGE` build with a
 `$PARABIX_COVERAGE_DIR` for each driver, and `QA/coverage_tests.py` for the tests whose

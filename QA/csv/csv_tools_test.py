@@ -72,7 +72,7 @@ CASES = [
     ('cut --headers-from-file with quoted name', 'cutcsv',
      ['--headers={dir}/hdr.txt', '--headers-from-file', '--columns="a, b"'],
      {'two.csv': '1,2\n', 'hdr.txt': '"a, b",c\n'}, '1\n'),
-    ('json names escaped', 'csv2json', [], {'q.csv': QUOTED_HEADERS},
+    ('json names escaped', 'csv2json', ['--field-name-max-length=40'], {'q.csv': QUOTED_HEADERS},
      '[\n{"Id":1,"Last, First":"Smith, Ann","Say \\"hi\\"":"yes","Two\\nLines":"x","  pad  ":"p",'
      '"A very long column name over 24 bytes":"long1"},\n'
      '{"Id":2,"Last, First":"Jones, Bob","Say \\"hi\\"":"no","Two\\nLines":"y","  pad  ":"q",'
@@ -115,6 +115,33 @@ CASES = [
      {'m.csv': MULTIBYTE + '«d→e« f→«1«2\n'},
      '[\n{"a":"p","b":1},\n{"a":"x","b":"y"},\n{"a":"d→e f","b":"12"}]\n'),
 
+    # csv2json: --field-name-max-length, and distinct field names.
+    ('json names truncated to 15 characters by default', 'csv2json', [],
+     {'n.csv': 'exactly15 chars,sixteen chars ab,A very long column name\n1,2,3\n'},
+     '[\n{"exactly15 chars":1,"sixteen chars a":2,"A very long col":3}]\n'),
+    ('json truncated names made distinct', 'csv2json', ['--field-name-max-length=6'],
+     {'n.csv': 'Region East,Region West,Region North\n1,2,3\n4,5,6\n'},
+     '[\n{"Region":1,"Regio1":2,"Regio2":3},\n{"Region":4,"Regio1":5,"Regio2":6}]\n'),
+    ('json short names kept, digits already in use skipped', 'csv2json', ['--field-name-max-length=4'],
+     {'n.csv': 'abcde,abcdf,abc1,abcd\n1,2,3,4\n'}, '[\n{"abc2":1,"abc3":2,"abc1":3,"abcd":4}]\n'),
+    ('json more than nine truncated names', 'csv2json', ['--field-name-max-length=4'],
+     {'n.csv': ','.join('name%c' % c for c in range(97, 109)) + '\n' + ','.join('1' * 12) + '\n'},
+     '[\n{' + ','.join('"%s":1' % n for n in ['name'] + ['nam%d' % i for i in range(1, 10)] + ['na10', 'na11'])
+     + '}]\n'),
+    ('json repeated and empty names', 'csv2json', [], {'n.csv': 'year,year,,,a,a\n1,2,3,4,5,6\n'},
+     '[\n{"year":1,"year1":2,"":3,"1":4,"a":5,"a1":6}]\n'),
+    ('json repeated names: digits appended up to the length, then replacing', 'csv2json',
+     ['--field-name-max-length=4'], {'n.csv': ','.join(['abc'] * 11 + ['abc1']) + '\n' + ','.join('1' * 12) + '\n'},
+     '[\n{' + ','.join('"%s":1' % n for n in ['abc'] + ['abc%d' % i for i in range(2, 10)]
+                       + ['ab10', 'ab11', 'abc1']) + '}]\n'),
+    ('json name length in characters, before escaping', 'csv2json', ['--field-name-max-length=3'],
+     {'n.csv': 'été long,日本語名,"""""""q"\n1,2,3\n'}, '[\n{"été":1,"日本語":2,"\\"\\"\\"":3}]\n'),
+    ('json --headers names truncated', 'csv2json', ['--headers=abcd,abce', '--field-name-max-length=3'],
+     {'n.csv': '1,2\n'}, '[\n{"abc":1,"ab1":2}]\n'),
+    ('json --field-name-max-length=0', 'csv2json', ['--field-name-max-length=0'], {'a.csv': ADDRESSES}, None),
+    ('json too many names for the length', 'csv2json', ['--field-name-max-length=1'],
+     {'n.csv': ','.join('a%d' % i for i in range(11)) + '\n' + ','.join('1' * 11) + '\n'}, None),
+
     # grepcsv: the search regions skip the quotes and the spaces outside them.
     ('grep -x quoted field with outer spaces', 'grepcsv', ['-x', '--columns=a', '--regex=x, y'],
      {'s.csv': OUTER_SPACES}, '  "x, y" , plain ,"q"  \n'),
@@ -125,6 +152,18 @@ CASES = [
     ('grep -x unquoted field keeps its spaces', 'grepcsv', ['-x', '--regex=plain'], {'s.csv': OUTER_SPACES}, ''),
     ('grep -x outer spaces, multibyte delimiter and quote', 'grepcsv',
      ['-x', '-d', '→', '-q', '«', '--columns=b', '--regex=y'], {'m.csv': MULTIBYTE}, '«x« → «y« \n'),
+    # A last record without a line end, written as it is in the input.
+    ('grep last record without a line end', 'grepcsv', ['--keep-header', '--columns=2', '--regex=x'],
+     {'u.csv': 'id,t\n1,ab\n2,xabc'}, 'id,t\n2,xabc'),
+    ('grep last record without a line end, no match', 'grepcsv', ['--regex=ab'], {'u.csv': 'id,t\n1,ab\n2,x'}, '1,ab\n'),
+    ('grep -x last record without a line end: quotes, outer spaces', 'grepcsv', ['-x', '--columns=2', '--regex=x, y'],
+     {'u.csv': 'a,b\n1,z\n2, "x, y" '}, '2, "x, y" '),
+    ('grep last record without a line end, multibyte', 'grepcsv',
+     ['-x', '-d', '→', '-q', '«', '--columns=b', '--regex=é'], {'u.csv': 'a→b\n1→«é«'}, '1→«é«'),
+    ('grep last record ending with CR', 'grepcsv', ['-x', '--columns=2', '--regex=x'], {'u.csv': 'a,b\r\n1,x\r'}, '1,x\r'),
+    ('grep header without a line end', 'grepcsv', ['--keep-header', '--regex=a'], {'u.csv': 'a,b'}, 'a,b'),
+    ('grep empty match, nothing after the final line feed', 'grepcsv', ['--columns=1', '--regex=^$'],
+     {'u.csv': 'a,b\n,x\n1,y\n'}, ',x\n'),
     ('grep -x after an unselected quoted field', 'grepcsv', ['-x', '--columns=b', '--regex=x'],
      {'s.csv': 'a,b\n"q",x\n"x",y\n'}, '"q",x\n'),
 ]

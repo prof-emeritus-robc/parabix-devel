@@ -58,6 +58,8 @@ parabix_add_executable(NAME test_host_cpus SRC test_host_cpus.cpp DEPS toolchain
 add_test(NAME test_host_cpus WORKING_DIRECTORY ${TEST_BIN_DIR} COMMAND ./test_host_cpus)
 # A family call whose output is unread (its kernel is removed from the pipeline).
 parabix_add_kernel_test(unread_family_call kernel.streamutils)
+# A zero-extended input at a popcount rate that runs out before the 1 bits of its mask.
+parabix_add_kernel_test(test_zero_extended_popcount kernel.streamutils)
 
 # ProvisionalLookAheadStride: compare provisional and normal processing of a lookahead chain with a reference
 parabix_add_executable(NAME provisional_lookahead SRC provisional_lookahead.cpp
@@ -86,6 +88,13 @@ parabix_add_executable(NAME local_carries SRC local_carries.cpp
 add_test(NAME local_carries_test
     WORKING_DIRECTORY ${CMAKE_CURRENT_SOURCE_DIR}
     COMMAND python3 ${CMAKE_CURRENT_SOURCE_DIR}/local_carries_test.py ${TEST_BIN_DIR}/local_carries)
+
+# Expressions of a Var written before and after an assignment to it, checked with a reference
+parabix_add_executable(NAME pablo_var_reuse SRC pablo_var_reuse.cpp
+                       DEPS pablo.compiler kernel.basis kernel.io kernel.pipeline toolchain)
+add_test(NAME pablo_var_reuse_test
+    WORKING_DIRECTORY ${CMAKE_CURRENT_SOURCE_DIR}
+    COMMAND python3 ${CMAKE_CURRENT_SOURCE_DIR}/pablo_var_reuse_test.py ${TEST_BIN_DIR}/pablo_var_reuse)
 
 # A finite-state scan (BlockPrefixMaps, BlockEntryScan) checked with a reference
 parabix_add_executable(NAME state_scan SRC state_scan.cpp
@@ -146,7 +155,7 @@ add_test(NAME re_replacement_test
 # UnicodeSet insertions and set operations against a bit-vector reference (no pipeline compiled)
 parabix_add_executable(NAME unicode_set SRC unicode_set.cpp
                        DEPS unicode.core)
-add_test(NAME unicode_set_test
+add_test(NAME unicode_set_operations_test
     WORKING_DIRECTORY ${TEST_BIN_DIR}
     COMMAND ./unicode_set)
 

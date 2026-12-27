@@ -9,8 +9,8 @@
 #include <kernel/core/kernel_builder.h>
 #include <kernel/scan/span_replace.h>
 #include <kernel/pipeline/pipeline_builder.h>
-#include <kernel/streamutils/deletion.h>
-#include <kernel/streamutils/pdep_kernel.h>
+#include <kernel/streamutils/filterbymask.h>
+#include <kernel/streamutils/spreadbymask.h>
 #include <kernel/streamutils/stream_select.h>
 #include <kernel/streamutils/until_n.h>
 #include <kernel/unicode/utf8_support.h>
@@ -145,9 +145,8 @@ void WellFormedUTF8(PipelineBuilder & P, StreamSet * Basis, StreamSet * Result, 
         return;
     }
     StreamSet * const Kept = P.CreateStreamSet(8);
-    FilterByMask(P, Keep, Repaired, Kept);
     StreamSet * const KeptInserts = P.CreateStreamSet(2);
-    FilterByMask(P, Keep, Inserts, KeptInserts);
+    FilterByMask(P, Keep, {Repaired, Inserts}, {Kept, KeptInserts});
     StreamSet * const SpreadMask = P.CreateStreamSet(1);
     InsertionSpreadMask(P, KeptInserts, SpreadMask, InsertPosition::After);
     StreamSet * const Spread = P.CreateStreamSet(8);

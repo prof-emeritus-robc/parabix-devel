@@ -45,6 +45,15 @@ Shared options shown by `--help`: Input and Output Options, Execution Options, O
 USAGE: csv2json [options] <input file>
 ```
 
+### csv2json Options
+
+These options control the JSON output.
+
+```text
+  --field-name-max-length=<uint> - Maximum length in characters of JSON field names (default 15):
+                                   longer names are truncated, and repeated names end in digits
+```
+
 Shared options shown by `--help`: CSV Processing Options, Input and Output Options, Input Error Options, Execution Options, Object Cache Options.
 
 ## `cutcsv`
@@ -1691,22 +1700,19 @@ These options control the compilation of character classes to bit stream logic.
 These options choose among implementations of the stream utility kernels.
 
 ```text
-  --ElemFilter                     - Use ElemFilter in place of byte filter by mask
   --ElemSpread                     - Use ElemSpreadKernel in place of byte spread by mask
-  --filter-by-mask-fused=<value>   - FilterByMask of bit streams by one kernel (FilterByMaskFused)
-                                     or by FieldCompressKernel and StreamCompressKernel (default:
-                                     block)
-    =none                          -   FieldCompressKernel and StreamCompressKernel
-    =stride                        -   FilterByMaskFused: every block of a stride not copied is extracted
-    =block                         -   FilterByMaskFused, checkEachBlock: a block is extracted only where its mask deletes
+  --filter-by-mask=<setting=value,...> - Settings of FilterByMask in place of those that it chooses,
+                                         for tests and measurements (doc/filter-by-mask.md). Bit
+                                         streams: shift-copy=0|1, run-copy=<runs in 512 positions>,
+                                         recheck=<windows>, shift-parts=<positions>,
+                                         window=<positions>, join=vector|words, parallel=0|1. Bytes
+                                         and wider elements: elements=packs|compress|table
   --masked-block-skip              - Compute the streams of the kernels with a mask (class and
                                      property kernels) within an If on the mask, skipping the blocks
                                      without mask bits (default on)
   --parallel-sort-steps=<uint>     - Sort runs of up to 2^N items with a parallel odd-even merge
                                      network, before the sequential sort of longer runs (N from 0 to
                                      6, default 2)
-  --PreferFieldLoads               - Use field loads in preference to extract element
-  --PreferFieldStores              - Use field stores in preference to insert element
   --RecursiveSpreadMaskCalculation - Use recursive multi-kernel approach to insertion spread mask
                                      calculation (legacy)
   --S2P_Mode=<value>               - 

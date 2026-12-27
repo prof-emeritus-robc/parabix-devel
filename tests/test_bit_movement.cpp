@@ -4,8 +4,8 @@
  */
 
 #include <testing/testing.h>
-#include <kernel/streamutils/deletion.h>
-#include <kernel/streamutils/pdep_kernel.h>
+#include <kernel/streamutils/filterbymask.h>
+#include <kernel/streamutils/spreadbymask.h>
 #include <kernel/streamutils/stream_shift.h>
 #include <kernel/bitwise/bixlogic.h>
 #include <kernel/pipeline/program_builder.h>
@@ -299,6 +299,198 @@ TEST_CASE(swapback_at_end, swapback_at_end_m, swap_src_long, swapback_at_end_e) 
     AssertEQ(P, Result, Input<2>(T));
 }
 
+//  SpreadByMask of sets of byte (or wider) streams: several streams, and streams
+//  selected by an offset.  The long mask has more than one block at every block
+//  size, with blocks of all zeros and of all ones.
+
+auto wide_mask_text = []() {
+    std::string m;
+    for (unsigned i = 0; i < 1700; i++) {
+        const bool mixed = ((i * i + i / 7) % 5) < 2;
+        m.push_back((i >= 1024 && i < 1536) ? '1' : (i >= 512 && i < 1024) ? '0' : mixed ? '1' : '0');
+    }
+    m.back() = '1';
+    return m;
+}();
+
+template <typename T>
+std::vector<T> wide_items(const unsigned stream) {
+    std::vector<T> items;
+    for (const char c : wide_mask_text) {
+        if (c == '1') items.push_back(static_cast<T>(items.size() * (2 * stream + 7) + stream + 1));
+    }
+    return items;
+}
+
+template <typename T>
+std::vector<T> wide_spread(const unsigned stream) {
+    const auto items = wide_items<T>(stream);
+    std::vector<T> spread;
+    unsigned next = 0;
+    for (const char c : wide_mask_text) {
+        spread.push_back(c == '1' ? items[next++] : 0);
+    }
+    return spread;
+}
+
+auto wide_mask = BinaryStream(wide_mask_text.c_str());
+auto wide_source8 = IntStreamSet<uint8_t>({wide_items<uint8_t>(0), wide_items<uint8_t>(1), wide_items<uint8_t>(2)});
+auto wide_all8 = IntStreamSet<uint8_t>({wide_spread<uint8_t>(0), wide_spread<uint8_t>(1), wide_spread<uint8_t>(2)});
+auto wide_last2_8 = IntStreamSet<uint8_t>({wide_spread<uint8_t>(1), wide_spread<uint8_t>(2)});
+auto wide_middle8 = IntStreamSet<uint8_t>({wide_spread<uint8_t>(1)});
+auto wide_source32 = IntStreamSet<uint32_t>({wide_items<uint32_t>(0), wide_items<uint32_t>(1), wide_items<uint32_t>(2)});
+auto wide_all32 = IntStreamSet<uint32_t>({wide_spread<uint32_t>(0), wide_spread<uint32_t>(1), wide_spread<uint32_t>(2)});
+auto wide_last2_32 = IntStreamSet<uint32_t>({wide_spread<uint32_t>(1), wide_spread<uint32_t>(2)});
+
+TEST_CASE(wide_spread_several, wide_mask, wide_source8, wide_all8) {
+    auto Result = P.CreateStreamSet(3, 8);
+    SpreadByMask(P, Input<0>(T), Input<1>(T), Result);
+    AssertEQ(P, Result, Input<2>(T));
+}
+
+TEST_CASE(wide_spread_offset, wide_mask, wide_source8, wide_last2_8) {
+    auto Result = P.CreateStreamSet(2, 8);
+    SpreadByMask(P, Input<0>(T), Input<1>(T), Result, 1);
+    AssertEQ(P, Result, Input<2>(T));
+}
+
+TEST_CASE(wide_spread_offset_one, wide_mask, wide_source8, wide_middle8) {
+    auto Result = P.CreateStreamSet(1, 8);
+    SpreadByMask(P, Input<0>(T), Input<1>(T), Result, 1);
+    AssertEQ(P, Result, Input<2>(T));
+}
+
+TEST_CASE(wide_spread_several32, wide_mask, wide_source32, wide_all32) {
+    auto Result = P.CreateStreamSet(3, 32);
+    SpreadByMask(P, Input<0>(T), Input<1>(T), Result);
+    AssertEQ(P, Result, Input<2>(T));
+}
+
+TEST_CASE(wide_spread_offset32, wide_mask, wide_source32, wide_last2_32) {
+    auto Result = P.CreateStreamSet(2, 32);
+    SpreadByMask(P, Input<0>(T), Input<1>(T), Result, 1);
+    AssertEQ(P, Result, Input<2>(T));
+}
+
+//  Short enough for one pack.
+auto wide_short_mask = BinaryStream("1.11.1");
+auto wide_short_source = IntStreamSet<uint8_t>({{1, 2, 3, 4}, {11, 12, 13, 14}});
+auto wide_short_e = IntStreamSet<uint8_t>({{1, 0, 2, 3, 0, 4}, {11, 0, 12, 13, 0, 14}});
+
+TEST_CASE(wide_spread_several_short, wide_short_mask, wide_short_source, wide_short_e) {
+    auto Result = P.CreateStreamSet(2, 8);
+    SpreadByMask(P, Input<0>(T), Input<1>(T), Result);
+    AssertEQ(P, Result, Input<2>(T));
+}
+
+//  MergeByMask spreads each source of several wide streams.
+auto wide_merge_b = IntStreamSet<uint8_t>({{101, 102}, {111, 112}});
+auto wide_merge_e = IntStreamSet<uint8_t>({{1, 101, 2, 3, 102, 4}, {11, 111, 12, 13, 112, 14}});
+
+TEST_CASE(wide_merge_several, wide_short_mask, wide_short_source, wide_merge_b, wide_merge_e) {
+    auto Result = P.CreateStreamSet(2, 8);
+    MergeByMask(P, Input<0>(T), Input<1>(T), Input<2>(T), Result);
+    AssertEQ(P, Result, Input<3>(T));
+}
+
+//  MergeByMask of several items of different kinds and widths by one mask.
+template <typename T>
+std::vector<T> wide_other(const unsigned stream, const bool compacted) {
+    std::vector<T> items;
+    for (unsigned i = 0; i < wide_mask_text.size(); i++) {
+        if (!compacted || wide_mask_text[i] == '0') items.push_back(static_cast<T>(i * 13 + stream * 3 + 5));
+    }
+    return items;
+}
+
+//  The items of a stream where marked, and otherwise fill, or if it is negative those of wide_other.
+template <typename T>
+std::vector<T> wide_merged(const unsigned stream, const int fill = -1) {
+    auto merged = wide_spread<T>(stream);
+    for (unsigned i = 0; i < merged.size(); i++) {
+        if (wide_mask_text[i] == '0') merged[i] = static_cast<T>(fill < 0 ? i * 13 + stream * 3 + 5 : fill);
+    }
+    return merged;
+}
+
+auto wide_fill8 = IntStreamSet<uint8_t>({wide_merged<uint8_t>(0, 0xEF), wide_merged<uint8_t>(1, 0xEF), wide_merged<uint8_t>(2, 0xEF)});
+auto wide_fill32 = IntStreamSet<uint32_t>({wide_merged<uint32_t>(2, 70000), wide_merged<uint32_t>(0, 70000)});
+auto wide_base8 = IntStreamSet<uint8_t>({wide_other<uint8_t>(0, false), wide_other<uint8_t>(1, false), wide_other<uint8_t>(2, false)});
+auto wide_compacted8 = IntStreamSet<uint8_t>({wide_other<uint8_t>(0, true), wide_other<uint8_t>(1, true), wide_other<uint8_t>(2, true)});
+auto wide_merged8 = IntStreamSet<uint8_t>({wide_merged<uint8_t>(0), wide_merged<uint8_t>(1), wide_merged<uint8_t>(2)});
+
+TEST_CASE(items_vector, wide_mask, wide_source8, wide_source32, wide_all8, wide_all32) {
+    auto Result8 = P.CreateStreamSet(3, 8);
+    auto Result32 = P.CreateStreamSet(3, 32);
+    SpreadByMask(P, Input<0>(T), {Input<1>(T), Input<2>(T)}, {Result8, Result32});
+    AssertEQ(P, Result8, Input<3>(T));
+    AssertEQ(P, Result32, Input<4>(T));
+}
+
+TEST_CASE(items_fill, wide_mask, wide_source8, wide_source32, wide_fill8, wide_fill32) {
+    auto Result8 = P.CreateStreamSet(3, 8);
+    auto Result32 = P.CreateStreamSet(2, 32);
+    MergeByMask(P, Input<0>(T), {MaskedItem{Input<1>(T), Result8, Unmarked::Fill(0xEF)},
+                                 MaskedItem{Select(Input<2>(T), {2, 0}), Result32, Unmarked::Fill(70000)}});
+    AssertEQ(P, Result8, Input<3>(T));
+    AssertEQ(P, Result32, Input<4>(T));
+}
+
+TEST_CASE(items_in_place, wide_mask, wide_source8, wide_base8, wide_merged8) {
+    auto Result = P.CreateStreamSet(3, 8);
+    MergeByMask(P, Input<0>(T), {MaskedItem{Input<1>(T), Result, Unmarked::InPlace(Input<2>(T))}});
+    AssertEQ(P, Result, Input<3>(T));
+}
+
+TEST_CASE(items_compacted, wide_mask, wide_source8, wide_compacted8, wide_merged8) {
+    auto Result = P.CreateStreamSet(3, 8);
+    MergeByMask(P, Input<0>(T), {MaskedItem{Input<1>(T), Result, Unmarked::Compacted(Input<2>(T))}});
+    AssertEQ(P, Result, Input<3>(T));
+}
+
+//  Nothing is set after the end of the mask: the fill bits after it would be shifted in here.
+auto fill_end_m = BinaryStream("1..1.");
+auto fill_end_i = BinaryStream("1.");
+auto fill_end_e = BinaryStream("111.1");
+auto fill_end_before = BinaryStream("11.1.");
+
+TEST_CASE(expand_filter_end, fill_end_m, fill_end_i, fill_end_e, fill_end_before) {
+    auto Result = P.CreateStreamSet(1);
+    ExpandFilter(P, Input<0>(T), Input<1>(T), Result);
+    AssertEQ(P, Result, Input<2>(T));
+    auto Next = P.CreateStreamSet(1);
+    P.CreateKernelCall<ShiftBack>(Result, Next, 1);
+    AssertEQ(P, Next, Input<3>(T));
+}
+
+//  Selections of two stream sets, and the same ones of a single stream set.
+auto select_a = BinaryStream("1100");
+auto select_b = BinaryStream("1010");
+auto select_xor_e = BinaryStream("0110");
+
+TEST_CASE(select_same_set, select_a, select_b, select_xor_e) {
+    auto AB = P.CreateStreamSet(2);
+    P.CreateKernelCall<StreamSelect>(AB, SelectOperationList{Select(Input<0>(T), {0}), Select(Input<1>(T), {0})});
+    auto AA = P.CreateStreamSet(2);
+    P.CreateKernelCall<StreamSelect>(AA, SelectOperationList{Select(Input<0>(T), {0}), Select(Input<0>(T), {0})});
+    auto Combined = P.CreateStreamSet(2);
+    XorCombine(P, AB, AA, Combined);
+    auto Result = P.CreateStreamSet(1);
+    P.CreateKernelCall<StreamSelect>(Result, Select(Combined, {1}));
+    AssertEQ(P, Result, Input<2>(T));
+}
+
+//  zeroExtend, with a constant.
+auto extend_m = BinaryStream("1.1.1.1.1");
+auto extend_i = BinaryStream("11");
+auto extend_e = BinaryStream("1111.1.1.");
+
+TEST_CASE(items_zero_extend, extend_m, extend_i, extend_e) {
+    auto Result = P.CreateStreamSet(1);
+    MergeByMask(P, Input<0>(T), {MaskedItem{Input<1>(T), Result, Unmarked::Fill(1), true}});
+    AssertEQ(P, Result, Input<2>(T));
+}
+
 RUN_TESTS(
           CASE(insert_before1),
           CASE(insert_after1),
@@ -327,5 +519,19 @@ RUN_TESTS(
           CASE(swapback_cross128),
           CASE(swapback_cross256),
           CASE(swapback_cross512),
-          CASE(swapback_at_end)
+          CASE(swapback_at_end),
+          CASE(wide_spread_several),
+          CASE(wide_spread_offset),
+          CASE(wide_spread_offset_one),
+          CASE(wide_spread_several32),
+          CASE(wide_spread_offset32),
+          CASE(wide_spread_several_short),
+          CASE(wide_merge_several),
+          CASE(items_vector),
+          CASE(items_fill),
+          CASE(items_in_place),
+          CASE(items_compacted),
+          CASE(expand_filter_end),
+          CASE(items_zero_extend),
+          CASE(select_same_set)
 )

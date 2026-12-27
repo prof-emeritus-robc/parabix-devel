@@ -85,8 +85,8 @@
 #include <kernel/io/source_kernel.h>
 #include <kernel/io/stdout_kernel.h>
 #include <kernel/scan/scan.h>
-#include <kernel/streamutils/deletion.h>
-#include <kernel/streamutils/pdep_kernel.h>
+#include <kernel/streamutils/filterbymask.h>
+#include <kernel/streamutils/spreadbymask.h>
 #include <kernel/streamutils/position_map.h>
 #include <kernel/streamutils/sorting.h>
 #include <kernel/streamutils/state_scan.h>
@@ -2120,29 +2120,6 @@ static void printPlan(const std::string & label, const TransformAnalysis & a,
 //  of the text (including U+0000), also when matching contexts.
 static constexpr UCD::codepoint_t DeletionMark = 0xD800;
 static_assert(DeletionMark == ldml::StringRuleDeleted, "the deletion mark of the string rules keeping characters");
-
-//  Filled: the 21-bit basis with the filler codepoint at the positions not in
-//  the spread mask (the inserted positions, which hold 0 in the basis).
-class FillInsertedPositions : public pablo::PabloKernel {
-public:
-    FillInsertedPositions(LLVMTypeSystemInterface & ts, StreamSet * SpreadMask, StreamSet * Basis, StreamSet * Filled,
-                          UCD::codepoint_t filler = DeletionMark)
-    : PabloKernel(ts, "FillInsertedPositions" + std::to_string(filler),
-                  {Binding{"SpreadMask", SpreadMask}, Binding{"Basis", Basis}}, {Binding{"Filled", Filled}})
-    , mFiller(filler) {}
-protected:
-    void generatePabloMethod() override {
-        PabloBuilder pb(getEntryScope());
-        PabloAST * const inserted = pb.createInFile(pb.createNot(getInputStreamSet("SpreadMask")[0]));
-        std::vector<PabloAST *> basis = getInputStreamSet("Basis");
-        for (unsigned b = 0; b < basis.size(); b++) {
-            if ((mFiller >> b) & 1) basis[b] = pb.createOr(basis[b], inserted);
-        }
-        writeOutputStreamSet("Filled", basis);
-    }
-private:
-    const UCD::codepoint_t mFiller;
-};
 
 //  The positions before which a line feed is inserted, for regions separated by
 //  other characters (see RulePipelineBuilder::pushRegions): the follow of each
@@ -13965,10 +13942,8 @@ StreamSet * RulePipelineBuilder::pushRegions(StreamSet * U21) {
     P.CreateKernelCall<RegionLineFeedPositions>(outside, at);
     StreamSet * const spread = P.CreateStreamSet(1);
     UnitInsertionSpreadMask(P, at, spread, kernel::InsertPosition::Before);
-    StreamSet * const spreadText = P.CreateStreamSet(U21->getNumElements());
-    SpreadByMask(P, spread, U21, spreadText);
     StreamSet * const text = P.CreateStreamSet(U21->getNumElements());
-    P.CreateKernelCall<FillInsertedPositions>(spread, spreadText, text, 0x0A);
+    MergeByMask(P, spread, {MaskedItem{U21, text, Unmarked::Fill(0x0A)}});
     StreamSet * const regions = combine(classes({UCD::UnicodeSet(0, 0x10FFFF) - separators}, text), spread, false);
     mMasks.pushTracked(spread);
     mMasks.push(regions, ContextScope::Region);
@@ -17409,10 +17384,8 @@ Staged RulePipelineBuilder::conversionGroup(const ldml::TransformStep & step, St
         StreamSet * const SpreadMask = P.CreateStreamSet(1);
         InsertionSpreadMask(P, InsertBixNum, SpreadMask, kernel::InsertPosition::After);
         SHOW_STREAM(SpreadMask);
-        StreamSet * const Expanded = P.CreateStreamSet(21, 1);
-        SpreadByMask(P, SpreadMask, U21, Expanded);
         StreamSet * const Marked = P.CreateStreamSet(21, 1);
-        P.CreateKernelCall<FillInsertedPositions>(SpreadMask, Expanded, Marked);
+        MergeByMask(P, SpreadMask, {MaskedItem{U21, Marked, Unmarked::Fill(DeletionMark)}});
         SHOW_BIXNUM(Marked);
         result = Marked;
         positionMap.insert(SpreadMask);
@@ -17455,21 +17428,21 @@ Staged RulePipelineBuilder::conversionGroup(const ldml::TransformStep & step, St
         Invert(P, marks, keep);
         SHOW_STREAM(keep);
         StreamSet * const filtered = P.CreateStreamSet(21);
-        FilterByMask(P, keep, result, filtered);
+        //  (All by one FilterByMask.)
+        std::vector<StreamSet *> toFilter{result};
+        std::vector<StreamSet *> kept{filtered};
+        auto addMarks = [&](StreamSet *& marks) {
+            toFilter.push_back(marks);
+            marks = P.CreateStreamSet(1);
+            kept.push_back(marks);
+        };
+        for (Swap & sw : swaps) addMarks(sw.marks);
+        for (Move & mv : moves) {
+            for (StreamSet ** m : {&mv.startI, &mv.startJ, &mv.endJ}) addMarks(*m);
+        }
+        FilterByMask(P, keep, toFilter, kept);
         result = filtered;
         positionMap.remove(keep);
-        for (Swap & sw : swaps) {
-            StreamSet * const marks = P.CreateStreamSet(1);
-            FilterByMask(P, keep, sw.marks, marks);
-            sw.marks = marks;
-        }
-        for (Move & mv : moves) {
-            for (StreamSet ** m : {&mv.startI, &mv.startJ, &mv.endJ}) {
-                StreamSet * const filtered = P.CreateStreamSet(1);
-                FilterByMask(P, keep, *m, filtered);
-                *m = filtered;
-            }
-        }
     }
     //  The regions reversed (their last characters moved before the others).
     for (const Swap & sw : swaps) {
@@ -17537,9 +17510,8 @@ Staged RulePipelineBuilder::conversionGroup(const ldml::TransformStep & step, St
         StreamSet * const extracted = P.CreateStreamSet(21);
         FilterByMask(P, x, result, extracted);
         StreamSet * const rest = P.CreateStreamSet(21);
-        FilterByMask(P, keepRest, result, rest);
         StreamSet * const restCounts = P.CreateStreamSet(7);
-        FilterByMask(P, keepRest, counts, restCounts);
+        FilterByMask(P, keepRest, {result, counts}, {rest, restCounts});
         StreamSet * const SpreadMask = P.CreateStreamSet(1);
         InsertionSpreadMask(P, restCounts, SpreadMask, kernel::InsertPosition::After);
         StreamSet * const inserted = P.CreateStreamSet(1);
@@ -20414,8 +20386,7 @@ Staged RulePipelineBuilder::frontLettersBegin(const ldml::TransformStep & step, 
     //  The counts, among the roughs taken, then at the starts.
     constexpr unsigned CountBits = 7;
     StreamSet * const K = P.CreateStreamSet(3), * const NF = P.CreateStreamSet(1);
-    FilterByMask(P, Rdel, Dec, K, 2);
-    FilterByMask(P, Rdel, Dec, NF, 5);
+    FilterSelectionsByMask(P, Rdel, {Select(Dec, streamutils::Range(2, 5)), Select(Dec, {5})}, {K, NF});
     StreamSet * const RunIdx = P.CreateStreamSet(6);
     P.CreateKernelCall<RunIndex>(NF, RunIdx, nullptr, RunIndex::Kind::RunOf1, RunIndex::Numbering::RunOnly);
     StreamSet * const Index = P.CreateStreamSet(1), * const Mark = P.CreateStreamSet(CountBits);
@@ -20432,8 +20403,7 @@ Staged RulePipelineBuilder::frontLettersBegin(const ldml::TransformStep & step, 
     StreamSet * const Keep = P.CreateStreamSet(1);
     Invert(P, Rdel, Keep);
     StreamSet * const Kept = P.CreateStreamSet(21), * const KeptCounts = P.CreateStreamSet(CountBits);
-    FilterByMask(P, Keep, Lowered, Kept);
-    FilterByMask(P, Keep, Counts, KeptCounts);
+    FilterByMask(P, Keep, {Lowered, Counts}, {Kept, KeptCounts});
     StreamSet * const SpreadMask = P.CreateStreamSet(1);
     InsertionSpreadMask(P, KeptCounts, SpreadMask, kernel::InsertPosition::Before);
     StreamSet * const Spread = P.CreateStreamSet(21);

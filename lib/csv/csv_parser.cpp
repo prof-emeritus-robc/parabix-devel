@@ -7,8 +7,8 @@
 #include <re/cc/cc_compiler.h>
 #include <re/cc/cc_compiler_target.h>
 #include <re/adt/re_cc.h>
-#include <kernel/streamutils/deletion.h>
-#include <kernel/streamutils/pdep_kernel.h>
+#include <kernel/streamutils/filterbymask.h>
+#include <kernel/streamutils/spreadbymask.h>
 #include <kernel/streamutils/sentinel.h>
 #include <kernel/streamutils/stream_shift.h>
 
@@ -439,6 +439,32 @@ protected:
     }
 };
 
+//  The input extended by one position, a line feed (sentinel marks it), so
+//  that the final record ends with a line end even if the input does not.
+class CSV_AddFinalLF : public PabloKernel {
+public:
+    CSV_AddFinalLF(LLVMTypeSystemInterface & ts, StreamSet * basis, StreamSet * extended, StreamSet * sentinel)
+        : PabloKernel(ts, "CSV_AddFinalLF",
+                      {Binding{"basis", basis}},
+                      {Binding{"extended", extended, FixedRate(), Add1()},
+                       Binding{"sentinel", sentinel, FixedRate(), Add1()}}) {}
+protected:
+    void generatePabloMethod() override {
+        PabloBuilder pb(getEntryScope());
+        PabloAST * atEOF = pb.createAtEOF(pb.createAdvance(pb.createOnes(), 1));
+        std::vector<PabloAST *> basis = getInputStreamSet("basis");
+        //  LF is 0x0A: bits 1 and 3.
+        basis[1] = pb.createOr(basis[1], atEOF);
+        basis[3] = pb.createOr(basis[3], atEOF);
+        writeOutputStreamSet("extended", basis);
+        writeOutputStreamSet("sentinel", std::vector<PabloAST *>{atEOF});
+    }
+};
+
+void AddFinalLineFeed(PipelineBuilder & P, StreamSet * basis, StreamSet * extended, StreamSet * sentinel) {
+    P.CreateKernelCall<CSV_AddFinalLF>(basis, extended, sentinel);
+}
+
 StreamSet * ClearPositions(PipelineBuilder & P, StreamSet * mask, StreamSet * positions) {
     StreamSet * cleared = P.CreateStreamSet(1);
     P.CreateKernelCall<CSV_ClearPositions>(mask, positions, cleared);
@@ -744,9 +770,8 @@ void StandardizeCSV(PipelineBuilder & P, StreamSet * basis, codepoint_t quoteCp,
     StreamSet * keepMask = P.CreateStreamSet(1);
     StandardSyntax(P, basis, parser.getQuotedData(), crMask, quoteCp, delimiterCp, translatedBasis, allSyntaxMarks, keepMask);
     StreamSet * filteredBasis = P.CreateStreamSet(8);
-    FilterByMask(P, keepMask, translatedBasis, filteredBasis);
     StreamSet * syntaxMarks = P.CreateStreamSet(2);
-    FilterByMask(P, keepMask, allSyntaxMarks, syntaxMarks);
+    FilterByMask(P, keepMask, {translatedBasis, allSyntaxMarks}, {filteredBasis, syntaxMarks});
     //  The quotes to insert in the standard syntax.  A sentinel position (an
     //  0xFF code unit, marked as a delimiter) ends the data, so that the last
     //  field of an unterminated final record has a follow position.  It is
@@ -781,10 +806,9 @@ void StandardizeCSV(PipelineBuilder & P, StreamSet * basis, codepoint_t quoteCp,
     StreamSet * filledBasis = P.CreateStreamSet(8);
     StreamSet * withoutSentinel = P.CreateStreamSet(1);
     P.CreateKernelCall<CSV_FillQuotes>(expandedBasis, spreadMask, expandedSentinel, filledBasis, withoutSentinel);
-    FilterByMask(P, withoutSentinel, filledBasis, standardBasis);
     StreamSet * expandedSeparators = P.CreateStreamSet(1);
     SpreadByMask(P, spreadMask, filteredSeparators, expandedSeparators);
-    FilterByMask(P, withoutSentinel, expandedSeparators, separators);
+    FilterByMask(P, withoutSentinel, {filledBasis, expandedSeparators}, {standardBasis, separators});
 }
 
 class EmptyFieldsKernel : public PabloKernel {

@@ -128,6 +128,11 @@ private:
     StreamSet * mMalformedQuotes;
 };
 
+//  The input (8 basis bits) extended by one position, a line feed, which
+//  sentinel marks, so that a final record without a line end is parsed as one
+//  with it.  (After a final line feed, it ends an empty record.)
+void AddFinalLineFeed(PipelineBuilder & P, StreamSet * basis, StreamSet * extended, StreamSet * sentinel);
+
 //  mask with the positions marked by positions cleared.
 StreamSet * ClearPositions(PipelineBuilder & P, StreamSet * mask, StreamSet * positions);
 

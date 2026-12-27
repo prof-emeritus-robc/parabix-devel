@@ -6,7 +6,7 @@
 #include <kernel/unicode/thai/thai_break.h>
 #include <kernel/core/kernel_builder.h>
 #include <kernel/pipeline/program_builder.h>
-#include <kernel/streamutils/pdep_kernel.h>
+#include <kernel/streamutils/spreadbymask.h>
 #include <kernel/unicode/charclasses.h>
 #include <pablo/pablo.h>
 #include <re/adt/re_cc.h>

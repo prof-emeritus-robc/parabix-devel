@@ -12,6 +12,7 @@
 # adds the most elements for the time it takes, until the core tier covers the share asked
 # for (--share) of all that the tests do.  Before that, it has
 #   - the cases with a pin in the driver: races, and others that coverage can't tell apart;
+#   - the tests in PINNED_TESTS;
 #   - the quickest case of each driver, so that none is left out.
 # The elements of pipelines count only for the tests of pipelines (--pipeline-tests).  Kernels
 # whose names differ only by a hash of what they are for, a regular expression say, are taken
@@ -39,7 +40,17 @@ import sys
 import coverage_report
 import testcase
 
-WHOLE_TEST = 'ctest'    # the driver name of the ids of whole tests (coverage_tests.sh)
+WHOLE_TEST = 'ctest'    # the driver name of the ids of whole tests (coverage_tests.py)
+
+# Whole tests to be in the core tier whatever they cover, as a pin is for a case
+PINNED_TESTS = {
+    # Those that check errors: equal coverage is not the same check
+    'input_errors_test', 'utf8_errors_test', 'xlit_input_errors_test',
+    # Those that are to cover the pipeline compiler (doc/coverage.md), whose elements don't count here
+    'partition_lag_test', 'provisional_lookahead_test', 'unread_family_call', 'test_repeatingstreamset',
+    'test_truncatedstreamset', 'test_emptyprogram', 'test_emptystreamset', 'inout_thread_local', 'nesting_tests',
+    # The outputs of the CSV tools for small inputs: quotes, line ends, the end of the input
+    'csv2json_test', 'csv_tools_test'}
 
 
 HASH = re.compile(r'(?<![0-9a-f])[0-9a-f]{40}(?![0-9a-f])')
@@ -82,7 +93,7 @@ def main():
     every = frozenset().union(*covered.values())
     total = sum(seconds.values())
 
-    pinned = {c for c in cases if 'pin' in records[c]}
+    pinned = {c for c in cases if 'pin' in records[c]} | {c for c in cases if c in {WHOLE_TEST + ':' + t for t in PINNED_TESTS}}
     quickest = {}
     for c in sorted(cases, key=lambda c: (seconds[c], c)):
         if driver_of(c) != WHOLE_TEST:

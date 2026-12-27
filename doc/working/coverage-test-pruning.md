@@ -9,7 +9,8 @@ Measure coverage per case, not per CTest test, on the host branches, the edges o
 - **JIT code:** a small pass in the JIT optimization pipeline records which branch edges of the generated code ran; without it, host coverage keeps only 23 cases and misses most of what differs.
 - **Safeguards:** race repeats, one case per thread count, segment size, block size and input-length class, documented regression cases and error-checking cases are pinned to core; removals are checked by replaying known bugs.
 - **Removed means extended, not deleted:** `QA/test-tiers.json` lists the extended tests and cases. `ctest` runs the core tier between steps; the daily run of CI runs everything on linux-x64 and linux-arm64 in turn, and a release on every platform.
-- **Status:** the core tier is chosen for the whole suite: 86 of 148 tests, passing in 7¼ minutes on 2 cores with a cold object cache and 1¾ minutes with a warm one.
+- **To do:** choose the core tier again on linux-x64. The cases of `filter_spread_merge_test` in the first choice had options that are gone, so all of its cases are core until then, and it is the slowest test (25 minutes with AVX-512).
+- **Status:** the core tier is chosen for the whole suite: at first 86 of 148 tests, passing in 7¼ minutes on 2 cores with a cold object cache and 1¾ minutes with a warm one.
 
 ## Pilot: nested_pipeline_outputs_test
 
@@ -117,7 +118,7 @@ No case is deleted. A removed case moves from the core suite to an extended suit
 
 - **Manifest:** `QA/test-tiers.json` lists the extended tests and cases. Anything not listed is core, so a new case is core until the next analysis.
 - **One selection for the whole suite:** a case may be left out for what another test covers. Cases are taken by coverage gained per second, up to 90% of what the full suite covers; the last 10% would take most of the time (13% of the instrumented time for 95%, 48% for 100%, against 7%).
-- **Always core:** pinned cases, the quickest case of each driver, and cases without coverage data, such as those that must end in an error.
+- **Always core:** pinned cases and tests (`PINNED_TESTS`: checks of errors, of the pipeline compiler and of the CSV tools), the quickest case of each driver, and cases without coverage data, such as those that must end in an error.
 - **Selection:** the `testcase.py` helper and `ctest` read `PARABIX_TEST_TIER=core|all` (default `core`). `ctest` shows extended tests as disabled.
 - **Where each tier runs:** `ctest` runs core. The daily CI runs `all` on linux-x64 and linux-arm64 in turn, and core in its other jobs; `release.yml` runs `all` on linux-x64, arm64, macOS and FreeBSD.
 - **What core can miss:** a fault that depends on the length of the input or on timing, not on the branches taken. When the daily run finds one, the case that found it is pinned to core.

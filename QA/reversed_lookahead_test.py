@@ -365,8 +365,10 @@ def run_tests(icgrep, log):
                     csv_case = testcase.case_id(DRIVER, flags, "grepcsv" + ("" if final else ", no final line break"))
                     if not testcase.selected(csv_case):
                         continue
+                    # (Of all the tests, only this case found the error that 0d8286a13 fixed.)
+                    pin = "source of a spread that ends within a stride" if flags == ["--u21"] and not final else None
                     run = testcase.run(csv_case, [grepcsv, "--keep-header", "--columns=2",
-                                          "--regex=x(?=(?:a*b)*c)"] + flags + [path], capture_output=True)
+                                          "--regex=x(?=(?:a*b)*c)"] + flags + [path], pin=pin, capture_output=True)
                     got = run.stdout.decode("utf-8", "replace")
                     if run.returncode != 0 or got.rstrip("\n") != "\n".join(want):
                         log.fail("FAIL grepcsv %s: exit %d, %r %s"

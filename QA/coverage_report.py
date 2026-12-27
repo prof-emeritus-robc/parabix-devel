@@ -131,8 +131,9 @@ class Reducer:
         # The profile of the library, with the counters of all its code, is the largest.
         raws.sort(key=os.path.getsize)
         self.host_elements(raws[-1], self.library, elements)
-        # A test program has one more, for the testing library: neither is Parabix code.
-        if len(raws) == 2:
+        # A test program has one more, for the testing library: neither is Parabix code.  The
+        # command of a whole test (coverage_tests.py) is a driver, not the tool.
+        if len(raws) == 2 and not record.get('whole'):
             self.host_elements(raws[0], record['argv'][0], elements)
         # (no file: the tool compiled no kernel, e.g. for an error in its options)
         if os.path.exists(jit):

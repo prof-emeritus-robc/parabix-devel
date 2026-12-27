@@ -35,10 +35,11 @@
 # The stderr output and the exit status of these cases are checked as well.
 
 
-import sys, subprocess, os, optparse, re, stat
+import sys, subprocess, os, optparse, re, shlex, stat
 import xml.parsers.expat
 import sys
 import random
+import testcase
 
 
 
@@ -197,13 +198,15 @@ def execute_grep_test(flags, regexp, datafile, expected_result, knownbug=None, e
     global failure_count
     global known_failure_count
     global known_bug_pass_count
-    test_count +=1
     flag_string = ""
     for f in flags:
         if flag_string != "": flag_string += u" "
         if flags[f] == True: flag_string += f
         else: flag_string += f + "=" + flags[f]
     grep_cmd = u"%s %s '%s' %s" % (grep_program_under_test, flag_string, escape_quotes(regexp), os.path.join(options.datafile_dir, datafile))
+    case = testcase.case_id("greptest", [flag_string, regexp], datafile)
+    if not testcase.selected(case): return
+    test_count +=1
     if options.verbose:
         print("Doing: " + grep_cmd, file=sys.stderr)
     # For a known bug, an error message also marks the test as failing (with -L,
@@ -213,8 +216,8 @@ def execute_grep_test(flags, regexp, datafile, expected_result, knownbug=None, e
     errors = subprocess.PIPE if (knownbug or expected_binary) else None
     error_output = b''
     try:
-        completed = subprocess.run(grep_cmd.encode('utf-8'), cwd=options.exec_dir, shell=True,
-                                   stdout=subprocess.PIPE, stderr=errors)
+        completed = testcase.run(case, [a.encode('utf-8') for a in shlex.split(grep_cmd)], cwd=options.exec_dir,
+                                 stdout=subprocess.PIPE, stderr=errors)
         if knownbug: error_output = completed.stderr
         grep_out = completed.stdout.decode()
     except UnicodeDecodeError:
@@ -357,7 +360,7 @@ def run_tests(greptest_xml):
     msg = "%i tests executed, %i failures" % (test_count, failure_count)
     if known_failure_count > 0 or known_bug_pass_count > 0:
         msg += ", %i known-bug failures, %i known-bug passes" % (known_failure_count, known_bug_pass_count)
-    print(msg + "\n", file=sys.stderr)
+    print(msg + testcase.left_out() + "\n", file=sys.stderr)
     if failure_count > 0: exit(1)
 
 if __name__ == '__main__':

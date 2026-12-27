@@ -48,6 +48,16 @@ import testcase
 
 VARIANTS = [[], ["-fixed"], ["-bounded"], ["-bounded", "-managed=false"], ["-managed=false"], ["-sync=false"]]
 
+# Why a case is in the core tier whatever it covers (QA/testcase.py).
+def pin_of(flags, size):
+    if "-stage-extra=2" in flags and "-segment-size=1" in flags:
+        return "races, found by repetition"
+    if "-trace-expansions" in flags:
+        return "kernels loaded from the object cache"
+    if flags == ["-wide=3", "-ahead=70", "-thread-num=1", "-segment-size=1", "-BlockSize=256"] and size == 4097:
+        return "output cleared past the space reserved (d79e1fcf): the only case that found it"
+    return None
+
 def main():
     args = [a for a in sys.argv[1:] if a != "-v"]
     verbose = "-v" in sys.argv[1:]
@@ -129,9 +139,11 @@ def main():
             text = data[ahead:size] + bytes(min(ahead, size))
             expected = bytes(c for c in text for _ in range(k) if c != deleted)
             cmd = [program, "-expand=%d" % k] + flags + [path]
+            case_id = testcase.case_id("nested_pipeline_outputs", flags, size)
+            if not testcase.selected(case_id):
+                continue
             try:
-                r = testcase.run(testcase.case_id("nested_pipeline_outputs", flags, size), cmd,
-                                 capture_output=True, timeout=60)
+                r = testcase.run(case_id, cmd, pin=pin_of(flags, size), capture_output=True, timeout=60)
                 ok = r.returncode == 0 and r.stdout == expected
                 detail = "" if ok else "exit %d, %d bytes (expected %d) %s" % (
                     r.returncode, len(r.stdout), len(expected), r.stderr.decode("utf-8", "replace")[:200])
@@ -142,7 +154,7 @@ def main():
                 print("FAIL: " + " ".join(cmd[1:-1]) + ": " + detail)
             elif verbose:
                 print("ok: " + " ".join(cmd[1:-1]))
-    print("%d cases: %d failed" % (len(cases), failures))
+    print("%d cases: %d failed%s" % (len(cases), failures, testcase.left_out()))
     return 1 if failures else 0
 
 if __name__ == "__main__":

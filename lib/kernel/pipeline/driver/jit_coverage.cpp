@@ -55,11 +55,14 @@ void writeJITCoverage() {
     Registry & R = registry();
     std::lock_guard<std::mutex> L(R.Lock);
     std::error_code EC;
-    raw_fd_ostream out(codegen::JITCoverageFile, EC, sys::fs::OF_None);
+    raw_fd_ostream file(codegen::JITCoverageFile, EC, sys::fs::OF_Append);
     if (EC) {
         errs() << "cannot write the JIT coverage file " << codegen::JITCoverageFile << ": " << EC.message() << "\n";
         return;
     }
+    // One write, since other processes may append to the file.
+    std::string buffer;
+    raw_string_ostream out(buffer);
     out << "# parabix-jit-coverage 1\n";
     for (const FunctionEdges & F : R.Functions) {
         out << "M ";
@@ -73,6 +76,9 @@ void writeJITCoverage() {
             }
         }
     }
+    out.flush();
+    file.SetUnbuffered();
+    file << buffer;
 }
 
 }

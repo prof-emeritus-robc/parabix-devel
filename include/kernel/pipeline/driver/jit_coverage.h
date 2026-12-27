@@ -13,7 +13,8 @@ namespace kernel {
  *
  * Records which edges out of the conditional branches and switches of the generated code are taken: each edge
  * gets a block that stores 1 to a byte of this process.  On exit, the edges taken are written to
- * codegen::JITCoverageFile ($PARABIX_JIT_COVERAGE_FILE), with the modules (kernels) compiled:
+ * codegen::JITCoverageFile ($PARABIX_JIT_COVERAGE_FILE), after those of earlier processes, with the modules
+ * (kernels) compiled:
  *
  *      # parabix-jit-coverage 1
  *      M <module identifier>

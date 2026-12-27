@@ -233,13 +233,15 @@ def main():
         failures = []
         for tool, flags, path, expected, label in cases:
             case = testcase.case_id('normalization', [tool] + flags, label.replace(',', '').replace(' ', '_'))
+            if not testcase.selected(case):
+                continue
             result = testcase.run(case, [os.path.join(bin_dir, tool)] + flags + [path], stdout=subprocess.PIPE)
             if result.returncode != 0 or result.stdout != expected:
                 failures.append('%s %s on %s' % (tool, ' '.join(flags) or '(default)', label))
     if failures:
         print('normalization_test failed:\n  ' + '\n  '.join(failures))
         return 1
-    print('normalization_test passed (%d cases)' % len(cases))
+    print('normalization_test passed (%d cases)%s' % (len(cases), testcase.left_out()))
     return 0
 
 

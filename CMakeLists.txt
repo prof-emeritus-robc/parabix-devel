@@ -1400,3 +1400,6 @@ foreach(TEST_AND_TOOL
     endif()
 endforeach()
 
+
+# Which tests ctest runs: after all other subdirectories (see there).
+add_subdirectory(cmake/test-tiers)

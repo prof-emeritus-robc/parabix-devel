@@ -13,6 +13,9 @@ import subprocess
 import sys
 import tempfile
 
+sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "QA"))
+import testcase
+
 program = sys.argv[1]
 rng = random.Random(1)
 SIZE = 40000
@@ -89,11 +92,14 @@ with tempfile.TemporaryDirectory() as tmp:
                             cmd += features
                         elif features:
                             cmd.append('--cpu-features=' + ','.join(features))
-                        r = subprocess.run(cmd, stdout=subprocess.PIPE, stderr=subprocess.PIPE)
+                        case = testcase.case_id('filter_spread_merge', [op] + cmd[4:], name)
+                        if not testcase.selected(case):
+                            continue
+                        r = testcase.run(case, cmd, stdout=subprocess.PIPE, stderr=subprocess.PIPE)
                         runs += 1
                         if r.returncode != 0 or r.stdout != expected[op]:
                             failures += 1
                             print('FAIL (exit %d): mask %s: %s' % (r.returncode, name, ' '.join(cmd)))
                             print(r.stderr.decode(errors='replace')[:500])
-print('%d runs, %d failures' % (runs, failures))
+print('%d runs, %d failures%s' % (runs, failures, testcase.left_out()))
 sys.exit(1 if failures else 0)

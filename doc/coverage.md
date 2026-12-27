@@ -72,16 +72,42 @@ finding marks a mark of each range after a starter of each prefix.
 Some Ifs can't be skipped: in the NFC kernels, many test the first byte of a character
 within an If that has already tested it.
 
-## Using it in a test driver
+## The core tier of the tests
 
-Run each case through `testcase.run` (`QA/testcase.py`) in place of `subprocess.run`, with an
-id that has no paths:
-
-```python
-testcase.run(testcase.case_id('nfc', flags, 'focus_text'), cmd, stdout=subprocess.PIPE)
+```
+ctest --test-dir build -j4                          # the core tier, between steps
+PARABIX_TEST_TIER=all ctest --test-dir build -j4    # everything: the daily run of CI
 ```
 
-Without `$PARABIX_COVERAGE_DIR` that is `subprocess.run`.  With it, each case has an empty
-object cache, so that its kernels are generated.  Cases that test the cache between runs
-(`-trace-expansions`, twice, in `nested_pipeline_outputs_test`) therefore look like
-repeats.
+The extended tier, in `QA/test-tiers.json`, is the tests and cases that add little to what
+the core tier covers.  ctest shows its tests as disabled (`cmake/test-tiers`), and a test
+driver says how many of its cases it left out.  A new test or case is in the core tier
+until the next analysis, as is one whose options are changed.
+
+A fault may be found by a case of the extended tier only: one that depends on the length
+of the input, say, and not on the branches taken.  The daily run is for those.  When it
+finds one, the case that did gets a pin in its driver, with the reason, and is run in the
+core tier from then on (`pin`, `QA/testcase.py`).
+
+To choose the tier again, run the tests in a `PARABIX_COVERAGE` build with a
+`$PARABIX_COVERAGE_DIR` for each driver, and `QA/coverage_tests.py` for the tests whose
+drivers don't use `testcase.py`, then:
+
+```
+python3 QA/coverage_select.py --build build-cov --share 0.9 --write <directory>...
+```
+
+It takes all the tests together, so that a case may be left out for what another test
+covers, and prints the time of the core tier for each share of the coverage.
+
+## Using it in a test driver
+
+```python
+case = testcase.case_id('nfc', flags, 'focus_text')
+if testcase.selected(case):
+    result = testcase.run(case, cmd, stdout=subprocess.PIPE)
+```
+
+The id has no paths.  Several runs that are compared are one case, with the same id.
+Without `$PARABIX_COVERAGE_DIR`, `testcase.run` is `subprocess.run`.  With it, each run has
+an empty object cache, so that its kernels are generated, and every case is run.

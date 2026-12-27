@@ -1,0 +1,145 @@
+#!/usr/bin/env python3
+#
+#  Part of the Parabix Project, under the Open Software License 3.0.
+#  SPDX-License-Identifier: OSL-3.0
+#
+# Chooses the core tier of the tests: the cases, and whole tests, to be run between the
+# steps of a piece of work.  The others are the extended tier, listed in QA/test-tiers.json,
+# which only the daily run of CI has (QA/testcase.py, doc/coverage.md).
+#
+# The tests are taken together: what one covers, another need not.  From the elements that
+# each case covers (coverage_report.py), cases are chosen one by one, each time that which
+# adds the most elements for the time it takes, until the core tier covers the share asked
+# for (--share) of all that the tests do.  Before that, it has
+#   - the cases with a pin in the driver: races, and others that coverage can't tell apart;
+#   - the quickest case of each driver, so that none is left out.
+# The elements of pipelines count only for the tests of pipelines (--pipeline-tests).  Kernels
+# whose names differ only by a hash of what they are for, a regular expression say, are taken
+# as one: each case would have its own.  The code that generates them counts in full.
+#
+# The daily run is what makes up for the rest: a fault that depends on the length of the
+# input, say, and not on the branches taken, may be found by a case of the extended tier only.
+#
+# The directories are those of $PARABIX_COVERAGE_DIR, all with the cases of one build; one
+# with the same cases as another is a further run of them, and what every run covers counts.
+#
+# usage: coverage_select.py --build <PARABIX_COVERAGE build> [--share <fraction>] [--write] <directory>...
+
+import argparse
+import collections
+import concurrent.futures
+import datetime
+import glob
+import heapq
+import json
+import os
+import re
+import sys
+
+import coverage_report
+import testcase
+
+WHOLE_TEST = 'ctest'    # the driver name of the ids of whole tests (coverage_tests.sh)
+
+
+HASH = re.compile(r'(?<![0-9a-f])[0-9a-f]{40}(?![0-9a-f])')
+
+
+def driver_of(case):
+    return case.split(':')[0]
+
+
+def main():
+    parser = argparse.ArgumentParser(description='Choose the core tier of the tests.')
+    parser.add_argument('--build', required=True, help='the PARABIX_COVERAGE build the cases were run with')
+    parser.add_argument('--share', type=float, default=0.9, help='the share of the elements to cover (%(default)s)')
+    parser.add_argument('--pipeline-tests', default='nested_pipeline_outputs', metavar='REGEX',
+                        help='the drivers for which the elements of pipelines count (%(default)s)')
+    parser.add_argument('--write', action='store_true', help='write ' + testcase.TIERS)
+    parser.add_argument('directories', nargs='+')
+    args = parser.parse_args()
+
+    reducer = coverage_report.Reducer(args.build, False)
+    names = {}          # element: its number (there are millions of mentions of them)
+    records = {}
+    covered = {}
+    problems = []
+    for directory in args.directories:
+        stems = [p[:-len('.json')] for p in sorted(glob.glob(os.path.join(glob.escape(directory), '*.json')))]
+        with concurrent.futures.ThreadPoolExecutor(os.cpu_count()) as pool:
+            for record, elements in pool.map(reducer.reduce, stems):
+                case = record['id']
+                if elements is None:
+                    problems.append(case)
+                    continue
+                if not re.fullmatch(args.pipeline_tests, driver_of(case)):
+                    elements = {HASH.sub('#', e) for e in elements if not coverage_report.PIPELINE_ELEMENT.match(e)}
+                numbers = frozenset(names.setdefault(e, len(names)) for e in elements)
+                covered[case] = covered[case] & numbers if case in covered else numbers
+                records.setdefault(case, record)
+    cases = sorted(covered)
+    seconds = {c: max(records[c]['seconds'], 0.01) for c in cases}
+    every = frozenset().union(*covered.values())
+    total = sum(seconds.values())
+
+    pinned = {c for c in cases if 'pin' in records[c]}
+    quickest = {}
+    for c in sorted(cases, key=lambda c: (seconds[c], c)):
+        if driver_of(c) != WHOLE_TEST:
+            quickest.setdefault(driver_of(c), c)
+    core = pinned | set(quickest.values()) | set(problems)
+    have = set().union(*(covered[c] for c in core if c in covered))
+    time = sum(seconds[c] for c in core if c in covered)
+    print('%d cases, %.0f s, %d elements' % (len(cases), total, len(every)))
+    print('%6s %7s %7s' % ('share', 'cases', 'time'))
+    marks = [m for m in (0.5, 0.6, 0.7, 0.8, 0.85, 0.9, 0.95, 0.97, 0.98, 0.99, 1.0) if m * len(every) > len(have)]
+    # What a case adds only becomes less, so that the first whose value is up to date is the best.
+    heap = [(-len(covered[c] - have) / seconds[c], c) for c in cases if c not in core]
+    heapq.heapify(heap)
+    chosen = set(core)
+    reached = len(have) >= args.share * len(every)
+    while heap and marks:
+        value, c = heapq.heappop(heap)
+        now = -len(covered[c] - have) / seconds[c]
+        if now == 0:
+            continue
+        if now > value:
+            heapq.heappush(heap, (now, c))
+            continue
+        core.add(c)
+        have |= covered[c]
+        time += seconds[c]
+        while marks and len(have) >= marks[0] * len(every):
+            print('%5.0f%% %7d %5.0f s (%.0f%%)' % (100 * marks.pop(0), len(core), time, 100 * time / total))
+        if not reached:
+            chosen.add(c)
+            reached = len(have) >= args.share * len(every)
+
+    extended = collections.defaultdict(list)
+    for c in cases:
+        if c not in chosen:
+            extended[driver_of(c)].append(c)
+    print('core tier with %.0f%%: %d cases, %.0f s' % (100 * args.share, len(chosen), sum(seconds[c] for c in chosen if c in seconds)))
+    by = collections.defaultdict(lambda: [0, 0, 0.0, 0.0])
+    for c in cases:
+        row = by[driver_of(c)]
+        row[1] += 1
+        row[3] += seconds[c]
+        if c in chosen:
+            row[0] += 1
+            row[2] += seconds[c]
+    for driver, (n, of, s, of_s) in sorted(by.items(), key=lambda x: -x[1][3]):
+        print('  %-44s %4d of %4d  %6.0f of %6.0f s' % (driver, n, of, s, of_s))
+    if problems:
+        print('without coverage data (they end in an error), and so in the core tier: %d cases' % len(problems))
+    if args.write:
+        tiers = {'analysed': datetime.date.today().isoformat(), 'share': args.share,
+                 'tests': sorted(c.split(':')[1] for c in extended.pop(WHOLE_TEST, [])), 'cases': extended}
+        with open(testcase.TIERS, 'w', encoding='utf-8') as f:
+            json.dump(tiers, f, indent=1, sort_keys=True)
+            f.write('\n')
+    return 0
+
+
+if __name__ == '__main__':
+    sys.exit(main())

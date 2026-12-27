@@ -137,7 +137,11 @@ redo_inout_check:
             // A deferred consumer sets its consumed count itself, possibly within a block:
             // the writable space must then be computed from the block that holds it.
             allConsumersFixedRate &= I.isFixed() && !I.isDeferred();
-            const auto flags = (KernelPartitionId[consumer] == partId) ? ConsumerEdge::None : ConsumerEdge::UpdateConsumedCount;
+            // A consumer in the partition of the producer has processed all that was produced once
+            // the last consumer is done, and needs no count of its own, unless it has a LookBehind:
+            // the last consumer may have none, and would release the items still to be read.
+            const auto counted = (KernelPartitionId[consumer] != partId) || (I.LookBehind != 0);
+            const auto flags = counted ? ConsumerEdge::UpdateConsumedCount : ConsumerEdge::None;
             add_edge(id, consumer, ConsumerEdge{I.Port, 0, flags}, mConsumerGraph);
         }
 

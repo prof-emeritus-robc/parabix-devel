@@ -254,7 +254,7 @@ static void searchPipeline(PipelineBuilder & P, StreamSet * ByteStream, const st
     StreamSet * MatchedLineStarts = P.CreateStreamSet(1, 1);
     StreamSet * lineStarts = P.CreateStreamSet(1, 1);
     P.CreateKernelCall<LineStartsKernel>(recordSeparators, lineStarts);
-    SpreadByMask(P, lineStarts, MatchesByLine, MatchedLineStarts);
+    SpreadByMask(P, lineStarts, MatchesByLine, MatchedLineStarts, 0, true);
 
     StreamSet * MatchedLineSpans = P.CreateStreamSet(1, 1);
     P.CreateKernelCall<LineSpansKernel>(MatchedLineStarts, MatchedLineEnds, MatchedLineSpans);

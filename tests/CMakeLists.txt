@@ -58,6 +58,8 @@ parabix_add_executable(NAME test_host_cpus SRC test_host_cpus.cpp DEPS toolchain
 add_test(NAME test_host_cpus WORKING_DIRECTORY ${TEST_BIN_DIR} COMMAND ./test_host_cpus)
 # A family call whose output is unread (its kernel is removed from the pipeline).
 parabix_add_kernel_test(unread_family_call kernel.streamutils)
+# A zero-extended input at a popcount rate that runs out before the 1 bits of its mask.
+parabix_add_kernel_test(test_zero_extended_popcount kernel.streamutils)
 
 # ProvisionalLookAheadStride: compare provisional and normal processing of a lookahead chain with a reference
 parabix_add_executable(NAME provisional_lookahead SRC provisional_lookahead.cpp

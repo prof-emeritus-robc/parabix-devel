@@ -1904,7 +1904,14 @@ Value * PipelineCompiler::getNumOfAccessibleStrides(KernelBuilder & b,
     Value * const ze = mIsInputZeroExtended[inputPort];
     if (LLVM_UNLIKELY(rate.isPartialSum())) {
         numOfStrides = getMaximumNumOfPartialSumStrides(b, port, numOfLinearStrides);
-        // TODO: does a zero-extended popcount make sense?
+        if (ze) {
+            // Once the input is closed, the stride in which it runs out is a full stride too, with
+            // 0s after the last item, as for the rates below.  (It was refused, and with no other
+            // stride to run, the kernel was given its final stride with more than a stride of its
+            // other inputs left.)
+            Value * const potential = b.CreateUMin(b.CreateAdd(numOfStrides, b.getSize(1)), numOfLinearStrides);
+            numOfStrides = b.CreateSelect(isClosed(b, port.Port), potential, numOfStrides);
+        }
     } else if (LLVM_UNLIKELY(rate.isGreedy())) {
         return nullptr;
     } else {

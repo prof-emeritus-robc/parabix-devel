@@ -31,6 +31,15 @@ def masks():
     while len(sparse) < SIZE:
         sparse += [True] * rng.choice((1, 63, 64, 127, 128, 512, 1000)) + [False] * rng.choice((512, 1500, 2048, 5000))
     yield 'sparse', sparse[:SIZE - 1] + [True]
+    # (1 to 3 runs of 1s in each 64-bit field, some at its ends; blocks of all 0s or all 1s between)
+    few = []
+    while len(few) < SIZE:
+        limit = rng.choice((1, 2, 2, 3))
+        for _ in range(rng.choice((4, 8, 16))):
+            cuts = sorted(rng.sample(range(0, 65), 2 * rng.randint(1, limit)))
+            few += [sum(c <= i for c in cuts) % 2 == 1 for i in range(64)]
+        few += [rng.random() < 0.5] * rng.choice((0, 512, 1024))
+    yield 'few runs', few[:SIZE - 1] + [True]
     yield 'all', [True] * SIZE
     yield 'none', [False] * SIZE
 
@@ -75,6 +84,17 @@ filter_modes = [
     ['--filter-state=parallel', '--thread-num=4', '-segment-size=1'],
     ['--filter-state=parallel', '--thread-num=4', '-segment-size=4096'],
     ['--filter-state=parallel', '--thread-num=4', '-segment-size=4096', '--filter-run-copy=6', '--filter-max-runs=2', '--filter-shift-copy=block'],
+]
+
+# The modes of SpreadByMask of bit streams (some are not used by default)
+spread_modes = [
+    ['--spread-mode=separate'],
+    ['--spread-mode=vector', '--spread-max-runs=0'],
+    ['--spread-mode=vector', '--spread-max-runs=0', '--spread-block-modes=0'],
+    ['--spread-mode=vector', '--spread-max-runs=2', '-segment-size=1'],
+    ['--spread-mode=vector', '--spread-max-runs=2', '--thread-num=4', '-segment-size=4096'],
+    ['--spread-mode=words', '--thread-num=4', '-segment-size=4096'],
+    ['--spread-mode=words', '--spread-block-modes=0', '-segment-size=1'],
 ]
 
 failures = 0
@@ -131,6 +151,12 @@ with tempfile.TemporaryDirectory() as tmp:
                                            ('block', ['-DisableInOutAttributes']), ('block', ['--separated-merge-by-mask'])]
                         if len(feature_sets) > 1:
                             configurations.append(('block', ['--BlockSize=256', '--cpu-features=-avx512f,-bmi2']))
+                    if op == 'spread' and fw == 64 and n in (1, 21) and features in ([], ['--BlockSize=256'], ['-bmi2']):
+                        # (words need PDEP)
+                        pdep = '-bmi2' not in features and platform.machine() == 'x86_64'
+                        configurations += [('block', mode) for mode in spread_modes if pdep or '--spread-mode=words' not in mode]
+                    if op == 'items' and n == 8 and features == []:
+                        configurations += [('block', mode) for mode in spread_modes[:2]]
                     if op == 'filter' and n in (1, 21) and features in ([], ['--BlockSize=256'], ['-bmi2']):
                         configurations += [('block', mode) for mode in filter_modes]
                     for fused, segment in configurations:

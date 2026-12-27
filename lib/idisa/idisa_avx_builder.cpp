@@ -1441,6 +1441,26 @@ unsigned IDISA_AVX2_Builder::maxRunsForRunExtraction(unsigned, unsigned valueCou
     return (valueCount >= 4) ? 2 : 0;
 }
 
+// (From tests/filter_spread_merge.cpp on Sapphire Rapids with 1, 8 and 16 streams: see
+// doc/working/spread-by-mask.md.  With PDEP, words take half the time of vectors on AVX2; on
+// AVX-512 they take as long with 1 stream, and longer with more.  Shifts for few runs save time
+// only without PDEP.)
+bool IDISA_AVX2_Builder::preferSpreadByWords(unsigned) const {
+    return hasFeature(Feature::AVX_BMI2);
+}
+
+bool IDISA_AVX2_Builder::preferSpreadByRuns(unsigned streamCount) const {
+    return !hasFeature(Feature::AVX_BMI2) && (streamCount >= 4);
+}
+
+bool IDISA_AVX512F_Builder::preferSpreadByWords(unsigned) const {
+    return false;
+}
+
+bool IDISA_AVX512F_Builder::preferSpreadByRuns(unsigned) const {
+    return false;
+}
+
 bool IDISA_AVX512F_Builder::preferScalarPdep(unsigned fw, unsigned valueCount) const {
     if (!hasFeature(Feature::AVX_BMI2) || (fw != 64)) return false;
     return valueCount <= (hasFastVectorPext() ? MaxValuesScalarPdepFast : MaxValuesScalarPdepBW);

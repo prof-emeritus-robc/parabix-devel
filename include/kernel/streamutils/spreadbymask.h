@@ -39,8 +39,10 @@ enum class StreamExpandOptimization {None, NullCheck};
     Depending on the expected density of the mask stream, different optimizations
     can be chosen.   The expansionFieldWidth parameter may also affect performance.
 
-    SpreadByMask employs two kernels in sequence:  StreamExpandKernel followed by
-    FieldDepositKernel.
+    Bit streams are spread by one kernel (BitSpreadKernel, spreadbymask.cpp), which looks at
+    each block of the mask: blocks of all 0s and all 1s take little time, so that there is no
+    need for StreamExpandOptimization.  With an expansionFieldWidth other than 64, or
+    -spread-mode=separate, StreamExpandKernel is followed by FieldDepositKernel instead.
 
     The mask may be a repeating stream set (P.CreateRepeatingStreamSet), which has
     no end of its own.  The output then ends immediately after the mask position
@@ -58,14 +60,16 @@ void SpreadByMask(PipelineBuilder & P,
                   ProcessingRateProbabilityDistribution itemsPerOutputUnit = GammaDistribution(5.0f, 0.1f));
 
 struct SpreadByMaskOptions {
-    // The field width for expansion, before the bits of each field are deposited.
+    // The field width for expansion, before the bits of each field are deposited.  With
+    // another width than 64, each stream set is spread by itself, by two kernels.
     unsigned fieldWidth = 64;
     ProcessingRateProbabilityDistribution itemsPerOutputUnit = GammaDistribution(5.0f, 0.1f);
 };
 
 /*  SpreadByMask of several stream sets by one mask: outputs[i] is inputs[i] spread, with
     the same number of streams and field width.  Give the stream sets to be spread by the
-    same mask together where one does not depend on the output of another.  */
+    same mask together where one does not depend on the output of another: the bit streams
+    of all of them are then spread by one kernel.  */
 void SpreadByMask(PipelineBuilder & P, StreamSet * mask,
                   const std::vector<StreamSet *> & inputs,
                   const std::vector<StreamSet *> & outputs,

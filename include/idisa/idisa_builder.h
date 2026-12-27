@@ -201,6 +201,12 @@ public:
     // CreatePdeposit on each field, storing each result field by itself, instead.
     virtual bool preferScalarPext(unsigned fw, unsigned valueCount) const { return false; }
     virtual bool preferScalarPdep(unsigned fw, unsigned valueCount) const { return false; }
+    // For SpreadByMask of a number of bit streams, whether to deposit the bits of each 64-bit
+    // word by itself (CreatePdeposit), without expanding a block of them first.
+    virtual bool preferSpreadByWords(unsigned streamCount) const { return false; }
+    // Otherwise, whether to deposit the bits by shifts instead of simd_pdep in blocks with at
+    // most 2 runs of 1s in each 64-bit field of the mask.
+    virtual bool preferSpreadByRuns(unsigned streamCount) const { return streamCount >= 4; }
     // The most runs of 1s in a field of the mask for which a kernel should extract the bits of
     // valueCount values run by run (an AND, a shift and an OR for each run) rather than by
     // simd_pext; 0: always simd_pext.  (FilterByMask, filterbymask.cpp.)

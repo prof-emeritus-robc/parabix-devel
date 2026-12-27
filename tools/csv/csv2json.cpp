@@ -372,30 +372,8 @@ protected:
     }
 };
 
-//  The input extended by one position, a line feed (sentinel marks it), so
-//  that the final record ends with a line end even if the input does not.
-class AddFinalLF : public PabloKernel {
-public:
-    AddFinalLF(LLVMTypeSystemInterface & ts, StreamSet * basis, StreamSet * extended, StreamSet * sentinel)
-        : PabloKernel(ts, "AddFinalLF",
-                      {Binding{"basis", basis}},
-                      {Binding{"extended", extended, FixedRate(), Add1()},
-                       Binding{"sentinel", sentinel, FixedRate(), Add1()}}) {}
-protected:
-    void generatePabloMethod() override {
-        PabloBuilder pb(getEntryScope());
-        PabloAST * atEOF = pb.createAtEOF(pb.createAdvance(pb.createOnes(), 1));
-        std::vector<PabloAST *> basis = getInputStreamSet("basis");
-        //  LF is 0x0A: bits 1 and 3.
-        basis[1] = pb.createOr(basis[1], atEOF);
-        basis[3] = pb.createOr(basis[3], atEOF);
-        writeOutputStreamSet("extended", basis);
-        writeOutputStreamSet("sentinel", std::vector<PabloAST *>{atEOF});
-    }
-};
-
 //  The line feeds of blank lines (outside quotes): those at the start of the
-//  data or after a line feed or a CRLF.  The sentinel line feed (AddFinalLF)
+//  data or after a line feed or a CRLF.  The sentinel line feed (AddFinalLineFeed)
 //  is one if the input ends with a line feed.
 class BlankLines : public PabloKernel {
 public:
@@ -539,7 +517,7 @@ CSVFunctionType generatePipeline(CPUDriver & driver, const std::vector<std::stri
     //  A final line feed, deleted below (toKeep) if the input has one.
     StreamSet * BasisBits = P.CreateStreamSet(8);
     StreamSet * sentinel = P.CreateStreamSet(1);
-    P.CreateKernelCall<AddFinalLF>(WellFormedBasis, BasisBits, sentinel);
+    csv::AddFinalLineFeed(P, WellFormedBasis, BasisBits, sentinel);
     SHOW_BIXNUM(BasisBits);
 
     csv::CSV_Parser parser(P, csv::QuoteChar, csv::FieldDelimiter);

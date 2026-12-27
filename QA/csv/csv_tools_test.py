@@ -125,6 +125,18 @@ CASES = [
     ('grep -x unquoted field keeps its spaces', 'grepcsv', ['-x', '--regex=plain'], {'s.csv': OUTER_SPACES}, ''),
     ('grep -x outer spaces, multibyte delimiter and quote', 'grepcsv',
      ['-x', '-d', '→', '-q', '«', '--columns=b', '--regex=y'], {'m.csv': MULTIBYTE}, '«x« → «y« \n'),
+    # A last record without a line end, written as it is in the input.
+    ('grep last record without a line end', 'grepcsv', ['--keep-header', '--columns=2', '--regex=x'],
+     {'u.csv': 'id,t\n1,ab\n2,xabc'}, 'id,t\n2,xabc'),
+    ('grep last record without a line end, no match', 'grepcsv', ['--regex=ab'], {'u.csv': 'id,t\n1,ab\n2,x'}, '1,ab\n'),
+    ('grep -x last record without a line end: quotes, outer spaces', 'grepcsv', ['-x', '--columns=2', '--regex=x, y'],
+     {'u.csv': 'a,b\n1,z\n2, "x, y" '}, '2, "x, y" '),
+    ('grep last record without a line end, multibyte', 'grepcsv',
+     ['-x', '-d', '→', '-q', '«', '--columns=b', '--regex=é'], {'u.csv': 'a→b\n1→«é«'}, '1→«é«'),
+    ('grep last record ending with CR', 'grepcsv', ['-x', '--columns=2', '--regex=x'], {'u.csv': 'a,b\r\n1,x\r'}, '1,x\r'),
+    ('grep header without a line end', 'grepcsv', ['--keep-header', '--regex=a'], {'u.csv': 'a,b'}, 'a,b'),
+    ('grep empty match, nothing after the final line feed', 'grepcsv', ['--columns=1', '--regex=^$'],
+     {'u.csv': 'a,b\n,x\n1,y\n'}, ',x\n'),
     ('grep -x after an unselected quoted field', 'grepcsv', ['-x', '--columns=b', '--regex=x'],
      {'s.csv': 'a,b\n"q",x\n"x",y\n'}, '"q",x\n'),
 ]

@@ -725,6 +725,24 @@ of matches only, without references, and where the relaxed RE has a forward
 strategy; otherwise all of the text is reversed. The region limit applies to the
 regions kept.
 
+**Lines with a match** (`matchRegionsPipeline`; icgrep's `-c`, `-l`, `-L` and `-q`):
+where only the match regions that have a match are needed, the starts found in the
+reversed text are not reversed back. `P(?=B)S` has a match in a region if and only
+if `(?=B)` holds after some match of `P(?=S)` there, and reversal moves no mark out
+of its region. The ends of `P(?=S)`, found forward, are reversed with the text, as
+one more stream, and compared with the starts of B there (`TestsThatHold`); the
+marks that remain, spread if the text was filtered, select the regions. So a
+lookahead takes one `RegionReversal`, not two. For `(?!B)`, a test outside the
+windows holds (`TestsNotReversed`). `planRegionMatches` has the conditions:
+
+- each alternative has its first hard lookahead in its main sequence, not within a
+  repetition or another assertion, and any references are within the lookahead;
+- if S has hard lookaheads too, `(?=B)S` is matched backward as a whole, where they
+  are lookbehinds, without reversals of their own. S may then match only characters
+  that B can, so that no window is longer than those of B, for the region limit.
+
+Otherwise the ends of the matches are computed as for the other goals.
+
 **Whole-text reversal** (`--reversal=whole`) has no limit of length; all of the
 above is `--reversal=region`. The default, `auto`, uses both (below). icgrep loads
 the text into memory, and runs passes over it before the search (`ReversalStages`;
@@ -981,8 +999,7 @@ represents the text by the `k = ⌈log2(n + 1)⌉` bits of their codes. For
   stops the input; the multiplexed codes give a subpart the code of U+FFFD.
 
 Measured on reversal pipelines (65 MB, one thread): codes instead of 21 bits, with
-one shared reversal, roughly halve the cycles. `RegionReversal` dominates, about
-6,100 thousand cycles per kernel plus 830 per stream, from its bit-at-a-time loops.
+one shared reversal, roughly halve the cycles.
 
 ## 8. Regions
 

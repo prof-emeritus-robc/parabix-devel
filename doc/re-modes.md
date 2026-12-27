@@ -103,8 +103,13 @@ one copy of its body, for X+ as for X* (`expandUnboundedRep`: X{m,} is m−1 cop
 and X+), so nested ones (`((a+b)+c)+`) grow linearly. The exception is a body with a
 difference or intersection that has an unbounded repetition as an operand: its first
 iteration is compiled apart from the loop, where the operand would be incomplete in
-any one iteration. The limit does not count the log₂ forms, which compile their
-bodies more than once and so multiply the work at each level of nesting.
+any one iteration. The limit does not count the log₂ forms. These compile their
+bodies from the marker once, and once from every position; the latter matches do not
+depend on the marker, so they are kept and shared (`compileEverywhere`), and nested
+forms grow as the square of the depth, not by a factor at each level. For this, an
+unbounded one goes on by a `MatchStar` through the steps rather than by a loop, and
+bounds of 2 use these forms too where their copies would multiply to 8 or more
+(`SmallExpansionCopies`; fewer copies are faster to match).
 
 Where the ends of the matches of an RE are marked (`compileMatchEnds`: for
 MatchEnds, the RE; for MatchSpans and MatchStarts, the RE and the parts that

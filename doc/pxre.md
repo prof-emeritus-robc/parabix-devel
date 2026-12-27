@@ -1149,9 +1149,9 @@ size of the expression after expansion, and nested repetitions add to it:
 
 - Nested `X*` and `X+`, as in `(((a+b)+c)+d)+`, add only the size of the
   expression, however deep the nesting.
-- Each level of nested bounded repetitions of groups, and of `X{m,}` with m of at
-  least 2, multiplies the work by two or three, even where they are counted in
-  log₂ steps: ten levels of `X{2,}` take half a minute.
+- For nested bounded repetitions counted in log₂ steps, and `X{m,}`, the program
+  grows about as the square of the number of levels: ten levels of `X{3,9}` take a
+  few seconds to compile.
 - The limit on expansion does not cover these. A service that accepts
   expressions from others should also limit their length or the time taken to
   compile them.

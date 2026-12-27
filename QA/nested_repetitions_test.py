@@ -3,12 +3,13 @@
 #  Part of the Parabix Project, under the Open Software License 3.0.
 #  SPDX-License-Identifier: OSL-3.0
 #
-"""Nested unbounded repetitions: the size of the Pablo program, and lines of many blocks.
+"""Nested repetitions: the size of the Pablo program, and lines of many blocks.
 
 Usage: nested_repetitions_test.py <path to icgrep>
 
 The program for n levels of X* or X+ must grow linearly with n: compiling the body of
-each level twice gives one of 2^n parts. The lines searched match by construction, and
+each level twice gives one of 2^n parts. For the bounded forms, whose bodies are also
+matched from every position, it may grow as the square of n. The lines searched match by construction, and
 are long enough for each loop to continue from one block to the next.
 """
 
@@ -55,10 +56,11 @@ def main():
     with tempfile.NamedTemporaryFile('w', suffix='.txt') as f:
         f.write('a\n')
         f.flush()
-        for quantifier in ('*', '+'):
+        for quantifier, growth in (('*', 3), ('+', 3), ('{2}', 6), ('{0,2}', 6), ('{2,}', 6),
+                                   ('{3,}', 6), ('{2,3}', 6), ('{3,9}', 6)):
             sizes = [program_size(program, nested(quantifier, n), f.name) for n in (LEVELS // 2, LEVELS)]
             tests += 1
-            if sizes[1] > 3 * sizes[0]:
+            if sizes[1] > growth * sizes[0]:
                 print('X%s: %d statements for %d levels, but %d for %d' %
                       (quantifier, sizes[0], LEVELS // 2, sizes[1], LEVELS))
                 failures += 1
@@ -74,11 +76,11 @@ def main():
         with tempfile.NamedTemporaryFile('w', suffix='.txt') as f:
             f.write(''.join('%s\n%s\n' % (line, line[:-1]) for line in lines))
             f.flush()
-            for quantifier in ('*', '+', '{2,}'):
-                # (A line of one repetition does not match {2,}.)
-                expected = len([line for line in lines
-                                if quantifier != '{2,}' or line.count(LETTERS[levels - 1]) >= 2])
-                regexp = nested('+', levels)[:-2] + quantifier + '$'
+            for inner, quantifier, least in (('+', '*', 0), ('+', '+', 1), ('+', '{2,}', 2), ('+', '{3,}', 3),
+                                             ('{1,2}', '{3,}', 3), ('{1,2}', '+', 1), ('{1,3}', '{2,}', 2)):
+                # (Each inner repetition is of 1 or 2; a line may have fewer than the least of the outer.)
+                expected = len([line for line in lines if line.count(LETTERS[levels - 1]) >= least])
+                regexp = nested(inner, levels)[:-1 - len(inner)] + quantifier + '$'
                 for options in ([], ['-BlockSize=128'], ['-UnicodeIndexing']):
                     tests += 1
                     count = int(run(program, options + ['-c', regexp, f.name]).stdout)

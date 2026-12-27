@@ -154,7 +154,7 @@ class RE_Compiler {
     // matches lie).  The characters of negative lookarounds are restricted as
     // well: they are matches that must not be there (e.g. X+(?!X)).
     //
-    void setTextMask(pablo::PabloAST * textMask) {mTextMask = textMask;}
+    void setTextMask(pablo::PabloAST * textMask) {mTextMask = textMask; mEverywhere.clear();}
     
     //
     // The CCs (character classes) within a regular expression are generally
@@ -201,6 +201,16 @@ private:
     // The streams of the positions of each residue modulo N, by N (in the
     // entry scope: see RE_Block_Compiler::residueStreams).
     std::map<unsigned, std::vector<pablo::PabloAST *>> mResidueStreams;
+    // The matches compiled from every position (see RE_Block_Compiler::compileEverywhere),
+    // by the REs matched in turn, compared by structure, the position convention that they
+    // start with, and whether they are within a context (see setTextMask).
+    struct Everywhere {
+        std::vector<RE *> items;
+        Marker::Position position;
+        bool inContext;
+        bool operator < (const Everywhere & other) const;
+    };
+    std::map<Everywhere, Marker> mEverywhere;
 };
 
 
@@ -213,7 +223,9 @@ private:
 bool CharacteristicSubexpressionAnalysis(RE * repeated, RE * &E1, RE * &C, RE * &E2, std::string * why = nullptr);
 
 // The form in which RE_Compiler compiles a repetition R{lb,ub} (shared with
-// the plan of the engine, see RE_Decision): expanded for small bounds; else
+// the plan of the engine, see RE_Decision): expanded for small bounds (up to 2),
+// unless these are nested so that the copies would multiply (to 8 or more) and a
+// form in log2 steps applies; else
 // (a lower bound of 0 as the alternative of 1) in about log2 steps over single
 // code units (ordinary advances), single characters (indexed advances, with
 // an indexing alphabet), or the occurrences of a characteristic subexpression

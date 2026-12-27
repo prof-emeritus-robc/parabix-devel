@@ -28,6 +28,11 @@ from xlit_test_mode import EXTENDED
 # filter only: the default, UTF-8 mode, without DivCode, and in four threads.
 OUTSIDE = [[], ["--utf8-mode"], ["--divcode-groups=0"], ["-thread-num=4", "-segment-size=1"]]
 
+# Those of rules with captures: the default, as string rules, and as regular
+# expressions, in mixed modes (not in the hybrid, whose engine is not given the
+# run ends: issue #51), and wholly in Unicode mode.
+CAPTURES = [[], ["--capture-strings=0"], ["--capture-strings=0", "--mixed-modes=0"], ["--capture-strings=0", "--utf8-mode=0"]]
+
 # (rules, [(line, expected result)], [configurations])
 GROUPS = [
     # Filtered runs before a Null stage: [$] at the end of a run
@@ -44,7 +49,7 @@ GROUPS = [
      [('x', 'X'), ('xc', 'xc'), ('x1', 'X1'), ('xd', 'Xd'), ('x1c', 'X1c')]),
     # A capture of a complement revisited
     (":: [a-z] ;\n:: Null ;\n$nd = [^c] ;\n^ q ($nd) \u2192 | W $1 ;\nW \u2192 U ;\n",
-     [('q', 'U'), ('qa', 'Ua'), ('q1', 'U1'), ('qc', 'qc'), ('qa1', 'Ua1')]),
+     [('q', 'U'), ('qa', 'Ua'), ('q1', 'U1'), ('qc', 'qc'), ('qa1', 'Ua1')], CAPTURES),
     # The text of an earlier rule ends with the run: the negated set of the
     # later rule's order (a } b [^c]) also matches at the end of a run
     (":: [ab] ;\n:: Lower ;\nabc → X ;\na → A ;\nb → B ;\n",
@@ -65,7 +70,7 @@ GROUPS = [
      [('abc', 'Yc'), ('abd', 'Zd'), ('ab', 'Z'), ('xabcx', 'xYcx'), ('abcc', 'Ycc'), ('abab', 'ZZ')], OUTSIDE),
     # As am_Ethi-d0_Morse: a space before the end of a run deleted
     (":: [a-z\\u0020\\-] ;\n:: Null ;\na \u2192 a ;\n:: Null ;\n([b\\-]) \\u0020 [$] \u2192 $1 ;\n",
-     [('b ', 'b'), ('b 1', 'b1'), ('b b', 'b b'), ('- 1x', '-1x'), ('b', 'b'), ('- ', '-'), ('b  1', 'b  1')]),
+     [('b ', 'b'), ('b 1', 'b1'), ('b b', 'b b'), ('- 1x', '-1x'), ('b', 'b'), ('- ', '-'), ('b  1', 'b  1')], CAPTURES),
 ]
 if EXTENDED:
     GROUPS += [

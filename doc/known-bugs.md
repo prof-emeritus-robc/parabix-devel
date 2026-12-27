@@ -43,6 +43,35 @@ An entry is removed when its bug is fixed; the fixing commit says so.
   bytes of the test's input (`-deferred-input` gives the right output).
   *Last confirmed:* 2026-12-20, build23.
 
+- **A stream set replaced in place can be read after it was replaced, if its
+  kernel is a duplicate.** `mapInOutStreamSets` orders the readers of the
+  input of an `InOut` output before the kernel that replaces it, but runs
+  before `combineDuplicateKernels`. Where that input is made by two identical
+  kernels, the readers of the other copy are not ordered, and get the
+  replaced data. Any `InOut` kernel can be affected; no wrong output of a tool
+  is known. Reproduction: in the operation `items` of
+  `tests/filter_spread_merge.cpp`, take the first streams of the `InPlace`
+  base unrotated (`rotated.push_back(i)`), so that with `-n=1` it is selected
+  as the mask is. Nearly half of the output bytes for random input are then
+  wrong, also with one thread, and none with `-DisableInOutAttributes`.
+  *Last confirmed:* 2026-12-27, LLVM 18, x86-64.
+
+- **`ByteReplaceByMask` gives wrong output with `-DisableInOutAttributes`.** It
+  skips blocks with nothing to replace. That is right in place, but the
+  separate buffer that the option gives it is then never written there. Only
+  this debugging option is affected. Reproduction:
+  `nfd --reintegrate=byte-replace -DisableInOutAttributes` on some KB of ASCII
+  text with one accented letter. To be fixed with stage 5 of
+  [spread-by-mask.md](working/spread-by-mask.md). *Last confirmed:*
+  2026-12-27, LLVM 18, x86-64.
+
+- **`--asserts=streams` fails for `SpreadByMask` of a source that ends at the
+  end of its buffer.** `BitSpreadKernel` and `StreamExpandKernel` load the
+  block of the next source item, which is past the end when the last item
+  ends a block. The bits are not used, so the output is right. Reproduction:
+  `tests/bin/test_zero_extended_popcount --asserts=streams`. *Last confirmed:*
+  2026-12-27, LLVM 18, x86-64.
+
 ## Pablo
 
 - **`While` loops cannot recompute their state** (issue

@@ -252,6 +252,17 @@ cached. Properties of the masks:
 - **Run ends** (`TransformMasks::runEnds`): the positions outside the innermost
   mask, ORed into the classes of sets with `FilterRunEndMark` (`WithRunEnds`),
   and the engine's `xlitFilterRunEnd` external.
+- **Matches of the engine** (`RulePipelineBuilder::restrictToFilter`): the
+  matches of rules with captures are within the runs of the innermost filter
+  (`TransformMasks::filter`), by the engine's text mask
+  (`RE_context::textMask`); where the engine does not support it for a pattern,
+  by match regions (a pattern without contexts), or by intersecting the sets of
+  the text with the filter as an external (`xlitInFilter`, on the decoded text);
+  where it supports neither (some contexts of repetitions), only the walks of the
+  matches are.
+  A context that is a complement is given in positive form
+  (`withPositiveContexts`), as the mask also restricts negative lookarounds. The
+  walks of the matches read their classes within the filter.
 - **Insertion eligibility** (`TransformMask::insertBefore`): within a filter, an
   insertion rule inserts only before a filtered character, as ICU's compound
   transforms do; the filter of a transform of one conversion group does not

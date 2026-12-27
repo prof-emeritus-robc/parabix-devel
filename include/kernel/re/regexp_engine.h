@@ -315,6 +315,11 @@ std::string referencesStrategy(const PreparedSearchReplace & sr);
 // applies to the code units of whole characters) or have full Unicode
 // indexing (RE_ModeOptions::forceUnicodeIndexing); not the UTF-8 indexed mode.
 std::vector<PreconditionFailure> textMaskFailures(const PreparedSearchReplace & sr);
+// (The same for the other goals: matches, spans and starts.  Preparing an RE for
+// the starts of its matches folds a trailing lookahead of variable length into
+// the text (foldTrailingLookaheads), which the mask would then restrict: the
+// client must not use a text mask for such an RE.)
+std::vector<PreconditionFailure> textMaskFailures(const PreparedRE & search);
 
 std::vector<PreconditionFailure> checkPreconditions(const PreparedSearchReplace & sr,
                                                     const cc::Alphabet * sourceEncoding = &cc::UTF8);

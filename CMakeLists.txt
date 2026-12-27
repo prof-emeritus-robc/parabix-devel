@@ -1173,6 +1173,11 @@ add_test(
   COMMAND python3 xlit_lines_regions_test.py ${BIN_DIR}/xlit)
 
 add_test(
+  NAME xlit_filter_captures_test
+  WORKING_DIRECTORY ${QA_DIR}
+  COMMAND python3 xlit_filter_captures_test.py ${BIN_DIR}/xlit)
+
+add_test(
   NAME xlit_partition_final_stride_test
   WORKING_DIRECTORY ${QA_DIR}
   COMMAND python3 xlit_partition_final_stride_test.py ${BIN_DIR}/xlit)

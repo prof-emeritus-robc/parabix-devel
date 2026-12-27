@@ -8,7 +8,7 @@
 #include <re/cc/cc_compiler_target.h>
 #include <re/adt/re_cc.h>
 #include <kernel/streamutils/filterbymask.h>
-#include <kernel/streamutils/pdep_kernel.h>
+#include <kernel/streamutils/spreadbymask.h>
 #include <kernel/streamutils/sentinel.h>
 #include <kernel/streamutils/stream_shift.h>
 
@@ -438,6 +438,32 @@ protected:
         writeOutputStreamSet("cleared", std::vector<PabloAST *>{cleared});
     }
 };
+
+//  The input extended by one position, a line feed (sentinel marks it), so
+//  that the final record ends with a line end even if the input does not.
+class CSV_AddFinalLF : public PabloKernel {
+public:
+    CSV_AddFinalLF(LLVMTypeSystemInterface & ts, StreamSet * basis, StreamSet * extended, StreamSet * sentinel)
+        : PabloKernel(ts, "CSV_AddFinalLF",
+                      {Binding{"basis", basis}},
+                      {Binding{"extended", extended, FixedRate(), Add1()},
+                       Binding{"sentinel", sentinel, FixedRate(), Add1()}}) {}
+protected:
+    void generatePabloMethod() override {
+        PabloBuilder pb(getEntryScope());
+        PabloAST * atEOF = pb.createAtEOF(pb.createAdvance(pb.createOnes(), 1));
+        std::vector<PabloAST *> basis = getInputStreamSet("basis");
+        //  LF is 0x0A: bits 1 and 3.
+        basis[1] = pb.createOr(basis[1], atEOF);
+        basis[3] = pb.createOr(basis[3], atEOF);
+        writeOutputStreamSet("extended", basis);
+        writeOutputStreamSet("sentinel", std::vector<PabloAST *>{atEOF});
+    }
+};
+
+void AddFinalLineFeed(PipelineBuilder & P, StreamSet * basis, StreamSet * extended, StreamSet * sentinel) {
+    P.CreateKernelCall<CSV_AddFinalLF>(basis, extended, sentinel);
+}
 
 StreamSet * ClearPositions(PipelineBuilder & P, StreamSet * mask, StreamSet * positions) {
     StreamSet * cleared = P.CreateStreamSet(1);

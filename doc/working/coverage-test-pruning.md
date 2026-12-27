@@ -1,15 +1,16 @@
 # Code coverage and test pruning plan for parabix-devel
 
-Status: plan, 2026-12-25. Nothing implemented yet; the pilot measurements are from
-master `43aec9beb`.
+Status: 2026-12-26. Steps 1 to 3 are done (branch `coverage-measure`, see [coverage.md](../coverage.md));
+the pilot measurements are from master `43aec9beb`.
 
-Measure coverage per case, not per CTest test, on three layers (host branches, edges of the JIT-generated IR, and the kernels compiled), and move a case to a slower extended suite only when greedy set cover over stable, 3-run coverage shows it adds nothing and no safeguard pins it. In the pilot this keeps 137 of the 386 cases of `nested_pipeline_outputs_test`, 41% of its run time.
+Measure coverage per case, not per CTest test, on the host branches, the edges of the JIT-generated IR and the kernels compiled. Then treat tests by kind: give tests of Unicode data kernels better data, and prune only tests that are grids of settings. Pipeline code is covered once, by its own tests, and never counts as a reason to keep a case elsewhere.
 
 - **Tooling:** clang source-based coverage in a separate `ARTIFACT_MODE=Single` build, with the object cache off so generator code is counted.
 - **JIT code:** a small pass in the JIT optimization pipeline records which branch edges of the generated code ran; without it, host coverage keeps only 23 cases and misses most of what differs.
 - **Safeguards:** race repeats, one case per thread count, segment size, block size and input-length class, documented regression cases and error-checking cases are pinned to core; removals are checked by replaying known bugs.
-- **Removed means extended, not deleted:** a manifest marks extended cases; developer machines, macOS, arm64 and FreeBSD run core, linux-x64 runs everything daily, and a weekly job recomputes the split and proposes changes for a person to merge.
-- **First step:** the helper and coverage option on `nested_pipeline_outputs_test` and `normalization_test`, as in the pilot, before touching any other driver.
+- **Removed means extended, not deleted:** `QA/test-tiers.json` lists the extended tests and cases. `ctest` runs the core tier between steps; the daily run of CI runs everything on linux-x64 and linux-arm64 in turn, and a release on every platform.
+- **To do:** choose the core tier again on linux-x64. The cases of `filter_spread_merge_test` in the first choice had options that are gone, so all of its cases are core until then, and it is the slowest test (25 minutes with AVX-512).
+- **Status:** the core tier is chosen for the whole suite: at first 86 of 148 tests, passing in 7¼ minutes on 2 cores with a cold object cache and 1¾ minutes with a warm one.
 
 ## Pilot: nested_pipeline_outputs_test
 
@@ -42,7 +43,7 @@ Use clang’s source-based coverage (`-fprofile-instr-generate -fcoverage-mappin
 - **Release, not Debug:** coverage mapping comes from the front end, so -O2 keeps exact counts and the run stays close to CI speed. Debug would also change which `assert` paths exist.
 - **Object cache off:** a kernel found in `~/.parabix/objcache` is loaded without generating its IR, so the generator code never runs and its lines read as unexecuted. Every coverage run sets `PARABIX_OBJECT_CACHE_DIR` to an empty directory per case (or passes `-enable-object-cache=false`). The pilot does this; cached and uncached coverage of the same case differ completely.
 - **Excluded files:** `third_party/`, LLVM headers and `research/` via `-ignore-filename-regex`, so the numbers are about Parabix code.
-- **Where it runs:** a weekly `coverage` job in `.github/workflows/ci.yml` (linux-x64 only, `workflow_dispatch` too), separate from the daily jobs. FreeBSD, macOS and arm64 keep running the full suites untouched; coverage is only measured on one platform.
+- **Where it runs:** by hand on linux-x64, when the core tier is to be chosen again. It takes hours, so it is not part of the daily CI.
 
 ## JIT-generated kernel code
 
@@ -85,24 +86,52 @@ A case is redundant when every element it covers, on all three layers, is also c
 5. **Fault replay before any removal takes effect.** Build the commits just before known fixes (for example the race fix `e98bd3f22` and the `clearUnwrittenOutputData` fix `d79e1fc`) and check that the core suite still fails there. If it doesn’t, the case that caught it goes back to core and gets pinned.
 6. **Platform code.** Coverage is measured on linux-x64 only, so arm64 lowerings and macOS or FreeBSD paths are not measured. Those platforms run the core suite, plus any case that only they exercise, marked by hand.
 
+## Better data, or fewer cases
+
+Which one a test needs depends on what its cases vary.
+
+| Kind of test | What decides its coverage | What to do |
+| --- | --- | --- |
+| Kernels of Unicode data (normalization, xlit) | The text: most branches test for characters of a range in a block | Improve the data first; prune only what is still redundant |
+| Grids of settings (`nested_pipeline_outputs_test`) | Combinations of options on similar data | Prune by set cover, with the safeguards |
+
+`normalization_test` is the evidence. A text generated from the Unicode data (`QA/normalization_data.py`) puts each item in a block of its own, so that inner Ifs are skipped as well as entered.
+
+- **`nfc`, default mode:** two runs on that text and one on `NF-source` reach 4,105 of the 4,344 edges of the Unicode kernels. The 50 earlier cases reached 3,379.
+- **Thin data makes cases look necessary:** in kernels that also ran on rich text, the cases on small texts alone reached only 21 edges on an M3 and 11 on x86-64. In kernels that never did, they reached 1,005 and 926.
+- **Little left to prune:** 6 of the 55 cases add nothing on either machine, and dropping them would save about 10% of the time. All 55 stay.
+
+## Pipeline code is covered by its own tests
+
+No case of an xlit test, or of any other test that isn’t about pipelines, is kept because it reaches a branch of the pipeline compiler or an edge of a pipeline. Every test compiles pipelines of its own, so by that measure almost every case is unique.
+
+This is safe because the pipeline tests already reach almost all of it. Two cases from each of 63 xlit drivers (110 in all) reached 4,043 branch outcomes in the pipeline C++, and the tests below miss 46 of them.
+
+- **The pipeline tests:** `nested_pipeline_outputs_test`, `partition_lag_test`, `provisional_lookahead_test`, `unread_family_call`, `test_repeatingstreamset`, `test_truncatedstreamset`, `test_emptyprogram`, `test_emptystreamset`, `inout_thread_local` and `nesting_tests`, with `normalization_test` for focused pipelines and flushing.
+- **In the report:** `QA/coverage_report.py` shows pipeline code as a layer of its own and leaves it out of what makes a case unique, except with `--pipeline`, for the tests above.
+- **New faults:** when another test finds a fault in the pipeline compiler, the case for it goes to one of the pipeline tests.
+- **Remaining gap:** the 46 are mostly calls made by a pipeline itself and some long lookahead chains. A unit test for each would close most of it.
+
 ## Keeping removed cases and re-running the analysis
 
 No case is deleted. A removed case moves from the core suite to an extended suite that still runs, just less often.
 
-- **Manifest:** `QA/test-tiers.json` maps case id to `extended`, with the analysis date and the reason (“covered by cases X, Y”). Cases not listed are core, so a new case is core until an analysis says otherwise.
-- **Selection:** the `testcase.py` helper reads `PARABIX_TEST_TIER=core|all` (default `core`). Whole CTest tests that become all-extended get the CTest label `extended`, so `ctest -LE extended` is the quick run.
-- **Where each tier runs:** `ctest` on developer machines, macOS, arm64 and FreeBSD runs core. The linux-x64 job runs `all` daily, so an extended case still catches a regression within a day. `make check` keeps running everything.
-- **Re-running:** the weekly coverage job recomputes the sets and the cover from scratch, then writes a proposed manifest and a report: cases that would move in either direction, and coverage of core against all. A person merges the manifest change; the job never edits it on master by itself.
-- **Drift check:** the coverage job fails when core covers less than all (outside unstable elements), for example after a code change makes an extended case the only one reaching a new branch. The fix is to merge the proposed manifest, which moves that case back to core.
+- **Manifest:** `QA/test-tiers.json` lists the extended tests and cases. Anything not listed is core, so a new case is core until the next analysis.
+- **One selection for the whole suite:** a case may be left out for what another test covers. Cases are taken by coverage gained per second, up to 90% of what the full suite covers; the last 10% would take most of the time (13% of the instrumented time for 95%, 48% for 100%, against 7%).
+- **Always core:** pinned cases and tests (`PINNED_TESTS`: checks of errors, of the pipeline compiler and of the CSV tools), the quickest case of each driver, and cases without coverage data, such as those that must end in an error.
+- **Selection:** the `testcase.py` helper and `ctest` read `PARABIX_TEST_TIER=core|all` (default `core`). `ctest` shows extended tests as disabled.
+- **Where each tier runs:** `ctest` runs core. The daily CI runs `all` on linux-x64 and linux-arm64 in turn, and core in its other jobs; `release.yml` runs `all` on linux-x64, arm64, macOS and FreeBSD.
+- **What core can miss:** a fault that depends on the length of the input or on timing, not on the branches taken. When the daily run finds one, the case that found it is pinned to core.
+- **Re-running:** `QA/coverage_select.py` makes the selection again from new coverage data, and prints the time for each share of the coverage.
 - **Costs nothing in normal runs:** without `PARABIX_COVERAGE_DIR` the helper is a plain `subprocess.run`, and the JIT pass is only added when its variable is set.
 
 ## Rollout and cost
 
 Four steps, each usable on its own; the effort figures are estimates of focused work, not measurements.
 
-1. **Measure (1 to 2 days).** `PARABIX_COVERAGE` CMake option, the JIT edge pass behind its variable, `QA/testcase.py`, and the helper in `nested_pipeline_outputs_test` and `normalization_test`. Output: a per-case report, no change to what runs.
-2. **Cover the big drivers (2 to 3 days).** The helper in greptest, proptest and the xlit drivers; C++ kernel tests counted as one case each. Pins written into the case ids.
-3. **Weekly job and first manifest (2 days).** The `coverage` CI job with the 3-run intersection, the report, the proposed `QA/test-tiers.json`, and fault replay on 3 to 5 known fixes. A person reviews and merges the first manifest.
-4. **Switch the default (half a day).** `ctest` and the macOS, arm64 and FreeBSD jobs run core; linux-x64 runs all daily; the drift check turns on.
+1. **Measure (done).** `PARABIX_COVERAGE` CMake option, the JIT edge pass behind its variable, `QA/testcase.py`, the report, and the helper in the drivers with many cases.
+2. **Choose the core tier (done).** Coverage of the whole suite, `QA/test-tiers.json`, and fault replay on 4 known fixes: the core tier finds each of them.
+3. **Switch the default (done on the branch).** `ctest` runs core; the daily CI runs everything on linux-x64 and linux-arm64 in turn, and a release on every platform.
+4. **Make core cheaper.** Split the slow tests that are still one case each, `test_name_writers` first, and give richer texts to kernels that run only on thin ones.
 
-**Machine cost (estimate):** the pilot needed about 0.3 s of instrumented run and 1.5 CPU-seconds of reduction per case per pass. For an estimated 3,000 to 6,000 cases across the suite and 3 passes, that is roughly 3 to 5 hours on one 4-core GitHub runner, under the 6-hour job limit and free for a public repository. Splitting the job by driver into a matrix brings it under an hour of wall time. Disk use is transient: 22 MB of raw profile per case, deleted once reduced to a set.
+**Machine cost:** it depends on the kernels, since every case compiles all of its own. A case took 0.3 s in `nested_pipeline_outputs_test`, 7 s on average in the xlit sample, and 34 s in `normalization_test` on 2 cores (14 s on an M3). An estimated 3,000 to 6,000 cases, 3 times each, are therefore well over the 6-hour limit of one GitHub job, and the job has to be split by driver. Disk use is transient: 23 MB of raw profile per case, deleted once reduced to a set.

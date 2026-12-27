@@ -218,6 +218,7 @@ extern bool UseMCJIT;
 extern bool EnableDynamicMultithreading;
 extern bool TraceObjectCache;
 extern std::string JITSymbolMapFile;  // set from command line: --jit-symbol-map=<file>
+extern const std::string JITCoverageFile;  // set from the environment: $PARABIX_JIT_COVERAGE_FILE
 extern bool PrewarmSystemObjectCache;  // set from command line: --prewarm-system-object-cache
 extern unsigned GroupNum;
 extern const char * ProgramName;

@@ -17,6 +17,8 @@ import subprocess
 import sys
 import tempfile
 
+import testcase
+
 FILES = {
  'a.txt': 'foo bar foo\nnone\nx foo\nnone\nnone\nnone\nfoofoo end\nlast foo',
  'b.txt': 'b foo\n',
@@ -215,8 +217,11 @@ def main():
             with open(os.path.join(tmp, name), 'wb') as f:
                 f.write(text.encode('utf-8'))
         for args, want, status in CASES:
+            case = testcase.case_id('grep_output', args)
+            if not testcase.selected(case):
+                continue
             try:
-                run = subprocess.run([icgrep] + args, capture_output=True, cwd=tmp, timeout=60)
+                run = testcase.run(case, [icgrep] + args, capture_output=True, cwd=tmp, timeout=60)
             except subprocess.TimeoutExpired:
                 failures += 1
                 print('FAIL icgrep %s: no result in 60 s' % ' '.join(args))
@@ -226,7 +231,7 @@ def main():
                 print('FAIL icgrep %s:\n  want %r (exit %d)\n  got  %r (exit %d)\n%s'
                       % (' '.join(args), want, status, run.stdout, run.returncode,
                          run.stderr.decode('utf-8', 'replace')))
-    print('%d cases, %d failures' % (len(CASES), failures))
+    print('%d cases, %d failures%s' % (len(CASES), failures, testcase.left_out()))
     return 1 if failures else 0
 
 

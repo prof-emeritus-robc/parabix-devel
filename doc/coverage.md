@@ -1,0 +1,117 @@
+# Test coverage by case
+
+What each case of a test driver covers, where a case is one run of a tool, not one ctest
+test.  The plan this is the first step of, and its reasons, are in
+[working/coverage-test-pruning.md](working/coverage-test-pruning.md).  Measuring doesn't
+change which cases run; the core tier (below) is chosen from what it finds.
+
+## Measuring
+
+```
+CC=clang-18 CXX=clang++-18 cmake -S . -B build-cov -DCMAKE_BUILD_TYPE=Release -DPARABIX_COVERAGE=ON -DLLVM_PATH=<LLVM>
+cmake --build build-cov -j8
+for i in 1 2 3; do
+    PARABIX_COVERAGE_DIR=/tmp/coverage/$i ctest --test-dir build-cov --timeout 7200 -R 'nested_pipeline_outputs_test|^normalization_test'
+done
+python3 QA/coverage_report.py --build build-cov --tsv cases.tsv /tmp/coverage/1 /tmp/coverage/2 /tmp/coverage/3
+```
+
+`QA/normalization_coverage.sh` does all of this for `normalization_test`, on macOS (with
+Homebrew's LLVM) or Linux, and packs the results.
+
+`PARABIX_COVERAGE` needs Clang and its profile runtime (`libclang-rt-18-dev` on Ubuntu),
+and makes `ARTIFACT_MODE` Single.
+
+Every case compiles all its kernels, so the time depends on the kernels, not on the test's
+usual time: on 2 cores, a run of `nested_pipeline_outputs_test` (390 cases) took 2 minutes,
+but one case of `nfc` takes over 30 s (0.15 s with its kernels cached), hence the
+`--timeout`.  The raw profiles take 23 MB a case until the report reduces them.
+
+With several threads a case doesn't reach the same code
+in every run, so the report takes several runs and counts what every run covered.
+
+## What is recorded
+
+| Layer | Elements | Recorded by |
+|---|---|---|
+| host | Outcomes of the branches of the C++ sources, which generate the kernels | Clang's source-based coverage, to `$LLVM_PROFILE_FILE` |
+| jit | Edges out of the branches of the generated code, after optimization | `JITCoveragePass` (`lib/kernel/pipeline/driver/jit_coverage.cpp`), to `$PARABIX_JIT_COVERAGE_FILE` |
+| kernel | The kernels compiled | The same file |
+| pipeline | All of these for the pipeline compiler, its driver and the pipelines | |
+
+`$PARABIX_JIT_COVERAGE_FILE` works with any build, with or without `PARABIX_COVERAGE`.
+The instrumented code holds addresses of the process, so its object cache entries are named
+for the process (`jitcov<pid>`) and no other process loads them.
+
+Edges are named by ordinals, which hold for one build only: don't compare runs of
+different builds.
+
+## Pipelines are covered by their own tests
+
+Every test runs the pipeline compiler, and compiles pipelines of its own, so that nearly
+every case covers some element of one that no other case does.  That is no reason to keep
+the case.  The report has these elements as a layer of their own, `pipeline`, and does not
+count them, except with `--pipeline`, in the tests that are there to cover them:
+`nested_pipeline_outputs_test`, `partition_lag_test`, `provisional_lookahead_test`,
+`unread_family_call`, `test_repeatingstreamset`, `test_truncatedstreamset`,
+`test_emptyprogram`, `test_emptystreamset`, `inout_thread_local`, `nesting_tests`, and
+`normalization_test` for focused pipelines and flushing.
+
+When a test of something else finds a fault in the pipeline compiler, or needs a new
+feature of it, the case for that goes to one of these.
+
+## Data for the kernels of Unicode data
+
+Most branches of these kernels are Ifs that test for characters of a range in a block, so
+their coverage depends on the text more than on the options.  An If inside another is
+skipped only by a block with a character of the outer range and none of the inner, so a
+text of all characters is not enough: `QA/normalization_data.py` puts each item in a block
+of its own, for runs with `-NoFocus`.  Composition also needs sequences, and the kernels
+finding marks a mark of each range after a starter of each prefix.
+
+Some Ifs can't be skipped: in the NFC kernels, many test the first byte of a character
+within an If that has already tested it.
+
+## The core tier of the tests
+
+```
+ctest --test-dir build -j4                          # the core tier, between steps
+PARABIX_TEST_TIER=all ctest --test-dir build -j4    # everything
+```
+
+The extended tier, in `QA/test-tiers.json`, is the tests and cases that add little to what
+the core tier covers.  ctest shows its tests as disabled (`cmake/test-tiers`), and a test
+driver says how many of its cases it left out.  A new test or case is in the core tier
+until the next analysis, as is one whose options are changed.
+
+A fault may be found by a case of the extended tier only: one that depends on the length
+of the input, say, and not on the branches taken.  The daily run of CI is for those: it
+runs everything on linux-x64 and linux-arm64 in turn, and the core tier in its other jobs.
+All platforms run everything before a release (`release.yml`), and in a run by hand
+(`gh workflow run ci.yml -f tier=all`).  When one of these finds one, the case that did gets
+a pin in its driver, with the reason, and is run in the core tier from then on (`pin`,
+`QA/testcase.py`).  Whole tests are pinned in `PINNED_TESTS` of `QA/coverage_select.py`: those that
+check errors, those of the pipeline compiler and those of the CSV tools.
+
+To choose the tier again, run the tests in a `PARABIX_COVERAGE` build with a
+`$PARABIX_COVERAGE_DIR` for each driver, and `QA/coverage_tests.py` for the tests whose
+drivers don't use `testcase.py`, then:
+
+```
+python3 QA/coverage_select.py --build build-cov --share 0.9 --write <directory>...
+```
+
+It takes all the tests together, so that a case may be left out for what another test
+covers, and prints the time of the core tier for each share of the coverage.
+
+## Using it in a test driver
+
+```python
+case = testcase.case_id('nfc', flags, 'focus_text')
+if testcase.selected(case):
+    result = testcase.run(case, cmd, stdout=subprocess.PIPE)
+```
+
+The id has no paths.  Several runs that are compared are one case, with the same id.
+Without `$PARABIX_COVERAGE_DIR`, `testcase.run` is `subprocess.run`.  With it, each run has
+an empty object cache, so that its kernels are generated, and every case is run.

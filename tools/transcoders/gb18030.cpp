@@ -18,7 +18,7 @@
 #include <kernel/io/source_kernel.h>
 #include <kernel/io/stdout_kernel.h>
 #include <kernel/streamutils/filterbymask.h>
-#include <kernel/streamutils/pdep_kernel.h>
+#include <kernel/streamutils/spreadbymask.h>
 #include <kernel/util/error_monitor_kernel.h>
 #include <pablo/pablo.h>
 #include <toolchain/toolchain.h>

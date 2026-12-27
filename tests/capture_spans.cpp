@@ -23,7 +23,7 @@
 #include <kernel/pipeline/driver/cpudriver.h>
 #include <kernel/pipeline/program_builder.h>
 #include <kernel/re/regexp_engine.h>
-#include <kernel/streamutils/pdep_kernel.h>
+#include <kernel/streamutils/spreadbymask.h>
 #include <pablo/pablo.h>
 #include <kernel/util/linebreak_kernel.h>
 #include <re/analysis/replacement_analysis.h>

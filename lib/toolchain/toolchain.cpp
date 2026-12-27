@@ -371,6 +371,13 @@ static cl::opt<std::string, true> JITSymbolMapFileOption("jit-symbol-map", cl::l
                                                             "frames of JIT code in a debugger's backtrace (they carry no debug information)."),
                                                    cl::cat(CodeGenOptions));
 
+// The file to write the branch edges taken by the generated code to (doc/coverage.md).  An
+// environment variable, not an option: a test driver sets it for whatever tool it runs.
+const std::string JITCoverageFile = [] {
+    const char * const file = std::getenv("PARABIX_JIT_COVERAGE_FILE");
+    return std::string(file ? file : "");
+}();
+
 static cl::opt<bool, true> TraceObjectCacheOption("trace-object-cache", cl::location(TraceObjectCache), cl::init(false),
                                                    cl::desc("Trace object cache retrieval."), cl::cat(ObjectCacheOptions));
 

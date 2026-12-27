@@ -28,7 +28,7 @@
 #include <kernel/pipeline/program_builder.h>
 #include <kernel/bitwise/bixlogic.h>
 #include <kernel/streamutils/filterbymask.h>
-#include <kernel/streamutils/pdep_kernel.h>
+#include <kernel/streamutils/spreadbymask.h>
 #include <kernel/basis/s2p_kernel.h>
 #include <kernel/io/source_kernel.h>
 #include <kernel/io/stdout_kernel.h>
@@ -152,6 +152,7 @@ struct CSVSource {
     const cc::Alphabet * sourceEncoding = &cc::UTF8;
     StreamSet * basis = nullptr;
     StreamSet * u8index = nullptr;      // of a source decoded
+    StreamSet * finalLF = nullptr;      // the position after the input (AddFinalLineFeed)
     StreamSet * recordSeparators = nullptr;
     StreamSet * regionStarts = nullptr;
     StreamSet * regionFollows = nullptr;
@@ -166,7 +167,11 @@ static CSVSource parseCSV(PipelineBuilder & P, StreamSet * ByteStream, const std
     //  The Parabix basis bits representation is created by the Parabix S2P kernel.
     //  S2P stands for serial-to-parallel.
     StreamSet * BasisBits = P.CreateStreamSet(8);
-    Selected_S2P(P, ByteStream, BasisBits);
+    StreamSet * InputBasis = P.CreateStreamSet(8);
+    Selected_S2P(P, ByteStream, InputBasis);
+    //  A last record without a line end is searched as one with it.
+    StreamSet * finalLF = P.CreateStreamSet(1);
+    csv::AddFinalLineFeed(P, InputBasis, BasisBits, finalLF);
     SHOW_BYTES(ByteStream);
     SHOW_BIXNUM(BasisBits);
 
@@ -221,7 +226,7 @@ static CSVSource parseCSV(PipelineBuilder & P, StreamSet * ByteStream, const std
     P.CreateKernelCall<RegexRegions>(csvCCs, fieldStarts, fieldFollows, Selected, parser.getOuterSpaces(), parser.getFieldCloses(),
                                      regionStarts, regionFollows);
 
-    return CSVSource{sourceEncoding, BasisBits, u8index, recordSeparators, regionStarts, regionFollows};
+    return CSVSource{sourceEncoding, BasisBits, u8index, finalLF, recordSeparators, regionStarts, regionFollows};
 }
 
 //  The search, and the output of the records selected.
@@ -254,7 +259,7 @@ static void searchPipeline(PipelineBuilder & P, StreamSet * ByteStream, const st
     StreamSet * MatchedLineStarts = P.CreateStreamSet(1, 1);
     StreamSet * lineStarts = P.CreateStreamSet(1, 1);
     P.CreateKernelCall<LineStartsKernel>(recordSeparators, lineStarts);
-    SpreadByMask(P, lineStarts, MatchesByLine, MatchedLineStarts);
+    SpreadByMask(P, lineStarts, MatchesByLine, MatchedLineStarts, 0, true);
 
     StreamSet * MatchedLineSpans = P.CreateStreamSet(1, 1);
     P.CreateKernelCall<LineSpansKernel>(MatchedLineStarts, MatchedLineEnds, MatchedLineSpans);
@@ -270,6 +275,8 @@ static void searchPipeline(PipelineBuilder & P, StreamSet * ByteStream, const st
         P.CreateKernelCall<U8Spans>(SpreadSpans, u8index, ResultSpans);
         MatchedLineSpans = ResultSpans;
     }
+    //  The line feed added is not in the input: nothing is written for it.
+    MatchedLineSpans = csv::ClearPositions(P, MatchedLineSpans, source.finalLF);
     StreamSet * Filtered = P.CreateStreamSet(1, 8);
     FilterByMask(P, MatchedLineSpans, ByteStream, Filtered, 0, 64);
 

@@ -7,7 +7,7 @@
 #include <kernel/basis/p2s_kernel.h>
 #include <kernel/basis/s2p_kernel.h>               // for S2PKernel
 #include <kernel/io/stdout_kernel.h>               // for StdOutKernel
-#include <kernel/streamutils/pdep_kernel.h>
+#include <kernel/streamutils/spreadbymask.h>
 #include <kernel/streamutils/collapse.h>
 #include <kernel/streamutils/multiplex.h>
 #include <kernel/scan/scan.h>

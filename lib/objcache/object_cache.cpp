@@ -103,6 +103,11 @@ static const std::string & cachePrefix() {
             }
             p += "cpu-" + f + "_";
         }
+        // Code instrumented for coverage holds addresses of this process: no
+        // other process may load it, nor this one load code without counters.
+        if (LLVM_UNLIKELY(!codegen::JITCoverageFile.empty())) {
+            p += "jitcov" + std::to_string(getpid()) + "_";
+        }
         if (LLVM_UNLIKELY(codegen::TraceObjectCache)) {
             emitTrace("Object cache prefix: " + p + "\n");
         }
@@ -836,6 +841,10 @@ inline bool ParabixObjectCache::requiresCacheCleanUp() noexcept {
 void ParabixObjectCache::initiateCacheCleanUp() noexcept {
     // The system-wide cache is filled when installing, and never expires.
     if (LLVM_UNLIKELY(codegen::PrewarmSystemObjectCache)) {
+        return;
+    }
+    // Coverage runs each have a cache of their own, deleted after the run.
+    if (LLVM_UNLIKELY(!codegen::JITCoverageFile.empty())) {
         return;
     }
     // The janitor installed with Parabix (or in the build tree), never one

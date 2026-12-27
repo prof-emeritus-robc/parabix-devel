@@ -30,7 +30,7 @@
 #include <kernel/pipeline/driver/cpudriver.h>
 #include <kernel/pipeline/program_builder.h>
 #include <kernel/streamutils/filterbymask.h>
-#include <kernel/streamutils/pdep_kernel.h>
+#include <kernel/streamutils/spreadbymask.h>
 #include <kernel/streamutils/stream_select.h>
 #include <kernel/streamutils/stream_shift.h>
 #include <toolchain/toolchain.h>
@@ -42,10 +42,10 @@
 using namespace llvm;
 using namespace kernel;
 
-enum class Operation { Filter, Fields, Bytes, Sets, Pairs, Spread, Merge, ShiftBack };
+enum class Operation { Filter, Fields, Bytes, Sets, Pairs, Spread, Merge, Items, ShiftBack };
 
 static codegen::OptionCategory testOptions("filter_spread_merge Options", "filter_spread_merge options.");
-static cl::opt<std::string> operationName(cl::Positional, cl::desc("<filter, fields, bytes, sets, pairs, spread, merge or shiftback>"), cl::Required, cl::cat(testOptions));
+static cl::opt<std::string> operationName(cl::Positional, cl::desc("<filter, fields, bytes, sets, pairs, spread, merge, items or shiftback>"), cl::Required, cl::cat(testOptions));
 static cl::opt<std::string> inputFile(cl::Positional, cl::desc("<input file>"), cl::Required, cl::cat(testOptions));
 static cl::opt<std::string> maskFile(cl::Positional, cl::desc("<mask file>"), cl::Required, cl::cat(testOptions));
 static cl::opt<unsigned> streamCount("n", cl::desc("Number of streams (1 to 21)"), cl::init(8), cl::cat(testOptions));
@@ -68,6 +68,8 @@ int main(int argc, char * argv[]) {
         operation = Operation::Fields;
     } else if (operationName == "pairs") {
         operation = Operation::Pairs;
+    } else if (operationName == "items") {
+        operation = Operation::Items;
     } else if (operationName == "merge") {
         operation = Operation::Merge;
     } else if (operationName == "shiftback") {
@@ -163,7 +165,37 @@ int main(int argc, char * argv[]) {
     } else {
         FilterByMask(P, mask, data, result);
     }
-    if (operation == Operation::Spread) {
+    if (operation == Operation::Items) {
+        // Every kind of item in one MergeByMask, combined by XOR: the filtered data d with a
+        // constant (0xA5), in place in the bits of the mask bytes (rotated), and merged with the others;
+        // and its streams in reverse order.
+        StreamSet * const inverse = P.CreateStreamSet(1);
+        Invert(P, mask, inverse);
+        StreamSet * const others = P.CreateStreamSet(n);
+        FilterByMask(P, inverse, data, others);
+        std::vector<uint32_t> back;
+        for (unsigned i = 0; i < n; i++) back.push_back(n - 1 - i);
+        StreamSet * const base = P.CreateStreamSet(n);
+        // (rotated by one bit: with one stream, the base would otherwise be the mask)
+        std::vector<uint32_t> rotated;
+        for (unsigned i = 0; i < std::min(n, 8U); i++) rotated.push_back((i + 1) % 8);
+        SelectOperationList baseParts{Select(maskBasis, rotated)};
+        if (n > 8) baseParts.push_back(Select(maskBasis, streamutils::Range(0, std::min(n, 16U) - 8)));
+        if (n > 16) baseParts.push_back(Select(maskBasis, streamutils::Range(0, n - 16)));
+        P.CreateKernelCall<StreamSelect>(base, baseParts);
+        std::vector<StreamSet *> merged;
+        for (unsigned i = 0; i < 4; i++) merged.push_back(P.CreateStreamSet(n));
+        MergeByMask(P, mask, {MaskedItem{result, merged[0], Unmarked::Fill(0xA5)},
+                              MaskedItem{result, merged[1], Unmarked::InPlace(base)},
+                              MaskedItem{result, merged[2], Unmarked::Compacted(others)},
+                              MaskedItem{Select(result, back), merged[3]}});
+        result = merged[0];
+        for (unsigned i = 1; i < 4; i++) {
+            StreamSet * const combined = P.CreateStreamSet(n);
+            XorCombine(P, result, merged[i], combined);
+            result = combined;
+        }
+    } else if (operation == Operation::Spread) {
         StreamSet * const spread = P.CreateStreamSet(n);
         SpreadByMask(P, mask, result, spread, 0, false, StreamExpandOptimization::None, fieldWidth);
         result = spread;

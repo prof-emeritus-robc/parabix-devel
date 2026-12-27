@@ -15,7 +15,7 @@
 #include <kernel/basis/s2p_kernel.h>
 #include <kernel/pipeline/pipeline_builder.h>
 #include <kernel/streamutils/filterbymask.h>
-#include <kernel/streamutils/pdep_kernel.h>
+#include <kernel/streamutils/spreadbymask.h>
 #include <kernel/streamutils/sorting.h>
 #include <kernel/bitwise/bixlogic.h>
 #include <kernel/bitwise/bixnum_kernel.h>

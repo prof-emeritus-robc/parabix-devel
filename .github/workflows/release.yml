@@ -19,6 +19,10 @@
 # Depends (from dpkg-shlibdeps) are checked against a system without the
 # build dependencies, then removed.
 #
+# All the tests are run (PARABIX_TEST_TIER=all, see doc/coverage.md), where the
+# daily CI has them all only on linux-x64 or linux-arm64, in turn: on the builds packaged, and by the
+# macos and freebsd jobs of ci.yml.  There is no draft release unless all pass.
+#
 # The maintainer named in the packages is the repository variable
 # PARABIX_PACKAGE_MAINTAINER ("Name <address>"; Settings, Secrets and
 # variables, Actions, Variables), or "Parabix Project" when it is not set.
@@ -87,6 +91,8 @@ jobs:
       - name: Build
         run: cmake --build build -j "$(nproc)" -- -k
       - name: Test
+        env:
+          PARABIX_TEST_TIER: all
         run: ctest --test-dir build --output-on-failure -j 4
       - name: DEB package
         run: |
@@ -122,10 +128,25 @@ jobs:
           path: build/Testing/Temporary/LastTest.log
           retention-days: 7
 
+  platforms:
+    name: All tests
+    strategy:
+      fail-fast: false
+      matrix:
+        only: [macos, freebsd]
+    permissions:
+      contents: read
+      actions: read
+    uses: ./.github/workflows/ci.yml
+    with:
+      only: ${{ matrix.only }}
+      tier: all
+
   release:
     name: Draft release
-    needs: deb
-    if: github.ref_type == 'tag'
+    needs: [deb, platforms]
+    # (Results by name: the called workflow has jobs that are skipped)
+    if: ${{ !cancelled() && github.ref_type == 'tag' && needs.deb.result == 'success' && needs.platforms.result == 'success' }}
     runs-on: ubuntu-latest
     permissions:
       contents: write

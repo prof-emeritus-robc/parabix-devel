@@ -29,6 +29,8 @@ import time
 import traceback
 from concurrent.futures import ThreadPoolExecutor
 
+import testcase
+
 # Each pattern is given to icgrep and to Python, or as (icgrep, Python) where
 # Python needs an equivalent.
 PATTERNS = [
@@ -212,7 +214,16 @@ def main():
     if log.count:
         print("The failures are saved in " + log.path)
         sys.exit(1)
-    print("reversed_lookahead_test: all tests passed")
+    print("reversed_lookahead_test: all tests passed" + testcase.left_out())
+
+
+# (The same cases run as reversed_lookahead_multiplexed_test, with other $TEST_FLAGS.)
+DRIVER = "reversed_lookahead" + os.environ.get("TEST_FLAGS", "")
+
+
+def case_id(case):
+    p, _, name, flags, f, _ = case
+    return testcase.case_id(DRIVER, options(f) + flags + [p], name)
 
 
 def run_tests(icgrep, log):
@@ -259,6 +270,7 @@ def run_tests(icgrep, log):
             if (i + k) % 3 == 0 or i == len(EDGE_TEXTS) - 1:
                 p, python = p if isinstance(p, tuple) else (p, p)
                 cases.append((p, python, "edge%d" % i, [], WHOLE[(i + k) // 3 % 3], None))
+    cases = [c for c in cases if testcase.selected(case_id(c))]
     with tempfile.TemporaryDirectory() as tmp:
         for name, t in texts.items():
             with open(os.path.join(tmp, name), "w", encoding="utf-8", newline="") as f:
@@ -267,7 +279,7 @@ def run_tests(icgrep, log):
         def run_case(case):
             p, _, name, flags, f, _ = case
             argv = [icgrep, "--colors=never"] + options(f) + flags + [p, os.path.join(tmp, name)]
-            return subprocess.run(argv, capture_output=True)
+            return testcase.run(case_id(case), argv, capture_output=True)
 
         with ThreadPoolExecutor(max_workers=3) as pool:
             runs = list(pool.map(run_case, cases))
@@ -304,7 +316,10 @@ def run_tests(icgrep, log):
         for args in (["-r", "-c"], ["-r", "-n"], ["-r", "-l"], ["-c"], ["-n"], ["-o"], ["-v"], ["-m", "3"], ["--colors=always"],
                      ["--replace=Y"]):
             recursive = args[0] == "-r"
-            runs = [subprocess.run([icgrep, "--reversal=" + m] + args + ["x(?=(?:a*b)*c)"] +
+            files_case = testcase.case_id(DRIVER, args, "many files, reversal")
+            if not testcase.selected(files_case):
+                continue
+            runs = [testcase.run(files_case, [icgrep, "--reversal=" + m] + args + ["x(?=(?:a*b)*c)"] +
                                    ([many] if recursive else []), input=None if recursive else piped, capture_output=True)
                     for m in ("region", "whole", "auto")]
             if (runs[0].returncode != 0) or any((r.returncode, r.stdout) != (runs[0].returncode, runs[0].stdout) for r in runs):
@@ -324,7 +339,10 @@ def run_tests(icgrep, log):
                          ["--colors=always"], ["-q"], ["-r", "-n", "--max-task-threads=1"], ["-c", "--binary-files=without-match"],
                          ["-n", "-Unicode-lines"], ["-a", "-n"], ["-a", "-n", "--mmap"]):
                 files = [many] if args[0] == "-r" else paths
-                runs = [subprocess.run([icgrep] + m + args + [p] + files, capture_output=True)
+                files_case = testcase.case_id(DRIVER, args + [p], "many files, auto")
+                if not testcase.selected(files_case):
+                    continue
+                runs = [testcase.run(files_case, [icgrep] + m + args + [p] + files, capture_output=True)
                         for m in (["--reversal=whole"], [])]
                 if (runs[0].returncode not in (0, 1)) or any((r.returncode, r.stdout, r.stderr) != (runs[0].returncode, runs[0].stdout, runs[0].stderr) for r in runs):
                     log.fail("FAIL %s %s: --reversal=auto differs from whole (exit %d, %d): %s"
@@ -344,7 +362,10 @@ def run_tests(icgrep, log):
                 with open(path, "w", encoding="utf-8", newline="") as f:
                     f.write("\n".join(rows) + final)
                 for flags in ([], ["--reversal=whole"], ["--u21"], ["--reversal-filter=none"], ["--reversal-filter=regions"]):
-                    run = subprocess.run([grepcsv, "--keep-header", "--columns=2",
+                    csv_case = testcase.case_id(DRIVER, flags, "grepcsv" + ("" if final else ", no final line break"))
+                    if not testcase.selected(csv_case):
+                        continue
+                    run = testcase.run(csv_case, [grepcsv, "--keep-header", "--columns=2",
                                           "--regex=x(?=(?:a*b)*c)"] + flags + [path], capture_output=True)
                     got = run.stdout.decode("utf-8", "replace")
                     if run.returncode != 0 or got.rstrip("\n") != "\n".join(want):

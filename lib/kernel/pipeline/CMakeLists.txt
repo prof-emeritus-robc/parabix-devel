@@ -13,6 +13,7 @@ NAME
 SRC
     driver/driver.cpp
     driver/cpudriver.cpp
+    driver/jit_coverage.cpp
     driver/mcjit_backend.cpp
     driver/orc_jit_backend.cpp
     # driver/NVPTXDriver.cpp
@@ -87,6 +88,7 @@ file(GLOB DRIVER_HEADERS CONFIGURE_DEPENDS ${PROJECT_SOURCE_DIR}/include/kernel/
 parabix_srchash_add_codegen_inputs(kernel.pipeline/driver
     driver/driver.cpp
     driver/cpudriver.cpp
+    driver/jit_coverage.cpp
     driver/mcjit_backend.cpp
     driver/orc_jit_backend.cpp
     ${DRIVER_HEADERS}

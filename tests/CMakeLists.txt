@@ -58,6 +58,8 @@ parabix_add_executable(NAME test_host_cpus SRC test_host_cpus.cpp DEPS toolchain
 add_test(NAME test_host_cpus WORKING_DIRECTORY ${TEST_BIN_DIR} COMMAND ./test_host_cpus)
 # A family call whose output is unread (its kernel is removed from the pipeline).
 parabix_add_kernel_test(unread_family_call kernel.streamutils)
+# A zero-extended input at a popcount rate that runs out before the 1 bits of its mask.
+parabix_add_kernel_test(test_zero_extended_popcount kernel.streamutils)
 
 # ProvisionalLookAheadStride: compare provisional and normal processing of a lookahead chain with a reference
 parabix_add_executable(NAME provisional_lookahead SRC provisional_lookahead.cpp
@@ -129,7 +131,6 @@ add_test(NAME partition_lag_test
     WORKING_DIRECTORY ${CMAKE_CURRENT_SOURCE_DIR}
     COMMAND python3 ${CMAKE_CURRENT_SOURCE_DIR}/partition_lag_test.py ${TEST_BIN_DIR}/partition_lag)
 
-# The preconditions of the regular expression engine and the passes of its goals (no pipeline compiled)
 # Nested repetitions combined and in star normal form, compared by their languages
 parabix_add_executable(NAME re_star_normal SRC re_star_normal.cpp
                        DEPS re.parse re.printer re.transforms re.adt toolchain)
@@ -137,6 +138,7 @@ add_test(NAME re_star_normal_test
     WORKING_DIRECTORY ${TEST_BIN_DIR}
     COMMAND ./re_star_normal)
 
+# The preconditions of the regular expression engine and the passes of its goals (no pipeline compiled)
 parabix_add_executable(NAME re_preconditions SRC re_preconditions.cpp
                        DEPS kernel.re re.parse re.unicode toolchain)
 # Relaxed lookaheads (re::relaxLookaheads) and where lookaheads are tested (no pipeline compiled)
@@ -160,7 +162,7 @@ add_test(NAME re_replacement_test
 # UnicodeSet insertions and set operations against a bit-vector reference (no pipeline compiled)
 parabix_add_executable(NAME unicode_set SRC unicode_set.cpp
                        DEPS unicode.core)
-add_test(NAME unicode_set_test
+add_test(NAME unicode_set_operations_test
     WORKING_DIRECTORY ${TEST_BIN_DIR}
     COMMAND ./unicode_set)
 
@@ -223,6 +225,8 @@ parabix_add_executable(NAME filter_spread_merge SRC filter_spread_merge.cpp
 add_test(NAME filter_spread_merge_test
     WORKING_DIRECTORY ${CMAKE_CURRENT_SOURCE_DIR}
     COMMAND python3 ${CMAKE_CURRENT_SOURCE_DIR}/filter_spread_merge_test.py ${TEST_BIN_DIR}/filter_spread_merge)
+# (It runs its cases four at a time.)
+set_tests_properties(filter_spread_merge_test PROPERTIES PROCESSORS 4)
 
 # Character classes on UTF-8 bytes (kernel::CharClassesKernel), checked with Python
 # StringSet kernels: the longest matches of sets with strings, compared with a reference

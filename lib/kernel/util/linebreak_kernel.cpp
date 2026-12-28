@@ -41,10 +41,12 @@ std::string EOF_annotation(UnterminatedLineAtEOF eofMode) {
     return "";
 }
 
-std::string NullModeAnnotation(NullCharMode nullMode) {
-    if (nullMode == NullCharMode::Break) return "+Null";
-    if (nullMode == NullCharMode::Abort) return "+AbortOnNull";
-    return "";
+//  (With a handler, the kernel has a scalar more, so that it is another kernel.)
+std::string NullModeAnnotation(NullCharMode nullMode, Scalar * signalNullObject) {
+    const std::string handler = signalNullObject ? "+handler" : "";
+    if (nullMode == NullCharMode::Break) return "+Null" + handler;
+    if (nullMode == NullCharMode::Abort) return "+AbortOnNull" + handler;
+    return handler;
 }
 
 Bindings makeOutputBreakBindings(UnterminatedLineAtEOF eofMode, StreamSet * lb) {
@@ -60,7 +62,7 @@ UnixLinesKernelBuilder::UnixLinesKernelBuilder(LLVMTypeSystemInterface & ts,
                                                UnterminatedLineAtEOF eofMode,
                                                NullCharMode nullMode,
                                                Scalar * signalNullObject)
-: PabloKernel(ts, "UnixLines" + sourceShape(Basis) + EOF_annotation(eofMode) + NullModeAnnotation(nullMode),
+: PabloKernel(ts, "UnixLines" + sourceShape(Basis) + EOF_annotation(eofMode) + NullModeAnnotation(nullMode, signalNullObject),
               {Binding{"basis", Basis}},
               makeOutputBreakBindings(eofMode, LineEnds),
               makeInputScalarBindings(signalNullObject), {}),
@@ -157,7 +159,7 @@ UnicodeLinesKernelBuilder::UnicodeLinesKernelBuilder(LLVMTypeSystemInterface & t
                                                      UnterminatedLineAtEOF eofMode,
                                                      NullCharMode nullMode,
                                                      Scalar * signalNullObject)
-: PabloKernel(ts, "UnicodeLB" + sourceShape(Basis) + EOF_annotation(eofMode) + NullModeAnnotation(nullMode) +
+: PabloKernel(ts, "UnicodeLB" + sourceShape(Basis) + EOF_annotation(eofMode) + NullModeAnnotation(nullMode, signalNullObject) +
                   (codegen::UTF8Errors == codegen::UTF8ErrorMode::DropBadInput ? "_drop" : ""),
               {Binding{"basis", Basis, FixedRate(), LookAhead(1)},
                   Binding{"lf", LF, FixedRate(), LookAhead(1)}},

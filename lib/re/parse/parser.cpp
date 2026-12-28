@@ -8,6 +8,7 @@
 #include <ucd/data/string_properties.h>
 #include <re/abnf/abnf_registry.h>
 
+#include <climits>
 #include <sstream>
 #include <string>
 #include <algorithm>
@@ -420,11 +421,13 @@ std::pair<int, int> RE_Parser::parse_range_bound() {
 }
 
 unsigned RE_Parser::parse_int() {
-    unsigned value = 0;
+    uint64_t value = 0;
     if (!atany("0123456789")) ParseFailure("Expecting integer");
     do {
         value *= 10;
         value += static_cast<int>(get1()) - 48;
+        //  (The bounds of a Rep are ints.)
+        if (value > INT_MAX) ParseFailure("Repetition bound too large");
     } while (atany("0123456789"));
     return value;
 }

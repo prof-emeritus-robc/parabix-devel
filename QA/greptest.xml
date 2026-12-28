@@ -2353,4 +2353,35 @@ bc
 </datafile>
 <grepcase regexp="z" datafile="match_near_eof" flags="-UnicodeIndexing" greplines="2"/>
 <grepcase regexp="z" datafile="match_near_eof" flags="-UnicodeIndexing -UnicodeBasisMode" greplines="2"/>
+<!-- Nested repetitions: combined levels and the star normal form. The last line spans several blocks. -->
+<datafile id="nested_repetitions">abab
+abc
+abababab
+abababababababababab
+ab
+x
+xaa
+abaabcaaabcaabaaababcaaabcabaababcaabcaaabaabaaabcabcaaababaabcabcaabaaabaabcaaabcabaaababcaabcabaabaaabcaabcaaababaaabcabcaababaabcaaabcaabaaababcaaabcabaababcaabcaaabaabaaabcabcaaababaabcabcaabaaabaabcaaabcabaaababcaabcabaabaaabcaabcaaababaaabcabcaababaabcaaabcaabaaababcaaabcabaababcaabcaaabaabaaabcabcaaababaabcabcaabaaabaabcaaabcabaaababcaabcabaabaaabcaabcaaababaaabcabcaababaabcaaabcaabaaababcaaabcabaababcaabcaaabaabaaabcabcaaababaabcabcaabaaabaabcaaabcabaaababcaabcabaabaaabcaabcaaababaaabcabcaababaabcaaabcaabaaababcaaabcabaababcaabcaaabaabaaabcabcaaababaabcabcaabaaabaabcaaabcabaaababcaabcabaabaaabcaabcaaababaaabcabcaababaabcaaabcaabaaababcaaabcabaababcaabcaaabaabaaabcabcaaababaabcabcaabaaabaabcaaabcabaaababcaabcabaabaaabcaabcaaababaaabcabcaababaabcaaabcaabaaababcaaabcabaababcaabcaaabaabaaabcabcaaababaabcabcaabaaabaabcaaabcabaaababcaabcabaabaaabcaabcaaababaaabcabcaababaabcaaabcaabaaababcaaabcabaababcaabcaaabaabaaabcabcaaababaabcabcaabaaabaabcaaabcabaaababcaabcabaabaaabcaabcaaababaaabcabcaababaabcaaabcaabaaababcaaabcabaababcaabcaaabaabaaabcabcaaababaabcabcaabaaabaabcaaabcabaaababcaabcabaabaaabcaabcaaababaaabcabcaababaabcaaabcaabaaababcaaabcabaababcaabcaaabaabaaabcabcaaababaabcabcaabaaabaabcaaabcabaaababcaabcabaabaaabcaabcaaababaaabcabcaababaabcaaabcaabaaababcaaabcabaababcaabcaaabaabaaabcabcaaababaabcabcaabaaabaabcaaabcabaaababcaabcabaabaaabcaabcaaababaaabcabcaababaabcaaabcaabaaababcaaabcabaababcaabcaaabaabaaabcabcaaababaabcabcaabaaabaabcaaabcabaaababcaabcabaabaaabcaabcaaababaaabcabcaababaabcaaabcaabaaababcaaabcabaababcaabcaaabaabaaabcabcaaababaabcabcaabaaabaabcaaabcabaaababcaabcabaabaaabcaabcaaababaaabcabcaababaabcaaabcaabaaababcaaabcabaababcaabcaaabaabaaabcabcaaababaabcabcaabaaabaabcaaabcabaaababcaabcabaabaaabcaabcaaababaaabcabcaababaabcaaabcaabaaababcaaabcabaababcaabcaaabaabaaabcabcaaababaabcabcaabaaabaabcaaabcabaaababcaabcabaabaaabcaabcaaababaaabcabcaababaabcaaabcaabaaababcaaabcabaababcaabcaaabaabaaabcabcaaababaabcabcaabaaabaabcaaabcabaaababcaabcabaabaaabcaabcaaababaaabcabcaababaabcaaabcaabaaababcaaabcabaababcaabcaaabaabaaabcabcaaababaabcabcaabaaabaabcaaabcabaaababcaabcabaabaaabcaabcaaababaaabcabcaababaabcaaabcaabaaababcaaabcabaababcaabcaaabaabaaabcabcaaababaabcabcaabaaabaabcaaabcabaaababcaabcabaabaaabcaabcaaababaaabcabcaababaabcaaabcaabaaababcaaabcabaababcaabcaaabaabaaabcabcaaababaabcabcaabaaabaabcaaabcabaaababcaabcabaabaaabcaabcaaababaaabcabcaababaabcaaabcaabaaababcaaabcabaababcaabcaaabaabaaabcabcaaabc
+</datafile>
+<grepcase regexp="^(?:(?:a?b?)+c?)*$" datafile="nested_repetitions" grepcount="6"/>
+<grepcase regexp="^(?:(?:a?b?)+c?)*$" datafile="nested_repetitions" flags="-UnicodeIndexing" grepcount="6"/>
+<grepcase regexp="^(?:(?:a?b?)+c?)*$" datafile="nested_repetitions" flags="-UnicodeIndexing -UnicodeBasisMode" grepcount="6"/>
+<grepcase regexp="^(?:(?:a*b)*c)*$" datafile="nested_repetitions" greplines="2 8"/>
+<grepcase regexp="^(?:(?:a*b)*c)*$" datafile="nested_repetitions" flags="-UnicodeIndexing" greplines="2 8"/>
+<grepcase regexp="^(?:(?:a*b)*c)*$" datafile="nested_repetitions" flags="-UnicodeIndexing -UnicodeBasisMode" greplines="2 8"/>
+<grepcase regexp="^(?:(?:a*b)*c)*$" datafile="nested_repetitions" flags="-BlockSize=128" greplines="2 8"/>
+<grepcase regexp="^(?:(?:ab|bcd|ba){4,5})*$" datafile="nested_repetitions" greplines="3 4"/>
+<grepcase regexp="^(?:(?:ab|bcd|ba){4,5})+$" datafile="nested_repetitions" greplines="3 4"/>
+<grepcase regexp="^(?:a+b|(?:ab)*){2,}$" datafile="nested_repetitions" greplines="1 3 4 5"/>
+<grepcase regexp="^x(?:a*){0}$" datafile="nested_repetitions" greplines="6"/>
+<!-- A loop within an expanded repetition of more copies than the if-insertion gap, in a loop. -->
+<datafile id="loop_in_expansion_in_loop">cbcba
+ababcbbacba
+cbcb
+cbcbacbcba
+cba
+</datafile>
+<grepcase regexp="^(?:(?:(?:ab|bca|ba)*(?:c|b)){4}a)*$" datafile="loop_in_expansion_in_loop" greplines="1 2 4"/>
+<grepcase regexp="^(?:(?:(?:ab|bca|ba)*(?:c|b)){4}a)*$" datafile="loop_in_expansion_in_loop" flags="-UnicodeIndexing" greplines="1 2 4"/>
+<grepcase regexp="^(?:(?:(?:ab|bca|ba)*(?:c|b)){4}a)*$" datafile="loop_in_expansion_in_loop" flags="-UnicodeIndexing -UnicodeBasisMode" greplines="1 2 4"/>
 </greptest>

@@ -242,7 +242,7 @@ Tests with no bug of their own, or whose bug could not be shown again (below).
 | test_host_cpus.cpp | 2026-12-14 `ff0d1180d` | 1 | `` test_host_cpus  `` |
 | test_region_rearrangement.cpp | 2026-12-23 `2123e80d6` | 1 | `` test_region_rearrangement '--test-filter=^in_place_(reorder\|missing\|long)$' `` |
 | state_scan.cpp | 2026-12-23 `1bb16d46c` | 1 | `` state_scan f0 ``; text: `` \xaa\xaa\xaa\u0000\xbe\xe4\u001bU\u0000\xaa\u001bU\xffU\xffD… `` |
-| test_reversed_stash.cpp | 2026-12-24 `db31b948c` | 1 | `` test_reversed_stash --quick `` |
+| test_reversed_stash.cpp | 2026-12-24 `db31b948c` | 1 | `` test_reversed_stash --quick -BlockSize=128 `` |
 | filter_spread_merge.cpp | 2026-12-24 `7393a9c2a` | 4 | `` filter_spread_merge filter d m -n=8 ``; text: `` the quick brown fox jumps over the lazy dog, twice around the park ``; text: `` 10010{13}1 `` |
 | re_relax_lookaheads.cpp | 2026-12-24 `a841b7293` | 1 | `` re_relax_lookaheads  `` |
 | index_test.cpp | older; cases added since | 1 | `` index_test '--test-filter=^long_runs_6' `` |

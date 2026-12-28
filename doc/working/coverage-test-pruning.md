@@ -1,6 +1,6 @@
 # Code coverage and test pruning plan for parabix-devel
 
-Status: 2026-12-26. Steps 1 to 3 are done (branch `coverage-measure`, see [coverage.md](../coverage.md));
+Status: 2026-12-28. Steps 1 to 3 are done and on master (see [coverage.md](../coverage.md)); step 4 is open;
 the pilot measurements are from master `43aec9beb`.
 
 Measure coverage per case, not per CTest test, on the host branches, the edges of the JIT-generated IR and the kernels compiled. Then treat tests by kind: give tests of Unicode data kernels better data, and prune only tests that are grids of settings. Pipeline code is covered once, by its own tests, and never counts as a reason to keep a case elsewhere.
@@ -31,13 +31,13 @@ Setup: clang 18 coverage build (`ARTIFACT_MODE=Single`, Release) on a 4-core clo
 - **Caveat:** `llvm-cov` reported about 1,150 functions with mismatched data, inline functions compiled into both the test program and the library; their lines are left out. Mapping inline functions to one object (or linking the test statically) fixes that in the real job.
 - **Run cost:** each full pass took 2 min to run and 2.8 min to reduce to sets on 4 cores; the clang build took about 12 min from clean.
 
-The pilot's scripts and its JIT pass (a prototype of about 85 lines in `driver.cpp`) are not in the repository; step 1 of the rollout adds them.
+The pilot's scripts and its JIT pass (a prototype of about 85 lines in `driver.cpp`) were not committed; step 1 of the rollout replaced them with `QA/coverage_report.py`, `QA/testcase.py` and `JITCoveragePass` (`lib/kernel/pipeline/driver/jit_coverage.cpp`).
 
 ## Tooling and build configuration
 
 Use clang’s source-based coverage (`-fprofile-instr-generate -fcoverage-mapping`, read with `llvm-profdata` and `llvm-cov`) in a separate `build-cov` tree, not gcov. It gives branch coverage per process with no shared `.gcda` files, so cases can run in parallel and each writes its own profile. The LLVM 18 toolchain that CI already installs has it; on Ubuntu it also needs `libclang-rt-18-dev` for the profile runtime.
 
-- **Configure:** `CC=clang-18 CXX=clang++-18 cmake -DCMAKE_BUILD_TYPE=Release -DARTIFACT_MODE=Single -DCMAKE_C_FLAGS/CMAKE_CXX_FLAGS="-fprofile-instr-generate -fcoverage-mapping"` plus the same flag on the exe and shared linker lines. A CMake option (`PARABIX_COVERAGE=ON`) should wrap this so nobody copies flags by hand.
+- **Configure:** `CC=clang-18 CXX=clang++-18 cmake -DCMAKE_BUILD_TYPE=Release -DARTIFACT_MODE=Single -DCMAKE_C_FLAGS/CMAKE_CXX_FLAGS="-fprofile-instr-generate -fcoverage-mapping"` plus the same flag on the exe and shared linker lines. The CMake option `PARABIX_COVERAGE=ON` now wraps this, so nobody copies flags by hand ([coverage.md](../coverage.md)).
 - **One library:** `ARTIFACT_MODE=Single` builds one `libparabix.so`, so `llvm-cov` needs only `-object libparabix.so` beside each tool, not 40 libraries.
 - **Release, not Debug:** coverage mapping comes from the front end, so -O2 keeps exact counts and the run stays close to CI speed. Debug would also change which `assert` paths exist.
 - **Object cache off:** a kernel found in `~/.parabix/objcache` is loaded without generating its IR, so the generator code never runs and its lines read as unexecuted. Every coverage run sets `PARABIX_OBJECT_CACHE_DIR` to an empty directory per case (or passes `-enable-object-cache=false`). The pilot does this; cached and uncached coverage of the same case differ completely.
@@ -49,7 +49,7 @@ Use clang’s source-based coverage (`-fprofile-instr-generate -fcoverage-mappin
 Host coverage sees the C++ that generates kernels, not the IR it generates, so measure three layers and treat a case as redundant only when it adds nothing in any of them.
 
 1. **Generator coverage (host, clang):** which code-generation paths ran, in pablo, the kernels’ `generate*` methods and the pipeline compiler. Most Parabix logic lives here, so this layer already separates many kernel shapes. It says nothing about what the generated code did with the data.
-2. **Edge coverage of the generated IR:** a function pass added at the end of `BaseDriver::runAllOptimizationPasses` (`lib/kernel/pipeline/driver/driver.cpp`, next to the existing `TracePass`), turned on by `PARABIX_JIT_COVERAGE_FILE`. Every edge out of a conditional branch or switch gets a block that stores 1 into a host byte array; at exit the taken edges are written as `function:branch:successor`. This covers the pipeline compiler’s run-time logic (segment hand-over, final strides, buffer growth), where the Dec 24 race lived. The pilot below uses an 85-line prototype of it.
+2. **Edge coverage of the generated IR:** a function pass at the end of the JIT optimization passes (`JITCoveragePass`, `lib/kernel/pipeline/driver/jit_coverage.cpp`), turned on by `PARABIX_JIT_COVERAGE_FILE`. Every edge out of a conditional branch or switch gets a block that stores 1 into a host byte array; at exit the taken edges are written as `function:branch:successor`. This covers the pipeline compiler’s run-time logic (segment hand-over, final strides, buffer growth), where the Dec 24 race lived. The pilot below used an 85-line prototype of it in `driver.cpp`.
 3. **Configuration coverage:** the set of kernels compiled for a case (their cache signatures, read from the per-case object cache directory) and the run-time settings that select code paths only by timing: thread count, segment size, `-BlockSize`, input length class. For parameter grids, the existing IPOG covering arrays (`QA/xlit_combinatorial/covering.py`) pick a 2-way or 3-way covering subset instead of the full product.
 
 Limits of layer 2, and what to do about them:
@@ -117,8 +117,8 @@ No case is deleted. A removed case moves from the core suite to an extended suit
 
 - **Manifest:** `QA/test-tiers.json` lists the extended tests and cases. Anything not listed is core, so a new case is core until the next analysis.
 - **One selection for the whole suite:** a case may be left out for what another test covers. Cases are taken by coverage gained per second, up to 90% of what the full suite covers; the last 10% would take most of the time (13% of the instrumented time for 95%, 48% for 100%, against 7%).
-- **Always core:** pinned cases and tests (`PINNED_TESTS`: checks of errors, of the pipeline compiler and of the CSV tools), the quickest case of each driver, and cases without coverage data, such as those that must end in an error.
-- **Selection:** the `testcase.py` helper and `ctest` read `PARABIX_TEST_TIER=core|all` (default `core`). `ctest` shows extended tests as disabled.
+- **Always core:** pinned cases and tests (`PINNED_TESTS`: checks of errors, of the pipeline compiler and of the CSV tools), the quickest case of each driver, cases without coverage data, such as those that must end in an error, and the minimal cases of fixed bugs (`QA/minimal`), which run first.
+- **Selection:** the `testcase.py` helper and `ctest` read `PARABIX_TEST_TIER=core|all` (default `core`). `ctest` leaves the extended tests out, and says at the end of its summary how many more tests and cases there are.
 - **Where each tier runs:** `ctest` runs core. The daily CI runs `all` on linux-x64 and linux-arm64 in turn, and core in its other jobs; `release.yml` runs `all` on linux-x64, arm64, macOS and FreeBSD.
 - **What core can miss:** a fault that depends on the length of the input or on timing, not on the branches taken. When the daily run finds one, the case that found it is pinned to core.
 - **Coverage is not enough for kernels with few branches:** alone, it left out the default mode of `FilterByMask` of bit streams, and 26 of the 64 pairs of operation and CPU features in `filter_spread_merge_test`. That driver pins a case of each operation with each mode and feature set.
@@ -131,7 +131,7 @@ Four steps, each usable on its own; the effort figures are estimates of focused 
 
 1. **Measure (done).** `PARABIX_COVERAGE` CMake option, the JIT edge pass behind its variable, `QA/testcase.py`, the report, and the helper in the drivers with many cases.
 2. **Choose the core tier (done).** Coverage of the whole suite, `QA/test-tiers.json`, and fault replay on 4 known fixes: the core tier finds each of them.
-3. **Switch the default (done on the branch).** `ctest` runs core; the daily CI runs everything on linux-x64 and linux-arm64 in turn, and a release on every platform.
+3. **Switch the default (done).** `ctest` runs core; the daily CI runs everything on linux-x64 and linux-arm64 in turn, and a release on every platform.
 4. **Make core cheaper.** Split the slow tests that are still one case each, and give richer texts to kernels that run only on thin ones.
 
 **Machine cost:** it depends on the kernels, since every case compiles all of its own. A case took 0.3 s in `nested_pipeline_outputs_test`, 7 s on average in the xlit sample, and 34 s in `normalization_test` on 2 cores (14 s on an M3). An estimated 3,000 to 6,000 cases, 3 times each, are therefore well over the 6-hour limit of one GitHub job, and the job has to be split by driver. Disk use is transient: 23 MB of raw profile per case, deleted once reduced to a set.

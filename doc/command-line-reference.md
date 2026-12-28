@@ -8,13 +8,39 @@ categories marked *(developer)* are those of `--help-hidden` only.
 
 ## Contents
 
-Tools: [`audioamplifier`](#audioamplifier), [`base64`](#base64), [`csv2json`](#csv2json), [`cutcsv`](#cutcsv), [`discontinuity`](#discontinuity), [`editd`](#editd), [`gb18030`](#gb18030), [`grepcsv`](#grepcsv), [`hashdemo`](#hashdemo), [`hexlines`](#hexlines), [`icgrep`](#icgrep), [`idisa_exerciser`](#idisa_exerciser), [`idisa_test`](#idisa_test), [`json`](#json), [`ldml_trules`](#ldml_trules), [`nfc`](#nfc), [`nfd`](#nfd), [`nfkd`](#nfkd), [`stereo2mono`](#stereo2mono), [`thai_break`](#thai_break), [`tokenizer`](#tokenizer), [`u32u16`](#u32u16), [`u32u8`](#u32u8), [`u8u16`](#u8u16), [`wcount`](#wcount), [`x8u16`](#x8u16), [`xch`](#xch), [`xlit`](#xlit), [`xml`](#xml), [`ztf-hash`](#ztf-hash), [`ztf-runs`](#ztf-runs), [`ztf1`](#ztf1).
+Tools: [`abnf_re`](#abnf_re), [`audioamplifier`](#audioamplifier), [`base64`](#base64), [`csv2json`](#csv2json), [`cutcsv`](#cutcsv), [`discontinuity`](#discontinuity), [`editd`](#editd), [`gb18030`](#gb18030), [`grepcsv`](#grepcsv), [`hashdemo`](#hashdemo), [`hexlines`](#hexlines), [`icgrep`](#icgrep), [`idisa_exerciser`](#idisa_exerciser), [`idisa_test`](#idisa_test), [`json`](#json), [`ldml_trules`](#ldml_trules), [`nfc`](#nfc), [`nfd`](#nfd), [`nfkd`](#nfkd), [`stereo2mono`](#stereo2mono), [`thai_break`](#thai_break), [`tokenizer`](#tokenizer), [`u32u16`](#u32u16), [`u32u8`](#u32u8), [`u8u16`](#u8u16), [`wcount`](#wcount), [`x8u16`](#x8u16), [`xch`](#xch), [`xlit`](#xlit), [`xml`](#xml), [`ztf-hash`](#ztf-hash), [`ztf-runs`](#ztf-runs), [`ztf1`](#ztf1).
 
 [Shared options](#shared-options).
 
-Not covered (no Parabix command line): `unicode_set_test`.
-
 # Tools
+
+## `abnf_re`
+
+Translate the rules of an ABNF grammar (RFC 5234, RFC 7405) to regular expressions in the syntax of icgrep, the rules they use as (?&ID:rule): every rule of the grammar, or the one --rule names.
+
+```text
+USAGE: abnf_re [options] <ABNF file | grammar ID>
+```
+
+### abnf_re Options
+
+The grammar is an ABNF file or the ID of a grammar of the grammar directory (RFC3986; see --grammars). A rule named with its grammar ID (--rule=RFC3986:host) needs no grammar argument.
+
+```text
+  --core             - Print the core rules of RFC 5234 Appendix B.1 (ID RFC5234), with no grammar
+                       argument
+  --grammar-id=<ID>  - The ID of the grammar of an ABNF file, the namespace of its rules (default:
+                       the file name up to its first dot, in upper case: rfc3986.abnf is RFC3986)
+  --grammars         - List the grammar IDs of the grammar directory
+  --inline           - Print the definitions of the rules used in place of their names
+  --octets           - The terminal values of an ABNF file are bytes (default: codepoints)
+  --rule=<[ID:]rule> - Print only this rule: a rule of the grammar (host), or a rule with its
+                       grammar ID, as in a pattern (RFC3986:host, for (?&RFC3986:host)), with or
+                       without the grammar argument
+  --self-test        - Run the built-in test cases
+```
+
+Shared options shown by `--help`: Input and Output Options.
 
 ## `audioamplifier`
 
@@ -204,17 +230,6 @@ These options control the input.
 These options control the output.
 
 ```text
-  Abbreviated output mode options:
-      -c                    - Display only the count of matching lines per file.
-      -l                    - Display only the names of files that have at least one match to the pattern.
-      -L                    - Display only the names of files that do not match the pattern.
-      -q                    - Do not generate any output and ignore errors; set the return to zero status if a match is found.
-      --count                - Alias for -c
-      --countall             - Count and display the total number matched positions of files that have at least one match.
-      --files-with-match     - Alias for -l
-      --files-without-match  - Alias for -L
-      --quiet                - Alias for -q
-      --silent               - Alias for -q
   -A <int>                - Print <num> lines of context after each matching line.
   --after-context         - Alias for -A
   -B <int>                - Print <num> lines of context before each matching line.
@@ -222,15 +237,24 @@ These options control the output.
   --before-context        - Alias for -B
   --byte-offset           - Alias for -b
   -C <int>                - Print <num> lines of context before and after each matching line.
+  -c                      - Display only the count of matching lines per file.
   --colors=<value>        - Set colorization of the output
     =always               -   Enable colorization
     =auto                 -   Colorize output to a terminal (not with NO_COLOR or TERM=dumb)
     =never                -   Disable colorization
   --colours               - Alias for -color
   --context               - Alias for -C
+  --count                 - Alias for -c
+  --countall              - Count and display the total number matched positions of files that have
+                            at least one match.
+  --files-with-match      - Alias for -l
+  --files-without-match   - Alias for -L
   -H                      - Show the file name with each matching line.
   -h                      - Do not show filenames with matches.
   --initial-tab           - Alias for -T
+  -L                      - Display only the names of files that do not match the pattern.
+  -l                      - Display only the names of files that have at least one match to the
+                            pattern.
   --label=<string>        - Set a label for input lines matched from stdin.
   --line-buffered         - Buffer lines to output.
   --line-number           - Alias for -n
@@ -242,9 +266,12 @@ These options control the output.
   -o                      - Display only the matched text: each maximal span of nonempty matches,
                             one per output line (with -b, its offset).
   --only-matching         - Alias for -o
+  -q                      - Do not generate any output and ignore errors; set the return to zero
+                            status if a match is found.
+  --quiet                 - Alias for -q
   --replace=<replacement> - Print each matching line with its matches replaced: $n, ${n} or \n for
-                            capture n (so far, captures of one string only), $$ for $, \\ for \, \t,
-                            \x{HH...}.
+                            capture n, $0 for the whole match, $$ for $, \\ for \, \t, \x{HH...}.
+  --silent                - Alias for -q
   -T                      - Line up matched line content using an initial tab character.
   --with-filename         - Alias for -H
   -Z                      - Write NUL characters after filenames generated to output.
@@ -263,16 +290,23 @@ USAGE: idisa_exerciser [options] <IDISA op> <field width> [operation args..]
 ### idisa_exerciser Options
 
 ```text
-  --disable-checks    - Don't run checks (for more precise timing comparisons).
-  --drop-best=<runs>  - Drop the best timing(s) from the average over multiple runs.
-  --drop-worst=<runs> - Drop the worst timing(s) from the average over multiple runs.
-  --hex               - Write the output as a hex dump.
-  -q                  - Suppress output, set the return code only.
-  --repeat=<runs>     - Re-run the operation multiple times.
-  --time-run          - Report pipeline compilation and kernel execution time.
-  --timing            - Alias for --time-run
-  --warmup=<runs>     - Run the operation on all input a number of times before recording timings.
-  -x                  - Alias for --hex
+  --bench-chains=<J>      - With --bench-repeat, J independent chains per block.
+  --bench-repeat=<K>      - Apply the operation K times per block, in a chain (for timing the
+                            operation; needs --disable-checks).
+  --bench-shared-operands - With --bench-repeat, keep the operands after the first fixed within a
+                            block, so that all applications share them (one pext mask for many
+                            streams).
+  --disable-checks        - Don't run checks (for more precise timing comparisons).
+  --drop-best=<runs>      - Drop the best timing(s) from the average over multiple runs.
+  --drop-worst=<runs>     - Drop the worst timing(s) from the average over multiple runs.
+  --hex                   - Write the output as a hex dump.
+  -q                      - Suppress output, set the return code only.
+  --repeat=<runs>         - Re-run the operation multiple times.
+  --time-run              - Report pipeline compilation and kernel execution time.
+  --timing                - Alias for --time-run
+  --warmup=<runs>         - Run the operation on all input a number of times before recording
+                            timings.
+  -x                      - Alias for --hex
 ```
 
 Shared options shown by `--help`: Input and Output Options, Execution Options, Object Cache Options.
@@ -915,6 +949,8 @@ These options report how transforms are analyzed, planned and run.
   --kernel-counts               - Report the conversion groups of the transform (with their rules
                                   and kernels) and the kernels of its pipeline, built without
                                   compiling it, and exit
+  --nested-transforms-trace     - With --nested-transforms, report on stderr each transform invoked:
+                                  nested (with its streams in), or inline and why
   --only-group=<uint>           - Apply only the rules of conversion group N (1-based, the
                                   conversion groups of --plan in order) of the transform given,
                                   without its filter, its transform rules (the transforms it
@@ -1014,11 +1050,15 @@ These options choose among the ways of implementing transforms (doc/xlit.md).
   --fused-loop-consumers           - Decide the string rules of a correction kernel whose decisions
                                      its While loop does not need after the loop (default on; 0 to
                                      decide them in it)
+  --fused-loop-given-state         - Apply a correction kernel's decisions in a given-state kernel
+                                     from the state of a loop kernel (testing)
   --fused-loop-relevant-classes    - In a correction kernel's While loop, compute the value of each
                                      item of the before contexts only from the converted subgroups
                                      whose outcomes may give it another value than the other
                                      outcomes of their characters (default on; 0 from every
                                      converted subgroup)
+  --fused-loop-scan                - Apply an eligible correction kernel as a finite-state scan of
+                                     its states (prototype)
   --fused-loop-split               - Split a correction kernel whose While loop has consumers into a
                                      loop kernel and a post kernel (default on; 0 for one kernel)
   --fused-priority                 - Match the earlier rules that a rule yields to at the same
@@ -1051,6 +1091,11 @@ These options choose among the ways of implementing transforms (doc/xlit.md).
                                      any such step wholly in Unicode mode)
   --mux-class-kernels=<uint>       - The number of kernels computing the classes of multiplexed
                                      mapping numbers (0: with the other classes)
+  --nested-transforms              - Apply each transform invoked by a :: Name; rule (not a built-in
+                                     one) as a nested pipeline kernel, cached as a unit, so that a
+                                     new composition of cached transforms compiles only its own
+                                     pipeline (a prototype: issue #31,
+                                     doc/nested-transforms-plan.md; in UTF-8 and Unicode modes)
   --nfc-input-nfd                  - Compose (Any-NFC) with NormalizationInput::InputIsNFD where the
                                      text is known to be in NFD: an NFD stage (a step or a transform
                                      of NFD status Always) comes before it in the transform, or in
@@ -1196,32 +1241,30 @@ Shared options shown by `--help`: Input and Output Options, Execution Options, O
 These options control regular expression parsing and interpretation.
 
 ```text
-  Regular expression syntax: (default PXRE)
-      -E               - Posix extended regular expression (ERE) syntax
-      -F               - Fixed strings, separated by newlines
-      -G               - Posix basic regular expression (BRE) syntax
-      -P               - PXRE syntax, the Parabix regular expressions in the Perl style (the default)
-      --extended-regexp - Alias for -E
-      --fixed-strings   - Alias for -F
-      --basic-regexp    - Alias for -G
-      --perl-regexp     - Alias for -P
-      --PXRE            - Alias for -P
-      --GLOB            - Posix GLOB syntax for file name patterns
-      --PROSITE         - PROSITE protein patterns syntax
-  -e <string>        - Regular expression
-  -f <string>        - Take regular expressions (one per line) from a file.
-  --file             - Alias for -f
-  -i                 - Ignore case distinctions in the pattern and the file.
-  --ignore-case      - Alias for -i
-  --invert-match     - Alias for -v
-  --line-regexp      - Alias for -x
-  --regexp           - Alias for -e
-  --U2               - Enable Unicode Level matching under canonical and compatible (?K)
-                       equivalence.
-  -v                 - Invert match results: select non-matching lines.
-  -w                 - Require that whole words be matched.
-  --word-regexp      - Alias for -w
-  -x                 - Require that entire lines be matched.
+  --basic-regexp    - Alias for -G
+  -E                - Posix extended regular expression (ERE) syntax
+  -e <string>       - Regular expression
+  --extended-regexp - Alias for -E
+  -F                - Fixed strings, separated by newlines
+  -f <string>       - Take regular expressions (one per line) from a file.
+  --file            - Alias for -f
+  --fixed-strings   - Alias for -F
+  -G                - Posix basic regular expression (BRE) syntax
+  --GLOB            - Posix GLOB syntax for file name patterns
+  -i                - Ignore case distinctions in the pattern and the file.
+  --ignore-case     - Alias for -i
+  --invert-match    - Alias for -v
+  --line-regexp     - Alias for -x
+  -P                - PXRE syntax, the Parabix regular expressions in the Perl style (the default)
+  --perl-regexp     - Alias for -P
+  --PROSITE         - PROSITE protein patterns syntax
+  --PXRE            - Alias for -P
+  --regexp          - Alias for -e
+  --U2              - Enable Unicode Level matching under canonical and compatible (?K) equivalence.
+  -v                - Invert match results: select non-matching lines.
+  -w                - Require that whole words be matched.
+  --word-regexp     - Alias for -w
+  -x                - Require that entire lines be matched.
 ```
 
 ### File Selection Options
@@ -1270,6 +1313,7 @@ These options control the parsing and field selection of CSV input.
   --columns=<string>              - A comma-separated list of column names or indices
   -d                              - Alias for --delimiter
   --delimiter=<Unicode character> - Delimiter to separate fields (default comma)
+  --dyn                           - Test Dynamic Repeating StreamSet
   --field-match                   - Require that the entire field be matched
   --headers=<string>              - CSV column headers (explicit string or filename)
   --headers-from-file             - Interpret headers parameter as file name with header line
@@ -1278,6 +1322,9 @@ These options control the parsing and field selection of CSV input.
   --quotechar=<Unicode character> - Quote character (default double quote)
   -r                              - Alias for --regex
   --regex=<string>                - Regular expression to search the selected columns for
+  --standardize                   - Write standard CSV: ',' delimiters, '"' quotes and LF line ends
+                                    (the default); --standardize=0 keeps the delimiters, quotes and
+                                    line ends of the input
   -t                              - Alias for --tabs
   --tabs                          - Use tabs as delimiter (overrides --delimiter)
   -x                              - Alias for --field-match
@@ -1392,6 +1439,7 @@ These options write the code generated at each stage of JIT compilation, and oth
   Regular expression passes to print
       --ShowREs                      - Show parsed regular expressions and transformations that change them
       --ShowAllREs                   - Print all regular expression passes
+      --ShowPlan                     - Show the plan of the regular expression engine for each pipeline: the strategies chosen, and why others do not apply
   --print-nesting-streams         - Print the stream values of the nesting kernel
   --ShowASM[=<filename>]            - Print generated assembly code to stderr (by omitting
                                       =<filename>) or a file
@@ -1558,11 +1606,16 @@ These options control how kernel code is generated and compiled.
   --compile-threads=<integer>          - Maximum number of threads used for JIT compilation (0: the
                                          usable CPUs, at most 8).
   --cpu-features[=<attrs>]               - Comma delimited list of CPU features to enable or disable
-                                           (+gfni,-avx512f): for the JIT target and the IDISA builder
+                                           (+gfni,-avx512f): for the JIT target and the IDISA
+                                           builder
   --enable-kernel-module-inliner       - Run a whole-module inliner pass over each kernel's IR
                                          before object generation.
   --i64-builder                        - Force fallback (scalar) path even at larger bit block size
   --idisa_experiment=<string>          - 
+  --jit-symbol-map=<string>            - Write the address, size and name of each symbol of the
+                                         JIT-linked code (compiled or loaded from the object cache)
+                                         to this file, to name the frames of JIT code in a
+                                         debugger's backtrace (they carry no debug information).
   --optimization-level=<value>         - Set the front-end optimization level:
     =none                              -   no optimizations (default)
     =less                              -   trivial optimizations
@@ -1602,23 +1655,31 @@ These options control the compilation of Pablo kernels.
 These options choose among strategies for compiling regular expressions (doc/re-modes.md).
 
 ```text
-      --DisableLog2BoundedRepetition     - disable log2 optimizations for bounded repetition of bytes
-      --DisableMatchStar                 - disable MatchStar optimization
-  --byte-CC-limit=<uint>              - Max number of CCs for byte CC pipeline.
-  --ColourizeByTemplate               - Insert colour escapes by merging a repeating template, as
-                                        csv2json does (default: true).
-  --enable-byte-mode                  - Process regular expressions in byte mode
-  --enable-property-kernels           - Enable Unicode property kernels.
-  --enable-simple-RE-kernels          - Enable individual CC kernels for simple REs.
-  --file-batch-segments=<int>         - Max total size (as a multiple of segment size) for
-                                        processing small files as a batch
-  --grep-phase-boundaries             - A pipeline phase boundary before the matched lines are
-                                        selected (with context or colors)
-  --GrepUseLayers                     - Alias for --grep-phase-boundaries
-  --if-insertion-gap=<int>            - Minimum number of nonempty elements between inserted if
-                                        short-circuit tests
-  --match-coordinates=<int>           - Enable experimental MatchCoordinates kernels with a given
-                                        number of blocks per stride
+      --DisableLog2BoundedRepetition      - disable log2 optimizations for bounded repetition of bytes
+      --DisableMatchStar                  - disable MatchStar optimization
+  --byte-CC-limit=<uint>               - Max number of CCs for byte CC pipeline.
+  --capture-replace=<value>            - How a search and replace assembles the references to
+                                         captures of its replacement
+    =auto                              -   in place, by rotation, else by sorting each match (default)
+    =sort                              -   by sorting each match, wherever that applies
+    =rearrange                         -   by rearranging the captures of each match as the regions of a record, wherever that applies
+  --ColourizeByTemplate                - Insert colour escapes by merging a repeating template, as
+                                         csv2json does (default: true).
+  --enable-byte-mode                   - Process regular expressions in byte mode
+  --enable-property-kernels            - Enable Unicode property kernels.
+  --enable-simple-RE-kernels           - Enable individual CC kernels for simple REs.
+  --file-batch-segments=<int>          - Max total size (as a multiple of segment size) for
+                                         processing small files as a batch
+  --filtered-rep-threshold=<uint>      - The bound from which a repetition with a characteristic
+                                         subexpression is bounded in the positions of its matches
+                                         (0: never)
+  --grep-phase-boundaries              - A pipeline phase boundary before the matched lines are
+                                         selected (with context or colors)
+  --GrepUseLayers                      - Alias for --grep-phase-boundaries
+  --if-insertion-gap=<int>             - Minimum number of nonempty elements between inserted if
+                                         short-circuit tests
+  --match-coordinates=<int>            - Enable experimental MatchCoordinates kernels with a given
+                                         number of blocks per stride
   --max-fixed-repetition-length=<uint> - The largest fixed length of a repeated expression without a
                                          characteristic subexpression bounded in log2 steps by
                                          positions modulo its length (greater lengths: by doubling)
@@ -1631,41 +1692,41 @@ These options choose among strategies for compiling regular expressions (doc/re-
                                          more is an error (0: no limit)
   --max-star-height=<uint>             - The largest nesting depth of repetitions in a regular
                                          expression, once simplified; more is an error (0: no limit)
-  --maxlimit-termination-mode=<value> - Method of pipeline termination when -m=maxlimit is reached.
-    =report                           -   halt pipeline after maxlimit using truncated streamset
-    =terminate                        -   halt pipeline after maxlimit using streamset copy
-    =zero                             -   fully process the file
-  --multiplexed-stream-limit=<uint>   - With --re-multiplex=auto, the most streams of multiplexed
-                                        codes used in place of the 21-bit Unicode basis
-  --re-multiplex=<value>              - Match over the codes of a multiplexed alphabet of the
-                                        character classes of a regular expression, rather than the
-                                        21-bit Unicode basis
-    =off                              -   never
-    =auto                             -   where the regular expression allows it and its codes need at most --multiplexed-stream-limit streams (default)
-    =force                            -   wherever the regular expression allows it
-  --re-num=<int>                      - Number of regular expressions processed by each kernel.
-  --reversal=<value>                  - How the text is reversed for the lookaheads of a
-                                        regular expression matched backward
-    =auto                             -   region, then whole for a text with a longer region (default)
-    =region                           -   each region in place, within --reverse-region-limit
-    =whole                            -   the whole text, in passes before the search, with no limit of length (icgrep, grepcsv)
-  --reversal-filter=<value>           - The text reversed for the lookaheads of a regular
-                                        expression matched backward
-    =none                             -   all of the text
-    =regions                          -   the lines that match with these lookaheads relaxed
-    =windows                          -   from the positions where the lookaheads are tested (default)
-  --reverse-region-limit=<uint>       - Maximum length of the regions (between characters the
-                                        regular expression cannot match, and line breaks) that it
-                                        reverses to match backward
-  --scanmatch-blocks=<int>            - Blocks per stride of the kernel scanning the matches for
-                                        output (default 4)
-  --UnicodeBasisMode                  - Require the full Unicode basis.
-  --UnicodeIndexing                   - Enable CC multiplexing and Unicode indexing.
-  --UseByteFilterByMask               - Use ByteFilterByMask.
-  --UseNestedColourizationPipeline    - Use a nested pipeline for colourization.
-  --whole-text-reversal-limit=<bytes> - Maximum memory, in bytes, for the streams of a text kept
-                                        by whole-text reversal (0: half of the physical memory)
-  --UsePhaseForColourization          - Use independent phase for colourization
+  --maxlimit-termination-mode=<value>  - Method of pipeline termination when -m=maxlimit is reached.
+    =report                            -   halt pipeline after maxlimit using truncated streamset
+    =terminate                         -   halt pipeline after maxlimit using streamset copy
+    =zero                              -   fully process the file
+  --multiplexed-stream-limit=<uint>    - With --re-multiplex=auto, the most streams of multiplexed
+                                         codes used in place of the 21-bit Unicode basis
+  --re-multiplex=<value>               - Match over the codes of a multiplexed alphabet of the
+                                         character classes of a regular expression, rather than the
+                                         21-bit Unicode basis
+    =off                               -   never
+    =auto                              -   where the regular expression allows it and its codes need at most --multiplexed-stream-limit streams (default)
+    =force                             -   wherever the regular expression allows it
+  --re-num=<int>                       - Number of regular expressions processed by each kernel.
+  --reversal=<value>                   - How the text is reversed for the lookaheads of a regular
+                                         expression matched backward
+    =auto                              -   region, then whole for a text with a longer region (default)
+    =region                            -   each region in place, within --reverse-region-limit
+    =whole                             -   the whole text, in passes before the search, with no limit of length (icgrep, grepcsv)
+  --reversal-filter=<value>            - The text reversed for the lookaheads of a regular
+                                         expression matched backward
+    =none                              -   all of the text
+    =regions                           -   the lines that match with these lookaheads relaxed
+    =windows                           -   from the positions where the lookaheads are tested (default)
+  --reverse-region-limit=<uint>        - Maximum length of the regions (between characters the
+                                         regular expression cannot match, and line breaks) that it
+                                         reverses to match backward
+  --scanmatch-blocks=<int>             - Blocks per stride of the kernel scanning the matches for
+                                         output (default 4)
+  --UnicodeBasisMode                   - Require the full Unicode basis.
+  --UnicodeIndexing                    - Enable CC multiplexing and Unicode indexing.
+  --UseByteFilterByMask                - Use ByteFilterByMask.
+  --UseNestedColourizationPipeline     - Use a nested pipeline for colourization.
+  --UsePhaseForColourization           - Use independent phase for colourization
+  --whole-text-reversal-limit=<bytes>  - Maximum memory, in bytes, for the streams of a text kept by
+                                         whole-text reversal (0: half of the physical memory)
 ```
 
 ### Character Class and UTF Compiler Options (developer)
@@ -1705,29 +1766,49 @@ These options control the compilation of character classes to bit stream logic.
 These options choose among implementations of the stream utility kernels.
 
 ```text
-  --ElemSpread                     - Use ElemSpreadKernel in place of byte spread by mask
+  --ElemSpread                         - Use ElemSpreadKernel in place of byte spread by mask
   --filter-by-mask=<setting=value,...> - Settings of FilterByMask in place of those that it chooses,
                                          for tests and measurements (doc/filter-by-mask.md). Bit
                                          streams: shift-copy=0|1, run-copy=<runs in 512 positions>,
                                          recheck=<windows>, shift-parts=<positions>,
                                          window=<positions>, join=vector|words, parallel=0|1. Bytes
                                          and wider elements: elements=packs|compress|table
-  --masked-block-skip              - Compute the streams of the kernels with a mask (class and
-                                     property kernels) within an If on the mask, skipping the blocks
-                                     without mask bits (default on)
-  --parallel-sort-steps=<uint>     - Sort runs of up to 2^N items with a parallel odd-even merge
-                                     network, before the sequential sort of longer runs (N from 0 to
-                                     6, default 2)
-  --RecursiveSpreadMaskCalculation - Use recursive multi-kernel approach to insertion spread mask
-                                     calculation (legacy)
-  --S2P_Mode=<value>               - 
-    =BytePack                      -   Bytepack transposition algorithm (default).
-    =Ideal                         -   Idealized transposition algorithm.
-    =Split                         -   Split 3-stage transposition algorithm.
-    =Pablo                         -   Pablo transposition algorithm.
-  --separated-merge-by-mask        - Implement merge-by-mask by combining two spread-by-mask steps
-  --short-strides                  - Use short stride kernels
-  --UnalignedLoads                 - Use unaligned loads in ElemSpread
+  --insertion-mask-dense-min=<uint>    - InsertionSpreadMask: the least number of insertions in a
+                                         64-bit word for which it is taken 8 positions at a time, if
+                                         none is of more than 7 (default: 6)
+  --insertion-mask-wide-min=<uint>     - InsertionSpreadMask: the least number of insertions in a
+                                         64-bit word for which it is taken 4 positions at a time, if
+                                         some are of 8 to 15 (default: 12)
+  --masked-block-skip                  - Compute the streams of the kernels with a mask (class and
+                                         property kernels) within an If on the mask, skipping the
+                                         blocks without mask bits (default on)
+  --parallel-sort-steps=<uint>         - Sort runs of up to 2^N items with a parallel odd-even merge
+                                         network, before the sequential sort of longer runs (N from
+                                         0 to 6, default 2)
+  --RecursiveSpreadMaskCalculation     - Use recursive multi-kernel approach to insertion spread
+                                         mask calculation (legacy)
+  --S2P_Mode=<value>                   - 
+    =BytePack                          -   Bytepack transposition algorithm (default).
+    =Ideal                             -   Idealized transposition algorithm.
+    =Split                             -   Split 3-stage transposition algorithm.
+    =Pablo                             -   Pablo transposition algorithm.
+  --separated-merge-by-mask            - Implement merge-by-mask by combining two spread-by-mask
+                                         steps
+  --short-strides                      - Use short stride kernels
+  --spread-block-modes                 - SpreadByMask of bit streams: test for blocks with nothing
+                                         or everything marked, unless with spread-mode=separate
+                                         (default: true)
+  --spread-max-runs=<int>              - SpreadByMask of bit streams by vectors: deposit by shifts,
+                                         not pdep, in the blocks where no 64-bit field of the mask
+                                         has more than 2 runs of 1s (0: never, 2: always; default:
+                                         -1, as chosen for the CPU and the number of streams)
+  --spread-mode=<value>                - SpreadByMask and MergeByMask of bit streams, the latter by
+                                         vectors with separate (default: auto)
+    =auto                              -   one kernel, by words or by vectors as chosen for the CPU and the number of streams
+    =separate                          -   two kernels: expansion to the fields, and deposit
+    =vector                            -   one kernel: expansion of a block, and deposit
+    =words                             -   one kernel: the bits of each 64-bit word of the mask by themselves
+  --UnalignedLoads                     - Use unaligned loads in ElemSpread
 ```
 
 ### Normalization Options (developer)
@@ -1746,32 +1827,31 @@ Options of the normalization (NFD, NFKD) pipelines.
 Implementations of the filter and reintegration stages of focused transforms.
 
 ```text
-  --fill-run-gaps=<uint>      - Include gaps of at most N unmodified bytes between work regions in
-                                the work
-  --focus-filter=<value>      - Extraction of the work regions:
-    =bit                      -   FilterByMask of the basis bit streams
-    =byte                     -   FilterByMask of the source bytes
-    =run                      -   RunFilter of the source bytes (default)
-  --focus-flush-chars=<uint>  - The characters of ballast of each flush (at least the stride of the
-                                focused stages and their lookahead; default: 2560)
-  --focus-flush-MiB=<MiB>     - Flush the focused stream with ballast at most once per this many MiB
-                                of source after sparse work (0: off; default: 1 for nfc and xlit's
-                                Any-NFC, otherwise 0; doc/normalization.md, section 6)
+  --fill-run-gaps=<uint>         - Include gaps of at most N unmodified bytes between work regions
+                                   in the work
+  --focus-filter=<value>         - Extraction of the work regions:
+    =bit                         -   FilterByMask of the basis bit streams
+    =byte                        -   FilterByMask of the source bytes
+    =run                         -   RunFilter of the source bytes (default)
+  --focus-flush-chars=<uint>     - The characters of ballast of each flush (at least the stride of
+                                   the focused stages and their lookahead)
+  --focus-flush-MiB=<MiB>        - Flush the focused stream with ballast at most once per this many
+                                   MiB of source after sparse work (0: off; default: 1 for nfc and
+                                   xlit's Any-NFC, otherwise 0; doc/normalization.md, section 6)
   --focus-flush-threshold=<uint> - Flush only after an interval with fewer work bytes than this
-                                (default: 65536)
-  --focus-layers=<value>      - Place a pipeline phase boundary after each of the given stages:
-    =focus                    -   after the focus
-    =filter                   -   after the filter
-    =placement                -   after the placement
-    =transform                -   after the transform
-  --NoFocus                   - Process the entire text without filtering to narrow the focus of
-                                work
-  --reintegrate=<value>       - Merging of transformed and unmodified data:
-    =bit                      -   MergeByMask of basis bit streams
-    =byte-spread              -   spread and OR of bytes
-    =byte-replace             -   spread and ByteReplaceByMask of bytes
-    =run                      -   RunMerge of bytes (default)
-  --unmodified-filter=<value> - Extraction of unmodified bytes for byte reintegration:
-    =byte                     -   FilterByMask
-    =run                      -   RunFilter (default)
+  --focus-layers=<value>         - Place a pipeline phase boundary after each of the given stages:
+    =focus                       -   after the focus
+    =filter                      -   after the filter
+    =placement                   -   after the placement
+    =transform                   -   after the transform
+  --NoFocus                      - Process the entire text without filtering to narrow the focus of
+                                   work
+  --reintegrate=<value>          - Merging of transformed and unmodified data:
+    =bit                         -   MergeByMask of basis bit streams
+    =byte-spread                 -   spread and OR of bytes
+    =byte-replace                -   spread and ByteReplaceByMask of bytes
+    =run                         -   RunMerge of bytes (default)
+  --unmodified-filter=<value>    - Extraction of unmodified bytes for byte reintegration:
+    =byte                        -   FilterByMask
+    =run                         -   RunFilter (default)
 ```

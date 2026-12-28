@@ -103,8 +103,17 @@ drivers don't use `testcase.py`, then:
 python3 QA/coverage_select.py --build build-cov --share 0.9 --write <directory>...
 ```
 
+With `PARABIX_TEST_TIER=core` in the environment, only the core tier is measured, and
+`--trim` makes it smaller: what is not chosen joins the extended tier.  Whole tests of a few
+seconds are kept whatever they cover (`--quick`).
+
 It takes all the tests together, so that a case may be left out for what another test
 covers, and prints the time of the core tier for each share of the coverage.
+
+Check a new selection with faults, as coverage says little about which case finds one: undo
+some fixes of bugs (`git show <fix> -- lib include tools | git apply -R`), and see that the
+tests that failed before the change of the tier still do.  A test that alone finds one is
+pinned, or gets a minimal case in `QA/minimal`.
 
 After a change to one driver, collect the coverage of that driver only, and add `--update`:
 the rest of the file is left as it is.  Coverage does not tell apart the instructions chosen

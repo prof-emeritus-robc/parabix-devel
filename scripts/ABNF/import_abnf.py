@@ -348,7 +348,7 @@ the RFC Editor by `scripts/ABNF/import_abnf.py` (whose header comment says
 how), one file per RFC: `rfcNNNN.abnf`.  The RFCs and their sections are those
 of `scripts/ABNF/sources.txt`.  Their licence: `LICENSE.md`.
 
-| File | RFC | Sections | Source | SHA-256 of the source | Retrieved |
+| File | RFC | Sections | Source | SHA-256 of the source (first 16 hex digits) | Retrieved |
 |---|---|---|---|---|---|
 {rows}
 

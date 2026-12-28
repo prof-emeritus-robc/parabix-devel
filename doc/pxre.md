@@ -16,8 +16,8 @@ The syntax is in the Perl style: PXRE supports many of the features of PCRE
 and of modern Unicode regular expressions, with the Unicode support measured
 requirement by requirement against UTS #18 (§6). Where a PCRE construct needs
 backtracking, or where a uniform rule serves better, PXRE makes its own design
-choices, summarized below and gathered in §8.1. PXRE also has features that
-other regular expression engines lack (§7):
+choices, summarized below and gathered in §8.1. PXRE also has extensions that
+are rare or absent in other regular expression engines (§7):
 
 - **permutation expressions**: `\A{x|y|z}` matches the terms in any order (§7.1);
 - **property references**: `(\p{bpt=o})…\p{bpb=\1}` matches the bracket that
@@ -922,7 +922,8 @@ and Named_Sequence and the others are not.
 
 ## 7. PXRE extensions
 
-These features are not found in other regular expression engines.
+These features go beyond PCRE; most are rare or absent in other regular
+expression engines.
 
 ### 7.1 Permutation phrases
 

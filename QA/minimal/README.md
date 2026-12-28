@@ -5,7 +5,7 @@ fixed bug is reduced to the smallest input found that fails without the fix; the
 others are reduced to one or a few of their own cases that run in under a second.
 
     make minimal_test                              everything here (ctest runs it all in the core tier)
-    python3 minimal_test.py ../../build            the cases of cases.json (194)
+    python3 minimal_test.py ../../build            the cases of cases.json (195)
     python3 minimal_test.py ../../build -k 5327ad744    the cases of one fix (or test)
     python3 minimal_test.py ../../build --cold -v       with empty object caches, and times
 
@@ -154,6 +154,7 @@ In the order of the fixes.  `⏎` is a line feed and `x{9}` nine copies of x.
 | greptest.xml | older; cases added since | `5df9f1be5` RE compiler: fix log2 bounded repetitions with marks at the next character | `` icgrep '(?:[ab]\B){4,7}x' t ``; text: `` ababx⏎ `` |
 | test_bit_movement.cpp | older; cases added since | `a2700650c` IndexedShiftBack: discard a marker at the first index position | `tests/minimal_kernels`, case a2700650c |
 | test_bit_movement.cpp | older; cases added since | `5a5a7b9ce` IndexedShiftBack: clear the output after the final index position | `tests/minimal_kernels`, case 5a5a7b9ce |
+| greptest.xml | older; cases added since | `dd68afe9` RE modes: byte mode measures lookaheads in UTF-8 code units | `` icgrep 'x(?=(?:ab\|éx){2})' t ``; text: `` xabéxabx⏎xab⏎ `` |
 
 ## Other tests
 

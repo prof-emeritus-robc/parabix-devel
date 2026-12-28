@@ -135,7 +135,7 @@ def insertion_counts(size, bits, rng):
 PINNED_MASKS = ('few runs', 'runs', 'density 0.5', 'sparse', 'density 0.9', 'density 0.02', 'density 0.999')
 PINNED_FILTER_MASKS = PINNED_MASKS[1:]
 PINNED_SPREAD_MODE_MASKS = PINNED_MASKS[:4]
-numbers = {}
+numbers = {}     # (over all the cases, also those not selected: the pins don't depend on the tier)
 
 
 def number_of(*configuration):
@@ -229,8 +229,6 @@ with tempfile.TemporaryDirectory() as tmp, ThreadPoolExecutor(WORKERS) as pool:
                         elif features:
                             cmd.append('--cpu-features=' + ','.join(features))
                         case = testcase.case_id('filter_spread_merge', [op] + cmd[4:], name)
-                        if not testcase.selected(case):
-                            continue
                         pin = None
                         # (the most streams that the configuration has)
                         if n == (1 if op == 'bytes' else 3 if fw != 64 else 8 if op == 'items' and segment in spread_modes else 21):
@@ -248,6 +246,8 @@ with tempfile.TemporaryDirectory() as tmp, ThreadPoolExecutor(WORKERS) as pool:
                                 pin = pin_of(number_of(op, fw, *cmd[7:]), name, pinned_masks)
                         if name in ('all', 'none') and n in (1, 21) and features == segment == []:
                             pin = 'nothing or everything marked'
+                        if not testcase.selected(case):
+                            continue
                         results.append(pool.submit(run, case, cmd, pin, name, expected[op]))
         # One stream of bytes or wider elements, one for each position.
         for width in (8, 16, 32, 64) if name != 'few runs' else ():
@@ -267,10 +267,10 @@ with tempfile.TemporaryDirectory() as tmp, ThreadPoolExecutor(WORKERS) as pool:
                     elif features:
                         cmd.append('--cpu-features=' + ','.join(features))
                     case = testcase.case_id('filter_spread_merge', ['bytes'] + cmd[4:], name)
-                    if not testcase.selected(case):
-                        continue
                     number = number_of('elements', *cmd[6:])
                     pin = pin_of(number, name, PINNED_FILTER_MASKS) if width == (8, 16, 32, 64)[number % 4] else None
+                    if not testcase.selected(case):
+                        continue
                     results.append(pool.submit(run, case, cmd, pin, name, expected_elements))
         for result in results:
             runs += 1
@@ -306,12 +306,12 @@ with tempfile.TemporaryDirectory() as tmp, ThreadPoolExecutor(WORKERS) as pool:
                     elif features:
                         cmd.append('--cpu-features=' + ','.join(features))
                     case = testcase.case_id('filter_spread_merge', ['insert'] + cmd[4:], name)
-                    if not testcase.selected(case):
-                        continue
                     # (4 bits: every way of the kernel; 8: runs of more than a word)
                     pin = 'mode of insertion' if size == 10001 and bits == (4 if number != 5 else 8) and after == (number % 2 == 1) else None
                     if size == 10001 and bits == 8 and mode == [] and features == [] and not after:
                         pin = 'mode of insertion'
+                    if not testcase.selected(case):
+                        continue
                     results.append(pool.submit(run, case, cmd, pin, name, expected_bytes))
     for result in results:
         runs += 1

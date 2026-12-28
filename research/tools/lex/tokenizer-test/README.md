@@ -3,7 +3,7 @@
 # ⚡ Parabix Tokenizer: results
 
 **A GPT-2 byte-level BPE tokenizer that processes text as bit streams.**<br>
-Output identical to HuggingFace `tokenizers` and OpenAI `tiktoken`, 11–15× faster than tiktoken
+Output identical to HuggingFace `tokenizers` and OpenAI `tiktoken`, 10.7–15.2× faster than tiktoken
 and 61–90× faster than HuggingFace 0.23.3 on 4 MB inputs.
 
 [![Output](https://img.shields.io/badge/output-identical%20to%20HF%20%26%20tiktoken-3D6F89?style=for-the-badge)](#-correctness)
@@ -12,7 +12,7 @@ and 61–90× faster than HuggingFace 0.23.3 on 4 MB inputs.
 [![Speed](https://img.shields.io/badge/vs%20HuggingFace-up%20to%2090.0%C3%97-8FA9BC?style=for-the-badge)](#-results)
 
 ![C++17](https://img.shields.io/badge/C%2B%2B-17-00599C?logo=cplusplus&logoColor=white)
-![LLVM](https://img.shields.io/badge/LLVM-17%2B-262D3A?logo=llvm&logoColor=white)
+![LLVM](https://img.shields.io/badge/LLVM-18--23-262D3A?logo=llvm&logoColor=white)
 ![Platforms](https://img.shields.io/badge/platforms-Linux%20%7C%20macOS%20%7C%20BSD-555)
 ![License](https://img.shields.io/badge/license-OSL%203.0-blue)
 

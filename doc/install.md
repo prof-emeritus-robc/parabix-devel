@@ -30,7 +30,7 @@ The tool sets:
 - `default`: `icgrep`, `wcount`, `cutcsv`, `grepcsv`, `csv2json`, `xlit`, `hexlines`, the
   transcoders `gb18030`, `u32u16`, `u32u8`, `u8u16`, `x8u16`, and the Unicode normalizers
   `nfc`, `nfd`, `nfkd`.
-- `dev`: developer tools (`ldml_trules`, `xch`).
+- `dev`: developer tools (`abnf_re`, `ldml_trules`, `xch`).
 
 The tools are installed under their own names, none of which is that of a common command
 (`wcount`, `cutcsv` and `grepcsv` are so named not to hide `wc` and csvkit's `csvcut` and
@@ -63,7 +63,8 @@ The installed files:
 | `libexec/parabix/cachejanitord` | The object cache cleanup process |
 | `share/parabix/` | Pablo sources, the records of the installed files, and the uninstall script |
 | `share/parabix/cldr/` | The CLDR transforms `xlit` applies (`common/transforms`, with CLDR's `LICENSE` and `UPSTREAM.md`) |
-| `share/doc/parabix/` | READMEs and licenses (`CLDR-LICENSE` for the CLDR data) |
+| `share/parabix/abnf/` | The ABNF grammars of RFCs used by `(?&RFCnnnn:rule)` (`third_party/ietf-abnf`) |
+| `share/doc/parabix/` | READMEs, `doc/` (`README.md`, `install.md`, `using-the-tools.md`), and licenses (`CLDR-LICENSE` for the CLDR data, `IETF-ABNF-LICENSE.md` for the grammars) |
 
 An installation can be moved: the tools find the library and their other files relative to
 their own location.  Only the header-only libraries of Boost are used, so the tools do not

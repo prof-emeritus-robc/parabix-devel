@@ -15372,15 +15372,16 @@ StreamSet * RulePipelineBuilder::byteMatches(re::RE * pattern, StreamSet ** span
         }
     }
     StreamSet * atChars = mP.CreateStreamSet(1);
-    FilterByMask(mP, mBytes->index, matches, atChars);
+    if (spans) {
+        *spans = mP.CreateStreamSet(1);
+        FilterByMask(mP, mBytes->index, {matches, spanned}, {atChars, *spans});
+    } else {
+        FilterByMask(mP, mBytes->index, matches, atChars);
+    }
     if (plan.matchOffset > 0 && characterOffset) {
         StreamSet * const shifted = mP.CreateStreamSet(1);
         mP.CreateKernelCall<ShiftBack>(atChars, shifted, plan.matchOffset);
         atChars = shifted;
-    }
-    if (spans) {
-        *spans = mP.CreateStreamSet(1);
-        FilterByMask(mP, mBytes->index, spanned, *spans);
     }
     return atChars;
 }
@@ -19022,10 +19023,13 @@ std::vector<TransformMask> UTF8PipelineBuilder::unicodeMasks(StreamSet * Basis) 
     if (masks.empty()) return masks;
     StreamSet * const index = mP.CreateStreamSet(1);
     mP.CreateKernelCall<UTF8_index>(Basis, index);
+    //  (All by one FilterByMask.)
+    std::vector<StreamSet *> atBytes;
+    std::vector<StreamSet *> atCharacters;
     auto filter = [&](StreamSet * mask) {
-        StreamSet * const out = mP.CreateStreamSet(1);
-        FilterByMask(mP, index, mask, out);
-        return out;
+        atBytes.push_back(mask);
+        atCharacters.push_back(mP.CreateStreamSet(1));
+        return atCharacters.back();
     };
     for (TransformMask & m : masks) {
         //  (Bounds that are the positions themselves stay one stream.)
@@ -19033,6 +19037,7 @@ std::vector<TransformMask> UTF8PipelineBuilder::unicodeMasks(StreamSet * Basis) 
         m.apply = filter(m.apply);
         if (m.bounds) m.bounds = same ? m.apply : filter(m.bounds);
     }
+    FilterByMask(mP, index, atBytes, atCharacters);
     return masks;
 }
 
@@ -19526,8 +19531,24 @@ StreamSet * UTF8PipelineBuilder::prefixRunsGroup(const ldml::TransformStep & ste
         Invert(P, Delete, keep);
         StreamSet * const moved = P.CreateStreamSet(1);
         P.CreateKernelCall<KeptAfterDeleted>(Delete, moved);
+        //  (With those of prefix runs before, carried through these deletions:
+        //  all by one FilterByMask.)
         StreamSet * const movedKept = P.CreateStreamSet(1);
-        FilterByMask(P, keep, moved, movedKept);
+        std::vector<StreamSet *> toFilter{moved};
+        std::vector<StreamSet *> filtered{movedKept};
+        StreamSet * const afterKept = mDeletedRunAfter ? P.CreateStreamSet(1) : nullptr;
+        if (mDeletedRunAfter) {
+            toFilter.push_back(mDeletedRunAfter);
+            filtered.push_back(afterKept);
+        }
+        StreamSet * const carriedKept = mDeletedRunEnds ? P.CreateStreamSet(1) : nullptr;
+        if (mDeletedRunEnds) {
+            StreamSet * const carried = P.CreateStreamSet(1);
+            P.CreateKernelCall<AfterDeletedCarried>(mDeletedRunEnds, Delete, carried);
+            toFilter.push_back(carried);
+            filtered.push_back(carriedKept);
+        }
+        FilterByMask(P, keep, toFilter, filtered);
         mNextDeletedRunEnds = P.CreateStreamSet(1);
         P.CreateKernelCall<ShiftForward>(movedKept, mNextDeletedRunEnds, 1);
         mNextDeletedRunAfter = movedKept;
@@ -19536,19 +19557,8 @@ StreamSet * UTF8PipelineBuilder::prefixRunsGroup(const ldml::TransformStep & ste
             OrCombine(P, a, b, r);
             return r;
         };
-        //  (Those of prefix runs before, carried through these deletions.)
-        if (mDeletedRunAfter) {
-            StreamSet * const afterKept = P.CreateStreamSet(1);
-            FilterByMask(P, keep, mDeletedRunAfter, afterKept);
-            mNextDeletedRunAfter = either(mNextDeletedRunAfter, afterKept);
-        }
-        if (mDeletedRunEnds) {
-            StreamSet * const carried = P.CreateStreamSet(1);
-            P.CreateKernelCall<AfterDeletedCarried>(mDeletedRunEnds, Delete, carried);
-            StreamSet * const carriedKept = P.CreateStreamSet(1);
-            FilterByMask(P, keep, carried, carriedKept);
-            mNextDeletedRunEnds = either(mNextDeletedRunEnds, carriedKept);
-        }
+        if (afterKept) mNextDeletedRunAfter = either(mNextDeletedRunAfter, afterKept);
+        if (carriedKept) mNextDeletedRunEnds = either(mNextDeletedRunEnds, carriedKept);
     }
     return inStep(Staged(Result, std::move(positions)));
 }
@@ -20865,34 +20875,42 @@ Staged RulePipelineBuilder::prefixRunsGroup(const ldml::TransformStep & step, St
         StreamSet * const keep = P.CreateStreamSet(1);
         Invert(P, Delete, keep);
         StreamSet * const kept = P.CreateStreamSet(21);
-        FilterByMask(P, keep, Result, kept);
-        positions.remove(keep);
-        Result = kept;
-        if (!Counts) {
+        std::vector<StreamSet *> toFilter{Result};
+        std::vector<StreamSet *> filtered{kept};
+        if (Counts) {
+            FilterByMask(P, keep, toFilter, filtered);
+        } else {
             //  The positions following the runs deleted (after each P, at the
             //  end of its run), for the blocking marks of the next step; with
             //  those of prefix runs before (P of one character, before these of
-            //  several), carried through these deletions.
+            //  several), carried through these deletions.  (All by one
+            //  FilterByMask.)
             StreamSet * const moved = P.CreateStreamSet(1);
             P.CreateKernelCall<KeptAfterDeleted>(Delete, moved);
             StreamSet * const movedKept = P.CreateStreamSet(1);
-            FilterByMask(P, keep, moved, movedKept);
-            mNextDeletedRunEnds = P.CreateStreamSet(1);
-            P.CreateKernelCall<ShiftForward>(movedKept, mNextDeletedRunEnds, 1);
-            mNextDeletedRunAfter = movedKept;
+            toFilter.push_back(moved);
+            filtered.push_back(movedKept);
+            StreamSet * const afterKept = mDeletedRunAfter ? P.CreateStreamSet(1) : nullptr;
             if (mDeletedRunAfter) {
-                StreamSet * const afterKept = P.CreateStreamSet(1);
-                FilterByMask(P, keep, mDeletedRunAfter, afterKept);
-                mNextDeletedRunAfter = combine(mNextDeletedRunAfter, afterKept, true);
+                toFilter.push_back(mDeletedRunAfter);
+                filtered.push_back(afterKept);
             }
+            StreamSet * const carriedKept = mDeletedRunEnds ? P.CreateStreamSet(1) : nullptr;
             if (mDeletedRunEnds) {
                 StreamSet * const carried = P.CreateStreamSet(1);
                 P.CreateKernelCall<AfterDeletedCarried>(mDeletedRunEnds, Delete, carried);
-                StreamSet * const carriedKept = P.CreateStreamSet(1);
-                FilterByMask(P, keep, carried, carriedKept);
-                mNextDeletedRunEnds = combine(mNextDeletedRunEnds, carriedKept, true);
+                toFilter.push_back(carried);
+                filtered.push_back(carriedKept);
             }
+            FilterByMask(P, keep, toFilter, filtered);
+            mNextDeletedRunEnds = P.CreateStreamSet(1);
+            P.CreateKernelCall<ShiftForward>(movedKept, mNextDeletedRunEnds, 1);
+            mNextDeletedRunAfter = movedKept;
+            if (afterKept) mNextDeletedRunAfter = combine(mNextDeletedRunAfter, afterKept, true);
+            if (carriedKept) mNextDeletedRunEnds = combine(mNextDeletedRunEnds, carriedKept, true);
         }
+        positions.remove(keep);
+        Result = kept;
     }
     return Staged(Result, std::move(positions));
 }
@@ -21093,11 +21111,18 @@ Staged RulePipelineBuilder::deferredRules(const ldml::TransformStep & step, Stre
     StreamSet * written = nullptr;
     StreamSet * history = nullptr;
     //  Streams of the live positions, and back.
-    auto compact = [&](StreamSet * s) {
-        if (s == nullptr) return s;
-        StreamSet * const out = P.CreateStreamSet(s->getNumElements());
-        FilterByMask(P, live, s, out);
-        return out;
+    auto compact = [&](std::vector<StreamSet *> streams) {
+        //  (All by one FilterByMask; nullptr for those absent.)
+        std::vector<StreamSet *> from;
+        std::vector<StreamSet *> to;
+        for (StreamSet *& s : streams) {
+            if (s == nullptr) continue;
+            from.push_back(s);
+            s = P.CreateStreamSet(s->getNumElements());
+            to.push_back(s);
+        }
+        FilterByMask(P, live, from, to);
+        return streams;
     };
     auto expand = [&](StreamSet * s) {
         StreamSet * const out = P.CreateStreamSet(s->getNumElements());
@@ -21105,10 +21130,11 @@ Staged RulePipelineBuilder::deferredRules(const ldml::TransformStep & step, Stre
         return out;
     };
     for (unsigned round = 0; round < DeferredRounds; round++) {
-        StreamSet * const text = compact(X);
-        mRegionsOverride = compact(reservedRegions);
-        StreamSet * const mask = compact(reservedMask);
-        StreamSet * const textWritten = compact(written);
+        const auto compacted = compact({X, reservedRegions, reservedMask, written});
+        StreamSet * const text = compacted[0];
+        mRegionsOverride = compacted[1];
+        StreamSet * const mask = compacted[2];
+        StreamSet * const textWritten = compacted[3];
         config.masked = mask != nullptr;
         config.written = textWritten != nullptr;
         StreamSet * const classStreams = classes(classSets, text);
@@ -21167,8 +21193,9 @@ Staged RulePipelineBuilder::deferredRules(const ldml::TransformStep & step, Stre
         //  The runs of the texts of the self-reproducing rules applied (see
         //  DeferredRuns): the blocks they wrote, and where their texts may follow.
         if (srcCount > 0) {
-            StreamSet * const runText = compact(X);
-            mRegionsOverride = compact(reservedRegions);
+            const auto forRuns = compact({X, reservedRegions, written, reservedMask});
+            StreamSet * const runText = forRuns[0];
+            mRegionsOverride = forRuns[1];
             std::vector<StreamSet *> textMatches;
             for (const auto & key : matchKeys) {
                 const ldml::DeferredRule & d = step.deferred[key];
@@ -21178,7 +21205,7 @@ Staged RulePipelineBuilder::deferredRules(const ldml::TransformStep & step, Stre
             std::vector<std::vector<size_t>> interferers;
             for (const ldml::DeferredRule & d : step.deferred) interferers.push_back(d.runInterferers);
             P.CreateKernelCall<DeferredCandidates>(srcIndex, matchOf, config.textLengths, interferers, srcBits, textMatches,
-                                                   compact(written), compact(reservedMask), candidates);
+                                                   forRuns[2], forRuns[3], candidates);
             SHOW_STREAM(candidates);
             //  The text with the positions written and the live positions.
             std::vector<std::pair<unsigned, unsigned>> textOrder;
@@ -21212,7 +21239,7 @@ Staged RulePipelineBuilder::deferredRules(const ldml::TransformStep & step, Stre
     }
     mRegionsOverride = nullptr;
     //  The positions not live deleted, once.
-    StreamSet * const result = compact(X);
+    StreamSet * const result = compact({X})[0];
     positions.remove(live);
     SHOW_BIXNUM(result);
     return Staged(result, std::move(positions));
@@ -22689,7 +22716,9 @@ EntityInputs RulePipelineBuilder::entityInputs(const ldml::EntityGroupPlan & pla
     }
     in.inText = P.CreateStreamSet(1);
     P.CreateKernelCall<TextPositions>(U21, in.inText);
-    //  The properties, each by a kernel of its own (shared across groups).
+    //  The properties, each by a kernel of its own (shared across groups), at
+    //  the characters by one FilterByMask.
+    std::vector<StreamSet *> propsAtBytes;
     for (size_t e : entitiesOfKind(plan, ldml::Entity::Kind::Property)) {
         const re::PropertyExpression * pe = cast<re::PropertyExpression>(plan.entities[e].re);
         re::PropertyExpression * const copy = re::makePropertyExpression(pe->getKind(), pe->getPropertyIdentifier(),
@@ -22700,12 +22729,13 @@ EntityInputs RulePipelineBuilder::entityInputs(const ldml::EntityGroupPlan & pla
         if (mBytes) {
             StreamSet * const atBytes = P.CreateStreamSet(1);
             P.CreateKernelCall<UnicodePropertyKernelBuilder>(copy, mBytes->basis, atBytes);
-            FilterByMask(P, mBytes->index, atBytes, stream);
+            propsAtBytes.push_back(atBytes);
         } else {
             P.CreateKernelCall<UnicodePropertyKernelBuilder>(copy, U21, stream);
         }
         in.props.push_back(stream);
     }
+    if (!propsAtBytes.empty()) FilterByMask(P, mBytes->index, propsAtBytes, in.props);
     //  The string sets, over the code's bits where their sets have codes, or the
     //  21-bit basis.
     for (size_t e : entitiesOfKind(plan, ldml::Entity::Kind::StringSet)) {

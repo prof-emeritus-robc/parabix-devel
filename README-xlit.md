@@ -72,7 +72,7 @@ transforms both give the same output.
 
 xlit compiles its pipeline when it starts. The first run of a transform compiles
 all its kernels, which takes a few seconds for most transforms (a median of about
-9 s, and over a minute for the largest, such as Jpan-Latn). The compiled kernels
+5 s, and about a minute for the largest, such as Hani-Latn). The compiled kernels
 are kept in an object cache, so later runs of the same transform start in about
 0.1 s. Kernels shared by several transforms are compiled once.
 
@@ -119,28 +119,28 @@ transforms measured; each of the other 10 is a documented ICU issue
 ([doc/xlit-ICU-comparison.md](doc/xlit-ICU-comparison.md) §3).
 
 **Speed.** On 20 MB of text in each transform's source script, xlit with 4
-threads against `uconv -x` (ICU 79.1, one thread) on an Apple M3, measured
-2026-12-11/12. The xlit times include the warm start-up (the transform's kernels
+threads against `uconv -x` (ICU 79.1, one thread) on an Apple M3 (uconv measured
+2026-12-11/12, xlit 2026-12-14). The xlit times include the warm start-up (the transform's kernels
 already in the object cache; 0.066 s at the median):
 
 | Transform | Input | uconv, s | xlit, s | Ratio |
 |---|---|---:|---:|---:|
-| Any-NFC | mixed scripts | 0.38 | 0.061 | 6.3 |
-| Latin-ASCII | English | 2.82 | 0.112 | 25 |
-| Cyrl-Latn | Russian | 0.86 | 0.172 | 5.0 |
+| Any-NFC | mixed scripts | 0.38 | 0.060 | 6.4 |
+| Latin-ASCII | English | 2.82 | 0.111 | 25 |
+| Cyrl-Latn | Russian | 0.86 | 0.173 | 4.9 |
 | Deva-Latn | Hindi words | 1.28 | 0.217 | 5.9 |
-| Arab-Latn | Arabic | 1.16 | 0.255 | 4.5 |
-| Hani-Latn | Chinese | 34.8 | 1.699 | 20 |
-| Hang-Latn | Korean | 1.93 | 1.076 | 1.8 |
-| fa-fa_FONIPA | Persian | 1.57 | 0.856 | 1.8 |
-| ConjoiningJamo-Latin | Korean, NFD | 0.57 | 0.534 | 1.07 |
+| Arab-Latn | Arabic | 1.16 | 0.258 | 4.5 |
+| Hani-Latn | Chinese | 34.8 | 1.715 | 20 |
+| Hang-Latn | Korean | 1.93 | 0.870 | 2.2 |
+| fa-fa_FONIPA | Persian | 1.57 | 0.862 | 1.8 |
+| ConjoiningJamo-Latin | Korean, NFD | 0.57 | 0.333 | 1.7 |
 
-xlit is faster on all 447 transforms that both run: 8.3 times as fast (geometric
-mean), from 1.07 times (ConjoiningJamo-Latin, whose insertion rules run on code
+xlit is faster on all 447 transforms that both run: 8.2 times as fast (geometric
+mean), from 1.7 times (ConjoiningJamo-Latin, whose insertion rules run on code
 points) to 25 times (Latin-ASCII). Run one after another, the 447 take uconv
-1079 s and xlit 107 s. With the start-up left out, where the run is long enough to
-tell, xlit is 13.7 times as fast: the speedup to expect on very large inputs. A cold
-start, which compiles the transform's kernels, takes 5.7 s at the median; it is paid
+1079 s and xlit 108 s. With the start-up left out, where the run is long enough to
+tell, xlit is 13.4 times as fast: the speedup to expect on very large inputs. A cold
+start, which compiles the transform's kernels, takes 5.1 s at the median; it is paid
 once per transform and machine. [doc/xlit-ICU-comparison.md](doc/xlit-ICU-comparison.md)
 has the method and the figures of every transform, and [doc/xlit.md](doc/xlit.md)
 §10 the compile times.

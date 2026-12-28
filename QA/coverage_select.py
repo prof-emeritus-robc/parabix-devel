@@ -13,7 +13,8 @@
 # for (--share) of all that the tests do.  Before that, it has
 #   - the cases with a pin in the driver: races, and others that coverage can't tell apart;
 #   - the tests in PINNED_TESTS;
-#   - the quickest case of each driver, so that none is left out.
+#   - the quickest case of each driver, so that none is left out;
+#   - the whole tests that take no longer than --quick seconds: little is gained without them.
 # The tests in EXTENDED_TESTS are never taken.
 # The elements of pipelines count only for the tests of pipelines (--pipeline-tests).  Kernels
 # whose names differ only by a hash of what they are for, a regular expression say, are taken
@@ -56,6 +57,8 @@ PINNED_TESTS = {
     'test_truncatedstreamset', 'test_emptyprogram', 'test_emptystreamset', 'inout_thread_local', 'nesting_tests',
     # A fault found: captures at the end of a filtered run (issue #51)
     'xlit_filter_run_end_test',
+    # Those that found faults when fixes were undone, though the rest covers what they do
+    'pablo_var_reuse_test', 'test_bit_movement', 'xlit_filter_captures_test',
     # The outputs of the CSV tools for small inputs: quotes, line ends, the end of the input
     'csv2json_test', 'csv_tools_test',
     # Minimal cases of fixed bugs (QA/minimal; those of minimal_test have pins)
@@ -83,6 +86,10 @@ def main():
     parser.add_argument('--write', action='store_true', help='write ' + testcase.TIERS)
     parser.add_argument('--update', action='store_true',
                         help='with --write: only the drivers in the directories, leaving the rest of the file as it is')
+    parser.add_argument('--quick', type=float, default=7, metavar='SECONDS',
+                        help='keep the whole tests that take no longer, in the coverage build (%(default)s)')
+    parser.add_argument('--trim', action='store_true',
+                        help='with --write: the directories have only the core tier, and the rest stays extended')
     parser.add_argument('directories', nargs='+')
     args = parser.parse_args()
 
@@ -114,7 +121,9 @@ def main():
     for c in sorted(cases, key=lambda c: (seconds[c], c)):
         if driver_of(c) != WHOLE_TEST:
             quickest.setdefault(driver_of(c), c)
-    core = pinned | set(quickest.values()) | set(problems)
+    quick = {c for c in cases if driver_of(c) == WHOLE_TEST and seconds[c] <= args.quick
+             and c not in {WHOLE_TEST + ':' + t for t in EXTENDED_TESTS}}
+    core = pinned | quick | set(quickest.values()) | set(problems)
     have = set().union(*(covered[c] for c in core if c in covered))
     time = sum(seconds[c] for c in core if c in covered)
     print('%d cases, %.0f s, %d elements' % (len(cases), total, len(every)))
@@ -172,6 +181,12 @@ def main():
             if WHOLE_TEST not in drivers:
                 tiers['tests'] = before['tests']
             tiers['cases'] = {**{d: c for d, c in before['cases'].items() if d not in drivers}, **extended}
+        if args.trim:
+            with open(testcase.TIERS, encoding='utf-8') as f:
+                before = json.load(f)
+            tiers['tests'] = sorted({*before['tests'], *tiers['tests']})
+            tiers['cases'] = {d: sorted({*before['cases'].get(d, []), *extended.get(d, [])})
+                              for d in {*before['cases'], *extended}}
         tiers['extended_cases'] = sum(len(c) for c in tiers['cases'].values())    # for the summary of ctest
         with open(testcase.TIERS, 'w', encoding='utf-8') as f:
             json.dump(tiers, f, indent=1, sort_keys=True)

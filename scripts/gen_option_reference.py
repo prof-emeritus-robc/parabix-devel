@@ -49,6 +49,37 @@ def split_categories(text):
     return sections
 
 
+def option_entries(section):
+    """The option entries of a section's text block, by name: each an option
+    line ("  -name" or "  --name") with the lines continuing it."""
+    m = re.search(r"(?ms)^```text\n(.*?)^```", section)
+    if not m:
+        return None
+    entries = []
+    for line in m.group(1).splitlines(keepends=True):
+        o = re.match(r"^  --?([^\s=<]+)", line)
+        if o:
+            entries.append([o.group(1), line])
+        elif entries:
+            entries[-1][1] += line
+    return entries
+
+
+def merge_section(base, other):
+    """base, with the option entries of other that base lacks, in name order
+    (LLVM's order), as a tool's help would show them all."""
+    a, b = option_entries(base), option_entries(other)
+    if a is None or b is None:
+        return base
+    names = {name for name, _ in a}
+    added = [e for e in b if e[0] not in names]
+    if not added:
+        return base
+    merged = sorted(a + added, key=lambda e: e[0])
+    m = re.search(r"(?ms)^```text\n(.*?)^```", base)
+    return base[:m.start(1)] + "".join(text for _, text in merged) + base[m.end(1):]
+
+
 def main():
     if len(sys.argv) < 2:
         sys.exit("usage: gen_option_reference.py <bin directory> [<output file>]")
@@ -70,8 +101,15 @@ def main():
         sections = split_categories(run(path, "--help-markdown-shared") or "")
         shared_lists.append([title for title, _ in sections])
         for title, section in sections:
-            if title not in shared or len(section) > len(shared[title]):
+            # The longest text of a category, with the options that only
+            # other tools have (a category can hold options of one tool, as
+            # cutcsv's --standardize among the CSV Processing Options).
+            if title not in shared:
                 shared[title] = section
+            elif len(section) > len(shared[title]):
+                shared[title] = merge_section(section, shared[title])
+            else:
+                shared[title] = merge_section(shared[title], section)
     # The shared categories in the order of the tool showing the most of them,
     # each of the others after the one it follows in a tool that shows it.
     shared_order = max(shared_lists, key=len, default=[])[:]

@@ -282,11 +282,13 @@ def main():
                  ("#([a-z0-9]*[a-z])([0-9]+)-([a-zé]+);", "\\1.\\2.\\3")),
                 (["--replace=$2$1", "#([a-z])([a-z0-9]*[0-9])!"], ("#([a-z])([a-z0-9]*[0-9])!", "\\2\\1"))]:   # a region move
             rx = re.compile(py_pattern)
-            want = "".join(rx.sub(py_replacement, l) + "\n" for l in long_lines if rx.search(l))
+            want = None     # (only for the cases selected: Python takes up to a minute)
             for extra in ([], ["-segment-size=2"], FULL):
                 case = testcase.case_id("replace", argv + extra, "long lines")
                 if not testcase.selected(case):
                     continue
+                if want is None:
+                    want = "".join(rx.sub(py_replacement, l) + "\n" for l in long_lines if rx.search(l))
                 run = testcase.run(case, [icgrep, "--colors=never"] + argv + [long_path] + extra, capture_output=True)
                 if run.stdout.decode("utf-8", "replace") != want:
                     failures += 1

@@ -241,6 +241,7 @@ public:
 protected:
     void generateMultiBlockLogic(KernelBuilder & kb, llvm::Value * const numOfBlocks) override;
 private:
+    void generateWordMerge(KernelBuilder & kb, llvm::Value * const numOfStrides);
     const unsigned mFieldWidth;
     const unsigned mSelectedStreamCount;
 };

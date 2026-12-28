@@ -98,6 +98,13 @@ spread_modes = [
     ['--spread-mode=words', '--spread-block-modes=0', '-segment-size=1'],
 ]
 
+# The modes of MergeByMask of bit streams
+merge_modes = [
+    ['--spread-mode=vector'],
+    ['--spread-mode=words', '-segment-size=1'],
+    ['--spread-mode=words', '--spread-block-modes=0', '--thread-num=4', '-segment-size=4096'],
+]
+
 
 # In the core tier: a case of every operation with every mode and set of CPU features, whose
 # instructions may be wrong though no branch tells them apart.  The masks (and the widths of
@@ -185,6 +192,9 @@ with tempfile.TemporaryDirectory() as tmp, ThreadPoolExecutor(WORKERS) as pool:
                         # (words need PDEP)
                         pdep = '-bmi2' not in features and platform.machine() == 'x86_64'
                         configurations += [mode for mode in spread_modes if pdep or '--spread-mode=words' not in mode]
+                    if (op == 'merge' and n in (1, 21) and (name == 'density 0.5' or not name.startswith('density'))
+                            and features in ([], ['--BlockSize=256'])):
+                        configurations += merge_modes if platform.machine() == 'x86_64' else merge_modes[:1]
                     if op == 'items' and n == 8 and features == []:
                         configurations += spread_modes[:2]
                     if op == 'filter' and n in (1, 21) and features in ([], ['--BlockSize=256'], ['-bmi2']):
@@ -208,7 +218,11 @@ with tempfile.TemporaryDirectory() as tmp, ThreadPoolExecutor(WORKERS) as pool:
                                 pinned_masks = PINNED_SPREAD_MODE_MASKS
                             elif op in ('spread', 'items', 'merge'):
                                 pinned_masks = PINNED_MASKS
-                            pin = pin_of(number_of(op, fw, *cmd[7:]), name, pinned_masks)
+                            if op == 'merge' and segment in merge_modes:
+                                number = merge_modes.index(segment) + (0 if features == [] else 2)
+                                pin = pin_of(number, name, PINNED_SPREAD_MODE_MASKS)
+                            else:
+                                pin = pin_of(number_of(op, fw, *cmd[7:]), name, pinned_masks)
                         if name in ('all', 'none') and n in (1, 21) and features == segment == []:
                             pin = 'nothing or everything marked'
                         results.append(pool.submit(run, case, cmd, pin, name, expected[op]))

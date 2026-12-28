@@ -190,7 +190,7 @@ Where the time goes, in millions of cycles in all kernels for 13 to 16 MB of tab
 | Colour, `[a-z]+`, by template | 491 | 84 | 39 | 5 | 525 | 78 | 89 | 6 |
 
 - **`InsertionSpreadMaskKernel` is the largest cost** in `csv2json` with short fields: about 40% of all cycles on AVX-512 and a quarter on AVX2. It handles one insertion at a time, with a branch for each. `-RecursiveSpreadMaskCalculation`, with the faster spread of now, is still slower in every case.
-- **`StreamMergeKernel` is next on AVX2,** with 14% to 23% of `csv2json`. It has none of the modes of `BitSpreadKernel`. Merging by words, two deposits for each word, took 193 cycles per 512 positions in a C test, where the kernel takes 512 to 528. On AVX-512 the kernel takes 186 to 190, so that words gain nothing there.
+- **`StreamMergeKernel` was next on AVX2,** with 14% to 23% of `csv2json`. It had none of the modes of `BitSpreadKernel`, and now [merges by words](#bit-streams). Merging by words, two deposits for each word, took 193 cycles per 512 positions in a C test, where the kernel takes 512 to 528. On AVX-512 the kernel takes 186 to 190, so that words gain nothing there.
 - **Templates are faster for the colours,** by 3% to 21% of the cycles of the kernels, with the same output. The times of whole runs of `icgrep` agree for `the` and `[a-z]+` (5% to 15%), and are the same within noise for `kernel`.
 - **Spreads by one mask are still separate kernels** in the tools: the text and the syntax marks in `csv2json`, three sets in `csv_parser.cpp`, and the text and the marks for colours without a template. The vector form of `SpreadByMask` does each in one kernel.
 
@@ -460,7 +460,32 @@ Merging bytes with the masks of §3, cycles per 512 positions, medians of 5:
 
 ### Bit streams
 
-`StreamMergeKernel` is the general mode with both polarities, and has no other. It is to become a `BitMergeKernel` like `BitSpreadKernel`: by words where that is chosen for spreading, and otherwise by vectors. The masks of [short insertions](#insertions-of-short-strings) need only this. For the long runs of focused transforms it gains the same tests: all ones copies or realigns `a`, all zeros does so for `b`, and Runs applies to both sides (a field with at most 2 runs of 1s has at most 3 runs of 0s). The tests are unmeasured for merges.
+`StreamMergeKernel` merges by words where `BitSpreadKernel` spreads by words: on AVX2 with BMI2. Each word of the mask has two deposits, one from each source, and a block taken wholly from one source is copied or realigned. Elsewhere it expands and deposits both sources by vectors, as before, with no tests of the blocks.
+
+**How it was chosen.** By the cycles taken in all, not by ratios, so that a gain in a quick case does not hide a loss in a slow one. Cycles per 512 positions on AVX2, summed over the 18 masks of `QA/spread_by_mask_perf.py`:
+
+| Streams | Vectors (before) | Words | Words, with the block copies (chosen) |
+|---:|---:|---:|---:|
+| 1 | 3,186 | 2,273 | 1,789 |
+| 8 | 10,601 | 8,404 | 6,308 |
+| 21 | 23,907 | 17,044 | 14,318 |
+
+Depositing one source for all streams and then the other, so as to need fewer registers, took no less with 1 and 8 streams, and about 1,000 cycles more in all with 21.
+
+**In the tools** (AVX2, 1 thread, milliseconds, medians):
+
+| Case | Merges: before | now | Whole run: before | now |
+|---|---:|---:|---:|---:|
+| `icgrep -colors=always '[a-z]+'`, by template | 57.0 | 30.9 | 522 | 507 |
+| `csv2json`, 8 short fields | 23.6 | 20.1 | 198 | 196 |
+| `csv2json`, 10 numbers | 21.1 | 13.0 | 166 | 158 |
+| `nfd --reintegrate=bit`, Korean | 20.1 | 3.9 | 348 | 344 |
+| `icgrep -colors=always the`, by template | 9.4 | 5.8 | 181 | 175 |
+| All 21 cases measured | 174.4 | 91.0 | 4,668 | 4,638 |
+
+The whole runs differ by several milliseconds from one series to the next, also where nothing is merged.
+
+**Left:** the block copies for AVX-512 and other CPUs, where merges by vectors have no quick path for long runs.
 
 ### In-place merges
 
@@ -513,7 +538,7 @@ Each stage is one reviewable change that leaves all tests passing.
 | 0 | **Done.** Fix the two wide-stream bugs of §1 for spread and merge | 7 new cases in `test_bit_movement` fail before and pass after; the 6 related test programs pass |
 | 1 | **Done.** Rename; then, separately, remove the dead code of §1 | All targets build, research tools included; the generated IR is the same with and without the dead code |
 | 2 | **Done.** Interface of §2 over the existing kernels, one kernel call per item; `ExpandFilter` and xlit's filling use it | The spread and merge kernels of existing calls have the same IR; new cases in `test_bit_movement`, and the operation `items` in `filter_spread_merge_test` |
-| 3 | Integrated bit-stream kernel for vectors of sets. **Done:** (a) the general path by words where BMI2 makes it faster; (b) Empty and Realign per block; Runs where there is no PDEP; `-spread-mode`. **To do, in this order:** (c) `BitMergeKernel`; (d) a faster `InsertionSpreadMask`; (e) one call for the spreads by one mask in the tools, and templates for the colours by default; (f) whole-run copy, for replacements and reintegration; (g) the in-place deposit, after the pipeline orders the readers of merged kernels; limits for NEON | `QA/spread_by_mask_perf.py`, with the masks of §3 and merges: no mask of the tools slower than now by more than its noise at N = 1, 2, 4, 8, 16, 21, on AVX-512, AVX2 with and without BMI2, and NEON. Not met without BMI2 on the general path. The cycles of `csv2json` and `icgrep -colors=always` |
+| 3 | Integrated bit-stream kernel for vectors of sets. **Done:** (a) the general path by words where BMI2 makes it faster; (b) Empty and Realign per block; Runs where there is no PDEP; `-spread-mode`. (c) merges by words, in `StreamMergeKernel`. **To do, in this order:** (d) a faster `InsertionSpreadMask`; (e) one call for the spreads by one mask in the tools, and templates for the colours by default; (f) whole-run copy, for replacements and reintegration; (g) the in-place deposit, after the pipeline orders the readers of merged kernels; limits for NEON | `QA/spread_by_mask_perf.py`, with the masks of §3 and merges: no mask of the tools slower than now by more than its noise at N = 1, 2, 4, 8, 16, 21, on AVX-512, AVX2 with and without BMI2, and NEON. Not met without BMI2 on the general path. The cycles of `csv2json` and `icgrep -colors=always` |
 | 4 | Group the calls listed in §3 (those by the same mask first: (e) of stage 3) | Same outputs; the affected tools measured before and after |
 | 5 | Integrated byte merge, choosing pack or run copying per 512 positions; `InPlace` for bytes, with its copying fallback; `RunMerge` and `ByteReplaceByMask` become wrappers | Within 5% of the better of `ElemMerge` and `RunMerge` at every run length of §4; nfd, nfc and xlit corpora measured and recorded in `normalization.md` |
 | 6 | The same for bit-stream merges (its kernel moved to (c) of stage 3; what is left is the choice by mask) | As stage 3 |
@@ -538,6 +563,7 @@ Correctness on NEON comes from the arm64 and macOS CI jobs. Its limits stay prov
 ## 8. Risks
 
 - **Changing kinds of text.** The synthetic masks are uniform. Real text mixes ASCII with other scripts, so masks taken from the tools on the corpora should confirm the choices.
+- **Totals, not ratios.** Choices are made by the time taken in all: 5% of a slow case can be worth more than 15% of a quick one.
 - **Mispredicted branches.** Masks where about half the blocks qualify are the worst case (1 insertion per ~120). At 8 streams Runs still broke even or better there, except on AVX2 with BMI2, where its limit is 0. If stage 3 misses its 5% limit, decide once per 4-block stride instead of per block.
 - **Code size and compile time.** Up to five copies of the per-stream code. xlit pipelines have hundreds of kernels, so record the cold compile time of one large transform before and after stage 3. Fewer kernels from fusion and grouping should offset it.
 - **Kernel names key the object cache.** A name must encode the set sizes, offsets, kinds of `Unmarked`, fill values, field width, the modes generated and the limits (or the builder's name must determine them).

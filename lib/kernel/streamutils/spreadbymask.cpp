@@ -34,7 +34,7 @@ static cl::opt<bool> RecursiveSpreadMaskCalculation("RecursiveSpreadMaskCalculat
 
 enum class SpreadMode {Auto, Separate, Vector, Words};
 static cl::opt<SpreadMode> SpreadModeOption("spread-mode", cl::Hidden, cl::init(SpreadMode::Auto),
-    cl::desc("SpreadByMask of bit streams (default: auto)"),
+    cl::desc("SpreadByMask and MergeByMask of bit streams, the latter by vectors with separate (default: auto)"),
     cl::values(clEnumValN(SpreadMode::Auto, "auto", "one kernel, by words or by vectors as chosen for the CPU and the number of streams"),
                clEnumValN(SpreadMode::Separate, "separate", "two kernels: expansion to the fields, and deposit"),
                clEnumValN(SpreadMode::Vector, "vector", "one kernel: expansion of a block, and deposit"),
@@ -76,6 +76,113 @@ private:
     const unsigned mElemWidth;
 };
 
+//  Where the source bits for each 64-bit word of a block of the mask are: from at most two
+//  words of the source.  The word after the items of one is the first of the next, so that
+//  each is loaded once.
+constexpr unsigned WordWidth = 64;
+
+struct SourceWords {
+    //  words[k][i]: in the given stream of source i, the word with the first item of mask word k
+    std::vector<std::vector<Value *>> words;
+    std::vector<Value *> low, high;     // the shifts for mask word k
+    Value * nextPosition;
+};
+
+static LoadInst * loadWord(KernelBuilder & b, Value * ptr) {
+    return b.CreateAlignedLoad(b.getIntNTy(WordWidth), ptr, WordWidth / 8);
+}
+
+static std::vector<Value *> loadMaskWords(KernelBuilder & b, StringRef mask, Value * blockNo) {
+    std::vector<Value *> words(b.getBitBlockWidth() / WordWidth);
+    Value * const maskPtr = b.getInputStreamBlockPtr(mask, b.getInt32(0), blockNo);
+    for (unsigned k = 0; k < words.size(); k++) {
+        words[k] = loadWord(b, b.CreateGEP(b.getIntNTy(WordWidth), maskPtr, b.getInt32(k)));
+    }
+    return words;
+}
+
+static SourceWords locateWords(KernelBuilder & b, const std::vector<std::string> & sources, Value * stream,
+                               const std::vector<Value *> & maskWords, Value * position) {
+    IntegerType * const wordTy = b.getIntNTy(WordWidth);
+    Constant * const LAST_BIT = ConstantInt::get(wordTy, WordWidth - 1);
+    const unsigned wordsPerBlock = b.getBitBlockWidth() / WordWidth;
+    SourceWords result;
+    for (unsigned k = 0; k <= wordsPerBlock; k++) {
+        Value * const block = b.CreateUDiv(position, b.getSize(b.getBitBlockWidth()));
+        Value * const wordInBlock = b.CreateURem(b.CreateUDiv(position, b.getSize(WordWidth)), b.getSize(wordsPerBlock));
+        result.words.emplace_back();
+        for (const std::string & source : sources) {
+            result.words[k].push_back(b.CreateGEP(wordTy, b.getInputStreamBlockPtr(source, stream, block), wordInBlock));
+        }
+        if (k == wordsPerBlock) break;
+        Value * const shift = b.CreateZExtOrTrunc(position, wordTy);
+        result.low.push_back(b.CreateAnd(shift, LAST_BIT));
+        result.high.push_back(b.CreateAnd(b.CreateNot(shift), LAST_BIT));
+        position = b.CreateAdd(position, b.CreateZExtOrTrunc(b.CreatePopcount(maskWords[k]), position->getType()));
+    }
+    result.nextPosition = position;
+    return result;
+}
+
+//  The source bits for each word of the mask, deposited in it, of the stream streamIndex after
+//  that located.
+static std::vector<Value *> depositWords(KernelBuilder & b, const SourceWords & source, unsigned i, unsigned streamIndex,
+                                         const std::vector<Value *> & maskWords) {
+    auto sourceWord = [&](unsigned k) {
+        return loadWord(b, b.CreateGEP(b.getIntNTy(WordWidth), source.words[k][i], b.getInt32(streamIndex * maskWords.size())));
+    };
+    std::vector<Value *> result;
+    Value * first = sourceWord(0);
+    for (unsigned k = 0; k < maskWords.size(); k++) {
+        Value * const second = sourceWord(k + 1);
+        //  (In two steps, as 64 - low[k] can be 64.  The shift by 1 is the last, so that LLVM
+        //  does not make a double shift of the two: SHRD takes half as long again in all.)
+        Value * const bits = b.CreateOr(b.CreateLShr(first, source.low[k]), b.CreateShl(b.CreateShl(second, source.high[k]), 1));
+        result.push_back(b.CreatePdeposit(bits, maskWords[k]));
+        first = second;
+    }
+    return result;
+}
+
+//  The full block of bits from position on, of a stream of a source (as far as nextPosition).
+class AlignedBlocks {
+public:
+    AlignedBlocks(KernelBuilder & b, Value * position, Value * nextPosition);
+    Value * load(KernelBuilder & b, StringRef source, Value * stream) const;
+private:
+    Value * mBlock;
+    Value * mNextBlock;
+    Value * mLowFields;
+    Value * mHighFields;
+    Value * mLowShift;
+    Value * mHighShift;
+};
+
+AlignedBlocks::AlignedBlocks(KernelBuilder & b, Value * position, Value * nextPosition) {
+    const unsigned numFields = b.getBitBlockWidth() / WordWidth;
+    Constant * const BLOCK_WIDTH = b.getSize(b.getBitBlockWidth());
+    Constant * const FIELD_WIDTH = b.getSize(WordWidth);
+    Constant * const widthSplat = b.getSplat(numFields, b.getIntN(WordWidth, WordWidth));
+    mBlock = b.CreateUDiv(position, BLOCK_WIDTH);
+    mNextBlock = b.CreateUDiv(nextPosition, BLOCK_WIDTH);
+    Value * const offset = b.CreateURem(position, BLOCK_WIDTH);
+    Value * const itemsInBlock = b.CreateSub(BLOCK_WIDTH, offset);
+    //  The field with the first item and the next one are the same where the offset is a multiple
+    //  of the field width (and shifts by the full width, which give poison, are avoided).
+    mLowFields = b.CreateCeilUDiv(itemsInBlock, FIELD_WIDTH);
+    mHighFields = b.CreateUDiv(itemsInBlock, FIELD_WIDTH);
+    mLowShift = b.simd_fill(WordWidth, b.CreateZExtOrTrunc(b.CreateURem(offset, FIELD_WIDTH), b.getIntNTy(WordWidth)));
+    mHighShift = b.CreateURem(b.CreateSub(widthSplat, mLowShift), widthSplat);
+}
+
+Value * AlignedBlocks::load(KernelBuilder & b, StringRef source, Value * stream) const {
+    Value * const pending = b.loadInputStreamBlock(source, stream, mBlock);
+    Value * const following = b.loadInputStreamBlock(source, stream, mNextBlock);
+    Value * const low = b.simd_srlv(WordWidth, b.mvmd_dsll(WordWidth, following, pending, mLowFields), mLowShift);
+    Value * const high = b.simd_sllv(WordWidth, b.mvmd_dsll(WordWidth, following, pending, mHighFields), mHighShift);
+    return b.CreateOr(low, high);
+}
+
 //  Spreads consecutive streams of one or more stream sets by the same mask, in one kernel.
 //  For each block of the mask, one of
 //    - nothing marked: 0s;
@@ -95,7 +202,7 @@ public:
 protected:
     void generateMultiBlockLogic(KernelBuilder & b, Value * const numOfStrides) override;
 private:
-    static constexpr unsigned W = 64;
+    static constexpr unsigned W = WordWidth;
     struct Stream {
         unsigned input;     // the number of the binding
         unsigned inputIndex;
@@ -856,73 +963,29 @@ void BitSpreadKernel::generateMultiBlockLogic(KernelBuilder & b, Value * const n
     b.SetInsertPoint(done);
 }
 
-//  Each word of the mask takes its bits from at most two words of the source, and deposits them.
-//  The word after its items is the first of the next, so that each is loaded once.  The streams
-//  are the outer loop: the word is then kept in a register whatever their number.
+//  The streams are the outer loop: a source word is then kept in a register until it is used
+//  again for the next word of the mask, whatever the number of streams.
 Value * BitSpreadKernel::generateWords(KernelBuilder & b, Value * blockNo, Value * position) {
-    IntegerType * const wordTy = b.getIntNTy(W);
-    const unsigned wordsPerBlock = b.getBitBlockWidth() / W;
-    Constant * const WORD_BITS = b.getSize(W);
-    Value * const maskPtr = b.getInputStreamBlockPtr("mask", b.getInt32(0), blockNo);
-    auto load = [&](Value * ptr) { return b.CreateAlignedLoad(wordTy, ptr, W / 8); };
-
-    //  words[k][i]: in stream 0 of input i, the word with the first item of mask word k
-    std::vector<std::vector<Value *>> words(wordsPerBlock + 1, std::vector<Value *>(mInputCount));
-    std::vector<Value *> maskWord(wordsPerBlock), low(wordsPerBlock), high(wordsPerBlock);
-    for (unsigned k = 0; k <= wordsPerBlock; k++) {
-        Value * const block = b.CreateUDiv(position, b.getSize(b.getBitBlockWidth()));
-        Value * const wordInBlock = b.CreateURem(b.CreateUDiv(position, WORD_BITS), b.getSize(wordsPerBlock));
-        for (unsigned i = 0; i < mInputCount; i++) {
-            words[k][i] = b.CreateGEP(wordTy, b.getInputStreamBlockPtr(sourceName(i), b.getInt32(0), block), wordInBlock);
-        }
-        if (k == wordsPerBlock) break;
-        maskWord[k] = load(b.CreateGEP(wordTy, maskPtr, b.getInt32(k)));
-        Value * const shift = b.CreateZExtOrTrunc(position, wordTy);
-        low[k] = b.CreateAnd(shift, ConstantInt::get(wordTy, W - 1));
-        high[k] = b.CreateAnd(b.CreateNot(shift), ConstantInt::get(wordTy, W - 1));
-        position = b.CreateAdd(position, b.CreateZExtOrTrunc(b.CreatePopcount(maskWord[k]), position->getType()));
-    }
+    std::vector<std::string> sources;
+    for (unsigned i = 0; i < mInputCount; i++) sources.push_back(sourceName(i));
+    const std::vector<Value *> maskWords = loadMaskWords(b, "mask", blockNo);
+    const SourceWords source = locateWords(b, sources, b.getInt32(0), maskWords, position);
     for (const Stream & s : mStreams) {
         Value * const outputPtr = b.getOutputStreamBlockPtr(outputName(s.output), b.getInt32(s.outputIndex), blockNo);
-        auto sourceWord = [&](unsigned k) {
-            return load(b.CreateGEP(wordTy, words[k][s.input], b.getInt32(s.inputIndex * wordsPerBlock)));
-        };
-        Value * first = sourceWord(0);
-        for (unsigned k = 0; k < wordsPerBlock; k++) {
-            Value * const second = sourceWord(k + 1);
-            //  (In two steps, as 64 - low[k] can be 64.  The shift by 1 is the last, so that LLVM
-            //  does not make a double shift of the two: SHRD takes half as long again in all.)
-            Value * const bits = b.CreateOr(b.CreateLShr(first, low[k]), b.CreateShl(b.CreateShl(second, high[k]), 1));
-            b.CreateAlignedStore(b.CreatePdeposit(bits, maskWord[k]), b.CreateGEP(wordTy, outputPtr, b.getInt32(k)), W / 8);
-            first = second;
+        const std::vector<Value *> bits = depositWords(b, source, s.input, s.inputIndex, maskWords);
+        for (unsigned k = 0; k < bits.size(); k++) {
+            b.CreateAlignedStore(bits[k], b.CreateGEP(b.getIntNTy(W), outputPtr, b.getInt32(k)), W / 8);
         }
     }
-    return position;
+    return source.nextPosition;
 }
 
 std::vector<Value *> BitSpreadKernel::alignedSource(KernelBuilder & b, Value * position, Value * nextPosition) {
-    const unsigned numFields = b.getBitBlockWidth() / W;
-    Constant * const BLOCK_WIDTH = b.getSize(b.getBitBlockWidth());
-    Constant * const FIELD_WIDTH = b.getSize(W);
-    Constant * const widthSplat = b.getSplat(numFields, b.getIntN(W, W));
-    Value * const block = b.CreateUDiv(position, BLOCK_WIDTH);
-    Value * const nextBlock = b.CreateUDiv(nextPosition, BLOCK_WIDTH);
-    Value * const offset = b.CreateURem(position, BLOCK_WIDTH);
-    Value * const itemsInBlock = b.CreateSub(BLOCK_WIDTH, offset);
-    //  The field with the first item and the next one are the same where the offset is a multiple
-    //  of the field width (and shifts by the full width, which give poison, are avoided).
-    Value * const lowFields = b.CreateCeilUDiv(itemsInBlock, FIELD_WIDTH);
-    Value * const highFields = b.CreateUDiv(itemsInBlock, FIELD_WIDTH);
-    Value * const lowShift = b.simd_fill(W, b.CreateZExtOrTrunc(b.CreateURem(offset, FIELD_WIDTH), b.getIntNTy(W)));
-    Value * const highShift = b.CreateURem(b.CreateSub(widthSplat, lowShift), widthSplat);
+    const AlignedBlocks blocks(b, position, nextPosition);
     std::vector<Value *> result;
     result.reserve(mStreams.size());
     for (const Stream & s : mStreams) {
-        Value * const pending = loadSource(b, s, block);
-        Value * const following = loadSource(b, s, nextBlock);
-        Value * const low = b.simd_srlv(W, b.mvmd_dsll(W, following, pending, lowFields), lowShift);
-        Value * const high = b.simd_sllv(W, b.mvmd_dsll(W, following, pending, highFields), highShift);
-        result.push_back(b.CreateOr(low, high));
+        result.push_back(blocks.load(b, sourceName(s.input), b.getInt32(s.inputIndex)));
     }
     return result;
 }
@@ -1462,6 +1525,9 @@ StreamMergeKernel::StreamMergeKernel(LLVMTypeSystemInterface & ts,
                         raw_string_ostream nm(tmp);
                         nm << "streamMerge"  << StreamMergeStrideSize << ':' << FieldWidth;
                         nm << '_' << source1->getFieldWidth() << ':' << merged->getNumElements();
+                        if (SpreadModeOption == SpreadMode::Words) nm << 'w';
+                        if (SpreadModeOption == SpreadMode::Vector || SpreadModeOption == SpreadMode::Separate) nm << 'v';
+                        if (!SpreadBlockModes) nm << 'g';
                         nm.flush();
                         return tmp;
                     }(),
@@ -1477,7 +1543,99 @@ StreamMergeKernel::StreamMergeKernel(LLVMTypeSystemInterface & ts,
     setStride(StreamMergeStrideSize * ts.getBitBlockWidth());
 }
 
+//  By words, as in BitSpreadKernel: each word of the mask takes the bits for its 1s from one
+//  source, and those for its 0s from the other.  A block all from one source is copied.
+void StreamMergeKernel::generateWordMerge(KernelBuilder & b, Value * const numOfStrides) {
+    Type * const sizeTy = b.getSizeTy();
+    Constant * const ZERO = b.getSize(0);
+    Constant * const BLOCK_WIDTH = b.getSize(b.getBitBlockWidth());
+    const std::string sources[2] = {"source1", "source2"};
+    Value * const numOfBlocks = b.CreateMul(numOfStrides, b.getSize(getStride() / b.getBitBlockWidth()));
+    Value * const streamBase = b.getScalarField("base");
+    auto output = [&](unsigned i, Value * blockNo) {
+        return b.getOutputStreamBlockPtr("mergedStreamSet", b.getInt32(i), blockNo);
+    };
+    Value * initialPosition[2];
+    for (unsigned s = 0; s < 2; s++) {
+        initialPosition[s] = b.CreateURem(b.getProcessedItemCount(sources[s]), BLOCK_WIDTH);
+    }
+
+    BasicBlock * const entry = b.GetInsertBlock();
+    BasicBlock * const mergeLoop = b.CreateBasicBlock("mergeLoop");
+    BasicBlock * const general = b.CreateBasicBlock("generalBlock");
+    BasicBlock * const next = b.CreateBasicBlock("nextBlock");
+    BasicBlock * const done = b.CreateBasicBlock("mergeDone");
+    b.CreateBr(mergeLoop);
+
+    b.SetInsertPoint(mergeLoop);
+    PHINode * const blockNo = b.CreatePHI(sizeTy, 2);
+    blockNo->addIncoming(ZERO, entry);
+    PHINode * position[2];
+    for (unsigned s = 0; s < 2; s++) {
+        position[s] = b.CreatePHI(sizeTy, 2);
+        position[s]->addIncoming(initialPosition[s], entry);
+    }
+    b.SetInsertPoint(next);
+    PHINode * nextPosition[2];
+    for (unsigned s = 0; s < 2; s++) nextPosition[s] = b.CreatePHI(sizeTy, 3);
+    b.SetInsertPoint(mergeLoop);
+
+    if (SpreadBlockModes) {
+        Value * const mask = b.loadInputStreamBlock("marker", b.getInt32(0), blockNo);
+        BasicBlock * const copyBlock[2] = {b.CreateBasicBlock("copyBlock1", general), b.CreateBasicBlock("copyBlock2", general)};
+        BasicBlock * const someMarked = b.CreateBasicBlock("someMarked", general);
+        b.CreateCondBr(b.bitblock_any(mask), someMarked, copyBlock[1]);
+        b.SetInsertPoint(someMarked);
+        b.CreateCondBr(b.bitblock_any(b.simd_not(mask)), general, copyBlock[0]);
+        for (unsigned s = 0; s < 2; s++) {
+            b.SetInsertPoint(copyBlock[s]);
+            Value * const end = b.CreateAdd(position[s], BLOCK_WIDTH);
+            const AlignedBlocks blocks(b, position[s], end);
+            for (unsigned i = 0; i < mSelectedStreamCount; i++) {
+                Value * const stream = b.CreateAdd(streamBase, ConstantInt::get(streamBase->getType(), i));
+                b.CreateBlockAlignedStore(b.bitCast(blocks.load(b, sources[s], stream)), output(i, blockNo));
+            }
+            nextPosition[s]->addIncoming(end, b.GetInsertBlock());
+            nextPosition[1 - s]->addIncoming(position[1 - s], b.GetInsertBlock());
+            b.CreateBr(next);
+        }
+    } else {
+        b.CreateBr(general);
+    }
+
+    b.SetInsertPoint(general);
+    std::vector<Value *> maskWords[2] = {loadMaskWords(b, "marker", blockNo), {}};
+    for (Value * const word : maskWords[0]) maskWords[1].push_back(b.CreateNot(word));
+    SourceWords words[2];
+    for (unsigned s = 0; s < 2; s++) {
+        words[s] = locateWords(b, {sources[s]}, streamBase, maskWords[s], position[s]);
+        nextPosition[s]->addIncoming(words[s].nextPosition, b.GetInsertBlock());
+    }
+    for (unsigned i = 0; i < mSelectedStreamCount; i++) {
+        const std::vector<Value *> bits1 = depositWords(b, words[0], 0, i, maskWords[0]);
+        const std::vector<Value *> bits2 = depositWords(b, words[1], 0, i, maskWords[1]);
+        Value * const outputPtr = output(i, blockNo);
+        for (unsigned k = 0; k < bits1.size(); k++) {
+            b.CreateAlignedStore(b.CreateOr(bits1[k], bits2[k]), b.CreateGEP(b.getIntNTy(WordWidth), outputPtr, b.getInt32(k)), WordWidth / 8);
+        }
+    }
+    b.CreateBr(next);
+
+    b.SetInsertPoint(next);
+    Value * const nextBlockNo = b.CreateAdd(blockNo, b.getSize(1));
+    blockNo->addIncoming(nextBlockNo, next);
+    for (unsigned s = 0; s < 2; s++) position[s]->addIncoming(nextPosition[s], next);
+    b.CreateCondBr(b.CreateICmpNE(nextBlockNo, numOfBlocks), mergeLoop, done);
+
+    b.SetInsertPoint(done);
+}
+
 void StreamMergeKernel::generateMultiBlockLogic(KernelBuilder & b, llvm::Value * const numOfStrides) {
+    if (mFieldWidth == WordWidth && (SpreadModeOption == SpreadMode::Words
+                                     || (SpreadModeOption == SpreadMode::Auto && b.preferSpreadByWords(mSelectedStreamCount)))) {
+        generateWordMerge(b, numOfStrides);
+        return;
+    }
     Type * fieldWidthTy = b.getIntNTy(mFieldWidth);
     Type * sizeTy = b.getSizeTy();
     const unsigned numFields = b.getBitBlockWidth() / mFieldWidth;

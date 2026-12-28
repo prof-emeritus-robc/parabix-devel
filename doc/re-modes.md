@@ -672,6 +672,10 @@ Unicode indexing): reversing code units would reverse the bytes of a character.
   positions reversed, as a region of their own, and 0 before them.
 - **By words:** the barriers are found by scanning words of their stream, and
   each word of the result is the bit reversal of 64 consecutive source bits.
+  Short regions, of at most 12 positions, are reversed together, in a window of up
+  to 64 positions (`ShortRegions`): the pairs of positions that mirror each other
+  are exchanged, those at each distance in all of the regions at once. The masks
+  for this are computed once for all of the streams.
 - **Barriers:** the region follows (line breaks), and for reversal only the
   characters no CC of the RE (or its assertions) can match
   (`matchableCodepoints`), which narrows long lines to the limit.

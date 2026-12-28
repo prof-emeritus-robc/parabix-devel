@@ -1,2 +1,2 @@
 # Generated from cmake/test-tiers/CTestCustom.cmake.in; read by ctest.
-set(CTEST_CUSTOM_POST_TEST "\"@CMAKE_COMMAND@\" -P \"@PROJECT_SOURCE_DIR@/cmake/test-tiers/summary.cmake\"")
+set(CTEST_CUSTOM_POST_TEST "\"@CMAKE_COMMAND@\" \"-DBUILD_DIR=@PROJECT_BINARY_DIR@\" -P \"@PROJECT_SOURCE_DIR@/cmake/test-tiers/summary.cmake\"")

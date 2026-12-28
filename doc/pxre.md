@@ -128,8 +128,9 @@ super-linear or NP-hard, and they are restricted or refused:
   distance (§5). General back-references make matching NP-complete.
 - **Lookaheads** may have almost any body (§4), in linear time, but some need the
   whole text in memory (§8.3).
-- **Bounded repetitions** that have to be expanded are limited to 10 copies (§8.3),
-  so that a short expression cannot stand for a very large one.
+- **Bounded repetitions** that have to be expanded are limited to 10 copies, others to
+  bounds of about a million, and nested repetitions to a depth of 5 (§8.3), so that a
+  short expression cannot stand for a very large one.
 - **Atomic groups, recursion, conditionals and callouts** are not part of
   PXRE (§8.1).
 
@@ -1091,7 +1092,8 @@ in O(m·n) time (§1); the others make no sense for matching within regions
 | general back-references (to captures of variable length or distance) | an error; references to captures of fixed length at a fixed distance, and property references, are provided (§5) |
 | references to a capture across the edge of a lookaround (`(?=(a))\1`, `(a)(?=\1)`) | an error; each lookaround body is a scope of its own (§4) |
 | caseless back-references under `(?i)` | a back-reference compares the characters themselves; `\p{scf=\1}` compares them caselessly (§5) |
-| bounded repetitions of any expression | limited to 10 copies for those that have to be expanded, which protects against expressions that are costly to compile (§8.3) |
+| bounded repetitions of any expression | limited to 10 copies for those that have to be expanded, and to a bound of 1,048,576 for others, which protects against expressions that are costly to compile (§8.3) |
+| repetitions nested to any depth | limited to a depth of 5, after simplification (§8.3) |
 | atomic groups `(?>…)` | an error ("Atomic grouping not supported"); possessive quantifiers are provided (§3.5) |
 | recursion `(?R)`, `(?1)`, subroutine calls `(?&name)` | an error; named RFC regexes (§7.5) are calls of a kind, limited to regular rules |
 | conditionals `(?(1)…\|…)` | an error |
@@ -1123,7 +1125,10 @@ presently supported, but potentially could be.
 
 **Expansion of bounded repetitions.** `X{m,n}` is counted in about log₂(n) steps
 when X has a fixed length, or a characteristic subexpression (§1); n can then be
-very large. Any other X is copied n times (m times for `X{m,}`), and the copies of
+as large as 1,048,576, that is, **20 steps**. The steps of nested repetitions add up, as
+their bounds multiply: 24 for `(?:a{3000}b){3000}`, which is an error. Each step
+advances over a longer distance in the text, whose length has to be kept in memory.
+`--max-log2-repetition-steps` sets another limit (0 for none). Any other X is copied n times (m times for `X{m,}`), and the copies of
 nested repetitions multiply: 12 for `(?:(?:ab|bcd|ba){4}c?){3}`. More than
 **10 copies** is an error. This is a design decision. Without it, an expression of a
 few dozen characters could expand to millions of copies, which would make
@@ -1140,6 +1145,24 @@ can be trusted.
 | `^(?:ab\|bcd\|ba){3,11}$` | | `abbcdba` | error |
 | `^(?:ab\|bcd\|ba){3,11}$` | `--max-repetition-expansion=11` | `abbcdba` | match |
 | `^(?:(?:ab\|bcd\|ba){4}c?){3}$` | | `abababab` | error |
+| `^a{2,1048576}$` | | `aaa` | match |
+| `^a{2,1048577}$` | | `aaa` | error |
+| `^(?:a{2,3000}b){2,3000}$` | | `aabaab` | error |
+| `^(?:a{2,3000}b){2,3000}$` | `--max-log2-repetition-steps=24` | `aabaab` | match |
+
+**Nested repetitions.** Repetitions may be nested up to **5 deep**: `(((a+b)+c)+d)+` is 4
+deep. This counts `X*`, `X+` and any bounded repetition of more than one, of a single
+class too, but not `X?`. It is counted after the expression is simplified, so that nesting
+with no effect does not count: `(((((a*b*)*c*)*d*)*e*)*f*)*` is `[a-f]*`. The rules of a
+named grammar (§7.5) count where they are used: `(?&RFC3986:URI)` is 2 deep.
+`--max-star-height` sets another limit (0 for none).
+
+| Pattern | Flags | Text | Result |
+|---|---|---|---|
+| `^(?:(?:(?:(?:a+b)+c)+d)+e)+$` | | `aabcde` | match |
+| `^(?:(?:(?:(?:(?:a+b)+c)+d)+e)+f)+$` | | `aabcdef` | error |
+| `^(?:(?:(?:(?:(?:a+b)+c)+d)+e)+f)+$` | `--max-star-height=6` | `aabcdef` | match |
+| `^(?:(?:(?:(?:(?:a*b*)*c*)*d*)*e*)*f*)*$` | | `fedcba` | match |
 
 **Compile time.** An expression is compiled to machine code before it is matched.
 On an Apple M3, that takes about 0.1 s for most expressions, and up to about 0.7 s
@@ -1147,11 +1170,13 @@ for those with several Unicode properties. The code is kept in a cache, so later
 uses of the same expression start without this cost. Compile time grows with the
 size of the expression after expansion, and nested repetitions add to it:
 
-- Each level of nested unbounded repetitions of groups at least doubles the
-  work, as in `(((a+b)+c)+d)+` (three levels): about 0.3 s for six levels, 1 s for
-  eight and 7.5 s for ten.
-- The limit on expansion does not cover these. A service that accepts
-  expressions from others should also limit their length or the time taken to
+- Nested `X*` and `X+`, as in `(((a+b)+c)+d)+`, add only the size of the
+  expression, however deep the nesting.
+- For nested bounded repetitions counted in log₂ steps, and `X{m,}`, the program
+  grows about as the square of the number of levels. Where the limits
+  above are raised, ten levels of `X{3,9}` take a few seconds to compile.
+- The limits above do not cover the length of the expression itself. A service that
+  accepts expressions from others should also limit their length or the time taken to
   compile them.
 
 **Large texts.** Matching reads the text as it streams, in memory that does not

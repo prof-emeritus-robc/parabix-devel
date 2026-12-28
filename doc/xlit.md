@@ -251,7 +251,14 @@ cached. Properties of the masks:
 
 - **Run ends** (`TransformMasks::runEnds`): the positions outside the innermost
   mask, ORed into the classes of sets with `FilterRunEndMark` (`WithRunEnds`),
-  and the engine's `xlitFilterRunEnd` external.
+  and the engine's `xlitFilterRunEnd` external. A set that excludes the mark but
+  not the noncharacter after it (`marksFilterRunInside`: a later rule's, where an
+  earlier rule matches at the end of a run) is the complement: its class has none
+  of those positions (`xlitFilterRunInside`). `DisambiguateOrder` and
+  `RuleOverlapAnalysis` tell the characters after a text within the run from
+  those outside the filter; only characters that are not of the filter may be
+  there (`RuleOverlapAnalysis::setFilter`), and only those that `reachableChars`
+  finds within, so that most sets need no mark.
 - **Matches of the engine** (`RulePipelineBuilder::restrictToFilter`): the
   matches of rules with captures are within the runs of the innermost filter
   (`TransformMasks::filter`), by the engine's text mask

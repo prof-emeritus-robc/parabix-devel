@@ -91,7 +91,8 @@ All platforms run everything before a release (`release.yml`), and in a run by h
 (`gh workflow run ci.yml -f tier=all`).  When one of these finds one, the case that did gets
 a pin in its driver, with the reason, and is run in the core tier from then on (`pin`,
 `QA/testcase.py`).  Whole tests are pinned in `PINNED_TESTS` of `QA/coverage_select.py`: those that
-check errors, those of the pipeline compiler and those of the CSV tools.
+check errors, those of the pipeline compiler and those of the CSV tools.  Those in
+`EXTENDED_TESTS` are in the extended tier whatever they cover.
 
 To choose the tier again, run the tests in a `PARABIX_COVERAGE` build with a
 `$PARABIX_COVERAGE_DIR` for each driver, and `QA/coverage_tests.py` for the tests whose
@@ -103,6 +104,11 @@ python3 QA/coverage_select.py --build build-cov --share 0.9 --write <directory>.
 
 It takes all the tests together, so that a case may be left out for what another test
 covers, and prints the time of the core tier for each share of the coverage.
+
+After a change to one driver, collect the coverage of that driver only, and add `--update`:
+the rest of the file is left as it is.  Coverage does not tell apart the instructions chosen
+for the features of a CPU, where no branch depends on them, so a driver that runs its cases
+with several sets of features is to pin one for each (`tests/filter_spread_merge_test.py`).
 
 ## Using it in a test driver
 

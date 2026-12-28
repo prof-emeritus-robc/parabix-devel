@@ -14,6 +14,7 @@
 #   - the cases with a pin in the driver: races, and others that coverage can't tell apart;
 #   - the tests in PINNED_TESTS;
 #   - the quickest case of each driver, so that none is left out.
+# The tests in EXTENDED_TESTS are never taken.
 # The elements of pipelines count only for the tests of pipelines (--pipeline-tests).  Kernels
 # whose names differ only by a hash of what they are for, a regular expression say, are taken
 # as one: each case would have its own.  The code that generates them counts in full.
@@ -24,7 +25,11 @@
 # The directories are those of $PARABIX_COVERAGE_DIR, all with the cases of one build; one
 # with the same cases as another is a further run of them, and what every run covers counts.
 #
-# usage: coverage_select.py --build <PARABIX_COVERAGE build> [--share <fraction>] [--write] <directory>...
+# With --update, the cases of the drivers in the directories are chosen again and those of the
+# others left as they are.  They are then chosen by what they cover among themselves, as the
+# data of other builds can't be compared: a few more than if all tests were taken together.
+#
+# usage: coverage_select.py --build <PARABIX_COVERAGE build> [--share <fraction>] [--write [--update]] <directory>...
 
 import argparse
 import collections
@@ -49,8 +54,15 @@ PINNED_TESTS = {
     # Those that are to cover the pipeline compiler (doc/coverage.md), whose elements don't count here
     'partition_lag_test', 'provisional_lookahead_test', 'unread_family_call', 'test_repeatingstreamset',
     'test_truncatedstreamset', 'test_emptyprogram', 'test_emptystreamset', 'inout_thread_local', 'nesting_tests',
+    # A fault found: captures at the end of a filtered run (issue #51)
+    'xlit_filter_run_end_test',
     # The outputs of the CSV tools for small inputs: quotes, line ends, the end of the input
     'csv2json_test', 'csv_tools_test'}
+
+# Whole tests to be in the extended tier whatever they cover
+EXTENDED_TESTS = {
+    # 40 s, most of it to compile one kernel, the lengths of the names (UnicodeNamePipeline)
+    'test_name_writers'}
 
 
 HASH = re.compile(r'(?<![0-9a-f])[0-9a-f]{40}(?![0-9a-f])')
@@ -67,6 +79,8 @@ def main():
     parser.add_argument('--pipeline-tests', default='nested_pipeline_outputs', metavar='REGEX',
                         help='the drivers for which the elements of pipelines count (%(default)s)')
     parser.add_argument('--write', action='store_true', help='write ' + testcase.TIERS)
+    parser.add_argument('--update', action='store_true',
+                        help='with --write: only the drivers in the directories, leaving the rest of the file as it is')
     parser.add_argument('directories', nargs='+')
     args = parser.parse_args()
 
@@ -105,7 +119,8 @@ def main():
     print('%6s %7s %7s' % ('share', 'cases', 'time'))
     marks = [m for m in (0.5, 0.6, 0.7, 0.8, 0.85, 0.9, 0.95, 0.97, 0.98, 0.99, 1.0) if m * len(every) > len(have)]
     # What a case adds only becomes less, so that the first whose value is up to date is the best.
-    heap = [(-len(covered[c] - have) / seconds[c], c) for c in cases if c not in core]
+    heap = [(-len(covered[c] - have) / seconds[c], c) for c in cases
+            if c not in core and c not in {WHOLE_TEST + ':' + t for t in EXTENDED_TESTS}]
     heapq.heapify(heap)
     chosen = set(core)
     reached = len(have) >= args.share * len(every)
@@ -146,6 +161,15 @@ def main():
     if args.write:
         tiers = {'analysed': datetime.date.today().isoformat(), 'share': args.share,
                  'tests': sorted(c.split(':')[1] for c in extended.pop(WHOLE_TEST, [])), 'cases': extended}
+        if args.update:
+            with open(testcase.TIERS, encoding='utf-8') as f:
+                before = json.load(f)
+            drivers = {driver_of(c) for c in records} | {driver_of(c) for c in problems}
+            tiers['analysed'] = before['analysed']
+            tiers['share'] = before['share']
+            if WHOLE_TEST not in drivers:
+                tiers['tests'] = before['tests']
+            tiers['cases'] = {**{d: c for d, c in before['cases'].items() if d not in drivers}, **extended}
         with open(testcase.TIERS, 'w', encoding='utf-8') as f:
             json.dump(tiers, f, indent=1, sort_keys=True)
             f.write('\n')

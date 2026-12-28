@@ -9,7 +9,6 @@ Measure coverage per case, not per CTest test, on the host branches, the edges o
 - **JIT code:** a small pass in the JIT optimization pipeline records which branch edges of the generated code ran; without it, host coverage keeps only 23 cases and misses most of what differs.
 - **Safeguards:** race repeats, one case per thread count, segment size, block size and input-length class, documented regression cases and error-checking cases are pinned to core; removals are checked by replaying known bugs.
 - **Removed means extended, not deleted:** `QA/test-tiers.json` lists the extended tests and cases. `ctest` runs the core tier between steps; the daily run of CI runs everything on linux-x64 and linux-arm64 in turn, and a release on every platform.
-- **To do:** choose the core tier again on linux-x64. The cases of `filter_spread_merge_test` in the first choice had options that are gone, so all of its cases are core until then, and it is the slowest test (25 minutes with AVX-512).
 - **Status:** the core tier is chosen for the whole suite: at first 86 of 148 tests, passing in 7¼ minutes on 2 cores with a cold object cache and 1¾ minutes with a warm one.
 
 ## Pilot: nested_pipeline_outputs_test
@@ -122,7 +121,8 @@ No case is deleted. A removed case moves from the core suite to an extended suit
 - **Selection:** the `testcase.py` helper and `ctest` read `PARABIX_TEST_TIER=core|all` (default `core`). `ctest` shows extended tests as disabled.
 - **Where each tier runs:** `ctest` runs core. The daily CI runs `all` on linux-x64 and linux-arm64 in turn, and core in its other jobs; `release.yml` runs `all` on linux-x64, arm64, macOS and FreeBSD.
 - **What core can miss:** a fault that depends on the length of the input or on timing, not on the branches taken. When the daily run finds one, the case that found it is pinned to core.
-- **Re-running:** `QA/coverage_select.py` makes the selection again from new coverage data, and prints the time for each share of the coverage.
+- **Coverage is not enough for kernels with few branches:** alone, it left out the default mode of `FilterByMask` of bit streams, and 26 of the 64 pairs of operation and CPU features in `filter_spread_merge_test`. That driver pins a case of each operation with each mode and feature set.
+- **Re-running:** `QA/coverage_select.py` makes the selection again from new coverage data, and prints the time for each share of the coverage. With `--update` it does so for some drivers only.
 - **Costs nothing in normal runs:** without `PARABIX_COVERAGE_DIR` the helper is a plain `subprocess.run`, and the JIT pass is only added when its variable is set.
 
 ## Rollout and cost
@@ -132,6 +132,6 @@ Four steps, each usable on its own; the effort figures are estimates of focused 
 1. **Measure (done).** `PARABIX_COVERAGE` CMake option, the JIT edge pass behind its variable, `QA/testcase.py`, the report, and the helper in the drivers with many cases.
 2. **Choose the core tier (done).** Coverage of the whole suite, `QA/test-tiers.json`, and fault replay on 4 known fixes: the core tier finds each of them.
 3. **Switch the default (done on the branch).** `ctest` runs core; the daily CI runs everything on linux-x64 and linux-arm64 in turn, and a release on every platform.
-4. **Make core cheaper.** Split the slow tests that are still one case each, `test_name_writers` first, and give richer texts to kernels that run only on thin ones.
+4. **Make core cheaper.** Split the slow tests that are still one case each, and give richer texts to kernels that run only on thin ones.
 
 **Machine cost:** it depends on the kernels, since every case compiles all of its own. A case took 0.3 s in `nested_pipeline_outputs_test`, 7 s on average in the xlit sample, and 34 s in `normalization_test` on 2 cores (14 s on an M3). An estimated 3,000 to 6,000 cases, 3 times each, are therefore well over the 6-hour limit of one GitHub job, and the job has to be split by driver. Disk use is transient: 23 MB of raw profile per case, deleted once reduced to a set.

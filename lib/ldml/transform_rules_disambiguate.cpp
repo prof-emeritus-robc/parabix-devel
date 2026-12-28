@@ -667,7 +667,12 @@ bool compatible(const NFA & a, const NFA & b) {
             for (const NFA::Edge & ea : a.out[qa]) {
                 if (ea.kind != NFA::Kind::Chars) continue;
                 for (const NFA::Edge & eb : b.out[qb]) {
-                    if (eb.kind == NFA::Kind::Chars && ea.chars->intersects(*eb.chars)) visit(S{ea.to, eb.to, false});
+                    //  (The end of a run is not a character of a text, see marksFilterRunEnd.)
+                    if (eb.kind == NFA::Kind::Chars && ea.chars->intersects(*eb.chars)
+                            && (!isFilterRunEnd(*ea.chars) || marksFilterRunEnd(*eb.chars))
+                            && (!isFilterRunEnd(*eb.chars) || marksFilterRunEnd(*ea.chars))) {
+                        visit(S{ea.to, eb.to, false});
+                    }
                 }
             }
         }
@@ -687,7 +692,15 @@ public:
     //  runs: the rules apply to each run of the characters of a global filter
     //  (a filter with transform rules, as ldml::MoveTextAnchors), where the
     //  texts of the rules end with the run, but their after contexts do not.
-    Disambiguator(DisambiguationStats & stats, bool runs) : mStats(stats), mRuns(runs) {}
+    //  (filterChars: the characters of the filter.)
+    Disambiguator(DisambiguationStats & stats, bool runs, const UCD::UnicodeSet & filterChars)
+    : mStats(stats), mRuns(runs), mOutside(~filterChars - UCD::UnicodeSet(0xFDD0, 0xFDEF)) {
+        if (runs) mOverlaps.setFilter(filterChars);
+    }
+
+    //  The characters the text may have within a run, for the rules replaced
+    //  next (nullptr: not known; see reachableChars).
+    void setWithinRun(const UCD::UnicodeSet * chars) {mWithinRun = chars;}
 
     // Whether rule L is replaced (by the pieces, possibly none if L is
     // masked by its earlier rules), given its earlier overlapping rules.
@@ -854,6 +867,17 @@ private:
 
     DisambiguationStats & mStats;
     const bool mRuns;
+    const UCD::UnicodeSet mOutside;                 // the characters that may be outside the filter
+    const UCD::UnicodeSet * mWithinRun = nullptr;
+    //  A set of an after context for its characters within the run only: those
+    //  that may be there, with the mark (see marksFilterRunInside) only if one
+    //  of them may also be outside.
+    UCD::UnicodeSet insideRun(const UCD::UnicodeSet & chars) const {
+        UCD::UnicodeSet in = chars - UCD::UnicodeSet(FilterRunEndMark, FilterRunEndMark + 1);
+        if (mWithinRun) in = in & *mWithinRun;
+        if (in.intersects(mOutside)) in.insert(FilterRunEndMark + 1);
+        return in;
+    }
     NFAArena mArena;                // the automata of an analysis (see NFA)
     std::vector<const ConversionRule *> mPrioritized;
     bool mSplittingPaths = false;
@@ -1470,6 +1494,16 @@ bool Disambiguator::stringStep(const std::vector<Earlier> & rules, bool after, c
     return true;
 }
 
+//  Whether an RE has an item (the same node).
+static bool containsItem(const RE * re, const RE * item) {
+    if (re == item) return true;
+    if (const Seq * seq = dyn_cast<Seq>(re)) return std::any_of(seq->begin(), seq->end(), [&](const RE * e) {return containsItem(e, item);});
+    if (const Alt * alt = dyn_cast<Alt>(re)) return std::any_of(alt->begin(), alt->end(), [&](const RE * e) {return containsItem(e, item);});
+    if (const Rep * rep = dyn_cast<Rep>(re)) return containsItem(rep->getRE(), item);
+    if (const Name * n = dyn_cast<Name>(re)) return n->getDefinition() && containsItem(n->getDefinition(), item);
+    return false;
+}
+
 bool Disambiguator::explore(const std::vector<Earlier> & rules, bool after, std::set<State> states, LState l,
                             std::vector<Step> path, std::set<unsigned> pending, bool atBoundary,
                             std::vector<std::pair<std::set<State>, LState>> seen, Paths & out) {
@@ -1617,8 +1651,102 @@ bool Disambiguator::explore(const std::vector<Earlier> & rules, bool after, std:
     //  only earlier rules without after contexts continue on the characters of
     //  an item of L's after context, L also matches them outside the filter
     //  (FilterRunOutsideMark), and its following items as they are.
-    std::vector<std::pair<Step, LState>> outside;
+    struct Outside {
+        Step step;
+        LState l;
+        std::set<State> next;
+    };
+    std::vector<Outside> outside;
+    //  Where the text of an earlier rule matches at the end of a run
+    //  (marksFilterRunEnd), a set of L's after context is in two: within the run
+    //  (marksFilterRunInside), where the earlier rules go on with its
+    //  characters, and outside the filter (FilterRunOutsideMark), where they go
+    //  on with the end of the run or with their own after contexts.
+    const bool endEdges = mRuns && after && std::any_of(edgeChars.begin(), edgeChars.end(), marksFilterRunEnd);
+    static const UCD::UnicodeSet endMarks(FilterRunEndMark, FilterRunEndMark + 1);
+    //  The states of the earlier rules after a character of chars outside the
+    //  filter, at the end of the run.
+    auto outsideNext = [&](const UCD::UnicodeSet & chars) {
+        std::set<State> next;
+        for (const State & s : active) {
+            const RuleSide * const side = rules[s.first].rule->getLeftSide();
+            for (const NFA::Edge & e : automaton(rules[s.first], after).out[s.second]) {
+                if (e.kind != NFA::Kind::Chars) continue;
+                if (marksFilterRunEnd(*e.chars) || (e.chars->intersects(chars) && side->hasAfterContext()
+                                                    && !marksFilterRunInside(*e.chars) && containsItem(side->getAfterContext(), e.set))) {
+                    next.insert(State{s.first, e.to});
+                }
+            }
+        }
+        return next;
+    };
+    //  Likewise a set of L that matches at the end of a run, whatever the
+    //  character there, where an earlier rule sees it: a set for the characters
+    //  with which the earlier rules go on alike (the set itself, if they do with
+    //  all of them).  Whether it is so replaced (not where, as reached here, no
+    //  earlier rule goes on).
+    auto splitRunEnd = [&](int item, const LState & lNext, bool goesOn) {
+        //  (Or, beyond L's items, item -1, the end of the run.)
+        if (!mRuns || !after || (item >= 0 && item < static_cast<int>(mKeyLength))) return false;
+        if (item >= 0 && !isFilterRunEnd(lItems[item].chars)) return false;
+        std::vector<UCD::UnicodeSet> regions{mOutside};
+        for (const UCD::UnicodeSet & c : edgeChars) {
+            if (marksFilterRunEnd(c)) continue;
+            std::vector<UCD::UnicodeSet> refined;
+            for (const UCD::UnicodeSet & r : regions) {
+                for (const UCD::UnicodeSet & x : {r & c, r - c}) if (!x.empty()) refined.push_back(x);
+            }
+            regions = std::move(refined);
+        }
+        std::vector<std::pair<std::set<State>, UCD::UnicodeSet>> byNext;
+        for (const UCD::UnicodeSet & r : regions) {
+            const std::set<State> next = outsideNext(r);
+            auto f = std::find_if(byNext.begin(), byNext.end(), [&](const auto & b) {return b.first == next;});
+            if (f == byNext.end()) byNext.emplace_back(next, r); else f->second = f->second + r;
+        }
+        if (byNext.size() < 2) {
+            const std::set<State> next = byNext.empty() ? std::set<State>() : byNext.front().first;
+            if (next.empty() && !goesOn) return false;
+            outside.push_back(Outside{Step{item >= 0 ? lItems[item].set : makeCC(FilterRunEndMark), item}, lNext, next});
+            return true;
+        }
+        for (const auto & b : byNext) outside.push_back(Outside{Step{makeCC(withFilterRunOutside(b.second)), item}, lNext, b.first});
+        return true;
+    };
+    //  (The class of L within the run, or nullptr if L has none there.)
+    auto splitAtRunEnd = [&](const UCD::UnicodeSet & part, int item, const LState & lNext, RE * cls, bool goesOn) -> RE * {
+        if (item >= 0 && marksFilterRunEnd(lItems[item].chars)) return splitRunEnd(item, lNext, goesOn) ? nullptr : cls;
+        if (!endEdges) return cls;
+        const UCD::UnicodeSet chars = part - endMarks, beyond = chars & mOutside;
+        if (chars.empty()) return nullptr;
+        if (beyond.empty()) return cls;
+        if (item < 0) {
+            const UCD::UnicodeSet inside = insideRun(chars);
+            return inside.empty() ? nullptr : makeCC(inside);
+        }
+        if (item < static_cast<int>(mKeyLength)) {
+            //  (Taken by an item of L's text within the run, which ends with it:
+            //  outside, by a following item of the after context.)
+            for (const auto & cand : candidates) {
+                const LItem & x = lItems[cand.first];
+                if (cand.first < mKeyLength || !x.chars.intersects(beyond) || !x.strings.empty()
+                        || marksFilterRunEnd(x.chars) || marksFilterRunInside(x.chars)) continue;
+                const UCD::UnicodeSet of = beyond & x.chars;
+                outside.push_back(Outside{Step{makeCC(withFilterRunOutside(of)), static_cast<int>(cand.first)},
+                                          lAdvance(lItems, cand.first, cand.second), outsideNext(of)});
+                break;
+            }
+            return cls;
+        }
+        if (!lItems[item].strings.empty()) return cls;
+        if (!marksFilterRunInside(lItems[item].chars)) {
+            outside.push_back(Outside{Step{makeCC(withFilterRunOutside(beyond)), item}, lNext, outsideNext(beyond)});
+        }
+        const UCD::UnicodeSet inside = insideRun(chars);
+        return inside.empty() ? nullptr : makeCC(inside);
+    };
 
+    if (endEdges && canEnd) splitRunEnd(-1, done, true);
     for (const UCD::UnicodeSet & part : parts) {
         int item = -1;
         const LState lNext = lStep(part, item);
@@ -1653,7 +1781,12 @@ bool Disambiguator::explore(const std::vector<Earlier> & rules, bool after, std:
         }
         closure(rules, after, next);
         if (lMarks.first && !marks(cls).first) cls = makeCC(withDeletedRunBlock(part));
-        if (keysOnly && !next.empty()) outside.emplace_back(Step{makeCC(withFilterRunOutside(part)), item}, lNext);
+        if (endEdges || (item >= 0 && marksFilterRunEnd(lItems[item].chars))) {
+            cls = splitAtRunEnd(part, item, lNext, cls, true);
+            if (cls == nullptr) cls = makeCC(UCD::UnicodeSet());
+        } else if (keysOnly && !next.empty()) {
+            outside.push_back(Outside{Step{makeCC(withFilterRunOutside(part)), item}, lNext, {}});
+        }
         steps.push_back(Step{cls, item});
         nexts.push_back(next);
         lNexts.push_back(lNext);
@@ -1716,6 +1849,8 @@ bool Disambiguator::explore(const std::vector<Earlier> & rules, bool after, std:
         for (const auto & str : lItems[item].strings) {
             if (part.contains(str[0]) && !includes(cls, str)) cls = makeAlt({cls, stringRE(str)});
         }
+        cls = splitAtRunEnd(part, item, lNext, cls, false);
+        if (cls == nullptr) continue;
         std::vector<Step> p = path;
         p.push_back(Step{cls, item});
         out.push_back(Found{p, pending, lNext});
@@ -1765,8 +1900,21 @@ bool Disambiguator::explore(const std::vector<Earlier> & rules, bool after, std:
                             && std::all_of(active.begin(), active.end(), [&](const State & s) {
                                    return !rules[s.first].rule->getLeftSide()->hasAfterContext();
                                });
-        p.push_back(Step{negated(excluded, boundaryFails ? boundary : nullptr, runEnd), -1});
-        out.push_back(Found{p, pending, done});
+        RE * beyond = nullptr;
+        if (endEdges) {
+            //  (An earlier rule matches at the end of the run: within it only.)
+            UCD::UnicodeSet chars;
+            for (RE * set : excluded) chars = chars + mAnalysis.setOf(set);
+            const UCD::UnicodeSet inside = insideRun(~chars);
+            if (!inside.empty()) beyond = makeCC(inside);
+            if (boundaryFails) beyond = beyond ? static_cast<RE *>(makeAlt({beyond, boundary})) : boundary;
+        } else {
+            beyond = negated(excluded, boundaryFails ? boundary : nullptr, runEnd);
+        }
+        if (beyond) {
+            p.push_back(Step{beyond, -1});
+            out.push_back(Found{p, pending, done});
+        }
     }
     // The text boundary: matched by a boundary item of L, or beyond L.
     if (boundaryAllowed && (!boundaryNext.empty() || boundaryItem >= 0)) {
@@ -1781,14 +1929,15 @@ bool Disambiguator::explore(const std::vector<Earlier> & rules, bool after, std:
     }
     for (size_t i = 0; i < parts.size(); i++) {
         if (nexts[i] == states && lNexts[i] == l) continue;     // repeated
+        if (const CC * cc = dyn_cast<CC>(steps[i].re); cc && cc->empty()) continue;     // (only the end of a run)
         std::vector<Step> p = path;
         p.push_back(steps[i]);
         if (!explore(rules, after, nexts[i], lNexts[i], p, pending, false, seen, out)) return false;
     }
     for (const auto & o : outside) {
         std::vector<Step> p = path;
-        p.push_back(o.first);
-        if (!explore(rules, after, {}, o.second, p, pending, false, seen, out)) return false;
+        p.push_back(o.step);
+        if (!explore(rules, after, o.next, o.l, p, pending, false, seen, out)) return false;
     }
     return true;
 }
@@ -2452,14 +2601,14 @@ std::vector<Rule *> DisambiguateOrder(const std::vector<Rule *> & rules, Disambi
         earlierOf[o.later].push_back(cast<ConversionRule>(rules[o.earlier]));
     }
     //  (Runs as ldml::MoveTextAnchors finds them.)
-    bool filter = false, transforms = false;
-    for (const Rule * r : rules) {
-        if (const FilterRule * f = dyn_cast<FilterRule>(r); f && !f->isInverse()) filter = true;
-        transforms |= isa<TransformRule>(r);
-    }
-    Disambiguator d(s, filter && transforms);
+    CharSetAnalysis sets;
+    UCD::UnicodeSet filterChars;
+    const bool runs = filteredRuns(rules, sets, filterChars);
+    const auto reachable = runs ? reachableChars(rules, filterChars, sets) : std::vector<std::pair<bool, UCD::UnicodeSet>>();
+    Disambiguator d(s, runs, filterChars);
     AlternativeSplitter splitter;
     RuleOverlapAnalysis analysis;
+    if (runs) analysis.setFilter(filterChars);
     std::vector<Rule *> result;
     std::vector<size_t> origin;     // the index of the rule each result rule replaces
     std::vector<std::pair<const Rule *, const Rule *>> prioritized;    // (see DisambiguationStats)
@@ -2478,6 +2627,7 @@ std::vector<Rule *> DisambiguateOrder(const std::vector<Rule *> & rules, Disambi
         }
         ConversionRule * L = cast<ConversionRule>(rules[i]);
         const DisambiguationStats initial = s;
+        d.setWithinRun(runs && reachable[i].first ? &reachable[i].second : nullptr);
         std::vector<Rule *> pieces;
         bool replaced = d.disambiguate(L, f->second, pieces);
         std::vector<std::pair<const Rule *, const Rule *>> pairs;

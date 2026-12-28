@@ -155,8 +155,12 @@ An entry is removed when its bug is fixed; the fixing commit says so.
   `--transforms-dir`, applied by `:: [^k] ; :: transform ;`: `eek` gives `ek`
   with `--apply-shape-groups=0` (ICU `eek`), `ak` gives `ak` (ICU `Xk`), and
   `ck` gives `ck` (ICU `c2k`). (Rules with captures matched by the engine are
-  within the filter, `RulePipelineBuilder::restrictToFilter`.) *Last
-  confirmed:* 2026-12-27, a build of LDML with LLVM 18.
+  within the filter, `RulePipelineBuilder::restrictToFilter`.) A transform's own
+  filter is known to the plan, but its rules with an optional last item have the
+  same fault (`:: [^k ] ; :: Null ; a [kb]? → X ;`: `ak` gives `ak`, ICU `Xk`),
+  and only the last of several complements that end a text matches at the end of
+  a run (`a [^b] [^c] → X ;`: `a` gives `a`, ICU `X`). *Last
+  confirmed:* 2026-12-27, a build of master with LLVM 18.
 
 - **A sparse focused stage holds back the rest of the pipeline until the end
   of the input.** In a focused transform (`doc/normalization.md` §1), the

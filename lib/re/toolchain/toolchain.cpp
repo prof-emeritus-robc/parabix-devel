@@ -87,6 +87,21 @@ static cl::opt<unsigned, true>
                                           "(nested ones multiply); more is an error (0: no limit)"),
                                  cl::cat(codegen::RE_EngineOptions));
 
+unsigned MaxStarHeight;
+static cl::opt<unsigned, true>
+    MaxStarHeightOption("max-star-height", cl::location(MaxStarHeight), cl::init(5),
+                        cl::desc("The largest nesting depth of repetitions in a regular expression, once "
+                                 "simplified; more is an error (0: no limit)"),
+                        cl::cat(codegen::RE_EngineOptions));
+
+unsigned MaxLog2RepetitionSteps;
+static cl::opt<unsigned, true>
+    MaxLog2RepetitionStepsOption("max-log2-repetition-steps", cl::location(MaxLog2RepetitionSteps), cl::init(20),
+                                 cl::desc("The most log2 steps in which bounded repetitions may be counted: 20 for a "
+                                          "bound of 1048576 (those of nested ones add up); more is an error "
+                                          "(0: no limit)"),
+                                 cl::cat(codegen::RE_EngineOptions));
+
 unsigned ReverseRegionLimit;
 static cl::opt<unsigned, true>
     ReverseRegionLimitOption("reverse-region-limit", cl::location(ReverseRegionLimit), cl::init(1000),

@@ -1,0 +1,701 @@
+date,commit,test,path,action,lines_added,lines_removed,net_cases,subject
+2026-07-12,85724fe88,test_repeatingstreamset,tests/test_repeatingstreamset.cpp,changed,2,2,,LLVM 20 updates - initial working version
+2026-07-12,85724fe88,test_truncatedstreamset,tests/test_truncatedstreamset.cpp,changed,3,2,,LLVM 20 updates - initial working version
+2026-07-13,e973f2e76,test_repeatingstreamset,tests/test_repeatingstreamset.cpp,changed,0,1,,Further opaque pointer work and instructor iterator updates for LLVM 20
+2026-07-19,84a5b8ecd,greptest,QA/greptest.xml,changed,1,0,1 cases,Test case for interleaved permutations
+2026-07-19,d4e77ebf0,greptest,QA/greptest.xml,changed,0,1,-1 cases,S2P Mode command line parameter
+2026-09-01,c1778e58f,greptest,QA/greptest.xml,changed,1,0,1 cases,Fixes for property expression operatore !=
+2026-09-18,4a8f1cad6,test_bytefilterandspread,tests/test_bytefilterandspread.cpp,changed,1,1,,Fix LLVM 21 compile errors: route getBitBlockWidth()/getInt64Ty() through getTypeSystem()
+2026-09-18,4a8f1cad6,test_emptyprogram,tests/test_emptyprogram.cpp,changed,1,1,,Fix LLVM 21 compile errors: route getBitBlockWidth()/getInt64Ty() through getTypeSystem()
+2026-09-18,4a8f1cad6,test_repeatingstreamset,tests/test_repeatingstreamset.cpp,changed,1,1,,Fix LLVM 21 compile errors: route getBitBlockWidth()/getInt64Ty() through getTypeSystem()
+2026-09-20,531bbb95d,everynth_tests,tests/everynth_tests.cpp,changed,1,3,,Split pablo into pablo.toolchain / pablo.compiler; add umbrella include
+2026-09-20,4149b358c,abc_test,QA/abc_test.py,added,79,0,,Convert QA bash test scripts to Python with --flags support
+2026-09-20,4149b358c,csv2json_test,QA/csv/csv2json/csv2json_test.py,added,127,0,,Convert QA bash test scripts to Python with --flags support
+2026-09-20,4149b358c,gb18030_test,QA/gb18030/gb18030_test.py,added,87,0,,Convert QA bash test scripts to Python with --flags support
+2026-09-20,4149b358c,json_test,QA/json/json_test.py,added,90,0,,Convert QA bash test scripts to Python with --flags support
+2026-09-20,4149b358c,json_perf_test,QA/json_perf/json_perf_test.py,added,87,0,,Convert QA bash test scripts to Python with --flags support
+2026-09-20,4149b358c,nfc_test,QA/nfc/nfc_test.py,added,103,0,,Convert QA bash test scripts to Python with --flags support
+2026-09-20,4149b358c,nfd_test,QA/nfd/nfd_test.py,added,103,0,,Convert QA bash test scripts to Python with --flags support
+2026-09-20,4149b358c,u32u8_test,QA/u32u8_test.py,added,82,0,,Convert QA bash test scripts to Python with --flags support
+2026-09-20,4149b358c,u8u16_test,QA/u8u16/u8u16_test.py,added,87,0,,Convert QA bash test scripts to Python with --flags support
+2026-09-23,4c9964ffa,proptest,QA/proptest.xml,changed,294,288,6 cases,Update Parabix to Unicode 18.0.0
+2026-09-23,199322963,greptest,QA/greptest.xml,changed,48,0,13 cases,Support multi-character fixed-length backreferences
+2026-09-27,87e81e2cc,unicode_set_test,QA/unit-tests/unicode_set_test.cpp,added,75,0,,Add standalone UnicodeSet comparison test
+2026-09-30,3bd84d5ad,test_bytefilterandspread,tests/test_bytefilterandspread.cpp,changed,2,0,,Replace unnecessary header includes with forward declarations
+2026-09-30,3bd84d5ad,test_emptyprogram,tests/test_emptyprogram.cpp,changed,1,0,,Replace unnecessary header includes with forward declarations
+2026-09-30,3bd84d5ad,test_repeatingstreamset,tests/test_repeatingstreamset.cpp,changed,1,0,,Replace unnecessary header includes with forward declarations
+2026-09-30,3bd84d5ad,test_truncatedstreamset,tests/test_truncatedstreamset.cpp,changed,1,0,,Replace unnecessary header includes with forward declarations
+2026-09-30,e707c0e22,greptest,QA/greptest.xml,changed,71,0,18 cases,Add RE regression tests and knownbug support to greptest
+2026-09-30,238180c66,greptest,QA/greptest.xml,changed,4,0,3 cases,Resolve \b{...} names as properties only
+2026-09-30,0c58c6162,greptest,QA/greptest.xml,changed,11,6,3 cases,Resolve properties and boundaries in property value patterns
+2026-09-30,cc6485088,greptest,QA/greptest.xml,changed,7,3,3 cases,"Parse \x, \o and \0 escapes as codepoints"
+2026-09-30,5327ad744,greptest,QA/greptest.xml,changed,18,3,3 cases,Count CC sequence occurrences; require exactly one per repetition
+2026-09-30,a8f316297,greptest,QA/greptest.xml,changed,13,0,3 cases,Only end-align an Alt that encodes a single UTF-8 character
+2026-09-30,6298ff729,greptest,QA/greptest.xml,changed,0,13,-3 cases,Reject capture groups inside lookahead assertions
+2026-09-30,920ee1c51,greptest,QA/greptest.xml,changed,10,0,3 cases,Give single character lookaheads a grep offset of 1
+2026-10-07,507db0175,provisional_lookahead,tests/provisional_lookahead.cpp,added,102,0,,Add ProvisionalLookAheadStride: keep chains of lookahead kernels in one partition
+2026-10-07,507db0175,provisional_lookahead_test,tests/provisional_lookahead_test.py,added,76,0,,Add ProvisionalLookAheadStride: keep chains of lookahead kernels in one partition
+2026-10-07,fae90c97a,provisional_lookahead,tests/provisional_lookahead.cpp,changed,12,4,,Clear the first unwritten block when a terminated kernel's output is block-aligned
+2026-10-07,fae90c97a,provisional_lookahead_test,tests/provisional_lookahead_test.py,changed,61,22,,Clear the first unwritten block when a terminated kernel's output is block-aligned
+2026-10-07,f0cc90dbf,unwritten_wide_output,tests/unwritten_wide_output.cpp,added,113,0,,Clear all unwritten packs of a terminated kernel's wide output streams
+2026-10-07,f0cc90dbf,unwritten_wide_output_test,tests/unwritten_wide_output_test.py,added,97,0,,Clear all unwritten packs of a terminated kernel's wide output streams
+2026-10-08,3ec81e748,test_sorting,tests/test_sorting.cpp,added,425,0,,Sort runs with an odd-even merge network; NFC sorts in 21-bit space
+2026-10-08,7febe0fd4,test_sorting,tests/test_sorting.cpp,changed,619,8,,Add SeqRunSort: a sequential stable sort of runs of any length
+2026-10-08,1d6cde618,test_sorting,tests/test_sorting.cpp,changed,59,2,,Add SortRuns: parallel odd-even sort followed by SeqRunSort
+2026-10-09,3f40f6c2f,greptest,QA/greptest.xml,changed,31,0,18 cases,Resolve possessive repetitions of classes without assertions where possible
+2026-10-09,74d169f66,greptest,QA/greptest.xml,changed,31,0,14 cases,Lookahead chains: one-character lookaheads within the chain
+2026-10-11,0eda90a48,index_test,tests/index_test.cpp,changed,27,1,,"RunIndex: allow six index streams, and reject more in all builds"
+2026-10-12,1adbb7f43,test_bit_movement,tests/test_bit_movement.cpp,changed,58,1,,"SpreadByMask: allow a repeating mask, ending the output with the data"
+2026-10-14,d424a1029,test_bit_movement,tests/test_bit_movement.cpp,changed,87,1,,SwapBack kernel: move a segment back over the rest of a region
+2026-10-14,41df85c9e,test_hex_decode,tests/test_hex_decode.cpp,added,348,0,,"tconv: Hex-Any and its variants (Java, C, Perl, Unicode, XML, XML10)"
+2026-10-16,33e9cb1e1,test_emptystreamset,tests/test_emptystreamset.cpp,added,73,0,,PipelineBuilder::CreateEmptyStreamSet
+2026-10-18,ddbb24768,objcache_test,QA/objcache/objcache_test.py,added,291,0,,Add an object cache test for source tags and -VerifyCache
+2026-10-18,63d08013f,objcache_test,QA/objcache/objcache_test.py,changed,9,2,,"Key cached kernels by code generation dependencies, not link dependencies"
+2026-10-18,ec88ef6bc,objcache_test,QA/objcache/objcache_test.py,changed,1,5,,Make pipeline analysis deterministic and verify pipelines with -VerifyCache
+2026-10-19,6b6a84926,provisional_lookahead_test,tests/provisional_lookahead_test.py,changed,20,6,,provisional_lookahead_test: quick default cases; --extended-testing
+2026-10-19,b4d5272f3,unwritten_wide_output_test,tests/unwritten_wide_output_test.py,changed,25,5,,unwritten_wide_output_test: quick default cases; --extended-testing
+2026-10-19,e118d0b50,test_sorting,tests/test_sorting.cpp,changed,11,7,,test_sorting: quick default cases; --extended-testing
+2026-10-19,e48a993ab,proptest,QA/proptest.xml,changed,431,429,0 cases,proptest: quick default cases; --extended-testing
+2026-10-19,9859dbd1f,abc_test,QA/abc_test.py,changed,33,8,,abc_test: quick default cases; --extended-testing
+2026-10-19,837d9206d,test_bit_movement,tests/test_bit_movement.cpp,changed,20,0,,test_bit_movement: regression test for UnitInsertionSpreadMask full-pack overflow
+2026-10-19,6165d1391,xch_test,QA/xch/xch_test.py,added,50,0,,xch: canonicalize --prop names and reject unknown properties
+2026-10-19,bb9602a54,hexlines_test,QA/hexlines/hexlines_test.py,added,49,0,,Add quick hexlines_test and register xch_test
+2026-10-19,7816c6791,objcache_test,QA/objcache/objcache_test.py,changed,34,2,,Restore internal scalars of kernels read from the object cache
+2026-10-19,1f3d73f87,test_run_replace,tests/test_run_replace.cpp,added,99,0,,"Add test_run_replace for RunFilter, RunMerge, RunReplace and FillRunGaps"
+2026-10-20,c5fb4b075,test_run_replace,tests/test_run_replace.cpp,changed,28,0,,RunFilter/RunMerge: mark run starts without lookahead; block-relative addressing
+2026-10-20,0f3c1eec5,nfkd_test,QA/nfkd/nfkd_test.py,added,42,0,,Phase 1 step 3: focused nfkd; tconv's normalization forms on the builder
+2026-10-20,4f384ea92,focus_modes_test,QA/focus/focus_modes_test.py,added,81,0,,Phase 1 steps 4 and 5: shared -NoFocus and -focus-layers; focus mode tests
+2026-10-20,b8f2d63b1,focus_modes_test,QA/focus/focus_modes_test.py,changed,1,5,,focus_modes tests: test the boundary after the filter again
+2026-10-21,4f721235f,nfkd_test,QA/nfkd/nfkd_test.py,removed,0,42,,Consolidate normalization ctests into one sub-second normalization_test
+2026-10-21,4f721235f,normalization_test,QA/normalization_test.py,added,112,0,,Consolidate normalization ctests into one sub-second normalization_test
+2026-10-21,28e319c91,re_preconditions,tests/re_preconditions.cpp,added,94,0,,"RE engine goals and precondition checks (modes plan, milestone 1)"
+2026-10-21,7844b91b8,match_starts,tests/match_starts.cpp,added,112,0,,"MatchStarts mode for the RE engine (modes plan, milestone 2)"
+2026-10-21,7844b91b8,match_starts_test,tests/match_starts_test.py,added,116,0,,"MatchStarts mode for the RE engine (modes plan, milestone 2)"
+2026-10-21,7844b91b8,re_preconditions,tests/re_preconditions.cpp,changed,7,2,,"MatchStarts mode for the RE engine (modes plan, milestone 2)"
+2026-10-21,a67a4fa72,match_starts_test,tests/match_starts_test.py,changed,10,0,,Length-class starts and nullable suffixes for MatchStarts (milestone 3)
+2026-10-21,a67a4fa72,re_preconditions,tests/re_preconditions.cpp,changed,3,0,,Length-class starts and nullable suffixes for MatchStarts (milestone 3)
+2026-10-22,d74512321,re_preconditions,tests/re_preconditions.cpp,changed,3,1,,"Replacement patterns for search and replace (modes plan, milestone 5)"
+2026-10-22,d74512321,re_replacement,tests/re_replacement.cpp,added,164,0,,"Replacement patterns for search and replace (modes plan, milestone 5)"
+2026-10-22,d4b003270,replace_test,QA/replace_test.py,added,101,0,,"Search and replace with literal replacements, icgrep --replace (milestone 6)"
+2026-10-22,d4b003270,re_preconditions,tests/re_preconditions.cpp,changed,32,1,,"Search and replace with literal replacements, icgrep --replace (milestone 6)"
+2026-10-22,e9fd8c8a3,replace_test,QA/replace_test.py,changed,32,10,,"Search and replace with references to captures (modes plan, milestone 7)"
+2026-10-22,e9fd8c8a3,capture_spans,tests/capture_spans.cpp,added,127,0,,"Search and replace with references to captures (modes plan, milestone 7)"
+2026-10-22,e9fd8c8a3,capture_spans_test,tests/capture_spans_test.py,added,100,0,,"Search and replace with references to captures (modes plan, milestone 7)"
+2026-10-22,e9fd8c8a3,re_preconditions,tests/re_preconditions.cpp,changed,9,1,,"Search and replace with references to captures (modes plan, milestone 7)"
+2026-10-22,e9fd8c8a3,re_replacement,tests/re_replacement.cpp,changed,56,1,,"Search and replace with references to captures (modes plan, milestone 7)"
+2026-10-22,ec48eb3a6,replace_test,QA/replace_test.py,changed,1,0,,tconv: single-rule groups by the engine's search and replace (milestone 8)
+2026-10-22,ec48eb3a6,xlit_engine_test,QA/tconv_engine_test.py,added,69,0,,tconv: single-rule groups by the engine's search and replace (milestone 8)
+2026-10-22,ec48eb3a6,capture_spans_test,tests/capture_spans_test.py,changed,1,1,,tconv: single-rule groups by the engine's search and replace (milestone 8)
+2026-10-22,ab89a3f4d,match_starts_test,tests/match_starts_test.py,changed,9,0,,"Region reversal and match starts by reversal (modes plan, milestone 9, part 1)"
+2026-10-22,ab89a3f4d,re_preconditions,tests/re_preconditions.cpp,changed,7,3,,"Region reversal and match starts by reversal (modes plan, milestone 9, part 1)"
+2026-10-22,ab89a3f4d,region_reversal,tests/region_reversal.cpp,added,92,0,,"Region reversal and match starts by reversal (modes plan, milestone 9, part 1)"
+2026-10-22,ab89a3f4d,region_reversal_test,tests/region_reversal_test.py,added,109,0,,"Region reversal and match starts by reversal (modes plan, milestone 9, part 1)"
+2026-10-22,d638d238f,reversed_lookahead_test,QA/reversed_lookahead_test.py,added,84,0,,"Lookaheads by reversal (modes plan, milestone 9, part 2)"
+2026-10-22,d638d238f,re_preconditions,tests/re_preconditions.cpp,changed,5,3,,"Lookaheads by reversal (modes plan, milestone 9, part 2)"
+2026-10-22,b2aef72af,reversed_lookahead_test,QA/reversed_lookahead_test.py,changed,10,3,,"Lookbehinds matched forward for reversal (modes plan, milestone 9, part 3)"
+2026-10-22,b2aef72af,match_starts_test,tests/match_starts_test.py,changed,18,3,,"Lookbehinds matched forward for reversal (modes plan, milestone 9, part 3)"
+2026-10-22,b2aef72af,re_preconditions,tests/re_preconditions.cpp,changed,2,1,,"Lookbehinds matched forward for reversal (modes plan, milestone 9, part 3)"
+2026-10-22,c22b105b4,replace_test,QA/replace_test.py,changed,8,1,,"Capture boundaries by a walk back from the match end (modes plan, milestone 9, part 4)"
+2026-10-22,c22b105b4,capture_spans_test,tests/capture_spans_test.py,changed,2,1,,"Capture boundaries by a walk back from the match end (modes plan, milestone 9, part 4)"
+2026-10-22,c22b105b4,re_preconditions,tests/re_preconditions.cpp,changed,6,1,,"Capture boundaries by a walk back from the match end (modes plan, milestone 9, part 4)"
+2026-10-22,c22b105b4,re_replacement,tests/re_replacement.cpp,changed,25,6,,"Capture boundaries by a walk back from the match end (modes plan, milestone 9, part 4)"
+2026-10-22,bb9d40368,reversed_lookahead_test,QA/reversed_lookahead_test.py,changed,3,0,,"Anchors with reversal (modes plan, milestone 9, part 5)"
+2026-10-22,bb9d40368,match_starts_test,tests/match_starts_test.py,changed,11,0,,"Anchors with reversal (modes plan, milestone 9, part 5)"
+2026-10-22,bb9d40368,re_preconditions,tests/re_preconditions.cpp,changed,3,2,,"Anchors with reversal (modes plan, milestone 9, part 5)"
+2026-10-22,6ae611e51,reversed_lookahead_test,QA/reversed_lookahead_test.py,changed,2,1,,"Negative lookbehinds without text extension (modes plan, milestone 9, part 6)"
+2026-10-22,6ae611e51,match_starts,tests/match_starts.cpp,changed,4,2,,"Negative lookbehinds without text extension (modes plan, milestone 9, part 6)"
+2026-10-22,6ae611e51,match_starts_test,tests/match_starts_test.py,changed,26,10,,"Negative lookbehinds without text extension (modes plan, milestone 9, part 6)"
+2026-10-22,6ae611e51,re_preconditions,tests/re_preconditions.cpp,changed,2,1,,"Negative lookbehinds without text extension (modes plan, milestone 9, part 6)"
+2026-10-22,ae8ab6d66,multiplexed_alphabet,tests/multiplexed_alphabet.cpp,added,204,0,,"Multiplexed alphabets: codes of any union of exclusive sets (multiplexing plan, milestone 1)"
+2026-10-22,49ee07a90,multiplexed_engine,tests/multiplexed_engine.cpp,added,202,0,,"Multiplexed code units at the kernel boundary (multiplexing plan, milestone 2)"
+2026-10-22,49ee07a90,multiplexed_engine_test,tests/multiplexed_engine_test.py,added,86,0,,"Multiplexed code units at the kernel boundary (multiplexing plan, milestone 2)"
+2026-10-23,ee482271b,utf8_errors_test,QA/utf8_errors_test.py,added,63,0,,UTF8_Decoder: ill-formed sequences give no bits to the characters after them
+2026-10-23,d1786ef80,utf8_errors_test,QA/utf8_errors_test.py,changed,111,33,,"UTF-8 error modes: abort, drop or replace ill-formed input (--utf8-errors)"
+2026-10-23,440a7da3a,multiplex_auto_test,QA/multiplex_auto_test.py,added,74,0,,--re-multiplex=auto with --multiplexed-stream-limit (default 8)
+2026-10-23,d75b494a1,test_circular_buffer,tests/test_circular_buffer.cpp,added,102,0,,Mac OS circular buffer speed-up
+2026-10-23,43085de8d,test_circular_buffer,tests/test_circular_buffer.cpp,changed,53,1,,Reuse ring buffers across pipeline runs
+2026-10-24,860a90a67,provisional_lookahead_test,tests/provisional_lookahead_test.py,changed,14,8,,Fix provisional strides between kernels sharing a buffer
+2026-10-24,428f91159,local_carries,tests/rebuild_carries.cpp,added,109,0,,Add RebuildCarries: Pablo kernels that rebuild carries per segment
+2026-10-24,428f91159,local_carries_test,tests/rebuild_carries_test.py,added,121,0,,Add RebuildCarries: Pablo kernels that rebuild carries per segment
+2026-10-24,24b01d6d5,local_carries,tests/local_carries.cpp,renamed,109,0,,Rename RebuildCarries to LocalCarries; declare it on NFC/NFD kernels
+2026-10-24,24b01d6d5,local_carries_test,tests/local_carries_test.py,renamed,121,0,,Rename RebuildCarries to LocalCarries; declare it on NFC/NFD kernels
+2026-10-27,f627c2ba4,recursive_select_test,QA/recursive_select_test.py,added,90,0,,Recursive search: fix file selection bugs in the nested grep engine
+2026-10-27,41d0b6de3,recursive_select_test,QA/recursive_select_test.py,changed,6,0,,icgrep: show file names for files found by recursing into a directory
+2026-10-27,c19888854,wcount_files_test,QA/wc_files_test.py,added,71,0,,"wc, ucount, matchprior: shared input file handling; remove gcount"
+2026-10-27,003731e91,greptest,QA/greptest.xml,changed,2,2,0 cases,Update greptest for -r fix
+2026-10-27,1c876781f,wcount_files_test,QA/wc_files_test.py,changed,12,1,,fileselect: per-tool FileSelectConfig; .gitignore only for icgrep
+2026-10-27,d8e65afba,recursive_select_test,QA/recursive_select_test.py,changed,8,1,,icgrep: exit status 2 when an input file cannot be read
+2026-10-29,71749b4e9,xlit_prefix_runs_test,QA/tconv_prefix_runs_test.py,added,70,0,,"tconv: prefix runs, (P) S → A | $1 ; applied by a kernel of their own"
+2026-10-29,239c4cfe4,xlit_prefix_runs_test,QA/tconv_prefix_runs_test.py,changed,5,1,,"tconv prefix runs: A positions by mask, insertion and fill"
+2026-10-29,247f3112e,xlit_prefix_runs_test,QA/tconv_prefix_runs_test.py,changed,13,3,,"tconv prefix runs: texts S of several characters, in families"
+2026-10-29,03c89572a,xlit_prefix_runs_test,QA/tconv_prefix_runs_test.py,changed,5,0,,"tconv prefix runs: their triggers, C → B | p, applied first"
+2026-10-30,ef4e202f9,xlit_chain_revisits_test,QA/tconv_chain_revisits_test.py,added,73,0,,tconv revisits: chain revisits (Latn-Grek's iota subscript) in a group of their own
+2026-10-30,1317f8cfa,xlit_mark_run_edits_test,QA/tconv_mark_run_edits_test.py,added,71,0,,"tconv revisits: mark run edits in a group of their own (Latn-Arab, Latin-ThaiLogical)"
+2026-10-31,00bea45f0,xlit_walk_selection_test,QA/tconv_walk_selection_test.py,added,71,0,,tconv: walk selection fixes; MultipleCaptureMultipleReplacement sets within the filter
+2026-10-31,11eb18fd0,xlit_fixed_captures_test,QA/tconv_fixed_captures_test.py,added,66,0,,tconv: captures of fixed strings as strings; sets with strings selected by walks
+2026-10-31,a9e44f8d8,xlit_kept_captures_test,QA/tconv_kept_captures_test.py,added,70,0,,tconv: rules keeping the characters of their captures as string rules (blt-blt_FONIPA)
+2026-10-31,e3e4b442e,xlit_icu_test,QA/tconv_icu_test.py,added,62,0,,tconv: transforms applied by ICU (--use-ICU=0|<regex>)
+2026-10-31,162e5659a,possessive_strings_test,QA/possessive_strings_test.py,added,47,0,,re: possessive repetitions of strings made unambiguous (ICU longest match)
+2026-10-31,c398b9fca,greptest,QA/greptest.xml,changed,16,0,3 cases,re: a bounded repetition of a code unit ends at a repeated code unit
+2026-10-31,0e561c416,xlit_possessive_lookahead_test,QA/tconv_possessive_lookahead_test.py,added,63,0,,tconv: possessive after contexts with sets with strings checked by the engine; longestFirst removed
+2026-11-01,22d03949b,xlit_context_strings_test,QA/tconv_context_strings_test.py,added,80,0,,"tconv: sets with strings in contexts take their longest strings, backward in before contexts"
+2026-11-01,85277dbd7,xlit_text_anchors_test,QA/tconv_text_anchors_test.py,added,70,0,,tconv: anchors of rule texts moved to their contexts
+2026-11-01,9a4a0c6a6,xlit_text_anchors_test,QA/tconv_text_anchors_test.py,changed,18,2,,tconv: trailing captures of sets including the text boundary
+2026-11-01,b45845a25,xlit_run_strings_test,QA/tconv_run_strings_test.py,added,76,0,,tconv: runs of sets with strings
+2026-11-01,920d7551f,xlit_insertion_revisit_test,QA/tconv_insertion_revisit_test.py,added,89,0,,tconv: insertion revisits beyond the first rule of a group
+2026-11-01,19d0a02a2,xlit_prefix_run_contexts_test,QA/tconv_prefix_run_contexts_test.py,added,61,0,,"tconv: prefix runs that only delete, seen by the last item of an after context"
+2026-11-01,07b1a4c13,xlit_prefix_run_exceptions_test,QA/tconv_prefix_run_exceptions_test.py,added,70,0,,tconv: prefix runs with exceptions
+2026-11-01,9238f5c0c,xlit_prefix_run_revisits_test,QA/tconv_prefix_run_revisits_test.py,added,113,0,,"tconv: prefix runs that only delete, revisited P and characters of S in after contexts"
+2026-11-01,5c1ed53ee,xlit_repeated_captures_test,QA/tconv_repeated_captures_test.py,added,63,0,,tconv: rules referring more than once to a capture of a character
+2026-11-01,58ec782da,xlit_filter_run_end_test,QA/tconv_filter_run_end_test.py,added,70,0,,tconv: the ends of the runs of a global filter in after contexts
+2026-11-01,0550a1483,xlit_icu_test,QA/tconv_icu_test.py,changed,19,3,,"tconv: Any-Name, Name-Any and Any-BreakInternal applied by ICU when called for"
+2026-11-01,f2cb92480,xlit_blocking_marks_test,QA/tconv_blocking_marks_test.py,added,64,0,,tconv: blocking marks for prefix runs that only delete; priority for pairs
+2026-11-02,0d35780df,xlit_blocking_marks_test,QA/tconv_blocking_marks_test.py,changed,5,1,,tconv: prefix runs whose P has several characters (ja_Latn-ru's tsu~ → | ts)
+2026-11-02,587215146,xlit_blocking_marks_test,QA/tconv_blocking_marks_test.py,changed,6,1,,"tconv: revisits composed one step into prefix-run form, split with a marker"
+2026-11-02,2bc2e73a1,xlit_mark_run_lookahead_test,QA/tconv_mark_run_lookahead_test.py,added,62,0,,tconv: mark run edits left in their group with a lookahead and a mark
+2026-11-02,8f13868d4,xlit_insertion_fold_test,QA/tconv_insertion_fold_test.py,added,83,0,,tconv: insertions folded into the rules before them; converted contexts by capture rules
+2026-11-02,86cf1f797,xlit_lookahead_strings_test,QA/tconv_lookahead_strings_test.py,added,60,0,,re: lookahead chains over possessive repetitions of strings with prefixes (W10)
+2026-11-02,06ce8fcce,xlit_capture_strings_test,QA/tconv_capture_strings_test.py,added,73,0,,"tconv, re: cy-cy_FONIPA's stress placement (capture rules over sets with strings)"
+2026-11-02,3d94638d0,xlit_leading_runs_test,QA/tconv_leading_runs_test.py,added,72,0,,"tconv: rules whose texts begin with a run, split (Zawgyi-my, W3)"
+2026-11-02,5032fb2ca,xlit_icu_test,QA/tconv_icu_test.py,changed,4,4,,"tconv: run rules with after contexts (Zawgyi-my's U+200B runs, W3)"
+2026-11-02,5032fb2ca,xlit_run_contexts_test,QA/tconv_run_contexts_test.py,added,89,0,,"tconv: run rules with after contexts (Zawgyi-my's U+200B runs, W3)"
+2026-11-02,b374fdbca,xlit_walk_runs_test,QA/tconv_walk_runs_test.py,added,62,0,,"tconv: capture rules selected by walks of several runs; region moves of sets together (Zawgyi-my, W3)"
+2026-11-02,f4ca44892,xlit_icu_test,QA/tconv_icu_test.py,changed,2,2,,"tconv: Zawgyi-my implementable (runs split before an earlier rule, and within a text by a marker)"
+2026-11-02,f4ca44892,xlit_split_runs_test,QA/tconv_split_runs_test.py,added,62,0,,"tconv: Zawgyi-my implementable (runs split before an earlier rule, and within a text by a marker)"
+2026-11-02,b2c784de8,xlit_run_contexts_test,QA/tconv_run_contexts_test.py,changed,7,1,,"re, pablo: RE kernels of anchors alone given the text; Pablo kernels without inputs refused"
+2026-11-02,3987326eb,xlit_context_capture_strings_test,QA/tconv_context_capture_strings_test.py,added,59,0,,"tconv: before contexts capturing a set with strings, expanded (W5, fa-fa_FONIPA)"
+2026-11-04,3471879aa,xlit_front_letters_test,QA/tconv_front_letters_test.py,added,146,0,,tconv: front-letter revisits (Greek-Latin's rough breathing; W3 step 5)
+2026-11-04,65350b3ce,xlit_converted_star_contexts_test,QA/tconv_converted_star_contexts_test.py,added,113,0,,"tconv: converted before contexts with repetitions, after contexts by the engine"
+2026-11-04,53121b04a,xlit_run_moves_test,QA/tconv_run_moves_test.py,added,156,0,,tconv: run moves with marks (fa-fa_FONIPA's shadda); deletion runs in one round
+2026-11-05,d97c03f75,xlit_capture_variants_test,QA/tconv_capture_variants_test.py,added,130,0,,tconv: capture rules differing in one text character merged as variants
+2026-11-09,351bcb1bb,provisional_lookahead,tests/provisional_lookahead.cpp,changed,19,7,,Pipeline: a kernel with provisional strides is not state free
+2026-11-09,351bcb1bb,provisional_lookahead_test,tests/provisional_lookahead_test.py,changed,45,6,,Pipeline: a kernel with provisional strides is not state free
+2026-11-11,d907319c4,option_registration_test,QA/option_registration_test.py,added,51,0,,"Build: repair ARTIFACT_MODE=Single, portability fixes, on-demand tool options"
+2026-11-11,4d3c6c63a,option_registration_test,QA/option_registration_test.py,changed,3,1,,"Find run-time files relative to the program, not in the builder's home"
+2026-11-11,e97e1a458,test_circular_buffer,tests/test_circular_buffer.cpp,changed,1,2,,"Portability: CBuilder::PageSize (FreeBSD's PAGE_SIZE macro), editd -threads"
+2026-11-12,e8bab95e1,toolio_test,QA/toolio_test.py,added,176,0,,toolio: input and output conventions for the tools; FDSinkKernel
+2026-11-12,e8bab95e1,toolio_cat,tests/toolio_cat.cpp,added,58,0,,toolio: input and output conventions for the tools; FDSinkKernel
+2026-11-12,2f19d4783,u8u16_test,QA/u8u16/u8u16_test.py,changed,1,1,,"Tools: standard input, --output and --mmap (stdin/stdout step 2)"
+2026-11-12,ef73b4002,toolio_test,QA/toolio_test.py,changed,13,1,,Tools reading their input twice: standard input (stdin/stdout step 3)
+2026-11-12,69bb734af,toolio_test,QA/toolio_test.py,changed,6,0,,Read the input while compiling (stdin/stdout step 6)
+2026-11-12,a98d1168e,tool_io_test,QA/tool_io_test.py,added,197,0,,base64 and the tests of the conventions (stdin/stdout step 7)
+2026-11-12,c0ceec810,toolio_test,QA/toolio_test.py,changed,10,0,,Managed buffers: a capacity in whole blocks covering every item
+2026-11-12,da8f3adba,tool_io_test,QA/tool_io_test.py,changed,2,2,,tool_io_test: tconv with built-in transforms; tconv warns of no CLDR only when needed
+2026-11-12,8c2db4083,tool_io_test,QA/tool_io_test.py,changed,31,1,,"icgrep: search the standard input in its place, labeled in every mode"
+2026-11-12,c858e808b,tool_io_test,QA/tool_io_test.py,changed,25,1,,"icgrep: messages on the standard error, in file order"
+2026-11-12,681a07db4,greptest,QA/greptest.xml,changed,17,0,7 cases,"Branch reset groups (?|...): parsing, and captures walked in search and replace"
+2026-11-12,681a07db4,replace_test,QA/replace_test.py,changed,18,0,,"Branch reset groups (?|...): parsing, and captures walked in search and replace"
+2026-11-12,681a07db4,re_replacement,tests/re_replacement.cpp,changed,13,0,,"Branch reset groups (?|...): parsing, and captures walked in search and replace"
+2026-11-12,3d56b029b,replace_test,QA/replace_test.py,changed,27,1,,Search and replace: captures of fixed lengths moved back (rotation)
+2026-11-13,37fc1ead8,xlit_shape_groups_test,QA/tconv_shape_groups_test.py,added,134,0,,"LDML shape groups: conversion groups as search and replace passes, by result shape"
+2026-11-13,e0db4c0e2,xlit_shape_groups_test,QA/tconv_shape_groups_test.py,changed,4,4,,tconv: shape groups applied by default; --plan shows the plan chosen
+2026-11-13,63ac1f8b1,xlit_shape_groups_test,QA/tconv_shape_groups_test.py,changed,32,0,,Search and replace within a text mask; tconv shape groups within filters
+2026-11-13,f9166a522,xlit_utf8_mode_test,QA/tconv_utf8_mode_test.py,added,88,0,,tconv UTF-8 mode: context-free character maps on UTF-8 code units
+2026-11-13,078a936ea,xlit_utf8_mode_test,QA/tconv_utf8_mode_test.py,changed,3,0,,tconv UTF-8 mode: character maps with contexts matched by the engine; RE_Plan
+2026-11-13,d154ad082,xlit_utf8_mode_test,QA/tconv_utf8_mode_test.py,changed,5,0,,"tconv UTF-8 mode: normalizations, Any-Lower/Upper and filters"
+2026-11-14,d357e8021,test_data_rearrangement,tests/test_data_rearrangement.cpp,added,120,0,,"csvcut: columns in any order, with a DataRearrangementKernel"
+2026-11-14,254820950,test_data_rearrangement,tests/test_data_rearrangement.cpp,changed,73,11,,csvcut: multibyte UTF-8 delimiters kept whole; headers split on the delimiter
+2026-11-14,4c044fdd1,test_data_rearrangement,tests/test_data_rearrangement.cpp,changed,35,7,,"csvcut --standardize: standard CSV output by default, or the input syntax kept"
+2026-11-15,19439eadf,xlit_divcode_test,QA/tconv_divcode_test.py,added,130,0,,"kernel::DivCodeKernel: Div32Code/Div64Code of characters, with a smoke test"
+2026-11-15,1e21e393b,xlit_divcode_test,QA/tconv_divcode_test.py,changed,131,0,,tconv --divcode-groups: DivCode translation of groups without expansions
+2026-11-15,59ece4e26,xlit_divcode_test,QA/tconv_divcode_test.py,changed,23,2,,tconv --divcode-groups: expansions by a Count kernel and the spread text
+2026-11-15,da5cd8b8c,xlit_divcode_test,QA/tconv_divcode_test.py,changed,3,0,,"tconv: DivCode groups on by default (div32), with measurements"
+2026-11-15,2c1075472,xlit_divcode_test,QA/tconv_divcode_test.py,changed,35,22,,tconv: DivCode groups on UTF-8 code units (UTF-8 mode)
+2026-11-15,7f5035562,xlit_divcode_test,QA/tconv_divcode_test.py,changed,38,3,,tconv DivCode: one-way overlaps (stages) and contexts of several items
+2026-11-15,b9113b35f,xlit_divcode_test,QA/tconv_divcode_test.py,changed,29,6,,tconv DivCode: rounds for before contexts matched against the converted text
+2026-11-16,8bd2760e3,xlit_divcode_test,QA/tconv_divcode_test.py,changed,63,16,,"tconv DivCode: converted before contexts resolved by a While loop, not rounds"
+2026-11-16,81ae74b91,xlit_blocking_marks_test,QA/tconv_blocking_marks_test.py,changed,3,1,,Speeding up tconv tests; --extended-testing option
+2026-11-16,81ae74b91,xlit_capture_strings_test,QA/tconv_capture_strings_test.py,changed,3,1,,Speeding up tconv tests; --extended-testing option
+2026-11-16,81ae74b91,xlit_capture_variants_test,QA/tconv_capture_variants_test.py,changed,3,1,,Speeding up tconv tests; --extended-testing option
+2026-11-16,81ae74b91,xlit_chain_revisits_test,QA/tconv_chain_revisits_test.py,changed,3,1,,Speeding up tconv tests; --extended-testing option
+2026-11-16,81ae74b91,xlit_context_capture_strings_test,QA/tconv_context_capture_strings_test.py,changed,3,1,,Speeding up tconv tests; --extended-testing option
+2026-11-16,81ae74b91,xlit_context_strings_test,QA/tconv_context_strings_test.py,changed,3,1,,Speeding up tconv tests; --extended-testing option
+2026-11-16,81ae74b91,xlit_converted_star_contexts_test,QA/tconv_converted_star_contexts_test.py,changed,3,1,,Speeding up tconv tests; --extended-testing option
+2026-11-16,81ae74b91,xlit_divcode_test,QA/tconv_divcode_test.py,changed,237,188,,Speeding up tconv tests; --extended-testing option
+2026-11-16,81ae74b91,xlit_engine_test,QA/tconv_engine_test.py,changed,4,5,,Speeding up tconv tests; --extended-testing option
+2026-11-16,81ae74b91,xlit_filter_run_end_test,QA/tconv_filter_run_end_test.py,changed,3,1,,Speeding up tconv tests; --extended-testing option
+2026-11-16,81ae74b91,xlit_fixed_captures_test,QA/tconv_fixed_captures_test.py,changed,3,1,,Speeding up tconv tests; --extended-testing option
+2026-11-16,81ae74b91,xlit_front_letters_test,QA/tconv_front_letters_test.py,changed,3,1,,Speeding up tconv tests; --extended-testing option
+2026-11-16,81ae74b91,xlit_icu_test,QA/tconv_icu_test.py,changed,3,1,,Speeding up tconv tests; --extended-testing option
+2026-11-16,81ae74b91,xlit_insertion_fold_test,QA/tconv_insertion_fold_test.py,changed,3,1,,Speeding up tconv tests; --extended-testing option
+2026-11-16,81ae74b91,xlit_insertion_revisit_test,QA/tconv_insertion_revisit_test.py,changed,3,1,,Speeding up tconv tests; --extended-testing option
+2026-11-16,81ae74b91,xlit_kept_captures_test,QA/tconv_kept_captures_test.py,changed,3,1,,Speeding up tconv tests; --extended-testing option
+2026-11-16,81ae74b91,xlit_leading_runs_test,QA/tconv_leading_runs_test.py,changed,3,1,,Speeding up tconv tests; --extended-testing option
+2026-11-16,81ae74b91,xlit_lookahead_strings_test,QA/tconv_lookahead_strings_test.py,changed,3,1,,Speeding up tconv tests; --extended-testing option
+2026-11-16,81ae74b91,xlit_mark_run_edits_test,QA/tconv_mark_run_edits_test.py,changed,3,1,,Speeding up tconv tests; --extended-testing option
+2026-11-16,81ae74b91,xlit_mark_run_lookahead_test,QA/tconv_mark_run_lookahead_test.py,changed,3,1,,Speeding up tconv tests; --extended-testing option
+2026-11-16,81ae74b91,xlit_possessive_lookahead_test,QA/tconv_possessive_lookahead_test.py,changed,3,1,,Speeding up tconv tests; --extended-testing option
+2026-11-16,81ae74b91,xlit_prefix_run_contexts_test,QA/tconv_prefix_run_contexts_test.py,changed,3,1,,Speeding up tconv tests; --extended-testing option
+2026-11-16,81ae74b91,xlit_prefix_run_exceptions_test,QA/tconv_prefix_run_exceptions_test.py,changed,3,1,,Speeding up tconv tests; --extended-testing option
+2026-11-16,81ae74b91,xlit_prefix_run_revisits_test,QA/tconv_prefix_run_revisits_test.py,changed,3,1,,Speeding up tconv tests; --extended-testing option
+2026-11-16,81ae74b91,xlit_prefix_runs_test,QA/tconv_prefix_runs_test.py,changed,4,5,,Speeding up tconv tests; --extended-testing option
+2026-11-16,81ae74b91,xlit_repeated_captures_test,QA/tconv_repeated_captures_test.py,changed,3,1,,Speeding up tconv tests; --extended-testing option
+2026-11-16,81ae74b91,xlit_run_contexts_test,QA/tconv_run_contexts_test.py,changed,3,1,,Speeding up tconv tests; --extended-testing option
+2026-11-16,81ae74b91,xlit_run_moves_test,QA/tconv_run_moves_test.py,changed,3,1,,Speeding up tconv tests; --extended-testing option
+2026-11-16,81ae74b91,xlit_run_strings_test,QA/tconv_run_strings_test.py,changed,3,1,,Speeding up tconv tests; --extended-testing option
+2026-11-16,81ae74b91,xlit_shape_groups_test,QA/tconv_shape_groups_test.py,changed,3,1,,Speeding up tconv tests; --extended-testing option
+2026-11-16,81ae74b91,xlit_split_runs_test,QA/tconv_split_runs_test.py,changed,3,1,,Speeding up tconv tests; --extended-testing option
+2026-11-16,81ae74b91,xlit_text_anchors_test,QA/tconv_text_anchors_test.py,changed,3,1,,Speeding up tconv tests; --extended-testing option
+2026-11-16,81ae74b91,xlit_utf8_mode_test,QA/tconv_utf8_mode_test.py,changed,3,1,,Speeding up tconv tests; --extended-testing option
+2026-11-16,81ae74b91,xlit_walk_runs_test,QA/tconv_walk_runs_test.py,changed,3,1,,Speeding up tconv tests; --extended-testing option
+2026-11-16,81ae74b91,xlit_walk_selection_test,QA/tconv_walk_selection_test.py,changed,3,1,,Speeding up tconv tests; --extended-testing option
+2026-11-17,30490a224,xlit_divcode_test,QA/tconv_divcode_test.py,changed,40,5,,tconv DivCode tests: families of string rules with converted before contexts
+2026-11-17,8a599cd75,xlit_divcode_test,QA/tconv_divcode_test.py,changed,19,3,,tconv DivCode: families completed by the rules that apply (fallback 2)
+2026-11-17,210ba2b1e,xlit_divcode_test,QA/tconv_divcode_test.py,changed,8,0,,"tconv DivCode: groups without string rules, for their converted rules (§12 step 1)"
+2026-11-17,f9b1e8079,xlit_divcode_test,QA/tconv_divcode_test.py,changed,5,0,,"tconv DivCode: a repeated set in a converted before context, S T* (§12 step 2)"
+2026-11-17,f5d3caf13,xlit_divcode_test,QA/tconv_divcode_test.py,changed,5,0,,tconv DivCode: after contexts computed by the regular expression engine (§12 step 3)
+2026-11-17,bbf6441b9,xlit_converted_while_test,QA/tconv_converted_while_test.py,added,95,0,,"tconv: converted before contexts of fixed items resolved by a While loop in the correction kernel (round-replacement §1C, first increment)"
+2026-11-17,f54649389,xlit_converted_while_test,QA/tconv_converted_while_test.py,changed,35,3,,"tconv: repeated sets in converted before contexts resolved by the While loop (round-replacement §1C, second increment)"
+2026-11-18,be71bdebb,xlit_converted_while_test,QA/tconv_converted_while_test.py,changed,26,0,,"tconv: insertion rules in the correction kernel's While loop (round-replacement §1C, third increment)"
+2026-11-18,b4b608598,inout_thread_local,tests/inout_thread_local.cpp,added,88,0,,"tests: inout_thread_local, an InOut replacement of a thread-local stream set"
+2026-11-18,a5aec8a95,greptest,QA/greptest.xml,changed,19,0,5 cases,"re: properties compiled when used, not eagerly; fixes lookahead chains with property classes"
+2026-11-18,cc4d14e12,unread_family_call,tests/unread_family_call.cpp,added,41,0,,"pipeline: family arguments of a removed kernel are consumed, not stored"
+2026-11-18,043b08895,xlit_lines_regions_test,QA/tconv_lines_regions_test.py,added,92,0,,tconv: --lines in one run with region scope (masked transforms step 3)
+2026-11-18,42afb550b,xlit_blocking_marks_test,QA/tconv_blocking_marks_test.py,changed,18,10,,tconv: fused priority; earlier rules yielded to matched in FusedRules
+2026-11-18,cf7678185,xlit_lines_regions_test,QA/tconv_lines_regions_test.py,changed,48,32,,tconv: contexts bounded by the regions (masked transforms step 4)
+2026-11-19,5b5eec338,normalization_test,QA/normalization_test.py,changed,1,1,,"NFC: kernels built in C++ from the UCD analysis; composition fixes (masked NFC plan, steps 1-2)"
+2026-11-19,27f89e06d,normalization_test,QA/normalization_test.py,changed,26,0,,"NFC: masked kernels and masked NFC_Transform (masked NFC plan, step 3)"
+2026-11-19,5335977b9,normalization_test,QA/normalization_test.py,changed,19,7,,"NFC: masked NFC focused and in place, with the output mask (masked NFC plan, step 4)"
+2026-11-19,e57823574,normalization_test,QA/normalization_test.py,changed,6,2,,"NFC on the 21-bit basis, in place and masked (masked NFC plan, step 5)"
+2026-11-19,a220e2bdd,normalization_test,QA/normalization_test.py,changed,4,2,,"NFC on the 21-bit basis, focused (masked NFC plan, step 5)"
+2026-11-19,a0fbb5024,normalization_test,QA/normalization_test.py,changed,2,0,,"tconv: NFC, NFKC and FCC by the masked NFC kernels; two composition fixes (masked NFC plan, step 6)"
+2026-11-19,35ea2a894,normalization_test,QA/normalization_test.py,changed,28,6,,"NFD and NFKD: masked and 21-bit modes, focused and in place, as NFC"
+2026-11-19,a0f621b3d,xlit_lines_regions_test,QA/tconv_lines_regions_test.py,changed,2,1,,"FCD within a filter by a masked FCD_RegionMask; FCD and FCC in region scope (masked transforms, step 6)"
+2026-11-19,30b0e0e58,xlit_deferred_chains_test,QA/tconv_deferred_chains_test.py,added,102,0,,tconv: test chains of blocked deferred triggers; close the DeferredPlanW checks
+2026-11-19,3ec63ef8c,xlit_converted_strings_while_test,QA/tconv_converted_strings_while_test.py,added,166,0,,tconv: converted string rules in the correction kernel's While loop (step 3(a))
+2026-11-19,5353fe941,xlit_converted_strings_while_test,QA/tconv_converted_strings_while_test.py,changed,78,8,,tconv: string selection depending on converted rules in the While loop (step 3(b))
+2026-11-19,dc76ec6a5,xlit_converted_within_test,QA/tconv_converted_within_test.py,added,94,0,,tconv: no converted string rule within another's applied match
+2026-11-19,d2bd0845b,xlit_partition_final_stride_test,QA/tconv_partition_final_stride_test.py,added,62,0,,pipeline: a partition root's final invocation waits for its partition's external inputs (#44)
+2026-11-19,deacd2287,xlit_divcode_test,QA/tconv_divcode_test.py,changed,5,1,,"tconv: DivCode after prefix runs that delete, without blocking marks (round replacement step 5)"
+2026-11-19,be5a5e2c3,xlit_sequential_while_test,QA/tconv_sequential_while_test.py,added,78,0,,tconv: sequential string selection in the correction kernel's While loop (round replacement step 6)
+2026-11-20,fc6fdd100,xlit_filter_run_end_test,QA/tconv_filter_run_end_test.py,changed,16,2,,ldml: order disambiguation at the end of a filtered run
+2026-11-20,1ab647859,xlit_filter_run_end_test,QA/tconv_filter_run_end_test.py,changed,36,11,,"ldml, tconv: rules whose after contexts see beyond a filtered run"
+2026-11-20,b907a3cd9,xlit_converted_strings_while_test,QA/tconv_converted_strings_while_test.py,changed,3,4,,tconv: remove the correction kernel's rounds (round replacement step 7)
+2026-11-20,b907a3cd9,xlit_converted_while_test,QA/tconv_converted_while_test.py,changed,2,2,,tconv: remove the correction kernel's rounds (round replacement step 7)
+2026-11-20,721cb699c,xlit_capture_variants_test,QA/tconv_capture_variants_test.py,changed,2,2,,tconv: capture rules of fixed sequences of sets as fused string rules (--capture-strings)
+2026-11-20,721cb699c,xlit_engine_test,QA/tconv_engine_test.py,changed,3,3,,tconv: capture rules of fixed sequences of sets as fused string rules (--capture-strings)
+2026-11-20,721cb699c,xlit_fused_captures_test,QA/tconv_fused_captures_test.py,added,78,0,,tconv: capture rules of fixed sequences of sets as fused string rules (--capture-strings)
+2026-11-20,721cb699c,xlit_walk_selection_test,QA/tconv_walk_selection_test.py,changed,2,2,,tconv: capture rules of fixed sequences of sets as fused string rules (--capture-strings)
+2026-11-20,229fb48c0,xlit_lines_regions_test,QA/tconv_lines_regions_test.py,changed,7,1,,"tconv: capture replacements in region scope, bounded by the lines"
+2026-11-20,26ee2c7bb,xlit_icu_lines_test,QA/tconv_icu_lines_test.py,added,76,0,,tconv: one run for --lines for every component (masked transforms steps 10 and 11)
+2026-11-20,26ee2c7bb,xlit_lines_regions_test,QA/tconv_lines_regions_test.py,changed,2,2,,tconv: one run for --lines for every component (masked transforms steps 10 and 11)
+2026-11-20,26ee2c7bb,xlit_region_separators_test,QA/tconv_region_separators_test.py,added,106,0,,tconv: one run for --lines for every component (masked transforms steps 10 and 11)
+2026-11-20,9d63fb80e,xlit_lines_regions_test,QA/tconv_lines_regions_test.py,changed,37,13,,tconv: --lines always in one run; the per-line runs removed (masked transforms step 12)
+2026-11-20,b0966aa91,xlit_utf8_mode_test,QA/tconv_utf8_mode_test.py,changed,4,2,,tconv: mixed UTF-8/Unicode modes (masked transforms step 13)
+2026-11-20,b54ce6d58,xlit_ct,QA/tconv_combinatorial/tconv_ct.py,added,701,0,,QA: combinatorial testing of tconv (tconv_ct.py)
+2026-11-20,f61bd96a8,xlit_ct,QA/tconv_combinatorial/tconv_ct.py,changed,31,2,,tconv_ct: keep the object cache and catalog across commits that leave tconv unchanged
+2026-11-20,611834086,xlit_utf8_masks_test,QA/tconv_utf8_masks_test.py,added,60,0,,tconv: the UTF-8 mask convention checked (masked transforms step 14)
+2026-11-20,1224847d8,xlit_hybrid_test,QA/tconv_hybrid_test.py,added,71,0,,"tconv: hybrid UTF-8 groups, slice 2: correction kernels (masked transforms step 16, partly)"
+2026-11-21,297ae0508,xlit_hybrid_test,QA/tconv_hybrid_test.py,changed,12,3,,"tconv: hybrid UTF-8 groups: sequential selection, runs, captures in place (masked transforms step 16, partly)"
+2026-11-21,9e1ec7aa0,greptest,QA/greptest.xml,changed,12,0,2 cases,re: negative lookbehinds hold only at character starts within lookbehinds
+2026-11-21,5552edfb6,greptest,QA/greptest.xml,changed,14,0,3 cases,re: lookaheads within lookbehinds with classes of several UTF-8 lengths
+2026-11-21,55bbb7674,lookaround_fuzz,QA/lookaround_fuzz.py,added,101,0,,"QA: lookaround_fuzz.py, icgrep's lookarounds with mixed UTF-8 lengths against GNU grep"
+2026-11-21,71526ea43,xlit_lines_regions_test,QA/tconv_lines_regions_test.py,changed,6,1,,"tconv: --lines, the end of a last line without a line feed is the end of a text"
+2026-11-21,e4329e86f,xlit_blocking_marks_test,QA/xlit_blocking_marks_test.py,renamed,83,0,,Rename tconv to xlit: file renames only
+2026-11-21,e4329e86f,xlit_capture_strings_test,QA/xlit_capture_strings_test.py,renamed,75,0,,Rename tconv to xlit: file renames only
+2026-11-21,e4329e86f,xlit_capture_variants_test,QA/xlit_capture_variants_test.py,renamed,132,0,,Rename tconv to xlit: file renames only
+2026-11-21,e4329e86f,xlit_chain_revisits_test,QA/xlit_chain_revisits_test.py,renamed,75,0,,Rename tconv to xlit: file renames only
+2026-11-21,e4329e86f,xlit_ct,QA/xlit_combinatorial/xlit_ct.py,renamed,730,0,,Rename tconv to xlit: file renames only
+2026-11-21,e4329e86f,xlit_context_capture_strings_test,QA/xlit_context_capture_strings_test.py,renamed,61,0,,Rename tconv to xlit: file renames only
+2026-11-21,e4329e86f,xlit_context_strings_test,QA/xlit_context_strings_test.py,renamed,82,0,,Rename tconv to xlit: file renames only
+2026-11-21,e4329e86f,xlit_converted_star_contexts_test,QA/xlit_converted_star_contexts_test.py,renamed,115,0,,Rename tconv to xlit: file renames only
+2026-11-21,e4329e86f,xlit_converted_strings_while_test,QA/xlit_converted_strings_while_test.py,renamed,235,0,,Rename tconv to xlit: file renames only
+2026-11-21,e4329e86f,xlit_converted_while_test,QA/xlit_converted_while_test.py,renamed,153,0,,Rename tconv to xlit: file renames only
+2026-11-21,e4329e86f,xlit_converted_within_test,QA/xlit_converted_within_test.py,renamed,94,0,,Rename tconv to xlit: file renames only
+2026-11-21,e4329e86f,xlit_deferred_chains_test,QA/xlit_deferred_chains_test.py,renamed,102,0,,Rename tconv to xlit: file renames only
+2026-11-21,e4329e86f,xlit_divcode_test,QA/xlit_divcode_test.py,renamed,525,0,,Rename tconv to xlit: file renames only
+2026-11-21,e4329e86f,xlit_engine_test,QA/xlit_engine_test.py,renamed,68,0,,Rename tconv to xlit: file renames only
+2026-11-21,e4329e86f,xlit_filter_run_end_test,QA/xlit_filter_run_end_test.py,renamed,111,0,,Rename tconv to xlit: file renames only
+2026-11-21,e4329e86f,xlit_fixed_captures_test,QA/xlit_fixed_captures_test.py,renamed,68,0,,Rename tconv to xlit: file renames only
+2026-11-21,e4329e86f,xlit_front_letters_test,QA/xlit_front_letters_test.py,renamed,148,0,,Rename tconv to xlit: file renames only
+2026-11-21,e4329e86f,xlit_fused_captures_test,QA/xlit_fused_captures_test.py,renamed,78,0,,Rename tconv to xlit: file renames only
+2026-11-21,e4329e86f,xlit_hybrid_test,QA/xlit_hybrid_test.py,renamed,80,0,,Rename tconv to xlit: file renames only
+2026-11-21,e4329e86f,xlit_icu_lines_test,QA/xlit_icu_lines_test.py,renamed,76,0,,Rename tconv to xlit: file renames only
+2026-11-21,e4329e86f,xlit_icu_test,QA/xlit_icu_test.py,renamed,80,0,,Rename tconv to xlit: file renames only
+2026-11-21,e4329e86f,xlit_insertion_fold_test,QA/xlit_insertion_fold_test.py,renamed,85,0,,Rename tconv to xlit: file renames only
+2026-11-21,e4329e86f,xlit_insertion_revisit_test,QA/xlit_insertion_revisit_test.py,renamed,91,0,,Rename tconv to xlit: file renames only
+2026-11-21,e4329e86f,xlit_kept_captures_test,QA/xlit_kept_captures_test.py,renamed,72,0,,Rename tconv to xlit: file renames only
+2026-11-21,e4329e86f,xlit_leading_runs_test,QA/xlit_leading_runs_test.py,renamed,74,0,,Rename tconv to xlit: file renames only
+2026-11-21,e4329e86f,xlit_lines_regions_test,QA/xlit_lines_regions_test.py,renamed,144,0,,Rename tconv to xlit: file renames only
+2026-11-21,e4329e86f,xlit_lookahead_strings_test,QA/xlit_lookahead_strings_test.py,renamed,62,0,,Rename tconv to xlit: file renames only
+2026-11-21,e4329e86f,xlit_mark_run_edits_test,QA/xlit_mark_run_edits_test.py,renamed,73,0,,Rename tconv to xlit: file renames only
+2026-11-21,e4329e86f,xlit_mark_run_lookahead_test,QA/xlit_mark_run_lookahead_test.py,renamed,64,0,,Rename tconv to xlit: file renames only
+2026-11-21,e4329e86f,xlit_partition_final_stride_test,QA/xlit_partition_final_stride_test.py,renamed,62,0,,Rename tconv to xlit: file renames only
+2026-11-21,e4329e86f,xlit_possessive_lookahead_test,QA/xlit_possessive_lookahead_test.py,renamed,65,0,,Rename tconv to xlit: file renames only
+2026-11-21,e4329e86f,xlit_prefix_run_contexts_test,QA/xlit_prefix_run_contexts_test.py,renamed,63,0,,Rename tconv to xlit: file renames only
+2026-11-21,e4329e86f,xlit_prefix_run_exceptions_test,QA/xlit_prefix_run_exceptions_test.py,renamed,72,0,,Rename tconv to xlit: file renames only
+2026-11-21,e4329e86f,xlit_prefix_run_revisits_test,QA/xlit_prefix_run_revisits_test.py,renamed,115,0,,Rename tconv to xlit: file renames only
+2026-11-21,e4329e86f,xlit_prefix_runs_test,QA/xlit_prefix_runs_test.py,renamed,88,0,,Rename tconv to xlit: file renames only
+2026-11-21,e4329e86f,xlit_region_separators_test,QA/xlit_region_separators_test.py,renamed,106,0,,Rename tconv to xlit: file renames only
+2026-11-21,e4329e86f,xlit_repeated_captures_test,QA/xlit_repeated_captures_test.py,renamed,65,0,,Rename tconv to xlit: file renames only
+2026-11-21,e4329e86f,xlit_run_contexts_test,QA/xlit_run_contexts_test.py,renamed,97,0,,Rename tconv to xlit: file renames only
+2026-11-21,e4329e86f,xlit_run_moves_test,QA/xlit_run_moves_test.py,renamed,158,0,,Rename tconv to xlit: file renames only
+2026-11-21,e4329e86f,xlit_run_strings_test,QA/xlit_run_strings_test.py,renamed,78,0,,Rename tconv to xlit: file renames only
+2026-11-21,e4329e86f,xlit_sequential_while_test,QA/xlit_sequential_while_test.py,renamed,78,0,,Rename tconv to xlit: file renames only
+2026-11-21,e4329e86f,xlit_shape_groups_test,QA/xlit_shape_groups_test.py,renamed,168,0,,Rename tconv to xlit: file renames only
+2026-11-21,e4329e86f,xlit_split_runs_test,QA/xlit_split_runs_test.py,renamed,64,0,,Rename tconv to xlit: file renames only
+2026-11-21,e4329e86f,xlit_text_anchors_test,QA/xlit_text_anchors_test.py,renamed,88,0,,Rename tconv to xlit: file renames only
+2026-11-21,e4329e86f,xlit_utf8_masks_test,QA/xlit_utf8_masks_test.py,renamed,60,0,,Rename tconv to xlit: file renames only
+2026-11-21,e4329e86f,xlit_utf8_mode_test,QA/xlit_utf8_mode_test.py,renamed,100,0,,Rename tconv to xlit: file renames only
+2026-11-21,e4329e86f,xlit_walk_runs_test,QA/xlit_walk_runs_test.py,renamed,64,0,,Rename tconv to xlit: file renames only
+2026-11-21,e4329e86f,xlit_walk_selection_test,QA/xlit_walk_selection_test.py,renamed,73,0,,Rename tconv to xlit: file renames only
+2026-11-21,d6037c256,tool_io_test,QA/tool_io_test.py,changed,3,3,,Rename tconv to xlit: references
+2026-11-21,d6037c256,xlit_blocking_marks_test,QA/xlit_blocking_marks_test.py,changed,5,5,,Rename tconv to xlit: references
+2026-11-21,d6037c256,xlit_capture_strings_test,QA/xlit_capture_strings_test.py,changed,5,5,,Rename tconv to xlit: references
+2026-11-21,d6037c256,xlit_capture_variants_test,QA/xlit_capture_variants_test.py,changed,9,9,,Rename tconv to xlit: references
+2026-11-21,d6037c256,xlit_chain_revisits_test,QA/xlit_chain_revisits_test.py,changed,7,7,,Rename tconv to xlit: references
+2026-11-21,d6037c256,xlit_ct,QA/xlit_combinatorial/xlit_ct.py,changed,51,51,,Rename tconv to xlit: references
+2026-11-21,d6037c256,xlit_context_capture_strings_test,QA/xlit_context_capture_strings_test.py,changed,5,5,,Rename tconv to xlit: references
+2026-11-21,d6037c256,xlit_context_strings_test,QA/xlit_context_strings_test.py,changed,5,5,,Rename tconv to xlit: references
+2026-11-21,d6037c256,xlit_converted_star_contexts_test,QA/xlit_converted_star_contexts_test.py,changed,6,6,,Rename tconv to xlit: references
+2026-11-21,d6037c256,xlit_converted_strings_while_test,QA/xlit_converted_strings_while_test.py,changed,10,10,,Rename tconv to xlit: references
+2026-11-21,d6037c256,xlit_converted_while_test,QA/xlit_converted_while_test.py,changed,6,6,,Rename tconv to xlit: references
+2026-11-21,d6037c256,xlit_converted_within_test,QA/xlit_converted_within_test.py,changed,6,6,,Rename tconv to xlit: references
+2026-11-21,d6037c256,xlit_deferred_chains_test,QA/xlit_deferred_chains_test.py,changed,9,9,,Rename tconv to xlit: references
+2026-11-21,d6037c256,xlit_divcode_test,QA/xlit_divcode_test.py,changed,27,27,,Rename tconv to xlit: references
+2026-11-21,d6037c256,xlit_engine_test,QA/xlit_engine_test.py,changed,11,11,,Rename tconv to xlit: references
+2026-11-21,d6037c256,xlit_filter_run_end_test,QA/xlit_filter_run_end_test.py,changed,5,5,,Rename tconv to xlit: references
+2026-11-21,d6037c256,xlit_fixed_captures_test,QA/xlit_fixed_captures_test.py,changed,7,7,,Rename tconv to xlit: references
+2026-11-21,d6037c256,xlit_front_letters_test,QA/xlit_front_letters_test.py,changed,6,6,,Rename tconv to xlit: references
+2026-11-21,d6037c256,xlit_fused_captures_test,QA/xlit_fused_captures_test.py,changed,7,7,,Rename tconv to xlit: references
+2026-11-21,d6037c256,xlit_hybrid_test,QA/xlit_hybrid_test.py,changed,5,5,,Rename tconv to xlit: references
+2026-11-21,d6037c256,xlit_icu_lines_test,QA/xlit_icu_lines_test.py,changed,11,11,,Rename tconv to xlit: references
+2026-11-21,d6037c256,xlit_icu_test,QA/xlit_icu_test.py,changed,9,9,,Rename tconv to xlit: references
+2026-11-21,d6037c256,xlit_insertion_fold_test,QA/xlit_insertion_fold_test.py,changed,5,5,,Rename tconv to xlit: references
+2026-11-21,d6037c256,xlit_insertion_revisit_test,QA/xlit_insertion_revisit_test.py,changed,8,8,,Rename tconv to xlit: references
+2026-11-21,d6037c256,xlit_kept_captures_test,QA/xlit_kept_captures_test.py,changed,7,7,,Rename tconv to xlit: references
+2026-11-21,d6037c256,xlit_leading_runs_test,QA/xlit_leading_runs_test.py,changed,5,5,,Rename tconv to xlit: references
+2026-11-21,d6037c256,xlit_lines_regions_test,QA/xlit_lines_regions_test.py,changed,6,6,,Rename tconv to xlit: references
+2026-11-21,d6037c256,xlit_lookahead_strings_test,QA/xlit_lookahead_strings_test.py,changed,5,5,,Rename tconv to xlit: references
+2026-11-21,d6037c256,xlit_mark_run_edits_test,QA/xlit_mark_run_edits_test.py,changed,7,7,,Rename tconv to xlit: references
+2026-11-21,d6037c256,xlit_mark_run_lookahead_test,QA/xlit_mark_run_lookahead_test.py,changed,5,5,,Rename tconv to xlit: references
+2026-11-21,d6037c256,xlit_partition_final_stride_test,QA/xlit_partition_final_stride_test.py,changed,4,4,,Rename tconv to xlit: references
+2026-11-21,d6037c256,xlit_possessive_lookahead_test,QA/xlit_possessive_lookahead_test.py,changed,5,5,,Rename tconv to xlit: references
+2026-11-21,d6037c256,xlit_prefix_run_contexts_test,QA/xlit_prefix_run_contexts_test.py,changed,5,5,,Rename tconv to xlit: references
+2026-11-21,d6037c256,xlit_prefix_run_exceptions_test,QA/xlit_prefix_run_exceptions_test.py,changed,5,5,,Rename tconv to xlit: references
+2026-11-21,d6037c256,xlit_prefix_run_revisits_test,QA/xlit_prefix_run_revisits_test.py,changed,7,7,,Rename tconv to xlit: references
+2026-11-21,d6037c256,xlit_prefix_runs_test,QA/xlit_prefix_runs_test.py,changed,7,7,,Rename tconv to xlit: references
+2026-11-21,d6037c256,xlit_region_separators_test,QA/xlit_region_separators_test.py,changed,8,8,,Rename tconv to xlit: references
+2026-11-21,d6037c256,xlit_repeated_captures_test,QA/xlit_repeated_captures_test.py,changed,5,5,,Rename tconv to xlit: references
+2026-11-21,d6037c256,xlit_run_contexts_test,QA/xlit_run_contexts_test.py,changed,5,5,,Rename tconv to xlit: references
+2026-11-21,d6037c256,xlit_run_moves_test,QA/xlit_run_moves_test.py,changed,9,9,,Rename tconv to xlit: references
+2026-11-21,d6037c256,xlit_run_strings_test,QA/xlit_run_strings_test.py,changed,7,7,,Rename tconv to xlit: references
+2026-11-21,d6037c256,xlit_sequential_while_test,QA/xlit_sequential_while_test.py,changed,5,5,,Rename tconv to xlit: references
+2026-11-21,d6037c256,xlit_shape_groups_test,QA/xlit_shape_groups_test.py,changed,20,20,,Rename tconv to xlit: references
+2026-11-21,d6037c256,xlit_split_runs_test,QA/xlit_split_runs_test.py,changed,5,5,,Rename tconv to xlit: references
+2026-11-21,d6037c256,xlit_text_anchors_test,QA/xlit_text_anchors_test.py,changed,5,5,,Rename tconv to xlit: references
+2026-11-21,d6037c256,xlit_utf8_masks_test,QA/xlit_utf8_masks_test.py,changed,5,5,,Rename tconv to xlit: references
+2026-11-21,d6037c256,xlit_utf8_mode_test,QA/xlit_utf8_mode_test.py,changed,10,10,,Rename tconv to xlit: references
+2026-11-21,d6037c256,xlit_walk_runs_test,QA/xlit_walk_runs_test.py,changed,5,5,,Rename tconv to xlit: references
+2026-11-21,d6037c256,xlit_walk_selection_test,QA/xlit_walk_selection_test.py,changed,7,7,,Rename tconv to xlit: references
+2026-11-21,11d41d6f7,xlit_ct,QA/xlit_combinatorial/xlit_ct.py,changed,4,2,,ldml: default CLDR data from third_party/cldr
+2026-11-21,11d41d6f7,xlit_divcode_test,QA/xlit_divcode_test.py,changed,3,1,,ldml: default CLDR data from third_party/cldr
+2026-11-22,b4f328c2d,xlit_staged_chunks_test,QA/xlit_staged_chunks_test.py,added,80,0,,xlit: chunked staged rounds for large sequentially selected groups
+2026-11-22,1e490f85d,xlit_static_apply_test,QA/xlit_static_apply_test.py,added,69,0,,xlit: apply the static string rules before the While correction kernel
+2026-11-23,5bece0cc2,utf8_classes,tests/utf8_classes.cpp,added,97,0,,utf: classes on UTF-8 bytes lost at block boundaries (Hans-Hant 给 → 獷)
+2026-11-23,5bece0cc2,utf8_classes_test,tests/utf8_classes_test.py,added,98,0,,utf: classes on UTF-8 bytes lost at block boundaries (Hans-Hant 给 → 獷)
+2026-11-23,14de09b51,xlit_split_components_test,QA/xlit_split_components_test.py,added,60,0,,xlit: split large conversion groups by their independent components
+2026-11-24,a0a3efb3c,xlit_sequential_while_test,QA/xlit_sequential_while_test.py,changed,30,1,,xlit: decide string rules with runs in the correction kernel's While loop
+2026-11-24,0be326d91,xlit_static_loop_test,QA/xlit_static_loop_test.py,added,93,0,,xlit: select the chunked groups' string matches in one While-loop kernel
+2026-11-24,685af04a6,xlit_static_loop_test,QA/xlit_static_loop_test.py,changed,7,4,,xlit: absolute static results in the While loop (UTF-8 mode)
+2026-11-24,04abbbb92,xlit_sequential_while_test,QA/xlit_sequential_while_test.py,changed,4,4,,xlit: remove the staged rounds of the sequential selection
+2026-11-24,04abbbb92,xlit_staged_chunks_test,QA/xlit_staged_chunks_test.py,removed,0,80,,xlit: remove the staged rounds of the sequential selection
+2026-11-24,04abbbb92,xlit_static_loop_test,QA/xlit_static_loop_test.py,changed,29,7,,xlit: remove the staged rounds of the sequential selection
+2026-11-24,3be4e61e4,xlit_breathing_marks_test,QA/xlit_breathing_marks_test.py,added,116,0,,"ldml, xlit: Latn-Grek implementable (breathing marks restated without revisits)"
+2026-11-24,3be4e61e4,xlit_icu_lines_test,QA/xlit_icu_lines_test.py,changed,1,2,,"ldml, xlit: Latn-Grek implementable (breathing marks restated without revisits)"
+2026-11-24,cc2d50e1d,xlit_breathing_marks_test,QA/xlit_breathing_marks_test.py,changed,12,1,,xlit: string rules with an engine-matched after context and a converted before context
+2026-11-24,1c46ab31e,xlit_icu_test,QA/xlit_icu_test.py,changed,4,2,,QA: xlit_icu_test expects the mode line of --plan for built-ins
+2026-11-25,c0617a119,xlit_static_loop_test,QA/xlit_static_loop_test.py,changed,18,0,,xlit correction kernel: split into a loop kernel and a post kernel (step 3)
+2026-11-25,5119cb5a3,xlit_class_layer_test,QA/xlit_class_layer_test.py,added,170,0,,xlit: DivCode's class layer and level-1 Ifs in the regular fused kernels (step 4)
+2026-11-25,c6e8d3100,xlit_class_layer_test,QA/xlit_class_layer_test.py,changed,37,31,,xlit: the class layer in Unicode mode (step 4)
+2026-11-25,df6917826,xlit_class_layer_test,QA/xlit_class_layer_test.py,changed,5,1,,xlit: external sets in the class layer (step 4d)
+2026-11-25,99154d71f,utf8_classes,tests/utf8_classes.cpp,changed,21,10,,utf: classes on UTF-8 bytes lost at block boundaries in nested partitions
+2026-11-25,99154d71f,utf8_classes_test,tests/utf8_classes_test.py,changed,52,11,,utf: classes on UTF-8 bytes lost at block boundaries in nested partitions
+2026-11-25,650a3c6cd,xlit_class_layer_test,QA/xlit_class_layer_test.py,changed,10,1,,xlit: correction kernels in the class layer (step 4e)
+2026-11-26,721d43b7e,string_set,tests/string_set.cpp,added,130,0,,"StringSet kernels: longest matches of sets with strings (doc/ldml-entity-groups-plan.md, step 1)"
+2026-11-26,721d43b7e,string_set_test,tests/string_set_test.py,added,123,0,,"StringSet kernels: longest matches of sets with strings (doc/ldml-entity-groups-plan.md, step 1)"
+2026-11-26,60bf2f505,xlit_entity_test,QA/xlit_entity_test.py,added,139,0,,"xlit --entity-groups: conversion groups by their entity plans (doc/ldml-entity-groups-plan.md, step 2)"
+2026-11-26,9a3505b9d,xlit_entity_test,QA/xlit_entity_test.py,changed,18,4,,"xlit --entity-groups: selection in stages for rules beginning within others (doc/ldml-entity-groups-plan.md, step 3)"
+2026-11-26,3ab4e1a18,xlit_entity_test,QA/xlit_entity_test.py,changed,22,5,,"xlit --entity-groups: before contexts by the closed form, cycles in a While loop (doc/ldml-entity-groups-plan.md, step 4)"
+2026-11-26,432a36971,xlit_entity_test,QA/xlit_entity_test.py,changed,35,25,,xlit --entity-groups: UTF-8 mode by the hybrid (doc/ldml-entity-groups-plan.md §16)
+2026-11-26,a55633608,xlit_entity_test,QA/xlit_entity_test.py,changed,32,1,,xlit --entity-groups: filters (doc/ldml-entity-groups-plan.md §17)
+2026-11-26,5567f9b1a,xlit_entity_test,QA/xlit_entity_test.py,changed,41,1,,xlit --entity-groups: bounded regions (doc/ldml-entity-groups-plan.md §18)
+2026-11-26,843e2da2f,xlit_class_layer_test,QA/xlit_class_layer_test.py,changed,2,1,,xlit --entity-groups: the correction loop for before contexts; on by default (doc/ldml-entity-groups-plan.md §19)
+2026-11-26,843e2da2f,xlit_divcode_test,QA/xlit_divcode_test.py,changed,2,1,,xlit --entity-groups: the correction loop for before contexts; on by default (doc/ldml-entity-groups-plan.md §19)
+2026-11-26,843e2da2f,xlit_entity_test,QA/xlit_entity_test.py,changed,21,4,,xlit --entity-groups: the correction loop for before contexts; on by default (doc/ldml-entity-groups-plan.md §19)
+2026-11-26,a66856905,xlit_entity_test,QA/xlit_entity_test.py,changed,12,3,,xlit --entity-groups: rule Ifs on the Div32 blocks of the rules' first characters (doc/ldml-entity-groups-plan.md §20)
+2026-11-29,1555b00eb,test_cumulative_sum,tests/test_cumulative_sum.cpp,added,65,0,,CumulativeSumKernel: exclusive prefix sums of N x iW streams into N x iS streams
+2026-11-30,f03e03325,test_name_writers,tests/test_hangul_names.cpp,added,168,0,,HangulNameWriter: write \N{HANGUL SYLLABLE ...} names into an InOut byte stream
+2026-11-30,d8cf758c1,test_name_writers,tests/test_hangul_names.cpp,removed,0,168,,Name writers: NameWriterKernel base class; test_hangul_names -> test_name_writers
+2026-11-30,d8cf758c1,test_name_writers,tests/test_name_writers.cpp,added,162,0,,Name writers: NameWriterKernel base class; test_hangul_names -> test_name_writers
+2026-11-30,131ec966e,test_name_writers,tests/test_name_writers.cpp,changed,31,9,,CodepointNameWriter: \N{prefix + hex codepoint} names for the other NameKinds
+2026-11-30,fe32c2518,test_name_writers,tests/test_name_writers.cpp,changed,58,10,,NameLookupWriter: \N{name} from the Name property for individually named characters
+2026-11-30,4ecb79dfa,test_name_writers,tests/test_name_writers.cpp,changed,6,21,,test_name_writers: all individually named characters; Jurchen and SmallSeal cases
+2026-11-30,25181bb97,test_name_writers,tests/test_name_writers.cpp,changed,68,0,,naming: UnicodeNamePipeline; name length sets; writers with a scan index
+2026-11-30,cd4bc3725,test_name_writers,tests/test_name_writers.cpp,changed,8,0,,naming: ASCII_Small_Letter algorithmic kind for xlit Any-Name
+2026-11-30,82cc2cf15,test_name_writers,tests/test_name_writers.cpp,changed,14,2,,naming: ASCII_Capital_Letter and ASCII_Digit algorithmic kinds
+2026-11-30,d71b5f65a,greptest,QA/greptest.xml,changed,39,0,31 cases,greptest: binary-file cases (GNU grep semantics)
+2026-11-30,af9070d33,test_name_writers,tests/test_name_writers.cpp,changed,1,7,,"Any-Name: name the digits by words (DIGIT ZERO), not DIGIT 0"
+2026-11-30,1b3109425,xlit_icu_lines_test,QA/xlit_icu_lines_test.py,changed,8,3,,xlit: Any-Name with --lines; ICU tests updated for the built-in Any-Name
+2026-11-30,1b3109425,xlit_icu_test,QA/xlit_icu_test.py,changed,11,8,,xlit: Any-Name with --lines; ICU tests updated for the built-in Any-Name
+2026-11-30,5d7c80f59,match_starts_test,tests/match_starts_test.py,changed,13,0,,RE engine: byte mode for match starts by a unique prefix
+2026-11-30,4b3d514c7,test_name_escapes,tests/test_name_escapes.cpp,added,114,0,,Name-Any: the candidate escapes \N{...} on the UTF-8 bytes
+2026-11-30,8e9929365,test_name_any_fast,tests/test_name_any_fast.cpp,added,216,0,,"Name-Any: fast paths decoding letters, hex names and Hangul in place"
+2026-11-30,ea45c03a1,test_name_any,tests/test_name_any.cpp,added,200,0,,"Name-Any: the Name lookup, and the whole pipeline"
+2026-11-30,5bcd49616,test_name_any,tests/test_name_any.cpp,changed,37,0,,Name-Any: kernels and lookup on a basis of codepoints too
+2026-11-30,3147c8079,xlit_icu_lines_test,QA/xlit_icu_lines_test.py,changed,6,5,,xlit: Name-Any built in (NameAnyPipeline) instead of applied by ICU
+2026-11-30,3147c8079,xlit_icu_test,QA/xlit_icu_test.py,changed,14,11,,xlit: Name-Any built in (NameAnyPipeline) instead of applied by ICU
+2026-11-30,3147c8079,xlit_name_any_test,QA/xlit_name_any_test.py,added,129,0,,xlit: Name-Any built in (NameAnyPipeline) instead of applied by ICU
+2026-11-30,fbe5657b6,xlit_name_any_test,QA/xlit_name_any_test.py,changed,10,5,,UCD: all the name aliases of each codepoint; Name-Any accepts them
+2026-11-30,fbe5657b6,test_name_any,tests/test_name_any.cpp,changed,7,0,,UCD: all the name aliases of each codepoint; Name-Any accepts them
+2026-11-30,502f6b679,xlit_icu_test,QA/xlit_icu_test.py,changed,1,1,,xlit: Any-Name in UTF-8 mode
+2026-12-01,14d2c6a74,xlit_hex_any_utf8_test,QA/xlit_hex_any_utf8_test.py,added,180,0,,xlit: Hex-Any/C and Hex-Any/Java in UTF-8 mode
+2026-12-01,14d2c6a74,test_hex_any_utf8,tests/test_hex_any_utf8.cpp,added,497,0,,xlit: Hex-Any/C and Hex-Any/Java in UTF-8 mode
+2026-12-02,a679b9920,xlit_hex_any_utf8_test,QA/xlit_hex_any_utf8_test.py,changed,9,0,,xlit: Hex-Any/Java in UTF-8 mode without the \U logic
+2026-12-02,725016a81,xlit_name_any_test,QA/xlit_name_any_test.py,changed,17,0,,"Name-Any: decode code point labels of any form, never look them up"
+2026-12-02,8467baf63,xlit_roundtrip_test,QA/xlit_roundtrip_test.py,added,184,0,,"QA: xlit_roundtrip_test, X-Any inverting the Any-X of xlit, uconv, ICU4J"
+2026-12-02,f7895e060,test_hex_any_utf8,tests/test_hex_any_utf8.cpp,changed,346,0,,Hex-Any: kernels for every form of escape in UTF-8 mode
+2026-12-02,9497ec878,xlit_hex_any_utf8_test,QA/xlit_hex_any_utf8_test.py,changed,150,18,,xlit: every form of Hex-Any in UTF-8 mode
+2026-12-02,4a8b9a735,xlit_hex_any_utf8_test,QA/xlit_hex_any_utf8_test.py,changed,30,9,,"Hex-Any: bad input follows --utf8-errors in both modes, abort included"
+2026-12-02,4a8b9a735,test_hex_any_utf8,tests/test_hex_any_utf8.cpp,changed,76,5,,"Hex-Any: bad input follows --utf8-errors in both modes, abort included"
+2026-12-02,87ae1659e,grep_output_test,QA/grep_output_test.py,added,90,0,,"icgrep: tests and docs of -o, -b and context lines"
+2026-12-02,f07149dc3,xlit_sequential_while_test,QA/xlit_sequential_while_test.py,changed,13,0,,xlit: cover gains as progress of the correction kernel's While loops
+2026-12-02,0f39e3b00,xlit_sequential_while_test,QA/xlit_sequential_while_test.py,changed,6,0,,DivCode: a single string rule overlapping itself is not eligible
+2026-12-02,f5262a0b2,xlit_icu_test,QA/xlit_icu_test.py,changed,20,3,,xlit: --use-ICU only as 0 or a regex matching a transform of the run
+2026-12-03,61e38fdc1,thai_break_check,QA/thai_break_check.py,added,195,0,,"QA: reference model of Any-BreakInternal for Thai, checked against ICU"
+2026-12-03,7cab36383,thai_break_equations,QA/thai_break_equations.py,added,272,0,,"QA: bitstream equations of Any-BreakInternal for Thai, checked against the model"
+2026-12-03,86f9b0ba4,thai_break_check,QA/thai_break_check.py,changed,15,1,,kernel.unicode.thai: bitstream Thai word breaks (Any-BreakInternal)
+2026-12-03,f03e23874,xlit_icu_lines_test,QA/xlit_icu_lines_test.py,changed,16,8,,xlit: Any-BreakInternal within Thai-Latin's filter by the Thai kernels
+2026-12-03,f03e23874,xlit_thai_break_test,QA/xlit_thai_break_test.py,added,84,0,,xlit: Any-BreakInternal within Thai-Latin's filter by the Thai kernels
+2026-12-03,d418e36e1,xlit_unobserved_normalization_test,QA/xlit_unobserved_normalization_test.py,added,86,0,,xlit: omit a normalization step whose consumers cannot observe it
+2026-12-03,47659a807,xlit_nfd_ordering_test,QA/xlit_nfd_ordering_test.py,added,75,0,,xlit: NFD over characters without decompositions as canonical ordering alone
+2026-12-03,0ff10b472,xlit_nfd_ordering_test,QA/xlit_nfd_ordering_test.py,changed,25,3,,xlit: NFD over a scope with few decompositions as a character map and ordering
+2026-12-03,ece6b11fc,xlit_any_hex_utf8_test,QA/xlit_any_hex_utf8_test.py,added,135,0,,"QA: xlit_any_hex_utf8_test, the Any-Hex forms in UTF-8 and Unicode mode"
+2026-12-03,9daf7b7f0,xlit_shape_groups_test,QA/xlit_shape_groups_test.py,changed,13,1,,xlit: shape groups in UTF-8 mode
+2026-12-03,32c587e20,xlit_shape_groups_test,QA/xlit_shape_groups_test.py,changed,6,6,,xlit: shape groups within a filter in UTF-8 mode
+2026-12-04,82bba9fad,thai_break_equations,QA/thai_break_equations.py,changed,1,1,,doc: xlit.md and xlit-revisits.md replace the xlit plans and reports
+2026-12-04,82bba9fad,xlit_class_layer_test,QA/xlit_class_layer_test.py,changed,2,3,,doc: xlit.md and xlit-revisits.md replace the xlit plans and reports
+2026-12-04,82bba9fad,xlit_converted_strings_while_test,QA/xlit_converted_strings_while_test.py,changed,1,1,,doc: xlit.md and xlit-revisits.md replace the xlit plans and reports
+2026-12-04,82bba9fad,xlit_converted_while_test,QA/xlit_converted_while_test.py,changed,2,2,,doc: xlit.md and xlit-revisits.md replace the xlit plans and reports
+2026-12-04,82bba9fad,xlit_divcode_test,QA/xlit_divcode_test.py,changed,5,5,,doc: xlit.md and xlit-revisits.md replace the xlit plans and reports
+2026-12-04,82bba9fad,xlit_entity_test,QA/xlit_entity_test.py,changed,1,1,,doc: xlit.md and xlit-revisits.md replace the xlit plans and reports
+2026-12-04,82bba9fad,xlit_hybrid_test,QA/xlit_hybrid_test.py,changed,2,2,,doc: xlit.md and xlit-revisits.md replace the xlit plans and reports
+2026-12-04,82bba9fad,xlit_icu_lines_test,QA/xlit_icu_lines_test.py,changed,2,2,,doc: xlit.md and xlit-revisits.md replace the xlit plans and reports
+2026-12-04,82bba9fad,xlit_lines_regions_test,QA/xlit_lines_regions_test.py,changed,1,1,,doc: xlit.md and xlit-revisits.md replace the xlit plans and reports
+2026-12-04,82bba9fad,xlit_region_separators_test,QA/xlit_region_separators_test.py,changed,2,2,,doc: xlit.md and xlit-revisits.md replace the xlit plans and reports
+2026-12-04,82bba9fad,xlit_sequential_while_test,QA/xlit_sequential_while_test.py,changed,2,2,,doc: xlit.md and xlit-revisits.md replace the xlit plans and reports
+2026-12-04,82bba9fad,xlit_shape_groups_test,QA/xlit_shape_groups_test.py,changed,1,1,,doc: xlit.md and xlit-revisits.md replace the xlit plans and reports
+2026-12-04,82bba9fad,xlit_static_loop_test,QA/xlit_static_loop_test.py,changed,2,2,,doc: xlit.md and xlit-revisits.md replace the xlit plans and reports
+2026-12-04,82bba9fad,xlit_thai_break_test,QA/xlit_thai_break_test.py,changed,1,1,,doc: xlit.md and xlit-revisits.md replace the xlit plans and reports
+2026-12-04,82bba9fad,xlit_utf8_masks_test,QA/xlit_utf8_masks_test.py,changed,1,1,,doc: xlit.md and xlit-revisits.md replace the xlit plans and reports
+2026-12-04,9e3ac869f,xlit_lines_regions_test,QA/xlit_lines_regions_test.py,changed,29,5,,xlit --lines: an unterminated last line ends at the end of the text (#50)
+2026-12-04,cb5118558,xlit_utf8_mode_test,QA/xlit_utf8_mode_test.py,changed,3,0,,xlit: Any-CaseFold in UTF-8 mode
+2026-12-04,e0eb45d75,xlit_utf8_mode_test,QA/xlit_utf8_mode_test.py,changed,4,0,,xlit: Any-Title in UTF-8 mode
+2026-12-05,e40364b5f,xlit_utf8_masks_test,QA/xlit_utf8_masks_test.py,changed,12,2,,Any-Remove as a UTF-8 transform
+2026-12-05,39ace9098,xlit_utf8_mode_test,QA/xlit_utf8_mode_test.py,changed,4,0,,xlit: Any-FCD in UTF-8 mode; FCD without the Hangul stages
+2026-12-05,2ddab4288,xlit_utf8_mode_test,QA/xlit_utf8_mode_test.py,changed,3,0,,xlit: Any-FCC in UTF-8 mode (FCC_Bytes)
+2026-12-06,8434522c9,capture_spans,tests/capture_spans.cpp,changed,1,1,,"Command-line options: categories, help forms, unified names"
+2026-12-06,8434522c9,local_carries,tests/local_carries.cpp,changed,1,1,,"Command-line options: categories, help forms, unified names"
+2026-12-06,8434522c9,match_starts,tests/match_starts.cpp,changed,1,1,,"Command-line options: categories, help forms, unified names"
+2026-12-06,8434522c9,multiplexed_engine,tests/multiplexed_engine.cpp,changed,1,1,,"Command-line options: categories, help forms, unified names"
+2026-12-06,8434522c9,provisional_lookahead,tests/provisional_lookahead.cpp,changed,1,1,,"Command-line options: categories, help forms, unified names"
+2026-12-06,8434522c9,region_reversal,tests/region_reversal.cpp,changed,1,1,,"Command-line options: categories, help forms, unified names"
+2026-12-06,8434522c9,string_set,tests/string_set.cpp,changed,1,1,,"Command-line options: categories, help forms, unified names"
+2026-12-06,8434522c9,toolio_cat,tests/toolio_cat.cpp,changed,1,1,,"Command-line options: categories, help forms, unified names"
+2026-12-06,8434522c9,unwritten_wide_output,tests/unwritten_wide_output.cpp,changed,1,1,,"Command-line options: categories, help forms, unified names"
+2026-12-06,8434522c9,utf8_classes,tests/utf8_classes.cpp,changed,1,1,,"Command-line options: categories, help forms, unified names"
+2026-12-06,b5396048c,greptest,QA/greptest.xml,changed,14,14,0 cases,QA: use the new option names
+2026-12-06,b5396048c,normalization_test,QA/normalization_test.py,changed,21,21,,QA: use the new option names
+2026-12-06,b5396048c,recursive_select_test,QA/recursive_select_test.py,changed,3,3,,QA: use the new option names
+2026-12-06,b5396048c,utf8_errors_test,QA/utf8_errors_test.py,changed,10,10,,QA: use the new option names
+2026-12-06,b5396048c,xch_test,QA/xch/xch_test.py,changed,1,1,,QA: use the new option names
+2026-12-06,b5396048c,xlit_hex_any_utf8_test,QA/xlit_hex_any_utf8_test.py,changed,24,24,,QA: use the new option names
+2026-12-06,b5396048c,xlit_thai_break_test,QA/xlit_thai_break_test.py,changed,2,2,,QA: use the new option names
+2026-12-06,b5396048c,xlit_utf8_mode_test,QA/xlit_utf8_mode_test.py,changed,4,4,,QA: use the new option names
+2026-12-07,b1e59a239,xlit_utf8_prefix_runs_test,QA/xlit_utf8_prefix_runs_test.py,added,83,0,,"xlit: prefix runs in UTF-8 mode by rotate-then-convert (--utf8-prefix-runs, off)"
+2026-12-07,289c52494,xlit_utf8_prefix_runs_test,QA/xlit_utf8_prefix_runs_test.py,changed,20,7,,xlit: UTF-8 prefix runs with texts S of several characters
+2026-12-07,9428c55dd,xlit_utf8_prefix_runs_test,QA/xlit_utf8_prefix_runs_test.py,changed,17,8,,xlit: UTF-8 prefix runs with P of several characters; on by default
+2026-12-07,34383bd0d,xlit_utf8_deleted_runs_test,QA/xlit_utf8_deleted_runs_test.py,added,91,0,,"xlit: UTF-8 prefix runs that only delete, with the runs deleted read after them"
+2026-12-08,d60a56403,tool_io_test,QA/tool_io_test.py,changed,1,5,,"Clean out obsolete demo tools: ufilter, ucount, ustats, matchprior, wc-pablo"
+2026-12-08,d60a56403,wcount_files_test,QA/wc_files_test.py,changed,5,13,,"Clean out obsolete demo tools: ufilter, ucount, ustats, matchprior, wc-pablo"
+2026-12-09,bad867262,xlit_converted_priority_test,QA/xlit_converted_priority_test.py,added,76,0,,xlit: before contexts on the converted text in groups with rules left to priority (#35)
+2026-12-09,0e8413e0e,xlit_deferred_chains_test,QA/xlit_deferred_chains_test.py,changed,18,12,,"xlit: deferred rules applied in one pass, as ICU applies them"
+2026-12-10,63543e13a,csv_tools_test,QA/csv/csv_tools_test.py,added,167,0,,"QA: csv_tools_test, regression cases of csvcut, csvgrep and csv2json"
+2026-12-10,bebcec93a,csv_tools_test,QA/csv/csv_tools_test.py,changed,3,2,,csv2json: malformed quoted fields as strings of their data
+2026-12-10,9edc763f2,csv_tools_test,QA/csv/csv_tools_test.py,changed,3,3,,csv2json: a final record without a line end
+2026-12-10,fe704e778,csv_tools_test,QA/csv/csv_tools_test.py,changed,3,0,,"csv2json: blank lines, and inputs with no data records"
+2026-12-10,4fc868f1d,test_span_replace,tests/test_span_replace.cpp,added,199,0,,xlit: repair ill-formed UTF-8 by a scan of the text (--repair-by-scan)
+2026-12-10,9fbee2cab,xlit_thai_break_test,QA/xlit_thai_break_test.py,changed,2,2,,"xlit: --input-errors=abort reports the error, exits 4, and keeps UTF-8 mode"
+2026-12-10,d93330476,xlit_input_errors_test,QA/xlit_input_errors_test.py,added,169,0,,"xlit: --report-input-errors, --check-input, and xlit_input_errors_test"
+2026-12-10,c1a90c8a3,xlit_input_errors_test,QA/xlit_input_errors_test.py,changed,1,1,,doc: xlit's handling of ill-formed input folded into the summaries
+2026-12-10,17bea83a3,input_errors_test,QA/input_errors_test.py,added,161,0,,"The input-errors standard in nfd, nfc, nfkd, u8u16, csvcut and csv2json"
+2026-12-12,97a7abc78,thai_break_check,QA/thai_break_check.py,changed,16,91,,QA: no tests with ICU as the reference; --use-ICU dropped from the scripts
+2026-12-12,97a7abc78,xlit_blocking_marks_test,QA/xlit_blocking_marks_test.py,changed,1,1,,QA: no tests with ICU as the reference; --use-ICU dropped from the scripts
+2026-12-12,97a7abc78,xlit_breathing_marks_test,QA/xlit_breathing_marks_test.py,changed,1,1,,QA: no tests with ICU as the reference; --use-ICU dropped from the scripts
+2026-12-12,97a7abc78,xlit_capture_strings_test,QA/xlit_capture_strings_test.py,changed,1,1,,QA: no tests with ICU as the reference; --use-ICU dropped from the scripts
+2026-12-12,97a7abc78,xlit_capture_variants_test,QA/xlit_capture_variants_test.py,changed,1,1,,QA: no tests with ICU as the reference; --use-ICU dropped from the scripts
+2026-12-12,97a7abc78,xlit_class_layer_test,QA/xlit_class_layer_test.py,changed,4,11,,QA: no tests with ICU as the reference; --use-ICU dropped from the scripts
+2026-12-12,97a7abc78,xlit_ct,QA/xlit_combinatorial/xlit_ct.py,changed,6,18,,QA: no tests with ICU as the reference; --use-ICU dropped from the scripts
+2026-12-12,97a7abc78,xlit_context_capture_strings_test,QA/xlit_context_capture_strings_test.py,changed,1,1,,QA: no tests with ICU as the reference; --use-ICU dropped from the scripts
+2026-12-12,97a7abc78,xlit_context_strings_test,QA/xlit_context_strings_test.py,changed,1,1,,QA: no tests with ICU as the reference; --use-ICU dropped from the scripts
+2026-12-12,97a7abc78,xlit_converted_priority_test,QA/xlit_converted_priority_test.py,changed,2,2,,QA: no tests with ICU as the reference; --use-ICU dropped from the scripts
+2026-12-12,97a7abc78,xlit_converted_star_contexts_test,QA/xlit_converted_star_contexts_test.py,changed,1,1,,QA: no tests with ICU as the reference; --use-ICU dropped from the scripts
+2026-12-12,97a7abc78,xlit_converted_strings_while_test,QA/xlit_converted_strings_while_test.py,changed,1,1,,QA: no tests with ICU as the reference; --use-ICU dropped from the scripts
+2026-12-12,97a7abc78,xlit_converted_while_test,QA/xlit_converted_while_test.py,changed,1,1,,QA: no tests with ICU as the reference; --use-ICU dropped from the scripts
+2026-12-12,97a7abc78,xlit_converted_within_test,QA/xlit_converted_within_test.py,changed,1,1,,QA: no tests with ICU as the reference; --use-ICU dropped from the scripts
+2026-12-12,97a7abc78,xlit_deferred_chains_test,QA/xlit_deferred_chains_test.py,changed,1,1,,QA: no tests with ICU as the reference; --use-ICU dropped from the scripts
+2026-12-12,97a7abc78,xlit_divcode_test,QA/xlit_divcode_test.py,changed,10,31,,QA: no tests with ICU as the reference; --use-ICU dropped from the scripts
+2026-12-12,97a7abc78,xlit_entity_test,QA/xlit_entity_test.py,changed,16,48,,QA: no tests with ICU as the reference; --use-ICU dropped from the scripts
+2026-12-12,97a7abc78,xlit_filter_run_end_test,QA/xlit_filter_run_end_test.py,changed,1,1,,QA: no tests with ICU as the reference; --use-ICU dropped from the scripts
+2026-12-12,97a7abc78,xlit_front_letters_test,QA/xlit_front_letters_test.py,changed,1,1,,QA: no tests with ICU as the reference; --use-ICU dropped from the scripts
+2026-12-12,97a7abc78,xlit_fused_captures_test,QA/xlit_fused_captures_test.py,changed,1,1,,QA: no tests with ICU as the reference; --use-ICU dropped from the scripts
+2026-12-12,97a7abc78,xlit_icu_test,QA/xlit_icu_test.py,removed,0,105,,QA: no tests with ICU as the reference; --use-ICU dropped from the scripts
+2026-12-12,97a7abc78,xlit_input_errors_test,QA/xlit_input_errors_test.py,changed,1,4,,QA: no tests with ICU as the reference; --use-ICU dropped from the scripts
+2026-12-12,97a7abc78,xlit_insertion_fold_test,QA/xlit_insertion_fold_test.py,changed,1,1,,QA: no tests with ICU as the reference; --use-ICU dropped from the scripts
+2026-12-12,97a7abc78,xlit_insertion_revisit_test,QA/xlit_insertion_revisit_test.py,changed,1,1,,QA: no tests with ICU as the reference; --use-ICU dropped from the scripts
+2026-12-12,97a7abc78,xlit_leading_runs_test,QA/xlit_leading_runs_test.py,changed,1,1,,QA: no tests with ICU as the reference; --use-ICU dropped from the scripts
+2026-12-12,97a7abc78,xlit_lines_regions_test,QA/xlit_lines_regions_test.py,changed,3,3,,QA: no tests with ICU as the reference; --use-ICU dropped from the scripts
+2026-12-12,97a7abc78,xlit_lookahead_strings_test,QA/xlit_lookahead_strings_test.py,changed,1,1,,QA: no tests with ICU as the reference; --use-ICU dropped from the scripts
+2026-12-12,97a7abc78,xlit_mark_run_lookahead_test,QA/xlit_mark_run_lookahead_test.py,changed,1,1,,QA: no tests with ICU as the reference; --use-ICU dropped from the scripts
+2026-12-12,97a7abc78,xlit_nfd_ordering_test,QA/xlit_nfd_ordering_test.py,changed,1,1,,QA: no tests with ICU as the reference; --use-ICU dropped from the scripts
+2026-12-12,97a7abc78,xlit_partition_final_stride_test,QA/xlit_partition_final_stride_test.py,changed,1,1,,QA: no tests with ICU as the reference; --use-ICU dropped from the scripts
+2026-12-12,97a7abc78,xlit_possessive_lookahead_test,QA/xlit_possessive_lookahead_test.py,changed,1,1,,QA: no tests with ICU as the reference; --use-ICU dropped from the scripts
+2026-12-12,97a7abc78,xlit_prefix_run_contexts_test,QA/xlit_prefix_run_contexts_test.py,changed,1,1,,QA: no tests with ICU as the reference; --use-ICU dropped from the scripts
+2026-12-12,97a7abc78,xlit_prefix_run_exceptions_test,QA/xlit_prefix_run_exceptions_test.py,changed,1,1,,QA: no tests with ICU as the reference; --use-ICU dropped from the scripts
+2026-12-12,97a7abc78,xlit_prefix_run_revisits_test,QA/xlit_prefix_run_revisits_test.py,changed,1,1,,QA: no tests with ICU as the reference; --use-ICU dropped from the scripts
+2026-12-12,97a7abc78,xlit_region_separators_test,QA/xlit_region_separators_test.py,changed,1,1,,QA: no tests with ICU as the reference; --use-ICU dropped from the scripts
+2026-12-12,97a7abc78,xlit_repeated_captures_test,QA/xlit_repeated_captures_test.py,changed,1,1,,QA: no tests with ICU as the reference; --use-ICU dropped from the scripts
+2026-12-12,97a7abc78,xlit_run_contexts_test,QA/xlit_run_contexts_test.py,changed,1,1,,QA: no tests with ICU as the reference; --use-ICU dropped from the scripts
+2026-12-12,97a7abc78,xlit_run_moves_test,QA/xlit_run_moves_test.py,changed,1,1,,QA: no tests with ICU as the reference; --use-ICU dropped from the scripts
+2026-12-12,97a7abc78,xlit_run_strings_test,QA/xlit_run_strings_test.py,changed,1,1,,QA: no tests with ICU as the reference; --use-ICU dropped from the scripts
+2026-12-12,97a7abc78,xlit_sequential_while_test,QA/xlit_sequential_while_test.py,changed,1,1,,QA: no tests with ICU as the reference; --use-ICU dropped from the scripts
+2026-12-12,97a7abc78,xlit_shape_groups_test,QA/xlit_shape_groups_test.py,changed,5,9,,QA: no tests with ICU as the reference; --use-ICU dropped from the scripts
+2026-12-12,97a7abc78,xlit_split_components_test,QA/xlit_split_components_test.py,changed,1,1,,QA: no tests with ICU as the reference; --use-ICU dropped from the scripts
+2026-12-12,97a7abc78,xlit_split_runs_test,QA/xlit_split_runs_test.py,changed,1,1,,QA: no tests with ICU as the reference; --use-ICU dropped from the scripts
+2026-12-12,97a7abc78,xlit_static_apply_test,QA/xlit_static_apply_test.py,changed,1,1,,QA: no tests with ICU as the reference; --use-ICU dropped from the scripts
+2026-12-12,97a7abc78,xlit_static_loop_test,QA/xlit_static_loop_test.py,changed,2,2,,QA: no tests with ICU as the reference; --use-ICU dropped from the scripts
+2026-12-12,97a7abc78,xlit_text_anchors_test,QA/xlit_text_anchors_test.py,changed,1,1,,QA: no tests with ICU as the reference; --use-ICU dropped from the scripts
+2026-12-12,97a7abc78,xlit_thai_break_test,QA/xlit_thai_break_test.py,changed,4,5,,QA: no tests with ICU as the reference; --use-ICU dropped from the scripts
+2026-12-12,97a7abc78,xlit_unobserved_normalization_test,QA/xlit_unobserved_normalization_test.py,changed,1,1,,QA: no tests with ICU as the reference; --use-ICU dropped from the scripts
+2026-12-12,97a7abc78,xlit_walk_runs_test,QA/xlit_walk_runs_test.py,changed,1,1,,QA: no tests with ICU as the reference; --use-ICU dropped from the scripts
+2026-12-12,1e6974d36,xlit_ct,QA/xlit_combinatorial/xlit_ct.py,changed,1,1,,"xlit: the ICU mode removed (--use-ICU, --native-thai-break)"
+2026-12-12,1e6974d36,xlit_icu_lines_test,QA/xlit_icu_lines_test.py,removed,0,89,,"xlit: the ICU mode removed (--use-ICU, --native-thai-break)"
+2026-12-12,1e6974d36,xlit_input_errors_test,QA/xlit_input_errors_test.py,changed,1,3,,"xlit: the ICU mode removed (--use-ICU, --native-thai-break)"
+2026-12-12,92b3d7732,objcache_test,QA/objcache/objcache_test.py,changed,3,3,,"base64 moved to research/tools, no longer installed"
+2026-12-13,e2a95795a,unicode_set,tests/unicode_set.cpp,added,84,0,,UnicodeSet fix for range insertion
+2026-12-13,6ea33caa3,greptest,QA/greptest.xml,changed,137,0,54 cases,Extended greptest cases for recent fixes
+2026-12-13,065a8c2f1,regex_doc_examples,QA/regex_doc_examples.py,added,95,0,,Parabix regular expression documentation and examples
+2026-12-13,3c2204614,recursive_select_test,QA/recursive_select_test.py,changed,13,1,,std::filesystem instead of Boost.Filesystem: no Boost library is linked
+2026-12-13,64ca476c4,test_bytefilterandspread,tests/test_bytefilterandspread.cpp,changed,1,0,,std::memcpy users include <cstring>
+2026-12-14,098a10419,tool_io_test,QA/tool_io_test.py,changed,2,2,,Builds remove left-out tools older than the libraries; tool_io_test skips base64
+2026-12-14,9640de711,xch_test,QA/xch/xch_test.py,changed,8,1,,"xch's UTF-8 path uses kernel::UTF8_CharMapPipeline, as xlit does"
+2026-12-14,65e1363c8,csv_tools_test,QA/csv/csv_tools_test.py,changed,29,29,,"Tools that clash with common commands renamed: wcount, cutcsv, grepcsv; README install routes"
+2026-12-14,65e1363c8,input_errors_test,QA/input_errors_test.py,changed,4,4,,"Tools that clash with common commands renamed: wcount, cutcsv, grepcsv; README install routes"
+2026-12-14,65e1363c8,objcache_test,QA/objcache/objcache_test.py,changed,3,3,,"Tools that clash with common commands renamed: wcount, cutcsv, grepcsv; README install routes"
+2026-12-14,65e1363c8,tool_io_test,QA/tool_io_test.py,changed,5,5,,"Tools that clash with common commands renamed: wcount, cutcsv, grepcsv; README install routes"
+2026-12-14,65e1363c8,wcount_files_test,QA/wcount_files_test.py,renamed,74,0,,"Tools that clash with common commands renamed: wcount, cutcsv, grepcsv; README install routes"
+2026-12-14,ff0d1180d,test_host_cpus,tests/test_host_cpus.cpp,added,165,0,,Thread counts chosen from the processors detected; compile workers started on demand
+2026-12-15,96d2e7e99,grep_output_test,QA/grep_output_test.py,changed,5,0,,ScanBatchKernel: report marks in strides with no line break (icgrep -o)
+2026-12-15,fde49ee89,grep_output_test,QA/grep_output_test.py,changed,4,0,,matchSpanPipeline: spans of overlapping fixed-length matches
+2026-12-15,aee4d9a9d,grep_output_test,QA/grep_output_test.py,changed,8,0,,"matchSpanPipeline: spans of prefix-closed nullable extensions (B[^""]{0,200})"
+2026-12-16,a78e5d173,greptest,QA/greptest.xml,changed,32,1,9 cases,Permutation terms: suffix-disjoint concatenations of character classes
+2026-12-16,f9d652765,grep_output_test,QA/grep_output_test.py,changed,8,0,,Lookahead chains: lookbehinds within fixed segments
+2026-12-16,5a06407b6,grep_output_test,QA/grep_output_test.py,changed,4,0,,matchSpanPipeline: alternatives sharing a star spanned as one chain
+2026-12-16,1fb46bd33,greptest,QA/greptest.xml,changed,57,0,10 cases,ABNF grammars as named regular expressions: stage 2
+2026-12-16,cc959db05,greptest,QA/greptest.xml,changed,17,0,6 cases,Grammar rules: case-insensitive mode folds by the grammar (stage 3)
+2026-12-16,8a340b59d,greptest,QA/greptest.xml,changed,61,0,17 cases,Grammar rules: grammars of octets and of code points (stage 4)
+2026-12-16,6936e2a55,greptest,QA/greptest.xml,changed,41,0,8 cases,"Grammar rules: RFC 4647, 5322 and 9110; imports of prose references (stage 5)"
+2026-12-16,c8b01eb06,greptest,QA/greptest.xml,changed,3,3,0 cases,Grammar rules: documentation; retire the working plan (stage 6)
+2026-12-16,be11959b7,regex_doc_examples,QA/regex_doc_examples.py,changed,25,6,,"Regex doc examples: texts as they are, code points as ⟨U+HHHH⟩"
+2026-12-17,3032b13a6,grep_output_test,QA/grep_output_test.py,changed,5,0,,matchSpanPipeline: partial spans accepted by the mode passes too
+2026-12-17,7fe0a8d30,grep_output_test,QA/grep_output_test.py,changed,10,1,,Unique-prefix spans: the region follows bound the IndexedShiftBack index
+2026-12-17,719e1a0e2,greptest,QA/greptest.xml,changed,1,1,0 cases,Rebrand the default regex syntax as PXRE (Parabix RE)
+2026-12-17,719e1a0e2,regex_doc_examples,QA/regex_doc_examples.py,changed,2,2,,Rebrand the default regex syntax as PXRE (Parabix RE)
+2026-12-18,656698708,greptest,QA/greptest.xml,changed,16,0,5 cases,Bounded repetitions: fix long indexed advances in Ifs; alternations by their first characters
+2026-12-18,2e1bad7ff,greptest,QA/greptest.xml,changed,4,0,4 cases,Bounded repetitions: bound large ones in the positions of their characteristic subexpression
+2026-12-18,479006b1b,grep_output_test,QA/grep_output_test.py,changed,12,0,,Filtered repetitions: exact spans of P R{n} S
+2026-12-18,a57eae3e1,grep_output_test,QA/grep_output_test.py,changed,11,2,,"Filtered repetitions: exact spans of P R{m,n} S"
+2026-12-18,a053aaf8f,grep_output_test,QA/grep_output_test.py,changed,5,0,,Colouring: no byte mode where partial spans could split a character
+2026-12-18,8b499c508,grep_output_test,QA/grep_output_test.py,changed,6,0,,"Filtered repetitions: the starts of the matches of P R{m,n} S"
+2026-12-19,b79ec71ba,grep_output_test,QA/grep_output_test.py,changed,8,0,,"Filtered repetitions: spans and starts of unbounded P R{m,} S"
+2026-12-19,a05d2739b,grep_output_test,QA/grep_output_test.py,changed,6,0,,"Colouring R{m,}: approximate spans past the region limit, never an error"
+2026-12-19,a05d2739b,region_reversal,tests/region_reversal.cpp,changed,5,2,,"Colouring R{m,}: approximate spans past the region limit, never an error"
+2026-12-19,a05d2739b,region_reversal_test,tests/region_reversal_test.py,changed,37,10,,"Colouring R{m,}: approximate spans past the region limit, never an error"
+2026-12-19,87aa6a518,greptest,QA/greptest.xml,changed,21,0,6 cases,--U2: canonical equivalence of clusters with precomposed characters
+2026-12-19,ab2dcbadd,greptest,QA/greptest.xml,changed,21,0,9 cases,Lookaheads of one character followed by a boundary (grapheme mode)
+2026-12-19,9352a588f,greptest,QA/greptest.xml,changed,17,0,8 cases,"Grapheme mode: literals, classes and properties match whole clusters"
+2026-12-19,617467bee,greptest,QA/greptest.xml,changed,20,0,11 cases,Reversal with boundaries; stars of bodies ending in assertions; one-character lookaheads
+2026-12-19,236d6e5c7,greptest,QA/greptest.xml,changed,21,0,7 cases,Grapheme mode: && and -- of classes
+2026-12-19,11d55b8ee,greptest,QA/greptest.xml,changed,55,0,26 cases,"Strings in sets: \q{...}, properties of strings, one set value with xlit"
+2026-12-19,c870e2025,xlit_set_strings_test,QA/xlit_set_strings_test.py,added,71,0,,"xlit: large sets with strings in contexts, set operations, ordering"
+2026-12-20,7352d9ef3,xlit_set_strings_test,QA/xlit_set_strings_test.py,changed,11,4,,Strings in sets: plan folded into re-modes.md §9 and xlit.md; entity plan by value
+2026-12-20,fab980482,greptest,QA/greptest.xml,changed,10,0,3 cases,Pablo BitBlock carries: an If's summary borrowed from a loop read at the selector
+2026-12-20,92c8d28ce,greptest,QA/greptest.xml,changed,15,0,4 cases,Grapheme clusters: rule GB9c (Unicode 18.0)
+2026-12-20,4b10d5511,nested_pipeline_outputs,tests/nested_pipeline_outputs.cpp,added,163,0,,"Nested pipelines: outer-owned outputs, nesting implies internal synchronization"
+2026-12-20,4b10d5511,nested_pipeline_outputs_test,tests/nested_pipeline_outputs_test.py,added,66,0,,"Nested pipelines: outer-owned outputs, nesting implies internal synchronization"
+2026-12-20,10070f319,nested_pipeline_outputs_test,tests/nested_pipeline_outputs_test.py,changed,14,12,,Nested pipelines: variable rates are not data-parallel; bindings in the signature
+2026-12-20,d57825a33,nested_pipeline_outputs_test,tests/nested_pipeline_outputs_test.py,changed,7,0,,-TraceDynamicBuffers: nested pipelines and unmanaged unknown-rate outputs
+2026-12-20,a5310c2a5,nested_pipeline_outputs,tests/nested_pipeline_outputs.cpp,changed,32,5,,"Nested pipelines: the load of cached ones measured (issue #31, problem 5)"
+2026-12-20,a5310c2a5,nested_pipeline_outputs_test,tests/nested_pipeline_outputs_test.py,changed,3,0,,"Nested pipelines: the load of cached ones measured (issue #31, problem 5)"
+2026-12-20,b14e1926e,nested_pipeline_outputs,tests/nested_pipeline_outputs.cpp,changed,71,13,,"CreatePipeline with run-time bindings (issue #31, problem 6)"
+2026-12-20,b14e1926e,nested_pipeline_outputs_test,tests/nested_pipeline_outputs_test.py,changed,9,0,,"CreatePipeline with run-time bindings (issue #31, problem 6)"
+2026-12-20,56aaecc76,nested_pipeline_outputs,tests/nested_pipeline_outputs.cpp,changed,84,9,,xlit --nested-transforms prototype; nested pipeline fixes (issue #31)
+2026-12-20,56aaecc76,nested_pipeline_outputs_test,tests/nested_pipeline_outputs_test.py,changed,20,1,,xlit --nested-transforms prototype; nested pipeline fixes (issue #31)
+2026-12-20,0d570ec9c,xlit_nested_transforms_test,QA/xlit_nested_transforms_test.py,added,89,0,,Thread-local layout on a propagated termination; xlit --nested-transforms checked over the CLDR test data (issue #31)
+2026-12-20,4e0e54bca,xlit_nested_transforms_test,QA/xlit_nested_transforms_test.py,changed,31,20,,"xlit --nested-transforms in UTF-8 mode; lookahead of a nested pipeline's Greedy, Deferred inputs (issue #31)"
+2026-12-20,d33e3c681,xlit_shape_groups_test,QA/xlit_shape_groups_test.py,changed,15,0,,"RE engine: the end of an extended text at the characters, with Unicode indexing of UTF-8"
+2026-12-20,c9d917b16,xlit_hybrid_test,QA/xlit_hybrid_test.py,changed,11,4,,"RE engine: spans and unique-prefix starts of externals in code units, with UTF-8 indexing (am_FONIPA-am)"
+2026-12-20,a74072582,xlit_nested_transforms_test,QA/xlit_nested_transforms_test.py,changed,14,0,,Pipeline signatures: family names after the kernels are declared (nested warm runs)
+2026-12-21,6fbfdaca0,multiplex_auto_test,QA/multiplex_auto_test.py,changed,6,3,,RE modes: lookaheads needing Unicode indexing in pipelines of their own
+2026-12-22,45bbfbe2a,greptest,QA/greptest.xml,changed,41,0,11 cases,RE modes: log2 bounded repetitions of a fixed length by positions modulo N
+2026-12-22,d7f927dff,grep_output_test,QA/grep_output_test.py,changed,12,0,,RE modes: spans of a prefix unique before a bounded suffix
+2026-12-22,1f9d30373,grep_output_test,QA/grep_output_test.py,changed,7,0,,RE modes: ^ as a unique prefix of the starts and of lookaheads
+2026-12-22,1f9d30373,greptest,QA/greptest.xml,changed,23,0,6 cases,RE modes: ^ as a unique prefix of the starts and of lookaheads
+2026-12-22,5d2bc4d4b,grep_output_test,QA/grep_output_test.py,changed,7,0,,RE modes: starts and lookaheads of a prefix unique before a bounded suffix
+2026-12-22,5d2bc4d4b,greptest,QA/greptest.xml,changed,22,0,7 cases,RE modes: starts and lookaheads of a prefix unique before a bounded suffix
+2026-12-22,79a0fb230,grep_output_test,QA/grep_output_test.py,changed,16,0,,RE modes: UTF-8 indexed starts and search and replace
+2026-12-22,eb83c031b,masked_replace,tests/masked_replace.cpp,added,125,0,,RE engine: text masks in byte mode on UTF-8
+2026-12-22,eb83c031b,masked_replace_test,tests/masked_replace_test.py,added,128,0,,RE engine: text masks in byte mode on UTF-8
+2026-12-22,6140513d6,masked_replace_test,tests/masked_replace_test.py,changed,11,7,,xlit: single-rule groups by the engine's search and replace in UTF-8 mode
+2026-12-22,ea6c50fd2,greptest,QA/greptest.xml,changed,13,0,5 cases,RE parser: number nested captures by their opening parentheses
+2026-12-22,a351464a9,replace_test,QA/replace_test.py,changed,71,10,,"RE engine: references in any order, copies, $0; captures on UTF-8; region moves"
+2026-12-22,a351464a9,capture_spans,tests/capture_spans.cpp,changed,40,1,,"RE engine: references in any order, copies, $0; captures on UTF-8; region moves"
+2026-12-22,a351464a9,capture_spans_test,tests/capture_spans_test.py,changed,4,0,,"RE engine: references in any order, copies, $0; captures on UTF-8; region moves"
+2026-12-22,6ab3e6730,replace_test,QA/replace_test.py,changed,39,0,,RE engine: references by rearranging captures as record fields; --capture-replace
+2026-12-22,26c6d9dda,xlit_hybrid_test,QA/xlit_hybrid_test.py,changed,9,2,,"xlit: kept mark a surrogate, not U+FDD1; surrogate escapes in rules"
+2026-12-23,2123e80d6,test_region_rearrangement,tests/test_region_rearrangement.cpp,added,177,0,,"RE engine: rearrange references with RegionRearrangementKernel, in place"
+2026-12-23,269a678cd,xlit_engine_test,QA/xlit_engine_test.py,changed,10,5,,RE engine: rearranged references on UTF-8 bytes with Unicode indexing
+2026-12-23,6e5e098dd,xlit_engine_test,QA/xlit_engine_test.py,changed,13,6,,RE engine: the result in the shape the client creates; rearranging with positions
+2026-12-23,337a90d0c,match_starts_test,tests/match_starts_test.py,changed,39,1,,"RE engine: starts of a leading star C{lb,} E from the starts of E"
+2026-12-23,eb851cc0c,grep_output_test,QA/grep_output_test.py,changed,14,0,,"RE engine: spans of a leading star, the spans of E with the starts of C* E"
+2026-12-23,dc45aa08b,replace_test,QA/replace_test.py,changed,2,1,,"re_preconditions: moved, copied and nested references are supported"
+2026-12-23,dc45aa08b,re_preconditions,tests/re_preconditions.cpp,changed,5,3,,"re_preconditions: moved, copied and nested references are supported"
+2026-12-23,da430e724,multiplexed_engine,tests/multiplexed_engine.cpp,changed,17,8,,multiplexed_engine: compare the results over the position after the text
+2026-12-23,1bb16d46c,state_scan,tests/state_scan.cpp,added,90,0,,"kernel.streamutils: finite-state scan kernels (BlockPrefixMaps, BlockEntryScan)"
+2026-12-23,1bb16d46c,state_scan_test,tests/state_scan_test.py,added,53,0,,"kernel.streamutils: finite-state scan kernels (BlockPrefixMaps, BlockEntryScan)"
+2026-12-24,db31b948c,test_reversed_stash,tests/test_reversed_stash.cpp,added,127,0,,"ReversedStashSource: the bit streams of a stash in memory, read in reverse order"
+2026-12-24,7393a9c2a,filter_spread_merge,tests/filter_spread_merge.cpp,added,122,0,,idisa: AVX-512 simd_pext and simd_pdep by vector instructions
+2026-12-24,7393a9c2a,filter_spread_merge_test,tests/filter_spread_merge_test.py,added,93,0,,idisa: AVX-512 simd_pext and simd_pdep by vector instructions
+2026-12-24,a841b7293,reversed_lookahead_test,QA/reversed_lookahead_test.py,changed,103,22,,Reversed lookaheads: reverse only the windows where they are tested
+2026-12-24,a841b7293,re_relax_lookaheads,tests/re_relax_lookaheads.cpp,added,132,0,,Reversed lookaheads: reverse only the windows where they are tested
+2026-12-24,5df9f1be5,greptest,QA/greptest.xml,changed,38,0,27 cases,RE compiler: fix log2 bounded repetitions with marks at the next character
+2026-12-24,7b618badf,partition_lag,tests/partition_lag.cpp,added,132,0,,pipeline: make a kernel that can fall behind its partition's root a root itself
+2026-12-24,7b618badf,partition_lag_test,tests/partition_lag_test.py,added,59,0,,pipeline: make a kernel that can fall behind its partition's root a root itself
+2026-12-24,033e6dfc1,reversed_lookahead_test,QA/reversed_lookahead_test.py,changed,20,15,,Reversed lookaheads: --reversal-filter=regions
+2026-12-24,94297ae48,reversed_lookahead_test,QA/reversed_lookahead_test.py,changed,57,7,,icgrep: whole-text reversal for lookaheads (--reversal=whole)
+2026-12-24,94297ae48,test_reversed_stash,tests/test_reversed_stash.cpp,changed,55,0,,icgrep: whole-text reversal for lookaheads (--reversal=whole)
+2026-12-24,78b45bc41,reversed_lookahead_test,QA/reversed_lookahead_test.py,changed,16,7,,Whole-text reversal: stash only the text that --reversal-filter selects
+2026-12-24,0a0c067d1,grep_output_test,QA/grep_output_test.py,changed,5,6,,"Whole-text reversal: nested lookaheads, grepcsv, and R{m,} without reversal"
+2026-12-24,0a0c067d1,reversed_lookahead_test,QA/reversed_lookahead_test.py,changed,28,0,,"Whole-text reversal: nested lookaheads, grepcsv, and R{m,} without reversal"
+2026-12-24,fe451602c,replace_test,QA/replace_test.py,changed,9,2,,Search and replace: capture walks back without reversal
+2026-12-24,fe451602c,re_preconditions,tests/re_preconditions.cpp,changed,1,1,,Search and replace: capture walks back without reversal
+2026-12-24,fe451602c,re_replacement,tests/re_replacement.cpp,changed,8,10,,Search and replace: capture walks back without reversal
+2026-12-24,6db7ab768,replace_test,QA/replace_test.py,changed,4,2,,Search and replace: order of the pieces of adjacent matches after a rotation
+2026-12-24,e98bd3f22,nested_pipeline_outputs_test,tests/nested_pipeline_outputs_test.py,changed,8,0,,pipeline: item counts of a data-parallel nested pipeline before its lock is released
+2026-12-24,58e932fba,reversed_lookahead_test,QA/reversed_lookahead_test.py,changed,35,7,,"icgrep: --reversal=auto, region reversal first, then whole-text reversal"
+2026-12-24,a2700650c,test_bit_movement,tests/test_bit_movement.cpp,changed,28,0,,IndexedShiftBack: discard a marker at the first index position
+2026-12-24,e2330e79c,filter_spread_merge_test,tests/filter_spread_merge_test.py,changed,10,2,,FilterByMask of bit streams: skip strides whose mask is empty
+2026-12-24,e8687e21f,normalization_test,QA/normalization_test.py,changed,44,0,,nfc: flush the focused stream by default (-focus-flush-MiB=1)
+2026-12-24,5a5a7b9ce,filter_spread_merge_test,tests/filter_spread_merge_test.py,changed,5,5,,IndexedShiftBack: clear the output after the final index position
+2026-12-24,5a5a7b9ce,test_bit_movement,tests/test_bit_movement.cpp,changed,24,0,,IndexedShiftBack: clear the output after the final index position
+2026-12-24,2da8d4b6b,normalization_test,QA/normalization_test.py,changed,5,3,,xlit: flush the focused stream by default for Any-NFC

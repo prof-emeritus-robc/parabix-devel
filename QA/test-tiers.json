@@ -7227,6 +7227,7 @@
    "reversed_lookahead--re-multiplex=force:x(?=[a-z ]*(?:a*b)*cd):rejected2"
   ]
  },
+ "extended_cases": 7877,
  "share": 0.9,
  "tests": [
   "abc_test",

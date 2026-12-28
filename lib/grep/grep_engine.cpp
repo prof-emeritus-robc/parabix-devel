@@ -273,12 +273,24 @@ bool GrepEngine::matchesToEOLrequired () {
     // Moving matches is required for UnicodeLines mode, because matches
     // may be on the CR of a CRLF.
     if (mGrepRecordBreak == GrepRecordBreakKind::Unicode) return true;
+    // The marks may be anywhere in the matched lines, for an anchored RE too.
+    if (mMarksAnywhereInLine) return (mEngineKind == EngineKind::EmitMatches) || (mMaxCount != 1) || mInvertMatches;
     // If all REs are anchored to EOL already, then we can avoid moving them.
     if (mPreparedRE.endAnchored() && (mPreparedRE.grepOffset() > 0)) return false;
     //
     // Not all REs are anchored.   We can avoid moving matches, if we are
     // in MatchOnly mode (or CountOnly with MaxCount = 1) and no invert match inversion.
     return (mEngineKind == EngineKind::EmitMatches) || (mMaxCount != 1) || mInvertMatches;
+}
+
+bool GrepEngine::needsOnlyMatchedLines() const {
+    // The lines written, without the matches in them.
+    if (mEngineKind == EngineKind::EmitMatches) {
+        return !mReplacement && !mColoring && (!mOnlyMatching || mOnlyMatchingSilent);
+    }
+    // (With an error of UTF-8 ending the text, the matches that end before it count.)
+    return ((mEngineKind == EngineKind::QuietMode) || (mEngineKind == EngineKind::MatchOnly) ||
+            (mEngineKind == EngineKind::CountOnly)) && (codegen::UTF8Errors != codegen::UTF8ErrorMode::Abort);
 }
 
 void GrepEngine::initRE(re::RE * re) {
@@ -400,7 +412,11 @@ void GrepEngine::grepPrologue(kernel::PipelineBuilder & P, StreamSet * ByteStrea
 StreamSet * GrepEngine::initialMatches(RE_PipelineBuilder & RE_PB, StreamSet * InputStream) {
     kernel::PipelineBuilder & P = RE_PB.getPipelineBuilder();
     StreamSet * Matches = P.CreateStreamSet();
-    RE_PB.matchSearchPipeline(mPreparedRE, Matches);
+    if (needsOnlyMatchedLines()) {
+        mMarksAnywhereInLine = RE_PB.matchRegionsPipeline(mPreparedRE, Matches);
+    } else {
+        RE_PB.matchSearchPipeline(mPreparedRE, Matches);
+    }
     if (LLVM_UNLIKELY(codegen::EnableIllustrator)) {
         P.captureBitstream("initial matches", Matches);
     }
@@ -1096,7 +1112,8 @@ void EmitMatchesEngine::grepPipeline(kernel::PipelineBuilder & P, StreamSet * By
             P.captureBitstream("Matches", Matches);
         }
     } else {
-        RE_PB.matchSearchPipeline(mPreparedRE, Matches);
+        assert (needsOnlyMatchedLines());
+        mMarksAnywhereInLine = RE_PB.matchRegionsPipeline(mPreparedRE, Matches);
         if (LLVM_UNLIKELY(codegen::EnableIllustrator)) {
             P.captureBitstream("Matches", Matches);
         }

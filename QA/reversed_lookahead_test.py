@@ -11,7 +11,10 @@
 #  match with these lookaheads relaxed, or the windows from the positions where
 #  they are tested), and with --reversal=whole (the whole text, in passes before
 #  the search, with no limit of length), which must agree; --reversal=auto, the
-#  default, is region reversal, and whole-text reversal where a region is too long.
+#  default, is region reversal, and whole-text reversal where a region is too long.  The
+#  lines counted (-c) or selected (-n, -v, -m, -C), and the files listed (-l, -L),
+#  are also compared, each line in a file of its own: without colors, they are
+#  found without reversing the lookaheads back.
 #
 #  A failure is also written in full (the commands, and all of their output) to a
 #  file of its own, <build>/test-failures/reversed_lookahead_test-<time>-<pid>.log,
@@ -114,6 +117,29 @@ PATTERNS = [
     "(?=(?:^a|b)(?:a*b)*c)[a-x]",
     # a bounded repetition of the lookahead's prefix
     "(?:ab){2}(?=(?:a*b)*c)",
+]
+
+# More patterns for the selection of lines (written, or by -c or -l), where the
+# lookaheads are not reversed back into the text (see planRegionMatches): what
+# follows a lookahead, matched forward, or backward if it has others, and
+# alternatives with the same lookahead, with different ones and with none.
+LINE_PATTERNS = [
+    "x(?=(?:a*b)*c)[ab]*b",
+    "x(?=(?:a*b)*c)[ab]*$",
+    "x(?=(?:a*b)*c)(?<=ax)[ab]",
+    "x(?!(?:a*b)*c)[ad]",
+    "(x(?=(?:a*b)*c)[ab]*)",
+    r"x\b(?!(?:a*b)*c)",
+    "^(?!(?:a*b)*c)",
+    "[a-c](?=(?:[abc ]*b)*c)[abc ]*a(?=(?:[abc ]*c)*b)",
+    "[a-c](?=(?:[abc ]*b)*c)[abc ]*a(?!(?:[abc ]*c)*b)",
+    "x(?=(?:a*b)*c)|a(?=(?:a*b)*c)|bar",
+    "x(?!(?:a*b)*c)|b(?=(?:b*a)*x)|dd",
+    "x(?=(?:a*b)*c)a|x(?=(?:a*b)*c)b",
+    "x(?=(?:a*b)*c)|x(?!(?:a*b)*c)a",
+    # nested repetitions, within the lookahead and after it
+    "x(?=(?:(?:a*b)+c)+[ab])",
+    "x(?=(?:a*b)*c)(?:(?:a+b?)+c)+",
 ]
 
 # Cases with regions longer than the limit, but windows within it (or, with
@@ -226,6 +252,90 @@ def case_id(case):
     return testcase.case_id(DRIVER, options(f) + flags + [p], name)
 
 
+def test_line_selection(icgrep, log, tmp, texts, cases):
+    # The lines with a match, with no reversal back: each line on its own, in a
+    # file, with and without its line break, and followed by another line.
+    lines = [l for l in texts["random"].split("\n")[:100] if l] + ["x", "ax", "xc", "xabbc", "xaab", "abx", "xb", "éxc"]
+    folder = os.path.join(tmp, "lines")
+    os.mkdir(folder)
+    files = []
+    for i, l in enumerate(lines):
+        for k, t in enumerate((l + "\n", l, l + "\n" + lines[i - 1])):
+            files.append((os.path.join(folder, "%d-%d" % (i, k)), t.rstrip("\n").split("\n")))
+            with open(files[-1][0], "w", encoding="utf-8", newline="") as f:
+                f.write(t)
+    runs = []       # (case id, label, arguments, expected lines of output or part of the error message)
+    names = [f for f, _ in files]
+
+    def written(rx, invert=False, limit=None, context=False):
+        out = []
+        for f, ls in files:
+            found = [n for n, l in enumerate(ls) if (l or len(ls) > 1) and bool(rx.search(l)) != invert][:limit]
+            for n, l in enumerate(ls):
+                if n in found:
+                    out.append("%s:%d:%s" % (f, n + 1, l))
+                elif context and (n - 1 in found or n + 1 in found):
+                    out.append("%s-%d-%s" % (f, n + 1, l))
+        return out
+
+    for i, p in enumerate(PATTERNS + EDGE_PATTERNS + LINE_PATTERNS):
+        p, python = p if isinstance(p, tuple) else (p, p)
+        rx = re.compile(python)
+        counts = [(f, sum(1 for l in ls if rx.search(l)), len(ls)) for f, ls in files]
+        # (Each with one of the filters, and some of the outputs, but all of them for the
+        # patterns for this.)
+        for k, (args, want) in enumerate(((["-c"], ["%s:%d" % (f, n) for f, n, _ in counts]),
+                                          (["-c", "-v"], ["%s:%d" % (f, k - n) for f, n, k in counts]),
+                                          (["-l"], [f for f, n, _ in counts if n > 0]),
+                                          (["-L"], [f for f, n, _ in counts if n == 0]),
+                                          (["-n"], written(rx)),
+                                          (["-n", "-v"], written(rx, invert=True)),
+                                          (["-n", "-m1"], written(rx, limit=1)),
+                                          (["-n", "-C1"], written(rx, context=True)),
+                                          # (With colors, the matches are needed: the lookaheads
+                                          # are reversed back.)
+                                          (["-n", "--colors=always"], written(rx)))):
+            line_pattern = i >= len(PATTERNS + EDGE_PATTERNS)
+            if not line_pattern and k not in (0, (1, 2, 3, 5, 6, 7)[i % 6], 8 if i % 2 == 0 else 0):
+                continue
+            for f in FILTERS if line_pattern and k == 0 else (FILTERS[(i + k) % 3],):
+                flags = options(f) + args + [p]
+                runs.append((testcase.case_id(DRIVER, flags, "line files"), p, flags + names, want))
+    # The texts above, those with regions longer than the limit among them: the
+    # windows are no longer than for the lines written.
+    for p, python, name, flags, f, message in cases:
+        if name == "random" or f in WHOLE:
+            continue
+        end = "\0" if "-z" in flags else "\n"
+        rx = re.compile(python)
+        ls = texts[name].split(end)
+        if ls[-1] == "":
+            ls.pop()
+        count = sum(1 for l in ls if rx.search(l))
+        flags = options(f) + flags + ["-c", p]
+        runs.append((testcase.case_id(DRIVER, flags, name), p + " in " + name, flags + [os.path.join(tmp, name)],
+                     message or [str(count)]))
+    # (A pattern may be in two of the lists.)
+    runs = [r for r in {r[0]: r for r in runs}.values() if testcase.selected(r[0])]
+    def colors(args):
+        return [] if "--colors=always" in args else ["--colors=never"]
+
+    with ThreadPoolExecutor(max_workers=3) as pool:
+        done = list(pool.map(lambda r: testcase.run(r[0], [icgrep] + colors(r[2]) + r[2], capture_output=True), runs))
+    for (_, p, args, want), run in zip(runs, done):
+        label = "%s (%s)" % (p, " ".join(a for a in args if a.startswith("-")))
+        stderr = run.stderr.decode("utf-8", "replace")
+        if isinstance(want, str):
+            if run.returncode in (0, 1) or want not in stderr:
+                log.fail("FAIL %s: expected an error with %r, got exit %d" % (label, want, run.returncode), [run])
+            continue
+        # (Without the colors, and the separators of the groups of context lines.)
+        got = re.sub("\x1b\\[[0-9;]*[mK]", "", run.stdout.decode("utf-8", "replace")).split("\n")[:-1]
+        got = [l for l in got if l != "--"]
+        if run.returncode not in (0, 1) or sorted(got) != sorted(want):
+            log.fail("FAIL %s: exit %d, not the lines expected: %s" % (label, run.returncode, stderr[:300]), [run], "\n".join(want))
+
+
 def run_tests(icgrep, log):
     texts = {"random": random_text()}
     # (Without the final line break, and as records of -z.)
@@ -270,6 +380,7 @@ def run_tests(icgrep, log):
             if (i + k) % 3 == 0 or i == len(EDGE_TEXTS) - 1:
                 p, python = p if isinstance(p, tuple) else (p, p)
                 cases.append((p, python, "edge%d" % i, [], WHOLE[(i + k) // 3 % 3], None))
+    all_cases = cases
     cases = [c for c in cases if testcase.selected(case_id(c))]
     with tempfile.TemporaryDirectory() as tmp:
         for name, t in texts.items():
@@ -301,6 +412,7 @@ def run_tests(icgrep, log):
             if run.returncode not in (0, 1) or got != want:
                 log.fail("FAIL %s: exit %d, %d lines, expected %d\n%s"
                          % (label, run.returncode, got.count(end), want.count(end), stderr[:300]), [run], want)
+        test_line_selection(icgrep, log, tmp, texts, all_cases)
         # Files searched in several threads, found by a recursive search (whose
         # own pipelines are compiled before those of the RE), and read from a
         # pipe, for the output modes: as with region reversal.

@@ -601,7 +601,7 @@ void ScanBatchKernel::generateMultiBlockLogic(KernelBuilder & b, Value * const n
 
     b.SetInsertPoint(nextInBatch2);
     batchFileNum = b.getScalarField("batchFileNum");
-    // pendingLimit = b.getScalarField("pendingFileLimit");
+    pendingLimit = b.getScalarField("pendingFileLimit");
     if (mLineNumbering) {
         Value * strideOffsetPos = b.CreateSub(pendingLimit, stridePos);
         Value * offsetIdx = b.CreateUDiv(strideOffsetPos, sw.WIDTH);

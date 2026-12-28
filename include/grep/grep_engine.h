@@ -135,6 +135,9 @@ public:
 
 protected:
     bool matchesToEOLrequired();
+    // Whether the results depend only on which lines have a match (-c, -l, -L, -q,
+    // and the lines written, unless colored or by -o).
+    bool needsOnlyMatchedLines() const;
     // Initial grep set-up.
     // Implement any required checking/processing of null characters, determine the
     // basis streams, line break stream and the U8 index stream (if required).
@@ -207,6 +210,7 @@ protected:
     GrepBatchFunctionType mBatchMethod;
     std::unique_ptr<ReversalStages> mReversalStages;    // null: region reversal, or none
     bool mReadsReversalResults = false;                 // in the pipeline being built
+    bool mMarksAnywhereInLine = false;  // (see RE_PipelineBuilder::matchRegionsPipeline)
     bool mRegionFirst = false;      // region reversal, with whole-text reversal if a region is too long
     std::atomic<bool> mWholeTextNeeded{false};          // (one was)
     StashFunctionType mStashMethod = nullptr;

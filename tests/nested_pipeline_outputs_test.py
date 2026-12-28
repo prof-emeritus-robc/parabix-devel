@@ -34,6 +34,10 @@
 #     outer pipeline runs the nested pipeline data-parallel, and let the next thread in before
 #     it had written the item counts from which that thread starts (-segment-size=1 made it
 #     frequent; each case is run several times).
+#   - a part of the output was zeros: when the last nested kernel ended, the clearing of its
+#     unwritten output rounded the end of the range up from an offset in the circular buffer, whose
+#     capacity is no multiple of the alignment (the expansion, 7 blocks), and so zeroed items not
+#     yet read.  With one thread this depends only on the length of the input and the block width.
 #
 # usage: nested_pipeline_outputs_test.py <path to nested_pipeline_outputs> [-v]
 
@@ -48,6 +52,10 @@ import testcase
 
 VARIANTS = [[], ["-fixed"], ["-bounded"], ["-bounded", "-managed=false"], ["-managed=false"], ["-sync=false"]]
 
+# Lengths at which the clearing of the unwritten output reached unread items, one for each block
+# width (the last, for 512-bit blocks, is run at the default width).
+CLEARING_SIZES = {"-BlockSize=128": 1103, "-BlockSize=256": 945, "": 2905}
+
 # Why a case is in the core tier whatever it covers (QA/testcase.py).
 def pin_of(flags, size):
     if "-stage-extra=2" in flags and "-segment-size=1" in flags:
@@ -55,7 +63,9 @@ def pin_of(flags, size):
     if "-trace-expansions" in flags:
         return "kernels loaded from the object cache"
     if flags == ["-wide=3", "-ahead=70", "-thread-num=1", "-segment-size=1", "-BlockSize=256"] and size == 4097:
-        return "output cleared past the space reserved (d79e1fcf): the only case that found it"
+        return "output cleared past the space reserved (d79e1fcf): the only case of the grid that found it"
+    if size in CLEARING_SIZES.values():
+        return "output cleared past the space reserved (d79e1fcf)"
     return None
 
 def main():
@@ -123,6 +133,9 @@ def main():
                 for t in [["-thread-num=1", "-segment-size=1"], ["-thread-num=2"]]:
                     for block in ["-BlockSize=128", "-BlockSize=256"]:
                         cases.append((k, v + t + [block], size))
+    for block, size in CLEARING_SIZES.items():
+        cases.append((7, ["-runtime", "-fixed", "-stages=1", "-stage-kernels=1", "-stage-extra=1",
+                          "-segment-size=1", "-thread-num=1"] + ([block] if block else []), size))
     failures = 0
     with tempfile.TemporaryDirectory() as tmp:
         paths = {}

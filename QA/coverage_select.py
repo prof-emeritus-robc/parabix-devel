@@ -57,7 +57,9 @@ PINNED_TESTS = {
     # A fault found: captures at the end of a filtered run (issue #51)
     'xlit_filter_run_end_test',
     # The outputs of the CSV tools for small inputs: quotes, line ends, the end of the input
-    'csv2json_test', 'csv_tools_test'}
+    'csv2json_test', 'csv_tools_test',
+    # Minimal cases of fixed bugs (QA/minimal; those of minimal_test have pins)
+    'minimal_kernels', 'minimal_unicode_set'}
 
 # Whole tests to be in the extended tier whatever they cover
 EXTENDED_TESTS = {
@@ -170,6 +172,7 @@ def main():
             if WHOLE_TEST not in drivers:
                 tiers['tests'] = before['tests']
             tiers['cases'] = {**{d: c for d, c in before['cases'].items() if d not in drivers}, **extended}
+        tiers['extended_cases'] = sum(len(c) for c in tiers['cases'].values())    # for the summary of ctest
         with open(testcase.TIERS, 'w', encoding='utf-8') as f:
             json.dump(tiers, f, indent=1, sort_keys=True)
             f.write('\n')

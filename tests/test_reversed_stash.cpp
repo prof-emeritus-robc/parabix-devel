@@ -21,6 +21,7 @@
 #include <kernel/pipeline/program_builder.h>
 #include <kernel/streamutils/reversed_stash.h>
 #include <toolchain/toolchain.h>
+#include <llvm/Support/CommandLine.h>
 #include <llvm/Support/raw_ostream.h>
 #include <cstring>
 #include <random>
@@ -33,6 +34,9 @@ typedef void (*ReversalFunction)(StreamSetPtr &, const uint8_t * stash, size_t p
 typedef void (*StashFunction)(StreamSetPtr &, const uint8_t * text, size_t length);
 
 static size_t BW;
+
+static codegen::OptionCategory testOptions("test_reversed_stash Options", "test_reversed_stash options.");
+static cl::opt<bool> Quick("quick", cl::desc("Short stashes of 1 and 8 streams only (QA/minimal)"), cl::init(false), cl::cat(testOptions));
 
 static ReversalFunction reversalPipeline(CPUDriver & driver, unsigned streams, StashOrder order) {
     auto P = CreatePipeline(driver, Output<streamset_t>("result", streams, 1, ReturnedBuffer(1)),
@@ -154,14 +158,16 @@ static bool checkSinks(StashSinkFunction stash, ReversalSinkFunction reverse, Re
 }
 
 int main(int argc, char * argv[]) {
-    codegen::ParseCommandLineOptions(argc, argv, {});
+    codegen::ParseCommandLineOptions(argc, argv, {&testOptions, codegen::codegen_flags()});
     CPUDriver driver("test_reversed_stash");
     BW = driver.getMainBuilder()->getBitBlockWidth();
     std::mt19937_64 rng(20261224);
-    const std::vector<size_t> lengths{0, 1, BW - 1, BW, BW + 1, 2 * BW - 1, 3 * BW, 40 * BW + 17, 300000, 1 << 20, (1 << 20) + 1};
+    const std::vector<size_t> lengths = Quick ? std::vector<size_t>{0, 1, BW, BW + 1, 40 * BW + 17}
+        : std::vector<size_t>{0, 1, BW - 1, BW, BW + 1, 2 * BW - 1, 3 * BW, 40 * BW + 17, 300000, 1 << 20, (1 << 20) + 1};
+    const std::vector<unsigned> streams = Quick ? std::vector<unsigned>{1, 8} : std::vector<unsigned>{1, 3, 8, 21};
     bool ok = true;
     for (const StashOrder order : {StashOrder::Text, StashOrder::Reversed}) {
-        for (const unsigned k : {1, 3, 8, 21}) {
+        for (const unsigned k : streams) {
             const auto f = reversalPipeline(driver, k, order);
             for (const size_t N : lengths) ok = checkReversal(f, k, order, N, rng) && ok;
         }

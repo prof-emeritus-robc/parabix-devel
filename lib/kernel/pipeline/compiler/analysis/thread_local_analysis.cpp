@@ -1284,8 +1284,10 @@ void PipelineAnalysis::updateInterPartitionThreadLocalBuffers() {
         for (const auto input : make_iterator_range(out_edges(streamSet, mBufferGraph))) {
             const auto consumer = target(input, mBufferGraph);
             // A consumer with a LookBehind reads items of the prior segment, which another
-            // thread may have produced; a thread-local buffer would not hold them.
-            if (partId != KernelPartitionId[consumer] || mBufferGraph[input].LookBehind != 0) {
+            // thread may have produced; a thread-local buffer would not hold them.  Neither would it
+            // hold those that a consumer with a Deferred input has held back.
+            const BufferPort & ip = mBufferGraph[input];
+            if (partId != KernelPartitionId[consumer] || ip.LookBehind != 0 || ip.isDeferred()) {
                 bn.Locality = BufferLocality::GloballyShared;
                 break;
             }

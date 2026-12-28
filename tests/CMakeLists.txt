@@ -27,7 +27,7 @@ endfunction(parabix_add_kernel_test)
 ###   Test Targets   ###
 parabix_add_kernel_test(meta_tests kernel.streamutils)
 parabix_add_kernel_test(test_scan kernel.basis kernel.scan kernel.unicode kernel.util)
-parabix_add_kernel_test(test_data_rearrangement kernel.scan)
+parabix_add_kernel_test(test_data_rearrangement kernel.scan kernel.basis kernel.unicode)
 parabix_add_kernel_test(test_region_rearrangement kernel.scan)
 parabix_add_kernel_test(test_span_replace kernel.scan kernel.basis)
 # (Run with -VerifyIR: the bug it covers gave invalid IR, which crashed only sometimes.)

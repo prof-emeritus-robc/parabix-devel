@@ -97,6 +97,9 @@ CASES = [
     ('cut outer spaces, columns reordered', 'cutcsv', ['--columns=3,1'], {'s.csv': OUTER_SPACES},
      'c,a\n"q","x, y"\n"  in  ",1\n"b"z,2\nx,3\n'),
     ('cut --standardize=0 keeps outer spaces', 'cutcsv', ['--standardize=0'], {'s.csv': OUTER_SPACES}, OUTER_SPACES),
+    #  (more than a stride of the kernel that rearranges the fields: a record goes on into the next)
+    ('cut --standardize=0, records over a stride', 'cutcsv', ['--standardize=0', '--columns=1'],
+     {'r.csv': 'abcdefghij,x\n' * 1500}, 'abcdefghij\n' * 1500),
     ("cut outer spaces, -q'", 'cutcsv', ['-q', "'"], {'s.csv': OUTER_SPACES.replace('"', "'")}, OUTER_SPACES_STD),
     ('cut outer spaces, CRLF', 'cutcsv', [], {'s.csv': crlf(OUTER_SPACES)}, OUTER_SPACES_STD),
     ('cut outer spaces, --tabs', 'cutcsv', ['--tabs'], {'s.tsv': 'a\tb\n "t" \t1\n'}, 'a,b\n"t",1\n'),

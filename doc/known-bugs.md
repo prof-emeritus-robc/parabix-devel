@@ -181,13 +181,3 @@ An entry is removed when its bug is fixed; the fixing commit says so.
 
   *Last confirmed:* 2026-12-11 with build23's xlit (`ca25af0e0`, with the cap
   at K = 0 and K = 4).
-
-- **`cutcsv --standardize=0` writes stray bytes in some fields** of inputs of
-  more than about 4 KB: the output has the right length, but part of a field is
-  replaced by NULs or bytes that look like those of the heap, as if
-  `DataRearrangementKernel` read a data buffer after its release. The default,
-  `--standardize`, takes another path and is not affected. Reproduction:
-  `yes abcdefghij,x | head -350 > c.csv; cutcsv --columns=1 --standardize=0
-  c.csv | sort -u` should give one line. It depends on the block and segment
-  sizes. *Last confirmed:* 2026-12-28, master `78b817e9a`, LLVM 18, AVX-512 and
-  `-BlockSize=128`.

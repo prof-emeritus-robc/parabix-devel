@@ -41,10 +41,23 @@ namespace ldml {
 namespace {
 
 //  Where a character edge may be matched: anywhere, within a run of a global
-//  filter (an item of the text to replace, which ends with the run), or only
-//  outside the filter (a set of an after context with FilterRunOutsideMark).
-//  Edges within the run and outside it never match the same character.
-enum class Place {Any, Within, Outside};
+//  filter (an item of the text to replace, which ends with the run, or a set of
+//  an after context with marksFilterRunInside, or of the filter's characters
+//  only), only outside the filter (a set
+//  of an after context with FilterRunOutsideMark), or also at the end of a run
+//  whatever the character there (End, a set with marksFilterRunEnd).
+enum class Place {Any, Within, Outside, End};
+
+//  May two character edges match the same character?  Edges within the run and
+//  outside it do not; at the end of a run, one with the mark does with any that
+//  is matched outside the filter, which sees the character there.
+inline bool meet(const UCD::UnicodeSet & a, Place pa, const UCD::UnicodeSet & b, Place pb) {
+    if ((pa == Place::Within && pb == Place::Outside) || (pa == Place::Outside && pb == Place::Within)) return false;
+    if (pa == Place::End && pb != Place::Within && !b.empty()) return true;
+    if (pb == Place::End && pa != Place::Within && !a.empty()) return true;
+    if ((pa == Place::End && isFilterRunEnd(a)) || (pb == Place::End && isFilterRunEnd(b))) return false;
+    return a.intersects(b);
+}
 
 //  The automata are allocated in arenas (nfa_arena.h): those of the rules in
 //  the arena of the analysis, until it ends; those built to test a pair of
@@ -163,9 +176,7 @@ bool compatible(const NFA & a, const NFA & b, NFAArena & scratch) {
             for (const NFA::Edge & ea : a.out[qa]) {
                 if (ea.kind != NFA::Kind::Chars) continue;
                 for (const NFA::Edge & eb : b.out[qb]) {
-                    const bool apart = (ea.place == Place::Within && eb.place == Place::Outside)
-                                       || (ea.place == Place::Outside && eb.place == Place::Within);
-                    if (eb.kind == NFA::Kind::Chars && !apart && ea.chars->intersects(*eb.chars)) {
+                    if (eb.kind == NFA::Kind::Chars && meet(*ea.chars, ea.place, *eb.chars, eb.place)) {
                         visit(State{ea.to, eb.to, false});
                     }
                 }
@@ -184,6 +195,9 @@ class NFABuilder {
 public:
     NFABuilder(CharSetAnalysis & sets, NFAArena & arena, std::deque<UCD::UnicodeSet> & store)
     : mSets(sets), mArena(arena), mStore(store) {}
+    // (The characters that may be outside the filter: see setFilter.)
+    UCD::UnicodeSet outside{0, UCD::UNICODE_MAX};
+    bool filtered = false;
     // An automaton for the pattern in the forward direction (nullptr: empty);
     // with key, of a text to replace (its edges within a run).
     NFA build(const RE * re, Side side, bool key = false) {
@@ -216,7 +230,10 @@ constexpr int MaxExpandedRepetitions = 16;
 void NFABuilder::build(NFA & n, const RE * re, unsigned from, unsigned to, Side side) {
     if (CharSetAnalysis::isSetExpression(re)) {
         UCD::UnicodeSet chars = mSets.setOf(re);
-        const Place place = mKey ? Place::Within : marksFilterRunOutside(chars) ? Place::Outside : Place::Any;
+        const Place place = (mKey || marksFilterRunInside(chars)) ? Place::Within
+                            : marksFilterRunOutside(chars) ? Place::Outside
+                            : marksFilterRunEnd(chars) ? Place::End
+                            : (side == Side::After && filtered && !chars.intersects(outside)) ? Place::Within : Place::Any;
         //  (The mark, not a character of the text, as the edge records it.)
         if (place == Place::Outside) chars = chars - UCD::UnicodeSet(FilterRunOutsideMark);
         mStore.push_back(std::move(chars));
@@ -289,9 +306,8 @@ struct ChainItem {
 
 //  May a character be matched by both items (as compatible matches the edges)?
 bool meet(const ChainItem & a, const ChainItem & b) {
-    if ((a.place == Place::Within && b.place == Place::Outside) || (a.place == Place::Outside && b.place == Place::Within)) return false;
-    if (a.single != NoCodepoint && b.single != NoCodepoint) return a.single == b.single;
-    return a.chars->intersects(*b.chars);
+    if (a.single != NoCodepoint && b.single != NoCodepoint && a.single != b.single && a.place != Place::End && b.place != Place::End) return false;
+    return meet(*a.chars, a.place, *b.chars, b.place);
 }
 
 //  Does the automaton match a single sequence of characters with no
@@ -549,6 +565,11 @@ RuleOverlapAnalysis::RuleOverlapAnalysis() : mImpl(new Impl()) {}
 
 RuleOverlapAnalysis::~RuleOverlapAnalysis() = default;
 
+void RuleOverlapAnalysis::setFilter(const UCD::UnicodeSet & filter) {
+    mImpl->builder.outside = ~filter - UCD::UnicodeSet(0xFDD0, 0xFDEF);
+    mImpl->builder.filtered = true;
+}
+
 bool RuleOverlapAnalysis::mayOverlap(const ConversionRule * r1, const ConversionRule * r2) {
     const auto & a1 = mImpl->get(r1);
     const auto & a2 = mImpl->get(r2);
@@ -615,6 +636,11 @@ bool RuleOverlapAnalysis::mayMatchWithin(const ConversionRule * s, const Convers
 std::vector<RuleOverlap> findRuleOverlaps(const std::vector<Rule *> & rules) {
     std::vector<RuleOverlap> overlaps;
     RuleOverlapAnalysis analysis;
+    {
+        CharSetAnalysis sets;
+        UCD::UnicodeSet filterChars;
+        if (filteredRuns(rules, sets, filterChars)) analysis.setFilter(filterChars);
+    }
     //  Each group (the rules between transform rules), its pairs of an earlier
     //  and a later rule.  Two rules may overlap only if their leading
     //  characters meet (RuleOverlapAnalysis::Leading: compatible requires a

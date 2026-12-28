@@ -461,16 +461,20 @@ static bool resultChars(const RE * re, CharSetAnalysis & sets, UCD::UnicodeSet &
     return false;
 }
 
-//  For each rule (with a global filter and transform rules, see
-//  MoveTextAnchors): whether the characters its text may meet within a run of
-//  the filter are known, and those characters.  A run starts with characters
-//  of the filter; each rule set writes the characters of its results there
-//  (counted for all the rules of the set, which may revisit what any of them
-//  writes), NFD and NFKD the decompositions of the characters before them, NFC
-//  and NFKC (also) any character with a decomposition; Null nothing.  After
-//  any other transform, or a result calling a function, they are not known.
-static std::vector<std::pair<bool, UCD::UnicodeSet>> reachableChars(const std::vector<Rule *> & rules, const UCD::UnicodeSet & filterChars,
-                                                                    CharSetAnalysis & sets) {
+bool filteredRuns(const std::vector<Rule *> & rules, CharSetAnalysis & sets, UCD::UnicodeSet & filterChars) {
+    const FilterRule * filter = nullptr;
+    bool transforms = false;
+    for (const Rule * r : rules) {
+        if (const FilterRule * f = dyn_cast<FilterRule>(r); f && !f->isInverse() && filter == nullptr) filter = f;
+        transforms |= isa<TransformRule>(r);
+    }
+    if (filter == nullptr || !transforms) return false;
+    filterChars = sets.setOf(filter->getFilterSet(), false) - UCD::UnicodeSet(0xFDD0, 0xFDEF);
+    return true;
+}
+
+std::vector<std::pair<bool, UCD::UnicodeSet>> reachableChars(const std::vector<Rule *> & rules, const UCD::UnicodeSet & filterChars,
+                                                             CharSetAnalysis & sets) {
     std::vector<std::pair<bool, UCD::UnicodeSet>> out(rules.size());
     UCD::UnicodeSet reach = filterChars;
     bool known = true;
@@ -536,17 +540,10 @@ std::vector<Rule *> MoveTextAnchors(const std::vector<Rule *> & rules) {
     //  is then also a position outside the filter (FilterRunEndMark).
     //  (The characters of the set are then those of the filter, as the text of
     //  a rule matches within a run.)
-    const FilterRule * filter = nullptr;
-    bool transforms = false;
-    for (const Rule * r : rules) {
-        if (const FilterRule * f = dyn_cast<FilterRule>(r); f && !f->isInverse() && filter == nullptr) filter = f;
-        transforms |= isa<TransformRule>(r);
-    }
-    const bool runs = filter && transforms;
-    RE * const end = runs ? static_cast<RE *>(Alt::Create({makeCC(FilterRunEndMark), makeEnd()})) : makeEnd();
     CharSetAnalysis sets;
-    static const UCD::UnicodeSet nonCharacters = UCD::UnicodeSet(0xFDD0, 0xFDEF);
-    const UCD::UnicodeSet filterChars = runs ? sets.setOf(filter->getFilterSet(), false) - nonCharacters : UCD::UnicodeSet();
+    UCD::UnicodeSet filterChars;
+    const bool runs = filteredRuns(rules, sets, filterChars);
+    RE * const end = runs ? static_cast<RE *>(Alt::Create({makeCC(FilterRunEndMark), makeEnd()})) : makeEnd();
     //  The characters the text of each rule may meet within a run: those of
     //  the filter, and those the steps before it (and the rules of its own rule
     //  set, through the text they revisit) may write there; unknown (all

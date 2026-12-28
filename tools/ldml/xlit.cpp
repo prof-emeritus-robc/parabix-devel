@@ -912,6 +912,18 @@ struct TransformAnalysis {
     bool onlyFrontEnd = false;
 };
 
+//  The externals of the positions outside a filter, and within it (see
+//  FilterRunEnds).
+static const std::string FilterRunEndName = "xlitFilterRunEnd";
+static const std::string FilterRunInsideName = "xlitFilterRunInside";
+static re::Name * filterRunName(bool inside) {
+    //  (The mark, not in the text, or a code unit CC, which no simplification
+    //  combines with the sets intersected with it.)
+    static re::Name * const outsideName = re::makeName(FilterRunEndName, re::makeCC(ldml::FilterRunEndMark, &cc::Unicode));
+    static re::Name * const insideName = re::makeName(FilterRunInsideName, re::makeCC(0xD8, 0xD8, &cc::Byte));
+    return inside ? insideName : outsideName;
+}
+
 //  A pattern whose text the engine restricts to a filter (RE_context::textMask),
 //  with the contexts that are the complement of a set in positive form: a
 //  before context (?<![x]) as (?<=^|[^x]), an after context (?![x]) as
@@ -936,11 +948,35 @@ protected:
         re::RE *& edge = after ? items.back() : items.front();
         re::Assertion * const inner = llvm::dyn_cast<re::Assertion>(edge);
         if (inner == nullptr || inner->getSense() != re::Assertion::Sense::Negative || inner->getKind() != kind) return a;
-        re::CC * const cc = llvm::dyn_cast<re::CC>(inner->getAsserted());
-        if (cc == nullptr) return a;
-        re::RE * const others = re::makeCC(~static_cast<const UCD::UnicodeSet &>(*cc), &cc::Unicode);
+        re::RE * const others = complement(inner->getAsserted());
+        if (others == nullptr) return a;
         edge = re::makeAlt({others, after ? static_cast<re::RE *>(re::makeEnd()) : static_cast<re::RE *>(re::makeStart())});
         return re::makeAssertion(re::makeSeq(items.begin(), items.end()), kind, re::Assertion::Sense::Positive);
+    }
+private:
+    //  The characters a set does not match, or nullptr: one that also matches
+    //  outside the filter, those within it, and one that matches within it only,
+    //  those and all outside it (see FilterRunEnds).
+    static re::RE * complement(re::RE * set) {
+        auto others = [](re::CC * cc) -> re::RE * {
+            return re::makeCC(~static_cast<const UCD::UnicodeSet &>(*cc), &cc::Unicode);
+        };
+        auto isName = [](re::RE * re, const std::string & name) {
+            re::Name * const n = llvm::dyn_cast<re::Name>(re);
+            return n && n->getFullName() == name;
+        };
+        if (re::CC * const cc = llvm::dyn_cast<re::CC>(set)) return others(cc);
+        if (re::Alt * const alt = llvm::dyn_cast<re::Alt>(set); alt && alt->size() == 2) {
+            for (const size_t i : {0, 1}) {
+                re::CC * const cc = llvm::dyn_cast<re::CC>((*alt)[i]);
+                if (cc && isName((*alt)[1 - i], FilterRunEndName)) return re::Intersect::Create(others(cc), filterRunName(true));
+            }
+        }
+        if (re::Intersect * const both = llvm::dyn_cast<re::Intersect>(set)) {
+            re::CC * const cc = llvm::dyn_cast<re::CC>(both->getLH());
+            if (cc && isName(both->getRH(), FilterRunInsideName)) return re::makeAlt({others(cc), filterRunName(false)});
+        }
+        return nullptr;
     }
 };
 
@@ -1944,6 +1980,9 @@ static void printBeforeContextNotes(const ldml::TransformStep & step);
 //  units, outside a filter, within the regions, or within a filter (a text
 //  mask).
 enum class EngineSource {Unicode, UTF8, UTF8Masked, UTF8Filtered};
+static re::RE * withContextMarks(re::RE * re);
+static bool usesExternal(const re::RE * re, const std::string & name);
+static bool readsFilterRuns(const re::RE * re);
 static bool engineSearchReplace(const ldml::TransformStep & step, PreparedSearchReplace * sr = nullptr, std::string * reason = nullptr,
                                 EngineSource source = EngineSource::Unicode);
 
@@ -2586,20 +2625,22 @@ private:
 
 //  The streams of Classes, those at the indices given ORed with the run ends of
 //  a mask of text scope (RunEnds, see TransformMasks::runEnds and
-//  ldml::FilterRunEndMark), and those at the indices Within ANDed with them
-//  (ldml::FilterRunOutsideMark).
+//  ldml::FilterRunEndMark), those at the indices Within ANDed with them
+//  (ldml::FilterRunOutsideMark), and those at the indices Inside without them
+//  (ldml::marksFilterRunInside).
 class WithRunEnds final : public pablo::PabloKernel {
 public:
     WithRunEnds(LLVMTypeSystemInterface & ts, StreamSet * Classes, StreamSet * RunEnds, const std::vector<unsigned> & indices,
-                const std::vector<unsigned> & within, StreamSet * Out)
+                const std::vector<unsigned> & within, const std::vector<unsigned> & inside, StreamSet * Out)
     : PabloKernel(ts, "WithRunEnds" + std::to_string(Classes->getNumElements()) + [&] {
                       std::string s;
                       for (unsigned i : indices) s += "_" + std::to_string(i);
                       for (unsigned i : within) s += "_w" + std::to_string(i);
+                      for (unsigned i : inside) s += "_i" + std::to_string(i);
                       return s;
                   }(),
                   {Binding{"Classes", Classes}, Binding{"RunEnds", RunEnds}}, {Binding{"Out", Out}})
-    , mIndices(indices), mWithin(within) {}
+    , mIndices(indices), mWithin(within), mInside(inside) {}
 protected:
     void generatePabloMethod() override {
         PabloBuilder pb(getEntryScope());
@@ -2607,11 +2648,13 @@ protected:
         PabloAST * const ends = getInputStreamSet("RunEnds")[0];
         for (unsigned i : mIndices) classes[i] = pb.createOr(classes[i], ends);
         for (unsigned i : mWithin) classes[i] = pb.createAnd(classes[i], ends);
+        for (unsigned i : mInside) classes[i] = pb.createAnd(classes[i], pb.createNot(ends));
         writeOutputStreamSet("Out", classes);
     }
 private:
     const std::vector<unsigned> mIndices;
     const std::vector<unsigned> mWithin;
+    const std::vector<unsigned> mInside;
 };
 
 //  The streams of Classes, those at the indices given without the positions
@@ -5128,6 +5171,9 @@ static bool engineSearchReplace(const ldml::TransformStep & step, PreparedSearch
             failures.push_back(PreconditionFailure{re::RE_Goal::SearchReplace, search,
                                                    "a text boundary, within a filter or the regions"});
         }
+        if (readsFilterRuns(withContextMarks(written))) {
+            failures.push_back(PreconditionFailure{re::RE_Goal::SearchReplace, search, "contexts at the end of a filtered run"});
+        }
     }
     if (!failures.empty()) {
         if (reason) {
@@ -7299,7 +7345,7 @@ static std::vector<UCD::UnicodeSet> fusedClassSets(const FusedRulesConfig & c) {
 //  deleted runs (WithRunEnds, notAfterDeletedRuns).
 static bool codedClasses(const std::vector<UCD::UnicodeSet> & sets) {
     for (const UCD::UnicodeSet & s : sets) {
-        if (ldml::marksFilterRunEnd(s) || ldml::marksFilterRunOutside(s) || ldml::marksDeletedRunBlock(s)
+        if (ldml::marksFilterRunEnd(s) || ldml::marksFilterRunOutside(s) || ldml::marksFilterRunInside(s) || ldml::marksDeletedRunBlock(s)
                 || ldml::marksDeletedRunAllow(s)) return false;
     }
     return !sets.empty();
@@ -11720,7 +11766,7 @@ extern "C" void xlit_deferred_word(uint32_t id, uint64_t pos, uint64_t n, const 
 //  The items of a before context as the engine matches it, or false.
 static bool deferredItems(const re::RE * re, std::vector<DeferredItem> & items) {
     auto plainSet = [](const re::CC * cc) {
-        return !ldml::marksFilterRunEnd(*cc) && !ldml::marksFilterRunOutside(*cc)
+        return !ldml::marksFilterRunEnd(*cc) && !ldml::marksFilterRunOutside(*cc) && !ldml::marksFilterRunInside(*cc)
                && !ldml::marksDeletedRunBlock(*cc) && !ldml::marksDeletedRunAllow(*cc);
     };
     if (const re::CC * cc = dyn_cast<re::CC>(re)) {
@@ -14653,14 +14699,16 @@ static re::RE * possessiveBefore(re::RE * engineBefore) {
 
 //  The name of the positions outside the global filter (see
 //  ldml::FilterRunEndMark) in the patterns of the engine: an external of the
-//  engine, the run ends of the active mask (TransformMasks::runEnds).
-static const std::string FilterRunEndName = "xlitFilterRunEnd";
+//  engine (FilterRunEndName), the run ends of the active mask
+//  (TransformMasks::runEnds); and that of the others, the positions of the mask
+//  (see ldml::marksFilterRunInside).
 static const std::string DeletedRunEndName = "xlitDeletedRunEnd";
 static const std::string NotDeletedRunEndName = "xlitNotDeletedRunEnd";
 static const std::string DeletedRunAfterName = "xlitDeletedRunAfter";
 
 //  A pattern with the sets including ldml::FilterRunEndMark matching the
-//  positions outside the filter (FilterRunEndName) instead, and those with
+//  positions outside the filter (FilterRunEndName) instead, those that do not
+//  hold there (ldml::marksFilterRunInside) only at the others, and those with
 //  ldml::DeletedRunBlockMark only at positions not following a run deleted
 //  by prefix runs (NotDeletedRunEndName, intersected: re::resolveDiffs would
 //  take a difference with a name defined as a CC for a difference of sets),
@@ -14690,13 +14738,18 @@ protected:
         const bool runEnd = ldml::marksFilterRunEnd(*cc);
         const bool blocked = ldml::marksDeletedRunBlock(*cc);
         const bool allowed = ldml::marksDeletedRunAllow(*cc);
-        static re::Name * const outside = re::makeName(FilterRunEndName, re::makeCC(ldml::FilterRunEndMark, &cc::Unicode));
+        re::Name * const outside = filterRunName(false);
         //  (Its characters outside the filter only.)
         if (ldml::marksFilterRunOutside(*cc)) {
             re::CC * const chars = re::subtractCC(cc, re::makeCC(ldml::FilterRunOutsideMark, &cc::Unicode));
             return re::Intersect::Create(chars, outside);
         }
-        if (!runEnd && !blocked && !allowed) return cc;
+        //  (Its characters within the filter only.)
+        const bool inside = ldml::marksFilterRunInside(*cc);
+        re::Name * const within = filterRunName(true);
+        //  (Without the mark, as a pattern may be transformed again.)
+        if (inside) cc = re::subtractCC(cc, re::makeCC(ldml::FilterRunEndMark + 1, &cc::Unicode));
+        if (!runEnd && !blocked && !allowed) return inside ? re::Intersect::Create(cc, within) : static_cast<re::RE *>(cc);
         //  (Defined as code unit CCs, of length 1, which no simplification
         //  combines with the Unicode CCs of the sets.)
         static re::Name * const deleted = re::makeName(DeletedRunEndName, re::makeCC(0xD4, 0xD4, &cc::Byte));
@@ -14708,6 +14761,7 @@ protected:
         re::RE * chars = blocked && !rest->empty() ? re::Intersect::Create(rest, notDeleted) : static_cast<re::RE *>(rest);
         if (allowed) chars = rest->empty() ? static_cast<re::RE *>(deleted) : re::makeAlt({rest, deleted});
 
+        if (inside) return re::Intersect::Create(chars, within);
         if (!runEnd) return chars;
         return rest->empty() ? static_cast<re::RE *>(outside) : re::makeAlt({chars, outside});
     }
@@ -14718,9 +14772,27 @@ static re::RE * withContextMarks(re::RE * re) {
     return marks.transformRE(re);
 }
 
+//  The external of the positions within the filter defined as any character,
+//  as the engine's lookahead chains take the sets intersected with it as sets of
+//  characters.
+class FilterRunInsideClasses final : public re::RE_Transformer {
+public:
+    FilterRunInsideClasses() : re::RE_Transformer("FilterRunInsideClasses") {}
+protected:
+    re::RE * transformName(re::Name * name) override {
+        static re::Name * const any = re::makeName(FilterRunInsideName, re::makeCC(0, 0x10FFFF, &cc::Unicode));
+        return name->getFullName() == FilterRunInsideName ? any : name;
+    }
+};
+
 static re::RE * possessiveAfter(re::RE * engineAfter) {
     FilterRunEnds runEnds;
-    return runEnds.transformRE(ldml::possessiveContext(ldml::expandedContext(engineAfter, Insertions(), DeletionMark), true));
+    re::RE * const after = runEnds.transformRE(ldml::possessiveContext(ldml::expandedContext(engineAfter, Insertions(), DeletionMark), true));
+    if (!usesExternal(after, FilterRunInsideName)) return after;
+    //  (Its possessive repetitions resolved first, while the external is not one
+    //  of characters: a set following one would be taken for its characters.)
+    FilterRunInsideClasses classes;
+    return classes.transformRE(re::resolvePossessiveQuantifiers(after));
 }
 
 //  Whether a pattern refers to an external of the pipeline (FilterRunEndName,
@@ -14730,6 +14802,11 @@ static bool usesExternal(const re::RE * re, const std::string & name) {
     re::gatherNames(const_cast<re::RE *>(re), names);
     for (const re::Name * n : names) if (n->getFullName() == name) return true;
     return false;
+}
+
+//  Whether a pattern reads the runs of the filter (see FilterRunEnds).
+static bool readsFilterRuns(const re::RE * re) {
+    return usesExternal(re, FilterRunEndName) || usesExternal(re, FilterRunInsideName);
 }
 
 //  Whether a pattern reads the runs deleted by prefix runs before.
@@ -14845,6 +14922,9 @@ RE_context RulePipelineBuilder::engineContext(StreamSet * U21, const re::RE * pa
     if (StreamSet * const ends = mMasks.runEnds(); ends && usesExternal(pattern, FilterRunEndName)) {
         context.externals.emplace_back(FilterRunEndName, ExternalStream{ExternalStreamKind::FixedLength, 0, {1, 1}, ends});
     }
+    if (StreamSet * const mask = mMasks.active(); mask && usesExternal(pattern, FilterRunInsideName)) {
+        context.externals.emplace_back(FilterRunInsideName, ExternalStream{ExternalStreamKind::FixedLength, 0, {1, 1}, mask});
+    }
     const bool deleted = usesExternal(pattern, DeletedRunEndName), notDeleted = usesExternal(pattern, NotDeletedRunEndName);
     if (usesExternal(pattern, DeletedRunAfterName)) {
         if (mDeletedRunAfter == nullptr) llvm::report_fatal_error("xlit: blocking marks without the prefix runs before them");
@@ -14952,13 +15032,13 @@ StreamSet * RulePipelineBuilder::matchPattern(re::RE * engineBefore, re::RE * en
         if (spans) *spans = f->second.second;
         return f->second.first;
     }
-    if (mBytes && !readsDeletedRuns(pattern)) {
+    if (mBytes && !readsDeletedRuns(pattern) && !readsFilterRuns(pattern)) {
         if (StreamSet * const matches = byteMatches(pattern, spans, inFilter, contexts)) {
             mEngineMatches.emplace(key, std::make_pair(matches, spans ? *spans : nullptr));
             return matches;
         }
     }
-    //  (In the hybrid, a pattern reading the deleted runs, or that the engine does
+    //  (In the hybrid, a pattern reading the deleted runs or those of the filter, or that the engine does
     //  not restrict to the filter on the bytes: on its text decoded.)
     if (mBytes) U21 = bytesU21();
     //  The engine marks a match at an offset after its last character (e.g. 1
@@ -15009,8 +15089,9 @@ StreamSet * RulePipelineBuilder::matchStarts(re::RE * engineBefore, re::RE * eng
     if (auto f = mEngineMatches.find(key); f != mEngineMatches.end()) return f->second.first;
     StreamSet * const starts = mP.CreateStreamSet(1);
     mEngineMatches.emplace(key, std::make_pair(starts, nullptr));
-    //  (In the hybrid, a pattern reading the deleted runs: on its text decoded.)
-    const bool decoded = mBytes && readsDeletedRuns(startsPattern(engineBefore, engineAfter, text, false));
+    //  (In the hybrid, a pattern reading the deleted runs or those of the filter: on its text decoded.)
+    re::RE * const whole = startsPattern(engineBefore, engineAfter, text, false);
+    const bool decoded = mBytes && (readsDeletedRuns(whole) || readsFilterRuns(whole));
     if (mBytes && !decoded) {
         //  (The hybrid, see selectorGroup: the ends of the matches of a text of
         //  single characters, moved back to their first characters; otherwise,
@@ -15250,7 +15331,7 @@ void RulePipelineBuilder::classKernel(const std::vector<re::CC *> & ccs, StreamS
 }
 
 StreamSet * RulePipelineBuilder::byteMatches(re::RE * pattern, StreamSet ** spans, bool inFilter, bool contexts) {
-    for (const std::string & name : {FilterRunEndName, DeletedRunEndName, NotDeletedRunEndName, DeletedRunAfterName}) {
+    for (const std::string & name : {FilterRunEndName, FilterRunInsideName, DeletedRunEndName, NotDeletedRunEndName, DeletedRunAfterName}) {
         if (usesExternal(pattern, name)) llvm::report_fatal_error(llvm::StringRef("xlit: a hybrid group with the external ") + name);
     }
     const RE_ModeOptions options = spans ? spanOptions() : engineOptions();
@@ -15308,7 +15389,7 @@ StreamSet * RulePipelineBuilder::byteMatches(re::RE * pattern, StreamSet ** span
 //  selectorGroup), at the characters' positions: marked at their first bytes,
 //  or, with Unicode indexing, at the characters (their last bytes).
 bool RulePipelineBuilder::byteStarts(re::RE * pattern, StreamSet * starts, bool inFilter, bool contexts) {
-    for (const std::string & name : {FilterRunEndName, DeletedRunEndName, NotDeletedRunEndName, DeletedRunAfterName}) {
+    for (const std::string & name : {FilterRunEndName, FilterRunInsideName, DeletedRunEndName, NotDeletedRunEndName, DeletedRunAfterName}) {
         if (usesExternal(pattern, name)) llvm::report_fatal_error(llvm::StringRef("xlit: a hybrid group with the external ") + name);
     }
     RE_context context = bytesContext();
@@ -15984,8 +16065,10 @@ Staged RulePipelineBuilder::conversionGroup(const ldml::TransformStep & step, St
             std::vector<re::CC *> ccs;
             std::vector<unsigned> outside;      // the sets with ldml::FilterRunEndMark
             std::vector<unsigned> within;       // the sets with ldml::FilterRunOutsideMark
+            std::vector<unsigned> inside;       // those that do not hold at the end of a run
             for (size_t i : indices) {
                 if (mask && ldml::marksFilterRunEnd(sets[i])) outside.push_back(static_cast<unsigned>(ccs.size()));
+                if (mask && ldml::marksFilterRunInside(sets[i])) inside.push_back(static_cast<unsigned>(ccs.size()));
                 if (ldml::marksFilterRunOutside(sets[i])) {
                     //  (Without a mask, no position is outside the filter.)
                     if (mask) within.push_back(static_cast<unsigned>(ccs.size()));
@@ -16009,11 +16092,11 @@ Staged RulePipelineBuilder::conversionGroup(const ldml::TransformStep & step, St
             } else {
                 classKernel(ccs, U21, classes);
             }
-            if (!outside.empty() || !within.empty()) {
+            if (!outside.empty() || !within.empty() || !inside.empty()) {
                 //  (Their classes also hold the positions outside the filter, or
-                //  only those.)
+                //  only those, or none of them.)
                 StreamSet * const marked = P.CreateStreamSet(ccs.size());
-                P.CreateKernelCall<WithRunEnds>(classes, mMasks.runEnds(), outside, within, marked);
+                P.CreateKernelCall<WithRunEnds>(classes, mMasks.runEnds(), outside, within, inside, marked);
                 classes = marked;
             }
             std::vector<UCD::UnicodeSet> of;
@@ -17873,7 +17956,8 @@ static bool utf8CharMap(const ldml::TransformStep & step, kernel::UTF8_CharMap &
             auto marksRunEnd = [](const FusedContexts & alts) {
                 for (const FusedContext & alt : alts) {
                     for (const FusedItem & item : alt) {
-                        if (ldml::marksFilterRunEnd(item.chars) || ldml::marksFilterRunOutside(item.chars)) return true;
+                        if (ldml::marksFilterRunEnd(item.chars) || ldml::marksFilterRunOutside(item.chars)
+                                || ldml::marksFilterRunInside(item.chars)) return true;
                     }
                 }
                 return false;
@@ -23428,7 +23512,7 @@ static std::vector<const ldml::DivContext *> divCodeAfterContexts(const ldml::Di
         std::string r;
         for (const ldml::DivContextItem & item : context.items) {
             r += std::to_string(static_cast<int>(item.kind)) + (item.negated ? "!" : "") + (item.runEnd ? "r" : "")
-                 + (item.outside ? "o" : "") + ","
+                 + (item.outside ? "o" : "") + (item.inside ? "i" : "") + ","
                  + std::to_string(item.external) + ":";
             for (const auto & range : item.set) r += std::to_string(range.first) + "-" + std::to_string(range.second) + ",";
             r += ";";
@@ -23723,7 +23807,7 @@ private:
     size_t convertedItem(const ldml::DivContextItem & item) const {
         for (size_t i = 0; i < mConvertedItems.size(); i++) {
             const ldml::DivContextItem & c = mConvertedItems[i];
-            if (c.kind == item.kind && c.set == item.set && c.negated == item.negated && c.runEnd == item.runEnd && c.outside == item.outside && c.external == item.external
+            if (c.kind == item.kind && c.set == item.set && c.negated == item.negated && c.runEnd == item.runEnd && c.outside == item.outside && c.inside == item.inside && c.external == item.external
                     && c.throughKind == item.throughKind && c.through == item.through) return i;
         }
         return SIZE_MAX;
@@ -23933,6 +24017,7 @@ void DivCodeTranslate::generatePabloMethod() {
         const ldml::DivContextItem & item = context.items[0];
         x = item.negated ? t.b.createNot(x) : x;
         if (item.runEnd && mask) x = t.b.createOr(x, t.b.createAnd(t.at(inText, offset), t.b.createNot(t.at(mask, offset))));
+        if (item.inside && mask) x = t.b.createAnd(x, t.b.createNot(t.b.createAnd(t.at(inText, offset), t.b.createNot(t.at(mask, offset)))));
         if (item.outside) x = mask ? t.b.createAnd(x, t.b.createNot(t.at(mask, offset))) : static_cast<PabloAST *>(t.b.createZeroes());
         return x;
     };
@@ -24132,7 +24217,7 @@ void DivCodeTranslate::generatePabloMethod() {
     std::map<std::string, PabloAST *> befores;
     auto itemKey = [&](const ldml::DivContextItem & item) {
         return std::to_string(static_cast<int>(item.kind)) + (item.negated ? "!" : "") + (item.runEnd ? "r" : "") + (item.outside ? "o" : "")
-               + std::to_string(item.external)
+               + (item.inside ? "i" : "") + std::to_string(item.external)
                + Tests::key(item.set) + ";";
     };
     auto testAt = [&](const ldml::DivContextItem & item) -> PabloAST * {
@@ -24153,6 +24238,7 @@ void DivCodeTranslate::generatePabloMethod() {
         PabloAST * x = next(testAt(outer));
         if (outer.negated) x = pb.createNot(x);
         if (outer.runEnd && mask) x = pb.createOr(x, next(pb.createNot(mask)));
+        if (outer.inside && mask) x = pb.createAnd(x, pb.createNot(next(pb.createNot(mask))));
         for (size_t j = context.items.size() - 1; j-- > 0; ) x = next(pb.createAnd(testAt(context.items[j]), x));
         befores.emplace(key, x);
         return x;
@@ -24583,6 +24669,7 @@ void DivCodeTranslate::generatePabloMethod() {
                 const ldml::DivContextItem & item = mConvertedItems[i];
                 PabloAST * x = item.negated ? K0[i] : K1[i];
                 if (item.runEnd && afterOutside) x = b.createOr(x, afterOutside);
+                if (item.inside && afterOutside) x = b.createAnd(x, b.createNot(afterOutside));
                 convertedBefore.push_back(x);
             }
         };
@@ -24809,9 +24896,11 @@ void DivCodeItems::generatePabloMethod() {
         PabloAST * x = test(item, o);
         //  (Outside the filter: only there.)
         if (item.outside) x = mask ? pb.createAnd(x, pb.createNot(at(mask, o))) : static_cast<PabloAST *>(pb.createZeroes());
+        if (item.inside && mask && j + 1 < c.items.size()) x = pb.createAnd(x, at(mask, o));
         if (j + 1 == c.items.size()) {
             if (item.negated) x = pb.createNot(x);
             if (item.runEnd && mask) x = pb.createOr(x, pb.createAnd(at(inText, o), pb.createNot(at(mask, o))));
+            if (item.inside && mask) x = pb.createAnd(x, pb.createNot(pb.createAnd(at(inText, o), pb.createNot(at(mask, o)))));
             return x;
         }
         PabloAST * rest = nullptr;

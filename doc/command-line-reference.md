@@ -1622,10 +1622,15 @@ These options choose among strategies for compiling regular expressions (doc/re-
   --max-fixed-repetition-length=<uint> - The largest fixed length of a repeated expression without a
                                          characteristic subexpression bounded in log2 steps by
                                          positions modulo its length (greater lengths: by doubling)
+  --max-log2-repetition-steps=<uint>   - The most log2 steps in which bounded repetitions may be
+                                         counted: 20 for a bound of 1048576 (those of nested ones
+                                         add up); more is an error (0: no limit)
   --max-repetition-expansion=<uint>    - The largest number of copies made of an expression by
                                          bounded repetitions that are neither of a fixed length nor
                                          with a characteristic subexpression (nested ones multiply);
                                          more is an error (0: no limit)
+  --max-star-height=<uint>             - The largest nesting depth of repetitions in a regular
+                                         expression, once simplified; more is an error (0: no limit)
   --maxlimit-termination-mode=<value> - Method of pipeline termination when -m=maxlimit is reached.
     =report                           -   halt pipeline after maxlimit using truncated streamset
     =terminate                        -   halt pipeline after maxlimit using streamset copy

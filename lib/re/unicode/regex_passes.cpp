@@ -176,10 +176,14 @@ RE * regular_expression_passes(RE * re, const cc::Alphabet * lengthAlpha, RE_Goa
     //Optimization passes to simplify the AST.
     const std::vector<RE_Pass> passes = {
         {"standardizeAssertions", AllGoals, [lengthAlpha](RE * r) {return standardizeAssertions(r, lengthAlpha);}},
-        {"convertToStarNormalForm", AllButSearchReplace, [](RE * r) {return convertToStarNormalForm(r);}},
+        //  (Repetitions with captures or references within them are not changed.)
+        {"convertToStarNormalForm", AllGoals, [](RE * r) {return convertToStarNormalForm(r);}},
         {"minimizeRE", AllButSearchReplace, [](RE * r) {
             if ((codegen::OptLevel > CodeGenOptLevel::Less) || hasLargeStringAlt(r)) {
-                return minimizeRE(r);
+                r = minimizeRE(r);
+                //  Factoring may expose repetitions to combine.
+                RE * const normal = convertToStarNormalForm(r);
+                return (normal == r) ? r : minimizeRE(normal);
             }
             return simplifyRE(r);}},
         {"resolveDiffs", AllGoals, [](RE * r) {return resolveDiffs(r);}},

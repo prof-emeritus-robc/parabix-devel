@@ -531,6 +531,11 @@ class RuleOverlapAnalysis {
 public:
     RuleOverlapAnalysis();
     ~RuleOverlapAnalysis();
+    // The characters of the global filter the rules apply within (before the
+    // rules are analyzed): those that are not found at the end of a run, where
+    // a set of an after context with FilterRunEndMark matches whatever the
+    // character is.  (Without it, any character may be.)
+    void setFilter(const UCD::UnicodeSet & filter);
     // May the rules both match at the same position of some text?
     bool mayOverlap(const ConversionRule * r1, const ConversionRule * r2);
     // May rule s match at a position strictly within the text matched by
@@ -917,6 +922,19 @@ constexpr UCD::codepoint_t FilterRunEndMark = 0xFDD2;
 //  set complemented, as [^c], contains both, and does not).
 inline bool marksFilterRunEnd(const UCD::UnicodeSet & set) {
     return set.contains(FilterRunEndMark) && !set.contains(FilterRunEndMark + 1);
+}
+//  Whether a set only marks the end of a filtered run: with no character of the
+//  text (that a complement, which has the marks, would match).
+inline bool isFilterRunEnd(const UCD::UnicodeSet & set) {
+    return set.size() == 1 && set.front().first == FilterRunEndMark && set.front().second == FilterRunEndMark;
+}
+//  Whether a set of a context does not hold at the end of a filtered run,
+//  whatever the character beyond it: the complement of a set that marks the end
+//  of the run, as where a rule matches only if an earlier rule, which matches
+//  there, does not (see DisambiguateOrder).  The pipeline gives the class of
+//  such a set none of the positions outside the filter's mask.
+inline bool marksFilterRunInside(const UCD::UnicodeSet & set) {
+    return set.contains(FilterRunEndMark + 1) && !set.contains(FilterRunEndMark);
 }
 //  In a set of an after context, its characters only at the positions outside
 //  the global filter (a noncharacter, not in the text): where the text of an

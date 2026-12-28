@@ -98,10 +98,27 @@ expansions multiply; those of repetitions counted in log₂ steps do not count, 
 do bounds of 1 or 2 on bodies that would be. A body that is counted with full
 Unicode indexing only (`(?:éa|ab){20}`, of a fixed length in characters but not in
 code units; `(?:é*\s){20}`) excludes the UTF-8 modes if it would exceed the limit
-there (`expandsTooFar`). The limit bounds the copies made for bounded
-repetitions only: the loop of an unbounded one of more than a class compiles its body
-twice, so nested ones (`((a+b)+c)+`) double the work at each level, and
-the log₂ forms compile their bodies more than once too.
+there (`expandsTooFar`). An unbounded repetition of more than a class is a loop with
+one copy of its body, for X+ as for X* (`expandUnboundedRep`: X{m,} is m−1 copies
+and X+), so nested ones (`((a+b)+c)+`) grow linearly. The exception is a body with a
+difference or intersection that has an unbounded repetition as an operand: its first
+iteration is compiled apart from the loop, where the operand would be incomplete in
+any one iteration. The limit does not count the log₂ forms. These compile their
+bodies from the marker once, and once from every position; the latter matches do not
+depend on the marker, so they are kept and shared (`compileEverywhere`), and nested
+forms grow as the square of the depth, not by a factor at each level. For this, an
+unbounded one goes on by a `MatchStar` through the steps rather than by a loop, and
+bounds of 2 use these forms too where their copies would multiply to 8 or more
+(`SmallExpansionCopies`; fewer copies are faster to match).
+
+Two more limits hold in every mode (`repetitionLimitFailures`, of the RE as prepared,
+before the mode is determined, since that runs the passes again for each mode tried):
+`--max-star-height` (default 5), the nesting depth of repetitions other than X?; and
+`--max-log2-repetition-steps` (default 20), the steps ⌈log₂ n⌉ of the repetitions not
+expanded, added up over nested ones. The latter bounds the distances of the advances,
+for which the kernels hold that length of the stream: bounds somewhere above 16
+million crashed. The definition of a name (a property, not a rule of a grammar,
+which is inlined) is counted apart from its uses.
 
 Where the ends of the matches of an RE are marked (`compileMatchEnds`: for
 MatchEnds, the RE; for MatchSpans and MatchStarts, the RE and the parts that

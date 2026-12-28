@@ -137,6 +137,9 @@ LINE_PATTERNS = [
     "x(?!(?:a*b)*c)|b(?=(?:b*a)*x)|dd",
     "x(?=(?:a*b)*c)a|x(?=(?:a*b)*c)b",
     "x(?=(?:a*b)*c)|x(?!(?:a*b)*c)a",
+    # nested repetitions, within the lookahead and after it
+    "x(?=(?:(?:a*b)+c)+[ab])",
+    "x(?=(?:a*b)*c)(?:(?:a+b?)+c)+",
 ]
 
 # Cases with regions longer than the limit, but windows within it (or, with

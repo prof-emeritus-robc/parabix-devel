@@ -11,6 +11,7 @@
 #include <map>
 #include <set>
 #include <string>
+#include <vector>
 #include <re/adt/set_with_strings.h>
 #include <ucd/core/unicode_set.h>
 
@@ -44,5 +45,23 @@ private:
     UCD::UnicodeSet propertySet(const re::PropertyExpression * pe);
     std::map<const re::PropertyExpression *, UCD::UnicodeSet> mPropertySets;
 };
+
+class Rule;
+
+//  Whether the rules apply to each run of the characters of a global filter (a
+//  filter with transform rules, see MoveTextAnchors), and then the characters
+//  of the filter (without noncharacters).
+bool filteredRuns(const std::vector<Rule *> & rules, CharSetAnalysis & sets, UCD::UnicodeSet & filterChars);
+
+//  For each rule (with a global filter and transform rules, see
+//  MoveTextAnchors): whether the characters its text may meet within a run of
+//  the filter are known, and those characters.  A run starts with characters
+//  of the filter; each rule set writes the characters of its results there
+//  (counted for all the rules of the set, which may revisit what any of them
+//  writes), NFD and NFKD the decompositions of the characters before them, NFC
+//  and NFKC (also) any character with a decomposition; Null nothing.  After
+//  any other transform, or a result calling a function, they are not known.
+std::vector<std::pair<bool, UCD::UnicodeSet>> reachableChars(const std::vector<Rule *> & rules, const UCD::UnicodeSet & filterChars,
+                                                             CharSetAnalysis & sets);
 
 }

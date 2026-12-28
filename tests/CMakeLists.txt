@@ -131,6 +131,13 @@ add_test(NAME partition_lag_test
     WORKING_DIRECTORY ${CMAKE_CURRENT_SOURCE_DIR}
     COMMAND python3 ${CMAKE_CURRENT_SOURCE_DIR}/partition_lag_test.py ${TEST_BIN_DIR}/partition_lag)
 
+# Nested repetitions combined and in star normal form, compared by their languages
+parabix_add_executable(NAME re_star_normal SRC re_star_normal.cpp
+                       DEPS re.parse re.printer re.transforms re.adt toolchain)
+add_test(NAME re_star_normal_test
+    WORKING_DIRECTORY ${TEST_BIN_DIR}
+    COMMAND ./re_star_normal)
+
 # The preconditions of the regular expression engine and the passes of its goals (no pipeline compiled)
 parabix_add_executable(NAME re_preconditions SRC re_preconditions.cpp
                        DEPS kernel.re re.parse re.unicode toolchain)

@@ -1409,6 +1409,10 @@ static bool hasCodeUnitCC(const RE * re) {
 // given, has a bounded repetition beyond --max-repetition-expansion.
 static bool expandsTooFar(RE * re, const cc::Alphabet * lengthAlphabet, const RE_ModeOptions & opts);
 
+// The repetitions of a prepared RE beyond --max-star-height or
+// --max-log2-repetition-steps, whatever the mode.
+static std::vector<PreconditionFailure> repetitionLimitFailures(RE * re, RE_Goal goal);
+
 // The mode of an RE, and (notByteMode) why byte mode is not used, if it is not.
 static RE_Mode determineMode(RE * re, const RE_ModeOptions & opts, std::string & notByteMode) {
     RE_Mode mode;
@@ -1546,6 +1550,94 @@ static RE_Mode determineMode(RE * re, const RE_ModeOptions & opts, std::string &
     return mode;
 }
 
+// The nesting depth of the repetitions of an RE, and the log2 steps in which nested
+// ones are counted in all. A repetition is one that may match its body more than once:
+// not X?. The definition of a name, compiled as an external, is counted apart from
+// where the name is used (the rules of grammars are inlined by now).
+struct RepetitionLimitInspector final : public RE_Inspector {
+    enum class Count {Depth, Log2Steps};
+    RepetitionLimitInspector(Count count)
+    : RE_Inspector(NameProcessingMode::None, InspectionMode::TraverseNonUnique), mCount(count) {}
+    // For each limit, the outermost repetition around the nesting furthest beyond it.
+    Rep * mTooDeep = nullptr;
+    unsigned mDepthFound = 0;
+    Rep * mTooManySteps = nullptr;
+    unsigned mStepsFound = 0;
+protected:
+    void inspectRep(Rep * rep) override {
+        const unsigned steps = (mCount == Count::Log2Steps) ? log2Steps(rep) : 0;
+        if (mDepth == 0) mOuter = rep;
+        const bool repeats = (rep->getUB() == Rep::UNBOUNDED_REP) || (rep->getUB() > 1);
+        if (repeats) mDepth++;
+        mSteps += steps;
+        if ((MaxStarHeight != 0) && (mDepth > MaxStarHeight) && (mDepth > mDepthFound)) {
+            mTooDeep = mOuter;
+            mDepthFound = mDepth;
+        }
+        if ((MaxLog2RepetitionSteps != 0) && (mSteps > MaxLog2RepetitionSteps) && (mSteps > mStepsFound)) {
+            mTooManySteps = mOuter;
+            mStepsFound = mSteps;
+        }
+        RE_Inspector::inspectRep(rep);
+        mSteps -= steps;
+        if (repeats) mDepth--;
+    }
+    void inspectName(Name * n) override {
+        inspectDefinition(n, n->getDefinition());
+    }
+    void inspectPropertyExpression(PropertyExpression * pe) override {
+        inspectDefinition(pe, pe->getResolvedRE());
+    }
+private:
+    void inspectDefinition(RE * named, RE * defn) {
+        if ((defn == nullptr) || !mSeen.insert(named).second) return;
+        const auto saved = std::make_tuple(mDepth, mSteps, mOuter);
+        mDepth = 0;
+        mSteps = 0;
+        inspect(defn);
+        std::tie(mDepth, mSteps, mOuter) = saved;
+    }
+    // ceil(log2(bound)) for a repetition counted so, rather than expanded.
+    static unsigned log2Steps(Rep * rep) {
+        const int bound = (rep->getUB() == Rep::UNBOUNDED_REP) ? rep->getLB() : rep->getUB();
+        if (bound <= 2) return 0;
+        std::vector<std::string> rejected;
+        const RepetitionForm form = repetitionForm(rep->getLB(), rep->getUB(), rep->getRE(), &cc::Unicode, nullptr, rejected);
+        if ((form == RepetitionForm::Expansion) || (form == RepetitionForm::ZeroWidth)) return 0;
+        unsigned steps = 0;
+        while ((uint64_t{1} << steps) < static_cast<uint64_t>(bound)) ++steps;
+        return steps;
+    }
+    const Count mCount;
+    unsigned mDepth = 0;
+    unsigned mSteps = 0;
+    Rep * mOuter = nullptr;
+    std::set<RE *> mSeen;
+};
+
+static std::vector<PreconditionFailure> repetitionLimitFailures(RE * re, RE_Goal goal) {
+    std::vector<PreconditionFailure> failures;
+    // (The depth first: to find the form of each repetition, for its steps, takes time
+    // that grows with the depth.)
+    RepetitionLimitInspector depth(RepetitionLimitInspector::Count::Depth);
+    depth.inspectRE(re);
+    if (depth.mTooDeep) {
+        failures.push_back(PreconditionFailure{goal, depth.mTooDeep,
+                           "repetitions are nested " + std::to_string(depth.mDepthFound) + " deep, more than "
+                           "--max-star-height=" + std::to_string(MaxStarHeight)});
+        return failures;
+    }
+    RepetitionLimitInspector limits(RepetitionLimitInspector::Count::Log2Steps);
+    limits.inspectRE(re);
+    if (limits.mTooManySteps) {
+        failures.push_back(PreconditionFailure{goal, limits.mTooManySteps,
+                           "bounded repetitions are counted in " + std::to_string(limits.mStepsFound) +
+                           " log2 steps in all, more than --max-log2-repetition-steps=" +
+                           std::to_string(MaxLog2RepetitionSteps)});
+    }
+    return failures;
+}
+
 static RE_Mode determineREMode(RE * re, const RE_ModeOptions & opts) {
     std::string notByteMode;
     const RE_Mode mode = determineMode(re, opts, notByteMode);
@@ -1566,8 +1658,14 @@ static PreparedRE prepareFor(RE * re, const RE_ModeOptions & opts, RE * replacem
     // of the lines of property value names.
     re = resolveModesAndExternalSymbols(re, matchingLineNumbers, opts.goal, replacement);
     prepared.re = regular_expression_passes(re, &cc::Unicode, opts.goal);
-    prepared.mode = determineREMode(prepared.re, opts);
     prepared.options = opts;
+    if (repetitionLimitFailures(prepared.re, opts.goal).empty()) {
+        prepared.mode = determineREMode(prepared.re, opts);
+    } else {
+        // The RE will be refused (see checkPreconditions). Determining the mode would run
+        // the passes and analyses that the limits are to avoid.
+        prepared.mode = RE_Mode{&cc::Unicode, &cc::Unicode};
+    }
     return prepared;
 }
 
@@ -7970,6 +8068,8 @@ std::vector<PreconditionFailure> ModeTransformation::failures(RE * transformed, 
 // the starts of its matches are found by reversal (byReversal).
 static std::vector<PreconditionFailure> modeFailures(const PreparedRE & prepared, const cc::Alphabet * sourceEncoding,
                                                      bool & byReversal) {
+    std::vector<PreconditionFailure> beyondLimits = repetitionLimitFailures(prepared.re, prepared.options.goal);
+    if (!beyondLimits.empty()) return beyondLimits;
     // (The codes of a multiplexed alphabet are characters of its source.)
     if (const auto * mpx = dyn_cast_or_null<cc::MultiplexedAlphabet>(sourceEncoding)) {
         sourceEncoding = mpx->getSourceAlphabet();
@@ -8090,6 +8190,13 @@ RE_Plan planRE(const PreparedRE & prepared, const cc::Alphabet * sourceEncoding)
     if ((sourceEncoding != &cc::Unicode) && (prepared.mode.indexAlphabet == &cc::UTF8)) {
         plan.lengthAlphabet = prepared.mode.lengthAlphabet;
         plan.codeUnitAlphabet = &cc::UTF8;
+    }
+    plan.failures = repetitionLimitFailures(prepared.re, prepared.options.goal);
+    if (!plan.failures.empty()) {
+        plan.compiled = prepared.re;
+        plan.startsByReversal = false;
+        plan.matchOffset = 0;
+        return plan;
     }
     QuietREPrinting quiet;
     ModeTransformation M(plan.lengthAlphabet, plan.codeUnitAlphabet);
@@ -9663,22 +9770,22 @@ void reportFailures(const std::vector<PreconditionFailure> & failures) {
 
 }
 
-std::vector<PreconditionFailure> textMaskFailures(const PreparedSearchReplace & sr) {
+std::vector<PreconditionFailure> textMaskFailures(const PreparedRE & search) {
     std::vector<PreconditionFailure> failures;
-    const RE_Goal goal = sr.search.options.goal;
+    const RE_Goal goal = search.options.goal;
     QuietREPrinting quiet;
     // (In the mode of the search: full Unicode indexing, or byte mode, whose
     // lengths are in code units.)
-    const RE_Mode & mode = sr.search.mode;
+    const RE_Mode & mode = search.mode;
     const bool byteMode = (mode.lengthAlphabet == &cc::UTF8) && (mode.indexAlphabet == &cc::UTF8);
     const cc::Alphabet * const lengths = byteMode ? static_cast<const cc::Alphabet *>(&cc::UTF8) : &cc::Unicode;
     if (!byteMode && (mode.indexAlphabet == &cc::UTF8)) {
-        failures.push_back(PreconditionFailure{goal, sr.search.re, "the UTF-8 indexed mode, within a text mask"});
+        failures.push_back(PreconditionFailure{goal, search.re, "the UTF-8 indexed mode, within a text mask"});
         return failures;
     }
     ModeTransformation M(lengths, lengths);
-    M.mAllowReversal = sr.search.options.reversal;
-    RE * const transformed = M.transform(sr.search.re, goal);
+    M.mAllowReversal = search.options.reversal;
+    RE * const transformed = M.transform(search.re, goal);
     if (!M.failures(transformed, goal).empty()) return failures;   // (reported by checkPreconditions)
     if (M.mStartsByReversal) {
         failures.push_back(PreconditionFailure{goal, transformed, "the starts of matches found by reversal, within a text mask"});
@@ -9694,6 +9801,10 @@ std::vector<PreconditionFailure> textMaskFailures(const PreparedSearchReplace & 
         }
     }
     return failures;
+}
+
+std::vector<PreconditionFailure> textMaskFailures(const PreparedSearchReplace & sr) {
+    return textMaskFailures(sr.search);
 }
 
 std::vector<PreconditionFailure> checkPreconditions(const PreparedSearchReplace & sr, const cc::Alphabet * sourceEncoding) {
@@ -10515,6 +10626,11 @@ bool planRegionMatches(RE * named, RegionMatchPlan & plan) {
         Name * const n = dyn_cast<Name>(re);
         return n && (n->getFullName().compare(0, ReversedLookaheadPrefix.size(), ReversedLookaheadPrefix) == 0);
     };
+    // Whether a part of the RE can be matched forward, by a pipeline of its own.
+    auto matchesForward = [](RE * re) {
+        return repetitionLimitFailures(re, RE_Goal::MatchEnds).empty() &&
+               forwardFailures(re, &cc::Unicode, &cc::Unicode).empty();
+    };
     // A lookahead of one position at a time, or with a forward strategy.
     auto isSoftLookahead = [&](RE * re) {
         Assertion * const a = dyn_cast<Assertion>(re);
@@ -10608,7 +10724,7 @@ bool planRegionMatches(RE * named, RegionMatchPlan & plan) {
         const bool anywhere = isNullable(reach);     // (an empty RE is)
         if (anywhere) {
             if (m.negated) return false;
-        } else if (!forwardFailures(reach, &cc::Unicode, &cc::Unicode).empty()) {
+        } else if (!matchesForward(reach)) {
             return false;
         }
         const auto f = matches.find(lookahead->getFullName());
@@ -10624,7 +10740,7 @@ bool planRegionMatches(RE * named, RegionMatchPlan & plan) {
     }
     if (matches.empty() || (matches.size() > hardLookaheads(named).size())) return false;
     for (RE * re : plan.forward) {
-        if (hasReference(re) || !forwardFailures(re, &cc::Unicode, &cc::Unicode).empty()) return false;
+        if (hasReference(re) || !matchesForward(re)) return false;
     }
     for (auto & m : matches) plan.reversed.push_back(std::move(m.second));
     return true;
@@ -10635,6 +10751,8 @@ bool RE_PipelineBuilder::matchRegionsPipeline(const PreparedRE & prepared, Strea
     usePrepared(prepared);
     RE * re = prepared.re;
     ensurePrepared(re);
+    // (As in applyModePasses: the plan is made without it.)
+    reportFailures(repetitionLimitFailures(re, RE_Goal::MatchEnds));
     if (mHaveSourceContext && (mCtxt.mCodeUnitAlphabet == &cc::Unicode) && mCtxt.mMatchStarts && mCtxt.mMatchFollows &&
         mModeOptions.reversal && (mReversalStages == nullptr) && (mCtxt.mTextMask == nullptr)) {
         // (Decided before the mode passes, which make the kernels of the RE.)
@@ -10690,6 +10808,7 @@ bool RE_PipelineBuilder::matchRegionsPipeline(const PreparedRE & prepared, Strea
 }
 
 RE * RE_PipelineBuilder::applyModePasses(RE * re, RE_Goal goal) {
+    reportFailures(repetitionLimitFailures(re, goal));
     ModeTransformation M(mCtxt.mLengthAlphabet, mCtxt.mCodeUnitAlphabet);
     // (Compiled forward: the starts by reversal are chosen before, see
     // matchStartsPipeline.)

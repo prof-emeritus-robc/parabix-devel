@@ -14,6 +14,7 @@
 #   - the cases with a pin in the driver: races, and others that coverage can't tell apart;
 #   - the tests in PINNED_TESTS;
 #   - the quickest case of each driver, so that none is left out.
+# The tests in EXTENDED_TESTS are never taken.
 # The elements of pipelines count only for the tests of pipelines (--pipeline-tests).  Kernels
 # whose names differ only by a hash of what they are for, a regular expression say, are taken
 # as one: each case would have its own.  The code that generates them counts in full.
@@ -57,6 +58,11 @@ PINNED_TESTS = {
     'xlit_filter_run_end_test',
     # The outputs of the CSV tools for small inputs: quotes, line ends, the end of the input
     'csv2json_test', 'csv_tools_test'}
+
+# Whole tests to be in the extended tier whatever they cover
+EXTENDED_TESTS = {
+    # 40 s, most of it to compile one kernel, the lengths of the names (UnicodeNamePipeline)
+    'test_name_writers'}
 
 
 HASH = re.compile(r'(?<![0-9a-f])[0-9a-f]{40}(?![0-9a-f])')
@@ -113,7 +119,8 @@ def main():
     print('%6s %7s %7s' % ('share', 'cases', 'time'))
     marks = [m for m in (0.5, 0.6, 0.7, 0.8, 0.85, 0.9, 0.95, 0.97, 0.98, 0.99, 1.0) if m * len(every) > len(have)]
     # What a case adds only becomes less, so that the first whose value is up to date is the best.
-    heap = [(-len(covered[c] - have) / seconds[c], c) for c in cases if c not in core]
+    heap = [(-len(covered[c] - have) / seconds[c], c) for c in cases
+            if c not in core and c not in {WHOLE_TEST + ':' + t for t in EXTENDED_TESTS}]
     heapq.heapify(heap)
     chosen = set(core)
     reached = len(have) >= args.share * len(every)

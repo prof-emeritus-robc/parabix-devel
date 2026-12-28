@@ -132,6 +132,6 @@ Four steps, each usable on its own; the effort figures are estimates of focused 
 1. **Measure (done).** `PARABIX_COVERAGE` CMake option, the JIT edge pass behind its variable, `QA/testcase.py`, the report, and the helper in the drivers with many cases.
 2. **Choose the core tier (done).** Coverage of the whole suite, `QA/test-tiers.json`, and fault replay on 4 known fixes: the core tier finds each of them.
 3. **Switch the default (done on the branch).** `ctest` runs core; the daily CI runs everything on linux-x64 and linux-arm64 in turn, and a release on every platform.
-4. **Make core cheaper.** Split the slow tests that are still one case each, `test_name_writers` first, and give richer texts to kernels that run only on thin ones.
+4. **Make core cheaper.** Split the slow tests that are still one case each, and give richer texts to kernels that run only on thin ones.
 
 **Machine cost:** it depends on the kernels, since every case compiles all of its own. A case took 0.3 s in `nested_pipeline_outputs_test`, 7 s on average in the xlit sample, and 34 s in `normalization_test` on 2 cores (14 s on an M3). An estimated 3,000 to 6,000 cases, 3 times each, are therefore well over the 6-hour limit of one GitHub job, and the job has to be split by driver. Disk use is transient: 23 MB of raw profile per case, deleted once reduced to a set.

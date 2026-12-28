@@ -91,7 +91,8 @@ All platforms run everything before a release (`release.yml`), and in a run by h
 (`gh workflow run ci.yml -f tier=all`).  When one of these finds one, the case that did gets
 a pin in its driver, with the reason, and is run in the core tier from then on (`pin`,
 `QA/testcase.py`).  Whole tests are pinned in `PINNED_TESTS` of `QA/coverage_select.py`: those that
-check errors, those of the pipeline compiler and those of the CSV tools.
+check errors, those of the pipeline compiler and those of the CSV tools.  Those in
+`EXTENDED_TESTS` are in the extended tier whatever they cover.
 
 To choose the tier again, run the tests in a `PARABIX_COVERAGE` build with a
 `$PARABIX_COVERAGE_DIR` for each driver, and `QA/coverage_tests.py` for the tests whose

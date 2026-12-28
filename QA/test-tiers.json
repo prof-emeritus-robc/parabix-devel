@@ -7917,6 +7917,7 @@
   "state_scan_test",
   "string_set_test",
   "test_name_escapes",
+  "test_name_writers",
   "test_run_replace",
   "tool_io_test",
   "xch_test",

@@ -56,7 +56,7 @@ Value * IDISA_AVX_Builder::hsimd_signmask(unsigned fw, Value * a) {
 }
 
 Value * IDISA_AVX_Builder::CreateZeroHiBitsFrom(Value * bits, Value * pos, const Twine Name) {
-    if (hasFeature(Feature::AVX_BMI)) {
+    if (hasFeature(Feature::AVX_BMI2)) {
         Type * const Ty = bits->getType();
         if (Ty == getInt64Ty()) {
             Function * bzhi_64 = Intrinsic::getOrInsertDeclaration(getModule(), Intrinsic::x86_bmi_bzhi_64);

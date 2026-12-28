@@ -18,6 +18,9 @@
 //      merge:   the bytes at the 1s and at the 0s, filtered and merged again
 //      shiftback: each byte at a 1 moved to the preceding 1 (IndexedShiftBack), 0 elsewhere
 //
+//      insert:  the bytes with as many 0s before each (or after it, with -after) as its byte in
+//               the mask file says, a number of -n bits
+//
 //  With -n more than 8, further streams (of the mask file) are processed also,
 //  but only the first 8 are written.
 
@@ -42,15 +45,16 @@
 using namespace llvm;
 using namespace kernel;
 
-enum class Operation { Filter, Fields, Bytes, Sets, Pairs, Spread, Merge, Items, ShiftBack };
+enum class Operation { Filter, Fields, Bytes, Sets, Pairs, Spread, Merge, Items, ShiftBack, Insert };
 
 static codegen::OptionCategory testOptions("filter_spread_merge Options", "filter_spread_merge options.");
-static cl::opt<std::string> operationName(cl::Positional, cl::desc("<filter, fields, bytes, sets, pairs, spread, merge, items or shiftback>"), cl::Required, cl::cat(testOptions));
+static cl::opt<std::string> operationName(cl::Positional, cl::desc("<filter, fields, bytes, sets, pairs, spread, merge, items, shiftback or insert>"), cl::Required, cl::cat(testOptions));
 static cl::opt<std::string> inputFile(cl::Positional, cl::desc("<input file>"), cl::Required, cl::cat(testOptions));
 static cl::opt<std::string> maskFile(cl::Positional, cl::desc("<mask file>"), cl::Required, cl::cat(testOptions));
 static cl::opt<unsigned> streamCount("n", cl::desc("Number of streams (1 to 21)"), cl::init(8), cl::cat(testOptions));
 static cl::opt<unsigned> fieldWidth("fw", cl::desc("Field width of spread"), cl::init(64), cl::cat(testOptions));
 
+static cl::opt<bool> insertAfter("after", cl::desc("Insert after each item"), cl::init(false), cl::cat(testOptions));
 static cl::opt<unsigned> elementWidth("width", cl::desc("Element width of bytes: 8, 16, 32 or 64"), cl::init(8), cl::cat(testOptions));
 
 typedef void (*TestFunctionType)(uint32_t fd, uint32_t maskfd);
@@ -72,6 +76,8 @@ int main(int argc, char * argv[]) {
         operation = Operation::Items;
     } else if (operationName == "merge") {
         operation = Operation::Merge;
+    } else if (operationName == "insert") {
+        operation = Operation::Insert;
     } else if (operationName == "shiftback") {
         operation = Operation::ShiftBack;
     } else if (operationName != "filter") {
@@ -106,7 +112,13 @@ int main(int argc, char * argv[]) {
     }
     StreamSet * const maskBasis = basisOf("maskfd");
     StreamSet * const mask = P.CreateStreamSet(1);
-    P.CreateKernelCall<StreamSelect>(mask, Select(maskBasis, {0}));
+    if (operation == Operation::Insert) {
+        StreamSet * const counts = P.CreateStreamSet(std::min<unsigned>(streamCount, 8));
+        P.CreateKernelCall<StreamSelect>(counts, Select(maskBasis, streamutils::Range(0, counts->getNumElements())));
+        InsertionSpreadMask(P, counts, mask, insertAfter ? InsertPosition::After : InsertPosition::Before);
+    } else {
+        P.CreateKernelCall<StreamSelect>(mask, Select(maskBasis, {0}));
+    }
     const int fd = open(inputFile.c_str(), O_RDONLY);
     const int maskfd = open(maskFile.c_str(), O_RDONLY);
     if (fd < 0 || maskfd < 0) {
@@ -117,6 +129,17 @@ int main(int argc, char * argv[]) {
         StreamSet * const filteredBytes = P.CreateStreamSet(1, elementWidth);
         FilterByMask(P, mask, dataBytes, filteredBytes);
         P.CreateKernelCall<StdOutKernel>(filteredBytes);
+        reinterpret_cast<TestFunctionType>(P.compile())(fd, maskfd);
+        close(fd);
+        close(maskfd);
+        return 0;
+    }
+    if (operation == Operation::Insert) {
+        StreamSet * const spread = P.CreateStreamSet(8);
+        SpreadByMask(P, mask, dataBasis, spread);
+        StreamSet * const outputBytes = P.CreateStreamSet(1, 8);
+        P.CreateKernelCall<P2SKernel>(spread, outputBytes);
+        P.CreateKernelCall<StdOutKernel>(outputBytes);
         reinterpret_cast<TestFunctionType>(P.compile())(fd, maskfd);
         close(fd);
         close(maskfd);

@@ -32,6 +32,14 @@ static cl::opt<bool> SeparatedMergeByMask("separated-merge-by-mask", cl::desc("I
 static cl::opt<bool> UnalignedLoads("UnalignedLoads", cl::desc("Use unaligned loads in ElemSpread"), cl::init(false), cl::cat(codegen::StreamKernelOptions));
 static cl::opt<bool> RecursiveSpreadMaskCalculation("RecursiveSpreadMaskCalculation", cl::desc("Use recursive multi-kernel approach to insertion spread mask calculation (legacy)"), cl::init(false), cl::cat(codegen::StreamKernelOptions));
 
+static cl::opt<unsigned> InsertionMaskDenseMin("insertion-mask-dense-min", cl::Hidden, cl::init(6),
+    cl::desc("InsertionSpreadMask: the least number of insertions in a 64-bit word for which it is taken 8 positions at a time, if none is of more than 7 (default: 6)"),
+    cl::cat(codegen::StreamKernelOptions));
+
+static cl::opt<unsigned> InsertionMaskWideMin("insertion-mask-wide-min", cl::Hidden, cl::init(12),
+    cl::desc("InsertionSpreadMask: the least number of insertions in a 64-bit word for which it is taken 4 positions at a time, if some are of 8 to 15 (default: 12)"),
+    cl::cat(codegen::StreamKernelOptions));
+
 enum class SpreadMode {Auto, Separate, Vector, Words};
 static cl::opt<SpreadMode> SpreadModeOption("spread-mode", cl::Hidden, cl::init(SpreadMode::Auto),
     cl::desc("SpreadByMask and MergeByMask of bit streams, the latter by vectors with separate (default: auto)"),
@@ -2082,218 +2090,391 @@ InsertionSpreadMaskKernel::InsertionSpreadMaskKernel(LLVMTypeSystemInterface & t
                                                      StreamSet * bixNumInsertCount,
                                                      StreamSet * spread_mask,
                                                      InsertPosition p)
-    : TwoLevelScanKernel(ts, "InsertionSpreadMaskKernel" + InsertString(bixNumInsertCount, p),
-                         ScanWordWidth,
-                         "bixNumInsertCount",
-                         {LoopVar("bn_processed", ts.getSizeTy()),
-                          LoopVar("sm_produced", ts.getSizeTy()),
-                          LoopVar("sm_pending", ts.getIntNTy(ScanWordWidth))}),
-      mBixBits(bixNumInsertCount->getNumElements()),
-      mExpansionWidth(1U << mBixBits), mInsertPos(p) {
-        mMasks.resize(mBixBits);
-        mInputStreamSets.push_back(Binding{"bixNumInsertCount", bixNumInsertCount});
-        mOutputStreamSets.push_back(Binding{"spread_mask", spread_mask, BoundedRate(1, mExpansionWidth), EmptyWriteOverflow()});
-    }
+    : MultiBlockKernel(ts, "InsertionSpreadMaskKernel" + InsertString(bixNumInsertCount, p)
+                           + "d" + std::to_string(InsertionMaskDenseMin) + "." + std::to_string(InsertionMaskWideMin),
+        {Binding{"bixNumInsertCount", bixNumInsertCount}},
+        {Binding{"spread_mask", spread_mask, BoundedRate(1, 1U << bixNumInsertCount->getNumElements()), EmptyWriteOverflow()}},
+        {}, {}, {}),
+      mBixBits(bixNumInsertCount->getNumElements()), mInsertPos(p) {}
 
-void InsertionSpreadMaskKernel::initialize(KernelBuilder & b) {
-    IntegerType * const scanWordTy = b.getIntNTy(ScanWordWidth);
-    Constant * const SCANWORD_WIDTH = b.getSize(ScanWordWidth);
-    Value * initialProcessed = b.getProcessedItemCount("bixNumInsertCount");
-    Value * initialProduced = b.getProducedItemCount("spread_mask");
-    Value * sm_offset = b.CreateURem(initialProduced, SCANWORD_WIDTH);
-    Value * sm_base = b.CreateSub(initialProduced, sm_offset);
-    Value * sm_base_ptr = b.getRawOutputPointer("spread_mask", sm_base);
-    Value * sm_initial = b.CreateLoad(scanWordTy, sm_base_ptr);
-    Constant * sw_ONE = b.getIntN(ScanWordWidth, 1);
-    Value * offset_mask = b.CreateSub(b.CreateShl(sw_ONE, b.CreateZExtOrTrunc(sm_offset, scanWordTy)), sw_ONE);
-    Value * initialPending = b.CreateAnd(sm_initial, offset_mask);
-    mLoopVarInitialValues.resize(3);
-    mLoopVarInitialValues[bn_processed] = initialProcessed;
-    mLoopVarInitialValues[sm_produced] = initialProduced;
-    mLoopVarInitialValues[sm_pending] = initialPending;
-}
+//  With counts of at most 6 bits, there are fewer than 64 0s in a run, which is in at most two words.
+constexpr unsigned MaxShortRunBixBits = 6;
 
-void InsertionSpreadMaskKernel::wordPrologueLogic(KernelBuilder & b,
-                                                  Value * absWordPos,
-                                                  std::vector<Value *> indexWord,
-                                                  std::vector<Value *> & loopVars) {
-    IntegerType * sizeTy = b.getSizeTy();
-    IntegerType * scanWordTy = b.getIntNTy(ScanWordWidth);
-    Constant * ZERO = b.getSize(0);
+//  The input is taken by 64-bit words, and each word in one of three ways:
+//    - no insertions: 64 1s (or a block of 1s, if there are none in the block);
+//    - many insertions, of at most 7 or at most 15 each: generateDenseWord, the time of which
+//      does not depend on their number;
+//    - otherwise generateSparseWord, a loop over the insertions.
+void InsertionSpreadMaskKernel::generateMultiBlockLogic(KernelBuilder & b, Value * const numOfStrides) {
+    Type * const sizeTy = b.getSizeTy();
+    IntegerType * const wordTy = b.getInt64Ty();
+    const unsigned blockWidth = b.getBitBlockWidth();
+    const unsigned wordsPerBlock = blockWidth / 64;
+    Constant * const ZERO = b.getSize(0);
     Constant * const ONE = b.getSize(1);
-    Constant * const SCANWORD_BITS = b.getSize(ScanWordWidth);
-    Constant * const sw_ONES = ConstantInt::getAllOnesValue(scanWordTy);
-    BasicBlock * indexWordsReady = b.GetInsertBlock();
-    BasicBlock * fillLoop = b.CreateBasicBlock("fillLoop");
-    BasicBlock * fillComplete = b.CreateBasicBlock("fillComplete");
+    Constant * const BLOCK_WIDTH = b.getSize(blockWidth);
+    Constant * const ONES = ConstantInt::getAllOnesValue(wordTy);
+    auto below = [&](Value * bit) { return b.CreateNot(b.CreateShl(ONES, b.CreateZExtOrTrunc(bit, wordTy))); };
+    auto inWord = [&](Value * position) { return b.CreateURem(position, b.getSize(64)); };
+    auto wordPtr = [&](Value * ptr, Value * position) { return b.CreateGEP(wordTy, ptr, b.CreateUDiv(position, b.getSize(64))); };
 
-    for (unsigned i = 0; i < mMasks.size(); i++) {
-        mMasks[i] = indexWord[i];
-    }
-    Value * inputAdvance = b.CreateSub(absWordPos, loopVars[bn_processed]);
-    Value * sm_word = b.CreateUDiv(loopVars[sm_produced], SCANWORD_BITS);
-    Value * sm_offset = b.CreateURem(loopVars[sm_produced], SCANWORD_BITS);
-    Value * sm_base = b.CreateSub(loopVars[sm_produced], sm_offset);
-    Value * sm_word_ptr = b.getRawOutputPointer("spread_mask", sm_base);
+    //  Positions in the output are relative to the word with the first.
+    Value * const produced = b.getProducedItemCount("spread_mask");
+    Value * const initialPosition = inWord(produced);
+    Value * const firstWord = b.CreateSub(produced, initialPosition);
+    Value * const outputPtr = b.CreatePointerCast(b.getRawOutputPointer("spread_mask", firstWord), wordTy->getPointerTo());
+    Value * const initialBits = b.CreateAnd(b.CreateAlignedLoad(wordTy, outputPtr, 8), below(initialPosition));
 
-    Value * offset_mask = b.CreateSub(b.CreateShl(ONE, sm_offset), ONE);
-    offset_mask = b.CreateZExtOrTrunc(offset_mask, scanWordTy);
-    // We may fill the current pending scanword.
-    Value * pending_filled = b.CreateOr(loopVars[sm_pending], b.CreateNot(offset_mask));
-    // Calculate the final produced values upon updating of the
-    // output mask with inputAdvance 1 bits.
-    Value * updated_produced = b.CreateAdd(loopVars[sm_produced], inputAdvance);
-    Value * final_word = b.CreateUDiv(updated_produced, SCANWORD_BITS);
-    Value * final_offset = b.CreateURem(updated_produced, SCANWORD_BITS);
-    Value * final_mask = b.CreateSub(b.CreateShl(ONE, final_offset), ONE);
-    final_mask = b.CreateZExtOrTrunc(final_mask, scanWordTy);
-    //
-    Value * wordsToFill = b.CreateSub(final_word, sm_word);
-    Value * doesNotFill = b.CreateICmpEQ(sm_word, final_word);
-    pending_filled = b.CreateSelect(doesNotFill, b.CreateAnd(final_mask, pending_filled), pending_filled);
-    b.CreateStore(pending_filled, sm_word_ptr);
-    Value * final_pending = b.CreateSelect(doesNotFill, pending_filled, final_mask);
-    
-    b.CreateCondBr(doesNotFill, fillComplete, fillLoop);
+    //  At the end of the input, the last block is copied without the bits after the end.
+    ArrayType * const countsTy = ArrayType::get(b.getBitBlockType(), mBixBits);
+    Value * const lastCounts = b.CreateAllocaAtEntryPoint(countsTy);
+    Value * const items = b.CreateSelect(b.isFinal(), b.getAccessibleItemCount("bixNumInsertCount"),
+                                         b.CreateMul(numOfStrides, b.getSize(getStride())));
+    Value * const numOfBlocks = b.CreateCeilUDiv(items, BLOCK_WIDTH);
+    Value * const itemsInLast = b.CreateURem(items, BLOCK_WIDTH);
+    Value * const partial = b.CreateICmpNE(itemsInLast, ZERO);
+    Value * const partialBlockNo = b.CreateSelect(partial, b.CreateSub(numOfBlocks, ONE), ConstantInt::getAllOnesValue(sizeTy));
 
-    b.SetInsertPoint(fillLoop);
-    PHINode * fillCounter = b.CreatePHI(sizeTy, 2);
-    fillCounter->addIncoming(ZERO, indexWordsReady);
-    Value * nextScanWord = b.CreateAdd(fillCounter, ONE);
-    Value * atFinal = b.CreateICmpEQ(nextScanWord, wordsToFill);
-    Value * toStore = b.CreateSelect(atFinal, final_pending, sw_ONES);
-    b.CreateStore(toStore, b.CreateGEP(scanWordTy, sm_word_ptr, nextScanWord));
-    fillCounter->addIncoming(nextScanWord, fillLoop);
-    b.CreateCondBr(atFinal, fillComplete, fillLoop);
+    BasicBlock * const copyLast = b.CreateBasicBlock("copyLastCounts");
+    BasicBlock * const start = b.CreateBasicBlock("start");
+    BasicBlock * const blockLoop = b.CreateBasicBlock("blockLoop");
+    BasicBlock * const fillBlock = b.CreateBasicBlock("fillBlock");
+    BasicBlock * const wordLoop = b.CreateBasicBlock("wordLoop");
+    BasicBlock * const fillWord = b.CreateBasicBlock("fillWord");
+    BasicBlock * const someInsertions = b.CreateBasicBlock("someInsertions");
+    BasicBlock * const wordDone = b.CreateBasicBlock("wordDone");
+    BasicBlock * const blockDone = b.CreateBasicBlock("blockDone");
+    BasicBlock * const done = b.CreateBasicBlock("insertionsDone");
+    b.CreateUnlikelyCondBr(partial, copyLast, start);
 
-    b.SetInsertPoint(fillComplete);
-    loopVars[bn_processed] = absWordPos;
-    loopVars[sm_produced] = updated_produced;
-    loopVars[sm_pending] = final_pending;
-}
-
-void InsertionSpreadMaskKernel::generateProcessingLogic(KernelBuilder & b,
-                                                        Value * absItemPos,
-                                                        std::vector<Value *> & loopVars) {
-    IntegerType * sizeTy = b.getSizeTy();
-    IntegerType * scanWordTy = b.getIntNTy(ScanWordWidth);
-    Constant * ONE = b.getSize(1);
-    Constant * const SCANWORD_BITS = b.getSize(ScanWordWidth);
-    Constant * sw_ZERO = b.getIntN(ScanWordWidth, 0);
-    Constant * sw_ONE = b.getIntN(ScanWordWidth, 1);
-    Value * sm_offset = b.CreateURem(loopVars[sm_produced], SCANWORD_BITS);
-    Value * sm_base = b.CreateSub(loopVars[sm_produced], sm_offset);
-    Value * sm_word_ptr = b.getRawOutputPointer("spread_mask", sm_base);
-    // Determine how far we have advanced the input, and generate this many
-    // 1 bits to the output spread mask.
-    Value * advanceAmt = b.CreateSub(absItemPos, loopVars[bn_processed]);
-    Value * advanceAmt_mask = b.CreateSub(b.CreateShl(ONE, advanceAmt), ONE);
-    Value * advanced_mask = b.CreateZExtOrTrunc(b.CreateShl(advanceAmt_mask, sm_offset), scanWordTy);
-    Value * pending_updated = b.CreateOr(loopVars[sm_pending], advanced_mask);
-    // We may have filled the word; write it out in case we move on.
-    b.CreateStore(pending_updated, sm_word_ptr);
-
-    Value * producedAfterAdvance = b.CreateAdd(loopVars[sm_produced], advanceAmt);
-    Value * sm_word_advance = b.CreateICmpUGE(b.CreateSub(producedAfterAdvance, sm_base), SCANWORD_BITS);
-    Value * new_offset = b.CreateURem(producedAfterAdvance, SCANWORD_BITS);
-    Value * new_mask = b.CreateSub(b.CreateShl(ONE, new_offset), ONE);
-    Value * pendingAfterAdvance = b.CreateSelect(sm_word_advance, new_mask, pending_updated);
-    sm_word_ptr = b.CreateSelect(sm_word_advance, b.CreateGEP(scanWordTy, sm_word_ptr, ONE), sm_word_ptr);
-
-    Value * posInScanWord = b.CreateURem(absItemPos, SCANWORD_BITS);
-    posInScanWord = b.CreateZExtOrTrunc(posInScanWord, scanWordTy);
-    Value * insertAmt = b.getSize(0);
+    b.SetInsertPoint(copyLast);
+    Value * const inFile = b.CreateNot(b.bitblock_mask_from(itemsInLast));
     for (unsigned i = 0; i < mBixBits; i++) {
-        Value * theBit = b.CreateAnd(b.CreateLShr(mMasks[i], posInScanWord), sw_ONE);
-        theBit = b.CreateZExtOrTrunc(theBit, sizeTy);
-        insertAmt = b.CreateAdd(insertAmt, b.CreateShl(theBit, b.getSize(i)));
+        Value * const counts = b.loadInputStreamBlock("bixNumInsertCount", b.getInt32(i), partialBlockNo);
+        b.CreateBlockAlignedStore(b.bitCast(b.CreateAnd(b.bitCast(counts), b.bitCast(inFile))),
+                                  b.CreateGEP(countsTy, lastCounts, {b.getInt32(0), b.getInt32(i)}));
     }
-    //  Depending on InsertPosition (Before or After), generate insertAmt zeroes
-    //  plus a single 1 bit to the output spreadmask.
-    Value * totalInsert = b.CreateAdd(insertAmt, ONE);
-    Value * producedAfterInsert = b.CreateAdd(producedAfterAdvance, totalInsert);
-    Value * pendingAfterInsert = nullptr;
+    b.CreateBr(start);
 
-    if (mInsertPos == InsertPosition::After) {
-        // Generate a 1 bit followed by insertAmt zeroes.
-        Value * sw_offset = b.CreateZExtOrTrunc(new_offset, scanWordTy);
-        Value * newPending = b.CreateOr(pendingAfterAdvance, b.CreateShl(sw_ONE, sw_offset));
-        // We may have filled the word; write it out in case we move on.
-        b.CreateStore(newPending, sm_word_ptr);
-        Value * updatedOffset = b.CreateAdd(totalInsert, new_offset);
-        Value * pack_filled = b.CreateICmpUGE(updatedOffset, SCANWORD_BITS);
-        pendingAfterInsert = b.CreateSelect(pack_filled, sw_ZERO, newPending);
-    } else {
-        // Generate insertAmt zeroes followed by a 1 bit.
-        Value * bitOffset = b.CreateAdd(new_offset, insertAmt);
-        Value * overflow = b.CreateICmpUGE(bitOffset, SCANWORD_BITS);
-        bitOffset = b.CreateURem(bitOffset, SCANWORD_BITS);
-        Value * placedBit = b.CreateShl(sw_ONE, b.CreateZExtOrTrunc(bitOffset, scanWordTy));
-        Value * currentPending = b.CreateSelect(overflow, pendingAfterAdvance, b.CreateOr(pendingAfterAdvance, placedBit));
-        // We may have filled the word; write it out in case we move on.
-        b.CreateStore(currentPending, sm_word_ptr);
-        Value * updatedOffset = b.CreateAdd(totalInsert, new_offset);
-        Value * pack_filled = b.CreateICmpUGE(updatedOffset, SCANWORD_BITS);
-        pendingAfterInsert = b.CreateSelect(pack_filled, placedBit, currentPending);
-        Value * zero_pending = b.CreateXor(pack_filled, overflow);
-        pendingAfterInsert = b.CreateSelect(zero_pending, sw_ZERO, pendingAfterInsert);
+    b.SetInsertPoint(start);
+    b.CreateLikelyCondBr(b.CreateICmpNE(numOfBlocks, ZERO), blockLoop, done);
+
+    b.SetInsertPoint(blockLoop);
+    PHINode * const blockNo = b.CreatePHI(sizeTy, 2);
+    blockNo->addIncoming(ZERO, start);
+    PHINode * const blockPosition = b.CreatePHI(sizeTy, 2);
+    blockPosition->addIncoming(initialPosition, start);
+    PHINode * const blockBits = b.CreatePHI(wordTy, 2);
+    blockBits->addIncoming(initialBits, start);
+    PointerType * const wordPtrTy = wordTy->getPointerTo();
+    Value * const countsPtr = b.CreateSelect(b.CreateICmpEQ(blockNo, partialBlockNo),
+        b.CreatePointerCast(lastCounts, wordPtrTy),
+        b.CreatePointerCast(b.getInputStreamBlockPtr("bixNumInsertCount", b.getInt32(0), blockNo), wordPtrTy));
+    Value * anyInBlock = b.allZeroes();
+    for (unsigned i = 0; i < mBixBits; i++) {
+        Value * const ptr = b.CreateGEP(wordTy, countsPtr, b.getInt32(i * wordsPerBlock));
+        anyInBlock = b.CreateOr(anyInBlock, b.CreateAlignedLoad(b.getBitBlockType(), b.CreatePointerCast(ptr, b.getBitBlockType()->getPointerTo()), blockWidth / 8));
     }
-    loopVars[bn_processed] = b.CreateAdd(absItemPos, ONE);
-    loopVars[sm_produced] = producedAfterInsert;
-    loopVars[sm_pending] = pendingAfterInsert;
+    b.CreateCondBr(b.bitblock_any(anyInBlock), wordLoop, fillBlock);
+
+    b.SetInsertPoint(fillBlock);
+    Value * const fillPtr = wordPtr(outputPtr, blockPosition);
+    b.CreateAlignedStore(b.CreateOr(blockBits, b.CreateShl(ONES, b.CreateZExtOrTrunc(inWord(blockPosition), wordTy))), fillPtr, 8);
+    b.CreateAlignedStore(b.allOnes(), b.CreatePointerCast(b.CreateGEP(wordTy, fillPtr, b.getInt32(1)), b.getBitBlockType()->getPointerTo()), 8);
+    Value * const filledPosition = b.CreateAdd(blockPosition, BLOCK_WIDTH);
+    Value * const filledBits = below(inWord(blockPosition));
+    b.CreateBr(blockDone);
+
+    b.SetInsertPoint(wordLoop);
+    PHINode * const wordNo = b.CreatePHI(sizeTy, 2);
+    wordNo->addIncoming(ZERO, blockLoop);
+    PHINode * const position = b.CreatePHI(sizeTy, 2);
+    position->addIncoming(blockPosition, blockLoop);
+    PHINode * const bits = b.CreatePHI(wordTy, 2);
+    bits->addIncoming(blockBits, blockLoop);
+    std::vector<Value *> counts(mBixBits);
+    Value * marks = b.getInt64(0);
+    Value * over7 = b.getInt64(0);
+    Value * over15 = b.getInt64(0);
+    for (unsigned i = 0; i < mBixBits; i++) {
+        counts[i] = b.CreateAlignedLoad(wordTy, b.CreateGEP(wordTy, countsPtr, b.CreateAdd(wordNo, b.getSize(i * wordsPerBlock))), 8);
+        marks = b.CreateOr(marks, counts[i]);
+        if (i >= 3) over7 = b.CreateOr(over7, counts[i]);
+        if (i >= 4) over15 = b.CreateOr(over15, counts[i]);
+    }
+    SmallVector<std::pair<Pending, BasicBlock *>, 4> results;
+    auto finishWord = [&](Pending p) {
+        results.emplace_back(p, b.GetInsertBlock());
+        b.CreateBr(wordDone);
+    };
+    b.CreateCondBr(b.CreateICmpEQ(marks, b.getInt64(0)), fillWord, someInsertions);
+
+    b.SetInsertPoint(fillWord);
+    b.CreateAlignedStore(b.CreateOr(bits, b.CreateShl(ONES, b.CreateZExtOrTrunc(inWord(position), wordTy))), wordPtr(outputPtr, position), 8);
+    finishWord({b.CreateAdd(position, b.getSize(64)), below(inWord(position))});
+
+    b.SetInsertPoint(someInsertions);
+    if (b.hasScalarPextPdep()) {
+        BasicBlock * const dense = b.CreateBasicBlock("denseWord", wordDone);
+        BasicBlock * const sparse = b.CreateBasicBlock("sparseWord", wordDone);
+        Value * const insertions = b.CreatePopcount(marks);
+        Value * const many = b.CreateICmpUGE(insertions, b.getInt64(InsertionMaskDenseMin));
+        Value * const isDense = b.CreateAnd(many, b.CreateICmpEQ(over7, b.getInt64(0)));
+        if (mBixBits > 3) {
+            BasicBlock * const testWide = b.CreateBasicBlock("testWide", sparse);
+            BasicBlock * const wide = b.CreateBasicBlock("wideWord", sparse);
+            b.CreateCondBr(isDense, dense, testWide);
+            b.SetInsertPoint(testWide);
+            Value * const manyWide = b.CreateICmpUGE(insertions, b.getInt64(InsertionMaskWideMin));
+            b.CreateCondBr(b.CreateAnd(manyWide, b.CreateICmpEQ(over15, b.getInt64(0))), wide, sparse);
+            b.SetInsertPoint(wide);
+            finishWord(generateDenseWord(b, counts, outputPtr, {position, bits}, 16));
+        } else {
+            b.CreateCondBr(isDense, dense, sparse);
+        }
+        b.SetInsertPoint(dense);
+        finishWord(generateDenseWord(b, counts, outputPtr, {position, bits}, 8));
+        b.SetInsertPoint(sparse);
+    }
+    finishWord(generateSparseWord(b, counts, marks, outputPtr, {position, bits}));
+
+    b.SetInsertPoint(wordDone);
+    PHINode * const nextPosition = b.CreatePHI(sizeTy, 4);
+    PHINode * const nextBits = b.CreatePHI(wordTy, 4);
+    for (const auto & r : results) {
+        nextPosition->addIncoming(r.first.position, r.second);
+        nextBits->addIncoming(r.first.bits, r.second);
+    }
+    Value * const nextWordNo = b.CreateAdd(wordNo, ONE);
+    wordNo->addIncoming(nextWordNo, wordDone);
+    position->addIncoming(nextPosition, wordDone);
+    bits->addIncoming(nextBits, wordDone);
+    b.CreateCondBr(b.CreateICmpNE(nextWordNo, b.getSize(wordsPerBlock)), wordLoop, blockDone);
+
+    b.SetInsertPoint(blockDone);
+    PHINode * const newPosition = b.CreatePHI(sizeTy, 2);
+    newPosition->addIncoming(filledPosition, fillBlock);
+    newPosition->addIncoming(nextPosition, wordDone);
+    PHINode * const newBits = b.CreatePHI(wordTy, 2);
+    newBits->addIncoming(filledBits, fillBlock);
+    newBits->addIncoming(nextBits, wordDone);
+    Value * const nextBlockNo = b.CreateAdd(blockNo, ONE);
+    blockNo->addIncoming(nextBlockNo, blockDone);
+    blockPosition->addIncoming(newPosition, blockDone);
+    blockBits->addIncoming(newBits, blockDone);
+    b.CreateCondBr(b.CreateICmpNE(nextBlockNo, numOfBlocks), blockLoop, done);
+
+    b.SetInsertPoint(done);
+    PHINode * const lastPosition = b.CreatePHI(sizeTy, 2);
+    lastPosition->addIncoming(initialPosition, start);
+    lastPosition->addIncoming(newPosition, blockDone);
+    PHINode * const lastBits = b.CreatePHI(wordTy, 2);
+    lastBits->addIncoming(initialBits, start);
+    lastBits->addIncoming(newBits, blockDone);
+    b.CreateAlignedStore(lastBits, wordPtr(outputPtr, lastPosition), 8);
+    //  The positions after the end of the input had a 1 each: these are taken off.
+    Value * const finalPosition = b.CreateSub(lastPosition, b.CreateSub(b.CreateMul(numOfBlocks, BLOCK_WIDTH), items));
+    Value * const finalPtr = wordPtr(outputPtr, finalPosition);
+    b.CreateAlignedStore(b.CreateAnd(b.CreateAlignedLoad(wordTy, finalPtr, 8), below(inWord(finalPosition))), finalPtr, 8);
+    b.setProducedItemCount("spread_mask", b.CreateAdd(firstWord, finalPosition));
 }
 
-void InsertionSpreadMaskKernel::finalize(KernelBuilder & b, std::vector<Value *> & loopVarFinalValues) {
-    BasicBlock * finalizeSpread = b.GetInsertBlock();
-    BasicBlock * finalFillLoop = b.CreateBasicBlock("finalFillLoop");
-    BasicBlock * finalFillComplete = b.CreateBasicBlock("finalFillComplete");
-    IntegerType * sizeTy = b.getSizeTy();
-    IntegerType * scanWordTy = b.getIntNTy(ScanWordWidth);
-    Constant * ZERO = b.getSize(0);
-    Constant * ONE = b.getSize(1);
-    Constant * const SCANWORD_BITS = b.getSize(ScanWordWidth);
-    Constant * const sw_ONES = ConstantInt::getAllOnesValue(scanWordTy);
+//  Each position becomes a field (of 8 bits for counts of at most 7, or 16 for at most 15) with
+//  its 1 and, before or after it, its 0s.  PEXT then packs the fields of 8 or 4 positions, to
+//  at most 64 bits, which are appended to the output.
+InsertionSpreadMaskKernel::Pending InsertionSpreadMaskKernel::generateDenseWord(KernelBuilder & b, const std::vector<Value *> & counts,
+                                                                                Value * outputPtr, Pending pending, const unsigned fieldWidth) {
+    IntegerType * const wordTy = b.getInt64Ty();
+    IntegerType * const fieldTy = b.getIntNTy(fieldWidth);
+    const unsigned lanes = b.getBitBlockWidth() / fieldWidth;
+    const unsigned words = b.getBitBlockWidth() / 64;
+    FixedVectorType * const fieldsTy = FixedVectorType::get(fieldTy, lanes);
+    FixedVectorType * const wordsTy = FixedVectorType::get(wordTy, words);
+    Constant * const LOW_BITS = b.getInt64(~uint64_t(0) / ((uint64_t(1) << fieldWidth) - 1));
+    for (unsigned first = 0; first < 64; first += lanes) {
+        SmallVector<int, 64> fieldOfPosition(lanes);
+        SmallVector<Constant *, 64> bitOfPosition(lanes);
+        for (unsigned i = 0; i < lanes; i++) {
+            fieldOfPosition[i] = (first + i) / fieldWidth;
+            bitOfPosition[i] = ConstantInt::get(fieldTy, 1U << ((first + i) % fieldWidth));
+        }
+        //  1 << count, in each field (none goes into the next, as counts are less than its width)
+        Value * ends = ConstantVector::getSplat(ElementCount::getFixed(lanes), ConstantInt::get(fieldTy, 1));
+        for (unsigned k = 0; k < std::min(mBixBits, fieldWidth == 8 ? 3U : 4U); k++) {
+            Value * const countFields = b.CreateBitCast(counts[k], FixedVectorType::get(fieldTy, 64 / fieldWidth));
+            Value * const spread = b.CreateShuffleVector(countFields, UndefValue::get(countFields->getType()), fieldOfPosition);
+            Value * const selected = b.CreateICmpNE(b.CreateAnd(spread, ConstantVector::get(bitOfPosition)), Constant::getNullValue(fieldsTy));
+            Value * const shifted = b.CreateBitCast(b.CreateShl(b.CreateBitCast(ends, wordsTy), ConstantVector::getSplat(ElementCount::getFixed(words), b.getInt64(1U << k))), fieldsTy);
+            ends = b.CreateSelect(selected, shifted, ends);
+        }
+        Value * const endWords = b.CreateBitCast(ends, wordsTy);
+        for (unsigned j = 0; j < words; j++) {
+            Value * const end = b.CreateExtractElement(endWords, b.getInt32(j));
+            Value * const keep = b.CreateOr(end, b.CreateSub(end, LOW_BITS));
+            Value * const group = b.CreatePextract(mInsertPos == InsertPosition::Before ? end : static_cast<Value *>(LOW_BITS), keep);
+            Value * const offset = b.CreateZExtOrTrunc(b.CreateURem(pending.position, b.getSize(64)), wordTy);
+            Value * const word = b.CreateUDiv(pending.position, b.getSize(64));
+            Value * const filled = b.CreateOr(pending.bits, b.CreateShl(group, offset));
+            b.CreateAlignedStore(filled, b.CreateGEP(wordTy, outputPtr, word), 8);
+            //  (in two steps, as the shift is of 64 if the offset is 0)
+            Value * const rest = b.CreateLShr(b.CreateLShr(group, b.getInt64(1)), b.CreateSub(b.getInt64(63), offset));
+            pending.position = b.CreateAdd(pending.position, b.CreateZExtOrTrunc(b.CreatePopcount(keep), b.getSizeTy()));
+            pending.bits = b.CreateSelect(b.CreateICmpEQ(b.CreateUDiv(pending.position, b.getSize(64)), word), filled, rest);
+        }
+    }
+    return pending;
+}
 
-    Value * avail = b.getAvailableItemCount("bixNumInsertCount");
-    Value * stillToProcess = b.CreateSub(avail, loopVarFinalValues[bn_processed]);
-    // Need to append stillToProcess 1s to the spreadmask output.
-    Value * sm_word = b.CreateUDiv(loopVarFinalValues[sm_produced], SCANWORD_BITS);
-    Value * sm_offset = b.CreateURem(loopVarFinalValues[sm_produced], SCANWORD_BITS);
-    Value * sm_base = b.CreateSub(loopVarFinalValues[sm_produced], sm_offset);
-    Value * sm_word_ptr = b.getRawOutputPointer("spread_mask", sm_base);
+//  The output for the word is filled with 1s, and the 0s of each insertion are then cleared.
+InsertionSpreadMaskKernel::Pending InsertionSpreadMaskKernel::generateSparseWord(KernelBuilder & b, const std::vector<Value *> & counts, Value * marks,
+                                                                                 Value * outputPtr, Pending pending) {
+    Type * const sizeTy = b.getSizeTy();
+    IntegerType * const wordTy = b.getInt64Ty();
+    Constant * const ZERO = b.getSize(0);
+    Constant * const ONES = ConstantInt::getAllOnesValue(wordTy);
+    Constant * const WORD_BITS = b.getSize(64);
+    Value * inserted = b.getInt64(0);
+    for (unsigned k = 0; k < mBixBits; k++) {
+        inserted = b.CreateAdd(inserted, b.CreateShl(b.CreateZExtOrTrunc(b.CreatePopcount(counts[k]), wordTy), k));
+    }
+    Value * const nextPosition = b.CreateAdd(b.CreateAdd(pending.position, WORD_BITS), b.CreateZExtOrTrunc(inserted, sizeTy));
+    Value * const word = b.CreateUDiv(pending.position, WORD_BITS);
+    Value * const nextWord = b.CreateUDiv(nextPosition, WORD_BITS);
+    Value * const offset = b.CreateZExtOrTrunc(b.CreateURem(pending.position, WORD_BITS), wordTy);
+    b.CreateAlignedStore(b.CreateOr(pending.bits, b.CreateShl(ONES, offset)), b.CreateGEP(wordTy, outputPtr, word), 8);
 
-    Value * offset_mask = b.CreateSub(b.CreateShl(ONE, sm_offset), ONE);
-    offset_mask = b.CreateZExtOrTrunc(offset_mask, scanWordTy);
-    // We may fill the current pending scanword.
-    Value * pending_filled = b.CreateOr(loopVarFinalValues[sm_pending], b.CreateNot(offset_mask));
-    // Calculate the final produced values upon updating of the
-    // output mask with inputAdvance 1 bits.
-    Value * updated_produced = b.CreateAdd(loopVarFinalValues[sm_produced], stillToProcess);
-    Value * final_word = b.CreateUDiv(updated_produced, SCANWORD_BITS);
-    Value * final_offset = b.CreateURem(updated_produced, SCANWORD_BITS);
-    Value * final_mask = b.CreateSub(b.CreateShl(ONE, final_offset), ONE);
-    final_mask = b.CreateZExtOrTrunc(final_mask, scanWordTy);
-    //
-    Value * wordsToFill = b.CreateSub(final_word, sm_word);
-    Value * doesNotFill = b.CreateICmpEQ(sm_word, final_word);
-    pending_filled = b.CreateSelect(doesNotFill, b.CreateAnd(final_mask, pending_filled), pending_filled);
-    b.CreateStore(pending_filled, sm_word_ptr);
-    Value * final_pending = b.CreateSelect(doesNotFill, pending_filled, final_mask);
-    
-    b.CreateCondBr(doesNotFill, finalFillComplete, finalFillLoop);
+    //  (up to and with the word of the next position; at most a block after it is written)
+    const unsigned fillWords = std::min(b.getBitBlockWidth() / 64, 4U);
+    FixedVectorType * const fillTy = FixedVectorType::get(wordTy, fillWords);
+    BasicBlock * const entry = b.GetInsertBlock();
+    BasicBlock * const fillLoop = b.CreateBasicBlock("fillLoop");
+    BasicBlock * const insertionGroup = b.CreateBasicBlock("insertionGroup");
+    BasicBlock * const insertionLoop = b.CreateBasicBlock("insertionLoop");
+    BasicBlock * const groupDone = b.CreateBasicBlock("groupDone");
+    BasicBlock * const done = b.CreateBasicBlock("sparseDone");
+    b.CreateBr(fillLoop);
+    b.SetInsertPoint(fillLoop);
+    PHINode * const filled = b.CreatePHI(sizeTy, 2);
+    filled->addIncoming(word, entry);
+    b.CreateAlignedStore(ConstantInt::getAllOnesValue(fillTy),
+                         b.CreatePointerCast(b.CreateGEP(wordTy, outputPtr, b.CreateAdd(filled, b.getSize(1))), fillTy->getPointerTo()), 8);
+    Value * const nextFilled = b.CreateAdd(filled, b.getSize(fillWords));
+    filled->addIncoming(nextFilled, fillLoop);
+    b.CreateCondBr(b.CreateICmpULT(nextFilled, nextWord), fillLoop, insertionGroup);
 
-    b.SetInsertPoint(finalFillLoop);
-    PHINode * fillCounter = b.CreatePHI(sizeTy, 2);
-    fillCounter->addIncoming(ZERO, finalizeSpread);
-    Value * nextScanWord = b.CreateAdd(fillCounter, ONE);
-    Value * atFinal = b.CreateICmpEQ(nextScanWord, wordsToFill);
-    Value * toStore = b.CreateSelect(atFinal, final_pending, sw_ONES);
-    b.CreateStore(toStore, b.CreateGEP(scanWordTy, sm_word_ptr, nextScanWord));
-    fillCounter->addIncoming(nextScanWord, finalFillLoop);
-    b.CreateCondBr(atFinal, finalFillComplete, finalFillLoop);
+    //  With PEXT and PDEP, the counts of a group of insertions are put in the fields of a word,
+    //  and a product gives the 0s inserted before each.  (The sums are less than 1 << fieldWidth.)
+    const bool grouped = b.hasScalarPextPdep() && mBixBits <= 14;
+    const unsigned fieldWidth = mBixBits <= 5 ? 8 : 16;
+    const unsigned groupSize = 64 / fieldWidth;
+    const uint64_t lowBits = ~uint64_t(0) / ((uint64_t(1) << fieldWidth) - 1);
+    Constant * const FIELD_MASK = b.getInt64((uint64_t(1) << fieldWidth) - 1);
 
-    b.SetInsertPoint(finalFillComplete);
-    b.setProducedItemCount("spread_mask", updated_produced);
+    b.SetInsertPoint(insertionGroup);
+    std::vector<PHINode *> remainingCounts;
+    PHINode * const groupMarks = b.CreatePHI(wordTy, 2);
+    groupMarks->addIncoming(marks, fillLoop);
+    PHINode * const groupPosition = b.CreatePHI(sizeTy, 2);
+    groupPosition->addIncoming(pending.position, fillLoop);
+    Value * groupCounts = b.getInt64(0);
+    if (grouped) {
+        for (unsigned k = 0; k < mBixBits; k++) {
+            PHINode * const phi = b.CreatePHI(wordTy, 2);
+            remainingCounts.push_back(phi);
+        }
+        b.SetInsertPoint(fillLoop->getTerminator());
+        for (unsigned k = 0; k < mBixBits; k++) {
+            remainingCounts[k]->addIncoming(b.CreatePextract(counts[k], marks), fillLoop);
+        }
+        b.SetInsertPoint(insertionGroup);
+        for (unsigned k = 0; k < mBixBits; k++) {
+            groupCounts = b.CreateOr(groupCounts, b.CreatePdeposit(remainingCounts[k], b.getInt64(lowBits << k)));
+        }
+    }
+    Value * const insertedBefore = b.CreateMul(groupCounts, b.getInt64(lowBits << fieldWidth));
+    b.CreateBr(insertionLoop);
+
+    b.SetInsertPoint(insertionLoop);
+    PHINode * const mark = b.CreatePHI(wordTy, 2);
+    mark->addIncoming(groupMarks, insertionGroup);
+    PHINode * const base = b.CreatePHI(sizeTy, 2);
+    base->addIncoming(groupPosition, insertionGroup);
+    PHINode * const fieldShift = b.CreatePHI(wordTy, 2);
+    fieldShift->addIncoming(b.getInt64(0), insertionGroup);
+    Value * const item = b.CreateCountForwardZeroes(mark, "", true);
+    Value * count = b.getInt64(0);
+    Value * position = b.CreateAdd(base, b.CreateZExtOrTrunc(item, sizeTy));
+    Value * nextBase = base;
+    if (grouped) {
+        count = b.CreateAnd(b.CreateLShr(groupCounts, fieldShift), FIELD_MASK);
+        position = b.CreateAdd(position, b.CreateZExtOrTrunc(b.CreateAnd(b.CreateLShr(insertedBefore, fieldShift), FIELD_MASK), sizeTy));
+    } else {
+        for (unsigned k = 0; k < mBixBits; k++) {
+            count = b.CreateOr(count, b.CreateShl(b.CreateAnd(b.CreateLShr(counts[k], item), b.getInt64(1)), k));
+        }
+        nextBase = b.CreateAdd(base, b.CreateZExtOrTrunc(count, sizeTy));
+    }
+    if (mInsertPos == InsertPosition::After) position = b.CreateAdd(position, b.getSize(1));
+    if (mBixBits <= MaxShortRunBixBits) {
+        Value * const run = b.CreateNot(b.CreateShl(ONES, count));
+        Value * const runOffset = b.CreateZExtOrTrunc(b.CreateURem(position, WORD_BITS), wordTy);
+        Value * const runPtr = b.CreateGEP(wordTy, outputPtr, b.CreateUDiv(position, WORD_BITS));
+        Value * const runPtr2 = b.CreateGEP(wordTy, runPtr, b.getInt32(1));
+        b.CreateAlignedStore(b.CreateAnd(b.CreateAlignedLoad(wordTy, runPtr, 8), b.CreateNot(b.CreateShl(run, runOffset))), runPtr, 8);
+        Value * const rest = b.CreateLShr(b.CreateLShr(run, b.getInt64(1)), b.CreateSub(b.getInt64(63), runOffset));
+        b.CreateAlignedStore(b.CreateAnd(b.CreateAlignedLoad(wordTy, runPtr2, 8), b.CreateNot(rest)), runPtr2, 8);
+    } else {
+        //  The words from that of the first 0 to that of the first position after the run.
+        Value * const end = b.CreateAdd(position, b.CreateZExtOrTrunc(count, sizeTy));
+        Value * const firstRunWord = b.CreateUDiv(position, WORD_BITS);
+        Value * const lastRunWord = b.CreateUDiv(end, WORD_BITS);
+        Value * const beforeRun = b.CreateNot(b.CreateShl(ONES, b.CreateZExtOrTrunc(b.CreateURem(position, WORD_BITS), wordTy)));
+        Value * const afterRun = b.CreateShl(ONES, b.CreateZExtOrTrunc(b.CreateURem(end, WORD_BITS), wordTy));
+        BasicBlock * const runEntry = b.GetInsertBlock();
+        BasicBlock * const runLoop = b.CreateBasicBlock("runLoop", groupDone);
+        b.CreateBr(runLoop);
+        b.SetInsertPoint(runLoop);
+        PHINode * const runWord = b.CreatePHI(sizeTy, 2);
+        runWord->addIncoming(firstRunWord, runEntry);
+        PHINode * const keepBefore = b.CreatePHI(wordTy, 2);
+        keepBefore->addIncoming(beforeRun, runEntry);
+        Value * const isLast = b.CreateICmpEQ(runWord, lastRunWord);
+        Value * const keep = b.CreateOr(keepBefore, b.CreateSelect(isLast, afterRun, b.getInt64(0)));
+        Value * const ptr = b.CreateGEP(wordTy, outputPtr, runWord);
+        b.CreateAlignedStore(b.CreateAnd(b.CreateAlignedLoad(wordTy, ptr, 8), keep), ptr, 8);
+        runWord->addIncoming(b.CreateAdd(runWord, b.getSize(1)), runLoop);
+        keepBefore->addIncoming(b.getInt64(0), runLoop);
+        BasicBlock * const runDone = b.CreateBasicBlock("runDone", groupDone);
+        b.CreateCondBr(isLast, runDone, runLoop);
+        b.SetInsertPoint(runDone);
+    }
+    BasicBlock * const insertionEnd = b.GetInsertBlock();
+    Value * const nextMark = b.CreateResetLowestBit(mark);
+    Value * const nextShift = b.CreateAdd(fieldShift, b.getInt64(fieldWidth));
+    mark->addIncoming(nextMark, insertionEnd);
+    base->addIncoming(nextBase, insertionEnd);
+    fieldShift->addIncoming(nextShift, insertionEnd);
+    Value * more = b.CreateICmpNE(nextMark, b.getInt64(0));
+    if (grouped) more = b.CreateAnd(more, b.CreateICmpNE(nextShift, b.getInt64(64)));
+    b.CreateCondBr(more, insertionLoop, groupDone);
+
+    b.SetInsertPoint(groupDone);
+    if (grouped) {
+        Value * const groupInserted = b.CreateLShr(b.CreateMul(groupCounts, b.getInt64(lowBits)), b.getInt64(64 - fieldWidth));
+        groupPosition->addIncoming(b.CreateAdd(groupPosition, b.CreateZExtOrTrunc(groupInserted, sizeTy)), groupDone);
+        for (PHINode * const phi : remainingCounts) {
+            phi->addIncoming(b.CreateLShr(phi, b.getInt64(groupSize)), groupDone);
+        }
+        groupMarks->addIncoming(nextMark, groupDone);
+        b.CreateCondBr(b.CreateICmpNE(nextMark, b.getInt64(0)), insertionGroup, done);
+    } else {
+        b.CreateBr(done);
+    }
+
+    b.SetInsertPoint(done);
+    Value * const nextBits = b.CreateAlignedLoad(wordTy, b.CreateGEP(wordTy, outputPtr, nextWord), 8);
+    Value * const nextOffset = b.CreateZExtOrTrunc(b.CreateURem(nextPosition, WORD_BITS), wordTy);
+    return {nextPosition, b.CreateAnd(nextBits, b.CreateNot(b.CreateShl(ONES, nextOffset)))};
 }
 
 ByteReplaceByMask::ByteReplaceByMask(LLVMTypeSystemInterface & b, StreamSet * mask, StreamSet * ToFill, StreamSet * Filler, StreamSet * output)

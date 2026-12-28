@@ -89,6 +89,10 @@ static Function * bmiPdep(Module * m, unsigned width) {
 #endif
 }
 
+bool IDISA_AVX_Builder::hasScalarPextPdep() const {
+    return hasFeature(Feature::AVX_BMI2);
+}
+
 Value * IDISA_AVX_Builder::CreatePextract(Value * bits, Value * mask, const Twine Name) {
     if (hasFeature(Feature::AVX_BMI2)) {
         Type * Ty = bits->getType();

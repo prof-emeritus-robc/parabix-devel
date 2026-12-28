@@ -106,6 +106,29 @@ merge_modes = [
 ]
 
 
+# InsertionSpreadMask: counts by 64-bit words with none, few or many insertions, of small or
+# any counts, and its different ways with each
+insertion_modes = [
+    ([], []),
+    ([], ['--insertion-mask-dense-min=1', '--insertion-mask-wide-min=1', '-segment-size=1']),
+    ([], ['--insertion-mask-dense-min=65', '--insertion-mask-wide-min=65', '--thread-num=4', '-segment-size=4096']),
+    (['--BlockSize=256'], []),
+    (['--BlockSize=128'], ['-segment-size=1']),
+    (['-bmi2'], []),
+    (['-bmi2'], ['--thread-num=4', '-segment-size=4096']),
+]
+
+
+def insertion_counts(size, bits, rng):
+    top = (1 << bits) - 1
+    counts = []
+    while len(counts) < size:
+        density = rng.choice((0, 0.02, 0.1, 0.4, 1))
+        limit = min(top, rng.choice((3, 7, 15, top)))
+        counts += [rng.randint(0, limit) if rng.random() < density else 0 for _ in range(rng.choice((64, 64, 128, 600)))]
+    return counts[:size - 1] + [top]
+
+
 # In the core tier: a case of every operation with every mode and set of CPU features, whose
 # instructions may be wrong though no branch tells them apart.  The masks (and the widths of
 # elements) are taken in turn, of those that the configuration is run with.
@@ -255,5 +278,46 @@ with tempfile.TemporaryDirectory() as tmp, ThreadPoolExecutor(WORKERS) as pool:
             if failure:
                 failures += 1
                 print(failure, flush=True)
+    # The data with 0s inserted before or after each position.
+    insertion_rng = random.Random(2)
+    results = []
+    for size in (4096, 10001):
+        for bits in (2, 3, 4, 6, 8):
+            counts = insertion_counts(size, bits, insertion_rng)
+            name = '%d counts of %d bits' % (size, bits)
+            insert_file = os.path.join(tmp, 'insert%d' % size)
+            counts_file = os.path.join(tmp, 'counts%d.%d' % (size, bits))
+            with open(insert_file, 'wb') as f:
+                f.write(data[:size])
+            with open(counts_file, 'wb') as f:
+                f.write(bytes(counts))
+            for after in (False, True):
+                expected_bytes = b''.join(data[i:i + 1] + bytes(c) if after else bytes(c) + data[i:i + 1] for i, c in enumerate(counts))
+                for number, (features, mode) in enumerate(insertion_modes):
+                    if platform.machine() != 'x86_64' and features:
+                        continue
+                    if features == ['--BlockSize=256'] and len(feature_sets) == 1:
+                        continue
+                    cmd = [program, 'insert', insert_file, counts_file, '-n=%d' % bits, '--enable-object-cache=0'] + mode
+                    if after:
+                        cmd.append('-after')
+                    if features and features[0].startswith('--'):
+                        cmd += features
+                    elif features:
+                        cmd.append('--cpu-features=' + ','.join(features))
+                    case = testcase.case_id('filter_spread_merge', ['insert'] + cmd[4:], name)
+                    if not testcase.selected(case):
+                        continue
+                    # (4 bits: every way of the kernel; 8: runs of more than a word)
+                    pin = 'mode of insertion' if size == 10001 and bits == (4 if number != 5 else 8) and after == (number % 2 == 1) else None
+                    if size == 10001 and bits == 8 and mode == [] and features == [] and not after:
+                        pin = 'mode of insertion'
+                    results.append(pool.submit(run, case, cmd, pin, name, expected_bytes))
+    for result in results:
+        runs += 1
+        failure = result.result()
+        if failure:
+            failures += 1
+            print(failure, flush=True)
 print('%d runs, %d failures%s' % (runs, failures, testcase.left_out()))
 sys.exit(1 if failures else 0)

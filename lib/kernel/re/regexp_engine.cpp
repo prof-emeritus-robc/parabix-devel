@@ -2103,6 +2103,14 @@ void RE_PipelineBuilder::ensurePrepared(RE *& re) {
             llvm::errs() << "Not multiplexed: " << mMultiplexingFailure << "\n";
         }
     }
+    // The streams filtered by the index: all by one FilterByMask, below.
+    std::vector<StreamSet *> atUnits;
+    std::vector<StreamSet *> atCharacters;
+    auto filteredByIndex = [&](StreamSet * s, StreamSet * f) {
+        atUnits.push_back(s);
+        atCharacters.push_back(f);
+        return f;
+    };
     if (mpx) {
         const auto & mpx_basis = mpx->getMultiplexedCCs();
         StreamSet * u8CharClasses = mPB.CreateStreamSet(mpx_basis.size());
@@ -2117,20 +2125,14 @@ void RE_PipelineBuilder::ensurePrepared(RE *& re) {
             u8CharClasses = replaced;
         }
         StreamSet * const codes = mPB.CreateStreamSet(mpx_basis.size());
-        FilterByMask(mPB, mU8Index, u8CharClasses, codes);
-        if (LLVM_UNLIKELY(codegen::EnableIllustrator)) {
-            mPB.captureBixNum("mpxCodes", codes);
-        }
+        filteredByIndex(u8CharClasses, codes);
         mCtxt.setMultiplexedCodeUnitContext(mpx, codes);
         mMultiplexed = true;
     } else {
         StreamSet * u21_u8indexed = mPB.CreateStreamSet(21);
         mPB.CreateKernelCall<UTF8_Decoder>(source, u21_u8indexed);
         StreamSet * u21 = mPB.CreateStreamSet(21);
-        FilterByMask(mPB, mU8Index, u21_u8indexed, u21);
-        if (LLVM_UNLIKELY(codegen::EnableIllustrator)) {
-            mPB.captureBixNum("u21basis", u21);
-        }
+        filteredByIndex(u21_u8indexed, u21);
         mCtxt.setCodeUnitContext(&cc::Unicode, u21);
     }
     mUsesUnicodeIndexing = true;
@@ -2144,9 +2146,7 @@ void RE_PipelineBuilder::ensurePrepared(RE *& re) {
             mPB.CreateKernelCall<ExtendByOne>(mask, extended);
             mask = extended;
         }
-        StreamSet * const atCharacters = mPB.CreateStreamSet(1, 1);
-        FilterByMask(mPB, mU8Index, mask, atCharacters);
-        mCtxt.setTextMask(atCharacters);
+        mCtxt.setTextMask(filteredByIndex(mask, mPB.CreateStreamSet(1, 1)));
     }
 
     if (matchStarts) {
@@ -2157,19 +2157,13 @@ void RE_PipelineBuilder::ensurePrepared(RE *& re) {
         // granularity near EOF), filter follows and rederive starts from it
         // -- the same construction grep_engine itself uses to get starts
         // from a line-break (follows) stream in the first place.
-        StreamSet * newFollows = mPB.CreateStreamSet(1);
-        FilterByMask(mPB, mU8Index, matchFollows, newFollows);
-        if (LLVM_UNLIKELY(codegen::EnableIllustrator)) {
-            mPB.captureBitstream("mU21_LB", newFollows);
-        }
+        StreamSet * const newFollows = filteredByIndex(matchFollows, mPB.CreateStreamSet(1));
         // (Regions that do not follow one another keep their own starts.)
         StreamSet * newStarts = mPB.CreateStreamSet(1, 1);
         if (mSourceContext.separateRegions) {
             StreamSet * const atFinal = mPB.CreateStreamSet(1, 1);
             mPB.CreateKernelCall<StartsAtFinalUnits>(matchStarts, mU8Index, atFinal);
-            FilterByMask(mPB, mU8Index, atFinal, newStarts);
-        } else {
-            mPB.CreateKernelCall<LineStartsKernel>(newFollows, newStarts);
+            filteredByIndex(atFinal, newStarts);
         }
         mCtxt.setMatchRegions(newStarts, newFollows);
         mFinalMatchStarts = newStarts;
@@ -2186,10 +2180,16 @@ void RE_PipelineBuilder::ensurePrepared(RE *& re) {
         if (matchStarts && (mTextEnd == matchFollows)) {
             mTextEnd = mFinalMatchFollows;
         } else {
-            StreamSet * const end = mPB.CreateStreamSet(1, 1);
-            FilterByMask(mPB, mU8Index, mTextEnd, end);
-            mTextEnd = end;
+            mTextEnd = filteredByIndex(mTextEnd, mPB.CreateStreamSet(1, 1));
         }
+    }
+    FilterByMask(mPB, mU8Index, atUnits, atCharacters);
+    if (matchStarts && !mSourceContext.separateRegions) {
+        mPB.CreateKernelCall<LineStartsKernel>(mFinalMatchFollows, mFinalMatchStarts);
+    }
+    if (LLVM_UNLIKELY(codegen::EnableIllustrator)) {
+        mPB.captureBixNum(mpx ? "mpxCodes" : "u21basis", atCharacters[0]);
+        if (matchStarts) mPB.captureBitstream("mU21_LB", mFinalMatchFollows);
     }
 }
 
@@ -3548,18 +3548,14 @@ void RE_PipelineBuilder::filteredRepetition(const EndsPlan & plan) {
         mPB.CreateKernelFamilyCall<RE_Kernel>(mCtxt, e, s);
         return s;
     };
-    auto filtered = [&](StreamSet * mask, StreamSet * s) {
-        StreamSet * const f = mPB.CreateStreamSet(1);
-        FilterByMask(mPB, mask, s, f);
-        return f;
-    };
     StreamSet * const occurrences = ends(plan.C);
     StreamSet * const start = mPB.CreateStreamSet(1);
     compileMatchEnds(*plan.start, start);
     StreamSet * const step = ends(plan.step);
     StreamSet * const bounded = mPB.CreateStreamSet(1);
-    StreamSet * const startF = filtered(occurrences, start);
-    StreamSet * const stepF = filtered(occurrences, step);
+    StreamSet * const startF = mPB.CreateStreamSet(1);
+    StreamSet * const stepF = mPB.CreateStreamSet(1);
+    FilterByMask(mPB, occurrences, {start, step}, {startF, stepF});
     mPB.CreateKernelCall<FilteredRepetitionKernel>(plan.rep->getLB(), plan.rep->getUB(), startF, stepF, bounded);
     StreamSet * const spread = mPB.CreateStreamSet(1);
     SpreadByMask(mPB, occurrences, bounded, spread);
@@ -6205,18 +6201,22 @@ void RE_PipelineBuilder::reversedStarts(RE * re, StreamSet * starts, Name * look
     StreamSet * const textBarriers = barriers;
     StreamSet * all = (forwardStreams.size() == 1) ? forwardStreams[0] : streamutils::Select(mPB, forwardStreams);
     if (mask) {
-        StreamSet * const filtered = mPB.CreateStreamSet(all->getNumElements());
-        FilterByMask(mPB, mask, all, filtered);
-        all = filtered;
+        // (All by one FilterByMask.)
+        std::vector<StreamSet *> unfiltered;
+        std::vector<StreamSet *> filtered;
         auto filteredMarks = [&](StreamSet * s) {
-            StreamSet * const f = mPB.CreateStreamSet(1);
-            FilterByMask(mPB, mask, s, f);
-            return f;
+            unfiltered.push_back(s);
+            filtered.push_back(mPB.CreateStreamSet(s->getNumElements()));
+            return filtered.back();
         };
+        all = filteredMarks(all);
         barriers = filteredMarks(textBarriers);
         if (regionFollows) {
             if (wholeRegions || anchored) anchorFollows = filteredMarks(regionFollows);
             if (anchored) anchorStarts = filteredMarks(regionStarts);
+        }
+        FilterByMask(mPB, mask, unfiltered, filtered);
+        if (regionFollows) {
             // The windows are the regions of the filtered text (the follow of
             // a region is not in it, unless a window ends there).
             regionFollows = wholeRegions ? anchorFollows : barriers;
@@ -9938,9 +9938,10 @@ StreamSet * RE_PipelineBuilder::captureBoundaries(const re::CaptureWalk & walk, 
             FilterByMask(mPB, firsts, s, c);
             return c;
         };
-        StreamSet * const starts = atCharacters(m.selected);
-        StreamSet * const ends = atCharacters(endFirsts);
-        StreamSet * const covered = atCharacters(m.covered);
+        StreamSet * const starts = mPB.CreateStreamSet(1);
+        StreamSet * const ends = mPB.CreateStreamSet(1);
+        StreamSet * const covered = mPB.CreateStreamSet(1);
+        FilterByMask(mPB, firsts, {m.selected, endFirsts, m.covered}, {starts, ends, covered});
         auto runClasses = [&](const std::vector<re::CaptureWalk::Step> & steps) {
             std::vector<re::CC *> runs;
             for (const re::CaptureWalk::Step & step : steps) if (step.run) runs.push_back(step.run);
@@ -10147,24 +10148,27 @@ RE_PipelineBuilder::ReplacedText RE_PipelineBuilder::replaceMatchesInCodeUnits(c
             mPB.CreateKernelCall<RegionMoveCounts>(x, index, jStart, j, jEnd, counts);
             StreamSet * const rest = mPB.CreateStreamSet(1);
             Invert(mPB, x, rest);
-            StreamSet * const restCounts = mPB.CreateStreamSet(7);
-            FilterByMask(mPB, rest, counts, restCounts);
+            // The text and the marks: the region, and the others with the counts.
+            auto sameSize = [&](StreamSet * s) {return mPB.CreateStreamSet(s->getNumElements());};
+            StreamSet * const restCounts = sameSize(counts);
+            StreamSet * const textX = sameSize(text);
+            StreamSet * const dataX = sameSize(data);
+            FilterByMask(mPB, x, {text, data}, {textX, dataX});
+            StreamSet * const textRest = sameSize(text);
+            StreamSet * const dataRest = sameSize(data);
+            FilterByMask(mPB, rest, {counts, text, data}, {restCounts, textRest, dataRest});
             StreamSet * const spreadMask = mPB.CreateStreamSet(1);
             InsertionSpreadMask(mPB, restCounts, spreadMask, kernel::InsertPosition::After);
             StreamSet * const inserted = mPB.CreateStreamSet(1);
             Invert(mPB, spreadMask, inserted);
-            auto move = [&](StreamSet * s) {
-                StreamSet * const extracted = mPB.CreateStreamSet(s->getNumElements());
-                FilterByMask(mPB, x, s, extracted);
-                StreamSet * const others = mPB.CreateStreamSet(s->getNumElements());
-                FilterByMask(mPB, rest, s, others);
-                StreamSet * const merged = mPB.CreateStreamSet(s->getNumElements());
+            auto merge = [&](StreamSet * extracted, StreamSet * others) {
+                StreamSet * const merged = sameSize(others);
                 MergeByMask(mPB, inserted, extracted, others, merged);
                 return merged;
             };
-            text = move(text);
+            text = merge(textX, textRest);
             StreamSet * const movedMarks = mPB.CreateStreamSet(marks->getNumElements());
-            mPB.CreateKernelCall<RegionMoveMarks>(r, marks, move(data), movedMarks);
+            mPB.CreateKernelCall<RegionMoveMarks>(r, marks, merge(dataX, dataRest), movedMarks);
             marks = movedMarks;
             continue;
         }
@@ -10281,9 +10285,12 @@ RE_PipelineBuilder::ReplacedText RE_PipelineBuilder::replaceMatchesInCodeUnits(c
         text = filled;
         keep = kept;
     }
+    std::vector<StreamSet *> unfiltered;
+    std::vector<StreamSet *> allFiltered;
     auto filtered = [&](StreamSet * s, StreamSet * f) {
         if (f == nullptr) f = mPB.CreateStreamSet(s->getNumElements());
-        FilterByMask(mPB, keep, s, f);
+        unfiltered.push_back(s);
+        allFiltered.push_back(f);
         return f;
     };
     ReplacedText r;
@@ -10291,6 +10298,7 @@ RE_PipelineBuilder::ReplacedText RE_PipelineBuilder::replaceMatchesInCodeUnits(c
     if (positions) positions->remove(keep);
     if (resultFollows) r.follows = filtered(resultFollows, nullptr);
     if (resultReplaced) r.replaced = filtered(resultReplaced, nullptr);
+    FilterByMask(mPB, keep, unfiltered, allFiltered);
     return r;
 }
 
@@ -10332,10 +10340,17 @@ RE_PipelineBuilder::ReplacedText RE_PipelineBuilder::sortReferences(const std::v
         SpreadByMask(mPB, spreadMask, s, x);
         return x;
     };
-    auto filter = [&](StreamSet * mask, StreamSet * s, StreamSet * f = nullptr) {
-        if (f == nullptr) f = mPB.CreateStreamSet(s->getNumElements());
-        FilterByMask(mPB, mask, s, f);
-        return f;
+    // Filter streams by a mask, all by one FilterByMask, and replace them.
+    auto filter = [&](StreamSet * mask, const std::vector<StreamSet **> & streams) {
+        std::vector<StreamSet *> from;
+        std::vector<StreamSet *> to;
+        for (StreamSet ** s : streams) {
+            if (*s == nullptr) continue;
+            from.push_back(*s);
+            to.push_back(mPB.CreateStreamSet((*s)->getNumElements()));
+            *s = to.back();
+        }
+        FilterByMask(mPB, mask, from, to);
     };
     // (The text inserted lies within the matches replaced.)
     if (positions) positions->insert(spreadMask, kernel::PositionMap::Inserted::In);
@@ -10356,12 +10371,9 @@ RE_PipelineBuilder::ReplacedText RE_PipelineBuilder::sortReferences(const std::v
         resultReplaced = mPB.CreateStreamSet(1);
         mPB.CreateKernelCall<MatchedLinesKernel>(m.selected, mCtxt.mMatchFollows, resultReplaced);
     }
-    if (resultFollows) resultFollows = filter(kept, spread(resultFollows));
-    if (resultReplaced) resultReplaced = filter(kept, spread(resultReplaced));
-    out = filter(kept, out);
-    keys = filter(kept, keys);
-    runs = filter(kept, runs);
-    sep = filter(kept, sep);
+    if (resultFollows) resultFollows = spread(resultFollows);
+    if (resultReplaced) resultReplaced = spread(resultReplaced);
+    filter(kept, {&out, &keys, &runs, &sep, &resultFollows, &resultReplaced});
     if (positions) positions->remove(kept);
     StreamSet * const sorted = mPB.CreateStreamSet(text->getNumElements());
     SortRuns(mPB, runs, keys, out, sorted);
@@ -10372,10 +10384,18 @@ RE_PipelineBuilder::ReplacedText RE_PipelineBuilder::sortReferences(const std::v
                                  "of the source (8 for UTF-8, 21 for Unicode)");
     }
     ReplacedText r;
-    r.text = filter(notSep, sorted, result);
+    r.text = result ? result : mPB.CreateStreamSet(sorted->getNumElements());
+    std::vector<StreamSet *> last{sorted};
+    std::vector<StreamSet *> lastFiltered{r.text};
+    auto filterLast = [&](StreamSet * s) {
+        last.push_back(s);
+        lastFiltered.push_back(mPB.CreateStreamSet(1));
+        return lastFiltered.back();
+    };
+    if (resultFollows) r.follows = filterLast(resultFollows);
+    if (resultReplaced) r.replaced = filterLast(resultReplaced);
+    FilterByMask(mPB, notSep, last, lastFiltered);
     if (positions) positions->remove(notSep);
-    if (resultFollows) r.follows = filter(notSep, resultFollows);
-    if (resultReplaced) r.replaced = filter(notSep, resultReplaced);
     return r;
 }
 
@@ -10405,11 +10425,6 @@ RE_PipelineBuilder::ReplacedText RE_PipelineBuilder::rearrangeReferences(const s
     const bool utf8 = (mCtxt.mCodeUnitAlphabet == &cc::UTF8);
     const unsigned width = utf8 ? 8 : 21;
     auto bitsOf = [](unsigned v) {unsigned b = 0; while ((v >> b) != 0) b++; return std::max(b, 1u);};
-    auto filter = [&](StreamSet * mask, StreamSet * s) {
-        StreamSet * const f = mPB.CreateStreamSet(s->getNumElements());
-        FilterByMask(mPB, mask, s, f);
-        return f;
-    };
     if (text->getNumElements() != width || (result && (result->getNumElements() != width))) {
         llvm::report_fatal_error("searchReplaceCodeUnitsPipeline: the result must have the basis bits of the code units "
                                  "of the source (8 for UTF-8, 21 for Unicode)");
@@ -10449,16 +10464,25 @@ RE_PipelineBuilder::ReplacedText RE_PipelineBuilder::rearrangeReferences(const s
     StreamSet * starts = mPB.CreateStreamSet(1);
     mPB.CreateKernelCall<RegionExpand>(pieceUnits, std::max(maxCount, 1u), spreadMask, spread(text), spread(props),
                                        out, kept, rec, starts);
+    // (Those kept, all by one FilterByMask.)
+    std::vector<StreamSet *> expanded;
+    std::vector<StreamSet *> filtered;
+    auto filter = [&](StreamSet * s) {
+        expanded.push_back(s);
+        filtered.push_back(mPB.CreateStreamSet(s->getNumElements()));
+        return filtered.back();
+    };
     ReplacedText r;
-    if (follows) r.follows = filter(kept, spread(mCtxt.mMatchFollows));
+    if (follows) r.follows = filter(spread(mCtxt.mMatchFollows));
     if (replaced) {
         StreamSet * const lines = mPB.CreateStreamSet(1);
         mPB.CreateKernelCall<MatchedLinesKernel>(m.selected, mCtxt.mMatchFollows, lines);
-        r.replaced = filter(kept, spread(lines));
+        r.replaced = filter(spread(lines));
     }
-    out = filter(kept, out);
-    rec = filter(kept, rec);
-    starts = filter(kept, starts);
+    out = filter(out);
+    rec = filter(rec);
+    starts = filter(starts);
+    FilterByMask(mPB, kept, expanded, filtered);
     if (positions) positions->remove(kept);
     StreamSet * const regionFollows = mPB.CreateStreamSet(1);
     mPB.CreateKernelCall<RegionFollows>(rec, starts, regionFollows);

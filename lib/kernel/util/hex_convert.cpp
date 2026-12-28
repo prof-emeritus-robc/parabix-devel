@@ -2085,7 +2085,12 @@ void kernel::HexAnyUTF8Pipeline(PipelineBuilder & P, unsigned forms, StreamSet *
     StreamSet * const escapeErrors = abort ? P.CreateStreamSet(1) : nullptr;
     P.CreateKernelCall<HexEscapeUTF8Bytes>(Basis, values, ends, overEnds, decOverflow, remove, decoded, keep, mode, escapeErrors);
     StreamSet * const kept = P.CreateStreamSet(8, 1);
-    FilterByMask(P, keep, decoded, kept);
+    StreamSet * const keptErrors = abort ? P.CreateStreamSet(1) : nullptr;
+    if (abort) {
+        FilterByMask(P, keep, {decoded, escapeErrors}, {kept, keptErrors});
+    } else {
+        FilterByMask(P, keep, decoded, kept);
+    }
     keeps.push_back(keep);
     StreamSet * const combined = P.CreateStreamSet(8, 1);
     StreamSet * const keep2 = P.CreateStreamSet(1);
@@ -2097,8 +2102,6 @@ void kernel::HexAnyUTF8Pipeline(PipelineBuilder & P, unsigned forms, StreamSet *
     }
     //  Abort: the text before the first bad input (the pipeline then stops), as
     //  WellFormedUTF8 does for ill-formed UTF-8.
-    StreamSet * const keptErrors = P.CreateStreamSet(1);
-    FilterByMask(P, keep, escapeErrors, keptErrors);
     StreamSet * const errors = P.CreateStreamSet(1);
     P.CreateKernelCall<HexAnyUTF8Surrogates>(kept, combined, keep2, mode, keptErrors, errors);
     StreamSet * const first = P.CreateTruncatedStreamSet(errors);

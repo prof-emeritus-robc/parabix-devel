@@ -5,7 +5,7 @@ fixed bug is reduced to the smallest input found that fails without the fix; the
 others are reduced to one or a few of their own cases that run in under a second.
 
     make minimal_test                              everything here (ctest runs it all in the core tier)
-    python3 minimal_test.py ../../build            the cases of cases.json (195)
+    python3 minimal_test.py ../../build            the cases of cases.json (201)
     python3 minimal_test.py ../../build -k 5327ad744    the cases of one fix (or test)
     python3 minimal_test.py ../../build --cold -v       with empty object caches, and times
 
@@ -25,6 +25,8 @@ the fix.  Most were found by running the test's own cases on both builds and
 removing lines, characters, options and rules while the results still differed;
 a few were written from the commit message.  Checked on x86-64 with AVX-512 and
 LLVM 18.
+The cases of fixes of 2026-12-28 were checked in the same way on the merge
+`89238922b`.
 
 - **Block width.**  Some bugs show only at one width, so their cases give
   `-BlockSize`.  The cases of greptest.xml do not: those for `fab980482`
@@ -155,6 +157,10 @@ In the order of the fixes.  `⏎` is a line feed and `x{9}` nine copies of x.
 | test_bit_movement.cpp | older; cases added since | `a2700650c` IndexedShiftBack: discard a marker at the first index position | `tests/minimal_kernels`, case a2700650c |
 | test_bit_movement.cpp | older; cases added since | `5a5a7b9ce` IndexedShiftBack: clear the output after the final index position | `tests/minimal_kernels`, case 5a5a7b9ce |
 | greptest.xml | older; cases added since | `dd68afe9` RE modes: byte mode measures lookaheads in UTF-8 code units | `` icgrep 'x(?=(?:ab\|éx){2})' t ``; text: `` xabéxabx⏎xab⏎ `` |
+| csv_tools_test.py | 2026-12-10 `63543e13a` | `b1cb07eaf` InsertionSpreadMask by words; fix for insertions of 64 or more | `` csv2json --field-name-max-length=99 t ``; text: `` a,n{61}⏎x{55},y⏎ `` |
+| match_starts.cpp | 2026-10-21 `7844b91b8` | `0d5f1f7e4` UnixLines, UnicodeLB: name the kernels with a null handler apart | `` match_starts -e a t ``, `` icgrep -a a t `` with `-backend-optimization-level=standard`, `` match_starts -e a t `` (hangs), with one object cache; text: `` a⏎ `` |
+| grep_output_test.py | 2026-12-02 `87ae1659e` | `74d005a8b` CreateZeroHiBitsFrom: BZHI needs BMI2, not BMI1 | `` icgrep -cpu-features=-bmi2 a t ``; text: `` a⏎ `` |
+| csv_tools_test.py | 2026-12-10 `63543e13a` | `2ca009228` Pipeline: a buffer read by a Deferred input is not thread-local | `` cutcsv --columns=1 --standardize=0 t ``; text: `` b{4094}⏎ac⏎ `` |
 
 ## Other tests
 

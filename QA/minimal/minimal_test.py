@@ -10,7 +10,7 @@
 #  of a tool, with its expected output and exit status (cases.json).
 #
 #  minimal_test.py [options] <build directory>
-#    -j N        run N tests at a time, each with its cases in turn (default: 2)
+#    -j N        run N tests at a time, each with its cases in turn (default: 4)
 #    -k REGEX    only the cases whose test, fix or id matches
 #    --cold      an empty object cache for each test, as at the start of
 #                make check (the time each test then takes is shown)
@@ -95,7 +95,7 @@ def run(case, build, env, repeat):
 def main():
     parser = argparse.ArgumentParser(description="Minimal cases of the regression tests (QA/minimal/README.md)")
     parser.add_argument("build")
-    parser.add_argument("-j", type=int, default=2)
+    parser.add_argument("-j", type=int, default=4)
     parser.add_argument("-k", metavar="REGEX", default="")
     parser.add_argument("--cold", action="store_true")
     parser.add_argument("--limit", type=float)

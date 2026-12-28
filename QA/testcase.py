@@ -57,7 +57,7 @@ def tier():
 def selected(case):
     """Whether the case is in the tier to be run."""
     global _extended, _left_out
-    if tier() == 'all' or os.environ.get('PARABIX_COVERAGE_DIR'):
+    if tier() == 'all' or os.environ.get('PARABIX_COVERAGE_DIR') and not os.environ.get('PARABIX_TEST_TIER'):
         return True
     if _extended is None:
         _extended = set()

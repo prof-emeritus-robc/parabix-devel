@@ -18,6 +18,7 @@
 #
 
 import argparse
+import concurrent.futures
 import os
 import shlex
 import subprocess
@@ -195,13 +196,17 @@ def main():
     parser.add_argument('--flags', default='', help='extra flags for every tool invocation')
     args = parser.parse_args()
     flags = shlex.split(args.flags)
-    failures = 0
-    for case in CASES:
+
+    def run(case):
         with tempfile.TemporaryDirectory() as tmp:
-            error = run_case(args.bindir, flags, tmp, case)
-        if error:
-            failures += 1
-            print('FAIL %s (%s %s)\n      %s' % (case[0], case[1], ' '.join(shlex.quote(a) for a in case[2]), error))
+            return run_case(args.bindir, flags, tmp, case)
+
+    failures = 0
+    with concurrent.futures.ThreadPoolExecutor(4) as pool:
+        for case, error in zip(CASES, pool.map(run, CASES)):
+            if error:
+                failures += 1
+                print('FAIL %s (%s %s)\n      %s' % (case[0], case[1], ' '.join(shlex.quote(a) for a in case[2]), error))
     print('%d cases, %d failures' % (len(CASES), failures))
     return 1 if failures else 0
 

@@ -1294,7 +1294,7 @@ add_test(
   NAME minimal_test
   WORKING_DIRECTORY ${QA_DIR}/minimal
   COMMAND python3 minimal_test.py "${PROJECT_BINARY_DIR}")
-# First.  (It runs two cases at a time, but with PROCESSORS 2 it would wait for two free jobs
+# First.  (It runs four cases at a time, but with PROCESSORS it would wait for as many free jobs
 # of ctest -j, and so run last.)
 set_tests_properties(minimal_test PROPERTIES COST 10000)
 

@@ -924,8 +924,9 @@ overlapping string rules, 350 with optional items, sets with strings and runs,
 captures out of order, and the revisit compositions; and transforms without test
 data on random or natural text of their scripts (Latn-Deva, Latn-Hang, Hans-Hant,
 the Title transforms, Thai-ThaiLogical, Kana-Latn on 20,000 lines, …).
-Hani-Latn differs from ICU 78.3 on readings where the CLDR rules are newer than
-ICU's data.
+Hani-Latn differed from ICU 78.3 (2026-11) on readings where the CLDR rules are
+newer than ICU's data; the comparison with ICU 79.1 is in
+[xlit-ICU-comparison.md](xlit-ICU-comparison.md) §3.
 
 ### Compile and run times
 
@@ -940,6 +941,10 @@ transform's source script at `-thread-num=4`:
 | cold, s | 8.6 | 22 | 91 (Zawgyi-my; Jpan-Latn 259 s since) |
 | warm, s | 0.09 | 1.2 | 29 |
 | 20 MB run, s | 0.08 | 0.63 | |
+
+Measured again on 2026-12-14 (`f4192df1c`, LLVM 23, compile threads chosen
+automatically; [xlit-ICU-comparison.md](xlit-ICU-comparison.md) §4): cold 5.07 s
+and warm 0.066 s at the median, cold up to 66.5 s (Hani-Latn).
 
 About 0.04 s of cold start per kernel at the median. 259 transforms run at
 200 MB/s or more, and 12 below 20 MB/s (Latin-ug, cs-ko, fa-fa_FONIPA and the

@@ -2,9 +2,9 @@
 
 Status: summary, 2026-12-21. It covers the performance side of
 `xlit --nested-transforms` (issue #31); the framework fixes and the prototype
-are described in `doc/nested-transforms-plan.md`. When the work is done, fold
-the conclusions into `doc/xlit.md` and remove this file (see CLAUDE.md,
-Documentation).
+are described in the plan, removed by `6356312e4` (`git show
+6356312e4^:doc/nested-transforms-plan.md`). When the work is done, fold
+the conclusions into `doc/xlit.md` and remove this file.
 
 ## What nesting was meant to give
 
@@ -23,7 +23,8 @@ compiled and cached as a unit. The expected gains were:
 
 Surveys by `tools/ldml/xlit_config_survey.py`, on 452 transforms with their
 20 MB inputs, in four configurations: inline and nested, each in UTF-8 mode
-(the default) and Unicode mode (`--utf8-mode=0`).
+(the default) and Unicode mode (`--utf8-mode=0`). Their results are not in the
+repository; they were kept on the measuring machine:
 
 - `~/xlit-config-survey-2026-12-20`: cold, warm, and run times on 1 and 4
   threads, at 4e0e54bca. The warm times of the nested configurations are
@@ -216,4 +217,7 @@ The first two are confirmed from the graph. The share of each item in the
 2. Parallelism inside a nested pipeline, or a rule for which transforms to
    nest, before nesting is used for speed on several threads (section b).
 3. Measure the boundary costs one by one on one thread (section b).
-4. Decide how nested pipelines should declare their inputs (plan, step 2).
+4. How nested pipelines declare their inputs (plan, step 2): since
+   `f79106ca2`, `ProgramBuilder::makeKernel` makes their Fixed, PartialSum and
+   Greedy inputs Deferred; xlit still declares its own as `GreedyRate`,
+   `Deferred()`. What is left is whether xlit needs its own declarations.

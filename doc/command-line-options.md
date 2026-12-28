@@ -195,8 +195,8 @@ The choices behind the defaults:
   efficiency cores: its kernels keep the SIMD units busy, and a slow core
   makes its segments late for the others.
 - The cap of 8 bounds what segment parallelism can use, since a pipeline's
-  partitions and phases synchronize. The cap is still to be measured
-  (§6.4).
+  partitions and phases synchronize. The cap is measured only on an
+  Apple M3 (§6.4).
 - Compiling is scalar LLVM code, so it uses every usable CPU. It ends before
   the pipeline runs, so the two counts do not share a budget.
 - `setTaskThreads` divides the usable CPUs among the tasks, and reduces each
@@ -292,8 +292,7 @@ Regenerate it when options change.
   where that is not evident ("(default 3)").  The values of an enumerated
   option are given by `cl::values`, each with its description.
 - An option that changes the code a kernel generates must be part of the
-  kernel's name (and so of its object cache key): see `CLAUDE.md`, "JIT
-  compilation and the object cache".
+  kernel's name (and so of its object cache key).
 - Regenerate `doc/command-line-reference.md` (§3.3).
 
 ## 5. Fixed in this reorganization

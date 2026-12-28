@@ -7,8 +7,7 @@ document describes the choices the engine makes for an RE: the **indexing mode**
 (what a position is), the **goal** (what it computes), the **strategies** for
 what forward matching does not give directly (starts of matches, lookaheads,
 capture boundaries), **reversal**, **multiplexed alphabets**, and the gaps
-between them. `CLAUDE.md` ("How icgrep compiles a regular expression") gives
-the overall flow.
+between them. §1 gives the overall flow.
 
 ## 1. The pipeline of an RE
 

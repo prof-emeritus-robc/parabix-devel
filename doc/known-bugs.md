@@ -6,6 +6,7 @@ was last confirmed. Behaviour of ICU, uconv and CLDR goes in
 go in the open-work sections of the design documents.
 
 An entry is removed when its bug is fixed; the fixing commit says so.
+`build23` in the confirmations is a build with LLVM 23.
 
 ## Pipeline framework
 
@@ -26,22 +27,9 @@ An entry is removed when its bug is fixed; the fixing commit says so.
   calls referring to an instruction in another function. Without it, LLVM
   traps in `SelectionDAGBuilder::visit` during codegen (exit 133).
   Reproduction: `xlit --dynamic-multithreading Latin-ASCII <any input>`, with a
-  fresh `--object-cache-dir`. *Last confirmed:* 2026-12-07, build23 (LLVM 23)
-  and the installed xlit of 2026-12-06.
-
-- **A nested pipeline with fixed-rate inputs can lose input.** The calling
-  pipeline takes the items it gives a kernel with fixed-rate inputs as
-  processed. A nested pipeline's partitions may need more input per stride
-  than a stride of the pipeline kernel (after `FilterByMask`, a partition
-  stride of 256 bytes against 128), and process none of a shorter non-final
-  chunk; the caller then moves past it, and the nested pipeline reads the
-  positions again from memory no longer holding them (zeros). Workaround:
-  declare the nested pipeline's inputs `GreedyRate(1)` (and `GreedyRate()`
-  after the first), `Deferred()`, as grep's nested colorization pipeline
-  does: it then returns the items it processed. Reproduction:
-  `tests/bin/nested_pipeline_outputs -delete -runtime <file>` on the first 200
-  bytes of the test's input (`-deferred-input` gives the right output).
-  *Last confirmed:* 2026-12-20, build23.
+  fresh `--object-cache-dir`. *Last confirmed:* 2026-12-28, a Release build with
+  LLVM 18 at `96d8ebcb3` on x86-64, where it ends in a segmentation fault;
+  before that 2026-12-07, build23 (LLVM 23) and the installed xlit of 2026-12-06.
 
 ## Pablo
 
@@ -65,8 +53,9 @@ An entry is removed when its bug is fixed; the fixing commit says so.
   `<?xml version="1.0"?>` and `<a x="1"><b>text</b><c/></a>`; it fails the same
   way with `-thread-num=1` and `-SerializeThreads`. `xml_test` needs the
   Python module `lxml`, so where that is missing the failure goes unnoticed.
-  *Last confirmed:* 2026-12-13, build23 at `282d15093` and a build of
-  `ad0a0e79f` (before the Boost replacements).
+  *Last confirmed:* 2026-12-28, a Release build with LLVM 18 at `96d8ebcb3`
+  (parse errors at random places, as above); before that 2026-12-13, build23
+  at `282d15093` and a build of `ad0a0e79f` (before the Boost replacements).
 
 - **`-CarryMode=BitBlock`: an `If` whose only carries are those of a
   non-carry-collapsing `While` tests the loop's bookkeeping as its summary.**
@@ -156,6 +145,10 @@ An entry is removed when its bug is fixed; the fixing commit says so.
   - **The dense corpora behave the same way.** Uncapped, 77% of the roots'
     strides run after the source ends for `Greek-Latin` on nat-el, and 40% for
     `Latin-ASCII` on nat-vi.
+  - **Flushing the focused stream** (`-focus-flush-MiB=N`, since 2026-12-24)
+    removes most of the hold-back for NFD and NFC. It is on by default for the
+    `nfc` tool and xlit's Any-NFC only (`doc/normalization.md` §6), so the
+    reproduction above, the NFD of Hani-Latn, still holds back by default.
 
   *Last confirmed:* 2026-12-11 with build23's xlit (`ca25af0e0`, with the cap
   at K = 0 and K = 4).

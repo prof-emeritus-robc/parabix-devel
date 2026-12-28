@@ -27,13 +27,14 @@ are supported (see [Limitations](#limitations)).
 ## Requirements
 
 The Parabix requirements from the top-level [README](../../../README.md): a C++17
-compiler, cmake 3.12+, Boost 1.61+, LLVM 18 to 23 (Release build). The
+compiler, CMake 3.14+, Boost 1.61+, LLVM 18 to 23 (Release build). The
 tokenizer also needs:
 
 - **ICU** (`uc` and `i18n`; Ubuntu `libicu-dev`, Homebrew `icu4c`).
-  `CMakeLists.txt` does `find_package(ICU REQUIRED COMPONENTS uc i18n)`. If
-  Homebrew's keg-only `icu4c` is not found, configure with
-  `-DCMAKE_PREFIX_PATH=$(brew --prefix icu4c)`.
+  `CMakeLists.txt` does `find_package(ICU COMPONENTS uc i18n)`, and finds
+  Homebrew's keg-only `icu4c` through `brew --prefix icu4c` (or `-DICU_ROOT=<dir>`).
+  Without ICU, the tokenizer is not configured: cmake says so and builds the
+  rest.
 - **nlohmann/json**: the single header is committed at
   `third_party/nlohmann/json.hpp`, so there is nothing to install.
 

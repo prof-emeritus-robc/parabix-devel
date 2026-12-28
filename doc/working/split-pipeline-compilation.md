@@ -1,11 +1,13 @@
 # Working plan: compiling a large pipeline in separately compiled pieces
 
-Status: plan, 2026-12-07 (replaces the plan of 2026-12-06 for splitting the
-`ComputeThread` function, whose measurements are kept below). Stage 0 (the
-measurements) is done; nothing implemented yet. The experiment that compiled pipeline kernels at back-end level
-`none` is in `git stash` ("experiment: --pipeline-backend-optimization-level").
+Status: 2026-12-07 (replaces the plan of 2026-12-06 for splitting the
+`ComputeThread` function, whose measurements are kept below). Stages 0 to 2
+are built: the compute function is split into chunks of about 10,000
+instructions by default (`--pipeline-chunk-size`), compiled in parallel. The
+experiment that compiled pipeline kernels at back-end level `none` was kept in
+a local `git stash` and is not in the repository.
 When the work is done, fold the conclusions into a summary document and remove
-this plan (see CLAUDE.md, Documentation).
+this plan.
 
 ## The problem
 
@@ -252,7 +254,7 @@ split).
 ## Stage 1: chunks as functions in the same module
 
 - Option `--pipeline-chunk-size=N`: chunk length as an instruction estimate
-  (0 = off, the default until Stage 2 is done). Boundaries are chosen before
+  (0 = off; the default has been 10000 since `f34c6c781`). Boundaries are chosen before
   generation from a per-partition estimate (kernels and ports, calibrated with
   Stage 0), preferring boundaries with few crossings. They cannot depend on
   instructions counted after generation, because Stage 2 generates chunks

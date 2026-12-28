@@ -54,7 +54,7 @@ set, else the installed data (in a build tree, the link
 
 ### 1.2 Branches and imports
 
-The data is kept as the CLDR data is (CLAUDE.md, LDML transform rules):
+The data is kept as the CLDR data is (`third_party/cldr/UPSTREAM.md`, Branches):
 
 - The branch `abnf-upstream` holds only pristine imports, made by
   `scripts/ABNF/import_abnf.py <worktree on abnf-upstream> [rfc ...]` from

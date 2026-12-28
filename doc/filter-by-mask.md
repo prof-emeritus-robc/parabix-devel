@@ -164,4 +164,4 @@ The plan and all tables of results are in the history of the repository: `git sh
 - With 1 stream on AVX2, the join by words takes 19 cycles more than that by vectors where 1 position in 100 is kept (140 instead of 121).
 - On UTF-8 masks most of the time is now in the extraction within fields, on NEON above all, which has no `pext`.
 - On the M3, 4 threads are often slower than 2 with 1 or 8 streams. The cause is not known.
-- Calls that could still be merged under one mask: in `regexp_engine.cpp`, `xlit.cpp` and the research tools.
+- Calls that share a mask and are still separate: the masks that `PositionMapper` moves with the text, which are asked for only later; bytes with bit streams (the colors of `icgrep`, `cutcsv`), which take different kernels in any case; and the chunks of character classes of `xlit`, kept apart so that one kernel is compiled for all of them.

@@ -970,6 +970,13 @@ already_added:  continue;
 
         size_t transferCount = 0;
 
+        // For each kernel, the earliest position of a partition whose root consumes its output;
+        // the kernel must remain scheduled before any such partition.  This is kept when the
+        // kernel is transferred, as the edges to those partitions are pruned: a kernel moved
+        // once could otherwise be moved again, into the partition of that root (e.g., the starts
+        // of the regions, read by an RE that moves too and by the root of its new partition).
+        std::vector<unsigned> earliestRootConsumerPos(m, -1U);
+
         for (auto currentPartId : ordering) {
 
             auto & CurrentPart = partGraph[currentPartId];
@@ -1022,9 +1029,7 @@ start_of_transfer_loop:
                         goto start_of_transfer_loop;
                     }
 
-                    // The earliest position of a partition whose root consumes this kernel's
-                    // output; the kernel must remain scheduled before any such partition.
-                    unsigned rootConsumerPos = -1U;
+                    unsigned & rootConsumerPos = earliestRootConsumerPos[potentiallyTransferedKernel];
 
                     for (auto e : make_iterator_range(out_edges(currentPartId, partGraph))) {
                         auto & bi = partGraph[e];

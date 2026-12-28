@@ -24,6 +24,8 @@ endif()
 
 project(parabix VERSION 0.9.0)
 enable_testing()
+# The tiers of the tests: read by ctest, before the tests
+set_property(DIRECTORY APPEND PROPERTY TEST_INCLUDE_FILES ${CMAKE_CURRENT_SOURCE_DIR}/cmake/test-tiers/test-tiers.cmake)
 
 ###   Build Options   ###
 
@@ -1282,6 +1284,23 @@ add_test(
   NAME tool_io_test
   WORKING_DIRECTORY ${QA_DIR}
   COMMAND python3 tool_io_test.py "${BIN_DIR}")
+
+
+# The smallest cases of the tests added since July 2026: one for each fixed bug,
+# or a few of a test's own cases (QA/minimal/README.md)
+add_test(
+  NAME minimal_test
+  WORKING_DIRECTORY ${QA_DIR}/minimal
+  COMMAND python3 minimal_test.py "${PROJECT_BINARY_DIR}")
+# First.  (It runs two cases at a time, but with PROCESSORS 2 it would wait for two free jobs
+# of ctest -j, and so run last.)
+set_tests_properties(minimal_test PROPERTIES COST 10000)
+
+add_custom_target (minimal_test
+  WORKING_DIRECTORY ${QA_DIR}/minimal
+  COMMAND python3 minimal_test.py "${PROJECT_BINARY_DIR}"
+  COMMAND ${PROJECT_BINARY_DIR}/tests/bin/minimal_kernels -VerifyIR
+  COMMAND ${PROJECT_BINARY_DIR}/tests/bin/minimal_unicode_set)
 
 
 SET_PROPERTY(TEST proptest PROPERTY TIMEOUT 1500)

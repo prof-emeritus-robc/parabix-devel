@@ -80,8 +80,9 @@ PARABIX_TEST_TIER=all ctest --test-dir build -j4    # everything
 ```
 
 The extended tier, in `QA/test-tiers.json`, is the tests and cases that add little to what
-the core tier covers.  ctest shows its tests as disabled (`cmake/test-tiers`), and a test
-driver says how many of its cases it left out.  A new test or case is in the core tier
+the core tier covers.  ctest leaves its tests out (`cmake/test-tiers`), and says at the end of
+its summary how many more tests and cases there are; a test driver says how many of its cases
+it left out.  The minimal cases of fixed bugs (`QA/minimal`) are all in the core tier, and run first.  A new test or case is in the core tier
 until the next analysis, as is one whose options are changed.
 
 A fault may be found by a case of the extended tier only: one that depends on the length

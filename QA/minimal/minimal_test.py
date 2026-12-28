@@ -76,8 +76,15 @@ def run(case, build, env, repeat):
                                    input=data(case["stdin"]) if "stdin" in case else b"")
             except subprocess.TimeoutExpired:
                 return "timed out"
-            want = data(case["out"])
-            if r.returncode != case.get("rc", 0) or r.stdout != want:
+            #  "out_re": a regular expression the whole output must match, for an
+            #  output that depends on the host (its processors, its block width)
+            if "out_re" in case:
+                want = case["out_re"].encode("utf-8")
+                same = re.fullmatch(want, r.stdout, re.DOTALL) is not None
+            else:
+                want = data(case["out"])
+                same = r.stdout == want
+            if r.returncode != case.get("rc", 0) or not same:
                 return "exit %d (expected %d)\n    output   %r\n    expected %r\n    stderr   %r" % (
                     r.returncode, case.get("rc", 0), r.stdout[:200], want[:200], r.stderr[-200:])
             if case.get("err", "") not in r.stderr.decode("utf-8", "replace"):

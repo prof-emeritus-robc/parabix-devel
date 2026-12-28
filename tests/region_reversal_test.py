@@ -80,6 +80,14 @@ def main():
         ("long", "", False, None, None),
         ("long", " ", False, 40, None),
         ("long", " ", True, 64, None),        # words joined across line breaks
+        # Regions of a few characters, of up to 12 or so reversed together, among
+        # longer ones, and limits on them.
+        ("long", " aeinrst", False, None, None),
+        ("long", " abcdefghijklmnop", True, None, None),
+        ("long", " bdfhjlnprtvxz", False, 64, None),
+        ("long", " abcdefghijklmnop", True, 3, "reverse-region-limit"),
+        ("long", " abcdefghijklmnop", True, 3, None, True),
+        ("long", " aeinrst", False, 5, None, True),
         ("toolong", "", False, None, "reverse-region-limit"),
         ("toolong", "", False, 1200, None),
         ("long", "", False, 500, "reverse-region-limit"),

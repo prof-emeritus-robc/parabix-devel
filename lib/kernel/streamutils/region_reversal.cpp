@@ -10,6 +10,7 @@
 #include <llvm/IR/Module.h>
 #include <llvm/Support/ErrorHandling.h>
 #include <llvm/Support/MathExtras.h>
+#include <llvm/Support/SwapByteOrder.h>
 #include <algorithm>
 #include <cstring>
 #include <string>
@@ -32,6 +33,85 @@ constexpr uint64_t Abandoned = 2;
 // The final count bits of a word set (0 < count <= 64: its low bits).
 inline uint64_t lowBits(uint64_t count) {
     return ~uint64_t(0) >> (64 - count);
+}
+
+// The bits of a word in reverse order.  (llvm::reverseBits does this a byte at a
+// time, by a table, with compilers without the builtin.)
+inline uint64_t reverseWord(uint64_t v) {
+#if __has_builtin(__builtin_bitreverse64)
+    return __builtin_bitreverse64(v);
+#else
+    v = ((v >> 1) & 0x5555555555555555) | ((v & 0x5555555555555555) << 1);
+    v = ((v >> 2) & 0x3333333333333333) | ((v & 0x3333333333333333) << 2);
+    v = ((v >> 4) & 0x0F0F0F0F0F0F0F0F) | ((v & 0x0F0F0F0F0F0F0F0F) << 4);
+    return llvm::sys::getSwappedBytes(v);
+#endif
+}
+
+// The regions of a window of at most 64 positions that begins with a barrier or
+// the first position of a region, for reversal all at once: those of at most
+// maxLength positions, up to the first that is longer or may not end within the
+// window.  A region is reversed by the exchange of the pairs of its positions
+// that mirror each other.  For each distance between the two of a pair, those of
+// all of the regions are exchanged together, in a few operations on a word.
+struct ShortRegions {
+    static constexpr unsigned MaxLength = 12;
+    // The number of positions before the first region left out, and of the
+    // regions within them.
+    unsigned length;
+    unsigned regions;
+    // The first position of the pairs at each distance d (0 < d <= maxDistance).
+    uint64_t pairs[MaxLength];
+    unsigned maxDistance = 0;
+
+    // The positions [0, count) of the window; closed: the last of them ends a
+    // region, if it is in one.
+    ShortRegions(uint64_t barriers, unsigned count, bool closed, unsigned maxLength) {
+        const uint64_t inRegion = ~barriers & lowBits(count);
+        uint64_t starts = inRegion & ~(inRegion << 1);
+        uint64_t ends = inRegion & ~(inRegion >> 1);
+        if (!closed) ends &= ~(uint64_t(1) << (count - 1));
+        // The starts of the regions of more than d positions so far.
+        uint64_t open = starts & ~ends;
+        pairs[0] = 0;
+        for (unsigned d = 1; (d < maxLength) && (open != 0); ++d) {
+            pairs[d] = open & (ends >> d);
+            open ^= pairs[d];
+            maxDistance = d;
+        }
+        length = open ? static_cast<unsigned>(llvm::countr_zero(open)) : count;
+        if (length == 0) {
+            regions = 0;
+            return;
+        }
+        const uint64_t within = lowBits(length);
+        regions = static_cast<unsigned>(llvm::popcount(starts & within));
+        // The pairs of the ends of the regions, and then those within them.
+        for (unsigned d = maxDistance; d > 0; --d) {
+            pairs[d] &= within;
+            if (d + 2 <= maxDistance) pairs[d] |= pairs[d + 2] << 1;
+        }
+    }
+    uint64_t reverse(uint64_t v) const {
+        for (unsigned d = 1; d <= maxDistance; ++d) {
+            const uint64_t differ = (v ^ (v >> d)) & pairs[d];
+            v ^= differ ^ (differ << d);
+        }
+        return v;
+    }
+};
+
+// Whether each of the first two regions of a window (as above, but beginning with a
+// region) has at most maxLength positions: a quick test of whether ShortRegions is
+// worth trying, for texts whose regions are mostly longer.
+inline bool beginsWithShortRegions(uint64_t barriers, unsigned maxLength) {
+    if ((barriers & lowBits(maxLength + 1)) == 0) return false;
+    // (Neither shift is by 64: maxLength is far less, and the barriers after the
+    // first region end before the last position if there is a second.)
+    barriers >>= llvm::countr_zero(barriers);
+    if (~barriers == 0) return false;
+    barriers >>= llvm::countr_zero(~barriers);
+    return (barriers & lowBits(maxLength + 1)) != 0;
 }
 
 // The bits of a stream set of `streams` streams, from the block of position 0
@@ -58,9 +138,14 @@ struct StreamWords {
 
 }
 
+// The fewest short regions in a window reversed at once, rather than one by one.
+constexpr unsigned MinShortRegions = 2;
+
 // Reversal by words: the barriers are found by scanning words of the barrier
 // stream, and each word of the result (or the part of it within a region) is
-// the reversal of as many consecutive bits of the source.
+// the reversal of as many consecutive bits of the source.  Short regions, with
+// too few bits each for this to be fast, are reversed together, a window of up
+// to 64 positions at a time (ShortRegions).
 //
 // The regions of the items [0, items) of an invocation (relative to its
 // processed position base), reversed into reversed: the region open at its
@@ -126,6 +211,7 @@ extern "C" void parabix_reverse_regions(uint64_t * source, uint64_t * barriers, 
         if (marks == 0) continue;
         for (uint64_t j = 0; j < streams; j++) out.word(j, r) = src.word(j, r) & marks;
     }
+    const unsigned maxShort = static_cast<unsigned>(std::min<uint64_t>(ShortRegions::MaxLength, limit));
     // An overlong region open at the start of the items (its pending
     // positions are its last ones).
     bool continuing = (*overflowing != 0);
@@ -135,6 +221,22 @@ extern "C" void parabix_reverse_regions(uint64_t * source, uint64_t * barriers, 
         if (!continuing && (cur >= 0)) {
             cur = nextBarrier(cur, true);
             if (cur >= n) break;
+            const unsigned count = static_cast<unsigned>(std::min<int64_t>(64, n - cur));
+            const uint64_t at = static_cast<uint64_t>(cur);
+            const uint64_t marks = bar.bits(0, at, count);
+            if (beginsWithShortRegions(marks, maxShort)) {
+                const ShortRegions shorter(marks, count, isFinal && (cur + count == n), maxShort);
+                if (shorter.regions >= MinShortRegions) {
+                    const uint64_t shift = at % 64;
+                    for (uint64_t j = 0; j < streams; j++) {
+                        const uint64_t v = shorter.reverse(src.bits(j, at, shorter.length));
+                        out.word(j, at) |= v << shift;
+                        if (shift + shorter.length > 64) out.word(j, at + 64 - shift) |= v >> (64 - shift);
+                    }
+                    cur += shorter.length;
+                    continue;
+                }
+            }
         }
         int64_t s = cur;
         // (The positions before the items are not barriers.)
@@ -173,7 +275,7 @@ extern "C" void parabix_reverse_regions(uint64_t * source, uint64_t * barriers, 
             const uint64_t count = std::min<uint64_t>(64 - shift, static_cast<uint64_t>(last - i));
             const int64_t from = s + f - i - static_cast<int64_t>(count);
             for (uint64_t j = 0; j < streams; j++) {
-                const uint64_t v = llvm::reverseBits<uint64_t>(bits(j, from, count)) >> (64 - count);
+                const uint64_t v = reverseWord(bits(j, from, count)) >> (64 - count);
                 out.word(j, static_cast<uint64_t>(i)) |= v << shift;
             }
             i += static_cast<int64_t>(count);

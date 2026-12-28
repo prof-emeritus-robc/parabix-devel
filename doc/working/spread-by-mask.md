@@ -162,7 +162,7 @@ The figures for random masks further on were the first ones. Where they lead to 
 Two more uses of the masks insert short strings, both by `InsertionSpreadMask` and, for the text, a merge or spread of 8 bit streams:
 
 - **Colours of `icgrep`:** 11 bytes before each match and 3 after it. Only the lines with a match are coloured, so insertions are never rare, however rare the matches are.
-- **Templates of `csv2json`:** a field name before each field and the end of each record, merged from a repeating stream set (`MergeByMask`). `--ColourizeByTemplate` does the same for the colours. An earlier mask of `csv2json` inserts single characters, for quotes and escapes.
+- **Templates of `csv2json`:** a field name before each field and the end of each record, merged from a repeating stream set (`MergeByMask`). The colours of `icgrep` do the same by default (`--ColourizeByTemplate`). An earlier mask of `csv2json` inserts single characters, for quotes and escapes.
 
 The masks, computed from the output of the tools (text: the documentation of this repository; tables: synthetic):
 
@@ -192,7 +192,16 @@ Where the time goes, in millions of cycles in all kernels for 13 to 16 MB of tab
 - **`InsertionSpreadMaskKernel` was the largest cost** in `csv2json` with short fields: about 40% of all cycles on AVX-512 and a quarter on AVX2. It handled one insertion at a time, with a branch for each. It now [takes a word at a time](#the-mask-of-insertions). `-RecursiveSpreadMaskCalculation` was slower in every case even before.
 - **`StreamMergeKernel` was next on AVX2,** with 14% to 23% of `csv2json`. It had none of the modes of `BitSpreadKernel`, and now [merges by words](#bit-streams). Merging by words, two deposits for each word, took 193 cycles per 512 positions in a C test, where the kernel takes 512 to 528. On AVX-512 the kernel takes 186 to 190, so that words gain nothing there.
 - **Templates are faster for the colours,** by 3% to 21% of the cycles of the kernels, with the same output. The times of whole runs of `icgrep` agree for `the` and `[a-z]+` (5% to 15%), and are the same within noise for `kernel`.
-- **Spreads by one mask are still separate kernels** in the tools: the text and the syntax marks in `csv2json`, three sets in `csv_parser.cpp`, and the text and the marks for colours without a template. The vector form of `SpreadByMask` does each in one kernel.
+- **Templates are now the default for the colours.** Whole runs of `icgrep --colors=always` on the 24 MB of text, before and after, in ms (medians of 13, all threads; the faster `InsertionSpreadMask` is in both):
+
+  | Matches | AVX2 | AVX-512 |
+  |---|---:|---:|
+  | `kernel` | 130 → 129 | 138 → 137 |
+  | `the` | 188 → 172 | 196 → 175 |
+  | `the`, `-C1` | 247 → 210 | 241 → 219 |
+  | `[a-z]+` | 513 → 456 | 509 → 427 |
+
+- **Spreads by one mask are now one call** in the tools: the text and the syntax marks in `csv2json`, three sets in `csv_parser.cpp`, the two sets of context lines in `icgrep`, and the text and the marks for colours without a template. The gain is small: 1 to 4 ms for the colours without a template, and 0.4 ms at most in the tables with BMI2 (about 2 without). One kernel rather than two or three saves the loop over the mask, but each stream takes the same time.
 
 ### The mask of insertions
 
@@ -576,8 +585,8 @@ Each stage is one reviewable change that leaves all tests passing.
 | 0 | **Done.** Fix the two wide-stream bugs of §1 for spread and merge | 7 new cases in `test_bit_movement` fail before and pass after; the 6 related test programs pass |
 | 1 | **Done.** Rename; then, separately, remove the dead code of §1 | All targets build, research tools included; the generated IR is the same with and without the dead code |
 | 2 | **Done.** Interface of §2 over the existing kernels, one kernel call per item; `ExpandFilter` and xlit's filling use it | The spread and merge kernels of existing calls have the same IR; new cases in `test_bit_movement`, and the operation `items` in `filter_spread_merge_test` |
-| 3 | Integrated bit-stream kernel for vectors of sets. **Done:** (a) the general path by words where BMI2 makes it faster; (b) Empty and Realign per block; Runs where there is no PDEP; `-spread-mode`. (c) merges by words, in `StreamMergeKernel`; (d) `InsertionSpreadMask` by words. **To do, in this order:** (e) one call for the spreads by one mask in the tools, and templates for the colours by default; (f) whole-run copy, for replacements and reintegration; (g) the in-place deposit, after the pipeline orders the readers of merged kernels; limits for NEON | `QA/spread_by_mask_perf.py`, with the masks of §3 and merges: no mask of the tools slower than now by more than its noise at N = 1, 2, 4, 8, 16, 21, on AVX-512, AVX2 with and without BMI2, and NEON. Not met without BMI2 on the general path. The cycles of `csv2json` and `icgrep -colors=always` |
-| 4 | Group the calls listed in §3 (those by the same mask first: (e) of stage 3) | Same outputs; the affected tools measured before and after |
+| 3 | Integrated bit-stream kernel for vectors of sets. **Done:** (a) the general path by words where BMI2 makes it faster; (b) Empty and Realign per block; Runs where there is no PDEP; `-spread-mode`. (c) merges by words, in `StreamMergeKernel`; (d) `InsertionSpreadMask` by words; (e) one call for the spreads by one mask in the CSV tools and `icgrep`, and templates for the colours by default. **To do, in this order:** (f) whole-run copy, for replacements and reintegration; (g) the in-place deposit, after the pipeline orders the readers of merged kernels; limits for NEON | `QA/spread_by_mask_perf.py`, with the masks of §3 and merges: no mask of the tools slower than now by more than its noise at N = 1, 2, 4, 8, 16, 21, on AVX-512, AVX2 with and without BMI2, and NEON. Not met without BMI2 on the general path. The cycles of `csv2json` and `icgrep -colors=always` |
+| 4 | Group the calls listed in §3 (those by the same mask in the CSV tools and `icgrep` are done: (e) of stage 3) | Same outputs; the affected tools measured before and after |
 | 5 | Integrated byte merge, choosing pack or run copying per 512 positions; `InPlace` for bytes, with its copying fallback; `RunMerge` and `ByteReplaceByMask` become wrappers | Within 5% of the better of `ElemMerge` and `RunMerge` at every run length of §4; nfd, nfc and xlit corpora measured and recorded in `normalization.md` |
 | 6 | The same for bit-stream merges (its kernel moved to (c) of stage 3; what is left is the choice by mask) | As stage 3 |
 | 7 | NEON limits, measured on the M3 from stage 3 on; SVE feature detection, `BDEP` and limits | Measured on ARM hardware |

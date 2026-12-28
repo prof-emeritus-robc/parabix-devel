@@ -800,14 +800,13 @@ void StandardizeCSV(PipelineBuilder & P, StreamSet * basis, codepoint_t quoteCp,
     StreamSet * spreadMask = P.CreateStreamSet(1);
     InsertionSpreadMask(P, insertBixNum, spreadMask, InsertPosition::Before);
     StreamSet * expandedBasis = P.CreateStreamSet(8);
-    SpreadByMask(P, spreadMask, filteredBasis, expandedBasis);
     StreamSet * expandedSentinel = P.CreateStreamSet(1);
-    SpreadByMask(P, spreadMask, sentinel, expandedSentinel);
+    StreamSet * expandedSeparators = P.CreateStreamSet(1);
+    SpreadByMask(P, spreadMask, {filteredBasis, sentinel, filteredSeparators},
+                 {expandedBasis, expandedSentinel, expandedSeparators});
     StreamSet * filledBasis = P.CreateStreamSet(8);
     StreamSet * withoutSentinel = P.CreateStreamSet(1);
     P.CreateKernelCall<CSV_FillQuotes>(expandedBasis, spreadMask, expandedSentinel, filledBasis, withoutSentinel);
-    StreamSet * expandedSeparators = P.CreateStreamSet(1);
-    SpreadByMask(P, spreadMask, filteredSeparators, expandedSeparators);
     FilterByMask(P, withoutSentinel, {filledBasis, expandedSeparators}, {standardBasis, separators});
 }
 

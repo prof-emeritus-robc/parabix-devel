@@ -1605,8 +1605,8 @@ These options choose among strategies for compiling regular expressions (doc/re-
       --DisableLog2BoundedRepetition     - disable log2 optimizations for bounded repetition of bytes
       --DisableMatchStar                 - disable MatchStar optimization
   --byte-CC-limit=<uint>              - Max number of CCs for byte CC pipeline.
-  --ColourizeByTemplate               - Insert colour escapes by merging a repeating template (as
-                                        csv2json).
+  --ColourizeByTemplate               - Insert colour escapes by merging a repeating template, as
+                                        csv2json does (default: true).
   --enable-byte-mode                  - Process regular expressions in byte mode
   --enable-property-kernels           - Enable Unicode property kernels.
   --enable-simple-RE-kernels          - Enable individual CC kernels for simple REs.

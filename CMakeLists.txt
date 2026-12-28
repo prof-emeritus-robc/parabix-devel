@@ -26,6 +26,8 @@ project(parabix VERSION 0.9.0)
 enable_testing()
 # The tiers of the tests: read by ctest, before the tests
 set_property(DIRECTORY APPEND PROPERTY TEST_INCLUDE_FILES ${CMAKE_CURRENT_SOURCE_DIR}/cmake/test-tiers/test-tiers.cmake)
+# and after its summary, what the core tier leaves out
+configure_file(cmake/test-tiers/CTestCustom.cmake.in ${CMAKE_CURRENT_BINARY_DIR}/CTestCustom.cmake @ONLY)
 
 ###   Build Options   ###
 
@@ -1428,7 +1430,3 @@ foreach(TEST_AND_TOOL
         add_dependencies(${TEST_TARGET} ${TOOL_TARGET})
     endif()
 endforeach()
-
-
-# Which tests ctest runs: after all other subdirectories (see there).
-add_subdirectory(cmake/test-tiers)

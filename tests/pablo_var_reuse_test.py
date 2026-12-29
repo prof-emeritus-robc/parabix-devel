@@ -66,7 +66,7 @@ def main():
             with tempfile.NamedTemporaryFile() as f:
                 f.write(data)
                 f.flush()
-                p = subprocess.run([program, '-enable-object-cache=0'] + configuration + [f.name], stdout=subprocess.PIPE)
+                p = subprocess.run([program] + configuration + [f.name], stdout=subprocess.PIPE)
             if p.returncode != 0 or len(p.stdout) != len(expected):
                 print('%s: exit code %d, %d bytes of %d' % (configuration, p.returncode, len(p.stdout), len(expected)))
                 failures += 1

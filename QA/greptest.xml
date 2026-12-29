@@ -1776,9 +1776,12 @@ a b
 <grepcase regexp="\`a" datafile="ere_word_escapes" flags="-E" greplines="1 5 8"/>
 <grepcase regexp="b\'" datafile="ere_word_escapes" flags="-G" greplines="5 6 8"/>
 
-<!-- \N{name}: names, name aliases and algorithmic names, under loose
-     matching (UAX44-LM2); U+1180 O-E and U+116C OE are told apart by the
-     hyphen.  The name properties match loosely too. -->
+<!-- \N{name}: names, name aliases, algorithmic names and code point labels
+     (but not reserved-XXXX), under loose matching (UAX44-LM2); U+1180 O-E
+     and U+116C OE are told apart by the hyphen, and U+0F60 TIBETAN LETTER -A
+     and U+0F68 TIBETAN LETTER A by the hyphen that is not medial.  No regular
+     expressions within \N{...} (UTS #18 RL2.5).  The name properties match
+     loosely too.  Errors (\N{.*GHA}, \N{reserved-0378}, ...): doc/pxre.md §6.3. -->
 <datafile id="character_names">Ƣ
 ﻿
 一
@@ -1790,6 +1793,12 @@ a b
 﨎
 	
 A
+
+﷐
+͸
+🔔
+འ
+ཨ
 </datafile>
 <grepcase regexp="\N{LATIN CAPITAL LETTER GHA}" datafile="character_names" greplines="1"/>
 <grepcase regexp="\N{latin capital letter oi}" datafile="character_names" greplines="1"/>
@@ -1802,7 +1811,16 @@ A
 <grepcase regexp="\N{TIBETAN MARK BKA- SHOG YIG MGO}" datafile="character_names" greplines="8"/>
 <grepcase regexp="\N{CJK COMPATIBILITY IDEOGRAPH-FA0E}" datafile="character_names" greplines="9"/>
 <grepcase regexp="\N{TAB}" datafile="character_names" greplines="10"/>
-<grepcase regexp="\N{.*GHA}" datafile="character_names" greplines="1"/>
+<grepcase regexp="\N{control-0009}" datafile="character_names" greplines="10"/>
+<grepcase regexp="\N{&lt;CONTROL-0009&gt;}" datafile="character_names" greplines="10"/>
+<grepcase regexp="\N{Control 0009}" datafile="character_names" greplines="10"/>
+<grepcase regexp="\N{private_use_E000}" datafile="character_names" greplines="12"/>
+<grepcase regexp="\N{noncharacter-FDD0}" datafile="character_names" greplines="13"/>
+<grepcase regexp="[\N{control-0009}\N{private-use-E000}]" datafile="character_names" greplines="10 12"/>
+<grepcase regexp="\N{BELL}" datafile="character_names" greplines="15"/>
+<grepcase regexp="\N{BOM}" datafile="character_names" greplines="2"/>
+<grepcase regexp="\N{TIBETAN LETTER -A}" datafile="character_names" greplines="16"/>
+<grepcase regexp="\N{TIBETAN LETTER A}" datafile="character_names" greplines="17"/>
 <grepcase regexp="[\N{LATIN CAPITAL LETTER A}-\N{LATIN CAPITAL LETTER C}]" datafile="character_names" greplines="11"/>
 <grepcase regexp="\p{name=latin capital letter oi}" datafile="character_names" greplines="1"/>
 <grepcase regexp="\p{Name_Alias=byte order mark}" datafile="character_names" greplines="2"/>

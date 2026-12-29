@@ -24,6 +24,7 @@ SRC
     transform_rules_printer.cpp
     transform_rules_revisit.cpp
     transform_registry.cpp
+    locale_data.cpp
     transform_plan.cpp
     shape_groups.cpp
     divcode_plan.cpp

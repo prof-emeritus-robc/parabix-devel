@@ -39,5 +39,6 @@ Retired plans are kept at the git tag `doc-archive-2026-12`.
 
 Other documents sit beside their code: the minimal regression cases
 ([../QA/minimal/README.md](../QA/minimal/README.md)), the combinatorial tests of xlit
-([../QA/xlit_combinatorial/README.md](../QA/xlit_combinatorial/README.md)) and the
-tokenizer ([../research/tools/lex/README.md](../research/tools/lex/README.md)).
+([../QA/xlit_combinatorial/README.md](../QA/xlit_combinatorial/README.md)), the
+tokenizer ([../research/tools/lex/README.md](../research/tools/lex/README.md)) and the
+study of icgrep on the ReDoS examples ([../QA/ReDoS/README.md](../QA/ReDoS/README.md)).

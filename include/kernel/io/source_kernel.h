@@ -21,7 +21,7 @@ public:
         generateDoSegmentMethod(b, mCodeUnitWidth);
     }
     void generateFinalizeMethod(KernelBuilder & b) override {
-        freeBuffer(b, mCodeUnitWidth);
+        freeBuffer(b);
     }
     llvm::Value * generateExpectedOutputSizeMethod(KernelBuilder & b) override {
         return generateExpectedOutputSizeMethod(b, mCodeUnitWidth);
@@ -31,7 +31,7 @@ private:
     static void generateInitializeMethod(KernelBuilder & b, const unsigned codeUnitWidth);
     static void generateDoSegmentMethod(KernelBuilder & b, const unsigned codeUnitWidth);
     static llvm::Value * generateExpectedOutputSizeMethod(KernelBuilder & b, const unsigned codeUnitWidth);
-    static void freeBuffer(KernelBuilder & b, const unsigned codeUnitWidth);
+    static void freeBuffer(KernelBuilder & b);
 protected:
     const unsigned mCodeUnitWidth;
 };

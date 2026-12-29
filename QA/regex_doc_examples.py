@@ -20,6 +20,7 @@
 # behaviour changes. Exit status: 0 if every row behaves as recorded, else 1.
 
 import argparse, os, re, subprocess, sys
+import testcase
 
 HEADER = ["Pattern", "Flags", "Text", "Result"]
 
@@ -79,9 +80,9 @@ def examples(path):
             rows.append((n, section, code(pat), code(flags).split(), decode_text(text, n), expected, bug))
     return rows
 
-def run(icgrep, extra, pat, flags, text):
+def run(case, icgrep, extra, pat, flags, text):
     cmd = [icgrep] + extra + flags + ["-c", "-e", pat]
-    p = subprocess.run(cmd, input=(text + "\n").encode("utf-8"), capture_output=True, timeout=120)
+    p = testcase.run(case, cmd, input=(text + "\n").encode("utf-8"), capture_output=True, timeout=120)
     err = p.stderr.decode("utf-8", "replace")
     if "ERROR" in err or p.returncode >= 2:
         return "error", err.strip().splitlines()[0] if err.strip() else ""
@@ -98,7 +99,10 @@ def main():
     rows = examples(a.doc)
     failures = changed = 0
     for (n, section, pat, flags, text, expected, bug) in rows:
-        got, msg = run(a.icgrep, a.extra, pat, flags, text)
+        case = testcase.case_id("regex_doc", a.extra + flags + [pat], text)
+        if not testcase.selected(case):
+            continue
+        got, msg = run(case, a.icgrep, a.extra, pat, flags, text)
         ok = (got == expected)
         tag = "ok" if ok else ("BUG CHANGED" if bug else "FAIL")
         if not ok:
@@ -107,7 +111,7 @@ def main():
         if a.v or not ok:
             print(f"{tag:11} line {n}: {ascii(pat)} {' '.join(flags)} on {ascii(text)}: expected {expected}, got {got}"
                   + (f" ({msg})" if msg and not ok else ""))
-    print(f"{len(rows)} examples: {failures} failed, {changed} known bugs behave differently")
+    print(f"{len(rows)} examples: {failures} failed, {changed} known bugs behave differently{testcase.left_out()}")
     return 1 if failures or changed else 0
 
 if __name__ == "__main__":

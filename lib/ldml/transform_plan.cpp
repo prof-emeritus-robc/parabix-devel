@@ -1762,6 +1762,7 @@ TransformPlan planTransform(const std::vector<Rule *> & rulesGiven, const std::s
         if (FilterRule * f = dyn_cast<FilterRule>(r)) {
             plan.filter = f->getFilterSet();
             plan.filterSet = sets.setOf(f->getFilterSet(), false);
+            overlap.setFilter(plan.filterSet);
         } else if (TransformRule * t = dyn_cast<TransformRule>(r)) {
             group = nullptr;
             groupIndex++;
@@ -2174,6 +2175,12 @@ TransformPlan planTransform(const std::vector<Rule *> & rulesGiven, const std::s
     //  group whose before contexts may tell the order of the characters of the
     //  region apart (as ICU matches them against the converted text) are not
     //  supported.
+    if (plan.filter) {
+        for (TransformStep & step : plan.steps) {
+            step.withinFilter = true;
+            step.withinFilterSet = plan.filterSet;
+        }
+    }
     for (TransformStep & step : plan.steps) {
         UCD::UnicodeSet swapChars;
         for (const MultipleCaptureMultipleReplacementSet & set : step.captureReplacements) swapChars = swapChars + set.swapChars;
@@ -2219,6 +2226,7 @@ TransformPlan planTransform(const std::vector<Rule *> & rulesGiven, const std::s
         if (step.captureReplacements.empty()) continue;
         step.coverStringRules = true;
         RuleOverlapAnalysis analysis;
+        if (plan.filter) analysis.setFilter(plan.filterSet);
         //  The rules of different sets that may overlap are selected sequentially.
         //  (Every position at which a match may begin must then be known: its sets
         //  must find their starts by their first characters, or have matches of
@@ -2309,6 +2317,7 @@ TransformPlan planTransform(const std::vector<Rule *> & rulesGiven, const std::s
             single.push_back(items.size() == 1);
         }
         RuleOverlapAnalysis analysis;
+        if (plan.filter) analysis.setFilter(plan.filterSet);
         for (const StringRule & s : step.stringRules) {
             if (step.coverStringRules) break;
             UCD::UnicodeSet within;
@@ -2460,6 +2469,7 @@ static StringRuleOverlaps computeStringRuleOverlaps(const TransformStep & step) 
     std::vector<std::vector<size_t>> inners(n);
     auto within = [&](size_t a, size_t b) {return std::binary_search(inners[a].begin(), inners[a].end(), b);};
     RuleOverlapAnalysis analysis;
+    if (step.withinFilter) analysis.setFilter(step.withinFilterSet);
     //  (The single code point of each set of each text, where it has one:
     //  compared directly.)
     constexpr UCD::codepoint_t NoCodepoint = ~UCD::codepoint_t(0);

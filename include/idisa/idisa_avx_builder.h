@@ -24,6 +24,7 @@ public:
     llvm::Value * hsimd_signmask(unsigned fw, llvm::Value * a) override;
     llvm::Value * CreateZeroHiBitsFrom(llvm::Value * bits, llvm::Value * pos, const llvm::Twine Name = "") override;
     llvm::Value * CreatePextract(llvm::Value * v, llvm::Value * mask, const llvm::Twine Name = "") override;
+    bool hasScalarPextPdep() const override;
     llvm::Value * CreatePdeposit(llvm::Value * v, llvm::Value * mask, const llvm::Twine Name = "") override;
     llvm::Value * simd_bitreverse(unsigned fw, llvm::Value * a) override;
 
@@ -61,6 +62,8 @@ public:
     llvm::Value * simd_pdep(unsigned fw, llvm::Value * v, llvm::Value * deposit_mask) override;
     std::vector<llvm::Value *> simd_pdep(unsigned fw, std::vector<llvm::Value *> v, llvm::Value * deposit_mask, unsigned maskUses = 0) override;
     using IDISA_Builder::simd_pext;
+    bool preferSpreadByWords(unsigned streamCount) const override;
+    bool preferSpreadByRuns(unsigned streamCount) const override;
 
     ~IDISA_AVX2_Builder() override {}
 };
@@ -99,6 +102,8 @@ public:
     std::vector<llvm::Value *> simd_pdep(unsigned fw, std::vector<llvm::Value *> v, llvm::Value * deposit_mask, unsigned maskUses = 0) override;
     using IDISA_Builder::simd_pext;
     bool preferScalarPext(unsigned fw, unsigned valueCount) const override;
+    bool preferSpreadByWords(unsigned streamCount) const override;
+    bool preferSpreadByRuns(unsigned streamCount) const override;
     bool preferScalarPdep(unsigned fw, unsigned valueCount) const override;
 
     ~IDISA_AVX512F_Builder() override {

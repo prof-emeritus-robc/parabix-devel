@@ -402,7 +402,7 @@ void TwoLevelScanKernel::generateIndexComputation(KernelBuilder & b,
     Constant * const ONE = b.getSize(1);
     Constant * const SCANWORDS_PER_BLOCK = b.getSize(b.getBitBlockWidth()/mScanWordWidth);
     const unsigned streamCount = scanCount(b);
-    if (LLVM_UNLIKELY(codegen::DebugOptionIsSet(codegen::EnableAsserts))) {
+    if (LLVM_UNLIKELY(codegen::AssertionIsEnabled(codegen::KernelAsserts))) {
         Constant * SIZE_BITS = b.getSize(sizeof(std::size_t) * 8);
         Value * IndexBitsRequired = b.CreateMul(blocksToDo, SCANWORDS_PER_BLOCK);
         b.CreateAssert(b.CreateICmpULE(IndexBitsRequired, SIZE_BITS), "TLSK::genIdx: index overflow");

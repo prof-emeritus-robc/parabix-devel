@@ -50,8 +50,8 @@
 #include <re/toolchain/toolchain.h>
 #include <kernel/streamutils/sentinel.h>
 #include <kernel/streamutils/run_index.h>
-#include <kernel/streamutils/deletion.h>
-#include <kernel/streamutils/pdep_kernel.h>
+#include <kernel/streamutils/filterbymask.h>
+#include <kernel/streamutils/spreadbymask.h>
 #include <kernel/io/stdout_kernel.h>
 #include <pablo/pablo.h>
 #include <re/adt/adt.h>
@@ -253,7 +253,8 @@ void GrepEngine::initFileResult(const std::vector<std::filesystem::path> & paths
     const unsigned n = paths.size();
     mResultStrs.resize(n);
     mMessageStrs.resize(n);
-    mFileStatus.resize(n, FileStatus::Pending);
+    mFileStatus = std::vector<std::atomic<FileStatus>>(n);
+    for (auto & status : mFileStatus) status = FileStatus::Pending;
     mInputPaths = paths;
     //  (With -m, each file in a group of its own: the count is per file, and a
     //  batch of files is one text to the pipeline.)
@@ -272,12 +273,24 @@ bool GrepEngine::matchesToEOLrequired () {
     // Moving matches is required for UnicodeLines mode, because matches
     // may be on the CR of a CRLF.
     if (mGrepRecordBreak == GrepRecordBreakKind::Unicode) return true;
+    // The marks may be anywhere in the matched lines, for an anchored RE too.
+    if (mMarksAnywhereInLine) return (mEngineKind == EngineKind::EmitMatches) || (mMaxCount != 1) || mInvertMatches;
     // If all REs are anchored to EOL already, then we can avoid moving them.
     if (mPreparedRE.endAnchored() && (mPreparedRE.grepOffset() > 0)) return false;
     //
     // Not all REs are anchored.   We can avoid moving matches, if we are
     // in MatchOnly mode (or CountOnly with MaxCount = 1) and no invert match inversion.
     return (mEngineKind == EngineKind::EmitMatches) || (mMaxCount != 1) || mInvertMatches;
+}
+
+bool GrepEngine::needsOnlyMatchedLines() const {
+    // The lines written, without the matches in them.
+    if (mEngineKind == EngineKind::EmitMatches) {
+        return !mReplacement && !mColoring && (!mOnlyMatching || mOnlyMatchingSilent);
+    }
+    // (With an error of UTF-8 ending the text, the matches that end before it count.)
+    return ((mEngineKind == EngineKind::QuietMode) || (mEngineKind == EngineKind::MatchOnly) ||
+            (mEngineKind == EngineKind::CountOnly)) && (codegen::UTF8Errors != codegen::UTF8ErrorMode::Abort);
 }
 
 void GrepEngine::initRE(re::RE * re) {
@@ -399,7 +412,11 @@ void GrepEngine::grepPrologue(kernel::PipelineBuilder & P, StreamSet * ByteStrea
 StreamSet * GrepEngine::initialMatches(RE_PipelineBuilder & RE_PB, StreamSet * InputStream) {
     kernel::PipelineBuilder & P = RE_PB.getPipelineBuilder();
     StreamSet * Matches = P.CreateStreamSet();
-    RE_PB.matchSearchPipeline(mPreparedRE, Matches);
+    if (needsOnlyMatchedLines()) {
+        mMarksAnywhereInLine = RE_PB.matchRegionsPipeline(mPreparedRE, Matches);
+    } else {
+        RE_PB.matchSearchPipeline(mPreparedRE, Matches);
+    }
     if (LLVM_UNLIKELY(codegen::EnableIllustrator)) {
         P.captureBitstream("initial matches", Matches);
     }
@@ -975,11 +992,9 @@ void GrepEngine::applyColorization(PipelineBuilder & P,
         }
 
         StreamSet * ExpandedBasis = E.CreateStreamSet(8);
-        SpreadByMask(E, SpreadMask, Basis, ExpandedBasis);
-
-        // Map the match start/end marks to their positions in the expanded basis.
+        // The match start/end marks at their positions in the expanded basis.
         StreamSet * ExpandedMarks = E.CreateStreamSet(2);
-        SpreadByMask(E, SpreadMask, SpanMarks, ExpandedMarks);
+        SpreadByMask(E, SpreadMask, {Basis, SpanMarks}, {ExpandedBasis, ExpandedMarks});
         if (LLVM_UNLIKELY(codegen::EnableIllustrator)) {
             E.captureBixNum("ExpandedMarks", ExpandedMarks);
         }
@@ -1095,7 +1110,8 @@ void EmitMatchesEngine::grepPipeline(kernel::PipelineBuilder & P, StreamSet * By
             P.captureBitstream("Matches", Matches);
         }
     } else {
-        RE_PB.matchSearchPipeline(mPreparedRE, Matches);
+        assert (needsOnlyMatchedLines());
+        mMarksAnywhereInLine = RE_PB.matchRegionsPipeline(mPreparedRE, Matches);
         if (LLVM_UNLIKELY(codegen::EnableIllustrator)) {
             P.captureBitstream("Matches", Matches);
         }
@@ -1135,10 +1151,9 @@ void EmitMatchesEngine::grepPipeline(kernel::PipelineBuilder & P, StreamSet * By
         StreamSet * ContextOnlyByLine = P.CreateStreamSet(1, 1);
         XorCombine(P, ContextByLine, MatchesByLine, ContextOnlyByLine);
         ContextLines = P.CreateStreamSet(1, 1);
-        SpreadByMask(P, mLineBreakStream, ContextOnlyByLine, ContextLines);
         StreamSet * SelectedLines = P.CreateStreamSet(1, 1);
         // Note that the following spread will produce SelectedLines in u8 space.
-        SpreadByMask(P, mLineBreakStream, ContextByLine, SelectedLines);
+        SpreadByMask(P, mLineBreakStream, {ContextOnlyByLine, ContextByLine}, {ContextLines, SelectedLines});
         MatchedLineEnds = SelectedLines;
         MatchesByLine = ContextByLine;
     } else if (usesUnicodeIndexing) {
@@ -1629,7 +1644,9 @@ bool GrepEngine::searchAllFiles() {
         // groups deferred are searched with whole-text reversal, compiled now
         // that no other thread runs.
         grepCodeGen();
-        std::replace(mFileStatus.begin(), mFileStatus.end(), FileStatus::Deferred, FileStatus::Pending);
+        for (auto & status : mFileStatus) {
+            if (status == FileStatus::Deferred) status = FileStatus::Pending;
+        }
         mNextFileToGrep = 0;
         searchFileGroups();
     }

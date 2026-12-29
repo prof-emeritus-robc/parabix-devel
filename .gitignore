@@ -44,3 +44,6 @@ CLAUDE.md
 
 # binary files
 *.bin
+
+# Counts written by programs of a PARABIX_COVERAGE build
+*.profraw

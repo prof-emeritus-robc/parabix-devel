@@ -182,7 +182,9 @@ protected:
     
     RE * parse_mode_group(bool & closing_paren_parsed);
 
-    RE * parse_lookahead_body();
+    // The body of a lookaround: a scope of its own for captures and the
+    // references to them (see mLookaroundScopes).
+    RE * parse_lookaround_body();
 
     RE * parse_capture_body();
 
@@ -271,6 +273,13 @@ protected:
     RE_Syntax                   mReSyntax;
     NameMap                     mNameMap;
     std::map<std::string, std::pair<re::Capture *, unsigned>> mCaptureMap;
+    // The scopes of captures: 0 outside lookarounds, and a number for the body
+    // of each lookaround, nested ones included.  A back reference must be in the
+    // scope of its capture (doc/pxre.md §4).  mLookaroundScopes has the scopes
+    // open at the cursor, innermost last.
+    std::vector<unsigned>       mLookaroundScopes{0};
+    unsigned                    mLookaroundCount = 0;
+    std::map<std::string, unsigned> mCaptureScopes;
     // The names of the captures within branch reset groups, and the depth of
     // the branch reset groups being parsed.
     std::set<std::string>       mBranchResetCaptures;

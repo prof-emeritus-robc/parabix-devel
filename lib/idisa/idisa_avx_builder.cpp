@@ -56,7 +56,7 @@ Value * IDISA_AVX_Builder::hsimd_signmask(unsigned fw, Value * a) {
 }
 
 Value * IDISA_AVX_Builder::CreateZeroHiBitsFrom(Value * bits, Value * pos, const Twine Name) {
-    if (hasFeature(Feature::AVX_BMI)) {
+    if (hasFeature(Feature::AVX_BMI2)) {
         Type * const Ty = bits->getType();
         if (Ty == getInt64Ty()) {
             Function * bzhi_64 = Intrinsic::getOrInsertDeclaration(getModule(), Intrinsic::x86_bmi_bzhi_64);
@@ -87,6 +87,10 @@ static Function * bmiPdep(Module * m, unsigned width) {
 #else
     return Intrinsic::getOrInsertDeclaration(m, (width == 64) ? Intrinsic::x86_bmi_pdep_64 : Intrinsic::x86_bmi_pdep_32);
 #endif
+}
+
+bool IDISA_AVX_Builder::hasScalarPextPdep() const {
+    return hasFeature(Feature::AVX_BMI2);
 }
 
 Value * IDISA_AVX_Builder::CreatePextract(Value * bits, Value * mask, const Twine Name) {
@@ -545,6 +549,9 @@ Value * IDISA_AVX2_Builder::mvmd_sll(unsigned fw, Value * a, Value * shift, cons
 
 
 Value * IDISA_AVX2_Builder::mvmd_shuffle(unsigned fw, Value * a, Value * index_vector, ShuffleMode mode) {
+    if (getVectorBitWidth(a) == SSE_width && fw == 8) {
+        return shuffleBytes(a, index_vector, mode);
+    }
     if (getVectorBitWidth(a) == AVX_width && fw == 64 && mode == ShuffleMode::TruncateIndex) {
         // each 64-bit index as a pair of 32-bit ones, for vpermd (which truncates to 3 bits)
         Value * twice = CreateShl(fwCast(64, index_vector), 1);
@@ -890,6 +897,9 @@ Value * IDISA_AVX512F_Builder::mvmd_sll(unsigned fw, Value * a, Value * shift, c
 }
 
 Value * IDISA_AVX512F_Builder::mvmd_shuffle(unsigned fw, Value * data_table, Value * index_vector, ShuffleMode mode) {
+    if (getVectorBitWidth(data_table) == SSE_width && fw == 8) {
+        return shuffleBytes(data_table, index_vector, mode);
+    }
     if (getVectorBitWidth(data_table) == AVX512_width) {
         auto fieldCount = AVX512_width/fw;
         Type * fwTy = getIntNTy(fw);
@@ -1021,32 +1031,18 @@ Value * IDISA_AVX512F_Builder::mvmd_compress(unsigned fw, Value * a, Value * sel
                     0xFFFFFFFF00000000
                 };
 
-                // Step 2: Use PEXT instruction to select only the bixnum values for the bytes to be selected
-                Function * pextFunc = nullptr;
-                if (LLVM_LIKELY(fieldCount == 64)) {
-                    pextFunc = bmiPext(getModule(), 64);
-                } else {
-                    assert (fieldCount <= 32);
-                    pextFunc = bmiPext(getModule(), 32);
-                    if (LLVM_UNLIKELY(fieldCount < 32)) {
-                        mask = CreateZExt(mask, getInt32Ty());
-                    }
-                }
-
-                // Step 2: Use PEXT instruction to select only the bixnum values for the bytes to be selected
+                // Step 2: Use PEXT (or its equivalent without BMI2) to select only the bixnum values
+                // for the bytes to be selected
 
                 Value * permute_vec = nullptr;
                 const auto m = floor_log2(fieldCount);
-                FixedArray<Value *, 2> args;
-                args[1] = select_mask;
-
                 IntegerType * intTy = getIntNTy((fieldCount == 64) ? 64 : 32);
+                mask = CreateZExt(mask, intTy);
 
                 Type * vTy = fwVectorType(fw);
 
                 for (unsigned i = 0; i < m; ++i) {
-                    args[0] = ConstantInt::get(intTy, indices[i]);
-                    Value * const expanded = CreateCall(pextFunc->getFunctionType(), pextFunc, args);
+                    Value * const expanded = CreatePextract(ConstantInt::get(intTy, indices[i]), mask);
                     Value * byteExpanded = esimd_bitspread(AVX512_width, fw, expanded);
                     if (i == 0) {
                         permute_vec = byteExpanded;
@@ -1391,8 +1387,8 @@ Value * IDISA_AVX512F_Builder::simd_ternary(unsigned char mask, Value * a, Value
 // stored by itself (for kernels that write the results to memory: see
 // preferScalarPext and preferScalarPdep).  For narrower fields PEXT and PDEP take
 // twice as long for each halving of the field width, and the vector algorithm is
-// always used.  The limits are from the kernels of deletion.cpp and
-// pdep_kernel.cpp (tests/filter_spread_merge.cpp, -EnableCycleCounter) on
+// always used.  The limits are from the kernels of filterbymask.cpp and
+// spreadbymask.cpp (tests/filter_spread_merge.cpp, -EnableCycleCounter) on
 // Sapphire Rapids, with LLVM 18 and 23, for 1 to 16 streams; the features of older
 // CPUs were given by --cpu-features.  The operations by themselves, in core
 // cycles per 512-bit block for N values:
@@ -1428,6 +1424,26 @@ bool IDISA_AVX512F_Builder::useVectorPext(unsigned fw, Value * mask, unsigned ma
 bool IDISA_AVX512F_Builder::preferScalarPext(unsigned fw, unsigned valueCount) const {
     if (!hasFeature(Feature::AVX_BMI2) || (fw != 64)) return false;
     return !hasFastVectorPext() || (valueCount <= MaxValuesScalarPextFast);
+}
+
+// (From tests/filter_spread_merge.cpp on Sapphire Rapids with 1, 8 and 16 streams: see
+// doc/working/spread-by-mask.md.  With PDEP, words take half the time of vectors on AVX2; on
+// AVX-512 they take as long with 1 stream, and longer with more.  Shifts for few runs save time
+// only without PDEP.)
+bool IDISA_AVX2_Builder::preferSpreadByWords(unsigned) const {
+    return hasFeature(Feature::AVX_BMI2);
+}
+
+bool IDISA_AVX2_Builder::preferSpreadByRuns(unsigned streamCount) const {
+    return !hasFeature(Feature::AVX_BMI2) && (streamCount >= 4);
+}
+
+bool IDISA_AVX512F_Builder::preferSpreadByWords(unsigned) const {
+    return false;
+}
+
+bool IDISA_AVX512F_Builder::preferSpreadByRuns(unsigned) const {
+    return false;
 }
 
 bool IDISA_AVX512F_Builder::preferScalarPdep(unsigned fw, unsigned valueCount) const {

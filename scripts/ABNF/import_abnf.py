@@ -396,7 +396,7 @@ RFC: `rfcNNNN.abnf`.  The RFCs and their sections are those of
 RFCs scanned for ABNF (`scripts/ABNF/scan_xml_abnf.py`).  Their licence:
 `LICENSE.md`.
 
-| File | RFC | Sections | Source | SHA-256 of the source | Retrieved |
+| File | RFC | Sections | Source | SHA-256 of the source (first 16 hex digits) | Retrieved |
 |---|---|---|---|---|---|
 {rows}
 

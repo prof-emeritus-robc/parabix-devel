@@ -11,6 +11,7 @@
 #include <string>
 #include <vector>
 #include <re/transforms/name_intro.h>
+#include <re/transforms/reference_transform.h>
 #include <re/adt/adt.h>
 #include <re/unicode/regex_passes.h>
 #include <pablo/pablo.h>
@@ -314,6 +315,11 @@ std::string referencesStrategy(const PreparedSearchReplace & sr);
 // applies to the code units of whole characters) or have full Unicode
 // indexing (RE_ModeOptions::forceUnicodeIndexing); not the UTF-8 indexed mode.
 std::vector<PreconditionFailure> textMaskFailures(const PreparedSearchReplace & sr);
+// (The same for the other goals: matches, spans and starts.  Preparing an RE for
+// the starts of its matches folds a trailing lookahead of variable length into
+// the text (foldTrailingLookaheads), which the mask would then restrict: the
+// client must not use a text mask for such an RE.)
+std::vector<PreconditionFailure> textMaskFailures(const PreparedRE & search);
 
 std::vector<PreconditionFailure> checkPreconditions(const PreparedSearchReplace & sr,
                                                     const cc::Alphabet * sourceEncoding = &cc::UTF8);
@@ -940,6 +946,12 @@ public:
     void matchSearchPipeline(re::RE * re, kernel::StreamSet * results);
     void matchSpanPipeline(re::RE * re, kernel::StreamSet * matches, kernel::StreamSet * spans);
     void matchSearchPipeline(const PreparedRE & re, kernel::StreamSet * results);
+    // The match regions (e.g. lines) that have a match: at least one mark within
+    // each of these (or at its follow), and none in the others.  Returns whether
+    // the marks may be elsewhere than at the ends of matches: where the
+    // lookaheads matched by reversal allow it (see planRegionMatches), the
+    // matches found in the reversed regions are not reversed back.
+    bool matchRegionsPipeline(const PreparedRE & re, kernel::StreamSet * results);
     void matchSpanPipeline(const PreparedRE & re, kernel::StreamSet * matches, kernel::StreamSet * spans);
 
     // The starts of the matches: a mark at the first code unit of each match
@@ -1019,7 +1031,8 @@ protected:
     re::RE * applyModePasses(re::RE * re, re::RE_Goal goal);
 
 
-    re::RE * processReferences(re::RE * re);
+    // The external of a back reference named by the mode passes.
+    void compileReference(re::Name * n);
 
     void prepareExternals(re::RE * re);
 
@@ -1109,7 +1122,12 @@ protected:
     // the characters the RE cannot match as barriers), reversed back.
     // For a lookahead (its name), only the part of the text in which it is
     // tested is reversed (see reversalMask), and the starts are those within it.
-    void reversedStarts(re::RE * re, kernel::StreamSet * starts, re::Name * lookahead = nullptr);
+    // With tests, for a client that needs only the regions with a match (see
+    // matchRegionsPipeline): the marks are those of the tests where the
+    // lookahead holds, each somewhere in its region: they are not reversed back.
+    struct RegionTests;
+    void reversedStarts(re::RE * re, kernel::StreamSet * starts, re::Name * lookahead = nullptr,
+                        const RegionTests * tests = nullptr);
     // The ends of the lookbehinds of an RE matched forward for the reversed RE
     // (see ForwardLookbehindNamer), at their last characters.
     std::vector<kernel::StreamSet *> forwardLookbehindEnds(const std::vector<std::pair<re::Name *, re::Assertion *>> & lookbehinds);
@@ -1120,7 +1138,12 @@ protected:
     // not matter to the matches.  before: whether a part is also to have the
     // position before the first one at which the lookahead is tested.
     // regions: whether the parts are whole match regions.
-    kernel::StreamSet * reversalMask(re::Name * lookahead, kernel::StreamSet * barriers, bool before, bool & regions);
+    // tests: where the lookahead is tested, if known (see reversedStarts).
+    kernel::StreamSet * reversalMask(re::Name * lookahead, kernel::StreamSet * barriers, bool before, bool & regions,
+                                     const RegionTests * tests = nullptr);
+    // The ends of the matches of an RE in the text, with full Unicode indexing,
+    // by a pipeline of its own.
+    kernel::StreamSet * textEnds(const PreparedRE & prepared);
     // These for each of the lookaheads (their asserted REs by name) of the RE
     // stashed by the forward pass of whole-text reversal (one for all of them,
     // if whole regions), or none to stash all of the text.
@@ -1339,6 +1362,8 @@ private:
     // and the string classes (see applyModePasses and ExternalPlan).
     std::set<std::string> mNamedClasses;
     std::set<std::string> mNamedStringClasses;
+    // The references named (see re::FixedReferenceTransformer).
+    std::map<std::string, re::FixedReferenceTransformer::Compared> mReferences;
 
     bool mHaveSourceContext;
     RE_context mSourceContext;

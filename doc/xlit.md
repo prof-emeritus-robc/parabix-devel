@@ -30,10 +30,35 @@ xlit --lines <transform> [input]          # each line a text of its own (as the 
   of the source tree. `xlit --version` names it and its CLDR release (from
   `UPSTREAM.md`), with the versions of xlit and LLVM. xlit's version is
   that of Parabix (`project()` in the top `CMakeLists.txt`).
-- Names are resolved by the registry (`ldml::TransformRegistry`): IDs, aliases,
-  and BCP 47 transform IDs with their field values made canonical (registered
-  aliases replaced by their names, a `d0`/`s0` field before `-t-` read as if it
-  followed it).
+- Names are resolved by the registry (`ldml::TransformRegistry::resolve`): IDs,
+  aliases, and BCP 47 transform IDs with their field values made canonical
+  (registered aliases replaced by their names, a `d0`/`s0` field before `-t-`
+  read as if it followed it), and a script name for any other of the same script.
+- A name none of these finds falls back (`--name-fallback`, default `spec`), on
+  the command line and in `::` references alike (UTS #35 Part 2, Inheritance).
+  Each side's chain: `Any` or a solitary `und` is `Any`; a script, or a special
+  identifier of the registry (`Lower`, `Pinyin`, `InterIndic`), is itself; a
+  locale is maximized by likely subtags, then tried as `L_S_R`, its parent
+  locales (`es_MX`: `es_419`; never root), `L_S`, `L_R` and `L`, with its
+  variant subtags (`FONIPA`) and then without them, then its maximized script
+  and the language's other scripts (primary, then secondary), a combined script
+  followed by its parts (`Jpan`: `Hrkt`, `Kana`, `Hira`, `Hani`; `Kore`: `Hang`,
+  `Hani`).  The ladder: the variant outermost (with it, then without), then the
+  target's chain, then the source's; a candidate whose source and target are
+  the same is skipped, and each is looked up as written.  A BCP 47 ID that
+  misses is read as `S-T/V` first (`ru-Latn-t-ru-RU-m0-bgn`:
+  `ru_RU-ru_Latn/BGN`).  `--name-fallback=icu` follows ICU 79.1's
+  `TransliteratorRegistry::find`: the variant tried once as written, then
+  dropped; each locale side itself, then its script as `uscript_getCode` gives
+  it (`ja`: `Kana`, `ko`: `Hang`, `zh`: `Hani`); `el-Latin` is
+  `Greek-Latin/UNGEGN` (ICU's `el.txt`).  The locale data are generated into
+  `lib/ldml/locale_data.cpp` by `scripts/CLDR/gen_locale_data.py` from
+  `third_party/cldr/common/supplemental`.  A run that uses a name found by
+  fallback says so on stderr, once for each name; `--plan` labels it
+  `ru-Latn → Cyrl-Latn (fallback)`; `--explain-name` lists the candidates.
+  Not done: English language names (`Russian-Latin`), `Any-<script>` (ICU's
+  script-run transform, which `und-Latn` would need), and implicit pivots.
+  Tests: `QA/xlit_name_fallback_test.py`.
 - A transform xlit does not implement is reported (exit status 2), with the
   problems of its plan (`--plan`). To compare with ICU, apply ICU4C to the rules
   of the same directory with `tools/ldml/ICU4CRun.cpp` (as `tools/ldml/
@@ -251,7 +276,25 @@ cached. Properties of the masks:
 
 - **Run ends** (`TransformMasks::runEnds`): the positions outside the innermost
   mask, ORed into the classes of sets with `FilterRunEndMark` (`WithRunEnds`),
-  and the engine's `xlitFilterRunEnd` external.
+  and the engine's `xlitFilterRunEnd` external. A set that excludes the mark but
+  not the noncharacter after it (`marksFilterRunInside`: a later rule's, where an
+  earlier rule matches at the end of a run) is the complement: its class has none
+  of those positions (`xlitFilterRunInside`). `DisambiguateOrder` and
+  `RuleOverlapAnalysis` tell the characters after a text within the run from
+  those outside the filter; only characters that are not of the filter may be
+  there (`RuleOverlapAnalysis::setFilter`), and only those that `reachableChars`
+  finds within, so that most sets need no mark.
+- **Matches of the engine** (`RulePipelineBuilder::restrictToFilter`): the
+  matches of rules with captures are within the runs of the innermost filter
+  (`TransformMasks::filter`), by the engine's text mask
+  (`RE_context::textMask`); where the engine does not support it for a pattern,
+  by match regions (a pattern without contexts), or by intersecting the sets of
+  the text with the filter as an external (`xlitInFilter`, on the decoded text);
+  where it supports neither (some contexts of repetitions), only the walks of the
+  matches are.
+  A context that is a complement is given in positive form
+  (`withPositiveContexts`), as the mask also restricts negative lookarounds. The
+  walks of the matches read their classes within the filter.
 - **Insertion eligibility** (`TransformMask::insertBefore`): within a filter, an
   insertion rule inserts only before a filtered character, as ICU's compound
   transforms do; the filter of a transform of one conversion group does not
@@ -906,8 +949,9 @@ overlapping string rules, 350 with optional items, sets with strings and runs,
 captures out of order, and the revisit compositions; and transforms without test
 data on random or natural text of their scripts (Latn-Deva, Latn-Hang, Hans-Hant,
 the Title transforms, Thai-ThaiLogical, Kana-Latn on 20,000 lines, …).
-Hani-Latn differs from ICU 78.3 on readings where the CLDR rules are newer than
-ICU's data.
+Hani-Latn differed from ICU 78.3 (2026-11) on readings where the CLDR rules are
+newer than ICU's data; the comparison with ICU 79.1 is in
+[xlit-ICU-comparison.md](xlit-ICU-comparison.md) §3.
 
 ### Compile and run times
 
@@ -922,6 +966,10 @@ transform's source script at `-thread-num=4`:
 | cold, s | 8.6 | 22 | 91 (Zawgyi-my; Jpan-Latn 259 s since) |
 | warm, s | 0.09 | 1.2 | 29 |
 | 20 MB run, s | 0.08 | 0.63 | |
+
+Measured again on 2026-12-14 (`f4192df1c`, LLVM 23, compile threads chosen
+automatically; [xlit-ICU-comparison.md](xlit-ICU-comparison.md) §4): cold 5.07 s
+and warm 0.066 s at the median, cold up to 66.5 s (Hani-Latn).
 
 About 0.04 s of cold start per kernel at the median. 259 transforms run at
 200 MB/s or more, and 12 below 20 MB/s (Latin-ug, cs-ko, fa-fa_FONIPA and the

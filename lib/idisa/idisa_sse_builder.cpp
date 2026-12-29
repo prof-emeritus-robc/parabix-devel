@@ -277,21 +277,23 @@ Value * IDISA_SSSE3_Builder::esimd_mergel(unsigned fw, Value * a, Value * b) {
     return IDISA_SSE2_Builder::esimd_mergel(fw, a, b);
 }
 
+Value * IDISA_SSE_Builder::shuffleBytes(Value * data_table, Value * index_vector, ShuffleMode mode) {
+    constexpr unsigned fieldCount = SSE_width / 8;
+    assert (getVectorBitWidth(data_table) == SSE_width);
+    Function * shuf8Func = Intrinsic::getOrInsertDeclaration(getModule(), Intrinsic::x86_ssse3_pshuf_b_128);
+    // Default for SSSE3 is ShuffleMode::ZeroOnHighBit
+    if (mode == ShuffleMode::TruncateIndex) {
+        index_vector = simd_and(index_vector, getSplat(fieldCount, getInt8(fieldCount - 1)));
+    } else if (mode == ShuffleMode::ZeroOnIndexOver) {
+        // PSHUFB selects zero where the high bit of the index is set.
+        index_vector = simd_or(index_vector, simd_ugt(8, index_vector, getSplat(fieldCount, getInt8(fieldCount - 1))));
+    }
+    return CreateCall(shuf8Func->getFunctionType(), shuf8Func, {fwCast(8, data_table), fwCast(8, index_vector)});
+}
+
 Value * IDISA_SSSE3_Builder::mvmd_shuffle(unsigned fw, Value * data_table, Value * index_vector, ShuffleMode mode) {
-    auto vec_width = getVectorBitWidth(data_table);
-    if ((vec_width == SSE_width) && (fw == 8)) {
-        auto fieldCount = vec_width/fw;
-        Function * shuf8Func = Intrinsic::getOrInsertDeclaration(getModule(), Intrinsic::x86_ssse3_pshuf_b_128);
-        // Default for SSSE3 is ShuffleMode::ZeroOnHighBit
-        if (mode == ShuffleMode::TruncateIndex) {
-            Constant * fieldMask = ConstantInt::get(getIntNTy(fw), fieldCount - 1);
-            index_vector = simd_and(index_vector, getSplat(fieldCount, fieldMask));
-        } else if (mode == ShuffleMode::ZeroOnIndexOver) {
-            Constant * fieldMask = ConstantInt::get(getIntNTy(fw), fieldCount - 1);
-            // PSHUFB selects zero where the high bit of the index is set.
-            index_vector = simd_or(index_vector, simd_ugt(fw, index_vector, getSplat(fieldCount, fieldMask)));
-        }
-        return CreateCall(shuf8Func->getFunctionType(), shuf8Func, {fwCast(8, data_table), fwCast(8, index_vector)});
+    if ((getVectorBitWidth(data_table) == SSE_width) && (fw == 8)) {
+        return shuffleBytes(data_table, index_vector, mode);
     }
     return IDISA_Builder::mvmd_shuffle(fw, data_table, index_vector, mode);
 }

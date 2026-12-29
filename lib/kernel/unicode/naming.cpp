@@ -151,7 +151,7 @@ void NameWriterKernel::generateProcessingLogic(KernelBuilder & b, Value * pos, s
 }
 
 void NameWriterKernel::assertNameRange(KernelBuilder & b, Value * start, Value * end) {
-    if (LLVM_UNLIKELY(codegen::DebugOptionIsSet(codegen::EnableAsserts))) {
+    if (LLVM_UNLIKELY(codegen::AssertionIsEnabled(codegen::KernelAsserts))) {
         b.CreateAssert(b.CreateICmpUGE(start, b.getProducedItemCount("bytes")),
                        "NameWriter: name starts before the bytes of this call");
         b.CreateAssert(b.CreateICmpULE(end, b.getAvailableItemCount("bytesIn")),
@@ -252,7 +252,7 @@ void HangulNameWriter::writeName(KernelBuilder & b, Value * codepoint, Value * e
     const auto prefixLength = NamePrefixBytes().size();
 
     Value * const cp = b.CreateZExt(codepoint, sizeTy);
-    if (LLVM_UNLIKELY(codegen::DebugOptionIsSet(codegen::EnableAsserts))) {
+    if (LLVM_UNLIKELY(codegen::AssertionIsEnabled(codegen::KernelAsserts))) {
         Value * const inRange = b.CreateAnd(b.CreateICmpUGE(cp, b.getSize(Hangul::SBase)),
                                             b.CreateICmpULE(cp, b.getSize(Hangul::MaxPrecomposed)));
         b.CreateAssert(inRange, "HangulNameWriter: marked position is not a precomposed Hangul syllable");
@@ -321,7 +321,7 @@ void AsciiCharNameWriter::writeName(KernelBuilder & b, Value * codepoint, Value 
     Constant * const nameLength = b.getSize(prefixLength + 2);
     Value * const start = b.CreateSub(end, nameLength);
     assertNameRange(b, start, end);
-    if (LLVM_UNLIKELY(codegen::DebugOptionIsSet(codegen::EnableAsserts))) {
+    if (LLVM_UNLIKELY(codegen::AssertionIsEnabled(codegen::KernelAsserts))) {
         const bool small = (mKind == UnicodeNames::ASCII_Small_Letter);
         const char lo = small ? 'a' : 'A', hi = small ? 'z' : 'Z';
         Value * const cp = b.CreateZExt(codepoint, b.getSizeTy());
@@ -494,7 +494,7 @@ void NameLookupWriter::writeName(KernelBuilder & b, Value * codepoint, Value * e
     Value * const entry = b.CreateZExt(b.CreateLoad(i32Ty, b.CreateGEP(i32Ty, mEntries, entryNo)), sizeTy);
     Value * const length = b.CreateAnd(entry, b.getSize((1U << LengthFieldBits) - 1));
     Value * const offset = b.CreateLShr(entry, LengthFieldBits);
-    if (LLVM_UNLIKELY(codegen::DebugOptionIsSet(codegen::EnableAsserts))) {
+    if (LLVM_UNLIKELY(codegen::AssertionIsEnabled(codegen::KernelAsserts))) {
         b.CreateAssert(b.CreateICmpNE(length, b.getSize(0)),
                        "NameLookupWriter: marked character has no individual name");
     }

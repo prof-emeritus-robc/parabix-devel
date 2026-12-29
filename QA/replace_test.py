@@ -24,6 +24,8 @@ import sys
 import tempfile
 from concurrent.futures import ThreadPoolExecutor
 
+import testcase
+
 TEXT = (
     "the cat sat on the mat\n"
     "no match here\n"
@@ -120,6 +122,10 @@ REGION_MOVES = [
     ("#([a-z]{1,2})([0-9])([a-z0-9]+);", "[$1:$3:$2]"),
     ("#([a-z]{1,2})([0-9])([a-z0-9]+);", "$3$1$2"),
 ]
+# Captures within lookarounds, which the replacement does not refer to: they are
+# counted in the numbers of the others.
+CASES += [("([a-z]+)@(?=([a-z]))", "<$1>", "([a-z]+)@(?=([a-z]))", "<\\1>"),
+          ("(?<=(#))([a-z])([0-9])", "$2.$3", "(?<=(#))([a-z])([0-9])", "\\2.\\3")]
 CASES += [(p, r, p, re.sub(r"\$(\d)", r"\\\1", r)) for (p, r) in REGION_MOVES]
 REGION = set(REGION_MOVES)
 # The cases assembled by sorting with --capture-replace=sort: all with
@@ -130,6 +136,7 @@ SORT_FORCED = ({(c[0], c[1]) for c in CASES[[c[0] for c in CASES].index("([a-z]+
 # distinct, nonempty captures not within one another (not those that may be
 # empty, copies, the whole match, nesting).
 REARRANGED = {
+    ("([a-z]+)@(?=([a-z]))", "<$1>"), ("(?<=(#))([a-z])([0-9])", "$2.$3"),
     ("([a-z0-9]*[a-z])[0-9]+;", "{$1}"), ("([a-z]+)([0-9]);", "<$2|$1>"),
     ("([a-z]+)@", "<$1>"), ("([a-z]+)@([a-z]+)\\.", "[$1|$2]"), ("([a-zé]+)@([a-zè]+)\\.", "$1/$2"),
     ("([a-z])(?![x])", "${1}q"), ("([a-z0-9]*[a-z])\\d+;", "<$1>"), ("x[a-z0-9]*([a-z]\\d+);", "[$1]"),
@@ -162,6 +169,10 @@ REJECTED = [
     ("x*", "X", "empty string"),
     ("([a-z]+)([0-9]{2})(?![0-9])", "$2$1", "may end within another"),
     ("(a)b", "$2", "No capture 2"),
+    # (A lookaround is a scope of its own.)
+    ("a(?=(b))", "$1", "Capture 1 is within a lookaround"),
+    ("(?<=(a))(b)", "${1}$2", "Capture 1 is within a lookaround"),
+    ("(a)(?!(?:b(c)))", "\\2", "Capture 2 is within a lookaround"),
     ("(?:(a)|b)c", "$1", "no unique binding"),
     ("(?|(a)|b)c", "$1", "no unique binding"),
     ("(?|([a-z]+)([a-z]+)@|(#)([0-9]);)", "$1", "is not found"),
@@ -181,6 +192,11 @@ def expected(pattern, replacement):
     return "".join(l + "\n" for l in lines)
 
 
+def expected_lines(pattern, replacement, lines):
+    rx = re.compile(pattern)
+    return "".join(rx.sub(replacement, l) + "\n" for l in lines if rx.search(l))
+
+
 def main():
     icgrep = sys.argv[1]
     failures = 0
@@ -189,9 +205,13 @@ def main():
         with open(path, "w", encoding="utf-8") as f:
             f.write(TEXT)
         # The runs of icgrep, three at a time.
+        # (None for a case that is not selected.)
         def run_all(argvs):
+            def run(argv):
+                case = testcase.case_id("replace", argv[1:-1])
+                return testcase.run(case, argv, capture_output=True) if testcase.selected(case) else None
             with ThreadPoolExecutor(max_workers=3) as pool:
-                return list(pool.map(lambda argv: subprocess.run(argv, capture_output=True), argvs))
+                return list(pool.map(run, argvs))
         FULL = ["-UnicodeIndexing", "-UnicodeBasisMode"]
         runs = run_all([[icgrep, "--colors=never", "-ShowPlan"] + mode + ["--replace=" + c[1], c[0], path]
                         for mode in ([], FULL) for c in CASES])
@@ -203,6 +223,8 @@ def main():
             forced = run_all([[icgrep, "--colors=never", "-ShowPlan", "--capture-replace=" + strategy] + mode +
                               ["--replace=" + c[1], c[0], path] for mode in ([], FULL) for c in CASES])
             for k, run in enumerate(forced):
+                if run is None:
+                    continue
                 pattern, replacement, py_pattern, py_replacement = CASES[k % len(CASES)]
                 got = run.stdout.decode("utf-8", "replace")
                 plan = run.stderr.decode("utf-8", "replace")
@@ -217,6 +239,8 @@ def main():
                           % (pattern, replacement, where, run.returncode, got, expected(py_pattern, py_replacement),
                              plan[-300:]))
         for k, run in enumerate(runs):
+            if run is None:
+                continue
             full = k >= len(CASES)
             pattern, replacement, py_pattern, py_replacement = CASES[k % len(CASES)]
             got = run.stdout.decode("utf-8", "replace")
@@ -240,6 +264,8 @@ def main():
                          run.stderr.decode()[-300:]))
         runs = run_all([[icgrep, "--replace=" + r[1], r[0], path] for r in REJECTED])
         for (pattern, replacement, message), run in zip(REJECTED, runs):
+            if run is None:
+                continue
             if run.returncode in (0, 1) or message not in run.stderr.decode("utf-8", "replace"):
                 failures += 1
                 print("FAIL s/%s/%s/: expected an error with %r, got exit %d: %s"
@@ -260,16 +286,22 @@ def main():
                 (["--replace=$1.$2.$3", "#([a-z0-9]*[a-z])(\\d+)-([a-zé]+);"],
                  ("#([a-z0-9]*[a-z])([0-9]+)-([a-zé]+);", "\\1.\\2.\\3")),
                 (["--replace=$2$1", "#([a-z])([a-z0-9]*[0-9])!"], ("#([a-z])([a-z0-9]*[0-9])!", "\\2\\1"))]:   # a region move
-            rx = re.compile(py_pattern)
-            want = "".join(rx.sub(py_replacement, l) + "\n" for l in long_lines if rx.search(l))
+            # (Python takes a minute and a half for one of them.)
+            want = testcase.stored("replace_test.json", "long lines: %s -> %s" % (py_pattern, py_replacement),
+                                   expected_lines, py_pattern, py_replacement, long_lines)
             for extra in ([], ["-segment-size=2"], FULL):
-                run = subprocess.run([icgrep, "--colors=never"] + argv + [long_path] + extra, capture_output=True)
-                if run.stdout.decode("utf-8", "replace") != want:
+                case = testcase.case_id("replace", argv + extra, "long lines")
+                if not testcase.selected(case):
+                    continue
+                run = testcase.run(case, [icgrep, "--colors=never"] + argv + [long_path] + extra, capture_output=True)
+                output = run.stdout.decode("utf-8", "replace")
+                if not want.matches(output):
                     failures += 1
-                    print("FAIL long lines %s %s: exit %d %s" % (argv, extra, run.returncode, run.stderr.decode()[:300]))
+                    print("FAIL long lines %s %s: exit %d %s\n%s" % (argv, extra, run.returncode, run.stderr.decode()[:300], want.difference(output)))
         # Line numbers and file names (one file at a time).
-        run = subprocess.run([icgrep, "--colors=never", "-n", "-H", "--replace=Q", "cat", path, path],
-                             capture_output=True)
+        run = testcase.run(testcase.case_id("replace", ["-n", "-H"], "two files"),
+                           [icgrep, "--colors=never", "-n", "-H", "--replace=Q", "cat", path, path],
+                           pin="always run", capture_output=True)
         lines = run.stdout.decode("utf-8").split("\n")
         want = [path + ":1:the Q sat on the mat", path + ":3:QQ conQ 123 de45f",
                 path + ":11:last line without a line break Q"]
@@ -278,7 +310,7 @@ def main():
             print("FAIL -n -H: got %r" % lines)
     if failures:
         sys.exit(1)
-    print("replace_test: all tests passed")
+    print("replace_test: all tests passed" + testcase.left_out())
 
 
 if __name__ == "__main__":

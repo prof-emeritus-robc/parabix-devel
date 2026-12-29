@@ -10,6 +10,7 @@
 #include <pablo/ast/branch.h>
 #include <pablo/ast/ps_assign.h>
 #include <pablo/ast/pe_advance.h>
+#include <pablo/ast/pe_infile.h>
 #include <pablo/ast/pe_lookahead.h>
 #include <pablo/ast/pe_scanthru.h>
 #include <pablo/ast/pe_matchstar.h>
@@ -368,16 +369,23 @@ Statement * evaluateBranch(Branch * const br, ExpressionTable & expressions, Var
 
     // Process the Branch body
     ExpressionTable nestedExpressions(&expressions);
-    mNonZero.push_back(cond); // mark the cond as non-zero prior to processing the inner scope.
+    const auto outerNonZeroEntries = mNonZero.size();
+    addNonZero(cond); // mark the cond as non-zero prior to processing the inner scope.
     redundancyElimination(br->getBody(), nestedExpressions, nestedVariables);
-    assert (mNonZero.back() == cond);
-    mNonZero.pop_back();
+    assert (mNonZero.size() > outerNonZeroEntries && mNonZero[outerNonZeroEntries] == cond);
+    mNonZero.erase(mNonZero.begin() + outerNonZeroEntries, mNonZero.end());
 
     // If this block has a branch statement leading into it, we can verify whether an escaped value
     // was updated within this block and update the preceeding block's variable state appropriately.
     if (phiEscapedVars(br, escaped, nestedVariables, variables)) {
         subsituteCondValue();
         reevaluateRedundancyElimination = true;
+    }
+
+    // After the branch, an escaped Var stands for itself again, but with a new value: any
+    // expression of it recorded before the branch must not replace one after it.
+    for (const Var * const var : escaped) {
+        expressions.invalidate(var);
     }
 
     // Check whether the cost of testing the condition and taking the branch with
@@ -1067,6 +1075,22 @@ static Statement * flatten(Branch * const br) {
  ** ------------------------------------------------------------------------------------------------------------- */
 bool isNonZero(const PabloAST * const expr) const {
     return isa<Ones>(expr) || std::find(mNonZero.begin(), mNonZero.end(), expr) != mNonZero.end();
+}
+
+/** ------------------------------------------------------------------------------------------------------------- *
+ * @brief addNonZero
+ *
+ * Record a non-zero expression, and those that are non-zero because it is: the operands of an And (each has every
+ * bit of the And), and the operand of an InFile.
+ ** ------------------------------------------------------------------------------------------------------------- */
+void addNonZero(const PabloAST * const expr) {
+    mNonZero.push_back(expr);
+    if (const And * const a = dyn_cast<And>(expr)) {
+        addNonZero(a->getOperand(0));
+        addNonZero(a->getOperand(1));
+    } else if (const InFile * const f = dyn_cast<InFile>(expr)) {
+        addNonZero(f->getExpr());
+    }
 }
 
 /** ------------------------------------------------------------------------------------------------------------- *

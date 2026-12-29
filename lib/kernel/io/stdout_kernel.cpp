@@ -22,6 +22,7 @@ namespace kernel {
 
 void StdOutKernel::linkExternalMethods(KernelBuilder & b) {
     b.LinkFunction("write", write);
+    Kernel::linkExternalMethods(b);
 }
 
 void StdOutKernel::generateDoSegmentMethod(KernelBuilder & b) {
@@ -59,6 +60,7 @@ StdOutKernel::StdOutKernel(LLVMTypeSystemInterface & ts, StreamSet *codeUnitBuff
 
 void FDSinkKernel::linkExternalMethods(KernelBuilder & b) {
     b.LinkFunction("toolio_write", toolio_write);
+    Kernel::linkExternalMethods(b);
 }
 
 void FDSinkKernel::generateDoSegmentMethod(KernelBuilder & b) {
@@ -98,6 +100,7 @@ FDSinkKernel::FDSinkKernel(LLVMTypeSystemInterface & ts, Scalar * fd, StreamSet 
 void FileSink::linkExternalMethods(KernelBuilder & b) {
     b.LinkFunction("write", write);
     b.LinkFunction("close", close);
+    Kernel::linkExternalMethods(b);
 }
 
 void FileSink::generateInitializeMethod(KernelBuilder & b) {

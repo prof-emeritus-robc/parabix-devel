@@ -35,9 +35,9 @@ sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import stage_report  # noqa: E402
 
 CONFIGS = {
-    'nfd': [[], ['-focus-filter=bit', '-reintegrate=bit'], ['-reintegrate=byte-replace'], ['-NoFocus']],
-    'nfc': [[], ['-focus-filter=byte', '-reintegrate=bit'], ['-NoFocus']],
-    'nfkd': [[], ['-focus-filter=bit', '-reintegrate=bit'], ['-NoFocus']],
+    'nfd': [[], ['-reintegrate=run'], ['-reintegrate=bit'], ['-focus-filter=bit', '-reintegrate=bit'], ['-reintegrate=byte-replace'], ['-NoFocus']],
+    'nfc': [[], ['-reintegrate=run'], ['-reintegrate=bit'], ['-focus-filter=byte', '-reintegrate=bit'], ['-NoFocus']],
+    'nfkd': [[], ['-reintegrate=run'], ['-reintegrate=bit'], ['-focus-filter=bit', '-reintegrate=bit'], ['-NoFocus']],
 }
 
 

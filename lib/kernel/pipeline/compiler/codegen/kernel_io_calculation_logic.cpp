@@ -1262,7 +1262,10 @@ void PipelineCompiler::checkForSufficientInputData(KernelBuilder & b, const Buff
         if (LLVM_UNLIKELY(port.getRate().isGreedy())) {
             mExhaustedInputPort[inputPort] = closed;
         } else {
-            mExhaustedInputPort[inputPort] = isExhausted;
+            // (The lookahead, past the end of a closed input, is not waited for: with less than a stride
+            // and its lookahead left, the kernel is still given a full stride before its final one, and
+            // a nested pipeline told then that its input is exhausted would end before the final one.)
+            mExhaustedInputPort[inputPort] = b.CreateAnd(closed, b.CreateICmpULT(accessible, strideLength));
         }
         assert (mExhaustedInputPort[inputPort]);
     }
@@ -1901,7 +1904,14 @@ Value * PipelineCompiler::getNumOfAccessibleStrides(KernelBuilder & b,
     Value * const ze = mIsInputZeroExtended[inputPort];
     if (LLVM_UNLIKELY(rate.isPartialSum())) {
         numOfStrides = getMaximumNumOfPartialSumStrides(b, port, numOfLinearStrides);
-        // TODO: does a zero-extended popcount make sense?
+        if (ze) {
+            // Once the input is closed, the stride in which it runs out is a full stride too, with
+            // 0s after the last item, as for the rates below.  (It was refused, and with no other
+            // stride to run, the kernel was given its final stride with more than a stride of its
+            // other inputs left.)
+            Value * const potential = b.CreateUMin(b.CreateAdd(numOfStrides, b.getSize(1)), numOfLinearStrides);
+            numOfStrides = b.CreateSelect(isClosed(b, port.Port), potential, numOfStrides);
+        }
     } else if (LLVM_UNLIKELY(rate.isGreedy())) {
         return nullptr;
     } else {
@@ -2024,7 +2034,9 @@ void PipelineCompiler::calculateFinalItemCounts(KernelBuilder & b,
                 assert (rate.isFixed());
                 const auto factor = rate.getRate() / mFixedRateLCM;
                 Value * calculated = b.CreateCeilUMulRational(minFixedRateFactor, factor);
-                const auto k = std::max(port.Add, port.LookAhead);
+                // (A nested pipeline takes this count as the items available to it: the lookahead,
+                // past the end of the input, is not part of them.)
+                const auto k = mKernelIsInternallySynchronized ? port.Add : std::max(port.Add, port.LookAhead);
 
                 // ... but ensure that it reflects whether it was produced with an
                 // Add/Truncate attributed rate.
@@ -2267,6 +2279,14 @@ Value * PipelineCompiler::getPartialSumItemCount(KernelBuilder & b, const Buffer
 
         }
 
+    } else {
+        // One stride: its last partial sum.  (A reference shared with a kernel of a smaller
+        // stride has several for each stride of this one.  With the first of them, a stride
+        // was run with too few items, and the final stride lost the others.)
+        const auto step = getPopCountStepSize(ref);
+        if (step > 1) {
+            position = b.CreateAdd(position, b.getSize(step - 1));
+        }
     }
 
 

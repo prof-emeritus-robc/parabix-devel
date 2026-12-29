@@ -6,6 +6,7 @@ was last confirmed. Behaviour of ICU, uconv and CLDR goes in
 go in the open-work sections of the design documents.
 
 An entry is removed when its bug is fixed; the fixing commit says so.
+`build23` in the confirmations is a build with LLVM 23.
 
 ## Pipeline framework
 
@@ -26,35 +27,38 @@ An entry is removed when its bug is fixed; the fixing commit says so.
   calls referring to an instruction in another function. Without it, LLVM
   traps in `SelectionDAGBuilder::visit` during codegen (exit 133).
   Reproduction: `xlit --dynamic-multithreading Latin-ASCII <any input>`, with a
-  fresh `--object-cache-dir`. *Last confirmed:* 2026-12-07, build23 (LLVM 23)
-  and the installed xlit of 2026-12-06.
+  fresh `--object-cache-dir`. *Last confirmed:* 2026-12-28, a Release build with
+  LLVM 18 at `96d8ebcb3` on x86-64, where it ends in a segmentation fault;
+  before that 2026-12-07, build23 (LLVM 23) and the installed xlit of 2026-12-06.
 
-- **A nested pipeline with fixed-rate inputs can lose input.** The calling
-  pipeline takes the items it gives a kernel with fixed-rate inputs as
-  processed. A nested pipeline's partitions may need more input per stride
-  than a stride of the pipeline kernel (after `FilterByMask`, a partition
-  stride of 256 bytes against 128), and process none of a shorter non-final
-  chunk; the caller then moves past it, and the nested pipeline reads the
-  positions again from memory no longer holding them (zeros). Workaround:
-  declare the nested pipeline's inputs `GreedyRate(1)` (and `GreedyRate()`
-  after the first), `Deferred()`, as grep's nested colorization pipeline
-  does: it then returns the items it processed. Reproduction:
-  `tests/bin/nested_pipeline_outputs -delete -runtime <file>` on the first 200
-  bytes of the test's input (`-deferred-input` gives the right output).
-  *Last confirmed:* 2026-12-20, build23.
+- **A stream set replaced in place can be read after it was replaced, if its
+  kernel is a duplicate.** `mapInOutStreamSets` orders the readers of the
+  input of an `InOut` output before the kernel that replaces it, but runs
+  before `combineDuplicateKernels`. Where that input is made by two identical
+  kernels, the readers of the other copy are not ordered, and get the
+  replaced data. Any `InOut` kernel can be affected; no wrong output of a tool
+  is known. Reproduction: in the operation `items` of
+  `tests/filter_spread_merge.cpp`, take the first streams of the `InPlace`
+  base unrotated (`rotated.push_back(i)`), so that with `-n=1` it is selected
+  as the mask is. Nearly half of the output bytes for random input are then
+  wrong, also with one thread, and none with `-DisableInOutAttributes`.
+  *Last confirmed:* 2026-12-27, LLVM 18, x86-64.
 
-- **`S2P_PabloKernel` corrupts code units wider than 8 bits.** Transposing
-  16-bit code units to 16 bit streams with `S2P_PabloKernel`
-  (`lib/kernel/basis/s2p_kernel.cpp`; elsewhere used only for bytes, under
-  `-PabloTransposition`) gives wrong bits from the 65th item on: a round trip
-  of a file read as bytes (`S2PKernel`, then `P2S16Kernel` of the 8 streams
-  with the high byte zero, `S2P_PabloKernel` to 16 streams, the low 8 selected,
-  `P2SKernel`) differs from its input from byte 65 (any input of more than 64
-  bytes; build23, Apple M3, 128-bit blocks), with a fresh object cache.
-  `P2S16Kernel` is checked by `u8u16_test`. Found 2026-12-22 by the engine's
-  rearrangement of references (which then used 32-bit units for UTF-8; it
-  now moves bytes, `RegionRearrangementKernel`). *Last confirmed:* 2026-12-22,
-  build23.
+- **`ByteReplaceByMask` gives wrong output with `-DisableInOutAttributes`.** It
+  skips blocks with nothing to replace. That is right in place, but the
+  separate buffer that the option gives it is then never written there. Only
+  this debugging option is affected. Reproduction:
+  `nfd --reintegrate=byte-replace -DisableInOutAttributes` on some KB of ASCII
+  text with one accented letter. To be fixed with stage 5 of
+  [the spread-by-mask plan](working/spread-by-mask.md#6-stages). *Last confirmed:*
+  2026-12-27, LLVM 18, x86-64.
+
+- **`--asserts=streams` fails for `SpreadByMask` of a source that ends at the
+  end of its buffer.** `BitSpreadKernel` and `StreamExpandKernel` load the
+  block of the next source item, which is past the end when the last item
+  ends a block. The bits are not used, so the output is right. Reproduction:
+  `tests/bin/test_zero_extended_popcount --asserts=streams`. *Last confirmed:*
+  2026-12-27, LLVM 18, x86-64.
 
 ## Pablo
 
@@ -78,8 +82,9 @@ An entry is removed when its bug is fixed; the fixing commit says so.
   `<?xml version="1.0"?>` and `<a x="1"><b>text</b><c/></a>`; it fails the same
   way with `-thread-num=1` and `-SerializeThreads`. `xml_test` needs the
   Python module `lxml`, so where that is missing the failure goes unnoticed.
-  *Last confirmed:* 2026-12-13, build23 at `282d15093` and a build of
-  `ad0a0e79f` (before the Boost replacements).
+  *Last confirmed:* 2026-12-28, a Release build with LLVM 18 at `96d8ebcb3`
+  (parse errors at random places, as above); before that 2026-12-13, build23
+  at `282d15093` and a build of `ad0a0e79f` (before the Boost replacements).
 
 - **`-CarryMode=BitBlock`: an `If` whose only carries are those of a
   non-carry-collapsing `While` tests the loop's bookkeeping as its summary.**
@@ -109,15 +114,6 @@ An entry is removed when its bug is fixed; the fixing commit says so.
   only where the borrowed element is a carry pack.) *Last confirmed:*
   2026-12-20, build23 (a temporary probe kernel).
 
-## Regular expressions
-
-- **A lookahead over a bounded repetition of mixed UTF-8 lengths is refused.**
-  `icgrep 'x(?=(?:ab|éx){3}x)'` stops with "a lookahead of variable length must have
-  a unique prefix or be a lookahead chain", but matches with `-UnicodeIndexing`: the
-  body has a fixed length in characters, not in UTF-8 code units, and the mode
-  chosen by default cannot match it. *Last confirmed:* 2026-12-24, build23 and
-  the installed icgrep of the same date.
-
 ## xlit
 
 - **A region moved after a capture of more than 64 characters is corrupted.**
@@ -135,43 +131,25 @@ An entry is removed when its bug is fixed; the fixing commit says so.
   (`Rotation::region`, `doc/re-modes.md` §6) are bounded to 64 characters and
   sort longer ones. *Last confirmed:* 2026-12-22, build23.
 
-- **`--capture-strings=0` within a global filter adds a gemination mark in
-  am_FONIPA-am** (issue
-  [#49](https://github.com/prof-emeritus-robc/parabix-devel/issues/49)). The
-  regular expression pipeline of a capture rule (am-am_FONIPA.xml line 674,
-  backward: `$1 ፟ ← ($IPA_CONSONANT ː [w]? $IPA_VOWEL?);`) matches
-  across a character outside the filter. With the rules
-
-  ```
-  :: [ .acdefjmoíðȸȹɔɕəɨɸɽɾʂʈʊʐʑʒʣʦʨʷˌ̝̥̪̰̼̊͆βᵐ] ;
-  :: am-t-am-fonipa ;
-  ```
-
-  in a rules file, the input `fːo` (U+0066 U+02D0 U+006F, no final line
-  break) gives `ፍːኦ፟` (U+134D U+02D0 U+12A6 U+135F) with
-  `xlit --capture-strings=0 --rules-file=RULES INPUT`, in Unicode
-  (`--utf8-mode=0`) and UTF-8 mode, at any segment size. With the default
-  `--capture-strings=1` it gives `ፍːኦ`, as ICU does (with the transform
-  named `am_FONIPA-am`). Without the filter, both settings give
-  ICU's `ፎ፟`. Found by the combinatorial tester (anomaly `859c10cfc0`,
-  2026-11-20, in `~/.parabix/tconv-ct`), where it was attributed to
-  `-segment-size=1`. The same fault occurs with `--apply-shape-groups=0` and
-  the default `--capture-strings=1` (am-fonipa-t-am: `ር፝ ` with U+135D
-  outside the filter gives `rːɨ፝ `, ICU `rɨ፝ `), and in Zawgyi-my with
-  `--capture-strings=0` (`ေတ` with `တ` outside the filter gives `တ`, ICU
-  `ေတ`; rule 186 of my-t-my-s0-zawgyi.xml); see the comment on the issue.
-  *Last confirmed:* 2026-12-04 with build22's xlit (built 2026-12-03 from
-  `9daf7b7f0`), as tester anomalies `859c10cfc0`, `509efc16f1`,
-  `1dd0528eee`, `da1754c6db`, `868e943187`, `ffe4dc516f`, `d3ff05bec5` and
-  `6e37fb8ee4`.
-
-- **`--capture-strings=0` cannot build d0-morse-t-am-Ethi in mixed modes**
-  (issue
-  [#51](https://github.com/prof-emeritus-robc/parabix-devel/issues/51)).
-  `printf 'ት' | xlit --capture-strings=0 d0-morse-t-am-Ethi` stops with
-  `LLVM ERROR: xlit: a hybrid group with the external xlitFilterRunEnd`;
-  the default gives `- .`, as does `--mixed-modes=0`. *Last confirmed:*
-  2026-12-04 with build22's xlit (tester anomaly `9f5fc06ae1`).
+- **Optional and repeated text of a rule sees across an outer filter.** Where
+  a transform is applied within the filter of another (`:: [filter] ;
+  :: transform ;`), the rules whose texts the plan restates with after contexts
+  see the characters outside the filter there, as contexts do, rather than the
+  end of the run: a leading run (`SplitLeadingRuns`: `e+ ([kt]) → $1 e ;` as
+  `e } e+ [kt] → ;` and `e ([kt]) → $1 e ;`) and an optional last item
+  (`ExpandFiniteTexts`: `a k? → X ;` with `a } [^k] → X ;`). A set that is a
+  complement, as the last item of a text, also matches at the end of a run in
+  ICU (`(c [^b]) → $1 2 ;`), and not here. The plan is made without the outer
+  filter. Reproduction: with the rule as a transform of a directory given by
+  `--transforms-dir`, applied by `:: [^k] ; :: transform ;`: `eek` gives `ek`
+  with `--apply-shape-groups=0` (ICU `eek`), `ak` gives `ak` (ICU `Xk`), and
+  `ck` gives `ck` (ICU `c2k`). (Rules with captures matched by the engine are
+  within the filter, `RulePipelineBuilder::restrictToFilter`.) A transform's own
+  filter is known to the plan, but its rules with an optional last item have the
+  same fault (`:: [^k ] ; :: Null ; a [kb]? → X ;`: `ak` gives `ak`, ICU `Xk`),
+  and only the last of several complements that end a text matches at the end of
+  a run (`a [^b] [^c] → X ;`: `a` gives `a`, ICU `X`). *Last
+  confirmed:* 2026-12-27, a build of master with LLVM 18.
 
 - **A sparse focused stage holds back the rest of the pipeline until the end
   of the input.** In a focused transform (`doc/normalization.md` §1), the
@@ -196,6 +174,10 @@ An entry is removed when its bug is fixed; the fixing commit says so.
   - **The dense corpora behave the same way.** Uncapped, 77% of the roots'
     strides run after the source ends for `Greek-Latin` on nat-el, and 40% for
     `Latin-ASCII` on nat-vi.
+  - **Flushing the focused stream** (`-focus-flush-MiB=N`, since 2026-12-24)
+    removes most of the hold-back for NFD and NFC. It is on by default for the
+    `nfc` tool and xlit's Any-NFC only (`doc/normalization.md` §6), so the
+    reproduction above, the NFD of Hani-Latn, still holds back by default.
 
   *Last confirmed:* 2026-12-11 with build23's xlit (`ca25af0e0`, with the cap
   at K = 0 and K = 4).

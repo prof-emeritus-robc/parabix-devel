@@ -41,13 +41,23 @@ namespace kernel {
  * Called when a pipeline with one thread finds a synchronization lock not yet at the segment number it waits for:
  * no other thread can release it, so the wait would never end.
  ** ------------------------------------------------------------------------------------------------------------- */
-extern "C" [[noreturn]] void __report_pipeline_deadlock(const char * kernelName, const char * lockName,
-                                                         const size_t segNo, const size_t lockSegNo) {
+[[noreturn]] static void __report_pipeline_deadlock(const char * kernelName, const char * lockName,
+                                                    const size_t segNo, const size_t lockSegNo) {
     llvm::errs() << "Pipeline deadlock: " << kernelName << " waits for its " << lockName
                  << "segment number " << segNo << " but the lock holds " << lockSegNo
                  << ", and the pipeline has no other thread to release it\n";
     llvm::errs().flush();
     std::exit(EXIT_FAILURE);
+}
+
+/** ------------------------------------------------------------------------------------------------------------- *
+ * @brief linkDeadlockReport
+ ** ------------------------------------------------------------------------------------------------------------- */
+void PipelineCompiler::linkDeadlockReport(KernelBuilder & b) {
+    IntegerType * const sizeTy = b.getSizeTy();
+    PointerType * const voidPtrTy = b.getVoidPtrTy();
+    FunctionType * const fTy = FunctionType::get(b.getVoidTy(), {voidPtrTy, voidPtrTy, sizeTy, sizeTy}, false);
+    b.LinkFunction("__report_pipeline_deadlock", fTy, (void *)&__report_pipeline_deadlock);
 }
 
 /** ------------------------------------------------------------------------------------------------------------- *
@@ -278,11 +288,8 @@ void PipelineCompiler::acquireSynchronizationLock(KernelBuilder & b, const unsig
             b.CreateUnlikelyCondBr(singleThread, deadlock, acquire);
 
             b.SetInsertPoint(deadlock);
-            IntegerType * const sizeTy = b.getSizeTy();
-            PointerType * const voidPtrTy = b.getVoidPtrTy();
-            FunctionType * const fTy = FunctionType::get(b.getVoidTy(), {voidPtrTy, voidPtrTy, sizeTy, sizeTy}, false);
-            Function * const report = b.LinkFunction("__report_pipeline_deadlock", fTy, (void *)&__report_pipeline_deadlock);
-            b.CreateCall(fTy, report, {mKernelName[kernelId], __getSyncLockName(b, type), segNo, currentSegNo});
+            Function * const report = b.getModule()->getFunction("__report_pipeline_deadlock"); assert (report);
+            b.CreateCall(report->getFunctionType(), report, {mKernelName[kernelId], __getSyncLockName(b, type), segNo, currentSegNo});
             b.CreateUnreachable();
         } else {
             b.CreateLikelyCondBr(ready, acquired, acquire);

@@ -3,12 +3,20 @@
 icgrep is a very fast regular expression search program, particularly for complex regular expressions. Its default syntax is PXRE (Parabix RE): regular expressions in the Perl style, matched by bitwise data parallelism without backtracking, with many of the features of PCRE and modern Unicode regular expressions and many useful command line options.
 
 ### Usage
-icgrep offers substantial Unicode support, aiming at the Level 1 requirements of UTS #18, the Unicode Technical Standard for regular expressions, and much of Level 2. Matching time is linear in the input: no expression can make it exponential, so PXRE is not open to ReDoS attacks. [doc/pxre.md](doc/pxre.md) describes the PXRE syntax and its design choices, the conformance to UTS #18 requirement by requirement, the PXRE extensions (radical wildcards, permutation expressions, property references, named RFC regexes) and the limitations. `-E`, `-G` and `-F` select the POSIX syntaxes and fixed strings instead.
+icgrep offers substantial Unicode support: it meets the Level 1 requirements of UTS #18, the Unicode Technical Standard for regular expressions, and nearly all of Level 2 ([doc/pxre.md](doc/pxre.md) §6.7). Matching time is linear in the input: no expression can make it exponential, so PXRE is not open to ReDoS attacks. [doc/pxre.md](doc/pxre.md) describes the PXRE syntax and its design choices, the conformance to UTS #18 requirement by requirement, the PXRE extensions (radical wildcards, permutation expressions, property references, named RFC regexes) and the limitations. `-E`, `-G` and `-F` select the POSIX syntaxes and fixed strings instead.
 
 ##### Regex matching
 
 Normal usage to find lines in a file `f` matching a regular expression `r` is:
 `icgrep r f`
+
+##### Lines and records
+
+A match never crosses the end of a line, and `^` and `$` match at the start and end of each line.
+
+- By default, lines end at LF. Any other character, CR included, is part of a line, as in GNU grep: in a file with CRLF line ends, `b$` does not match a line that ends in `b`, but `b\r?$` does.
+- With `--unicode-lines`, lines end at any of LF, VT, FF, CR, NEL, LS, PS and CRLF (one line break), which meets UTS #18 RL1.6.
+- With `-z`, the input is divided into records that end at NUL, in place of lines. A record can hold LF, which `.`, `\n` and `\s` then match, while `^` and `$` match only at the start and end of the record.
 
 ##### Counting matching lines
 To produce a count of matching lines only, use the flag `-c` such as below:

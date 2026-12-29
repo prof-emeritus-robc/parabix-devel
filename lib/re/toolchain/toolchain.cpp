@@ -75,8 +75,32 @@ static cl::opt<unsigned, true>
     MaxFixedRepetitionLengthOption("max-fixed-repetition-length", cl::location(MaxFixedRepetitionLength),
                                    cl::init(DefaultMaxFixedRepetitionLength),
                                    cl::desc("The largest fixed length of a repeated expression without a characteristic "
-                                            "subexpression bounded in log2 steps by positions modulo its length"),
+                                            "subexpression bounded in log2 steps by positions modulo its length "
+                                            "(greater lengths: by doubling)"),
                                    cl::cat(codegen::RE_EngineOptions));
+
+unsigned MaxRepetitionExpansion;
+static cl::opt<unsigned, true>
+    MaxRepetitionExpansionOption("max-repetition-expansion", cl::location(MaxRepetitionExpansion), cl::init(10),
+                                 cl::desc("The largest number of copies made of an expression by bounded repetitions "
+                                          "that are neither of a fixed length nor with a characteristic subexpression "
+                                          "(nested ones multiply); more is an error (0: no limit)"),
+                                 cl::cat(codegen::RE_EngineOptions));
+
+unsigned MaxStarHeight;
+static cl::opt<unsigned, true>
+    MaxStarHeightOption("max-star-height", cl::location(MaxStarHeight), cl::init(5),
+                        cl::desc("The largest nesting depth of repetitions in a regular expression, once "
+                                 "simplified; more is an error (0: no limit)"),
+                        cl::cat(codegen::RE_EngineOptions));
+
+unsigned MaxLog2RepetitionSteps;
+static cl::opt<unsigned, true>
+    MaxLog2RepetitionStepsOption("max-log2-repetition-steps", cl::location(MaxLog2RepetitionSteps), cl::init(20),
+                                 cl::desc("The most log2 steps in which bounded repetitions may be counted: 20 for a "
+                                          "bound of 1048576 (those of nested ones add up); more is an error "
+                                          "(0: no limit)"),
+                                 cl::cat(codegen::RE_EngineOptions));
 
 unsigned ReverseRegionLimit;
 static cl::opt<unsigned, true>

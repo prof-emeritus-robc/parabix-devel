@@ -305,6 +305,9 @@ Kernel * PipelineBuilder::makeKernel() {
             if (K.isFamilyCall()) {
                 ++numOfNestedKernelFamilyCalls;
                 sig << 'F';
+                if (LLVM_UNLIKELY(PipelineKernel::namesFamilyKernels(obj))) {
+                    sig << obj->getName();
+                }
             } else {
                 const auto m = obj->getNumOfNestedKernelFamilyCalls();
                 numOfNestedKernelFamilyCalls += m;

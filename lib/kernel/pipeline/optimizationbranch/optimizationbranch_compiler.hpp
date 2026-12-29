@@ -659,7 +659,7 @@ Value * OptimizationBranchCompiler::enterBranch(KernelBuilder & b, const unsigne
 
     b.SetInsertPoint(checkAlternateBranch);
     Value * const currentCount = b.CreateAtomicLoadAcquire(otherBranchCountPtr);
-    if (codegen::DebugOptionIsSet(codegen::EnableAsserts)) {
+    if (codegen::AssertionIsEnabled(codegen::PipelineAsserts)) {
         b.CreateAssert(b.CreateICmpULE(currentCount, b.getSize(4)), "other branch bad");
     }
     Value * const safe = b.CreateICmpEQ(currentCount, b.getSize(0));
@@ -712,7 +712,7 @@ void OptimizationBranchCompiler::exitBranch(KernelBuilder & b, const unsigned br
     }
     if (LLVM_LIKELY(mBranches[branchType]->hasAttribute(AttrId::InternallySynchronized))) {
         b.CreateAtomicFetchAndSub(sz_ONE, branchCountPtr);
-        if (codegen::DebugOptionIsSet(codegen::EnableAsserts)) {
+        if (codegen::AssertionIsEnabled(codegen::PipelineAsserts)) {
             Value * const c = b.CreateAtomicLoadAcquire(branchCountPtr);
             b.CreateAssert(b.CreateICmpULE(c, b.getSize(4)), "released branch bad");
         }

@@ -227,12 +227,12 @@ void P2S16KernelWithCompressedOutput::generateDoBlockMethod(KernelBuilder & b) {
         }
         b.CreateAlignedStore(merged[0], b.CreateGEP(i16Ty, outputPtr, offset), 1);
         Value * const nextOffset1 = b.CreateZExt(b.CreateExtractElement(unitCounts, b.getInt32(2 * j)), i32Ty);
-        if (LLVM_UNLIKELY(codegen::DebugOptionIsSet(codegen::EnableAsserts))) {
+        if (LLVM_UNLIKELY(codegen::AssertionIsEnabled(codegen::KernelAsserts))) {
             b.CreateAssert(b.CreateICmpULE(offset, nextOffset1), "deletion offset is not monotonically non-decreasing");
         }
         b.CreateAlignedStore(merged[1], b.CreateGEP(i16Ty, outputPtr, nextOffset1), 1);
         Value * const nextOffset2 = b.CreateZExt(b.CreateExtractElement(unitCounts, b.getInt32(2 * j + 1)), i32Ty);
-        if (LLVM_UNLIKELY(codegen::DebugOptionIsSet(codegen::EnableAsserts))) {
+        if (LLVM_UNLIKELY(codegen::AssertionIsEnabled(codegen::KernelAsserts))) {
             b.CreateAssert(b.CreateICmpULE(nextOffset1, nextOffset2), "deletion offset is not monotonically non-decreasing");
         }
         offset = nextOffset2;

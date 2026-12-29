@@ -196,6 +196,7 @@ public:
     void addOptimizationPasses(KernelBuilder & b, Kernel::SelectedOptimizationPasses & passes);
     void bindAdditionalInitializationArguments(KernelBuilder & b, ArgIterator & arg, const ArgIterator & arg_end) override;
     static void linkPipelineExternalMethods(KernelBuilder & b);
+    static void linkDeadlockReport(KernelBuilder & b);
     #ifdef ENABLE_PAPI
     static void linkPAPILibrary(KernelBuilder & b);
     #endif
@@ -1001,8 +1002,8 @@ inline PipelineCompiler::PipelineCompiler(KernelBuilder & b, PipelineKernel * co
 inline PipelineCompiler::PipelineCompiler(PipelineKernel * const pipelineKernel, PipelineAnalysis && P)
 : KernelCompiler(pipelineKernel)
 , PipelineCommonGraphFunctions(mStreamGraph, mBufferGraph)
-, mCheckAssertions(codegen::DebugOptionIsSet(codegen::EnableAsserts, codegen::EnablePipelineAsserts))
-, mCheckStreamSets(codegen::DebugOptionIsSet(codegen::EnableAsserts, codegen::EnableStreamSetAsserts))
+, mCheckAssertions(codegen::AssertionIsEnabled(codegen::PipelineAsserts))
+, mCheckStreamSets(codegen::AssertionIsEnabled(codegen::StreamAsserts))
 , mTraceProcessedProducedItemCounts(P.mTraceProcessedProducedItemCounts)
 , mTraceDynamicBuffers(P.mTraceDynamicBuffers)
 , mTraceIndividualConsumedItemCounts(P.mTraceIndividualConsumedItemCounts)

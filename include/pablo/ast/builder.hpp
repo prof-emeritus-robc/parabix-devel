@@ -122,7 +122,9 @@ public:
         return mPb->createIllustrateBitstream(value, name);
     }
 
+    // (Expressions of the Var written so far have its prior value: they are not reused.)
     Assign * createAssign(Var * const variable, PabloAST * const value){
+        mExprTable.invalidate(variable);
         return mPb->createAssign(variable, value);
     }
 
@@ -293,19 +295,21 @@ public:
     PabloAST * createEquals(PabloAST * expr1, PabloAST * expr2);
 
     If * createIf(PabloAST * condition, PabloBlock * body) {
+        invalidateAssigned(body);
         return mPb->createIf(condition, body);
     }
 
     If * createIf(PabloAST * condition, PabloBuilder & builder) {
-        return mPb->createIf(condition, builder.mPb);
+        return createIf(condition, static_cast<PabloBlock *>(builder.mPb));
     }
 
     While * createWhile(PabloAST * condition, PabloBlock * body) {
+        invalidateAssigned(body);
         return mPb->createWhile(condition, body);
     }
 
     While * createWhile(PabloAST * condition, PabloBuilder & builder) {
-        return mPb->createWhile(condition, builder.mPb);
+        return createWhile(condition, static_cast<PabloBlock *>(builder.mPb));
     }
 
     PabloAST * createIntrinsicCall(Intrinsic intrinsic, llvm::ArrayRef<PabloAST *> argv);
@@ -378,6 +382,9 @@ protected:
     }
 
 private:
+
+    // Forget the expressions of the Vars assigned within the body of a branch of this scope.
+    void invalidateAssigned(const PabloBlock * const body);
 
     PabloBlock * const          mPb;
     PabloBuilder * const        mParent;

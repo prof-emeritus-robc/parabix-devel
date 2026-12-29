@@ -50,8 +50,27 @@ extern unsigned FilteredRepetitionThreshold;
 // The largest fixed length N (in code units) of a repeated RE without a
 // characteristic subexpression that is bounded in about log2 steps, separately
 // for the positions of each residue modulo N, with advances by N:
-// --max-fixed-repetition-length (0 or 1: never).
+// --max-fixed-repetition-length (0 or 1: never).  Greater lengths are bounded in
+// about log2 steps by doubling.
 extern unsigned MaxFixedRepetitionLength;
+
+// The largest number of copies of an RE that bounded repetitions may be
+// expanded to (--max-repetition-expansion; 0: no limit).  Those of a fixed
+// length or with a characteristic subexpression are not expanded; nested
+// expansions multiply.  An RE beyond it is refused, so that a short RE cannot
+// take unbounded time and memory to compile (doc/pxre.md §8.3).
+extern unsigned MaxRepetitionExpansion;
+
+// The largest nesting depth of repetitions (X*, X+ and those with an upper bound over
+// 1, of classes too, but not X?) in an RE after the passes that simplify it
+// (--max-star-height; 0: no limit).  A definition of a name has a depth of its own.
+extern unsigned MaxStarHeight;
+
+// The most steps in which bounded repetitions may be counted, ceil(log2 n) for a bound
+// of n, where the steps of nested ones add up, as their bounds multiply
+// (--max-log2-repetition-steps; 0: no limit).  The steps limit the distance of the
+// advances, for which each kernel holds that length of the stream.
+extern unsigned MaxLog2RepetitionSteps;
 
 // The maximum length of a region (between barriers) reversed by the regular
 // expression engine (see kernel::RegionReversal): --reverse-region-limit.

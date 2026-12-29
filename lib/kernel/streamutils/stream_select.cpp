@@ -3,6 +3,7 @@
  *  SPDX-License-Identifier: OSL-3.0
  */
 
+#include <algorithm>
 #include <kernel/streamutils/stream_select.h>
 
 #include <numeric>
@@ -224,15 +225,27 @@ void IStreamSelect::generateMultiBlockLogic(KernelBuilder & b, Value * const num
 namespace streamutils {
 
 std::string genSignature(SelectOperation const & operation) {
-    return "_" + __selops::to_string(operation);
+    return genSignature(SelectOperationList{operation});
 }
 
 std::string genSignature(SelectOperationList const & operations) {
     std::string s = "";
+    // The number of each stream set, in the order of their first use: the input bindings of a
+    // kernel depend on which of the selections are of the same stream set.
+    std::vector<const StreamSet *> sets;
+    std::string numbers = "";
+    size_t bindings = 0;
     for (auto const & op : operations) {
         s += "_";
         s += __selops::to_string(op);
+        for (auto const & binding : op.bindings) {
+            const auto f = std::find(sets.begin(), sets.end(), binding.first);
+            numbers += "." + std::to_string(f - sets.begin());
+            if (f == sets.end()) sets.push_back(binding.first);
+            bindings++;
+        }
     }
+    if (sets.size() < bindings) s += numbers;
     return s;
 }
 

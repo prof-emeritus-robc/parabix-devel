@@ -6,6 +6,7 @@
 #include <re/parse/replacement_parser.h>
 
 #include <map>
+#include <set>
 #include <vector>
 #include <re/adt/adt.h>
 #include <re/analysis/re_inspector.h>
@@ -25,6 +26,17 @@ struct ReferenceCounter final : public RE_Inspector {
         count = std::max(count, r->getInstance() + 1);
     }
     std::map<std::string, unsigned> & mCounts;
+};
+
+// The names of the captures within lookarounds: a lookaround is a scope of its
+// own (doc/pxre.md §4), which references from outside cannot reach into.
+struct LookaroundCaptures final : public RE_Inspector {
+    LookaroundCaptures()
+    : RE_Inspector(NameProcessingMode::None, InspectionMode::IgnoreNonUnique) {}
+    void inspectAssertion(Assertion * a) override {
+        for (const auto & c : capturesByName(a->getAsserted())) mNames.insert(c.first);
+    }
+    std::set<std::string> mNames;
 };
 
 bool isDigit(char c) {
@@ -48,6 +60,9 @@ RE * parseReplacement(const std::string & text, RE * search, std::string & error
     const std::map<std::string, Capture *> captures = capturesByName(search);
     std::map<std::string, unsigned> instances;
     ReferenceCounter(instances).inspectRE(search);
+    LookaroundCaptures lookarounds;
+    lookarounds.inspectRE(search);
+    bool withinLookaround = false;      // (of the last capture looked up)
     std::vector<RE *> items;
     size_t i = 0;
     auto fail = [&](const std::string & msg) -> RE * {
@@ -76,8 +91,16 @@ RE * parseReplacement(const std::string & text, RE * search, std::string & error
         }
         if (capture == nullptr) return false;
         const std::string name = capture->getName();
+        if (lookarounds.mNames.count(name)) {
+            withinLookaround = true;
+            return false;
+        }
         items.push_back(makeReference(name, capture, instances[name]++));
         return true;
+    };
+    auto noReference = [&](const std::string & id) {
+        return fail(withinLookaround ? "Capture " + id + " is within a lookaround: a replacement cannot refer to it,"
+                                     : "No capture " + id);
     };
     auto literal = [&](codepoint_t cp) {
         items.push_back(makeCC(cp, &cc::Unicode));
@@ -95,7 +118,7 @@ RE * parseReplacement(const std::string & text, RE * search, std::string & error
                 size_t j = i + 1;
                 while ((j < n) && isDigit(text[j])) j++;
                 const std::string id = text.substr(i + 1, j - i - 1);
-                if (!reference(id)) return fail("No capture " + id);
+                if (!reference(id)) return noReference(id);
                 i = j;
             } else if (d == '{') {
                 const size_t j = text.find('}', i + 2);
@@ -105,7 +128,7 @@ RE * parseReplacement(const std::string & text, RE * search, std::string & error
                 for (const char x : id) {
                     if (!isNameChar(x)) return fail("Invalid capture name " + id);
                 }
-                if (!reference(id)) return fail("No capture " + id);
+                if (!reference(id)) return noReference(id);
                 i = j + 1;
             } else {
                 return fail("$ must be followed by a capture number, {number}, {name} or $");
@@ -114,7 +137,7 @@ RE * parseReplacement(const std::string & text, RE * search, std::string & error
             if (i + 1 == n) return fail("\\ at the end");
             const char d = text[i + 1];
             if ((d >= '1') && (d <= '9')) {
-                if (!reference(std::string(1, d))) return fail("No capture " + std::string(1, d));
+                if (!reference(std::string(1, d))) return noReference(std::string(1, d));
                 i += 2;
                 continue;
             }

@@ -28,6 +28,11 @@ from xlit_test_mode import EXTENDED
 # filter only: the default, UTF-8 mode, without DivCode, and in four threads.
 OUTSIDE = [[], ["--utf8-mode"], ["--divcode-groups=0"], ["-thread-num=4", "-segment-size=1"]]
 
+# Those of rules with captures: the default, as string rules, and as regular
+# expressions, in mixed modes (not in the hybrid, whose engine is not given the
+# run ends: issue #51), and wholly in Unicode mode.
+CAPTURES = [[], ["--capture-strings=0"], ["--capture-strings=0", "--mixed-modes=0"], ["--capture-strings=0", "--utf8-mode=0"]]
+
 # (rules, [(line, expected result)], [configurations])
 GROUPS = [
     # Filtered runs before a Null stage: [$] at the end of a run
@@ -44,7 +49,7 @@ GROUPS = [
      [('x', 'X'), ('xc', 'xc'), ('x1', 'X1'), ('xd', 'Xd'), ('x1c', 'X1c')]),
     # A capture of a complement revisited
     (":: [a-z] ;\n:: Null ;\n$nd = [^c] ;\n^ q ($nd) \u2192 | W $1 ;\nW \u2192 U ;\n",
-     [('q', 'U'), ('qa', 'Ua'), ('q1', 'U1'), ('qc', 'qc'), ('qa1', 'Ua1')]),
+     [('q', 'U'), ('qa', 'Ua'), ('q1', 'U1'), ('qc', 'qc'), ('qa1', 'Ua1')], CAPTURES),
     # The text of an earlier rule ends with the run: the negated set of the
     # later rule's order (a } b [^c]) also matches at the end of a run
     (":: [ab] ;\n:: Lower ;\nabc → X ;\na → A ;\nb → B ;\n",
@@ -65,7 +70,27 @@ GROUPS = [
      [('abc', 'Yc'), ('abd', 'Zd'), ('ab', 'Z'), ('xabcx', 'xYcx'), ('abcc', 'Ycc'), ('abab', 'ZZ')], OUTSIDE),
     # As am_Ethi-d0_Morse: a space before the end of a run deleted
     (":: [a-z\\u0020\\-] ;\n:: Null ;\na \u2192 a ;\n:: Null ;\n([b\\-]) \\u0020 [$] \u2192 $1 ;\n",
-     [('b ', 'b'), ('b 1', 'b1'), ('b b', 'b b'), ('- 1x', '-1x'), ('b', 'b'), ('- ', '-'), ('b  1', 'b  1')]),
+     [('b ', 'b'), ('b 1', 'b1'), ('b b', 'b b'), ('- 1x', '-1x'), ('b', 'b'), ('- ', '-'), ('b  1', 'b  1')], CAPTURES),
+    # Two rules that both match at the end of a run, the later one by its after context
+    # or text, which there does not see that the earlier one's matches: once the
+    # results of both were written (3 for 1 and 2)
+    (":: [^a] ;\n:: Null ;\nx [^k] > 1 ;\nx } [abk] > 2 ;\n",
+     [('x', '1'), ('xa', '1a'), ('xk', '2k'), ('xb', '1'), ('xaxa', '1a1a')], OUTSIDE),
+    # ... of strings
+    (":: [^a] ;\n:: Null ;\nx y [^k] > 1 ;\nx y b > 2 ;\nx y > 3 ;\nx > 4 ;\n",
+     [('xyb', '1'), ('xy', '1'), ('xya', '1a'), ('xyk', '3k'), ('xa', '4a'), ('xk', '4k'), ('xybk', '1k'), ('xyba', '1a')], OUTSIDE),
+    # ... of captures (bytes that are not UTF-8)
+    (":: [^a] ;\n:: Null ;\nx (y b) [^bk] > $1 ;\n([xy] y) [ab] > Q $1 34 ;\n",
+     [('xyb', 'yb'), ('xybak', 'ybak'), ('xybc', 'yb'), ('yyb', 'Qyy34'), ('xyak', 'xyak')], CAPTURES),
+    # ... the earlier one by an after context, the later at the end of the run
+    (":: [^ay] ;\n:: Null ;\nc } [ybk] > 23 ;\n[cb] [^ca] > 456 ;\n",
+     [('c', '456'), ('cy', '23y'), ('ca', '456a'), ('cb', '23456'), ('bca', 'b456a'), ('bcy', 'b23y'), ('ck', '23k')], OUTSIDE),
+    # ... the earlier one only after some characters
+    (":: [^k] ;\n:: Null ;\n[^bx] { y [^y] > 1 ;\ny > 2 ;\n",
+     [('y', '1'), ('yk', '1k'), ('xyk', 'x2k'), ('ayk', 'a1k'), ('byk', 'b2k'), ('aya', 'a1'), ('xya', 'x2a')], OUTSIDE),
+    # A dot at the end of a run (as byn_Latn-byn_Ethi/Xaleget)
+    (":: [^a…] ;\n:: Null ;\n'.' ([0-9….]) > '.' $1 ;\n'.' ([^0-9.]) > Q $1 ;\n",
+     [('x.', 'xQ'), ('x.a', 'xQa'), ('x.5', 'x.5'), ('x..', 'x..'), ('x.b', 'xQb'), ('x.…', 'xQ…')], CAPTURES),
 ]
 if EXTENDED:
     GROUPS += [

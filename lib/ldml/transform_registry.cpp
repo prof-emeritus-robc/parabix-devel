@@ -4,12 +4,14 @@
  */
 
 #include <ldml/transform_registry.h>
+#include <ldml/locale_data.h>
 
 #include <algorithm>
 #include <cctype>
 #include <cstdlib>
 #include <fstream>
 #include <sstream>
+#include <set>
 #include <regex>
 #include <filesystem>
 #include <toolchain/install_paths.h>
@@ -93,6 +95,10 @@ TransformRegistry::TransformRegistry() {
         TransformEntry e;
         e.canonicalName = b.name;
         for (const char * a : b.aliases) e.aliases.push_back(a);
+        const std::string id = e.canonicalName.substr(0, e.canonicalName.find('/'));
+        const std::string source = id.substr(0, id.find('-')), target = id.substr(id.find('-') + 1);
+        mSideNames.emplace(lowerCase(source), source);
+        mSideNames.emplace(lowerCase(target), target);
         addEntry(std::move(e), nullptr);
     }
 }
@@ -110,6 +116,10 @@ void TransformRegistry::addName(size_t entry, const std::string & name, std::vec
 
 size_t TransformRegistry::addEntry(TransformEntry && e, std::vector<std::string> * warnings) {
     const size_t idx = mEntries.size();
+    {
+        std::lock_guard<std::mutex> lock(*mCacheLock);
+        mCache.clear();
+    }
     mEntries.push_back(std::move(e));
     const TransformEntry & entry = mEntries[idx];
     addName(idx, entry.canonicalName, warnings);
@@ -165,6 +175,8 @@ void TransformRegistry::loadFile(const std::string & path, std::vector<std::stri
         const std::string variant = attrs["variant"].empty() ? "" : "/" + attrs["variant"];
         const std::string direction = attrs.count("direction") ? attrs["direction"] : "both";
         const bool internal = attrs["visibility"] == "internal";
+        mSideNames.emplace(lowerCase(source), source);
+        mSideNames.emplace(lowerCase(target), target);
         if (direction == "forward" || direction == "both") {
             TransformEntry e;
             e.canonicalName = source + "-" + target + variant;
@@ -290,7 +302,7 @@ static std::string canonicalTransformTag(const std::string & name) {
     return canonical == lower ? "" : canonical;
 }
 
-const TransformEntry * TransformRegistry::lookup(const std::string & name) const {
+const TransformEntry * TransformRegistry::lookupExact(const std::string & name) const {
     const std::string key = lowerCase(name);
     auto f = mIndex.find(key);
     if (f == mIndex.end()) {
@@ -309,6 +321,359 @@ const TransformEntry * TransformRegistry::lookup(const std::string & name) const
     if (normalized.empty()) return nullptr;
     f = mScriptIndex.find(normalized);
     return f == mScriptIndex.end() ? nullptr : &mEntries[f->second];
+}
+
+//  ---------------------------------------------------------------------------
+//  The fallback of names (UTS #35 Part 2, Inheritance).
+
+const char * nameFallbackName(NameFallback mode) {
+    switch (mode) {
+        case NameFallback::Off: return "off";
+        case NameFallback::Spec: return "spec";
+        case NameFallback::ICU: return "icu";
+    }
+    return "spec";
+}
+
+bool parseNameFallback(const std::string & name, NameFallback & mode) {
+    const std::string n = lowerCase(name);
+    if (n == "off") mode = NameFallback::Off;
+    else if (n == "spec") mode = NameFallback::Spec;
+    else if (n == "icu") mode = NameFallback::ICU;
+    else return false;
+    return true;
+}
+
+void TransformRegistry::setNameFallback(NameFallback mode) {
+    std::lock_guard<std::mutex> lock(*mCacheLock);
+    mFallback = mode;
+    mCache.clear();
+}
+
+namespace {
+
+std::vector<std::string> splitOn(const std::string & s, const char * seps) {
+    std::vector<std::string> parts;
+    size_t pos = 0;
+    for (;;) {
+        const size_t e = s.find_first_of(seps, pos);
+        parts.push_back(s.substr(pos, e == std::string::npos ? std::string::npos : e - pos));
+        if (e == std::string::npos) break;
+        pos = e + 1;
+    }
+    return parts;
+}
+
+bool allAlpha(const std::string & s) {
+    return !s.empty() && std::all_of(s.begin(), s.end(), [](unsigned char c) {return std::isalpha(c);});
+}
+
+bool allDigit(const std::string & s) {
+    return !s.empty() && std::all_of(s.begin(), s.end(), [](unsigned char c) {return std::isdigit(c);});
+}
+
+std::string upperCase(std::string s) {
+    std::transform(s.begin(), s.end(), s.begin(), [](unsigned char c) {return std::toupper(c);});
+    return s;
+}
+
+std::string titleCase(std::string s) {
+    s = lowerCase(s);
+    if (!s.empty()) s[0] = static_cast<char>(std::toupper(static_cast<unsigned char>(s[0])));
+    return s;
+}
+
+//  The script code of a script name or code (Cyrillic, cyrl: Cyrl); "" if the
+//  text names no script.
+std::string scriptCode(const std::string & name) {
+    if (name.empty()) return "";
+    auto * sc = llvm::cast<UCD::EnumeratedPropertyObject>(UCD::getPropertyObject(UCD::sc));
+    const int code = sc->GetPropertyValueEnumCode(name);
+    return code < 0 ? "" : sc->GetValueEnumName(code);
+}
+
+bool isLanguageSubtag(const std::string & t) {
+    return allAlpha(t) && (t.size() == 2 || t.size() == 3 || (t.size() >= 5 && t.size() <= 8));
+}
+
+//  A locale ID of a transform ID, in canonical case.
+struct Locale {
+    std::string language, script, region;
+    std::vector<std::string> variants;
+    std::string id(bool withVariants = true, bool withScript = true, bool withRegion = true) const {
+        std::string r = language;
+        if (withScript && !script.empty()) r += "_" + script;
+        if (withRegion && !region.empty()) r += "_" + region;
+        if (withVariants) for (const std::string & v : variants) r += "_" + v;
+        return r;
+    }
+    std::string variantSuffix() const {
+        std::string r;
+        for (const std::string & v : variants) r += "_" + v;
+        return r;
+    }
+};
+
+bool parseLocale(const std::string & text, Locale & loc) {
+    const std::vector<std::string> tags = splitOn(text, "_");
+    if (!isLanguageSubtag(tags[0])) return false;
+    loc = Locale{};
+    loc.language = lowerCase(tags[0]);
+    size_t i = 1;
+    if (i < tags.size() && tags[i].size() == 4 && allAlpha(tags[i])) loc.script = titleCase(tags[i++]);
+    if (i < tags.size() && ((tags[i].size() == 2 && allAlpha(tags[i])) || (tags[i].size() == 3 && allDigit(tags[i])))) {
+        loc.region = upperCase(tags[i++]);
+    }
+    for (; i < tags.size(); i++) {
+        if (tags[i].empty()) return false;
+        loc.variants.push_back(upperCase(tags[i]));
+    }
+    return true;
+}
+
+//  The locale maximized by likely subtags (UTS #35 Part 1, Likely Subtags):
+//  the first of L_S_R, L_R, L_S, L that is listed supplies the subtags missing.
+void maximize(Locale & loc) {
+    std::vector<std::string> keys;
+    if (!loc.script.empty() && !loc.region.empty()) keys.push_back(loc.language + "_" + loc.script + "_" + loc.region);
+    if (!loc.region.empty()) keys.push_back(loc.language + "_" + loc.region);
+    if (!loc.script.empty()) keys.push_back(loc.language + "_" + loc.script);
+    keys.push_back(loc.language);
+    for (const std::string & k : keys) {
+        const std::string m = likelySubtags(k);
+        if (m.empty()) continue;
+        const std::vector<std::string> tags = splitOn(m, "_");
+        if (tags.size() != 3) continue;
+        if (loc.language == "und") loc.language = tags[0];
+        if (loc.script.empty()) loc.script = tags[1];
+        if (loc.region.empty()) loc.region = tags[2];
+        return;
+    }
+}
+
+//  The scripts that a combined script code stands for, in the order tried
+//  (decided Dec 29, 2026: Kana first, as ICU's Latn-ja).
+const std::vector<std::string> & combinedScripts(const std::string & code) {
+    static const std::map<std::string, std::vector<std::string>> combined = {
+        {"Jpan", {"Hrkt", "Kana", "Hira", "Hani"}},
+        {"Kore", {"Hang", "Hani"}},
+        {"Hrkt", {"Kana", "Hira"}},
+    };
+    static const std::vector<std::string> none;
+    auto f = combined.find(code);
+    return f == combined.end() ? none : f->second;
+}
+
+//  ICU 79.1's script for a locale (uscript_getCode: the first code it gives).
+std::string icuScript(const std::string & code) {
+    if (code == "Jpan" || code == "Hrkt") return "Kana";
+    if (code == "Kore") return "Hang";
+    if (code == "Hans" || code == "Hant" || code == "Hanb") return "Hani";
+    return code;
+}
+
+struct ParsedID {
+    std::string source, target, variant;
+};
+
+//  Source-Target/Variant, Target/Variant (source Any), as ICU's IDtoSTV.
+bool parseID(const std::string & name, ParsedID & id) {
+    const size_t slash = name.find('/');
+    const std::string st = name.substr(0, slash);
+    id.variant = slash == std::string::npos ? "" : name.substr(slash + 1);
+    if (st.empty() || (slash != std::string::npos && id.variant.empty())) return false;
+    const size_t hyphen = st.find('-');
+    if (hyphen == std::string::npos) {
+        id.source = "Any";
+        id.target = st;
+    } else {
+        if (st.find('-', hyphen + 1) != std::string::npos) return false;
+        id.source = st.substr(0, hyphen);
+        id.target = st.substr(hyphen + 1);
+    }
+    return !id.source.empty() && !id.target.empty();
+}
+
+//  A BCP 47 transform ID (RFC 6497) as Source-Target/Variant: the tag after
+//  -t- is the source, the tag before it the target, an m0 value the variant
+//  (ru-Latn-t-ru-RU-m0-bgn: ru_RU-ru_Latn/BGN).  False if it is not one, or
+//  has fields other than m0.
+bool bcp47ToID(const std::string & name, ParsedID & id) {
+    const std::vector<std::string> tags = splitOn(lowerCase(name), "-");
+    auto t = std::find(tags.begin(), tags.end(), "t");
+    if (t == tags.end() || t == tags.begin() || t + 1 == tags.end()) return false;
+    auto isKey = [](const std::string & k) {
+        return k.size() == 2 && std::isalpha(static_cast<unsigned char>(k[0])) && std::isdigit(static_cast<unsigned char>(k[1]));
+    };
+    std::string target, source, variant;
+    for (auto i = tags.begin(); i != t; ++i) {
+        if (isKey(*i) || i->empty()) return false;
+        target += (target.empty() ? "" : "_") + *i;
+    }
+    auto i = t + 1;
+    for (; i != tags.end() && !isKey(*i); ++i) {
+        if (i->empty()) return false;
+        source += (source.empty() ? "" : "_") + *i;
+    }
+    while (i != tags.end()) {
+        if (*i != "m0" || i + 1 == tags.end() || isKey(*(i + 1))) return false;
+        for (++i; i != tags.end() && !isKey(*i); ++i) variant += (variant.empty() ? "" : "-") + upperCase(*i);
+    }
+    if (source.empty()) return false;
+    id.source = source;
+    id.target = target;
+    id.variant = variant;
+    return true;
+}
+
+}
+
+//  One side's chain (a source or a target): the IDs tried for it, in order.
+//  Spec: UTS #35 Part 2, Inheritance.  ICU: ICU 79.1's TransliteratorSpec.
+static std::vector<std::string> sideChain(const std::string & side, NameFallback mode,
+                                          const std::map<std::string, std::string> & sideNames) {
+    std::vector<std::string> chain;
+    auto add = [&chain](const std::string & s) {
+        if (std::find(chain.begin(), chain.end(), s) == chain.end()) chain.push_back(s);
+    };
+    const std::string lower = lowerCase(side);
+    if (lower == "any" || lower == "und") return {"Any"};
+    const std::string code = scriptCode(side);
+    if (!code.empty()) return {code};
+    //  A special identifier of the registry (Lower, Pinyin, InterIndic, NFD):
+    //  a source or target whose first subtag is not a lower-case language subtag.
+    auto known = sideNames.find(lower);
+    if (known != sideNames.end()) {
+        const std::string first = splitOn(known->second, "_")[0];
+        if (!isLanguageSubtag(first) || lowerCase(first) != first) return {side};
+    }
+    Locale loc;
+    if (!parseLocale(side, loc)) return {side};
+    if (loc.variants.empty() && loc.script.empty() && loc.region.empty() && loc.language != "und"
+            && likelySubtags(loc.language).empty() && known == sideNames.end()) {
+        return {side};
+    }
+    if (loc.language == "und") {
+        if (loc.region.empty()) {
+            //  und_Latn is Latn; und_FONIPA, und_FONIPA itself, then Any.
+            if (!loc.script.empty()) return {loc.script};
+            return {loc.id(), "Any"};
+        }
+    }
+    if (mode == NameFallback::ICU) {
+        add(loc.id());
+        Locale m = loc;
+        maximize(m);
+        if (m.language != "und") add(m.script.empty() ? loc.id() : icuScript(m.script));
+        return chain;
+    }
+    maximize(loc);
+    const bool variants = !loc.variants.empty();
+    for (int withVariants = variants ? 1 : 0; withVariants >= 0; withVariants--) {
+        const std::string vs = withVariants ? loc.variantSuffix() : "";
+        const std::string L = loc.language, S = loc.script, R = loc.region;
+        if (!S.empty() && !R.empty()) add(L + "_" + S + "_" + R + vs);
+        //  The parent locales (es_MX: es_419), before truncation; never root.
+        std::string p = !S.empty() && !R.empty() ? parentLocale(L + "_" + S + "_" + R) : "";
+        if (p.empty() && !R.empty()) p = parentLocale(L + "_" + R);
+        for (unsigned n = 0; !p.empty() && p != "root" && n < 8; n++) {
+            add(p + vs);
+            p = parentLocale(p);
+        }
+        if (!S.empty()) add(L + "_" + S + vs);
+        if (!R.empty()) add(L + "_" + R + vs);
+        add(L + vs);
+    }
+    //  Never root: the maximized script, then the language's other scripts
+    //  (primary, then secondary), each combined script followed by its parts.
+    std::vector<std::string> scripts;
+    if (!loc.script.empty()) scripts.push_back(loc.script);
+    for (const std::string & s : languageScripts(loc.language)) scripts.push_back(s);
+    for (const std::string & s : scripts) {
+        add(s);
+        for (const std::string & c : combinedScripts(s)) add(c);
+    }
+    return chain;
+}
+
+NameResolution TransformRegistry::resolveUncached(const std::string & name) const {
+    NameResolution r;
+    r.entry = lookupExact(name);
+    if (r.entry || mFallback == NameFallback::Off) {
+        if (r.entry) r.matched = name;
+        return r;
+    }
+    //  (A BCP 47 ID as S-T/V; not in ICU's order, where it does not fall back.)
+    ParsedID id;
+    const std::string canonical = canonicalTransformTag(name);
+    const bool bcp47 = mFallback == NameFallback::Spec && bcp47ToID(canonical.empty() ? name : canonical, id);
+    if (!bcp47 && !parseID(name, id)) return r;
+    auto key = [](const std::string & side) {
+        const std::string code = scriptCode(side);
+        return lowerCase(code.empty() ? side : code);
+    };
+    auto tryCandidate = [&](const std::string & s, const std::string & t, const std::string & v) {
+        if (key(s) == key(t)) return false;
+        const std::string c = s + "-" + t + (v.empty() ? "" : "/" + v);
+        if (std::find(r.candidates.begin(), r.candidates.end(), c) != r.candidates.end()) return false;
+        r.candidates.push_back(c);
+        const TransformEntry * e = lookupExact(c);
+        if (e == nullptr) return false;
+        r.entry = e;
+        r.matched = c;
+        r.fallback = true;
+        return true;
+    };
+    const std::vector<std::string> sources = sideChain(id.source, mFallback, mSideNames);
+    const std::vector<std::string> targets = sideChain(id.target, mFallback, mSideNames);
+    if (mFallback == NameFallback::ICU) {
+        //  ICU 79.1: with a variant, only S-T/V as written (with scripts as
+        //  codes); then without the variant, target outer and source inner.
+        //  Its legacy bundle el.txt maps el-Latin to Greek-Latin/UNGEGN.
+        if (!id.variant.empty() && tryCandidate(id.source, id.target, id.variant)) return r;
+        Locale el;
+        const bool greek = parseLocale(id.source, el) && el.language == "el";
+        for (const std::string & t : targets) {
+            if (greek && key(t) == "latn" && tryCandidate("Grek", "Latn", "UNGEGN")) return r;
+            for (const std::string & s : sources) {
+                if (tryCandidate(s, t, "")) return r;
+            }
+        }
+        return r;
+    }
+    //  UTS #35: the variant outermost, then the target, then the source.
+    std::vector<std::string> variants;
+    if (!id.variant.empty()) variants.push_back(id.variant);
+    variants.push_back("");
+    for (const std::string & v : variants) {
+        for (const std::string & t : targets) {
+            for (const std::string & s : sources) {
+                if (tryCandidate(s, t, v)) return r;
+            }
+        }
+    }
+    return r;
+}
+
+NameResolution TransformRegistry::resolve(const std::string & name) const {
+    const std::string k = lowerCase(name);
+    {
+        std::lock_guard<std::mutex> lock(*mCacheLock);
+        auto f = mCache.find(k);
+        if (f != mCache.end()) return f->second;
+    }
+    NameResolution r = resolveUncached(name);
+    bool inserted;
+    {
+        std::lock_guard<std::mutex> lock(*mCacheLock);
+        inserted = mCache.emplace(k, r).second;
+    }
+    if (inserted && r.fallback && mNotifier) mNotifier(name, r);
+    return r;
+}
+
+const TransformEntry * TransformRegistry::lookup(const std::string & name) const {
+    return resolve(name).entry;
 }
 
 std::string defaultTransformDirectory() {

@@ -17,6 +17,9 @@ import subprocess
 import sys
 import tempfile
 
+sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "QA"))
+import testcase
+
 # Patterns of byte mode, with a replacement; lookarounds (contexts) last.
 PATTERNS = [
     ("ab", "<>"),
@@ -88,8 +91,11 @@ def main():
                         with open(path, "w", encoding="utf-8") as f:
                             f.write(data)
                     args = ["-e", pattern, "-r", replacement, "-mask", mask] + (["-lines"] if lines else [])
-                    own = subprocess.run([binary] + args + [path], capture_output=True)
-                    full = subprocess.run([binary, "-force-unicode-indexing"] + args + [path], capture_output=True)
+                    case = testcase.case_id("masked_replace", args, "terminated" if terminated else "")
+                    if not testcase.selected(case):
+                        continue
+                    own = testcase.run(case, [binary] + args + [path], capture_output=True)
+                    full = testcase.run(case, [binary, "-force-unicode-indexing"] + args + [path], capture_output=True)
                     cases += 1
                     what = "%r -r %r -mask %r%s" % (pattern, replacement, mask, " -lines" if lines else "")
                     mode = own.stderr.decode().splitlines()[0] if own.stderr else ""
@@ -116,7 +122,10 @@ def main():
                         print("FAIL %s: differs from re.sub at byte %d: got %r, expected %r"
                               % (what, i, got[max(0, i - 20):i + 20], want[max(0, i - 20):i + 20]))
         for pattern in REFUSED:
-            run = subprocess.run([binary, "-e", pattern, "-mask", "[^|]", paths[False]], capture_output=True)
+            case = testcase.case_id("masked_replace", ["-e", pattern], "refused")
+            if not testcase.selected(case):
+                continue
+            run = testcase.run(case, [binary, "-e", pattern, "-mask", "[^|]", paths[False]], capture_output=True)
             cases += 1
             if run.returncode != 2 or b"the UTF-8 indexed mode, within a text mask" not in run.stderr:
                 failures += 1
@@ -125,7 +134,7 @@ def main():
     if failures:
         print("masked_replace_test: %d of %d cases failed" % (failures, cases))
         sys.exit(1)
-    print("masked_replace_test: all %d cases passed" % cases)
+    print("masked_replace_test: all %d cases passed%s" % (cases, testcase.left_out()))
 
 
 if __name__ == "__main__":

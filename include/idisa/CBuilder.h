@@ -223,7 +223,13 @@ public:
 
     llvm::Value * CreateAnonymousMMap(llvm::Value * size, const unsigned flags = 0);
 
+    // Map a file of the given size (> 0) for reading.  The bytes after its end are readable, and zero, to the
+    // end of the last page of the file and for one page more: kernels with LookAhead read beyond the end of
+    // the file, which may be the end of a page.
     llvm::Value * CreateFileSourceMMap(llvm::Value * fd, llvm::Value * size);
+
+    // The bytes mapped by CreateFileSourceMMap for a file of the given size, all to be unmapped.
+    llvm::Value * CreateFileSourceMMapSize(llvm::Value * size);
 
     llvm::Value * CreateMAdvise(llvm::Value * addr, llvm::Value * length, const int advice);
 
@@ -441,6 +447,9 @@ public:
     }
 
     void CheckAddress(llvm::Value * const Ptr, llvm::Value * const Size, llvm::Constant * const Name);
+
+    // Assert that Ptr is a multiple of Align, unless it is known to be.
+    void CheckAlignment(llvm::Value * const Ptr, const unsigned Align, const char * const Function, const llvm::Twine Name = "");
 
     static llvm::Type * convertTypeToLLVMContext(llvm::LLVMContext & C, llvm::Type * type);
 

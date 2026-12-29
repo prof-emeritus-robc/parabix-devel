@@ -342,7 +342,7 @@ LLVM_READNONE inline size_t getArraySize(const Type * ty) {
 }
 
 void StreamSetBuffer::assertValidStreamIndex(KernelBuilder & b, Value * streamIndex) const {
-    if (LLVM_UNLIKELY(codegen::DebugOptionIsSet(codegen::EnableAsserts))) {
+    if (LLVM_UNLIKELY(codegen::AssertionIsEnabled(codegen::StreamAsserts))) {
         Value * const count = getStreamSetCount(b);
         Value * const index = b.CreateZExtOrTrunc(streamIndex, count->getType());
         Value * const withinSet = b.CreateICmpULT(index, count);
@@ -471,7 +471,7 @@ void StreamSetBuffer::freePendingDeletions(KernelBuilder & /* b */, llvm::Value 
  ** ------------------------------------------------------------------------------------------------------------- */
 void StreamSetBuffer::assertAccessIsWithinStreamSetMemory(KernelBuilder & b, Constant * name, Value * ptr, const size_t size, Value * const start, Value * const end) const {
 
-    assert (codegen::DebugOptionIsSet(codegen::EnableStreamSetAsserts, codegen::EnableAsserts));
+    assert (codegen::AssertionIsEnabled(codegen::StreamAsserts));
 
     ConstantInt * sz_ZERO = b.getSize(0);
     ConstantInt * sz_LOG_2_BW = b.getSize(floor_log2(b.getBitBlockWidth()));
@@ -612,7 +612,7 @@ Value * ExternalBuffer::getVirtualBasePtr(KernelBuilder & b, Value * baseAddress
 }
 
 inline void ExternalBuffer::assertValidBlockIndex(KernelBuilder & b, Value * blockIndex) const {
-    if (LLVM_UNLIKELY(codegen::DebugOptionIsSet(codegen::EnableAsserts))) {
+    if (LLVM_UNLIKELY(codegen::AssertionIsEnabled(codegen::StreamAsserts))) {
         Value * const blockCount = b.CreateCeilUDiv(getCapacity(b), b.getSize(b.getBitBlockWidth()));
         blockIndex = b.CreateZExtOrTrunc(blockIndex, blockCount->getType());
         Value * const withinCapacity = b.CreateICmpULT(blockIndex, blockCount);
@@ -672,7 +672,7 @@ Value * InternalBuffer::getLinearlyAccessibleItems(KernelBuilder & b, Value * co
 Value * InternalBuffer::getLinearlyWritableItems(KernelBuilder & b, Value * const producedItems, Value * const consumedItems, Value * const requiredOverflow) const {
     Value * const capacity = getInternalCapacity(b);
     Value * const unconsumedItems = b.CreateSub(producedItems, consumedItems);
-    if (LLVM_UNLIKELY(codegen::DebugOptionIsSet(codegen::EnableAsserts, codegen::EnableStreamSetAsserts))) {
+    if (LLVM_UNLIKELY(codegen::AssertionIsEnabled(codegen::StreamAsserts))) {
         Value * const valid1 = b.CreateICmpULE(consumedItems, producedItems);
         b.CreateAssert(valid1, "consumed item count (%" PRIu64 ") exceeds produced (%" PRIu64 ").",
                         consumedItems, producedItems);
@@ -798,7 +798,7 @@ void ManagedDynamicBuffer::allocateBuffer(KernelBuilder & b, Value * const capac
         const auto ip = b.saveIP();
 
         f = Function::Create(funcTy, Function::InternalLinkage, name.str(), m);
-        if (LLVM_UNLIKELY(codegen::DebugOptionIsSet(codegen::EnableAsserts))) {
+        if (LLVM_UNLIKELY(codegen::AssertionIsEnabled(codegen::KernelAsserts))) {
             f->setUWTableKind(UWTableKind::Default);
         }
 
@@ -855,7 +855,7 @@ void ManagedDynamicBuffer::allocateBuffer(KernelBuilder & b, Value * const capac
         b.SetInsertPoint(allocBuffer);
         Value * capacityBytes = b.CreateMul(typeSize, capacity);
 
-        if (LLVM_UNLIKELY(codegen::DebugOptionIsSet(codegen::EnableAsserts))) {
+        if (LLVM_UNLIKELY(codegen::AssertionIsEnabled(codegen::SystemAsserts))) {
             b.CreateAssert(capacity, "capacity cannot be 0.");
             b.CreateAssertZero(b.CreateURemRational(capacityBytes, CBuilder::PageSize), "%" PRIu64 " x %" PRIu64, typeSize, capacity);
         }
@@ -1163,7 +1163,7 @@ static void removeFromPendingDeletions(KernelBuilder & b, Value * const pendingS
         FunctionType * const funcTy = FunctionType::get(b.getVoidTy(), paramTypes, false);
 
         Function * const innerFunc = Function::Create(funcTy, Function::InternalLinkage, name.str() + "_I", m);
-        if (LLVM_UNLIKELY(codegen::DebugOptionIsSet(codegen::EnableAsserts))) {
+        if (LLVM_UNLIKELY(codegen::AssertionIsEnabled(codegen::KernelAsserts))) {
             innerFunc->setUWTableKind(UWTableKind::Default);
         }
 
@@ -1397,7 +1397,7 @@ static void removeFromPendingDeletions(KernelBuilder & b, Value * const pendingS
         FunctionType * const funcTy2 = FunctionType::get(b.getVoidTy(), paramTypes, false);
 
         f = Function::Create(funcTy2, Function::InternalLinkage, name.str(), m);
-        if (LLVM_UNLIKELY(codegen::DebugOptionIsSet(codegen::EnableAsserts))) {
+        if (LLVM_UNLIKELY(codegen::AssertionIsEnabled(codegen::KernelAsserts))) {
             f->setUWTableKind(UWTableKind::Default);
         }
         f->addFnAttr(llvm::Attribute::AttrKind::AlwaysInline);
@@ -1493,7 +1493,7 @@ static void addToPendingDeletions(KernelBuilder & b, Value * const pendingStruct
         FunctionType * funcTy = FunctionType::get(b.getVoidTy(), paramTypes, false);
 
         f = Function::Create(funcTy, Function::InternalLinkage, "__addPendingStreamSetDeletion", m);
-        if (LLVM_UNLIKELY(codegen::DebugOptionIsSet(codegen::EnableAsserts))) {
+        if (LLVM_UNLIKELY(codegen::AssertionIsEnabled(codegen::KernelAsserts))) {
             f->setUWTableKind(UWTableKind::Default);
         }
 
@@ -1730,7 +1730,7 @@ Value * ManagedDynamicBuffer::reserveCapacity(KernelBuilder & b, Value * produce
         FunctionType * funcTy = FunctionType::get(retValTy, paramTypes, false);
 
         f = Function::Create(funcTy, Function::InternalLinkage, name.str(), m);
-        if (LLVM_UNLIKELY(codegen::DebugOptionIsSet(codegen::EnableAsserts))) {
+        if (LLVM_UNLIKELY(codegen::AssertionIsEnabled(codegen::KernelAsserts))) {
             f->setUWTableKind(UWTableKind::Default);
         }
 
@@ -2014,7 +2014,7 @@ Value * ManagedDynamicBuffer::reserveCapacity(KernelBuilder & b, Value * produce
  ** ------------------------------------------------------------------------------------------------------------- */
 void ManagedDynamicBuffer::assertAccessIsWithinStreamSetMemory(KernelBuilder & b, Constant * name, Value * ptr, const size_t size, Value * const start, Value * const end) const {
 
-    assert (codegen::DebugOptionIsSet(codegen::EnableStreamSetAsserts, codegen::EnableAsserts));
+    assert (codegen::AssertionIsEnabled(codegen::StreamAsserts));
 
     ConstantInt * sz_ZERO = b.getSize(0);
     ConstantInt * sz_LOG_2_BW = b.getSize(floor_log2(b.getBitBlockWidth()));
@@ -2115,7 +2115,7 @@ void FdBackedDynamicBuffer::allocateBuffer(KernelBuilder & b, Value * const capa
         const auto ip = b.saveIP();
 
         f = Function::Create(funcTy, Function::InternalLinkage, name.str(), m);
-        if (LLVM_UNLIKELY(codegen::DebugOptionIsSet(codegen::EnableAsserts))) {
+        if (LLVM_UNLIKELY(codegen::AssertionIsEnabled(codegen::KernelAsserts))) {
             f->setUWTableKind(UWTableKind::Default);
         }
 
@@ -2156,7 +2156,7 @@ void FdBackedDynamicBuffer::allocateBuffer(KernelBuilder & b, Value * const capa
 
         Value * capacityBytes = b.CreateMul(typeSize, capacity);
 
-        if (LLVM_UNLIKELY(codegen::DebugOptionIsSet(codegen::EnableAsserts))) {
+        if (LLVM_UNLIKELY(codegen::AssertionIsEnabled(codegen::SystemAsserts))) {
             b.CreateAssert(capacity, "capacity cannot be 0.");
             b.CreateAssertZero(b.CreateURemRational(capacityBytes, CBuilder::PageSize), "%" PRIu64 " x %" PRIu64, typeSize, capacity);
         }
@@ -2358,7 +2358,7 @@ Value * FdBackedDynamicBuffer::reserveCapacity(KernelBuilder & b, Value * produc
         FunctionType * funcTy = FunctionType::get(b.getVoidTy(), paramTypes, false);
 
         f = Function::Create(funcTy, Function::InternalLinkage, name.str(), m);
-        if (LLVM_UNLIKELY(codegen::DebugOptionIsSet(codegen::EnableAsserts))) {
+        if (LLVM_UNLIKELY(codegen::AssertionIsEnabled(codegen::KernelAsserts))) {
             f->setUWTableKind(UWTableKind::Default);
         }
 

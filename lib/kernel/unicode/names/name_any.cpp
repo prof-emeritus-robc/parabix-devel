@@ -887,6 +887,7 @@ NameLookupDecoder::NameLookupDecoder(LLVMTypeSystemInterface & ts, StreamSet * B
 
 void NameLookupDecoder::linkExternalMethods(KernelBuilder & b) {
     b.LinkFunction("parabix_name_any_lookup", parabix_name_any_lookup);
+    Kernel::linkExternalMethods(b);
 }
 
 void NameLookupDecoder::generateMultiBlockLogic(KernelBuilder & b, llvm::Value * const numOfStrides) {

@@ -21,11 +21,14 @@ through `tools/ldml/ICU4JRun.java` (each a transform made from the rules of
 registered from their rules first, or ICU's own transform of a name), and with
 `uconv v2.1`, ICU 77.1; where ICU4C 78.3 differs, the text says so. The ICU
 source references are to the ICU4C and ICU4J sources fetched on 2026-11-22.
+The comparison of 2026-12-14 ([xlit-ICU-comparison.md](xlit-ICU-comparison.md))
+used ICU4C, ICU4J and uconv of ICU 79.1, and explains every difference it
+found.
 
 **ICU4C, ICU4J and xlit compared** (`tools/ldml/icu4j_compare.py`,
 2026-11-22: all 453 transforms of the registry, each on up to 500 lines of
 its CLDR test data and of natural text in its source script; the outputs are
-in `tools/ldml/xlit-coverage/icu4j/`). ICU4J and ICU4C agree on every
+written to `tools/ldml/xlit-coverage/icu4j/`, which is not committed). ICU4J and ICU4C agree on every
 transform both have, except Latn-Ethi/SERA (the global filter of a single
 rule set) and Thai-Latn (Thai word segmentation), below. On the 20 MB inputs
 of `QA/xlit/TestData/corpora` (2026-12-12), they also differ on Hira-Latn and
@@ -1378,6 +1381,34 @@ U+10FFFF U+FFFD, where ICU deletes it. In
 UTF-8 mode a surrogate encoded in the output is treated as an isolated or
 paired one wherever it comes from, as the text has been made well-formed
 before (none is in the input), so no distinction of its origin is needed.
+
+### Transform names fall back as UTS #35 says, not as ICU 79.1 does
+
+UTS #35 (Part 2, Inheritance) gives a laddered fallback for a transform ID
+that is not found: each locale maximized by likely subtags and shortened
+(`ru_RU`: `ru_Cyrl_RU`, `ru_Cyrl`, `ru_RU`, `ru`, then the script and the
+language's other scripts), the variant outermost, the target in the middle,
+the source innermost.  ICU 79.1 (`TransliteratorRegistry::find`,
+`TransliteratorSpec`) drops a variant at once, shortens a locale only when a
+transliterator resource bundle exists for it (in 79.1: `el`, `en`, and
+accidental matches such as `am_ar`), and otherwise goes straight to one
+script (`uscript_getCode`: `ja` is `Kana`, `zh` is `Han`).  xlit follows the
+spec by default, and ICU with `--name-fallback=icu`.  Where they differ
+(`uconv -x`, ICU 79.1, Dec 29, 2026; xlit `--explain-name`):
+
+| ID | xlit (spec) | ICU 79.1 |
+|---|---|---|
+| `ru_RU-ru_Latn/BGN` | `ru-ru_Latn/BGN` | Cyrillic-Latin (variant dropped) |
+| `el-Latn` | `Grek-Latn` | Greek-Latin/UNGEGN (`el.txt`) |
+| `el-Latn/BGN` | `el-el_Latn/BGN` | Greek-Latin/UNGEGN |
+| `ja-Latn` | `Jpan-Latn` | Katakana-Latin (ICU 79.1 has no Jpan-Latn) |
+| `zh_TW-Latn` | `Hant-Latn` | Han-Latin |
+| `az_AZ-Lower` | `az-Lower` | `U_INVALID_ID` |
+| `es_MX-ja` | `es_419-ja` (parent locale) | Latin-Katakana |
+
+`Russian-Latin` (an English language name, which the spec allows) is
+unknown to both for now, and `und-Latn` is `Any-Latin` in ICU, a transform
+xlit does not have yet.  `QA/xlit_name_fallback_test.py` has the cases.
 
 ### Name-Any reads names loosely, and code point labels of any form
 

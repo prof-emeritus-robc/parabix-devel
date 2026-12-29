@@ -402,7 +402,13 @@ void PipelineCompiler::initializeKernelAssertions(KernelBuilder & b) {
     SmallVector<char, 256> tmp;
     for (auto kernel = PipelineInput; kernel <= LastKernel; ++kernel) {
         raw_svector_ostream out(tmp);
-        out << kernel << "." << getKernel(kernel)->getName();
+        // (That of a family kernel is not known here: this pipeline, when cached, is used
+        // for other kernels of the family.)
+        if (LLVM_UNLIKELY(kernel != PipelineInput && isKernelFamilyCall(kernel) && !PipelineKernel::namesFamilyKernels(getKernel(kernel)))) {
+            out << kernel << ".(family kernel)";
+        } else {
+            out << kernel << "." << getKernel(kernel)->getName();
+        }
         mKernelName[kernel] = b.GetString(out.str());
         tmp.clear();
     }

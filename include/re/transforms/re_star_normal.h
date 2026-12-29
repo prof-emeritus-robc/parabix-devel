@@ -11,6 +11,10 @@ class RE;
 //
 //For example: (a + b)* is the star normal form of (a*b*)* .
 //Both of them have the same Glushkov NFA.
+//
+//The conversion also applies to X+ and X{m,}, whose bodies may have nullable
+//parts and alternatives such as Y+ too: (a+|b)+ is (a|b)+ and (a*|b*){3,} is
+//(a|b)*. Repetitions with captures or references within them are not changed.
 
 RE * convertToStarNormalForm(RE * re);
 

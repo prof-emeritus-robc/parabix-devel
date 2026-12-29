@@ -87,11 +87,11 @@ Developer tier (in this order):
 |---|---|
 | Diagnostic Output Options | the code of each stage: `-ShowREs -ShowAllREs -ShowExternals -ShowPablo -ShowOptimizedPablo -ShowIR -ShowUnoptimizedIR -ShowASM -ToShow -ShowCarryExtent -PrintPipelineGraph -PrintKernelSizes -TraceFiles --print-nesting-streams` |
 | Instrumentation Options | `-EnableCycleCounter -TraceCounts -time-kernels -trace` and the other statistics and traces of executed code; `--pablo-count-while-iterations`, the illustrator |
-| Checking and Debugging Options | `-EnableAsserts -EnableStreamSetAsserts -EnablePipelineAsserts -EnableMProtect -VerifyIR -SerializeThreads` (one `cl::bits`), `-CheckWhileProgress -PoisonReusedBuffers --free-bisect-value` |
+| Checking and Debugging Options | `--asserts=<case>,…` (the assertions compiled into the generated code; `-EnableAsserts` is `--asserts=default`: all but `address` and `align`, the checks of each load and store), `-EnableAsserts -EnableStreamSetAsserts -EnablePipelineAsserts -EnableMProtect -VerifyIR -SerializeThreads` (one `cl::bits`), `-CheckWhileProgress -PoisonReusedBuffers --free-bisect-value` |
 | Pipeline and Threading Options | `-DisableThreadLocalStreamSets -DisableCacheAlignedKernelStructs -DisableInOutAttributes`, buffers, phases, thread-local streamsets, dynamic multithreading, `--max-task-threads --scan-blocks` |
 | Code Generation Options | `-DisableIndirectBranch`, optimization levels, `--cpu-features --BlockSize --i64-builder --compile-threads --use-mcjit`, the JIT memory manager |
 | Pablo Compiler Options | Pablo passes, `-CarryMode -LocalCarries -ProvisionalLookAheadStride` |
-| Regular Expression Engine Options | modes and strategies of `doc/re-modes.md`: `-UnicodeIndexing -UnicodeBasisMode --re-multiplex --reversal --reversal-filter --reverse-region-limit --if-insertion-gap --byte-CC-limit …` |
+| Regular Expression Engine Options | modes and strategies of `doc/re-modes.md`: `-UnicodeIndexing -UnicodeBasisMode --re-multiplex --reversal --reversal-filter --reverse-region-limit --max-repetition-expansion --if-insertion-gap --byte-CC-limit …` |
 | Character Class and UTF Compiler Options | `--ccc-type`, the UTF compiler's cost model and partitioning |
 | Stream Kernel Options | implementations of S2P, FilterByMask, PDEP/spread, sorting, character-class kernels |
 | Normalization Options | `--u8-bit-movement` (NFD/NFKD kernels) |
@@ -114,7 +114,8 @@ Options` (the planning switches of `doc/xlit.md`).
 |---|---|---|
 | `icgrep` | Input, Output | Regular Expression, File Selection, Input and Output, Input Error |
 | `wcount` | `wcount Options` | File Selection, Input and Output |
-| `csv2json`, `cutcsv` | (positional only) | CSV Processing, Input and Output, Input Error |
+| `csv2json` | `csv2json Options` | CSV Processing, Input and Output, Input Error |
+| `cutcsv` | (positional only) | CSV Processing, Input and Output, Input Error |
 | `grepcsv` | (positional only) | CSV Processing, Input and Output |
 | `xlit` | Transform; Transform Diagnostic, Transform Strategy (developer) | Input and Output, Input Error |
 | `nfc`, `nfd`, `nfkd` | `nfc Options`; Implementation, Decomposition Mode (developer) | Input and Output, Input Error |
@@ -194,8 +195,8 @@ The choices behind the defaults:
   efficiency cores: its kernels keep the SIMD units busy, and a slow core
   makes its segments late for the others.
 - The cap of 8 bounds what segment parallelism can use, since a pipeline's
-  partitions and phases synchronize. The cap is still to be measured
-  (§6.4).
+  partitions and phases synchronize. The cap is measured only on an
+  Apple M3 (§6.4).
 - Compiling is scalar LLVM code, so it uses every usable CPU. It ends before
   the pipeline runs, so the two counts do not share a budget.
 - `setTaskThreads` divides the usable CPUs among the tasks, and reduces each
@@ -291,8 +292,7 @@ Regenerate it when options change.
   where that is not evident ("(default 3)").  The values of an enumerated
   option are given by `cl::values`, each with its description.
 - An option that changes the code a kernel generates must be part of the
-  kernel's name (and so of its object cache key): see `CLAUDE.md`, "JIT
-  compilation and the object cache".
+  kernel's name (and so of its object cache key).
 - Regenerate `doc/command-line-reference.md` (§3.3).
 
 ## 5. Fixed in this reorganization

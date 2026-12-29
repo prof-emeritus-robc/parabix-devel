@@ -1136,13 +1136,24 @@ record_decl:
                 return;
             }
         }
+        Kernel::SelectedOptimizationPasses passes;
+        Target->addOptimizationPasses(builder, passes);
         if (LLVM_LIKELY(ObjectCache && Target->isCachable())) {
-            ParabixObjectCache::recordIRHash(*M);
+            // The kernel is not in the cache, but the object of the same IR may be (when the
+            // source it depends on has changed, but not the code generated for it).
+            const uint64_t lookupStart = CompileStatistics::now();
+            ObjectCache->recordIRHash(*M, passes);
+            auto object = ObjectCache->loadObjectOfSameIR(*M);
+            stats.irLookupNs += CompileStatistics::now() - lookupStart;
+            if (object) {
+                delete M;
+                addObjects(std::move(object));
+                stats.sameIRKernels++;
+                return;
+            }
         }
 
         const uint64_t optimizeStart = CompileStatistics::now();
-        Kernel::SelectedOptimizationPasses passes;
-        Target->addOptimizationPasses(builder, passes);
         BaseDriver::runAllOptimizationPasses(builder, passes, TM, IROutput, OptIROutput);
         CompileStatistics::current.optimizeNs = CompileStatistics::now() - optimizeStart;
         stats.optimizeNs += CompileStatistics::current.optimizeNs;
@@ -1378,6 +1389,8 @@ record_decl:
             F->setLinkage(GlobalValue::ExternalLinkage);
             F->setVisibility(GlobalValue::DefaultVisibility);
             auto C = std::make_unique<Module>(moduleId + "." + F->getName().str(), M.getContext());
+            // (which is in the object: as that of M, without the source tag of the kernel)
+            C->setSourceFileName(M.getSourceFileName() + "." + F->getName().str());
             C->setTargetTriple(M.getTargetTriple());
             C->setDataLayout(M.getDataLayout());
             ValueToValueMapTy VMap;
@@ -1528,7 +1541,12 @@ record_decl:
         // "main" only sets up and calls the kernels, which are compiled
         // separately at codegen::BackEndOptLevel: optimizing its code would
         // cost far more (several msec per program) than it could ever save.
-        C.TargetMachine->setOptLevel(CodeGenOptLevel::None);
+        // At None, LLVM selects FastISel (or GlobalISel) by setting options of the
+        // TargetMachine, which would stay set for the kernels this thread compiles
+        // later (setOptLevel does not reset them): they are restored below.
+        const bool fastISel = TM->Options.EnableFastISel;
+        const bool globalISel = TM->Options.EnableGlobalISel;
+        TM->setOptLevel(CodeGenOptLevel::None);
 
         SmallVector<char, 0> objBuffer;
         objBuffer.reserve(4096 + M->getInstructionCount() * 16);
@@ -1539,13 +1557,14 @@ record_decl:
 
         legacy::PassManager PM;
 
-        TargetMachine * const TM = C.TargetMachine.get();
-
         if (LLVM_UNLIKELY(TM->addPassesToEmitFile(PM, out, nullptr, ObjFile))) {
             report_fatal_error(Twine{"Failed to generate object file for ", M->getModuleIdentifier()});
         }
 
         PM.run(*M);
+
+        TM->setFastISel(fastISel);
+        TM->setGlobalISel(globalISel);
 
         auto result = std::make_unique<SmallVectorMemoryBuffer>(std::move(objBuffer), false);
 

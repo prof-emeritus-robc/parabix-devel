@@ -7,6 +7,7 @@
 #include <kernel/pipeline/driver/driver.h>
 #include <llvm/IR/Mangler.h>
 #include <llvm/IR/Module.h>
+#include <llvm/IR/Operator.h>
 #include <llvm/IR/Constants.h>
 #include <llvm/IR/Intrinsics.h>
 #include <llvm/IR/MDBuilder.h>
@@ -29,6 +30,7 @@
 #include <unistd.h>
 #include <stdio.h>
 #include <filesystem>
+#include <optional>
 #include <boost/format.hpp>
 #include <boost/icl/interval_set.hpp>
 #include <boost/interprocess/mapped_region.hpp>
@@ -53,6 +55,7 @@ using IntervalItr = IntervalSet::const_iterator;
 static constexpr unsigned NON_HUGE_PAGE_SIZE = 4096;
 
 static constexpr auto ALIGNED_ALLOC_NAME = "std_aligned_alloc";
+static constexpr auto REPORT_FAILURE_NAME = "__report_failure_v";
 
 #ifdef HAS_ADDRESS_SANITIZER
 #include <llvm/Analysis/AliasAnalysis.h>
@@ -117,7 +120,7 @@ Value * CBuilder::CreateURem(Value * const number, Value * const divisor, const 
             }
         }
     }
-    if (LLVM_UNLIKELY(codegen::DebugOptionIsSet(codegen::EnableAsserts))) {
+    if (LLVM_UNLIKELY(codegen::AssertionIsEnabled(codegen::ValueAsserts))) {
         CreateAssert(divisor, "CreateURem divisor cannot be 0!");
     }
     return Insert(BinaryOperator::CreateURem(number, divisor), Name);
@@ -135,7 +138,7 @@ Value * CBuilder::CreateUDiv(Value * const number, Value * const divisor, const 
             }
         }
     }
-    if (LLVM_UNLIKELY(codegen::DebugOptionIsSet(codegen::EnableAsserts))) {
+    if (LLVM_UNLIKELY(codegen::AssertionIsEnabled(codegen::ValueAsserts))) {
         CreateAssert(divisor, "CreateUDiv divisor cannot be 0!");
     }
     return Insert(BinaryOperator::CreateUDiv(number, divisor), Name);
@@ -223,7 +226,7 @@ Value * CBuilder::CreateWriteCall(Value * fileDescriptor, Value * buf, Value * n
         write = Function::Create(writeTy, Function::ExternalLinkage, "write", m);
         write->addParamAttr(1U, Attribute::NoAlias);
     }
-    if (LLVM_UNLIKELY(codegen::DebugOptionIsSet(codegen::EnableAsserts))) {
+    if (LLVM_UNLIKELY(codegen::AssertionIsEnabled(codegen::SystemAsserts))) {
         CheckAddress(buf, nbyte, "CreateWriteCall");
     }
     return CreateCall(writeTy, write, {fileDescriptor, buf, nbyte});
@@ -240,7 +243,7 @@ Value * CBuilder::CreateReadCall(Value * fileDescriptor, Value * buf, Value * nb
         readFn = Function::Create(readTy, Function::ExternalLinkage, "read", m);
         readFn->addParamAttr(1U, Attribute::NoAlias);
     }
-    if (LLVM_UNLIKELY(codegen::DebugOptionIsSet(codegen::EnableAsserts))) {
+    if (LLVM_UNLIKELY(codegen::AssertionIsEnabled(codegen::SystemAsserts))) {
         CheckAddress(buf, nbyte, "CreateReadCall");
     }
     return CreateCall(readTy, readFn, {fileDescriptor, buf, nbyte});
@@ -455,11 +458,11 @@ Value * CBuilder::CreateMalloc(Value * size) {
         f->setReturnDoesNotAlias();
     }
     size = CreateZExtOrTrunc(size, sizeTy);
-    if (LLVM_UNLIKELY(codegen::DebugOptionIsSet(codegen::EnableAsserts))) {
+    if (LLVM_UNLIKELY(codegen::AssertionIsEnabled(codegen::SystemAsserts))) {
         __CreateAssert(CreateIsNotNull(size), "CreateMalloc: 0-byte malloc is implementation defined", {});
     }
     CallInst * const ptr = CreateCall(fty, f, size);
-    if (LLVM_UNLIKELY(codegen::DebugOptionIsSet(codegen::EnableAsserts))) {
+    if (LLVM_UNLIKELY(codegen::AssertionIsEnabled(codegen::SystemAsserts))) {
         __CreateAssert(CreateIsNotNull(ptr), "CreateMalloc: returned null pointer", {});
     }
     // CreateMemZero(ptr, size, 1);
@@ -510,7 +513,7 @@ Value * CBuilder::CreateAlignedMalloc(Value * size, const unsigned alignment) {
     ConstantInt * const align = ConstantInt::get(sizeTy, alignment);
     size = CreateZExtOrTrunc(size, sizeTy);
 
-    if (LLVM_UNLIKELY(codegen::DebugOptionIsSet(codegen::EnableAsserts))) {
+    if (LLVM_UNLIKELY(codegen::AssertionIsEnabled(codegen::SystemAsserts))) {
         Constant * const ZERO = ConstantInt::get(sizeTy, 0);
         __CreateAssert(CreateICmpNE(size, ZERO),
                        "CreateAlignedMalloc: 0-byte malloc "
@@ -523,7 +526,7 @@ Value * CBuilder::CreateAlignedMalloc(Value * size, const unsigned alignment) {
 
     Function * fAlignedAlloc = m->getFunction(ALIGNED_ALLOC_NAME); assert (fAlignedAlloc);
     Value * ptr = CreateCall(fAlignedAlloc->getFunctionType(), fAlignedAlloc, {align, size});
-    if (LLVM_UNLIKELY(codegen::DebugOptionIsSet(codegen::EnableAsserts))) {
+    if (LLVM_UNLIKELY(codegen::AssertionIsEnabled(codegen::SystemAsserts))) {
         __CreateAssert(CreateIsNotNull(ptr), "CreateAlignedMalloc: returned null when attempting "
                                              "to allocate %" PRIu64 " bytes at %" PRIu64 " alignment (out of memory?)",
                                              {size, align});
@@ -601,6 +604,11 @@ Value * CBuilder::CreateAnonymousMMap(Value * size, const unsigned flags) {
 #endif
 #endif
 
+Value * CBuilder::CreateFileSourceMMapSize(Value * size) {
+    size = CreateZExtOrTrunc(size, getSizeTy());
+    return CreateAdd(CreateRoundUp(size, getSize(PageSize)), getSize(PageSize));
+}
+
 Value * CBuilder::CreateFileSourceMMap(Value * fd, Value * size) {
     PointerType * const voidPtrTy = getVoidPtrTy();
     IntegerType * const intTy = getInt32Ty();
@@ -609,13 +617,18 @@ Value * CBuilder::CreateFileSourceMMap(Value * fd, Value * size) {
     size = CreateZExtOrTrunc(size, sizeTy);
     ConstantInt * const prot =  ConstantInt::get(intTy, PROT_READ);
     #ifdef HAS_MAP_POPULATE
-    #define MMAP_FLAGS MAP_POPULATE|MAP_NONBLOCK|MAP_PRIVATE
+    #define MMAP_FLAGS (MAP_POPULATE|MAP_NONBLOCK|MAP_PRIVATE)
     #else
     #define MMAP_FLAGS MAP_PRIVATE
     #endif
-    ConstantInt * const flags =  ConstantInt::get(intTy, MMAP_FLAGS);
     Constant * const offset = ConstantInt::get(sizeTy, 0);
-    return CreateMMap(ConstantPointerNull::getNullValue(voidPtrTy), size, prot, flags, fd, offset);
+    // Zeroed pages are mapped first, one more than the file has, and the file is then mapped over them.
+    ConstantInt * const reserveFlags = ConstantInt::get(intTy, MAP_PRIVATE | MAP_ANON | MAP_NORESERVE);
+    ConstantInt * const noFile = ConstantInt::get(intTy, -1ULL);
+    Value * const reserved = CreateMMap(ConstantPointerNull::getNullValue(voidPtrTy), CreateFileSourceMMapSize(size),
+                                        prot, reserveFlags, noFile, offset);
+    ConstantInt * const flags =  ConstantInt::get(intTy, MMAP_FLAGS | MAP_FIXED);
+    return CreateMMap(reserved, size, prot, flags, fd, offset);
 }
 
 Value * CBuilder::CreateMMap(Value * const addr, Value * size, Value * const prot, Value * const flags, Value * const fd, Value * const offset) {
@@ -637,10 +650,10 @@ Value * CBuilder::CreateMMap(Value * const addr, Value * size, Value * const pro
     args[5] = offset;
 
     Value * ptr = CreateCall(fMMap->getFunctionType(), fMMap, args);
-    if (LLVM_UNLIKELY(codegen::DebugOptionIsSet(codegen::EnableAsserts))) {
+    if (LLVM_UNLIKELY(codegen::AssertionIsEnabled(codegen::SystemAsserts))) {
         auto & DL = m->getDataLayout();
         IntegerType * const intTy = getIntPtrTy(DL);
-        Value * success = CreateICmpNE(CreatePtrToInt(addr, intTy), ConstantInt::get(intTy, (uint64_t)MAP_FAILED));
+        Value * success = CreateICmpNE(CreatePtrToInt(ptr, intTy), ConstantInt::get(intTy, (uint64_t)MAP_FAILED));
         CreateAssert(success, "CreateMMap: mmap failed to allocate memory");
     }
     return ptr;
@@ -655,7 +668,7 @@ Value * CBuilder::CreateMemFdCreate(Value * const name, Value * const flags) {
         fShmOpen = Function::Create(fty, Function::ExternalLinkage, "memfd_create", m);
     }
     Value * retVal = CreateCall(fShmOpen->getFunctionType(), fShmOpen, {name, flags});
-    if (LLVM_UNLIKELY(codegen::DebugOptionIsSet(codegen::EnableAsserts))) {
+    if (LLVM_UNLIKELY(codegen::AssertionIsEnabled(codegen::SystemAsserts))) {
         Value * success = CreateICmpNE(retVal, ConstantInt::get(getInt32Ty(), -1ULL));
         CreateAssert(success, "CreateMemFdCreate: failed to create anonymous memory file");
     }
@@ -673,7 +686,7 @@ Value * CBuilder::CreateFTruncate(Value * const fd, Value * size) {
         fTruncate = Function::Create(fty, Function::ExternalLinkage, "ftruncate", m);
     }
     Value * retVal = CreateCall(fTruncate->getFunctionType(), fTruncate, {fd, size});
-    if (LLVM_UNLIKELY(codegen::DebugOptionIsSet(codegen::EnableAsserts))) {
+    if (LLVM_UNLIKELY(codegen::AssertionIsEnabled(codegen::SystemAsserts))) {
         Value * success = CreateICmpNE(retVal, ConstantInt::get(getInt32Ty(), -1ULL));
         __CreateAssert(success, "CreateFTruncate: failed to truncate fd", {});
     }
@@ -748,8 +761,8 @@ Value * CBuilder::CreateMRemap(Value * addr, Value * oldSize, Value * newSize) {
         newSize = CreateZExtOrTrunc(newSize, sizeTy);
         ConstantInt * const flags = ConstantInt::get(intTy, MREMAP_MAYMOVE);
         ptr = CreateCall(fty, fMRemap, {addr, oldSize, newSize, flags});
-        if (LLVM_UNLIKELY(codegen::DebugOptionIsSet(codegen::EnableAsserts))) {
-            Value * success = CreateICmpNE(CreatePtrToInt(addr, intTy), ConstantInt::getAllOnesValue(intTy)); // MAP_FAILED = -1
+        if (LLVM_UNLIKELY(codegen::AssertionIsEnabled(codegen::SystemAsserts))) {
+            Value * success = CreateICmpNE(CreatePtrToInt(ptr, intTy), ConstantInt::getAllOnesValue(intTy)); // MAP_FAILED = -1
             CreateAssert(success, "CreateMRemap: mremap failed to allocate memory");
         }
     } else { // no OS mremap support
@@ -770,7 +783,7 @@ Value * CBuilder::CreateMUnmap(Value * addr, Value * len) {
         munmapFunc = Function::Create(fty, Function::ExternalLinkage, "munmap", m);
     }
     len = CreateZExtOrTrunc(len, sizeTy);
-    if (LLVM_UNLIKELY(codegen::DebugOptionIsSet(codegen::EnableAsserts))) {
+    if (LLVM_UNLIKELY(codegen::AssertionIsEnabled(codegen::SystemAsserts))) {
         auto & DL = getModule()->getDataLayout();
         IntegerType * const intPtrTy = getIntPtrTy(DL);
         CreateAssert(len, "CreateMUnmap: length cannot be 0");
@@ -784,7 +797,7 @@ Value * CBuilder::CreateMUnmap(Value * addr, Value * len) {
 }
 
 Value * CBuilder::CreateMProtect(Value * addr, Value * size, const Protect protect) {
-    if (LLVM_UNLIKELY(codegen::DebugOptionIsSet(codegen::EnableAsserts))) {
+    if (LLVM_UNLIKELY(codegen::AssertionIsEnabled(codegen::SystemAsserts))) {
         // mprotect() changes the access protections for the calling process's
         // memory pages containing any part of the address range in the interval
         // [addr, addr+len-1].  addr must be aligned to a page boundary.
@@ -816,14 +829,14 @@ Value * CBuilder::CreateMProtect(Value * addr, Value * size, const Protect prote
     }
     size = CreateZExtOrTrunc(size, sizeTy);
     Value * const result = CreateCall(fty, mprotectFunc, {addr, size, ConstantInt::get(int32Ty, (int)protect)});
-    if (LLVM_UNLIKELY(codegen::DebugOptionIsSet(codegen::EnableAsserts))) {
+    if (LLVM_UNLIKELY(codegen::AssertionIsEnabled(codegen::SystemAsserts))) {
         CreateAssertZero(result, "CreateMProtect: could not change the permission of the given address range");
     }
     return result;
 }
 
 Value * CBuilder::CreateAtomicFetchAndAdd(Value * const val, Value * const ptr, MaybeAlign align) {
-    if (LLVM_UNLIKELY(codegen::DebugOptionIsSet(codegen::EnableAsserts))) {
+    if (LLVM_UNLIKELY(codegen::AssertionIsEnabled(codegen::AddressAsserts))) {
         Constant * const Size = getTypeSize(val->getType());
         CheckAddress(ptr, Size, "CreateAtomicFetchAndAdd: ptr");
     }
@@ -831,7 +844,7 @@ Value * CBuilder::CreateAtomicFetchAndAdd(Value * const val, Value * const ptr, 
 }
 
 Value * CBuilder::CreateAtomicFetchAndSub(Value * const val, Value * const ptr, MaybeAlign align) {
-    if (LLVM_UNLIKELY(codegen::DebugOptionIsSet(codegen::EnableAsserts))) {
+    if (LLVM_UNLIKELY(codegen::AssertionIsEnabled(codegen::AddressAsserts))) {
         Constant * const Size = getTypeSize(val->getType());
         CheckAddress(ptr, Size, "CreateAtomicFetchAndSub: ptr");
     }
@@ -892,7 +905,7 @@ Value * CBuilder::CreateFReadCall(Value * ptr, Value * size, Value * nitems, Val
         fReadFunc = Function::Create(fty, Function::ExternalLinkage, "fread", m);
         fReadFunc->setCallingConv(CallingConv::C);
     }
-    if (LLVM_UNLIKELY(codegen::DebugOptionIsSet(codegen::EnableAsserts))) {
+    if (LLVM_UNLIKELY(codegen::AssertionIsEnabled(codegen::SystemAsserts))) {
         CheckAddress(ptr, CreateMul(size, nitems), "CreateFReadCall");
     }
     return CreateCall(fty, fReadFunc, {ptr, size, nitems, stream});
@@ -908,7 +921,7 @@ Value * CBuilder::CreateFWriteCall(Value * ptr, Value * size, Value * nitems, Va
         fWriteFunc = Function::Create(fty, Function::ExternalLinkage, "fwrite", m);
         fWriteFunc->setCallingConv(CallingConv::C);
     }
-    if (LLVM_UNLIKELY(codegen::DebugOptionIsSet(codegen::EnableAsserts))) {
+    if (LLVM_UNLIKELY(codegen::AssertionIsEnabled(codegen::SystemAsserts))) {
         CheckAddress(ptr, CreateMul(size, nitems), "CreateFReadCall");
     }
     return CreateCall(fty, fWriteFunc, {ptr, size, nitems, stream});
@@ -953,9 +966,11 @@ struct __backtrace_data {
     size_t LineNo = 0;
 } __attribute__((packed));
 
-extern "C"
+// (static, as every function given to LinkFunction may be: were it linked only while the code of a
+// kernel is generated, a kernel loaded from the object cache would fail to link on any platform,
+// not only on those where the JIT cannot find it among the symbols of the process.)
 BOOST_NOINLINE
-void __report_failure_v(const char * name, const char * fmt, const __backtrace_data * const trace[], const uint32_t traceLength, va_list & args) {
+static void __report_failure_v(const char * name, const char * fmt, const __backtrace_data * const trace[], const uint32_t traceLength, va_list & args) {
     // colourize the output if and only if stderr is a terminal (and not with
     // NO_COLOR or TERM=dumb)
     const auto colourize = toolio::useColor(toolio::ColorMode::Auto, STDERR_FILENO);
@@ -1170,7 +1185,9 @@ void CBuilder::__CreateAssert(Value * const assertion, const Twine format, std::
 
         FunctionType * const rfTy = FunctionType::get(voidTy, params, false);
 
-        Function * const reportFn = LinkFunction("__report_failure_v", rfTy, reinterpret_cast<void *>(&__report_failure_v));
+        // Linked by LinkAllNecessaryExternalFunctions.
+        Function * const reportFn = m->getFunction(REPORT_FAILURE_NAME); assert (reportFn);
+        assert (reportFn->getFunctionType() == rfTy);
         reportFn->setCallingConv(CallingConv::C);
 
         CreateCall(vaFuncTy, vaStart, vaList);
@@ -1352,7 +1369,7 @@ Value * CBuilder::CreatePopcount(Value * bits) {
 }
 
 Value * CBuilder::CreateCountForwardZeroes(Value * value, const Twine Name, const no_conversion<bool> guaranteedNonZero) {
-    if (LLVM_UNLIKELY(guaranteedNonZero && codegen::DebugOptionIsSet(codegen::EnableAsserts))) {
+    if (LLVM_UNLIKELY(guaranteedNonZero && codegen::AssertionIsEnabled(codegen::ValueAsserts))) {
         CreateAssert(value, "CreateCountForwardZeroes: value cannot be zero!");
     }
     Function * cttzFunc = Intrinsic::getOrInsertDeclaration(getModule(), Intrinsic::cttz, value->getType());
@@ -1360,7 +1377,7 @@ Value * CBuilder::CreateCountForwardZeroes(Value * value, const Twine Name, cons
 }
 
 Value * CBuilder::CreateCountReverseZeroes(Value * value, const Twine Name, const no_conversion<bool> guaranteedNonZero) {
-    if (LLVM_UNLIKELY(guaranteedNonZero && codegen::DebugOptionIsSet(codegen::EnableAsserts))) {
+    if (LLVM_UNLIKELY(guaranteedNonZero && codegen::AssertionIsEnabled(codegen::ValueAsserts))) {
         CreateAssert(value, "CreateCountReverseZeroes: value cannot be zero!");
     }
     Function * ctlzFunc = Intrinsic::getOrInsertDeclaration(getModule(), Intrinsic::ctlz, value->getType());
@@ -1423,21 +1440,21 @@ Value * CBuilder::CreateReadCycleCounter() {
 }
 
 LoadInst * CBuilder::CreateLoad(Type * type, Value * Ptr, const char * Name) {
-    if (LLVM_UNLIKELY(codegen::DebugOptionIsSet(codegen::EnableAsserts))) {
+    if (LLVM_UNLIKELY(codegen::AssertionIsEnabled(codegen::AddressAsserts))) {
         CheckAddress(Ptr, getTypeSize(type), "CreateLoad");
     }
     return IRBuilder<>::CreateLoad(type, Ptr, Name);
 }
 
 LoadInst * CBuilder::CreateLoad(Type * type, Value *Ptr, const Twine Name) {
-    if (LLVM_UNLIKELY(codegen::DebugOptionIsSet(codegen::EnableAsserts))) {
+    if (LLVM_UNLIKELY(codegen::AssertionIsEnabled(codegen::AddressAsserts))) {
         CheckAddress(Ptr, getTypeSize(type), "CreateLoad");
     }
     return IRBuilder<>::CreateLoad(type, Ptr, Name);
 }
 
 LoadInst * CBuilder::CreateLoad(Type * type, Value * Ptr, bool isVolatile, const Twine Name) {
-    if (LLVM_UNLIKELY(codegen::DebugOptionIsSet(codegen::EnableAsserts))) {
+    if (LLVM_UNLIKELY(codegen::AssertionIsEnabled(codegen::AddressAsserts))) {
         CheckAddress(Ptr, getTypeSize(type), "CreateLoad");
     }
     return IRBuilder<>::CreateLoad(type, Ptr, isVolatile, Name);
@@ -1446,7 +1463,7 @@ LoadInst * CBuilder::CreateLoad(Type * type, Value * Ptr, bool isVolatile, const
 StoreInst * CBuilder::CreateStore(Value * Val, Value * Ptr, bool isVolatile) {
     assert ("Ptr (Arg2) was expected to be a pointer type" &&
             Ptr->getType()->isPointerTy());
-    if (LLVM_UNLIKELY(codegen::DebugOptionIsSet(codegen::EnableAsserts))) {
+    if (LLVM_UNLIKELY(codegen::AssertionIsEnabled(codegen::AddressAsserts))) {
         CheckAddress(Ptr, getTypeSize(Val->getType()), "CreateStore");
     }
     return IRBuilder<>::CreateStore(Val, Ptr, isVolatile);
@@ -1458,12 +1475,8 @@ inline bool CBuilder::hasAddressSanitizer() const {
 
 LoadInst * CBuilder::CreateAlignedLoad(Type * type, Value * Ptr, const unsigned Align, const char * Name) {
     assert (Align > 0);
-    if (LLVM_UNLIKELY(codegen::DebugOptionIsSet(codegen::EnableAsserts))) {
-        auto & DL = getModule()->getDataLayout();
-        IntegerType * const intPtrTy = DL.getIntPtrType(getContext());
-        ConstantInt * align = ConstantInt::get(intPtrTy, Align);
-        Value * alignmentOffset = CreateURem(CreatePtrToInt(Ptr, intPtrTy), align);
-        CreateAssertZero(alignmentOffset, "CreateAlignedLoad: pointer (%" PRIxsz ") is misaligned (%" PRIdsz ")", Ptr, align);
+    if (LLVM_UNLIKELY(codegen::AssertionIsEnabled(codegen::AlignAsserts))) {
+        CheckAlignment(Ptr, Align, "CreateAlignedLoad");
     }
     LoadInst * LI = CreateLoad(type, Ptr, Name);
     LI->setAlignment(AlignType{Align});
@@ -1472,12 +1485,8 @@ LoadInst * CBuilder::CreateAlignedLoad(Type * type, Value * Ptr, const unsigned 
 
 LoadInst * CBuilder::CreateAlignedLoad(Type * type, Value * Ptr, const unsigned Align, const Twine Name) {
     assert (Align > 0);
-    if (LLVM_UNLIKELY(codegen::DebugOptionIsSet(codegen::EnableAsserts))) {
-        auto & DL = getModule()->getDataLayout();
-        IntegerType * const intPtrTy = DL.getIntPtrType(getContext());
-        ConstantInt * align = ConstantInt::get(intPtrTy, Align);
-        Value * alignmentOffset = CreateURem(CreatePtrToInt(Ptr, intPtrTy), align);
-        CreateAssertZero(alignmentOffset, "CreateAlignedLoad: pointer " + Name + " (%" PRIxsz ") is misaligned (%" PRIdsz ")", Ptr, align);
+    if (LLVM_UNLIKELY(codegen::AssertionIsEnabled(codegen::AlignAsserts))) {
+        CheckAlignment(Ptr, Align, "CreateAlignedLoad", Name + " ");
     }
     LoadInst * LI = CreateLoad(type, Ptr, Name);
     LI->setAlignment(AlignType{Align});
@@ -1486,12 +1495,8 @@ LoadInst * CBuilder::CreateAlignedLoad(Type * type, Value * Ptr, const unsigned 
 
 LoadInst * CBuilder::CreateAlignedLoad(Type * type, Value * Ptr, const unsigned Align, bool isVolatile, const Twine Name) {
     assert (Align > 0);
-    if (LLVM_UNLIKELY(codegen::DebugOptionIsSet(codegen::EnableAsserts))) {
-        auto & DL = getModule()->getDataLayout();
-        IntegerType * const intPtrTy = DL.getIntPtrType(getContext());
-        ConstantInt * align = ConstantInt::get(intPtrTy, Align);
-        Value * alignmentOffset = CreateURem(CreatePtrToInt(Ptr, intPtrTy), align);
-        CreateAssertZero(alignmentOffset, "CreateAlignedLoad: pointer (%" PRIxsz ") is misaligned (%" PRIdsz ")", Ptr, align);
+    if (LLVM_UNLIKELY(codegen::AssertionIsEnabled(codegen::AlignAsserts))) {
+        CheckAlignment(Ptr, Align, "CreateAlignedLoad");
     }
     LoadInst * LI = CreateLoad(type, Ptr, isVolatile, Name);
     LI->setAlignment(AlignType{Align});
@@ -1500,12 +1505,8 @@ LoadInst * CBuilder::CreateAlignedLoad(Type * type, Value * Ptr, const unsigned 
 
 StoreInst * CBuilder::CreateAlignedStore(Value * Val, Value * Ptr, const unsigned Align, bool isVolatile) {
     assert (Align > 0);
-    if (LLVM_UNLIKELY(codegen::DebugOptionIsSet(codegen::EnableAsserts))) {
-        auto & DL = getModule()->getDataLayout();
-        IntegerType * const intPtrTy = DL.getIntPtrType(getContext());
-        ConstantInt * align = ConstantInt::get(intPtrTy, Align);
-        Value * alignmentOffset = CreateURem(CreatePtrToInt(Ptr, intPtrTy), align);
-        CreateAssertZero(alignmentOffset, "CreateAlignedStore: pointer (%" PRIxsz ") is misaligned (%" PRIdsz ")", Ptr, align);
+    if (LLVM_UNLIKELY(codegen::AssertionIsEnabled(codegen::AlignAsserts))) {
+        CheckAlignment(Ptr, Align, "CreateAlignedStore");
     }
     StoreInst * SI = CreateStore(Val, Ptr, isVolatile);
     SI->setAlignment(AlignType{Align});
@@ -1522,7 +1523,7 @@ Value * CBuilder::CreateMemChr(Value * ptr, Value * byteVal, Value * num) {
         FunctionType * memchrTy = FunctionType::get(voidPtrTy, {voidPtrTy, int32Ty, sizeTy}, false);
         memchrFn = Function::Create(memchrTy, Function::ExternalLinkage, "memchr", m);
     }
-    if (LLVM_UNLIKELY(codegen::DebugOptionIsSet(codegen::EnableAsserts))) {
+    if (LLVM_UNLIKELY(codegen::AssertionIsEnabled(codegen::SystemAsserts))) {
         CheckAddress(ptr, num, "CreateMemChr: Src");
     }
     return CreateCall(memchrFn->getFunctionType(), memchrFn, {ptr, byteVal, num});
@@ -1530,7 +1531,7 @@ Value * CBuilder::CreateMemChr(Value * ptr, Value * byteVal, Value * num) {
 
 CallInst * CBuilder::CreateMemMove(Value * Dst, Value * Src, Value *Size, const unsigned Align, bool isVolatile,
                                    MDNode *TBAATag, MDNode *ScopeTag, MDNode *NoAliasTag) {
-    if (LLVM_UNLIKELY(codegen::DebugOptionIsSet(codegen::EnableAsserts))) {
+    if (LLVM_UNLIKELY(codegen::AssertionIsEnabled(codegen::SystemAsserts))) {
         CheckAddress(Src, Size, "CreateMemMove: Src");
         CheckAddress(Dst, Size, "CreateMemMove: Dst");
         // If the call to this intrinisic has an alignment value that is not 0 or 1, then the caller
@@ -1561,7 +1562,7 @@ CallInst * CBuilder::CreateMemMove(Value * Dst, Value * Src, Value *Size, const 
 
 CallInst * CBuilder::CreateMemCpy(Value *Dst, Value *Src, Value *Size, const unsigned Align, bool isVolatile,
                                   MDNode *TBAATag, MDNode *TBAAStructTag, MDNode *ScopeTag, MDNode *NoAliasTag) {
-    if (LLVM_UNLIKELY(codegen::DebugOptionIsSet(codegen::EnableAsserts))) {
+    if (LLVM_UNLIKELY(codegen::AssertionIsEnabled(codegen::SystemAsserts))) {
         CheckAddress(Src, Size, "CreateMemCpy: Src");
         CheckAddress(Dst, Size, "CreateMemCpy: Dst");
         auto & DL = getModule()->getDataLayout();
@@ -1598,7 +1599,7 @@ CallInst * CBuilder::CreateMemCpy(Value *Dst, Value *Src, Value *Size, const uns
 
 CallInst * CBuilder::CreateMemSet(Value * Ptr, Value * Val, Value * Size, const unsigned Align,
                        bool isVolatile, MDNode * TBAATag, MDNode * ScopeTag, MDNode * NoAliasTag) {
-    if (LLVM_UNLIKELY(codegen::DebugOptionIsSet(codegen::EnableAsserts))) {
+    if (LLVM_UNLIKELY(codegen::AssertionIsEnabled(codegen::SystemAsserts))) {
         CheckAddress(Ptr, Size, "CreateMemSet");
         if (Align > 1) {
             auto & DL = getModule()->getDataLayout();
@@ -1620,7 +1621,7 @@ CallInst * CBuilder::CreateMemSet(Value * Ptr, Value * Val, Value * Size, const 
 }
 
 CallInst * CBuilder::CreateMemCmp(Value * Ptr1, Value * Ptr2, Value * Num) {
-    if (LLVM_UNLIKELY(codegen::DebugOptionIsSet(codegen::EnableAsserts))) {
+    if (LLVM_UNLIKELY(codegen::AssertionIsEnabled(codegen::SystemAsserts))) {
         CheckAddress(Ptr1, Num, "CreateMemCmp: Ptr1");
         CheckAddress(Ptr2, Num, "CreateMemCmp: Ptr2");
     }
@@ -1695,7 +1696,7 @@ AllocaInst * CBuilder::CreateAlignedAllocaAtEntryPoint(Type * const Ty, const un
 }
 
 Value * CBuilder::CreateExtractElement(Value * Vec, Value *Idx, const Twine Name) {
-    if (LLVM_UNLIKELY(codegen::DebugOptionIsSet(codegen::EnableAsserts))) {
+    if (LLVM_UNLIKELY(codegen::AssertionIsEnabled(codegen::ValueAsserts))) {
         if (LLVM_UNLIKELY(!isa<FixedVectorType>(Vec->getType()))) {
             report_fatal_error("CreateExtractElement: Vec argument is not a vector type");
         }
@@ -1708,7 +1709,7 @@ Value * CBuilder::CreateExtractElement(Value * Vec, Value *Idx, const Twine Name
 }
 
 Value * CBuilder::CreateInsertElement(Value * Vec, Value * NewElt, Value * Idx, const Twine Name) {
-    if (LLVM_UNLIKELY(codegen::DebugOptionIsSet(codegen::EnableAsserts))) {
+    if (LLVM_UNLIKELY(codegen::AssertionIsEnabled(codegen::ValueAsserts))) {
         if (LLVM_UNLIKELY(!isa<FixedVectorType>(Vec->getType()))) {
             report_fatal_error("CreateInsertElement: Vec argument is not a vector type");
         }
@@ -1902,12 +1903,78 @@ static inline bool notConstantZeroArraySize(const AllocaInst * const Base) {
 }
 
 
+// The checks of a pointer that always hold are not compiled: most loads and stores are of a
+// scalar field or local variable at a fixed offset, and their checks made kernels too large to
+// compile.  A check is dropped only where the pointer is based on an object made by this module
+// (a stack or global variable), whose address, size and alignment are known; not where its
+// validity depends on a pointer given to the function or read from memory.
+//
+// LLVM's own analyses (getUnderlyingObject, getKnownAlignment) cannot be used here: they look
+// through PHI nodes, and that of a loop still lacks its incoming value from the end of the loop
+// when the checks of the loop body are written, so what holds on entry would be taken to hold
+// in every iteration.
+
+// Returns the alignment that Ptr is certain to have if it is computed from a stack or global
+// variable by address calculations alone, whatever their variable indices; otherwise nothing.
+static std::optional<Align> getModuleObjectAlignment(const Value * Ptr, const DataLayout & DL) {
+    Align preserved(Value::MaximumAlignment);
+    for (;;) {
+        if (const auto * const gep = dyn_cast<GEPOperator>(Ptr)) {
+            preserved = std::min(preserved, gep->getMaxPreservedAlignment(DL));
+            Ptr = gep->getPointerOperand();
+        } else if (const auto * const cast = dyn_cast<BitCastOperator>(Ptr)) {
+            Ptr = cast->getOperand(0);
+        } else if (isa<AllocaInst>(Ptr) || isa<GlobalVariable>(Ptr)) {
+            return std::min(preserved, Ptr->getPointerAlignment(DL));
+        } else {
+            return std::nullopt;
+        }
+    }
+}
+
+static bool isWithinStackObject(const Value * const Ptr, const Value * const Size, const AllocaInst * const Base, const DataLayout & DL) {
+    const auto * const size = dyn_cast<ConstantInt>(Size);
+    const auto * const count = dyn_cast<ConstantInt>(Base->getArraySize());
+    const auto typeSize = DL.getTypeAllocSize(Base->getAllocatedType());
+    if (size == nullptr || count == nullptr || typeSize.isScalable()) {
+        return false;
+    }
+    APInt offset(DL.getIndexTypeSizeInBits(Ptr->getType()), 0);
+    if (Ptr->stripAndAccumulateConstantOffsets(DL, offset, true) != Base || offset.isNegative()) {
+        return false;
+    }
+    constexpr uint64_t limit = 1ULL << 31;
+    const auto start = offset.getLimitedValue(), n = size->getLimitedValue();
+    const auto elems = count->getLimitedValue(), width = typeSize.getFixedValue();
+    if (start >= limit || n >= limit || elems >= limit || width >= limit) {
+        return false;
+    }
+    return start + n <= elems * width;
+}
+
+void CBuilder::CheckAlignment(Value * const Ptr, const unsigned Align, const char * const Function, const Twine Name) {
+    auto & DL = getModule()->getDataLayout();
+    if (Align <= 1) {
+        return;
+    }
+    const auto known = getModuleObjectAlignment(Ptr, DL);
+    if (known && known->value() >= Align) {
+        return;
+    }
+    IntegerType * const intPtrTy = DL.getIntPtrType(getContext());
+    ConstantInt * const align = ConstantInt::get(intPtrTy, Align);
+    Value * const alignmentOffset = CreateURem(CreatePtrToInt(Ptr, intPtrTy), align);
+    CreateAssertZero(alignmentOffset, Twine(Function) + ": pointer " + Name + "(%" PRIxsz ") is misaligned (%" PRIdsz ")", Ptr, align);
+}
+
 void CBuilder::CheckAddress(Value * const Ptr, Value * const Size, Constant * const Name) {
 
-    __CreateAssert(CreateOr(CreateIsNotNull(Ptr), CreateIsNull(Size)), "%s was given a null address", {Name});
+    if (!getModuleObjectAlignment(Ptr, getModule()->getDataLayout())) {
+        __CreateAssert(CreateOr(CreateIsNotNull(Ptr), CreateIsNull(Size)), "%s was given a null address", {Name});
+    }
 
-
-    if (AllocaInst * Base = resolveStackAddress(Ptr)) {
+    AllocaInst * const Base = resolveStackAddress(Ptr);
+    if (Base && !isWithinStackObject(Ptr, Size, Base, getModule()->getDataLayout())) {
         IntegerType * const intPtrTy = getIntPtrTy(getModule()->getDataLayout());
 
         Value * sz = getTypeSize(Base->getAllocatedType(), intPtrTy);
@@ -2313,6 +2380,8 @@ uintptr_t LLVM_READNONE CBuilder::getAlignOf(const DataLayout & DL, Type * type)
     return align;
 }
 
+// The functions called by the code that this builder writes.  Kernel::linkExternalMethods links them
+// for every kernel, whether its code is generated or loaded from the object cache.
 void CBuilder::LinkAllNecessaryExternalFunctions() {
 
     IntegerType * const sizeTy = getSizeTy();
@@ -2323,6 +2392,16 @@ void CBuilder::LinkAllNecessaryExternalFunctions() {
     FunctionType * fty = FunctionType::get(getVoidPtrTy(), params, false);
     LinkFunction(ALIGNED_ALLOC_NAME, fty, (void*)std::aligned_alloc);
 
+    // (Whatever the options, as some assertions do not depend on them.)
+    PointerType * const int8PtrTy = getInt8PtrTy();
+    FixedArray<Type *, 5> reportParams;
+    reportParams[0] = int8PtrTy;
+    reportParams[1] = int8PtrTy;
+    reportParams[2] = PointerType::getUnqual(getContext());
+    reportParams[3] = getInt32Ty();
+    reportParams[4] = int8PtrTy;
+    FunctionType * const reportTy = FunctionType::get(getVoidTy(), reportParams, false);
+    LinkFunction(REPORT_FAILURE_NAME, reportTy, reinterpret_cast<void *>(&__report_failure_v));
 }
 
 std::string CBuilder::getKernelName() const {

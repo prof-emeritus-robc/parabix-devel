@@ -12,7 +12,7 @@
 #include <re/unicode/resolve_properties.h>
 #include <kernel/unicode/UCD_property_kernel.h>
 #include <kernel/unicode/utf8_support.h>
-#include <kernel/streamutils/deletion.h>
+#include <kernel/streamutils/filterbymask.h>
 #include <kernel/streamutils/sentinel.h>
 #include <kernel/streamutils/stream_shift.h>
 #include <pablo/pablo.h>
@@ -24,7 +24,7 @@
 #include <ucd/data/PropertyObjectTable.h>
 #include <kernel/unicode/charclasses.h>
 #include <kernel/unicode/char_replacement.h>
-#include <kernel/streamutils/pdep_kernel.h>
+#include <kernel/streamutils/spreadbymask.h>
 #include <kernel/streamutils/sorting.h>
 #include <kernel/bitwise/bixnum_kernel.h>
 #include <kernel/bitwise/bixlogic.h>

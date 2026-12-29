@@ -16,7 +16,7 @@
 #include <re/unicode/regex_passes.h>
 #include <grep/grep_engine.h>
 #include <grep/grep_kernel.h>
-#include <kernel/streamutils/pdep_kernel.h>
+#include <kernel/streamutils/spreadbymask.h>
 #include <toolchain/toolchain.h>
 
 //

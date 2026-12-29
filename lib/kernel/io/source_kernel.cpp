@@ -52,6 +52,10 @@ void MMapSourceKernel::generateInitializeMethod(KernelBuilder & b, const unsigne
 
     b.SetInsertPoint(nonEmptyFile);
     Value * const fileBuffer = b.CreateFileSourceMMap(fd, fileSize);
+    // (kept for freeBuffer: fileItems doesn't count a partial code unit at the
+    // end of the file, which may be on a page of its own)
+    Value * const mappedBytes = b.CreateFileSourceMMapSize(fileSize);
+    b.setScalarField("mappedBytes", mappedBytes);
     b.setScalarField("buffer", fileBuffer);
     b.setBaseAddress("sourceBuffer", fileBuffer);
     Value * fileItems = fileSize;
@@ -59,12 +63,20 @@ void MMapSourceKernel::generateInitializeMethod(KernelBuilder & b, const unsigne
         fileItems = b.CreateUDiv(fileSize, b.getSize(codeUnitWidth / 8));
     }
     b.setScalarField("fileItems", fileItems);
-    b.setCapacity("sourceBuffer", fileItems);
+    Value * capacity = fileItems;
+    if (LLVM_UNLIKELY(codegen::AssertionIsEnabled(codegen::StreamAsserts))) {
+        // (as for MemorySourceKernel: the limit for the checks of memory accesses, with the zeroed page after
+        // the file, which the lookahead of a kernel may read)
+        capacity = b.CreateUDiv(mappedBytes, b.getSize(codeUnitWidth / 8));
+    }
+    b.setCapacity("sourceBuffer", capacity);
     b.CreateBr(exit);
 
     b.SetInsertPoint(emptyFile);
     const auto pageSize = CBuilder::PageSize;
-    Value * const emptyFilePtr = b.CreateAnonymousMMap(b.getSize(pageSize));
+    Value * const emptyMappedBytes = b.CreateFileSourceMMapSize(b.getSize(pageSize));
+    Value * const emptyFilePtr = b.CreateAnonymousMMap(emptyMappedBytes);
+    b.setScalarField("mappedBytes", emptyMappedBytes);
     b.setScalarField("buffer", emptyFilePtr);
     b.setBaseAddress("sourceBuffer", emptyFilePtr);
     b.setScalarField("fileItems", b.getSize(pageSize * 8 / codeUnitWidth));
@@ -83,7 +95,7 @@ void MMapSourceKernel::generateDoSegmentMethod(KernelBuilder & b, const unsigned
     BasicBlock * const exit = b.CreateBasicBlock("mmapSourceExit");
 
     Value * const segmentItems = b.getNumOfStrides();
-    if (LLVM_UNLIKELY(codegen::DebugOptionIsSet(codegen::EnableAsserts))) {
+    if (LLVM_UNLIKELY(codegen::AssertionIsEnabled(codegen::KernelAsserts))) {
         b.CreateAssert(b.CreateIsNotNull(segmentItems),
                         "Internal error: %s.numOfStrides cannot be 0", b.GetString("MMapSource"));
     }
@@ -151,16 +163,13 @@ void MMapSourceKernel::generateDoSegmentMethod(KernelBuilder & b, const unsigned
     b.CreateCall(MAdviseFunc, args);
 
 }
-void MMapSourceKernel::freeBuffer(KernelBuilder & b, const unsigned codeUnitWidth) {
-    Value * const fileItems = b.getScalarField("fileItems");
-    Constant * const CODE_UNIT_BYTES = b.getSize(codeUnitWidth / 8);
-    Value * const fileSize = b.CreateMul(fileItems, CODE_UNIT_BYTES);
+void MMapSourceKernel::freeBuffer(KernelBuilder & b) {
     Module * const m = b.getModule();
     Function * MUnmapFunc = m->getFunction("munmap");
     assert (MUnmapFunc);
     FixedArray<Value *, 2> args;
     args[0] = b.getBaseAddress("sourceBuffer");
-    args[1] = fileSize;
+    args[1] = b.getScalarField("mappedBytes");
     b.CreateCall(MUnmapFunc, args);
 }
 
@@ -189,7 +198,7 @@ inline IntTy round_up_to(const IntTy x, const IntTy y) {
 void ReadSourceKernel::generateDoSegmentMethod(KernelBuilder & b, const unsigned codeUnitWidth, StringRef readFunction) {
 
     Value * const segmentItems = b.getNumOfStrides();
-    if (LLVM_UNLIKELY(codegen::DebugOptionIsSet(codegen::EnableAsserts))) {
+    if (LLVM_UNLIKELY(codegen::AssertionIsEnabled(codegen::KernelAsserts))) {
         b.CreateAssert(b.CreateIsNotNull(segmentItems),
                         "Internal error: %s.numOfStrides cannot be 0", b.GetString("ReadSource"));
     }
@@ -347,7 +356,7 @@ void FDSourceKernel::generateFinalizeMethod(KernelBuilder & b) {
     Value * const useMMap = b.CreateIsNotNull(b.getScalarField("useMMap"));
     b.CreateCondBr(useMMap, finalizeMMap, finalizeDone);
     b.SetInsertPoint(finalizeMMap);
-    MMapSourceKernel::freeBuffer(b, mCodeUnitWidth);
+    MMapSourceKernel::freeBuffer(b);
     b.CreateBr(finalizeDone);
     b.SetInsertPoint(finalizeDone);
 }
@@ -364,7 +373,7 @@ void FDSourceKernel::linkExternalMethods(KernelBuilder & b) {
 void MemorySourceKernel::generateInitializeMethod(KernelBuilder & b) {
     Value * const fileSource = b.getScalarField("fileSource");
 
-    if (LLVM_UNLIKELY(codegen::DebugOptionIsSet(codegen::EnableAsserts))) {
+    if (LLVM_UNLIKELY(codegen::AssertionIsEnabled(codegen::KernelAsserts))) {
         b.CreateAssert(fileSource, getName() + " fileSource cannot be null");
     }
     Value * const fileItems = b.getScalarField("fileItems");
@@ -439,7 +448,14 @@ void MemorySourceKernel::generateInitializeMethod(KernelBuilder & b) {
     b.CreateMemZero(paddingStart, b.CreateSub(allocBytes, fileBytes), 1);
     b.setScalarField("buffer", ownedBuffer);
     b.setBaseAddress("sourceBuffer", ownedBuffer);
-    b.setCapacity("sourceBuffer", capacity);
+    Value * ownedCapacity = capacity;
+    if (LLVM_UNLIKELY(codegen::AssertionIsEnabled(codegen::StreamAsserts))) {
+        // The checks of memory accesses take the capacity as the limit of the buffer: include the zeroed
+        // overflow, which kernels with LookAhead read in their final stride.
+        Constant * const blockBytes = b.getTypeSize(b.getOutputStreamSetBuffer("sourceBuffer")->getType(b));
+        ownedCapacity = b.CreateMul(b.CreateUDiv(allocBytes, blockBytes), b.getSize(b.getBitBlockWidth()));
+    }
+    b.setCapacity("sourceBuffer", ownedCapacity);
     if (copyDone) {
         b.CreateBr(copyDone);
         b.SetInsertPoint(copyDone);
@@ -450,7 +466,7 @@ void MemorySourceKernel::generateDoSegmentMethod(KernelBuilder & b) {
 
     Value * const numOfStrides = b.getNumOfStrides();
 
-    if (LLVM_UNLIKELY(codegen::DebugOptionIsSet(codegen::EnableAsserts))) {
+    if (LLVM_UNLIKELY(codegen::AssertionIsEnabled(codegen::KernelAsserts))) {
         b.CreateAssert(b.CreateIsNotNull(numOfStrides),
                         "Internal error: %s.numOfStrides cannot be 0", b.GetString(getName()));
     }
@@ -504,6 +520,7 @@ MMapSourceKernel::MMapSourceKernel(LLVMTypeSystemInterface & ts, Scalar * const 
 , mCodeUnitWidth(outputStream->getFieldWidth()) {
     PointerType * const codeUnitPtrTy =  PointerType::getUnqual(ts.getContext());
     addInternalScalar(codeUnitPtrTy, "buffer");
+    addInternalScalar(ts.getSizeTy(), "mappedBytes");
     addAttribute(MustExplicitlyTerminate());
     addAttribute(SideEffecting());
     setStride(1);
@@ -545,6 +562,7 @@ FDSourceKernel::FDSourceKernel(LLVMTypeSystemInterface & ts, Scalar * const useM
 , mCodeUnitWidth(outputStream->getFieldWidth()) {
     PointerType * const codeUnitPtrTy =  PointerType::getUnqual(ts.getContext());
     addInternalScalar(codeUnitPtrTy, "buffer");
+    addInternalScalar(ts.getSizeTy(), "mappedBytes");
     addAttribute(MustExplicitlyTerminate());
     addAttribute(SideEffecting());
     setStride(1);

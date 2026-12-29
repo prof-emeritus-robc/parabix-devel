@@ -57,6 +57,25 @@ Kernel * ProgramBuilder::makeKernel() {
     if (!mTarget->hasAttribute(AttrId::MustExplicitlyTerminate)) {
         mTarget->addAttribute(MustExplicitlyTerminate());
     }
+    // The calling pipeline takes the items it gives a kernel with a Fixed (or PartialSum or
+    // Greedy) rate input as processed. A nested pipeline may process fewer: a partition may
+    // need the items of several strides of the pipeline kernel, or lookahead. The caller would
+    // move past those left over, and the nested pipeline read them later from memory that no
+    // longer holds them. With a Deferred input, it returns the items it has processed (see
+    // updateExternalConsumedItemCounts), and the caller keeps the others and gives them again.
+    for (Binding & input : mTarget->mInputStreamSets) {
+        const ProcessingRate & rate = input.getRate();
+        if (!input.isDeferred() && (rate.isFixed() || rate.isPartialSum() || rate.isGreedy())) {
+            input.addAttribute(Deferred());
+        }
+    }
+    // Likewise, the caller takes a Fixed rate output as produced for all of the input it gave,
+    // unless the output is Deferred: then it reads the count that the nested pipeline returns.
+    for (Binding & output : mTarget->mOutputStreamSets) {
+        if (!output.isDeferred() && output.getRate().isFixed()) {
+            output.addAttribute(Deferred());
+        }
+    }
     return makeProgramKernel();
 }
 

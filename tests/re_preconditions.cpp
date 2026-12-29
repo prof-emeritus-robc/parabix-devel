@@ -40,10 +40,35 @@ const PreconditionCase Cases[] = {
     {"x(?=(?:a*b)*c)", RE_Goal::MatchSpans, &cc::Unicode, true},
     {"x(?=(?:a*b)*c$)", RE_Goal::MatchEnds, &cc::UTF8, true},        // reversal, anchored
     {"x(?=(?:a*b)*(?<!a)c)", RE_Goal::MatchEnds, &cc::UTF8, true},   // reversal, the reversed text extended
-    {"x(?=(?:a*b)*(?<=^x[ab]*)c)", RE_Goal::MatchEnds, &cc::UTF8, false}, // reversal: a Start anchor within
+    {"x(?=(?:a*b)*(?<=^x[ab]*)c)", RE_Goal::MatchEnds, &cc::UTF8, true}, // reversal: a Start anchor within
     {"x(?=[a-c]*(?<=c(?:a*b)*)d)", RE_Goal::MatchEnds, &cc::UTF8, true}, // reversal, a lookbehind matched forward
     {"(a)\\1", RE_Goal::MatchEnds, &cc::UTF8, true},               // fixed back reference
     {"(a+)\\1", RE_Goal::MatchEnds, &cc::UTF8, false},             // variable capture
+    {"(a)y(?:xx\\1)+", RE_Goal::MatchEnds, &cc::UTF8, false},       // at another distance when repeated
+    {"(a)(?:x\\1)+", RE_Goal::MatchEnds, &cc::UTF8, true},          // at the distance of the previous one
+    {"(?:(a)|b)\\1", RE_Goal::MatchEnds, &cc::UTF8, false},        // capture in one alternative
+    {"x(?=([a-c])\\1)", RE_Goal::MatchEnds, &cc::UTF8, true},      // within a lookahead of fixed length
+    {"x(?=(?:a*b)*([a-c])\\1*c)", RE_Goal::MatchEnds, &cc::UTF8, true}, // within one matched by reversal
+    {"x(?=(?:a*b)*(?:(a)|b)\\1)", RE_Goal::MatchEnds, &cc::UTF8, false},
+    {"x(?=(?:a*b)*([a-c]+)\\1)", RE_Goal::MatchEnds, &cc::UTF8, false},
+    {"(?:ab|bcd|ba){10}", RE_Goal::MatchEnds, &cc::UTF8, true},      // expanded, to the limit
+    {"(?:ab|bcd|ba){11}", RE_Goal::MatchEnds, &cc::UTF8, false},     // beyond it
+    {"(?:(?:ab|bcd|ba){4}c?){3}", RE_Goal::MatchEnds, &cc::UTF8, false}, // nested: 12 copies
+    {"(?:ab|ba){1000}", RE_Goal::MatchEnds, &cc::UTF8, true},        // of a fixed length
+    {"(?:abcdefghi|ihgfedcba){3,1000}", RE_Goal::MatchEnds, &cc::UTF8, true},
+    {"(?:\\w+,){2,1000}", RE_Goal::MatchEnds, &cc::UTF8, true},      // with a characteristic subexpression
+    {"(?:[^,]*,){11}", RE_Goal::MatchEnds, &cc::UTF8, true},
+    {"(?:(?:(?:(?:a+b)+c)+d)+e)+", RE_Goal::MatchEnds, &cc::UTF8, true},        // nested, to the limit
+    {"(?:(?:(?:(?:(?:a+b)+c)+d)+e)+f)+", RE_Goal::MatchEnds, &cc::UTF8, false}, // beyond it
+    {"(?:(?:(?:(?:(?:a+b)+c)+d)+e)+f)?", RE_Goal::MatchEnds, &cc::UTF8, true},  // (X? is not a repetition)
+    {"(?:(?:(?:(?:(?:a*b*)*c*)*d*)*e*)*f*)*", RE_Goal::MatchEnds, &cc::UTF8, true}, // simplified to [a-f]*
+    {"x(?=(?:(?:(?:(?:(?:a+b)+c)+d)+e)+f)+g)", RE_Goal::MatchEnds, &cc::UTF8, false}, // within a lookahead
+    {"a{1048576}", RE_Goal::MatchEnds, &cc::UTF8, true},             // 20 log2 steps
+    {"a{1048577}", RE_Goal::MatchEnds, &cc::UTF8, false},
+    {"a{1048577,}", RE_Goal::MatchEnds, &cc::UTF8, false},
+    {"(?:a{1000}b){1000}", RE_Goal::MatchEnds, &cc::UTF8, true},     // nested: 10 and 10 steps
+    {"(?:a{1000}b){1025}", RE_Goal::MatchEnds, &cc::UTF8, false},
+    {"a{1048576}b{1048576}", RE_Goal::MatchEnds, &cc::UTF8, true},   // (not nested)
     {"abc", RE_Goal::MatchSpans, &cc::UTF8, true},
     {"abc", RE_Goal::MatchStarts, &cc::UTF8, true},                // fixed length (byte mode)
     {"(?<=a)q[a-z]*u", RE_Goal::MatchStarts, &cc::UTF8, true},     // unique prefix

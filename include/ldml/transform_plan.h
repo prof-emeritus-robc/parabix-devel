@@ -389,6 +389,10 @@ struct TransformStep {
     // A conversion group: its subgroups, string rules, and implementable rules.
     std::vector<CharMapSubgroup> subgroups;
     std::vector<StringRule> stringRules;
+    // Whether the transform has a global filter, and its characters (see
+    // RuleOverlapAnalysis::setFilter).
+    bool withinFilter = false;
+    UCD::UnicodeSet withinFilterSet;
     std::vector<const ConversionRule *> rules;
     // Whether a single-character rule may match within the text of a string
     // rule (other than at its start), where ICU, having replaced the text, does

@@ -13,6 +13,7 @@ NAME
 SRC
     driver/driver.cpp
     driver/cpudriver.cpp
+    driver/jit_coverage.cpp
     driver/mcjit_backend.cpp
     driver/orc_jit_backend.cpp
     # driver/NVPTXDriver.cpp
@@ -87,10 +88,15 @@ file(GLOB DRIVER_HEADERS CONFIGURE_DEPENDS ${PROJECT_SOURCE_DIR}/include/kernel/
 parabix_srchash_add_codegen_inputs(kernel.pipeline/driver
     driver/driver.cpp
     driver/cpudriver.cpp
+    driver/jit_coverage.cpp
     driver/mcjit_backend.cpp
     driver/orc_jit_backend.cpp
     ${DRIVER_HEADERS}
 )
+
+# The hash of the code that makes an object of a kernel's IR, part of the object's name in
+# the object cache.
+parabix_srchash_attach_compiler_hash(kernel.pipeline toolchain)
 
 # GCC reports a false -Wmaybe-uninitialized within LLVM's headers (SmallDenseMap::swap, by the move
 # constructor of BranchProbabilityInfo) where driver.cpp registers BranchProbabilityAnalysis; LLVM's

@@ -17,6 +17,8 @@ import subprocess
 import sys
 import tempfile
 
+import testcase
+
 FILES = {
  'a.txt': 'foo bar foo\nnone\nx foo\nnone\nnone\nnone\nfoofoo end\nlast foo',
  'b.txt': 'b foo\n',
@@ -193,6 +195,16 @@ CASES = [
     (['-o', 'q[éж€]{2}', 'u8sr.txt'], b'q\xd0\xb6\xc3\xa9\nq\xe2\x82\xac\xc3\xa9\n', 0),
     (['-UnicodeIndexing', '-o', 'q[éж€]{2}', 'u8sr.txt'], b'q\xd0\xb6\xc3\xa9\nq\xe2\x82\xac\xc3\xa9\n', 0),
     (['-o', '--colors=always', 'beta', 'c.txt'], b'\x1b[01;31m\x1b[Kbeta\x1b[m\x1b[K\n\x1b[01;31m\x1b[Kbeta\x1b[m\x1b[K\n\x1b[01;31m\x1b[Kbeta\x1b[m\x1b[K\n\x1b[01;31m\x1b[Kbeta\x1b[m\x1b[K\n', 0),
+    # The escapes, merged from a repeating template or (=0) inserted one string at a time: spans
+    # at both ends of a line and of the file, one after another and with context lines.
+    (['--colors=always', 'foo', 'a.txt'], b'\x1b[01;31m\x1b[Kfoo\x1b[m bar \x1b[01;31m\x1b[Kfoo\x1b[m\nx \x1b[01;31m\x1b[Kfoo\x1b[m\n\x1b[01;31m\x1b[Kfoofoo\x1b[m end\nlast \x1b[01;31m\x1b[Kfoo\x1b[m\n', 0),
+    (['--ColourizeByTemplate=0', '--colors=always', 'foo', 'a.txt'], b'\x1b[01;31m\x1b[Kfoo\x1b[m bar \x1b[01;31m\x1b[Kfoo\x1b[m\nx \x1b[01;31m\x1b[Kfoo\x1b[m\n\x1b[01;31m\x1b[Kfoofoo\x1b[m end\nlast \x1b[01;31m\x1b[Kfoo\x1b[m\n', 0),
+    (['--colors=always', '-n', '[a-z]+', 'a.txt', 'b.txt'], b'a.txt:1:\x1b[01;31m\x1b[Kfoo\x1b[m \x1b[01;31m\x1b[Kbar\x1b[m \x1b[01;31m\x1b[Kfoo\x1b[m\na.txt:2:\x1b[01;31m\x1b[Knone\x1b[m\na.txt:3:\x1b[01;31m\x1b[Kx\x1b[m \x1b[01;31m\x1b[Kfoo\x1b[m\na.txt:4:\x1b[01;31m\x1b[Knone\x1b[m\na.txt:5:\x1b[01;31m\x1b[Knone\x1b[m\na.txt:6:\x1b[01;31m\x1b[Knone\x1b[m\na.txt:7:\x1b[01;31m\x1b[Kfoofoo\x1b[m \x1b[01;31m\x1b[Kend\x1b[m\na.txt:8:\x1b[01;31m\x1b[Klast\x1b[m \x1b[01;31m\x1b[Kfoo\x1b[m\nb.txt:1:\x1b[01;31m\x1b[Kb\x1b[m \x1b[01;31m\x1b[Kfoo\x1b[m\n', 0),
+    (['--ColourizeByTemplate=0', '--colors=always', '-n', '[a-z]+', 'a.txt', 'b.txt'], b'a.txt:1:\x1b[01;31m\x1b[Kfoo\x1b[m \x1b[01;31m\x1b[Kbar\x1b[m \x1b[01;31m\x1b[Kfoo\x1b[m\na.txt:2:\x1b[01;31m\x1b[Knone\x1b[m\na.txt:3:\x1b[01;31m\x1b[Kx\x1b[m \x1b[01;31m\x1b[Kfoo\x1b[m\na.txt:4:\x1b[01;31m\x1b[Knone\x1b[m\na.txt:5:\x1b[01;31m\x1b[Knone\x1b[m\na.txt:6:\x1b[01;31m\x1b[Knone\x1b[m\na.txt:7:\x1b[01;31m\x1b[Kfoofoo\x1b[m \x1b[01;31m\x1b[Kend\x1b[m\na.txt:8:\x1b[01;31m\x1b[Klast\x1b[m \x1b[01;31m\x1b[Kfoo\x1b[m\nb.txt:1:\x1b[01;31m\x1b[Kb\x1b[m \x1b[01;31m\x1b[Kfoo\x1b[m\n', 0),
+    (['--colors=always', '-z', 'beta', 'z.txt'], b'\x1b[01;31m\x1b[Kbeta\x1b[m two \x1b[01;31m\x1b[Kbeta\x1b[m\x00', 0),
+    (['--ColourizeByTemplate=0', '--colors=always', '-z', 'beta', 'z.txt'], b'\x1b[01;31m\x1b[Kbeta\x1b[m two \x1b[01;31m\x1b[Kbeta\x1b[m\x00', 0),
+    (['--colors=always', '-C1', 'x', 'a.txt'], b'none\n\x1b[01;31m\x1b[Kx\x1b[m foo\nnone\n', 0),
+    (['--ColourizeByTemplate=0', '--colors=always', '-C1', 'x', 'a.txt'], b'none\n\x1b[01;31m\x1b[Kx\x1b[m foo\nnone\n', 0),
     (['-b', 'foo', 'a.txt'], b'0:foo bar foo\n17:x foo\n38:foofoo end\n49:last foo\n', 0),  # union: foofoo
     (['-b', '-n', 'beta', 'c.txt'], b'1:0:alpha beta gamma\n3:30:\xce\xb2eta \xce\xa9mega \xc3\xbcn\xc3\xafcode beta\n8:66:beta at start and end beta\n', 0),
     (['-b', 'foo', 'a.txt', 'b.txt'], b'a.txt:0:foo bar foo\na.txt:17:x foo\na.txt:38:foofoo end\na.txt:49:last foo\nb.txt:0:b foo\n', 0),  # union: foofoo
@@ -215,8 +227,11 @@ def main():
             with open(os.path.join(tmp, name), 'wb') as f:
                 f.write(text.encode('utf-8'))
         for args, want, status in CASES:
+            case = testcase.case_id('grep_output', args)
+            if not testcase.selected(case):
+                continue
             try:
-                run = subprocess.run([icgrep] + args, capture_output=True, cwd=tmp, timeout=60)
+                run = testcase.run(case, [icgrep] + args, capture_output=True, cwd=tmp, timeout=60)
             except subprocess.TimeoutExpired:
                 failures += 1
                 print('FAIL icgrep %s: no result in 60 s' % ' '.join(args))
@@ -226,7 +241,7 @@ def main():
                 print('FAIL icgrep %s:\n  want %r (exit %d)\n  got  %r (exit %d)\n%s'
                       % (' '.join(args), want, status, run.stdout, run.returncode,
                          run.stderr.decode('utf-8', 'replace')))
-    print('%d cases, %d failures' % (len(CASES), failures))
+    print('%d cases, %d failures%s' % (len(CASES), failures, testcase.left_out()))
     return 1 if failures else 0
 
 

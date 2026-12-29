@@ -24,8 +24,8 @@
 #include <kernel/unicode/utf8_decoder.h>
 #include <kernel/unicode/utf8_support.h>
 #include <kernel/unicode/boundary_kernels.h>
-#include <kernel/streamutils/deletion.h>
-#include <kernel/streamutils/pdep_kernel.h>
+#include <kernel/streamutils/filterbymask.h>
+#include <kernel/streamutils/spreadbymask.h>
 #include <ucd/data/PropertyObjects.h>
 #include <ucd/data/PropertyObjectTable.h>
 #include <pablo/pablo.h>

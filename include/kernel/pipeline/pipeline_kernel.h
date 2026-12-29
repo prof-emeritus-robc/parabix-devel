@@ -222,6 +222,11 @@ private:
 
     void addAdditionalFunctions(KernelBuilder & b) final;
 
+    // Whether a pipeline that calls KERNEL through its family holds KERNEL's name, for the
+    // reports of debugging and statistics options, assertions or the illustrator.  Its
+    // signature then holds it too: such a pipeline is not shared by the kernels of the family.
+    static bool namesFamilyKernels(const Kernel * kernel);
+
     void addInternalProperties(KernelBuilder & b) final;
 
     void generateInitializeMethod(KernelBuilder & b) final;

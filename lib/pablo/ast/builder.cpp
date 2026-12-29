@@ -503,10 +503,6 @@ PabloAST * PabloBuilder::createAdd(PabloAST * expr1, PabloAST * expr2) {
 PabloAST * PabloBuilder::createSubtract(PabloAST * expr1, PabloAST * expr2) {
     if (isa<Integer>(expr1) && isa<Integer>(expr2)) {
         return getInteger(cast<Integer>(expr1)->value() - cast<Integer>(expr2)->value());
-    } else if (isa<Integer>(expr1)) {
-        if (cast<Integer>(expr1)->value() == 0) {
-            return expr2;
-        }
     } else if (isa<Integer>(expr2)) {
         if (cast<Integer>(expr2)->value() == 0) {
             return expr1;
@@ -1047,6 +1043,14 @@ PabloAST * PabloBuilder::createIntrinsicCall(Intrinsic intrinsic, llvm::ArrayRef
     return cast<PabloAST>(mExprTable.findIntrinsicOrCall(functor, TypeId::IntrinsicCall, intrinsic, argv));
 }
 
-
+void PabloBuilder::invalidateAssigned(const PabloBlock * const body) {
+    for (const Statement * const stmt : *body) {
+        if (const Assign * const assign = dyn_cast<Assign>(stmt)) {
+            mExprTable.invalidate(assign->getVariable());
+        } else if (const Branch * const branch = dyn_cast<Branch>(stmt)) {
+            invalidateAssigned(branch->getBody());
+        }
+    }
+}
 
 }

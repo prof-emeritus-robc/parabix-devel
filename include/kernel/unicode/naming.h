@@ -48,7 +48,7 @@ protected:
     virtual void initializeNameConstants(KernelBuilder & b) = 0;
     // Write the name of codepoint cp (an i32) ending at output position end.
     virtual void writeName(KernelBuilder & b, llvm::Value * cp, llvm::Value * end) = 0;
-    // With EnableAsserts, check that [start, end) lies within the bytes of this call.
+    // With --asserts=kernels, check that [start, end) lies within the bytes of this call.
     void assertNameRange(KernelBuilder & b, llvm::Value * start, llvm::Value * end);
     // A constant byte array in the module (created once per name).
     llvm::Value * constantBytes(KernelBuilder & b, llvm::StringRef name, const std::string & bytes);

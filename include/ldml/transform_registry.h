@@ -5,7 +5,10 @@
 
 #pragma once
 
+#include <functional>
 #include <map>
+#include <memory>
+#include <mutex>
 #include <string>
 #include <vector>
 
@@ -36,6 +39,14 @@
 //  as CLDR's registry of the t extension gives them), and, as CLDR names a
 //  test file, with a d0 or s0 field before -t- (d0-morse-t-am-Ethi for
 //  am-Ethi-t-d0-morse).
+//
+//  A name that none of these finds may then be found by fallback (UTS #35
+//  Part 2, Inheritance), as setNameFallback chooses: each of its source and
+//  target, when a locale, is maximized by likely subtags and falls back
+//  (ru_RU: ru_Cyrl_RU, ru_Cyrl, ru_RU, ru, then the script Cyrl and the
+//  language's other scripts), and the variant is dropped last; each candidate
+//  is looked up as above.  NameFallback::ICU follows ICU 79.1's order
+//  instead.  See resolve.
 
 namespace ldml {
 
@@ -52,6 +63,23 @@ struct TransformEntry {
     bool isBuiltIn() const {return file.empty();}
 };
 
+//  How a name that is not found as it is falls back (setNameFallback).
+//  Off: not at all.  Spec: the laddered fallback of UTS #35 Part 2
+//  (Inheritance): the variant outermost, then the target's chain, then the
+//  source's.  ICU: the order of ICU 79.1 (TransliteratorRegistry::find): the
+//  variant dropped at once, and each locale replaced by its script.
+enum class NameFallback {Off, Spec, ICU};
+
+struct TransformEntry;
+
+//  The result of resolving a name (TransformRegistry::resolve).
+struct NameResolution {
+    const TransformEntry * entry = nullptr;   // nullptr: unknown
+    bool fallback = false;                    // found by fallback, not as written
+    std::string matched;                      // the candidate ID that found entry
+    std::vector<std::string> candidates;      // the fallback candidates tried, in order
+};
+
 class TransformRegistry {
 public:
     // Registers the built-in transforms.
@@ -63,16 +91,39 @@ public:
     bool loadDirectory(const std::string & dir, std::vector<std::string> & warnings);
     // Registers the transform(s) defined by one CLDR transform file.
     void loadFile(const std::string & path, std::vector<std::string> & warnings);
-    // Returns nullptr for an unknown name.
+    // Returns nullptr for an unknown name.  The name is resolved as resolve does,
+    // with fallback, so :: references in rules fall back too.
     const TransformEntry * lookup(const std::string & name) const;
+    // The name looked up as written (with the Any source implied, aliases,
+    // BCP 47 field aliases and script names), then, if that fails, by the
+    // fallback that setNameFallback chose.  Results are cached.
+    NameResolution resolve(const std::string & name) const;
+    // The fallback of names not found as written (default Spec).  To be set
+    // before the first lookup.
+    void setNameFallback(NameFallback mode);
+    NameFallback nameFallback() const {return mFallback;}
+    // Called once for each name first found by fallback (to note it on stderr).
+    void setFallbackNotifier(std::function<void(const std::string & name, const NameResolution &)> f) {mNotifier = std::move(f);}
     const std::vector<TransformEntry> & entries() const {return mEntries;}
 private:
     size_t addEntry(TransformEntry && e, std::vector<std::string> * warnings);
     void addName(size_t entry, const std::string & name, std::vector<std::string> * warnings);
+    const TransformEntry * lookupExact(const std::string & name) const;
+    NameResolution resolveUncached(const std::string & name) const;
     std::vector<TransformEntry> mEntries;
     std::map<std::string, size_t> mIndex;   // lower-cased name -> entry
     std::map<std::string, size_t> mScriptIndex;   // name with scripts as lower-cased codes -> entry
+    std::map<std::string, std::string> mSideNames;   // lower-cased sources and targets -> as written
+    NameFallback mFallback = NameFallback::Spec;
+    std::function<void(const std::string &, const NameResolution &)> mNotifier;
+    mutable std::unique_ptr<std::mutex> mCacheLock = std::make_unique<std::mutex>();
+    mutable std::map<std::string, NameResolution> mCache;   // lower-cased name -> resolution
 };
+
+// The name of a fallback mode ("spec", "icu", "off"), and the mode of a name
+// (false if it is none of these).
+const char * nameFallbackName(NameFallback mode);
+bool parseNameFallback(const std::string & name, NameFallback & mode);
 
 // The default location of the CLDR transform files: $PARABIX_CLDR_DIR/common/transforms
 // if that variable is set, else the CLDR data installed with the tool

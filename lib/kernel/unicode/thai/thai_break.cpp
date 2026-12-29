@@ -6,7 +6,7 @@
 #include <kernel/unicode/thai/thai_break.h>
 #include <kernel/core/kernel_builder.h>
 #include <kernel/pipeline/program_builder.h>
-#include <kernel/streamutils/pdep_kernel.h>
+#include <kernel/streamutils/spreadbymask.h>
 #include <kernel/unicode/charclasses.h>
 #include <pablo/pablo.h>
 #include <re/adt/re_cc.h>
@@ -246,6 +246,7 @@ ThaiDictionaryKernel::ThaiDictionaryKernel(LLVMTypeSystemInterface & ts, StreamS
 
 void ThaiDictionaryKernel::linkExternalMethods(KernelBuilder & b) {
     b.LinkFunction("parabix_thai_dictionary", parabix_thai_dictionary);
+    Kernel::linkExternalMethods(b);
 }
 
 void ThaiDictionaryKernel::generateMultiBlockLogic(KernelBuilder & b, Value * const numOfStrides) {

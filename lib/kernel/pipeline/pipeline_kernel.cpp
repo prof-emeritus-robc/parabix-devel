@@ -175,6 +175,19 @@ void PipelineKernel::linkExternalMethods(KernelBuilder & b) {
  * @brief addAdditionalFunctions
  ** ------------------------------------------------------------------------------------------------------------- */
 void PipelineKernel::addAdditionalFunctions(KernelBuilder & b) {
+    // A kernel called through its family is called by pointer.  Its functions were declared
+    // only for their types: without them, the code does not depend on which kernel of the
+    // family it was compiled with.
+    for (const auto & k : mKernels) {
+        if (LLVM_UNLIKELY(k.isFamilyCall())) {
+            const auto name = k.Object->getName();
+            for (Function & f : make_early_inc_range(*b.getModule())) {
+                if (f.isDeclaration() && f.use_empty() && f.getName().starts_with(name)) {
+                    f.eraseFromParent();
+                }
+            }
+        }
+    }
     // TODO: to ensure that we can pass the correct num of threads, we cannot statically compile the
     // main method until we add the thread count as a parameter. Investigate whether we can make a
     // better "wrapper" method for that that allows easier access to the output scalars.
@@ -184,6 +197,18 @@ void PipelineKernel::addAdditionalFunctions(KernelBuilder & b) {
     }
     addOrDeclareMainFunction(b, Kernel::AddExternal);
 #endif
+}
+
+/** ------------------------------------------------------------------------------------------------------------- *
+ * @brief namesFamilyKernels
+ ** ------------------------------------------------------------------------------------------------------------- */
+/* static */ bool PipelineKernel::namesFamilyKernels(const Kernel * const kernel) {
+    #ifdef ENABLE_PAPI
+    if (LLVM_UNLIKELY(codegen::PapiCounterOptions.compare(codegen::OmittedOption) != 0)) {
+        return true;
+    }
+    #endif
+    return codegen::AnyDebugOptionIsSet() || (kernel->getKernelFlags() & KernelFlags::RequiresIllustratorObject) != 0;
 }
 
 /** ------------------------------------------------------------------------------------------------------------- *
@@ -805,7 +830,7 @@ Function * PipelineKernel::addOrDeclareMainFunction(KernelBuilder & b, const Mai
         FixedArray<Value *, 2> fields;
         fields[0] = i32_ZERO;
 
-        const auto checkStreamSet = codegen::DebugOptionIsSet(codegen::EnableAsserts, codegen::EnableStreamSetAsserts);
+        const auto checkStreamSet = codegen::AssertionIsEnabled(codegen::StreamAsserts);
 
         for (auto i = mInputStreamSets.size(); i--; ) {
             Value * const streamSetArg = nextArg();
@@ -1009,8 +1034,7 @@ Function * PipelineKernel::addOrDeclareMainFunction(KernelBuilder & b, const Mai
     }
 
     PHINode * successPhi = nullptr;
-    if (LLVM_UNLIKELY(codegen::DebugOptionIsSet(codegen::EnableAsserts) ||
-                      codegen::DebugOptionIsSet(codegen::EnablePipelineAsserts))) {
+    if (LLVM_UNLIKELY(codegen::AnyAssertionOptionIsSet())) {
         BasicBlock * const handleCatch = b.CreateBasicBlock("");
         BasicBlock * const handleDeallocation = b.CreateBasicBlock("");
 
@@ -1142,6 +1166,15 @@ Function * PipelineKernel::addOrDeclareMainFunction(KernelBuilder & b, const Mai
         }
         if (LLVM_UNLIKELY(DebugOptionIsSet(codegen::DisableThreadLocalStreamSets))) {
             out << "-TL";
+        }
+        if (LLVM_UNLIKELY(DebugOptionIsSet(codegen::DisableInOutAttributes))) {
+            out << "-IO";
+        }
+        if (LLVM_UNLIKELY(DebugOptionIsSet(codegen::SerializeThreads))) {
+            out << "+SER";
+        }
+        if (LLVM_UNLIKELY(StatisticsOptionIsSet(codegen::TraceCounts))) {
+            out << "+TC";
         }
     }
     #ifdef ENABLE_PAPI

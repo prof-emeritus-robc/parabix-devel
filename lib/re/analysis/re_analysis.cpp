@@ -217,7 +217,8 @@ CC * resolveToCC(RE * r) {
     } else if (Capture * c = dyn_cast<Capture>(r)) {
         return resolveToCC(c->getCapturedRE());
     } else if (Reference * ref = dyn_cast<Reference>(r)) {
-        return resolveToCC(ref->getCapture());
+        // (A property reference matches other characters than its capture.)
+        return (ref->getReferencedProperty() == UCD::identity) ? resolveToCC(ref->getCapture()) : nullptr;
     }
     return nullptr;
 }
@@ -401,6 +402,10 @@ struct ReferenceFree : public RE_Validator {
     bool validateReference(const Reference * ref) override {
         return false;
     }
+    // (A property reference, \p{script=\1}, is resolved to its Reference.)
+    bool validatePropertyExpression(const PropertyExpression * pe) override {
+        return !isa_and_nonnull<Reference>(pe->getResolvedRE());
+    }
 };
 
 bool hasReference(const RE * r) {
@@ -423,8 +428,10 @@ struct PropertyReferenceFree : public RE_Validator {
     PropertyReferenceFree() : RE_Validator("PropertyReferenceFree") {}
 
     bool validateReference(const Reference * ref) override {
-        UCD::property_t p = ref->getReferencedProperty();
-        return p != UCD::identity;
+        return ref->getReferencedProperty() == UCD::identity;
+    }
+    bool validatePropertyExpression(const PropertyExpression * pe) override {
+        return !isa_and_nonnull<Reference>(pe->getResolvedRE());
     }
 };
 
@@ -726,6 +733,9 @@ static unsigned offsetFrom(const RE * re, unsigned in, bool indexedUTF8) {
     } else if (const Group * g = dyn_cast<Group>(re)) {
         return offsetFrom(g->getRE(), in, indexedUTF8);
     } else if (const Name * n = dyn_cast<Name>(re)) {
+        //  An End anchor that is named is a zero-width external (that of a
+        //  reversed region), which is matched at the next character.
+        if (n->getDefinition() && isa<End>(n->getDefinition())) return 1;
         return n->getDefinition() ? offsetFrom(n->getDefinition(), in, indexedUTF8) : 0;
     } else if (const Capture * c = dyn_cast<Capture>(re)) {
         return offsetFrom(c->getCapturedRE(), in, indexedUTF8);
@@ -741,7 +751,68 @@ unsigned grepOffset(const RE * re, bool indexedUTF8) {
     return offsetFrom(re, 1, indexedUTF8);
 }
 
+CC * exactCharClass(RE * r) {
+    if (r == nullptr) return nullptr;
+    if (CC * cc = dyn_cast<CC>(r)) return cc;
+    if (const Any * a = dyn_cast<Any>(r)) return makeCC(0, UCD::UNICODE_MAX, a->getAlphabet());
+    if (PropertyExpression * pe = dyn_cast<PropertyExpression>(r)) {
+        return (pe->getKind() == PropertyExpression::Kind::Codepoint) ? exactCharClass(pe->getResolvedRE()) : nullptr;
+    }
+    if (Name * n = dyn_cast<Name>(r)) return exactCharClass(n->getDefinition());
+    // Two classes in one alphabet, if they can be.
+    auto alike = [](CC * & a, CC * & b) {
+        if ((a == nullptr) || (b == nullptr)) return false;
+        if (a->getAlphabet() == b->getAlphabet()) return true;
+        for (CC ** c : {&a, &b}) {
+            if ((*c)->getAlphabet() == &cc::Unicode) continue;
+            if (((*c)->getAlphabet() != &cc::UTF8) || (*c)->empty() || ((*c)->max_codepoint() > 0x7F)) return false;
+            *c = makeCC(static_cast<const UCD::UnicodeSet &>(**c), &cc::Unicode);
+        }
+        return true;
+    };
+    if (Alt * alt = dyn_cast<Alt>(r)) {
+        CC * u = nullptr;
+        for (RE * e : *alt) {
+            CC * c = exactCharClass(e);
+            if (u == nullptr) {
+                u = c;
+                if (u == nullptr) return nullptr;
+            } else {
+                if (!alike(u, c)) return nullptr;
+                u = makeCC(u, c);
+            }
+        }
+        return u;
+    }
+    RE * lh = nullptr;
+    RE * rh = nullptr;
+    if (Diff * d = dyn_cast<Diff>(r)) {
+        lh = d->getLH();
+        rh = d->getRH();
+    } else if (Intersect * x = dyn_cast<Intersect>(r)) {
+        lh = x->getLH();
+        rh = x->getRH();
+    } else {
+        return nullptr;
+    }
+    CC * a = exactCharClass(lh);
+    CC * b = exactCharClass(rh);
+    if (!alike(a, b)) return nullptr;
+    return isa<Diff>(r) ? subtractCC(a, b) : intersectCC(a, b);
+}
+
+// Is the RE a back reference (named, perhaps), which does not match every
+// character of the class of its capture?
+static bool isReference(const RE * r) {
+    while (const Name * n = dyn_cast<Name>(r)) {
+        r = n->getDefinition();
+        if (r == nullptr) return false;
+    }
+    return isa<Reference>(r);
+}
+
 CC * resolveCharClass(RE * r) {
+    if (isReference(r)) return nullptr;
     if (CC * cc = resolveToCC(r)) return cc;
     if (const Any * a = dyn_cast<Any>(r)) {
         return makeCC(0, UCD::UNICODE_MAX, a->getAlphabet());

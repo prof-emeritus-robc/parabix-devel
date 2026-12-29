@@ -41,8 +41,8 @@ Older tool-specific names remain as aliases, so that existing scripts keep worki
 | option | values (default first) | meaning |
 |---|---|---|
 | `-focus-filter` | `run`, `byte`, `bit` | extraction of the work: `RunFilterKernel` of the bytes, FilterByMask of the bytes, or FilterByMask of the basis bits |
-| `-reintegrate` | `run`, `byte-replace`, `byte-spread`, `bit` | merging transformed and unchanged data: `RunMergeKernel`, spread plus ByteReplaceByMask, spread plus OR, or MergeByMask of basis bits |
-| `-unmodified-filter` | `run`, `byte` | extraction of the unchanged bytes for byte reintegration |
+| `-reintegrate` | `bit` (x86-64) or `run` (ARM), `byte-replace`, `byte-spread` | merging transformed and unchanged data: `RunMergeKernel`, spread plus ByteReplaceByMask, spread plus OR, or MergeByMask of basis bits |
+| `-unmodified-filter` | `run`, `byte` | extraction of the unchanged bytes for byte reintegration (not used with `-reintegrate=bit`) |
 | `-fill-run-gaps=N` | 0 | add gaps of at most N unchanged bytes between work regions to the work |
 | `-NoFocus` | off | transform the whole text |
 | `-focus-layers=` | none | a pipeline phase boundary after the given stages (`focus`, `filter`, `placement`, `transform`) |
@@ -429,9 +429,9 @@ were identical in every run.
   were pushed past the end of the input. K = 2 and K = 4 hold back nothing, so
   the default of 4 leaves a margin.
 
-**Widening the work instead was tried and dropped.** The "focus flush" extended
-the work mask over unchanged text at fixed intervals, so that the focused
-strides would complete.
+**Widening the work instead was tried and dropped.** An earlier "focus flush"
+(not the ballast flush below) extended the work mask over unchanged text at
+fixed intervals, so that the focused strides would complete.
 
 - It reduced the burst on nat-zh but did not remove it: the end of each
   extension was itself left unprocessed, and reintegration needs it.
@@ -475,7 +475,7 @@ transform and is then dropped.
   FilterByMask) removes the ballast from the transformed bytes. Placement and the
   unchanged bytes use the original work mask, so the output is the same.
 
-Unlike the "focus flush" above, the ballast is not needed by reintegration, so
+Unlike the earlier "focus flush" above, the ballast is not needed by reintegration, so
 its own tail held back in the focused stages delays nothing after them.
 
 Measured 2026-12-24 on a 4-core Intel Xeon (2.3 GHz, AVX-512), 100 MB inputs,
@@ -565,7 +565,9 @@ number of threads could gain.
   the transform work they avoid. nfc has no input where whole-text processing wins
   (on ko.nfd, 76% work, `-NoFocus` is 19% slower). Focused nfkd is 52% faster than
   `-NoFocus` on de and 26% slower on ko.
-- **Run-based filter and reintegration** (the defaults) cut nfd's time by 18–42%
+- **Run-based filter and reintegration** (the defaults on ARM; on x86-64
+  reintegration is by basis bits, which is quicker there:
+  `working/spread-by-mask.md`) cut nfd's time by 18–42%
   at 3 threads on sparse text (40% at 1 thread) and nfc's by 13–16%. On vi (20%
   work, short runs) byte replacement is 9% faster than run merging, since a
   `memcpy` per short run costs more than merging per pack. Around 76% density
@@ -653,9 +655,11 @@ every time up.
   (`--masked-normalization`, `--u21-nfc`).
 - The cycle counter reports waits in the partition-jump path as pipeline overhead
   of a phase's first kernel; a separate figure would make them visible.
-- **The hold-back of a focused stage** remains with the stride cap (§6); only
-  the drain is parallel. The buffers in front of the focused stage still grow
-  to the whole input (about 20 M items on nat-zh).
+- **The hold-back of a focused stage** remains where the flush is off (§6):
+  nfd, NFKD, the masked routes and normalization within rule transforms. There
+  only the drain is parallel, and the buffers in front of the focused stage
+  still grow to the whole input (about 20 M items on nat-zh). nfd would first
+  need a cheaper placement of the work over the focused stream.
 - **The next bottleneck after the cap:** on nat-zh, the first character-class
   kernel after NFC reintegration (not state-free) has 49.5% of all cycles,
   more than half of it other threads queuing for it.

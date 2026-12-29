@@ -68,6 +68,17 @@ inline static unsigned getAlignment(const Value * const expr) {
     return getAlignment(expr->getType());
 }
 
+// Pablo stream types are zero-width placeholder vectors: a block of a stream of N-bit items is N bit blocks.
+inline static unsigned getBitBlocksPerStreamBlock(const Type * type) {
+    if (type->isArrayTy() && type->getArrayNumElements() == 1) {
+        type = type->getArrayElementType();
+    }
+    if (type->isVectorTy()) {
+        return cast<FixedVectorType>(type)->getElementType()->getIntegerBitWidth();
+    }
+    return 1;
+}
+
 void PabloCompiler::initializeKernelData(KernelBuilder & b) {
     mBranchCount = 0;
     examineBlock(b, mKernel->getEntryScope());
@@ -203,7 +214,11 @@ Value * PabloCompiler::getCarryRebuildScratchPtr(KernelBuilder & b, const Var * 
     }
     // Pablo stream types are zero-width placeholder vectors; store full bit blocks.
     if (type->isVectorTy()) {
+        const auto m = getBitBlocksPerStreamBlock(type);
         type = b.getBitBlockType();
+        if (LLVM_UNLIKELY(m > 1)) {
+            type = ArrayType::get(type, m);
+        }
     }
     ArrayType * const scratchTy = ArrayType::get(type, n);
     Value * scratch = nullptr;
@@ -816,8 +831,19 @@ void PabloCompiler::compileStatement(KernelBuilder & b, const Statement * const 
             value = signal_strm;
         } else if (LLVM_UNLIKELY(isa<Assign>(stmt))) {
             expr = cast<Assign>(stmt)->getVariable();
-            value = compileExpression(b, cast<Assign>(stmt)->getValue());
-            if (cast<Var>(expr)->isKernelParameter()) {
+            const auto n = cast<Var>(expr)->isKernelParameter() ? getBitBlocksPerStreamBlock(expr->getType()) : 1U;
+            value = compileExpression(b, cast<Assign>(stmt)->getValue(), n == 1);
+            if (LLVM_UNLIKELY(n > 1)) {
+                // The value is a pointer to n bit blocks or one bit block that repeats.
+                Value * const ptr = compileExpression(b, expr, false);
+                Type * const bt = b.getBitBlockType();
+                const bool isPtr = value->getType()->isPointerTy();
+                for (unsigned i = 0; i < n; ++i) {
+                    Value * const v = isPtr ? b.CreateBlockAlignedLoad(bt, b.CreateGEP(bt, value, b.getInt32(i))) : b.bitCast(value);
+                    b.CreateBlockAlignedStore(v, b.CreateGEP(bt, ptr, b.getInt32(i)));
+                }
+                value = ptr;
+            } else if (cast<Var>(expr)->isKernelParameter()) {
                 Value * const ptr = compileExpression(b, expr, false);
                 Type * const type = value->getType();
                 auto & dl = b.getModule()->getDataLayout();
@@ -909,17 +935,16 @@ void PabloCompiler::compileStatement(KernelBuilder & b, const Statement * const 
             if (LLVM_LIKELY(result_packs > 1)) {
                 value = b.CreateAllocaAtEntryPoint(ArrayType::get(bt, result_packs));
             }
-            Constant * const ZERO = b.getInt32(0);
-
+            // (The packs are successive blocks: a second GEP index would select a field within a block.)
             for (unsigned i = 0; i < result_packs; ++i) {
-                Value * A = b.CreateLoad(bt, b.CreateGEP(bt, base, {ZERO, b.getInt32(i * 2)}));
-                Value * B = b.CreateLoad(bt, b.CreateGEP(bt, base, {ZERO, b.getInt32(i * 2 + 1)}));
+                Value * A = b.CreateBlockAlignedLoad(bt, b.CreateGEP(bt, base, b.getInt32(i * 2)));
+                Value * B = b.CreateBlockAlignedLoad(bt, b.CreateGEP(bt, base, b.getInt32(i * 2 + 1)));
                 Value * P = b.bitCast(b.hsimd_packh(packWidth, A, B));
                 if (LLVM_UNLIKELY(result_packs == 1)) {
                     value = P;
                     break;
                 }
-                b.CreateStore(P, b.CreateGEP(bt, value, {ZERO, b.getInt32(i)}));
+                b.CreateBlockAlignedStore(P, b.CreateGEP(bt, value, b.getInt32(i)));
             }
         } else if (const PackL * const p = dyn_cast<PackL>(stmt)) {   
             const auto sourceWidth = cast<FixedVectorType>(p->getValue()->getType())->getElementType()->getIntegerBitWidth();
@@ -931,16 +956,15 @@ void PabloCompiler::compileStatement(KernelBuilder & b, const Statement * const 
             if (LLVM_LIKELY(result_packs > 1)) {
                 value = b.CreateAllocaAtEntryPoint(ArrayType::get(bt, result_packs));
             }
-            Constant * const ZERO = b.getInt32(0);
             for (unsigned i = 0; i < result_packs; ++i) {
-                Value * A = b.CreateLoad(bt, b.CreateGEP(bt, base, {ZERO, b.getInt32(i * 2)}));
-                Value * B = b.CreateLoad(bt, b.CreateGEP(bt, base, {ZERO, b.getInt32(i * 2 + 1)}));
+                Value * A = b.CreateBlockAlignedLoad(bt, b.CreateGEP(bt, base, b.getInt32(i * 2)));
+                Value * B = b.CreateBlockAlignedLoad(bt, b.CreateGEP(bt, base, b.getInt32(i * 2 + 1)));
                 Value * P = b.bitCast(b.hsimd_packl(packWidth, A, B));
                 if (LLVM_UNLIKELY(result_packs == 1)) {
                     value = P;
                     break;
                 }
-                b.CreateStore(P, b.CreateGEP(b.getBitBlockType(), value, {ZERO, b.getInt32(i)}));
+                b.CreateBlockAlignedStore(P, b.CreateGEP(bt, value, b.getInt32(i)));
             }
         } else if (const DebugPrint * const d = dyn_cast<DebugPrint>(stmt)) {
           SmallVector<char, 64> tmp;
@@ -1128,7 +1152,8 @@ Value * PabloCompiler::compileExpression(KernelBuilder & b, const PabloAST * con
             const Operator * const op = cast<Operator>(expr);
             const PabloAST * lh = op->getLH();
             const PabloAST * rh = op->getRH();
-            if (isa<Var>(lh) || isa<Var>(rh)) {
+            if (isa<Var>(lh) || isa<Var>(rh)
+                || getBitBlocksPerStreamBlock(lh->getType()) > 1 || getBitBlocksPerStreamBlock(rh->getType()) > 1) {
                 if (getIntegerBitWidth(lh->getType()) != getIntegerBitWidth(rh->getType())) {
                     llvm::report_fatal_error("Integer types must be identical!");
                 }
@@ -1146,7 +1171,7 @@ Value * PabloCompiler::compileExpression(KernelBuilder & b, const PabloAST * con
                     lhvStreamIndex = b.getInt32(0);
 
                 } else {
-                    baseLhv = b.CreateBitCast(compileExpression(b, lh), vTy);
+                    baseLhv = compileExpression(b, lh, false);
                 }
 
                 Value * baseRhv = nullptr;
@@ -1157,8 +1182,16 @@ Value * PabloCompiler::compileExpression(KernelBuilder & b, const PabloAST * con
                 } else if (isa<Var>(rh)) {
                     rhvStreamIndex = b.getInt32(0);
                 } else {
-                    baseRhv = b.CreateBitCast(compileExpression(b, rh), vTy);
+                    baseRhv = compileExpression(b, rh, false);
                 }
+
+                // An operand that is not a stream of the kernel is a pointer to intWidth packs or one pack that repeats.
+                auto getPack = [&](Value * const base, llvm::Constant * const index) -> Value * {
+                    if (base->getType()->isPointerTy()) {
+                        return b.CreateBlockAlignedLoad(vTy, b.CreateGEP(vTy, base, index));
+                    }
+                    return b.CreateBitCast(base, vTy);
+                };
 
                 const TypeId typeId = op->getClassTypeId();
 
@@ -1170,7 +1203,7 @@ Value * PabloCompiler::compileExpression(KernelBuilder & b, const PabloAST * con
                         llvm::Constant * const index = b.getInt32(i);
                         Value * lhv = nullptr;
                         if (baseLhv) {
-                            lhv = baseLhv;
+                            lhv = getPack(baseLhv, index);
                         } else {
                             lhv = getPointerToVar(b, cast<Var>(lh), lhvStreamIndex, index);
                             lhv = b.CreateBlockAlignedLoad(vTy, lhv);
@@ -1179,7 +1212,7 @@ Value * PabloCompiler::compileExpression(KernelBuilder & b, const PabloAST * con
 
                         Value * rhv = nullptr;
                         if (baseRhv) {
-                            rhv = baseRhv;
+                            rhv = getPack(baseRhv, index);
                         } else {
                             rhv = getPointerToVar(b, cast<Var>(rh), rhvStreamIndex, index);
                             rhv = b.CreateBlockAlignedLoad(vTy, rhv);
@@ -1192,7 +1225,7 @@ Value * PabloCompiler::compileExpression(KernelBuilder & b, const PabloAST * con
                         } else { // if (typeId == TypeId::Subtract) {
                             result = b.CreateSub(lhv, rhv);
                         }
-                        b.CreateAlignedStore(result, b.CreateGEP(vTy, value, {b.getInt32(0), b.getInt32(i)}), getAlignment(result));
+                        b.CreateBlockAlignedStore(result, b.CreateGEP(vTy, value, index));
                     }
 
                 } else {
@@ -1205,7 +1238,7 @@ Value * PabloCompiler::compileExpression(KernelBuilder & b, const PabloAST * con
                         llvm::Constant * const index = b.getInt32(i);
                         Value * lhv = nullptr;
                         if (baseLhv) {
-                            lhv = baseLhv;
+                            lhv = getPack(baseLhv, index);
                         } else {
                             lhv = getPointerToVar(b, cast<Var>(lh), lhvStreamIndex, index);
                             lhv = b.CreateBlockAlignedLoad(vTy, lhv);
@@ -1214,7 +1247,7 @@ Value * PabloCompiler::compileExpression(KernelBuilder & b, const PabloAST * con
 
                         Value * rhv = nullptr;
                         if (baseRhv) {
-                            rhv = baseRhv;
+                            rhv = getPack(baseRhv, index);
                         } else {
                             rhv = getPointerToVar(b, cast<Var>(rh), rhvStreamIndex, index);
                             rhv = b.CreateBlockAlignedLoad(vTy, rhv);

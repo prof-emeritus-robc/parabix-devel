@@ -425,7 +425,8 @@ std::vector<unsigned> getColumnArgs(std::vector<std::string> & headers, bool any
 
 const char32_t TAB = U'\t';
 
-void InitializeCommandLineInterface(int argc, char *argv[], bool columnSelection, bool inputErrors) {
+void InitializeCommandLineInterface(int argc, char *argv[], bool columnSelection, bool inputErrors,
+                                    const codegen::OptionCategory * toolOptions) {
     codegen::SetFatalErrorReporting("Parabix csv error: ", InternalFailureCode);
     static CSVOptions opts;
     Registered = &opts;
@@ -437,11 +438,12 @@ void InitializeCommandLineInterface(int argc, char *argv[], bool columnSelection
     // code in every tool.)
     static toolio::RegisterInputOptions InputOptions;
     static toolio::RegisterOutputOptions OutputOptions;
+    // (A null toolOptions names no category.)
     if (inputErrors) {
         static kernel::RegisterInputCheckOptions InputCheckOptions;
-        codegen::ParseCommandLineOptions(argc, argv, {&CSV_Options, &toolio::InputOutputOptions, &codegen::InputErrorOptions, &codegen::JIT_InfoOptions, &codegen::InstrumentationOptions});
+        codegen::ParseCommandLineOptions(argc, argv, {toolOptions, &CSV_Options, &toolio::InputOutputOptions, &codegen::InputErrorOptions, &codegen::JIT_InfoOptions, &codegen::InstrumentationOptions});
     } else {
-        codegen::ParseCommandLineOptions(argc, argv, {&CSV_Options, &toolio::InputOutputOptions, &codegen::JIT_InfoOptions, &codegen::InstrumentationOptions});
+        codegen::ParseCommandLineOptions(argc, argv, {toolOptions, &CSV_Options, &toolio::InputOutputOptions, &codegen::JIT_InfoOptions, &codegen::InstrumentationOptions});
     }
 
     // Set the delimiter and quote characters.

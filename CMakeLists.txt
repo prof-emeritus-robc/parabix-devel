@@ -24,6 +24,11 @@ endif()
 
 project(parabix VERSION 0.9.0)
 enable_testing()
+# The tiers of the tests: read by ctest, before the tests
+configure_file(cmake/test-tiers/CTestTiers.cmake.in ${CMAKE_CURRENT_BINARY_DIR}/CTestTiers.cmake @ONLY)
+set_property(DIRECTORY APPEND PROPERTY TEST_INCLUDE_FILES ${CMAKE_CURRENT_BINARY_DIR}/CTestTiers.cmake)
+# and after its summary, what the core tier leaves out
+configure_file(cmake/test-tiers/CTestCustom.cmake.in ${CMAKE_CURRENT_BINARY_DIR}/CTestCustom.cmake @ONLY)
 
 ###   Build Options   ###
 
@@ -34,6 +39,13 @@ option(LLVM_PATH "LLVM root directory")
 option(GENERATE_TOOLS "Controls whether or not it generate tools" ON)
 option(USE_LIBBACKTRACE "Allows framework to provide more detailed backtraces in JIT compiled code. Library available from github.com/ianlancetaylor/libbacktrace" OFF)
 option(PARABIX_BUILD_TESTS "Build the kernel tests (tests/) and unit tests (QA/unit-tests)" ON)
+
+option(PARABIX_COVERAGE "Instrument the build for source-based code coverage (Clang; ARTIFACT_MODE=Single); see doc/coverage.md" OFF)
+
+# One library, so that llvm-cov has two images to read for each tool
+if(PARABIX_COVERAGE)
+    set(ARTIFACT_MODE "Single" CACHE STRING "Build framework into a single artifact (Single) or multiple artifacts (Multiple)")
+endif()
 
 # Build Artifact Configuration
 set(ARTIFACT_MODE "Multiple" CACHE STRING "Build framework into a single artifact (Single) or multiple artifacts (Multiple)")
@@ -334,6 +346,20 @@ if (USE_ADDRESS_SANITIZER)
     set(CMAKE_CXX_FLAGS "${CMAKE_CXX_FLAGS} -DHAS_ADDRESS_SANITIZER -fsanitize=address,undefined")
     #link_libraries(-fsanitize=address -shared-libasan)
     #endif()
+endif()
+
+# Source-based coverage: each program writes the counts of its branches to
+# $LLVM_PROFILE_FILE on exit (doc/coverage.md).  Not in CMAKE_CXX_FLAGS, which are
+# part of the source hashes: the code of the kernels generated is the same.
+if (PARABIX_COVERAGE)
+    if (NOT CMAKE_CXX_COMPILER_ID MATCHES "Clang")
+        message(FATAL_ERROR "PARABIX_COVERAGE needs Clang (CC=clang-18 CXX=clang++-18), not ${CMAKE_CXX_COMPILER_ID}")
+    endif()
+    if (NOT ARTIFACT_MODE STREQUAL "Single")
+        message(FATAL_ERROR "PARABIX_COVERAGE needs ARTIFACT_MODE=Single")
+    endif()
+    add_compile_options(-fprofile-instr-generate -fcoverage-mapping)
+    add_link_options(-fprofile-instr-generate)
 endif()
 
 ###   Functions   ###
@@ -806,6 +832,11 @@ add_test(
   COMMAND python3 abc_test.py ${BIN_DIR}/icgrep)
 
 add_test(
+  NAME nested_repetitions_test
+  WORKING_DIRECTORY ${QA_DIR}
+  COMMAND python3 nested_repetitions_test.py ${BIN_DIR}/icgrep)
+
+add_test(
   NAME replace_test
   WORKING_DIRECTORY ${QA_DIR}
   COMMAND python3 replace_test.py ${BIN_DIR}/icgrep)
@@ -857,6 +888,16 @@ add_test(
   NAME ldml_trules_test
   COMMAND ${BIN_DIR}/ldml_trules --self-test)
 
+#  ldml_trules --name-fallback: ru-Latn found as Cyrl-Latn by fallback, and not
+#  without it (exit status 1: an unknown transform).
+add_test(
+  NAME ldml_trules_name_fallback_test
+  COMMAND ${BIN_DIR}/ldml_trules --nfd-status ru-Latn)
+add_test(
+  NAME ldml_trules_name_fallback_off_test
+  COMMAND ${BIN_DIR}/ldml_trules --nfd-status --name-fallback=off ru-Latn)
+set_tests_properties(ldml_trules_name_fallback_off_test PROPERTIES WILL_FAIL TRUE)
+
 add_test(
   NAME abnf_re_test
   COMMAND ${BIN_DIR}/abnf_re --self-test)
@@ -876,6 +917,11 @@ set_tests_properties(abnf_re_rule_grammar_test PROPERTIES WILL_FAIL TRUE)
 add_test(
   NAME abnf_xml_extract_test
   COMMAND python3 -I ${PROJECT_SOURCE_DIR}/scripts/ABNF/test_abnf_xml.py --abnf-re ${BIN_DIR}/abnf_re)
+
+add_test(
+  NAME start_of_text_asserts_test
+  WORKING_DIRECTORY ${QA_DIR}
+  COMMAND python3 start_of_text_asserts_test.py ${BIN_DIR})
 
 add_test(
   NAME xlit_engine_test
@@ -1153,6 +1199,11 @@ add_test(
   COMMAND python3 xlit_lines_regions_test.py ${BIN_DIR}/xlit)
 
 add_test(
+  NAME xlit_filter_captures_test
+  WORKING_DIRECTORY ${QA_DIR}
+  COMMAND python3 xlit_filter_captures_test.py ${BIN_DIR}/xlit)
+
+add_test(
   NAME xlit_partition_final_stride_test
   WORKING_DIRECTORY ${QA_DIR}
   COMMAND python3 xlit_partition_final_stride_test.py ${BIN_DIR}/xlit)
@@ -1186,6 +1237,11 @@ add_test(
   NAME xlit_split_components_test
   WORKING_DIRECTORY ${QA_DIR}
   COMMAND python3 xlit_split_components_test.py ${BIN_DIR}/xlit)
+
+add_test(
+  NAME xlit_name_fallback_test
+  WORKING_DIRECTORY ${QA_DIR}
+  COMMAND python3 xlit_name_fallback_test.py ${BIN_DIR}/xlit)
 
 add_test(
   NAME xlit_class_layer_test
@@ -1252,6 +1308,23 @@ add_test(
   NAME tool_io_test
   WORKING_DIRECTORY ${QA_DIR}
   COMMAND python3 tool_io_test.py "${BIN_DIR}")
+
+
+# The smallest cases of the tests added since July 2026: one for each fixed bug,
+# or a few of a test's own cases (QA/minimal/README.md)
+add_test(
+  NAME minimal_test
+  WORKING_DIRECTORY ${QA_DIR}/minimal
+  COMMAND python3 minimal_test.py --changed "${PROJECT_BINARY_DIR}")
+# First, and alone: it runs several cases at a time, of which those that compile much (xlit, nfc)
+# reached their limit of time when other tests ran beside them.
+set_tests_properties(minimal_test PROPERTIES COST 10000 RUN_SERIAL ON)
+
+add_custom_target (minimal_test
+  WORKING_DIRECTORY ${QA_DIR}/minimal
+  COMMAND python3 minimal_test.py "${PROJECT_BINARY_DIR}"
+  COMMAND ${PROJECT_BINARY_DIR}/tests/bin/minimal_kernels -VerifyIR
+  COMMAND ${PROJECT_BINARY_DIR}/tests/bin/minimal_unicode_set)
 
 
 SET_PROPERTY(TEST proptest PROPERTY TIMEOUT 1500)
@@ -1379,4 +1452,3 @@ foreach(TEST_AND_TOOL
         add_dependencies(${TEST_TARGET} ${TOOL_TARGET})
     endif()
 endforeach()
-

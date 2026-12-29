@@ -8,7 +8,7 @@
 #include <kernel/basis/p2s_kernel.h>
 #include <kernel/basis/s2p_kernel.h>
 #include <kernel/bitwise/bixnum_kernel.h>
-#include <kernel/streamutils/deletion.h>
+#include <kernel/streamutils/filterbymask.h>
 #include <kernel/unicode/charclasses.h>
 #include <kernel/unicode/utf8_decoder.h>
 #include <kernel/unicode/utf8_support.h>
@@ -79,11 +79,12 @@ StreamSet * DecompositionModes(PipelineBuilder & P, NFD_PipelineBuilder & builde
         StreamSet * const U21_u8indexed = P.CreateStreamSet(21, 1);
         P.CreateKernelCall<UTF8_Decoder>(Basis, U21_u8indexed);
         StreamSet * const U21 = P.CreateStreamSet(21, 1);
-        FilterByMask(P, u8index, U21_u8indexed, U21);
         StreamSet * Mask21 = nullptr;
         if (Mask) {
             Mask21 = P.CreateStreamSet(1, 1);
-            FilterByMask(P, u8index, Mask, Mask21);
+            FilterByMask(P, u8index, {U21_u8indexed, Mask}, {U21, Mask21});
+        } else {
+            FilterByMask(P, u8index, U21_u8indexed, U21);
         }
         StreamSet * Result = builder.NFD_U21(form, U21, Mask21, OutputMask, options.Focus);
         if (OutputMask) {

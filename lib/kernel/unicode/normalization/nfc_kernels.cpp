@@ -29,8 +29,8 @@
 #include <re/cc/cc_compiler_target.h>
 #include <kernel/unicode/charclasses.h>
 #include <kernel/unicode/UCD_property_kernel.h>
-#include <kernel/streamutils/deletion.h>
-#include <kernel/streamutils/pdep_kernel.h>
+#include <kernel/streamutils/filterbymask.h>
+#include <kernel/streamutils/spreadbymask.h>
 #include <kernel/streamutils/sorting.h>
 #include <kernel/bitwise/bixlogic.h>
 #include <kernel/bitwise/bixnum_kernel.h>
@@ -132,10 +132,15 @@ std::map<unsigned, std::vector<codepoint_t>> byPrefix(const Iterable & cps) {
     return m;
 }
 
-PabloAST * pfxTest(BixNumCompiler & bnc, PabloBuilder & pb, const std::vector<PabloAST *> & Basis, unsigned pfx) {
-    if (pfx == 0) return pb.createNot(Basis[7]);
-    if (pfx <= 0xDF) return pb.createAnd(bnc.UGE(Basis, pfx), bnc.ULE(Basis, pfx | 3));
-    return bnc.EQ(Basis, pfx);
+//  The test of a scope for the characters given (of one prefix code): exactly
+//  their first bytes, compiled as UTF_Compiler compiles its initial test, so that
+//  the simplifier identifies the two, and removes the If of the classes compiled
+//  within the scope.
+PabloAST * pfxTest(PabloBuilder & pb, const std::vector<PabloAST *> & Basis, const std::vector<codepoint_t> & cps) {
+    if (NFC_Tables::prefixCode(cps.front()) == 0) return pb.createNot(Basis[7]);
+    re::CC * firstBytes = re::makeCC(&cc::Byte);
+    for (codepoint_t cp : cps) firstBytes = re::makeCC(firstBytes, re::makeByte(u8_code_unit(cp, 1)));
+    return cc::Parabix_CC_Compiler_Builder(Basis).compileCC(firstBytes, pb);
 }
 
 //  Classes compiled together in a scope (as Uset_Builder's scope compilations):
@@ -321,7 +326,6 @@ public:
 protected:
     void generatePabloMethod() override {
         PabloBuilder pb(getEntryScope());
-        BixNumCompiler bnc(pb);
         PabloAST * const zeroes = pb.createZeroes();
         const std::vector<PabloAST *> Basis = getInputStreamSet("Basis");
         Var * const basisVar = getInputStreamVar("Basis");
@@ -336,7 +340,7 @@ protected:
             std::map<codepoint_t, std::u32string> sub;
             for (codepoint_t cp : r.second) sub[cp] = mMap.at(cp);
             auto b = pb.createScope();
-            pb.createIf(pfxTest(bnc, pb, Basis, pfx), b);
+            pb.createIf(pfxTest(pb, Basis, r.second), b);
             ScopeClasses classes;
             BitXfrms bits;
             bits.add(classes, sub);
@@ -472,7 +476,7 @@ protected:
             const unsigned pfx = r.first;
             const std::vector<codepoint_t> & cp1_list = r.second;
             auto b = pb.createScope();
-            pb.createIf(pfxTest(bnc, pb, Basis, pfx), b);
+            pb.createIf(pfxTest(pb, Basis, cp1_list), b);
             std::vector<PabloAST *> xfrm(8, zeroes);
             PabloAST * del = zeroes;
             //  The seconds, looking ahead past a first character of the prefix's length.
@@ -571,6 +575,13 @@ std::map<unsigned, std::map<codepoint_t, std::vector<codepoint_t>>> passData(uns
     return data;
 }
 
+//  The starters of the marks of a prefix code (see passData).
+std::vector<codepoint_t> startersOf(const std::map<codepoint_t, std::vector<codepoint_t>> & marks) {
+    std::set<codepoint_t> starters;
+    for (const auto & m : marks) starters.insert(m.second.begin(), m.second.end());
+    return std::vector<codepoint_t>(starters.begin(), starters.end());
+}
+
 unsigned markCode(unsigned pass, unsigned pfx, codepoint_t mark) {
     const auto & codes = tables().conditional_mark_codes;
     const auto p = codes.find(pass);
@@ -598,7 +609,6 @@ protected:
     void generatePabloMethod() override {
         auto * cccObj = cast<UCD::EnumeratedPropertyObject>(UCD::getPropertyObject(UCD::ccc));
         PabloBuilder pb(getEntryScope());
-        BixNumCompiler bnc(pb);
         PabloAST * const zeroes = pb.createZeroes();
         const std::vector<PabloAST *> Basis = getInputStreamSet("Basis");
         Var * const basisVar = getInputStreamVar("Basis");
@@ -610,7 +620,7 @@ protected:
         for (const auto & d : passData(mPass)) {
             const unsigned pfx = d.first;
             auto b = pb.createScope();
-            pb.createIf(pfxTest(bnc, pb, Basis, pfx), b);
+            pb.createIf(pfxTest(pb, Basis, startersOf(d.second)), b);
             ScopeClasses classes;
             std::map<codepoint_t, std::array<unsigned, 3>> idx;      // starters, mark, ccc of the mark
             for (const auto & m : d.second) {
@@ -700,7 +710,7 @@ protected:
         for (const auto & d : passData(mPass)) {
             const unsigned pfx = d.first;
             auto b = pb.createScope();
-            pb.createIf(pb.createAnd(pfxTest(bnc, pb, Basis, pfx), markFoundForStarter), b);
+            pb.createIf(pb.createAnd(pfxTest(pb, Basis, startersOf(d.second)), markFoundForStarter), b);
             BixNumCompiler b_bnc(b);
             ScopeClasses classes;
             std::map<codepoint_t, BitXfrms> bits;
@@ -1421,11 +1431,12 @@ static StreamSet * U21_Transform(PipelineBuilder & P, StreamSet * U21, StreamSet
         return Translated;
     }
     StreamSet * const Compressed = P.CreateStreamSet(21, 1);
-    FilterByMask(P, Valid, Translated, Compressed);
     StreamSet * CompressedMask = nullptr;
     if (WorkingMask && (OutputMask || !decomposed)) {
         CompressedMask = OutputMask ? OutputMask : P.CreateStreamSet(1);
-        FilterByMask(P, Valid, WorkingMask, CompressedMask);
+        FilterByMask(P, Valid, {Translated, WorkingMask}, {Compressed, CompressedMask});
+    } else {
+        FilterByMask(P, Valid, Translated, Compressed);
     }
     //  (From an NFD input, composition leaves the marks that remain in canonical order.)
     if (decomposed) return Compressed;
@@ -1467,11 +1478,12 @@ static StreamSet * U21_Composition(PipelineBuilder & P, StreamSet * U21, StreamS
     P.CreateKernelCall<U21Focus>(Candidates, Work);
     SHOW_STREAM(Work);
     StreamSet * const Focused = P.CreateStreamSet(21, 1);
-    FilterByMask(P, Work, U21, Focused);
     StreamSet * FocusedMask = nullptr;
     if (Mask) {
         FocusedMask = P.CreateStreamSet(1);
-        FilterByMask(P, Work, Mask, FocusedMask);
+        FilterByMask(P, Work, {U21, Mask}, {Focused, FocusedMask});
+    } else {
+        FilterByMask(P, Work, U21, Focused);
     }
     StreamSet * const TransformedMask = OutputMask ? P.CreateStreamSet(1) : nullptr;
     StreamSet * const Transformed = U21_Transform(P, Focused, FocusedMask, TransformedMask, Valid, mode, contiguous);
@@ -1497,14 +1509,15 @@ static StreamSet * U21_Composition(PipelineBuilder & P, StreamSet * U21, StreamS
     StreamSet * const NotWork = P.CreateStreamSet(1);
     P.CreateKernelCall<bixnum::EQ_immediate>(Work, 0, NotWork);
     StreamSet * const Unmodified = P.CreateStreamSet(21, 1);
-    FilterByMask(P, NotWork, U21, Unmodified);
-    StreamSet * const Output = P.CreateStreamSet(21, 1);
-    MergeByMask(P, Placement, Transformed, Unmodified, Output);
     if (OutputMask) {
         StreamSet * const UnmodifiedMask = P.CreateStreamSet(1);
-        FilterByMask(P, NotWork, Mask, UnmodifiedMask);
+        FilterByMask(P, NotWork, {U21, Mask}, {Unmodified, UnmodifiedMask});
         MergeByMask(P, Placement, TransformedMask, UnmodifiedMask, OutputMask);
+    } else {
+        FilterByMask(P, NotWork, U21, Unmodified);
     }
+    StreamSet * const Output = P.CreateStreamSet(21, 1);
+    MergeByMask(P, Placement, Transformed, Unmodified, Output);
     return Output;
 }
 
@@ -1674,11 +1687,12 @@ void FCC_U8Transform(PipelineBuilder & P, NFD_PipelineBuilder & builder, StreamS
     StreamSet * const initial = P.CreateStreamSet(1, 1);
     P.CreateKernelCall<UTF8_InitialMask>(WorkBasis, initial);
     StreamSet * const U21 = P.CreateStreamSet(21, 1);
-    FilterByMask(P, initial, U21_u8, U21);
     StreamSet * Mask21 = nullptr;
     if (WorkMask) {
         Mask21 = P.CreateStreamSet(1, 1);
-        FilterByMask(P, initial, WorkMask, Mask21);
+        FilterByMask(P, initial, {U21_u8, WorkMask}, {U21, Mask21});
+    } else {
+        FilterByMask(P, initial, U21_u8, U21);
     }
     StreamSet * const DecomposedMask = Mask21 ? P.CreateStreamSet(1, 1) : nullptr;
     StreamSet * const NFD = builder.NFD_U21(UCD::DecompositionOptions::NFD, U21, Mask21, DecomposedMask, false);
@@ -1700,8 +1714,11 @@ void FCC_U8Transform(PipelineBuilder & P, NFD_PipelineBuilder & builder, StreamS
     StreamSet * const SlotBytes = P.CreateStreamSet(8, 1);
     StreamSet * const MaskBytes = SlotMask ? P.CreateStreamSet(1, 1) : nullptr;
     P.CreateKernelCall<FCC_SlotUTF8>(SlotU21, SlotValid, SlotMask, SlotBytes, ValidBytes, MaskBytes);
-    FilterByMask(P, ValidBytes, SlotBytes, Transformed);
-    if (OutputMask) FilterByMask(P, ValidBytes, MaskBytes, OutputMask);
+    if (OutputMask) {
+        FilterByMask(P, ValidBytes, {SlotBytes, MaskBytes}, {Transformed, OutputMask});
+    } else {
+        FilterByMask(P, ValidBytes, SlotBytes, Transformed);
+    }
 }
 
 //  The placement of the transformed work: the source expanded by the room of the

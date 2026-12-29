@@ -2,9 +2,7 @@
 
 [![CI](https://github.com/prof-emeritus-robc/parabix-devel/actions/workflows/ci.yml/badge.svg)](https://github.com/prof-emeritus-robc/parabix-devel/actions/workflows/ci.yml)
 [![License: OSL-3.0](https://img.shields.io/badge/license-OSL--3.0-blue.svg)](LICENSE)
-<!-- Enable when the first GitHub release is published:
 [![Release](https://img.shields.io/github/v/release/prof-emeritus-robc/parabix-devel)](https://github.com/prof-emeritus-robc/parabix-devel/releases/latest)
--->
 
 Parabix is a framework for high-performance streaming text processing.  It transposes
 text into *parallel bit streams*, one bit per input character, processes them with SIMD
@@ -75,8 +73,8 @@ cmake -DCMAKE_BUILD_TYPE=Release -DARTIFACT_MODE=Single -DPARABIX_BUILD_TESTS=OF
 ```
 
 `make install-<tool>` builds only what that tool needs: from a clean tree, `xlit` takes
-about 3 minutes on an 8-core Apple M3 (172 s for `make -j8 xlit`).  `make -j8
-install-tools` builds and installs all the tools.  The first run of a tool compiles its
+about 3 minutes on an 8-core Apple M3 (172 s for `make -j8 xlit`, 2026-12-09).  `make -j8
+install-tools` builds and installs the default set of tools ([doc/install.md](doc/install.md) lists the sets).  The first run of a tool compiles its
 kernels, which takes some seconds; they are cached for later runs.
 
 [doc/install.md](doc/install.md) covers installing for all users, the system-wide object
@@ -92,7 +90,8 @@ are built (in `build/bin`); it is not meant to be installed:
 mkdir build && cd build
 cmake -DCMAKE_BUILD_TYPE=Release -DLLVM_PATH=<LLVM> ..
 make -j8              # or make -j8 <tool>
-make check            # builds everything and runs the test suite (needs Python 3)
+make check            # builds everything and runs the core tests affected by what changed
+                      # since they passed (needs Python 3; doc/coverage.md has the other levels)
 ```
 
 `-DPARABIX_BUILD_TESTS=OFF` leaves out the kernel and unit test programs.  Linux, the

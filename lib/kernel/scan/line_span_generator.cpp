@@ -87,7 +87,7 @@ void LineSpanFilterKernel::generateMultiBlockLogic(KernelBuilder & b, Value * co
     PHINode * const lineNumberIndex = b.CreatePHI(i64, 3);
     lineNumberIndex->addIncoming(ic_LineNumbersProcessedCount, block_Entry);
     Value * const lineNumVal = b.CreateLoad(i64, b.getRawInputPointer("lineNumbers", lineNumberIndex));
-    if (codegen::DebugOptionIsSet(codegen::EnableAsserts)) {
+    if (codegen::AssertionIsEnabled(codegen::KernelAsserts)) {
         b.CreateAssert(b.CreateICmpUGE(lineNumVal, spanIndex), "spans have overtaken line numbers");
     }
     b.CreateCondBr(b.CreateICmpEQ(lineNumVal, spanIndex), block_UseSpan, block_SkipSpan);

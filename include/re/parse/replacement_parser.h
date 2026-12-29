@@ -35,7 +35,8 @@ class RE;
 // re::WholeMatchName).
 //
 // Returns nullptr, with a message in error, if the replacement is malformed
-// or refers to a capture that the search pattern does not have.
+// or refers to a capture that the search pattern does not have, or has within
+// a lookaround (a scope of its own, doc/pxre.md §4).
 //
 RE * parseReplacement(const std::string & replacement, RE * search, std::string & error);
 

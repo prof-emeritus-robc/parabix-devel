@@ -555,7 +555,7 @@ void ScanBatchKernel::generateMultiBlockLogic(KernelBuilder & b, Value * const n
     Value * const startPtr = b.getRawInputPointer("InputStream", matchStart);
     Value * const endPtr = b.getRawInputPointer("InputStream", matchEndPos);
 
-//    if (LLVM_UNLIKELY(codegen::DebugOptionIsSet(codegen::EnableAsserts))) {
+//    if (LLVM_UNLIKELY(codegen::AssertionIsEnabled(codegen::KernelAsserts))) {
 //        Value * const A = b.CreateSub(matchEndPos, matchStart);
 //        Value * const B = b.CreatePtrDiff(endPtr, startPtr);
 //        b.CreateAssert(b.CreateICmpEQ(A, B), "InputStream is not contiguous");
@@ -601,7 +601,7 @@ void ScanBatchKernel::generateMultiBlockLogic(KernelBuilder & b, Value * const n
 
     b.SetInsertPoint(nextInBatch2);
     batchFileNum = b.getScalarField("batchFileNum");
-    // pendingLimit = b.getScalarField("pendingFileLimit");
+    pendingLimit = b.getScalarField("pendingFileLimit");
     if (mLineNumbering) {
         Value * strideOffsetPos = b.CreateSub(pendingLimit, stridePos);
         Value * offsetIdx = b.CreateUDiv(strideOffsetPos, sw.WIDTH);

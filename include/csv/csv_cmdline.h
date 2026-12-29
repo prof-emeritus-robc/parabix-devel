@@ -52,8 +52,10 @@ std::vector<unsigned> getColumnArgs(std::vector<std::string> & headers, bool any
 // not select columns rejects them; and the input-errors options
 // (--input-errors, --report-input-errors, --check-input: see
 // kernel::RegisterInputCheckOptions) shown only if inputErrors, for a tool
-// that makes its input well-formed.
-void InitializeCommandLineInterface(int argc, char *argv[], bool columnSelection = true, bool inputErrors = false);
+// that makes its input well-formed.  The category of the tool's own user
+// options, if any, is given by toolOptions.
+void InitializeCommandLineInterface(int argc, char *argv[], bool columnSelection = true, bool inputErrors = false,
+                                    const codegen::OptionCategory * toolOptions = nullptr);
 
 
 //

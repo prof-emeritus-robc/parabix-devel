@@ -117,6 +117,11 @@ Searches are by field contents: enclosing quote characters, the spaces outside
 them and internal quote escapes are ignored. For example, `--regex='"hi"'` matches the field
 `"says ""hi"""`, whose contents are `says "hi"`.
 
+Each selected field of each row is searched on its own: a match never crosses
+from one field to another, and `^` and `$` match at the start and end of the
+field. A quoted field can hold line breaks, which are characters like any other:
+in the field `"ab⏎cd"`, `b.c` and `b\nc` match, and `^cd` does not.
+
 The regular expressions are those of PXRE, the syntax of the Parabix regular
 expression engine: many features of PCRE, those of
 [Unicode Technical Standard #18](https://www.unicode.org/reports/tr18/), and
@@ -146,6 +151,23 @@ gives
 [
 {"Name":"Ann","City":"Burnaby","Notes":"says \"hi\""}]
 ```
+
+Field names are limited to 15 characters, or as given by the option
+
+```
+  --field-name-max-length=<uint>  - Maximum length in characters of JSON field names
+```
+
+The length is counted in Unicode characters, before any JSON escapes. A longer
+name is truncated. The names of an object are always distinct: a name equal to
+another field's is followed by the first of the numbers 1, 2, 3, ... that makes
+it distinct, which replaces the final character or characters of the name if
+there is no room for it within the limit. This applies to names repeated in the
+header line as well as to truncated names. A name within the limit is otherwise
+kept as it is. For example, with `--field-name-max-length=6` the header line
+`Region East,Region West,City,City` gives the field names `Region`, `Regio1`,
+`City` and `City1`. It is an error if the length is 0, or too small
+for the names to be distinct.
 
 ## Speed
 

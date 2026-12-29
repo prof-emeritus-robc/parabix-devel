@@ -27,7 +27,7 @@ endfunction(parabix_add_kernel_test)
 ###   Test Targets   ###
 parabix_add_kernel_test(meta_tests kernel.streamutils)
 parabix_add_kernel_test(test_scan kernel.basis kernel.scan kernel.unicode kernel.util)
-parabix_add_kernel_test(test_data_rearrangement kernel.scan)
+parabix_add_kernel_test(test_data_rearrangement kernel.scan kernel.basis kernel.unicode)
 parabix_add_kernel_test(test_region_rearrangement kernel.scan)
 parabix_add_kernel_test(test_span_replace kernel.scan kernel.basis)
 # (Run with -VerifyIR: the bug it covers gave invalid IR, which crashed only sometimes.)
@@ -58,6 +58,8 @@ parabix_add_executable(NAME test_host_cpus SRC test_host_cpus.cpp DEPS toolchain
 add_test(NAME test_host_cpus WORKING_DIRECTORY ${TEST_BIN_DIR} COMMAND ./test_host_cpus)
 # A family call whose output is unread (its kernel is removed from the pipeline).
 parabix_add_kernel_test(unread_family_call kernel.streamutils)
+# A zero-extended input at a popcount rate that runs out before the 1 bits of its mask.
+parabix_add_kernel_test(test_zero_extended_popcount kernel.streamutils)
 
 # ProvisionalLookAheadStride: compare provisional and normal processing of a lookahead chain with a reference
 parabix_add_executable(NAME provisional_lookahead SRC provisional_lookahead.cpp
@@ -73,12 +75,26 @@ add_test(NAME nested_pipeline_outputs_test
     WORKING_DIRECTORY ${CMAKE_CURRENT_SOURCE_DIR}
     COMMAND python3 ${CMAKE_CURRENT_SOURCE_DIR}/nested_pipeline_outputs_test.py ${TEST_BIN_DIR}/nested_pipeline_outputs)
 
+# The cases of --asserts: each reports the fault it is for
+parabix_add_executable(NAME assertion_cases SRC assertion_cases.cpp
+                       DEPS kernel.io kernel.pipeline toolchain)
+add_test(NAME assertion_cases_test
+    WORKING_DIRECTORY ${CMAKE_CURRENT_SOURCE_DIR}
+    COMMAND python3 ${CMAKE_CURRENT_SOURCE_DIR}/assertion_cases_test.py ${TEST_BIN_DIR}/assertion_cases)
+
 # LocalCarries: compare rebuilt and stored carries of an advance chain with a reference
 parabix_add_executable(NAME local_carries SRC local_carries.cpp
                        DEPS pablo.compiler kernel.basis kernel.io kernel.pipeline toolchain)
 add_test(NAME local_carries_test
     WORKING_DIRECTORY ${CMAKE_CURRENT_SOURCE_DIR}
     COMMAND python3 ${CMAKE_CURRENT_SOURCE_DIR}/local_carries_test.py ${TEST_BIN_DIR}/local_carries)
+
+# Expressions of a Var written before and after an assignment to it, checked with a reference
+parabix_add_executable(NAME pablo_var_reuse SRC pablo_var_reuse.cpp
+                       DEPS pablo.compiler kernel.basis kernel.io kernel.pipeline toolchain)
+add_test(NAME pablo_var_reuse_test
+    WORKING_DIRECTORY ${CMAKE_CURRENT_SOURCE_DIR}
+    COMMAND python3 ${CMAKE_CURRENT_SOURCE_DIR}/pablo_var_reuse_test.py ${TEST_BIN_DIR}/pablo_var_reuse)
 
 # A finite-state scan (BlockPrefixMaps, BlockEntryScan) checked with a reference
 parabix_add_executable(NAME state_scan SRC state_scan.cpp
@@ -94,12 +110,33 @@ add_test(NAME unwritten_wide_output_test
     WORKING_DIRECTORY ${CMAKE_CURRENT_SOURCE_DIR}
     COMMAND python3 ${CMAKE_CURRENT_SOURCE_DIR}/unwritten_wide_output_test.py ${TEST_BIN_DIR}/unwritten_wide_output)
 
+# S2P_PabloKernel (PackL and PackH of Pablo) over code units of 8 to 64 bits, checked with a reference
+parabix_add_executable(NAME s2p_pablo SRC s2p_pablo.cpp
+                       DEPS pablo.compiler kernel.basis kernel.io kernel.pipeline kernel.streamutils toolchain)
+add_test(NAME s2p_pablo_test
+    WORKING_DIRECTORY ${CMAKE_CURRENT_SOURCE_DIR}
+    COMMAND python3 ${CMAKE_CURRENT_SOURCE_DIR}/s2p_pablo_test.py ${TEST_BIN_DIR}/s2p_pablo)
+
+# Pablo operations on streams of 8 to 64 bit items, checked with a reference
+parabix_add_executable(NAME pablo_wide_ops SRC pablo_wide_ops.cpp
+                       DEPS pablo.compiler kernel.basis kernel.io kernel.pipeline toolchain)
+add_test(NAME pablo_wide_ops_test
+    WORKING_DIRECTORY ${CMAKE_CURRENT_SOURCE_DIR}
+    COMMAND python3 ${CMAKE_CURRENT_SOURCE_DIR}/pablo_wide_ops_test.py ${TEST_BIN_DIR}/pablo_wide_ops)
+
 # A kernel reading from a partition that advances in larger steps than its own, checked with a reference
 parabix_add_executable(NAME partition_lag SRC partition_lag.cpp
                        DEPS grep pablo.compiler kernel.basis kernel.io kernel.pipeline kernel.streamutils toolchain)
 add_test(NAME partition_lag_test
     WORKING_DIRECTORY ${CMAKE_CURRENT_SOURCE_DIR}
     COMMAND python3 ${CMAKE_CURRENT_SOURCE_DIR}/partition_lag_test.py ${TEST_BIN_DIR}/partition_lag)
+
+# Nested repetitions combined and in star normal form, compared by their languages
+parabix_add_executable(NAME re_star_normal SRC re_star_normal.cpp
+                       DEPS re.parse re.printer re.transforms re.adt toolchain)
+add_test(NAME re_star_normal_test
+    WORKING_DIRECTORY ${TEST_BIN_DIR}
+    COMMAND ./re_star_normal)
 
 # The preconditions of the regular expression engine and the passes of its goals (no pipeline compiled)
 parabix_add_executable(NAME re_preconditions SRC re_preconditions.cpp
@@ -125,7 +162,7 @@ add_test(NAME re_replacement_test
 # UnicodeSet insertions and set operations against a bit-vector reference (no pipeline compiled)
 parabix_add_executable(NAME unicode_set SRC unicode_set.cpp
                        DEPS unicode.core)
-add_test(NAME unicode_set_test
+add_test(NAME unicode_set_operations_test
     WORKING_DIRECTORY ${TEST_BIN_DIR}
     COMMAND ./unicode_set)
 
@@ -188,6 +225,8 @@ parabix_add_executable(NAME filter_spread_merge SRC filter_spread_merge.cpp
 add_test(NAME filter_spread_merge_test
     WORKING_DIRECTORY ${CMAKE_CURRENT_SOURCE_DIR}
     COMMAND python3 ${CMAKE_CURRENT_SOURCE_DIR}/filter_spread_merge_test.py ${TEST_BIN_DIR}/filter_spread_merge)
+# (It runs its cases four at a time.)
+set_tests_properties(filter_spread_merge_test PROPERTIES PROCESSORS 4)
 
 # Character classes on UTF-8 bytes (kernel::CharClassesKernel), checked with Python
 # StringSet kernels: the longest matches of sets with strings, compared with a reference
@@ -216,6 +255,12 @@ parabix_add_executable(NAME toolio_cat SRC toolio_cat.cpp DEPS kernel.io)
 add_test(NAME toolio_test
     WORKING_DIRECTORY ${PROJECT_SOURCE_DIR}/QA
     COMMAND python3 toolio_test.py ${TEST_BIN_DIR}/toolio_cat)
+
+# Minimal cases of fixed bugs (QA/minimal/README.md)
+parabix_add_executable(NAME minimal_kernels SRC minimal_kernels.cpp DEPS testing kernel.io kernel.streamutils kernel.bitwise pablo.compiler)
+add_test(NAME minimal_kernels WORKING_DIRECTORY ${TEST_BIN_DIR} COMMAND ./minimal_kernels -VerifyIR)
+parabix_add_executable(NAME minimal_unicode_set SRC minimal_unicode_set.cpp DEPS unicode.core)
+add_test(NAME minimal_unicode_set WORKING_DIRECTORY ${TEST_BIN_DIR} COMMAND ./minimal_unicode_set)
 
 # `make kernel-tests` to run all kernel tests
 add_custom_target(kernel-tests

@@ -1,0 +1,3 @@
+# Generated from cmake/test-tiers/CTestTiers.cmake.in; read by ctest.
+set(PARABIX_BUILD_DIR "@PROJECT_BINARY_DIR@")
+include("@PROJECT_SOURCE_DIR@/cmake/test-tiers/test-tiers.cmake")

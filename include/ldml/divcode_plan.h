@@ -97,6 +97,10 @@ struct DivContextItem {
     // holds at the positions outside the filter's mask only (none without a
     // mask).
     bool outside = false;
+    // The set does not hold at the end of a run of a global filter (see
+    // marksFilterRunInside): nor does the item at the positions outside the
+    // filter's mask.
+    bool inside = false;
     // A before item of a context matched against the converted text, S T*
     // (doc/xlit.md §5.4): the characters of through (T,
     // possessively repeated) next to the text are passed over, and the item

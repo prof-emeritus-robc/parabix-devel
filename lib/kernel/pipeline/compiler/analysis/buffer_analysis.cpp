@@ -533,7 +533,8 @@ void PipelineAnalysis::generateInitialBufferGraph(KernelBuilder & b) {
             }
             if (LLVM_UNLIKELY(consPort.LookAhead > inPort.LookAhead)) {
                 const Binding & binding = consPort.Binding;
-                if (LLVM_LIKELY(isAddressable(binding) || !IsNestedPipeline)) {
+                if (LLVM_LIKELY(isAddressable(binding) || !IsNestedPipeline || inPort.isDeferred())) {
+                    // (A Deferred input returns the items held back to the caller, which gives them again.)
                     consPort.LookAhead -= inPort.LookAhead;
                 } else {
                     const auto consumer = target(cons, mBufferGraph);

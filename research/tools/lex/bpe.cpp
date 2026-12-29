@@ -74,8 +74,8 @@
 #include <kernel/core/kernel_builder.h>        // BPEStuckKernel (--retire-stuck)
 #include <kernel/basis/p2s_kernel.h>
 #include <llvm/IR/Module.h>
-#include <kernel/streamutils/deletion.h>
-#include <kernel/streamutils/pdep_kernel.h>    // SpreadByMask (--retire-words)
+#include <kernel/streamutils/filterbymask.h>
+#include <kernel/streamutils/spreadbymask.h>    // SpreadByMask (--retire-words)
 #include <kernel/streamutils/stream_shift.h>   // IndexedShiftBack (BPE_INDEXED_SHIFT)
 #include <stdexcept>
 #include <util/bit_math.h>

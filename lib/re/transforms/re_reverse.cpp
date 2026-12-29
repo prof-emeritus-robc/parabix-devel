@@ -45,7 +45,7 @@ public:
             return ref;
         }
         else {
-            std::string newName = "\\" + std::to_string(mCaptureMap.size() + 1);
+            std::string newName = "\\" + std::to_string(++mCaptureCount);
             Capture * capture = makeCapture(newName, transform(c->getCapturedRE()));
             mCaptureMap.emplace(cname, std::make_pair(capture, 0));
             return capture;
@@ -58,12 +58,12 @@ public:
         if (f != mCaptureMap.end()) {
             Capture * captured = f->second.first;
             unsigned instanceCount = f->second.second;
-            Reference * ref = makeReference(cname, captured, instanceCount);
+            Reference * ref = makeReference(captured->getName(), captured, instanceCount);
             f->second = std::make_pair(captured, instanceCount+1);
             return ref;
         }
         else {
-            std::string newName = "\\" + std::to_string(mCaptureMap.size() + 1);
+            std::string newName = "\\" + std::to_string(++mCaptureCount);
             Capture * capture = makeCapture(newName, transform(referent->getCapturedRE()));
             mCaptureMap.emplace(cname, std::make_pair(capture, 0));
             return capture;
@@ -87,12 +87,17 @@ public:
     RE * transformEnd (End *) override { return makeStart();}
     RE * transformAssertion (Assertion * a) override {
         RE * asserted = a->getAsserted();
+        // (A lookaround is a scope of its own for captures.)
+        CaptureMap enclosing;
+        std::swap(enclosing, mCaptureMap);
         RE * reversed = transform(asserted);
+        std::swap(enclosing, mCaptureMap);
         return makeAssertion(reversed, Assertion::reverseKind(a->getKind()), a->getSense());
     }
     
 private:
     CaptureMap mCaptureMap;
+    unsigned mCaptureCount = 0;
 };
 
 RE * reverse(RE * re) {

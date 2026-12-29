@@ -99,9 +99,11 @@ bool matchableCodepoints(RE * re, UCD::UnicodeSet & chars) {
     } else if (isa<Any>(re)) {
         chars = UCD::UnicodeSet(0, UCD::UNICODE_MAX);
         return true;
-    } else if (isa<Start>(re) || isa<End>(re) || isa<Reference>(re)) {
-        // (A reference matches the text of its capture.)
+    } else if (isa<Start>(re) || isa<End>(re)) {
         return true;
+    } else if (Reference * const r = dyn_cast<Reference>(re)) {
+        // (An identity reference matches the text of its capture.)
+        return (r->getReferencedProperty() == UCD::identity) && matchableCodepoints(r->getCapture(), chars);
     } else if (Seq * const seq = dyn_cast<Seq>(re)) {
         for (RE * e : *seq) if (!matchableCodepoints(e, chars)) return false;
         return true;

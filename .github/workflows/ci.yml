@@ -8,8 +8,16 @@
 # jobs or one kind, and with another build type:
 #   gh workflow run ci.yml -f only=freebsd -f build_type=RelWithDebInfo
 #
+# Tests (PARABIX_TEST_TIER, see doc/coverage.md): the scheduled runs have all of
+# them on linux-x64 and linux-arm64 in turn, and the core tier in the other
+# jobs.  The job with all of them is named so, "linux-x64 (all tests)", and the
+# next scheduled run finds the last such job by its name.  (The date would not do:
+# scheduled runs start hours late, and are skipped when nothing has changed.)
+# A run by hand has all of them on linux-x64, or with -f tier=all in every job,
+# and release.yml has the macos and freebsd jobs run so before a release.
+#
 # Jobs (all on GitHub's standard runners, free for public repositories):
-#   linux-x64, linux-arm64, macos   development build (ARTIFACT_MODE=Multiple), all tests
+#   linux-x64, linux-arm64, macos   development build (ARTIFACT_MODE=Multiple) and tests
 #   install                         Linux single-library build: tests, a system-wide
 #                                   install with its object cache, make installcheck,
 #                                   uninstall, and a DEB package installed and removed
@@ -35,9 +43,26 @@ on:
         type: choice
         options: [Release, RelWithDebInfo]
         default: Release
+      tier:
+        description: "Tests to run (default: all on linux-x64, the core tier in the other jobs)"
+        type: choice
+        options: [default, all]
+        default: default
+  workflow_call:            # by release.yml
+    inputs:
+      only:
+        type: string
+        default: all
+      build_type:
+        type: string
+        default: Release
+      tier:
+        type: string
+        default: default
 
 concurrency:
-  group: ci
+  # A call is part of the run of its caller: it does not wait for the others
+  group: ${{ github.workflow == 'CI' && 'ci' || format('ci-{0}-{1}', github.run_id, inputs.only) }}
   cancel-in-progress: false
 
 permissions:
@@ -54,6 +79,7 @@ jobs:
     runs-on: ubuntu-latest
     outputs:
       run: ${{ steps.check.outputs.run }}
+      full: ${{ steps.full.outputs.full }}      # the linux job to run all the tests
     steps:
       - id: check
         env:
@@ -72,9 +98,29 @@ jobs:
           else
             echo "run=true" >> "$GITHUB_OUTPUT"
           fi
+      - id: full
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          full=linux-x64
+          if [ "${{ github.event_name }}" = "schedule" ]; then
+            # The other one than in the last scheduled run that had all the tests
+            # (those skipped had none)
+            runs=$(gh api "repos/${{ github.repository }}/actions/workflows/ci.yml/runs?branch=master&event=schedule&status=completed&per_page=30" \
+                     --jq '.workflow_runs[].id') || runs=
+            for id in $runs; do
+              last=$(gh api "repos/${{ github.repository }}/actions/runs/$id/jobs?per_page=100" --jq '.jobs[].name') || continue
+              case "$last" in
+                *"linux-x64 (all tests)"*)   full=linux-arm64; break;;
+                *"linux-arm64 (all tests)"*) full=linux-x64; break;;
+              esac
+            done
+          fi
+          echo "All the tests on $full"
+          echo "full=$full" >> "$GITHUB_OUTPUT"
 
   linux:
-    name: ${{ matrix.name }}
+    name: ${{ matrix.name }}${{ (inputs.tier == 'all' || needs.changes.outputs.full == matrix.name) && ' (all tests)' || '' }}
     needs: changes
     if: needs.changes.outputs.run == 'true' && contains(fromJSON('["all", "linux"]'), inputs.only || 'all')
     strategy:
@@ -106,6 +152,8 @@ jobs:
       - name: Build
         run: cmake --build build -j "$(nproc)" -- -k
       - name: Test
+        env:
+          PARABIX_TEST_TIER: ${{ (inputs.tier == 'all' || needs.changes.outputs.full == matrix.name) && 'all' || 'core' }}
         run: ctest --test-dir build --output-on-failure -j 4
       - name: Upload test log
         if: failure()
@@ -137,6 +185,8 @@ jobs:
       - name: Build
         run: cmake --build build -j "$(sysctl -n hw.ncpu)"
       - name: Test
+        env:
+          PARABIX_TEST_TIER: ${{ inputs.tier == 'all' && 'all' || 'core' }}
         run: ctest --test-dir build --output-on-failure -j 3
       - name: Upload test log
         if: failure()
@@ -173,6 +223,8 @@ jobs:
       - name: Build
         run: cmake --build build -j "$(nproc)" -- -k
       - name: Test
+        env:
+          PARABIX_TEST_TIER: ${{ inputs.tier == 'all' && 'all' || 'core' }}
         run: ctest --test-dir build --output-on-failure -j 4
       - name: Install, filling the system-wide object cache
         run: |
@@ -234,7 +286,7 @@ jobs:
           run: |
             cmake -S . -B build -G Ninja -DCMAKE_BUILD_TYPE=${{ inputs.build_type || 'Release' }} -DLLVM_PATH=/usr/local/llvm18
             cmake --build build -- -k 0
-            if ! ctest --test-dir build --output-on-failure -j 4; then
+            if ! PARABIX_TEST_TIER=${{ inputs.tier == 'all' && 'all' || 'core' }} ctest --test-dir build --output-on-failure -j 4; then
               sh .github/scripts/freebsd-crash-report.sh build
               exit 1
             fi

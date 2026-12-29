@@ -1256,6 +1256,15 @@ void PipelineAnalysis::updateInterPartitionThreadLocalBuffers() {
             continue;
         }
 
+        // An output that no kernel reads has no consumer in another partition to make it shared
+        // (below), but a thread-local buffer holds only what a segment of a fixed rate produces
+        // from its start: a kernel with several outputs of variable rate (FilterByMask of several
+        // stream sets) wrote outside of the buffer of the one not read.
+        if (LLVM_UNLIKELY(out_degree(streamSet, mBufferGraph) == 0 && !mBufferGraph[in_edge(streamSet, mBufferGraph)].getRate().isFixed())) {
+            bn.Locality = BufferLocality::GloballyShared;
+            continue;
+        }
+
         const auto producer = parent(streamSet, mBufferGraph);
         const auto partId = KernelPartitionId[producer];
         // A BoundedRate output of a kernel with a FixedRate Deferred input may be written for input
@@ -1275,8 +1284,10 @@ void PipelineAnalysis::updateInterPartitionThreadLocalBuffers() {
         for (const auto input : make_iterator_range(out_edges(streamSet, mBufferGraph))) {
             const auto consumer = target(input, mBufferGraph);
             // A consumer with a LookBehind reads items of the prior segment, which another
-            // thread may have produced; a thread-local buffer would not hold them.
-            if (partId != KernelPartitionId[consumer] || mBufferGraph[input].LookBehind != 0) {
+            // thread may have produced; a thread-local buffer would not hold them.  Neither would it
+            // hold those that a consumer with a Deferred input has held back.
+            const BufferPort & ip = mBufferGraph[input];
+            if (partId != KernelPartitionId[consumer] || ip.LookBehind != 0 || ip.isDeferred()) {
                 bn.Locality = BufferLocality::GloballyShared;
                 break;
             }

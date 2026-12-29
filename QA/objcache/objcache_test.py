@@ -14,6 +14,14 @@
 #     matches the IR generated for it now;
 #   - every kernel's tag comes from a registered source hash, and the cache
 #     name of every kernel ends with that tag;
+#   - objects are shared by IR: with the .kernel files gone (as after a change of
+#     source that changes no IR), every kernel gets its object back without being
+#     compiled, and a damaged object is not used;
+#   - optimization levels: an object is replaced by one of higher levels, which
+#     then serves runs at lower levels, and every .kernel file that names it;
+#   - names: runs with options that change the code of a pipeline, and runs of icgrep
+#     that share a pipeline but not the regular expression, one after the other on one
+#     cache, with -VerifyCache: each finds the code that would be generated for it;
 #   - a pipeline compiled around kernels read from the cache sees their full
 #     state (hexlines, three threads), so that stateful kernels are not run
 #     data parallel.
@@ -128,7 +136,7 @@ def make_tools(args, work_dir):
     return tools
 
 
-def run_tool(args, tool, cache_dir, verify=False):
+def run_tool(args, tool, cache_dir, verify=False, trace=None):
     cmd = [os.path.join(args.bin_dir, tool.name), '--trace-object-cache', '--object-cache-dir=' + cache_dir]
     if verify:
         cmd.append('-VerifyCache')
@@ -141,6 +149,8 @@ def run_tool(args, tool, cache_dir, verify=False):
         print(result.stderr)
     if result.returncode != 0:
         raise RuntimeError('%s exited with %d:\n%s' % (tool.name, result.returncode, result.stderr))
+    if trace is not None:
+        trace += result.stderr.splitlines()
     lookups = []
     written = []
     verified = set()
@@ -199,6 +209,119 @@ def quick_checks(args, tools, failures):
                 check_verified(failures, '%s, second run' % tool.name, k)
             failures.check(not written, '%s, second run: wrote %s' % (tool.name, written))
             print('%s: %d kernels written, then read back and verified' % (tool.name, len(first)))
+
+
+def cache_files(cache_dir, extension):
+    """name -> (contents, inode) of the files of a cache; a file written anew has a new inode."""
+    found = {}
+    for name in os.listdir(cache_dir):
+        if name.endswith(extension):
+            path = os.path.join(cache_dir, name)
+            with open(path, 'rb') as f:
+                found[name] = (f.read(), os.stat(path).st_ino)
+    return found
+
+
+def shared_object_checks(args, tool, failures):
+    """Objects are found by the IR of a kernel, and kept at the highest levels asked for."""
+    def run(what, cache_dir, levels=None):
+        flags = ['-optimization-level=' + levels, '-backend-optimization-level=' + levels] if levels else []
+        trace = []
+        lookups, written = run_tool(args, Tool(tool.name, flags + tool.args), cache_dir, trace=trace)
+        failures.check(len(lookups) > 0, 'shared objects, %s: no kernels were traced' % what)
+        return lookups, written, trace
+
+    def count(trace, pattern):
+        return sum(re.match(pattern, line) is not None for line in trace)
+
+    with tempfile.TemporaryDirectory(prefix='objcache-') as cache_dir:
+        first, _, _ = run('first', cache_dir)
+        n = len(first)
+        kernels, objects = cache_files(cache_dir, '.kernel'), cache_files(cache_dir, '.o')
+        failures.check(len(kernels) == n and 0 < len(objects) <= n,
+                       'shared objects: %d kernels, %d .kernel files, %d objects' % (n, len(kernels), len(objects)))
+
+        for name in kernels:
+            os.remove(os.path.join(cache_dir, name))
+        lookups, written, trace = run('no .kernel files', cache_dir)
+        failures.check(not any(k.hit() for k in lookups) and not written and count(trace, 'Object of the same IR: ') == n,
+                       'shared objects: compiled %s, whose objects are in the cache' % written)
+        failures.check(cache_files(cache_dir, '.o') == objects, 'shared objects: objects were replaced by the same')
+        failures.check(set(cache_files(cache_dir, '.kernel')) == set(kernels), 'shared objects: .kernel files not restored')
+
+        # as if compiled for another module, or damaged on the way: neither may be used
+        victim = sorted(objects)[0]
+        for what, contents in (('damaged', bytes([objects[victim][0][0] ^ 1]) + objects[victim][0][1:]),
+                               ('truncated', objects[victim][0][:-1]), ('empty', b'')):
+            with open(os.path.join(cache_dir, victim), 'wb') as f:
+                f.write(contents)
+            lookups, written, trace = run(what, cache_dir)
+            failures.check(len(written) == 1 and count(trace, 'Invalid object file: ') >= 1,
+                           'shared objects: %s object: wrote %s' % (what, written))
+            failures.check(cache_files(cache_dir, '.o')[victim][0] == objects[victim][0],
+                           'shared objects: %s object: not replaced' % what)
+
+    with tempfile.TemporaryDirectory(prefix='objcache-') as cache_dir:
+        run('low', cache_dir, 'none')
+        low_kernels, low = cache_files(cache_dir, '.kernel'), cache_files(cache_dir, '.o')
+        lookups, written, _ = run('high', cache_dir, 'standard')
+        high = cache_files(cache_dir, '.o')
+        failures.check(len(written) == n and all(k.result == 'Recompiling at a higher optimization level' for k in lookups),
+                       'levels: %d of %d kernels recompiled at a higher level' % (len(written), n))
+        failures.check(set(high) == set(low) and all(high[o] != low[o] for o in low),
+                       'levels: objects of the higher level did not replace those of the lower')
+        lookups, written, trace = run('low again', cache_dir, 'none')
+        failures.check(all(k.hit() for k in lookups) and not written
+                       and count(trace, r'Read cache file: .*\(standard/standard\)$') == n,
+                       'levels: objects of a higher level not used at a lower one (wrote %s)' % written)
+        # By the IR alone, too: a kernel new to the cache gets the higher object, at a lower level
+        for name in low_kernels:
+            os.remove(os.path.join(cache_dir, name))
+        lookups, written, trace = run('low, by IR', cache_dir, 'none')
+        failures.check(not written and count(trace, r'Object of the same IR: .*\(standard/standard\)$') == n,
+                       'levels: objects of a higher level not found by the IR at a lower one (wrote %s)' % written)
+        failures.check(cache_files(cache_dir, '.o') == high, 'levels: a run at a lower level changed the objects')
+        # Another .kernel file of the same object (here, those written at the lower level) gets the higher one
+        for name, (contents, _) in low_kernels.items():
+            with open(os.path.join(cache_dir, name), 'wb') as f:
+                f.write(contents)
+        lookups, written, _ = run('high, .kernel files of the lower level', cache_dir, 'standard')
+        failures.check(all(k.hit() for k in lookups) and not written,
+                       'levels: .kernel files older than their objects not used (wrote %s)' % written)
+    print('%s: objects shared by IR, and replaced by those of higher levels only' % tool.name)
+
+
+def cache_name_checks(args, failures, work_dir):
+    """What changes the code of a kernel must change its name, or a run uses the code of another."""
+    path = os.path.join(work_dir, 'names_input.txt')
+    with open(path, 'w') as f:
+        f.write('hello world\nabcabc\nbbbbbb \u00e9\n')
+
+    def runs(program, variants):
+        tool = os.path.join(args.bin_dir, program)
+        if not os.path.exists(tool):
+            return
+        with tempfile.TemporaryDirectory(prefix='objcache-') as cache_dir:
+            for variant in variants:
+                cmd = [tool, '--object-cache-dir=' + cache_dir, '-VerifyCache'] + shlex.split(args.flags) + variant + [path]
+                result = subprocess.run(cmd, stdout=subprocess.PIPE, stderr=subprocess.PIPE, timeout=600)
+                failures.check(result.returncode in (0, 1) and b'ERROR' not in result.stderr, 'names: %s %s: %s' % (
+                    program, ' '.join(variant), result.stderr.decode('utf-8', 'replace')[:200]))
+                yield variant, result.stderr.decode('utf-8', 'replace')
+
+    # (-SerializeThreads is left out: hexlines does not compile with it.)
+    for _ in runs('hexlines', [[], ['-VerifyIR'], ['-DisableInOutAttributes'], ['-DisableThreadLocalStreamSets'], ['-TraceCounts'],
+                               ['-EnableCycleCounter'], ['-asserts=pipeline'], []]):
+        pass
+    # These regular expressions have the same pipelines, which call the RE kernel by pointer.
+    named = {}
+    for variant, report in runs('icgrep', [['-c', 'abc'], ['-c', 'w[a-z]r'],
+                                           ['-c', '-EnableCycleCounter', 'abc'], ['-c', '-EnableCycleCounter', 'w[a-z]r']]):
+        named[' '.join(variant)] = set(re.findall(r'\bRE[^:\s]*:[0-9a-f]{40}', report))
+    reports = [v for k, v in named.items() if 'Cycle' in k]
+    failures.check(not named or (all(reports) and not reports[0] & reports[1]),
+                   'names: a cycle counter report names the RE kernel of another run: %s' % reports)
+    print('names: options and regular expressions that share a cache checked')
 
 
 def cached_kernel_state_check(args, failures, work_dir):
@@ -313,6 +436,8 @@ def main():
     with tempfile.TemporaryDirectory(prefix='objcache-input-') as work_dir:
         tools = make_tools(args, work_dir)
         quick_checks(args, tools, failures)
+        shared_object_checks(args, tools[0], failures)
+        cache_name_checks(args, failures, work_dir)
         cached_kernel_state_check(args, failures, work_dir)
         if args.build_dir:
             rebuild_checks(args, tools, failures)

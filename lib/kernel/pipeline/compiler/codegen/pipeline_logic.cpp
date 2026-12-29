@@ -355,7 +355,7 @@ void PipelineCompiler::generateInitializeMethod(KernelBuilder & b) {
         if (LLVM_LIKELY(!isKernelFamilyCall(i))) {
             ArgVec args;
 
-            if (LLVM_UNLIKELY(codegen::DebugOptionIsSet(codegen::EnableAsserts))) {
+            if (LLVM_UNLIKELY(codegen::AssertionIsEnabled(codegen::KernelAsserts))) {
 
                 StructType * sharedStateTy = mKernel->getSharedStateType();
 

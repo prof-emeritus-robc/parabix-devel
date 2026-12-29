@@ -1778,7 +1778,10 @@ a b
 
 <!-- \N{name}: names, name aliases and algorithmic names, under loose
      matching (UAX44-LM2); U+1180 O-E and U+116C OE are told apart by the
-     hyphen.  The name properties match loosely too. -->
+     hyphen, and U+0F60 TIBETAN LETTER -A from U+0F68 TIBETAN LETTER A by the
+     hyphen after a space, which is not medial.  The name properties match
+     loosely too.  Code point labels and the errors of \N{...}: the examples
+     of doc/pxre.md §6.3 (QA/regex_doc_examples.py). -->
 <datafile id="character_names">Ƣ
 ﻿
 一
@@ -1790,6 +1793,7 @@ a b
 﨎
 	
 A
+འ
 </datafile>
 <grepcase regexp="\N{LATIN CAPITAL LETTER GHA}" datafile="character_names" greplines="1"/>
 <grepcase regexp="\N{latin capital letter oi}" datafile="character_names" greplines="1"/>
@@ -1802,7 +1806,7 @@ A
 <grepcase regexp="\N{TIBETAN MARK BKA- SHOG YIG MGO}" datafile="character_names" greplines="8"/>
 <grepcase regexp="\N{CJK COMPATIBILITY IDEOGRAPH-FA0E}" datafile="character_names" greplines="9"/>
 <grepcase regexp="\N{TAB}" datafile="character_names" greplines="10"/>
-<grepcase regexp="\N{.*GHA}" datafile="character_names" greplines="1"/>
+<grepcase regexp="\N{TIBETAN LETTER -A}" datafile="character_names" greplines="12"/>
 <grepcase regexp="[\N{LATIN CAPITAL LETTER A}-\N{LATIN CAPITAL LETTER C}]" datafile="character_names" greplines="11"/>
 <grepcase regexp="\p{name=latin capital letter oi}" datafile="character_names" greplines="1"/>
 <grepcase regexp="\p{Name_Alias=byte order mark}" datafile="character_names" greplines="2"/>
@@ -2176,4 +2180,212 @@ aaéx
 <grepcase regexp="(?:ሴx){1,3}a" datafile="rep_ending_after" greplines="10"/>
 <grepcase regexp="(?:ሴx){1,3}a" datafile="rep_ending_after" flags="-UnicodeIndexing" greplines="10"/>
 <grepcase regexp="(?:ሴx){1,3}a" datafile="rep_ending_after" flags="-UnicodeIndexing -UnicodeBasisMode" greplines="10"/>
+<datafile id="lookahead_utf8_lengths">xabéxabx
+xabéxab
+éxéxéxx
+xéxéxéxx
+xab
+xéc
+xabc
+xabé
+</datafile>
+<grepcase regexp="x(?=(?:ab|éx){3}x)" datafile="lookahead_utf8_lengths" greplines="1 4"/>
+<grepcase regexp="x(?=(?:ab|éx){3}x)" datafile="lookahead_utf8_lengths" flags="-UnicodeIndexing" greplines="1 4"/>
+<grepcase regexp="x(?=(?:ab|éx){3}x)" datafile="lookahead_utf8_lengths" flags="-UnicodeIndexing -UnicodeBasisMode" greplines="1 4"/>
+<grepcase regexp="^x(?!(?:ab|éx){3}x)" datafile="lookahead_utf8_lengths" greplines="2 5 6 7 8"/>
+<grepcase regexp="^x(?!(?:ab|éx){3}x)" datafile="lookahead_utf8_lengths" flags="-UnicodeIndexing" greplines="2 5 6 7 8"/>
+<grepcase regexp="^x(?!(?:ab|éx){3}x)" datafile="lookahead_utf8_lengths" flags="-UnicodeIndexing -UnicodeBasisMode" greplines="2 5 6 7 8"/>
+<grepcase regexp="x(?=(?:ab|éx){2})" datafile="lookahead_utf8_lengths" greplines="1 2 3 4"/>
+<grepcase regexp="x(?=(?:ab|éx){2})" datafile="lookahead_utf8_lengths" flags="-UnicodeIndexing" greplines="1 2 3 4"/>
+<grepcase regexp="x(?=(?:ab|éx){2})" datafile="lookahead_utf8_lengths" flags="-UnicodeIndexing -UnicodeBasisMode" greplines="1 2 3 4"/>
+<grepcase regexp="x(?=(?:ab|é)c)" datafile="lookahead_utf8_lengths" greplines="6 7"/>
+<grepcase regexp="x(?=(?:ab|é)c)" datafile="lookahead_utf8_lengths" flags="-UnicodeIndexing" greplines="6 7"/>
+<grepcase regexp="x(?=(?:ab|é)c)" datafile="lookahead_utf8_lengths" flags="-UnicodeIndexing -UnicodeBasisMode" greplines="6 7"/>
+<grepcase regexp="x(?=(?:ab|é){2})" datafile="lookahead_utf8_lengths" greplines="1 2 8"/>
+<grepcase regexp="x(?=(?:ab|é){2})" datafile="lookahead_utf8_lengths" flags="-UnicodeIndexing" greplines="1 2 8"/>
+<grepcase regexp="x(?=(?:ab|é){2})" datafile="lookahead_utf8_lengths" flags="-UnicodeIndexing -UnicodeBasisMode" greplines="1 2 8"/>
+<datafile id="lookaround_captures">xababc
+xabac
+aab
+abb
+aabb
+xc
+xéabc
+bb
+aa
+</datafile>
+<grepcase regexp="x(?=(ab)*c)" datafile="lookaround_captures" greplines="1 6"/>
+<grepcase regexp="x(?=(ab)*c)" datafile="lookaround_captures" flags="-UnicodeIndexing -UnicodeBasisMode" greplines="1 6"/>
+<grepcase regexp="x(?=(ab)*c)" datafile="lookaround_captures" flags="--reversal=whole" greplines="1 6"/>
+<grepcase regexp="^x(?!(a*b)*c)" datafile="lookaround_captures" greplines="2 7"/>
+<grepcase regexp="^x(?!(a*b)*c)" datafile="lookaround_captures" flags="-UnicodeIndexing -UnicodeBasisMode" greplines="2 7"/>
+<grepcase regexp="^x(?!(a*b)*c)" datafile="lookaround_captures" flags="--reversal=whole" greplines="2 7"/>
+<grepcase regexp="(?=(a))(b|a)\2" datafile="lookaround_captures" greplines="3 5 9"/>
+<grepcase regexp="(?=(a))(b|a)\2" datafile="lookaround_captures" flags="-UnicodeIndexing -UnicodeBasisMode" greplines="3 5 9"/>
+<grepcase regexp="(?=(a))(b|a)\2" datafile="lookaround_captures" flags="--reversal=whole" greplines="3 5 9"/>
+<grepcase regexp="(?&lt;=(a))(b)\2" datafile="lookaround_captures" greplines="4 5"/>
+<grepcase regexp="(?&lt;=(a))(b)\2" datafile="lookaround_captures" flags="-UnicodeIndexing -UnicodeBasisMode" greplines="4 5"/>
+<grepcase regexp="(?&lt;=(a))(b)\2" datafile="lookaround_captures" flags="--reversal=whole" greplines="4 5"/>
+<grepcase regexp="(?=(?=(a))(a))(\w)\3" datafile="lookaround_captures" greplines="3 5 9"/>
+<grepcase regexp="(?=(?=(a))(a))(\w)\3" datafile="lookaround_captures" flags="-UnicodeIndexing -UnicodeBasisMode" greplines="3 5 9"/>
+<grepcase regexp="(?=(?=(a))(a))(\w)\3" datafile="lookaround_captures" flags="--reversal=whole" greplines="3 5 9"/>
+<grepcase regexp="(?!(a))(\w)\2" datafile="lookaround_captures" greplines="4 5 8"/>
+<grepcase regexp="(?!(a))(\w)\2" datafile="lookaround_captures" flags="-UnicodeIndexing -UnicodeBasisMode" greplines="4 5 8"/>
+<grepcase regexp="(?!(a))(\w)\2" datafile="lookaround_captures" flags="--reversal=whole" greplines="4 5 8"/>
+<grepcase regexp="(?&lt;=(\w)\1)b" datafile="lookaround_captures" greplines="3 5"/>
+<grepcase regexp="(?&lt;=(\w)\1)b" datafile="lookaround_captures" flags="-UnicodeIndexing -UnicodeBasisMode" greplines="3 5"/>
+<grepcase regexp="(?&lt;=(\w)\1)b" datafile="lookaround_captures" flags="--reversal=whole" greplines="3 5"/>
+<datafile id="lookaround_references">xababc
+xaac
+aab
+xabbc
+xaabbc
+xc
+xééc
+xéac
+aa
+xaca
+xabcc
+xβγ
+xaβ
+ayxxaxxa
+xaabac
+</datafile>
+<grepcase regexp="x(?=(\w)\1)" datafile="lookaround_references" greplines="2 5 7 15"/>
+<grepcase regexp="x(?=(\w)\1)" datafile="lookaround_references" flags="--reversal=whole" greplines="2 5 7 15"/>
+<grepcase regexp="x(?=(\w)\1)" datafile="lookaround_references" flags="--reversal=region --reversal-filter=none" greplines="2 5 7 15"/>
+<grepcase regexp="x(?!(\w)\1)" datafile="lookaround_references" greplines="1 4 6 8 10 11 12 13 14"/>
+<grepcase regexp="x(?!(\w)\1)" datafile="lookaround_references" flags="--reversal=whole" greplines="1 4 6 8 10 11 12 13 14"/>
+<grepcase regexp="x(?!(\w)\1)" datafile="lookaround_references" flags="--reversal=region --reversal-filter=none" greplines="1 4 6 8 10 11 12 13 14"/>
+<grepcase regexp="^(?=\w*(\w)\1)" datafile="lookaround_references" greplines="2 3 4 5 7 9 11 14 15"/>
+<grepcase regexp="^(?=\w*(\w)\1)" datafile="lookaround_references" flags="--reversal=whole" greplines="2 3 4 5 7 9 11 14 15"/>
+<grepcase regexp="^(?=\w*(\w)\1)" datafile="lookaround_references" flags="--reversal=region --reversal-filter=none" greplines="2 3 4 5 7 9 11 14 15"/>
+<grepcase regexp="^(?!.*(\w)\1)" datafile="lookaround_references" greplines="1 6 8 10 12 13"/>
+<grepcase regexp="^(?!.*(\w)\1)" datafile="lookaround_references" flags="--reversal=whole" greplines="1 6 8 10 12 13"/>
+<grepcase regexp="^(?!.*(\w)\1)" datafile="lookaround_references" flags="--reversal=region --reversal-filter=none" greplines="1 6 8 10 12 13"/>
+<grepcase regexp="x(?=(\w)\1*c)" datafile="lookaround_references" greplines="2 7 10"/>
+<grepcase regexp="x(?=(\w)\1*c)" datafile="lookaround_references" flags="--reversal=whole" greplines="2 7 10"/>
+<grepcase regexp="x(?=(\w)\1*c)" datafile="lookaround_references" flags="--reversal=region --reversal-filter=none" greplines="2 7 10"/>
+<grepcase regexp="x(?=(a)(b)\1\2)" datafile="lookaround_references" greplines="1"/>
+<grepcase regexp="x(?=(a)(b)\1\2)" datafile="lookaround_references" flags="--reversal=whole" greplines="1"/>
+<grepcase regexp="x(?=(a)(b)\1\2)" datafile="lookaround_references" flags="--reversal=region --reversal-filter=none" greplines="1"/>
+<grepcase regexp="x(?=(?:a*b)*(\w)\1)" datafile="lookaround_references" greplines="2 5 7 11 15"/>
+<grepcase regexp="x(?=(?:a*b)*(\w)\1)" datafile="lookaround_references" flags="--reversal=whole" greplines="2 5 7 11 15"/>
+<grepcase regexp="x(?=(?:a*b)*(\w)\1)" datafile="lookaround_references" flags="--reversal=region --reversal-filter=none" greplines="2 5 7 11 15"/>
+<grepcase regexp="x(?!(?:a*b)*(\w)\1)" datafile="lookaround_references" greplines="1 4 6 8 10 12 13 14"/>
+<grepcase regexp="x(?!(?:a*b)*(\w)\1)" datafile="lookaround_references" flags="--reversal=whole" greplines="1 4 6 8 10 12 13 14"/>
+<grepcase regexp="x(?!(?:a*b)*(\w)\1)" datafile="lookaround_references" flags="--reversal=region --reversal-filter=none" greplines="1 4 6 8 10 12 13 14"/>
+<grepcase regexp="x(?=(?:a*b)*(\w)\1*c$)" datafile="lookaround_references" greplines="2 4 5 7 11 15"/>
+<grepcase regexp="x(?=(?:a*b)*(\w)\1*c$)" datafile="lookaround_references" flags="--reversal=whole" greplines="2 4 5 7 11 15"/>
+<grepcase regexp="x(?=(?:a*b)*(\w)\1*c$)" datafile="lookaround_references" flags="--reversal=region --reversal-filter=none" greplines="2 4 5 7 11 15"/>
+<grepcase regexp="x(?=(?:a*b)*(?=(\w)\1)\w)" datafile="lookaround_references" greplines="2 5 7 11 15"/>
+<grepcase regexp="x(?=(?:a*b)*(?=(\w)\1)\w)" datafile="lookaround_references" flags="--reversal=whole" greplines="2 5 7 11 15"/>
+<grepcase regexp="x(?=(?:a*b)*(?=(\w)\1)\w)" datafile="lookaround_references" flags="--reversal=region --reversal-filter=none" greplines="2 5 7 11 15"/>
+<grepcase regexp="x(?=(?:(\w)\1)+c)" datafile="lookaround_references" greplines="2 5 7"/>
+<grepcase regexp="x(?=(?:(\w)\1)+c)" datafile="lookaround_references" flags="--reversal=whole" greplines="2 5 7"/>
+<grepcase regexp="x(?=(?:(\w)\1)+c)" datafile="lookaround_references" flags="--reversal=region --reversal-filter=none" greplines="2 5 7"/>
+<grepcase regexp="(\w)\1(?=(\w)\2)" datafile="lookaround_references" greplines="5"/>
+<grepcase regexp="(\w)\1(?=(\w)\2)" datafile="lookaround_references" flags="--reversal=whole" greplines="5"/>
+<grepcase regexp="(\w)\1(?=(\w)\2)" datafile="lookaround_references" flags="--reversal=region --reversal-filter=none" greplines="5"/>
+<grepcase regexp="x(?=(?:a*b)*(\w)(?&lt;!(\w)\2)\1)" datafile="lookaround_references" greplines="2 5 7 11 15"/>
+<grepcase regexp="x(?=(?:a*b)*(\w)(?&lt;!(\w)\2)\1)" datafile="lookaround_references" flags="--reversal=whole" greplines="2 5 7 11 15"/>
+<grepcase regexp="x(?=(?:a*b)*(\w)(?&lt;!(\w)\2)\1)" datafile="lookaround_references" flags="--reversal=region --reversal-filter=none" greplines="2 5 7 11 15"/>
+<grepcase regexp="((a)b)\2" datafile="lookaround_references" greplines="1 15"/>
+<grepcase regexp="((a)b)\2" datafile="lookaround_references" flags="--reversal=whole" greplines="1 15"/>
+<grepcase regexp="((a)b)\2" datafile="lookaround_references" flags="--reversal=region --reversal-filter=none" greplines="1 15"/>
+<grepcase regexp="(\w)(?:\1\1)*c" datafile="lookaround_references" greplines="1 2 4 5 6 7 8 10 11 15"/>
+<grepcase regexp="(\w)(?:\1\1)*c" datafile="lookaround_references" flags="--reversal=whole" greplines="1 2 4 5 6 7 8 10 11 15"/>
+<grepcase regexp="(\w)(?:\1\1)*c" datafile="lookaround_references" flags="--reversal=region --reversal-filter=none" greplines="1 2 4 5 6 7 8 10 11 15"/>
+<grepcase regexp="x(?=(\w)\p{script=\1})" datafile="lookaround_references" greplines="1 2 4 5 7 8 10 11 12 14 15"/>
+<grepcase regexp="x(?=(\w)\p{script=\1})" datafile="lookaround_references" flags="--reversal=whole" greplines="1 2 4 5 7 8 10 11 12 14 15"/>
+<grepcase regexp="x(?=(\w)\p{script=\1})" datafile="lookaround_references" flags="--reversal=region --reversal-filter=none" greplines="1 2 4 5 7 8 10 11 12 14 15"/>
+<grepcase regexp="x(?=(?:a*b)*(\w)\p{script=\1})" datafile="lookaround_references" greplines="1 2 4 5 7 8 10 11 12 14 15"/>
+<grepcase regexp="x(?=(?:a*b)*(\w)\p{script=\1})" datafile="lookaround_references" flags="--reversal=whole" greplines="1 2 4 5 7 8 10 11 12 14 15"/>
+<grepcase regexp="x(?=(?:a*b)*(\w)\p{script=\1})" datafile="lookaround_references" flags="--reversal=region --reversal-filter=none" greplines="1 2 4 5 7 8 10 11 12 14 15"/>
+<datafile id="bounded_bodies">a,b,c,d,e,f,g,h,i,j,k,l,m
+a,b,c
+é é é é é é é é é é é é!
+one two three four five six seven eight nine ten eleven twelve
+one two
+abababababab
+abcdefghiihgfedcbaabcdefghiihgfedcbaz
+abcdefghiihgfedcbaabcdefghiihgfedcbaabcdefghiihgfedcbaabcdefghiihgfedcbaabcdefghiihgfedcbaabcdefghiihgfedcbaz
+abcdefghiz
+éaéaéaéaabababab
+éaab
+b,b,b,b,b,b,b,b,b,b,b,b,é
+</datafile>
+<grepcase regexp="^(?:[^,]*,){11,}" datafile="bounded_bodies" greplines="1 12"/>
+<grepcase regexp="^(?:[^,]*,){11,}" datafile="bounded_bodies" flags="-UnicodeIndexing" greplines="1 12"/>
+<grepcase regexp="^(?:[^,]*,){11,}" datafile="bounded_bodies" flags="-UnicodeIndexing -UnicodeBasisMode" greplines="1 12"/>
+<grepcase regexp="^(?:[^,]*,){2}c" datafile="bounded_bodies" greplines="1 2"/>
+<grepcase regexp="^(?:[^,]*,){2}c" datafile="bounded_bodies" flags="-UnicodeIndexing" greplines="1 2"/>
+<grepcase regexp="^(?:[^,]*,){2}c" datafile="bounded_bodies" flags="-UnicodeIndexing -UnicodeBasisMode" greplines="1 2"/>
+<grepcase regexp="(?:\w+\s){11}" datafile="bounded_bodies" greplines="3 4"/>
+<grepcase regexp="(?:\w+\s){11}" datafile="bounded_bodies" flags="-UnicodeIndexing" greplines="3 4"/>
+<grepcase regexp="(?:\w+\s){11}" datafile="bounded_bodies" flags="-UnicodeIndexing -UnicodeBasisMode" greplines="3 4"/>
+<grepcase regexp="^(?:\w+\s){1,4}\w+$" datafile="bounded_bodies" greplines="5"/>
+<grepcase regexp="^(?:\w+\s){1,4}\w+$" datafile="bounded_bodies" flags="-UnicodeIndexing" greplines="5"/>
+<grepcase regexp="^(?:\w+\s){1,4}\w+$" datafile="bounded_bodies" flags="-UnicodeIndexing -UnicodeBasisMode" greplines="5"/>
+<grepcase regexp="(?:\w*\W){12}$" datafile="bounded_bodies" greplines="3"/>
+<grepcase regexp="(?:\w*\W){12}$" datafile="bounded_bodies" flags="-UnicodeIndexing" greplines="3"/>
+<grepcase regexp="(?:\w*\W){12}$" datafile="bounded_bodies" flags="-UnicodeIndexing -UnicodeBasisMode" greplines="3"/>
+<grepcase regexp="^(?:é*\s){11}" datafile="bounded_bodies" greplines="3"/>
+<grepcase regexp="^(?:é*\s){11}" datafile="bounded_bodies" flags="-UnicodeIndexing" greplines="3"/>
+<grepcase regexp="^(?:é*\s){11}" datafile="bounded_bodies" flags="-UnicodeIndexing -UnicodeBasisMode" greplines="3"/>
+<grepcase regexp="^(?:abcdefghi|ihgfedcba){3,12}z" datafile="bounded_bodies" greplines="7 8"/>
+<grepcase regexp="^(?:abcdefghi|ihgfedcba){3,12}z" datafile="bounded_bodies" flags="-UnicodeIndexing" greplines="7 8"/>
+<grepcase regexp="^(?:abcdefghi|ihgfedcba){3,12}z" datafile="bounded_bodies" flags="-UnicodeIndexing -UnicodeBasisMode" greplines="7 8"/>
+<grepcase regexp="^(?:abcdefghi|ihgfedcba){5,}z" datafile="bounded_bodies" greplines="8"/>
+<grepcase regexp="^(?:abcdefghi|ihgfedcba){5,}z" datafile="bounded_bodies" flags="-UnicodeIndexing" greplines="8"/>
+<grepcase regexp="^(?:abcdefghi|ihgfedcba){5,}z" datafile="bounded_bodies" flags="-UnicodeIndexing -UnicodeBasisMode" greplines="8"/>
+<grepcase regexp="(?:éa|ab){8}$" datafile="bounded_bodies" greplines="10"/>
+<grepcase regexp="(?:éa|ab){8}$" datafile="bounded_bodies" flags="-UnicodeIndexing" greplines="10"/>
+<grepcase regexp="(?:éa|ab){8}$" datafile="bounded_bodies" flags="-UnicodeIndexing -UnicodeBasisMode" greplines="10"/>
+<grepcase regexp="^(?:éa|ab){2,7}$" datafile="bounded_bodies" greplines="6 11"/>
+<grepcase regexp="^(?:éa|ab){2,7}$" datafile="bounded_bodies" flags="-UnicodeIndexing" greplines="6 11"/>
+<grepcase regexp="^(?:éa|ab){2,7}$" datafile="bounded_bodies" flags="-UnicodeIndexing -UnicodeBasisMode" greplines="6 11"/>
+<grepcase regexp="^(?:ab|ba(?!b)){3,12}$" datafile="bounded_bodies" greplines="6"/>
+<grepcase regexp="^(?:ab|ba(?!b)){3,12}$" datafile="bounded_bodies" flags="-UnicodeIndexing" greplines="6"/>
+<grepcase regexp="^(?:ab|ba(?!b)){3,12}$" datafile="bounded_bodies" flags="-UnicodeIndexing -UnicodeBasisMode" greplines="6"/>
+<grepcase regexp="^(?:\w|,[^\w,]){11,}" datafile="bounded_bodies" greplines="6 7 8 10"/>
+<grepcase regexp="^(?:\w|,[^\w,]){11,}" datafile="bounded_bodies" flags="-UnicodeIndexing" greplines="6 7 8 10"/>
+<grepcase regexp="^(?:\w|,[^\w,]){11,}" datafile="bounded_bodies" flags="-UnicodeIndexing -UnicodeBasisMode" greplines="6 7 8 10"/>
+<datafile id="match_near_eof">ééééé
+aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaz
+bc
+</datafile>
+<grepcase regexp="z" datafile="match_near_eof" flags="-UnicodeIndexing" greplines="2"/>
+<grepcase regexp="z" datafile="match_near_eof" flags="-UnicodeIndexing -UnicodeBasisMode" greplines="2"/>
+<!-- Nested repetitions: combined levels and the star normal form. The last line spans several blocks. -->
+<datafile id="nested_repetitions">abab
+abc
+abababab
+abababababababababab
+ab
+x
+xaa
+abaabcaaabcaabaaababcaaabcabaababcaabcaaabaabaaabcabcaaababaabcabcaabaaabaabcaaabcabaaababcaabcabaabaaabcaabcaaababaaabcabcaababaabcaaabcaabaaababcaaabcabaababcaabcaaabaabaaabcabcaaababaabcabcaabaaabaabcaaabcabaaababcaabcabaabaaabcaabcaaababaaabcabcaababaabcaaabcaabaaababcaaabcabaababcaabcaaabaabaaabcabcaaababaabcabcaabaaabaabcaaabcabaaababcaabcabaabaaabcaabcaaababaaabcabcaababaabcaaabcaabaaababcaaabcabaababcaabcaaabaabaaabcabcaaababaabcabcaabaaabaabcaaabcabaaababcaabcabaabaaabcaabcaaababaaabcabcaababaabcaaabcaabaaababcaaabcabaababcaabcaaabaabaaabcabcaaababaabcabcaabaaabaabcaaabcabaaababcaabcabaabaaabcaabcaaababaaabcabcaababaabcaaabcaabaaababcaaabcabaababcaabcaaabaabaaabcabcaaababaabcabcaabaaabaabcaaabcabaaababcaabcabaabaaabcaabcaaababaaabcabcaababaabcaaabcaabaaababcaaabcabaababcaabcaaabaabaaabcabcaaababaabcabcaabaaabaabcaaabcabaaababcaabcabaabaaabcaabcaaababaaabcabcaababaabcaaabcaabaaababcaaabcabaababcaabcaaabaabaaabcabcaaababaabcabcaabaaabaabcaaabcabaaababcaabcabaabaaabcaabcaaababaaabcabcaababaabcaaabcaabaaababcaaabcabaababcaabcaaabaabaaabcabcaaababaabcabcaabaaabaabcaaabcabaaababcaabcabaabaaabcaabcaaababaaabcabcaababaabcaaabcaabaaababcaaabcabaababcaabcaaabaabaaabcabcaaababaabcabcaabaaabaabcaaabcabaaababcaabcabaabaaabcaabcaaababaaabcabcaababaabcaaabcaabaaababcaaabcabaababcaabcaaabaabaaabcabcaaababaabcabcaabaaabaabcaaabcabaaababcaabcabaabaaabcaabcaaababaaabcabcaababaabcaaabcaabaaababcaaabcabaababcaabcaaabaabaaabcabcaaababaabcabcaabaaabaabcaaabcabaaababcaabcabaabaaabcaabcaaababaaabcabcaababaabcaaabcaabaaababcaaabcabaababcaabcaaabaabaaabcabcaaababaabcabcaabaaabaabcaaabcabaaababcaabcabaabaaabcaabcaaababaaabcabcaababaabcaaabcaabaaababcaaabcabaababcaabcaaabaabaaabcabcaaababaabcabcaabaaabaabcaaabcabaaababcaabcabaabaaabcaabcaaababaaabcabcaababaabcaaabcaabaaababcaaabcabaababcaabcaaabaabaaabcabcaaababaabcabcaabaaabaabcaaabcabaaababcaabcabaabaaabcaabcaaababaaabcabcaababaabcaaabcaabaaababcaaabcabaababcaabcaaabaabaaabcabcaaababaabcabcaabaaabaabcaaabcabaaababcaabcabaabaaabcaabcaaababaaabcabcaababaabcaaabcaabaaababcaaabcabaababcaabcaaabaabaaabcabcaaababaabcabcaabaaabaabcaaabcabaaababcaabcabaabaaabcaabcaaababaaabcabcaababaabcaaabcaabaaababcaaabcabaababcaabcaaabaabaaabcabcaaababaabcabcaabaaabaabcaaabcabaaababcaabcabaabaaabcaabcaaababaaabcabcaababaabcaaabcaabaaababcaaabcabaababcaabcaaabaabaaabcabcaaababaabcabcaabaaabaabcaaabcabaaababcaabcabaabaaabcaabcaaababaaabcabcaababaabcaaabcaabaaababcaaabcabaababcaabcaaabaabaaabcabcaaabc
+</datafile>
+<grepcase regexp="^(?:(?:a?b?)+c?)*$" datafile="nested_repetitions" grepcount="6"/>
+<grepcase regexp="^(?:(?:a?b?)+c?)*$" datafile="nested_repetitions" flags="-UnicodeIndexing" grepcount="6"/>
+<grepcase regexp="^(?:(?:a?b?)+c?)*$" datafile="nested_repetitions" flags="-UnicodeIndexing -UnicodeBasisMode" grepcount="6"/>
+<grepcase regexp="^(?:(?:a*b)*c)*$" datafile="nested_repetitions" greplines="2 8"/>
+<grepcase regexp="^(?:(?:a*b)*c)*$" datafile="nested_repetitions" flags="-UnicodeIndexing" greplines="2 8"/>
+<grepcase regexp="^(?:(?:a*b)*c)*$" datafile="nested_repetitions" flags="-UnicodeIndexing -UnicodeBasisMode" greplines="2 8"/>
+<grepcase regexp="^(?:(?:a*b)*c)*$" datafile="nested_repetitions" flags="-BlockSize=128" greplines="2 8"/>
+<grepcase regexp="^(?:(?:ab|bcd|ba){4,5})*$" datafile="nested_repetitions" greplines="3 4"/>
+<grepcase regexp="^(?:(?:ab|bcd|ba){4,5})+$" datafile="nested_repetitions" greplines="3 4"/>
+<grepcase regexp="^(?:a+b|(?:ab)*){2,}$" datafile="nested_repetitions" greplines="1 3 4 5"/>
+<grepcase regexp="^x(?:a*){0}$" datafile="nested_repetitions" greplines="6"/>
+<!-- A loop within an expanded repetition of more copies than the if-insertion gap, in a loop. -->
+<datafile id="loop_in_expansion_in_loop">cbcba
+ababcbbacba
+cbcb
+cbcbacbcba
+cba
+</datafile>
+<grepcase regexp="^(?:(?:(?:ab|bca|ba)*(?:c|b)){4}a)*$" datafile="loop_in_expansion_in_loop" greplines="1 2 4"/>
+<grepcase regexp="^(?:(?:(?:ab|bca|ba)*(?:c|b)){4}a)*$" datafile="loop_in_expansion_in_loop" flags="-UnicodeIndexing" greplines="1 2 4"/>
+<grepcase regexp="^(?:(?:(?:ab|bca|ba)*(?:c|b)){4}a)*$" datafile="loop_in_expansion_in_loop" flags="-UnicodeIndexing -UnicodeBasisMode" greplines="1 2 4"/>
 </greptest>

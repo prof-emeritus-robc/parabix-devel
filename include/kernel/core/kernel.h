@@ -704,6 +704,9 @@ public:
 
 public:
 
+    // Links the C++ functions that the code of the kernel calls (KernelBuilder::LinkFunction).  This is called
+    // for a kernel loaded from the object cache too, unlike the methods that generate its code: a function must
+    // be linked here, not there.  An override must call that of its base class.
     virtual void linkExternalMethods(KernelBuilder & b);
 
 protected:

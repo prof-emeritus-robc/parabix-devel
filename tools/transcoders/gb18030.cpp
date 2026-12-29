@@ -17,8 +17,8 @@
 #include <kernel/basis/s2p_kernel.h>
 #include <kernel/io/source_kernel.h>
 #include <kernel/io/stdout_kernel.h>
-#include <kernel/streamutils/deletion.h>
-#include <kernel/streamutils/pdep_kernel.h>
+#include <kernel/streamutils/filterbymask.h>
+#include <kernel/streamutils/spreadbymask.h>
 #include <kernel/util/error_monitor_kernel.h>
 #include <pablo/pablo.h>
 #include <toolchain/toolchain.h>
@@ -632,8 +632,7 @@ gb18030FunctionType generatePipeline(CPUDriver & driver, unsigned encodingBits, 
     StreamSet * const byte2 = P.CreateStreamSet(8);
     StreamSet * const nybble2 = P.CreateStreamSet(4);
 
-    FilterByMask(P, GB_mask1, GB_prefix4, GB_4byte);
-    FilterByMask(P, GB_mask1, BasisBits, byte1);
+    FilterByMask(P, GB_mask1, {GB_prefix4, BasisBits}, {GB_4byte, byte1});
     FilterByMask(P, GB_mask2, BasisBits, nybble1);
     FilterByMask(P, GB_mask3, BasisBits, byte2);
     FilterByMask(P, GB_mask4, BasisBits, nybble2);
@@ -689,7 +688,7 @@ gb18030FunctionType generatePipeline(CPUDriver & driver, unsigned encodingBits, 
         // Calculate the u8final deposit mask.
         StreamSet * const extractionMask = P.CreateStreamSet();
         P.CreateKernelCall<UTF8fieldDepositMask>(utfBasis, u8fieldMask, extractionMask);
-        P.CreateKernelCall<StreamCompressKernel>(extractionMask, u8fieldMask, u8final);
+        FilterFieldCompressedByMask(P, extractionMask, u8fieldMask, u8final);
 
         P.CreateKernelCall<UTF8_DepositMasks>(u8final, u8initial, u8mask12_17, u8mask6_11);
 

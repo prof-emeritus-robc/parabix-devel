@@ -4,10 +4,11 @@
  */
 #pragma once
 
-#include <kernel/core/kernel.h>
 #include <llvm/IR/Value.h>
 #include <string>
-#include <kernel/scan/base.h>
+#include <vector>
+#include <kernel/core/kernel.h>
+#include <kernel/streamutils/stream_select.h>
 namespace kernel { class PipelineBuilder; }
 namespace kernel { class Scalar; }
 namespace kernel { class StreamSet; }
@@ -37,8 +38,10 @@ enum class StreamExpandOptimization {None, NullCheck};
     Depending on the expected density of the mask stream, different optimizations
     can be chosen.   The expansionFieldWidth parameter may also affect performance.
 
-    SpreadByMask employs two kernels in sequence:  StreamExpandKernel followed by
-    FieldDepositKernel.
+    Bit streams are spread by one kernel (BitSpreadKernel, spreadbymask.cpp), which looks at
+    each block of the mask: blocks of all 0s and all 1s take little time, so that there is no
+    need for StreamExpandOptimization.  With an expansionFieldWidth other than 64, or
+    -spread-mode=separate, StreamExpandKernel is followed by FieldDepositKernel instead.
 
     The mask may be a repeating stream set (P.CreateRepeatingStreamSet), which has
     no end of its own.  The output then ends immediately after the mask position
@@ -55,11 +58,76 @@ void SpreadByMask(PipelineBuilder & P,
                   unsigned expansionFieldWidth = 64,
                   ProcessingRateProbabilityDistribution itemsPerOutputUnit = GammaDistribution(5.0f, 0.1f));
 
+struct SpreadByMaskOptions {
+    // The field width for expansion, before the bits of each field are deposited.  With
+    // another width than 64, each stream set is spread by itself, by two kernels.
+    unsigned fieldWidth = 64;
+    ProcessingRateProbabilityDistribution itemsPerOutputUnit = GammaDistribution(5.0f, 0.1f);
+};
+
+/*  SpreadByMask of several stream sets by one mask: outputs[i] is inputs[i] spread, with
+    the same number of streams and field width.  Give the stream sets to be spread by the
+    same mask together where one does not depend on the output of another: the bit streams
+    of all of them are then spread by one kernel.  */
+void SpreadByMask(PipelineBuilder & P, StreamSet * mask,
+                  const std::vector<StreamSet *> & inputs,
+                  const std::vector<StreamSet *> & outputs,
+                  const SpreadByMaskOptions & options = SpreadByMaskOptions());
+
+/*  What the output of MergeByMask has at the positions where the mask is 0.  */
+class Unmarked {
+public:
+    enum class Kind {Fill, InPlace, Compacted};
+    /*  A constant.  For bit streams, bit i of value is the bit of stream i (0 for the
+        streams from the 64th on), and nothing is set after the end of the mask.  For wider
+        elements, value is the element, in every stream.  */
+    static Unmarked Fill(uint64_t value = 0) { return Unmarked(Kind::Fill, value, nullptr); }
+    /*  The item of base at the same position.  The output replaces base (an InOut
+        attribute), which is read by the other kernels before that: base can be replaced only
+        once, and no kernel that reads it can depend on the output.  It must also not be the
+        output of a kernel that the pipeline merges with an identical one, unless both outputs
+        are read only before it is replaced (relationship_analysis.cpp orders the readers before
+        it merges the kernels).  */
+    static Unmarked InPlace(StreamSet * base) { return Unmarked(Kind::InPlace, 0, base); }
+    /*  The next item of items, which has one for each 0 bit of the mask.  */
+    static Unmarked Compacted(StreamSet * items) { return Unmarked(Kind::Compacted, 0, items); }
+
+    Kind kind() const { return mKind; }
+    uint64_t value() const { return mValue; }
+    StreamSet * streamSet() const { return mStreamSet; }
+private:
+    Unmarked(Kind kind, uint64_t value, StreamSet * streamSet) : mKind(kind), mValue(value), mStreamSet(streamSet) {}
+    Kind mKind;
+    uint64_t mValue;
+    StreamSet * mStreamSet;
+};
+
+/*  One output of MergeByMask: the next item of marked (a stream set, or a selection of
+    streams: stream_select.h) at each 1 bit of the mask, and unmarked at each 0 bit.  With
+    zeroExtend, marked is extended with 0s as required to match the mask (bit streams only,
+    and not with Compacted).  */
+struct MaskedItem {
+    MaskedItem(StreamSet * marked, StreamSet * output, Unmarked unmarked = Unmarked::Fill(0), bool zeroExtend = false);
+    MaskedItem(SelectOperation marked, StreamSet * output, Unmarked unmarked = Unmarked::Fill(0), bool zeroExtend = false);
+    SelectOperation marked;
+    StreamSet * output;
+    Unmarked unmarked;
+    bool zeroExtend;
+};
+
+/*  The general form of spreading and merging: several outputs by one mask.  SpreadByMask,
+    ExpandFilter and MergeByMask of two stream sets are the cases Fill(0), Fill(1) and
+    Compacted.  A repeating mask cannot be used with Compacted.  */
+void MergeByMask(PipelineBuilder & P, StreamSet * mask, const std::vector<MaskedItem> & items,
+                 const SpreadByMaskOptions & options = SpreadByMaskOptions());
+
 /*   Applying the given spreadmask, spread a filter mask, filling in 1 bits at the
      inserted positions.  */
 void ExpandFilter(PipelineBuilder & P,
                   StreamSet * spreadMask, StreamSet * filter, StreamSet * expanded);
 
+/*   Merge a and b: the next item of a at each 1 bit of the mask, and the next item of b
+     at each 0 bit.  */
 void MergeByMask(PipelineBuilder & P, StreamSet * mask, StreamSet * a, StreamSet *b, StreamSet * merged);
 
 /*  Create a spread mask for inserting a single item into a stream for each position
@@ -103,41 +171,23 @@ private:
     const InsertPosition mInsertPos;
 };
 
-class InsertionSpreadMaskKernel final : public TwoLevelScanKernel {
+class InsertionSpreadMaskKernel final : public MultiBlockKernel {
 public:
     InsertionSpreadMaskKernel(LLVMTypeSystemInterface & ts,
                               StreamSet * insertion_counts, StreamSet * spread_mask,
                               InsertPosition p = InsertPosition::Before);
 protected:
-    static const unsigned ScanWordWidth = 64;
-    void initialize(KernelBuilder & b) override;
-    void wordPrologueLogic(KernelBuilder & b,
-                           llvm::Value * absWordPos,
-                           std::vector<llvm::Value *> indexWord,
-                           std::vector<llvm::Value *> & loopVars) override;
-    void generateProcessingLogic(KernelBuilder & b,
-                                 llvm::Value * absItemPos,
-                                 std::vector<llvm::Value *> & loopVars) override;
-    void finalize(KernelBuilder & b, std::vector<llvm::Value *> & loopVarFinalValues) override;
-
+    void generateMultiBlockLogic(KernelBuilder & b, llvm::Value * const numOfStrides) override;
 private:
+    // The position in the output and the bits before it in its word, which are not yet stored.
+    struct Pending {
+        llvm::Value * position;
+        llvm::Value * bits;
+    };
+    Pending generateDenseWord(KernelBuilder & b, const std::vector<llvm::Value *> & counts, llvm::Value * outputPtr, Pending pending, unsigned fieldWidth);
+    Pending generateSparseWord(KernelBuilder & b, const std::vector<llvm::Value *> & counts, llvm::Value * marks, llvm::Value * outputPtr, Pending pending);
     const unsigned mBixBits;
-    const unsigned mExpansionWidth;
     const InsertPosition mInsertPos;
-    enum LoopVars {bn_processed = 0, sm_produced = 1, sm_pending = 2};
-    // Values initialized in scan word prologue for use
-    // throughout item processing logic.
-    std::vector<llvm::Value *> mMasks;
-};
-
-class ByteCombine final : public MultiBlockKernel {
-public:
-    ByteCombine(LLVMTypeSystemInterface & ts,
-                StreamSet * const byteStream1,
-                StreamSet * const byteStream2,
-                StreamSet * const outputBytes);
-protected:
-    void generateMultiBlockLogic(KernelBuilder & kb, llvm::Value * const numOfBlocks) override;
 };
 
 /* The following kernels are used by SpreadByMask internally. */
@@ -182,6 +232,7 @@ public:
 protected:
     void generateMultiBlockLogic(KernelBuilder & kb, llvm::Value * const numOfBlocks) override;
 private:
+    void generateMergeByBlocks(KernelBuilder & kb, llvm::Value * const numOfStrides, bool byWords);
     const unsigned mFieldWidth;
     const unsigned mSelectedStreamCount;
 };
@@ -196,25 +247,6 @@ private:
     const unsigned mStreamCount;
 };
 
-
-class PDEPFieldDepositKernel final : public MultiBlockKernel {
-public:
-    PDEPFieldDepositKernel(LLVMTypeSystemInterface & ts, StreamSet * mask, StreamSet * expandedA, StreamSet * outputs, const unsigned fieldWidth = sizeof(size_t) * 8);
-protected:
-    void generateMultiBlockLogic(KernelBuilder & kb, llvm::Value * const numOfStrides) override;
-private:
-    const unsigned mPDEPWidth;
-    const unsigned mStreamCount;
-};
-
-class PDEPkernel final : public MultiBlockKernel {
-public:
-    PDEPkernel(LLVMTypeSystemInterface & ts, const unsigned swizzleFactor = 4, std::string name = "PDEP");
-private:
-    void generateMultiBlockLogic(KernelBuilder & b, llvm::Value * const numOfStrides) final;
-private:
-    const unsigned mSwizzleFactor;
-};
 
 class ByteSpreadByMaskKernel final : public MultiBlockKernel {
 public:

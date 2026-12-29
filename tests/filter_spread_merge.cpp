@@ -42,7 +42,7 @@
 #include <fcntl.h>
 #include <unistd.h>
 
-using namespace llvm;
+namespace cl = llvm::cl;
 using namespace kernel;
 
 enum class Operation { Filter, Fields, Bytes, Sets, Pairs, Spread, Merge, Items, ShiftBack, Insert };
@@ -81,15 +81,15 @@ int main(int argc, char * argv[]) {
     } else if (operationName == "shiftback") {
         operation = Operation::ShiftBack;
     } else if (operationName != "filter") {
-        errs() << "filter_spread_merge: unknown operation " << operationName << "\n";
+        llvm::errs() << "filter_spread_merge: unknown operation " << operationName << "\n";
         return 1;
     }
     if (streamCount < 1 || streamCount > 21) {
-        errs() << "filter_spread_merge: -n must be 1 to 21\n";
+        llvm::errs() << "filter_spread_merge: -n must be 1 to 21\n";
         return 1;
     }
     if (elementWidth != 8 && elementWidth != 16 && elementWidth != 32 && elementWidth != 64) {
-        errs() << "filter_spread_merge: -width must be 8, 16, 32 or 64\n";
+        llvm::errs() << "filter_spread_merge: -width must be 8, 16, 32 or 64\n";
         return 1;
     }
     CPUDriver driver("filter_spread_merge");
@@ -122,7 +122,7 @@ int main(int argc, char * argv[]) {
     const int fd = open(inputFile.c_str(), O_RDONLY);
     const int maskfd = open(maskFile.c_str(), O_RDONLY);
     if (fd < 0 || maskfd < 0) {
-        errs() << "filter_spread_merge: cannot open the input files\n";
+        llvm::errs() << "filter_spread_merge: cannot open the input files\n";
         return 1;
     }
     if (operation == Operation::Bytes) {

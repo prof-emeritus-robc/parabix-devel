@@ -232,7 +232,7 @@ public:
 protected:
     void generateMultiBlockLogic(KernelBuilder & kb, llvm::Value * const numOfBlocks) override;
 private:
-    void generateWordMerge(KernelBuilder & kb, llvm::Value * const numOfStrides);
+    void generateMergeByBlocks(KernelBuilder & kb, llvm::Value * const numOfStrides, bool byWords);
     const unsigned mFieldWidth;
     const unsigned mSelectedStreamCount;
 };

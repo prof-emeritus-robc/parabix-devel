@@ -191,6 +191,41 @@ Value * AlignedBlocks::load(KernelBuilder & b, StringRef source, Value * stream)
     return b.CreateOr(low, high);
 }
 
+//  Expands the bits for the 1s of a block of a mask, given from the first of them on, so that
+//  each field has those for the 1s of the same field of the mask.
+class FieldExpansion {
+public:
+    FieldExpansion(KernelBuilder & b, Value * mask);
+    Value * expand(KernelBuilder & b, Value * bits) const;
+    Value * itemCount() const {return mItemCount;}
+private:
+    Value * mItemCount;
+    Value * mLowField;
+    Value * mHighField;
+    Value * mLowShift;
+    Value * mHighShift;
+};
+
+FieldExpansion::FieldExpansion(KernelBuilder & b, Value * mask) {
+    const unsigned numFields = b.getBitBlockWidth() / WordWidth;
+    Constant * const widthSplat = b.getSplat(numFields, b.getIntN(WordWidth, WordWidth));
+    Constant * const widthLessOne = b.getSplat(numFields, b.getIntN(WordWidth, WordWidth - 1));
+    Value * partialSum = b.hsimd_partial_sum(WordWidth, b.simd_popcount(WordWidth, mask));
+    mItemCount = b.CreateZExtOrTrunc(b.mvmd_extract(WordWidth, partialSum, numFields - 1), b.getSizeTy());
+    //  The first of the bits of each field, and the source fields and shifts for them.
+    partialSum = b.fwCast(WordWidth, b.mvmd_slli(WordWidth, partialSum, 1));
+    mLowField = b.CreateUDiv(partialSum, widthSplat);
+    mHighField = b.CreateUDiv(b.CreateAdd(partialSum, widthLessOne), widthSplat);
+    mLowShift = b.CreateAnd(partialSum, widthLessOne);
+    mHighShift = b.CreateAnd(b.CreateSub(widthSplat, mLowShift), widthLessOne);
+}
+
+Value * FieldExpansion::expand(KernelBuilder & b, Value * bits) const {
+    Value * const low = b.simd_srlv(WordWidth, b.mvmd_shuffle(WordWidth, bits, mLowField), mLowShift);
+    Value * const high = b.simd_sllv(WordWidth, b.mvmd_shuffle(WordWidth, bits, mHighField), mHighShift);
+    return b.bitCast(b.CreateOr(low, high));
+}
+
 //  Spreads consecutive streams of one or more stream sets by the same mask, in one kernel.
 //  For each block of the mask, one of
 //    - nothing marked: 0s;
@@ -1011,24 +1046,12 @@ Value * BitSpreadKernel::generateVectors(KernelBuilder & b, Value * mask, Value 
     Type * const fieldTy = b.getIntNTy(W);
     const unsigned numFields = b.getBitBlockWidth() / W;
     const unsigned n = mStreams.size();
-    Constant * const widthSplat = b.getSplat(numFields, b.getIntN(W, W));
     Constant * const widthLessOne = b.getSplat(numFields, b.getIntN(W, W - 1));
     Constant * const ones = b.getSplat(numFields, b.getIntN(W, 1));
-    Value * partialSum = b.hsimd_partial_sum(W, b.simd_popcount(W, mask));
-    Value * const blockPopCount = b.CreateZExtOrTrunc(b.mvmd_extract(W, partialSum, numFields - 1), b.getSizeTy());
-    Value * const nextPosition = b.CreateAdd(position, blockPopCount);
-    //  The first of the bits of each field, and the source fields and shifts for them.
-    partialSum = b.fwCast(W, b.mvmd_slli(W, partialSum, 1));
-    Value * const lowField = b.CreateUDiv(partialSum, widthSplat);
-    Value * const highField = b.CreateUDiv(b.CreateAdd(partialSum, widthLessOne), widthSplat);
-    Value * const lowShift = b.CreateAnd(partialSum, widthLessOne);
-    Value * const highShift = b.CreateAnd(b.CreateSub(widthSplat, lowShift), widthLessOne);
+    const FieldExpansion expansion(b, mask);
+    Value * const nextPosition = b.CreateAdd(position, expansion.itemCount());
     std::vector<Value *> expanded = alignedSource(b, position, nextPosition);
-    for (Value * & bits : expanded) {
-        Value * const low = b.simd_srlv(W, b.mvmd_shuffle(W, bits, lowField), lowShift);
-        Value * const high = b.simd_sllv(W, b.mvmd_shuffle(W, bits, highField), highShift);
-        bits = b.bitCast(b.CreateOr(low, high));
-    }
+    for (Value * & bits : expanded) bits = expansion.expand(b, bits);
     auto deposit = [&]() {
         if (b.preferScalarPdep(W, n)) {
             // Each field by itself, to memory (a vector is not assembled from the results).
@@ -1551,9 +1574,9 @@ StreamMergeKernel::StreamMergeKernel(LLVMTypeSystemInterface & ts,
     setStride(StreamMergeStrideSize * ts.getBitBlockWidth());
 }
 
-//  By words, as in BitSpreadKernel: each word of the mask takes the bits for its 1s from one
-//  source, and those for its 0s from the other.  A block all from one source is copied.
-void StreamMergeKernel::generateWordMerge(KernelBuilder & b, Value * const numOfStrides) {
+//  As in BitSpreadKernel: a block all from one source is copied.  Otherwise the bits for the 1s
+//  of the mask come from one source, and those for its 0s from the other, by words or by vectors.
+void StreamMergeKernel::generateMergeByBlocks(KernelBuilder & b, Value * const numOfStrides, const bool byWords) {
     Type * const sizeTy = b.getSizeTy();
     Constant * const ZERO = b.getSize(0);
     Constant * const BLOCK_WIDTH = b.getSize(b.getBitBlockWidth());
@@ -1612,19 +1635,40 @@ void StreamMergeKernel::generateWordMerge(KernelBuilder & b, Value * const numOf
     }
 
     b.SetInsertPoint(general);
-    std::vector<Value *> maskWords[2] = {loadMaskWords(b, "marker", blockNo), {}};
-    for (Value * const word : maskWords[0]) maskWords[1].push_back(b.CreateNot(word));
-    SourceWords words[2];
-    for (unsigned s = 0; s < 2; s++) {
-        words[s] = locateWords(b, {sources[s]}, streamBase, maskWords[s], position[s]);
-        nextPosition[s]->addIncoming(words[s].nextPosition, b.GetInsertBlock());
-    }
-    for (unsigned i = 0; i < mSelectedStreamCount; i++) {
-        const std::vector<Value *> bits1 = depositWords(b, words[0], 0, i, maskWords[0]);
-        const std::vector<Value *> bits2 = depositWords(b, words[1], 0, i, maskWords[1]);
-        Value * const outputPtr = output(i, blockNo);
-        for (unsigned k = 0; k < bits1.size(); k++) {
-            b.CreateAlignedStore(b.CreateOr(bits1[k], bits2[k]), b.CreateGEP(b.getIntNTy(WordWidth), outputPtr, b.getInt32(k)), WordWidth / 8);
+    if (byWords) {
+        std::vector<Value *> maskWords[2] = {loadMaskWords(b, "marker", blockNo), {}};
+        for (Value * const word : maskWords[0]) maskWords[1].push_back(b.CreateNot(word));
+        SourceWords words[2];
+        for (unsigned s = 0; s < 2; s++) {
+            words[s] = locateWords(b, {sources[s]}, streamBase, maskWords[s], position[s]);
+            nextPosition[s]->addIncoming(words[s].nextPosition, b.GetInsertBlock());
+        }
+        for (unsigned i = 0; i < mSelectedStreamCount; i++) {
+            const std::vector<Value *> bits1 = depositWords(b, words[0], 0, i, maskWords[0]);
+            const std::vector<Value *> bits2 = depositWords(b, words[1], 0, i, maskWords[1]);
+            Value * const outputPtr = output(i, blockNo);
+            for (unsigned k = 0; k < bits1.size(); k++) {
+                b.CreateAlignedStore(b.CreateOr(bits1[k], bits2[k]), b.CreateGEP(b.getIntNTy(WordWidth), outputPtr, b.getInt32(k)), WordWidth / 8);
+            }
+        }
+    } else {
+        Value * const marked = b.loadInputStreamBlock("marker", b.getInt32(0), blockNo);
+        Value * const masks[2] = {marked, b.simd_not(marked)};
+        std::vector<Value *> toMerge[2];
+        for (unsigned s = 0; s < 2; s++) {
+            const FieldExpansion expansion(b, masks[s]);
+            Value * const end = b.CreateAdd(position[s], expansion.itemCount());
+            const AlignedBlocks blocks(b, position[s], end);
+            for (unsigned i = 0; i < mSelectedStreamCount; i++) {
+                Value * const stream = b.CreateAdd(streamBase, ConstantInt::get(streamBase->getType(), i));
+                toMerge[s].push_back(expansion.expand(b, blocks.load(b, sources[s], stream)));
+            }
+            // (all streams together, so that the mask's own work is done once: idisa_builder.cpp)
+            toMerge[s] = b.simd_pdep(WordWidth, toMerge[s], masks[s]);
+            nextPosition[s]->addIncoming(end, b.GetInsertBlock());
+        }
+        for (unsigned i = 0; i < mSelectedStreamCount; i++) {
+            b.CreateBlockAlignedStore(b.bitCast(b.simd_or(toMerge[0][i], toMerge[1][i])), output(i, blockNo));
         }
     }
     b.CreateBr(next);
@@ -1639,9 +1683,8 @@ void StreamMergeKernel::generateWordMerge(KernelBuilder & b, Value * const numOf
 }
 
 void StreamMergeKernel::generateMultiBlockLogic(KernelBuilder & b, llvm::Value * const numOfStrides) {
-    if (mFieldWidth == WordWidth && (SpreadModeOption == SpreadMode::Words
-                                     || (SpreadModeOption == SpreadMode::Auto && b.preferSpreadByWords(mSelectedStreamCount)))) {
-        generateWordMerge(b, numOfStrides);
+    if (mFieldWidth == WordWidth && (SpreadModeOption == SpreadMode::Words || SpreadModeOption == SpreadMode::Auto)) {
+        generateMergeByBlocks(b, numOfStrides, SpreadModeOption == SpreadMode::Words || b.preferSpreadByWords(mSelectedStreamCount));
         return;
     }
     Type * fieldWidthTy = b.getIntNTy(mFieldWidth);

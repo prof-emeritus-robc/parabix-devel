@@ -50,7 +50,7 @@ An entry is removed when its bug is fixed; the fixing commit says so.
   this debugging option is affected. Reproduction:
   `nfd --reintegrate=byte-replace -DisableInOutAttributes` on some KB of ASCII
   text with one accented letter. To be fixed with stage 5 of
-  [spread-by-mask.md](working/spread-by-mask.md). *Last confirmed:*
+  [the spread-by-mask plan](working/spread-by-mask.md#6-stages). *Last confirmed:*
   2026-12-27, LLVM 18, x86-64.
 
 - **`--asserts=streams` fails for `SpreadByMask` of a source that ends at the

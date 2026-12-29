@@ -1,6 +1,6 @@
 # Working plan: a unified SpreadByMask and MergeByMask
 
-Status: 2026-12-28, in progress on the branch `spreadbymask-refactor`. Stages 0 to 2 are done, and the first part of stage 3: [the integrated kernel](#the-integrated-kernel-bitspreadkernel). The order of the rest follows [insertions of short strings](#insertions-of-short-strings). Measurements not said to be of the integrated kernel come from a throwaway prototype, which is not on the branch. `FilterByMask` is described in [filter-by-mask.md](../filter-by-mask.md).
+Status: 2026-12-29. Merged into master: stages 0 to 2, and stage 3 but for the deposit in place. (Master has all of the branch `spreadbymask-refactor` since `f7a7d6b16`.) **How the code works now is in [spread-by-mask.md](../spread-by-mask.md)**; this plan keeps the measurements, the reasons and [the stages still to do](#6-stages). Measurements not said to be of the integrated kernels come from a throwaway prototype.
 
 Decided: the integrated kernel chooses run copying or expansion and deposit itself, from the architecture and the mask; in-place (`InOut`) forms are a supported alternative; `FilterByMask` is left to a separate plan.
 
@@ -467,6 +467,8 @@ With other numbers of streams:
 
 ### Selection
 
+(As designed. What was built is simpler: the builder's `preferSpreadByWords` and `preferSpreadByRuns`, with a limit of 2 runs. There is no limit for bytes yet, as that is stage 5.)
+
 Two steps, with no part for the caller:
 
 1. **Architecture, when the kernel is generated.** The builder gives the limits for the field width and the number of streams N (over all items). A mode that can never pay is not generated.
@@ -712,14 +714,14 @@ Each stage is one reviewable change that leaves all tests passing.
 | 0 | **Done.** Fix the two wide-stream bugs of §1 for spread and merge | 7 new cases in `test_bit_movement` fail before and pass after; the 6 related test programs pass |
 | 1 | **Done.** Rename; then, separately, remove the dead code of §1 | All targets build, research tools included; the generated IR is the same with and without the dead code |
 | 2 | **Done.** Interface of §2 over the existing kernels, one kernel call per item; `ExpandFilter` and xlit's filling use it | The spread and merge kernels of existing calls have the same IR; new cases in `test_bit_movement`, and the operation `items` in `filter_spread_merge_test` |
-| 3 | Integrated bit-stream kernel for vectors of sets. **Done:** (a) the general path by words where BMI2 makes it faster; (b) Empty and Realign per block; Runs where there is no PDEP; `-spread-mode`. (c) merges by words, in `StreamMergeKernel`; (d) `InsertionSpreadMask` by words; (e) one call for the spreads by one mask in the CSV tools and `icgrep`, and templates for the colours by default. (f) block copies for merges by vectors; copying whole runs of bits was tried and dropped. **To do:** (g) the in-place deposit, after the pipeline orders the readers of merged kernels; the general path on NEON with 8 and 16 streams | `QA/spread_by_mask_perf.py`, with the masks of §3 and merges: no mask of the tools slower than now by more than its noise at N = 1, 2, 4, 8, 16, 21, on AVX-512, AVX2 with and without BMI2, and NEON. Not met without BMI2 on the general path. The cycles of `csv2json` and `icgrep -colors=always` |
+| 3 | Integrated bit-stream kernel for vectors of sets. **Done:** (a) the general path by words where BMI2 makes it faster; (b) Empty and Realign per block; Runs where there is no PDEP; `-spread-mode`. (c) merges by words, in `StreamMergeKernel`; (d) `InsertionSpreadMask` by words; (e) one call for the spreads by one mask in the CSV tools and `icgrep`, and templates for the colours by default. (f) block copies for merges by vectors; copying whole runs of bits was tried and dropped. **To do:** (g) the in-place deposit, after the pipeline orders the readers of merged kernels | `QA/spread_by_mask_perf.py`, with the masks of §3 and merges: no mask of the tools slower than now by more than its noise at N = 1, 2, 4, 8, 16, 21, on AVX-512, AVX2 with and without BMI2, and NEON. Not met without BMI2 on the general path. The cycles of `csv2json` and `icgrep -colors=always` |
 | 4 | Group the calls listed in §3 (those by the same mask in the CSV tools and `icgrep` are done: (e) of stage 3) | Same outputs; the affected tools measured before and after |
 | 5 | Integrated byte merge, choosing pack or run copying per 512 positions; `InPlace` for bytes, with its copying fallback; `RunMerge` and `ByteReplaceByMask` become wrappers | Within 5% of the better of `ElemMerge` and `RunMerge` at every run length of §4; nfd, nfc and xlit corpora measured and recorded in `normalization.md` |
 | 6 | The same for bit-stream merges (its kernel moved to (c) of stage 3; what is left is the choice by mask) | As stage 3 |
-| 7 | NEON limits, measured on the M3 from stage 3 on; SVE feature detection, `BDEP` and limits | Measured on ARM hardware |
+| 7 | **Done:** NEON limits, [measured](#neon) on an M1, and `PMULL` for the move masks. **To do:** the same on an M3, to see that they agree; SVE feature detection, `BDEP` and limits | Measured on ARM hardware |
 | 8 | Remove replaced kernels; regenerate `command-line-reference.md`; fold this plan into a summary | `separate` mode unused for one release |
 
-Stage 5 depends only on stage 2, so it can go before stages 3 and 4. It may have the largest effect on the normalizers.
+Stage 5 depends only on stage 2, so it can go before stage 4. It was expected to have the largest effect on the normalizers. That is now doubtful: `bit` is the default on x86-64, and as quick as `run` on the M1. What is left is one form less to choose, and the repair of `ByteReplaceByMask`.
 
 ## 7. Tests
 

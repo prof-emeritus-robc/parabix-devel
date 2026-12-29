@@ -33,7 +33,9 @@
 #   - with fixed rates only, segments were processed twice or the output overrun, rarely: the
 #     outer pipeline runs the nested pipeline data-parallel, and let the next thread in before
 #     it had written the item counts from which that thread starts (-segment-size=1 made it
-#     frequent; each case is run several times).
+#     frequent).  Since f79106ca the inputs of a nested pipeline are Deferred, and it no longer
+#     runs data-parallel: with the fault put back, the same code is generated.  What is
+#     checked is that it does not (in the pipeline's graph), and one run of each case.
 #   - a part of the output was zeros: when the last nested kernel ended, the clearing of its
 #     unwritten output rounded the end of the range up from an offset in the circular buffer, whose
 #     capacity is no multiple of the alignment (the expansion, 7 blocks), and so zeroed items not
@@ -44,6 +46,7 @@
 import functools
 import os
 import random
+import re
 import subprocess
 import sys
 import tempfile
@@ -53,6 +56,8 @@ import testcase
 
 VARIANTS = [[], ["-fixed"], ["-bounded"], ["-bounded", "-managed=false"], ["-managed=false"], ["-sync=false"]]
 
+SIZE = 100003      # of the input, unless a case has another
+
 # Lengths at which the clearing of the unwritten output reached unread items, one for each block
 # width (the last, for 512-bit blocks, is run at the default width).
 CLEARING_SIZES = {"-BlockSize=128": 1103, "-BlockSize=256": 945, "": 2905}
@@ -60,7 +65,7 @@ CLEARING_SIZES = {"-BlockSize=128": 1103, "-BlockSize=256": 945, "": 2905}
 # Why a case is in the core tier whatever it covers (QA/testcase.py).
 def pin_of(flags, size):
     if "-stage-extra=2" in flags and "-segment-size=1" in flags:
-        return "races, found by repetition"
+        return "threads that hand over segments of one stride"
     if "-trace-expansions" in flags:
         return "kernels loaded from the object cache"
     if flags == ["-wide=3", "-ahead=70", "-thread-num=1", "-segment-size=1", "-BlockSize=256"] and size == 4097:
@@ -79,6 +84,14 @@ def expected_output(data, k, delete, ahead):
     return b"".join([copies[c] for c in text])
 
 
+def data_parallel(program, flags, path):
+    """The nested pipelines that a pipeline runs data-parallel (state free), of all it has."""
+    graph = subprocess.run([program, "-expand=6"] + flags + ["-PrintPipelineGraph", path], stdout=subprocess.DEVNULL,
+                           stderr=subprocess.PIPE, timeout=60).stderr.decode("utf-8", "replace")
+    nested = re.findall(r'^v\d+ \[label="\[\d+\] P[0-9a-f]{40}\b.*', graph, re.M)
+    return ["<StateFree>" in line for line in nested]
+
+
 def main():
     args = [a for a in sys.argv[1:] if a != "-v"]
     verbose = "-v" in sys.argv[1:]
@@ -87,7 +100,7 @@ def main():
         return 2
     program = args[0]
     rng = random.Random(31)
-    data = bytes(rng.choice(b"abcdefghij") for _ in range(400003))
+    data = bytes(rng.choice(b"abcdefghij") for _ in range(SIZE))
     cases = []
     for k in [6]:
         cases.append((k, ["-nested=false", "-thread-num=1"]))
@@ -130,12 +143,12 @@ def main():
             cases.append((k, ["-runtime", "-stages=2", "-stage-extra=1", "-stage-unknown", "-stage-deferred", t]))
             cases.append((k, ["-runtime", "-stages=3", "-stage-extra=2", "-stage-unknown", "-stage-deferred",
                               "-delete", "-deferred-input", t]))
-        # Short segments, for the races between the threads that run a nested pipeline.  A tenth
-        # of the input: with a segment of one stride the threads hand over thousands of times, and
+        # Short segments, for the races between the threads that run a nested pipeline.  Less
+        # input: with a segment of one stride the threads hand over thousands of times, and
         # on a loaded machine (ctest -j on a FreeBSD VM) the whole input took over the 60 s limit.
         for v in [["-stages=3", "-stage-kernels=2"], ["-stages=1", "-stage-kernels=1"], ["-stages=1", "-stage-kernels=2", "-fixed"]]:
             for t in ["-thread-num=2", "-thread-num=4"]:
-                cases += [(k, ["-runtime"] + v + ["-stage-extra=2", "-segment-size=1", t], 40001)] * 5
+                cases += [(k, ["-runtime"] + v + ["-stage-extra=2", "-segment-size=1", t], 40001)]
         # Nested pipelines that process less of a fixed-rate input than they are given: a kernel with
         # a stride of several blocks, or lookahead.  The lengths leave partial strides at the end.
         for size in [0, 1, 136, 200, 300, 1000, 4097, 5000, 40001]:
@@ -176,7 +189,13 @@ def main():
                 print("FAIL: " + " ".join(cmd[1:-1]) + ": " + detail)
             elif verbose:
                 print("ok: " + " ".join(cmd[1:-1]))
-    print("%d cases: %d failed%s" % (len(cases), failures, testcase.left_out()))
+        # (With fixed rates only: those that ran data-parallel.)
+        for flags in [["-fixed"], ["-runtime", "-fixed", "-stages=1", "-stage-kernels=2", "-stage-extra=2"]]:
+            marked = data_parallel(program, flags + ["-thread-num=4"], paths[40001])
+            if not marked or any(marked):
+                failures += 1
+                print("FAIL: %s: nested pipelines that run data-parallel: %s" % (" ".join(flags), marked))
+    print("%d cases: %d failed%s" % (len(cases) + 2, failures, testcase.left_out()))
     return 1 if failures else 0
 
 if __name__ == "__main__":

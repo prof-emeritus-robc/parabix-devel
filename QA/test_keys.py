@@ -44,7 +44,7 @@ ALL_DATA = sorted(set(DATA.values()))
 # Variables of the environment that don't change what a test does
 OTHER_VARIABLES = {'PARABIX_TEST_TIER', 'PARABIX_OBJECT_CACHE_DIR', 'PARABIX_SYSTEM_OBJECT_CACHE_DIR', 'PARABIX_COVERAGE_DIR',
                    'PARABIX_TEST_KEYS', 'PARABIX_TEST_LISTING', 'PARABIX_TESTS_UNCHANGED',
-                   'PARABIX_TESTS_CHANGED'}
+                   'PARABIX_TESTS_CHANGED', 'PARABIX_BUILD'}
 
 
 def sha(data):

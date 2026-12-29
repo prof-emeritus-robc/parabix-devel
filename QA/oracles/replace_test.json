@@ -1,0 +1,30 @@
+{
+ "long lines: #([a-z0-9]*)([0-9]); -> \\2-\\1": {
+  "result": "7f7cf6ce90453a2442773c1e5039b93a4bc1368e46dc84bcd8b2e5f938df7cff",
+  "source": "22e9db8a845d3743b4f21fd3a8fe184d4a024263a57ad9dfc888ffccd581647b"
+ },
+ "long lines: #([a-z0-9]*)([0-9]); -> \\2\\1\\2": {
+  "result": "afc31546ae976deabef9cd3dd3f040d50534c12f1274acb185b6d8738359c22e",
+  "source": "0d453a1334f2efdfef90aee358a583ea1bab0328fe4e93921c18d3113a40b738"
+ },
+ "long lines: #([a-z0-9]*)([^ #a-z0-9]) -> \\2\\1": {
+  "result": "1b7ddee6b2d0f915654f46bd16df5ac4f283df717a691675d286db47c2389313",
+  "source": "b13142cd376c38e6b7252fbef08344a88e71d07388267a6bd5c3e3920ae31424"
+ },
+ "long lines: #([a-z0-9]*)[0-9]; -> \\1<\\g<0>>\\1": {
+  "result": "6f05010506ac3680bc899c15b80b310ca5e8636d26905b1a85a779a339122f32",
+  "source": "ce14fa755a665e9ddc661ae3ccf50122e05ec4829802b5434260f162c60ff442"
+ },
+ "long lines: #([a-z0-9]*[a-z])([0-9]+)-([a-z\u00e9]+); -> \\1.\\2.\\3": {
+  "result": "a81212a14ed2abfba9c8cbab9e5c36ba2d0ecc1b7348b7614a67ef3d3d7dab15",
+  "source": "f9211cf662792d6cc7c21a790fa0f1eea0aef8107650c34f2cd9e1b2bed9d3ed"
+ },
+ "long lines: #([a-z])([a-z0-9]*[0-9])! -> \\2\\1": {
+  "result": "eb81f3dd027d2c582c8523532cc2e7f293c1afa318cfb5ae2f28d574730b3ec3",
+  "source": "6afbc90206524097cab45bb57b45f61e41d0020b1a3822e47f9f3c3aa00f8c3b"
+ },
+ "long lines: ([a-z0-9]*[a-z])[0-9]+; -> <\\1>": {
+  "result": "639a7e1594b6c489acb24b9ec326e0c49df1c766983e80e6ff1174b78505e5be",
+  "source": "c694a40aeef85250a0ed81f3d2f07f9fd1e4fe8d392b3b3d2cb71857977f1b2a"
+ }
+}

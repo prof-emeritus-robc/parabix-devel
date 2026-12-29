@@ -165,3 +165,30 @@ if testcase.selected(case):
 The id has no paths.  Several runs that are compared are one case, with the same id.
 Without `$PARABIX_COVERAGE_DIR`, `testcase.run` is `subprocess.run`.  With it, each run has
 an empty object cache, so that its kernels are generated, and every case is run.
+
+## Results of a reference in Python
+
+Many tests compare a tool with a reference in Python (an oracle: `re`, `unicodedata`, or a
+function of the test).  The rules:
+
+- **Fast** (less than about a second for a test): run it.  First see that it is not run for
+  the cases that are not selected, nor again for the same input, which is what made most of
+  the slow ones slow.
+- **Slow**, as `re` with patterns that take quadratic time on long lines: store its result.
+
+```python
+want = testcase.stored('replace_test.json', 'long lines', expected_lines, pattern, replacement, lines)
+if not want.matches(output):
+    print(want.difference(output))
+```
+
+`QA/oracles/replace_test.json` then has a hash of the result, and a hash of what it was made
+from: the source of the function, and its arguments.  If either has changed, or nothing is
+stored, the function is run, and the test says so.  To store the new results, run the test
+with `PARABIX_STORE_ORACLES=1` (and `PARABIX_TEST_TIER=extended`, if its cases are not in the
+core tier), and commit the file.
+
+The function is otherwise run only when the output is not as stored: to show where it
+differs, or that it is the stored result that is wrong.  Nothing else checks the stored
+results again.  Functions that the function calls, and the version of Python, are not in
+the hash: after a change of one that matters, remove the entries and store them again.

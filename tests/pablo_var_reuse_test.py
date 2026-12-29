@@ -58,18 +58,20 @@ def main():
     failures = 0
     runs = 0
     inputs = [make_input(rng, length, density) for length in (1, 127, 3000, 70000) for density in (0.004, 0.1, 0.5)]
+    references = [reference(data) for data in inputs]
     for configuration in CONFIGURATIONS:
         wrong = {}
-        for data in inputs:
+        for data, expected in zip(inputs, references):
             runs += 1
             with tempfile.NamedTemporaryFile() as f:
                 f.write(data)
                 f.flush()
-                p = subprocess.run([program, '-enable-object-cache=0'] + configuration + [f.name], stdout=subprocess.PIPE)
-            expected = reference(data)
+                p = subprocess.run([program] + configuration + [f.name], stdout=subprocess.PIPE)
             if p.returncode != 0 or len(p.stdout) != len(expected):
                 print('%s: exit code %d, %d bytes of %d' % (configuration, p.returncode, len(p.stdout), len(expected)))
                 failures += 1
+                continue
+            if p.stdout == expected:
                 continue
             for k, name in enumerate(CASES):
                 n = sum(((a ^ b) >> k) & 1 for a, b in zip(p.stdout, expected))

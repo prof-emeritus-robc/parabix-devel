@@ -23,9 +23,13 @@
 #     <hash of the id>.jit            the edges taken in the generated code
 #
 # The id is to be the same in every run, on every machine: it has no paths.
+#
+# Oracles.  A test that compares a tool with a slow reference in Python (of more than about a
+# second) has its result stored, as a hash (see stored, below, and doc/coverage.md).
 
 import glob
 import hashlib
+import inspect
 import json
 import os
 import shutil
@@ -130,3 +134,65 @@ def _run_with_coverage(directory, case, cmd, pin, kwargs):
                 record['exit_status'] = status
             with open(stem + '.json', 'w', encoding='utf-8', errors='surrogateescape') as f:
                 json.dump(record, f, indent=1)
+
+
+class stored:
+    """The result, a string, of a slow oracle: function(*arguments).  Its hash is stored in the
+    file QA/oracles/<file>, under the name, with a hash of what it was made from: the source of
+    the function, and the arguments (strings, numbers, and lists of them).
+
+        want = testcase.stored('replace_test.json', 'long lines', expected, pattern, text)
+        if not want.matches(output):
+            print(want.difference(output))
+
+    The function is run only if the output is not as stored, for the difference, or if nothing
+    is stored for this source and these arguments.  With $PARABIX_STORE_ORACLES set, the
+    result is then stored."""
+
+    def __init__(self, file, name, function, *arguments):
+        self.path = os.path.join(os.path.dirname(TIERS), 'oracles', file)
+        self.name = name
+        self.compute = lambda: function(*arguments)
+        self.source = _sha(inspect.getsource(function) + repr(arguments))
+        self.result = None
+        entry = self._entries().get(name, {})
+        self.hash = entry.get('result') if entry.get('source') == self.source else None
+
+    def _entries(self):
+        if not os.path.exists(self.path):
+            return {}
+        with open(self.path, encoding='utf-8') as f:
+            return json.load(f)
+
+    def expected(self):
+        if self.result is None:
+            self.result = self.compute()
+        return self.result
+
+    def matches(self, output):
+        if self.hash is None:
+            self.hash = _sha(self.expected())
+            if os.environ.get('PARABIX_STORE_ORACLES'):
+                entries = self._entries()
+                entries[self.name] = {'source': self.source, 'result': self.hash}
+                os.makedirs(os.path.dirname(self.path), exist_ok=True)
+                with open(self.path, 'w', encoding='utf-8') as f:
+                    json.dump(entries, f, indent=1, sort_keys=True)
+                    f.write('\n')
+            else:
+                print('%s: no result is stored for these arguments: run with PARABIX_STORE_ORACLES=1' % self.name)
+        return _sha(output) == self.hash
+
+    def difference(self, output):
+        """For an output that doesn't match: where it first differs from the oracle's result."""
+        want = self.expected()
+        if output == want:
+            return ('the output is that of the oracle, but not the one stored: remove the entry %s of %s, and '
+                    'run with PARABIX_STORE_ORACLES=1' % (self.name, os.path.relpath(self.path)))
+        at = next((i for i, (a, b) in enumerate(zip(output, want)) if a != b), min(len(output), len(want)))
+        return 'at %d of %d (expected %d): %r, expected %r' % (
+            at, len(output), len(want), output[max(at - 20, 0):at + 20], want[max(at - 20, 0):at + 20])
+
+
+def _sha(text):
+    return hashlib.sha256(text.encode('utf-8', 'surrogatepass')).hexdigest()

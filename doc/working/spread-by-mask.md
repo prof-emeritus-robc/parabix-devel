@@ -649,6 +649,15 @@ On an Apple M1 (MacBook Pro) the two are equal within a few ms, on battery or AC
 
 User time is 0.38 to 0.40 s for Korean and about 0.14 s for French with either.
 
+With [`PMULL`](#the-move-masks-on-neon) and the limits set for it, on the same M1:
+
+| | `run` | `bit` |
+|---|---:|---:|
+| Korean | 109 (5; 109–130) | 110 (5; 110–126) |
+| French | 74 (6; 60–89) | 66 (6; 56–73) |
+
+Both forms are quicker than before by about a third with Korean. (Other changes may have a part in that: the earlier build was not of the same source.) Between the two there is still no clear difference: the French runs vary by more than the medians differ, and those of each form were made one after the other. `run` stays the default on ARM.
+
 ### In-place merges
 
 `InPlace(base)` makes the output `InOut` of the base:

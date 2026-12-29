@@ -41,6 +41,7 @@
 #
 # usage: nested_pipeline_outputs_test.py <path to nested_pipeline_outputs> [-v]
 
+import functools
 import os
 import random
 import subprocess
@@ -67,6 +68,16 @@ def pin_of(flags, size):
     if size in CLEARING_SIZES.values():
         return "output cleared past the space reserved (d79e1fcf)"
     return None
+
+@functools.lru_cache(maxsize=None)      # (many cases have the same)
+def expected_output(data, k, delete, ahead):
+    """The data from the position ahead, then as many 0s, k times each byte, without any a."""
+    text = data[ahead:] + bytes(min(ahead, len(data)))
+    copies = [bytes([c]) * k for c in range(256)]
+    if delete:
+        copies[ord("a")] = b""
+    return b"".join([copies[c] for c in text])
+
 
 def main():
     args = [a for a in sys.argv[1:] if a != "-v"]
@@ -147,14 +158,12 @@ def main():
                 with open(paths[size], "wb") as f:
                     f.write(data[:size])
             path = paths[size]
-            deleted = ord("a") if "-delete" in flags else -1
-            ahead = max([int(f[7:]) for f in flags if f.startswith("-ahead=")] + [0])
-            text = data[ahead:size] + bytes(min(ahead, size))
-            expected = bytes(c for c in text for _ in range(k) if c != deleted)
             cmd = [program, "-expand=%d" % k] + flags + [path]
             case_id = testcase.case_id("nested_pipeline_outputs", flags, size)
             if not testcase.selected(case_id):
                 continue
+            ahead = max([int(f[7:]) for f in flags if f.startswith("-ahead=")] + [0])
+            expected = expected_output(data[:size], k, "-delete" in flags, ahead)
             try:
                 r = testcase.run(case_id, cmd, pin=pin_of(flags, size), capture_output=True, timeout=60)
                 ok = r.returncode == 0 and r.stdout == expected

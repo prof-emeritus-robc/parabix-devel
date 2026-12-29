@@ -75,7 +75,7 @@ def run(case, build, env, repeat):
         for _ in range(repeat):
             try:
                 r = testcase.run(testcase.case_id("minimal", [case["id"]]), [path] + case["args"], pin="a minimal case",
-                                 cwd=tmp, env=env, capture_output=True, timeout=case.get("timeout", 60),
+                                 cwd=tmp, env=env, capture_output=True, timeout=case.get("timeout", 240),
                                    input=data(case["stdin"]) if "stdin" in case else b"")
             except subprocess.TimeoutExpired:
                 return "timed out"

@@ -39,4 +39,10 @@ std::string getImageName(const void * address);
 // holding ADDRESS, in hex.  Empty if the image carries none.
 std::string getImageBuildID(const void * address);
 
+// The source hash of the code that makes an object of the IR of a kernel: the pipeline
+// driver, which optimizes and compiles it, toolchain, whose options it reads, and the headers
+// of no module.  Defined in a file generated for the module kernel.pipeline (see
+// parabix_srchash_attach_compiler_hash), which calls it.
+const char * getKernelCompilerHash();
+
 }

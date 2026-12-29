@@ -177,8 +177,7 @@ void MCJITBackend::generateUncachedKernels() {
         } else if (mDriver.mObjectCache && Target->isCachable()) {
             std::unique_ptr<MemoryBuffer> cached;
             std::unique_ptr<Module> cachedModule;
-            // (A bundle, as above, is not loaded: the types of its .kernel file would be
-            // those of the kernel compiled anew, found by name.)
+            // (A bundle, as above, is not loaded.)
             std::tie(cached, cachedModule) = mDriver.mObjectCache->loadCachedObjectFile(builder, Target, false);
             if (cachedModule) {
                 M = cachedModule.release();
@@ -213,12 +212,18 @@ void MCJITBackend::generateUncachedKernels() {
                 continue;
             }
         }
-        if (mDriver.mObjectCache && Target->isCachable()) {
-            ParabixObjectCache::recordIRHash(*M);
-        }
-
         Kernel::SelectedOptimizationPasses passes;
         Target->addOptimizationPasses(builder, passes);
+        if (mDriver.mObjectCache && Target->isCachable()) {
+            // The kernel is not in the cache, but the object of the same IR may be.
+            mDriver.mObjectCache->recordIRHash(*M, passes);
+            if (auto object = mDriver.mObjectCache->loadObjectOfSameIR(*M, false)) {
+                mObjectCacheAdapter->registerPrecompiled(M, std::move(object));
+                mCompiledModules.emplace_back(Target, M);
+                continue;
+            }
+        }
+
         SmallVector<char, 0> unoptIR, optIR;
         BaseDriver::runAllOptimizationPasses(builder, passes, mTarget, unoptIR, optIR);
         // TODO: --ShowIR/--ShowUnoptimizedIR output capture (unoptIR/optIR above) is not

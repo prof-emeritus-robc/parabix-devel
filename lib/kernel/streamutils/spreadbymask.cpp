@@ -2165,7 +2165,7 @@ void InsertionSpreadMaskKernel::generateMultiBlockLogic(KernelBuilder & b, Value
     Value * const produced = b.getProducedItemCount("spread_mask");
     Value * const initialPosition = inWord(produced);
     Value * const firstWord = b.CreateSub(produced, initialPosition);
-    Value * const outputPtr = b.CreatePointerCast(b.getRawOutputPointer("spread_mask", firstWord), wordTy->getPointerTo());
+    Value * const outputPtr = b.CreatePointerCast(b.getRawOutputPointer("spread_mask", firstWord), PointerType::getUnqual(b.getContext()));
     Value * const initialBits = b.CreateAnd(b.CreateAlignedLoad(wordTy, outputPtr, 8), below(initialPosition));
 
     //  At the end of the input, the last block is copied without the bits after the end.
@@ -2209,21 +2209,21 @@ void InsertionSpreadMaskKernel::generateMultiBlockLogic(KernelBuilder & b, Value
     blockPosition->addIncoming(initialPosition, start);
     PHINode * const blockBits = b.CreatePHI(wordTy, 2);
     blockBits->addIncoming(initialBits, start);
-    PointerType * const wordPtrTy = wordTy->getPointerTo();
+    PointerType * const wordPtrTy = PointerType::getUnqual(b.getContext());
     Value * const countsPtr = b.CreateSelect(b.CreateICmpEQ(blockNo, partialBlockNo),
         b.CreatePointerCast(lastCounts, wordPtrTy),
         b.CreatePointerCast(b.getInputStreamBlockPtr("bixNumInsertCount", b.getInt32(0), blockNo), wordPtrTy));
     Value * anyInBlock = b.allZeroes();
     for (unsigned i = 0; i < mBixBits; i++) {
         Value * const ptr = b.CreateGEP(wordTy, countsPtr, b.getInt32(i * wordsPerBlock));
-        anyInBlock = b.CreateOr(anyInBlock, b.CreateAlignedLoad(b.getBitBlockType(), b.CreatePointerCast(ptr, b.getBitBlockType()->getPointerTo()), blockWidth / 8));
+        anyInBlock = b.CreateOr(anyInBlock, b.CreateAlignedLoad(b.getBitBlockType(), b.CreatePointerCast(ptr, PointerType::getUnqual(b.getContext())), blockWidth / 8));
     }
     b.CreateCondBr(b.bitblock_any(anyInBlock), wordLoop, fillBlock);
 
     b.SetInsertPoint(fillBlock);
     Value * const fillPtr = wordPtr(outputPtr, blockPosition);
     b.CreateAlignedStore(b.CreateOr(blockBits, b.CreateShl(ONES, b.CreateZExtOrTrunc(inWord(blockPosition), wordTy))), fillPtr, 8);
-    b.CreateAlignedStore(b.allOnes(), b.CreatePointerCast(b.CreateGEP(wordTy, fillPtr, b.getInt32(1)), b.getBitBlockType()->getPointerTo()), 8);
+    b.CreateAlignedStore(b.allOnes(), b.CreatePointerCast(b.CreateGEP(wordTy, fillPtr, b.getInt32(1)), PointerType::getUnqual(b.getContext())), 8);
     Value * const filledPosition = b.CreateAdd(blockPosition, BLOCK_WIDTH);
     Value * const filledBits = below(inWord(blockPosition));
     b.CreateBr(blockDone);
@@ -2400,7 +2400,7 @@ InsertionSpreadMaskKernel::Pending InsertionSpreadMaskKernel::generateSparseWord
     PHINode * const filled = b.CreatePHI(sizeTy, 2);
     filled->addIncoming(word, entry);
     b.CreateAlignedStore(ConstantInt::getAllOnesValue(fillTy),
-                         b.CreatePointerCast(b.CreateGEP(wordTy, outputPtr, b.CreateAdd(filled, b.getSize(1))), fillTy->getPointerTo()), 8);
+                         b.CreatePointerCast(b.CreateGEP(wordTy, outputPtr, b.CreateAdd(filled, b.getSize(1))), PointerType::getUnqual(b.getContext())), 8);
     Value * const nextFilled = b.CreateAdd(filled, b.getSize(fillWords));
     filled->addIncoming(nextFilled, fillLoop);
     b.CreateCondBr(b.CreateICmpULT(nextFilled, nextWord), fillLoop, insertionGroup);

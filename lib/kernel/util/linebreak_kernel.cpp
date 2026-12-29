@@ -28,8 +28,10 @@ std::string sourceShape(StreamSet * s) {
     return std::to_string(s->getNumElements()) + "x" + std::to_string(s->getFieldWidth());
 }
 
-Bindings makeInputScalarBindings(Scalar * signalNullObject) {
-    if (signalNullObject) {
+// The object is taken only if it is used, when a null aborts: what a kernel takes must be
+// known from its name.
+Bindings makeInputScalarBindings(NullCharMode nullMode, Scalar * signalNullObject) {
+    if (nullMode == NullCharMode::Abort && signalNullObject) {
         return {Binding{"handler_address", signalNullObject}};
     } else {
         return {};
@@ -41,10 +43,12 @@ std::string EOF_annotation(UnterminatedLineAtEOF eofMode) {
     return "";
 }
 
-std::string NullModeAnnotation(NullCharMode nullMode) {
-    if (nullMode == NullCharMode::Break) return "+Null";
-    if (nullMode == NullCharMode::Abort) return "+AbortOnNull";
-    return "";
+//  (With a handler, the kernel has a scalar more, so that it is another kernel.)
+std::string NullModeAnnotation(NullCharMode nullMode, Scalar * signalNullObject) {
+    const std::string handler = signalNullObject ? "+handler" : "";
+    if (nullMode == NullCharMode::Break) return "+Null" + handler;
+    if (nullMode == NullCharMode::Abort) return "+AbortOnNull" + handler;
+    return handler;
 }
 
 Bindings makeOutputBreakBindings(UnterminatedLineAtEOF eofMode, StreamSet * lb) {
@@ -60,10 +64,10 @@ UnixLinesKernelBuilder::UnixLinesKernelBuilder(LLVMTypeSystemInterface & ts,
                                                UnterminatedLineAtEOF eofMode,
                                                NullCharMode nullMode,
                                                Scalar * signalNullObject)
-: PabloKernel(ts, "UnixLines" + sourceShape(Basis) + EOF_annotation(eofMode) + NullModeAnnotation(nullMode),
+: PabloKernel(ts, "UnixLines" + sourceShape(Basis) + EOF_annotation(eofMode) + NullModeAnnotation(nullMode, signalNullObject),
               {Binding{"basis", Basis}},
               makeOutputBreakBindings(eofMode, LineEnds),
-              makeInputScalarBindings(signalNullObject), {}),
+              makeInputScalarBindings(nullMode, signalNullObject), {}),
 mEOFmode(eofMode),
 mNullMode(nullMode) {
     if (nullMode == NullCharMode::Abort) {
@@ -157,12 +161,12 @@ UnicodeLinesKernelBuilder::UnicodeLinesKernelBuilder(LLVMTypeSystemInterface & t
                                                      UnterminatedLineAtEOF eofMode,
                                                      NullCharMode nullMode,
                                                      Scalar * signalNullObject)
-: PabloKernel(ts, "UnicodeLB" + sourceShape(Basis) + EOF_annotation(eofMode) + NullModeAnnotation(nullMode) +
+: PabloKernel(ts, "UnicodeLB" + sourceShape(Basis) + EOF_annotation(eofMode) + NullModeAnnotation(nullMode, signalNullObject) +
                   (codegen::UTF8Errors == codegen::UTF8ErrorMode::DropBadInput ? "_drop" : ""),
               {Binding{"basis", Basis, FixedRate(), LookAhead(1)},
                   Binding{"lf", LF, FixedRate(), LookAhead(1)}},
               makeOutputBreakBindings(eofMode, LineEnds),
-              makeInputScalarBindings(signalNullObject), {}),
+              makeInputScalarBindings(nullMode, signalNullObject), {}),
 mEOFmode(eofMode),
 mNullMode(nullMode) {
     if (eofMode == UnterminatedLineAtEOF::Add1) {

@@ -1672,8 +1672,8 @@ These options choose among strategies for compiling regular expressions (doc/re-
     =auto                              -   in place, by rotation, else by sorting each match (default)
     =sort                              -   by sorting each match, wherever that applies
     =rearrange                         -   by rearranging the captures of each match as the regions of a record, wherever that applies
-  --ColourizeByTemplate                - Insert colour escapes by merging a repeating template (as
-                                         csv2json).
+  --ColourizeByTemplate                - Insert colour escapes by merging a repeating template, as
+                                         csv2json does (default: true).
   --enable-byte-mode                   - Process regular expressions in byte mode
   --enable-property-kernels            - Enable Unicode property kernels.
   --enable-simple-RE-kernels           - Enable individual CC kernels for simple REs.
@@ -1782,6 +1782,12 @@ These options choose among implementations of the stream utility kernels.
                                          recheck=<windows>, shift-parts=<positions>,
                                          window=<positions>, join=vector|words, parallel=0|1. Bytes
                                          and wider elements: elements=packs|compress|table
+  --insertion-mask-dense-min=<uint>    - InsertionSpreadMask: the least number of insertions in a
+                                         64-bit word for which it is taken 8 positions at a time, if
+                                         none is of more than 7 (default: 6)
+  --insertion-mask-wide-min=<uint>     - InsertionSpreadMask: the least number of insertions in a
+                                         64-bit word for which it is taken 4 positions at a time, if
+                                         some are of 8 to 15 (default: 12)
   --masked-block-skip                  - Compute the streams of the kernels with a mask (class and
                                          property kernels) within an If on the mask, skipping the
                                          blocks without mask bits (default on)
@@ -1805,7 +1811,8 @@ These options choose among implementations of the stream utility kernels.
                                          not pdep, in the blocks where no 64-bit field of the mask
                                          has more than 2 runs of 1s (0: never, 2: always; default:
                                          -1, as chosen for the CPU and the number of streams)
-  --spread-mode=<value>                - SpreadByMask of bit streams (default: auto)
+  --spread-mode=<value>                - SpreadByMask and MergeByMask of bit streams, the latter by
+                                         vectors with separate (default: auto)
     =auto                              -   one kernel, by words or by vectors as chosen for the CPU and the number of streams
     =separate                          -   two kernels: expansion to the fields, and deposit
     =vector                            -   one kernel: expansion of a block, and deposit
@@ -1849,10 +1856,10 @@ Implementations of the filter and reintegration stages of focused transforms.
   --NoFocus                      - Process the entire text without filtering to narrow the focus of
                                    work
   --reintegrate=<value>          - Merging of transformed and unmodified data:
-    =bit                         -   MergeByMask of basis bit streams
+    =bit                         -   MergeByMask of basis bit streams (default on x86-64)
     =byte-spread                 -   spread and OR of bytes
     =byte-replace                -   spread and ByteReplaceByMask of bytes
-    =run                         -   RunMerge of bytes (default)
+    =run                         -   RunMerge of bytes (default on ARM)
   --unmodified-filter=<value>    - Extraction of unmodified bytes for byte reintegration:
     =byte                        -   FilterByMask
     =run                         -   RunFilter (default)

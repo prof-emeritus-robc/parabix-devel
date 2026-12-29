@@ -4,11 +4,10 @@
  */
 #pragma once
 
-#include <kernel/core/kernel.h>
 #include <llvm/IR/Value.h>
 #include <string>
 #include <vector>
-#include <kernel/scan/base.h>
+#include <kernel/core/kernel.h>
 #include <kernel/streamutils/stream_select.h>
 namespace kernel { class PipelineBuilder; }
 namespace kernel { class Scalar; }
@@ -172,31 +171,23 @@ private:
     const InsertPosition mInsertPos;
 };
 
-class InsertionSpreadMaskKernel final : public TwoLevelScanKernel {
+class InsertionSpreadMaskKernel final : public MultiBlockKernel {
 public:
     InsertionSpreadMaskKernel(LLVMTypeSystemInterface & ts,
                               StreamSet * insertion_counts, StreamSet * spread_mask,
                               InsertPosition p = InsertPosition::Before);
 protected:
-    static const unsigned ScanWordWidth = 64;
-    void initialize(KernelBuilder & b) override;
-    void wordPrologueLogic(KernelBuilder & b,
-                           llvm::Value * absWordPos,
-                           std::vector<llvm::Value *> indexWord,
-                           std::vector<llvm::Value *> & loopVars) override;
-    void generateProcessingLogic(KernelBuilder & b,
-                                 llvm::Value * absItemPos,
-                                 std::vector<llvm::Value *> & loopVars) override;
-    void finalize(KernelBuilder & b, std::vector<llvm::Value *> & loopVarFinalValues) override;
-
+    void generateMultiBlockLogic(KernelBuilder & b, llvm::Value * const numOfStrides) override;
 private:
+    // The position in the output and the bits before it in its word, which are not yet stored.
+    struct Pending {
+        llvm::Value * position;
+        llvm::Value * bits;
+    };
+    Pending generateDenseWord(KernelBuilder & b, const std::vector<llvm::Value *> & counts, llvm::Value * outputPtr, Pending pending, unsigned fieldWidth);
+    Pending generateSparseWord(KernelBuilder & b, const std::vector<llvm::Value *> & counts, llvm::Value * marks, llvm::Value * outputPtr, Pending pending);
     const unsigned mBixBits;
-    const unsigned mExpansionWidth;
     const InsertPosition mInsertPos;
-    enum LoopVars {bn_processed = 0, sm_produced = 1, sm_pending = 2};
-    // Values initialized in scan word prologue for use
-    // throughout item processing logic.
-    std::vector<llvm::Value *> mMasks;
 };
 
 /* The following kernels are used by SpreadByMask internally. */
@@ -241,6 +232,7 @@ public:
 protected:
     void generateMultiBlockLogic(KernelBuilder & kb, llvm::Value * const numOfBlocks) override;
 private:
+    void generateMergeByBlocks(KernelBuilder & kb, llvm::Value * const numOfStrides, bool byWords);
     const unsigned mFieldWidth;
     const unsigned mSelectedStreamCount;
 };

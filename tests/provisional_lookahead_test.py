@@ -159,10 +159,12 @@ def main():
         data = bytes(rng.getrandbits(8) for _ in range(STATEFREE_LENGTH))
         with open(path, "wb") as f:
             f.write(data)
-        # (Without provisional strides they are state free: the graph does say so.)
+        # (Without provisional strides they are state free: the graph does say so.)  Only the first
+        # kernel is checked with them: the second has provisional strides only if its lookahead of
+        # 200 is less than its stride, a block (256 bits with AVX2, but 128 with NEON or SSE).
         cases += 1
         marked = state_free_kernels(exe, path, True), state_free_kernels(exe, path, False)
-        if marked != ([False, False], [True, True]):
+        if len(marked[0]) != 2 or marked[0][0] or marked[1] != [True, True]:
             failures += 1
             print("FAIL: kernels state free with provisional strides: %s, without: %s" % marked)
         expected = reference(data, STATEFREE_CHAIN, False, statefree=True)

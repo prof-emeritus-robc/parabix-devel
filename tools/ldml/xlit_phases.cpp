@@ -239,16 +239,16 @@ void reportPhaseTimes(llvm::raw_ostream & out) {
     out << llvm::format("  wall %.3f from main (%.3f from exec); CPU user %.3f + sys %.3f = %.2f cores on average; max RSS %.0f MB\n",
                         wall, total, user, sys, (user + sys) / total, rssMB);
     CompileStatistics & s = kernel::compileStatistics();
-    const uint64_t kernels = s.cachedKernels + s.compiledKernels + s.dedupedKernels;
+    const uint64_t kernels = s.cachedKernels + s.sameIRKernels + s.compiledKernels + s.dedupedKernels;
     if (kernels == 0 && s.mainFunctions == 0) {
         out << "  compile threads: no tasks recorded (the MCJIT backend does not record them)\n";
         return;
     }
     const uint64_t first = s.firstTaskStart, last = s.lastTaskEnd;
     const double span = first && last > first ? seconds(last - first) : 0.0;
-    out << llvm::format("  compile threads (%u): %llu kernels: %llu from the cache, %llu compiled, %llu the same as another; %llu main functions\n",
+    out << llvm::format("  compile threads (%u): %llu kernels: %llu from the cache, %llu generated and found there by their IR, %llu compiled, %llu the same as another; %llu main functions\n",
                         s.threads, (unsigned long long)kernels, (unsigned long long)s.cachedKernels.load(),
-                        (unsigned long long)s.compiledKernels.load(), (unsigned long long)s.dedupedKernels.load(),
+                        (unsigned long long)s.sameIRKernels.load(), (unsigned long long)s.compiledKernels.load(), (unsigned long long)s.dedupedKernels.load(),
                         (unsigned long long)s.mainFunctions.load());
     out << llvm::format("    busy %.3f over %.3f (from %.3f to %.3f): %.2f of %u threads on average\n",
                         seconds(s.busyNs), span, first ? seconds(first - MainStart) : 0.0, last ? seconds(last - MainStart) : 0.0,
@@ -283,10 +283,10 @@ void reportPhaseTimes(llvm::raw_ostream & out) {
     if (s.longestNs > 0) {
         out << llvm::format("    longest task %.3f: ", seconds(s.longestNs)) << s.longestName << "\n";
     }
-    out << llvm::format("    cache lookups %.3f, cached loads %.3f, declarations (Pablo programs built) %.3f, IR generation %.3f, optimization %.3f, codegen %.3f,\n"
+    out << llvm::format("    cache lookups %.3f, cached loads %.3f, declarations (Pablo programs built) %.3f, IR generation %.3f, IR lookups %.3f, optimization %.3f, codegen %.3f,\n"
                         "    cache saves %.3f, objects added %.3f, main functions %.3f\n",
                         seconds(s.cacheLookupNs), seconds(s.cachedLoadNs), seconds(s.declareNs), seconds(s.generateNs),
-                        seconds(s.optimizeNs), seconds(s.codegenNs), seconds(s.cacheSaveNs), seconds(s.objectAddNs), seconds(s.mainNs));
+                        seconds(s.irLookupNs), seconds(s.optimizeNs), seconds(s.codegenNs), seconds(s.cacheSaveNs), seconds(s.objectAddNs), seconds(s.mainNs));
     out << llvm::format("    the main thread: waiting for them %.3f, linking %.3f (in compile)\n", seconds(s.waitNs), seconds(s.linkNs));
 }
 

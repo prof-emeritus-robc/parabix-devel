@@ -94,6 +94,10 @@ parabix_srchash_add_codegen_inputs(kernel.pipeline/driver
     ${DRIVER_HEADERS}
 )
 
+# The hash of the code that makes an object of a kernel's IR, part of the object's name in
+# the object cache.
+parabix_srchash_attach_compiler_hash(kernel.pipeline toolchain)
+
 # GCC reports a false -Wmaybe-uninitialized within LLVM's headers (SmallDenseMap::swap, by the move
 # constructor of BranchProbabilityInfo) where driver.cpp registers BranchProbabilityAnalysis; LLVM's
 # own build turns this warning off for GCC.

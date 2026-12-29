@@ -627,14 +627,10 @@ CSVFunctionType generatePipeline(CPUDriver & driver, const std::vector<std::stri
     SHOW_STREAM(spreadMask);
 
     StreamSet * ExpandedBasis = P.CreateStreamSet(BasisBits->getNumElements());
-    SpreadByMask(P, spreadMask, BasisBits, ExpandedBasis);
+    StreamSet * expandedSyntaxMarks = P.CreateStreamSet(2);
+    SpreadByMask(P, spreadMask, {BasisBits, syntaxMarks}, {ExpandedBasis, expandedSyntaxMarks});
 
     // Parse the expanded stream
-    StreamSet * expandedSyntaxMarks = nullptr;
-    if (syntaxMarks) {
-        expandedSyntaxMarks = P.CreateStreamSet(2);
-        SpreadByMask(P, spreadMask, syntaxMarks, expandedSyntaxMarks);
-    }
     parser.setSource(ExpandedBasis, expandedSyntaxMarks);
 
     fieldStarts = parser.getFieldStarts();

@@ -793,16 +793,15 @@ expression `re` anywhere. Anchor it with `^…$` to match the whole value.
 | `\N{CJK UNIFIED IDEOGRAPH-4E00}` | | `一` | match |
 | `\N{hangul syllable gag}` | | `각` | match |
 | `\N{NO SUCH NAME}` | | `x` | error |
-| `\N{BYTE ORDER MARK}` | | ⟨U+FEFF⟩ | match |
-| `\N{BOM}` | | ⟨U+FEFF⟩ | match |
-| `\N{BEL}` | | ⟨U+0007⟩ | match |
-| `\N{BELL}` | | `🔔` | match |
 | `\N{CJK UNIFIED IDEOGRAPH-04E00}` | | `一` | error |
+| `\N{LATIN SMALL LETTER A` | | `a` | error |
 | `\N{control-0009}` | | ⟨U+0009⟩ | match |
 | `\N{<Control-0085>}` | | ⟨U+0085⟩ | match |
-| `\N{private-use-E000}` | | ⟨U+E000⟩ | match |
+| `\N{private_use_10FFFD}` | | ⟨U+10FFFD⟩ | match |
 | `\N{noncharacter-FDD0}` | | ⟨U+FDD0⟩ | match |
+| `\N{surrogate-D800}` | | `x` | no match |
 | `\N{control-0041}` | | `A` | error |
+| `\N{control-110000}` | | `x` | error |
 | `\N{reserved-0378}` | | ⟨U+0378⟩ | error |
 | `\p{name=latin capital letter oi}` | | `Ƣ` | match |
 | `\p{script=/Hir./}` | | `ひらがな` | match |

@@ -30,10 +30,35 @@ xlit --lines <transform> [input]          # each line a text of its own (as the 
   of the source tree. `xlit --version` names it and its CLDR release (from
   `UPSTREAM.md`), with the versions of xlit and LLVM. xlit's version is
   that of Parabix (`project()` in the top `CMakeLists.txt`).
-- Names are resolved by the registry (`ldml::TransformRegistry`): IDs, aliases,
-  and BCP 47 transform IDs with their field values made canonical (registered
-  aliases replaced by their names, a `d0`/`s0` field before `-t-` read as if it
-  followed it).
+- Names are resolved by the registry (`ldml::TransformRegistry::resolve`): IDs,
+  aliases, and BCP 47 transform IDs with their field values made canonical
+  (registered aliases replaced by their names, a `d0`/`s0` field before `-t-`
+  read as if it followed it), and a script name for any other of the same script.
+- A name none of these finds falls back (`--name-fallback`, default `spec`), on
+  the command line and in `::` references alike (UTS #35 Part 2, Inheritance).
+  Each side's chain: `Any` or a solitary `und` is `Any`; a script, or a special
+  identifier of the registry (`Lower`, `Pinyin`, `InterIndic`), is itself; a
+  locale is maximized by likely subtags, then tried as `L_S_R`, its parent
+  locales (`es_MX`: `es_419`; never root), `L_S`, `L_R` and `L`, with its
+  variant subtags (`FONIPA`) and then without them, then its maximized script
+  and the language's other scripts (primary, then secondary), a combined script
+  followed by its parts (`Jpan`: `Hrkt`, `Kana`, `Hira`, `Hani`; `Kore`: `Hang`,
+  `Hani`).  The ladder: the variant outermost (with it, then without), then the
+  target's chain, then the source's; a candidate whose source and target are
+  the same is skipped, and each is looked up as written.  A BCP 47 ID that
+  misses is read as `S-T/V` first (`ru-Latn-t-ru-RU-m0-bgn`:
+  `ru_RU-ru_Latn/BGN`).  `--name-fallback=icu` follows ICU 79.1's
+  `TransliteratorRegistry::find`: the variant tried once as written, then
+  dropped; each locale side itself, then its script as `uscript_getCode` gives
+  it (`ja`: `Kana`, `ko`: `Hang`, `zh`: `Hani`); `el-Latin` is
+  `Greek-Latin/UNGEGN` (ICU's `el.txt`).  The locale data are generated into
+  `lib/ldml/locale_data.cpp` by `scripts/CLDR/gen_locale_data.py` from
+  `third_party/cldr/common/supplemental`.  A run that uses a name found by
+  fallback says so on stderr, once for each name; `--plan` labels it
+  `ru-Latn → Cyrl-Latn (fallback)`; `--explain-name` lists the candidates.
+  Not done: English language names (`Russian-Latin`), `Any-<script>` (ICU's
+  script-run transform, which `und-Latn` would need), and implicit pivots.
+  Tests: `QA/xlit_name_fallback_test.py`.
 - A transform xlit does not implement is reported (exit status 2), with the
   problems of its plan (`--plan`). To compare with ICU, apply ICU4C to the rules
   of the same directory with `tools/ldml/ICU4CRun.cpp` (as `tools/ldml/

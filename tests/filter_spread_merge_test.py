@@ -2,8 +2,8 @@
 #  Part of the Parabix Project, under the Open Software License 3.0.
 #  SPDX-License-Identifier: OSL-3.0
 #
-#  Compares filter_spread_merge with a reference in Python, over the settings of FilterByMask
-#  and SpreadByMask, the CPU features that select different implementations of simd_pext and
+#  Compares filter_spread_merge with a reference in Python, over the settings of FilterByMask,
+#  SpreadByMask and InsertionSpreadMask, the CPU features that select different implementations of simd_pext and
 #  simd_pdep, masks of different kinds, and more.  Each run has a value of every factor
 #  (FACTORS), and the runs are a 2-way cover: every pair of values of two factors is in one.
 #
@@ -77,6 +77,11 @@ if 'avx512bw' in host_features() and platform.machine() == 'x86_64':
     skylake = cannonlake + ['-avx512vbmi']
     # and 256-bit blocks
     feature_sets += [['--BlockSize=256'], ['-bmi2'], cannonlake, cannonlake + ['-bmi2'], skylake, skylake + ['-bmi2']]
+elif platform.machine() in ('arm64', 'aarch64'):
+    # with PMULL, where the CPU has it, and without
+    feature_sets += [['-aes']]
+
+FEATURES_256_NO_BMI2 = ['--BlockSize=256', '--cpu-features=-avx512f,-bmi2']
 
 # Settings of FilterByMask for bit streams: its own choices, and others
 filter_modes = [
@@ -121,6 +126,14 @@ then_modes = [
     ['-then=shiftback'],
 ]
 
+# InsertionSpreadMask: its choice for each 64-bit word of numbers, and its way for many or for
+# few insertions with all of them
+insertion_modes = [
+    [],
+    ['--insertion-mask-dense-min=1', '--insertion-mask-wide-min=1'],
+    ['--insertion-mask-dense-min=65', '--insertion-mask-wide-min=65'],
+]
+
 MASKS = ('few runs', 'runs', 'density 0.5', 'sparse', 'density 0.9', 'density 0.02', 'density 0.999')
 WHOLE_MASKS = ('all', 'none')    # (with the settings of a few runs again: their kernels are in the object cache)
 
@@ -135,6 +148,9 @@ FACTORS = {
     'streams': [21, 8, 3, 1],
     'width': [8, 16, 32, 64],
     'segments': [[], ['-segment-size=1'], ['-segment-size=1', '--thread-num=4'], ['-segment-size=4096', '--thread-num=4']],
+    'insertion': insertion_modes,
+    'insert bits': [2, 3, 4, 6, 8],
+    'position': [[], ['-after']],
 }
 
 
@@ -144,7 +160,7 @@ def cover():
     One for each pair of the 14 filter and 7 spread modes.  With a = filter mod 7, a factor
     that has the value (spread + k * a) mod 7 meets all the values of filter and of spread, and
     of any factor with another k (from 1 to 6).  Factors with fewer values take these modulo
-    their number.  The last two are found by a search."""
+    their number.  The others are found by a search."""
     runs = []
     for f, s in itertools.product(range(14), range(7)):
         # (the second 7 filter modes: other values with the same spread mode)
@@ -154,9 +170,11 @@ def cover():
         for factor in runs[-1]:
             runs[-1][factor] %= len(FACTORS[factor])
     choice = random.Random(2)
-    for factor in ('operation', 'width'):
+    for factor in FACTORS:
+        if factor in runs[0]:
+            continue
         count = len(FACTORS[factor])
-        others = [other for other in FACTORS if other in runs[0]]
+        others = [other for other in FACTORS if other in runs[0]]    # (those found before included)
         met = collections.Counter()
         for sweep in range(100):
             for run in runs:
@@ -172,6 +190,12 @@ def cover():
         pairs = {(run[one], run[two]) for run in runs}
         assert len(pairs) == len(FACTORS[one]) * len(FACTORS[two]), 'not every pair of %s and %s' % (one, two)
     return runs
+
+
+def without_bmi2(run):
+    """A run with 256-bit blocks, for every spread mode one, again without BMI2: the ways of
+    SpreadByMask and MergeByMask depend on both, which are values of one factor in the cover."""
+    return FEATURES_256_NO_BMI2 if FACTORS['features'][run['features']] == ['--BlockSize=256'] and run['filter'] < 7 else None
 
 
 def optimized(run):
@@ -201,6 +225,22 @@ class Reference:
             self.elements[width] = random_bytes(SIZE * width // 8)
             self.write('elements %d' % width, self.elements[width])
 
+        self.counts = {}
+        for bits in FACTORS['insert bits']:
+            self.counts[bits] = self.insertion_counts(bits)
+            self.write('counts %d' % bits, self.counts[bits])
+
+    @staticmethod
+    def insertion_counts(bits):
+        """Numbers of 0s to insert at each position: none, few or many, of small or any numbers."""
+        top = (1 << bits) - 1
+        counts = []
+        while len(counts) < SIZE:
+            density = rng.choice((0, 0.02, 0.1, 0.4, 1))
+            limit = min(top, rng.choice((3, 7, 15, top)))
+            counts += [rng.randint(0, limit) if rng.random() < density else 0 for _ in range(rng.choice((64, 64, 128, 600)))]
+        return bytes(counts[:SIZE - 1] + [top])
+
     def path(self, name):
         return os.path.join(self.directory, name.replace(' ', '_'))
 
@@ -208,7 +248,7 @@ class Reference:
         with open(self.path(name), 'wb') as f:
             f.write(contents)
 
-    def expected(self, mask, n, then, width):
+    def expected(self, mask, n, then, width, insert_bits, after):
         """Suffix of the output file -> its contents."""
         bits, mask_bytes = self.masks[mask]
         low = self.data if n >= 8 else self.data.translate(bytes(c & ((1 << n) - 1) for c in range(256)))
@@ -221,7 +261,15 @@ class Reference:
             'then': spread if then == 'spread' else low if then == 'merge' else
                     self.items(bits, mask_bytes, n) if then == 'items' else self.shiftback(bits, low),
             'elements': b''.join(elements[i * size:(i + 1) * size] for i in itertools.compress(range(SIZE), bits)),
+            'insert': self.inserted(low, insert_bits, after),
         }
+
+    def inserted(self, low, insert_bits, after):
+        """Each byte with 0s before or after it, as many as its number says."""
+        pieces = [b''] * (2 * SIZE)
+        pieces[0 if after else 1::2] = [low[i:i + 1] for i in range(SIZE)]
+        pieces[1 if after else 0::2] = map(bytes, self.counts[insert_bits])
+        return b''.join(pieces)
 
     @staticmethod
     def shiftback(bits, low):
@@ -246,15 +294,16 @@ class Reference:
                       for d, m, b in zip(self.data, mask_bytes, bits)])
 
 
-def check(reference, number, run, mask):
-    """Do a run: a report if it fails, or None."""
+def check(reference, number, run, mask, features=None):
+    """Do a run (with other CPU features, if given): a report if it fails, or None."""
     value = {factor: FACTORS[factor][i] for factor, i in run.items() if factor != 'mask'}
     n, width = value['streams'], value['width']
     settings = ['-filter=' + value['operation'], '-n=%d' % n, '-width=%d' % width] + value['then'] + value['spread'] + value['segments']
+    settings += ['-insert=%d' % value['insert bits']] + value['position'] + value['insertion']
     filter_settings = ','.join(s for s in (value['filter'], value['elements']) if s)
     if filter_settings:
         settings.append('--filter-by-mask=' + filter_settings)
-    features = value['features']
+    features = features or value['features']
     if features and features[0].startswith('--'):
         settings += features
     elif features:
@@ -266,10 +315,12 @@ def check(reference, number, run, mask):
         return None
     output = reference.path('output %d' % number)
     cmd = [program, 'all', reference.path('data'), reference.path('mask ' + mask),
-           '-elements=' + reference.path('elements %d' % width), '-o=' + output] + settings
+           '-elements=' + reference.path('elements %d' % width),
+           '-counts=' + reference.path('counts %d' % value['insert bits']), '-o=' + output] + settings
     r = testcase.run(case, cmd, 'the 2-way cover of the settings', stdout=subprocess.PIPE, stderr=subprocess.STDOUT)
     wrong = []
-    for suffix, expected in reference.expected(mask, n, value['then'][0][len('-then='):], width).items():
+    for suffix, expected in reference.expected(mask, n, value['then'][0][len('-then='):], width, value['insert bits'],
+                                                 value['position'] != []).items():
         try:
             with open(output + '.' + suffix, 'rb') as f:
                 if f.read() != expected:
@@ -284,7 +335,8 @@ def check(reference, number, run, mask):
 
 
 runs = cover()
-runs = [(run, MASKS[run['mask']]) for run in runs] + [(run, mask) for mask in WHOLE_MASKS for run in runs if optimized(run)]
+runs = ([(run, MASKS[run['mask']]) for run in runs] + [(run, mask) for mask in WHOLE_MASKS for run in runs if optimized(run)]
+        + [(run, MASKS[run['mask']], without_bmi2(run)) for run in runs if without_bmi2(run)])
 failures = 0
 with tempfile.TemporaryDirectory() as tmp, ThreadPoolExecutor(WORKERS) as pool:
     reference = Reference(tmp)

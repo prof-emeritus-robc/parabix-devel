@@ -14,7 +14,9 @@
 #
 #  Imported paths (the same paths as in CLDR):
 #      LICENSE, common/README.md, common/testData/README.md,
-#      common/transforms/, common/testData/transforms/
+#      common/transforms/, common/testData/transforms/,
+#      common/supplemental/likelySubtags.xml, common/supplemental/supplementalData.xml
+#  (the last two for the fallback of transform names: scripts/CLDR/gen_locale_data.py)
 #
 #  The CLDR clone (blobless, so only the blobs of the imported files are
 #  downloaded) is kept in $CLDR_CLONE (default ~/.cache/parabix/cldr-clone)
@@ -44,7 +46,8 @@ WT=$(cd "$2" && pwd)
 URL=https://github.com/unicode-org/cldr.git
 CLONE=${CLDR_CLONE:-$HOME/.cache/parabix/cldr-clone}
 DEST=third_party/cldr
-PATHS=(LICENSE common/README.md common/testData/README.md common/transforms common/testData/transforms)
+PATHS=(LICENSE common/README.md common/testData/README.md common/transforms common/testData/transforms
+       common/supplemental/likelySubtags.xml common/supplemental/supplementalData.xml)
 
 branch=$(git -C "$WT" branch --show-current)
 if [ "$branch" != cldr-upstream ]; then

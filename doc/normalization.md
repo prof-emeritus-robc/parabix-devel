@@ -41,8 +41,8 @@ Older tool-specific names remain as aliases, so that existing scripts keep worki
 | option | values (default first) | meaning |
 |---|---|---|
 | `-focus-filter` | `run`, `byte`, `bit` | extraction of the work: `RunFilterKernel` of the bytes, FilterByMask of the bytes, or FilterByMask of the basis bits |
-| `-reintegrate` | `run`, `byte-replace`, `byte-spread`, `bit` | merging transformed and unchanged data: `RunMergeKernel`, spread plus ByteReplaceByMask, spread plus OR, or MergeByMask of basis bits |
-| `-unmodified-filter` | `run`, `byte` | extraction of the unchanged bytes for byte reintegration |
+| `-reintegrate` | `bit` (x86-64) or `run` (ARM), `byte-replace`, `byte-spread` | merging transformed and unchanged data: `RunMergeKernel`, spread plus ByteReplaceByMask, spread plus OR, or MergeByMask of basis bits |
+| `-unmodified-filter` | `run`, `byte` | extraction of the unchanged bytes for byte reintegration (not used with `-reintegrate=bit`) |
 | `-fill-run-gaps=N` | 0 | add gaps of at most N unchanged bytes between work regions to the work |
 | `-NoFocus` | off | transform the whole text |
 | `-focus-layers=` | none | a pipeline phase boundary after the given stages (`focus`, `filter`, `placement`, `transform`) |
@@ -565,7 +565,9 @@ number of threads could gain.
   the transform work they avoid. nfc has no input where whole-text processing wins
   (on ko.nfd, 76% work, `-NoFocus` is 19% slower). Focused nfkd is 52% faster than
   `-NoFocus` on de and 26% slower on ko.
-- **Run-based filter and reintegration** (the defaults) cut nfd's time by 18–42%
+- **Run-based filter and reintegration** (the defaults on ARM; on x86-64
+  reintegration is by basis bits, which is quicker there:
+  `working/spread-by-mask.md`) cut nfd's time by 18–42%
   at 3 threads on sparse text (40% at 1 thread) and nfc's by 13–16%. On vi (20%
   work, short runs) byte replacement is 9% faster than run merging, since a
   `memcpy` per short run costs more than merging per pack. Around 76% density

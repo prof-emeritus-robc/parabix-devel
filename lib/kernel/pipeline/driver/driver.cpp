@@ -8,6 +8,7 @@
 #include <toolchain/toolchain.h>
 #include <toolchain/filter_regex.h>
 #include <objcache/object_cache.h>
+#include <srchash/source_hash.h>
 #include <llvm/Support/raw_ostream.h>
 
 #include <llvm/IR/Verifier.h>
@@ -497,7 +498,7 @@ BaseDriver::BaseDriver(std::string && moduleName)
     // counts of 0 (automatic) are resolved here.
     codegen::resolveThreadCounts();
     if (LLVM_UNLIKELY(codegen::EnableObjectCache)) {
-        mObjectCache.reset(new ParabixObjectCache());
+        mObjectCache.reset(new ParabixObjectCache(parabix::getKernelCompilerHash()));
     }
 }
 

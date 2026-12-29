@@ -615,9 +615,9 @@ bool LLVM_READONLY AnyDebugOptionIsSet() {
     #ifdef FORCE_ASSERTIONS
     return true;
     #endif
-    // -VerifyCache only checks cached kernels against the code generated for them, so it
-    // must not change that code (as debug options do, e.g. by adding instrumentation).
-    const auto kernelFlags = kernelFlagBits() & ~(1u << VerifyCache);
+    // These do not change the code of a kernel, as debug options do (e.g. by adding
+    // instrumentation), nor therefore its name in the object cache.
+    const auto kernelFlags = kernelFlagBits() & ~((1u << VerifyIR) | (1u << ForcePipelineRecompilation) | (1u << VerifyCache));
     return (kernelFlags != 0) ||
            (AssertOption.getBits() != 0) ||
            (JIT_InfoFlags.getBits() != 0) || 

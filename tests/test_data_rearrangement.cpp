@@ -4,8 +4,12 @@
  */
 
 #include <testing/testing.h>
+#include <kernel/basis/p2s_kernel.h>
+#include <kernel/basis/s2p_kernel.h>
 #include <kernel/scan/data_rearrangement.h>
 #include <kernel/pipeline/program_builder.h>
+#include <re/adt/re_cc.h>
+#include <kernel/unicode/charclasses.h>
 #include <string>
 #include <vector>
 
@@ -195,6 +199,20 @@ TEST_CASE(rearrange_crlf_multi_unit, crlfMultiUnit_sep_i, crlfMultiUnit_text_i, 
     AssertEQ(P, Result, Input<2>(T));
 }
 
+//  Data computed by a kernel of the same partition: the start of a record that is held back
+//  must stay in the buffer of the data until the rest of the record is there.
+TEST_CASE(rearrange_computed_data, longFields_text_i, longFields_e) {
+    auto Basis = P.CreateStreamSet(8);
+    P.CreateKernelCall<S2PKernel>(Input<0>(T), Basis);
+    auto Data = P.CreateStreamSet(1, 8);
+    P.CreateKernelCall<P2SKernel>(Basis, Data);
+    auto Result = P.CreateStreamSet(1, 8);
+    auto Separators = P.CreateStreamSet(1);
+    P.CreateKernelCall<CharClassesKernel>(std::vector<re::CC *>{re::makeCC(re::makeCC(','), re::makeCC('\n'))}, Basis, Separators);
+    P.CreateKernelCall<DataRearrangementKernel>(4, std::vector<unsigned>{3, 4, 1}, Separators, Data, Result);
+    AssertEQ(P, Result, Input<1>(T));
+}
+
 RUN_TESTS(
     CASE(rearrange_reorder),
     CASE(rearrange_subset),
@@ -206,5 +224,6 @@ RUN_TESTS(
     CASE(rearrange_multi_unit_unterminated),
     CASE(rearrange_multi_unit_boundaries),
     CASE(rearrange_crlf),
-    CASE(rearrange_crlf_multi_unit)
+    CASE(rearrange_crlf_multi_unit),
+    CASE(rearrange_computed_data)
 )

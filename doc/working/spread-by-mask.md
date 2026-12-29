@@ -1,6 +1,6 @@
 # Working plan: a unified SpreadByMask and MergeByMask
 
-Status: 2026-12-26, in progress on the branch `spreadbymask-refactor`. Stages 0 to 2 are done, and the first part of stage 3: [the integrated kernel](#the-integrated-kernel-bitspreadkernel). Measurements not said to be of it come from a throwaway prototype, which is not on the branch. `FilterByMask` is described in [filter-by-mask.md](../filter-by-mask.md).
+Status: 2026-12-29. Merged into master: stages 0 to 2, and stage 3 but for the deposit in place. (Master has all of the branch `spreadbymask-refactor` since `f7a7d6b16`.) **How the code works now is in [spread-by-mask.md](../spread-by-mask.md)**; this plan keeps the measurements, the reasons and [the stages still to do](#6-stages). Measurements not said to be of the integrated kernels come from a throwaway prototype.
 
 Decided: the integrated kernel chooses run copying or expansion and deposit itself, from the architecture and the mask; in-place (`InOut`) forms are a supported alternative; `FilterByMask` is left to a separate plan.
 
@@ -92,7 +92,7 @@ Rules:
 - **`InPlace` replaces, not ORs.** `ByteReplaceByMask` ORs, and relies on zeros at the marked positions. Replacement is also what a `PassThru` `StreamMask` means (`charclasses.cpp`, `assignMasked`).
 - **One kernel for the 0 positions.** For now `FillUnmarkedPositions` follows the spread, for a constant or in place, in any field width. It writes every block, so it needs no fallback for `-DisableInOutAttributes`. The integrated kernels of stages 3 and 5 take over its work.
 - **Checks.** A wrong count or width of streams, or a selection beyond the streams of the input, is now an error for every call. `zeroExtend` is an error where it was ignored (bytes).
-- **Open: a base that is also made by an identical kernel.** `mapInOutStreamSets` orders the readers of a base before the kernel that replaces it, but runs before `combineDuplicateKernels`. The readers of the other copy of a merged kernel are not ordered, and may see the replaced data. The first version of the test did this by selecting the mask twice. It affects every `InOut` kernel, and should be fixed in the pipeline before `InPlace` is used widely.
+- **Open: a base that is also made by an identical kernel.** `mapInOutStreamSets` orders the readers of a base before the kernel that replaces it, but runs before `combineDuplicateKernels`. The readers of the other copy of a merged kernel are not ordered, and may see the replaced data. The first version of the test did this by selecting the mask twice. It affects every `InOut` kernel, and should be fixed in the pipeline before `InPlace` is used widely. See [known-bugs.md](../known-bugs.md).
 - **Repeating masks** keep `TruncateRepeatingMask`, applied once per call. It takes one source, so all sets must have the same length.
 
 **Checked:** no kernel in the tree has two inputs at `PopcountOf` the same mask, which the vector form needs. A small test kernel with two such byte inputs, fed by different filter kernels, gave the exact output and length in 72 of 72 runs (3 sizes, 6 masks, 1 to 4 threads, `-segment-size=1`, 256- and 512-bit blocks).
@@ -153,9 +153,93 @@ Cycles per 512 positions with the prototype, 8 streams. Each figure is the media
 - **UTF-8 (other than ASCII) and decomposition masks gain nothing** beyond the noise from any mode, with 1, 8 or 16 streams on AVX-512 and AVX2, or with 8 on AVX2 without BMI2. NEON and SVE are not measured.
 - **Without BMI2** Runs does more: with 8 streams, reintegration of 1 word in 500 goes from 488 to 223 with Empty and Realign, and to 157 with Runs.
 - **With 1 stream** Realign and Empty still gain on the rare changes (AVX2: 108 to 58 for strings 1 in 4,000). Runs costs time on AVX2: 104 to 174 for reintegration of 1 word in 50.
-- **At about 1 run per 512 positions or fewer**, as in the last rows, copying whole runs of bits (below, *Common ground*) should do better than Runs. That is not measured yet.
+- **Copying whole runs of bits** does [no better](#copying-whole-runs), also at 1 run per 512 positions or fewer, as in the last rows.
 
 The figures for random masks further on were the first ones. Where they lead to another choice, these decide.
+
+### Insertions of short strings
+
+Two more uses of the masks insert short strings, both by `InsertionSpreadMask` and, for the text, a merge or spread of 8 bit streams:
+
+- **Colours of `icgrep`:** 11 bytes before each match and 3 after it. Only the lines with a match are coloured, so insertions are never rare, however rare the matches are.
+- **Templates of `csv2json`:** a field name before each field and the end of each record, merged from a repeating stream set (`MergeByMask`). The colours of `icgrep` do the same by default (`--ColourizeByTemplate`). An earlier mask of `csv2json` inserts single characters, for quotes and escapes.
+
+The masks, computed from the output of the tools (text: the documentation of this repository; tables: synthetic):
+
+| Mask | Inserted | Insertions per 512 | Mean length | Text between | General blocks | Words of all 1s |
+|---|---:|---:|---:|---:|---:|---:|
+| Colour, `the` | 21% | 15 | 7 | 27 | 100% | 15% |
+| Colour, `kernel` | 14% | 10 | 7 | 45 | 97% | 30% |
+| Colour, `[a-z]+` | 66% | 48 | 7 | 4 | 100% | 0% |
+| Template, 8 short fields | 54% | 34 | 8 | 7 | 100% | 0% |
+| Template, 10 numbers | 58% | 61 | 5 | 4 | 100% | 0% |
+| Template, 3 fields, one of long text | 12% | 8 | 7 | 54 | 100% | 56% |
+
+**Nearly every block takes the general path.** Copying whole runs, or blocks of all 1s, does nothing for these masks.
+
+Where the time goes, in millions of cycles in all kernels for 13 to 16 MB of tables and 24 MB of text (1 thread, medians of 5; Sapphire Rapids):
+
+| Case | AVX-512: all | mask | merge | spread | AVX2: all | mask | merge | spread |
+|---|---:|---:|---:|---:|---:|---:|---:|---:|
+| `csv2json`, 8 short fields | 141 | 58 | 17 | 12 | 217 | 58 | 48 | 15 |
+| `csv2json`, 10 numbers | 127 | 50 | 17 | 8 | 189 | 48 | 43 | 9 |
+| `csv2json`, 3 fields, one long | 64 | 10 | 6 | 9 | 106 | 10 | 15 | 11 |
+| Colour, `the` | 149 | 12 | 0 | 25 | 164 | 11 | 0 | 23 |
+| Colour, `the`, by template | 118 | 12 | 8 | 3 | 148 | 12 | 18 | 4 |
+| Colour, `[a-z]+` | 562 | 86 | 0 | 58 | 542 | 78 | 0 | 53 |
+| Colour, `[a-z]+`, by template | 491 | 84 | 39 | 5 | 525 | 78 | 89 | 6 |
+
+- **`InsertionSpreadMaskKernel` was the largest cost** in `csv2json` with short fields: about 40% of all cycles on AVX-512 and a quarter on AVX2. It handled one insertion at a time, with a branch for each. It now [takes a word at a time](#the-mask-of-insertions). `-RecursiveSpreadMaskCalculation` was slower in every case even before.
+- **`StreamMergeKernel` was next on AVX2,** with 14% to 23% of `csv2json`. It had none of the modes of `BitSpreadKernel`, and now [merges by words](#bit-streams). Merging by words, two deposits for each word, took 193 cycles per 512 positions in a C test, where the kernel takes 512 to 528. On AVX-512 the kernel takes 186 to 190, so that words gain nothing there.
+- **Templates are faster for the colours,** by 3% to 21% of the cycles of the kernels, with the same output. The times of whole runs of `icgrep` agree for `the` and `[a-z]+` (5% to 15%), and are the same within noise for `kernel`.
+- **Templates are now the default for the colours.** Whole runs of `icgrep --colors=always` on the 24 MB of text, before and after, in ms (medians of 13, all threads; the faster `InsertionSpreadMask` is in both):
+
+  | Matches | AVX2 | AVX-512 |
+  |---|---:|---:|
+  | `kernel` | 130 → 129 | 138 → 137 |
+  | `the` | 188 → 172 | 196 → 175 |
+  | `the`, `-C1` | 247 → 210 | 241 → 219 |
+  | `[a-z]+` | 513 → 456 | 509 → 427 |
+
+- **Spreads by one mask are now one call** in the tools: the text and the syntax marks in `csv2json`, three sets in `csv_parser.cpp`, the two sets of context lines in `icgrep`, and the text and the marks for colours without a template. The gain is small: 1 to 4 ms for the colours without a template, and 0.4 ms at most in the tables with BMI2 (about 2 without). One kernel rather than two or three saves the loop over the mask, but each stream takes the same time.
+
+### The mask of insertions
+
+`InsertionSpreadMaskKernel` makes the mask from the counts of insertions. It takes each 64-bit word of positions in the way that suits it:
+
+- **No insertions:** 64 1s, or a whole block of them.
+- **Many insertions of at most 7** (6 or more in the word): each position becomes a byte, `1 << count`, by vector operations, and PEXT packs 8 positions at a time. For counts of at most 15, the same with 16-bit fields and 4 positions at a time (12 or more in the word). The time does not depend on the number of insertions.
+- **Otherwise:** the output is filled with 1s, and the 0s of each insertion are cleared. PEXT and PDEP put the counts of 4 or 8 insertions in one word, and a product gives their sums. Without BMI2, only this way is used, with the counts read one by one.
+
+Cycles per 512 positions of the input, on AVX2 (fastest of 9 to 13 runs; the first column is the kernel before):
+
+| Counts | Before | Now |
+|---|---:|---:|
+| Colour, 1 match in 60 | 438 | 359 |
+| Colour, every word | 1956 | 904 |
+| Template, 8 short fields | 1296 | 994 |
+| Template, 10 numbers | 1704 | 551 |
+| Template, 3 fields, one long | 325 | 256 |
+| Quotes, short fields | 1795 | 475 |
+| Korean to NFD | 4012 | 615 |
+| None | 97 | about 100 |
+
+In the tools (1 thread, medians of 11, 13 to 16 MB of tables, 24 MB of text; ms):
+
+| Case | AVX2: kernel before | now | whole run before | now | AVX-512: kernel before | now | whole run before | now |
+|---|---:|---:|---:|---:|---:|---:|---:|---:|
+| `csv2json`, 8 short fields | 28 | 16 | 184 | 162 | 28 | 15 | 140 | 128 |
+| `csv2json`, 10 numbers | 25 | 6 | 171 | 148 | 24 | 6 | 141 | 124 |
+| Colour, `[a-z]+` | 41 | 21 | 495 | 481 | 42 | 21 | 517 | 496 |
+| Colour, `[a-z]+`, by template | 40 | 21 | 469 | 449 | 42 | 21 | 459 | 443 |
+| `nfd`, Korean | 40 | 9 | 299 | 255 | 40 | 8 | 234 | 201 |
+| All 12 cases | 204 | 95 | 2657 | 2527 | 209 | 93 | 2455 | 2360 |
+
+The 12 cases include `csv2json` with one long field, `icgrep` for `the` and `kernel`, and `nfd` for French and for text mostly in ASCII, in which the kernel takes up to 13 ms before and 6 ms now.
+
+The limits are not critical: from 4 to 10 insertions for the first, and 8 to 16 for the second, the totals are the same within noise.
+
+The earlier kernel was wrong for 64 or more insertions before a position. `csv2json` lost or misplaced field names of about 60 characters or more, for some lengths of the fields. `filter_spread_merge_test` now has an operation `insert`, with counts of up to 255.
 
 ### The general path by words
 
@@ -220,11 +304,86 @@ Cycles per 512 positions, before (`-spread-mode=separate`) and now, on a virtual
 
 - **AVX2 without BMI2 loses about 7% on the general path**, and up to 18% (NFD, Korean), where the tests of each block and for runs do not pay. On the masks that they are for, they save up to 87%.
 - **On AVX-512 the general path is as before.** Words took as long as vectors with 1 stream, and longer with 8 and 16. Runs neither gained nor lost overall, so they are off.
-- **Not measured:** NEON, which uses the provisional limits of `IDISA_Builder`; and CPUs on which PDEP is slow (AMD before Zen 3), where words should be avoided. The deposit used before had the same weakness.
+- **Not measured:** CPUs on which PDEP is slow (AMD before Zen 3), where words should be avoided. The deposit used before had the same weakness.
 
 A source with `zeroExtend` has a kernel of its own, and is declared `ZeroExtended()`: `test_zero_extended_popcount` covers it. Such a source is needed wherever the mask can have more 1 bits than the source has items. Without it, the pipeline ends the kernel early.
 
 The options `-spread-mode`, `-spread-block-modes` and `-spread-max-runs` are for tests and measurements. `QA/spread_by_mask_perf.py` writes the table.
+
+### NEON
+
+Measured on an Apple M1 (18 masks, medians of 5 runs, one thread), first without `PMULL` ([below](#the-move-masks-on-neon) with it, which is how the tools run there now), in ticks of its 24 MHz timer for 512 positions. All masks added up:
+
+| Streams | Two kernels | Vectors | and block modes | and runs |
+|---|---:|---:|---:|---:|
+| 1 | 18.26 | 20.58 | 14.29 | 16.44 |
+| 2 | 39.61 | 50.93 | 31.28 | 28.84 |
+| 4 | 54.34 | 66.01 | 40.51 | 36.30 |
+| 8 | 78.92 | 114.69 | 69.16 | 58.96 |
+| 16 | 131.43 | 165.81 | 99.89 | 85.06 |
+| 21 | 151.83 | 184.40 | 111.19 | 96.58 |
+
+- **Without `PMULL` runs pay from 2 streams,** not from 4 as was assumed: `preferSpreadByRuns` of `IDISA_ARM_Builder`. With 2 streams they save up to 0.86 ticks on a mask (reintegration, 1 word in 50) and cost at most 0.11 (UTF-8 index, Greek). With 1 stream they cost up to 0.61, and save at most 0.03. For 3 streams the limit is taken from 2 and 4.
+- **The block modes** cost at most 0.12 ticks, and save up to 9.7.
+- **With 8 streams two kernels are quicker on the masks without runs:** 5.59 ticks and not 6.54 for the UTF-8 index of Greek, and the same for Chinese, Vietnamese and Korean. That is not so with 4 streams, nor with 16 or 21. The [move masks](#the-move-masks-on-neon) are the likely cause.
+
+`MergeByMask` on the same M1 (22 masks), by vectors as before and with the copies of blocks, which are the default:
+
+| Streams | Vectors | and block copies | Most lost on a mask | Most saved |
+|---|---:|---:|---:|---:|
+| 1 | 48.53 | 34.69 | 0.06 | 1.98 |
+| 2 | 114.42 | 82.14 | 0.52 | 4.89 |
+| 4 | 153.30 | 105.65 | 0.38 | 6.61 |
+| 8 | 190.73 | 152.06 | 1.94 | 8.23 |
+| 16 | 301.75 | 254.96 | 4.02 | 12.77 |
+| 21 | 370.31 | 270.52 | 1.81 | 15.67 |
+
+- **The copies pay for every number of streams,** so the default stays.
+- **On masks without whole blocks the new kernel is slower** with 8 and 16 streams: 10.51 ticks and not 8.63 for the UTF-8 index of Greek with 8. The tests of the blocks are too little work for that. With 8 streams it is 0.95 ticks for each source, as in the spreads above, so the cause may be the same. With 128-bit blocks on x86-64 neither is seen.
+
+#### The move masks on NEON
+
+The generated code of the new merge kernel has fewer instructions for a block than the old one (824, not 935), and no spills. By LLVM's model of the M1 it is limited by dependencies: 502 cycles for a block of 128 positions, where its instructions alone would take 243. The deposit begins with the last of the 6 move masks of `simd_pext_move_masks`, and they are a chain, for the most part of 6 prefix XORs, each of 6 shifts and 6 XORs. The old kernel hides more of the chain behind other work.
+
+`PMULL` does a prefix XOR in one multiplication. It was used from LLVM 23 on only, and the figures above are with LLVM 22. It is now used with every version, for 64-bit fields, where the CPU has it (`Feature::AES`). By the model, in cycles for a block with something, but not everything, marked:
+
+| Streams | Merge | with `PMULL` | Spread | with `PMULL` |
+|---|---:|---:|---:|---:|
+| 2 | 314 | 123 | 120 | 35 |
+| 8 | 487 | 285 | 181 | 84 |
+| 16 | 612 | 429 | 215 | 125 |
+
+Measured on the M1 with it (22 masks, added up, in ticks for 512 positions):
+
+| Streams | Spread: vectors | and block modes | and runs | Merge: vectors | and block copies |
+|---|---:|---:|---:|---:|---:|
+| 1 | 25.29 | 18.98 | 21.94 | 48.6 | 34.7 |
+| 2 | 29.84 | 21.85 | 24.78 | 54.5 | 40.5 |
+| 4 | 42.72 | 30.66 | 33.39 | 81.3 | 57.5 |
+| 8 | 70.31 | 49.48 | 49.86 | 125.9 | 88.3 |
+| 16 | 127.24 | 87.82 | 82.55 | 233.1 | 164.0 |
+| 21 | 152.11 | 104.77 | 100.91 | 322.6 | 200.6 |
+
+- **Merges take 26 to 50% less time** from 2 streams on: with 8 streams 88.3 ticks and not 152.1, and 10.51 → 5.90 for the UTF-8 index of Greek. (One stream is deposited without move masks, and is as before.)
+- **The new merge kernel is hardly slower than the old on masks without whole blocks:** by at most 0.27 ticks with 8 streams (it was 1.94), 0.65 with 16 (4.02). With 21 it is quicker on every mask.
+- **Spreads with 8 streams are no longer slower than two kernels** (3.27 ticks and 3.24, for Greek).
+- **Runs now pay only for many streams.** With 2 and 4 they lose 2.9 and 2.7 ticks in all. With 8 it is about even (0.4 lost), and the masks that lose are the slow ones; with 16 they save 5.3. So the limit is 9 streams with `PMULL`, and 2 without. Nothing between 8 and 16 is measured.
+
+To work on the two sources of a merge side by side made no difference in the model (484 cycles with 8 streams, not 487).
+
+### Copying whole runs
+
+Tried, and not kept: in a block with at most two runs of 1s (one insertion, or one region put back), each run was the source realigned by its own shift, and an AND. Cycles per 512 positions, summed over the 22 masks of `QA/spread_by_mask_perf.py`, without and with it:
+
+| | 1 stream | 8 streams | 21 streams |
+|---|---:|---:|---:|
+| AVX-512 | 725 → 936 | 1,663 → 1,914 | 3,459 → 3,601 |
+| AVX2 | 802 → 1,022 | 2,341 → 2,575 | 4,980 → 5,496 |
+| AVX2 without BMI2 | 1,997 → 1,988 | 6,215 → 5,901 | 10,224 → 10,044 |
+
+It was slower on the masks that it is for, too: 76 → 111 for reintegration of 1 word in 500 on AVX2 with 8 streams, 54 → 89 on AVX-512. To realign a block costs about half as much as the general path on AVX-512 and nearly as much on AVX2, and there are two of them, the search for the runs, and a branch that is hard to predict. Without BMI2 it gains 5% with 8 streams, hardly more than the noise. NEON is not measured.
+
+There is little to gain in the tools either: with rare longer replacements (`icgrep --replace`, `xlit`), the spreads take 1 to 3 ms of 40 to 100.
 
 ### The transition count
 
@@ -308,6 +467,8 @@ With other numbers of streams:
 
 ### Selection
 
+(As designed. What was built is simpler: the builder's `preferSpreadByWords` and `preferSpreadByRuns`, with a limit of 2 runs. There is no limit for bytes yet, as that is stage 5.)
+
 Two steps, with no part for the caller:
 
 1. **Architecture, when the kernel is generated.** The builder gives the limits for the field width and the number of streams N (over all items). A mode that can never pay is not generated.
@@ -331,7 +492,7 @@ First values, for the maximum number of runs per field:
 | AVX2 without BMI2 | 0 | 2 | 2 | 2 | Measured at 1, 8, 16 |
 | SSE2, SSSE3 | 0 | 2 | 2 | 2 | Measured at 1, 8 |
 | AVX-512 without VBMI or GFNI | 0 | 0 | 2 | 2 | Not measured |
-| NEON | 0 | 2 | 2 | 2 | Not measured; assumed as SSE2 |
+| NEON | 2 from 9 streams on; without `PMULL` from 2 | 2 | 2 | 2 | [Measured](#neon) at 1, 2, 4, 8, 16, 21 |
 | SVE2 with BitPerm | 0 | 0 | 0 | 2 | Not measured; `BDEP` assumed as BMI2 |
 
 The 3–7 column is interpolated. A limit of 3 or more may pay where pdep is a six-step cascade; stage 3 measures it.
@@ -346,8 +507,8 @@ The 3–7 column is interpolated. A limit of 3 or more may pay where pdep is a s
 `FilterByMask` now chooses its modes in the same way, so stage 3 follows it where it can:
 
 - **Limits.** `spreadLimits` follows `maxRunsForRunExtraction`, which the builders already have for each instruction set. The names and the conventions for the options should match.
-- **Run copy for bits.** Its largest gain, 60–80% on masks with few runs, comes from rotating the block once for each whole run, with neither field movement nor extraction. The spread counterpart, one rotation and one AND for each run and stream, replaces both expansion and deposit. It is a candidate mode for stage 3, chosen by the exact number of transitions in a block or stride. It is not measured for spread. Realign is its case of one run that covers the block.
-- **NEON.** That work is measured on an Apple M3, so the limits here can be too.
+- **Run copy for bits.** Its largest gain, 60–80% on masks with few runs, comes from rotating the block once for each whole run, with neither field movement nor extraction. The spread counterpart, one rotation and one AND for each run and stream, replaces both expansion and deposit. It is a candidate mode for stage 3, chosen by the exact number of transitions in a block or stride. For spread it was measured and [does not pay](#copying-whole-runs). Realign is its case of one run that covers the block.
+- **NEON.** That work is measured on an Apple M3; the limits here on an [M1](#neon).
 - **No mode is dropped or made the default** until all modes are in place and all platforms are measured. The limits above are therefore starting points.
 
 ### In-place alternative
@@ -423,7 +584,84 @@ Merging bytes with the masks of §3, cycles per 512 positions, medians of 5:
 
 ### Bit streams
 
-`StreamMergeKernel` is the general mode with both polarities. It gains the same tests: all ones copies or realigns `a`, all zeros does so for `b`, and Runs applies to both sides (a field with at most 2 runs of 1s has at most 3 runs of 0s). This is unmeasured, but it has no fast path today, and focused transforms produce exactly the long runs that Realign serves.
+`StreamMergeKernel` merges by words where `BitSpreadKernel` spreads by words: on AVX2 with BMI2. Each word of the mask has two deposits, one from each source. Elsewhere it expands and deposits both sources by vectors. Either way, a block taken wholly from one source is copied or realigned.
+
+**How it was chosen.** By the cycles taken in all, not by ratios, so that a gain in a quick case does not hide a loss in a slow one. Cycles per 512 positions on AVX2, summed over the 18 masks of `QA/spread_by_mask_perf.py`:
+
+| Streams | Vectors (before) | Words | Words, with the block copies (chosen) |
+|---:|---:|---:|---:|
+| 1 | 3,186 | 2,273 | 1,789 |
+| 8 | 10,601 | 8,404 | 6,308 |
+| 21 | 23,907 | 17,044 | 14,318 |
+
+Depositing one source for all streams and then the other, so as to need fewer registers, took no less with 1 and 8 streams, and about 1,000 cycles more in all with 21.
+
+**In the tools** (AVX2, 1 thread, milliseconds, medians):
+
+| Case | Merges: before | now | Whole run: before | now |
+|---|---:|---:|---:|---:|
+| `icgrep -colors=always '[a-z]+'`, by template | 57.0 | 30.9 | 522 | 507 |
+| `csv2json`, 8 short fields | 23.6 | 20.1 | 198 | 196 |
+| `csv2json`, 10 numbers | 21.1 | 13.0 | 166 | 158 |
+| `nfd --reintegrate=bit`, Korean | 20.1 | 3.9 | 348 | 344 |
+| `icgrep -colors=always the`, by template | 9.4 | 5.8 | 181 | 175 |
+| All 21 cases measured | 174.4 | 91.0 | 4,668 | 4,638 |
+
+The whole runs differ by several milliseconds from one series to the next, also where nothing is merged.
+
+**The block copies with vectors.** Cycles per 512 positions, summed over 22 masks, before and with them:
+
+| | 1 stream | 8 streams | 21 streams |
+|---|---:|---:|---:|
+| AVX-512 | 1,325 → 1,195 | 3,951 → 3,209 | 9,034 → 6,783 |
+| AVX2 without BMI2 | 4,999 → 3,746 | 15,909 → 12,309 | 28,261 → 22,394 |
+
+Without BMI2 the masks with many runs take about 5% longer (40 cycles with 8 streams), and those with long runs 300 to 600 cycles less. Over 14 runs of `nfd`, `nfc`, `csv2json` and `icgrep` on AVX-512, the merges take 54 ms rather than 60; most of it is `nfd --reintegrate=bit` of Korean, 1.4 ms rather than 6.3.
+
+### Reintegration: bits or bytes
+
+**Done: the default of `--reintegrate` is `bit` on x86-64 and `run` on ARM** (`DefaultReintegrationMode`), for `nfd`, `nfkd`, `nfc` and the normalization forms of `xlit`. `run`, copying runs of bytes, was chosen on an Apple M1. On this x86-64 machine (Sapphire Rapids, 2 CPUs) merging the basis bits is quicker. Whole runs in ms, summed over 10 inputs of 11 to 16 MB (`nfd` of text mostly in ASCII, German, French, Vietnamese and Korean, and `nfc` of the first and of the NFD forms of the others; medians of 5, before the block copies above):
+
+| | `run` | `run`, `--unmodified-filter=byte` | `bit` | `byte-replace` | `byte-spread` |
+|---|---:|---:|---:|---:|---:|
+| AVX2, 1 thread | 2,448 | 2,339 | 2,277 | 2,373 | 2,282 |
+| AVX2, 2 threads | 1,856 | 1,768 | 1,802 | 1,794 | 1,823 |
+| AVX-512, 1 thread | 2,082 | 1,871 | 1,868 | 1,993 | 2,025 |
+| AVX-512, 2 threads | 1,603 | 1,539 | 1,472 | 1,532 | 1,544 |
+
+`RunFilter` and `RunMerge` copy each run with `memcpy`, so their time grows with the number of runs: for French, with a run about every 24 characters, `nfd` takes 125 ms with `run` and 100 with `bit` (AVX-512, 1 thread). For text mostly in ASCII all are the same within noise.
+
+With the block copies, before the default was changed: whole runs in ms (medians of 6) of `nfd` and `nfkd` of the five texts, `nfc` of their NFD forms, and `xlit Any-NFC` and `Any-NFD` of three of them, 21 cases in all:
+
+| | `run` | `bit` | Largest gain | Largest loss |
+|---|---:|---:|---|---|
+| AVX2, 1 thread | 4,356 | 4,059 | 61 (`xlit Any-NFC`, Korean, 409 → 348) | 26 (`nfkd`, Korean, 223 → 249) |
+| AVX2, 2 threads | 3,237 | 3,053 | 54 (`nfc`, Vietnamese, 381 → 327) | 6 (`nfkd`, Korean, 188 → 194) |
+| AVX-512, 1 thread | 3,522 | 3,251 | 40 (`nfkd`, Vietnamese, 194 → 154) | 13 (`nfkd`, Korean, 183 → 196) |
+| AVX-512, 2 threads | 2,814 | 2,644 | 24 (`nfc`, French, 211 → 187) | 8 (`nfc`, Korean, 291 → 299) |
+
+On an Apple M1 (MacBook Pro) the two are equal within a few ms, on battery or AC power, so `run` stays the default on ARM. Whole runs of `nfd` in ms, default threads, medians (number of runs; range), without the slow first run of a series:
+
+| | `run` | `bit` |
+|---|---:|---:|
+| Korean (`nat-ko.txt`), battery | 158.5 (4; 157–161) | 161 (3; 160–164) |
+| Korean, AC | 163 (4; 159–166) | 162.5 (2; 160–165) |
+| French (`nat-fr.txt`), battery | 97.5 (6; 73–119) | 98 (3; 97–103) |
+| French, AC | 93 (2; 91–95) | 97.5 (2; 97–98) |
+
+User time is 0.38 to 0.40 s for Korean and about 0.14 s for French with either.
+
+With [`PMULL`](#the-move-masks-on-neon) and the limits set for it, on the same M1:
+
+| | `run` | `bit` |
+|---|---:|---:|
+| Korean | 109 (5; 109–130) | 110 (5; 110–126) |
+| French | 74 (6; 60–89) | 66 (6; 56–73) |
+
+French again, 14 runs of each in turn: `bit` 55 (55–57), `run` 57 (56–57), and `run` without `PMULL` (`-cpu-features=-aes`) 58 (57–61). So:
+
+- **`bit` is quicker by 2 ms with French,** in 13 of the 14 rounds. With Korean, not measured in turn, `run` was quicker by 1. That is too little either way to change the default: `run` stays on ARM.
+- **`PMULL` saves about 1 ms with French,** most of which is copied in whole blocks. The rest of the difference from the first table is not its work: the earlier build was of another branch, and the state of the machine may have differed. With Korean its part is not measured.
 
 ### In-place merges
 
@@ -453,7 +691,7 @@ The first limits follow from the break-even points, in transitions per 512 posit
 |---:|---:|---:|---:|---|
 | 1 | 14 | 17 | 19 | Not measured; start from SSE2 |
 
-- **No fixed choice is right.** `-reintegrate` defaults to `run`, and no value of it selects `ElemMergeKernel` (`bit` merges basis streams). For short runs with VBMI2 that is up to 30 times slower than packing. The nfd, nfc and xlit masks may have much longer runs than these, so the gain on real text is still to be measured.
+- **No fixed choice is right.** `-reintegrate=run` always copies runs, and no value of it selects `ElemMergeKernel` (`bit` merges basis streams). For short runs with VBMI2 that is up to 30 times slower than packing. The nfd, nfc and xlit masks may have much longer runs than these, so the gain on real text is still to be measured.
 - **`ElemMerge` can get cheaper.** It does the full work for all-ones and all-zeros packs. Copying those should bring long runs close to `RunMerge`, and may remove the need for run copying on VBMI2.
 
 The integrated byte kernel sums T over 512 positions (one block, or a stride of 2 or 4 smaller ones). At or below the architecture's limit it copies runs; above, it expands packs. Two changes from `RunCopyKernel`:
@@ -476,31 +714,34 @@ Each stage is one reviewable change that leaves all tests passing.
 | 0 | **Done.** Fix the two wide-stream bugs of §1 for spread and merge | 7 new cases in `test_bit_movement` fail before and pass after; the 6 related test programs pass |
 | 1 | **Done.** Rename; then, separately, remove the dead code of §1 | All targets build, research tools included; the generated IR is the same with and without the dead code |
 | 2 | **Done.** Interface of §2 over the existing kernels, one kernel call per item; `ExpandFilter` and xlit's filling use it | The spread and merge kernels of existing calls have the same IR; new cases in `test_bit_movement`, and the operation `items` in `filter_spread_merge_test` |
-| 3 | Integrated bit-stream kernel for vectors of sets. **Done:** (a) the general path by words where BMI2 makes it faster; (b) Empty and Realign per block; Runs where there is no PDEP; `-spread-mode`. **To do:** (c) the in-place deposit; (d) whole-run copy; limits for NEON | `QA/spread_by_mask_perf.py`, with the masks of §3: no mask of the tools slower than now by more than its noise at N = 1, 2, 4, 8, 16, 21, on AVX-512, AVX2 with and without BMI2, and NEON. Not met without BMI2 on the general path |
-| 4 | Group the calls listed in §3 | Same outputs; the affected tools measured before and after |
+| 3 | Integrated bit-stream kernel for vectors of sets. **Done:** (a) the general path by words where BMI2 makes it faster; (b) Empty and Realign per block; Runs where there is no PDEP; `-spread-mode`. (c) merges by words, in `StreamMergeKernel`; (d) `InsertionSpreadMask` by words; (e) one call for the spreads by one mask in the CSV tools and `icgrep`, and templates for the colours by default. (f) block copies for merges by vectors; copying whole runs of bits was tried and dropped. **To do:** (g) the in-place deposit, after the pipeline orders the readers of merged kernels | `QA/spread_by_mask_perf.py`, with the masks of §3 and merges: no mask of the tools slower than now by more than its noise at N = 1, 2, 4, 8, 16, 21, on AVX-512, AVX2 with and without BMI2, and NEON. Not met without BMI2 on the general path. The cycles of `csv2json` and `icgrep -colors=always` |
+| 4 | Group the calls listed in §3 (those by the same mask in the CSV tools and `icgrep` are done: (e) of stage 3) | Same outputs; the affected tools measured before and after |
 | 5 | Integrated byte merge, choosing pack or run copying per 512 positions; `InPlace` for bytes, with its copying fallback; `RunMerge` and `ByteReplaceByMask` become wrappers | Within 5% of the better of `ElemMerge` and `RunMerge` at every run length of §4; nfd, nfc and xlit corpora measured and recorded in `normalization.md` |
-| 6 | The same for bit-stream merges | As stage 3 |
-| 7 | NEON limits, measured on the M3 from stage 3 on; SVE feature detection, `BDEP` and limits | Measured on ARM hardware |
+| 6 | The same for bit-stream merges (its kernel moved to (c) of stage 3; what is left is the choice by mask) | As stage 3 |
+| 7 | **Done:** NEON limits, [measured](#neon) on an M1, and `PMULL` for the move masks. **To do:** the same on an M3, to see that they agree; SVE feature detection, `BDEP` and limits | Measured on ARM hardware |
 | 8 | Remove replaced kernels; regenerate `command-line-reference.md`; fold this plan into a summary | `separate` mode unused for one release |
 
-Stage 5 depends only on stage 2, so it can go before stages 3 and 4. It may have the largest effect on the normalizers.
+Stage 5 depends only on stage 2, so it can go before stage 4. It was expected to have the largest effect on the normalizers. That is now doubtful: `bit` is the default on x86-64, and as quick as `run` on the M1. What is left is one form less to choose, and the repair of `ByteReplaceByMask`.
 
 ## 7. Tests
 
-Extend `filter_spread_merge_test.py`:
+`filter_spread_merge_test.py` is a 2-way cover: every pair of values of two factors is in one of its runs, each a pipeline with a filter, a spread, a merge (or items, or a shift back), a filter of elements and an insertion. A new mode is a value of a factor (`spread_modes`, `then_modes`, `insertion_modes`), and a new operation a stage of that pipeline with its factors. `MergeByMask` takes the spread mode of its run. Seven runs are added for 256-bit blocks without BMI2, two values of one factor.
+
+What it is to have:
 
 - **Every `-spread-mode`** against the reference, including `inplace`, with and without `-DisableInOutAttributes`. `auto` alone would leave modes unexercised on the CI machines.
 - **Masks at the limits:** exactly 1, 2 and 3 runs per field; runs ending at bit 63 and starting at bit 0; runs crossing fields and blocks; blocks alternating between modes, so that the pending source block is handed over between every pair of modes.
 - **Vectors:** 1 to 4 sets of different sizes, offsets and `zeroExtend`, from producers with different rates.
 - **`Unmarked`:** each kind is covered by the operation `items`, with short segments, 4 threads and no `InOut`.
-- **Features:** add 128-bit blocks (SSE2 and SSSE3) and 256-bit blocks without BMI2. The script covers 256-bit blocks and no BMI2, but not together. These are where the modes matter most.
+- **Features:** 256-bit blocks without BMI2 (done), and 128-bit blocks (SSE2 and SSSE3), which only the CI machines with NEON have now.
 - **Segments:** `-segment-size=1` and several threads for spread and merge, not only filter.
 
-Correctness on NEON comes from the arm64 and macOS CI jobs. Its limits stay provisional until stage 7: NEON has no pdep, so it should gain as SSE2 does, with the same two 64-bit fields per vector.
+Correctness on NEON comes from the arm64 and macOS CI jobs. Its limits for spreads are measured; NEON has no pdep, so it should gain as SSE2 does, with the same two 64-bit fields per vector.
 
 ## 8. Risks
 
 - **Changing kinds of text.** The synthetic masks are uniform. Real text mixes ASCII with other scripts, so masks taken from the tools on the corpora should confirm the choices.
+- **Totals, not ratios.** Choices are made by the time taken in all: 5% of a slow case can be worth more than 15% of a quick one.
 - **Mispredicted branches.** Masks where about half the blocks qualify are the worst case (1 insertion per ~120). At 8 streams Runs still broke even or better there, except on AVX2 with BMI2, where its limit is 0. If stage 3 misses its 5% limit, decide once per 4-block stride instead of per block.
 - **Code size and compile time.** Up to five copies of the per-stream code. xlit pipelines have hundreds of kernels, so record the cold compile time of one large transform before and after stage 3. Fewer kernels from fusion and grouping should offset it.
 - **Kernel names key the object cache.** A name must encode the set sizes, offsets, kinds of `Unmarked`, fill values, field width, the modes generated and the limits (or the builder's name must determine them).

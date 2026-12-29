@@ -992,11 +992,9 @@ void GrepEngine::applyColorization(PipelineBuilder & P,
         }
 
         StreamSet * ExpandedBasis = E.CreateStreamSet(8);
-        SpreadByMask(E, SpreadMask, Basis, ExpandedBasis);
-
-        // Map the match start/end marks to their positions in the expanded basis.
+        // The match start/end marks at their positions in the expanded basis.
         StreamSet * ExpandedMarks = E.CreateStreamSet(2);
-        SpreadByMask(E, SpreadMask, SpanMarks, ExpandedMarks);
+        SpreadByMask(E, SpreadMask, {Basis, SpanMarks}, {ExpandedBasis, ExpandedMarks});
         if (LLVM_UNLIKELY(codegen::EnableIllustrator)) {
             E.captureBixNum("ExpandedMarks", ExpandedMarks);
         }
@@ -1153,10 +1151,9 @@ void EmitMatchesEngine::grepPipeline(kernel::PipelineBuilder & P, StreamSet * By
         StreamSet * ContextOnlyByLine = P.CreateStreamSet(1, 1);
         XorCombine(P, ContextByLine, MatchesByLine, ContextOnlyByLine);
         ContextLines = P.CreateStreamSet(1, 1);
-        SpreadByMask(P, mLineBreakStream, ContextOnlyByLine, ContextLines);
         StreamSet * SelectedLines = P.CreateStreamSet(1, 1);
         // Note that the following spread will produce SelectedLines in u8 space.
-        SpreadByMask(P, mLineBreakStream, ContextByLine, SelectedLines);
+        SpreadByMask(P, mLineBreakStream, {ContextOnlyByLine, ContextByLine}, {ContextLines, SelectedLines});
         MatchedLineEnds = SelectedLines;
         MatchesByLine = ContextByLine;
     } else if (usesUnicodeIndexing) {

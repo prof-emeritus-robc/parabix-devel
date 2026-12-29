@@ -888,6 +888,16 @@ add_test(
   NAME ldml_trules_test
   COMMAND ${BIN_DIR}/ldml_trules --self-test)
 
+#  ldml_trules --name-fallback: ru-Latn found as Cyrl-Latn by fallback, and not
+#  without it (exit status 1: an unknown transform).
+add_test(
+  NAME ldml_trules_name_fallback_test
+  COMMAND ${BIN_DIR}/ldml_trules --nfd-status ru-Latn)
+add_test(
+  NAME ldml_trules_name_fallback_off_test
+  COMMAND ${BIN_DIR}/ldml_trules --nfd-status --name-fallback=off ru-Latn)
+set_tests_properties(ldml_trules_name_fallback_off_test PROPERTIES WILL_FAIL TRUE)
+
 add_test(
   NAME abnf_re_test
   COMMAND ${BIN_DIR}/abnf_re --self-test)
@@ -1223,6 +1233,11 @@ add_test(
   COMMAND python3 xlit_split_components_test.py ${BIN_DIR}/xlit)
 
 add_test(
+  NAME xlit_name_fallback_test
+  WORKING_DIRECTORY ${QA_DIR}
+  COMMAND python3 xlit_name_fallback_test.py ${BIN_DIR}/xlit)
+
+add_test(
   NAME xlit_class_layer_test
   WORKING_DIRECTORY ${QA_DIR}
   COMMAND python3 xlit_class_layer_test.py ${BIN_DIR}/xlit)
@@ -1295,9 +1310,9 @@ add_test(
   NAME minimal_test
   WORKING_DIRECTORY ${QA_DIR}/minimal
   COMMAND python3 minimal_test.py --changed "${PROJECT_BINARY_DIR}")
-# First.  (It runs four cases at a time, but with PROCESSORS it would wait for as many free jobs
-# of ctest -j, and so run last.)
-set_tests_properties(minimal_test PROPERTIES COST 10000)
+# First, and alone: it runs several cases at a time, of which those that compile much (xlit, nfc)
+# reached their limit of time when other tests ran beside them.
+set_tests_properties(minimal_test PROPERTIES COST 10000 RUN_SERIAL ON)
 
 add_custom_target (minimal_test
   WORKING_DIRECTORY ${QA_DIR}/minimal

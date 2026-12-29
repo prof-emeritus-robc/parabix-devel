@@ -47,6 +47,7 @@ enum class Feature : size_t {
     // ---------------
     GFNI,
     // ---------------
+    AES,        // of ARM: LLVM's name for the extension that also has PMULL of 64-bit values
     __Count
 };
 
@@ -204,6 +205,8 @@ public:
     // For SpreadByMask of a number of bit streams, whether to deposit the bits of each 64-bit
     // word by itself (CreatePdeposit), without expanding a block of them first.
     virtual bool preferSpreadByWords(unsigned streamCount) const { return false; }
+    // Whether CreatePextract and CreatePdeposit of 64-bit values are single instructions.
+    virtual bool hasScalarPextPdep() const { return false; }
     // Otherwise, whether to deposit the bits by shifts instead of simd_pdep in blocks with at
     // most 2 runs of 1s in each 64-bit field of the mask.
     virtual bool preferSpreadByRuns(unsigned streamCount) const { return streamCount >= 4; }

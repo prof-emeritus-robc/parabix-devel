@@ -36,6 +36,13 @@
 #       Adds the generated <target>_srchash.cpp to <target>, which registers the
 #       hash with lib/srchash when the image holding <target> is loaded.  Must
 #       be called in the directory that defines <target>.
+#   parabix_srchash_attach_compiler_hash(<target> <modules...>)
+#       Adds a generated file to <target> that defines parabix::getKernelCompilerHash,
+#       the hash of the files given to parabix_srchash_add_codegen_inputs, of the headers
+#       of no module and of the sources of <modules>: the code that makes an object of
+#       the IR of a kernel, whatever the kernel.  It is part of the name of every object
+#       in the object cache, so anything that changes the object made of given IR must be
+#       among these files (or be in the key made by ParabixObjectCache::recordIRHash).
 #   parabix_srchash_finalize()
 #       Computes the dependency closures.  Called once, at the end of the
 #       top-level CMakeLists.txt, after every target has been defined.
@@ -153,6 +160,30 @@ function(parabix_srchash_attach TARGET)
     endif()
     set_property(GLOBAL APPEND PROPERTY PARABIX_SRCHASH_TARGETS ${TARGET})
 endfunction(parabix_srchash_attach)
+
+function(parabix_srchash_attach_compiler_hash TARGET)
+    set(LIST_FILE ${PARABIX_SRCHASH_DIR}/compiler_hash.inputs)
+    set(GENERATED ${CMAKE_CURRENT_BINARY_DIR}/compiler_hash.cpp)
+    set(STAMP ${CMAKE_CURRENT_BINARY_DIR}/compiler_hash.stamp)
+    add_custom_command(
+        OUTPUT ${STAMP}
+        BYPRODUCTS ${GENERATED}
+        COMMAND ${CMAKE_COMMAND}
+            -DTARGET=compiler
+            -DCOMPILER_HASH=TRUE
+            -DINPUTS_FILE=${LIST_FILE}
+            -DOUTPUT=${GENERATED}
+            -DSTAMP=${STAMP}
+            -DSOURCE_DIR=${PROJECT_SOURCE_DIR}
+            -DBINARY_DIR=${CMAKE_BINARY_DIR}
+            -P ${PARABIX_SRCHASH_SCRIPT}
+        DEPENDS ${PARABIX_SRCHASH_SCRIPT} ${LIST_FILE} "$<TARGET_PROPERTY:${TARGET},PARABIX_COMPILER_HASH_INPUTS>"
+        COMMENT "Computing the source hash of the kernel compiler"
+        VERBATIM)
+    target_sources(${TARGET} PRIVATE ${GENERATED} ${STAMP})
+    set_property(GLOBAL PROPERTY PARABIX_COMPILER_HASH_TARGET ${TARGET})
+    set_property(GLOBAL PROPERTY PARABIX_COMPILER_HASH_MODULES ${ARGN})
+endfunction(parabix_srchash_attach_compiler_hash)
 
 # Writes CONTENT to FILE unless FILE already holds it, keeping its timestamp.
 function(parabix_srchash_write_if_different FILE CONTENT)
@@ -286,5 +317,17 @@ function(parabix_srchash_finalize)
         parabix_srchash_write_if_different(${PARABIX_SRCHASH_DIR}/${ID}.inputs
             "# modules: ${MODULE_NAMES}\n${INPUT_LINES}\n")
     endforeach()
+    get_property(TGT GLOBAL PROPERTY PARABIX_COMPILER_HASH_TARGET)
+    get_property(MODULES GLOBAL PROPERTY PARABIX_COMPILER_HASH_MODULES)
+    set(INPUTS ${CONFIG_FILE} ${CODEGEN_INPUTS})
+    foreach(MODULE ${MODULES})
+        get_property(MODULE_INPUTS GLOBAL PROPERTY PARABIX_SRCHASH_INPUTS_${MODULE})
+        list(APPEND INPUTS ${MODULE_INPUTS})
+    endforeach()
+    list(REMOVE_DUPLICATES INPUTS)
+    list(SORT INPUTS)
+    set_property(TARGET ${TGT} PROPERTY PARABIX_COMPILER_HASH_INPUTS ${INPUTS})
+    string(REPLACE ";" "\n" INPUT_LINES "${INPUTS}")
+    parabix_srchash_write_if_different(${PARABIX_SRCHASH_DIR}/compiler_hash.inputs "${INPUT_LINES}\n")
     parabix_srchash_write_images()
 endfunction(parabix_srchash_finalize)

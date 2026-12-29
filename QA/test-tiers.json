@@ -3202,7 +3202,6 @@
    "reversed_lookahead:--reversal=whole --reversal-filter=windows \u00e9(?=(?:a|\u00e9)*b+c):random",
    "reversed_lookahead:--reversal=whole:grepcsv",
    "reversed_lookahead:--reversal=whole:grepcsv, no final line break",
-   "reversed_lookahead:--u21:grepcsv, no final line break",
    "reversed_lookahead:--whole-text-reversal-limit=100 x(?=(?:a*b)*c):random",
    "reversed_lookahead:-a -n --mmap x(?!(?:a*b)*c):many files, auto",
    "reversed_lookahead:-a -n --mmap x(?=(?:a*b)*c):many files, auto",
@@ -4120,7 +4119,6 @@
    "reversed_lookahead--re-multiplex=force:--reversal=whole:grepcsv",
    "reversed_lookahead--re-multiplex=force:--reversal=whole:grepcsv, no final line break",
    "reversed_lookahead--re-multiplex=force:--u21:grepcsv",
-   "reversed_lookahead--re-multiplex=force:--u21:grepcsv, no final line break",
    "reversed_lookahead--re-multiplex=force:--whole-text-reversal-limit=100 x(?=(?:a*b)*c):random",
    "reversed_lookahead--re-multiplex=force:-a -n --mmap x(?!(?:a*b)*c):many files, auto",
    "reversed_lookahead--re-multiplex=force:-a -n --mmap x(?=(?:a*b)*c):many files, auto",
@@ -4168,7 +4166,7 @@
    "reversed_lookahead--re-multiplex=force:x(?=[a-z ]*(?:a*b)*cd):rejected2"
   ]
  },
- "extended_cases": 4146,
+ "extended_cases": 4144,
  "share": 0.9,
  "tests": [
   "abc_test",

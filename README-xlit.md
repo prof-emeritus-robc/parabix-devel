@@ -38,7 +38,8 @@ well-formed (exit status 0) or the count and first offset of its errors (4).
 
 A name that is none of these falls back, as UTS #35 (Part 2, Inheritance)
 describes: `ru_RU-Latn`, `ru-Latn` or `Latn-ru` find the Cyrillic transforms,
-`ja-Latn` finds `Jpan-Latn`, `az_AZ-Lower` finds `az-Lower`.  Each locale is
+`ja-Latn` finds `Jpan-Latn`, `az_AZ-Lower` finds `az-Lower`, and a language may
+be named in English (`Russian-Latin`, `Simplified Chinese-Latin`).  Each locale is
 filled in by likely subtags and shortened step by step (`ru_RU`: `ru_Cyrl_RU`,
 `ru_Cyrl`, `ru_RU`, `ru`), then replaced by its script and the language's other
 scripts; the variant is dropped last.  xlit then says on stderr which

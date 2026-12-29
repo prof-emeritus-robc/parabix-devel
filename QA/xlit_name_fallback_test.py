@@ -8,7 +8,8 @@
 #  outermost, then the target's chain, then the source's) and in the icu mode
 #  (ICU 79.1's order), and the transform it finds is checked, with the one
 #  line on stderr that a name found by fallback gives (none for a name found
-#  as written).  The expected results of the spec mode are those of the
+#  as written).  A source or target may be the English name of a language
+#  (CLDR's en.xml: Russian for ru), in the spec mode.  The expected results of the spec mode are those of the
 #  prototype of the plan (doc/xlit.md, "Naming a transform"); those of the icu
 #  mode are uconv 79.1's (uconv -x, Dec 29, 2026), where the plan ran it.  A
 #  few cases apply the transform: a :: reference in a rules file, and text
@@ -53,6 +54,11 @@ CASES = [
     ("ru-Lower", UNKNOWN, UNKNOWN, "no root, no Any"),
     ("ja-ru", UNKNOWN, UNKNOWN, "every candidate missed"),
     ("Cyrl-Cyrl", UNKNOWN, UNKNOWN, "source and target the same"),
+    ("Russian-Latin", "Cyrl-Latn", UNKNOWN, "an English language name (not in ICU)"),
+    ("japanese-LATIN", "Jpan-Latn", UNKNOWN, "an English name in any case"),
+    ("Latin-Russian", "Latn-Cyrl", UNKNOWN, "an English name as the target"),
+    ("Simplified Chinese-Latin", "Hani-Latn", UNKNOWN, "an English name of a locale (zh_Hans), with a space"),
+    ("Azerbaijani-Lower", "az-Lower", UNKNOWN, "an English name to a language step"),
     ("ru-Latn-t-ru-RU", "Cyrl-Latn", UNKNOWN, "a BCP 47 ID, through the ladder (not in ICU)"),
     ("ru-Latn-t-ru-RU-m0-bgn", "ru-ru_Latn/BGN", UNKNOWN, "a BCP 47 ID with an m0 variant"),
 ]
@@ -63,6 +69,7 @@ EXACT = {"Greek-Latin", "Hant-Latn", "Russian-Latin/BGN"}
 # (ID, mode, input, the output of uconv 79.1 for the mode's transform)
 TEXTS = [
     ("ru-Latn", "spec", "\u0429\u0443\u043a\u0430", "\u015cuka"),
+    ("Russian-Latin", "spec", "\u0429\u0443\u043a\u0430", "\u015cuka"),
     ("el-Latn/BGN", "spec", "\u0391\u03b8\u03ae\u03bd\u03b1", "Athi\u0301na"),
     ("el-Latn/BGN", "icu", "\u0391\u03b8\u03ae\u03bd\u03b1", "Ath\u00ed\u0331na"),
     ("ja-Latn", "icu", "\u3072\u3089\u304c\u306a \u30ab\u30bf\u30ab\u30ca", "\u3072\u3089\u304c\u306a katakana"),

@@ -1405,10 +1405,9 @@ spec by default, and ICU with `--name-fallback=icu`.  Where they differ
 | `zh_TW-Latn` | `Hant-Latn` | Han-Latin |
 | `az_AZ-Lower` | `az-Lower` | `U_INVALID_ID` |
 | `es_MX-ja` | `es_419-ja` (parent locale) | Latin-Katakana |
+| `Russian-Latin` | `Cyrl-Latn` (English language name) | `U_INVALID_ID` |
 
-`Russian-Latin` (an English language name, which the spec allows) is
-unknown to both for now, and `und-Latn` is `Any-Latin` in ICU, a transform
-xlit does not have yet.  `QA/xlit_name_fallback_test.py` has the cases.
+`und-Latn` is `Any-Latin` in ICU, a transform xlit does not have yet.  `QA/xlit_name_fallback_test.py` has the cases.
 
 ### Name-Any reads names loosely, and code point labels of any form
 

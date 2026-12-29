@@ -547,9 +547,12 @@ static std::vector<std::string> sideChain(const std::string & side, NameFallback
         const std::string first = splitOn(known->second, "_")[0];
         if (!isLanguageSubtag(first) || lowerCase(first) != first) return {side};
     }
+    //  The English name of a language (Russian: ru), in the spec's order only
+    //  (ICU 79.1 has none).  A script's name is the script (Greek: Grek, above).
+    const std::string english = mode == NameFallback::Spec ? englishLanguageName(side) : "";
     Locale loc;
-    if (!parseLocale(side, loc)) return {side};
-    if (loc.variants.empty() && loc.script.empty() && loc.region.empty() && loc.language != "und"
+    if (!parseLocale(english.empty() ? side : english, loc)) return {side};
+    if (english.empty() && loc.variants.empty() && loc.script.empty() && loc.region.empty() && loc.language != "und"
             && likelySubtags(loc.language).empty() && known == sideNames.end()) {
         return {side};
     }

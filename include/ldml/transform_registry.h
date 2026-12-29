@@ -44,7 +44,8 @@
 //  Part 2, Inheritance), as setNameFallback chooses: each of its source and
 //  target, when a locale, is maximized by likely subtags and falls back
 //  (ru_RU: ru_Cyrl_RU, ru_Cyrl, ru_RU, ru, then the script Cyrl and the
-//  language's other scripts), and the variant is dropped last; each candidate
+//  language's other scripts), and the variant is dropped last; a side may also
+//  be the English name of a language (Russian for ru, CLDR's en.xml); each candidate
 //  is looked up as above.  NameFallback::ICU follows ICU 79.1's order
 //  instead.  See resolve.
 

@@ -37,8 +37,11 @@ xlit --lines <transform> [input]          # each line a text of its own (as the 
 - A name none of these finds falls back (`--name-fallback`, default `spec`), on
   the command line and in `::` references alike (UTS #35 Part 2, Inheritance).
   Each side's chain: `Any` or a solitary `und` is `Any`; a script, or a special
-  identifier of the registry (`Lower`, `Pinyin`, `InterIndic`), is itself; a
-  locale is maximized by likely subtags, then tried as `L_S_R`, its parent
+  identifier of the registry (`Lower`, `Pinyin`, `InterIndic`), is itself; the
+  English name of a language (CLDR's `common/main/en.xml`, without `alt` or
+  `menu` attributes and of ASCII letters and spaces: `Russian` is `ru`,
+  `British English` is `en_GB`) stands for its locale, a script's name taking
+  precedence (`Greek` is `Grek`, not `el`); a locale is maximized by likely subtags, then tried as `L_S_R`, its parent
   locales (`es_MX`: `es_419`; never root), `L_S`, `L_R` and `L`, with its
   variant subtags (`FONIPA`) and then without them, then its maximized script
   and the language's other scripts (primary, then secondary), a combined script
@@ -56,7 +59,8 @@ xlit --lines <transform> [input]          # each line a text of its own (as the 
   `third_party/cldr/common/supplemental`.  A run that uses a name found by
   fallback says so on stderr, once for each name; `--plan` labels it
   `ru-Latn → Cyrl-Latn (fallback)`; `--explain-name` lists the candidates.
-  Not done: English language names (`Russian-Latin`), `Any-<script>` (ICU's
+  The icu mode has no English names, as ICU 79.1.
+  Not done: `Any-<script>` (ICU's
   script-run transform, which `und-Latn` would need), and implicit pivots.
   Tests: `QA/xlit_name_fallback_test.py`.
 - A transform xlit does not implement is reported (exit status 2), with the

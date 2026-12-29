@@ -327,6 +327,20 @@ Measured on an Apple M1 (18 masks, medians of 5 runs, one thread), in ticks of i
 - **The block modes** cost at most 0.12 ticks, and save up to 9.7.
 - **With 8 streams two kernels are quicker on the masks without runs:** 5.59 ticks and not 6.54 for the UTF-8 index of Greek, and the same for Chinese, Vietnamese and Korean. That is not so with 4 streams, nor with 16 or 21. The cause is not known.
 
+`MergeByMask` on the same M1 (22 masks), by vectors as before and with the copies of blocks, which are the default:
+
+| Streams | Vectors | and block copies | Most lost on a mask | Most saved |
+|---|---:|---:|---:|---:|
+| 1 | 48.53 | 34.69 | 0.06 | 1.98 |
+| 2 | 114.42 | 82.14 | 0.52 | 4.89 |
+| 4 | 153.30 | 105.65 | 0.38 | 6.61 |
+| 8 | 190.73 | 152.06 | 1.94 | 8.23 |
+| 16 | 301.75 | 254.96 | 4.02 | 12.77 |
+| 21 | 370.31 | 270.52 | 1.81 | 15.67 |
+
+- **The copies pay for every number of streams,** so the default stays.
+- **On masks without whole blocks the new kernel is slower** with 8 and 16 streams: 10.51 ticks and not 8.63 for the UTF-8 index of Greek with 8. The tests of the blocks are too little work for that. With 8 streams it is 0.95 ticks for each source, as in the spreads above, so the cause may be the same. With 128-bit blocks on x86-64 neither is seen.
+
 ### Copying whole runs
 
 Tried, and not kept: in a block with at most two runs of 1s (one insertion, or one region put back), each run was the source realigned by its own shift, and an AND. Cycles per 512 positions, summed over the 22 masks of `QA/spread_by_mask_perf.py`, without and with it:
@@ -656,7 +670,7 @@ Each stage is one reviewable change that leaves all tests passing.
 | 0 | **Done.** Fix the two wide-stream bugs of §1 for spread and merge | 7 new cases in `test_bit_movement` fail before and pass after; the 6 related test programs pass |
 | 1 | **Done.** Rename; then, separately, remove the dead code of §1 | All targets build, research tools included; the generated IR is the same with and without the dead code |
 | 2 | **Done.** Interface of §2 over the existing kernels, one kernel call per item; `ExpandFilter` and xlit's filling use it | The spread and merge kernels of existing calls have the same IR; new cases in `test_bit_movement`, and the operation `items` in `filter_spread_merge_test` |
-| 3 | Integrated bit-stream kernel for vectors of sets. **Done:** (a) the general path by words where BMI2 makes it faster; (b) Empty and Realign per block; Runs where there is no PDEP; `-spread-mode`. (c) merges by words, in `StreamMergeKernel`; (d) `InsertionSpreadMask` by words; (e) one call for the spreads by one mask in the CSV tools and `icgrep`, and templates for the colours by default. (f) block copies for merges by vectors; copying whole runs of bits was tried and dropped. **To do:** (g) the in-place deposit, after the pipeline orders the readers of merged kernels; merges on NEON | `QA/spread_by_mask_perf.py`, with the masks of §3 and merges: no mask of the tools slower than now by more than its noise at N = 1, 2, 4, 8, 16, 21, on AVX-512, AVX2 with and without BMI2, and NEON. Not met without BMI2 on the general path. The cycles of `csv2json` and `icgrep -colors=always` |
+| 3 | Integrated bit-stream kernel for vectors of sets. **Done:** (a) the general path by words where BMI2 makes it faster; (b) Empty and Realign per block; Runs where there is no PDEP; `-spread-mode`. (c) merges by words, in `StreamMergeKernel`; (d) `InsertionSpreadMask` by words; (e) one call for the spreads by one mask in the CSV tools and `icgrep`, and templates for the colours by default. (f) block copies for merges by vectors; copying whole runs of bits was tried and dropped. **To do:** (g) the in-place deposit, after the pipeline orders the readers of merged kernels; the general path on NEON with 8 and 16 streams | `QA/spread_by_mask_perf.py`, with the masks of §3 and merges: no mask of the tools slower than now by more than its noise at N = 1, 2, 4, 8, 16, 21, on AVX-512, AVX2 with and without BMI2, and NEON. Not met without BMI2 on the general path. The cycles of `csv2json` and `icgrep -colors=always` |
 | 4 | Group the calls listed in §3 (those by the same mask in the CSV tools and `icgrep` are done: (e) of stage 3) | Same outputs; the affected tools measured before and after |
 | 5 | Integrated byte merge, choosing pack or run copying per 512 positions; `InPlace` for bytes, with its copying fallback; `RunMerge` and `ByteReplaceByMask` become wrappers | Within 5% of the better of `ElemMerge` and `RunMerge` at every run length of §4; nfd, nfc and xlit corpora measured and recorded in `normalization.md` |
 | 6 | The same for bit-stream merges (its kernel moved to (c) of stage 3; what is left is the choice by mask) | As stage 3 |

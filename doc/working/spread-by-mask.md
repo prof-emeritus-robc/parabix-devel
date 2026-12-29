@@ -304,11 +304,28 @@ Cycles per 512 positions, before (`-spread-mode=separate`) and now, on a virtual
 
 - **AVX2 without BMI2 loses about 7% on the general path**, and up to 18% (NFD, Korean), where the tests of each block and for runs do not pay. On the masks that they are for, they save up to 87%.
 - **On AVX-512 the general path is as before.** Words took as long as vectors with 1 stream, and longer with 8 and 16. Runs neither gained nor lost overall, so they are off.
-- **Not measured:** NEON, which uses the provisional limits of `IDISA_Builder`; and CPUs on which PDEP is slow (AMD before Zen 3), where words should be avoided. The deposit used before had the same weakness.
+- **Not measured:** CPUs on which PDEP is slow (AMD before Zen 3), where words should be avoided. The deposit used before had the same weakness.
 
 A source with `zeroExtend` has a kernel of its own, and is declared `ZeroExtended()`: `test_zero_extended_popcount` covers it. Such a source is needed wherever the mask can have more 1 bits than the source has items. Without it, the pipeline ends the kernel early.
 
 The options `-spread-mode`, `-spread-block-modes` and `-spread-max-runs` are for tests and measurements. `QA/spread_by_mask_perf.py` writes the table.
+
+### NEON
+
+Measured on an Apple M1 (18 masks, medians of 5 runs, one thread), in ticks of its 24 MHz timer for 512 positions. All masks added up:
+
+| Streams | Two kernels | Vectors | and block modes | and runs |
+|---|---:|---:|---:|---:|
+| 1 | 18.26 | 20.58 | 14.29 | 16.44 |
+| 2 | 39.61 | 50.93 | 31.28 | 28.84 |
+| 4 | 54.34 | 66.01 | 40.51 | 36.30 |
+| 8 | 78.92 | 114.69 | 69.16 | 58.96 |
+| 16 | 131.43 | 165.81 | 99.89 | 85.06 |
+| 21 | 151.83 | 184.40 | 111.19 | 96.58 |
+
+- **Runs pay from 2 streams,** not from 4 as was assumed: `preferSpreadByRuns` of `IDISA_ARM_Builder`. With 2 streams they save up to 0.86 ticks on a mask (reintegration, 1 word in 50) and cost at most 0.11 (UTF-8 index, Greek). With 1 stream they cost up to 0.61, and save at most 0.03. For 3 streams the limit is taken from 2 and 4.
+- **The block modes** cost at most 0.12 ticks, and save up to 9.7.
+- **With 8 streams two kernels are quicker on the masks without runs:** 5.59 ticks and not 6.54 for the UTF-8 index of Greek, and the same for Chinese, Vietnamese and Korean. That is not so with 4 streams, nor with 16 or 21. The cause is not known.
 
 ### Copying whole runs
 
@@ -429,7 +446,7 @@ First values, for the maximum number of runs per field:
 | AVX2 without BMI2 | 0 | 2 | 2 | 2 | Measured at 1, 8, 16 |
 | SSE2, SSSE3 | 0 | 2 | 2 | 2 | Measured at 1, 8 |
 | AVX-512 without VBMI or GFNI | 0 | 0 | 2 | 2 | Not measured |
-| NEON | 0 | 2 | 2 | 2 | Not measured; assumed as SSE2 |
+| NEON | 0 for 1, 2 for 2 | 2 | 2 | 2 | [Measured](#neon) at 1, 2, 4, 8, 16, 21 |
 | SVE2 with BitPerm | 0 | 0 | 0 | 2 | Not measured; `BDEP` assumed as BMI2 |
 
 The 3–7 column is interpolated. A limit of 3 or more may pay where pdep is a six-step cascade; stage 3 measures it.
@@ -445,7 +462,7 @@ The 3–7 column is interpolated. A limit of 3 or more may pay where pdep is a s
 
 - **Limits.** `spreadLimits` follows `maxRunsForRunExtraction`, which the builders already have for each instruction set. The names and the conventions for the options should match.
 - **Run copy for bits.** Its largest gain, 60–80% on masks with few runs, comes from rotating the block once for each whole run, with neither field movement nor extraction. The spread counterpart, one rotation and one AND for each run and stream, replaces both expansion and deposit. It is a candidate mode for stage 3, chosen by the exact number of transitions in a block or stride. For spread it was measured and [does not pay](#copying-whole-runs). Realign is its case of one run that covers the block.
-- **NEON.** That work is measured on an Apple M3, so the limits here can be too.
+- **NEON.** That work is measured on an Apple M3; the limits here on an [M1](#neon).
 - **No mode is dropped or made the default** until all modes are in place and all platforms are measured. The limits above are therefore starting points.
 
 ### In-place alternative
@@ -639,7 +656,7 @@ Each stage is one reviewable change that leaves all tests passing.
 | 0 | **Done.** Fix the two wide-stream bugs of §1 for spread and merge | 7 new cases in `test_bit_movement` fail before and pass after; the 6 related test programs pass |
 | 1 | **Done.** Rename; then, separately, remove the dead code of §1 | All targets build, research tools included; the generated IR is the same with and without the dead code |
 | 2 | **Done.** Interface of §2 over the existing kernels, one kernel call per item; `ExpandFilter` and xlit's filling use it | The spread and merge kernels of existing calls have the same IR; new cases in `test_bit_movement`, and the operation `items` in `filter_spread_merge_test` |
-| 3 | Integrated bit-stream kernel for vectors of sets. **Done:** (a) the general path by words where BMI2 makes it faster; (b) Empty and Realign per block; Runs where there is no PDEP; `-spread-mode`. (c) merges by words, in `StreamMergeKernel`; (d) `InsertionSpreadMask` by words; (e) one call for the spreads by one mask in the CSV tools and `icgrep`, and templates for the colours by default. (f) block copies for merges by vectors; copying whole runs of bits was tried and dropped. **To do:** (g) the in-place deposit, after the pipeline orders the readers of merged kernels; limits for NEON | `QA/spread_by_mask_perf.py`, with the masks of §3 and merges: no mask of the tools slower than now by more than its noise at N = 1, 2, 4, 8, 16, 21, on AVX-512, AVX2 with and without BMI2, and NEON. Not met without BMI2 on the general path. The cycles of `csv2json` and `icgrep -colors=always` |
+| 3 | Integrated bit-stream kernel for vectors of sets. **Done:** (a) the general path by words where BMI2 makes it faster; (b) Empty and Realign per block; Runs where there is no PDEP; `-spread-mode`. (c) merges by words, in `StreamMergeKernel`; (d) `InsertionSpreadMask` by words; (e) one call for the spreads by one mask in the CSV tools and `icgrep`, and templates for the colours by default. (f) block copies for merges by vectors; copying whole runs of bits was tried and dropped. **To do:** (g) the in-place deposit, after the pipeline orders the readers of merged kernels; merges on NEON | `QA/spread_by_mask_perf.py`, with the masks of §3 and merges: no mask of the tools slower than now by more than its noise at N = 1, 2, 4, 8, 16, 21, on AVX-512, AVX2 with and without BMI2, and NEON. Not met without BMI2 on the general path. The cycles of `csv2json` and `icgrep -colors=always` |
 | 4 | Group the calls listed in §3 (those by the same mask in the CSV tools and `icgrep` are done: (e) of stage 3) | Same outputs; the affected tools measured before and after |
 | 5 | Integrated byte merge, choosing pack or run copying per 512 positions; `InPlace` for bytes, with its copying fallback; `RunMerge` and `ByteReplaceByMask` become wrappers | Within 5% of the better of `ElemMerge` and `RunMerge` at every run length of §4; nfd, nfc and xlit corpora measured and recorded in `normalization.md` |
 | 6 | The same for bit-stream merges (its kernel moved to (c) of stage 3; what is left is the choice by mask) | As stage 3 |
@@ -661,7 +678,7 @@ What it is to have:
 - **Features:** 256-bit blocks without BMI2 (done), and 128-bit blocks (SSE2 and SSSE3), which only the CI machines with NEON have now.
 - **Segments:** `-segment-size=1` and several threads for spread and merge, not only filter.
 
-Correctness on NEON comes from the arm64 and macOS CI jobs. Its limits stay provisional until stage 7: NEON has no pdep, so it should gain as SSE2 does, with the same two 64-bit fields per vector.
+Correctness on NEON comes from the arm64 and macOS CI jobs. Its limits for spreads are measured; NEON has no pdep, so it should gain as SSE2 does, with the same two 64-bit fields per vector.
 
 ## 8. Risks
 

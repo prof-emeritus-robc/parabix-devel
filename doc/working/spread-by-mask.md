@@ -325,7 +325,7 @@ Measured on an Apple M1 (18 masks, medians of 5 runs, one thread), in ticks of i
 
 - **Runs pay from 2 streams,** not from 4 as was assumed: `preferSpreadByRuns` of `IDISA_ARM_Builder`. With 2 streams they save up to 0.86 ticks on a mask (reintegration, 1 word in 50) and cost at most 0.11 (UTF-8 index, Greek). With 1 stream they cost up to 0.61, and save at most 0.03. For 3 streams the limit is taken from 2 and 4.
 - **The block modes** cost at most 0.12 ticks, and save up to 9.7.
-- **With 8 streams two kernels are quicker on the masks without runs:** 5.59 ticks and not 6.54 for the UTF-8 index of Greek, and the same for Chinese, Vietnamese and Korean. That is not so with 4 streams, nor with 16 or 21. The cause is not known.
+- **With 8 streams two kernels are quicker on the masks without runs:** 5.59 ticks and not 6.54 for the UTF-8 index of Greek, and the same for Chinese, Vietnamese and Korean. That is not so with 4 streams, nor with 16 or 21. The [move masks](#the-move-masks-on-neon) are the likely cause.
 
 `MergeByMask` on the same M1 (22 masks), by vectors as before and with the copies of blocks, which are the default:
 
@@ -340,6 +340,20 @@ Measured on an Apple M1 (18 masks, medians of 5 runs, one thread), in ticks of i
 
 - **The copies pay for every number of streams,** so the default stays.
 - **On masks without whole blocks the new kernel is slower** with 8 and 16 streams: 10.51 ticks and not 8.63 for the UTF-8 index of Greek with 8. The tests of the blocks are too little work for that. With 8 streams it is 0.95 ticks for each source, as in the spreads above, so the cause may be the same. With 128-bit blocks on x86-64 neither is seen.
+
+#### The move masks on NEON
+
+The generated code of the new merge kernel has fewer instructions for a block than the old one (824, not 935), and no spills. By LLVM's model of the M1 it is limited by dependencies: 502 cycles for a block of 128 positions, where its instructions alone would take 243. The deposit begins with the last of the 6 move masks of `simd_pext_move_masks`, and they are a chain, for the most part of 6 prefix XORs, each of 6 shifts and 6 XORs. The old kernel hides more of the chain behind other work.
+
+`PMULL` does a prefix XOR in one multiplication. It was used from LLVM 23 on only, and the figures above are with LLVM 22. It is now used with every version, for 64-bit fields, where the CPU has it (`Feature::AES`). By the model, in cycles for a block with something, but not everything, marked:
+
+| Streams | Merge | with `PMULL` | Spread | with `PMULL` |
+|---|---:|---:|---:|---:|
+| 2 | 314 | 123 | 120 | 35 |
+| 8 | 487 | 285 | 181 | 84 |
+| 16 | 612 | 429 | 215 | 125 |
+
+These are not yet measured on a CPU, and the limits for runs above were measured without it. To work on the two sources of a merge side by side made no difference in the model (484 cycles with 8 streams, not 487).
 
 ### Copying whole runs
 

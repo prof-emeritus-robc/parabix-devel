@@ -47,6 +47,7 @@ enum class Feature : size_t {
     // ---------------
     GFNI,
     // ---------------
+    AES,        // of ARM: LLVM's name for the extension that also has PMULL of 64-bit values
     __Count
 };
 

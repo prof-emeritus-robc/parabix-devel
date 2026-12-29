@@ -96,6 +96,11 @@ KernelBuilder * GetIDISA_Builder(llvm::LLVMContext & C, const StringMap<bool> & 
         llvm::report_fatal_error("BlockSize must be a power of 2 and >=64");
     }
     if (ARM_available()) {
+        #ifdef __APPLE__
+        // (LLVM may not list the features of an Apple CPU: every one of a Mac has this.)
+        if (features.count("aes") == 0) featureSet.set((size_t)Feature::AES);
+        #endif
+        ADD_IF_FOUND(AES, "aes");
         return new KernelBuilderImpl<IDISA_ARM_Builder>(C, featureSet, codegen::BlockSize, codegen::LaneWidth);
     }
 #endif

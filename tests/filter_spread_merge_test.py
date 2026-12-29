@@ -77,6 +77,9 @@ if 'avx512bw' in host_features() and platform.machine() == 'x86_64':
     skylake = cannonlake + ['-avx512vbmi']
     # and 256-bit blocks
     feature_sets += [['--BlockSize=256'], ['-bmi2'], cannonlake, cannonlake + ['-bmi2'], skylake, skylake + ['-bmi2']]
+elif platform.machine() in ('arm64', 'aarch64'):
+    # with PMULL, where the CPU has it, and without
+    feature_sets += [['-aes']]
 
 FEATURES_256_NO_BMI2 = ['--BlockSize=256', '--cpu-features=-avx512f,-bmi2']
 

@@ -11,6 +11,7 @@
 
 import collections
 import itertools
+import operator
 import os
 import platform
 import random
@@ -180,20 +181,24 @@ def optimized(run):
     return run['spread'] == run['filter'] % 7
 
 
+def random_bytes(count):
+    return rng.getrandbits(8 * count).to_bytes(count, 'little')
+
+
 class Reference:
     """The input files, and the expected output for them."""
 
     def __init__(self, directory):
         self.directory = directory
-        self.data = bytes(rng.randrange(256) for _ in range(SIZE))
+        self.data = random_bytes(SIZE)
         self.write('data', self.data)
         self.masks = {}
         for name, bits in masks():
-            self.masks[name] = bits, bytes(rng.randrange(128) * 2 + b for b in bits)
+            self.masks[name] = bits, bytes([r & 0xFE | b for r, b in zip(random_bytes(SIZE), bits)])
             self.write('mask ' + name, self.masks[name][1])
         self.elements = {}
         for width in FACTORS['width']:
-            self.elements[width] = bytes(rng.randrange(256) for _ in range(SIZE * width // 8))
+            self.elements[width] = random_bytes(SIZE * width // 8)
             self.write('elements %d' % width, self.elements[width])
 
     def path(self, name):
@@ -206,16 +211,16 @@ class Reference:
     def expected(self, mask, n, then, width):
         """Suffix of the output file -> its contents."""
         bits, mask_bytes = self.masks[mask]
-        low = self.data if n >= 8 else bytes(c & ((1 << n) - 1) for c in self.data)
-        spread = bytes(c if b else 0 for c, b in zip(low, bits))
+        low = self.data if n >= 8 else self.data.translate(bytes(c & ((1 << n) - 1) for c in range(256)))
+        spread = bytes(map(operator.mul, low, bits))
         size = width // 8
         elements = self.elements[width]
         return {
-            'filter': bytes(c for c, b in zip(low, bits) if b),
+            'filter': bytes(itertools.compress(low, bits)),
             'spread': spread,
             'then': spread if then == 'spread' else low if then == 'merge' else
                     self.items(bits, mask_bytes, n) if then == 'items' else self.shiftback(bits, low),
-            'elements': b''.join(elements[i * size:(i + 1) * size] for i in range(SIZE) if bits[i]),
+            'elements': b''.join(elements[i * size:(i + 1) * size] for i in itertools.compress(range(SIZE), bits)),
         }
 
     @staticmethod
@@ -230,12 +235,15 @@ class Reference:
         """d (low) where marked, with 0xA5, the mask byte (rotated) or d itself elsewhere, and
         the streams of d in reverse order (0 elsewhere), combined by XOR."""
         width = (1 << min(n, 8)) - 1
-        items = bytearray(SIZE)
-        for i, (d, m) in enumerate(zip(self.data, mask_bytes)):
-            streams = d | m << 8 | (d & 31) << 16  # stream k is bit k
-            reverse = int(format(streams & ((1 << n) - 1), '0%db' % n)[::-1], 2)
-            items[i] = width & (d ^ d ^ d ^ reverse if bits[i] else 0xA5 ^ (m >> 1 | (m & 1) << 7) ^ d)
-        return bytes(items)
+
+        def reversed_streams(streams):
+            return int(format(streams & ((1 << n) - 1), '0%db' % n)[::-1], 2)
+        # (stream k is bit k of d | m << 8 | (d & 31) << 16)
+        of_data = [width & (d ^ reversed_streams(d | (d & 31) << 16)) for d in range(256)]
+        of_mask = [width & reversed_streams(m << 8) for m in range(256)]
+        elsewhere = [0xA5 ^ (m >> 1 | (m & 1) << 7) for m in range(256)]
+        return bytes([of_data[d] ^ of_mask[m] if b else width & (d ^ elsewhere[m])
+                      for d, m, b in zip(self.data, mask_bytes, bits)])
 
 
 def check(reference, number, run, mask):

@@ -192,6 +192,11 @@ def expected(pattern, replacement):
     return "".join(l + "\n" for l in lines)
 
 
+def expected_lines(pattern, replacement, lines):
+    rx = re.compile(pattern)
+    return "".join(rx.sub(replacement, l) + "\n" for l in lines if rx.search(l))
+
+
 def main():
     icgrep = sys.argv[1]
     failures = 0
@@ -281,18 +286,18 @@ def main():
                 (["--replace=$1.$2.$3", "#([a-z0-9]*[a-z])(\\d+)-([a-zé]+);"],
                  ("#([a-z0-9]*[a-z])([0-9]+)-([a-zé]+);", "\\1.\\2.\\3")),
                 (["--replace=$2$1", "#([a-z])([a-z0-9]*[0-9])!"], ("#([a-z])([a-z0-9]*[0-9])!", "\\2\\1"))]:   # a region move
-            rx = re.compile(py_pattern)
-            want = None     # (only for the cases selected: Python takes up to a minute)
+            # (Python takes a minute and a half for one of them.)
+            want = testcase.stored("replace_test.json", "long lines: %s -> %s" % (py_pattern, py_replacement),
+                                   expected_lines, py_pattern, py_replacement, long_lines)
             for extra in ([], ["-segment-size=2"], FULL):
                 case = testcase.case_id("replace", argv + extra, "long lines")
                 if not testcase.selected(case):
                     continue
-                if want is None:
-                    want = "".join(rx.sub(py_replacement, l) + "\n" for l in long_lines if rx.search(l))
                 run = testcase.run(case, [icgrep, "--colors=never"] + argv + [long_path] + extra, capture_output=True)
-                if run.stdout.decode("utf-8", "replace") != want:
+                output = run.stdout.decode("utf-8", "replace")
+                if not want.matches(output):
                     failures += 1
-                    print("FAIL long lines %s %s: exit %d %s" % (argv, extra, run.returncode, run.stderr.decode()[:300]))
+                    print("FAIL long lines %s %s: exit %d %s\n%s" % (argv, extra, run.returncode, run.stderr.decode()[:300], want.difference(output)))
         # Line numbers and file names (one file at a time).
         run = testcase.run(testcase.case_id("replace", ["-n", "-H"], "two files"),
                            [icgrep, "--colors=never", "-n", "-H", "--replace=Q", "cat", path, path],

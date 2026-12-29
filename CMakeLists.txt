@@ -25,7 +25,8 @@ endif()
 project(parabix VERSION 0.9.0)
 enable_testing()
 # The tiers of the tests: read by ctest, before the tests
-set_property(DIRECTORY APPEND PROPERTY TEST_INCLUDE_FILES ${CMAKE_CURRENT_SOURCE_DIR}/cmake/test-tiers/test-tiers.cmake)
+configure_file(cmake/test-tiers/CTestTiers.cmake.in ${CMAKE_CURRENT_BINARY_DIR}/CTestTiers.cmake @ONLY)
+set_property(DIRECTORY APPEND PROPERTY TEST_INCLUDE_FILES ${CMAKE_CURRENT_BINARY_DIR}/CTestTiers.cmake)
 # and after its summary, what the core tier leaves out
 configure_file(cmake/test-tiers/CTestCustom.cmake.in ${CMAKE_CURRENT_BINARY_DIR}/CTestCustom.cmake @ONLY)
 
@@ -1293,7 +1294,7 @@ add_test(
 add_test(
   NAME minimal_test
   WORKING_DIRECTORY ${QA_DIR}/minimal
-  COMMAND python3 minimal_test.py "${PROJECT_BINARY_DIR}")
+  COMMAND python3 minimal_test.py --changed "${PROJECT_BINARY_DIR}")
 # First.  (It runs four cases at a time, but with PROCESSORS it would wait for as many free jobs
 # of ctest -j, and so run last.)
 set_tests_properties(minimal_test PROPERTIES COST 10000)

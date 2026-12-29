@@ -12,6 +12,8 @@
 #  minimal_test.py [options] <build directory>
 #    -j N        run N tests at a time, each with its cases in turn (default: 4)
 #    -k REGEX    only the cases whose test, fix or id matches
+#    --changed   for ctest: with PARABIX_TEST_TIER=core-changed (its default), leave out the
+#                cases whose program has not changed since they passed (QA/test_keys.py)
 #    --cold      an empty object cache for each test, as at the start of
 #                make check (the time each test then takes is shown)
 #    --limit S   a test taking more than S seconds is a failure (default: none)
@@ -32,6 +34,7 @@ import time
 HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, os.path.dirname(HERE))
 import testcase
+import test_keys
 
 
 def data(spec):
@@ -97,6 +100,7 @@ def main():
     parser.add_argument("build")
     parser.add_argument("-j", type=int, default=4)
     parser.add_argument("-k", metavar="REGEX", default="")
+    parser.add_argument("--changed", action="store_true")
     parser.add_argument("--cold", action="store_true")
     parser.add_argument("--limit", type=float)
     parser.add_argument("--list", action="store_true")
@@ -107,6 +111,17 @@ def main():
     wanted = [c for c in cases if re.search(options.k, "%s %s %s" % (c["test"], c.get("fix", ""), c["id"]))]
     if not wanted:
         sys.exit("minimal_test: no case matches")
+    keys, passed, unchanged = {}, None, 0
+    if options.changed:
+        build_keys = test_keys.Keys(options.build)
+        passed = test_keys.Passed(os.path.abspath(options.build), "parabix-passed-minimal.json")
+        for c in wanted:
+            made = build_keys.program(c["tool"])
+            keys[c["id"]] = made and test_keys.key_of(build_keys.environment + made + [
+                build_keys.file(os.path.abspath(__file__)), json.dumps(c, sort_keys=True)])
+        if os.environ.get("PARABIX_TEST_TIER") == "core-changed":
+            changed = [c for c in wanted if not passed.has(c["id"], keys[c["id"]])]
+            unchanged, wanted = len(wanted) - len(changed), changed
     tests = {}
     for c in wanted:
         tests.setdefault(c["test"], []).append(c)
@@ -122,7 +137,7 @@ def main():
 
     def run_test(test, group):
         """The report of a test, the number of its failures, and the time it took."""
-        report, failures = [], 0
+        report, failures, good = [], 0, []
         env = dict(os.environ)
         cache = tempfile.mkdtemp() if options.cold else None
         if cache:
@@ -136,7 +151,9 @@ def main():
                 failures += 1
                 report.append("FAIL %s%s: %s %s: %s" % (c["id"], " (fix %s)" % c["fix"] if "fix" in c else "", c["tool"],
                                                         " ".join(c["args"]), error))
-            elif options.v:
+            else:
+                good.append(c["id"])
+            if options.v and not error:
                 report.append("ok   %.2f s  %s" % (time.time() - t, c["id"]))
         elapsed = time.time() - start
         if cache:
@@ -146,18 +163,27 @@ def main():
         if options.limit and elapsed > options.limit:
             failures += 1
             report.append("FAIL %s: over %.1f s" % (test, options.limit))
-        return report, failures, elapsed
+        return report, failures, elapsed, good
 
     failures, total, slowest = 0, 0.0, (0.0, "")
     with concurrent.futures.ThreadPoolExecutor(max(options.j, 1)) as pool:
-        for test, (report, failed, elapsed) in zip(tests, pool.map(run_test, tests, tests.values())):
+        for test, (report, failed, elapsed, good) in zip(tests, pool.map(run_test, tests, tests.values())):
             for line in report:
                 print(line)
             failures += failed
+            if passed:
+                for c in tests[test]:
+                    if c["id"] not in good:
+                        passed.remove(c["id"], keys[c["id"]])
+                    elif keys[c["id"]]:
+                        passed.add(c["id"], keys[c["id"]])
             total += elapsed
             slowest = max(slowest, (elapsed, test))
-    print("minimal_test: %d cases of %d tests, %d failures, %.1f s (slowest: %s, %.2f s)"
-          % (len(wanted), len(tests), failures, total, slowest[1], slowest[0]))
+    if passed:
+        passed.save()
+    print("minimal_test: %d cases of %d tests, %d failures, %.1f s (slowest: %s, %.2f s)%s"
+          % (len(wanted), len(tests), failures, total, slowest[1], slowest[0],
+             "; %d cases unchanged since they passed" % unchanged if unchanged else ""))
     return 1 if failures else 0
 
 

@@ -5,7 +5,7 @@ fixed bug is reduced to the smallest input found that fails without the fix; the
 others are reduced to one or a few of their own cases that run in under a second.
 
     make minimal_test                              everything here (ctest runs it all in the core tier)
-    python3 minimal_test.py ../../build            the cases of cases.json (201)
+    python3 minimal_test.py ../../build            the cases of cases.json (202)
     python3 minimal_test.py ../../build -k 5327ad744    the cases of one fix (or test)
     python3 minimal_test.py ../../build --cold -v       with empty object caches, and times
 
@@ -25,8 +25,10 @@ the fix.  Most were found by running the test's own cases on both builds and
 removing lines, characters, options and rules while the results still differed;
 a few were written from the commit message.  Checked on x86-64 with AVX-512 and
 LLVM 18.
-The cases of fixes of 2026-12-28 were checked in the same way on the merge
-`89238922b`.
+
+The last ones, of fixes after `92e2ecb9a`, were checked in the same way, each with
+its own fix reverted: four on `afef4c18`, at the three block widths, and four, of
+2026-12-28, on `89238922b`.
 
 - **Block width.**  Some bugs show only at one width, so their cases give
   `-BlockSize`.  The cases of greptest.xml do not: those for `fab980482`
@@ -156,6 +158,10 @@ In the order of the fixes.  `⏎` is a line feed and `x{9}` nine copies of x.
 | greptest.xml | older; cases added since | `5df9f1be5` RE compiler: fix log2 bounded repetitions with marks at the next character | `` icgrep '(?:[ab]\B){4,7}x' t ``; text: `` ababx⏎ `` |
 | test_bit_movement.cpp | older; cases added since | `a2700650c` IndexedShiftBack: discard a marker at the first index position | `tests/minimal_kernels`, case a2700650c |
 | test_bit_movement.cpp | older; cases added since | `5a5a7b9ce` IndexedShiftBack: clear the output after the final index position | `tests/minimal_kernels`, case 5a5a7b9ce |
+| reversed_lookahead_test.py | 2026-10-22 `d638d238f` | `81d2c817` RE reversal: the offset of matches that end at a named End anchor | `` icgrep --reversal=region --reversal-filter=none 'x(?=(?:a*b)*(?<=^xb)c)' t ``; text: `` xbc⏎ `` |
+| — | | `2d0be577` MMapSourceKernel: release all of a file that ends within a code unit | `tests/minimal_kernels`, case 2d0be577 |
+| — | | `33551422` Fix Pablo subtraction bug | `tests/minimal_kernels`, case 33551422 — no kernel of the library subtracts from 0 |
+| normalization_test.py | older; cases added since | `4000eaf6` Pipeline: keep the LookBehind items of a consumer in its producer's partition | `tests/minimal_kernels`, case 4000eaf6 — a crash |
 | greptest.xml | older; cases added since | `dd68afe9` RE modes: byte mode measures lookaheads in UTF-8 code units | `` icgrep 'x(?=(?:ab\|éx){2})' t ``; text: `` xabéxabx⏎xab⏎ `` |
 | csv_tools_test.py | 2026-12-10 `63543e13a` | `b1cb07eaf` InsertionSpreadMask by words; fix for insertions of 64 or more | `` csv2json --field-name-max-length=99 t ``; text: `` a,n{61}⏎x{55},y⏎ `` |
 | match_starts.cpp | 2026-10-21 `7844b91b8` | `0d5f1f7e4` UnixLines, UnicodeLB: name the kernels with a null handler apart | `` match_starts -e a t ``, `` icgrep -a a t `` with `-backend-optimization-level=standard`, `` match_starts -e a t `` (hangs), with one object cache; text: `` a⏎ `` |
@@ -308,6 +314,15 @@ tests are in the second table.
 - `a78e5d173` Permutation terms: suffix-disjoint concatenations of character classes
 - `5a06407b6` matchSpanPipeline: alternatives sharing a star spanned as one chain
 - `a05d2739b` Colouring R{m,}: approximate spans past the region limit, never an error
+
+Later fixes that need no case:
+
+- `8b634ca8` xlit: no hybrid for captures at the end of a filtered run (issue #51):
+  since `8484a8e6` the hybrid matches such patterns on its text decoded, and the
+  bug no longer shows without the fix.  xlit_filter_run_end_test, in the core
+  tier, runs the rules that did.
+- `25442514` FilterByMask: do not skip half blocks in the table for i8 and i16:
+  a change of speed only.
 
 ## A bug fixed after `92e2ecb9a`
 

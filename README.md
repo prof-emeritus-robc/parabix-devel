@@ -90,7 +90,8 @@ are built (in `build/bin`); it is not meant to be installed:
 mkdir build && cd build
 cmake -DCMAKE_BUILD_TYPE=Release -DLLVM_PATH=<LLVM> ..
 make -j8              # or make -j8 <tool>
-make check            # builds everything and runs the test suite (needs Python 3)
+make check            # builds everything and runs the core tests affected by what changed
+                      # since they passed (needs Python 3; doc/coverage.md has the other levels)
 ```
 
 `-DPARABIX_BUILD_TESTS=OFF` leaves out the kernel and unit test programs.  Linux, the

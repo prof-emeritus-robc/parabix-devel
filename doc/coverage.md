@@ -72,18 +72,51 @@ finding marks a mark of each range after a starter of each prefix.
 Some Ifs can't be skipped: in the NFC kernels, many test the first byte of a character
 within an If that has already tested it.
 
-## The core tier of the tests
+## The three levels of testing
 
 ```
-ctest --test-dir build -j4                          # the core tier, between steps
-PARABIX_TEST_TIER=all ctest --test-dir build -j4    # everything
+ctest --test-dir build -j4                               # core-changed, between steps
+PARABIX_TEST_TIER=core-all ctest --test-dir build -j4    # the core tier
+PARABIX_TEST_TIER=extended ctest --test-dir build -j4    # everything
 ```
+
+`core` and `all` are other names of the last two.  `ctest -R` and the other options that
+select tests take them from the core tier, changed or not.
+
+### core-changed
+
+A test is left out if nothing it depends on has changed since it last passed in this build
+directory (`QA/test_keys.py`).  Its key is a hash over
+
+- the source hashes (`cmake/ParabixSourceHash.cmake`) in the programs it runs and in all the
+  Parabix libraries they link, read from the files built.  The programs are those of its
+  command and those its scripts name;
+- its command, its scripts and what they import, and the files of `QA`, `tests` and `doc`
+  that these name;
+- the data in `third_party` that the libraries read;
+- the processor, the version of Python, and the `PARABIX_` variables and `TEST_FLAGS`.
+
+A test that failed is run until it passes, and one whose key can't be told is always run.
+The last 8 keys with which each test passed are kept (`build/Testing/parabix-passed.json`),
+so that going back to an earlier state runs nothing again.  Every level records them, at the
+end of the run: one that is interrupted records nothing.  `minimal_test` does the same for
+each of its cases.
+
+`python3 QA/test_keys.py build --explain TEST` prints what the key of a test is made of.  A
+test that reads a file it doesn't name, or runs a program under a name it puts together,
+has to say so there.  A change of LLVM or of another library of the system is not seen
+unless it changes the build: run `core-all` then.
+
+A change of the pipeline compiler, the IDISA builders or a header of `include` that belongs
+to no module (`include/pablo/ast`, `include/util`, ...) affects every test.
+
+### The core tier
 
 The extended tier, in `QA/test-tiers.json`, is the tests and cases that add little to what
 the core tier covers.  ctest leaves its tests out (`cmake/test-tiers`), and says at the end of
 its summary how many more tests and cases there are; a test driver says how many of its cases
-it left out.  The minimal cases of fixed bugs (`QA/minimal`) are all in the core tier, and run first.  A new test or case is in the core tier
-until the next analysis, as is one whose options are changed.
+it left out.  The minimal cases of fixed bugs (`QA/minimal`) are all in the core tier, and
+run first.  A new test or case is in the core tier until the next analysis, as is one whose options are changed.
 
 A fault may be found by a case of the extended tier only: one that depends on the length
 of the input, say, and not on the branches taken.  The daily run of CI is for those: it

@@ -9,9 +9,9 @@
 #     if testcase.selected(case):
 #         result = testcase.run(case, cmd, stdout=subprocess.PIPE)
 #
-# Tiers.  With $PARABIX_TEST_TIER core (the default), the cases listed in
+# Tiers.  With $PARABIX_TEST_TIER core-all or core-changed (the default), the cases listed in
 # QA/test-tiers.json are left out: those that add little to what the others cover, found by
-# QA/coverage_select.py.  With all, every case is run, as in the daily run of CI.
+# QA/coverage_select.py.  With extended, every case is run, as in the daily run of CI.
 #
 # Coverage.  run is subprocess.run, unless $PARABIX_COVERAGE_DIR is set.  Then the tool is
 # run with an empty object cache, and leaves in that directory, for coverage_report.py (see
@@ -47,11 +47,16 @@ def case_id(driver, flags, tag=''):
     return '%s:%s:%s' % (driver, ' '.join(flags), tag)
 
 
+# The levels, and the tier whose cases each runs: core-changed differs from core-all in the
+# tests that ctest runs (cmake/test-tiers).
+LEVELS = {'core-changed': 'core', 'core-all': 'core', 'core': 'core', 'extended': 'all', 'all': 'all'}
+
+
 def tier():
-    name = os.environ.get('PARABIX_TEST_TIER') or 'core'
-    if name not in ('core', 'all'):
-        raise ValueError('PARABIX_TEST_TIER is to be core or all, not ' + name)
-    return name
+    name = os.environ.get('PARABIX_TEST_TIER') or 'core-changed'
+    if name not in LEVELS:
+        raise ValueError('PARABIX_TEST_TIER is to be core-changed, core-all or extended, not ' + name)
+    return LEVELS[name]
 
 
 def selected(case):

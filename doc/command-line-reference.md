@@ -385,6 +385,9 @@ USAGE: ldml_trules [options] <file ...>
                                      possible
   --mutually-exclusive             - Print the rules in terms of the mutually exclusive character
                                      classes of each group
+  --name-fallback=<string>         - How the name of an invoked transform that is not known as
+                                     written falls back: spec (UTS #35 Inheritance, the default),
+                                     icu (ICU 79.1's order) or off
   --quiet                          - Report less: counts and totals, not each rule
   --xml                            - Each file is an LDML transform file: take the rules of its
                                      <tRule> elements
@@ -899,11 +902,17 @@ USAGE: xlit [options] <transform name> <input file>
 These options choose the transform and how it is applied.
 
 ```text
+  --explain-name=<string>   - Print how the transform name is resolved (each fallback candidate
+                              tried, and the match) and exit
   --lines                   - Transform each line of the input as a text of its own (as the cases of
                               the CLDR test data), in one run over the whole input, each line a
                               region of a mask (region scope: see --plan --lines); the steps ICU
                               applies, line by line
   --list-transforms         - List the known transform names and exit
+  --name-fallback=<string>  - How a transform name that is not known as written falls back, on the
+                              command line and in :: references: spec (UTS #35 Inheritance:
+                              ru_RU-Latn finds Cyrl-Latn, the default), icu (ICU 79.1's order, as
+                              uconv), or off
   --plan                    - Report how the transform would be implemented and exit (with
                               --apply-shape-groups, the plan chosen for each segment)
   --rules-file=<string>     - File of LDML transform rules (plain tRule text) to parse and compile,

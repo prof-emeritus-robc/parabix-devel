@@ -36,6 +36,16 @@ well-formed (exit status 0) or the count and first offset of its errors (4).
 - an alias given in its CLDR file: `Grek-Latn`, `ru-ru_Latn/BGN`;
 - a BCP 47 transform ID (`-t-` extension): `und-Latn-t-und-cyrl`.
 
+A name that is none of these falls back, as UTS #35 (Part 2, Inheritance)
+describes: `ru_RU-Latn`, `ru-Latn` or `Latn-ru` find the Cyrillic transforms,
+`ja-Latn` finds `Jpan-Latn`, `az_AZ-Lower` finds `az-Lower`.  Each locale is
+filled in by likely subtags and shortened step by step (`ru_RU`: `ru_Cyrl_RU`,
+`ru_Cyrl`, `ru_RU`, `ru`), then replaced by its script and the language's other
+scripts; the variant is dropped last.  xlit then says on stderr which
+transform it used (`xlit: ru-Latn resolved as Cyrl-Latn by fallback`).
+`--explain-name=<name>` prints each name tried, and `--name-fallback=icu`
+follows ICU 79.1's order instead (as `uconv -x`; `off`: no fallback).
+
 `xlit --list-transforms` lists every name it knows (453 transforms, the built-in
 ones marked `[built-in]`), one per line with its aliases.
 `--rules-file=<file>` applies rules of your own (plain `tRule` text, in the syntax
@@ -46,6 +56,8 @@ Other options:
 | Option | Effect |
 |---|---|
 | `--lines` | Transform each line as a text of its own (§2) |
+| `--explain-name=<name>` | Print how the name is resolved, then exit |
+| `--name-fallback=spec\|icu\|off` | How an unknown name falls back (default `spec`, UTS #35) |
 | `--plan` | Report how the transform would be implemented, then exit |
 | `--thread-num=<n>` | The number of threads (by default the performance cores, at most 8; `PARABIX_THREADS` sets another default) |
 | `--transforms-dir=<dir>` | Another directory of CLDR transform files |

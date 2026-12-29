@@ -181,6 +181,21 @@ static llvm::cl::opt<Mode> ModeOption(llvm::cl::desc("Analysis (by default, prin
     llvm::cl::init(Mode::Print), llvm::cl::cat(TRulesOptions));
 static llvm::cl::opt<bool> XML("xml", llvm::cl::desc("Each file is an LDML transform file: take the rules of its <tRule> elements"),
     llvm::cl::cat(TRulesOptions));
+static llvm::cl::opt<std::string> NameFallbackMode("name-fallback",
+    llvm::cl::desc("How the name of an invoked transform that is not known as written falls back: spec (UTS #35 "
+                   "Inheritance, the default), icu (ICU 79.1's order) or off"),
+    llvm::cl::init("spec"), llvm::cl::cat(TRulesOptions));
+
+//  The registry of the transform directory, with the fallback of --name-fallback.
+static bool loadRegistry(TransformRegistry & registry, std::vector<std::string> & warnings) {
+    NameFallback mode = NameFallback::Spec;
+    if (!parseNameFallback(NameFallbackMode, mode)) {
+        std::cerr << "--name-fallback=" << NameFallbackMode << ": expected spec, icu or off; spec used\n";
+    }
+    registry.setNameFallback(mode);
+    return registry.loadDirectory(defaultTransformDirectory(), warnings);
+}
+
 static llvm::cl::opt<bool> Quiet("quiet", llvm::cl::desc("Report less: counts and totals, not each rule"), llvm::cl::cat(TRulesOptions));
 static llvm::cl::opt<Extract> DirectionOption(llvm::cl::desc("Print the rules of one direction, extracted as forward rules:"),
     llvm::cl::values(clEnumValN(Extract::Forward, "forward", "the forward rules"),
@@ -594,7 +609,7 @@ struct OverlapCounts {
 static int reportNFD_Status(const std::vector<std::string> & names) {
     TransformRegistry registry;
     std::vector<std::string> warnings;
-    if (!registry.loadDirectory(defaultTransformDirectory(), warnings)) {
+    if (!loadRegistry(registry, warnings)) {
         std::cerr << "cannot read " << defaultTransformDirectory() << "\n";
         return 2;
     }
@@ -2521,7 +2536,7 @@ static int run() {
             if (normalizationSteps || dropNFD) {
                 if (!registryLoaded) {
                     std::vector<std::string> warnings;
-                    if (!registry.loadDirectory(defaultTransformDirectory(), warnings)) {
+                    if (!loadRegistry(registry, warnings)) {
                         std::cerr << "cannot read " << defaultTransformDirectory() << "; invoked transforms not followed\n";
                     }
                     registryLoaded = true;

@@ -34,7 +34,10 @@ public:
     llvm::Value * bitblock_any(llvm::Value * a) override;
     llvm::Value * simd_prefix_xor(unsigned fw, llvm::Value * a) override;
     // (From QA/spread_by_mask_perf.py on an Apple M1: see doc/working/spread-by-mask.md.)
-    bool preferSpreadByRuns(unsigned streamCount) const override { return streamCount >= 2; }
+    // With PMULL a deposit is cheap: the shifts for few runs then pay only for many streams.
+    bool preferSpreadByRuns(unsigned streamCount) const override {
+        return streamCount >= (hasFeature(Feature::AES) ? 9 : 2);
+    }
     
     ~IDISA_ARM_Builder() {}
     

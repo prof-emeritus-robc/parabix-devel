@@ -312,7 +312,7 @@ The options `-spread-mode`, `-spread-block-modes` and `-spread-max-runs` are for
 
 ### NEON
 
-Measured on an Apple M1 (18 masks, medians of 5 runs, one thread), in ticks of its 24 MHz timer for 512 positions. All masks added up:
+Measured on an Apple M1 (18 masks, medians of 5 runs, one thread), first without `PMULL` ([below](#the-move-masks-on-neon) with it, which is how the tools run there now), in ticks of its 24 MHz timer for 512 positions. All masks added up:
 
 | Streams | Two kernels | Vectors | and block modes | and runs |
 |---|---:|---:|---:|---:|
@@ -323,7 +323,7 @@ Measured on an Apple M1 (18 masks, medians of 5 runs, one thread), in ticks of i
 | 16 | 131.43 | 165.81 | 99.89 | 85.06 |
 | 21 | 151.83 | 184.40 | 111.19 | 96.58 |
 
-- **Runs pay from 2 streams,** not from 4 as was assumed: `preferSpreadByRuns` of `IDISA_ARM_Builder`. With 2 streams they save up to 0.86 ticks on a mask (reintegration, 1 word in 50) and cost at most 0.11 (UTF-8 index, Greek). With 1 stream they cost up to 0.61, and save at most 0.03. For 3 streams the limit is taken from 2 and 4.
+- **Without `PMULL` runs pay from 2 streams,** not from 4 as was assumed: `preferSpreadByRuns` of `IDISA_ARM_Builder`. With 2 streams they save up to 0.86 ticks on a mask (reintegration, 1 word in 50) and cost at most 0.11 (UTF-8 index, Greek). With 1 stream they cost up to 0.61, and save at most 0.03. For 3 streams the limit is taken from 2 and 4.
 - **The block modes** cost at most 0.12 ticks, and save up to 9.7.
 - **With 8 streams two kernels are quicker on the masks without runs:** 5.59 ticks and not 6.54 for the UTF-8 index of Greek, and the same for Chinese, Vietnamese and Korean. That is not so with 4 streams, nor with 16 or 21. The [move masks](#the-move-masks-on-neon) are the likely cause.
 
@@ -353,7 +353,23 @@ The generated code of the new merge kernel has fewer instructions for a block th
 | 8 | 487 | 285 | 181 | 84 |
 | 16 | 612 | 429 | 215 | 125 |
 
-These are not yet measured on a CPU, and the limits for runs above were measured without it. To work on the two sources of a merge side by side made no difference in the model (484 cycles with 8 streams, not 487).
+Measured on the M1 with it (22 masks, added up, in ticks for 512 positions):
+
+| Streams | Spread: vectors | and block modes | and runs | Merge: vectors | and block copies |
+|---|---:|---:|---:|---:|---:|
+| 1 | 25.29 | 18.98 | 21.94 | 48.6 | 34.7 |
+| 2 | 29.84 | 21.85 | 24.78 | 54.5 | 40.5 |
+| 4 | 42.72 | 30.66 | 33.39 | 81.3 | 57.5 |
+| 8 | 70.31 | 49.48 | 49.86 | 125.9 | 88.3 |
+| 16 | 127.24 | 87.82 | 82.55 | 233.1 | 164.0 |
+| 21 | 152.11 | 104.77 | 100.91 | 322.6 | 200.6 |
+
+- **Merges take 26 to 50% less time** from 2 streams on: with 8 streams 88.3 ticks and not 152.1, and 10.51 → 5.90 for the UTF-8 index of Greek. (One stream is deposited without move masks, and is as before.)
+- **The new merge kernel is hardly slower than the old on masks without whole blocks:** by at most 0.27 ticks with 8 streams (it was 1.94), 0.65 with 16 (4.02). With 21 it is quicker on every mask.
+- **Spreads with 8 streams are no longer slower than two kernels** (3.27 ticks and 3.24, for Greek).
+- **Runs now pay only for many streams.** With 2 and 4 they lose 2.9 and 2.7 ticks in all. With 8 it is about even (0.4 lost), and the masks that lose are the slow ones; with 16 they save 5.3. So the limit is 9 streams with `PMULL`, and 2 without. Nothing between 8 and 16 is measured.
+
+To work on the two sources of a merge side by side made no difference in the model (484 cycles with 8 streams, not 487).
 
 ### Copying whole runs
 
@@ -474,7 +490,7 @@ First values, for the maximum number of runs per field:
 | AVX2 without BMI2 | 0 | 2 | 2 | 2 | Measured at 1, 8, 16 |
 | SSE2, SSSE3 | 0 | 2 | 2 | 2 | Measured at 1, 8 |
 | AVX-512 without VBMI or GFNI | 0 | 0 | 2 | 2 | Not measured |
-| NEON | 0 for 1, 2 for 2 | 2 | 2 | 2 | [Measured](#neon) at 1, 2, 4, 8, 16, 21 |
+| NEON | 2 from 9 streams on; without `PMULL` from 2 | 2 | 2 | 2 | [Measured](#neon) at 1, 2, 4, 8, 16, 21 |
 | SVE2 with BitPerm | 0 | 0 | 0 | 2 | Not measured; `BDEP` assumed as BMI2 |
 
 The 3–7 column is interpolated. A limit of 3 or more may pay where pdep is a six-step cascade; stage 3 measures it.

@@ -705,45 +705,34 @@ RE * RE_Parser::parse_interleavable() {
 }
 
 RE * RE_Parser::parseNamePatternExpression(){
+    // \N{name} (UTS #18 RL2.5, §2.5.1): the one code point with that name,
+    // name alias, algorithmic name or code point label (other than
+    // reserved-XXXX), looked up under loose matching (UAX44-LM2).  A name has
+    // letters, digits, white space, hyphens and underscores (a code point label
+    // may be enclosed in angle brackets), and must exist.
     require('{');
-    // A name (letters, digits, spaces, hyphens, underscores) is looked up among
-    // the names, name aliases and algorithmic names, under loose matching, and
-    // must exist.  Anything else is an expression matched against whole names
-    // (doc/pxre.md §6.3).
-    {
-        auto start = mCursor;
-        std::string name;
-        while (mCursor.more() && !at('}')) {
-            const char c = *mCursor;
-            if (!(std::isalnum(static_cast<unsigned char>(c)) || (c == ' ') || (c == '-') || (c == '_'))) break;
-            name.push_back(c);
-            ++mCursor;
+    std::string name;
+    for (;;) {
+        if (!mCursor.more()) ParseFailure("Unterminated \\N{...}");
+        const char c = *mCursor;
+        if (c == '}') break;
+        const unsigned char u = static_cast<unsigned char>(c);
+        if (!(((u < 0x80) && (std::isalnum(u) || std::isspace(u))) || (c == '-') || (c == '_') || (c == '<') || (c == '>'))) {
+            ParseFailure("Invalid character in \\N{...}: a name has letters, digits, spaces, hyphens and underscores"
+                         " (to match names by an expression, use \\p{name=/.../})");
         }
-        if (at('}')) {
-            ++mCursor;
-            UCD::UnicodeSet named = UCD::GetCodepointsNamed(name);
-            if (named.empty()) {
-                ParseFailure("Unknown character name in \\N{" + name + "}");
-            }
-            return makeCC(std::move(named));
-        }
-        mCursor = start;
+        name.push_back(c);
+        ++mCursor;
     }
-    std::stringstream nameRegexp;
-    nameRegexp << "/(?m)^";
-    while (mCursor.more() && !at('}')) {
-        if (accept("\\}")) {
-            nameRegexp << "}";
-        }
-        else {
-            nameRegexp << std::string(1, std::toupper(get1()));
-        }
+    ++mCursor;
+    if (UCD::IsReservedCodePointLabel(name)) {
+        ParseFailure("\\N{" + name + "}: reserved code point labels name no character");
     }
-    nameRegexp << "$";
-    require('}');
-    PropertyExpression::Operator op = PropertyExpression::Operator::Eq;
-    return makeAlt({PropertyExpression::Create(PropertyExpression::Kind::Codepoint, "na", op, nameRegexp.str()),
-                    PropertyExpression::Create(PropertyExpression::Kind::Codepoint, "Name_Alias", op, nameRegexp.str())});
+    UCD::UnicodeSet named = UCD::GetCodepointsNamed(name);
+    if (named.empty()) {
+        ParseFailure("Unknown character name in \\N{" + name + "}");
+    }
+    return makeCC(std::move(named));
 }
 
 

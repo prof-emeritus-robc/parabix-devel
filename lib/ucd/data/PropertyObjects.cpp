@@ -725,6 +725,66 @@ static std::string looseNameKey(const std::string & name, bool keepHyphens = fal
     return key;
 }
 
+// The codepoint written in hex as in a name or a code point label: four to
+// six upper-case hex digits, with no leading zero beyond the fourth digit
+// ("0041", "4E00", "1F600"), within the codespace.
+static bool canonicalHex(const std::string & hex, codepoint_t & cp) {
+    if ((hex.size() < 4) || (hex.size() > 6) || (hex.find_first_not_of("0123456789ABCDEF") != std::string::npos)) return false;
+    if ((hex.size() > 4) && (hex[0] == '0')) return false;
+    cp = static_cast<codepoint_t>(std::stoul(hex, nullptr, 16));
+    return cp <= UNICODE_MAX;
+}
+
+static bool isNoncharacter(const codepoint_t cp) {
+    return ((cp >= 0xFDD0) && (cp <= 0xFDEF)) || ((cp & 0xFFFE) == 0xFFFE);
+}
+
+// The kinds of code point label (Unicode Standard §4.8, Table 4-11; UAX #44
+// §4.8), for the code points that have no name.
+enum class LabelKind {Control, Reserved, Noncharacter, PrivateUse, Surrogate};
+
+// A name without the angle brackets that may enclose a code point label
+// ("<control-0009>" as well as "control-0009").
+static std::string withoutLabelBrackets(const std::string & name) {
+    const auto first = name.find_first_not_of(" \t\n\r\f\v");
+    const auto last = name.find_last_not_of(" \t\n\r\f\v");
+    if ((first != std::string::npos) && (last > first) && (name[first] == '<') && (name[last] == '>')) {
+        return name.substr(first + 1, last - first - 1);
+    }
+    return name;
+}
+
+// The code point labelled by key (a loose-matching key), if key is the loose
+// key of a code point label: a tag (control, reserved, noncharacter,
+// private-use, surrogate), a hyphen and the code point in hex, for a code point
+// of the kind the tag names.
+static bool codePointLabelled(const std::string & key, LabelKind & kind, codepoint_t & cp) {
+    // The hyphens of the labels are medial, so they are not in the key.
+    static const std::pair<const char *, LabelKind> tags[] = {
+        {"CONTROL", LabelKind::Control}, {"RESERVED", LabelKind::Reserved},
+        {"NONCHARACTER", LabelKind::Noncharacter}, {"PRIVATEUSE", LabelKind::PrivateUse},
+        {"SURROGATE", LabelKind::Surrogate}};
+    for (const auto & t : tags) {
+        const std::string tag(t.first);
+        if ((key.size() <= tag.size()) || (key.compare(0, tag.size(), tag) != 0)) continue;
+        if (!canonicalHex(key.substr(tag.size()), cp)) return false;
+        kind = t.second;
+        switch (kind) {
+            case LabelKind::Control:
+                return getPropertyObject(gc)->GetCodepointSet("Cc").contains(cp);
+            case LabelKind::PrivateUse:
+                return getPropertyObject(gc)->GetCodepointSet("Co").contains(cp);
+            case LabelKind::Surrogate:
+                return (cp >= 0xD800) && (cp <= 0xDFFF);
+            case LabelKind::Noncharacter:
+                return isNoncharacter(cp);
+            case LabelKind::Reserved:
+                return getPropertyObject(gc)->GetCodepointSet("Cn").contains(cp) && !isNoncharacter(cp);
+        }
+    }
+    return false;
+}
+
 static void addNamesMatching(property_t p, const std::string & key, UnicodeSet & result) {
     StringPropertyObject * obj = cast<StringPropertyObject>(getPropertyObject(p));
     const auto & cps = obj->GetExplicitCps();
@@ -767,10 +827,9 @@ static UnicodeSet looselyNamed(const std::string & name, const bool names, const
     for (const auto & h : hexNamed) {
         const std::string prefix(h.prefix);
         if ((key.size() <= prefix.size()) || (key.compare(0, prefix.size(), prefix) != 0)) continue;
-        const std::string hex = key.substr(prefix.size());
-        if ((hex.size() < 4) || (hex.size() > 6) || (hex.find_first_not_of("0123456789ABCDEF") != std::string::npos)) continue;
-        const codepoint_t cp = static_cast<codepoint_t>(std::stoul(hex, nullptr, 16));
-        if ((cp > UNICODE_MAX) || (cp < h.lo) || (cp > h.hi)) continue;
+        codepoint_t cp;
+        if (!canonicalHex(key.substr(prefix.size()), cp)) continue;
+        if ((cp < h.lo) || (cp > h.hi)) continue;
         // In the compatibility blocks, the name is CJK COMPATIBILITY IDEOGRAPH-.
         if ((h.lo == 0) && (h.prop == sc) && (std::string(h.value) == "Han")
             && (((cp >= 0xF900) && (cp <= 0xFAFF)) || ((cp >= 0x2F800) && (cp <= 0x2FA1F)))) continue;
@@ -796,7 +855,21 @@ static UnicodeSet looselyNamed(const std::string & name, const bool names, const
 }
 
 UnicodeSet GetCodepointsNamed(const std::string & name) {
-    return looselyNamed(name, true, true);
+    UnicodeSet result = looselyNamed(name, true, true);
+    if (!result.empty()) return result;
+    // Code point labels, all but reserved-XXXX (UTS #18 RL2.5).
+    LabelKind kind;
+    codepoint_t cp;
+    if (codePointLabelled(looseNameKey(withoutLabelBrackets(name)), kind, cp) && (kind != LabelKind::Reserved)) {
+        result.insert(cp);
+    }
+    return result;
+}
+
+bool IsReservedCodePointLabel(const std::string & name) {
+    LabelKind kind;
+    codepoint_t cp;
+    return codePointLabelled(looseNameKey(withoutLabelBrackets(name)), kind, cp) && (kind == LabelKind::Reserved);
 }
 
 }

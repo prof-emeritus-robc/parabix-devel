@@ -1,0 +1,5981 @@
+[
+ {
+  "id": "R001",
+  "attack": {
+   "prefix": "",
+   "pump": "a",
+   "suffix": "X",
+   "from": "source"
+  },
+  "python": "ok",
+  "slow_at": 32,
+  "slow_time": null,
+  "candidates": 17
+ },
+ {
+  "id": "R002",
+  "attack": {
+   "prefix": "",
+   "pump": "a",
+   "suffix": "!",
+   "from": "source"
+  },
+  "python": "ok",
+  "slow_at": 32,
+  "slow_time": null,
+  "candidates": 13
+ },
+ {
+  "id": "R003",
+  "attack": {
+   "prefix": "",
+   "pump": "a",
+   "suffix": "!",
+   "from": "source"
+  },
+  "python": "ok",
+  "slow_at": 32,
+  "slow_time": null,
+  "candidates": 41
+ },
+ {
+  "id": "R004",
+  "attack": {
+   "prefix": "",
+   "pump": "a",
+   "suffix": "é",
+   "from": "pattern"
+  },
+  "python": "ok",
+  "slow_at": 32,
+  "slow_time": 0.6902,
+  "candidates": 31
+ },
+ {
+  "id": "R005",
+  "attack": {
+   "prefix": "",
+   "pump": "a",
+   "suffix": "!",
+   "from": "source"
+  },
+  "python": "ok",
+  "slow_at": 32,
+  "slow_time": null,
+  "candidates": 11
+ },
+ {
+  "id": "R006",
+  "attack": {
+   "prefix": "",
+   "pump": "a",
+   "suffix": "!",
+   "from": "source"
+  },
+  "python": "ok",
+  "slow_at": 32,
+  "slow_time": null,
+  "candidates": 302
+ },
+ {
+  "id": "R007",
+  "attack": {
+   "prefix": "",
+   "pump": "b",
+   "suffix": "a",
+   "from": "pattern"
+  },
+  "python": "ok",
+  "slow_at": 32,
+  "slow_time": 0.3333,
+  "candidates": 203
+ },
+ {
+  "id": "R008",
+  "attack": {
+   "prefix": "",
+   "pump": "a",
+   "suffix": "!",
+   "from": "default"
+  },
+  "python": "ok",
+  "slow_at": 16384,
+  "slow_time": 0.0,
+  "candidates": 1
+ },
+ {
+  "id": "R009",
+  "attack": {
+   "prefix": "",
+   "pump": "b",
+   "suffix": "X",
+   "from": "pattern"
+  },
+  "python": "ok",
+  "slow_at": 16384,
+  "slow_time": 0.0,
+  "candidates": 30
+ },
+ {
+  "id": "R010",
+  "attack": {
+   "prefix": "",
+   "pump": "c",
+   "suffix": "0",
+   "from": "pattern"
+  },
+  "python": "ok",
+  "slow_at": 16384,
+  "slow_time": 0.0,
+  "candidates": 50
+ },
+ {
+  "id": "R011",
+  "attack": {
+   "prefix": "",
+   "pump": "a",
+   "suffix": " ",
+   "from": "pattern"
+  },
+  "python": "ok",
+  "slow_at": 16384,
+  "slow_time": 0.0,
+  "candidates": 11
+ },
+ {
+  "id": "R012",
+  "attack": {
+   "prefix": "",
+   "pump": "a",
+   "suffix": "é",
+   "from": "pattern"
+  },
+  "python": "ok",
+  "slow_at": 16384,
+  "slow_time": 0.0,
+  "candidates": 11
+ },
+ {
+  "id": "R013",
+  "attack": {
+   "prefix": "",
+   "pump": "a",
+   "suffix": "X",
+   "from": "source"
+  },
+  "python": "ok",
+  "slow_at": 16384,
+  "slow_time": 0.0005,
+  "candidates": 31
+ },
+ {
+  "id": "R014",
+  "attack": {
+   "prefix": "",
+   "pump": "a",
+   "suffix": "X",
+   "from": "source"
+  },
+  "python": "ok",
+  "slow_at": 16384,
+  "slow_time": 0.0004,
+  "candidates": 11
+ },
+ {
+  "id": "R015",
+  "attack": {
+   "prefix": "",
+   "pump": "a",
+   "suffix": ",",
+   "from": "pattern"
+  },
+  "python": "ok",
+  "slow_at": 4096,
+  "slow_time": 0.0544,
+  "candidates": 21
+ },
+ {
+  "id": "R016",
+  "attack": {
+   "prefix": "",
+   "pump": "a",
+   "suffix": "!",
+   "from": "source"
+  },
+  "python": "ok",
+  "slow_at": 32,
+  "slow_time": null,
+  "candidates": 81
+ },
+ {
+  "id": "R017",
+  "attack": {
+   "prefix": "a@",
+   "pump": "a",
+   "suffix": "!",
+   "from": "source"
+  },
+  "python": "ok",
+  "slow_at": 32,
+  "slow_time": null,
+  "candidates": 441
+ },
+ {
+  "id": "R018",
+  "attack": {
+   "prefix": "",
+   "pump": "a",
+   "suffix": "!",
+   "from": "source"
+  },
+  "python": "ok",
+  "slow_at": 32,
+  "slow_time": null,
+  "candidates": 621
+ },
+ {
+  "id": "R019",
+  "attack": {
+   "prefix": "",
+   "pump": "1",
+   "suffix": "0\t",
+   "from": "pattern"
+  },
+  "python": "ok",
+  "slow_at": 32,
+  "slow_time": 0.4867,
+  "candidates": 171
+ },
+ {
+  "id": "R020",
+  "attack": {
+   "prefix": "",
+   "pump": "a",
+   "suffix": "!",
+   "from": "source"
+  },
+  "python": "ok",
+  "slow_at": 32,
+  "slow_time": null,
+  "candidates": 481
+ },
+ {
+  "id": "R021",
+  "attack": {
+   "prefix": "",
+   "pump": "a",
+   "suffix": "!",
+   "from": "source"
+  },
+  "python": "ok",
+  "slow_at": 32,
+  "slow_time": null,
+  "candidates": 21
+ },
+ {
+  "id": "R022",
+  "attack": {
+   "prefix": "[",
+   "pump": ",",
+   "suffix": "!",
+   "from": "source"
+  },
+  "python": "ok",
+  "slow_at": 32,
+  "slow_time": null,
+  "candidates": 41
+ },
+ {
+  "id": "R023",
+  "attack": {
+   "prefix": "",
+   "pump": "a",
+   "suffix": "!",
+   "from": "source"
+  },
+  "python": "ok",
+  "slow_at": 32,
+  "slow_time": null,
+  "candidates": 81
+ },
+ {
+  "id": "R024",
+  "attack": {
+   "prefix": "",
+   "pump": "a",
+   "suffix": "!",
+   "from": "pattern"
+  },
+  "python": "ok",
+  "slow_at": 16384,
+  "slow_time": 0.0,
+  "candidates": 30
+ },
+ {
+  "id": "R025",
+  "attack": {
+   "prefix": "",
+   "pump": "a",
+   "suffix": "!",
+   "from": "pattern"
+  },
+  "python": "ok",
+  "slow_at": 32,
+  "slow_time": null,
+  "candidates": 20
+ },
+ {
+  "id": "R026",
+  "attack": {
+   "prefix": "",
+   "pump": "a",
+   "suffix": "x",
+   "from": "source"
+  },
+  "python": "ok",
+  "slow_at": 32,
+  "slow_time": null,
+  "candidates": 11
+ },
+ {
+  "id": "R027",
+  "attack": {
+   "prefix": "",
+   "pump": "a",
+   "suffix": "!",
+   "from": "pattern"
+  },
+  "python": "ok",
+  "slow_at": 32,
+  "slow_time": null,
+  "candidates": 10
+ },
+ {
+  "id": "R028",
+  "attack": {
+   "prefix": "",
+   "pump": "a",
+   "suffix": "a",
+   "from": "pattern"
+  },
+  "python": "ok",
+  "slow_at": 32,
+  "slow_time": 0.7194,
+  "candidates": 60
+ },
+ {
+  "id": "R029",
+  "attack": {
+   "prefix": "",
+   "pump": "a",
+   "suffix": "a",
+   "from": "pattern"
+  },
+  "python": "ok",
+  "slow_at": 512,
+  "slow_time": 0.0214,
+  "candidates": 20
+ },
+ {
+  "id": "R030",
+  "attack": {
+   "prefix": "",
+   "pump": "a",
+   "suffix": "!",
+   "from": "pattern"
+  },
+  "python": "ok",
+  "slow_at": 16384,
+  "slow_time": 0.0,
+  "candidates": 20
+ },
+ {
+  "id": "R031",
+  "attack": {
+   "prefix": "",
+   "pump": "b",
+   "suffix": "é",
+   "from": "pattern"
+  },
+  "python": "ok",
+  "slow_at": 16384,
+  "slow_time": 0.0056,
+  "candidates": 30
+ },
+ {
+  "id": "R032",
+  "attack": {
+   "prefix": "",
+   "pump": "a",
+   "suffix": "a",
+   "from": "pattern"
+  },
+  "python": "ok",
+  "slow_at": 16384,
+  "slow_time": 0.0,
+  "candidates": 10
+ },
+ {
+  "id": "R033",
+  "attack": {
+   "prefix": "a",
+   "pump": "a",
+   "suffix": ",",
+   "from": "pattern"
+  },
+  "python": "ok",
+  "slow_at": 16384,
+  "slow_time": 0.0,
+  "candidates": 20
+ },
+ {
+  "id": "R034",
+  "attack": {
+   "prefix": "",
+   "pump": "a",
+   "suffix": "\t",
+   "from": "pattern"
+  },
+  "python": "ok",
+  "slow_at": 16384,
+  "slow_time": 0.0,
+  "candidates": 20
+ },
+ {
+  "id": "R035",
+  "attack": {
+   "prefix": "",
+   "pump": " \t",
+   "suffix": ",",
+   "from": "pattern"
+  },
+  "python": "ok",
+  "slow_at": 512,
+  "slow_time": 0.1107,
+  "candidates": 30
+ },
+ {
+  "id": "R036",
+  "attack": {
+   "prefix": "",
+   "pump": " \t",
+   "suffix": ".#0",
+   "from": "pattern"
+  },
+  "python": "ok",
+  "slow_at": 16384,
+  "slow_time": 0.0137,
+  "candidates": 90
+ },
+ {
+  "id": "R037",
+  "attack": {
+   "prefix": "",
+   "pump": "a",
+   "suffix": "!",
+   "from": "pattern"
+  },
+  "python": "ok",
+  "slow_at": 16384,
+  "slow_time": 0.0001,
+  "candidates": 40
+ },
+ {
+  "id": "R038",
+  "attack": {
+   "prefix": "no such file 'a/",
+   "pump": "a",
+   "suffix": ",",
+   "from": "pattern"
+  },
+  "python": "ok",
+  "slow_at": 16384,
+  "slow_time": 0.0001,
+  "candidates": 40
+ },
+ {
+  "id": "R039",
+  "attack": {
+   "prefix": "",
+   "pump": "c",
+   "suffix": "!",
+   "from": "pattern"
+  },
+  "python": "ok",
+  "slow_at": 16384,
+  "slow_time": 0.0134,
+  "candidates": 80
+ },
+ {
+  "id": "R040",
+  "attack": {
+   "prefix": "href=\"a.css?v=",
+   "pump": "a",
+   "suffix": "\",",
+   "from": "pattern"
+  },
+  "python": "ok",
+  "slow_at": 16384,
+  "slow_time": 0.0001,
+  "candidates": 40
+ },
+ {
+  "id": "R041",
+  "attack": {
+   "prefix": "a://",
+   "pump": "ab",
+   "suffix": "0",
+   "from": "pattern"
+  },
+  "python": "ok",
+  "slow_at": 16384,
+  "slow_time": 0.0,
+  "candidates": 60
+ },
+ {
+  "id": "R042",
+  "attack": {
+   "prefix": "",
+   "pump": "c",
+   "suffix": ",",
+   "from": "pattern"
+  },
+  "python": "ok",
+  "slow_at": 4096,
+  "slow_time": 0.0709,
+  "candidates": 80
+ },
+ {
+  "id": "R043",
+  "attack": {
+   "prefix": "function()",
+   "pump": " ",
+   "suffix": "a",
+   "from": "pattern"
+  },
+  "python": "ok",
+  "slow_at": 16384,
+  "slow_time": 0.0001,
+  "candidates": 130
+ },
+ {
+  "id": "R044",
+  "attack": {
+   "prefix": "Chrome/",
+   "pump": "ab",
+   "suffix": "X",
+   "from": "pattern"
+  },
+  "python": "ok",
+  "slow_at": 16384,
+  "slow_time": 0.0,
+  "candidates": 80
+ },
+ {
+  "id": "R045",
+  "attack": {
+   "prefix": "",
+   "pump": "\n",
+   "suffix": "!",
+   "from": "pattern"
+  },
+  "python": "ok",
+  "slow_at": 32,
+  "slow_time": null,
+  "candidates": 40
+ },
+ {
+  "id": "R046",
+  "attack": {
+   "prefix": "",
+   "pump": "0",
+   "suffix": "!",
+   "from": "pattern"
+  },
+  "python": "ok",
+  "slow_at": 32,
+  "slow_time": null,
+  "candidates": 150
+ },
+ {
+  "id": "R047",
+  "attack": {
+   "prefix": "a@a.",
+   "pump": "a",
+   "suffix": " ",
+   "from": "pattern"
+  },
+  "python": "ok",
+  "slow_at": 16384,
+  "slow_time": 0.0001,
+  "candidates": 200
+ },
+ {
+  "id": "R048",
+  "attack": {
+   "prefix": "a@a.",
+   "pump": "c",
+   "suffix": ",",
+   "from": "pattern"
+  },
+  "python": "ok",
+  "slow_at": 16384,
+  "slow_time": 0.0,
+  "candidates": 200
+ },
+ {
+  "id": "R049",
+  "attack": {
+   "prefix": "a@",
+   "pump": "a.",
+   "suffix": "!",
+   "from": "pattern"
+  },
+  "python": "ok",
+  "slow_at": 16384,
+  "slow_time": 0.0001,
+  "candidates": 140
+ },
+ {
+  "id": "R050",
+  "attack": {
+   "prefix": "",
+   "pump": "a",
+   "suffix": "!",
+   "from": "pattern"
+  },
+  "python": "ok",
+  "slow_at": 32,
+  "slow_time": null,
+  "candidates": 20
+ },
+ {
+  "id": "R051",
+  "attack": {
+   "prefix": "",
+   "pump": "a",
+   "suffix": " ",
+   "from": "pattern"
+  },
+  "python": "ok",
+  "slow_at": 16384,
+  "slow_time": 0.0,
+  "candidates": 20
+ },
+ {
+  "id": "R052",
+  "attack": {
+   "prefix": "",
+   "pump": "a",
+   "suffix": "b\t",
+   "from": "pattern"
+  },
+  "python": "ok",
+  "slow_at": 16384,
+  "slow_time": 0.0057,
+  "candidates": 20
+ },
+ {
+  "id": "R053",
+  "attack": {
+   "prefix": "",
+   "pump": "a",
+   "suffix": "!",
+   "from": "pattern"
+  },
+  "python": "ok",
+  "slow_at": 32,
+  "slow_time": null,
+  "candidates": 20
+ },
+ {
+  "id": "R054",
+  "attack": {
+   "prefix": "",
+   "pump": "a",
+   "suffix": " ",
+   "from": "pattern"
+  },
+  "python": "ok",
+  "slow_at": 16384,
+  "slow_time": 0.0063,
+  "candidates": 20
+ },
+ {
+  "id": "R055",
+  "attack": {
+   "prefix": "",
+   "pump": "ab",
+   "suffix": "...",
+   "from": "source"
+  },
+  "python": "ok",
+  "slow_at": 16384,
+  "slow_time": 0.0033,
+  "candidates": 21
+ },
+ {
+  "id": "R056",
+  "attack": {
+   "prefix": "charset=",
+   "pump": " ",
+   "suffix": ",",
+   "from": "pattern"
+  },
+  "python": "ok",
+  "slow_at": 2048,
+  "slow_time": 0.0448,
+  "candidates": 160
+ },
+ {
+  "id": "R057",
+  "attack": {
+   "prefix": "a/a",
+   "pump": ";boundary=\"a\"",
+   "suffix": "X",
+   "from": "pattern"
+  },
+  "python": "ok",
+  "slow_at": 256,
+  "slow_time": 0.1515,
+  "candidates": 490
+ },
+ {
+  "id": "R058",
+  "attack": {
+   "prefix": "",
+   "pump": " ",
+   "suffix": "_",
+   "from": "pattern"
+  },
+  "python": "ok",
+  "slow_at": 16384,
+  "slow_time": 0.0097,
+  "candidates": 30
+ },
+ {
+  "id": "R059",
+  "attack": {
+   "prefix": "new RegExpDell",
+   "pump": "a",
+   "suffix": "_",
+   "from": "pattern"
+  },
+  "python": "ok",
+  "slow_at": 16384,
+  "slow_time": 0.0,
+  "candidates": 70
+ },
+ {
+  "id": "R060",
+  "attack": {
+   "prefix": "",
+   "pump": " ",
+   "suffix": "_",
+   "from": "pattern"
+  },
+  "python": "ok",
+  "slow_at": 16384,
+  "slow_time": 0.0,
+  "candidates": 10
+ },
+ {
+  "id": "R061",
+  "attack": {
+   "prefix": "ipaos ",
+   "pump": "a",
+   "suffix": "!",
+   "from": "pattern"
+  },
+  "python": "ok",
+  "slow_at": 32,
+  "slow_time": null,
+  "candidates": 160
+ },
+ {
+  "id": "R062",
+  "attack": {
+   "prefix": "",
+   "pump": "c",
+   "suffix": "a",
+   "from": "pattern"
+  },
+  "python": "ok",
+  "slow_at": 128,
+  "slow_time": 0.022,
+  "candidates": 280
+ },
+ {
+  "id": "R063",
+  "attack": {
+   "prefix": "",
+   "pump": "a",
+   "suffix": "_",
+   "from": "pattern"
+  },
+  "python": "ok",
+  "slow_at": 2048,
+  "slow_time": 0.031,
+  "candidates": 10
+ },
+ {
+  "id": "R064",
+  "attack": {
+   "prefix": "\"",
+   "pump": "-",
+   "suffix": "é",
+   "from": "pattern"
+  },
+  "python": "ok",
+  "slow_at": 64,
+  "slow_time": 0.0309,
+  "candidates": 250
+ },
+ {
+  "id": "R065",
+  "attack": {
+   "prefix": "",
+   "pump": "a",
+   "suffix": "é",
+   "from": "pattern"
+  },
+  "python": "ok",
+  "slow_at": 512,
+  "slow_time": 0.0311,
+  "candidates": 31
+ },
+ {
+  "id": "R066",
+  "attack": {
+   "prefix": "",
+   "pump": "a",
+   "suffix": "!",
+   "from": "pattern"
+  },
+  "python": "ok",
+  "slow_at": 512,
+  "slow_time": 0.0299,
+  "candidates": 32
+ },
+ {
+  "id": "R067",
+  "attack": {
+   "prefix": "=",
+   "pump": "a",
+   "suffix": "é",
+   "from": "pattern"
+  },
+  "python": "ok",
+  "slow_at": 512,
+  "slow_time": 0.0338,
+  "candidates": 42
+ },
+ {
+  "id": "R068",
+  "attack": {
+   "prefix": "",
+   "pump": "a",
+   "suffix": "\t",
+   "from": "pattern"
+  },
+  "python": "ok",
+  "slow_at": 256,
+  "slow_time": 0.0322,
+  "candidates": 32
+ },
+ {
+  "id": "R069",
+  "attack": {
+   "prefix": "=",
+   "pump": "a",
+   "suffix": "\t",
+   "from": "pattern"
+  },
+  "python": "ok",
+  "slow_at": 256,
+  "slow_time": 0.0323,
+  "candidates": 42
+ },
+ {
+  "id": "R070",
+  "attack": {
+   "prefix": "",
+   "pump": "\t",
+   "suffix": "a",
+   "from": "pattern"
+  },
+  "python": "ok",
+  "slow_at": 16384,
+  "slow_time": 0.0,
+  "candidates": 30
+ },
+ {
+  "id": "R071",
+  "attack": {
+   "prefix": "",
+   "pump": "a",
+   "suffix": "!",
+   "from": "pattern"
+  },
+  "python": "ok",
+  "slow_at": 16384,
+  "slow_time": 0.0096,
+  "candidates": 80
+ },
+ {
+  "id": "R072",
+  "attack": {
+   "prefix": "",
+   "pump": "a",
+   "suffix": "!",
+   "from": "default"
+  },
+  "python": "unsupported: bad escape \\p at position 1",
+  "candidates": 0
+ },
+ {
+  "id": "R073",
+  "attack": {
+   "prefix": "",
+   "pump": "a",
+   "suffix": "!",
+   "from": "pattern"
+  },
+  "python": "ok",
+  "slow_at": 16384,
+  "slow_time": 0.0002,
+  "candidates": 40
+ },
+ {
+  "id": "R074",
+  "attack": {
+   "prefix": "www.shoppers.com/a/a/a/",
+   "pump": "a",
+   "suffix": ",",
+   "from": "pattern"
+  },
+  "python": "ok",
+  "slow_at": 16384,
+  "slow_time": 0.0001,
+  "candidates": 80
+ },
+ {
+  "id": "R075",
+  "attack": {
+   "prefix": "",
+   "pump": "a",
+   "suffix": "!",
+   "from": "pattern"
+  },
+  "python": "ok",
+  "slow_at": 16384,
+  "slow_time": 0.0002,
+  "candidates": 50
+ },
+ {
+  "id": "R076",
+  "attack": {
+   "prefix": "",
+   "pump": "a",
+   "suffix": "!",
+   "from": "pattern"
+  },
+  "python": "ok",
+  "slow_at": 16384,
+  "slow_time": 0.0005,
+  "candidates": 10
+ },
+ {
+  "id": "R077",
+  "attack": {
+   "prefix": "",
+   "pump": "a",
+   "suffix": "aa#",
+   "from": "pattern"
+  },
+  "python": "ok",
+  "slow_at": 16384,
+  "slow_time": 0.0,
+  "candidates": 30
+ },
+ {
+  "id": "R078",
+  "attack": {
+   "prefix": "",
+   "pump": "ac",
+   "suffix": "!",
+   "from": "pattern"
+  },
+  "python": "ok",
+  "slow_at": 16384,
+  "slow_time": 0.0004,
+  "candidates": 30
+ },
+ {
+  "id": "R079",
+  "attack": {
+   "prefix": "",
+   "pump": "0",
+   "suffix": "!",
+   "from": "pattern"
+  },
+  "python": "ok",
+  "slow_at": 16384,
+  "slow_time": 0.0001,
+  "candidates": 80
+ },
+ {
+  "id": "R080",
+  "attack": {
+   "prefix": "",
+   "pump": "b",
+   "suffix": "é",
+   "from": "pattern"
+  },
+  "python": "ok",
+  "slow_at": 4096,
+  "slow_time": 0.0516,
+  "candidates": 120
+ },
+ {
+  "id": "R081",
+  "attack": {
+   "prefix": "",
+   "pump": "0",
+   "suffix": "_",
+   "from": "pattern"
+  },
+  "python": "ok",
+  "slow_at": 16384,
+  "slow_time": 0.0,
+  "candidates": 90
+ },
+ {
+  "id": "R082",
+  "attack": {
+   "prefix": "",
+   "pump": "a",
+   "suffix": "!",
+   "from": "pattern"
+  },
+  "python": "ok",
+  "slow_at": 16384,
+  "slow_time": 0.0002,
+  "candidates": 40
+ },
+ {
+  "id": "R083",
+  "attack": {
+   "prefix": "",
+   "pump": "a",
+   "suffix": "!",
+   "from": "pattern"
+  },
+  "python": "ok",
+  "slow_at": 16384,
+  "slow_time": 0.0005,
+  "candidates": 30
+ },
+ {
+  "id": "R084",
+  "attack": {
+   "prefix": "",
+   "pump": "c",
+   "suffix": "!",
+   "from": "pattern"
+  },
+  "python": "ok",
+  "slow_at": 16384,
+  "slow_time": 0.0,
+  "candidates": 40
+ },
+ {
+  "id": "R085",
+  "attack": {
+   "prefix": "",
+   "pump": "P",
+   "suffix": "!",
+   "from": "pattern"
+  },
+  "python": "ok",
+  "slow_at": 16384,
+  "slow_time": 0.0,
+  "candidates": 20
+ },
+ {
+  "id": "R086",
+  "attack": {
+   "prefix": "",
+   "pump": "P",
+   "suffix": "é",
+   "from": "pattern"
+  },
+  "python": "ok",
+  "slow_at": 16384,
+  "slow_time": 0.0106,
+  "candidates": 30
+ },
+ {
+  "id": "R087",
+  "attack": {
+   "prefix": "",
+   "pump": "P",
+   "suffix": "!",
+   "from": "pattern"
+  },
+  "python": "ok",
+  "slow_at": 16384,
+  "slow_time": 0.0,
+  "candidates": 30
+ },
+ {
+  "id": "R088",
+  "attack": {
+   "prefix": "",
+   "pump": "P",
+   "suffix": "!",
+   "from": "pattern"
+  },
+  "python": "ok",
+  "slow_at": 16384,
+  "slow_time": 0.0005,
+  "candidates": 40
+ },
+ {
+  "id": "R089",
+  "attack": {
+   "prefix": "",
+   "pump": "P",
+   "suffix": "0",
+   "from": "pattern"
+  },
+  "python": "ok",
+  "slow_at": 16384,
+  "slow_time": 0.0,
+  "candidates": 10
+ },
+ {
+  "id": "R090",
+  "attack": {
+   "prefix": "",
+   "pump": "c",
+   "suffix": "X",
+   "from": "pattern"
+  },
+  "python": "ok",
+  "slow_at": 4096,
+  "slow_time": 0.0507,
+  "candidates": 120
+ },
+ {
+  "id": "R091",
+  "attack": {
+   "prefix": "",
+   "pump": "a",
+   "suffix": "!",
+   "from": "pattern"
+  },
+  "python": "ok",
+  "slow_at": 4096,
+  "slow_time": 0.0494,
+  "candidates": 120
+ },
+ {
+  "id": "R092",
+  "attack": {
+   "prefix": "",
+   "pump": "b",
+   "suffix": "#",
+   "from": "pattern"
+  },
+  "python": "ok",
+  "slow_at": 2048,
+  "slow_time": 0.035,
+  "candidates": 130
+ },
+ {
+  "id": "R093",
+  "attack": {
+   "prefix": "",
+   "pump": ":0",
+   "suffix": "!",
+   "from": "pattern"
+  },
+  "python": "ok",
+  "slow_at": 16384,
+  "slow_time": 0.0002,
+  "candidates": 120
+ },
+ {
+  "id": "R094",
+  "attack": {
+   "prefix": "",
+   "pump": "b",
+   "suffix": "!",
+   "from": "pattern"
+  },
+  "python": "ok",
+  "slow_at": 16384,
+  "slow_time": 0.0006,
+  "candidates": 40
+ },
+ {
+  "id": "R095",
+  "attack": {
+   "prefix": "",
+   "pump": ":",
+   "suffix": "!",
+   "from": "pattern"
+  },
+  "python": "ok",
+  "slow_at": 16384,
+  "slow_time": 0.0009,
+  "candidates": 50
+ },
+ {
+  "id": "R096",
+  "attack": {
+   "prefix": "",
+   "pump": "1",
+   "suffix": "_",
+   "from": "pattern"
+  },
+  "python": "ok",
+  "slow_at": 16384,
+  "slow_time": 0.0,
+  "candidates": 80
+ },
+ {
+  "id": "R097",
+  "attack": {
+   "prefix": "",
+   "pump": "c",
+   "suffix": "é",
+   "from": "pattern"
+  },
+  "python": "ok",
+  "slow_at": 4096,
+  "slow_time": 0.0231,
+  "candidates": 120
+ },
+ {
+  "id": "R098",
+  "attack": {
+   "prefix": "",
+   "pump": "a",
+   "suffix": "!",
+   "from": "pattern"
+  },
+  "python": "ok",
+  "slow_at": 16384,
+  "slow_time": 0.0001,
+  "candidates": 90
+ },
+ {
+  "id": "R099",
+  "attack": {
+   "prefix": "",
+   "pump": "a",
+   "suffix": "!",
+   "from": "pattern"
+  },
+  "python": "ok",
+  "slow_at": 16384,
+  "slow_time": 0.0002,
+  "candidates": 40
+ },
+ {
+  "id": "R100",
+  "attack": {
+   "prefix": "",
+   "pump": "b",
+   "suffix": "!",
+   "from": "pattern"
+  },
+  "python": "ok",
+  "slow_at": 16384,
+  "slow_time": 0.0006,
+  "candidates": 30
+ },
+ {
+  "id": "R101",
+  "attack": {
+   "prefix": "",
+   "pump": "a",
+   "suffix": "!",
+   "from": "pattern"
+  },
+  "python": "ok",
+  "slow_at": 16384,
+  "slow_time": 0.0005,
+  "candidates": 40
+ },
+ {
+  "id": "R102",
+  "attack": {
+   "prefix": "",
+   "pump": "ab",
+   "suffix": " ",
+   "from": "pattern"
+  },
+  "python": "ok",
+  "slow_at": 16384,
+  "slow_time": 0.0,
+  "candidates": 40
+ },
+ {
+  "id": "R103",
+  "attack": {
+   "prefix": "",
+   "pump": "a",
+   "suffix": "!",
+   "from": "pattern"
+  },
+  "python": "ok",
+  "slow_at": 16384,
+  "slow_time": 0.0001,
+  "candidates": 30
+ },
+ {
+  "id": "R104",
+  "attack": {
+   "prefix": "",
+   "pump": "a",
+   "suffix": "#",
+   "from": "pattern"
+  },
+  "python": "ok",
+  "slow_at": 16384,
+  "slow_time": 0.0,
+  "candidates": 80
+ },
+ {
+  "id": "R105",
+  "attack": {
+   "prefix": "",
+   "pump": "a",
+   "suffix": "_",
+   "from": "pattern"
+  },
+  "python": "ok",
+  "slow_at": 16384,
+  "slow_time": 0.0003,
+  "candidates": 120
+ },
+ {
+  "id": "R106",
+  "attack": {
+   "prefix": "",
+   "pump": ":",
+   "suffix": "é",
+   "from": "pattern"
+  },
+  "python": "ok",
+  "slow_at": 16384,
+  "slow_time": 0.0,
+  "candidates": 90
+ },
+ {
+  "id": "R107",
+  "attack": {
+   "prefix": "",
+   "pump": "c",
+   "suffix": "_",
+   "from": "pattern"
+  },
+  "python": "ok",
+  "slow_at": 16384,
+  "slow_time": 0.0,
+  "candidates": 40
+ },
+ {
+  "id": "R108",
+  "attack": {
+   "prefix": "",
+   "pump": "a",
+   "suffix": "é",
+   "from": "pattern"
+  },
+  "python": "ok",
+  "slow_at": 16384,
+  "slow_time": 0.0,
+  "candidates": 30
+ },
+ {
+  "id": "R109",
+  "attack": {
+   "prefix": "",
+   "pump": "a",
+   "suffix": "!",
+   "from": "pattern"
+  },
+  "python": "ok",
+  "slow_at": 16384,
+  "slow_time": 0.0,
+  "candidates": 40
+ },
+ {
+  "id": "R110",
+  "attack": {
+   "prefix": "",
+   "pump": "9",
+   "suffix": "é",
+   "from": "pattern"
+  },
+  "python": "ok",
+  "slow_at": 16384,
+  "slow_time": 0.0,
+  "candidates": 80
+ },
+ {
+  "id": "R111",
+  "attack": {
+   "prefix": "",
+   "pump": "c",
+   "suffix": "é",
+   "from": "pattern"
+  },
+  "python": "ok",
+  "slow_at": 16384,
+  "slow_time": 0.0,
+  "candidates": 40
+ },
+ {
+  "id": "R112",
+  "attack": {
+   "prefix": "",
+   "pump": "c",
+   "suffix": "!",
+   "from": "pattern"
+  },
+  "python": "ok",
+  "slow_at": 16384,
+  "slow_time": 0.0005,
+  "candidates": 30
+ },
+ {
+  "id": "R113",
+  "attack": {
+   "prefix": "",
+   "pump": "a",
+   "suffix": "!",
+   "from": "pattern"
+  },
+  "python": "ok",
+  "slow_at": 16384,
+  "slow_time": 0.0001,
+  "candidates": 30
+ },
+ {
+  "id": "R114",
+  "attack": {
+   "prefix": "",
+   "pump": "b",
+   "suffix": "#",
+   "from": "pattern"
+  },
+  "python": "ok",
+  "slow_at": 16384,
+  "slow_time": 0.0107,
+  "candidates": 20
+ },
+ {
+  "id": "R115",
+  "attack": {
+   "prefix": "",
+   "pump": "b",
+   "suffix": "0",
+   "from": "pattern"
+  },
+  "python": "ok",
+  "slow_at": 16384,
+  "slow_time": 0.0107,
+  "candidates": 30
+ },
+ {
+  "id": "R116",
+  "attack": {
+   "prefix": "",
+   "pump": "a",
+   "suffix": "a",
+   "from": "pattern"
+  },
+  "python": "ok",
+  "slow_at": 1024,
+  "slow_time": 0.025,
+  "candidates": 70
+ },
+ {
+  "id": "R117",
+  "attack": {
+   "prefix": "",
+   "pump": "a",
+   "suffix": "!",
+   "from": "pattern"
+  },
+  "python": "ok",
+  "slow_at": 16384,
+  "slow_time": 0.0005,
+  "candidates": 30
+ },
+ {
+  "id": "R118",
+  "attack": {
+   "prefix": "",
+   "pump": "a",
+   "suffix": "a0",
+   "from": "pattern"
+  },
+  "python": "ok",
+  "slow_at": 16384,
+  "slow_time": 0.0,
+  "candidates": 30
+ },
+ {
+  "id": "R119",
+  "attack": {
+   "prefix": "",
+   "pump": "a",
+   "suffix": "!",
+   "from": "default"
+  },
+  "python": "unsupported: multiple repeat at position 2",
+  "candidates": 0
+ },
+ {
+  "id": "R120",
+  "attack": {
+   "prefix": "",
+   "pump": "a",
+   "suffix": "X",
+   "from": "pattern"
+  },
+  "python": "ok",
+  "slow_at": 2048,
+  "slow_time": 0.0614,
+  "candidates": 60
+ },
+ {
+  "id": "R121",
+  "attack": {
+   "prefix": "",
+   "pump": "c",
+   "suffix": "\t",
+   "from": "pattern"
+  },
+  "python": "ok",
+  "slow_at": 512,
+  "slow_time": 0.0343,
+  "candidates": 200
+ },
+ {
+  "id": "R122",
+  "attack": {
+   "prefix": "",
+   "pump": "b",
+   "suffix": "_",
+   "from": "pattern"
+  },
+  "python": "ok",
+  "slow_at": 16384,
+  "slow_time": 0.0,
+  "candidates": 40
+ },
+ {
+  "id": "R123",
+  "attack": {
+   "prefix": "%= =",
+   "pump": "\ra",
+   "suffix": "!",
+   "from": "pattern"
+  },
+  "python": "ok",
+  "slow_at": 64,
+  "slow_time": null,
+  "candidates": 350
+ },
+ {
+  "id": "R124",
+  "attack": {
+   "prefix": "-iPad/0.",
+   "pump": "0",
+   "suffix": "0",
+   "from": "pattern"
+  },
+  "python": "ok",
+  "slow_at": 16384,
+  "slow_time": 0.0003,
+  "candidates": 260
+ },
+ {
+  "id": "R125",
+  "attack": {
+   "prefix": "1470.net crawler ",
+   "pump": "0",
+   "suffix": "0",
+   "from": "pattern"
+  },
+  "python": "ok",
+  "slow_at": 16384,
+  "slow_time": 0.0,
+  "candidates": 200
+ },
+ {
+  "id": "R126",
+  "attack": {
+   "prefix": "",
+   "pump": "a",
+   "suffix": "!",
+   "from": "pattern"
+  },
+  "python": "ok",
+  "slow_at": 32,
+  "slow_time": null,
+  "candidates": 330
+ },
+ {
+  "id": "R127",
+  "attack": {
+   "prefix": "",
+   "pump": " ",
+   "suffix": "!",
+   "from": "pattern"
+  },
+  "python": "ok",
+  "slow_at": 16384,
+  "slow_time": 0.0001,
+  "candidates": 80
+ },
+ {
+  "id": "R128",
+  "attack": {
+   "prefix": "",
+   "pump": "a",
+   "suffix": "bX",
+   "from": "pattern"
+  },
+  "python": "ok",
+  "slow_at": 4096,
+  "slow_time": 0.0662,
+  "candidates": 20
+ },
+ {
+  "id": "R129",
+  "attack": {
+   "prefix": "",
+   "pump": "a",
+   "suffix": "#",
+   "from": "pattern"
+  },
+  "python": "ok",
+  "slow_at": 1024,
+  "slow_time": 0.0752,
+  "candidates": 20
+ },
+ {
+  "id": "R130",
+  "attack": {
+   "prefix": "<objectid=\"",
+   "pump": "c",
+   "suffix": "classid=\"09F68A41-2FBE-11D3-8C9D-0008C7D901B6.ChooseFilePath\t",
+   "from": "pattern"
+  },
+  "python": "ok",
+  "slow_at": 2048,
+  "slow_time": 0.0295,
+  "candidates": 460
+ },
+ {
+  "id": "R131",
+  "attack": {
+   "prefix": "",
+   "pump": "B",
+   "suffix": ".write(.getCosObj(#",
+   "from": "pattern"
+  },
+  "python": "ok",
+  "slow_at": 4096,
+  "slow_time": 0.0775,
+  "candidates": 100
+ },
+ {
+  "id": "R132",
+  "attack": {
+   "prefix": "",
+   "pump": "ab",
+   "suffix": "_",
+   "from": "pattern"
+  },
+  "python": "ok",
+  "slow_at": 2048,
+  "slow_time": 0.0582,
+  "candidates": 260
+ },
+ {
+  "id": "R133",
+  "attack": {
+   "prefix": "xmlns:a=\"http://xml.apache.org/xalan\"a:entities=\"http",
+   "pump": "a",
+   "suffix": " ",
+   "from": "pattern"
+  },
+  "python": "ok",
+  "slow_at": 16384,
+  "slow_time": 0.0002,
+  "candidates": 280
+ },
+ {
+  "id": "R134",
+  "attack": {
+   "prefix": "",
+   "pump": "ab",
+   "suffix": " ",
+   "from": "pattern"
+  },
+  "python": "ok",
+  "slow_at": 2048,
+  "slow_time": 0.0711,
+  "candidates": 40
+ },
+ {
+  "id": "R135",
+  "attack": {
+   "prefix": "",
+   "pump": "0",
+   "suffix": "!",
+   "from": "pattern"
+  },
+  "python": "ok",
+  "slow_at": 32,
+  "slow_time": null,
+  "candidates": 160
+ },
+ {
+  "id": "R136",
+  "attack": {
+   "prefix": "[",
+   "pump": "0",
+   "suffix": "!",
+   "from": "pattern"
+  },
+  "python": "ok",
+  "slow_at": 32,
+  "slow_time": null,
+  "candidates": 120
+ },
+ {
+  "id": "R137",
+  "attack": {
+   "prefix": "\"",
+   "pump": "\\a",
+   "suffix": "!",
+   "from": "pattern"
+  },
+  "python": "ok",
+  "slow_at": 64,
+  "slow_time": null,
+  "candidates": 100
+ },
+ {
+  "id": "R138",
+  "attack": {
+   "prefix": "",
+   "pump": "a",
+   "suffix": "!",
+   "from": "pattern"
+  },
+  "python": "ok",
+  "slow_at": 32,
+  "slow_time": null,
+  "candidates": 80
+ },
+ {
+  "id": "R139",
+  "attack": {
+   "prefix": "a ",
+   "pump": "a",
+   "suffix": ",",
+   "from": "pattern"
+  },
+  "python": "ok",
+  "slow_at": 16384,
+  "slow_time": 0.0003,
+  "candidates": 261
+ },
+ {
+  "id": "R140",
+  "attack": {
+   "prefix": "",
+   "pump": "A",
+   "suffix": "X",
+   "from": "pattern"
+  },
+  "python": "ok",
+  "slow_at": 2048,
+  "slow_time": 0.0253,
+  "candidates": 81
+ },
+ {
+  "id": "R141",
+  "attack": {
+   "prefix": "",
+   "pump": " ",
+   "suffix": " 0",
+   "from": "pattern"
+  },
+  "python": "ok",
+  "slow_at": 2048,
+  "slow_time": 0.028,
+  "candidates": 91
+ },
+ {
+  "id": "R142",
+  "attack": {
+   "prefix": "a♦1  a1",
+   "pump": "0",
+   "suffix": "!",
+   "from": "pattern"
+  },
+  "python": "ok",
+  "slow_at": 32,
+  "slow_time": null,
+  "candidates": 360
+ },
+ {
+  "id": "R143",
+  "attack": {
+   "prefix": "",
+   "pump": "0",
+   "suffix": "0",
+   "from": "pattern"
+  },
+  "python": "ok",
+  "slow_at": 16384,
+  "slow_time": 0.0,
+  "candidates": 40
+ },
+ {
+  "id": "R144",
+  "attack": {
+   "prefix": "",
+   "pump": " ",
+   "suffix": "!",
+   "from": "pattern"
+  },
+  "python": "ok",
+  "slow_at": 16384,
+  "slow_time": 0.0002,
+  "candidates": 30
+ },
+ {
+  "id": "R145",
+  "attack": {
+   "prefix": "",
+   "pump": "a",
+   "suffix": "\t",
+   "from": "pattern"
+  },
+  "python": "ok",
+  "slow_at": 2048,
+  "slow_time": 0.0393,
+  "candidates": 40
+ },
+ {
+  "id": "R146",
+  "attack": {
+   "prefix": "",
+   "pump": "a",
+   "suffix": "!",
+   "from": "pattern"
+  },
+  "python": "ok",
+  "slow_at": 16384,
+  "slow_time": 0.0008,
+  "candidates": 20
+ },
+ {
+  "id": "R147",
+  "attack": {
+   "prefix": "",
+   "pump": "a",
+   "suffix": "a",
+   "from": "pattern"
+  },
+  "python": "ok",
+  "slow_at": 2048,
+  "slow_time": 0.0306,
+  "candidates": 60
+ },
+ {
+  "id": "R148",
+  "attack": {
+   "prefix": "",
+   "pump": "a",
+   "suffix": "#",
+   "from": "pattern"
+  },
+  "python": "ok",
+  "slow_at": 16384,
+  "slow_time": 0.0,
+  "candidates": 10
+ },
+ {
+  "id": "R149",
+  "attack": {
+   "prefix": "",
+   "pump": "9",
+   "suffix": "_",
+   "from": "pattern"
+  },
+  "python": "ok",
+  "slow_at": 256,
+  "slow_time": 0.029,
+  "candidates": 120
+ },
+ {
+  "id": "R150",
+  "attack": {
+   "prefix": "",
+   "pump": " \t",
+   "suffix": "#",
+   "from": "pattern"
+  },
+  "python": "ok",
+  "slow_at": 4096,
+  "slow_time": 0.0748,
+  "candidates": 31
+ },
+ {
+  "id": "R151",
+  "attack": {
+   "prefix": "",
+   "pump": "a",
+   "suffix": " ",
+   "from": "pattern"
+  },
+  "python": "ok",
+  "slow_at": 16384,
+  "slow_time": 0.0,
+  "candidates": 11
+ },
+ {
+  "id": "R152",
+  "attack": {
+   "prefix": "a",
+   "pump": "b",
+   "suffix": "!",
+   "from": "pattern"
+  },
+  "python": "ok",
+  "slow_at": 16384,
+  "slow_time": 0.0,
+  "candidates": 20
+ },
+ {
+  "id": "R153",
+  "attack": {
+   "prefix": "\"",
+   "pump": "\\\\",
+   "suffix": "\t",
+   "from": "pattern"
+  },
+  "python": "ok",
+  "slow_at": 32,
+  "slow_time": 0.2612,
+  "candidates": 110
+ },
+ {
+  "id": "R154",
+  "attack": {
+   "prefix": "_",
+   "pump": "__",
+   "suffix": "0",
+   "from": "pattern"
+  },
+  "python": "ok",
+  "slow_at": 32,
+  "slow_time": 0.2898,
+  "candidates": 160
+ },
+ {
+  "id": "R155",
+  "attack": {
+   "prefix": "'",
+   "pump": "a",
+   "suffix": "!",
+   "from": "pattern"
+  },
+  "python": "ok",
+  "slow_at": 32,
+  "slow_time": null,
+  "candidates": 20
+ },
+ {
+  "id": "R156",
+  "attack": {
+   "prefix": "",
+   "pump": "a",
+   "suffix": "!",
+   "from": "pattern"
+  },
+  "python": "ok",
+  "slow_at": 32,
+  "slow_time": null,
+  "candidates": 20
+ },
+ {
+  "id": "R157",
+  "attack": {
+   "prefix": "",
+   "pump": "a",
+   "suffix": "a",
+   "from": "pattern"
+  },
+  "python": "ok",
+  "slow_at": 2048,
+  "slow_time": 0.0246,
+  "candidates": 50
+ },
+ {
+  "id": "R158",
+  "attack": {
+   "prefix": "<tagidentify_-by",
+   "pump": "a",
+   "suffix": "0",
+   "from": "pattern"
+  },
+  "python": "ok",
+  "slow_at": 16384,
+  "slow_time": 0.0001,
+  "candidates": 210
+ },
+ {
+  "id": "R159",
+  "attack": {
+   "prefix": "",
+   "pump": "a.",
+   "suffix": "!",
+   "from": "pattern"
+  },
+  "python": "ok",
+  "slow_at": 64,
+  "slow_time": null,
+  "candidates": 150
+ },
+ {
+  "id": "R160",
+  "attack": {
+   "prefix": "a",
+   "pump": "a",
+   "suffix": "a ",
+   "from": "pattern"
+  },
+  "python": "ok",
+  "slow_at": 16384,
+  "slow_time": 0.0,
+  "candidates": 50
+ },
+ {
+  "id": "R161",
+  "attack": {
+   "prefix": "",
+   "pump": "a",
+   "suffix": "!",
+   "from": "pattern"
+  },
+  "python": "ok",
+  "slow_at": 16384,
+  "slow_time": 0.0007,
+  "candidates": 40
+ },
+ {
+  "id": "R162",
+  "attack": {
+   "prefix": "/*",
+   "pump": " ",
+   "suffix": "!",
+   "from": "pattern"
+  },
+  "python": "ok",
+  "slow_at": 32,
+  "slow_time": null,
+  "candidates": 80
+ },
+ {
+  "id": "R163",
+  "attack": {
+   "prefix": "",
+   "pump": ",",
+   "suffix": "!",
+   "from": "pattern"
+  },
+  "python": "ok",
+  "slow_at": 32,
+  "slow_time": null,
+  "candidates": 140
+ },
+ {
+  "id": "R164",
+  "attack": {
+   "prefix": "a",
+   "pump": "[]",
+   "suffix": "!",
+   "from": "pattern"
+  },
+  "python": "ok",
+  "slow_at": 64,
+  "slow_time": null,
+  "candidates": 180
+ },
+ {
+  "id": "R165",
+  "attack": {
+   "prefix": "01",
+   "pump": "1",
+   "suffix": " ",
+   "from": "pattern"
+  },
+  "python": "ok",
+  "slow_at": 256,
+  "slow_time": 0.0241,
+  "candidates": 160
+ },
+ {
+  "id": "R166",
+  "attack": {
+   "prefix": "",
+   "pump": "a",
+   "suffix": "X",
+   "from": "pattern"
+  },
+  "python": "ok",
+  "slow_at": 256,
+  "slow_time": 0.0222,
+  "candidates": 40
+ },
+ {
+  "id": "R167",
+  "attack": {
+   "prefix": "",
+   "pump": "a",
+   "suffix": "!",
+   "from": "pattern"
+  },
+  "python": "ok",
+  "slow_at": 16384,
+  "slow_time": 0.0006,
+  "candidates": 10
+ },
+ {
+  "id": "R168",
+  "attack": {
+   "prefix": "abcd",
+   "pump": "a",
+   "suffix": "!",
+   "from": "pattern"
+  },
+  "python": "ok",
+  "slow_at": 16384,
+  "slow_time": 0.0001,
+  "candidates": 80
+ },
+ {
+  "id": "R169",
+  "attack": {
+   "prefix": "abc",
+   "pump": "123",
+   "suffix": "0",
+   "from": "pattern"
+  },
+  "python": "ok",
+  "slow_at": 64,
+  "slow_time": 0.2041,
+  "candidates": 80
+ },
+ {
+  "id": "R170",
+  "attack": {
+   "prefix": "",
+   "pump": "a",
+   "suffix": "\t",
+   "from": "pattern"
+  },
+  "python": "ok",
+  "slow_at": 16384,
+  "slow_time": 0.0108,
+  "candidates": 20
+ },
+ {
+  "id": "R171",
+  "attack": {
+   "prefix": "%module",
+   "pump": " ",
+   "suffix": "X",
+   "from": "pattern"
+  },
+  "python": "ok",
+  "slow_at": 16384,
+  "slow_time": 0.0,
+  "candidates": 120
+ },
+ {
+  "id": "R172",
+  "attack": {
+   "prefix": "",
+   "pump": "a",
+   "suffix": "aaa_",
+   "from": "pattern"
+  },
+  "python": "ok",
+  "slow_at": 16384,
+  "slow_time": 0.0,
+  "candidates": 120
+ },
+ {
+  "id": "R173",
+  "attack": {
+   "prefix": "dir=a",
+   "pump": "a",
+   "suffix": "!",
+   "from": "pattern"
+  },
+  "python": "ok",
+  "slow_at": 16384,
+  "slow_time": 0.0002,
+  "candidates": 140
+ },
+ {
+  "id": "R174",
+  "attack": {
+   "prefix": "<<",
+   "pump": "c",
+   "suffix": "0",
+   "from": "pattern"
+  },
+  "python": "ok",
+  "slow_at": 16384,
+  "slow_time": 0.0001,
+  "candidates": 180
+ },
+ {
+  "id": "R175",
+  "attack": {
+   "prefix": "",
+   "pump": "a",
+   "suffix": "!",
+   "from": "pattern"
+  },
+  "python": "ok",
+  "slow_at": 16384,
+  "slow_time": 0.0,
+  "candidates": 20
+ },
+ {
+  "id": "R176",
+  "attack": {
+   "prefix": "",
+   "pump": "\"",
+   "suffix": "a",
+   "from": "pattern"
+  },
+  "python": "ok",
+  "slow_at": 16384,
+  "slow_time": 0.0,
+  "candidates": 30
+ },
+ {
+  "id": "R177",
+  "attack": {
+   "prefix": "",
+   "pump": "\n",
+   "suffix": "!",
+   "from": "pattern"
+  },
+  "python": "ok",
+  "slow_at": 16384,
+  "slow_time": 0.0004,
+  "candidates": 40
+ },
+ {
+  "id": "R178",
+  "attack": {
+   "prefix": "a",
+   "pump": "a",
+   "suffix": "cé",
+   "from": "pattern"
+  },
+  "python": "ok",
+  "slow_at": 16384,
+  "slow_time": 0.0167,
+  "candidates": 90
+ },
+ {
+  "id": "R179",
+  "attack": {
+   "prefix": "<span font-style:italic",
+   "pump": "a",
+   "suffix": "X",
+   "from": "pattern"
+  },
+  "python": "ok",
+  "slow_at": 16384,
+  "slow_time": 0.0,
+  "candidates": 40
+ },
+ {
+  "id": "R180",
+  "attack": {
+   "prefix": "<span",
+   "pump": "az",
+   "suffix": "0",
+   "from": "pattern"
+  },
+  "python": "ok",
+  "slow_at": 16384,
+  "slow_time": 0.0001,
+  "candidates": 102
+ },
+ {
+  "id": "R181",
+  "attack": {
+   "prefix": "",
+   "pump": "a",
+   "suffix": "!",
+   "from": "pattern"
+  },
+  "python": "ok",
+  "slow_at": 32,
+  "slow_time": null,
+  "candidates": 20
+ },
+ {
+  "id": "R182",
+  "attack": {
+   "prefix": "{",
+   "pump": "ab",
+   "suffix": "é",
+   "from": "pattern"
+  },
+  "python": "ok",
+  "slow_at": 16384,
+  "slow_time": 0.0001,
+  "candidates": 81
+ },
+ {
+  "id": "R183",
+  "attack": {
+   "prefix": "{",
+   "pump": "c",
+   "suffix": "}!",
+   "from": "pattern"
+  },
+  "python": "ok",
+  "slow_at": 16384,
+  "slow_time": 0.0002,
+  "candidates": 80
+ },
+ {
+  "id": "R184",
+  "attack": {
+   "prefix": "{",
+   "pump": "c",
+   "suffix": "}X",
+   "from": "pattern"
+  },
+  "python": "ok",
+  "slow_at": 16384,
+  "slow_time": 0.0,
+  "candidates": 80
+ },
+ {
+  "id": "R185",
+  "attack": {
+   "prefix": "{",
+   "pump": "a",
+   "suffix": "!",
+   "from": "pattern"
+  },
+  "python": "ok",
+  "slow_at": 16384,
+  "slow_time": 0.0003,
+  "candidates": 80
+ },
+ {
+  "id": "R186",
+  "attack": {
+   "prefix": "{",
+   "pump": "a",
+   "suffix": "}é",
+   "from": "pattern"
+  },
+  "python": "ok",
+  "slow_at": 16384,
+  "slow_time": 0.0001,
+  "candidates": 20
+ },
+ {
+  "id": "R187",
+  "attack": {
+   "prefix": "http://",
+   "pump": "a",
+   "suffix": " ",
+   "from": "pattern"
+  },
+  "python": "ok",
+  "slow_at": 32,
+  "slow_time": null,
+  "candidates": 160
+ },
+ {
+  "id": "R188",
+  "attack": {
+   "prefix": "D",
+   "pump": " ",
+   "suffix": "!",
+   "from": "pattern"
+  },
+  "python": "ok",
+  "slow_at": 32,
+  "slow_time": null,
+  "candidates": 181
+ },
+ {
+  "id": "R189",
+  "attack": {
+   "prefix": "",
+   "pump": "0.",
+   "suffix": ",",
+   "from": "pattern"
+  },
+  "python": "ok",
+  "slow_at": 2048,
+  "slow_time": 0.0659,
+  "candidates": 50
+ },
+ {
+  "id": "R190",
+  "attack": {
+   "prefix": "",
+   "pump": "a$a",
+   "suffix": "!",
+   "from": "pattern"
+  },
+  "python": "ok",
+  "slow_at": 64,
+  "slow_time": null,
+  "candidates": 200
+ },
+ {
+  "id": "R191",
+  "attack": {
+   "prefix": "__a",
+   "pump": "ab",
+   "suffix": "_",
+   "from": "pattern"
+  },
+  "python": "ok",
+  "slow_at": 2048,
+  "slow_time": 0.0283,
+  "candidates": 160
+ },
+ {
+  "id": "R192",
+  "attack": {
+   "prefix": ">",
+   "pump": "1",
+   "suffix": "0%X",
+   "from": "pattern"
+  },
+  "python": "ok",
+  "slow_at": 2048,
+  "slow_time": 0.0477,
+  "candidates": 180
+ },
+ {
+  "id": "R193",
+  "attack": {
+   "prefix": "@a.",
+   "pump": "ab",
+   "suffix": ",",
+   "from": "pattern"
+  },
+  "python": "ok",
+  "slow_at": 2048,
+  "slow_time": 0.0248,
+  "candidates": 240
+ },
+ {
+  "id": "R194",
+  "attack": {
+   "prefix": "ad",
+   "pump": "a",
+   "suffix": "é",
+   "from": "pattern"
+  },
+  "python": "ok",
+  "slow_at": 4096,
+  "slow_time": 0.0378,
+  "candidates": 120
+ },
+ {
+  "id": "R195",
+  "attack": {
+   "prefix": ";",
+   "pump": "a=",
+   "suffix": "é",
+   "from": "pattern"
+  },
+  "python": "ok",
+  "slow_at": 64,
+  "slow_time": null,
+  "candidates": 220
+ },
+ {
+  "id": "R196",
+  "attack": {
+   "prefix": "",
+   "pump": "B",
+   "suffix": "0",
+   "from": "pattern"
+  },
+  "python": "ok",
+  "slow_at": 1024,
+  "slow_time": 0.0218,
+  "candidates": 80
+ },
+ {
+  "id": "R197",
+  "attack": {
+   "prefix": "",
+   "pump": "B",
+   "suffix": "_",
+   "from": "pattern"
+  },
+  "python": "ok",
+  "slow_at": 16384,
+  "slow_time": 0.0,
+  "candidates": 40
+ },
+ {
+  "id": "R198",
+  "attack": {
+   "prefix": "a",
+   "pump": "ca",
+   "suffix": "a",
+   "from": "pattern"
+  },
+  "python": "ok",
+  "slow_at": 2048,
+  "slow_time": 0.0341,
+  "candidates": 40
+ },
+ {
+  "id": "R199",
+  "attack": {
+   "prefix": "a",
+   "pump": "cada",
+   "suffix": "é",
+   "from": "pattern"
+  },
+  "python": "ok",
+  "slow_at": 4096,
+  "slow_time": 0.0574,
+  "candidates": 40
+ },
+ {
+  "id": "R200",
+  "attack": {
+   "prefix": "",
+   "pump": "ab",
+   "suffix": "!",
+   "from": "pattern"
+  },
+  "python": "ok",
+  "slow_at": 64,
+  "slow_time": null,
+  "candidates": 40
+ },
+ {
+  "id": "R201",
+  "attack": {
+   "prefix": "",
+   "pump": "a",
+   "suffix": "!",
+   "from": "pattern"
+  },
+  "python": "ok",
+  "slow_at": 16384,
+  "slow_time": 0.0002,
+  "candidates": 30
+ },
+ {
+  "id": "R202",
+  "attack": {
+   "prefix": "",
+   "pump": "a",
+   "suffix": "!",
+   "from": "pattern"
+  },
+  "python": "ok",
+  "slow_at": 16384,
+  "slow_time": 0.0006,
+  "candidates": 40
+ },
+ {
+  "id": "R203",
+  "attack": {
+   "prefix": "",
+   "pump": "a",
+   "suffix": "!",
+   "from": "pattern"
+  },
+  "python": "ok",
+  "slow_at": 16384,
+  "slow_time": 0.0007,
+  "candidates": 40
+ },
+ {
+  "id": "R204",
+  "attack": {
+   "prefix": "",
+   "pump": "a",
+   "suffix": "!",
+   "from": "pattern"
+  },
+  "python": "ok",
+  "slow_at": 16384,
+  "slow_time": 0.0006,
+  "candidates": 40
+ },
+ {
+  "id": "R205",
+  "attack": {
+   "prefix": "",
+   "pump": "ab",
+   "suffix": "!",
+   "from": "pattern"
+  },
+  "python": "ok",
+  "slow_at": 16384,
+  "slow_time": 0.0006,
+  "candidates": 40
+ },
+ {
+  "id": "R206",
+  "attack": {
+   "prefix": "",
+   "pump": "a",
+   "suffix": "!",
+   "from": "pattern"
+  },
+  "python": "ok",
+  "slow_at": 16384,
+  "slow_time": 0.0001,
+  "candidates": 40
+ },
+ {
+  "id": "R207",
+  "attack": {
+   "prefix": "",
+   "pump": "a",
+   "suffix": "!",
+   "from": "pattern"
+  },
+  "python": "ok",
+  "slow_at": 16384,
+  "slow_time": 0.0002,
+  "candidates": 40
+ },
+ {
+  "id": "R208",
+  "attack": {
+   "prefix": "",
+   "pump": "a",
+   "suffix": "!",
+   "from": "pattern"
+  },
+  "python": "ok",
+  "slow_at": 16384,
+  "slow_time": 0.0002,
+  "candidates": 40
+ },
+ {
+  "id": "R209",
+  "attack": {
+   "prefix": "a",
+   "pump": "a",
+   "suffix": "é",
+   "from": "pattern"
+  },
+  "python": "ok",
+  "slow_at": 4096,
+  "slow_time": 0.0227,
+  "candidates": 40
+ },
+ {
+  "id": "R210",
+  "attack": {
+   "prefix": "",
+   "pump": "a",
+   "suffix": "!",
+   "from": "pattern"
+  },
+  "python": "ok",
+  "slow_at": 16384,
+  "slow_time": 0.0,
+  "candidates": 20
+ },
+ {
+  "id": "R211",
+  "attack": {
+   "prefix": "__",
+   "pump": "a",
+   "suffix": "a__\t",
+   "from": "pattern"
+  },
+  "python": "ok",
+  "slow_at": 16384,
+  "slow_time": 0.0002,
+  "candidates": 160
+ },
+ {
+  "id": "R212",
+  "attack": {
+   "prefix": "__a",
+   "pump": "b",
+   "suffix": "a",
+   "from": "pattern"
+  },
+  "python": "ok",
+  "slow_at": 16384,
+  "slow_time": 0.0056,
+  "candidates": 160
+ },
+ {
+  "id": "R213",
+  "attack": {
+   "prefix": "__",
+   "pump": "a",
+   "suffix": "___é",
+   "from": "pattern"
+  },
+  "python": "ok",
+  "slow_at": 16384,
+  "slow_time": 0.0001,
+  "candidates": 100
+ },
+ {
+  "id": "R214",
+  "attack": {
+   "prefix": "",
+   "pump": ",",
+   "suffix": "!",
+   "from": "pattern"
+  },
+  "python": "ok",
+  "slow_at": 32,
+  "slow_time": null,
+  "candidates": 270
+ },
+ {
+  "id": "R215",
+  "attack": {
+   "prefix": "",
+   "pump": "ab",
+   "suffix": "\t",
+   "from": "pattern"
+  },
+  "python": "ok",
+  "slow_at": 16384,
+  "slow_time": 0.0002,
+  "candidates": 240
+ },
+ {
+  "id": "R216",
+  "attack": {
+   "prefix": "",
+   "pump": ",",
+   "suffix": "!",
+   "from": "pattern"
+  },
+  "python": "ok",
+  "slow_at": 1024,
+  "slow_time": 0.0205,
+  "candidates": 270
+ },
+ {
+  "id": "R217",
+  "attack": {
+   "prefix": "a",
+   "pump": "b",
+   "suffix": "_",
+   "from": "pattern"
+  },
+  "python": "ok",
+  "slow_at": 16384,
+  "slow_time": 0.0001,
+  "candidates": 20
+ },
+ {
+  "id": "R218",
+  "attack": {
+   "prefix": "",
+   "pump": "a",
+   "suffix": ",",
+   "from": "pattern"
+  },
+  "python": "ok",
+  "slow_at": 4096,
+  "slow_time": 0.0202,
+  "candidates": 20
+ },
+ {
+  "id": "R219",
+  "attack": {
+   "prefix": "a",
+   "pump": "b",
+   "suffix": ",",
+   "from": "pattern"
+  },
+  "python": "ok",
+  "slow_at": 16384,
+  "slow_time": 0.0,
+  "candidates": 10
+ },
+ {
+  "id": "R220",
+  "attack": {
+   "prefix": "<a></",
+   "pump": "a",
+   "suffix": "!",
+   "from": "pattern"
+  },
+  "python": "ok",
+  "slow_at": 16384,
+  "slow_time": 0.0006,
+  "candidates": 80
+ },
+ {
+  "id": "R221",
+  "attack": {
+   "prefix": "",
+   "pump": "a",
+   "suffix": "!",
+   "from": "pattern"
+  },
+  "python": "ok",
+  "slow_at": 512,
+  "slow_time": 0.0317,
+  "candidates": 40
+ },
+ {
+  "id": "R222",
+  "attack": {
+   "prefix": "a",
+   "pump": "a",
+   "suffix": "\t",
+   "from": "pattern"
+  },
+  "python": "ok",
+  "slow_at": 256,
+  "slow_time": 0.0853,
+  "candidates": 100
+ },
+ {
+  "id": "R223",
+  "attack": {
+   "prefix": "",
+   "pump": "a",
+   "suffix": "0",
+   "from": "pattern"
+  },
+  "python": "ok",
+  "slow_at": 16384,
+  "slow_time": 0.0,
+  "candidates": 30
+ },
+ {
+  "id": "R224",
+  "attack": {
+   "prefix": "",
+   "pump": "a",
+   "suffix": "!",
+   "from": "pattern"
+  },
+  "python": "ok",
+  "slow_at": 2048,
+  "slow_time": 0.0243,
+  "candidates": 50
+ },
+ {
+  "id": "R225",
+  "attack": {
+   "prefix": "",
+   "pump": "a",
+   "suffix": "\t",
+   "from": "pattern"
+  },
+  "python": "ok",
+  "slow_at": 16384,
+  "slow_time": 0.0,
+  "candidates": 10
+ },
+ {
+  "id": "R226",
+  "attack": {
+   "prefix": "",
+   "pump": "a",
+   "suffix": "!",
+   "from": "pattern"
+  },
+  "python": "ok",
+  "slow_at": 16384,
+  "slow_time": 0.0005,
+  "candidates": 10
+ },
+ {
+  "id": "R227",
+  "attack": {
+   "prefix": "",
+   "pump": "a",
+   "suffix": "!",
+   "from": "pattern"
+  },
+  "python": "ok",
+  "slow_at": 16384,
+  "slow_time": 0.0004,
+  "candidates": 30
+ },
+ {
+  "id": "R228",
+  "attack": {
+   "prefix": "",
+   "pump": "a",
+   "suffix": "é",
+   "from": "pattern"
+  },
+  "python": "ok",
+  "slow_at": 16384,
+  "slow_time": 0.0,
+  "candidates": 10
+ },
+ {
+  "id": "R229",
+  "attack": {
+   "prefix": "",
+   "pump": "a",
+   "suffix": "!",
+   "from": "pattern"
+  },
+  "python": "unsupported: look-behind requires fixed-width pattern",
+  "candidates": 60
+ },
+ {
+  "id": "R230",
+  "attack": {
+   "prefix": "<a>",
+   "pump": "a",
+   "suffix": "!",
+   "from": "pattern"
+  },
+  "python": "ok",
+  "slow_at": 32,
+  "slow_time": null,
+  "candidates": 100
+ },
+ {
+  "id": "R231",
+  "attack": {
+   "prefix": "\"",
+   "pump": "c",
+   "suffix": "#",
+   "from": "pattern"
+  },
+  "python": "ok",
+  "slow_at": 16384,
+  "slow_time": 0.0001,
+  "candidates": 80
+ },
+ {
+  "id": "R232",
+  "attack": {
+   "prefix": "",
+   "pump": "a",
+   "suffix": "!",
+   "from": "pattern"
+  },
+  "python": "ok",
+  "slow_at": 32,
+  "slow_time": null,
+  "candidates": 20
+ },
+ {
+  "id": "R233",
+  "attack": {
+   "prefix": "",
+   "pump": "a",
+   "suffix": "!",
+   "from": "source"
+  },
+  "python": "ok",
+  "slow_at": 32,
+  "slow_time": null,
+  "candidates": 21
+ },
+ {
+  "id": "R234",
+  "attack": {
+   "prefix": "",
+   "pump": "ab",
+   "suffix": "é",
+   "from": "pattern"
+  },
+  "python": "ok",
+  "slow_at": 16384,
+  "slow_time": 0.0,
+  "candidates": 10
+ },
+ {
+  "id": "R235",
+  "attack": {
+   "prefix": "%",
+   "pump": "a",
+   "suffix": " ",
+   "from": "pattern"
+  },
+  "python": "ok",
+  "slow_at": 16384,
+  "slow_time": 0.0,
+  "candidates": 40
+ },
+ {
+  "id": "R236",
+  "attack": {
+   "prefix": "",
+   "pump": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+   "suffix": "é",
+   "from": "pattern"
+  },
+  "python": "ok",
+  "slow_at": 16384,
+  "slow_time": 0.0,
+  "candidates": 30
+ },
+ {
+  "id": "R237",
+  "attack": {
+   "prefix": "",
+   "pump": "ab",
+   "suffix": "!",
+   "from": "pattern"
+  },
+  "python": "ok",
+  "slow_at": 64,
+  "slow_time": null,
+  "candidates": 60
+ },
+ {
+  "id": "R238",
+  "attack": {
+   "prefix": "",
+   "pump": "a",
+   "suffix": "#",
+   "from": "pattern"
+  },
+  "python": "ok",
+  "slow_at": 2048,
+  "slow_time": 0.021,
+  "candidates": 20
+ },
+ {
+  "id": "R239",
+  "attack": {
+   "prefix": "",
+   "pump": "a",
+   "suffix": " ",
+   "from": "pattern"
+  },
+  "python": "ok",
+  "slow_at": 16384,
+  "slow_time": 0.0,
+  "candidates": 30
+ },
+ {
+  "id": "R240",
+  "attack": {
+   "prefix": "HOST",
+   "pump": "\t",
+   "suffix": " ",
+   "from": "pattern"
+  },
+  "python": "ok",
+  "slow_at": 16384,
+  "slow_time": 0.0,
+  "candidates": 30
+ },
+ {
+  "id": "R241",
+  "attack": {
+   "prefix": "^",
+   "pump": "a",
+   "suffix": "0",
+   "from": "pattern"
+  },
+  "python": "ok",
+  "slow_at": 16384,
+  "slow_time": 0.0,
+  "candidates": 20
+ },
+ {
+  "id": "R242",
+  "attack": {
+   "prefix": "^_",
+   "pump": "a",
+   "suffix": "é",
+   "from": "pattern"
+  },
+  "python": "ok",
+  "slow_at": 16384,
+  "slow_time": 0.0,
+  "candidates": 20
+ },
+ {
+  "id": "R243",
+  "attack": {
+   "prefix": "Oid=",
+   "pump": "ab",
+   "suffix": "#",
+   "from": "pattern"
+  },
+  "python": "ok",
+  "slow_at": 16384,
+  "slow_time": 0.0,
+  "candidates": 40
+ },
+ {
+  "id": "R244",
+  "attack": {
+   "prefix": "<",
+   "pump": "a",
+   "suffix": "a",
+   "from": "pattern"
+  },
+  "python": "ok",
+  "slow_at": 16384,
+  "slow_time": 0.0,
+  "candidates": 40
+ },
+ {
+  "id": "R245",
+  "attack": {
+   "prefix": "&u=",
+   "pump": "c",
+   "suffix": "!",
+   "from": "pattern"
+  },
+  "python": "ok",
+  "slow_at": 16384,
+  "slow_time": 0.0,
+  "candidates": 40
+ },
+ {
+  "id": "R246",
+  "attack": {
+   "prefix": "<hostname>",
+   "pump": "a",
+   "suffix": ";!",
+   "from": "pattern"
+  },
+  "python": "ok",
+  "slow_at": 16384,
+  "slow_time": 0.0,
+  "candidates": 20
+ },
+ {
+  "id": "R247",
+  "attack": {
+   "prefix": "(TIMESTAMP",
+   "pump": " ",
+   "suffix": "_",
+   "from": "pattern"
+  },
+  "python": "ok",
+  "slow_at": 2048,
+  "slow_time": 0.0307,
+  "candidates": 300
+ },
+ {
+  "id": "R248",
+  "attack": {
+   "prefix": "src=",
+   "pump": " \t",
+   "suffix": "#",
+   "from": "pattern"
+  },
+  "python": "ok",
+  "slow_at": 16384,
+  "slow_time": 0.0001,
+  "candidates": 160
+ },
+ {
+  "id": "R249",
+  "attack": {
+   "prefix": "value=",
+   "pump": "\t",
+   "suffix": "#",
+   "from": "pattern"
+  },
+  "python": "ok",
+  "slow_at": 16384,
+  "slow_time": 0.0001,
+  "candidates": 160
+ },
+ {
+  "id": "R250",
+  "attack": {
+   "prefix": "TIME_ZONE=",
+   "pump": "\t",
+   "suffix": "!",
+   "from": "pattern"
+  },
+  "python": "ok",
+  "slow_at": 16384,
+  "slow_time": 0.0002,
+  "candidates": 140
+ },
+ {
+  "id": "R251",
+  "attack": {
+   "prefix": "('',",
+   "pump": " \t",
+   "suffix": "0",
+   "from": "pattern"
+  },
+  "python": "ok",
+  "slow_at": 4096,
+  "slow_time": 0.0334,
+  "candidates": 210
+ },
+ {
+  "id": "R252",
+  "attack": {
+   "prefix": "USING",
+   "pump": "\t",
+   "suffix": "#",
+   "from": "pattern"
+  },
+  "python": "ok",
+  "slow_at": 16384,
+  "slow_time": 0.0001,
+  "candidates": 80
+ },
+ {
+  "id": "R253",
+  "attack": {
+   "prefix": "&p=",
+   "pump": "c",
+   "suffix": "é",
+   "from": "pattern"
+  },
+  "python": "ok",
+  "slow_at": 16384,
+  "slow_time": 0.0,
+  "candidates": 40
+ },
+ {
+  "id": "R254",
+  "attack": {
+   "prefix": "&sn=",
+   "pump": "a",
+   "suffix": "0",
+   "from": "pattern"
+  },
+  "python": "ok",
+  "slow_at": 16384,
+  "slow_time": 0.0,
+  "candidates": 10
+ },
+ {
+  "id": "R255",
+  "attack": {
+   "prefix": "NUMTODSINTERVAL(0,",
+   "pump": "\t",
+   "suffix": "X",
+   "from": "pattern"
+  },
+  "python": "ok",
+  "slow_at": 16384,
+  "slow_time": 0.0001,
+  "candidates": 340
+ },
+ {
+  "id": "R256",
+  "attack": {
+   "prefix": "TO_CHAR(SYSTIMESTAMP,",
+   "pump": " \t",
+   "suffix": "X",
+   "from": "pattern"
+  },
+  "python": "ok",
+  "slow_at": 16384,
+  "slow_time": 0.0001,
+  "candidates": 260
+ },
+ {
+  "id": "R257",
+  "attack": {
+   "prefix": "SETEXPLAINFILETO",
+   "pump": " ",
+   "suffix": "_",
+   "from": "pattern"
+  },
+  "python": "ok",
+  "slow_at": 16384,
+  "slow_time": 0.0001,
+  "candidates": 280
+ },
+ {
+  "id": "R258",
+  "attack": {
+   "prefix": "('’,true,",
+   "pump": "\t",
+   "suffix": "\t",
+   "from": "pattern"
+  },
+  "python": "ok",
+  "slow_at": 16384,
+  "slow_time": 0.0002,
+  "candidates": 360
+ },
+ {
+  "id": "R259",
+  "attack": {
+   "prefix": "embed src=",
+   "pump": " \t",
+   "suffix": "\t",
+   "from": "pattern"
+  },
+  "python": "ok",
+  "slow_at": 16384,
+  "slow_time": 0.0001,
+  "candidates": 120
+ },
+ {
+  "id": "R260",
+  "attack": {
+   "prefix": "document.execCommand (\"InsertUnorderedList\");",
+   "pump": " \t",
+   "suffix": "_",
+   "from": "pattern"
+  },
+  "python": "ok",
+  "slow_at": 4096,
+  "slow_time": 0.0244,
+  "candidates": 330
+ },
+ {
+  "id": "R261",
+  "attack": {
+   "prefix": "(",
+   "pump": " \t",
+   "suffix": " ",
+   "from": "pattern"
+  },
+  "python": "ok",
+  "slow_at": 16384,
+  "slow_time": 0.0001,
+  "candidates": 180
+ },
+ {
+  "id": "R262",
+  "attack": {
+   "prefix": "foldername=",
+   "pump": " \t",
+   "suffix": "!",
+   "from": "pattern"
+  },
+  "python": "ok",
+  "slow_at": 16384,
+  "slow_time": 0.0,
+  "candidates": 190
+ },
+ {
+  "id": "R263",
+  "attack": {
+   "prefix": "foldername=",
+   "pump": " ",
+   "suffix": "\t",
+   "from": "pattern"
+  },
+  "python": "ok",
+  "slow_at": 16384,
+  "slow_time": 0.0,
+  "candidates": 190
+ },
+ {
+  "id": "R264",
+  "attack": {
+   "prefix": "/3001",
+   "pump": "AB",
+   "suffix": "é",
+   "from": "pattern"
+  },
+  "python": "ok",
+  "slow_at": 16384,
+  "slow_time": 0.0,
+  "candidates": 40
+ },
+ {
+  "id": "R265",
+  "attack": {
+   "prefix": "<valitem value=",
+   "pump": " \t",
+   "suffix": "a",
+   "from": "pattern"
+  },
+  "python": "ok",
+  "slow_at": 16384,
+  "slow_time": 0.0001,
+  "candidates": 240
+ },
+ {
+  "id": "R266",
+  "attack": {
+   "prefix": "sys.olapimpl_t.odcitablestart(a,a,",
+   "pump": " \t",
+   "suffix": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa,",
+   "from": "pattern"
+  },
+  "python": "ok",
+  "slow_at": 16384,
+  "slow_time": 0.0,
+  "candidates": 140
+ },
+ {
+  "id": "R267",
+  "attack": {
+   "prefix": "encoding=\"",
+   "pump": "ab",
+   "suffix": "a",
+   "from": "pattern"
+  },
+  "python": "ok",
+  "slow_at": 16384,
+  "slow_time": 0.0,
+  "candidates": 40
+ },
+ {
+  "id": "R268",
+  "attack": {
+   "prefix": "select xmlquery(",
+   "pump": " ",
+   "suffix": "\t",
+   "from": "pattern"
+  },
+  "python": "ok",
+  "slow_at": 16384,
+  "slow_time": 0.0001,
+  "candidates": 220
+ },
+ {
+  "id": "R269",
+  "attack": {
+   "prefix": "&psk=",
+   "pump": "a",
+   "suffix": "é",
+   "from": "pattern"
+  },
+  "python": "ok",
+  "slow_at": 16384,
+  "slow_time": 0.0,
+  "candidates": 10
+ },
+ {
+  "id": "R270",
+  "attack": {
+   "prefix": "version=\"",
+   "pump": "a",
+   "suffix": "#",
+   "from": "pattern"
+  },
+  "python": "ok",
+  "slow_at": 16384,
+  "slow_time": 0.0,
+  "candidates": 40
+ },
+ {
+  "id": "R271",
+  "attack": {
+   "prefix": "<!ENTITY ",
+   "pump": " \t",
+   "suffix": "#",
+   "from": "pattern"
+  },
+  "python": "ok",
+  "slow_at": 1024,
+  "slow_time": 0.9331,
+  "candidates": 150
+ },
+ {
+  "id": "R272",
+  "attack": {
+   "prefix": "/?",
+   "pump": "a",
+   "suffix": "X",
+   "from": "pattern"
+  },
+  "python": "ok",
+  "slow_at": 16384,
+  "slow_time": 0.0,
+  "candidates": 40
+ },
+ {
+  "id": "R273",
+  "attack": {
+   "prefix": "&cmd=",
+   "pump": "a",
+   "suffix": "é",
+   "from": "pattern"
+  },
+  "python": "ok",
+  "slow_at": 16384,
+  "slow_time": 0.0,
+  "candidates": 10
+ },
+ {
+  "id": "R274",
+  "attack": {
+   "prefix": "name=",
+   "pump": " \t",
+   "suffix": "#",
+   "from": "pattern"
+  },
+  "python": "ok",
+  "slow_at": 16384,
+  "slow_time": 0.0001,
+  "candidates": 100
+ },
+ {
+  "id": "R275",
+  "attack": {
+   "prefix": " PARTIAL",
+   "pump": "a",
+   "suffix": "a",
+   "from": "pattern"
+  },
+  "python": "ok",
+  "slow_at": 16384,
+  "slow_time": 0.0,
+  "candidates": 20
+ },
+ {
+  "id": "R276",
+  "attack": {
+   "prefix": "Subject: ",
+   "pump": "a",
+   "suffix": "!",
+   "from": "pattern"
+  },
+  "python": "ok",
+  "slow_at": 16384,
+  "slow_time": 0.0,
+  "candidates": 30
+ },
+ {
+  "id": "R277",
+  "attack": {
+   "prefix": "",
+   "pump": "0",
+   "suffix": " aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa!",
+   "from": "pattern"
+  },
+  "python": "ok",
+  "slow_at": 16384,
+  "slow_time": 0.0001,
+  "candidates": 150
+ },
+ {
+  "id": "R278",
+  "attack": {
+   "prefix": "/nds",
+   "pump": "a",
+   "suffix": "!",
+   "from": "pattern"
+  },
+  "python": "ok",
+  "slow_at": 16384,
+  "slow_time": 0.0,
+  "candidates": 40
+ },
+ {
+  "id": "R279",
+  "attack": {
+   "prefix": "",
+   "pump": " \t",
+   "suffix": "X",
+   "from": "pattern"
+  },
+  "python": "ok",
+  "slow_at": 4096,
+  "slow_time": 0.0274,
+  "candidates": 60
+ },
+ {
+  "id": "R280",
+  "attack": {
+   "prefix": "Oid=",
+   "pump": "a",
+   "suffix": "é",
+   "from": "pattern"
+  },
+  "python": "ok",
+  "slow_at": 16384,
+  "slow_time": 0.0,
+  "candidates": 40
+ },
+ {
+  "id": "R281",
+  "attack": {
+   "prefix": "<imgsrc=",
+   "pump": "c",
+   "suffix": "é",
+   "from": "pattern"
+  },
+  "python": "ok",
+  "slow_at": 16384,
+  "slow_time": 0.0,
+  "candidates": 60
+ },
+ {
+  "id": "R282",
+  "attack": {
+   "prefix": "php",
+   "pump": "a",
+   "suffix": "é",
+   "from": "pattern"
+  },
+  "python": "ok",
+  "slow_at": 16384,
+  "slow_time": 0.0,
+  "candidates": 30
+ },
+ {
+  "id": "R283",
+  "attack": {
+   "prefix": "host=",
+   "pump": "a",
+   "suffix": "é",
+   "from": "pattern"
+  },
+  "python": "ok",
+  "slow_at": 16384,
+  "slow_time": 0.0,
+  "candidates": 10
+ },
+ {
+  "id": "R284",
+  "attack": {
+   "prefix": "GET /",
+   "pump": "b",
+   "suffix": "!",
+   "from": "pattern"
+  },
+  "python": "ok",
+  "slow_at": 16384,
+  "slow_time": 0.0,
+  "candidates": 40
+ },
+ {
+  "id": "R285",
+  "attack": {
+   "prefix": "(?=",
+   "pump": "a",
+   "suffix": "a",
+   "from": "pattern"
+  },
+  "python": "ok",
+  "slow_at": 16384,
+  "slow_time": 0.0,
+  "candidates": 10
+ },
+ {
+  "id": "R286",
+  "attack": {
+   "prefix": "object type=\"",
+   "pump": "ab",
+   "suffix": " ",
+   "from": "pattern"
+  },
+  "python": "ok",
+  "slow_at": 16384,
+  "slow_time": 0.0001,
+  "candidates": 230
+ },
+ {
+  "id": "R287",
+  "attack": {
+   "prefix": "",
+   "pump": "a",
+   "suffix": "%00aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa ",
+   "from": "pattern"
+  },
+  "python": "ok",
+  "slow_at": 16384,
+  "slow_time": 0.0001,
+  "candidates": 120
+ },
+ {
+  "id": "R288",
+  "attack": {
+   "prefix": "/nds/",
+   "pump": "ab",
+   "suffix": "é",
+   "from": "pattern"
+  },
+  "python": "ok",
+  "slow_at": 16384,
+  "slow_time": 0.0,
+  "candidates": 40
+ },
+ {
+  "id": "R289",
+  "attack": {
+   "prefix": "akey=",
+   "pump": "a",
+   "suffix": "!",
+   "from": "pattern"
+  },
+  "python": "ok",
+  "slow_at": 16384,
+  "slow_time": 0.0,
+  "candidates": 10
+ },
+ {
+  "id": "R290",
+  "attack": {
+   "prefix": "http://",
+   "pump": "ab",
+   "suffix": "X",
+   "from": "pattern"
+  },
+  "python": "ok",
+  "slow_at": 16384,
+  "slow_time": 0.0,
+  "candidates": 40
+ },
+ {
+  "id": "R291",
+  "attack": {
+   "prefix": "-group",
+   "pump": "a",
+   "suffix": "!",
+   "from": "pattern"
+  },
+  "python": "ok",
+  "slow_at": 16384,
+  "slow_time": 0.0,
+  "candidates": 40
+ },
+ {
+  "id": "R292",
+  "attack": {
+   "prefix": "sid=",
+   "pump": "a",
+   "suffix": "!",
+   "from": "pattern"
+  },
+  "python": "ok",
+  "slow_at": 16384,
+  "slow_time": 0.0,
+  "candidates": 40
+ },
+ {
+  "id": "R293",
+  "attack": {
+   "prefix": " CREATE ",
+   "pump": "a",
+   "suffix": "!",
+   "from": "pattern"
+  },
+  "python": "ok",
+  "slow_at": 16384,
+  "slow_time": 0.0,
+  "candidates": 10
+ },
+ {
+  "id": "R294",
+  "attack": {
+   "prefix": "Context=",
+   "pump": "a",
+   "suffix": "!",
+   "from": "pattern"
+  },
+  "python": "ok",
+  "slow_at": 16384,
+  "slow_time": 0.0,
+  "candidates": 40
+ },
+ {
+  "id": "R295",
+  "attack": {
+   "prefix": "(",
+   "pump": "\t",
+   "suffix": "a",
+   "from": "pattern"
+  },
+  "python": "ok",
+  "slow_at": 16384,
+  "slow_time": 0.0003,
+  "candidates": 380
+ },
+ {
+  "id": "R296",
+  "attack": {
+   "prefix": "zip://",
+   "pump": "a",
+   "suffix": "!",
+   "from": "pattern"
+  },
+  "python": "ok",
+  "slow_at": 16384,
+  "slow_time": 0.0,
+  "candidates": 40
+ },
+ {
+  "id": "R297",
+  "attack": {
+   "prefix": "Template=",
+   "pump": "a",
+   "suffix": "!",
+   "from": "pattern"
+  },
+  "python": "ok",
+  "slow_at": 16384,
+  "slow_time": 0.0,
+  "candidates": 40
+ },
+ {
+  "id": "R298",
+  "attack": {
+   "prefix": "password=",
+   "pump": "a",
+   "suffix": "!",
+   "from": "pattern"
+  },
+  "python": "ok",
+  "slow_at": 16384,
+  "slow_time": 0.0,
+  "candidates": 10
+ },
+ {
+  "id": "R299",
+  "attack": {
+   "prefix": " FETCH ",
+   "pump": "a",
+   "suffix": "é",
+   "from": "pattern"
+  },
+  "python": "ok",
+  "slow_at": 16384,
+  "slow_time": 0.0,
+  "candidates": 10
+ },
+ {
+  "id": "R300",
+  "attack": {
+   "prefix": "actserver=",
+   "pump": "a",
+   "suffix": "!",
+   "from": "pattern"
+  },
+  "python": "ok",
+  "slow_at": 16384,
+  "slow_time": 0.0,
+  "candidates": 10
+ },
+ {
+  "id": "R301",
+  "attack": {
+   "prefix": "actserver=",
+   "pump": "a",
+   "suffix": "!",
+   "from": "pattern"
+  },
+  "python": "ok",
+  "slow_at": 16384,
+  "slow_time": 0.0,
+  "candidates": 10
+ },
+ {
+  "id": "R302",
+  "attack": {
+   "prefix": "",
+   "pump": "xx",
+   "suffix": "!",
+   "from": "pattern"
+  },
+  "python": "ok",
+  "slow_at": 32,
+  "slow_time": null,
+  "candidates": 61
+ },
+ {
+  "id": "R303",
+  "attack": {
+   "prefix": "x",
+   "pump": "x",
+   "suffix": "0",
+   "from": "pattern"
+  },
+  "python": "ok",
+  "slow_at": 16384,
+  "slow_time": 0.0109,
+  "candidates": 20
+ },
+ {
+  "id": "R304",
+  "attack": {
+   "prefix": "",
+   "pump": "x",
+   "suffix": "0",
+   "from": "pattern"
+  },
+  "python": "ok",
+  "slow_at": 16384,
+  "slow_time": 0.0108,
+  "candidates": 20
+ },
+ {
+  "id": "R305",
+  "attack": {
+   "prefix": "",
+   "pump": "abcd",
+   "suffix": "é",
+   "from": "pattern"
+  },
+  "python": "ok",
+  "slow_at": 2048,
+  "slow_time": 0.0556,
+  "candidates": 141
+ },
+ {
+  "id": "R306",
+  "attack": {
+   "prefix": "",
+   "pump": "x",
+   "suffix": ",",
+   "from": "pattern"
+  },
+  "python": "ok",
+  "slow_at": 16384,
+  "slow_time": 0.0035,
+  "candidates": 60
+ },
+ {
+  "id": "R307",
+  "attack": {
+   "prefix": "x",
+   "pump": "x",
+   "suffix": " ",
+   "from": "pattern"
+  },
+  "python": "ok",
+  "slow_at": 16384,
+  "slow_time": 0.0044,
+  "candidates": 60
+ },
+ {
+  "id": "R308",
+  "attack": {
+   "prefix": "",
+   "pump": ",",
+   "suffix": "!",
+   "from": "pattern"
+  },
+  "python": "ok",
+  "slow_at": 32,
+  "slow_time": null,
+  "candidates": 40
+ },
+ {
+  "id": "R309",
+  "attack": {
+   "prefix": "",
+   "pump": "a",
+   "suffix": "#",
+   "from": "pattern"
+  },
+  "python": "ok",
+  "slow_at": 16384,
+  "slow_time": 0.0,
+  "candidates": 100
+ },
+ {
+  "id": "R310",
+  "attack": {
+   "prefix": "",
+   "pump": "a",
+   "suffix": "é",
+   "from": "pattern"
+  },
+  "python": "ok",
+  "slow_at": 16384,
+  "slow_time": 0.0001,
+  "candidates": 40
+ },
+ {
+  "id": "R311",
+  "attack": {
+   "prefix": "",
+   "pump": "b",
+   "suffix": ",PX",
+   "from": "pattern"
+  },
+  "python": "ok",
+  "slow_at": 16384,
+  "slow_time": 0.0,
+  "candidates": 100
+ },
+ {
+  "id": "R312",
+  "attack": {
+   "prefix": "",
+   "pump": "a",
+   "suffix": " ",
+   "from": "pattern"
+  },
+  "python": "ok",
+  "slow_at": 16384,
+  "slow_time": 0.0,
+  "candidates": 100
+ },
+ {
+  "id": "R313",
+  "attack": {
+   "prefix": "<html><head><title></title></head><body></body>",
+   "pump": "a",
+   "suffix": " ",
+   "from": "pattern"
+  },
+  "python": "ok",
+  "slow_at": 16384,
+  "slow_time": 0.0003,
+  "candidates": 160
+ },
+ {
+  "id": "R314",
+  "attack": {
+   "prefix": "<html><head><title></title></head><body>",
+   "pump": "a",
+   "suffix": "\t",
+   "from": "pattern"
+  },
+  "python": "ok",
+  "slow_at": 16384,
+  "slow_time": 0.0001,
+  "candidates": 160
+ },
+ {
+  "id": "R315",
+  "attack": {
+   "prefix": "",
+   "pump": "xa",
+   "suffix": "!",
+   "from": "pattern"
+  },
+  "python": "ok",
+  "slow_at": 64,
+  "slow_time": null,
+  "candidates": 160
+ },
+ {
+  "id": "R316",
+  "attack": {
+   "prefix": "",
+   "pump": "a",
+   "suffix": "!",
+   "from": "default"
+  },
+  "python": "unsupported: bad character range \\w-[ at position 3",
+  "candidates": 0
+ },
+ {
+  "id": "R317",
+  "attack": {
+   "prefix": "",
+   "pump": "xa]",
+   "suffix": "!",
+   "from": "pattern"
+  },
+  "python": "ok",
+  "slow_at": 4096,
+  "slow_time": 0.0567,
+  "candidates": 100
+ },
+ {
+  "id": "R318",
+  "attack": {
+   "prefix": "",
+   "pump": "xb",
+   "suffix": "_",
+   "from": "pattern"
+  },
+  "python": "ok",
+  "slow_at": 2048,
+  "slow_time": 0.0273,
+  "candidates": 160
+ },
+ {
+  "id": "R319",
+  "attack": {
+   "prefix": "",
+   "pump": "a",
+   "suffix": "!",
+   "from": "pattern"
+  },
+  "python": "ok",
+  "slow_at": 16384,
+  "slow_time": 0.0005,
+  "candidates": 40
+ },
+ {
+  "id": "R320",
+  "attack": {
+   "prefix": "",
+   "pump": "a",
+   "suffix": "!",
+   "from": "pattern"
+  },
+  "python": "ok",
+  "slow_at": 16384,
+  "slow_time": 0.0006,
+  "candidates": 30
+ },
+ {
+  "id": "R321",
+  "attack": {
+   "prefix": "",
+   "pump": "b",
+   "suffix": " ",
+   "from": "pattern"
+  },
+  "python": "ok",
+  "slow_at": 16384,
+  "slow_time": 0.0,
+  "candidates": 40
+ },
+ {
+  "id": "R322",
+  "attack": {
+   "prefix": "",
+   "pump": "9",
+   "suffix": " ",
+   "from": "pattern"
+  },
+  "python": "ok",
+  "slow_at": 16384,
+  "slow_time": 0.0,
+  "candidates": 120
+ },
+ {
+  "id": "R323",
+  "attack": {
+   "prefix": "ab",
+   "pump": "a",
+   "suffix": "\t",
+   "from": "pattern"
+  },
+  "python": "ok",
+  "slow_at": 2048,
+  "slow_time": 0.0238,
+  "candidates": 40
+ },
+ {
+  "id": "R324",
+  "attack": {
+   "prefix": "a",
+   "pump": "a",
+   "suffix": "_",
+   "from": "pattern"
+  },
+  "python": "ok",
+  "slow_at": 16384,
+  "slow_time": 0.0103,
+  "candidates": 40
+ },
+ {
+  "id": "R325",
+  "attack": {
+   "prefix": "ab",
+   "pump": "a",
+   "suffix": "_",
+   "from": "pattern"
+  },
+  "python": "ok",
+  "slow_at": 16384,
+  "slow_time": 0.004,
+  "candidates": 40
+ },
+ {
+  "id": "R326",
+  "attack": {
+   "prefix": "",
+   "pump": "a",
+   "suffix": "!",
+   "from": "pattern"
+  },
+  "python": "ok",
+  "slow_at": 32,
+  "slow_time": null,
+  "candidates": 40
+ },
+ {
+  "id": "R327",
+  "attack": {
+   "prefix": "",
+   "pump": "0",
+   "suffix": "!",
+   "from": "pattern"
+  },
+  "python": "ok",
+  "slow_at": 32,
+  "slow_time": null,
+  "candidates": 40
+ },
+ {
+  "id": "R328",
+  "attack": {
+   "prefix": "",
+   "pump": "a ",
+   "suffix": "!",
+   "from": "pattern"
+  },
+  "python": "ok",
+  "slow_at": 16384,
+  "slow_time": 0.0003,
+  "candidates": 130
+ },
+ {
+  "id": "R329",
+  "attack": {
+   "prefix": "",
+   "pump": "a",
+   "suffix": "!",
+   "from": "pattern"
+  },
+  "python": "ok",
+  "slow_at": 16384,
+  "slow_time": 0.0,
+  "candidates": 40
+ },
+ {
+  "id": "R330",
+  "attack": {
+   "prefix": "",
+   "pump": "a",
+   "suffix": "!",
+   "from": "default"
+  },
+  "python": "unsupported: unknown extension ?<w at position 6",
+  "candidates": 0
+ },
+ {
+  "id": "R331",
+  "attack": {
+   "prefix": "A",
+   "pump": "C",
+   "suffix": "X",
+   "from": "source"
+  },
+  "python": "ok",
+  "slow_at": 32,
+  "slow_time": null,
+  "candidates": 61
+ },
+ {
+  "id": "R332",
+  "attack": {
+   "prefix": "D",
+   "pump": " ",
+   "suffix": "!",
+   "from": "pattern"
+  },
+  "python": "ok",
+  "slow_at": 16384,
+  "slow_time": 0.0003,
+  "candidates": 160
+ },
+ {
+  "id": "R333",
+  "attack": {
+   "prefix": "D",
+   "pump": " ",
+   "suffix": "!",
+   "from": "pattern"
+  },
+  "python": "ok",
+  "slow_at": 32,
+  "slow_time": null,
+  "candidates": 180
+ },
+ {
+  "id": "R334",
+  "attack": {
+   "prefix": "A",
+   "pump": "BC",
+   "suffix": "!",
+   "from": "pattern"
+  },
+  "python": "ok",
+  "slow_at": 16384,
+  "slow_time": 0.0002,
+  "candidates": 60
+ },
+ {
+  "id": "R335",
+  "attack": {
+   "prefix": "A",
+   "pump": "C",
+   "suffix": "Da",
+   "from": "pattern"
+  },
+  "python": "ok",
+  "slow_at": 16384,
+  "slow_time": 0.0,
+  "candidates": 21
+ },
+ {
+  "id": "R336",
+  "attack": {
+   "prefix": "",
+   "pump": "a",
+   "suffix": "0",
+   "from": "pattern"
+  },
+  "python": "ok",
+  "slow_at": 4096,
+  "slow_time": 0.0582,
+  "candidates": 10
+ },
+ {
+  "id": "R337",
+  "attack": {
+   "prefix": "",
+   "pump": "a",
+   "suffix": "a!",
+   "from": "pattern"
+  },
+  "python": "ok",
+  "slow_at": 4096,
+  "slow_time": 0.0578,
+  "candidates": 80
+ },
+ {
+  "id": "R338",
+  "attack": {
+   "prefix": "",
+   "pump": "a",
+   "suffix": "!",
+   "from": "pattern"
+  },
+  "python": "ok",
+  "slow_at": 32,
+  "slow_time": null,
+  "candidates": 10
+ },
+ {
+  "id": "R339",
+  "attack": {
+   "prefix": "<>",
+   "pump": "a",
+   "suffix": "</>0",
+   "from": "pattern"
+  },
+  "python": "ok",
+  "slow_at": 16384,
+  "slow_time": 0.0001,
+  "candidates": 40
+ },
+ {
+  "id": "R340",
+  "attack": {
+   "prefix": "<",
+   "pump": "a",
+   "suffix": "></> ",
+   "from": "pattern"
+  },
+  "python": "ok",
+  "slow_at": 16384,
+  "slow_time": 0.0001,
+  "candidates": 40
+ },
+ {
+  "id": "R341",
+  "attack": {
+   "prefix": "",
+   "pump": "a",
+   "suffix": "!",
+   "from": "default"
+  },
+  "python": "ok",
+  "slow_at": 16384,
+  "slow_time": 0.0,
+  "candidates": 1
+ },
+ {
+  "id": "R342",
+  "attack": {
+   "prefix": "",
+   "pump": "a",
+   "suffix": "\t",
+   "from": "pattern"
+  },
+  "python": "ok",
+  "slow_at": 16384,
+  "slow_time": 0.0016,
+  "candidates": 10
+ },
+ {
+  "id": "R343",
+  "attack": {
+   "prefix": "",
+   "pump": "a",
+   "suffix": "a_",
+   "from": "pattern"
+  },
+  "python": "ok",
+  "slow_at": 16384,
+  "slow_time": 0.0036,
+  "candidates": 20
+ },
+ {
+  "id": "R344",
+  "attack": {
+   "prefix": "",
+   "pump": " ",
+   "suffix": "é",
+   "from": "pattern"
+  },
+  "python": "ok",
+  "slow_at": 512,
+  "slow_time": 0.025,
+  "candidates": 20
+ },
+ {
+  "id": "R345",
+  "attack": {
+   "prefix": "",
+   "pump": "a",
+   "suffix": ",",
+   "from": "pattern"
+  },
+  "python": "ok",
+  "slow_at": 16384,
+  "slow_time": 0.0103,
+  "candidates": 30
+ },
+ {
+  "id": "R346",
+  "attack": {
+   "prefix": ",,",
+   "pump": "a",
+   "suffix": "a",
+   "from": "pattern"
+  },
+  "python": "ok",
+  "slow_at": 16384,
+  "slow_time": 0.01,
+  "candidates": 90
+ },
+ {
+  "id": "R347",
+  "attack": {
+   "prefix": "",
+   "pump": "a",
+   "suffix": "\t",
+   "from": "pattern"
+  },
+  "python": "ok",
+  "slow_at": 512,
+  "slow_time": 0.0328,
+  "candidates": 20
+ },
+ {
+  "id": "R348",
+  "attack": {
+   "prefix": "a",
+   "pump": "a",
+   "suffix": "!",
+   "from": "pattern"
+  },
+  "python": "ok",
+  "slow_at": 2048,
+  "slow_time": 0.0232,
+  "candidates": 10
+ },
+ {
+  "id": "R349",
+  "attack": {
+   "prefix": "",
+   "pump": "a",
+   "suffix": "!",
+   "from": "pattern"
+  },
+  "python": "ok",
+  "slow_at": 16384,
+  "slow_time": 0.0076,
+  "candidates": 70
+ },
+ {
+  "id": "R350",
+  "attack": {
+   "prefix": "<spanfont-style:italic",
+   "pump": "a",
+   "suffix": "_",
+   "from": "pattern"
+  },
+  "python": "ok",
+  "slow_at": 16384,
+  "slow_time": 0.0,
+  "candidates": 40
+ },
+ {
+  "id": "R351",
+  "attack": {
+   "prefix": "",
+   "pump": "a",
+   "suffix": "!",
+   "from": "pattern"
+  },
+  "python": "ok",
+  "slow_at": 4096,
+  "slow_time": 0.0413,
+  "candidates": 50
+ },
+ {
+  "id": "R352",
+  "attack": {
+   "prefix": "aa",
+   "pump": "a",
+   "suffix": "é",
+   "from": "pattern"
+  },
+  "python": "ok",
+  "slow_at": 16384,
+  "slow_time": 0.0,
+  "candidates": 20
+ },
+ {
+  "id": "R353",
+  "attack": {
+   "prefix": "",
+   "pump": "ab",
+   "suffix": "!",
+   "from": "pattern"
+  },
+  "python": "ok",
+  "slow_at": 64,
+  "slow_time": null,
+  "candidates": 30
+ },
+ {
+  "id": "R354",
+  "attack": {
+   "prefix": "",
+   "pump": "a",
+   "suffix": "!",
+   "from": "pattern"
+  },
+  "python": "ok",
+  "slow_at": 16384,
+  "slow_time": 0.0006,
+  "candidates": 30
+ },
+ {
+  "id": "R355",
+  "attack": {
+   "prefix": "",
+   "pump": "ab",
+   "suffix": "!",
+   "from": "pattern"
+  },
+  "python": "ok",
+  "slow_at": 64,
+  "slow_time": null,
+  "candidates": 40
+ },
+ {
+  "id": "R356",
+  "attack": {
+   "prefix": "",
+   "pump": "abc",
+   "suffix": "a",
+   "from": "pattern"
+  },
+  "python": "ok",
+  "slow_at": 64,
+  "slow_time": 0.2151,
+  "candidates": 10
+ },
+ {
+  "id": "R357",
+  "attack": {
+   "prefix": "",
+   "pump": "ab",
+   "suffix": "aa ",
+   "from": "pattern"
+  },
+  "python": "ok",
+  "slow_at": 4096,
+  "slow_time": 0.057,
+  "candidates": 80
+ },
+ {
+  "id": "R358",
+  "attack": {
+   "prefix": "a",
+   "pump": "b",
+   "suffix": "!",
+   "from": "pattern"
+  },
+  "python": "ok",
+  "slow_at": 16384,
+  "slow_time": 0.0006,
+  "candidates": 20
+ },
+ {
+  "id": "R359",
+  "attack": {
+   "prefix": "",
+   "pump": "a",
+   "suffix": "!",
+   "from": "pattern"
+  },
+  "python": "ok",
+  "slow_at": 16384,
+  "slow_time": 0.0,
+  "candidates": 30
+ },
+ {
+  "id": "R360",
+  "attack": {
+   "prefix": "a",
+   "pump": "c",
+   "suffix": "é",
+   "from": "pattern"
+  },
+  "python": "ok",
+  "slow_at": 16384,
+  "slow_time": 0.0,
+  "candidates": 20
+ },
+ {
+  "id": "R361",
+  "attack": {
+   "prefix": "a",
+   "pump": "c",
+   "suffix": "!",
+   "from": "pattern"
+  },
+  "python": "ok",
+  "slow_at": 32,
+  "slow_time": null,
+  "candidates": 60
+ },
+ {
+  "id": "R362",
+  "attack": {
+   "prefix": "a",
+   "pump": "b",
+   "suffix": "é",
+   "from": "pattern"
+  },
+  "python": "ok",
+  "slow_at": 16384,
+  "slow_time": 0.0,
+  "candidates": 30
+ },
+ {
+  "id": "R363",
+  "attack": {
+   "prefix": "a",
+   "pump": "ac",
+   "suffix": "!",
+   "from": "pattern"
+  },
+  "python": "ok",
+  "slow_at": 64,
+  "slow_time": null,
+  "candidates": 60
+ },
+ {
+  "id": "R364",
+  "attack": {
+   "prefix": "a",
+   "pump": "b",
+   "suffix": "!",
+   "from": "pattern"
+  },
+  "python": "ok",
+  "slow_at": 16384,
+  "slow_time": 0.0006,
+  "candidates": 60
+ },
+ {
+  "id": "R365",
+  "attack": {
+   "prefix": "",
+   "pump": "a",
+   "suffix": "X",
+   "from": "pattern"
+  },
+  "python": "ok",
+  "slow_at": 16384,
+  "slow_time": 0.0107,
+  "candidates": 40
+ },
+ {
+  "id": "R366",
+  "attack": {
+   "prefix": "\"",
+   "pump": "a",
+   "suffix": "!",
+   "from": "pattern"
+  },
+  "python": "ok",
+  "slow_at": 16384,
+  "slow_time": 0.0004,
+  "candidates": 160
+ },
+ {
+  "id": "R367",
+  "attack": {
+   "prefix": "",
+   "pump": " ",
+   "suffix": "!",
+   "from": "pattern"
+  },
+  "python": "ok",
+  "slow_at": 16384,
+  "slow_time": 0.0,
+  "candidates": 30
+ },
+ {
+  "id": "R368",
+  "attack": {
+   "prefix": "<?=",
+   "pump": "a",
+   "suffix": "?> ",
+   "from": "pattern"
+  },
+  "python": "ok",
+  "slow_at": 16384,
+  "slow_time": 0.0001,
+  "candidates": 20
+ },
+ {
+  "id": "R369",
+  "attack": {
+   "prefix": "<?=",
+   "pump": "c",
+   "suffix": "#",
+   "from": "pattern"
+  },
+  "python": "ok",
+  "slow_at": 16384,
+  "slow_time": 0.0001,
+  "candidates": 80
+ },
+ {
+  "id": "R370",
+  "attack": {
+   "prefix": "<a href=\"https://a\">",
+   "pump": "a",
+   "suffix": "</a> ",
+   "from": "pattern"
+  },
+  "python": "ok",
+  "slow_at": 16384,
+  "slow_time": 0.0,
+  "candidates": 40
+ },
+ {
+  "id": "R371",
+  "attack": {
+   "prefix": "<a href=\"https://",
+   "pump": "a",
+   "suffix": "!",
+   "from": "pattern"
+  },
+  "python": "ok",
+  "slow_at": 16384,
+  "slow_time": 0.0,
+  "candidates": 40
+ },
+ {
+  "id": "R372",
+  "attack": {
+   "prefix": "@@ -0 +0",
+   "pump": "1",
+   "suffix": "\t",
+   "from": "pattern"
+  },
+  "python": "ok",
+  "slow_at": 1024,
+  "slow_time": 0.0225,
+  "candidates": 320
+ },
+ {
+  "id": "R373",
+  "attack": {
+   "prefix": "<named-content",
+   "pump": "a",
+   "suffix": ">!",
+   "from": "pattern"
+  },
+  "python": "ok",
+  "slow_at": 16384,
+  "slow_time": 0.0001,
+  "candidates": 20
+ },
+ {
+  "id": "R374",
+  "attack": {
+   "prefix": "",
+   "pump": " ",
+   "suffix": "_",
+   "from": "pattern"
+  },
+  "python": "ok",
+  "slow_at": 4096,
+  "slow_time": 0.0383,
+  "candidates": 50
+ },
+ {
+  "id": "R375",
+  "attack": {
+   "prefix": "image:: ",
+   "pump": "a",
+   "suffix": ".png,",
+   "from": "pattern"
+  },
+  "python": "ok",
+  "slow_at": 16384,
+  "slow_time": 0.0,
+  "candidates": 20
+ },
+ {
+  "id": "R376",
+  "attack": {
+   "prefix": "/i18n/",
+   "pump": "a",
+   "suffix": ".json!",
+   "from": "pattern"
+  },
+  "python": "ok",
+  "slow_at": 16384,
+  "slow_time": 0.0,
+  "candidates": 20
+ },
+ {
+  "id": "R377",
+  "attack": {
+   "prefix": "",
+   "pump": "\n",
+   "suffix": "#",
+   "from": "pattern"
+  },
+  "python": "ok",
+  "slow_at": 16384,
+  "slow_time": 0.0046,
+  "candidates": 50
+ },
+ {
+  "id": "R378",
+  "attack": {
+   "prefix": "",
+   "pump": "\t",
+   "suffix": "a",
+   "from": "pattern"
+  },
+  "python": "ok",
+  "slow_at": 16384,
+  "slow_time": 0.0,
+  "candidates": 80
+ },
+ {
+  "id": "R379",
+  "attack": {
+   "prefix": "image:: ",
+   "pump": "a",
+   "suffix": "é",
+   "from": "pattern"
+  },
+  "python": "ok",
+  "slow_at": 16384,
+  "slow_time": 0.0,
+  "candidates": 20
+ },
+ {
+  "id": "R380",
+  "attack": {
+   "prefix": "/i18n/",
+   "pump": "a",
+   "suffix": "é",
+   "from": "pattern"
+  },
+  "python": "ok",
+  "slow_at": 16384,
+  "slow_time": 0.0,
+  "candidates": 20
+ },
+ {
+  "id": "R381",
+  "attack": {
+   "prefix": "classid=\"",
+   "pump": " ",
+   "suffix": "a",
+   "from": "pattern"
+  },
+  "python": "ok",
+  "slow_at": 16384,
+  "slow_time": 0.0002,
+  "candidates": 400
+ },
+ {
+  "id": "R382",
+  "attack": {
+   "prefix": "cccardi",
+   "pump": "a",
+   "suffix": " ",
+   "from": "pattern"
+  },
+  "python": "ok",
+  "slow_at": 4096,
+  "slow_time": 0.038,
+  "candidates": 300
+ },
+ {
+  "id": "R383",
+  "attack": {
+   "prefix": "",
+   "pump": "a",
+   "suffix": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\t",
+   "from": "pattern"
+  },
+  "python": "ok",
+  "slow_at": 16384,
+  "slow_time": 0.0,
+  "candidates": 30
+ },
+ {
+  "id": "R384",
+  "attack": {
+   "prefix": "aPOP",
+   "pump": "a",
+   "suffix": "!",
+   "from": "pattern"
+  },
+  "python": "ok",
+  "slow_at": 16384,
+  "slow_time": 0.0001,
+  "candidates": 30
+ },
+ {
+  "id": "R385",
+  "attack": {
+   "prefix": "\"",
+   "pump": "a",
+   "suffix": "\"\n0",
+   "from": "pattern"
+  },
+  "python": "ok",
+  "slow_at": 16384,
+  "slow_time": 0.0,
+  "candidates": 30
+ },
+ {
+  "id": "R386",
+  "attack": {
+   "prefix": "filename=.",
+   "pump": "ab",
+   "suffix": "!",
+   "from": "pattern"
+  },
+  "python": "ok",
+  "slow_at": 16384,
+  "slow_time": 0.0001,
+  "candidates": 160
+ },
+ {
+  "id": "R387",
+  "attack": {
+   "prefix": "t",
+   "pump": "a",
+   "suffix": "é",
+   "from": "pattern"
+  },
+  "python": "ok",
+  "slow_at": 16384,
+  "slow_time": 0.0,
+  "candidates": 40
+ },
+ {
+  "id": "R388",
+  "attack": {
+   "prefix": "",
+   "pump": "a",
+   "suffix": "!",
+   "from": "default"
+  },
+  "python": "unsupported: bad escape \\p at position 1",
+  "candidates": 0
+ },
+ {
+  "id": "R389",
+  "attack": {
+   "prefix": "",
+   "pump": "-a",
+   "suffix": "\t",
+   "from": "pattern"
+  },
+  "python": "ok",
+  "slow_at": 16384,
+  "slow_time": 0.0003,
+  "candidates": 40
+ },
+ {
+  "id": "R390",
+  "attack": {
+   "prefix": "",
+   "pump": "a",
+   "suffix": "é",
+   "from": "pattern"
+  },
+  "python": "ok",
+  "slow_at": 2048,
+  "slow_time": 0.0354,
+  "candidates": 20
+ },
+ {
+  "id": "R391",
+  "attack": {
+   "prefix": "",
+   "pump": "a",
+   "suffix": "\t",
+   "from": "pattern"
+  },
+  "python": "ok",
+  "slow_at": 16384,
+  "slow_time": 0.0002,
+  "candidates": 30
+ },
+ {
+  "id": "R392",
+  "attack": {
+   "prefix": "",
+   "pump": "a",
+   "suffix": "!",
+   "from": "pattern"
+  },
+  "python": "ok",
+  "slow_at": 512,
+  "slow_time": 0.6655,
+  "candidates": 30
+ },
+ {
+  "id": "R393",
+  "attack": {
+   "prefix": "",
+   "pump": "a",
+   "suffix": " ",
+   "from": "pattern"
+  },
+  "python": "ok",
+  "slow_at": 1024,
+  "slow_time": 0.0403,
+  "candidates": 60
+ },
+ {
+  "id": "R394",
+  "attack": {
+   "prefix": "<style",
+   "pump": "ab",
+   "suffix": "a",
+   "from": "pattern"
+  },
+  "python": "ok",
+  "slow_at": 2048,
+  "slow_time": 0.0246,
+  "candidates": 200
+ },
+ {
+  "id": "R395",
+  "attack": {
+   "prefix": "\u001b_G",
+   "pump": "a",
+   "suffix": "\u001b\\_",
+   "from": "pattern"
+  },
+  "python": "ok",
+  "slow_at": 16384,
+  "slow_time": 0.0,
+  "candidates": 140
+ },
+ {
+  "id": "R396",
+  "attack": {
+   "prefix": "${",
+   "pump": "a",
+   "suffix": "!",
+   "from": "pattern"
+  },
+  "python": "ok",
+  "slow_at": 16384,
+  "slow_time": 0.0,
+  "candidates": 60
+ },
+ {
+  "id": "R397",
+  "attack": {
+   "prefix": "“",
+   "pump": "a",
+   "suffix": "_",
+   "from": "pattern"
+  },
+  "python": "ok",
+  "slow_at": 2048,
+  "slow_time": 0.0423,
+  "candidates": 40
+ },
+ {
+  "id": "R398",
+  "attack": {
+   "prefix": "&",
+   "pump": "a",
+   "suffix": " ",
+   "from": "pattern"
+  },
+  "python": "ok",
+  "slow_at": 16384,
+  "slow_time": 0.0001,
+  "candidates": 100
+ },
+ {
+  "id": "R399",
+  "attack": {
+   "prefix": "$(",
+   "pump": "a",
+   "suffix": "X",
+   "from": "pattern"
+  },
+  "python": "ok",
+  "slow_at": 16384,
+  "slow_time": 0.0,
+  "candidates": 80
+ },
+ {
+  "id": "R400",
+  "attack": {
+   "prefix": "",
+   "pump": "AB",
+   "suffix": "0",
+   "from": "pattern"
+  },
+  "python": "ok",
+  "slow_at": 2048,
+  "slow_time": 0.0685,
+  "candidates": 120
+ },
+ {
+  "id": "R401",
+  "attack": {
+   "prefix": "",
+   "pump": "b",
+   "suffix": "é",
+   "from": "pattern"
+  },
+  "python": "ok",
+  "slow_at": 2048,
+  "slow_time": 0.0337,
+  "candidates": 130
+ },
+ {
+  "id": "R402",
+  "attack": {
+   "prefix": "X-Ignore-",
+   "pump": "a",
+   "suffix": "!",
+   "from": "pattern"
+  },
+  "python": "ok",
+  "slow_at": 16384,
+  "slow_time": 0.0,
+  "candidates": 10
+ },
+ {
+  "id": "R403",
+  "attack": {
+   "prefix": "<",
+   "pump": "ab",
+   "suffix": "é",
+   "from": "pattern"
+  },
+  "python": "ok",
+  "slow_at": 16384,
+  "slow_time": 0.0001,
+  "candidates": 90
+ },
+ {
+  "id": "R404",
+  "attack": {
+   "prefix": "[’",
+   "pump": "a",
+   "suffix": "_",
+   "from": "pattern"
+  },
+  "python": "ok",
+  "slow_at": 16384,
+  "slow_time": 0.0003,
+  "candidates": 40
+ },
+ {
+  "id": "R405",
+  "attack": {
+   "prefix": "",
+   "pump": ",",
+   "suffix": "com!",
+   "from": "pattern"
+  },
+  "python": "ok",
+  "slow_at": 2048,
+  "slow_time": 0.0619,
+  "candidates": 150
+ },
+ {
+  "id": "R406",
+  "attack": {
+   "prefix": "${a.",
+   "pump": "a",
+   "suffix": "0",
+   "from": "pattern"
+  },
+  "python": "ok",
+  "slow_at": 16384,
+  "slow_time": 0.0005,
+  "candidates": 440
+ },
+ {
+  "id": "R407",
+  "attack": {
+   "prefix": "<",
+   "pump": "\n",
+   "suffix": "!",
+   "from": "pattern"
+  },
+  "python": "ok",
+  "slow_at": 32,
+  "slow_time": null,
+  "candidates": 60
+ },
+ {
+  "id": "R408",
+  "attack": {
+   "prefix": "\u001b[",
+   "pump": "01",
+   "suffix": "X",
+   "from": "pattern"
+  },
+  "python": "ok",
+  "slow_at": 16384,
+  "slow_time": 0.0001,
+  "candidates": 100
+ },
+ {
+  "id": "R409",
+  "attack": {
+   "prefix": "\u001b[",
+   "pump": "0",
+   "suffix": "é",
+   "from": "pattern"
+  },
+  "python": "ok",
+  "slow_at": 16384,
+  "slow_time": 0.0002,
+  "candidates": 200
+ },
+ {
+  "id": "R410",
+  "attack": {
+   "prefix": "",
+   "pump": " ",
+   "suffix": "!",
+   "from": "pattern"
+  },
+  "python": "ok",
+  "slow_at": 4096,
+  "slow_time": 0.0691,
+  "candidates": 360
+ },
+ {
+  "id": "R411",
+  "attack": {
+   "prefix": "\\",
+   "pump": "W",
+   "suffix": "!",
+   "from": "pattern"
+  },
+  "python": "ok",
+  "slow_at": 16384,
+  "slow_time": 0.0,
+  "candidates": 50
+ },
+ {
+  "id": "R412",
+  "attack": {
+   "prefix": "![](",
+   "pump": "a",
+   "suffix": "!",
+   "from": "pattern"
+  },
+  "python": "ok",
+  "slow_at": 16384,
+  "slow_time": 0.0001,
+  "candidates": 100
+ },
+ {
+  "id": "R413",
+  "attack": {
+   "prefix": "${",
+   "pump": "ab",
+   "suffix": ",",
+   "from": "pattern"
+  },
+  "python": "ok",
+  "slow_at": 16384,
+  "slow_time": 0.0002,
+  "candidates": 140
+ },
+ {
+  "id": "R414",
+  "attack": {
+   "prefix": "asrc=",
+   "pump": " \t",
+   "suffix": "!",
+   "from": "pattern"
+  },
+  "python": "ok",
+  "slow_at": 1024,
+  "slow_time": 0.0216,
+  "candidates": 120
+ },
+ {
+  "id": "R415",
+  "attack": {
+   "prefix": "<",
+   "pump": "a",
+   "suffix": "a",
+   "from": "pattern"
+  },
+  "python": "ok",
+  "slow_at": 16384,
+  "slow_time": 0.0001,
+  "candidates": 30
+ },
+ {
+  "id": "R416",
+  "attack": {
+   "prefix": "$",
+   "pump": "0",
+   "suffix": "_",
+   "from": "pattern"
+  },
+  "python": "ok",
+  "slow_at": 16384,
+  "slow_time": 0.0001,
+  "candidates": 140
+ },
+ {
+  "id": "R417",
+  "attack": {
+   "prefix": "[http",
+   "pump": "a",
+   "suffix": "0",
+   "from": "pattern"
+  },
+  "python": "ok",
+  "slow_at": 16384,
+  "slow_time": 0.0003,
+  "candidates": 80
+ },
+ {
+  "id": "R418",
+  "attack": {
+   "prefix": "{#",
+   "pump": "a",
+   "suffix": "\t",
+   "from": "pattern"
+  },
+  "python": "ok",
+  "slow_at": 16384,
+  "slow_time": 0.0001,
+  "candidates": 40
+ },
+ {
+  "id": "R419",
+  "attack": {
+   "prefix": "",
+   "pump": "a",
+   "suffix": "!",
+   "from": "pattern"
+  },
+  "python": "ok",
+  "slow_at": 16384,
+  "slow_time": 0.0001,
+  "candidates": 60
+ },
+ {
+  "id": "R420",
+  "attack": {
+   "prefix": "/",
+   "pump": "*",
+   "suffix": "!",
+   "from": "pattern"
+  },
+  "python": "ok",
+  "slow_at": 16384,
+  "slow_time": 0.0002,
+  "candidates": 180
+ },
+ {
+  "id": "R421",
+  "attack": {
+   "prefix": "[",
+   "pump": "a",
+   "suffix": "_",
+   "from": "pattern"
+  },
+  "python": "ok",
+  "slow_at": 16384,
+  "slow_time": 0.0001,
+  "candidates": 20
+ },
+ {
+  "id": "R422",
+  "attack": {
+   "prefix": "#",
+   "pump": "a",
+   "suffix": "X",
+   "from": "pattern"
+  },
+  "python": "ok",
+  "slow_at": 16384,
+  "slow_time": 0.0,
+  "candidates": 20
+ },
+ {
+  "id": "R423",
+  "attack": {
+   "prefix": "",
+   "pump": "a",
+   "suffix": "!",
+   "from": "default"
+  },
+  "python": "ok",
+  "slow_at": 16384,
+  "slow_time": 0.0,
+  "candidates": 1
+ },
+ {
+  "id": "R424",
+  "attack": {
+   "prefix": "",
+   "pump": "a",
+   "suffix": "!",
+   "from": "default"
+  },
+  "python": "ok",
+  "slow_at": 16384,
+  "slow_time": 0.0,
+  "candidates": 1
+ },
+ {
+  "id": "R425",
+  "attack": {
+   "prefix": "",
+   "pump": "ab",
+   "suffix": "!",
+   "from": "pattern"
+  },
+  "python": "ok",
+  "slow_at": 32,
+  "slow_time": 0.0253,
+  "candidates": 60
+ },
+ {
+  "id": "R426",
+  "attack": {
+   "prefix": "",
+   "pump": "a",
+   "suffix": "!",
+   "from": "pattern"
+  },
+  "python": "ok",
+  "slow_at": 16384,
+  "slow_time": 0.0,
+  "candidates": 60
+ },
+ {
+  "id": "R427",
+  "attack": {
+   "prefix": "",
+   "pump": "ab",
+   "suffix": "!",
+   "from": "pattern"
+  },
+  "python": "ok",
+  "slow_at": 64,
+  "slow_time": null,
+  "candidates": 60
+ },
+ {
+  "id": "R428",
+  "attack": {
+   "prefix": "c",
+   "pump": "a",
+   "suffix": ",",
+   "from": "pattern"
+  },
+  "python": "ok",
+  "slow_at": 16384,
+  "slow_time": 0.0,
+  "candidates": 60
+ },
+ {
+  "id": "R429",
+  "attack": {
+   "prefix": "",
+   "pump": "c",
+   "suffix": "_",
+   "from": "pattern"
+  },
+  "python": "ok",
+  "slow_at": 1024,
+  "slow_time": 0.0205,
+  "candidates": 110
+ },
+ {
+  "id": "R430",
+  "attack": {
+   "prefix": "",
+   "pump": "c",
+   "suffix": "0",
+   "from": "pattern"
+  },
+  "python": "ok",
+  "slow_at": 1024,
+  "slow_time": 0.0243,
+  "candidates": 90
+ },
+ {
+  "id": "R431",
+  "attack": {
+   "prefix": "",
+   "pump": "b",
+   "suffix": "!",
+   "from": "pattern"
+  },
+  "python": "ok",
+  "slow_at": 1024,
+  "slow_time": 0.0396,
+  "candidates": 70
+ },
+ {
+  "id": "R432",
+  "attack": {
+   "prefix": "",
+   "pump": "ca",
+   "suffix": "!",
+   "from": "pattern"
+  },
+  "python": "ok",
+  "slow_at": 64,
+  "slow_time": null,
+  "candidates": 70
+ },
+ {
+  "id": "R433",
+  "attack": {
+   "prefix": "",
+   "pump": "c",
+   "suffix": ",",
+   "from": "pattern"
+  },
+  "python": "ok",
+  "slow_at": 16384,
+  "slow_time": 0.0118,
+  "candidates": 50
+ },
+ {
+  "id": "R434",
+  "attack": {
+   "prefix": "",
+   "pump": "ab",
+   "suffix": "!",
+   "from": "pattern"
+  },
+  "python": "ok",
+  "slow_at": 16384,
+  "slow_time": 0.0,
+  "candidates": 40
+ },
+ {
+  "id": "R435",
+  "attack": {
+   "prefix": "",
+   "pump": "b",
+   "suffix": ",",
+   "from": "pattern"
+  },
+  "python": "ok",
+  "slow_at": 1024,
+  "slow_time": 0.033,
+  "candidates": 80
+ },
+ {
+  "id": "R436",
+  "attack": {
+   "prefix": "",
+   "pump": "b",
+   "suffix": "!",
+   "from": "pattern"
+  },
+  "python": "ok",
+  "slow_at": 1024,
+  "slow_time": null,
+  "candidates": 40
+ },
+ {
+  "id": "R437",
+  "attack": {
+   "prefix": "",
+   "pump": "a",
+   "suffix": "!",
+   "from": "default"
+  },
+  "python": "unsupported: missing ), unterminated subpattern at position 10",
+  "candidates": 0
+ },
+ {
+  "id": "R438",
+  "attack": {
+   "prefix": "a@a.",
+   "pump": "aa",
+   "suffix": "!",
+   "from": "pattern"
+  },
+  "python": "ok",
+  "slow_at": 64,
+  "slow_time": null,
+  "candidates": 600
+ },
+ {
+  "id": "R439",
+  "attack": {
+   "prefix": "",
+   "pump": "ab",
+   "suffix": "!",
+   "from": "pattern"
+  },
+  "python": "ok",
+  "slow_at": 32,
+  "slow_time": 0.0259,
+  "candidates": 60
+ },
+ {
+  "id": "R440",
+  "attack": {
+   "prefix": "",
+   "pump": "a",
+   "suffix": "!",
+   "from": "pattern"
+  },
+  "python": "ok",
+  "slow_at": 16384,
+  "slow_time": 0.0,
+  "candidates": 60
+ },
+ {
+  "id": "R441",
+  "attack": {
+   "prefix": "",
+   "pump": "ab",
+   "suffix": "!",
+   "from": "pattern"
+  },
+  "python": "ok",
+  "slow_at": 64,
+  "slow_time": null,
+  "candidates": 60
+ },
+ {
+  "id": "R442",
+  "attack": {
+   "prefix": "",
+   "pump": "b",
+   "suffix": "!",
+   "from": "pattern"
+  },
+  "python": "ok",
+  "slow_at": 1024,
+  "slow_time": 0.0303,
+  "candidates": 90
+ },
+ {
+  "id": "R443",
+  "attack": {
+   "prefix": "",
+   "pump": "c",
+   "suffix": "!",
+   "from": "pattern"
+  },
+  "python": "ok",
+  "slow_at": 1024,
+  "slow_time": 0.0807,
+  "candidates": 120
+ },
+ {
+  "id": "R444",
+  "attack": {
+   "prefix": "",
+   "pump": "b",
+   "suffix": "aa",
+   "from": "pattern"
+  },
+  "python": "ok",
+  "slow_at": 16384,
+  "slow_time": 0.0001,
+  "candidates": 80
+ },
+ {
+  "id": "R445",
+  "attack": {
+   "prefix": "",
+   "pump": "a",
+   "suffix": "_",
+   "from": "pattern"
+  },
+  "python": "ok",
+  "slow_at": 16384,
+  "slow_time": 0.0,
+  "candidates": 10
+ },
+ {
+  "id": "R446",
+  "attack": {
+   "prefix": "",
+   "pump": "a",
+   "suffix": "!",
+   "from": "pattern"
+  },
+  "python": "ok",
+  "slow_at": 16384,
+  "slow_time": 0.0,
+  "candidates": 10
+ },
+ {
+  "id": "R447",
+  "attack": {
+   "prefix": "<project",
+   "pump": " ",
+   "suffix": "!",
+   "from": "pattern"
+  },
+  "python": "ok",
+  "slow_at": 32,
+  "slow_time": null,
+  "candidates": 80
+ },
+ {
+  "id": "R448",
+  "attack": {
+   "prefix": "",
+   "pump": "a",
+   "suffix": "!",
+   "from": "pattern"
+  },
+  "python": "ok",
+  "slow_at": 16384,
+  "slow_time": 0.0,
+  "candidates": 10
+ },
+ {
+  "id": "R449",
+  "attack": {
+   "prefix": "",
+   "pump": "a",
+   "suffix": "!",
+   "from": "pattern"
+  },
+  "python": "ok",
+  "slow_at": 16384,
+  "slow_time": 0.0002,
+  "candidates": 10
+ },
+ {
+  "id": "R450",
+  "attack": {
+   "prefix": "",
+   "pump": "a",
+   "suffix": "!",
+   "from": "pattern"
+  },
+  "python": "ok",
+  "slow_at": 32,
+  "slow_time": null,
+  "candidates": 10
+ },
+ {
+  "id": "R451",
+  "attack": {
+   "prefix": "",
+   "pump": "a",
+   "suffix": "!",
+   "from": "pattern"
+  },
+  "python": "ok",
+  "slow_at": 32,
+  "slow_time": null,
+  "candidates": 20
+ },
+ {
+  "id": "R452",
+  "attack": {
+   "prefix": "",
+   "pump": "a",
+   "suffix": "#",
+   "from": "pattern"
+  },
+  "python": "ok",
+  "slow_at": 16384,
+  "slow_time": 0.003,
+  "candidates": 10
+ },
+ {
+  "id": "R453",
+  "attack": {
+   "prefix": "",
+   "pump": "a",
+   "suffix": "b,",
+   "from": "pattern"
+  },
+  "python": "ok",
+  "slow_at": 16384,
+  "slow_time": 0.0,
+  "candidates": 20
+ },
+ {
+  "id": "R454",
+  "attack": {
+   "prefix": "abc",
+   "pump": "a",
+   "suffix": "a",
+   "from": "pattern"
+  },
+  "python": "ok",
+  "slow_at": 16384,
+  "slow_time": 0.0,
+  "candidates": 30
+ },
+ {
+  "id": "R455",
+  "attack": {
+   "prefix": "charset=",
+   "pump": "\t",
+   "suffix": " ",
+   "from": "pattern"
+  },
+  "python": "ok",
+  "slow_at": 16384,
+  "slow_time": 0.0002,
+  "candidates": 210
+ },
+ {
+  "id": "R456",
+  "attack": {
+   "prefix": "a",
+   "pump": " ",
+   "suffix": "#",
+   "from": "pattern"
+  },
+  "python": "ok",
+  "slow_at": 4096,
+  "slow_time": 0.055,
+  "candidates": 210
+ },
+ {
+  "id": "R457",
+  "attack": {
+   "prefix": "",
+   "pump": "1",
+   "suffix": "_",
+   "from": "pattern"
+  },
+  "python": "ok",
+  "slow_at": 1024,
+  "slow_time": 0.0346,
+  "candidates": 240
+ },
+ {
+  "id": "R458",
+  "attack": {
+   "prefix": "e",
+   "pump": "0",
+   "suffix": "_",
+   "from": "pattern"
+  },
+  "python": "ok",
+  "slow_at": 1024,
+  "slow_time": 0.0328,
+  "candidates": 160
+ },
+ {
+  "id": "R459",
+  "attack": {
+   "prefix": "",
+   "pump": "0",
+   "suffix": "0,",
+   "from": "pattern"
+  },
+  "python": "ok",
+  "slow_at": 512,
+  "slow_time": 0.029,
+  "candidates": 90
+ },
+ {
+  "id": "R460",
+  "attack": {
+   "prefix": "a/a",
+   "pump": ";boundary=\"a\"",
+   "suffix": ",",
+   "from": "pattern"
+  },
+  "python": "ok",
+  "slow_at": 256,
+  "slow_time": 0.468,
+  "candidates": 430
+ },
+ {
+  "id": "R461",
+  "attack": {
+   "prefix": "",
+   "pump": "a",
+   "suffix": "!",
+   "from": "default"
+  },
+  "python": "ok",
+  "slow_at": 16384,
+  "slow_time": 0.0001,
+  "candidates": 1
+ }
+]

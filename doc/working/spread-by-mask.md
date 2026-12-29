@@ -557,7 +557,7 @@ Without BMI2 the masks with many runs take about 5% longer (40 cycles with 8 str
 
 ### Reintegration: bits or bytes
 
-`nfd` and `nfc` put the transformed text back by copying runs of bytes (`--reintegrate=run`, the default, chosen on an Apple M1). On this x86-64 machine (Sapphire Rapids, 2 CPUs) merging the basis bits is quicker. Whole runs in ms, summed over 10 inputs of 11 to 16 MB (`nfd` of text mostly in ASCII, German, French, Vietnamese and Korean, and `nfc` of the first and of the NFD forms of the others; medians of 5, before the block copies above):
+**Done: the default of `--reintegrate` is `bit` on x86-64 and `run` on ARM** (`DefaultReintegrationMode`), for `nfd`, `nfkd`, `nfc` and the normalization forms of `xlit`. `run`, copying runs of bytes, was chosen on an Apple M1. On this x86-64 machine (Sapphire Rapids, 2 CPUs) merging the basis bits is quicker. Whole runs in ms, summed over 10 inputs of 11 to 16 MB (`nfd` of text mostly in ASCII, German, French, Vietnamese and Korean, and `nfc` of the first and of the NFD forms of the others; medians of 5, before the block copies above):
 
 | | `run` | `run`, `--unmodified-filter=byte` | `bit` | `byte-replace` | `byte-spread` |
 |---|---:|---:|---:|---:|---:|
@@ -566,7 +566,18 @@ Without BMI2 the masks with many runs take about 5% longer (40 cycles with 8 str
 | AVX-512, 1 thread | 2,082 | 1,871 | 1,868 | 1,993 | 2,025 |
 | AVX-512, 2 threads | 1,603 | 1,539 | 1,472 | 1,532 | 1,544 |
 
-`RunFilter` and `RunMerge` copy each run with `memcpy`, so their time grows with the number of runs: for French, with a run about every 24 characters, `nfd` takes 125 ms with `run` and 100 with `bit` (AVX-512, 1 thread). For text mostly in ASCII all are the same within noise. To be measured on ARM before the default is changed, there or by CPU.
+`RunFilter` and `RunMerge` copy each run with `memcpy`, so their time grows with the number of runs: for French, with a run about every 24 characters, `nfd` takes 125 ms with `run` and 100 with `bit` (AVX-512, 1 thread). For text mostly in ASCII all are the same within noise.
+
+With the block copies, before the default was changed: whole runs in ms (medians of 6) of `nfd` and `nfkd` of the five texts, `nfc` of their NFD forms, and `xlit Any-NFC` and `Any-NFD` of three of them, 21 cases in all:
+
+| | `run` | `bit` | Largest gain | Largest loss |
+|---|---:|---:|---|---|
+| AVX2, 1 thread | 4,356 | 4,059 | 61 (`xlit Any-NFC`, Korean, 409 → 348) | 26 (`nfkd`, Korean, 223 → 249) |
+| AVX2, 2 threads | 3,237 | 3,053 | 54 (`nfc`, Vietnamese, 381 → 327) | 6 (`nfkd`, Korean, 188 → 194) |
+| AVX-512, 1 thread | 3,522 | 3,251 | 40 (`nfkd`, Vietnamese, 194 → 154) | 13 (`nfkd`, Korean, 183 → 196) |
+| AVX-512, 2 threads | 2,814 | 2,644 | 24 (`nfc`, French, 211 → 187) | 8 (`nfc`, Korean, 291 → 299) |
+
+`bit` has not been measured on ARM since the merges were rewritten; `run` stays there until it is.
 
 ### In-place merges
 
@@ -596,7 +607,7 @@ The first limits follow from the break-even points, in transitions per 512 posit
 |---:|---:|---:|---:|---|
 | 1 | 14 | 17 | 19 | Not measured; start from SSE2 |
 
-- **No fixed choice is right.** `-reintegrate` defaults to `run`, and no value of it selects `ElemMergeKernel` (`bit` merges basis streams). For short runs with VBMI2 that is up to 30 times slower than packing. The nfd, nfc and xlit masks may have much longer runs than these, so the gain on real text is still to be measured.
+- **No fixed choice is right.** `-reintegrate=run` always copies runs, and no value of it selects `ElemMergeKernel` (`bit` merges basis streams). For short runs with VBMI2 that is up to 30 times slower than packing. The nfd, nfc and xlit masks may have much longer runs than these, so the gain on real text is still to be measured.
 - **`ElemMerge` can get cheaper.** It does the full work for all-ones and all-zeros packs. Copying those should bring long runs close to `RunMerge`, and may remove the need for run copying on VBMI2.
 
 The integrated byte kernel sums T over 512 positions (one block, or a stride of 2 or 4 smaller ones). At or below the architecture's limit it copies runs; above, it expands packs. Two changes from `RunCopyKernel`:

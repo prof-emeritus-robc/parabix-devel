@@ -31,12 +31,12 @@ static cl::opt<FocusFilterMode> FocusFilterOption("focus-filter", cl::init(Focus
                clEnumValN(FocusFilterMode::Run, "run", "RunFilter of the source bytes (default)")),
     cl::cat(FocusOptionCategory));
 
-static cl::opt<ReintegrationMode> ReintegrationOption("reintegrate", cl::init(ReintegrationMode::Run),
+static cl::opt<ReintegrationMode> ReintegrationOption("reintegrate", cl::init(DefaultReintegrationMode),
     cl::desc("Merging of transformed and unmodified data:"),
-    cl::values(clEnumValN(ReintegrationMode::Bit, "bit", "MergeByMask of basis bit streams"),
+    cl::values(clEnumValN(ReintegrationMode::Bit, "bit", "MergeByMask of basis bit streams (default on x86-64)"),
                clEnumValN(ReintegrationMode::ByteSpread, "byte-spread", "spread and OR of bytes"),
                clEnumValN(ReintegrationMode::ByteReplace, "byte-replace", "spread and ByteReplaceByMask of bytes"),
-               clEnumValN(ReintegrationMode::Run, "run", "RunMerge of bytes (default)")),
+               clEnumValN(ReintegrationMode::Run, "run", "RunMerge of bytes (default on ARM)")),
     cl::cat(FocusOptionCategory));
 
 static cl::opt<UnmodifiedFilterMode> UnmodifiedFilterOption("unmodified-filter", cl::init(UnmodifiedFilterMode::Run),

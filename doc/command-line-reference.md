@@ -1847,10 +1847,10 @@ Implementations of the filter and reintegration stages of focused transforms.
   --NoFocus                      - Process the entire text without filtering to narrow the focus of
                                    work
   --reintegrate=<value>          - Merging of transformed and unmodified data:
-    =bit                         -   MergeByMask of basis bit streams
+    =bit                         -   MergeByMask of basis bit streams (default on x86-64)
     =byte-spread                 -   spread and OR of bytes
     =byte-replace                -   spread and ByteReplaceByMask of bytes
-    =run                         -   RunMerge of bytes (default)
+    =run                         -   RunMerge of bytes (default on ARM)
   --unmodified-filter=<value>    - Extraction of unmodified bytes for byte reintegration:
     =byte                        -   FilterByMask
     =run                         -   RunFilter (default)

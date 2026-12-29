@@ -52,6 +52,14 @@ enum class ReintegrationMode {
     Run             // RunMerge of unmodified and transformed bytes
 };
 
+// The quicker reintegration of most text differs by architecture: merging the basis
+// bits on x86-64, copying runs of bytes on ARM (doc/working/spread-by-mask.md).
+#ifdef PARABIX_ARM_TARGET
+constexpr ReintegrationMode DefaultReintegrationMode = ReintegrationMode::Run;
+#else
+constexpr ReintegrationMode DefaultReintegrationMode = ReintegrationMode::Bit;
+#endif
+
 // The stages after which a phase boundary (PipelineBuilder::InsertPhaseBoundary)
 // may be placed, so that the stages that follow form a separate layer.
 enum class FocusStage {
@@ -69,7 +77,7 @@ enum class UnmodifiedFilterMode {
 struct FocusOptions {
     bool Focus = true;
     FocusFilterMode FocusFilter = FocusFilterMode::Run;
-    ReintegrationMode Reintegration = ReintegrationMode::Run;
+    ReintegrationMode Reintegration = DefaultReintegrationMode;
     UnmodifiedFilterMode UnmodifiedFilter = UnmodifiedFilterMode::Run;
     unsigned FillRunGaps = 0;
     std::vector<FocusStage> Layers;     // phase boundaries after these stages

@@ -577,7 +577,14 @@ With the block copies, before the default was changed: whole runs in ms (medians
 | AVX-512, 1 thread | 3,522 | 3,251 | 40 (`nfkd`, Vietnamese, 194 → 154) | 13 (`nfkd`, Korean, 183 → 196) |
 | AVX-512, 2 threads | 2,814 | 2,644 | 24 (`nfc`, French, 211 → 187) | 8 (`nfc`, Korean, 291 → 299) |
 
-`bit` has not been measured on ARM since the merges were rewritten; `run` stays there until it is.
+On an Apple-silicon MacBook Pro the two are equal within a few ms, so `run` stays the default on ARM. Whole runs of `nfd` in ms, default threads, medians of the runs with a warm object cache:
+
+| | `run` | `bit` |
+|---|---:|---:|
+| Korean (`nat-ko.txt`) | 158.5 (4 runs, 157–161) | 161 (3 runs, 160–164) |
+| French (`nat-fr.txt`) | 97.5 (6 runs, 73–119) | 98 (3 runs, 97–103) |
+
+User time is 0.38 s and 0.40 s for Korean, and 0.14 s with both for French.
 
 ### In-place merges
 

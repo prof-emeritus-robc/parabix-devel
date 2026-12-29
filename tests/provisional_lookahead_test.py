@@ -18,6 +18,9 @@ import subprocess
 import sys
 import tempfile
 
+sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "QA"))
+import testcase
+
 LOOKAHEAD_CHAINS = ["3", "1,5,7", "2,20,9", "31,32", "60,60,60", "200,100"]
 SEGMENT_SIZES = [None, "1", "2", "3"]
 INVERT = [False, True]
@@ -37,11 +40,12 @@ QUICK_LENGTHS = [0, 257, 10253]
 # A state free provisional stride kernel (Lookahead and Xor only) alone in its partition, which
 # the 200 lookahead of the next kernel gives it. A kernel that runs segments concurrently would
 # have the provisional stride of one segment overwrite the output of the next, written by another
-# thread; the race shows only with several threads and many segments, so the case is repeated.
+# thread.  That race shows only with several processors, threads and segments (never, in hundreds
+# of runs, on a machine with 2 processors), so the check is that the pipeline does not take the
+# kernel to be state free.  The extended tier also repeats the case, with 8 threads.
 STATEFREE_CHAIN = "3,200"
 STATEFREE_LENGTH = 100003
-STATEFREE_THREADS = "8"
-STATEFREE_REPEATS = 12
+STATEFREE_THREADS, STATEFREE_REPEATS = ("8", 12) if testcase.tier() == "all" else ("4", 1)
 
 
 def reference(data, chain, invert, statefree=False):
@@ -98,6 +102,14 @@ def run(exe, path, chain, seg, invert, provisional, shared, statefree=False, thr
     return proc.returncode, proc.stdout, proc.stderr.decode(errors="replace"), " ".join(cmd)
 
 
+def state_free_kernels(exe, path, provisional):
+    """Of the kernels of the state free chain, whether each is state free in the pipeline's graph."""
+    cmd = [exe, path, "-la=" + STATEFREE_CHAIN, "-statefree", "-segment-size=1", "-PrintPipelineGraph",
+           "-ProvisionalLookAheadStride=" + ("true" if provisional else "false")]
+    graph = subprocess.run(cmd, stdout=subprocess.PIPE, stderr=subprocess.PIPE, timeout=60).stderr.decode(errors="replace")
+    return ["<StateFree>" in line for line in graph.splitlines() if "] LookAheadMix" in line]
+
+
 def main():
     if len(sys.argv) < 2:
         print(__doc__)
@@ -147,6 +159,12 @@ def main():
         data = bytes(rng.getrandbits(8) for _ in range(STATEFREE_LENGTH))
         with open(path, "wb") as f:
             f.write(data)
+        # (Without provisional strides they are state free: the graph does say so.)
+        cases += 1
+        marked = state_free_kernels(exe, path, True), state_free_kernels(exe, path, False)
+        if marked != ([False, False], [True, True]):
+            failures += 1
+            print("FAIL: kernels state free with provisional strides: %s, without: %s" % marked)
         expected = reference(data, STATEFREE_CHAIN, False, statefree=True)
         cases += 1
         for _ in range(STATEFREE_REPEATS):

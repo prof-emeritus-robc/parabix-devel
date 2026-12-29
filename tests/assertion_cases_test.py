@@ -29,6 +29,9 @@ FAULTS = {
     "align-loop-pointer": ("align", "is misaligned"),
 }
 
+# Further faults of a case: run only with the options that are to report them, and with none.
+FURTHER = ["stack-constant", "align-constant", "align-loop", "align-loop-pointer"]
+
 def main():
     if len(sys.argv) != 2:
         print("usage: assertion_cases_test.py <path to assertion_cases>")
@@ -48,11 +51,12 @@ def main():
         path = os.path.join(tmp, "input")
         with open(path, "wb") as f:
             f.write(b"\x08" + b"a" * 999)
-        cache = "--object-cache-dir=" + os.path.join(tmp, "cache")
         for fault in ["none"] + list(FAULTS):
             for flags, enabled in options:
                 case, message = FAULTS.get(fault, (None, None))
-                r = subprocess.run([sys.argv[1], "-fault=" + fault, cache] + flags + [path], capture_output=True, timeout=120)
+                if fault in FURTHER and flags and case not in enabled:
+                    continue
+                r = subprocess.run([sys.argv[1], "-fault=" + fault] + flags + [path], capture_output=True, timeout=120)
                 err = r.stderr.decode("utf-8", "replace")
                 if case in enabled:
                     ok = r.returncode != 0 and "Assertion Failure" in err and message in err

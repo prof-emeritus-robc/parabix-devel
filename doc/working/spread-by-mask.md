@@ -656,7 +656,10 @@ With [`PMULL`](#the-move-masks-on-neon) and the limits set for it, on the same M
 | Korean | 109 (5; 109–130) | 110 (5; 110–126) |
 | French | 74 (6; 60–89) | 66 (6; 56–73) |
 
-Both forms are quicker than before by about a third with Korean. (Other changes may have a part in that: the earlier build was not of the same source.) Between the two there is still no clear difference: the French runs vary by more than the medians differ, and those of each form were made one after the other. `run` stays the default on ARM.
+French again, 14 runs of each in turn: `bit` 55 (55–57), `run` 57 (56–57), and `run` without `PMULL` (`-cpu-features=-aes`) 58 (57–61). So:
+
+- **`bit` is quicker by 2 ms with French,** in 13 of the 14 rounds. With Korean, not measured in turn, `run` was quicker by 1. That is too little either way to change the default: `run` stays on ARM.
+- **`PMULL` saves about 1 ms with French,** most of which is copied in whole blocks. The rest of the difference from the first table is not its work: the earlier build was of another branch, and the state of the machine may have differed. With Korean its part is not measured.
 
 ### In-place merges
 

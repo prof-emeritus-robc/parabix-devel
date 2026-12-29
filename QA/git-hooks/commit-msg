@@ -1,0 +1,11 @@
+#!/bin/sh
+#  Part of the Parabix Project, under the Open Software License 3.0.
+#  SPDX-License-Identifier: OSL-3.0
+#
+#  Checks a commit (QA/check_commit.py).  Claude Code uses it for its own commits
+#  (.claude/hooks/commit-check.sh).  To use it for yours:
+#      git config core.hooksPath QA/git-hooks
+top=$(git rev-parse --show-toplevel) || exit 0
+# (in a session, git may also commit to other repositories, as those of tests)
+[ -f "$top/QA/check_commit.py" ] || exit 0
+exec python3 "$top/QA/check_commit.py" "$1"

@@ -155,7 +155,7 @@ The plan and all tables of results are in the history of the repository: `git sh
 | `parallel` | `0`, `1` |
 | `elements` | `table`, `compress` (`ElemFilterKernel`), `packs` (`ByteFilterByMaskKernel`) |
 
-- **Tests:** `tests/filter_spread_merge_test.py` compares every setting with a reference in Python, over masks of many kinds, block sizes, CPU features and segment sizes. Run it after any change to these kernels.
+- **Tests:** `tests/filter_spread_merge_test.py` compares filters, spreads, merges and insertions with a reference in Python. Its 133 runs are a 2-way cover, and a few more: every pair of settings of two different factors (filter mode, spread mode, mode of whole elements, CPU features and block size, mask, number of streams, segments and threads, and more) is in one of them. A new setting is a line in the lists of the script, which fails if a pair is not covered. Run it after any change to these kernels.
 - **Measurements:** `QA/filter_by_mask_perf.py` writes the same tables on every platform. `--masks tools` takes masks like those of the tools, and `--widths 8,16,32,64` times elements.
 
 ## 6. Open

@@ -56,7 +56,7 @@ static cl::opt<bool, true> OptUsePipelinedColourization("UseNestedColourizationP
 
 bool ColourizeByTemplate;
 static cl::opt<bool, true> ColourizeByTemplateOption("ColourizeByTemplate", cl::location(ColourizeByTemplate),
-                                                     cl::desc("Insert colour escapes by merging a repeating template (as csv2json)."), cl::init(false), cl::cat(codegen::RE_EngineOptions));
+                                                     cl::desc("Insert colour escapes by merging a repeating template, as csv2json does (default: true)."), cl::init(true), cl::cat(codegen::RE_EngineOptions));
 
 bool UsePhaseForColourization;
 static cl::opt<bool, true> UsePhaseForColourizationOption("UsePhaseForColourization", cl::location(UsePhaseForColourization),

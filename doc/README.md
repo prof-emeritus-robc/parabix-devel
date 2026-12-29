@@ -30,6 +30,7 @@ comments cite their sections (`doc/xlit.md §5.2`).
 | [xlit.md](xlit.md) | How xlit turns a CLDR transform into a pipeline |
 | [xlit-revisits.md](xlit-revisits.md) | xlit's revisit rules (`X → A \| B`) |
 | [filter-by-mask.md](filter-by-mask.md) | FilterByMask: filtering streams by a mask, its modes and how they are chosen |
+| [spread-by-mask.md](spread-by-mask.md) | SpreadByMask and MergeByMask: spreading and merging streams by a mask, their modes and how they are chosen |
 | [command-line-options.md](command-line-options.md) | How the tools' options are defined, organized and shown |
 | [coverage.md](coverage.md) | Measuring what each test case covers, in the C++ sources and in the generated code |
 | [research_tools.md](research_tools.md) | The research tools in `research/tools` |

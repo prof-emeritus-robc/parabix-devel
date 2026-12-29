@@ -385,6 +385,9 @@ USAGE: ldml_trules [options] <file ...>
                                      possible
   --mutually-exclusive             - Print the rules in terms of the mutually exclusive character
                                      classes of each group
+  --name-fallback=<string>         - How the name of an invoked transform that is not known as
+                                     written falls back: spec (UTS #35 Inheritance, the default),
+                                     icu (ICU 79.1's order) or off
   --quiet                          - Report less: counts and totals, not each rule
   --xml                            - Each file is an LDML transform file: take the rules of its
                                      <tRule> elements
@@ -899,11 +902,17 @@ USAGE: xlit [options] <transform name> <input file>
 These options choose the transform and how it is applied.
 
 ```text
+  --explain-name=<string>   - Print how the transform name is resolved (each fallback candidate
+                              tried, and the match) and exit
   --lines                   - Transform each line of the input as a text of its own (as the cases of
                               the CLDR test data), in one run over the whole input, each line a
                               region of a mask (region scope: see --plan --lines); the steps ICU
                               applies, line by line
   --list-transforms         - List the known transform names and exit
+  --name-fallback=<string>  - How a transform name that is not known as written falls back, on the
+                              command line and in :: references: spec (UTS #35 Inheritance:
+                              ru_RU-Latn finds Cyrl-Latn, the default), icu (ICU 79.1's order, as
+                              uconv), or off
   --plan                    - Report how the transform would be implemented and exit (with
                               --apply-shape-groups, the plan chosen for each segment)
   --rules-file=<string>     - File of LDML transform rules (plain tRule text) to parse and compile,
@@ -1663,8 +1672,8 @@ These options choose among strategies for compiling regular expressions (doc/re-
     =auto                              -   in place, by rotation, else by sorting each match (default)
     =sort                              -   by sorting each match, wherever that applies
     =rearrange                         -   by rearranging the captures of each match as the regions of a record, wherever that applies
-  --ColourizeByTemplate                - Insert colour escapes by merging a repeating template (as
-                                         csv2json).
+  --ColourizeByTemplate                - Insert colour escapes by merging a repeating template, as
+                                         csv2json does (default: true).
   --enable-byte-mode                   - Process regular expressions in byte mode
   --enable-property-kernels            - Enable Unicode property kernels.
   --enable-simple-RE-kernels           - Enable individual CC kernels for simple REs.
@@ -1773,6 +1782,12 @@ These options choose among implementations of the stream utility kernels.
                                          recheck=<windows>, shift-parts=<positions>,
                                          window=<positions>, join=vector|words, parallel=0|1. Bytes
                                          and wider elements: elements=packs|compress|table
+  --insertion-mask-dense-min=<uint>    - InsertionSpreadMask: the least number of insertions in a
+                                         64-bit word for which it is taken 8 positions at a time, if
+                                         none is of more than 7 (default: 6)
+  --insertion-mask-wide-min=<uint>     - InsertionSpreadMask: the least number of insertions in a
+                                         64-bit word for which it is taken 4 positions at a time, if
+                                         some are of 8 to 15 (default: 12)
   --masked-block-skip                  - Compute the streams of the kernels with a mask (class and
                                          property kernels) within an If on the mask, skipping the
                                          blocks without mask bits (default on)
@@ -1796,7 +1811,8 @@ These options choose among implementations of the stream utility kernels.
                                          not pdep, in the blocks where no 64-bit field of the mask
                                          has more than 2 runs of 1s (0: never, 2: always; default:
                                          -1, as chosen for the CPU and the number of streams)
-  --spread-mode=<value>                - SpreadByMask of bit streams (default: auto)
+  --spread-mode=<value>                - SpreadByMask and MergeByMask of bit streams, the latter by
+                                         vectors with separate (default: auto)
     =auto                              -   one kernel, by words or by vectors as chosen for the CPU and the number of streams
     =separate                          -   two kernels: expansion to the fields, and deposit
     =vector                            -   one kernel: expansion of a block, and deposit
@@ -1840,10 +1856,10 @@ Implementations of the filter and reintegration stages of focused transforms.
   --NoFocus                      - Process the entire text without filtering to narrow the focus of
                                    work
   --reintegrate=<value>          - Merging of transformed and unmodified data:
-    =bit                         -   MergeByMask of basis bit streams
+    =bit                         -   MergeByMask of basis bit streams (default on x86-64)
     =byte-spread                 -   spread and OR of bytes
     =byte-replace                -   spread and ByteReplaceByMask of bytes
-    =run                         -   RunMerge of bytes (default)
+    =run                         -   RunMerge of bytes (default on ARM)
   --unmodified-filter=<value>    - Extraction of unmodified bytes for byte reintegration:
     =byte                        -   FilterByMask
     =run                         -   RunFilter (default)

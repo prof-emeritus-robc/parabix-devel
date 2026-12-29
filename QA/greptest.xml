@@ -1778,7 +1778,10 @@ a b
 
 <!-- \N{name}: names, name aliases and algorithmic names, under loose
      matching (UAX44-LM2); U+1180 O-E and U+116C OE are told apart by the
-     hyphen.  The name properties match loosely too. -->
+     hyphen, and U+0F60 TIBETAN LETTER -A from U+0F68 TIBETAN LETTER A by the
+     hyphen after a space, which is not medial.  The name properties match
+     loosely too.  Code point labels and the errors of \N{...}: the examples
+     of doc/pxre.md §6.3 (QA/regex_doc_examples.py). -->
 <datafile id="character_names">Ƣ
 ﻿
 一
@@ -1790,6 +1793,7 @@ a b
 﨎
 	
 A
+འ
 </datafile>
 <grepcase regexp="\N{LATIN CAPITAL LETTER GHA}" datafile="character_names" greplines="1"/>
 <grepcase regexp="\N{latin capital letter oi}" datafile="character_names" greplines="1"/>
@@ -1802,7 +1806,7 @@ A
 <grepcase regexp="\N{TIBETAN MARK BKA- SHOG YIG MGO}" datafile="character_names" greplines="8"/>
 <grepcase regexp="\N{CJK COMPATIBILITY IDEOGRAPH-FA0E}" datafile="character_names" greplines="9"/>
 <grepcase regexp="\N{TAB}" datafile="character_names" greplines="10"/>
-<grepcase regexp="\N{.*GHA}" datafile="character_names" greplines="1"/>
+<grepcase regexp="\N{TIBETAN LETTER -A}" datafile="character_names" greplines="12"/>
 <grepcase regexp="[\N{LATIN CAPITAL LETTER A}-\N{LATIN CAPITAL LETTER C}]" datafile="character_names" greplines="11"/>
 <grepcase regexp="\p{name=latin capital letter oi}" datafile="character_names" greplines="1"/>
 <grepcase regexp="\p{Name_Alias=byte order mark}" datafile="character_names" greplines="2"/>

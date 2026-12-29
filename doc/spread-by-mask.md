@@ -1,0 +1,164 @@
+# SpreadByMask and MergeByMask
+
+How streams are spread and merged by a mask: the interface, the ways in which the kernels do it, how one is chosen, and what they were measured to take. The code is in `include/kernel/streamutils/spreadbymask.h` and `lib/kernel/streamutils/spreadbymask.cpp`. [FilterByMask](filter-by-mask.md) is the opposite operation. What is still to be done, and all tables of measurements, are in the [working plan](working/spread-by-mask.md).
+
+Spreading puts the next item of a stream at each position where the mask has a 1. A merge also puts something at the 0s: a constant, a stream that is there already, or the next item of a second stream.
+
+## 1. The interface
+
+```cpp
+// outputs[i] is inputs[i] spread, with 0s where the mask is 0
+void SpreadByMask(PipelineBuilder & P, StreamSet * mask,
+                  const std::vector<StreamSet *> & inputs,
+                  const std::vector<StreamSet *> & outputs,
+                  const SpreadByMaskOptions & options = {});
+
+// the next item of a at each 1, and of b at each 0
+void MergeByMask(PipelineBuilder & P, StreamSet * mask, StreamSet * a, StreamSet * b, StreamSet * merged);
+
+// the general form: several outputs, each with its own choice for the 0s
+void MergeByMask(PipelineBuilder & P, StreamSet * mask, const std::vector<MaskedItem> & items,
+                 const SpreadByMaskOptions & options = {});
+```
+
+A `MaskedItem` is the source for the 1s (a stream set, or a selection of streams), the output, and one of these for the 0s:
+
+| `Unmarked` | At the 0s |
+| --- | --- |
+| `Fill(value)` | A constant: 0 by default. For bit streams, bit *i* of the value is for stream *i* |
+| `InPlace(base)` | The item of `base` at the same position. The output replaces `base` |
+| `Compacted(items)` | The next item of `items` |
+
+- **Give all streams under one mask in one call.** The bit streams that are spread (`Fill` and `InPlace`) then go through one kernel, which looks at the mask once. A set whose source depends on the output of another needs a later call. Each `Compacted` item has a merge kernel of its own.
+- **`zeroExtend`** (bit streams only, and not with `Compacted`) is needed wherever the mask can have more 1s than the source has items. Without it the output ends with the source.
+- **`InPlace` has limits**, from an open defect of the pipeline: [known-bugs.md](known-bugs.md).
+- `ExpandFilter` is a spread with 1s at the 0s of the mask. `SpreadByMask` of one stream set, with a stream offset, is a wrapper for a single item.
+- **The masks** for inserting text come from `InsertionSpreadMask` (a number of 0s before or after each position, given as a bixnum) and `UnitInsertionSpreadMask` (one 0 or none).
+- `RunMerge` (`run_replace.h`) merges one stream of bytes by copying whole runs.
+
+Sources have the rate `PopcountOf(mask)`.
+
+## 2. Bit streams
+
+`BitSpreadKernel` spreads and `StreamMergeKernel` merges. Both choose for each block of the mask, by the first test that holds:
+
+| Mode | Chosen when | Work for each stream |
+| --- | --- | --- |
+| Empty | A spread, and the block is all 0s | Store 0s |
+| Copy | The block is all 1s (or, in a merge, all 0s), and the source is aligned | Load and store |
+| Realign | The same, not aligned | One shift of the block |
+| Runs | A spread by vectors, with at most 2 runs of 1s in each 64-bit field, where the CPU and the number of streams make it worthwhile | Expansion, then 2 shifts |
+| General | Otherwise | Deposit the bits, by words or by vectors |
+
+**The general mode** has two forms, chosen when the kernel is generated:
+
+- **By words:** each 64-bit word of the mask fetches its bits from the source, and one `PDEP` puts them in place.
+- **By vectors:** the bits for each 64-bit field are first moved to that field (*expansion*), and then deposited in all fields together (`simd_pdep`).
+
+### Defaults
+
+Set by the builder of each instruction set (`preferSpreadByWords`, `preferSpreadByRuns`):
+
+| | General mode | Runs |
+| --- | --- | --- |
+| AVX2 with BMI2 | words | no |
+| AVX2 without BMI2, SSE2 | vectors | from 4 streams (spreads) |
+| AVX-512 | vectors | no |
+| NEON with `PMULL` | vectors | from 9 streams (spreads) |
+| NEON without `PMULL` | vectors | from 2 streams (spreads) |
+
+SVE has no settings of its own. A field width other than 64 is spread by two kernels, `StreamExpandKernel` and `FieldDepositKernel`, without these modes.
+
+### The deposit without PDEP
+
+`simd_pdep` of several streams first computes 6 *move masks* from the mask, each from the one before, mostly by prefix XORs. The deposit starts with the last one, so that all of the chain delays it. On ARM `PMULL` does a prefix XOR in one instruction rather than 12. It is used where the CPU has it: `Feature::AES`, which LLVM calls `aes`. Every Mac with an Apple CPU has it; `-cpu-features=-aes` turns it off.
+
+## 3. Bytes and wider elements
+
+| Kernel | Used for |
+| --- | --- |
+| `ElemSpreadKernel` | Spreading one stream |
+| `ByteSpreadByMaskKernel` | Spreading several streams, or one of several |
+| `ElemMergeKernel` | Merging one stream |
+
+Several streams are merged by two spreads and an OR. These kernels do not choose by the mask. `ElemMergeKernel` takes about the same time for every mask and `RunMerge` a time for each run, so neither is best for all: the choice is stage 5 of the plan.
+
+## 4. The mask of insertions
+
+`InsertionSpreadMaskKernel` takes each 64-bit word of positions in the way that suits its numbers:
+
+- **None to insert:** 64 1s.
+- **Many insertions:** 8 positions at a time where there are 6 or more and none is of more than 7, and 4 at a time where there are 12 or more and none is of more than 15.
+- **Otherwise:** the output is filled with 1s, and the 0s of each insertion are cleared. Without BMI2 this is the only way.
+
+## 5. How the defaults were chosen
+
+- **By time, not by percentages.** Forms were compared by the cycles that they take in all: 5% of a slow mask can be more than 15% of a fast one.
+- **For the masks that the tools have.** Spreading from an index of characters to UTF-8, decompositions and templates take the general mode in nearly every block. Strings replaced by longer ones and the reintegration of transformed text mostly have whole blocks of 0s or 1s and long runs, and there the other modes save most.
+- **On** a virtual machine on Sapphire Rapids (AVX-512, and AVX2 with AVX-512 turned off) and an Apple M1.
+
+x86 figures are cycles for 512 positions; M1 figures are ticks of its 24 MHz timer, so that the two cannot be compared with each other.
+
+**Spreads** of 8 streams, by two kernels as before and now:
+
+| Mask | AVX2 | AVX-512 | AVX2 without BMI2 | M1 |
+| --- | --- | --- | --- | --- |
+| UTF-8, Greek | 231 → 144 | 104 → 118 | 391 → 420 | 3.24 → 3.27 |
+| Longer strings, 1 in 400 | 231 → 129 | 103 → 82 | 309 → 223 | 2.14 → 1.55 |
+| Reintegration, words 1 in 500 | 247 → 120 | 111 → 77 | 397 → 146 | 3.24 → 0.92 |
+| Reintegration, lines 1 in 100 | 241 → 36 | 99 → 22 | 413 → 53 | 3.24 → 0.27 |
+
+Two series of the same x86 kernels typically differ by 3%, but by up to 32%.
+
+**Merges,** all masks of `QA/spread_by_mask_perf.py` added up, before and now (18 masks on AVX2, 22 on the others):
+
+| Streams | AVX2 | AVX-512 | AVX2 without BMI2 | M1 |
+| --- | --- | --- | --- | --- |
+| 1 | 3,186 → 1,789 | 1,325 → 1,195 | 4,999 → 3,746 | 48.5 → 34.7 |
+| 8 | 10,601 → 6,308 | 3,951 → 3,209 | 15,909 → 12,309 | 191.2 → 88.3 |
+| 21 | 23,907 → 14,318 | 9,034 → 6,783 | 28,261 → 22,394 | 370.4 → 200.6 |
+
+On the M1 a part of that is the kernel and a part `PMULL`: with 8 streams 191.2 → 152.1 → 88.3.
+
+**The limit for runs on the M1:** 22 masks added up, with `PMULL`.
+
+| Streams | Without runs | With runs |
+| --- | --- | --- |
+| 2 | 21.85 | 24.78 |
+| 4 | 30.66 | 33.39 |
+| 8 | 49.48 | 49.86 |
+| 16 | 87.82 | 82.55 |
+| 21 | 104.77 | 100.91 |
+
+**Whole tools** gain less, as spreads and merges are a small part of their time. On AVX2 with 1 thread, 21 cases of `icgrep`, `csv2json`, `nfd` and others took 4,638 ms rather than 4,668 with the merges by words, and 12 cases 2,527 rather than 2,657 with the new mask of insertions. How the normalizers put text back (`--reintegrate`: `bit` on x86-64, `run` on ARM) is in [normalization.md](normalization.md), and what it takes in the [plan](working/spread-by-mask.md#reintegration-bits-or-bytes).
+
+### Tried and not kept
+
+- **Copying whole runs of bits**, each by its own shift: slower in all with PDEP, also on the masks that it is for, and 5% faster at most without.
+- **Words on AVX-512:** as fast as vectors with 1 stream, slower with more.
+- **Working on the two sources of a merge side by side** on NEON: no difference in LLVM's model of the M1.
+- **`-RecursiveSpreadMaskCalculation`**, several kernels for the mask of insertions: slower in every case. It is still there as an option.
+
+## 6. Settings, tests and measurements
+
+These options never change the output. They are for tests and measurements.
+
+| Option | Values |
+| --- | --- |
+| `-spread-mode` | `auto`; `words`, `vector`: the form of the general mode; `separate`: two kernels |
+| `-spread-block-modes` | `0`: spreads do not test for whole blocks |
+| `-spread-max-runs` | `0`: never by runs; `2`: always; `-1`: as chosen |
+| `-insertion-mask-dense-min`, `-insertion-mask-wide-min` | The least numbers of insertions in a word for 8 and 4 positions at a time |
+| `-separated-merge-by-mask` | Merge by two spreads and an OR |
+
+With `-spread-mode=vector` and `separate`, a merge is by the earlier kernel, without the copies of blocks.
+
+- **Tests:** `tests/filter_spread_merge_test.py` compares spreads, merges and insertions with a reference in Python, over a 2-way cover of the settings ([filter-by-mask.md §5](filter-by-mask.md#5-settings-tests-and-measurements)). A new mode is a value in its lists. Run it after any change to these kernels, on ARM too if it concerns NEON. `tests/bin/test_bit_movement` and `test_zero_extended_popcount` cover sets of wide elements, offsets and `zeroExtend`.
+- **Measurements:** `QA/spread_by_mask_perf.py` writes the tables, for spreads or with `--operation merge`, and stops if two forms differ in their output.
+
+## 7. Open
+
+- SVE, and 128-bit blocks on x86, are not measured. Nor are CPUs with a slow `PDEP` (AMD before Zen 3), where words should be avoided.
+- On NEON nothing between 8 and 16 streams is measured, and only an M1 was used.
+- Without BMI2, the general mode is about 7% slower than the two kernels before, and up to 18% on one mask.
+- The defects of `InPlace`, `ByteReplaceByMask` and `--asserts=streams` are in [known-bugs.md](known-bugs.md).

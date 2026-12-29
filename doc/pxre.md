@@ -742,22 +742,29 @@ Line_Break or Sentence_Break value changes (§7.3), not break opportunities.
 
 ### 6.3 Names and expressions as property values
 
-**`\N{name}`** is the character with that name or name alias. Algorithmic
-names are included (`CJK UNIFIED IDEOGRAPH-4E00`, `HANGUL SYLLABLE GA`, and the
-Tangut, Khitan, Nüshu and Egyptian hieroglyph forms). Names are compared under
-the loose matching of UAX #44 (UAX44-LM2): case, spaces, underscores and medial
-hyphens are ignored, so `\N{zero_width no-break space}` is U+FEFF. The one
-exception of the rule is kept: `HANGUL JUNGSEONG O-E` (U+1180) and `HANGUL
-JUNGSEONG OE` (U+116C) are different characters. A name that does not exist
-is an error. `\p{name=…}` and `\p{Name_Alias=…}` compare their values in the
-same way. Named sequences and code point labels (`<control-0009>`) are not
-accepted.
+**`\N{name}`** is the one character with that name or name alias (UTS #18
+RL2.5 and §2.5.1). Algorithmic names are included (`CJK UNIFIED
+IDEOGRAPH-4E00`, `HANGUL SYLLABLE GA`, and the Tangut, Khitan, Nüshu and
+Egyptian hieroglyph forms). Names are compared under the loose matching of UAX
+#44 (UAX44-LM2): case, white space, underscores and medial hyphens are ignored,
+so `\N{zero_width no-break space}` is U+FEFF. The one exception of the rule is
+kept: `HANGUL JUNGSEONG O-E` (U+1180) and `HANGUL JUNGSEONG OE` (U+116C) are
+different characters. The code point in an algorithmic name is written as in
+the name, in four to six hex digits without further leading zeros, so `\N{CJK
+UNIFIED IDEOGRAPH-04E00}` is not a name.
 
-**`\N{…}` with an expression (PXRE extension).** If the braces hold anything but
-letters, digits, spaces, hyphens and underscores, their contents are converted
-to upper case and matched as an expression against whole names and name
-aliases. `\N{.*AIRPLANE}` therefore finds every character whose name ends with
-AIRPLANE.
+- **Code point labels** name the code points that have no name: `control-0009`,
+  `private-use-E000`, `surrogate-D800` and `noncharacter-FFFE`, with or without
+  the angle brackets of UAX #44 (`\N{<control-0009>}`), and under the same loose
+  matching. The tag must be the code point's own (`\N{control-0041}` is an
+  error). `reserved-XXXX` labels are not accepted, as RL2.5 requires: a
+  reserved code point may be assigned in a later version of Unicode.
+- **Errors:** a name that does not exist is an error, and so is anything in the
+  braces but letters, digits, white space, hyphens, underscores and the angle
+  brackets of a label. To match the characters whose names fit an expression,
+  use `\p{name=/re/}`.
+- `\p{name=…}` and `\p{Name_Alias=…}` compare their values in the same way,
+  without the code point labels. Named sequences are not accepted.
 
 **`\p{prop=/re/}`** matches the characters whose value of `prop` matches the
 expression `re` anywhere. Anchor it with `^…$` to match the whole value.
@@ -778,7 +785,7 @@ expression `re` anywhere. Anchor it with `^…$` to match the whole value.
 | `\N{GREEK SMALL LETTER ALPHA}` | | `α` | match |
 | `\N{latin capital letter a with ring above}` | | `Å` | match |
 | `[\N{GREEK CAPITAL LETTER ALPHA}-\N{Greek capital letter UPSILON with DIALYTIKA}]` | | `Δ` | match |
-| `\N{.*AIRPLANE}` | | `✈` | match |
+| `\N{.*AIRPLANE}` | | `✈` | error |
 | `\p{name=/AIRPLANE/}` | | `🛩` | match |
 | `\p{Name_Alias=LATIN CAPITAL LETTER GHA}` | | `Ƣ` | match |
 | `\N{LATIN CAPITAL LETTER GHA}` | | `Ƣ` | match |
@@ -786,6 +793,16 @@ expression `re` anywhere. Anchor it with `^…$` to match the whole value.
 | `\N{CJK UNIFIED IDEOGRAPH-4E00}` | | `一` | match |
 | `\N{hangul syllable gag}` | | `각` | match |
 | `\N{NO SUCH NAME}` | | `x` | error |
+| `\N{CJK UNIFIED IDEOGRAPH-04E00}` | | `一` | error |
+| `\N{LATIN SMALL LETTER A` | | `a` | error |
+| `\N{control-0009}` | | ⟨U+0009⟩ | match |
+| `\N{<Control-0085>}` | | ⟨U+0085⟩ | match |
+| `\N{private_use_10FFFD}` | | ⟨U+10FFFD⟩ | match |
+| `\N{noncharacter-FDD0}` | | ⟨U+FDD0⟩ | match |
+| `\N{surrogate-D800}` | | `x` | no match |
+| `\N{control-0041}` | | `A` | error |
+| `\N{control-110000}` | | `x` | error |
+| `\N{reserved-0378}` | | ⟨U+0378⟩ | error |
 | `\p{name=latin capital letter oi}` | | `Ƣ` | match |
 | `\p{script=/Hir./}` | | `ひらがな` | match |
 | `\p{script=/(Kata\|Hira).ana/}` | | `カタカナ` | match |
@@ -913,7 +930,7 @@ Level 2 (C2):
 | RL2.2 Extended Grapheme Clusters and Character Classes with Strings | met | `\X`, `\b{g}`, `\B{g}`, grapheme mode, `\q{…}` (§3.3); properties of strings: RL2.7 |
 | RL2.3 Default Word Boundaries | met | `\b{w}` |
 | RL2.4 Default Case Conversion | not applicable | no case conversion is offered; matching uses simple folding (§6.4) |
-| RL2.5 Name Properties | partial | `\N{name}` with aliases and algorithmic names, `\p{name=…}`, `\p{Name_Alias=…}`, all with loose matching; unknown names are errors; no named sequences or code point labels |
+| RL2.5 Name Properties | met | `\N{name}` with aliases, algorithmic names and code point labels (not reserved), `\p{name=…}`, `\p{Name_Alias=…}`, all with loose matching; unknown names are errors; no named sequences (optional) |
 | RL2.6 Wildcards in Property Values | met | `\p{prop=/re/}` with the full syntax; `\p{prop1=@prop2@}` |
 | RL2.7 Full Properties | met | all the code point properties and the properties of strings of UTS #51 (§6.1) |
 

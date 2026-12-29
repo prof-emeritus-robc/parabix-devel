@@ -34,6 +34,7 @@ struct CompileStatistics {
     static inline thread_local TaskTimes current;
     std::atomic<uint64_t> cachedKernels{0};      // loaded from the object cache
     std::atomic<uint64_t> compiledKernels{0};    // generated, optimized and compiled
+    std::atomic<uint64_t> sameIRKernels{0};      // generated, their objects then found in the object cache by the IR
     std::atomic<uint64_t> dedupedKernels{0};     // the same kernel as another of the run
     std::atomic<uint64_t> mainFunctions{0};
     std::atomic<uint64_t> cacheLookupNs{0};      // looking up and reading entries, hit or miss
@@ -41,6 +42,7 @@ struct CompileStatistics {
     std::atomic<uint64_t> declareNs{0};          // the modules and state types of the misses (a Pablo kernel
                                                  // builds its program here: PabloKernel::addInternalProperties)
     std::atomic<uint64_t> generateNs{0};         // generating the IR
+    std::atomic<uint64_t> irLookupNs{0};         // hashing the IR and looking for an object of it
     std::atomic<uint64_t> optimizeNs{0};         // the IR optimization passes
     std::atomic<uint64_t> codegenNs{0};          // the back end: the object code
     std::atomic<uint64_t> cacheSaveNs{0};

@@ -1136,13 +1136,24 @@ record_decl:
                 return;
             }
         }
+        Kernel::SelectedOptimizationPasses passes;
+        Target->addOptimizationPasses(builder, passes);
         if (LLVM_LIKELY(ObjectCache && Target->isCachable())) {
-            ParabixObjectCache::recordIRHash(*M);
+            // The kernel is not in the cache, but the object of the same IR may be (when the
+            // source it depends on has changed, but not the code generated for it).
+            const uint64_t lookupStart = CompileStatistics::now();
+            ObjectCache->recordIRHash(*M, passes);
+            auto object = ObjectCache->loadObjectOfSameIR(*M);
+            stats.irLookupNs += CompileStatistics::now() - lookupStart;
+            if (object) {
+                delete M;
+                addObjects(std::move(object));
+                stats.sameIRKernels++;
+                return;
+            }
         }
 
         const uint64_t optimizeStart = CompileStatistics::now();
-        Kernel::SelectedOptimizationPasses passes;
-        Target->addOptimizationPasses(builder, passes);
         BaseDriver::runAllOptimizationPasses(builder, passes, TM, IROutput, OptIROutput);
         CompileStatistics::current.optimizeNs = CompileStatistics::now() - optimizeStart;
         stats.optimizeNs += CompileStatistics::current.optimizeNs;
@@ -1378,6 +1389,8 @@ record_decl:
             F->setLinkage(GlobalValue::ExternalLinkage);
             F->setVisibility(GlobalValue::DefaultVisibility);
             auto C = std::make_unique<Module>(moduleId + "." + F->getName().str(), M.getContext());
+            // (which is in the object: as that of M, without the source tag of the kernel)
+            C->setSourceFileName(M.getSourceFileName() + "." + F->getName().str());
             C->setTargetTriple(M.getTargetTriple());
             C->setDataLayout(M.getDataLayout());
             ValueToValueMapTy VMap;

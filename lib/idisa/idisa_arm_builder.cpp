@@ -166,13 +166,24 @@ Value* IDISA_ARM_Builder::simd_popcount(unsigned fw, Value * a) {
 
 // A prefix XOR is a carry-less multiplication by all 1s: PMUL for bytes, PMULL
 // for 32- and 64-bit fields (and 128-bit ones, from 64-bit products).  For 16
-// bits the products take longer than the four shifts.
+// bits the products take longer than the four shifts.  Before LLVM 23, which has an
+// intrinsic for every CPU, only for 64-bit fields, and where the CPU has PMULL.
 Value * IDISA_ARM_Builder::simd_prefix_xor(unsigned fw, Value * a) {
 #if LLVM_VERSION_INTEGER >= LLVM_VERSION_CODE(23, 0, 0)
     if ((fw == 8) || (fw == 32) || (fw == 64) || (fw == 128)) {
         Value * const v = fwCast(fw, a);
         Function * const f = Intrinsic::getOrInsertDeclaration(getModule(), Intrinsic::clmul, v->getType());
         return CreateCall(f->getFunctionType(), f, {v, Constant::getAllOnesValue(v->getType())});
+    }
+#else
+    if ((fw == 64) && (getVectorBitWidth(a) == ARM_width) && hasFeature(Feature::AES)) {
+        Function * const f = Intrinsic::getOrInsertDeclaration(getModule(), Intrinsic::aarch64_neon_pmull64);
+        Value * const v = fwCast(64, a);
+        Value * product[2];
+        for (unsigned i = 0; i < 2; i++) {
+            product[i] = fwCast(64, CreateCall(f->getFunctionType(), f, {CreateExtractElement(v, i), getInt64(~0ULL)}));
+        }
+        return CreateShuffleVector(product[0], product[1], ArrayRef<int>{0, 2});
     }
 #endif
     return IDISA_Builder::simd_prefix_xor(fw, a);

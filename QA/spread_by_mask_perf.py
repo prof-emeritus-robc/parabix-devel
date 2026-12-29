@@ -1,7 +1,7 @@
 #  Part of the Parabix Project, under the Open Software License 3.0.
 #  SPDX-License-Identifier: OSL-3.0
 #
-#  Times the modes of SpreadByMask of bit streams (doc/working/spread-by-mask.md) over masks
+#  Times the modes of SpreadByMask, or MergeByMask, of bit streams (doc/working/spread-by-mask.md) over masks
 #  modelled on those of the tools, with tests/filter_spread_merge, and writes Markdown tables.
 #
 #      python3 QA/spread_by_mask_perf.py build/tests/bin/filter_spread_merge > results.md
@@ -10,6 +10,8 @@
 #  counter in the spread kernels per 512 positions of the mask (on ARM: timer ticks).
 #  "separate" is expansion and deposit in two kernels, timed twice: the difference is noise.
 #  "auto" is as SpreadByMask chooses.  Every output is compared with that of "separate".
+#  With --operation merge, MergeByMask of two such sets: "vector" is the expansion and deposit
+#  of both in vectors, "words" by words, "auto" as chosen.
 #  Run it on a machine with nothing else running.  See also filter_by_mask_perf.py.
 
 import argparse
@@ -25,10 +27,12 @@ import tempfile
 
 parser = argparse.ArgumentParser()
 parser.add_argument('program', help='the program filter_spread_merge')
+parser.add_argument('--operation', choices=('spread', 'merge'), default='spread', help='(default: spread)')
+parser.add_argument('--masks', default='', help='only the masks whose names have one of these texts (comma-separated)')
 parser.add_argument('--size', type=int, default=8000000, help='mask positions (default: 8000000)')
 parser.add_argument('--repeat', type=int, default=9, help='runs of each case (default: 9)')
 parser.add_argument('--streams', default='1,2,4,8,16,21', help='numbers of streams (default: 1,2,4,8,16,21)')
-parser.add_argument('--modes', default='separate,separate (again),auto', help='comma-separated names, or "all" (default: separate,separate (again),auto)')
+parser.add_argument('--modes', default='', help='comma-separated names, or "all" (default: the kernels of before, twice, and auto)')
 parser.add_argument('--platforms', default='', help='only these feature sets (comma-separated names)')
 args = parser.parse_args()
 N = args.size
@@ -46,6 +50,14 @@ MODES = {
     'vector+blocks': ['--spread-mode=vector', '--spread-max-runs=0'],
     'vector+blocks+runs': ['--spread-mode=vector', '--spread-max-runs=2'],
 }
+if args.operation == 'merge':
+    MODES = {
+        'vector': ['--spread-mode=vector'],
+        'vector (again)': ['--spread-mode=vector'],
+        'auto': [],
+        'words': ['--spread-mode=words', '--spread-block-modes=0'],
+        'words+blocks': ['--spread-mode=words'],
+    }
 
 rng = random.Random(7)
 
@@ -82,6 +94,17 @@ def words(gap):
     return lambda: b'\0' * expo(gap) + b'\1' * rng.randint(2, 10)
 
 
+def colours(gap):
+    # Escapes of 11 and 3 bytes before and after each match, of about 5 characters.
+    return lambda: b'\1' * expo(gap) + b'\0' * 11 + b'\1' * rng.randint(3, 7) + b'\0' * 3
+
+
+def template(lengths):
+    # Fields of a record, each after its name (and quotes and so on).
+    names = [rng.randint(4, 14) for _ in lengths]
+    return lambda: b''.join(b'\0' * n + b'\1' * max(1, int(rng.gauss(l, l / 4))) for n, l in zip(names, lengths)) + b'\0' * 2 + b'\1'
+
+
 def lines(p):
     return lambda: (b'\1' if rng.random() < p else b'\0') * rng.randint(20, 120)
 
@@ -97,6 +120,10 @@ MASKS = {
     'longer strings, 1 in 40': longer(40),
     'longer strings, 1 in 400': longer(400),
     'longer strings, 1 in 4000': longer(4000),
+    'colours, 1 match in 60': colours(55),
+    'colours, every word': colours(1),
+    'template, short fields': template([6, 5, 6, 2, 8, 10, 6, 4]),
+    'template, a long field': template([6, 6, 150]),
     'reintegration, words 1 in 50': words(50),
     'reintegration, words 1 in 500': words(500),
     'reintegration, lines 1 in 10': lines(0.1),
@@ -122,11 +149,11 @@ def feature_sets():
     return sets
 
 
-KERNELS = re.compile(r'^\s*\d+ (bitSpread|streamExpand|FieldDeposit)\S*\s+(\d+)\s+(\d+)')
+KERNELS = re.compile(r'^\s*\d+ (bitSpread|streamExpand|FieldDeposit|streamMerge)\S*\s+(\d+)\s+(\d+)')
 
 
 def run(data, mask, options):
-    r = subprocess.run([args.program, 'spread', data, mask] + options + ['-EnableCycleCounter', '--thread-num=1'],
+    r = subprocess.run([args.program, args.operation, data, mask] + options + ['-EnableCycleCounter', '--thread-num=1'],
                        stdout=subprocess.PIPE, stderr=subprocess.PIPE)
     report = r.stderr.decode(errors='replace')
     if r.returncode != 0:
@@ -137,13 +164,14 @@ def run(data, mask, options):
     return hashlib.sha256(r.stdout).digest(), total / (N / 512)
 
 
-names = list(MODES) if args.modes == 'all' else [m.strip() for m in args.modes.split(',')]
+names = list(MODES) if args.modes == 'all' else [m.strip() for m in args.modes.split(',')] if args.modes else list(MODES)[:3]
 wanted = [p.strip() for p in args.platforms.split(',') if p.strip()]
 with tempfile.TemporaryDirectory() as tmp:
     data = os.path.join(tmp, 'data')
     with open(data, 'wb') as f:
         f.write(random.Random(1).randbytes(N))
-    masks = {name: repeated(item) for name, item in MASKS.items()}
+    masks = {name: repeated(item) for name, item in MASKS.items()
+             if not args.masks or any(text.strip() in name for text in args.masks.split(','))}
     for name in [name for name in masks if name.startswith('reintegration')]:
         masks[name + ' (unmodified)'] = masks[name].translate(bytes([1, 0]) + bytes(254))
     paths = {}
@@ -151,7 +179,7 @@ with tempfile.TemporaryDirectory() as tmp:
         paths[name] = os.path.join(tmp, 'mask%d' % i)
         with open(paths[name], 'wb') as f:
             f.write(masks[name][:-1] + b'\1')
-    print('# SpreadByMask modes on %s, %s CPUs' % (platform.processor() or platform.machine(), os.cpu_count()))
+    print('# ' + args.operation.capitalize() + 'ByMask modes on %s, %s CPUs' % (platform.processor() or platform.machine(), os.cpu_count()))
     for features, options in feature_sets().items():
         if wanted and features not in wanted:
             continue

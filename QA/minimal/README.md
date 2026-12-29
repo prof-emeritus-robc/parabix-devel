@@ -5,7 +5,7 @@ fixed bug is reduced to the smallest input found that fails without the fix; the
 others are reduced to one or a few of their own cases that run in under a second.
 
     make minimal_test                              everything here (ctest runs it all in the core tier)
-    python3 minimal_test.py ../../build            the cases of cases.json (195)
+    python3 minimal_test.py ../../build            the cases of cases.json (202)
     python3 minimal_test.py ../../build -k 5327ad744    the cases of one fix (or test)
     python3 minimal_test.py ../../build --cold -v       with empty object caches, and times
 
@@ -26,14 +26,19 @@ removing lines, characters, options and rules while the results still differed;
 a few were written from the commit message.  Checked on x86-64 with AVX-512 and
 LLVM 18.
 
+The last ones, of fixes after `92e2ecb9a`, were checked in the same way, each with
+its own fix reverted: four on `afef4c18`, at the three block widths, and four, of
+2026-12-28, on `89238922b`.
+
 - **Block width.**  Some bugs show only at one width, so their cases give
   `-BlockSize`.  The cases of greptest.xml do not: those for `fab980482`
   pass without the fix with 512-bit blocks, and those for `656698708` with
   256-bit and 512-bit blocks.
 - **A test that misses its bug.**  The case added for `b4c9f8815`
   (`\A{x|y<z|w}`) passes without the fix; `\A{ab<c}` fails without it.
-- **Races.**  `e98bd3f22` fails in about half of its runs without the fix; its
-  case runs five times.
+- **Races.**  `e98bd3f22` failed in about half of its runs without the fix.  Since
+  `f79106ca` nested pipelines do not run data-parallel, and the fault can no longer
+  show: one run is kept, and nested_pipeline_outputs_test checks that they do not.
 - The runs compile with `-backend-optimization-level=none`, as the xlit tests do.
 - **Time**, on two cores: 126 s for all cases with an empty object cache per
   test, 9 s with a warm one.  Warm, every test takes less than a second (at most
@@ -69,7 +74,7 @@ In the order of the fixes.  `⏎` is a line feed and `x{9}` nine copies of x.
 | xch_test.py | 2026-10-19 `6165d1391` | `6165d1391` xch: canonicalize --prop names and reject unknown properties | `` xch --prop=No_Such_Property t ``; text: `` a `` — segmentation fault |
 | hexlines_test.py | 2026-10-19 `bb9602a54` | `b1ad3a783` Fix UnitInsertionSpreadMaskKernel overflow when a pack fills at offset 0 | `` hexlines -thread-num=1 t ``; text: `` a{32}⏎bc `` |
 | test_bit_movement.cpp | older; cases added since | `b1ad3a783` Fix UnitInsertionSpreadMaskKernel overflow when a pack fills at offset 0 | `tests/minimal_kernels`, case b1ad3a783 |
-| focus_modes_test.py | 2026-10-20 `4f384ea92` | `4f384ea92` Phase 1 steps 4 and 5: shared -NoFocus and -focus-layers; focus mode tests | `` nfd -focus-layers=filter t ``; text: `` é{50} `` |
+| focus_modes_test.py | 2026-10-20 `4f384ea92` | `4f384ea92` Phase 1 steps 4 and 5: shared -NoFocus and -focus-layers; focus mode tests | `` nfd -focus-layers=filter -reintegrate=run t ``; text: `` é{50} `` |
 | utf8_errors_test.py | 2026-10-23 `ee482271b` | `ee482271b` UTF8_Decoder: ill-formed sequences give no bits to the characters after them | `` icgrep -UnicodeIndexing -UnicodeBasisMode d t ``; text: `` \xc3d⏎ `` |
 | provisional_lookahead.cpp | 2026-10-07 `507db0175` | `860a90a67` Fix provisional strides between kernels sharing a buffer | `` provisional_lookahead t '-la=1,5' -DisableThreadLocalStreamSets ``; text: `` a{8200} `` |
 | recursive_select_test.py | 2026-10-27 `f627c2ba4` | `f627c2ba4` Recursive search: fix file selection bugs in the nested grep engine | `` icgrep -R -l x d ``; text: `` x⏎ `` — a directory loop |
@@ -149,12 +154,20 @@ In the order of the fixes.  `⏎` is a line feed and `x{9}` nine copies of x.
 | greptest.xml | older; cases added since | `1f9d30373` RE modes: ^ as a unique prefix of the starts and of lookaheads | `` icgrep '(?=^[ab]{3,70}c)a' t ``; text: `` babc⏎ `` |
 | replace_test.py | 2026-10-22 `d4b003270` | `6db7ab768` Search and replace: order of the pieces of adjacent matches after a rotation | `` icgrep '--replace=<$2\|$1>' '([a-z]+)([0-9]);' t ``; text: `` a7;b8;⏎ `` |
 | replace_test.py | 2026-10-22 `d4b003270` | `fe451602c` Search and replace: capture walks back without reversal | `` icgrep '--replace=<$1>' '([a-z0-9]*[a-z])\d+;' t ``; text: `` a{2000}1;⏎ `` — a walk back over more than the reversal limit |
-| nested_pipeline_outputs.cpp | 2026-12-20 `4b10d5511` | `e98bd3f22` pipeline: item counts of a data-parallel nested pipeline before its lock is released | `` nested_pipeline_outputs -runtime -fixed -stages=1 -stage-kernels=2 -stage-extra=2 -segment-size=1 -thread-num=2 -BlockSize=128 t ``; text: `` a{100000} `` — a race: about half of the runs fail without the fix |
+| nested_pipeline_outputs.cpp | 2026-12-20 `4b10d5511` | `e98bd3f22` pipeline: item counts of a data-parallel nested pipeline before its lock is released | `` nested_pipeline_outputs -runtime -fixed -stages=1 -stage-kernels=2 -stage-extra=2 -segment-size=1 -thread-num=2 -BlockSize=128 t ``; text: `` a{100000} `` — a race, that cannot occur since `f79106ca` |
 | partition_lag.cpp | 2026-12-24 `7b618badf` | `7b618badf` pipeline: make a kernel that can fall behind its partition's root a root itself | `` partition_lag t -BlockSize=128 ``; text: `` \x83\x82\x81\x80\u0001{160} `` |
 | greptest.xml | older; cases added since | `5df9f1be5` RE compiler: fix log2 bounded repetitions with marks at the next character | `` icgrep '(?:[ab]\B){4,7}x' t ``; text: `` ababx⏎ `` |
 | test_bit_movement.cpp | older; cases added since | `a2700650c` IndexedShiftBack: discard a marker at the first index position | `tests/minimal_kernels`, case a2700650c |
 | test_bit_movement.cpp | older; cases added since | `5a5a7b9ce` IndexedShiftBack: clear the output after the final index position | `tests/minimal_kernels`, case 5a5a7b9ce |
+| reversed_lookahead_test.py | 2026-10-22 `d638d238f` | `81d2c817` RE reversal: the offset of matches that end at a named End anchor | `` icgrep --reversal=region --reversal-filter=none 'x(?=(?:a*b)*(?<=^xb)c)' t ``; text: `` xbc⏎ `` |
+| — | | `2d0be577` MMapSourceKernel: release all of a file that ends within a code unit | `tests/minimal_kernels`, case 2d0be577 |
+| — | | `33551422` Fix Pablo subtraction bug | `tests/minimal_kernels`, case 33551422 — no kernel of the library subtracts from 0 |
+| normalization_test.py | older; cases added since | `4000eaf6` Pipeline: keep the LookBehind items of a consumer in its producer's partition | `tests/minimal_kernels`, case 4000eaf6 — a crash |
 | greptest.xml | older; cases added since | `dd68afe9` RE modes: byte mode measures lookaheads in UTF-8 code units | `` icgrep 'x(?=(?:ab\|éx){2})' t ``; text: `` xabéxabx⏎xab⏎ `` |
+| csv_tools_test.py | 2026-12-10 `63543e13a` | `b1cb07eaf` InsertionSpreadMask by words; fix for insertions of 64 or more | `` csv2json --field-name-max-length=99 t ``; text: `` a,n{61}⏎x{55},y⏎ `` |
+| match_starts.cpp | 2026-10-21 `7844b91b8` | `0d5f1f7e4` UnixLines, UnicodeLB: name the kernels with a null handler apart | `` match_starts -e a t ``, `` icgrep -a a t `` with `-backend-optimization-level=standard`, `` match_starts -e a t `` (hangs), with one object cache; text: `` a⏎ `` |
+| grep_output_test.py | 2026-12-02 `87ae1659e` | `74d005a8b` CreateZeroHiBitsFrom: BZHI needs BMI2, not BMI1 | `` icgrep -cpu-features=-bmi2 a t ``; text: `` a⏎ `` |
+| csv_tools_test.py | 2026-12-10 `63543e13a` | `2ca009228` Pipeline: a buffer read by a Deferred input is not thread-local | `` cutcsv --columns=1 --standardize=0 t ``; text: `` b{4094}⏎ac⏎ `` |
 
 ## Other tests
 
@@ -302,6 +315,15 @@ tests are in the second table.
 - `a78e5d173` Permutation terms: suffix-disjoint concatenations of character classes
 - `5a06407b6` matchSpanPipeline: alternatives sharing a star spanned as one chain
 - `a05d2739b` Colouring R{m,}: approximate spans past the region limit, never an error
+
+Later fixes that need no case:
+
+- `8b634ca8` xlit: no hybrid for captures at the end of a filtered run (issue #51):
+  since `8484a8e6` the hybrid matches such patterns on its text decoded, and the
+  bug no longer shows without the fix.  xlit_filter_run_end_test, in the core
+  tier, runs the rules that did.
+- `25442514` FilterByMask: do not skip half blocks in the table for i8 and i16:
+  a change of speed only.
 
 ## A bug fixed after `92e2ecb9a`
 

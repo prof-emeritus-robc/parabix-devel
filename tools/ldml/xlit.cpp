@@ -188,6 +188,14 @@ static cl::opt<bool> TimePhases("time-phases",
     cl::init(false), cl::cat(XlitDiagnosticOptions));
 static cl::opt<bool> ListTransforms("list-transforms", cl::desc("List the known transform names and exit"),
                                     cl::init(false), cl::cat(XlitOptions));
+static cl::opt<std::string> NameFallbackMode("name-fallback",
+    cl::desc("How a transform name that is not known as written falls back, on the command line and in :: references: "
+             "spec (UTS #35 Inheritance: ru_RU-Latn finds Cyrl-Latn, the default), icu (ICU 79.1's order, as uconv), "
+             "or off"),
+    cl::init("spec"), cl::cat(XlitOptions));
+static cl::opt<std::string> ExplainName("explain-name",
+    cl::desc("Print how the transform name is resolved (each fallback candidate tried, and the match) and exit"),
+    cl::init(""), cl::cat(XlitOptions));
 static cl::opt<bool> CorrectionKernels("correction-kernels",
     cl::desc("Match the before contexts that the conversions of a group may change against the converted text, in "
              "correction kernels (their While loops, exact at any chain length) (default on; 0: against the text itself)"),
@@ -842,6 +850,24 @@ static TransformFunctionType generatePipeline(CPUDriver & driver, Transform t) {
     StreamSet * const OutputBytes = directPipeline(P, t, ByteStream);
     P.CreateKernelCall<FDSinkKernel>(P.getInputScalar("outputFD"), OutputBytes);
     return compilePipeline(P);
+}
+
+//  --explain-name: the resolution of a name, a line for each fallback candidate
+//  tried and a last line with the match.  Exit status 0 if the name is known.
+static int explainName(const ldml::TransformRegistry & registry, const std::string & name) {
+    const ldml::NameResolution r = registry.resolve(name);
+    toolio::out() << name << ": name fallback " << ldml::nameFallbackName(registry.nameFallback()) << "\n";
+    for (size_t i = 0; i < r.candidates.size(); i++) {
+        toolio::out() << "  " << (i + 1) << " " << r.candidates[i] << "\n";
+    }
+    if (r.entry == nullptr) {
+        toolio::out() << "unknown (" << r.candidates.size() << " fallback names tried)\n";
+        return 1;
+    }
+    toolio::out() << (r.fallback ? "fallback: " : "exact: ") << r.entry->canonicalName;
+    if (r.fallback) toolio::out() << " (as " << r.matched << ")";
+    toolio::out() << "\n";
+    return 0;
 }
 
 static void listTransforms(const ldml::TransformRegistry & registry) {
@@ -25231,10 +25257,22 @@ static int run(int argc, char *argv[]) {
     if (ShowWarnings) {
         for (const std::string & w : warnings) llvm::errs() << "Warning: " << w << "\n";
     }
+    ldml::NameFallback fallbackMode;
+    if (!ldml::parseNameFallback(NameFallbackMode, fallbackMode)) {
+        llvm::errs() << "Error: --name-fallback=" << NameFallbackMode << ": expected spec, icu or off\n";
+        return 1;
+    }
+    registry.setNameFallback(fallbackMode);
+    //  (One line for each name found by fallback, on the command line or in a
+    //  :: reference.)
+    registry.setFallbackNotifier([](const std::string & name, const ldml::NameResolution & r) {
+        llvm::errs() << "xlit: " << name << " resolved as " << r.entry->canonicalName << " by fallback\n";
+    });
     if (ListTransforms) {
         listTransforms(registry);
         return 0;
     }
+    if (!ExplainName.empty()) return explainName(registry, ExplainName);
     if (kernel::CheckInputRequested()) {
         //  (The input file is the only positional argument: parsed as TransformName.)
         if (!InputFile.empty() || !RulesFile.empty()) {
@@ -25329,9 +25367,14 @@ static int run(int argc, char *argv[]) {
         return 1;
     }
 
-    const ldml::TransformEntry * entry = registry.lookup(TransformName);
+    const ldml::NameResolution resolution = registry.resolve(TransformName);
+    const ldml::TransformEntry * entry = resolution.entry;
     if (entry == nullptr) {
-        llvm::errs() << "Error: unknown transform " << TransformName << "\n";
+        llvm::errs() << "Error: unknown transform " << TransformName;
+        if (!resolution.candidates.empty()) {
+            llvm::errs() << " (" << resolution.candidates.size() << " fallback names tried; see --explain-name)";
+        }
+        llvm::errs() << "\n";
         if (!dirLoaded) {
             llvm::errs() << "(cannot read transform directory " << dir << "; only built-in transforms are known)\n";
         }
@@ -25389,8 +25432,9 @@ static int run(int argc, char *argv[]) {
     }
     if (ShowPlan) {
         const TransformAnalysis & a = analyzer.analyze(entry);
-        const std::string label = entry->canonicalName + (!entry->isBuiltIn() ? " (" + entry->file + ")"
-                                  : " (built-in)");
+        const std::string label = (resolution.fallback ? TransformName + " \u2192 " + entry->canonicalName + " (fallback)"
+                                                       : entry->canonicalName)
+                                  + (!entry->isBuiltIn() ? " (" + entry->file + ")" : " (built-in)");
         //  With --apply-shape-groups, the plan applied (see RulePipelineBuilder::
         //  transform): by the shape groups, for a transform the regular plan
         //  does not implement; otherwise, segment by segment.

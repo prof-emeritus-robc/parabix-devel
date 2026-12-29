@@ -13,6 +13,7 @@
 #include <boost/container/flat_set.hpp>
 #include <boost/container/flat_map.hpp>
 #include <util/not_null.h>
+#include <kernel/core/kernel.h>
 #include <kernel/pipeline/driver/driver.h>
 #include <mutex>
 #include <string>
@@ -54,10 +55,15 @@ public:
 
     using Path = llvm::SmallString<128>;
 
+    // A cached kernel is two files.  <cache name>.kernel holds the kernel's signature and state
+    // types, and the name of its object, which is that of its unoptimized IR (see recordIRHash):
+    // a kernel whose source has changed, but not its IR, has a new .kernel file and the same
+    // object.  <object name>.o holds the object and the optimization levels it was compiled at.
+    // One of the requested levels or higher is used as is; otherwise the kernel is compiled anew
+    // and its object replaced, for all the .kernel files that name it.
+
     // With acceptBundles false (MCJIT, which takes one object per module), an entry
-    // that is an object bundle is not loaded: its .kernel file is not parsed, so that
-    // none of its types (the state types of the kernel, named after it) are left in
-    // the context of the kernel compiled anew.
+    // that is an object bundle is not loaded.
     LoadResult loadCachedObjectFile(kernel::KernelBuilder & builder, kernel::Kernel * kernel, bool acceptBundles = true) noexcept;
 
     // -VerifyCache: on a cache hit the driver regenerates the kernel's IR anyway and
@@ -75,8 +81,13 @@ public:
     VerificationEntry loadCachedObjectFileForVerification(kernel::KernelBuilder & builder, kernel::Kernel * kernel) noexcept;
 
     // Records the hash of the IR just generated for a kernel in M (before any
-    // optimization), so that saveCachedObjectFile stores it in the .kernel file.
-    static void recordIRHash(llvm::Module & M);
+    // optimization), and the name of the object to be made of it with PASSES.  Must be
+    // called before loadObjectOfSameIR and saveCachedObjectFile.
+    void recordIRHash(llvm::Module & M, const kernel::Kernel::SelectedOptimizationPasses & passes);
+
+    // The kernel of M is not in the cache, but its IR may be that of one that is: returns the
+    // object of that one, for which M then gets a .kernel file; null if there is none.
+    std::unique_ptr<llvm::MemoryBuffer> loadObjectOfSameIR(const llvm::Module & M, bool acceptBundles = true) noexcept;
 
     // Compares the hash of M, the IR just regenerated for KERNEL, with ENTRY's.
     // Returns true if they match, false if ENTRY records no hash (the kernel must
@@ -97,7 +108,9 @@ public:
 
 protected:
 
-    ParabixObjectCache();
+    // COMPILERHASH: the source hash of the code that makes an object of a kernel's IR
+    // (parabix::getKernelCompilerHash).
+    explicit ParabixObjectCache(const char * compilerHash);
     void loadCacheSettings() noexcept;
     void saveCacheSettings() noexcept;
 
@@ -106,18 +119,23 @@ private:
                                       bool acceptBundles = true) noexcept;
     LoadResult lookupCachedObjectFileIn(const Path & dir, bool system, bool acceptBundles, const std::string & moduleId,
                                         kernel::Kernel * kernel, llvm::LLVMContext & C, llvm::raw_ostream & trace) noexcept;
+    using OptLevels = std::pair<unsigned, unsigned>; // --optimization-level, --backend-optimization-level
+    std::unique_ptr<llvm::MemoryBuffer> readObject(const std::string & objectName, llvm::StringRef moduleId,
+                                                   bool systemOnly, bool acceptBundles,
+                                                   OptLevels & levels, llvm::raw_ostream & trace) noexcept;
+    void writeKernelFile(const llvm::Module & M) noexcept;
     void initiateCacheCleanUp() noexcept;
     bool requiresCacheCleanUp() noexcept;
     bool cachejanitordAppearsAlive() noexcept;
 private:
     static bool         mStartedCacheCleanupDaemon;
+    const std::string   mCompilerHash;
     Path                mCachePath;
     // The system-wide cache, read after the user's (mCachePath); empty if none.
     Path                mSystemCachePath;
     // CPUDriverCompiler's worker threads call loadCachedObjectFile/saveCachedObjectFile
     // concurrently, with no lock: each worker parses and writes modules in its own
-    // LLVMContext, files are written to unique temporaries and renamed into place, and a
-    // .kernel file records a hash of its .o, so a .o paired with another writer's .kernel
-    // is a miss.  Only the trace output is serialized (traceMutex in object_cache.cpp).
+    // LLVMContext, files are written to unique temporaries and renamed into place, and an
+    // object file is checked against the hash in its trailer.  Only the trace output is serialized (traceMutex in object_cache.cpp).
 };
 

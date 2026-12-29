@@ -57,8 +57,9 @@ An entry is removed when its bug is fixed; the fixing commit says so.
   end of its buffer.** `BitSpreadKernel` and `StreamExpandKernel` load the
   block of the next source item, which is past the end when the last item
   ends a block. The bits are not used, so the output is right. Reproduction:
-  `tests/bin/test_zero_extended_popcount --asserts=streams`. *Last confirmed:*
-  2026-12-27, LLVM 18, x86-64.
+  `tests/bin/test_zero_extended_popcount --asserts=streams`, or
+  `hexlines -asserts=streams -BlockSize=128 -thread-num=1` on a file of 16384
+  `a`. *Last confirmed:* 2026-12-29, LLVM 18, x86-64.
 
 ## Pablo
 

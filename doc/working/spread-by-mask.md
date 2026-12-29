@@ -650,13 +650,15 @@ Stage 5 depends only on stage 2, so it can go before stages 3 and 4. It may have
 
 ## 7. Tests
 
-Extend `filter_spread_merge_test.py`:
+`filter_spread_merge_test.py` is a 2-way cover: every pair of values of two factors is in one of its runs, each a pipeline with a filter, a spread, a merge (or items, or a shift back), a filter of elements and an insertion. A new mode is a value of a factor (`spread_modes`, `then_modes`, `insertion_modes`), and a new operation a stage of that pipeline with its factors. `MergeByMask` takes the spread mode of its run. Seven runs are added for 256-bit blocks without BMI2, two values of one factor.
+
+What it is to have:
 
 - **Every `-spread-mode`** against the reference, including `inplace`, with and without `-DisableInOutAttributes`. `auto` alone would leave modes unexercised on the CI machines.
 - **Masks at the limits:** exactly 1, 2 and 3 runs per field; runs ending at bit 63 and starting at bit 0; runs crossing fields and blocks; blocks alternating between modes, so that the pending source block is handed over between every pair of modes.
 - **Vectors:** 1 to 4 sets of different sizes, offsets and `zeroExtend`, from producers with different rates.
 - **`Unmarked`:** each kind is covered by the operation `items`, with short segments, 4 threads and no `InOut`.
-- **Features:** add 128-bit blocks (SSE2 and SSSE3) and 256-bit blocks without BMI2. The script covers 256-bit blocks and no BMI2, but not together. These are where the modes matter most.
+- **Features:** 256-bit blocks without BMI2 (done), and 128-bit blocks (SSE2 and SSSE3), which only the CI machines with NEON have now.
 - **Segments:** `-segment-size=1` and several threads for spread and merge, not only filter.
 
 Correctness on NEON comes from the arm64 and macOS CI jobs. Its limits stay provisional until stage 7: NEON has no pdep, so it should gain as SSE2 does, with the same two 64-bit fields per vector.

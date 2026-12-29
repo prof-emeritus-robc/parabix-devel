@@ -1,11 +1,16 @@
+#
 #  Part of the Parabix Project, under the Open Software License 3.0.
 #  SPDX-License-Identifier: OSL-3.0
 #
-#  Compares filter_spread_merge with a reference, for numbers of streams and
-#  CPU features that select different implementations of simd_pext and simd_pdep.
+#  Compares filter_spread_merge with a reference in Python, over the settings of FilterByMask,
+#  SpreadByMask and InsertionSpreadMask, the CPU features that select different implementations of simd_pext and
+#  simd_pdep, masks of different kinds, and more.  Each run has a value of every factor
+#  (FACTORS), and the runs are a 2-way cover: every pair of values of two factors is in one.
 #
 #  usage: filter_spread_merge_test.py <filter_spread_merge program>
 
+import collections
+import itertools
 import os
 import platform
 import random
@@ -44,6 +49,10 @@ def masks():
             cuts = sorted(rng.sample(range(0, 65), 2 * rng.randint(1, limit)))
             few += [sum(c <= i for c in cuts) % 2 == 1 for i in range(64)]
         few += [rng.random() < 0.5] * rng.choice((0, 512, 1024))
+        # (whole fields of 1s whose items begin one after, or one before, the start of a field)
+        ones = rng.choice((1, 63))
+        few += [False] * (64 - ones) + [True] * (ones + 64 * rng.randint(1, 6))
+        few += [False] * (-len(few) % 512)
     yield 'few runs', few[:SIZE - 1] + [True]
     yield 'all', [True] * SIZE
     yield 'none', [False] * SIZE
@@ -68,256 +77,255 @@ if 'avx512bw' in host_features() and platform.machine() == 'x86_64':
     # and 256-bit blocks
     feature_sets += [['--BlockSize=256'], ['-bmi2'], cannonlake, cannonlake + ['-bmi2'], skylake, skylake + ['-bmi2']]
 
-# FilterByMask of bit streams with settings that it does not choose
-general = '--filter-by-mask=shift-copy=0,run-copy=0'
+FEATURES_256_NO_BMI2 = ['--BlockSize=256', '--cpu-features=-avx512f,-bmi2']
+
+# Settings of FilterByMask for bit streams: its own choices, and others
 filter_modes = [
-    [general + ',join=vector'],
-    [general + ',join=words'],
-    [general + ',join=words', '-segment-size=1', '--thread-num=4'],
-    [general, '-segment-size=1'],
-    ['--filter-by-mask=join=vector'],
-    ['--filter-by-mask=run-copy=6,recheck=3,shift-parts=0,window=512'],
-    ['--filter-by-mask=run-copy=6,recheck=1,shift-parts=0,window=4096'],
-    ['--filter-by-mask=run-copy=8,recheck=3,shift-parts=512'],
-    ['--filter-by-mask=shift-copy=0,run-copy=1000,shift-parts=0'],
-    ['--filter-by-mask=run-copy=1000,shift-parts=1,window=4096'],
-    ['--filter-by-mask=run-copy=1000,shift-parts=1024,parallel=1', '--thread-num=4', '-segment-size=4096'],
-    ['--filter-by-mask=parallel=1', '--thread-num=4', '-segment-size=1'],
-    ['--filter-by-mask=parallel=1', '--thread-num=4', '-segment-size=4096'],
-    ['--filter-by-mask=parallel=1,run-copy=6', '--thread-num=4', '-segment-size=4096'],
+    '',
+    'join=vector',
+    'join=words',
+    'shift-copy=0,run-copy=0',
+    'shift-copy=0,run-copy=0,join=vector',
+    'shift-copy=0,run-copy=0,join=words',
+    'run-copy=6,recheck=3,shift-parts=0,window=512',
+    'run-copy=6,recheck=1,shift-parts=0,window=4096',
+    'run-copy=8,recheck=3,shift-parts=512',
+    'shift-copy=0,run-copy=1000,shift-parts=0',
+    'run-copy=1000,shift-parts=1,window=4096',
+    'run-copy=1000,shift-parts=1024,parallel=1',
+    'parallel=1',
+    'parallel=1,run-copy=6',
 ]
 
-# The modes of SpreadByMask of bit streams (some are not used by default)
+# and for bytes and wider elements
+element_modes = ['', 'elements=packs', 'elements=compress', 'elements=table']
+
+# The modes of SpreadByMask of bit streams
 spread_modes = [
+    [],
     ['--spread-mode=separate'],
     ['--spread-mode=vector', '--spread-max-runs=0'],
     ['--spread-mode=vector', '--spread-max-runs=0', '--spread-block-modes=0'],
-    ['--spread-mode=vector', '--spread-max-runs=2', '-segment-size=1'],
-    ['--spread-mode=vector', '--spread-max-runs=2', '--thread-num=4', '-segment-size=4096'],
-    ['--spread-mode=words', '--thread-num=4', '-segment-size=4096'],
-    ['--spread-mode=words', '--spread-block-modes=0', '-segment-size=1'],
+    ['--spread-mode=vector', '--spread-max-runs=2'],
+    ['--spread-mode=words'],
+    ['--spread-mode=words', '--spread-block-modes=0'],
 ]
 
-# The modes of MergeByMask of bit streams
-merge_modes = [
-    ['--spread-mode=vector'],
-    ['--spread-mode=words', '-segment-size=1'],
-    ['--spread-mode=words', '--spread-block-modes=0', '--thread-num=4', '-segment-size=4096'],
+# What is done with the filtered streams, besides SpreadByMask with 64-bit fields
+then_modes = [
+    ['-then=merge'],
+    ['-then=items'],
+    ['-then=items', '--separated-merge-by-mask'],
+    ['-then=items', '-DisableInOutAttributes'],
+    ['-then=spread', '-fw=16'],
+    ['-then=spread', '-fw=32'],
+    ['-then=shiftback'],
 ]
 
-
-# InsertionSpreadMask: counts by 64-bit words with none, few or many insertions, of small or
-# any counts, and its different ways with each
+# InsertionSpreadMask: its choice for each 64-bit word of numbers, and its way for many or for
+# few insertions with all of them
 insertion_modes = [
-    ([], []),
-    ([], ['--insertion-mask-dense-min=1', '--insertion-mask-wide-min=1', '-segment-size=1']),
-    ([], ['--insertion-mask-dense-min=65', '--insertion-mask-wide-min=65', '--thread-num=4', '-segment-size=4096']),
-    (['--BlockSize=256'], []),
-    (['--BlockSize=128'], ['-segment-size=1']),
-    (['-bmi2'], []),
-    (['-bmi2'], ['--thread-num=4', '-segment-size=4096']),
+    [],
+    ['--insertion-mask-dense-min=1', '--insertion-mask-wide-min=1'],
+    ['--insertion-mask-dense-min=65', '--insertion-mask-wide-min=65'],
 ]
 
+MASKS = ('few runs', 'runs', 'density 0.5', 'sparse', 'density 0.9', 'density 0.02', 'density 0.999')
+WHOLE_MASKS = ('all', 'none')    # (with the settings of a few runs again: their kernels are in the object cache)
 
-def insertion_counts(size, bits, rng):
-    top = (1 << bits) - 1
-    counts = []
-    while len(counts) < size:
-        density = rng.choice((0, 0.02, 0.1, 0.4, 1))
-        limit = min(top, rng.choice((3, 7, 15, top)))
-        counts += [rng.randint(0, limit) if rng.random() < density else 0 for _ in range(rng.choice((64, 64, 128, 600)))]
-    return counts[:size - 1] + [top]
-
-
-# In the core tier: a case of every operation with every mode and set of CPU features, whose
-# instructions may be wrong though no branch tells them apart.  The masks (and the widths of
-# elements) are taken in turn, of those that the configuration is run with.
-PINNED_MASKS = ('few runs', 'runs', 'density 0.5', 'sparse', 'density 0.9', 'density 0.02', 'density 0.999')
-PINNED_FILTER_MASKS = PINNED_MASKS[1:]
-PINNED_SPREAD_MODE_MASKS = PINNED_MASKS[:4]
-numbers = {}     # (over all the cases, also those not selected: the pins don't depend on the tier)
-
-
-def number_of(*configuration):
-    return numbers.setdefault(configuration, len(numbers))
+FACTORS = {
+    'filter': filter_modes,
+    'spread': spread_modes,
+    'elements': element_modes,
+    'features': feature_sets,
+    'mask': MASKS,
+    'then': then_modes,
+    'operation': ['filter', 'fields', 'sets', 'pairs'],
+    'streams': [21, 8, 3, 1],
+    'width': [8, 16, 32, 64],
+    'segments': [[], ['-segment-size=1'], ['-segment-size=1', '--thread-num=4'], ['-segment-size=4096', '--thread-num=4']],
+    'insertion': insertion_modes,
+    'insert bits': [2, 3, 4, 6, 8],
+    'position': [[], ['-after']],
+}
 
 
-def pin_of(number, name, pinned_masks=PINNED_MASKS):
-    return 'operation, mode and CPU features' if name == pinned_masks[number % len(pinned_masks)] else None
+def cover():
+    """The runs, each a dictionary: factor -> the index of its value.
+
+    One for each pair of the 14 filter and 7 spread modes.  With a = filter mod 7, a factor
+    that has the value (spread + k * a) mod 7 meets all the values of filter and of spread, and
+    of any factor with another k (from 1 to 6).  Factors with fewer values take these modulo
+    their number.  The others are found by a search."""
+    runs = []
+    for f, s in itertools.product(range(14), range(7)):
+        # (the second 7 filter modes: other values with the same spread mode)
+        value = [(s + k * (f % 7) + k * (f // 7)) % 7 for k in range(7)]
+        runs.append({'filter': f, 'spread': s, 'features': value[1], 'mask': value[2], 'then': value[3],
+                     'elements': value[4], 'streams': value[5], 'segments': value[6]})
+        for factor in runs[-1]:
+            runs[-1][factor] %= len(FACTORS[factor])
+    choice = random.Random(2)
+    for factor in FACTORS:
+        if factor in runs[0]:
+            continue
+        count = len(FACTORS[factor])
+        others = [other for other in FACTORS if other in runs[0]]    # (those found before included)
+        met = collections.Counter()
+        for sweep in range(100):
+            for run in runs:
+                if factor in run:
+                    met.subtract((other, run[other], run[factor]) for other in others)
+                # the value that meets most values of the others for the first time
+                new = [sum(met[other, run[other], v] == 0 for other in others) for v in range(count)]
+                run[factor] = choice.choice([v for v in range(count) if new[v] == max(new)])
+                met.update((other, run[other], run[factor]) for other in others)
+            if sum(n > 0 for n in met.values()) == count * sum(len(FACTORS[other]) for other in others):
+                break
+    for one, two in itertools.combinations(FACTORS, 2):
+        pairs = {(run[one], run[two]) for run in runs}
+        assert len(pairs) == len(FACTORS[one]) * len(FACTORS[two]), 'not every pair of %s and %s' % (one, two)
+    return runs
 
 
-def run(case, cmd, pin, name, expected):
-    """Run a case: a report if it fails, or None."""
-    r = testcase.run(case, cmd, pin, stdout=subprocess.PIPE, stderr=subprocess.PIPE)
-    if r.returncode == 0 and r.stdout == expected:
+def without_bmi2(run):
+    """A run with 256-bit blocks, for every spread mode one, again without BMI2: the ways of
+    SpreadByMask and MergeByMask depend on both, which are values of one factor in the cover."""
+    return FEATURES_256_NO_BMI2 if FACTORS['features'][run['features']] == ['--BlockSize=256'] and run['filter'] < 7 else None
+
+
+def optimized(run):
+    """Whether to compile a run's kernels as usual.  The others are not optimized by the back
+    end, which takes a third of the time.  These are 14 of the runs, with every mode of filter,
+    spread and elements and every set of CPU features."""
+    return run['spread'] == run['filter'] % 7
+
+
+class Reference:
+    """The input files, and the expected output for them."""
+
+    def __init__(self, directory):
+        self.directory = directory
+        self.data = bytes(rng.randrange(256) for _ in range(SIZE))
+        self.write('data', self.data)
+        self.masks = {}
+        for name, bits in masks():
+            self.masks[name] = bits, bytes(rng.randrange(128) * 2 + b for b in bits)
+            self.write('mask ' + name, self.masks[name][1])
+        self.elements = {}
+        for width in FACTORS['width']:
+            self.elements[width] = bytes(rng.randrange(256) for _ in range(SIZE * width // 8))
+            self.write('elements %d' % width, self.elements[width])
+
+        self.counts = {}
+        for bits in FACTORS['insert bits']:
+            self.counts[bits] = self.insertion_counts(bits)
+            self.write('counts %d' % bits, self.counts[bits])
+
+    @staticmethod
+    def insertion_counts(bits):
+        """Numbers of 0s to insert at each position: none, few or many, of small or any numbers."""
+        top = (1 << bits) - 1
+        counts = []
+        while len(counts) < SIZE:
+            density = rng.choice((0, 0.02, 0.1, 0.4, 1))
+            limit = min(top, rng.choice((3, 7, 15, top)))
+            counts += [rng.randint(0, limit) if rng.random() < density else 0 for _ in range(rng.choice((64, 64, 128, 600)))]
+        return bytes(counts[:SIZE - 1] + [top])
+
+    def path(self, name):
+        return os.path.join(self.directory, name.replace(' ', '_'))
+
+    def write(self, name, contents):
+        with open(self.path(name), 'wb') as f:
+            f.write(contents)
+
+    def expected(self, mask, n, then, width, insert_bits, after):
+        """Suffix of the output file -> its contents."""
+        bits, mask_bytes = self.masks[mask]
+        low = self.data if n >= 8 else bytes(c & ((1 << n) - 1) for c in self.data)
+        spread = bytes(c if b else 0 for c, b in zip(low, bits))
+        size = width // 8
+        elements = self.elements[width]
+        return {
+            'filter': bytes(c for c, b in zip(low, bits) if b),
+            'spread': spread,
+            'then': spread if then == 'spread' else low if then == 'merge' else
+                    self.items(bits, mask_bytes, n) if then == 'items' else self.shiftback(bits, low),
+            'elements': b''.join(elements[i * size:(i + 1) * size] for i in range(SIZE) if bits[i]),
+            'insert': b''.join(low[i:i + 1] + bytes(c) if after else bytes(c) + low[i:i + 1]
+                               for i, c in enumerate(self.counts[insert_bits])),
+        }
+
+    @staticmethod
+    def shiftback(bits, low):
+        ones = [i for i in range(SIZE) if bits[i]]
+        shifted = bytearray(SIZE)
+        for to, source in zip(ones, ones[1:]):
+            shifted[to] = low[source]
+        return bytes(shifted)
+
+    def items(self, bits, mask_bytes, n):
+        """d (low) where marked, with 0xA5, the mask byte (rotated) or d itself elsewhere, and
+        the streams of d in reverse order (0 elsewhere), combined by XOR."""
+        width = (1 << min(n, 8)) - 1
+        items = bytearray(SIZE)
+        for i, (d, m) in enumerate(zip(self.data, mask_bytes)):
+            streams = d | m << 8 | (d & 31) << 16  # stream k is bit k
+            reverse = int(format(streams & ((1 << n) - 1), '0%db' % n)[::-1], 2)
+            items[i] = width & (d ^ d ^ d ^ reverse if bits[i] else 0xA5 ^ (m >> 1 | (m & 1) << 7) ^ d)
+        return bytes(items)
+
+
+def check(reference, number, run, mask, features=None):
+    """Do a run (with other CPU features, if given): a report if it fails, or None."""
+    value = {factor: FACTORS[factor][i] for factor, i in run.items() if factor != 'mask'}
+    n, width = value['streams'], value['width']
+    settings = ['-filter=' + value['operation'], '-n=%d' % n, '-width=%d' % width] + value['then'] + value['spread'] + value['segments']
+    settings += ['-insert=%d' % value['insert bits']] + value['position'] + value['insertion']
+    filter_settings = ','.join(s for s in (value['filter'], value['elements']) if s)
+    if filter_settings:
+        settings.append('--filter-by-mask=' + filter_settings)
+    features = features or value['features']
+    if features and features[0].startswith('--'):
+        settings += features
+    elif features:
+        settings.append('--cpu-features=' + ','.join(features))
+    if not optimized(run):
+        settings.append('--backend-optimization-level=none')
+    case = testcase.case_id('filter_spread_merge', settings, mask)
+    if not testcase.selected(case):
         return None
-    return 'FAIL (exit %d): mask %s: %s\n%s' % (r.returncode, name, ' '.join(cmd), r.stderr.decode(errors='replace')[:500])
+    output = reference.path('output %d' % number)
+    cmd = [program, 'all', reference.path('data'), reference.path('mask ' + mask),
+           '-elements=' + reference.path('elements %d' % width),
+           '-counts=' + reference.path('counts %d' % value['insert bits']), '-o=' + output] + settings
+    r = testcase.run(case, cmd, 'the 2-way cover of the settings', stdout=subprocess.PIPE, stderr=subprocess.STDOUT)
+    wrong = []
+    for suffix, expected in reference.expected(mask, n, value['then'][0][len('-then='):], width, value['insert bits'],
+                                                 value['position'] != []).items():
+        try:
+            with open(output + '.' + suffix, 'rb') as f:
+                if f.read() != expected:
+                    wrong.append(suffix)
+            os.remove(output + '.' + suffix)
+        except OSError:
+            wrong.append(suffix + ' (no file)')
+    if r.returncode == 0 and not wrong:
+        return None
+    return 'FAIL (exit %d): mask %s: %s: %s\n%s' % (r.returncode, mask, ', '.join(wrong), ' '.join(cmd),
+                                                   r.stdout.decode(errors='replace')[:500])
 
 
-# The cases of a mask are run together, while its files exist, and reported in order.
+runs = cover()
+runs = ([(run, MASKS[run['mask']]) for run in runs] + [(run, mask) for mask in WHOLE_MASKS for run in runs if optimized(run)]
+        + [(run, MASKS[run['mask']], without_bmi2(run)) for run in runs if without_bmi2(run)])
 failures = 0
-runs = 0
 with tempfile.TemporaryDirectory() as tmp, ThreadPoolExecutor(WORKERS) as pool:
-    data = bytes(rng.randrange(256) for _ in range(SIZE))
-    data_file = os.path.join(tmp, 'data')
-    with open(data_file, 'wb') as f:
-        f.write(data)
-    for name, bits in masks():
-        results = []
-        mask_file = os.path.join(tmp, 'mask')
-        with open(mask_file, 'wb') as f:
-            mask_bytes = bytes(rng.randrange(128) * 2 + b for b in bits)
-            f.write(mask_bytes)
-        for n in (1, 3, 8, 21):
-            low = data if n >= 8 else bytes(c & ((1 << n) - 1) for c in data)
-            ones = [i for i in range(SIZE) if bits[i]]
-            shifted = bytearray(SIZE)
-            for to, source in zip(ones, ones[1:]):
-                shifted[to] = low[source]
-            # items: d (low) where marked, with 0xA5, the mask byte (rotated) or d itself elsewhere,
-            # and the streams of d in reverse order (0 elsewhere)
-            width = (1 << min(n, 8)) - 1
-            items = bytearray(SIZE)
-            for i, (d, m) in enumerate(zip(data, mask_bytes)):
-                streams = d | m << 8 | (d & 31) << 16  # stream k is bit k
-                reverse = int(format(streams & ((1 << n) - 1), '0%db' % n)[::-1], 2)
-                items[i] = width & (d ^ d ^ d ^ reverse if bits[i] else 0xA5 ^ (m >> 1 | (m & 1) << 7) ^ d)
-            expected = {
-                'items': bytes(items),
-                'shiftback': bytes(shifted),
-                'filter': bytes(c for c, b in zip(low, bits) if b),
-                'fields': bytes(c for c, b in zip(low, bits) if b),
-                'bytes': bytes(c for c, b in zip(data, bits) if b),
-                'sets': bytes(c for c, b in zip(low, bits) if b),
-                'pairs': bytes(c for c, b in zip(low, bits) if b),
-                'spread': bytes(c if b else 0 for c, b in zip(low, bits)),
-                'merge': low,
-            }
-            for features in feature_sets:
-                for op, fw in [(op, 64) for op in expected] + ([('spread', 16), ('spread', 32)] if n == 3 else []):
-                    configurations = [[]]
-                    if name == 'few runs' and op not in ('spread', 'items', 'merge'):
-                        continue  # (a mask for the modes of spreading)
-                    if op == 'items' and features not in ([], ['--BlockSize=256'], ['-bmi2']):
-                        continue  # (the kernels of spread and merge again, in one pipeline)
-                    if op == 'bytes':
-                        if n > 1:  # (the number of streams has no effect)
-                            continue
-                    if op in ('filter', 'fields') and name in ('runs', 'sparse'):
-                        configurations.append(['-segment-size=1'])  # (pending data between segments)
-                    if op == 'items' and features == [] and n in (3, 21):
-                        configurations += [['-segment-size=1'], ['--thread-num=4', '-segment-size=4096'],
-                                           ['-DisableInOutAttributes'], ['--separated-merge-by-mask']]
-                        if len(feature_sets) > 1:
-                            configurations.append(['--BlockSize=256', '--cpu-features=-avx512f,-bmi2'])
-                    if (op == 'spread' and fw == 64 and n in (1, 21) and (name == 'density 0.5' or not name.startswith('density'))
-                            and features in ([], ['--BlockSize=256'], ['-bmi2'])):
-                        # (words need PDEP)
-                        pdep = '-bmi2' not in features and platform.machine() == 'x86_64'
-                        configurations += [mode for mode in spread_modes if pdep or '--spread-mode=words' not in mode]
-                    if (op == 'merge' and n in (1, 21) and (name == 'density 0.5' or not name.startswith('density'))
-                            and features in ([], ['--BlockSize=256'])):
-                        configurations += merge_modes if platform.machine() == 'x86_64' else merge_modes[:1]
-                    if op == 'items' and n == 8 and features == []:
-                        configurations += spread_modes[:2]
-                    if op == 'filter' and n in (1, 21) and features in ([], ['--BlockSize=256'], ['-bmi2']):
-                        configurations += filter_modes
-                    for segment in configurations:
-                        cmd = [program, op, data_file, mask_file, '-n=%d' % n, '-fw=%d' % fw, '--enable-object-cache=0'] + segment
-                        if features and features[0].startswith('--'):
-                            cmd += features
-                        elif features:
-                            cmd.append('--cpu-features=' + ','.join(features))
-                        case = testcase.case_id('filter_spread_merge', [op] + cmd[4:], name)
-                        pin = None
-                        # (the most streams that the configuration has)
-                        if n == (1 if op == 'bytes' else 3 if fw != 64 else 8 if op == 'items' and segment in spread_modes else 21):
-                            pinned_masks = PINNED_FILTER_MASKS
-                            if op in ('filter', 'fields') and segment == ['-segment-size=1']:
-                                pinned_masks = ('runs', 'sparse')
-                            elif op == 'spread' and segment in spread_modes:
-                                pinned_masks = PINNED_SPREAD_MODE_MASKS
-                            elif op in ('spread', 'items', 'merge'):
-                                pinned_masks = PINNED_MASKS
-                            if op == 'merge' and segment in merge_modes:
-                                number = merge_modes.index(segment) + (0 if features == [] else 2)
-                                pin = pin_of(number, name, PINNED_SPREAD_MODE_MASKS)
-                            else:
-                                pin = pin_of(number_of(op, fw, *cmd[7:]), name, pinned_masks)
-                        if name in ('all', 'none') and n in (1, 21) and features == segment == []:
-                            pin = 'nothing or everything marked'
-                        if not testcase.selected(case):
-                            continue
-                        results.append(pool.submit(run, case, cmd, pin, name, expected[op]))
-        # One stream of bytes or wider elements, one for each position.
-        for width in (8, 16, 32, 64) if name != 'few runs' else ():
-            size = width // 8
-            elements_file = os.path.join(tmp, 'elements%d' % width)
-            elements = data[:SIZE * size] if size == 1 else bytes(rng.randrange(256) for _ in range(SIZE * size))
-            with open(elements_file, 'wb') as f:
-                f.write(elements)
-            expected_elements = b''.join(elements[i * size:(i + 1) * size] for i in range(SIZE) if bits[i])
-            for features in feature_sets:
-                for mode in ([], ['--filter-by-mask=elements=packs'], ['--filter-by-mask=elements=compress'],
-                             ['--filter-by-mask=elements=compress', '-segment-size=1'], ['--filter-by-mask=elements=table'],
-                             ['--filter-by-mask=elements=table', '-segment-size=1', '--thread-num=4']):
-                    cmd = [program, 'bytes', elements_file, mask_file, '-width=%d' % width, '--enable-object-cache=0'] + mode
-                    if features and features[0].startswith('--'):
-                        cmd += features
-                    elif features:
-                        cmd.append('--cpu-features=' + ','.join(features))
-                    case = testcase.case_id('filter_spread_merge', ['bytes'] + cmd[4:], name)
-                    number = number_of('elements', *cmd[6:])
-                    pin = pin_of(number, name, PINNED_FILTER_MASKS) if width == (8, 16, 32, 64)[number % 4] else None
-                    if not testcase.selected(case):
-                        continue
-                    results.append(pool.submit(run, case, cmd, pin, name, expected_elements))
-        for result in results:
-            runs += 1
-            failure = result.result()
-            if failure:
-                failures += 1
-                print(failure, flush=True)
-    # The data with 0s inserted before or after each position.
-    insertion_rng = random.Random(2)
-    results = []
-    for size in (4096, 10001):
-        for bits in (2, 3, 4, 6, 8):
-            counts = insertion_counts(size, bits, insertion_rng)
-            name = '%d counts of %d bits' % (size, bits)
-            insert_file = os.path.join(tmp, 'insert%d' % size)
-            counts_file = os.path.join(tmp, 'counts%d.%d' % (size, bits))
-            with open(insert_file, 'wb') as f:
-                f.write(data[:size])
-            with open(counts_file, 'wb') as f:
-                f.write(bytes(counts))
-            for after in (False, True):
-                expected_bytes = b''.join(data[i:i + 1] + bytes(c) if after else bytes(c) + data[i:i + 1] for i, c in enumerate(counts))
-                for number, (features, mode) in enumerate(insertion_modes):
-                    if platform.machine() != 'x86_64' and features:
-                        continue
-                    if features == ['--BlockSize=256'] and len(feature_sets) == 1:
-                        continue
-                    cmd = [program, 'insert', insert_file, counts_file, '-n=%d' % bits, '--enable-object-cache=0'] + mode
-                    if after:
-                        cmd.append('-after')
-                    if features and features[0].startswith('--'):
-                        cmd += features
-                    elif features:
-                        cmd.append('--cpu-features=' + ','.join(features))
-                    case = testcase.case_id('filter_spread_merge', ['insert'] + cmd[4:], name)
-                    # (4 bits: every way of the kernel; 8: runs of more than a word)
-                    pin = 'mode of insertion' if size == 10001 and bits == (4 if number != 5 else 8) and after == (number % 2 == 1) else None
-                    if size == 10001 and bits == 8 and mode == [] and features == [] and not after:
-                        pin = 'mode of insertion'
-                    if not testcase.selected(case):
-                        continue
-                    results.append(pool.submit(run, case, cmd, pin, name, expected_bytes))
-    for result in results:
-        runs += 1
-        failure = result.result()
+    reference = Reference(tmp)
+    for failure in pool.map(lambda numbered: check(reference, numbered[0], *numbered[1]), enumerate(runs)):
         if failure:
             failures += 1
             print(failure, flush=True)
-print('%d runs, %d failures%s' % (runs, failures, testcase.left_out()))
+print('%d runs, %d failures%s' % (len(runs), failures, testcase.left_out()))
 sys.exit(1 if failures else 0)

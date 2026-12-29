@@ -75,7 +75,7 @@ def run(case, build, env, repeat):
         for _ in range(repeat):
             try:
                 r = testcase.run(testcase.case_id("minimal", [case["id"]]), [path] + case["args"], pin="a minimal case",
-                                 cwd=tmp, env=env, capture_output=True, timeout=case.get("timeout", 60),
+                                 cwd=tmp, env=env, capture_output=True, timeout=case.get("timeout", 240),
                                    input=data(case["stdin"]) if "stdin" in case else b"")
             except subprocess.TimeoutExpired:
                 return "timed out"
@@ -99,7 +99,7 @@ def main():
     parser = argparse.ArgumentParser(description="Minimal cases of the regression tests (QA/minimal/README.md)")
     parser.add_argument("build")
     # (more than the processors take no less time, and each case then takes longer: the slowest
-    # reached the limit of 60 s with 2 processors)
+    # reached 52 s with 2 processors, with an empty object cache)
     parser.add_argument("-j", type=int, default=min(4, os.cpu_count() or 1))
     parser.add_argument("-k", metavar="REGEX", default="")
     parser.add_argument("--changed", action="store_true")

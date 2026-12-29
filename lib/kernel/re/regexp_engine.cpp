@@ -242,6 +242,11 @@ std::string RE_Kernel::makeSignature(RE_CompilerContext & ctxt, RE * re) {
     }
     std::string canon_string = Printer_RE::PrintRE(canonicalizeExternals(re, externalList));
     //llvm::errs() << "RE_Kernel: " << canon_string << "\n";
+    if (LLVM_UNLIKELY(codegen::AnyAssertionOptionIsSet())) {
+        // The assertions on a stream set report the name of its binding (see makeInputBindings).
+        for (const auto & name : localAlphabets) canon_string += '\n' + name;
+        for (const auto & name : externalList) canon_string += '\n' + name;
+    }
     sigstrm << ":" << Kernel::getStringHash(canon_string);
     sigstrm.flush();
     return signature;

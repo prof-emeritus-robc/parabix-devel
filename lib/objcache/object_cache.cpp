@@ -22,7 +22,6 @@
 #include <cctype>
 #include <llvm/ADT/StringExtras.h>
 #include <llvm/ADT/StringMap.h>
-#include <llvm/IR/DerivedTypes.h>
 #include <llvm/Support/xxhash.h>
 #if LLVM_VERSION_MAJOR < 17
 #include <llvm/Support/Host.h>
@@ -537,11 +536,12 @@ ParabixObjectCache::LoadResult ParabixObjectCache::lookupCachedObjectFileIn(cons
  * A SHA-1 of the printed module, less its name (and the source file name, which is the same): that holds the
  * source tag of the kernel, and is not part of the code.
  *
- * The suffix LLVM appends to make the name of a struct type unique within its LLVMContext (e.g. %Foo.3) depends
- * on whatever else that context holds, which varies from run to run.  So each struct type of the module is given
- * a new name wherever it occurs: that without the suffix, and the type's number among those whose names then
- * are the same, in order of occurrence.  Different names remain different, as they must: a module whose hash is
- * that of another gets its object.  Quoted strings, other than quoted names, are left alone.
+ * Nor are the names of values, blocks and types: those of a kernel's arguments, e.g., can come from the stream
+ * sets given to it, and the suffix LLVM appends to make the name of a struct type unique within its LLVMContext
+ * (%Foo.3) depends on whatever else that context holds, which varies from run to run.  So each name after a '%',
+ * and that of each label, becomes a number, in order of occurrence in the module.  Different names remain
+ * different, as they must: a module whose hash is that of another gets its object.  The names of functions and
+ * global variables, and quoted strings, are left alone.
  ** ------------------------------------------------------------------------------------------------------------- */
 static std::string computeIRHash(const Module & M) {
     std::string ir;
@@ -549,36 +549,13 @@ static std::string computeIRHash(const Module & M) {
     M.print(out, nullptr);
     out.flush();
 
-    StringMap<std::string> renamed; // as printed (without quotes, and with its escapes)
-    for (const StructType * const type : M.getIdentifiedStructTypes()) {
-        if (type->hasName()) {
-            std::string name;
-            raw_string_ostream escaped(name);
-            printEscapedString(type->getName(), escaped);
-            renamed.try_emplace(escaped.str());
-        }
-    }
-    StringMap<unsigned> count;
-    auto rename = [&](const StringRef name) -> StringRef {
-        const auto f = renamed.find(name);
-        if (f == renamed.end()) return StringRef{};
-        if (f->second.empty()) {
-            const StringRef digits = name.take_back(name.size() - std::min(name.size(), name.find_last_not_of("0123456789") + 1));
-            StringRef base = name;
-            if (!digits.empty() && digits.size() + 1 < name.size() && name[name.size() - digits.size() - 1] == '.') {
-                base = name.drop_back(digits.size() + 1);
-            }
-            // (no printed name holds a '\1')
-            f->second = (base + "\1" + Twine(count[base]++)).str();
-        }
-        return f->second;
-    };
+    StringMap<unsigned> numbers;
     auto isIdentChar = [](const char c) {
         return isAlnum(c) || c == '_' || c == '.' || c == '$' || c == '-';
     };
 
     std::string normal;
-    normal.reserve(ir.size() + ir.size() / 16);
+    normal.reserve(ir.size());
     const StringRef text(ir);
     size_t i = 0;
     while (text.substr(i).starts_with("; ModuleID = ") || text.substr(i).starts_with("source_filename = ")) {
@@ -616,12 +593,11 @@ static std::string computeIRHash(const Module & M) {
         }
         // a name, or a label at the start of a line, which is a name without its %
         const StringRef name = takeName();
-        const StringRef to = (c == '%' || (i < n && text[i] == ':')) ? rename(name) : StringRef{};
-        if (to.empty()) {
-            normal.append(ir, start, i - start);
+        if (!name.empty() && (c == '%' || (i < n && text[i] == ':'))) {
+            normal.push_back('%');
+            normal += std::to_string(numbers.try_emplace(name, numbers.size()).first->second);
         } else {
-            if (c == '%') normal.push_back('%');
-            normal.append(to.data(), to.size());
+            normal.append(ir, start, i - start);
         }
         lineStart = false;
     }

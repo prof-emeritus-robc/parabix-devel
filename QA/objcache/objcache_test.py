@@ -19,6 +19,9 @@
 #     compiled, and a damaged object is not used;
 #   - optimization levels: an object is replaced by one of higher levels, which
 #     then serves runs at lower levels, and every .kernel file that names it;
+#   - names: runs with options that change the code of a pipeline, and runs of icgrep
+#     that share a pipeline but not the regular expression, one after the other on one
+#     cache, with -VerifyCache: each finds the code that would be generated for it;
 #   - a pipeline compiled around kernels read from the cache sees their full
 #     state (hexlines, three threads), so that stateful kernels are not run
 #     data parallel.
@@ -288,6 +291,39 @@ def shared_object_checks(args, tool, failures):
     print('%s: objects shared by IR, and replaced by those of higher levels only' % tool.name)
 
 
+def cache_name_checks(args, failures, work_dir):
+    """What changes the code of a kernel must change its name, or a run uses the code of another."""
+    path = os.path.join(work_dir, 'names_input.txt')
+    with open(path, 'w') as f:
+        f.write('hello world\nabcabc\nbbbbbb \u00e9\n')
+
+    def runs(program, variants):
+        tool = os.path.join(args.bin_dir, program)
+        if not os.path.exists(tool):
+            return
+        with tempfile.TemporaryDirectory(prefix='objcache-') as cache_dir:
+            for variant in variants:
+                cmd = [tool, '--object-cache-dir=' + cache_dir, '-VerifyCache'] + shlex.split(args.flags) + variant + [path]
+                result = subprocess.run(cmd, stdout=subprocess.PIPE, stderr=subprocess.PIPE, timeout=600)
+                failures.check(result.returncode in (0, 1) and b'ERROR' not in result.stderr, 'names: %s %s: %s' % (
+                    program, ' '.join(variant), result.stderr.decode('utf-8', 'replace')[:200]))
+                yield variant, result.stderr.decode('utf-8', 'replace')
+
+    # (-SerializeThreads is left out: hexlines does not compile with it.)
+    for _ in runs('hexlines', [[], ['-VerifyIR'], ['-DisableInOutAttributes'], ['-DisableThreadLocalStreamSets'], ['-TraceCounts'],
+                               ['-EnableCycleCounter'], ['-asserts=pipeline'], []]):
+        pass
+    # These regular expressions have the same pipelines, which call the RE kernel by pointer.
+    named = {}
+    for variant, report in runs('icgrep', [['-c', 'abc'], ['-c', 'w[a-z]r'],
+                                           ['-c', '-EnableCycleCounter', 'abc'], ['-c', '-EnableCycleCounter', 'w[a-z]r']]):
+        named[' '.join(variant)] = set(re.findall(r'\bRE[^:\s]*:[0-9a-f]{40}', report))
+    reports = [v for k, v in named.items() if 'Cycle' in k]
+    failures.check(not named or (all(reports) and not reports[0] & reports[1]),
+                   'names: a cycle counter report names the RE kernel of another run: %s' % reports)
+    print('names: options and regular expressions that share a cache checked')
+
+
 def cached_kernel_state_check(args, failures, work_dir):
     """A pipeline compiled around kernels read from the cache must see their full state.
 
@@ -401,6 +437,7 @@ def main():
         tools = make_tools(args, work_dir)
         quick_checks(args, tools, failures)
         shared_object_checks(args, tools[0], failures)
+        cache_name_checks(args, failures, work_dir)
         cached_kernel_state_check(args, failures, work_dir)
         if args.build_dir:
             rebuild_checks(args, tools, failures)

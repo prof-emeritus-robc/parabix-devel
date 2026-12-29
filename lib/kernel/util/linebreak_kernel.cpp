@@ -28,8 +28,10 @@ std::string sourceShape(StreamSet * s) {
     return std::to_string(s->getNumElements()) + "x" + std::to_string(s->getFieldWidth());
 }
 
-Bindings makeInputScalarBindings(Scalar * signalNullObject) {
-    if (signalNullObject) {
+// The object is taken only if it is used, when a null aborts: what a kernel takes must be
+// known from its name.
+Bindings makeInputScalarBindings(NullCharMode nullMode, Scalar * signalNullObject) {
+    if (nullMode == NullCharMode::Abort && signalNullObject) {
         return {Binding{"handler_address", signalNullObject}};
     } else {
         return {};
@@ -63,7 +65,7 @@ UnixLinesKernelBuilder::UnixLinesKernelBuilder(LLVMTypeSystemInterface & ts,
 : PabloKernel(ts, "UnixLines" + sourceShape(Basis) + EOF_annotation(eofMode) + NullModeAnnotation(nullMode),
               {Binding{"basis", Basis}},
               makeOutputBreakBindings(eofMode, LineEnds),
-              makeInputScalarBindings(signalNullObject), {}),
+              makeInputScalarBindings(nullMode, signalNullObject), {}),
 mEOFmode(eofMode),
 mNullMode(nullMode) {
     if (nullMode == NullCharMode::Abort) {
@@ -162,7 +164,7 @@ UnicodeLinesKernelBuilder::UnicodeLinesKernelBuilder(LLVMTypeSystemInterface & t
               {Binding{"basis", Basis, FixedRate(), LookAhead(1)},
                   Binding{"lf", LF, FixedRate(), LookAhead(1)}},
               makeOutputBreakBindings(eofMode, LineEnds),
-              makeInputScalarBindings(signalNullObject), {}),
+              makeInputScalarBindings(nullMode, signalNullObject), {}),
 mEOFmode(eofMode),
 mNullMode(nullMode) {
     if (eofMode == UnterminatedLineAtEOF::Add1) {

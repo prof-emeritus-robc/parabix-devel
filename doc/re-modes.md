@@ -13,7 +13,8 @@ between them. §1 gives the overall flow.
 
 1. **Preparation** (`prepareRE`, `PreparedRE`): `resolveModesAndExternalSymbols`
    (escapes, grapheme mode, properties, including property values given by
-   REs, case folding, `-U2` equivalences, possessive quantifiers as `X*(?!X)`),
+   REs, case folding, `-U2` equivalences, atomic groups by lookaheads (§1.3),
+   possessive quantifiers as `X*(?!X)`),
    then `regular_expression_passes` (`standardizeAssertions`, star normal form,
    `minimizeRE`/`simplifyRE`, `resolveDiffs`). The passes are a table of
    `{name, goals, pass}` (`lib/re/unicode/regex_passes.cpp`); each goal runs
@@ -203,6 +204,41 @@ externals.
   its `-ShowPlan` decisions (the steps of the walk, the boundaries of each
   capture, the rotations) and `replaceMatches` and `captureSpansPipeline`
   all use it.
+
+### 1.3 Atomic groups
+
+`resolveAtomicGroups` (`lib/re/transforms/resolve_atomic.cpp`) rewrites each
+`(?>…)` into an RE without order, so nothing after it knows of atomic groups. It
+runs after classes and case are final, and before possessive quantifiers are
+resolved. With K for the rest of the group (never what follows the group):
+
+- `(A|B)K` → `(A|(?!AK)B)K`;
+- greedy `R*K` → `R*(?!R+K)K`, lazy `R*?K` → `((?!K)R)*K`;
+- the choices within R are rewritten in the same way, with `R*K` as their rest.
+
+A choice so depends only on the position where it is made, not on how the position
+was reached: markers that meet can be merged, and matching stays linear.
+
+**Order.** The parser marks the alternations and repetitions of an atomic group
+(`Alt::isOrdered`, `Rep::Kind::Greedy` and `Lazy`), and the transformers keep the
+marks: `makeAlt` otherwise moves classes and the empty alternative last, and
+`makeRep` merges nested repetitions. A pass that builds an `Alt` or `Rep` anew
+before `resolveAtomicGroups` must keep them, or matches are wrong with no error.
+
+**Fewer lookaheads.** None is made where what is excluded and what has to match begin
+with different characters; an excluded class is subtracted from the class it precedes;
+and an expression with a single end needs no choice. This decides which REs
+have exact spans: `(?>[ab]*?b)c` becomes `a*bc`, which has them, and
+`(?>(?:a|ab)*c)d` has none, so `-o` is an error, and `--replace` often refuses.
+
+**Limits.** An unbounded repetition of a nullable RE, a back-reference copied into a
+lookahead and a permutation of terms of variable length are errors, as is a total
+size of the lookaheads and copies over `--max-atomic-group-size` (100). The limit is
+from measured compile times: time-outs of 10 s became common above it. Some smaller
+REs with nested choices still take longer than that to compile; in the one profiled, the time went
+to the pipeline compiler's search for a buffer layout. A lookahead made here can also
+fail the general preconditions of lookaheads (§4), whose error does not name the
+atomic group.
 
 ## 2. Indexing modes
 

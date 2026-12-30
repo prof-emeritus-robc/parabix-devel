@@ -66,6 +66,17 @@ ERRORS = [
     (r'^(?>(?:a|ab)(?:é|éa)b)', ['--max-atomic-group-size=3'], '--max-atomic-group-size=3'),
 ]
 
+# What is written: (flags, pattern, output, with <> for the colours).  The matched
+# text and the replacement need forms without lookaheads, or of few lengths.
+OPTIONS_TEXT = 'ébaébé\nabcé\nab\naab\n'
+OPTIONS = [
+    (['-o'], r'(?>[ab]*?b)[ac]', 'ba\nabc\n'),
+    (['--colors=always'], r'(?>a|ab)b', '<ab>cé\n<ab>\na<ab>\n'),
+    (['--replace=<>'], r'(?>[ab]*b)é', 'ébaé<>\n'),
+    (['-x'], r'(?>a|ab)', ''),
+    (['-x'], r'(?>ab|a)', 'ab\n'),
+]
+
 
 def lines_file(tmp):
     path = os.path.join(tmp, 'lines.txt')
@@ -117,16 +128,18 @@ def main():
             if run.returncode < 2 or message not in run.stderr:
                 failures += 1
                 print('FAIL %s: want the error "%s", got status %d\n%s' % (pattern, message, run.returncode, run.stderr))
-        #  The matched text (-o) needs the forms without lookaheads.
-        case = testcase.case_id('atomic_groups', ['-o'], 'spans')
-        if testcase.selected(case):
-            spans = os.path.join(tmp, 'spans.txt')
-            with open(spans, 'w', encoding='utf-8') as f:
-                f.write('ébaébé\nabcé\nbb\n')
-            run = testcase.run(case, [icgrep, '-o', r'(?>[ab]*?b)[ac]', spans], capture_output=True, encoding='utf-8')
-            if run.stdout != 'ba\nabc\n':
+        path = os.path.join(tmp, 'options.txt')
+        with open(path, 'w', encoding='utf-8') as f:
+            f.write(OPTIONS_TEXT)
+        for flags, pattern, expected in OPTIONS:
+            case = testcase.case_id('atomic_groups', flags, pattern)
+            if not testcase.selected(case):
+                continue
+            run = testcase.run(case, [icgrep] + flags + [pattern, path], capture_output=True, encoding='utf-8')
+            output = run.stdout.replace('\x1b[01;31m\x1b[K', '<').replace('\x1b[m', '>')
+            if output != expected:
                 failures += 1
-                print('FAIL -o: got %r\n%s' % (run.stdout, run.stderr))
+                print('FAIL %s %s: want %r, got %r\n%s' % (' '.join(flags), pattern, expected, output, run.stderr))
     print('%d failures%s' % (failures, testcase.left_out()))
     return 1 if failures else 0
 

@@ -34,15 +34,16 @@ are rare or absent in other regular expression engines (§7):
 
 - **Linear-time matching.** Constructs that would need backtracking or
   super-linear time are restricted or refused: back-references must be of
-  fixed length at a fixed distance (§5), and atomic groups, recursion and
-  conditionals are not part of PXRE (§8.1).
+  fixed length at a fixed distance (§5), and recursion and conditionals are
+  not part of PXRE (§8.1).
 - **Matching within regions.** The input is divided into match regions, such as
   lines, records or fields. A match never crosses the boundary of a region, `^`
   and `$` are the start and end of the region, and `.` matches any character within it, so
   the flags that concern multi-line matching are unneeded (§3.4, §3.6, §6.6).
 - **Matching finds matches, not paths.** Lazy and possessive quantifiers are
   accepted, but which regions match does not depend on an order of trying
-  alternatives (§3.5).
+  alternatives, except within an atomic group `(?>…)`, whose meaning is that
+  order (§3.5).
 - **Uniform escaping.** The metacharacters `\ . ^ $ | ? * + ( ) [ {` always
   have their special meaning when written bare, and a backslash makes any of
   them, or any other ASCII punctuation character, literal. In particular `{`
@@ -131,8 +132,9 @@ super-linear or NP-hard, and they are restricted or refused:
 - **Bounded repetitions** that have to be expanded are limited to 10 copies, others to
   bounds of about a million, and nested repetitions to a depth of 5 (§8.3), so that a
   short expression cannot stand for a very large one.
-- **Atomic groups, recursion, conditionals and callouts** are not part of
-  PXRE (§8.1).
+- **Atomic groups** are rewritten with lookaheads that depend on the position
+  alone, whose total size is limited (§8.3).
+- **Recursion, conditionals and callouts** are not part of PXRE (§8.1).
 
 The guarantee covers matching. The costs of compiling an expression, and of the
 memory that a few lookaheads need, are described in §8.3.
@@ -414,6 +416,20 @@ bracket expressions, POSIX classes `[:name:]`, and property classes `\p{…}`.
   - Possessive forms (`*+`, `++`, `?+`, `{m,n}+`) take the longest repetition,
     with no backtracking into it: `X*+` is compiled as `X*(?!X)`.
   - A lower bound greater than the upper bound is an error.
+- **Atomic groups** `(?>…)` match in one way only: the first in the order in
+  which PCRE tries them, an earlier alternative before a later one, more
+  repetitions before fewer (fewer before more in a lazy form). What follows the
+  group cannot make it match in another way.
+  - Only the group itself decides: `(?>a|ab)c` does not match `abc`, but
+    `(?>(?:a|ab)c)` does, as the choice is followed by the `c` within the group.
+  - A possessive quantifier takes the *longest* repetition, where PCRE defines
+    `X*+` as `(?>X*)`. The two differ if an earlier alternative of X is a prefix of
+    a later one: on `abc`, `(?:a|ab)*+c` matches, and `(?>(?:a|ab)*)c` does not. In
+    an atomic group, too, a possessive quantifier takes the longest repetition.
+  - Some groups are errors: an unbounded repetition of what may match the empty
+    string (`(?>(?:a*|b)*)`), a permutation phrase of terms of variable length, a
+    back-reference that would be copied into a lookahead, and groups over the
+    limits of §8.3.
 
 | Pattern | Flags | Text | Result |
 |---|---|---|---|
@@ -422,6 +438,14 @@ bracket expressions, POSIX classes `[:name:]`, and property classes `\p{…}`.
 | `^c{1,3}b$` | | `cccb` | match |
 | `a*+a` | | `aaa` | no match |
 | `[ab]*+c` | | `abc` | match |
+| `(?>a\|ab)c` | | `abc` | no match |
+| `(?>ab\|a)c` | | `abc` | match |
+| `(?>(?:a\|ab)c)` | | `abc` | match |
+| `(?>a*)a` | | `aaa` | no match |
+| `^(?>a*?)b` | | `ab` | no match |
+| `^(?:a\|ab)*+c` | | `abc` | match |
+| `^(?>(?:a\|ab)*)c` | | `abc` | no match |
+| `(?>(?:a*\|b)*)c` | | `abc` | error |
 | `(?\|(a)b\|(c)d)` | | `cd` | match |
 | `a(?#comment)c` | | `ac` | match |
 | `.{1,3}` | | `abc` | match |
@@ -1112,7 +1136,7 @@ in O(m·n) time (§1); the others make no sense for matching within regions
 | caseless back-references under `(?i)` | a back-reference compares the characters themselves; `\p{scf=\1}` compares them caselessly (§5) |
 | bounded repetitions of any expression | limited to 10 copies for those that have to be expanded, and to a bound of 1,048,576 for others, which protects against expressions that are costly to compile (§8.3) |
 | repetitions nested to any depth | limited to a depth of 5, after simplification (§8.3) |
-| atomic groups `(?>…)` | an error ("Atomic grouping not supported"); possessive quantifiers are provided (§3.5) |
+| possessive quantifiers as atomic groups | `X*+` takes the longest repetition of X, which `(?>X*)` may not (§3.5) |
 | recursion `(?R)`, `(?1)`, subroutine calls `(?&name)` | an error; named RFC regexes (§7.5) are calls of a kind, limited to regular rules |
 | conditionals `(?(1)…\|…)` | an error |
 | callouts, backtracking control verbs | not provided; they control a backtracking search |
@@ -1167,6 +1191,21 @@ can be trusted.
 | `^a{2,1048577}$` | | `aaa` | error |
 | `^(?:a{2,3000}b){2,3000}$` | | `aabaab` | error |
 | `^(?:a{2,3000}b){2,3000}$` | `--max-log2-repetition-steps=24` | `aabaab` | match |
+
+**Atomic groups.** Each choice within an atomic group (§3.5) may need a
+lookahead that holds the rest of the group, and a bounded repetition with choices is
+copied, at most 10 times as above. The total size of these lookaheads and copies
+is limited to **100** characters, classes and assertions, as nested choices multiply it. No
+lookahead is needed where the alternatives begin with different characters, as in
+`(?>[^,]*,)`; an alternation of 21 keywords comes to about 50. `--max-atomic-group-size`
+sets another limit (0 for none).
+
+| Pattern | Flags | Text | Result |
+|---|---|---|---|
+| `^(?>(?:[^,]*,){11})` | | `1,2,3,4,5,6,7,8,9,10,11,12` | match |
+| `^(?>(?:.*?,){11})` | | `1,2,3,4,5,6,7,8,9,10,11,12` | error |
+| `^(?>(?:a\|ab)(?:c\|cd)e)` | | `abcde` | match |
+| `^(?>(?:a\|ab)(?:c\|cd)e)` | `--max-atomic-group-size=3` | `abcde` | error |
 
 **Nested repetitions.** Repetitions may be nested up to **5 deep**: `(((a+b)+c)+d)+` is 4
 deep. This counts `X*`, `X+` and any bounded repetition of more than one, of a single

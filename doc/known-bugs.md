@@ -115,6 +115,17 @@ An entry is removed when its bug is fixed; the fixing commit says so.
   only where the borrowed element is a carry pack.) *Last confirmed:*
   2026-12-20, build23 (a temporary probe kernel).
 
+## icgrep
+
+- **A possessive repetition of a nullable RE matches nothing.** `(?:a?)*+b`, as
+  well as `(?:a?)++b` and `(?:(?:ab)*)++b`, selects neither of the lines `b` and `ab`; the
+  RE is simplified to an empty alternation (`-ShowREs`). `(?:a?)*b` selects both.
+  *Last confirmed:* 2026-12-30, build23.
+
+- **Two lines are written without the line break between them.** With the lines `b`
+  and `bé`, `icgrep -n '^b(?:é|(?!é))$'` (or `'^b(?:é?+)$'`) writes `1:b2:bé`.
+  *Last confirmed:* 2026-12-30, build23 and the installed icgrep.
+
 ## xlit
 
 - **A region moved after a capture of more than 64 characters is corrupted.**

@@ -18,6 +18,7 @@
 #include <re/transforms/re_transformer.h>
 #include <re/transforms/remove_nullable.h>
 #include <re/transforms/resolve_ranges.h>
+#include <re/transforms/resolve_atomic.h>
 #include <re/transforms/resolve_possessive.h>
 #include <re/transforms/capture_removal.h>
 #include <re/transforms/inline_grammar_rules.h>
@@ -134,6 +135,9 @@ RE * resolveModesAndExternalSymbols(RE * r, GrepLinesFunctionType grep, RE_Goal 
             }
             return r;}},
         {"resolveCaseInsensitiveMode", AllGoals, [](RE * r) {return resolveCaseInsensitiveMode(r);}},
+        //  Atomic groups are resolved to lookaheads and possessive repetitions,
+        //  once modes that change what is matched are resolved.
+        {"resolveAtomicGroups", AllGoals, [](RE * r) {return resolveAtomicGroups(r);}},
         //  Possessive repetitions are resolved once the character classes are final
         //  (ranges and case-insensitive classes resolved), so that classes following
         //  them can be compared with those repeated.

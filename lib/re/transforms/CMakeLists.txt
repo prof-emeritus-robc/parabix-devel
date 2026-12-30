@@ -20,6 +20,7 @@ SRC
     reference_transform.cpp
     relax_lookaheads.cpp
     remove_nullable.cpp
+    resolve_atomic.cpp
     resolve_diffs.cpp
     resolve_possessive.cpp
     resolve_ranges.cpp

@@ -1,0 +1,232 @@
+/*
+ *  Part of the Parabix Project, under the Open Software License 3.0.
+ *  SPDX-License-Identifier: OSL-3.0
+ */
+
+#include <re/transforms/resolve_atomic.h>
+
+#include <re/adt/adt.h>
+#include <re/analysis/re_analysis.h>
+#include <re/toolchain/toolchain.h>
+#include <re/transforms/capture_removal.h>
+#include <re/transforms/re_transformer.h>
+#include <llvm/ADT/Twine.h>
+#include <llvm/Support/Casting.h>
+#include <llvm/Support/ErrorHandling.h>
+#include <algorithm>
+#include <map>
+#include <vector>
+
+using namespace llvm;
+
+namespace re {
+
+//
+//  An atomic group matches the first way, in the order that a backtracking
+//  matcher tries them, in which its whole body matches.  So at each choice within
+//  the body, it takes the first alternative from which the rest K of the body
+//  can still match.  Whether it can depends only on the position, not on where
+//  the group began, so the choice is a lookahead, and markers from several
+//  starts can be matched together:
+//    (A|B) K     is  (A | (?!A K) B) K
+//    R* K        is  R* (?!R+ K) K                 (greedy)
+//    R*? K       is  ((?!K) R)* K                  (lazy)
+//  No lookahead is needed for the alternative taken: where its rest cannot match,
+//  neither can what follows it here.  The choices within A, B and R are resolved
+//  in the same way, with their own rest: K for A and B, and R* K for R.
+//
+//  The rest never includes what follows the group, which is what makes it atomic.
+//
+//  A subexpression with a single end (all its matches from a position end
+//  together) needs no choice.
+//
+class AtomicGroupResolver final : public RE_Transformer {
+public:
+    AtomicGroupResolver() : RE_Transformer("ResolveAtomicGroups") {}
+protected:
+    //  The transformation gives an RE that matches the same strings, with the
+    //  groups within resolved and no record of the order of its choices.
+    RE * transformGroup(Group * g) override;
+    RE * transformAlt(Alt * alt) override;
+    RE * transformRep(Rep * rep) override;
+private:
+    //  e, matching only the first way in which it can be followed by K.
+    RE * first(RE * e, RE * K);
+    RE * firstOfAlt(Alt * alt, RE * K);
+    RE * firstOfRep(Rep * rep, RE * K);
+    //  Up to n more repetitions of R, before K.
+    RE * optional(RE * R, int n, bool lazy, RE * K);
+    //  (?!e), with no captures.
+    RE * notAhead(RE * e);
+    std::map<Group *, RE *> mResolved;
+};
+
+//  Whether all the matches of e from any one position end at the same position.
+static bool hasSingleEnd(RE * e) {
+    const auto range = getLengthRange(e, &cc::Unicode);
+    if (range.first == range.second) return true;
+    if (Group * g = dyn_cast<Group>(e)) {
+        return (g->getMode() == Group::Mode::Atomic) || hasSingleEnd(g->getRE());
+    } else if (Seq * seq = dyn_cast<Seq>(e)) {
+        return std::all_of(seq->begin(), seq->end(), hasSingleEnd);
+    } else if (Capture * c = dyn_cast<Capture>(e)) {
+        return hasSingleEnd(c->getCapturedRE());
+    } else if (Rep * rep = dyn_cast<Rep>(e)) {
+        return ((rep->getKind() == Rep::Kind::Possessive) || (rep->getLB() == rep->getUB())) && hasSingleEnd(rep->getRE());
+    }
+    return false;
+}
+
+static void checkCopies(const int64_t copies) {
+    if ((MaxRepetitionExpansion != 0) && (copies > static_cast<int64_t>(MaxRepetitionExpansion))) {
+        report_fatal_error(Twine("an atomic group has a bounded repetition to be expanded to ") + Twine(copies) +
+                           " copies, more than --max-repetition-expansion=" + Twine(MaxRepetitionExpansion));
+    }
+}
+
+RE * AtomicGroupResolver::transformGroup(Group * g) {
+    if (g->getMode() != Group::Mode::Atomic) return RE_Transformer::transformGroup(g);
+    const auto f = mResolved.find(g);
+    if (f != mResolved.end()) return f->second;
+    RE * const r = first(g->getRE(), makeSeq());
+    mResolved.emplace(g, r);
+    return r;
+}
+
+RE * AtomicGroupResolver::transformAlt(Alt * alt) {
+    if (!alt->isOrdered()) return RE_Transformer::transformAlt(alt);
+    std::vector<RE *> alts;
+    for (RE * a : *alt) alts.push_back(transform(a));
+    return makeAlt(alts.begin(), alts.end());
+}
+
+RE * AtomicGroupResolver::transformRep(Rep * rep) {
+    if ((rep->getKind() != Rep::Kind::Greedy) && (rep->getKind() != Rep::Kind::Lazy)) {
+        return RE_Transformer::transformRep(rep);
+    }
+    return makeRep(transform(rep->getRE()), rep->getLB(), rep->getUB());
+}
+
+RE * AtomicGroupResolver::notAhead(RE * e) {
+    if (hasReference(e)) {
+        report_fatal_error("a back reference in an atomic group is not supported where the group has a choice before it");
+    }
+    return makeNegativeLookAheadAssertion(removeUnneededCaptures(e));
+}
+
+RE * AtomicGroupResolver::first(RE * e, RE * K) {
+    if (hasSingleEnd(e)) return transform(e);
+    if (Seq * seq = dyn_cast<Seq>(e)) {
+        //  From the last item, whose rest is K.
+        std::vector<RE *> items(seq->size());
+        for (size_t i = seq->size(); i-- > 0; ) {
+            items[i] = first((*seq)[i], K);
+            K = makeSeq({transform((*seq)[i]), K});
+        }
+        return makeSeq(items.begin(), items.end());
+    } else if (Alt * alt = dyn_cast<Alt>(e)) {
+        return firstOfAlt(alt, K);
+    } else if (Rep * rep = dyn_cast<Rep>(e)) {
+        return firstOfRep(rep, K);
+    } else if (Capture * c = dyn_cast<Capture>(e)) {
+        return makeCapture(c->getName(), first(c->getCapturedRE(), K));
+    } else if (Group * g = dyn_cast<Group>(e)) {
+        return makeGroup(g->getMode(), first(g->getRE(), K), g->getSense());
+    } else if (Name * n = dyn_cast<Name>(e)) {
+        if (RE * const defn = n->getDefinition()) return first(defn, K);
+    } else if (isa<Permute>(e) || isa<Interleavable>(e)) {
+        report_fatal_error("a permutation of terms of variable length is not supported in an atomic group");
+    }
+    return transform(e);
+}
+
+RE * AtomicGroupResolver::firstOfAlt(Alt * alt, RE * K) {
+    std::vector<RE *> alternatives(alt->begin(), alt->end());
+    if (!alt->isOrdered()) {
+        //  The strings of a set, or the alternatives of a grammar rule, have no
+        //  order: the longest is taken, if their lengths are known.
+        auto fixed = [](RE * a) {
+            const auto range = getLengthRange(a, &cc::Unicode);
+            return range.first == range.second;
+        };
+        if (std::all_of(alternatives.begin(), alternatives.end(), fixed)) {
+            std::stable_sort(alternatives.begin(), alternatives.end(), [](RE * a, RE * b) {
+                return getLengthRange(a, &cc::Unicode).first > getLengthRange(b, &cc::Unicode).first;});
+        }
+    }
+    std::vector<RE *> alts;
+    std::vector<RE *> before;
+    for (RE * a : alternatives) {
+        RE * const chosen = first(a, K);
+        if (before.empty()) {
+            alts.push_back(chosen);
+        } else {
+            alts.push_back(makeSeq({notAhead(makeSeq({makeAlt(before.begin(), before.end()), K})), chosen}));
+        }
+        before.push_back(transform(a));
+    }
+    return makeAlt(alts.begin(), alts.end());
+}
+
+RE * AtomicGroupResolver::optional(RE * R, const int n, const bool lazy, RE * K) {
+    if (n == 0) return makeSeq();
+    RE * const plain = transform(R);
+    RE * const rest = makeSeq({makeRep(plain, 0, n - 1), K});
+    RE * const more = makeSeq({first(R, rest), optional(R, n - 1, lazy, K)});
+    if (lazy) return makeAlt({makeSeq({notAhead(K), more}), makeSeq()});
+    return makeAlt({more, notAhead(makeSeq({plain, rest}))});
+}
+
+RE * AtomicGroupResolver::firstOfRep(Rep * rep, RE * K) {
+    //  A possessive repetition makes its own choices.
+    if (rep->getKind() == Rep::Kind::Possessive) return transform(rep);
+    RE * const R = rep->getRE();
+    const int lb = rep->getLB();
+    const int ub = rep->getUB();
+    const bool unbounded = ub == Rep::UNBOUNDED_REP;
+    const bool lazy = rep->getKind() == Rep::Kind::Lazy;
+    if (lazy && isEmptySeq(K) && (lb != ub)) {
+        //  Nothing in the group asks for more than the least number.
+        return first(Rep::Create(R, lb, lb, Rep::Kind::Greedy), K);
+    }
+    //  (Otherwise R* would go on for ever where R matches the empty string: there,
+    //  (?!R) and (?!R+ K) never hold.)
+    if (unbounded && (getLengthRange(R, &cc::Unicode).first == 0)) {
+        report_fatal_error("an unbounded repetition of what may match the empty string is not supported in an atomic group");
+    }
+    RE * const plain = transform(R);
+    const bool singleEnd = hasSingleEnd(R);
+    if (singleEnd && !lazy && isEmptySeq(K)) {
+        return makeRep(plain, lb, ub, Rep::Kind::Possessive);
+    }
+    std::vector<RE *> items;
+    if (singleEnd) {
+        items.push_back(makeRep(plain, lb, lb));
+    } else {
+        checkCopies(static_cast<int64_t>(lb) + (unbounded ? 0 : ub - lb));
+        for (int i = 1; i <= lb; i++) {
+            items.push_back(first(R, makeSeq({makeRep(plain, lb - i, unbounded ? ub : ub - i), K})));
+        }
+    }
+    if (lazy && singleEnd) {
+        items.push_back(makeRep(makeSeq({notAhead(K), plain}), 0, unbounded ? ub : ub - lb));
+    } else if (unbounded) {
+        RE * const each = first(R, makeSeq({makeRep(plain, 0, ub), K}));
+        if (lazy) {
+            items.push_back(makeRep(makeSeq({notAhead(K), each}), 0, ub));
+        } else {
+            items.push_back(makeRep(each, 0, ub));
+            items.push_back(notAhead(isEmptySeq(K) ? plain : makeSeq({makeRep(plain, 1, ub), K})));
+        }
+    } else {
+        checkCopies(ub - lb);
+        items.push_back(optional(R, ub - lb, lazy, K));
+    }
+    return makeSeq(items.begin(), items.end());
+}
+
+RE * resolveAtomicGroups(RE * re) {
+    return AtomicGroupResolver().transformRE(re);
+}
+
+}

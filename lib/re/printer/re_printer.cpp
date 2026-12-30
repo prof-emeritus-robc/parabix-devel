@@ -38,7 +38,7 @@ void REStringBuilder::buildString(const RE * re) {
     if (LLVM_UNLIKELY(re == nullptr)) {
         out << "<NULL>";
     } else if (const Alt* re_alt = dyn_cast<const Alt>(re)) {
-        out << "(Alt[";
+        out << (re_alt->isOrdered() ? "(OrderedAlt[" : "(Alt[");
         bool comma = false;
         for (const RE * re : *re_alt) {
             if (comma) {
@@ -128,6 +128,10 @@ void REStringBuilder::buildString(const RE * re) {
         }
         if (re_rep->getKind() == Rep::Kind::Possessive) {
             out << "Possessive";
+        } else if (re_rep->getKind() == Rep::Kind::Greedy) {
+            out << "Greedy";
+        } else if (re_rep->getKind() == Rep::Kind::Lazy) {
+            out << "Lazy";
         }
         out << ')';
     } else if (const Seq* re_seq = dyn_cast<const Seq>(re)) {
@@ -187,6 +191,9 @@ void REStringBuilder::buildString(const RE * re) {
         }
         else if (g->getMode() == Group::Mode::CompatibilityMode) {
             out << ((g->getSense() == Group::Sense::On) ? "+K:" : "-K:");
+        }
+        else if (g->getMode() == Group::Mode::Atomic) {
+            out << "Atomic:";
         }
         buildString(g->getRE());
         out << ')';

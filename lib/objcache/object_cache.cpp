@@ -650,7 +650,7 @@ void ParabixObjectCache::recordIRHash(Module & M, const kernel::Kernel::Selected
     for (const auto pass : passes) {
         out << ' ' << static_cast<unsigned>(pass);
     }
-    // (the MCJIT backend selects instructions for a generic processor with the host's features)
+    // (the two JIT backends do not make the same object of a kernel's IR)
     out << "\nmcjit " << codegen::UseMCJIT
         << "\ninliner " << codegen::EnableModuleInliner
         << "\nassertions " << codegen::AnyAssertionOptionIsSet()

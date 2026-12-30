@@ -1,0 +1,66 @@
+; Copyright (c) 2022 IETF Trust and the persons identified as authors of
+; the code.  All rights reserved.
+;
+; Redistribution and use in source and binary forms, with or without
+; modification, is permitted pursuant to, and subject to the license terms
+; contained in, the Revised BSD License set forth in Section 4.c of the IETF
+; Trust's Legal Provisions Relating to IETF Documents
+; (https://trustee.ietf.org/license-info).
+;
+; This code was derived from IETF RFC 9253.  Please reproduce this note if
+; possible.
+; (The legend of Section 6.d and the attribution of Section 4.d of the Trust
+; Legal Provisions 5.0; see LICENSE.md.)
+
+; RFC 9253, section 6.1.
+linkrelparam = "LINKREL" "="
+                (DQUOTE uri DQUOTE
+               / iana-token)   ; Other IANA registered type
+
+; RFC 9253, section 6.2.
+gapparam      = "GAP" "=" dur-value
+
+; RFC 9253, section 8.1.
+concept        =  "CONCEPT" conceptparam ":"
+                      uri CRLF
+
+conceptparam = *(";" other-param)
+
+; RFC 9253, section 8.2.
+link           = "LINK" linkparam ":"
+                   ( uri /  ; for VALUE=XML-REFERENCE
+                     uri /  ; for VALUE=URI
+                     text ) ; for VALUE=UID
+                 CRLF
+
+linkparam      = (";" "VALUE" "=" ("XML-REFERENCE" /
+                             "URI" /
+                             "UID"))
+                 1*(";" linkrelparam)
+                 1*(";" fmttypeparam)
+                 1*(";" labelparam)
+                 1*(";" languageparam)
+                 *(";" other-param)
+                 ; the elements herein may appear in any order,
+                 ; and the order is not significant.
+
+; RFC 9253, section 8.3.
+refid      = "REFID" refidparam ":" text CRLF
+
+refidparam      = *(";" other-param)
+
+; RFC 9253, section 9.1.
+related    = "RELATED-TO" relparam ":"
+                         ( text / ; for VALUE=UID
+                           uri /  ; for VALUE=URI
+                           text ) ; for VALUE=TEXT or default
+             CRLF
+
+relparam   = ; the elements herein may appear in any order,
+             ; and the order is not significant.
+             [";" "VALUE" "=" ("UID" /
+                               "URI" /
+                               "TEXT")]
+             [";" reltypeparam]
+             [";" gapparam]
+             *(";" other-param)

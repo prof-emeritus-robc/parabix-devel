@@ -1,0 +1,41 @@
+; Copyright (c) 2025 IETF Trust and the persons identified as authors of
+; the code.  All rights reserved.
+;
+; Redistribution and use in source and binary forms, with or without
+; modification, is permitted pursuant to, and subject to the license terms
+; contained in, the Revised BSD License set forth in Section 4.c of the IETF
+; Trust's Legal Provisions Relating to IETF Documents
+; (https://trustee.ietf.org/license-info).
+;
+; This code was derived from IETF RFC 9839.  Please reproduce this note if
+; possible.
+; (The legend of Section 6.d and the attribution of Section 4.d of the Trust
+; Legal Provisions 5.0; see LICENSE.md.)
+
+; RFC 9839, section 4.1.
+unicode-scalar =
+   %x0-D7FF /    ; exclude surrogates
+   %xE000-10FFFF
+
+; RFC 9839, section 4.2.
+xml-character =
+   %x9 / %xA / %xD /   ; useful controls
+   %x20-D7FF /         ; exclude surrogates
+   %xE000-FFFD /       ; exclude FFFE and FFFF nonchars
+   %x10000-10FFFF
+
+; RFC 9839, section 4.3.
+unicode-assignable =
+   %x9 / %xA / %xD /               ; useful controls
+   %x20-7E /                       ; exclude C1 controls and DEL
+   %xA0-D7FF /                     ; exclude surrogates
+   %xE000-FDCF /                   ; exclude FDD0 nonchars
+   %xFDF0-FFFD /                   ; exclude FFFE and FFFF nonchars
+   %x10000-1FFFD / %x20000-2FFFD / ; (repeat per plane)
+   %x30000-3FFFD / %x40000-4FFFD /
+   %x50000-5FFFD / %x60000-6FFFD /
+   %x70000-7FFFD / %x80000-8FFFD /
+   %x90000-9FFFD / %xA0000-AFFFD /
+   %xB0000-BFFFD / %xC0000-CFFFD /
+   %xD0000-DFFFD / %xE0000-EFFFD /
+   %xF0000-FFFFD / %x100000-10FFFD

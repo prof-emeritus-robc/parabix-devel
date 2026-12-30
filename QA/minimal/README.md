@@ -5,7 +5,7 @@ fixed bug is reduced to the smallest input found that fails without the fix; the
 others are reduced to one or a few of their own cases that run in under a second.
 
     make minimal_test                              everything here (ctest runs it all in the core tier)
-    python3 minimal_test.py ../../build            the cases of cases.json (202)
+    python3 minimal_test.py ../../build            the cases of cases.json (203)
     python3 minimal_test.py ../../build -k 5327ad744    the cases of one fix (or test)
     python3 minimal_test.py ../../build --cold -v       with empty object caches, and times
 
@@ -168,6 +168,7 @@ In the order of the fixes.  `⏎` is a line feed and `x{9}` nine copies of x.
 | match_starts.cpp | 2026-10-21 `7844b91b8` | `0d5f1f7e4` UnixLines, UnicodeLB: name the kernels with a null handler apart | `` match_starts -e a t ``, `` icgrep -a a t `` with `-backend-optimization-level=standard`, `` match_starts -e a t `` (hangs), with one object cache; text: `` a⏎ `` |
 | grep_output_test.py | 2026-12-02 `87ae1659e` | `74d005a8b` CreateZeroHiBitsFrom: BZHI needs BMI2, not BMI1 | `` icgrep -cpu-features=-bmi2 a t ``; text: `` a⏎ `` |
 | csv_tools_test.py | 2026-12-10 `63543e13a` | `2ca009228` Pipeline: a buffer read by a Deferred input is not thread-local | `` cutcsv --columns=1 --standardize=0 t ``; text: `` b{4094}⏎ac⏎ `` |
+| greptest.xml | older; cases added since | `mcjit_cpu` MCJIT: compile for the host CPU, as ORC does | `` icgrep -use-mcjit 'a\b{w}' t -object-cache-salt=mcjit_cpu ``; text: `` a⏎ `` — fails only on an AArch64 Mac (PMULL) |
 
 ## Other tests
 

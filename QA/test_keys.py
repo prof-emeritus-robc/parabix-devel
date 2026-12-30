@@ -87,13 +87,18 @@ class Keys:
     def _source_files():
         """The files of QA, tests and doc, each with the parts of its path, by which scripts name it.
         Not those that git ignores: the outputs of tests."""
-        r = subprocess.run(['git', 'ls-files', '-z', '--cached', '--others', '--exclude-standard', 'QA', 'tests', 'doc'],
-                           cwd=SOURCE, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL)
-        if r.returncode == 0:
-            names = [os.fsdecode(n) for n in r.stdout.split(b'\0') if n]
+        try:
+            r = subprocess.run(['git', 'ls-files', '-z', '--cached', '--others', '--exclude-standard', 'QA', 'tests', 'doc'],
+                               cwd=SOURCE, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL)
+            listed = r.stdout if r.returncode == 0 else None
+        except OSError:
+            listed = None   # no git here (e.g. in the FreeBSD VM of CI)
+        if listed is not None:
+            names = [os.fsdecode(n) for n in listed.split(b'\0') if n]
         else:
             names = [os.path.relpath(os.path.join(d, n), SOURCE) for top in ('QA', 'tests', 'doc')
-                     for d, _, files in os.walk(os.path.join(SOURCE, top)) for n in files if 'TestOutput' not in d]
+                     for d, _, files in os.walk(os.path.join(SOURCE, top)) for n in files
+                     if 'TestOutput' not in d or os.path.join('QA', 'xlit', 'TestOutput') in d]   # (as .gitignore)
         # (Scripts and documents go by their own name, others also by that of a directory they are in.)
         return {os.path.join(SOURCE, n): n.split('/')[-1:] if n.startswith('doc/') or n.endswith('.py') else n.split('/')[1:]
                 for n in names if not n.endswith(('.pyc', '.cpp', '.h', 'README.md', 'CMakeLists.txt', '.gitignore'))}

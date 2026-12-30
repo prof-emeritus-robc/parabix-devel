@@ -1,0 +1,29 @@
+; Copyright (c) 2024 IETF Trust and the persons identified as authors of
+; the code.  All rights reserved.
+;
+; Redistribution and use in source and binary forms, with or without
+; modification, is permitted pursuant to, and subject to the license terms
+; contained in, the Revised BSD License set forth in Section 4.c of the IETF
+; Trust's Legal Provisions Relating to IETF Documents
+; (https://trustee.ietf.org/license-info).
+;
+; This code was derived from IETF RFC 9553.  Please reproduce this note if
+; possible.
+; (The legend of Section 6.d and the attribution of Section 4.d of the Trust
+; Legal Provisions 5.0; see LICENSE.md.)
+
+; RFC 9553, section 1.8.1.
+v-extension = v-prefix ":" v-name
+
+v-prefix = v-label *("." v-label)
+
+v-label = alnum-int / alnum-int *(alnum-int / "-") alnum-int
+
+alnum-int = ALPHA / DIGIT / NON-ASCII
+  ; see RFC 6350, Section 3.3
+
+v-name = 1*(WSP / "!" / %x23-2e / %x30-7d / NON-ASCII)
+  ; any characters except CTLs, DQUOTE, SOLIDUS, and TILDE
+
+; RFC 9553, section 1.9.1.
+jsversion = 1*DIGIT "." 1*DIGIT

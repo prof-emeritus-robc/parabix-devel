@@ -1,0 +1,28 @@
+; Copyright (c) 2020 IETF Trust and the persons identified as authors of
+; the code.  All rights reserved.
+;
+; Redistribution and use in source and binary forms, with or without
+; modification, is permitted pursuant to, and subject to the license terms
+; contained in, the Revised BSD License set forth in Section 4.c of the IETF
+; Trust's Legal Provisions Relating to IETF Documents
+; (https://trustee.ietf.org/license-info).
+;
+; This code was derived from IETF RFC 8807.  Please reproduce this note if
+; possible.
+; (The legend of Section 6.d and the attribution of Section 4.d of the Trust
+; Legal Provisions 5.0; see LICENSE.md.)
+
+; RFC 8807, section 4.1.
+app = name SP version
+name = 1*VCHAR
+version = 1*VCHAR
+
+tech = vendor SP name SP version
+vendor = 1*VCHAR
+; (name: as defined in section 4.1., left out)
+; (version: as defined in section 4.1., left out)
+
+os = arch SP name SP version
+arch = 1*VCHAR
+; (name: as defined in section 4.1., left out)
+; (version: as defined in section 4.1., left out)

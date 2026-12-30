@@ -1,0 +1,51 @@
+; Copyright (c) 2020 IETF Trust and the persons identified as authors of
+; the code.  All rights reserved.
+;
+; Redistribution and use in source and binary forms, with or without
+; modification, is permitted pursuant to, and subject to the license terms
+; contained in, the Revised BSD License set forth in Section 4.c of the IETF
+; Trust's Legal Provisions Relating to IETF Documents
+; (https://trustee.ietf.org/license-info).
+;
+; This code was derived from IETF RFC 8802.  Please reproduce this note if
+; possible.
+; (The legend of Section 6.d and the attribution of Section 4.d of the Trust
+; Legal Provisions 5.0; see LICENSE.md.)
+
+; RFC 8802, section 4.
+generic-message  =  start-line CRLF
+                    *message-header CRLF
+                    CRLF
+                    [ message-body ]
+start-line       =  Request-Line / Status-Line
+
+; RFC 8802, section 4.1.
+Request-Line  =  Method SP Request-URI SP Q4S-Version CRLF
+
+; RFC 8802, section 4.2.
+Status-Line  =  Q4S-Version SP Status-Code SP Reason-Phrase CRLF
+
+; RFC 8802, section 4.3.2.
+Signature= RSA ( SHA256 (<sdp>), <certificate> )
+
+Measurements: "l=" " "|[0..9999] ", j=" " "|[0..9999] ", pl="
+" "|[0.00 .. 100.00] ", bw=" " "|[0..999999]
+
+; RFC 8802, section 5.
+Method  = "BEGIN" | "READY" | "PING" | "BWIDTH" |
+          "Q4S-ALERT" | "Q4S-RECOVERY" | "CANCEL" | extension-method
+
+extension-method = token
+
+; RFC 8802, section 7.2.10.
+Attribute values:
+   <"q4s"|"app"> <"serverListeningPort"|"clientListeningPort">
+<"UDP"|"TCP"> <0..65535> [ "-" [0..65535]]
+
+; RFC 8802, section 7.2.11.
+a=measurement:procedure default,[0..999]"/" [0..999]  "," [0..999]
+"/" [0..999] "," [0..9999] "," [0..999]/[0..999] ","
+[0..999]/[0..999]
+
+; RFC 8802, section 7.4.
+"q4s:" "//" host [":" port] [path["?" query]

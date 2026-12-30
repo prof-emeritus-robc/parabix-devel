@@ -1,0 +1,27 @@
+; Copyright (c) 2020 IETF Trust and the persons identified as authors of
+; the code.  All rights reserved.
+;
+; Redistribution and use in source and binary forms, with or without
+; modification, is permitted pursuant to, and subject to the license terms
+; contained in, the Revised BSD License set forth in Section 4.c of the IETF
+; Trust's Legal Provisions Relating to IETF Documents
+; (https://trustee.ietf.org/license-info).
+;
+; This code was derived from IETF RFC 8898.  Please reproduce this note if
+; possible.
+; (The legend of Section 6.d and the attribution of Section 4.d of the Trust
+; Legal Provisions 5.0; see LICENSE.md.)
+
+; RFC 8898, section 4.
+challenge  =/  ("Bearer" LWS bearer-cln *(COMMA bearer-cln))
+bearer-cln = realm / scope-param / authz-server-param / error-param /
+             auth-param
+realm = <defined in RFC 3261>
+scope-param = "scope" EQUAL DQUOTE scope DQUOTE
+scope = <defined in RFC 6749>
+authz-server-param = "authz_server" EQUAL DQUOTE authz-server DQUOTE
+authz-server = https-URI
+https-URI = <defined in RFC 7230>
+error-param = "error" EQUAL DQUOTE error DQUOTE
+error = <defined in RFC 6749>
+auth-param = <defined in RFC 3261>

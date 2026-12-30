@@ -178,6 +178,7 @@ In the order of the fixes.  `⏎` is a line feed and `x{9}` nine copies of x.
 | grep_output_test.py | 2026-12-02 `87ae1659e` | `74d005a8b` CreateZeroHiBitsFrom: BZHI needs BMI2, not BMI1 | `` icgrep -cpu-features=-bmi2 a t ``; text: `` a⏎ `` |
 | csv_tools_test.py | 2026-12-10 `63543e13a` | `2ca009228` Pipeline: a buffer read by a Deferred input is not thread-local | `` cutcsv --columns=1 --standardize=0 t ``; text: `` b{4094}⏎ac⏎ `` |
 | greptest.xml | older; cases added since | `mcjit_cpu` MCJIT: compile for the host CPU, as ORC does | `` icgrep -use-mcjit 'a\b{w}' t -object-cache-salt=mcjit_cpu ``; text: `` a⏎ `` — fails only on an AArch64 Mac (PMULL) |
+| csv_tools_test.py | 2026-12-10 `63543e13a` | `grepcsv_unicode` grepcsv: matches found at characters taken to their bytes | `` grepcsv '--regex=(?=.*y)y' t ``; text: `` c⏎é⏎y⏎ `` |
 
 ## Other tests
 

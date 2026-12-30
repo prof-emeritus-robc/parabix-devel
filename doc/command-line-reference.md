@@ -1689,6 +1689,9 @@ These options choose among strategies for compiling regular expressions (doc/re-
                                          short-circuit tests
   --match-coordinates=<int>            - Enable experimental MatchCoordinates kernels with a given
                                          number of blocks per stride
+  --max-atomic-group-size=<uint>       - The largest total size of the lookaheads and copies for the
+                                         choices within atomic groups, in character classes and
+                                         strings; more is an error (0: no limit)
   --max-fixed-repetition-length=<uint> - The largest fixed length of a repeated expression without a
                                          characteristic subexpression bounded in log2 steps by
                                          positions modulo its length (greater lengths: by doubling)

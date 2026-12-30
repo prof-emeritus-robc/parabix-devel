@@ -13,6 +13,7 @@
 #include <llvm/ADT/Twine.h>
 #include <llvm/Support/Casting.h>
 #include <llvm/Support/ErrorHandling.h>
+#include <llvm/Support/raw_ostream.h>
 #include <algorithm>
 #include <map>
 #include <vector>
@@ -38,12 +39,23 @@ namespace re {
 //  The rest never includes what follows the group, which is what makes it atomic.
 //
 //  A subexpression with a single end (all its matches from a position end
-//  together) needs no choice.
+//  together) needs no choice.  Nor is a lookahead needed where what it excludes
+//  and what has to match here, up to the end of the group, begin with different
+//  characters; and one that excludes a class of characters is subtracted from
+//  the class that follows it.  At the end of a lookahead body, where only whether
+//  the body matches is of interest, a group matches as its body does.
+//
+//  The lookaheads have copies of parts of the group, and those of nested choices
+//  multiply: their total size, with the copies of bounded repetitions, is limited (--max-atomic-group-size).
 //
 class AtomicGroupResolver final : public RE_Transformer {
 public:
     AtomicGroupResolver() : RE_Transformer("ResolveAtomicGroups") {}
 protected:
+    RE * transform(RE * r) override;
+    RE * transformSeq(Seq * seq) override;
+    RE * transformAssertion(Assertion * a) override;
+    void showProcessing() override;
     //  The transformation gives an RE that matches the same strings, with the
     //  groups within resolved and no record of the order of its choices.
     RE * transformGroup(Group * g) override;
@@ -56,21 +68,120 @@ private:
     RE * firstOfRep(Rep * rep, RE * K);
     //  Up to n more repetitions of R, before K.
     RE * optional(RE * R, int n, bool lazy, RE * K);
-    //  (?!e), with no captures.
-    RE * notAhead(RE * e);
+    //  (?!excluded) e, where e is followed by K; plain is e transformed.  The
+    //  lookahead has no captures, and is omitted if it is not needed.
+    RE * unless(RE * excluded, RE * e, RE * plain, RE * K);
+    //  Count what is made, up to the limit.
+    void addSize(int64_t n);
+    int64_t sizeOf(const RE * re);
+    //  Is the RE being transformed at the end of a lookahead body?
+    bool mAtLookaheadEnd = false;
+    int64_t mSize = 0;
+    std::map<const RE *, int64_t> mSizes;
     std::map<Group *, RE *> mResolved;
 };
+
+//  The characters with which matches of an RE begin (or more), and whether it
+//  may match the empty string; not known if there are other alphabets.
+struct FirstCharacters {
+    UCD::UnicodeSet chars;
+    bool nullable = false;
+    bool known = true;
+};
+
+static FirstCharacters firstCharacters(RE * e) {
+    FirstCharacters f;
+    auto add = [&f](RE * item) {
+        const FirstCharacters g = firstCharacters(item);
+        f.chars = f.chars + g.chars;
+        f.known &= g.known;
+        return g.nullable;
+    };
+    if (CC * const cc = resolveCharClass(e)) {
+        f.known = cc->getAlphabet() == &cc::Unicode;
+        f.chars = *cc;
+    } else if (String * s = dyn_cast<String>(e)) {
+        f.nullable = s->empty();
+        if (!s->empty()) f.chars.insert(static_cast<UCD::codepoint_t>((*s)[0]));
+    } else if (Seq * seq = dyn_cast<Seq>(e)) {
+        f.nullable = true;
+        for (auto i = seq->begin(); f.nullable && (i != seq->end()); ++i) f.nullable = add(*i);
+    } else if (Alt * alt = dyn_cast<Alt>(e)) {
+        for (RE * a : *alt) f.nullable |= add(a);
+    } else if (Rep * rep = dyn_cast<Rep>(e)) {
+        f.nullable = add(rep->getRE()) || (rep->getLB() == 0);
+    } else if (Capture * c = dyn_cast<Capture>(e)) {
+        f.nullable = add(c->getCapturedRE());
+    } else if (isa<Group>(e) && (cast<Group>(e)->getMode() == Group::Mode::Atomic)) {
+        f.nullable = add(cast<Group>(e)->getRE());
+    } else if (isa<Name>(e) && cast<Name>(e)->getDefinition()) {
+        f.nullable = add(cast<Name>(e)->getDefinition());
+    } else if (isa<Assertion, Start, End>(e)) {
+        f.nullable = true;
+    } else {
+        f.known = false;
+    }
+    return f;
+}
+
+//  Whether no match of a begins where one of b does.
+static bool beginApart(const FirstCharacters & a, const FirstCharacters & b) {
+    return a.known && b.known && !a.nullable && !b.nullable && (a.chars & b.chars).empty();
+}
+
+static bool hasSingleEnd(RE * e);
+
+//  e without the parentheses around it.
+static RE * ungrouped(RE * e) {
+    for (;;) {
+        if (isa<Alt>(e) && (cast<Alt>(e)->size() == 1)) e = cast<Alt>(e)->front();
+        else if (isa<Seq>(e) && (cast<Seq>(e)->size() == 1)) e = cast<Seq>(e)->front();
+        else if (Capture * c = dyn_cast<Capture>(e)) e = c->getCapturedRE();
+        else return e;
+    }
+}
+
+//  Whether the items of a sequence have a single end.  An item with several,
+//  a repetition, ends where the items after it begin, if they cannot begin where
+//  another repetition does ([^,]* before a comma).
+static bool haveSingleEnd(const Seq * seq) {
+    FirstCharacters rest;
+    rest.nullable = true;
+    for (size_t i = seq->size(); i-- > 0; ) {
+        RE * const item = (*seq)[i];
+        if (!hasSingleEnd(item)) {
+            Rep * const rep = dyn_cast<Rep>(ungrouped(item));
+            if ((rep == nullptr) || !hasSingleEnd(rep->getRE()) || !beginApart(firstCharacters(rep->getRE()), rest)) return false;
+        }
+        FirstCharacters f = firstCharacters(item);
+        if (f.nullable) {
+            f.chars = f.chars + rest.chars;
+            f.known &= rest.known;
+            f.nullable = rest.nullable;
+        }
+        rest = f;
+    }
+    return true;
+}
 
 //  Whether all the matches of e from any one position end at the same position.
 static bool hasSingleEnd(RE * e) {
     const auto range = getLengthRange(e, &cc::Unicode);
     if (range.first == range.second) return true;
+    e = ungrouped(e);
     if (Group * g = dyn_cast<Group>(e)) {
         return (g->getMode() == Group::Mode::Atomic) || hasSingleEnd(g->getRE());
     } else if (Seq * seq = dyn_cast<Seq>(e)) {
-        return std::all_of(seq->begin(), seq->end(), hasSingleEnd);
-    } else if (Capture * c = dyn_cast<Capture>(e)) {
-        return hasSingleEnd(c->getCapturedRE());
+        return haveSingleEnd(seq);
+    } else if (Alt * alt = dyn_cast<Alt>(e)) {
+        //  At most one alternative matches at any position.
+        FirstCharacters before;
+        for (RE * a : *alt) {
+            const FirstCharacters f = firstCharacters(a);
+            if (!hasSingleEnd(a) || !beginApart(f, before)) return false;
+            before.chars = before.chars + f.chars;
+        }
+        return true;
     } else if (Rep * rep = dyn_cast<Rep>(e)) {
         return ((rep->getKind() == Rep::Kind::Possessive) || (rep->getLB() == rep->getUB())) && hasSingleEnd(rep->getRE());
     }
@@ -84,8 +195,70 @@ static void checkCopies(const int64_t copies) {
     }
 }
 
+void AtomicGroupResolver::addSize(const int64_t n) {
+    mSize += n;
+    if ((MaxAtomicGroupSize != 0) && (mSize > static_cast<int64_t>(MaxAtomicGroupSize))) {
+        report_fatal_error(Twine("the choices within the atomic groups need lookaheads and copies larger than "
+                                 "--max-atomic-group-size=") + Twine(MaxAtomicGroupSize));
+    }
+}
+
+//  The number of classes, strings and other elements of re, with those of the
+//  parts that occur several times counted each time (up to a large number).
+int64_t AtomicGroupResolver::sizeOf(const RE * re) {
+    const auto f = mSizes.find(re);
+    if (f != mSizes.end()) return f->second;
+    int64_t n = 0;
+    if (const Seq * seq = dyn_cast<Seq>(re)) {
+        for (const RE * item : *seq) n += sizeOf(item);
+    } else if (const Alt * alt = dyn_cast<Alt>(re)) {
+        for (const RE * a : *alt) n += sizeOf(a);
+    } else if (const Rep * rep = dyn_cast<Rep>(re)) {
+        n = sizeOf(rep->getRE());
+    } else if (const Capture * c = dyn_cast<Capture>(re)) {
+        n = sizeOf(c->getCapturedRE());
+    } else if (const Group * g = dyn_cast<Group>(re)) {
+        n = sizeOf(g->getRE());
+    } else if (const Assertion * a = dyn_cast<Assertion>(re)) {
+        n = sizeOf(a->getAsserted());
+    } else {
+        n = 1;
+    }
+    n = std::min<int64_t>(n, INT32_MAX);
+    mSizes.emplace(re, n);
+    return n;
+}
+
+RE * AtomicGroupResolver::transform(RE * r) {
+    const bool atEnd = mAtLookaheadEnd;
+    //  (The last item of a sequence, and the parts of these, are at its end.)
+    if (!isa<Seq, Alt, Capture, Group>(r)) mAtLookaheadEnd = false;
+    RE * const t = RE_Transformer::transform(r);
+    mAtLookaheadEnd = atEnd;
+    return t;
+}
+
+RE * AtomicGroupResolver::transformSeq(Seq * seq) {
+    const bool atEnd = mAtLookaheadEnd;
+    std::vector<RE *> items;
+    bool changed = false;
+    for (size_t i = 0; i < seq->size(); i++) {
+        mAtLookaheadEnd = atEnd && (i + 1 == seq->size());
+        items.push_back(transform((*seq)[i]));
+        changed |= items.back() != (*seq)[i];
+    }
+    mAtLookaheadEnd = atEnd;
+    return changed ? makeSeq(items.begin(), items.end()) : seq;
+}
+
+RE * AtomicGroupResolver::transformAssertion(Assertion * a) {
+    mAtLookaheadEnd = a->getKind() == Assertion::Kind::LookAhead;   // (restored by transform)
+    return RE_Transformer::transformAssertion(a);
+}
+
 RE * AtomicGroupResolver::transformGroup(Group * g) {
     if (g->getMode() != Group::Mode::Atomic) return RE_Transformer::transformGroup(g);
+    if (mAtLookaheadEnd) return transform(g->getRE());
     const auto f = mResolved.find(g);
     if (f != mResolved.end()) return f->second;
     RE * const r = first(g->getRE(), makeSeq());
@@ -107,11 +280,25 @@ RE * AtomicGroupResolver::transformRep(Rep * rep) {
     return makeRep(transform(rep->getRE()), rep->getLB(), rep->getUB());
 }
 
-RE * AtomicGroupResolver::notAhead(RE * e) {
-    if (hasReference(e)) {
+RE * AtomicGroupResolver::unless(RE * excluded, RE * e, RE * plain, RE * K) {
+    if (beginApart(firstCharacters(excluded), firstCharacters(makeSeq({plain, K})))) return e;
+    addSize(sizeOf(excluded));
+    if (hasReference(excluded)) {
         report_fatal_error("a back reference in an atomic group is not supported where the group has a choice before it");
     }
-    return makeNegativeLookAheadAssertion(removeUnneededCaptures(e));
+    CC * const C = exactCharClass(excluded);
+    if (C && (C->getAlphabet() == &cc::Unicode)) {
+        std::vector<RE *> items{e};
+        if (Seq * seq = dyn_cast<Seq>(e)) items.assign(seq->begin(), seq->end());
+        CC * const B = items.empty() ? nullptr : exactCharClass(items.front());
+        if (B && (B->getAlphabet() == &cc::Unicode)) {
+            CC * const rest = subtractCC(B, C);
+            if (rest->empty()) return makeAlt();
+            items.front() = rest;
+            return makeSeq(items.begin(), items.end());
+        }
+    }
+    return makeSeq({makeNegativeLookAheadAssertion(removeUnneededCaptures(excluded)), e});
 }
 
 RE * AtomicGroupResolver::first(RE * e, RE * K) {
@@ -157,13 +344,19 @@ RE * AtomicGroupResolver::firstOfAlt(Alt * alt, RE * K) {
     std::vector<RE *> alts;
     std::vector<RE *> before;
     for (RE * a : alternatives) {
-        RE * const chosen = first(a, K);
-        if (before.empty()) {
-            alts.push_back(chosen);
-        } else {
-            alts.push_back(makeSeq({notAhead(makeSeq({makeAlt(before.begin(), before.end()), K})), chosen}));
+        RE * const plain = transform(a);
+        //  The alternatives before it that may match where it does.
+        const FirstCharacters f = firstCharacters(makeSeq({plain, K}));
+        std::vector<RE *> preferred;
+        for (RE * b : before) {
+            if (!beginApart(firstCharacters(makeSeq({b, K})), f)) preferred.push_back(b);
         }
-        before.push_back(transform(a));
+        RE * chosen = first(a, K);
+        if (!preferred.empty()) {
+            chosen = unless(makeSeq({makeAlt(preferred.begin(), preferred.end()), K}), chosen, plain, K);
+        }
+        alts.push_back(chosen);
+        before.push_back(plain);
     }
     return makeAlt(alts.begin(), alts.end());
 }
@@ -171,10 +364,11 @@ RE * AtomicGroupResolver::firstOfAlt(Alt * alt, RE * K) {
 RE * AtomicGroupResolver::optional(RE * R, const int n, const bool lazy, RE * K) {
     if (n == 0) return makeSeq();
     RE * const plain = transform(R);
+    if (n > 1) addSize(sizeOf(plain));
     RE * const rest = makeSeq({makeRep(plain, 0, n - 1), K});
     RE * const more = makeSeq({first(R, rest), optional(R, n - 1, lazy, K)});
-    if (lazy) return makeAlt({makeSeq({notAhead(K), more}), makeSeq()});
-    return makeAlt({more, notAhead(makeSeq({plain, rest}))});
+    if (lazy) return makeAlt({unless(K, more, makeSeq({plain, makeRep(plain, 0, n - 1)}), K), makeSeq()});
+    return makeAlt({more, unless(makeSeq({plain, rest}), makeSeq(), makeSeq(), K)});
 }
 
 RE * AtomicGroupResolver::firstOfRep(Rep * rep, RE * K) {
@@ -199,30 +393,39 @@ RE * AtomicGroupResolver::firstOfRep(Rep * rep, RE * K) {
     if (singleEnd && !lazy && isEmptySeq(K)) {
         return makeRep(plain, lb, ub, Rep::Kind::Possessive);
     }
+    if (singleEnd && beginApart(firstCharacters(plain), firstCharacters(K))) {
+        //  The repetitions end where K begins.
+        return makeRep(plain, lb, ub);
+    }
     std::vector<RE *> items;
     if (singleEnd) {
         items.push_back(makeRep(plain, lb, lb));
     } else {
         checkCopies(static_cast<int64_t>(lb) + (unbounded ? 0 : ub - lb));
         for (int i = 1; i <= lb; i++) {
+            if (i > 1) addSize(sizeOf(plain));
             items.push_back(first(R, makeSeq({makeRep(plain, lb - i, unbounded ? ub : ub - i), K})));
         }
     }
     if (lazy && singleEnd) {
-        items.push_back(makeRep(makeSeq({notAhead(K), plain}), 0, unbounded ? ub : ub - lb));
+        items.push_back(makeRep(unless(K, plain, plain, K), 0, unbounded ? ub : ub - lb));
     } else if (unbounded) {
         RE * const each = first(R, makeSeq({makeRep(plain, 0, ub), K}));
         if (lazy) {
-            items.push_back(makeRep(makeSeq({notAhead(K), each}), 0, ub));
+            items.push_back(makeRep(unless(K, each, plain, K), 0, ub));
         } else {
             items.push_back(makeRep(each, 0, ub));
-            items.push_back(notAhead(isEmptySeq(K) ? plain : makeSeq({makeRep(plain, 1, ub), K})));
+            items.push_back(unless(isEmptySeq(K) ? plain : makeSeq({makeRep(plain, 1, ub), K}), makeSeq(), makeSeq(), K));
         }
     } else {
         checkCopies(ub - lb);
         items.push_back(optional(R, ub - lb, lazy, K));
     }
     return makeSeq(items.begin(), items.end());
+}
+
+void AtomicGroupResolver::showProcessing() {
+    errs() << "size: " << mSize << '\n';
 }
 
 RE * resolveAtomicGroups(RE * re) {

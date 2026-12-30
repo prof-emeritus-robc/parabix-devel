@@ -44,6 +44,14 @@ CASES = [
     (r'é(?=(?>a|ab)b)', 141, 'c099fe9656'),
     (r'^(?>(?=ab|é)(?:a|é))b', 242, 'e79e74d815'),
     (r'^(?>(a|ab)b)(?:a|é)$', 2, 'a8db8abf87'),
+    # no lookahead needed: first characters apart, a class subtracted (from all of
+    # it: dead), a single end repeated beyond the limit of copies
+    (r'^(?>[ab]*é|[ab]b)a', 331, 'eeebbfe50f'),
+    (r'^(?>a|[ab]b|ab)é', 161, '5a1bf789af'),
+    (r'^(?>[ab]*?é)a', 301, '9d9accd236'),
+    (r'^(?>(?:a*b){0,11}é)b', 211, '3c4ad11e57'),
+    (r'^(?>(?:[ab]*é|b?a)+)b', 396, '72480a695f'),
+    (r'b(?=(?>a|ab))(?!a(?>é|éb)$)', 451, 'b3ac2787af'),             # the ends of lookaheads
     (r'(?i)^(?>A|AB)é', 121, '4019bc5b74'),
     (r'(?g)^(?>a|ab)é', 121, '4019bc5b74'),
 ]
@@ -55,6 +63,7 @@ ERRORS = [
     (r'(?>(?:a|ab){11}b)', [], 'to be expanded to 11 copies'),
     (r'(b)(?>(?:a|ab)\1)', [], 'back reference in an atomic group'),
     (r'(?>(?:a|ab)\A{a+b})', [], 'permutation'),
+    (r'^(?>(?:a|ab)(?:é|éa)b)', ['--max-atomic-group-size=3'], '--max-atomic-group-size=3'),
 ]
 
 
@@ -108,6 +117,16 @@ def main():
             if run.returncode < 2 or message not in run.stderr:
                 failures += 1
                 print('FAIL %s: want the error "%s", got status %d\n%s' % (pattern, message, run.returncode, run.stderr))
+        #  The matched text (-o) needs the forms without lookaheads.
+        case = testcase.case_id('atomic_groups', ['-o'], 'spans')
+        if testcase.selected(case):
+            spans = os.path.join(tmp, 'spans.txt')
+            with open(spans, 'w', encoding='utf-8') as f:
+                f.write('ébaébé\nabcé\nbb\n')
+            run = testcase.run(case, [icgrep, '-o', r'(?>[ab]*?b)[ac]', spans], capture_output=True, encoding='utf-8')
+            if run.stdout != 'ba\nabc\n':
+                failures += 1
+                print('FAIL -o: got %r\n%s' % (run.stdout, run.stderr))
     print('%d failures%s' % (failures, testcase.left_out()))
     return 1 if failures else 0
 

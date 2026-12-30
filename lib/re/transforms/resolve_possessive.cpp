@@ -6,6 +6,7 @@
 #include <re/analysis/re_analysis.h>
 #include <re/alphabet/alphabet.h>
 #include <functional>
+#include <map>
 
 using namespace llvm;
 
@@ -45,13 +46,24 @@ namespace re {
 //  the repetitions reach the same positions whatever the engine chooses, and
 //  the forms above are exact (e{n}+ as e{n}, before $ or at the end of a
 //  lookahead as e{lb,ub}, before items that cannot begin with a first character
-//  of e as e{lb,ub}, and otherwise with the assertion).  Other repeated items,
-//  of several characters, are resolved as before, which is exact only where
-//  they match unambiguously.
+//  of e as e{lb,ub}, and otherwise with the assertion).
+//
+//  Another item whose matches from one position may end at several is replaced by
+//  one that matches only the longest way (see longestMatch), if this can be found:
+//  (?:ab?)*+ repeats a (b | (?!b)).  The other items are resolved with
+//  the assertion alone, which is exact only where they match unambiguously.
 //
 //  A repeated item that may match the empty string is replaced by its nonempty
 //  matches: (?:a?)*+ is a*+.
 //
+
+//  The longest match of an RE from each position.
+struct LongestMatch {
+    RE * re = nullptr;          // matches in this way only; null: not found
+    UCD::UnicodeSet more;       // the characters that may follow a shorter match,
+                                // where there is a longer one (or more)
+};
+
 class ResolvePossessive final : public RE_Transformer {
 public:
     ResolvePossessive(PossessiveChoice choice) : RE_Transformer("ResolvePossessive"), mChoice(choice) {}
@@ -60,7 +72,8 @@ protected:
     RE * transformSeq(Seq * seq) override;
     RE * transformAssertion(Assertion * a) override;
 private:
-    RE * resolve(Rep * rep, const std::vector<RE *> & rest, bool atLookaheadEnd);
+    //  known: the longest match of the item, if found already.
+    RE * resolve(Rep * rep, const std::vector<RE *> & rest, bool atLookaheadEnd, const LongestMatch * known = nullptr);
     // Is the RE being transformed at the end of a lookahead body?
     bool mAtLookaheadEnd = false;
     const PossessiveChoice mChoice;
@@ -238,9 +251,9 @@ static RE * unambiguousStrings(RE * e, PossessiveChoice choice, CC *& firsts, bo
     return makeAlt(alts.begin(), alts.end());
 }
 
-//  The general resolution of e{lb,ub}+.
-static RE * withAssertion(RE * e, const int lb, const int ub) {
-    RE * const notE = makeNegativeLookAheadAssertion(e);
+//  The general resolution of e{lb,ub}+; item: what matches where e does.
+static RE * withAssertion(RE * e, RE * item, const int lb, const int ub) {
+    RE * const notE = makeNegativeLookAheadAssertion(item);
     if (ub == Rep::UNBOUNDED_REP) {
         return makeSeq({makeRep(e, lb, ub), notE});
     }
@@ -296,10 +309,169 @@ static CC * firstCharClassOfItems(const std::vector<RE *> & items) {
     return nullptr;
 }
 
+namespace {
+//  The characters with which the matches of an RE begin (or more), and whether it
+//  may match the empty string; not known if there are other alphabets.
+struct FirstChars {
+    UCD::UnicodeSet chars;
+    bool nullable = false;
+    bool known = true;
+    bool apartFrom(const UCD::UnicodeSet & other) const {return known && (chars & other).empty();}
+};
+}
+
+static FirstChars firstChars(RE * e) {
+    FirstChars f;
+    auto add = [&f](RE * item) {
+        const FirstChars g = firstChars(item);
+        f.chars = f.chars + g.chars;
+        f.known &= g.known;
+        return g.nullable;
+    };
+    if (CC * const cc = resolveCharClass(e)) {
+        f.known = cc->getAlphabet() == &cc::Unicode;
+        f.chars = *cc;
+    } else if (String * str = dyn_cast<String>(e)) {
+        f.nullable = str->empty();
+        if (!str->empty()) f.chars.insert(static_cast<UCD::codepoint_t>((*str)[0]));
+    } else if (Seq * seq = dyn_cast<Seq>(e)) {
+        f.nullable = true;
+        for (auto i = seq->begin(); f.nullable && (i != seq->end()); ++i) f.nullable = add(*i);
+    } else if (Alt * alt = dyn_cast<Alt>(e)) {
+        for (RE * a : *alt) f.nullable |= add(a);
+    } else if (Rep * rep = dyn_cast<Rep>(e)) {
+        f.nullable = add(rep->getRE()) || (rep->getLB() == 0);
+    } else if (Capture * c = dyn_cast<Capture>(e)) {
+        f.nullable = add(c->getCapturedRE());
+    } else if (isa<Name>(e) && cast<Name>(e)->getDefinition()) {
+        f.nullable = add(cast<Name>(e)->getDefinition());
+    } else if (isa<Assertion, Start, End>(e)) {
+        f.nullable = true;
+    } else {
+        f.known = false;
+    }
+    return f;
+}
+
+//  A match of e that is not the longest from its position is followed by a
+//  character of more.  So where the items after e cannot begin with one, they can
+//  match (other than as the empty string) only after the longest match of e.  Not
+//  found are items followed by an assertion that might hold only after a shorter
+//  match (a+(?=a)), repetitions of which one may have to be shorter for the next
+//  ((?:a+b?)*), and alternatives of variable length that can begin with the same
+//  character.
+static LongestMatch longestMatch(RE * e, const PossessiveChoice choice) {
+    LongestMatch m;
+    const auto range = getLengthRange(e, &cc::Unicode);
+    if (range.first == range.second) {
+        m.re = e;
+        return m;
+    }
+    if (Capture * c = dyn_cast<Capture>(e)) {
+        m = longestMatch(c->getCapturedRE(), choice);
+        if (m.re) m.re = makeCapture(c->getName(), m.re);
+    } else if (isa<Name>(e) && cast<Name>(e)->getDefinition()) {
+        return longestMatch(cast<Name>(e)->getDefinition(), choice);
+    } else if (Rep * rep = dyn_cast<Rep>(e)) {
+        RE * const item = rep->getRE();
+        const FirstChars first = firstChars(item);
+        const LongestMatch one = longestMatch(item, choice);
+        if (!one.re || first.nullable || !first.known) return m;
+        if (!first.apartFrom(one.more) && ((rep->getLB() != 0) || (rep->getUB() != 1))) return m;
+        m.re = withAssertion(one.re, item, rep->getLB(), rep->getUB());
+        m.more = one.more + first.chars;
+    } else if (Seq * seq = dyn_cast<Seq>(e)) {
+        //  From the last item: the longest match of the items from it.
+        std::vector<RE *> items;
+        UCD::UnicodeSet more;
+        for (size_t i = seq->size(); i-- > 0; ) {
+            const LongestMatch one = longestMatch((*seq)[i], choice);
+            if (!one.re) return m;
+            items.insert(items.begin(), one.re);
+            if (one.more.empty()) continue;
+            if (i + 1 < seq->size()) {
+                //  a+(?!a), a possessive repetition resolved: it has one end.
+                Assertion * const a = dyn_cast<Assertion>((*seq)[i + 1]);
+                CC * const C = (a && (a->getKind() == Assertion::Kind::LookAhead) && (a->getSense() == Assertion::Sense::Negative))
+                               ? exactCharClass(a->getAsserted()) : nullptr;
+                if (C && (C->getAlphabet() == &cc::Unicode) && one.more.subset(*C)) continue;
+            }
+            RE * const following = makeSeq(seq->begin() + i + 1, seq->end());
+            const FirstChars after = firstChars(following);
+            if (!after.apartFrom(one.more)) return m;
+            //  (After a shorter match, those that are not empty cannot match.)
+            if (!after.nullable) continue;
+            if (!isNullable(following)) return m;
+            more = more + one.more;
+        }
+        m.re = makeSeq(items.begin(), items.end());
+        m.more = more;
+    } else if (Alt * alt = dyn_cast<Alt>(e)) {
+        std::vector<RE *> alts;
+        UCD::UnicodeSet before, more;
+        bool apart = true;
+        for (RE * a : *alt) {
+            const FirstChars first = firstChars(a);
+            const LongestMatch one = longestMatch(a, choice);
+            if (!one.re || first.nullable || !first.apartFrom(before)) {
+                apart = false;
+                break;
+            }
+            alts.push_back(one.re);
+            before = before + first.chars;
+            more = more + one.more;
+        }
+        if (apart) {
+            m.re = makeAlt(alts.begin(), alts.end());
+            m.more = more;
+            return m;
+        }
+        if (choice != PossessiveChoice::Longest) return m;
+        //  Alternatives of fixed length: each where no longer one matches.
+        std::map<int, std::vector<RE *>, std::greater<int>> byLength;
+        for (RE * a : *alt) {
+            const auto r = getLengthRange(a, &cc::Unicode);
+            if ((r.first != r.second) || !longestMatch(a, choice).re) return m;
+            byLength[r.first].push_back(a);
+        }
+        alts.clear();
+        std::vector<RE *> longer;
+        for (const auto & l : byLength) {
+            RE * const same = makeAlt(l.second.begin(), l.second.end());
+            alts.push_back(longer.empty() ? same :
+                           makeSeq({makeNegativeLookAheadAssertion(makeAlt(longer.begin(), longer.end())), same}));
+            longer.insert(longer.end(), l.second.begin(), l.second.end());
+        }
+        m.re = makeAlt(alts.begin(), alts.end());
+        std::vector<std::vector<CC *>> strings;
+        if (!orderedStrings(alt, strings)) {
+            m.more = UCD::UnicodeSet(0, UCD::UNICODE_MAX);
+            return m;
+        }
+        for (const auto & shorter : strings) {
+            for (const auto & t : strings) {
+                if (t.size() > shorter.size()) m.more = m.more + *t[shorter.size()];
+            }
+        }
+    }
+    return m;
+}
+
+//  e, if it is a class repeated from once up to most times, or null.
+static CC * repeatedClass(RE * e, int & most) {
+    while ((isa<Seq>(e) && (cast<Seq>(e)->size() == 1)) || (isa<Alt>(e) && (cast<Alt>(e)->size() == 1))) {
+        e = isa<Seq>(e) ? cast<Seq>(e)->front() : cast<Alt>(e)->front();
+    }
+    Rep * const rep = dyn_cast<Rep>(e);
+    if (!rep || (rep->getLB() != 1)) return nullptr;
+    most = rep->getUB();
+    return resolveCharClass(rep->getRE());
+}
+
 //  The possessive repetition rep (with its body transformed), followed by the
 //  items rest (transformed), within the same sequence; returns the items of the
 //  sequence that replace rep and rest.
-RE * ResolvePossessive::resolve(Rep * rep, const std::vector<RE *> & rest, bool atLookaheadEnd) {
+RE * ResolvePossessive::resolve(Rep * rep, const std::vector<RE *> & rest, bool atLookaheadEnd, const LongestMatch * known) {
     RE * const e = rep->getRE();
     const int lb = rep->getLB();
     const int ub = rep->getUB();
@@ -314,7 +486,11 @@ RE * ResolvePossessive::resolve(Rep * rep, const std::vector<RE *> & rest, bool 
             RE * const required = makeRep(e, least, least);
             if (isEmptySet(nonempty) || (others == 0)) return makeSeq({required, makeSeq(rest.begin(), rest.end())});
             Rep * const longest = cast<Rep>(Rep::Create(nonempty, 0, others, Rep::Kind::Possessive));
-            return makeSeq({required, resolve(longest, rest, atLookaheadEnd)});
+            //  (The longest match of a*b? is found more easily than that of
+            //  its nonempty matches, a+b?|a*b.)
+            LongestMatch item = longestMatch(e, mChoice);
+            if (item.re) item.re = emptyMatchElimination(item.re);
+            return makeSeq({required, resolve(longest, rest, atLookaheadEnd, item.re ? &item : nullptr)});
         }
     }
     CC * const S = resolveCharClass(e);
@@ -341,7 +517,34 @@ RE * ResolvePossessive::resolve(Rep * rep, const std::vector<RE *> & rest, bool 
             if (ub == Rep::UNBOUNDED_REP) return makeSeq({makeRep(d, lb, ub), notFirst, following});
             return makeSeq({makeAlt({makeSeq({makeRep(d, lb, ub - 1), notFirst}), makeRep(d, ub, ub)}), following});
         }
-        return makeSeq({withAssertion(d, lb, ub), following});
+        return makeSeq({withAssertion(d, d, lb, ub), following});
+    }
+    if (!S) {
+        int most = 0;
+        CC * const C = repeatedClass(e, most);
+        const bool unbounded = (ub == Rep::UNBOUNDED_REP) || (most == Rep::UNBOUNDED_REP);
+        if (C && (unbounded || (static_cast<int64_t>(ub) * most <= INT32_MAX))) {
+            //  (?:a+)?+ is a*+, and (?:a{1,3}){2}+ is a{2,6}+.
+            const int bound = (ub == 0) ? 0 : (unbounded ? Rep::UNBOUNDED_REP : ub * most);
+            return resolve(cast<Rep>(Rep::Create(C, lb, bound, Rep::Kind::Possessive)), rest, atLookaheadEnd);
+        }
+        const LongestMatch longest = known ? *known : longestMatch(e, mChoice);
+        const FirstChars first = firstChars(e);
+        //  Whether a repetition can follow another only if that is the longest.
+        const bool apart = first.apartFrom(longest.more);
+        //  (Otherwise the first of several required may have to be shorter.)
+        if (longest.re && !longest.more.empty() && (apart || (lb <= 1))) {
+            RE * const following = makeSeq(rest.begin(), rest.end());
+            if (rest.empty() && atLookaheadEnd) return makeRep(e, lb, lb);
+            if (apart && !rest.empty()) {
+                const FirstChars after = firstChars(following);
+                if (isa<End>(rest.front()) || (!after.nullable && after.apartFrom(longest.more + first.chars))) {
+                    return makeSeq({makeRep(e, lb, ub), following});
+                }
+            }
+            if (lb == ub) return makeSeq({makeRep(longest.re, lb, ub), following});
+            return makeSeq({withAssertion(longest.re, e, lb, ub), following});
+        }
     }
     if (lb == ub) {
         return makeSeq({makeRep(e, lb, ub), makeSeq(rest.begin(), rest.end())});
@@ -401,7 +604,7 @@ RE * ResolvePossessive::resolve(Rep * rep, const std::vector<RE *> & rest, bool 
         }
     }
 general:
-    return makeSeq({withAssertion(e, lb, ub), makeSeq(rest.begin(), rest.end())});
+    return makeSeq({withAssertion(e, e, lb, ub), makeSeq(rest.begin(), rest.end())});
 }
 
 RE * ResolvePossessive::transformRep(Rep * rep) {

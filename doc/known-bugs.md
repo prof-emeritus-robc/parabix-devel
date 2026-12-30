@@ -117,11 +117,13 @@ An entry is removed when its bug is fixed; the fixing commit says so.
 
 ## icgrep
 
-- **A bounded possessive repetition can give characters back, if its item is of
-  variable length.** `^(?:a+)?+ab` selects `aab`, and `^(?:ab?){0,2}+b` selects `ab`:
-  each repetition of the item is matched in any way, not only the longest
-  (`withAssertion`, `lib/re/transforms/resolve_possessive.cpp`). An unbounded one,
-  `^(?:a+)*+ab`, is right, as is `^a++ab`. *Last confirmed:* 2026-12-30, build23.
+- **A possessive repetition of two or more required items can give characters back,
+  if one item may have to be shorter for the next.** `^(?:a+b?){2,3}+b` selects `aab`, and
+  `^(?:aa?){2}+ab` selects `aaab`: the longest repetition is not found, and
+  each item is matched in any way (`longestMatch` and `resolve`,
+  `lib/re/transforms/resolve_possessive.cpp`). So is an item with alternatives of
+  variable length that can begin with the same character: `^(?:a+c|ab?)?+b` selects
+  `ab`. *Last confirmed:* 2026-12-30, build23.
 
 ## xlit
 

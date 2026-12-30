@@ -180,6 +180,7 @@ In the order of the fixes.  `⏎` is a line feed and `x{9}` nine copies of x.
 | greptest.xml | older; cases added since | `mcjit_cpu` MCJIT: compile for the host CPU, as ORC does | `` icgrep -use-mcjit 'a\b{w}' t -object-cache-salt=mcjit_cpu ``; text: `` a⏎ `` — fails only on an AArch64 Mac (PMULL) |
 | greptest.xml | older; cases added since | `byte_mode_offset` RE modes: the offset of match marks in byte mode, as the RE is compiled | `` icgrep '^b(?:é\|(?!é))$' t ``; text: `` b⏎bé⏎ `` |
 | greptest.xml | older; cases added since | `possessive_nullable` Possessive repetitions of what may match the empty string | `` icgrep '(?:a?)*+b' t ``; text: `` b⏎ab⏎c⏎ `` |
+| greptest.xml | older; cases added since | `possessive_longest` Possessive repetitions of items of variable length: each the longest | `` icgrep '^(?:a{1,2})?+ab' t ``; text: `` aab⏎aaab⏎ `` |
 | csv_tools_test.py | 2026-12-10 `63543e13a` | `grepcsv_unicode` grepcsv: matches found at characters taken to their bytes | `` grepcsv '--regex=(?=.*y)y' t ``; text: `` c⏎é⏎y⏎ `` |
 
 ## Other tests

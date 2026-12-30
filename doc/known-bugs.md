@@ -115,6 +115,16 @@ An entry is removed when its bug is fixed; the fixing commit says so.
   only where the borrowed element is a carry pack.) *Last confirmed:*
   2026-12-20, build23 (a temporary probe kernel).
 
+## icgrep
+
+- **A possessive repetition of two or more required items can give characters back,
+  if one item may have to be shorter for the next.** `^(?:a+b?){2,3}+b` selects `aab`, and
+  `^(?:aa?){2}+ab` selects `aaab`: the longest repetition is not found, and
+  each item is matched in any way (`longestMatch` and `resolve`,
+  `lib/re/transforms/resolve_possessive.cpp`). So is an item with alternatives of
+  variable length that can begin with the same character: `^(?:a+c|ab?)?+b` selects
+  `ab`. *Last confirmed:* 2026-12-30, build23.
+
 ## xlit
 
 - **A region moved after a capture of more than 64 characters is corrupted.**

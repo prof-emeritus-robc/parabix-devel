@@ -170,8 +170,16 @@ RE * RemoveEmptyTransformer::transformRep(Rep * rep) {
     if ((s == r) && (lb >= 1)) return rep; // special case.  No transformation required.
     auto ub = rep->getUB();
     if (ub == 1) return s;
-    auto new_lb = lb == 0 ? 1 : lb;
-    return makeRep(s, new_lb, ub);
+    if ((lb > 1) && !isNullable(r)) {
+        // The empty matches of r depend on where they are (\b): one of the lb
+        // matches is not empty, and the others are those of r.
+        if (lb > 10) return makeRep(s, lb, ub);
+        SmallVector<RE *, 11> copies(lb, r);
+        if (ub != lb) copies.push_back(makeRep(r, 0, (ub == Rep::UNBOUNDED_REP) ? ub : ub - lb));
+        return transformSeq(cast<Seq>(makeSeq(copies.begin(), copies.end())));
+    }
+    // One nonempty match is enough.
+    return makeRep(s, 1, ub);
 }
 
 RE * RemoveEmptyTransformer::transformAlt(Alt * alt) {

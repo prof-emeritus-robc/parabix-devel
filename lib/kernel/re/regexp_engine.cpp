@@ -1710,6 +1710,10 @@ bool PreparedRE::endAnchored() const {
 }
 
 unsigned PreparedRE::grepOffset() const {
+    // In byte mode, as the RE is compiled: a lookahead of one character of
+    // several code units leaves the marker in place, one of a single code unit
+    // does not.
+    if ((mode.lengthAlphabet == &cc::UTF8) && (mode.indexAlphabet == &cc::UTF8)) return re::grepOffset(toUTF8(re));
     // The UTF-8 indexed mode: Unicode length alphabet over UTF-8 code units.
     return re::grepOffset(re, (mode.lengthAlphabet == &cc::Unicode) && (mode.indexAlphabet == &cc::UTF8));
 }

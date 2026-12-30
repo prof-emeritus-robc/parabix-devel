@@ -106,6 +106,10 @@ MCJITBackend::MCJITBackend(CPUDriver & driver)
     builder.setEngineKind(EngineKind::JIT);
     builder.setTargetOptions(codegen::target_Options);
     builder.setOptLevel(codegen::BackEndOptLevel);
+    // The host CPU, as the ORC backend has it: without one the target is the
+    // generic CPU, which lacks features the IDISA builder may take the host to
+    // have where LLVM does not list them (PMULL of an Apple CPU, idisa_target.cpp).
+    builder.setMCPU(sys::getHostCPUName());
     builder.setMAttrs(attrs);
 
     mTarget = builder.selectTarget();

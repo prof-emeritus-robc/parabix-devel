@@ -244,7 +244,7 @@ have exact spans: `(?>[ab]*?b)c` becomes `a*bc`, which has them, and
 lookahead and a permutation of terms of variable length are errors, as is a total
 size of the lookaheads and copies over `--max-atomic-group-size` (100). The limit is
 from measured compile times: time-outs of 10 s became common above it. Some smaller
-REs with nested choices still take longer than that to compile; in the one profiled, the time went
+REs with nested choices still take several seconds to compile; in the one profiled, the time went
 to the pipeline compiler's search for a buffer layout. A lookahead made here can also
 fail the general preconditions of lookaheads (§4), whose error does not name the
 atomic group.

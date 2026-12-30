@@ -124,7 +124,8 @@ An entry is removed when its bug is fixed; the fixing commit says so.
 
 - **Two lines are written without the line break between them.** With the lines `b`
   and `bé`, `icgrep -n '^b(?:é|(?!é))$'` (or `'^b(?:é?+)$'`) writes `1:b2:bé`; on many
-  lines, `icgrep -n '^[ab]*é{1,2}(?!é)$'` writes all of them as one.
+  lines, `icgrep -n '^[ab]*é{1,2}(?!é)$'` writes all of them as one. It occurs in byte
+  mode only, also without `-n`; `-UnicodeIndexing` avoids it, and `-c` is right.
   *Last confirmed:* 2026-12-30, build23 and the installed icgrep.
 
 ## xlit

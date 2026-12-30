@@ -225,6 +225,15 @@ marks: `makeAlt` otherwise moves classes and the empty alternative last, and
 `makeRep` merges nested repetitions. A pass that builds an `Alt` or `Rep` anew
 before `resolveAtomicGroups` must keep them, or matches are wrong with no error.
 
+**Alternatives never taken.** B of `A|B` is first dropped if every match of `BK` begins
+with a match of `AK`: A is then taken wherever B could be (`reachable`). So `a|ab`
+at the end of a group is `a`, and `(?>(?:a|ab)*)` is `a*+`, but `(?>(?:a|ab)c)` keeps both.
+The test (`beginsWithMatch`) compares the two from the front, a class with a class
+that contains it, and gives up after 500 steps; an alternative that it misses
+gets its lookahead. In a repetition, K holds the later iterations, so alternatives
+are dropped only if it is unbounded with a lower bound of 0 or 1, optional, or
+followed by what may be empty.
+
 **Fewer lookaheads.** None is made where what is excluded and what has to match begin
 with different characters; an excluded class is subtracted from the class it precedes;
 and an expression with a single end needs no choice. This decides which REs

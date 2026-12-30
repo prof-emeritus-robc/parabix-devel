@@ -1197,7 +1197,8 @@ lookahead that holds the rest of the group, and a bounded repetition with choice
 copied, at most 10 times as above. The total size of these lookaheads and copies
 is limited to **100** characters, classes and assertions, as nested choices multiply it. No
 lookahead is needed where the alternatives begin with different characters, as in
-`(?>[^,]*,)`; an alternation of 21 keywords comes to about 50. `--max-atomic-group-size`
+`(?>[^,]*,)`, nor for an alternative that is never taken, as an earlier one matches
+wherever it does (`ab` in `(?>a|ab)`); an alternation of 21 keywords comes to about 50. `--max-atomic-group-size`
 sets another limit (0 for none).
 
 | Pattern | Flags | Text | Result |

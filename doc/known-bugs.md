@@ -123,7 +123,8 @@ An entry is removed when its bug is fixed; the fixing commit says so.
   *Last confirmed:* 2026-12-30, build23.
 
 - **Two lines are written without the line break between them.** With the lines `b`
-  and `bé`, `icgrep -n '^b(?:é|(?!é))$'` (or `'^b(?:é?+)$'`) writes `1:b2:bé`.
+  and `bé`, `icgrep -n '^b(?:é|(?!é))$'` (or `'^b(?:é?+)$'`) writes `1:b2:bé`; on many
+  lines, `icgrep -n '^[ab]*é{1,2}(?!é)$'` writes all of them as one.
   *Last confirmed:* 2026-12-30, build23 and the installed icgrep.
 
 ## xlit

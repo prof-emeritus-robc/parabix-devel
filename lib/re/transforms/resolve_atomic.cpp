@@ -6,6 +6,7 @@
 #include <re/transforms/resolve_atomic.h>
 
 #include <re/adt/adt.h>
+#include <re/adt/memoization.h>
 #include <re/analysis/re_analysis.h>
 #include <re/toolchain/toolchain.h>
 #include <re/transforms/capture_removal.h>
@@ -44,6 +45,9 @@ namespace re {
 //  characters; and one that excludes a class of characters is subtracted from
 //  the class that follows it.  At the end of a lookahead body, where only whether
 //  the body matches is of interest, a group matches as its body does.
+//
+//  An alternative that can never be taken, as one before it matches wherever it
+//  does (a before ab, at the end of the group), is dropped first: see reachable.
 //
 //  The lookaheads have copies of parts of the group, and those of nested choices
 //  multiply: their total size, with the copies of bounded repetitions, is limited (--max-atomic-group-size).
@@ -188,6 +192,155 @@ static bool hasSingleEnd(RE * e) {
     return false;
 }
 
+//  Whether every match of B begins with a match of A.  Both are sequences, held
+//  with the first item last.  They are compared from the front, item by item: a
+//  class of B has to be within that of A, and items that are the same match the
+//  same.  False if it is not found in the number of steps given.
+static bool beginsWithMatch(std::vector<RE *> A, std::vector<RE *> B, unsigned & steps) {
+    while (steps > 0) {
+        --steps;
+        if (A.empty()) return true;
+        RE * const a = A.back();
+        RE * const b = B.empty() ? nullptr : B.back();
+        auto open = [](std::vector<RE *> & items, RE * e) {
+            //  The parts of e, if it is a sequence of others.
+            if (Seq * seq = dyn_cast<Seq>(e)) {
+                items.pop_back();
+                items.insert(items.end(), seq->rbegin(), seq->rend());
+            } else if (String * str = dyn_cast<String>(e)) {
+                items.pop_back();
+                for (size_t i = str->size(); i-- > 0; ) items.push_back(makeCC((*str)[i], &cc::Unicode));
+            } else if (Capture * c = dyn_cast<Capture>(e)) {
+                items.back() = c->getCapturedRE();
+            } else if (isa<Name>(e) && cast<Name>(e)->getDefinition() && !resolveCharClass(e)) {
+                items.back() = cast<Name>(e)->getDefinition();
+            } else {
+                return false;
+            }
+            return true;
+        };
+        if (open(A, a) || (b && open(B, b))) continue;
+        const MemoizerComparator less;
+        if (b && !less(a, b) && !less(b, a)) {
+            std::vector<RE *> restA(A.begin(), A.end() - 1), restB(B.begin(), B.end() - 1);
+            if (beginsWithMatch(std::move(restA), std::move(restB), steps)) return true;
+        }
+        if (b && isa<Assertion, Start, End>(b)) {
+            //  (It can only make fewer matches of B.)
+            B.pop_back();
+            continue;
+        }
+        if (b && isa<Group>(b) && (cast<Group>(b)->getMode() == Group::Mode::Atomic)) {
+            //  (Its matches are among those of its body.)
+            B.back() = cast<Group>(b)->getRE();
+            continue;
+        }
+        if (Alt * alt = b ? dyn_cast<Alt>(b) : nullptr) {
+            for (RE * alternative : *alt) {
+                B.back() = alternative;
+                if (!beginsWithMatch(A, B, steps)) return false;
+            }
+            return true;
+        }
+        if (Alt * alt = dyn_cast<Alt>(a)) {
+            for (RE * alternative : *alt) {
+                A.back() = alternative;
+                if (beginsWithMatch(A, B, steps)) return true;
+            }
+            return false;
+        }
+        //  One repetition, and the others.
+        auto unroll = [](std::vector<RE *> & items, Rep * rep) {
+            const int lb = rep->getLB(), ub = rep->getUB();
+            items.back() = Rep::Create(rep->getRE(), std::max(lb - 1, 0), (ub == Rep::UNBOUNDED_REP) ? ub : ub - 1, rep->getKind());
+            items.push_back(rep->getRE());
+        };
+        Rep * const repB = b ? dyn_cast<Rep>(b) : nullptr;
+        if (repB && (repB->getLB() > 0)) {
+            unroll(B, repB);
+            continue;
+        }
+        Rep * const repA = dyn_cast<Rep>(a);
+        if (repA && (repA->getKind() == Rep::Kind::Possessive)) return false;
+        if (repA && (repA->getLB() == 0)) {
+            std::vector<RE *> without(A.begin(), A.end() - 1);
+            if (beginsWithMatch(std::move(without), B, steps)) return true;
+            if (repA->getUB() == 0) return false;
+        }
+        if (repB) {
+            std::vector<RE *> without(B.begin(), B.end() - 1);
+            if (!beginsWithMatch(A, std::move(without), steps)) return false;
+            if (repB->getUB() == 0) return true;
+            unroll(B, repB);
+            continue;
+        }
+        if (repA) {
+            unroll(A, repA);
+            continue;
+        }
+        CC * const ccA = resolveCharClass(a);
+        CC * const ccB = b ? resolveCharClass(b) : nullptr;
+        if (!ccA || !ccB || (ccA->getAlphabet() != ccB->getAlphabet()) || !subset(ccB, ccA)) return false;
+        A.pop_back();
+        B.pop_back();
+    }
+    return false;
+}
+
+static bool beginsWithMatch(RE * A, RE * B) {
+    //  (A reference in A may be to a capture that B sets otherwise.)
+    if (hasReference(A)) return false;
+    unsigned steps = 500;
+    return beginsWithMatch(std::vector<RE *>{A}, std::vector<RE *>{B}, steps);
+}
+
+//  e, followed by K up to the end of the group, without the alternatives that are
+//  never taken: B of A|B where A K matches wherever B K does, as every match of
+//  B K begins with one of A K.  (a|ab at the end of a group is a, but not before
+//  a c in the group.)  Whether e K matches at a position is as before.
+static RE * reachable(RE * e, RE * K) {
+    if (Seq * seq = dyn_cast<Seq>(e)) {
+        std::vector<RE *> items(seq->size());
+        for (size_t i = seq->size(); i-- > 0; ) {
+            items[i] = reachable((*seq)[i], K);
+            K = makeSeq({items[i], K});
+        }
+        return std::equal(items.begin(), items.end(), seq->begin()) ? e : makeSeq(items.begin(), items.end());
+    } else if (Alt * alt = dyn_cast<Alt>(e)) {
+        if (!alt->isOrdered()) return e;
+        std::vector<RE *> alts;
+        for (RE * a : *alt) {
+            RE * const b = reachable(a, K);
+            RE * const B = makeSeq({b, K});
+            const bool never = std::any_of(alts.begin(), alts.end(), [&](RE * before) {
+                return beginsWithMatch(makeSeq({before, K}), B);});
+            if (!never) alts.push_back(b);
+        }
+        if (alts.size() == 1) return alts.front();
+        if ((alts.size() == alt->size()) && std::equal(alts.begin(), alts.end(), alt->begin())) return e;
+        return Alt::CreateOrdered(alts.begin(), alts.end());
+    } else if (Capture * c = dyn_cast<Capture>(e)) {
+        RE * const r = reachable(c->getCapturedRE(), K);
+        return (r == c->getCapturedRE()) ? e : makeCapture(c->getName(), r);
+    } else if (Rep * rep = dyn_cast<Rep>(e)) {
+        //  What follows a repetition of R is more of them, whose number depends on
+        //  those before, unless they are unbounded from 0 or need not match.
+        if ((rep->getKind() == Rep::Kind::Possessive) || (rep->getLB() > 1)) return e;
+        RE * const R = rep->getRE();
+        RE * rest = K;
+        if (beginsWithMatch(K, makeSeq())) {
+            rest = makeSeq();
+        } else if (rep->getUB() == Rep::UNBOUNDED_REP) {
+            rest = makeSeq({Rep::Create(R, 0, Rep::UNBOUNDED_REP, rep->getKind()), K});
+        } else if (rep->getUB() != 1) {
+            return e;
+        }
+        RE * const r = reachable(R, rest);
+        return (r == R) ? e : Rep::Create(r, rep->getLB(), rep->getUB(), rep->getKind());
+    }
+    return e;
+}
+
 static void checkCopies(const int64_t copies) {
     if ((MaxRepetitionExpansion != 0) && (copies > static_cast<int64_t>(MaxRepetitionExpansion))) {
         report_fatal_error(Twine("an atomic group has a bounded repetition to be expanded to ") + Twine(copies) +
@@ -261,7 +414,7 @@ RE * AtomicGroupResolver::transformGroup(Group * g) {
     if (mAtLookaheadEnd) return transform(g->getRE());
     const auto f = mResolved.find(g);
     if (f != mResolved.end()) return f->second;
-    RE * const r = first(g->getRE(), makeSeq());
+    RE * const r = first(reachable(g->getRE(), makeSeq()), makeSeq());
     mResolved.emplace(g, r);
     return r;
 }

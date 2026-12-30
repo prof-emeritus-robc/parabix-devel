@@ -51,6 +51,14 @@ CASES = [
     (r'^(?>[ab]*?é)a', 301, '9d9accd236'),
     (r'^(?>(?:a*b){0,11}é)b', 211, '3c4ad11e57'),
     (r'^(?>(?:[ab]*é|b?a)+)b', 396, '72480a695f'),
+    # alternatives never taken are dropped (the first would need 11 copies)
+    (r'^(?>(?:a|ab|b){0,11})é', 966, '8ed93c3779'),
+    (r'^(?>a*b|a+bé|é)a', 300, '1ee482d109'),
+    (r'^(?>(?:[ab]|ab)*é)a', 301, '9d9accd236'),
+    (r'^(?>(a|ab)*b?)é', 722, '61d06c20d0'),
+    (r'^(?>(?:a|bé)|bé?a|bab)é', 201, '2efff5e887'),
+    (r'^(?>a|\bab|(?>ab|aé)b|é)b', 242, 'e79e74d815'),
+    (r'^(?>(?:a|ab)?b)é', 161, 'dd38fbe8ce'),
     (r'b(?=(?>a|ab))(?!a(?>é|éb)$)', 451, 'b3ac2787af'),             # the ends of lookaheads
     (r'(?i)^(?>A|AB)é', 121, '4019bc5b74'),
     (r'(?g)^(?>a|ab)é', 121, '4019bc5b74'),

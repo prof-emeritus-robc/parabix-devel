@@ -7,9 +7,11 @@
 
 Usage: nested_repetitions_test.py <path to icgrep>
 
-The program for n levels of X* or X+ must grow linearly with n: compiling the body of
-each level twice gives one of 2^n parts. For the bounded forms, whose bodies are also
-matched from every position, it may grow as the square of n. The lines searched match by construction, and
+The program for n levels of nested repetitions must not grow exponentially with n:
+compiling the body of each level twice gives one of 2^n parts. It may grow as the square
+of n: the bounded forms, and X* and X+ with a characteristic subexpression (a MatchStar
+over its occurrences), match their bodies from every position too.  (By a loop,
+-DisableCharacteristicStar, X* and X+ grow linearly.) The lines searched match by construction, and
 are long enough for each loop to continue from one block to the next.
 
 The cases are those of QA/testcase.py: most are of the extended tier (QA/test-tiers.json),
@@ -54,7 +56,7 @@ def match(rng, levels):
 
 
 # The growth of the program for X with each quantifier, from LEVELS // 2 to LEVELS levels.
-GROWTH = (('*', 3), ('+', 3), ('{2}', 6), ('{0,2}', 6), ('{2,}', 6), ('{3,}', 6), ('{2,3}', 6), ('{3,9}', 6))
+GROWTH = (('*', 6), ('+', 6), ('{2}', 6), ('{0,2}', 6), ('{2,}', 6), ('{3,}', 6), ('{2,3}', 6), ('{3,9}', 6))
 
 # The matches of lines, by the levels of nested repetitions: the inner and outer quantifiers,
 # and the least number of repetitions of the outer.

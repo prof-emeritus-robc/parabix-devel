@@ -1,6 +1,6 @@
 # Atomic groups: limits and known issues
 
-Status: 2026-12-30, at `be0c10cc3` on the branch `atomic-groups`. Atomic groups
+Status: 2026-12-30, on the branch `atomic-groups`, with `master` merged in at `118218c72`. Atomic groups
 `(?>…)` work in PXRE, icgrep and grepcsv. This document lists what is refused, what
 differs from PCRE, what costs time, and the open bugs that atomic groups can meet.
 Their meaning is in [pxre.md](../pxre.md) §3.5 and §8.3, and how they are compiled in
@@ -19,9 +19,8 @@ Each pattern below was run with build23 (LLVM 23, Apple M3) on that date.
 | [Lookaheads that the engine has no strategy for](#1-groups-that-are-refused) | error that does not name the atomic group | limit |
 | [`-o`, `--colors` and `--replace`](#3-matched-text-and-replacement) | error, or part of a match coloured | limit |
 | [`X*+` is not `(?>X*)`](#2-differences-from-pcre) | other matches than PCRE | by design |
-| [Nested choices](#4-compile-time) | seconds to compile | cost |
-| [Possessive repetition of what may be empty](#5-open-bugs-that-affect-atomic-groups) | **matches nothing** | bug |
-| [Line breaks missing between output lines](#5-open-bugs-that-affect-atomic-groups) | **wrong output** | bug |
+| [Nested choices](#4-compile-time) | seconds to compile, in one case minutes | cost |
+| [Some possessive repetitions within a group](#5-open-bugs-that-affect-atomic-groups) | **matches too much** | bug |
 
 No wrong choice of lines is known for a group that is accepted, apart from the
 possessive bug.
@@ -90,8 +89,10 @@ predict the time well. With an empty object cache:
 | `(?>(?:(?:a\|ab)(?:c\|cd)\|(?:b\|bc)(?:d\|de)){1,2}g)` | 1.0 s (size 56) |
 | `(?>(?:(?:a\|ab)(?:c\|cd)\|(?:b\|bc)(?:d\|de)){2}(?:e\|ef)g)` | 4.2 s |
 | `^b(?>(?>(?:a*[bé]éa\|é*é{2}){2,}){2,})ab` | 5.4 s |
+| `^(?>(?:(?:(?:ba)+é?a\|.{2}?a*?){2}?){2,}?)b` | not finished after 3 min (size 67) |
 
-These are single runs with up to two others at the same time. In fuzzing, with more running, a few patterns took over 10 s.
+The first three are single runs with up to two others at the same time. The last, found by fuzzing, was
+stopped while LLVM was compiling its kernels, with 1.9 GB in use: the limit on size does not prevent this. In fuzzing, with more running, a few patterns took over 10 s.
 In the one profiled, the time went to the pipeline compiler's search for
 a buffer layout (`PermutationBasedEvolutionaryAlgorithm::runGA`), not to the rewriting.
 The limit of 100 was chosen because time-outs became common above it.
@@ -107,21 +108,19 @@ test for them misses these, which cost a lookahead but match correctly:
 
 ## 5. Open bugs that affect atomic groups
 
-All of these occur without atomic groups too. The first two are in
-[known-bugs.md](../known-bugs.md).
-
-- **A possessive repetition of what may be empty matches nothing.** `(?>(?:a?)*+b)` selects
-  no lines, with no error, as `(?:a?)*+b` does.
-- **Missing line breaks.** `icgrep '^b(?>é{1,2}|é?)$'` on the lines `b` and `bé` writes
-  `bbé`, as one line. The count of `-c` is right. It occurs only in byte mode:
-  `-UnicodeIndexing` avoids it. In the patterns found, a negative lookahead for a character
-  of several bytes comes before `$`; the cause is not known.
+- **Some possessive repetitions give characters back**, without an atomic group too
+  ([known-bugs.md](../known-bugs.md)): those of two or more required items, of which one may have to
+  be shorter for the next, and of items with alternatives of variable length that can begin with
+  the same character. `^(?>(?:a+b?){2,3}+b)` selects `aab`, and `^(?>(?:a+c|ab?)?+)b` selects `ab`.
+  With an atomic group in place of the possessive quantifier they are right:
+  `^(?>(?:a+b?){2,3})b` and `^(?>(?:a+c|ab?)?)b`.
 - **"Alphabet Unicode has no CC compiler"** was seen for some nested lookaheads while atomic
   groups were being written. `(?>(?:a(?:(?:éa)*|é))+b{1,2}é)a`, which showed it, now works, and
   there is no pattern at present that does.
 
-Fixed on this branch: grepcsv wrote the wrong records where the RE needed Unicode indexing (`1edfaf5f3`).
-A grepcsv installed before that has the bug, and atomic groups with `.*` meet it often.
+Fixed in `master` (#56) and here: missing line breaks in byte mode, possessive repetitions of what may
+be empty, and grepcsv writing the wrong records where the RE needed Unicode indexing. Tools installed
+before that have these bugs; atomic groups with `.*` meet the last one often.
 
 ## 6. How it was checked
 
@@ -137,7 +136,9 @@ and atomic groups in xlit. In a property value, only one case was tried, which w
 
 ## 7. Possible next steps
 
-1. Fix the two bugs with wrong output (§5), on a branch of their own.
+1. Resolve the possessive repetitions of §5 by the choices of `AtomicGroupResolver`, taking the
+   longest alternative and not the first.
 2. Name the atomic group in the errors for lookaheads without a strategy (§1).
 3. Give the repetition of what may be empty PCRE's meaning, in place of an error.
-4. Find why the search for a buffer layout is slow for small REs with many lookaheads (§4).
+4. Find why the search for a buffer layout is slow for small REs with many lookaheads, and limit
+   the groups that take LLVM minutes to compile (§4).

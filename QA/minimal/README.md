@@ -9,6 +9,9 @@ others are reduced to one or a few of their own cases that run in under a second
     python3 minimal_test.py ../../build -k 5327ad744    the cases of one fix (or test)
     python3 minimal_test.py ../../build --cold -v       with empty object caches, and times
 
+In a build without the programs of `tests/` (`PARABIX_BUILD_TESTS=OFF`), ctest and
+make give `--no-test-programs`, which leaves out their cases.
+
 The cases do not replace the tests: they are for a first check, and for finding
 what broke.  `cases.json` holds one run per line (arguments, files, expected
 output).  The kernel cases are in `tests/minimal_kernels.cpp` and

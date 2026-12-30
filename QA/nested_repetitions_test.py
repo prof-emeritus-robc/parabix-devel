@@ -62,6 +62,10 @@ MATCHES = (('+', '*', 0), ('+', '+', 1), ('+', '{2,}', 2), ('+', '{3,}', 3),
            ('{1,2}', '{3,}', 3), ('{1,2}', '+', 1), ('{1,3}', '{2,}', 2))
 MATCH_LEVELS = (1, 2, 4)
 MATCH_OPTIONS = ([], ['-BlockSize=128'], ['-UnicodeIndexing'])
+# X* and X{lb,} with a characteristic subexpression in X (the last letter) are a MatchStar over
+# its occurrences, for any lb; -DisableCharacteristicStar repeats them by a loop instead.
+CHARACTERISTIC = (('+', '*', 0), ('+', '{2,}', 2))
+LOOP_OPTIONS = ['-DisableCharacteristicStar']
 
 
 def growth_case(quantifier):
@@ -76,12 +80,18 @@ def match_case(options, regexp, levels):
     return testcase.case_id(DRIVER, options + [regexp], 'levels %d' % levels)
 
 
+def form_case(options):
+    return testcase.case_id(DRIVER, options + ['-ShowPablo', 'X*'], 'characteristic')
+
+
 def all_cases():
     """The ids of every case (for QA/test-tiers.json)."""
     cases = [growth_case(q) for q, _ in GROWTH]
+    cases += [form_case(o) for o in ([], LOOP_OPTIONS)]
     for n in MATCH_LEVELS:
         for regexp in dict.fromkeys(match_regexp(i, q, n) for i, q, _ in MATCHES):
             cases += [match_case(o, regexp, n) for o in MATCH_OPTIONS]
+        cases += [match_case(LOOP_OPTIONS, match_regexp(i, q, n), n) for i, q, _ in CHARACTERISTIC]
     return cases
 
 
@@ -103,6 +113,16 @@ def main():
                 print('X%s: %d statements for %d levels, but %d for %d' %
                       (quantifier, sizes[0], LEVELS // 2, sizes[1], LEVELS))
                 failures += 1
+        # The form of X*: a MatchStar, or with the option a loop.
+        for options, form in (([], 'characteristic_star'), (LOOP_OPTIONS, 'while')):
+            case = form_case(options)
+            if not testcase.selected(case):
+                continue
+            tests += 1
+            pablo = run(program, case, options + ['-ShowPablo', '-c', nested('*', 2), f.name]).stderr
+            if form not in pablo:
+                print('%s %s: no %s in the program' % (' '.join(options), nested('*', 2), form))
+                failures += 1
     for levels in MATCH_LEVELS:
         lines = []
         for length in (10, 130, 600, 3000):
@@ -116,15 +136,16 @@ def main():
             f.write(''.join('%s\n%s\n' % (line, line[:-1]) for line in lines))
             f.flush()
             seen = set()
-            for inner, quantifier, least in MATCHES:
+            loop = [(i, q, l, LOOP_OPTIONS) for i, q, l in CHARACTERISTIC]
+            for inner, quantifier, least, *extra in [m + (None,) for m in MATCHES] + loop:
                 # (Each inner repetition is of 1 or 2; a line may have fewer than the least of the outer.)
                 expected = len([line for line in lines if line.count(LETTERS[levels - 1]) >= least])
                 regexp = match_regexp(inner, quantifier, levels)
                 # (With one level, the inner quantifier is replaced, and so the REs may be the same.)
-                if regexp in seen:
+                if (regexp, extra[0] is None) in seen:
                     continue
-                seen.add(regexp)
-                for options in MATCH_OPTIONS:
+                seen.add((regexp, extra[0] is None))
+                for options in (MATCH_OPTIONS if extra[0] is None else (extra[0],)):
                     case = match_case(options, regexp, levels)
                     if not testcase.selected(case):
                         continue

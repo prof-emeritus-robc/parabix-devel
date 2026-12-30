@@ -1,6 +1,8 @@
 #include <re/transforms/resolve_possessive.h>
 #include <re/transforms/re_transformer.h>
+#include <re/transforms/remove_nullable.h>
 #include <re/adt/adt.h>
+#include <re/analysis/nullable.h>
 #include <re/analysis/re_analysis.h>
 #include <re/alphabet/alphabet.h>
 #include <functional>
@@ -46,6 +48,9 @@ namespace re {
 //  of e as e{lb,ub}, and otherwise with the assertion).  Other repeated items,
 //  of several characters, are resolved as before, which is exact only where
 //  they match unambiguously.
+//
+//  A repeated item that may match the empty string is replaced by its nonempty
+//  matches: (?:a?)*+ is a*+.
 //
 class ResolvePossessive final : public RE_Transformer {
 public:
@@ -298,6 +303,20 @@ RE * ResolvePossessive::resolve(Rep * rep, const std::vector<RE *> & rest, bool 
     RE * const e = rep->getRE();
     const int lb = rep->getLB();
     const int ub = rep->getUB();
+    if (getLengthRange(e, &cc::Unicode).first == 0) {
+        //  An item that may match the empty string: (?!e) would never hold.  Its
+        //  empty matches add nothing, but to reach lb (which they always can if e
+        //  is nullable), so the longest repetition is that of its nonempty matches.
+        RE * const nonempty = emptyMatchElimination(e);
+        if (isEmptySet(nonempty) || (getLengthRange(nonempty, &cc::Unicode).first > 0)) {
+            const int least = isNullable(e) ? 0 : lb;
+            const int others = (ub == Rep::UNBOUNDED_REP) ? ub : ub - least;
+            RE * const required = makeRep(e, least, least);
+            if (isEmptySet(nonempty) || (others == 0)) return makeSeq({required, makeSeq(rest.begin(), rest.end())});
+            Rep * const longest = cast<Rep>(Rep::Create(nonempty, 0, others, Rep::Kind::Possessive));
+            return makeSeq({required, resolve(longest, rest, atLookaheadEnd)});
+        }
+    }
     CC * const S = resolveCharClass(e);
     //  A class of strings, made unambiguous: its repetitions reach the same
     //  positions however they are matched.

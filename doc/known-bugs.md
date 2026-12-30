@@ -115,6 +115,14 @@ An entry is removed when its bug is fixed; the fixing commit says so.
   only where the borrowed element is a carry pack.) *Last confirmed:*
   2026-12-20, build23 (a temporary probe kernel).
 
+## icgrep
+
+- **A bounded possessive repetition can give characters back, if its item is of
+  variable length.** `^(?:a+)?+ab` selects `aab`, and `^(?:ab?){0,2}+b` selects `ab`:
+  each repetition of the item is matched in any way, not only the longest
+  (`withAssertion`, `lib/re/transforms/resolve_possessive.cpp`). An unbounded one,
+  `^(?:a+)*+ab`, is right, as is `^a++ab`. *Last confirmed:* 2026-12-30, build23.
+
 ## xlit
 
 - **A region moved after a capture of more than 64 characters is corrupted.**

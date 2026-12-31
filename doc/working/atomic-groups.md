@@ -20,7 +20,7 @@ Each pattern below was run with build23 (LLVM 23, Apple M3) on that date.
 | [Lookaheads that the engine has no strategy for](#1-groups-that-are-refused) | error that does not name the atomic group | limit |
 | [`-o`, `--colors` and `--replace`](#3-matched-text-and-replacement) | error, or part of a match coloured | limit |
 | [`X*+` is not `(?>X*)`](#2-differences-from-pcre) | other matches than PCRE | by design |
-| [Nested choices](#4-compile-time) | seconds to compile, at most 9 s seen | cost |
+| [Nested choices](#4-compile-time) | seconds to compile, at most 6 s seen | cost |
 | [Some possessive repetitions within a group](#5-open-bugs-that-affect-atomic-groups) | **matches too much** | bug |
 
 No wrong choice of lines is known for a group that is accepted, apart from the
@@ -87,7 +87,7 @@ Matching is linear, but the lookaheads for choices copy the rest of the group, a
 multiply. They are prohibited, as `^(?>(?:(?:(?:ba)+é?a|.{2}?a*?){2}?){2,}?)b` had not finished compiling
 after 3 minutes, with a size of 67. The limits on copies and size are from random patterns with
 an empty object cache, three at once and with nested copies refused already. The slowest seen within
-the limits, `^(?>(?:a*[bé]|é*b){0,2}(?:a|ab)é)`, took 9.2 s, the next 3.1 s, and nine in ten under 1.4 s.
+the limits, `^(?>(?:(?:ba)+é?a|.{2}a*?){0,2}(?:e|ef)g)b`, took 5.7 s, and nine in ten under 1.5 s.
 Beyond them there were time-outs of 12 s.
 
 Only a bounded repetition of what may end at several positions is copied. `X*` and `X+` are loops,
@@ -137,4 +137,9 @@ and atomic groups in xlit. In a property value, only one case was tried, which w
    longest alternative and not the first.
 2. Name the atomic group in the errors for lookaheads without a strategy (§1).
 3. Give the repetition of what may be empty PCRE's meaning, in place of an error.
-4. Find why the search for a buffer layout is slow for small REs with many lookaheads (§4).
+4. Multiply out fewer alternations within lookaheads. `standardizeAssertions` splits a lookahead by the
+   alternatives of variable length in it (`variableAltPromotion`), which multiply: the 5 lookaheads of
+   `^(?>(?:a*[bé]|é*b){0,2}(?:a|ab)é)` become 33, and it takes 3.8 s to compile alone. In a trial on 7
+   patterns, leaving a lookahead of unbounded length whole where it would become more than 8 (it is then matched
+   by region reversal) took this one from 3.5 s to 2.1 s, slowed none, and gave the same counts. A limit of 3 slowed two of them. It
+   would apply to all lookaheads, with the limit on the region reversed, and xlit does not use reversal.

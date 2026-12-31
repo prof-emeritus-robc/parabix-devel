@@ -256,7 +256,7 @@ or `MatchStar`). With atomic groups, full Unicode indexing is used where a repet
 than 2 copies on UTF-8 code units but not on characters (`expandsTooFar`, `RE_ModeOptions::atomicGroups`).
 
 The limits are from the time to compile random patterns, three at once: those within them took mostly under 1 s,
-with one of 9 s (`^(?>(?:a*[bé]|é*b){0,2}(?:a|ab)é)`); beyond them there were time-outs of 12 s. A lookahead made here can also
+with one of 6 s; beyond them there were time-outs of 12 s. A lookahead made here can also
 fail the general preconditions of lookaheads (§4), whose error does not name the
 atomic group.
 

@@ -179,8 +179,10 @@ struct PreparedRE {
     // Must every match end at the end anchor $?
     bool endAnchored() const;
     // The offset of the match positions after the last matched character
-    // (see re::grepOffset).
-    unsigned grepOffset() const;
+    // (see re::grepOffset).  sourceEncoding: that of the source given to the engine
+    // (see RE_context), as for checkPreconditions: with &cc::Unicode, the RE is
+    // compiled over code points whatever its mode.
+    unsigned grepOffset(const cc::Alphabet * sourceEncoding = &cc::UTF8) const;
 };
 
 PreparedRE prepareRE(re::RE * re, const RE_ModeOptions & opts = RE_ModeOptions{});

@@ -181,6 +181,7 @@ In the order of the fixes.  `⏎` is a line feed and `x{9}` nine copies of x.
 | greptest.xml | older; cases added since | `byte_mode_offset` RE modes: the offset of match marks in byte mode, as the RE is compiled | `` icgrep '^b(?:é\|(?!é))$' t ``; text: `` b⏎bé⏎ `` |
 | greptest.xml | older; cases added since | `possessive_nullable` Possessive repetitions of what may match the empty string | `` icgrep '(?:a?)*+b' t ``; text: `` b⏎ab⏎c⏎ `` |
 | greptest.xml | older; cases added since | `possessive_longest` Possessive repetitions of items of variable length: each the longest | `` icgrep '^(?:a{1,2})?+ab' t ``; text: `` aab⏎aaab⏎ `` |
+| xlit_insertion_fold_test.py | older; cases added since | `unicode_source_offset` RE modes: the offset of match marks where the source is of code points | `` xlit --lines --rules-file=f0 f1 ``; text: `` :: [[:Greek:]] ;⏎p { } σ → x ;⏎π → p ;⏎ `` and `` pσ⏎σ⏎ `` |
 | csv_tools_test.py | 2026-12-10 `63543e13a` | `grepcsv_unicode` grepcsv: matches found at characters taken to their bytes | `` grepcsv '--regex=(?=.*y)y' t ``; text: `` c⏎é⏎y⏎ `` |
 
 ## Other tests

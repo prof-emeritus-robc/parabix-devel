@@ -15091,7 +15091,8 @@ StreamSet * RulePipelineBuilder::matchPattern(re::RE * engineBefore, re::RE * en
     } else {
         engine.matchSearchPipeline(prepared, matches);
     }
-    if (const unsigned offset = prepared.grepOffset()) {
+    //  (The mode is that for UTF-8, but the source is of code points.)
+    if (const unsigned offset = prepared.grepOffset(&cc::Unicode)) {
         StreamSet * const shifted = mP.CreateStreamSet(1);
         mP.CreateKernelCall<ShiftBack>(matches, shifted, offset);
         matches = shifted;

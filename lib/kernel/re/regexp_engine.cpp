@@ -1723,7 +1723,8 @@ bool PreparedRE::endAnchored() const {
     return hasEndAnchor(re);
 }
 
-unsigned PreparedRE::grepOffset() const {
+unsigned PreparedRE::grepOffset(const cc::Alphabet * sourceEncoding) const {
+    if (sourceEncoding == &cc::Unicode) return re::grepOffset(re);
     // In byte mode, as the RE is compiled: a lookahead of one character of
     // several code units leaves the marker in place, one of a single code unit
     // does not.

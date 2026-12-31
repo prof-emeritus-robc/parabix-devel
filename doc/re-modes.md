@@ -242,10 +242,21 @@ have exact spans: `(?>[ab]*?b)c` becomes `a*bc`, which has them, and
 
 **Limits.** An unbounded repetition of a nullable RE, a back-reference copied into a
 lookahead and a permutation of terms of variable length are errors, as is a total
-size of the lookaheads and copies over `--max-atomic-group-size` (100). The limit is
-from measured compile times: time-outs of 10 s became common above it. Some smaller
-REs with nested choices still take several seconds to compile; in the one profiled, the time went
-to the pipeline compiler's search for a buffer layout. A lookahead made here can also
+size of the lookaheads and copies over `--max-atomic-group-size` (60).
+
+**Copies** are made only where each repetition has to choose by the number left: in a bounded
+repetition of what may end at several positions. There are at most `--max-atomic-group-copies`
+(2) in all, and never copies within copies: it is an error if an expansion, or a lookahead, would
+copy a part that has an expansion or a lookahead made here (`checkNotNested`), as is an expansion within
+a further bounded repetition of variable length, which the engine might copy (`checkRepeated`).
+`R*` and `R+` are loops. The greedy `R{0,m}K`, where R has a single end, takes about log₂ m
+steps (`mostOf`): with h = ⌈m/2⌉ it is `(R{h} | (?!R{h,m}K))`, followed by the same for `R{0,m-h}K`, as
+either h repetitions can be taken, or fewer than h are. The repetitions in it are left to the forms of §1.1 (log₂
+or `MatchStar`). With atomic groups, full Unicode indexing is used where a repetition would be expanded to more
+than 2 copies on UTF-8 code units but not on characters (`expandsTooFar`, `RE_ModeOptions::atomicGroups`).
+
+The limits are from the time to compile random patterns, three at once: those within them took mostly under 1 s,
+with one of 9 s (`^(?>(?:a*[bé]|é*b){0,2}(?:a|ab)é)`); beyond them there were time-outs of 12 s. A lookahead made here can also
 fail the general preconditions of lookaheads (§4), whose error does not name the
 atomic group.
 

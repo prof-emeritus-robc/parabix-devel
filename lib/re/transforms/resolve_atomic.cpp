@@ -17,6 +17,7 @@
 #include <llvm/Support/raw_ostream.h>
 #include <algorithm>
 #include <map>
+#include <set>
 #include <vector>
 
 using namespace llvm;
@@ -33,6 +34,9 @@ namespace re {
 //    (A|B) K     is  (A | (?!A K) B) K
 //    R* K        is  R* (?!R+ K) K                 (greedy)
 //    R*? K       is  ((?!K) R)* K                  (lazy)
+//    R{0,m} K    is  (R{h} | (?!R{h,m} K)) R{0,m-h} K, h = ceil(m/2), and so on
+//  The last, in about log2 m steps, is for an R with a single end, as is one of
+//  fixed length.  Its repetitions are left to be matched in log2 steps too.
 //  No lookahead is needed for the alternative taken: where its rest cannot match,
 //  neither can what follows it here.  The choices within A, B and R are resolved
 //  in the same way, with their own rest: K for A and B, and R* K for R.
@@ -49,8 +53,12 @@ namespace re {
 //  An alternative that can never be taken, as one before it matches wherever it
 //  does (a before ab, at the end of the group), is dropped first: see reachable.
 //
-//  The lookaheads have copies of parts of the group, and those of nested choices
-//  multiply: their total size, with the copies of bounded repetitions, is limited (--max-atomic-group-size).
+//  Copies.  Only a bounded repetition of what may end at several positions is
+//  expanded, as each repetition chooses by the number of those left; R* and R+ are not.
+//  The copies are few (--max-atomic-group-copies, in all), and never nested: it is an
+//  error if what is to be copied, in an expansion or in a lookahead, has an expansion or
+//  a lookahead made here within it.  The total size of the lookaheads and
+//  copies is limited too (--max-atomic-group-size).
 //
 class AtomicGroupResolver final : public RE_Transformer {
 public:
@@ -70,6 +78,8 @@ private:
     RE * first(RE * e, RE * K);
     RE * firstOfAlt(Alt * alt, RE * K);
     RE * firstOfRep(Rep * rep, RE * K);
+    //  The most repetitions of R, up to m, before K; R has a single end.
+    RE * mostOf(RE * R, int m, RE * K);
     //  Up to n more repetitions of R, before K.
     RE * optional(RE * R, int n, bool lazy, RE * K);
     //  (?!excluded) e, where e is followed by K; plain is e transformed.  The
@@ -78,6 +88,20 @@ private:
     //  Count what is made, up to the limit.
     void addSize(int64_t n);
     int64_t sizeOf(const RE * re);
+    //  Count the copies that a repetition is expanded to, up to the limit.  To be
+    //  called before they are made, with mExpanding set while they are.
+    void addCopies(int64_t copies);
+    //  Report an error if re, to be copied, has a lookahead made here.
+    void checkNotNested(const RE * re);
+    //  Report an error if the body of a repetition, transformed, has an expansion made
+    //  here that the engine may have to copy, or (possessive) a lookahead that a
+    //  further lookahead would copy.
+    void checkRepeated(const Rep * rep, RE * body);
+    bool hasMade(const RE * re, const std::set<const RE *> & made) const;
+    bool mExpanding = false;
+    int64_t mCopies = 0;
+    std::set<const RE *> mLookaheads;       // made here
+    std::set<const RE *> mExpanded;         // those of them within an expansion
     //  Is the RE being transformed at the end of a lookahead body?
     bool mAtLookaheadEnd = false;
     int64_t mSize = 0;
@@ -341,11 +365,50 @@ static RE * reachable(RE * e, RE * K) {
     return e;
 }
 
-static void checkCopies(const int64_t copies) {
-    if ((MaxRepetitionExpansion != 0) && (copies > static_cast<int64_t>(MaxRepetitionExpansion))) {
-        report_fatal_error(Twine("an atomic group has a bounded repetition to be expanded to ") + Twine(copies) +
-                           " copies, more than --max-repetition-expansion=" + Twine(MaxRepetitionExpansion));
+static void reportNested() {
+    report_fatal_error("an atomic group with nested copies is not supported: a repetition with choices, "
+                       "or an atomic group with choices, within a part of the group that has to be copied");
+}
+
+void AtomicGroupResolver::addCopies(const int64_t copies) {
+    if (copies <= 1) return;
+    if (mExpanding) reportNested();
+    mCopies += copies;
+    if ((MaxAtomicGroupCopies != 0) && (mCopies > static_cast<int64_t>(MaxAtomicGroupCopies))) {
+        report_fatal_error(Twine("the repetitions with choices in the atomic groups have to be expanded to ") + Twine(mCopies) +
+                           " copies, more than --max-atomic-group-copies=" + Twine(MaxAtomicGroupCopies));
     }
+}
+
+bool AtomicGroupResolver::hasMade(const RE * re, const std::set<const RE *> & made) const {
+    if (made.empty()) return false;
+    auto within = [&](const RE * e) {return hasMade(e, made);};
+    if (const Seq * seq = dyn_cast<Seq>(re)) {
+        return std::any_of(seq->begin(), seq->end(), within);
+    } else if (const Alt * alt = dyn_cast<Alt>(re)) {
+        return std::any_of(alt->begin(), alt->end(), within);
+    } else if (const Rep * rep = dyn_cast<Rep>(re)) {
+        return within(rep->getRE());
+    } else if (const Capture * c = dyn_cast<Capture>(re)) {
+        return within(c->getCapturedRE());
+    } else if (const Group * g = dyn_cast<Group>(re)) {
+        return within(g->getRE());
+    } else if (const Assertion * a = dyn_cast<Assertion>(re)) {
+        return (made.count(a) != 0) || within(a->getAsserted());
+    }
+    return false;
+}
+
+void AtomicGroupResolver::checkNotNested(const RE * re) {
+    if (hasMade(re, mLookaheads)) reportNested();
+}
+
+void AtomicGroupResolver::checkRepeated(const Rep * rep, RE * body) {
+    if (rep->getKind() == Rep::Kind::Possessive) checkNotNested(body);
+    const int bound = (rep->getUB() == Rep::UNBOUNDED_REP) ? rep->getLB() : rep->getUB();
+    const auto range = getLengthRange(body, &cc::Unicode);
+    //  (One of a fixed length is not copied, but matched in log2 steps.)
+    if ((bound > 1) && (range.first != range.second) && hasMade(body, mExpanded)) reportNested();
 }
 
 void AtomicGroupResolver::addSize(const int64_t n) {
@@ -427,14 +490,17 @@ RE * AtomicGroupResolver::transformAlt(Alt * alt) {
 }
 
 RE * AtomicGroupResolver::transformRep(Rep * rep) {
+    RE * const body = transform(rep->getRE());
+    checkRepeated(rep, body);
     if ((rep->getKind() != Rep::Kind::Greedy) && (rep->getKind() != Rep::Kind::Lazy)) {
         return RE_Transformer::transformRep(rep);
     }
-    return makeRep(transform(rep->getRE()), rep->getLB(), rep->getUB());
+    return makeRep(body, rep->getLB(), rep->getUB());
 }
 
 RE * AtomicGroupResolver::unless(RE * excluded, RE * e, RE * plain, RE * K) {
     if (beginApart(firstCharacters(excluded), firstCharacters(makeSeq({plain, K})))) return e;
+    checkNotNested(excluded);
     addSize(sizeOf(excluded));
     if (hasReference(excluded)) {
         report_fatal_error("a back reference in an atomic group is not supported where the group has a choice before it");
@@ -451,7 +517,10 @@ RE * AtomicGroupResolver::unless(RE * excluded, RE * e, RE * plain, RE * K) {
             return makeSeq(items.begin(), items.end());
         }
     }
-    return makeSeq({makeNegativeLookAheadAssertion(removeUnneededCaptures(excluded)), e});
+    RE * const lookahead = makeNegativeLookAheadAssertion(removeUnneededCaptures(excluded));
+    mLookaheads.insert(lookahead);
+    if (mExpanding) mExpanded.insert(lookahead);
+    return makeSeq({lookahead, e});
 }
 
 RE * AtomicGroupResolver::first(RE * e, RE * K) {
@@ -514,6 +583,19 @@ RE * AtomicGroupResolver::firstOfAlt(Alt * alt, RE * K) {
     return makeAlt(alts.begin(), alts.end());
 }
 
+RE * AtomicGroupResolver::mostOf(RE * R, int m, RE * K) {
+    //  With h = ceil(m/2): h repetitions, unless none of h to m of them can be
+    //  followed by K, and then the most up to m - h.  (If h to m can be, the first
+    //  h are taken; if not, the number is at most h - 1 <= m - h.)
+    std::vector<RE *> items;
+    while (m > 0) {
+        const int h = m - m / 2;
+        items.push_back(makeAlt({makeRep(R, h, h), unless(makeSeq({makeRep(R, h, m), K}), makeSeq(), makeSeq(), K)}));
+        m -= h;
+    }
+    return makeSeq(items.begin(), items.end());
+}
+
 RE * AtomicGroupResolver::optional(RE * R, const int n, const bool lazy, RE * K) {
     if (n == 0) return makeSeq();
     RE * const plain = transform(R);
@@ -543,7 +625,9 @@ RE * AtomicGroupResolver::firstOfRep(Rep * rep, RE * K) {
     }
     RE * const plain = transform(R);
     const bool singleEnd = hasSingleEnd(R);
+    if (singleEnd) checkRepeated(rep, plain);
     if (singleEnd && !lazy && isEmptySeq(K)) {
+        checkNotNested(plain);
         return makeRep(plain, lb, ub, Rep::Kind::Possessive);
     }
     if (singleEnd && beginApart(firstCharacters(plain), firstCharacters(K))) {
@@ -553,32 +637,48 @@ RE * AtomicGroupResolver::firstOfRep(Rep * rep, RE * K) {
     std::vector<RE *> items;
     if (singleEnd) {
         items.push_back(makeRep(plain, lb, lb));
-    } else {
-        checkCopies(static_cast<int64_t>(lb) + (unbounded ? 0 : ub - lb));
-        for (int i = 1; i <= lb; i++) {
-            if (i > 1) addSize(sizeOf(plain));
-            items.push_back(first(R, makeSeq({makeRep(plain, lb - i, unbounded ? ub : ub - i), K})));
+        if (lb == ub) return items.front();
+        if (lazy) {
+            items.push_back(makeRep(unless(K, plain, plain, K), 0, unbounded ? ub : ub - lb));
+        } else if (!unbounded) {
+            items.push_back(mostOf(plain, ub - lb, K));
+        } else {
+            items.push_back(makeRep(plain, 0, ub));
+            items.push_back(unless(isEmptySeq(K) ? plain : makeSeq({makeRep(plain, 1, ub), K}), makeSeq(), makeSeq(), K));
         }
+        return makeSeq(items.begin(), items.end());
     }
-    if (lazy && singleEnd) {
-        items.push_back(makeRep(unless(K, plain, plain, K), 0, unbounded ? ub : ub - lb));
-    } else if (unbounded) {
+    //  Each repetition has a rest of its own, except that in a greedy R{lb,} the
+    //  last one required has that of those after it: R+ is not expanded.
+    const bool joined = unbounded && !lazy && (lb > 0);
+    const int required = joined ? lb - 1 : lb;
+    const int64_t copies = static_cast<int64_t>(required) + (unbounded ? 1 : ub - lb);
+    if (copies > 1) checkNotNested(plain);
+    addCopies(copies);
+    const bool wasExpanding = mExpanding;
+    mExpanding |= copies > 1;
+    for (int i = 1; i <= required; i++) {
+        if (i > 1) addSize(sizeOf(plain));
+        items.push_back(first(R, makeSeq({makeRep(plain, lb - i, unbounded ? ub : ub - i), K})));
+    }
+    if (unbounded) {
+        if (required > 0) addSize(sizeOf(plain));
         RE * const each = first(R, makeSeq({makeRep(plain, 0, ub), K}));
         if (lazy) {
             items.push_back(makeRep(unless(K, each, plain, K), 0, ub));
         } else {
-            items.push_back(makeRep(each, 0, ub));
+            items.push_back(makeRep(each, joined ? 1 : 0, ub));
             items.push_back(unless(isEmptySeq(K) ? plain : makeSeq({makeRep(plain, 1, ub), K}), makeSeq(), makeSeq(), K));
         }
     } else {
-        checkCopies(ub - lb);
         items.push_back(optional(R, ub - lb, lazy, K));
     }
+    mExpanding = wasExpanding;
     return makeSeq(items.begin(), items.end());
 }
 
 void AtomicGroupResolver::showProcessing() {
-    errs() << "size: " << mSize << '\n';
+    errs() << "size: " << mSize << ", copies: " << mCopies << '\n';
 }
 
 RE * resolveAtomicGroups(RE * re) {

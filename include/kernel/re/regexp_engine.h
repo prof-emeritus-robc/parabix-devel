@@ -149,6 +149,10 @@ struct RE_ModeOptions {
     // ignored (no full Unicode indexing for dropped input, no U+FFFD for the
     // maximal ill-formed subparts).
     bool wellFormedInput = RE_WellFormedInputByDefault;
+    // Set by prepareRE: whether the RE had atomic groups, whose choices are restated
+    // with more repetitions and lookaheads.  Full Unicode indexing is then used
+    // where a repetition, expanded on UTF-8 code units, is counted in log2 steps there.
+    bool atomicGroups = false;
 };
 
 struct RE_Mode {

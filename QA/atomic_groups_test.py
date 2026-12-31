@@ -60,6 +60,10 @@ CASES = [
     (r'^(?>a|\bab|(?>ab|aé)b|é)b', 242, 'e79e74d815'),
     (r'^(?>(?:a|ab)?b)é', 161, 'dd38fbe8ce'),
     (r'b(?=(?>a|ab))(?!a(?>é|éb)$)', 451, 'b3ac2787af'),             # the ends of lookaheads
+    # the most repetitions of a single end, in log2 steps; R+ with no copy
+    (r'^(?>[ab]{1,5}b)é', 180, '3589554bb2'),
+    (r'^(?>(?:éa|ab){0,300}a)b', 99, 'bd7441e1a5'),
+    (r'^(?>(?:a|ab|b)+?b)é', 116, 'cd3ef6b448'),
     (r'(?i)^(?>A|AB)é', 121, '4019bc5b74'),
     (r'(?g)^(?>a|ab)é', 121, '4019bc5b74'),
 ]
@@ -69,6 +73,12 @@ ERRORS = [
     (r'(?>(?:a*|b)*)a', [], 'may match the empty string'),
     (r'(?>(?>(?:ab)?)*)b', [], 'may match the empty string'),   # a body with one end
     (r'(?>(?:a|ab){11}b)', [], 'to be expanded to 11 copies'),
+    (r'(?>(?:a|ab){2}b(?:a|ab){2}é)', [], 'to be expanded to 4 copies'),   # in all
+    # nested copies: in an expansion, a lookahead, a repetition and a possessive one
+    (r'(?>(?:(?:a|ab){2}b){2}é)', ['--max-atomic-group-copies=0'], 'nested copies'),
+    (r'(?>(?>(?:a|ab)é)?(?:é|a)b)', [], 'nested copies'),
+    (r'(?>(?>(?:a|ab){2}b|é)){3}b', [], 'nested copies'),
+    (r'(?>(?:a|ab)é)*+b', [], 'nested copies'),
     (r'(b)(?>(?:a|ab)\1)', [], 'back reference in an atomic group'),
     (r'(?>(?:a|ab)\A{a+b})', [], 'permutation'),
     (r'^(?>(?:a|ab)(?:é|éa)b)', ['--max-atomic-group-size=3'], '--max-atomic-group-size=3'),

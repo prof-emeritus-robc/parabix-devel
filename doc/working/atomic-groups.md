@@ -13,13 +13,14 @@ Each pattern below was run with build23 (LLVM 23, Apple M3) on that date.
 | Issue | Effect | Kind |
 |---|---|---|
 | [Unbounded repetition of what may be empty](#1-groups-that-are-refused) | error | limit |
-| [Repetitions that need more than 10 copies](#1-groups-that-are-refused) | error | limit, with an option |
-| [Lookaheads and copies over 100 in size](#1-groups-that-are-refused) | error | limit, with an option |
+| [Repetitions that need more than 2 copies](#1-groups-that-are-refused) | error | limit, with an option |
+| [Nested copies](#1-groups-that-are-refused) | error | limit |
+| [Lookaheads and copies over 60 in size](#1-groups-that-are-refused) | error | limit, with an option |
 | [Back-references and permutations after a choice](#1-groups-that-are-refused) | error | limit |
 | [Lookaheads that the engine has no strategy for](#1-groups-that-are-refused) | error that does not name the atomic group | limit |
 | [`-o`, `--colors` and `--replace`](#3-matched-text-and-replacement) | error, or part of a match coloured | limit |
 | [`X*+` is not `(?>X*)`](#2-differences-from-pcre) | other matches than PCRE | by design |
-| [Nested choices](#4-compile-time) | seconds to compile, in one case minutes | cost |
+| [Nested choices](#4-compile-time) | seconds to compile, at most 9 s seen | cost |
 | [Some possessive repetitions within a group](#5-open-bugs-that-affect-atomic-groups) | **matches too much** | bug |
 
 No wrong choice of lines is known for a group that is accepted, apart from the
@@ -30,12 +31,13 @@ possessive bug.
 | Refused | Example | Way round |
 |---|---|---|
 | an unbounded repetition of what may match the empty string | `(?>(?:a*\|b)*)c` | write the body so that it is never empty: `(?>(?:a+\|b)*)c`. A bounded one is accepted: `(?>(?:a?){2,3})b` |
-| a bounded repetition with choices in its body, of more than 10 copies | `(?>(?:a\|ab){11}c)` | `--max-repetition-expansion=N` |
-| lookaheads and copies of a total size over 100 | several nested levels of choices and repetitions | `--max-atomic-group-size=N` (0: no limit); it may then compile slowly (§4) |
+| bounded repetitions with choices in the body, of more than 2 copies in all | `(?>(?:a\|ab){3}c)` | `--max-atomic-group-copies=N` |
+| copies within copies | `(?>(?:(?:a\|ab){2}c){2}d)`, `(?>(?:a\|ab)c)*+d` | none; write the choices so that only one is possible |
+| lookaheads and copies of a total size over 60 | several choices in a row | `--max-atomic-group-size=N` (0: no limit); it may then compile slowly (§4) |
 | a back-reference after a choice in the group | `(a)(?>(?:b\|bc)\1)` | a reference after the group is accepted: `(a)(?>b\|bc)\1` |
 | a permutation phrase with terms of variable length | `(?>\A{a+\|b})` | terms of fixed length are accepted |
 
-`-ShowREs` prints the size of the lookaheads and copies, as `size: N` after `ResolveAtomicGroups`.
+`-ShowREs` prints the size of the lookaheads and copies, as `size: N, copies: N` after `ResolveAtomicGroups`.
 
 **Errors that do not name the group.** The rewriting makes lookaheads, and the engine has
 no strategy for some lookaheads of variable length. The error is then the general one: "a lookahead of
@@ -81,21 +83,16 @@ The errors for `-o` and `--replace` are those of ordinary lookaheads.
 
 ## 4. Compile time
 
-Matching is linear, but the lookaheads for nested choices multiply. The size does not
-predict the time well. With an empty object cache:
+Matching is linear, but the lookaheads for choices copy the rest of the group, and copies within copies
+multiply. They are prohibited, as `^(?>(?:(?:(?:ba)+é?a|.{2}?a*?){2}?){2,}?)b` had not finished compiling
+after 3 minutes, with a size of 67. The limits on copies and size are from random patterns with
+an empty object cache, three at once and with nested copies refused already. The slowest seen within
+the limits, `^(?>(?:a*[bé]|é*b){0,2}(?:a|ab)é)`, took 9.2 s, the next 3.1 s, and nine in ten under 1.4 s.
+Beyond them there were time-outs of 12 s.
 
-| Pattern | Time |
-|---|---|
-| `(?>(?:(?:a\|ab)(?:c\|cd)\|(?:b\|bc)(?:d\|de)){1,2}g)` | 1.0 s (size 56) |
-| `(?>(?:(?:a\|ab)(?:c\|cd)\|(?:b\|bc)(?:d\|de)){2}(?:e\|ef)g)` | 4.2 s |
-| `^b(?>(?>(?:a*[bé]éa\|é*é{2}){2,}){2,})ab` | 5.4 s |
-| `^(?>(?:(?:(?:ba)+é?a\|.{2}?a*?){2}?){2,}?)b` | not finished after 3 min (size 67) |
-
-The first three are single runs with up to two others at the same time. The last, found by fuzzing, was
-stopped while LLVM was compiling its kernels, with 1.9 GB in use: the limit on size does not prevent this. In fuzzing, with more running, a few patterns took over 10 s.
-In the one profiled, the time went to the pipeline compiler's search for
-a buffer layout (`PermutationBasedEvolutionaryAlgorithm::runGA`), not to the rewriting.
-The limit of 100 was chosen because time-outs became common above it.
+Only a bounded repetition of what may end at several positions is copied. `X*` and `X+` are loops,
+and a bounded one of what has a single end (as of a fixed length) takes log₂ steps:
+`^(?>.{0,300}b)a` compiles in 0.6 s.
 
 **Alternatives never taken** are dropped first, which avoids many lookaheads. The
 test for them misses these, which cost a lookahead but match correctly:
@@ -140,5 +137,4 @@ and atomic groups in xlit. In a property value, only one case was tried, which w
    longest alternative and not the first.
 2. Name the atomic group in the errors for lookaheads without a strategy (§1).
 3. Give the repetition of what may be empty PCRE's meaning, in place of an error.
-4. Find why the search for a buffer layout is slow for small REs with many lookaheads, and limit
-   the groups that take LLVM minutes to compile (§4).
+4. Find why the search for a buffer layout is slow for small REs with many lookaheads (§4).

@@ -1193,9 +1193,12 @@ can be trusted.
 | `^(?:a{2,3000}b){2,3000}$` | `--max-log2-repetition-steps=24` | `aabaab` | match |
 
 **Atomic groups.** Each choice within an atomic group (§3.5) may need a
-lookahead that holds the rest of the group, and a bounded repetition with choices is
-copied, at most 10 times as above. The total size of these lookaheads and copies
-is limited to **100** characters, classes and assertions, as nested choices multiply it. No
+lookahead that holds the rest of the group. A bounded repetition of what may end at several
+places, such as `(?:a|ab){2}`, is copied for each repetition, but at most **2** copies are made in
+all (`--max-atomic-group-copies`), and copies are never nested: a repetition or atomic group with choices
+within a part to be copied is an error. The total size of the lookaheads and copies
+is limited to **60** characters, classes and assertions. Other repetitions are not copied: `X*` and
+`X+`, and bounded ones of what has one end, as of a fixed length, whose number is found in log₂ steps. No
 lookahead is needed where the alternatives begin with different characters, as in
 `(?>[^,]*,)`, nor for an alternative that is never taken, as an earlier one matches
 wherever it does (`ab` in `(?>a|ab)`); an alternation of 21 keywords comes to about 50. `--max-atomic-group-size`
@@ -1205,6 +1208,10 @@ sets another limit (0 for none).
 |---|---|---|---|
 | `^(?>(?:[^,]*,){11})` | | `1,2,3,4,5,6,7,8,9,10,11,12` | match |
 | `^(?>(?:.*?,){11})` | | `1,2,3,4,5,6,7,8,9,10,11,12` | error |
+| `^(?>(?:ab\|cd){0,300}a)b` | | `abcdab` | match |
+| `^(?>(?:a\|ab){3}c)` | | `aabac` | error |
+| `^(?>(?:a\|ab){3}c)` | `--max-atomic-group-copies=3` | `aabac` | match |
+| `^(?>(?:(?:a\|ab){2}c){2}d)` | | `aacaacd` | error |
 | `^(?>(?:a\|ab)(?:c\|cd)e)` | | `abcde` | match |
 | `^(?>(?:a\|ab)(?:c\|cd)e)` | `--max-atomic-group-size=3` | `abcde` | error |
 

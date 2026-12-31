@@ -1689,6 +1689,8 @@ These options choose among strategies for compiling regular expressions (doc/re-
                                          short-circuit tests
   --match-coordinates=<int>            - Enable experimental MatchCoordinates kernels with a given
                                          number of blocks per stride
+  --max-atomic-group-copies=<uint>     - The most copies that the bounded repetitions with choices
+                                         in atomic groups are expanded to, in all (0: no limit)
   --max-atomic-group-size=<uint>       - The largest total size of the lookaheads and copies for the
                                          choices within atomic groups, in character classes and
                                          strings; more is an error (0: no limit)

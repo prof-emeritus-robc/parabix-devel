@@ -1655,17 +1655,31 @@ static RE_Mode determineREMode(RE * re, const RE_ModeOptions & opts) {
     return mode;
 }
 
+namespace {
+struct AtomicGroupFinder final : public RE_Inspector {
+    AtomicGroupFinder() : RE_Inspector(NameProcessingMode::ProcessDefinition) {}
+    void inspectGroup(Group * g) override {
+        mFound |= g->getMode() == Group::Mode::Atomic;
+        if (!mFound) RE_Inspector::inspectGroup(g);
+    }
+    bool mFound = false;
+};
+}
+
 // An RE prepared for the goal of the options, with the replacement of a search
 // and replace (keeping the captures it refers to).
 static PreparedRE prepareFor(RE * re, const RE_ModeOptions & opts, RE * replacement) {
     PreparedRE prepared;
+    AtomicGroupFinder atomic;
+    atomic.inspectRE(re);
     // Property values given by regular expressions are resolved by a search
     // of the lines of property value names.
     re = resolveModesAndExternalSymbols(re, matchingLineNumbers, opts.goal, replacement);
     prepared.re = regular_expression_passes(re, &cc::Unicode, opts.goal);
     prepared.options = opts;
+    prepared.options.atomicGroups = atomic.mFound;
     if (repetitionLimitFailures(prepared.re, opts.goal).empty()) {
-        prepared.mode = determineREMode(prepared.re, opts);
+        prepared.mode = determineREMode(prepared.re, prepared.options);
     } else {
         // The RE will be refused (see checkPreconditions). Determining the mode would run
         // the passes and analyses that the limits are to avoid.
@@ -3468,6 +3482,8 @@ public:
     : mCodeUnitAlphabet(codeUnitAlphabet), mIndexingAlphabet(indexingAlphabet) {}
 
     std::vector<std::pair<Rep *, uint64_t>> mExceeding;
+    // The copies accepted.
+    uint64_t mLimit = MaxRepetitionExpansion;
 
     void gather(RE * re, uint64_t copies = 1) {
         if (MaxRepetitionExpansion == 0) return;
@@ -3477,7 +3493,7 @@ public:
             if ((bound > 1) && (repetitionForm(std::max(bound, 3), std::max(bound, 3), rep->getRE(), mCodeUnitAlphabet,
                                                mIndexingAlphabet, rejected) == RepetitionForm::Expansion)) {
                 copies *= static_cast<uint64_t>(bound);
-                if (copies > MaxRepetitionExpansion) {
+                if (copies > mLimit) {
                     mExceeding.emplace_back(rep, copies);
                     return;
                 }
@@ -8146,6 +8162,20 @@ struct LargeBoundFinder final : public RE_Inspector {
 
 static bool expandsTooFar(RE * re, const cc::Alphabet * lengthAlphabet, const RE_ModeOptions & opts) {
     if (MaxRepetitionExpansion == 0) return false;
+    if (opts.atomicGroups) {
+        // More than 2 copies, where there are fewer such repetitions on characters.
+        auto expanded = [&](const cc::Alphabet * lengths, const cc::Alphabet * codeUnits) {
+            QuietREPrinting quiet;
+            ModeTransformation M(lengths, codeUnits);
+            M.mAllowReversal = opts.reversal;
+            RepetitionExpansions x(codeUnits, indexingAlphabetOf(lengths, codeUnits));
+            x.mLimit = 2;
+            x.gather(M.transform(re, opts.goal));
+            return x.mExceeding.size();
+        };
+        const size_t n = expanded(lengthAlphabet, &cc::UTF8);
+        if ((n > 0) && (expanded(&cc::Unicode, &cc::Unicode) < n)) return true;
+    }
     LargeBoundFinder large;
     large.inspectRE(re);
     if (!large.mFound) return false;

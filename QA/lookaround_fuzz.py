@@ -30,7 +30,7 @@ import tempfile
 CHARS = ["a", "b", "é", "ʃ", "中", "😀"]
 MODES = ([], ["-UnicodeIndexing"], ["-UnicodeIndexing", "-UnicodeBasisMode"])
 
-REFUSALS = ("may match the empty string", "in an atomic group", "an atomic group has", "--max-atomic-group-size",
+REFUSALS = ("may match the empty string", "nested copies", "--max-atomic-group-copies", "in an atomic group", "an atomic group has", "--max-atomic-group-size",
             "variable length must have a unique prefix", "nested to a depth")
 
 

@@ -67,6 +67,11 @@ extern unsigned MaxRepetitionExpansion;
 // rest of the group.
 extern unsigned MaxAtomicGroupSize;
 
+// The most copies, in all, that bounded repetitions with choices within atomic
+// groups are expanded to (--max-atomic-group-copies; 0: no limit).  Copies within
+// copies are never made.
+extern unsigned MaxAtomicGroupCopies;
+
 // The largest nesting depth of repetitions (X*, X+ and those with an upper bound over
 // 1, of classes too, but not X?) in an RE after the passes that simplify it
 // (--max-star-height; 0: no limit).  A definition of a name has a depth of its own.

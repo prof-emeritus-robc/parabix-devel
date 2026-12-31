@@ -29,6 +29,15 @@ public:
     static Alt * Create() {
         return new Alt();
     }
+    //  An alternation whose alternatives are tried in order, as those within an
+    //  atomic group are, until the group is resolved (re/transforms/
+    //  resolve_atomic.h).  makeAlt would change the order.
+    template<typename iterator> static Alt * CreateOrdered(const iterator begin, const iterator end) {
+        Alt * const alt = new Alt(begin, end);
+        alt->mOrdered = true;
+        return alt;
+    }
+    bool isOrdered() const {return mOrdered;}
 protected:
     friend Alt * makeAlt();
     template<typename iterator> friend RE * makeAlt(iterator, iterator);
@@ -36,6 +45,8 @@ protected:
     template<typename iterator>
     Alt(const iterator begin, const iterator end)
     : RE(ClassTypeId::Alt), std::vector<RE*, StdSlabAllocatorProxy<RE *>>(begin, end) { }
+private:
+    bool mOrdered = false;
 };
 
 /**

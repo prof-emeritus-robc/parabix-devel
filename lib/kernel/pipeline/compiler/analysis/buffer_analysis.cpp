@@ -1427,6 +1427,13 @@ void PipelineAnalysis::identifyManagedBufferStructIds(pipeline_random_engine & r
 
     ConflictGraph C(count);
 
+    // The buffers in the order in which they are first live, and the most that are
+    // live at once.
+    std::vector<unsigned> firstLive;
+    firstLive.reserve(count);
+    std::vector<bool> seen(count, false);
+    size_t maxLive = 0;
+
     for (auto kernel = FirstKernel; kernel <= PipelineOutput; ++kernel) {
         for (const auto e : make_iterator_range(out_edges(kernel, mBufferGraph))) {
             const auto streamSet = target(e, mBufferGraph);
@@ -1438,6 +1445,18 @@ void PipelineAnalysis::identifyManagedBufferStructIds(pipeline_random_engine & r
             }
         }
 
+
+        size_t live = 0;
+        for (size_t i = 0; i < count; ++i) {
+            if (remaining[i] > 0) {
+                ++live;
+                if (!seen[i]) {
+                    seen[i] = true;
+                    firstLive.push_back(i);
+                }
+            }
+        }
+        maxLive = std::max(maxLive, live);
 
         for (size_t i = 1; i < count; ++i) {
             if (remaining[i] > 0) {
@@ -1477,11 +1496,32 @@ void PipelineAnalysis::identifyManagedBufferStructIds(pipeline_random_engine & r
     }
     #endif
 
-    ManagedBufferOptimizer BA(count, C, rng);
+    // Each buffer is normally live from the kernel that produces it to its last consumer,
+    // without a break, so that C is an interval graph: the least colours not in use, in the
+    // order in which the buffers are first live, are then no more than are live at once,
+    // which is the fewest possible.  Otherwise (as where a truncated buffer that shares
+    // the struct of another is produced after the last use of that) search for an order.
+    assert (firstLive.size() == count);
+    constexpr size_t NONE = -1U;
+    std::vector<size_t> colours(count, NONE);
+    size_t numOfColours = 0;
+    BitVector used(count + 1);
+    for (const auto u : firstLive) {
+        used.reset();
+        for (const auto v : make_iterator_range(adjacent_vertices(u, C))) {
+            if (colours[v] != NONE) {
+                used.set(colours[v]);
+            }
+        }
+        colours[u] = used.find_first_unset();
+        numOfColours = std::max<size_t>(numOfColours, colours[u] + 1);
+    }
 
-    BA.runGA();
-
-    const auto colours = BA.getColours(count, rng);
+    if (LLVM_UNLIKELY(numOfColours > maxLive)) {
+        ManagedBufferOptimizer BA(count, C, rng);
+        BA.runGA();
+        colours = BA.getColours(count, rng);
+    }
 
     size_t managedCount = 0;
 

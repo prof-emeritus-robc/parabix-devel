@@ -232,7 +232,12 @@ protected:
     RE * parse_permute_class();
     RE * parse_escaped_char_item();
     
-    RE * makeAtomicGroup(RE * r);
+    // An atomic group, after the (?> : its alternations and repetitions record
+    // the order in which they are tried (Alt::isOrdered, Rep::Kind).
+    RE * parse_atomic_group();
+
+    // The alternation parsed: ordered within an atomic group.
+    RE * createAlt(const std::vector<RE *> & alt) const;
 
     // A branch reset group (?|A|B|...), after the (?| : an alternation whose
     // alternatives number their captures from the same number, the number
@@ -284,6 +289,9 @@ protected:
     // the branch reset groups being parsed.
     std::set<std::string>       mBranchResetCaptures;
     unsigned                    mBranchResetDepth = 0;
+    // The depth of the atomic groups being parsed, within the innermost
+    // lookaround (whether its body matches does not depend on the order).
+    unsigned                    mAtomicDepth = 0;
 };
 
 }

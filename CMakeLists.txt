@@ -811,6 +811,11 @@ add_test(
   COMMAND python3 regex_doc_examples.py ${BIN_DIR}/icgrep)
 
 add_test(
+  NAME atomic_groups_test
+  WORKING_DIRECTORY ${QA_DIR}
+  COMMAND python3 atomic_groups_test.py ${BIN_DIR}/icgrep)
+
+add_test(
   NAME possessive_strings_test
   WORKING_DIRECTORY ${QA_DIR}
   COMMAND python3 possessive_strings_test.py ${BIN_DIR}/icgrep)

@@ -87,6 +87,19 @@ static cl::opt<unsigned, true>
                                           "(nested ones multiply); more is an error (0: no limit)"),
                                  cl::cat(codegen::RE_EngineOptions));
 
+unsigned MaxAtomicGroupCopies;
+static cl::opt<unsigned, true>
+    MaxAtomicGroupCopiesOption("max-atomic-group-copies", cl::location(MaxAtomicGroupCopies), cl::init(2),
+                        cl::desc("The most copies that the bounded repetitions with choices in atomic groups are expanded to, in all "
+                                 "(0: no limit)"), cl::cat(codegen::RE_EngineOptions));
+
+unsigned MaxAtomicGroupSize;
+static cl::opt<unsigned, true>
+    MaxAtomicGroupSizeOption("max-atomic-group-size", cl::location(MaxAtomicGroupSize), cl::init(60),
+                             cl::desc("The largest total size of the lookaheads and copies for the choices within atomic "
+                                      "groups, in character classes and strings; more is an error (0: no limit)"),
+                             cl::cat(codegen::RE_EngineOptions));
+
 unsigned MaxStarHeight;
 static cl::opt<unsigned, true>
     MaxStarHeightOption("max-star-height", cl::location(MaxStarHeight), cl::init(5),

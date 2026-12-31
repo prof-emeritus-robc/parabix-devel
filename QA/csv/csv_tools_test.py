@@ -51,6 +51,7 @@ OUTER_SPACES_STD = ('a,b,c\n'
                     '3,"t",x\n')
 WELL_FORMED = 'a,b,c\n  "x, y" , plain ,"q"  \n1, "" ,"  in  "\n'
 WELL_FORMED_JSON = '[\n{"a":"x, y","b":" plain ","c":"q"},\n{"a":1,"b":"","c":"  in  "}]\n'
+ATOMIC = 'c,d\né,1\n"a""b",2\nab,3\n"éa""",a\n4,"a""c"\n'
 MULTIBYTE = 'a→b\n «p« →1\n«x« → «y« \n'
 
 
@@ -170,6 +171,13 @@ CASES = [
      {'u.csv': 'a,b\n,x\n1,y\n'}, ',x\n'),
     ('grep -x after an unselected quoted field', 'grepcsv', ['-x', '--columns=b', '--regex=x'],
      {'s.csv': 'a,b\n"q",x\n"x",y\n'}, '"q",x\n'),
+    # Atomic groups: the lookaheads for them have the quotes doubled as well.
+    ('grep atomic group, the first alternative taken', 'grepcsv', ['--regex=(?>a|a")b'], {'t.csv': ATOMIC}, 'ab,3\n'),
+    ('grep atomic group, a quote preferred, --u21', 'grepcsv', ['--u21', '--regex=(?>a"|a)b'], {'t.csv': ATOMIC},
+     '"a""b",2\nab,3\n'),
+    ('grep -x atomic group', 'grepcsv', ['-x', '--columns=d', '--regex=(?>a|a"c)'], {'t.csv': ATOMIC}, '"éa""",a\n'),
+    ('grep atomic group by whole-text reversal', 'grepcsv', ['--reversal=whole', '--regex=(?>.*,|.*")b'],
+     {'t.csv': ATOMIC}, '"a""b",2\n'),
 ]
 
 

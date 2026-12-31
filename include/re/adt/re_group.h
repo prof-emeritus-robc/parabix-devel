@@ -7,11 +7,12 @@ namespace re {
     
 /*  Grouped regular expression to represent mode flags.
     (?g:...)  or (?i)....
+    or an atomic group (?>...), resolved by resolveAtomicGroups (its Sense is On).
 */
 
 class Group : public RE {
 public:
-    enum class Mode {CaseInsensitiveMode, GraphemeMode, CompatibilityMode};
+    enum class Mode {CaseInsensitiveMode, GraphemeMode, CompatibilityMode, Atomic};
     enum class Sense {On, Off};
     Mode getMode() const {return mMode;}
     Sense getSense() const {return mSense;}

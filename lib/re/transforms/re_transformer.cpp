@@ -132,6 +132,7 @@ RE * RE_Transformer::transformAlt(Alt * alt) {
         elems.push_back(e1);
     }
     if (!any_changed) return alt;
+    if (alt->isOrdered()) return Alt::CreateOrdered(elems.begin(), elems.end());
     return makeAlt(elems.begin(), elems.end());
 }
 

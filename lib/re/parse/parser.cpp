@@ -94,8 +94,16 @@ RE * RE_Parser::parse(const std::string & regular_expression, ModeFlagSet initia
     return re;
 }
 
-RE * RE_Parser::makeAtomicGroup(RE * r) {
-    ParseFailure("Atomic grouping not supported.");
+RE * RE_Parser::parse_atomic_group() {
+    mAtomicDepth++;
+    RE * const r = parse_alt();
+    mAtomicDepth--;
+    return makeGroup(Group::Mode::Atomic, r);
+}
+
+RE * RE_Parser::createAlt(const std::vector<RE *> & alt) const {
+    if (mAtomicDepth > 0) return Alt::CreateOrdered(alt.begin(), alt.end());
+    return Alt::Create(alt.begin(), alt.end());
 }
 
 RE * RE_Parser::parse_branch_reset_group() {
@@ -111,7 +119,7 @@ RE * RE_Parser::parse_branch_reset_group() {
     while (accept('|'));
     mBranchResetDepth--;
     mCaptureGroupCount = greatest;
-    return Alt::Create(alt.begin(), alt.end());
+    return createAlt(alt);
 }
 
 RE * RE_Parser::parse_RE() {
@@ -129,7 +137,7 @@ RE * RE_Parser::parse_alt() {
         alt.push_back(parse_seq());
     }
     while (accept('|'));
-    return Alt::Create(alt.begin(), alt.end());
+    return createAlt(alt);
 }
     
 RE * RE_Parser::parse_seq() {
@@ -276,7 +284,7 @@ RE * RE_Parser::parse_group() {
                                            Assertion::Kind::LookBehind,
                                            Assertion::Sense::Negative);
         } else if (accept('>')) {
-            group_expr = makeAtomicGroup(parse_alt());
+            group_expr = parse_atomic_group();
         } else if (accept('|')) {
             group_expr = parse_branch_reset_group();
         } else if (accept('&')) {
@@ -332,7 +340,10 @@ RE * RE_Parser::parse_grammar_rule() {
 
 RE * RE_Parser::parse_lookaround_body() {
     mLookaroundScopes.push_back(++mLookaroundCount);
+    const unsigned atomicDepth = mAtomicDepth;
+    mAtomicDepth = 0;
     RE * const asserted = parse_alt();
+    mAtomicDepth = atomicDepth;
     mLookaroundScopes.pop_back();
     return asserted;
 }
@@ -391,13 +402,14 @@ RE * RE_Parser::extend_item(RE * re) {
         return re;
     }
     if (ENABLE_EXTENDED_QUANTIFIERS && accept('?')) {
-        // Non-greedy qualifier: no difference for Parabix RE matching
-        re = Rep::Create(re, lb, ub);
+        // Non-greedy qualifier: no difference for Parabix RE matching, except
+        // within an atomic group.
+        re = Rep::Create(re, lb, ub, (mAtomicDepth > 0) ? Rep::Kind::Lazy : Rep::Kind::Standard);
     } else if (ENABLE_EXTENDED_QUANTIFIERS && accept('+')) {
         // Possessive qualifier
         re = Rep::Create(re, lb, ub, Rep::Kind::Possessive);
     } else {
-        re = Rep::Create(re, lb, ub);
+        re = Rep::Create(re, lb, ub, (mAtomicDepth > 0) ? Rep::Kind::Greedy : Rep::Kind::Standard);
     }
     // The quantified expression may be extended with a further quantifier, e,g., [a-z]{6,7}{2,3}
     return extend_item(re);

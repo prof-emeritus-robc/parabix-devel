@@ -298,6 +298,65 @@ int32_t invoke_fix_lexer_end() {
     return (tokens && tokens->size() == 2 && tokens->front()->getText() == "name") ? 0 : 1;
 }
 
+//  inout_duplicates: a stream set replaced in place whose kernel is a duplicate.  Each is made by
+//  two identical kernels; combining them gives the kernel that replaces it another reader.
+auto inout_d = BinaryStream("(0011){100}");
+auto inout_e = BinaryStream("(0101){100}");
+auto inout_d_and_e = BinaryStream("(0001){100}");
+auto inout_d_xor_e = BinaryStream("(0110){100}");
+
+static StreamSet * andOf(PipelineBuilder & P, StreamSet * const x, StreamSet * const y) {
+    StreamSet * const result = P.CreateStreamSet(1);
+    AndCombine(P, x, y, result);
+    return result;
+}
+
+static StreamSet * xorOf(PipelineBuilder & P, StreamSet * const x, StreamSet * const y, const CombiningKind k = CombiningKind::Functional) {
+    StreamSet * const result = P.CreateStreamSet(1);
+    XorCombine(P, x, y, result, k);
+    return result;
+}
+
+//  A reader of the duplicate is to run before the replacement.
+TEST_CASE(fix_inout_duplicates_read, inout_d, inout_e, inout_d_xor_e) {
+    StreamSet * const D = Input<0>(T);
+    StreamSet * const E = Input<1>(T);
+    StreamSet * const replaced = xorOf(P, andOf(P, D, E), E, CombiningKind::InOut);     // E and not D
+    StreamSet * const read = xorOf(P, andOf(P, D, E), D);                               // D and not E
+    AssertEQ(P, xorOf(P, replaced, read), Input<2>(T));
+}
+
+//  The reader of the duplicate needs the replacement: they can't be combined.
+TEST_CASE(fix_inout_duplicates_cycle, inout_d, inout_e) {
+    StreamSet * const D = Input<0>(T);
+    StreamSet * const E = Input<1>(T);
+    StreamSet * const replaced = xorOf(P, andOf(P, D, E), E, CombiningKind::InOut);
+    AssertEQ(P, xorOf(P, replaced, andOf(P, D, E)), E);
+}
+
+//  Both are replaced, by two different kernels (not combined), and by two identical ones (combined).
+TEST_CASE(fix_inout_duplicates_both, inout_d, inout_e, inout_d_xor_e, inout_d_and_e) {
+    StreamSet * const D = Input<0>(T);
+    StreamSet * const E = Input<1>(T);
+    StreamSet * const x = xorOf(P, andOf(P, D, E), E, CombiningKind::InOut);
+    StreamSet * const y = xorOf(P, andOf(P, D, E), D, CombiningKind::InOut);
+    AssertEQ(P, xorOf(P, x, y), Input<2>(T));
+    StreamSet * const v = xorOf(P, andOf(P, E, D), E, CombiningKind::InOut);
+    StreamSet * const w = xorOf(P, andOf(P, E, D), E, CombiningKind::InOut);
+    AssertEQ(P, andOf(P, xorOf(P, v, E), xorOf(P, w, E)), Input<3>(T));
+}
+
+//  The kernel that replaces it, or one in a later phase, reads the duplicate (not combined).
+TEST_CASE(fix_inout_duplicates_late, inout_d, inout_e, inout_d_xor_e) {
+    StreamSet * const D = Input<0>(T);
+    StreamSet * const E = Input<1>(T);
+    StreamSet * const none = xorOf(P, andOf(P, E, D), andOf(P, E, D), CombiningKind::InOut);
+    StreamSet * const replaced = xorOf(P, andOf(P, D, E), E, CombiningKind::InOut);
+    P.InsertPhaseBoundary();
+    StreamSet * const read = xorOf(P, andOf(P, D, E), D);
+    AssertEQ(P, xorOf(P, xorOf(P, replaced, none), read), Input<2>(T));
+}
+
 RUN_TESTS(
     CASE(fix_b1ad3a783_full_pack),
     CASE(fix_143592928_inout_thread_local),
@@ -310,4 +369,8 @@ RUN_TESTS(
     CASE(fix_call_constant),
     CASE(fix_parser_threads),
     CASE(fix_lexer_end),
+    CASE(fix_inout_duplicates_read),
+    CASE(fix_inout_duplicates_cycle),
+    CASE(fix_inout_duplicates_both),
+    CASE(fix_inout_duplicates_late),
 )

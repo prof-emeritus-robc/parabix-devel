@@ -187,6 +187,7 @@ In the order of the fixes.  `⏎` is a line feed and `x{9}` nine copies of x.
 | normalization_test.py | older; cases added since | `byte_replace_no_inout` ByteReplaceByMask: copy the blocks with nothing to replace where the output has its own buffer | `` nfd --reintegrate=byte-replace -DisableInOutAttributes t ``; text: `` a{600}é `` |
 | hexlines_test.py | 2026-10-19 `bb9602a54` | `asserts_empty_overflow` Pipeline: the space reserved after a buffer is within the limit of `--asserts=streams` | `` hexlines --asserts=streams -BlockSize=128 -thread-num=1 t ``; text: `` a{16384} `` |
 | xlit_insertion_fold_test.py | older; cases added since | `unicode_source_offset` RE modes: the offset of match marks where the source is of code points | `` xlit --lines --rules-file=f0 f1 ``; text: `` :: [[:Greek:]] ;⏎p { } σ → x ;⏎π → p ;⏎ `` and `` pσ⏎σ⏎ `` |
+| greptest.xml | older; cases added since | `filtered_rep_split_char` RE engine: no filtered repetition by part of a character in the UTF-8 indexed mode | `` icgrep '.[ая]{1,64}' t ``; text: `` аа⏎а⏎ `` |
 | csv_tools_test.py | 2026-12-10 `63543e13a` | `grepcsv_unicode` grepcsv: matches found at characters taken to their bytes | `` grepcsv '--regex=(?=.*y)y' t ``; text: `` c⏎é⏎y⏎ `` |
 
 ## Other tests

@@ -330,8 +330,8 @@ StreamSets OddEvenMergeSortRuns(PipelineBuilder & P, unsigned instance_size, Str
 }
 
 SeqRunSort::SeqRunSort(LLVMTypeSystemInterface & ts, StreamSet * Runs, StreamSet * Misordered,
-                 StreamSet * Keys, StreamSet * Data, StreamSet * Sorted)
-: MultiBlockKernel(ts, "SeqRunSort_" + Keys->shapeString() + "_" + Data->shapeString(),
+                 StreamSet * Keys, StreamSet * Data, StreamSet * Sorted, StreamSet * Starts)
+: MultiBlockKernel(ts, "SeqRunSort_" + Keys->shapeString() + "_" + Data->shapeString() + (Starts ? "_starts" : ""),
 // inputs
 {Binding{"Runs", Runs}, Binding{"Misordered", Misordered},
  Binding{"Keys", Keys, FixedRate(1), Deferred()}, Binding{"Data", Data, FixedRate(1), Deferred()}},
@@ -340,7 +340,8 @@ SeqRunSort::SeqRunSort(LLVMTypeSystemInterface & ts, StreamSet * Runs, StreamSet
 {}, {},
 // kernel state: the Runs bit at the last position processed
 {InternalScalar{ts.getSizeTy(), "PriorRunBit"}}),
-mKeyBits(Keys->getNumElements()), mDataBits(Data->getNumElements()) {
+mKeyBits(Keys->getNumElements()), mDataBits(Data->getNumElements()), mGivenStarts(Starts != nullptr) {
+    if (Starts) mInputStreamSets.push_back(Binding{"Starts", Starts});
     if (LLVM_UNLIKELY(mKeyBits + mDataBits > 64)) {
         llvm::report_fatal_error("SeqRunSort: key and data widths exceed 64 bits");
     }
@@ -410,6 +411,11 @@ void SeqRunSort::generateMultiBlockLogic(KernelBuilder & b, Value * const numOfS
                                             b.CreateSub(b.CreateShl(ONE, remaining), ONE));
         return b.CreateAnd(word, mask);
     };
+    //  The starts of the runs in a word: those given (adjacent runs), or the first of adjacent 1 bits.
+    auto runStarts = [&](Value * const pos, Value * const runs, Value * const prior, Value * const limit) -> Value * {
+        if (mGivenStarts) return loadMaskedWord("Starts", pos, runsBlock, limit);
+        return b.CreateAnd(runs, b.CreateNot(prior));
+    };
     auto numWords = [&](Value * const from, Value * const to) {
         return b.CreateUDiv(b.CreateAdd(b.CreateSub(to, from), SZ_63), SZ_64);
     };
@@ -430,7 +436,7 @@ void SeqRunSort::generateMultiBlockLogic(KernelBuilder & b, Value * const numOfS
         Value * const runs = loadMaskedWord("Runs", pos, runsBlock, end);
         Value * const marks = loadMaskedWord("Misordered", pos, runsBlock, end);
         Value * const prior = b.CreateOr(b.CreateShl(runs, ONE), b.CreateLoad(sizeTy, carryVar));
-        Value * const starts = b.CreateAnd(runs, b.CreateNot(prior));
+        Value * const starts = runStarts(pos, runs, prior, end);
         Value * const lastStart = b.CreateSub(b.CreateAdd(pos, SZ_63), b.CreateCountReverseZeroes(starts));
         b.CreateStore(b.CreateSelect(b.CreateIsNull(starts), b.CreateLoad(sizeTy, startVar), lastStart), startVar);
         b.CreateStore(b.CreateLShr(runs, SZ_63), carryVar);
@@ -534,7 +540,7 @@ void SeqRunSort::generateMultiBlockLogic(KernelBuilder & b, Value * const numOfS
         Value * const runs = loadMaskedWord("Runs", pos, runsBlock, complete);
         Value * const marks = loadMaskedWord("Misordered", pos, runsBlock, complete);
         Value * const prior = b.CreateOr(b.CreateShl(runs, ONE), b.CreateLoad(sizeTy, carryVar));
-        Value * const starts = b.CreateAnd(runs, b.CreateNot(prior));
+        Value * const starts = runStarts(pos, runs, prior, complete);
         b.CreateStore(b.CreateLShr(runs, SZ_63), carryVar);
         //  Visit run starts and misordered marks in position order.
         BasicBlock * const entry = b.GetInsertBlock();

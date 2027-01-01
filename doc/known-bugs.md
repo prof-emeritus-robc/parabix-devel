@@ -8,31 +8,6 @@ go in the open-work sections of the design documents.
 An entry is removed when its bug is fixed; the fixing commit says so.
 `build23` in the confirmations is a build with LLVM 23.
 
-## Pipeline framework
-
-- **`--dynamic-multithreading` generates broken IR for every pipeline.** With
-  `--VerifyIR` the verifier reports a phi (`%nextCheckPhi`, in `PipelineLoop`)
-  after non-phi instructions, and the `pthread_attr_init`/`pthread_create`
-  calls referring to an instruction in another function. Without it, LLVM
-  traps in `SelectionDAGBuilder::visit` during codegen (exit 133).
-  Reproduction: `xlit --dynamic-multithreading Latin-ASCII <any input>`, with a
-  fresh `--object-cache-dir`. *Last confirmed:* 2026-12-28, a Release build with
-  LLVM 18 at `96d8ebcb3` on x86-64, where it ends in a segmentation fault;
-  before that 2026-12-07, build23 (LLVM 23) and the installed xlit of 2026-12-06.
-
-- **A stream set replaced in place can be read after it was replaced, if its
-  kernel is a duplicate.** `mapInOutStreamSets` orders the readers of the
-  input of an `InOut` output before the kernel that replaces it, but runs
-  before `combineDuplicateKernels`. Where that input is made by two identical
-  kernels, the readers of the other copy are not ordered, and get the
-  replaced data. Any `InOut` kernel can be affected; no wrong output of a tool
-  is known. Reproduction: in the operation `items` of
-  `tests/filter_spread_merge.cpp`, take the first streams of the `InPlace`
-  base unrotated (`rotated.push_back(i)`), so that with `-n=1` it is selected
-  as the mask is. Nearly half of the output bytes for random input are then
-  wrong, also with one thread, and none with `-DisableInOutAttributes`.
-  *Last confirmed:* 2026-12-27, LLVM 18, x86-64.
-
 ## Pablo
 
 - **`While` loops cannot recompute their state** (issue
@@ -82,21 +57,6 @@ An entry is removed when its bug is fixed; the fixing commit says so.
   `ab`. *Last confirmed:* 2026-12-30, build23.
 
 ## xlit
-
-- **A region moved after a capture of more than 64 characters is corrupted.**
-  A MultipleCaptureMultipleReplacement set with a capture moved back
-  (`MultipleCaptureMultipleReplacementSet::moved`) moves the region before it
-  by `MoveRegions` and `MoveCounts` (`tools/ldml/xlit.cpp`), which count its
-  positions with a `RunIndex` of 6 bits: a region of more than 64 positions
-  is moved by its length modulo 64, and the text around it is lost. The plan
-  does not bound the region. Reproduction: the rule
-  `'#' ([a-z]+) ([0-9]+) ';' > $2 $1 ';' ;` in a rules file, with
-  `--disable-engine-search-replace` (a group of this rule alone is otherwise
-  applied by the engine, which is correct), on lines `#` + 65 or more `a` +
-  `12;`: `#` + 65 `a` + `12;` gives `12a;` (uconv: `12` + 65 `a` + `;`). Groups
-  of several rules have no engine path. The engine's region moves
-  (`Rotation::region`, `doc/re-modes.md` §6) are bounded to 64 characters and
-  sort longer ones. *Last confirmed:* 2026-12-22, build23.
 
 - **Optional and repeated text of a rule sees across an outer filter.** Where
   a transform is applied within the filter of another (`:: [filter] ;

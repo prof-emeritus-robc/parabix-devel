@@ -184,10 +184,18 @@ In the order of the fixes.  `⏎` is a line feed and `x{9}` nine copies of x.
 | — | | `parser_threads` Pablo parser: one compile thread at a time | `tests/minimal_kernels`, case parser_threads — a race: 26 of 30 runs failed |
 | — | | `lexer_end` Pablo lexer: a name at the end of a source with no line feed | `tests/minimal_kernels`, case lexer_end |
 | — | | `call_constant` Pipeline: a constant that no kernel uses, given to a call | `tests/minimal_kernels`, case call_constant |
+| — | | `inout_duplicates` Pipeline: a stream set replaced in place whose kernel is a duplicate, with the readers of both | `tests/minimal_kernels`, case inout_duplicates_read |
+| — | | `inout_duplicates` Pipeline: such a duplicate is not combined, if its reader needs the replacement | `tests/minimal_kernels`, case inout_duplicates_cycle |
+| — | | `inout_duplicates` Pipeline: both duplicates replaced in place, by different and by identical kernels | `tests/minimal_kernels`, case inout_duplicates_both |
+| — | | `inout_duplicates` Pipeline: the duplicate is read by the kernel that replaces the other, or in a later phase | `tests/minimal_kernels`, case inout_duplicates_late |
 | normalization_test.py | older; cases added since | `byte_replace_no_inout` ByteReplaceByMask: copy the blocks with nothing to replace where the output has its own buffer | `` nfd --reintegrate=byte-replace -DisableInOutAttributes t ``; text: `` a{600}é `` |
 | hexlines_test.py | 2026-10-19 `bb9602a54` | `asserts_empty_overflow` Pipeline: the space reserved after a buffer is within the limit of `--asserts=streams` | `` hexlines --asserts=streams -BlockSize=128 -thread-num=1 t ``; text: `` a{16384} `` |
 | xlit_insertion_fold_test.py | older; cases added since | `unicode_source_offset` RE modes: the offset of match marks where the source is of code points | `` xlit --lines --rules-file=f0 f1 ``; text: `` :: [[:Greek:]] ;⏎p { } σ → x ;⏎π → p ;⏎ `` and `` pσ⏎σ⏎ `` |
 | greptest.xml | older; cases added since | `filtered_rep_split_char` RE engine: no filtered repetition by part of a character in the UTF-8 indexed mode | `` icgrep '.[ая]{1,64}' t ``; text: `` аа⏎а⏎ `` |
+| — | | `dynamic_multithreading` Pipeline: dynamic multithreading makes valid code, and a thread it adds runs the function of a worker | `` hexlines --dynamic-multithreading --dynamic-multithreading-period=0 --dynamic-multithreading-add-threshold=1e9 --dynamic-multithreading-remove-threshold=-1 -TraceDynamicMultithreading -thread-num=4 -segment-size=128 t ``; text: `` (ab⏎){8192} `` |
+| — | | `dynamic_multithreading` Pipeline: no more threads than `--thread-num=1` | the same with `` -thread-num=1 ``; text: `` (ab⏎){200} `` |
+| — | | `dynamic_multithreading` Pipeline: an error for dynamic multithreading with phase boundaries | `` nfd --dynamic-multithreading -focus-layers=filter t ``; text: `` é `` |
+| xlit_kept_captures_test.py | older; cases added since | `long_region` xlit: a region of more than 64 positions moved after a capture | `` xlit -segment-size=512 --rules-file=r t ``; rules: `` '#' ([a-c]+) ([0-9]+) ';' > $2 $1 ;⏎'%' ([a-c]+) ([x-z]+) ([0-9]+) ';' > $3 '=' $1 $2 ;⏎ ``; text: matches next to one another, with regions of 64, 65, 66, 202 and 3001 characters, and of 2 |
 | csv_tools_test.py | 2026-12-10 `63543e13a` | `grepcsv_unicode` grepcsv: matches found at characters taken to their bytes | `` grepcsv '--regex=(?=.*y)y' t ``; text: `` c⏎é⏎y⏎ `` |
 
 ## Other tests

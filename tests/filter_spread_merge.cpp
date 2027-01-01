@@ -181,16 +181,14 @@ static StreamSet * mergedItems(PipelineBuilder & P, const Streams & in, StreamSe
     StreamSet * const mask = in.mask;
     StreamSet * const maskBasis = in.maskBasis;
     // Every kind of item in one MergeByMask, combined by XOR: the filtered data d with a
-    // constant (0xA5), in place in the bits of the mask bytes (rotated), and merged with the others;
+    // constant (0xA5), in place in the bits of the mask bytes, and merged with the others;
     // and its streams in reverse order.
     StreamSet * const others = unmarked(P, in);
     std::vector<uint32_t> back;
     for (unsigned i = 0; i < n; i++) back.push_back(n - 1 - i);
     StreamSet * const base = P.CreateStreamSet(n);
-    // (rotated by one bit: with one stream, the base would otherwise be the mask)
-    std::vector<uint32_t> rotated;
-    for (unsigned i = 0; i < std::min(n, 8U); i++) rotated.push_back((i + 1) % 8);
-    SelectOperationList baseParts{Select(maskBasis, rotated)};
+    // (with one stream, the base is a duplicate of the mask, which other kernels read)
+    SelectOperationList baseParts{Select(maskBasis, streamutils::Range(0, std::min(n, 8U)))};
     if (n > 8) baseParts.push_back(Select(maskBasis, streamutils::Range(0, std::min(n, 16U) - 8)));
     if (n > 16) baseParts.push_back(Select(maskBasis, streamutils::Range(0, n - 16)));
     P.CreateKernelCall<StreamSelect>(base, baseParts);

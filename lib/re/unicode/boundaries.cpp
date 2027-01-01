@@ -698,7 +698,8 @@ RE * generateWordBoundaryRule() {
     RE * odd_RI_seq = makeSeq({notBehind(WB_RI), makeRep(makeSeq({WB_RI, WB_EFZ_Star, WB_RI, WB_EFZ_Star}), 0, Rep::UNBOUNDED_REP), WB_RI, WB_EFZ_Star});
     RE * WBX_15_16 = makeSeq({Behind(odd_RI_seq), Ahead(WB_RI)});
 
-    RE * WB_all = makeAlt({WB_1, WB_2, WB_3a, WB_3b});
+    //  (WB3 comes before WB3a and WB3b: no break between CR and LF.)
+    RE * WB_all = makeAlt({WB_1, WB_2, makeDiff(makeAlt({WB_3a, WB_3b}), WBX_3)});
 
     RE * WBX_all = makeAlt({WBX_3, WBX_3c, WBX_3d, WBX_4, WBX_5, WBX_6, WBX_7, WBX_7a, WBX_7b, WBX_7c, WBX_8, WBX_9, WBX_10, WBX_11, WBX_12, WBX_13, WBX_13a, WBX_13b, WBX_15_16});
 

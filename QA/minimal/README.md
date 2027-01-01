@@ -183,6 +183,7 @@ In the order of the fixes.  `⏎` is a line feed and `x{9}` nine copies of x.
 | greptest.xml | older; cases added since | `possessive_longest` Possessive repetitions of items of variable length: each the longest | `` icgrep '^(?:a{1,2})?+ab' t ``; text: `` aab⏎aaab⏎ `` |
 | greptest.xml | older; cases added since | `start_marker` `^` after other items of an RE: at a region start that the match has reached | `` icgrep 'q(?:^\|x)' t ``; text: `` ab⏎qx⏎ `` |
 | greptest.xml | older; cases added since | `region_boundaries` CR LF as one cluster, and boundaries at the edges of match regions | `` icgrep '(?g)b.$' t ``; text: `` ab\r⏎ `` |
+| greptest.xml | older; cases added since | `word_crlf` No word boundary between CR and LF | `` icgrep -z '\r\B{w}\n\b{w}a' t ``; text: `` \r⏎a\u0000 `` |
 | — | | `parser_threads` Pablo parser: one compile thread at a time | `tests/minimal_kernels`, case parser_threads — a race: 26 of 30 runs failed |
 | — | | `lexer_end` Pablo lexer: a name at the end of a source with no line feed | `tests/minimal_kernels`, case lexer_end |
 | — | | `call_constant` Pipeline: a constant that no kernel uses, given to a call | `tests/minimal_kernels`, case call_constant |

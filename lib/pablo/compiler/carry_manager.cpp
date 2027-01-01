@@ -174,6 +174,10 @@ void CarryManager::initializeCarryData(kernel::KernelBuilder & b, PabloKernel * 
     }
     for (unsigned i = 0; i < mIndexedLongAdvanceTotal; i++) {
         kernel->addInternalScalar(b.getSizeTy(), "IndexedAdvancePosition" + std::to_string(i));
+        if (mHasLoop) {
+            kernel->addInternalScalar(b.getSizeTy(), "IndexedAdvanceStart" + std::to_string(i));
+            kernel->addInternalScalar(b.getInt32Ty(), "IndexedAdvanceBlock" + std::to_string(i));
+        }
     }
 }
 
@@ -820,6 +824,13 @@ Value * CarryManager::indexedAdvanceCarryInCarryOut(kernel::KernelBuilder & b, c
     const auto shiftAmount = advance->getAmount();
     if (LLVM_LIKELY(shiftAmount < LONG_ADVANCE_BREAKPOINT)) {
         return shortIndexedAdvanceCarryInCarryOut(b, shiftAmount, strm, index_strm);
+    } else if (shiftAmount <= b.getBitBlockWidth() && mLoopDepth > 0) {
+        // (The first two entries are those of any other carry in a loop.)
+        Value * const carryIn = getNextCarryIn(b);
+        Value * carryOut, * result;
+        std::tie(carryOut, result) = b.bitblock_indexed_advance(strm, index_strm, carryIn, shiftAmount);
+        setNextCarryOut(b, b.CreateBitCast(carryOut, b.getBitBlockType()));
+        return result;
     } else if (shiftAmount <= b.getBitBlockWidth()) {
         FixedArray<Value *, 3> indices;
         Constant * const ZERO = b.getInt32(0);
@@ -848,7 +859,20 @@ Value * CarryManager::indexedAdvanceCarryInCarryOut(kernel::KernelBuilder & b, c
         Type * iBitBlock = b.getIntNTy(b.getBitBlockWidth());
         Constant * blockWidth = b.getSize(b.getBitBlockWidth());
         Constant * blockWidth_1 = b.getSize(b.getBitBlockWidth() - 1);
-        Value * carryPosition = b.getScalarField("IndexedAdvancePosition" + std::to_string(mIndexedLongAdvanceIndex));
+        const auto advanceId = std::to_string(mIndexedLongAdvanceIndex);
+        Value * carryPosition = b.getScalarField("IndexedAdvancePosition" + advanceId);
+        // In a loop, only the first execution in a block moves to the next position, takes the carry-in, and
+        // begins a new block of the queue.
+        Value * firstInBlock = nullptr;
+        if (mLoopDepth > 0) {
+            Value * const blockIndex = b.getScalarField("CarryBlockIndex");
+            firstInBlock = b.CreateICmpNE(b.getScalarField("IndexedAdvanceBlock" + advanceId), b.CreateNot(blockIndex));
+            b.setScalarField("IndexedAdvanceBlock" + advanceId, b.CreateNot(blockIndex));
+            carryPosition = b.CreateSelect(firstInBlock, carryPosition, b.getScalarField("IndexedAdvanceStart" + advanceId));
+            b.setScalarField("IndexedAdvanceStart" + advanceId, carryPosition);
+        }
+        // (In a loop that isn't carry collapsing, each iteration has a queue of its own.)
+        const bool collapsing = mLoopDepth > 0 && mNonCarryCollapsingModeStack.empty();
         Value * carryBlockEndPos = b.CreateAdd(carryPosition, blockWidth_1);
         unsigned carry_blocks = nearest_pow2(1+ceil_udiv(shiftAmount, b.getBitBlockWidth()));
         Constant * carryQueueBlocks = b.getSize(carry_blocks);
@@ -863,11 +887,14 @@ Value * CarryManager::indexedAdvanceCarryInCarryOut(kernel::KernelBuilder & b, c
         Value * lo_shift = b.CreateZExt(b.CreateURem(carryPosition, blockWidth), iBitBlock);
         Value * hi_shift = b.CreateZExt(b.CreateSub(blockWidth_1, b.CreateURem(carryBlockEndPos, blockWidth)), iBitBlock);
         Value * carryIn = b.CreateOr(b.CreateLShr(c_lo, lo_shift), b.CreateShl(c_hi, hi_shift));
+        if (collapsing) {
+            carryIn = b.CreateSelect(firstInBlock, carryIn, ConstantInt::getNullValue(iBitBlock));
+        }
         Value * carryOut, * result;
         std::tie(carryOut, result) = b.bitblock_indexed_advance(strm, index_strm, carryIn, shiftAmount);
         carryOut = b.CreateBitCast(carryOut, iBitBlock);
         Value * adv = b.mvmd_extract(sizeof(size_t) * 8, b.simd_popcount(b.getBitBlockWidth(), index_strm), 0);
-        b.setScalarField("IndexedAdvancePosition" + std::to_string(mIndexedLongAdvanceIndex), b.CreateAdd(carryPosition, adv));
+        b.setScalarField("IndexedAdvancePosition" + advanceId, b.CreateAdd(carryPosition, adv));
         Value * carryOutPosition = b.CreateAdd(carryPosition, b.getSize(shiftAmount));
         Value * carryOutEndPos = b.CreateAdd(carryOutPosition, blockWidth_1);
         carryBlock = b.CreateTrunc(b.CreateURem(b.CreateUDiv(carryOutPosition, blockWidth), carryQueueBlocks), b.getInt32Ty());
@@ -878,6 +905,10 @@ Value * CarryManager::indexedAdvanceCarryInCarryOut(kernel::KernelBuilder & b, c
         hi_shift = b.CreateZExt(b.CreateSub(blockWidth_1, b.CreateURem(carryOutEndPos, blockWidth)), iBitBlock);
         c_lo = b.CreateOr(b.CreateBitCast(b.CreateLoad(b.getBitBlockType(), lo_GEP), iBitBlock), b.CreateShl(carryOut, lo_shift));
         c_hi = b.CreateLShr(carryOut, hi_shift);
+        if (collapsing) {
+            Value * const accum = b.CreateBitCast(b.CreateLoad(b.getBitBlockType(), hi_GEP), iBitBlock);
+            c_hi = b.CreateOr(c_hi, b.CreateSelect(firstInBlock, ConstantInt::getNullValue(iBitBlock), accum));
+        }
         b.CreateStore(b.CreateBitCast(c_lo, b.getBitBlockType()), lo_GEP);
         b.CreateStore(b.CreateBitCast(c_hi, b.getBitBlockType()), hi_GEP);
         mIndexedLongAdvanceIndex++;
@@ -914,6 +945,78 @@ Value * CarryManager::shortIndexedAdvanceCarryInCarryOut(kernel::KernelBuilder &
 }
 
 /** ------------------------------------------------------------------------------------------------------------- *
+ * @brief longAdvanceInLoop
+ *
+ * In a loop, the advance is executed any number of times in a block, and so follows the rules of the short
+ * carries (getNextCarryIn, setNextCarryOut): the first iteration takes the carry-in and clears it, and the
+ * carry-outs of all iterations are ORed.  So the circular buffer holds carries, each in the entry of the block
+ * in which it is due, and not the past values of the operand, as outside of loops.  (doc/pablo.md §1.4)
+ ** ------------------------------------------------------------------------------------------------------------- */
+Value * CarryManager::longAdvanceInLoop(kernel::KernelBuilder & b, Value * const value, const unsigned shiftAmount) {
+    assert (mLoopDepth > 0);
+    const auto blockWidth = b.getBitBlockWidth();
+    Type * const streamTy = b.getIntNTy(blockWidth);
+    Type * const blockTy = b.getBitBlockType();
+    const unsigned blockShift = shiftAmount & (blockWidth - 1);
+    const unsigned blocks = ceil_udiv(shiftAmount, blockWidth);
+
+    Value * lastPtr = nullptr;
+    if (blocks > 1) {
+        // The element before the buffer: see below.
+        lastPtr = b.CreateGEP(mCurrentFrameType, mCurrentFrame, {b.getInt32(0), b.getInt32(mCurrentFrameIndex++), b.getInt32(0)});
+    }
+    Constant * const frameIndex = b.getInt32(mCurrentFrameIndex++);
+    // (There is an entry for this block and for each of the next ones: see analyse.)
+    Constant * const indexMask = b.getInt32(nearest_pow2(blocks + 1) - 1);
+    Value * const blockIndex = b.getScalarField("CarryBlockIndex");
+    auto entryPtr = [&](const unsigned offset) {
+        Value * const index = b.CreateAnd(b.CreateAdd(blockIndex, b.getInt32(offset)), indexMask);
+        return b.CreateGEP(mCurrentFrameType, mCurrentFrame, {b.getInt32(0), frameIndex, index});
+    };
+    auto addCarry = [&](const unsigned offset, Value * const carry) {
+        Value * const ptr = entryPtr(offset);
+        Value * const accum = b.CreateOr(b.CreateLoad(blockTy, ptr), b.CreateBitCast(carry, blockTy));
+        b.CreateStore(accum, ptr);
+        return accum;
+    };
+
+    Value * const carryInPtr = entryPtr(0);
+    Value * result = b.CreateLoad(blockTy, carryInPtr);
+    b.CreateStore(Constant::getNullValue(blockTy), carryInPtr);
+
+    Value * carryOut = value;
+    if (blockShift != 0) {
+        Value * const bits = b.CreateBitCast(value, streamTy);
+        Value * const low = b.CreateShl(bits, blockShift);
+        if (blocks == 1) {
+            result = b.CreateOr(result, b.CreateBitCast(low, blockTy));
+        } else {
+            addCarry(blocks - 1, low);
+        }
+        carryOut = b.CreateLShr(bits, blockWidth - blockShift);
+    }
+    Value * const accum = addCarry(blocks, carryOut);
+
+    if (mCarryInfo->hasSummary()) {
+        if (blocks == 1) {
+            addToCarryOutSummary(b, accum);
+        } else {
+            // The scope must be entered in each block until the buffer is empty.  Keep the index of the last
+            // block that added a carry (with bit 32 set: 0 is none), rather than test all of the entries.
+            IntegerType * const int64Ty = b.getInt64Ty();
+            Value * const added = b.bitblock_any(value);
+            Value * const current = b.CreateOr(b.CreateZExt(blockIndex, int64Ty), b.getInt64(1ULL << 32));
+            Value * const last = b.CreateSelect(added, current, b.CreateLoad(int64Ty, lastPtr));
+            b.CreateStore(last, lastPtr);
+            Value * const age = b.CreateSub(blockIndex, b.CreateTrunc(last, b.getInt32Ty()));
+            Value * const pending = b.CreateAnd(b.CreateIsNotNull(last), b.CreateICmpULT(age, b.getInt32(blocks)));
+            addToCarryOutSummary(b, b.CreateBitCast(b.CreateSExt(pending, streamTy), blockTy));
+        }
+    }
+    return result;
+}
+
+/** ------------------------------------------------------------------------------------------------------------- *
  * @brief longAdvanceCarryInCarryOut
  ** ------------------------------------------------------------------------------------------------------------- */
 inline Value * CarryManager::longAdvanceCarryInCarryOut(kernel::KernelBuilder & b, Value * const value, const unsigned shiftAmount) {
@@ -927,6 +1030,10 @@ inline Value * CarryManager::longAdvanceCarryInCarryOut(kernel::KernelBuilder & 
     FixedArray<Value *, 3> indices;
 
     indices[0] = ZERO;
+
+    if (mLoopDepth > 0) {
+        return longAdvanceInLoop(b, value, shiftAmount);
+    }
 
     if (mCarryInfo->hasSummary()) {
         if (shiftAmount > blockWidth) {
@@ -999,7 +1106,7 @@ inline Value * CarryManager::longAdvanceCarryInCarryOut(kernel::KernelBuilder & 
     indices[1] = b.getInt32(mCurrentFrameIndex++);
 
     // special case using a single buffer entry and the carry_out value.
-    if (LLVM_LIKELY((shiftAmount < blockWidth) && (mLoopDepth == 0))) {
+    if (LLVM_LIKELY(shiftAmount < blockWidth)) {
 
         indices[2] = ZERO;
 

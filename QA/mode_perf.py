@@ -77,7 +77,7 @@ GROUPS = [
      ['a[^#]b', '[a-d][^#]e|[f-h][^#]i', '(?:[a-c][^#][d-f]|[g-i][^#][j-l]|[m-o][^#][p-r])[stu][vw][xy]z']),
     ('bytes', 'A repetition of characters of 2 or 3 code units',
      ['[а-п]{5}', '[а-п]{20,40}', '[一-龥]{5}', '[一-龥]{3,50}', '[一-龥]{100}']),
-    ('21 bits', 'Properties and `.`, for which the Unicode basis is not in codes',
+    ('properties', 'Properties and `.`',
      [r'\w{2}q', r'\w{8}q', r'\w{40}', r'\d{4}', '.{8}q', '.{60}$']),
     ('others', 'Back references and lookaheads',
      [r'([a-z])\1', 'foo(?=.*bar)', 'foo(?=[a-z]*bar)', 'x(?=(?:ab|c)+d)']),

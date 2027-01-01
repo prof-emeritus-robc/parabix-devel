@@ -1930,9 +1930,11 @@ private:
 };
 
 // What, in an RE as prepared (including the definitions of names), needs the
-// codepoints of the text rather than the classes of its CCs: properties
-// (compiled as kernels over the basis), references, CCs of other alphabets
-// and names without definitions.  The first found is reported.
+// codepoints of the text rather than the classes of its CCs: boundaries and
+// properties that are not resolved to a class (compiled as kernels over the
+// basis), references, CCs of other alphabets and names without definitions.
+// The first found is reported.  The classes of the other properties are
+// collected, for the partition of the codepoints.
 struct CodepointNeeds final : public RE_Inspector {
     CodepointNeeds() : RE_Inspector(NameProcessingMode::ProcessDefinition, InspectionMode::IgnoreNonUnique) {}
     void inspectName(Name * n) override {
@@ -1943,7 +1945,12 @@ struct CodepointNeeds final : public RE_Inspector {
         }
     }
     void inspectPropertyExpression(PropertyExpression * pe) override {
-        need("the property " + pe->getFullName() + " is compiled from the codepoints");
+        CC * const cc = exactCharClass(pe);
+        if (cc && (cc->getAlphabet() == &cc::Unicode)) {
+            mPropertyClasses.push_back(cc);
+        } else {
+            need("the property " + pe->getFullName() + " is compiled from the codepoints");
+        }
     }
     void inspectReference(Reference * r) override {
         need("the reference " + r->getName() + " compares codepoints");
@@ -1955,6 +1962,7 @@ struct CodepointNeeds final : public RE_Inspector {
         if (mReason.empty()) mReason = reason;
     }
     std::string mReason;
+    re::CC_Set mPropertyClasses;
 };
 }
 
@@ -2167,6 +2175,7 @@ void RE_PipelineBuilder::ensurePrepared(RE *& re) {
     // pipelines are unions, intersections and complements of these, which
     // the codes express (see cc::MultiplexedAlphabet::transformCC).
     cc::MultiplexedAlphabet * mpx = nullptr;
+    CodepointNeeds needs;
     if (re::Multiplexing == re::MultiplexMode::Off) {
         mMultiplexingFailure = "multiplexing is off (--re-multiplex)";
     } else if (mModeOptions.unicodeBasisOverride) {
@@ -2174,16 +2183,20 @@ void RE_PipelineBuilder::ensurePrepared(RE *& re) {
     } else if (mNeedsCodepoints) {
         mMultiplexingFailure = "the text of the replacement needs the codepoints";
     } else {
-        CodepointNeeds needs;
         needs.inspectRE(re);
         mMultiplexingFailure = needs.mReason;
     }
     if (mMultiplexingFailure.empty()) {
-        mpx = cc::makeMultiplexedAlphabet("mpx", re::collectCCs(re, cc::Unicode, re::NameProcessingMode::ProcessDefinition));
+        re::CC_Set classes = re::collectCCs(re, cc::Unicode, re::NameProcessingMode::ProcessDefinition);
+        classes.insert(classes.end(), needs.mPropertyClasses.begin(), needs.mPropertyClasses.end());
+        // An RE without classes (only `.`) distinguishes no characters: the
+        // codes, of which there has to be a stream, are of any class.
+        if (std::all_of(classes.begin(), classes.end(), [](const CC * cc) {return cc->empty();})) {
+            classes.push_back(makeCC(0x0A, &cc::Unicode));
+        }
+        mpx = cc::makeMultiplexedAlphabet("mpx", classes);
         const unsigned bits = mpx->getMultiplexedCCs().size();
-        if (bits == 0) {
-            mMultiplexingFailure = "the regular expression has no character classes";
-        } else if ((re::Multiplexing == re::MultiplexMode::Auto) && (bits > re::MultiplexedStreamLimit)) {
+        if ((re::Multiplexing == re::MultiplexMode::Auto) && (bits > re::MultiplexedStreamLimit)) {
             // More streams than the limit are not worth computing from the
             // UTF-8 basis in place of the 21 of the Unicode basis.
             mMultiplexingFailure = "its codes need " + std::to_string(bits) + " streams, more than " +
@@ -2302,11 +2315,19 @@ void RE_PipelineBuilder::addExternal(std::string extName, ExternalStream s) {
 }
 
 void RE_PipelineBuilder::compileProperty(PropertyExpression * pe) {
-    if (mCtxt.mMultiplexed) {
-        llvm::report_fatal_error("RE_PipelineBuilder: property " + llvm::StringRef(pe->getFullName()) +
-                                 " is compiled from the codepoints, not with a multiplexed basis");
-    }
     StreamSet * pStrm  = mPB.CreateStreamSet(1);
+    if (mCtxt.mMultiplexed) {
+        // The class of a property is a union of the sets of the codes (see
+        // CodepointNeeds).
+        CC * const cc = exactCharClass(pe);
+        if (cc == nullptr) {
+            llvm::report_fatal_error("RE_PipelineBuilder: property " + llvm::StringRef(pe->getFullName()) +
+                                     " is compiled from the codepoints, not with a multiplexed basis");
+        }
+        compileClasses(std::vector<CC *>{cc}, pStrm);
+        addExternal(pe->getFullName(), ExternalStream{ExternalStreamKind::FixedLength, 0, {1, 1}, pStrm});
+        return;
+    }
     UnicodePropertyLogic(mPB, pe, mCtxt.mCodeUnitStream, mCtxt.mIndexStream, pStrm);
     std::string propName = pe->getFullName();
     if (pe->getKind() == re::PropertyExpression::Kind::Codepoint) {

@@ -28,7 +28,11 @@ CASES = [
      "Not multiplexed: its codes need 3 streams, more than 2"),
     ("x(?=(?:ab|c)+d)", ["--re-multiplex=off"], "Not multiplexed: multiplexing is off"),
     ("(a)(?=[^q]*q)\\1", ["--re-multiplex=auto"], "Not multiplexed: the reference"),
-    ("x(?=(?:\\p{Greek}b|c)+d)", ["--re-multiplex=auto"], "Not multiplexed: the property"),
+    # The class of a property is in the partition (with a CC that it holds in part); a boundary is not.
+    ("x(?=(?:\\p{Greek}b|[cα])+d)", ["--re-multiplex=auto"], "Multiplexed: 6 codes, 3 streams"),
+    ("x(?=(?:\\b{g}b|c)+d)", ["--re-multiplex=auto"], "Not multiplexed: the property g"),
+    # No classes: one stream, of codes that are not read.
+    ("^.{4}$", ["--re-mode=unicode"], "Multiplexed: 2 codes, 1 streams"),
     # The property is outside the lookahead, in the UTF-8 indexed RE.
     ("\\p{Greek}x(?=(?:ab|c)+d)", ["--re-multiplex=auto"], "Multiplexed: 5 codes, 3 streams"),
     (WIDE, ["--re-multiplex=auto"], "Not multiplexed: its codes need 10 streams, more than 8"),
@@ -41,7 +45,7 @@ CASES = [
 REFUSED = ("(.)\\1", ["--re-mode=utf8"], "--re-mode=utf8: a back reference")
 
 TEXT = "".join(line + "\n" for line in [
-    "xabcd", "xcd", "xab", "αxcabd", "aqa", "abq", "aaq", "xĀကd", "xĂဂĀကd", "xĂd",
+    "xabcd", "xcd", "xab", "αxcabd", "aqa", "abq", "aaq", "xαbcd", "xβbαd", "xβd", "xĀကd", "xĂဂĀကd", "xĂd",
 ])
 
 

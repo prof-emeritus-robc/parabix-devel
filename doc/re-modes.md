@@ -1080,6 +1080,10 @@ represents the text by the `k = ⌈log2(n + 1)⌉` bits of their codes. For
   (unions, intersections and complements of the collected CCs, code 0 included)
   is expressible (`codes`, `expressible`); its signature (ranges and codes) goes
   into kernel signatures.
+- **Properties** (`\w`, `\p{Lu}`) resolved to a class are of the partition as the
+  CCs are, and compiled from the codes (`compileProperty`). An RE with no classes
+  (only `.`) distinguishes no characters, and has one stream of codes that it does
+  not read.
 - **At the kernel boundary:** every RE and analysis stays in the Unicode
   alphabet; CCs are translated to codes where a kernel is made (`RE_Kernel`,
   `compileClasses` with `MultiplexedClassesKernel`, string-class kernels, capture
@@ -1090,9 +1094,9 @@ represents the text by the `k = ⌈log2(n + 1)⌉` bits of their codes. For
   lookaheads) uses the same codes, so each reversal reverses `k` streams, and the
   barriers are a class of codes.
 - **When:** `--re-multiplex=off|auto|force` (default `auto`): multiplex unless the
-  RE needs code points (back-references and fixed-distance references, properties
-  and boundaries compiled from code points, the text of a replacement, CCs of other
-  alphabets, names without definitions, no CCs), and only if the codes need at most
+  RE needs code points (back-references and fixed-distance references,
+  boundaries compiled from code points, the text of a replacement, CCs of other
+  alphabets, names without definitions), and only if the codes need at most
   `--multiplexed-stream-limit` streams (8). `-ShowREs` prints the decision.
   Sources already of 21 bits (grepcsv, xlit) are unchanged.
 - **Ill-formed UTF-8** has defined semantics for both bases
@@ -1195,8 +1199,8 @@ icgrep matches the alternation of the members, xlit the longest, possessively.
   (§6), with an n-fold expansion of the match for n references.
 - **Text masks:** not with starts by reversal or negative lookaheads of variable
   length, nor in the UTF-8 indexed mode on a source of UTF-8.
-- **Multiplexing:** not for references, properties compiled from code points,
-  boundaries, or replacement text.
+- **Multiplexing:** not for references, boundaries such as `\b{g}`, or
+  replacement text.
 
 ## 11. Open work
 
@@ -1215,8 +1219,8 @@ icgrep matches the alternation of the members, xlit the longest, possessively.
   before it, so each step with a hard lookahead would divide the transform into
   passes; no transform is known to need it. `ReversedStashSource` is serial,
   though it is a function of block addresses only.
-- **Multiplexing:** fold the `\b{g}`/`\b{w}` classes and property externals into
-  the main partition (reversal needs the boundaries computed forward, §5); a code assignment that keeps the
+- **Multiplexing:** fold the `\b{g}`/`\b{w}` classes into the main
+  partition (reversal needs the boundaries computed forward, §5); a code assignment that keeps the
   basis CCs coarse and each CC's codes contiguous, with a cost model choosing
   multiplexed codes or 21 bits; one partition per pipeline or per RE, and split
   partitions; byte-mode multiplexing where `byteTestsWithinLimit` fails, only if

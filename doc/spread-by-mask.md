@@ -137,7 +137,7 @@ On the M1 a part of that is the kernel and a part `PMULL`: with 8 streams 191.2 
 
 With lines 1 in 100 and 21 streams in place, AVX-512 takes 41 cycles rather than 191. The tools use `Fill(1)` most, for spread masks (`ExpandFilter`, the normalizers), mostly of 1 stream, which takes 54 to 60 cycles rather than 61 to 65 in the general mode on AVX-512.
 
-On ARM they were measured on an iMac (8 CPUs, LLVM 21; faster than the M1 of the other tables, so not to be compared with them), against the separate kernels: expansion, deposit and `FillUnmarkedPositions`. Ticks for 512 positions, 22 masks added up:
+On ARM they were measured on an Apple M3 (iMac, 8 CPUs, LLVM 21; the other tables are of an M1, and not to be compared with this one), against the separate kernels: expansion, deposit and `FillUnmarkedPositions`. Ticks for 512 positions, 22 masks added up:
 
 | Streams | `Fill`, separate | `Fill` | `InPlace`, separate | `InPlace` |
 | --- | --- | --- | --- | --- |
@@ -191,6 +191,6 @@ With `-spread-mode=vector` and `separate`, a merge is by the earlier kernel, wit
 ## 7. Open
 
 - SVE, and 128-bit blocks on x86, are not measured. Nor are CPUs with a slow `PDEP` (AMD before Zen 3), where words should be avoided.
-- On NEON nothing between 8 and 16 streams is measured, and only an M1 was used, but for `Fill` and `InPlace`.
+- On NEON nothing between 8 and 16 streams is measured, and only an M1 was used, but for `Fill` and `InPlace`, measured only on an M3.
 - On NEON `Fill` of 16 streams is up to 5% slower than the separate kernels where the mask is dense. The cause is not known.
 - Without BMI2, the general mode is about 7% slower than the two kernels before, and up to 18% on one mask.

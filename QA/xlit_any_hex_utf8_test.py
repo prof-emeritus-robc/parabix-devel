@@ -7,7 +7,7 @@
 #  (--utf8-mode=0), against a model of the escapes: the text, of characters of
 #  every UTF-8 length and the edges of the escapes' lengths (digit counts,
 #  the planes, the surrogate pairs of Java), as a whole, with --lines, under
-#  filters (with --check-utf8-masks) and in a chain of two filtered steps, and
+#  filters and in a chain of two filtered steps, and
 #  an empty text.  Unicode mode is checked under filters and in the chain
 #  only with --extended-testing (its masked pipelines are not specific to Any-Hex).
 #
@@ -116,7 +116,7 @@ def main():
                                   lambda c: 0x80 <= ord(c) <= 0x7FF or ord(c) >= 0x10000)):
                 rp = rules_file("filter", ":: %s %s ;\n" % (filt, name), tmp)
                 for mode in ([], ["--utf8-mode=0"]) if extended else ([],):
-                    check("%s %s %s" % (name, filt, " ".join(mode)), mode + ["--check-utf8-masks", "--rules-file=" + rp],
+                    check("%s %s %s" % (name, filt, " ".join(mode)), mode + ["--rules-file=" + rp],
                           text, model(text, escape, inside), tmp)
         # A chain: the supplementary characters as Java escapes (ASCII), then the
         # Greek and Coptic block's characters as XML10.
@@ -126,7 +126,7 @@ def main():
         want = model(model(greek_text, java, lambda c: ord(c) >= 0x10000), FORMS["XML10"],
                      lambda c: 0x370 <= ord(c) <= 0x3FF)
         for mode in ([], ["--utf8-mode=0"]) if extended else ([],):
-            check("chain " + " ".join(mode), mode + ["--check-utf8-masks", "--rules-file=" + rp], greek_text, want, tmp)
+            check("chain " + " ".join(mode), mode + ["--rules-file=" + rp], greek_text, want, tmp)
     print("%d failures" % failures)
     return 1 if failures else 0
 

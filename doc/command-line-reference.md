@@ -928,9 +928,6 @@ These options choose the transform and how it is applied.
 These options report how transforms are analyzed, planned and run.
 
 ```text
-  --check-utf8-masks            - In UTF-8 mode, check that every mask gives all the bytes of a
-                                  character the same bit (doc/xlit.md §4) after each filter and
-                                  each step, and report each mask that does not (exit status 3)
   --class-layer-check           - Compute the classes of each kernel with the class layer both as
                                   its Div32 code and as the multiplexed code, and report the
                                   positions where a class differs (debugging), to stderr

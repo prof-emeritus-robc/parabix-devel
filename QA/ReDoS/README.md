@@ -82,6 +82,12 @@ Measured on 2026-12-28 on a cloud machine with 4 cores (Intel Xeon at
    only disagreements are PCRE2's: it reads `{,10}` as literal text where
    Python 3.13, icgrep and the sources mean `{0,10}` (5 patterns).
 
+**Since the study** (2026-12-30), PXRE has atomic groups.  icgrep now accepts five of
+the six patterns with them, R307, R311, R312, R314 and R334, and is linear on
+their attack lines from 64 bytes to 64 MiB (on an Apple M3).  R310, `^(?>(.*?,){11})P`,
+is rejected as R308 is, for its 11 copies.  The figures above and the tables are
+those of the study.
+
 The tables behind these figures are in [summary.md](summary.md), and every
 time is in [results.json](results.json) and [results.tsv](results.tsv).
 

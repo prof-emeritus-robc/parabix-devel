@@ -5,9 +5,12 @@ fixed bug is reduced to the smallest input found that fails without the fix; the
 others are reduced to one or a few of their own cases that run in under a second.
 
     make minimal_test                              everything here (ctest runs it all in the core tier)
-    python3 minimal_test.py ../../build            the cases of cases.json (203)
+    python3 minimal_test.py ../../build            the cases of cases.json (204)
     python3 minimal_test.py ../../build -k 5327ad744    the cases of one fix (or test)
     python3 minimal_test.py ../../build --cold -v       with empty object caches, and times
+
+In a build without the programs of `tests/` (`PARABIX_BUILD_TESTS=OFF`), ctest and
+make give `--no-test-programs`, which leaves out their cases.
 
 The cases do not replace the tests: they are for a first check, and for finding
 what broke.  `cases.json` holds one run per line (arguments, files, expected
@@ -39,6 +42,11 @@ its own fix reverted: four on `afef4c18`, at the three block widths, and four, o
 - **Races.**  `e98bd3f22` failed in about half of its runs without the fix.  Since
   `f79106ca` nested pipelines do not run data-parallel, and the fault can no longer
   show: one run is kept, and nested_pipeline_outputs_test checks that they do not.
+- **Two fixes of one fault.**  `455798ac7` gives a returned buffer the space of the
+  final, empty block of input that ends at a block boundary, and `07d804ed5` expands a
+  full buffer before that block is written.  Without the first alone nothing fails, as
+  the second expands the buffer: it has no case.  Without both, test_reversed_stash
+  aborts in every run.
 - The runs compile with `-backend-optimization-level=none`, as the xlit tests do.
 - **Time**, on two cores: 126 s for all cases with an empty object cache per
   test, 9 s with a warm one.  Warm, every test takes less than a second (at most
@@ -155,6 +163,7 @@ In the order of the fixes.  `⏎` is a line feed and `x{9}` nine copies of x.
 | replace_test.py | 2026-10-22 `d4b003270` | `6db7ab768` Search and replace: order of the pieces of adjacent matches after a rotation | `` icgrep '--replace=<$2\|$1>' '([a-z]+)([0-9]);' t ``; text: `` a7;b8;⏎ `` |
 | replace_test.py | 2026-10-22 `d4b003270` | `fe451602c` Search and replace: capture walks back without reversal | `` icgrep '--replace=<$1>' '([a-z0-9]*[a-z])\d+;' t ``; text: `` a{2000}1;⏎ `` — a walk back over more than the reversal limit |
 | nested_pipeline_outputs.cpp | 2026-12-20 `4b10d5511` | `e98bd3f22` pipeline: item counts of a data-parallel nested pipeline before its lock is released | `` nested_pipeline_outputs -runtime -fixed -stages=1 -stage-kernels=2 -stage-extra=2 -segment-size=1 -thread-num=2 -BlockSize=128 t ``; text: `` a{100000} `` — a race, that cannot occur since `f79106ca` |
+| nfd_test.py | older | `07d804ed5` Fix for final stride | `` nfd -asserts=streams -BlockSize=128 -thread-num=1 t ``; text: `` a{32768} `` — input that fills a buffer: a block written past its end |
 | partition_lag.cpp | 2026-12-24 `7b618badf` | `7b618badf` pipeline: make a kernel that can fall behind its partition's root a root itself | `` partition_lag t -BlockSize=128 ``; text: `` \x83\x82\x81\x80\u0001{160} `` |
 | greptest.xml | older; cases added since | `5df9f1be5` RE compiler: fix log2 bounded repetitions with marks at the next character | `` icgrep '(?:[ab]\B){4,7}x' t ``; text: `` ababx⏎ `` |
 | test_bit_movement.cpp | older; cases added since | `a2700650c` IndexedShiftBack: discard a marker at the first index position | `tests/minimal_kernels`, case a2700650c |
@@ -169,6 +178,26 @@ In the order of the fixes.  `⏎` is a line feed and `x{9}` nine copies of x.
 | grep_output_test.py | 2026-12-02 `87ae1659e` | `74d005a8b` CreateZeroHiBitsFrom: BZHI needs BMI2, not BMI1 | `` icgrep -cpu-features=-bmi2 a t ``; text: `` a⏎ `` |
 | csv_tools_test.py | 2026-12-10 `63543e13a` | `2ca009228` Pipeline: a buffer read by a Deferred input is not thread-local | `` cutcsv --columns=1 --standardize=0 t ``; text: `` b{4094}⏎ac⏎ `` |
 | greptest.xml | older; cases added since | `mcjit_cpu` MCJIT: compile for the host CPU, as ORC does | `` icgrep -use-mcjit 'a\b{w}' t -object-cache-salt=mcjit_cpu ``; text: `` a⏎ `` — fails only on an AArch64 Mac (PMULL) |
+| greptest.xml | older; cases added since | `byte_mode_offset` RE modes: the offset of match marks in byte mode, as the RE is compiled | `` icgrep '^b(?:é\|(?!é))$' t ``; text: `` b⏎bé⏎ `` |
+| greptest.xml | older; cases added since | `possessive_nullable` Possessive repetitions of what may match the empty string | `` icgrep '(?:a?)*+b' t ``; text: `` b⏎ab⏎c⏎ `` |
+| greptest.xml | older; cases added since | `possessive_longest` Possessive repetitions of items of variable length: each the longest | `` icgrep '^(?:a{1,2})?+ab' t ``; text: `` aab⏎aaab⏎ `` |
+| greptest.xml | older; cases added since | `long_advance_in_loop` Pablo: an `Advance` or `IndexedAdvance` by 64 or more, run several times in a block by a `While` | `` icgrep -BlockSize=128 -c '^x(?:ba{64}c)*y$' t ``; text: `` x(ba{64}c){4}y⏎ ``; also by 130, and with `é` by 70 and 130 |
+| — | | `parser_threads` Pablo parser: one compile thread at a time | `tests/minimal_kernels`, case parser_threads — a race: 26 of 30 runs failed |
+| — | | `lexer_end` Pablo lexer: a name at the end of a source with no line feed | `tests/minimal_kernels`, case lexer_end |
+| — | | `call_constant` Pipeline: a constant that no kernel uses, given to a call | `tests/minimal_kernels`, case call_constant |
+| — | | `inout_duplicates` Pipeline: a stream set replaced in place whose kernel is a duplicate, with the readers of both | `tests/minimal_kernels`, case inout_duplicates_read |
+| — | | `inout_duplicates` Pipeline: such a duplicate is not combined, if its reader needs the replacement | `tests/minimal_kernels`, case inout_duplicates_cycle |
+| — | | `inout_duplicates` Pipeline: both duplicates replaced in place, by different and by identical kernels | `tests/minimal_kernels`, case inout_duplicates_both |
+| — | | `inout_duplicates` Pipeline: the duplicate is read by the kernel that replaces the other, or in a later phase | `tests/minimal_kernels`, case inout_duplicates_late |
+| normalization_test.py | older; cases added since | `byte_replace_no_inout` ByteReplaceByMask: copy the blocks with nothing to replace where the output has its own buffer | `` nfd --reintegrate=byte-replace -DisableInOutAttributes t ``; text: `` a{600}é `` |
+| hexlines_test.py | 2026-10-19 `bb9602a54` | `asserts_empty_overflow` Pipeline: the space reserved after a buffer is within the limit of `--asserts=streams` | `` hexlines --asserts=streams -BlockSize=128 -thread-num=1 t ``; text: `` a{16384} `` |
+| xlit_insertion_fold_test.py | older; cases added since | `unicode_source_offset` RE modes: the offset of match marks where the source is of code points | `` xlit --lines --rules-file=f0 f1 ``; text: `` :: [[:Greek:]] ;⏎p { } σ → x ;⏎π → p ;⏎ `` and `` pσ⏎σ⏎ `` |
+| greptest.xml | older; cases added since | `filtered_rep_split_char` RE engine: no filtered repetition by part of a character in the UTF-8 indexed mode | `` icgrep '.[ая]{1,64}' t ``; text: `` аа⏎а⏎ `` |
+| — | | `dynamic_multithreading` Pipeline: dynamic multithreading makes valid code, and a thread it adds runs the function of a worker | `` hexlines --dynamic-multithreading --dynamic-multithreading-period=0 --dynamic-multithreading-add-threshold=1e9 --dynamic-multithreading-remove-threshold=-1 -TraceDynamicMultithreading -thread-num=4 -segment-size=128 t ``; text: `` (ab⏎){8192} `` |
+| — | | `dynamic_multithreading` Pipeline: no more threads than `--thread-num=1` | the same with `` -thread-num=1 ``; text: `` (ab⏎){200} `` |
+| — | | `dynamic_multithreading` Pipeline: an error for dynamic multithreading with phase boundaries | `` nfd --dynamic-multithreading -focus-layers=filter t ``; text: `` é `` |
+| xlit_kept_captures_test.py | older; cases added since | `long_region` xlit: a region of more than 64 positions moved after a capture | `` xlit -segment-size=512 --rules-file=r t ``; rules: `` '#' ([a-c]+) ([0-9]+) ';' > $2 $1 ;⏎'%' ([a-c]+) ([x-z]+) ([0-9]+) ';' > $3 '=' $1 $2 ;⏎ ``; text: matches next to one another, with regions of 64, 65, 66, 202 and 3001 characters, and of 2 |
+| csv_tools_test.py | 2026-12-10 `63543e13a` | `grepcsv_unicode` grepcsv: matches found at characters taken to their bytes | `` grepcsv '--regex=(?=.*y)y' t ``; text: `` c⏎é⏎y⏎ `` |
 
 ## Other tests
 
@@ -233,7 +262,7 @@ Tests with no bug of their own, or whose bug could not be shown again (below).
 | xlit_divcode_test.py | 2026-11-15 `19439eadf` | 2 | `` xlit -object-cache-salt=xlit_divcode_test --apply-shape-groups=0 --rules-file=f0 -enable-object-cache -trace-o… ``; text: `` ab > XYZ ; [bZ] { cd > KL ;⏎ ``; text: `` icdiB😀bihbdéΑB..yäj😀中gfiaΩc.kmyäA⏎-dΩazzgüyqäi文⏎中hhz中Βc文Βü.f… `` |
 | xlit_fused_captures_test.py | 2026-11-20 `721cb699c` | 1 | `` xlit --rules-file=r t ``; rules: `` $V = [aeiou] ;⏎([hk] q w? $V q) → $1 4 ;⏎($V q) → $1 5 ;⏎ ``; text: `` kqiqw `` |
 | xlit_region_separators_test.py | 2026-11-20 `26ee2c7bb` | 2 | `` xlit --lines --rules-file=f0 f1 ``; text: `` $c = [bcdfg] ;⏎($c) \' → \| $1 ;⏎$c → C ;⏎ ``; text: `` dgc⏎a⏎f⏎cadcc⏎gcdc⏎gcacd⏎acaagc⏎ca⏎fg⏎ac⏎fadca⏎dfcac⏎cadga⏎f… `` |
-| xlit_utf8_masks_test.py | 2026-11-20 `611834086` | 1 | `` xlit --check-utf8-masks --rules-file=f0 f1 ``; text: `` :: [abcü] ;⏎ab → X ;⏎bc } a → Y ;⏎ü → u ;⏎ ``; text: `` bc 中aqß axécqßü中é😀ß⏎⏎ßübxüxéx😀😀qxxaaßßxxbcß中⏎  ßxßübacüxxbéc… `` |
+| xlit_utf8_masks_test.py | 2026-11-20 `611834086` | 1 | `` xlit --rules-file=f0 f1 ``; text: `` :: [abcü] ;⏎ab → X ;⏎bc } a → Y ;⏎ü → u ;⏎ ``; text: `` bc 中aqß axécqßü中é😀ß⏎⏎ßübxüxéx😀😀qxxaaßßxxbcß中⏎  ßxßübacüxxbéc… `` |
 | xlit_static_apply_test.py | 2026-11-22 `1e490f85d` | 1 | `` xlit --lines -thread-num=4 -segment-size=1 --rules-file=f0 f1 ``; text: `` x → a ;⏎[aQ] { b → Q ;⏎bcd → V ;⏎cd → W ;⏎mn → MNO ;⏎k → kh … ``; text: `` xbbd⏎xbcdbd⏎mnxbd⏎kcdxbbbbbbbbbbbd⏎bcdcdpqq⏎xbmnbbd⏎qpqxbcd⏎xbd⏎ `` |
 | xlit_split_components_test.py | 2026-11-23 `14de09b51` | 1 | `` xlit --lines --split-components=0 --rules-file=f0 f1 ``; text: `` a { b → c ;⏎a → x ;⏎x { y → z ;⏎d → e ;⏎e → f ;⏎m → n ;⏎pq →… ``; text: `` ab⏎xyab⏎de⏎ede⏎mnpq⏎qab⏎xy⏎axy⏎bde⏎ `` |
 | xlit_class_layer_test.py | 2026-11-25 `5119cb5a3` | 1 | `` xlit --rules-file=f0 --utf8-mode=1 --divcode-groups=0 --class-layer-report --class-layer=1 f1 --entity-groups=0 ``; text: `` θτ →  ;⏎μσ → AHE ;⏎αψ → B ;⏎ις →  ;⏎ζν →  ;⏎ηχ →  ;⏎θ → g ;⏎… ``; text: `` нז😀νσჟωօძοთэκχנלςեψუם⏎ღжա32ძπჩძזνяμფйղלлრеშնქกхбცშขчאωტ ρღπ … `` |
@@ -250,7 +279,7 @@ Tests with no bug of their own, or whose bug could not be shown again (below).
 | xlit_unobserved_normalization_test.py | 2026-12-03 `d418e36e1` | 1 | `` xlit --lines --show-normalization-peephole --rules-file=f0 f1 ``; text: `` :: NFD ;⏎\u0574 → m ;⏎:: NFC ;⏎ ``; text: `` մְִ⏎մְִ⏎մé⏎e\u0301մ⏎a\u0301\u0323⏎aé⏎a\u0323\u0301b⏎ `` |
 | xlit_nfd_ordering_test.py | 2026-12-03 `47659a807` | 1 | `` xlit --lines --show-normalization-peephole --utf8-mode=1 --rules-file=f0 f1 ``; text: `` :: [\u0E00-\u0E7F] ;⏎:: NFD ;⏎\u0E01 \u0E38 \u0E48 → X ;⏎:: NFC ;⏎ ``; text: `` กุ่⏎กุ่⏎ก่⏎ขุ่กุ่⏎e\u0301\u0323 กุ่⏎ `` |
 | xlit_any_hex_utf8_test.py | 2026-12-03 `ece6b11fc` | 1 | `` xlit Any-Hex/Java f0 ``; text: `` \u0001\u0009⏎AcdϧϨ߿ࠀ࿿က✏✐퟿\ue000�￿𐀀𘚟𘚠😀󿿿􀀀󴈿󴉀􏿿⏎󾚚ݗǺ􃥳팀Y+ޟኸΫ񠨱轃$>⏎… `` |
-| xlit_utf8_prefix_runs_test.py | 2026-12-07 `b1e59a239` | 1 | `` xlit --utf8-prefix-runs --check-utf8-masks --rules-file=f0 f1 ``; text: `` a → A ; é → E ; ሀ → ha ; ለ → la ;⏎:: Null ;⏎([cᎠ]) \- → ΩΩ \| $1 ;⏎ ``; text: `` a~~ é~ ह~~~ 😀~ b~ ሀ፟፟ለ፟ ሁ፟a ሇ፟፟፟ b𝔸ß፟b c-- Ꭰ-d- -c⏎x~ ~a ሀ ፟… `` |
+| xlit_utf8_prefix_runs_test.py | 2026-12-07 `b1e59a239` | 1 | `` xlit --utf8-prefix-runs --rules-file=f0 f1 ``; text: `` a → A ; é → E ; ሀ → ha ; ለ → la ;⏎:: Null ;⏎([cᎠ]) \- → ΩΩ \| $1 ;⏎ ``; text: `` a~~ é~ ह~~~ 😀~ b~ ሀ፟፟ለ፟ ሁ፟a ሇ፟፟፟ b𝔸ß፟b c-- Ꭰ-d- -c⏎x~ ~a ሀ ፟… `` |
 | xlit_utf8_deleted_runs_test.py | 2026-12-07 `34383bd0d` | 1 | `` xlit --rules-file=r t ``; rules: `` з щ ö → Ж ;⏎🐱 з щ → 𝔸 ;⏎k → K ; m → M ; з → Z ; щ → W ; o → … ``; text: `` kmo k'mo km'o km''o k'm'o зщö з'щö зщ'ö 🐱зщ 🐱'з'щ'ö 🐱з'щ щ'ö… `` |
 | test_span_replace.cpp | 2026-12-10 `4fc868f1d` | 1 | `` test_span_replace '--test-filter=^span_(dense_drop\|short_replace\|odd_length)$' `` |
 | regex_doc_examples.py | 2026-12-13 `065a8c2f1` | 1 | `` icgrep -c '(?i)\bpr\w+' t ``; text: `` Pro⏎x⏎ `` |

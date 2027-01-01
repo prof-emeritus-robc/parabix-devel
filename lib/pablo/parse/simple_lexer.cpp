@@ -57,7 +57,7 @@ Token * SimpleLexer::extractText() {
     const size_t col = mCurrentColNum;
     std::string builder{};
     bool canBeIntType = mCurrentLine[mCurrentColNum] == 'i';
-    while (mCurrentColNum <= mCurrentLine.length() &&
+    while (mCurrentColNum < mCurrentLine.length() &&
            (std::isalnum(mCurrentLine[mCurrentColNum]) || mCurrentLine[mCurrentColNum] == '_'))
     {
         const char c = mCurrentLine[mCurrentColNum];

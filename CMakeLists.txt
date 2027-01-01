@@ -811,6 +811,11 @@ add_test(
   COMMAND python3 regex_doc_examples.py ${BIN_DIR}/icgrep)
 
 add_test(
+  NAME atomic_groups_test
+  WORKING_DIRECTORY ${QA_DIR}
+  COMMAND python3 atomic_groups_test.py ${BIN_DIR}/icgrep)
+
+add_test(
   NAME possessive_strings_test
   WORKING_DIRECTORY ${QA_DIR}
   COMMAND python3 possessive_strings_test.py ${BIN_DIR}/icgrep)
@@ -1312,19 +1317,26 @@ add_test(
 
 # The smallest cases of the tests added since July 2026: one for each fixed bug,
 # or a few of a test's own cases (QA/minimal/README.md)
+set(MINIMAL_TEST_OPTIONS "")
+set(MINIMAL_TEST_PROGRAMS
+  COMMAND ${PROJECT_BINARY_DIR}/tests/bin/minimal_kernels -VerifyIR
+  COMMAND ${PROJECT_BINARY_DIR}/tests/bin/minimal_unicode_set)
+if (NOT PARABIX_BUILD_TESTS)
+  set(MINIMAL_TEST_OPTIONS --no-test-programs)
+  set(MINIMAL_TEST_PROGRAMS "")
+endif()
 add_test(
   NAME minimal_test
   WORKING_DIRECTORY ${QA_DIR}/minimal
-  COMMAND python3 minimal_test.py --changed "${PROJECT_BINARY_DIR}")
+  COMMAND python3 minimal_test.py --changed ${MINIMAL_TEST_OPTIONS} "${PROJECT_BINARY_DIR}")
 # First, and alone: it runs several cases at a time, of which those that compile much (xlit, nfc)
 # reached their limit of time when other tests ran beside them.
 set_tests_properties(minimal_test PROPERTIES COST 10000 RUN_SERIAL ON)
 
 add_custom_target (minimal_test
   WORKING_DIRECTORY ${QA_DIR}/minimal
-  COMMAND python3 minimal_test.py "${PROJECT_BINARY_DIR}"
-  COMMAND ${PROJECT_BINARY_DIR}/tests/bin/minimal_kernels -VerifyIR
-  COMMAND ${PROJECT_BINARY_DIR}/tests/bin/minimal_unicode_set)
+  COMMAND python3 minimal_test.py ${MINIMAL_TEST_OPTIONS} "${PROJECT_BINARY_DIR}"
+  ${MINIMAL_TEST_PROGRAMS})
 
 
 SET_PROPERTY(TEST proptest PROPERTY TIMEOUT 1500)

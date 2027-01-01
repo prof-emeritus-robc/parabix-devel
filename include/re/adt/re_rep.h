@@ -11,7 +11,10 @@ namespace re {
 
 class Rep : public RE {
 public:
-    enum class Kind {Standard, Possessive};
+    //  Greedy and Lazy: the order in which a repetition within an atomic group
+    //  is tried, until the group is resolved (re/transforms/resolve_atomic.h).
+    //  Elsewhere the order makes no difference, and the kind is Standard.
+    enum class Kind {Standard, Possessive, Greedy, Lazy};
     enum { UNBOUNDED_REP = -1 };
     RE * getRE() const {return mRE;}
     int getLB() const {return mLB;}

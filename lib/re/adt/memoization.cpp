@@ -112,6 +112,7 @@ static int compare(const RE * const lh, const RE * const rh) {
     if (const int c = compareValues(typeL, rh->getClassTypeId())) return c;
     switch (typeL) {
         case Type::Alt:
+            if (const int c = compareValues(cast<Alt>(lh)->isOrdered(), cast<Alt>(rh)->isOrdered())) return c;
             return compareItems(cast<Alt>(lh), cast<Alt>(rh));
         case Type::Seq:
             return compareItems(cast<Seq>(lh), cast<Seq>(rh));

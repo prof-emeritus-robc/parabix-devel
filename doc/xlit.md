@@ -79,8 +79,7 @@ xlit --lines <transform> [input]          # each line a text of its own (as the 
   well-formed UTF-8.  `--report-input-errors` reports the count of subparts and
   the offset of the first on the standard error; `xlit --check-input [<file>]`
   reports them without a transform (exit status 0, or 4).  The other exit
-  statuses: 1 usage, input or output, 2 not implemented, 3 a mask not of
-  characters (`--check-utf8-masks`).  How each path repairs: §9.
+  statuses: 1 usage, input or output, 2 not implemented.  How each path repairs: §9.
 
 ## 2. From rules to a plan
 
@@ -311,7 +310,6 @@ cached. Properties of the masks:
   other separators, for testing that region scope relies only on the mask.
 - **UTF-8 convention:** every byte of a character has the character's bit, and
   regions start at a first byte (`utf8Mask`, from a class in LookAhead mode).
-  `--check-utf8-masks` (hidden) checks it after each filter and step.
 
 Components honour both scopes: the class and property kernels (a `StreamMask`,
 `+MaskZ`/`+MaskP` in their names, and an If skipping blocks without mask bits);
@@ -491,7 +489,7 @@ itself):
 Why a `While` loop works here: a Pablo `Advance` inside a loop takes the
 previous block's carry only in the first iteration, so a loop is correct across
 blocks only if its Vars accumulate (the known-in/known-out form); a loop that
-recomputes its state loses the carry-in (issue #21). Fixed rounds, the earlier
+recomputes its state loses the carry-in ([pablo.md](pablo.md) §1). Fixed rounds, the earlier
 implementation, were always run and wrong for chains longer than the rounds.
 
 ### 5.3 The class layer
@@ -686,7 +684,7 @@ Shape groups are chosen per segment, by kernel count, before any of these.
 | **Runs** `h h+ → h` | the fixed items, then the longest run of a set, deleted by `MatchStar` within the mask; selected sequentially or in the correction loop |
 | **SingleCaptureDoubleReplacement** `A (B) C → D $1 E` | B in place; A replaced at the start of each match and C at its end; the engine gives spans and ends, B possessive |
 | **MultipleCaptureMultipleReplacement** sets | the rules' starts by their first characters, by the engine (`MatchStarts`, exact starts), or by the walk of their possessive branches (`WalkBranchStarts`); selected with string rules in `LeftmostMatches` where they may overlap; captures of finitely many lengths expanded; with `--capture-strings`, those whose captures are fixed sequences of sets become string rules keeping the characters of their captures (`StringRule::kept`); variants differing in one character merged (`--capture-variants`) |
-| **Captures out of order** | planned with the captures in order, then `SwapBack` (two of fixed length) or `MoveRegions` (variable length) moves the regions, marked and kept in step |
+| **Captures out of order** | planned with the captures in order, then `SwapBack` (two of fixed length) or `MoveRegions` (variable length) moves the regions, marked and kept in step; where a region may have more than 64 positions (the most that `RunIndex` numbers), those that do are moved by a sort instead (`LongRegions`, `SeqRunSort`) |
 | **Captures of before contexts copied** (deferred rules) | `P (C) { T } A → R $1`: positions they may write reserved once after each trigger; then applied in one pass, as ICU does, by `DeferredApply` (a kernel copying 64-bit words without a matched trigger whole, calling the matcher `DeferredSequential` at the others: at each trigger the first rule whose text and after context the engine matched and whose before context, matched right to left possessively, matches the text converted so far), exact for chains of any length, adjacent (`カヽヾヽヾ`) or through other characters (`ンヽアヽ` → `nnana`); before contexts other than sequences of sets, repetitions of sets, `$` and a leading negated set fall back to rounds over the converted text (`--deferred-rule-rounds`, 8; `DeferredPlan`, `DeferredRuns`); `--plan` says which |
 | **Insertion rules** `A { } C → S` | the first insertion rule at a position, where no earlier rule may apply; alone by the engine, else in the correction kernel; in a group with string rules, folded into the rules whose results end with a character of A; a rule that would let an insertion rule match again is rejected (ICU inserts repeatedly) |
 | **Chain revisits**, **mark run edits**, **front-letter revisits** | kernels of their own (`ChainRevisits`, `MarkRunEdits`, front-letter placeholders); see [xlit-revisits.md](xlit-revisits.md) |

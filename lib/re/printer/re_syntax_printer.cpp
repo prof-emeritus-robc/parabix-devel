@@ -145,6 +145,7 @@ void SyntaxPrinter::print(const RE * re, const Context context) {
         print(rep->getRE(), Context::Operand);
         printQuantifier(rep->getLB(), rep->getUB());
         if (rep->getKind() == Rep::Kind::Possessive) mOut << '+';
+        if (rep->getKind() == Rep::Kind::Lazy) mOut << '?';
     } else if (const Name * name = dyn_cast<Name>(re)) {
         if (name->isGrammarRule() && !mOptions.inlineGrammarRules) {
             mOut << "(?&" << name->getFullName() << ')';
@@ -160,10 +161,13 @@ void SyntaxPrinter::print(const RE * re, const Context context) {
     } else if (isa<Any>(re)) {
         mOut << '.';
     } else if (const Group * g = dyn_cast<Group>(re)) {
-        if (g->getMode() != Group::Mode::CaseInsensitiveMode) {
-            report_fatal_error("printRegexSyntax: only case-insensitive groups are printed");
+        if (g->getMode() == Group::Mode::Atomic) {
+            mOut << "(?>";
+        } else if (g->getMode() == Group::Mode::CaseInsensitiveMode) {
+            mOut << (g->getSense() == Group::Sense::On ? "(?i:" : "(?-i:");
+        } else {
+            report_fatal_error("printRegexSyntax: only case-insensitive and atomic groups are printed");
         }
-        mOut << (g->getSense() == Group::Sense::On ? "(?i:" : "(?-i:");
         print(g->getRE(), Context::Alternative);
         mOut << ')';
     } else {

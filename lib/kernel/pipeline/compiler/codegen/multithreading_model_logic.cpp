@@ -98,9 +98,10 @@ void PipelineCompiler::generateMultiThreadKernelMethod(KernelBuilder & b) {
     // one point in this function.
     constexpr size_t WORKER_THREAD_STACK_SIZE = 8 * 1024 * 1024;
     Type * const pthreadAttrTy = ArrayType::get(b.getInt8Ty(), sizeof(pthread_attr_t));
-    Value * const pthreadAttr = b.CreateAllocaAtEntryPoint(pthreadAttrTy);
 
     auto createThreadWithLargerStack = [&](Value * const threadPtr, Value * const threadFuncArg, Value * const argArg) {
+        // (in the function that creates the thread: with dynamic multithreading, there are two)
+        Value * const pthreadAttr = b.CreateAllocaAtEntryPoint(pthreadAttrTy);
         FixedArray<Value *, 1> attrArgs;
         attrArgs[0] = pthreadAttr;
         b.CreateCall(pthreadAttrInitFn->getFunctionType(), pthreadAttrInitFn, attrArgs);
@@ -120,6 +121,12 @@ void PipelineCompiler::generateMultiThreadKernelMethod(KernelBuilder & b) {
     Value * minimumNumOfThreads = nullptr;
 
     const auto numOfPhases = PartitionPhaseBoundaries.size(); assert (numOfPhases > 1);
+
+    // A phase ends at a segment limit, and the next one starts with a segment of its own, so the state of the
+    // checks would have to pass from phase to phase, and a cancelled thread leave all of them.
+    if (LLVM_UNLIKELY(mUseDynamicMultithreading && numOfPhases != 2)) {
+        report_fatal_error("--dynamic-multithreading does not support pipelines with phase boundaries", false);
+    }
 
 #if 0
 
@@ -391,13 +398,13 @@ void PipelineCompiler::generateMultiThreadKernelMethod(KernelBuilder & b) {
     // -------------------------------------------------------------------------------------------------------------------------
     // MAKE PIPELINE THREAD
     // -------------------------------------------------------------------------------------------------------------------------
-    auto makeThreadFunction = [&](Function * const threadFunc, const bool generateProcessThread) {
-        assert (threadFunc);
-        threadFunc->setCallingConv(CallingConv::C);
-        auto arg = threadFunc->arg_begin();
+    auto makeThreadFunction = [&](Function * const currentFunc, const bool generateProcessThread) {
+        assert (currentFunc);
+        currentFunc->setCallingConv(CallingConv::C);
+        auto arg = currentFunc->arg_begin();
         arg->setName("threadStruct");
 
-        b.SetInsertPoint(BasicBlock::Create(m->getContext(), "entry", threadFunc));
+        b.SetInsertPoint(BasicBlock::Create(m->getContext(), "entry", currentFunc));
         Value * const threadStruct = arg;
         readThreadStructObject(b, threadStructTy, threadStruct);
         initializeScalarMap(b, InitializeOptions::IncludeThreadLocalScalars);
@@ -506,6 +513,21 @@ void PipelineCompiler::generateMultiThreadKernelMethod(KernelBuilder & b) {
 
                 b.SetInsertPoint(pipelineLoop);
             }
+            PHINode * nextCheckSegmentPhi = nullptr;
+            PHINode * activeThreadsPhi = nullptr;
+            // the times that all threads had accumulated at the last check
+            PHINode * priorSegTimePhi = nullptr;
+            PHINode * priorSyncTimePhi = nullptr;
+            if (mUseDynamicMultithreading && generateProcessThread) {
+                nextCheckSegmentPhi = b.CreatePHI(sizeTy, 2, "nextCheckPhi");
+                activeThreadsPhi = b.CreatePHI(sizeTy, 2, "activeThreadsPhi");
+                nextCheckSegmentPhi->addIncoming(synchronizationCostCheckPeriod, entryBlock);
+                activeThreadsPhi->addIncoming(minimumThreads, entryBlock);
+                priorSegTimePhi = b.CreatePHI(sizeTy, 2, "priorSegTimePhi");
+                priorSegTimePhi->addIncoming(sz_ZERO, entryBlock);
+                priorSyncTimePhi = b.CreatePHI(sizeTy, 2, "priorSyncTimePhi");
+                priorSyncTimePhi->addIncoming(sz_ZERO, entryBlock);
+            }
             obtainCurrentSegmentNumber(b);
             if (pipelineStart) {
                 b.CreateBr(pipelineStart);
@@ -520,15 +542,6 @@ void PipelineCompiler::generateMultiThreadKernelMethod(KernelBuilder & b) {
                     madeProgressInLastSegment->addIncoming(b.getTrue(), entryBlock);
                 }
             }
-            PHINode * nextCheckSegmentPhi = nullptr;
-            PHINode * activeThreadsPhi = nullptr;
-            if (mUseDynamicMultithreading && generateProcessThread) {
-                nextCheckSegmentPhi = b.CreatePHI(sizeTy, 2, "nextCheckPhi");
-                activeThreadsPhi = b.CreatePHI(sizeTy, 2, "activeThreadsPhi");
-                nextCheckSegmentPhi->addIncoming(synchronizationCostCheckPeriod, entryBlock);
-                activeThreadsPhi->addIncoming(minimumThreads, entryBlock);
-            }
-
             FixedArray<Value *, 2> args;
             args[0] = threadStruct;
             args[1] = mSegNo; assert (mSegNo);
@@ -561,6 +574,8 @@ void PipelineCompiler::generateMultiThreadKernelMethod(KernelBuilder & b) {
 
             PHINode * startOfNextPeriodPhi = nullptr;
             PHINode * currentNumOfThreadsPhi = nullptr;
+            PHINode * currentSegTimePhi = nullptr;
+            PHINode * currentSyncTimePhi = nullptr;
 
             if (mUseDynamicMultithreading && generateProcessThread) {
 
@@ -591,6 +606,8 @@ void PipelineCompiler::generateMultiThreadKernelMethod(KernelBuilder & b) {
                 BasicBlock * const loopEntry = b.GetInsertBlock();
                 b.CreateUnlikelyCondBr(check, checkSynchronizationCostLoop, nextSegment);
 
+                // Sum the times of all threads, as those running need not be the first ones, and a thread
+                // that was removed ran for a part of the period. Only the thread itself writes its times.
                 b.SetInsertPoint(checkSynchronizationCostLoop);
                 PHINode * const indexPhi = b.CreatePHI(sizeTy, 2);
                 indexPhi->addIncoming(sz_ZERO, loopEntry);
@@ -613,26 +630,14 @@ void PipelineCompiler::generateMultiThreadKernelMethod(KernelBuilder & b) {
 
                 Value * const nextIndex = b.CreateAdd(indexPhi, b.getSize(1));
                 indexPhi->addIncoming(nextIndex, checkSynchronizationCostLoop);
-                Value * const hasMore = b.CreateICmpNE(nextIndex, activeThreadsPhi);
+                Value * const hasMore = b.CreateICmpNE(nextIndex, maximumThreads);
                 b.CreateCondBr(hasMore, checkSynchronizationCostLoop, checkToAddThread);
 
                 b.SetInsertPoint(checkToAddThread);
                 Type * const floatTy = b.getFloatTy();
-                Value * const fSegTime = b.CreateUIToFP(nextSegTime, floatTy);
-                Value * const fSyncTime = b.CreateUIToFP(nextSyncTime, floatTy);
+                Value * const fSegTime = b.CreateUIToFP(b.CreateSub(nextSegTime, priorSegTimePhi), floatTy);
+                Value * const fSyncTime = b.CreateUIToFP(b.CreateSub(nextSyncTime, priorSyncTimePhi), floatTy);
                 Value * const fSyncOverhead = b.CreateFDiv(fSyncTime, fSegTime);
-
-
-                // subtract out the values so that we can keep each check
-                indices2[0] = sz_ZERO;
-                indices2[1] = b.getInt32(ACCUMULATED_SEGMENT_TIME);
-
-                Value * const baseSegTimePtr = b.CreateInBoundsGEP(threadStructTy, threadStruct, indices2);
-                b.CreateAlignedStore(sz_ZERO, baseSegTimePtr, SizeTyABIAlignment);
-                indices2[1] = b.getInt32(ACCUMULATED_SYNCHRONIZATION_TIME);
-                Value * const baseSyncTimePtr = b.CreateInBoundsGEP(threadStructTy, threadStruct, indices2);
-
-                b.CreateAlignedStore(sz_ZERO, baseSyncTimePtr, SizeTyABIAlignment);
 
                 Value * const syncOverheadLow = b.CreateFCmpULT(fSyncOverhead, syncAddThreadThreadhold);
                 Value * const canAddMoreThreads = b.CreateICmpULT(activeThreadsPhi, maximumThreads);
@@ -733,6 +738,16 @@ void PipelineCompiler::generateMultiThreadKernelMethod(KernelBuilder & b) {
                     currentNumOfThreadsPhi->addIncoming(activeThreadsPhi, checkToRemoveThread);
                     currentNumOfThreadsPhi->addIncoming(numOfThreadsAfterRemoval, removeThread);
                 }
+
+                auto makeTimePhi = [&](PHINode * const prior, Value * const next, const char * const name) {
+                    PHINode * const phi = b.CreatePHI(sizeTy, 4, name);
+                    for (BasicBlock * const pred : predecessors(nextSegment)) {
+                        phi->addIncoming(pred == loopEntry ? static_cast<Value *>(prior) : next, pred);
+                    }
+                    return phi;
+                };
+                currentSegTimePhi = makeTimePhi(priorSegTimePhi, nextSegTime, "currentSegTimePhi");
+                currentSyncTimePhi = makeTimePhi(priorSyncTimePhi, nextSyncTime, "currentSyncTimePhi");
             }
 
             if (mIsNestedPipeline) {
@@ -745,8 +760,9 @@ void PipelineCompiler::generateMultiThreadKernelMethod(KernelBuilder & b) {
                 if (mUseDynamicMultithreading && generateProcessThread) {
                     nextCheckSegmentPhi->addIncoming(startOfNextPeriodPhi, exitBlock);
                     activeThreadsPhi->addIncoming(currentNumOfThreadsPhi, exitBlock);
+                    priorSegTimePhi->addIncoming(currentSegTimePhi, exitBlock);
+                    priorSyncTimePhi->addIncoming(currentSyncTimePhi, exitBlock);
                 } else if (mUseDynamicMultithreading) {
-                    // TODO: fix this for phases
                     FixedArray<Value *, 2> indices2;
                     indices2[0] = sz_ZERO;
                     indices2[1] = b.getInt32(CURRENT_THREAD_STATUS_FLAG);

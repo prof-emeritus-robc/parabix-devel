@@ -241,6 +241,13 @@ static void searchPipeline(PipelineBuilder & P, StreamSet * ByteStream, const st
     RE_PipelineBuilder RE_PB(P, source.context());
     if (stages) RE_PB.useReversalStages(*stages);
     RE_PB.matchSearchPipeline(searchRE, Matches);
+    if (RE_PB.usesUnicodeIndexing() && (source.sourceEncoding == &cc::UTF8)) {
+        //  The engine decoded the source for this RE: its marks are at the
+        //  characters, and the records are found at the bytes.
+        StreamSet * const atBytes = P.CreateStreamSet(1);
+        SpreadByMask(P, RE_PB.getU8Index(), Matches, atBytes);
+        Matches = atBytes;
+    }
 
     StreamSet * MatchedLineEnds = P.CreateStreamSet(1, 1);
     P.CreateKernelCall<MatchedLinesKernel>(Matches, recordSeparators, MatchedLineEnds);

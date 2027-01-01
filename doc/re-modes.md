@@ -13,7 +13,8 @@ between them. §1 gives the overall flow.
 
 1. **Preparation** (`prepareRE`, `PreparedRE`): `resolveModesAndExternalSymbols`
    (escapes, grapheme mode, properties, including property values given by
-   REs, case folding, `-U2` equivalences, possessive quantifiers as `X*(?!X)`),
+   REs, case folding, `-U2` equivalences, atomic groups by lookaheads (§1.3),
+   possessive quantifiers as `X*(?!X)`),
    then `regular_expression_passes` (`standardizeAssertions`, star normal form,
    `minimizeRE`/`simplifyRE`, `resolveDiffs`). The passes are a table of
    `{name, goals, pass}` (`lib/re/unicode/regex_passes.cpp`); each goal runs
@@ -131,7 +132,12 @@ occurrences of C:
 
 - three `RE_Kernel`s mark the ends of C, of P E1 C (the start, with P
   transformed in turn) and of C E2 E1 C (the steps), at the last code units of
-  C (C is made of classes only, so no mark is at a next character);
+  C (C is made of classes only, so no mark is at a next character). In the
+  UTF-8 indexed mode, C has to be of whole characters (`splitsCharacter`):
+  matching begins there at the final code units of characters, so the steps
+  from a C that is the first code unit of a character (`[\xD0\xD1]` for
+  `.[а-я]{2,90}`) are never found, and the repetition keeps the indexed
+  advances of `compileRep`;
 - `FilterByMask` by the occurrences of C leaves one position per occurrence,
   where `FilteredRepetitionKernel` counts with ordinary advances: the starts
   advanced m−1 and ANDed with the runs of m−1 steps (by doubling), then a
@@ -203,6 +209,61 @@ externals.
   its `-ShowPlan` decisions (the steps of the walk, the boundaries of each
   capture, the rotations) and `replaceMatches` and `captureSpansPipeline`
   all use it.
+
+### 1.3 Atomic groups
+
+`resolveAtomicGroups` (`lib/re/transforms/resolve_atomic.cpp`) rewrites each
+`(?>…)` into an RE without order, so nothing after it knows of atomic groups. It
+runs after classes and case are final, and before possessive quantifiers are
+resolved. With K for the rest of the group (never what follows the group):
+
+- `(A|B)K` → `(A|(?!AK)B)K`;
+- greedy `R*K` → `R*(?!R+K)K`, lazy `R*?K` → `((?!K)R)*K`;
+- the choices within R are rewritten in the same way, with `R*K` as their rest.
+
+A choice so depends only on the position where it is made, not on how the position
+was reached: markers that meet can be merged, and matching stays linear.
+
+**Order.** The parser marks the alternations and repetitions of an atomic group
+(`Alt::isOrdered`, `Rep::Kind::Greedy` and `Lazy`), and the transformers keep the
+marks: `makeAlt` otherwise moves classes and the empty alternative last, and
+`makeRep` merges nested repetitions. A pass that builds an `Alt` or `Rep` anew
+before `resolveAtomicGroups` must keep them, or matches are wrong with no error.
+
+**Alternatives never taken.** B of `A|B` is first dropped if every match of `BK` begins
+with a match of `AK`: A is then taken wherever B could be (`reachable`). So `a|ab`
+at the end of a group is `a`, and `(?>(?:a|ab)*)` is `a*+`, but `(?>(?:a|ab)c)` keeps both.
+The test (`beginsWithMatch`) compares the two from the front, a class with a class
+that contains it, and gives up after 500 steps; an alternative that it misses
+gets its lookahead. In a repetition, K holds the later iterations, so alternatives
+are dropped only if it is unbounded with a lower bound of 0 or 1, optional, or
+followed by what may be empty.
+
+**Fewer lookaheads.** None is made where what is excluded and what has to match begin
+with different characters; an excluded class is subtracted from the class it precedes;
+and an expression with a single end needs no choice. This decides which REs
+have exact spans: `(?>[ab]*?b)c` becomes `a*bc`, which has them, and
+`(?>(?:a|ab)*c)d` has none, so `-o` is an error, and `--replace` often refuses.
+
+**Limits.** An unbounded repetition of a nullable RE, a back-reference copied into a
+lookahead and a permutation of terms of variable length are errors, as is a total
+size of the lookaheads and copies over `--max-atomic-group-size` (60).
+
+**Copies** are made only where each repetition has to choose by the number left: in a bounded
+repetition of what may end at several positions. There are at most `--max-atomic-group-copies`
+(2) in all, and never copies within copies: it is an error if an expansion, or a lookahead, would
+copy a part that has an expansion or a lookahead made here (`checkNotNested`), as is an expansion within
+a further bounded repetition of variable length, which the engine might copy (`checkRepeated`).
+`R*` and `R+` are loops. The greedy `R{0,m}K`, where R has a single end, takes about log₂ m
+steps (`mostOf`): with h = ⌈m/2⌉ it is `(R{h} | (?!R{h,m}K))`, followed by the same for `R{0,m-h}K`, as
+either h repetitions can be taken, or fewer than h are. The repetitions in it are left to the forms of §1.1 (log₂
+or `MatchStar`). With atomic groups, full Unicode indexing is used where a repetition would be expanded to more
+than 2 copies on UTF-8 code units but not on characters (`expandsTooFar`, `RE_ModeOptions::atomicGroups`).
+
+The limits are from the time to compile random patterns, three at once: those within them took mostly under 1 s,
+with one of 6 s; beyond them there were time-outs of 12 s. A lookahead made here can also
+fail the general preconditions of lookaheads (§4), whose error does not name the
+atomic group.
 
 ## 2. Indexing modes
 

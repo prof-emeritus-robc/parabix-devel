@@ -632,6 +632,12 @@ static bool multipleCaptureMultipleReplacement(const ConversionRule * c, Multipl
             set.moved = true;
             set.moveFirst = static_cast<unsigned>(mi);
             set.moveCapture = static_cast<unsigned>(mj);
+            uint64_t length = set.swapBefore;
+            for (size_t c = mi; c < mj; c++) {
+                length += maxLength[c + 1];
+                if (c > mi) length += results[c].size();
+            }
+            set.moveLength = static_cast<unsigned>(std::min<uint64_t>(length, Unbounded));
         }
     }
     const std::vector<UCD::UnicodeSet> & first = texts.front();

@@ -26,6 +26,7 @@ using namespace boost::math;
 #include <boost/dynamic_bitset.hpp>
 #include <llvm/IR/ValueMap.h>
 #include <llvm/ADT/BitVector.h>
+#include <llvm/Support/ErrorHandling.h>
 #include <llvm/Support/raw_ostream.h>
 #include <util/small_flat_set.hpp>
 
@@ -247,7 +248,7 @@ private:
             assert ((*this)[v] == key);
             return v;
         }
-        llvm_unreachable("could not find node in relationship graph");
+        llvm::report_fatal_error("could not find node in relationship graph");
     }
 
     BOOST_NOINLINE Vertex __addOrFind(const RelationshipNode & key, const bool permitAdd) {
@@ -260,7 +261,7 @@ private:
         if (LLVM_LIKELY(permitAdd)) {
             return __add(key);
         }
-        llvm_unreachable("could not find node in relationship graph");
+        llvm::report_fatal_error("could not find node in relationship graph");
     }
 
     flat_map<const void *, Vertex> mMap;

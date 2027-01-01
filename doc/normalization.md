@@ -385,7 +385,7 @@ found them.
 A focused stage can hold back the whole pipeline after it. The kernels of the
 focused stream run only on full strides, and reintegration cannot pass the first
 focused item not yet processed. When the work is sparse, everything after the
-focused stage waits until a stride fills or the input ends (known-bugs.md).
+focused stage waits until a stride fills or the input ends (§9).
 
 A partition root whose inputs are not all constant has no limit per segment
 (`no_static_max` in `determineNumOfLinearStrides`). So when the backlog is
@@ -470,8 +470,10 @@ transform and is then dropped.
 - **Removal.** A mask of the work over the focused stream is carried through the
   transform: for NFC, `ExpandFilter` of `NFC_Transform`'s expansion mask
   (`ExpansionMaskOut`, with room inserted only within the work), which also gives
-  the valid mask of the work alone for placement; for NFD, the work placement
-  computed again over the focused stream. `RunFilter` (bit reintegration:
+  the valid mask of the work alone for placement; for NFD, the placement of the work
+  over the source (`ComputeWorkPlacement`), which also places the work with its
+  ballast, as only the work has insertions and deletions: the first placement
+  filtered by the second. `RunFilter` (bit reintegration:
   FilterByMask) removes the ballast from the transformed bytes. Placement and the
   unchanged bytes use the original work mask, so the output is the same.
 
@@ -527,11 +529,34 @@ off (best of 5 for nfc, 3 for nfd):
 - **nfd:** still slower: 5–7% on Chinese and German, 20–23% on Korean.
 
 So the `nfc` tool flushes by default, once per MiB (as fast as once per 4 MiB, with
-less memory); `-focus-flush-MiB=0` turns it off. It stays off for nfd, which would
-first need a cheaper placement of the work over the focused stream.
+less memory); `-focus-flush-MiB=0` turns it off.
 
-xlit's normal forms, measured the same way (1 MiB against off, best of 5; identical
-outputs):
+**nfd with one placement (2027-01-01).** Until then NFD computed the placement a
+second time, over the focused stream, to mark the work in the output. Now the one
+over the source also carries the mask of the work with its ballast. Measured on the
+M3 on the 17 natural texts (`nat-*`) of `QA/xlit/TestData/corpora`, each repeated to
+100 MB, output to `/dev/null`, best of 7 interleaved runs, 1 MiB against off; the
+outputs are identical on all of them:
+
+| | 1 thread | 4 threads |
+|---|---|---|
+| total of the 17 texts | 6.37 → 6.65 s (4.4% slower) | 2.26 → 2.45 s (8.5% slower) |
+| Korean | 1.3% slower | 7.6% slower |
+| the other 16 | 2–8% slower | 2–14% slower |
+
+- The cost no longer grows with the work: 7–24 ms per 100 MB at 1 thread on every text.
+  On Chinese, two thirds of the added cycles are those of the kernels that find the
+  ballast (`FocusBallast` alone over a third), and the rest mostly those of the added
+  filter, run starts and popcounts.
+- The peak memory fell on English (371 → 341 MB at 1 thread) and Indonesian (94 →
+  73 MB), and hardly changed on the others.
+- xlit's Any-NFD is the same: 4.3% slower at 1 thread and 8.8% at 4 over Chinese,
+  Korean, German, Arabic and Japanese (best of 5).
+
+No text gains, so the flush stays off by default for nfd and Any-NFD.
+
+xlit's normal forms, measured the same way in 2026-12 (1 MiB against off, best of 5;
+identical outputs; Any-NFD with the second placement):
 
 | form | text | 1 thread | 4 threads | peak footprint |
 |---|---|---|---|---|
@@ -655,11 +680,26 @@ every time up.
   (`--masked-normalization`, `--u21-nfc`).
 - The cycle counter reports waits in the partition-jump path as pipeline overhead
   of a phase's first kernel; a separate figure would make them visible.
-- **The hold-back of a focused stage** remains where the flush is off (§6):
-  nfd, NFKD, the masked routes and normalization within rule transforms. There
-  only the drain is parallel, and the buffers in front of the focused stage
-  still grow to the whole input (about 20 M items on nat-zh). nfd would first
-  need a cheaper placement of the work over the focused stream.
+- **The hold-back of a sparse focused stage** remains where the flush is off (§6):
+  nfd, NFKD, the masked routes and normalization within rule transforms. It costs
+  time and memory, and changes no output. The kernels of the focused stream run only
+  on full strides (128 or 512 items, plus lookahead), and reintegration cannot pass
+  the first focused item not yet processed. When the work is sparse, everything after
+  the focused stage waits until a stride fills or the input ends. The stride cap makes
+  that drain parallel, but the buffers in front of the focused stage still grow to
+  the whole input (about 20 M items on nat-zh).
+  - *Reproduction*, from a build directory: `xlit Hani-Latn
+    ../QA/xlit/TestData/corpora/nat-zh.txt -TraceProducedItemCounts -thread-num=4`
+    (the corpora are not in the repository: `QA/xlit/TestData/xlit_corpora.py` makes
+    them). Only 762 of its 20 MB need NFD work. `streamMerge1:64_1:1` produces
+    nothing in 1095 of 1541 segments, and 85% of its output comes after the source's
+    last segment (2027-01-01, build23).
+  - *Dense texts* too: uncapped, 77% of the strides of the partition roots run after
+    the source ends for `Greek-Latin` on nat-el, and 40% for `Latin-ASCII` on nat-vi.
+  - *A flush for nfd* no longer needs a second placement, but still loses 4–9% in
+    total. It would first have to find the ballast for much less: for example skip
+    `FocusBallast` where there is no window (a Pablo `If`): at best a third of the
+    cost, for nfc too.
 - **The next bottleneck after the cap:** on nat-zh, the first character-class
   kernel after NFC reintegration (not state-free) has 49.5% of all cycles,
   more than half of it other threads queuing for it.

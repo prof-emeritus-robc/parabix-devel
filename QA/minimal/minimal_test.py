@@ -14,6 +14,9 @@
 #    -k REGEX    only the cases whose test, fix or id matches
 #    --changed   for ctest: with PARABIX_TEST_TIER=core-changed (its default), leave out the
 #                cases whose program has not changed since they passed (QA/test_keys.py)
+#    --no-test-programs
+#                leave out the cases of the programs of tests/, for a build without them
+#                (PARABIX_BUILD_TESTS=OFF)
 #    --cold      an empty object cache for each test, as at the start of
 #                make check (the time each test then takes is shown)
 #    --limit S   a test taking more than S seconds is a failure (default: none)
@@ -32,6 +35,7 @@ import tempfile
 import time
 
 HERE = os.path.dirname(os.path.abspath(__file__))
+TESTS = os.path.join(os.path.dirname(os.path.dirname(HERE)), "tests")
 sys.path.insert(0, os.path.dirname(HERE))
 import testcase
 import test_keys
@@ -103,6 +107,7 @@ def main():
     parser.add_argument("-j", type=int, default=min(4, os.cpu_count() or 1))
     parser.add_argument("-k", metavar="REGEX", default="")
     parser.add_argument("--changed", action="store_true")
+    parser.add_argument("--no-test-programs", action="store_true")
     parser.add_argument("--cold", action="store_true")
     parser.add_argument("--limit", type=float)
     parser.add_argument("--list", action="store_true")
@@ -113,6 +118,11 @@ def main():
     wanted = [c for c in cases if re.search(options.k, "%s %s %s" % (c["test"], c.get("fix", ""), c["id"]))]
     if not wanted:
         sys.exit("minimal_test: no case matches")
+    not_built = 0
+    if options.no_test_programs:
+        # (By their sources, so that a tool that is missing is still a failure.)
+        built = [c for c in wanted if not os.path.isfile(os.path.join(TESTS, c["tool"] + ".cpp"))]
+        not_built, wanted = len(wanted) - len(built), built
     keys, passed, unchanged = {}, None, 0
     if options.changed:
         build_keys = test_keys.Keys(options.build)
@@ -183,9 +193,10 @@ def main():
             slowest = max(slowest, (elapsed, test))
     if passed:
         passed.save()
-    print("minimal_test: %d cases of %d tests, %d failures, %.1f s (slowest: %s, %.2f s)%s"
+    print("minimal_test: %d cases of %d tests, %d failures, %.1f s (slowest: %s, %.2f s)%s%s"
           % (len(wanted), len(tests), failures, total, slowest[1], slowest[0],
-             "; %d cases unchanged since they passed" % unchanged if unchanged else ""))
+             "; %d cases unchanged since they passed" % unchanged if unchanged else "",
+             "; %d cases of programs of tests/ left out" % not_built if not_built else ""))
     return 1 if failures else 0
 
 

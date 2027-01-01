@@ -151,6 +151,10 @@ struct RE_ModeOptions {
     // ignored (no full Unicode indexing for dropped input, no U+FFFD for the
     // maximal ill-formed subparts).
     bool wellFormedInput = RE_WellFormedInputByDefault;
+    // Set by prepareRE: whether the RE had atomic groups, whose choices are restated
+    // with more repetitions and lookaheads.  Full Unicode indexing is then used
+    // where a repetition, expanded on UTF-8 code units, is counted in log2 steps there.
+    bool atomicGroups = false;
 };
 
 struct RE_Mode {
@@ -177,8 +181,10 @@ struct PreparedRE {
     // Must every match end at the end anchor $?
     bool endAnchored() const;
     // The offset of the match positions after the last matched character
-    // (see re::grepOffset).
-    unsigned grepOffset() const;
+    // (see re::grepOffset).  sourceEncoding: that of the source given to the engine
+    // (see RE_context), as for checkPreconditions: with &cc::Unicode, the RE is
+    // compiled over code points whatever its mode.
+    unsigned grepOffset(const cc::Alphabet * sourceEncoding = &cc::UTF8) const;
 };
 
 PreparedRE prepareRE(re::RE * re, const RE_ModeOptions & opts = RE_ModeOptions{});

@@ -369,6 +369,13 @@ Value * PipelineCompiler::calculateTransferableItemCounts(KernelBuilder & b,
                     }
                     max = b.CreateAdd(pos, bn.Buffer->getInternalCapacity(b));
                 }
+                // An EmptyReadOverflow input may be read a block past the end, and a zero-extended one that runs
+                // out within a stride, to the end of the stride.  Space is reserved for it, unless the buffer is
+                // the caller's (see annotateBufferGraphWithAddAttributes).
+                if (LLVM_UNLIKELY(port.EmptyOverflow > 0 && !bn.isUnowned())) {
+                    const size_t space = port.EmptyOverflow;
+                    max = b.CreateAdd(max, b.getSize(port.isZeroExtended() ? space : std::min<size_t>(space, b.getBitBlockWidth())));
+                }
                 inputBufferCapacity[port.Port.Number] = max;
             }
         }
@@ -397,7 +404,7 @@ Value * PipelineCompiler::calculateTransferableItemCounts(KernelBuilder & b,
 
         Vec<Value *> truncatedInputVirtualBaseAddress(inputVirtualBaseAddress);
         Vec<Value *> truncatedInputBufferCapacity(inputBufferCapacity);
-        zeroInputAfterFinalItemCount(b, accessibleItems, truncatedInputBufferCapacity, truncatedInputVirtualBaseAddress);
+        zeroInputAfterFinalItemCount(b, accessibleItems, truncatedInputBufferCapacity, truncatedInputVirtualBaseAddress, true);
         phiOutItemCounts(accessibleItems, truncatedInputBufferCapacity, truncatedInputVirtualBaseAddress, writableItems,
                          fixedItemFactor, completed, sz_ZERO, partialPartitionStride, i1_False, true);
         b.CreateBr(mKernelCheckOutputSpace);
@@ -483,6 +490,10 @@ Value * PipelineCompiler::calculateTransferableItemCounts(KernelBuilder & b,
     for (const auto e : make_iterator_range(out_edges(mKernelId, mBufferGraph))) {
         const BufferPort & br = mBufferGraph[e];
         writableItems[br.Port.Number] = calculateNumOfLinearItems(b, br, nonFinalNumOfLinearStrides, "calculateNonFinal");
+    }
+
+    if (LLVM_UNLIKELY(mHasZeroExtendedInput != nullptr)) {
+        zeroInputAfterFinalItemCount(b, accessibleItems, inputBufferCapacity, inputVirtualBaseAddress, false);
     }
 
     phiOutItemCounts(accessibleItems, inputBufferCapacity, inputVirtualBaseAddress, writableItems,
@@ -689,7 +700,7 @@ Value * PipelineCompiler::calculateTransferableItemCounts(KernelBuilder & b,
         Constant * const completed = getTerminationSignal(b, TerminationSignal::Completed);
 
         Vec<Value *> truncatedInputBufferCapacity(zeroExtendedInputBufferCapacity);
-        zeroInputAfterFinalItemCount(b, accessibleItems, truncatedInputBufferCapacity, truncatedInputVirtualBaseAddress);
+        zeroInputAfterFinalItemCount(b, accessibleItems, truncatedInputBufferCapacity, truncatedInputVirtualBaseAddress, true);
         phiOutItemCounts(accessibleItems, truncatedInputBufferCapacity, truncatedInputVirtualBaseAddress, writableItems,
                          fixedItemFactor, completed, sz_ZERO, partialPartitionStride, i1_False, true);
         b.CreateBr(mKernelCheckOutputSpace);
@@ -1049,7 +1060,7 @@ Value * PipelineCompiler::calculateTransferableItemCounts(KernelBuilder & b,
         Constant * const completed = getTerminationSignal(b, TerminationSignal::Completed);
 
         Vec<Value *> truncatedInputBufferCapacity(zeroExtendedInputBufferCapacity);
-        zeroInputAfterFinalItemCount(b, accessibleItems, truncatedInputBufferCapacity, truncatedInputVirtualBaseAddress);
+        zeroInputAfterFinalItemCount(b, accessibleItems, truncatedInputBufferCapacity, truncatedInputVirtualBaseAddress, true);
         phiOutItemCounts(accessibleItems, truncatedInputBufferCapacity, truncatedInputVirtualBaseAddress, writableItems,
                          fixedItemFactor, completed, sz_ZERO, partialPartitionStride, i1_False, true);
         b.CreateBr(mKernelCheckOutputSpace);

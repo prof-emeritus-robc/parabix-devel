@@ -401,7 +401,8 @@ public:
 
     // A class with strings outside a bracket expression (\p{RGI_Emoji}).
     RE * transformAlt(Alt * a) override {
-        if (mGraphemeMode && holdsSetStrings(a)) {
+        //  (The alternatives of an atomic group are not a set: they have an order.)
+        if (mGraphemeMode && !a->isOrdered() && holdsSetStrings(a)) {
             if (RE * c = classOfClusters(a)) return c;
         }
         return RE_Transformer::transformAlt(a);

@@ -297,6 +297,8 @@ struct MultipleCaptureMultipleReplacementSet {
     bool moved = false;
     unsigned moveFirst = 0;
     unsigned moveCapture = 0;
+    //  The most positions that the region may have (UINT_MAX: no bound).
+    unsigned moveLength = 0;
     //  The result as written (of the first rule): the captures referred to,
     //  in order (0-based), and the texts around the references (k + 1),
     //  before the planning of a reversed or moved set (for the search and

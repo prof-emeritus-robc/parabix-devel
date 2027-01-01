@@ -85,7 +85,9 @@ FOCUS_CASES = [
     ('nfc', ['-reintegrate=bit']),
 ]
 
-# (The flush is off by default for nfd.)
+# (The flush is off by default for nfd.  Its case is the only one of a flush with the
+# placement from the source, and its masks cross phase boundaries.)
+NFD_FLUSH = ['-focus-flush-MiB=1', '-focus-layers=placement,transform'] + FOCUS_COMMON
 FLUSH_CASES = [
     ('nfc', ['--thread-num=1']),
     ('nfc', ['--thread-num=4']),
@@ -95,7 +97,7 @@ FLUSH_CASES = [
     ('nfc', ['-focus-flush-MiB=2', '-focus-filter=bit', '-reintegrate=bit']),
     ('nfc', ['-focus-filter=byte', '-reintegrate=byte-replace', '-unmodified-filter=byte']),
     ('nfc', ['-reintegrate=byte-spread', '-fill-run-gaps=3', '-focus-layers=filter,transform']),
-    ('nfd', ['-focus-flush-MiB=1'] + FOCUS_COMMON),
+    ('nfd', NFD_FLUSH),
     ('xlit', ['Any-NFC', '--thread-num=4']),
     ('xlit', ['Any-NFC'] + FOCUS_COMMON),
 ]
@@ -240,7 +242,8 @@ def main():
             case = testcase.case_id('normalization', [tool] + flags, label.replace(',', '').replace(' ', '_'))
             if not testcase.selected(case):
                 continue
-            result = testcase.run(case, [os.path.join(bin_dir, tool)] + flags + [path], stdout=subprocess.PIPE)
+            pin = 'the only flush with the placement from the source' if flags is NFD_FLUSH else None
+            result = testcase.run(case, [os.path.join(bin_dir, tool)] + flags + [path], pin=pin, stdout=subprocess.PIPE)
             if result.returncode != 0 or result.stdout != expected:
                 failures.append('%s %s on %s' % (tool, ' '.join(flags) or '(default)', label))
     if failures:

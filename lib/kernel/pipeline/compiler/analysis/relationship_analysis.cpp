@@ -293,86 +293,100 @@ struct RelationshipGraphBuilder {
     }
 
     /** ------------------------------------------------------------------------------------------------------------- *
-     * @brief mapInOutStreamSets
+     * @brief getInputStreamSet
+     *
+     * The stream set at the given input port of a kernel, in the graph. (The binding still names the original
+     * one after combineDuplicateKernels.)
      ** ------------------------------------------------------------------------------------------------------------- */
-    void mapInOutStreamSets(KernelVertexVec & kernelList) {
+    unsigned getInputStreamSet(const unsigned kernel, const unsigned port) const {
+        for (const auto e : make_iterator_range(in_edges(kernel, G))) {
+            const auto binding = source(e, G);
+            if (G[binding].Type == RelationshipNode::IsBinding && G[e].Number == port) {
+                return getBoundStreamSet(binding);
+            }
+        }
+        llvm_unreachable("kernel has no such input port");
+    }
 
-        assert (!codegen::DebugOptionIsSet(codegen::DisableInOutAttributes));
-        assert (kernelList.size() == mKernels.size());
+    unsigned getBoundStreamSet(const unsigned inputBinding) const {
+        for (const auto e : make_iterator_range(in_edges(inputBinding, G))) {
+            if (G[e].Reason != ReasonType::Reference) {
+                return source(e, G);
+            }
+        }
+        llvm_unreachable("input binding has no stream set");
+    }
 
-        const auto n = kernelList.size();
+    /** ------------------------------------------------------------------------------------------------------------- *
+     * @brief getReplacedInputs
+     *
+     * The inputs that an output of a kernel replaces in place (its InOut attributes).
+     ** ------------------------------------------------------------------------------------------------------------- */
+    struct ReplacedInput {
+        unsigned Kernel;
+        unsigned Port;
+    };
 
-        flat_map<Relationship *, size_t> InOutRemap;
-
-        for (unsigned i = 0; i < n; ++i) {
-            const Kernel * const kernel = mKernels[i].Object;
-
-            const auto vertex = kernelList[i];
-
-            const auto & outputs = kernel->getOutputStreamSetBindings();
-
-            for (unsigned i = 0; i < outputs.size(); ++i) {
-                const Binding & output = outputs[i];
-
+    std::vector<ReplacedInput> getReplacedInputs(const KernelVertexVec & kernelList) const {
+        std::vector<ReplacedInput> replaced;
+        if (LLVM_UNLIKELY(codegen::DebugOptionIsSet(codegen::DisableInOutAttributes))) {
+            return replaced;
+        }
+        for (const auto v : kernelList) {
+            if (G[v].Type != RelationshipNode::IsKernel) continue;
+            const Kernel * const kernel = G[v].Kernel;
+            const auto & inputs = kernel->getInputStreamSetBindings();
+            for (const Binding & output : kernel->getOutputStreamSetBindings()) {
                 for (const auto & attr : output.getAttributes()) {
-                    if (LLVM_UNLIKELY(attr.getKind() == AttrId::InOut)) {
-                        // If we discover an output has an InOut attribute, determine the matching input
-                        // port and record the producing kernel of the original streamset. Later, we'll
-                        // annotate the graph to ensure (and enforce) an ordering that does not allow the
-                        // original streamset from being used after it has been modified by this kernel.
-
-                        const auto & inputs = kernel->getInputStreamSetBindings();
-
-                        bool notFound = true;
-                        for (unsigned j = 0; j < inputs.size(); ++j) {
-                            const Binding & input = inputs[j];
-                            if (attr.label().compare(input.getName()) == 0) {
-
-                                if (LLVM_UNLIKELY(!InOutRemap.emplace(input.getRelationship(), vertex).second)) {
-                                    SmallVector<char, 256> tmp;
-                                    raw_svector_ostream msg(tmp);
-                                    msg << kernel->getName() << "." << output.getName()
-                                        << " is an InOut value for a streamset that is already an InOut for a prior kernel.";
-                                }
-
-                                notFound = false;
-                                break;
-                            }
-                        }
-
-                        if (notFound) {
-                            SmallVector<char, 256> tmp;
-                            raw_svector_ostream msg(tmp);
-                            msg << kernel->getName() << "." << output.getName()
-                                << " is an InOut that does not refer to an input binding name.";
-                        }
+                    if (LLVM_LIKELY(attr.getKind() != AttrId::InOut)) continue;
+                    unsigned j = 0;
+                    while (j < inputs.size() && attr.label().compare(inputs[j].getName()) != 0) ++j;
+                    if (LLVM_UNLIKELY(j == inputs.size())) {
+                        SmallVector<char, 256> tmp;
+                        raw_svector_ostream msg(tmp);
+                        msg << kernel->getName() << "." << output.getName()
+                            << " is an InOut that does not refer to an input binding name.";
+                        report_fatal_error(StringRef(msg.str()));
                     }
+                    replaced.push_back(ReplacedInput{v, j});
                 }
             }
-
         }
+        return replaced;
+    }
 
+    /** ------------------------------------------------------------------------------------------------------------- *
+     * @brief mapInOutStreamSets
+     *
+     * Suppose we have a streamset S that is an input to kernels A and B and both A before B and B before A are valid
+     * topological orderings of the program. If S is an inout of B, we want to ensure that we cannot produce a B before
+     * A ordering or A would end up reading B's modified version of S instead of the original.
+     *
+     * This must be after combineDuplicateKernels, which gives S the readers of its duplicates.
+     ** ------------------------------------------------------------------------------------------------------------- */
+    void mapInOutStreamSets(const KernelVertexVec & kernelList) {
+
+        flat_map<unsigned, unsigned> InOutRemap;
+        for (const auto & r : getReplacedInputs(kernelList)) {
+            // (If two kernels replace the same streamset, and both are used, buffer analysis reports it.)
+            InOutRemap.emplace(getInputStreamSet(r.Kernel, r.Port), r.Kernel);
+        }
         if (LLVM_LIKELY(InOutRemap.empty())) return;
 
-        // Suppose we have a streamset S that is an input to kernels A and B and both A before B and B before A are valid topological orderings
-        // of the program. If S is an inout of B, we want to ensure that we cannot produce a B before A ordering or A would end up reading B's
-        // modified version of S instead of the original.
-
-        for (unsigned i = 0; i < n; ++i) {
-            const Kernel * const kernel = mKernels[i].Object;
-
-            const auto vertex = kernelList[i];
-
-            const auto & inputs = kernel->getInputStreamSetBindings();
-            for (unsigned j = 0; j < inputs.size(); ++j) {
-                const Binding & input = inputs[j];
-                const auto f = InOutRemap.find(input.getRelationship());
-                if (LLVM_UNLIKELY(f != InOutRemap.end())) {
-                    const auto remapKernel = f->second;
-                    if (remapKernel != vertex) {
-                        add_edge(vertex, remapKernel, RelationshipType{ReasonType::OrderingConstraint}, G);
-                    }
+        SmallVector<unsigned, 8> replacedBy;
+        for (const auto v : kernelList) {
+            if (G[v].Type != RelationshipNode::IsKernel) continue;
+            replacedBy.clear();
+            for (const auto e : make_iterator_range(in_edges(v, G))) {
+                const auto binding = source(e, G);
+                if (G[binding].Type != RelationshipNode::IsBinding) continue;
+                const auto f = InOutRemap.find(getBoundStreamSet(binding));
+                if (LLVM_UNLIKELY(f != InOutRemap.end() && f->second != v)) {
+                    replacedBy.push_back(f->second);
                 }
+            }
+            for (const auto r : replacedBy) {
+                add_edge(v, r, RelationshipType{ReasonType::OrderingConstraint}, G);
             }
         }
     }
@@ -620,40 +634,259 @@ struct RelationshipGraphBuilder {
     }
 
     /** ------------------------------------------------------------------------------------------------------------- *
-     * @brief combineDuplicateKernels
+     * @brief KernelId
+     *
+     * Two kernels with the same id compute the same outputs.
      ** ------------------------------------------------------------------------------------------------------------- */
-    void combineDuplicateKernels(KernelVertexVec & kernelList) {
+    using StreamSetVector = std::vector<std::pair<unsigned, StreamSetPort>>;
+    using ScalarVector = std::vector<unsigned>;
 
-        using StreamSetVector = std::vector<std::pair<unsigned, StreamSetPort>>;
-        using ScalarVector = std::vector<unsigned>;
+    struct KernelId {
+        std::string Id;
+        StreamSetVector Streams;
+        ScalarVector Scalars;
 
-        struct KernelId {
-            const std::string Id;
-            const StreamSetVector Streams;
-            const ScalarVector Scalars;
+        KernelId(const std::string & id, const StreamSetVector & streams, const ScalarVector & scalars)
+        : Id(id), Streams(streams), Scalars(scalars) {
 
-            KernelId(const std::string & id, const StreamSetVector & streams, const ScalarVector & scalars)
-            : Id(id), Streams(streams), Scalars(scalars) {
-
+        }
+        bool operator<(const KernelId & other) const {
+            const auto diff = Id.compare(other.Id);
+            if (LLVM_LIKELY(diff != 0)) {
+                return diff < 0;
+            } else {
+                if (Scalars != other.Scalars) {
+                    return Scalars < other.Scalars;
+                }
+                return Streams < other.Streams;
             }
-            bool operator<(const KernelId & other) const {
-                const auto diff = Id.compare(other.Id);
-                if (LLVM_LIKELY(diff != 0)) {
-                    return diff < 0;
-                } else {
-                    if (Scalars != other.Scalars) {
-                        return Scalars < other.Scalars;
+        }
+    };
+
+    /** ------------------------------------------------------------------------------------------------------------- *
+     * @brief CombinedNodes
+     *
+     * Nodes of the graph that are, or would be, combined: each duplicate with the node that stands for it.
+     ** ------------------------------------------------------------------------------------------------------------- */
+    struct CombinedNodes {
+        unsigned operator[](const unsigned v) const {
+            const auto f = Original.find(v);
+            return f == Original.end() ? v : f->second;
+        }
+        bool combine(const unsigned duplicate, const unsigned original) {
+            const auto a = (*this)[duplicate];
+            const auto b = (*this)[original];
+            if (a == b) return false;
+            for (auto & o : Original) {
+                if (o.second == a) o.second = b;
+            }
+            Original.emplace(a, b);
+            return true;
+        }
+        bool standsForOthers(const unsigned v) const {
+            return llvm::any_of(Original, [v](const auto & o) { return o.second == v; });
+        }
+        flat_map<unsigned, unsigned> Original;
+    };
+
+    /** ------------------------------------------------------------------------------------------------------------- *
+     * @brief mayBeCombined
+     ** ------------------------------------------------------------------------------------------------------------- */
+    bool mayBeCombined(const unsigned v) const {
+        const RelationshipNode & rn = G[v];
+        assert (rn.Type == RelationshipNode::IsKernel);
+        // We cannot reason about a family of kernels nor safely combine two
+        // side-effecting kernels.
+        return (rn.Flags & RelationshipNodeFlag::IndirectFamily) == 0
+            && !rn.Kernel->hasAttribute(AttrId::SideEffecting)
+            && (rn.Kernel->getKernelFlags() & Kernel::KernelFlags::RequiresIllustratorObject) == 0;
+    }
+
+    /** ------------------------------------------------------------------------------------------------------------- *
+     * @brief getKernelId
+     ** ------------------------------------------------------------------------------------------------------------- */
+    KernelId getKernelId(const unsigned v, const CombinedNodes & combined) const {
+        const auto n = in_degree(v, G);
+        StreamSetVector inputs(n);
+        ScalarVector scalars(n);
+        unsigned numOfStreams = 0;
+        for (const auto e : make_iterator_range(in_edges(v, G))) {
+            const RelationshipType & port = G[e];
+            const auto input = source(e, G);
+            const RelationshipNode & node = G[input];
+            if (node.Type == RelationshipNode::IsBinding) {
+                unsigned relationship = 0;
+                StreamSetPort ref{};
+                for (const auto f : make_iterator_range(in_edges(input, G))) {
+                    const RelationshipType & rt = G[f];
+                    if (rt.Reason == ReasonType::Reference) {
+                        ref = rt;
+                        assert (G[source(f, G)].Type == RelationshipNode::IsBinding);
+                    } else {
+                        relationship = source(f, G);
+                        assert (G[relationship].Type == RelationshipNode::IsStreamSet);
                     }
-                    return Streams < other.Streams;
+                }
+                inputs[port.Number] = std::make_pair(combined[relationship], ref);
+                ++numOfStreams;
+            } else if (node.Type == RelationshipNode::IsScalar) {
+                scalars[port.Number] = combined[input];
+            }
+        }
+        inputs.resize(numOfStreams);
+        scalars.resize(n - numOfStreams);
+        return KernelId(G[v].Kernel->getName(), inputs, scalars);
+    }
+
+    /** ------------------------------------------------------------------------------------------------------------- *
+     * @brief canCombineInPlace
+     *
+     * Whether a kernel can be combined with an identical one although a kernel replaces an output of either in
+     * place. Every reader of the combined streamset must run before the kernel that replaces it. That cannot be if
+     *
+     *  - two kernels would replace it, unless they then are identical too (and will be combined);
+     *  - the kernel that replaces it would also read it through another port;
+     *  - it would be an output of the pipeline, or be read in a later phase than it is replaced in;
+     *  - a reader depends on what replaces it, be it directly or by the order that other InOut attributes need.
+     *
+     * Both are then computed. Before combining, the order is one that the program permits. Combining kernels whose
+     * outputs are not replaced cannot change this: they have the same inputs, so must precede the same kernels.
+     ** ------------------------------------------------------------------------------------------------------------- */
+    bool canCombineInPlace(const unsigned duplicate, const unsigned original, const std::vector<ReplacedInput> & replaced,
+                           const unsigned p_out, const flat_map<size_t, size_t> & phaseId) const {
+
+        if (LLVM_LIKELY(replaced.empty())) return true;
+
+        CombinedNodes combined;
+        flat_map<unsigned, unsigned> replacedBy; // streamset -> kernel
+
+        auto combineOutputs = [&](const unsigned i, const unsigned j) {
+            combined.combine(i, j);
+            for (const auto e : make_iterator_range(out_edges(i, G))) {
+                for (const auto f : make_iterator_range(out_edges(j, G))) {
+                    const auto a = target(e, G);
+                    const auto b = target(f, G);
+                    if (G[e].Number == G[f].Number && G[a].Type == G[b].Type) {
+                        if (G[a].Type == RelationshipNode::IsBinding) {
+                            combined.combine(child(a, G), child(b, G));
+                        } else if (G[a].Type == RelationshipNode::IsScalar) {
+                            combined.combine(a, b);
+                        }
+                    }
                 }
             }
         };
 
+        combineOutputs(duplicate, original);
+
+        // Find the kernels that replace each streamset, and combine those that become identical.
+        for (bool unmodified = false; !unmodified; ) {
+            unmodified = true;
+            replacedBy.clear();
+            for (const auto & r : replaced) {
+                if (G[r.Kernel].Type != RelationshipNode::IsKernel) continue;
+                const auto streamSet = combined[getInputStreamSet(r.Kernel, r.Port)];
+                const auto f = replacedBy.emplace(streamSet, r.Kernel);
+                const auto other = f.first->second;
+                if (f.second || combined[other] == combined[r.Kernel]) continue;
+                if (!combined.standsForOthers(streamSet)) continue; // not due to this
+                if (!mayBeCombined(r.Kernel) || !mayBeCombined(other)) return false;
+                const auto A = getKernelId(r.Kernel, combined);
+                const auto B = getKernelId(other, combined);
+                if (A < B || B < A) return false;
+                combineOutputs(r.Kernel, other);
+                unmodified = false;
+                break;
+            }
+        }
+
+        auto phaseOf = [&](const unsigned kernel) -> size_t {
+            const auto f = phaseId.find(kernel);
+            return f == phaseId.end() ? 0 : f->second;
+        };
+
+        // The nodes that each (combined) node stands for.
+        flat_map<unsigned, SmallVector<unsigned, 2>> members;
+        for (const auto & o : combined.Original) {
+            members[o.second].push_back(o.first);
+        }
+
+        auto forEachMember = [&](const unsigned v, const std::function<void(unsigned)> & f) {
+            f(v);
+            const auto m = members.find(v);
+            if (m != members.end()) {
+                for (const auto u : m->second) f(u);
+            }
+        };
+
+        for (const auto & r : replacedBy) {
+            const auto streamSet = r.first;
+            if (LLVM_LIKELY(!combined.standsForOthers(streamSet))) continue;
+            const auto replacer = combined[r.second];
+
+            bool valid = true;
+            forEachMember(streamSet, [&](const unsigned s) {
+                for (const auto e : make_iterator_range(out_edges(s, G))) {
+                    const auto reader = child(target(e, G), G);
+                    valid &= reader != p_out && phaseOf(reader) <= phaseOf(r.second);
+                }
+            });
+            forEachMember(replacer, [&](const unsigned k) {
+                unsigned ports = 0;
+                for (const auto e : make_iterator_range(in_edges(k, G))) {
+                    const auto binding = source(e, G);
+                    ports += G[binding].Type == RelationshipNode::IsBinding && combined[getBoundStreamSet(binding)] == streamSet;
+                }
+                valid &= ports == 1;
+            });
+            if (!valid) return false;
+
+            // Does anything need to run both after and before the replacement?
+            flat_set<unsigned> visited;
+            std::vector<unsigned> pending{replacer};
+            auto visit = [&](const unsigned v) {
+                const auto c = combined[v];
+                if (c == replacer) {
+                    valid = false;
+                } else if (visited.insert(c).second) {
+                    pending.push_back(c);
+                }
+            };
+            while (valid && !pending.empty()) {
+                const auto v = pending.back();
+                pending.pop_back();
+                forEachMember(v, [&](const unsigned u) {
+                    for (const auto e : make_iterator_range(out_edges(u, G))) {
+                        visit(target(e, G));
+                    }
+                    if (G[u].Type == RelationshipNode::IsKernel) {
+                        for (const auto e : make_iterator_range(in_edges(u, G))) {
+                            const auto binding = source(e, G);
+                            if (G[binding].Type != RelationshipNode::IsBinding) continue;
+                            const auto f = replacedBy.find(combined[getBoundStreamSet(binding)]);
+                            if (f != replacedBy.end() && combined[f->second] != v) {
+                                visit(f->second);
+                            }
+                        }
+                    }
+                });
+            }
+            if (!valid) return false;
+        }
+        return true;
+    }
+
+    /** ------------------------------------------------------------------------------------------------------------- *
+     * @brief combineDuplicateKernels
+     ** ------------------------------------------------------------------------------------------------------------- */
+    void combineDuplicateKernels(const KernelVertexVec & kernelList, const unsigned p_out, const flat_map<size_t, size_t> & phaseId) {
+
         std::map<KernelId, unsigned> Ids;
 
         ScalarVector scalars;
-        StreamSetVector inputs;
         ScalarVector outputs;
+
+        const auto replaced = getReplacedInputs(kernelList);
 
         for (;;) {
             bool unmodified = true;
@@ -664,55 +897,18 @@ struct RelationshipGraphBuilder {
                 RelationshipNode & bn = G[i];
                 if (bn.Type == RelationshipNode::IsKernel) {
                     const Kernel * const kernel = bn.Kernel;
-                    // We cannot reason about a family of kernels nor safely combine two
-                    // side-effecting kernels.
-                    if ((bn.Flags & RelationshipNodeFlag::IndirectFamily) || kernel->hasAttribute(AttrId::SideEffecting)) {
+                    if (!mayBeCombined(i)) {
                         continue;
                     }
 
-                    if (LLVM_UNLIKELY(kernel->getKernelFlags() & Kernel::KernelFlags::RequiresIllustratorObject)) {
-                        continue;
-                    }
-
-                    const auto n = in_degree(i, G);
-                    inputs.resize(n);
-                    scalars.resize(n);
-                    unsigned numOfStreams = 0;
-
-                    for (const auto e : make_iterator_range(in_edges(i, G))) {
-                        const RelationshipType & port = G[e];
-                        const auto input = source(e, G);
-                        const RelationshipNode & node = G[input];
-                        if (node.Type == RelationshipNode::IsBinding) {
-                            unsigned relationship = 0;
-                            StreamSetPort ref{};
-                            for (const auto e : make_iterator_range(in_edges(input, G))) {
-                                RelationshipType & rt = G[e];
-                                if (rt.Reason == ReasonType::Reference) {
-                                    ref = rt;
-                                    assert (G[source(e, G)].Type == RelationshipNode::IsBinding);
-                                } else {
-                                    relationship = source(e, G);
-                                    assert (G[relationship].Type == RelationshipNode::IsStreamSet);
-                                }
-                            }
-                            inputs[port.Number] = std::make_pair(relationship, ref);
-                            ++numOfStreams;
-                        } else if (node.Type == RelationshipNode::IsScalar) {
-                            scalars[port.Number] = input;
-                        }
-                    }
-
-                    inputs.resize(numOfStreams);
-                    scalars.resize(n - numOfStreams);
-
-                    KernelId id(kernel->getName(), inputs, scalars);
-
-                    const auto f = Ids.emplace(std::move(id), i);
+                    const auto f = Ids.emplace(getKernelId(i, CombinedNodes{}), i);
                     if (LLVM_UNLIKELY(!f.second)) {
                         // We already have an identical kernel; replace kernel i with kernel j
                         bool error = false;
                         const auto j = f.first->second;
+                        if (LLVM_UNLIKELY(!canCombineInPlace(i, j, replaced, p_out, phaseId))) {
+                            continue;
+                        }
                         const auto m = out_degree(j, G);
                         if (LLVM_UNLIKELY(out_degree(i, G) != m)) {
                             error = true;
@@ -1106,9 +1302,6 @@ struct RelationshipGraphBuilder {
     }
 
     B.associateRepeatingStreamSets(p_in);
-    if (LLVM_LIKELY(!codegen::DebugOptionIsSet(codegen::DisableInOutAttributes))) {
-        B.mapInOutStreamSets(vertex);
-    }
 
     #ifndef NDEBUG
     for (auto v : make_iterator_range(vertices(B.G))) {
@@ -1122,7 +1315,8 @@ struct RelationshipGraphBuilder {
     #endif
 
     // Pipeline optimizations
-    B.combineDuplicateKernels(vertex);
+    B.combineDuplicateKernels(vertex, p_out, KernelPhaseId);
+    B.mapInOutStreamSets(vertex);
     B.removeUnusedKernels(p_in, p_out);
 }
 

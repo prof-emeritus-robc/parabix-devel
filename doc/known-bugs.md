@@ -8,21 +8,6 @@ go in the open-work sections of the design documents.
 An entry is removed when its bug is fixed; the fixing commit says so.
 `build23` in the confirmations is a build with LLVM 23.
 
-## Pipeline framework
-
-- **A stream set replaced in place can be read after it was replaced, if its
-  kernel is a duplicate.** `mapInOutStreamSets` orders the readers of the
-  input of an `InOut` output before the kernel that replaces it, but runs
-  before `combineDuplicateKernels`. Where that input is made by two identical
-  kernels, the readers of the other copy are not ordered, and get the
-  replaced data. Any `InOut` kernel can be affected; no wrong output of a tool
-  is known. Reproduction: in the operation `items` of
-  `tests/filter_spread_merge.cpp`, take the first streams of the `InPlace`
-  base unrotated (`rotated.push_back(i)`), so that with `-n=1` it is selected
-  as the mask is. Nearly half of the output bytes for random input are then
-  wrong, also with one thread, and none with `-DisableInOutAttributes`.
-  *Last confirmed:* 2026-12-27, LLVM 18, x86-64.
-
 ## Pablo
 
 - **`While` loops cannot recompute their state** (issue

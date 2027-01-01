@@ -184,6 +184,10 @@ In the order of the fixes.  `⏎` is a line feed and `x{9}` nine copies of x.
 | — | | `parser_threads` Pablo parser: one compile thread at a time | `tests/minimal_kernels`, case parser_threads — a race: 26 of 30 runs failed |
 | — | | `lexer_end` Pablo lexer: a name at the end of a source with no line feed | `tests/minimal_kernels`, case lexer_end |
 | — | | `call_constant` Pipeline: a constant that no kernel uses, given to a call | `tests/minimal_kernels`, case call_constant |
+| — | | `inout_duplicates` Pipeline: a stream set replaced in place whose kernel is a duplicate, with the readers of both | `tests/minimal_kernels`, case inout_duplicates_read |
+| — | | `inout_duplicates` Pipeline: such a duplicate is not combined, if its reader needs the replacement | `tests/minimal_kernels`, case inout_duplicates_cycle |
+| — | | `inout_duplicates` Pipeline: both duplicates replaced in place, by different and by identical kernels | `tests/minimal_kernels`, case inout_duplicates_both |
+| — | | `inout_duplicates` Pipeline: the duplicate is read by the kernel that replaces the other, or in a later phase | `tests/minimal_kernels`, case inout_duplicates_late |
 | normalization_test.py | older; cases added since | `byte_replace_no_inout` ByteReplaceByMask: copy the blocks with nothing to replace where the output has its own buffer | `` nfd --reintegrate=byte-replace -DisableInOutAttributes t ``; text: `` a{600}é `` |
 | hexlines_test.py | 2026-10-19 `bb9602a54` | `asserts_empty_overflow` Pipeline: the space reserved after a buffer is within the limit of `--asserts=streams` | `` hexlines --asserts=streams -BlockSize=128 -thread-num=1 t ``; text: `` a{16384} `` |
 | xlit_insertion_fold_test.py | older; cases added since | `unicode_source_offset` RE modes: the offset of match marks where the source is of code points | `` xlit --lines --rules-file=f0 f1 ``; text: `` :: [[:Greek:]] ;⏎p { } σ → x ;⏎π → p ;⏎ `` and `` pσ⏎σ⏎ `` |

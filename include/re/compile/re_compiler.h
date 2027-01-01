@@ -130,15 +130,24 @@ class RE_Compiler {
     // Fill marks the positions within occurrences of the strings, Starts the
     // first positions of occurrences and Ends their last positions.  N* is
     // then matched from marker positions M (at the next character) as
-    // M | (MatchStar(M & Starts, Fill) & Advance(Ends, 1)).
+    // M | N+, for N+ = MatchStar(Advance(M & Starts, 1), Fill) & Advance(Ends, 1).
+    //
+    // For a single string, of the given length, whose occurrences may overlap
+    // (see re::isPrimitiveString), only the Ends are given: a run of iterations
+    // then continues at the ends that are the length of the string after
+    // another, and stops at any other.  (firstCharacter: the length in code
+    // units of the first character of the string.)
     //
     struct StringClassStreams {
         pablo::PabloAST * fill;
         pablo::PabloAST * starts;
         pablo::PabloAST * ends;
+        unsigned length = 0;
+        unsigned firstCharacter = 1;
     };
 
     void addStringClassRep(std::string name, pablo::PabloAST * fill, pablo::PabloAST * starts, pablo::PabloAST * ends);
+    void addStringRep(std::string name, pablo::PabloAST * ends, unsigned length, unsigned firstCharacter);
 
     RE_Compiler(pablo::PabloBlock * scope,
                 pablo::PabloAST * regionStartStream,

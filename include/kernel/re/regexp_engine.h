@@ -31,7 +31,9 @@ using Alphabets = std::vector<std::pair<const cc::Alphabet *, kernel::StreamSet 
 
 // A StringClassRep external is the repeated string class of an unbounded
 // repetition (see re::StringClassRepNamer); its stream set holds the Fill,
-// Starts and Ends streams of the string class (see StringClassKernel).
+// Starts and Ends streams of the string class (see StringClassSpans), or only
+// the Ends of a single string whose occurrences may overlap: then lgthRange is
+// its length, and offset the length of its first character, in code units.
 enum ExternalStreamKind {ZeroWidth, FixedLength, StartIndexed, EndIndexed, StringClassRep};
 
 struct ExternalStream {
@@ -577,41 +579,74 @@ private:
 //
 // A string class: an alternation of strings, each a sequence of character
 // classes over the alphabet of the basis (e.g. 21-bit Unicode, or 8-bit UTF-8
-// code units after toUTF8).  With L the length of the longest string, the
-// basis is read with a lookahead of L - 1: each character of a string is
-// tested on the basis looked ahead by its offset, giving the start positions
-// of the occurrences of the string.  Fill marks every position within an
-// occurrence (each start, shifted forward up to the length of its string
-// less one); Starts marks the start positions and Ends the final positions.
-// The output stream set holds Fill, Starts and Ends, in that order.
+// code units after toUTF8).
 //
-class StringClassKernel : public pablo::PabloKernel {
+// StringClassEnds marks the final positions of the occurrences of the strings,
+// matched forward from their first characters, so that each character class is
+// computed once.  Its output has a stream for each group of strings of the same
+// length and guards, in the order of their first strings, and then one for each
+// of the guards (see StringClassShape).
+//
+// With the region follows (the position after each match region), occurrences
+// that include a region follow are excluded.  With guards (see
+// re::parseGuardedStringClass), an occurrence of strings[i] counts only where
+// none of guards[i] follows it (within the region).  With a text mask (see
+// RE_context::textMask), the occurrences (and those of the guards) are those at
+// positions of the mask only.
+//
+using StringGuards = std::vector<std::vector<std::vector<re::CC *>>>;
+
+struct StringClassShape {
+    StringClassShape(const std::vector<std::vector<re::CC *>> & strings, const StringGuards & guards);
+    struct Group {
+        unsigned length;                // of the strings of the group
+        std::vector<unsigned> guards;   // that must not follow them: of guards
+    };
+    std::vector<Group> groups;
+    std::vector<unsigned> groupOf;                  // of each string
+    std::vector<std::vector<re::CC *>> guards;      // the distinct guards
+    unsigned streams() const {return static_cast<unsigned>(groups.size() + guards.size());}
+    unsigned lookahead() const;     // of the ends, to the starts and the guards
+    std::string name() const;       // of the lengths and guards only
+};
+
+class StringClassEnds : public pablo::PabloKernel {
 public:
-    // With the region follows (the position after each match region),
-    // occurrences that include a region follow are excluded.
-    // With guards (see re::parseGuardedStringClass), an occurrence of
-    // strings[i] counts only where none of guards[i] follows it (within the
-    // region).  With a text mask (see RE_context::textMask), the occurrences
-    // (and those of the guards) are those at positions of the mask only.
-    StringClassKernel(LLVMTypeSystemInterface & ts, std::vector<std::vector<re::CC *>> strings,
-                      kernel::StreamSet * basis, kernel::StreamSet * fillStartsEnds,
-                      kernel::StreamSet * follows = nullptr,
-                      std::vector<std::vector<std::vector<re::CC *>>> guards = {},
-                      kernel::StreamSet * textMask = nullptr);
+    StringClassEnds(LLVMTypeSystemInterface & ts, std::vector<std::vector<re::CC *>> strings,
+                    kernel::StreamSet * basis, kernel::StreamSet * ends,
+                    kernel::StreamSet * follows = nullptr, StringGuards guards = {},
+                    kernel::StreamSet * textMask = nullptr);
     bool hasSignature() const override { return true; }
     llvm::StringRef getSignature() const override { return mSignature; }
 protected:
     void generatePabloMethod() override;
 private:
     const std::vector<std::vector<re::CC *>> mStrings;
-    const std::vector<std::vector<std::vector<re::CC *>>> mGuards;
+    const StringGuards mGuards;
     const bool mHasFollows;
     const bool mHasTextMask;
     const std::string mSignature;
 };
 
 //
-// The fill, starts and ends (see StringClassKernel) of the string class of
+// The fill, starts and ends of a string class, in that order, from the output of
+// StringClassEnds: Starts marks the first positions of the occurrences, the ends
+// looked ahead by the length of the strings less one; Fill every position within
+// an occurrence, the span from its start to its end.  The occurrences of strings
+// of one length must not overlap (see re::isRepeatableStringClass).
+//
+class StringClassSpans : public pablo::PabloKernel {
+public:
+    StringClassSpans(LLVMTypeSystemInterface & ts, StringClassShape shape, kernel::StreamSet * ends,
+                     kernel::StreamSet * fillStartsEnds);
+protected:
+    void generatePabloMethod() override;
+private:
+    const StringClassShape mShape;
+};
+
+//
+// The fill, starts and ends (see StringClassSpans) of the string class of
 // the one-character strings of a class X, given its stream: X itself,
 // excluding the region follows.
 //

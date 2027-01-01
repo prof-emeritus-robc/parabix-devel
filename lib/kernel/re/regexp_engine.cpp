@@ -1,6 +1,8 @@
 #include <kernel/re/regexp_engine.h>
 #include <kernel/core/kernel.h>
 #include <functional>
+#include <algorithm>
+#include <set>
 #include <kernel/core/kernel_builder.h>
 #include <kernel/core/streamset.h>
 #include <kernel/io/source_kernel.h>
@@ -220,6 +222,8 @@ std::string RE_Kernel::makeSignature(RE_CompilerContext & ctxt, RE * re) {
                 if (ext.offset == 1) sigstrm << "o";
             } else if (ext.kind == ExternalStreamKind::StringClassRep) {
                 sigstrm << "+C";
+                // (The ends of a single string: see ExternalStreamKind.)
+                if (ext.lgthRange.first > 0) sigstrm << ext.lgthRange.first << "u" << ext.offset;
             } else if (ext.kind == ExternalStreamKind::StartIndexed) {
                 sigstrm << "+S";
                 sigstrm << ext.offset;
@@ -390,7 +394,11 @@ void RE_Kernel::generatePabloMethod() {
             auto ext = e.second;
             if (ext.kind == ExternalStreamKind::StringClassRep) {
                 std::vector<PabloAST *> fse = getInputStreamSet(name);
-                re_compiler.addStringClassRep(name, fse[0], fse[1], fse[2]);
+                if (ext.lgthRange.first > 0) {
+                    re_compiler.addStringRep(name, fse[0], ext.lgthRange.first, ext.offset);
+                } else {
+                    re_compiler.addStringClassRep(name, fse[0], fse[1], fse[2]);
+                }
                 continue;
             }
             PabloAST * extStrm = pb.createExtract(getInputStreamVar(name), pb.getInteger(0));
@@ -633,21 +641,6 @@ void StarLookaheadIndex::generatePabloMethod() {
     writeOutputStreamSet("index", std::vector<PabloAST *>{index});
 }
 
-using StringGuards = std::vector<std::vector<std::vector<re::CC *>>>;
-
-// The length of the longest string (with its longest guard, if any).
-static unsigned maxStringLength(const std::vector<std::vector<re::CC *>> & strings, const StringGuards & guards = {}) {
-    size_t L = 1;
-    for (size_t i = 0; i < strings.size(); ++i) {
-        size_t g = 0;
-        if (i < guards.size()) {
-            for (const auto & guard : guards[i]) g = std::max(g, guard.size());
-        }
-        L = std::max(L, strings[i].size() + g);
-    }
-    return static_cast<unsigned>(L);
-}
-
 static std::string stringClassSignature(const std::vector<std::vector<re::CC *>> & strings, StreamSet * basis,
                                         const StringGuards & guards = {}) {
     std::string sig;
@@ -667,101 +660,173 @@ static std::string stringClassSignature(const std::vector<std::vector<re::CC *>>
     return sig;
 }
 
-StringClassKernel::StringClassKernel(LLVMTypeSystemInterface & ts, std::vector<std::vector<re::CC *>> strings,
-                                     StreamSet * basis, StreamSet * fillStartsEnds, StreamSet * follows,
-                                     StringGuards guards, StreamSet * textMask)
-: PabloKernel(ts, "StringClass_" + Kernel::getStringHash(stringClassSignature(strings, basis, guards) + (follows ? "_f" : "")
-                                                         + (textMask ? "_m" : "")),
+StringClassShape::StringClassShape(const std::vector<std::vector<re::CC *>> & strings, const StringGuards & stringGuards) {
+    std::map<std::string, unsigned> guardIndex;
+    std::map<std::pair<size_t, std::vector<unsigned>>, unsigned> groupIndex;
+    for (size_t i = 0; i < strings.size(); ++i) {
+        std::vector<unsigned> g;
+        if (i < stringGuards.size()) {
+            for (const auto & guard : stringGuards[i]) {
+                std::string key;
+                for (re::CC * cc : guard) key += cc->canonicalName() + ";";
+                const auto f = guardIndex.emplace(key, static_cast<unsigned>(guards.size()));
+                if (f.second) guards.push_back(guard);
+                g.push_back(f.first->second);
+            }
+        }
+        std::sort(g.begin(), g.end());
+        g.erase(std::unique(g.begin(), g.end()), g.end());
+        const auto f = groupIndex.emplace(std::make_pair(strings[i].size(), g), static_cast<unsigned>(groups.size()));
+        if (f.second) groups.push_back(Group{static_cast<unsigned>(strings[i].size()), std::move(g)});
+        groupOf.push_back(f.first->second);
+    }
+}
+
+unsigned StringClassShape::lookahead() const {
+    size_t la = 0;
+    for (const Group & g : groups) {
+        size_t guard = 0;
+        for (unsigned k : g.guards) guard = std::max(guard, guards[k].size());
+        la = std::max(la, g.length - 1 + guard);
+    }
+    return static_cast<unsigned>(la);
+}
+
+std::string StringClassShape::name() const {
+    std::string s;
+    for (const Group & g : groups) {
+        s += "_" + std::to_string(g.length);
+        for (unsigned k : g.guards) s += "n" + std::to_string(k);
+    }
+    for (const auto & g : guards) s += "_g" + std::to_string(g.size());
+    return s;
+}
+
+static std::string stringClassEndsSignature(const std::vector<std::vector<re::CC *>> & strings, StreamSet * basis,
+                                            const StringGuards & guards, bool follows, bool textMask) {
+    return stringClassSignature(strings, basis, guards) + (follows ? "_f" : "") + (textMask ? "_m" : "")
+            + "_gap" + std::to_string(IfInsertionGap);
+}
+
+StringClassEnds::StringClassEnds(LLVMTypeSystemInterface & ts, std::vector<std::vector<re::CC *>> strings,
+                                 StreamSet * basis, StreamSet * ends, StreamSet * follows,
+                                 StringGuards guards, StreamSet * textMask)
+: PabloKernel(ts, "StringClassEnds_" + Kernel::getStringHash(stringClassEndsSignature(strings, basis, guards, follows, textMask)),
               [&] {
-                  const unsigned la = maxStringLength(strings, guards) - 1;
                   Bindings inputs;
-                  inputs.emplace_back("basis", basis, FixedRate(1), LookAhead(la));
-                  if (follows) inputs.emplace_back("follows", follows, FixedRate(1), LookAhead(la));
-                  if (textMask) inputs.emplace_back("textMask", textMask, FixedRate(1), LookAhead(la));
+                  inputs.emplace_back("basis", basis);
+                  if (follows) inputs.emplace_back("follows", follows);
+                  if (textMask) inputs.emplace_back("textMask", textMask);
                   return inputs;
               }(),
-              {Binding{"fillStartsEnds", fillStartsEnds}}),
+              {Binding{"ends", ends}}),
   mStrings(std::move(strings)),
   mGuards(std::move(guards)),
   mHasFollows(follows != nullptr),
   mHasTextMask(textMask != nullptr),
-  mSignature(stringClassSignature(mStrings, basis, mGuards) + (follows ? "_f" : "") + (textMask ? "_m" : "")) {
+  mSignature(stringClassEndsSignature(mStrings, basis, mGuards, mHasFollows, mHasTextMask)) {
 }
 
-void StringClassKernel::generatePabloMethod() {
+void StringClassEnds::generatePabloMethod() {
     PabloBuilder pb(getEntryScope());
-    const std::vector<PabloAST *> basis = getInputStreamSet("basis");
-    const unsigned L = maxStringLength(mStrings, mGuards);
-    // The basis looked ahead by each offset, and a character class compiler for each.
-    std::vector<std::unique_ptr<cc::Parabix_CC_Compiler>> compilers;
-    for (unsigned v = 0; v < L; ++v) {
-        std::vector<PabloAST *> ahead;
-        for (PabloAST * b : basis) ahead.push_back(v == 0 ? b : pb.createLookahead(b, v));
-        compilers.emplace_back(std::make_unique<cc::Parabix_CC_Compiler>(ahead));
-    }
-    // A character class at offset v (within the text mask, with one).
-    PabloAST * const textMask = mHasTextMask ? getInputStreamSet("textMask")[0] : nullptr;
-    auto charAt = [&](unsigned v, re::CC * cc) {
-        PabloAST * const c = compilers[v]->compileCC(cc, pb);
-        if (textMask == nullptr) return c;
-        return pb.createAnd(c, (v == 0) ? textMask : pb.createLookahead(textMask, v));
-    };
-    // The positions with no region follow within the next v + 1 positions.
-    std::vector<PabloAST *> followFree;
+    cc::Parabix_CC_Compiler ccc(getInputStreamSet("basis"));
+    const StringClassShape shape(mStrings, mGuards);
+    // The positions that an occurrence may cover.
+    PabloAST * matchable = mHasTextMask ? getInputStreamSet("textMask")[0] : nullptr;
     if (mHasFollows) {
-        PabloAST * const follows = getInputStreamSet("follows")[0];
-        PabloAST * any = follows;
-        followFree.push_back(pb.createNot(any));
-        for (unsigned v = 1; v < L; ++v) {
-            any = pb.createOr(any, pb.createLookahead(follows, v));
-            followFree.push_back(pb.createNot(any));
+        PabloAST * const free = pb.createNot(getInputStreamSet("follows")[0]);
+        matchable = matchable ? pb.createAnd(matchable, free) : free;
+    }
+    auto charClass = [&](re::CC * cc, PabloBuilder & b) {
+        PabloAST * const c = ccc.compileCC(cc, b);
+        return matchable ? b.createAnd(c, matchable) : c;
+    };
+    // The characters after the first IfInsertionGap of a string are matched
+    // only where a match of those is pending, as in the RE compiler; their
+    // classes are computed there, other than those of several strings.
+    const size_t gap = std::max(IfInsertionGap, 1);
+    std::vector<const std::vector<re::CC *> *> sequences;
+    for (const auto & s : mStrings) sequences.push_back(&s);
+    for (const auto & g : shape.guards) sequences.push_back(&g);
+    std::map<std::string, std::pair<re::CC *, std::set<size_t>>> users;
+    for (size_t i = 0; i < sequences.size(); ++i) {
+        for (size_t k = gap; k < sequences[i]->size(); ++k) {
+            re::CC * const cc = (*sequences[i])[k];
+            auto & u = users[cc->canonicalName()];
+            u.first = cc;
+            u.second.insert(i);
         }
     }
-    // The start positions of the strings, by length.
-    std::map<unsigned, PabloAST *> startsByLength;
-    PabloAST * allStarts = pb.createZeroes();
-    for (const auto & str : mStrings) {
-        PabloAST * start = pb.createInFile(pb.createOnes());
-        for (unsigned k = 0; k < str.size(); ++k) {
-            start = pb.createAnd(start, charAt(k, str[k]));
-        }
-        if (mHasFollows) {
-            start = pb.createAnd(start, followFree[str.size() - 1]);
-        }
-        // Not where a guard follows (within the region).
-        const size_t i = &str - mStrings.data();
-        if (i < mGuards.size()) {
-            for (const auto & guard : mGuards[i]) {
-                PabloAST * follows = pb.createInFile(pb.createOnes());
-                for (unsigned k = 0; k < guard.size(); ++k) {
-                    follows = pb.createAnd(follows, charAt(static_cast<unsigned>(str.size() + k), guard[k]));
-                }
-                if (mHasFollows) {
-                    follows = pb.createAnd(follows, followFree[str.size() + guard.size() - 1]);
-                }
-                start = pb.createAnd(start, pb.createNot(follows));
-            }
-        }
-        const unsigned M = static_cast<unsigned>(str.size());
-        auto f = startsByLength.find(M);
-        startsByLength[M] = (f == startsByLength.end()) ? start : pb.createOr(f->second, start);
-        allStarts = pb.createOr(allStarts, start);
+    for (const auto & u : users) {
+        if (u.second.second.size() > 1) charClass(u.second.first, pb);
     }
-    // Fill the M positions of each occurrence of a string of length M; the
-    // last of them is the end of the occurrence.
+    std::function<PabloAST *(const std::vector<re::CC *> &, size_t, PabloAST *, PabloBuilder &)> match =
+    [&](const std::vector<re::CC *> & str, size_t k, PabloAST * m, PabloBuilder & b) -> PabloAST * {
+        for (const size_t end = std::min(k + gap, str.size()); k < end; ++k) {
+            PabloAST * const c = charClass(str[k], b);
+            m = m ? b.createAnd(b.createAdvance(m, 1), c) : c;
+        }
+        if (k == str.size()) return m;
+        Var * const rest = b.createVar("rest", b.createZeroes());
+        auto nested = b.createScope();
+        nested.createAssign(rest, match(str, k, m, nested));
+        b.createIf(m, nested);
+        return rest;
+    };
+    std::vector<PabloAST *> ends(shape.streams(), pb.createZeroes());
+    for (size_t i = 0; i < sequences.size(); ++i) {
+        const size_t out = (i < mStrings.size()) ? shape.groupOf[i] : (shape.groups.size() + i - mStrings.size());
+        ends[out] = pb.createOr(ends[out], match(*sequences[i], 0, nullptr, pb));
+    }
+    for (PabloAST * & e : ends) e = pb.createInFile(e);
+    writeOutputStreamSet("ends", ends);
+}
+
+StringClassSpans::StringClassSpans(LLVMTypeSystemInterface & ts, StringClassShape shape, StreamSet * ends,
+                                   StreamSet * fillStartsEnds)
+: PabloKernel(ts, "StringClassSpans" + shape.name(),
+              {Binding{"ends", ends, FixedRate(1), LookAhead(shape.lookahead())}},
+              {Binding{"fillStartsEnds", fillStartsEnds}}),
+  mShape(std::move(shape)) {
+}
+
+void StringClassSpans::generatePabloMethod() {
+    PabloBuilder pb(getEntryScope());
+    const std::vector<PabloAST *> streams = getInputStreamSet("ends");
+    auto ahead = [&](unsigned stream, unsigned n) -> PabloAST * {
+        return (n == 0) ? streams[stream] : pb.createLookahead(streams[stream], n);
+    };
+    const unsigned groups = static_cast<unsigned>(mShape.groups.size());
     PabloAST * fill = pb.createZeroes();
+    PabloAST * starts = pb.createZeroes();
     PabloAST * ends = pb.createZeroes();
-    for (const auto & m : startsByLength) {
-        PabloAST * shifted = m.second;
-        PabloAST * filled = shifted;
-        for (unsigned i = 1; i < m.first; ++i) {
-            shifted = pb.createAdvance(shifted, 1);
-            filled = pb.createOr(filled, shifted);
+    for (unsigned i = 0; i < groups; ++i) {
+        const auto & g = mShape.groups[i];
+        PabloAST * s = ahead(i, g.length - 1);
+        PabloAST * e = streams[i];
+        // Not where a guard ends after the end, by its length.
+        for (unsigned k : g.guards) {
+            const unsigned n = static_cast<unsigned>(mShape.guards[k].size());
+            s = pb.createAnd(s, pb.createNot(ahead(groups + k, g.length - 1 + n)));
+            e = pb.createAnd(e, pb.createNot(ahead(groups + k, n)));
         }
-        fill = pb.createOr(fill, filled);
-        ends = pb.createOr(ends, shifted);
+        fill = pb.createOr(fill, (g.length == 1) ? e : pb.createIntrinsicCall(pablo::Intrinsic::InclusiveSpan, {s, e}));
+        starts = pb.createOr(starts, s);
+        ends = pb.createOr(ends, e);
     }
-    writeOutputStreamSet("fillStartsEnds", std::vector<PabloAST *>{fill, allStarts, ends});
+    writeOutputStreamSet("fillStartsEnds", std::vector<PabloAST *>{fill, starts, ends});
+}
+
+// The fill, starts and ends of a string class (see StringClassEnds).
+static StreamSet * stringClassFillStartsEnds(PipelineBuilder & P, std::vector<std::vector<re::CC *>> strings,
+                                             StreamSet * basis, StreamSet * follows = nullptr,
+                                             StringGuards guards = {}, StreamSet * textMask = nullptr) {
+    StringClassShape shape(strings, guards);
+    StreamSet * const ends = P.CreateStreamSet(shape.streams());
+    P.CreateKernelCall<StringClassEnds>(std::move(strings), basis, ends, follows, std::move(guards), textMask);
+    StreamSet * const fillStartsEnds = P.CreateStreamSet(3);
+    P.CreateKernelCall<StringClassSpans>(std::move(shape), ends, fillStartsEnds);
+    return fillStartsEnds;
 }
 
 StringClassStarIndex::StringClassStarIndex(LLVMTypeSystemInterface & ts, StreamSet * fillStartsEnds, StreamSet * H,
@@ -2781,7 +2846,8 @@ static LookaheadPlan planLookaheadDefinition(Name * n, const cc::Alphabet * leng
 //                several UTF-8 lengths), by CharClassesKernel (see
 //                applyModePasses);
 //   StringClass: a repetition of a string class named by StringClassRepNamer:
-//                the fill, starts and ends of the class (StringClassKernel);
+//                the fill, starts and ends of the class, or only the ends of
+//                a single string (StringClassEnds, StringClassSpans);
 //   FilteredRepetition: a repetition filtered by the occurrences of its
 //                characteristic subexpression (see filteredRepetition and
 //                planEnds);
@@ -3916,17 +3982,18 @@ StreamSet * RE_PipelineBuilder::chainMatchStarts(const std::vector<LookaheadSegm
         }
         if (!seg->strings.empty()) {
             // A string class (see StringClassStarIndex).
-            StreamSet * const fillStartsEnds = mPB.CreateStreamSet(3);
+            StreamSet * fillStartsEnds = nullptr;
             if ((seg->strings.size() == 1) && (seg->strings[0].size() == 1) && seg->guards.empty()) {
                 // A class X (of one-character strings): fill, starts and ends
                 // are all X, which may already be an external.
                 StreamSet * const X = classStream(seg->re, seg->cc);
+                fillStartsEnds = mPB.CreateStreamSet(3);
                 mPB.CreateKernelCall<CharClassFillStartsEnds>(X, mCtxt.mMatchFollows, fillStartsEnds);
             } else {
                 StringGuards guards;
                 for (const auto & g : seg->guards) guards.push_back(codeUnitStrings(g));
-                mPB.CreateKernelCall<StringClassKernel>(codeUnitStrings(seg->strings), codeUnitBasis(), fillStartsEnds,
-                                                        mCtxt.mMatchFollows, std::move(guards), mCtxt.mTextMask);
+                fillStartsEnds = stringClassFillStartsEnds(mPB, codeUnitStrings(seg->strings), codeUnitBasis(),
+                                                           mCtxt.mMatchFollows, std::move(guards), mCtxt.mTextMask);
             }
             StreamSet * const index = mPB.CreateStreamSet(1);
             StreamSet * const good = mPB.CreateStreamSet(1);
@@ -5081,9 +5148,8 @@ StreamSet * RE_PipelineBuilder::chainFormStarts(const ChainForm & form, std::vec
         if (f->kind == 's') {
             strm = classStream(f->re, f->cc);
         } else {
-            strm = mPB.CreateStreamSet(3);
-            mPB.CreateKernelCall<StringClassKernel>(codeUnitStrings(f->strings), codeUnitBasis(), strm, mCtxt.mMatchFollows,
-                                                    StringGuards{}, mCtxt.mTextMask);
+            strm = stringClassFillStartsEnds(mPB, codeUnitStrings(f->strings), codeUnitBasis(), mCtxt.mMatchFollows,
+                                             StringGuards{}, mCtxt.mTextMask);
         }
         finalSteps.push_back(ChainCoverage::Final{f->kind, strm});
     }
@@ -7201,12 +7267,20 @@ static RE * spanFactoringOf(RE * re, const cc::Alphabet * lengthAlphabet, const 
     return xfrmedRE;
 }
 
-// The RE with each R{m} (or R, for m = 1) of its main sequence followed by a
-// star of a string class of the same strings (StringClassRepNamer's form of
-// R{m,}) as R{m,}.
+// The RE with each R{m} of its main sequence followed by a star of a string
+// class of the same strings, or repetition N{1,} of the name of one
+// (StringClassRepNamer's forms of R{m,}), as R{m,}.
 static RE * rejoinRepetitionStars(RE * re) {
+    auto plus = [](RE * r) -> RE * {
+        Rep * const rep = dyn_cast<Rep>(r);
+        if ((rep == nullptr) || (rep->getLB() != 1) || (rep->getUB() != Rep::UNBOUNDED_REP)) return r;
+        Name * const n = dyn_cast<Name>(rep->getRE());
+        std::vector<std::vector<CC *>> strings;
+        if ((n == nullptr) || (n->getDefinition() == nullptr) || !parseStringClass(n->getDefinition(), strings)) return r;
+        return makeRep(n->getDefinition(), 1, Rep::UNBOUNDED_REP);
+    };
     Seq * const seq = dyn_cast<Seq>(re);
-    if (seq == nullptr) return re;
+    if (seq == nullptr) return plus(re);
     const MemoizerComparator less;
     auto same = [&](RE * a, RE * b) {return !less(a, b) && !less(b, a);};
     std::vector<RE *> items;
@@ -7233,7 +7307,8 @@ static RE * rejoinRepetitionStars(RE * re) {
                 }
             }
         }
-        items.push_back(item);
+        items.push_back(plus(item));
+        changed |= (items.back() != item);
     }
     return changed ? makeSeq(items.begin(), items.end()) : re;
 }
@@ -10877,9 +10952,18 @@ RE * RE_PipelineBuilder::applyModePasses(RE * re, RE_Goal goal) {
     }
 
     for (auto & m : M.SCnamer.mStrings) {
-        StreamSet * fillStartsEnds = mPB.CreateStreamSet(3);
-        mPB.CreateKernelCall<StringClassKernel>(codeUnitStrings(m.second), codeUnitBasis(), fillStartsEnds);
-        addExternal(m.first, ExternalStream{ExternalStreamKind::StringClassRep, 0, {0, 0}, fillStartsEnds});
+        if (re::isRepeatableStringClass(m.second)) {
+            StreamSet * const fillStartsEnds = stringClassFillStartsEnds(mPB, codeUnitStrings(m.second), codeUnitBasis());
+            addExternal(m.first, ExternalStream{ExternalStreamKind::StringClassRep, 0, {0, 0}, fillStartsEnds});
+        } else {
+            // A string whose occurrences may overlap (see re::isPrimitiveString).
+            const std::vector<re::CC *> & str = m.second.front();
+            const int length = static_cast<int>(str.size());
+            StreamSet * const ends = mPB.CreateStreamSet(1);
+            mPB.CreateKernelCall<StringClassEnds>(codeUnitStrings(m.second), codeUnitBasis(), ends);
+            addExternal(m.first, ExternalStream{ExternalStreamKind::StringClassRep, re::firstCharacterLength(str),
+                                                {length, length}, ends});
+        }
         mNamedStringClasses.insert(m.first);
     }
 

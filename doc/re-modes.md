@@ -629,8 +629,8 @@ strategy above. Search and replace still requires that no match ends within
 another (`c[ab]{3,70}c` is refused: two matches may share a `c`).
 
 An **unbounded** `P R{m,} S` (as `StringClassRepNamer` leaves it, `R{m}`
-followed by a star of the string class `R`, rejoined by
-`rejoinRepetitionStars`) has no bound to split into sub-ranges. A match
+followed by a star of the string class `R`, or `N{1,}` for the name `N` of the
+class if m = 1, rejoined by `rejoinRepetitionStars`) has no bound to split into sub-ranges. A match
 holds the occurrences from its first to its last, all linked by steps. Any
 last of a run of linked occurrences is m−1 or more after the first start of
 the run (the ends X say so), so an occurrence is in a match if it is reached
@@ -643,6 +643,19 @@ linked last: the lookahead of a star in the filtered positions
 the firsts are the starts with m−1 steps after them whose occurrence m−1
 after reaches a last, and the joined occurrences those reached from a start
 whose next occurrence is linked and reaches a last.
+
+**Repetitions of strings.** `(s1|s2|…)*` and `(s1|s2|…)+`, for strings of
+character classes, are matched with externals for the occurrences of the strings.
+`StringClassEnds` marks their ends, matched forward with each class computed
+once (and, after the first `IfInsertionGap` characters, only where a match is
+pending). If occurrences cannot overlap (`isRepeatableStringClass`),
+`StringClassSpans` has the starts, the ends of each length looked ahead, and the
+fill, the `InclusiveSpan` from starts to ends; the repetition is a `MatchStar`
+through the fill. If the occurrences of a single string may overlap, but `s s`
+has no occurrence of `s` other than its halves (`isPrimitiveString`: `aba`), the
+fill would join occurrences that are not consecutive (`ababa`), so only the ends
+E are used: those one length after another, `E & Advance(E, L)`, continue a run,
+and any other end stops it. Other bodies (`[ab]{2}`, `ab|ba`) are not named.
 
 **Lookaheads.** Zero-width and one-character bodies are compiled inline.
 Longer bodies become named externals: fixed length (read with Pablo

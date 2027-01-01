@@ -1008,6 +1008,15 @@ static RepetitionForm log2Form(RE * repeated, const cc::Alphabet * codeUnitAlpha
 }
 
 Marker RE_Block_Compiler::compileRep(int lb, int ub, RE * repeated, Marker marker) {
+    Name * const n = dyn_cast<Name>(repeated);
+    if (n && (ub == Rep::UNBOUNDED_REP) && mMain.mStringClassMap.count(n->getFullName())) {
+        // (Within a text mask, by the definition: the streams are of the whole
+        // text, see RE_Compiler::setTextMask.)
+        if ((mMain.mTextMask != nullptr) && (mMain.mContextDepth == 0) && n->getDefinition()) {
+            return compileRep(lb, ub, n->getDefinition(), marker);
+        }
+        if (lb <= 1) return processUnboundedRep(repeated, marker, lb == 1);
+    }
     // The form is that of the plan of the engine (see repetitionForm).
     std::vector<std::string> rejected;
     const RepetitionForm form = repetitionForm(lb, ub, repeated, mMain.mCodeUnitAlphabet, mMain.mIndexingAlphabet, rejected);
@@ -1488,27 +1497,42 @@ Marker RE_Block_Compiler::processUnboundedRep(RE * const repeated, Marker marker
     // always use PostPosition markers for unbounded repetition.
     PabloAST * base = NextCharacter(marker, mPB);
     // (A string class matched by the streams of its occurrences, but within
-    // the text mask, by its definition: see RE_Compiler::setTextMask.)
+    // the text mask, by its definition: see compileRep.)
     Name * const n = dyn_cast<Name>(repeated);
     if (n && !((mMain.mTextMask != nullptr) && (mMain.mContextDepth == 0) && n->getDefinition())) {
         auto f = mMain.mStringClassMap.find(n->getFullName());
         if (f != mMain.mStringClassMap.end()) {
-            if (atLeastOne) return processUnboundedRep(repeated, process(repeated, marker));
             // A run of occurrences of the string class from base, ending just
             // after the end of an occurrence (or base itself, for no occurrences).
             // With an indexing alphabet, base lies on the final code unit of the
             // next character: the run is seeded there (within the fill of an
             // occurrence starting at that character), and its results realigned.
             const auto & sc = f->second;
-            PabloAST * starts = sc.starts;
-            if (mMain.mIndexingAlphabet) {
-                starts = ScanToIndex(starts, mMain.mIndexStream, mPB);
+            PabloAST * after = nullptr;
+            if (sc.length > 0) {
+                const unsigned toEnd = sc.length - (mMain.mIndexingAlphabet ? sc.firstCharacter : 1);
+                PabloAST * first = mPB.createAnd(mPB.createAdvance(base, toEnd), sc.ends, "first_string");
+                PabloBuilder entry(mMain.mEntryScope);
+                PabloAST * consecutive = entry.createAnd(sc.ends, entry.createAdvance(sc.ends, sc.length), "consecutive");
+                PabloAST * reached = mPB.createOr(consecutive, first);
+                PabloAST * fill = mPB.createOr(reached, mPB.createNot(sc.ends));
+                after = mPB.createAdvance(mPB.createAnd(mPB.createMatchStar(first, fill), reached), 1);
+            } else {
+                PabloAST * starts = sc.starts;
+                if (mMain.mIndexingAlphabet) {
+                    starts = ScanToIndex(starts, mMain.mIndexStream, mPB);
+                }
+                PabloAST * from = mPB.createAnd(base, starts);
+                // (Past base for at least one occurrence: base may be just
+                // after the end of an occurrence that is not from base.)
+                if (atLeastOne) from = mPB.createAdvance(from, 1);
+                PabloAST * run = mPB.createMatchStar(from, sc.fill);
+                after = mPB.createAnd(run, mPB.createAdvance(sc.ends, 1));
             }
-            PabloAST * run = mPB.createMatchStar(mPB.createAnd(base, starts), sc.fill);
-            PabloAST * after = mPB.createAnd(run, mPB.createAdvance(sc.ends, 1));
             if (mMain.mIndexingAlphabet) {
                 after = ScanToIndex(after, mMain.mIndexStream, mPB);
             }
+            if (atLeastOne) return Marker(after, Position::AtNextChar);
             return Marker(mPB.createOr(base, after, "strclass_star"), Position::AtNextChar);
         }
     }
@@ -1698,6 +1722,11 @@ void RE_Compiler::setIndexing(const cc::Alphabet * indexingAlphabet, PabloAST * 
     
 void RE_Compiler::addStringClassRep(std::string name, PabloAST * fill, PabloAST * starts, PabloAST * ends) {
     mStringClassMap.emplace(name, StringClassStreams{fill, starts, ends});
+    mEverywhere.clear();
+}
+
+void RE_Compiler::addStringRep(std::string name, PabloAST * ends, unsigned length, unsigned firstCharacter) {
+    mStringClassMap.emplace(name, StringClassStreams{nullptr, nullptr, ends, length, firstCharacter});
     mEverywhere.clear();
 }
 

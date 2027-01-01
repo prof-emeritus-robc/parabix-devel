@@ -292,25 +292,33 @@ std::vector<Variant> Expander::expand(RE * re, std::vector<Variant> in) {
     throw NotExpanded{"the text has " + printPattern(re)};
 }
 
+//  The characters other than those of a set, with the end of a filtered run if
+//  runs (marksFilterRunEnd: the set has the one mark and not the next).
+static UCD::UnicodeSet otherThan(const UCD::UnicodeSet & exclude, const bool runs) {
+    UCD::UnicodeSet others = AllCodepoints - exclude;
+    return runs ? others - UCD::UnicodeSet(FilterRunEndMark + 1) : others;
+}
+
 //  An after context excluding what may not follow a text: a character of
 //  exclude, or a string of strings.  As alternatives: a character other than
 //  these (or the end of the text), or a character beginning only strings,
-//  followed by what excludes their rest.
-RE * exclusionContext(const UCD::UnicodeSet & exclude, const std::set<std::u32string> & strings) {
+//  followed by what excludes their rest.  runs: the end of a filtered run is as
+//  the end of the text (FilterRunEndMark).
+RE * exclusionContext(const UCD::UnicodeSet & exclude, const std::set<std::u32string> & strings, const bool runs) {
     std::map<char32_t, std::set<std::u32string>> rests;
     for (const std::u32string & x : strings) {
         if (!exclude.contains(x[0])) rests[x[0]].insert(x.substr(1));
     }
     UCD::UnicodeSet firsts = exclude;
     for (const auto & r : rests) firsts.insert(r.first);
-    std::vector<RE *> alternatives{makeCC(AllCodepoints - firsts), makeEnd()};
+    std::vector<RE *> alternatives{makeCC(otherThan(firsts, runs)), makeEnd()};
     for (const auto & r : rests) {
         UCD::UnicodeSet next;
         std::set<std::u32string> longer;
         for (const std::u32string & rest : r.second) {
             if (rest.size() == 1) next.insert(rest[0]); else longer.insert(rest);
         }
-        alternatives.push_back(makeSeq({makeCC(static_cast<codepoint_t>(r.first)), exclusionContext(next, longer)}));
+        alternatives.push_back(makeSeq({makeCC(static_cast<codepoint_t>(r.first)), exclusionContext(next, longer, runs)}));
     }
     return makeAlt(alternatives.begin(), alternatives.end());
 }
@@ -461,12 +469,16 @@ static bool resultChars(const RE * re, CharSetAnalysis & sets, UCD::UnicodeSet &
     return false;
 }
 
-bool filteredRuns(const std::vector<Rule *> & rules, CharSetAnalysis & sets, UCD::UnicodeSet & filterChars) {
+bool filteredRuns(const std::vector<Rule *> & rules, CharSetAnalysis & sets, UCD::UnicodeSet & filterChars, const bool within) {
     const FilterRule * filter = nullptr;
     bool transforms = false;
     for (const Rule * r : rules) {
         if (const FilterRule * f = dyn_cast<FilterRule>(r); f && !f->isInverse() && filter == nullptr) filter = f;
         transforms |= isa<TransformRule>(r);
+    }
+    if (within && filter == nullptr) {
+        filterChars = UCD::UnicodeSet(0, UCD::UNICODE_MAX) - UCD::UnicodeSet(0xFDD0, 0xFDEF);
+        return true;
     }
     if (filter == nullptr || !transforms) return false;
     filterChars = sets.setOf(filter->getFilterSet(), false) - UCD::UnicodeSet(0xFDD0, 0xFDEF);
@@ -530,7 +542,7 @@ std::vector<std::pair<bool, UCD::UnicodeSet>> reachableChars(const std::vector<R
     return out;
 }
 
-std::vector<Rule *> MoveTextAnchors(const std::vector<Rule *> & rules) {
+std::vector<Rule *> MoveTextAnchors(const std::vector<Rule *> & rules, const bool inOuter) {
     //  With a global filter and transform rules, ICU applies each rule set to
     //  each run of the characters of the filter (in the text given, which the
     //  rule sets before change): a set of the text that includes the text
@@ -542,7 +554,7 @@ std::vector<Rule *> MoveTextAnchors(const std::vector<Rule *> & rules) {
     //  a rule matches within a run.)
     CharSetAnalysis sets;
     UCD::UnicodeSet filterChars;
-    const bool runs = filteredRuns(rules, sets, filterChars);
+    const bool runs = filteredRuns(rules, sets, filterChars, inOuter);
     RE * const end = runs ? static_cast<RE *>(Alt::Create({makeCC(FilterRunEndMark), makeEnd()})) : makeEnd();
     //  The characters the text of each rule may meet within a run: those of
     //  the filter, and those the steps before it (and the rules of its own rule
@@ -610,9 +622,9 @@ std::vector<Rule *> MoveTextAnchors(const std::vector<Rule *> & rules) {
             items.erase(items.begin());
             changed = true;
         }
-        if (after == nullptr && items.size() > 1) {
+        if (after == nullptr && (items.size() > 1 || isa<Capture>(items.front()))) {
             //  $ at the end of the text: its after context.
-            if (isa<End>(items.back())) {
+            if (isa<End>(items.back()) && items.size() > 1) {
                 items.pop_back();
                 out.push_back(rule(before, items, makeEnd()));
                 continue;
@@ -622,7 +634,7 @@ std::vector<Rule *> MoveTextAnchors(const std::vector<Rule *> & rules) {
             //  unchanged (the last of the text to revisit, its only reference),
             //  it is its after context, the text then revisited from the same
             //  position (^ 4 ($nd) → | X $1 as ^ 4 } $nd → | X).
-            if (Capture * const capture = dyn_cast<Capture>(items.back())) {
+            if (Capture * const capture = dyn_cast<Capture>(items.back()); capture && items.size() > 1) {
                 bool boundary = false;
                 RE * const chars = withinFilter(withoutEnd(capture->getCapturedRE(), boundary));
                 RE * const revisit = result->getResultToRevisit();
@@ -653,35 +665,76 @@ std::vector<Rule *> MoveTextAnchors(const std::vector<Rule *> & rules) {
                         continue;
                     }
                 }
-                if (boundary) {
-                    Capture * const withChar = chars ? makeCapture(capture->getName(), chars) : nullptr;
-                    RuleSide * const charResult = withChar ? rebindResult(result, capture, withChar) : nullptr;
-                    RuleSide * const endResult = rebindResult(result, capture, nullptr);
-                    if ((withChar == nullptr || charResult) && endResult) {
-                        if (withChar) {
-                            std::vector<RE *> text(items);
-                            text.back() = withChar;
-                            out.push_back(rule(before, text, nullptr, charResult));
-                        }
-                        items.pop_back();
-                        out.push_back(rule(before, items, end, endResult));
-                        continue;
-                    }
-                }
             }
-            //  A last set including the end of the text: a character of the
-            //  set, or (matching nothing) the end of the text.
-            bool boundary = false;
-            RE * const chars = withinFilter(withoutEnd(items.back(), boundary));
-            if (boundary) {
+            //  Each last set including the end of the text (or a capture of one): a
+            //  character of the set, or (matching nothing) the end of the text, as
+            //  then do the sets before it.
+            std::vector<Rule *> split;
+            RuleSide * current = result;
+            RE * then = nullptr;
+            bool resolved = true;
+            //  The items of an item: those of a capture of several, (a [^b]).
+            auto itemsOf = [](RE * item) {
+                Capture * const c = dyn_cast<Capture>(item);
+                Seq * const seq = c ? dyn_cast<Seq>(c->getCapturedRE()) : nullptr;
+                return seq ? std::vector<RE *>(seq->begin(), seq->end()) : std::vector<RE *>{c ? c->getCapturedRE() : item};
+            };
+            while (items.size() > 1 || itemsOf(items.back()).size() > 1) {
+                Capture * const capture = dyn_cast<Capture>(items.back());
+                std::vector<RE *> last = itemsOf(items.back());
+                bool boundary = false;
+                RE * const chars = withinFilter(withoutEnd(last.back(), boundary));
+                if (!boundary) break;
                 if (chars) {
+                    //  (The sets before it then match characters, too.)
                     std::vector<RE *> withChar(items);
-                    withChar.back() = chars;
-                    out.push_back(rule(before, withChar, nullptr));
+                    RuleSide * charResult = current;
+                    bool matches = true;
+                    for (size_t i = 0; i < withChar.size() && charResult; i++) {
+                        std::vector<RE *> parts = itemsOf(withChar[i]);
+                        bool ends = false;
+                        for (size_t j = i == 0 ? 1 : 0; j < parts.size(); j++) {
+                            bool end = false;
+                            RE * const set = withinFilter(withoutEnd(parts[j], end));
+                            if (!end) continue;
+                            ends = true;
+                            if (set) parts[j] = set; else matches = false;
+                        }
+                        if (!ends) continue;
+                        if (Capture * const c = dyn_cast<Capture>(withChar[i])) {
+                            Capture * const captured = makeCapture(c->getName(), makeSeq(parts.begin(), parts.end()));
+                            withChar[i] = captured;
+                            charResult = rebindResult(charResult, c, captured);
+                        } else {
+                            withChar[i] = parts.front();
+                        }
+                    }
+                    if (charResult == nullptr) {
+                        resolved = false;
+                        break;
+                    }
+                    if (matches) split.push_back(rule(before, withChar, then, charResult));
                 }
-                items.pop_back();
-                out.push_back(rule(before, items, end));
+                last.pop_back();
+                Capture * const shorter = last.empty() ? nullptr : makeCapture(capture->getName(), makeSeq(last.begin(), last.end()));
+                if (capture) current = rebindResult(current, capture, shorter);
+                if (current == nullptr) {
+                    resolved = false;
+                    break;
+                }
+                if (shorter) items.back() = shorter; else items.pop_back();
+                then = end;
+            }
+            if (resolved && then) {
+                out.insert(out.end(), split.begin(), split.end());
+                out.push_back(rule(before, items, then, current));
                 continue;
+            }
+            if (then) {
+                //  (A result that cannot be rebound: the rule as it was.)
+                items.clear();
+                if (Seq * seq = dyn_cast<Seq>(text)) items.assign(seq->begin(), seq->end()); else items.push_back(text);
+                changed = false;
             }
         }
         out.push_back(changed ? rule(before, items, after) : r);
@@ -810,13 +863,37 @@ std::vector<Rule *> EnumerateRepeatedCaptures(const std::vector<Rule *> & rules)
     return out;
 }
 
-std::vector<Rule *> ExpandFiniteTexts(const std::vector<Rule *> & rules, FiniteTextStats * stats) {
+namespace {
+bool textFirsts(RE * re, CharSetAnalysis & sets, UCD::UnicodeSet & first, bool & nullable);
+}
+
+std::vector<Rule *> ExpandFiniteTexts(const std::vector<Rule *> & rules, FiniteTextStats * stats, const bool within) {
     std::vector<Rule *> out;
     Expander expander;
     CharSetAnalysis sets;
+    UCD::UnicodeSet filterChars;
+    const bool runs = filteredRuns(rules, sets, filterChars, within);
+    //  With runs: the characters that may begin a text of the earlier rules of the
+    //  group with after contexts.
+    UCD::UnicodeSet earlierFirsts;
+    auto seenEarlier = [&](RE * text) {
+        UCD::UnicodeSet first;
+        bool nullable = false;
+        return !textFirsts(text, sets, first, nullable) || nullable || first.intersects(earlierFirsts);
+    };
+    const ConversionRule * previous = nullptr;
     for (Rule * r : rules) {
+        if (previous && runs) {
+            const RuleSide * const s = previous->getSourceSide(Direction::Forward);
+            bool nullable = false;
+            if (s->hasAfterContext() && (s->getText() == nullptr || !textFirsts(s->getText(), sets, earlierFirsts, nullable) || nullable)) {
+                earlierFirsts = AllCodepoints;
+            }
+        }
         ConversionRule * c = dyn_cast<ConversionRule>(r);
+        previous = c;
         if (c == nullptr) {
+            if (isa<TransformRule>(r)) earlierFirsts = UCD::UnicodeSet();
             out.push_back(r);
             continue;
         }
@@ -840,13 +917,19 @@ std::vector<Rule *> ExpandFiniteTexts(const std::vector<Rule *> & rules, FiniteT
                 bool strings = false;
                 for (const std::u32string & x : v.excludeStrings) strings |= !v.exclude.contains(x[0]);
                 RE * after = source->getAfterContext();
+                RE * beyond = nullptr;      // the after context where it is beyond the run
                 if (strings) {
                     if (after) throw NotExpanded{"a string may not follow the text, which has an after context"};
-                    after = exclusionContext(v.exclude, v.excludeStrings);
+                    after = exclusionContext(v.exclude, v.excludeStrings, runs);
                 } else if (!v.exclude.empty()) {
                     //  The character after the text may not be one of exclude.
                     if (after == nullptr) {
-                        after = Alt::Create({makeCC(AllCodepoints - v.exclude), makeEnd()});
+                        //  (Or the run ends, whatever the character there: as a rule of its
+                        //  own where an earlier rule may see that character, which
+                        //  DisambiguateOrder then resolves.)
+                        const bool apart = runs && seenEarlier(text);
+                        after = Alt::Create({makeCC(otherThan(v.exclude, runs && !apart)), makeEnd()});
+                        if (apart) beyond = Alt::Create({makeCC(FilterRunEndMark), makeEnd()});
                     } else {
                         std::vector<RE *> items;
                         if (Seq * seq = dyn_cast<Seq>(after)) items.assign(seq->begin(), seq->end()); else items.push_back(after);
@@ -857,12 +940,24 @@ std::vector<Rule *> ExpandFiniteTexts(const std::vector<Rule *> & rules, FiniteT
                             throw NotExpanded{"the after context does not begin with a set"};
                         }
                         RE * cc = makeCC(chars - v.exclude);
+                        //  (An excluded character beyond the end of the run, which the text
+                        //  does not see, and the after context does.)
+                        UCD::UnicodeSet outside = chars & v.exclude;
+                        if (!within) outside = outside - filterChars;
+                        if (runs && !outside.empty()) {
+                            items.front() = makeCC(withFilterRunOutside(outside));
+                            beyond = makeSeq(items.begin(), items.end());
+                        }
                         items.front() = hasBoundary(first) ? Alt::Create({cc, makeEnd()}) : cc;
                         after = makeSeq(items.begin(), items.end());
                     }
                 }
                 RuleSide * const side = makeRuleSide(source->getBeforeContext(), variantText(v), after);
                 expanded.push_back(makeConversionRule(side, Direction::Forward, c->getResultSide(Direction::Forward)));
+                if (beyond) {
+                    RuleSide * const outer = makeRuleSide(source->getBeforeContext(), variantText(v), beyond);
+                    expanded.push_back(makeConversionRule(outer, Direction::Forward, c->getResultSide(Direction::Forward)));
+                }
             }
             if (stats) {
                 stats->expanded++;
@@ -978,10 +1073,47 @@ static RE * withoutCaptures(RE * re) {
     return re;
 }
 
-std::vector<Rule *> SplitLeadingRuns(const std::vector<Rule *> & rules, unsigned * split) {
+//  A part of a text as a context within the run of the filter that the text is
+//  in: its sets not at a position beyond the end of the run (marksFilterRunInside),
+//  where a character of them may be outside the filter; nullptr if it has others
+//  than sets of characters.
+static RE * withinRun(RE * re, CharSetAnalysis & sets, const UCD::UnicodeSet & outside) {
+    if (CharSetAnalysis::isSet(re)) {
+        if (!charactersOnly(re)) return nullptr;
+        UCD::UnicodeSet chars = sets.setOf(re, false) - UCD::UnicodeSet(FilterRunEndMark, FilterRunEndMark + 1);
+        if (!chars.intersects(outside)) return re;
+        chars.insert(FilterRunEndMark + 1);
+        return makeCC(chars);
+    }
+    std::vector<RE *> items;
+    auto all = [&](auto & parts) {
+        for (RE * e : parts) {
+            RE * const item = withinRun(e, sets, outside);
+            if (item == nullptr) return false;
+            items.push_back(item);
+        }
+        return true;
+    };
+    if (Seq * seq = dyn_cast<Seq>(re)) return all(*seq) ? makeSeq(items.begin(), items.end()) : nullptr;
+    if (Alt * alt = dyn_cast<Alt>(re)) return all(*alt) ? makeAlt(items.begin(), items.end()) : nullptr;
+    if (Rep * rep = dyn_cast<Rep>(re)) {
+        RE * const item = withinRun(rep->getRE(), sets, outside);
+        return item ? makeRep(item, rep->getLB(), rep->getUB()) : nullptr;
+    }
+    if (Name * name = dyn_cast<Name>(re)) {
+        return !isFunctionCall(name) && name->getDefinition() ? withinRun(name->getDefinition(), sets, outside) : nullptr;
+    }
+    return nullptr;
+}
+
+std::vector<Rule *> SplitLeadingRuns(const std::vector<Rule *> & rules, unsigned * split, const bool within) {
     std::vector<Rule *> out;
     Expander expander;
     CharSetAnalysis sets;
+    UCD::UnicodeSet filterChars;
+    const bool runs = filteredRuns(rules, sets, filterChars, within);
+    const UCD::UnicodeSet outside = within ? UCD::UnicodeSet(0, UCD::UNICODE_MAX) : ~filterChars;
+    auto ahead = [&](RE * text) {return runs ? withinRun(text, sets, outside) : text;};
     //  The conversion rules of the group so far.
     std::vector<const ConversionRule *> earlier;
     //  Where an earlier rule may match within a run of R followed by a text
@@ -1023,7 +1155,7 @@ std::vector<Rule *> SplitLeadingRuns(const std::vector<Rule *> & rules, unsigned
             continue;
         }
         LeadingRun run;
-        if (!leadingRun(c, expander, sets, run)) {
+        if (!leadingRun(c, expander, sets, run) || !ahead(run.R) || !ahead(withoutCaptures(run.rest))) {
             earlier.push_back(c);
             outAt[c] = out.size();
             out.push_back(r);
@@ -1037,7 +1169,8 @@ std::vector<Rule *> SplitLeadingRuns(const std::vector<Rule *> & rules, unsigned
             if (isa<VariableDefinitionRule>(rules[j])) continue;
             const ConversionRule * const d = dyn_cast<ConversionRule>(rules[j]);
             LeadingRun next;
-            if (d == nullptr || !leadingRun(d, expander, sets, next) || !(next.chars == run.chars) || next.n != run.n) break;
+            if (d == nullptr || !leadingRun(d, expander, sets, next) || !(next.chars == run.chars) || next.n != run.n
+                    || !ahead(withoutCaptures(next.rest))) break;
             block.emplace_back(j, next);
         }
         UCD::UnicodeSet next;
@@ -1071,11 +1204,11 @@ std::vector<Rule *> SplitLeadingRuns(const std::vector<Rule *> & rules, unsigned
         std::vector<RE *> alternatives;
         for (const auto & b : block) {
             const RuleSide * const s = cast<ConversionRule>(rules[b.first])->getSourceSide(Direction::Forward);
-            std::vector<RE *> items{withoutCaptures(b.second.rest)};
+            std::vector<RE *> items{ahead(withoutCaptures(b.second.rest))};
             if (s->hasAfterContext()) items.push_back(s->getAfterContext());
             alternatives.push_back(makeSeq(items.begin(), items.end()));
         }
-        RE * const after = makeSeq({makeRep(run.R, k, Rep::UNBOUNDED_REP), makeAlt(alternatives.begin(), alternatives.end())});
+        RE * const after = makeSeq({makeRep(ahead(run.R), k, Rep::UNBOUNDED_REP), makeAlt(alternatives.begin(), alternatives.end())});
         out.push_back(makeConversionRule(makeRuleSide(nullptr, run.R, after), Direction::Forward, makeRuleSide(makeSeq())));
         std::vector<Rule *> fixed;
         size_t b = 0;
@@ -1124,7 +1257,7 @@ std::vector<Rule *> SplitLeadingRuns(const std::vector<Rule *> & rules, unsigned
 //  as the markers of the revisits count up from U+FDE0).
 static constexpr UCD::codepoint_t MiddleRunMarkLast = 0xFDEF;
 
-std::vector<Rule *> SplitMiddleRuns(const std::vector<Rule *> & rules, unsigned * split) {
+std::vector<Rule *> SplitMiddleRuns(const std::vector<Rule *> & rules, unsigned * split, const bool within) {
     //  (Not with a global filter, which the markers would have to pass.)
     for (const Rule * r : rules) {
         if (isa<FilterRule>(r)) return rules;
@@ -1180,7 +1313,13 @@ std::vector<Rule *> SplitMiddleRuns(const std::vector<Rule *> & rules, unsigned 
                 if (!textFirsts(T, sets, tFirst, nullable) || nullable || tFirst.intersects(chars)) return;
                 RE * const R = rep->getRE();
                 RE * const mark = makeCC(MiddleRunMarkLast - markers);
-                std::vector<RE *> ahead{makeRep(R, rep->getLB(), Rep::UNBOUNDED_REP), withoutCaptures(T)};
+                std::vector<RE *> ahead{R, withoutCaptures(T)};
+                if (within) {
+                    //  (Within the run of a filter the rules are applied to.)
+                    for (RE *& a : ahead) a = withinRun(a, sets, UCD::UnicodeSet(0, UCD::UNICODE_MAX));
+                    if (!ahead[0] || !ahead[1]) return;
+                }
+                ahead[0] = makeRep(ahead[0], rep->getLB(), Rep::UNBOUNDED_REP);
                 if (source->hasAfterContext()) ahead.push_back(source->getAfterContext());
                 //  X } R{lb,} T → M, in place.
                 replaced.push_back(makeConversionRule(makeRuleSide(nullptr, X, makeSeq(ahead.begin(), ahead.end())),

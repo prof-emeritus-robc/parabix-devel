@@ -693,9 +693,11 @@ public:
     //  (a filter with transform rules, as ldml::MoveTextAnchors), where the
     //  texts of the rules end with the run, but their after contexts do not.
     //  (filterChars: the characters of the filter.)
-    Disambiguator(DisambiguationStats & stats, bool runs, const UCD::UnicodeSet & filterChars)
-    : mStats(stats), mRuns(runs), mOutside(~filterChars - UCD::UnicodeSet(0xFDD0, 0xFDEF)) {
-        if (runs) mOverlaps.setFilter(filterChars);
+    //  within: and to the runs of the filter of another transform.
+    Disambiguator(DisambiguationStats & stats, bool runs, const UCD::UnicodeSet & filterChars, bool within)
+    : mStats(stats), mRuns(runs)
+    , mOutside((within ? UCD::UnicodeSet(0, UCD::UNICODE_MAX) : ~filterChars) - UCD::UnicodeSet(0xFDD0, 0xFDEF)) {
+        if (runs && !within) mOverlaps.setFilter(filterChars);
     }
 
     //  The characters the text may have within a run, for the rules replaced
@@ -2591,10 +2593,10 @@ static std::vector<Rule *> closeDeletionContexts(const std::vector<Rule *> & rul
     return result;
 }
 
-std::vector<Rule *> DisambiguateOrder(const std::vector<Rule *> & rules, DisambiguationStats * stats) {
+std::vector<Rule *> DisambiguateOrder(const std::vector<Rule *> & rules, DisambiguationStats * stats, const bool within) {
     DisambiguationStats localStats;
     DisambiguationStats & s = stats ? *stats : localStats;
-    const std::vector<RuleOverlap> overlaps = findRuleOverlaps(rules);
+    const std::vector<RuleOverlap> overlaps = findRuleOverlaps(rules, within);
     s.overlapsBefore = overlaps.size();
     std::map<size_t, std::vector<ConversionRule *>> earlierOf;
     for (const RuleOverlap & o : overlaps) {
@@ -2603,12 +2605,12 @@ std::vector<Rule *> DisambiguateOrder(const std::vector<Rule *> & rules, Disambi
     //  (Runs as ldml::MoveTextAnchors finds them.)
     CharSetAnalysis sets;
     UCD::UnicodeSet filterChars;
-    const bool runs = filteredRuns(rules, sets, filterChars);
+    const bool runs = filteredRuns(rules, sets, filterChars, within);
     const auto reachable = runs ? reachableChars(rules, filterChars, sets) : std::vector<std::pair<bool, UCD::UnicodeSet>>();
-    Disambiguator d(s, runs, filterChars);
+    Disambiguator d(s, runs, filterChars, within);
     AlternativeSplitter splitter;
     RuleOverlapAnalysis analysis;
-    if (runs) analysis.setFilter(filterChars);
+    if (runs && !within) analysis.setFilter(filterChars);
     std::vector<Rule *> result;
     std::vector<size_t> origin;     // the index of the rule each result rule replaces
     std::vector<std::pair<const Rule *, const Rule *>> prioritized;    // (see DisambiguationStats)
@@ -2716,7 +2718,7 @@ std::vector<Rule *> DisambiguateOrder(const std::vector<Rule *> & rules, Disambi
     // from an earlier rule only under its longest-match or possessive
     // matching), counted as pairs of the original rules.
     std::set<std::pair<size_t, size_t>> remaining;
-    for (const RuleOverlap & o : findRuleOverlaps(result)) {
+    for (const RuleOverlap & o : findRuleOverlaps(result, within)) {
         const std::pair<size_t, size_t> pair(origin[o.earlier], origin[o.later]);
         if (byPriority.count({result[o.earlier], result[o.later]})) continue;
         if (remaining.count(pair) == 0 && d.mayOverlapUnderICU(cast<ConversionRule>(result[o.earlier]), cast<ConversionRule>(result[o.later]))) {

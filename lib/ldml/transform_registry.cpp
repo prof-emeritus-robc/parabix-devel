@@ -675,7 +675,27 @@ NameResolution TransformRegistry::resolve(const std::string & name) const {
     return r;
 }
 
+static const std::string WithinFilterSuffix = " (within a filter)";
+
+std::string TransformRegistry::withinFilterName(const TransformEntry & entry) {
+    return entry.canonicalName + WithinFilterSuffix;
+}
+
 const TransformEntry * TransformRegistry::lookup(const std::string & name) const {
+    const size_t n = WithinFilterSuffix.size();
+    if (name.size() > n && name.compare(name.size() - n, n, WithinFilterSuffix) == 0) {
+        const TransformEntry * const entry = resolve(name.substr(0, name.size() - n)).entry;
+        if (entry == nullptr || entry->isBuiltIn()) return entry;
+        std::lock_guard<std::mutex> lock(*mCacheLock);
+        std::unique_ptr<TransformEntry> & within = mWithinFilter[entry->canonicalName];
+        if (!within) {
+            within = std::make_unique<TransformEntry>(*entry);
+            within->canonicalName = withinFilterName(*entry);
+            within->aliases.clear();
+            within->withinFilter = true;
+        }
+        return within.get();
+    }
     return resolve(name).entry;
 }
 

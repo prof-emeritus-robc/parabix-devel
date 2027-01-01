@@ -10,17 +10,6 @@ An entry is removed when its bug is fixed; the fixing commit says so.
 
 ## Pipeline framework
 
-- **A constant scalar given to a pipeline call crashes the pipeline compiler.**
-  A scalar made by `CreateConstant` and passed as an argument of a call
-  (`PipelineBuilder::CreateCall`) crashes in
-  `PipelineCompiler::getFinalOutputScalars`
-  (`lib/kernel/pipeline/compiler/codegen/scalar_logic.cpp`) while the pipeline
-  is compiled. Found 2026-11 by the UTF-8 mask checks of xlit (masked
-  transforms, step 14), which now pass a callback per check instead.
-  *Last confirmed:* 2026-12-04, by the code only: `scalar_logic.cpp` is
-  unchanged since 2026-08 (`a40319baf`). There is no standalone reproduction
-  yet.
-
 - **`--dynamic-multithreading` generates broken IR for every pipeline.** With
   `--VerifyIR` the verifier reports a phi (`%nextCheckPhi`, in `PipelineLoop`)
   after non-phi instructions, and the `pthread_attr_init`/`pthread_create`

@@ -183,6 +183,7 @@ In the order of the fixes.  `⏎` is a line feed and `x{9}` nine copies of x.
 | greptest.xml | older; cases added since | `possessive_longest` Possessive repetitions of items of variable length: each the longest | `` icgrep '^(?:a{1,2})?+ab' t ``; text: `` aab⏎aaab⏎ `` |
 | — | | `parser_threads` Pablo parser: one compile thread at a time | `tests/minimal_kernels`, case parser_threads — a race: 26 of 30 runs failed |
 | — | | `lexer_end` Pablo lexer: a name at the end of a source with no line feed | `tests/minimal_kernels`, case lexer_end |
+| — | | `call_constant` Pipeline: a constant that no kernel uses, given to a call | `tests/minimal_kernels`, case call_constant |
 | xlit_insertion_fold_test.py | older; cases added since | `unicode_source_offset` RE modes: the offset of match marks where the source is of code points | `` xlit --lines --rules-file=f0 f1 ``; text: `` :: [[:Greek:]] ;⏎p { } σ → x ;⏎π → p ;⏎ `` and `` pσ⏎σ⏎ `` |
 | csv_tools_test.py | 2026-12-10 `63543e13a` | `grepcsv_unicode` grepcsv: matches found at characters taken to their bytes | `` grepcsv '--regex=(?=.*y)y' t ``; text: `` c⏎é⏎y⏎ `` |
 

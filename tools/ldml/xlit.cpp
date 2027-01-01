@@ -18201,8 +18201,7 @@ static void reportUTF8MaskCheck(const uint64_t check, const uint64_t count) {
                  << (check < gUTF8MaskChecks.size() ? gUTF8MaskChecks[check] : std::string("?")) << "\n";
 }
 
-//  (One callback per check, its index a template argument: a constant
-//  scalar given to a pipeline call crashes the pipeline compiler.)
+//  (One callback per check, its index a template argument.)
 template <unsigned K> void xlit_utf8_mask_check(const uint64_t count) {reportUTF8MaskCheck(K, count);}
 using UTF8MaskCheckFn = void (const uint64_t);
 template <unsigned... K> static constexpr std::array<UTF8MaskCheckFn *, sizeof...(K)> utf8MaskCheckFns(std::integer_sequence<unsigned, K...>) {

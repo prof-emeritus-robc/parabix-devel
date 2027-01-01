@@ -29,6 +29,7 @@
 #include <sys/mman.h>
 #include <toolchain/toolchain.h>
 #include <unistd.h>
+#include <vector>
 
 using namespace kernel;
 using namespace testing;
@@ -193,6 +194,27 @@ TEST_CASE(fix_4000eaf6_look_behind, long_i) {
     AssertEQ(P, Result, ExpectedXor);
 }
 
+//  call_constant: a constant that no kernel uses, given to a call of a pipeline,
+//  was not in the relationship graph: another value was passed, or the pipeline
+//  compiler crashed.
+static std::vector<uint64_t> called;
+extern "C" void minimal_record_call(const uint64_t a, const uint64_t b, const uint64_t c) {
+    called.insert(called.end(), {a, b, c});
+}
+
+int32_t invoke_fix_call_constant() {
+    CPUDriver driver("minimal_kernels");
+    auto P = CreatePipeline(driver, Input<uint64_t>("x"));
+    Scalar * const x = P.getInputScalar("x");
+    Scalar * const seven = P.CreateConstant(P.getSize(7));
+    Scalar * const nine = P.CreateConstant(P.getSize(9));
+    P.CreateCall("minimal_record_call", minimal_record_call, {seven, x, nine});
+    P.CreateCall("minimal_record_call", minimal_record_call, {x, seven, x});
+    called.clear();
+    P.compile()(5);
+    return (called == std::vector<uint64_t>{7, 5, 9, 5, 7, 5}) ? 0 : 1;
+}
+
 //  parser_threads: the kernels of one Pablo parser are parsed by several compile
 //  threads, which shared its lexer and table of sources without a lock.  (A
 //  source that takes some milliseconds to lex, so that the threads meet.)
@@ -285,6 +307,7 @@ RUN_TESTS(
     CASE(fix_2d0be577_mapping_released),
     CASE(fix_33551422_zero_minus),
     CASE(fix_4000eaf6_look_behind),
+    CASE(fix_call_constant),
     CASE(fix_parser_threads),
     CASE(fix_lexer_end),
 )

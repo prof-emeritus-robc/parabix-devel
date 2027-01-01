@@ -718,6 +718,23 @@ fill would join occurrences that are not consecutive (`ababa`), so only the ends
 E are used: those one length after another, `E & Advance(E, L)`, continue a run,
 and any other end stops it. Other bodies (`[ab]{2}`, `ab|ba`) are not named.
 
+**Unbounded repetitions with no loop.** Other bodies R of `R*` and `R+` are
+repeated by a form that `RE_Block_Compiler::starForm` chooses:
+- *masked*, for R = `S|T1|T2|…` with S a class and the Ti fixed strings of classes
+  whose first classes occur nowhere else in R (`[a-z]|%[0-9A-F]{2}`): a `MatchStar`
+  through S, the first classes, and the matches of the prefixes of the Ti, whose
+  ends are those not within a string;
+- *characteristic*, for a body with a characteristic subexpression C: a `MatchStar`
+  over the occurrences of C (`compileCharacteristicRep`);
+- *factored*, for R = `S|T1|T2|…` as `S*(T S*)*`, if `T S*` has a characteristic
+  subexpression (`[a-z]|&[a-z]+;`);
+- otherwise (`ab|ba`) a *loop*.
+
+A characteristic body is matched from every occurrence of C in the text, so a body
+that has a repetition by a loop (`(?:(?:ab|ba)*c)*`) is itself repeated by a loop:
+the inner loop then runs from the positions that a match reaches only.
+`-DisableCharacteristicStar` keeps the loop for all three.
+
 **Lookaheads.** Zero-width and one-character bodies are compiled inline.
 Longer bodies become named externals: fixed length (read with Pablo
 `Lookahead(k)`, which works in code units, so not in the UTF-8 indexed mode),

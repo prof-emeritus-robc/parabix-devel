@@ -78,6 +78,18 @@ private:
     Marker expandLowerBound(RE * repeated,  int lb, Marker marker, int ifGroupSize);
     //  R* or, if atLeastOne, R+ from the marker.
     Marker processUnboundedRep(RE * repeated, Marker marker, bool atLeastOne = false);
+    //  The form of R* and R+ for R of more than one character, other than a string class.
+    struct StarForm {
+        enum {Loop, Masked, Characteristic, Factored} kind = Loop;
+        RE * E1 = nullptr; RE * C = nullptr; RE * E2 = nullptr;     // Characteristic: R = E1 C E2
+        RE * single = nullptr; RE * rest = nullptr;                 // Factored: R* = single* rest*
+        std::vector<std::vector<CC *>> strings;                     // Masked: R = single | strings
+    };
+    Marker compileMaskedStar(const StarForm & form, PabloAST * base, bool atLeastOne);
+    StarForm starForm(RE * repeated);
+    bool usesExternal(const Name * name) const;
+    bool repeatedByLoop(RE * repeated);
+    friend class LoopFinder;
     //  R{lb,}, by the expansion of the lower bound.
     Marker expandUnboundedRep(RE * repeated, int lb, Marker marker);
     Marker expandUpperBound(RE * repeated, int ub, Marker marker, int ifGroupSize);
@@ -1489,6 +1501,229 @@ Marker RE_Block_Compiler::expandUnboundedRep(RE * const repeated, const int lb, 
     return processUnboundedRep(repeated, expandLowerBound(repeated, lb - 1, marker, IfInsertionGap), true);
 }
 
+//
+//  Whether an RE, as compiled from the marker, has an unbounded repetition by a loop.
+//  (Not in an assertion: a lookbehind is matched everywhere in any case.)
+//
+class LoopFinder final : public RE_Inspector {
+public:
+    LoopFinder(RE_Block_Compiler & compiler)
+    : RE_Inspector(NameProcessingMode::ProcessDefinition), mCompiler(compiler) {}
+    bool in(RE * re) {
+        inspectRE(re);
+        return mFound;
+    }
+protected:
+    void inspectName(Name * n) override {
+        if (!mFound && !mCompiler.usesExternal(n)) RE_Inspector::inspectName(n);
+    }
+    void inspectAssertion(Assertion *) override {}
+    void inspectRep(Rep * rep) override {
+        if (!mFound && (rep->getUB() == Rep::UNBOUNDED_REP)) mFound = mCompiler.repeatedByLoop(rep->getRE());
+        if (!mFound) RE_Inspector::inspectRep(rep);
+    }
+private:
+    RE_Block_Compiler & mCompiler;
+    bool mFound = false;
+};
+
+//  Whether a name is matched by streams given to the compiler, not by its definition.
+bool RE_Block_Compiler::usesExternal(const Name * const name) const {
+    const std::string n = name->getFullName();
+    if (mMain.mExternalNameMap.count(n)) return true;
+    return mMain.mStringClassMap.count(n)
+            && ((mMain.mTextMask == nullptr) || (mMain.mContextDepth > 0) || (name->getDefinition() == nullptr));
+}
+
+//  Whether processUnboundedRep repeats an RE by a loop.
+bool RE_Block_Compiler::repeatedByLoop(RE * const repeated) {
+    if (AlgorithmOptionIsSet(DisableMatchStar)) return true;
+    if (const Name * const n = dyn_cast<Name>(repeated)) {
+        if (mMain.mStringClassMap.count(n->getFullName()) && usesExternal(n)) return false;
+    }
+    if (Seq * const seq = dyn_cast<Seq>(repeated)) {
+        // (P A)*, A of zero width, is P (A P)* A.
+        auto split = seq->end();
+        while ((split != seq->begin()) && (getLengthRange(*(split - 1), mMain.mCodeUnitAlphabet).second == 0)) --split;
+        if ((split != seq->end()) && (split != seq->begin())) {
+            return repeatedByLoop(makeSeq({makeSeq(split, seq->end()), makeSeq(seq->begin(), split)}));
+        }
+    }
+    const std::pair<int, int> one(1, 1);
+    if ((getLengthRange(repeated, mMain.mCodeUnitAlphabet) == one)
+            || (mMain.mIndexingAlphabet && (getLengthRange(repeated, mMain.mIndexingAlphabet) == one))) {
+        if (grepOffset(repeated, mMain.mIndexingAlphabet != nullptr) == 0) return false;
+    }
+    return starForm(repeated).kind == StarForm::Loop;
+}
+
+//
+//  The form of R* and R+:
+//
+//  Masked: for R = S|T1|T2|..., S a class of single code units and the Ti strings of
+//  classes of code units whose first classes, the leads, are disjoint from each other,
+//  from S and from the other classes of the Ti: [a-f]|%[0-9a-f]{2}.  By a MatchStar
+//  through a mask that is the same for all markers (see compileMaskedStar).
+//
+//  Characteristic: by a MatchStar over the occurrences of a characteristic
+//  subexpression C of R (see compileCharacteristicRep).  Not when C has part of a
+//  character only: its first iteration would be by whole characters, with a loop of
+//  its own.  Nor when R has a repetition by a loop: C E2 E1 C is matched from every
+//  occurrence of C in the text, and the loop would then run from all of them, whether
+//  or not a match reaches them, rather than only from the positions reached.
+//
+//  Factored: for R = S|T1|T2|..., S a class of single characters, as S*(T S*)*, for
+//  T S* = T1 S*|T2 S*|..., when it has a characteristic subexpression though R has
+//  none: [a-f]|%[0-9a-f]{2}, where % is in neither S nor the rest of T.
+//
+static bool maskedForm(Alt * const alt, const cc::Alphabet * const codeUnitAlphabet, const bool indexed,
+                       RE * & single, std::vector<std::vector<CC *>> & strings) {
+    // The longest string: a mask has a match of each of its prefixes.
+    const size_t MaxLength = 8;
+    auto codeUnits = [&](RE * re) -> CC * {
+        CC * const cc = dyn_cast<CC>(re);
+        if ((cc == nullptr) || cc->empty() || (cc->getAlphabet() != codeUnitAlphabet)) return nullptr;
+        // (With an index, characters of one code unit only.)
+        if (indexed && (hi_codepoint(cc->back()) > 0x7F)) return nullptr;
+        return cc;
+    };
+    CC * S = nullptr;
+    std::vector<std::vector<CC *>> strs;
+    for (RE * a : *alt) {
+        if (CC * const cc = codeUnits(a)) {
+            S = S ? makeCC(S, cc) : cc;
+            continue;
+        }
+        Seq * const seq = dyn_cast<Seq>(a);
+        if (seq == nullptr) return false;
+        std::vector<CC *> str;
+        for (RE * item : *seq) {
+            int n = 1;
+            if (Rep * const rep = dyn_cast<Rep>(item)) {
+                if ((rep->getLB() != rep->getUB()) || (rep->getLB() > static_cast<int>(MaxLength))) return false;
+                n = rep->getLB();
+                item = rep->getRE();
+            }
+            CC * const cc = codeUnits(item);
+            if (cc == nullptr) return false;
+            str.insert(str.end(), n, cc);
+        }
+        if ((str.size() < 2) || (str.size() > MaxLength)) return false;
+        strs.push_back(std::move(str));
+    }
+    if ((S == nullptr) || strs.empty()) return false;
+    for (size_t i = 0; i < strs.size(); ++i) {
+        CC * const lead = strs[i].front();
+        if (lead->intersects(*S)) return false;
+        for (size_t j = 0; j < strs.size(); ++j) {
+            for (size_t k = (i == j) ? 1 : 0; k < strs[j].size(); ++k) {
+                if (lead->intersects(*strs[j][k])) return false;
+            }
+        }
+    }
+    single = S;
+    strings = std::move(strs);
+    return true;
+}
+
+//
+//  R* or R+ from base (at the next character), for the masked form R = S|T1|T2|...
+//  A lead begins a string, and nothing else, so after it the string is the only way on:
+//  the positions within strings are those after the match of a proper prefix of one.
+//  From a lead reached, the iterations run through S and the leads other than within
+//  strings, and within them through the matches of their prefixes only; they end at the
+//  positions of the run that are not within a string.  (Only from a lead: base may be
+//  within a string that no match has begun, 41 in %41, where S alone applies.)
+//
+Marker RE_Block_Compiler::compileMaskedStar(const StarForm & form, PabloAST * const base, const bool atLeastOne) {
+    PabloAST * const S = compile(form.single).stream();
+    PabloBuilder entry(mMain.mEntryScope);
+    PabloAST * leads = entry.createZeroes();
+    PabloAST * within = entry.createZeroes();
+    PabloAST * matched = entry.createZeroes();
+    for (const auto & str : form.strings) {
+        for (size_t k = 1; k <= str.size(); ++k) {
+            PabloAST * const prefix = compile(makeSeq(str.begin(), str.begin() + k)).stream();
+            if (k == 1) {
+                leads = entry.createOr(leads, prefix, "leads");
+            } else {
+                matched = entry.createOr(matched, prefix, "string_prefixes");
+            }
+            if (k < str.size()) {
+                within = entry.createOr(within, entry.createAdvance(prefix, 1), "within_string");
+            }
+        }
+    }
+    PabloAST * boundary = entry.createNot(within);
+    PabloAST * through = entry.createOr(S, leads);
+    PabloAST * singles = S;
+    if (mMain.mIndexingAlphabet) {
+        // Through the code units before the final one of the next character.
+        PabloAST * const notFinal = entry.createNot(mMain.mIndexStream);
+        through = entry.createOr(through, notFinal);
+        singles = entry.createOr(singles, notFinal);
+        boundary = entry.createAnd(boundary, mMain.mIndexStream);
+    }
+    PabloAST * const fill = entry.createOr(entry.createAnd(through, entry.createNot(within)), matched, "masked_fill");
+    // S*, then from a lead.
+    PabloAST * from = mPB.createMatchStar(base, singles);
+    if (mMain.mIndexingAlphabet) from = mPB.createAnd(from, mMain.mIndexStream);
+    PabloAST * const atLead = mPB.createAnd(from, leads);
+    PabloAST * const ends = mPB.createAnd(mPB.createMatchStar(mPB.createAdvance(atLead, 1), fill), boundary, "masked_ends");
+    if (!atLeastOne) return Marker(mPB.createOr(from, ends, "masked_star"), Position::AtNextChar);
+    // (S+ apart from S*: base may also be the end of a run of S from another.)
+    PabloAST * const plus = processUnboundedRep(form.single, Marker(base, Position::AtNextChar), true).stream();
+    return Marker(mPB.createOr(plus, ends, "masked_plus"), Position::AtNextChar);
+}
+
+RE_Block_Compiler::StarForm RE_Block_Compiler::starForm(RE * const repeated) {
+    StarForm form;
+    if (AlgorithmOptionIsSet(DisableMatchStar) || AlgorithmOptionIsSet(DisableCharacteristicStar)) return form;
+    auto characteristic = [&](RE * R) {
+        std::vector<std::string> rejected;
+        return (log2Form(R, mMain.mCodeUnitAlphabet, mMain.mIndexingAlphabet, rejected) == RepetitionForm::CharacteristicLog2)
+                && CharacteristicSubexpressionAnalysis(R, form.E1, form.C, form.E2)
+                && !splitsCharacter(form.C, mMain.mIndexingAlphabet)
+                && !LoopFinder(*this).in(R);
+    };
+    Alt * const alt = dyn_cast<Alt>(repeated);
+    if (alt && maskedForm(alt, mMain.mCodeUnitAlphabet, mMain.mIndexingAlphabet != nullptr, form.single, form.strings)) {
+        form.kind = StarForm::Masked;
+        return form;
+    }
+    if (characteristic(repeated)) {
+        form.kind = StarForm::Characteristic;
+        return form;
+    }
+    if (alt == nullptr) return form;
+    const std::pair<int, int> one(1, 1);
+    std::vector<RE *> singles;
+    std::vector<RE *> others;
+    for (RE * a : *alt) {
+        const auto units = getLengthRange(a, mMain.mCodeUnitAlphabet);
+        const bool oneCharacter = (units == one)
+                || (mMain.mIndexingAlphabet && (getLengthRange(a, mMain.mIndexingAlphabet) == one));
+        if (oneCharacter && exactCharClass(a)) {
+            singles.push_back(a);
+        } else if (units.first == 0) {
+            return form;
+        } else {
+            others.push_back(a);
+        }
+    }
+    if (singles.empty() || others.empty()) return form;
+    RE * const S = makeAlt(singles.begin(), singles.end());
+    RE * const star = makeRep(S, 0, Rep::UNBOUNDED_REP);
+    for (RE * & t : others) t = makeSeq({t, star});
+    RE * const rest = (others.size() == 1) ? others[0] : makeAlt(others.begin(), others.end());
+    if (characteristic(rest)) {
+        form.kind = StarForm::Factored;
+        form.single = S;
+        form.rest = rest;
+    }
+    return form;
+}
+
 Marker RE_Block_Compiler::processUnboundedRep(RE * const repeated, Marker marker, const bool atLeastOne) {
     // always use PostPosition markers for unbounded repetition.
     PabloAST * base = NextCharacter(marker, mPB);
@@ -1577,21 +1812,22 @@ Marker RE_Block_Compiler::processUnboundedRep(RE * const repeated, Marker marker
             }
         }
     }
-    // A body with a characteristic subexpression C: R+ as the MatchStar over the
-    // occurrences of C (see compileCharacteristicRep), with no loop.  (Not when C
-    // has part of a character only: its first iteration would be by whole
-    // characters, with a loop of its own.)
-    if (LLVM_LIKELY(!AlgorithmOptionIsSet(DisableMatchStar) && !AlgorithmOptionIsSet(DisableCharacteristicStar))) {
-        std::vector<std::string> rejected;
-        RE * E1; RE * C; RE * E2;
-        if ((log2Form(repeated, mMain.mCodeUnitAlphabet, mMain.mIndexingAlphabet, rejected) == RepetitionForm::CharacteristicLog2)
-                && CharacteristicSubexpressionAnalysis(repeated, E1, C, E2)
-                && !splitsCharacter(C, mMain.mIndexingAlphabet)) {
-            Marker plus = compileCharacteristicRep(1, Rep::UNBOUNDED_REP, repeated, E1, C, E2, marker);
-            PabloAST * const ends = NextCharacter(plus, mPB);
-            if (atLeastOne) return Marker(ends, Position::AtNextChar);
-            return Marker(mPB.createOr(base, ends, "characteristic_star"), Position::AtNextChar);
-        }
+    // With no loop, if R has a form for it (see starForm).
+    const StarForm form = starForm(repeated);
+    if (form.kind == StarForm::Characteristic) {
+        Marker plus = compileCharacteristicRep(1, Rep::UNBOUNDED_REP, repeated, form.E1, form.C, form.E2, marker);
+        PabloAST * const ends = NextCharacter(plus, mPB);
+        if (atLeastOne) return Marker(ends, Position::AtNextChar);
+        return Marker(mPB.createOr(base, ends, "characteristic_star"), Position::AtNextChar);
+    }
+    if (form.kind == StarForm::Masked) return compileMaskedStar(form, base, atLeastOne);
+    if (form.kind == StarForm::Factored) {
+        // R+ = S+ | S*(T S*)+.
+        PabloAST * const singles = processUnboundedRep(form.single, Marker(base, Position::AtNextChar), true).stream();
+        PabloAST * const from = mPB.createOr(base, singles);
+        PabloAST * const rest = processUnboundedRep(form.rest, Marker(from, Position::AtNextChar), true).stream();
+        if (atLeastOne) return Marker(mPB.createOr(singles, rest, "factored_plus"), Position::AtNextChar);
+        return Marker(mPB.createOr(from, rest, "factored_star"), Position::AtNextChar);
     }
     // The loops accumulate the ends of the repetitions, including base, the end of none,
     // unless at least one is required. Then a position of base at which a repetition ends

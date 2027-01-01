@@ -29,7 +29,7 @@ static cl::bits<RE_PrintFlags>
 static cl::bits<RE_AlgorithmFlags>
     AlgorithmOptions(cl::values(clEnumVal(DisableLog2BoundedRepetition, "disable log2 optimizations for bounded repetition of bytes"),
                               clEnumVal(DisableMatchStar, "disable MatchStar optimization"),
-                              clEnumVal(DisableCharacteristicStar, "repeat R* by a loop, not a MatchStar over a characteristic subexpression of R")), cl::cat(codegen::RE_EngineOptions));
+                              clEnumVal(DisableCharacteristicStar, "repeat R* by a loop, not a MatchStar over a characteristic subexpression of R or through a mask")), cl::cat(codegen::RE_EngineOptions));
 
 static cl::opt<bool> UnicodeLevel2("U2", cl::desc("Enable Unicode Level matching under canonical and compatible (?K) equivalence."), 
     cl::Hidden, cl::cat(RE_Options));

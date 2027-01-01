@@ -171,13 +171,18 @@ void NFC_CandidateClasses(PipelineBuilder & P, StreamSet * Basis, StreamSet * Ca
 
 //  The insertion and deletion amounts are computed at the last byte of each UTF-8
 //  sequence (Advance) or at its first byte (LookAhead).
+//
+//  With PaddedWorkMask, a mask of the work and of characters that do not change (the
+//  ballast of a flush: FocusedTransform), PaddedOutputMask marks the transformed work
+//  in the transformed padded work.
 void ComputeWorkPlacement(PipelineBuilder & P,
                           std::vector<re::CC *> insertionBixNumCCs,
                           std::vector<re::CC *> deletionBixNumCCs,
                           StreamSet * U8_Basis, StreamSet * WorkSelectionMask,
                           StreamSet * WorkPlacementMask,
                           pablo::BitMovementMode m = pablo::BitMovementMode::Advance,
-                          StreamSet * Mask = nullptr);
+                          StreamSet * Mask = nullptr,
+                          StreamSet * PaddedWorkMask = nullptr, StreamSet * PaddedOutputMask = nullptr);
 
 struct BitXfrmSpec {
     unsigned BitXfrmIndex;
@@ -335,8 +340,9 @@ public:
     // Fill gaps of at most this many unchanged bytes between work regions (0: none).
     void setFillRunGaps(unsigned maxGap) { mFillRunGaps = maxGap; }
 
+    //  (PaddedWorkMask and PaddedOutputMask: see ComputeWorkPlacement.)
     void ComputeWorkPlacementMask(StreamSet * BasisBits, StreamSet * WorkSelectionMask, StreamSet * FinalWorkPlacementMask,
-                                  StreamSet * Mask = nullptr);
+                                  StreamSet * Mask = nullptr, StreamSet * PaddedWorkMask = nullptr, StreamSet * PaddedOutputMask = nullptr);
 
     //  (With a mask over WorkingBasis, only its characters decompose, each run of it
     //  ordered by itself; OutputMask receives the mask over TransformedBasis.)

@@ -1867,7 +1867,18 @@ Marker RE_Block_Compiler::processUnboundedRep(RE * const repeated, Marker marker
 }
 
 inline Marker RE_Block_Compiler::compileStart(Marker marker) {
-    return Marker(mMain.mRegionStart, Position::AtNextCodeUnit);
+    PabloAST * const starts = mMain.mRegionStart;
+    // From everywhere, as for a Start that begins the RE, the starts themselves.
+    if ((marker.stream() == mMain.mIndexStream) || isa<Ones>(marker.stream())) {
+        return Marker(starts, Position::AtNextCodeUnit);
+    }
+    // Otherwise those of them that the items before the Start lead to.
+    if (mMain.mIndexingAlphabet && (marker.position() == Position::AtNextChar)) {
+        // (The marker is at the final code unit of the character at the start.)
+        PabloAST * const finals = ScanToIndex(starts, mMain.mIndexStream, mPB);
+        return Marker(mPB.createAnd(marker.stream(), finals, "start"), Position::AtNextChar);
+    }
+    return Marker(mPB.createAnd(NextCodeUnitStream(marker, mPB), starts, "start"), Position::AtNextCodeUnit);
 }
 
 inline Marker RE_Block_Compiler::compileEnd(Marker marker) {

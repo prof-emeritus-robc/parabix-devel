@@ -575,6 +575,19 @@ Rule * RuleTextParser::parseConversionRule() {
     return makeConversionRule(left, d, right);
 }
 
+//  Whether a set (or a capture of one), resolved, has the end of the text.
+static bool setHasEnd(const RE * re) {
+    if (isa<End>(re)) return true;
+    if (const Capture * c = dyn_cast<Capture>(re)) return setHasEnd(c->getCapturedRE());
+    if (const Name * n = dyn_cast<Name>(re)) return !isFunctionCall(n) && n->getDefinition() && setHasEnd(n->getDefinition());
+    if (const Diff * d = dyn_cast<Diff>(re)) return setHasEnd(d->getLH()) && !setHasEnd(d->getRH());
+    if (const Intersect * x = dyn_cast<Intersect>(re)) return setHasEnd(x->getLH()) && setHasEnd(x->getRH());
+    if (const Alt * alt = dyn_cast<Alt>(re)) {
+        for (const RE * e : *alt) if (setHasEnd(e)) return true;
+    }
+    return false;
+}
+
 //  before_context { completed_result | result_to_revisit } after_context
 RuleSide * RuleTextParser::parseSide() {
     enum Part {Before = 0, Text = 1, After = 2};
@@ -665,16 +678,35 @@ RuleSide * RuleTextParser::parseSide() {
     // or more items, at the end of the text (as in ICU: a [^a] → y replaces a
     // final a, but [^a] a → y does not apply at the start of the text, and
     // [^a] → y does not insert y at the end, as ICU never applies a rule to an
-    // empty match).  The anchors ^ and $ are Start and End, not set members,
-    // and are unaffected.
+    // empty match), or before others that then do (a [^b] [^c] → y replaces a
+    // final a; not with an after context).  The anchors ^ and $ are Start and End,
+    // not set members, and are unaffected.
     size_t firstItem = 0;
     while (firstItem < text.size() && text[firstItem] == nullptr) firstItem++;
-    size_t lastItem = text.size();
-    while (lastItem > firstItem && text[lastItem - 1] == nullptr) lastItem--;
-    for (size_t i = firstItem; i < lastItem; i++) {
+    bool atEnd = true;
+    const bool hasAfter = present[After] && !parts[After].empty();
+    for (size_t i = text.size(); i-- > firstItem; ) {
         if (text[i] == nullptr) continue;
-        const bool atEnd = (i + 1 == lastItem) && (i > firstItem);
-        text[i] = resolveTextBoundary(text[i], atEnd ? BoundaryResolution::End : BoundaryResolution::None, &rebuilt);
+        const bool end = atEnd && (i > firstItem);
+        //  (A segment of several items, (a [^b]): its last items likewise.)
+        Capture * const segment = dyn_cast<Capture>(text[i]);
+        if (Seq * const items = segment ? dyn_cast<Seq>(segment->getCapturedRE()) : nullptr;
+                items && atEnd && std::none_of(items->begin(), items->end(), [](const RE * e) {return isa<Capture>(e);})) {
+            std::vector<RE *> resolved(items->begin(), items->end());
+            for (size_t j = resolved.size(); j-- > 0; ) {
+                const bool last = atEnd && (i > firstItem || j > 0);
+                resolved[j] = resolveTextBoundary(resolved[j], last ? BoundaryResolution::End : BoundaryResolution::None, &rebuilt);
+                atEnd = last && setHasEnd(resolved[j]) && !hasAfter;
+            }
+            if (!std::equal(resolved.begin(), resolved.end(), items->begin())) {
+                Capture * const c = makeCapture(segment->getName(), seq(resolved, 0, resolved.size()));
+                rebuilt[segment] = c;
+                text[i] = c;
+            }
+            continue;
+        }
+        text[i] = resolveTextBoundary(text[i], end ? BoundaryResolution::End : BoundaryResolution::None, &rebuilt);
+        atEnd = end && setHasEnd(text[i]) && !hasAfter;
     }
     RE * completed = seq(text, 0, completedEnd);
     RE * revisit = seq(text, revisitStart, text.size());

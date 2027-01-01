@@ -1710,6 +1710,12 @@ These options choose among strategies for compiling regular expressions (doc/re-
     =zero                              -   fully process the file
   --multiplexed-stream-limit=<uint>    - With --re-multiplex=auto, the most streams of multiplexed
                                          codes used in place of the 21-bit Unicode basis
+  --re-mode=<value>                    - The indexing mode of the regular expression, for tests and
+                                         measurements: an error where it cannot match it
+    =auto                              -   chosen by the engine (default)
+    =byte                              -   UTF-8 code units (for well-formed input)
+    =utf8                              -   UTF-8 code units with an index of the characters
+    =unicode                           -   one position for each character
   --re-multiplex=<value>               - Match over the codes of a multiplexed alphabet of the
                                          character classes of a regular expression, rather than the
                                          21-bit Unicode basis

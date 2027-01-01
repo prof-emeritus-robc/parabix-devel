@@ -5,7 +5,8 @@
 
 //  The preconditions of the regular expression engine (checkPreconditions)
 //  for REs that it supports and does not support, and the capture removal of
-//  the goals.  Only the RE passes are run: no pipeline is compiled.
+//  the goals; the mode chosen for an RE and those that can be given for it.
+//  Only the RE passes are run: no pipeline is compiled.
 
 #include <kernel/re/regexp_engine.h>
 #include <re/adt/adt.h>
@@ -16,6 +17,7 @@
 #include <re/unicode/regex_passes.h>
 #include <toolchain/toolchain.h>
 #include <llvm/Support/raw_ostream.h>
+#include <algorithm>
 #include <string>
 #include <vector>
 
@@ -117,6 +119,55 @@ int main(int argc, char * argv[]) {
             llvm::errs() << "FAIL " << c.pattern << " (" << goalName(c.goal) << ", "
                          << c.sourceEncoding->getName() << "): expected "
                          << (c.supported ? "supported" : "unsupported") << "\n" << preconditionReport(failures);
+        }
+    }
+    // The mode chosen for an RE, and the other modes given for it (--re-mode).
+    {
+        struct ModeCase {
+            const char * pattern;
+            RE_Goal goal;
+            RE_ForcedMode chosen;
+            std::vector<RE_ForcedMode> possible;    // those accepted, if given
+            bool forceUnicode = false;              // RE_ModeOptions::forceUnicodeIndexing
+            bool partialSpans = false;
+        };
+        constexpr auto Byte = RE_ForcedMode::Byte;
+        constexpr auto Indexed = RE_ForcedMode::UTF8Indexed;
+        constexpr auto Unicode = RE_ForcedMode::UnicodeIndexed;
+        const ModeCase cases[] = {
+            {"abc", RE_Goal::MatchEnds, Byte, {Byte, Indexed, Unicode}},
+            {"abc", RE_Goal::MatchEnds, Unicode, {Unicode}, true},
+            {"[a\\x{E9}]b", RE_Goal::MatchEnds, Indexed, {Indexed, Unicode}},       // several UTF-8 lengths
+            {"([a-z])\\1", RE_Goal::MatchEnds, Unicode, {Byte, Unicode}},          // at a distance in code units
+            {"(?<!a)(?!b)", RE_Goal::MatchEnds, Indexed, {Indexed, Unicode}},      // empty, within a character
+            {"a*", RE_Goal::MatchEnds, Byte, {Byte, Indexed, Unicode}},            // empty, with no assertion
+            {"(?:\\x{E9}*\\s){20}", RE_Goal::MatchEnds, Unicode, {Unicode}},      // expanded on code units
+            {"foo.*bar", RE_Goal::MatchSpans, Unicode, {Unicode}},                 // spans not exact
+            {"\\x{E9}(?:\\x{E9}a|b){3,17}", RE_Goal::MatchEnds, Unicode, {Indexed, Unicode}, false, true}, // partial spans
+        };
+        for (const ModeCase & c : cases) {
+            auto prepared = [&](RE_ForcedMode m) {
+                RE_ModeOptions opts;
+                opts.goal = c.goal;
+                opts.forceUnicodeIndexing = c.forceUnicode;
+                opts.partialSpans = c.partialSpans;
+                opts.forcedMode = m;
+                return prepareRE(RE_Parser::parse(c.pattern), opts);
+            };
+            const RE_Mode mode = prepared(RE_ForcedMode::Auto).mode;
+            const RE_ForcedMode chosen = (mode.lengthAlphabet == &cc::UTF8) ? Byte
+                                       : (mode.indexAlphabet == &cc::UTF8) ? Indexed : Unicode;
+            bool expected = (chosen == c.chosen);
+            for (const RE_ForcedMode m : {Byte, Indexed, Unicode}) {
+                const bool possible = std::find(c.possible.begin(), c.possible.end(), m) != c.possible.end();
+                expected = expected && (checkPreconditions(prepared(m)).empty() == possible);
+            }
+            if (!expected) {
+                errors++;
+                llvm::errs() << "FAIL the modes of " << c.pattern << " (" << goalName(c.goal) << "): "
+                             << planRE(prepared(RE_ForcedMode::Auto)).modeName() << "\n";
+                for (const std::string & other : otherModes(prepared(RE_ForcedMode::Auto))) llvm::errs() << "  not " << other << "\n";
+            }
         }
     }
     // Search and replace: the search pattern with its replacement.

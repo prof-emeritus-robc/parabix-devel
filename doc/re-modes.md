@@ -138,17 +138,24 @@ occurrences of C:
   from a C that is the first code unit of a character (`[\xD0\xD1]` for
   `.[а-я]{2,90}`) are never found, and the repetition keeps the indexed
   advances of `compileRep`;
-- `FilterByMask` by the occurrences of C leaves one position per occurrence,
-  where `FilteredRepetitionKernel` counts with ordinary advances: the starts
-  advanced m−1 and ANDed with the runs of m−1 steps (by doubling), then a
-  `MatchStar` through the steps within n−m of them;
+- `FilterByMask` by the occurrences of C leaves one position per occurrence, and
+  one per region follow (below), where `FilteredRepetitionKernel` counts with
+  ordinary advances: the starts advanced m−1 and ANDed with the runs of m−1
+  steps (by doubling), then a `MatchStar` through the steps within n−m of them;
 - `SpreadByMask` returns the result to the text as the `FilteredRep_` external
   X of P R{m−1,n−1} E1 C, a variable-length first element, and the RE becomes
   X E2 S.
 
 The steps join occurrences only within a region, so the counts in the filtered
-space do not cross region boundaries. The starts and spans are then found from
-these ends by the strategies of §4, which analyze the RE as it was (the
+space do not cross region boundaries. The follows of the regions (the line ends
+of icgrep) are kept in the filtered space too: they have no start, step or last,
+and are never between two occurrences joined by a step. They bound the lag: the
+filtered kernels run when a block of positions is complete, so without them the
+pipeline holds the text until a block of occurrences has come (the whole of a
+text with few or none). A text with no regions, or a very long region, is still
+held.
+
+The starts and spans are then found from these ends by the strategies of §4, which analyze the RE as it was (the
 external stands only in the kernel of the ends); for `P R{n} S`, the spans
 and `P R{m,n} S` with n bounded, the spans are found in the filtered positions
 themselves (§4, filtered repetitions), and for `P R{m,} S`
@@ -399,6 +406,26 @@ The UTF-8 indexed mode, where byte mode does not apply:
 So `-UnicodeIndexing` alone usually gives the UTF-8 indexed mode, and
 `-UnicodeBasisMode` rules out the UTF-8 indexed mode, so the two together force
 Unicode indexing.
+
+**Giving a mode.** icgrep's `--re-mode=byte|utf8|unicode` (`RE_ModeOptions::forcedMode`)
+gives the mode of the RE, for tests and measurements, in place of the choice above
+(`auto`). It is not for the pipelines that the engine makes for a part of the RE
+(`LAuni_`), which keep the mode they need, and unlike `-UnicodeBasisMode` it leaves the
+choice of multiplexed codes. A mode that cannot match the RE is an error, by its
+preconditions. So is one that would match it wrongly with none to fail
+(`wrongInForcedMode`):
+
+- where full Unicode indexing is required (`forceUnicodeIndexing`), or dropped input;
+- UTF-8 indexed: a back reference, which is at a distance in characters;
+- byte mode: a class of characters of several UTF-8 lengths, a property or `.`, as the
+  item after it is taken to be one code unit on (`,,[é中]`); an empty match that may
+  be found within a character; partial spans that may split one.
+
+For some REs byte mode can be given though it is not chosen, as for
+`([a-z])\1`, whose distance is fixed in code units. `-ShowPlan` prints, after the mode of an
+RE, the other two: why each was not chosen, and whether it can be given (`otherModes`).
+`QA/mode_perf.py` times the three, and works out the cost of an indexed advance and of
+full Unicode indexing on a machine.
 
 Mode passes can still break a mode's precondition after the mode is chosen (a
 simplification merging `(?:é|b)` into a mixed-length class after byte mode was
@@ -1090,6 +1117,10 @@ represents the text by the `k = ⌈log2(n + 1)⌉` bits of their codes. For
   (unions, intersections and complements of the collected CCs, code 0 included)
   is expressible (`codes`, `expressible`); its signature (ranges and codes) goes
   into kernel signatures.
+- **Properties** (`\w`, `\p{Lu}`) resolved to a class are of the partition as the
+  CCs are, and compiled from the codes (`compileProperty`). An RE with no classes
+  (only `.`) distinguishes no characters, and has one stream of codes that it does
+  not read.
 - **At the kernel boundary:** every RE and analysis stays in the Unicode
   alphabet; CCs are translated to codes where a kernel is made (`RE_Kernel`,
   `compileClasses` with `MultiplexedClassesKernel`, string-class kernels, capture
@@ -1100,9 +1131,9 @@ represents the text by the `k = ⌈log2(n + 1)⌉` bits of their codes. For
   lookaheads) uses the same codes, so each reversal reverses `k` streams, and the
   barriers are a class of codes.
 - **When:** `--re-multiplex=off|auto|force` (default `auto`): multiplex unless the
-  RE needs code points (back-references and fixed-distance references, properties
-  and boundaries compiled from code points, the text of a replacement, CCs of other
-  alphabets, names without definitions, no CCs), and only if the codes need at most
+  RE needs code points (back-references and fixed-distance references,
+  boundaries compiled from code points, the text of a replacement, CCs of other
+  alphabets, names without definitions), and only if the codes need at most
   `--multiplexed-stream-limit` streams (8). `-ShowREs` prints the decision.
   Sources already of 21 bits (grepcsv, xlit) are unchanged.
 - **Ill-formed UTF-8** has defined semantics for both bases
@@ -1205,8 +1236,8 @@ icgrep matches the alternation of the members, xlit the longest, possessively.
   (§6), with an n-fold expansion of the match for n references.
 - **Text masks:** not with starts by reversal or negative lookaheads of variable
   length, nor in the UTF-8 indexed mode on a source of UTF-8.
-- **Multiplexing:** not for references, properties compiled from code points,
-  boundaries, or replacement text.
+- **Multiplexing:** not for references, boundaries such as `\b{g}`, or
+  replacement text.
 
 ## 11. Open work
 
@@ -1225,8 +1256,8 @@ icgrep matches the alternation of the members, xlit the longest, possessively.
   before it, so each step with a hard lookahead would divide the transform into
   passes; no transform is known to need it. `ReversedStashSource` is serial,
   though it is a function of block addresses only.
-- **Multiplexing:** fold the `\b{g}`/`\b{w}` classes and property externals into
-  the main partition (reversal needs the boundaries computed forward, §5); a code assignment that keeps the
+- **Multiplexing:** fold the `\b{g}`/`\b{w}` classes into the main
+  partition (reversal needs the boundaries computed forward, §5); a code assignment that keeps the
   basis CCs coarse and each CC's codes contiguous, with a cost model choosing
   multiplexed codes or 21 bits; one partition per pipeline or per RE, and split
   partitions; byte-mode multiplexing where `byteTestsWithinLimit` fails, only if

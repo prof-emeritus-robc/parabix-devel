@@ -61,6 +61,8 @@ struct TransformEntry {
     // visibility="internal": used by other transforms, not for direct use.
     bool internal = false;
     std::vector<std::string> aliases;
+    // The transform as applied within the filter of another (see withinFilterName).
+    bool withinFilter = false;
     bool isBuiltIn() const {return file.empty();}
 };
 
@@ -95,6 +97,11 @@ public:
     // Returns nullptr for an unknown name.  The name is resolved as resolve does,
     // with fallback, so :: references in rules fall back too.
     const TransformEntry * lookup(const std::string & name) const;
+    // The name of an entry for a transform of a file as it is applied within the
+    // filter of another, whose rules may be planned otherwise there (the texts of
+    // the rules end with the runs of the filter, see MoveTextAnchors).  The entry
+    // is made when it is first looked up; it is not among the entries.
+    static std::string withinFilterName(const TransformEntry & entry);
     // The name looked up as written (with the Any source implied, aliases,
     // BCP 47 field aliases and script names), then, if that fails, by the
     // fallback that setNameFallback chose.  Results are cached.
@@ -112,6 +119,7 @@ private:
     const TransformEntry * lookupExact(const std::string & name) const;
     NameResolution resolveUncached(const std::string & name) const;
     std::vector<TransformEntry> mEntries;
+    mutable std::map<std::string, std::unique_ptr<TransformEntry>> mWithinFilter;   // by name
     std::map<std::string, size_t> mIndex;   // lower-cased name -> entry
     std::map<std::string, size_t> mScriptIndex;   // name with scripts as lower-cased codes -> entry
     std::map<std::string, std::string> mSideNames;   // lower-cased sources and targets -> as written

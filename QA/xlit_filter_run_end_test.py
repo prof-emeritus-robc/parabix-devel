@@ -18,6 +18,7 @@
 #  xlit_filter_run_end_test.py <xlit binary> [--extended-testing]
 
 import os
+import re
 import subprocess
 import sys
 import tempfile
@@ -33,7 +34,16 @@ OUTSIDE = [[], ["--utf8-mode"], ["--divcode-groups=0"], ["-thread-num=4", "-segm
 # run ends: issue #51), and wholly in Unicode mode.
 CAPTURES = [[], ["--capture-strings=0"], ["--capture-strings=0", "--mixed-modes=0"], ["--capture-strings=0", "--utf8-mode=0"]]
 
-# (rules, [(line, expected result)], [configurations])
+# Those of a transform within the filter of another: as shape groups, too.
+NESTED = [[], ["--apply-shape-groups=0"], ["--utf8-mode=0", "--apply-shape-groups=0"]]
+
+XML = """<?xml version="1.0" encoding="UTF-8" ?>
+<supplementalData><transforms><transform source="%s" target="%s" direction="forward"><tRule><![CDATA[
+%s]]></tRule></transform></transforms></supplementalData>
+"""
+
+# (rules, [(line, expected result)], [configurations], the rules of the transform
+# TestRun-... that they apply)
 GROUPS = [
     # Filtered runs before a Null stage: [$] at the end of a run
     (":: [a-z] ;\n:: Null ;\nb a [$] \u2192 X ;\n",
@@ -91,6 +101,29 @@ GROUPS = [
     # A dot at the end of a run (as byn_Latn-byn_Ethi/Xaleget)
     (":: [^a…] ;\n:: Null ;\n'.' ([0-9….]) > '.' $1 ;\n'.' ([^0-9.]) > Q $1 ;\n",
      [('x.', 'xQ'), ('x.a', 'xQa'), ('x.5', 'x.5'), ('x..', 'x..'), ('x.b', 'xQb'), ('x.…', 'xQ…')], CAPTURES),
+    # Optional and repeated texts end with the run: the plan's contexts that stand
+    # for what may not follow them do not see beyond it
+    (":: [^k] ;\n:: Null ;\na [kb]? > X ;\n",
+     [('ak', 'Xk'), ('ab', 'X'), ('a', 'X'), ('akab', 'XkX'), ('ac', 'Xc')], OUTSIDE),
+    # ... one that an earlier rule's after context sees there
+    (":: [^k] ;\n:: Null ;\na } k > Y ;\na [bc]? > Z ;\n",
+     [('ak', 'Yk'), ('ab', 'Z'), ('aak', 'ZYk'), ('a', 'Z'), ('ad', 'Zd')], OUTSIDE),
+    # ... strings
+    (":: [^b] ;\n:: Null ;\n[c{ck}{cab}] > X ;\n",
+     [('cab', 'Xab'), ('ca', 'Xa'), ('ck', 'X'), ('cb', 'Xb'), ('cacb', 'XaXb')], OUTSIDE),
+    # Each of several complements that end a text matches at the end of a run
+    (":: [^k] ;\n:: Null ;\na [^b] [^c] > X ;\n",
+     [('a', 'X'), ('ak', 'Xk'), ('ad', 'X'), ('ab', 'ab'), ('adc', 'adc'), ('add', 'X')], OUTSIDE),
+    # ... in a segment of several items, at the end of the text, too
+    (":: [^k] ;\n:: Null ;\n(c [^b] [^a]) > $1 2 ;\n",
+     [('c', 'c2'), ('ck', 'c2k'), ('cd', 'cd2'), ('cdd', 'cdd2'), ('cda', 'cda'), ('cb', 'cb')], CAPTURES),
+    # The same of the rules of a transform applied within the filter
+    (":: [^k] ;\n:: TestRun-Outer ;\n",
+     [('ak', 'Xk'), ('ab', 'X'), ('ck', 'c2k'), ('cb', 'cb'), ('eek', 'eek'), ('eet', 'te'), ('et', 'te')], NESTED,
+     "a [kb]? > X ;\n(c [^b]) > $1 2 ;\ne+ ([kt]) > $1 e ;\n"),
+    # ... or of a step's filter
+    (":: [^k] TestRun-Step ;\n",
+     [('ak', 'Xk'), ('a', 'X'), ('aba', 'XbX')], NESTED, "a k? > X ;\n"),
 ]
 if EXTENDED:
     GROUPS += [
@@ -112,11 +145,17 @@ def main():
             rules = os.path.join(tmp, "rules.txt")
             with open(rules, "w", encoding="utf-8") as f:
                 f.write(rules_text)
+            options = []
+            if len(group) > 3:
+                name = re.search(r"TestRun-(\w+)", rules_text)
+                with open(os.path.join(tmp, name.group(0) + ".xml"), "w", encoding="utf-8") as f:
+                    f.write(XML % ("TestRun", name.group(1), group[3]))
+                options = ["--transforms-dir=" + tmp]
             input = os.path.join(tmp, "input.txt")
             with open(input, "w", encoding="utf-8") as f:
                 f.write("".join(line + "\n" for line, _ in cases))
             for config in configs:
-                run = subprocess.run([xlit] + config + ["--lines", "--rules-file=" + rules, input], capture_output=True)
+                run = subprocess.run([xlit] + options + config + ["--lines", "--rules-file=" + rules, input], capture_output=True)
                 if run.returncode != 0:
                     failures += 1
                     print("FAIL %r %s: exit status %d\n%s" % (rules_text, " ".join(config), run.returncode,

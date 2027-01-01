@@ -890,8 +890,13 @@ static void listTransforms(const ldml::TransformRegistry & registry) {
 struct TransformAnalysis {
     bool implementable = false;
     ldml::TransformPlan plan;
+    //  The rules planned.
+    std::vector<ldml::Rule *> rules;
     std::vector<std::string> problems;
     std::vector<std::string> revisitReport;     // with --revisit-report
+    //  The transforms applied as without the filter in effect, as their plans
+    //  within it are not implementable (see planWithinFilter).
+    std::vector<std::string> notWithinFilter;
     //  With --entity-groups: the conversion groups of the rules as given, with
     //  their entity plans (doc/xlit.md §5.5), and for each step of plan, its
     //  group (an index in entityGroups), or -1: only where the steps correspond
@@ -1120,7 +1125,11 @@ private:
     //  capture elimination, order disambiguation, planning, and checking the
     //  transforms the plan's steps invoke), given the rules to extract as
     //  forward rules.
-    TransformAnalysis analyzeRules(const std::vector<ldml::Rule *> & parsed, ldml::TransformDirection direction);
+    //  within: as applied within the filter of another transform.
+    TransformAnalysis analyzeRules(const std::vector<ldml::Rule *> & parsed, ldml::TransformDirection direction, bool within = false);
+    //  The transforms invoked within a filter by their plans there, where these
+    //  differ (see ldml::TransformRegistry::withinFilterName).
+    void planWithinFilter(TransformAnalysis & a, bool within);
     //  The value of a transform called by a rule (&T($k)) on the characters of a
     //  set (see ldml::ExpandFunctionCalls).
     bool evaluateFunction(const ldml::TransformID & transform, const UCD::UnicodeSet & chars,
@@ -1238,7 +1247,7 @@ const TransformAnalysis & TransformAnalyzer::analyze(const ldml::TransformEntry 
         const std::vector<ldml::Rule *> parsed = xlit::timedPhase(xlit::PhaseKind::Analysis, "parse the rules", [&] {
             return ldml::parseTransformRules(ldml::extractTRules(readFile(entry->file)));
         });
-        a = analyzeRules(parsed, entry->direction);
+        a = analyzeRules(parsed, entry->direction, entry->withinFilter);
         if (OnlyGroup > 0 && name == OnlyGroupTransform) restrictToGroup(a, OnlyGroup);
     } catch (const std::exception & e) {
         a.problems.push_back(std::string("rules not loaded: ") + e.what());
@@ -1787,7 +1796,33 @@ static void alignEntityGroups(const std::vector<ldml::Rule *> & extracted, Trans
     }
 }
 
-TransformAnalysis TransformAnalyzer::analyzeRules(const std::vector<ldml::Rule *> & parsed, ldml::TransformDirection direction) {
+void TransformAnalyzer::planWithinFilter(TransformAnalysis & a, const bool within) {
+    for (ldml::TransformStep & step : a.plan.steps) {
+        if (step.kind != ldml::TransformStep::Kind::Transform || !(within || step.filter || a.plan.filter)) continue;
+        const ldml::TransformEntry * const used = mRegistry.lookup(step.transform.getText());
+        if (used == nullptr || used->isBuiltIn() || used->withinFilter) continue;
+        const ldml::TransformEntry * const inFilter = mRegistry.lookup(ldml::TransformRegistry::withinFilterName(*used));
+        const TransformAnalysis & w = analyze(inFilter);
+        const TransformAnalysis & u = analyze(used);
+        bool differs = w.rules.size() != u.rules.size();
+        for (size_t i = 0; i < w.rules.size() && !differs; i++) {
+            differs = ldml::printRule(w.rules[i]) != ldml::printRule(u.rules[i]);
+        }
+        for (const ldml::TransformStep & s : w.plan.steps) {
+            if (differs || s.kind != ldml::TransformStep::Kind::Transform) continue;
+            const ldml::TransformEntry * const e = mRegistry.lookup(s.transform.getText());
+            differs = e && e->withinFilter;
+        }
+        if (!differs) continue;
+        if (w.implementable) {
+            step.transform = ldml::TransformID(inFilter->canonicalName);
+        } else if (u.implementable) {
+            a.notWithinFilter.push_back(used->canonicalName);
+        }
+    }
+}
+
+TransformAnalysis TransformAnalyzer::analyzeRules(const std::vector<ldml::Rule *> & parsed, ldml::TransformDirection direction, const bool within) {
     TransformAnalysis a;
     try {
         std::vector<ldml::Rule *> rules = direction == ldml::TransformDirection::Forward
@@ -1802,7 +1837,7 @@ TransformAnalysis TransformAnalyzer::analyzeRules(const std::vector<ldml::Rule *
         //  of large sets, e.g. DisambiguateOrder's negated after contexts, which
         //  would join the components.)
         if (SplitComponents > 0) rules = xlit::timedPhase(xlit::PhaseKind::Analysis, "SplitIndependentComponents", [&] {return ldml::SplitIndependentComponents(rules, SplitComponents);});
-        rules = xlit::timedPhase(xlit::PhaseKind::Analysis, "MoveTextAnchors", [&] {return ldml::MoveTextAnchors(rules);});
+        rules = xlit::timedPhase(xlit::PhaseKind::Analysis, "MoveTextAnchors", [&] {return ldml::MoveTextAnchors(rules, within);});
         rules = xlit::timedPhase(xlit::PhaseKind::Analysis, "EnumerateRepeatedCaptures", [&] {return ldml::EnumerateRepeatedCaptures(rules);});
         //  (Set aside before revisits are composed: see ldml::FrontLetterRevisits.)
         const ldml::FrontLetterFamilies frontLetters = ldml::SetAsideFrontLetterRevisits(rules);
@@ -1835,14 +1870,15 @@ TransformAnalysis TransformAnalyzer::analyzeRules(const std::vector<ldml::Rule *
             rules = ldml::TrivialCaptureElimination(rules, nullptr, false, false);
             rules = ldml::NullableCaptureElimination(rules);
         }
-        rules = xlit::timedPhase(xlit::PhaseKind::Analysis, "SplitLeadingRuns", [&] {return ldml::SplitLeadingRuns(rules);});
-        rules = xlit::timedPhase(xlit::PhaseKind::Analysis, "SplitMiddleRuns", [&] {return ldml::SplitMiddleRuns(rules);});
+        rules = xlit::timedPhase(xlit::PhaseKind::Analysis, "SplitLeadingRuns", [&] {return ldml::SplitLeadingRuns(rules, nullptr, within);});
+        rules = xlit::timedPhase(xlit::PhaseKind::Analysis, "SplitMiddleRuns", [&] {return ldml::SplitMiddleRuns(rules, nullptr, within);});
         rules = xlit::timedPhase(xlit::PhaseKind::Analysis, "ExpandContextCaptureStrings", [&] {return ldml::ExpandContextCaptureStrings(rules);});
         ldml::FiniteTextStats fstats;
-        rules = xlit::timedPhase(xlit::PhaseKind::Analysis, "ExpandFiniteTexts", [&] {return ldml::ExpandFiniteTexts(rules, &fstats);});
+        rules = xlit::timedPhase(xlit::PhaseKind::Analysis, "ExpandFiniteTexts", [&] {return ldml::ExpandFiniteTexts(rules, &fstats, within);});
         ldml::DisambiguationStats dstats;
-        rules = xlit::timedPhase(xlit::PhaseKind::Analysis, "DisambiguateOrder", [&] {return ldml::DisambiguateOrder(rules, &dstats);});
+        rules = xlit::timedPhase(xlit::PhaseKind::Analysis, "DisambiguateOrder", [&] {return ldml::DisambiguateOrder(rules, &dstats, within);});
         ldml::RestoreMarkRunGroups(rules, markRunGroups);
+        a.rules = rules;
         a.plan = xlit::timedPhase(xlit::PhaseKind::Analysis, "planTransform", [&] {return ldml::planTransform(rules);});
         translateCaptureContexts(a.plan);
         //  The MultipleCaptureMultipleReplacement rules whose before contexts may
@@ -1967,6 +2003,7 @@ TransformAnalysis TransformAnalyzer::analyzeRules(const std::vector<ldml::Rule *
                 a.problems.push_back("unimplemented transform " + used->canonicalName);
             }
         }
+        planWithinFilter(a, within);
     } catch (const std::exception & e) {
         a.problems.push_back(std::string("rules not loaded: ") + e.what());
     }
@@ -2037,6 +2074,10 @@ static void printPlan(const std::string & label, const TransformAnalysis & a,
         toolio::out() << "  problem: " << shown << "\n";
     }
     if (a.plan.filter) toolio::out() << "  filter " << ldml::printUnicodeSet(a.plan.filter) << "\n";
+    for (const std::string & t : a.notWithinFilter) {
+        toolio::out() << "  (" << t << " is planned as without the filter, beyond which the texts of its rules may see: "
+                      << "its plan within a filter is not implementable)\n";
+    }
     if (choice && !choice->aligned) {
         toolio::out() << "  shape groups not applied: the segments of the two plans do not correspond (filters, or different transform rules)\n";
     }
@@ -14838,7 +14879,12 @@ public:
     FilterRunInsideClasses() : re::RE_Transformer("FilterRunInsideClasses") {}
 protected:
     re::RE * transformName(re::Name * name) override {
-        static re::Name * const any = re::makeName(FilterRunInsideName, re::makeCC(0, 0x10FFFF, &cc::Unicode));
+        //  (External: a set intersected with it is not simplified to the set.)
+        static re::Name * const any = [] {
+            re::Name * const n = re::makeName(FilterRunInsideName, re::makeCC(0, 0x10FFFF, &cc::Unicode));
+            n->setExternal();
+            return n;
+        }();
         return name->getFullName() == FilterRunInsideName ? any : name;
     }
 };
@@ -17909,6 +17955,9 @@ static const TransformAnalyzer::ShapeChoice & shapeChoice(const ldml::TransformR
     xlit::PhaseScope phase(xlit::PhaseKind::Analysis, "shape choice of " + entry->canonicalName);
     TransformAnalyzer::ShapeChoice choice;
     const TransformAnalysis & a = analyzer.analyze(entry);
+    //  (Within a filter, where its plan differs there: the shape groups are not
+    //  planned with the runs of the filter.)
+    if (entry->withinFilter) return analyzer.mShapeChoices.emplace(entry->canonicalName, std::move(choice)).first->second;
     //  (--only-group: the group by the regular plan, its shape groups being
     //  those of the whole transform.)
     if (OnlyGroup > 0 && entry->canonicalName == OnlyGroupTransform) {

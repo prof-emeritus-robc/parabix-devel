@@ -119,6 +119,10 @@ struct RE_context {
 // --input-errors says before any transform).
 extern bool RE_WellFormedInputByDefault;
 
+// A mode given for an RE (--re-mode), for tests and measurements, instead of
+// the one that the engine chooses (Auto).
+enum class RE_ForcedMode {Auto, Byte, UTF8Indexed, UnicodeIndexed};
+
 struct RE_ModeOptions {
     // Set by a caller for its own reasons (grep's Unicode record-break mode,
     // or -- until match-span support lands -- its coloring requirement)
@@ -126,6 +130,13 @@ struct RE_ModeOptions {
     bool forceUnicodeIndexing = false;
     bool unicodeIndexingOverride = false; // debug: always use full Unicode indexing
     bool unicodeBasisOverride = false;    // debug: disable the UTF8-indexed optimization
+    // The mode given for the RE itself, not for the pipelines that the engine makes
+    // for a part of it. It overrides the choice of the engine and
+    // unicodeIndexingOverride, not forceUnicodeIndexing. Where the mode would give
+    // wrong matches or cannot match the RE, its preconditions fail
+    // (checkPreconditions). Byte mode does not find the ill-formed input that a
+    // class with U+FFFD, such as `.`, matches.
+    RE_ForcedMode forcedMode = RE_ForcedMode::Auto;
     unsigned byteCClimit = 6;
     // What the RE is prepared for (see re::RE_Goal), which selects its passes.
     re::RE_Goal goal = re::RE_Goal::MatchEnds;
@@ -176,6 +187,8 @@ struct PreparedRE {
     re::RE * re = nullptr;
     RE_Mode mode{nullptr, nullptr};
     RE_ModeOptions options;
+    // For -ShowPlan: each mode not used, and why (see otherModes).
+    std::vector<std::string> otherModes;
     // The range of match lengths, in the mode's length alphabet.
     std::pair<int, int> lengthRange() const;
     // Must every match end at the end anchor $?
@@ -217,6 +230,11 @@ struct PreconditionFailure {
 
 std::vector<PreconditionFailure> checkPreconditions(const PreparedRE & prepared,
                                                     const cc::Alphabet * sourceEncoding = &cc::UTF8);
+
+// The modes other than that of a prepared RE, on a source of UTF-8: each with why
+// it was not chosen, and whether it could be given (RE_ModeOptions::forcedMode) or
+// why not.
+std::vector<std::string> otherModes(const PreparedRE & prepared);
 
 //
 // The plan of the engine for a prepared RE on a source of an encoding: how its
@@ -1409,6 +1427,7 @@ private:
     bool mHaveSourceContext;
     RE_context mSourceContext;
     RE_ModeOptions mModeOptions;
+    std::vector<std::string> mOtherModes;       // see PreparedRE::otherModes
     bool mPrepared;
     bool mHaveMode;
     RE_Mode mMode;

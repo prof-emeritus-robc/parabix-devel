@@ -5750,6 +5750,31 @@ protected:
     }
 };
 
+// The boundaries of a text (each marked at the position after it) for a reversal of its
+// regions in place: each at the position before it, and the one before a region, which
+// its reversal reaches last, at the follow of that region.  (The position before a region is
+// the follow of another, or there is none.)
+class ReversibleBoundaries final : public pablo::PabloKernel {
+public:
+    ReversibleBoundaries(LLVMTypeSystemInterface & ts, StreamSet * Boundaries, StreamSet * Starts, StreamSet * Follows,
+                         StreamSet * Marks)
+    : PabloKernel(ts, "ReversibleBoundaries",
+                  {Binding{"Boundaries", Boundaries, FixedRate(1), LookAhead(1)},
+                   Binding{"Starts", Starts}, Binding{"Follows", Follows}},
+                  {Binding{"Marks", Marks}}) {}
+protected:
+    void generatePabloMethod() override {
+        PabloBuilder pb(getEntryScope());
+        PabloAST * const boundaries = getInputStreamSet("Boundaries")[0];
+        PabloAST * const follows = getInputStreamSet("Follows")[0];
+        PabloAST * const inRegion = pb.createNot(follows);
+        PabloAST * const before = pb.createAnd(pb.createLookahead(boundaries, 1), inRegion);
+        PabloAST * const atStart = pb.createAnd(getInputStreamSet("Starts")[0], boundaries);
+        PabloAST * const atFollow = pb.createAnd(pb.createMatchStar(atStart, inRegion), follows);
+        writeOutputStreamSet("Marks", std::vector<PabloAST *>{pb.createOr(before, atFollow)});
+    }
+};
+
 // Where the anchors of a reversed RE hold in the reversed regions, given the
 // marks of ForwardAnchorMarks reversed (Reversed), and the region starts,
 // follows and barriers.  The End of a region of the text, at its follow f,
@@ -6194,16 +6219,19 @@ void RE_PipelineBuilder::reversedStarts(RE * re, StreamSet * starts, Name * look
     // before a mark, a break after it).  A boundary between positions q - 1
     // and q is marked at q; reversed, it is between the reversed positions of
     // q and q - 1, marked at that of q - 1: the stream is shifted back by one
-    // position, and reversed with the text.  (At the far edge of a region,
-    // its barrier, a line break, keeps its bit: a boundary, as the one before
-    // the region; see reversalBarriers.)
+    // position, and reversed with the text.  (At the far edge of a region, its barrier
+    // has the bit of the one before the region: see ReversibleBoundaries.)
     std::vector<std::string> boundaryNames;
     for (const auto & b : boundaryProperties(reversed.re)) {
         StreamSet * const forward = mPB.CreateStreamSet(1);
         UnicodePropertyLogic(mPB, b.second, mCtxt.mCodeUnitStream, mCtxt.mIndexStream, forward,
                              mCtxt.mMatchStarts, mCtxt.mMatchFollows);
         StreamSet * const back = mPB.CreateStreamSet(1);
-        mPB.CreateKernelCall<ShiftBack>(forward, back, 1);
+        if (mCtxt.mMatchStarts) {
+            mPB.CreateKernelCall<ReversibleBoundaries>(forward, mCtxt.mMatchStarts, mCtxt.mMatchFollows, back);
+        } else {
+            mPB.CreateKernelCall<ShiftBack>(forward, back, 1);
+        }
         forwardStreams.push_back(back);
         boundaryNames.push_back("\\b{" + b.first + "}");
     }

@@ -748,10 +748,10 @@ Unicode indexing): reversing code units would reverse the bytes of a character.
   Each is computed forward, shifted back by one position (a boundary before the
   character at q is marked at q − 1, the last character before it) and reversed
   with the regions; there it marks the boundary before the character it lands on,
-  and is the backward pass's external of the same name. A barrier keeps its own
-  bit, which is the boundary at the far edge of the region it follows, not at the
-  edge its reversed region ends at; both hold at a line break, so an RE with
-  boundaries takes only the region follows as barriers.
+  and is the backward pass's external of the same name. The boundary
+  before a region, at which its reversed region ends, is marked at the follow of the
+  region, its barrier (`ReversibleBoundaries`), so an RE with boundaries takes only
+  the region follows as barriers.
 
 Uses:
 

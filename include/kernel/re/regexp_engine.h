@@ -1420,3 +1420,21 @@ void UnicodePropertyLogic(kernel::PipelineBuilder & P, re::PropertyExpression * 
                           kernel::StreamSet * MatchStarts = nullptr, kernel::StreamSet * MatchFollows = nullptr);
 void UnicodePropertyLogic(kernel::PipelineBuilder & P, re::PropertyExpression * pe,
                           kernel::StreamSet * BasisBits, kernel::StreamSet * PropertyStream);
+
+//
+// The grapheme cluster index of a text of one position per character: the last
+// character of each extended grapheme cluster (UAX #29), as UTF8_index marks the
+// last code unit of each character.
+//
+// The text is given as it is to RE_PipelineBuilder, with a source of &cc::Unicode, or
+// of the codes of a cc::MultiplexedAlphabet of Unicode, made with the CCs of
+// graphemeClusterCCs() among others.  (Its externals and its text mask are not used.)
+//   - With match regions, each region is a text of its own, which begins and ends with
+//     a boundary.  The region follows are in the index too, so that they are kept in a
+//     filter by it, and it has the positions of the follows.  The positions outside the
+//     regions may or may not be in the index, other than the one before a region,
+//     which is.
+//   - Without, the text is one region, and the index has the positions of the source.
+//
+void GraphemeClusterIndex(kernel::PipelineBuilder & P, const RE_context & text, kernel::StreamSet * Index);
+std::vector<re::CC *> graphemeClusterCCs();

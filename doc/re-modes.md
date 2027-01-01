@@ -1232,6 +1232,7 @@ reversal, anchors, lookbehinds matched forward, no regions),
 `capture_spans_test` (against `re.finditer`), `region_reversal_test`,
 `reversed_lookahead_test`, `multiplexed_alphabet_test`, `multiplexed_engine_test`
 (each pattern over 21 bits and codes, compared at every position),
+`grapheme_index_test` (`GraphemeClusterIndex`, for texts of known clusters),
 `multiplex_auto_test`, the `_multiplexed` variants of the starts, spans and
 lookahead tests, `utf8_errors_test`, `xlit_engine_test`, and greptest
 (`QA/greptest.xml`, with `knownbug=` for open cases). Pattern semantics are checked

@@ -10971,6 +10971,61 @@ void RE_PipelineBuilder::compileReference(Name * n) {
     }
 }
 
+// The ends of the grapheme clusters, from their boundaries (each marked at the position
+// after it, which may be the position after the text), and the region follows.
+class GraphemeClusterEnds final : public pablo::PabloKernel {
+public:
+    GraphemeClusterEnds(LLVMTypeSystemInterface & ts, StreamSet * Extent, StreamSet * Boundaries, bool regions, StreamSet * Index)
+    : PabloKernel(ts, "GraphemeClusterEnds_" + std::string(regions ? "follows" : std::to_string(Extent->getNumElements())),
+                  {Binding{"Extent", Extent, FixedRate(1), Principal()},
+                   Binding{"Boundaries", Boundaries, FixedRate(1), {LookAhead(1), ZeroExtended()}}},
+                  {Binding{"Index", Index}}), mRegions(regions) {}
+protected:
+    void generatePabloMethod() override {
+        PabloBuilder pb(getEntryScope());
+        PabloAST * index = pb.createLookahead(getInputStreamSet("Boundaries")[0], 1);
+        if (mRegions) index = pb.createOr(index, getInputStreamSet("Extent")[0]);
+        writeOutputStreamSet("Index", std::vector<PabloAST *>{pb.createInFile(index)});
+    }
+private:
+    const bool mRegions;
+};
+
+// Properties as their CCs, which a multiplexed source requires.
+struct PropertiesAsCCs final : public RE_Transformer {
+    PropertiesAsCCs() : RE_Transformer("PropertiesAsCCs") {}
+    RE * transformPropertyExpression(PropertyExpression * pe) override {
+        return pe->getResolvedRE();
+    }
+};
+
+static const PreparedRE & graphemeClusterRule() {
+    static const PreparedRE rule = prepareRE(PropertiesAsCCs().transformRE(re::generateGraphemeClusterBoundaryRule()));
+    return rule;
+}
+
+std::vector<re::CC *> graphemeClusterCCs() {
+    return re::collectCCs(graphemeClusterRule().re, cc::Unicode, re::NameProcessingMode::ProcessDefinition);
+}
+
+void GraphemeClusterIndex(PipelineBuilder & P, const RE_context & text, StreamSet * Index) {
+    RE_context codes = text;
+    codes.externals.clear();
+    codes.textMask = nullptr;
+    if (text.encoding == &cc::Unicode) {
+        auto * const mpx = cc::makeMultiplexedAlphabet("gcb_mpx", graphemeClusterCCs());
+        codes.encoding = mpx;
+        codes.source = P.CreateStreamSet(mpx->getMultiplexedCCs().size());
+        P.CreateKernelFamilyCall<CharClassesKernel>(mpx->getMultiplexedCCs(), text.source, codes.source);
+    } else if (!isa<cc::MultiplexedAlphabet>(text.encoding)) {
+        llvm::report_fatal_error("GraphemeClusterIndex: a source of Unicode, or of the codes of a multiplexed alphabet of it, is required");
+    }
+    StreamSet * const boundaries = P.CreateStreamSet(1);
+    RE_PipelineBuilder(P, codes).matchSearchPipeline(graphemeClusterRule(), boundaries);
+    const bool regions = text.matchFollows != nullptr;
+    P.CreateKernelCall<GraphemeClusterEnds>(regions ? text.matchFollows : text.source, boundaries, regions, Index);
+}
+
 void UnicodePropertyLogic(PipelineBuilder & P, PropertyExpression * pe,
                           StreamSet * BasisBits, StreamSet * PropertyStream) {
     UnicodePropertyLogic(P, pe, BasisBits, nullptr, PropertyStream);

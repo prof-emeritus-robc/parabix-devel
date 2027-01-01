@@ -33,15 +33,6 @@ An entry is removed when its bug is fixed; the fixing commit says so.
   wrong, also with one thread, and none with `-DisableInOutAttributes`.
   *Last confirmed:* 2026-12-27, LLVM 18, x86-64.
 
-- **`ByteReplaceByMask` gives wrong output with `-DisableInOutAttributes`.** It
-  skips blocks with nothing to replace. That is right in place, but the
-  separate buffer that the option gives it is then never written there. Only
-  this debugging option is affected. Reproduction:
-  `nfd --reintegrate=byte-replace -DisableInOutAttributes` on some KB of ASCII
-  text with one accented letter. To be fixed with stage 5 of
-  [the spread-by-mask plan](working/spread-by-mask.md#6-stages). *Last confirmed:*
-  2026-12-27, LLVM 18, x86-64.
-
 - **`--asserts=streams` fails for `SpreadByMask` of a source that ends at the
   end of its buffer.** `BitSpreadKernel` and `StreamExpandKernel` load the
   block of the next source item, which is past the end when the last item

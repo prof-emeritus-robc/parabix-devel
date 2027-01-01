@@ -161,4 +161,4 @@ With `-spread-mode=vector` and `separate`, a merge is by the earlier kernel, wit
 - SVE, and 128-bit blocks on x86, are not measured. Nor are CPUs with a slow `PDEP` (AMD before Zen 3), where words should be avoided.
 - On NEON nothing between 8 and 16 streams is measured, and only an M1 was used.
 - Without BMI2, the general mode is about 7% slower than the two kernels before, and up to 18% on one mask.
-- The defects of `InPlace`, `ByteReplaceByMask` and `--asserts=streams` are in [known-bugs.md](known-bugs.md).
+- The defects of `InPlace` and `--asserts=streams` are in [known-bugs.md](known-bugs.md).

@@ -2564,6 +2564,13 @@ void ByteReplaceByMask::generateMultiBlockLogic(KernelBuilder & b, Value * const
     b.CreateCondBr(nullSpread, packLoopShortCut, packLoopMain);
 
     b.SetInsertPoint(packLoopShortCut);
+    //  Nothing to replace: the output is ToFill, unless it has a buffer of its own.
+    if (LLVM_UNLIKELY(codegen::DebugOptionIsSet(codegen::DisableInOutAttributes))) {
+        for (unsigned i = 0; i < fieldWidth; ++i) {
+            Value * const toFill = b.loadInputStreamPack("ToFill", sz_ZERO, b.getSize(i), blockOffsetPhi);
+            b.storeOutputStreamPack("output", sz_ZERO, b.getSize(i), blockOffsetPhi, toFill);
+        }
+    }
     toReadPosPhi->addIncoming(toReadPos, packLoopShortCut);
     blockOffsetPhi->addIncoming(nextBlk, packLoopShortCut);
     b.CreateCondBr(moreToDo, packLoop, packFinalize);

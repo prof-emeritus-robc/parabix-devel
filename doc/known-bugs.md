@@ -80,22 +80,27 @@ An entry is removed when its bug is fixed; the fixing commit says so.
 
 ## xlit
 
-- **Optional and repeated text of a rule sees across an outer filter.** Where
-  a transform is applied within the filter of another (`:: [filter] ;
-  :: transform ;`), the rules whose texts the plan restates with after contexts
-  see the characters outside the filter there, as contexts do, rather than the
-  end of the run: a leading run (`SplitLeadingRuns`: `e+ ([kt]) → $1 e ;` as
-  `e } e+ [kt] → ;` and `e ([kt]) → $1 e ;`) and an optional last item
-  (`ExpandFiniteTexts`: `a k? → X ;` with `a } [^k] → X ;`). A set that is a
-  complement, as the last item of a text, also matches at the end of a run in
-  ICU (`(c [^b]) → $1 2 ;`), and not here. The plan is made without the outer
-  filter. Reproduction: with the rule as a transform of a directory given by
-  `--transforms-dir`, applied by `:: [^k] ; :: transform ;`: `eek` gives `ek`
-  with `--apply-shape-groups=0` (ICU `eek`), `ak` gives `ak` (ICU `Xk`), and
-  `ck` gives `ck` (ICU `c2k`). (Rules with captures matched by the engine are
-  within the filter, `RulePipelineBuilder::restrictToFilter`.) A transform's own
-  filter is known to the plan, but its rules with an optional last item have the
-  same fault (`:: [^k ] ; :: Null ; a [kb]? → X ;`: `ak` gives `ak`, ICU `Xk`),
-  and only the last of several complements that end a text matches at the end of
-  a run (`a [^b] [^c] → X ;`: `a` gives `a`, ICU `X`). *Last
-  confirmed:* 2026-12-27, a build of master with LLVM 18.
+- **Some rules are planned as without the filter they are applied within.** A
+  transform applied within the filter of another (`:: [filter] ; :: transform ;`)
+  has a plan of its own, in which the texts of its rules end with the run. If
+  that plan is not implementable and the other is, the other is used
+  (`TransformAnalyzer::planWithinFilter`; only `--plan` says so), and an optional, repeated or
+  complement item at the end of a text then sees the characters outside the
+  filter. So are Latin-InterIndic in the nine transforms of Latin
+  to Indic scripts, and Latin-ThaiLogical in Latin-Thai; no wrong result is known of
+  them (4000 random texts of each of seven, against ICU 74). Reproduction: with the rules
+  `(k) b } b > $1 3 ; a+ [bk] > Z ; [a{ab}] > X ;` as a transform of a directory given by
+  `--transforms-dir`, applied by `:: [^k] ; :: transform ;`: `ak` gives `ak`
+  (ICU `Xk`). *Last confirmed:* 2027-01-01, a build of `xlit-fixes` with LLVM 18.
+- **An earlier rule's text beyond the end of a run hides a later rule.** Within a
+  filter, where the text of an earlier rule with an after context would go on past
+  the end of the run, a later rule may not match. Reproduction: with the rules
+  `[ck] [ck] a } b > X ; [bc] [^a] > Z ; [ac] [bc] [bk] > Z ;` as a transform of a
+  directory given by `--transforms-dir`, applied by `:: [^a] ; :: transform ;`:
+  `ccab` gives `cZaZ` (ICU `ZaZ`).
+  *Last confirmed:* 2027-01-01, a build of `xlit-fixes` with LLVM 18.
+- **A rule that deletes a run in the middle of its text deletes too much.**
+  `SplitMiddleRuns` restates `X R+ T → ;` by a marker, and where the result is empty
+  the character after the match is also taken to follow the marker. No filter is
+  needed. Reproduction: `b k+ [bc] > ;`: `bkbb` gives nothing (ICU `b`). *Last
+  confirmed:* 2027-01-01, a build of `xlit-fixes` with LLVM 18.

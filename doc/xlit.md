@@ -97,7 +97,7 @@ the plan cannot take as they are into shapes it can, each giving ICU's result:
 | `ComposeRevisits` | revisit rules replaced by rules without a cursor ([xlit-revisits.md](xlit-revisits.md)) |
 | `RemoveUnreferencedCaptures`, capture simplification | captures the result never refers to, trivial and nullable captures (`--disable-capture-simplification`) |
 | `ExpandFiniteTexts` | optional items, bounded repetitions and sets with strings in a text: one rule per way it matches possessively |
-| `MoveTextAnchors` | `^` and `$` in a text become contexts; a final set with the text boundary matches the end of the text (or of a filtered run: `FilterRunEndMark`) |
+| `MoveTextAnchors` | `^` and `$` in a text become contexts; each of the last sets with the text boundary (`a [^b] [^c]`; also in a segment) matches the end of the text (or of a filtered run: `FilterRunEndMark`) |
 | `SplitLeadingRuns` | `R{n,} T → C` split so that the leading characters are deleted where ICU applies the rule at the first position it matches |
 | `DisambiguateOrder` | rules made exclusive by contexts, so that no two match at the same position and "the earliest rule wins" holds without ordering at run time |
 | `AnalyzeNormalizationSteps`, `RemoveUnreachableRules` | a normalization step omitted where the next normalizes again or the rules after it cannot tell (`--normalization-peephole`, `--unobserved-normalization`); rules that cannot match after a normalization dropped (`--remove-unreachable-rules`) |
@@ -287,6 +287,12 @@ cached. Properties of the masks:
   those outside the filter; only characters that are not of the filter may be
   there (`RuleOverlapAnalysis::setFilter`), and only those that `reachableChars`
   finds within, so that most sets need no mark.
+- **Rules within the filter of another transform** (`:: [f] ; :: X ;`, `:: [f] X ;`):
+  the texts of the rules of X end with the runs of f, which the plan of X alone
+  does not know. Where its rules then differ, and the plan is implementable, the step
+  applies the entry "X (within a filter)" (`TransformRegistry::withinFilterName`,
+  `TransformAnalyzer::planWithinFilter`), analyzed with any character possibly
+  outside. X's own filter alone does not divide the text into runs, as in ICU.
 - **Matches of the engine** (`RulePipelineBuilder::restrictToFilter`): the
   matches of rules with captures are within the runs of the innermost filter
   (`TransformMasks::filter`), by the engine's text mask

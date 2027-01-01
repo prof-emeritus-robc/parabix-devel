@@ -21,7 +21,10 @@ RE * makeIntersect(RE * lh, RE * rh) {
         if (isa<Rep>(lh) && (cast<Rep>(lh)->getLB() == 0)) return rh;
         else return makeEmptySet();
     }
-    if (defined<CC>(lh) && defined<CC>(rh)) {
+    //  (The stream of an external, given at run time, need not have all the characters
+    //  of its definition.)
+    auto external = [](const RE * re) {return isa<Name>(re) && cast<Name>(re)->isExternal();};
+    if (defined<CC>(lh) && defined<CC>(rh) && !external(lh) && !external(rh)) {
         CC * lh_cc = defCast<CC>(lh);
         CC * rh_cc = defCast<CC>(rh);
         if (lh_cc->getAlphabet() == rh_cc->getAlphabet())

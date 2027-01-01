@@ -574,7 +574,7 @@ struct RuleOverlap {
     size_t earlier;
     size_t later;
 };
-std::vector<RuleOverlap> findRuleOverlaps(const std::vector<Rule *> & rules);
+std::vector<RuleOverlap> findRuleOverlaps(const std::vector<Rule *> & rules, bool within = false);
 
 //  Order disambiguation (single character contexts).
 //
@@ -687,7 +687,7 @@ struct DisambiguationStats {
 //  [S D]* takes the character matching A only where that of S* does).  A and S may be
 //  negated sets (including the text boundary): S, preceded by A, never matches
 //  the boundary, and A may match it only at the start of the text.
-std::vector<Rule *> DisambiguateOrder(const std::vector<Rule *> & rules, DisambiguationStats * stats = nullptr);
+std::vector<Rule *> DisambiguateOrder(const std::vector<Rule *> & rules, DisambiguationStats * stats = nullptr, bool within = false);
 
 //  Trivial capture elimination.
 //
@@ -819,13 +819,18 @@ std::vector<Rule *> FixedCaptureElimination(const std::vector<Rule *> & rules);
 //  two or more characters may not follow the text; if its after context does
 //  not begin with a set where a character may not follow; or if it has more
 //  than 64 alternatives.  Captures not referred to are dropped.
+//
+//  Where the rules apply to the runs of a filter, the text ends with the run: what
+//  may not follow it may be beyond the end of the run (FilterRunEndMark; where the
+//  rule has an after context, which sees that character, as a rule of its own, see
+//  FilterRunOutsideMark).
 struct FiniteTextStats {
     unsigned candidates = 0;        // rules whose texts are not fixed-length
     unsigned expanded = 0;
     unsigned rules = 0;             // the rules replacing them
     std::vector<std::pair<const Rule *, std::string>> notExpanded;  // with the reason
 };
-std::vector<Rule *> ExpandFiniteTexts(const std::vector<Rule *> & rules, FiniteTextStats * stats = nullptr);
+std::vector<Rule *> ExpandFiniteTexts(const std::vector<Rule *> & rules, FiniteTextStats * stats = nullptr, bool within = false);
 
 //  A forward conversion rule whose text begins with a run of at least n
 //  characters of a set R, R{n,} T → C (written R ... R R* T or R ... R R+ T),
@@ -837,8 +842,9 @@ std::vector<Rule *> ExpandFiniteTexts(const std::vector<Rule *> & rules, FiniteT
 //  before it in its group may then begin with (nor, with n = 0, with a first
 //  character of T, where the rule would have applied first); T may not begin
 //  with a character of R.  (Zawgyi-my's ြ* ႊ → ွှ, ($wspace)+ (X) → $2.)
-//  split counts the rules split.
-std::vector<Rule *> SplitLeadingRuns(const std::vector<Rule *> & rules, unsigned * split = nullptr);
+//  split counts the rules split.  The after contexts R{n,} T, being of the text,
+//  are within the run of a filter (marksFilterRunInside).
+std::vector<Rule *> SplitLeadingRuns(const std::vector<Rule *> & rules, unsigned * split = nullptr, bool within = false);
 
 //  A forward conversion rule whose text has a run of a set R after a fixed
 //  text X, X R+ T → C (T fixed, the result referring to captures of T only,
@@ -851,7 +857,7 @@ std::vector<Rule *> SplitLeadingRuns(const std::vector<Rule *> & rules, unsigned
 //  not reach, are converted after M, as nothing before them in the converted
 //  text but M and the run deleted, and no before context sees M.
 //  (Zawgyi-my's ေ ့+ ($consonant) → $1 ေ့.)  split counts the rules split.
-std::vector<Rule *> SplitMiddleRuns(const std::vector<Rule *> & rules, unsigned * split = nullptr);
+std::vector<Rule *> SplitMiddleRuns(const std::vector<Rule *> & rules, unsigned * split = nullptr, bool within = false);
 
 //  Run moves: a forward conversion rule (P) S → S | $1 (P a set, S one
 //  character, no contexts), which ICU applies again and again as P is
@@ -909,7 +915,13 @@ std::vector<Rule *> ExpandContextCaptureStrings(const std::vector<Rule *> & rule
 //  such a set also matches nothing at the end of a run, which the text of a
 //  rule set does not tell: it is then left as it is.  A text that is the
 //  anchor alone is left unchanged.
-std::vector<Rule *> MoveTextAnchors(const std::vector<Rule *> & rules);
+//  Of several such sets at the end of a text, a [^b] [^c], each matches nothing
+//  there if those after it do.
+//
+//  within, here and below: the rules are those of a transform applied within the
+//  filter of another, to each run of its characters, as with a filter of their own
+//  and transform rules; any character may then be outside.
+std::vector<Rule *> MoveTextAnchors(const std::vector<Rule *> & rules, bool within = false);
 //  In an after context, a position outside the global filter, as the end of a
 //  run of the characters of the filter (a noncharacter, not in the text): with
 //  a global filter and transform rules, the text of a rule matching nothing at

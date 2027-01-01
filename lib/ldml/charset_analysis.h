@@ -50,8 +50,11 @@ class Rule;
 
 //  Whether the rules apply to each run of the characters of a global filter (a
 //  filter with transform rules, see MoveTextAnchors), and then the characters
-//  of the filter (without noncharacters).
-bool filteredRuns(const std::vector<Rule *> & rules, CharSetAnalysis & sets, UCD::UnicodeSet & filterChars);
+//  of the filter (without noncharacters).  within: also to each run of the filter
+//  of another transform (all characters, without a filter of their own), unless
+//  they have a filter and no transform rules: ICU's texts see beyond that filter,
+//  which the pipeline does not tell from the other.
+bool filteredRuns(const std::vector<Rule *> & rules, CharSetAnalysis & sets, UCD::UnicodeSet & filterChars, bool within = false);
 
 //  For each rule (with a global filter and transform rules, see
 //  MoveTextAnchors): whether the characters its text may meet within a run of

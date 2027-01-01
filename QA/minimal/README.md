@@ -185,6 +185,7 @@ In the order of the fixes.  `⏎` is a line feed and `x{9}` nine copies of x.
 | — | | `lexer_end` Pablo lexer: a name at the end of a source with no line feed | `tests/minimal_kernels`, case lexer_end |
 | — | | `call_constant` Pipeline: a constant that no kernel uses, given to a call | `tests/minimal_kernels`, case call_constant |
 | normalization_test.py | older; cases added since | `byte_replace_no_inout` ByteReplaceByMask: copy the blocks with nothing to replace where the output has its own buffer | `` nfd --reintegrate=byte-replace -DisableInOutAttributes t ``; text: `` a{600}é `` |
+| hexlines_test.py | 2026-10-19 `bb9602a54` | `asserts_empty_overflow` Pipeline: the space reserved after a buffer is within the limit of `--asserts=streams` | `` hexlines --asserts=streams -BlockSize=128 -thread-num=1 t ``; text: `` a{16384} `` |
 | xlit_insertion_fold_test.py | older; cases added since | `unicode_source_offset` RE modes: the offset of match marks where the source is of code points | `` xlit --lines --rules-file=f0 f1 ``; text: `` :: [[:Greek:]] ;⏎p { } σ → x ;⏎π → p ;⏎ `` and `` pσ⏎σ⏎ `` |
 | csv_tools_test.py | 2026-12-10 `63543e13a` | `grepcsv_unicode` grepcsv: matches found at characters taken to their bytes | `` grepcsv '--regex=(?=.*y)y' t ``; text: `` c⏎é⏎y⏎ `` |
 

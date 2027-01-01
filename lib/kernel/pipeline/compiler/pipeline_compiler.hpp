@@ -313,7 +313,7 @@ public:
 
     Value * revertTransitiveAddCalculation(KernelBuilder & b, const ProcessingRate &rate, Value * expectedItemCount, Value * rejectedTerminationSignal);
 
-    void zeroInputAfterFinalItemCount(KernelBuilder & b, const Vec<Value *> & accessibleItems, Vec<Value *> & inputBufferCapacity, Vec<Value *> & inputBaseAddresses);
+    void zeroInputAfterFinalItemCount(KernelBuilder & b, const Vec<Value *> & accessibleItems, Vec<Value *> & inputBufferCapacity, Vec<Value *> & inputBaseAddresses, const bool isFinalStride);
     void freeZeroedInputBuffers(KernelBuilder & b);
 
     void writeKernelCall(KernelBuilder & b);

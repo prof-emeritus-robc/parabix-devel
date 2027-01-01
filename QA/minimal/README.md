@@ -194,6 +194,7 @@ In the order of the fixes.  `⏎` is a line feed and `x{9}` nine copies of x.
 | — | | `dynamic_multithreading` Pipeline: dynamic multithreading makes valid code, and a thread it adds runs the function of a worker | `` hexlines --dynamic-multithreading --dynamic-multithreading-period=0 --dynamic-multithreading-add-threshold=1e9 --dynamic-multithreading-remove-threshold=-1 -TraceDynamicMultithreading -thread-num=4 -segment-size=128 t ``; text: `` (ab⏎){8192} `` |
 | — | | `dynamic_multithreading` Pipeline: no more threads than `--thread-num=1` | the same with `` -thread-num=1 ``; text: `` (ab⏎){200} `` |
 | — | | `dynamic_multithreading` Pipeline: an error for dynamic multithreading with phase boundaries | `` nfd --dynamic-multithreading -focus-layers=filter t ``; text: `` é `` |
+| xlit_kept_captures_test.py | older; cases added since | `long_region` xlit: a region of more than 64 positions moved after a capture | `` xlit -segment-size=512 --rules-file=r t ``; rules: `` '#' ([a-c]+) ([0-9]+) ';' > $2 $1 ;⏎'%' ([a-c]+) ([x-z]+) ([0-9]+) ';' > $3 '=' $1 $2 ;⏎ ``; text: matches next to one another, with regions of 64, 65, 66, 202 and 3001 characters, and of 2 |
 | csv_tools_test.py | 2026-12-10 `63543e13a` | `grepcsv_unicode` grepcsv: matches found at characters taken to their bytes | `` grepcsv '--regex=(?=.*y)y' t ``; text: `` c⏎é⏎y⏎ `` |
 
 ## Other tests

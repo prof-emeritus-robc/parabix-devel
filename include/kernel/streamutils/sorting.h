@@ -71,16 +71,19 @@ StreamSets OddEvenMergeSortRuns(PipelineBuilder & P, unsigned instance_size, Str
 //   end of the last complete run, and the Keys and Data inputs are deferred to
 //   the same position, so that an incomplete run stays available until its end
 //   is seen.  K + M must be at most 64.
+//   Starts, if given, marks the first position of each run, so that runs may be
+//   adjacent.
 //
 class SeqRunSort final : public MultiBlockKernel {
 public:
     SeqRunSort(LLVMTypeSystemInterface & ts, StreamSet * Runs, StreamSet * Misordered,
-            StreamSet * Keys, StreamSet * Data, StreamSet * Sorted);
+            StreamSet * Keys, StreamSet * Data, StreamSet * Sorted, StreamSet * Starts = nullptr);
 protected:
     void generateMultiBlockLogic(KernelBuilder & b, llvm::Value * const numOfStrides) override;
 private:
     const unsigned mKeyBits;
     const unsigned mDataBits;
+    const bool mGivenStarts;
 };
 
 //   Sort each run of 1 bits in Runs, of any length, stably by Keys, permuting Data

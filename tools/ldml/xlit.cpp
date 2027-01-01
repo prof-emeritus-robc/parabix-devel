@@ -10840,8 +10840,11 @@ private:
 //  The regions moved (see ldml::MultipleCaptureMultipleReplacementSet::moved),
 //  given the first position of each (XStart), and the first (JStart) and last
 //  (JEnd) positions of capture j after it: the region (X), capture j (J), and
-//  the number of positions of the region (up to 64) at the last position of
-//  capture j, given the run index of the region (Index).
+//  the number of positions of the region (up to MaxMovedRegion, the most that
+//  RunIndex numbers) at the last position of capture j, given the run index of
+//  the region (Index).
+constexpr unsigned MaxMovedRegion = 64;
+
 class MoveRegions final : public pablo::PabloKernel {
 public:
     MoveRegions(LLVMTypeSystemInterface & ts, StreamSet * XStart, StreamSet * JStart, StreamSet * JEnd, StreamSet * X, StreamSet * J)
@@ -10855,6 +10858,39 @@ protected:
         PabloAST * const j = pb.createIntrinsicCall(pablo::Intrinsic::InclusiveSpan, {jStart, getInputStreamSet("JEnd")[0]});
         pb.createAssign(pb.createExtract(getOutputStreamVar("X"), pb.getInteger(0)), x);
         pb.createAssign(pb.createExtract(getOutputStreamVar("J"), pb.getInteger(0)), j);
+    }
+};
+
+//  The regions (X) that are longer than MaxMovedRegion, moved by a sort (see
+//  SeqRunSort) with X as the key: the first position of each (Starts), each
+//  with its capture j (Runs), and the last position of that (Ends).  Overflow
+//  marks the positions of the regions after the first MaxMovedRegion.  Short
+//  has the other regions.
+class LongRegions final : public pablo::PabloKernel {
+public:
+    LongRegions(LLVMTypeSystemInterface & ts, StreamSet * XStart, StreamSet * X, StreamSet * Overflow, StreamSet * J, StreamSet * JEnd,
+                StreamSet * Short, StreamSet * Starts, StreamSet * Runs, StreamSet * Ends)
+    : PabloKernel(ts, "LongRegions" + std::to_string(MaxMovedRegion),
+                  {Binding{"XStart", XStart}, Binding{"X", X}, Binding{"Overflow", Overflow, FixedRate(1), LookAhead(MaxMovedRegion)},
+                   Binding{"J", J}, Binding{"JEnd", JEnd}},
+                  {Binding{"Short", Short}, Binding{"Starts", Starts}, Binding{"Runs", Runs}, Binding{"Ends", Ends}}) {}
+protected:
+    void generatePabloMethod() override {
+        PabloBuilder pb(getEntryScope());
+        PabloAST * const x = getInputStreamSet("X")[0];
+        PabloAST * const j = getInputStreamSet("J")[0];
+        PabloAST * const starts = pb.createAnd(pb.createAnd(getInputStreamSet("XStart")[0], x),
+                                               pb.createLookahead(getInputStreamSet("Overflow")[0], MaxMovedRegion));
+        PabloAST * const longX = pb.createAnd(pb.createMatchStar(starts, x), x);
+        PabloAST * const jStarts = pb.createAnd(pb.createAnd(pb.createAdvance(longX, 1), j), pb.createNot(x));
+        PabloAST * const longJ = pb.createAnd(pb.createMatchStar(jStarts, j), j);
+        auto assign = [&](const char * name, PabloAST * value) {
+            pb.createAssign(pb.createExtract(getOutputStreamVar(name), pb.getInteger(0)), value);
+        };
+        assign("Short", pb.createAnd(x, pb.createNot(longX)));
+        assign("Starts", starts);
+        assign("Runs", pb.createOr(longX, longJ));
+        assign("Ends", pb.createAnd(longJ, getInputStreamSet("JEnd")[0]));
     }
 };
 
@@ -16242,6 +16278,7 @@ Staged RulePipelineBuilder::conversionGroup(const ldml::TransformStep & step, St
         int offset;
         StreamSet * startJ;
         StreamSet * endJ;
+        bool sorted;        // a region may be longer than MaxMovedRegion
     };
     std::vector<Move> moves;
     auto applyFused = [&](FusedRulesConfig && config, StreamSet * allowedAt) {
@@ -16615,7 +16652,8 @@ Staged RulePipelineBuilder::conversionGroup(const ldml::TransformStep & step, St
                         keptAt = static_cast<int>(br.keepAt);
                     }
                 }
-                moves.push_back(Move{select(0), keptAt - static_cast<int>(set.swapBefore), select(1), endJ});
+                moves.push_back(Move{select(0), keptAt - static_cast<int>(set.swapBefore), select(1), endJ,
+                                     set.moveLength > MaxMovedRegion});
             }
             //  T0 by R0, the first rule whose T0 matches at the start applying.
             if (n0 > 0) {
@@ -17781,7 +17819,7 @@ Staged RulePipelineBuilder::conversionGroup(const ldml::TransformStep & step, St
     //  moving them one set after another would keep the marks of the later ones
     //  in step with each move, which compounds the rates of the streams.
     if (moves.size() > 1) {
-        Move all{nullptr, 0, nullptr, nullptr};
+        Move all{nullptr, 0, nullptr, nullptr, false};
         for (const Move & mv : moves) {
             StreamSet * xStart = mv.startI;
             if (mv.offset != 0) {
@@ -17795,6 +17833,7 @@ Staged RulePipelineBuilder::conversionGroup(const ldml::TransformStep & step, St
             all.startI = combine(all.startI, xStart, true);
             all.startJ = combine(all.startJ, mv.startJ, true);
             all.endJ = combine(all.endJ, mv.endJ, true);
+            all.sorted |= mv.sorted;
         }
         moves = {all};
     }
@@ -17809,12 +17848,25 @@ Staged RulePipelineBuilder::conversionGroup(const ldml::TransformStep & step, St
                 P.CreateKernelCall<ShiftBack>(mv.startI, xStart, static_cast<unsigned>(-mv.offset));
             }
         }
-        StreamSet * const x = P.CreateStreamSet(1);
+        StreamSet * x = P.CreateStreamSet(1);
         StreamSet * const j = P.CreateStreamSet(1);
         P.CreateKernelCall<MoveRegions>(xStart, mv.startJ, mv.endJ, x, j);
         SHOW_STREAM(x);
         StreamSet * const index = P.CreateStreamSet(6);
-        P.CreateKernelCall<RunIndex>(x, index);
+        StreamSet * const overflow = mv.sorted ? P.CreateStreamSet(1) : nullptr;
+        P.CreateKernelCall<RunIndex>(x, index, overflow);
+        if (mv.sorted) {
+            //  The longer regions first, each in place, as the positions stay the same.
+            StreamSet * const shortX = P.CreateStreamSet(1);
+            StreamSet * const starts = P.CreateStreamSet(1);
+            StreamSet * const runs = P.CreateStreamSet(1);
+            StreamSet * const ends = P.CreateStreamSet(1);
+            P.CreateKernelCall<LongRegions>(xStart, x, overflow, j, mv.endJ, shortX, starts, runs, ends);
+            StreamSet * const sorted = P.CreateStreamSet(21);
+            P.CreateKernelCall<SeqRunSort>(runs, ends, x, result, sorted, starts);
+            result = sorted;
+            x = shortX;
+        }
         StreamSet * const counts = P.CreateStreamSet(7);
         P.CreateKernelCall<MoveCounts>(x, index, mv.startJ, j, mv.endJ, counts);
         StreamSet * const keepRest = P.CreateStreamSet(1);

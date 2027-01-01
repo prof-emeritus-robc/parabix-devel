@@ -8,9 +8,11 @@ categories marked *(developer)* are those of `--help-hidden` only.
 
 ## Contents
 
-Tools: [`abnf_re`](#abnf_re), [`audioamplifier`](#audioamplifier), [`base64`](#base64), [`csv2json`](#csv2json), [`cutcsv`](#cutcsv), [`discontinuity`](#discontinuity), [`editd`](#editd), [`gb18030`](#gb18030), [`grepcsv`](#grepcsv), [`hashdemo`](#hashdemo), [`hexlines`](#hexlines), [`icgrep`](#icgrep), [`idisa_exerciser`](#idisa_exerciser), [`idisa_test`](#idisa_test), [`json`](#json), [`ldml_trules`](#ldml_trules), [`nfc`](#nfc), [`nfd`](#nfd), [`nfkd`](#nfkd), [`stereo2mono`](#stereo2mono), [`thai_break`](#thai_break), [`tokenizer`](#tokenizer), [`u32u16`](#u32u16), [`u32u8`](#u32u8), [`u8u16`](#u8u16), [`wcount`](#wcount), [`x8u16`](#x8u16), [`xch`](#xch), [`xlit`](#xlit), [`xml`](#xml), [`ztf-hash`](#ztf-hash), [`ztf-runs`](#ztf-runs), [`ztf1`](#ztf1).
+Tools: [`abnf_re`](#abnf_re), [`csv2json`](#csv2json), [`cutcsv`](#cutcsv), [`gb18030`](#gb18030), [`grepcsv`](#grepcsv), [`hexlines`](#hexlines), [`icgrep`](#icgrep), [`ldml_trules`](#ldml_trules), [`nfc`](#nfc), [`nfd`](#nfd), [`nfkd`](#nfkd), [`thai_break`](#thai_break), [`u32u16`](#u32u16), [`u32u8`](#u32u8), [`u8u16`](#u8u16), [`wcount`](#wcount), [`x8u16`](#x8u16), [`xch`](#xch), [`xlit`](#xlit).
 
 [Shared options](#shared-options).
+
+Not covered (no Parabix command line): `unicode_set_test`.
 
 # Tools
 
@@ -42,29 +44,6 @@ The grammar is an ABNF file or the ID of a grammar of the grammar directory (RFC
 
 Shared options shown by `--help`: Input and Output Options.
 
-## `audioamplifier`
-
-```text
-USAGE: audioamplifier [options] <input file>
-```
-
-### audioamplifier Options
-
-```text
-  -f             - Alias for --factor
-  --factor=<int> - Amplification factor
-```
-
-Shared options shown by `--help`: Input and Output Options, Execution Options, Object Cache Options.
-
-## `base64`
-
-```text
-USAGE: base64 [options] <input file ...>
-```
-
-Shared options shown by `--help`: Input and Output Options, Execution Options, Object Cache Options.
-
 ## `csv2json`
 
 ```text
@@ -89,51 +68,6 @@ USAGE: cutcsv [options] <input file>
 ```
 
 Shared options shown by `--help`: CSV Processing Options, Input and Output Options, Input Error Options, Execution Options, Object Cache Options.
-
-## `discontinuity`
-
-```text
-USAGE: discontinuity [options] <input file>
-```
-
-### discontinuity Options
-
-```text
-  -t                - Alias for --threshold
-  --threshold=<int> - Difference threshold
-```
-
-Shared options shown by `--help`: Execution Options, Object Cache Options.
-
-## `editd`
-
-```text
-USAGE: editd [options] [<regex>] [<input file>]
-```
-
-### editd Options
-
-```text
-  --display         - Display the match positions
-  -e <string>       - A pattern to search for (may be given more than once)
-  --edit-dist=<int> - Maximum edit distance of a match
-  -f <regex file>   - Take patterns (one per line) from a file
-```
-
-### editd Implementation Options (developer)
-
-```text
-  --enable-index-kernels      - Use pattern index method.
-  --enable-multieditd-kernels - Construct multiple editd kernels in one pipeline.
-  --groupPatterns=<uint>      - Number of pattern segments per group
-  --opt-pos=<int>             - Pattern position from which matching is optimized (0: edit distance
-                                + 6)
-  --phased                    - Use phased pipeline stages instead of multiple pipelines.
-  --prefix=<int>              - Length of the prefix by which patterns are grouped
-  --step-size=<int>           - Number of pattern positions compiled per step
-```
-
-Shared options shown by `--help`: Execution Options, Object Cache Options.
 
 ## `gb18030`
 
@@ -173,14 +107,6 @@ USAGE: grepcsv [options] <input file>
 ```
 
 Shared options shown by `--help`: CSV Processing Options, Input and Output Options, Execution Options, Object Cache Options.
-
-## `hashdemo`
-
-```text
-USAGE: hashdemo [options] <input file>
-```
-
-Shared options shown by `--help`: Input and Output Options, Execution Options, Object Cache Options.
 
 ## `hexlines`
 
@@ -278,78 +204,6 @@ These options control the output.
 ```
 
 Shared options shown by `--help`: Regular Expression Options, File Selection Options, Input and Output Options, Input Error Options, Execution Options, Object Cache Options.
-
-## `idisa_exerciser`
-
-Exercise an IDISA operation implementation, by comparing to a scalar reference or by timing runs.
-
-```text
-USAGE: idisa_exerciser [options] <IDISA op> <field width> [operation args..]
-```
-
-### idisa_exerciser Options
-
-```text
-  --bench-chains=<J>      - With --bench-repeat, J independent chains per block.
-  --bench-repeat=<K>      - Apply the operation K times per block, in a chain (for timing the
-                            operation; needs --disable-checks).
-  --bench-shared-operands - With --bench-repeat, keep the operands after the first fixed within a
-                            block, so that all applications share them (one pext mask for many
-                            streams).
-  --disable-checks        - Don't run checks (for more precise timing comparisons).
-  --drop-best=<runs>      - Drop the best timing(s) from the average over multiple runs.
-  --drop-worst=<runs>     - Drop the worst timing(s) from the average over multiple runs.
-  --hex                   - Write the output as a hex dump.
-  -q                      - Suppress output, set the return code only.
-  --repeat=<runs>         - Re-run the operation multiple times.
-  --time-run              - Report pipeline compilation and kernel execution time.
-  --timing                - Alias for --time-run
-  --warmup=<runs>         - Run the operation on all input a number of times before recording
-                            timings.
-  -x                      - Alias for --hex
-```
-
-Shared options shown by `--help`: Input and Output Options, Execution Options, Object Cache Options.
-
-## `idisa_test`
-
-```text
-USAGE: idisa_test [options] <operation> <field width> <operand 1 file> <operand 2 file>
-```
-
-### idisa_test Options
-
-```text
-  --immediate=<int>      - Immediate value for mvmd_dslli
-  -q                     - Suppress output, set the return code only.
-  --report-timing        - Alias for --time-run
-  --ShiftMask=<int>      - Mask applied to the shift operand (2nd operand) of simd_sllv, srlv, srav,
-                           rotl, rotr
-  --ShuffleIndex=<value> - 
-    =Truncate            -   Truncate out-of-bound shuffle indexes.
-    =ZeroOnOver          -   Select zero for shuffle indexes out of bound.
-    =ZeroOnHighBit       -   Select zero if high index bit set, otherwise truncate.
-  --time-run             - Report pipeline compilation and kernel execution time
-```
-
-Shared options shown by `--help`: Input and Output Options, Execution Options, Object Cache Options.
-
-## `json`
-
-```text
-USAGE: json [options] <input file>
-```
-
-### json Options
-
-```text
-  --max-depth=<uint> - Max nesting depth for JSON.
-  --only-depth=<int> - Only generate code for depth n of JSON.
-  --show-lines       - Display line number on error
-  --to-csv           - Print equivalent CSV
-```
-
-Shared options shown by `--help`: Input and Output Options, Execution Options, Object Cache Options.
 
 ## `ldml_trules`
 
@@ -509,309 +363,10 @@ Masked and 21-bit decomposition.
 
 Shared options shown by `--help`: Input and Output Options, Input Error Options, Execution Options, Object Cache Options.
 
-## `stereo2mono`
-
-```text
-USAGE: stereo2mono [options] <input file>
-```
-
-Shared options shown by `--help`: Input and Output Options, Execution Options, Object Cache Options.
-
 ## `thai_break`
 
 ```text
 USAGE: thai_break [options] <input file>
-```
-
-Shared options shown by `--help`: Input and Output Options, Execution Options, Object Cache Options.
-
-## `tokenizer`
-
-```text
-USAGE: tokenizer [options] <input file>
-```
-
-### tokenizer Options
-
-Options of the Unicode word breaker and BPE tokenizer.
-
-```text
-  --auto-segment-size                - BPE mode: pick --segment-size from the input size and
-                                       --thread-num (16K..256K, >= 64 segments per thread) unless
-                                       --segment-size is given (default off).
-  --behavior=<value>                 - Split delimiter behavior:
-    =excludewhitespace               -   Only keep word/punctuation boundaries, exclude whitespace
-    =removed                         -   Delete the matched run entirely, keep only the gaps (HF Split(behavior="removed")-equivalent; simplewordboundaries only)
-    =isolated                        -   Keep token boundaries AND add space boundaries
-    =mergedwithprevious              -   Attach whitespace to previous word
-    =mergedwithnext                  -   Attach whitespace to next word
-    =contiguous                      -   Keep punctuation with words, separate spaces
-  --bench-cold-cache                 - With --bench-loop and --bpe-tail: start every run with empty
-                                       segment caches.
-  --bench-loop=<uint>                - Run the pipeline on the input N times inside one process
-                                       (excludes OS process spawn + merges load + pipeline
-                                       build/JIT) and print machine-readable timing to stderr. BPE
-                                       mode suppresses the token output; pre-tokenizer mode writes
-                                       each run's output to /dev/null. 0 = off (normal run).
-  --delimiter=<string>               - Delimiter character for --pretokenizer chardelimiter
-                                       (default: ',')
-  --emit-id-table                    - With --fast-emit and --bpe-tail: format token ids from a
-                                       precomputed table (same output).
-  --fast-emit                        - BPE mode: write plain token ids with a direct integer
-                                       formatter (same output; ignored with --offsets or --strings).
-  --memsource-in-place               - BPE mode: let the in-memory source read the padded input
-                                       buffer in place instead of copying it on every pipeline call
-                                       (default off).
-  --merges=<string>                  - Path to HuggingFace merges.txt  (enables BPE mode)
-  --merges-limit=<uint>              - BPE mode: use only the first N merges by rank (0 = all).
-                                       Fewer merges = smaller kernels = faster JIT, for size sweeps.
-  --normalize=<value>                - Unicode normalization(s) to apply before tokenizing.
-                                       Comma-separate multiple modes to chain (Sequence), e.g.
-                                       --normalize=nfd,lowercase :
-    =none                            -   No normalization (default)
-    =nfc                             -   NFC: canonical decomposition + canonical composition
-    =nfd                             -   NFD: canonical decomposition
-    =nfkc                            -   NFKC: compatibility decomposition + canonical composition
-    =nfkd                            -   NFKD: compatibility decomposition
-    =bytelevel                       -   GPT-2 byte alphabet: map every byte to a unique printable Unicode char
-    =stripaccents                    -   Remove Mn (Mark, Nonspacing) codepoints — apply after NFD
-    =stripleft                       -   Remove leading Unicode whitespace (\p{White_Space})
-    =stripright                      -   Remove trailing Unicode whitespace (\p{White_Space})
-    =strip                           -   Remove both leading and trailing Unicode whitespace
-    =lowercase                       -   Map all uppercase codepoints to lowercase (SLC)
-    =nmt                             -   Google NMT preprocessing (control char cleanup, whitespace → space)
-    =bertcleantext                   -   BERT clean_text: drop \p{C} (except \t\n\r) + U+FFFD; \p{Zs}+\t\n\r → U+0020
-    =bertchinesechars                -   BERT handle_chinese_chars: surround each CJK character with spaces
-  --offsets=<value>                  - BPE mode: also print each token's span in the source:
-    =none                            -   No spans (default)
-    =byte                            -   Raw BYTE spans [start,end)
-    =char                            -   CHARACTER spans, matching HuggingFace Encoding.offsets (a token splitting a character reports that whole character)
-  --pretok-byte-domain               - With --pretok-class-code: compute the pretoken boundaries in
-                                       the byte domain, without compressing the classes to
-                                       codepoints.
-  --pretok-class-code                - With --pretok-compress-classes: compress a 4-bit code of the
-                                       classes instead of the 9 class streams.
-  --pretok-compress-classes          - BPE mode, bytelevel pretokenizer, no normalizer,
-                                       --skip-identity-normalize: compress the pretokenizer's
-                                       character classes instead of the codepoints. Pre-tokenizer
-                                       mode, bytelevel, no normalizer: use the BPE front end's
-                                       boundaries.
-  --pretok-separator=<uint>          - Pre-tokenizer mode: the codepoint written between pre-tokens
-                                       (default 0x0A).
-  --pretok-utf8-classes              - With --pretok-byte-domain: compute the classes from the UTF-8
-                                       bytes, without decoding codepoints.
-  --pretokenizer=<value>             - Pre-tokenizer mode:
-    =uax29                           -   Unicode UAX#29 word boundaries (default)
-    =whitespace                      -   Split on whitespace characters
-    =whitespacesplit                 -   Split on whitespace, output delimiters as separate tokens
-    =digits                          -   Split on digit sequences
-    =punctuation                     -   Split on punctuation characters
-    =simplewordboundaries            -   Boundaries between \w and \W characters
-    =bytelevel                       -   ByteLevel tokenization: split on whitespace with byte remapping
-    =chardelimiter                   -   Split on a specific character delimiter
-    =bert                            -   BERT pre-tokenizer: separates punctuation and words
-    =sequence_whitespace_punctuation -   Sequence pre-tokenizer: Whitespace then Punctuation
-  --skip-identity-normalize          - BPE mode without --normalize: feed BPE the input bytes
-                                       instead of the decoded and re-encoded codepoints (the same
-                                       bytes for valid UTF-8).
-  --strings                          - BPE mode: print token strings instead of integer IDs
-  --strip-newlines                   - BPE mode, no --pretokenizer: drop '\n' bytes as pretoken
-                                       separators (legacy line-delimited input). Default OFF: '\n'
-                                       is real content and seeds to id 198 (GPT-2 'Ċ'), matching
-                                       HuggingFace byte-level BPE.
-  --vocab=<string>                   - Path to HuggingFace vocab.json  (enables BPE mode)
-```
-
-### BPE Options (developer)
-
-These options choose among the ways of implementing BPE tokenization.
-
-```text
-  --batch-writeback                   - Accumulate merge fires into shared Vars and apply ONE
-                                        Advance per distinct lenA + ONE Sel per id bit at the end of
-                                        each merge kernel, instead of one Advance + a full stamp per
-                                        rule.
-  --bit-frequency-statistics          - BPE mode: report how many output tokens have ids of at least
-                                        N bits, for N = 10..16.
-  --bit-xfrm-limit=<uint>             - Build merge kernels whose output ids have at most N bits as
-                                        bit transformations, ids over 10 bits by subtiers (0 = off,
-                                        the default).
-  --bpe-tail=<uint>                   - Stop the merge kernels at compaction point P (1-based) and
-                                        finish BPE per segment in the emitter (0 = off, the
-                                        default).
-  --byte-run-bytes=<uint>             - With --byte-run-cuts: run bytes, 0 the space (default), 1
-                                        every ASCII hard self-pair byte.
-  --byte-run-cuts=<uint>              - With --tail-scan-kernel: cut runs of N or more equal hard
-                                        self-pair bytes into units (implies --tail-unit-cuts;
-                                        default 2, 0 = off).
-  --byte-run-edges=<uint>             - With --byte-run-cuts: also cut before a run at a hard prefix
-                                        pair (1, the default), and after it at a hard suffix pair
-                                        (2); 0 = neither.
-  --byte-run-guard                    - With --byte-run-cuts: compute the run cuts inside an If
-                                        guard (default on).
-  --chain-fuse-siblings               - With --partition=chain, nest all chain-children of a rule
-                                        under ONE createIf on its fire instead of one createIf per
-                                        child.
-  --chain-ungate-roots                - With --partition=chain on grouped kernels, drop a chain
-                                        root's own createIf when the group gate already tests its
-                                        full idA.
-  --compact-base=<uint>               - Linear/geometric compaction: kernels per compaction interval
-                                        (0 = off, the default). by-output-bits: minimum kernel
-                                        number for a compaction.
-  --compaction=<value>                - FilterByMask compaction schedule between merge kernels:
-    =linear                           -   after every --compact-base kernels
-    =geometric                        -   after --compact-base kernels, then doubling the interval
-    =by-output-bits                   -   between kernels whose output id widths differ, from kernel --compact-base on
-  --embedded-if-bits=<uint>           - With --if-test-significant-bits: nest each rule in an inner
-                                        if testing the remaining idA bits plus low idB bits, E bits
-                                        in all. 0 = off (default).
-  --gate-mask-fold                    - Grouped kernels: fold the live-start mask into each gate's
-                                        shared id-compare tree instead of one AND per gate.
-  --geometric-compaction              - Same as --compaction=geometric.
-  --if-group-count=<uint>             - Grouped-if gates per kernel (implies
-                                        --if-group-lower-limit=0 if unset). Gate size = rules/count;
-                                        count scales with kernel. Default 1.
-  --if-group-lower-limit=<int>        - Group merge rules by first id under one createIf, for
-                                        kernels at/after this index (-1 = off; default -1, or 0 when
-                                        --if-group-size, --if-group-count or
-                                        --if-test-significant-bits is given).
-  --if-group-size=<uint>              - Rules per grouped-if gate, fixed regardless of kernel size.
-                                        Overrides --if-group-count when != 1. Default 1 = use
-                                        --if-group-count.
-  --if-reduce-test                    - BPE merge kernels: test each if condition with a max-reduce
-                                        (shorter on AArch64).
-  --if-test-significant-bits=<uint>   - Grouped kernels: group rules by the K bits of idA starting
-                                        at its highest 1 bit; the if-gate tests those K bits (and
-                                        the zero bits above them) and each rule completes its idA
-                                        test inside the gate. 0 = off (default).
-  --if-unlikely-weight=<uint>         - Grouped BPE merge kernels: mark if bodies unlikely with
-                                        branch weights 1:N (0 = off, the default).
-  --indexed-shift=<uint>              - Convert the first N merge kernels to IndexedShiftBack
-                                        (next-live id) + IndexedAdvance instead of LookAhead. 0 =
-                                        off (default, pure LookAhead).
-  --infile-once                       - Apply the end-of-file mask once per merge kernel (on the
-                                        live-start mask) instead of once per id compare.
-  --key-cluster                       - With --partition=level/asymmetric/chain and
-                                        --if-test-significant-bits: move rules (only later, only
-                                        inside their compaction segment) so rules sharing a gate key
-                                        share a kernel.
-  --key-cluster-cap=<uint>            - With --key-cluster: never move a rule into a kernel already
-                                        holding this many rules (0 = no cap). Default: the
-                                        --max-merges-per-kernel value.
-  --len-hash-search=<uint>            - With --len-scan: try up to N multipliers per table size so
-                                        that every token fits its bucket (default 4096; 0 = the
-                                        fixed multiplier).
-  --len-long-kernel                   - With --len-scan and --tail-unit-seed: the pieces of more
-                                        than N bytes in BPE_LongPieces, not the general scan
-                                        (default on).
-  --len-scan=<uint>                   - With --tail-scan-kernel: resolve the pieces of 2 .. N bytes
-                                        in kernels of their own, BPE_len<L>_pretokenScan (N = 2 ..
-                                        15; 0 = off, the default).
-  --len-select-if=<uint>              - With --len-scan: compute the longer lengths' starts inside
-                                        nested Ifs, one per threshold (ascending).
-  --len3-pair-check                   - With --len-scan: resolve the 3-byte pieces missing from the
-                                        table from the pair rules, without the miss path (default
-                                        on).
-  --len4-pair-check                   - With --len-scan: resolve the 4-byte pieces missing from the
-                                        table from the pair rules and the 3-byte tokens, without the
-                                        miss path (default on).
-  --lookahead-in-gate                 - Build the B-detection LookAhead inside each rule's if-gate
-                                        (per-rule, skippable) instead of one shared hoisted shift
-                                        per lenA (default).
-  --lookahead-in-group                - Grouped kernels: build the B-detection LookAhead inside each
-                                        group's if-gate, cached per lenA within the chunk (shared by
-                                        the chunk's rules, skippable).
-  --max-merges-per-kernel=<uint>      - Split any merge kernel with more than this many rules into
-                                        consecutive kernels of near-equal size (0 = no cap). Default
-                                        500.
-  --memsource-block-capacity          - Round the in-memory source's buffer capacity up to a whole
-                                        block (fixes wrong last tokens when the last segment is
-                                        under one block; default off).
-  --merge-frequency-statistics        - BPE mode: report, per merge id bit tier, how many merges
-                                        have both part ids of at least N bits, for N = 10..16.
-  --pair-cut-guard                    - With --pair-cuts: the pairs with a non-ASCII byte inside an
-                                        If guard, the ASCII pairs a 14-bit class (default on).
-  --pair-cuts=<uint>                  - With --tail-scan-kernel: cut between the byte pairs that no
-                                        token holds: 1 all, 2 those with a byte >= 0x80, 3 from
-                                        codepoint classes and the pairs in and after codepoints
-                                        (with --len-scan and --pretok-utf8-classes; implies
-                                        --tail-unit-cuts; default 0, off).
-  --partition=<value>                 - Merge-rule partitioning strategy:
-    =clean                            -   Contiguous clean id ranges (default, most battle-tested).
-    =level                            -   ASAP level scheduling: minimum kernel count (283 vs 1123).
-    =asymmetric                       -   Level scheduling, relaxed maxRight seam (76 kernels; less battle-tested).
-    =chain                            -   Level scheduling, same-level dependency chains + veto (fewer kernels; slower in testing so far).
-    =bit-tier                         -   ASAP level scheduling confined to one merged-id bit length per kernel, tiers run in order, so each kernel grows the id stream by at most one bit.
-  --retire-frozen                     - With --retire-words: also retire tokens no later rule can
-                                        merge.
-  --retire-points=<uint>              - With --retire-words: the compaction points (1-based) that
-                                        retire words; default all.
-  --retire-stuck=<uint>               - With --retire-words: from compaction point N on (1-based),
-                                        also retire segments in which no adjacent pair is a later
-                                        rule (0 = off, the default).
-  --retire-words                      - BPE: drop finished single-token words from the stream at
-                                        each compaction point (needs --compaction and a
-                                        pretokenizer).
-  --self-merge-block                  - BPE merge kernels: resolve all self-merges of a kernel in
-                                        one block gated by an any-self-merge test, stamping by bit
-                                        transformation.
-  --skip-instcombine                  - BPE merge kernels: skip LLVM's InstCombine pass (faster
-                                        compile).
-  --subtier-gating-bits=<uint>        - Gate a subtier of bit-transformation kernels with an if only
-                                        when its keyed part id has at least K bits (0 = gate every
-                                        subtier; default 17 = no gates).
-  --subtier-grouping-by-min-ID=<uint> - Key the subtiers of bit-transformation kernels of merge id
-                                        bit tiers >= N by the high bits of the smaller part id (0 =
-                                        off, the default).
-  --tail-batch-bpe                    - With --tail-from-bytes: merge cache misses of up to 15 bytes
-                                        in batches, several at once without branches (default off).
-  --tail-cache-pool                   - With --bpe-tail: reuse the tail's per-thread segment caches
-                                        across pipeline runs and threads (default off).
-  --tail-direct-input                 - With --bpe-tail and no retirement point before the cut: feed
-                                        the tail the kernel streams directly, without the
-                                        widen/pack/unpack copies (default off).
-  --tail-emit-from-segs               - With --tail-from-bytes: start the emit stream from the
-                                        pretoken start bits and mark only later tokens (default
-                                        off).
-  --tail-from-bytes                   - With a pretokenizer: build no merge kernels; the tail
-                                        applies every rule per pretoken from the raw bytes (default
-                                        off).
-  --tail-hard-split                   - With --tail-from-bytes: merge a cache miss as its pieces
-                                        between byte pairs that no token holds, each looked up on
-                                        its own (default off).
-  --tail-long-admit=<uint>            - With --tail-long-cache: 0 keep every long pretoken, 1 only
-                                        those that needed long merging, 2 only on their second
-                                        sighting, 3 those that needed long merging at once and the
-                                        others on their second sighting (default 0).
-  --tail-long-cache                   - With --tail-from-bytes: cache the BPE of pretokens over 15
-                                        bytes (default off).
-  --tail-scan-ir-cache                - With --tail-scan-kernel: also finish hits on the first entry
-                                        of the thread cache's set in generated code (default off).
-  --tail-scan-kernel                  - With --tail-from-bytes: walk the pretoken starts in a
-                                        two-level scan kernel that finishes one-byte pretokens and
-                                        vocabulary-table hits in generated code (default off).
-  --tail-simd-emit                    - With --tail-from-bytes: compact the tail's output ids with
-                                        vector compress in generated code (default off).
-  --tail-skip-long=<uint>             - 
-  --tail-trigram-split                - With --tail-hard-split: also cut pretokens over 15 bytes
-                                        where no token can cover the 3 bytes around a spot (default
-                                        off).
-  --tail-unit-cuts                    - With --tail-scan-kernel: cut pretokens at frozen bytes and
-                                        finish the pretokens of one byte without resolving them
-                                        (default off).
-  --tail-unit-seed                    - With --tail-scan-kernel: start the tail's ids as every
-                                        byte's base id, computed with bit streams and packed by
-                                        P2S16 (implies --tail-unit-cuts; default off).
-  --tail-vocab-file=<string>          - With --tail-vocab-table: read the table from this file, or
-                                        build it and write it there when the file is missing or was
-                                        made from other rules (default: none).
-  --tail-vocab-layout=<uint>          - With --tail-vocab-table: 0 one table for all key lengths
-                                        (default), 1 a region per key length (an experiment).
-  --tail-vocab-table                  - With --tail-from-bytes: answer a cache miss on a pretoken
-                                        that is itself a vocabulary token from a table checked at
-                                        load (default off).
-  --vm-ring-buffers                   - Retired: macOS circular buffers use vm_remap by default (see
-                                        --CircularBufferImpl).
 ```
 
 Shared options shown by `--help`: Input and Output Options, Execution Options, Object Cache Options.
@@ -1178,67 +733,6 @@ These options choose among the ways of implementing transforms (doc/xlit.md).
 ```
 
 Shared options shown by `--help`: Input and Output Options, Input Error Options, Execution Options, Object Cache Options.
-
-## `xml`
-
-```text
-USAGE: xml [options] <input file>
-```
-
-Shared options shown by `--help`: Input and Output Options, Execution Options, Object Cache Options.
-
-## `ztf-hash`
-
-```text
-USAGE: ztf-hash [options] <input file>
-```
-
-### ztf-hash Options
-
-```text
-  -d           - Decompress from ZTF-Runs to UTF-8.
-  --decompress - Alias for -d
-```
-
-### ztf-scan Implementation Options (developer)
-
-```text
-  --deferred          - Use Deferred attribute instead of Lookbehind for source data
-  --delayed           - Use Delayed Attribute instead of BoundedRate for output
-  --prefix-check-mode - Use experimental prefix check mode
-```
-
-Shared options shown by `--help`: Input and Output Options, Execution Options, Object Cache Options.
-
-## `ztf-runs`
-
-```text
-USAGE: ztf-runs [options] <input file>
-```
-
-### ztf-runs Options
-
-```text
-  -d           - Decompress from ZTF-Runs to UTF-8.
-  --decompress - Alias for -d
-```
-
-Shared options shown by `--help`: Input and Output Options, Execution Options, Object Cache Options.
-
-## `ztf1`
-
-```text
-USAGE: ztf1 [options] <input file>
-```
-
-### ztf1 Options
-
-```text
-  -d           - Decompress from ZTF-1 to UTF08.
-  --decompress - Alias for -d
-```
-
-Shared options shown by `--help`: Input and Output Options, Execution Options, Object Cache Options.
 
 # Shared options
 
@@ -1710,6 +1204,12 @@ These options choose among strategies for compiling regular expressions (doc/re-
     =zero                              -   fully process the file
   --multiplexed-stream-limit=<uint>    - With --re-multiplex=auto, the most streams of multiplexed
                                          codes used in place of the 21-bit Unicode basis
+  --re-mode=<value>                    - The indexing mode of the regular expression, for tests and
+                                         measurements: an error where it cannot match it
+    =auto                              -   chosen by the engine (default)
+    =byte                              -   UTF-8 code units (for well-formed input)
+    =utf8                              -   UTF-8 code units with an index of the characters
+    =unicode                           -   one position for each character
   --re-multiplex=<value>               - Match over the codes of a multiplexed alphabet of the
                                          character classes of a regular expression, rather than the
                                          21-bit Unicode basis

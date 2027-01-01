@@ -400,6 +400,26 @@ So `-UnicodeIndexing` alone usually gives the UTF-8 indexed mode, and
 `-UnicodeBasisMode` rules out the UTF-8 indexed mode, so the two together force
 Unicode indexing.
 
+**Giving a mode.** icgrep's `--re-mode=byte|utf8|unicode` (`RE_ModeOptions::forcedMode`)
+gives the mode of the RE, for tests and measurements, in place of the choice above
+(`auto`). It is not for the pipelines that the engine makes for a part of the RE
+(`LAuni_`), which keep the mode they need, and unlike `-UnicodeBasisMode` it leaves the
+choice of multiplexed codes. A mode that cannot match the RE is an error, by its
+preconditions. So is one that would match it wrongly with none to fail
+(`wrongInForcedMode`):
+
+- where full Unicode indexing is required (`forceUnicodeIndexing`), or dropped input;
+- UTF-8 indexed: a back reference, which is at a distance in characters;
+- byte mode: a class of characters of several UTF-8 lengths, a property or `.`, as the
+  item after it is taken to be one code unit on (`,,[é中]`); an empty match that may
+  be found within a character; partial spans that may split one.
+
+For some REs byte mode can be given though it is not chosen, as for
+`([a-z])\1`, whose distance is fixed in code units. `-ShowPlan` prints, after the mode of an
+RE, the other two: why each was not chosen, and whether it can be given (`otherModes`).
+`QA/mode_perf.py` times the three, and works out the cost of an indexed advance and of
+full Unicode indexing on a machine.
+
 Mode passes can still break a mode's precondition after the mode is chosen (a
 simplification merging `(?:é|b)` into a mixed-length class after byte mode was
 picked was such a bug). Check any new pass against all three modes.

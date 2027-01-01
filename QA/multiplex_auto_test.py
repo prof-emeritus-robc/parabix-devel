@@ -5,7 +5,8 @@
 #  The choice of multiplexed codes or the 21-bit Unicode basis with
 #  --re-multiplex=auto (see RE_PipelineBuilder::ensurePrepared): the decision
 #  icgrep reports with -ShowREs, and the same lines selected with
-#  --re-multiplex=off, auto and force.
+#  --re-multiplex=off, auto and force; and full Unicode indexing given by
+#  --re-mode, which leaves that choice, and its error for a mode that is wrong.
 #
 #  multiplex_auto_test.py <icgrep binary>
 
@@ -32,7 +33,12 @@ CASES = [
     ("\\p{Greek}x(?=(?:ab|c)+d)", ["--re-multiplex=auto"], "Multiplexed: 5 codes, 3 streams"),
     (WIDE, ["--re-multiplex=auto"], "Not multiplexed: its codes need 10 streams, more than 8"),
     (WIDE, ["--re-multiplex=force"], "Multiplexed: "),
+    # Full Unicode indexing given for an RE of the UTF-8 indexed mode: with codes, unlike -UnicodeBasisMode.
+    ("ab.*d", ["--re-mode=unicode"], "Multiplexed: 4 codes, 2 streams"),
 ]
+
+# A mode that would match the RE wrongly is an error.
+REFUSED = ("(.)\\1", ["--re-mode=utf8"], "--re-mode=utf8: a back reference")
 
 TEXT = "".join(line + "\n" for line in [
     "xabcd", "xcd", "xab", "αxcabd", "aqa", "abq", "aaq", "xĀကd", "xĂဂĀကd", "xĂd",
@@ -57,6 +63,9 @@ def main():
         jobs += [(p, ["--re-multiplex=off"]) for p in sorted({c[0] for c in CASES})]
         with ThreadPoolExecutor(max_workers=3) as pool:
             results = list(pool.map(lambda j: run(icgrep, path, j[0], j[1]), jobs))
+        refused = subprocess.run([icgrep, "-c"] + REFUSED[1] + [REFUSED[0], path], capture_output=True)
+        if refused.returncode < 2 or REFUSED[2] not in refused.stderr.decode(errors="replace"):
+            failures.append(f"{REFUSED[0]} {REFUSED[1][0]}: not refused: exit {refused.returncode}")
     reference = {p: r[1] for (p, flags), r in zip(jobs[len(CASES):], results[len(CASES):])}
     for (pattern, flags, decision), (status, count, reported) in zip(CASES, results):
         name = (pattern if len(pattern) < 40 else pattern[:37] + "...") + " " + " ".join(flags)

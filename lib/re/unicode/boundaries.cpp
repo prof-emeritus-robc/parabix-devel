@@ -559,7 +559,8 @@ RE * generateGraphemeClusterBoundaryRule(bool extendedGraphemeClusters) {
     RE * GCX_12_13 = makeSeq({Behind(odd_RI_seq), Ahead(GCB_RI)});
 
     //Name * gcb = makePropertyExpression("gcb");
-    RE * GCX = makeAlt({GCX_6, GCX_7, GCX_8, GCX_9, GCX_11, GCX_12_13});
+    //  (GCB_3 is here as well: GCB_999 would otherwise break between CR and LF.)
+    RE * GCX = makeAlt({GCB_3, GCX_6, GCX_7, GCX_8, GCX_9, GCX_11, GCX_12_13});
 
     // Otherwise, break everywhere.
     RE * GCB_999 = makeSeq({Behind(makeAny()), Ahead(makeAny())});

@@ -2236,7 +2236,7 @@ void RE_PipelineBuilder::compileProperty(PropertyExpression * pe) {
                                  " is compiled from the codepoints, not with a multiplexed basis");
     }
     StreamSet * pStrm  = mPB.CreateStreamSet(1);
-    UnicodePropertyLogic(mPB, pe, mCtxt.mCodeUnitStream, mCtxt.mIndexStream, pStrm);
+    UnicodePropertyLogic(mPB, pe, mCtxt.mCodeUnitStream, mCtxt.mIndexStream, pStrm, mCtxt.mMatchStarts, mCtxt.mMatchFollows);
     std::string propName = pe->getFullName();
     if (pe->getKind() == re::PropertyExpression::Kind::Codepoint) {
         addExternal(propName, ExternalStream{ExternalStreamKind::FixedLength, 0, {1, 1}, pStrm});
@@ -6188,7 +6188,8 @@ void RE_PipelineBuilder::reversedStarts(RE * re, StreamSet * starts, Name * look
     std::vector<std::string> boundaryNames;
     for (const auto & b : boundaryProperties(reversed.re)) {
         StreamSet * const forward = mPB.CreateStreamSet(1);
-        UnicodePropertyLogic(mPB, b.second, mCtxt.mCodeUnitStream, mCtxt.mIndexStream, forward);
+        UnicodePropertyLogic(mPB, b.second, mCtxt.mCodeUnitStream, mCtxt.mIndexStream, forward,
+                             mCtxt.mMatchStarts, mCtxt.mMatchFollows);
         StreamSet * const back = mPB.CreateStreamSet(1);
         mPB.CreateKernelCall<ShiftBack>(forward, back, 1);
         forwardStreams.push_back(back);
@@ -6606,7 +6607,8 @@ StreamSet * RE_PipelineBuilder::reversalStash(const PreparedRE & prepared, Rever
         // The boundaries are those of the text (see reversedStarts).
         for (const auto & b : boundaryProperties(body.reversed.re)) {
             StreamSet * const forward = mPB.CreateStreamSet(1);
-            UnicodePropertyLogic(mPB, b.second, mCtxt.mCodeUnitStream, mCtxt.mIndexStream, forward);
+            UnicodePropertyLogic(mPB, b.second, mCtxt.mCodeUnitStream, mCtxt.mIndexStream, forward,
+                                 mCtxt.mMatchStarts, mCtxt.mMatchFollows);
             boundaries.push_back(forward);
             body.boundaries.push_back("\\b{" + b.first + "}");
         }
@@ -10958,7 +10960,8 @@ void UnicodePropertyLogic(PipelineBuilder & P, PropertyExpression * pe,
 }
 
 void UnicodePropertyLogic(PipelineBuilder & P, re::PropertyExpression * pe,
-                          StreamSet * BasisBits, StreamSet * IndexStream, StreamSet * PropertyStream) {
+                          StreamSet * BasisBits, StreamSet * IndexStream, StreamSet * PropertyStream,
+                          StreamSet * MatchStarts, StreamSet * MatchFollows) {
     //pe = cast<PropertyExpression>(UCD::linkAndResolve(pe, grep::lineNumGrep));
     std::string propName = pe->getFullName();
     if (pe->getKind() == re::PropertyExpression::Kind::Codepoint) {
@@ -10995,6 +10998,15 @@ void UnicodePropertyLogic(PipelineBuilder & P, re::PropertyExpression * pe,
                 StreamSet * b_Classes_Uindexed = P.CreateStreamSet(b_basis.size());
                 FilterByMask(P, IndexStream, b_Classes, b_Classes_Uindexed);
                 ctxt.setCodeUnitContext(b_mpx, b_Classes_Uindexed);
+                if (MatchStarts) {
+                    StreamSet * const atFinal = P.CreateStreamSet(1, 1);
+                    P.CreateKernelCall<StartsAtFinalUnits>(MatchStarts, IndexStream, atFinal);
+                    StreamSet * const starts = P.CreateStreamSet(1, 1);
+                    FilterByMask(P, IndexStream, atFinal, starts);
+                    StreamSet * const follows = P.CreateStreamSet(1, 1);
+                    FilterByMask(P, IndexStream, MatchFollows, follows);
+                    ctxt.setMatchRegions(starts, follows);
+                }
                 StreamSet * U_property = P.CreateStreamSet(1);
                 RE_PipelineBuilder RE_PB(P, ctxt);
                 RE_PB.matchSearchPipeline(bRE, U_property);
@@ -11009,6 +11021,7 @@ void UnicodePropertyLogic(PipelineBuilder & P, re::PropertyExpression * pe,
                 if (IndexStream) {
                     ctxt.setIndexingContext(&cc::Unicode, IndexStream);
                 }
+                if (MatchStarts) ctxt.setMatchRegions(MatchStarts, MatchFollows);
                 RE_PipelineBuilder RE_PB(P, ctxt);
                 RE_PB.matchSearchPipeline(bRE, PropertyStream);
             }

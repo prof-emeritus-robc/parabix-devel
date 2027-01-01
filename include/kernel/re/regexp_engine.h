@@ -1410,9 +1410,13 @@ private:
 // Create the kernels and pipeline necessary for any Unicode boundary or codepoint property.
 // BasisBits may either be 8 basis streams for UTF-8 or 21 streams for Unicode.
 // In the case of UTF-8, u8index is required as the IndexStream.
+// The boundaries \b{g} and \b{w} are those of each match region as a text of its
+// own, if regions are given: a region begins and ends with a boundary (rules GB1,
+// GB2, WB1 and WB2), and the characters outside it have no effect.
 //
 void UnicodePropertyLogic(kernel::PipelineBuilder & P, re::PropertyExpression * pe,
                           kernel::StreamSet * BasisBits, kernel::StreamSet * IndexStream,
-                          kernel::StreamSet * PropertyStream);
+                          kernel::StreamSet * PropertyStream,
+                          kernel::StreamSet * MatchStarts = nullptr, kernel::StreamSet * MatchFollows = nullptr);
 void UnicodePropertyLogic(kernel::PipelineBuilder & P, re::PropertyExpression * pe,
                           kernel::StreamSet * BasisBits, kernel::StreamSet * PropertyStream);

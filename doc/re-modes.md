@@ -334,8 +334,8 @@ The UTF-8 indexed mode, where byte mode does not apply:
   reversal (`中(?=.{0,3}x)`, whose pipeline may extend the text), a body with
   a reference, or a lookahead of at most one character with a boundary
   (`.(?=.\b{g})`) still needs full Unicode indexing for the whole RE.
-- **Boundaries** (`\b{g}`, `\b{w}`) are computed by a pipeline of their own
-  for the UTF-8 index (`UnicodePropertyLogic`; `\b{w}`, whose rules look two
+- **Boundaries** (`\b{g}`, `\b{w}`) are computed by a pipeline of their own,
+  over the match regions (§8), for the UTF-8 index (`UnicodePropertyLogic`; `\b{w}`, whose rules look two
   characters ahead, filters to one position per character there and spreads
   its result back), so they do not rule the mode out; the lookaheads of their
   definitions are not those of the RE.
@@ -1085,7 +1085,9 @@ follow streams (`RE_context::matchStarts`, `matchFollows`; icgrep's lines or, wi
 `-z`, NUL-terminated records, grepcsv's fields, xlit's `--lines`): every class, `.`
 and external is intersected with the region span `SpanUpTo(starts, follows)`, and
 `^`/`$` are the region start and follow; the lookahead chain kernels and region
-reversal take the follows as barriers. Nothing crosses a region boundary in any
+reversal take the follows as barriers. Each region is a text of its own for `\b{g}` and
+`\b{w}`: it begins and ends with a boundary (GB1, GB2, WB1, WB2), and what is outside it
+has no effect, so the CR of a line ending with CR LF is a cluster. Nothing crosses a region boundary in any
 mode; a line break inside a region (with `-z`, or in a quoted grepcsv field) is an
 ordinary character ([pxre.md](pxre.md) §6.6).
 

@@ -721,6 +721,8 @@ radical wildcards (§7.4).
   by the shortest run of characters up to the next `\b{g}`.
 - `\b{g}` and `\B{g}` test for a cluster boundary, and `\b{w}` and `\B{w}` for
   a word boundary under the UAX #29 word rules.
+  The start and end of the match region (`^`, `$`) are boundaries, whatever is
+  outside it: where lines end with CR LF, the CR is the last cluster of the line.
 - In **grapheme mode** `(?g)`, `.` matches a whole cluster, as `\X` does, and
   each literal, range, bracket expression or property class (`\w`, `\p{L}`)
   matches whole clusters only: it must begin and end at cluster boundaries,

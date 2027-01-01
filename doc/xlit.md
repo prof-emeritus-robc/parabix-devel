@@ -489,7 +489,7 @@ itself):
 Why a `While` loop works here: a Pablo `Advance` inside a loop takes the
 previous block's carry only in the first iteration, so a loop is correct across
 blocks only if its Vars accumulate (the known-in/known-out form); a loop that
-recomputes its state loses the carry-in (issue #21). Fixed rounds, the earlier
+recomputes its state loses the carry-in ([pablo.md](pablo.md) §1). Fixed rounds, the earlier
 implementation, were always run and wrong for chains longer than the rounds.
 
 ### 5.3 The class layer

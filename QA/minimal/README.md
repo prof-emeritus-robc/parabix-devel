@@ -181,6 +181,7 @@ In the order of the fixes.  `⏎` is a line feed and `x{9}` nine copies of x.
 | greptest.xml | older; cases added since | `byte_mode_offset` RE modes: the offset of match marks in byte mode, as the RE is compiled | `` icgrep '^b(?:é\|(?!é))$' t ``; text: `` b⏎bé⏎ `` |
 | greptest.xml | older; cases added since | `possessive_nullable` Possessive repetitions of what may match the empty string | `` icgrep '(?:a?)*+b' t ``; text: `` b⏎ab⏎c⏎ `` |
 | greptest.xml | older; cases added since | `possessive_longest` Possessive repetitions of items of variable length: each the longest | `` icgrep '^(?:a{1,2})?+ab' t ``; text: `` aab⏎aaab⏎ `` |
+| greptest.xml | older; cases added since | `long_advance_in_loop` Pablo: an `Advance` or `IndexedAdvance` by 64 or more, run several times in a block by a `While` | `` icgrep -BlockSize=128 -c '^x(?:ba{64}c)*y$' t ``; text: `` x(ba{64}c){4}y⏎ ``; also by 130, and with `é` by 70 and 130 |
 | — | | `parser_threads` Pablo parser: one compile thread at a time | `tests/minimal_kernels`, case parser_threads — a race: 26 of 30 runs failed |
 | — | | `lexer_end` Pablo lexer: a name at the end of a source with no line feed | `tests/minimal_kernels`, case lexer_end |
 | — | | `call_constant` Pipeline: a constant that no kernel uses, given to a call | `tests/minimal_kernels`, case call_constant |

@@ -10,13 +10,20 @@ An entry is removed when its bug is fixed; the fixing commit says so.
 
 ## Pablo
 
-- **`While` loops cannot recompute their state** (issue
-  [#21](https://github.com/prof-emeritus-robc/parabix-devel/issues/21)). The
-  carries of an `Advance` inside a `While` loop take the previous block's
-  carry only in the first iteration, so a loop whose Vars are recomputed in
-  each iteration (a fixpoint that may lose bits) loses its carry-in. Loops
-  must accumulate (known-in / known-out Vars); every loop in the code base
-  does. *Last confirmed:* 2026-10-12 (the issue).
+- **An `If` in a `While` can lose a carry, with the default compressed
+  carries.** If the `If` is entered in two iterations of one block, the second
+  time overwrites the summary of its carries written the first time
+  (`CarryManager::writeCarryOutSummary`, `lib/pablo/compiler/carry_manager.cpp`),
+  while the carries themselves are ORed. If only the first had a carry-out, the
+  `If` may be skipped in the next block, and the carry is lost. The summary of a
+  `While` nested in a `While` is written in the same way (not tested).
+  Reproduction: a Pablo kernel with the loop of [pablo.md](pablo.md) §1.2, where
+  a part of `pending` is advanced by 8 in an `If` on that part: of 20,000 random
+  positions 54 are wrong, and none with `-CarryMode=BitBlock`, where the summary
+  of a single carry is the carry itself. Advances by 64 or more are not affected.
+  *Probable fix:* treat an explicit summary in a loop as the carries are: clear
+  it when it is read, and OR into it. *Last confirmed:* 2027-01-01, build23 (a
+  temporary probe kernel).
 
 - **`-CarryMode=BitBlock`: an `If` whose only carries are those of a
   non-carry-collapsing `While` tests the loop's bookkeeping as its summary.**

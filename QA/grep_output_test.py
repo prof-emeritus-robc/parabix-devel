@@ -13,6 +13,7 @@
 #  grep_output_test.py <icgrep binary>
 
 import os
+import re
 import subprocess
 import sys
 import tempfile
@@ -218,6 +219,18 @@ CASES = [
     (['-A1', '-z', 'beta', 'z.txt'], b'beta two beta\x00three\x00', 0),
 ]
 
+# The pipeline does not hold the text from one occurrence of the class of a filtered
+# repetition to the next (gap.txt has none): the RE, and the file.  No buffer may grow to
+# BUFFER_LIMIT positions, as -TraceDynamicBuffers reports them.
+BOUNDED_BUFFERS = [('(?:cd|ef){64,200}', 'gap.txt')]
+BUFFER_LIMIT = 1 << 20
+
+
+def largest_buffer(trace):
+    # A line for each size of a buffer: the kernel, its output port, the name of the stream
+    # set, its number, the segment and the capacity.
+    return max((int(n) for n in re.findall(r'\sO\d+\s+\S+\s+\d+\s+\d+\s+(\d+)\s*$', trace, re.M)), default=None)
+
 
 def main():
     icgrep = os.path.abspath(sys.argv[1])
@@ -241,7 +254,18 @@ def main():
                 print('FAIL icgrep %s:\n  want %r (exit %d)\n  got  %r (exit %d)\n%s'
                       % (' '.join(args), want, status, run.stdout, run.returncode,
                          run.stderr.decode('utf-8', 'replace')))
-    print('%d cases, %d failures%s' % (len(CASES), failures, testcase.left_out()))
+        for pattern, name in BOUNDED_BUFFERS:
+            args = ['-TraceDynamicBuffers', '-thread-num=1', '-c', pattern, name]
+            case = testcase.case_id('grep_output', args)
+            if not testcase.selected(case):
+                continue
+            run = testcase.run(case, [icgrep] + args, capture_output=True, cwd=tmp, timeout=60)
+            largest = largest_buffer(run.stderr.decode('utf-8', 'replace'))
+            if (run.stdout != b'0\n') or (largest is None) or (largest >= BUFFER_LIMIT):
+                failures += 1
+                print('FAIL icgrep %s: output %r, exit %d, largest buffer %s positions (limit %d)'
+                      % (' '.join(args), run.stdout, run.returncode, largest, BUFFER_LIMIT))
+    print('%d cases, %d failures%s' % (len(CASES) + len(BOUNDED_BUFFERS), failures, testcase.left_out()))
     return 1 if failures else 0
 
 

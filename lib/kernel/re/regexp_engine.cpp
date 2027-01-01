@@ -1418,14 +1418,19 @@ static bool expandsTooFar(RE * re, const cc::Alphabet * lengthAlphabet, const RE
 // --max-log2-repetition-steps, whatever the mode.
 static std::vector<PreconditionFailure> repetitionLimitFailures(RE * re, RE_Goal goal);
 
-// The mode of an RE, and (notByteMode) why byte mode is not used, if it is not.
-static RE_Mode determineMode(RE * re, const RE_ModeOptions & opts, std::string & notByteMode) {
+static const char * const RequiresUnicodeIndexing = "full Unicode indexing is required (by -Unicode-lines, references "
+                                                    "in a replacement, or the tool)";
+
+// The mode of an RE, and why byte mode (notByteMode) and the UTF-8 indexed mode
+// (notIndexedMode) are not used, if they are not.
+static RE_Mode determineMode(RE * re, const RE_ModeOptions & opts, std::string & notByteMode, std::string & notIndexedMode) {
     RE_Mode mode;
     // Ill-formed UTF-8 input dropped (see codegen::UTF8Errors) leaves the
     // characters around it adjacent: only the positions of characters (full
     // Unicode indexing) skip it, not those of code units.
     if (!opts.wellFormedInput && codegen::UTF8Errors == codegen::UTF8ErrorMode::DropBadInput) {
         notByteMode = "ill-formed UTF-8 input is dropped (-UTF8Errors), which needs full Unicode indexing";
+        notIndexedMode = notByteMode;
         mode.lengthAlphabet = &cc::Unicode;
         mode.indexAlphabet = &cc::Unicode;
         return mode;
@@ -1440,8 +1445,7 @@ static RE_Mode determineMode(RE * re, const RE_ModeOptions & opts, std::string &
         useFixedUTF8 = false;
     };
     if (opts.unicodeIndexingOverride) exclude("-UnicodeIndexing is given");
-    if (opts.forceUnicodeIndexing) exclude("full Unicode indexing is required (by -Unicode-lines, references "
-                                           "in a replacement, or the tool)");
+    if (opts.forceUnicodeIndexing) exclude(RequiresUnicodeIndexing);
     if (!validateFixedUTF8(re)) exclude("it has a class of characters of several UTF-8 lengths, a property, "
                                         "a name or `.`");
     if (hasReference(re)) exclude("it has a back reference");
@@ -1525,15 +1529,22 @@ static RE_Mode determineMode(RE * re, const RE_ModeOptions & opts, std::string &
         // (Boundaries are computed for the UTF-8 index, see
         // UnicodePropertyLogic; lookaheads of one UTF-8 length are read
         // over code units, see UTF8IndexedLookaheads.)
-        bool useIndexedUTF8 = !opts.unicodeBasisOverride
-                                    && !hasReference(re)
-                                    && !opts.forceUnicodeIndexing
-                                    && !hasVariableUTF8Lookahead(re);
+        bool useIndexedUTF8 = true;
+        auto excludeIndexed = [&](const char * reason) {
+            if (useIndexedUTF8) notIndexedMode = reason;
+            useIndexedUTF8 = false;
+        };
+        if (opts.unicodeBasisOverride) excludeIndexed("-UnicodeBasisMode is given");
+        if (opts.forceUnicodeIndexing) excludeIndexed(RequiresUnicodeIndexing);
+        if (hasReference(re)) excludeIndexed("it has a back reference");
+        if (useIndexedUTF8 && hasVariableUTF8Lookahead(re)) {
+            excludeIndexed("it has a lookahead that needs one position per character throughout");
+        }
         // The starts of the matches (MatchStarts, SearchReplace) are found in
         // the UTF-8 indexed mode only if every alternative has a forward
         // strategy for them there.
         if (useIndexedUTF8 && codeUnitGoal && utf8IndexedStartsFailures(re, opts)) {
-            useIndexedUTF8 = false;
+            excludeIndexed("the starts of its matches are needed, and an alternative has no strategy for them there");
         }
         // Where spans are computed (see above), some span algorithms count
         // one position per code unit and do not apply in the UTF-8 indexed
@@ -1541,10 +1552,10 @@ static RE_Mode determineMode(RE * re, const RE_ModeOptions & opts, std::string &
         // only if every span is exact there.
         if (useIndexedUTF8 && ((opts.goal == RE_Goal::MatchSpans) || opts.spansComputed || opts.partialSpans) &&
                 utf8IndexedSpanFailures(re, opts)) {
-            useIndexedUTF8 = false;
+            excludeIndexed("its spans are not exact there");
         }
         if (useIndexedUTF8 && expandsTooFar(re, &cc::Unicode, opts)) {
-            useIndexedUTF8 = false;
+            excludeIndexed("it has a bounded repetition expanded too far on code units");
         }
         if (useIndexedUTF8) {
             mode.indexAlphabet = &cc::UTF8;
@@ -1643,9 +1654,68 @@ static std::vector<PreconditionFailure> repetitionLimitFailures(RE * re, RE_Goal
     return failures;
 }
 
+namespace {
+void reportFailures(const std::vector<PreconditionFailure> & failures);
+}
+
+static RE_Mode modeOf(RE_ForcedMode m) {
+    RE_Mode mode{&cc::Unicode, &cc::Unicode};
+    if (m == RE_ForcedMode::Byte) mode.lengthAlphabet = &cc::UTF8;
+    if (m != RE_ForcedMode::UnicodeIndexed) mode.indexAlphabet = &cc::UTF8;
+    return mode;
+}
+
+static const char * forcedModeName(RE_ForcedMode m) {
+    switch (m) {
+        case RE_ForcedMode::Auto: return "auto";
+        case RE_ForcedMode::Byte: return "byte";
+        case RE_ForcedMode::UTF8Indexed: return "utf8";
+        case RE_ForcedMode::UnicodeIndexed: return "unicode";
+    }
+    return "";
+}
+
+// Why a mode given for an RE (RE_ModeOptions::forcedMode) would match it wrongly,
+// with no other precondition to report it; empty if it would not.
+static std::string wrongInForcedMode(RE * re, const RE_ModeOptions & opts) {
+    if ((opts.forcedMode == RE_ForcedMode::Auto) || (opts.forcedMode == RE_ForcedMode::UnicodeIndexed)) return "";
+    if (opts.forceUnicodeIndexing) return RequiresUnicodeIndexing;
+    if (!opts.wellFormedInput && codegen::UTF8Errors == codegen::UTF8ErrorMode::DropBadInput) {
+        return "ill-formed UTF-8 input is dropped, which needs full Unicode indexing";
+    }
+    if (opts.forcedMode == RE_ForcedMode::UTF8Indexed) {
+        return hasReference(re) ? "a back reference is at a distance in characters" : "";
+    }
+    if (!validateFixedUTF8(re)) {
+        // (An item after such a class is taken to be a code unit after it.)
+        return "a class of characters of several UTF-8 lengths, a property, a name or `.` takes one code unit there";
+    }
+    const bool codeUnitGoal = (opts.goal == RE_Goal::MatchStarts) || (opts.goal == RE_Goal::SearchReplace);
+    if ((codeUnitGoal || hasAssertion(re)) && (getLengthRange(re, &cc::UTF8).first == 0)) {
+        return "an empty match may be found within a character";
+    }
+    if (opts.partialSpans && hasNonASCIIClass(re) && byteModePartialSpans(re, opts)) {
+        return "partial spans in code units may split a character";
+    }
+    return "";
+}
+
+static std::vector<PreconditionFailure> forcedModeFailures(const PreparedRE & prepared) {
+    const std::string wrong = wrongInForcedMode(prepared.re, prepared.options);
+    if (wrong.empty()) return {};
+    return {PreconditionFailure{prepared.options.goal, prepared.re,
+            std::string("--re-mode=") + forcedModeName(prepared.options.forcedMode) + ": " + wrong}};
+}
+
 static RE_Mode determineREMode(RE * re, const RE_ModeOptions & opts) {
-    std::string notByteMode;
-    const RE_Mode mode = determineMode(re, opts, notByteMode);
+    std::string notByteMode, notIndexedMode;
+    RE_Mode mode;
+    if ((opts.forcedMode != RE_ForcedMode::Auto) && !opts.forceUnicodeIndexing) {
+        mode = modeOf(opts.forcedMode);
+        notByteMode = "another mode is given (--re-mode)";
+    } else {
+        mode = determineMode(re, opts, notByteMode, notIndexedMode);
+    }
     // The rules of a grammar of octets are matched over the code units of the
     // input: in byte mode only (doc/abnf-grammars.md §3.3).
     if ((mode.indexAlphabet != &cc::UTF8 || mode.lengthAlphabet != &cc::UTF8) && hasCodeUnitCC(re)) {
@@ -1680,6 +1750,7 @@ static PreparedRE prepareFor(RE * re, const RE_ModeOptions & opts, RE * replacem
     prepared.options.atomicGroups = atomic.mFound;
     if (repetitionLimitFailures(prepared.re, opts.goal).empty()) {
         prepared.mode = determineREMode(prepared.re, prepared.options);
+        if (PrintOptionIsSet(ShowPlan)) prepared.otherModes = otherModes(prepared);
     } else {
         // The RE will be refused (see checkPreconditions). Determining the mode would run
         // the passes and analyses that the limits are to avoid.
@@ -1705,7 +1776,7 @@ PreparedSearchReplace prepareSearchReplace(RE * search, RE * replacement, const 
     // supported with it (as the starts of some searches, found on the code
     // units only).  (A search prepared on UTF-8 code units has a source of
     // UTF-8.)
-    if (!o.forceUnicodeIndexing && (sr.search.mode.indexAlphabet != &cc::Unicode) && !utf8References(sr)) {
+    if (!o.forceUnicodeIndexing && (o.forcedMode == RE_ForcedMode::Auto) && (sr.search.mode.indexAlphabet != &cc::Unicode) && !utf8References(sr)) {
         o.forceUnicodeIndexing = true;
         PreparedSearchReplace forced;
         forced.search = prepareFor(search, o, replacement);
@@ -1859,9 +1930,11 @@ private:
 };
 
 // What, in an RE as prepared (including the definitions of names), needs the
-// codepoints of the text rather than the classes of its CCs: properties
-// (compiled as kernels over the basis), references, CCs of other alphabets
-// and names without definitions.  The first found is reported.
+// codepoints of the text rather than the classes of its CCs: boundaries and
+// properties that are not resolved to a class (compiled as kernels over the
+// basis), references, CCs of other alphabets and names without definitions.
+// The first found is reported.  The classes of the other properties are
+// collected, for the partition of the codepoints.
 struct CodepointNeeds final : public RE_Inspector {
     CodepointNeeds() : RE_Inspector(NameProcessingMode::ProcessDefinition, InspectionMode::IgnoreNonUnique) {}
     void inspectName(Name * n) override {
@@ -1872,7 +1945,12 @@ struct CodepointNeeds final : public RE_Inspector {
         }
     }
     void inspectPropertyExpression(PropertyExpression * pe) override {
-        need("the property " + pe->getFullName() + " is compiled from the codepoints");
+        CC * const cc = exactCharClass(pe);
+        if (cc && (cc->getAlphabet() == &cc::Unicode)) {
+            mPropertyClasses.push_back(cc);
+        } else {
+            need("the property " + pe->getFullName() + " is compiled from the codepoints");
+        }
     }
     void inspectReference(Reference * r) override {
         need("the reference " + r->getName() + " compares codepoints");
@@ -1884,6 +1962,7 @@ struct CodepointNeeds final : public RE_Inspector {
         if (mReason.empty()) mReason = reason;
     }
     std::string mReason;
+    re::CC_Set mPropertyClasses;
 };
 }
 
@@ -2096,6 +2175,7 @@ void RE_PipelineBuilder::ensurePrepared(RE *& re) {
     // pipelines are unions, intersections and complements of these, which
     // the codes express (see cc::MultiplexedAlphabet::transformCC).
     cc::MultiplexedAlphabet * mpx = nullptr;
+    CodepointNeeds needs;
     if (re::Multiplexing == re::MultiplexMode::Off) {
         mMultiplexingFailure = "multiplexing is off (--re-multiplex)";
     } else if (mModeOptions.unicodeBasisOverride) {
@@ -2103,16 +2183,20 @@ void RE_PipelineBuilder::ensurePrepared(RE *& re) {
     } else if (mNeedsCodepoints) {
         mMultiplexingFailure = "the text of the replacement needs the codepoints";
     } else {
-        CodepointNeeds needs;
         needs.inspectRE(re);
         mMultiplexingFailure = needs.mReason;
     }
     if (mMultiplexingFailure.empty()) {
-        mpx = cc::makeMultiplexedAlphabet("mpx", re::collectCCs(re, cc::Unicode, re::NameProcessingMode::ProcessDefinition));
+        re::CC_Set classes = re::collectCCs(re, cc::Unicode, re::NameProcessingMode::ProcessDefinition);
+        classes.insert(classes.end(), needs.mPropertyClasses.begin(), needs.mPropertyClasses.end());
+        // An RE without classes (only `.`) distinguishes no characters: the
+        // codes, of which there has to be a stream, are of any class.
+        if (std::all_of(classes.begin(), classes.end(), [](const CC * cc) {return cc->empty();})) {
+            classes.push_back(makeCC(0x0A, &cc::Unicode));
+        }
+        mpx = cc::makeMultiplexedAlphabet("mpx", classes);
         const unsigned bits = mpx->getMultiplexedCCs().size();
-        if (bits == 0) {
-            mMultiplexingFailure = "the regular expression has no character classes";
-        } else if ((re::Multiplexing == re::MultiplexMode::Auto) && (bits > re::MultiplexedStreamLimit)) {
+        if ((re::Multiplexing == re::MultiplexMode::Auto) && (bits > re::MultiplexedStreamLimit)) {
             // More streams than the limit are not worth computing from the
             // UTF-8 basis in place of the 21 of the Unicode basis.
             mMultiplexingFailure = "its codes need " + std::to_string(bits) + " streams, more than " +
@@ -2231,11 +2315,19 @@ void RE_PipelineBuilder::addExternal(std::string extName, ExternalStream s) {
 }
 
 void RE_PipelineBuilder::compileProperty(PropertyExpression * pe) {
-    if (mCtxt.mMultiplexed) {
-        llvm::report_fatal_error("RE_PipelineBuilder: property " + llvm::StringRef(pe->getFullName()) +
-                                 " is compiled from the codepoints, not with a multiplexed basis");
-    }
     StreamSet * pStrm  = mPB.CreateStreamSet(1);
+    if (mCtxt.mMultiplexed) {
+        // The class of a property is a union of the sets of the codes (see
+        // CodepointNeeds).
+        CC * const cc = exactCharClass(pe);
+        if (cc == nullptr) {
+            llvm::report_fatal_error("RE_PipelineBuilder: property " + llvm::StringRef(pe->getFullName()) +
+                                     " is compiled from the codepoints, not with a multiplexed basis");
+        }
+        compileClasses(std::vector<CC *>{cc}, pStrm);
+        addExternal(pe->getFullName(), ExternalStream{ExternalStreamKind::FixedLength, 0, {1, 1}, pStrm});
+        return;
+    }
     UnicodePropertyLogic(mPB, pe, mCtxt.mCodeUnitStream, mCtxt.mIndexStream, pStrm);
     std::string propName = pe->getFullName();
     if (pe->getKind() == re::PropertyExpression::Kind::Codepoint) {
@@ -2612,6 +2704,7 @@ StreamSet * RE_PipelineBuilder::unicodeIndexedStarts(RE * re) {
     RE_ModeOptions opts = mModeOptions;
     opts.goal = RE_Goal::MatchStarts;
     opts.forceUnicodeIndexing = true;
+    opts.forcedMode = RE_ForcedMode::Auto;
     opts.reversal = false;  // (see UnicodeLookaheadNamer)
     opts.partialSpans = false;
     opts.spansComputed = false;
@@ -3582,7 +3675,18 @@ void RE_PipelineBuilder::filteredRepetition(const EndsPlan & plan) {
         mPB.CreateKernelFamilyCall<RE_Kernel>(mCtxt, e, s);
         return s;
     };
-    StreamSet * const occurrences = ends(plan.C);
+    StreamSet * occurrences = ends(plan.C);
+    // The region follows bound the lag of the kernels in the positions of the
+    // occurrences, which run when a block of these is complete: without them
+    // the pipeline holds the text from one occurrence to the next, and that of
+    // a text with no occurrences whole.  A match lies within its region, so no
+    // follow is between an occurrence and the next one linked to it by a step:
+    // these positions, of no start, step or last, change no run of steps.
+    if (mCtxt.mMatchFollows) {
+        StreamSet * const bounded = mPB.CreateStreamSet(1);
+        OrCombine(mPB, occurrences, mCtxt.mMatchFollows, bounded);
+        occurrences = bounded;
+    }
     StreamSet * const start = mPB.CreateStreamSet(1);
     compileMatchEnds(*plan.start, start);
     StreamSet * const step = ends(plan.step);
@@ -3780,6 +3884,7 @@ static RE_Decision modeDecision(const cc::Alphabet * lengthAlphabet, const cc::A
 void RE_PipelineBuilder::showPlan(RE_Goal goal, const std::vector<RE_Decision> & decisions) {
     if (!PrintOptionIsSet(ShowPlan)) return;
     std::vector<RE_Decision> all{modeDecision(mCtxt.mLengthAlphabet, mCtxt.mCodeUnitAlphabet, goal)};
+    all.front().rejected = mOtherModes;
     all.insert(all.end(), decisions.begin(), decisions.end());
     if (mRE) {
         const ModeExternals named{mNamedClasses, mNamedStringClasses};
@@ -4052,6 +4157,9 @@ void RE_PipelineBuilder::usePrepared(const PreparedRE & prepared) {
     if (mHaveSourceContext) {
         mModeOptions = prepared.options;
         mMode = prepared.mode;
+        mOtherModes = prepared.otherModes;
+        // (For a client that has not checked the preconditions.)
+        reportFailures(forcedModeFailures(prepared));
         mHaveMode = true;
     }
 }
@@ -8106,11 +8214,18 @@ std::vector<PreconditionFailure> ModeTransformation::failures(RE * transformed, 
 }
 }
 
+// The preconditions checked before the mode passes: the limits of repetitions, and
+// whether a mode given for the RE would match it wrongly.
+static std::vector<PreconditionFailure> preliminaryFailures(const PreparedRE & prepared) {
+    const auto failures = repetitionLimitFailures(prepared.re, prepared.options.goal);
+    return failures.empty() ? forcedModeFailures(prepared) : failures;
+}
+
 // The preconditions of a prepared RE (see checkPreconditions), and whether
 // the starts of its matches are found by reversal (byReversal).
 static std::vector<PreconditionFailure> modeFailures(const PreparedRE & prepared, const cc::Alphabet * sourceEncoding,
                                                      bool & byReversal) {
-    std::vector<PreconditionFailure> beyondLimits = repetitionLimitFailures(prepared.re, prepared.options.goal);
+    std::vector<PreconditionFailure> beyondLimits = preliminaryFailures(prepared);
     if (!beyondLimits.empty()) return beyondLimits;
     // (The codes of a multiplexed alphabet are characters of its source.)
     if (const auto * mpx = dyn_cast_or_null<cc::MultiplexedAlphabet>(sourceEncoding)) {
@@ -8235,6 +8350,48 @@ std::vector<PreconditionFailure> checkPreconditions(const PreparedRE & prepared,
     return modeFailures(prepared, sourceEncoding, byReversal);
 }
 
+std::vector<std::string> otherModes(const PreparedRE & prepared) {
+    std::vector<std::string> modes;
+    if (hasCodeUnitCC(prepared.re)) return modes;   // (octets: byte mode only)
+    const RE_ModeOptions & opts = prepared.options;
+    const bool chosen = (opts.forcedMode == RE_ForcedMode::Auto) || opts.forceUnicodeIndexing;
+    std::string notByteMode, notIndexedMode;
+    if (chosen) determineMode(prepared.re, opts, notByteMode, notIndexedMode);
+    for (const RE_ForcedMode m : {RE_ForcedMode::Byte, RE_ForcedMode::UTF8Indexed, RE_ForcedMode::UnicodeIndexed}) {
+        const RE_Mode mode = modeOf(m);
+        if ((mode.lengthAlphabet == prepared.mode.lengthAlphabet) && (mode.indexAlphabet == prepared.mode.indexAlphabet)) continue;
+        RE_Plan named;
+        named.lengthAlphabet = mode.lengthAlphabet;
+        named.codeUnitAlphabet = mode.indexAlphabet;
+        std::string why = (m == RE_ForcedMode::Byte) ? notByteMode : (m == RE_ForcedMode::UTF8Indexed) ? notIndexedMode : "";
+        if (why.empty()) {
+            RE_Plan used;
+            used.lengthAlphabet = prepared.mode.lengthAlphabet;
+            used.codeUnitAlphabet = prepared.mode.indexAlphabet;
+            why = chosen ? "the " + used.modeName() + " mode comes first" : "another mode is given";
+        }
+        PreparedRE given = prepared;
+        given.mode = mode;
+        given.options.forcedMode = m;
+        auto failures = checkPreconditions(given, &cc::UTF8);
+        if (failures.empty() && opts.spansComputed && !opts.partialSpans && (opts.goal == RE_Goal::MatchEnds)) {
+            // (Exact spans, as icgrep requires for -o.)
+            given.options.goal = RE_Goal::MatchSpans;
+            failures = checkPreconditions(given, &cc::UTF8);
+        }
+        const std::string option = std::string("--re-mode=") + forcedModeName(m);
+        if (failures.empty()) {
+            why += "; possible with " + option;
+        } else {
+            std::string reason = failures.front().reason;
+            if (reason.compare(0, option.size(), option) == 0) reason = reason.substr(option.size() + 2);
+            why += (reason == why) ? "; not possible" : "; not possible: " + reason;
+        }
+        modes.push_back(named.modeName() + ": " + why);
+    }
+    return modes;
+}
+
 //  (As modeFailures, keeping the RE as transformed.)
 RE_Plan planRE(const PreparedRE & prepared, const cc::Alphabet * sourceEncoding) {
     if (const auto * mpx = dyn_cast_or_null<cc::MultiplexedAlphabet>(sourceEncoding)) {
@@ -8247,7 +8404,7 @@ RE_Plan planRE(const PreparedRE & prepared, const cc::Alphabet * sourceEncoding)
         plan.lengthAlphabet = prepared.mode.lengthAlphabet;
         plan.codeUnitAlphabet = &cc::UTF8;
     }
-    plan.failures = repetitionLimitFailures(prepared.re, prepared.options.goal);
+    plan.failures = preliminaryFailures(prepared);
     if (!plan.failures.empty()) {
         plan.compiled = prepared.re;
         plan.startsByReversal = false;

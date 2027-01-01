@@ -6,6 +6,7 @@
 #include <re/adt/re_rep.h>
 
 #include <re/adt/adt.h>
+#include <algorithm>
 #include <climits>
 
 using namespace llvm;
@@ -26,6 +27,28 @@ static bool isCharacterClass(const RE * const re) {
     return isa<CC, Any, Range, PropertyExpression>(re);
 }
 
+//  Whether every match of an RE is of length zero, by its form (a name not resolved is not
+//  known to be).
+static bool isZeroLength(const RE * const re) {
+    if (isa<Start, End, Assertion>(re)) return true;
+    if (const PropertyExpression * const pe = dyn_cast<PropertyExpression>(re)) {
+        return pe->getKind() == PropertyExpression::Kind::Boundary;
+    }
+    if (const Seq * const seq = dyn_cast<Seq>(re)) {
+        return std::all_of(seq->begin(), seq->end(), isZeroLength);
+    }
+    if (const Alt * const alt = dyn_cast<Alt>(re)) {
+        return std::all_of(alt->begin(), alt->end(), isZeroLength);
+    }
+    if (const Rep * const rep = dyn_cast<Rep>(re)) return isZeroLength(rep->getRE());
+    if (const Group * const g = dyn_cast<Group>(re)) return isZeroLength(g->getRE());
+    if (const Capture * const c = dyn_cast<Capture>(re)) return isZeroLength(c->getCapturedRE());
+    if (const Name * const n = dyn_cast<Name>(re)) return n->getDefinition() && isZeroLength(n->getDefinition());
+    if (const Diff * const d = dyn_cast<Diff>(re)) return isZeroLength(d->getLH());
+    if (const Intersect * const x = dyn_cast<Intersect>(re)) return isZeroLength(x->getLH()) || isZeroLength(x->getRH());
+    return false;
+}
+
 RE * makeRep(RE * re, int lb, const int ub, Rep::Kind k) {
     if (LLVM_UNLIKELY(lb == Rep::UNBOUNDED_REP)) {
         report_fatal_error("repetition lower bound must be finite!");
@@ -44,6 +67,11 @@ RE * makeRep(RE * re, int lb, const int ub, Rep::Kind k) {
     if (isEmptySeq(re)) {
         // Repeated match of empty string: just match once.
         return re;
+    }
+    if (isZeroLength(re)) {
+        //  Repeated, it holds at the same position: once, or not at all.  (Compiled as a
+        //  repetition, it would be a loop that does not advance.)
+        return (lb == 0) ? makeSeq() : re;
     }
     //  Nested repetitions are combined only if both are standard: e.g., (a*+)? is
     //  not a* (a possessive repetition takes all the repetitions it can).
@@ -91,10 +119,6 @@ RE * makeRep(RE * re, int lb, const int ub, Rep::Kind k) {
                 return makeAlt({r1, r2});
             }
         }
-    }
-    else if (isa<Assertion>(re)) {
-        if (lb > 0) return re;
-        else return makeSeq();
     }
     else {
         if (Seq * seq = dyn_cast<Seq>(re)) {

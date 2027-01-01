@@ -348,7 +348,7 @@ struct RelationshipGraphBuilder {
                             << " is an InOut that does not refer to an input binding name.";
                         report_fatal_error(StringRef(msg.str()));
                     }
-                    replaced.push_back(ReplacedInput{v, j});
+                    replaced.push_back(ReplacedInput{static_cast<unsigned>(v), j});
                 }
             }
         }

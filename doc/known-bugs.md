@@ -77,34 +77,3 @@ An entry is removed when its bug is fixed; the fixing commit says so.
   and only the last of several complements that end a text matches at the end of
   a run (`a [^b] [^c] → X ;`: `a` gives `a`, ICU `X`). *Last
   confirmed:* 2026-12-27, a build of master with LLVM 18.
-
-- **A sparse focused stage holds back the rest of the pipeline until the end
-  of the input.** In a focused transform (`doc/normalization.md` §1), the
-  kernels of the compressed (focused) stream run only on full strides (128 or
-  512 items, plus lookahead), and reintegration cannot pass the first focused
-  item not yet processed. When the work is sparse, everything after the
-  focused stage waits until a stride fills or the input ends, and then runs in
-  the last few segments, on one thread each, while the other threads wait.
-  Reproduction (from a build directory): `xlit Hani-Latn
-  ../QA/xlit/TestData/corpora/nat-zh.txt -TraceProducedItemCounts
-  -thread-num=4`. Only 762 of its 20 MB need NFD work.
-  - **With the default segment stride cap** (`--max-segment-strides-factor=4`,
-    `doc/normalization.md` §6), `streamMerge1:64_1:1` produces nothing in 1095
-    of 1541 segments, and 71.5% of the strides of the partition roots run after
-    the source's last segment. The cap only spreads that drain over the
-    threads.
-  - **The buffers in front of the focused stage** still grow to the whole
-    input (about 20 M items).
-  - **Uncapped** (`--max-segment-strides-factor=0`), the drain is also serial:
-    `streamMerge` produced 7.9 M items in one segment, and 4 threads were
-    hardly faster than 1 (2.10 s against 2.24 s; with the cap, 1.74 s).
-  - **The dense corpora behave the same way.** Uncapped, 77% of the roots'
-    strides run after the source ends for `Greek-Latin` on nat-el, and 40% for
-    `Latin-ASCII` on nat-vi.
-  - **Flushing the focused stream** (`-focus-flush-MiB=N`, since 2026-12-24)
-    removes most of the hold-back for NFD and NFC. It is on by default for the
-    `nfc` tool and xlit's Any-NFC only (`doc/normalization.md` §6), so the
-    reproduction above, the NFD of Hani-Latn, still holds back by default.
-
-  *Last confirmed:* 2026-12-11 with build23's xlit (`ca25af0e0`, with the cap
-  at K = 0 and K = 4).

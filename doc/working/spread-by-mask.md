@@ -1,6 +1,6 @@
 # Working plan: a unified SpreadByMask and MergeByMask
 
-Status: 2026-12-29. Merged into master: stages 0 to 2, and stage 3 but for the deposit in place. (Master has all of the branch `spreadbymask-refactor` since `f7a7d6b16`.) **How the code works now is in [spread-by-mask.md](../spread-by-mask.md)**; this plan keeps the measurements, the reasons and [the stages still to do](#6-stages). Measurements not said to be of the integrated kernels come from a throwaway prototype.
+Status: 2027-01-01. Merged into master: stages 0 to 2, and stage 3 but for (g), which is on the branch. (Master has all of the branch `spreadbymask-refactor` since `f7a7d6b16`.) **How the code works now is in [spread-by-mask.md](../spread-by-mask.md)**; this plan keeps the measurements, the reasons and [the stages still to do](#6-stages). Measurements not said to be of the integrated kernels come from a throwaway prototype.
 
 Decided: the integrated kernel chooses run copying or expansion and deposit itself, from the architecture and the mask; in-place (`InOut`) forms are a supported alternative; `FilterByMask` is left to a separate plan.
 
@@ -90,7 +90,7 @@ Rules:
 - **Cycles.** A source computed from an output of the same call is a cycle in the pipeline. It must go in a later call; the wrapper cannot detect it early, so document it.
 - **Fill past the end.** Nothing is set after the end of the mask. `ExpandFilter` did set bits there before, which a kernel reading past its input could see.
 - **`InPlace` replaces, not ORs.** `ByteReplaceByMask` ORs, and relies on zeros at the marked positions. Replacement is also what a `PassThru` `StreamMask` means (`charclasses.cpp`, `assignMasked`).
-- **One kernel for the 0 positions.** For now `FillUnmarkedPositions` follows the spread, for a constant or in place, in any field width. It writes every block, so it needs no fallback for `-DisableInOutAttributes`. The integrated kernels of stages 3 and 5 take over its work.
+- **One kernel for the 0 positions.** For now `FillUnmarkedPositions` follows the spread, for a constant or in place, in any field width. It writes every block, so it needs no fallback for `-DisableInOutAttributes`. Since stage 3 (g) the integrated kernel does this for bit streams with 64-bit fields, and is to do it for bytes in stage 5.
 - **Checks.** A wrong count or width of streams, or a selection beyond the streams of the input, is now an error for every call. `zeroExtend` is an error where it was ignored (bytes).
 - **A base that is also made by an identical kernel** (fixed 2027-01-01). `mapInOutStreamSets`, which orders the readers of a base before the kernel that replaces it, ran before `combineDuplicateKernels`, so the readers of the other copy of a merged kernel were not ordered, and could see the replaced data. It now runs after it, and two kernels are not merged if no order would then be possible (`canCombineInPlace`).
 - **Repeating masks** keep `TruncateRepeatingMask`, applied once per call. It takes one source, so all sets must have the same length.
@@ -499,7 +499,7 @@ The 3–7 column is interpolated. A limit of 3 or more may pay where pdep is a s
 
 - **Empty and Realign** are generated for every architecture, except at N = 1–2 with a fast vector pdep, where the tests cost more than they save on mixed masks. There, one test for the whole stride may recover them.
 - **SVE needs new detection.** There is one ARM builder, with 128-bit vectors and no feature flag for SVE or BitPerm, so today NEON and SVE machines generate the same code. Add the flags to `idisa_target.cpp`, then the `BDEP` form of `simd_pdep`.
-- **`-spread-mode=auto|separate|inplace|general|realign|runs`** (hidden) forces a mode, for tests and for tuning the limits. `separate` keeps the current two kernels for comparison.
+- **`-spread-mode=auto|separate|words|vector`** (hidden) forces a mode, for tests and for tuning the limits. `separate` keeps the current two kernels for comparison.
 - **Repeating masks** are known when the pipeline is built, so their mode can be fixed then.
 
 ### Common ground with FilterByMask
@@ -536,8 +536,17 @@ Cycles per 512 mask positions, one session:
 | insert 1 per ~10 | 367 | 360 | **353** | 369 |
 | runs, mean 1000 | 298 | 150 | 133 | **104** |
 
-- **In place does not yet have Runs.** Adding it to the deposit should close much of the gap in the last block; the expansion is the same.
-- **Where to use it:** many streams on 16-register targets, and very large groups, where one fused kernel would be too big. At N = 1 it costs more than the current kernels on Sapphire Rapids (up to 31%), so not there.
+- **Tried with the integrated kernel (2027-01-01) and dropped.** The expansion was the `BitSpreadKernel`, with its Empty, Copy and Realign blocks, and the deposit had Runs. Over the 22 masks with 4, 8, 16 and 21 streams one kernel was faster in nearly all cases:
+
+| Cycles per 512 positions: one kernel, in place | AVX-512 | AVX2 | AVX2 without BMI2 |
+|---|---:|---:|---:|
+| UTF-8, Greek, 8 streams | 145, 165 | 206, 318 | 554, 563 |
+| longer strings, 1 in 400, 8 streams | 122, 145 | 208, 301 | 262, 333 |
+| reintegration, lines 1 in 100, 8 streams | 30, 41 | 37, 54 | 39, 53 |
+| longer strings, 1 in 40, 21 streams | 270, 295 | 513, 642 | 932, 967 |
+| reintegration, words 1 in 500, 21 streams | 198, 220 | 275, 337 | 317, 385 |
+
+- **What is in place now** is `InPlace(base)`, and with it `Fill`: the spread kernel does the work of `FillUnmarkedPositions` ([spread-by-mask.md](../spread-by-mask.md#constants-and-replacement-in-place)).
 - **Empty blocks must be zeroed by the expansion.** Its output for an empty mask is not zero, so a deposit that skips such blocks gives wrong output. A first version did this and failed; the version measured passed all its runs (48, against a reference).
 
 What `InOut` requires, from the pipeline compiler:
@@ -728,7 +737,7 @@ Each stage is one reviewable change that leaves all tests passing.
 | 0 | **Done.** Fix the two wide-stream bugs of §1 for spread and merge | 7 new cases in `test_bit_movement` fail before and pass after; the 6 related test programs pass |
 | 1 | **Done.** Rename; then, separately, remove the dead code of §1 | All targets build, research tools included; the generated IR is the same with and without the dead code |
 | 2 | **Done.** Interface of §2 over the existing kernels, one kernel call per item; `ExpandFilter` and xlit's filling use it | The spread and merge kernels of existing calls have the same IR; new cases in `test_bit_movement`, and the operation `items` in `filter_spread_merge_test` |
-| 3 | Integrated bit-stream kernel for vectors of sets. **Done:** (a) the general path by words where BMI2 makes it faster; (b) Empty and Realign per block; Runs where there is no PDEP; `-spread-mode`. (c) merges by words, in `StreamMergeKernel`; (d) `InsertionSpreadMask` by words; (e) one call for the spreads by one mask in the CSV tools and `icgrep`, and templates for the colours by default. (f) block copies for merges by vectors; copying whole runs of bits was tried and dropped. **To do:** (g) the in-place deposit, after the pipeline orders the readers of merged kernels | `QA/spread_by_mask_perf.py`, with the masks of §3 and merges: no mask of the tools slower than now by more than its noise at N = 1, 2, 4, 8, 16, 21, on AVX-512, AVX2 with and without BMI2, and NEON. Not met without BMI2 on the general path. The cycles of `csv2json` and `icgrep -colors=always` |
+| 3 | Integrated bit-stream kernel for vectors of sets. **Done:** (a) the general path by words where BMI2 makes it faster; (b) Empty and Realign per block; Runs where there is no PDEP; `-spread-mode`. (c) merges by words, in `StreamMergeKernel`; (d) `InsertionSpreadMask` by words; (e) one call for the spreads by one mask in the CSV tools and `icgrep`, and templates for the colours by default. (f) block copies for merges by vectors; copying whole runs of bits was tried and dropped. (g) `Fill` and `InPlace` by the spread kernel itself; the deposit in the buffer of the expansion was tried and dropped. **Done** | `QA/spread_by_mask_perf.py`, with the masks of §3 and merges: no mask of the tools slower than now by more than its noise at N = 1, 2, 4, 8, 16, 21, on AVX-512, AVX2 with and without BMI2, and NEON. Not met without BMI2 on the general path. The cycles of `csv2json` and `icgrep -colors=always` |
 | 4 | **Dropped.** Group the calls listed in §3: [measured](#several-stream-sets-at-once), and not worth it. Those in the CSV tools and `icgrep` were done in (e) of stage 3 | |
 | 5 | Integrated byte merge, choosing pack or run copying per 512 positions; `InPlace` for bytes, with its copying fallback; `RunMerge` and `ByteReplaceByMask` become wrappers | Within 5% of the better of `ElemMerge` and `RunMerge` at every run length of §4; nfd, nfc and xlit corpora measured and recorded in `normalization.md` |
 | 6 | The same for bit-stream merges (its kernel moved to (c) of stage 3; what is left is the choice by mask) | As stage 3 |
@@ -743,7 +752,7 @@ Stage 5 depends only on stage 2, so it can go at any time. It was expected to ha
 
 What it is to have:
 
-- **Every `-spread-mode`** against the reference, including `inplace`, with and without `-DisableInOutAttributes`. `auto` alone would leave modes unexercised on the CI machines.
+- **Every `-spread-mode`** against the reference, and `InPlace` with and without `-DisableInOutAttributes`. `auto` alone would leave modes unexercised on the CI machines.
 - **Masks at the limits:** exactly 1, 2 and 3 runs per field; runs ending at bit 63 and starting at bit 0; runs crossing fields and blocks; blocks alternating between modes, so that the pending source block is handed over between every pair of modes.
 - **Vectors:** 1 to 4 sets of different sizes, offsets and `zeroExtend`, from producers with different rates.
 - **`Unmarked`:** each kind is covered by the operation `items`, with short segments, 4 threads and no `InOut`.

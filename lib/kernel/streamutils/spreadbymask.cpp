@@ -20,6 +20,7 @@
 #include <util/bit_math.h>
 #include <toolchain/toolchain.h>
 #include <llvm/Support/CommandLine.h>
+#include <functional>
 
 using util::floor_log2;
 using namespace llvm;
@@ -226,9 +227,11 @@ Value * FieldExpansion::expand(KernelBuilder & b, Value * bits) const {
     return b.bitCast(b.CreateOr(low, high));
 }
 
-//  Spreads consecutive streams of one or more stream sets by the same mask, in one kernel.
+//  Spreads consecutive streams of one or more stream sets by the same mask, in one kernel.  The
+//  unmarked positions have 0s, 1s, or the bits of another stream set, replaced in place.  (1s
+//  after the end of the mask are cleared by the pipeline, as all data after the end of an output.)
 //  For each block of the mask, one of
-//    - nothing marked: 0s;
+//    - nothing marked: 0s or 1s; nothing to do in place;
 //    - everything marked: the source bits, moved by a shift where they are not aligned;
 //    - otherwise the general path: by words, or by vectors (generateWords, generateVectors).
 class BitSpreadKernel final : public MultiBlockKernel {
@@ -237,6 +240,8 @@ public:
         StreamSet * source;
         unsigned offset;    // of the first stream in source
         StreamSet * output;
+        uint64_t fill = 0;          // the bit for the unmarked positions, of each stream
+        StreamSet * base = nullptr; // or what they have: replaced by the output
     };
     //  With zeroExtend there can be only one item: a source that has ended has another
     //  processed item count than the rest.
@@ -251,10 +256,14 @@ private:
         unsigned inputIndex;
         unsigned output;
         unsigned outputIndex;
+        bool inPlace;
+        bool fill;
+        bool isSpread() const { return !inPlace && !fill; }
     };
     static std::string signature(const std::vector<Item> & items, bool zeroExtend);
     static std::string sourceName(unsigned i) { return "source" + std::to_string(i); }
     static std::string outputName(unsigned i) { return "output" + std::to_string(i); }
+    static std::string baseName(unsigned i) { return "base" + std::to_string(i); }
     //  The source block with the item at the given position (from the block of the first item on).
     Value * loadSource(KernelBuilder & b, const Stream & s, Value * block) {
         return b.loadInputStreamBlock(sourceName(s.input), b.getInt32(s.inputIndex), block);
@@ -262,8 +271,15 @@ private:
     void storeOutput(KernelBuilder & b, const Stream & s, Value * block, Value * value) {
         b.storeOutputStreamBlock(outputName(s.output), b.getInt32(s.outputIndex), block, b.bitCast(value));
     }
+    Value * loadBase(KernelBuilder & b, const Stream & s, Value * block) {
+        return b.loadInputStreamBlock(baseName(s.output), b.getInt32(s.outputIndex), block);
+    }
+    //  Store the bits for the marked positions (0 elsewhere), with those for the others.
+    void storeMerged(KernelBuilder & b, const Stream & s, Value * block, Value * bits, Value * mask);
+    //  The same for each stream, where bitsOf gives the bits in 64-bit words.
+    void storeWords(KernelBuilder & b, Value * block, Value * mask, const std::function<std::vector<Value *>(const Stream &, unsigned)> & bitsOf);
     //  Each returns the position of the next item.
-    Value * generateWords(KernelBuilder & b, Value * blockNo, Value * position);
+    Value * generateWords(KernelBuilder & b, Value * mask, Value * blockNo, Value * position);
     Value * generateVectors(KernelBuilder & b, Value * mask, Value * blockNo, Value * position);
     Value * generateRealign(KernelBuilder & b, Value * blockNo, Value * position);
     //  The full block of source bits from position on, of each stream (as far as nextPosition).
@@ -391,7 +407,7 @@ static void mergeItemsByMask(PipelineBuilder & P, StreamSet * const mask, const 
     }
     const bool repeating = isa<RepeatingStreamSet>(mask);
     StreamSet * spreadMask = repeating ? nullptr : mask;
-    //  The bit streams to be spread by one kernel, and the filling that follows it.
+    //  The bit streams to be spread by one kernel, and the filling that follows the others.
     std::vector<BitSpreadKernel::Item> together;
     struct Filling {StreamSet * spread; uint64_t fill; StreamSet * base; StreamSet * output;};
     std::vector<Filling> fillings;
@@ -409,7 +425,7 @@ static void mergeItemsByMask(PipelineBuilder & P, StreamSet * const mask, const 
         if (LLVM_UNLIKELY(fieldWidth > 1 && fieldWidth < 8)) {
             fail("streams of 2-bit or 4-bit elements are not supported");
         }
-        StreamSet * const other = item.unmarked.streamSet();
+        StreamSet * other = item.unmarked.streamSet();
         const auto kind = item.unmarked.kind();
         if (LLVM_UNLIKELY(kind != Unmarked::Kind::Fill && (other->getNumElements() != n || other->getFieldWidth() != fieldWidth))) {
             fail("the number of streams or the field width of the unmarked items is not that of the output");
@@ -456,13 +472,38 @@ static void mergeItemsByMask(PipelineBuilder & P, StreamSet * const mask, const 
         uint64_t fill = item.unmarked.value();
         const unsigned fillBits = (fieldWidth == 1) ? n : fieldWidth;
         if (fillBits < 64) fill &= (uint64_t(1) << fillBits) - 1;
+        if (kind == Unmarked::Kind::InPlace) {
+            //  A source is read at another rate than it would be replaced, and a base can be
+            //  replaced only once: a copy is replaced instead.
+            bool copied = (other == mask);
+            for (unsigned j = 0; j < items.size(); j++) {
+                copied |= (j < i) && (items[j].unmarked.streamSet() == other);
+                for (const auto & binding : items[j].marked.bindings) copied |= (binding.first == other);
+            }
+            if (LLVM_UNLIKELY(copied)) {
+                StreamSet * const copy = P.CreateStreamSet(n, fieldWidth);
+                const auto all = Select(other, streamutils::Range(0, n));
+                if (fieldWidth == 1) {
+                    P.CreateKernelCall<StreamSelect>(copy, all);
+                } else {
+                    P.CreateKernelCall<IStreamSelect>(copy, all);
+                }
+                other = copy;
+            }
+        }
+        const bool oneKernel = (fieldWidth == 1) && useBitSpreadKernel(options);
+        if (oneKernel && !item.zeroExtend) {
+            together.push_back({marked, offset, output, fill, other});
+            continue;
+        }
+        if (oneKernel) {
+            P.CreateKernelCall<BitSpreadKernel>(spreadMask, std::vector<BitSpreadKernel::Item>{{marked, offset, output, fill, other}},
+                                                true, options.itemsPerOutputUnit);
+            continue;
+        }
         const bool filled = (kind != Unmarked::Kind::Fill) || (fill != 0);
         StreamSet * const spread = filled ? P.CreateStreamSet(n, fieldWidth) : output;
-        if (fieldWidth == 1 && !item.zeroExtend && useBitSpreadKernel(options)) {
-            together.push_back({marked, offset, spread});
-        } else {
-            spreadStreams(P, spreadMask, marked, spread, offset, item.zeroExtend, opt, options);
-        }
+        spreadStreams(P, spreadMask, marked, spread, offset, item.zeroExtend, opt, options);
         if (filled) fillings.push_back({spread, fill, other, output});
     }
     if (!together.empty()) {
@@ -902,6 +943,11 @@ std::string BitSpreadKernel::signature(const std::vector<Item> & items, bool zer
         unsigned first = 0;
         while (items[first].source != items[i].source) first++;
         out << '_' << items[i].source->getNumElements() << '.' << first << '+' << items[i].offset << ':' << items[i].output->getNumElements();
+        if (items[i].base) {
+            out << 'i';
+        } else if (items[i].fill) {
+            out << 'f' << items[i].fill;
+        }
     }
     out.flush();
     return name;
@@ -927,12 +973,23 @@ BitSpreadKernel::BitSpreadKernel(LLVMTypeSystemInterface & ts, StreamSet * mask,
                 mInputStreamSets.emplace_back(Bind(sourceName(k), item.source, PopcountOf("mask"), itemsPerOutputUnit, EmptyReadOverflow()));
             }
         }
-        mOutputStreamSets.emplace_back(Bind(outputName(i), item.output));
         for (unsigned j = 0; j < item.output->getNumElements(); j++) {
-            mStreams.push_back({k, item.offset + j, i, j});
+            mStreams.push_back({k, item.offset + j, i, j, item.base != nullptr, (j < 64) && ((item.fill >> j) & 1)});
         }
     }
     mInputCount = sources.size();
+    for (unsigned i = 0; i < items.size(); i++) {
+        if (items[i].base) mInputStreamSets.emplace_back(Bind(baseName(i), items[i].base));
+    }
+    //  (an InOut attribute refers to the name of the input binding: no more of these are added)
+    unsigned base = 1 + mInputCount;
+    for (unsigned i = 0; i < items.size(); i++) {
+        if (items[i].base) {
+            mOutputStreamSets.emplace_back(Bind(outputName(i), items[i].output, InOut(mInputStreamSets[base++].getName())));
+        } else {
+            mOutputStreamSets.emplace_back(Bind(outputName(i), items[i].output));
+        }
+    }
 }
 
 void BitSpreadKernel::generateMultiBlockLogic(KernelBuilder & b, Value * const numOfStrides) {
@@ -971,7 +1028,14 @@ void BitSpreadKernel::generateMultiBlockLogic(KernelBuilder & b, Value * const n
         b.CreateCondBr(b.bitblock_any(mask), marked, emptyBlock);
 
         b.SetInsertPoint(emptyBlock);
-        for (const Stream & s : mStreams) storeOutput(b, s, blockNo, b.allZeroes());
+        for (const Stream & s : mStreams) {
+            if (!s.inPlace) {
+                storeOutput(b, s, blockNo, s.fill ? b.allOnes() : b.allZeroes());
+            } else if (LLVM_UNLIKELY(codegen::DebugOptionIsSet(codegen::DisableInOutAttributes))) {
+                //  The output has a buffer of its own.
+                storeOutput(b, s, blockNo, loadBase(b, s, blockNo));
+            }
+        }
         finishBlock(position);
 
         b.SetInsertPoint(marked);
@@ -993,7 +1057,7 @@ void BitSpreadKernel::generateMultiBlockLogic(KernelBuilder & b, Value * const n
 
     b.SetInsertPoint(general);
     const bool byWords = (mMode == SpreadMode::Words) || (mMode == SpreadMode::Auto && b.preferSpreadByWords(mStreams.size()));
-    finishBlock(byWords ? generateWords(b, blockNo, position) : generateVectors(b, mask, blockNo, position));
+    finishBlock(byWords ? generateWords(b, mask, blockNo, position) : generateVectors(b, mask, blockNo, position));
 
     b.SetInsertPoint(next);
     PHINode * const nextPosition = b.CreatePHI(sizeTy, nextPositions.size());
@@ -1006,20 +1070,68 @@ void BitSpreadKernel::generateMultiBlockLogic(KernelBuilder & b, Value * const n
     b.SetInsertPoint(done);
 }
 
+void BitSpreadKernel::storeMerged(KernelBuilder & b, const Stream & s, Value * block, Value * bits, Value * mask) {
+    if (s.inPlace) {
+        bits = b.simd_or(bits, b.simd_and(loadBase(b, s, block), b.simd_not(mask)));
+    } else if (s.fill) {
+        bits = b.simd_or(bits, b.simd_not(mask));
+    }
+    storeOutput(b, s, block, bits);
+}
+
+void BitSpreadKernel::storeWords(KernelBuilder & b, Value * block, Value * mask,
+                                 const std::function<std::vector<Value *>(const Stream &, unsigned)> & bitsOf) {
+    Type * const wordTy = b.getIntNTy(W);
+    Type * const blockTy = b.getBitBlockType();
+    const unsigned numMerged = llvm::count_if(mStreams, [](const Stream & s) {return !s.isSpread();});
+    //  With several streams to be merged, the bits go to memory first, for all of them, and are
+    //  merged by vectors after that.  Merging the words takes longer, unless there is only one
+    //  stream, as does a vector loaded just after its words are stored.
+    Value * deposited = nullptr;
+    if (numMerged > 1) {
+        AllocaInst * const buffer = b.CreateAllocaAtEntryPoint(blockTy, b.getInt32(numMerged));
+        buffer->setAlignment(Align(b.getBitBlockWidth() / 8));
+        deposited = buffer;
+    }
+    std::vector<std::pair<unsigned, Value *>> toMerge;
+    for (unsigned i = 0; i < mStreams.size(); i++) {
+        const Stream & s = mStreams[i];
+        std::vector<Value *> bits = bitsOf(s, i);
+        Value * ptr;
+        if (s.isSpread() || numMerged == 1) {
+            ptr = b.getOutputStreamBlockPtr(outputName(s.output), b.getInt32(s.outputIndex), block);
+        } else {
+            ptr = b.CreateGEP(blockTy, deposited, b.getInt32(toMerge.size()));
+            toMerge.emplace_back(i, ptr);
+        }
+        if (!s.isSpread() && numMerged == 1) {
+            const std::vector<Value *> maskWords = loadMaskWords(b, "mask", block);
+            Value * const basePtr = s.inPlace ? b.getInputStreamBlockPtr(baseName(s.output), b.getInt32(s.outputIndex), block) : nullptr;
+            for (unsigned k = 0; k < bits.size(); k++) {
+                Value * others = b.CreateNot(maskWords[k]);
+                if (s.inPlace) others = b.CreateAnd(others, loadWord(b, b.CreateGEP(wordTy, basePtr, b.getInt32(k))));
+                bits[k] = b.CreateOr(bits[k], others);
+            }
+        }
+        for (unsigned k = 0; k < bits.size(); k++) {
+            b.CreateAlignedStore(bits[k], b.CreateGEP(wordTy, ptr, b.getInt32(k)), W / 8);
+        }
+    }
+    for (const auto & m : toMerge) {
+        storeMerged(b, mStreams[m.first], block, b.CreateBlockAlignedLoad(blockTy, m.second), mask);
+    }
+}
+
 //  The streams are the outer loop: a source word is then kept in a register until it is used
 //  again for the next word of the mask, whatever the number of streams.
-Value * BitSpreadKernel::generateWords(KernelBuilder & b, Value * blockNo, Value * position) {
+Value * BitSpreadKernel::generateWords(KernelBuilder & b, Value * mask, Value * blockNo, Value * position) {
     std::vector<std::string> sources;
     for (unsigned i = 0; i < mInputCount; i++) sources.push_back(sourceName(i));
     const std::vector<Value *> maskWords = loadMaskWords(b, "mask", blockNo);
     const SourceWords source = locateWords(b, sources, b.getInt32(0), maskWords, position);
-    for (const Stream & s : mStreams) {
-        Value * const outputPtr = b.getOutputStreamBlockPtr(outputName(s.output), b.getInt32(s.outputIndex), blockNo);
-        const std::vector<Value *> bits = depositWords(b, source, s.input, s.inputIndex, maskWords);
-        for (unsigned k = 0; k < bits.size(); k++) {
-            b.CreateAlignedStore(bits[k], b.CreateGEP(b.getIntNTy(W), outputPtr, b.getInt32(k)), W / 8);
-        }
-    }
+    storeWords(b, blockNo, mask, [&](const Stream & s, unsigned) {
+        return depositWords(b, source, s.input, s.inputIndex, maskWords);
+    });
     return source.nextPosition;
 }
 
@@ -1043,7 +1155,6 @@ Value * BitSpreadKernel::generateRealign(KernelBuilder & b, Value * blockNo, Val
 //  The source bits of the block are expanded, so that each field has those for the 1 bits of
 //  the same field of the mask, and deposited in the fields.
 Value * BitSpreadKernel::generateVectors(KernelBuilder & b, Value * mask, Value * blockNo, Value * position) {
-    Type * const fieldTy = b.getIntNTy(W);
     const unsigned numFields = b.getBitBlockWidth() / W;
     const unsigned n = mStreams.size();
     Constant * const widthLessOne = b.getSplat(numFields, b.getIntN(W, W - 1));
@@ -1057,16 +1168,17 @@ Value * BitSpreadKernel::generateVectors(KernelBuilder & b, Value * mask, Value 
             // Each field by itself, to memory (a vector is not assembled from the results).
             std::vector<Value *> maskField(numFields);
             for (unsigned k = 0; k < numFields; k++) maskField[k] = b.mvmd_extract(W, mask, k);
-            for (unsigned i = 0; i < n; i++) {
-                Value * const outputPtr = b.getOutputStreamBlockPtr(outputName(mStreams[i].output), b.getInt32(mStreams[i].outputIndex), blockNo);
+            storeWords(b, blockNo, mask, [&](const Stream &, unsigned i) {
+                std::vector<Value *> bits(numFields);
                 for (unsigned k = 0; k < numFields; k++) {
-                    b.CreateStore(b.CreatePdeposit(b.mvmd_extract(W, expanded[i], k), maskField[k]), b.CreateGEP(fieldTy, outputPtr, b.getInt32(k)));
+                    bits[k] = b.CreatePdeposit(b.mvmd_extract(W, expanded[i], k), maskField[k]);
                 }
-            }
+                return bits;
+            });
         } else {
             // (together, so that the mask's own work is done once: idisa_builder.cpp)
             const std::vector<Value *> output = b.simd_pdep(W, expanded, mask);
-            for (unsigned i = 0; i < n; i++) storeOutput(b, mStreams[i], blockNo, output[i]);
+            for (unsigned i = 0; i < n; i++) storeMerged(b, mStreams[i], blockNo, output[i], mask);
         }
     };
     if (mMaxRuns < 0 ? !b.preferSpreadByRuns(n) : (mMaxRuns == 0)) {
@@ -1096,7 +1208,7 @@ Value * BitSpreadKernel::generateVectors(KernelBuilder & b, Value * mask, Value 
     for (unsigned i = 0; i < n; i++) {
         Value * const bits1 = b.simd_and(b.simd_sllv(W, expanded[i], shift1), run1);
         Value * const bits2 = b.simd_and(b.simd_sllv(W, expanded[i], shift2), run2);
-        storeOutput(b, mStreams[i], blockNo, b.simd_or(bits1, bits2));
+        storeMerged(b, mStreams[i], blockNo, b.simd_or(bits1, bits2), mask);
     }
     b.CreateBr(deposited);
 

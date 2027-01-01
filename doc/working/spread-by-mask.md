@@ -15,7 +15,7 @@ Decided: the integrated kernel chooses run copying or expansion and deposit itse
 - **The kernel decides, not the caller.** The architecture sets the limits when the kernel is generated; each block's mask is compared with them at run time. The break-even for copying byte runs ranges from about 1–2 transitions per 512 positions (AVX-512 with VBMI2) to about 19 (SSE2).
 - **In place is viable.** Depositing in the expansion's own buffer needs one buffer fewer, and gains nearly as much as fusion on the masks that gain. On the others it costs up to about 10% with 8 streams, and more with 1.
 - **Two larger wins come from elsewhere:**
-  - Spreading several sets in one call: an added stream costs about 8 cycles per block, a separate call 40–48.
+  - Spreading several sets in one call: an added stream costs about 8 cycles per block, a separate call 40–48. (In the tools this turned out to be [too little to matter](#several-stream-sets-at-once).)
   - Merging bytes on AVX-512 with VBMI2: `ElemMergeKernel` takes 96–128 cycles on every mask, `RunMerge` 64 to over 7,000. `RunMerge` is better only where changes are as rare as 1 line in 100 or 1 string in 4,000.
 - **Two bugs with sets of byte (or wider) streams are fixed** in stage 0: `SpreadByMask` ignored a nonzero `streamOffset`, and gave wrong output for a set of several streams.
 
@@ -561,6 +561,20 @@ The mask's own work dominates small sets. Calls that can be grouped now:
 
 `utf8gen.cpp` and `gb18030.cpp` spread one source by four *different* masks. That is a different fusion and is out of scope.
 
+**Measured, and not worth it** (January 2027). The table above is of the kernels before `BitSpreadKernel`, and did not say how much of a run spreads take. In `xlit` many of them share a mask: 3,466 of the 9,122 calls for 289 CLDR transforms could go into another one, mostly 1 to 3 streams of masks with a text of 8 or 21. But spreads are only 2% to 6% of the cycles. A prototype combined, when a pipeline was made, all spreads by one mask of which none depends on another. This is more than can be done at the calls, as `PositionMapper` asks for the masks long after the text was spread. The output was the same; 1 thread, inputs of 6 MB (the tests of CLDR, repeated) for `xlit` and 11 to 24 MB for most of the others:
+
+| | Cases | Spreads, M cycles | Whole runs, ms |
+|---|---:|---:|---:|
+| `xlit`, AVX-512 | 10 | 264 → 211 | 4,114 → 4,098 |
+| `xlit`, AVX2 | 8 | 232 → 193 | 3,327 → 3,317 |
+| `xlit`, AVX2 without BMI2 | 4 | 216 → 160 | 1,454 → 1,433 |
+| `nfd`, `nfc`, `icgrep`, `csv2json`, AVX-512 | 7 | 52 → 48 | 630 → 632 |
+
+- **The most is 1.4% of the time,** without BMI2, where the mask's own work costs most; 0.3% to 0.4% with it. No single case changed by more than 9 ms. NEON was not measured.
+- **Compiling does not gain.** There are fewer kernels in a pipeline, but each combination of sets is a kernel of its own: from an empty cache, the three transforms timed compiled 4 to 7 more kernels each, and took 81 s rather than 80 in all.
+
+So the calls stay as they are. New code should still give the sets that it has at hand together.
+
 A very large group may exceed the registers or tie together sets with different lifetimes. Stage 3 measures up to 64 streams and sets a limit at which the call splits the group.
 
 ## 4. Modes for merges and byte streams
@@ -715,13 +729,13 @@ Each stage is one reviewable change that leaves all tests passing.
 | 1 | **Done.** Rename; then, separately, remove the dead code of §1 | All targets build, research tools included; the generated IR is the same with and without the dead code |
 | 2 | **Done.** Interface of §2 over the existing kernels, one kernel call per item; `ExpandFilter` and xlit's filling use it | The spread and merge kernels of existing calls have the same IR; new cases in `test_bit_movement`, and the operation `items` in `filter_spread_merge_test` |
 | 3 | Integrated bit-stream kernel for vectors of sets. **Done:** (a) the general path by words where BMI2 makes it faster; (b) Empty and Realign per block; Runs where there is no PDEP; `-spread-mode`. (c) merges by words, in `StreamMergeKernel`; (d) `InsertionSpreadMask` by words; (e) one call for the spreads by one mask in the CSV tools and `icgrep`, and templates for the colours by default. (f) block copies for merges by vectors; copying whole runs of bits was tried and dropped. **To do:** (g) the in-place deposit, after the pipeline orders the readers of merged kernels | `QA/spread_by_mask_perf.py`, with the masks of §3 and merges: no mask of the tools slower than now by more than its noise at N = 1, 2, 4, 8, 16, 21, on AVX-512, AVX2 with and without BMI2, and NEON. Not met without BMI2 on the general path. The cycles of `csv2json` and `icgrep -colors=always` |
-| 4 | Group the calls listed in §3 (those by the same mask in the CSV tools and `icgrep` are done: (e) of stage 3) | Same outputs; the affected tools measured before and after |
+| 4 | **Dropped.** Group the calls listed in §3: [measured](#several-stream-sets-at-once), and not worth it. Those in the CSV tools and `icgrep` were done in (e) of stage 3 | |
 | 5 | Integrated byte merge, choosing pack or run copying per 512 positions; `InPlace` for bytes, with its copying fallback; `RunMerge` and `ByteReplaceByMask` become wrappers | Within 5% of the better of `ElemMerge` and `RunMerge` at every run length of §4; nfd, nfc and xlit corpora measured and recorded in `normalization.md` |
 | 6 | The same for bit-stream merges (its kernel moved to (c) of stage 3; what is left is the choice by mask) | As stage 3 |
 | 7 | **Done:** NEON limits, [measured](#neon) on an M1, and `PMULL` for the move masks. **To do:** the same on an M3, to see that they agree; SVE feature detection, `BDEP` and limits | Measured on ARM hardware |
 | 8 | Remove replaced kernels; regenerate `command-line-reference.md`; fold this plan into a summary | `separate` mode unused for one release |
 
-Stage 5 depends only on stage 2, so it can go before stage 4. It was expected to have the largest effect on the normalizers. That is now doubtful: `bit` is the default on x86-64, and as quick as `run` on the M1. What is left is one form less to choose, and the repair of `ByteReplaceByMask`.
+Stage 5 depends only on stage 2, so it can go at any time. It was expected to have the largest effect on the normalizers. That is now doubtful: `bit` is the default on x86-64, and as quick as `run` on the M1. What is left is one form less to choose, and the repair of `ByteReplaceByMask`.
 
 ## 7. Tests
 

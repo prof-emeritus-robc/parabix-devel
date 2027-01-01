@@ -134,6 +134,7 @@ On the M1 a part of that is the kernel and a part `PMULL`: with 8 streams 191.2 
 
 ### Tried and not kept
 
+- **Combining all spreads by one mask** when a pipeline is made: 0.3% to 1.4% less time in `xlit`, nothing in the other tools, and no less to compile.
 - **Copying whole runs of bits**, each by its own shift: slower in all with PDEP, also on the masks that it is for, and 5% faster at most without.
 - **Words on AVX-512:** as fast as vectors with 1 stream, slower with more.
 - **Working on the two sources of a merge side by side** on NEON: no difference in LLVM's model of the M1.

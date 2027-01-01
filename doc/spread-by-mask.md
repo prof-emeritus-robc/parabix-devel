@@ -135,7 +135,20 @@ On the M1 a part of that is the kernel and a part `PMULL`: with 8 streams 191.2 
 | Longer strings, 1 in 4000 | 88 → 70 | 400 → 312 | 223 → 134 | 408 → 324 |
 | Reintegration, words 1 in 500 | 127 → 99 | 383 → 298 | 303 → 198 | 391 → 314 |
 
-With lines 1 in 100 and 21 streams in place, AVX-512 takes 41 cycles rather than 191. The tools use `Fill(1)` most, for spread masks (`ExpandFilter`, the normalizers), mostly of 1 stream, which takes 54 to 60 cycles rather than 61 to 65 in the general mode on AVX-512. Neither is measured on ARM yet.
+With lines 1 in 100 and 21 streams in place, AVX-512 takes 41 cycles rather than 191. The tools use `Fill(1)` most, for spread masks (`ExpandFilter`, the normalizers), mostly of 1 stream, which takes 54 to 60 cycles rather than 61 to 65 in the general mode on AVX-512.
+
+On ARM they were measured on an iMac (8 CPUs, LLVM 21; faster than the M1 of the other tables, so not to be compared with them), against the separate kernels: expansion, deposit and `FillUnmarkedPositions`. Ticks for 512 positions, 22 masks added up:
+
+| Streams | `Fill`, separate | `Fill` | `InPlace`, separate | `InPlace` |
+| --- | --- | --- | --- | --- |
+| 1 | 21.98 | 17.24 | 22.47 | 17.15 |
+| 2 | 25.78 | 18.93 | 26.24 | 19.13 |
+| 4 | 36.63 | 26.73 | 37.06 | 26.70 |
+| 8 | 57.24 | 43.13 | 59.21 | 43.67 |
+| 16 | 97.52 | 74.83 | 101.64 | 74.32 |
+| 21 | 124.93 | 91.85 | 132.71 | 91.61 |
+
+One kernel is faster for each mask and number of streams but one case: `Fill` of 16 streams with a dense mask, 5.25 rather than 5.00. Sparse masks gain most: with 21 streams in place and words 1 in 500, 1.23 rather than 6.61.
 
 **The limit for runs on the M1:** 22 masks added up, with `PMULL`.
 
@@ -178,5 +191,6 @@ With `-spread-mode=vector` and `separate`, a merge is by the earlier kernel, wit
 ## 7. Open
 
 - SVE, and 128-bit blocks on x86, are not measured. Nor are CPUs with a slow `PDEP` (AMD before Zen 3), where words should be avoided.
-- On NEON nothing between 8 and 16 streams is measured, and only an M1 was used.
+- On NEON nothing between 8 and 16 streams is measured, and only an M1 was used, but for `Fill` and `InPlace`.
+- On NEON `Fill` of 16 streams is up to 5% slower than the separate kernels where the mask is dense. The cause is not known.
 - Without BMI2, the general mode is about 7% slower than the two kernels before, and up to 18% on one mask.

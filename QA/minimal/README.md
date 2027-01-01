@@ -187,6 +187,9 @@ In the order of the fixes.  `⏎` is a line feed and `x{9}` nine copies of x.
 | normalization_test.py | older; cases added since | `byte_replace_no_inout` ByteReplaceByMask: copy the blocks with nothing to replace where the output has its own buffer | `` nfd --reintegrate=byte-replace -DisableInOutAttributes t ``; text: `` a{600}é `` |
 | hexlines_test.py | 2026-10-19 `bb9602a54` | `asserts_empty_overflow` Pipeline: the space reserved after a buffer is within the limit of `--asserts=streams` | `` hexlines --asserts=streams -BlockSize=128 -thread-num=1 t ``; text: `` a{16384} `` |
 | xlit_insertion_fold_test.py | older; cases added since | `unicode_source_offset` RE modes: the offset of match marks where the source is of code points | `` xlit --lines --rules-file=f0 f1 ``; text: `` :: [[:Greek:]] ;⏎p { } σ → x ;⏎π → p ;⏎ `` and `` pσ⏎σ⏎ `` |
+| — | | `dynamic_multithreading` Pipeline: dynamic multithreading makes valid code, and a thread it adds runs the function of a worker | `` hexlines --dynamic-multithreading --dynamic-multithreading-period=0 --dynamic-multithreading-add-threshold=1e9 --dynamic-multithreading-remove-threshold=-1 -TraceDynamicMultithreading -thread-num=4 -segment-size=128 t ``; text: `` (ab⏎){8192} `` |
+| — | | `dynamic_multithreading` Pipeline: no more threads than `--thread-num=1` | the same with `` -thread-num=1 ``; text: `` (ab⏎){200} `` |
+| — | | `dynamic_multithreading` Pipeline: an error for dynamic multithreading with phase boundaries | `` nfd --dynamic-multithreading -focus-layers=filter t ``; text: `` é `` |
 | csv_tools_test.py | 2026-12-10 `63543e13a` | `grepcsv_unicode` grepcsv: matches found at characters taken to their bytes | `` grepcsv '--regex=(?=.*y)y' t ``; text: `` c⏎é⏎y⏎ `` |
 
 ## Other tests

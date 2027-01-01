@@ -10,16 +10,6 @@ An entry is removed when its bug is fixed; the fixing commit says so.
 
 ## Pipeline framework
 
-- **`--dynamic-multithreading` generates broken IR for every pipeline.** With
-  `--VerifyIR` the verifier reports a phi (`%nextCheckPhi`, in `PipelineLoop`)
-  after non-phi instructions, and the `pthread_attr_init`/`pthread_create`
-  calls referring to an instruction in another function. Without it, LLVM
-  traps in `SelectionDAGBuilder::visit` during codegen (exit 133).
-  Reproduction: `xlit --dynamic-multithreading Latin-ASCII <any input>`, with a
-  fresh `--object-cache-dir`. *Last confirmed:* 2026-12-28, a Release build with
-  LLVM 18 at `96d8ebcb3` on x86-64, where it ends in a segmentation fault;
-  before that 2026-12-07, build23 (LLVM 23) and the installed xlit of 2026-12-06.
-
 - **A stream set replaced in place can be read after it was replaced, if its
   kernel is a duplicate.** `mapInOutStreamSets` orders the readers of the
   input of an `InOut` output before the kernel that replaces it, but runs

@@ -123,7 +123,7 @@ void PipelineCompiler::recordDynamicThreadingState(KernelBuilder & b, Value * se
     FixedArray<Value *, 4> entryIndices;
     entryIndices[0] = i32_ZERO;
     entryIndices[1] = i32_ZERO;
-    entryIndices[2] = currentCount;
+    entryIndices[2] = count;
     entryIndices[3] = i32_ZERO;
     b.CreateAlignedStore(segNo, b.CreateGEP(DMEntryGroupTy, statePhi, entryIndices), Int64TyABIAlignment);
     entryIndices[3] = i32_ONE;

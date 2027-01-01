@@ -150,15 +150,15 @@ On ARM they were measured on an M1 and an M3 (an iMac, LLVM 21), against the sep
 
 On the M1 one kernel is faster for each mask and number of streams. On the M3 there is one exception: `Fill` of 16 streams with a dense mask, 5.25 rather than 5.00. Sparse masks gain most: with 21 streams in place and words 1 in 500, 1.39 rather than 7.93 on the M1 and 1.23 rather than 6.61 on the M3.
 
-**The limit for runs on the M1:** 22 masks added up, with `PMULL`.
+**The limit for runs on ARM:** spreads, 22 masks added up, with `PMULL`. It is the same for the M1 and the M3.
 
-| Streams | Without runs | With runs |
-| --- | --- | --- |
-| 2 | 21.85 | 24.78 |
-| 4 | 30.66 | 33.39 |
-| 8 | 49.48 | 49.86 |
-| 16 | 87.82 | 82.55 |
-| 21 | 104.77 | 100.91 |
+| Streams | M1, without runs | M1, with runs | M3, without runs | M3, with runs |
+| --- | --- | --- | --- | --- |
+| 2 | 21.85 | 24.78 | 18.50 | 21.32 |
+| 4 | 30.66 | 33.39 | 26.95 | 28.86 |
+| 8 | 49.48 | 49.86 | 42.73 | 44.39 |
+| 16 | 87.82 | 82.55 | 77.10 | 71.63 |
+| 21 | 104.77 | 100.91 | 93.98 | 90.58 |
 
 **Whole tools** gain less, as spreads and merges are a small part of their time. On AVX2 with 1 thread, 21 cases of `icgrep`, `csv2json`, `nfd` and others took 4,638 ms rather than 4,668 with the merges by words, and 12 cases 2,527 rather than 2,657 with the new mask of insertions. `Fill` by the spread kernel itself took `nfd` on Korean text from 245 to 232 ms on AVX-512 and from 302 to 294 on AVX2; 7 other cases of `nfc`, `nfd`, `xlit` and `icgrep` on AVX-512 changed by no more than their noise. How the normalizers put text back (`--reintegrate`: `bit` on x86-64, `run` on ARM) is in [normalization.md](normalization.md), and what it takes in the [plan](working/spread-by-mask.md#reintegration-bits-or-bytes).
 
@@ -191,6 +191,6 @@ With `-spread-mode=vector` and `separate`, a merge is by the earlier kernel, wit
 ## 7. Open
 
 - SVE, and 128-bit blocks on x86, are not measured. Nor are CPUs with a slow `PDEP` (AMD before Zen 3), where words should be avoided.
-- On NEON nothing between 8 and 16 streams is measured, and only `Fill` and `InPlace` on an M3: the limits for runs are those of an M1.
-- On an M3 (not an M1) `Fill` of 16 streams is up to 5% slower than the separate kernels where the mask is dense. The cause is not known.
+- On NEON nothing between 8 and 16 streams is measured.
+- On an M3 (not an M1) the general mode is slower than the two separate kernels for spreads of 16 and 21 streams with dense masks, by up to 0.33 ticks of 4.7 and 6, and for `Fill` of 16 by up to 0.24 of 5. Runs are not the cause: it is so without them too. All 22 masks together take less with one kernel (16 streams: 71.5 rather than 90.4).
 - Without BMI2, the general mode is about 7% slower than the two kernels before, and up to 18% on one mask.

@@ -741,7 +741,7 @@ Each stage is one reviewable change that leaves all tests passing.
 | 4 | **Dropped.** Group the calls listed in §3: [measured](#several-stream-sets-at-once), and not worth it. Those in the CSV tools and `icgrep` were done in (e) of stage 3 | |
 | 5 | Integrated byte merge, choosing pack or run copying per 512 positions; `InPlace` for bytes, with its copying fallback; `RunMerge` and `ByteReplaceByMask` become wrappers | Within 5% of the better of `ElemMerge` and `RunMerge` at every run length of §4; nfd, nfc and xlit corpora measured and recorded in `normalization.md` |
 | 6 | The same for bit-stream merges (its kernel moved to (c) of stage 3; what is left is the choice by mask) | As stage 3 |
-| 7 | **Done:** NEON limits, [measured](#neon) on an M1, and `PMULL` for the move masks. **To do:** the same on an M3, to see that they agree; SVE feature detection, `BDEP` and limits | Measured on ARM hardware |
+| 7 | **Done:** NEON limits, [measured](#neon) on an M1, and the same on an [M3](../spread-by-mask.md#measurements), and `PMULL` for the move masks. **To do:** SVE feature detection, `BDEP` and limits | Measured on ARM hardware |
 | 8 | Remove replaced kernels; regenerate `command-line-reference.md`; fold this plan into a summary | `separate` mode unused for one release |
 
 Stage 5 depends only on stage 2, so it can go at any time. It was expected to have the largest effect on the normalizers. That is now doubtful: `bit` is the default on x86-64, and as quick as `run` on the M1. What is left is one form less to choose. (`ByteReplaceByMask` is repaired: §1.)

@@ -853,11 +853,7 @@ bool CharacteristicSubexpressionAnalysis(RE * repeated, RE * &E1, RE * &C, RE * 
     return fail("not a class, a sequence or an alternation");
 }
 
-// Whether C, a characteristic subexpression, has part of the UTF-8 code units of
-// a character only (the first, \xC3, of (?:a|\xC3\xA9)).  With an indexing
-// alphabet, C is then not matched from a marker at the next character, which
-// is at its final code unit (see codeUnitCharacterSpan).
-static bool splitsCharacter(RE * C, const cc::Alphabet * indexingAlphabet) {
+bool splitsCharacter(RE * C, const cc::Alphabet * indexingAlphabet) {
     if (indexingAlphabet == nullptr) return false;
     auto single = [](RE * re) {
         const CC * const cc = exactCharClass(re);

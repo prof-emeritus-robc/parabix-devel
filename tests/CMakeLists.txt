@@ -257,7 +257,7 @@ add_test(NAME toolio_test
     COMMAND python3 toolio_test.py ${TEST_BIN_DIR}/toolio_cat)
 
 # Minimal cases of fixed bugs (QA/minimal/README.md)
-parabix_add_executable(NAME minimal_kernels SRC minimal_kernels.cpp DEPS testing kernel.io kernel.streamutils kernel.bitwise pablo.compiler)
+parabix_add_executable(NAME minimal_kernels SRC minimal_kernels.cpp DEPS testing kernel.io kernel.streamutils kernel.bitwise pablo.compiler pablo.parse)
 add_test(NAME minimal_kernels WORKING_DIRECTORY ${TEST_BIN_DIR} COMMAND ./minimal_kernels -VerifyIR)
 parabix_add_executable(NAME minimal_unicode_set SRC minimal_unicode_set.cpp DEPS unicode.core)
 add_test(NAME minimal_unicode_set WORKING_DIRECTORY ${TEST_BIN_DIR} COMMAND ./minimal_unicode_set)

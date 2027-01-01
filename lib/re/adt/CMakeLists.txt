@@ -19,6 +19,7 @@ SRC
     set_with_strings.cpp
     alphabet/alphabet.cpp
     alphabet/multiplex_CCs.cpp
+    alphabet/cluster_alphabet.cpp
 DEPS
     re.toolchain
     unicode.core

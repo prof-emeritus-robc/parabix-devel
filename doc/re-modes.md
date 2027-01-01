@@ -1148,6 +1148,17 @@ icgrep matches the alternation of the members, xlit the longest, possessively.
   boundaries. A complement leaves out the class's strings that are single
   clusters, so that `(?g)[^a\q{x̣}]` is the complement among clusters.
   `(?g)[^\p{RGI_Emoji}]` compiles in about 5 s.
+- **Grapheme clusters as an alphabet** (`resolveModesToClusters`,
+  `cluster_lowering.h`): an RE that is in grapheme mode throughout also has a form in
+  which each item is a CC of a `cc::ClusterAlphabet`, of length 1, with no boundaries.
+  The code of a cluster of one code point is that code point. Surrogates are the codes
+  of the others: U+D801 and up for the strings of the RE, one for each set of
+  strings that are in the same classes, and U+D800 for the rest. There is one
+  alphabet for each mapping of surrogates to sets of strings, whose digest is in its name, so that CCs,
+  multiplexed alphabets and kernels of different mappings are never taken for each
+  other. `cc::isCharacterAlphabet` is for the analyses that take CCs as classes of
+  characters, whether code points or clusters. `-ShowREs` prints the form, or why there is none
+  (an item outside the mode, a back reference, `\B{g}`). The engine does not match it yet.
 
 ## 10. Known gaps
 
@@ -1233,6 +1244,7 @@ reversal, anchors, lookbehinds matched forward, no regions),
 `reversed_lookahead_test`, `multiplexed_alphabet_test`, `multiplexed_engine_test`
 (each pattern over 21 bits and codes, compared at every position),
 `grapheme_index_test` (`GraphemeClusterIndex`, for texts of known clusters),
+`cluster_lowering_test` (the forms over cluster alphabets),
 `multiplex_auto_test`, the `_multiplexed` variants of the starts, spans and
 lookahead tests, `utf8_errors_test`, `xlit_engine_test`, and greptest
 (`QA/greptest.xml`, with `knownbug=` for open cases). Pattern semantics are checked

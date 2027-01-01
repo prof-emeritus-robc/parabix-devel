@@ -119,8 +119,8 @@ const CC * matchableCodepoints(const RE * re) {
         // it has one.
         if (s->size() == 1) return makeCC((*s)[0]);
         return makeCC();
-    } else if (isa<Any>(re)) {
-        return makeCC(0, 0x10FFFF);
+    } else if (const Any * a = dyn_cast<Any>(re)) {
+        return makeCC(0, 0x10FFFF, a->getAlphabet());
     } else if (const Name * n = dyn_cast<Name>(re)) {
         const RE * const defn = n->getDefinition();
         return defn ? matchableCodepoints(defn) : makeCC();

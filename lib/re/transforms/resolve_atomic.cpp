@@ -3,6 +3,7 @@
  *  SPDX-License-Identifier: OSL-3.0
  */
 
+#include <re/alphabet/cluster_alphabet.h>
 #include <re/transforms/resolve_atomic.h>
 
 #include <re/adt/adt.h>
@@ -126,7 +127,7 @@ static FirstCharacters firstCharacters(RE * e) {
         return g.nullable;
     };
     if (CC * const cc = resolveCharClass(e)) {
-        f.known = cc->getAlphabet() == &cc::Unicode;
+        f.known = cc::isCharacterAlphabet(cc->getAlphabet());
         f.chars = *cc;
     } else if (String * s = dyn_cast<String>(e)) {
         f.nullable = s->empty();
@@ -506,11 +507,11 @@ RE * AtomicGroupResolver::unless(RE * excluded, RE * e, RE * plain, RE * K) {
         report_fatal_error("a back reference in an atomic group is not supported where the group has a choice before it");
     }
     CC * const C = exactCharClass(excluded);
-    if (C && (C->getAlphabet() == &cc::Unicode)) {
+    if (C && cc::isCharacterAlphabet(C->getAlphabet())) {
         std::vector<RE *> items{e};
         if (Seq * seq = dyn_cast<Seq>(e)) items.assign(seq->begin(), seq->end());
         CC * const B = items.empty() ? nullptr : exactCharClass(items.front());
-        if (B && (B->getAlphabet() == &cc::Unicode)) {
+        if (B && (B->getAlphabet() == C->getAlphabet())) {
             CC * const rest = subtractCC(B, C);
             if (rest->empty()) return makeAlt();
             items.front() = rest;

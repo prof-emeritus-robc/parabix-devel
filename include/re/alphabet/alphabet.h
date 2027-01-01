@@ -29,7 +29,7 @@ public:
     USE_SLAB_ALLOCATED_OBJECT_MEMORY_OPERATORS
     const std::string & getName() const { return mAlphabetName;}
     virtual const unsigned getSize() const = 0;
-    enum class ClassTypeId : unsigned {UnicodeMappableAlphabet, CodeUnitAlphabet, MultiplexedAlphabet};
+    enum class ClassTypeId : unsigned {UnicodeMappableAlphabet, CodeUnitAlphabet, MultiplexedAlphabet, ClusterAlphabet};
     inline ClassTypeId getClassTypeId() const {
         return mClassTypeId;
     }

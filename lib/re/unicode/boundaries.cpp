@@ -59,6 +59,69 @@ bool hasGraphemeClusterBoundary(const RE * re) {
 }
 
     
+// The properties of a code point that the rules of \b{g} test.
+ClusterProperties clusterProperties(codepoint_t c) {
+    using namespace UCD;
+    static UCD::EnumeratedPropertyObject * const gcbObj = cast<UCD::EnumeratedPropertyObject>(getPropertyObject(GCB));
+    static const UnicodeSet extPict = cast<BinaryPropertyObject>(getPropertyObject(extendedpictographic))->GetCodepointSet(Binary_ns::Y);
+    static UCD::EnumeratedPropertyObject * const incbObj = cast<UCD::EnumeratedPropertyObject>(getPropertyObject(InCB));
+    return ClusterProperties{static_cast<unsigned>(gcbObj->GetEnumerationValue(c)),
+                             static_cast<unsigned>(incbObj->GetEnumerationValue(c)), extPict.contains(c)};
+}
+
+// The boundaries within a string where an extended grapheme cluster begins with it, by the
+// rules of \b{g} (generateGraphemeClusterBoundaryRule: UAX #29 GB3-GB9c, GB11, GB12-GB13):
+// the positions i > 0 with a boundary before s[i].  With a boundary before s, the boundaries
+// within it depend on s alone: a rule reaching back past the start of s (GB9, GB9b, GB9c,
+// GB11, the parity of GB12-GB13) would deny that boundary.
+std::vector<size_t> clusterBreaksWithin(const std::vector<ClusterProperties> & s) {
+    using namespace UCD;
+    std::vector<size_t> breaks;
+    auto control = [](unsigned v) {return (v == GCB_ns::CN) || (v == GCB_ns::CR) || (v == GCB_ns::LF);};
+    for (size_t i = 1; i < s.size(); i++) {
+        const unsigned a = s[i - 1].gcb, b = s[i].gcb;
+        bool joined;
+        if ((a == GCB_ns::CR) && (b == GCB_ns::LF)) {
+            joined = true;                                                          // GB3
+        } else if (control(a) || control(b)) {
+            joined = false;                                                         // GB4, GB5
+        } else if ((a == GCB_ns::L) && ((b == GCB_ns::L) || (b == GCB_ns::V) || (b == GCB_ns::LV) || (b == GCB_ns::LVT))) {
+            joined = true;                                                          // GB6
+        } else if (((a == GCB_ns::LV) || (a == GCB_ns::V)) && ((b == GCB_ns::V) || (b == GCB_ns::T))) {
+            joined = true;                                                          // GB7
+        } else if (((a == GCB_ns::LVT) || (a == GCB_ns::T)) && (b == GCB_ns::T)) {
+            joined = true;                                                          // GB8
+        } else if ((b == GCB_ns::EX) || (b == GCB_ns::ZWJ) || (b == GCB_ns::SM) || (a == GCB_ns::PP)) {
+            joined = true;                                                          // GB9, GB9a, GB9b
+        } else if (s[i].incb == INCB_ns::Consonant) {
+            // GB9c (Unicode 18.0): Linker Extend* before.
+            size_t j = i;
+            while ((j > 0) && (s[j - 1].incb == INCB_ns::Extend)) j--;
+            joined = (j > 0) && (s[j - 1].incb == INCB_ns::Linker);
+        } else if ((a == GCB_ns::ZWJ) && s[i].extPict) {
+            // GB11: ExtPict Extend* ZWJ before.
+            size_t j = i - 1;
+            while ((j > 0) && (s[j - 1].gcb == GCB_ns::EX)) j--;
+            joined = (j > 0) && s[j - 1].extPict;
+        } else if ((a == GCB_ns::RI) && (b == GCB_ns::RI)) {
+            // GB12, GB13: an odd number of RI before.
+            size_t n = 0;
+            for (size_t j = i; (j > 0) && (s[j - 1].gcb == GCB_ns::RI); j--) n++;
+            joined = (n % 2) == 1;
+        } else {
+            joined = false;                                                         // GB999
+        }
+        if (!joined) breaks.push_back(i);
+    }
+    return breaks;
+}
+
+std::vector<size_t> clusterBreaksWithin(const std::u32string & s) {
+    std::vector<ClusterProperties> properties;
+    for (const char32_t c : s) properties.push_back(clusterProperties(static_cast<codepoint_t>(c)));
+    return clusterBreaksWithin(properties);
+}
+
 class GraphemeModeTransformer : public RE_Transformer {
 public:
     GraphemeModeTransformer(bool inGraphemeMode = true) : RE_Transformer("ResolveGraphemeMode"),
@@ -293,60 +356,10 @@ public:
         return makeSeq(cs.begin(), cs.end());
     }
 
-    // Whether s (of two or more code points) is a single extended grapheme
-    // cluster where a cluster begins with it: no boundary within it, by the
-    // rules of \b{g} (generateGraphemeClusterBoundaryRule: UAX #29 GB3-GB9c,
-    // GB11, GB12-GB13).  With a boundary before s, the boundaries within it
-    // depend on s alone: a rule reaching back past the start of s (GB9, GB9b,
-    // GB9c, GB11, the parity of GB12-GB13) would deny that boundary.
+    // Whether s is a single extended grapheme cluster where a cluster begins with it
+    // (see clusterBreaksWithin).
     static bool singleClusterAfterBoundary(const std::u32string & s) {
-        if (s.size() < 2) return s.size() == 1;
-        using namespace UCD;
-        static UCD::EnumeratedPropertyObject * const gcbObj = cast<UCD::EnumeratedPropertyObject>(UCD::getPropertyObject(UCD::GCB));
-        static const UCD::UnicodeSet extPict = cast<UCD::BinaryPropertyObject>(UCD::getPropertyObject(UCD::extendedpictographic))->GetCodepointSet(UCD::Binary_ns::Y);
-        static UCD::EnumeratedPropertyObject * const incbObj = cast<UCD::EnumeratedPropertyObject>(UCD::getPropertyObject(UCD::InCB));
-        std::vector<unsigned> g, incb;
-        for (const char32_t c : s) {
-            g.push_back(gcbObj->GetEnumerationValue(static_cast<codepoint_t>(c)));
-            incb.push_back(incbObj->GetEnumerationValue(static_cast<codepoint_t>(c)));
-        }
-        auto control = [](unsigned v) {return (v == GCB_ns::CN) || (v == GCB_ns::CR) || (v == GCB_ns::LF);};
-        for (size_t i = 1; i < s.size(); i++) {
-            const unsigned a = g[i - 1], b = g[i];
-            bool joined;
-            if ((a == GCB_ns::CR) && (b == GCB_ns::LF)) {
-                joined = true;                                                          // GB3
-            } else if (control(a) || control(b)) {
-                joined = false;                                                         // GB4, GB5
-            } else if ((a == GCB_ns::L) && ((b == GCB_ns::L) || (b == GCB_ns::V) || (b == GCB_ns::LV) || (b == GCB_ns::LVT))) {
-                joined = true;                                                          // GB6
-            } else if (((a == GCB_ns::LV) || (a == GCB_ns::V)) && ((b == GCB_ns::V) || (b == GCB_ns::T))) {
-                joined = true;                                                          // GB7
-            } else if (((a == GCB_ns::LVT) || (a == GCB_ns::T)) && (b == GCB_ns::T)) {
-                joined = true;                                                          // GB8
-            } else if ((b == GCB_ns::EX) || (b == GCB_ns::ZWJ) || (b == GCB_ns::SM) || (a == GCB_ns::PP)) {
-                joined = true;                                                          // GB9, GB9a, GB9b
-            } else if (incb[i] == INCB_ns::Consonant) {
-                // GB9c (Unicode 18.0): Linker Extend* before.
-                size_t j = i;
-                while ((j > 0) && (incb[j - 1] == INCB_ns::Extend)) j--;
-                joined = (j > 0) && (incb[j - 1] == INCB_ns::Linker);
-            } else if ((a == GCB_ns::ZWJ) && extPict.contains(static_cast<codepoint_t>(s[i]))) {
-                // GB11: ExtPict Extend* ZWJ before.
-                size_t j = i - 1;
-                while ((j > 0) && (g[j - 1] == GCB_ns::EX)) j--;
-                joined = (j > 0) && extPict.contains(static_cast<codepoint_t>(s[j - 1]));
-            } else if ((a == GCB_ns::RI) && (b == GCB_ns::RI)) {
-                // GB12, GB13: an odd number of RI before.
-                size_t n = 0;
-                for (size_t j = i; (j > 0) && (g[j - 1] == GCB_ns::RI); j--) n++;
-                joined = (n % 2) == 1;
-            } else {
-                joined = false;                                                         // GB999
-            }
-            if (!joined) return false;
-        }
-        return true;
+        return !s.empty() && clusterBreaksWithin(s).empty();
     }
 
     RE * classOfClusters(RE * re) {

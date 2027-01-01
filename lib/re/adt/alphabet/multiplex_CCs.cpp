@@ -62,7 +62,7 @@ std::map<UCD::codepoint_t, bitset> computeBreakpoints(const CC_Set & CCs) {
 // others are numbered in codepoint order of their first ranges.  Returns the
 // number of codes, including code 0.
 //
-unsigned doMultiplexCCs(const CC_Set & CCs,
+unsigned doMultiplexCCs(const CC_Set & CCs, const Alphabet * source,
                         std::vector<std::pair<UCD::codepoint_t, unsigned>> & partition,
                         CC_Set & multiplexedCCs) {
     
@@ -108,7 +108,7 @@ unsigned doMultiplexCCs(const CC_Set & CCs,
             CC_set_to_exclusive_set_map.emplace(current_set, current_exclusive_set_idx);
             if ((current_exclusive_set_idx & (current_exclusive_set_idx - 1)) == 0) {
                 multiplexed_bit_count++;
-                multiplexedCCs.push_back(re::makeCC());
+                multiplexedCCs.push_back(re::makeCC(source));
             }
         }
         else {
@@ -133,8 +133,10 @@ MultiplexedAlphabet::MultiplexedAlphabet(const std::string name, const CC_Set CC
             }
         }
     }
-    mCodeCount = doMultiplexCCs(mUnicodeSets, mPartition, mMultiplexedCCs);
+    mCodeCount = doMultiplexCCs(mUnicodeSets, mSourceAlphabet, mPartition, mMultiplexedCCs);
     llvm::raw_string_ostream sig(mPartitionSignature);
+    // (The same ranges of another alphabet are other characters.)
+    if (mSourceAlphabet != &cc::Unicode) sig << mSourceAlphabet->getName() << ';';
     sig.write_hex(mCodeCount);
     for (const auto & range : mPartition) {
         sig << ',';

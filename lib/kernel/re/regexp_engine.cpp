@@ -34,6 +34,7 @@
 #include <re/adt/adt.h>
 #include <re/adt/memoization.h>
 #include <re/alphabet/alphabet.h>
+#include <re/alphabet/cluster_alphabet.h>
 #include <re/alphabet/multiplex_CCs.h>
 #include <re/analysis/re_analysis.h>
 #include <re/analysis/cc_sequence_search.h>
@@ -50,6 +51,7 @@
 #include <re/analysis/capture-ref.h>
 #include <re/printer/re_printer.h>
 #include <re/toolchain/toolchain.h>
+#include <re/unicode/cluster_lowering.h>
 #include <re/unicode/regex_passes.h>
 #include <re/transforms/to_utf8.h>
 #include <re/transforms/re_multiplex.h>
@@ -1674,7 +1676,18 @@ static PreparedRE prepareFor(RE * re, const RE_ModeOptions & opts, RE * replacem
     atomic.inspectRE(re);
     // Property values given by regular expressions are resolved by a search
     // of the lines of property value names.
+    RE * const parsed = re;
     re = resolveModesAndExternalSymbols(re, matchingLineNumbers, opts.goal, replacement);
+    if (re::PrintOptionIsSet(re::ShowREs) && hasGraphemeMode(parsed)) {
+        //  (The engine does not match this form yet.)
+        const ClusterRE clusters = resolveModesToClusters(parsed, matchingLineNumbers, opts.goal, replacement);
+        if (clusters.re) {
+            llvm::errs() << "As grapheme clusters (" << clusters.alphabet->describe() << "):\n"
+                         << Printer_RE::PrintRE(clusters.re) << "\n";
+        } else {
+            llvm::errs() << "Not as grapheme clusters: " << clusters.failure << "\n";
+        }
+    }
     prepared.re = regular_expression_passes(re, &cc::Unicode, opts.goal);
     prepared.options = opts;
     prepared.options.atomicGroups = atomic.mFound;

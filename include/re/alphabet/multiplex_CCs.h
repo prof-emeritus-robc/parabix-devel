@@ -62,7 +62,8 @@ public:
     // is not expressible.
     re::CC * transformCC(const re::CC * sourceCC) const;
 
-    // The partition (its ranges and their codes), as a string for signatures:
+    // The partition (its ranges and their codes, and the source alphabet if it is not
+    // &cc::Unicode), as a string for signatures:
     // two multiplexed alphabets with the same signature give the same codes.
     const std::string & getPartitionSignature() const {
         return mPartitionSignature;

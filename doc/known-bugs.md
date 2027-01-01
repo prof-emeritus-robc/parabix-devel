@@ -55,13 +55,13 @@ An entry is removed when its bug is fixed; the fixing commit says so.
 
 ## icgrep
 
-- **A possessive repetition of two or more required items can give characters back,
-  if one item may have to be shorter for the next.** `^(?:a+b?){2,3}+b` selects `aab`, and
-  `^(?:aa?){2}+ab` selects `aaab`: the longest repetition is not found, and
-  each item is matched in any way (`longestMatch` and `resolve`,
-  `lib/re/transforms/resolve_possessive.cpp`). So is an item with alternatives of
-  variable length that can begin with the same character: `^(?:a+c|ab?)?+b` selects
-  `ab`. *Last confirmed:* 2026-12-30, build23.
+- **A possessive repetition of two or more required strings can fail to match.** Of
+  alternatives that are strings (or sets of characters), each repetition takes the
+  longest, also where the next one required then cannot match: `^(?:aa|[ab]){2}+`
+  does not select `aa`, which two single characters match. ICU does the same,
+  so xlit needs it, but the longest repetition of `doc/pxre.md` §3.5 exists
+  (`unambiguousStrings`, `lib/re/transforms/resolve_possessive.cpp`). Other items are
+  resolved as documented. *Last confirmed:* 2027-01-01, LLVM 18, ARM64.
 
 ## xlit
 

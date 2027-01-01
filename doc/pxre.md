@@ -414,7 +414,13 @@ bracket expressions, POSIX classes `[:name:]`, and property classes `\p{…}`.
     the same regions as the greedy forms and differ only in the spans of
     the matches.
   - Possessive forms (`*+`, `++`, `?+`, `{m,n}+`) take the longest repetition,
-    with no backtracking into it: `X*+` is compiled as `X*(?!X)`.
+    with no backtracking into it: `X*+` is compiled as `X*(?!X)`. Each repetition
+    takes the longest match of X that leaves one for the others required:
+    `^(?:a+b?){2}+` matches all of `aab`, by `a` and `ab`. It is an error if the longest
+    match of X is not found, as in `(?:a+b|a+[bc]+)*+`, where alternatives of variable
+    length begin with the same character, if the limits of atomic groups are passed, or
+    if three or more (in some cases, two) such repetitions of an item with a
+    possessive part are required, `(?:a{1,2}+a*){3}+`.
   - A lower bound greater than the upper bound is an error.
 - **Atomic groups** `(?>…)` match in one way only: the first in the order in
   which PCRE tries them, an earlier alternative before a later one, more

@@ -1,10 +1,14 @@
 #include <re/transforms/resolve_possessive.h>
 #include <re/transforms/re_transformer.h>
+#include <re/transforms/resolve_atomic.h>
 #include <re/transforms/remove_nullable.h>
 #include <re/adt/adt.h>
 #include <re/analysis/nullable.h>
 #include <re/analysis/re_analysis.h>
 #include <re/alphabet/alphabet.h>
+#include <re/printer/re_syntax_printer.h>
+#include <llvm/Support/ErrorHandling.h>
+#include <algorithm>
 #include <functional>
 #include <map>
 
@@ -50,8 +54,12 @@ namespace re {
 //
 //  Another item whose matches from one position may end at several is replaced by
 //  one that matches only the longest way (see longestMatch), if this can be found:
-//  (?:ab?)*+ repeats a (b | (?!b)).  The other items are resolved with
-//  the assertion alone, which is exact only where they match unambiguously.
+//  (?:ab?)*+ repeats a (b | (?!b)).  Where an item matched the longest way may
+//  leave no match for the next, of those required, (?:a+b?){2}+, each of these but
+//  the last is the longest that leaves one (see firstWayBefore).
+//
+//  It is an error if the longest way is not found, as the assertion alone is exact
+//  only for items whose matches from one position all end at one.
 //
 //  A repeated item that may match the empty string is replaced by its nonempty
 //  matches: (?:a?)*+ is a*+.
@@ -62,6 +70,7 @@ struct LongestMatch {
     RE * re = nullptr;          // matches in this way only; null: not found
     UCD::UnicodeSet more;       // the characters that may follow a shorter match,
                                 // where there is a longer one (or more)
+    RE * ways = nullptr;        // all matches, where an atomic group tries the longer first
 };
 
 class ResolvePossessive final : public RE_Transformer {
@@ -73,7 +82,12 @@ protected:
     RE * transformAssertion(Assertion * a) override;
 private:
     //  known: the longest match of the item, if found already.
-    RE * resolve(Rep * rep, const std::vector<RE *> & rest, bool atLookaheadEnd, const LongestMatch * known = nullptr);
+    //  original: the item before its own possessive repetitions were resolved.
+    RE * resolve(Rep * rep, RE * original, const std::vector<RE *> & rest, bool atLookaheadEnd, const LongestMatch * known = nullptr);
+    //  The longest match of an item, e once transformed.
+    LongestMatch longestOf(RE * e, RE * original);
+    [[noreturn]] void reportNotFound() const;
+    Rep * mWritten = nullptr;       // the repetition being resolved, as it was given
     // Is the RE being transformed at the end of a lookahead body?
     bool mAtLookaheadEnd = false;
     const PossessiveChoice mChoice;
@@ -359,33 +373,36 @@ static FirstChars firstChars(RE * e) {
 //  found are items followed by an assertion that might hold only after a shorter
 //  match (a+(?=a)), repetitions of which one may have to be shorter for the next
 //  ((?:a+b?)*), and alternatives of variable length that can begin with the same
-//  character.
-static LongestMatch longestMatch(RE * e, const PossessiveChoice choice) {
+//  character.  A possessive repetition has one match.  The result is made of parts
+//  of e, each by resolved (with their possessive repetitions resolved, if any).
+using Resolved = std::function<RE * (RE *)>;
+
+static LongestMatch longestMatch(RE * e, const PossessiveChoice choice, const Resolved & resolved) {
     LongestMatch m;
     const auto range = getLengthRange(e, &cc::Unicode);
-    if (range.first == range.second) {
-        m.re = e;
+    if ((range.first == range.second) || (isa<Rep>(e) && (cast<Rep>(e)->getKind() == Rep::Kind::Possessive))) {
+        m.re = resolved(e);
         return m;
     }
     if (Capture * c = dyn_cast<Capture>(e)) {
-        m = longestMatch(c->getCapturedRE(), choice);
+        m = longestMatch(c->getCapturedRE(), choice, resolved);
         if (m.re) m.re = makeCapture(c->getName(), m.re);
     } else if (isa<Name>(e) && cast<Name>(e)->getDefinition()) {
-        return longestMatch(cast<Name>(e)->getDefinition(), choice);
+        return longestMatch(cast<Name>(e)->getDefinition(), choice, resolved);
     } else if (Rep * rep = dyn_cast<Rep>(e)) {
         RE * const item = rep->getRE();
         const FirstChars first = firstChars(item);
-        const LongestMatch one = longestMatch(item, choice);
+        const LongestMatch one = longestMatch(item, choice, resolved);
         if (!one.re || first.nullable || !first.known) return m;
         if (!first.apartFrom(one.more) && ((rep->getLB() != 0) || (rep->getUB() != 1))) return m;
-        m.re = withAssertion(one.re, item, rep->getLB(), rep->getUB());
+        m.re = withAssertion(one.re, resolved(item), rep->getLB(), rep->getUB());
         m.more = one.more + first.chars;
     } else if (Seq * seq = dyn_cast<Seq>(e)) {
         //  From the last item: the longest match of the items from it.
         std::vector<RE *> items;
         UCD::UnicodeSet more;
         for (size_t i = seq->size(); i-- > 0; ) {
-            const LongestMatch one = longestMatch((*seq)[i], choice);
+            const LongestMatch one = longestMatch((*seq)[i], choice, resolved);
             if (!one.re) return m;
             items.insert(items.begin(), one.re);
             if (one.more.empty()) continue;
@@ -412,7 +429,7 @@ static LongestMatch longestMatch(RE * e, const PossessiveChoice choice) {
         bool apart = true;
         for (RE * a : *alt) {
             const FirstChars first = firstChars(a);
-            const LongestMatch one = longestMatch(a, choice);
+            const LongestMatch one = longestMatch(a, choice, resolved);
             if (!one.re || first.nullable || !first.apartFrom(before)) {
                 apart = false;
                 break;
@@ -431,8 +448,8 @@ static LongestMatch longestMatch(RE * e, const PossessiveChoice choice) {
         std::map<int, std::vector<RE *>, std::greater<int>> byLength;
         for (RE * a : *alt) {
             const auto r = getLengthRange(a, &cc::Unicode);
-            if ((r.first != r.second) || !longestMatch(a, choice).re) return m;
-            byLength[r.first].push_back(a);
+            if ((r.first != r.second) || !longestMatch(a, choice, resolved).re) return m;
+            byLength[r.first].push_back(resolved(a));
         }
         alts.clear();
         std::vector<RE *> longer;
@@ -457,6 +474,157 @@ static LongestMatch longestMatch(RE * e, const PossessiveChoice choice) {
     return m;
 }
 
+//  Whether the ways in which e matches, in the order that an atomic group tries
+//  them, never get longer: those of a sequence, if only one of its items varies in
+//  length; of repetitions of an item of fixed length; and of alternatives, if
+//  none may be longer than one before it, or they begin with different characters.
+static bool longerWaysFirst(RE * e) {
+    const auto range = getLengthRange(e, &cc::Unicode);
+    if (range.first == range.second) return true;
+    if (Capture * c = dyn_cast<Capture>(e)) return longerWaysFirst(c->getCapturedRE());
+    if (isa<Name>(e) && cast<Name>(e)->getDefinition()) return longerWaysFirst(cast<Name>(e)->getDefinition());
+    if (Rep * rep = dyn_cast<Rep>(e)) {
+        if (rep->getKind() == Rep::Kind::Possessive) return true;
+        const auto item = getLengthRange(rep->getRE(), &cc::Unicode);
+        if (rep->getKind() == Rep::Kind::Lazy) return false;
+        return (item.first > 0) && ((item.first == item.second) || ((rep->getUB() == 1) && longerWaysFirst(rep->getRE())));
+    } else if (Seq * seq = dyn_cast<Seq>(e)) {
+        RE * varying = nullptr;
+        for (RE * item : *seq) {
+            const auto r = getLengthRange(item, &cc::Unicode);
+            if (r.first == r.second) continue;
+            if (varying) return false;
+            varying = item;
+        }
+        return longerWaysFirst(varying);
+    } else if (Alt * alt = dyn_cast<Alt>(e)) {
+        std::vector<RE *> before;
+        for (RE * a : *alt) {
+            if (!longerWaysFirst(a)) return false;
+            const FirstChars first = firstChars(a);
+            const int most = getLengthRange(a, &cc::Unicode).second;
+            for (RE * b : before) {
+                const FirstChars other = firstChars(b);
+                const bool apart = !first.nullable && !other.nullable && other.known && first.apartFrom(other.chars);
+                if (!apart && (getLengthRange(b, &cc::Unicode).first < most)) return false;
+            }
+            before.push_back(a);
+        }
+        return true;
+    }
+    return false;
+}
+
+//  The matches of e that have a length of n characters, or null if there are none
+//  (or this is not known).  size counts the parts made, up to a limit.
+constexpr int MaxSplitLength = 8;
+constexpr unsigned MaxSplitSize = 100;
+
+static RE * ofLength(RE * e, const int n, unsigned & size) {
+    const auto range = getLengthRange(e, &cc::Unicode);
+    if ((n < range.first) || (n > range.second) || (++size > MaxSplitSize)) return nullptr;
+    if (range.first == range.second) return e;
+    if (Capture * c = dyn_cast<Capture>(e)) {
+        RE * const r = ofLength(c->getCapturedRE(), n, size);
+        return r ? makeCapture(c->getName(), r) : nullptr;
+    } else if (isa<Name>(e) && cast<Name>(e)->getDefinition()) {
+        return ofLength(cast<Name>(e)->getDefinition(), n, size);
+    }
+    std::vector<RE *> alts;
+    auto alternatives = [&]() -> RE * {return alts.empty() ? nullptr : makeAlt(alts.begin(), alts.end());};
+    if (Alt * alt = dyn_cast<Alt>(e)) {
+        for (RE * a : *alt) {
+            if (RE * const r = ofLength(a, n, size)) alts.push_back(r);
+        }
+        return alternatives();
+    }
+    //  A first part of k characters, and the rest.
+    auto split = [&](RE * first, RE * rest) {
+        for (int k = 0; k <= n; k++) {
+            RE * const a = ofLength(first, k, size);
+            RE * const b = a ? ofLength(rest, n - k, size) : nullptr;
+            if (b) alts.push_back(makeSeq({a, b}));
+        }
+    };
+    if (Seq * seq = dyn_cast<Seq>(e)) {
+        split(seq->front(), makeSeq(seq->begin() + 1, seq->end()));
+        return alternatives();
+    } else if (Rep * rep = dyn_cast<Rep>(e)) {
+        const int lb = rep->getLB(), ub = rep->getUB();
+        if ((rep->getKind() == Rep::Kind::Possessive) || (ub == Rep::UNBOUNDED_REP)) {
+            size = MaxSplitSize + 1;
+            return nullptr;
+        }
+        if ((lb == 0) && (n == 0)) return makeSeq();
+        split(rep->getRE(), makeRep(rep->getRE(), std::max(lb - 1, 0), ub - 1));
+        return alternatives();
+    }
+    size = MaxSplitSize + 1;
+    return nullptr;
+}
+
+//  The longest match of an item of a few characters: that of each length, where
+//  there is none of a greater one.  Null if it gets too large.
+static RE * longestByLength(RE * e, RE *& ways) {
+    const auto range = getLengthRange(e, &cc::Unicode);
+    if (range.second > MaxSplitLength) return nullptr;
+    std::vector<RE *> alts, longer;
+    unsigned size = 0;
+    for (int n = range.second; n >= range.first; n--) {
+        RE * const r = ofLength(e, n, size);
+        if (size > MaxSplitSize) return nullptr;
+        if (r == nullptr) continue;
+        alts.push_back(longer.empty() ? r : makeSeq({makeNegativeLookAheadAssertion(makeAlt(longer.begin(), longer.end())), r}));
+        longer.push_back(r);
+    }
+    ways = makeAlt(longer.begin(), longer.end());
+    return makeAlt(alts.begin(), alts.end());
+}
+
+LongestMatch ResolvePossessive::longestOf(RE * e, RE * original) {
+    LongestMatch m = longestMatch(e, mChoice, [](RE * r) {return r;});
+    m.ways = e;
+    if (m.re) return m;
+    if (e != original) {
+        //  (The one match of a possessive repetition is no longer seen in e.)
+        m = longestMatch(original, mChoice, [this](RE * r) {return transform(r);});
+        m.ways = original;
+        if (m.re) return m;
+    }
+    LongestMatch other;
+    if (longerWaysFirst(original)) {
+        other.re = transform(firstWayBefore(original, makeSeq()));
+        other.ways = original;
+    } else if (mChoice == PossessiveChoice::Longest) {
+        other.re = longestByLength(e, other.ways);
+    }
+    other.more = UCD::UnicodeSet(0, UCD::UNICODE_MAX);
+    return other;
+}
+
+//  Whether re has a lookaround within another (within: re is in one).
+static bool hasNestedAssertion(const RE * re, const bool within = false) {
+    auto nested = [within](const RE * e) {return hasNestedAssertion(e, within);};
+    if (const Seq * seq = dyn_cast<Seq>(re)) {
+        return std::any_of(seq->begin(), seq->end(), nested);
+    } else if (const Alt * alt = dyn_cast<Alt>(re)) {
+        return std::any_of(alt->begin(), alt->end(), nested);
+    } else if (const Rep * rep = dyn_cast<Rep>(re)) {
+        return nested(rep->getRE());
+    } else if (const Capture * c = dyn_cast<Capture>(re)) {
+        return nested(c->getCapturedRE());
+    } else if (const Assertion * a = dyn_cast<Assertion>(re)) {
+        return within || hasNestedAssertion(a->getAsserted(), true);
+    }
+    return false;
+}
+
+void ResolvePossessive::reportNotFound() const {
+    report_fatal_error(Twine("the possessive repetition ") + printRegexSyntax(mWritten) + " is not supported, as the longest match of "
+                       "the repeated item is not found (e.g., where it has alternatives of variable length that begin with the same "
+                       "character); an atomic group, (?>...), takes the first way instead", false);
+}
+
 //  e, if it is a class repeated from once up to most times, or null.
 static CC * repeatedClass(RE * e, int & most) {
     while ((isa<Seq>(e) && (cast<Seq>(e)->size() == 1)) || (isa<Alt>(e) && (cast<Alt>(e)->size() == 1))) {
@@ -471,7 +639,7 @@ static CC * repeatedClass(RE * e, int & most) {
 //  The possessive repetition rep (with its body transformed), followed by the
 //  items rest (transformed), within the same sequence; returns the items of the
 //  sequence that replace rep and rest.
-RE * ResolvePossessive::resolve(Rep * rep, const std::vector<RE *> & rest, bool atLookaheadEnd, const LongestMatch * known) {
+RE * ResolvePossessive::resolve(Rep * rep, RE * original, const std::vector<RE *> & rest, bool atLookaheadEnd, const LongestMatch * known) {
     RE * const e = rep->getRE();
     const int lb = rep->getLB();
     const int ub = rep->getUB();
@@ -481,16 +649,19 @@ RE * ResolvePossessive::resolve(Rep * rep, const std::vector<RE *> & rest, bool 
         //  is nullable), so the longest repetition is that of its nonempty matches.
         RE * const nonempty = emptyMatchElimination(e);
         if (isEmptySet(nonempty) || (getLengthRange(nonempty, &cc::Unicode).first > 0)) {
-            const int least = isNullable(e) ? 0 : lb;
+            //  (After its possessive repetitions are resolved, a*(?!a), that is not seen.)
+            const int least = (isNullable(e) || isNullable(original)) ? 0 : lb;
             const int others = (ub == Rep::UNBOUNDED_REP) ? ub : ub - least;
             RE * const required = makeRep(e, least, least);
             if (isEmptySet(nonempty) || (others == 0)) return makeSeq({required, makeSeq(rest.begin(), rest.end())});
             Rep * const longest = cast<Rep>(Rep::Create(nonempty, 0, others, Rep::Kind::Possessive));
             //  (The longest match of a*b? is found more easily than that of
             //  its nonempty matches, a+b?|a*b.)
-            LongestMatch item = longestMatch(e, mChoice);
+            LongestMatch item = longestOf(e, original);
+            //  (The required ones may not be empty everywhere: (?:(?=a)a?){2}+.)
+            if ((least > 0) && (!item.re || !item.more.empty()) && !(rest.empty() && atLookaheadEnd)) reportNotFound();
             if (item.re) item.re = emptyMatchElimination(item.re);
-            return makeSeq({required, resolve(longest, rest, atLookaheadEnd, item.re ? &item : nullptr)});
+            return makeSeq({required, resolve(longest, nonempty, rest, atLookaheadEnd, item.re ? &item : nullptr)});
         }
     }
     CC * const S = resolveCharClass(e);
@@ -526,9 +697,9 @@ RE * ResolvePossessive::resolve(Rep * rep, const std::vector<RE *> & rest, bool 
         if (C && (unbounded || (static_cast<int64_t>(ub) * most <= INT32_MAX))) {
             //  (?:a+)?+ is a*+, and (?:a{1,3}){2}+ is a{2,6}+.
             const int bound = (ub == 0) ? 0 : (unbounded ? Rep::UNBOUNDED_REP : ub * most);
-            return resolve(cast<Rep>(Rep::Create(C, lb, bound, Rep::Kind::Possessive)), rest, atLookaheadEnd);
+            return resolve(cast<Rep>(Rep::Create(C, lb, bound, Rep::Kind::Possessive)), C, rest, atLookaheadEnd);
         }
-        const LongestMatch longest = known ? *known : longestMatch(e, mChoice);
+        const LongestMatch longest = known ? *known : longestOf(e, original);
         const FirstChars first = firstChars(e);
         //  Whether a repetition can follow another only if that is the longest.
         const bool apart = first.apartFrom(longest.more);
@@ -544,6 +715,30 @@ RE * ResolvePossessive::resolve(Rep * rep, const std::vector<RE *> & rest, bool 
             }
             if (lb == ub) return makeSeq({makeRep(longest.re, lb, ub), following});
             return makeSeq({withAssertion(longest.re, e, lb, ub), following});
+        }
+        if (!longest.re || !longest.more.empty()) {
+            //  (Only whether the repetition matches is of interest.)
+            if (rest.empty() && atLookaheadEnd) return makeRep(e, lb, lb);
+        }
+        if (!longest.re) {
+            reportNotFound();
+        }
+        if (!longest.more.empty()) {
+            //  Each of the first lb - 1 is the longest that the others required can
+            //  follow: in an item whose longest match is found, longer ways come first.
+            RE * const others = transform(firstWayBefore(Rep::Create(longest.ways, lb - 1, lb - 1, Rep::Kind::Greedy), longest.ways));
+            //  (As in atomic groups, where the lookaheads within the item are not made
+            //  yet: each copy has them, and compiling takes up to a minute.  The ways
+            //  of an item by length have more copies of its own.)
+            const bool byLength = (longest.ways != original) && (longest.ways != e);
+            if (((lb > 2) || byLength) && hasNestedAssertion(others)) {
+                report_fatal_error(Twine("the possessive repetition ") + printRegexSyntax(mWritten) + " is not supported, as it has too "
+                                   "many required repetitions, of which the first may have to be shorter for the next, of an item "
+                                   "with a possessive repetition or a lookaround", false);
+            }
+            const int most = (ub == Rep::UNBOUNDED_REP) ? ub : ub - lb + 1;
+            return makeSeq({others, resolve(cast<Rep>(Rep::Create(e, 1, most, Rep::Kind::Possessive)), original, rest,
+                                            atLookaheadEnd, &longest)});
         }
     }
     if (lb == ub) {
@@ -613,7 +808,8 @@ RE * ResolvePossessive::transformRep(Rep * rep) {
     RE * const e = transform(rep->getRE());
     mAtLookaheadEnd = atEnd;
     if (rep->getKind() == Rep::Kind::Possessive) {
-        return resolve(cast<Rep>(Rep::Create(e, rep->getLB(), rep->getUB(), Rep::Kind::Possessive)), {}, atEnd);
+        mWritten = rep;
+        return resolve(cast<Rep>(Rep::Create(e, rep->getLB(), rep->getUB(), Rep::Kind::Possessive)), rep->getRE(), {}, atEnd);
     }
     if (e == rep->getRE()) return rep;
     return makeRep(e, rep->getLB(), rep->getUB());
@@ -632,7 +828,8 @@ RE * ResolvePossessive::transformSeq(Seq * seq) {
             mAtLookaheadEnd = false;
             RE * const e = transform(rep->getRE());
             Rep * const resolvedBody = cast<Rep>(Rep::Create(e, rep->getLB(), rep->getUB(), Rep::Kind::Possessive));
-            RE * const replaced = resolve(resolvedBody, rest, atEnd && rest.empty());
+            mWritten = rep;
+            RE * const replaced = resolve(resolvedBody, rep->getRE(), rest, atEnd && rest.empty());
             rest.clear();
             rest.push_back(replaced);
         } else {

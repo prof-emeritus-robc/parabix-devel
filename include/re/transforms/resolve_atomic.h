@@ -16,4 +16,8 @@ class RE;
 //  The groups within the bodies of groups and of lookarounds are included.
 RE * resolveAtomicGroups(RE * re);
 
+//  e, matching only the first way in which it can be followed by K, as e does in
+//  (?>e K): what an atomic group with the body e K would match before K.
+RE * firstWayBefore(RE * e, RE * K);
+
 }

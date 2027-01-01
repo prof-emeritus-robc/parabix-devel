@@ -1580,8 +1580,19 @@ Marker RE_Block_Compiler::processUnboundedRep(RE * const repeated, Marker marker
     }
 }
 
+//  A region start at the position that the marker has reached.
 inline Marker RE_Block_Compiler::compileStart(Marker marker) {
-    return Marker(mMain.mRegionStart, Position::AtNextCodeUnit);
+    PabloAST * const starts = mMain.mRegionStart;
+    if (marker.stream() == mMain.mIndexStream) {
+        // At the beginning of a regular expression: every region start.
+        return Marker(starts, Position::AtNextCodeUnit);
+    }
+    if (marker.position() == Position::AtNextChar) {
+        // At the final code unit of the next character.
+        PabloAST * const atFinal = mMain.mIndexingAlphabet ? ScanToIndex(starts, mMain.mIndexStream, mPB) : starts;
+        return Marker(mPB.createAnd(marker.stream(), atFinal, "SOT_match"), Position::AtNextChar);
+    }
+    return Marker(mPB.createAnd(NextCodeUnitStream(marker, mPB), starts, "SOT_match"), Position::AtNextCodeUnit);
 }
 
 inline Marker RE_Block_Compiler::compileEnd(Marker marker) {

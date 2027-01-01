@@ -16,6 +16,8 @@
 //      bytes:   as filter, of the bytes, or of elements of -width bits, one for each mask byte
 //      spread:  the filtered bytes returned to their places, 0 elsewhere
 //      merge:   the bytes at the 1s and at the 0s, filtered and merged again
+//      fill:    as spread, with 1s elsewhere
+//      inplace: as spread, with the bits of the mask file elsewhere, replaced in place
 //      shiftback: each byte at a 1 moved to the preceding 1 (IndexedShiftBack), 0 elsewhere
 //      insert:  the bytes with as many 0s before each (or after it, with -after) as its byte in
 //               the mask file says, a number of -insert bits
@@ -53,10 +55,10 @@
 namespace cl = llvm::cl;
 using namespace kernel;
 
-enum class Operation { Filter, Fields, Bytes, Sets, Pairs, Spread, Merge, Items, ShiftBack, Insert, All };
+enum class Operation { Filter, Fields, Bytes, Sets, Pairs, Spread, Merge, Fill, InPlace, Items, ShiftBack, Insert, All };
 
 static codegen::OptionCategory testOptions("filter_spread_merge Options", "filter_spread_merge options.");
-static cl::opt<std::string> operationName(cl::Positional, cl::desc("<filter, fields, bytes, sets, pairs, spread, merge, items, shiftback, insert or all>"), cl::Required, cl::cat(testOptions));
+static cl::opt<std::string> operationName(cl::Positional, cl::desc("<filter, fields, bytes, sets, pairs, spread, merge, fill, inplace, items, shiftback, insert or all>"), cl::Required, cl::cat(testOptions));
 static cl::opt<std::string> inputFile(cl::Positional, cl::desc("<input file>"), cl::Required, cl::cat(testOptions));
 static cl::opt<std::string> maskFile(cl::Positional, cl::desc("<mask file>"), cl::Required, cl::cat(testOptions));
 static cl::opt<unsigned> streamCount("n", cl::desc("Number of streams (1 to 21)"), cl::init(8), cl::cat(testOptions));
@@ -77,7 +79,7 @@ static Operation operationOf(const std::string & name) {
     static const std::map<std::string, Operation> operations = {
         {"filter", Operation::Filter}, {"fields", Operation::Fields}, {"bytes", Operation::Bytes},
         {"sets", Operation::Sets}, {"pairs", Operation::Pairs}, {"spread", Operation::Spread},
-        {"merge", Operation::Merge}, {"items", Operation::Items}, {"shiftback", Operation::ShiftBack},
+        {"merge", Operation::Merge}, {"fill", Operation::Fill}, {"inplace", Operation::InPlace}, {"items", Operation::Items}, {"shiftback", Operation::ShiftBack},
         {"insert", Operation::Insert}, {"all", Operation::All}};
     const auto found = operations.find(name);
     if (found == operations.end()) {
@@ -176,22 +178,28 @@ static StreamSet * unmarked(PipelineBuilder & P, const Streams & in) {
     return others;
 }
 
+//  Streams to be replaced in place: the bits of the mask bytes.
+static StreamSet * baseStreams(PipelineBuilder & P, const Streams & in) {
+    const unsigned n = in.n;
+    StreamSet * const base = P.CreateStreamSet(n);
+    // (with one stream, the base is a duplicate of the mask, which other kernels read)
+    SelectOperationList parts{Select(in.maskBasis, streamutils::Range(0, std::min(n, 8U)))};
+    if (n > 8) parts.push_back(Select(in.maskBasis, streamutils::Range(0, std::min(n, 16U) - 8)));
+    if (n > 16) parts.push_back(Select(in.maskBasis, streamutils::Range(0, n - 16)));
+    P.CreateKernelCall<StreamSelect>(base, parts);
+    return base;
+}
+
 static StreamSet * mergedItems(PipelineBuilder & P, const Streams & in, StreamSet * result) {
     const unsigned n = in.n;
     StreamSet * const mask = in.mask;
-    StreamSet * const maskBasis = in.maskBasis;
     // Every kind of item in one MergeByMask, combined by XOR: the filtered data d with a
     // constant (0xA5), in place in the bits of the mask bytes, and merged with the others;
     // and its streams in reverse order.
     StreamSet * const others = unmarked(P, in);
     std::vector<uint32_t> back;
     for (unsigned i = 0; i < n; i++) back.push_back(n - 1 - i);
-    StreamSet * const base = P.CreateStreamSet(n);
-    // (with one stream, the base is a duplicate of the mask, which other kernels read)
-    SelectOperationList baseParts{Select(maskBasis, streamutils::Range(0, std::min(n, 8U)))};
-    if (n > 8) baseParts.push_back(Select(maskBasis, streamutils::Range(0, std::min(n, 16U) - 8)));
-    if (n > 16) baseParts.push_back(Select(maskBasis, streamutils::Range(0, n - 16)));
-    P.CreateKernelCall<StreamSelect>(base, baseParts);
+    StreamSet * const base = baseStreams(P, in);
     std::vector<StreamSet *> merged;
     for (unsigned i = 0; i < 4; i++) merged.push_back(P.CreateStreamSet(n));
     MergeByMask(P, mask, {MaskedItem{result, merged[0], Unmarked::Fill(0xA5)},
@@ -215,6 +223,10 @@ static StreamSet * restored(PipelineBuilder & P, const Streams & in, StreamSet *
         SpreadByMask(P, in.mask, filteredData, result, 0, false, StreamExpandOptimization::None, fw);
     } else if (operation == Operation::Merge) {
         MergeByMask(P, in.mask, filteredData, unmarked(P, in), result);
+    } else if (operation == Operation::Fill) {
+        MergeByMask(P, in.mask, {MaskedItem{filteredData, result, Unmarked::Fill(0x1FFFFF)}});
+    } else if (operation == Operation::InPlace) {
+        MergeByMask(P, in.mask, {MaskedItem{filteredData, result, Unmarked::InPlace(baseStreams(P, in))}});
     } else if (operation == Operation::ShiftBack) {
         P.CreateKernelCall<IndexedShiftBack>(in.mask, in.data, result);
     } else {

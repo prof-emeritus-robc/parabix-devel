@@ -8,6 +8,21 @@ go in the open-work sections of the design documents.
 An entry is removed when its bug is fixed; the fixing commit says so.
 `build23` in the confirmations is a build with LLVM 23.
 
+## Pipeline
+
+- **A stream set replaced in place can be read after that by a kernel that reads
+  it at a varying rate.** The readers of the base of an `InOut` output are
+  scheduled before the kernel that replaces it, but one that reads at, say,
+  `PopcountOf` a mask can have items left for its next segment, or for its next
+  call in the same one, and these are replaced by then. Nothing is reported.
+  Reproduction (bit streams): with the mask `(1.){3000}` and a stream set `B`
+  of `(11.){2000}` made by a `StreamSelect`, `SpreadByMask(P, mask, B, S)` and
+  `MergeByMask(P, mask, {{X, R, Unmarked::InPlace(B)}})`: `S` is wrong, and right
+  with `-DisableInOutAttributes`. `MergeByMask` replaces a copy if its own items
+  read the base; no such use is known in the tools. *Probable fix:* an error, or
+  a buffer of its own for the output, where a reader has no fixed rate. *Last
+  confirmed:* 2027-01-01, LLVM 18 (a temporary test).
+
 ## Pablo
 
 - **An `If` in a `While` can lose a carry, with the default compressed

@@ -235,6 +235,7 @@ static bool validateIOSignatureBinding(std::shared_ptr<SourceFile> sourceFile,
 bool RecursiveParser::parseKernel(std::shared_ptr<SourceFile> sourceFile, PabloSourceKernel * kernel, std::string const & kernelName) {
     assert (kernel);
     assert (!kernelName.empty());
+    std::lock_guard<std::mutex> lock(mMutex);
 
     // Construct source data for the source file or get existing source data if
     // we've already processed this file before.

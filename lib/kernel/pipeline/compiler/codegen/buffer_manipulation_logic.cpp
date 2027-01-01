@@ -34,6 +34,7 @@ void PipelineCompiler::updateZeroExtendedInputVirtualBaseAddresses(KernelBuilder
     const auto numOfInputs = in_degree(mKernelId, mBufferGraph);
 
     Vec<Value *> zeroExtendedVirtualBaseAddress(numOfInputs, nullptr);
+    Vec<Value *> zeroExtendedCapacity(numOfInputs, nullptr);
 
     for (const auto e : make_iterator_range(in_edges(mKernelId, mBufferGraph))) {
         const BufferPort & rt = mBufferGraph[e];
@@ -62,6 +63,17 @@ void PipelineCompiler::updateZeroExtendedInputVirtualBaseAddresses(KernelBuilder
 
             addr = b.CreateSelect(zeroExtended, addr, mInputVirtualBaseAddressPhi[rt.Port], "zeroExtendAddr");
             zeroExtendedVirtualBaseAddress[rt.Port.Number] = addr;
+
+            if (LLVM_UNLIKELY(mCheckStreamSets)) {
+                // The limit for the checks of memory accesses is that of the buffer selected.
+                const auto & DL = b.getModule()->getDataLayout();
+                const auto ts = b.getTypeSize(DL, buffer->getType(b));
+                const Rational itemsPerByte{b.getBitBlockWidth(), ts};
+                Value * const items = b.CreateMulRational(b.CreateSub(endOffset, startOffset), itemsPerByte);
+                Value * const capacity = b.CreateAdd(b.CreateShl(blockIndex, LOG_2_BLOCK_WIDTH), items);
+                zeroExtendedCapacity[rt.Port.Number] =
+                    b.CreateSelect(zeroExtended, capacity, mInputBufferCapacityPhi[rt.Port], "zeroExtendCapacity");
+            }
         }
     }
     b.CreateBr(clearZeroExtensionExit);
@@ -76,6 +88,12 @@ void PipelineCompiler::updateZeroExtendedInputVirtualBaseAddresses(KernelBuilder
             phi->addIncoming(mInputVirtualBaseAddressPhi[rt.Port], entry);
             phi->addIncoming(zeroExtendedVirtualBaseAddress[i], clearZeroExtension);
             mInputVirtualBaseAddressPhi[rt.Port] = phi;
+            if (LLVM_UNLIKELY(mCheckStreamSets)) {
+                PHINode * const capacityPhi = b.CreatePHI(b.getSizeTy(), 2);
+                capacityPhi->addIncoming(mInputBufferCapacityPhi[rt.Port], entry);
+                capacityPhi->addIncoming(zeroExtendedCapacity[i], clearZeroExtension);
+                mInputBufferCapacityPhi[rt.Port] = capacityPhi;
+            }
         }
     }
     #endif
@@ -104,11 +122,16 @@ void PipelineCompiler::addZeroInputStructProperties(KernelBuilder & b) const {
 
 /** ------------------------------------------------------------------------------------------------------------- *
  * @brief zeroInputAfterFinalItemCount
+ *
+ * Gives the kernel a copy of an input, with 0s after its last item.  Before the final stride, only a zero-extended
+ * input that runs out within the strides of this invocation needs one: after the last item, a buffer that the
+ * pipeline writes is cleared, but that of the caller, or of a truncated stream set, holds other data.
  ** ------------------------------------------------------------------------------------------------------------- */
 void PipelineCompiler::zeroInputAfterFinalItemCount(KernelBuilder & b,
                                                     const Vec<Value *> & accessibleItems,
                                                     Vec<Value *> & inputBufferCapacity,
-                                                    Vec<Value *> & inputBaseAddresses) {
+                                                    Vec<Value *> & inputBaseAddresses,
+                                                    const bool isFinalStride) {
 
     #ifndef DISABLE_INPUT_ZEROING
     const auto n = out_degree(mKernelId - FirstKernel, mZeroInputGraph);
@@ -156,6 +179,11 @@ void PipelineCompiler::zeroInputAfterFinalItemCount(KernelBuilder & b,
         const Binding & input = port.Binding;
         const auto unaligned = input.hasAttribute(AttrId::AllowsUnalignedAccess);
 
+        const auto zeroExtended = mIsInputZeroExtended[inputPort];
+        if (!isFinalStride && (zeroExtended == nullptr || !(bn.isUnowned() || bn.isTruncated()))) {
+            continue;
+        }
+
         const auto z = target(p, mZeroInputGraph);
         assert (z >= LastKernel);
         assert (z < LastKernel + traceArTy->getArrayNumElements());
@@ -177,7 +205,6 @@ void PipelineCompiler::zeroInputAfterFinalItemCount(KernelBuilder & b,
         BasicBlock * const entryBlock = b.GetInsertBlock();
 
         Value * const availableItems = mLocallyAvailableItems[streamSet];
-        const auto zeroExtended = mIsInputZeroExtended[port.Port];
         const auto alwaysTruncate = bn.isUnowned() || bn.isTruncated() || bn.isConstant();
 
         if (LLVM_UNLIKELY(alwaysTruncate && !zeroExtended)) {
@@ -186,7 +213,10 @@ void PipelineCompiler::zeroInputAfterFinalItemCount(KernelBuilder & b,
 
             Value * cond = nullptr;
 
-            if (LLVM_LIKELY(!alwaysTruncate)) {
+            if (!isFinalStride) {
+                Value * const selectedItems = b.CreateAdd(mCurrentProcessedItemCountPhi[inputPort], accessibleItems[inputPort.Number]);
+                cond = b.CreateICmpUGT(selectedItems, availableItems);
+            } else if (LLVM_LIKELY(!alwaysTruncate)) {
                 Value * const selectedItems = b.CreateAdd(mCurrentProcessedItemCountPhi[inputPort], accessibleItems[inputPort.Number]);
                 const auto output = in_edge(streamSet, mBufferGraph);
                 const BufferPort & out = mBufferGraph[output];
@@ -472,7 +502,10 @@ void PipelineCompiler::zeroInputAfterFinalItemCount(KernelBuilder & b,
             copyStart = b.CreateUnsignedSaturatingSub(processedItems, b.getSize(port.LookBehind));
         }
         args[2] = copyStart;
-        Value * const maxItems = b.CreateAdd(mCurrentProcessedItemCountPhi[inputPort], accessibleItems[inputPort.Number]);
+        Value * maxItems = b.CreateAdd(mCurrentProcessedItemCountPhi[inputPort], accessibleItems[inputPort.Number]);
+        if (!isFinalStride) {
+            maxItems = b.CreateUMin(maxItems, availableItems);
+        }
         args[3] = maxItems;
         assert (port.RequiredOverflowSpace >= 0);
         args[4] = b.getSize(std::max<size_t>(port.RequiredOverflowSpace, minimumSize));

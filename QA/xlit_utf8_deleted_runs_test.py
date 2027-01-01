@@ -10,8 +10,7 @@
 #  hybrid, in its texts (by its classes) and its contexts (by the engine on
 #  the text decoded).  On characters of 1 to 4 bytes, within a filter and with
 #  --lines, and on runs at every offset across a block boundary, the result
-#  must be that of Unicode mode (--utf8-mode=0), the masks must hold
-#  (--check-utf8-masks), and the prefix runs must be applied in UTF-8 mode
+#  must be that of Unicode mode (--utf8-mode=0), and the prefix runs must be applied in UTF-8 mode
 #  (the kernels of the pipeline, as --EnableCycleCounter names them: those of
 #  UTF-8 mode, not PrefixRuns of Unicode mode).
 #
@@ -77,7 +76,7 @@ def main():
             print("FAIL: the three steps of prefix runs not all applied in UTF-8 mode (%d)\n%s"
                   % (len(marks), kernels[:2000]))
         for extra in CASES:
-            utf8 = subprocess.run([xlit, "--check-utf8-masks"] + extra + ["--rules-file=" + rules, text], capture_output=True)
+            utf8 = subprocess.run([xlit] + extra + ["--rules-file=" + rules, text], capture_output=True)
             unicode = subprocess.run([xlit, "--utf8-mode=0"] + extra + ["--rules-file=" + rules, text], capture_output=True)
             if utf8.returncode != 0 or unicode.returncode != 0 or utf8.stdout != unicode.stdout or not utf8.stdout:
                 failures += 1

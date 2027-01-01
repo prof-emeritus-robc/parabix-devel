@@ -45,7 +45,7 @@ Points that shape the plan:
 1. **Wide `streamOffset` ignored** (fixed in stage 0). `ByteSpreadByMaskKernel` read `baseStreamIndex` only for an assertion; the loads used stream `i`, not `offset + i`. Its name, the object cache key, also left out the number of source streams, on which the code depends.
 2. **Several wide streams gave wrong output** (fixed in stage 0 for spread and merge). `ElemSpreadKernel` was chosen whenever the set sizes matched, but spreads a single stream. `MergeByMask` of several wide streams spreads both sources this way, so it was wrong too. `test_bytefilterandspread` missed this because it calls `ByteSpreadByMaskKernel` directly. `FilterByMask` had the same fault, fixed on the filter branch. All of these were latent, as the tree creates no such sets.
 3. **Swapped arguments.** `InsertionSpreadMask` (`:1399`, `:1406`) passes `false, 0` where the parameters are `streamOffset, zeroExtend`. Harmless, as both are zero.
-4. **`ByteReplaceByMask` is wrong with `-DisableInOutAttributes`.** It skips blocks with an empty mask without copying them, so they are never written. A test with one replacement in 1024 bytes fails with the option and passes without. Only that debugging option is affected; to be fixed in stage 5.
+4. **`ByteReplaceByMask` is wrong with `-DisableInOutAttributes`.** It skips blocks with an empty mask without copying them, so they are never written. A test with one replacement in 1024 bytes fails with the option and passes without. Only that debugging option is affected. Fixed 2027-01-01: the blocks are then copied.
 5. **Dead code** (removed in stage 1). `PDEPkernel` and `PDEPFieldDepositKernel` were declared and never defined. `ByteCombine`, `SwizzledMultiplePDEPkernel` (with its two files), `-PreferFieldLoads` and `-PreferFieldStores` had no users.
 
 ## 2. Interface
@@ -544,7 +544,7 @@ What `InOut` requires, from the pipeline compiler:
 
 - The base and the output have the same fixed rate and shape, and a base can be replaced only once.
 - Other readers of the base are scheduled before the kernel that replaces it. A reader that itself needs the output is therefore a cycle.
-- With `-DisableInOutAttributes` the output is a separate buffer, so the kernel must then copy the blocks it would skip. `json_support.cpp` and `csv2json.cpp` show the pattern; `ByteReplaceByMask` lacks it (§1).
+- With `-DisableInOutAttributes` the output is a separate buffer, so the kernel must then copy the blocks it would skip. `json_support.cpp` and `csv2json.cpp` show the pattern, which `ByteReplaceByMask` now follows too (§1).
 
 ### Several stream sets at once
 
@@ -682,7 +682,7 @@ French again, 14 runs of each in turn: `bit` 55 (55–57), `run` 57 (56–57), a
 `InPlace(base)` makes the output `InOut` of the base:
 
 - **Blocks with no marked items cost only the test.** Nothing is loaded or stored. This suits sparse edits, where the other forms copy the whole text.
-- **`ByteReplaceByMask` is the existing case.** It is `InOut` already and skips empty blocks, for one byte stream. The new form adds bit streams, several sets, replacement in place of OR, and the missing fallback (§1).
+- **`ByteReplaceByMask` is the existing case.** It is `InOut` already and skips empty blocks, for one byte stream. The new form adds bit streams, several sets and replacement in place of OR.
 - **As a two-kernel merge:** spread one source, then merge the other `InPlace` over it. This gives a merge with one output buffer and no OR step, to compare with the fused merge in stages 5 and 6.
 
 ### Byte streams: pack or run copying
@@ -735,7 +735,7 @@ Each stage is one reviewable change that leaves all tests passing.
 | 7 | **Done:** NEON limits, [measured](#neon) on an M1, and `PMULL` for the move masks. **To do:** the same on an M3, to see that they agree; SVE feature detection, `BDEP` and limits | Measured on ARM hardware |
 | 8 | Remove replaced kernels; regenerate `command-line-reference.md`; fold this plan into a summary | `separate` mode unused for one release |
 
-Stage 5 depends only on stage 2, so it can go at any time. It was expected to have the largest effect on the normalizers. That is now doubtful: `bit` is the default on x86-64, and as quick as `run` on the M1. What is left is one form less to choose, and the repair of `ByteReplaceByMask`.
+Stage 5 depends only on stage 2, so it can go at any time. It was expected to have the largest effect on the normalizers. That is now doubtful: `bit` is the default on x86-64, and as quick as `run` on the M1. What is left is one form less to choose. (`ByteReplaceByMask` is repaired: §1.)
 
 ## 7. Tests
 

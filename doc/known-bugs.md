@@ -10,17 +10,6 @@ An entry is removed when its bug is fixed; the fixing commit says so.
 
 ## Pipeline framework
 
-- **A constant scalar given to a pipeline call crashes the pipeline compiler.**
-  A scalar made by `CreateConstant` and passed as an argument of a call
-  (`PipelineBuilder::CreateCall`) crashes in
-  `PipelineCompiler::getFinalOutputScalars`
-  (`lib/kernel/pipeline/compiler/codegen/scalar_logic.cpp`) while the pipeline
-  is compiled. Found 2026-11 by the UTF-8 mask checks of xlit (masked
-  transforms, step 14), which now pass a callback per check instead.
-  *Last confirmed:* 2026-12-04, by the code only: `scalar_logic.cpp` is
-  unchanged since 2026-08 (`a40319baf`). There is no standalone reproduction
-  yet.
-
 - **`--dynamic-multithreading` generates broken IR for every pipeline.** With
   `--VerifyIR` the verifier reports a phi (`%nextCheckPhi`, in `PipelineLoop`)
   after non-phi instructions, and the `pthread_attr_init`/`pthread_create`
@@ -44,23 +33,6 @@ An entry is removed when its bug is fixed; the fixing commit says so.
   wrong, also with one thread, and none with `-DisableInOutAttributes`.
   *Last confirmed:* 2026-12-27, LLVM 18, x86-64.
 
-- **`ByteReplaceByMask` gives wrong output with `-DisableInOutAttributes`.** It
-  skips blocks with nothing to replace. That is right in place, but the
-  separate buffer that the option gives it is then never written there. Only
-  this debugging option is affected. Reproduction:
-  `nfd --reintegrate=byte-replace -DisableInOutAttributes` on some KB of ASCII
-  text with one accented letter. To be fixed with stage 5 of
-  [the spread-by-mask plan](working/spread-by-mask.md#6-stages). *Last confirmed:*
-  2026-12-27, LLVM 18, x86-64.
-
-- **`--asserts=streams` fails for `SpreadByMask` of a source that ends at the
-  end of its buffer.** `BitSpreadKernel` and `StreamExpandKernel` load the
-  block of the next source item, which is past the end when the last item
-  ends a block. The bits are not used, so the output is right. Reproduction:
-  `tests/bin/test_zero_extended_popcount --asserts=streams`, or
-  `hexlines -asserts=streams -BlockSize=128 -thread-num=1` on a file of 16384
-  `a`. *Last confirmed:* 2026-12-29, LLVM 18, x86-64.
-
 ## Pablo
 
 - **`While` loops cannot recompute their state** (issue
@@ -70,22 +42,6 @@ An entry is removed when its bug is fixed; the fixing commit says so.
   each iteration (a fixpoint that may lose bits) loses its carry-in. Loops
   must accumulate (known-in / known-out Vars); every loop in the code base
   does. *Last confirmed:* 2026-10-12 (the issue).
-
-- **The research tool `xml` fails while parsing its Pablo source.** Every run
-  of `bin/xml` fails, differently each time, while `xml.pablo`
-  (`research/tools/xml`, 19 KB) is lexed and parsed: an uncaught
-  `std::invalid_argument: stoul: no conversion` or `std::out_of_range`, or a
-  parse error at a random place in `share/parabix/pablo/xml.pablo` (`unexpected
-  symbol`, `illegal integer literal`) where the source is correct. The varying
-  failures point to reading invalid memory in the Pablo lexer or parser
-  (`lib/pablo/parse`); `json`, whose Pablo source is 3 KB, works.
-  Reproduction: `bin/xml -enable-object-cache=0 t.xml` with `t.xml` holding
-  `<?xml version="1.0"?>` and `<a x="1"><b>text</b><c/></a>`; it fails the same
-  way with `-thread-num=1` and `-SerializeThreads`. `xml_test` needs the
-  Python module `lxml`, so where that is missing the failure goes unnoticed.
-  *Last confirmed:* 2026-12-28, a Release build with LLVM 18 at `96d8ebcb3`
-  (parse errors at random places, as above); before that 2026-12-13, build23
-  at `282d15093` and a build of `ad0a0e79f` (before the Boost replacements).
 
 - **`-CarryMode=BitBlock`: an `If` whose only carries are those of a
   non-carry-collapsing `While` tests the loop's bookkeeping as its summary.**

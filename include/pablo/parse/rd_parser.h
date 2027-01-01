@@ -8,6 +8,7 @@
 #include <pablo/parse/pablo_parser.h>
 
 #include <memory>
+#include <mutex>
 #include <unordered_map>
 #include <vector>
 #include <llvm/ADT/StringMap.h>
@@ -94,6 +95,9 @@ private:
 
     PabloAST * createFunctionCall(ParserState & state, Token * func, std::vector<Token *> const & argTokens, std::vector<PabloAST *> const & args);
 
+    // The kernels of a parser may be parsed by several compile threads (--compile-threads):
+    // held by parseKernel, as the lexer, the sources and the errors are shared.
+    std::mutex                                      mMutex;
     std::unique_ptr<Lexer>                          mLexer;
     std::shared_ptr<ErrorManager>                   mErrorManager;
     std::unordered_map<SourceFile *, SourceData *>  mSources;

@@ -253,14 +253,14 @@ StreamSet * FocusedTransform::build(PipelineBuilder & P, StreamSet * sourceBytes
         StreamSet * const paddedWork = P.CreateStreamSet(1, 1);
         OrCombine(P, workMask, ballastMask, paddedWork);
         StreamSet * const focusedBasis = filter(P, sourceBytes, sourceBasis, paddedWork);
-        StreamSet * const focusedMask = P.CreateStreamSet(1, 1);
-        FilterByMask(P, paddedWork, workMask, focusedMask);
-        layer(FocusStage::Filter);
-        P.SetStageLabel("transform");
         StreamSet * const paddedTransformed = P.CreateStreamSet(8, 1);
         StreamSet * const outputMask = P.CreateStreamSet(1, 1);
         StreamSet * placementMask = nullptr;
         if (placesAfterTransform()) {
+            StreamSet * const focusedMask = P.CreateStreamSet(1, 1);
+            FilterByMask(P, paddedWork, workMask, focusedMask);
+            layer(FocusStage::Filter);
+            P.SetStageLabel("transform");
             StreamSet * const validMask = P.CreateStreamSet(1, 1);
             mMaskedValidatingTransform(P, focusedBasis, focusedMask, paddedTransformed, outputMask, validMask);
             P.SetStageLabel("transform");
@@ -269,11 +269,12 @@ StreamSet * FocusedTransform::build(PipelineBuilder & P, StreamSet * sourceBytes
             layer(FocusStage::Placement);
             return reintegrateFlushed(P, workMask, placementMask, sourceBytes, sourceBasis, paddedTransformed, outputMask);
         }
-        placementMask = placement(P, sourceBasis, workMask);
+        layer(FocusStage::Filter);
+        P.SetStageLabel("placement");
+        placementMask = P.CreateStreamSet(1, 1);
+        mPaddedPlacement(P, sourceBasis, workMask, paddedWork, placementMask, outputMask);
         layer(FocusStage::Placement);
-        P.SetStageLabel("transform");
-        mMaskedTransform(P, focusedBasis, focusedMask, paddedTransformed, outputMask);
-        P.SetStageLabel("transform");
+        transform(P, focusedBasis, paddedTransformed);
         layer(FocusStage::Transform);
         return reintegrateFlushed(P, workMask, placementMask, sourceBytes, sourceBasis, paddedTransformed, outputMask);
     }

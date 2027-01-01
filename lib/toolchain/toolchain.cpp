@@ -435,7 +435,7 @@ static cl::opt<bool, true> UseMCJITOption("use-mcjit", cl::location(UseMCJIT), c
 
 bool EnableDynamicMultithreading;
 static cl::opt<bool, true> EnableDynamicMultithreadingOption("dynamic-multithreading", cl::location(EnableDynamicMultithreading), cl::init(false),
-                                                   cl::desc("Vary the number of threads running the pipeline while it runs."), cl::cat(PipelineOptions));
+                                                   cl::desc("Vary the number of threads running the pipeline while it runs, from 2 to --thread-num (not with phase boundaries)."), cl::cat(PipelineOptions));
 
 float DynamicMultithreadingAddThreshold;
 static cl::opt<float, true> DynamicMultithreadingAddThresholdOption("dynamic-multithreading-add-threshold", cl::location(DynamicMultithreadingAddThreshold), cl::init(10.0),

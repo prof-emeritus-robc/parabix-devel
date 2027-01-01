@@ -1554,7 +1554,8 @@ These options control how pipelines are built, buffered and scheduled.
                                                          (numbers or ranges) whose buffers are made
                                                          twice as large
   --dynamic-multithreading                           - Vary the number of threads running the
-                                                       pipeline while it runs.
+                                                       pipeline while it runs, from 2 to
+                                                       --thread-num (not with phase boundaries).
   --dynamic-multithreading-add-threshold=<number>    - With --dynamic-multithreading, the threshold
                                                        (percent) for adding a thread.
   --dynamic-multithreading-period=<ulong>            - With --dynamic-multithreading, the number of

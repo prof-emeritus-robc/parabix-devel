@@ -262,7 +262,7 @@ StructType * CompressedCarryManager::analyse(kernel::KernelBuilder & b, const Pa
                     const auto numOfBlocks = ceil_udiv(amount, blockWidth);
                     const auto additionalBlocks = (isa<IndexedAdvance>(stmt) ? 1U : 0U) + ((whileDepth != 0) ? 1U : 0U);
                     type = ArrayType::get(blockTy, nearest_pow2(numOfBlocks + additionalBlocks));
-                    if (LLVM_UNLIKELY(ifDepth > 0 && numOfBlocks != 1)) {
+                    if (LLVM_UNLIKELY((ifDepth > 0 || whileDepth > 0) && numOfBlocks != 1)) {
                         const auto summarySize = ceil_udiv(numOfBlocks, blockWidth);
                         // 1 bit will mark the presense of any bit in each block.
                         state.push_back(ArrayType::get(blockTy, summarySize));

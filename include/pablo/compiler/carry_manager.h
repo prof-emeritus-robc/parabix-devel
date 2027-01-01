@@ -119,6 +119,8 @@ protected:
     virtual void setNextCarryOut(kernel::KernelBuilder & b, llvm::Value * const carryOut);
     virtual llvm::Value * shortIndexedAdvanceCarryInCarryOut(kernel::KernelBuilder & b, const unsigned shiftAmount, llvm::Value * const strm, llvm::Value * const index_strm);
     virtual llvm::Value * longAdvanceCarryInCarryOut(kernel::KernelBuilder & b, llvm::Value * const value, const unsigned shiftAmount);
+
+    llvm::Value * longAdvanceInLoop(kernel::KernelBuilder & b, llvm::Value * const value, const unsigned shiftAmount);
     virtual llvm::Value * readCarryInSummary(kernel::KernelBuilder & b) const;
     virtual void writeCarryOutSummary(kernel::KernelBuilder & b, llvm::Value * const summary) const;
 

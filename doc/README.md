@@ -25,6 +25,7 @@ comments cite their sections (`doc/xlit.md §5.2`).
 | Document | Contents |
 |---|---|
 | [re-modes.md](re-modes.md) | The regular expression engine: indexing modes, strategies, known gaps |
+| [pablo.md](pablo.md) | Pablo: `While` loops and their carries, how to write a loop that is correct across blocks, and possible extensions |
 | [abnf-grammars.md](abnf-grammars.md) | The ABNF grammars of RFCs as named regular expressions: the data, the translation, `abnf_re` |
 | [normalization.md](normalization.md) | NFD, NFKD and NFC, and normalization within a mask |
 | [xlit.md](xlit.md) | How xlit turns a CLDR transform into a pipeline |

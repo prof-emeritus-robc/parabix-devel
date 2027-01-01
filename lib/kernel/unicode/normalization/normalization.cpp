@@ -392,7 +392,8 @@ void ComputeWorkPlacement(PipelineBuilder & P,
                           std::vector<re::CC *> deletionBixNumCCs,
                           StreamSet * U8_Basis, StreamSet * WorkSelectionMask,
                           StreamSet * WorkPlacementMask,
-                          pablo::BitMovementMode m, StreamSet * Mask) {
+                          pablo::BitMovementMode m, StreamSet * Mask,
+                          StreamSet * PaddedWorkMask, StreamSet * PaddedOutputMask) {
     //  (With a mask, only the characters within it change.)
     auto classes = [&](std::vector<re::CC *> ccs, StreamSet * out) {
         if (Mask) {
@@ -425,9 +426,22 @@ void ComputeWorkPlacement(PipelineBuilder & P,
     SHOW_STREAM(U8_PostSpreadFilterMask);
 
     StreamSet * const WorkExpansionMask = P.CreateStreamSet(1, 1);
-    ExpandFilter(P, U8_SpreadMask, WorkSelectionMask, WorkExpansionMask);
-
-    FilterByMask(P, U8_PostSpreadFilterMask, WorkExpansionMask, WorkPlacementMask);
+    if (PaddedWorkMask == nullptr) {
+        ExpandFilter(P, U8_SpreadMask, WorkSelectionMask, WorkExpansionMask);
+        FilterByMask(P, U8_PostSpreadFilterMask, WorkExpansionMask, WorkPlacementMask);
+        SHOW_STREAM(WorkPlacementMask);
+        return;
+    }
+    //  All insertions and deletions are within the work, so the padded work is placed by
+    //  the same masks.  Of its positions in the output, those of the work are marked.
+    StreamSet * const PaddedExpansionMask = P.CreateStreamSet(1, 1);
+    MergeByMask(P, U8_SpreadMask, {MaskedItem{WorkSelectionMask, WorkExpansionMask, Unmarked::Fill(1)},
+                                   MaskedItem{PaddedWorkMask, PaddedExpansionMask, Unmarked::Fill(1)}});
+    StreamSet * const PaddedPlacementMask = P.CreateStreamSet(1, 1);
+    FilterByMask(P, U8_PostSpreadFilterMask, std::vector<StreamSet *>{WorkExpansionMask, PaddedExpansionMask},
+                 std::vector<StreamSet *>{WorkPlacementMask, PaddedPlacementMask});
     SHOW_STREAM(WorkPlacementMask);
+    FilterByMask(P, PaddedPlacementMask, WorkPlacementMask, PaddedOutputMask);
+    SHOW_STREAM(PaddedOutputMask);
 }
 

@@ -815,9 +815,10 @@ void NFD_PipelineBuilder::NFD_FilterStage(StreamSet * BasisBits, StreamSet * Wor
 }
 
 void NFD_PipelineBuilder::ComputeWorkPlacementMask(StreamSet * BasisBits, StreamSet * WorkSelectionMask, StreamSet * FinalWorkPlacementMask,
-                                                   StreamSet * Mask) {
+                                                   StreamSet * Mask, StreamSet * PaddedWorkMask, StreamSet * PaddedOutputMask) {
     mPB.SetStageLabel("placement");
-    ComputeWorkPlacement(mPB, NFD_Data.UTF8_Insertion_BixNumCCs(mHangul), NFD_Data.UTF8_Deletion_BixNumCCs(), BasisBits, WorkSelectionMask, FinalWorkPlacementMask, mBitMovement, Mask);
+    ComputeWorkPlacement(mPB, NFD_Data.UTF8_Insertion_BixNumCCs(mHangul), NFD_Data.UTF8_Deletion_BixNumCCs(), BasisBits, WorkSelectionMask, FinalWorkPlacementMask, mBitMovement, Mask,
+                         PaddedWorkMask, PaddedOutputMask);
     SHOW_STREAM(FinalWorkPlacementMask);
 }
 
@@ -1060,11 +1061,11 @@ FocusedTransform NFD_FocusedTransform(NFD_PipelineBuilder & builder, const Focus
             builder.NFD_U8_Pipeline(basis, transformedBasis);
         });
     //  (Flushing: the ballast is of unchanged starters, so the transform leaves it as it
-    //  is, and the placement of the work within the focused stream marks the output.)
-    NFD.setMaskedTransform(
-        [&builder](PipelineBuilder &, StreamSet * basis, StreamSet * mask, StreamSet * transformedBasis, StreamSet * outputMask) {
-            builder.NFD_U8_Pipeline(basis, transformedBasis);
-            builder.ComputeWorkPlacementMask(basis, mask, outputMask);
+    //  is, and the placement over the source also places the work within its output.)
+    NFD.setPaddedPlacement(
+        [&builder](PipelineBuilder &, StreamSet * basis, StreamSet * workMask, StreamSet * paddedWork,
+                   StreamSet * placementMask, StreamSet * outputMask) {
+            builder.ComputeWorkPlacementMask(basis, workMask, placementMask, nullptr, paddedWork, outputMask);
         });
     return NFD;
 }

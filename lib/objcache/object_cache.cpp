@@ -75,8 +75,8 @@ static void emitTrace(const std::string & text) {
 // Each cached kernel is keyed by its cache name, which ends with the kernel's
 // source tag (Kernel::getSourceTag): changing the source of a module that can
 // shape a kernel's code (or the build configuration) invalidates that kernel's
-// entry, and no other.  An --object-cache-salt adds a further component,
-// giving experiments their own entries.
+// entry, and no other.  Before it are the host processor (see cachePrefix), and
+// any --object-cache-salt, which gives experiments their own entries.
 //  The name of the files of a module (before the extension): the cache prefix
 //  and the module identifier, the kernel name; a name too long for a file
 //  (with the extension and the suffix of a temporary file, within 255 bytes)
@@ -91,9 +91,39 @@ static std::string cacheFileStem(const std::string & prefix, const std::string &
     return prefix + moduleId.substr(0, keep) + "~" + hash;
 }
 
+/** ------------------------------------------------------------------------------------------------------------- *
+ * @brief hostTarget
+ *
+ * The processor, and its features, that the JIT compiles for.  (Those of --cpu-features are in cachePrefix.)
+ ** ------------------------------------------------------------------------------------------------------------- */
+static const std::string & hostTarget() {
+    static const std::string target = [] {
+        std::string t = sys::getHostCPUName().str();
+        #if LLVM_VERSION_INTEGER < LLVM_VERSION_CODE(19, 0, 0)
+        StringMap<bool> features;
+        sys::getHostCPUFeatures(features);
+        #else
+        const StringMap<bool> features = sys::getHostCPUFeatures();
+        #endif
+        std::vector<std::string> names;
+        for (const auto & f : features) {
+            if (f.second) names.push_back(f.first().str());
+        }
+        std::sort(names.begin(), names.end());
+        for (const auto & name : names) {
+            t += "," + name;
+        }
+        return t;
+    }();
+    return target;
+}
+
 static const std::string & cachePrefix() {
     static const std::string prefix = [] {
-        std::string p = "parabix-";
+        // The host: a .kernel file names its object, which is used as it is, so that an
+        // entry made on another processor (a home directory on several machines, a virtual
+        // machine moved) could have instructions that this one lacks.
+        std::string p = "parabix-host-" + toHex(SHA1::hash(arrayRefFromStringRef(hostTarget())), true).substr(0, 16) + "_";
         if (!codegen::ObjectCacheSalt.empty()) {
             p += "salt-" + codegen::ObjectCacheSalt + "_";
         }
@@ -605,33 +635,6 @@ static std::string computeIRHash(const Module & M) {
     hash.update(normal);
     const auto digest = hash.final();
     return toHex(ArrayRef<uint8_t>(digest.data(), digest.size()), /*LowerCase=*/true);
-}
-
-/** ------------------------------------------------------------------------------------------------------------- *
- * @brief hostTarget
- *
- * The processor, and its features, that the JIT compiles for.  (Those of --cpu-features are in cachePrefix.)
- ** ------------------------------------------------------------------------------------------------------------- */
-static const std::string & hostTarget() {
-    static const std::string target = [] {
-        std::string t = sys::getHostCPUName().str();
-        #if LLVM_VERSION_INTEGER < LLVM_VERSION_CODE(19, 0, 0)
-        StringMap<bool> features;
-        sys::getHostCPUFeatures(features);
-        #else
-        const StringMap<bool> features = sys::getHostCPUFeatures();
-        #endif
-        std::vector<std::string> names;
-        for (const auto & f : features) {
-            if (f.second) names.push_back(f.first().str());
-        }
-        std::sort(names.begin(), names.end());
-        for (const auto & name : names) {
-            t += "," + name;
-        }
-        return t;
-    }();
-    return target;
 }
 
 /** ------------------------------------------------------------------------------------------------------------- *

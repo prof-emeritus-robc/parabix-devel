@@ -170,6 +170,15 @@ void SyntaxPrinter::print(const RE * re, const Context context) {
         }
         print(g->getRE(), Context::Alternative);
         mOut << ')';
+    } else if (const Capture * c = dyn_cast<Capture>(re)) {
+        mOut << '(';
+        print(c->getCapturedRE(), Context::Alternative);
+        mOut << ')';
+    } else if (const Assertion * a = dyn_cast<Assertion>(re)) {
+        mOut << (a->getKind() == Assertion::Kind::LookBehind ? "(?<" : "(?")
+             << (a->getSense() == Assertion::Sense::Positive ? '=' : '!');
+        print(a->getAsserted(), Context::Alternative);
+        mOut << ')';
     } else {
         report_fatal_error("printRegexSyntax: an RE of this kind cannot be printed");
     }

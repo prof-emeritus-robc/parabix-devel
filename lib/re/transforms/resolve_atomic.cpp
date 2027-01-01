@@ -74,9 +74,10 @@ protected:
     RE * transformGroup(Group * g) override;
     RE * transformAlt(Alt * alt) override;
     RE * transformRep(Rep * rep) override;
-private:
+public:
     //  e, matching only the first way in which it can be followed by K.
     RE * first(RE * e, RE * K);
+private:
     RE * firstOfAlt(Alt * alt, RE * K);
     RE * firstOfRep(Rep * rep, RE * K);
     //  The most repetitions of R, up to m, before K; R has a single end.
@@ -367,7 +368,7 @@ static RE * reachable(RE * e, RE * K) {
 }
 
 static void reportNested() {
-    report_fatal_error("an atomic group with nested copies is not supported: a repetition with choices, "
+    report_fatal_error("an atomic group (or possessive repetition) with nested copies is not supported: a repetition with choices, "
                        "or an atomic group with choices, within a part of the group that has to be copied");
 }
 
@@ -376,7 +377,7 @@ void AtomicGroupResolver::addCopies(const int64_t copies) {
     if (mExpanding) reportNested();
     mCopies += copies;
     if ((MaxAtomicGroupCopies != 0) && (mCopies > static_cast<int64_t>(MaxAtomicGroupCopies))) {
-        report_fatal_error(Twine("the repetitions with choices in the atomic groups have to be expanded to ") + Twine(mCopies) +
+        report_fatal_error(Twine("the repetitions with choices in the atomic groups (or possessive repetitions) have to be expanded to ") + Twine(mCopies) +
                            " copies, more than --max-atomic-group-copies=" + Twine(MaxAtomicGroupCopies));
     }
 }
@@ -415,7 +416,7 @@ void AtomicGroupResolver::checkRepeated(const Rep * rep, RE * body) {
 void AtomicGroupResolver::addSize(const int64_t n) {
     mSize += n;
     if ((MaxAtomicGroupSize != 0) && (mSize > static_cast<int64_t>(MaxAtomicGroupSize))) {
-        report_fatal_error(Twine("the choices within the atomic groups need lookaheads and copies larger than "
+        report_fatal_error(Twine("the choices within the atomic groups (or possessive repetitions) need lookaheads and copies larger than "
                                  "--max-atomic-group-size=") + Twine(MaxAtomicGroupSize));
     }
 }
@@ -684,6 +685,10 @@ void AtomicGroupResolver::showProcessing() {
 
 RE * resolveAtomicGroups(RE * re) {
     return AtomicGroupResolver().transformRE(re);
+}
+
+RE * firstWayBefore(RE * e, RE * K) {
+    return AtomicGroupResolver().first(e, K);
 }
 
 }

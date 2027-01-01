@@ -200,6 +200,10 @@ In the order of the fixes.  `⏎` is a line feed and `x{9}` nine copies of x.
 | — | | `dynamic_multithreading` Pipeline: no more threads than `--thread-num=1` | the same with `` -thread-num=1 ``; text: `` (ab⏎){200} `` |
 | — | | `dynamic_multithreading` Pipeline: an error for dynamic multithreading with phase boundaries | `` nfd --dynamic-multithreading -focus-layers=filter t ``; text: `` é `` |
 | xlit_kept_captures_test.py | older; cases added since | `long_region` xlit: a region of more than 64 positions moved after a capture | `` xlit -segment-size=512 --rules-file=r t ``; rules: `` '#' ([a-c]+) ([0-9]+) ';' > $2 $1 ;⏎'%' ([a-c]+) ([x-z]+) ([0-9]+) ';' > $3 '=' $1 $2 ;⏎ ``; text: matches next to one another, with regions of 64, 65, 66, 202 and 3001 characters, and of 2 |
+| possessive_strings_test.py | older; cases added since | `possessive_required` Possessive repetitions: each required item but the last is the longest that leaves a match for the next | `` icgrep '^(?:a+b?){2,3}+b' t ``; text: `` aab⏎ab⏎aabb⏎aabab⏎aababb⏎abaabab⏎ `` |
+| possessive_strings_test.py | older; cases added since | `possessive_required` The same, of items that may be empty | `` icgrep '^(?:a*+b?){2}+a' t ``; text: `` aaba⏎ababa⏎aabab⏎ `` |
+| possessive_strings_test.py | older; cases added since | `possessive_required` The longest match of an item of which one part varies in length | `` icgrep '^(?:a+[ab]){1,2}+b' t ``; text: `` aab⏎aabb⏎abaab⏎abaabb⏎ `` |
+| possessive_strings_test.py | older; cases added since | `possessive_required` An error where the longest match is not found | `` icgrep '^(?:a+b|a+[bc]+)?+b' t ``; text: `` ab⏎ `` |
 | csv_tools_test.py | 2026-12-10 `63543e13a` | `grepcsv_unicode` grepcsv: matches found at characters taken to their bytes | `` grepcsv '--regex=(?=.*y)y' t ``; text: `` c⏎é⏎y⏎ `` |
 
 ## Other tests

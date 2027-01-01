@@ -7,6 +7,7 @@
 #include <kernel/streamutils/position_map.h>
 #include <kernel/core/streamset.h>
 #include <map>
+#include <memory>
 #include <set>
 #include <string>
 #include <vector>
@@ -23,7 +24,7 @@ struct EndsPlan;
 struct LookaheadPlan;
 struct CodeUnitChainStep;
 struct SpanPlan;
-namespace cc { class Alphabet; class MultiplexedAlphabet; }
+namespace cc { class Alphabet; class MultiplexedAlphabet; class ClusterAlphabet; }
 namespace kernel { class PipelineBuilder; class StashBuffer; struct ReversalResults; }
 class BaseDriver;
 
@@ -153,6 +154,15 @@ struct RE_ModeOptions {
     // with more repetitions and lookaheads.  Full Unicode indexing is then used
     // where a repetition, expanded on UTF-8 code units, is counted in log2 steps there.
     bool atomicGroups = false;
+    // Whether the client takes the results of an RE in grapheme mode, (?g), at the positions of
+    // grapheme clusters (see PreparedRE::clusters), for the MatchEnds goal and a source of UTF-8
+    // with match regions.  Full Unicode indexing is then used, of clusters in place of
+    // characters, where re::GraphemeIndexing says so and the RE allows it.
+    bool clusterIndexing = false;
+    // Whether the RE is a part of one over grapheme clusters as prepared: its modes and properties
+    // are resolved (a boundary property left in it is one of the characters, and has no form
+    // in classes of clusters).
+    bool ofClusters = false;
 };
 
 struct RE_Mode {
@@ -174,6 +184,12 @@ struct PreparedRE {
     re::RE * re = nullptr;
     RE_Mode mode{nullptr, nullptr};
     RE_ModeOptions options;
+    // If set, re is an RE over grapheme clusters, whose CCs are of this alphabet (see
+    // re::resolveModesToClusters), and the mode is full Unicode indexing with one position for each
+    // cluster (lengths are numbers of clusters).
+    const cc::ClusterAlphabet * clusters = nullptr;
+    // With RE_ModeOptions::clusterIndexing, why an RE in grapheme mode is not (else empty).
+    std::string notClusters = {};
     // The range of match lengths, in the mode's length alphabet.
     std::pair<int, int> lengthRange() const;
     // Must every match end at the end anchor $?
@@ -271,7 +287,9 @@ struct RE_Plan {
     // starts or spans of the matches, the repetitions as compiled within them.
     std::vector<RE_Decision> decisions;
     bool feasible() const {return failures.empty();}
-    // "byte", "UTF-8 indexed" or "Unicode indexed".
+    // Whether the positions are those of grapheme clusters (see PreparedRE::clusters).
+    bool clusters = false;
+    // "byte", "UTF-8 indexed", "Unicode indexed" or "grapheme cluster indexed".
     std::string modeName() const;
 };
 
@@ -919,12 +937,17 @@ public:
     void setModeOptions(const RE_ModeOptions & opts) {mModeOptions = opts;}
     void setLineBreakStream(kernel::StreamSet * lb) {mLineBreakHint = lb;}
     void setU8IndexHint(kernel::StreamSet * idx) {mU8IndexHint = idx;}
+    // No plan of this pipeline with -ShowPlan (as for the rule of the grapheme clusters, which is the
+    // same for every RE).
+    void hidePlan() {mPlanHidden = true;}
 
     bool usesUnicodeIndexing() const {return mUsesUnicodeIndexing;}
     // Whether the code units are the codes of a multiplexed alphabet (see
     // ensurePrepared), and if not, why (empty before the pipeline is built).
     bool usesMultiplexing() const {return mMultiplexed;}
     const std::string & multiplexingFailure() const {return mMultiplexingFailure;}
+    // The last code units of the positions: of characters, or of grapheme clusters
+    // (RE_ModeOptions::clusterIndexing: not then an index for setU8IndexHint).
     kernel::StreamSet * getU8Index() const {return mU8Index;}
     kernel::StreamSet * getMatchStarts() const {return mFinalMatchStarts;}
     kernel::StreamSet * getMatchFollows() const {return mFinalMatchFollows;}
@@ -1029,6 +1052,25 @@ public:
 protected:
     // Internal methods.
     void addExternal(std::string extName, ExternalStream s);
+
+    // The codes of the grapheme clusters of a source of UTF-8 (the basis), one position for each
+    // (see PreparedRE::clusters), from the characters: their index, and the match regions.
+    void prepareClusters(re::RE * re, kernel::StreamSet * basis);
+    // What the boundary properties of the characters are computed from, where the positions are
+    // those of clusters: the basis of UTF-8, the index of the characters in it, and, at the
+    // characters, the match regions and the first characters of the clusters.
+    struct ClusterCharacters {
+        kernel::StreamSet * basis;
+        kernel::StreamSet * index;
+        kernel::StreamSet * matchStarts;
+        kernel::StreamSet * matchFollows;
+        kernel::StreamSet * clusterStarts;
+        kernel::StreamSet * codepoints;     // (made when needed)
+    };
+    std::shared_ptr<ClusterCharacters> mCharacters;
+    // The positions that a boundary property holds before (a cluster position: before its
+    // first character).
+    kernel::StreamSet * boundaryMarks(re::PropertyExpression * pe);
 
     // The mode-specific steps for a prepared RE (expandPermutes, the RE passes
     // for the mode's length alphabet, externals, toUTF8, LookAheadNamer...).
@@ -1147,6 +1189,8 @@ protected:
     // tests: where the lookahead is tested, if known (see reversedStarts).
     kernel::StreamSet * reversalMask(re::Name * lookahead, kernel::StreamSet * barriers, bool before, bool & regions,
                                      const RegionTests * tests = nullptr);
+    // The options for the parts of an RE compiled by pipelines of their own, with full Unicode indexing.
+    RE_ModeOptions partOptions() const;
     // The ends of the matches of an RE in the text, with full Unicode indexing,
     // by a pipeline of its own.
     kernel::StreamSet * textEnds(const PreparedRE & prepared);
@@ -1404,6 +1448,10 @@ private:
     bool mNeedsCodepoints = false;
     bool mMultiplexed = false;
     std::string mMultiplexingFailure;
+    bool mPlanHidden = false;
+    // (See PreparedRE::clusters and notClusters.)
+    const cc::ClusterAlphabet * mClusters = nullptr;
+    std::string mNotClusters;
 };
 
 //

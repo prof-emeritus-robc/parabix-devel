@@ -272,6 +272,28 @@ atomic group.
 | **Byte mode** (fixed UTF-8) | UTF-8 / UTF-8 | code units | every CC has one UTF-8 length (`validateFixedUTF8`), no references, and none of the exclusions below; with few CCs the CCs are compiled on the bytes, without S2P (`byteCClimit`) |
 | **UTF-8 indexed** | Unicode / UTF-8 | code units, characters stepped by `UTF8_index` (`IndexedAdvance`) | not byte mode, no references, for MatchStarts and SearchReplace a forward strategy for the starts of every alternative there (`utf8IndexedStartsFailures`, below), each lookahead of more than one character whose body has several UTF-8 lengths, or with a boundary, matched by a Unicode-indexed pipeline of its own (`LAuni_`, below), exact spans where spans are computed, no `unicodeBasisOverride` (`-UnicodeBasisMode`), no `-Unicode-lines` (`forceUnicodeIndexing`) |
 | **Unicode indexed** | Unicode / Unicode | characters (a basis per character, compressed by `FilterByMask`; results spread back to the bytes) | otherwise: the fallback |
+| **Grapheme cluster indexed** | Unicode / Unicode, over a cluster alphabet | grapheme clusters | `--grapheme-indexing=cluster`, for an RE in grapheme mode throughout, where the client takes it (below) |
+
+**Grapheme cluster indexing** (`RE_PipelineBuilder::prepareClusters`) matches the form of an RE
+over a cluster alphabet (§9) as if each cluster were a character: lengths, repetitions and lookaheads
+count clusters, and no `\b{g}` is left. Hence `(?g).{12}x` and `(?g)^.{1,20}$` are matched, which the RE
+rewritten with boundaries exceeds the limits for. The text is filtered twice:
+
+1. to characters, by `UTF8_index`, as the codes of one partition for the rule of
+   `\b{g}`, the classes of the RE and the characters of its strings;
+2. to clusters, by `GraphemeClusterIndex`, as the codes of the RE's classes
+   (`ClusterCodesKernel`): the code of the character for a cluster of one, else that of the surrogate
+   of its set of strings. These are always multiplexed (§7), whatever `--re-multiplex` and
+   `--multiplexed-stream-limit` say.
+
+Other boundaries (`\b`, `\b{w}`, `\b{script}`) are those of the characters, from the 21-bit basis,
+filtered by the first characters of the clusters (`boundaryMarks`). `getU8Index` gives the last code
+units of the clusters. A zero-width match can't lie within a cluster, as it can with the
+rewritten RE: `(?g)\b` holds between U+002E and U+0301 only there.
+
+It is off by default. A client asks for it with `RE_ModeOptions::clusterIndexing`; now icgrep does, where
+only the matching lines are needed (not for `-o`, colours or `--replace`, which need the
+starts of matches). `-ShowPlan` says why an RE is not matched so.
 
 Byte mode is also ruled out:
 
@@ -1158,7 +1180,7 @@ icgrep matches the alternation of the members, xlit the longest, possessively.
   multiplexed alphabets and kernels of different mappings are never taken for each
   other. `cc::isCharacterAlphabet` is for the analyses that take CCs as classes of
   characters, whether code points or clusters. `-ShowREs` prints the form, or why there is none
-  (an item outside the mode, a back reference, `\B{g}`). The engine does not match it yet.
+  (an item outside the mode, a back reference, `\B{g}`). It is matched with grapheme cluster indexing (§2).
 
 ## 10. Known gaps
 
@@ -1193,6 +1215,8 @@ icgrep matches the alternation of the members, xlit the longest, possessively.
 
 ## 11. Open work
 
+- **Grapheme cluster indexing** (§2): the starts and spans of matches (`-o`, colours, search and
+  replace, grepcsv), and choosing it by itself where it is faster.
 - **Filtered repetitions:** lookaheads left unsupported by
   `LookAheadNamer` where reversal is off (xlit) are not yet tried as filtered
   repetitions, as the namers run before the plan.
@@ -1245,6 +1269,7 @@ reversal, anchors, lookbehinds matched forward, no regions),
 (each pattern over 21 bits and codes, compared at every position),
 `grapheme_index_test` (`GraphemeClusterIndex`, for texts of known clusters),
 `cluster_lowering_test` (the forms over cluster alphabets),
+`grapheme_modes_test` (icgrep with grapheme cluster indexing, against Python's `re` on the codes of known clusters),
 `multiplex_auto_test`, the `_multiplexed` variants of the starts, spans and
 lookahead tests, `utf8_errors_test`, `xlit_engine_test`, and greptest
 (`QA/greptest.xml`, with `knownbug=` for open cases). Pattern semantics are checked

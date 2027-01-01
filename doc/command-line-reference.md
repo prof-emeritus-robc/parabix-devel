@@ -1680,6 +1680,9 @@ These options choose among strategies for compiling regular expressions (doc/re-
   --filtered-rep-threshold=<uint>      - The bound from which a repetition with a characteristic
                                          subexpression is bounded in the positions of its matches
                                          (0: never)
+  --grapheme-indexing=<value>          - How regular expressions in grapheme mode, (?g), are matched
+    =off                               -   over characters, with the boundaries of the grapheme clusters (default)
+    =cluster                           -   over grapheme clusters, where the regular expression allows it (icgrep, for matching lines)
   --grep-phase-boundaries              - A pipeline phase boundary before the matched lines are
                                          selected (with context or colors)
   --GrepUseLayers                      - Alias for --grep-phase-boundaries

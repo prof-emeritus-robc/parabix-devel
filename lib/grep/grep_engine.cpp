@@ -317,6 +317,9 @@ void GrepEngine::initRE(re::RE * re) {
     // RE: the shortest matches ending at each end are colored.)
     opts.partialSpans = mColoring;
     opts.spansComputed = mColoring || (mOnlyMatching && !mOnlyMatchingSilent);
+    // (The lines with a match, from marks at the last characters of grapheme clusters.  With spans, the
+    // engine says why it does not match over clusters.)
+    opts.clusterIndexing = needsOnlyMatchedLines() || opts.spansComputed;
     if (mReplacement) {
         // The engine replaces the matches; the lines are printed uncolored.
         mColoring = false;

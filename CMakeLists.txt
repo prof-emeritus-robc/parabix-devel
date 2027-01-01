@@ -816,6 +816,11 @@ add_test(
   COMMAND python3 atomic_groups_test.py ${BIN_DIR}/icgrep)
 
 add_test(
+  NAME grapheme_modes_test
+  WORKING_DIRECTORY ${QA_DIR}
+  COMMAND python3 grapheme_modes_test.py ${BIN_DIR})
+
+add_test(
   NAME possessive_strings_test
   WORKING_DIRECTORY ${QA_DIR}
   COMMAND python3 possessive_strings_test.py ${BIN_DIR}/icgrep)

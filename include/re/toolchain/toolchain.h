@@ -122,6 +122,13 @@ extern MultiplexMode Multiplexing;
 // --multiplexed-stream-limit (default 8).
 extern unsigned MultiplexedStreamLimit;
 
+// How REs in grapheme mode, (?g), are matched: --grapheme-indexing.  Off (the
+// default): over characters, the RE rewritten with grapheme cluster boundaries
+// (re::resolveGraphemeMode); Cluster: over grapheme clusters, each at one position,
+// where the client and the RE allow it (see RE_ModeOptions::clusterIndexing).
+enum class GraphemeIndexingMode {Off, Cluster};
+extern GraphemeIndexingMode GraphemeIndexing;
+
 // How the search and replace of the regular expression engine assembles the
 // references of a replacement (see RE_PipelineBuilder::replaceMatches,
 // doc/re-modes.md §6): --capture-replace.  Auto (the default): in place, by

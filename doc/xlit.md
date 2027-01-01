@@ -79,8 +79,7 @@ xlit --lines <transform> [input]          # each line a text of its own (as the 
   well-formed UTF-8.  `--report-input-errors` reports the count of subparts and
   the offset of the first on the standard error; `xlit --check-input [<file>]`
   reports them without a transform (exit status 0, or 4).  The other exit
-  statuses: 1 usage, input or output, 2 not implemented, 3 a mask not of
-  characters (`--check-utf8-masks`).  How each path repairs: §9.
+  statuses: 1 usage, input or output, 2 not implemented.  How each path repairs: §9.
 
 ## 2. From rules to a plan
 
@@ -311,7 +310,6 @@ cached. Properties of the masks:
   other separators, for testing that region scope relies only on the mask.
 - **UTF-8 convention:** every byte of a character has the character's bit, and
   regions start at a first byte (`utf8Mask`, from a class in LookAhead mode).
-  `--check-utf8-masks` (hidden) checks it after each filter and step.
 
 Components honour both scopes: the class and property kernels (a `StreamMask`,
 `+MaskZ`/`+MaskP` in their names, and an If skipping blocks without mask bits);

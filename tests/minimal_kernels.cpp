@@ -8,18 +8,28 @@
 
 #include <testing/testing.h>
 #include <kernel/bitwise/bixlogic.h>
+#include <kernel/core/streamsetptr.h>
 #include <kernel/io/source_kernel.h>
 #include <kernel/pipeline/program_builder.h>
 #include <kernel/streamutils/filterbymask.h>
 #include <kernel/streamutils/spreadbymask.h>
 #include <kernel/streamutils/stream_shift.h>
 #include <pablo/pablo.h>
+#include <pablo/parse/error.h>
+#include <pablo/parse/pablo_source_kernel.h>
+#include <pablo/parse/rd_parser.h>
+#include <pablo/parse/simple_lexer.h>
+#include <pablo/parse/source_file.h>
+#include <pablo/parse/token.h>
 #include <cerrno>
 #include <cstdlib>
+#include <fstream>
 #include <iostream>
 #include <string>
 #include <sys/mman.h>
+#include <toolchain/toolchain.h>
 #include <unistd.h>
+#include <vector>
 
 using namespace kernel;
 using namespace testing;
@@ -184,6 +194,110 @@ TEST_CASE(fix_4000eaf6_look_behind, long_i) {
     AssertEQ(P, Result, ExpectedXor);
 }
 
+//  call_constant: a constant that no kernel uses, given to a call of a pipeline,
+//  was not in the relationship graph: another value was passed, or the pipeline
+//  compiler crashed.
+static std::vector<uint64_t> called;
+extern "C" void minimal_record_call(const uint64_t a, const uint64_t b, const uint64_t c) {
+    called.insert(called.end(), {a, b, c});
+}
+
+int32_t invoke_fix_call_constant() {
+    CPUDriver driver("minimal_kernels");
+    auto P = CreatePipeline(driver, Input<uint64_t>("x"));
+    Scalar * const x = P.getInputScalar("x");
+    Scalar * const seven = P.CreateConstant(P.getSize(7));
+    Scalar * const nine = P.CreateConstant(P.getSize(9));
+    P.CreateCall("minimal_record_call", minimal_record_call, {seven, x, nine});
+    P.CreateCall("minimal_record_call", minimal_record_call, {x, seven, x});
+    called.clear();
+    P.compile()(5);
+    return (called == std::vector<uint64_t>{7, 5, 9, 5, 7, 5}) ? 0 : 1;
+}
+
+//  parser_threads: the kernels of one Pablo parser are parsed by several compile
+//  threads, which shared its lexer and table of sources without a lock.  (A
+//  source that takes some milliseconds to lex, so that the threads meet.)
+int32_t invoke_fix_parser_threads() {
+    const size_t kernels = 8;
+    char path[] = "/tmp/parabix_minimal_XXXXXX";
+    const int fd = mkstemp(path);
+    if (fd == -1) {
+        std::cerr << "cannot create " << path << "\n";
+        return 1;
+    }
+    close(fd);
+    {
+        std::ofstream source(path);
+        for (size_t k = 0; k < kernels; k++) {
+            source << "kernel MinimalParsed" << k << " :: [<i1>[1] source] -> [<i1>[1] result] {\n";
+            for (size_t i = 0; i < 500; i++) source << "    t" << i << " = source[0] & ~<0>\n";
+            source << "    result[0] = ~source[0]\n}\n";
+        }
+    }
+    const auto threads = codegen::CompileThreads;
+    const auto cache = codegen::EnableObjectCache;
+    codegen::CompileThreads = kernels;
+    codegen::EnableObjectCache = false;     // (a cached kernel is not parsed)
+    int32_t result = 0;
+    {
+        CPUDriver driver("minimal_kernels");
+        auto errors = std::make_shared<parse::ErrorManager>();
+        auto parser = parse::RecursiveParser::Create(parse::SimpleLexer::Create(errors), errors);
+        auto source = parse::SourceFile::Absolute(path);
+        auto P = CreatePipeline(driver, Input<streamset_t>("in", 1, 1), Input<uint32_t &>("differ"));
+        StreamSet * const in = P.getInputStreamSet("in");
+        StreamSet * moved = in;
+        for (size_t k = 0; k < kernels; k++) {
+            StreamSet * const next = P.CreateStreamSet(1);
+            P.CreateKernelCall<PabloSourceKernel>(parser, source, "MinimalParsed" + std::to_string(k),
+                Bindings{Binding{"source", moved}}, Bindings{Binding{"result", next}});
+            moved = next;
+        }
+        P.CreateKernelCall<StreamEquivalenceKernel>(StreamEquivalenceKernel::Mode::EQ, moved, in, P.getInputScalar("differ"));
+        auto fn = P.compile();
+        alignas(64) uint64_t bits[8] = {0xD1B54A32D192ED03, 1};
+        uint32_t differ = 0;
+        fn(StreamSetPtr{bits, 65}, differ);
+        result = differ ? 1 : 0;
+    }
+    codegen::CompileThreads = threads;
+    codegen::EnableObjectCache = cache;
+    unlink(path);
+    return result;
+}
+
+//  lexer_end: a name at the end of a Pablo source with no line feed after it
+//  went on with the byte past the end.  (A source of whole pages is mapped;
+//  the x's are mapped after the space that it is likely to be given.)
+int32_t invoke_fix_lexer_end() {
+    char path[] = "/tmp/parabix_minimal_XXXXXX";
+    const int fd = mkstemp(path);
+    if (fd == -1) {
+        std::cerr << "cannot create " << path << "\n";
+        return 1;
+    }
+    const size_t page = sysconf(_SC_PAGESIZE);
+    const size_t size = 16 * page;
+    const std::string text = std::string(size - 4, '\n') + "name";
+    const bool written = write(fd, text.data(), size) == static_cast<ssize_t>(size);
+    close(fd);
+    char * const space = static_cast<char *>(mmap(nullptr, size + page, PROT_READ | PROT_WRITE, MAP_PRIVATE | MAP_ANONYMOUS, -1, 0));
+    if (!written || space == MAP_FAILED) {
+        std::cerr << "cannot write " << path << " or map memory\n";
+        unlink(path);
+        return 1;
+    }
+    space[size] = 'x';
+    munmap(space, size);
+    auto errors = std::make_shared<parse::ErrorManager>();
+    auto source = parse::SourceFile::Absolute(path);
+    unlink(path);
+    const auto tokens = parse::SimpleLexer(errors).tokenize(source);
+    munmap(space + size, page);
+    return (tokens && tokens->size() == 2 && tokens->front()->getText() == "name") ? 0 : 1;
+}
+
 RUN_TESTS(
     CASE(fix_b1ad3a783_full_pack),
     CASE(fix_143592928_inout_thread_local),
@@ -193,4 +307,7 @@ RUN_TESTS(
     CASE(fix_2d0be577_mapping_released),
     CASE(fix_33551422_zero_minus),
     CASE(fix_4000eaf6_look_behind),
+    CASE(fix_call_constant),
+    CASE(fix_parser_threads),
+    CASE(fix_lexer_end),
 )

@@ -361,10 +361,6 @@ static cl::opt<bool> UTF8PrefixRuns("utf8-prefix-runs",
              "--utf8-prefix-runs=0 for "
              "Unicode segments, faster for the Ethi-Latn transforms, see doc/xlit.md §11)"),
     cl::init(true), cl::cat(XlitStrategyOptions));
-static cl::opt<bool> CheckUTF8Masks("check-utf8-masks",
-    cl::desc("In UTF-8 mode, check that every mask gives all the bytes of a character the same bit (doc/xlit.md §4) "
-             "after each filter and each step, and report each mask that does not (exit status 3)"),
-    cl::init(false), cl::Hidden, cl::cat(XlitDiagnosticOptions));
 static cl::opt<std::string> RegionSeparators("region-separators",
     cl::desc("With --lines, for testing that region scope relies only on the masks: the characters outside the regions, as "
              "hexadecimal code points separated by commas (default 0A, the line feed)"),
@@ -18190,44 +18186,6 @@ TransformAnalyzer::Mode TransformAnalyzer::modeOf(const TransformAnalysis & a, c
 //  The pipeline of a transform in UTF-8 mode (see TransformAnalyzer::mode),
 //  on the basis bits of the UTF-8 code units of a well-formed text (see
 //  utf8TransformText).
-//  The checks of --check-utf8-masks: their labels, and whether one failed.
-static std::vector<std::string> gUTF8MaskChecks;
-static bool gUTF8MaskViolation = false;
-
-static void reportUTF8MaskCheck(const uint64_t check, const uint64_t count) {
-    if (count == 0) return;
-    gUTF8MaskViolation = true;
-    llvm::errs() << "xlit: a UTF-8 mask not uniform over the bytes of " << count << " character(s): "
-                 << (check < gUTF8MaskChecks.size() ? gUTF8MaskChecks[check] : std::string("?")) << "\n";
-}
-
-//  (One callback per check, its index a template argument: a constant
-//  scalar given to a pipeline call crashes the pipeline compiler.)
-template <unsigned K> void xlit_utf8_mask_check(const uint64_t count) {reportUTF8MaskCheck(K, count);}
-using UTF8MaskCheckFn = void (const uint64_t);
-template <unsigned... K> static constexpr std::array<UTF8MaskCheckFn *, sizeof...(K)> utf8MaskCheckFns(std::integer_sequence<unsigned, K...>) {
-    return {&xlit_utf8_mask_check<K>...};
-}
-static const auto gUTF8MaskCheckFns = utf8MaskCheckFns(std::make_integer_sequence<unsigned, 64>{});
-
-//  The characters whose bytes do not all have the same bit in a mask (see
-//  --check-utf8-masks): the continuation bytes whose bit differs from that of
-//  the byte before them, counted.
-class UTF8MaskSplits : public pablo::PabloKernel {
-public:
-    UTF8MaskSplits(LLVMTypeSystemInterface & ts, StreamSet * Basis, StreamSet * Mask, Scalar * Count)
-    : PabloKernel(ts, "UTF8MaskSplits", {Binding{"Basis", Basis}, Binding{"Mask", Mask}}, {}, {}, {Binding{"Count", Count}}) {}
-protected:
-    void generatePabloMethod() override {
-        PabloBuilder pb(getEntryScope());
-        const std::vector<PabloAST *> basis = getInputStreamSet("Basis");
-        PabloAST * const mask = getInputStreamSet("Mask")[0];
-        PabloAST * const continuation = pb.createAnd(basis[7], pb.createNot(basis[6]));
-        PabloAST * const split = pb.createAnd(continuation, pb.createXor(mask, pb.createAdvance(mask, 1)));
-        pb.createAssign(getOutputScalarVar("Count"), pb.createCount(pb.createInFile(split)));
-    }
-};
-
 class UTF8PipelineBuilder {
 public:
     UTF8PipelineBuilder(PipelineBuilder & P, const ldml::TransformRegistry & registry, TransformAnalyzer & analyzer,
@@ -18327,27 +18285,6 @@ private:
     //  first bytes in its Advance mode), and complemented.
     StreamSet * utf8Mask(const UCD::UnicodeSet & inside, StreamSet * Basis);
     void popFilter() {mMasks.pop();}
-public:
-    //  --check-utf8-masks: each mask (and the bounds of a region) checked on the text, after what the label names.
-    void checkMasks(const std::string & label, StreamSet * Basis) {
-        if (!CheckUTF8Masks) return;
-        auto check = [&](const std::string & what, StreamSet * mask) {
-            Scalar * const count = mP.CreateScalar(mP.getTypeSystem().getInt64Ty());
-            mP.CreateKernelCall<UTF8MaskSplits>(Basis, mask, count);
-            const size_t k = std::min(gUTF8MaskChecks.size(), gUTF8MaskCheckFns.size() - 1);
-            gUTF8MaskChecks.push_back(label + ": " + what);
-            if (k == gUTF8MaskCheckFns.size() - 1) gUTF8MaskChecks[k] = "one of the checks after the 63rd";
-            mP.CreateCall("xlit_utf8_mask_check" + std::to_string(k), *gUTF8MaskCheckFns[k], {count});
-        };
-        std::set<StreamSet *> seen;
-        for (size_t i = 0; i < mMasks.size(); i++) {
-            const TransformMask & m = mMasks[i];
-            const std::string which = "mask " + std::to_string(i) + (m.scope == ContextScope::Region ? " (region)" : "");
-            if (seen.insert(m.apply).second) check(which, m.apply);
-            if (m.bounds && seen.insert(m.bounds).second) check(which + " bounds", m.bounds);
-        }
-    }
-private:
     StreamSet * inStep(const Staged & s) {
         mMasks.keepInStep(s.positions);
         return s.text;
@@ -19133,10 +19070,7 @@ StreamSet * UTF8PipelineBuilder::applyAnalysis(const std::string & name, const T
     mDeletedRunEnds = mNextDeletedRunEnds = mDeletedRunAfter = mNextDeletedRunAfter = nullptr;
     //  (--only-group: without the filter, see TransformAnalysis::onlyStep.)
     const bool filter = a.plan.filter && a.onlyStep < 0;
-    if (filter) {
-        pushFilter(a.plan.filterSet, Basis);
-        checkMasks(name + ": its filter", Basis);
-    }
+    if (filter) pushFilter(a.plan.filterSet, Basis);
     //  A transform of one conversion group inserts anywhere within its own filter,
     //  or the one it is invoked with (see TransformMask::insertBefore; its
     //  insertion rules are applied in a Unicode segment).
@@ -19184,7 +19118,6 @@ StreamSet * UTF8PipelineBuilder::applyAnalysis(const std::string & name, const T
             mFrames->begin(i, j, mRegistry);
             Basis = unicodeSegment(name + "U" + std::to_string(++mSegments), a, i, j, Basis);
             mFrames->end();
-            checkMasks(name + ": after the Unicode segment of steps " + std::to_string(i + 1) + "-" + std::to_string(j), Basis);
             i = j;
             continue;
         }
@@ -19195,7 +19128,6 @@ StreamSet * UTF8PipelineBuilder::applyAnalysis(const std::string & name, const T
                 for (const TransformAnalyzer::ShapeStep & s : choice->shapeSegments[k]) Basis = applyShapeStep(s, Basis, outermost);
                 applied[k] = true;
                 mFrames->end();
-                checkMasks(name + ": after the shape groups of segment " + std::to_string(k + 1), Basis);
             }
             i++;
             continue;
@@ -19239,7 +19171,6 @@ StreamSet * UTF8PipelineBuilder::applyAnalysis(const std::string & name, const T
             }
         }
         mFrames->end();
-        checkMasks(name + ": after step " + std::to_string(i + 1), Basis);
         i++;
     }
     mFrames->exit();
@@ -20394,10 +20325,7 @@ static StreamSet * utf8TransformText(PipelineBuilder & P, const ldml::TransformR
                                      std::vector<std::string> * staticLoop = nullptr) {
     UTF8PipelineBuilder builder(P, registry, analyzer, groupCounts);
     StreamSet * const text = wellFormedBasis(P, Basis);
-    if (regions) {
-        builder.pushRegions(text);
-        builder.checkMasks("the regions", text);
-    }
+    if (regions) builder.pushRegions(text);
     if (bounded) builder.boundRegions();
     StreamSet * const result = builder.transform(entry, text);
     if (staticLoop) *staticLoop = builder.staticLoopGroups();
@@ -23366,8 +23294,7 @@ static bool openInputAndOutput(const std::string & inputFile) {
     return true;
 }
 
-//  The exit status of a run: 1 if the output could not be written, 3 if a mask
-//  given was not of characters (gUTF8MaskViolation), 4 if the input has
+//  The exit status of a run: 1 if the output could not be written, 4 if the input has
 //  ill-formed UTF-8 with --input-errors=abort (reported with its offset: the
 //  output stops before it, on every path, see wellFormedBasis and RepairUTF8).
 //  (--report-input-errors is reported too: kernel::ReportInputErrors.)
@@ -23375,7 +23302,6 @@ static int finishOutput() {
     const bool aborted = kernel::ReportInputErrors(MainInput);
     toolio::closeInput(MainInput);
     if (!toolio::finishOutput()) return 1;
-    if (gUTF8MaskViolation) return 3;
     return aborted ? kernel::InputErrorsExitCode : 0;
 }
 

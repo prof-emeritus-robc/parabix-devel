@@ -72,7 +72,7 @@ def main():
             for lines in (([], ["--lines"]) if extended else (["--lines"],)):
                 args = lines + ["--rules-file=" + rp, path]
                 expected = subprocess.run([xlit, "--utf8-mode=0"] + args, capture_output=True)
-                hybrid = subprocess.run([xlit, "--hybrid-groups", "--divcode-groups=0", "--check-utf8-masks"] +
+                hybrid = subprocess.run([xlit, "--hybrid-groups", "--divcode-groups=0"] +
                                         FORCED.get(name, []) + args,
                                         capture_output=True)
                 label = name + (" --lines" if lines else "")

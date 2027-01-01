@@ -10,6 +10,7 @@
 //  Two outputs are checked: that of a kernel that sets every position of the strides it is given, and
 //  that of SpreadByMask with zeroExtend, which has 0s at the 1 bits of the mask that have no item.
 
+#include <kernel/bitwise/bixlogic.h>
 #include <kernel/core/kernel_builder.h>
 #include <kernel/core/streamsetptr.h>
 #include <kernel/pipeline/driver/cpudriver.h>
@@ -62,7 +63,7 @@ static Bits bits(const size_t length) { return Bits(((length + 511) / 512 + 8) *
 static void setBit(Bits & v, const size_t i) { v[i / 64] |= uint64_t(1) << (i % 64); }
 
 typedef void (*TestFunctionType)(const StreamSetPtr & mask, const StreamSetPtr & source, const StreamSetPtr & all,
-                                 const StreamSetPtr & spread, uint32_t & notAll, uint32_t & notSpread);
+                                 const StreamSetPtr & spread, uint32_t & notAll, uint32_t & notSpread, uint32_t & notSpread2);
 
 int main(int argc, char *argv[]) {
     codegen::ParseCommandLineOptions(argc, argv, {});
@@ -71,7 +72,8 @@ int main(int argc, char *argv[]) {
 
     auto P = CreatePipeline(driver, Input<streamset_t>{"mask", 1, 1}, Input<streamset_t>{"source", 1, 1},
                             Input<streamset_t>{"all", 1, 1}, Input<streamset_t>{"spread", 1, 1},
-                            Input<uint32_t &>{"notAll"}, Input<uint32_t &>{"notSpread"});
+                            Input<uint32_t &>{"notAll"}, Input<uint32_t &>{"notSpread"},
+                            Input<uint32_t &>{"notSpread2"});
     StreamSet * const mask = P.getInputStreamSet("mask");
     StreamSet * const source = P.getInputStreamSet("source");
     StreamSet * const positions = P.CreateStreamSet(1);
@@ -82,6 +84,13 @@ int main(int argc, char *argv[]) {
     SpreadByMask(P, mask, source, spread, 0, true);
     P.CreateKernelCall<StreamEquivalenceKernel>(StreamEquivalenceKernel::Mode::EQ, spread,
                                                 P.getInputStreamSet("spread"), P.getInputScalar("notSpread"));
+    //  The same, of a source that the pipeline makes, in a buffer of its own.
+    StreamSet * const made = P.CreateStreamSet(1);
+    AndCombine(P, source, source, made);
+    StreamSet * const spread2 = P.CreateStreamSet(1);
+    SpreadByMask(P, mask, made, spread2, 0, true);
+    P.CreateKernelCall<StreamEquivalenceKernel>(StreamEquivalenceKernel::Mode::EQ, spread2,
+                                                P.getInputStreamSet("spread"), P.getInputScalar("notSpread2"));
     auto f = reinterpret_cast<TestFunctionType>(P.compile());
 
     std::default_random_engine rng(1);
@@ -102,13 +111,16 @@ int main(int argc, char *argv[]) {
                     for (size_t i = 0; i < items; ++i) {
                         if (rng() % 2) { setBit(s, i); setBit(expected, marks[i]); }
                     }
+                    //  (What follows the source in memory is no part of it.)
+                    for (size_t i = items; i < s.size() * 64; ++i) setBit(s, i);
                     for (size_t i = 0; i < length; ++i) setBit(all, i);
-                    uint32_t notAll = 0, notSpread = 0;
+                    uint32_t notAll = 0, notSpread = 0, notSpread2 = 0;
                     f(StreamSetPtr{m.data(), length}, StreamSetPtr{s.data(), items}, StreamSetPtr{all.data(), length},
-                      StreamSetPtr{expected.data(), length}, notAll, notSpread);
-                    if (notAll || notSpread) {
+                      StreamSetPtr{expected.data(), length}, notAll, notSpread, notSpread2);
+                    if (notAll || notSpread || notSpread2) {
                         ++failures;
                         errs() << "failed:" << (notAll ? " positions not written" : "") << (notSpread ? " wrong spread" : "")
+                               << (notSpread2 ? " wrong spread of a source made in the pipeline" : "")
                                << ", " << items << " items for " << marks.size() << " 1 bits in " << markedBlocks
                                << " blocks, then " << zeroBlocks << " blocks of 0s\n";
                     }

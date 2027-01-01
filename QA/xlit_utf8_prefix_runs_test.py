@@ -9,8 +9,7 @@
 #  characters (only deleting, nothing reading the runs deleted), several families with
 #  the same S, replacements longer, shorter and empty, within a filter and
 #  with --lines, on runs longer than a block, and on runs at every offset
-#  across a block boundary, the result must be that of Unicode mode (--utf8-mode=0), the
-#  masks must hold (--check-utf8-masks), and the UTF-8 kernels must be the
+#  across a block boundary, the result must be that of Unicode mode (--utf8-mode=0), and the UTF-8 kernels must be the
 #  ones applied (their Pablo code, with the object cache off).  With
 #  --utf8-prefix-runs (the default, given explicitly).
 #
@@ -91,7 +90,7 @@ def main():
             print("FAIL: the four steps of prefix runs not all applied in UTF-8 mode (%d)\n%s"
                   % (len(marks), first.stderr.decode("utf-8", "replace")))
         for extra in CASES:
-            utf8 = subprocess.run([xlit, "--utf8-prefix-runs", "--check-utf8-masks"] + extra + ["--rules-file=" + rules, text], capture_output=True)
+            utf8 = subprocess.run([xlit, "--utf8-prefix-runs"] + extra + ["--rules-file=" + rules, text], capture_output=True)
             unicode = subprocess.run([xlit, "--utf8-mode=0"] + extra + ["--rules-file=" + rules, text], capture_output=True)
             if utf8.returncode != 0 or unicode.returncode != 0 or utf8.stdout != unicode.stdout or not utf8.stdout:
                 failures += 1

@@ -151,7 +151,9 @@ struct RelationshipGraphBuilder {
         }
         const auto callFunc = G.addOrFind(RelationshipNode::IsCallee, &call);
         for (unsigned i = 0; i < n; ++i) {
-            const auto relationship = G.find(RelationshipNode::IsScalar, array[i]);
+            Relationship * const rel = canonicalizeAnyCommandLineScalar(array[i]);
+            // (A constant has no producer, and may have no other consumer.)
+            const auto relationship = G.addOrFind(RelationshipNode::IsScalar, rel, isa<ScalarConstant>(rel));
             add_edge(relationship, callFunc, RelationshipType{portType, i}, G);
         }
     }

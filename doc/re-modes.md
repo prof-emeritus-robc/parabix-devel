@@ -138,17 +138,24 @@ occurrences of C:
   from a C that is the first code unit of a character (`[\xD0\xD1]` for
   `.[а-я]{2,90}`) are never found, and the repetition keeps the indexed
   advances of `compileRep`;
-- `FilterByMask` by the occurrences of C leaves one position per occurrence,
-  where `FilteredRepetitionKernel` counts with ordinary advances: the starts
-  advanced m−1 and ANDed with the runs of m−1 steps (by doubling), then a
-  `MatchStar` through the steps within n−m of them;
+- `FilterByMask` by the occurrences of C leaves one position per occurrence, and
+  one per region follow (below), where `FilteredRepetitionKernel` counts with
+  ordinary advances: the starts advanced m−1 and ANDed with the runs of m−1
+  steps (by doubling), then a `MatchStar` through the steps within n−m of them;
 - `SpreadByMask` returns the result to the text as the `FilteredRep_` external
   X of P R{m−1,n−1} E1 C, a variable-length first element, and the RE becomes
   X E2 S.
 
 The steps join occurrences only within a region, so the counts in the filtered
-space do not cross region boundaries. The starts and spans are then found from
-these ends by the strategies of §4, which analyze the RE as it was (the
+space do not cross region boundaries. The follows of the regions (the line ends
+of icgrep) are kept in the filtered space too: they have no start, step or last,
+and are never between two occurrences joined by a step. They bound the lag: the
+filtered kernels run when a block of positions is complete, so without them the
+pipeline holds the text until a block of occurrences has come (the whole of a
+text with few or none). A text with no regions, or a very long region, is still
+held.
+
+The starts and spans are then found from these ends by the strategies of §4, which analyze the RE as it was (the
 external stands only in the kernel of the ends); for `P R{n} S`, the spans
 and `P R{m,n} S` with n bounded, the spans are found in the filtered positions
 themselves (§4, filtered repetitions), and for `P R{m,} S`

@@ -3675,7 +3675,18 @@ void RE_PipelineBuilder::filteredRepetition(const EndsPlan & plan) {
         mPB.CreateKernelFamilyCall<RE_Kernel>(mCtxt, e, s);
         return s;
     };
-    StreamSet * const occurrences = ends(plan.C);
+    StreamSet * occurrences = ends(plan.C);
+    // The region follows bound the lag of the kernels in the positions of the
+    // occurrences, which run when a block of these is complete: without them
+    // the pipeline holds the text from one occurrence to the next, and that of
+    // a text with no occurrences whole.  A match lies within its region, so no
+    // follow is between an occurrence and the next one linked to it by a step:
+    // these positions, of no start, step or last, change no run of steps.
+    if (mCtxt.mMatchFollows) {
+        StreamSet * const bounded = mPB.CreateStreamSet(1);
+        OrCombine(mPB, occurrences, mCtxt.mMatchFollows, bounded);
+        occurrences = bounded;
+    }
     StreamSet * const start = mPB.CreateStreamSet(1);
     compileMatchEnds(*plan.start, start);
     StreamSet * const step = ends(plan.step);

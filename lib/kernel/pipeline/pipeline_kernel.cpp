@@ -928,7 +928,8 @@ Function * PipelineKernel::addOrDeclareMainFunction(KernelBuilder & b, const Mai
             using C = CommandLineScalarType;
             switch (cast<CommandLineScalar>(scalar)->getCLType()) {
                 case C::MinThreadCount:
-                    value = b.getSize(2);
+                    // the buffers are for no more than SegmentThreads
+                    value = b.getSize(std::min(codegen::SegmentThreads, 2U));
                     break;
                 case C::MaxThreadCount:
                     value = b.getSize(codegen::SegmentThreads);

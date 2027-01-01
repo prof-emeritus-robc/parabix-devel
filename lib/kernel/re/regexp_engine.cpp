@@ -2664,7 +2664,7 @@ static void prefixToCharacter(RE *& prefix, RE *& suffix) {
 struct SpanPlan;
 // Whether P R{m,n} S has spans (and starts) found from its filtered
 // repetition, and the plan (see planFilteredRepetitionSpans).
-static bool planFilteredRepetitionSpans(RE * re, const cc::Alphabet * codeUnitAlphabet,
+static bool planFilteredRepetitionSpans(RE * re, const cc::Alphabet * codeUnitAlphabet, const cc::Alphabet * indexingAlphabet,
                                         SpanPlan & plan, std::string & why);
 // Whether P Y S has spans (and starts) found from the ends of P Y, P unique in
 // P Y (see parsePrefixBeforeSuffix), and the plan (fixedUnits: P of a fixed
@@ -3367,7 +3367,8 @@ static bool onlyCCs(RE * re) {
 // re::FilteredRepetitionThreshold, is filtered: the RE is compiled as X E2 S,
 // where X is the external of P R{lb-1,ub-1} E1 C, its ends bounded by
 // FilteredRepetitionKernel in the positions of the occurrences of C (the last
-// such repetition; the ends of P E1 C are planned in turn).
+// such repetition; the ends of P E1 C are planned in turn).  In the UTF-8 indexed
+// mode (indexingAlphabet not null), C has to be of whole characters.
 struct EndsPlan {
     RE * re = nullptr;
     RE * compiled = nullptr;            // the RE compiled for the ends
@@ -3382,7 +3383,7 @@ struct EndsPlan {
     std::vector<std::pair<Rep *, std::string>> notFiltered;
 };
 
-static EndsPlan planEnds(RE * re, const cc::Alphabet * codeUnitAlphabet) {
+static EndsPlan planEnds(RE * re, const cc::Alphabet * codeUnitAlphabet, const cc::Alphabet * indexingAlphabet) {
     EndsPlan plan;
     plan.re = re;
     plan.compiled = re;
@@ -3422,6 +3423,13 @@ static EndsPlan planEnds(RE * re, const cc::Alphabet * codeUnitAlphabet) {
             plan.notFiltered.emplace_back(rep, "its characteristic subexpression is not of classes only");
             continue;
         }
+        // The kernel of the steps, C E2 E1 C, begins with C, and with an index an
+        // RE is matched from the final code units of the characters before it: a C
+        // of the first code unit of a character only is never matched there.
+        if (splitsCharacter(C, indexingAlphabet)) {
+            plan.notFiltered.emplace_back(rep, "its characteristic subexpression is part of a character (UTF-8 indexed)");
+            continue;
+        }
         RE * const P = makeSeq(items.begin(), items.begin() + k);
         RE * const defn = makeSeq({P, makeRep(R, lb - 1, (ub == Rep::UNBOUNDED_REP) ? ub : ub - 1), E1, C});
         plan.rep = rep;
@@ -3430,7 +3438,7 @@ static EndsPlan planEnds(RE * re, const cc::Alphabet * codeUnitAlphabet) {
         plan.E2 = E2;
         plan.step = makeSeq({C, E2, E1, C});
         plan.filtered = makeName(FilteredRepetitionPrefix + Kernel::getStringHash(Printer_RE::PrintRE(defn)), defn);
-        plan.start = std::make_shared<EndsPlan>(planEnds(makeSeq({P, E1, C}), codeUnitAlphabet));
+        plan.start = std::make_shared<EndsPlan>(planEnds(makeSeq({P, E1, C}), codeUnitAlphabet, indexingAlphabet));
         std::vector<RE *> rest{plan.filtered, E2};
         rest.insert(rest.end(), items.begin() + k + 1, items.end());
         plan.compiled = makeSeq(rest.begin(), rest.end());
@@ -4013,7 +4021,8 @@ StreamSet * RE_PipelineBuilder::uniquePrefixEndsBack(StreamSet * prefix, StreamS
 void RE_PipelineBuilder::compileTestedEnds(StreamSet * ends) {
     mTestingRE = mRE;
     prepareExternals(mRE);
-    const EndsPlan plan = planEnds(mRE, mCtxt.mCodeUnitAlphabet);
+    const EndsPlan plan = planEnds(mRE, mCtxt.mCodeUnitAlphabet,
+                                indexingAlphabetOf(mCtxt.mLengthAlphabet, mCtxt.mCodeUnitAlphabet));
     showPlan(RE_Goal::MatchEnds, {endsDecision(plan, mCtxt.mCodeUnitAlphabet, indexingAlphabetOf(mCtxt.mLengthAlphabet, mCtxt.mCodeUnitAlphabet))});
     compileMatchEnds(plan, ends);
     mTestingRE = nullptr;
@@ -5335,11 +5344,12 @@ static bool startsStrategy(RE * re, const cc::Alphabet * lengthAlphabet, const c
                            bool reversal, MatchStartsAlternative & a) {
     a.re = re;
     const bool indexed = (lengthAlphabet == &cc::Unicode) && (codeUnitAlphabet == &cc::UTF8);
+    const cc::Alphabet * const indexingAlphabet = indexingAlphabetOf(lengthAlphabet, codeUnitAlphabet);
     const auto range = indexed ? getCharacterLengthRange(re) : getLengthRange(re, lengthAlphabet);
     if ((range.first == range.second) && (range.first != INT_MAX) && (!indexed || (range.first > 0))) {
         a.strategy = StartsStrategy::FixedLength;
         a.length = range.first;
-        a.ends = planEnds(re, codeUnitAlphabet);
+        a.ends = planEnds(re, codeUnitAlphabet, indexingAlphabet);
         return true;
     }
     a.rejected.push_back("fixed length: of lengths " + std::to_string(range.first) + " to " +
@@ -5382,7 +5392,7 @@ static bool startsStrategy(RE * re, const cc::Alphabet * lengthAlphabet, const c
             a.prefix = prefix;
             a.suffix = suffix;
             a.prefixName = makeUniquePrefixName(prefix);
-            a.ends = planEnds(makeSeq({a.prefixName, suffix}), codeUnitAlphabet);
+            a.ends = planEnds(makeSeq({a.prefixName, suffix}), codeUnitAlphabet, indexingAlphabet);
             return true;
         } else {
             a.prefixByCharacters = false;
@@ -5395,7 +5405,7 @@ static bool startsStrategy(RE * re, const cc::Alphabet * lengthAlphabet, const c
                                      : lengthClasses(expanded, lengthAlphabet, LengthClassLimit, a.classes);
         if (classes && !(indexed && a.classes.count(0))) {
             a.strategy = StartsStrategy::LengthClasses;
-            for (const auto & c : a.classes) a.classEnds.emplace(c.first, planEnds(c.second, codeUnitAlphabet));
+            for (const auto & c : a.classes) a.classEnds.emplace(c.first, planEnds(c.second, codeUnitAlphabet, indexingAlphabet));
             return true;
         }
         a.classes.clear();
@@ -5407,7 +5417,7 @@ static bool startsStrategy(RE * re, const cc::Alphabet * lengthAlphabet, const c
     auto filtered = std::make_shared<SpanPlan>();
     filtered->re = re;
     std::string why = "it counts one position per code unit (not in the UTF-8 indexed mode)";
-    const bool isFiltered = !indexed && planFilteredRepetitionSpans(re, codeUnitAlphabet, *filtered, why);
+    const bool isFiltered = !indexed && planFilteredRepetitionSpans(re, codeUnitAlphabet, indexingAlphabet, *filtered, why);
     const bool unbounded = isFiltered && (filtered->ends.rep->getUB() == Rep::UNBOUNDED_REP);
     if (isFiltered && !unbounded) {
         a.strategy = StartsStrategy::FilteredRepetition;
@@ -5484,9 +5494,10 @@ static void planMatchStarts(RE * re, const cc::Alphabet * lengthAlphabet, const 
     }
     if (alts.empty()) {
         // Matching nothing: no starts, as for a fixed-length RE.
+        const cc::Alphabet * const indexingAlphabet = indexingAlphabetOf(lengthAlphabet, codeUnitAlphabet);
         MatchStartsAlternative a;
         a.re = re;
-        a.ends = planEnds(re, codeUnitAlphabet);
+        a.ends = planEnds(re, codeUnitAlphabet, indexingAlphabet);
         plan.push_back(a);
         return;
     }
@@ -6036,7 +6047,8 @@ StreamSet * RE_PipelineBuilder::reversalMask(Name * lookahead, StreamSet * barri
     }
     if (reach) {
         reached = mPB.CreateStreamSet(1);
-        const EndsPlan plan = planEnds(reach, mCtxt.mCodeUnitAlphabet);
+        const EndsPlan plan = planEnds(reach, mCtxt.mCodeUnitAlphabet,
+                                    indexingAlphabetOf(mCtxt.mLengthAlphabet, mCtxt.mCodeUnitAlphabet));
         offset = grepOffset(plan.compiled);
         compileMatchEnds(plan, reached);
         mFilteredLookaheads.push_back(lookahead->getFullName());
@@ -7286,9 +7298,9 @@ static RE * rejoinRepetitionStars(RE * re) {
 // occurrences, an unbounded reach back, found by region reversal in the
 // positions of the occurrences (see filteredMatchStreams): only if reversal
 // is allowed.
-static bool planFilteredRepetitionSpans(RE * re, const cc::Alphabet * codeUnitAlphabet,
+static bool planFilteredRepetitionSpans(RE * re, const cc::Alphabet * codeUnitAlphabet, const cc::Alphabet * indexingAlphabet,
                                         SpanPlan & plan, std::string & why) {
-    const EndsPlan ends = planEnds(rejoinRepetitionStars(re), codeUnitAlphabet);
+    const EndsPlan ends = planEnds(rejoinRepetitionStars(re), codeUnitAlphabet, indexingAlphabet);
     if (ends.rep == nullptr) {
         why = "no filtered repetition";
         if (!ends.notFiltered.empty()) why += " (" + ends.notFiltered.front().second + ")";
@@ -7312,10 +7324,10 @@ static bool planFilteredRepetitionSpans(RE * re, const cc::Alphabet * codeUnitAl
             why = "the end of a match is marked after it (a trailing lookahead)";
             return false;
         }
-        plan.suffixClasses.emplace(c.first, std::make_pair(xs, planEnds(xs, codeUnitAlphabet)));
+        plan.suffixClasses.emplace(c.first, std::make_pair(xs, planEnds(xs, codeUnitAlphabet, indexingAlphabet)));
     }
     for (const auto & c : startClasses) {
-        plan.classes.emplace(c.first, std::make_pair(c.second, planEnds(c.second, codeUnitAlphabet)));
+        plan.classes.emplace(c.first, std::make_pair(c.second, planEnds(c.second, codeUnitAlphabet, indexingAlphabet)));
     }
     plan.strategy = SpanStrategy::FilteredRepetition;
     plan.ends = ends;
@@ -7358,7 +7370,7 @@ static LookaheadPlan planLookahead(Name * n, const cc::Alphabet * lengthAlphabet
         auto filtered = std::make_shared<SpanPlan>();
         filtered->re = plan.asserted;
         std::string why;
-        if (planFilteredRepetitionSpans(plan.asserted, codeUnitAlphabet, *filtered, why)) {
+        if (planFilteredRepetitionSpans(plan.asserted, codeUnitAlphabet, indexingAlphabetOf(lengthAlphabet, codeUnitAlphabet), *filtered, why)) {
             plan.strategy = LookaheadStrategy::FilteredRepetition;
             plan.filtered = filtered;
         } else {
@@ -7386,6 +7398,7 @@ static bool planPrefixBeforeSuffixSpans(RE * re, const cc::Alphabet * codeUnitAl
                                         SpanPlan & plan, std::string & why, bool fixedUnits) {
     unsigned i = 0, j = 0;
     if (!parsePrefixBeforeSuffix(re, codeUnitAlphabet, indexed, fixedUnits, i, j, &why)) return false;
+    const cc::Alphabet * const indexingAlphabet = indexed ? &cc::Unicode : nullptr;
     Seq * const seq = cast<Seq>(re);
     LengthClasses suffixClasses;
     lengthClasses(makeSeq(seq->begin() + j, seq->end()), codeUnitAlphabet, LengthClassLimit, suffixClasses);
@@ -7394,14 +7407,14 @@ static bool planPrefixBeforeSuffixSpans(RE * re, const cc::Alphabet * codeUnitAl
         std::vector<RE *> items(seq->begin(), seq->begin() + j);
         items.push_back(c.second);
         RE * const xs = makeSeq(items.begin(), items.end());
-        classes.emplace(c.first, std::make_pair(xs, planEnds(xs, codeUnitAlphabet)));
+        classes.emplace(c.first, std::make_pair(xs, planEnds(xs, codeUnitAlphabet, indexingAlphabet)));
     }
     plan.re = re;
     plan.strategy = SpanStrategy::PrefixBeforeSuffix;
     plan.prefixName = makeUniquePrefixName(makeSeq(seq->begin(), seq->begin() + i));
     plan.split = makeSeq(seq->begin() + i, seq->begin() + j);   // Y (for the plan)
     plan.suffixClasses = std::move(classes);
-    plan.ends = planEnds(re, codeUnitAlphabet);
+    plan.ends = planEnds(re, codeUnitAlphabet, indexingAlphabet);
     return true;
 }
 
@@ -7454,6 +7467,7 @@ static bool leadingStarSpans(RE * re, const cc::Alphabet * lengthAlphabet, const
 static SpanPlan planSpan(RE * re, const cc::Alphabet * lengthAlphabet, const cc::Alphabet * codeUnitAlphabet,
                          bool reversal) {
     const bool indexed = (lengthAlphabet == &cc::Unicode) && (codeUnitAlphabet == &cc::UTF8);
+    const cc::Alphabet * const indexingAlphabet = indexingAlphabetOf(lengthAlphabet, codeUnitAlphabet);
     SpanPlan plan;
     plan.re = re;
     auto fixedPositions = [&](RE * r) {
@@ -7501,14 +7515,14 @@ static SpanPlan planSpan(RE * re, const cc::Alphabet * lengthAlphabet, const cc:
         plan.strategy = SpanStrategy::UniquePrefix;
         plan.prefixName = makeUniquePrefixName(prefix);
         plan.split = makeSeq({plan.prefixName, suffix});
-        plan.ends = planEnds(plan.split, codeUnitAlphabet);
+        plan.ends = planEnds(plan.split, codeUnitAlphabet, indexingAlphabet);
         const auto units = getLengthRange(prefix, codeUnitAlphabet);
         if (!(units.first == units.second) &&
                 !(indexed && (getLengthRange(prefix, &cc::Unicode) == std::make_pair(1, 1)))) {
             SpanPlan filtered;
             filtered.re = re;
             std::string why;
-            if (planFilteredRepetitionSpans(re, codeUnitAlphabet, filtered, why)) {
+            if (planFilteredRepetitionSpans(re, codeUnitAlphabet, indexingAlphabet, filtered, why)) {
                 filtered.rejected.push_back("a unique prefix: " + Printer_RE::PrintRE(prefix) +
                                             " is of variable length in code units (partial spans)");
                 return filtered;
@@ -7530,7 +7544,7 @@ static SpanPlan planSpan(RE * re, const cc::Alphabet * lengthAlphabet, const cc:
             if (!classes.empty()) {
                 plan.strategy = SpanStrategy::LengthClasses;
                 for (const auto & c : classes) {
-                    plan.classes.emplace(c.first, std::make_pair(c.second, planEnds(c.second, codeUnitAlphabet)));
+                    plan.classes.emplace(c.first, std::make_pair(c.second, planEnds(c.second, codeUnitAlphabet, indexingAlphabet)));
                 }
                 return plan;
             }
@@ -7540,7 +7554,7 @@ static SpanPlan planSpan(RE * re, const cc::Alphabet * lengthAlphabet, const cc:
     RE * base = nullptr, * extension = nullptr;
     if (!fixedPositions(re) && prefixClosedExtension(re, lengthAlphabet, codeUnitAlphabet, indexed, base, extension)) {
         plan.strategy = SpanStrategy::NullableExtension;
-        plan.ends = planEnds(re, codeUnitAlphabet);
+        plan.ends = planEnds(re, codeUnitAlphabet, indexingAlphabet);
         plan.base = base;
         plan.parts.push_back(planSpan(base, lengthAlphabet, codeUnitAlphabet, reversal));
         plan.exact = plan.parts.front().exact;
@@ -7552,7 +7566,7 @@ static SpanPlan planSpan(RE * re, const cc::Alphabet * lengthAlphabet, const cc:
         // (A filtered repetition by region reversal is tried after a leading
         // star, which needs none.)
         SpanPlan filtered = plan;
-        const bool isFiltered = planFilteredRepetitionSpans(re, codeUnitAlphabet, filtered, why);
+        const bool isFiltered = planFilteredRepetitionSpans(re, codeUnitAlphabet, indexingAlphabet, filtered, why);
         const bool unbounded = isFiltered && (filtered.ends.rep->getUB() == Rep::UNBOUNDED_REP);
         if (isFiltered && !unbounded) return filtered;
         if (!isFiltered) plan.rejected.push_back("a filtered repetition: " + why);
@@ -7569,7 +7583,7 @@ static SpanPlan planSpan(RE * re, const cc::Alphabet * lengthAlphabet, const cc:
         }
     }
     plan.strategy = SpanStrategy::MinimumLength;
-    plan.ends = planEnds(re, codeUnitAlphabet);
+    plan.ends = planEnds(re, codeUnitAlphabet, indexingAlphabet);
     if (!fixedPositions(re)) {
         plan.exact = false;
         plan.partial = "no span algorithm (partial spans): not of fixed length in code units, without a unique prefix "
@@ -7584,6 +7598,7 @@ static SpanPlan planSpan(RE * re, const cc::Alphabet * lengthAlphabet, const cc:
 static SpanPlan planMatchSpans(RE * re, RE * unnamed, const cc::Alphabet * lengthAlphabet,
                                const cc::Alphabet * codeUnitAlphabet, bool reversal) {
     const bool indexed = (lengthAlphabet == &cc::Unicode) && (codeUnitAlphabet == &cc::UTF8);
+    const cc::Alphabet * const indexingAlphabet = indexingAlphabetOf(lengthAlphabet, codeUnitAlphabet);
     SpanPlan plan;
     plan.re = re;
     LengthClasses classes;
@@ -7599,17 +7614,17 @@ static SpanPlan planMatchSpans(RE * re, RE * unnamed, const cc::Alphabet * lengt
             plan.strategy = SpanStrategy::LengthClasses;
             if (empty) {
                 plan.emptyClass = empty;
-                plan.emptyEnds = planEnds(empty, codeUnitAlphabet);
+                plan.emptyEnds = planEnds(empty, codeUnitAlphabet, indexingAlphabet);
             }
             for (const auto & c : classes) {
-                plan.classes.emplace(c.first, std::make_pair(c.second, planEnds(c.second, codeUnitAlphabet)));
+                plan.classes.emplace(c.first, std::make_pair(c.second, planEnds(c.second, codeUnitAlphabet, indexingAlphabet)));
             }
             return plan;
         }
     }
     plan.rejected.push_back("length classes: unbounded, or more than " + std::to_string(LengthClassLimit) + " lengths");
     plan.strategy = SpanStrategy::Factored;
-    plan.ends = planEnds(re, codeUnitAlphabet);
+    plan.ends = planEnds(re, codeUnitAlphabet, indexingAlphabet);
     plan.spanRE = spanFactoringOf(unnamed, lengthAlphabet, codeUnitAlphabet);
     plan.parts.push_back(planSpan(plan.spanRE, lengthAlphabet, codeUnitAlphabet, reversal));
     plan.exact = plan.parts.front().exact;
@@ -7619,7 +7634,7 @@ static SpanPlan planMatchSpans(RE * re, RE * unnamed, const cc::Alphabet * lengt
         SpanPlan filtered;
         filtered.re = re;
         std::string why;
-        if (planFilteredRepetitionSpans(re, codeUnitAlphabet, filtered, why)) {
+        if (planFilteredRepetitionSpans(re, codeUnitAlphabet, indexingAlphabet, filtered, why)) {
             filtered.rejected = plan.rejected;
             filtered.rejected.push_back("factored for spans: partial spans");
             return filtered;
@@ -8045,12 +8060,13 @@ std::vector<PreconditionFailure> ModeTransformation::failures(RE * transformed, 
             for (const auto & p : partial) failures.push_back(PreconditionFailure{goal, p.first, p.second});
         }
     }
+    const cc::Alphabet * const indexing = indexingAlphabetOf(mLengthAlphabet, mCodeUnitAlphabet);
     if (goal == RE_Goal::MatchEnds) {
-        mDecisions = {endsDecision(planEnds(transformed, mCodeUnitAlphabet), mCodeUnitAlphabet,
-                                   indexingAlphabetOf(mLengthAlphabet, mCodeUnitAlphabet))};
+        mDecisions = {endsDecision(planEnds(transformed, mCodeUnitAlphabet, indexing), mCodeUnitAlphabet,
+                                   indexing)};
     } else if (goal == RE_Goal::SearchReplace) {
-        mDecisions.push_back(endsDecision(planEnds(transformed, mCodeUnitAlphabet), mCodeUnitAlphabet,
-                                          indexingAlphabetOf(mLengthAlphabet, mCodeUnitAlphabet)));
+        mDecisions.push_back(endsDecision(planEnds(transformed, mCodeUnitAlphabet, indexing), mCodeUnitAlphabet,
+                                          indexing));
     }
     if (!forward.empty() && (goal == RE_Goal::MatchStarts) && mAllowReversal && mAcceptStartsByReversal) {
         const std::string reason = reversalFailure(mSource, mCodeUnitAlphabet);
@@ -9867,7 +9883,8 @@ RE_PipelineBuilder::SelectedMatches RE_PipelineBuilder::selectMatches(const Prep
     planMatchStarts(mRE, mCtxt.mLengthAlphabet, mCtxt.mCodeUnitAlphabet, mModeOptions.reversal, plan, unsupported);
     // (The preconditions have been checked by applyModePasses.)
     assert(unsupported.empty());
-    const EndsPlan endsPlan = planEnds(mRE, mCtxt.mCodeUnitAlphabet);
+    const EndsPlan endsPlan = planEnds(mRE, mCtxt.mCodeUnitAlphabet,
+                                indexingAlphabetOf(mCtxt.mLengthAlphabet, mCtxt.mCodeUnitAlphabet));
     const cc::Alphabet * const indexing = indexingAlphabetOf(mCtxt.mLengthAlphabet, mCtxt.mCodeUnitAlphabet);
     std::vector<RE_Decision> decisions = startsDecisions(plan, unsupported, mCtxt.mCodeUnitAlphabet, indexing);
     decisions.push_back(endsDecision(endsPlan, mCtxt.mCodeUnitAlphabet, indexing));

@@ -8,40 +8,22 @@ go in the open-work sections of the design documents.
 An entry is removed when its bug is fixed; the fixing commit says so.
 `build23` in the confirmations is a build with LLVM 23.
 
-## Pipeline framework
-
-- **`--dynamic-multithreading` generates broken IR for every pipeline.** With
-  `--VerifyIR` the verifier reports a phi (`%nextCheckPhi`, in `PipelineLoop`)
-  after non-phi instructions, and the `pthread_attr_init`/`pthread_create`
-  calls referring to an instruction in another function. Without it, LLVM
-  traps in `SelectionDAGBuilder::visit` during codegen (exit 133).
-  Reproduction: `xlit --dynamic-multithreading Latin-ASCII <any input>`, with a
-  fresh `--object-cache-dir`. *Last confirmed:* 2026-12-28, a Release build with
-  LLVM 18 at `96d8ebcb3` on x86-64, where it ends in a segmentation fault;
-  before that 2026-12-07, build23 (LLVM 23) and the installed xlit of 2026-12-06.
-
-- **A stream set replaced in place can be read after it was replaced, if its
-  kernel is a duplicate.** `mapInOutStreamSets` orders the readers of the
-  input of an `InOut` output before the kernel that replaces it, but runs
-  before `combineDuplicateKernels`. Where that input is made by two identical
-  kernels, the readers of the other copy are not ordered, and get the
-  replaced data. Any `InOut` kernel can be affected; no wrong output of a tool
-  is known. Reproduction: in the operation `items` of
-  `tests/filter_spread_merge.cpp`, take the first streams of the `InPlace`
-  base unrotated (`rotated.push_back(i)`), so that with `-n=1` it is selected
-  as the mask is. Nearly half of the output bytes for random input are then
-  wrong, also with one thread, and none with `-DisableInOutAttributes`.
-  *Last confirmed:* 2026-12-27, LLVM 18, x86-64.
-
 ## Pablo
 
-- **`While` loops cannot recompute their state** (issue
-  [#21](https://github.com/prof-emeritus-robc/parabix-devel/issues/21)). The
-  carries of an `Advance` inside a `While` loop take the previous block's
-  carry only in the first iteration, so a loop whose Vars are recomputed in
-  each iteration (a fixpoint that may lose bits) loses its carry-in. Loops
-  must accumulate (known-in / known-out Vars); every loop in the code base
-  does. *Last confirmed:* 2026-10-12 (the issue).
+- **An `If` in a `While` can lose a carry, with the default compressed
+  carries.** If the `If` is entered in two iterations of one block, the second
+  time overwrites the summary of its carries written the first time
+  (`CarryManager::writeCarryOutSummary`, `lib/pablo/compiler/carry_manager.cpp`),
+  while the carries themselves are ORed. If only the first had a carry-out, the
+  `If` may be skipped in the next block, and the carry is lost. The summary of a
+  `While` nested in a `While` is written in the same way (not tested).
+  Reproduction: a Pablo kernel with the loop of [pablo.md](pablo.md) §1.2, where
+  a part of `pending` is advanced by 8 in an `If` on that part: of 20,000 random
+  positions 54 are wrong, and none with `-CarryMode=BitBlock`, where the summary
+  of a single carry is the carry itself. Advances by 64 or more are not affected.
+  *Probable fix:* treat an explicit summary in a loop as the carries are: clear
+  it when it is read, and OR into it. *Last confirmed:* 2027-01-01, build23 (a
+  temporary probe kernel).
 
 - **`-CarryMode=BitBlock`: an `If` whose only carries are those of a
   non-carry-collapsing `While` tests the loop's bookkeeping as its summary.**
@@ -73,30 +55,15 @@ An entry is removed when its bug is fixed; the fixing commit says so.
 
 ## icgrep
 
-- **A possessive repetition of two or more required items can give characters back,
-  if one item may have to be shorter for the next.** `^(?:a+b?){2,3}+b` selects `aab`, and
-  `^(?:aa?){2}+ab` selects `aaab`: the longest repetition is not found, and
-  each item is matched in any way (`longestMatch` and `resolve`,
-  `lib/re/transforms/resolve_possessive.cpp`). So is an item with alternatives of
-  variable length that can begin with the same character: `^(?:a+c|ab?)?+b` selects
-  `ab`. *Last confirmed:* 2026-12-30, build23.
+- **A possessive repetition of two or more required strings can fail to match.** Of
+  alternatives that are strings (or sets of characters), each repetition takes the
+  longest, also where the next one required then cannot match: `^(?:aa|[ab]){2}+`
+  does not select `aa`, which two single characters match. ICU does the same,
+  so xlit needs it, but the longest repetition of `doc/pxre.md` §3.5 exists
+  (`unambiguousStrings`, `lib/re/transforms/resolve_possessive.cpp`). Other items are
+  resolved as documented. *Last confirmed:* 2027-01-01, LLVM 18, ARM64.
 
 ## xlit
-
-- **A region moved after a capture of more than 64 characters is corrupted.**
-  A MultipleCaptureMultipleReplacement set with a capture moved back
-  (`MultipleCaptureMultipleReplacementSet::moved`) moves the region before it
-  by `MoveRegions` and `MoveCounts` (`tools/ldml/xlit.cpp`), which count its
-  positions with a `RunIndex` of 6 bits: a region of more than 64 positions
-  is moved by its length modulo 64, and the text around it is lost. The plan
-  does not bound the region. Reproduction: the rule
-  `'#' ([a-z]+) ([0-9]+) ';' > $2 $1 ';' ;` in a rules file, with
-  `--disable-engine-search-replace` (a group of this rule alone is otherwise
-  applied by the engine, which is correct), on lines `#` + 65 or more `a` +
-  `12;`: `#` + 65 `a` + `12;` gives `12a;` (uconv: `12` + 65 `a` + `;`). Groups
-  of several rules have no engine path. The engine's region moves
-  (`Rotation::region`, `doc/re-modes.md` §6) are bounded to 64 characters and
-  sort longer ones. *Last confirmed:* 2026-12-22, build23.
 
 - **Optional and repeated text of a rule sees across an outer filter.** Where
   a transform is applied within the filter of another (`:: [filter] ;
@@ -117,34 +84,3 @@ An entry is removed when its bug is fixed; the fixing commit says so.
   and only the last of several complements that end a text matches at the end of
   a run (`a [^b] [^c] → X ;`: `a` gives `a`, ICU `X`). *Last
   confirmed:* 2026-12-27, a build of master with LLVM 18.
-
-- **A sparse focused stage holds back the rest of the pipeline until the end
-  of the input.** In a focused transform (`doc/normalization.md` §1), the
-  kernels of the compressed (focused) stream run only on full strides (128 or
-  512 items, plus lookahead), and reintegration cannot pass the first focused
-  item not yet processed. When the work is sparse, everything after the
-  focused stage waits until a stride fills or the input ends, and then runs in
-  the last few segments, on one thread each, while the other threads wait.
-  Reproduction (from a build directory): `xlit Hani-Latn
-  ../QA/xlit/TestData/corpora/nat-zh.txt -TraceProducedItemCounts
-  -thread-num=4`. Only 762 of its 20 MB need NFD work.
-  - **With the default segment stride cap** (`--max-segment-strides-factor=4`,
-    `doc/normalization.md` §6), `streamMerge1:64_1:1` produces nothing in 1095
-    of 1541 segments, and 71.5% of the strides of the partition roots run after
-    the source's last segment. The cap only spreads that drain over the
-    threads.
-  - **The buffers in front of the focused stage** still grow to the whole
-    input (about 20 M items).
-  - **Uncapped** (`--max-segment-strides-factor=0`), the drain is also serial:
-    `streamMerge` produced 7.9 M items in one segment, and 4 threads were
-    hardly faster than 1 (2.10 s against 2.24 s; with the cap, 1.74 s).
-  - **The dense corpora behave the same way.** Uncapped, 77% of the roots'
-    strides run after the source ends for `Greek-Latin` on nat-el, and 40% for
-    `Latin-ASCII` on nat-vi.
-  - **Flushing the focused stream** (`-focus-flush-MiB=N`, since 2026-12-24)
-    removes most of the hold-back for NFD and NFC. It is on by default for the
-    `nfc` tool and xlit's Any-NFC only (`doc/normalization.md` §6), so the
-    reproduction above, the NFD of Hani-Latn, still holds back by default.
-
-  *Last confirmed:* 2026-12-11 with build23's xlit (`ca25af0e0`, with the cap
-  at K = 0 and K = 4).

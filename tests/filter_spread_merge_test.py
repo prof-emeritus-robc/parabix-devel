@@ -280,7 +280,7 @@ class Reference:
         return bytes(shifted)
 
     def items(self, bits, mask_bytes, n):
-        """d (low) where marked, with 0xA5, the mask byte (rotated) or d itself elsewhere, and
+        """d (low) where marked, with 0xA5, the mask byte or d itself elsewhere, and
         the streams of d in reverse order (0 elsewhere), combined by XOR."""
         width = (1 << min(n, 8)) - 1
 
@@ -289,7 +289,7 @@ class Reference:
         # (stream k is bit k of d | m << 8 | (d & 31) << 16)
         of_data = [width & (d ^ reversed_streams(d | (d & 31) << 16)) for d in range(256)]
         of_mask = [width & reversed_streams(m << 8) for m in range(256)]
-        elsewhere = [0xA5 ^ (m >> 1 | (m & 1) << 7) for m in range(256)]
+        elsewhere = [0xA5 ^ m for m in range(256)]
         return bytes([of_data[d] ^ of_mask[m] if b else width & (d ^ elsewhere[m])
                       for d, m, b in zip(self.data, mask_bytes, bits)])
 

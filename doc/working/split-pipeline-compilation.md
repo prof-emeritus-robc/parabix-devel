@@ -386,8 +386,8 @@ Correctness checks (2026-12-07): ctest with `TEST_FLAGS` set to a private cache,
 compiled were split. Again with the per-chunk copies: 126 of 126; 1,121 of
 1,178 pipelines split. es_419-chr on a 0.9 MB input, identical output with
 `-EnableCycleCounter`, `-thread-num=1` and `4`; a warm run compiles nothing.
-`--dynamic-multithreading` is broken with the option off too
-([known-bugs.md](../known-bugs.md)), so it is untested.
+`--dynamic-multithreading` was broken at the time, with the option off too, so
+it is untested with it.
 
 ## Stage 2: separate modules compiled in parallel
 

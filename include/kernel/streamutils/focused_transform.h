@@ -88,7 +88,7 @@ struct FocusOptions {
     // they go through the transform, which leaves them as they are, and are
     // removed after it.  The ballast completes the strides of the focused stages,
     // so that reintegration need not wait for later work or the end of the input.
-    // Only for transforms that take a mask (see setMaskedTransform).
+    // Only for transforms with setPaddedPlacement or setMaskedValidatingTransform.
     unsigned FlushInterval = 0;          // in source items (-focus-flush-MiB: MiB * 2^20)
     unsigned FlushChars = 2560;
     unsigned FlushThreshold = 65536;    // no flush after an interval with this much work
@@ -135,14 +135,17 @@ public:
     using ValidatingTransformFunction = std::function<void (PipelineBuilder & P, StreamSet * basis, StreamSet * transformedBasis, StreamSet * validMask)>;
     // basis, work mask, valid mask -> placement mask (over the output bytes)
     using ValidatedPlacementFunction = std::function<void (PipelineBuilder & P, StreamSet * basis, StreamSet * workMask, StreamSet * validMask, StreamSet * placementMask)>;
-    // For flushing (FocusOptions::FlushInterval): the transform of the focused basis,
+    // For flushing (FocusOptions::FlushInterval), with placement from the source: the
+    // placement, given also the mask of the work and its ballast over the source.  The
+    // output mask marks the transformed work in the transformed work and ballast.
+    // basis, work mask, padded work mask -> placement mask, output mask
+    using PaddedPlacementFunction = std::function<void (PipelineBuilder & P, StreamSet * basis, StreamSet * workMask, StreamSet * paddedWork, StreamSet * placementMask, StreamSet * outputMask)>;
+    // For flushing, with placement after the transform: the transform of the focused basis,
     // work and ballast, given the mask of the work over it (1 on the bytes of the
     // work, 0 on the ballast), with an output mask marking the transformed work.
     // The ballast is of characters outside the work, which the transform leaves as
     // they are and which interact with no work (as the work regions do not with each
     // other), so the transform need not use the mask, only track it.
-    // focused basis, mask -> transformed basis, output mask
-    using MaskedTransformFunction = std::function<void (PipelineBuilder & P, StreamSet * basis, StreamSet * mask, StreamSet * transformedBasis, StreamSet * outputMask)>;
     // focused basis, mask -> transformed basis, output mask, and the valid mask of
     // the work alone (the positions of the ballast removed from it)
     using MaskedValidatingTransformFunction = std::function<void (PipelineBuilder & P, StreamSet * basis, StreamSet * mask, StreamSet * transformedBasis, StreamSet * outputMask, StreamSet * validMask)>;
@@ -157,13 +160,13 @@ public:
 
     const FocusOptions & getOptions() const { return mOptions; }
 
-    void setMaskedTransform(MaskedTransformFunction f) { mMaskedTransform = std::move(f); }
+    void setPaddedPlacement(PaddedPlacementFunction f) { mPaddedPlacement = std::move(f); }
     void setMaskedValidatingTransform(MaskedValidatingTransformFunction f) { mMaskedValidatingTransform = std::move(f); }
     // Whether build flushes the focused stream (the options ask for it and the
-    // transform takes a mask).
+    // transform supports it).
     bool flushes() const {
         return mOptions.Focus && mOptions.FlushInterval > 0 &&
-            (placesAfterTransform() ? static_cast<bool>(mMaskedValidatingTransform) : static_cast<bool>(mMaskedTransform));
+            (placesAfterTransform() ? static_cast<bool>(mMaskedValidatingTransform) : static_cast<bool>(mPaddedPlacement));
     }
     // The ballast of a work mask (see FocusOptions::FlushInterval): whole UTF-8
     // characters outside the work, over the source.
@@ -211,7 +214,7 @@ private:
     TransformFunction mTransform;
     ValidatedPlacementFunction mValidatedPlacement;
     ValidatingTransformFunction mValidatingTransform;
-    MaskedTransformFunction mMaskedTransform;
+    PaddedPlacementFunction mPaddedPlacement;
     MaskedValidatingTransformFunction mMaskedValidatingTransform;
 };
 

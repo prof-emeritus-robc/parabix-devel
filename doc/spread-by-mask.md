@@ -31,7 +31,7 @@ A `MaskedItem` is the source for the 1s (a stream set, or a selection of streams
 
 - **Give all streams under one mask in one call.** The bit streams that are spread (`Fill` and `InPlace`) then go through one kernel, which looks at the mask once. A set whose source depends on the output of another needs a later call. Each `Compacted` item has a merge kernel of its own.
 - **`zeroExtend`** (bit streams only, and not with `Compacted`) is needed wherever the mask can have more 1s than the source has items. Without it the output ends with the source.
-- **`InPlace` has limits**, from an open defect of the pipeline: [known-bugs.md](known-bugs.md).
+- **`InPlace` has limits:** the base can be replaced only once, and no kernel that reads it may depend on the output.
 - `ExpandFilter` is a spread with 1s at the 0s of the mask. `SpreadByMask` of one stream set, with a stream offset, is a wrapper for a single item.
 - **The masks** for inserting text come from `InsertionSpreadMask` (a number of 0s before or after each position, given as a bixnum) and `UnitInsertionSpreadMask` (one 0 or none).
 - `RunMerge` (`run_replace.h`) merges one stream of bytes by copying whole runs.
@@ -162,4 +162,3 @@ With `-spread-mode=vector` and `separate`, a merge is by the earlier kernel, wit
 - SVE, and 128-bit blocks on x86, are not measured. Nor are CPUs with a slow `PDEP` (AMD before Zen 3), where words should be avoided.
 - On NEON nothing between 8 and 16 streams is measured, and only an M1 was used.
 - Without BMI2, the general mode is about 7% slower than the two kernels before, and up to 18% on one mask.
-- The defects of `InPlace` are in [known-bugs.md](known-bugs.md).

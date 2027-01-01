@@ -132,7 +132,12 @@ occurrences of C:
 
 - three `RE_Kernel`s mark the ends of C, of P E1 C (the start, with P
   transformed in turn) and of C E2 E1 C (the steps), at the last code units of
-  C (C is made of classes only, so no mark is at a next character);
+  C (C is made of classes only, so no mark is at a next character). In the
+  UTF-8 indexed mode, C has to be of whole characters (`splitsCharacter`):
+  matching begins there at the final code units of characters, so the steps
+  from a C that is the first code unit of a character (`[\xD0\xD1]` for
+  `.[а-я]{2,90}`) are never found, and the repetition keeps the indexed
+  advances of `compileRep`;
 - `FilterByMask` by the occurrences of C leaves one position per occurrence,
   where `FilteredRepetitionKernel` counts with ordinary advances: the starts
   advanced m−1 and ANDed with the runs of m−1 steps (by doubling), then a

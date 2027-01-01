@@ -84,10 +84,7 @@ public:
     static Unmarked Fill(uint64_t value = 0) { return Unmarked(Kind::Fill, value, nullptr); }
     /*  The item of base at the same position.  The output replaces base (an InOut
         attribute), which is read by the other kernels before that: base can be replaced only
-        once, and no kernel that reads it can depend on the output.  It must also not be the
-        output of a kernel that the pipeline merges with an identical one, unless both outputs
-        are read only before it is replaced (relationship_analysis.cpp orders the readers before
-        it merges the kernels).  */
+        once, and no kernel that reads it can depend on the output.  */
     static Unmarked InPlace(StreamSet * base) { return Unmarked(Kind::InPlace, 0, base); }
     /*  The next item of items, which has one for each 0 bit of the mask.  */
     static Unmarked Compacted(StreamSet * items) { return Unmarked(Kind::Compacted, 0, items); }

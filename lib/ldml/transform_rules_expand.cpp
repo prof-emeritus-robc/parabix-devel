@@ -311,7 +311,11 @@ RE * exclusionContext(const UCD::UnicodeSet & exclude, const std::set<std::u32st
     }
     UCD::UnicodeSet firsts = exclude;
     for (const auto & r : rests) firsts.insert(r.first);
-    std::vector<RE *> alternatives{makeCC(otherThan(firsts, runs)), makeEnd()};
+    //  (The end of a run is an alternative of its own: another one may begin with the
+    //  character beyond it.)
+    const UCD::UnicodeSet marks(FilterRunEndMark, FilterRunEndMark + 1);
+    std::vector<RE *> alternatives{makeCC(runs ? AllCodepoints - firsts - marks : AllCodepoints - firsts), makeEnd()};
+    if (runs) alternatives.push_back(makeCC(FilterRunEndMark));
     for (const auto & r : rests) {
         UCD::UnicodeSet next;
         std::set<std::u32string> longer;
@@ -320,7 +324,7 @@ RE * exclusionContext(const UCD::UnicodeSet & exclude, const std::set<std::u32st
         }
         alternatives.push_back(makeSeq({makeCC(static_cast<codepoint_t>(r.first)), exclusionContext(next, longer, runs)}));
     }
-    return makeAlt(alternatives.begin(), alternatives.end());
+    return runs ? Alt::Create(alternatives.begin(), alternatives.end()) : makeAlt(alternatives.begin(), alternatives.end());
 }
 
 //  The text of a variant (its captures, not referred to, are dropped).
@@ -469,7 +473,17 @@ static bool resultChars(const RE * re, CharSetAnalysis & sets, UCD::UnicodeSet &
     return false;
 }
 
-bool filteredRuns(const std::vector<Rule *> & rules, CharSetAnalysis & sets, UCD::UnicodeSet & filterChars, const bool within) {
+UCD::UnicodeSet filterCharacters(const RE * filter) {
+    CharSetAnalysis sets;
+    return sets.setOf(const_cast<RE *>(filter), false);
+}
+
+UCD::UnicodeSet charactersOutside(const UCD::UnicodeSet & filterChars, const UCD::UnicodeSet * const within) {
+    const UCD::UnicodeSet outside = within ? ~filterChars + ~*within : ~filterChars;
+    return outside - UCD::UnicodeSet(0xFDD0, 0xFDEF);
+}
+
+bool filteredRuns(const std::vector<Rule *> & rules, CharSetAnalysis & sets, UCD::UnicodeSet & filterChars, const UCD::UnicodeSet * const within) {
     const FilterRule * filter = nullptr;
     bool transforms = false;
     for (const Rule * r : rules) {
@@ -542,7 +556,7 @@ std::vector<std::pair<bool, UCD::UnicodeSet>> reachableChars(const std::vector<R
     return out;
 }
 
-std::vector<Rule *> MoveTextAnchors(const std::vector<Rule *> & rules, const bool inOuter) {
+std::vector<Rule *> MoveTextAnchors(const std::vector<Rule *> & rules, const UCD::UnicodeSet * const inOuter) {
     //  With a global filter and transform rules, ICU applies each rule set to
     //  each run of the characters of the filter (in the text given, which the
     //  rule sets before change): a set of the text that includes the text
@@ -867,7 +881,7 @@ namespace {
 bool textFirsts(RE * re, CharSetAnalysis & sets, UCD::UnicodeSet & first, bool & nullable);
 }
 
-std::vector<Rule *> ExpandFiniteTexts(const std::vector<Rule *> & rules, FiniteTextStats * stats, const bool within) {
+std::vector<Rule *> ExpandFiniteTexts(const std::vector<Rule *> & rules, FiniteTextStats * stats, const UCD::UnicodeSet * const within) {
     std::vector<Rule *> out;
     Expander expander;
     CharSetAnalysis sets;
@@ -943,7 +957,7 @@ std::vector<Rule *> ExpandFiniteTexts(const std::vector<Rule *> & rules, FiniteT
                         //  (An excluded character beyond the end of the run, which the text
                         //  does not see, and the after context does.)
                         UCD::UnicodeSet outside = chars & v.exclude;
-                        if (!within) outside = outside - filterChars;
+                        outside = outside & charactersOutside(filterChars, within);
                         if (runs && !outside.empty()) {
                             items.front() = makeCC(withFilterRunOutside(outside));
                             beyond = makeSeq(items.begin(), items.end());
@@ -1106,13 +1120,13 @@ static RE * withinRun(RE * re, CharSetAnalysis & sets, const UCD::UnicodeSet & o
     return nullptr;
 }
 
-std::vector<Rule *> SplitLeadingRuns(const std::vector<Rule *> & rules, unsigned * split, const bool within) {
+std::vector<Rule *> SplitLeadingRuns(const std::vector<Rule *> & rules, unsigned * split, const UCD::UnicodeSet * const within) {
     std::vector<Rule *> out;
     Expander expander;
     CharSetAnalysis sets;
     UCD::UnicodeSet filterChars;
     const bool runs = filteredRuns(rules, sets, filterChars, within);
-    const UCD::UnicodeSet outside = within ? UCD::UnicodeSet(0, UCD::UNICODE_MAX) : ~filterChars;
+    const UCD::UnicodeSet outside = charactersOutside(filterChars, within);
     auto ahead = [&](RE * text) {return runs ? withinRun(text, sets, outside) : text;};
     //  The conversion rules of the group so far.
     std::vector<const ConversionRule *> earlier;
@@ -1257,7 +1271,7 @@ std::vector<Rule *> SplitLeadingRuns(const std::vector<Rule *> & rules, unsigned
 //  as the markers of the revisits count up from U+FDE0).
 static constexpr UCD::codepoint_t MiddleRunMarkLast = 0xFDEF;
 
-std::vector<Rule *> SplitMiddleRuns(const std::vector<Rule *> & rules, unsigned * split, const bool within) {
+std::vector<Rule *> SplitMiddleRuns(const std::vector<Rule *> & rules, unsigned * split, const UCD::UnicodeSet * const within) {
     //  (Not with a global filter, which the markers would have to pass.)
     for (const Rule * r : rules) {
         if (isa<FilterRule>(r)) return rules;
@@ -1319,7 +1333,7 @@ std::vector<Rule *> SplitMiddleRuns(const std::vector<Rule *> & rules, unsigned 
                 std::vector<RE *> ahead{R, withoutCaptures(T)};
                 if (within) {
                     //  (Within the run of a filter the rules are applied to.)
-                    for (RE *& a : ahead) a = withinRun(a, sets, UCD::UnicodeSet(0, UCD::UNICODE_MAX));
+                    for (RE *& a : ahead) a = withinRun(a, sets, ~*within);
                     if (!ahead[0] || !ahead[1]) return;
                 }
                 ahead[0] = makeRep(ahead[0], rep->getLB(), Rep::UNBOUNDED_REP);

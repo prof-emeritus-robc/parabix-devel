@@ -47,18 +47,14 @@ enum class FocusFilterMode {
 
 enum class ReintegrationMode {
     Bit,            // FilterByMask and MergeByMask of basis bit streams, then P2S
+    Byte,           // FilterByMask and MergeByMask of bytes
     ByteSpread,     // spread unmodified and transformed bytes, then OR them
     ByteReplace,    // spread unmodified bytes, then ByteReplaceByMask
-    Run             // RunMerge of unmodified and transformed bytes
+    Run             // as Byte, the unmodified bytes filtered as UnmodifiedFilter says
 };
 
-// The quicker reintegration of most text differs by architecture: merging the basis
-// bits on x86-64, copying runs of bytes on ARM (doc/working/spread-by-mask.md).
-#ifdef PARABIX_ARM_TARGET
-constexpr ReintegrationMode DefaultReintegrationMode = ReintegrationMode::Run;
-#else
-constexpr ReintegrationMode DefaultReintegrationMode = ReintegrationMode::Bit;
-#endif
+// (The quickest on x86-64 and ARM: doc/spread-by-mask.md.)
+constexpr ReintegrationMode DefaultReintegrationMode = ReintegrationMode::Byte;
 
 // The stages after which a phase boundary (PipelineBuilder::InsertPhaseBoundary)
 // may be placed, so that the stages that follow form a separate layer.
@@ -76,7 +72,7 @@ enum class UnmodifiedFilterMode {
 
 struct FocusOptions {
     bool Focus = true;
-    FocusFilterMode FocusFilter = FocusFilterMode::Run;
+    FocusFilterMode FocusFilter = FocusFilterMode::Bit;
     ReintegrationMode Reintegration = DefaultReintegrationMode;
     UnmodifiedFilterMode UnmodifiedFilter = UnmodifiedFilterMode::Run;
     unsigned FillRunGaps = 0;

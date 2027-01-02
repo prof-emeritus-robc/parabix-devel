@@ -635,14 +635,13 @@ bool RuleOverlapAnalysis::mayMatchWithin(const ConversionRule * s, const Convers
     return false;
 }
 
-std::vector<RuleOverlap> findRuleOverlaps(const std::vector<Rule *> & rules, const bool within) {
+std::vector<RuleOverlap> findRuleOverlaps(const std::vector<Rule *> & rules, const UCD::UnicodeSet * const within) {
     std::vector<RuleOverlap> overlaps;
     RuleOverlapAnalysis analysis;
     {
         CharSetAnalysis sets;
         UCD::UnicodeSet filterChars;
-        //  (within: any character may be outside, as without setFilter.)
-        if (!within && filteredRuns(rules, sets, filterChars)) analysis.setFilter(filterChars);
+        if (filteredRuns(rules, sets, filterChars, within)) analysis.setFilter(~charactersOutside(filterChars, within));
     }
     //  Each group (the rules between transform rules), its pairs of an earlier
     //  and a later rule.  Two rules may overlap only if their leading

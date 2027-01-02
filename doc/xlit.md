@@ -289,10 +289,11 @@ cached. Properties of the masks:
   finds within, so that most sets need no mark.
 - **Rules within the filter of another transform** (`:: [f] ; :: X ;`, `:: [f] X ;`):
   the texts of the rules of X end with the runs of f, which the plan of X alone
-  does not know. Where its rules then differ, and the plan is implementable, the step
-  applies the entry "X (within a filter)" (`TransformRegistry::withinFilterName`,
-  `TransformAnalyzer::planWithinFilter`), analyzed with any character possibly
-  outside. X's own filter alone does not divide the text into runs, as in ICU.
+  does not know. Where its rules then differ, the step applies an entry "X (within a
+  filter ...)" (`TransformRegistry::withinFilterEntry`, `TransformAnalyzer::planWithinFilter`),
+  analyzed with the characters of the filters in effect: only the others may be outside,
+  while the steps before may write any within a run. If that plan is not implementable,
+  `--plan` says that X is planned as without the filter. X's own filter alone does not divide the text into runs, as in ICU.
 - **Matches of the engine** (`RulePipelineBuilder::restrictToFilter`): the
   matches of rules with captures are within the runs of the innermost filter
   (`TransformMasks::filter`), by the engine's text mask

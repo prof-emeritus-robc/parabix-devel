@@ -4491,6 +4491,10 @@ static std::vector<RE *> mergeSharedStarAlternatives(Alt * a, const cc::Alphabet
 void RE_PipelineBuilder::getSpan(const SpanPlan & plan, StreamSet * spans) {
     switch (plan.strategy) {
     case SpanStrategy::Alternatives: {
+            if (plan.parts.empty()) {
+                compileMatchEnds(plan.ends, spans);
+                break;
+            }
             std::vector<StreamSet *> allSpans;
             for (const SpanPlan & p : plan.parts) {
                 StreamSet * span = mPB.CreateStreamSet(1);
@@ -5735,10 +5739,12 @@ static void planMatchStarts(RE * re, const cc::Alphabet * lengthAlphabet, const 
         alts.push_back(re);
     }
     if (alts.empty()) {
-        // Matching nothing: no starts, as for a fixed-length RE.
+        // Matching nothing: no starts, as for a fixed-length RE (of one
+        // position, so that its marks, of which there are none, are not moved).
         const cc::Alphabet * const indexingAlphabet = indexingAlphabetOf(lengthAlphabet, codeUnitAlphabet);
         MatchStartsAlternative a;
         a.re = re;
+        a.length = 1;
         a.ends = planEnds(re, codeUnitAlphabet, indexingAlphabet);
         plan.push_back(a);
         return;
@@ -7732,6 +7738,8 @@ static SpanPlan planSpan(RE * re, const cc::Alphabet * lengthAlphabet, const cc:
                                                : mergeSharedStarAlternatives(a, lengthAlphabet);
         if (alts.size() == 1) return planSpan(alts.front(), lengthAlphabet, codeUnitAlphabet, reversal);
         plan.strategy = SpanStrategy::Alternatives;
+        // Matching nothing: no spans, as it has no ends.
+        if (alts.empty()) plan.ends = planEnds(re, codeUnitAlphabet, indexingAlphabet);
         for (RE * e : alts) {
             plan.parts.push_back(planSpan(e, lengthAlphabet, codeUnitAlphabet, reversal));
             plan.exact = plan.exact && plan.parts.back().exact;

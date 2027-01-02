@@ -1126,10 +1126,10 @@ private:
     //  transforms the plan's steps invoke), given the rules to extract as
     //  forward rules.
     //  within: as applied within the filter of another transform.
-    TransformAnalysis analyzeRules(const std::vector<ldml::Rule *> & parsed, ldml::TransformDirection direction, bool within = false);
+    TransformAnalysis analyzeRules(const std::vector<ldml::Rule *> & parsed, ldml::TransformDirection direction, const UCD::UnicodeSet * within = nullptr);
     //  The transforms invoked within a filter by their plans there, where these
-    //  differ (see ldml::TransformRegistry::withinFilterName).
-    void planWithinFilter(TransformAnalysis & a, bool within);
+    //  differ (see ldml::TransformRegistry::withinFilterEntry).
+    void planWithinFilter(TransformAnalysis & a, const UCD::UnicodeSet * within);
     //  The value of a transform called by a rule (&T($k)) on the characters of a
     //  set (see ldml::ExpandFunctionCalls).
     bool evaluateFunction(const ldml::TransformID & transform, const UCD::UnicodeSet & chars,
@@ -1247,7 +1247,7 @@ const TransformAnalysis & TransformAnalyzer::analyze(const ldml::TransformEntry 
         const std::vector<ldml::Rule *> parsed = xlit::timedPhase(xlit::PhaseKind::Analysis, "parse the rules", [&] {
             return ldml::parseTransformRules(ldml::extractTRules(readFile(entry->file)));
         });
-        a = analyzeRules(parsed, entry->direction, entry->withinFilter);
+        a = analyzeRules(parsed, entry->direction, entry->withinFilter.get());
         if (OnlyGroup > 0 && name == OnlyGroupTransform) restrictToGroup(a, OnlyGroup);
     } catch (const std::exception & e) {
         a.problems.push_back(std::string("rules not loaded: ") + e.what());
@@ -1796,12 +1796,15 @@ static void alignEntityGroups(const std::vector<ldml::Rule *> & extracted, Trans
     }
 }
 
-void TransformAnalyzer::planWithinFilter(TransformAnalysis & a, const bool within) {
+void TransformAnalyzer::planWithinFilter(TransformAnalysis & a, const UCD::UnicodeSet * const within) {
     for (ldml::TransformStep & step : a.plan.steps) {
         if (step.kind != ldml::TransformStep::Kind::Transform || !(within || step.filter || a.plan.filter)) continue;
         const ldml::TransformEntry * const used = mRegistry.lookup(step.transform.getText());
         if (used == nullptr || used->isBuiltIn() || used->withinFilter) continue;
-        const ldml::TransformEntry * const inFilter = mRegistry.lookup(ldml::TransformRegistry::withinFilterName(*used));
+        UCD::UnicodeSet filter = within ? *within : UCD::UnicodeSet(0, UCD::UNICODE_MAX);
+        if (a.plan.filter) filter = filter & ldml::filterCharacters(a.plan.filter);
+        if (step.filter) filter = filter & ldml::filterCharacters(step.filter);
+        const ldml::TransformEntry * const inFilter = mRegistry.withinFilterEntry(*used, filter);
         const TransformAnalysis & w = analyze(inFilter);
         const TransformAnalysis & u = analyze(used);
         bool differs = w.rules.size() != u.rules.size();
@@ -1822,7 +1825,7 @@ void TransformAnalyzer::planWithinFilter(TransformAnalysis & a, const bool withi
     }
 }
 
-TransformAnalysis TransformAnalyzer::analyzeRules(const std::vector<ldml::Rule *> & parsed, ldml::TransformDirection direction, const bool within) {
+TransformAnalysis TransformAnalyzer::analyzeRules(const std::vector<ldml::Rule *> & parsed, ldml::TransformDirection direction, const UCD::UnicodeSet * const within) {
     TransformAnalysis a;
     try {
         std::vector<ldml::Rule *> rules = direction == ldml::TransformDirection::Forward

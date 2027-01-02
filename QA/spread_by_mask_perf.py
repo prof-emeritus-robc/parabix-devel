@@ -27,7 +27,7 @@ import tempfile
 
 parser = argparse.ArgumentParser()
 parser.add_argument('program', help='the program filter_spread_merge')
-parser.add_argument('--operation', choices=('spread', 'merge', 'fill', 'inplace'), default='spread', help='(default: spread)')
+parser.add_argument('--operation', choices=('spread', 'merge', 'bytemerge', 'fill', 'inplace'), default='spread', help='(default: spread)')
 parser.add_argument('--masks', default='', help='only the masks whose names have one of these texts (comma-separated)')
 parser.add_argument('--size', type=int, default=8000000, help='mask positions (default: 8000000)')
 parser.add_argument('--repeat', type=int, default=9, help='runs of each case (default: 9)')
@@ -57,6 +57,16 @@ if args.operation == 'merge':
         'auto': [],
         'words': ['--spread-mode=words', '--spread-block-modes=0'],
         'words+blocks': ['--spread-mode=words'],
+    }
+
+if args.operation == 'bytemerge':
+    MODES = {
+        'elements': ['--byte-merge-mode=elements'],
+        'elements (again)': ['--byte-merge-mode=elements'],
+        'auto': [],
+        'expand': ['--byte-merge-mode=expand'],
+        'lookup': ['--byte-merge-mode=lookup'],
+        'runs': ['--byte-merge-mode=runs'],
     }
 
 rng = random.Random(7)
@@ -149,7 +159,7 @@ def feature_sets():
     return sets
 
 
-KERNELS = re.compile(r'^\s*\d+ (bitSpread|streamExpand|FieldDeposit|streamMerge|FillUnmarked)\S*\s+(\d+)\s+(\d+)')
+KERNELS = re.compile(r'^\s*\d+ (bitSpread|streamExpand|FieldDeposit|streamMerge|elemMerge|byteMerge|RunMerge|RunStarts|FillUnmarked)\S*\s+(\d+)\s+(\d+)')
 
 
 def run(data, mask, options):

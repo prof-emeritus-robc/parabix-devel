@@ -64,6 +64,7 @@ public:
     using IDISA_Builder::simd_pext;
     bool preferSpreadByWords(unsigned streamCount) const override;
     bool preferSpreadByRuns(unsigned streamCount) const override;
+    bool hasByteShuffle() const override { return true; }
 
     ~IDISA_AVX2_Builder() override {}
 };

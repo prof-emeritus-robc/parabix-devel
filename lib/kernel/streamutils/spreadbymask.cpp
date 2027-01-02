@@ -3,6 +3,7 @@
  *  SPDX-License-Identifier: OSL-3.0
  */
 #include <kernel/streamutils/spreadbymask.h>
+#include <kernel/streamutils/run_replace.h>
 #include <kernel/streamutils/filterbymask.h>
 
 #include <llvm/IR/Intrinsics.h>
@@ -58,6 +59,17 @@ static cl::opt<int> SpreadMaxRunsOption("spread-max-runs", cl::Hidden, cl::init(
     cl::desc("SpreadByMask of bit streams by vectors: deposit by shifts, not pdep, in the blocks where no 64-bit field of the mask has more than 2 runs of 1s "
              "(0: never, 2: always; default: -1, as chosen for the CPU and the number of streams)"),
     cl::cat(codegen::StreamKernelOptions));
+
+enum class ByteMergeMode {Auto, Expand, Lookup, Runs, Elements};
+static cl::opt<ByteMergeMode> ByteMergeModeOption("byte-merge-mode", cl::Hidden, cl::init(ByteMergeMode::Auto),
+    cl::desc("MergeByMask of one stream of bytes (default: auto)"),
+    cl::values(clEnumValN(ByteMergeMode::Auto, "auto", "as chosen for the CPU"),
+               clEnumValN(ByteMergeMode::Expand, "expand", "by vector expansion of the bytes of each source"),
+               clEnumValN(ByteMergeMode::Lookup, "lookup", "8 bytes at a time, by a table of shuffles"),
+               clEnumValN(ByteMergeMode::Runs, "runs", "RunMerge: whole runs by memcpy"),
+               clEnumValN(ByteMergeMode::Elements, "elements", "by the kernel for elements of any width")),
+    cl::cat(codegen::StreamKernelOptions));
+
 
 namespace kernel {
 
@@ -683,6 +695,25 @@ void ExpandFilter(PipelineBuilder & P,
     MergeByMask(P, spreadMask, {MaskedItem{filter, expanded, Unmarked::Fill(1)}});
 }
 
+//  Merges two streams of bytes, 64 positions at a time:
+//    - with all bytes from one source: copied (tested for 512 at a time with the expansion);
+//    - by vector expansion (the VBMI2 extension of AVX-512): each source is loaded from its next
+//      byte on and expanded to its positions;
+//    - by lookup: for each 8 positions the next 8 bytes of both sources are put in one vector, and
+//      the 8 bits of the mask select a shuffle of that.
+class ByteMergeKernel final : public MultiBlockKernel {
+public:
+    ByteMergeKernel(LLVMTypeSystemInterface & ts, StreamSet * mask, StreamSet * marked, StreamSet * unmarked, StreamSet * merged);
+protected:
+    void generateMultiBlockLogic(KernelBuilder & b, Value * const numOfStrides) override;
+private:
+    static constexpr unsigned W = 64;
+    //  The 64 bytes for one word of the mask, from the next bytes of each source.
+    void mergeByExpansion(KernelBuilder & b, Value * mask, Value * marked, Value * unmarked, Value * output);
+    void mergeByLookup(KernelBuilder & b, Value * table, Value * mask, Value * marked, Value * unmarked, Value * output);
+    const ByteMergeMode mMode;
+};
+
 class ElemMergeKernel final  : public MultiBlockKernel {
 public:
     ElemMergeKernel(LLVMTypeSystemInterface & ts,
@@ -713,6 +744,10 @@ static void mergeStreams(PipelineBuilder & P, StreamSet * mask, StreamSet * a, S
         spreadStreams(P, inverted, b, expandedB, 0, false, StreamExpandOptimization::None, options);
 
         OrCombine(P, expandedA, expandedB, merged);
+    } else if (fw == 8 && ByteMergeModeOption == ByteMergeMode::Runs) {
+        RunMerge(P, mask, a, b, merged);
+    } else if (fw == 8 && ByteMergeModeOption != ByteMergeMode::Elements) {
+        P.CreateKernelCall<ByteMergeKernel>(mask, a, b, merged);
     } else if (wideFields) {
         P.CreateKernelCall<ElemMergeKernel>(mask, a, b, merged);
     } else {
@@ -1349,6 +1384,173 @@ void ElemMergeKernel::generateMultiBlockLogic(KernelBuilder & b, llvm::Value * c
     b.CreateCondBr(moreToDo, elemMergeLoop, elemMergeDone);
 
     b.SetInsertPoint(elemMergeDone);
+}
+
+ByteMergeKernel::ByteMergeKernel(LLVMTypeSystemInterface & ts, StreamSet * mask, StreamSet * marked, StreamSet * unmarked,
+                                 StreamSet * merged)
+: MultiBlockKernel(ts, std::string("byteMerge") + (ByteMergeModeOption == ByteMergeMode::Expand ? "E" : (ByteMergeModeOption == ByteMergeMode::Lookup ? "L" : "")),
+{Binding{"mask", mask, FixedRate(1), Principal()},
+ Binding{"marked", marked, PopcountOf("mask"), EmptyReadOverflow()},
+ Binding{"unmarked", unmarked, PopcountOfNot("mask"), EmptyReadOverflow()}},
+{Binding{"merged", merged}},
+{}, {}, {})
+, mMode(ByteMergeModeOption) {
+    assert (merged->getFieldWidth() == 8 && merged->getNumElements() == 1);
+}
+
+//  The shuffle for each value of 8 bits of the mask: the next of bytes 0 to 7 (marked) where it
+//  is 1, and of bytes 8 to 15 (unmarked) where it is 0.
+static GlobalVariable * byteMergeTable(KernelBuilder & b) {
+    std::vector<uint64_t> shuffles(256);
+    for (unsigned m = 0; m < 256; m++) {
+        unsigned next[2] = {8, 0};
+        for (unsigned i = 0; i < 8; i++) shuffles[m] |= uint64_t(next[(m >> i) & 1]++) << (8 * i);
+    }
+    Constant * const table = ConstantDataArray::get(b.getContext(), shuffles);
+    GlobalVariable * const g = new GlobalVariable(*b.getModule(), table->getType(), true, GlobalValue::PrivateLinkage, table, "byteMergeTable");
+    g->setAlignment(Align(64));
+    return g;
+}
+
+void ByteMergeKernel::generateMultiBlockLogic(KernelBuilder & b, Value * const numOfStrides) {
+    IntegerType * const sizeTy = b.getSizeTy();
+    IntegerType * const wordTy = b.getInt64Ty();
+    Type * const byteTy = b.getInt8Ty();
+    Constant * const ZERO = b.getSize(0);
+    const bool expands = (b.getBitBlockWidth() == 512) && b.hasFeature(IDISA::Feature::AVX512_VBMI2);
+    const bool lookup = (mMode == ByteMergeMode::Auto) ? (b.hasByteShuffle() && !expands) : (mMode == ByteMergeMode::Lookup);
+    //  The words tested together for having all their bytes from one source.  (With an instruction
+    //  for the expansion, a test of each word costs more by mispredicted branches than it saves.)
+    const unsigned words = (expands && !lookup) ? 8 : 1;
+    const unsigned step = words * W;
+    Constant * const STEP = b.getSize(step);
+
+    BasicBlock * const entry = b.GetInsertBlock();
+    BasicBlock * const mergeLoop = b.CreateBasicBlock("mergeLoop");
+    BasicBlock * const copy = b.CreateBasicBlock("copyBytes");
+    BasicBlock * const mix = b.CreateBasicBlock("mergeBytes");
+    BasicBlock * const next = b.CreateBasicBlock("nextWord");
+    BasicBlock * const done = b.CreateBasicBlock("mergeDone");
+
+    //  (The final stride is done only up to the end of the mask, so that less than a word is
+    //  read from after the end of a source.)
+    Value * const items = b.CreateMul(numOfStrides, b.getSize(getStride()));
+    Value * const finalItems = b.CreateUMin(items, b.CreateRoundUp(b.getAccessibleItemCount("mask"), STEP));
+    Value * const end = b.CreateSelect(b.isFinal(), finalItems, items);
+    //  The data are addressed from the blocks of this invocation: in the final one the pipeline
+    //  may present the last blocks of an input as a copy.
+    auto nextByte = [&](const char * name) {
+        Value * const offset = b.CreateURem(b.getProcessedItemCount(name), b.getSize(b.getBitBlockWidth()));
+        return b.CreateGEP(byteTy, b.getInputStreamBlockPtr(name, ZERO), offset);
+    };
+    Value * const maskPtr = b.getInputStreamBlockPtr("mask", ZERO);
+    Value * const markedPtr = nextByte("marked");
+    Value * const unmarkedPtr = nextByte("unmarked");
+    Value * const mergedPtr = b.getOutputStreamBlockPtr("merged", ZERO);
+    Value * const table = lookup ? byteMergeTable(b) : nullptr;
+    b.CreateCondBr(b.CreateICmpNE(end, ZERO), mergeLoop, done);
+
+    b.SetInsertPoint(mergeLoop);
+    PHINode * const pos = b.CreatePHI(sizeTy, 2);
+    pos->addIncoming(ZERO, entry);
+    PHINode * const markedPos = b.CreatePHI(sizeTy, 2);
+    markedPos->addIncoming(ZERO, entry);
+    Value * const unmarkedPos = b.CreateSub(pos, markedPos);
+    Value * const nextMarked = b.CreateGEP(byteTy, markedPtr, markedPos);
+    Value * const nextUnmarked = b.CreateGEP(byteTy, unmarkedPtr, unmarkedPos);
+    Value * const outputPtr = b.CreateGEP(byteTy, mergedPtr, pos);
+    Value * const maskWordPtr = b.CreateGEP(byteTy, maskPtr, b.CreateLShr(pos, 3));
+    std::vector<Value *> mask(words);
+    Value * any = nullptr;
+    Value * all = nullptr;
+    for (unsigned k = 0; k < words; k++) {
+        mask[k] = b.CreateAlignedLoad(wordTy, b.CreateGEP(wordTy, maskWordPtr, b.getSize(k)), W / 8);
+        any = k ? b.CreateOr(any, mask[k]) : mask[k];
+        all = k ? b.CreateAnd(all, mask[k]) : mask[k];
+    }
+    Value * const noneMarked = b.CreateIsNull(any);
+    b.CreateCondBr(b.CreateOr(noneMarked, b.CreateICmpEQ(all, Constant::getAllOnesValue(wordTy))), copy, mix);
+
+    b.SetInsertPoint(copy);
+    Value * const source = b.CreateSelect(noneMarked, nextUnmarked, nextMarked);
+    Type * const packTy = b.fwVectorType(8);
+    const unsigned packBytes = b.getBitBlockWidth() / 8;
+    for (unsigned i = 0; i < step; i += packBytes) {
+        Value * const offset = b.getSize(i);
+        b.CreateAlignedStore(b.CreateAlignedLoad(packTy, b.CreateGEP(byteTy, source, offset), 1), b.CreateGEP(byteTy, outputPtr, offset), 1);
+    }
+    Value * const copied = b.CreateSelect(noneMarked, ZERO, STEP);
+    b.CreateBr(next);
+
+    b.SetInsertPoint(mix);
+    Value * marked = ZERO;    // the number so far
+    for (unsigned k = 0; k < words; k++) {
+        Value * const word = mask[k];
+        Value * const fromMarked = b.CreateGEP(byteTy, nextMarked, marked);
+        Value * const fromUnmarked = b.CreateGEP(byteTy, nextUnmarked, b.CreateSub(b.getSize(k * W), marked));
+        Value * const wordOutput = b.CreateGEP(byteTy, outputPtr, b.getSize(k * W));
+        if (lookup) {
+            mergeByLookup(b, table, word, fromMarked, fromUnmarked, wordOutput);
+        } else {
+            mergeByExpansion(b, word, fromMarked, fromUnmarked, wordOutput);
+        }
+        marked = b.CreateAdd(marked, b.CreateZExtOrTrunc(b.CreatePopcount(word), sizeTy));
+    }
+    b.CreateBr(next);
+
+    b.SetInsertPoint(next);
+    PHINode * const markedCount = b.CreatePHI(sizeTy, 2);
+    markedCount->addIncoming(copied, copy);
+    markedCount->addIncoming(marked, mix);
+    Value * const nextPos = b.CreateAdd(pos, STEP);
+    pos->addIncoming(nextPos, next);
+    markedPos->addIncoming(b.CreateAdd(markedPos, markedCount), next);
+    b.CreateCondBr(b.CreateICmpULT(nextPos, end), mergeLoop, done);
+    b.SetInsertPoint(done);
+}
+
+void ByteMergeKernel::mergeByExpansion(KernelBuilder & b, Value * const mask, Value * const marked, Value * const unmarked, Value * const output) {
+    IntegerType * const sizeTy = b.getSizeTy();
+    Type * const byteTy = b.getInt8Ty();
+    Type * const packTy = b.fwVectorType(8);
+    const unsigned packBytes = b.getBitBlockWidth() / 8;
+    IntegerType * const packMaskTy = b.getIntNTy(packBytes);
+    Value * before = b.getSize(0);
+    for (unsigned i = 0; i < W; i += packBytes) {
+        Value * const packMask = b.CreateTrunc(b.CreateLShr(mask, i), packMaskTy);
+        Value * const fromMarked = b.CreateAlignedLoad(packTy, b.CreateGEP(byteTy, marked, before), 1);
+        Value * const fromUnmarked = b.CreateAlignedLoad(packTy, b.CreateGEP(byteTy, unmarked, b.CreateSub(b.getSize(i), before)), 1);
+        Value * const merged = b.simd_or(b.mvmd_expand(8, fromMarked, packMask), b.mvmd_expand(8, fromUnmarked, b.CreateNot(packMask)));
+        b.CreateAlignedStore(b.fwCast(8, merged), b.CreateGEP(byteTy, output, b.getSize(i)), 1);
+        before = b.CreateAdd(before, b.CreateZExtOrTrunc(b.CreatePopcount(packMask), sizeTy));
+    }
+}
+
+void ByteMergeKernel::mergeByLookup(KernelBuilder & b, Value * const table, Value * const mask, Value * const marked, Value * const unmarked, Value * const output) {
+    IntegerType * const wordTy = b.getInt64Ty();
+    Type * const byteTy = b.getInt8Ty();
+    Type * const pairTy = FixedVectorType::get(wordTy, 2);
+    auto splat = [&](uint64_t byte) { return b.getInt64(byte * 0x0101010101010101ULL); };
+    //  The numbers of 1s before each byte of the mask, as bytes.
+    Value * counts = b.CreateSub(mask, b.CreateAnd(b.CreateLShr(mask, 1), splat(0x55)));
+    counts = b.CreateAdd(b.CreateAnd(counts, splat(0x33)), b.CreateAnd(b.CreateLShr(counts, 2), splat(0x33)));
+    counts = b.CreateAnd(b.CreateAdd(counts, b.CreateLShr(counts, 4)), splat(0x0F));
+    counts = b.CreateShl(b.CreateMul(counts, splat(1)), 8);
+    for (unsigned i = 0; i < 8; i++) {
+        auto byteOf = [&](Value * v) {
+            return b.CreateZExtOrTrunc(b.CreateAnd(b.CreateLShr(v, 8 * i), b.getInt64(0xFF)), b.getSizeTy());
+        };
+        Value * const before = byteOf(counts);
+        Value * const position = b.getSize(8 * i);
+        Value * const fromMarked = b.CreateAlignedLoad(wordTy, b.CreateGEP(byteTy, marked, before), 1);
+        Value * const fromUnmarked = b.CreateAlignedLoad(wordTy, b.CreateGEP(byteTy, unmarked, b.CreateSub(position, before)), 1);
+        Value * data = b.CreateInsertElement(UndefValue::get(pairTy), fromMarked, b.getInt32(0));
+        data = b.CreateInsertElement(data, fromUnmarked, b.getInt32(1));
+        Value * shuffle = b.CreateAlignedLoad(wordTy, b.CreateGEP(wordTy, table, byteOf(mask)), 8);
+        shuffle = b.CreateInsertElement(Constant::getNullValue(pairTy), shuffle, b.getInt32(0));
+        Value * const bytes = b.mvmd_shuffle(8, b.fwCast(8, data), b.fwCast(8, shuffle), IDISA::ShuffleMode::ZeroOnHighIndexBit);
+        b.CreateAlignedStore(b.CreateExtractElement(b.fwCast(64, bytes), b.getInt32(0)), b.CreateGEP(byteTy, output, position), 1);
+    }
 }
 
 ElemSpreadShortStrides::ElemSpreadShortStrides(LLVMTypeSystemInterface & ts,
@@ -2485,7 +2687,6 @@ InsertionSpreadMaskKernel::Pending InsertionSpreadMaskKernel::generateSparseWord
                                                                                  Value * outputPtr, Pending pending) {
     Type * const sizeTy = b.getSizeTy();
     IntegerType * const wordTy = b.getInt64Ty();
-    Constant * const ZERO = b.getSize(0);
     Constant * const ONES = ConstantInt::getAllOnesValue(wordTy);
     Constant * const WORD_BITS = b.getSize(64);
     Value * inserted = b.getInt64(0);

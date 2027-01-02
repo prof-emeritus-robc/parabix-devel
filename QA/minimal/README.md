@@ -207,6 +207,7 @@ In the order of the fixes.  `⏎` is a line feed and `x{9}` nine copies of x.
 | possessive_strings_test.py | older; cases added since | `possessive_required` The same, of items that may be empty | `` icgrep '^(?:a*+b?){2}+a' t ``; text: `` aaba⏎ababa⏎aabab⏎ `` |
 | possessive_strings_test.py | older; cases added since | `possessive_required` The longest match of an item of which one part varies in length | `` icgrep '^(?:a+[ab]){1,2}+b' t ``; text: `` aab⏎aabb⏎abaab⏎abaabb⏎ `` |
 | possessive_strings_test.py | older; cases added since | `possessive_required` An error where the longest match is not found | `` icgrep '^(?:a+b|a+[bc]+)?+b' t ``; text: `` ab⏎ `` |
+| grep_output_test.py | 2026-12-02 `87ae1659e`; cases added since | `scan_text_length` ScanBatchKernel: the length of the text where an unterminated last line ends with a scan stride | `` icgrep -scanmatch-blocks=1 '' t ``; text: `` a{511} `` — a NUL was added to the line |
 | csv_tools_test.py | 2026-12-10 `63543e13a` | `grepcsv_unicode` grepcsv: matches found at characters taken to their bytes | `` grepcsv '--regex=(?=.*y)y' t ``; text: `` c⏎é⏎y⏎ `` |
 
 ## Other tests

@@ -658,11 +658,15 @@ void ScanBatchKernel::generateMultiBlockLogic(KernelBuilder & b, Value * const n
 ScanBatchKernel::ScanBatchKernel(LLVMTypeSystemInterface & ts, StreamSet * const Matches, StreamSet * const LineBreakStream, StreamSet * const ByteStream, Scalar * const callbackObject, unsigned strideBlocks, StreamSet * const ContextLines)
     : MultiBlockKernel(ts, "scanBatch" + std::to_string(strideBlocks) + (ContextLines ? "c" : ""),
 // inputs
+//  The end of the last line, if it is unterminated, is one past the end of the text.  The text
+//  is the principal input, so that its length is known with the stride of that position: paced
+//  by a longer stream, that stride need not be final, and then has its length rounded up.  The
+//  others have one position more (Add1), as they would be cut off at the end of the text.
 [&] {
-    Bindings b{Binding{"matchResult", Matches }
-              ,Binding{"lineBreak", LineBreakStream, FixedRate(), ZeroExtended() }
-              ,Binding{"InputStream", ByteStream, FixedRate(), { ZeroExtended(), Deferred() }}};
-    if (ContextLines) b.emplace_back("contextLines", ContextLines, FixedRate(), ZeroExtended());
+    Bindings b{Binding{"matchResult", Matches, FixedRate(), Add1() }
+              ,Binding{"lineBreak", LineBreakStream, FixedRate(), Add1() }
+              ,Binding{"InputStream", ByteStream, FixedRate(), { Principal(), Deferred() }}};
+    if (ContextLines) b.emplace_back("contextLines", ContextLines, FixedRate(), Add1());
     return b;
 }(),
 // outputs

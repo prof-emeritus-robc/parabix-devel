@@ -461,6 +461,7 @@ bracket expressions, POSIX classes `[:name:]`, and property classes `\p{…}`.
 
 Mode flags apply to the rest of the enclosing group: `(?i)`, `(?-i)`, or to a
 group of their own: `(?i:…)`.
+The rest of the group includes the alternatives after the flag, as in Perl and PCRE: `a(?i)b|c` is `a(?i:b)|(?i:c)`.
 
 | Flag | Meaning |
 |---|---|
@@ -477,6 +478,8 @@ group of their own: `(?i:…)`.
 | `(?i)abc` | | `ABC` | match |
 | `(?i:a)B` | | `Ab` | no match |
 | `a(?i)b` | | `aB` | match |
+| `a(?i)b\|c` | | `C` | match |
+| `(?:(?i)a\|b)c` | | `BC` | no match |
 | `(?-i)a` | `-i` | `A` | no match |
 | `foo` | `-w` | `foobar` | no match |
 | `foo\|bar` | `-x` | `foo bar` | no match |

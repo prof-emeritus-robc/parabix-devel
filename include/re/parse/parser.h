@@ -167,6 +167,8 @@ protected:
     virtual RE * parse_RE();
 
     virtual RE * parse_alt();
+
+    RE * parse_alternative(ModeFlagSet groupFlags);
     
     virtual RE * parse_permute();
 

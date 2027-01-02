@@ -191,6 +191,7 @@ In the order of the fixes.  `⏎` is a line feed and `x{9}` nine copies of x.
 | replace_test.py | older; cases added since | `start_anchor_starts` the start of a match of `^` and more than one character is at the first code unit of its first character, in the UTF-8 indexed mode | `` icgrep --replace=<$0> ^.+b$ t ``; text: `` éb⏎ `` |
 | replace_test.py | older; cases added since | `starts_of_nothing` a replacement of an RE that matches nothing, a crash in the UTF-8 indexed mode | `` icgrep --replace=X a*+a t ``; text: `` aa⏎ `` |
 | atomic_groups_test.py | older; cases added since | `matches_nothing` icgrep: `--replace` and `-o` with an RE found to match nothing only as it is compiled | `` icgrep --replace=X -e 'a*+a' t ``; text: `` aab⏎ `` |
+| greptest.xml | older; cases added since | `mode_flag_scope` a mode flag, as `(?i)`, applies to the rest of its group: the later alternatives included, and no more than that | `` icgrep 'a(?i)b\|c\|(?-i)d' t ``; text: `` aB⏎C⏎D⏎A⏎ `` |
 | — | | `parser_threads` Pablo parser: one compile thread at a time | `tests/minimal_kernels`, case parser_threads — a race: 26 of 30 runs failed |
 | — | | `lexer_end` Pablo lexer: a name at the end of a source with no line feed | `tests/minimal_kernels`, case lexer_end |
 | — | | `call_constant` Pipeline: a constant that no kernel uses, given to a call | `tests/minimal_kernels`, case call_constant |

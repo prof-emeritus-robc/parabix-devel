@@ -110,13 +110,15 @@ RE * RE_Parser::parse_branch_reset_group() {
     const unsigned base = mCaptureGroupCount;
     unsigned greatest = base;
     mBranchResetDepth++;
+    const ModeFlagSet groupFlags = fModeFlagSet;
     std::vector<RE *> alt;
     do {
         mCaptureGroupCount = base;
-        alt.push_back(parse_seq());
+        alt.push_back(parse_alternative(groupFlags));
         greatest = std::max(greatest, mCaptureGroupCount);
     }
     while (accept('|'));
+    fModeFlagSet = groupFlags;
     mBranchResetDepth--;
     mCaptureGroupCount = greatest;
     return createAlt(alt);
@@ -131,12 +133,37 @@ RE * RE_Parser::parse_RE() {
     return top_level_result;
 }
 
+// The mode groups that give re the flags "to", within a group of the flags "from".
+static RE * changeModes(RE * re, ModeFlagSet from, ModeFlagSet to) {
+    static const std::pair<ModeFlagType, Group::Mode> modes[] = {
+        {CASE_INSENSITIVE_MODE_FLAG, Group::Mode::CaseInsensitiveMode},
+        {GRAPHEME_CLUSTER_MODE, Group::Mode::GraphemeMode},
+        {COMPATIBLE_EQUIVALENCE_MODE, Group::Mode::CompatibilityMode}};
+    for (const auto & m : modes) {
+        if (((from ^ to) & m.first) != 0) {
+            re = Group::Create(m.second, re, ((to & m.first) == 0) ? Group::Sense::Off : Group::Sense::On);
+        }
+    }
+    return re;
+}
+
+// A mode switch, as (?i), applies to the rest of the enclosing group, the alternatives
+// after it included: (?i)a|b is (?i:a|b), and a(?i)b|c is a(?i:b)|(?i:c).  The flags at the
+// start of an alternative are thus those at the end of the one before it, and a group puts back
+// its own at its end.
+RE * RE_Parser::parse_alternative(const ModeFlagSet groupFlags) {
+    const ModeFlagSet flags = fModeFlagSet;
+    return changeModes(parse_seq(), groupFlags, flags);
+}
+
 RE * RE_Parser::parse_alt() {
+    const ModeFlagSet groupFlags = fModeFlagSet;
     std::vector<RE *> alt;
     do {
-        alt.push_back(parse_seq());
+        alt.push_back(parse_alternative(groupFlags));
     }
     while (accept('|'));
+    fModeFlagSet = groupFlags;
     return createAlt(alt);
 }
     
@@ -213,47 +240,16 @@ RE * RE_Parser::parse_mode_group(bool & closing_paren_parsed) {
             fModeFlagSet |= modeBit;
         }
     }
-    if (accept(':')) {
-        RE * group_expr = parse_alt();
-        auto changed = fModeFlagSet ^ savedModeFlagSet;
-        if ((changed & CASE_INSENSITIVE_MODE_FLAG) != 0) {
-            group_expr = Group::Create(Group::Mode::CaseInsensitiveMode, group_expr,
-                                   (fModeFlagSet & CASE_INSENSITIVE_MODE_FLAG) == 0 ? Group::Sense::Off : Group::Sense::On);
-        }
-        if ((changed & GRAPHEME_CLUSTER_MODE) != 0) {
-            group_expr = Group::Create(Group::Mode::GraphemeMode, group_expr,
-                                   (fModeFlagSet & GRAPHEME_CLUSTER_MODE) == 0 ? Group::Sense::Off : Group::Sense::On);
-        }
-        if ((changed & COMPATIBLE_EQUIVALENCE_MODE) != 0) {
-            group_expr = Group::Create(Group::Mode::CompatibilityMode, group_expr,
-                                   (fModeFlagSet & COMPATIBLE_EQUIVALENCE_MODE) == 0 ? Group::Sense::Off : Group::Sense::On);
-        }
-        fModeFlagSet = savedModeFlagSet;
-        closing_paren_parsed = false;
-        return group_expr;
-    } else {  // if *_cursor == ')'
+    const ModeFlagSet newFlags = fModeFlagSet;
+    closing_paren_parsed = !accept(':');
+    if (closing_paren_parsed) {
+        // The rest of the alternative; those after it have the flags too (parse_alternative).
         require(')');
-        closing_paren_parsed = true;
-        auto changed = fModeFlagSet ^ savedModeFlagSet;
-        if ((changed & (CASE_INSENSITIVE_MODE_FLAG|GRAPHEME_CLUSTER_MODE|COMPATIBLE_EQUIVALENCE_MODE)) != 0) {
-            RE * group_expr = parse_seq();
-            if ((changed & CASE_INSENSITIVE_MODE_FLAG) != 0) {
-                group_expr = Group::Create(Group::Mode::CaseInsensitiveMode, group_expr,
-                                       (fModeFlagSet & CASE_INSENSITIVE_MODE_FLAG) == 0 ? Group::Sense::Off : Group::Sense::On);
-            }
-            if ((changed & GRAPHEME_CLUSTER_MODE) != 0) {
-                group_expr = Group::Create(Group::Mode::GraphemeMode, group_expr,
-                                       (fModeFlagSet & GRAPHEME_CLUSTER_MODE) == 0 ? Group::Sense::Off : Group::Sense::On);
-            }
-            if ((changed & COMPATIBLE_EQUIVALENCE_MODE) != 0) {
-                group_expr = Group::Create(Group::Mode::CompatibilityMode, group_expr,
-                                       (fModeFlagSet & COMPATIBLE_EQUIVALENCE_MODE) == 0 ? Group::Sense::Off : Group::Sense::On);
-            }
-            return group_expr;
-        }
-        else return Seq::Create();
+        return changeModes(parse_seq(), savedModeFlagSet, newFlags);
     }
-
+    RE * const group_expr = parse_alt();
+    fModeFlagSet = savedModeFlagSet;
+    return changeModes(group_expr, savedModeFlagSet, newFlags);
 }
 
 // Parse some kind of parenthesized group.  Input precondition: mCursor

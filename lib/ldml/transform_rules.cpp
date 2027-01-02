@@ -267,8 +267,10 @@ public:
     RE * transformRep(Rep * rep) override {
         RE * const e = transform(rep->getRE());
         //  No further repetition: where no string of a set ends, its longest does
-        //  not either (its plain form, without the assertions of e).
-        RE * const further = longestString(rep->getRE(), true) ? rep->getRE() : e;
+        //  not either (its plain form, without the assertions of e).  The start of the
+        //  text, which a complement matches, is no further repetition: a run that
+        //  reaches it ends there.
+        RE * const further = dropBoundary(longestString(rep->getRE(), true) ? rep->getRE() : e, false, true, false);
         const int lb = rep->getLB();
         const int ub = rep->getUB();
         if (ub == Rep::UNBOUNDED_REP) {

@@ -827,7 +827,10 @@ struct RelationshipGraphBuilder {
             bool valid = true;
             forEachMember(streamSet, [&](const unsigned s) {
                 for (const auto e : make_iterator_range(out_edges(s, G))) {
-                    const auto reader = child(target(e, G), G);
+                    const auto binding = target(e, G);
+                    // (An input of a kernel already removed as a duplicate has no reader.)
+                    if (out_degree(binding, G) == 0) continue;
+                    const auto reader = child(binding, G);
                     valid &= reader != p_out && phaseOf(reader) <= phaseOf(r.second);
                 }
             });

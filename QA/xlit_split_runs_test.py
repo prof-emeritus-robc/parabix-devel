@@ -38,6 +38,9 @@ GROUPS = [
     # ... of several characters, in two rules
     ("a k+ b c > ;\nb k+ c > ;\n",
      [("akbcbc", "bc"), ("bkcbkkc", ""), ("bkck", "k"), ("akbckbc", "kbc")]),
+    # An earlier rule matches at the last character of the run by a string of a set
+    ("([k{ka}]) } b > $1 1 ;\nk+ a > X ;\n",
+     [("kkab", "Xb"), ("kab", "ka1b"), ("kkkab", "Xb"), ("kka", "X"), ("kkb", "kk1b"), ("ka", "X")]),
 ]
 
 

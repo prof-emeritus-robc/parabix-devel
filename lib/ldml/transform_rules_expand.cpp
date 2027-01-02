@@ -1147,13 +1147,24 @@ std::vector<Rule *> SplitLeadingRuns(const std::vector<Rule *> & rules, unsigned
         std::vector<RE *> items;
         if (const Seq * seq = dyn_cast<Seq>(text)) items.assign(seq->begin(), seq->end()); else items.push_back(text);
         if (!CharSetAnalysis::isSet(items.front())) return Match::Within;
+        //  (A string of the set that begins with a character of R: its second
+        //  character, as that of a text.)
+        UCD::UnicodeSet chars;
+        std::set<std::u32string> strings;
+        if (!expander.alternatives(items.front(), chars, strings)) return Match::Within;
+        bool atLast = false;
+        for (const std::u32string & str : strings) {
+            if (str.size() < 2 || !R.contains(str[0])) continue;
+            if (R.contains(str[1])) return Match::Within;
+            atLast |= next.contains(str[1]);
+        }
         items.erase(items.begin());
         if (s->hasAfterContext()) items.push_back(s->getAfterContext());
         UCD::UnicodeSet second;
         nullable = false;
         if (!textFirsts(makeSeq(items.begin(), items.end()), sets, second, nullable) || nullable) return Match::Within;
         if (second.intersects(R)) return Match::Within;
-        return second.intersects(next) ? Match::AtLast : Match::None;
+        return atLast || second.intersects(next) ? Match::AtLast : Match::None;
     };
     //  The position in out of each earlier rule (as written there).
     std::map<const ConversionRule *, size_t> outAt;

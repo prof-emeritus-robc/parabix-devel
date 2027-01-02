@@ -279,7 +279,7 @@ used, other than for icgrep's choice of lines, where the cheapest is (§2.1):
 
 | mode | length alphabet / index alphabet | positions | when |
 |---|---|---|---|
-| **Byte mode** (fixed UTF-8) | UTF-8 / UTF-8 | code units | every CC has one UTF-8 length (`validateFixedUTF8`), no references, and none of the exclusions below; with few CCs the CCs are compiled on the bytes, without S2P (`byteCClimit`) |
+| **Byte mode** (fixed UTF-8) | UTF-8 / UTF-8 | code units | every CC has one UTF-8 length (`validateFixedUTF8`), references only as below, and none of the exclusions below; with few CCs the CCs are compiled on the bytes, without S2P (`byteCClimit`) |
 | **UTF-8 indexed** | Unicode / UTF-8 | code units, characters stepped by `UTF8_index` (`IndexedAdvance`) | not byte mode, no references, for MatchStarts and SearchReplace a forward strategy for the starts of every alternative there (`utf8IndexedStartsFailures`, below), each lookahead of more than one character whose body has several UTF-8 lengths, or with a boundary, matched by a Unicode-indexed pipeline of its own (`LAuni_`, below), exact spans where spans are computed, no `unicodeBasisOverride` (`-UnicodeBasisMode`), no `-Unicode-lines` (`forceUnicodeIndexing`) |
 | **Unicode indexed** | Unicode / Unicode | characters (a basis per character, compressed by `FilterByMask`; results spread back to the bytes) | otherwise: the fallback |
 
@@ -290,6 +290,12 @@ Byte mode is also ruled out:
   U+FFFD would match an ill-formed subpart of 1–3 code units; neither applies
   when the client has repaired its input (`RE_ModeOptions::wellFormedInput`,
   default `RE_WellFormedInputByDefault`, set by xlit);
+- for a back reference that byte mode cannot compare (`byteReferenceFailure`). The
+  code units of a capture are compared with those at a distance before them, so both
+  have to be fixed in code units: `([a-z])\1`, `(é)[аб]\1`; not `([aé])\1`. Nor can a
+  property of the characters be compared (`\p{scf=\1}`). For a search and replace,
+  references keep full Unicode indexing, which also replaces ill-formed input in the
+  result, where byte mode leaves it as it is;
 - for an RE that can match the empty string and has assertions (byte mode tries
   every code unit, so a zero-width match conditioned by lookarounds could succeed
   inside a multibyte character);
@@ -420,12 +426,12 @@ preconditions. So is one that would match it wrongly with none to fail
 
 - where full Unicode indexing is required (`forceUnicodeIndexing`), or dropped input;
 - UTF-8 indexed: a back reference, which is at a distance in characters;
-- byte mode: a class of characters of several UTF-8 lengths, a property or `.`, as the
+- byte mode: a back reference that compares a property of characters; a class of
+  characters of several UTF-8 lengths, a property or `.`, as the
   item after it is taken to be one code unit on (`,,[é中]`); an empty match that may
   be found within a character; partial spans that may split one.
 
-For some REs byte mode can be given though it is not chosen, as for
-`([a-z])\1`, whose distance is fixed in code units. `-ShowPlan` prints, after the mode of an
+`-ShowPlan` prints, after the mode of an
 RE, the other two: why each was not chosen, and whether it can be given (`otherModes`).
 `QA/mode_perf.py` times the three, and works out the cost of an indexed advance and of
 full Unicode indexing on a machine.
@@ -459,14 +465,15 @@ If the first mode has none of these, no other is tried: most REs are not
 transformed more than once.
 
 The costs (`ModeCostTable`) are fits to `QA/mode_perf.py` on three machines: the Xeon
-W-2102 for AVX-512; that and the i7-7700 for AVX2, and for x86 without PEXT and PDEP;
-and the M3 for ARM. `--re-mode-costs` takes those of another machine than the host, for
+W-2102 for AVX-512; the i7-7700 for AVX2; both for x86 without PEXT and PDEP; and the
+M3 for ARM. `--re-mode-costs` takes those of another machine than the host, for
 tests, or `none`, the first mode that can match the RE. With them, Unicode indexing
-replaces the UTF-8 indexed mode from 3 short indexed advances with PEXT and PDEP, and
-from 1 without them or on ARM, if its codes are of 1 or 2 streams. By those measurements, the modes chosen take 53%
-of the time of the first modes on the M3, over all the patterns of the script, 87% on the
-i7-7700 and 74% on the W-2102; the best mode for each pattern would take 51%, 83% and 72%.
-Most of the rest is `([a-z])\1`, which byte mode is not yet used for.
+replaces the UTF-8 indexed mode from 3 short indexed advances with AVX-512 and from 5 with
+AVX2, and from 1 without PEXT and PDEP or on ARM, if its codes are of 1 or 2 streams. By
+those measurements, the mode chosen for each pattern of the script is the best for it, as a
+sum over the three texts, or within 0.5% of it. All of them take 52% of the time
+of the modes that were used before costs, and before references in byte mode, on the M3, 83%
+on the i7-7700 and 72% on the W-2102.
 
 What the estimates leave out: the spans, starts and replacements of the other goals; the
 text, which is not known (Unicode indexing costs more on texts of 3-byte characters); and
@@ -1314,7 +1321,7 @@ icgrep matches the alternation of the members, xlit the longest, possessively.
   of their own, as the `LAuni_` lookaheads are: lookaheads matched by
   reversal (a nested pipeline whose text may be extended), the spans that are
   not exact in the UTF-8 indexed mode, and back-references; the cost of a mode (§2.1)
-  for the other goals, and for byte mode with back-references; lookahead chains on the code units (`codeUnitChainStarts`) as a
+  for the other goals; lookahead chains on the code units (`codeUnitChainStarts`) as a
   starts strategy of the code-unit goals, in byte mode and in the UTF-8
   indexed mode; `removeNullablePrefix` for
   MatchEnds.

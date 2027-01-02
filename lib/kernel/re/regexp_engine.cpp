@@ -1483,6 +1483,10 @@ static bool expandsTooFar(RE * re, const cc::Alphabet * lengthAlphabet, const RE
 // --max-log2-repetition-steps, whatever the mode.
 static std::vector<PreconditionFailure> repetitionLimitFailures(RE * re, RE_Goal goal);
 
+// Why the back references of an RE cannot be compared in byte mode: the code units of a
+// capture are compared with those at a fixed distance before.  Empty if they can be.
+static std::string byteReferenceFailure(RE * re, const RE_ModeOptions & opts);
+
 static const char * const RequiresUnicodeIndexing = "full Unicode indexing is required (by -Unicode-lines, references "
                                                     "in a replacement, or the tool)";
 
@@ -1505,7 +1509,7 @@ static RE_Mode determineMode(RE * re, const RE_ModeOptions & opts, std::string &
     // for most efficient processing.   Otherwise we must use full
     // Unicode length calculations.
     bool useFixedUTF8 = true;
-    auto exclude = [&](const char * reason) {
+    auto exclude = [&](const std::string & reason) {
         if (useFixedUTF8) notByteMode = reason;
         useFixedUTF8 = false;
     };
@@ -1513,7 +1517,13 @@ static RE_Mode determineMode(RE * re, const RE_ModeOptions & opts, std::string &
     if (opts.forceUnicodeIndexing) exclude(RequiresUnicodeIndexing);
     if (!validateFixedUTF8(re)) exclude("it has a class of characters of several UTF-8 lengths, a property, "
                                         "a name or `.`");
-    if (hasReference(re)) exclude("it has a back reference");
+    if (useFixedUTF8 && hasReference(re)) {
+        // (Search and replace with byte mode leaves ill-formed input as it is, which it
+        // replaces with Unicode indexing.)
+        const std::string failure = (opts.goal == RE_Goal::SearchReplace) ? "it has a back reference, in a search and replace"
+                                                                         : byteReferenceFailure(re, opts);
+        if (!failure.empty()) exclude(failure);
+    }
     // (A repetition of a fixed length in characters may vary in code units.)
     if (useFixedUTF8 && expandsTooFar(re, &cc::UTF8, opts)) {
         exclude("it has a bounded repetition expanded too far on code units");
@@ -1755,6 +1765,7 @@ static std::string wrongInForcedMode(RE * re, const RE_ModeOptions & opts) {
         // (An item after such a class is taken to be a code unit after it.)
         return "a class of characters of several UTF-8 lengths, a property, a name or `.` takes one code unit there";
     }
+    if (hasPropertyReference(re)) return "a back reference compares a property of characters";
     const bool codeUnitGoal = (opts.goal == RE_Goal::MatchStarts) || (opts.goal == RE_Goal::SearchReplace);
     if ((codeUnitGoal || hasAssertion(re)) && (getLengthRange(re, &cc::UTF8).first == 0)) {
         return "an empty match may be found within a character";
@@ -8362,6 +8373,21 @@ static std::vector<PreconditionFailure> modeFailures(const PreparedRE & prepared
     return failures;
 }
 
+static std::string byteReferenceFailure(RE * re, const RE_ModeOptions & opts) {
+    if (hasPropertyReference(re)) return "it has a back reference that compares a property of characters";
+    QuietREPrinting quiet;
+    auto fails = [&](RE_Goal goal) {
+        ModeTransformation M(&cc::UTF8, &cc::UTF8);
+        M.mAllowReversal = opts.reversal;
+        return !M.failures(M.transform(re, goal), goal).empty();
+    };
+    if (fails(opts.goal)) return "it has a back reference that is not of a fixed length at a fixed distance in code units";
+    if ((opts.spansComputed || opts.partialSpans) && (opts.goal == RE_Goal::MatchEnds) && fails(RE_Goal::MatchSpans)) {
+        return "it has a back reference, and its spans are not exact in code units";
+    }
+    return "";
+}
+
 static bool byteModePartialSpans(RE * re, const RE_ModeOptions & opts) {
     QuietREPrinting quiet;
     ModeTransformation M(&cc::UTF8, &cc::UTF8);
@@ -8471,9 +8497,10 @@ struct ModeCostTable {
     unsigned filteredRepetition;
     unsigned lookahead;         // UTF-8 indexed: a lookahead with a pipeline of its own
 };
-// The Xeon W-2102; that and the i7-7700 (two columns); the M3.
+// A Xeon W-2102; an i7-7700 (not the AVX2 code of the Xeon, for which Unicode indexing costs
+// less); both of these with PEXT and PDEP off; an M3.
 const ModeCostTable CostsAVX512 = { 51, 250, 133, 25,  97, 280, 180, 230};
-const ModeCostTable CostsAVX2   = { 45, 110, 122, 25,   0, 235, 230, 330};
+const ModeCostTable CostsAVX2   = { 47, 130, 200, 25,   0, 235, 316, 440};
 const ModeCostTable CostsSSE2   = {450, 150, 360, 45,  75, 385, 860, 840};
 const ModeCostTable CostsARM    = {200,  90, 100, 45, 270, 720, 260, 620};
 }

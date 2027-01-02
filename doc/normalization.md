@@ -41,8 +41,8 @@ Older tool-specific names remain as aliases, so that existing scripts keep worki
 | option | values (default first) | meaning |
 |---|---|---|
 | `-focus-filter` | `run`, `byte`, `bit` | extraction of the work: `RunFilterKernel` of the bytes, FilterByMask of the bytes, or FilterByMask of the basis bits |
-| `-reintegrate` | `bit` (x86-64) or `run` (ARM), `byte-replace`, `byte-spread` | merging transformed and unchanged data: `RunMergeKernel`, spread plus ByteReplaceByMask, spread plus OR, or MergeByMask of basis bits |
-| `-unmodified-filter` | `run`, `byte` | extraction of the unchanged bytes for byte reintegration (not used with `-reintegrate=bit`) |
+| `-reintegrate` | `byte` (x86-64) or `run` (ARM), `bit`, `byte-replace`, `byte-spread` | merging transformed and unchanged data: MergeByMask of bytes, `RunMergeKernel`, MergeByMask of basis bits, spread plus ByteReplaceByMask, or spread plus OR |
+| `-unmodified-filter` | `run`, `byte` | extraction of the unchanged bytes for byte reintegration (not used with `-reintegrate=bit` or `byte`) |
 | `-fill-run-gaps=N` | 0 | add gaps of at most N unchanged bytes between work regions to the work |
 | `-NoFocus` | off | transform the whole text |
 | `-focus-layers=` | none | a pipeline phase boundary after the given stages (`focus`, `filter`, `placement`, `transform`) |

@@ -1784,6 +1784,12 @@ These options control the compilation of character classes to bit stream logic.
 These options choose among implementations of the stream utility kernels.
 
 ```text
+  --byte-merge-mode=<value>            - MergeByMask of one stream of bytes (default: auto)
+    =auto                              -   as chosen for the CPU
+    =expand                            -   by vector expansion of the bytes of each source
+    =lookup                            -   8 bytes at a time, by a table of shuffles
+    =runs                              -   RunMerge: whole runs by memcpy
+    =elements                          -   by the kernel for elements of any width
   --ElemSpread                         - Use ElemSpreadKernel in place of byte spread by mask
   --filter-by-mask=<setting=value,...> - Settings of FilterByMask in place of those that it chooses,
                                          for tests and measurements (doc/filter-by-mask.md). Bit
@@ -1865,11 +1871,13 @@ Implementations of the filter and reintegration stages of focused transforms.
   --NoFocus                      - Process the entire text without filtering to narrow the focus of
                                    work
   --reintegrate=<value>          - Merging of transformed and unmodified data:
-    =bit                         -   MergeByMask of basis bit streams (default on x86-64)
+    =bit                         -   FilterByMask and MergeByMask of basis bit streams
+    =byte                        -   FilterByMask and MergeByMask of bytes (default on x86-64)
     =byte-spread                 -   spread and OR of bytes
     =byte-replace                -   spread and ByteReplaceByMask of bytes
     =run                         -   RunMerge of bytes (default on ARM)
-  --unmodified-filter=<value>    - Extraction of unmodified bytes for byte reintegration:
+  --unmodified-filter=<value>    - Extraction of unmodified bytes for --reintegrate=byte-spread,
+                                   byte-replace and run:
     =byte                        -   FilterByMask
     =run                         -   RunFilter (default)
 ```

@@ -283,11 +283,12 @@ used, other than for icgrep's choice of lines, where the cheapest is (§2.1):
 | **UTF-8 indexed** | Unicode / UTF-8 | code units, characters stepped by `UTF8_index` (`IndexedAdvance`) | not byte mode, no references, for MatchStarts and SearchReplace a forward strategy for the starts of every alternative there (`utf8IndexedStartsFailures`, below), each lookahead of more than one character whose body has several UTF-8 lengths, or with a boundary, matched by a Unicode-indexed pipeline of its own (`LAuni_`, below), exact spans where spans are computed, no `unicodeBasisOverride` (`-UnicodeBasisMode`), no `-Unicode-lines` (`forceUnicodeIndexing`) |
 | **Unicode indexed** | Unicode / Unicode | characters (a basis per character, compressed by `FilterByMask`; results spread back to the bytes) | otherwise: the fallback |
 | **Grapheme cluster indexed** | Unicode / Unicode, over a cluster alphabet | grapheme clusters | `--grapheme-indexing=cluster`, for an RE in grapheme mode throughout, where the client takes it (below) |
+| **Unicode, with an index of the grapheme clusters** | Unicode / `cc::ClusterUnits`, over a cluster alphabet | characters, clusters stepped by `GraphemeClusterIndex` (`IndexedAdvance`) | `--grapheme-indexing=index`, for the same REs, where the RE has forward strategies there (below) |
 
 A mode is *indexed*, with an index stream that marks the ends of characters, where the two alphabets
 differ (`cc::isIndexed`). What depends on the encoding itself, such as the number of code units in a
 character, tests for `cc::UTF8`. `cc::ClusterUnits` is the alphabet of code points as the
-units of grapheme clusters, of any number in each; no mode uses it yet.
+units of grapheme clusters, of any number in each.
 
 **Grapheme cluster indexing** (`RE_PipelineBuilder::prepareClusters`) matches the form of an RE
 over a cluster alphabet (§9) as if each cluster were a character: lengths, repetitions and lookaheads
@@ -311,9 +312,27 @@ spread by the first bytes of the clusters and filled to the last ones with a `Ma
 has no limit of length. Text without match regions, and separate regions (`separateRegions`), are supported.
 Text masks are not.
 
-It is off by default. A client asks for it with `RE_ModeOptions::clusterIndexing`: icgrep does, but for
-`--replace` (a search and replace is over characters), and grepcsv, unless its source is of code
-points (`-u21`, a quote or delimiter of several bytes). Where the RE over clusters has no exact spans and that over
+**With an index of the clusters over the characters** (`--grapheme-indexing=index`), the second filter is
+left out: the codes stay at the last characters of the clusters, and the RE is matched there
+as in the UTF-8 indexed mode, the characters in the place of the UTF-8 code units. Starts are at the first
+characters of clusters, ends at the last, and spans are of whole clusters. The code 0, which
+the other characters have, is in no class. What differs from the UTF-8 indexed mode, as a cluster has no
+limit of length (`clusterUnits`):
+
+- the first characters of the clusters marked at their last ones are found by a filter by the index and a
+  spread by the first characters (`firstCodeUnits`), and spans are completed by a `MatchStar` (`characterSpans`);
+- a class is filled over its clusters from their codes (`codeUnitClassFill`);
+- every lookahead of more than one cluster is a chain on the characters, or has a pipeline of its own
+  over the clusters (`LAuni_`, `textAtClusters`).
+
+There is no reversal: an RE with a lookahead that needs it, without a forward strategy for its starts, or without
+exact spans, is matched with grapheme cluster indexing. Results are at characters, so the source may be
+of code points (`RE_ModeOptions::clusterUnitsOnly`, grepcsv `-u21`), and a search and replace is matched so: its
+text is that of the characters, and the boundaries of its captures are found over the clusters. Captures
+moved back are sorted or rearranged, and not rotated.
+
+Both are off by default. A client asks for them with `RE_ModeOptions::clusterIndexing`, as icgrep and
+grepcsv do. With `=cluster`, a search and replace, and a source of code points, are over characters. Where the RE over clusters has no exact spans and that over
 characters has them, the latter is used. `-ShowPlan` says why an RE is not matched so.
 
 grepcsv doubles the quotes of an RE over characters (`DoubleQuoteEscape`). A quote can be in a cluster with
@@ -1348,7 +1367,7 @@ icgrep matches the alternation of the members, xlit the longest, possessively.
 
 ## 11. Open work
 
-- **Grapheme cluster indexing** (§2): search and replace, and choosing it by itself where it is faster.
+- **Grapheme cluster indexing** (§2): choosing it, and its index over characters, by itself where they are faster.
 - **Filtered repetitions:** lookaheads left unsupported by
   `LookAheadNamer` where reversal is off (xlit) are not yet tried as filtered
   repetitions, as the namers run before the plan.
@@ -1401,7 +1420,7 @@ reversal, anchors, lookbehinds matched forward, no regions),
 (each pattern over 21 bits and codes, compared at every position),
 `grapheme_index_test` (`GraphemeClusterIndex`, for texts of known clusters),
 `cluster_lowering_test` (the forms over cluster alphabets),
-`grapheme_modes_test` (icgrep with grapheme cluster indexing, against Python's `re` on the codes of known clusters),
+`grapheme_modes_test` (icgrep and grepcsv with both kinds of grapheme cluster indexing, against Python's `re` on the codes of known clusters),
 `multiplex_auto_test`, `re_mode_costs_test` (the mode chosen with the costs of each
 machine, and the advances of an estimate against those of the program), the `_multiplexed` variants of the starts, spans and
 lookahead tests, `utf8_errors_test`, `xlit_engine_test`, and greptest

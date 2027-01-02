@@ -124,9 +124,10 @@ extern unsigned MultiplexedStreamLimit;
 
 // How REs in grapheme mode, (?g), are matched: --grapheme-indexing.  Off (the
 // default): over characters, the RE rewritten with grapheme cluster boundaries
-// (re::resolveGraphemeMode); Cluster: over grapheme clusters, each at one position,
+// (re::resolveGraphemeMode); Index: over the characters, with an index of the grapheme
+// clusters, or else as Cluster; Cluster: over grapheme clusters, each at one position,
 // where the client and the RE allow it (see RE_ModeOptions::clusterIndexing).
-enum class GraphemeIndexingMode {Off, Cluster};
+enum class GraphemeIndexingMode {Off, Index, Cluster};
 extern GraphemeIndexingMode GraphemeIndexing;
 
 // The machine by whose costs the regular expression engine chooses the mode of an RE

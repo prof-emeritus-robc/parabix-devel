@@ -157,9 +157,11 @@ NOREGIONS_GROUPS = [
 ]
 
 
-# Over grapheme clusters (--grapheme-indexing=cluster): the starts, and the bytes covered by the
-# matches (-spans).  The text is put together from known clusters, and Python matches
-# a code for each: so the patterns for it are of the codes.  The last text has no line regions.
+# Over grapheme clusters (--grapheme-indexing=cluster), or the characters with an index of the
+# clusters (=index, whose starts are at the first characters of clusters, not at the last): the
+# starts, and the bytes covered by the matches (-spans).  The text is put together from known clusters,
+# and Python matches a code for each: so the patterns for it are of the codes.  Some texts have no
+# line regions.
 CLUSTER_CODES = {"a": "a", "b": "b", "x": "x", "é": "é", " ": " ", "e\u0301": "E", "a\u0323\u0301": "A",
                  "\U0001F468\u200D\U0001F469": "W", "\U0001F1E8\U0001F1E6": "F", "b" + "\u0301" * 70: "B", "\uDCFF": "?"}
 CLUSTER_GROUP = [
@@ -172,6 +174,19 @@ CLUSTER_GROUP = [
     ("(?g)[a&&b]", "(?!)"),                                             # nothing
     ("(?g)\\bx", "(?:^|(?<=[ WF?]))x"),                                  # a boundary of the characters
 ]
+# The strategies that differ with an index: of a prefix in characters and of ^, a star before the
+# rest, lookaheads as chains (of a class with and without the next, and $) and by a pipeline of their
+# own (with a boundary), and a boundary after a lookbehind.
+INDEX_GROUP = [
+    ("(?g)[\\q{e\\u{301}}]a*b", "Ea*b"),
+    ("(?g)^.+x", "^.+x"),
+    ("(?g)[^b]{2,}b", "[^b]{2,}b"),
+    ("(?g)x(?=[^b]*b.$).", "x(?=[^b]*b.$)."),
+    ("(?g).(?![ax]*b)", ".(?![ax]*b)"),
+    ("(?g)a?(?=.{1,2}\\bx).", "a?(?=.{1,2}(?<=[ WF?])x)."),
+    ("(?g)(?<!x)\\B[a-x]{2}", "(?<!x)(?<=[abxéEAB])[abx]{2}"),
+    ("(?g)[a&&b]", "(?!)"),
+]
 
 
 def cluster_failures(tool, tmp):
@@ -180,15 +195,19 @@ def cluster_failures(tool, tmp):
     clusters = list(CLUSTER_CODES)
     text = [[rng.choice(clusters) for _ in range(rng.choice([0, 1, 3, 8, 12]))] for _ in range(300)]
     path = os.path.join(tmp, "clusters.txt")
-    for lines, options in [(text, []), (text, ["-spans", "-BlockSize=128"]), (text[:12], ["-spans", "-segment-size=512"]),
-                           ([sum(text[:40], [])], ["-noregions"])]:
+    cluster, index = "--grapheme-indexing=cluster", "--grapheme-indexing=index"
+    for lines, options in [(text, [cluster]), (text, [cluster, "-spans", "-BlockSize=128"]),
+                           (text[:12], [cluster, "-spans", "-segment-size=512"]), ([sum(text[:40], [])], [cluster, "-noregions"]),
+                           (text, [index, "-BlockSize=128"]), (text, [index, "-spans", "-segment-size=512"]),
+                           ([sum(text[:8], [])], [index, "-spans", "-noregions", "-BlockSize=512"])]:
         regions = "-noregions" not in options
         # (Without line regions, no anchors.)
-        group = CLUSTER_GROUP if regions else [c for c in CLUSTER_GROUP if not re.search("[$^](?!a|x)", c[0])]
+        group = INDEX_GROUP if index in options else CLUSTER_GROUP
+        group = group if regions else [c for c in group if not re.search("[$^](?!a|x)", c[0])]
         data = "\n".join("".join(line) for line in lines).encode("utf-8", "surrogateescape") + (b"\n" if regions else b"")
         with open(path, "wb") as f:
             f.write(data)
-        args = [tool, "--grapheme-indexing=cluster"] + options + [a for p, _ in group for a in ("-e", p)] + [path]
+        args = [tool] + options + [a for p, _ in group for a in ("-e", p)] + [path]
         run = subprocess.run(args, capture_output=True)
         out = run.stdout.split(b"\n", len(group))[-1]
         if run.returncode != 0 or len(out) != len(data):
@@ -197,6 +216,7 @@ def cluster_failures(tool, tmp):
         for i, (parabix, python) in enumerate(group):
             expected = set()
             offset = 0
+            at_first = (index in options)
             for line in lines:
                 codes = "".join(CLUSTER_CODES[c] for c in line)
                 at = [offset]       # the byte position of each cluster, and of the end of the line
@@ -206,7 +226,12 @@ def cluster_failures(tool, tmp):
                 for p in range(len(codes) + 1):
                     if "-spans" not in options:
                         if re.compile(python).match(codes, p):
-                            expected.add(at[p + 1] - 1 if p < len(codes) else at[p])
+                            if p == len(codes):
+                                expected.add(at[p])
+                            elif at_first:
+                                expected.add(at[p] + len(line[p][0].encode("utf-8", "surrogateescape")) - 1)
+                            else:
+                                expected.add(at[p + 1] - 1)
                         continue
                     for q in range(p + 1, len(codes) + 1):
                         if re.compile("(?:%s)(?=.{%d}\\Z)" % (python, len(codes) - q)).match(codes, p):

@@ -174,10 +174,13 @@ struct RE_ModeOptions {
     // where a repetition, expanded on UTF-8 code units, is counted in log2 steps there.
     bool atomicGroups = false;
     // Whether the client takes the results of an RE in grapheme mode, (?g), at the positions of
-    // grapheme clusters (see PreparedRE::clusters), for any goal but a search and replace, and a
-    // source of UTF-8 (without a text mask).  Full Unicode indexing is then used, of clusters in
-    // place of characters, where re::GraphemeIndexing says so and the RE allows it.
+    // grapheme clusters (see PreparedRE::clusters), or those of characters with an index of the
+    // clusters, for a source without a text mask.  Full Unicode indexing is then used, where
+    // re::GraphemeIndexing says so and the RE allows it.  (A search and replace has the latter only.)
     bool clusterIndexing = false;
+    // With clusterIndexing, whether the source is of code points: the clusters are then indexed over
+    // them (&cc::ClusterUnits), if at all.
+    bool clusterUnitsOnly = false;
     // Whether the RE is a part of one over grapheme clusters as prepared: its modes and properties
     // are resolved (a boundary property left in it is one of the characters, and has no form
     // in classes of clusters).
@@ -190,7 +193,7 @@ struct RE_ModeOptions {
 
 struct RE_Mode {
     const cc::Alphabet * lengthAlphabet;  // &cc::UTF8 or &cc::Unicode
-    const cc::Alphabet * indexAlphabet;   // &cc::UTF8 or &cc::Unicode
+    const cc::Alphabet * indexAlphabet;   // &cc::UTF8, &cc::Unicode or (see PreparedRE::clusters) &cc::ClusterUnits
 };
 
 //
@@ -208,11 +211,15 @@ struct PreparedRE {
     RE_Mode mode{nullptr, nullptr};
     RE_ModeOptions options;
     // If set, re is an RE over grapheme clusters, whose CCs are of this alphabet (see
-    // re::resolveModesToClusters), and the mode is full Unicode indexing with one position for each
-    // cluster (lengths are numbers of clusters).
+    // re::resolveModesToClusters), and lengths are numbers of clusters.  The mode is full Unicode
+    // indexing with one position for each cluster, or (index alphabet &cc::ClusterUnits) with one
+    // for each character and an index of the clusters, as the UTF-8 indexed mode has one of the
+    // characters: starts are then at the first characters of clusters, ends at the last.
     const cc::ClusterAlphabet * clusters = nullptr;
     // With RE_ModeOptions::clusterIndexing, why an RE in grapheme mode is not (else empty).
     std::string notClusters = {};
+    // Likewise, why the clusters are not indexed over the characters (GraphemeIndexingMode::Index).
+    std::string notClusterUnits = {};
     // For -ShowPlan: each mode not used, and why (see otherModes).
     std::vector<std::string> otherModes;
     // The range of match lengths, in the mode's length alphabet.
@@ -1120,7 +1127,8 @@ protected:
     void addExternal(std::string extName, ExternalStream s);
 
     // The codes of the grapheme clusters of a source of UTF-8 (the basis), one position for each
-    // (see PreparedRE::clusters), from the characters: their index, and the match regions.
+    // (see PreparedRE::clusters), from the characters: their index, and the match regions.  In the
+    // mode of &cc::ClusterUnits, the codes stay at the last characters of the clusters.
     void prepareClusters(re::RE * re, kernel::StreamSet * basis, kernel::StreamSet * matchStarts, kernel::StreamSet * matchFollows);
     // What the boundary properties of the characters are computed from, where the positions are
     // those of clusters: the basis of UTF-8, the index of the characters in it, and, at the
@@ -1131,9 +1139,21 @@ protected:
         kernel::StreamSet * matchStarts;
         kernel::StreamSet * matchFollows;
         kernel::StreamSet * clusterStarts;
+        kernel::StreamSet * clusterIndex;   // (the last characters of the clusters)
         kernel::StreamSet * codepoints;     // (made when needed)
     };
     std::shared_ptr<ClusterCharacters> mCharacters;
+    kernel::StreamSet * charactersOfClusters();     // (the codepoints)
+    // In the mode of &cc::ClusterUnits: the same text with one position for each cluster, for the
+    // parts of an RE that need it (made when needed).
+    std::shared_ptr<RE_context> mAtClusters;
+    bool clusterUnits() const {return mCtxt.mCodeUnitAlphabet == &cc::ClusterUnits;}
+    const RE_context & textAtClusters();
+    // In an indexed mode, the first code units of the characters whose last ones are marked (in
+    // firsts, if given).
+    kernel::StreamSet * firstCodeUnits(kernel::StreamSet * marks, kernel::StreamSet * firsts = nullptr);
+    // In an indexed mode, the code units of the characters whose last ones are in the spans.
+    void characterSpans(kernel::StreamSet * marks, kernel::StreamSet * spans);
     // The positions that a boundary property holds before (a cluster position: before its
     // first character).
     kernel::StreamSet * boundaryMarks(re::PropertyExpression * pe);
@@ -1413,6 +1433,8 @@ protected:
     // matches of the search pattern (two streams per capture), with Unicode
     // code units.
     kernel::StreamSet * captureBoundaries(const re::CaptureWalk & walk, const SelectedMatches & m);
+    // The same, of a text with one position for each character (or grapheme cluster).
+    kernel::StreamSet * captureBoundaries(const re::CaptureWalk & walk, kernel::StreamSet * text, const SelectedMatches & m);
     kernel::StreamSet * backwardWalk(const re::CaptureWalk & walk, kernel::StreamSet * ends, kernel::StreamSet * covered,
                                      kernel::StreamSet * classes);
 
@@ -1519,6 +1541,7 @@ private:
     // (See PreparedRE::clusters and notClusters.)
     const cc::ClusterAlphabet * mClusters = nullptr;
     std::string mNotClusters;
+    std::string mNotClusterUnits;
 };
 
 //

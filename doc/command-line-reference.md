@@ -1682,6 +1682,7 @@ These options choose among strategies for compiling regular expressions (doc/re-
                                          (0: never)
   --grapheme-indexing=<value>          - How regular expressions in grapheme mode, (?g), are matched
     =off                               -   over characters, with the boundaries of the grapheme clusters (default)
+    =index                             -   over characters, with an index of the grapheme clusters, where the regular expression allows it, or else as cluster
     =cluster                           -   over grapheme clusters, where the regular expression allows it (icgrep, grepcsv)
   --grep-phase-boundaries              - A pipeline phase boundary before the matched lines are
                                          selected (with context or colors)

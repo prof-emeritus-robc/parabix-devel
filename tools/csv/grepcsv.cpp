@@ -467,7 +467,8 @@ int main(int argc, char *argv[]) {
     const bool headerInInput = csv::HeaderSpec.empty();
     RE_ModeOptions opts;
     opts.transformResolved = csvRE;
-    opts.clusterIndexing = !codepointSource();
+    opts.clusterIndexing = true;
+    opts.clusterUnitsOnly = codepointSource();
     const PreparedRE searchRE = prepareRE(re::RE_Parser::parse(Regex), opts);
     const bool staged = ReversalStages::selected(searchRE, inputBytes(in.fd));
     CSVFunctionType fn = staged ? nullptr : generatePipeline(driver, colNos, searchRE, headerInInput);

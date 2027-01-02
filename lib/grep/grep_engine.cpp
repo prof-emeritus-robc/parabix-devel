@@ -320,7 +320,7 @@ void GrepEngine::initRE(re::RE * re) {
     opts.partialSpans = mColoring;
     opts.spansComputed = mColoring || (mOnlyMatching && !mOnlyMatchingSilent);
     // (Lines from marks at the last characters of grapheme clusters, and spans by codeUnitSpans.)
-    opts.clusterIndexing = needsOnlyMatchedLines() || opts.spansComputed;
+    opts.clusterIndexing = needsOnlyMatchedLines() || opts.spansComputed || (mReplacement != nullptr);
     if (mReplacement) {
         // The engine replaces the matches; the lines are printed uncolored.
         mColoring = false;

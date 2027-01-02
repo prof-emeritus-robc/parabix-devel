@@ -203,6 +203,9 @@ static cl::opt<GraphemeIndexingMode, true>
                            cl::desc("How regular expressions in grapheme mode, (?g), are matched"),
                            cl::values(clEnumValN(GraphemeIndexingMode::Off, "off", "over characters, with the "
                                                  "boundaries of the grapheme clusters (default)"),
+                                      clEnumValN(GraphemeIndexingMode::Index, "index", "over characters, with an index "
+                                                 "of the grapheme clusters, where the regular expression allows it, "
+                                                 "or else as cluster"),
                                       clEnumValN(GraphemeIndexingMode::Cluster, "cluster", "over grapheme clusters, "
                                                  "where the regular expression allows it (icgrep, grepcsv)")),
                            cl::cat(codegen::RE_EngineOptions));

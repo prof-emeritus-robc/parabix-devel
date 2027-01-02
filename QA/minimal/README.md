@@ -207,6 +207,9 @@ In the order of the fixes.  `⏎` is a line feed and `x{9}` nine copies of x.
 | possessive_strings_test.py | older; cases added since | `possessive_required` The same, of items that may be empty | `` icgrep '^(?:a*+b?){2}+a' t ``; text: `` aaba⏎ababa⏎aabab⏎ `` |
 | possessive_strings_test.py | older; cases added since | `possessive_required` The longest match of an item of which one part varies in length | `` icgrep '^(?:a+[ab]){1,2}+b' t ``; text: `` aab⏎aabb⏎abaab⏎abaabb⏎ `` |
 | possessive_strings_test.py | older; cases added since | `possessive_required` An error where the longest match is not found | `` icgrep '^(?:a+b|a+[bc]+)?+b' t ``; text: `` ab⏎ `` |
+| nested_pipeline_outputs.cpp | 2026-12-20 `4b10d5511` | `trace_buffers_overflow` -TraceDynamicBuffers: the array of the history of a buffer has the size of its entries (a crash after some expansions) | `` icgrep -TraceDynamicBuffers -thread-num=1 -segment-size=1 -filtered-rep-threshold=3 -c '(?:cd\|ef){3}' t ``; text: `` cdefcda{1000000} `` |
+| greptest.xml | older; cases added since | `strings_within_lines` RE engine: the strings of `(s1\|s2\|…)*` are within a line, where a class has the line break | `` icgrep '1(?:ab\|[\x00-\x7f])*' t ``; text: `` 1ab⏎z⏎ ``; and `` '1(?:a\na)*' ``; text: `` 1a⏎a⏎ `` |
+| greptest.xml | older; cases added since | `end_anchor_in_star` RE engine: an RE that ends with a repetition of none or more of `c$` may end before the line end | `` icgrep 'ab(?:c$)*' t ``; text: `` abcc⏎abc⏎ab⏎ `` |
 | grep_output_test.py | 2026-12-02 `87ae1659e`; cases added since | `scan_text_length` ScanBatchKernel: the length of the text where an unterminated last line ends with a scan stride | `` icgrep -scanmatch-blocks=1 '' t ``; text: `` a{511} `` — a NUL was added to the line |
 | csv_tools_test.py | 2026-12-10 `63543e13a` | `grepcsv_unicode` grepcsv: matches found at characters taken to their bytes | `` grepcsv '--regex=(?=.*y)y' t ``; text: `` c⏎é⏎y⏎ `` |
 

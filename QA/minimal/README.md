@@ -185,6 +185,7 @@ In the order of the fixes.  `⏎` is a line feed and `x{9}` nine copies of x.
 | greptest.xml | older; cases added since | `long_advance_in_loop` Pablo: an `Advance` or `IndexedAdvance` by 64 or more, run several times in a block by a `While` | `` icgrep -BlockSize=128 -c '^x(?:ba{64}c)*y$' t ``; text: `` x(ba{64}c){4}y⏎ ``; also by 130, and with `é` by 70 and 130 |
 | greptest.xml | older; cases added since | `limit_modes` icgrep: the lines after the limit of `-m` are not written with `-maxlimit-termination-mode=report` and `terminate` | `` icgrep -maxlimit-termination-mode=report -m=1 a t ``; text: `` a1⏎a2⏎a3⏎ `` |
 | xlit_lines_regions_test.py | older; cases added since | `context_run_at_start` xlit: a run of a complement in a before context that reaches the start of the text | `` xlit --rules-file=r t ``; rules: `` [^a]* c { b → B ; ``; text: `` ycb `` |
+| atomic_groups_test.py | older; cases added since | `matches_nothing` icgrep: `--replace` and `-o` with an RE found to match nothing only as it is compiled | `` icgrep --replace=X -e 'a*+a' t ``; text: `` aab⏎ `` |
 | — | | `parser_threads` Pablo parser: one compile thread at a time | `tests/minimal_kernels`, case parser_threads — a race: 26 of 30 runs failed |
 | — | | `lexer_end` Pablo lexer: a name at the end of a source with no line feed | `tests/minimal_kernels`, case lexer_end |
 | — | | `call_constant` Pipeline: a constant that no kernel uses, given to a call | `tests/minimal_kernels`, case call_constant |

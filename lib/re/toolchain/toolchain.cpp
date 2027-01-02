@@ -177,6 +177,19 @@ static cl::opt<MultiplexMode, true>
                                   clEnumValN(MultiplexMode::Force, "force", "wherever the regular expression allows it")),
                        cl::cat(codegen::RE_EngineOptions));
 
+ModeCostsOf ModeCosts;
+static cl::opt<ModeCostsOf, true>
+    ModeCostsOption("re-mode-costs", cl::location(ModeCosts), cl::init(ModeCostsOf::Host),
+                    cl::desc("The machine by whose costs the indexing mode of a regular expression is chosen"),
+                    cl::values(clEnumValN(ModeCostsOf::Host, "host", "this one, or the one below most like it (default)"),
+                               clEnumValN(ModeCostsOf::AVX512, "avx512", "x86-64 with AVX-512 and BMI2"),
+                               clEnumValN(ModeCostsOf::AVX2, "avx2", "x86-64 with AVX2 and BMI2"),
+                               clEnumValN(ModeCostsOf::SSE2, "sse2", "x86-64 with blocks of 128 bits, or without BMI2"),
+                               clEnumValN(ModeCostsOf::ARM, "arm", "ARM"),
+                               clEnumValN(ModeCostsOf::None, "none", "no costs: byte mode if it can match the regular "
+                                          "expression, or else the UTF-8 indexed mode")),
+                    cl::cat(codegen::RE_EngineOptions));
+
 unsigned MultiplexedStreamLimit;
 static cl::opt<unsigned, true>
     MultiplexedStreamLimitOption("multiplexed-stream-limit", cl::location(MultiplexedStreamLimit), cl::init(8),

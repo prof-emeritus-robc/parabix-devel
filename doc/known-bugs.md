@@ -93,21 +93,10 @@ An entry is removed when its bug is fixed; the fixing commit says so.
   that plan is not implementable and the other is, the other is used
   (`TransformAnalyzer::planWithinFilter`; only `--plan` says so), and an optional, repeated or
   complement item at the end of a text then sees the characters outside the
-  filter. So are Latin-InterIndic in the nine transforms of Latin
-  to Indic scripts, and Latin-ThaiLogical in Latin-Thai; no wrong result is known of
-  them (4000 random texts of each of seven, against ICU 74). Reproduction: with the rules
+  filter. So are Latin-InterIndic in the nine transforms of Latin to Indic
+  scripts, Latin-ThaiLogical in Latin-Thai, and Latin-ConjoiningJamo in Latin to
+  Hangul and Jamo; no wrong result is known of them (4000 random texts of each of
+  nine of the twelve, against ICU 74). Reproduction: with the rules
   `(k) b } b > $1 3 ; a+ [bk] > Z ; [a{ab}] > X ;` as a transform of a directory given by
   `--transforms-dir`, applied by `:: [^k] ; :: transform ;`: `ak` gives `ak`
   (ICU `Xk`). *Last confirmed:* 2027-01-01, a build of `xlit-fixes` with LLVM 18.
-- **An earlier rule's text beyond the end of a run hides a later rule.** Within a
-  filter, where the text of an earlier rule with an after context would go on past
-  the end of the run, a later rule may not match. Reproduction: with the rules
-  `[ck] [ck] a } b > X ; [bc] [^a] > Z ; [ac] [bc] [bk] > Z ;` as a transform of a
-  directory given by `--transforms-dir`, applied by `:: [^a] ; :: transform ;`:
-  `ccab` gives `cZaZ` (ICU `ZaZ`).
-  *Last confirmed:* 2027-01-01, a build of `xlit-fixes` with LLVM 18.
-- **A rule that deletes a run in the middle of its text deletes too much.**
-  `SplitMiddleRuns` restates `X R+ T → ;` by a marker, and where the result is empty
-  the character after the match is also taken to follow the marker. No filter is
-  needed. Reproduction: `b k+ [bc] > ;`: `bkbb` gives nothing (ICU `b`). *Last
-  confirmed:* 2027-01-01, a build of `xlit-fixes` with LLVM 18.

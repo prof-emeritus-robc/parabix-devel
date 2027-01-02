@@ -34,8 +34,10 @@ uses another directory for one run, `-enable-object-cache=0` turns the cache off
 tool updates the times of an entry it uses only if they are an hour old or more
 (`-object-cache-touch-threshold=<seconds>`; 0 updates them on every use).
 
-A cached kernel is two files: `<kernel name>_..._<source tag>.kernel`, and its object code,
-`parabix-obj-<hash>.o`, named by a hash of the kernel's unoptimized IR (and of all else that
+A cached kernel is two files: `parabix-host-<hash>_<kernel name>_..._<source tag>.kernel`,
+and its object code, `parabix-host-<hash>_obj-<hash>.o`. The first hash is of the processor
+and its features, with any changes to them by `-cpu-features`, so that machines sharing a cache directory each have their own entries, and
+never run code made for another. The object is named by a hash of the kernel's unoptimized IR (and of all else that
 shapes the code made of it: the compiler's own source, the processor, the passes).  When a
 library is rebuilt from changed source, its kernels have new tags, but the IR of most is as
 it was: it is generated again, and the object then found by its hash rather than compiled.

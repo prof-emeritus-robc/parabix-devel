@@ -159,6 +159,11 @@ struct RE_ModeOptions {
     // the mode is then chosen for the spans as well (see determineMode).
     // (Implied by partialSpans.)
     bool spansComputed = false;
+    // Whether the mode is the one of the least estimated cost that can match the RE
+    // (see estimateModes), for the MatchEnds goal with no spans computed, rather than
+    // the first that can: byte mode, or else the UTF-8 indexed mode.  Not with
+    // unicodeIndexingOverride or unicodeBasisOverride.
+    bool modeByCost = false;
     // Whether the text matched is well-formed UTF-8 (its ill-formed input already
     // replaced, dropped or cut off by the client): codegen::UTF8Errors is then
     // ignored (no full Unicode indexing for dropped input, no U+FFFD for the

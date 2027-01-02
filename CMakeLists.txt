@@ -869,6 +869,11 @@ add_test(
   COMMAND python3 multiplex_auto_test.py ${BIN_DIR}/icgrep)
 
 add_test(
+  NAME re_mode_costs_test
+  WORKING_DIRECTORY ${QA_DIR}
+  COMMAND python3 re_mode_costs_test.py ${BIN_DIR}/icgrep)
+
+add_test(
   NAME utf8_errors_test
   WORKING_DIRECTORY ${QA_DIR}
   COMMAND python3 utf8_errors_test.py ${BIN_DIR}/icgrep)

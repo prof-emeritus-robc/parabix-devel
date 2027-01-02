@@ -111,7 +111,7 @@ Value * IDISA_AVX_Builder::CreatePextract(Value * bits, Value * mask, const Twin
             }
             Value * r = CreateCall(pext32->getFunctionType(), pext32, {bits, mask}, Name);
             if (width == 32) return r;
-            return CreateTrunc(r, bits->getType());
+            return CreateTrunc(r, Ty);
         }
     }
     return IDISA_Builder::CreatePextract(bits, mask, Name);
@@ -135,7 +135,7 @@ Value * IDISA_AVX_Builder::CreatePdeposit(Value * bits, Value * mask, const Twin
             }
             Value * r = CreateCall(pdep32->getFunctionType(), pdep32, {bits, mask}, Name);
             if (width == 32) return r;
-            return CreateTrunc(r, bits->getType());
+            return CreateTrunc(r, Ty);
         }
     }
     return IDISA_Builder::CreatePdeposit(bits, mask, Name);

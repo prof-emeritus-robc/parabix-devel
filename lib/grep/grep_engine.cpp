@@ -314,6 +314,7 @@ void GrepEngine::initRE(re::RE * re) {
     opts.unicodeBasisOverride = UnicodeBasisMode;
     opts.forcedMode = ForcedREMode;
     opts.byteCClimit = ByteCClimit;
+    opts.modeByCost = true;
     // (Coloring accepts partial spans, where no span algorithm applies to the
     // RE: the shortest matches ending at each end are colored.)
     opts.partialSpans = mColoring;

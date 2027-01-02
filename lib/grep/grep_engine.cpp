@@ -95,7 +95,7 @@ using UntilNMode = UntilNkernel::Mode;
 static cl::opt<UntilNMode>
 MaxLimitTerminationMode("maxlimit-termination-mode",
                   cl::init(UntilNMode::ZeroAfterN),
-                  cl::desc("Method of pipeline termination when -m=maxlimit is reached."),
+                  cl::desc("Method of pipeline termination when -m=maxlimit is reached (always zero where lines are written without colors or -match-coordinates, and with context)."),
                   cl::values(clEnumValN(UntilNMode::ReportAcceptedLengthAtAndBeforeN, "report", "halt pipeline after maxlimit using truncated streamset"),
                              clEnumValN(UntilNMode::TerminateAtN, "terminate", "halt pipeline after maxlimit using streamset copy"),
                              clEnumValN(UntilNMode::ZeroAfterN, "zero", "fully process the file")), cl::cat(codegen::RE_EngineOptions));
@@ -455,7 +455,9 @@ StreamSet * GrepEngine::applyMatchLimit(kernel::PipelineBuilder & P, StreamSet *
     if (mMaxCount > 0) {
         StreamSet * MaxCountLines = nullptr;
         Scalar * const maxCount = P.getInputScalar("maxCount");
-        //  (zeroAfterN: the matches after the limit zeroed, the text processed to its end.)
+        //  (zeroAfterN: the matches after the limit zeroed, the text processed to its end, as
+        //  is needed by context lines and by ScanBatchKernel, which is paced by the text, and
+        //  would read past the end of a shorter stream of matches.)
         const UntilNMode mode = zeroAfterN ? UntilNMode::ZeroAfterN : (UntilNMode) MaxLimitTerminationMode;
         if (mode == UntilNMode::ReportAcceptedLengthAtAndBeforeN) {
             MaxCountLines = P.CreateTruncatedStreamSet(MatchedLineEnds);
@@ -1071,7 +1073,7 @@ void EmitMatchesEngine::replacePipeline(kernel::PipelineBuilder & P, StreamSet *
     StreamSet * ReplacedLines = P.CreateStreamSet(1);
     RE_PB.searchReplacePipeline(mPreparedSR, Replaced, Breaks, ReplacedLines);
     mLineBreakStream = Breaks;
-    ReplacedLines = applyMatchLimit(P, ReplacedLines);
+    ReplacedLines = applyMatchLimit(P, ReplacedLines, true);
     if (LLVM_UNLIKELY(codegen::EnableIllustrator)) {
         P.captureByteData("Replaced", Replaced);
         P.captureBitstream("ReplacedLines", ReplacedLines);
@@ -1173,7 +1175,8 @@ void EmitMatchesEngine::grepPipeline(kernel::PipelineBuilder & P, StreamSet * By
     }
 
     if (!hasContext && !onlyMatchingSpans) {
-        MatchedLineEnds = applyMatchLimit(P, MatchedLineEnds);
+        const bool scansText = !mColoring && (MatchCoordinateBlocks == 0);
+        MatchedLineEnds = applyMatchLimit(P, MatchedLineEnds, scansText);
     }
 
     if ((mColoring || onlyMatchingSpans) && usesUnicodeIndexing) {

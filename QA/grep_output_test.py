@@ -31,6 +31,13 @@ FILES = {
  # Overlapping matches of a fixed-length RE.
  'zz.txt': 'zzzz\n' + 'z' * 3000 + '\n',
  'run.txt': 'b' * 1100 + '\n' + 'b' * 1500 + 'y\n' + 'b' * 100 + 'y\n',
+ # No final line feed, and the end of the last line (one past the end of the text) is the last
+ # position of a scan stride, or the first of the next.
+ 'end1.txt': 'a',
+ 'end511.txt': 'a' * 511,
+ 'end512.txt': 'a' * 512,
+ 'end1023.txt': 'b\n' + 'a' * 1021,
+ 'end4095.txt': 'b\n' + 'a' * 4093,
  # A nullable, prefix-closed extension of a string (B[^"]{0,200}): a quote
  # right after B, a match of B within the extension of another.
  'ext.txt': 'a EnableCycleCounter xyz" b\nEnableCycleCounter"q EnableCycleCounter z\n'
@@ -217,6 +224,14 @@ CASES = [
     (['-B3', '-n', 'plain', 'c.txt'], b'6-z\n7-w\n8-beta at start and end beta\n9:plain\n', 0),
     (['-C1', '-n', '-b', 'gamma', 'c.txt'], b'1:0:alpha beta gamma\n2-17-nothing here\n--\n9-93-plain\n10:99:gamma gamma\n', 0),
     (['-A1', '-z', 'beta', 'z.txt'], b'beta two beta\x00three\x00', 0),
+    # The last line has no line feed: nothing is added to it but that.
+    (['$', 'end1.txt'], b'a\n', 0),
+    (['-scanmatch-blocks=1', '-segment-size=1', '', 'end511.txt'], b'a' * 511 + b'\n', 0),
+    (['-scanmatch-blocks=1', '-segment-size=1', '$', 'end512.txt'], b'a' * 512 + b'\n', 0),
+    (['-scanmatch-blocks=1', '-segment-size=1', '-n', '^', 'end1023.txt'], b'1:b\n2:' + b'a' * 1021 + b'\n', 0),
+    (['-scanmatch-blocks=1', '-segment-size=1', '-A1', 'b', 'end1023.txt'], b'b\n' + b'a' * 1021 + b'\n', 0),
+    (['-scanmatch-blocks=1', '-segment-size=1', '-Unicode-lines', 'a$', 'end1023.txt'], b'a' * 1021 + b'\n', 0),
+    (['-segment-size=1', '-m2', 'a*', 'end4095.txt'], b'b\n' + b'a' * 4093 + b'\n', 0),
 ]
 
 # The pipeline does not hold the text from one occurrence of the class of a filtered

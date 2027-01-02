@@ -53,7 +53,8 @@ TEXT = "".join(line + "\n" for line in [
 
 
 def run(icgrep, path, pattern, flags):
-    # (The modes of the patterns are not to depend on the costs of the machine.)
+    # (Without the costs, which are those of the host: they could choose full Unicode indexing for the
+    # whole RE, and then the codes are also those of what is outside of the lookahead.)
     proc = subprocess.run([icgrep, "-c", "-ShowREs", "--re-mode-costs=none"] + flags + [pattern, path], capture_output=True)
     decisions = [l for l in proc.stderr.decode(errors="replace").split("\n") if "ultiplexed" in l]
     return proc.returncode, proc.stdout.decode().strip(), decisions[0] if decisions else ""

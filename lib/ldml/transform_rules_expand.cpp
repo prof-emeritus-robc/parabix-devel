@@ -1266,6 +1266,9 @@ std::vector<Rule *> SplitMiddleRuns(const std::vector<Rule *> & rules, unsigned 
     CharSetAnalysis sets;
     std::vector<Rule *> out;
     unsigned markers = 0;
+    //  The marker written for a T that is deleted, once needed: the character
+    //  after T would otherwise follow M, too, and be converted with the run.
+    RE * deleted = nullptr;
     size_t start = 0;
     while (start < rules.size()) {
         //  A group: the conversion rules and variable definitions up to the next
@@ -1281,11 +1284,12 @@ std::vector<Rule *> SplitMiddleRuns(const std::vector<Rule *> & rules, unsigned 
             if (const ConversionRule * c = dyn_cast<ConversionRule>(rules[i])) contexts |= c->getSourceSide(Direction::Forward)->hasBeforeContext();
         }
         std::vector<Rule *> first, body, after;
+        bool deletes = false;
         for (size_t i = start; i < end; i++) {
             ConversionRule * const c = dyn_cast<ConversionRule>(rules[i]);
             std::vector<Rule *> replaced;
             [&] {
-                if (c == nullptr || contexts || markers > 15) return;
+                if (c == nullptr || contexts || markers > 14) return;    // (two markers at most)
                 const RuleSide * const source = c->getSourceSide(Direction::Forward);
                 const RuleSide * const result = c->getResultSide(Direction::Forward);
                 if (result->hasCursor()) return;
@@ -1312,7 +1316,6 @@ std::vector<Rule *> SplitMiddleRuns(const std::vector<Rule *> & rules, unsigned 
                 bool nullable = false;
                 if (!textFirsts(T, sets, tFirst, nullable) || nullable || tFirst.intersects(chars)) return;
                 RE * const R = rep->getRE();
-                RE * const mark = makeCC(MiddleRunMarkLast - markers);
                 std::vector<RE *> ahead{R, withoutCaptures(T)};
                 if (within) {
                     //  (Within the run of a filter the rules are applied to.)
@@ -1321,6 +1324,7 @@ std::vector<Rule *> SplitMiddleRuns(const std::vector<Rule *> & rules, unsigned 
                 }
                 ahead[0] = makeRep(ahead[0], rep->getLB(), Rep::UNBOUNDED_REP);
                 if (source->hasAfterContext()) ahead.push_back(source->getAfterContext());
+                RE * const mark = makeCC(MiddleRunMarkLast - markers++);
                 //  X } R{lb,} T → M, in place.
                 replaced.push_back(makeConversionRule(makeRuleSide(nullptr, X, makeSeq(ahead.begin(), ahead.end())),
                                                       Direction::Forward, makeRuleSide(mark)));
@@ -1328,11 +1332,19 @@ std::vector<Rule *> SplitMiddleRuns(const std::vector<Rule *> & rules, unsigned 
                 //  run and T).  A T of one captured set, with a result of literals
                 //  and the capture, as rules of single characters (whose before
                 //  contexts are matched against the converted text).
+                const bool empty = result->getText() == nullptr || isEmptySeq(result->getText());
+                if (empty) {
+                    if (deleted == nullptr) deleted = makeCC(MiddleRunMarkLast - markers++);
+                    deletes = true;
+                }
                 first.push_back(makeConversionRule(makeRuleSide(mark, R, nullptr), Direction::Forward, makeRuleSide(makeSeq())));
                 const Capture * const capture = (at + 2 == items.size()) ? dyn_cast<Capture>(items[at + 1]) : nullptr;
                 UCD::UnicodeSet tChars;
                 std::set<std::u32string> tStrings;
-                if (capture && CharSetAnalysis::isSet(capture->getCapturedRE())
+                if (empty) {
+                    first.push_back(makeConversionRule(makeRuleSide(mark, withoutCaptures(T), source->getAfterContext()),
+                                                       Direction::Forward, makeRuleSide(deleted)));
+                } else if (capture && CharSetAnalysis::isSet(capture->getCapturedRE())
                         && expander.alternatives(capture->getCapturedRE(), tChars, tStrings) && tStrings.empty() && tChars.count() <= 128) {
                     for (const auto & range : tChars) {
                         for (UCD::codepoint_t ch = lo_codepoint(range); ch <= hi_codepoint(range); ch++) {
@@ -1347,7 +1359,6 @@ std::vector<Rule *> SplitMiddleRuns(const std::vector<Rule *> & rules, unsigned 
                 }
                 //  M → ; in a group after.
                 after.push_back(makeConversionRule(makeRuleSide(mark), Direction::Forward, makeRuleSide(makeSeq())));
-                markers++;
             }();
             if (replaced.empty()) {
                 body.push_back(rules[i]);
@@ -1362,6 +1373,7 @@ std::vector<Rule *> SplitMiddleRuns(const std::vector<Rule *> & rules, unsigned 
         out.insert(out.end(), body.begin(), body.begin() + defs);
         out.insert(out.end(), first.begin(), first.end());
         out.insert(out.end(), body.begin() + defs, body.end());
+        if (deletes) after.push_back(makeConversionRule(makeRuleSide(deleted), Direction::Forward, makeRuleSide(makeSeq())));
         if (!after.empty()) {
             out.push_back(makeTransformRule(TransformID("Null")));
             out.insert(out.end(), after.begin(), after.end());

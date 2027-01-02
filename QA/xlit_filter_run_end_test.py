@@ -121,6 +121,12 @@ GROUPS = [
     (":: [^k] ;\n:: TestRun-Outer ;\n",
      [('ak', 'Xk'), ('ab', 'X'), ('ck', 'c2k'), ('cb', 'cb'), ('eek', 'eek'), ('eet', 'te'), ('et', 'te')], NESTED,
      "a [kb]? > X ;\n(c [^b]) > $1 2 ;\ne+ ([kt]) > $1 e ;\n"),
+    # ... the text of an earlier rule with an after context ends with the run, too
+    (":: [^a] ;\n:: TestRun-Earlier ;\n",
+     [('cca', 'Za'), ('ccab', 'Zab'), ('cc', 'Z'), ('ccd', 'Zd')], NESTED, "c c a } b > X ;\nc c > Z ;\n"),
+    # ... a run within a text, whose rule is split in order (SplitMiddleRuns)
+    (":: [^a] ;\n:: TestRun-Middle ;\n",
+     [('caba', 'caba'), ('ckkba', 'Xa'), ('ckb', 'ckb')], NESTED, "c [ak]+ [bc] } a > X ;\n"),
     # ... or of a step's filter
     (":: [^k] TestRun-Step ;\n",
      [('ak', 'Xk'), ('a', 'X'), ('aba', 'XbX')], NESTED, "a k? > X ;\n"),

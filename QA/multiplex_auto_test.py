@@ -42,7 +42,10 @@ CASES = [
 ]
 
 # A mode that would match the RE wrongly is an error.
-REFUSED = ("(.)\\1", ["--re-mode=utf8"], "--re-mode=utf8: a back reference")
+REFUSED = [
+    ("(.)\\1", ["--re-mode=utf8"], "--re-mode=utf8: a back reference"),
+    ("([a-c])\\p{scf=\\1}", ["--re-mode=byte"], "--re-mode=byte: a back reference"),
+]
 
 TEXT = "".join(line + "\n" for line in [
     "xabcd", "xcd", "xab", "αxcabd", "aqa", "abq", "aaq", "xαbcd", "xβbαd", "xβd", "xĀကd", "xĂဂĀကd", "xĂd",
@@ -50,7 +53,8 @@ TEXT = "".join(line + "\n" for line in [
 
 
 def run(icgrep, path, pattern, flags):
-    proc = subprocess.run([icgrep, "-c", "-ShowREs"] + flags + [pattern, path], capture_output=True)
+    # (The modes of the patterns are not to depend on the costs of the machine.)
+    proc = subprocess.run([icgrep, "-c", "-ShowREs", "--re-mode-costs=none"] + flags + [pattern, path], capture_output=True)
     decisions = [l for l in proc.stderr.decode(errors="replace").split("\n") if "ultiplexed" in l]
     return proc.returncode, proc.stdout.decode().strip(), decisions[0] if decisions else ""
 
@@ -67,9 +71,10 @@ def main():
         jobs += [(p, ["--re-multiplex=off"]) for p in sorted({c[0] for c in CASES})]
         with ThreadPoolExecutor(max_workers=3) as pool:
             results = list(pool.map(lambda j: run(icgrep, path, j[0], j[1]), jobs))
-        refused = subprocess.run([icgrep, "-c"] + REFUSED[1] + [REFUSED[0], path], capture_output=True)
-        if refused.returncode < 2 or REFUSED[2] not in refused.stderr.decode(errors="replace"):
-            failures.append(f"{REFUSED[0]} {REFUSED[1][0]}: not refused: exit {refused.returncode}")
+        for pattern, flags, error in REFUSED:
+            refused = subprocess.run([icgrep, "-c"] + flags + [pattern, path], capture_output=True)
+            if refused.returncode < 2 or error not in refused.stderr.decode(errors="replace"):
+                failures.append(f"{pattern} {flags[0]}: not refused: exit {refused.returncode}")
     reference = {p: r[1] for (p, flags), r in zip(jobs[len(CASES):], results[len(CASES):])}
     for (pattern, flags, decision), (status, count, reported) in zip(CASES, results):
         name = (pattern if len(pattern) < 40 else pattern[:37] + "...") + " " + " ".join(flags)

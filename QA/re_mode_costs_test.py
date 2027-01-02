@@ -30,7 +30,8 @@ CASES = [
     ("[^#]{3}b", [], "avx2", "utf8"),
     ("[^#]{3}b", [], "arm", "unicode"),
     ("[^#]{3}b", [], "sse2", "unicode"),
-    ("[^#]{8}", [], "avx2", "unicode"),
+    ("[^#]{8}", [], "avx2", "utf8"),
+    ("[^#]{40}", [], "avx2", "unicode"),
     ("[^#]{8}", [], "avx512", "unicode"),
     ("[^#]{8}", [], "none", "utf8"),
     (r"\w{3,9}$", [], "avx512", "unicode"),
@@ -47,6 +48,16 @@ CASES = [
     # Full Unicode indexing only with multiplexed codes.
     (r"[^#]{8}\b{g}", [], "sse2", "utf8"),
     ("[^#]{8}", ["--re-multiplex=off"], "sse2", "utf8"),
+    # A back reference: in byte mode to the code units of a capture of a fixed length, at a
+    # fixed distance; else with Unicode indexing, as where it compares a property.
+    (r"([a-z])\1", [], "arm", "byte"),
+    (r"(é)x?[б-г]*|([а-п])\2", [], "avx2", "byte"),
+    (r"(.)\1", [], "sse2", "unicode"),
+    (r"([aé])\1", [], "sse2", "unicode"),
+    (r"([a-z])(?:é|b)\1", [], "sse2", "unicode"),
+    (r"([a-z])\p{scf=\1}", [], "sse2", "unicode"),
+    (r"([a-z])\1", ["-o"], "sse2", "byte"),
+    (r"a(?<=([ab])\1)", ["--replace=<>"], "sse2", "unicode"),
     # The options and goals for which the mode is not chosen by cost.
     ("[^#]{8}", ["-UnicodeIndexing"], "sse2", "utf8"),
     ("[^#]{8}", ["--colors=always"], "sse2", "utf8"),

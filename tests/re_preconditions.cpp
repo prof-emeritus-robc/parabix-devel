@@ -138,7 +138,8 @@ int main(int argc, char * argv[]) {
             {"abc", RE_Goal::MatchEnds, Byte, {Byte, Indexed, Unicode}},
             {"abc", RE_Goal::MatchEnds, Unicode, {Unicode}, true},
             {"[a\\x{E9}]b", RE_Goal::MatchEnds, Indexed, {Indexed, Unicode}},       // several UTF-8 lengths
-            {"([a-z])\\1", RE_Goal::MatchEnds, Unicode, {Byte, Unicode}},          // at a distance in code units
+            {"([a-z])\\1", RE_Goal::MatchEnds, Byte, {Byte, Unicode}},             // at a distance in code units
+            {"([a\\x{E9}])\\1", RE_Goal::MatchEnds, Unicode, {Unicode}},            // of several
             {"(?<!a)(?!b)", RE_Goal::MatchEnds, Indexed, {Indexed, Unicode}},      // empty, within a character
             {"a*", RE_Goal::MatchEnds, Byte, {Byte, Indexed, Unicode}},            // empty, with no assertion
             {"(?:\\x{E9}*\\s){20}", RE_Goal::MatchEnds, Unicode, {Unicode}},      // expanded on code units

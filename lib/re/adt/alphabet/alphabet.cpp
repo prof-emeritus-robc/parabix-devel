@@ -38,5 +38,7 @@ const CodeUnitAlphabet Byte("Byte", "x8", 8);
 const CodeUnitAlphabet UTF8("UTF8", "u8", 8);
 
 const CodeUnitAlphabet UTF16("UTF16", "u16", 16);
+
+const UnicodeMappableAlphabet ClusterUnits("ClusterUnits", "cu", UCD::UNICODE_MAX, {});
     
 }

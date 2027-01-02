@@ -1939,8 +1939,8 @@ unsigned PreparedRE::grepOffset(const cc::Alphabet * sourceEncoding) const {
     // several code units leaves the marker in place, one of a single code unit
     // does not.
     if ((mode.lengthAlphabet == &cc::UTF8) && (mode.indexAlphabet == &cc::UTF8)) return re::grepOffset(toUTF8(re));
-    // The UTF-8 indexed mode: Unicode length alphabet over UTF-8 code units.
-    return re::grepOffset(re, (mode.lengthAlphabet == &cc::Unicode) && (mode.indexAlphabet == &cc::UTF8));
+    // (An indexed mode: the lookahead of a character is of one position of its index.)
+    return re::grepOffset(re, cc::isIndexed(mode.lengthAlphabet, mode.indexAlphabet));
 }
 
 void matchingRecords(PipelineBuilder & P, RE * re, StreamSet * basis, StreamSet * u8index,
@@ -3278,7 +3278,7 @@ static LookaheadPlan planLookaheadDefinition(Name * n, const cc::Alphabet * leng
         plan.rejected.push_back("fixed length: of lengths " + lengths);
         plan.rejected.push_back("a unique prefix: none of a fixed length");
         auto pys = std::make_shared<SpanPlan>();
-        const bool indexed = (lengthAlphabet == &cc::Unicode) && (codeUnitAlphabet == &cc::UTF8);
+        const bool indexed = cc::isIndexed(lengthAlphabet, codeUnitAlphabet);
         std::string why;
         if (planPrefixBeforeSuffixSpans(plan.asserted, codeUnitAlphabet, indexed, *pys, why, true)) {
             plan.filtered = pys;
@@ -3397,7 +3397,7 @@ static ExternalPlan planExternal(Name * n, const ModeExternals & named, const cc
     plan.offset = grepOffset(defn, indexed);
     plan.length = getLengthRange(defn, codeUnitAlphabet);
     const auto & r = plan.length;
-    if ((r.first == r.second) && (r.second > 1) && (codeUnitAlphabet == &cc::UTF8) && indexed) {
+    if ((r.first == r.second) && (r.second > 1) && indexed) {
         const int characters = fixedCharacters(defn);
         if (characters > 0) {
             plan.length = std::make_pair(characters, characters);
@@ -3539,9 +3539,9 @@ void RE_PipelineBuilder::compileExternal(Name * n) {
         // part) are moved to the first code units of the starts, with offset 1.
         RE * const measured = (r.first == r.second) ? asserted : startsPrefix(asserted);
         const int characters = measured ? fixedCharacters(measured) : -1;
-        const auto units = measured ? getLengthRange(measured, &cc::UTF8) : std::make_pair(0, 0);
+        const auto units = measured ? getLengthRange(measured, mCtxt.mCodeUnitAlphabet) : std::make_pair(0, 0);
         // (The starts of a chain on the code units are at first code units.)
-        if ((mCtxt.mLengthAlphabet == &cc::Unicode) && (mCtxt.mCodeUnitAlphabet == &cc::UTF8) && (mCtxt.mIndexStream != nullptr)
+        if (cc::isIndexed(mCtxt.mLengthAlphabet, mCtxt.mCodeUnitAlphabet) && (mCtxt.mIndexStream != nullptr)
                 && (units.first != units.second) && (characters > 0) && plan.codeUnitSteps.empty()) {
             StreamSet * marks = starts.stream;
             for (int k = 1; k < characters; ++k) {
@@ -4201,9 +4201,9 @@ static RE_Decision spanDecision(const SpanPlan & plan, const cc::Alphabet * code
 static void partialSpans(const SpanPlan & plan, std::vector<std::pair<RE *, std::string>> & partial);
 
 // The indexing alphabet of the RE compiler (see RE_Kernel) for the alphabets
-// of a mode: Unicode in the UTF-8 indexed mode.
+// of a mode: the length alphabet in an indexed mode.
 static const cc::Alphabet * indexingAlphabetOf(const cc::Alphabet * lengthAlphabet, const cc::Alphabet * codeUnitAlphabet) {
-    return ((lengthAlphabet == &cc::Unicode) && (codeUnitAlphabet == &cc::UTF8)) ? &cc::Unicode : nullptr;
+    return cc::isIndexed(lengthAlphabet, codeUnitAlphabet) ? lengthAlphabet : nullptr;
 }
 
 static const char * lookaheadStrategyName(LookaheadStrategy s) {
@@ -4698,7 +4698,7 @@ void RE_PipelineBuilder::matchSpanPipeline(const PreparedRE & prepared, StreamSe
     // characters) of a match at the end of the text are at the position after
     // it, which the text then needs (with Unicode indexing, the index of the
     // characters has it).
-    if (mHaveMode && (mMode.lengthAlphabet == &cc::Unicode) && (mMode.indexAlphabet == &cc::UTF8)) {
+    if (mHaveMode && cc::isIndexed(mMode.lengthAlphabet, mMode.indexAlphabet)) {
         mExtendText = true;
     }
     ensurePrepared(re);
@@ -5834,7 +5834,7 @@ static CC * leadingStarClass(RE * body, const cc::Alphabet * lengthAlphabet, con
     }
     if (codeUnitAlphabet == &cc::Unicode) return cc;
     const bool ascii = cc->subset(UCD::UnicodeSet(0, 0x7F));
-    const bool indexed = (lengthAlphabet == &cc::Unicode);
+    const bool indexed = cc::isIndexed(lengthAlphabet, codeUnitAlphabet);
     if (cc->getAlphabet() == &cc::Unicode) {
         if (indexed) return cc;
         if (ascii) return makeCC(UCD::UnicodeSet(*cc), &cc::UTF8);
@@ -5852,7 +5852,7 @@ static CC * leadingStarClass(RE * body, const cc::Alphabet * lengthAlphabet, con
 static bool leadingStarStrategy(const std::vector<RE *> & elems, std::vector<RE *>::const_iterator lookbehindEnd,
                                 const cc::Alphabet * lengthAlphabet, const cc::Alphabet * codeUnitAlphabet,
                                 bool reversal, MatchStartsAlternative & a, std::string & why) {
-    const bool indexed = (lengthAlphabet == &cc::Unicode) && (codeUnitAlphabet == &cc::UTF8);
+    const bool indexed = cc::isIndexed(lengthAlphabet, codeUnitAlphabet);
     if (lookbehindEnd == elems.end()) {
         why = "none";
         return false;
@@ -5894,7 +5894,7 @@ static bool leadingStarStrategy(const std::vector<RE *> & elems, std::vector<RE 
 static bool startsStrategy(RE * re, const cc::Alphabet * lengthAlphabet, const cc::Alphabet * codeUnitAlphabet,
                            bool reversal, MatchStartsAlternative & a) {
     a.re = re;
-    const bool indexed = (lengthAlphabet == &cc::Unicode) && (codeUnitAlphabet == &cc::UTF8);
+    const bool indexed = cc::isIndexed(lengthAlphabet, codeUnitAlphabet);
     const cc::Alphabet * const indexingAlphabet = indexingAlphabetOf(lengthAlphabet, codeUnitAlphabet);
     const auto range = indexed ? getCharacterLengthRange(re) : getLengthRange(re, lengthAlphabet);
     if ((range.first == range.second) && (range.first != INT_MAX) && (!indexed || (range.first > 0))) {
@@ -5924,7 +5924,7 @@ static bool startsStrategy(RE * re, const cc::Alphabet * lengthAlphabet, const c
         if (indexed && !isa<Start>(prefix)) {
             // (In code units, shifted back as in byte mode, or else in
             // characters, from a prefix that ends where a character does.)
-            pfxRange = getLengthRange(prefix, &cc::UTF8);
+            pfxRange = getLengthRange(prefix, codeUnitAlphabet);
             const auto chars = getCharacterLengthRange(prefix);
             if ((pfxRange.first != pfxRange.second) && (chars.first == chars.second) && (chars.first > 0) &&
                     beginsAtCharacter(suffix)) {
@@ -8062,7 +8062,7 @@ static bool leadingStarSpans(RE * re, const cc::Alphabet * lengthAlphabet, const
 
 static SpanPlan planSpan(RE * re, const cc::Alphabet * lengthAlphabet, const cc::Alphabet * codeUnitAlphabet,
                          bool reversal) {
-    const bool indexed = (lengthAlphabet == &cc::Unicode) && (codeUnitAlphabet == &cc::UTF8);
+    const bool indexed = cc::isIndexed(lengthAlphabet, codeUnitAlphabet);
     const cc::Alphabet * const indexingAlphabet = indexingAlphabetOf(lengthAlphabet, codeUnitAlphabet);
     SpanPlan plan;
     plan.re = re;
@@ -8193,7 +8193,7 @@ static SpanPlan planSpan(RE * re, const cc::Alphabet * lengthAlphabet, const cc:
 
 static SpanPlan planMatchSpans(RE * re, RE * unnamed, const cc::Alphabet * lengthAlphabet,
                                const cc::Alphabet * codeUnitAlphabet, bool reversal) {
-    const bool indexed = (lengthAlphabet == &cc::Unicode) && (codeUnitAlphabet == &cc::UTF8);
+    const bool indexed = cc::isIndexed(lengthAlphabet, codeUnitAlphabet);
     const cc::Alphabet * const indexingAlphabet = indexingAlphabetOf(lengthAlphabet, codeUnitAlphabet);
     SpanPlan plan;
     plan.re = re;
@@ -8536,10 +8536,10 @@ RE * ModeTransformation::transform(RE * re, RE_Goal goal) {
     // computed without them.
     mSource = re;
     if (goal == RE_Goal::SearchReplace) re = removeUnneededCaptures(re);
-    // In the UTF-8 indexed mode, lookaheads that need one position per
+    // In an indexed mode, lookaheads that need one position per
     // character are named first: chains matched on the code units, and the
     // others matched by pipelines of their own.
-    if ((mLengthAlphabet == &cc::Unicode) && (mCodeUnitAlphabet == &cc::UTF8)) {
+    if (cc::isIndexed(mLengthAlphabet, mCodeUnitAlphabet)) {
         UnicodeLookaheadNamer ULA;
         re = ULA.transformRE(re);
     }
@@ -9094,8 +9094,8 @@ RE_Plan planRE(const PreparedRE & prepared, const cc::Alphabet * sourceEncoding)
                                    prepared.clusters, prepared.notClusters)};
     plan.decisions.insert(plan.decisions.end(), M.mDecisions.begin(), M.mDecisions.end());
     // (The marks of an RE kernel, see RE_Kernel::makeOutputBindings: with an
-    // index stream in the UTF-8 indexed mode.)
-    const bool indexed = (plan.lengthAlphabet == &cc::Unicode) && (plan.codeUnitAlphabet == &cc::UTF8);
+    // index stream in an indexed mode.)
+    const bool indexed = cc::isIndexed(plan.lengthAlphabet, plan.codeUnitAlphabet);
     plan.matchOffset = re::grepOffset(plan.compiled, indexed);
     return plan;
 }

@@ -284,6 +284,11 @@ used, other than for icgrep's choice of lines, where the cheapest is (§2.1):
 | **Unicode indexed** | Unicode / Unicode | characters (a basis per character, compressed by `FilterByMask`; results spread back to the bytes) | otherwise: the fallback |
 | **Grapheme cluster indexed** | Unicode / Unicode, over a cluster alphabet | grapheme clusters | `--grapheme-indexing=cluster`, for an RE in grapheme mode throughout, where the client takes it (below) |
 
+A mode is *indexed*, with an index stream that marks the ends of characters, where the two alphabets
+differ (`cc::isIndexed`). What depends on the encoding itself, such as the number of code units in a
+character, tests for `cc::UTF8`. `cc::ClusterUnits` is the alphabet of code points as the
+units of grapheme clusters, of any number in each; no mode uses it yet.
+
 **Grapheme cluster indexing** (`RE_PipelineBuilder::prepareClusters`) matches the form of an RE
 over a cluster alphabet (§9) as if each cluster were a character: lengths, repetitions and lookaheads
 count clusters, and no `\b{g}` is left. Hence `(?g).{12}x` and `(?g)^.{1,20}$` are matched, which the RE

@@ -74,6 +74,8 @@ std::pair<int, int> getLengthRange(const RE * re, const cc::Alphabet * indexAlph
         // nor can it be longer than the smallest of the max lengths.
         return std::make_pair(std::max(r1.first, r2.first), std::min(r1.second, r2.second));
     } else if (const CC * cc = dyn_cast<CC>(re)) {
+        // (A cluster has any number of codepoints.)
+        if (indexAlphabet == &cc::ClusterUnits) return std::make_pair(1, INT_MAX);
         auto alphabet = cc->getAlphabet();
         if (const cc::MultiplexedAlphabet * a = dyn_cast<cc::MultiplexedAlphabet>(alphabet)) {
             alphabet = a->getSourceAlphabet();
@@ -102,6 +104,7 @@ std::pair<int, int> getLengthRange(const RE * re, const cc::Alphabet * indexAlph
         }
         return std::make_pair(n, (n == 0) ? 0 : INT_MAX);
     } else if (const Any * a = dyn_cast<Any>(re)) {
+        if (indexAlphabet == &cc::ClusterUnits) return std::make_pair(1, INT_MAX);
         if (indexAlphabet == a->getAlphabet()) return std::make_pair(1, 1);
         if ((indexAlphabet == &cc::Unicode) && cc::isCharacterAlphabet(a->getAlphabet())) return std::make_pair(1, 1);
         if (indexAlphabet == &cc::UTF8) {

@@ -18,6 +18,7 @@
 #include <re/unicode/regex_passes.h>
 #include <toolchain/toolchain.h>
 #include <llvm/Support/raw_ostream.h>
+#include <climits>
 #include <string>
 #include <vector>
 
@@ -163,6 +164,15 @@ int main(int argc, char * argv[]) {
     const std::vector<FixedPrefix> prefixes = fixedPrefixes(begun.re);
     const CC * const first = (prefixes.size() == 1) ? llvm::dyn_cast<CC>(prefixes[0].re) : nullptr;
     check("first characters", first && (first->getAlphabet() == begun.alphabet) && first->contains(begun.alphabet->codeOf(EAcute)));
+    //  Of codepoints, a cluster has one or more without limit, whatever the class or its alphabet.
+    const auto unitLengths = [](RE * re) { return getLengthRange(re, &cc::ClusterUnits); };
+    check("codepoints of clusters", counted && (unitLengths(counted) == std::make_pair(4, INT_MAX)));
+    check("codepoints of a string", unitLengths(RE_Parser::parse("abc")) == std::make_pair(3, INT_MAX));
+    check("codepoints of any", unitLengths(makeAny()) == std::make_pair(1, INT_MAX));
+    check("codepoints of nothing", unitLengths(makeStart()) == std::make_pair(0, 0));
+    //  The modes that have an index stream.
+    check("indexed modes", cc::isIndexed(&cc::Unicode, &cc::UTF8) && cc::isIndexed(&cc::Unicode, &cc::ClusterUnits));
+    check("modes not indexed", !cc::isIndexed(&cc::UTF8, &cc::UTF8) && !cc::isIndexed(&cc::Unicode, &cc::Unicode));
     llvm::errs() << "cluster_lowering: " << errors << " errors\n";
     return errors ? 1 : 0;
 }

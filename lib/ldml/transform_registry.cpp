@@ -7,6 +7,7 @@
 #include <ldml/locale_data.h>
 
 #include <algorithm>
+#include <cstdio>
 #include <cctype>
 #include <cstdlib>
 #include <fstream>
@@ -675,26 +676,34 @@ NameResolution TransformRegistry::resolve(const std::string & name) const {
     return r;
 }
 
-static const std::string WithinFilterSuffix = " (within a filter)";
-
-std::string TransformRegistry::withinFilterName(const TransformEntry & entry) {
-    return entry.canonicalName + WithinFilterSuffix;
+const TransformEntry * TransformRegistry::withinFilterEntry(const TransformEntry & entry, const UCD::UnicodeSet & filter) const {
+    //  (FNV-1a over the ranges: the name is the same in every run, as the kernels
+    //  are found in the object cache by it.)
+    uint64_t hash = 0xcbf29ce484222325;
+    for (const auto & range : filter) {
+        for (const uint64_t x : {static_cast<uint64_t>(range.first), static_cast<uint64_t>(range.second)}) {
+            hash = (hash ^ x) * 0x100000001b3;
+        }
+    }
+    char digits[17];
+    std::snprintf(digits, sizeof(digits), "%016llx", static_cast<unsigned long long>(hash));
+    const std::string name = entry.canonicalName + " (within a filter " + digits + ")";
+    std::lock_guard<std::mutex> lock(*mCacheLock);
+    std::unique_ptr<TransformEntry> & within = mWithinFilter[name];
+    if (!within) {
+        within = std::make_unique<TransformEntry>(entry);
+        within->canonicalName = name;
+        within->aliases.clear();
+        within->withinFilter = std::make_shared<const UCD::UnicodeSet>(filter);
+    }
+    return within.get();
 }
 
 const TransformEntry * TransformRegistry::lookup(const std::string & name) const {
-    const size_t n = WithinFilterSuffix.size();
-    if (name.size() > n && name.compare(name.size() - n, n, WithinFilterSuffix) == 0) {
-        const TransformEntry * const entry = resolve(name.substr(0, name.size() - n)).entry;
-        if (entry == nullptr || entry->isBuiltIn()) return entry;
+    {
         std::lock_guard<std::mutex> lock(*mCacheLock);
-        std::unique_ptr<TransformEntry> & within = mWithinFilter[entry->canonicalName];
-        if (!within) {
-            within = std::make_unique<TransformEntry>(*entry);
-            within->canonicalName = withinFilterName(*entry);
-            within->aliases.clear();
-            within->withinFilter = true;
-        }
-        return within.get();
+        const auto f = mWithinFilter.find(name);
+        if (f != mWithinFilter.end()) return f->second.get();
     }
     return resolve(name).entry;
 }

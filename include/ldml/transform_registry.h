@@ -11,6 +11,7 @@
 #include <mutex>
 #include <string>
 #include <vector>
+#include <ucd/core/unicode_set.h>
 
 //  Names of LDML transforms (UTS #35 Part 2).
 //
@@ -61,8 +62,9 @@ struct TransformEntry {
     // visibility="internal": used by other transforms, not for direct use.
     bool internal = false;
     std::vector<std::string> aliases;
-    // The transform as applied within the filter of another (see withinFilterName).
-    bool withinFilter = false;
+    // The transform as applied within the filter of another, with these characters
+    // (see withinFilterEntry).
+    std::shared_ptr<const UCD::UnicodeSet> withinFilter;
     bool isBuiltIn() const {return file.empty();}
 };
 
@@ -97,11 +99,11 @@ public:
     // Returns nullptr for an unknown name.  The name is resolved as resolve does,
     // with fallback, so :: references in rules fall back too.
     const TransformEntry * lookup(const std::string & name) const;
-    // The name of an entry for a transform of a file as it is applied within the
-    // filter of another, whose rules may be planned otherwise there (the texts of
-    // the rules end with the runs of the filter, see MoveTextAnchors).  The entry
-    // is made when it is first looked up; it is not among the entries.
-    static std::string withinFilterName(const TransformEntry & entry);
+    // An entry for a transform of a file as it is applied within the filter of
+    // another, whose rules may be planned otherwise there (the texts of the rules
+    // end with the runs of the filter, see MoveTextAnchors).  It is not among the
+    // entries; its name, which tells the filter by a hash, is then looked up.
+    const TransformEntry * withinFilterEntry(const TransformEntry & entry, const UCD::UnicodeSet & filter) const;
     // The name looked up as written (with the Any source implied, aliases,
     // BCP 47 field aliases and script names), then, if that fails, by the
     // fallback that setNameFallback chose.  Results are cached.

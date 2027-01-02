@@ -195,7 +195,7 @@ On ARM, ticks for 512 positions:
 
 It is quicker for each of the 22 masks on both.
 
-With this the normalizers put text back by merging bytes rather than basis bits on x86-64 (`--reintegrate=byte`). CPU time in ms of 14 cases, `nfd` and `nfkd` of four texts, `nfc` of their NFD forms and `xlit Any-NFC` of two (1 thread, the mean of the quicker half of 16 runs):
+With this the normalizers put text back by merging bytes rather than basis bits (`--reintegrate=byte`). On x86-64, CPU time in ms of 14 cases, `nfd` and `nfkd` of four texts, `nfc` of their NFD forms and `xlit Any-NFC` of two (1 thread, the mean of the quicker half of 16 runs):
 
 | | `bit` | `byte` | Largest gain | Largest loss |
 | --- | --- | --- | --- | --- |
@@ -203,7 +203,23 @@ With this the normalizers put text back by merging bytes rather than basis bits 
 | AVX2 | 4,604 | 4,534 | 15 (`xlit`, Korean, 557 → 542) | 2 |
 | AVX2 without BMI2 | 5,187 | 5,061 | 21 (`nfc`, Korean, 759 → 738) | 2 |
 
-**Whole tools** gain less, as spreads and merges are a small part of their time. On AVX2 with 1 thread, 21 cases of `icgrep`, `csv2json`, `nfd` and others took 4,638 ms rather than 4,668 with the merges by words, and 12 cases 2,527 rather than 2,657 with the new mask of insertions. `Fill` by the spread kernel itself took `nfd` on Korean text from 245 to 232 ms on AVX-512 and from 302 to 294 on AVX2; 7 other cases of `nfc`, `nfd`, `xlit` and `icgrep` on AVX-512 changed by no more than their noise. How the normalizers put text back (`--reintegrate`: `byte` on x86-64, `run` on ARM) is in [normalization.md](normalization.md), and what it takes in the [plan](working/spread-by-mask.md#reintegration-bits-or-bytes).
+On an Apple Mac too `byte` is the quickest, by `QA/reintegrate_perf.py` (1 thread, CPU time in ms, `nfd` and `nfc` of texts in English, French, Vietnamese and Korean, 8 cases): 1,319 with `byte`, 1,361 with `bit`, 1,380 with `run` and 1,450 with runs copied by `RunMerge`. So it is the default there also.
+
+**The filter of the work** (`--focus-filter`) was `RunFilter`, which like `RunMerge` takes a time for each run. Now it is `FilterByMask` of the basis bits (`bit`):
+
+| CPU time in ms | `run` | `bit` | Largest gain | Largest loss |
+| --- | --- | --- | --- | --- |
+| The Mac, the 8 cases | 1,319 | 1,272 | 16 (`nfd`, Vietnamese, 118 → 102) | 0.2 |
+| AVX-512, the 8 cases | 1,639 | 1,569 | 24 (`nfc`, Vietnamese, 505 → 481) | 1 |
+| AVX2, the 8 cases | 2,199 | 2,131 | 28 (`nfc`, Vietnamese, 737 → 710) | 3 |
+| AVX-512, 19 others | 3,565 | 3,473 | 37 (`xlit Any-NFC`, French, 290 → 253) | 9 (`nfc`, ASCII, 148 → 157) |
+| AVX2, 19 others | 4,329 | 4,160 | 48 (`nfkd`, Vietnamese, 260 → 212) | 6 (`nfc` and `xlit Any-NFD`, ASCII) |
+
+The others are of `nfd`, `nfc`, `nfkd`, `xlit Any-NFD` and `xlit Any-NFC`, with text in ASCII alone, which has no work, and mostly in ASCII among them.
+
+With 2 threads on AVX-512, 10 cases of `nfd` and `nfc` took 1,551 ms elapsed with runs copied to filter and merge, 1,438 with the merge of bytes, and 1,402 with the filter of basis bits also.
+
+**Whole tools** gain less, as spreads and merges are a small part of their time. On AVX2 with 1 thread, 21 cases of `icgrep`, `csv2json`, `nfd` and others took 4,638 ms rather than 4,668 with the merges by words, and 12 cases 2,527 rather than 2,657 with the new mask of insertions. `Fill` by the spread kernel itself took `nfd` on Korean text from 245 to 232 ms on AVX-512 and from 302 to 294 on AVX2; 7 other cases of `nfc`, `nfd`, `xlit` and `icgrep` on AVX-512 changed by no more than their noise. How the normalizers put text back (`--reintegrate=byte`) is in [normalization.md](normalization.md), and what it takes in the [plan](working/spread-by-mask.md#reintegration-bits-or-bytes).
 
 ### Tried and not kept
 
@@ -234,8 +250,6 @@ With `-spread-mode=vector` and `separate`, a merge is by the earlier kernel, wit
 
 ## 7. Open
 
-- On ARM the default of `--reintegrate` is `run`, which differs from `byte` only in the filter of the unmodified bytes (`RunFilter`, not `FilterByMask`). Which is quicker there is to be measured, with `QA/reintegrate_perf.py`.
-- `RunFilter`, the default of `--focus-filter`, takes a time for each run, as `RunMerge` did. With `bit` in its place 8 cases of `nfd` and `nfc` took 1,569 ms rather than 1,639 on AVX-512 and 2,131 rather than 2,199 on AVX2.
 - SVE, and 128-bit blocks on x86, are not measured. Nor are CPUs with a slow `PDEP` (AMD before Zen 3), where words should be avoided.
 - On NEON nothing between 8 and 16 streams is measured.
 - On an M3 (not an M1) the general mode is slower than the two separate kernels for spreads of 16 and 21 streams with dense masks, by up to 0.33 ticks of 4.7 and 6, and for `Fill` of 16 by up to 0.24 of 5. Runs are not the cause: it is so without them too. All 22 masks together take less with one kernel (16 streams: 71.5 rather than 90.4).

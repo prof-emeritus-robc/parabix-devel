@@ -1864,9 +1864,9 @@ Implementations of the filter and reintegration stages of focused transforms.
   --fill-run-gaps=<uint>         - Include gaps of at most N unmodified bytes between work regions
                                    in the work
   --focus-filter=<value>         - Extraction of the work regions:
-    =bit                         -   FilterByMask of the basis bit streams
+    =bit                         -   FilterByMask of the basis bit streams (default)
     =byte                        -   FilterByMask of the source bytes
-    =run                         -   RunFilter of the source bytes (default)
+    =run                         -   RunFilter of the source bytes
   --focus-flush-chars=<uint>     - The characters of ballast of each flush (at least the stride of
                                    the focused stages and their lookahead)
   --focus-flush-MiB=<MiB>        - Flush the focused stream with ballast at most once per this many
@@ -1882,10 +1882,10 @@ Implementations of the filter and reintegration stages of focused transforms.
                                    work
   --reintegrate=<value>          - Merging of transformed and unmodified data:
     =bit                         -   FilterByMask and MergeByMask of basis bit streams
-    =byte                        -   FilterByMask and MergeByMask of bytes (default on x86-64)
+    =byte                        -   FilterByMask and MergeByMask of bytes (default)
     =byte-spread                 -   spread and OR of bytes
     =byte-replace                -   spread and ByteReplaceByMask of bytes
-    =run                         -   as byte, but by default with RunFilter (default on ARM)
+    =run                         -   as byte, but by default with RunFilter
   --unmodified-filter=<value>    - Extraction of unmodified bytes for --reintegrate=byte-spread,
                                    byte-replace and run:
     =byte                        -   FilterByMask

@@ -79,10 +79,10 @@ FOCUS_CASES = [
     ('nfd', ['-focus-filter=bit', '-reintegrate=bit']),
     ('nfc', ['-focus-filter=byte', '-reintegrate=byte-replace', '-unmodified-filter=byte']),
     ('nfc', ['-focus-layers=filter,transform']),
-    # (The default is byte on x86-64, run on ARM: both forms are run on each.)
-    ('nfd', ['-reintegrate=byte']),
-    ('nfd', ['-reintegrate=run']),
-    ('nfc', ['-reintegrate=run']),
+    # (The defaults are -focus-filter=bit and -reintegrate=byte.)
+    ('nfd', ['-focus-filter=run']),
+    ('nfd', ['-focus-filter=run', '-reintegrate=run']),
+    ('nfc', ['-focus-filter=run', '-reintegrate=run']),
     ('nfc', ['-reintegrate=bit']),
 ]
 
@@ -94,7 +94,7 @@ FLUSH_CASES = [
     ('nfc', ['--thread-num=4']),
     ('nfc', FOCUS_COMMON),
     ('nfc', ['-focus-flush-MiB=0']),
-    ('nfc', ['-reintegrate=run']),
+    ('nfc', ['-focus-filter=run', '-reintegrate=run']),
     ('nfc', ['-focus-flush-MiB=2', '-focus-filter=bit', '-reintegrate=bit']),
     ('nfc', ['-focus-filter=byte', '-reintegrate=byte-replace', '-unmodified-filter=byte']),
     ('nfc', ['-reintegrate=byte-spread', '-fill-run-gaps=3', '-focus-layers=filter,transform']),

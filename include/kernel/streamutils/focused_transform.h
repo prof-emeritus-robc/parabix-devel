@@ -53,13 +53,8 @@ enum class ReintegrationMode {
     Run             // as Byte, the unmodified bytes filtered as UnmodifiedFilter says
 };
 
-// (Byte is the quickest on x86-64.  On ARM Byte and Run are not compared yet, and differ
-// only in the filter: doc/spread-by-mask.md.)
-#ifdef PARABIX_ARM_TARGET
-constexpr ReintegrationMode DefaultReintegrationMode = ReintegrationMode::Run;
-#else
+// (The quickest on x86-64 and ARM: doc/spread-by-mask.md.)
 constexpr ReintegrationMode DefaultReintegrationMode = ReintegrationMode::Byte;
-#endif
 
 // The stages after which a phase boundary (PipelineBuilder::InsertPhaseBoundary)
 // may be placed, so that the stages that follow form a separate layer.
@@ -77,7 +72,7 @@ enum class UnmodifiedFilterMode {
 
 struct FocusOptions {
     bool Focus = true;
-    FocusFilterMode FocusFilter = FocusFilterMode::Run;
+    FocusFilterMode FocusFilter = FocusFilterMode::Bit;
     ReintegrationMode Reintegration = DefaultReintegrationMode;
     UnmodifiedFilterMode UnmodifiedFilter = UnmodifiedFilterMode::Run;
     unsigned FillRunGaps = 0;

@@ -3,13 +3,14 @@
 #  Part of the Parabix Project, under the Open Software License 3.0.
 #  SPDX-License-Identifier: OSL-3.0
 #
-#  Times of nfd and nfc by the way they put the text back (--reintegrate), on texts that this
+#  Times of nfd and nfc by the way they take the work out of the text (--focus-filter) and put it
+#  back (--reintegrate), on texts that this
 #  makes: French, Vietnamese, Korean, and English with a few accents.  Writes a Markdown table.
 #
 #      python3 QA/reintegrate_perf.py build/bin > results.md
 #
 #  The ways take turns.  A figure is the CPU time in ms (1 thread), the mean of the quicker half
-#  of the runs.  It stops if the output of two ways differs.
+#  of the runs; with --threads it is the elapsed time.  It stops if the output of two ways differs.
 
 import argparse
 import os
@@ -18,22 +19,24 @@ import random
 import resource
 import subprocess
 import tempfile
+import time
 import unicodedata
 
 parser = argparse.ArgumentParser()
 parser.add_argument('bin', help='the directory of nfd and nfc')
 parser.add_argument('--size', type=int, default=12000000, help='bytes of each text (default: 12000000)')
 parser.add_argument('--repeat', type=int, default=16, help='runs of each case (default: 16)')
+parser.add_argument('--threads', type=int, default=0, help='threads, and the elapsed time (default: 1 thread, and its CPU time)')
 parser.add_argument('options', nargs='*', help='more options for the tools, after --')
 args = parser.parse_args()
 
 MODES = {
-    'bit': ['--reintegrate=bit'],
-    'copied runs': ['--reintegrate=run', '--byte-merge-mode=runs'],
-    'run': ['--reintegrate=run'],
-    'byte': ['--reintegrate=byte'],
-    # (and the work taken out of the basis bits, not copied as runs of bytes)
-    'byte, focus bit': ['--reintegrate=byte', '--focus-filter=bit'],
+    'bit': ['--focus-filter=run', '--reintegrate=bit'],
+    'copied runs': ['--focus-filter=run', '--reintegrate=run', '--byte-merge-mode=runs'],
+    'run': ['--focus-filter=run', '--reintegrate=run'],
+    'byte': ['--focus-filter=run', '--reintegrate=byte'],
+    # (the default)
+    'byte, focus bit': ['--focus-filter=bit', '--reintegrate=byte'],
 }
 
 rng = random.Random(1)
@@ -59,13 +62,17 @@ def text(words):
 
 
 def run(command):
+    start = time.perf_counter()
     before = resource.getrusage(resource.RUSAGE_CHILDREN)
     output = subprocess.run(command, stdout=subprocess.PIPE, check=True).stdout
+    elapsed = time.perf_counter() - start
     after = resource.getrusage(resource.RUSAGE_CHILDREN)
+    if args.threads:
+        return 1000 * elapsed, output
     return 1000 * (after.ru_utime - before.ru_utime + after.ru_stime - before.ru_stime), output
 
 
-print('# Reintegration on %s: CPU time in ms\n' % platform.machine())
+print('# Reintegration on %s: %s\n' % (platform.machine(), 'elapsed time in ms, %d threads' % args.threads if args.threads else 'CPU time in ms, 1 thread'))
 print('| Case | %s |\n|---%s|' % (' | '.join(MODES), '|---:' * len(MODES)))
 totals = dict.fromkeys(MODES, 0)
 with tempfile.TemporaryDirectory() as tmp:
@@ -80,11 +87,11 @@ with tempfile.TemporaryDirectory() as tmp:
             for turn in range(args.repeat + 1):
                 order = list(MODES)
                 for mode in order if turn % 2 else reversed(order):
-                    time, output = run([os.path.join(args.bin, tool), '--thread-num=1'] + MODES[mode] + args.options + [path])
+                    ms, output = run([os.path.join(args.bin, tool), '--thread-num=%d' % (args.threads or 1)] + MODES[mode] + args.options + [path])
                     if output != expected:
                         raise SystemExit('%s, %s, %s: wrong output' % (tool, name, mode))
                     if turn > 0:    # (the first may compile the kernels)
-                        times[mode].append(time)
+                        times[mode].append(ms)
             figures = {}
             for mode in MODES:
                 quicker = sorted(times[mode])[:max(1, args.repeat // 2)]

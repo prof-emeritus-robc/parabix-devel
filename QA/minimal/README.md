@@ -82,7 +82,7 @@ In the order of the fixes.  `⏎` is a line feed and `x{9}` nine copies of x.
 | xch_test.py | 2026-10-19 `6165d1391` | `6165d1391` xch: canonicalize --prop names and reject unknown properties | `` xch --prop=No_Such_Property t ``; text: `` a `` — segmentation fault |
 | hexlines_test.py | 2026-10-19 `bb9602a54` | `b1ad3a783` Fix UnitInsertionSpreadMaskKernel overflow when a pack fills at offset 0 | `` hexlines -thread-num=1 t ``; text: `` a{32}⏎bc `` |
 | test_bit_movement.cpp | older; cases added since | `b1ad3a783` Fix UnitInsertionSpreadMaskKernel overflow when a pack fills at offset 0 | `tests/minimal_kernels`, case b1ad3a783 |
-| focus_modes_test.py | 2026-10-20 `4f384ea92` | `4f384ea92` Phase 1 steps 4 and 5: shared -NoFocus and -focus-layers; focus mode tests | `` nfd -focus-layers=filter -reintegrate=run t ``; text: `` é{50} `` |
+| focus_modes_test.py | 2026-10-20 `4f384ea92` | `4f384ea92` Phase 1 steps 4 and 5: shared -NoFocus and -focus-layers; focus mode tests | `` nfd -focus-layers=filter -focus-filter=run -reintegrate=run t ``; text: `` é{50} `` |
 | utf8_errors_test.py | 2026-10-23 `ee482271b` | `ee482271b` UTF8_Decoder: ill-formed sequences give no bits to the characters after them | `` icgrep -UnicodeIndexing -UnicodeBasisMode d t ``; text: `` \xc3d⏎ `` |
 | provisional_lookahead.cpp | 2026-10-07 `507db0175` | `860a90a67` Fix provisional strides between kernels sharing a buffer | `` provisional_lookahead t '-la=1,5' -DisableThreadLocalStreamSets ``; text: `` a{8200} `` |
 | recursive_select_test.py | 2026-10-27 `f627c2ba4` | `f627c2ba4` Recursive search: fix file selection bugs in the nested grep engine | `` icgrep -R -l x d ``; text: `` x⏎ `` — a directory loop |

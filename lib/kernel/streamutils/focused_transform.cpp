@@ -24,20 +24,20 @@ namespace kernel {
 static codegen::OptionCategory FocusOptionCategory("Focused Transform Options",
     "Implementations of the filter and reintegration stages of focused transforms.", codegen::OptionCategory::Tier::Developer, codegen::OptionCategory::FocusedTransformRank);
 
-static cl::opt<FocusFilterMode> FocusFilterOption("focus-filter", cl::init(FocusFilterMode::Run),
+static cl::opt<FocusFilterMode> FocusFilterOption("focus-filter", cl::init(FocusFilterMode::Bit),
     cl::desc("Extraction of the work regions:"),
-    cl::values(clEnumValN(FocusFilterMode::Bit, "bit", "FilterByMask of the basis bit streams"),
+    cl::values(clEnumValN(FocusFilterMode::Bit, "bit", "FilterByMask of the basis bit streams (default)"),
                clEnumValN(FocusFilterMode::Byte, "byte", "FilterByMask of the source bytes"),
-               clEnumValN(FocusFilterMode::Run, "run", "RunFilter of the source bytes (default)")),
+               clEnumValN(FocusFilterMode::Run, "run", "RunFilter of the source bytes")),
     cl::cat(FocusOptionCategory));
 
 static cl::opt<ReintegrationMode> ReintegrationOption("reintegrate", cl::init(DefaultReintegrationMode),
     cl::desc("Merging of transformed and unmodified data:"),
     cl::values(clEnumValN(ReintegrationMode::Bit, "bit", "FilterByMask and MergeByMask of basis bit streams"),
-               clEnumValN(ReintegrationMode::Byte, "byte", "FilterByMask and MergeByMask of bytes (default on x86-64)"),
+               clEnumValN(ReintegrationMode::Byte, "byte", "FilterByMask and MergeByMask of bytes (default)"),
                clEnumValN(ReintegrationMode::ByteSpread, "byte-spread", "spread and OR of bytes"),
                clEnumValN(ReintegrationMode::ByteReplace, "byte-replace", "spread and ByteReplaceByMask of bytes"),
-               clEnumValN(ReintegrationMode::Run, "run", "as byte, but by default with RunFilter (default on ARM)")),
+               clEnumValN(ReintegrationMode::Run, "run", "as byte, but by default with RunFilter")),
     cl::cat(FocusOptionCategory));
 
 static cl::opt<UnmodifiedFilterMode> UnmodifiedFilterOption("unmodified-filter", cl::init(UnmodifiedFilterMode::Run),

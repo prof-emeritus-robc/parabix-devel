@@ -331,7 +331,7 @@ of code points (`RE_ModeOptions::clusterUnitsOnly`, grepcsv `-u21`), and a searc
 text is that of the characters, and the boundaries of its captures are found over the clusters. Captures
 moved back are sorted or rearranged, and not rotated.
 
-Both are off by default. A client asks for them with `RE_ModeOptions::clusterIndexing`, as icgrep and
+`QA/grapheme_perf.py` times both and the rewrite. Both are off by default. A client asks for them with `RE_ModeOptions::clusterIndexing`, as icgrep and
 grepcsv do. With `=cluster`, a search and replace, and a source of code points, are over characters. Where the RE over clusters has no exact spans and that over
 characters has them, the latter is used. `-ShowPlan` says why an RE is not matched so.
 

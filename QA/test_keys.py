@@ -56,9 +56,23 @@ def source_hashes(data):
     return b' '.join(hashes).decode() or 'file ' + sha(data)
 
 
+def named_by_cmake(build):
+    """The path of the build directory as CMake has it, and so the commands of the tests: the one
+    given may be by way of a symbolic link, or that of CMake may."""
+    build = os.path.abspath(build)
+    try:
+        with open(os.path.join(build, 'CMakeCache.txt'), encoding='utf-8', errors='replace') as f:
+            m = re.search(r'^CMAKE_CACHEFILE_DIR:INTERNAL=(.+)$', f.read(), re.M)
+        if m and os.path.samefile(m[1], build):
+            return os.path.normpath(m[1])
+    except OSError:
+        pass
+    return build
+
+
 class Keys:
     def __init__(self, build):
-        self.build = os.path.abspath(build)
+        self.build = named_by_cmake(build)
         self.files = {}         # path -> hash of a file or directory
         self.images = {}        # path -> hash of a program or library
         self.programs = {}      # name -> [its file, those of its libraries]

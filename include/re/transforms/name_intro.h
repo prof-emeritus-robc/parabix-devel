@@ -72,7 +72,8 @@ private:
 
 // Name the repeated string class of each unbounded repetition (s1|s2|...){lb,}
 // (outside of assertions) whose strings are over the given code unit alphabet
-// and satisfy isRepeatableStringClass:  the repetition becomes
+// and satisfy isRepeatableStringClass, or are a single string satisfying
+// isPrimitiveString:  the repetition becomes N* or N{1,}, or for lb > 1
 // (s1|s2|...){lb} N*, for a name N whose definition is the string class.
 // mStrings maps each name to the strings.
 class StringClassRepNamer final : public NameIntroduction {

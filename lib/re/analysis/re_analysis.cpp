@@ -1014,6 +1014,30 @@ bool isRepeatableStringClass(const std::vector<std::vector<CC *>> & strings) {
     return true;
 }
 
+bool isPrimitiveString(const std::vector<CC *> & s) {
+    const size_t n = s.size();
+    for (size_t d = 1; d < n; ++d) {
+        bool occurs = true;
+        for (size_t k = 0; occurs && (k < n); ++k) {
+            occurs = s[(d + k) % n]->intersects(*s[k]);
+        }
+        if (occurs) return false;
+    }
+    return n > 0;
+}
+
+unsigned firstCharacterLength(const std::vector<CC *> & s) {
+    if (s.empty() || s.front()->empty()) return 0;
+    if (s.front()->getAlphabet() != &cc::UTF8) return 1;
+    auto length = [](codepoint_t lead) -> unsigned {
+        if (lead < 0x80) return 1;
+        if (lead < 0xC0) return 0;
+        return (lead < 0xE0) ? 2 : ((lead < 0xF0) ? 3 : 4);
+    };
+    const unsigned first = length(lo_codepoint(s.front()->front()));
+    return (first == length(hi_codepoint(s.front()->back()))) ? first : 0;
+}
+
 bool isEndLookahead(RE * r) {
     while (const Name * n = dyn_cast<Name>(r)) {
         if (n->getDefinition() == nullptr) return false;

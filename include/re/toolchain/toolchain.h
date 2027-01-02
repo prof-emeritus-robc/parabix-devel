@@ -22,7 +22,7 @@ enum RE_PrintFlags {
 };
     
 enum RE_AlgorithmFlags {
-    DisableLog2BoundedRepetition, DisableIfHierarchy, DisableMatchStar
+    DisableLog2BoundedRepetition, DisableIfHierarchy, DisableMatchStar, DisableCharacteristicStar
 };
     
 bool LLVM_READONLY PrintOptionIsSet(RE_PrintFlags flag);

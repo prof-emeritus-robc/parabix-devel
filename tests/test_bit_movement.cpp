@@ -442,6 +442,33 @@ TEST_CASE(items_in_place, wide_mask, wide_source8, wide_base8, wide_merged8) {
     AssertEQ(P, Result, Input<3>(T));
 }
 
+//  A base that the spread also reads, as the mask or the source: a copy is replaced.
+auto base_read_mask = BinaryStream("(1.){3000}");
+auto base_read_items = BinaryStream("(1.){1500}");
+auto base_read_of_mask = BinaryStream("(1...){1500}");
+auto base_read_source = BinaryStream("(11.){2000}");
+auto base_read_of_source = BinaryStream("(1111..){1000}");
+
+TEST_CASE(items_in_place_of_mask, base_read_mask, base_read_items, base_read_of_mask) {
+    auto Mask = P.CreateStreamSet(1);
+    P.CreateKernelCall<StreamSelect>(Mask, Select(Input<0>(T), {0}));
+    auto Result = P.CreateStreamSet(1);
+    MergeByMask(P, Mask, {MaskedItem{Input<1>(T), Result, Unmarked::InPlace(Mask)}});
+    AssertEQ(P, Result, Input<2>(T));
+}
+
+TEST_CASE(items_in_place_of_source, base_read_mask, base_read_source, base_read_of_source) {
+    auto Base = P.CreateStreamSet(1);
+    P.CreateKernelCall<StreamSelect>(Base, Select(Input<1>(T), {0}));
+    //  (twice: the base can be replaced only once)
+    auto Result = P.CreateStreamSet(1);
+    auto Again = P.CreateStreamSet(1);
+    MergeByMask(P, Input<0>(T), {MaskedItem{Base, Result, Unmarked::InPlace(Base)},
+                                 MaskedItem{Base, Again, Unmarked::InPlace(Base)}});
+    AssertEQ(P, Result, Input<2>(T));
+    AssertEQ(P, Again, Input<2>(T));
+}
+
 TEST_CASE(items_compacted, wide_mask, wide_source8, wide_compacted8, wide_merged8) {
     auto Result = P.CreateStreamSet(3, 8);
     MergeByMask(P, Input<0>(T), {MaskedItem{Input<1>(T), Result, Unmarked::Compacted(Input<2>(T))}});
@@ -530,6 +557,8 @@ RUN_TESTS(
           CASE(items_vector),
           CASE(items_fill),
           CASE(items_in_place),
+          CASE(items_in_place_of_mask),
+          CASE(items_in_place_of_source),
           CASE(items_compacted),
           CASE(expand_filter_end),
           CASE(items_zero_extend),

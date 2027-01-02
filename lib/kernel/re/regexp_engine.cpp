@@ -11160,16 +11160,19 @@ RE * RE_PipelineBuilder::applyModePasses(RE * re, RE_Goal goal) {
         mNamedClasses.insert(m.first);
     }
 
+    // (With the region follows: a class of the strings, `.` or [^a], may have the
+    // line break, and the RE compiler does not check the iterations within a run.)
     for (auto & m : M.SCnamer.mStrings) {
         if (re::isRepeatableStringClass(m.second)) {
-            StreamSet * const fillStartsEnds = stringClassFillStartsEnds(mPB, codeUnitStrings(m.second), codeUnitBasis());
+            StreamSet * const fillStartsEnds = stringClassFillStartsEnds(mPB, codeUnitStrings(m.second), codeUnitBasis(),
+                                                                         mCtxt.mMatchFollows);
             addExternal(m.first, ExternalStream{ExternalStreamKind::StringClassRep, 0, {0, 0}, fillStartsEnds});
         } else {
             // A string whose occurrences may overlap (see re::isPrimitiveString).
             const std::vector<re::CC *> & str = m.second.front();
             const int length = static_cast<int>(str.size());
             StreamSet * const ends = mPB.CreateStreamSet(1);
-            mPB.CreateKernelCall<StringClassEnds>(codeUnitStrings(m.second), codeUnitBasis(), ends);
+            mPB.CreateKernelCall<StringClassEnds>(codeUnitStrings(m.second), codeUnitBasis(), ends, mCtxt.mMatchFollows);
             addExternal(m.first, ExternalStream{ExternalStreamKind::StringClassRep, re::firstCharacterLength(str),
                                                 {length, length}, ends});
         }

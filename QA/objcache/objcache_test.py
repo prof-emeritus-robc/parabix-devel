@@ -17,6 +17,7 @@
 #   - objects are shared by IR: with the .kernel files gone (as after a change of
 #     source that changes no IR), every kernel gets its object back without being
 #     compiled, and a damaged object is not used;
+#   - hosts: entries of another processor are not used, but compiled for this one;
 #   - optimization levels: an object is replaced by one of higher levels, which
 #     then serves runs at lower levels, and every .kernel file that names it;
 #   - names: runs with options that change the code of a pipeline, and runs of icgrep
@@ -75,7 +76,7 @@ TAG_LINE = re.compile(r'^Source tag of (.*): ([0-9a-f]{16}) \((.*?) of ([^,)]*)(
 LOOKUP_LINE = re.compile(r'^(No cache file|Read cache file|Failed to load cache file|Mismatched signature in cache file|'
                          r'Recompiling at a higher optimization level): (\S+)\.kernel')
 WRITE_LINE = re.compile(r'^Wrote cache file: (\S+)\.kernel')
-VERIFY_LINE = re.compile(r'^(Verified cache file|Not verified \(nondeterministic code generation\)): parabix-(\S+)\.kernel')
+VERIFY_LINE = re.compile(r'^(Verified cache file|Not verified \(nondeterministic code generation\)): parabix-host-[0-9a-f]{16}_(\S+)\.kernel')
 
 
 class Lookup:
@@ -248,6 +249,20 @@ def shared_object_checks(args, tool, failures):
                        'shared objects: compiled %s, whose objects are in the cache' % written)
         failures.check(cache_files(cache_dir, '.o') == objects, 'shared objects: objects were replaced by the same')
         failures.check(set(cache_files(cache_dir, '.kernel')) == set(kernels), 'shared objects: .kernel files not restored')
+
+        # as if made on another processor: not used, whatever instructions they have
+        host = re.match('parabix-(host-[0-9a-f]{16})_', sorted(kernels)[0])
+        if failures.check(host is not None, 'hosts: no host in the name of %s' % sorted(kernels)[0]):
+            other = 'host-' + '0' * 16
+            for name in list(kernels) + list(objects):
+                os.rename(os.path.join(cache_dir, name), os.path.join(cache_dir, name.replace(host[1], other)))
+            lookups, written, trace = run('another host', cache_dir)
+            failures.check(not any(k.hit() for k in lookups) and len(written) == n and
+                           count(trace, 'Object of the same IR: ') == 0,
+                           'hosts: used the entries of another host (wrote %d of %d)' % (len(written), n))
+            failures.check(set(cache_files(cache_dir, '.o')) ==
+                           set(objects) | {name.replace(host[1], other) for name in objects},
+                           'hosts: the entries of two hosts are not kept apart')
 
         # as if compiled for another module, or damaged on the way: neither may be used
         victim = sorted(objects)[0]

@@ -439,8 +439,8 @@ full Unicode indexing on a machine.
 ### 2.1 The choice of a mode by its cost
 
 A client that sets `RE_ModeOptions::modeByCost` (icgrep) has the mode of the least
-estimated cost of those that can match the RE, for the MatchEnds goal with no spans
-computed. On equal costs it is the first of them in the table above. `-UnicodeIndexing`,
+estimated cost of those that can match the RE, for the MatchEnds goal and for spans
+(`-o`, `--colors`). On equal costs it is the first of them in the table above. `-UnicodeIndexing`,
 `-UnicodeBasisMode` and `--re-mode` turn the choice off. (`estimateModes`,
 `determineREMode`.)
 
@@ -455,11 +455,21 @@ of text, as a mean over texts of ASCII, of 2-byte and of 3-byte characters:
   twice may be counted once;
 - **Unicode indexing**: filtering the codes, and a cost for each stream of them above 2.
   It is a candidate only with multiplexed codes (§7), as the 21-bit basis costs more;
-- **byte mode**: the steps of a repetition over characters of 2, or of 3 or more, code
-  units;
+- the **index of the characters**, in the other modes where byte mode can match the RE;
 - **filtered repetitions** (§1.1), in any mode, and the **lookaheads** that have a
   pipeline of their own in the UTF-8 indexed mode (`LAuni_`, or a chain on the code
-  units).
+  units);
+- for spans, the **character shifts** of the UTF-8 indexed mode: the starts of matches
+  of a fixed length are found from their ends one character at a time, each by an
+  `IndexedShiftBack` kernel, so that a match of n characters takes n − 1 (of the longest
+  length class). With Unicode indexing they are one plain shift.
+
+For spans, every candidate has to have exact ones. Where the first mode has only partial
+spans, which `--colors` accepts, it is kept: what is shown does not depend on the
+machine. `--replace` is not chosen by cost for that reason: on ill-formed text, its output
+with Unicode indexing (U+FFFD) is not that of the other modes (the bytes as they are).
+Nor would it gain: the results are transposed back from 21 bits, which costs more than
+the indexed advances of most REs that can be replaced.
 
 If the first mode has none of these, no other is tried: most REs are not
 transformed more than once.
@@ -475,8 +485,14 @@ sum over the three texts, or within 0.5% of it. All of them take 52% of the time
 of the modes that were used before costs, and before references in byte mode, on the M3, 83%
 on the i7-7700 and 72% on the W-2102.
 
-What the estimates leave out: the spans, starts and replacements of the other goals; the
-text, which is not known (Unicode indexing costs more on texts of 3-byte characters); and
+The cost of a character shift was measured with AVX-512 only; on the other machines it is
+taken to be that of a short indexed advance (`QA/mode_perf.py --output=matches` measures it).
+
+Byte mode tests the bytes themselves if the RE has few tests (`--byte-CC-limit`), counted
+on its UTF-8 code units, and repeats no item of several code units, which would have
+kernels of its own that each test the bytes. Else it transposes them first.
+
+What the estimates leave out: the starts and replacements of the other goals; the text, which is not known (Unicode indexing costs more on texts of 3-byte characters); and
 the time to compile.
 
 Mode passes can still break a mode's precondition after the mode is chosen (a
@@ -1318,7 +1334,7 @@ icgrep matches the alternation of the members, xlit the longest, possessively.
   of their own, as the `LAuni_` lookaheads are: lookaheads matched by
   reversal (a nested pipeline whose text may be extended), the spans that are
   not exact in the UTF-8 indexed mode, and back-references; the cost of a mode (§2.1)
-  for the other goals; lookahead chains on the code units (`codeUnitChainStarts`) as a
+  for the starts of matches (no tool needs them of a mode chosen by cost); lookahead chains on the code units (`codeUnitChainStarts`) as a
   starts strategy of the code-unit goals, in byte mode and in the UTF-8
   indexed mode; `removeNullablePrefix` for
   MatchEnds.

@@ -8,7 +8,8 @@
 #   - the mode that -ShowPlan reports, and the same lines selected as with the first mode
 #     that can match the RE (--re-mode-costs=none);
 #   - the indexed advances of each estimate, compared with those in the program that is
-#     made for the RE in that mode (-ShowPablo).
+#     made for the RE in that mode (-ShowPablo);
+#   - whether byte mode tests the bytes themselves or transposes them (-ShowPablo).
 #
 #  re_mode_costs_test.py <icgrep binary>
 
@@ -35,9 +36,9 @@ CASES = [
     ("[^#]{8}", [], "avx512", "unicode"),
     ("[^#]{8}", [], "none", "utf8"),
     (r"\w{3,9}$", [], "avx512", "unicode"),
-    # Characters of several code units, repeated in byte mode.
+    # Characters of several code units, which byte mode repeats with no index of them.
     ("[а-п]{5}", [], "avx2", "byte"),
-    ("[а-п]{5}", [], "avx512", "utf8"),
+    ("[а-п]{5}", [], "avx512", "byte"),
     ("[а-п]{5}", [], "arm", "unicode"),
     ("[一-龥]{3,50}", [], "avx2", "unicode"),
     # A filtered repetition; and one that is of one form in every mode, so that the first is kept.
@@ -48,6 +49,13 @@ CASES = [
     # Full Unicode indexing only with multiplexed codes.
     (r"[^#]{8}\b{g}", [], "sse2", "utf8"),
     ("[^#]{8}", ["--re-multiplex=off"], "sse2", "utf8"),
+    # Spans: of a fixed length, found a character at a time in the UTF-8 indexed mode; and
+    # of a form that has exact spans in one mode only.
+    (r"\w{2}b", ["-o"], "avx2", "utf8"),
+    ("[^#]{8}", ["-o"], "avx2", "unicode"),
+    ("[^#]{8}", ["--colors=always"], "avx2", "unicode"),
+    ("[а-п]{20,40}", ["-o"], "avx512", "unicode"),
+    ("a.*b", ["-o"], "none", "unicode"),
     # A back reference: in byte mode to the code units of a capture of a fixed length, at a
     # fixed distance; else with Unicode indexing, as where it compares a property.
     (r"([a-z])\1", [], "arm", "byte"),
@@ -60,13 +68,17 @@ CASES = [
     (r"a(?<=([ab])\1)", ["--replace=<>"], "sse2", "unicode"),
     # The options and goals for which the mode is not chosen by cost.
     ("[^#]{8}", ["-UnicodeIndexing"], "sse2", "utf8"),
-    ("[^#]{8}", ["--colors=always"], "sse2", "utf8"),
+    ("#[^#]{8}", ["--replace=<>"], "sse2", "utf8"),
 ]
 
 # The REs whose estimates are compared with their programs: each form of a repetition, from
 # the start and after an item, with and without an upper bound, and either side of 64.
 # (Of a repetition nested in another, a part that is made twice may be counted once.)
 COUNTED = ["a[^#]{9}", "[^#]{2,70}a", r"\w{0,9}é", "[а-п]{6,20}", "[一-龥]{2,90}x", "(?:b|ac){3,9}[^#]{70,}"]
+
+# Whether byte mode transposes the bytes: for more tests of code units than --byte-CC-limit,
+# though few of code points, and for an item of several code units that is repeated.
+TRANSPOSED = [("[а-п]q", False), ("[a-c]{5}", False), ("[一-龥]q", True), ("(?:ab){3}", True)]
 
 TEXT = "".join(line + "\n" for line in [
     "", "abbbc", "é12c", "aabb", "#b", "xyzb", "абвгд", "абвг", "я" * 9, "一二三", "一二" * 50, "一二三四" * 25, "аб一" * 30,
@@ -115,6 +127,15 @@ def counted(icgrep, path, pattern):
     return wrong
 
 
+def transposed(icgrep, path, case):
+    pattern, expected = case
+    program = run(icgrep, ["-enable-object-cache=false", "-backend-optimization-level=none", "-ShowPablo",
+                           "--re-mode=byte", "-c", pattern, path])[2]
+    basis = set(re.findall(r"<(i\d+)>\[\d+\] UTF8_basis", program))
+    made = {"i1": True, "i8": False}.get(basis.pop()) if len(basis) == 1 else None
+    return [] if made == expected else ["%s: bytes transposed: %s, not %s" % (pattern, made, expected)]
+
+
 def main():
     icgrep = os.path.abspath(sys.argv[1])
     failures = []
@@ -133,9 +154,12 @@ def main():
                     failures.append("%s: other lines than with --re-mode-costs=none" % name)
             for wrong in pool.map(lambda p: counted(icgrep, path, p), COUNTED):
                 failures += wrong
+            for wrong in pool.map(lambda c: transposed(icgrep, path, c), TRANSPOSED):
+                failures += wrong
     for f in failures:
         print("FAIL", f)
-    print("re_mode_costs_test: %d choices, %d estimates, %d failures" % (len(CASES), len(COUNTED), len(failures)))
+    print("re_mode_costs_test: %d choices, %d estimates, %d of bytes, %d failures"
+          % (len(CASES), len(COUNTED), len(TRANSPOSED), len(failures)))
     return 1 if failures else 0
 
 

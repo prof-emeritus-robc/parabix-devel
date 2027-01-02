@@ -80,9 +80,9 @@ private:
     Marker processUnboundedRep(RE * repeated, Marker marker, bool atLeastOne = false);
     //  The form of R* and R+ for R of more than one character, other than a string class.
     struct StarForm {
-        enum {Loop, Masked, Characteristic, Factored} kind = Loop;
+        enum {Loop, Masked, Characteristic, Factored, FactoredLoop} kind = Loop;
         RE * E1 = nullptr; RE * C = nullptr; RE * E2 = nullptr;     // Characteristic: R = E1 C E2
-        RE * single = nullptr; RE * rest = nullptr;                 // Factored: R* = single* rest*
+        RE * single = nullptr; RE * rest = nullptr;                 // Factored, FactoredLoop: R* = single* rest*
         std::vector<std::vector<CC *>> strings;                     // Masked: R = single | strings
     };
     Marker compileMaskedStar(const StarForm & form, PabloAST * base, bool atLeastOne);
@@ -1141,6 +1141,153 @@ Marker RE_Block_Compiler::compileRep(int lb, int ub, RE * repeated, Marker marke
     return marker;
 }
 
+//  The distances of the advances of the log2 forms of repetitions, in repetitions (shared
+//  with indexedAdvances).  Of those for repeat_count consecutive matches, the one after
+//  that for j of them:
+static int consecutiveDistance(const int j, const int repeat_count) {
+    return std::min(j, repeat_count - j);
+}
+
+//  For the positions within repeat_count (>= 1) repetitions: the first is apart.
+static std::vector<int> withinDistances(const int repeat_count) {
+    std::vector<int> distances{1};
+    int i = 1;
+    for (; (i * 2) < repeat_count; i *= 2) distances.push_back(i);
+    if (i < repeat_count) distances.push_back(repeat_count - i);
+    return distances;
+}
+
+namespace {
+//
+//  The indexed advances of an RE, by the rules of RE_Block_Compiler::compileRep.  (A
+//  marker is at the next character at first and after items that end with one of zero
+//  width, and otherwise at the last character matched, from which one more is to match.)
+//
+class IndexedAdvanceCounter {
+public:
+    IndexedAdvanceCounter(const cc::Alphabet * codeUnitAlphabet, const cc::Alphabet * indexingAlphabet,
+                          const std::function<bool(const Name *)> & ownPipeline)
+    : mCodeUnitAlphabet(codeUnitAlphabet), mIndexingAlphabet(indexingAlphabet), mOwnPipeline(ownPipeline) {}
+
+    //  From a marker at the last character (atEnd) or the next; whether the matches are at the last.
+    bool count(RE * re, bool atEnd) {
+        if (Seq * const seq = dyn_cast<Seq>(re)) {
+            for (RE * e : *seq) atEnd = count(e, atEnd);
+            return atEnd;
+        }
+        if (Alt * const alt = dyn_cast<Alt>(re)) {
+            bool allAtEnd = true;
+            for (RE * e : *alt) allAtEnd &= count(e, atEnd);
+            return allAtEnd;
+        }
+        if (Capture * const c = dyn_cast<Capture>(re)) return count(c->getCapturedRE(), atEnd);
+        if (Group * const g = dyn_cast<Group>(re)) return count(g->getRE(), atEnd);
+        if (Diff * const d = dyn_cast<Diff>(re)) {
+            count(d->getRH(), atEnd);
+            return count(d->getLH(), atEnd);
+        }
+        if (Intersect * const x = dyn_cast<Intersect>(re)) {
+            count(x->getRH(), atEnd);
+            return count(x->getLH(), atEnd);
+        }
+        if (Assertion * const a = dyn_cast<Assertion>(re)) {
+            everywhere(a->getAsserted());
+            return false;
+        }
+        if (Name * const n = dyn_cast<Name>(re)) {
+            if (n->getDefinition() && !mOwnPipeline(n)) everywhere(n->getDefinition());
+            return grepOffset(re, mIndexingAlphabet != nullptr) == 0;
+        }
+        if (Rep * const rep = dyn_cast<Rep>(re)) return countRep(rep->getLB(), rep->getUB(), rep->getRE(), atEnd);
+        return !isa<Start, End>(re);
+    }
+    IndexedAdvances mAdvances;
+private:
+    //  Matches from every position, compiled once for an RE.
+    void everywhere(RE * re) {
+        if (mEverywhere.insert(re).second) count(re, false);
+    }
+    void consecutive(RE * of, const int repeat_count) {
+        if (!mConsecutive[of].insert(repeat_count).second) return;
+        for (int j = 1; j < repeat_count; ) {
+            const int i = consecutiveDistance(j, repeat_count);
+            mAdvances.add(i);
+            j += i;
+        }
+    }
+    void within(const int repeat_count) {
+        if (repeat_count <= 0) return;
+        for (const int i : withinDistances(repeat_count)) mAdvances.add(i);
+    }
+    bool copies(RE * repeated, const int n, bool atEnd) {
+        for (int i = 0; i < n; i++) atEnd = count(repeated, atEnd);
+        return atEnd;
+    }
+    bool countRep(int lb, const int ub, RE * const repeated, const bool atEnd) {
+        const bool unbounded = (ub == Rep::UNBOUNDED_REP);
+        std::vector<std::string> rejected;
+        const RepetitionForm form = repetitionForm(lb, ub, repeated, mCodeUnitAlphabet, mIndexingAlphabet, rejected);
+        switch (form) {
+            case RepetitionForm::ZeroWidth:
+                return (lb == 0) ? atEnd : count(repeated, atEnd);
+            case RepetitionForm::SmallExpansion:
+            case RepetitionForm::Expansion:
+                //  (R{lb,} as lb - 1 copies and R+, which has one or, by C E2 E1 C, no advances more.)
+                return copies(repeated, unbounded ? std::max(lb, 1) : std::max(ub, 1), atEnd);
+            case RepetitionForm::FixedLengthLog2:
+                //  (Plain advances.)
+                return count(repeated, atEnd);
+            default: break;
+        }
+        if (lb == 0) return countRep(1, ub, repeated, atEnd) && atEnd;
+        const bool indexed = (form == RepetitionForm::CharacteristicLog2)
+                             || ((form == RepetitionForm::IndexedLog2) && (mIndexingAlphabet != nullptr));
+        if (form == RepetitionForm::CharacteristicLog2) {
+            RE * E1; RE * C; RE * E2;
+            if (!CharacteristicSubexpressionAnalysis(repeated, E1, C, E2)) return count(repeated, atEnd);
+            if (!atEnd && splitsCharacter(C, mIndexingAlphabet)) {
+                //  (The first iteration apart.)
+                const bool p = count(repeated, atEnd);
+                return ((lb == 1) && (ub == 1)) ? p : countRep(lb - 1, unbounded ? ub : ub - 1, repeated, p);
+            }
+            count(E1, atEnd);
+            everywhere(makeSeq({C, E2, E1, C}));
+            if (lb > 1) {
+                consecutive(repeated, lb - 1);
+                mAdvances.add(lb - 1);
+            }
+            if (!unbounded) within(ub - lb);
+            return count(E2, true);
+        }
+        const bool endsAtCharacter = (grepOffset(repeated, mIndexingAlphabet != nullptr) == 0);
+        if (indexed) {
+            //  (One match is from the marker, if at the next character, or the first iteration
+            //  apart, for matches marked after the character.)
+            const int rpt = (atEnd && endsAtCharacter) ? lb : lb - 1;
+            if (rpt > 0) {
+                consecutive(repeated, rpt);
+                mAdvances.add(rpt);
+            }
+            if (!unbounded) within(ub - lb);
+        }
+        return endsAtCharacter;
+    }
+    const cc::Alphabet * const mCodeUnitAlphabet;
+    const cc::Alphabet * const mIndexingAlphabet;
+    const std::function<bool(const Name *)> & mOwnPipeline;
+    std::set<RE *, MemoizerComparator> mEverywhere;
+    std::map<RE *, std::set<int>, MemoizerComparator> mConsecutive;
+};
+}
+
+IndexedAdvances indexedAdvances(RE * const re, const cc::Alphabet * const codeUnitAlphabet,
+                                const cc::Alphabet * const indexingAlphabet,
+                                const std::function<bool(const Name *)> & ownPipeline) {
+    IndexedAdvanceCounter counter(codeUnitAlphabet, indexingAlphabet, ownPipeline);
+    counter.count(re, false);
+    return counter.mAdvances;
+}
+
 //
 //  R{lb,ub} (lb >= 1) for R = E1 C E2 with C characteristic: C occurs exactly once
 //  in each iteration, and in no other place in two consecutive ones (see
@@ -1365,7 +1512,7 @@ PabloAST * RE_Block_Compiler::consecutive_matches(PabloAST * const repeated_j, c
     if (j == repeat_count) {
         return repeated_j;
     }
-    const int i = std::min(j, repeat_count - j);
+    const int i = consecutiveDistance(j, repeat_count);
     const int k = j + i;
     if (j > ifGap) {
         Var * repeated = mPB.createVar("repeated", mPB.createZeroes());
@@ -1388,18 +1535,12 @@ inline PabloAST * RE_Block_Compiler::reachable(PabloAST * const repeated, const 
     if (repeat_count == 0) {
         return repeated;
     }
-    const int total_length = repeat_count * length;
-    PabloAST * const v2 = mPB.createIndexedAdvance(repeated, indexStream, length);
-    PabloAST * reachable = mPB.createOr(repeated, v2, "within1");
-    int i = length;
-    while ((i * 2) < total_length) {
-        PabloAST * const extension = mPB.createIndexedAdvance(reachable, indexStream, i);
-        i *= 2;
-        reachable = mPB.createOr(reachable, extension, "within" + std::to_string(i));
-    }
-    if (LLVM_LIKELY(i < total_length)) {
-        PabloAST * const extension = mPB.createIndexedAdvance(reachable, indexStream, total_length - i);
-        reachable = mPB.createOr(reachable, extension, "within" + std::to_string(total_length));
+    PabloAST * reachable = repeated;
+    int within = 0;
+    for (const int distance : withinDistances(repeat_count)) {
+        PabloAST * const extension = mPB.createIndexedAdvance(reachable, indexStream, distance * length);
+        within += distance;
+        reachable = mPB.createOr(reachable, extension, "within" + std::to_string(within));
     }
     return reachable;
 }
@@ -1554,7 +1695,8 @@ bool RE_Block_Compiler::repeatedByLoop(RE * const repeated) {
             || (mMain.mIndexingAlphabet && (getLengthRange(repeated, mMain.mIndexingAlphabet) == one))) {
         if (grepOffset(repeated, mMain.mIndexingAlphabet != nullptr) == 0) return false;
     }
-    return starForm(repeated).kind == StarForm::Loop;
+    const auto kind = starForm(repeated).kind;
+    return (kind == StarForm::Loop) || (kind == StarForm::FactoredLoop);
 }
 
 //
@@ -1575,6 +1717,10 @@ bool RE_Block_Compiler::repeatedByLoop(RE * const repeated) {
 //  Factored: for R = S|T1|T2|..., S a class of single characters, as S*(T S*)*, for
 //  T S* = T1 S*|T2 S*|..., when it has a characteristic subexpression though R has
 //  none: [a-f]|%[0-9a-f]{2}, where % is in neither S nor the rest of T.
+//
+//  FactoredLoop: as Factored, but with (T S*)* by a loop, for T = T1|T2|...: a quoted
+//  string, [^"\\]|(?:\\.).  Each run of S is matched at once, by a MatchStar, so that the
+//  loop iterates over the Ti of a string only, rather than over all its characters.
 //
 static bool maskedForm(Alt * const alt, const cc::Alphabet * const codeUnitAlphabet, const bool indexed,
                        RE * & single, std::vector<std::vector<CC *>> & strings) {
@@ -1714,12 +1860,22 @@ RE_Block_Compiler::StarForm RE_Block_Compiler::starForm(RE * const repeated) {
     if (singles.empty() || others.empty()) return form;
     RE * const S = makeAlt(singles.begin(), singles.end());
     RE * const star = makeRep(S, 0, Rep::UNBOUNDED_REP);
+    // (The characteristic form needs an alternation of sequences; a loop, one S*.
+    // An iteration takes two of the Ti where they are short, as the MatchStar of S*
+    // costs about as much as both; not others, whose own repetitions would double.)
+    const int ShortLength = 16;
+    RE * const T = makeAlt(others.begin(), others.end());
+    const bool two = getLengthRange(T, mMain.mCodeUnitAlphabet).second <= ShortLength;
+    RE * const looped = two ? makeSeq({T, makeRep(T, 0, 1), star}) : makeSeq({T, star});
     for (RE * & t : others) t = makeSeq({t, star});
     RE * const rest = (others.size() == 1) ? others[0] : makeAlt(others.begin(), others.end());
+    form.single = S;
     if (characteristic(rest)) {
         form.kind = StarForm::Factored;
-        form.single = S;
         form.rest = rest;
+    } else {
+        form.kind = StarForm::FactoredLoop;
+        form.rest = looped;
     }
     return form;
 }
@@ -1821,7 +1977,7 @@ Marker RE_Block_Compiler::processUnboundedRep(RE * const repeated, Marker marker
         return Marker(mPB.createOr(base, ends, "characteristic_star"), Position::AtNextChar);
     }
     if (form.kind == StarForm::Masked) return compileMaskedStar(form, base, atLeastOne);
-    if (form.kind == StarForm::Factored) {
+    if ((form.kind == StarForm::Factored) || (form.kind == StarForm::FactoredLoop)) {
         // R+ = S+ | S*(T S*)+.
         PabloAST * const singles = processUnboundedRep(form.single, Marker(base, Position::AtNextChar), true).stream();
         PabloAST * const from = mPB.createOr(base, singles);

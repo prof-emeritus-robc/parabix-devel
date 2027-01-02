@@ -187,6 +187,25 @@ def describe(lookup):
     return '%s [%s, %s]' % (lookup.name, lookup.tag, lookup.image)
 
 
+def long_name_checks(args, tool, failures):
+    """Options that are part of the names of the entries may be of any length, and each value has its own entries."""
+    # (aes is a feature of both x86 and ARM)
+    features = '--cpu-features=' + ','.join(['-aes'] * 80)
+    salt = '--object-cache-salt=' + 's' * 300
+    with tempfile.TemporaryDirectory(prefix='objcache-') as cache_dir:
+        names = set()
+        for options in ([], [features], [features + ',-aes'], [salt], [salt + 's'], [features, salt]):
+            what = 'long options (%s)' % ' '.join(o[:24] for o in options)
+            first, written = run_tool(args, Tool(tool.name, options + tool.args), cache_dir)
+            failures.check(len(written) == len(first) > 0 and not any(k.hit() for k in first),
+                           '%s: wrote %d of %d kernels' % (what, len(written), len(first)))
+            second, written = run_tool(args, Tool(tool.name, options + tool.args), cache_dir)
+            failures.check(not written and all(k.hit() for k in second), '%s: second run wrote %s' % (what, written))
+            files = set(os.listdir(cache_dir))
+            failures.check(len([f for f in files - names if f.endswith('.o')]) > 0, '%s: no objects of its own' % what)
+            names = files
+
+
 def quick_checks(args, tools, failures):
     for tool in tools:
         with tempfile.TemporaryDirectory(prefix='objcache-') as cache_dir:
@@ -452,6 +471,7 @@ def main():
         tools = make_tools(args, work_dir)
         quick_checks(args, tools, failures)
         shared_object_checks(args, tools[0], failures)
+        long_name_checks(args, tools[0], failures)
         cache_name_checks(args, failures, work_dir)
         cached_kernel_state_check(args, failures, work_dir)
         if args.build_dir:

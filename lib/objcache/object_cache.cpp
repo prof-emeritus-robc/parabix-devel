@@ -19,7 +19,6 @@
 #include <llvm/Bitcode/BitcodeWriter.h>
 #include <llvm/IR/Verifier.h>
 #include <llvm/ADT/STLFunctionalExtras.h>
-#include <cctype>
 #include <llvm/ADT/StringExtras.h>
 #include <llvm/ADT/StringMap.h>
 #include <llvm/Support/xxhash.h>
@@ -118,27 +117,30 @@ static const std::string & hostTarget() {
     return target;
 }
 
+static std::string shortHash(const StringRef text) {
+    return toHex(SHA1::hash(arrayRefFromStringRef(text)), true).substr(0, 16);
+}
+
+// The beginning of the names of all files of this run.  It is short (at most 100 bytes, or a few more
+// for code instrumented for coverage), to leave room in a file name for the rest: see cacheFileStem.
 static const std::string & cachePrefix() {
     static const std::string prefix = [] {
         // The host: a .kernel file names its object, which is used as it is, so that an
         // entry made on another processor (a home directory on several machines, a virtual
         // machine moved) could have instructions that this one lacks.
-        std::string p = "parabix-host-" + toHex(SHA1::hash(arrayRefFromStringRef(hostTarget())), true).substr(0, 16) + "_";
-        if (!codegen::ObjectCacheSalt.empty()) {
-            p += "salt-" + codegen::ObjectCacheSalt + "_";
-        }
-        // --cpu-features changes the code the builders and the JIT target
-        // generate, but not the kernel names: such entries are kept apart
-        // ("+gfni,-avx512f" becomes "cpu-pgfni.mavx512f_").
+        // --cpu-features changes the code the builders and the JIT target generate, but not the
+        // kernel names: such entries are kept apart as those of another host are, by the same
+        // hash, since the list of features can be too long for a file name.
+        std::string target = hostTarget();
         if (!codegen::CPUFeatureOptions.empty()) {
-            std::string f;
-            for (const char c : codegen::CPUFeatureOptions) {
-                if (c == '+') f += 'p';
-                else if (c == '-') f += 'm';
-                else if (c == ',') f += '.';
-                else if (isalnum(static_cast<unsigned char>(c)) || (c == '_') || (c == '.')) f += c;
-            }
-            p += "cpu-" + f + "_";
+            target += " --cpu-features=" + codegen::CPUFeatureOptions;
+        }
+        std::string p = "parabix-host-" + shortHash(target) + "_";
+        // (A long salt is given by its hash.  '~' is not allowed in a salt.)
+        if (!codegen::ObjectCacheSalt.empty()) {
+            constexpr size_t MaxSalt = 64;
+            const std::string & salt = codegen::ObjectCacheSalt;
+            p += "salt-" + (salt.size() <= MaxSalt ? salt : "~" + shortHash(salt)) + "_";
         }
         // Code instrumented for coverage holds addresses of this process: no
         // other process may load it, nor this one load code without counters.
@@ -146,7 +148,7 @@ static const std::string & cachePrefix() {
             p += "jitcov" + std::to_string(getpid()) + "_";
         }
         if (LLVM_UNLIKELY(codegen::TraceObjectCache)) {
-            emitTrace("Object cache prefix: " + p + "\n");
+            emitTrace("Object cache prefix: " + p + " (" + target + ")\n");
         }
         return p;
     }();

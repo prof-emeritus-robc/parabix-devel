@@ -122,6 +122,13 @@ extern MultiplexMode Multiplexing;
 // --multiplexed-stream-limit (default 8).
 extern unsigned MultiplexedStreamLimit;
 
+// The machine by whose costs the regular expression engine chooses the mode of an RE
+// (see kernel::RE_ModeOptions::modeByCost): --re-mode-costs.  Host (the default): the
+// one of these that the host, as changed by --cpu-features and --BlockSize, is like;
+// None: the first mode that can match the RE, whatever it costs.
+enum class ModeCostsOf {Host, AVX512, AVX2, SSE2, ARM, None};
+extern ModeCostsOf ModeCosts;
+
 // How the search and replace of the regular expression engine assembles the
 // references of a replacement (see RE_PipelineBuilder::replaceMatches,
 // doc/re-modes.md §6): --capture-replace.  Auto (the default): in place, by

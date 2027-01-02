@@ -5,6 +5,8 @@
 
 #pragma once
 
+#include <functional>
+
 #include <map>                          // for ExternalNameMap
 #include <string>                       // for ExternalNameMap key
 #include <vector>                       // for vector<>::iterator
@@ -255,6 +257,22 @@ enum class RepetitionForm {SmallExpansion, CodeUnitLog2, IndexedLog2, Characteri
 RepetitionForm repetitionForm(int lb, int ub, RE * repeated, const cc::Alphabet * codeUnitAlphabet,
                               const cc::Alphabet * indexingAlphabet, std::vector<std::string> & rejected);
 const char * repetitionFormName(RepetitionForm form);
+
+// The indexed advances in the code that RE_Compiler makes for an RE as transformed
+// for the alphabets given: those of fewer than 64 positions, and the others.  (Not
+// those of 1, which are compiled as scans.)  For the cost of an indexing mode (see
+// kernel::RE_ModeEstimate); the same repetition twice may be counted once.  The
+// definition of a name, an external, is counted apart, once, unless it is not of the
+// RE compiler (ownPipeline).
+struct IndexedAdvances {
+    unsigned shorter = 0;
+    unsigned longer = 0;
+    void add(int distance) {
+        if (distance >= 64) longer++; else if (distance > 1) shorter++;
+    }
+};
+IndexedAdvances indexedAdvances(RE * re, const cc::Alphabet * codeUnitAlphabet, const cc::Alphabet * indexingAlphabet,
+                                const std::function<bool(const Name *)> & ownPipeline);
 
 }
 

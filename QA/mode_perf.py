@@ -107,8 +107,8 @@ def run(pattern, options, paths):
     return (after.ru_utime - before.ru_utime + after.ru_stime - before.ru_stime) * 1000, count
 
 
-def chosen(pattern, line):
-    r = subprocess.run([args.icgrep, '-ShowPlan', '-c', '--', pattern, line], capture_output=True)
+def chosen(pattern, options, line):
+    r = subprocess.run([args.icgrep, '-ShowPlan', '-c', *options, '--', pattern, line], capture_output=True)
     modes = re.findall(r'^mode \(goal MatchEnds\): (.*)$', r.stderr.decode(errors='replace'), re.M)
     return {'byte': 'byte', 'UTF-8 indexed': 'utf8', 'Unicode indexed': 'unicode'}[modes[-1]]
 
@@ -196,7 +196,7 @@ def main():
                     continue
                 print('\n### %s\n\n| pattern | text | %s | reference |\n|---|---|%s' % (what, ' | '.join(MODES), '---:|' * 4))
                 for pattern in patterns:
-                    now = chosen(pattern, line)
+                    now = chosen(pattern, options, line)
                     for t in texts:
                         r = measure(pattern, t)
                         for m in MODES:

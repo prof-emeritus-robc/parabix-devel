@@ -554,7 +554,8 @@ bool hasEndAnchor(const RE * re) {
         while ((last != seq->rend()) && isa<String>(*last) && cast<String>(*last)->empty()) ++last;
         return (last != seq->rend()) && hasEndAnchor(*last);
     } else if (const Rep * rep = dyn_cast<Rep>(re)) {
-        return hasEndAnchor(rep->getRE());
+        // (With no repetition, the match ends where it is.)
+        return (rep->getLB() > 0) && hasEndAnchor(rep->getRE());
     } else if (const Diff * diff = dyn_cast<Diff>(re)) {
         return hasEndAnchor(diff->getLH());
     } else if (const Intersect * e = dyn_cast<Intersect>(re)) {

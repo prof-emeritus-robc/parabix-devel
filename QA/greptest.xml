@@ -2504,4 +2504,75 @@ aabbaabbcabababababababababababababababababababababababababababababababababababa
 <grepcase regexp="^(?:[a-zé]|%[0-9]{2})+$" datafile="string_or_class_repetitions" flags="-DisableCharacteristicStar" greplines="2 3 6 22 23 24 25 26 27"/>
 <grepcase regexp="^(?:(?:ab|ba)*c)+$" datafile="string_or_class_repetitions" greplines="2 24 25"/>
 <grepcase regexp="b(?:(?:ab|ba)*c)+$" datafile="string_or_class_repetitions" greplines="2 24 25 27"/>
+<datafile id="string_repetition_lines">
+ccab
+cca
+b
+ccde
+ccdeb
+xaaba
+xa
+ba
+xaabaacba
+ccb
+cc
+éb
+ccé
+b
+</datafile>
+<grepcase regexp="(c)\1(?:.|de)+b" datafile="string_repetition_lines" greplines="2 6"/>
+<grepcase regexp="(c)\1(?:[^a]|de)+b" datafile="string_repetition_lines" greplines="6"/>
+<grepcase regexp="cc(?:.|de)+b" datafile="string_repetition_lines" greplines="2 6"/>
+<grepcase regexp="cc(?:.|de)+b" datafile="string_repetition_lines" flags="--re-mode=utf8" greplines="2 6"/>
+<grepcase regexp="cc(?:.|de)+b" datafile="string_repetition_lines" flags="--re-mode=unicode" greplines="2 6"/>
+<grepcase regexp="cc(?:.|de)+b" datafile="string_repetition_lines" flags="--re-mode=unicode --re-multiplex=off" greplines="2 6"/>
+<grepcase regexp="cc(?:[^aé]|de)*b" datafile="string_repetition_lines" greplines="6 11"/>
+<grepcase regexp="cc(?:[^aé]|de)*b" datafile="string_repetition_lines" flags="--re-mode=unicode" greplines="6 11"/>
+<grepcase regexp="x(?:a.ba)+" datafile="string_repetition_lines" greplines="7 10"/>
+<grepcase regexp="x(?:a.ba)+" datafile="string_repetition_lines" flags="--re-mode=utf8" greplines="7 10"/>
+<grepcase regexp="x(?:a.ba)+" datafile="string_repetition_lines" flags="--re-mode=unicode" greplines="7 10"/>
+<datafile id="quoted_strings">
+{"a":1}
+{"a":"b"}
+"ab
+"a\"
+"a\"b"
+"\\\"
+"\\\\"
+"xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx"
+"xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx\"
+"\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n"
+"\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\"
+"ab\"ab\"ab\"ab\"ab\"ab\"ab\"ab\"ab\"ab\"ab\"ab\"ab\"ab\"ab\"ab\"ab\"ab\"ab\"ab\"ab\"ab\"ab\"ab\"ab\"ab\"ab\"ab\"ab\"ab\"ab\"ab\"ab\"ab\"ab\"ab\"ab\"ab\"ab\"ab\"ab\"ab\"ab\"ab\"ab\"ab\"ab\"ab\"ab\"ab\"ab\"ab\"ab\"ab\"ab\"ab\"ab\"ab\"ab\"ab\"ab\"ab\"ab\"ab\"ab\"ab\"ab\"ab\"ab\"ab\"ab\"ab\"ab\"ab\"ab\"ab\"ab\"ab\"ab\"ab\"ab\"ab\"ab\"ab\"ab\"ab\"ab\"ab\"ab\"ab\"ab\"ab\"ab\"ab\"ab\"ab\"ab\"ab\"ab\"ab\"ab\"ab\"ab\"ab\"ab\"ab\"ab\"ab\"ab\"ab\"ab\"ab\"ab\"ab\"ab\"ab\"ab\"ab\"ab\"ab\"ab\"ab\"ab\"ab\"ab\"ab\"ab\"ab\"ab\"ab\"ab\"ab\"ab\"ab\"ab\"ab\"ab\"ab\"ab\"ab\"ab\"ab\"ab\"ab\"ab\"ab\"ab\"ab\"ab\"ab\"ab\"ab\"ab\"ab\"ab\"ab\"ab\"ab\"ab\"ab\"ab\"ab\"ab\"ab\"ab\"ab\"ab\"ab\"ab\"ab\"ab\"ab\"ab\"ab\"ab\"ab\"ab\"ab\"ab\"ab\"ab\"ab\"ab\"ab\"ab\"ab\"ab\"ab\"ab\"ab\"ab\"ab\"ab\"ab\"ab\"ab\"ab\"ab\"ab\"ab\"" z
+{"id":7,"t":"word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word \" end","n":[1,2]}
+/* a * b **/
+/* a * b * /
+/*xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx*/
+/***x**x**x**x**x**x**x**x**x**x**x**x**x**x**x**x**x**x**x**x**x**x**x**x**x**x**x**x**x**x**x**x**x**x**x**x**x**x**x**x**x**x**x**x**x**x**x**x**x**x**x**x**x**x**x**x**x**x**x**x**x**x**x**x**x**x**x**x**x**x**x**x**x**x**x**x**x**x**x**x**x**x**x**x**x**x**x**x**x**x**x**x**x**x**x**x**x**x**x**x**x**x**x**x**x**x**x**x**x**x**x**x**x**x**x**x**x**x**x**x**x**x**x**x**x**x**x**x**x**x**x**x**x**x**x**x**x**x**x**x**x**x**x**x**x**x**x**x**x**x**x**x**x**x**x**x**x**x**x**x**x**x**x**x**x**x**x**x**x**x**x**x**x**x**x**x**x**x**x**x**x**x**x**x**x**x**x**x**x**x**x**x**x**x**x**x**x**x**x**x*/
+"a ""b"" c","d",e
+"a ""b" c","d"
+"""""""""""""""""""""""""""""""""""""""""""""""""""""""""""""""""""""""""""""""""""""""""""""""""""""""""""""""""""""""""""""""""""""""""""""""""""""""""""""""""""""""""""""""""""""""""""""""""""""""""""""""""""""""""""""""""""""""""""""""""""""""""""""""""""""""""""""""""""""""""""""""""""""""""""""""""""""""""""""""""""""""""""""""""""""""""""""""""""""""""""""""""""""""""""""""""""""""""""""""""",x
+"é\é"
+ééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééé
+</datafile>
+<grepcase regexp="&quot;(?:[^&quot;\\]|\\.)*&quot;" datafile="quoted_strings" greplines="2 3 6 8 9 11 13 14 19 20 21 22"/>
+<grepcase regexp="&quot;(?:[^&quot;\\]|\\.)*&quot;" datafile="quoted_strings" flags="-UnicodeIndexing -UnicodeBasisMode" greplines="2 3 6 8 9 11 13 14 19 20 21 22"/>
+<grepcase regexp="&quot;(?:[^&quot;\\]|\\.)*&quot;" datafile="quoted_strings" flags="-UnicodeIndexing" greplines="2 3 6 8 9 11 13 14 19 20 21 22"/>
+<grepcase regexp="&quot;(?:[^&quot;\\]|\\.)*&quot;" datafile="quoted_strings" flags="-DisableCharacteristicStar" greplines="2 3 6 8 9 11 13 14 19 20 21 22"/>
+<grepcase regexp="^&quot;(?:[^&quot;\\]|\\.)*&quot;$" datafile="quoted_strings" greplines="6 8 9 11 22"/>
+<grepcase regexp="^&quot;(?:[^&quot;\\]|\\.)*&quot;$" datafile="quoted_strings" flags="-UnicodeIndexing -UnicodeBasisMode" greplines="6 8 9 11 22"/>
+<grepcase regexp="^&quot;(?:[^&quot;\\]|\\.)*&quot;$" datafile="quoted_strings" flags="-UnicodeIndexing" greplines="6 8 9 11 22"/>
+<grepcase regexp="^&quot;(?:[^&quot;\\]|\\.)*&quot;$" datafile="quoted_strings" flags="-DisableCharacteristicStar" greplines="6 8 9 11 22"/>
+<grepcase regexp="^&quot;(?:[^&quot;\\]|\\.)+&quot;$" datafile="quoted_strings" greplines="6 8 9 11 22"/>
+<grepcase regexp="^\{(?:&quot;(?:[^&quot;\\]|\\.)*&quot;:[^,]*,?)+\}$" datafile="quoted_strings" greplines="2 3"/>
+<grepcase regexp="^\{(?:&quot;(?:[^&quot;\\]|\\.)*&quot;:[^,]*,?)+\}$" datafile="quoted_strings" flags="-UnicodeIndexing -UnicodeBasisMode" greplines="2 3"/>
+<grepcase regexp="^\{(?:&quot;(?:[^&quot;\\]|\\.)*&quot;:[^,]*,?)+\}$" datafile="quoted_strings" flags="-UnicodeIndexing" greplines="2 3"/>
+<grepcase regexp="^\{(?:&quot;(?:[^&quot;\\]|\\.)*&quot;:[^,]*,?)+\}$" datafile="quoted_strings" flags="-DisableCharacteristicStar" greplines="2 3"/>
+<grepcase regexp="/\*(?:[^*]|\*[^/])*\*/$" datafile="quoted_strings" greplines="17 18"/>
+<grepcase regexp="^(?:&quot;(?:[^&quot;]|&quot;&quot;)*&quot;|[^&quot;,]*)(?:,(?:&quot;(?:[^&quot;]|&quot;&quot;)*&quot;|[^&quot;,]*))+$" datafile="quoted_strings" greplines="19 21"/>
+<grepcase regexp="^(?:&quot;(?:[^&quot;]|&quot;&quot;)*&quot;|[^&quot;,]*)(?:,(?:&quot;(?:[^&quot;]|&quot;&quot;)*&quot;|[^&quot;,]*))+$" datafile="quoted_strings" flags="-UnicodeIndexing -UnicodeBasisMode" greplines="19 21"/>
+<grepcase regexp="^(?:&quot;(?:[^&quot;]|&quot;&quot;)*&quot;|[^&quot;,]*)(?:,(?:&quot;(?:[^&quot;]|&quot;&quot;)*&quot;|[^&quot;,]*))+$" datafile="quoted_strings" flags="-UnicodeIndexing" greplines="19 21"/>
+<grepcase regexp="^(?:&quot;(?:[^&quot;]|&quot;&quot;)*&quot;|[^&quot;,]*)(?:,(?:&quot;(?:[^&quot;]|&quot;&quot;)*&quot;|[^&quot;,]*))+$" datafile="quoted_strings" flags="-DisableCharacteristicStar" greplines="19 21"/>
+<grepcase regexp="^&quot;(?:[^&quot;\\]|\\[n&quot;\\])*&quot;$" datafile="quoted_strings" greplines="6 8 9 11"/>
+<grepcase regexp="^(?:[^ab]|ab|ba|é)+$" datafile="quoted_strings" greplines="4 7 8 9 10 11 12 13 14 17 18 21 22 23"/>
 </greptest>

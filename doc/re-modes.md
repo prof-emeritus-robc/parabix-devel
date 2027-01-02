@@ -274,9 +274,12 @@ atomic group.
 
 ## 2. Indexing modes
 
+The modes that can match an RE correctly are found in this order, and the first is
+used, other than for icgrep's choice of lines, where the cheapest is (§2.1):
+
 | mode | length alphabet / index alphabet | positions | when |
 |---|---|---|---|
-| **Byte mode** (fixed UTF-8) | UTF-8 / UTF-8 | code units | every CC has one UTF-8 length (`validateFixedUTF8`), no references, and none of the exclusions below; with few CCs the CCs are compiled on the bytes, without S2P (`byteCClimit`) |
+| **Byte mode** (fixed UTF-8) | UTF-8 / UTF-8 | code units | every CC has one UTF-8 length (`validateFixedUTF8`), references only as below, and none of the exclusions below; with few CCs the CCs are compiled on the bytes, without S2P (`byteCClimit`) |
 | **UTF-8 indexed** | Unicode / UTF-8 | code units, characters stepped by `UTF8_index` (`IndexedAdvance`) | not byte mode, no references, for MatchStarts and SearchReplace a forward strategy for the starts of every alternative there (`utf8IndexedStartsFailures`, below), each lookahead of more than one character whose body has several UTF-8 lengths, or with a boundary, matched by a Unicode-indexed pipeline of its own (`LAuni_`, below), exact spans where spans are computed, no `unicodeBasisOverride` (`-UnicodeBasisMode`), no `-Unicode-lines` (`forceUnicodeIndexing`) |
 | **Unicode indexed** | Unicode / Unicode | characters (a basis per character, compressed by `FilterByMask`; results spread back to the bytes) | otherwise: the fallback |
 
@@ -287,6 +290,12 @@ Byte mode is also ruled out:
   U+FFFD would match an ill-formed subpart of 1–3 code units; neither applies
   when the client has repaired its input (`RE_ModeOptions::wellFormedInput`,
   default `RE_WellFormedInputByDefault`, set by xlit);
+- for a back reference that byte mode cannot compare (`byteReferenceFailure`). The
+  code units of a capture are compared with those at a distance before them, so both
+  have to be fixed in code units: `([a-z])\1`, `(é)[аб]\1`; not `([aé])\1`. Nor can a
+  property of the characters be compared (`\p{scf=\1}`). For a search and replace,
+  references keep full Unicode indexing, which also replaces ill-formed input in the
+  result, where byte mode leaves it as it is;
 - for an RE that can match the empty string and has assertions (byte mode tries
   every code unit, so a zero-width match conditioned by lookarounds could succeed
   inside a multibyte character);
@@ -417,15 +426,58 @@ preconditions. So is one that would match it wrongly with none to fail
 
 - where full Unicode indexing is required (`forceUnicodeIndexing`), or dropped input;
 - UTF-8 indexed: a back reference, which is at a distance in characters;
-- byte mode: a class of characters of several UTF-8 lengths, a property or `.`, as the
+- byte mode: a back reference that compares a property of characters; a class of
+  characters of several UTF-8 lengths, a property or `.`, as the
   item after it is taken to be one code unit on (`,,[é中]`); an empty match that may
   be found within a character; partial spans that may split one.
 
-For some REs byte mode can be given though it is not chosen, as for
-`([a-z])\1`, whose distance is fixed in code units. `-ShowPlan` prints, after the mode of an
+`-ShowPlan` prints, after the mode of an
 RE, the other two: why each was not chosen, and whether it can be given (`otherModes`).
 `QA/mode_perf.py` times the three, and works out the cost of an indexed advance and of
 full Unicode indexing on a machine.
+
+### 2.1 The choice of a mode by its cost
+
+A client that sets `RE_ModeOptions::modeByCost` (icgrep) has the mode of the least
+estimated cost of those that can match the RE, for the MatchEnds goal with no spans
+computed. On equal costs it is the first of them in the table above. `-UnicodeIndexing`,
+`-UnicodeBasisMode` and `--re-mode` turn the choice off. (`estimateModes`,
+`determineREMode`.)
+
+An estimate is of the parts that the modes do not have in common, in ms of CPU for 1 GB
+of text, as a mean over texts of ASCII, of 2-byte and of 3-byte characters:
+
+- the **indexed advances**, short or long (64 positions or more), of the bounded
+  repetitions. They are counted by the rules of `compileRep`, on the RE as transformed
+  for the mode, by `re::indexedAdvances`; the distances are those of the functions that
+  the compiler itself uses (`consecutiveDistance`, `withinDistances`). An advance by 1
+  is a scan, and is not counted; for a repetition nested in another, a part that is made
+  twice may be counted once;
+- **Unicode indexing**: filtering the codes, and a cost for each stream of them above 2.
+  It is a candidate only with multiplexed codes (§7), as the 21-bit basis costs more;
+- **byte mode**: the steps of a repetition over characters of 2, or of 3 or more, code
+  units;
+- **filtered repetitions** (§1.1), in any mode, and the **lookaheads** that have a
+  pipeline of their own in the UTF-8 indexed mode (`LAuni_`, or a chain on the code
+  units).
+
+If the first mode has none of these, no other is tried: most REs are not
+transformed more than once.
+
+The costs (`ModeCostTable`) are fits to `QA/mode_perf.py` on three machines: the Xeon
+W-2102 for AVX-512; the i7-7700 for AVX2; both for x86 without PEXT and PDEP; and the
+M3 for ARM. `--re-mode-costs` takes those of another machine than the host, for
+tests, or `none`, the first mode that can match the RE. With them, Unicode indexing
+replaces the UTF-8 indexed mode from 3 short indexed advances with AVX-512 and from 5 with
+AVX2, and from 1 without PEXT and PDEP or on ARM, if its codes are of 1 or 2 streams. By
+those measurements, the mode chosen for each pattern of the script is the best for it, as a
+sum over the three texts, or within 0.5% of it. All of them take 52% of the time
+of the modes that were used before costs, and before references in byte mode, on the M3, 83%
+on the i7-7700 and 72% on the W-2102.
+
+What the estimates leave out: the spans, starts and replacements of the other goals; the
+text, which is not known (Unicode indexing costs more on texts of 3-byte characters); and
+the time to compile.
 
 Mode passes can still break a mode's precondition after the mode is chosen (a
 simplification merging `(?:é|b)` into a mixed-length class after byte mode was
@@ -755,6 +807,9 @@ repeated by a form that `RE_Block_Compiler::starForm` chooses:
   over the occurrences of C (`compileCharacteristicRep`);
 - *factored*, for R = `S|T1|T2|…` as `S*(T S*)*`, if `T S*` has a characteristic
   subexpression (`[a-z]|&[a-z]+;`);
+- a *factored loop*, for other R = `S|T1|T2|…` (`[^"\\]|\\.`): `S*(T S*)*` with a
+  loop for the second repetition, which iterates over the Ti only, and not over
+  each character of S (two of the Ti in each iteration, if they are short);
 - otherwise (`ab|ba`) a *loop*.
 
 A characteristic body is matched from every occurrence of C in the text, so a body
@@ -1265,8 +1320,8 @@ icgrep matches the alternation of the members, xlit the longest, possessively.
 - **Modes:** confine the other parts that need Unicode indexing to pipelines
   of their own, as the `LAuni_` lookaheads are: lookaheads matched by
   reversal (a nested pipeline whose text may be extended), the spans that are
-  not exact in the UTF-8 indexed mode, and back-references; revisit the UTF-8 indexed default for MatchEnds once multiplexed indexing
-  is cheap; lookahead chains on the code units (`codeUnitChainStarts`) as a
+  not exact in the UTF-8 indexed mode, and back-references; the cost of a mode (§2.1)
+  for the other goals; lookahead chains on the code units (`codeUnitChainStarts`) as a
   starts strategy of the code-unit goals, in byte mode and in the UTF-8
   indexed mode; `removeNullablePrefix` for
   MatchEnds.
@@ -1291,7 +1346,8 @@ reversal, anchors, lookbehinds matched forward, no regions),
 `capture_spans_test` (against `re.finditer`), `region_reversal_test`,
 `reversed_lookahead_test`, `multiplexed_alphabet_test`, `multiplexed_engine_test`
 (each pattern over 21 bits and codes, compared at every position),
-`multiplex_auto_test`, the `_multiplexed` variants of the starts, spans and
+`multiplex_auto_test`, `re_mode_costs_test` (the mode chosen with the costs of each
+machine, and the advances of an estimate against those of the program), the `_multiplexed` variants of the starts, spans and
 lookahead tests, `utf8_errors_test`, `xlit_engine_test`, and greptest
 (`QA/greptest.xml`, with `knownbug=` for open cases). Pattern semantics are checked
 against GNU grep's PCRE mode (`ggrep -P -c`) or `pcre2grep`.

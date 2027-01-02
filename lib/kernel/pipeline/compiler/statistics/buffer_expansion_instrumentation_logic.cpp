@@ -202,13 +202,13 @@ generate_function:
 
             b.SetInsertPoint(needsRealloc);
             Value * const newTraceSize = b.CreateRoundUp(traceCount, sz_SIXTEEN);
-            const auto traceDataTyAlign = DL.getABITypeAlign(traceDataTy).value(); assert (traceDataTyAlign > 0);
-            const auto traceDataTySize = b.getTypeSize(DL, traceDataTy); assert (traceDataTySize > 0);
+            const auto entryTyAlign = DL.getABITypeAlign(entryTy).value(); assert (entryTyAlign > 0);
+            const auto entryTySize = b.getTypeSize(DL, entryTy); assert (entryTySize > 0);
 
-            Constant * const sz_TraceDataTySize = b.getSize(traceDataTySize);
-            Value * const newTraceSizeBytes = b.CreateMul(newTraceSize, sz_TraceDataTySize);
-            Value * newEntryArray = b.CreateAlignedMalloc(newTraceSizeBytes, traceDataTyAlign);
-            b.CreateMemCpy(newEntryArray, entryArray, b.CreateMul(traceIndex, sz_TraceDataTySize), traceDataTyAlign);
+            Constant * const sz_EntryTySize = b.getSize(entryTySize);
+            Value * const newTraceSizeBytes = b.CreateMul(newTraceSize, sz_EntryTySize);
+            Value * newEntryArray = b.CreateAlignedMalloc(newTraceSizeBytes, entryTyAlign);
+            b.CreateMemCpy(newEntryArray, entryArray, b.CreateMul(traceIndex, sz_EntryTySize), entryTyAlign);
             b.CreateAlignedStore(newEntryArray, traceLogArrayField, PtrTyABIAlignment);
             b.CreateFree(entryArray);
 

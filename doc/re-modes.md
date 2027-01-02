@@ -484,7 +484,7 @@ tests, or `none`, the first mode that can match the RE. With them, Unicode index
 replaces the UTF-8 indexed mode from 3 short indexed advances with AVX-512 and from 5 with
 AVX2, and from 1 without PEXT and PDEP or on ARM, if its codes are of 1 or 2 streams. By
 those measurements, the mode chosen for each pattern of the script is the best for it, as a
-sum over the three texts, or within 0.5% of it. All of them take 52% of the time
+sum over the three texts, or within 2% of it. All of them take 52% of the time
 of the modes that were used before costs, and before references in byte mode, on the M3, 83%
 on the i7-7700 and 72% on the W-2102.
 

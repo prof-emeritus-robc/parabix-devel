@@ -855,7 +855,9 @@ std::vector<Rule *> SplitLeadingRuns(const std::vector<Rule *> & rules, unsigned
 //  applies the rule at X, where the rules before it in its group are tried
 //  first, as they are at X; the characters of the run and T, which ICU does
 //  not reach, are converted after M, as nothing before them in the converted
-//  text but M and the run deleted, and no before context sees M.
+//  text but M and the run deleted, and no before context sees M.  Where C is
+//  empty, T is replaced by another marker, deleted with M: otherwise the
+//  character after T would follow M.
 //  (Zawgyi-my's ေ ့+ ($consonant) → $1 ေ့.)  split counts the rules split.
 std::vector<Rule *> SplitMiddleRuns(const std::vector<Rule *> & rules, unsigned * split = nullptr, bool within = false);
 

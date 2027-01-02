@@ -235,6 +235,8 @@ void NFABuilder::build(NFA & n, const RE * re, unsigned from, unsigned to, Side 
                             : marksFilterRunEnd(chars) ? Place::End
                             : (side == Side::After && filtered && !chars.intersects(outside)) ? Place::Within : Place::Any;
         //  (The mark, not a character of the text, as the edge records it.)
+        //  (The marks are not characters, which two sets could have in common.)
+        if (marksFilterRunInside(chars)) chars = chars - UCD::UnicodeSet(FilterRunEndMark + 1);
         if (place == Place::Outside) chars = chars - UCD::UnicodeSet(FilterRunOutsideMark);
         mStore.push_back(std::move(chars));
         n.addEdge(from, to, NFA::Kind::Chars, &mStore.back(), place);

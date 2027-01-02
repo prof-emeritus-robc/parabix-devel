@@ -6,7 +6,10 @@
 #pragma once
 #include <vector>
 #include <cstdint>
+#include <string>
 #include <re/alphabet/alphabet.h>
+
+namespace cc { class ClusterAlphabet; }
 
 namespace re {
 
@@ -30,6 +33,17 @@ const char * goalName(RE_Goal goal);
 // if not known: all captures are then kept).
 RE * resolveModesAndExternalSymbols(RE * r, GrepLinesFunctionType grep = nullptr,
                                     RE_Goal goal = RE_Goal::MatchEnds, RE * replacement = nullptr);
+
+//  The form of an RE in grapheme mode over an alphabet of grapheme clusters (see
+//  cluster_lowering.h), after the passes of both functions, or the reason that it has none.
+//  A cluster has length 1 in the length alphabet &cc::Unicode.
+struct ClusterRE {
+    RE * re = nullptr;
+    const cc::ClusterAlphabet * alphabet = nullptr;
+    std::string failure;
+};
+ClusterRE resolveModesToClusters(RE * r, GrepLinesFunctionType grep = nullptr,
+                                 RE_Goal goal = RE_Goal::MatchEnds, RE * replacement = nullptr);
 
 RE * regular_expression_passes(RE * r, const cc::Alphabet * lengthAlpha = &cc::Unicode,
                                RE_Goal goal = RE_Goal::MatchEnds);

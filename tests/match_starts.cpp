@@ -10,7 +10,9 @@
 //
 //  Output: a line for each RE giving its mode ("byte" or "unicode"), then a
 //  byte for each byte of the file, whose bit i marks the starts of RE i.  With
-//  full Unicode indexing, a start is marked at the last byte of its character.
+//  full Unicode indexing, a start is marked at the last byte of its character (or
+//  grapheme cluster, with --grapheme-indexing=cluster and an RE in grapheme mode).
+//  With -spans, all the bytes that the matches cover are marked (matchSpanPipeline).
 
 #include <kernel/basis/p2s_kernel.h>
 #include <kernel/basis/s2p_kernel.h>
@@ -36,6 +38,8 @@ using namespace kernel;
 static codegen::OptionCategory matchStartsOptions("match_starts Options", "match_starts options.");
 static cl::opt<std::string> inputFile(cl::Positional, cl::desc("<input file>"), cl::Required, cl::cat(matchStartsOptions));
 static cl::list<std::string> patterns("e", cl::desc("A regular expression (up to 8)"), cl::OneOrMore, cl::cat(matchStartsOptions));
+static cl::opt<bool> spans("spans", cl::desc("The code units covered by the matches, rather than their starts"), cl::cat(matchStartsOptions));
+static cl::opt<bool> characters("characters", cl::desc("Full Unicode indexing, whatever the regular expression"), cl::cat(matchStartsOptions));
 static cl::opt<bool> noRegions("noregions", cl::desc("The text as a whole, without line regions"), cl::cat(matchStartsOptions));
 
 typedef void (*MatchStartsFunctionType)(uint32_t fd);
@@ -81,14 +85,22 @@ int main(int argc, char * argv[]) {
     std::vector<StreamSet *> results;
     for (const std::string & pattern : patterns) {
         RE_ModeOptions opts;
-        opts.goal = re::RE_Goal::MatchStarts;
+        opts.goal = spans ? re::RE_Goal::MatchEnds : re::RE_Goal::MatchStarts;
+        opts.spansComputed = spans;
+        opts.forceUnicodeIndexing = characters;
+        opts.clusterIndexing = true;    // (with --grapheme-indexing=cluster)
         const PreparedRE prepared = prepareRE(re::RE_Parser::parse(pattern), opts);
         RE_PipelineBuilder engine(P, noRegions ? RE_context{&cc::UTF8, basis}
                                                : RE_context{&cc::UTF8, basis, lineStarts, breaks});
         if (!noRegions) engine.setLineBreakStream(breaks);
         StreamSet * starts = P.CreateStreamSet(1);
-        engine.matchStartsPipeline(prepared, starts);
-        if (engine.usesUnicodeIndexing()) {
+        if (spans) {
+            engine.matchSpanPipeline(prepared, P.CreateStreamSet(1), starts);
+            starts = engine.codeUnitSpans(starts);
+        } else {
+            engine.matchStartsPipeline(prepared, starts);
+        }
+        if (engine.usesUnicodeIndexing() && !spans) {
             StreamSet * const spread = P.CreateStreamSet(1);
             SpreadByMask(P, engine.getU8Index(), starts, spread);
             starts = spread;

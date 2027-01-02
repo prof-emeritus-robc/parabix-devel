@@ -1,3 +1,4 @@
+#include <re/alphabet/cluster_alphabet.h>
 #include <re/transforms/resolve_possessive.h>
 #include <re/transforms/re_transformer.h>
 #include <re/transforms/resolve_atomic.h>
@@ -343,7 +344,7 @@ static FirstChars firstChars(RE * e) {
         return g.nullable;
     };
     if (CC * const cc = resolveCharClass(e)) {
-        f.known = cc->getAlphabet() == &cc::Unicode;
+        f.known = cc::isCharacterAlphabet(cc->getAlphabet());
         f.chars = *cc;
     } else if (String * str = dyn_cast<String>(e)) {
         f.nullable = str->empty();
@@ -411,7 +412,7 @@ static LongestMatch longestMatch(RE * e, const PossessiveChoice choice, const Re
                 Assertion * const a = dyn_cast<Assertion>((*seq)[i + 1]);
                 CC * const C = (a && (a->getKind() == Assertion::Kind::LookAhead) && (a->getSense() == Assertion::Sense::Negative))
                                ? exactCharClass(a->getAsserted()) : nullptr;
-                if (C && (C->getAlphabet() == &cc::Unicode) && one.more.subset(*C)) continue;
+                if (C && cc::isCharacterAlphabet(C->getAlphabet()) && one.more.subset(*C)) continue;
             }
             RE * const following = makeSeq(seq->begin() + i + 1, seq->end());
             const FirstChars after = firstChars(following);

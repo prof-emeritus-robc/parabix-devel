@@ -182,6 +182,20 @@ add_test(NAME multiplexed_engine_test
     WORKING_DIRECTORY ${CMAKE_CURRENT_SOURCE_DIR}
     COMMAND python3 ${CMAKE_CURRENT_SOURCE_DIR}/multiplexed_engine_test.py ${TEST_BIN_DIR}/multiplexed_engine)
 
+# REs in grapheme mode over an alphabet of grapheme clusters (no pipeline compiled)
+parabix_add_executable(NAME cluster_lowering SRC cluster_lowering.cpp
+                       DEPS re.adt re.parse re.printer re.transforms re.unicode toolchain)
+add_test(NAME cluster_lowering_test
+    WORKING_DIRECTORY ${TEST_BIN_DIR}
+    COMMAND ./cluster_lowering)
+
+# The grapheme cluster index, for a text of known clusters
+parabix_add_executable(NAME grapheme_index SRC grapheme_index.cpp
+                       DEPS kernel.re kernel.basis kernel.io kernel.pipeline kernel.streamutils kernel.unicode kernel.util toolchain)
+add_test(NAME grapheme_index_test
+    WORKING_DIRECTORY ${CMAKE_CURRENT_SOURCE_DIR}
+    COMMAND python3 ${CMAKE_CURRENT_SOURCE_DIR}/grapheme_index_test.py ${TEST_BIN_DIR}/grapheme_index)
+
 # The MatchStarts mode of the regular expression engine, checked with Python's re
 parabix_add_executable(NAME match_starts SRC match_starts.cpp
                        DEPS kernel.re kernel.basis kernel.io kernel.pipeline kernel.streamutils kernel.util re.parse toolchain)

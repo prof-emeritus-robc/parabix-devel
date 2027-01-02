@@ -70,6 +70,21 @@ An entry is removed when its bug is fixed; the fixing commit says so.
 
 ## icgrep
 
+- **`\b{script}` takes an ill-formed byte as a character of no script.** Ill-formed input is U+FFFD,
+  whose script is Common, as that of the line feed is. `printf 'b\xef\xbf\xbd\nbb\xff\n' | icgrep '.\b{script}$'`
+  matches line 2 but not line 1. In the UTF-8 indexed mode, the classes of the property have no
+  bit at the code units of an ill-formed subpart. (Not with `--grapheme-indexing=index` or `=cluster` and `(?g)`.)
+  *Probable fix:* give them the classes of U+FFFD in `UnicodePropertyLogic`, as
+  `CodeAtMarks` does for multiplexed codes. *Last confirmed:* 2027-01-01, a build with LLVM 18.
+
+- **The span of a match of one character after `^` has the line end before it, after an empty line.** With one
+  position for each character (byte mode, Unicode and grapheme cluster indexing),
+  `RE_PipelineBuilder::uniquePrefixSpans` shifts the end, which is at its own prefix, back past it. Lines are cut
+  from the text before the spans are shown, so icgrep's output is right. Reproduction:
+  `printf '\n\nb' > t; match_starts -spans -characters -e '^a*[be]' t` marks the second line feed too.
+  *Probable fix:* keep an end that is at its own prefix in place, as with an index. *Last confirmed:*
+  2027-01-01, a build with LLVM 18.
+
 - **A possessive repetition of two or more required strings can fail to match.** Of
   alternatives that are strings (or sets of characters), each repetition takes the
   longest, also where the next one required then cannot match: `^(?:aa|[ab]){2}+`

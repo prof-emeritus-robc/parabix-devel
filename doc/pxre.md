@@ -727,6 +727,8 @@ radical wildcards (§7.4).
   by the shortest run of characters up to the next `\b{g}`.
 - `\b{g}` and `\B{g}` test for a cluster boundary, and `\b{w}` and `\B{w}` for
   a word boundary under the UAX #29 word rules.
+  The start and end of the match region (`^`, `$`) are boundaries, whatever is
+  outside it: where lines end with CR LF, the CR is the last cluster of the line.
 - In **grapheme mode** `(?g)`, `.` matches a whole cluster, as `\X` does, and
   each literal, range, bracket expression or property class (`\w`, `\p{L}`)
   matches whole clusters only: it must begin and end at cluster boundaries,
@@ -743,6 +745,10 @@ radical wildcards (§7.4).
   among clusters, which leaves out the strings of the class that are
   clusters: `(?g)[^a\q{x\u{323}}]` matches every cluster but `a` and
   `x`⟨U+0323⟩.
+- With `--grapheme-indexing=index` or `--grapheme-indexing=cluster`, icgrep and grepcsv match a pattern
+  that is in grapheme mode throughout cluster by cluster. Bounded repetitions of whole
+  clusters, as in `(?g)^.{1,20}$`, need one of them, and `--replace` needs `index`
+  for most patterns with `.` or a negated class.
 
 A limitation: `\b{l}` and `\b{s}` (the line and sentence breaks of UAX #14 and
 UAX #29) are not provided. `\b{lb}` and `\b{sb}` are boundaries where the

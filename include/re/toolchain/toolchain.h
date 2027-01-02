@@ -122,6 +122,14 @@ extern MultiplexMode Multiplexing;
 // --multiplexed-stream-limit (default 8).
 extern unsigned MultiplexedStreamLimit;
 
+// How REs in grapheme mode, (?g), are matched: --grapheme-indexing.  Off (the
+// default): over characters, the RE rewritten with grapheme cluster boundaries
+// (re::resolveGraphemeMode); Index: over the characters, with an index of the grapheme
+// clusters, or else as Cluster; Cluster: over grapheme clusters, each at one position,
+// where the client and the RE allow it (see RE_ModeOptions::clusterIndexing).
+enum class GraphemeIndexingMode {Off, Index, Cluster};
+extern GraphemeIndexingMode GraphemeIndexing;
+
 // The machine by whose costs the regular expression engine chooses the mode of an RE
 // (see kernel::RE_ModeOptions::modeByCost): --re-mode-costs.  Host (the default): the
 // one of these that the host, as changed by --cpu-features and --BlockSize, is like;

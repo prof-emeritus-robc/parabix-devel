@@ -29,7 +29,7 @@ public:
     USE_SLAB_ALLOCATED_OBJECT_MEMORY_OPERATORS
     const std::string & getName() const { return mAlphabetName;}
     virtual const unsigned getSize() const = 0;
-    enum class ClassTypeId : unsigned {UnicodeMappableAlphabet, CodeUnitAlphabet, MultiplexedAlphabet};
+    enum class ClassTypeId : unsigned {UnicodeMappableAlphabet, CodeUnitAlphabet, MultiplexedAlphabet, ClusterAlphabet};
     inline ClassTypeId getClassTypeId() const {
         return mClassTypeId;
     }
@@ -101,6 +101,20 @@ const extern CodeUnitAlphabet Byte; // Byte("Byte", "x8", 8);
 const extern CodeUnitAlphabet UTF8; // UTF8("UTF8", "u8", 8);
 
 const extern CodeUnitAlphabet UTF16; // UTF16("UTF16", "u16", 16);
+
+//  Unicode codepoints as the units of grapheme clusters: the code unit alphabet of
+//  text with one position for each codepoint and an index stream that marks clusters.
+//  A cluster is one or more of them, without limit, so that the length of any
+//  character class in ClusterUnits is 1 to unbounded (re::getLengthRange).
+const extern UnicodeMappableAlphabet ClusterUnits; // ClusterUnits("ClusterUnits", "cu", UCD::UNICODE_MAX, {})
+
+//  The indexed modes of the regular expression engine: lengths are in characters, each of
+//  one or more code units, whose ends an index stream marks.  In the others, a code
+//  unit is a character.  (For what depends on the encoding itself, as the values of the
+//  code units of UTF-8 or their number in a character, test for UTF8.)
+inline bool isIndexed(const Alphabet * lengthAlphabet, const Alphabet * codeUnitAlphabet) {
+    return lengthAlphabet != codeUnitAlphabet;
+}
     
 }
 

@@ -1,3 +1,4 @@
+#include <re/alphabet/cluster_alphabet.h>
 #include <re/analysis/collect_ccs.h>
 
 #include <re/adt/adt.h>
@@ -90,7 +91,7 @@ CC_Set collectCCs(RE * const re, const cc::Alphabet & a, re::NameProcessingMode 
 
 bool matchableCodepoints(RE * re, UCD::UnicodeSet & chars) {
     if (CC * const cc = dyn_cast<CC>(re)) {
-        if (cc->getAlphabet() != &cc::Unicode) return false;
+        if (!cc::isCharacterAlphabet(cc->getAlphabet())) return false;
         chars = chars + *cc;
         return true;
     } else if (const String * const s = dyn_cast<String>(re)) {

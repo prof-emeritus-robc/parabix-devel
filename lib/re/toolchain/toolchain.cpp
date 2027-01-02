@@ -197,6 +197,19 @@ static cl::opt<unsigned, true>
                                           "place of the 21-bit Unicode basis"),
                                  cl::cat(codegen::RE_EngineOptions));
 
+GraphemeIndexingMode GraphemeIndexing;
+static cl::opt<GraphemeIndexingMode, true>
+    GraphemeIndexingOption("grapheme-indexing", cl::location(GraphemeIndexing), cl::init(GraphemeIndexingMode::Off),
+                           cl::desc("How regular expressions in grapheme mode, (?g), are matched"),
+                           cl::values(clEnumValN(GraphemeIndexingMode::Off, "off", "over characters, with the "
+                                                 "boundaries of the grapheme clusters (default)"),
+                                      clEnumValN(GraphemeIndexingMode::Index, "index", "over characters, with an index "
+                                                 "of the grapheme clusters, where the regular expression allows it, "
+                                                 "or else as cluster"),
+                                      clEnumValN(GraphemeIndexingMode::Cluster, "cluster", "over grapheme clusters, "
+                                                 "where the regular expression allows it (icgrep, grepcsv)")),
+                           cl::cat(codegen::RE_EngineOptions));
+
 std::string AnnotateWithREflags(std::string name) {
     if (re::AlgorithmOptionIsSet(re::DisableMatchStar)) {
         name += "-MatchStar";

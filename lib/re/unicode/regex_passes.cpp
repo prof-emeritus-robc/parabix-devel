@@ -23,6 +23,7 @@
 #include <re/transforms/capture_removal.h>
 #include <re/transforms/inline_grammar_rules.h>
 #include <re/transforms/assertion_transformations.h>
+#include <re/unicode/cluster_lowering.h>
 #include <re/unicode/boundaries.h>
 #include <re/unicode/casing.h>
 #include <re/unicode/decomposition.h>
@@ -103,6 +104,38 @@ RE * applyPasses(RE * r, RE_Goal goal, const std::vector<RE_Pass> & passes) {
     return r;
 }
 
+}
+
+ClusterRE resolveModesToClusters(RE * r, GrepLinesFunctionType grep, RE_Goal goal, RE * replacement) {
+    ClusterRE result;
+    std::string & failure = result.failure;
+    if (UnicodeLevel2IsSet()) {
+        failure = "Unicode level 2 equivalents";
+        return result;
+    }
+    //  The passes of resolveModesAndExternalSymbols, with grapheme mode resolved in two
+    //  steps, before and after the classes of the RE are.  (Properties are not inlined:
+    //  a boundary is one of the code points, and not of the clusters.)
+    const std::vector<RE_Pass> passes = {
+        {"inlineGrammarRules", AllGoals, [](RE * r) {return inlineGrammarRules(r);}},
+        {"resolveEscapeNames", AllGoals, [](RE * r) {return resolveEscapeNames(r);}},
+        {"markClusterLiterals", AllGoals, [&failure](RE * r) {return markClusterLiterals(r, failure);}},
+        {"linkAndResolve", AllGoals, [grep](RE * r) {return UCD::linkAndResolve(r, grep);}},
+        {"removeUnneededCaptures", AllButSearchReplace, [](RE * r) {return removeUnneededCaptures(r);}},
+        {"removeUnreplacedCaptures", goalBit(RE_Goal::SearchReplace), [replacement](RE * r) {
+            return replacement ? removeUnneededCaptures(r, {r, replacement}) : r;}},
+        {"resolveRanges", AllGoals, [](RE * r) {return resolveRanges(r);}},
+        {"resolveCaseInsensitiveMode", AllGoals, [](RE * r) {return resolveCaseInsensitiveMode(r);}},
+        {"lowerToClusters", AllGoals, [&result](RE * r) {return lowerToClusters(r, result.alphabet, result.failure);}},
+        {"resolveAtomicGroups", AllGoals, [](RE * r) {return resolveAtomicGroups(r);}},
+        {"resolvePossessiveQuantifiers", AllGoals, [](RE * r) {return resolvePossessiveQuantifiers(r);}},
+    };
+    for (const RE_Pass & p : passes) {
+        if (p.goals & goalBit(goal)) r = p.apply(r);
+        if (!failure.empty()) return result;
+    }
+    result.re = regular_expression_passes(r, &cc::Unicode, goal);
+    return result;
 }
 
 RE * resolveModesAndExternalSymbols(RE * r, GrepLinesFunctionType grep, RE_Goal goal, RE * replacement) {

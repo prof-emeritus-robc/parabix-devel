@@ -36,6 +36,7 @@
 #include <re/adt/adt.h>
 #include <re/adt/memoization.h>
 #include <re/alphabet/alphabet.h>
+#include <re/alphabet/cluster_alphabet.h>
 #include <re/alphabet/multiplex_CCs.h>
 #include <re/analysis/re_analysis.h>
 #include <re/analysis/cc_sequence_search.h>
@@ -52,6 +53,7 @@
 #include <re/analysis/capture-ref.h>
 #include <re/printer/re_printer.h>
 #include <re/toolchain/toolchain.h>
+#include <re/unicode/cluster_lowering.h>
 #include <re/unicode/regex_passes.h>
 #include <re/transforms/to_utf8.h>
 #include <re/transforms/re_multiplex.h>
@@ -92,6 +94,8 @@ void RE_CompilerContext::setCodeUnitContext(const cc::Alphabet * a, StreamSet * 
 
 void RE_CompilerContext::setMultiplexedCodeUnitContext(const cc::MultiplexedAlphabet * mpx, StreamSet * basis) {
     mCodeUnitAlphabet = mpx->getSourceAlphabet();
+    // (Clusters as characters: each is of length 1, at one position, as a character of Unicode.)
+    if (cc::isCharacterAlphabet(mCodeUnitAlphabet)) mCodeUnitAlphabet = &cc::Unicode;
     mLengthAlphabet = mCodeUnitAlphabet;
     mCodeUnitStream = basis;
     mMultiplexed = mpx;
@@ -372,7 +376,9 @@ void RE_Kernel::generatePabloMethod() {
         matchFollows = pb.createExtract(getInputStreamVar("mFollows"), pb.getInteger(0));
     }
     // With a multiplexed context, the code units are its codes (the CCs of mRE).
-    const cc::Alphabet * const codeUnits = mContext.mMultiplexed ? mContext.mMultiplexed : mContext.mCodeUnitAlphabet;
+    // (Not with an index, as the codes are those of characters or clusters of several code units.)
+    const cc::Alphabet * const codeUnits = (mContext.mMultiplexed && !mContext.mIndexStream) ? mContext.mMultiplexed
+                                                                                            : mContext.mCodeUnitAlphabet;
     RE_Compiler re_compiler(getEntryScope(), matchStarts, matchFollows, codeUnits);
     for (auto & a : mContext.mAlphabets) {
         auto alphaName = a.first->getName();
@@ -1255,12 +1261,13 @@ bool hasBoundary(RE * re) {
 // Whether a lookahead needs one position per character: one of more than one
 // character whose asserted RE has several UTF-8 lengths, or one with a
 // boundary (as of a character followed by a boundary, a(?=b\b{g}), or any
-// lookahead in grapheme mode).
-bool needsCharacterPositions(Assertion * a) {
+// lookahead in grapheme mode).  units: the code units of the indexed mode, UTF-8 or
+// the characters of grapheme clusters.
+bool needsCharacterPositions(Assertion * a, const cc::Alphabet * units = &cc::UTF8) {
     RE * const asserted = a->getAsserted();
     if (getLengthRange(asserted, &cc::Unicode).second > 1) {
-        const auto units = getLengthRange(asserted, &cc::UTF8);
-        if (units.first != units.second) return true;
+        const auto lengths = getLengthRange(asserted, units);
+        if (lengths.first != lengths.second) return true;
     }
     return hasBoundary(asserted);
 }
@@ -1283,7 +1290,7 @@ static bool fixedClasses(RE * re, std::vector<CC *> & classes) {
     // (A class as an Any, an alternation, a difference or an intersection of
     // classes, as written.)
     CC * const cc = isa<Name>(re) ? nullptr : resolveCharClass(re);
-    if ((cc == nullptr) || (cc->getAlphabet() != &cc::Unicode)) return false;
+    if ((cc == nullptr) || !cc::isCharacterAlphabet(cc->getAlphabet())) return false;
     classes.push_back(cc);
     return true;
 }
@@ -1312,7 +1319,7 @@ static bool parseCodeUnitChain(RE * body, std::vector<CodeUnitChainStep> & steps
         } else if (seg.end) {
             steps.push_back({Kind::End});
         } else if (seg.star) {
-            if ((seg.cc == nullptr) || (seg.cc->getAlphabet() != &cc::Unicode) || !seg.guards.empty()) return false;
+            if ((seg.cc == nullptr) || !cc::isCharacterAlphabet(seg.cc->getAlphabet()) || !seg.guards.empty()) return false;
             if (seg.strings.empty()) {
                 if (seg.lb > 4) return false;
                 for (int i = 0; i < seg.lb; ++i) steps.push_back({Kind::Character, seg.cc});
@@ -1343,15 +1350,15 @@ static bool parseCodeUnitChain(RE * body, std::vector<CodeUnitChainStep> & steps
 
 // Whether a lookahead that needs one position per character is matched on
 // the code units in the UTF-8 indexed mode (see parseCodeUnitChain).
-bool codeUnitChainLookahead(Assertion * a) {
-    if ((a->getKind() != Assertion::Kind::LookAhead) || !needsCharacterPositions(a)) return false;
+bool codeUnitChainLookahead(Assertion * a, const cc::Alphabet * units = &cc::UTF8) {
+    if ((a->getKind() != Assertion::Kind::LookAhead) || !needsCharacterPositions(a, units)) return false;
     std::vector<CodeUnitChainStep> steps;
     return parseCodeUnitChain(a->getAsserted(), steps);
 }
 
 // Whether a lookahead that needs one position per character is matched, in
 // the UTF-8 indexed mode, by a pipeline of its own (see UnicodeLookaheadNamer).
-bool unicodeIndexedLookahead(Assertion * a);
+bool unicodeIndexedLookahead(Assertion * a, const cc::Alphabet * units = &cc::UTF8);
 
 // The lookaheads that the UTF-8 indexed mode does not match: those of more
 // than one character whose asserted RE has several UTF-8 lengths.  One of a
@@ -1842,9 +1849,29 @@ static PreparedRE prepareFor(RE * re, const RE_ModeOptions & opts, RE * replacem
     atomic.inspectRE(re);
     // Property values given by regular expressions are resolved by a search
     // of the lines of property value names.
-    re = resolveModesAndExternalSymbols(re, matchingLineNumbers, opts.goal, replacement);
+    RE * const parsed = re;
+    const bool useClusters = opts.clusterIndexing && (re::GraphemeIndexing != re::GraphemeIndexingMode::Off) &&
+                             hasGraphemeMode(parsed);
+    if (!opts.ofClusters) re = resolveModesAndExternalSymbols(re, matchingLineNumbers, opts.goal, replacement);
+    if (opts.transformResolved) re = opts.transformResolved(re, &cc::Unicode);
+    ClusterRE clusters;
+    if (hasGraphemeMode(parsed) && (useClusters || re::PrintOptionIsSet(re::ShowREs))) {
+        clusters = resolveModesToClusters(parsed, matchingLineNumbers, opts.goal, replacement);
+        if (clusters.re && opts.transformResolved) {
+            clusters.re = regular_expression_passes(opts.transformResolved(clusters.re, clusters.alphabet), &cc::Unicode, opts.goal);
+        }
+    }
+    if (re::PrintOptionIsSet(re::ShowREs) && hasGraphemeMode(parsed)) {
+        if (clusters.re) {
+            llvm::errs() << "As grapheme clusters (" << clusters.alphabet->describe() << "):\n"
+                         << Printer_RE::PrintRE(clusters.re) << "\n";
+        } else {
+            llvm::errs() << "Not as grapheme clusters: " << clusters.failure << "\n";
+        }
+    }
     prepared.re = regular_expression_passes(re, &cc::Unicode, opts.goal);
     prepared.options = opts;
+    prepared.options.transformResolved = nullptr;       // (done)
     prepared.options.atomicGroups = atomic.mFound;
     if (repetitionLimitFailures(prepared.re, opts.goal).empty()) {
         prepared.mode = determineREMode(prepared.re, prepared.options);
@@ -1853,6 +1880,50 @@ static PreparedRE prepareFor(RE * re, const RE_ModeOptions & opts, RE * replacem
         // The RE will be refused (see checkPreconditions). Determining the mode would run
         // the passes and analyses that the limits are to avoid.
         prepared.mode = RE_Mode{&cc::Unicode, &cc::Unicode};
+    }
+    if (useClusters) {
+        // (The text of a search and replace is assembled in characters.)
+        const bool replaces = (opts.goal == RE_Goal::SearchReplace);
+        const bool unitsOnly = replaces || opts.clusterUnitsOnly;
+        if (unitsOnly && (re::GraphemeIndexing != re::GraphemeIndexingMode::Index)) {
+            clusters.failure = replaces ? "a search and replace is matched over characters"
+                                        : "the source is of code points";
+        } else if (opts.forcedMode != RE_ForcedMode::Auto) {
+            clusters.failure = "another mode is given (--re-mode)";
+        } else if (opts.unicodeBasisOverride) {
+            clusters.failure = "the Unicode basis is required (unicodeBasisOverride)";
+        }
+        prepared.notClusters = clusters.failure;
+        if (clusters.failure.empty()) {
+            PreparedRE overClusters = prepared;
+            overClusters.re = clusters.re;
+            overClusters.mode = RE_Mode{&cc::Unicode, &cc::Unicode};
+            overClusters.clusters = clusters.alphabet;
+            overClusters.otherModes.clear();    // (those of the RE over characters)
+            // (The RE over characters, if it is matched where this one is not.)
+            auto feasible = [](PreparedRE p) {
+                if (!checkPreconditions(p).empty()) return false;
+                if (!p.options.spansComputed || (p.options.goal != RE_Goal::MatchEnds)) return true;
+                // (Exact spans of its matches as well.)
+                p.options.goal = RE_Goal::MatchSpans;
+                p.options.partialSpans = false;
+                return checkPreconditions(p).empty();
+            };
+            if (re::GraphemeIndexing == re::GraphemeIndexingMode::Index) {
+                // (With no reversal, nor partial spans: these are left to one position for each cluster.)
+                PreparedRE overUnits = overClusters;
+                overUnits.mode.indexAlphabet = &cc::ClusterUnits;
+                overUnits.options.reversal = false;
+                overUnits.options.partialSpans = false;
+                if (feasible(overUnits)) return overUnits;
+                const auto failures = checkPreconditions(overUnits);
+                overClusters.notClusterUnits = failures.empty() ? "its spans are not exact" : failures.front().reason;
+            }
+            if (!unitsOnly && (feasible(overClusters) || !feasible(prepared))) return overClusters;
+            prepared.notClusterUnits = overClusters.notClusterUnits;
+            prepared.notClusters = replaces ? "a search and replace is matched over characters"
+                                 : opts.clusterUnitsOnly ? "the source is of code points" : "its preconditions are not met";
+        }
     }
     return prepared;
 }
@@ -1869,6 +1940,18 @@ PreparedSearchReplace prepareSearchReplace(RE * search, RE * replacement, const 
     PreparedSearchReplace sr;
     sr.search = prepareFor(search, o, replacement);
     sr.replacement = replacement;
+    if (sr.search.mode.indexAlphabet == &cc::ClusterUnits) {
+        // (Or over the characters alone, if its references are made there only.)
+        const auto failures = checkPreconditions(sr, &cc::UTF8);
+        if (failures.empty()) return sr;
+        o.clusterIndexing = false;
+        PreparedSearchReplace characters;
+        characters.search = prepareFor(search, o, replacement);
+        characters.replacement = replacement;
+        if (!checkPreconditions(characters, &cc::UTF8).empty()) return sr;
+        characters.search.notClusterUnits = failures.front().reason;
+        sr = characters;
+    }
     // Captures moved back by rotation, which are otherwise assembled by
     // sorting each match, need full Unicode indexing, unless the search is not
     // supported with it (as the starts of some searches, found on the code
@@ -1898,8 +1981,8 @@ unsigned PreparedRE::grepOffset(const cc::Alphabet * sourceEncoding) const {
     // several code units leaves the marker in place, one of a single code unit
     // does not.
     if ((mode.lengthAlphabet == &cc::UTF8) && (mode.indexAlphabet == &cc::UTF8)) return re::grepOffset(toUTF8(re));
-    // The UTF-8 indexed mode: Unicode length alphabet over UTF-8 code units.
-    return re::grepOffset(re, (mode.lengthAlphabet == &cc::Unicode) && (mode.indexAlphabet == &cc::UTF8));
+    // (An indexed mode: the lookahead of a character is of one position of its index.)
+    return re::grepOffset(re, cc::isIndexed(mode.lengthAlphabet, mode.indexAlphabet));
 }
 
 void matchingRecords(PipelineBuilder & P, RE * re, StreamSet * basis, StreamSet * u8index,
@@ -2185,12 +2268,20 @@ void RE_PipelineBuilder::ensurePrepared(RE *& re) {
     }
 
     const auto * const sourceCodes = dyn_cast<cc::MultiplexedAlphabet>(mSourceContext.encoding);
+    if (mClusters && (mSourceContext.encoding == &cc::Unicode)) {
+        if ((mMode.indexAlphabet != &cc::ClusterUnits) || mSourceContext.textMask || !mSourceContext.externals.empty()) {
+            llvm::report_fatal_error("RE_PipelineBuilder: a source of code points has an index of the grapheme clusters "
+                                     "only (RE_ModeOptions::clusterUnitsOnly), with no text mask or externals");
+        }
+        prepareClusters(re, source, matchStarts, matchFollows);
+        return;
+    }
     if ((mSourceContext.encoding == &cc::Unicode) || sourceCodes) {
         // Already fully Unicode-encoded by the caller (e.g. grepcsv), or the
         // codes of a multiplexed alphabet of Unicode; use as-is.
         if (sourceCodes) {
-            if (sourceCodes->getSourceAlphabet() != &cc::Unicode) {
-                llvm::report_fatal_error("RE_PipelineBuilder: a multiplexed source must be of Unicode");
+            if (!cc::isCharacterAlphabet(sourceCodes->getSourceAlphabet())) {
+                llvm::report_fatal_error("RE_PipelineBuilder: a multiplexed source must be of Unicode, or of grapheme clusters");
             }
             mCtxt.setMultiplexedCodeUnitContext(sourceCodes, source);
         } else {
@@ -2330,6 +2421,14 @@ void RE_PipelineBuilder::ensurePrepared(RE *& re) {
     // mTextEnd.)
     mIndexExtended = (mLineBreakHint != nullptr) && (mU8IndexHint == nullptr) && !mTextExtended;
 
+    if (mClusters) {
+        if (mSourceContext.textMask) {
+            llvm::report_fatal_error("RE_PipelineBuilder: a text mask with grapheme cluster indexing");
+        }
+        prepareClusters(re, source, matchStarts, matchFollows);
+        return;
+    }
+
     // The code units: the codes of a multiplexed alphabet of the CCs of the
     // RE (including those of its assertions and the definitions of names),
     // computed from the UTF-8 basis at the final code units of the
@@ -2434,6 +2533,294 @@ void RE_PipelineBuilder::ensurePrepared(RE *& re) {
     }
 }
 
+namespace {
+//
+// The codes of the grapheme clusters, at their last characters (given by the index of
+// GraphemeClusterIndex), in a multiplexed alphabet of a cluster alphabet:
+//   - a cluster of one character has the code of the character;
+//   - one of several has the code of U+D800 + i + 1 if it is a string of set i of the cluster
+//     alphabet, or that of U+D800.
+// A cluster begins after the end of another, or at the start of the text, so a string is a
+// whole cluster if it begins there, has no end of a cluster within it, and ends with one.  The
+// strings are matched from the first characters of clusters of several characters, along
+// the trie of the strings.
+//
+class ClusterCodesKernel final : public pablo::PabloKernel {
+public:
+    ClusterCodesKernel(LLVMTypeSystemInterface & ts, const cc::MultiplexedAlphabet * characters,
+                       const cc::ClusterAlphabet * clusters, const cc::MultiplexedAlphabet * codes,
+                       StreamSet * Characters, StreamSet * Index, StreamSet * Codes)
+    : ClusterCodesKernel(ts, signature(characters, clusters, codes), characters, clusters, codes, Characters, Index, Codes) {}
+    bool hasSignature() const override { return true; }
+    llvm::StringRef getSignature() const override { return mSignature; }
+protected:
+    ClusterCodesKernel(LLVMTypeSystemInterface & ts, std::string sig, const cc::MultiplexedAlphabet * characters,
+                       const cc::ClusterAlphabet * clusters, const cc::MultiplexedAlphabet * codes,
+                       StreamSet * Characters, StreamSet * Index, StreamSet * Codes)
+    : PabloKernel(ts, "ClusterCodes_" + getStringHash(sig),
+                  {Binding{"Characters", Characters}, Binding{"Index", Index}}, {Binding{"Codes", Codes}}),
+      mCharacters(characters), mClusters(clusters), mCodes(codes), mSignature(std::move(sig)) {}
+    static std::string signature(const cc::MultiplexedAlphabet * characters, const cc::ClusterAlphabet * clusters,
+                                 const cc::MultiplexedAlphabet * codes) {
+        return characters->getPartitionSignature() + "|" + clusters->getName() + "|" + codes->getPartitionSignature();
+    }
+    void generatePabloMethod() override;
+private:
+    //  A prefix of the strings of the cluster alphabet, and the code of the cluster that it is, if any.
+    struct Node {
+        std::map<char32_t, Node> next;
+        bool final = false;
+        unsigned code = 0;
+    };
+    const cc::MultiplexedAlphabet * const mCharacters;
+    const cc::ClusterAlphabet * const mClusters;
+    const cc::MultiplexedAlphabet * const mCodes;
+    const std::string mSignature;
+};
+
+void ClusterCodesKernel::generatePabloMethod() {
+    PabloBuilder pb(getEntryScope());
+    PabloAST * const index = getInputStreamSet("Index")[0];
+    PabloAST * const notIndex = pb.createNot(index);
+    PabloAST * const first = pb.createNot(pb.createAdvance(notIndex, 1));
+    PabloAST * const single = pb.createAnd(index, first);
+    PabloAST * const several = pb.createAnd(index, pb.createNot(first));
+    const std::vector<PabloAST *> characters = getInputStreamSet("Characters");
+    cc::Parabix_CC_Compiler_Builder ccc(characters);
+    const std::vector<CC *> & basis = mCodes->getMultiplexedCCs();
+    const UCD::UnicodeSet surrogates(cc::ClusterAlphabet::OtherClusters, cc::ClusterAlphabet::LastCode);
+    const unsigned other = mCodes->codeOf(cc::ClusterAlphabet::OtherClusters);
+    std::vector<Var *> bits;
+    for (unsigned i = 0; i < basis.size(); i++) {
+        PabloAST * const chars = ccc.compileCC(mCharacters->transformCC(makeCC(UCD::UnicodeSet(*basis[i]) - surrogates, &cc::Unicode)), pb);
+        PabloAST * bit = pb.createAnd(single, chars);
+        if ((other >> i) & 1) bit = pb.createOr(bit, several);
+        bits.push_back(pb.createVar("bit" + std::to_string(i), bit));
+    }
+    //  The strings with the code of the others need not be found.
+    Node root;
+    bool any = false;
+    const auto & sets = mClusters->getStringSets();
+    for (unsigned s = 0; s < sets.size(); s++) {
+        const unsigned code = mCodes->codeOf(cc::ClusterAlphabet::OtherClusters + 1 + s);
+        if (code == other) continue;
+        for (const std::u32string & str : sets[s]) {
+            Node * n = &root;
+            for (const char32_t c : str) n = &n->next[c];
+            n->final = true;
+            n->code = code;
+            any = true;
+        }
+    }
+    if (any) {
+        PabloAST * const begins = pb.createAnd(first, notIndex);
+        auto it = pb.createScope();
+        pb.createIf(begins, it);
+        std::vector<PabloAST *> found(basis.size(), nullptr);
+        std::function<void(const Node &, PabloAST *)> match = [&](const Node & n, PabloAST * at) {
+            for (const auto & e : n.next) {
+                const CC * const c = makeCC(e.first, &cc::Unicode);
+                PabloAST * const matched = it.createAnd(at, ccc.compileCC(mCharacters->transformCC(c), it));
+                if (e.second.final) {
+                    PabloAST * const whole = it.createAnd(matched, index);
+                    for (unsigned i = 0; i < basis.size(); i++) {
+                        if (((e.second.code ^ other) >> i) & 1) found[i] = found[i] ? it.createOr(found[i], whole) : whole;
+                    }
+                }
+                if (!e.second.next.empty()) match(e.second, it.createAdvance(it.createAnd(matched, notIndex), 1));
+            }
+        };
+        match(root, begins);
+        for (unsigned i = 0; i < basis.size(); i++) {
+            if (found[i]) it.createAssign(bits[i], it.createXor(bits[i], found[i]));
+        }
+    }
+    writeOutputStreamSet("Codes", std::vector<PabloAST *>(bits.begin(), bits.end()));
+}
+
+// The first characters of clusters, given the last ones: each after another, and at the start of the text.
+class ClusterStarts final : public pablo::PabloKernel {
+public:
+    ClusterStarts(LLVMTypeSystemInterface & ts, StreamSet * Index, StreamSet * Starts)
+    : PabloKernel(ts, "ClusterStarts", {Binding{"Index", Index}}, {Binding{"Starts", Starts}}) {}
+protected:
+    void generatePabloMethod() override {
+        PabloBuilder pb(getEntryScope());
+        PabloAST * const notIndex = pb.createNot(getInputStreamSet("Index")[0]);
+        writeOutputStreamSet("Starts", std::vector<PabloAST *>{pb.createInFile(pb.createNot(pb.createAdvance(notIndex, 1)))});
+    }
+};
+
+// The marks at the positions of a text, without those after it.
+class MarksWithinText final : public pablo::PabloKernel {
+public:
+    MarksWithinText(LLVMTypeSystemInterface & ts, StreamSet * Text, StreamSet * Marks, StreamSet * Within)
+    : PabloKernel(ts, "MarksWithinText_" + Text->shapeString(),
+                  {Binding{"Text", Text, FixedRate(1), Principal()}, Binding{"Marks", Marks}},
+                  {Binding{"Within", Within}}) {}
+protected:
+    void generatePabloMethod() override {
+        PabloBuilder pb(getEntryScope());
+        writeOutputStreamSet("Within", std::vector<PabloAST *>{pb.createInFile(getInputStreamSet("Marks")[0])});
+    }
+};
+}
+
+void RE_PipelineBuilder::prepareClusters(RE * re, StreamSet * basis, StreamSet * matchStarts, StreamSet * matchFollows) {
+    // The codes of the clusters, in an alphabet that always is multiplexed.  (It has a class at
+    // least, as a stream set has a stream.)
+    std::vector<CC *> classes = re::collectCCs(re, *mClusters, re::NameProcessingMode::ProcessDefinition);
+    const bool units = mHaveMode && (mMode.indexAlphabet == &cc::ClusterUnits);
+    // (One of every cluster, so that the code 0, at the other characters, is in no class.)
+    if (units) classes.push_back(makeCC(0, UCD::UNICODE_MAX, mClusters));
+    const cc::MultiplexedAlphabet * codes = cc::makeMultiplexedAlphabet("clusters", classes);
+    if (codes->getMultiplexedCCs().empty()) {
+        classes = {makeCC(cc::ClusterAlphabet::OtherClusters, mClusters)};
+        codes = cc::makeMultiplexedAlphabet("clusters", classes);
+    }
+    // The codes of the characters: for the boundaries of the clusters, the classes of those
+    // of one character, and the strings of the others.
+    const UCD::UnicodeSet surrogates(cc::ClusterAlphabet::OtherClusters, cc::ClusterAlphabet::LastCode);
+    std::vector<CC *> characterClasses = graphemeClusterCCs();
+    for (const CC * cc : classes) characterClasses.push_back(makeCC(UCD::UnicodeSet(*cc) - surrogates, &cc::Unicode));
+    std::set<char32_t> ofStrings;
+    for (const auto & strings : mClusters->getStringSets()) {
+        for (const auto & str : strings) ofStrings.insert(str.begin(), str.end());
+    }
+    for (const char32_t c : ofStrings) characterClasses.push_back(makeCC(c, &cc::Unicode));
+    const cc::MultiplexedAlphabet * const characters = cc::makeMultiplexedAlphabet("characters", characterClasses);
+    const auto & characterBasis = characters->getMultiplexedCCs();
+    if (re::PrintOptionIsSet(re::ShowREs)) {
+        llvm::errs() << "Grapheme clusters: " << codes->getSize() << " codes, " << codes->getMultiplexedCCs().size()
+                     << " streams; characters: " << characters->getSize() << " codes, " << characterBasis.size() << " streams\n";
+    }
+    RE_context text{characters, nullptr};
+    StreamSet * const characterIndex = mU8Index;
+    // (The match regions as in ensurePrepared: separate ones keep their starts.)
+    const bool separate = matchStarts && mSourceContext.separateRegions;
+    if (mSourceContext.encoding == &cc::Unicode) {
+        // (One position for each character already.)
+        text.source = mPB.CreateStreamSet(characterBasis.size());
+        mPB.CreateKernelFamilyCall<CharClassesKernel>(characterBasis, basis, text.source);
+        text.matchStarts = matchStarts;
+        text.matchFollows = matchFollows;
+    } else {
+        StreamSet * atUnits = mPB.CreateStreamSet(characterBasis.size());
+        mPB.CreateKernelFamilyCall<CharClassesKernel>(characterBasis, basis, atUnits);
+        if (!mModeOptions.wellFormedInput && replacedUTF8Errors()) {
+            // (As characters, see ensurePrepared.)
+            StreamSet * const errors = mPB.CreateStreamSet(1);
+            mPB.CreateKernelCall<UTF8_ErrorMarks>(basis, errors, pablo::BitMovementMode::Advance);
+            StreamSet * const replaced = mPB.CreateStreamSet(characterBasis.size());
+            mPB.CreateKernelCall<CodeAtMarks>(atUnits, errors, characters->codeOf(0xFFFD), replaced);
+            atUnits = replaced;
+        }
+        text.source = mPB.CreateStreamSet(characterBasis.size());
+        std::vector<StreamSet *> unitStreams{atUnits}, characterStreams{text.source};
+        if (matchStarts) {
+            text.matchStarts = mPB.CreateStreamSet(1);
+            text.matchFollows = mPB.CreateStreamSet(1);
+            unitStreams.push_back(matchFollows);
+            characterStreams.push_back(text.matchFollows);
+        }
+        if (separate) {
+            StreamSet * const atFinal = mPB.CreateStreamSet(1);
+            mPB.CreateKernelCall<StartsAtFinalUnits>(matchStarts, characterIndex, atFinal);
+            unitStreams.push_back(atFinal);
+            characterStreams.push_back(text.matchStarts);
+        }
+        FilterByMask(mPB, characterIndex, unitStreams, characterStreams);
+        if (matchStarts && !separate) mPB.CreateKernelCall<LineStartsKernel>(text.matchFollows, text.matchStarts);
+    }
+    // The clusters, and their codes at their last characters.
+    StreamSet * const clusterIndex = mPB.CreateStreamSet(1);
+    GraphemeClusterIndex(mPB, text, clusterIndex);
+    StreamSet * const atCharacters = mPB.CreateStreamSet(codes->getMultiplexedCCs().size());
+    mPB.CreateKernelCall<ClusterCodesKernel>(characters, mClusters, codes, text.source, clusterIndex, atCharacters);
+    if (units) {
+        // The characters as the code units, with the index of the clusters.
+        mCtxt.setMultiplexedCodeUnitContext(codes, atCharacters);
+        mCtxt.mCodeUnitAlphabet = &cc::ClusterUnits;
+        mCtxt.setIndexingContext(&cc::Unicode, clusterIndex);
+        if (matchStarts) mCtxt.setMatchRegions(text.matchStarts, text.matchFollows);
+        mMultiplexed = true;
+        mUsesUnicodeIndexing = true;
+        mFinalMatchStarts = text.matchStarts;
+        mFinalMatchFollows = text.matchFollows;
+        StreamSet * const firsts = mPB.CreateStreamSet(1);
+        mPB.CreateKernelCall<ClusterStarts>(clusterIndex, firsts);
+        mCharacters = std::make_shared<ClusterCharacters>(ClusterCharacters{basis, characterIndex, text.matchStarts,
+                                                                            text.matchFollows, firsts, clusterIndex,
+                                                                            (mSourceContext.encoding == &cc::Unicode) ? basis : nullptr});
+        if (LLVM_UNLIKELY(codegen::EnableIllustrator)) {
+            mPB.captureBixNum("characterCodes", text.source);
+            mPB.captureBitstream("clusterIndex", clusterIndex);
+            mPB.captureBixNum("clusterCodes", atCharacters);
+        }
+        return;
+    }
+    StreamSet * const atClusters = mPB.CreateStreamSet(codes->getMultiplexedCCs().size());
+    StreamSet * const follows = matchStarts ? mPB.CreateStreamSet(1) : nullptr;
+    if (follows) {
+        FilterByMask(mPB, clusterIndex, {atCharacters, text.matchFollows}, {atClusters, follows});
+    } else {
+        FilterByMask(mPB, clusterIndex, atCharacters, atClusters);
+    }
+    StreamSet * const clusterStarts = mPB.CreateStreamSet(1);
+    mPB.CreateKernelCall<ClusterStarts>(clusterIndex, clusterStarts);
+    mCtxt.setMultiplexedCodeUnitContext(codes, atClusters);
+    StreamSet * starts = nullptr;
+    if (matchStarts) {
+        starts = mPB.CreateStreamSet(1);
+        if (separate) {
+            // (A region begins with the first character of a cluster.)
+            FilterByMask(mPB, clusterStarts, text.matchStarts, starts);
+        } else {
+            mPB.CreateKernelCall<LineStartsKernel>(follows, starts);
+        }
+        mCtxt.setMatchRegions(starts, follows);
+    }
+    mMultiplexed = true;
+    mUsesUnicodeIndexing = true;
+    mFinalMatchStarts = starts;
+    mFinalMatchFollows = follows;
+    // What the boundary properties of the characters are computed from (see boundaryMarks).
+    mCharacters = std::make_shared<ClusterCharacters>(ClusterCharacters{basis, characterIndex, text.matchStarts,
+                                                                        text.matchFollows, clusterStarts, clusterIndex, nullptr});
+    // The last code units of the clusters, for the client.
+    mU8Index = mPB.CreateStreamSet(1);
+    SpreadByMask(mPB, characterIndex, clusterIndex, mU8Index);
+    if (LLVM_UNLIKELY(codegen::EnableIllustrator)) {
+        mPB.captureBixNum("characterCodes", text.source);
+        mPB.captureBitstream("clusterIndex", clusterIndex);
+        mPB.captureBixNum("clusterCodes", atClusters);
+        if (follows) mPB.captureBitstream("clusterFollows", follows);
+    }
+}
+
+StreamSet * RE_PipelineBuilder::codeUnitSpans(StreamSet * spans) {
+    if (!mUsesUnicodeIndexing || (mU8Index == nullptr)) return spans;
+    StreamSet * const marks = mPB.CreateStreamSet(1);
+    StreamSet * const covered = mPB.CreateStreamSet(1);
+    if (mClusters && !clusterUnits()) {
+        // From the first code unit of each cluster to its last, however long it is.
+        StreamSet * const firsts = mPB.CreateStreamSet(1);
+        mPB.CreateKernelCall<ClusterStarts>(mU8Index, firsts);
+        SpreadByMask(mPB, firsts, spans, marks);
+        StreamSet * const spanned = mPB.CreateStreamSet(1);
+        mPB.CreateKernelCall<U8Spans>(marks, mU8Index, spanned, pablo::BitMovementMode::Advance);
+        // (The position after the text is marked as a first one, and the spans may have a mark there.)
+        mPB.CreateKernelCall<MarksWithinText>(mSourceContext.source, spanned, covered);
+    } else {
+        SpreadByMask(mPB, mU8Index, spans, marks);
+        // (The characters of clusters are marked up to the position after the text, see characterSpans.)
+        StreamSet * const spanned = clusterUnits() ? mPB.CreateStreamSet(1) : covered;
+        mPB.CreateKernelCall<U8Spans>(marks, mU8Index, spanned);
+        if (clusterUnits()) mPB.CreateKernelCall<MarksWithinText>(mSourceContext.source, spanned, covered);
+    }
+    return covered;
+}
+
 void RE_PipelineBuilder::addExternal(std::string extName, ExternalStream s) {
     //llvm::errs() << "addExternal(" << extName << ", ";
     //if (s.kind == ExternalStreamKind::StartIndexed) llvm::errs() << "StartIndexed";
@@ -2447,7 +2834,64 @@ void RE_PipelineBuilder::addExternal(std::string extName, ExternalStream s) {
     }
 }
 
+StreamSet * RE_PipelineBuilder::charactersOfClusters() {
+    ClusterCharacters & text = *mCharacters;
+    if (text.codepoints == nullptr) {
+        StreamSet * const atUnits = mPB.CreateStreamSet(21);
+        mPB.CreateKernelCall<UTF8_Decoder>(text.basis, atUnits);
+        text.codepoints = mPB.CreateStreamSet(21);
+        FilterByMask(mPB, text.index, atUnits, text.codepoints);
+    }
+    return text.codepoints;
+}
+
+StreamSet * RE_PipelineBuilder::boundaryMarks(PropertyExpression * pe) {
+    StreamSet * const marks = mPB.CreateStreamSet(1);
+    if (mCharacters == nullptr) {
+        UnicodePropertyLogic(mPB, pe, mCtxt.mCodeUnitStream, mCtxt.mIndexStream, marks, mCtxt.mMatchStarts, mCtxt.mMatchFollows);
+        return marks;
+    }
+    // A boundary of the characters, where one is before the first character of a cluster.
+    const ClusterCharacters & text = *mCharacters;
+    StreamSet * const atCharacters = mPB.CreateStreamSet(1);
+    UnicodePropertyLogic(mPB, pe, charactersOfClusters(), nullptr, atCharacters, text.matchStarts, text.matchFollows);
+    if (clusterUnits()) {
+        // (Read at the last characters of the clusters, see RE_Block_Compiler::compileName.)
+        StreamSet * const firsts = mPB.CreateStreamSet(1);
+        AndCombine(mPB, atCharacters, text.clusterStarts, firsts);
+        mPB.CreateKernelCall<StartsAtFinalUnits>(firsts, text.clusterIndex, marks);
+    } else {
+        FilterByMask(mPB, text.clusterStarts, atCharacters, marks);
+    }
+    return marks;
+}
+
+// The text of the mode of &cc::ClusterUnits with one position for each cluster (as made by
+// prepareClusters for that mode).
+const RE_context & RE_PipelineBuilder::textAtClusters() {
+    if (mAtClusters == nullptr) {
+        std::vector<StreamSet *> atUnits{mCtxt.mCodeUnitStream};
+        std::vector<StreamSet *> atClusters{mPB.CreateStreamSet(mCtxt.mCodeUnitStream->getNumElements())};
+        StreamSet * starts = nullptr;
+        StreamSet * follows = nullptr;
+        if (mCtxt.mMatchStarts) {
+            follows = mPB.CreateStreamSet(1);
+            atUnits.push_back(mCtxt.mMatchFollows);
+            atClusters.push_back(follows);
+            starts = mPB.CreateStreamSet(1);
+            FilterByMask(mPB, mCharacters->clusterStarts, mCtxt.mMatchStarts, starts);
+        }
+        FilterByMask(mPB, mCtxt.mIndexStream, atUnits, atClusters);
+        mAtClusters = std::make_shared<RE_context>(RE_context{mCtxt.mMultiplexed, atClusters[0], starts, follows});
+    }
+    return *mAtClusters;
+}
+
 void RE_PipelineBuilder::compileProperty(PropertyExpression * pe) {
+    if (mCharacters && (pe->getKind() == re::PropertyExpression::Kind::Boundary)) {
+        addExternal("\\b{" + pe->getFullName() + "}", ExternalStream{ExternalStreamKind::ZeroWidth, 1, {0, 0}, boundaryMarks(pe)});
+        return;
+    }
     StreamSet * pStrm  = mPB.CreateStreamSet(1);
     if (mCtxt.mMultiplexed) {
         // The class of a property is a union of the sets of the codes (see
@@ -2461,7 +2905,7 @@ void RE_PipelineBuilder::compileProperty(PropertyExpression * pe) {
         addExternal(pe->getFullName(), ExternalStream{ExternalStreamKind::FixedLength, 0, {1, 1}, pStrm});
         return;
     }
-    UnicodePropertyLogic(mPB, pe, mCtxt.mCodeUnitStream, mCtxt.mIndexStream, pStrm);
+    UnicodePropertyLogic(mPB, pe, mCtxt.mCodeUnitStream, mCtxt.mIndexStream, pStrm, mCtxt.mMatchStarts, mCtxt.mMatchFollows);
     std::string propName = pe->getFullName();
     if (pe->getKind() == re::PropertyExpression::Kind::Codepoint) {
         addExternal(propName, ExternalStream{ExternalStreamKind::FixedLength, 0, {1, 1}, pStrm});
@@ -2581,6 +3025,19 @@ protected:
 private:
     const bool mComplement;
 };
+
+StreamSet * RE_PipelineBuilder::firstCodeUnits(StreamSet * marks, StreamSet * firsts) {
+    if (firsts == nullptr) firsts = mPB.CreateStreamSet(1);
+    if (clusterUnits()) {
+        // (A cluster has any number of characters.)
+        StreamSet * const atClusters = mPB.CreateStreamSet(1);
+        FilterByMask(mPB, mCtxt.mIndexStream, marks, atClusters);
+        SpreadByMask(mPB, mCharacters->clusterStarts, atClusters, firsts);
+    } else {
+        mPB.CreateKernelCall<FirstCodeUnits>(marks, mCtxt.mIndexStream, firsts);
+    }
+    return firsts;
+}
 
 // A character step of a lookahead chain on the code units: the last code
 // units of the characters of the class (its fill at the index positions)
@@ -2736,6 +3193,14 @@ private:
 };
 
 StreamSet * RE_PipelineBuilder::codeUnitClassFill(CC * cc) {
+    if (clusterUnits()) {
+        // The characters of each cluster of the class, from its code at the last.
+        StreamSet * const lasts = mPB.CreateStreamSet(1);
+        compileClasses({cc}, lasts);
+        StreamSet * const filled = mPB.CreateStreamSet(1);
+        mPB.CreateKernelCall<UTF8ClassFill>(firstCodeUnits(lasts), mCtxt.mIndexStream, filled, false);
+        return filled;
+    }
     // A class with U+FFFD is the complement of the fill of its complement
     // (without U+FFFD): each maximal ill-formed subpart of the input is the
     // character U+FFFD (see UTF8_index).
@@ -2781,8 +3246,7 @@ StreamSet * RE_PipelineBuilder::codeUnitChainStarts(const std::vector<CodeUnitCh
             // (Not a character at a region follow: a match lies within its region.)
             StreamSet * const lasts = mPB.CreateStreamSet(1);
             mPB.CreateKernelCall<CodeUnitChainCharacter>(fill, index, H, lasts);
-            StreamSet * const firsts = mPB.CreateStreamSet(1);
-            mPB.CreateKernelCall<FirstCodeUnits>(lasts, index, firsts);
+            StreamSet * const firsts = firstCodeUnits(lasts);
             if (follows) {
                 H = mPB.CreateStreamSet(1);
                 mPB.CreateKernelCall<AtCharacterStarts>(firsts, index, H, follows);
@@ -2825,16 +3289,22 @@ StreamSet * RE_PipelineBuilder::codeUnitChainStarts(const std::vector<CodeUnitCh
 }
 
 StreamSet * RE_PipelineBuilder::unicodeIndexedStarts(RE * re) {
-    if ((mCtxt.mCodeUnitAlphabet != &cc::UTF8) || (mU8Index == nullptr)) {
-        llvm::report_fatal_error("unicodeIndexedStarts: for the UTF-8 indexed mode only");
+    if (!clusterUnits() && ((mCtxt.mCodeUnitAlphabet != &cc::UTF8) || (mU8Index == nullptr))) {
+        llvm::report_fatal_error("unicodeIndexedStarts: for an indexed mode only");
     }
     // The same text (as extended, if it is), basis, index and match regions:
     // its positions are the characters of this one, so that its starts are
     // spread back by the index.
     RE_context context{&cc::UTF8, mCtxt.mCodeUnitStream, mFinalMatchStarts, mFinalMatchFollows};
+    if (clusterUnits()) context = textAtClusters();
     RE_PipelineBuilder nested(mPB, context);
-    nested.setU8IndexHint(mU8Index);
+    if (clusterUnits()) {
+        nested.mCharacters = mCharacters;
+    } else {
+        nested.setU8IndexHint(mU8Index);
+    }
     RE_ModeOptions opts = mModeOptions;
+    opts.ofClusters = clusterUnits();
     opts.goal = RE_Goal::MatchStarts;
     opts.forceUnicodeIndexing = true;
     opts.forcedMode = RE_ForcedMode::Auto;
@@ -2847,10 +3317,15 @@ StreamSet * RE_PipelineBuilder::unicodeIndexedStarts(RE * re) {
     prepared.options = opts;
     StreamSet * const charStarts = mPB.CreateStreamSet(1);
     nested.matchStartsPipeline(prepared, charStarts);
-    StreamSet * const atLast = mPB.CreateStreamSet(1);
-    SpreadByMask(mPB, mU8Index, charStarts, atLast);
-    StreamSet * const firsts = mPB.CreateStreamSet(1);
-    mPB.CreateKernelCall<FirstCodeUnits>(atLast, mU8Index, firsts);
+    StreamSet * firsts = nullptr;
+    if (clusterUnits()) {
+        firsts = mPB.CreateStreamSet(1);
+        SpreadByMask(mPB, mCharacters->clusterStarts, charStarts, firsts);
+    } else {
+        StreamSet * const atLast = mPB.CreateStreamSet(1);
+        SpreadByMask(mPB, mU8Index, charStarts, atLast);
+        firsts = firstCodeUnits(atLast);
+    }
     if (LLVM_UNLIKELY(codegen::EnableIllustrator)) {
         mPB.captureBitstream("unicodeIndexedStarts", firsts);
     }
@@ -2858,10 +3333,9 @@ StreamSet * RE_PipelineBuilder::unicodeIndexedStarts(RE * re) {
 }
 
 StreamSet * RE_PipelineBuilder::nextCodeUnitEnds(StreamSet * ends, unsigned offset) {
-    if ((offset == 0) || (mCtxt.mIndexStream == nullptr) || (mCtxt.mCodeUnitAlphabet != &cc::UTF8)) return ends;
-    StreamSet * const firsts = mPB.CreateStreamSet(1);
-    mPB.CreateKernelCall<FirstCodeUnits>(ends, mCtxt.mIndexStream, firsts);
-    return firsts;
+    if ((offset == 0) || (mCtxt.mIndexStream == nullptr) ||
+        !cc::isIndexed(mCtxt.mLengthAlphabet, mCtxt.mCodeUnitAlphabet)) return ends;
+    return firstCodeUnits(ends);
 }
 
 // In the UTF-8 indexed mode, a unique prefix (ParseUniquePrefix) ends where
@@ -2979,7 +3453,7 @@ static LookaheadPlan planLookaheadDefinition(Name * n, const cc::Alphabet * leng
         plan.rejected.push_back("fixed length: of lengths " + lengths);
         plan.rejected.push_back("a unique prefix: none of a fixed length");
         auto pys = std::make_shared<SpanPlan>();
-        const bool indexed = (lengthAlphabet == &cc::Unicode) && (codeUnitAlphabet == &cc::UTF8);
+        const bool indexed = cc::isIndexed(lengthAlphabet, codeUnitAlphabet);
         std::string why;
         if (planPrefixBeforeSuffixSpans(plan.asserted, codeUnitAlphabet, indexed, *pys, why, true)) {
             plan.filtered = pys;
@@ -3098,7 +3572,7 @@ static ExternalPlan planExternal(Name * n, const ModeExternals & named, const cc
     plan.offset = grepOffset(defn, indexed);
     plan.length = getLengthRange(defn, codeUnitAlphabet);
     const auto & r = plan.length;
-    if ((r.first == r.second) && (r.second > 1) && (codeUnitAlphabet == &cc::UTF8) && indexed) {
+    if ((r.first == r.second) && (r.second > 1) && indexed) {
         const int characters = fixedCharacters(defn);
         if (characters > 0) {
             plan.length = std::make_pair(characters, characters);
@@ -3240,9 +3714,9 @@ void RE_PipelineBuilder::compileExternal(Name * n) {
         // part) are moved to the first code units of the starts, with offset 1.
         RE * const measured = (r.first == r.second) ? asserted : startsPrefix(asserted);
         const int characters = measured ? fixedCharacters(measured) : -1;
-        const auto units = measured ? getLengthRange(measured, &cc::UTF8) : std::make_pair(0, 0);
+        const auto units = measured ? getLengthRange(measured, mCtxt.mCodeUnitAlphabet) : std::make_pair(0, 0);
         // (The starts of a chain on the code units are at first code units.)
-        if ((mCtxt.mLengthAlphabet == &cc::Unicode) && (mCtxt.mCodeUnitAlphabet == &cc::UTF8) && (mCtxt.mIndexStream != nullptr)
+        if (cc::isIndexed(mCtxt.mLengthAlphabet, mCtxt.mCodeUnitAlphabet) && (mCtxt.mIndexStream != nullptr)
                 && (units.first != units.second) && (characters > 0) && plan.codeUnitSteps.empty()) {
             StreamSet * marks = starts.stream;
             for (int k = 1; k < characters; ++k) {
@@ -3250,9 +3724,7 @@ void RE_PipelineBuilder::compileExternal(Name * n) {
                 mPB.CreateKernelCall<IndexedShiftBack>(mCtxt.mIndexStream, marks, shifted);
                 marks = shifted;
             }
-            StreamSet * const firsts = mPB.CreateStreamSet(1);
-            mPB.CreateKernelCall<FirstCodeUnits>(marks, mCtxt.mIndexStream, firsts);
-            starts = MatchStarts{firsts, 1};
+            starts = MatchStarts{firstCodeUnits(marks), 1};
         }
         addExternal(name, ExternalStream{ExternalStreamKind::StartIndexed, starts.offset, r, starts.stream, negated});
     }
@@ -3902,9 +4374,9 @@ static RE_Decision spanDecision(const SpanPlan & plan, const cc::Alphabet * code
 static void partialSpans(const SpanPlan & plan, std::vector<std::pair<RE *, std::string>> & partial);
 
 // The indexing alphabet of the RE compiler (see RE_Kernel) for the alphabets
-// of a mode: Unicode in the UTF-8 indexed mode.
+// of a mode: the length alphabet in an indexed mode.
 static const cc::Alphabet * indexingAlphabetOf(const cc::Alphabet * lengthAlphabet, const cc::Alphabet * codeUnitAlphabet) {
-    return ((lengthAlphabet == &cc::Unicode) && (codeUnitAlphabet == &cc::UTF8)) ? &cc::Unicode : nullptr;
+    return cc::isIndexed(lengthAlphabet, codeUnitAlphabet) ? lengthAlphabet : nullptr;
 }
 
 static const char * lookaheadStrategyName(LookaheadStrategy s) {
@@ -4005,20 +4477,30 @@ static std::vector<RE_Decision> externalDecisions(RE * re, const ModeExternals &
     return decisions;
 }
 
-static RE_Decision modeDecision(const cc::Alphabet * lengthAlphabet, const cc::Alphabet * codeUnitAlphabet, RE_Goal goal) {
+static RE_Decision modeDecision(const cc::Alphabet * lengthAlphabet, const cc::Alphabet * codeUnitAlphabet, RE_Goal goal,
+                                const cc::ClusterAlphabet * clusters, const std::string & notClusters,
+                                const std::string & notClusterUnits) {
     RE_Decision d;
     d.subject = std::string("mode (goal ") + goalName(goal) + ")";
     RE_Plan p;
     p.lengthAlphabet = lengthAlphabet;
     p.codeUnitAlphabet = codeUnitAlphabet;
+    p.clusters = clusters != nullptr;
     d.strategy = p.modeName();
+    if (!notClusterUnits.empty()) {
+        p.clusters = true;
+        p.codeUnitAlphabet = &cc::ClusterUnits;
+        d.rejected.push_back(p.modeName() + ": " + notClusterUnits);
+    }
+    if (!notClusters.empty()) d.rejected.push_back("grapheme cluster indexed: " + notClusters);
     return d;
 }
 
 void RE_PipelineBuilder::showPlan(RE_Goal goal, const std::vector<RE_Decision> & decisions) {
-    if (!PrintOptionIsSet(ShowPlan)) return;
-    std::vector<RE_Decision> all{modeDecision(mCtxt.mLengthAlphabet, mCtxt.mCodeUnitAlphabet, goal)};
-    all.front().rejected = mOtherModes;
+    if (!PrintOptionIsSet(ShowPlan) || mPlanHidden) return;
+    std::vector<RE_Decision> all{modeDecision(mCtxt.mLengthAlphabet, mCtxt.mCodeUnitAlphabet, goal, mClusters,
+                                              mNotClusters, mNotClusterUnits)};
+    all.front().rejected.insert(all.front().rejected.end(), mOtherModes.begin(), mOtherModes.end());
     all.insert(all.end(), decisions.begin(), decisions.end());
     if (mRE) {
         const ModeExternals named{mNamedClasses, mNamedStringClasses};
@@ -4296,6 +4778,9 @@ void RE_PipelineBuilder::usePrepared(const PreparedRE & prepared) {
         // (For a client that has not checked the preconditions.)
         reportFailures(forcedModeFailures(prepared));
         mHaveMode = true;
+        mClusters = prepared.clusters;
+        mNotClusters = prepared.notClusters;
+        mNotClusterUnits = prepared.notClusterUnits;
     }
 }
 
@@ -4387,6 +4872,14 @@ protected:
     }
 };
 
+void RE_PipelineBuilder::characterSpans(StreamSet * marks, StreamSet * spans) {
+    if (clusterUnits()) {
+        mPB.CreateKernelCall<UTF8ClassFill>(firstCodeUnits(marks), mCtxt.mIndexStream, spans, false);
+    } else {
+        mPB.CreateKernelCall<CharacterSpans>(marks, mCtxt.mIndexStream, spans);
+    }
+}
+
 void RE_PipelineBuilder::matchSpanPipeline(const PreparedRE & prepared, StreamSet * matches, StreamSet * spans) {
     usePrepared(prepared);
     RE * re = prepared.re;
@@ -4394,7 +4887,7 @@ void RE_PipelineBuilder::matchSpanPipeline(const PreparedRE & prepared, StreamSe
     // characters) of a match at the end of the text are at the position after
     // it, which the text then needs (with Unicode indexing, the index of the
     // characters has it).
-    if (mHaveMode && (mMode.lengthAlphabet == &cc::Unicode) && (mMode.indexAlphabet == &cc::UTF8)) {
+    if (mHaveMode && cc::isIndexed(mMode.lengthAlphabet, mMode.indexAlphabet)) {
         mExtendText = true;
     }
     ensurePrepared(re);
@@ -4455,7 +4948,7 @@ void RE_PipelineBuilder::matchSpanPipeline(const PreparedRE & prepared, StreamSe
         if (indexed) {
             StreamSet * const marks = mPB.CreateStreamSet(1);
             characterSpanMarks(characterEnds, marks);
-            mPB.CreateKernelCall<CharacterSpans>(marks, mCtxt.mIndexStream, spans);
+            characterSpans(marks, spans);
         } else if (allSpans.size() > 1) {
             mPB.CreateKernelCall<StreamsMerge>(allSpans, spans);
         }
@@ -4482,7 +4975,7 @@ void RE_PipelineBuilder::matchSpanPipeline(const PreparedRE & prepared, StreamSe
         getSpan(plan, spanned);  // FilteredRepetition
     }
     if (mCtxt.mIndexStream != nullptr) {
-        mPB.CreateKernelCall<CharacterSpans>(spanned, mCtxt.mIndexStream, spans);
+        characterSpans(spanned, spans);
     }
 }
 
@@ -4501,6 +4994,11 @@ void RE_PipelineBuilder::getSpan(const SpanPlan & plan, StreamSet * spans) {
                 getSpan(p, span);
                 allSpans.push_back(span);
             }
+            if (allSpans.empty()) {
+                // No alternatives: nothing matches ([a&&b]), and the RE itself marks nothing.
+                mPB.CreateKernelFamilyCall<RE_Kernel>(mCtxt, makeAlt(), spans);
+                break;
+            }
             mPB.CreateKernelCall<StreamsMerge>(allSpans, spans);
         }
         break;
@@ -4510,6 +5008,11 @@ void RE_PipelineBuilder::getSpan(const SpanPlan & plan, StreamSet * spans) {
             assert(f != mCtxt.mExternals.end());
             auto matchEnd = f->second.extStream;
             const unsigned minlgth = externalCodeUnits(cast<Name>(plan.re));
+            if (minlgth == 0) {
+                // (A boundary alone: its matches are empty.)
+                mPB.CreateKernelFamilyCall<RE_Kernel>(mCtxt, makeAlt(), spans);
+                break;
+            }
             auto endOffset = f->second.offset;
             mPB.CreateKernelCall<FixedMatchSpansKernel>(minlgth, endOffset, nextCodeUnitEnds(matchEnd, endOffset), spans);
             if (LLVM_UNLIKELY(codegen::EnableIllustrator)) {
@@ -5529,9 +6032,9 @@ static CC * leadingStarClass(RE * body, const cc::Alphabet * lengthAlphabet, con
     }
     if (codeUnitAlphabet == &cc::Unicode) return cc;
     const bool ascii = cc->subset(UCD::UnicodeSet(0, 0x7F));
-    const bool indexed = (lengthAlphabet == &cc::Unicode);
+    const bool indexed = cc::isIndexed(lengthAlphabet, codeUnitAlphabet);
+    if (indexed && cc::isCharacterAlphabet(cc->getAlphabet())) return cc;
     if (cc->getAlphabet() == &cc::Unicode) {
-        if (indexed) return cc;
         if (ascii) return makeCC(UCD::UnicodeSet(*cc), &cc::UTF8);
     } else if ((cc->getAlphabet() == &cc::UTF8) && ascii) {
         return indexed ? makeCC(UCD::UnicodeSet(*cc), &cc::Unicode) : cc;
@@ -5547,7 +6050,7 @@ static CC * leadingStarClass(RE * body, const cc::Alphabet * lengthAlphabet, con
 static bool leadingStarStrategy(const std::vector<RE *> & elems, std::vector<RE *>::const_iterator lookbehindEnd,
                                 const cc::Alphabet * lengthAlphabet, const cc::Alphabet * codeUnitAlphabet,
                                 bool reversal, MatchStartsAlternative & a, std::string & why) {
-    const bool indexed = (lengthAlphabet == &cc::Unicode) && (codeUnitAlphabet == &cc::UTF8);
+    const bool indexed = cc::isIndexed(lengthAlphabet, codeUnitAlphabet);
     if (lookbehindEnd == elems.end()) {
         why = "none";
         return false;
@@ -5589,7 +6092,7 @@ static bool leadingStarStrategy(const std::vector<RE *> & elems, std::vector<RE 
 static bool startsStrategy(RE * re, const cc::Alphabet * lengthAlphabet, const cc::Alphabet * codeUnitAlphabet,
                            bool reversal, MatchStartsAlternative & a) {
     a.re = re;
-    const bool indexed = (lengthAlphabet == &cc::Unicode) && (codeUnitAlphabet == &cc::UTF8);
+    const bool indexed = cc::isIndexed(lengthAlphabet, codeUnitAlphabet);
     const cc::Alphabet * const indexingAlphabet = indexingAlphabetOf(lengthAlphabet, codeUnitAlphabet);
     const auto range = indexed ? getCharacterLengthRange(re) : getLengthRange(re, lengthAlphabet);
     if ((range.first == range.second) && (range.first != INT_MAX) && (!indexed || (range.first > 0))) {
@@ -5619,10 +6122,10 @@ static bool startsStrategy(RE * re, const cc::Alphabet * lengthAlphabet, const c
         if (indexed && !isa<Start>(prefix)) {
             // (In code units, shifted back as in byte mode, or else in
             // characters, from a prefix that ends where a character does.)
-            pfxRange = getLengthRange(prefix, &cc::UTF8);
+            pfxRange = getLengthRange(prefix, codeUnitAlphabet);
             const auto chars = getCharacterLengthRange(prefix);
             if ((pfxRange.first != pfxRange.second) && (chars.first == chars.second) && (chars.first > 0) &&
-                    beginsAtCharacter(suffix)) {
+                    ((codeUnitAlphabet == &cc::ClusterUnits) || beginsAtCharacter(suffix))) {
                 a.prefixByCharacters = true;
                 a.prefixCharacters = chars.first;
                 pfxRange = chars;
@@ -5925,9 +6428,10 @@ StreamSet * RE_PipelineBuilder::reversalBarriers(RE * re) {
     if (mCtxt.mMatchFollows && !boundaryProperties(re).empty()) return mCtxt.mMatchFollows;
     // The characters that no match of the RE (or assertion within it) can reach.
     UCD::UnicodeSet matchable;
-    re::CC * barrierChars = re::makeCC(&cc::Unicode);
+    const cc::Alphabet * const alphabet = mCtxt.mMultiplexed ? mCtxt.mMultiplexed->getSourceAlphabet() : &cc::Unicode;
+    re::CC * barrierChars = re::makeCC(alphabet);
     if (matchableCodepoints(re, matchable)) {
-        barrierChars = re::makeCC(UCD::UnicodeSet(0, UCD::UNICODE_MAX) - matchable, &cc::Unicode);
+        barrierChars = re::makeCC(UCD::UnicodeSet(0, UCD::UNICODE_MAX) - matchable, alphabet);
     }
     StreamSet * barriers = mPB.CreateStreamSet(1);
     compileClasses(std::vector<re::CC *>{barrierChars}, barriers, mCtxt.mCodeUnitStream);
@@ -5995,6 +6499,31 @@ protected:
         PabloAST * const last = pb.createAnd(pb.createLookahead(getInputStreamSet("Follows")[0], 1), notBarrier);
         PabloAST * const first = pb.createAnd(getInputStreamSet("Starts")[0], notBarrier);
         writeOutputStreamSet("Marks", std::vector<PabloAST *>{last, first});
+    }
+};
+
+// The boundaries of a text (each marked at the position after it) for a reversal of its
+// regions in place: each at the position before it, and the one before a region, which
+// its reversal reaches last, at the follow of that region.  (The position before a region is
+// the follow of another, or there is none.)
+class ReversibleBoundaries final : public pablo::PabloKernel {
+public:
+    ReversibleBoundaries(LLVMTypeSystemInterface & ts, StreamSet * Boundaries, StreamSet * Starts, StreamSet * Follows,
+                         StreamSet * Marks)
+    : PabloKernel(ts, "ReversibleBoundaries",
+                  {Binding{"Boundaries", Boundaries, FixedRate(1), LookAhead(1)},
+                   Binding{"Starts", Starts}, Binding{"Follows", Follows}},
+                  {Binding{"Marks", Marks}}) {}
+protected:
+    void generatePabloMethod() override {
+        PabloBuilder pb(getEntryScope());
+        PabloAST * const boundaries = getInputStreamSet("Boundaries")[0];
+        PabloAST * const follows = getInputStreamSet("Follows")[0];
+        PabloAST * const inRegion = pb.createNot(follows);
+        PabloAST * const before = pb.createAnd(pb.createLookahead(boundaries, 1), inRegion);
+        PabloAST * const atStart = pb.createAnd(getInputStreamSet("Starts")[0], boundaries);
+        PabloAST * const atFollow = pb.createAnd(pb.createMatchStar(atStart, inRegion), follows);
+        writeOutputStreamSet("Marks", std::vector<PabloAST *>{pb.createOr(before, atFollow)});
     }
 };
 
@@ -6237,10 +6766,19 @@ struct RE_PipelineBuilder::RegionTests {
     RE * beginning = nullptr;
 };
 
+RE_ModeOptions RE_PipelineBuilder::partOptions() const {
+    RE_ModeOptions opts;
+    opts.goal = RE_Goal::MatchEnds;
+    opts.forceUnicodeIndexing = true;
+    opts.ofClusters = mCtxt.mMultiplexed && isa<cc::ClusterAlphabet>(mCtxt.mMultiplexed->getSourceAlphabet());
+    return opts;
+}
+
 StreamSet * RE_PipelineBuilder::textEnds(const PreparedRE & prepared) {
     StreamSet * const ends = mPB.CreateStreamSet(1);
     RE_PipelineBuilder engine(mPB, RE_context{codeUnitEncoding(), mCtxt.mCodeUnitStream, mCtxt.mMatchStarts,
                                               mCtxt.mMatchFollows});
+    engine.mCharacters = mCharacters;
     engine.matchSearchPipeline(prepared, ends);
     return ends;
 }
@@ -6249,9 +6787,7 @@ StreamSet * RE_PipelineBuilder::reversalMask(Name * lookahead, StreamSet * barri
                                              const RegionTests * tested) {
     regions = false;
     if (ReversalFilter == ReversalFilterMode::None) return nullptr;
-    RE_ModeOptions opts;
-    opts.goal = RE_Goal::MatchEnds;
-    opts.forceUnicodeIndexing = true;
+    RE_ModeOptions opts = partOptions();
     opts.reversal = false;
     auto forward = [](RE * re) { return forwardFailures(re, &cc::Unicode, &cc::Unicode).empty(); };
     if (ReversalFilter == ReversalFilterMode::Regions) {
@@ -6349,14 +6885,13 @@ StreamSet * RE_PipelineBuilder::reversalMask(Name * lookahead, StreamSet * barri
 }
 
 std::vector<StreamSet *> RE_PipelineBuilder::forwardLookbehindEnds(const std::vector<std::pair<Name *, Assertion *>> & lookbehinds) {
-    RE_ModeOptions opts;
-    opts.goal = RE_Goal::MatchEnds;
-    opts.forceUnicodeIndexing = true;
+    RE_ModeOptions opts = partOptions();
     std::vector<StreamSet *> allEnds;
     for (const auto & lb : lookbehinds) {
         const PreparedRE prepared = prepareRE(lb.second->getAsserted(), opts);
         RE_PipelineBuilder forward(mPB, RE_context{codeUnitEncoding(), mCtxt.mCodeUnitStream, mCtxt.mMatchStarts,
                                                    mCtxt.mMatchFollows});
+        forward.mCharacters = mCharacters;
         StreamSet * lbEnds = mPB.CreateStreamSet(1);
         forward.matchSearchPipeline(prepared, lbEnds);
         if (const unsigned offset = prepared.grepOffset()) {
@@ -6374,9 +6909,7 @@ void RE_PipelineBuilder::reversedStarts(RE * re, StreamSet * starts, Name * look
         llvm::report_fatal_error("the starts of matches by reversal require full Unicode indexing");
     }
     StreamSet * barriers = reversalBarriers(re);
-    RE_ModeOptions opts;
-    opts.goal = RE_Goal::MatchEnds;
-    opts.forceUnicodeIndexing = true;
+    RE_ModeOptions opts = partOptions();
     // Lookbehinds matched forward (see ForwardLookbehindNamer): the ends of
     // their asserted REs, at their last characters, reversed, mark the
     // characters where their lookaheads in the reversed RE hold.
@@ -6442,15 +6975,17 @@ void RE_PipelineBuilder::reversedStarts(RE * re, StreamSet * starts, Name * look
     // before a mark, a break after it).  A boundary between positions q - 1
     // and q is marked at q; reversed, it is between the reversed positions of
     // q and q - 1, marked at that of q - 1: the stream is shifted back by one
-    // position, and reversed with the text.  (At the far edge of a region,
-    // its barrier, a line break, keeps its bit: a boundary, as the one before
-    // the region; see reversalBarriers.)
+    // position, and reversed with the text.  (At the far edge of a region, its barrier
+    // has the bit of the one before the region: see ReversibleBoundaries.)
     std::vector<std::string> boundaryNames;
     for (const auto & b : boundaryProperties(reversed.re)) {
-        StreamSet * const forward = mPB.CreateStreamSet(1);
-        UnicodePropertyLogic(mPB, b.second, mCtxt.mCodeUnitStream, mCtxt.mIndexStream, forward);
+        StreamSet * const forward = boundaryMarks(b.second);
         StreamSet * const back = mPB.CreateStreamSet(1);
-        mPB.CreateKernelCall<ShiftBack>(forward, back, 1);
+        if (mCtxt.mMatchStarts) {
+            mPB.CreateKernelCall<ReversibleBoundaries>(forward, mCtxt.mMatchStarts, mCtxt.mMatchFollows, back);
+        } else {
+            mPB.CreateKernelCall<ShiftBack>(forward, back, 1);
+        }
         forwardStreams.push_back(back);
         boundaryNames.push_back("\\b{" + b.first + "}");
     }
@@ -6844,9 +7379,7 @@ StreamSet * RE_PipelineBuilder::reversalStash(const PreparedRE & prepared, Rever
     }
     ReversedLookaheadGatherer g(mCtxt.mLengthAlphabet, mCtxt.mCodeUnitAlphabet);
     g.inspectRE(mRE);
-    RE_ModeOptions opts;
-    opts.goal = RE_Goal::MatchEnds;
-    opts.forceUnicodeIndexing = true;
+    RE_ModeOptions opts = partOptions();
     std::vector<StreamSet *> streams{mCtxt.mCodeUnitStream, mCtxt.mMatchStarts, mCtxt.mMatchFollows};
     std::vector<StreamSet *> boundaries;
     std::vector<RE_Decision> decisions;
@@ -6865,9 +7398,7 @@ StreamSet * RE_PipelineBuilder::reversalStash(const PreparedRE & prepared, Rever
         stages.mLookbehinds += body.lookbehinds.size();
         // The boundaries are those of the text (see reversedStarts).
         for (const auto & b : boundaryProperties(body.reversed.re)) {
-            StreamSet * const forward = mPB.CreateStreamSet(1);
-            UnicodePropertyLogic(mPB, b.second, mCtxt.mCodeUnitStream, mCtxt.mIndexStream, forward);
-            boundaries.push_back(forward);
+            boundaries.push_back(boundaryMarks(b.second));
             body.boundaries.push_back("\\b{" + b.first + "}");
         }
         stages.mBoundaries += body.boundaries.size();
@@ -6900,9 +7431,7 @@ StreamSet * RE_PipelineBuilder::reversalStash(const PreparedRE & prepared, Rever
 std::vector<StreamSet *> RE_PipelineBuilder::stashMasks(const std::map<std::string, RE *> & lookaheads, bool endsOnly,
                                                         ReversalStages & stages) {
     if (ReversalFilter == ReversalFilterMode::None) return {};
-    RE_ModeOptions opts;
-    opts.goal = RE_Goal::MatchEnds;
-    opts.forceUnicodeIndexing = true;
+    RE_ModeOptions opts = partOptions();
     // (As for reversedStarts: the lookbehinds must all be matched forward.)
     std::map<std::string, bool> before;
     for (const auto & lookahead : lookaheads) {
@@ -7113,6 +7642,11 @@ void RE_PipelineBuilder::compileStarts(const std::vector<MatchStartsAlternative>
         alternativeStarts(a, s);
         allStarts.push_back(s);
     }
+    if (allStarts.empty()) {
+        // (Nothing matches: see getSpan.)
+        mPB.CreateKernelFamilyCall<RE_Kernel>(mCtxt, makeAlt(), starts);
+        return;
+    }
     mPB.CreateKernelCall<StreamsMerge>(allStarts, starts);
 }
 
@@ -7131,6 +7665,11 @@ void RE_PipelineBuilder::fixedLengthStarts(RE * re, int length, const EndsPlan &
 }
 
 void RE_PipelineBuilder::characterStarts(const std::vector<std::pair<unsigned, StreamSet *>> & marks, StreamSet * out) {
+    if (marks.empty()) {
+        // (Nothing matches: see getSpan.)
+        mPB.CreateKernelFamilyCall<RE_Kernel>(mCtxt, makeAlt(), out);
+        return;
+    }
     // From the furthest: the marks moved back one character at a time, with
     // those of each number of characters joined as they are reached.
     unsigned furthest = 0;
@@ -7153,7 +7692,7 @@ void RE_PipelineBuilder::characterStarts(const std::vector<std::pair<unsigned, S
             }
         }
     }
-    mPB.CreateKernelCall<FirstCodeUnits>(moved, mCtxt.mIndexStream, out);
+    firstCodeUnits(moved, out);
 }
 
 void RE_PipelineBuilder::alternativeStarts(const MatchStartsAlternative & a, StreamSet * out) {
@@ -7165,6 +7704,7 @@ void RE_PipelineBuilder::alternativeStarts(const MatchStartsAlternative & a, Str
     if (indexed && ((a.strategy == StartsStrategy::FixedLength) || (a.strategy == StartsStrategy::LengthClasses))) {
         std::vector<std::pair<unsigned, StreamSet *>> marks;
         auto add = [&](RE * r, int length, const EndsPlan & ends) {
+            if (isEmptySet(r)) return;      // (nothing matches: [a&&b])
             prepareExternals(r);
             StreamSet * const e = mPB.CreateStreamSet(1);
             compileMatchEnds(ends, e);
@@ -7213,8 +7753,8 @@ void RE_PipelineBuilder::alternativeStarts(const MatchStartsAlternative & a, Str
         // would be past the prefix of that match, see uniquePrefixSpans.)
         const unsigned endOffset = grepOffset(a.ends.compiled, indexed);
         if (indexed && !isa<Start>(a.prefix)) matchEnd = nextCodeUnitEnds(matchEnd, endOffset);
-        // With ^ (marked at the first code unit of a line), the end of a
-        // match of one code unit, marked at its last, is at its own prefix,
+        // With ^ (with an index, marked at the last code unit of the first
+        // character of a line), the end of a match of one character is at its own prefix,
         // which the shift back (to the position before) would pass: such ends
         // are starts, and the others are shifted (as for the spans of a
         // unique prefix with an index, see uniquePrefixSpans).
@@ -7231,10 +7771,16 @@ void RE_PipelineBuilder::alternativeStarts(const MatchStartsAlternative & a, Str
         } else {
             endsBack = uniquePrefixEndsBack(pfxStrm, matchEnd);
         }
-        const bool last = (shift <= 0) && a.lookbehinds.empty() && !a.prefixByCharacters;
+        // (^ is marked at the last code unit of the first character of a line.)
+        const bool startOfText = indexed && isa<Start>(a.prefix);
+        const bool last = (shift <= 0) && a.lookbehinds.empty() && !a.prefixByCharacters && !startOfText;
         StreamSet * const atPrefix = last ? out : mPB.CreateStreamSet(1);
         AndCombine(mPB, pfxStrm, endsBack, atPrefix);
         StreamSet * starts = atPrefix;
+        if (startOfText) {
+            firstCodeUnits(atPrefix, out);
+            return;
+        }
         if (a.prefixByCharacters) {
             // (The lookbehinds are not, see startsStrategy.)
             characterStarts({{static_cast<unsigned>(a.prefixCharacters - 1), atPrefix}}, out);
@@ -7309,8 +7855,7 @@ StreamSet * RE_PipelineBuilder::leadingStarStarts(const MatchStartsAlternative &
         for (int i = 0; i < a.starLB; ++i) {
             StreamSet * const lasts = mPB.CreateStreamSet(1);
             mPB.CreateKernelCall<CodeUnitChainCharacter>(B, index, firsts, lasts);
-            StreamSet * const stepped = mPB.CreateStreamSet(1);
-            mPB.CreateKernelCall<FirstCodeUnits>(lasts, index, stepped);
+            StreamSet * const stepped = firstCodeUnits(lasts);
             firsts = (i + 1 == a.starLB) ? out : mPB.CreateStreamSet(1);
             mPB.CreateKernelCall<AtCharacterStarts>(stepped, index, firsts, follows);
         }
@@ -7723,7 +8268,7 @@ static bool leadingStarSpans(RE * re, const cc::Alphabet * lengthAlphabet, const
 
 static SpanPlan planSpan(RE * re, const cc::Alphabet * lengthAlphabet, const cc::Alphabet * codeUnitAlphabet,
                          bool reversal) {
-    const bool indexed = (lengthAlphabet == &cc::Unicode) && (codeUnitAlphabet == &cc::UTF8);
+    const bool indexed = cc::isIndexed(lengthAlphabet, codeUnitAlphabet);
     const cc::Alphabet * const indexingAlphabet = indexingAlphabetOf(lengthAlphabet, codeUnitAlphabet);
     SpanPlan plan;
     plan.re = re;
@@ -7856,7 +8401,7 @@ static SpanPlan planSpan(RE * re, const cc::Alphabet * lengthAlphabet, const cc:
 
 static SpanPlan planMatchSpans(RE * re, RE * unnamed, const cc::Alphabet * lengthAlphabet,
                                const cc::Alphabet * codeUnitAlphabet, bool reversal) {
-    const bool indexed = (lengthAlphabet == &cc::Unicode) && (codeUnitAlphabet == &cc::UTF8);
+    const bool indexed = cc::isIndexed(lengthAlphabet, codeUnitAlphabet);
     const cc::Alphabet * const indexingAlphabet = indexingAlphabetOf(lengthAlphabet, codeUnitAlphabet);
     SpanPlan plan;
     plan.re = re;
@@ -8069,9 +8614,9 @@ std::vector<PreconditionFailure> forwardFailures(RE * re, const cc::Alphabet * l
 // indexing and no reversal (see unicodeIndexedStarts).
 static bool unicodeStartsFailures(RE * re);
 
-bool unicodeIndexedLookahead(Assertion * a) {
-    if ((a->getKind() != Assertion::Kind::LookAhead) || !needsCharacterPositions(a)) return false;
-    if (codeUnitChainLookahead(a)) return false;    // (matched on the code units)
+bool unicodeIndexedLookahead(Assertion * a, const cc::Alphabet * units) {
+    if ((a->getKind() != Assertion::Kind::LookAhead) || !needsCharacterPositions(a, units)) return false;
+    if (codeUnitChainLookahead(a, units)) return false;    // (matched on the code units)
     if (getLengthRange(a->getAsserted(), &cc::Unicode).second <= 1) return false;
     if (hasReference(a->getAsserted())) return false;
     // (As unicodeIndexedStarts compiles it: the starts of the matches of the
@@ -8080,16 +8625,18 @@ bool unicodeIndexedLookahead(Assertion * a) {
 }
 
 struct UnicodeLookaheadNamer final : public NameIntroduction {
-    UnicodeLookaheadNamer() : NameIntroduction("UnicodeLookaheadNamer") {}
+    UnicodeLookaheadNamer(const cc::Alphabet * units) : NameIntroduction("UnicodeLookaheadNamer"), mUnits(units) {}
     RE * transformAssertion(Assertion * a) override {
-        if (codeUnitChainLookahead(a)) {
+        if (codeUnitChainLookahead(a, mUnits)) {
             return createName(CodeUnitChainPrefix + kernel::Kernel::getStringHash(Printer_RE::PrintRE(a)), a);
         }
-        if (unicodeIndexedLookahead(a)) {
+        if (unicodeIndexedLookahead(a, mUnits)) {
             return createName(UnicodeLookaheadPrefix + kernel::Kernel::getStringHash(Printer_RE::PrintRE(a)), a);
         }
         return RE_Transformer::transformAssertion(a);
     }
+private:
+    const cc::Alphabet * const mUnits;
 };
 
 // The lookbehinds of an RE whose starts are found by reversal (see
@@ -8201,11 +8748,11 @@ RE * ModeTransformation::transform(RE * re, RE_Goal goal) {
     // computed without them.
     mSource = re;
     if (goal == RE_Goal::SearchReplace) re = removeUnneededCaptures(re);
-    // In the UTF-8 indexed mode, lookaheads that need one position per
+    // In an indexed mode, lookaheads that need one position per
     // character are named first: chains matched on the code units, and the
     // others matched by pipelines of their own.
-    if ((mLengthAlphabet == &cc::Unicode) && (mCodeUnitAlphabet == &cc::UTF8)) {
-        UnicodeLookaheadNamer ULA;
+    if (cc::isIndexed(mLengthAlphabet, mCodeUnitAlphabet)) {
+        UnicodeLookaheadNamer ULA(mCodeUnitAlphabet);
         re = ULA.transformRE(re);
     }
     // Lookaheads without a forward strategy, matched by reversal, are named
@@ -8384,10 +8931,12 @@ static std::vector<PreconditionFailure> modeFailures(const PreparedRE & prepared
     // (The codes of a multiplexed alphabet are characters of its source.)
     if (const auto * mpx = dyn_cast_or_null<cc::MultiplexedAlphabet>(sourceEncoding)) {
         sourceEncoding = mpx->getSourceAlphabet();
+        if (cc::isCharacterAlphabet(sourceEncoding)) sourceEncoding = &cc::Unicode;
     }
     // The alphabets of the RE as compiled (see RE_PipelineBuilder::ensurePrepared).
     const cc::Alphabet * lengthAlphabet = &cc::Unicode;
     const cc::Alphabet * codeUnitAlphabet = &cc::Unicode;
+    if (prepared.mode.indexAlphabet == &cc::ClusterUnits) codeUnitAlphabet = &cc::ClusterUnits;
     if ((sourceEncoding != &cc::Unicode) && (prepared.mode.indexAlphabet == &cc::UTF8)) {
         lengthAlphabet = prepared.mode.lengthAlphabet;
         codeUnitAlphabet = &cc::UTF8;
@@ -8768,10 +9317,13 @@ std::vector<std::string> otherModes(const PreparedRE & prepared) {
 RE_Plan planRE(const PreparedRE & prepared, const cc::Alphabet * sourceEncoding) {
     if (const auto * mpx = dyn_cast_or_null<cc::MultiplexedAlphabet>(sourceEncoding)) {
         sourceEncoding = mpx->getSourceAlphabet();
+        if (cc::isCharacterAlphabet(sourceEncoding)) sourceEncoding = &cc::Unicode;
     }
     RE_Plan plan;
     plan.lengthAlphabet = &cc::Unicode;
     plan.codeUnitAlphabet = &cc::Unicode;
+    plan.clusters = prepared.clusters != nullptr;
+    if (prepared.mode.indexAlphabet == &cc::ClusterUnits) plan.codeUnitAlphabet = &cc::ClusterUnits;
     if ((sourceEncoding != &cc::Unicode) && (prepared.mode.indexAlphabet == &cc::UTF8)) {
         plan.lengthAlphabet = prepared.mode.lengthAlphabet;
         plan.codeUnitAlphabet = &cc::UTF8;
@@ -8790,16 +9342,19 @@ RE_Plan planRE(const PreparedRE & prepared, const cc::Alphabet * sourceEncoding)
     plan.compiled = M.transform(prepared.re, prepared.options.goal);
     plan.failures = M.failures(plan.compiled, prepared.options.goal);
     plan.startsByReversal = M.mStartsByReversal;
-    plan.decisions = {modeDecision(plan.lengthAlphabet, plan.codeUnitAlphabet, prepared.options.goal)};
+    plan.decisions = {modeDecision(plan.lengthAlphabet, plan.codeUnitAlphabet, prepared.options.goal,
+                                   prepared.clusters, prepared.notClusters, prepared.notClusterUnits)};
     plan.decisions.insert(plan.decisions.end(), M.mDecisions.begin(), M.mDecisions.end());
     // (The marks of an RE kernel, see RE_Kernel::makeOutputBindings: with an
-    // index stream in the UTF-8 indexed mode.)
-    const bool indexed = (plan.lengthAlphabet == &cc::Unicode) && (plan.codeUnitAlphabet == &cc::UTF8);
+    // index stream in an indexed mode.)
+    const bool indexed = cc::isIndexed(plan.lengthAlphabet, plan.codeUnitAlphabet);
     plan.matchOffset = re::grepOffset(plan.compiled, indexed);
     return plan;
 }
 
 std::string RE_Plan::modeName() const {
+    if (codeUnitAlphabet == &cc::ClusterUnits) return "Unicode, with an index of the grapheme clusters";
+    if (clusters) return "grapheme cluster indexed";
     if (codeUnitAlphabet == &cc::Unicode) return "Unicode indexed";
     return (lengthAlphabet == &cc::UTF8) ? "byte" : "UTF-8 indexed";
 }
@@ -10194,10 +10749,12 @@ static SearchReplacePlan planSearchReplace(const PreparedSearchReplace & sr) {
     // lengths are in code units: the references are assembled by sorting.)
     // (Where the client forces no mode, prepareSearchReplace then chooses
     // full Unicode indexing, see utf8References.)
-    if (plan.rotated && !plan.rotations.rotations.empty() && (sr.search.mode.indexAlphabet == &cc::UTF8)) {
+    // (Likewise on the characters of grapheme clusters.)
+    const bool clusterUnits = (sr.search.mode.indexAlphabet == &cc::ClusterUnits);
+    if (plan.rotated && !plan.rotations.rotations.empty() && ((sr.search.mode.indexAlphabet == &cc::UTF8) || clusterUnits)) {
         plan.rotated = false;
         plan.rotationsOnUTF8 = true;
-        plan.rotationReason = "captures moved back, on UTF-8 code units";
+        plan.rotationReason = clusterUnits ? "captures moved back, of grapheme clusters" : "captures moved back, on UTF-8 code units";
     }
     if (!plan.rotated) {
         if (plan.references.size() <= MaxSortedReferences) {
@@ -10544,9 +11101,26 @@ StreamSet * RE_PipelineBuilder::captureBoundaries(const re::CaptureWalk & walk, 
         SpreadByMask(mPB, firsts, charMarks, marks);
         return marks;
     }
+    if (clusterUnits()) {
+        // Likewise over the clusters, at their first characters.
+        StreamSet * const firsts = mCharacters->clusterStarts;
+        SelectedMatches c;
+        c.selected = mPB.CreateStreamSet(1);
+        c.ends = mPB.CreateStreamSet(1);
+        c.covered = mPB.CreateStreamSet(1);
+        FilterByMask(mPB, firsts, {m.selected, m.covered}, {c.selected, c.covered});
+        FilterByMask(mPB, mCtxt.mIndexStream, m.ends, c.ends);
+        StreamSet * const marks = mPB.CreateStreamSet(2 * walk.captures.size());
+        SpreadByMask(mPB, firsts, captureBoundaries(walk, textAtClusters().source, c), marks);
+        return marks;
+    }
     if (mCtxt.mCodeUnitAlphabet != &cc::Unicode) {
         llvm::report_fatal_error("the boundaries of captures require full Unicode indexing (see prepareSearchReplace)");
     }
+    return captureBoundaries(walk, mCtxt.mCodeUnitStream, m);
+}
+
+StreamSet * RE_PipelineBuilder::captureBoundaries(const re::CaptureWalk & walk, StreamSet * text, const SelectedMatches & m) {
     // The classes of the runs of the walk, as compiled over the code units.
     re::CaptureWalk codeUnitWalk = walk;
     for (re::CaptureWalk::Step & step : codeUnitWalk.steps) if (step.run) step.run = codeUnitCC(step.run);
@@ -10558,13 +11132,12 @@ StreamSet * RE_PipelineBuilder::captureBoundaries(const re::CaptureWalk & walk, 
         StreamSet * classes = m.ends;      // (unused without runs)
         if (runs) {
             classes = mPB.CreateStreamSet(runs);
-            mPB.CreateKernelCall<BackwardWalkClasses>(codeUnitWalk, mCtxt.mCodeUnitStream, classes);
+            mPB.CreateKernelCall<BackwardWalkClasses>(codeUnitWalk, text, classes);
         }
         backward = backwardWalk(walk, m.ends, m.covered, classes);
     }
     StreamSet * const marks = mPB.CreateStreamSet(2 * walk.captures.size());
-    mPB.CreateKernelCall<CaptureBoundaries>(codeUnitWalk, mCtxt.mCodeUnitStream, m.selected, m.ends, m.covered, backward,
-                                            marks);
+    mPB.CreateKernelCall<CaptureBoundaries>(codeUnitWalk, text, m.selected, m.ends, m.covered, backward, marks);
     return marks;
 }
 
@@ -10652,7 +11225,7 @@ RE_PipelineBuilder::ReplacedText RE_PipelineBuilder::replaceMatchesInCodeUnits(c
     mNeedsCodepoints = true;
     SelectedMatches m = selectMatches(sr, n > 0, searchReplaceDecisions(srPlan, sr.search.re, true));
     const bool utf8Units = (mCtxt.mCodeUnitAlphabet == &cc::UTF8);
-    if (!mTextExtended && (utf8Units || (mCtxt.mCodeUnitAlphabet == &cc::Unicode)) && (mCtxt.mMultiplexed == nullptr)) {
+    if (!mTextExtended && (clusterUnits() || ((utf8Units || (mCtxt.mCodeUnitAlphabet == &cc::Unicode)) && (mCtxt.mMultiplexed == nullptr)))) {
         // The positions kept are those of the code units: the streams of the
         // matches may have a position after the text (where a lookahead was
         // tested, a(?=b)), which is not a code unit to keep.
@@ -10662,6 +11235,8 @@ RE_PipelineBuilder::ReplacedText RE_PipelineBuilder::replaceMatchesInCodeUnits(c
             StreamSet * const end = mPB.CreateStreamSet(1, 1);
             mPB.CreateKernelCall<EndOfTextMark>(mCtxt.mCodeUnitStream, end);
             Invert(mPB, end, units);
+        } else if (clusterUnits()) {
+            mPB.CreateKernelFamilyCall<CharClassesKernel>(std::vector<re::CC *>{makeCC(0, UCD::UNICODE_MAX, &cc::Unicode)}, charactersOfClusters(), units);
         } else {
             compileClasses(std::vector<re::CC *>{makeCC(0, UCD::UNICODE_MAX, &cc::Unicode)}, units, mCtxt.mCodeUnitStream);
         }
@@ -10675,7 +11250,8 @@ RE_PipelineBuilder::ReplacedText RE_PipelineBuilder::replaceMatchesInCodeUnits(c
     // (None for the whole match alone.)
     StreamSet * marks = !walk.captures.empty() ? captureBoundaries(walk, m) : nullptr;
     const bool utf8 = (mCtxt.mCodeUnitAlphabet == &cc::UTF8);
-    StreamSet * text = utf8 ? codeUnitBasis() : mCtxt.mCodeUnitStream;
+    // (Of grapheme clusters, the code units are codes: the text is that of the characters.)
+    StreamSet * text = utf8 ? codeUnitBasis() : clusterUnits() ? charactersOfClusters() : mCtxt.mCodeUnitStream;
     // The result wanted (see replaceMatches): the basis bits of the code
     // units, written by every strategy; UTF-8 (its bytes, or its basis bits
     // from codepoints), by the rearrangement only.
@@ -10700,7 +11276,7 @@ RE_PipelineBuilder::ReplacedText RE_PipelineBuilder::replaceMatchesInCodeUnits(c
     if (positions && (mSourceContext.encoding == &cc::UTF8) && mUsesUnicodeIndexing) {
         positions->remove(mU8Index);
     }
-    if (srPlan.rearranged && (mCtxt.mMultiplexed == nullptr)) {
+    if (srPlan.rearranged && ((mCtxt.mMultiplexed == nullptr) || clusterUnits())) {
         return rearrangeReferences(pieces, srPlan.regionOrder, m, marks, text, follows, replaced, result, utf8Out,
                                    positions);
     }
@@ -10840,7 +11416,7 @@ RE_PipelineBuilder::ReplacedText RE_PipelineBuilder::replaceMatchesInCodeUnits(c
         matchedFollows = mPB.CreateStreamSet(1);
         mPB.CreateKernelCall<MatchedLinesKernel>(m.selected, mCtxt.mMatchFollows, matchedFollows);
     }
-    if (mCtxt.mMultiplexed) {
+    if (mCtxt.mMultiplexed && !clusterUnits()) {
         llvm::report_fatal_error("RE_PipelineBuilder: the text of a replacement needs the codepoints, not a multiplexed basis");
     }
     StreamSet * resultFollows = follows ? mCtxt.mMatchFollows : nullptr;
@@ -11371,9 +11947,7 @@ bool RE_PipelineBuilder::matchRegionsPipeline(const PreparedRE & prepared, Strea
         RegionMatchPlan plan;
         if (planRegionMatches(M.mNamed, plan)) {
             mNamedRE = M.mNamed;
-            RE_ModeOptions opts;
-            opts.goal = RE_Goal::MatchEnds;
-            opts.forceUnicodeIndexing = true;
+            RE_ModeOptions opts = partOptions();
             opts.reversal = false;
             auto anyOf = [](const std::vector<RE *> & v) {return (v.size() == 1) ? v.front() : makeAlt(v.begin(), v.end());};
             std::vector<RE_Decision> decisions;
@@ -11510,13 +12084,71 @@ void RE_PipelineBuilder::compileReference(Name * n) {
     }
 }
 
+// The ends of the grapheme clusters, from their boundaries (each marked at the position
+// after it, which may be the position after the text), and the region follows.
+class GraphemeClusterEnds final : public pablo::PabloKernel {
+public:
+    GraphemeClusterEnds(LLVMTypeSystemInterface & ts, StreamSet * Extent, StreamSet * Boundaries, bool regions, StreamSet * Index)
+    : PabloKernel(ts, "GraphemeClusterEnds_" + std::string(regions ? "follows" : std::to_string(Extent->getNumElements())),
+                  {Binding{"Extent", Extent, FixedRate(1), Principal()},
+                   Binding{"Boundaries", Boundaries, FixedRate(1), LookAhead(1)}},
+                  {Binding{"Index", Index}}), mRegions(regions) {}
+protected:
+    void generatePabloMethod() override {
+        PabloBuilder pb(getEntryScope());
+        PabloAST * index = pb.createLookahead(getInputStreamSet("Boundaries")[0], 1);
+        if (mRegions) index = pb.createOr(index, getInputStreamSet("Extent")[0]);
+        writeOutputStreamSet("Index", std::vector<PabloAST *>{pb.createInFile(index)});
+    }
+private:
+    const bool mRegions;
+};
+
+// Properties as their CCs, which a multiplexed source requires.
+struct PropertiesAsCCs final : public RE_Transformer {
+    PropertiesAsCCs() : RE_Transformer("PropertiesAsCCs") {}
+    RE * transformPropertyExpression(PropertyExpression * pe) override {
+        return pe->getResolvedRE();
+    }
+};
+
+static const PreparedRE & graphemeClusterRule() {
+    static const PreparedRE rule = prepareRE(PropertiesAsCCs().transformRE(re::generateGraphemeClusterBoundaryRule()));
+    return rule;
+}
+
+std::vector<re::CC *> graphemeClusterCCs() {
+    return re::collectCCs(graphemeClusterRule().re, cc::Unicode, re::NameProcessingMode::ProcessDefinition);
+}
+
+void GraphemeClusterIndex(PipelineBuilder & P, const RE_context & text, StreamSet * Index) {
+    RE_context codes = text;
+    codes.externals.clear();
+    codes.textMask = nullptr;
+    if (text.encoding == &cc::Unicode) {
+        auto * const mpx = cc::makeMultiplexedAlphabet("gcb_mpx", graphemeClusterCCs());
+        codes.encoding = mpx;
+        codes.source = P.CreateStreamSet(mpx->getMultiplexedCCs().size());
+        P.CreateKernelFamilyCall<CharClassesKernel>(mpx->getMultiplexedCCs(), text.source, codes.source);
+    } else if (!isa<cc::MultiplexedAlphabet>(text.encoding)) {
+        llvm::report_fatal_error("GraphemeClusterIndex: a source of Unicode, or of the codes of a multiplexed alphabet of it, is required");
+    }
+    StreamSet * const boundaries = P.CreateStreamSet(1);
+    RE_PipelineBuilder engine(P, codes);
+    engine.hidePlan();
+    engine.matchSearchPipeline(graphemeClusterRule(), boundaries);
+    const bool regions = text.matchFollows != nullptr;
+    P.CreateKernelCall<GraphemeClusterEnds>(regions ? text.matchFollows : text.source, boundaries, regions, Index);
+}
+
 void UnicodePropertyLogic(PipelineBuilder & P, PropertyExpression * pe,
                           StreamSet * BasisBits, StreamSet * PropertyStream) {
     UnicodePropertyLogic(P, pe, BasisBits, nullptr, PropertyStream);
 }
 
 void UnicodePropertyLogic(PipelineBuilder & P, re::PropertyExpression * pe,
-                          StreamSet * BasisBits, StreamSet * IndexStream, StreamSet * PropertyStream) {
+                          StreamSet * BasisBits, StreamSet * IndexStream, StreamSet * PropertyStream,
+                          StreamSet * MatchStarts, StreamSet * MatchFollows) {
     //pe = cast<PropertyExpression>(UCD::linkAndResolve(pe, grep::lineNumGrep));
     std::string propName = pe->getFullName();
     if (pe->getKind() == re::PropertyExpression::Kind::Codepoint) {
@@ -11553,6 +12185,15 @@ void UnicodePropertyLogic(PipelineBuilder & P, re::PropertyExpression * pe,
                 StreamSet * b_Classes_Uindexed = P.CreateStreamSet(b_basis.size());
                 FilterByMask(P, IndexStream, b_Classes, b_Classes_Uindexed);
                 ctxt.setCodeUnitContext(b_mpx, b_Classes_Uindexed);
+                if (MatchStarts) {
+                    StreamSet * const atFinal = P.CreateStreamSet(1, 1);
+                    P.CreateKernelCall<StartsAtFinalUnits>(MatchStarts, IndexStream, atFinal);
+                    StreamSet * const starts = P.CreateStreamSet(1, 1);
+                    FilterByMask(P, IndexStream, atFinal, starts);
+                    StreamSet * const follows = P.CreateStreamSet(1, 1);
+                    FilterByMask(P, IndexStream, MatchFollows, follows);
+                    ctxt.setMatchRegions(starts, follows);
+                }
                 StreamSet * U_property = P.CreateStreamSet(1);
                 RE_PipelineBuilder RE_PB(P, ctxt);
                 RE_PB.matchSearchPipeline(bRE, U_property);
@@ -11567,6 +12208,7 @@ void UnicodePropertyLogic(PipelineBuilder & P, re::PropertyExpression * pe,
                 if (IndexStream) {
                     ctxt.setIndexingContext(&cc::Unicode, IndexStream);
                 }
+                if (MatchStarts) ctxt.setMatchRegions(MatchStarts, MatchFollows);
                 RE_PipelineBuilder RE_PB(P, ctxt);
                 RE_PB.matchSearchPipeline(bRE, PropertyStream);
             }

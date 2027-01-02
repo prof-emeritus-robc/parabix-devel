@@ -1,3 +1,4 @@
+#include <re/alphabet/cluster_alphabet.h>
 #include <re/analysis/re_analysis.h>
 
 #include <limits.h>
@@ -73,12 +74,16 @@ std::pair<int, int> getLengthRange(const RE * re, const cc::Alphabet * indexAlph
         // nor can it be longer than the smallest of the max lengths.
         return std::make_pair(std::max(r1.first, r2.first), std::min(r1.second, r2.second));
     } else if (const CC * cc = dyn_cast<CC>(re)) {
+        // (A cluster has any number of codepoints.)
+        if (indexAlphabet == &cc::ClusterUnits) return std::make_pair(1, INT_MAX);
         auto alphabet = cc->getAlphabet();
         if (const cc::MultiplexedAlphabet * a = dyn_cast<cc::MultiplexedAlphabet>(alphabet)) {
             alphabet = a->getSourceAlphabet();
         }
         if (isa<cc::CodeUnitAlphabet>(alphabet)) return std::make_pair(1, 1);
         if (indexAlphabet == alphabet) return std::make_pair(1, 1);
+        // (A cluster is a character: see cc::isCharacterAlphabet.)
+        if ((indexAlphabet == &cc::Unicode) && cc::isCharacterAlphabet(alphabet)) return std::make_pair(1, 1);
         if ((indexAlphabet == &cc::UTF8) && (alphabet == &cc::Unicode)) {
             UTF_Encoder UTF8_Encoder(8);
             return std::make_pair(UTF8_Encoder.encoded_length(lo_codepoint(cc->front())),
@@ -99,7 +104,9 @@ std::pair<int, int> getLengthRange(const RE * re, const cc::Alphabet * indexAlph
         }
         return std::make_pair(n, (n == 0) ? 0 : INT_MAX);
     } else if (const Any * a = dyn_cast<Any>(re)) {
+        if (indexAlphabet == &cc::ClusterUnits) return std::make_pair(1, INT_MAX);
         if (indexAlphabet == a->getAlphabet()) return std::make_pair(1, 1);
+        if ((indexAlphabet == &cc::Unicode) && cc::isCharacterAlphabet(a->getAlphabet())) return std::make_pair(1, 1);
         if (indexAlphabet == &cc::UTF8) {
             return std::make_pair(1, 4);
         }
@@ -1391,7 +1398,7 @@ namespace {
 // false if r is not one.
 bool classChars(const RE * r, UCD::UnicodeSet & chars) {
     if (const CC * const cc = dyn_cast<CC>(r)) {
-        if (cc->getAlphabet() != &cc::Unicode) return false;
+        if (!cc::isCharacterAlphabet(cc->getAlphabet())) return false;
         chars = chars + *cc;
         return true;
     } else if (isa<Any>(r)) {
@@ -1401,7 +1408,7 @@ bool classChars(const RE * r, UCD::UnicodeSet & chars) {
                (isa<PropertyExpression>(r) && (cast<PropertyExpression>(r)->getKind() == PropertyExpression::Kind::Codepoint))) {
         // (Properties as resolved, and names of classes.)
         CC * const cc = resolveCharClass(const_cast<RE *>(r));
-        if ((cc == nullptr) || (cc->getAlphabet() != &cc::Unicode)) return false;
+        if ((cc == nullptr) || !cc::isCharacterAlphabet(cc->getAlphabet())) return false;
         chars = chars + *cc;
         return true;
     }

@@ -9,6 +9,7 @@ NAME
 SRC
     boundaries.cpp
     casing.cpp
+    cluster_lowering.cpp
     decomposition.cpp
     equivalence.cpp
     re_name_resolve.cpp

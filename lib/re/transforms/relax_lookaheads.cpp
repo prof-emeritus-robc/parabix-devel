@@ -3,6 +3,7 @@
  *  SPDX-License-Identifier: OSL-3.0
  */
 
+#include <re/alphabet/cluster_alphabet.h>
 #include <re/transforms/relax_lookaheads.h>
 
 #include <re/adt/adt.h>
@@ -62,11 +63,13 @@ struct AssertionRemover final : public RE_Transformer {
 };
 
 // The characters that can begin a match of an RE without assertions; nullable:
-// whether it can match the empty string.  False if they are not known.
-bool firstCharacters(RE * re, UCD::UnicodeSet & chars, bool & nullable) {
+// whether it can match the empty string.  False if they are not known, or not of one
+// alphabet (null until there is a CC).
+bool firstCharacters(RE * re, UCD::UnicodeSet & chars, const cc::Alphabet * & alphabet, bool & nullable) {
     nullable = false;
     if (CC * const cc = dyn_cast<CC>(re)) {
-        if (cc->getAlphabet() != &cc::Unicode) return false;
+        if (!cc::isCharacterAlphabet(cc->getAlphabet()) || (alphabet && (alphabet != cc->getAlphabet()))) return false;
+        alphabet = cc->getAlphabet();
         chars = chars + *cc;
         return true;
     } else if (isa<Any>(re)) {
@@ -78,14 +81,14 @@ bool firstCharacters(RE * re, UCD::UnicodeSet & chars, bool & nullable) {
     } else if (Seq * const seq = dyn_cast<Seq>(re)) {
         nullable = true;
         for (RE * e : *seq) {
-            if (!firstCharacters(e, chars, nullable)) return false;
+            if (!firstCharacters(e, chars, alphabet, nullable)) return false;
             if (!nullable) return true;
         }
         return true;
     } else if (Alt * const alt = dyn_cast<Alt>(re)) {
         bool any = false;
         for (RE * e : *alt) {
-            if (!firstCharacters(e, chars, nullable)) return false;
+            if (!firstCharacters(e, chars, alphabet, nullable)) return false;
             any |= nullable;
         }
         nullable = any;
@@ -95,19 +98,19 @@ bool firstCharacters(RE * re, UCD::UnicodeSet & chars, bool & nullable) {
             nullable = true;
             return true;
         }
-        if (!firstCharacters(rep->getRE(), chars, nullable)) return false;
+        if (!firstCharacters(rep->getRE(), chars, alphabet, nullable)) return false;
         nullable |= (rep->getLB() == 0);
         return true;
     } else if (Diff * const d = dyn_cast<Diff>(re)) {
-        return firstCharacters(d->getLH(), chars, nullable);
+        return firstCharacters(d->getLH(), chars, alphabet, nullable);
     } else if (Intersect * const x = dyn_cast<Intersect>(re)) {
-        return firstCharacters(x->getLH(), chars, nullable);
+        return firstCharacters(x->getLH(), chars, alphabet, nullable);
     } else if (Group * const g = dyn_cast<Group>(re)) {
-        return firstCharacters(g->getRE(), chars, nullable);
+        return firstCharacters(g->getRE(), chars, alphabet, nullable);
     } else if (Name * const n = dyn_cast<Name>(re)) {
         if (n->getDefinition() == nullptr) return false;
         RE * const defn = AssertionRemover().transformRE(n->getDefinition());
-        return firstCharacters(defn, chars, nullable);
+        return firstCharacters(defn, chars, alphabet, nullable);
     }
     return false;
 }
@@ -140,10 +143,11 @@ bool addPrefixes(RE * re, std::vector<FixedPrefix> & prefixes) {
         return true;
     }
     UCD::UnicodeSet chars;
+    const cc::Alphabet * alphabet = nullptr;
     bool nullable = false;
-    if (!firstCharacters(re, chars, nullable) || nullable || chars.full()) return false;
+    if (!firstCharacters(re, chars, alphabet, nullable) || nullable || chars.full()) return false;
     // (No characters: this alternative has no match.)
-    if (!chars.empty()) prefixes.push_back(FixedPrefix{makeCC(std::move(chars), &cc::Unicode), 1});
+    if (!chars.empty()) prefixes.push_back(FixedPrefix{makeCC(std::move(chars), alphabet ? alphabet : &cc::Unicode), 1});
     return true;
 }
 

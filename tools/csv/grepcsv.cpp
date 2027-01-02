@@ -19,6 +19,7 @@
 #include <llvm/Support/ManagedStatic.h>
 #include <ucd/core/unicode_set.h>
 #include <re/adt/adt.h>
+#include <re/analysis/re_inspector.h>
 #include <re/adt/re_re.h>
 #include <re/parse/parser.h>
 #include <re/unicode/regex_passes.h>
@@ -60,13 +61,45 @@ static cl::opt<bool> FieldMatch("field-match", cl::desc("Require that the entire
 static cl::alias FieldMatchA("x", cl::desc("Alias for --field-match"), cl::aliasopt(FieldMatch), cl::cat(csv::CSV_Options), cl::NotHidden);
 static cl::opt<bool> KeepHeader("keep-header", cl::desc("Write the header line first (the names of --headers if given)"), cl::init(false), cl::cat(csv::CSV_Options));
 
-re::RE * csvRE(re::RE * re) {
-    re::RE * xfrmedRE = resolveModesAndExternalSymbols(re, matchingLineNumbers);
-    xfrmedRE = csv::DoubleQuoteEscape(csv::QuoteChar).transformRE(xfrmedRE);
+//  Whether an RE has a boundary property, such as \b{g} (so any in grapheme mode), \X or \b{w}.
+struct BoundaryFinder final : public re::RE_Inspector {
+    BoundaryFinder() : re::RE_Inspector(re::NameProcessingMode::ProcessDefinition) {}
+    void inspectPropertyExpression(re::PropertyExpression * pe) override {
+        mFound |= pe->getKind() == re::PropertyExpression::Kind::Boundary;
+    }
+    bool mFound = false;
+};
+
+//  Whether the RE over characters is matched in the text without the first quote of each doubled quote.
+static bool boundariesInRE = false;
+
+//  The RE for the text of the fields, once its modes are resolved.  It matches each doubled quote as
+//  one, unless it is matched in a text that has one quote for each (see parseCSV): over grapheme
+//  clusters, as a quote can be in a cluster with other characters, and with boundaries, which
+//  are those of the field without the doubling.
+re::RE * csvRE(re::RE * re, const cc::Alphabet * characters) {
+    re::RE * xfrmedRE = re;
+    if (characters == &cc::Unicode) {
+        BoundaryFinder boundaries;
+        boundaries.inspectRE(re);
+        boundariesInRE = boundaries.mFound;
+        if (!boundariesInRE) xfrmedRE = csv::DoubleQuoteEscape(csv::QuoteChar).transformRE(re);
+    }
     if (FieldMatch) {
         xfrmedRE = re::makeSeq({re::makeStart(), xfrmedRE, re::makeEnd()});
     }
     return xfrmedRE;
+}
+
+static bool unescapedText(const PreparedRE & searchRE) {
+    return (searchRE.clusters != nullptr) || boundariesInRE;
+}
+
+//  Whether the CSV parser needs the codepoints of the input: a multi-byte delimiter or
+//  quote character, or -u21.
+static bool codepointSource() {
+    UTF_Encoder u8_encoder(8);
+    return U21 || (u8_encoder.encoded_length(csv::QuoteChar) > 1) || (u8_encoder.encoded_length(csv::FieldDelimiter) > 1);
 }
 
 //  The regions searched: the data of the selected fields, without the quotes
@@ -108,6 +141,23 @@ void RegexRegions::generatePabloMethod() {
     writeOutputStreamSet("regionStarts", std::vector<PabloAST *>{regionStarts});
     writeOutputStreamSet("regionFollows", std::vector<PabloAST *>{regionFollows});
 }
+
+//  The matches within the regions: an empty match of a boundary or the like can be found
+//  between them.  (A match ends within its region, or is marked at its follow.)
+class MatchesInRegions : public PabloKernel {
+public:
+    MatchesInRegions(LLVMTypeSystemInterface & ts, StreamSet * matches, StreamSet * starts, StreamSet * follows, StreamSet * within)
+    : PabloKernel(ts, "MatchesInRegions", {Binding{"matches", matches, FixedRate(), Principal()}, Binding{"starts", starts},
+                                           Binding{"follows", follows}},
+                      {Binding{"within", within}}) {}
+protected:
+    void generatePabloMethod() override {
+        pablo::PabloBuilder pb(getEntryScope());
+        PabloAST * span = pb.createIntrinsicCall(pablo::Intrinsic::InclusiveSpan,
+                                                 {getInputStreamSet("starts")[0], getInputStreamSet("follows")[0]});
+        writeOutputStreamSet("within", std::vector<PabloAST *>{pb.createAnd(getInputStreamSet("matches")[0], span)});
+    }
+};
 
 //  The header line, when the headers are the first line of the input: never a
 //  matched record, but always written if keep.
@@ -156,6 +206,7 @@ struct CSVSource {
     StreamSet * recordSeparators = nullptr;
     StreamSet * regionStarts = nullptr;
     StreamSet * regionFollows = nullptr;
+    StreamSet * searchedSeparators = nullptr;   // the record separators in the text searched
     RE_context context() const {
         RE_context c{sourceEncoding, basis, regionStarts, regionFollows};
         c.separateRegions = true;
@@ -163,7 +214,28 @@ struct CSVSource {
     }
 };
 
-static CSVSource parseCSV(PipelineBuilder & P, StreamSet * ByteStream, const std::vector<unsigned> & colNos) {
+//  The text without the first quote of each doubled quote, and the region starts at these
+//  moved to the second.
+class UnescapedText : public PabloKernel {
+public:
+    UnescapedText(LLVMTypeSystemInterface & ts, StreamSet * quotedData, StreamSet * regionStarts,
+                  StreamSet * keep, StreamSet * keptStarts)
+    : PabloKernel(ts, "UnescapedText", {Binding{"quotedData", quotedData}, Binding{"regionStarts", regionStarts}},
+                      {Binding{"keep", keep}, Binding{"keptStarts", keptStarts}}) {}
+protected:
+    void generatePabloMethod() override {
+        pablo::PabloBuilder pb(getEntryScope());
+        PabloAST * escapes = getInputStreamSet("quotedData")[1];
+        PabloAST * starts = getInputStreamSet("regionStarts")[0];
+        PabloAST * keep = pb.createNot(escapes);
+        writeOutputStreamSet("keep", std::vector<PabloAST *>{pb.createInFile(keep)});
+        writeOutputStreamSet("keptStarts", std::vector<PabloAST *>{
+            pb.createOr(pb.createAnd(starts, keep), pb.createAdvance(pb.createAnd(starts, escapes), 1))});
+    }
+};
+
+//  unescape: whether the text searched has one quote for each doubled quote.
+static CSVSource parseCSV(PipelineBuilder & P, StreamSet * ByteStream, const std::vector<unsigned> & colNos, bool unescape) {
     //  The Parabix basis bits representation is created by the Parabix S2P kernel.
     //  S2P stands for serial-to-parallel.
     StreamSet * BasisBits = P.CreateStreamSet(8);
@@ -175,12 +247,7 @@ static CSVSource parseCSV(PipelineBuilder & P, StreamSet * ByteStream, const std
     SHOW_BYTES(ByteStream);
     SHOW_BIXNUM(BasisBits);
 
-    UTF_Encoder u8_encoder(8);
-
     StreamSet * u8index = nullptr;
-
-    unsigned DQ_u8bytes = u8_encoder.encoded_length(csv::QuoteChar);
-    unsigned Delim_u8bytes = u8_encoder.encoded_length(csv::FieldDelimiter);
 
     // CSV-specific reasons to require the full 21-bit Unicode basis: a
     // multi-byte delimiter/quote character structurally needs codepoint
@@ -188,7 +255,7 @@ static CSVSource parseCSV(PipelineBuilder & P, StreamSet * ByteStream, const std
     // override. Whether the RE itself needs more than plain byte mode is
     // the regex engine's own call, not grepcsv's.
     const cc::Alphabet * sourceEncoding = &cc::UTF8;
-    if ((DQ_u8bytes > 1) || (Delim_u8bytes > 1) || U21) {
+    if (codepointSource()) {
         u8index = P.CreateStreamSet(1, 1);
         P.CreateKernelCall<UTF8_index>(BasisBits, u8index);
         SHOW_STREAM(u8index);
@@ -226,7 +293,22 @@ static CSVSource parseCSV(PipelineBuilder & P, StreamSet * ByteStream, const std
     P.CreateKernelCall<RegexRegions>(csvCCs, fieldStarts, fieldFollows, Selected, parser.getOuterSpaces(), parser.getFieldCloses(),
                                      regionStarts, regionFollows);
 
-    return CSVSource{sourceEncoding, BasisBits, u8index, finalLF, recordSeparators, regionStarts, regionFollows};
+    StreamSet * searchedSeparators = recordSeparators;
+    if (unescape) {
+        StreamSet * const keep = P.CreateStreamSet(1);
+        StreamSet * const keptStarts = P.CreateStreamSet(1);
+        P.CreateKernelCall<UnescapedText>(parser.getQuotedData(), regionStarts, keep, keptStarts);
+        const std::vector<StreamSet *> text{BasisBits, keptStarts, regionFollows, recordSeparators};
+        std::vector<StreamSet *> searched;
+        for (StreamSet * s : text) searched.push_back(P.CreateStreamSet(s->getNumElements()));
+        FilterByMask(P, keep, text, searched);
+        BasisBits = searched[0];
+        regionStarts = searched[1];
+        regionFollows = searched[2];
+        searchedSeparators = searched[3];
+    }
+    return CSVSource{sourceEncoding, BasisBits, u8index, finalLF, recordSeparators, regionStarts, regionFollows,
+                     searchedSeparators};
 }
 
 //  The search, and the output of the records selected.
@@ -234,13 +316,16 @@ static CSVSource parseCSV(PipelineBuilder & P, StreamSet * ByteStream, const std
 //  stages: whole-text reversal, whose results the pipeline reads, or null.
 static void searchPipeline(PipelineBuilder & P, StreamSet * ByteStream, const std::vector<unsigned> & colNos,
                            const PreparedRE & searchRE, bool headerInInput, const ReversalStages * stages) {
-    const CSVSource source = parseCSV(P, ByteStream, colNos);
+    const CSVSource source = parseCSV(P, ByteStream, colNos, unescapedText(searchRE));
     StreamSet * const recordSeparators = source.recordSeparators;
     StreamSet * const u8index = source.u8index;
     StreamSet * Matches = P.CreateStreamSet(1);
     RE_PipelineBuilder RE_PB(P, source.context());
     if (stages) RE_PB.useReversalStages(*stages);
     RE_PB.matchSearchPipeline(searchRE, Matches);
+    StreamSet * const MatchesWithin = P.CreateStreamSet(1);
+    P.CreateKernelCall<MatchesInRegions>(Matches, RE_PB.getMatchStarts(), RE_PB.getMatchFollows(), MatchesWithin);
+    Matches = MatchesWithin;
     if (RE_PB.usesUnicodeIndexing() && (source.sourceEncoding == &cc::UTF8)) {
         //  The engine decoded the source for this RE: its marks are at the
         //  characters, and the records are found at the bytes.
@@ -250,7 +335,14 @@ static void searchPipeline(PipelineBuilder & P, StreamSet * ByteStream, const st
     }
 
     StreamSet * MatchedLineEnds = P.CreateStreamSet(1, 1);
-    P.CreateKernelCall<MatchedLinesKernel>(Matches, recordSeparators, MatchedLineEnds);
+    P.CreateKernelCall<MatchedLinesKernel>(Matches, source.searchedSeparators, MatchedLineEnds);
+    if (source.searchedSeparators != recordSeparators) {
+        //  From the text searched to the input, by record.
+        StreamSet * const byRecord = P.CreateStreamSet(1);
+        FilterByMask(P, source.searchedSeparators, MatchedLineEnds, byRecord);
+        MatchedLineEnds = P.CreateStreamSet(1);
+        SpreadByMask(P, recordSeparators, byRecord, MatchedLineEnds);
+    }
     if (headerInInput) {
         StreamSet * SelectedLineEnds = P.CreateStreamSet(1, 1);
         P.CreateKernelCall<CSVHeaderLine>(MatchedLineEnds, recordSeparators, SelectedLineEnds, KeepHeader);
@@ -317,7 +409,7 @@ static bool stagedSearch(CPUDriver & driver, const toolio::Input & in, const std
                                 Input<StashBuffer &>{"stash"}, Input<StashBuffer &>{"windowMask"});
         StreamSet * const ByteStream = P.CreateStreamSet(1, 8);
         P.CreateKernelCall<MemorySourceKernel>(P.getInputScalar("buffer"), P.getInputScalar("length"), ByteStream);
-        RE_PipelineBuilder RE_PB(P, parseCSV(P, ByteStream, colNos).context());
+        RE_PipelineBuilder RE_PB(P, parseCSV(P, ByteStream, colNos, unescapedText(searchRE)).context());
         StreamSet * windows = nullptr;
         StreamSet * const stash = RE_PB.reversalStash(searchRE, stages, windows, true);
         P.CreateKernelCall<StashSink>(P.getInputScalar("stash"), stash);
@@ -373,7 +465,11 @@ int main(int argc, char *argv[]) {
     CPUDriver driver("csv_function");
     //  Build and compile the Parabix pipeline by calling the Pipeline function above.
     const bool headerInInput = csv::HeaderSpec.empty();
-    const PreparedRE searchRE = prepareRE(csvRE(re::RE_Parser::parse(Regex)));
+    RE_ModeOptions opts;
+    opts.transformResolved = csvRE;
+    opts.clusterIndexing = true;
+    opts.clusterUnitsOnly = codepointSource();
+    const PreparedRE searchRE = prepareRE(re::RE_Parser::parse(Regex), opts);
     const bool staged = ReversalStages::selected(searchRE, inputBytes(in.fd));
     CSVFunctionType fn = staged ? nullptr : generatePipeline(driver, colNos, searchRE, headerInInput);
     //  The compiled function "fn" can now be used.  It takes whether to map

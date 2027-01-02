@@ -2022,6 +2022,7 @@ Marker RE_Block_Compiler::processUnboundedRep(RE * const repeated, Marker marker
     }
 }
 
+//  A region start at the position that the marker has reached.
 inline Marker RE_Block_Compiler::compileStart(Marker marker) {
     PabloAST * const starts = mMain.mRegionStart;
     // From everywhere, as for a Start that begins the RE, the starts themselves.

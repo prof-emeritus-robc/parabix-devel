@@ -17,7 +17,7 @@ namespace re {
 
 RE * LookAheadNamer::prefixBeforeSuffixName(Assertion * a, RE * x) {
     if (mCodeUnitAlphabet == nullptr) return nullptr;
-    const bool indexed = (&mAlphabet == &cc::Unicode) && (mCodeUnitAlphabet == &cc::UTF8);
+    const bool indexed = cc::isIndexed(&mAlphabet, mCodeUnitAlphabet);
     unsigned prefixEnd, suffixStart;
     if (!parsePrefixBeforeSuffix(x, mCodeUnitAlphabet, indexed, true, prefixEnd, suffixStart)) return nullptr;
     RE * const a1 = (x == a->getAsserted()) ? a : makeAssertion(x, a->getKind(), a->getSense());

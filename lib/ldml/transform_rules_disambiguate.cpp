@@ -1650,7 +1650,7 @@ bool Disambiguator::explore(const std::vector<Earlier> & rules, bool after, std:
     std::vector<LState> lNexts;
     //  At the end of a filtered run (see mRuns), the texts of the earlier rules
     //  end, but L's after context sees the character beyond the run: where
-    //  only earlier rules without after contexts continue on the characters of
+    //  only the texts of earlier rules continue on the characters of
     //  an item of L's after context, L also matches them outside the filter
     //  (FilterRunOutsideMark), and its following items as they are.
     struct Outside {
@@ -1748,6 +1748,10 @@ bool Disambiguator::explore(const std::vector<Earlier> & rules, bool after, std:
         return inside.empty() ? nullptr : makeCC(inside);
     };
 
+    //  Part of an item of L that is within the run (marksFilterRunInside) is, too.
+    auto insideItem = [&](int item) {
+        return mRuns && after && item >= 0 && marksFilterRunInside(lItems[item].chars);
+    };
     if (endEdges && canEnd) splitRunEnd(-1, done, true);
     for (const UCD::UnicodeSet & part : parts) {
         int item = -1;
@@ -1757,6 +1761,10 @@ bool Disambiguator::explore(const std::vector<Earlier> & rules, bool after, std:
             if (edgeChars[i] == part) cls = edgeSets[i];
         }
         if (cls == nullptr && item >= 0 && lItems[item].chars == part) cls = lItems[item].set;
+        if (insideItem(item) && !(lItems[item].chars == part)) {
+            const UCD::UnicodeSet chars = part - endMarks;
+            cls = makeCC(chars.empty() ? chars : insideRun(chars));
+        }
         if (cls == nullptr) cls = makeCC(part);
         //  With blocking marks (see DeletedRunBlockMark): an earlier rule blocked
         //  after a deleted run where L is not leaves L to apply there, which the
@@ -1768,11 +1776,13 @@ bool Disambiguator::explore(const std::vector<Earlier> & rules, bool after, std:
         };
         const auto lMarks = item >= 0 ? marks(lItems[item].set) : std::make_pair(false, false);
         std::set<State> next;
-        bool keysOnly = mRuns && after && item >= static_cast<int>(mKeyLength) && !lMarks.first && !lMarks.second;
+        bool keysOnly = mRuns && after && item >= static_cast<int>(mKeyLength) && !insideItem(item) && !lMarks.first && !lMarks.second;
         for (const State & s : active) {
             for (const NFA::Edge & e : automaton(rules[s.first], after).out[s.second]) {
                 if (e.kind != NFA::Kind::Chars || !e.chars->intersects(part)) continue;
-                keysOnly &= !rules[s.first].rule->getLeftSide()->hasAfterContext() && !marks(e.set).first;
+                //  (In the text of an earlier rule, which its after context may follow.)
+                const RuleSide * const side = rules[s.first].rule->getLeftSide();
+                keysOnly &= !(side->hasAfterContext() && containsItem(side->getAfterContext(), e.set)) && !marks(e.set).first;
                 next.insert(State{s.first, e.to});
                 const auto eMarks = marks(e.set);
                 if (lMarks.second || eMarks.second || (item >= 0 && eMarks.first && !lMarks.first)) {
@@ -1787,7 +1797,8 @@ bool Disambiguator::explore(const std::vector<Earlier> & rules, bool after, std:
             cls = splitAtRunEnd(part, item, lNext, cls, true);
             if (cls == nullptr) cls = makeCC(UCD::UnicodeSet());
         } else if (keysOnly && !next.empty()) {
-            outside.push_back(Outside{Step{makeCC(withFilterRunOutside(part)), item}, lNext, {}});
+            const UCD::UnicodeSet beyond = part & mOutside;
+            if (!beyond.empty()) outside.push_back(Outside{Step{makeCC(withFilterRunOutside(beyond)), item}, lNext, {}});
         }
         steps.push_back(Step{cls, item});
         nexts.push_back(next);
@@ -1848,6 +1859,7 @@ bool Disambiguator::explore(const std::vector<Earlier> & rules, bool after, std:
         const LState lNext = lStep(part, item);
         if (item < 0) continue;
         RE * cls = subtract(lItems[item].set, covered);
+        if (insideItem(item)) cls = makeCC(insideRun(lItems[item].chars - covered));
         for (const auto & str : lItems[item].strings) {
             if (part.contains(str[0]) && !includes(cls, str)) cls = makeAlt({cls, stringRE(str)});
         }
@@ -1894,13 +1906,20 @@ bool Disambiguator::explore(const std::vector<Earlier> & rules, bool after, std:
         std::vector<Step> p = path;
         RE * const boundary = after ? static_cast<RE *>(makeEnd()) : static_cast<RE *>(makeStart());
         //  At the end of a filtered run, the texts of the earlier rules end:
-        //  those without after contexts fail there, as they do at the end of the
+        //  those not at their after contexts fail there, as they do at the end of the
         //  text (and L, beyond its items, applies).  (An after context sees
         //  beyond the run, so that the set does not match there if an earlier
-        //  rule with an after context may still match.)
+        //  rule at its after context may still match.)
+        //  (Only if one of the characters excluded may be there.)
         const bool runEnd = mRuns && after && boundaryFails && candidates.empty()
+                            && (!strings.empty() || excludedChars.intersects(mOutside))
                             && std::all_of(active.begin(), active.end(), [&](const State & s) {
-                                   return !rules[s.first].rule->getLeftSide()->hasAfterContext();
+                                   const RuleSide * const side = rules[s.first].rule->getLeftSide();
+                                   if (!side->hasAfterContext()) return true;
+                                   const auto & edges = automaton(rules[s.first], after).out[s.second];
+                                   return std::none_of(edges.begin(), edges.end(), [&](const NFA::Edge & e) {
+                                       return e.kind != NFA::Kind::Chars || containsItem(side->getAfterContext(), e.set);
+                                   });
                                });
         RE * beyond = nullptr;
         if (endEdges) {

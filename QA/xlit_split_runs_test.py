@@ -6,7 +6,7 @@
 #  at the last character of the run ($wspace U+1037: the rule of the run's
 #  last two characters placed before it), and a run within a text split by
 #  ldml::SplitMiddleRuns with a marker (U+1031 U+1037+ ($consonant) → $1
-#  U+1031 U+1037), from Zawgyi-my's third group.  The expected results are
+#  U+1031 U+1037), from Zawgyi-my's third group, or whose text is deleted.  The expected results are
 #  ICU's (createFromRules, each line a text).
 #
 #  xlit_split_runs_test.py <xlit binary> [--extended-testing]
@@ -32,6 +32,12 @@ GROUPS = [
       ("\u1031\u1037\u1000", "\u1000\u1031\u1037"), ("\u1031\u1031\u1037\u1037\u1010", "\u1010\u1031\u1037"), (" \u1031\u1037\u1037\u1037\u1001", " \u1001\u1031\u1037"),
       ("\u1031\u1037x", "\u1031\u1037x"), ("\u1037\u1037\u1037", "\u1037"), ("\u1031\u1000", "\u1000\u1031"),
       ("\u1031\u1031\u1000", "\u1000\u1031"), (" \u1031\u1037\u1000 \u1037", " \u1000\u1031\u1037 \u1037"), ("x  \u103b", "x  \u103b")]),
+    # A text that is deleted: what follows it is not taken to follow the marker
+    ("b k+ [bc] > ;\na > X ;\nc > Z ;\n",
+     [("bkb", ""), ("bkbb", "b"), ("bkbk", "k"), ("bkkcc", "Z"), ("bkba", "X"), ("bkcbkb", ""), ("bkbkb", "kb")]),
+    # ... of several characters, in two rules
+    ("a k+ b c > ;\nb k+ c > ;\n",
+     [("akbcbc", "bc"), ("bkcbkkc", ""), ("bkck", "k"), ("akbckbc", "kbc")]),
 ]
 
 

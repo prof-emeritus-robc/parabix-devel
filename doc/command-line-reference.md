@@ -1704,7 +1704,9 @@ These options choose among strategies for compiling regular expressions (doc/re-
                                          more is an error (0: no limit)
   --max-star-height=<uint>             - The largest nesting depth of repetitions in a regular
                                          expression, once simplified; more is an error (0: no limit)
-  --maxlimit-termination-mode=<value>  - Method of pipeline termination when -m=maxlimit is reached.
+  --maxlimit-termination-mode=<value>  - Method of pipeline termination when -m=maxlimit is reached
+                                         (always zero where lines are written without colors or
+                                         -match-coordinates, and with context).
     =report                            -   halt pipeline after maxlimit using truncated streamset
     =terminate                         -   halt pipeline after maxlimit using streamset copy
     =zero                              -   fully process the file

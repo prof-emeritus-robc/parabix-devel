@@ -80,9 +80,9 @@ private:
     Marker processUnboundedRep(RE * repeated, Marker marker, bool atLeastOne = false);
     //  The form of R* and R+ for R of more than one character, other than a string class.
     struct StarForm {
-        enum {Loop, Masked, Characteristic, Factored} kind = Loop;
+        enum {Loop, Masked, Characteristic, Factored, FactoredLoop} kind = Loop;
         RE * E1 = nullptr; RE * C = nullptr; RE * E2 = nullptr;     // Characteristic: R = E1 C E2
-        RE * single = nullptr; RE * rest = nullptr;                 // Factored: R* = single* rest*
+        RE * single = nullptr; RE * rest = nullptr;                 // Factored, FactoredLoop: R* = single* rest*
         std::vector<std::vector<CC *>> strings;                     // Masked: R = single | strings
     };
     Marker compileMaskedStar(const StarForm & form, PabloAST * base, bool atLeastOne);
@@ -1695,7 +1695,8 @@ bool RE_Block_Compiler::repeatedByLoop(RE * const repeated) {
             || (mMain.mIndexingAlphabet && (getLengthRange(repeated, mMain.mIndexingAlphabet) == one))) {
         if (grepOffset(repeated, mMain.mIndexingAlphabet != nullptr) == 0) return false;
     }
-    return starForm(repeated).kind == StarForm::Loop;
+    const auto kind = starForm(repeated).kind;
+    return (kind == StarForm::Loop) || (kind == StarForm::FactoredLoop);
 }
 
 //
@@ -1716,6 +1717,10 @@ bool RE_Block_Compiler::repeatedByLoop(RE * const repeated) {
 //  Factored: for R = S|T1|T2|..., S a class of single characters, as S*(T S*)*, for
 //  T S* = T1 S*|T2 S*|..., when it has a characteristic subexpression though R has
 //  none: [a-f]|%[0-9a-f]{2}, where % is in neither S nor the rest of T.
+//
+//  FactoredLoop: as Factored, but with (T S*)* by a loop, for T = T1|T2|...: a quoted
+//  string, [^"\\]|(?:\\.).  Each run of S is matched at once, by a MatchStar, so that the
+//  loop iterates over the Ti of a string only, rather than over all its characters.
 //
 static bool maskedForm(Alt * const alt, const cc::Alphabet * const codeUnitAlphabet, const bool indexed,
                        RE * & single, std::vector<std::vector<CC *>> & strings) {
@@ -1855,12 +1860,22 @@ RE_Block_Compiler::StarForm RE_Block_Compiler::starForm(RE * const repeated) {
     if (singles.empty() || others.empty()) return form;
     RE * const S = makeAlt(singles.begin(), singles.end());
     RE * const star = makeRep(S, 0, Rep::UNBOUNDED_REP);
+    // (The characteristic form needs an alternation of sequences; a loop, one S*.
+    // An iteration takes two of the Ti where they are short, as the MatchStar of S*
+    // costs about as much as both; not others, whose own repetitions would double.)
+    const int ShortLength = 16;
+    RE * const T = makeAlt(others.begin(), others.end());
+    const bool two = getLengthRange(T, mMain.mCodeUnitAlphabet).second <= ShortLength;
+    RE * const looped = two ? makeSeq({T, makeRep(T, 0, 1), star}) : makeSeq({T, star});
     for (RE * & t : others) t = makeSeq({t, star});
     RE * const rest = (others.size() == 1) ? others[0] : makeAlt(others.begin(), others.end());
+    form.single = S;
     if (characteristic(rest)) {
         form.kind = StarForm::Factored;
-        form.single = S;
         form.rest = rest;
+    } else {
+        form.kind = StarForm::FactoredLoop;
+        form.rest = looped;
     }
     return form;
 }
@@ -1962,7 +1977,7 @@ Marker RE_Block_Compiler::processUnboundedRep(RE * const repeated, Marker marker
         return Marker(mPB.createOr(base, ends, "characteristic_star"), Position::AtNextChar);
     }
     if (form.kind == StarForm::Masked) return compileMaskedStar(form, base, atLeastOne);
-    if (form.kind == StarForm::Factored) {
+    if ((form.kind == StarForm::Factored) || (form.kind == StarForm::FactoredLoop)) {
         // R+ = S+ | S*(T S*)+.
         PabloAST * const singles = processUnboundedRep(form.single, Marker(base, Position::AtNextChar), true).stream();
         PabloAST * const from = mPB.createOr(base, singles);

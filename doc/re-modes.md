@@ -823,6 +823,9 @@ repeated by a form that `RE_Block_Compiler::starForm` chooses:
   over the occurrences of C (`compileCharacteristicRep`);
 - *factored*, for R = `S|T1|T2|…` as `S*(T S*)*`, if `T S*` has a characteristic
   subexpression (`[a-z]|&[a-z]+;`);
+- a *factored loop*, for other R = `S|T1|T2|…` (`[^"\\]|\\.`): `S*(T S*)*` with a
+  loop for the second repetition, which iterates over the Ti only, and not over
+  each character of S (two of the Ti in each iteration, if they are short);
 - otherwise (`ab|ba`) a *loop*.
 
 A characteristic body is matched from every occurrence of C in the text, so a body

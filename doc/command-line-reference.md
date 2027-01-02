@@ -1885,7 +1885,7 @@ Implementations of the filter and reintegration stages of focused transforms.
     =byte                        -   FilterByMask and MergeByMask of bytes (default on x86-64)
     =byte-spread                 -   spread and OR of bytes
     =byte-replace                -   spread and ByteReplaceByMask of bytes
-    =run                         -   RunMerge of bytes (default on ARM)
+    =run                         -   as byte, but by default with RunFilter (default on ARM)
   --unmodified-filter=<value>    - Extraction of unmodified bytes for --reintegrate=byte-spread,
                                    byte-replace and run:
     =byte                        -   FilterByMask

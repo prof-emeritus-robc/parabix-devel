@@ -37,7 +37,7 @@ static cl::opt<ReintegrationMode> ReintegrationOption("reintegrate", cl::init(De
                clEnumValN(ReintegrationMode::Byte, "byte", "FilterByMask and MergeByMask of bytes (default on x86-64)"),
                clEnumValN(ReintegrationMode::ByteSpread, "byte-spread", "spread and OR of bytes"),
                clEnumValN(ReintegrationMode::ByteReplace, "byte-replace", "spread and ByteReplaceByMask of bytes"),
-               clEnumValN(ReintegrationMode::Run, "run", "RunMerge of bytes (default on ARM)")),
+               clEnumValN(ReintegrationMode::Run, "run", "as byte, but by default with RunFilter (default on ARM)")),
     cl::cat(FocusOptionCategory));
 
 static cl::opt<UnmodifiedFilterMode> UnmodifiedFilterOption("unmodified-filter", cl::init(UnmodifiedFilterMode::Run),
@@ -447,7 +447,7 @@ void FocusedTransform::reintegrateBytes(PipelineBuilder & P, StreamSet * workMas
     }
 
     if (mOptions.Reintegration == ReintegrationMode::Run) {
-        RunMerge(P, placementMask, transformedBytes, unmodified, outputBytes);
+        MergeByMask(P, placementMask, transformedBytes, unmodified, outputBytes);
         return;
     }
 

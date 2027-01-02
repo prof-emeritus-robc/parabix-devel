@@ -41,7 +41,7 @@ Older tool-specific names remain as aliases, so that existing scripts keep worki
 | option | values (default first) | meaning |
 |---|---|---|
 | `-focus-filter` | `run`, `byte`, `bit` | extraction of the work: `RunFilterKernel` of the bytes, FilterByMask of the bytes, or FilterByMask of the basis bits |
-| `-reintegrate` | `byte` (x86-64) or `run` (ARM), `bit`, `byte-replace`, `byte-spread` | merging transformed and unchanged data: MergeByMask of bytes, `RunMergeKernel`, MergeByMask of basis bits, spread plus ByteReplaceByMask, or spread plus OR |
+| `-reintegrate` | `byte` (x86-64) or `run` (ARM), `bit`, `byte-replace`, `byte-spread` | merging transformed and unchanged data: MergeByMask of bytes, the same with the filter of `-unmodified-filter`, MergeByMask of basis bits, spread plus ByteReplaceByMask, or spread plus OR |
 | `-unmodified-filter` | `run`, `byte` | extraction of the unchanged bytes for byte reintegration (not used with `-reintegrate=bit` or `byte`) |
 | `-fill-run-gaps=N` | 0 | add gaps of at most N unchanged bytes between work regions to the work |
 | `-NoFocus` | off | transform the whole text |
@@ -58,7 +58,8 @@ for the phase boundaries.
 byte-stream equivalents of FilterByMask and MergeByMask. Each scans the run starts
 (`mask XOR Advance(mask)`) with `TwoLevelScanKernel`, which skips any number of
 64-bit words without a run start, and copies each run with `memcpy`. Both are data
-parallel. Every other implementation stays selectable, for other architectures,
+parallel. MergeByMask of bytes is quicker than `RunMergeKernel`, which only
+`-byte-merge-mode=runs` still uses. Every other implementation stays selectable, for other architectures,
 data mixes and thread counts.
 
 ## 2. UTF-8 marker placement

@@ -50,11 +50,11 @@ enum class ReintegrationMode {
     Byte,           // FilterByMask and MergeByMask of bytes
     ByteSpread,     // spread unmodified and transformed bytes, then OR them
     ByteReplace,    // spread unmodified bytes, then ByteReplaceByMask
-    Run             // RunMerge of unmodified and transformed bytes
+    Run             // as Byte, the unmodified bytes filtered as UnmodifiedFilter says
 };
 
-// (Byte is the quickest on x86-64; on ARM it is not measured yet, and Run is quicker than
-// Bit: doc/spread-by-mask.md.)
+// (Byte is the quickest on x86-64.  On ARM Byte and Run are not compared yet, and differ
+// only in the filter: doc/spread-by-mask.md.)
 #ifdef PARABIX_ARM_TARGET
 constexpr ReintegrationMode DefaultReintegrationMode = ReintegrationMode::Run;
 #else

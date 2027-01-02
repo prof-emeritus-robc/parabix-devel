@@ -34,7 +34,7 @@ A `MaskedItem` is the source for the 1s (a stream set, or a selection of streams
 - **`InPlace` has limits:** the base can be replaced only once. No other kernel that reads it may depend on any output of the same call, or read it at a rate that is not fixed. Within one call this is taken care of: if the base is also the mask or a source, or the base of an item before, a copy is replaced.
 - `ExpandFilter` is a spread with 1s at the 0s of the mask. `SpreadByMask` of one stream set, with a stream offset, is a wrapper for a single item.
 - **The masks** for inserting text come from `InsertionSpreadMask` (a number of 0s before or after each position, given as a bixnum) and `UnitInsertionSpreadMask` (one 0 or none).
-- `RunMerge` (`run_replace.h`) merges one stream of bytes by copying whole runs.
+- `RunMerge` (`run_replace.h`) merges one stream of bytes by copying whole runs. It is kept for comparison: `MergeByMask` is quicker.
 
 Sources have the rate `PopcountOf(mask)`.
 
@@ -96,7 +96,7 @@ Several streams are merged by two spreads and an OR.
 - **By lookup,** with a shuffle of 16 bytes by indices (SSSE3, AVX2, NEON): for each 8 positions the next 8 bytes of both sources are put in one vector, and the 8 bits of the mask select one of 256 shuffles of it. Neither BMI2 nor an expansion is needed.
 - **Positions all from one source** are copied. This is tested for each 64 positions with the lookup, and for each 512 with the expansion, which takes less time than a mispredicted branch. Nothing is then read from a source without any bytes, which is slow with the expansion.
 
-Runs are not copied as such: no mask was found for which that is quicker. `RunMerge` stays for ARM until `ByteMergeKernel` is measured there.
+Runs are not copied as such: no mask was found for which that is quicker.
 
 ## 4. The mask of insertions
 
@@ -182,6 +182,19 @@ On the M1 one kernel is faster for each mask and number of streams. On the M3 th
 
 (The third column of AVX-512 is of a later run, in which `ElemMerge` took 109 to 146. The figures without BMI2 are about those of AVX2.)
 
+On ARM, ticks for 512 positions:
+
+| Mask | M1: `ElemMerge` | `RunMerge` | now | M3: `ElemMerge` | `RunMerge` | now |
+| --- | --- | --- | --- | --- | --- | --- |
+| UTF-8 index, ASCII | 6.18 | 0.67 | 0.34 | 5.55 | 0.61 | 0.31 |
+| NFD, French | 6.20 | 10.24 | 1.12 | 5.74 | 9.50 | 0.89 |
+| NFD, Korean | 6.22 | 46.85 | 1.11 | 5.70 | 39.57 | 0.86 |
+| Longer strings, 1 in 40 | 6.22 | 8.33 | 1.16 | 5.72 | 7.64 | 0.93 |
+| Reintegration, words 1 in 500 | 6.18 | 1.06 | 0.58 | 5.70 | 0.96 | 0.49 |
+| Reintegration, lines 1 in 100 | 6.18 | 0.57 | 0.41 | 5.63 | 0.52 | 0.34 |
+
+It is quicker for each of the 22 masks on both.
+
 With this the normalizers put text back by merging bytes rather than basis bits on x86-64 (`--reintegrate=byte`). CPU time in ms of 14 cases, `nfd` and `nfkd` of four texts, `nfc` of their NFD forms and `xlit Any-NFC` of two (1 thread, the mean of the quicker half of 16 runs):
 
 | | `bit` | `byte` | Largest gain | Largest loss |
@@ -221,7 +234,8 @@ With `-spread-mode=vector` and `separate`, a merge is by the earlier kernel, wit
 
 ## 7. Open
 
-- `ByteMergeKernel` is not measured on ARM. If it is quicker there than `RunMerge`, `byte` can be the default of `--reintegrate` on ARM also, and `RunMerge` be removed.
+- On ARM the default of `--reintegrate` is `run`, which differs from `byte` only in the filter of the unmodified bytes (`RunFilter`, not `FilterByMask`). Which is quicker there is to be measured, with `QA/reintegrate_perf.py`.
+- `RunFilter`, the default of `--focus-filter`, takes a time for each run, as `RunMerge` did. With `bit` in its place 8 cases of `nfd` and `nfc` took 1,569 ms rather than 1,639 on AVX-512 and 2,131 rather than 2,199 on AVX2.
 - SVE, and 128-bit blocks on x86, are not measured. Nor are CPUs with a slow `PDEP` (AMD before Zen 3), where words should be avoided.
 - On NEON nothing between 8 and 16 streams is measured.
 - On an M3 (not an M1) the general mode is slower than the two separate kernels for spreads of 16 and 21 streams with dense masks, by up to 0.33 ticks of 4.7 and 6, and for `Fill` of 16 by up to 0.24 of 5. Runs are not the cause: it is so without them too. All 22 masks together take less with one kernel (16 streams: 71.5 rather than 90.4).

@@ -462,7 +462,10 @@ of text, as a mean over texts of ASCII, of 2-byte and of 3-byte characters:
 - for spans, the **character shifts** of the UTF-8 indexed mode: the starts of matches
   of a fixed length are found from their ends one character at a time, each by an
   `IndexedShiftBack` kernel, so that a match of n characters takes n − 1 (of the longest
-  length class). With Unicode indexing they are one plain shift.
+  length class). With Unicode indexing they are one plain shift. The indexed advances
+  are those of the parts that the spans are found from (the fixed length of a factored
+  repetition, say); those of the ends of the whole RE count for `--colors`, which writes
+  the lines too, and not for `-o`, where the pipeline leaves that kernel out.
 
 For spans, every candidate has to have exact ones. Where the first mode has only partial
 spans, which `--colors` accepts, it is kept: what is shown does not depend on the
@@ -485,8 +488,10 @@ sum over the three texts, or within 0.5% of it. All of them take 52% of the time
 of the modes that were used before costs, and before references in byte mode, on the M3, 83%
 on the i7-7700 and 72% on the W-2102.
 
-The cost of a character shift was measured with AVX-512 only; on the other machines it is
-taken to be that of a short indexed advance (`QA/mode_perf.py --output=matches` measures it).
+The cost of a character shift was measured with AVX-512 and on the M3; with AVX2, and
+without PEXT and PDEP, it is taken to be that of a short indexed advance
+(`QA/mode_perf.py --output=matches` measures it). On the M3, the modes chosen for spans
+take 0.6% longer in sum than the best ones.
 
 Byte mode tests the bytes themselves if the RE has few tests (`--byte-CC-limit`), counted
 on its UTF-8 code units, and repeats no item of several code units, which would have

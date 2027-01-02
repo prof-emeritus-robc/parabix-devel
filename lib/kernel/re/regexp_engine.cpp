@@ -8530,7 +8530,7 @@ struct ModeCostTable {
 const ModeCostTable CostsAVX512 = { 51, 250, 133, 25, 55, 245, 230,  46};
 const ModeCostTable CostsAVX2   = { 47, 130, 200, 25, 50, 316, 440,  47};
 const ModeCostTable CostsSSE2   = {450, 150, 360, 45, 80, 860, 840, 450};
-const ModeCostTable CostsARM    = {200,  90, 100, 45, 50, 260, 620, 200};
+const ModeCostTable CostsARM    = {200,  90, 100, 45, 145, 600, 620, 330};
 }
 
 static const ModeCostTable * modeCosts() {
@@ -8564,8 +8564,11 @@ struct ModeItems {
     unsigned lookaheads = 0;
     unsigned characterShifts = 0;
     // Spans, with the ends that they are found from.  (Not the kernels of the strategies
-    // that are much the same in every mode.)
-    void count(const SpanPlan & plan, const cc::Alphabet * codeUnitAlphabet, const cc::Alphabet * indexingAlphabet) {
+    // that are much the same in every mode.)  endsUsed: whether the ends of the matches of
+    // the whole RE are used too: of a factored RE, the spans are found without them, and the
+    // pipeline leaves out a kernel whose results are not used.
+    void count(const SpanPlan & plan, const cc::Alphabet * codeUnitAlphabet, const cc::Alphabet * indexingAlphabet,
+               bool endsUsed = true) {
         auto ends = [&](const EndsPlan & e) {
             if (e.compiled && mEnds.insert(e.compiled).second) count(e, codeUnitAlphabet, indexingAlphabet);
         };
@@ -8577,7 +8580,12 @@ struct ModeItems {
             }
             // (From the longest, one character at a time: see characterSpanMarks.)
             if (indexingAlphabet) characterShifts += static_cast<unsigned>(plan.classes.rbegin()->first) - 1;
-        } else {
+        } else if (plan.strategy == SpanStrategy::External) {
+            const Name * const n = cast<Name>(plan.re);
+            if (n->getDefinition() && mSeen.insert(n->getFullName()).second) {
+                ends(planEnds(n->getDefinition(), codeUnitAlphabet, indexingAlphabet));
+            }
+        } else if (endsUsed || (plan.strategy != SpanStrategy::Factored)) {
             ends(plan.ends);
         }
         for (const SpanPlan & part : plan.parts) count(part, codeUnitAlphabet, indexingAlphabet);
@@ -8665,7 +8673,9 @@ static std::vector<ModeEstimate> estimateModes(RE * re, const RE_ModeOptions & o
         const cc::Alphabet * const indexing = indexingAlphabetOf(mode.lengthAlphabet, mode.indexAlphabet);
         ModeItems items;
         if (spans) {
-            items.count(*M.mSpanPlan, mode.indexAlphabet, indexing);
+            // (Of spans alone, grep's -o uses nothing else; coloring writes the lines too.)
+            const bool endsUsed = opts.partialSpans || (opts.goal == RE_Goal::MatchSpans);
+            items.count(*M.mSpanPlan, mode.indexAlphabet, indexing, endsUsed);
         } else {
             items.count(planEnds(transformed, mode.indexAlphabet, indexing), mode.indexAlphabet, indexing);
         }

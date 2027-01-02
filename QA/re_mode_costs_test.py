@@ -56,6 +56,11 @@ CASES = [
     ("[^#]{8}", ["--colors=always"], "avx2", "unicode"),
     ("[а-п]{20,40}", ["-o"], "avx512", "unicode"),
     ("a.*b", ["-o"], "none", "unicode"),
+    # The parts that the spans are found from; the ends of the whole RE only where lines are
+    # written too.
+    ("[аé]{1,4}x", ["-o"], "arm", "unicode"),
+    ("[一-龥]{3,50}", ["-o"], "arm", "utf8"),
+    ("[一-龥]{3,50}", ["--colors=always"], "arm", "unicode"),
     # A back reference: in byte mode to the code units of a capture of a fixed length, at a
     # fixed distance; else with Unicode indexing, as where it compares a property.
     (r"([a-z])\1", [], "arm", "byte"),
@@ -75,6 +80,7 @@ CASES = [
 # the start and after an item, with and without an upper bound, and either side of 64.
 # (Of a repetition nested in another, a part that is made twice may be counted once.)
 COUNTED = ["a[^#]{9}", "[^#]{2,70}a", r"\w{0,9}é", "[а-п]{6,20}", "[一-龥]{2,90}x", "(?:b|ac){3,9}[^#]{70,}"]
+COUNTED = [("-c", p) for p in COUNTED] + [("-o", p) for p in ["[аé]{1,4}x", "[а-п]{6}"]]
 
 # Whether byte mode transposes the bytes: for more tests of code units than --byte-CC-limit,
 # though few of code points, and for an item of several code units that is repeated.
@@ -104,17 +110,18 @@ def count(text, what):
     return 0 if m is None else int(m[1] or 1)
 
 
-def counted(icgrep, path, pattern):
-    plan = run(icgrep, ["-ShowPlan", "--re-mode-costs=sse2", "-c", pattern, path])[2]
+def counted(icgrep, path, case):
+    output, pattern = case
+    plan = run(icgrep, ["-ShowPlan", "--re-mode-costs=sse2", output, pattern, path])[2]
     estimates = {}
-    used = re.search(r"^mode \(goal MatchEnds\): (.*)$", plan, re.M)
+    used = re.search(r"^mode \(goal \w+\): (.*)$", plan, re.M)
     for m in re.finditer(r"not (.*): it is estimated to cost (\d+ ms/GB \(.*?\)), the mode used (\d+ ms/GB \(.*?\));", plan):
         estimates[MODES[m[1]]] = m[2]
         estimates[MODES[used[1]]] = m[3]
     wrong = [] if estimates else ["%s: no estimates" % pattern]
     for mode, estimate in estimates.items():
         program = run(icgrep, ["-enable-object-cache=false", "-backend-optimization-level=none", "-ShowPablo",
-                               "--re-mode=" + mode, "-c", pattern, path])[2]
+                               "--re-mode=" + mode, output, pattern, path])[2]
         # (Each kernel is printed again after the passes.)
         initial = "".join(re.findall(r"### Initial Pablo AST ###(.*?)(?=###|\Z)", program, re.S))
         advances = [int(a.split(",")[-1]) for a in re.findall(r"IndexedAdvance\((.*)\)", initial)]

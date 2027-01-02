@@ -168,7 +168,7 @@ def csv_failures(grepcsv, tmp):
 
 def replace_failures(icgrep, tmp):
     failures = run = 0
-    texts = {code: cluster for cluster, code in CODES.items()}
+    texts = {char: cluster for cluster, char in CODES.items()}
     text = [[c for c in line if "\uDCFF" not in c] for line in lines(random.Random(2), 300)]
     path = os.path.join(tmp, "replaced")
     with open(path, "w", encoding="utf-8", newline="") as f:
@@ -232,7 +232,7 @@ def main():
             shown = None
             if any(o.startswith(("-on", "-colors")) for o in options):
                 #  (The ill-formed bytes as U+FFFD, as decoded above.)
-                texts = {code: cluster.replace("\uDCFF", "\uFFFD") for cluster, code in CODES.items()}
+                texts = {char: cluster.replace("\uDCFF", "\uFFFD") for cluster, char in CODES.items()}
                 shown = [(i, "".join(texts[c] for c in part)) for i, line in enumerate(codes, 1)
                          for part in covered(code(python), line)]
             expected = [i for i, line in enumerate(codes, 1)

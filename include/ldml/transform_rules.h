@@ -574,7 +574,7 @@ struct RuleOverlap {
     size_t earlier;
     size_t later;
 };
-std::vector<RuleOverlap> findRuleOverlaps(const std::vector<Rule *> & rules, bool within = false);
+std::vector<RuleOverlap> findRuleOverlaps(const std::vector<Rule *> & rules, const UCD::UnicodeSet * within = nullptr);
 
 //  Order disambiguation (single character contexts).
 //
@@ -687,7 +687,7 @@ struct DisambiguationStats {
 //  [S D]* takes the character matching A only where that of S* does).  A and S may be
 //  negated sets (including the text boundary): S, preceded by A, never matches
 //  the boundary, and A may match it only at the start of the text.
-std::vector<Rule *> DisambiguateOrder(const std::vector<Rule *> & rules, DisambiguationStats * stats = nullptr, bool within = false);
+std::vector<Rule *> DisambiguateOrder(const std::vector<Rule *> & rules, DisambiguationStats * stats = nullptr, const UCD::UnicodeSet * within = nullptr);
 
 //  Trivial capture elimination.
 //
@@ -830,7 +830,7 @@ struct FiniteTextStats {
     unsigned rules = 0;             // the rules replacing them
     std::vector<std::pair<const Rule *, std::string>> notExpanded;  // with the reason
 };
-std::vector<Rule *> ExpandFiniteTexts(const std::vector<Rule *> & rules, FiniteTextStats * stats = nullptr, bool within = false);
+std::vector<Rule *> ExpandFiniteTexts(const std::vector<Rule *> & rules, FiniteTextStats * stats = nullptr, const UCD::UnicodeSet * within = nullptr);
 
 //  A forward conversion rule whose text begins with a run of at least n
 //  characters of a set R, R{n,} T → C (written R ... R R* T or R ... R R+ T),
@@ -844,7 +844,7 @@ std::vector<Rule *> ExpandFiniteTexts(const std::vector<Rule *> & rules, FiniteT
 //  with a character of R.  (Zawgyi-my's ြ* ႊ → ွှ, ($wspace)+ (X) → $2.)
 //  split counts the rules split.  The after contexts R{n,} T, being of the text,
 //  are within the run of a filter (marksFilterRunInside).
-std::vector<Rule *> SplitLeadingRuns(const std::vector<Rule *> & rules, unsigned * split = nullptr, bool within = false);
+std::vector<Rule *> SplitLeadingRuns(const std::vector<Rule *> & rules, unsigned * split = nullptr, const UCD::UnicodeSet * within = nullptr);
 
 //  A forward conversion rule whose text has a run of a set R after a fixed
 //  text X, X R+ T → C (T fixed, the result referring to captures of T only,
@@ -859,7 +859,7 @@ std::vector<Rule *> SplitLeadingRuns(const std::vector<Rule *> & rules, unsigned
 //  empty, T is replaced by another marker, deleted with M: otherwise the
 //  character after T would follow M.
 //  (Zawgyi-my's ေ ့+ ($consonant) → $1 ေ့.)  split counts the rules split.
-std::vector<Rule *> SplitMiddleRuns(const std::vector<Rule *> & rules, unsigned * split = nullptr, bool within = false);
+std::vector<Rule *> SplitMiddleRuns(const std::vector<Rule *> & rules, unsigned * split = nullptr, const UCD::UnicodeSet * within = nullptr);
 
 //  Run moves: a forward conversion rule (P) S → S | $1 (P a set, S one
 //  character, no contexts), which ICU applies again and again as P is
@@ -921,9 +921,12 @@ std::vector<Rule *> ExpandContextCaptureStrings(const std::vector<Rule *> & rule
 //  there if those after it do.
 //
 //  within, here and below: the rules are those of a transform applied within the
-//  filter of another, to each run of its characters, as with a filter of their own
-//  and transform rules; any character may then be outside.
-std::vector<Rule *> MoveTextAnchors(const std::vector<Rule *> & rules, bool within = false);
+//  filter of another, with these characters, to each run of them, as with a filter
+//  of their own and transform rules; the others may then be outside.  (Within a run,
+//  any character may be: the steps before may write it.)
+//  The characters of a filter.
+UCD::UnicodeSet filterCharacters(const re::RE * filter);
+std::vector<Rule *> MoveTextAnchors(const std::vector<Rule *> & rules, const UCD::UnicodeSet * within = nullptr);
 //  In an after context, a position outside the global filter, as the end of a
 //  run of the characters of the filter (a noncharacter, not in the text): with
 //  a global filter and transform rules, the text of a rule matching nothing at

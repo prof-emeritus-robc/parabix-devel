@@ -80,16 +80,9 @@ An entry is removed when its bug is fixed; the fixing commit says so.
 
 ## xlit
 
-- **Some rules are planned as without the filter they are applied within.** A
-  transform applied within the filter of another (`:: [filter] ; :: transform ;`)
-  has a plan of its own, in which the texts of its rules end with the run. If
-  that plan is not implementable and the other is, the other is used
-  (`TransformAnalyzer::planWithinFilter`; only `--plan` says so), and an optional, repeated or
-  complement item at the end of a text then sees the characters outside the
-  filter. So are Latin-InterIndic in the nine transforms of Latin to Indic
-  scripts, Latin-ThaiLogical in Latin-Thai, and Latin-ConjoiningJamo in Latin to
-  Hangul and Jamo; no wrong result is known of them (4000 random texts of each of
-  nine of the twelve, against ICU 74). Reproduction: with the rules
-  `(k) b } b > $1 3 ; a+ [bk] > Z ; [a{ab}] > X ;` as a transform of a directory given by
-  `--transforms-dir`, applied by `:: [^k] ; :: transform ;`: `ak` gives `ak`
-  (ICU `Xk`). *Last confirmed:* 2027-01-01, a build of `xlit-fixes` with LLVM 18.
+- **Before contexts beside a rule with a repeated segment.** ICU matches a before
+  context against the converted text. Where the group also has a rule whose segment is
+  matched by the regular expression engine, a rule of more than one character may see
+  the text as given instead. Reproduction: `([bc]+) [bk] > $1 3 ; [^a] { a [^b] [^c] > Z ;`:
+  `aaaaa` gives `Zaa` (ICU `ZZ`); without the first rule it is right.
+  *Last confirmed:* 2027-01-01, a build of `xlit-fixes` with LLVM 18.

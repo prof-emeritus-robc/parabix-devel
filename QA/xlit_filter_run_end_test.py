@@ -127,6 +127,31 @@ GROUPS = [
     # ... a run within a text, whose rule is split in order (SplitMiddleRuns)
     (":: [^a] ;\n:: TestRun-Middle ;\n",
      [('caba', 'caba'), ('ckkba', 'Xa'), ('ckb', 'ckb')], NESTED, "c [ak]+ [bc] } a > X ;\n"),
+    # ... the pieces of a rule, split where the text of an earlier one may go on with a
+    # character that may be outside: apart, or the plan has to ignore the filter
+    (":: [^k] ;\n:: TestRun-Apart ;\n",
+     [('ak', 'Xk'), ('aak', 'XXk'), ('aka', 'XkX'), ('ab', 'Z'), ('aab', 'Z'), ('kbb', 'kbb')], NESTED,
+     "(k) b } b > $1 3 ;\na+ [bk] > Z ;\n[a{ab}] > X ;\n"),
+    # ... with a rule that applies outside only ([^c] after the optional a)
+    (":: [^b] ;\n:: TestRun-Beyond ;\n",
+     [('kb', 'Xb'), ('ka', 'X'), ('kab', 'Xb'), ('kc', 'XX'), ('acb', 'aXb')], NESTED,
+     "[ck] [ab]? > X ;\nk [ac]? } [^c] > X ;\n"),
+    # ... beyond the optional end of a text with captures
+    (":: [^c] ;\n:: TestRun-Captures ;\n",
+     [('kc', 'k1c'), ('bbc', 'b1b1c'), ('ka', 'k1'), ('kkd', 'k1k1d')], NESTED,
+     "[bk]+ c > X ;\n([bk]) [ac]? > $1 1 ;\n"),
+    # ... an earlier rule whose context sees a character outside, after a run
+    (":: [^a] ;\n:: TestRun-Seen ;\n",
+     [('bbbka', 'Ya'), ('bbbk', 'b3bk'), ('kbba', 'k3ba')], NESTED,
+     "[bk] b+ k } a > Y ;\n([bk]) [bc]? } b > $1 3 ;\n"),
+    # ... an earlier rule that also matches at the run's end, by the sets of a plan
+    (":: [^b] ;\n:: TestRun-Both ;\n",
+     [('ab', 'Zb'), ('cb', 'Yb'), ('kb', 'Zb'), ('aab', 'YZb'), ('cc', 'YY')], NESTED,
+     "[ak] [^a] [^b] > Z ;\nb { [bc] [bk]? >  ;\n[ac] b? > Y ;\n"),
+    # ... by a string that does not follow there
+    (":: [^b] ;\n:: TestRun-String ;\n",
+     [('ab', 'a3b'), ('aab', 'a3a3b'), ('ac', 'a3c')], NESTED,
+     "([a{ab}])  > $1 3 ;\n[ab] [^a] [^k] >  ;\n[ck] b+ a > Y ;\n"),
     # ... or of a step's filter
     (":: [^k] TestRun-Step ;\n",
      [('ak', 'Xk'), ('a', 'X'), ('aba', 'XbX')], NESTED, "a k? > X ;\n"),

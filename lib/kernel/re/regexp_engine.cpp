@@ -1,6 +1,8 @@
 #include <kernel/re/regexp_engine.h>
 #include <kernel/core/kernel.h>
 #include <functional>
+#include <algorithm>
+#include <set>
 #include <kernel/core/kernel_builder.h>
 #include <kernel/core/streamset.h>
 #include <kernel/io/source_kernel.h>
@@ -224,6 +226,8 @@ std::string RE_Kernel::makeSignature(RE_CompilerContext & ctxt, RE * re) {
                 if (ext.offset == 1) sigstrm << "o";
             } else if (ext.kind == ExternalStreamKind::StringClassRep) {
                 sigstrm << "+C";
+                // (The ends of a single string: see ExternalStreamKind.)
+                if (ext.lgthRange.first > 0) sigstrm << ext.lgthRange.first << "u" << ext.offset;
             } else if (ext.kind == ExternalStreamKind::StartIndexed) {
                 sigstrm << "+S";
                 sigstrm << ext.offset;
@@ -394,7 +398,11 @@ void RE_Kernel::generatePabloMethod() {
             auto ext = e.second;
             if (ext.kind == ExternalStreamKind::StringClassRep) {
                 std::vector<PabloAST *> fse = getInputStreamSet(name);
-                re_compiler.addStringClassRep(name, fse[0], fse[1], fse[2]);
+                if (ext.lgthRange.first > 0) {
+                    re_compiler.addStringRep(name, fse[0], ext.lgthRange.first, ext.offset);
+                } else {
+                    re_compiler.addStringClassRep(name, fse[0], fse[1], fse[2]);
+                }
                 continue;
             }
             PabloAST * extStrm = pb.createExtract(getInputStreamVar(name), pb.getInteger(0));
@@ -637,21 +645,6 @@ void StarLookaheadIndex::generatePabloMethod() {
     writeOutputStreamSet("index", std::vector<PabloAST *>{index});
 }
 
-using StringGuards = std::vector<std::vector<std::vector<re::CC *>>>;
-
-// The length of the longest string (with its longest guard, if any).
-static unsigned maxStringLength(const std::vector<std::vector<re::CC *>> & strings, const StringGuards & guards = {}) {
-    size_t L = 1;
-    for (size_t i = 0; i < strings.size(); ++i) {
-        size_t g = 0;
-        if (i < guards.size()) {
-            for (const auto & guard : guards[i]) g = std::max(g, guard.size());
-        }
-        L = std::max(L, strings[i].size() + g);
-    }
-    return static_cast<unsigned>(L);
-}
-
 static std::string stringClassSignature(const std::vector<std::vector<re::CC *>> & strings, StreamSet * basis,
                                         const StringGuards & guards = {}) {
     std::string sig;
@@ -671,101 +664,173 @@ static std::string stringClassSignature(const std::vector<std::vector<re::CC *>>
     return sig;
 }
 
-StringClassKernel::StringClassKernel(LLVMTypeSystemInterface & ts, std::vector<std::vector<re::CC *>> strings,
-                                     StreamSet * basis, StreamSet * fillStartsEnds, StreamSet * follows,
-                                     StringGuards guards, StreamSet * textMask)
-: PabloKernel(ts, "StringClass_" + Kernel::getStringHash(stringClassSignature(strings, basis, guards) + (follows ? "_f" : "")
-                                                         + (textMask ? "_m" : "")),
+StringClassShape::StringClassShape(const std::vector<std::vector<re::CC *>> & strings, const StringGuards & stringGuards) {
+    std::map<std::string, unsigned> guardIndex;
+    std::map<std::pair<size_t, std::vector<unsigned>>, unsigned> groupIndex;
+    for (size_t i = 0; i < strings.size(); ++i) {
+        std::vector<unsigned> g;
+        if (i < stringGuards.size()) {
+            for (const auto & guard : stringGuards[i]) {
+                std::string key;
+                for (re::CC * cc : guard) key += cc->canonicalName() + ";";
+                const auto f = guardIndex.emplace(key, static_cast<unsigned>(guards.size()));
+                if (f.second) guards.push_back(guard);
+                g.push_back(f.first->second);
+            }
+        }
+        std::sort(g.begin(), g.end());
+        g.erase(std::unique(g.begin(), g.end()), g.end());
+        const auto f = groupIndex.emplace(std::make_pair(strings[i].size(), g), static_cast<unsigned>(groups.size()));
+        if (f.second) groups.push_back(Group{static_cast<unsigned>(strings[i].size()), std::move(g)});
+        groupOf.push_back(f.first->second);
+    }
+}
+
+unsigned StringClassShape::lookahead() const {
+    size_t la = 0;
+    for (const Group & g : groups) {
+        size_t guard = 0;
+        for (unsigned k : g.guards) guard = std::max(guard, guards[k].size());
+        la = std::max(la, g.length - 1 + guard);
+    }
+    return static_cast<unsigned>(la);
+}
+
+std::string StringClassShape::name() const {
+    std::string s;
+    for (const Group & g : groups) {
+        s += "_" + std::to_string(g.length);
+        for (unsigned k : g.guards) s += "n" + std::to_string(k);
+    }
+    for (const auto & g : guards) s += "_g" + std::to_string(g.size());
+    return s;
+}
+
+static std::string stringClassEndsSignature(const std::vector<std::vector<re::CC *>> & strings, StreamSet * basis,
+                                            const StringGuards & guards, bool follows, bool textMask) {
+    return stringClassSignature(strings, basis, guards) + (follows ? "_f" : "") + (textMask ? "_m" : "")
+            + "_gap" + std::to_string(IfInsertionGap);
+}
+
+StringClassEnds::StringClassEnds(LLVMTypeSystemInterface & ts, std::vector<std::vector<re::CC *>> strings,
+                                 StreamSet * basis, StreamSet * ends, StreamSet * follows,
+                                 StringGuards guards, StreamSet * textMask)
+: PabloKernel(ts, "StringClassEnds_" + Kernel::getStringHash(stringClassEndsSignature(strings, basis, guards, follows, textMask)),
               [&] {
-                  const unsigned la = maxStringLength(strings, guards) - 1;
                   Bindings inputs;
-                  inputs.emplace_back("basis", basis, FixedRate(1), LookAhead(la));
-                  if (follows) inputs.emplace_back("follows", follows, FixedRate(1), LookAhead(la));
-                  if (textMask) inputs.emplace_back("textMask", textMask, FixedRate(1), LookAhead(la));
+                  inputs.emplace_back("basis", basis);
+                  if (follows) inputs.emplace_back("follows", follows);
+                  if (textMask) inputs.emplace_back("textMask", textMask);
                   return inputs;
               }(),
-              {Binding{"fillStartsEnds", fillStartsEnds}}),
+              {Binding{"ends", ends}}),
   mStrings(std::move(strings)),
   mGuards(std::move(guards)),
   mHasFollows(follows != nullptr),
   mHasTextMask(textMask != nullptr),
-  mSignature(stringClassSignature(mStrings, basis, mGuards) + (follows ? "_f" : "") + (textMask ? "_m" : "")) {
+  mSignature(stringClassEndsSignature(mStrings, basis, mGuards, mHasFollows, mHasTextMask)) {
 }
 
-void StringClassKernel::generatePabloMethod() {
+void StringClassEnds::generatePabloMethod() {
     PabloBuilder pb(getEntryScope());
-    const std::vector<PabloAST *> basis = getInputStreamSet("basis");
-    const unsigned L = maxStringLength(mStrings, mGuards);
-    // The basis looked ahead by each offset, and a character class compiler for each.
-    std::vector<std::unique_ptr<cc::Parabix_CC_Compiler>> compilers;
-    for (unsigned v = 0; v < L; ++v) {
-        std::vector<PabloAST *> ahead;
-        for (PabloAST * b : basis) ahead.push_back(v == 0 ? b : pb.createLookahead(b, v));
-        compilers.emplace_back(std::make_unique<cc::Parabix_CC_Compiler>(ahead));
-    }
-    // A character class at offset v (within the text mask, with one).
-    PabloAST * const textMask = mHasTextMask ? getInputStreamSet("textMask")[0] : nullptr;
-    auto charAt = [&](unsigned v, re::CC * cc) {
-        PabloAST * const c = compilers[v]->compileCC(cc, pb);
-        if (textMask == nullptr) return c;
-        return pb.createAnd(c, (v == 0) ? textMask : pb.createLookahead(textMask, v));
-    };
-    // The positions with no region follow within the next v + 1 positions.
-    std::vector<PabloAST *> followFree;
+    cc::Parabix_CC_Compiler ccc(getInputStreamSet("basis"));
+    const StringClassShape shape(mStrings, mGuards);
+    // The positions that an occurrence may cover.
+    PabloAST * matchable = mHasTextMask ? getInputStreamSet("textMask")[0] : nullptr;
     if (mHasFollows) {
-        PabloAST * const follows = getInputStreamSet("follows")[0];
-        PabloAST * any = follows;
-        followFree.push_back(pb.createNot(any));
-        for (unsigned v = 1; v < L; ++v) {
-            any = pb.createOr(any, pb.createLookahead(follows, v));
-            followFree.push_back(pb.createNot(any));
+        PabloAST * const free = pb.createNot(getInputStreamSet("follows")[0]);
+        matchable = matchable ? pb.createAnd(matchable, free) : free;
+    }
+    auto charClass = [&](re::CC * cc, PabloBuilder & b) {
+        PabloAST * const c = ccc.compileCC(cc, b);
+        return matchable ? b.createAnd(c, matchable) : c;
+    };
+    // The characters after the first IfInsertionGap of a string are matched
+    // only where a match of those is pending, as in the RE compiler; their
+    // classes are computed there, other than those of several strings.
+    const size_t gap = std::max(IfInsertionGap, 1);
+    std::vector<const std::vector<re::CC *> *> sequences;
+    for (const auto & s : mStrings) sequences.push_back(&s);
+    for (const auto & g : shape.guards) sequences.push_back(&g);
+    std::map<std::string, std::pair<re::CC *, std::set<size_t>>> users;
+    for (size_t i = 0; i < sequences.size(); ++i) {
+        for (size_t k = gap; k < sequences[i]->size(); ++k) {
+            re::CC * const cc = (*sequences[i])[k];
+            auto & u = users[cc->canonicalName()];
+            u.first = cc;
+            u.second.insert(i);
         }
     }
-    // The start positions of the strings, by length.
-    std::map<unsigned, PabloAST *> startsByLength;
-    PabloAST * allStarts = pb.createZeroes();
-    for (const auto & str : mStrings) {
-        PabloAST * start = pb.createInFile(pb.createOnes());
-        for (unsigned k = 0; k < str.size(); ++k) {
-            start = pb.createAnd(start, charAt(k, str[k]));
-        }
-        if (mHasFollows) {
-            start = pb.createAnd(start, followFree[str.size() - 1]);
-        }
-        // Not where a guard follows (within the region).
-        const size_t i = &str - mStrings.data();
-        if (i < mGuards.size()) {
-            for (const auto & guard : mGuards[i]) {
-                PabloAST * follows = pb.createInFile(pb.createOnes());
-                for (unsigned k = 0; k < guard.size(); ++k) {
-                    follows = pb.createAnd(follows, charAt(static_cast<unsigned>(str.size() + k), guard[k]));
-                }
-                if (mHasFollows) {
-                    follows = pb.createAnd(follows, followFree[str.size() + guard.size() - 1]);
-                }
-                start = pb.createAnd(start, pb.createNot(follows));
-            }
-        }
-        const unsigned M = static_cast<unsigned>(str.size());
-        auto f = startsByLength.find(M);
-        startsByLength[M] = (f == startsByLength.end()) ? start : pb.createOr(f->second, start);
-        allStarts = pb.createOr(allStarts, start);
+    for (const auto & u : users) {
+        if (u.second.second.size() > 1) charClass(u.second.first, pb);
     }
-    // Fill the M positions of each occurrence of a string of length M; the
-    // last of them is the end of the occurrence.
+    std::function<PabloAST *(const std::vector<re::CC *> &, size_t, PabloAST *, PabloBuilder &)> match =
+    [&](const std::vector<re::CC *> & str, size_t k, PabloAST * m, PabloBuilder & b) -> PabloAST * {
+        for (const size_t end = std::min(k + gap, str.size()); k < end; ++k) {
+            PabloAST * const c = charClass(str[k], b);
+            m = m ? b.createAnd(b.createAdvance(m, 1), c) : c;
+        }
+        if (k == str.size()) return m;
+        Var * const rest = b.createVar("rest", b.createZeroes());
+        auto nested = b.createScope();
+        nested.createAssign(rest, match(str, k, m, nested));
+        b.createIf(m, nested);
+        return rest;
+    };
+    std::vector<PabloAST *> ends(shape.streams(), pb.createZeroes());
+    for (size_t i = 0; i < sequences.size(); ++i) {
+        const size_t out = (i < mStrings.size()) ? shape.groupOf[i] : (shape.groups.size() + i - mStrings.size());
+        ends[out] = pb.createOr(ends[out], match(*sequences[i], 0, nullptr, pb));
+    }
+    for (PabloAST * & e : ends) e = pb.createInFile(e);
+    writeOutputStreamSet("ends", ends);
+}
+
+StringClassSpans::StringClassSpans(LLVMTypeSystemInterface & ts, StringClassShape shape, StreamSet * ends,
+                                   StreamSet * fillStartsEnds)
+: PabloKernel(ts, "StringClassSpans" + shape.name(),
+              {Binding{"ends", ends, FixedRate(1), LookAhead(shape.lookahead())}},
+              {Binding{"fillStartsEnds", fillStartsEnds}}),
+  mShape(std::move(shape)) {
+}
+
+void StringClassSpans::generatePabloMethod() {
+    PabloBuilder pb(getEntryScope());
+    const std::vector<PabloAST *> streams = getInputStreamSet("ends");
+    auto ahead = [&](unsigned stream, unsigned n) -> PabloAST * {
+        return (n == 0) ? streams[stream] : pb.createLookahead(streams[stream], n);
+    };
+    const unsigned groups = static_cast<unsigned>(mShape.groups.size());
     PabloAST * fill = pb.createZeroes();
+    PabloAST * starts = pb.createZeroes();
     PabloAST * ends = pb.createZeroes();
-    for (const auto & m : startsByLength) {
-        PabloAST * shifted = m.second;
-        PabloAST * filled = shifted;
-        for (unsigned i = 1; i < m.first; ++i) {
-            shifted = pb.createAdvance(shifted, 1);
-            filled = pb.createOr(filled, shifted);
+    for (unsigned i = 0; i < groups; ++i) {
+        const auto & g = mShape.groups[i];
+        PabloAST * s = ahead(i, g.length - 1);
+        PabloAST * e = streams[i];
+        // Not where a guard ends after the end, by its length.
+        for (unsigned k : g.guards) {
+            const unsigned n = static_cast<unsigned>(mShape.guards[k].size());
+            s = pb.createAnd(s, pb.createNot(ahead(groups + k, g.length - 1 + n)));
+            e = pb.createAnd(e, pb.createNot(ahead(groups + k, n)));
         }
-        fill = pb.createOr(fill, filled);
-        ends = pb.createOr(ends, shifted);
+        fill = pb.createOr(fill, (g.length == 1) ? e : pb.createIntrinsicCall(pablo::Intrinsic::InclusiveSpan, {s, e}));
+        starts = pb.createOr(starts, s);
+        ends = pb.createOr(ends, e);
     }
-    writeOutputStreamSet("fillStartsEnds", std::vector<PabloAST *>{fill, allStarts, ends});
+    writeOutputStreamSet("fillStartsEnds", std::vector<PabloAST *>{fill, starts, ends});
+}
+
+// The fill, starts and ends of a string class (see StringClassEnds).
+static StreamSet * stringClassFillStartsEnds(PipelineBuilder & P, std::vector<std::vector<re::CC *>> strings,
+                                             StreamSet * basis, StreamSet * follows = nullptr,
+                                             StringGuards guards = {}, StreamSet * textMask = nullptr) {
+    StringClassShape shape(strings, guards);
+    StreamSet * const ends = P.CreateStreamSet(shape.streams());
+    P.CreateKernelCall<StringClassEnds>(std::move(strings), basis, ends, follows, std::move(guards), textMask);
+    StreamSet * const fillStartsEnds = P.CreateStreamSet(3);
+    P.CreateKernelCall<StringClassSpans>(std::move(shape), ends, fillStartsEnds);
+    return fillStartsEnds;
 }
 
 StringClassStarIndex::StringClassStarIndex(LLVMTypeSystemInterface & ts, StreamSet * fillStartsEnds, StreamSet * H,
@@ -1422,14 +1487,19 @@ static bool expandsTooFar(RE * re, const cc::Alphabet * lengthAlphabet, const RE
 // --max-log2-repetition-steps, whatever the mode.
 static std::vector<PreconditionFailure> repetitionLimitFailures(RE * re, RE_Goal goal);
 
-// The mode of an RE, and (notByteMode) why byte mode is not used, if it is not.
-static RE_Mode determineMode(RE * re, const RE_ModeOptions & opts, std::string & notByteMode) {
+static const char * const RequiresUnicodeIndexing = "full Unicode indexing is required (by -Unicode-lines, references "
+                                                    "in a replacement, or the tool)";
+
+// The mode of an RE, and why byte mode (notByteMode) and the UTF-8 indexed mode
+// (notIndexedMode) are not used, if they are not.
+static RE_Mode determineMode(RE * re, const RE_ModeOptions & opts, std::string & notByteMode, std::string & notIndexedMode) {
     RE_Mode mode;
     // Ill-formed UTF-8 input dropped (see codegen::UTF8Errors) leaves the
     // characters around it adjacent: only the positions of characters (full
     // Unicode indexing) skip it, not those of code units.
     if (!opts.wellFormedInput && codegen::UTF8Errors == codegen::UTF8ErrorMode::DropBadInput) {
         notByteMode = "ill-formed UTF-8 input is dropped (-UTF8Errors), which needs full Unicode indexing";
+        notIndexedMode = notByteMode;
         mode.lengthAlphabet = &cc::Unicode;
         mode.indexAlphabet = &cc::Unicode;
         return mode;
@@ -1444,8 +1514,7 @@ static RE_Mode determineMode(RE * re, const RE_ModeOptions & opts, std::string &
         useFixedUTF8 = false;
     };
     if (opts.unicodeIndexingOverride) exclude("-UnicodeIndexing is given");
-    if (opts.forceUnicodeIndexing) exclude("full Unicode indexing is required (by -Unicode-lines, references "
-                                           "in a replacement, or the tool)");
+    if (opts.forceUnicodeIndexing) exclude(RequiresUnicodeIndexing);
     if (!validateFixedUTF8(re)) exclude("it has a class of characters of several UTF-8 lengths, a property, "
                                         "a name or `.`");
     if (hasReference(re)) exclude("it has a back reference");
@@ -1529,15 +1598,22 @@ static RE_Mode determineMode(RE * re, const RE_ModeOptions & opts, std::string &
         // (Boundaries are computed for the UTF-8 index, see
         // UnicodePropertyLogic; lookaheads of one UTF-8 length are read
         // over code units, see UTF8IndexedLookaheads.)
-        bool useIndexedUTF8 = !opts.unicodeBasisOverride
-                                    && !hasReference(re)
-                                    && !opts.forceUnicodeIndexing
-                                    && !hasVariableUTF8Lookahead(re);
+        bool useIndexedUTF8 = true;
+        auto excludeIndexed = [&](const char * reason) {
+            if (useIndexedUTF8) notIndexedMode = reason;
+            useIndexedUTF8 = false;
+        };
+        if (opts.unicodeBasisOverride) excludeIndexed("-UnicodeBasisMode is given");
+        if (opts.forceUnicodeIndexing) excludeIndexed(RequiresUnicodeIndexing);
+        if (hasReference(re)) excludeIndexed("it has a back reference");
+        if (useIndexedUTF8 && hasVariableUTF8Lookahead(re)) {
+            excludeIndexed("it has a lookahead that needs one position per character throughout");
+        }
         // The starts of the matches (MatchStarts, SearchReplace) are found in
         // the UTF-8 indexed mode only if every alternative has a forward
         // strategy for them there.
         if (useIndexedUTF8 && codeUnitGoal && utf8IndexedStartsFailures(re, opts)) {
-            useIndexedUTF8 = false;
+            excludeIndexed("the starts of its matches are needed, and an alternative has no strategy for them there");
         }
         // Where spans are computed (see above), some span algorithms count
         // one position per code unit and do not apply in the UTF-8 indexed
@@ -1545,10 +1621,10 @@ static RE_Mode determineMode(RE * re, const RE_ModeOptions & opts, std::string &
         // only if every span is exact there.
         if (useIndexedUTF8 && ((opts.goal == RE_Goal::MatchSpans) || opts.spansComputed || opts.partialSpans) &&
                 utf8IndexedSpanFailures(re, opts)) {
-            useIndexedUTF8 = false;
+            excludeIndexed("its spans are not exact there");
         }
         if (useIndexedUTF8 && expandsTooFar(re, &cc::Unicode, opts)) {
-            useIndexedUTF8 = false;
+            excludeIndexed("it has a bounded repetition expanded too far on code units");
         }
         if (useIndexedUTF8) {
             mode.indexAlphabet = &cc::UTF8;
@@ -1647,9 +1723,68 @@ static std::vector<PreconditionFailure> repetitionLimitFailures(RE * re, RE_Goal
     return failures;
 }
 
+namespace {
+void reportFailures(const std::vector<PreconditionFailure> & failures);
+}
+
+static RE_Mode modeOf(RE_ForcedMode m) {
+    RE_Mode mode{&cc::Unicode, &cc::Unicode};
+    if (m == RE_ForcedMode::Byte) mode.lengthAlphabet = &cc::UTF8;
+    if (m != RE_ForcedMode::UnicodeIndexed) mode.indexAlphabet = &cc::UTF8;
+    return mode;
+}
+
+static const char * forcedModeName(RE_ForcedMode m) {
+    switch (m) {
+        case RE_ForcedMode::Auto: return "auto";
+        case RE_ForcedMode::Byte: return "byte";
+        case RE_ForcedMode::UTF8Indexed: return "utf8";
+        case RE_ForcedMode::UnicodeIndexed: return "unicode";
+    }
+    return "";
+}
+
+// Why a mode given for an RE (RE_ModeOptions::forcedMode) would match it wrongly,
+// with no other precondition to report it; empty if it would not.
+static std::string wrongInForcedMode(RE * re, const RE_ModeOptions & opts) {
+    if ((opts.forcedMode == RE_ForcedMode::Auto) || (opts.forcedMode == RE_ForcedMode::UnicodeIndexed)) return "";
+    if (opts.forceUnicodeIndexing) return RequiresUnicodeIndexing;
+    if (!opts.wellFormedInput && codegen::UTF8Errors == codegen::UTF8ErrorMode::DropBadInput) {
+        return "ill-formed UTF-8 input is dropped, which needs full Unicode indexing";
+    }
+    if (opts.forcedMode == RE_ForcedMode::UTF8Indexed) {
+        return hasReference(re) ? "a back reference is at a distance in characters" : "";
+    }
+    if (!validateFixedUTF8(re)) {
+        // (An item after such a class is taken to be a code unit after it.)
+        return "a class of characters of several UTF-8 lengths, a property, a name or `.` takes one code unit there";
+    }
+    const bool codeUnitGoal = (opts.goal == RE_Goal::MatchStarts) || (opts.goal == RE_Goal::SearchReplace);
+    if ((codeUnitGoal || hasAssertion(re)) && (getLengthRange(re, &cc::UTF8).first == 0)) {
+        return "an empty match may be found within a character";
+    }
+    if (opts.partialSpans && hasNonASCIIClass(re) && byteModePartialSpans(re, opts)) {
+        return "partial spans in code units may split a character";
+    }
+    return "";
+}
+
+static std::vector<PreconditionFailure> forcedModeFailures(const PreparedRE & prepared) {
+    const std::string wrong = wrongInForcedMode(prepared.re, prepared.options);
+    if (wrong.empty()) return {};
+    return {PreconditionFailure{prepared.options.goal, prepared.re,
+            std::string("--re-mode=") + forcedModeName(prepared.options.forcedMode) + ": " + wrong}};
+}
+
 static RE_Mode determineREMode(RE * re, const RE_ModeOptions & opts) {
-    std::string notByteMode;
-    const RE_Mode mode = determineMode(re, opts, notByteMode);
+    std::string notByteMode, notIndexedMode;
+    RE_Mode mode;
+    if ((opts.forcedMode != RE_ForcedMode::Auto) && !opts.forceUnicodeIndexing) {
+        mode = modeOf(opts.forcedMode);
+        notByteMode = "another mode is given (--re-mode)";
+    } else {
+        mode = determineMode(re, opts, notByteMode, notIndexedMode);
+    }
     // The rules of a grammar of octets are matched over the code units of the
     // input: in byte mode only (doc/abnf-grammars.md §3.3).
     if ((mode.indexAlphabet != &cc::UTF8 || mode.lengthAlphabet != &cc::UTF8) && hasCodeUnitCC(re)) {
@@ -1699,6 +1834,7 @@ static PreparedRE prepareFor(RE * re, const RE_ModeOptions & opts, RE * replacem
     prepared.options.atomicGroups = atomic.mFound;
     if (repetitionLimitFailures(prepared.re, opts.goal).empty()) {
         prepared.mode = determineREMode(prepared.re, prepared.options);
+        if (PrintOptionIsSet(ShowPlan)) prepared.otherModes = otherModes(prepared);
     } else {
         // The RE will be refused (see checkPreconditions). Determining the mode would run
         // the passes and analyses that the limits are to avoid.
@@ -1707,6 +1843,8 @@ static PreparedRE prepareFor(RE * re, const RE_ModeOptions & opts, RE * replacem
     if (useClusters) {
         if (opts.goal != RE_Goal::MatchEnds || opts.spansComputed || opts.partialSpans) {
             clusters.failure = "the starts of matches are required";
+        } else if (opts.forcedMode != RE_ForcedMode::Auto) {
+            clusters.failure = "another mode is given (--re-mode)";
         } else if (opts.unicodeBasisOverride) {
             clusters.failure = "the Unicode basis is required (unicodeBasisOverride)";
         }
@@ -1716,6 +1854,7 @@ static PreparedRE prepareFor(RE * re, const RE_ModeOptions & opts, RE * replacem
             overClusters.re = clusters.re;
             overClusters.mode = RE_Mode{&cc::Unicode, &cc::Unicode};
             overClusters.clusters = clusters.alphabet;
+            overClusters.otherModes.clear();    // (those of the RE over characters)
             // (The RE over characters, if it is matched where this one is not.)
             if (checkPreconditions(overClusters).empty() || !checkPreconditions(prepared).empty()) return overClusters;
             prepared.notClusters = "its preconditions are not met";
@@ -1741,7 +1880,7 @@ PreparedSearchReplace prepareSearchReplace(RE * search, RE * replacement, const 
     // supported with it (as the starts of some searches, found on the code
     // units only).  (A search prepared on UTF-8 code units has a source of
     // UTF-8.)
-    if (!o.forceUnicodeIndexing && (sr.search.mode.indexAlphabet != &cc::Unicode) && !utf8References(sr)) {
+    if (!o.forceUnicodeIndexing && (o.forcedMode == RE_ForcedMode::Auto) && (sr.search.mode.indexAlphabet != &cc::Unicode) && !utf8References(sr)) {
         o.forceUnicodeIndexing = true;
         PreparedSearchReplace forced;
         forced.search = prepareFor(search, o, replacement);
@@ -1895,9 +2034,11 @@ private:
 };
 
 // What, in an RE as prepared (including the definitions of names), needs the
-// codepoints of the text rather than the classes of its CCs: properties
-// (compiled as kernels over the basis), references, CCs of other alphabets
-// and names without definitions.  The first found is reported.
+// codepoints of the text rather than the classes of its CCs: boundaries and
+// properties that are not resolved to a class (compiled as kernels over the
+// basis), references, CCs of other alphabets and names without definitions.
+// The first found is reported.  The classes of the other properties are
+// collected, for the partition of the codepoints.
 struct CodepointNeeds final : public RE_Inspector {
     CodepointNeeds() : RE_Inspector(NameProcessingMode::ProcessDefinition, InspectionMode::IgnoreNonUnique) {}
     void inspectName(Name * n) override {
@@ -1908,7 +2049,12 @@ struct CodepointNeeds final : public RE_Inspector {
         }
     }
     void inspectPropertyExpression(PropertyExpression * pe) override {
-        need("the property " + pe->getFullName() + " is compiled from the codepoints");
+        CC * const cc = exactCharClass(pe);
+        if (cc && (cc->getAlphabet() == &cc::Unicode)) {
+            mPropertyClasses.push_back(cc);
+        } else {
+            need("the property " + pe->getFullName() + " is compiled from the codepoints");
+        }
     }
     void inspectReference(Reference * r) override {
         need("the reference " + r->getName() + " compares codepoints");
@@ -1920,6 +2066,7 @@ struct CodepointNeeds final : public RE_Inspector {
         if (mReason.empty()) mReason = reason;
     }
     std::string mReason;
+    re::CC_Set mPropertyClasses;
 };
 }
 
@@ -2141,6 +2288,7 @@ void RE_PipelineBuilder::ensurePrepared(RE *& re) {
     // pipelines are unions, intersections and complements of these, which
     // the codes express (see cc::MultiplexedAlphabet::transformCC).
     cc::MultiplexedAlphabet * mpx = nullptr;
+    CodepointNeeds needs;
     if (re::Multiplexing == re::MultiplexMode::Off) {
         mMultiplexingFailure = "multiplexing is off (--re-multiplex)";
     } else if (mModeOptions.unicodeBasisOverride) {
@@ -2148,16 +2296,20 @@ void RE_PipelineBuilder::ensurePrepared(RE *& re) {
     } else if (mNeedsCodepoints) {
         mMultiplexingFailure = "the text of the replacement needs the codepoints";
     } else {
-        CodepointNeeds needs;
         needs.inspectRE(re);
         mMultiplexingFailure = needs.mReason;
     }
     if (mMultiplexingFailure.empty()) {
-        mpx = cc::makeMultiplexedAlphabet("mpx", re::collectCCs(re, cc::Unicode, re::NameProcessingMode::ProcessDefinition));
+        re::CC_Set classes = re::collectCCs(re, cc::Unicode, re::NameProcessingMode::ProcessDefinition);
+        classes.insert(classes.end(), needs.mPropertyClasses.begin(), needs.mPropertyClasses.end());
+        // An RE without classes (only `.`) distinguishes no characters: the
+        // codes, of which there has to be a stream, are of any class.
+        if (std::all_of(classes.begin(), classes.end(), [](const CC * cc) {return cc->empty();})) {
+            classes.push_back(makeCC(0x0A, &cc::Unicode));
+        }
+        mpx = cc::makeMultiplexedAlphabet("mpx", classes);
         const unsigned bits = mpx->getMultiplexedCCs().size();
-        if (bits == 0) {
-            mMultiplexingFailure = "the regular expression has no character classes";
-        } else if ((re::Multiplexing == re::MultiplexMode::Auto) && (bits > re::MultiplexedStreamLimit)) {
+        if ((re::Multiplexing == re::MultiplexMode::Auto) && (bits > re::MultiplexedStreamLimit)) {
             // More streams than the limit are not worth computing from the
             // UTF-8 basis in place of the 21 of the Unicode basis.
             mMultiplexingFailure = "its codes need " + std::to_string(bits) + " streams, more than " +
@@ -2490,11 +2642,19 @@ void RE_PipelineBuilder::compileProperty(PropertyExpression * pe) {
         addExternal("\\b{" + pe->getFullName() + "}", ExternalStream{ExternalStreamKind::ZeroWidth, 1, {0, 0}, boundaryMarks(pe)});
         return;
     }
-    if (mCtxt.mMultiplexed) {
-        llvm::report_fatal_error("RE_PipelineBuilder: property " + llvm::StringRef(pe->getFullName()) +
-                                 " is compiled from the codepoints, not with a multiplexed basis");
-    }
     StreamSet * pStrm  = mPB.CreateStreamSet(1);
+    if (mCtxt.mMultiplexed) {
+        // The class of a property is a union of the sets of the codes (see
+        // CodepointNeeds).
+        CC * const cc = exactCharClass(pe);
+        if (cc == nullptr) {
+            llvm::report_fatal_error("RE_PipelineBuilder: property " + llvm::StringRef(pe->getFullName()) +
+                                     " is compiled from the codepoints, not with a multiplexed basis");
+        }
+        compileClasses(std::vector<CC *>{cc}, pStrm);
+        addExternal(pe->getFullName(), ExternalStream{ExternalStreamKind::FixedLength, 0, {1, 1}, pStrm});
+        return;
+    }
     UnicodePropertyLogic(mPB, pe, mCtxt.mCodeUnitStream, mCtxt.mIndexStream, pStrm, mCtxt.mMatchStarts, mCtxt.mMatchFollows);
     std::string propName = pe->getFullName();
     if (pe->getKind() == re::PropertyExpression::Kind::Codepoint) {
@@ -2871,6 +3031,7 @@ StreamSet * RE_PipelineBuilder::unicodeIndexedStarts(RE * re) {
     RE_ModeOptions opts = mModeOptions;
     opts.goal = RE_Goal::MatchStarts;
     opts.forceUnicodeIndexing = true;
+    opts.forcedMode = RE_ForcedMode::Auto;
     opts.reversal = false;  // (see UnicodeLookaheadNamer)
     opts.partialSpans = false;
     opts.spansComputed = false;
@@ -3059,7 +3220,8 @@ static LookaheadPlan planLookaheadDefinition(Name * n, const cc::Alphabet * leng
 //                several UTF-8 lengths), by CharClassesKernel (see
 //                applyModePasses);
 //   StringClass: a repetition of a string class named by StringClassRepNamer:
-//                the fill, starts and ends of the class (StringClassKernel);
+//                the fill, starts and ends of the class, or only the ends of
+//                a single string (StringClassEnds, StringClassSpans);
 //   FilteredRepetition: a repetition filtered by the occurrences of its
 //                characteristic subexpression (see filteredRepetition and
 //                planEnds);
@@ -3841,7 +4003,18 @@ void RE_PipelineBuilder::filteredRepetition(const EndsPlan & plan) {
         mPB.CreateKernelFamilyCall<RE_Kernel>(mCtxt, e, s);
         return s;
     };
-    StreamSet * const occurrences = ends(plan.C);
+    StreamSet * occurrences = ends(plan.C);
+    // The region follows bound the lag of the kernels in the positions of the
+    // occurrences, which run when a block of these is complete: without them
+    // the pipeline holds the text from one occurrence to the next, and that of
+    // a text with no occurrences whole.  A match lies within its region, so no
+    // follow is between an occurrence and the next one linked to it by a step:
+    // these positions, of no start, step or last, change no run of steps.
+    if (mCtxt.mMatchFollows) {
+        StreamSet * const bounded = mPB.CreateStreamSet(1);
+        OrCombine(mPB, occurrences, mCtxt.mMatchFollows, bounded);
+        occurrences = bounded;
+    }
     StreamSet * const start = mPB.CreateStreamSet(1);
     compileMatchEnds(*plan.start, start);
     StreamSet * const step = ends(plan.step);
@@ -4035,13 +4208,14 @@ static RE_Decision modeDecision(const cc::Alphabet * lengthAlphabet, const cc::A
     p.codeUnitAlphabet = codeUnitAlphabet;
     p.clusters = clusters != nullptr;
     d.strategy = p.modeName();
-    if (!notClusters.empty()) d.rejected.push_back("grapheme cluster indexed (" + notClusters + ")");
+    if (!notClusters.empty()) d.rejected.push_back("grapheme cluster indexed: " + notClusters);
     return d;
 }
 
 void RE_PipelineBuilder::showPlan(RE_Goal goal, const std::vector<RE_Decision> & decisions) {
     if (!PrintOptionIsSet(ShowPlan) || mPlanHidden) return;
     std::vector<RE_Decision> all{modeDecision(mCtxt.mLengthAlphabet, mCtxt.mCodeUnitAlphabet, goal, mClusters, mNotClusters)};
+    all.front().rejected.insert(all.front().rejected.end(), mOtherModes.begin(), mOtherModes.end());
     all.insert(all.end(), decisions.begin(), decisions.end());
     if (mRE) {
         const ModeExternals named{mNamedClasses, mNamedStringClasses};
@@ -4207,17 +4381,18 @@ StreamSet * RE_PipelineBuilder::chainMatchStarts(const std::vector<LookaheadSegm
         }
         if (!seg->strings.empty()) {
             // A string class (see StringClassStarIndex).
-            StreamSet * const fillStartsEnds = mPB.CreateStreamSet(3);
+            StreamSet * fillStartsEnds = nullptr;
             if ((seg->strings.size() == 1) && (seg->strings[0].size() == 1) && seg->guards.empty()) {
                 // A class X (of one-character strings): fill, starts and ends
                 // are all X, which may already be an external.
                 StreamSet * const X = classStream(seg->re, seg->cc);
+                fillStartsEnds = mPB.CreateStreamSet(3);
                 mPB.CreateKernelCall<CharClassFillStartsEnds>(X, mCtxt.mMatchFollows, fillStartsEnds);
             } else {
                 StringGuards guards;
                 for (const auto & g : seg->guards) guards.push_back(codeUnitStrings(g));
-                mPB.CreateKernelCall<StringClassKernel>(codeUnitStrings(seg->strings), codeUnitBasis(), fillStartsEnds,
-                                                        mCtxt.mMatchFollows, std::move(guards), mCtxt.mTextMask);
+                fillStartsEnds = stringClassFillStartsEnds(mPB, codeUnitStrings(seg->strings), codeUnitBasis(),
+                                                           mCtxt.mMatchFollows, std::move(guards), mCtxt.mTextMask);
             }
             StreamSet * const index = mPB.CreateStreamSet(1);
             StreamSet * const good = mPB.CreateStreamSet(1);
@@ -4314,6 +4489,9 @@ void RE_PipelineBuilder::usePrepared(const PreparedRE & prepared) {
     if (mHaveSourceContext) {
         mModeOptions = prepared.options;
         mMode = prepared.mode;
+        mOtherModes = prepared.otherModes;
+        // (For a client that has not checked the preconditions.)
+        reportFailures(forcedModeFailures(prepared));
         mHaveMode = true;
         mClusters = prepared.clusters;
         mNotClusters = prepared.notClusters;
@@ -5375,9 +5553,8 @@ StreamSet * RE_PipelineBuilder::chainFormStarts(const ChainForm & form, std::vec
         if (f->kind == 's') {
             strm = classStream(f->re, f->cc);
         } else {
-            strm = mPB.CreateStreamSet(3);
-            mPB.CreateKernelCall<StringClassKernel>(codeUnitStrings(f->strings), codeUnitBasis(), strm, mCtxt.mMatchFollows,
-                                                    StringGuards{}, mCtxt.mTextMask);
+            strm = stringClassFillStartsEnds(mPB, codeUnitStrings(f->strings), codeUnitBasis(), mCtxt.mMatchFollows,
+                                             StringGuards{}, mCtxt.mTextMask);
         }
         finalSteps.push_back(ChainCoverage::Final{f->kind, strm});
     }
@@ -7524,12 +7701,20 @@ static RE * spanFactoringOf(RE * re, const cc::Alphabet * lengthAlphabet, const 
     return xfrmedRE;
 }
 
-// The RE with each R{m} (or R, for m = 1) of its main sequence followed by a
-// star of a string class of the same strings (StringClassRepNamer's form of
-// R{m,}) as R{m,}.
+// The RE with each R{m} of its main sequence followed by a star of a string
+// class of the same strings, or repetition N{1,} of the name of one
+// (StringClassRepNamer's forms of R{m,}), as R{m,}.
 static RE * rejoinRepetitionStars(RE * re) {
+    auto plus = [](RE * r) -> RE * {
+        Rep * const rep = dyn_cast<Rep>(r);
+        if ((rep == nullptr) || (rep->getLB() != 1) || (rep->getUB() != Rep::UNBOUNDED_REP)) return r;
+        Name * const n = dyn_cast<Name>(rep->getRE());
+        std::vector<std::vector<CC *>> strings;
+        if ((n == nullptr) || (n->getDefinition() == nullptr) || !parseStringClass(n->getDefinition(), strings)) return r;
+        return makeRep(n->getDefinition(), 1, Rep::UNBOUNDED_REP);
+    };
     Seq * const seq = dyn_cast<Seq>(re);
-    if (seq == nullptr) return re;
+    if (seq == nullptr) return plus(re);
     const MemoizerComparator less;
     auto same = [&](RE * a, RE * b) {return !less(a, b) && !less(b, a);};
     std::vector<RE *> items;
@@ -7556,7 +7741,8 @@ static RE * rejoinRepetitionStars(RE * re) {
                 }
             }
         }
-        items.push_back(item);
+        items.push_back(plus(item));
+        changed |= (items.back() != item);
     }
     return changed ? makeSeq(items.begin(), items.end()) : re;
 }
@@ -8396,11 +8582,18 @@ std::vector<PreconditionFailure> ModeTransformation::failures(RE * transformed, 
 }
 }
 
+// The preconditions checked before the mode passes: the limits of repetitions, and
+// whether a mode given for the RE would match it wrongly.
+static std::vector<PreconditionFailure> preliminaryFailures(const PreparedRE & prepared) {
+    const auto failures = repetitionLimitFailures(prepared.re, prepared.options.goal);
+    return failures.empty() ? forcedModeFailures(prepared) : failures;
+}
+
 // The preconditions of a prepared RE (see checkPreconditions), and whether
 // the starts of its matches are found by reversal (byReversal).
 static std::vector<PreconditionFailure> modeFailures(const PreparedRE & prepared, const cc::Alphabet * sourceEncoding,
                                                      bool & byReversal) {
-    std::vector<PreconditionFailure> beyondLimits = repetitionLimitFailures(prepared.re, prepared.options.goal);
+    std::vector<PreconditionFailure> beyondLimits = preliminaryFailures(prepared);
     if (!beyondLimits.empty()) return beyondLimits;
     // (The codes of a multiplexed alphabet are characters of its source.)
     if (const auto * mpx = dyn_cast_or_null<cc::MultiplexedAlphabet>(sourceEncoding)) {
@@ -8526,6 +8719,48 @@ std::vector<PreconditionFailure> checkPreconditions(const PreparedRE & prepared,
     return modeFailures(prepared, sourceEncoding, byReversal);
 }
 
+std::vector<std::string> otherModes(const PreparedRE & prepared) {
+    std::vector<std::string> modes;
+    if (hasCodeUnitCC(prepared.re)) return modes;   // (octets: byte mode only)
+    const RE_ModeOptions & opts = prepared.options;
+    const bool chosen = (opts.forcedMode == RE_ForcedMode::Auto) || opts.forceUnicodeIndexing;
+    std::string notByteMode, notIndexedMode;
+    if (chosen) determineMode(prepared.re, opts, notByteMode, notIndexedMode);
+    for (const RE_ForcedMode m : {RE_ForcedMode::Byte, RE_ForcedMode::UTF8Indexed, RE_ForcedMode::UnicodeIndexed}) {
+        const RE_Mode mode = modeOf(m);
+        if ((mode.lengthAlphabet == prepared.mode.lengthAlphabet) && (mode.indexAlphabet == prepared.mode.indexAlphabet)) continue;
+        RE_Plan named;
+        named.lengthAlphabet = mode.lengthAlphabet;
+        named.codeUnitAlphabet = mode.indexAlphabet;
+        std::string why = (m == RE_ForcedMode::Byte) ? notByteMode : (m == RE_ForcedMode::UTF8Indexed) ? notIndexedMode : "";
+        if (why.empty()) {
+            RE_Plan used;
+            used.lengthAlphabet = prepared.mode.lengthAlphabet;
+            used.codeUnitAlphabet = prepared.mode.indexAlphabet;
+            why = chosen ? "the " + used.modeName() + " mode comes first" : "another mode is given";
+        }
+        PreparedRE given = prepared;
+        given.mode = mode;
+        given.options.forcedMode = m;
+        auto failures = checkPreconditions(given, &cc::UTF8);
+        if (failures.empty() && opts.spansComputed && !opts.partialSpans && (opts.goal == RE_Goal::MatchEnds)) {
+            // (Exact spans, as icgrep requires for -o.)
+            given.options.goal = RE_Goal::MatchSpans;
+            failures = checkPreconditions(given, &cc::UTF8);
+        }
+        const std::string option = std::string("--re-mode=") + forcedModeName(m);
+        if (failures.empty()) {
+            why += "; possible with " + option;
+        } else {
+            std::string reason = failures.front().reason;
+            if (reason.compare(0, option.size(), option) == 0) reason = reason.substr(option.size() + 2);
+            why += (reason == why) ? "; not possible" : "; not possible: " + reason;
+        }
+        modes.push_back(named.modeName() + ": " + why);
+    }
+    return modes;
+}
+
 //  (As modeFailures, keeping the RE as transformed.)
 RE_Plan planRE(const PreparedRE & prepared, const cc::Alphabet * sourceEncoding) {
     if (const auto * mpx = dyn_cast_or_null<cc::MultiplexedAlphabet>(sourceEncoding)) {
@@ -8540,7 +8775,7 @@ RE_Plan planRE(const PreparedRE & prepared, const cc::Alphabet * sourceEncoding)
         plan.lengthAlphabet = prepared.mode.lengthAlphabet;
         plan.codeUnitAlphabet = &cc::UTF8;
     }
-    plan.failures = repetitionLimitFailures(prepared.re, prepared.options.goal);
+    plan.failures = preliminaryFailures(prepared);
     if (!plan.failures.empty()) {
         plan.compiled = prepared.re;
         plan.startsByReversal = false;
@@ -11222,9 +11457,18 @@ RE * RE_PipelineBuilder::applyModePasses(RE * re, RE_Goal goal) {
     }
 
     for (auto & m : M.SCnamer.mStrings) {
-        StreamSet * fillStartsEnds = mPB.CreateStreamSet(3);
-        mPB.CreateKernelCall<StringClassKernel>(codeUnitStrings(m.second), codeUnitBasis(), fillStartsEnds);
-        addExternal(m.first, ExternalStream{ExternalStreamKind::StringClassRep, 0, {0, 0}, fillStartsEnds});
+        if (re::isRepeatableStringClass(m.second)) {
+            StreamSet * const fillStartsEnds = stringClassFillStartsEnds(mPB, codeUnitStrings(m.second), codeUnitBasis());
+            addExternal(m.first, ExternalStream{ExternalStreamKind::StringClassRep, 0, {0, 0}, fillStartsEnds});
+        } else {
+            // A string whose occurrences may overlap (see re::isPrimitiveString).
+            const std::vector<re::CC *> & str = m.second.front();
+            const int length = static_cast<int>(str.size());
+            StreamSet * const ends = mPB.CreateStreamSet(1);
+            mPB.CreateKernelCall<StringClassEnds>(codeUnitStrings(m.second), codeUnitBasis(), ends);
+            addExternal(m.first, ExternalStream{ExternalStreamKind::StringClassRep, re::firstCharacterLength(str),
+                                                {length, length}, ends});
+        }
         mNamedStringClasses.insert(m.first);
     }
 

@@ -16,6 +16,15 @@ bool UnicodeBasisMode;
 static cl::opt<bool, true> OptUnicodeBasis("UnicodeBasisMode", cl::location(UnicodeBasisMode),
                                               cl::desc("Require the full Unicode basis."), cl::init(false), cl::cat(codegen::RE_EngineOptions));
 
+RE_ForcedMode ForcedREMode;
+static cl::opt<RE_ForcedMode, true> OptForcedREMode("re-mode", cl::location(ForcedREMode),
+    cl::desc("The indexing mode of the regular expression, for tests and measurements: an error where it cannot match it"),
+    cl::values(clEnumValN(RE_ForcedMode::Auto, "auto", "chosen by the engine (default)"),
+               clEnumValN(RE_ForcedMode::Byte, "byte", "UTF-8 code units (for well-formed input)"),
+               clEnumValN(RE_ForcedMode::UTF8Indexed, "utf8", "UTF-8 code units with an index of the characters"),
+               clEnumValN(RE_ForcedMode::UnicodeIndexed, "unicode", "one position for each character")),
+    cl::init(RE_ForcedMode::Auto), cl::cat(codegen::RE_EngineOptions));
+
 bool PropertyKernels;
 static cl::opt<bool, true> OptPropertyKernels("enable-property-kernels", cl::location(PropertyKernels),
                                               cl::desc("Enable Unicode property kernels."), cl::init(true), cl::cat(codegen::RE_EngineOptions));

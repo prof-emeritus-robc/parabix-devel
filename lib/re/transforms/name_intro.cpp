@@ -18,6 +18,7 @@
 #include <map>
 #include <memory>
 #include <re/printer/re_printer.h>
+#include <re/toolchain/toolchain.h>
 
 using namespace llvm;
 
@@ -308,8 +309,16 @@ RE * StringClassRepNamer::transformRep(Rep * rep) {
         return RE_Transformer::transformRep(rep);
     }
     std::vector<std::vector<CC *>> strings;
-    if (!parseStringClass(repeated, strings) || !isRepeatableStringClass(strings)) {
+    if (!parseStringClass(repeated, strings)) {
         return RE_Transformer::transformRep(rep);
+    }
+    if (!isRepeatableStringClass(strings)) {
+        // (The star of a single string: by the characteristic form of the RE
+        // compiler, but for the one copy of its match.)
+        if (AlgorithmOptionIsSet(DisableCharacteristicStar) || (strings.size() != 1) || !isPrimitiveString(strings[0])
+                || (firstCharacterLength(strings[0]) == 0)) {
+            return RE_Transformer::transformRep(rep);
+        }
     }
     for (const auto & str : strings) {
         for (CC * cc : str) {
@@ -319,8 +328,8 @@ RE * StringClassRepNamer::transformRep(Rep * rep) {
     const std::string name = "StrRep_" + kernel::Kernel::getStringHash(Printer_RE::PrintRE(repeated));
     Name * n = createName(name, repeated);
     mStrings.emplace(n->getFullName(), std::move(strings));
+    if (lb <= 1) return makeRep(n, lb, Rep::UNBOUNDED_REP);
     RE * const star = makeRep(n, 0, Rep::UNBOUNDED_REP);
-    if (lb == 0) return star;
     return makeSeq({makeRep(repeated, lb, lb), star});
 }
 

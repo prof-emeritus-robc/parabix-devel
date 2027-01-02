@@ -58,6 +58,17 @@ bool parseGuardedStringClass(RE * r, std::vector<std::vector<CC *>> & strings,
 // strictly within another (other than as a prefix or suffix).
 bool isRepeatableStringClass(const std::vector<std::vector<CC *>> & strings);
 
+// Does the string s (a sequence of character classes) occur in s s only as its
+// first and second halves?  Then no other occurrence starts between those of
+// consecutive iterations of s*, although occurrences may overlap elsewhere:
+// aba in ababa.
+bool isPrimitiveString(const std::vector<CC *> & s);
+
+// The length in code units of the first character of a string of character
+// classes over its alphabet, or 0 if it is not known: for UTF-8 code units, if
+// the first class is not one of the initial code units of one length.
+unsigned firstCharacterLength(const std::vector<CC *> & s);
+
 // The matches of a bounded RE by their length: classes[k] matches exactly
 // the strings of length k that the RE matches (with the same contexts).
 // Alternations are divided among the classes, the classes of the items of a

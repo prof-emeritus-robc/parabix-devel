@@ -40,9 +40,9 @@ Older tool-specific names remain as aliases, so that existing scripts keep worki
 
 | option | values (default first) | meaning |
 |---|---|---|
-| `-focus-filter` | `run`, `byte`, `bit` | extraction of the work: `RunFilterKernel` of the bytes, FilterByMask of the bytes, or FilterByMask of the basis bits |
-| `-reintegrate` | `bit` (x86-64) or `run` (ARM), `byte-replace`, `byte-spread` | merging transformed and unchanged data: `RunMergeKernel`, spread plus ByteReplaceByMask, spread plus OR, or MergeByMask of basis bits |
-| `-unmodified-filter` | `run`, `byte` | extraction of the unchanged bytes for byte reintegration (not used with `-reintegrate=bit`) |
+| `-focus-filter` | `bit`, `byte`, `run` | extraction of the work: FilterByMask of the basis bits, FilterByMask of the bytes, or `RunFilterKernel` of the bytes |
+| `-reintegrate` | `byte`, `run`, `bit`, `byte-replace`, `byte-spread` | merging transformed and unchanged data: MergeByMask of bytes, the same with the filter of `-unmodified-filter`, MergeByMask of basis bits, spread plus ByteReplaceByMask, or spread plus OR |
+| `-unmodified-filter` | `run`, `byte` | extraction of the unchanged bytes for byte reintegration (not used with `-reintegrate=bit` or `byte`) |
 | `-fill-run-gaps=N` | 0 | add gaps of at most N unchanged bytes between work regions to the work |
 | `-NoFocus` | off | transform the whole text |
 | `-focus-layers=` | none | a pipeline phase boundary after the given stages (`focus`, `filter`, `placement`, `transform`) |
@@ -58,7 +58,8 @@ for the phase boundaries.
 byte-stream equivalents of FilterByMask and MergeByMask. Each scans the run starts
 (`mask XOR Advance(mask)`) with `TwoLevelScanKernel`, which skips any number of
 64-bit words without a run start, and copies each run with `memcpy`. Both are data
-parallel. Every other implementation stays selectable, for other architectures,
+parallel. MergeByMask of bytes is quicker than `RunMergeKernel`, which only
+`-byte-merge-mode=runs` still uses. Every other implementation stays selectable, for other architectures,
 data mixes and thread counts.
 
 ## 2. UTF-8 marker placement
@@ -590,9 +591,9 @@ number of threads could gain.
   the transform work they avoid. nfc has no input where whole-text processing wins
   (on ko.nfd, 76% work, `-NoFocus` is 19% slower). Focused nfkd is 52% faster than
   `-NoFocus` on de and 26% slower on ko.
-- **Run-based filter and reintegration** (the defaults on ARM; on x86-64
-  reintegration is by basis bits, which is quicker there:
-  `working/spread-by-mask.md`) cut nfd's time by 18–42%
+- **Run-based filter and reintegration** (the defaults before the
+  merge of bytes and the filter of basis bits became quicker:
+  `spread-by-mask.md`) cut nfd's time by 18–42%
   at 3 threads on sparse text (40% at 1 thread) and nfc's by 13–16%. On vi (20%
   work, short runs) byte replacement is 9% faster than run merging, since a
   `memcpy` per short run costs more than merging per pack. Around 76% density

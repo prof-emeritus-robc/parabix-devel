@@ -14,6 +14,8 @@
 #  the machine ran at another speed (other work, efficiency cores, a lower clock), and such
 #  rows cannot be compared with others.
 #  The modes of a pattern must select as many lines as each other: if not, it is an error.
+#  With --output=matches or colors, the output is not read where it is timed, and has to be
+#  the same for the first megabyte of each text.
 #  The texts are synthetic, of words of random letters: ASCII, Cyrillic (2 bytes) and Han
 #  (3 bytes).
 #
@@ -41,7 +43,12 @@ parser.add_argument('--repeat', type=int, default=5, help='runs of each case (de
 parser.add_argument('--texts', default='ascii,cyrillic,han', help='the texts (default: ascii,cyrillic,han)')
 parser.add_argument('--platforms', default='', help='only these feature sets (comma-separated names)')
 parser.add_argument('--groups', default='', help='only these groups of patterns (comma-separated names)')
+parser.add_argument('--output', default='lines', choices=['lines', 'matches', 'colors'],
+                    help='what is found: the lines, counted (-c, the default), the spans of the matches (-o), or the '
+                         'lines with these in color (--colors=always)')
 args = parser.parse_args()
+
+OUTPUT = {'lines': ['-c'], 'matches': ['-o'], 'colors': ['--colors=always']}[args.output]
 
 MODES = ['byte', 'utf8', 'unicode']
 BLOCK = 1 << 26         # the bytes of a file, which is given several times
@@ -83,6 +90,17 @@ GROUPS = [
      [r'([a-z])\1', 'foo(?=.*bar)', 'foo(?=[a-z]*bar)', 'x(?=(?:ab|c)+d)']),
 ]
 
+# With --output: the spans of matches of a fixed length in characters, which the UTF-8
+# indexed mode finds one character at a time, and those of other strategies.
+SPAN_GROUPS = [
+    ('lengths', 'Spans of matches of one length in characters',
+     [r'\w{2}q', '[^#]{3}q', '[^#]{5}q', '[^#]{8}q', '[^#]{15}q', '[^#]{60}$', r'\d{4}', '[аé]{1,4}x']),
+    ('bytes', 'Spans of characters of 2 or 3 code units', ['[а-п]{5}', '[一-龥]{5}', '[一-龥]{3,50}', 'x[一-龥]*y']),
+    ('others', 'Other spans', ['qqq', r'\d+', r'\w+@', '1[^#]{2,9}4', 'foo.*bar', r'([a-z])\1']),
+]
+if args.output != 'lines':
+    GROUPS = SPAN_GROUPS
+
 
 def text(kind):
     rng = random.Random(7)
@@ -94,22 +112,28 @@ def text(kind):
     return data[:data.rindex(b'\n') + 1]
 
 
-def run(pattern, options, paths):
+def run(pattern, options, paths, read=args.output == 'lines', output=OUTPUT):
     before = resource.getrusage(resource.RUSAGE_CHILDREN)
-    r = subprocess.run([args.icgrep, '-thread-num=1', '-c', *options, '--', pattern, *paths], capture_output=True)
+    r = subprocess.run([args.icgrep, '-thread-num=1', *output, *options, '--', pattern, *paths],
+                       stdout=subprocess.PIPE if read else subprocess.DEVNULL, stderr=subprocess.PIPE)
     after = resource.getrusage(resource.RUSAGE_CHILDREN)
     if r.returncode not in (0, 1):
-        if b'preconditions not met' in r.stderr:
+        if (b'preconditions not met' in r.stderr) or (b'is not supported' in r.stderr) or (b'-o: ' in r.stderr):
             return None
         sys.exit('mode_perf: exit %d: %s %s\n%s' % (r.returncode, pattern, ' '.join(options),
                                                    r.stderr.decode(errors='replace')))
-    count = sum(int(line.split(b':')[-1]) for line in r.stdout.split())
+    if args.output != 'lines':
+        count = r.stdout
+    else:
+        count = sum(int(line.split(b':')[-1]) for line in r.stdout.split())
     return (after.ru_utime - before.ru_utime + after.ru_stime - before.ru_stime) * 1000, count
 
 
 def chosen(pattern, options, line):
-    r = subprocess.run([args.icgrep, '-ShowPlan', '-c', *options, '--', pattern, line], capture_output=True)
-    modes = re.findall(r'^mode \(goal MatchEnds\): (.*)$', r.stderr.decode(errors='replace'), re.M)
+    r = subprocess.run([args.icgrep, '-ShowPlan', *OUTPUT, *options, '--', pattern, line], capture_output=True)
+    modes = re.findall(r'^mode \(goal \w+\): (.*)$', r.stderr.decode(errors='replace'), re.M)
+    if not modes:
+        return None             # (no mode can match it)
     return {'byte': 'byte', 'UTF-8 indexed': 'utf8', 'Unicode indexed': 'unicode'}[modes[-1]]
 
 
@@ -156,7 +180,8 @@ def main():
             sys.exit('mode_perf: no such %s here: %s (there are: %s)' % (name, ', '.join(unknown), ', '.join(known)))
     print('# Indexing modes: %s, %s\n' % (platform.system(), platform.processor() or platform.machine()))
     print('CPU time in ms for 1 GB of text, 1 thread; medians of %d runs of %d MB. In bold, the mode chosen '
-          'now; — where the mode cannot match the pattern.' % (args.repeat, REPEATS * BLOCK // 1000000))
+          'now; — where the mode cannot match the pattern.%s' % (args.repeat, REPEATS * BLOCK // 1000000,
+              '' if args.output == 'lines' else ' The output is %s.' % OUTPUT[0]))
     with tempfile.TemporaryDirectory() as tmp:
         line = os.path.join(tmp, 'line')
         with open(line, 'wb') as f:
@@ -164,6 +189,8 @@ def main():
         for t in texts:
             with open(os.path.join(tmp, t), 'wb') as f:
                 f.write(text(t))
+            with open(os.path.join(tmp, 'sample.' + t), 'wb') as f:
+                f.write(text(t)[:1000000])
         gigabytes = {t: REPEATS * os.path.getsize(os.path.join(tmp, t)) / 1e9 for t in texts}
         for target, options in sets.items():
             if only and target not in only:
@@ -174,6 +201,13 @@ def main():
             def measure(pattern, t):
                 paths = [os.path.join(tmp, t)] * REPEATS
                 cases = [(pattern, m, options + ['--re-mode=' + m]) for m in MODES]
+                if args.output != 'lines':
+                    # (Colors are of partial spans where a mode has no exact ones, which -o requires.)
+                    exact = [c for c in cases if run(pattern, c[2], [line], output=['-o']) is not None]
+                    outputs = {run(pattern, c[2], [os.path.join(tmp, 'sample.' + t)], read=True)[1] for c in exact}
+                    if len(outputs) > 1:
+                        sys.exit('mode_perf: the modes differ: %s on %s' % (pattern, t))
+                    cases = exact
                 cases.append(('qqq', 'reference', options + ['--re-mode=byte']))
                 # (The first run of each compiles its kernels.)
                 cases = [c for c in cases if run(c[0], c[2], [line]) is not None]
@@ -206,6 +240,8 @@ def main():
                         print('| `%s` | %s | %s | %.0f |' % (pattern.replace('|', '\\|'), t, ' | '.join(cells), r['reference']),
                               flush=True)
 
+            if args.output != 'lines':
+                continue
             print('\n### Costs\n')
             base = 'a[^#]b'
             if not groups or 'advances' in groups:

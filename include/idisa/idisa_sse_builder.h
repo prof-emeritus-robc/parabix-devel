@@ -74,6 +74,7 @@ public:
     llvm::Value * mvmd_compress(unsigned fw, llvm::Value * a, llvm::Value * select_mask) override;
     llvm::Value * mvmd_expand(unsigned fw, llvm::Value * a, llvm::Value * select_mask) override;
     llvm::Value * simd_bitreverse(unsigned fw, llvm::Value * a) override;
+    bool hasByteShuffle() const override { return true; }
     ~IDISA_SSSE3_Builder() {}
 
 };

@@ -16,6 +16,7 @@
 //      bytes:   as filter, of the bytes, or of elements of -width bits, one for each mask byte
 //      spread:  the filtered bytes returned to their places, 0 elsewhere
 //      merge:   the bytes at the 1s and at the 0s, filtered and merged again
+//      bytemerge: as merge, of the bytes (at most 8 streams)
 //      fill:    as spread, with 1s elsewhere
 //      inplace: as spread, with the bits of the mask file elsewhere, replaced in place
 //      shiftback: each byte at a 1 moved to the preceding 1 (IndexedShiftBack), 0 elsewhere
@@ -25,7 +26,8 @@
 //               Each writes the file named by -o with its suffix:
 //                 .filter    the operation -filter (filter, sets, pairs or fields)
 //                 .spread    spread, of the output of that
-//                 .then      the operation -then (merge, items, shiftback, or spread with -fw)
+//                 .then      the operation -then (merge, bytemerge, items, shiftback, or spread with -fw)
+//                 .bytes     bytemerge
 //                 .elements  bytes, of the file -elements
 //                 .insert    insert, with the numbers in the file -counts
 //
@@ -55,10 +57,10 @@
 namespace cl = llvm::cl;
 using namespace kernel;
 
-enum class Operation { Filter, Fields, Bytes, Sets, Pairs, Spread, Merge, Fill, InPlace, Items, ShiftBack, Insert, All };
+enum class Operation { Filter, Fields, Bytes, Sets, Pairs, Spread, Merge, ByteMerge, Fill, InPlace, Items, ShiftBack, Insert, All };
 
 static codegen::OptionCategory testOptions("filter_spread_merge Options", "filter_spread_merge options.");
-static cl::opt<std::string> operationName(cl::Positional, cl::desc("<filter, fields, bytes, sets, pairs, spread, merge, fill, inplace, items, shiftback, insert or all>"), cl::Required, cl::cat(testOptions));
+static cl::opt<std::string> operationName(cl::Positional, cl::desc("<filter, fields, bytes, sets, pairs, spread, merge, bytemerge, fill, inplace, items, shiftback, insert or all>"), cl::Required, cl::cat(testOptions));
 static cl::opt<std::string> inputFile(cl::Positional, cl::desc("<input file>"), cl::Required, cl::cat(testOptions));
 static cl::opt<std::string> maskFile(cl::Positional, cl::desc("<mask file>"), cl::Required, cl::cat(testOptions));
 static cl::opt<unsigned> streamCount("n", cl::desc("Number of streams (1 to 21)"), cl::init(8), cl::cat(testOptions));
@@ -79,7 +81,7 @@ static Operation operationOf(const std::string & name) {
     static const std::map<std::string, Operation> operations = {
         {"filter", Operation::Filter}, {"fields", Operation::Fields}, {"bytes", Operation::Bytes},
         {"sets", Operation::Sets}, {"pairs", Operation::Pairs}, {"spread", Operation::Spread},
-        {"merge", Operation::Merge}, {"fill", Operation::Fill}, {"inplace", Operation::InPlace}, {"items", Operation::Items}, {"shiftback", Operation::ShiftBack},
+        {"merge", Operation::Merge}, {"bytemerge", Operation::ByteMerge}, {"fill", Operation::Fill}, {"inplace", Operation::InPlace}, {"items", Operation::Items}, {"shiftback", Operation::ShiftBack},
         {"insert", Operation::Insert}, {"all", Operation::All}};
     const auto found = operations.find(name);
     if (found == operations.end()) {
@@ -215,6 +217,16 @@ static StreamSet * mergedItems(PipelineBuilder & P, const Streams & in, StreamSe
     return result;
 }
 
+//  The bytes of the first 8 streams.
+static StreamSet * bytesOf(PipelineBuilder & P, StreamSet * const streams) {
+    const unsigned n = std::min<unsigned>(streams->getNumElements(), 8);
+    StreamSet * const low8 = P.CreateStreamSet(n);
+    P.CreateKernelCall<StreamSelect>(low8, SelectOperationList{Select(streams, streamutils::Range(0, n))});
+    StreamSet * const outputBytes = P.CreateStreamSet(1, 8);
+    P.CreateKernelCall<P2SKernel>(low8, outputBytes);
+    return outputBytes;
+}
+
 //  The operations spread, merge and items on the filtered data, and shiftback on the data.
 static StreamSet * restored(PipelineBuilder & P, const Streams & in, StreamSet * const filteredData, const Operation operation, const unsigned fw) {
     if (operation == Operation::Items) return mergedItems(P, in, filteredData);
@@ -223,6 +235,10 @@ static StreamSet * restored(PipelineBuilder & P, const Streams & in, StreamSet *
         SpreadByMask(P, in.mask, filteredData, result, 0, false, StreamExpandOptimization::None, fw);
     } else if (operation == Operation::Merge) {
         MergeByMask(P, in.mask, filteredData, unmarked(P, in), result);
+    } else if (operation == Operation::ByteMerge) {
+        StreamSet * const merged = P.CreateStreamSet(1, 8);
+        MergeByMask(P, in.mask, bytesOf(P, filteredData), bytesOf(P, unmarked(P, in)), merged);
+        return basisOf(P, merged);
     } else if (operation == Operation::Fill) {
         MergeByMask(P, in.mask, {MaskedItem{filteredData, result, Unmarked::Fill(0x1FFFFF)}});
     } else if (operation == Operation::InPlace) {
@@ -234,16 +250,6 @@ static StreamSet * restored(PipelineBuilder & P, const Streams & in, StreamSet *
         exit(1);
     }
     return result;
-}
-
-//  The bytes of the first 8 streams.
-static StreamSet * bytesOf(PipelineBuilder & P, StreamSet * const streams) {
-    const unsigned n = std::min<unsigned>(streams->getNumElements(), 8);
-    StreamSet * const low8 = P.CreateStreamSet(n);
-    P.CreateKernelCall<StreamSelect>(low8, SelectOperationList{Select(streams, streamutils::Range(0, n))});
-    StreamSet * const outputBytes = P.CreateStreamSet(1, 8);
-    P.CreateKernelCall<P2SKernel>(low8, outputBytes);
-    return outputBytes;
 }
 
 static StreamSet * filteredElements(PipelineBuilder & P, StreamSet * const mask, const char * const fd) {
@@ -295,17 +301,18 @@ int main(int argc, char * argv[]) {
         const int countsfd = openInput(countsFile);
         auto P = CreatePipeline(driver, Input<uint32_t>("fd"), Input<uint32_t>("maskfd"), Input<uint32_t>("elementsfd"), Input<uint32_t>("countsfd"),
                                 Input<const char *>("filter"), Input<const char *>("spread"),
-                                Input<const char *>("then"), Input<const char *>("elements"), Input<const char *>("insert"));
+                                Input<const char *>("then"), Input<const char *>("bytes"), Input<const char *>("elements"), Input<const char *>("insert"));
         const Streams in = readStreams(P, streamCount);
         StreamSet * const data = filtered(P, in, operationOf(filterName));
         P.CreateKernelCall<FileSink>(P.getInputScalar("filter"), bytesOf(P, data));
         P.CreateKernelCall<FileSink>(P.getInputScalar("spread"), bytesOf(P, restored(P, in, data, Operation::Spread, 64)));
         P.CreateKernelCall<FileSink>(P.getInputScalar("then"), bytesOf(P, restored(P, in, data, operationOf(thenName), fieldWidth)));
+        P.CreateKernelCall<FileSink>(P.getInputScalar("bytes"), bytesOf(P, restored(P, in, data, Operation::ByteMerge, 64)));
         P.CreateKernelCall<FileSink>(P.getInputScalar("elements"), filteredElements(P, in.mask, "elementsfd"));
         P.CreateKernelCall<FileSink>(P.getInputScalar("insert"), bytesOf(P, inserted(P, in.data, "countsfd")));
         const std::string o = outputPrefix;
         P.compile()(fd, maskfd, elementsfd, countsfd, (o + ".filter").c_str(), (o + ".spread").c_str(), (o + ".then").c_str(),
-                    (o + ".elements").c_str(), (o + ".insert").c_str());
+                    (o + ".bytes").c_str(), (o + ".elements").c_str(), (o + ".insert").c_str());
         close(elementsfd);
         close(countsfd);
     } else {

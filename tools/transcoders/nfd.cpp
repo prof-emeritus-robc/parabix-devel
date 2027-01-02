@@ -134,7 +134,8 @@ static FocusOptions NFD_FocusOptions() {
         options.Reintegration = ReintegrationMode::Run;
     } else if (ByteReplace) {
         options.Reintegration = ReintegrationMode::ByteReplace;
-    } else if ((ByteMerging || RunFiltering) && options.Reintegration == ReintegrationMode::Bit) {
+    } else if ((ByteMerging || RunFiltering) &&
+               (options.Reintegration == ReintegrationMode::Bit || options.Reintegration == ReintegrationMode::Byte)) {
         options.Reintegration = ReintegrationMode::ByteSpread;
     }
     return options;

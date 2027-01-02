@@ -22,11 +22,10 @@ class PipelineBuilder;
     Transformed:    XYZw              PlacementMask:  ...111..1..
     Output:         abcXYZfgwij
 
-    The unchanged bytes of the source are filtered with RunFilterKernel and merged
-    with the transformed bytes by RunMergeKernel.  Both copy whole runs of bytes
-    (memcpy) found by scanning their masks for transitions, so their cost is
-    proportional to the number of runs plus the data copied, and both are data
-    parallel.
+    The unchanged bytes of the source are filtered with RunFilterKernel, which copies
+    whole runs of bytes (memcpy) found by scanning its mask for transitions, so that
+    its cost is proportional to the number of runs plus the data copied.  They are
+    merged with the transformed bytes by MergeByMask.  Both are data parallel.
 */
 void RunReplace(PipelineBuilder & P,
                 StreamSet * WorkMask, StreamSet * PlacementMask,
@@ -34,7 +33,8 @@ void RunReplace(PipelineBuilder & P,
                 StreamSet * OutputBytes);
 
 /*  RunFilter and RunMerge are byte-stream equivalents of FilterByMask and MergeByMask
-    that copy whole runs; each adds the run boundary stream its kernel scans.  */
+    that copy whole runs; each adds the run boundary stream its kernel scans.  (MergeByMask
+    of bytes is quicker than RunMerge for all masks measured, on x86-64 and ARM.)  */
 void RunFilter(PipelineBuilder & P, StreamSet * mask, StreamSet * source, StreamSet * filtered);
 
 void RunMerge(PipelineBuilder & P, StreamSet * mask, StreamSet * marked, StreamSet * unmarked, StreamSet * merged);

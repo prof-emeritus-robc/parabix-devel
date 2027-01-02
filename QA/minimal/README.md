@@ -82,7 +82,7 @@ In the order of the fixes.  `⏎` is a line feed and `x{9}` nine copies of x.
 | xch_test.py | 2026-10-19 `6165d1391` | `6165d1391` xch: canonicalize --prop names and reject unknown properties | `` xch --prop=No_Such_Property t ``; text: `` a `` — segmentation fault |
 | hexlines_test.py | 2026-10-19 `bb9602a54` | `b1ad3a783` Fix UnitInsertionSpreadMaskKernel overflow when a pack fills at offset 0 | `` hexlines -thread-num=1 t ``; text: `` a{32}⏎bc `` |
 | test_bit_movement.cpp | older; cases added since | `b1ad3a783` Fix UnitInsertionSpreadMaskKernel overflow when a pack fills at offset 0 | `tests/minimal_kernels`, case b1ad3a783 |
-| focus_modes_test.py | 2026-10-20 `4f384ea92` | `4f384ea92` Phase 1 steps 4 and 5: shared -NoFocus and -focus-layers; focus mode tests | `` nfd -focus-layers=filter -reintegrate=run t ``; text: `` é{50} `` |
+| focus_modes_test.py | 2026-10-20 `4f384ea92` | `4f384ea92` Phase 1 steps 4 and 5: shared -NoFocus and -focus-layers; focus mode tests | `` nfd -focus-layers=filter -focus-filter=run -reintegrate=run t ``; text: `` é{50} `` |
 | utf8_errors_test.py | 2026-10-23 `ee482271b` | `ee482271b` UTF8_Decoder: ill-formed sequences give no bits to the characters after them | `` icgrep -UnicodeIndexing -UnicodeBasisMode d t ``; text: `` \xc3d⏎ `` |
 | provisional_lookahead.cpp | 2026-10-07 `507db0175` | `860a90a67` Fix provisional strides between kernels sharing a buffer | `` provisional_lookahead t '-la=1,5' -DisableThreadLocalStreamSets ``; text: `` a{8200} `` |
 | recursive_select_test.py | 2026-10-27 `f627c2ba4` | `f627c2ba4` Recursive search: fix file selection bugs in the nested grep engine | `` icgrep -R -l x d ``; text: `` x⏎ `` — a directory loop |
@@ -190,6 +190,7 @@ In the order of the fixes.  `⏎` is a line feed and `x{9}` nine copies of x.
 | xlit_lines_regions_test.py | older; cases added since | `context_run_at_start` xlit: a run of a complement in a before context that reaches the start of the text | `` xlit --rules-file=r t ``; rules: `` [^a]* c { b → B ; ``; text: `` ycb `` |
 | replace_test.py | older; cases added since | `start_anchor_starts` the start of a match of `^` and more than one character is at the first code unit of its first character, in the UTF-8 indexed mode | `` icgrep --replace=<$0> ^.+b$ t ``; text: `` éb⏎ `` |
 | replace_test.py | older; cases added since | `starts_of_nothing` a replacement of an RE that matches nothing, a crash in the UTF-8 indexed mode | `` icgrep --replace=X a*+a t ``; text: `` aa⏎ `` |
+| atomic_groups_test.py | older; cases added since | `matches_nothing` icgrep: `--replace` and `-o` with an RE found to match nothing only as it is compiled | `` icgrep --replace=X -e 'a*+a' t ``; text: `` aab⏎ `` |
 | — | | `parser_threads` Pablo parser: one compile thread at a time | `tests/minimal_kernels`, case parser_threads — a race: 26 of 30 runs failed |
 | — | | `lexer_end` Pablo lexer: a name at the end of a source with no line feed | `tests/minimal_kernels`, case lexer_end |
 | — | | `call_constant` Pipeline: a constant that no kernel uses, given to a call | `tests/minimal_kernels`, case call_constant |

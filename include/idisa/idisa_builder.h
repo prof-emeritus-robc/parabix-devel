@@ -202,6 +202,8 @@ public:
     // CreatePdeposit on each field, storing each result field by itself, instead.
     virtual bool preferScalarPext(unsigned fw, unsigned valueCount) const { return false; }
     virtual bool preferScalarPdep(unsigned fw, unsigned valueCount) const { return false; }
+    // Whether mvmd_shuffle of 16 bytes (by indices of up to 15) is one instruction.
+    virtual bool hasByteShuffle() const { return false; }
     // For SpreadByMask of a number of bit streams, whether to deposit the bits of each 64-bit
     // word by itself (CreatePdeposit), without expanding a block of them first.
     virtual bool preferSpreadByWords(unsigned streamCount) const { return false; }

@@ -4,6 +4,7 @@
  */
 
 #include <kernel/streamutils/run_replace.h>
+#include <kernel/streamutils/spreadbymask.h>
 #include <kernel/core/kernel_builder.h>
 #include <kernel/pipeline/pipeline_builder.h>
 #include <kernel/bitwise/bixlogic.h>
@@ -204,7 +205,7 @@ void RunReplace(PipelineBuilder & P,
     Invert(P, WorkMask, UnchangedMask);
     StreamSet * const UnchangedBytes = P.CreateStreamSet(1, 8);
     RunFilter(P, UnchangedMask, SourceBytes, UnchangedBytes);
-    RunMerge(P, PlacementMask, TransformedBytes, UnchangedBytes, OutputBytes);
+    MergeByMask(P, PlacementMask, TransformedBytes, UnchangedBytes, OutputBytes);
 }
 
 }

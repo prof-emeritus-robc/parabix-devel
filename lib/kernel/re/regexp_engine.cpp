@@ -2202,6 +2202,22 @@ protected:
 };
 }
 
+// Whether an RE repeats an item that is not of single code units, more than twice.
+static bool repeatsSequences(RE * re) {
+    struct RepeatedSequences final : public RE_Inspector {
+        RepeatedSequences() : RE_Inspector(NameProcessingMode::ProcessDefinition) {}
+        void inspectRep(Rep * rep) override {
+            const bool several = (rep->getUB() == Rep::UNBOUNDED_REP) || (rep->getUB() > 2);
+            if (several && (exactCharClass(rep->getRE()) == nullptr)) mFound = true;
+            RE_Inspector::inspectRep(rep);
+        }
+        bool mFound = false;
+    };
+    RepeatedSequences r;
+    r.inspectRE(re);
+    return r.mFound;
+}
+
 void RE_PipelineBuilder::ensurePrepared(RE *& re) {
     if (mPrepared) return;
     mPrepared = true;
@@ -2322,8 +2338,17 @@ void RE_PipelineBuilder::ensurePrepared(RE *& re) {
         // matchSpanPipeline): the text is extended after transposition.
         const bool extendBasis = !mTextExtended && matchStarts && mSourceContext.followsPastText && mExtendText &&
                                  (source->getFieldWidth() == 8) && (mode.lengthAlphabet == &cc::Unicode);
+        // The tests of bytes are those of the RE on UTF-8 code units: of [\u4E00-\u9FA5],
+        // those of three code units. An item of several code units that is repeated has
+        // kernels of its own (see compileRep), and it is faster to transpose the bytes once
+        // than to test them in each.
+        auto fewByteTests = [&]() {
+            QuietREPrinting quiet;
+            RE * const units = toUTF8(re);
+            return !repeatsSequences(units) && byteTestsWithinLimit(units, mModeOptions.byteCClimit);
+        };
         if ((source->getNumElements() == 1) &&
-            (extendBasis || (mode.lengthAlphabet == &cc::Unicode) || hasReference(re) || !byteTestsWithinLimit(re, mModeOptions.byteCClimit))) {
+            (extendBasis || (mode.lengthAlphabet == &cc::Unicode) || hasReference(re) || !fewByteTests())) {
             StreamSet * basis = mPB.CreateStreamSet(8, 1);
             Selected_S2P(mPB, source, basis);
             source = basis;
@@ -4959,6 +4984,10 @@ static std::vector<RE *> mergeSharedStarAlternatives(Alt * a, const cc::Alphabet
 void RE_PipelineBuilder::getSpan(const SpanPlan & plan, StreamSet * spans) {
     switch (plan.strategy) {
     case SpanStrategy::Alternatives: {
+            if (plan.parts.empty()) {
+                compileMatchEnds(plan.ends, spans);
+                break;
+            }
             std::vector<StreamSet *> allSpans;
             for (const SpanPlan & p : plan.parts) {
                 StreamSet * span = mPB.CreateStreamSet(1);
@@ -6213,10 +6242,12 @@ static void planMatchStarts(RE * re, const cc::Alphabet * lengthAlphabet, const 
         alts.push_back(re);
     }
     if (alts.empty()) {
-        // Matching nothing: no starts, as for a fixed-length RE.
+        // Matching nothing: no starts, as for a fixed-length RE (of one
+        // position, so that its marks, of which there are none, are not moved).
         const cc::Alphabet * const indexingAlphabet = indexingAlphabetOf(lengthAlphabet, codeUnitAlphabet);
         MatchStartsAlternative a;
         a.re = re;
+        a.length = 1;
         a.ends = planEnds(re, codeUnitAlphabet, indexingAlphabet);
         plan.push_back(a);
         return;
@@ -8252,6 +8283,8 @@ static SpanPlan planSpan(RE * re, const cc::Alphabet * lengthAlphabet, const cc:
                                                : mergeSharedStarAlternatives(a, lengthAlphabet);
         if (alts.size() == 1) return planSpan(alts.front(), lengthAlphabet, codeUnitAlphabet, reversal);
         plan.strategy = SpanStrategy::Alternatives;
+        // Matching nothing: no spans, as it has no ends.
+        if (alts.empty()) plan.ends = planEnds(re, codeUnitAlphabet, indexingAlphabet);
         for (RE * e : alts) {
             plan.parts.push_back(planSpan(e, lengthAlphabet, codeUnitAlphabet, reversal));
             plan.exact = plan.exact && plan.parts.back().exact;
@@ -8696,6 +8729,8 @@ struct ModeTransformation {
     // The decisions of the plan for the goal (see failures).
     std::vector<RE_Decision> mDecisions;
     std::vector<std::pair<Assertion *, std::string>> mLookaheadsNotReversed;
+    // The plan for the spans, for the MatchSpans goal (see failures).
+    std::shared_ptr<SpanPlan> mSpanPlan;
     // The references named (see FixedReferenceTransformer).
     std::map<std::string, RE *> mReferenceNames;
     std::map<std::string, re::FixedReferenceTransformer::Compared> mReferences;
@@ -8826,6 +8861,7 @@ std::vector<PreconditionFailure> ModeTransformation::failures(RE * transformed, 
     if (goal == RE_Goal::MatchSpans) {
         RE * const unnamed = StringClassRepSubstitution(SCnamer.mStrings).transformRE(transformed);
         const SpanPlan plan = planMatchSpans(transformed, unnamed, mLengthAlphabet, mCodeUnitAlphabet, mAllowReversal);
+        mSpanPlan = std::make_shared<SpanPlan>(plan);
         mDecisions = {spanDecision(plan, mCodeUnitAlphabet, indexingAlphabetOf(mLengthAlphabet, mCodeUnitAlphabet))};
         if (!mPartialSpans) {
             std::vector<std::pair<RE *, std::string>> partial;
@@ -9041,17 +9077,17 @@ struct ModeCostTable {
     unsigned longAdvance;       // and of 64 or more
     unsigned unicodeIndexing;   // filtering up to 2 streams of codes, and the results
     unsigned codeStream;        // each further stream of codes
-    unsigned twoByteSteps;      // byte mode: a repetition of characters of 2 code units,
-    unsigned threeByteSteps;    // and of more
+    unsigned characterIndex;    // the index of the characters, which byte mode does without
     unsigned filteredRepetition;
     unsigned lookahead;         // UTF-8 indexed: a lookahead with a pipeline of its own
+    unsigned characterShift;    // UTF-8 indexed, for spans: marks moved back a character
 };
 // A Xeon W-2102; an i7-7700 (not the AVX2 code of the Xeon, for which Unicode indexing costs
 // less); both of these with PEXT and PDEP off; an M3.
-const ModeCostTable CostsAVX512 = { 51, 250, 133, 25,  97, 280, 180, 230};
-const ModeCostTable CostsAVX2   = { 47, 130, 200, 25,   0, 235, 316, 440};
-const ModeCostTable CostsSSE2   = {450, 150, 360, 45,  75, 385, 860, 840};
-const ModeCostTable CostsARM    = {200,  90, 100, 45, 270, 720, 260, 620};
+const ModeCostTable CostsAVX512 = { 51, 250, 133, 25, 55, 245, 230,  46};
+const ModeCostTable CostsAVX2   = { 47, 130, 200, 25, 50, 316, 440,  47};
+const ModeCostTable CostsSSE2   = {450, 150, 360, 45, 80, 860, 840, 450};
+const ModeCostTable CostsARM    = {200,  90, 100, 45, 145, 600, 620, 330};
 }
 
 static const ModeCostTable * modeCosts() {
@@ -9078,28 +9114,39 @@ static const ModeCostTable * modeCosts() {
 }
 
 namespace {
-// The most UTF-8 code units of a character of a class that an RE repeats more than twice.
-struct RepeatedCharacterLength final : public RE_Inspector {
-    RepeatedCharacterLength() : RE_Inspector(NameProcessingMode::ProcessDefinition) {}
-    void inspectRep(Rep * rep) override {
-        const int bound = (rep->getUB() == Rep::UNBOUNDED_REP) ? rep->getLB() : rep->getUB();
-        if (bound > 2) {
-            const CC * const cc = exactCharClass(rep->getRE());
-            if (cc && !cc->empty()) {
-                const auto last = re::hi_codepoint(cc->back());
-                mLength = std::max(mLength, (last < 0x80) ? 1u : (last < 0x800) ? 2u : 3u);
-            }
-        }
-        RE_Inspector::inspectRep(rep);
-    }
-    unsigned mLength = 0;
-};
-
 // What the code of an RE as transformed for a mode has of the items of a ModeCostTable.
 struct ModeItems {
     IndexedAdvances advances;
     unsigned filtered = 0;
     unsigned lookaheads = 0;
+    unsigned characterShifts = 0;
+    // Spans, with the ends that they are found from.  (Not the kernels of the strategies
+    // that are much the same in every mode.)  endsUsed: whether the ends of the matches of
+    // the whole RE are used too: of a factored RE, the spans are found without them, and the
+    // pipeline leaves out a kernel whose results are not used.
+    void count(const SpanPlan & plan, const cc::Alphabet * codeUnitAlphabet, const cc::Alphabet * indexingAlphabet,
+               bool endsUsed = true) {
+        auto ends = [&](const EndsPlan & e) {
+            if (e.compiled && mEnds.insert(e.compiled).second) count(e, codeUnitAlphabet, indexingAlphabet);
+        };
+        if (plan.strategy == SpanStrategy::LengthClasses) {
+            if (plan.emptyClass) ends(plan.emptyEnds);
+            for (const auto & c : plan.classes) {
+                ends(c.second.second);
+                if (indexingAlphabet && (re::grepOffset(c.second.first, true) > 0)) characterShifts++;
+            }
+            // (From the longest, one character at a time: see characterSpanMarks.)
+            if (indexingAlphabet) characterShifts += static_cast<unsigned>(plan.classes.rbegin()->first) - 1;
+        } else if (plan.strategy == SpanStrategy::External) {
+            const Name * const n = cast<Name>(plan.re);
+            if (n->getDefinition() && mSeen.insert(n->getFullName()).second) {
+                ends(planEnds(n->getDefinition(), codeUnitAlphabet, indexingAlphabet));
+            }
+        } else if (endsUsed || (plan.strategy != SpanStrategy::Factored)) {
+            ends(plan.ends);
+        }
+        for (const SpanPlan & part : plan.parts) count(part, codeUnitAlphabet, indexingAlphabet);
+    }
     void count(const EndsPlan & plan, const cc::Alphabet * codeUnitAlphabet, const cc::Alphabet * indexingAlphabet) {
         // (Each lookahead once, though the plan has it in several REs.)
         const std::function<bool(const Name *)> ownPipeline = [&](const Name * n) {
@@ -9129,6 +9176,7 @@ struct ModeItems {
     }
 private:
     std::set<std::string> mSeen;
+    std::set<RE *, MemoizerComparator> mEnds;
 };
 }
 
@@ -9139,7 +9187,7 @@ private:
 // first, the costs not being known with the 21 bits.
 static std::vector<ModeEstimate> estimateModes(RE * re, const RE_ModeOptions & opts, const RE_Mode & first) {
     std::vector<ModeEstimate> estimates;
-    if (!opts.modeByCost || (opts.goal != RE_Goal::MatchEnds) || opts.spansComputed || opts.partialSpans ||
+    if (!opts.modeByCost || ((opts.goal != RE_Goal::MatchEnds) && (opts.goal != RE_Goal::MatchSpans)) ||
             opts.forceUnicodeIndexing || opts.unicodeIndexingOverride || opts.unicodeBasisOverride ||
             (first.indexAlphabet == &cc::Unicode) || hasCodeUnitCC(re)) {
         return estimates;
@@ -9147,6 +9195,11 @@ static std::vector<ModeEstimate> estimateModes(RE * re, const RE_ModeOptions & o
     const ModeCostTable * const costs = modeCosts();
     if (costs == nullptr) return estimates;
     const bool byteFirst = (first.lengthAlphabet == &cc::UTF8);
+    // Where spans are computed, the costs are of these and of the ends they are found from,
+    // and the mode is chosen only among those with exact spans: where a client accepts
+    // partial ones, what it shows is not to depend on the costs of a machine.
+    const bool spans = opts.spansComputed || opts.partialSpans || (opts.goal == RE_Goal::MatchSpans);
+    const RE_Goal goal = spans ? RE_Goal::MatchSpans : opts.goal;
     std::string notMultiplexed;
     for (const RE_ForcedMode m : {RE_ForcedMode::Byte, RE_ForcedMode::UTF8Indexed, RE_ForcedMode::UnicodeIndexed}) {
         if ((m == RE_ForcedMode::Byte) && !byteFirst) continue;
@@ -9167,13 +9220,22 @@ static std::vector<ModeEstimate> estimateModes(RE * re, const RE_ModeOptions & o
         QuietREPrinting quiet;
         ModeTransformation M(mode.lengthAlphabet, mode.indexAlphabet);
         M.mAllowReversal = opts.reversal;
-        RE * const transformed = M.transform(re, opts.goal);
+        RE * const transformed = M.transform(re, goal);
         const bool isFirst = estimates.empty();
         // (The preconditions of the first mode are reported, if they fail.)
-        if (!isFirst && !M.failures(transformed, opts.goal).empty()) continue;
+        if ((!isFirst || spans) && !M.failures(transformed, goal).empty()) {
+            if (isFirst) return estimates;
+            continue;
+        }
         const cc::Alphabet * const indexing = indexingAlphabetOf(mode.lengthAlphabet, mode.indexAlphabet);
         ModeItems items;
-        items.count(planEnds(transformed, mode.indexAlphabet, indexing), mode.indexAlphabet, indexing);
+        if (spans) {
+            // (Of spans alone, grep's -o uses nothing else; coloring writes the lines too.)
+            const bool endsUsed = opts.partialSpans || (opts.goal == RE_Goal::MatchSpans);
+            items.count(*M.mSpanPlan, mode.indexAlphabet, indexing, endsUsed);
+        } else {
+            items.count(planEnds(transformed, mode.indexAlphabet, indexing), mode.indexAlphabet, indexing);
+        }
         ModeEstimate e{m, 0, ""};
         auto item = [&](unsigned n, unsigned cost, const std::string & what) {
             if (n == 0) return;
@@ -9183,16 +9245,11 @@ static std::vector<ModeEstimate> estimateModes(RE * re, const RE_ModeOptions & o
         item(items.advances.shorter, costs->shortAdvance, "indexed advance");
         item(items.advances.longer, costs->longAdvance, "long indexed advance");
         item(items.filtered, costs->filteredRepetition, "filtered repetition");
-        const bool repeats = !e.items.empty();
         item(items.lookaheads, costs->lookahead, "lookahead pipeline");
+        item(items.characterShifts, costs->characterShift, "character shift");
         if (isFirst && e.items.empty()) return estimates;
-        if (m == RE_ForcedMode::Byte) {
-            RepeatedCharacterLength length;
-            length.inspectRE(re);
-            if (repeats && (length.mLength > 1)) {
-                item(1, (length.mLength == 2) ? costs->twoByteSteps : costs->threeByteSteps, "steps over characters of several code units");
-            }
-        } else if (m == RE_ForcedMode::UnicodeIndexed) {
+        if (byteFirst && (m != RE_ForcedMode::Byte)) item(1, costs->characterIndex, "index of the characters");
+        if (m == RE_ForcedMode::UnicodeIndexed) {
             e.cost += costs->unicodeIndexing + costs->codeStream * ((streams > 2) ? streams - 2 : 0);
             e.items = "indexing with codes of " + std::to_string(streams) + ((streams == 1) ? " stream" : " streams") +
                       (e.items.empty() ? "" : ", " + e.items);

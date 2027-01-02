@@ -23,8 +23,8 @@ import unicodedata
 
 MODES = [
     [],
-    ['-reintegrate=run'],
-    ['-reintegrate=bit'],
+    ['-focus-filter=run', '-reintegrate=run'],
+    ['-focus-filter=run', '-reintegrate=bit'],
     ['-focus-filter=bit', '-reintegrate=bit'],
     ['-focus-filter=byte', '-reintegrate=byte-replace', '-unmodified-filter=byte'],
     ['-reintegrate=byte-spread', '-fill-run-gaps=3'],

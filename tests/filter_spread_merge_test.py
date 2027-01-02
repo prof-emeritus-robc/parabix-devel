@@ -126,6 +126,15 @@ then_modes = [
     ['-then=shiftback'],
 ]
 
+# MergeByMask of bytes (expansion without the instruction for it, and so for AVX2 too)
+byte_merge_modes = [
+    [],
+    ['--byte-merge-mode=expand'],
+    ['--byte-merge-mode=lookup'],
+    ['--byte-merge-mode=runs'],
+    ['--byte-merge-mode=elements'],
+]
+
 # InsertionSpreadMask: its choice for each 64-bit word of numbers, and its way for many or for
 # few insertions with all of them
 insertion_modes = [
@@ -148,6 +157,7 @@ FACTORS = {
     'streams': [21, 8, 3, 1],
     'width': [8, 16, 32, 64],
     'segments': [[], ['-segment-size=1'], ['-segment-size=1', '--thread-num=4'], ['-segment-size=4096', '--thread-num=4']],
+    'byte merge': byte_merge_modes,
     'insertion': insertion_modes,
     'insert bits': [2, 3, 4, 6, 8],
     'position': [[], ['-after']],
@@ -260,6 +270,7 @@ class Reference:
             'spread': spread,
             'then': spread if then == 'spread' else low if then == 'merge' else
                     self.items(bits, mask_bytes, n) if then == 'items' else self.shiftback(bits, low),
+            'bytes': low,
             'elements': b''.join(elements[i * size:(i + 1) * size] for i in itertools.compress(range(SIZE), bits)),
             'insert': self.inserted(low, insert_bits, after),
         }
@@ -299,7 +310,7 @@ def check(reference, number, run, mask, features=None):
     value = {factor: FACTORS[factor][i] for factor, i in run.items() if factor != 'mask'}
     n, width = value['streams'], value['width']
     settings = ['-filter=' + value['operation'], '-n=%d' % n, '-width=%d' % width] + value['then'] + value['spread'] + value['segments']
-    settings += ['-insert=%d' % value['insert bits']] + value['position'] + value['insertion']
+    settings += ['-insert=%d' % value['insert bits']] + value['position'] + value['insertion'] + value['byte merge']
     filter_settings = ','.join(s for s in (value['filter'], value['elements']) if s)
     if filter_settings:
         settings.append('--filter-by-mask=' + filter_settings)

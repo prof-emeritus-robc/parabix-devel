@@ -34,7 +34,7 @@ A `MaskedItem` is the source for the 1s (a stream set, or a selection of streams
 - **`InPlace` has limits:** the base can be replaced only once. No other kernel that reads it may depend on any output of the same call, or read it at a rate that is not fixed. Within one call this is taken care of: if the base is also the mask or a source, or the base of an item before, a copy is replaced.
 - `ExpandFilter` is a spread with 1s at the 0s of the mask. `SpreadByMask` of one stream set, with a stream offset, is a wrapper for a single item.
 - **The masks** for inserting text come from `InsertionSpreadMask` (a number of 0s before or after each position, given as a bixnum) and `UnitInsertionSpreadMask` (one 0 or none).
-- `RunMerge` (`run_replace.h`) merges one stream of bytes by copying whole runs.
+- `RunMerge` (`run_replace.h`) merges one stream of bytes by copying whole runs. It is kept for comparison: `MergeByMask` is quicker.
 
 Sources have the rate `PopcountOf(mask)`.
 
@@ -85,9 +85,18 @@ SVE has no settings of its own. A field width other than 64 is spread by two ker
 | --- | --- |
 | `ElemSpreadKernel` | Spreading one stream |
 | `ByteSpreadByMaskKernel` | Spreading several streams, or one of several |
-| `ElemMergeKernel` | Merging one stream |
+| `ByteMergeKernel` | Merging one stream of bytes |
+| `ElemMergeKernel` | Merging one stream of wider elements |
 
-Several streams are merged by two spreads and an OR. These kernels do not choose by the mask. `ElemMergeKernel` takes about the same time for every mask and `RunMerge` a time for each run, so neither is best for all: the choice is stage 5 of the plan.
+Several streams are merged by two spreads and an OR.
+
+`ByteMergeKernel` takes 64 positions at a time. How it merges them depends on the CPU:
+
+- **By expansion,** with VBMI2 (AVX-512): each source is loaded from its next byte on and expanded to its positions.
+- **By lookup,** with a shuffle of 16 bytes by indices (SSSE3, AVX2, NEON): for each 8 positions the next 8 bytes of both sources are put in one vector, and the 8 bits of the mask select one of 256 shuffles of it. Neither BMI2 nor an expansion is needed.
+- **Positions all from one source** are copied. This is tested for each 64 positions with the lookup, and for each 512 with the expansion, which takes less time than a mispredicted branch. Nothing is then read from a source without any bytes, which is slow with the expansion.
+
+Runs are not copied as such: no mask was found for which that is quicker.
 
 ## 4. The mask of insertions
 
@@ -160,10 +169,61 @@ On the M1 one kernel is faster for each mask and number of streams. On the M3 th
 | 16 | 87.82 | 82.55 | 77.10 | 71.63 |
 | 21 | 104.77 | 100.91 | 93.98 | 90.58 |
 
-**Whole tools** gain less, as spreads and merges are a small part of their time. On AVX2 with 1 thread, 21 cases of `icgrep`, `csv2json`, `nfd` and others took 4,638 ms rather than 4,668 with the merges by words, and 12 cases 2,527 rather than 2,657 with the new mask of insertions. `Fill` by the spread kernel itself took `nfd` on Korean text from 245 to 232 ms on AVX-512 and from 302 to 294 on AVX2; 7 other cases of `nfc`, `nfd`, `xlit` and `icgrep` on AVX-512 changed by no more than their noise. How the normalizers put text back (`--reintegrate`: `bit` on x86-64, `run` on ARM) is in [normalization.md](normalization.md), and what it takes in the [plan](working/spread-by-mask.md#reintegration-bits-or-bytes).
+**Merging bytes,** cycles for 512 positions:
+
+| Mask | AVX-512: `ElemMerge` | `RunMerge` | now | AVX2: `ElemMerge` | `RunMerge` | now |
+| --- | --- | --- | --- | --- | --- | --- |
+| UTF-8 index, ASCII | 109 | 217 | 54 | 1,001 | 266 | 62 |
+| NFD, French | 108 | 1,189 | 92 | 763 | 1,145 | 258 |
+| NFD, Korean | 106 | 7,812 | 80 | 808 | 7,957 | 225 |
+| Longer strings, 1 in 40 | 117 | 977 | 76 | 759 | 923 | 238 |
+| Reintegration, words 1 in 500 | 113 | 154 | 98 | 828 | 162 | 130 |
+| Reintegration, lines 1 in 100 | 157 | 114 | 97 | 845 | 155 | 85 |
+
+(The third column of AVX-512 is of a later run, in which `ElemMerge` took 109 to 146. The figures without BMI2 are about those of AVX2.)
+
+On ARM, ticks for 512 positions:
+
+| Mask | M1: `ElemMerge` | `RunMerge` | now | M3: `ElemMerge` | `RunMerge` | now |
+| --- | --- | --- | --- | --- | --- | --- |
+| UTF-8 index, ASCII | 6.18 | 0.67 | 0.34 | 5.55 | 0.61 | 0.31 |
+| NFD, French | 6.20 | 10.24 | 1.12 | 5.74 | 9.50 | 0.89 |
+| NFD, Korean | 6.22 | 46.85 | 1.11 | 5.70 | 39.57 | 0.86 |
+| Longer strings, 1 in 40 | 6.22 | 8.33 | 1.16 | 5.72 | 7.64 | 0.93 |
+| Reintegration, words 1 in 500 | 6.18 | 1.06 | 0.58 | 5.70 | 0.96 | 0.49 |
+| Reintegration, lines 1 in 100 | 6.18 | 0.57 | 0.41 | 5.63 | 0.52 | 0.34 |
+
+It is quicker for each of the 22 masks on both.
+
+With this the normalizers put text back by merging bytes rather than basis bits (`--reintegrate=byte`). On x86-64, CPU time in ms of 14 cases, `nfd` and `nfkd` of four texts, `nfc` of their NFD forms and `xlit Any-NFC` of two (1 thread, the mean of the quicker half of 16 runs):
+
+| | `bit` | `byte` | Largest gain | Largest loss |
+| --- | --- | --- | --- | --- |
+| AVX-512 | 3,668 | 3,554 | 37 (`nfc`, Vietnamese, 553 → 516) | 9 (`nfd`, Korean, 211 → 220) |
+| AVX2 | 4,604 | 4,534 | 15 (`xlit`, Korean, 557 → 542) | 2 |
+| AVX2 without BMI2 | 5,187 | 5,061 | 21 (`nfc`, Korean, 759 → 738) | 2 |
+
+On an Apple Mac too `byte` is the quickest, by `QA/reintegrate_perf.py` (1 thread, CPU time in ms, `nfd` and `nfc` of texts in English, French, Vietnamese and Korean, 8 cases): 1,319 with `byte`, 1,361 with `bit`, 1,380 with `run` and 1,450 with runs copied by `RunMerge`. So it is the default there also.
+
+**The filter of the work** (`--focus-filter`) was `RunFilter`, which like `RunMerge` takes a time for each run. Now it is `FilterByMask` of the basis bits (`bit`):
+
+| CPU time in ms | `run` | `bit` | Largest gain | Largest loss |
+| --- | --- | --- | --- | --- |
+| The Mac, the 8 cases | 1,319 | 1,272 | 16 (`nfd`, Vietnamese, 118 → 102) | 0.2 |
+| AVX-512, the 8 cases | 1,639 | 1,569 | 24 (`nfc`, Vietnamese, 505 → 481) | 1 |
+| AVX2, the 8 cases | 2,199 | 2,131 | 28 (`nfc`, Vietnamese, 737 → 710) | 3 |
+| AVX-512, 19 others | 3,565 | 3,473 | 37 (`xlit Any-NFC`, French, 290 → 253) | 9 (`nfc`, ASCII, 148 → 157) |
+| AVX2, 19 others | 4,329 | 4,160 | 48 (`nfkd`, Vietnamese, 260 → 212) | 6 (`nfc` and `xlit Any-NFD`, ASCII) |
+
+The others are of `nfd`, `nfc`, `nfkd`, `xlit Any-NFD` and `xlit Any-NFC`, with text in ASCII alone, which has no work, and mostly in ASCII among them.
+
+With 2 threads on AVX-512, 10 cases of `nfd` and `nfc` took 1,551 ms elapsed with runs copied to filter and merge, 1,438 with the merge of bytes, and 1,402 with the filter of basis bits also.
+
+**Whole tools** gain less, as spreads and merges are a small part of their time. On AVX2 with 1 thread, 21 cases of `icgrep`, `csv2json`, `nfd` and others took 4,638 ms rather than 4,668 with the merges by words, and 12 cases 2,527 rather than 2,657 with the new mask of insertions. `Fill` by the spread kernel itself took `nfd` on Korean text from 245 to 232 ms on AVX-512 and from 302 to 294 on AVX2; 7 other cases of `nfc`, `nfd`, `xlit` and `icgrep` on AVX-512 changed by no more than their noise. How the normalizers put text back (`--reintegrate=byte`) is in [normalization.md](normalization.md), and what it takes in the [plan](working/spread-by-mask.md#reintegration-bits-or-bytes).
 
 ### Tried and not kept
 
+- **Choosing between packing and copying runs of bytes for each block,** as planned for `ByteMergeKernel`: packing by lookup is quick enough to make run copying unnecessary.
 - **Depositing in the buffer of the expansion** (two kernels, the second `InOut`, which leaves whole blocks alone): slower than one kernel for nearly every mask, by 10 to 30 cycles of 30 to 280 on AVX-512 and 40 to 150 of 200 to 500 on AVX2. Without BMI2 the two differ less; with 16 streams a few masks came out up to 10% faster, and as many slower.
 - **Combining all spreads by one mask** when a pipeline is made: 0.3% to 1.4% less time in `xlit`, nothing in the other tools, and no less to compile.
 - **Copying whole runs of bits**, each by its own shift: slower in all with PDEP, also on the masks that it is for, and 5% faster at most without.
@@ -186,7 +246,7 @@ These options never change the output. They are for tests and measurements.
 With `-spread-mode=vector` and `separate`, a merge is by the earlier kernel, without the copies of blocks.
 
 - **Tests:** `tests/filter_spread_merge_test.py` compares spreads, merges and insertions with a reference in Python, over a 2-way cover of the settings ([filter-by-mask.md §5](filter-by-mask.md#5-settings-tests-and-measurements)). A new mode is a value in its lists. Run it after any change to these kernels, on ARM too if it concerns NEON. `tests/bin/test_bit_movement` and `test_zero_extended_popcount` cover sets of wide elements, offsets and `zeroExtend`.
-- **Measurements:** `QA/spread_by_mask_perf.py` writes the tables, for spreads or with `--operation merge`, `fill` or `inplace`, and stops if two forms differ in their output.
+- **Measurements:** `QA/spread_by_mask_perf.py` writes the tables, for spreads or with `--operation merge`, `bytemerge`, `fill` or `inplace`, and stops if two forms differ in their output.
 
 ## 7. Open
 

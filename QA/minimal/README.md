@@ -208,6 +208,11 @@ In the order of the fixes.  `⏎` is a line feed and `x{9}` nine copies of x.
 | possessive_strings_test.py | older; cases added since | `possessive_required` The same, of items that may be empty | `` icgrep '^(?:a*+b?){2}+a' t ``; text: `` aaba⏎ababa⏎aabab⏎ `` |
 | possessive_strings_test.py | older; cases added since | `possessive_required` The longest match of an item of which one part varies in length | `` icgrep '^(?:a+[ab]){1,2}+b' t ``; text: `` aab⏎aabb⏎abaab⏎abaabb⏎ `` |
 | possessive_strings_test.py | older; cases added since | `possessive_required` An error where the longest match is not found | `` icgrep '^(?:a+b|a+[bc]+)?+b' t ``; text: `` ab⏎ `` |
+| provisional_lookahead_test.py | older; cases added since | `provisional_other_partition` Pipeline: a kernel with a provisional lookahead stride that is not the root of its partition has the items accessible of a stream of another partition | `` icgrep -o -UnicodeBasisMode -BlockSize=128 '[^a-z]{2,3}$' t ``; text: `` ⏎{126}AA.⏎a⏎ `` |
+| grep_output_test.py | older; cases added since | `spans_of_nothing` RE engine: the spans, and the starts, of an RE with no alternatives (a crash) | `` icgrep -o '[a&&b]' t ``; text: `` ab⏎ `` |
+| csv_tools_test.py | older; cases added since | `grapheme_clusters_csv` grepcsv: a doubled quote and a mark after it are one cluster of the field, with `--grapheme-indexing=cluster` | `` grepcsv --columns=b -x --grapheme-indexing=cluster '--regex=(?g)a.b' t ``; text: `` a,b⏎1,"a""⟨U+0301⟩b"⏎ `` |
+| csv_tools_test.py | older; cases added since | `csv_boundaries` grepcsv: with a boundary in the RE (as for `(?g)`), the fields are searched with one quote for each doubled one | `` grepcsv --columns=b -x '--regex=(?g)[^a]+' t ``; text: `` a,b⏎1,"ba"⏎2,"""⟨U+0301⟩"⏎ `` |
+| csv_tools_test.py | older; cases added since | `csv_matches_within` grepcsv: no empty match outside the fields selected | `` grepcsv --columns=b '--regex=\b{script}' t ``; text: `` a,b⏎x,-⏎x,y-⏎ `` |
 | csv_tools_test.py | 2026-12-10 `63543e13a` | `grepcsv_unicode` grepcsv: matches found at characters taken to their bytes | `` grepcsv '--regex=(?=.*y)y' t ``; text: `` c⏎é⏎y⏎ `` |
 
 ## Other tests

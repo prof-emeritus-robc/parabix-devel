@@ -6,6 +6,7 @@
 
 #include <kernel/streamutils/position_map.h>
 #include <kernel/core/streamset.h>
+#include <functional>
 #include <map>
 #include <memory>
 #include <set>
@@ -168,14 +169,18 @@ struct RE_ModeOptions {
     // where a repetition, expanded on UTF-8 code units, is counted in log2 steps there.
     bool atomicGroups = false;
     // Whether the client takes the results of an RE in grapheme mode, (?g), at the positions of
-    // grapheme clusters (see PreparedRE::clusters), for the MatchEnds goal and a source of UTF-8
-    // with match regions.  Full Unicode indexing is then used, of clusters in place of
-    // characters, where re::GraphemeIndexing says so and the RE allows it.
+    // grapheme clusters (see PreparedRE::clusters), for any goal but a search and replace, and a
+    // source of UTF-8 (without a text mask).  Full Unicode indexing is then used, of clusters in
+    // place of characters, where re::GraphemeIndexing says so and the RE allows it.
     bool clusterIndexing = false;
     // Whether the RE is a part of one over grapheme clusters as prepared: its modes and properties
     // are resolved (a boundary property left in it is one of the characters, and has no form
     // in classes of clusters).
     bool ofClusters = false;
+    // A transformation of the RE by the client, applied by prepareRE once its modes and properties are
+    // resolved.  The alphabet is that of its characters: &cc::Unicode, or a cc::ClusterAlphabet
+    // for the form over grapheme clusters (whose boundary properties are of the characters).
+    std::function<re::RE *(re::RE *, const cc::Alphabet *)> transformResolved = nullptr;
 };
 
 struct RE_Mode {
@@ -1002,6 +1007,9 @@ public:
     // The last code units of the positions: of characters, or of grapheme clusters
     // (RE_ModeOptions::clusterIndexing: not then an index for setU8IndexHint).
     kernel::StreamSet * getU8Index() const {return mU8Index;}
+    // The code units covered by the positions marked (spans), for a source of UTF-8 with full
+    // Unicode indexing: all those of each character or grapheme cluster marked.
+    kernel::StreamSet * codeUnitSpans(kernel::StreamSet * spans);
     kernel::StreamSet * getMatchStarts() const {return mFinalMatchStarts;}
     kernel::StreamSet * getMatchFollows() const {return mFinalMatchFollows;}
 
@@ -1108,7 +1116,7 @@ protected:
 
     // The codes of the grapheme clusters of a source of UTF-8 (the basis), one position for each
     // (see PreparedRE::clusters), from the characters: their index, and the match regions.
-    void prepareClusters(re::RE * re, kernel::StreamSet * basis);
+    void prepareClusters(re::RE * re, kernel::StreamSet * basis, kernel::StreamSet * matchStarts, kernel::StreamSet * matchFollows);
     // What the boundary properties of the characters are computed from, where the positions are
     // those of clusters: the basis of UTF-8, the index of the characters in it, and, at the
     // characters, the match regions and the first characters of the clusters.

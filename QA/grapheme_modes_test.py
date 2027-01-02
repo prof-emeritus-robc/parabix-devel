@@ -8,7 +8,9 @@
 #  The lines are put together from known clusters.  So what is expected is found by Python's re,
 #  with no rules for the clusters: each cluster is one character of its input (a code of the
 #  Private Use Area for one of several characters), and each case has its pattern for these codes.
-#  -ShowPlan tells whether the clusters were indexed, or why not.
+#  -ShowPlan tells whether the clusters were indexed, or why not.  With -o and --colors, the text
+#  covered by the matches is compared.  The last cases are of grepcsv, whose fields have
+#  doubled quotes: tests/match_starts_test.py has more on the starts and spans.
 
 import os
 import random
@@ -66,8 +68,68 @@ CASES = [
     ("(?g)z(?!.{2,5}(?<=x.)b$)", "z(?!.{2,5}(?<=x.)b$)", ["-n", "-reversal=whole"], "\n", None),
     #  Those matched over characters, and why.
     ("(?g:.)x", ".x", ["-n"], "\n", "an item outside grapheme mode"),
-    ("(?g)zz", "zz", ["-n", "-colors=always"], "\n", "the starts of matches are required"),
+    #  The text matched.
+    ("(?g)x[^x]{1,2}[a\\q{a\\u{323}}]", "x[^x]{1,2}[aa\u0323]", ["-on"], "\n", None),
+    ("(?g)[\\q{a\\u{323}\\u{301}|e\\u{301}}]+.?$", "[a\u0323\u0301e\u0301]+.?$", ["-on", "-BlockSize=128"], "\0", None),
+    ("(?g) .(?=.{2,4}z)", " .(?=.{2,4}z)", ["-on", "-segment-size=512", "-reversal=whole"], "\n", None),
+    ("(?g).b", ".b", ["-n", "-colors=always"], "\n", None),
 ]
+
+#  grepcsv: the RE, that of Python, and the options (-x: of the whole field).
+CSV_CASES = [
+    ("(?g)^.{2}\"", "^.{2}\"", []),
+    ("(?g)[^a]{1,3}\\u{22}\\u{301}", "[^a]{1,3}\"\u0301", ["-x"]),
+    ("(?g)[\\q{e\\u{301}|\\u{600}\\u{22}}].(?=.{1,3}x)", "[e\u0301\u0600\"].(?=.{1,3}x)", ["-reversal=whole", "-segment-size=512"]),
+]
+
+
+def covered(python, line):
+    """The parts of a line (as codes) covered by the matches: the longest of each start may not
+    be all of them, so each end is tried."""
+    marks = [False] * len(line)
+    for q in range(1, len(line) + 1):
+        ends_here = re.compile("(?:%s)(?=.{%d}\\Z)" % (python, len(line) - q), re.S)
+        for p in range(q):
+            if ends_here.match(line, p):
+                marks[p:q] = [True] * (q - p)
+    parts = []
+    for i, c in enumerate(line):
+        if marks[i]:
+            if i and marks[i - 1]:
+                parts[-1] += c
+            else:
+                parts.append(c)
+    return parts
+
+
+def csv_failures(grepcsv, tmp):
+    failures = run = 0
+    clusters = ["a", "x", "é", " ", "e\u0301", '"', '"\u0301', '\u0600"', "\uAC00\u11A8", ","]
+    codes = {c: c if len(c) == 1 else chr(0xE000 + i) for i, c in enumerate(clusters)}
+    rng = random.Random(1)
+    fields = [[rng.choice(clusters) for _ in range(rng.choice([0, 1, 2, 4, 7]))] for _ in range(800)]
+    records = [(n, field) for n, field in enumerate(fields) if "\u0600" not in "".join(field)[-1:]]
+    path = os.path.join(tmp, "fields.csv")
+    rows = ['%d,"%s"\n' % (n, "".join(field).replace('"', '""')) for n, field in records]
+    with open(path, "w", encoding="utf-8", newline="") as f:
+        f.write("n,text\n" + "".join(rows))
+    for regex, python, options in CSV_CASES:
+        case = testcase.case_id("grapheme_modes_csv", options, regex)
+        if not testcase.selected(case):
+            continue
+        run += 1
+        for c in sorted((c for c in codes if len(c) > 1), key=len, reverse=True):
+            python = python.replace(c, codes[c])
+        search = re.compile("^(?:%s)$" % python if "-x" in options else python).search
+        expected = "".join(row for row, (_, field) in zip(rows, records) if search("".join(codes[c] for c in field)))
+        proc = testcase.run(case, [grepcsv, "--columns=text", "--grapheme-indexing=cluster", *options, "--regex=" + regex, path],
+                            capture_output=True)
+        out = proc.stdout.decode("utf-8", "replace")
+        if out != expected:
+            failures += 1
+            print("FAIL grepcsv %s %s: %d records, not %d %s" % (" ".join(options), regex, out.count("\n"), expected.count("\n"),
+                                                               proc.stderr.decode("utf-8", "replace")[-300:]))
+    return run, failures
 
 
 def lines(rng, count):
@@ -82,7 +144,7 @@ def main():
     icgrep = os.path.join(sys.argv[1], "icgrep")
     failures = run = 0
     with tempfile.TemporaryDirectory() as tmp:
-        for regex, python, options, end, reason in CASES:
+        for n, (regex, python, options, end, reason) in enumerate(CASES):
             case = testcase.case_id("grapheme_modes", options, regex)
             if not testcase.selected(case):
                 continue
@@ -96,17 +158,31 @@ def main():
             with open(path, "wb") as f:
                 f.write(end.join("".join(line) for line in text).encode("utf-8", "surrogateescape"))
             flags = ["--grapheme-indexing=cluster", "-ShowPlan"] + options + (["-z"] if end == "\0" else [])
+            if n % 3:
+                flags.append("-backend-optimization-level=none")    # (compiled in less time)
             proc = testcase.run(case, [icgrep, *flags, regex, path], capture_output=True)
             out = proc.stdout.decode("utf-8", "replace")
             plan = proc.stderr.decode("utf-8", "replace")
             error = None
             codes = ["".join(CODES[c] for c in line) for line in text]
+            shown = None
+            if any(o.startswith(("-on", "-colors")) for o in options):
+                #  (The ill-formed bytes as U+FFFD, as decoded above.)
+                texts = {code: cluster.replace("\uDCFF", "\uFFFD") for cluster, code in CODES.items()}
+                shown = [(i, "".join(texts[c] for c in part)) for i, line in enumerate(codes, 1)
+                         for part in covered(code(python), line)]
             expected = [i for i, line in enumerate(codes, 1)
                         if bool(re.search(code(python), line, re.S)) != ("-v" in options)]
             if "-c" in options:
                 found, expected = [int(out or -1)], [len(expected)]
             else:
                 found = [int(n) for n in re.findall(r"(?:^|[%s])(?:\x1b[^m]*m)*(\d+)(?:\x1b[^m]*m)*:" % end, out)]
+                if "-on" in options:
+                    found = [(int(n), t) for n, t in re.findall(r"(?:^|(?<=%s))(\d+):([^%s]*)" % (end, end), out)]
+                    expected = shown
+                elif shown is not None:
+                    found = re.findall("\x1b\\[01;31m(?:\x1b\\[K)?([^\x1b]*)\x1b", out)
+                    expected = [t for _, t in shown]
             indexed = "grapheme cluster indexed\n" in plan.replace("not grapheme cluster indexed", "")
             if proc.returncode > 1:
                 error = "exit %d: %s" % (proc.returncode, plan[-300:])
@@ -118,6 +194,9 @@ def main():
             if error:
                 failures += 1
                 print("FAIL %s %s: %s" % (" ".join(options), regex, error))
+        cases, failed = csv_failures(os.path.join(sys.argv[1], "grepcsv"), tmp)
+        run += cases
+        failures += failed
     print("grapheme_modes_test: %d cases, %d failures" % (run, failures))
     return 1 if failures else 0
 

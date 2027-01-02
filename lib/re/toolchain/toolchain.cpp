@@ -191,7 +191,7 @@ static cl::opt<GraphemeIndexingMode, true>
                            cl::values(clEnumValN(GraphemeIndexingMode::Off, "off", "over characters, with the "
                                                  "boundaries of the grapheme clusters (default)"),
                                       clEnumValN(GraphemeIndexingMode::Cluster, "cluster", "over grapheme clusters, "
-                                                 "where the regular expression allows it (icgrep, for matching lines)")),
+                                                 "where the regular expression allows it (icgrep, grepcsv)")),
                            cl::cat(codegen::RE_EngineOptions));
 
 std::string AnnotateWithREflags(std::string name) {

@@ -298,9 +298,21 @@ filtered by the first characters of the clusters (`boundaryMarks`). `getU8Index`
 units of the clusters. A zero-width match can't lie within a cluster, as it can with the
 rewritten RE: `(?g)\b` holds between U+002E and U+0301 only there.
 
-It is off by default. A client asks for it with `RE_ModeOptions::clusterIndexing`; now icgrep does, where
-only the matching lines are needed (not for `-o`, colours or `--replace`, which need the
-starts of matches). `-ShowPlan` says why an RE is not matched so.
+The ends, starts and spans of matches are at clusters. `codeUnitSpans` maps spans to the bytes: they are
+spread by the first bytes of the clusters and filled to the last ones with a `MatchStar`, as a cluster
+has no limit of length. Text without match regions, and separate regions (`separateRegions`), are supported.
+Text masks are not.
+
+It is off by default. A client asks for it with `RE_ModeOptions::clusterIndexing`: icgrep does, but for
+`--replace` (a search and replace is over characters), and grepcsv, unless its source is of code
+points (`-u21`, a quote or delimiter of several bytes). Where the RE over clusters has no exact spans and that over
+characters has them, the latter is used. `-ShowPlan` says why an RE is not matched so.
+
+grepcsv doubles the quotes of an RE over characters (`DoubleQuoteEscape`). A quote can be in a cluster with
+other characters, so over clusters the first quote of each pair is filtered out of the text instead
+(`parseCSV`), and the records are mapped back by their separators. Then `(?g)^.{1,20}$` is not an
+RE of several lengths. An RE over characters with boundary properties is matched in that text too: the
+boundaries are those of the field without the doubling.
 
 Byte mode is also ruled out:
 
@@ -1276,8 +1288,7 @@ icgrep matches the alternation of the members, xlit the longest, possessively.
 
 ## 11. Open work
 
-- **Grapheme cluster indexing** (§2): the starts and spans of matches (`-o`, colours, search and
-  replace, grepcsv), and choosing it by itself where it is faster.
+- **Grapheme cluster indexing** (§2): search and replace, and choosing it by itself where it is faster.
 - **Filtered repetitions:** lookaheads left unsupported by
   `LookAheadNamer` where reversal is off (xlit) are not yet tried as filtered
   repetitions, as the namers run before the plan.

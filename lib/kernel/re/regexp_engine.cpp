@@ -1817,9 +1817,13 @@ static PreparedRE prepareFor(RE * re, const RE_ModeOptions & opts, RE * replacem
     const bool useClusters = opts.clusterIndexing && (re::GraphemeIndexing == re::GraphemeIndexingMode::Cluster) &&
                              hasGraphemeMode(parsed);
     if (!opts.ofClusters) re = resolveModesAndExternalSymbols(re, matchingLineNumbers, opts.goal, replacement);
+    if (opts.transformResolved) re = opts.transformResolved(re, &cc::Unicode);
     ClusterRE clusters;
     if (hasGraphemeMode(parsed) && (useClusters || re::PrintOptionIsSet(re::ShowREs))) {
         clusters = resolveModesToClusters(parsed, matchingLineNumbers, opts.goal, replacement);
+        if (clusters.re && opts.transformResolved) {
+            clusters.re = regular_expression_passes(opts.transformResolved(clusters.re, clusters.alphabet), &cc::Unicode, opts.goal);
+        }
     }
     if (re::PrintOptionIsSet(re::ShowREs) && hasGraphemeMode(parsed)) {
         if (clusters.re) {
@@ -1831,6 +1835,7 @@ static PreparedRE prepareFor(RE * re, const RE_ModeOptions & opts, RE * replacem
     }
     prepared.re = regular_expression_passes(re, &cc::Unicode, opts.goal);
     prepared.options = opts;
+    prepared.options.transformResolved = nullptr;       // (done)
     prepared.options.atomicGroups = atomic.mFound;
     if (repetitionLimitFailures(prepared.re, opts.goal).empty()) {
         prepared.mode = determineREMode(prepared.re, prepared.options);
@@ -1841,8 +1846,8 @@ static PreparedRE prepareFor(RE * re, const RE_ModeOptions & opts, RE * replacem
         prepared.mode = RE_Mode{&cc::Unicode, &cc::Unicode};
     }
     if (useClusters) {
-        if (opts.goal != RE_Goal::MatchEnds || opts.spansComputed || opts.partialSpans) {
-            clusters.failure = "the starts of matches are required";
+        if (opts.goal == RE_Goal::SearchReplace) {
+            clusters.failure = "a search and replace is matched over characters";
         } else if (opts.forcedMode != RE_ForcedMode::Auto) {
             clusters.failure = "another mode is given (--re-mode)";
         } else if (opts.unicodeBasisOverride) {
@@ -1856,7 +1861,15 @@ static PreparedRE prepareFor(RE * re, const RE_ModeOptions & opts, RE * replacem
             overClusters.clusters = clusters.alphabet;
             overClusters.otherModes.clear();    // (those of the RE over characters)
             // (The RE over characters, if it is matched where this one is not.)
-            if (checkPreconditions(overClusters).empty() || !checkPreconditions(prepared).empty()) return overClusters;
+            auto feasible = [](PreparedRE p) {
+                if (!checkPreconditions(p).empty()) return false;
+                if (!p.options.spansComputed || (p.options.goal != RE_Goal::MatchEnds)) return true;
+                // (Exact spans of its matches as well.)
+                p.options.goal = RE_Goal::MatchSpans;
+                p.options.partialSpans = false;
+                return checkPreconditions(p).empty();
+            };
+            if (feasible(overClusters) || !feasible(prepared)) return overClusters;
             prepared.notClusters = "its preconditions are not met";
         }
     }
@@ -2273,11 +2286,10 @@ void RE_PipelineBuilder::ensurePrepared(RE *& re) {
     mIndexExtended = (mLineBreakHint != nullptr) && (mU8IndexHint == nullptr) && !mTextExtended;
 
     if (mClusters) {
-        if (mSourceContext.textMask || (mSourceContext.matchStarts == nullptr) || mSourceContext.separateRegions) {
-            llvm::report_fatal_error("RE_PipelineBuilder: grapheme cluster indexing requires match regions that follow "
-                                     "one another, and no text mask");
+        if (mSourceContext.textMask) {
+            llvm::report_fatal_error("RE_PipelineBuilder: a text mask with grapheme cluster indexing");
         }
-        prepareClusters(re, source);
+        prepareClusters(re, source, matchStarts, matchFollows);
         return;
     }
 
@@ -2531,9 +2543,23 @@ protected:
         writeOutputStreamSet("Starts", std::vector<PabloAST *>{pb.createInFile(pb.createNot(pb.createAdvance(notIndex, 1)))});
     }
 };
+
+// The marks at the positions of a text, without those after it.
+class MarksWithinText final : public pablo::PabloKernel {
+public:
+    MarksWithinText(LLVMTypeSystemInterface & ts, StreamSet * Text, StreamSet * Marks, StreamSet * Within)
+    : PabloKernel(ts, "MarksWithinText_" + Text->shapeString(),
+                  {Binding{"Text", Text, FixedRate(1), Principal()}, Binding{"Marks", Marks}},
+                  {Binding{"Within", Within}}) {}
+protected:
+    void generatePabloMethod() override {
+        PabloBuilder pb(getEntryScope());
+        writeOutputStreamSet("Within", std::vector<PabloAST *>{pb.createInFile(getInputStreamSet("Marks")[0])});
+    }
+};
 }
 
-void RE_PipelineBuilder::prepareClusters(RE * re, StreamSet * basis) {
+void RE_PipelineBuilder::prepareClusters(RE * re, StreamSet * basis, StreamSet * matchStarts, StreamSet * matchFollows) {
     // The codes of the clusters, in an alphabet that always is multiplexed.  (It has a class at
     // least, as a stream set has a stream.)
     std::vector<CC *> classes = re::collectCCs(re, *mClusters, re::NameProcessingMode::ProcessDefinition);
@@ -2569,28 +2595,55 @@ void RE_PipelineBuilder::prepareClusters(RE * re, StreamSet * basis) {
         atUnits = replaced;
     }
     StreamSet * const characterIndex = mU8Index;
-    RE_context text{characters, mPB.CreateStreamSet(characterBasis.size()), mPB.CreateStreamSet(1), mPB.CreateStreamSet(1)};
-    FilterByMask(mPB, characterIndex, {atUnits, mSourceContext.matchFollows}, {text.source, text.matchFollows});
-    mPB.CreateKernelCall<LineStartsKernel>(text.matchFollows, text.matchStarts);
+    RE_context text{characters, mPB.CreateStreamSet(characterBasis.size())};
+    // (The match regions as in ensurePrepared: separate ones keep their starts.)
+    const bool separate = matchStarts && mSourceContext.separateRegions;
+    std::vector<StreamSet *> unitStreams{atUnits}, characterStreams{text.source};
+    if (matchStarts) {
+        text.matchStarts = mPB.CreateStreamSet(1);
+        text.matchFollows = mPB.CreateStreamSet(1);
+        unitStreams.push_back(matchFollows);
+        characterStreams.push_back(text.matchFollows);
+    }
+    if (separate) {
+        StreamSet * const atFinal = mPB.CreateStreamSet(1);
+        mPB.CreateKernelCall<StartsAtFinalUnits>(matchStarts, characterIndex, atFinal);
+        unitStreams.push_back(atFinal);
+        characterStreams.push_back(text.matchStarts);
+    }
+    FilterByMask(mPB, characterIndex, unitStreams, characterStreams);
+    if (matchStarts && !separate) mPB.CreateKernelCall<LineStartsKernel>(text.matchFollows, text.matchStarts);
     // The clusters, and their codes at their last characters.
     StreamSet * const clusterIndex = mPB.CreateStreamSet(1);
     GraphemeClusterIndex(mPB, text, clusterIndex);
     StreamSet * const atCharacters = mPB.CreateStreamSet(codes->getMultiplexedCCs().size());
     mPB.CreateKernelCall<ClusterCodesKernel>(characters, mClusters, codes, text.source, clusterIndex, atCharacters);
     StreamSet * const atClusters = mPB.CreateStreamSet(codes->getMultiplexedCCs().size());
-    StreamSet * const follows = mPB.CreateStreamSet(1);
-    FilterByMask(mPB, clusterIndex, {atCharacters, text.matchFollows}, {atClusters, follows});
-    StreamSet * const starts = mPB.CreateStreamSet(1);
-    mPB.CreateKernelCall<LineStartsKernel>(follows, starts);
+    StreamSet * const follows = matchStarts ? mPB.CreateStreamSet(1) : nullptr;
+    if (follows) {
+        FilterByMask(mPB, clusterIndex, {atCharacters, text.matchFollows}, {atClusters, follows});
+    } else {
+        FilterByMask(mPB, clusterIndex, atCharacters, atClusters);
+    }
+    StreamSet * const clusterStarts = mPB.CreateStreamSet(1);
+    mPB.CreateKernelCall<ClusterStarts>(clusterIndex, clusterStarts);
     mCtxt.setMultiplexedCodeUnitContext(codes, atClusters);
-    mCtxt.setMatchRegions(starts, follows);
+    StreamSet * starts = nullptr;
+    if (matchStarts) {
+        starts = mPB.CreateStreamSet(1);
+        if (separate) {
+            // (A region begins with the first character of a cluster.)
+            FilterByMask(mPB, clusterStarts, text.matchStarts, starts);
+        } else {
+            mPB.CreateKernelCall<LineStartsKernel>(follows, starts);
+        }
+        mCtxt.setMatchRegions(starts, follows);
+    }
     mMultiplexed = true;
     mUsesUnicodeIndexing = true;
     mFinalMatchStarts = starts;
     mFinalMatchFollows = follows;
-    // The boundary properties of the characters (see boundaryMarks).
-    StreamSet * const clusterStarts = mPB.CreateStreamSet(1);
-    mPB.CreateKernelCall<ClusterStarts>(clusterIndex, clusterStarts);
+    // What the boundary properties of the characters are computed from (see boundaryMarks).
     mCharacters = std::make_shared<ClusterCharacters>(ClusterCharacters{basis, characterIndex, text.matchStarts,
                                                                         text.matchFollows, clusterStarts, nullptr});
     // The last code units of the clusters, for the client.
@@ -2600,8 +2653,28 @@ void RE_PipelineBuilder::prepareClusters(RE * re, StreamSet * basis) {
         mPB.captureBixNum("characterCodes", text.source);
         mPB.captureBitstream("clusterIndex", clusterIndex);
         mPB.captureBixNum("clusterCodes", atClusters);
-        mPB.captureBitstream("clusterFollows", follows);
+        if (follows) mPB.captureBitstream("clusterFollows", follows);
     }
+}
+
+StreamSet * RE_PipelineBuilder::codeUnitSpans(StreamSet * spans) {
+    if (!mUsesUnicodeIndexing || (mU8Index == nullptr)) return spans;
+    StreamSet * const marks = mPB.CreateStreamSet(1);
+    StreamSet * const covered = mPB.CreateStreamSet(1);
+    if (mClusters) {
+        // From the first code unit of each cluster to its last, however long it is.
+        StreamSet * const firsts = mPB.CreateStreamSet(1);
+        mPB.CreateKernelCall<ClusterStarts>(mU8Index, firsts);
+        SpreadByMask(mPB, firsts, spans, marks);
+        StreamSet * const spanned = mPB.CreateStreamSet(1);
+        mPB.CreateKernelCall<U8Spans>(marks, mU8Index, spanned, pablo::BitMovementMode::Advance);
+        // (The position after the text is marked as a first one, and the spans may have a mark there.)
+        mPB.CreateKernelCall<MarksWithinText>(mSourceContext.source, spanned, covered);
+    } else {
+        SpreadByMask(mPB, mU8Index, spans, marks);
+        mPB.CreateKernelCall<U8Spans>(marks, mU8Index, covered);
+    }
+    return covered;
 }
 
 void RE_PipelineBuilder::addExternal(std::string extName, ExternalStream s) {
@@ -4695,6 +4768,11 @@ void RE_PipelineBuilder::getSpan(const SpanPlan & plan, StreamSet * spans) {
                 StreamSet * span = mPB.CreateStreamSet(1);
                 getSpan(p, span);
                 allSpans.push_back(span);
+            }
+            if (allSpans.empty()) {
+                // No alternatives: nothing matches ([a&&b]), and the RE itself marks nothing.
+                mPB.CreateKernelFamilyCall<RE_Kernel>(mCtxt, makeAlt(), spans);
+                break;
             }
             mPB.CreateKernelCall<StreamsMerge>(allSpans, spans);
         }
@@ -7332,6 +7410,11 @@ void RE_PipelineBuilder::compileStarts(const std::vector<MatchStartsAlternative>
         alternativeStarts(a, s);
         allStarts.push_back(s);
     }
+    if (allStarts.empty()) {
+        // (Nothing matches: see getSpan.)
+        mPB.CreateKernelFamilyCall<RE_Kernel>(mCtxt, makeAlt(), starts);
+        return;
+    }
     mPB.CreateKernelCall<StreamsMerge>(allStarts, starts);
 }
 
@@ -7350,6 +7433,11 @@ void RE_PipelineBuilder::fixedLengthStarts(RE * re, int length, const EndsPlan &
 }
 
 void RE_PipelineBuilder::characterStarts(const std::vector<std::pair<unsigned, StreamSet *>> & marks, StreamSet * out) {
+    if (marks.empty()) {
+        // (Nothing matches: see getSpan.)
+        mPB.CreateKernelFamilyCall<RE_Kernel>(mCtxt, makeAlt(), out);
+        return;
+    }
     // From the furthest: the marks moved back one character at a time, with
     // those of each number of characters joined as they are reached.
     unsigned furthest = 0;
@@ -11516,7 +11604,7 @@ public:
     GraphemeClusterEnds(LLVMTypeSystemInterface & ts, StreamSet * Extent, StreamSet * Boundaries, bool regions, StreamSet * Index)
     : PabloKernel(ts, "GraphemeClusterEnds_" + std::string(regions ? "follows" : std::to_string(Extent->getNumElements())),
                   {Binding{"Extent", Extent, FixedRate(1), Principal()},
-                   Binding{"Boundaries", Boundaries, FixedRate(1), {LookAhead(1), ZeroExtended()}}},
+                   Binding{"Boundaries", Boundaries, FixedRate(1), LookAhead(1)}},
                   {Binding{"Index", Index}}), mRegions(regions) {}
 protected:
     void generatePabloMethod() override {

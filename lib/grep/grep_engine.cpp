@@ -318,8 +318,7 @@ void GrepEngine::initRE(re::RE * re) {
     // RE: the shortest matches ending at each end are colored.)
     opts.partialSpans = mColoring;
     opts.spansComputed = mColoring || (mOnlyMatching && !mOnlyMatchingSilent);
-    // (The lines with a match, from marks at the last characters of grapheme clusters.  With spans, the
-    // engine says why it does not match over clusters.)
+    // (Lines from marks at the last characters of grapheme clusters, and spans by codeUnitSpans.)
     opts.clusterIndexing = needsOnlyMatchedLines() || opts.spansComputed;
     if (mReplacement) {
         // The engine replaces the matches; the lines are printed uncolored.
@@ -1179,13 +1178,9 @@ void EmitMatchesEngine::grepPipeline(kernel::PipelineBuilder & P, StreamSet * By
     }
 
     if ((mColoring || onlyMatchingSpans) && usesUnicodeIndexing) {
-        StreamSet * spreadSpans = P.CreateStreamSet(1, 1);
-        SpreadByMask(P, mU8index, MatchSpans, spreadSpans);
-        StreamSet * ResultSpans = P.CreateStreamSet(1, 1);
-        P.CreateKernelCall<U8Spans>(spreadSpans, mU8index, ResultSpans);
-        MatchSpans = ResultSpans;
+        MatchSpans = RE_PB.codeUnitSpans(MatchSpans);
         if (LLVM_UNLIKELY(codegen::EnableIllustrator)) {
-            P.captureBitstream("u8 spreadSpans", ResultSpans);
+            P.captureBitstream("u8 spreadSpans", MatchSpans);
         }
     }
 

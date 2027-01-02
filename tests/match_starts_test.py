@@ -11,6 +11,7 @@
 #  (or does not) match the line up to p and R matches at p.
 
 import os
+import random
 import re
 import subprocess
 import sys
@@ -156,6 +157,66 @@ NOREGIONS_GROUPS = [
 ]
 
 
+# Over grapheme clusters (--grapheme-indexing=cluster): the starts, and the bytes covered by the
+# matches (-spans).  The text is put together from known clusters, and Python matches
+# a code for each: so the patterns for it are of the codes.  The last text has no line regions.
+CLUSTER_CODES = {"a": "a", "b": "b", "x": "x", "é": "é", " ": " ", "e\u0301": "E", "a\u0323\u0301": "A",
+                 "\U0001F468\u200D\U0001F469": "W", "\U0001F1E8\U0001F1E6": "F", "b" + "\u0301" * 70: "B", "\uDCFF": "?"}
+CLUSTER_GROUP = [
+    ("(?g).x", ".x"),
+    ("(?g)a[^x]{2,3}b", "a[^x]{2,3}b"),                                 # of several lengths
+    ("(?g)[e\\q{e\\u{301}|a\\u{323}\\u{301}}]x*", "[EA]x*"),                # a unique prefix
+    ("(?g)x(?=.{1,3}b)", "x(?=.{1,3}b)"),                               # a lookahead by reversal
+    ("(?g)^[^a]{1,2}", "^[^a]{1,2}"),
+    ("(?g)(?<=\\u{1F1E8}\\u{1F1E6}).+x$", "(?<=F).+x$"),
+    ("(?g)[a&&b]", "(?!)"),                                             # nothing
+    ("(?g)\\bx", "(?:^|(?<=[ WF?]))x"),                                  # a boundary of the characters
+]
+
+
+def cluster_failures(tool, tmp):
+    failures = []
+    rng = random.Random(1)
+    clusters = list(CLUSTER_CODES)
+    text = [[rng.choice(clusters) for _ in range(rng.choice([0, 1, 3, 8, 12]))] for _ in range(300)]
+    path = os.path.join(tmp, "clusters.txt")
+    for lines, options in [(text, []), (text, ["-spans", "-BlockSize=128"]), (text[:12], ["-spans", "-segment-size=512"]),
+                           ([sum(text[:40], [])], ["-noregions"])]:
+        regions = "-noregions" not in options
+        # (Without line regions, no anchors.)
+        group = CLUSTER_GROUP if regions else [c for c in CLUSTER_GROUP if not re.search("[$^](?!a|x)", c[0])]
+        data = "\n".join("".join(line) for line in lines).encode("utf-8", "surrogateescape") + (b"\n" if regions else b"")
+        with open(path, "wb") as f:
+            f.write(data)
+        args = [tool, "--grapheme-indexing=cluster"] + options + [a for p, _ in group for a in ("-e", p)] + [path]
+        run = subprocess.run(args, capture_output=True)
+        out = run.stdout.split(b"\n", len(group))[-1]
+        if run.returncode != 0 or len(out) != len(data):
+            failures.append("%s exited with %d, %d bytes\n%s" % (options, run.returncode, len(out), run.stderr.decode()))
+            continue
+        for i, (parabix, python) in enumerate(group):
+            expected = set()
+            offset = 0
+            for line in lines:
+                codes = "".join(CLUSTER_CODES[c] for c in line)
+                at = [offset]       # the byte position of each cluster, and of the end of the line
+                for c in line:
+                    at.append(at[-1] + len(c.encode("utf-8", "surrogateescape")))
+                offset = at[-1] + 1
+                for p in range(len(codes) + 1):
+                    if "-spans" not in options:
+                        if re.compile(python).match(codes, p):
+                            expected.add(at[p + 1] - 1 if p < len(codes) else at[p])
+                        continue
+                    for q in range(p + 1, len(codes) + 1):
+                        if re.compile("(?:%s)(?=.{%d}\\Z)" % (python, len(codes) - q)).match(codes, p):
+                            expected.update(range(at[p], at[q]))
+            got = {p for p, b in enumerate(out) if b & (1 << i)}
+            if got != expected:
+                failures.append("%s %s: missing %s, extra %s" % (options, parabix, sorted(expected - got)[:8], sorted(got - expected)[:8]))
+    return failures
+
+
 def reference(pattern, text, unicode_mode, regions=True):
     if isinstance(pattern, tuple):
         behind, sense, rest = pattern
@@ -219,6 +280,9 @@ def main():
                     failures += 1
                     print("FAIL %s (%s): missing %s, extra %s"
                           % (parabix, modes[i], sorted(expected - got), sorted(got - expected)))
+        for failure in cluster_failures(tool, tmp):
+            failures += 1
+            print("FAIL over grapheme clusters: " + failure)
         if failures:
             sys.exit(1)
         print("match_starts_test: all tests passed")

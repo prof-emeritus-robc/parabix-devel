@@ -1524,9 +1524,9 @@ Value * PipelineCompiler::getProvisionalAvailableItemPtr(KernelBuilder & b, cons
  * @brief calculateProvisionalFixedRateFactor
  *
  * All stream I/O of a provisional stride kernel is FixedRate(1), so its accessible items are the same for each
- * input: the full strides plus at most one further stride.  The partition root reads its inputs directly; every
- * other provisional stride kernel in the partition reads the items produced by the provisional strides of its
- * producers.
+ * input: the full strides plus at most one further stride.  The partition root reads its inputs directly, as do
+ * the others those from other partitions; otherwise, a provisional stride kernel reads the items produced by
+ * the provisional strides of its producers.
  ** ------------------------------------------------------------------------------------------------------------- */
 Value * PipelineCompiler::calculateProvisionalFixedRateFactor(KernelBuilder & b, Value * const numOfLinearStrides) {
     assert (isProvisionalStrideKernel());
@@ -1536,10 +1536,11 @@ Value * PipelineCompiler::calculateProvisionalFixedRateFactor(KernelBuilder & b,
     for (const auto e : make_iterator_range(in_edges(mKernelId, mBufferGraph))) {
         const BufferPort & port = mBufferGraph[e];
         Value * a = nullptr;
-        if (mIsPartitionRoot) {
+        const auto streamSet = source(e, mBufferGraph);
+        if (mIsPartitionRoot || KernelPartitionId[parent(streamSet, mBufferGraph)] != mCurrentPartitionId) {
+            // (No provisional item count is recorded for a stream of another partition.)
             a = getAccessibleInputItems(b, port);
         } else {
-            const auto streamSet = source(e, mBufferGraph);
             Value * const produced = mLocallyAvailableItems[streamSet]; assert (produced);
             Value * const provisional = b.CreateAlignedLoad(b.getSizeTy(), getProvisionalAvailableItemPtr(b, streamSet), SizeTyABIAlignment);
             Value * const avail = b.CreateUMax(produced, provisional);

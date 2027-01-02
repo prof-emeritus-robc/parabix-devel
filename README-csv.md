@@ -7,6 +7,7 @@ Tools for comma-separated values (RFC 4180), built on Parabix bit streams.
 | `cutcsv [options] <input file>` | Select columns |
 | `grepcsv [options] <input file>` | Select the rows matching a pattern |
 | `csv2json [options] <input file>` | Convert CSV to JSON |
+| `check_csv --patterns=<pattern file> [options] <input file>` | Check the syntax, the number of fields and the values |
 
 `cutcsv` and `grepcsv` are named so as not to clash with csvkit's `csvcut` and `csvgrep`.
 
@@ -168,6 +169,65 @@ kept as it is. For example, with `--field-name-max-length=6` the header line
 `Region East,Region West,City,City` gives the field names `Region`, `Regio1`,
 `City` and `City1`. It is an error if the length is 0, or too small
 for the names to be distinct.
+
+## check_csv
+
+`check_csv --patterns=<pattern file> <input file>` (or `-p`) checks a CSV file:
+
+1. its syntax: every quoted field is closed, and no field has text outside its
+   quotes (as `"a" x`, `"b"z` or `x "c"`; the spaces around a quoted field are
+   allowed);
+2. the number of fields of each record, which must be that of the header line
+   (a blank line is a record of one empty field);
+3. the values of its columns, against the regular expressions of the pattern file.
+
+The pattern file is a CSV file (RFC 4180: commas and double quotes, whatever
+the options for the input) of two columns.  Its header line is
+`FieldName,Value_RE` or `FieldName_RE,Value_RE`.  With `FieldName`, each row
+names a column; with `FieldName_RE`, each row gives a regular expression,
+and the columns it names are those whose whole name it matches.  Every value
+of such a column must then be matched, as a whole, by the row's `Value_RE`.
+For example, with the pattern file
+
+```
+FieldName,Value_RE
+id,[0-9]+
+price,"[0-9]+\.[0-9]{2}"
+```
+
+every `id` is a number and every `price` has two decimals.  A column is checked
+by the first row that names it, and the columns that no row names are not
+checked; a row that names no column is reported on the standard error as a
+warning.  With `FieldName_RE`, a column name with a line break is matched by no row.
+
+The values are matched as by `grepcsv --field-match`: a value is the data of
+its field, without the quotes of a quoted field or the spaces outside them; a
+quote character in a `Value_RE` matches the doubled quote that stands for it
+within quotes; and the regular expressions are those of PXRE
+([doc/pxre.md](doc/pxre.md)).  The values of the header line, and of a record
+whose fields are not all in place (too few or too many, or an unclosed quoted
+field), are not checked, and a field with text outside its quotes is reported
+as such rather than checked.
+
+Each error is reported on the standard output, in the order of the input, with
+the line on which it is found (the line of a field's start, or of the end of a
+record with too few fields, or of the opening quote of an unclosed field):
+
+```
+data.csv:3: field 2 (name): bob does not match Value_RE [A-Z][a-z]+ (patterns.csv:4)
+data.csv:5: 3 fields, expected 4
+data.csv:6: 5 fields, expected 4
+data.csv:7: field 2 (name): text outside the quotes of a quoted field: "Fay"x
+data.csv:8: a quoted field is not closed
+```
+
+A value is shown as written in the input (with its quotes), cut at 60 bytes.
+At most 100 errors are reported, then the number of the others, unless
+`--max-errors=<n>` gives another limit (0: all).  The exit status is 0 if no
+error was found, 1 if one was, and 3 for a usage error (such as a pattern file
+that is not of two columns, or a regular expression that does not parse,
+reported with its line).  `--delimiter`, `--quotechar`, `--tabs`, `--headers`
+and `--headers-from-file` apply to the input as for the other tools.
 
 ## Speed
 

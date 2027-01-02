@@ -8,7 +8,7 @@ categories marked *(developer)* are those of `--help-hidden` only.
 
 ## Contents
 
-Tools: [`abnf_re`](#abnf_re), [`audioamplifier`](#audioamplifier), [`base64`](#base64), [`csv2json`](#csv2json), [`cutcsv`](#cutcsv), [`discontinuity`](#discontinuity), [`editd`](#editd), [`gb18030`](#gb18030), [`grepcsv`](#grepcsv), [`hashdemo`](#hashdemo), [`hexlines`](#hexlines), [`icgrep`](#icgrep), [`idisa_exerciser`](#idisa_exerciser), [`idisa_test`](#idisa_test), [`json`](#json), [`ldml_trules`](#ldml_trules), [`nfc`](#nfc), [`nfd`](#nfd), [`nfkd`](#nfkd), [`stereo2mono`](#stereo2mono), [`thai_break`](#thai_break), [`tokenizer`](#tokenizer), [`u32u16`](#u32u16), [`u32u8`](#u32u8), [`u8u16`](#u8u16), [`wcount`](#wcount), [`x8u16`](#x8u16), [`xch`](#xch), [`xlit`](#xlit), [`xml`](#xml), [`ztf-hash`](#ztf-hash), [`ztf-runs`](#ztf-runs), [`ztf1`](#ztf1).
+Tools: [`abnf_re`](#abnf_re), [`audioamplifier`](#audioamplifier), [`base64`](#base64), [`check_csv`](#check_csv), [`csv2json`](#csv2json), [`cutcsv`](#cutcsv), [`discontinuity`](#discontinuity), [`editd`](#editd), [`gb18030`](#gb18030), [`grepcsv`](#grepcsv), [`hashdemo`](#hashdemo), [`hexlines`](#hexlines), [`icgrep`](#icgrep), [`idisa_exerciser`](#idisa_exerciser), [`idisa_test`](#idisa_test), [`json`](#json), [`ldml_trules`](#ldml_trules), [`nfc`](#nfc), [`nfd`](#nfd), [`nfkd`](#nfkd), [`stereo2mono`](#stereo2mono), [`thai_break`](#thai_break), [`tokenizer`](#tokenizer), [`u32u16`](#u32u16), [`u32u8`](#u32u8), [`u8u16`](#u8u16), [`wcount`](#wcount), [`x8u16`](#x8u16), [`xch`](#xch), [`xlit`](#xlit), [`xml`](#xml), [`ztf-hash`](#ztf-hash), [`ztf-runs`](#ztf-runs), [`ztf1`](#ztf1).
 
 [Shared options](#shared-options).
 
@@ -64,6 +64,24 @@ USAGE: base64 [options] <input file ...>
 ```
 
 Shared options shown by `--help`: Input and Output Options, Execution Options, Object Cache Options.
+
+## `check_csv`
+
+```text
+USAGE: check_csv [options] <input file>
+```
+
+### check_csv Options
+
+These options control the checks of check_csv.
+
+```text
+  --max-errors=<uint> - The most errors to report (0: all)
+  -p                  - Alias for --patterns
+  --patterns=<string> - Pattern CSV file: FieldName or FieldName_RE, and Value_RE
+```
+
+Shared options shown by `--help`: CSV Processing Options, Input and Output Options, Execution Options, Object Cache Options.
 
 ## `csv2json`
 

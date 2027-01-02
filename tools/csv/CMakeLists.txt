@@ -58,3 +58,23 @@ DEPS
     toolchain
 )
 
+
+parabix_add_executable(
+NAME
+    check_csv
+SRC
+    check_csv.cpp
+DEPS
+    csv
+    pablo.compiler
+    grep
+    kernel.basis
+    kernel.io
+    kernel.pipeline
+    kernel.re
+    kernel.scan
+    kernel.streamutils
+    kernel.unicode
+    kernel.util
+    toolchain
+)

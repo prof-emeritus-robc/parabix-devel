@@ -1312,6 +1312,13 @@ add_test(
   WORKING_DIRECTORY ${QA_DIR}/csv
   COMMAND python3 csv_tools_test.py "${BIN_DIR}")
 
+# check_csv: the pattern file, the syntax, field count and value checks, and
+# random texts compared with a reference in Python
+add_test(
+  NAME check_csv_test
+  WORKING_DIRECTORY ${QA_DIR}/csv
+  COMMAND python3 check_csv_test.py "${BIN_DIR}")
+
 # The input and output conventions (stdin, "-", --mmap, --output, colors) of
 # the tools built
 add_test(
@@ -1453,6 +1460,13 @@ foreach(CSV_TOOL cutcsv grepcsv csv2json)
         add_dependencies(csv_tools_test ${CSV_TOOL})
     endif()
 endforeach()
+
+add_custom_target (check_csv_test
+  WORKING_DIRECTORY ${QA_DIR}/csv
+  COMMAND python3 check_csv_test.py "${BIN_DIR}")
+if (TARGET check_csv)
+    add_dependencies(check_csv_test check_csv)
+endif()
 
 # Custom test targets run the tools directly, so each must depend on the tools
 # it runs; otherwise e.g. `make greptest` tests whatever icgrep binary is already

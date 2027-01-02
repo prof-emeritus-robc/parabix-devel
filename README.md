@@ -18,7 +18,7 @@ usually many times faster.
 |---|---|---|
 | Regular expression search | `icgrep` | [README-icgrep.md](README-icgrep.md) |
 | CLDR transforms | `xlit` | [README-xlit.md](README-xlit.md) |
-| CSV | `cutcsv`, `grepcsv`, `csv2json` | [README-csv.md](README-csv.md) |
+| CSV | `cutcsv`, `grepcsv`, `csv2json`, `check_csv` | [README-csv.md](README-csv.md) |
 | Transcoding and normalization | `u8u16`, `u32u8`, `u32u16`, `x8u16`, `gb18030`, `nfc`, `nfd`, `nfkd` | [README-transcoding.md](README-transcoding.md) |
 | Utilities | `wcount`, `hexlines` | [README-utilities.md](README-utilities.md) |
 | Research and experimental | `research/tools` | [doc/research_tools.md](doc/research_tools.md) |

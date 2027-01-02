@@ -1772,6 +1772,26 @@ static std::vector<PreconditionFailure> forcedModeFailures(const PreparedRE & pr
             std::string("--re-mode=") + forcedModeName(prepared.options.forcedMode) + ": " + wrong}};
 }
 
+namespace {
+// The estimated cost of the modes that can match an RE (see estimateModes).
+struct ModeEstimate {
+    RE_ForcedMode mode;
+    unsigned cost;              // ms of CPU for 1 GB, over the common part of the modes
+    std::string items;          // what it is for
+};
+}
+static std::vector<ModeEstimate> estimateModes(RE * re, const RE_ModeOptions & opts, const RE_Mode & first);
+static std::string estimateText(const ModeEstimate & e);
+
+// The estimate of the least cost (the lowest mode of these), or null.
+static const ModeEstimate * cheapest(const std::vector<ModeEstimate> & estimates) {
+    const ModeEstimate * best = nullptr;
+    for (const ModeEstimate & e : estimates) {
+        if ((best == nullptr) || (e.cost < best->cost)) best = &e;
+    }
+    return best;
+}
+
 static RE_Mode determineREMode(RE * re, const RE_ModeOptions & opts) {
     std::string notByteMode, notIndexedMode;
     RE_Mode mode;
@@ -1780,6 +1800,8 @@ static RE_Mode determineREMode(RE * re, const RE_ModeOptions & opts) {
         notByteMode = "another mode is given (--re-mode)";
     } else {
         mode = determineMode(re, opts, notByteMode, notIndexedMode);
+        const std::vector<ModeEstimate> estimates = estimateModes(re, opts, mode);
+        if (const ModeEstimate * const best = cheapest(estimates)) mode = modeOf(best->mode);
     }
     // The rules of a grammar of octets are matched over the code units of the
     // input: in byte mode only (doc/abnf-grammars.md §3.3).
@@ -2031,6 +2053,45 @@ struct CodepointNeeds final : public RE_Inspector {
 };
 }
 
+// The multiplexed alphabet of a prepared RE with full Unicode indexing, or null where the
+// 21-bit Unicode basis is used: why, in failure.
+static cc::MultiplexedAlphabet * multiplexedAlphabetOf(RE * re, const RE_ModeOptions & opts, bool needsCodepoints,
+                                                       std::string & failure) {
+    if (re::Multiplexing == re::MultiplexMode::Off) {
+        failure = "multiplexing is off (--re-multiplex)";
+        return nullptr;
+    }
+    if (opts.unicodeBasisOverride) {
+        failure = "the Unicode basis is required (unicodeBasisOverride)";
+        return nullptr;
+    }
+    if (needsCodepoints) {
+        failure = "the text of the replacement needs the codepoints";
+        return nullptr;
+    }
+    CodepointNeeds needs;
+    needs.inspectRE(re);
+    failure = needs.mReason;
+    if (!failure.empty()) return nullptr;
+    re::CC_Set classes = re::collectCCs(re, cc::Unicode, re::NameProcessingMode::ProcessDefinition);
+    classes.insert(classes.end(), needs.mPropertyClasses.begin(), needs.mPropertyClasses.end());
+    // An RE without classes (only `.`) distinguishes no characters: the
+    // codes, of which there has to be a stream, are of any class.
+    if (std::all_of(classes.begin(), classes.end(), [](const CC * cc) {return cc->empty();})) {
+        classes.push_back(makeCC(0x0A, &cc::Unicode));
+    }
+    cc::MultiplexedAlphabet * const mpx = cc::makeMultiplexedAlphabet("mpx", classes);
+    const unsigned bits = mpx->getMultiplexedCCs().size();
+    if ((re::Multiplexing == re::MultiplexMode::Auto) && (bits > re::MultiplexedStreamLimit)) {
+        // More streams than the limit are not worth computing from the
+        // UTF-8 basis in place of the 21 of the Unicode basis.
+        failure = "its codes need " + std::to_string(bits) + " streams, more than " +
+                  std::to_string(re::MultiplexedStreamLimit) + " (--multiplexed-stream-limit)";
+        return nullptr;
+    }
+    return mpx;
+}
+
 namespace {
 // The starts of regions of UTF-8, at the first code units of characters, moved
 // to the final code units of these characters (the index).
@@ -2239,36 +2300,7 @@ void RE_PipelineBuilder::ensurePrepared(RE *& re) {
     // characters, or the 21-bit Unicode basis.  The CCs of the passes of the
     // pipelines are unions, intersections and complements of these, which
     // the codes express (see cc::MultiplexedAlphabet::transformCC).
-    cc::MultiplexedAlphabet * mpx = nullptr;
-    CodepointNeeds needs;
-    if (re::Multiplexing == re::MultiplexMode::Off) {
-        mMultiplexingFailure = "multiplexing is off (--re-multiplex)";
-    } else if (mModeOptions.unicodeBasisOverride) {
-        mMultiplexingFailure = "the Unicode basis is required (unicodeBasisOverride)";
-    } else if (mNeedsCodepoints) {
-        mMultiplexingFailure = "the text of the replacement needs the codepoints";
-    } else {
-        needs.inspectRE(re);
-        mMultiplexingFailure = needs.mReason;
-    }
-    if (mMultiplexingFailure.empty()) {
-        re::CC_Set classes = re::collectCCs(re, cc::Unicode, re::NameProcessingMode::ProcessDefinition);
-        classes.insert(classes.end(), needs.mPropertyClasses.begin(), needs.mPropertyClasses.end());
-        // An RE without classes (only `.`) distinguishes no characters: the
-        // codes, of which there has to be a stream, are of any class.
-        if (std::all_of(classes.begin(), classes.end(), [](const CC * cc) {return cc->empty();})) {
-            classes.push_back(makeCC(0x0A, &cc::Unicode));
-        }
-        mpx = cc::makeMultiplexedAlphabet("mpx", classes);
-        const unsigned bits = mpx->getMultiplexedCCs().size();
-        if ((re::Multiplexing == re::MultiplexMode::Auto) && (bits > re::MultiplexedStreamLimit)) {
-            // More streams than the limit are not worth computing from the
-            // UTF-8 basis in place of the 21 of the Unicode basis.
-            mMultiplexingFailure = "its codes need " + std::to_string(bits) + " streams, more than " +
-                                   std::to_string(re::MultiplexedStreamLimit) + " (--multiplexed-stream-limit)";
-        }
-        if (!mMultiplexingFailure.empty()) mpx = nullptr;
-    }
+    cc::MultiplexedAlphabet * const mpx = multiplexedAlphabetOf(re, mModeOptions, mNeedsCodepoints, mMultiplexingFailure);
     if (re::PrintOptionIsSet(re::ShowREs)) {
         if (mpx) {
             llvm::errs() << "Multiplexed: " << mpx->getSize() << " codes, " << mpx->getMultiplexedCCs().size() << " streams\n";
@@ -8425,13 +8457,191 @@ std::vector<PreconditionFailure> checkPreconditions(const PreparedRE & prepared,
     return modeFailures(prepared, sourceEncoding, byReversal);
 }
 
+namespace {
+// The cost of the parts of a mode, in ms of CPU for 1 GB of text over those common to the
+// modes: the mean over texts of ASCII, of 2-byte and of 3-byte characters, from
+// QA/mode_perf.py (doc/re-modes.md §2.1).
+struct ModeCostTable {
+    unsigned shortAdvance;      // an indexed advance, of fewer than 64 positions
+    unsigned longAdvance;       // and of 64 or more
+    unsigned unicodeIndexing;   // filtering up to 2 streams of codes, and the results
+    unsigned codeStream;        // each further stream of codes
+    unsigned twoByteSteps;      // byte mode: a repetition of characters of 2 code units,
+    unsigned threeByteSteps;    // and of more
+    unsigned filteredRepetition;
+    unsigned lookahead;         // UTF-8 indexed: a lookahead with a pipeline of its own
+};
+// The Xeon W-2102; that and the i7-7700 (two columns); the M3.
+const ModeCostTable CostsAVX512 = { 51, 250, 133, 25,  97, 280, 180, 230};
+const ModeCostTable CostsAVX2   = { 45, 110, 122, 25,   0, 235, 230, 330};
+const ModeCostTable CostsSSE2   = {450, 150, 360, 45,  75, 385, 860, 840};
+const ModeCostTable CostsARM    = {200,  90, 100, 45, 270, 720, 260, 620};
+}
+
+static const ModeCostTable * modeCosts() {
+    switch (re::ModeCosts) {
+        case re::ModeCostsOf::AVX512: return &CostsAVX512;
+        case re::ModeCostsOf::AVX2: return &CostsAVX2;
+        case re::ModeCostsOf::SSE2: return &CostsSSE2;
+        case re::ModeCostsOf::ARM: return &CostsARM;
+        case re::ModeCostsOf::None: return nullptr;
+        case re::ModeCostsOf::Host: break;
+    }
+#ifdef PARABIX_ARM_TARGET
+    return &CostsARM;
+#else
+    // (As the IDISA builder is chosen: the indexed advances by PEXT and PDEP are of blocks
+    // of 256 bits or more.)
+    llvm::StringMap<bool> names = codegen::GetFeatureNames();
+    codegen::ApplyCPUFeatureOptions(names);
+    const codegen::FeatureSet features = codegen::MapFeatureNames(names);
+    auto has = [&](codegen::Feature f) {return features.test(static_cast<size_t>(f));};
+    if (!has(codegen::Feature::AVX2) || !has(codegen::Feature::AVX_BMI2) || (codegen::BlockSize < 256)) return &CostsSSE2;
+    return (has(codegen::Feature::AVX512F) && (codegen::BlockSize >= 512)) ? &CostsAVX512 : &CostsAVX2;
+#endif
+}
+
+namespace {
+// The most UTF-8 code units of a character of a class that an RE repeats more than twice.
+struct RepeatedCharacterLength final : public RE_Inspector {
+    RepeatedCharacterLength() : RE_Inspector(NameProcessingMode::ProcessDefinition) {}
+    void inspectRep(Rep * rep) override {
+        const int bound = (rep->getUB() == Rep::UNBOUNDED_REP) ? rep->getLB() : rep->getUB();
+        if (bound > 2) {
+            const CC * const cc = exactCharClass(rep->getRE());
+            if (cc && !cc->empty()) {
+                const auto last = re::hi_codepoint(cc->back());
+                mLength = std::max(mLength, (last < 0x80) ? 1u : (last < 0x800) ? 2u : 3u);
+            }
+        }
+        RE_Inspector::inspectRep(rep);
+    }
+    unsigned mLength = 0;
+};
+
+// What the code of an RE as transformed for a mode has of the items of a ModeCostTable.
+struct ModeItems {
+    IndexedAdvances advances;
+    unsigned filtered = 0;
+    unsigned lookaheads = 0;
+    void count(const EndsPlan & plan, const cc::Alphabet * codeUnitAlphabet, const cc::Alphabet * indexingAlphabet) {
+        // (Each lookahead once, though the plan has it in several REs.)
+        const std::function<bool(const Name *)> ownPipeline = [&](const Name * n) {
+            const std::string name = n->getFullName();
+            for (const std::string & prefix : {UnicodeLookaheadPrefix, CodeUnitChainPrefix}) {
+                if (name.compare(0, prefix.size(), prefix) == 0) {
+                    if (mSeen.insert(name).second) lookaheads++;
+                    return true;
+                }
+            }
+            for (const std::string & prefix : {FilteredRepetitionPrefix, ReversedLookaheadPrefix, ForwardLookbehindPrefix}) {
+                if (name.compare(0, prefix.size(), prefix) == 0) return true;
+            }
+            return !mSeen.insert(name).second;
+        };
+        auto add = [&](RE * re) {
+            const IndexedAdvances a = indexedAdvances(re, codeUnitAlphabet, indexingAlphabet, ownPipeline);
+            advances.shorter += a.shorter;
+            advances.longer += a.longer;
+        };
+        add(plan.compiled);
+        if (plan.rep) {
+            filtered++;
+            count(*plan.start, codeUnitAlphabet, indexingAlphabet);
+            add(plan.step);
+        }
+    }
+private:
+    std::set<std::string> mSeen;
+};
+}
+
+// The modes that can match an RE, with the cost of each, in the order of preference, where
+// the mode is chosen by cost (RE_ModeOptions::modeByCost); otherwise none.  first: the first
+// of them (see determineMode), which is the only one if it has nothing that another may save.
+// Full Unicode indexing is one of them only with multiplexed codes, and where it is not the
+// first, the costs not being known with the 21 bits.
+static std::vector<ModeEstimate> estimateModes(RE * re, const RE_ModeOptions & opts, const RE_Mode & first) {
+    std::vector<ModeEstimate> estimates;
+    if (!opts.modeByCost || (opts.goal != RE_Goal::MatchEnds) || opts.spansComputed || opts.partialSpans ||
+            opts.forceUnicodeIndexing || opts.unicodeIndexingOverride || opts.unicodeBasisOverride ||
+            (first.indexAlphabet == &cc::Unicode) || hasCodeUnitCC(re)) {
+        return estimates;
+    }
+    const ModeCostTable * const costs = modeCosts();
+    if (costs == nullptr) return estimates;
+    const bool byteFirst = (first.lengthAlphabet == &cc::UTF8);
+    std::string notMultiplexed;
+    for (const RE_ForcedMode m : {RE_ForcedMode::Byte, RE_ForcedMode::UTF8Indexed, RE_ForcedMode::UnicodeIndexed}) {
+        if ((m == RE_ForcedMode::Byte) && !byteFirst) continue;
+        unsigned streams = 0;
+        if (m == RE_ForcedMode::UnicodeIndexed) {
+            const auto * const mpx = multiplexedAlphabetOf(re, opts, false, notMultiplexed);
+            if (mpx == nullptr) continue;
+            streams = mpx->getMultiplexedCCs().size();
+        }
+        if (byteFirst && (m == RE_ForcedMode::UTF8Indexed)) {
+            // (What rules it out where byte mode is ruled out too.)
+            RE_ModeOptions indexed = opts;
+            indexed.unicodeIndexingOverride = true;
+            std::string notByteMode, notIndexedMode;
+            if (determineMode(re, indexed, notByteMode, notIndexedMode).indexAlphabet != &cc::UTF8) continue;
+        }
+        const RE_Mode mode = modeOf(m);
+        QuietREPrinting quiet;
+        ModeTransformation M(mode.lengthAlphabet, mode.indexAlphabet);
+        M.mAllowReversal = opts.reversal;
+        RE * const transformed = M.transform(re, opts.goal);
+        const bool isFirst = estimates.empty();
+        // (The preconditions of the first mode are reported, if they fail.)
+        if (!isFirst && !M.failures(transformed, opts.goal).empty()) continue;
+        const cc::Alphabet * const indexing = indexingAlphabetOf(mode.lengthAlphabet, mode.indexAlphabet);
+        ModeItems items;
+        items.count(planEnds(transformed, mode.indexAlphabet, indexing), mode.indexAlphabet, indexing);
+        ModeEstimate e{m, 0, ""};
+        auto item = [&](unsigned n, unsigned cost, const std::string & what) {
+            if (n == 0) return;
+            e.cost += n * cost;
+            e.items += (e.items.empty() ? "" : ", ") + (n == 1 ? what : std::to_string(n) + " " + what + "s");
+        };
+        item(items.advances.shorter, costs->shortAdvance, "indexed advance");
+        item(items.advances.longer, costs->longAdvance, "long indexed advance");
+        item(items.filtered, costs->filteredRepetition, "filtered repetition");
+        const bool repeats = !e.items.empty();
+        item(items.lookaheads, costs->lookahead, "lookahead pipeline");
+        if (isFirst && e.items.empty()) return estimates;
+        if (m == RE_ForcedMode::Byte) {
+            RepeatedCharacterLength length;
+            length.inspectRE(re);
+            if (repeats && (length.mLength > 1)) {
+                item(1, (length.mLength == 2) ? costs->twoByteSteps : costs->threeByteSteps, "steps over characters of several code units");
+            }
+        } else if (m == RE_ForcedMode::UnicodeIndexed) {
+            e.cost += costs->unicodeIndexing + costs->codeStream * ((streams > 2) ? streams - 2 : 0);
+            e.items = "indexing with codes of " + std::to_string(streams) + ((streams == 1) ? " stream" : " streams") +
+                      (e.items.empty() ? "" : ", " + e.items);
+        }
+        estimates.push_back(std::move(e));
+    }
+    return estimates;
+}
+
+static std::string estimateText(const ModeEstimate & e) {
+    return std::to_string(e.cost) + " ms/GB (" + e.items + ")";
+}
+
 std::vector<std::string> otherModes(const PreparedRE & prepared) {
     std::vector<std::string> modes;
     if (hasCodeUnitCC(prepared.re)) return modes;   // (octets: byte mode only)
     const RE_ModeOptions & opts = prepared.options;
     const bool chosen = (opts.forcedMode == RE_ForcedMode::Auto) || opts.forceUnicodeIndexing;
     std::string notByteMode, notIndexedMode;
-    if (chosen) determineMode(prepared.re, opts, notByteMode, notIndexedMode);
+    std::vector<ModeEstimate> estimates;
+    if (chosen) {
+        const RE_Mode first = determineMode(prepared.re, opts, notByteMode, notIndexedMode);
+        if (opts.forcedMode == RE_ForcedMode::Auto) estimates = estimateModes(prepared.re, opts, first);
+    }
+    const ModeEstimate * const best = cheapest(estimates);
     for (const RE_ForcedMode m : {RE_ForcedMode::Byte, RE_ForcedMode::UTF8Indexed, RE_ForcedMode::UnicodeIndexed}) {
         const RE_Mode mode = modeOf(m);
         if ((mode.lengthAlphabet == prepared.mode.lengthAlphabet) && (mode.indexAlphabet == prepared.mode.indexAlphabet)) continue;
@@ -8444,6 +8654,9 @@ std::vector<std::string> otherModes(const PreparedRE & prepared) {
             used.lengthAlphabet = prepared.mode.lengthAlphabet;
             used.codeUnitAlphabet = prepared.mode.indexAlphabet;
             why = chosen ? "the " + used.modeName() + " mode comes first" : "another mode is given";
+            for (const ModeEstimate & e : estimates) {
+                if (e.mode == m) why = "it is estimated to cost " + estimateText(e) + ", the mode used " + estimateText(*best);
+            }
         }
         PreparedRE given = prepared;
         given.mode = mode;

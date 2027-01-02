@@ -1716,6 +1716,14 @@ These options choose among strategies for compiling regular expressions (doc/re-
     =byte                              -   UTF-8 code units (for well-formed input)
     =utf8                              -   UTF-8 code units with an index of the characters
     =unicode                           -   one position for each character
+  --re-mode-costs=<value>              - The machine by whose costs the indexing mode of a regular
+                                         expression is chosen
+    =host                              -   this one, or the one below most like it (default)
+    =avx512                            -   x86-64 with AVX-512 and BMI2
+    =avx2                              -   x86-64 with AVX2 and BMI2
+    =sse2                              -   x86-64 with blocks of 128 bits, or without BMI2
+    =arm                               -   ARM
+    =none                              -   no costs: byte mode if it can match the regular expression, or else the UTF-8 indexed mode
   --re-multiplex=<value>               - Match over the codes of a multiplexed alphabet of the
                                          character classes of a regular expression, rather than the
                                          21-bit Unicode basis
